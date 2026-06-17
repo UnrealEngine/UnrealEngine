@@ -3,7 +3,7 @@
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
 #include "AnimGraphUncookedOnlyUtils.h"
 #include "AnimNextAnimGraphWorkspaceAssetUserData.h"
-#include "AnimNextScopedCompileJob.h"
+#include "UAFCompilationScope.h"
 #include "AnimNextTraitStackUnitNode.h"
 #include "RigVMPythonUtils.h"
 #include "UAFAnimGraphEdGraphSchema.h"
@@ -11,6 +11,7 @@
 #include "Compilation/AnimNextGetVariableCompileContext.h"
 #include "Compilation/AnimNextProcessGraphCompileContext.h"
 #include "UncookedOnlyUtils.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Curves/CurveFloat.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
 #include "Entries/AnimNextSharedVariablesEntry.h"
@@ -33,6 +34,7 @@
 #include "Graph/RigUnit_AnimNextGraphEvaluator.h"
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
 #include "TraitCore/TraitInterfaceRegistry.h"
+#include "TraitInterfaces/IGarbageCollection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimationGraph_EditorData)
 
@@ -85,7 +87,7 @@ namespace UE::UAF::UncookedOnly::Private
 		URigVMNode* RootNode;
 		TArray<FTraitStackMapping> TraitStackNodes;
 
-		explicit FTraitGraph(const UAnimNextAnimationGraph* InAnimationGraph, URigVMNode* InRootNode)
+		explicit FTraitGraph(const UUAFAnimGraph* InAnimationGraph, URigVMNode* InRootNode)
 			: RootNode(InRootNode)
 		{
 			EntryPoint = FName(InRootNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextGraphRoot, EntryPoint))->GetDefaultValue());
@@ -141,8 +143,15 @@ namespace UE::UAF::UncookedOnly::Private
 
 	FString GetTraitProperty(const FTraitStackMapping& TraitStack, uint32 TraitIndex, FName PropertyName, const TArray<FTraitStackMapping>& TraitStackNodes)
 	{
+		URigVMGraph* Graph = TraitStack.DecoratorStackNode->GetGraph();
+		check(Graph);
+		IRigVMClientHost* ClientHost = Graph->GetImplementingOuter<IRigVMClientHost>();
+		check(ClientHost);
+		URigVMController* Controller = ClientHost->GetOrCreateController(Graph);
+		check(Controller);
+
 		const TArray<URigVMPin*>& Pins = TraitStack.TraitEntries[TraitIndex].DecoratorEntryPin->GetSubPins();
-		for (const URigVMPin* Pin : Pins)
+		for (URigVMPin* Pin : Pins)
 		{
 			if (Pin->GetDirection() != ERigVMPinDirection::Input &&
 				Pin->GetDirection() != ERigVMPinDirection::Hidden)
@@ -152,10 +161,12 @@ namespace UE::UAF::UncookedOnly::Private
 
 			if (Pin->GetFName() == PropertyName)
 			{
-				if (Pin->GetCPPTypeObject() == FAnimNextTraitHandle::StaticStruct())
+				// If we contain child handles, we need to patch them to the correct source node/trait indices
+				// Note patching the pins in this way here is only OK because we operate on a temporary intermediate copy graph, not the authored graph
+				auto PatchDefaultValue = [&TraitStackNodes, Controller](URigVMPin* InPin)
 				{
 					// Trait handle pins don't have a value, just an optional link
-					const TArray<URigVMLink*>& PinLinks = Pin->GetLinks();
+					const TArray<URigVMLink*>& PinLinks = InPin->GetLinks();
 					if (!PinLinks.IsEmpty())
 					{
 						// Something is connected to us, find the corresponding node handle so that we can encode it as our property value
@@ -190,16 +201,27 @@ namespace UE::UAF::UncookedOnly::Private
 
 							FString PropertyValue;
 							Property->ExportText_Direct(PropertyValue, &TraitHandle, &DefaultTraitHandle, nullptr, PPF_SerializedAsImportText);
-
-							return PropertyValue;
+							Controller->SetPinDefaultValue(InPin, PropertyValue, false, false, false);
 						}
 					}
+				};
 
-					// This handle pin isn't connected
-					return FString();
+				if (Pin->GetCPPTypeObject() == FAnimNextTraitHandle::StaticStruct())
+				{
+					PatchDefaultValue(Pin);
+				}
+				else
+				{
+					const TArray<URigVMPin*>& SubPins = Pin->GetAllSubPinsRecursively();
+					for (URigVMPin* SubPin : SubPins)
+					{
+						if (SubPin->GetCPPTypeObject() == FAnimNextTraitHandle::StaticStruct())
+						{
+							PatchDefaultValue(SubPin);
+						}
+					}
 				}
 
-				// A regular property pin or hidden pin
 				return Pin->GetDefaultValue();
 			}
 		}
@@ -332,6 +354,13 @@ namespace UE::UAF::UncookedOnly::Private
 		for (int32 TraitIndex = 0; TraitIndex < InMapping.TraitEntries.Num(); ++TraitIndex)
 		{
 			const FTraitEntryMapping& Entry = InMapping.TraitEntries[TraitIndex];
+
+			const UScriptStruct* TraitStruct = Entry.Trait->GetTraitSharedDataStruct();
+			if (InSettings.bWarnAboutDeprecatedNodes && TraitStruct->HasMetaData(TEXT("Deprecated")))
+			{
+				InSettings.ASTSettings.Report(EMessageSeverity::Warning, InVMUnitNode, FText::Format(LOCTEXT("DeprecatedTraitWarning", "@@: The trait '{0}' is deprecated. Please remove or upgrade the trait."), TraitStruct->GetDisplayNameText()).ToString());
+			}
+
 			switch (Entry.Trait->GetTraitMode())
 			{
 			case ETraitMode::Base:
@@ -415,10 +444,46 @@ namespace UE::UAF::UncookedOnly::Private
 				}
 			}
 		}
+
+		const FTraitStackMapping& TraitStack = InMapping;
+		{
+			for (const FTraitEntryMapping& TraitEntry : TraitStack.TraitEntries)
+			{
+				for (URigVMPin* Pin : TraitEntry.DecoratorEntryPin->GetSubPins())
+				{
+					if (!Pin->IsLazy())
+					{
+						continue;
+					}
+					
+					const bool bIsProgrammaticPin = Pin->IsProgrammaticPin();
+					const bool bHasLinks = !Pin->GetLinks().IsEmpty();
+					if (bHasLinks || bIsProgrammaticPin)
+					{
+						// This pin has something linked to it, it is a latent pin
+						FString PinCPPType = Pin->GetCPPType();
+						if (RigVMTypeUtils::IsUObjectType(PinCPPType))
+						{
+							const bool bImplementsGarbageCollection = TraitEntry.Trait->GetTraitInterface(IGarbageCollection::InterfaceUID) != nullptr;
+							if (!bImplementsGarbageCollection)
+							{
+								const FText MissingInterfaceError = FText::Format(
+									LOCTEXT("TraitStatusInStack_DoesNotImplementGarbageCollection", "@@: Trait is connected to a UObject but does not implement IGarbageCollection ({0} - {1})"),
+									TraitEntry.Trait->GetTraitSharedDataStruct()->GetDisplayNameText(),
+									FText::FromName(Pin->GetDisplayName()));
+								InSettings.ASTSettings.Report(EMessageSeverity::Error, InVMUnitNode, MissingInterfaceError.ToString());
+								bResult = false;
+							}
+						}
+					}
+				}
+			}
+		}
+		
 		return bResult;
 	}
 
-	FTraitGraph CollectGraphInfo(const FRigVMCompileSettings& InSettings, const UAnimNextAnimationGraph* InAnimationGraph, const URigVMGraph* VMGraph, URigVMController* VMController)
+	FTraitGraph CollectGraphInfo(const FRigVMCompileSettings& InSettings, const UUAFAnimGraph* InAnimationGraph, const URigVMGraph* VMGraph, URigVMController* VMController)
 	{
 		const TArray<URigVMNode*>& VMNodes = VMGraph->GetNodes();
 		URigVMUnitNode* VMRootNode = FindRootNode(VMNodes);
@@ -591,13 +656,22 @@ namespace UE::UAF::UncookedOnly::Private
 	}
 }
 
-void UAnimNextAnimationGraph_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSettings)
+UUAFAnimGraph_EditorData::UUAFAnimGraph_EditorData()
+{
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		IAssetRegistry& AssetRegistry = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		AssetRegistry.OnAssetRenamed().AddUObject(this, &UUAFAnimGraph_EditorData::HandleAssetRenamed);
+	}
+}
+
+void UUAFAnimGraph_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSettings)
 {
 	using namespace UE::UAF::UncookedOnly;
 
 	InSettings.ASTSettings.bSetupTraits = false; // disable the default implementation of decorators for now
 
-	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
+	UUAFAnimGraph* AnimationGraph = FUtils::GetAsset<UUAFAnimGraph>(this);
 
 	AnimationGraph->EntryPoints.Empty();
 	AnimationGraph->ResolvedRootTraitHandles.Empty();
@@ -609,7 +683,7 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileAsset(FRigVMCompileSettings
 	AnimationGraph->DefaultEntryPoint = NAME_None;
 }
 
-void UAnimNextAnimationGraph_EditorData::BuildFunctionHeadersContext(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) const
+void UUAFAnimGraph_EditorData::BuildFunctionHeadersContext(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) const
 {
 	using namespace UE::UAF::UncookedOnly;
 	using namespace UE::UAF::UncookedOnly::Private;
@@ -666,13 +740,13 @@ void UAnimNextAnimationGraph_EditorData::BuildFunctionHeadersContext(const FRigV
 	}
 }
 
-void UAnimNextAnimationGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext)
+void UUAFAnimGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext)
 {
 	using namespace UE::UAF::UncookedOnly;
 	using namespace UE::UAF::UncookedOnly::Private;
 
 	FRigVMClient* VMClient = GetRigVMClient();
-	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
+	UUAFAnimGraph* AnimationGraph = FUtils::GetAsset<UUAFAnimGraph>(this);
 	TArray<URigVMGraph*>& InOutGraphs = OutCompileContext.GetMutableAllGraphs();
 
 	TArray<URigVMGraph*> AnimGraphs;
@@ -689,7 +763,8 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMC
 			TempGraph->SetExternalPackage(nullptr);
 			for(URigVMNode* SourceNode : SourceGraph->GetNodes())
 			{
-				FScopedCompileJob::GetLog().NotifyIntermediateObjectCreation(CreatedObjects.FindChecked(SourceNode), SourceNode);
+				FCompilerResultsLog& CompileLog = FCompilationScope::GetLogForObject(AnimationGraph);
+				CompileLog.NotifyIntermediateObjectCreation(CreatedObjects.FindChecked(SourceNode), SourceNode);
 			}
 
 			TempGraph->SetFlags(RF_Transient);
@@ -801,45 +876,45 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMC
 	InOutGraphs.Append(NonAnimGraphs);
 }
 
-void UAnimNextAnimationGraph_EditorData::OnCompileJobStarted()
+void UUAFAnimGraph_EditorData::OnCompileJobStarted()
 {
 	using namespace UE::UAF::UncookedOnly;
 
-	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
+	UUAFAnimGraph* AnimationGraph = FUtils::GetAsset<UUAFAnimGraph>(this);
 
 	// Before we re-compile a graph, we need to release and live instances since we need the metadata we are about to replace
 	// to call trait destructors etc
 	AnimationGraph->FreezeGraphInstances();
 }
 
-void UAnimNextAnimationGraph_EditorData::OnCompileJobFinished()
+void UUAFAnimGraph_EditorData::OnCompileJobFinished()
 {
 	using namespace UE::UAF::UncookedOnly;
 
-	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
+	UUAFAnimGraph* AnimationGraph = FUtils::GetAsset<UUAFAnimGraph>(this);
 
 	// Now that the graph has been re-compiled, re-allocate the previous live instances
 	AnimationGraph->ThawGraphInstances();
 }
 
-TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextAnimationGraph_EditorData::GetEntryClasses() const
+TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UUAFAnimGraph_EditorData::GetEntryClasses() const
 {
-	static const TSubclassOf<UAnimNextRigVMAssetEntry> Classes[] =
+	static const TSubclassOf<UUAFRigVMAssetEntry> Classes[] =
 	{
 		UAnimNextAnimationGraphEntry::StaticClass(),
 		UAnimNextVariableEntry::StaticClass(),
-		UAnimNextSharedVariablesEntry::StaticClass(),
+		UUAFSharedVariablesEntry::StaticClass(),
 	};
 
 	return Classes;
 }
 
-bool UAnimNextAnimationGraph_EditorData::CanAddNewEntry(TSubclassOf<UAnimNextRigVMAssetEntry> InClass) const
+bool UUAFAnimGraph_EditorData::CanAddNewEntry(TSubclassOf<UUAFRigVMAssetEntry> InClass) const
 {
 	// Prevent users adding more than one animation graph
 	if(InClass == UAnimNextAnimationGraphEntry::StaticClass())
 	{
-		auto IsAnimNextGraphEntry = [](const UAnimNextRigVMAssetEntry* InEntry)
+		auto IsAnimNextGraphEntry = [](const UUAFRigVMAssetEntry* InEntry)
 		{
 			if (InEntry)
 			{
@@ -859,28 +934,28 @@ bool UAnimNextAnimationGraph_EditorData::CanAddNewEntry(TSubclassOf<UAnimNextRig
 }
 
 
-UAnimNextAnimationGraphEntry* UAnimNextAnimationGraphLibrary::AddAnimationGraph(UAnimNextAnimationGraph* InAsset, FName InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UAnimNextAnimationGraphEntry* UAnimNextAnimationGraphLibrary::AddAnimationGraph(UUAFAnimGraph* InAsset, FName InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
-	return UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextAnimationGraph_EditorData>(InAsset)->AddAnimationGraph(InName, bSetupUndoRedo, bPrintPythonCommand);
+	return UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFAnimGraph_EditorData>(InAsset)->AddAnimationGraph(InName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-UAnimNextAnimationGraphEntry* UAnimNextAnimationGraph_EditorData::AddAnimationGraph(FName InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UAnimNextAnimationGraphEntry* UUAFAnimGraph_EditorData::AddAnimationGraph(FName InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	if(InName == NAME_None)
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddAnimationGraph: Invalid graph name supplied."));
+		ReportError(TEXT("UUAFAnimGraph_EditorData::AddAnimationGraph: Invalid graph name supplied."));
 		return nullptr;
 	}
 
 	if(!GetEntryClasses().Contains(UAnimNextAnimationGraphEntry::StaticClass()) || !CanAddNewEntry(UAnimNextAnimationGraphEntry::StaticClass()))
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddAnimationGraph: Cannot add an animation graph to this asset - entry is not allowed."));
+		ReportError(TEXT("UUAFAnimGraph_EditorData::AddAnimationGraph: Cannot add an animation graph to this asset - entry is not allowed."));
 		return nullptr;
 	}
 
 	// Check for duplicate name
 	FName NewGraphName = InName;
-	auto DuplicateNamePredicate = [&NewGraphName](const UAnimNextRigVMAssetEntry* InEntry)
+	auto DuplicateNamePredicate = [&NewGraphName](const UUAFRigVMAssetEntry* InEntry)
 	{
 		return InEntry->GetEntryName() == NewGraphName;
 	};
@@ -942,12 +1017,12 @@ UAnimNextAnimationGraphEntry* UAnimNextAnimationGraph_EditorData::AddAnimationGr
 	return NewEntry;
 }
 
-TSubclassOf<UAssetUserData> UAnimNextAnimationGraph_EditorData::GetAssetUserDataClass() const
+TSubclassOf<UAssetUserData> UUAFAnimGraph_EditorData::GetAssetUserDataClass() const
 {
 	return UAnimNextAnimGraphWorkspaceAssetUserData::StaticClass();
 }
 
-void UAnimNextAnimationGraph_EditorData::InitializeAssetUserData()
+void UUAFAnimGraph_EditorData::InitializeAssetUserData()
 {
 	// Here we switch user data classes to patch up old assets
 	if (IInterface_AssetUserData* OuterUserData = Cast<IInterface_AssetUserData>(GetOuter()))
@@ -965,12 +1040,12 @@ void UAnimNextAnimationGraph_EditorData::InitializeAssetUserData()
 	Super::InitializeAssetUserData();
 }
 
-UClass* UAnimNextAnimationGraph_EditorData::GetRigVMEdGraphSchemaClass() const
+UClass* UUAFAnimGraph_EditorData::GetRigVMEdGraphSchemaClass() const
 {
 	return UUAFAnimGraphEdGraphSchema::StaticClass();
 }
 
-void UAnimNextAnimationGraph_EditorData::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject)
+void UUAFAnimGraph_EditorData::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject)
 {
 	Super::HandleModifiedEvent(InNotifType, InGraph, InSubject);
 
@@ -987,6 +1062,23 @@ void UAnimNextAnimationGraph_EditorData::HandleModifiedEvent(ERigVMGraphNotifTyp
 		}
 	default:
 		break;
+	}
+}
+
+void UUAFAnimGraph_EditorData::HandleAssetRenamed(const FAssetData& InAssetData, const FString& InOldName)
+{
+	for (URigVMGraph* Graph : GetAllModels())
+	{
+		if(UAnimNextController* Controller = Cast<UAnimNextController>(GetController(Graph)))
+		{
+			for (URigVMNode* Node : Graph->GetNodes())
+			{
+				if (UAnimNextTraitStackUnitNode* TraitStack = Cast<UAnimNextTraitStackUnitNode>(Node))
+				{
+					TraitStack->HandleAssetRenamed(Controller, InAssetData, InOldName);
+				}
+			}
+		}
 	}
 }
 

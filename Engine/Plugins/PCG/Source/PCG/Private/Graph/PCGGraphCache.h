@@ -9,9 +9,9 @@
 #include "Containers/LruCache.h"
 #include "Misc/SpinLock.h"
 #include "UObject/GCObject.h"
+#include "UObject/ObjectKey.h"
 
 class IPCGElement;
-class UPCGComponent;
 class UPCGNode;
 class UPCGSettings;
 
@@ -25,6 +25,9 @@ struct FCachedMemoryRecord
 
 	/** Memory usage in bytes of one instance. Cached here to save recomputing later. */
 	SIZE_T MemoryPerInstance = 0;
+
+	/** Allows retrieval of data ptr for logging purposes. */
+	FObjectKey Data;
 };
 
 struct FPCGCacheEntryKey
@@ -58,6 +61,12 @@ private:
 	uint32 Hash = 0;
 };
 
+namespace PCGGraphCacheHelpers
+{
+	extern thread_local bool bIsGatheringCacheSize;
+	extern TAutoConsoleVariable<bool> CVarEnableTLSGatherCacheSize;
+}
+
 /** Core idea is to store cache entries per node, but that will be less efficient
 * In cases where we have some subgraph reuse. Under that premise, we can then
 * instead store by element, as we will never recreate elements (except for arbitrary tasks)
@@ -68,7 +77,13 @@ public:
 	FPCGGraphCache(bool bGameWorld);
 	~FPCGGraphCache();
 
-	bool IsEnabled() const;
+	/** Returns whether a GetResourceSizeEx call is done for cache sizing (or pcg memory profiling) scope vs. the system-level resource gathering. */
+	static bool IsGatheringCacheSize();
+
+	/** Memory details required in the GetResourceSizeEx calls. Will always be 0 (e.g. full) when not gathering for the cache. */
+	static int CacheSizeDetailLevel();
+
+	virtual bool IsEnabled() const override;
 
 	int32 GetMemoryBudgetMB() const;
 
@@ -86,6 +101,12 @@ public:
 
 	/** True if debugging features enabled. Exposes a CVar so it can be called from editor module. */
 	bool IsDebuggingEnabled() const;
+
+	/** Reset cache stats. */
+	void ResetStats();
+
+	/** Log cache stats. */
+	void LogStats();
 
 #if WITH_EDITOR
 	/** Clears any cache entry for the given data. InSettings is optional and for logging only. */
@@ -128,5 +149,17 @@ private:
 
 	bool bIsGameWorld = true;
 
-	mutable UE::FSpinLock CacheLock;
+	mutable PCG::FLock CacheLock;
+
+	// Store Get/Store stats
+	struct FPCGCacheStats
+	{
+		int64 GetCount = 0;
+		int64 StoreCount = 0;
+		int64 HitCount = 0;
+		int64 GrowCount = 0;
+		int64 RemoveCount = 0;
+	};
+	
+	mutable FPCGCacheStats Stats;
 };

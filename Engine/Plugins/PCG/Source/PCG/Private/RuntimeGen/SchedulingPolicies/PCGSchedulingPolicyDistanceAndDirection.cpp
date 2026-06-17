@@ -30,6 +30,12 @@ double UPCGSchedulingPolicyDistanceAndDirection::CalculatePriority(const IPCGGen
 
 			const FVector GenSourceToComponent = GenerationBounds.GetClosestPointTo(GenSourcePosition) - GenSourcePosition;
 
+			if (GenSourceToComponent.IsNearlyZero())
+			{
+				// If the gen source is inside the generation bounds then always give maximum priority.
+				return 1.0;
+			}
+
 			if (bUseDistance)
 			{
 				// Normalize via grid size so that priority calculations are well behaved across different grid sizes.
@@ -132,14 +138,14 @@ bool UPCGSchedulingPolicyDistanceAndDirection::ShouldCull(const IPCGGenSourceBas
 
 bool UPCGSchedulingPolicyDistanceAndDirection::IsEquivalent(const UPCGSchedulingPolicyBase* OtherSchedulingPolicy) const
 {
-	if (!OtherSchedulingPolicy)
-	{
-		return false;
-	}
-
 	if (this == OtherSchedulingPolicy)
 	{
 		return true;
+	}
+
+	if (!Super::IsEquivalent(OtherSchedulingPolicy))
+	{
+		return false;
 	}
 
 	if (const UPCGSchedulingPolicyDistanceAndDirection* Other = Cast<UPCGSchedulingPolicyDistanceAndDirection>(OtherSchedulingPolicy))
@@ -152,8 +158,6 @@ bool UPCGSchedulingPolicyDistanceAndDirection::IsEquivalent(const UPCGScheduling
 			&& CleanupBoundsModifier == Other->CleanupBoundsModifier
 			&& NetworkMode == Other->NetworkMode;
 	}
-	else
-	{
-		return false;
-	}
+
+	return false;
 }

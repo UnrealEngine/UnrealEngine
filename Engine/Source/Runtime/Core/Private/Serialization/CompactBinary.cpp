@@ -975,3 +975,36 @@ FCompositeBuffer FCbObject::GetBuffer() const
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+namespace UE::CompactBinary::Private
+{
+
+PRAGMA_DISABLE_INTERNAL_WARNINGS;
+FORCENOINLINE void ReferenceDebugTypes(
+	FDebugCb*,
+	FDebugCbObject*,
+	FDebugCbUniformObject*,
+	FDebugCbArray*,
+	FDebugCbUniformArray*,
+	FDebugCbBinary*,
+	FDebugCbString*,
+	FDebugCbIntegerPositive*,
+	FDebugCbIntegerNegative*,
+	FDebugCbFloat32*,
+	FDebugCbFloat64*,
+	FDebugCbObjectAttachment*,
+	FDebugCbBinaryAttachment*,
+	FDebugCbHash*,
+	FDebugCbUuid*,
+	FDebugCbDateTime*,
+	FDebugCbTimeSpan*,
+	FDebugCbObjectId*,
+	FDebugCbCustomById*,
+	FDebugCbCustomByName*)
+{
+}
+PRAGMA_ENABLE_INTERNAL_WARNINGS;
+
+} // UE::CompactBinary::Private
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

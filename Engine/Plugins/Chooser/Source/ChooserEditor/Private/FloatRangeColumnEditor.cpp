@@ -14,11 +14,15 @@
 #include "SPropertyAccessChainWidget.h"
 #include "ScopedTransaction.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Features/IModularFeatures.h"
+
+#include "IPropertyAccessEditor.h"
 
 #define LOCTEXT_NAMESPACE "FloatRangeColumnEditor"
 
 namespace UE::ChooserEditor
 {
+
 
 TSharedRef<SWidget> CreateFloatPropertyWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged)
 {
@@ -74,19 +78,19 @@ TSharedRef<SWidget> CreateFloatRangeColumnWidget(UChooserTable* Chooser, FChoose
 			SNew(SNumericEntryBox<float>)
 			.Visibility_Lambda([FloatRangeColumn, Row]
 			{
-				return FloatRangeColumn->RowValues[Row].bNoMin ? EVisibility::Hidden : EVisibility::Visible;
+				return (FloatRangeColumn->RowValues.IsValidIndex(Row) && FloatRangeColumn->RowValues[Row].bNoMin) ? EVisibility::Hidden : EVisibility::Visible;
 			})
 			.MaxValue_Lambda([FloatRangeColumn, Row]()
 			{
-				return (Row < FloatRangeColumn->RowValues.Num()) ? FloatRangeColumn->RowValues[Row].Max : 0;
+				return (FloatRangeColumn->RowValues.IsValidIndex(Row)) ? FloatRangeColumn->RowValues[Row].Max : 0;
 			})
 			.Value_Lambda([FloatRangeColumn, Row]()
 			{
-				return (Row < FloatRangeColumn->RowValues.Num()) ? FloatRangeColumn->RowValues[Row].Min : 0;
+				return (FloatRangeColumn->RowValues.IsValidIndex(Row)) ? FloatRangeColumn->RowValues[Row].Min : 0;
 			})
 			.OnValueCommitted_Lambda([Chooser, FloatRangeColumn, Row](float NewValue, ETextCommit::Type CommitType)
 			{
-				if (Row < FloatRangeColumn->RowValues.Num())
+				if (FloatRangeColumn->RowValues.IsValidIndex(Row))
 				{
 					const FScopedTransaction Transaction(LOCTEXT("Edit Min Value", "Edit Min Value"));
 					Chooser->Modify(true);
@@ -99,7 +103,7 @@ TSharedRef<SWidget> CreateFloatRangeColumnWidget(UChooserTable* Chooser, FChoose
 			SNew(SEditableTextBox).IsReadOnly(true).Text(LOCTEXT("negativeinfinity","-∞"))
 				.Visibility_Lambda([FloatRangeColumn, Row]
 				{
-					return FloatRangeColumn->RowValues[Row].bNoMin ? EVisibility::Visible : EVisibility::Hidden;
+					return (FloatRangeColumn->RowValues.IsValidIndex(Row) && FloatRangeColumn->RowValues[Row].bNoMin) ? EVisibility::Visible : EVisibility::Hidden;
 				})
 		]
 	]
@@ -115,19 +119,19 @@ TSharedRef<SWidget> CreateFloatRangeColumnWidget(UChooserTable* Chooser, FChoose
 			SNew(SNumericEntryBox<float>)
 			.Visibility_Lambda([FloatRangeColumn, Row]
 			{
-				return FloatRangeColumn->RowValues[Row].bNoMax ? EVisibility::Hidden : EVisibility::Visible;
+				return (FloatRangeColumn->RowValues.IsValidIndex(Row) && FloatRangeColumn->RowValues[Row].bNoMax) ? EVisibility::Hidden : EVisibility::Visible;
 			})
 			.MinValue_Lambda([FloatRangeColumn, Row]()
 			{
-				return (Row < FloatRangeColumn->RowValues.Num()) ? FloatRangeColumn->RowValues[Row].Min : 0;
+				return (FloatRangeColumn->RowValues.IsValidIndex(Row)) ? FloatRangeColumn->RowValues[Row].Min : 0;
 			})
 			.Value_Lambda([FloatRangeColumn, Row]()
 			{
-				return (Row < FloatRangeColumn->RowValues.Num()) ? FloatRangeColumn->RowValues[Row].Max : 0;
+				return (FloatRangeColumn->RowValues.IsValidIndex(Row)) ? FloatRangeColumn->RowValues[Row].Max : 0;
 			})
 			.OnValueCommitted_Lambda([Chooser, FloatRangeColumn, Row](float NewValue, ETextCommit::Type CommitType)
 			{
-				if (Row < FloatRangeColumn->RowValues.Num())
+				if (FloatRangeColumn->RowValues.IsValidIndex(Row))
 				{
 					const FScopedTransaction Transaction(LOCTEXT("Edit Max", "Edit Max Value"));
 					Chooser->Modify(true);
@@ -140,7 +144,7 @@ TSharedRef<SWidget> CreateFloatRangeColumnWidget(UChooserTable* Chooser, FChoose
 			SNew(SEditableTextBox).IsReadOnly(true).Text(LOCTEXT("infinity","∞"))
 				.Visibility_Lambda([FloatRangeColumn, Row]
 				{
-					return FloatRangeColumn->RowValues[Row].bNoMax ? EVisibility::Visible : EVisibility::Hidden;
+					return  (FloatRangeColumn->RowValues.IsValidIndex(Row) && FloatRangeColumn->RowValues[Row].bNoMax) ? EVisibility::Visible : EVisibility::Hidden;
 				})
 		]
 	]
@@ -149,12 +153,18 @@ TSharedRef<SWidget> CreateFloatRangeColumnWidget(UChooserTable* Chooser, FChoose
 		SNew(STextBlock).Text(LOCTEXT("FloatRangeRight", " )"))
 	];
 }
-
+		
+void CreateFloatPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
+{
+	CreatePropertyAccessMenus<FFloatContextProperty>("double", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, BindingChanged);
+}
 	
 void RegisterFloatRangeWidgets()
 {
 	FObjectChooserWidgetFactories::RegisterWidgetCreator(FFloatContextProperty::StaticStruct(), CreateFloatPropertyWidget);
 	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FFloatRangeColumn::StaticStruct(), CreateFloatRangeColumnWidget);
+
+	FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterFloatBase::StaticStruct(), CreateFloatPropertyMenus);
 }
 	
 }

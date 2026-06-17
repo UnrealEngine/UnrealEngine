@@ -37,6 +37,19 @@ public:
 
 	/** Returns the tooltip text for that object */
 	virtual FText GetObjectNameTooltip(UObject* Object) const = 0;
+
+	/** Whether or not the name has a suffix */
+	virtual bool ObjectDisplayNameHasSuffix(const UObject* Object) const
+	{
+		return false;
+	};
+
+	/** Returns the displayed suffix for that object. */
+	virtual FText GetObjectDisplayNameSuffix(const UObject* Object) const
+	{
+		return FText();
+	}
+
 };
 
 } //end namespace UE::EditorWidgets

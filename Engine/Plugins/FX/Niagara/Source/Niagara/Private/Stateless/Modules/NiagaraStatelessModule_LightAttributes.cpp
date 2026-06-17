@@ -2,6 +2,7 @@
 
 #include "Stateless/Modules/NiagaraStatelessModule_LightAttributes.h"
 
+#include "Stateless/Modules/NiagaraStatelessModuleCommon.h"
 #include "Stateless/NiagaraStatelessCommon.h"
 #include "Stateless/NiagaraStatelessEmitterDataBuildContext.h"
 #include "Stateless/NiagaraStatelessParticleSimContext.h"
@@ -78,14 +79,26 @@ namespace NSMLightAttributesPrivate
 		const FModuleBuiltData* ModuleBuiltData = ParticleSimulationContext.ReadBuiltData<FModuleBuiltData>();
 		const float* NormalizedAgeData = ParticleSimulationContext.GetParticleNormalizedAge();
 
+		float RadiusScale = 1.0f;
+		if (const FNiagaraStatelessSystemScaleBuildData* SystemScaleBuildData = ParticleSimulationContext.ReadSharedBuiltData<FNiagaraStatelessSystemScaleBuildData>())
+		{
+			if (SystemScaleBuildData->bScaleInitialLightRadius)
+			{
+				const FVector3f LocalToWorldScale3D = ParticleSimulationContext.GetLocalToWorldScale();
+				const float LocalToWorldScale = SystemScaleBuildData->bScaleInitialLightRadiusBySingleAxis ? LocalToWorldScale3D.Component(int32(SystemScaleBuildData->ScaleInitialLightRadiusScalingAxis)) : LocalToWorldScale3D.GetMax();
+				RadiusScale = FMath::Lerp(1.0f, LocalToWorldScale, SystemScaleBuildData->ScaleInitialLightRadiusScaleAmount);
+			}
+		}
+
 		for (uint32 i=0; i < ParticleSimulationContext.GetNumInstances(); ++i)
 		{
 			for ( int a=0; a < int(EModuleAttribute::Num); ++a )
 			{
 				if (ModuleBuiltData->AttributeOffset[a] != INDEX_NONE)
 				{
+					const float Scale = a == int(EModuleAttribute::Radius) ? RadiusScale : 1.0f;
 					const float Value = ParticleSimulationContext.SampleDistributionValue<float>(ModuleBuiltData->AttributeDistributionParameters[a], i, 0, NormalizedAgeData[i]);
-					ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->AttributeOffset[a], i, Value);
+					ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->AttributeOffset[a], i, Value * Scale);
 				}
 			}
 		}

@@ -112,6 +112,7 @@ const uint32 OutOfMemoryExceptionCode = 0xc000;
 constexpr double DefaultCrashHandlingTimeoutSecs = 60.0;
 
 namespace {
+
 	/**
 	 * Write a Windows minidump to disk
 	 * @param The Crash context with its data already serialized into its buffer
@@ -251,7 +252,7 @@ void FWindowsPlatformCrashContext::CopyOptionalAttachments(const TCHAR* BaseOutp
 	FString OptionalAttachmentsDirectory = FPaths::Combine(BaseOutputDirectory, CrashReportOptionalAttachmentsDirName);
 	if (!IFileManager::Get().MakeDirectory(*OptionalAttachmentsDirectory))
 	{
-		UE_LOG(LogWindows, Error, TEXT("Error creating crash report's optional attachments directory %s"), *OptionalAttachmentsDirectory);
+		UE_LOGF(LogWindows, Error, "Error creating crash report's optional attachments directory %ls", *OptionalAttachmentsDirectory);
 		return;
 	}
 
@@ -266,7 +267,7 @@ void FWindowsPlatformCrashContext::CopyOptionalAttachments(const TCHAR* BaseOutp
 		}
 		else
 		{
-			UE_LOG(LogWindows, Error, TEXT("Error moving crash report's optional attachment file %s to output directory"), *OptionalAttachmentFilepath);
+			UE_LOGF(LogWindows, Error, "Error moving crash report's optional attachment file %ls to output directory", *OptionalAttachmentFilepath);
 		}
 	}
 
@@ -300,7 +301,7 @@ void FWindowsPlatformCrashContext::WriteOptionalAttachmentsXML(const FString& Fi
 
 	if (!FFileHelper::SaveStringToFile(Buffer, *Filepath, FFileHelper::EEncodingOptions::AutoDetect))
 	{
-		UE_LOG(LogWindows, Error, TEXT("Error writing optional attachments XML file %s"), *Filepath);
+		UE_LOGF(LogWindows, Error, "Error writing optional attachments XML file %ls", *Filepath);
 	}
 }
 
@@ -327,6 +328,9 @@ void FWindowsPlatformCrashContext::AddPlatformSpecificProperties() const
 	AddCrashProperty(TEXT("PlatformSupportsWindows11"), FWindowsPlatformMisc::SupportsWindows11());
 	AddCrashProperty(TEXT("IsRunningOnBattery"), FPlatformMisc::IsRunningOnBattery());
 	AddCrashProperty(TEXT("IsUsingBatterySaver"), FWindowsPlatformMisc::IsUsingBatterySaver());
+	AddCrashProperty(TEXT("HostArchitecture"), FWindowsPlatformMisc::GetHostArchitecture());
+	AddCrashProperty(TEXT("IsDeviceHandheld"), FPlatformMisc::IsDeviceGamingHandheld());
+
 	WIDECHAR DriveName = 0;
 	const TCHAR* BaseDir = FWindowsPlatformProcess::BaseDir();
 	if (BaseDir && *BaseDir)
@@ -360,19 +364,42 @@ void FWindowsPlatformCrashContext::CopyPlatformSpecificFiles(const TCHAR* Output
 {
 	FGenericCrashContext::CopyPlatformSpecificFiles(OutputDirectory, Context);
 
+	auto GetRecordCrashDump = [this](const TCHAR* Key)
+		{
+			bool bRecordCrashDump = true;
+
+			static const TCHAR* SectionName = TEXT("CrashReportClient");
+
+			const TCHAR* CrashConfigFilePath = GetCrashConfigFilePath();
+			if (IFileManager::Get().FileExists(CrashConfigFilePath))
+			{
+				FConfigFile CrashConfigFile;
+				CrashConfigFile.Read(CrashConfigFilePath);
+				if (CrashConfigFile.GetBool(SectionName, Key, bRecordCrashDump))
+				{
+					return bRecordCrashDump;
+				}
+			}
+
+#if UE_EDITOR
+			if (GConfig->GetBool(SectionName, Key, bRecordCrashDump, GEditorIni))
+			{
+				return bRecordCrashDump;
+			}
+#endif
+
+			GConfig->GetBool(SectionName, Key, bRecordCrashDump, GEngineIni);
+			return bRecordCrashDump;
+		};
+
 	bool bRecordCrashDump = true;
 	switch (Type)
 	{
 		case ECrashContextType::Stall:
-			GConfig->GetBool(TEXT("CrashReportClient"), TEXT("Stall.RecordDump"), bRecordCrashDump, GEngineIni);
+			bRecordCrashDump = GetRecordCrashDump(TEXT("Stall.RecordDump"));
 			break;
 		case ECrashContextType::Ensure:
-#if UE_EDITOR
-			if (!GConfig->GetBool(TEXT("CrashReportClient"), TEXT("Ensure.RecordDump"), bRecordCrashDump, GEditorIni))
-#endif
-			{
-				GConfig->GetBool(TEXT("CrashReportClient"), TEXT("Ensure.RecordDump"), bRecordCrashDump, GEngineIni);
-			}
+			bRecordCrashDump = GetRecordCrashDump(TEXT("Ensure.RecordDump"));
 			break;
 		case ECrashContextType::AbnormalShutdown:
 		case ECrashContextType::Assert:
@@ -611,7 +638,7 @@ FProcHandle LaunchCrashReportClient(void** OutWritePipe, void** OutReadPipe, uin
 			*OutCrashReportClientProcessId = std::underlying_type_t<UE::HAL::EProcessId>(ProcessId);
 		}
 		
-		UE_LOG(LogWindows, Log, TEXT("Started CrashReportClient (pid=%d)"), std::underlying_type_t<UE::HAL::EProcessId>(ProcessId));
+		UE_LOGF(LogWindows, Log, "Started CrashReportClient (pid=%d)", std::underlying_type_t<UE::HAL::EProcessId>(ProcessId));
 
 		// The CRC instance launched above will respanwn itself to sever the link with the Editor process group. This way, if the user kills the Editor
 		// process group in TaskManager, CRC will not die at the same moment and will be able to capture the Editor exit code and send the session summary.
@@ -674,13 +701,13 @@ static FCriticalSection GMonitorLock;
 /**
  * Guard against additional context callbacks crashing
  */
-void GuardedDumpAdditionalContext(const TCHAR* CrashDirectoryAbsolute)
+void GuardedDumpAdditionalContext(const TCHAR* CrashDirectoryAbsolute, const FAdditionalCrashContextParams& Params)
 {
 #if !PLATFORM_SEH_EXCEPTIONS_DISABLED
 	__try
 #endif
 	{
-		FGenericCrashContext::DumpAdditionalContext(CrashDirectoryAbsolute);
+		FGenericCrashContext::DumpAdditionalContext(CrashDirectoryAbsolute, Params);
 	}
 #if !PLATFORM_SEH_EXCEPTIONS_DISABLED
 	__except (TRUE)
@@ -871,8 +898,15 @@ int32 ReportCrashForMonitor(
 		// Copy the log file to output
 		FGenericCrashContext::DumpLog(CrashDirectoryAbsolute);
 
+		// Generate some files that needs to be done in the crashing process
+		FGenericCrashContext::GenerateFiles(*CrashDirectoryAbsolute);
+
 		// Dump additional context
-		GuardedDumpAdditionalContext(*CrashDirectoryAbsolute);
+		FAdditionalCrashContextParams Params =
+		{ 
+			.CrashedThreadId = SharedContext->CrashingThreadId
+		};
+		GuardedDumpAdditionalContext(*CrashDirectoryAbsolute, Params);
 	}
 
 	// Allow the monitor process to take window focus
@@ -999,11 +1033,18 @@ int32 ReportCrashUsingCrashReportClient(FWindowsPlatformCrashContext& InContext,
 			const FString CrashContextXMLPath = FPaths::Combine(*CrashFolderAbsolute, FPlatformCrashContext::CrashContextRuntimeXMLNameW);
 			InContext.SerializeAsXML(*CrashContextXMLPath);
 
-			// Copy platform specific files (e.g. minidump) to output directory
+			// Generate some files that needs to be done in the crashing process
+			FGenericCrashContext::GenerateFiles(*CrashFolderAbsolute);
+
+			// Generate and copy platform specific files (e.g. minidump) to output directory
 			InContext.CopyPlatformSpecificFiles(*CrashFolderAbsolute, (void*) ExceptionInfo);
 
 			// Dump additional context
-			GuardedDumpAdditionalContext(*CrashFolderAbsolute);
+			FAdditionalCrashContextParams Params =
+			{
+				.CrashedThreadId = InContext.GetCrashedThreadId()
+			};
+			GuardedDumpAdditionalContext(*CrashFolderAbsolute, Params);
 
 			// Copy the log file to output
 			FGenericCrashContext::DumpLog(CrashFolderAbsolute);
@@ -1041,13 +1082,13 @@ int32 ReportCrashUsingCrashReportClient(FWindowsPlatformCrashContext& InContext,
 				CrashReportClientArguments += TEXT(" -nullrhi");
 			}
 
-			CrashReportClientArguments += FString(TEXT(" -AppName=")) + AppName;
-			CrashReportClientArguments += FString(TEXT(" -CrashGUID=")) + CrashGUID;
+			CrashReportClientArguments += FString(" -AppName=") + AppName;
+			CrashReportClientArguments += FString(" -CrashGUID=") + CrashGUID;
 
 			const FString DownstreamStorage = FWindowsPlatformStackWalk::GetDownstreamStorage();
 			if (!DownstreamStorage.IsEmpty())
 			{
-				CrashReportClientArguments += FString(TEXT(" -DebugSymbols=")) + DownstreamStorage;
+				CrashReportClientArguments += FString(" -DebugSymbols=") + DownstreamStorage;
 			}
 
 			// CrashReportClient.exe should run without dragging in binaries from an inherited dll directory
@@ -1099,7 +1140,7 @@ int32 ReportCrashUsingCrashReportClient(FWindowsPlatformCrashContext& InContext,
 
 		if (!bCrashReporterRan)
 		{
-			UE_LOG(LogWindows, Log, TEXT("Could not start crash report client using %s"), CrashReporterClientPath);
+			UE_LOGF(LogWindows, Log, "Could not start crash report client using %ls", CrashReporterClientPath);
 
 			if (GWarn != nullptr)
 			{
@@ -1146,7 +1187,7 @@ THIRD_PARTY_INCLUDES_END
 void CreateExceptionInfoString(EXCEPTION_RECORD* ExceptionRecord, TCHAR* OutErrorString, int32 ErrorStringBufSize)
 {
 	// #CrashReport: 2014-08-18 Fix FString usage?
-	FString ErrorString = TEXT("Unhandled Exception: ");
+	FString ErrorString = "Unhandled Exception: ";
 
 #define HANDLE_CASE(x) case x: ErrorString += TEXT(#x); break;
 
@@ -1162,13 +1203,7 @@ void CreateExceptionInfoString(EXCEPTION_RECORD* ExceptionRecord, TCHAR* OutErro
 		{
 			ErrorString += TEXT("writing address ");
 		}
-		ErrorString += FString::Printf(
-#if PLATFORM_64BITS
-			TEXT("0x%016llx")
-#else
-			TEXT("0x%08x")
-#endif
-			, ExceptionRecord->ExceptionInformation[1]);
+		ErrorString += FString::Printf(TEXT("0x%016llx"), ExceptionRecord->ExceptionInformation[1]);
 		break;
 	HANDLE_CASE(EXCEPTION_ARRAY_BOUNDS_EXCEEDED)
 	HANDLE_CASE(EXCEPTION_DATATYPE_MISALIGNMENT)
@@ -1268,6 +1303,8 @@ private:
 		__try
 #endif
 		{
+			FPlatformProcess::SetThreadName(TEXT("CrashReportingThread"));
+
 			bool bStopThreadRequested = false;
 			while (!bStopThreadRequested)
 			{
@@ -1305,7 +1342,7 @@ private:
 		__except(EXCEPTION_EXECUTE_HANDLER)
 		{
 			// The crash reporting thread crashed itself. Exit with a code that the out-of-process monitor will be able to pick up and report into analytics.
-			::exit(ECrashExitCodes::CrashReporterCrashed);
+			TerminateProcess(GetCurrentProcess(), (UINT)ECrashExitCodes::CrashReporterCrashed);
 		}
 #endif
 		return 0;
@@ -1422,11 +1459,11 @@ public:
 #if !NOINITCRASHREPORTER
 		if (::signal(SIGABRT, AbortHandler) != SIG_ERR)
 		{
-			UE_LOG(LogWindows, Log, TEXT("Custom abort handler registered for crash reporting."));
+			UE_LOGF(LogWindows, Log, "Custom abort handler registered for crash reporting.");
 		}
 		else
 		{
-			UE_LOG(LogWindows, Error, TEXT("Unable to register custom abort handler for crash reporting."));
+			UE_LOGF(LogWindows, Error, "Unable to register custom abort handler for crash reporting.");
 		}
 #endif
 	}
@@ -1489,6 +1526,9 @@ public:
 	/** Crashes during static init should be reported directly to crash monitor. */
 	FORCEINLINE int32 OnCrashDuringStaticInit(LPEXCEPTION_POINTERS InExceptionInfo)
 	{
+		CrashingThreadId = GetCurrentThreadId();
+		CrashingThreadHandle = GetCurrentThread();
+
 		void* ErrorProgramCounter = nullptr;
         if (InExceptionInfo && InExceptionInfo->ExceptionRecord)
         {
@@ -1530,7 +1570,10 @@ private:
 	FORCENOINLINE void HandleCrashInternal()
 	{
 		// Stop the heartbeat thread so that it doesn't interfere with crashreporting
-		FThreadHeartBeat::Get().Stop();
+		if (FThreadHeartBeat* HB = FThreadHeartBeat::GetNoInit())
+		{
+			HB->Stop();
+		}
 
 		// Then try run time crash processing and broadcast information about a crash.
 		FCoreDelegates::OnHandleSystemError.Broadcast();

@@ -242,6 +242,7 @@ bool FSourceControlViewportMenu::IsHighlighted(TWeakPtr<SLevelViewport> Viewport
 void FSourceControlViewportMenu::OnOpacityCommitted(uint8 NewValue, ETextCommit::Type CommitType, TWeakPtr<SLevelViewport> Viewport)
 {
 	SetOpacityValue(NewValue, Viewport);
+	SourceControlViewportUtils::SaveFeedbackSettings();
 }
 
 void FSourceControlViewportMenu::SetOpacityValue(uint8 NewValue, TWeakPtr<SLevelViewport> Viewport)

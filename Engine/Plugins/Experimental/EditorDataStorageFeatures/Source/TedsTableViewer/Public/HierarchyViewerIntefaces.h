@@ -15,30 +15,76 @@ namespace UE::Editor::DataStorage
 	class IHierarchyViewerDataInterface
 	{
 	public:
-		UE_API virtual ~IHierarchyViewerDataInterface() = default;
-		UE_API virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const = 0;
+
+		// Delegate that is fired when the parent of a row on this hierarchy changes
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnParentChanged, RowHandle);
+		
+		virtual ~IHierarchyViewerDataInterface() = default;
+		virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const = 0;
+		virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn,
+			ICoreProvider::ETraversalOrder TraversalOrder = ICoreProvider::ETraversalOrder::PreOrder) const = 0;
+		
+		FOnParentChanged& OnHierarchyChangedEvent()
+		{
+			return ParentChangedEvent;
+		}
+
+	protected:
+		FOnParentChanged ParentChangedEvent;
 	};
 
 	// Data interface for the hierarchy viewer that operates on a single FHierarchyHandle 
 	class FHierarchyViewerData : public IHierarchyViewerDataInterface
 	{
 	public:
-		UE_API explicit FHierarchyViewerData(FHierarchyHandle InHierarchyHandle);
+		UE_API explicit FHierarchyViewerData(ICoreProvider& Storage, FHierarchyHandle InHierarchyHandle);
+		UE_API virtual ~FHierarchyViewerData() override;
 		UE_API virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const override;
-	private:
-		FHierarchyHandle HierarchyHandle;
-	};
+		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn,
+			ICoreProvider::ETraversalOrder TraversalOrder = ICoreProvider::ETraversalOrder::PreOrder) const override;
+		UE_API FHierarchyHandle GetHierarchy() const;
 
-	// Legacy data interface for the hierarchy viewer that supports arbitrary hierarchy column types alongside a function to extract the row handle from the column data
-	class FHierarchyViewerLegacyData : public IHierarchyViewerDataInterface
-	{
-	public:
-		UE_API FHierarchyViewerLegacyData(const UScriptStruct* InHierarchyDataColumnType, TFunction<RowHandle(const void*, const UScriptStruct*)> InGetRowHandleFn);
-		UE_API virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const override;
+	protected:
+		void RegisterQueries(ICoreProvider& Storage);
+		void UnRegisterQueries(ICoreProvider& Storage);
 		
 	protected:
-		const UScriptStruct* HierarchyDataColumnType;
-		TFunction<RowHandle(const void*, const UScriptStruct*)> GetRowHandleFn;
+		FHierarchyHandle HierarchyHandle;
+		QueryHandle ParentAddedQuery = InvalidQueryHandle;
+		QueryHandle ParentRemovedQuery = InvalidQueryHandle;
+	};
+
+	// Accepts an ordered list of hierarchies to combine into one singular view.
+	class FHierarchyViewerMultiData : public IHierarchyViewerDataInterface
+	{
+	public:
+		UE_API FHierarchyViewerMultiData(ICoreProvider& Storage, TArray<FHierarchyHandle> OrderedHierarchyHandles);
+		// Returns the first parent it finds among the list of hierarchies
+		UE_API virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const override;
+		// Does a DFS of each hierarchy one-by-one. If a child is encountered multiple times in different hierarchies, it is only reported in the first instance
+		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn,
+			ICoreProvider::ETraversalOrder TraversalOrder = ICoreProvider::ETraversalOrder::PreOrder) const override;
+
+		// Iterate over each contained hierarchy data. The callback can return false to terminate iteration early
+		UE_API void ForEachHierarchyData(TFunctionRef<bool(const TSharedRef<FHierarchyViewerData>&)> VisitFn) const;
+
+	protected:
+		TArray<TSharedPtr<FHierarchyViewerData>> Hierarchies;
+	};
+
+	// Data interface for a hierarchical relation registered directly via RegisterRelationType (HierarchyMode != Disabled).
+	// These relations are not registered in FTedsHierarchyRegistrar and have no FHierarchyHandle, but still support
+	// parent/child traversal via the RelationTypeHandle API on ICoreProvider.
+	class FRelationTypeHierarchyViewerData : public IHierarchyViewerDataInterface
+	{
+	public:
+		UE_API explicit FRelationTypeHierarchyViewerData(RelationTypeHandle InRelationType);
+		UE_API virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const override;
+		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn,
+			ICoreProvider::ETraversalOrder TraversalOrder = ICoreProvider::ETraversalOrder::PreOrder) const override;
+
+	private:
+		RelationTypeHandle RelationType;
 	};
 }
 

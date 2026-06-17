@@ -7,6 +7,7 @@
 #include "ISMPartition/ISMComponentDescriptor.h"
 #include "MassEntityTypes.h"
 #include "MassRepresentationTypes.h"
+#include "MassSkinnedMeshRepresentationTypes.h"
 #include "InstancedActorsIndex.h"
 #include "InstancedActorsTypes.generated.h"
 
@@ -259,6 +260,11 @@ struct FInstancedActorsMeshSwitchFragment : public FMassFragment
 	// @see UInstancedActorsVisualizationSwitcherProcessor
 	UPROPERTY()
 	FStaticMeshInstanceVisualizationDescHandle NewStaticMeshDescHandle;
+	
+	// The pending Mass skinned mesh representation index we want to switch to.
+	// @see UInstancedActorsVisualizationSwitcherProcessor
+	UPROPERTY()
+	FSkinnedMeshInstanceVisualizationDescHandle NewSkinnedMeshDescHandle;
 };
 
 

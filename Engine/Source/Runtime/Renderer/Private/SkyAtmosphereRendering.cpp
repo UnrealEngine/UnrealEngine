@@ -5,24 +5,77 @@
 =============================================================================*/
 
 #include "SkyAtmosphereRendering.h"
+#include "CoreMinimal.h"
+#include "BlueNoise.h"
 #include "CanvasTypes.h"
-#include "Components/SkyAtmosphereComponent.h"
-#include "DeferredShadingRenderer.h"
+#include "CommonRenderResources.h"
+#include "Containers/ArrayView.h"
+#include "Containers/StringView.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "DistanceFieldLightingShared.h"
+#include "DynamicRHI.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
+#include "ExtensibleUniformBuffer.h"
+#include "GlobalRenderResources.h"
+#include "GlobalShader.h"
+#include "HAL/IConsoleManager.h"
 #include "LightSceneInfo.h"
+#include "LightSceneProxy.h"
+#include "Logging/LogMacros.h"
+#include "Math/Color.h"
+#include "Math/RandomStream.h"
+#include "MeshMaterialShader.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "PipelineStateCache.h"
 #include "PixelShaderUtils.h"
+#include "PostProcess/PostProcessing.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ReadOnlyCVARCache.h"
+#include "RenderCommandTag.h"
+#include "RendererInterface.h"
+
+#include "RendererUtils.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
 #include "Rendering/SkyAtmosphereCommonData.h"
+#include "RenderingThread.h"
+#include "RenderResource.h"
+#include "RenderTargetPool.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHIBufferInitializer.h"
+#include "RHICommandList.h"
+#include "RHIPipeline.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "RHIUtilities.h"
+#include "SceneInterface.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
-#include "SceneRenderTargetParameters.h"
+#include "SceneRendering.h"
+#include "SceneTextures.h"
+#include "SceneTexturesConfig.h"
+#include "SceneTypes.h"
+#include "SceneUniformBuffer.h"
+#include "SceneView.h"
+#include "ScreenPass.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShaderParameterUtils.h"
+#include "ShowFlags.h"
+#include "Stats/Stats.h"
+#include "SystemTextures.h"
+#include "TextureFallbacks.h"
+#include "UnrealEngine.h"
+#include "VirtualShadowMaps/VirtualShadowMapArray.h"
+#include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
 #include "VolumeLighting.h"
 #include "VolumetricCloudRendering.h"
-#include "VirtualShadowMaps/VirtualShadowMapArray.h"
-#include "RendererUtils.h"
-#include "ScreenPass.h"
-#include "UnrealEngine.h"
-#include "PostProcess/PostProcessing.h" // IsPostProcessingWithAlphaChannelSupported
-#include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
+#include "SceneViewState.h"
+
+DEFINE_LOG_CATEGORY(LogSkyAtmosphereRendering)
 
 
 //PRAGMA_DISABLE_OPTIMIZATION
@@ -227,9 +280,8 @@ static TAutoConsoleVariable<int32> CVarSkyAtmosphereEditorNotifications(
 
 static TAutoConsoleVariable<int32> CVarSkyAtmosphereAsyncCompute(
 	TEXT("r.SkyAtmosphereAsyncCompute"), 0,
-	TEXT("SkyAtmosphere on async compute (default: false). When running on the async pipe, SkyAtmosphere lut generation will overlap with the occlusion pass.\n"),
+	TEXT("SkyAtmosphere on async compute (default: false). When running on the async pipe, SkyAtmosphere LUT generation will overlap with the occlusion pass.\n When enabled, opaque shadow map sampling on atmosphere will be disabled to avoid race conditions because these textures can be created in an overlaping parallel thread."),
 	ECVF_RenderThreadSafe);
-
 
 DECLARE_GPU_STAT(SkyAtmosphereLUTs);
 DECLARE_GPU_STAT(SkyAtmosphere);
@@ -261,6 +313,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FSkyAtmosphereInternalCommonParameters, )
 	SHADER_PARAMETER(float, MultiScatteringSampleCount)
 	SHADER_PARAMETER(float, AerialPespectiveViewDistanceScale)
 	SHADER_PARAMETER(float, FogShowFlagFactor)
+
+	SHADER_PARAMETER_STRUCT(FBlueNoise, BlueNoise)
 
 	SHADER_PARAMETER(FVector3f, SkyLuminanceFactor)
 	SHADER_PARAMETER(FVector3f, SkyAndAerialPerspectiveLuminanceFactor)
@@ -309,9 +363,14 @@ auto GetDefaultSkyAtmosphereRealTimeReflectionLUTUniformBuffer()
 #define KM_TO_CM  100000.0f
 #define CM_TO_KM  (1.0f / KM_TO_CM)
 
+static bool GetSkyAtmosphereAsyncComputeEnabled()
+{
+	return CVarSkyAtmosphereAsyncCompute.GetValueOnRenderThread() != 0;
+}
+
 ESkyAtmospherePassLocation GetSkyAtmospherePassLocation()
 {
-	if (CVarSkyAtmosphereAsyncCompute.GetValueOnAnyThread() != 0)
+	if (GetSkyAtmosphereAsyncComputeEnabled())
 	{
 		return ESkyAtmospherePassLocation::BeforePrePass;
 	}
@@ -334,12 +393,23 @@ static bool VirtualShadowMapSamplingSupported(EShaderPlatform ShaderPlatform)
 }
 
 
-bool ShouldSkySampleAtmosphereLightsOpaqueShadow(const FScene& Scene, const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos, SkyAtmosphereLightShadowData& LightShadowData)
+bool ShouldSkySampleAtmosphereLightsOpaqueShadow(const FScene& Scene, const FVisibleLightInfoArray& VisibleLightInfos, SkyAtmosphereLightShadowData& LightShadowData, FDynamicShadowsTaskData* FilterDynamicShadowTaskData)
 {
 	LightShadowData.LightVolumetricShadowSceneinfo0 = Scene.AtmosphereLights[0];
 	LightShadowData.LightVolumetricShadowSceneinfo1 = Scene.AtmosphereLights[1];
+
+	bool bCastShadowOnAtmosphereLight0 = LightShadowData.LightVolumetricShadowSceneinfo0 && LightShadowData.LightVolumetricShadowSceneinfo0->Proxy && LightShadowData.LightVolumetricShadowSceneinfo0->Proxy->GetCastShadowsOnAtmosphere();
+	bool bCastShadowOnAtmosphereLight1 = LightShadowData.LightVolumetricShadowSceneinfo1 && LightShadowData.LightVolumetricShadowSceneinfo1->Proxy && LightShadowData.LightVolumetricShadowSceneinfo1->Proxy->GetCastShadowsOnAtmosphere();
 	
-	if (LightShadowData.LightVolumetricShadowSceneinfo0 && LightShadowData.LightVolumetricShadowSceneinfo0->Proxy && LightShadowData.LightVolumetricShadowSceneinfo0->Proxy->GetCastShadowsOnAtmosphere())
+	if (FilterDynamicShadowTaskData != nullptr && (bCastShadowOnAtmosphereLight0 || bCastShadowOnAtmosphereLight1))
+	{
+		// FilterDynamicShadows runs on a parallel task and writes = VisibleLightInfo.ShadowsToProject concurrently
+		// Wait before accessing = VisibleLightInfo.ShadowsToProject in GetFirstWholeSceneShadowMap.
+		extern void WaitForFilterDynamicShadowsTask(FDynamicShadowsTaskData* TaskData);
+		WaitForFilterDynamicShadowsTask(FilterDynamicShadowTaskData);
+	}
+	
+	if (bCastShadowOnAtmosphereLight0)
 	{
 		const FVisibleLightInfo& Light0 = VisibleLightInfos[LightShadowData.LightVolumetricShadowSceneinfo0->Id];
 		LightShadowData.ProjectedShadowInfo0 = GetFirstWholeSceneShadowMap(Light0);	
@@ -354,7 +424,7 @@ bool ShouldSkySampleAtmosphereLightsOpaqueShadow(const FScene& Scene, const TArr
 			LightShadowData.VirtualShadowMapId0 = INDEX_NONE;
 		}
 	}
-	if (LightShadowData.LightVolumetricShadowSceneinfo1 && LightShadowData.LightVolumetricShadowSceneinfo1->Proxy && LightShadowData.LightVolumetricShadowSceneinfo1->Proxy->GetCastShadowsOnAtmosphere())
+	if (bCastShadowOnAtmosphereLight1)
 	{
 		const FVisibleLightInfo& Light1 = VisibleLightInfos[LightShadowData.LightVolumetricShadowSceneinfo1->Id];
 		LightShadowData.ProjectedShadowInfo1 = GetFirstWholeSceneShadowMap(Light1);
@@ -384,7 +454,16 @@ void GetSkyAtmosphereLightsUniformBuffers(
 {
 	FVolumeShadowingShaderParametersGlobal0& LightShadowShaderParams0 = *GraphBuilder.AllocParameters<FVolumeShadowingShaderParametersGlobal0>();
 	FVolumeShadowingShaderParametersGlobal1& LightShadowShaderParams1 = *GraphBuilder.AllocParameters<FVolumeShadowingShaderParametersGlobal1>();
-	if (bShouldSampleOpaqueShadow && LightShadowData.LightVolumetricShadowSceneinfo0)
+
+	bool bSampleOpaqueShadow = bShouldSampleOpaqueShadow;
+	if (GetSkyAtmosphereAsyncComputeEnabled())
+	{
+		// When enabling async compute, we can run RenderSkyAtmosphereLookupTables in parallel with FilterDynamicShadows, which allocates the depth buffers.
+		// So when running sky atmosphere LUT generation on the async compute pipe, we disable opaque shadow sampling.
+		bSampleOpaqueShadow = false;
+	}
+
+	if (bSampleOpaqueShadow && LightShadowData.LightVolumetricShadowSceneinfo0)
 	{
 		SetVolumeShadowingShaderParameters(GraphBuilder, LightShadowShaderParams0, ViewInfo,
 			LightShadowData.LightVolumetricShadowSceneinfo0, LightShadowData.ProjectedShadowInfo0);
@@ -393,7 +472,7 @@ void GetSkyAtmosphereLightsUniformBuffers(
 	{
 		SetVolumeShadowingDefaultShaderParameters(GraphBuilder, LightShadowShaderParams0);
 	}
-	if (bShouldSampleOpaqueShadow && LightShadowData.LightVolumetricShadowSceneinfo1)
+	if (bSampleOpaqueShadow && LightShadowData.LightVolumetricShadowSceneinfo1)
 	{
 		SetVolumeShadowingShaderParameters(GraphBuilder, LightShadowShaderParams1, ViewInfo,
 			LightShadowData.LightVolumetricShadowSceneinfo1, LightShadowData.ProjectedShadowInfo1);
@@ -417,6 +496,24 @@ bool ShouldRenderSkyAtmosphere(const FScene* Scene, const FEngineShowFlags& Engi
 		return FReadOnlyCVARCache::SupportSkyAtmosphere() && CVarSkyAtmosphere.GetValueOnRenderThread() > 0;
 	}
 	return false;
+}
+
+void SkyAtmosphereOnRenderBegin(FScene& Scene, const FEngineShowFlags& EngineShowFlags)
+{
+	if (ShouldRenderSkyAtmosphere(&Scene, EngineShowFlags))
+	{
+		for (int32 LightIndex = 0; LightIndex < NUM_ATMOSPHERE_LIGHTS; ++LightIndex)
+		{
+			if (Scene.AtmosphereLights[LightIndex])
+			{
+				PrepareSunLightProxy(*Scene.GetSkyAtmosphereSceneInfo(), LightIndex, *Scene.AtmosphereLights[LightIndex]);
+			}
+		}
+	}
+	else
+	{
+		Scene.ResetAtmosphereLightsProperties();
+	}
 }
 
 static auto GetSizeAndInvSize = [](int32 Width, int32 Height)
@@ -523,15 +620,11 @@ bool IsLightAtmospherePerPixelTransmittanceEnabled(const FScene* Scene, const FV
 FSkyAtmosphereRenderSceneInfo::FSkyAtmosphereRenderSceneInfo(FSkyAtmosphereSceneProxy& SkyAtmosphereSceneProxyIn)
 	:SkyAtmosphereSceneProxy(SkyAtmosphereSceneProxyIn)
 {
-	// Create a multiframe uniform buffer. A render command is used because FSkyAtmosphereRenderSceneInfo ctor is called on the Game thread.
-	TUniformBufferRef<FAtmosphereUniformShaderParameters>* AtmosphereUniformBufferPtr = &AtmosphereUniformBuffer;
-	FAtmosphereUniformShaderParameters* AtmosphereUniformShaderParametersPtr = &AtmosphereUniformShaderParameters;
 	CopyAtmosphereSetupToUniformShaderParameters(AtmosphereUniformShaderParameters, SkyAtmosphereSceneProxy.GetAtmosphereSetup());
-	ENQUEUE_RENDER_COMMAND(FCreateUniformBuffer)(
-		[AtmosphereUniformBufferPtr, AtmosphereUniformShaderParametersPtr](FRHICommandListImmediate& RHICmdList)
-	{
-		*AtmosphereUniformBufferPtr = TUniformBufferRef<FAtmosphereUniformShaderParameters>::CreateUniformBufferImmediate(*AtmosphereUniformShaderParametersPtr, UniformBuffer_MultiFrame);
-	});
+
+	// FSkyAtmosphereRenderSceneInfo must be created on the render thread to be able to create a multiframe uniform buffer. (see FScene::AddSkyAtmosphere)
+	check(IsInRenderingThread());
+	AtmosphereUniformBuffer = TUniformBufferRef<FAtmosphereUniformShaderParameters>::CreateUniformBufferImmediate(AtmosphereUniformShaderParameters, UniformBuffer_MultiFrame);
 }
 
 FSkyAtmosphereRenderSceneInfo::~FSkyAtmosphereRenderSceneInfo()
@@ -621,7 +714,9 @@ void FScene::RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereScenePro
 			{
 				FPlatformAtomics::InterlockedDecrement(&Scene->NumUncachedStaticLightingInteractions);
 			}
+
 			delete SkyAtmosphereSceneProxy->RenderSceneInfo;
+			SkyAtmosphereSceneProxy->RenderSceneInfo = nullptr;
 			Scene->SkyAtmosphereStack.RemoveSingle(SkyAtmosphereSceneProxy);
 
 			if (Scene->SkyAtmosphereStack.Num() > 0)
@@ -1350,6 +1445,8 @@ static void SetupSkyAtmosphereInternalCommonParameters(
 	InternalCommonParameters.AerialPespectiveViewDistanceScale = SkyAtmosphereSceneProxy.GetAerialPespectiveViewDistanceScale();
 	InternalCommonParameters.FogShowFlagFactor = ViewFamily.EngineShowFlags.Fog ? 1.0f : 0.0f;
 
+	InternalCommonParameters.BlueNoise = GetBlueNoiseGlobalParameters();
+
 	auto ValidateDistanceValue = [](float& Value)
 	{
 		Value = Value < KINDA_SMALL_NUMBER ? KINDA_SMALL_NUMBER : Value;
@@ -1378,12 +1475,11 @@ static void SetupSkyAtmosphereInternalCommonParameters(
 	InternalCommonParameters.CameraAerialPerspectiveVolumeSizeAndInvSize = GetSizeAndInvSize(CameraAerialPerspectiveVolumeScreenResolution, CameraAerialPerspectiveVolumeScreenResolution);
 }
 
-void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, class FSkyAtmospherePendingRDGResources& PendingRDGResources)
+void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, class FSkyAtmospherePendingRDGResources& PendingRDGResources, FDynamicShadowsTaskData* FilterDynamicShadowTaskData)
 {
 	check(ShouldRenderSkyAtmosphere(Scene, ViewFamily.EngineShowFlags)); // This should not be called if we should not render SkyAtmosphere
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SkyAtmosphereLUTs, "SkyAtmosphereLUTs");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, SkyAtmosphereLUTs);
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, SkyAtmosphere);
 	SCOPED_NAMED_EVENT(RenderSkyAtmosphereLookUpTables, FColor::Emerald);
 
@@ -1520,7 +1616,7 @@ void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, 
 	}
 
 	SkyAtmosphereLightShadowData LightShadowData;
-	const bool bShouldSampleOpaqueShadow = ShouldSkySampleAtmosphereLightsOpaqueShadow(*Scene, VisibleLightInfos, LightShadowData);
+	const bool bShouldSampleOpaqueShadow = ShouldSkySampleAtmosphereLightsOpaqueShadow(*Scene, VisibleLightInfos, LightShadowData, FilterDynamicShadowTaskData);
 
 	FLightSceneProxy* AtmosphereLight0Proxy = Scene->AtmosphereLights[0] ? Scene->AtmosphereLights[0]->Proxy : nullptr;
 	FLightSceneProxy* AtmosphereLight1Proxy = Scene->AtmosphereLights[1] ? Scene->AtmosphereLights[1]->Proxy : nullptr;
@@ -1963,7 +2059,7 @@ void FSceneRenderer::RenderSkyAtmosphereInternal(
 		float StartDepthZ = 0.1f;
 		if (SkyRC.bFastAerialPerspectiveDepthTest)
 		{
-			const FMatrix ProjectionMatrix = ViewMatrices.GetProjectionMatrix();
+			const FMatrix ProjectionMatrix = ViewMatrices.GetViewToClip();
 			float StartDepthViewCm;
 			if (ViewMatrices.IsPerspectiveProjection())
 			{
@@ -2061,9 +2157,9 @@ void FSceneRenderer::RenderSkyAtmosphere(FRDGBuilder& GraphBuilder, const FMinim
 	check(!IsMobilePlatform(Scene->GetShaderPlatform()));
 
 	check(ShouldRenderSkyAtmosphere(Scene, ViewFamily.EngineShowFlags)); // This should not be called if we should not render SkyAtmosphere
+	check(ViewFamily.EngineShowFlags.DeferredAtmospherePass);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SkyAtmosphere, "SkyAtmosphere");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, SkyAtmosphere);
 	SCOPED_NAMED_EVENT(SkyAtmosphere, FColor::Emerald);
 
 	FSkyAtmosphereRenderSceneInfo& SkyInfo = *Scene->GetSkyAtmosphereSceneInfo();
@@ -2149,7 +2245,7 @@ void FSceneRenderer::RenderSkyAtmosphere(FRDGBuilder& GraphBuilder, const FMinim
 				const float ViewPortWidth = float(View.ViewRect.Width());
 				const float ViewPortHeight = float(View.ViewRect.Height());
 				FLinearColor TextColor(1.0f, 0.5f, 0.0f);
-				FString Text = TEXT("You are using a FastAerialPespective without FastSky, visuals might look wrong.");
+				FString Text = "You are using a FastAerialPespective without FastSky, visuals might look wrong.";
 				Canvas.DrawShadowedString(ViewPortWidth * 0.5f - Text.Len() * 7.0f, ViewPortHeight * 0.4f, *Text, GetStatsFont(), TextColor);
 			});
 		}
@@ -2178,7 +2274,6 @@ void FSceneRenderer::RenderSkyAtmosphereEditorNotifications(FRDGBuilder& GraphBu
 {
 #if WITH_EDITOR
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SkyAtmosphereEditor, "SkyAtmosphereEditor");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, SkyAtmosphereEditor);
 
 	for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ViewIndex++)
 	{
@@ -2212,7 +2307,6 @@ FScreenPassTexture AddSkyAtmosphereDebugPasses(FRDGBuilder& GraphBuilder, FScene
 	check(ShouldRenderSkyAtmosphere(Scene, ViewFamily.EngineShowFlags)); // This should not be called if we should not render SkyAtmosphere
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SkyAtmosphereDebugVisualize, "SkyAtmosphereDebugVisualize");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, SkyAtmosphereDebugVisualize);
 
 	const bool bSkyAtmosphereVisualizeShowFlag = ViewFamily.EngineShowFlags.VisualizeSkyAtmosphere;
 	FSkyAtmosphereRenderSceneInfo& SkyInfo = *Scene->GetSkyAtmosphereSceneInfo();
@@ -2309,5 +2403,4 @@ FScreenPassTexture AddSkyAtmosphereDebugPasses(FRDGBuilder& GraphBuilder, FScene
 #endif
 	return MoveTemp(ScreenPassSceneColor);
 }
-
 

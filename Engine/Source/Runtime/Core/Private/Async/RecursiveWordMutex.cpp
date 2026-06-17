@@ -6,6 +6,12 @@
 namespace UE
 {
 
+bool FRecursiveWordMutex::IsLockedByCurrentThread() const
+{
+	const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
+	return ThreadId.load(std::memory_order_relaxed) == CurrentThreadId;
+}
+
 bool FRecursiveWordMutex::TryLock()
 {
 	const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();

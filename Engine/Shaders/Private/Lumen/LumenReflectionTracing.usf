@@ -15,18 +15,19 @@
 #define HZB_TRACE_INCLUDE_FULL_RES_DEPTH 1
 #include "LumenScreenTracing.ush"
 #include "LumenHairTracing.ush"
+#include "../StochasticLighting/StochasticLightingRayTracing.ush"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 1
 #endif	
 
-#define DEBUG_VISUALIZE_TRACE_TYPES 0
 
 
 RWTexture2DArray<float>  RWTraceHit;
 RWTexture2DArray<float3> RWTraceRadiance;
 RWTexture2DArray<uint>   RWTraceMaterialId;
-RWTexture2DArray<float3> RWTraceBackgroundVisibility;
+RWTexture2DArray<float3> RWTraceThroughput;
+RWTexture2DArray<UNORM float2> RWTraceBackgroundVisibility;
 
 #ifdef ReflectionClearTracesCS
 
@@ -48,9 +49,13 @@ void ReflectionClearTracesCS(
 	}
 	#endif
 
-	#if CLEAR_BACKGROUND_VISIBILITY
+	#if CLEAR_TRACE_THROUGHPUT
 	{
-		RWTraceBackgroundVisibility[ReflectionTracingCoord.CoordFlatten] = 1.0f;
+		RWTraceThroughput[ReflectionTracingCoord.CoordFlatten] = 1.0f;
+
+	#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
+		RWTraceBackgroundVisibility[ReflectionTracingCoord.CoordFlatten] = float2(0, 1);
+	#endif
 	}
 	#endif
 }
@@ -61,8 +66,6 @@ float MaxHierarchicalScreenTraceIterations;
 float RelativeDepthThickness;
 float HistoryDepthTestRelativeThickness;
 uint MinimumTracingThreadOccupancy;
-float4 FirstPersonWorldSpaceRepresentationBounds; // Collective bounding sphere for all the invisible primitives tagged as FirstPersonWorldSpaceRepresentation
-float FirstPersonMinimumHitDistanceOnScreenTraceMiss;
 
 #ifdef ReflectionTraceScreenTexturesCS
 
@@ -85,30 +88,20 @@ void ReflectionTraceScreenTexturesCS(
 			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
 			FRayData RayData = GetRayData(ReflectionTracingCoord.CoordFlatten);
 
+		#if SUBSTRATE_GBUFFER_FORMAT==1
+			const float3 WorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(ScreenUV * View.BufferSizeAndInvSize.xy + 0.5, 0))).WorldNormal;
+		#else
+			const float3 WorldNormal = GetGBufferDataFromSceneTextures(ScreenUV).WorldNormal;
+		#endif
+
 			float3 TranslatedRayOrigin = TranslatedWorldPosition;
+			ApplyScreenSpaceRayBias(TranslatedRayOrigin, WorldNormal, ScreenUV, SceneDepth);
 
-			// Bias along the normal to avoid self-intersecting camera facing scene depth texels
-			// HZB traversal uses point filtering, so scene depth texels stick out from the plane they are representing
+			// Skip screen traces if the normal bias pushed our starting point off-screen, as TraceScreen() doesn't handle this
+			float4 RayStartClip = mul(float4(TranslatedRayOrigin, 1.0f), View.TranslatedWorldToClip);
+			if (any(RayStartClip.xy < -RayStartClip.w) || any(RayStartClip.xy > RayStartClip.w))
 			{
-				float2 CornerScreenUV = ScreenUV + .5f * View.BufferSizeAndInvSize.zw;
-				float2 CornerScreenPosition = (CornerScreenUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
-				float3 CornerTranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(CornerScreenPosition, SceneDepth), SceneDepth, 1), View.ScreenToTranslatedWorld).xyz;
-			#if SUBSTRATE_GBUFFER_FORMAT==1
-				const float3 WorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(CornerScreenUV * View.BufferSizeAndInvSize.xy, 0))).WorldNormal;
-			#else
-				const float3 WorldNormal = GetGBufferDataFromSceneTextures(ScreenUV).WorldNormal;
-			#endif
-				// Project texel corner onto normal
-				float NormalBias = abs(dot(CornerTranslatedWorldPosition - TranslatedWorldPosition, WorldNormal)) * 2.0f;
-				TranslatedRayOrigin += NormalBias * WorldNormal;
-
-				float4 RayStartClip = mul(float4(TranslatedRayOrigin, 1.0f), View.TranslatedWorldToClip);
-
-				// Skip screen traces if the normal bias pushed our starting point off-screen, as TraceScreen() doesn't handle this
-				if (any(RayStartClip.xy < -RayStartClip.w) || any(RayStartClip.xy > RayStartClip.w))
-				{
-					return;
-				}
+				return;
 			}
 
 			bool bHit;
@@ -228,21 +221,7 @@ void ReflectionTraceScreenTexturesCS(
 			// This way we can skip tracing if we reached trace max distance. If not, then the next pass will correct for it using RT pullback bias.
 			float HitDistanceOffset = !bHit && !bUncertain ? 2.0f : 0.0f;
 			float HitDistance = min(sqrt(ComputeRayHitSqrDistance(TranslatedWorldPosition, HitUVz)) + HitDistanceOffset, MaxTraceDistance);
-
-#if HAS_FIRST_PERSON_GBUFFER_BIT
-			// First person world space representation primitives are invisible to the camera but visible in shadows and HWRT reflections.
-			// Screen traces can miss intersections with these invisible meshes, so when HWRT picks up, we end up seeing holes and other artifacts
-			// in the reflected meshes. To work around this issue, we move the ray position at which we hand off to HWRT outside the bounds of the
-			// invisible geometry such that HWRT has a chance to intersect it.
-			if (!bHit && FirstPersonWorldSpaceRepresentationBounds.w > 0.0f)
-			{
-				const float2 Intersections = RayIntersectSphere(TranslatedRayOrigin, RayData.Direction, FirstPersonWorldSpaceRepresentationBounds);
-				if (all(Intersections != -1.0f))
-				{
-					HitDistance = min(HitDistance, max(Intersections.x, FirstPersonMinimumHitDistanceOnScreenTraceMiss));
-				}
-			}
-#endif // HAS_FIRST_PERSON_GBUFFER_BIT
+			HitDistance = ClipFirstPersonScreenSpaceRay(TranslatedWorldPosition, RayData.Direction, HitDistance, bHit);
 
 			RWTraceHit[ReflectionTracingCoord.CoordFlatten] = EncodeRayDistance(HitDistance, bHit);
 		}
@@ -295,16 +274,16 @@ Texture2DArray<uint> TraceMaterialId;
 
 groupshared uint SharedGlobalTraceTexelStartOffset;
 
-//@todo - ordered compaction for non-wave ops path
-#if WAVE_OPS
+#if WAVE_OP_WAVE_SIZE > 0
 	groupshared uint SharedGroupSum;
 #else
 	groupshared uint SharedTraceTexelAllocator;
 	groupshared uint SharedTraceTexels[THREADGROUP_SIZE];
 #endif
 
-#if COMPILER_SUPPORTS_WAVE_SIZE && WAVE_OPS
-	WAVESIZE(32)
+//#TODO: Order groups of traces, so that they aren't randomly scrambled
+#if COMPILER_SUPPORTS_WAVE_SIZE && WAVE_OP_WAVE_SIZE > 0
+	WAVESIZE(WAVE_OP_WAVE_SIZE)
 #endif
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void ReflectionCompactTracesCS(
@@ -312,7 +291,7 @@ void ReflectionCompactTracesCS(
 	uint GroupThreadId : SV_GroupThreadID)
 {
 	if (GroupThreadId == 0)
-#if WAVE_OPS
+#if WAVE_OP_WAVE_SIZE > 0
 	{
 		SharedGroupSum = 0;
 	}
@@ -369,7 +348,7 @@ void ReflectionCompactTracesCS(
 				&& (CullByDistanceFromCamera == 0 || SceneDepth < CompactionTracingEndDistanceFromCamera)
 				&& TraceHitDistance <= CompactionMaxTraceDistance)
 			{
-#if WAVE_OPS
+#if WAVE_OP_WAVE_SIZE > 0
 				bTraceValid = true;
 				TraceTexelForThisThread = EncodeTraceTexel(ReflectionTracingCoord.Coord, ReflectionTracingCoord.ClosureIndex);
 #else
@@ -383,8 +362,7 @@ void ReflectionCompactTracesCS(
 
 	GroupMemoryBarrierWithGroupSync();
 
-#if WAVE_OPS
-
+#if WAVE_OP_WAVE_SIZE > 0
 	const uint LastLaneIndex = WaveGetLaneCount() - 1;
 	const uint LaneIndex = WaveGetLaneIndex();
 	const uint OffsetInWave = WavePrefixCountBits(bTraceValid);
@@ -412,7 +390,7 @@ void ReflectionCompactTracesCS(
 		RWCompactedTraceTexelData[SharedGlobalTraceTexelStartOffset + OffsetInGroup] = TraceTexelForThisThread;
 	}
 
-#else // !WAVE_OPS
+#else // !WAVE_OP_WAVE_SIZE > 0
 	uint ThreadIndex = GroupThreadId;
 
 	if (ThreadIndex == 0)
@@ -674,14 +652,19 @@ void TraceMeshSDFs(FReflectionTracingCoord ReflectionTracingCoord, float TraceHi
 	float DistanceFade = saturate(4 * DistanceFromViewpoint / CardTraceEndDistanceFromCamera - 3);
 	DistanceFade = max(DistanceFade, saturate((OpaqueHitDistance - MaxMeshSDFTraceDistance * .7f) / (MaxMeshSDFTraceDistance * .3f)));
 
-	if(SampleHeightFog > 0)
+	Transparency = lerp(Transparency, 1, DistanceFade);
+
+	bool bHit = false;
+
+	if (Transparency < InterleavedGradientNoise(ReflectionTracingCoord.Coord + 0.5f, 0))
 	{
-		float CoverageForFog = saturate(1.0 - Transparency);	// LUMEN_TODO single evaluation for now even if we can hit translucent hair above.
-		float3 OriginToCollider = RayData.Direction * TraceResult.OpaqueHitDistance;
-		Lighting.rgb = GetFogOnLuminance(Lighting.rgb, CoverageForFog, TranslatedWorldPosition, RayData.Direction, TraceResult.OpaqueHitDistance);
+		bHit = true;
 	}
 
-	Transparency = lerp(Transparency, 1, DistanceFade);
+	if (SampleHeightFog > 0)
+	{
+		Lighting.rgb = GetFogOnLuminance(Lighting.rgb, TranslatedWorldPosition, RayData.Direction, TraceResult.OpaqueHitDistance, bHit);
+	}
 
 	Lighting += GetSkylightLeakingForReflections(RayData.Direction, TraceResult.GeometryWorldNormal, OpaqueHitDistance) * View.PreExposure;
 
@@ -697,13 +680,6 @@ void TraceMeshSDFs(FReflectionTracingCoord ReflectionTracingCoord, float TraceHi
 	#else
 		RWTraceRadiance[ReflectionTracingCoord.CoordFlatten] = Lighting;
 	#endif
-
-	bool bHit = false;
-
-	if (Transparency < InterleavedGradientNoise(ReflectionTracingCoord.Coord + 0.5f, 0))
-	{
-		bHit = true;
-	}
 
 	RWTraceHit[ReflectionTracingCoord.CoordFlatten] = EncodeRayDistance(OpaqueHitDistance, bHit);
 }
@@ -820,15 +796,15 @@ void TraceVoxels(FReflectionTracingCoord ReflectionTracingCoord, float TraceHitD
 		TraceHitDistance = GetMaxHitDistance();
 	}
 
+	bool bNeedsFog = true;
 #if SAMPLE_SCENE_COLOR
 	if (bHit)
 	{
 		float3 HitTranslatedWorldPosition = SampleTranslatedPosition + RayData.Direction * TraceResult.OpaqueHitDistance;
-		SampleSceneColorAtHit(HitTranslatedWorldPosition, TraceResult.GeometryWorldNormal, ReflectionTracingCoord.Coord, RelativeDepthThickness, TraceResult.Lighting);
+		const bool bSampledSceneColor = SampleSceneColorAtHit(HitTranslatedWorldPosition, TraceResult.GeometryWorldNormal, ReflectionTracingCoord.Coord, RelativeDepthThickness, TraceResult.Lighting);
+		bNeedsFog = !bSampledSceneColor;
 	}
 #endif
-
-	float CoverageForFog = saturate(1.0 - TraceResult.Transparency);
 
 #if DISTANT_SCREEN_TRACES
 	if (!bHit)
@@ -860,6 +836,8 @@ void TraceVoxels(FReflectionTracingCoord ReflectionTracingCoord, float TraceHitD
 					DistantTracingSceneDepth,
 					bHit,
 					TraceResult.Lighting);
+
+				bNeedsFog = !bHit;
 			}
 		}
 	}
@@ -870,8 +848,8 @@ void TraceVoxels(FReflectionTracingCoord ReflectionTracingCoord, float TraceHitD
 #if RADIANCE_CACHE
 		if (RayData.RadianceCacheMaxTraceDistance < MaxTraceDistance * .99f)
 		{
-			FRadianceCacheCoverage Coverage = GetRadianceCacheCoverage(WorldPosition, RayData.Direction, InterleavedGradientNoise(ReflectionTracingCoord.Coord, ReflectionsStateFrameIndexMod8));
-			SampleRadianceCacheAndApply(Coverage, WorldPosition, RayData.Direction, RayData.ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceResult.Lighting, TraceResult.Transparency);
+			FRadianceCacheCoverage Coverage = GetRadianceCacheCoverage(TranslatedWorldPosition, RayData.Direction, InterleavedGradientNoise(ReflectionTracingCoord.Coord, ReflectionsStateFrameIndexMod8));
+			SampleRadianceCacheAndApply(Coverage, TranslatedWorldPosition, RayData.Direction, RayData.ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceResult.Lighting, TraceResult.Transparency);
 			TraceHitDistance = RayData.RadianceCacheMaxTraceDistance;
 		}
 		else
@@ -879,7 +857,6 @@ void TraceVoxels(FReflectionTracingCoord ReflectionTracingCoord, float TraceHitD
 		{
 			TraceHitDistance = MaxTraceDistance;
 			ApplySkylightToTraceResult(RayData.Direction, TraceResult);
-			CoverageForFog = 1.0f;
 		}
 	}
 
@@ -887,10 +864,9 @@ void TraceVoxels(FReflectionTracingCoord ReflectionTracingCoord, float TraceHitD
 
 	TraceResult.Lighting *= View.PreExposure;
 
-	if (SampleHeightFog > 0)
+	if (bNeedsFog && SampleHeightFog > 0)
 	{
-		float3 OriginToCollider = RayData.Direction * TraceHitDistance;
-		TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, CoverageForFog, TranslatedWorldPosition, RayData.Direction, TraceHitDistance);
+		TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TranslatedWorldPosition, RayData.Direction, TraceHitDistance, bHit);
 	}
 
 	float MaxLighting = max3(TraceResult.Lighting.x, TraceResult.Lighting.y, TraceResult.Lighting.z);

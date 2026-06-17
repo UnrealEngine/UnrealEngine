@@ -90,33 +90,37 @@ NSMutableArray* RunningTasks;
  */
 + (void)ProcessAsyncTasks
 {
-	FAppleAsyncTask* CurrentTask = nil;
-
-	// grab one out of the queue to process outside of the lock
-	@synchronized(RunningTasks)
+	while (true)
 	{
-		if ([RunningTasks count] > 0)
-		{
-			CurrentTask = [RunningTasks objectAtIndex:0];
-			[RunningTasks removeObjectAtIndex:0];
-		}
-	}
+		FAppleAsyncTask* CurrentTask = nil;
 
-	if (CurrentTask != nil)
-	{
-		if ([CurrentTask CheckForCompletion])
+		// Grab the first task from the queue
+		@synchronized(RunningTasks)
 		{
-			// release the object count
-			[CurrentTask release];
-		}
-		else
-		{
-			// if it's not done, but it back in the list
-			@synchronized(RunningTasks)
+			if ([RunningTasks count] > 0)
 			{
-				[RunningTasks addObject:CurrentTask];
+				CurrentTask = [RunningTasks objectAtIndex:0];
 			}
 		}
+
+		if (CurrentTask == nil)
+		{
+			break;
+		}
+
+		// Check and run the task
+		if (![CurrentTask CheckForCompletion])
+		{
+			// Task not ready yet, break and resume on next frame to preserve task order
+			break;
+		}
+
+		// Success, remove the task and release it
+		@synchronized(RunningTasks)
+		{
+			[RunningTasks removeObjectAtIndex:0];
+		}
+		[CurrentTask release];
 	}
 }
 

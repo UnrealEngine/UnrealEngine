@@ -6,9 +6,9 @@
 #include "riglogic/types/Aliases.h"
 #include "riglogic/utils/Extd.h"
 
-#include <tdm/Types.h>
 #include <tdm/Computations.h>
 #include <tdm/Mat.h>
+#include <tdm/Types.h>
 
 namespace rl4 {
 
@@ -126,11 +126,13 @@ inline void invert(Matrix<float>& m) {
 
 }  // namespace
 
-InterpolativeRBFSolver::InterpolativeRBFSolver(MemoryResource* memRes) : RBFSolver(memRes),
+InterpolativeRBFSolver::InterpolativeRBFSolver(MemoryResource* memRes) :
+    RBFSolver(memRes),
     coefficients{memRes} {
 }
 
-InterpolativeRBFSolver::InterpolativeRBFSolver(const RBFSolverRecipe& recipe, MemoryResource* memRes) : RBFSolver(recipe, memRes),
+InterpolativeRBFSolver::InterpolativeRBFSolver(const RBFSolverRecipe& recipe, MemoryResource* memRes) :
+    RBFSolver(recipe, memRes),
     coefficients{memRes} {
     const auto targetCount = targets.size();
     coefficients = Matrix<float>{targetCount, Vector<float>{targetCount, 0.0f, memRes}, memRes};
@@ -142,7 +144,7 @@ InterpolativeRBFSolver::InterpolativeRBFSolver(const RBFSolverRecipe& recipe, Me
         // matrix is symmetrical so we only need to calculate right side of the matrix and we ll copy it onto the left
         ArrayView<float> outputWeights{coefficients[i].data() + i, coefficients[i].size() - i};
         const auto& curTarget = targets[i];
-        ConstArrayView<AlignedVector<float> > targetView{targets.data() + i, targets.size() - i};
+        ConstArrayView<AlignedVector<float>> targetView{targets.data() + i, targets.size() - i};
         if (targetView.size() > 0ul) {
             getDistanceWeight(targetView, curTarget, outputWeights, radius);
         }
@@ -161,7 +163,8 @@ RBFSolverType InterpolativeRBFSolver::getSolverType() const {
     return RBFSolverType::Interpolative;
 }
 
-void InterpolativeRBFSolver::solve(ArrayView<float> input, ArrayView<float> intermediateWeights,
+void InterpolativeRBFSolver::solve(ArrayView<float> input,
+                                   ArrayView<float> intermediateWeights,
                                    ArrayView<float> outputWeights) const {
     convertInput(input);
     const std::size_t targetSize = targets.size();

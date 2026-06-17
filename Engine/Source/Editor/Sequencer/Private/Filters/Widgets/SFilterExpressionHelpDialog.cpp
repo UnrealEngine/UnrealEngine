@@ -78,7 +78,9 @@ void SFilterExpressionHelpDialog::CloseWindow(const FName InName)
 
 void SFilterExpressionHelpDialog::Construct(const FArguments& InArgs, FFilterExpressionHelpDialogConfig&& InConfig)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Config = MoveTemp(InConfig);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	SWindow::Construct(SWindow::FArguments()
 		.Title(Config.DialogTitle)
@@ -159,11 +161,28 @@ TSharedRef<SWidget> SFilterExpressionHelpDialog::ConstructDialogHeader()
 
 TSharedRef<SWidget> SFilterExpressionHelpDialog::ConstructExpressionWidgetList()
 {
+	Config.ExpressionHelpEntries.Sort([](const FFilterExpressionHelpEntry& InA, const FFilterExpressionHelpEntry& InB)
+		{
+			const int32 CountA = InA.Keys.Num();
+			if (CountA == 0)
+			{
+				return false;
+			}
+
+			const int32 CountB = InB.Keys.Num();
+			if (CountB == 0)
+			{
+				return true;
+			}
+
+			return InA.Keys.Array()[0].LexicalLess(InB.Keys.Array()[0]);
+		});
+
 	const TSharedRef<SScrollBox> Container = SNew(SScrollBox);
 
 	bool bIsFirst = true;
 
-	for (const TSharedRef<ISequencerTextFilterExpressionContext>& ExpressionContext : Config.TextFilterExpressionContexts)
+	for (const FFilterExpressionHelpEntry& HelpEntry : Config.ExpressionHelpEntries)
 	{
 		if (bIsFirst)
 		{
@@ -182,14 +201,14 @@ TSharedRef<SWidget> SFilterExpressionHelpDialog::ConstructExpressionWidgetList()
 			.AutoSize()
 			.Padding(0.f, 0.f, 5.f, 0.f)
 			[
-				ConstructExpressionWidget(ExpressionContext)
+				ConstructExpressionWidget(HelpEntry)
 			];
 	}
 
 	return Container;
 }
 
-TSharedRef<SWidget> SFilterExpressionHelpDialog::ConstructExpressionWidget(const TSharedPtr<ISequencerTextFilterExpressionContext>& InExpressionContext)
+TSharedRef<SWidget> SFilterExpressionHelpDialog::ConstructExpressionWidget(const FFilterExpressionHelpEntry& InHelpEntry)
 {
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
@@ -200,13 +219,13 @@ TSharedRef<SWidget> SFilterExpressionHelpDialog::ConstructExpressionWidget(const
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			[
-				ConstructKeysWidget(InExpressionContext->GetKeys())
+				ConstructKeysWidget(InHelpEntry.Keys)
 			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.Padding(10.f, 0.f, 1.f, 0.f)
 			[
-				ConstructValueWidget(InExpressionContext->GetValueType())
+				ConstructValueWidget(InHelpEntry.ValueType)
 			]
 		]
 		+ SVerticalBox::Slot()
@@ -216,7 +235,7 @@ TSharedRef<SWidget> SFilterExpressionHelpDialog::ConstructExpressionWidget(const
 			SNew(STextBlock)
 			.AutoWrapText(true)
 			.TextStyle(FAppStyle::Get(), TEXT("NormalText"))
-			.Text(InExpressionContext->GetDescription())
+			.Text(InHelpEntry.Description)
 		];
 }
 

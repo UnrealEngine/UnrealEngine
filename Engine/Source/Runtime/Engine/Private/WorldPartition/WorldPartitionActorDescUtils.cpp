@@ -10,6 +10,7 @@
 #include "WorldPartition/WorldPartitionLog.h"
 #include "Engine/Level.h"
 #include "GameFramework/Actor.h"
+#include "Templates/GuardValueAccessors.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/CoreRedirects.h"
 #include "Misc/Base64.h"
@@ -18,8 +19,8 @@
 #include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 
-static FName NAME_ActorMetaDataClass(TEXT("ActorMetaDataClass"));
-static FName NAME_ActorMetaData(TEXT("ActorMetaData"));
+static FName NAME_ActorMetaDataClass("ActorMetaDataClass");
+static FName NAME_ActorMetaData("ActorMetaData");
 
 namespace FWorldPartitionActorDescUtilsPrivate
 {
@@ -44,7 +45,7 @@ FWorldPartitionActorDescUtils::FActorDescInitParams::FActorDescInitParams(const 
 {
 	// Avoid an assert when calling StaticFindObject during save to retrieve the actor's class.
 	// Since we are only looking for a native class, the call to StaticFindObject is legit.
-	TGuardValue<bool> GIsSavingPackageGuard(GIsSavingPackage, false);
+	TGuardValueAccessors<bool> IsSavingPackageGuard([]() { return UE::IsSavingPackage(); }, UE::SetIsSavingPackage, false);
 
 	TUniquePtr<FWorldPartitionActorDesc> ActorDesc(InActor->CreateActorDesc());
 
@@ -100,7 +101,7 @@ UClass* FWorldPartitionActorDescUtils::GetActorNativeClassFromString(const FStri
 {
 	// Avoid an assert when calling StaticFindObject during save to retrieve the actor's class.
 	// Since we are only looking for a native class, the call to StaticFindObject is legit.
-	TGuardValue<bool> GIsSavingPackageGuard(GIsSavingPackage, false);
+	TGuardValueAccessors<bool> IsSavingPackageGuard([]() { return UE::IsSavingPackage(); }, UE::SetIsSavingPackage, false);
 
 	// Look for a class redirectors
 	const FString ActorNativeClassName = FWorldPartitionActorDescUtilsPrivate::ResolveClassRedirector(InClassPath);
@@ -127,7 +128,7 @@ TUniquePtr<FWorldPartitionActorDesc> FWorldPartitionActorDescUtils::GetActorDesc
 			
 	if (!ActorDescInitData.NativeClass)
 	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("Invalid class for actor guid `%s` ('%s') from package '%s'"), *NewActorDesc->GetGuid().ToString(), *NewActorDesc->GetActorName().ToString(), *NewActorDesc->GetActorPackage().ToString());
+		UE_LOGF(LogWorldPartition, Warning, "Invalid class for actor guid `%ls` ('%ls') from package '%ls'", *NewActorDesc->GetGuid().ToString(), *NewActorDesc->GetActorName().ToString(), *NewActorDesc->GetActorPackage().ToString());
 		NewActorDesc->NativeClass.Reset();
 	}
 
@@ -157,21 +158,11 @@ TUniquePtr<FWorldPartitionActorDesc> FWorldPartitionActorDescUtils::GetActorDesc
 	return nullptr;
 }
 
-void FWorldPartitionActorDescUtils::AppendAssetDataTagsFromActor(const AActor* InActor, TArray<UObject::FAssetRegistryTag>& OutTags)
-{
-	FAssetRegistryTagsContextData Context(InActor, EAssetRegistryTagsCaller::Uncategorized);
-	AppendAssetDataTagsFromActor(InActor, Context);
-	for (TPair<FName, UObject::FAssetRegistryTag>& Pair : Context.Tags)
-	{
-		OutTags.Add(MoveTemp(Pair.Value));
-	}
-}
-
 void FWorldPartitionActorDescUtils::AppendAssetDataTagsFromActor(const AActor* InActor, FAssetRegistryTagsContext Context)
 {
 	// Avoid an assert when calling StaticFindObject during save to retrieve the actor's class.
 	// Since we are only looking for a native class, the call to StaticFindObject is legit.
-	TGuardValue<bool> GIsSavingPackageGuard(GIsSavingPackage, false);
+	TGuardValueAccessors<bool> IsSavingPackageGuard([]() { return UE::IsSavingPackage(); }, UE::SetIsSavingPackage, false);
 
 	TUniquePtr<FWorldPartitionActorDesc> ActorDesc(InActor->CreateActorDesc());
 
@@ -265,17 +256,11 @@ void FWorldPartitionActorDescUtils::ReplaceActorDescriptorPointerFromActor(const
 	InActorDescInstance->ActorPtr = InNewActor;
 }
 
-bool FWorldPartitionActorDescUtils::FixupRedirectedAssetPath(FName& InOutAssetPath)
-{
-	UAssetRegistryHelpers::FixupRedirectedAssetPath(InOutAssetPath);
-	return true;
-}
-
 UClass* FWorldPartitionActorDescUtils::GetNativeClassFromClassName(FName InClassName)
 {
 	// Avoid an assert when calling StaticFindObject during save to retrieve the class.
 	// Since we are only looking for a native class, the call to StaticFindObject is legit.
-	TGuardValue<bool> GIsSavingPackageGuard(GIsSavingPackage, false);
+	TGuardValueAccessors<bool> IsSavingPackageGuard([]() { return UE::IsSavingPackage(); }, UE::SetIsSavingPackage, false);
 
 	// Look for a class redirectors
 	const FString NativeClassName = FWorldPartitionActorDescUtilsPrivate::ResolveClassRedirector(InClassName.ToString());

@@ -56,7 +56,7 @@ namespace UE::StylusInput::Wintab
 		using FFuncSetProperty = void(FStylusInputPacket&, const PACKET&, const int8*);
 		FFuncSetProperty* SetProperty = nullptr;
 
-		static constexpr int32 SetPropertyDataBufferLength = 16;
+		static constexpr int32 SetPropertyDataBufferLength = 20;
 		int8 SetPropertyData[SetPropertyDataBufferLength];
 	};
 

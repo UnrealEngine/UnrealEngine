@@ -89,7 +89,7 @@ namespace Mdl
 		{
 			if (Source)
 			{
-				UE_LOG(LogMDLImporter, Log, TEXT("The texture was already baked: %s"), *Path);
+				UE_LOGF(LogMDLImporter, Log, "The texture was already baked: %ls", *Path);
 				return nullptr;
 			}
 			return new FBakeTextureData(Path, Source);

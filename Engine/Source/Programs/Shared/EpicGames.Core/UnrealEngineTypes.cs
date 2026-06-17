@@ -159,6 +159,11 @@ namespace EpicGames.Core
 		Native = 0x00000080u,
 
 		/// <summary>
+		/// Class is a partial class
+		/// </summary>
+		Partial = 0x00000100u,
+
+		/// <summary>
 		/// Do not allow users to create in the editor.
 		/// </summary>
 		NotPlaceable = 0x00000200u,
@@ -276,7 +281,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Flags to inherit from base class
 		/// </summary>
-		Inherit = Transient | Optional | DefaultConfig | Config | PerObjectConfig | ConfigDoNotCheckDefaults | NotPlaceable | Const | HasInstancedReference |
+		Inherit = Transient | Optional | DefaultConfig | Config | Partial | PerObjectConfig | ConfigDoNotCheckDefaults | NotPlaceable | Const | HasInstancedReference |
 			Deprecated | DefaultToInstanced | GlobalUserConfig | ProjectUserConfig | NeedsDeferredDependencyLoading,
 
 		/// <summary>
@@ -297,7 +302,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// This is used as a mask for the flags put into generated code for "compiled in" classes.
 		/// </summary>
-		SaveInCompiledInClasses = Abstract | DefaultConfig | GlobalUserConfig | ProjectUserConfig | PerPlatformConfig | Config | Transient | Optional | Native | NotPlaceable | PerObjectConfig |
+		SaveInCompiledInClasses = Abstract | DefaultConfig | GlobalUserConfig | ProjectUserConfig | PerPlatformConfig | Config | Transient | Optional | Native | Partial | NotPlaceable | PerObjectConfig |
 			ConfigDoNotCheckDefaults | EditInlineNew | CollapseCategories | Interface | DefaultToInstanced | HasInstancedReference | Hidden | Deprecated |
 			HideDropDown | Intrinsic | Const | MinimalAPI | RequiredAPI | MatchedSerializers | NeedsDeferredDependencyLoading,
 	};
@@ -607,7 +612,7 @@ namespace EpicGames.Core
 		BlueprintPure = 0x10000000,
 
 		/// <summary>
-		/// function can only be called from an editor scrippt.
+		/// function can only be called from an editor script.
 		/// </summary>
 		EditorOnly = 0x20000000,
 
@@ -1253,6 +1258,11 @@ namespace EpicGames.Core
 		AllowSelfReference = 0x1000000000000000,
 
 		/// <summary>
+		/// Use to force native UCLASS properties to be included in the PostConstructLink chain in a derived Blueprint class, regardless of whether it differs from the native class constructor-initialized value
+		/// </summary>
+		ForcePostConstructLink = 0x2000000000000000,
+
+		/// <summary>
 		/// All Native Access Specifier flags
 		/// </summary>
 		NativeAccessSpecifiers = NativeAccessSpecifierPublic | NativeAccessSpecifierProtected | NativeAccessSpecifierPrivate,
@@ -1270,7 +1280,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Flags that are propagated to properties inside array container
 		/// </summary>
-		PropagateToArrayInner =	ExportObject | PersistentInstance | InstancedReference | ContainsInstancedReference | Config | EditConst | Deprecated | EditorOnly | AutoWeak | UObjectWrapper | TObjectPtr,
+		PropagateToArrayInner = ExportObject | PersistentInstance | InstancedReference | ContainsInstancedReference | Config | EditConst | Deprecated | EditorOnly | AutoWeak | UObjectWrapper | TObjectPtr,
 
 		/// <summary>
 		/// Flags that are propagated to properties inside optional container
@@ -1295,7 +1305,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// The flags that should never be set on interface properties
 		/// </summary>
-		InterfaceClearMask = ExportObject|InstancedReference|ContainsInstancedReference,
+		InterfaceClearMask = ExportObject | InstancedReference | ContainsInstancedReference,
 
 		/// <summary>
 		/// All the properties that can be stripped for final release console builds
@@ -1318,7 +1328,7 @@ namespace EpicGames.Core
 	/// </summary>
 	public static class EPropertyFlagsExtensions
 	{
-		private static readonly Lazy<List<string>> BitNames = new Lazy<List<string>>(() =>
+		private static readonly Lazy<List<string>> BitNames = new(() =>
 		{
 			List<string> Out = [];
 			FieldInfo[] Fields = typeof(EPropertyFlags).GetFields();
@@ -1523,8 +1533,8 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Flags that are always computed, never loaded or done with code generation
 		/// </summary>
-		ComputedFlags = NetDeltaSerializeNative | NetSerializeNative | SerializeNative | PostSerializeNative | CopyNative | IsPlainOldData | 
-			NoDestructor | ZeroConstructor | IdenticalNative | AddStructReferencedObjects | ExportTextItemNative | ImportTextItemNative | 
+		ComputedFlags = NetDeltaSerializeNative | NetSerializeNative | SerializeNative | PostSerializeNative | CopyNative | IsPlainOldData |
+			NoDestructor | ZeroConstructor | IdenticalNative | AddStructReferencedObjects | ExportTextItemNative | ImportTextItemNative |
 			SerializeFromMismatchedTag | PostScriptConstruct | NetSharedSerialization
 	}
 
@@ -1571,7 +1581,10 @@ namespace EpicGames.Core
 		EpicInternalConstructor = 0x00000400, // This class' has a <castable> attribute's constructor is epic_internal
 		Persistable = 0x00000800u,            // This class has a <persistable> attribute
 		Parametric = 0x00001000u,             // This class definition is local to a function, i.e. is parametric
-		VNIEpicInternal = 0x00002000u,        // Similar to EpicInternal, but the version of the flag previously generated by VNI
+		PersonaConstructible = 0x00004000u,   // This class may be constructed by Persona
+		HasVar = 0x00008000u,                 // This class has at least one mutable variable.
+		InheritsFromBlueprint = 0x00010000u,  // This class has a blueprint class as (transitive) superclass
+		HasTransientSubobjects = 0x00020000u, // This class has a non-serialized reference to an archetype instantiation
 
 		// @TODO: this should be a per-function flag; a class flag is not granular enough
 		ErrInoperable = 0x40000000, // One or more of the class's functions contain mis-linked (malformed) bytecode

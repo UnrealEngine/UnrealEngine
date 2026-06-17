@@ -3,6 +3,7 @@
 #include "PropertiesTrack.h"
 
 #include "AnimationProvider.h"
+#include "Common/ProviderLock.h"
 #include "GameplayProvider.h"
 #include "IGameplayProvider.h"
 #include "IRewindDebugger.h"
@@ -105,7 +106,7 @@ namespace RewindDebugger
 						}
 						else
 						{
-							UE_LOG(LogRewindDebugger, Warning, TEXT("Failed to find parent property with named id {%d} while creating property watch track for {%s}"), FoundProperty.Property.ParentNameId, *FoundProperty.Name.ToString());
+							UE_LOGF(LogRewindDebugger, Warning, "Failed to find parent property with named id {%d} while creating property watch track for {%ls}", FoundProperty.Property.ParentNameId, *FoundProperty.Name.ToString());
 							break;
 						}
 					}
@@ -115,7 +116,7 @@ namespace RewindDebugger
 			}
 			else
 			{
-				UE_LOG(LogRewindDebugger, Warning, TEXT("Failed to find property with named id {%d} while creating it's watch track."), FoundProperty.Property.NameId, *FoundProperty.Name.ToString());
+				UE_LOGF(LogRewindDebugger, Warning, "Failed to find property with named id {%d} while creating its watch track.", FoundProperty.Property.NameId);
 			}
 		}
 
@@ -157,7 +158,7 @@ namespace RewindDebugger
 						}
 						else
 						{
-							UE_LOG(LogRewindDebugger, Warning, TEXT("Unable to find watch track for parent property with id {%d}"), ParentNameId);
+							UE_LOGF(LogRewindDebugger, Warning, "Unable to find watch track for parent property with id {%d}", ParentNameId);
 						}
 					}
 
@@ -285,11 +286,10 @@ namespace RewindDebugger
 	///////////////////////////////////////////////////////////////////////////////
 	// Properties Track Creator
 	///////////////////////////////////////////////////////////////////////////////
-	
+#if WITH_ENGINE
 	FName FPropertiesTrackCreator::GetTargetTypeNameInternal() const
 	{
-		static const FName TargetTypeName("Object");
-		return TargetTypeName;
+		return UObject::StaticClass()->GetFName();
 	}
 
 	static const FName PropertiesTrackCreatorName("PropertyWatch");
@@ -320,10 +320,9 @@ namespace RewindDebugger
 
 		if (const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession())
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-		
 			if (const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName))
 			{
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 				GameplayProvider->ReadObjectPropertiesTimeline(InObjectId.GetMainId(), [&bHasData](const IGameplayProvider::ObjectPropertiesTimeline & ObjPropsTimeline)
 				{
 					bHasData = true;
@@ -333,6 +332,7 @@ namespace RewindDebugger
 
 		return bHasData;
 	}
+#endif // WITH_ENGINE
 		
 }
 

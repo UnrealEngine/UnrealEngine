@@ -113,25 +113,12 @@ public:
 
 	static constexpr int32 GetMaxCollisionChannelIndex();
 
-	template<typename CVDCollisionFilteringData>
-	static FCollisionFilterData ConvertToEngineFilteringData(const CVDCollisionFilteringData& InCVDFilteringData);
+	UE_INTERNAL static void ExtractResponseContainer(const uint64 BlockMask, const uint64 OverlapMask, FCollisionResponseContainer& OutResponses);
 
 	static void AddWidgetRowForCheckboxValue(TAttribute<ECheckBoxState>&& State, const FText& InValueName, IDetailGroup& DetailGroup);
 
 	static FText GetDefaultCollisionChannelsUseWarningMessage();
 };
-
-template <typename CVDCollisionFilteringData>
-FCollisionFilterData FChaosVDDetailsCustomizationUtils::ConvertToEngineFilteringData(const CVDCollisionFilteringData& InCVDFilteringData)
-{
-	FCollisionFilterData EngineFilteringData;
-	EngineFilteringData.Word0 = InCVDFilteringData.Word0;
-	EngineFilteringData.Word1 = InCVDFilteringData.Word1;
-	EngineFilteringData.Word2 = InCVDFilteringData.Word2;
-	EngineFilteringData.Word3 = InCVDFilteringData.Word3;
-
-	return EngineFilteringData;
-}
 
 constexpr int32 FChaosVDDetailsCustomizationUtils::GetMaxCollisionChannelIndex()
 {

@@ -24,11 +24,11 @@ public:
 	/**
 	 * @brief Consume raw audio data.
 	 * @param AudioData Pointer to the audio data.
-	 * @param InSampleRate Audio sample rate in samples per second.
-	 * @param NChannels Number of audio channels. For example 2 for stero audio.
-	 * @param NFrames Number of Audio frames in a single channel.
+	 * @param SampleRate Audio sample rate in samples per second.
+	 * @param NumChannels Number of audio channels. For example 2 for stero audio.
+	 * @param NumFrames Number of Audio frames in a single channel.
 	 */
-	virtual void ConsumeRawPCM(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames) = 0;
+	virtual void ConsumeRawPCM(const int16_t* AudioData, int SampleRate, size_t NumChannels, size_t NumFrames) = 0;
 
 	/**
 	 * @brief Called when a audio consumer is added.

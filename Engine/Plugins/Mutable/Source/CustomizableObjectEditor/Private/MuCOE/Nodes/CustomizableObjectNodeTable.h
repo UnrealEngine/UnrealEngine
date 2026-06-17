@@ -32,7 +32,7 @@ struct FSkelMeshSection;
 UENUM()
 enum class ETableTextureType : uint8
 {
-	PASSTHROUGH_TEXTURE = 0 UMETA(DisplayName = "Passthrough"),
+	PASSTHROUGH_TEXTURE = 0 UMETA(DisplayName = "Object"),
 	MUTABLE_TEXTURE = 1 UMETA(DisplayName = "Mutable")
 };
 
@@ -265,6 +265,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = UI, meta = (Tooltip = "Given a row, add all tags found in GameplayTag columns to its Parameter UI Metadata"))
 	bool bGatherTags = true;
 
+	// TODO Remove. Only used because poses are the diff from a Reference Skeleton. Once the pose is absolute remove this.
+	UPROPERTY(EditAnywhere, Category = TableProperties)
+	TObjectPtr<USkeletalMesh> PoseReferenceMesh;
+	
 	/** Map to relate a Structure Column with its Data */
 	UPROPERTY()
 	TMap<FGuid, FTableNodeColumnData> ColumnDataMap_DEPRECATED;

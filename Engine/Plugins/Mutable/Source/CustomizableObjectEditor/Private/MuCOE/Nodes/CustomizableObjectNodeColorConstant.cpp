@@ -21,29 +21,15 @@ struct FSlateBrush;
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-UCustomizableObjectNodeColorConstant::UCustomizableObjectNodeColorConstant()
-	: Super()
-{
-	Value = FLinearColor(1,1,1,1);
-	bCollapsed = true;
-}
-
-
 void UCustomizableObjectNodeColorConstant::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const FName Type = UEdGraphSchema_CustomizableObject::PC_Color;
-	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
-	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Type);
-	
-	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName);
-	ValuePin->PinFriendlyName = PinFriendlyName;
-	ValuePin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Color);
 }
 
 
 FText UCustomizableObjectNodeColorConstant::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Color_Constant", "Color Constant");
+	return LOCTEXT("Color_Constant", "Color");
 }
 
 

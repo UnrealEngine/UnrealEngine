@@ -12,6 +12,10 @@ using System.Linq;
 public abstract class CustomDeploymentHandler
 {
 	protected readonly Platform Platform;
+	protected CustomDeploymentHandler( Platform AutomationPlatform, ProjectParams Params, DeploymentContext SC )
+		: this(AutomationPlatform)
+	{
+	}
 	protected CustomDeploymentHandler( Platform AutomationPlatform )
 	{
 		this.Platform = AutomationPlatform;
@@ -42,7 +46,7 @@ public abstract class CustomDeploymentHandler
 	/// <summary>
 	/// Validate and instantiate the given custom deployment handler
 	/// </summary>
-	public static CustomDeploymentHandler Create(string Name, Platform AutomationPlatform)
+	public static CustomDeploymentHandler Create(string Name, Platform AutomationPlatform, ProjectParams Params, DeploymentContext SC)
 	{
 		// one-time static init. NB. Can't use the partial struct convention because automation classes are all in different assemblies
 		if (HandlerRegistry == null)
@@ -66,7 +70,7 @@ public abstract class CustomDeploymentHandler
 			throw new BuildException($"Unknown custom deployment handler {Name}");
 		}
 
-		CustomDeploymentHandler Handler = (CustomDeploymentHandler)Activator.CreateInstance(SelectedType, AutomationPlatform);
+		CustomDeploymentHandler Handler = (CustomDeploymentHandler)Activator.CreateInstance(SelectedType, AutomationPlatform, Params, SC);
 		if (Handler == null)
 		{
 			throw new BuildException($"Could not instantiate the custom deployment handler {Name}");

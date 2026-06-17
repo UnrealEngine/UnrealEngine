@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimGraphNode_Slot.h"
+#include "IAnimGraph_SequencerMixerTargetConnector.h"
+#include "Features/IModularFeatures.h"
 
 
 /////////////////////////////////////////////////////
@@ -70,9 +72,19 @@ FString UAnimGraphNode_Slot::GetNodeCategory() const
 void UAnimGraphNode_Slot::BakeDataDuringCompilation(class FCompilerResultsLog& MessageLog)
 {
 	UAnimBlueprint* AnimBlueprint = GetAnimBlueprint();
-	if (!GIsCookerLoadingPackage && AnimBlueprint->TargetSkeleton) // Don't modify skeleton during cook
+	if (!GIsCookerLoadingPackage && !IsRunningCookCommandlet() && AnimBlueprint->TargetSkeleton) // Don't modify skeleton during cook
 	{
 		AnimBlueprint->TargetSkeleton->RegisterSlotNode(Node.SlotName);
+	}
+}
+
+void UAnimGraphNode_Slot::GetRequiredExtensions(TArray<TSubclassOf<UAnimBlueprintExtension>>& OutExtensions) const
+{
+	Super::GetRequiredExtensions(OutExtensions);
+	
+	if (const IAnimGraph_SequencerMixerTargetConnector* MixerTargetConnector = IAnimGraph_SequencerMixerTargetConnector::Get())
+	{
+		MixerTargetConnector->GetSequencerMixerTargetRequiredExtensions(OutExtensions);
 	}
 }
 

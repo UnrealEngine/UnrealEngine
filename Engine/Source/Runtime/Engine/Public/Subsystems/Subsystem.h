@@ -9,15 +9,14 @@
 
 class FSubsystemCollectionBase;
 
-/** Subsystems are auto instanced classes that share the lifetime of certain engine constructs
- * 
+/** 
+ *	Subsystems are auto instanced classes that share the lifetime of certain engine constructs
  *	Currently supported Subsystem lifetimes are:
  *		Engine		 -> inherit UEngineSubsystem
  *		Editor		 -> inherit UEditorSubsystem
  *		GameInstance -> inherit UGameInstanceSubsystem
  *		World		 -> inherit UWorldSubsystem
  *		LocalPlayer	 -> inherit ULocalPlayerSubsystem
- *
  *
  *	Normal Example:
  *		class UMySystem : public UGameInstanceSubsystem
@@ -29,7 +28,6 @@ class FSubsystemCollectionBase;
  *		UGameInstance* GameInstance = ...;
  *		UMyGameSubsystem* MySubsystem = UGameInstance::GetSubsystem<MyGameSubsystem>(GameInstance);
  *
- *
  *	You can get also define interfaces that can have multiple implementations.
  *	Interface Example :
  *      MySystemInterface
@@ -40,7 +38,6 @@ class FSubsystemCollectionBase;
  *	Which can be accessed by:
  *		UGameInstance* GameInstance = ...;
  *		const TArray<UMyGameSubsystem*>& MySubsystems = GameInstance->GetSubsystemArray<MyGameSubsystem>();
- *
  */
 
 UCLASS(Abstract, MinimalAPI)
@@ -49,14 +46,12 @@ class USubsystem : public UObject
 	GENERATED_BODY()
 
 public:
-	ENGINE_API USubsystem();
-
-	/** Override to control if the Subsystem should be created at all.
+	/**
+	 * Override to control if the Subsystem should be created at all.
 	 * For example you could only have your system created on servers.
-	 * It's important to note that if using this is becomes very important to null check whenever getting the Subsystem.
+	 * For subsystems that can return false, you must null check whenever getting the Subsystem.
 	 *
 	 * Note: This function is called on the CDO prior to instances being created!
-	 *
 	 */
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const { return true; }
 
@@ -71,14 +66,12 @@ public:
 
 private:
 	friend class FSubsystemCollectionBase;
-	FSubsystemCollectionBase* InternalOwningSubsystem;
-
+	FSubsystemCollectionBase* InternalOwningSubsystem = nullptr;
 };
 
-
-/** Dynamic Subsystems auto populate/depopulate existing collections when modules are loaded and unloaded
- *
- * Only UEngineSubsystems and UEditorSubsystems allow for dynamic loading.
+/** 
+ * Dynamic Subsystems auto populate/depopulate existing collections when modules are loaded and unloaded.
+ * This abstract base class is used for singletons like UEngineSubsystem that are automatically created.
  * 
  * If instances of your subsystem aren't being created it maybe that the module they are in isn't being explicitly loaded,
  * make sure there is a LoadModule("ModuleName") to load the module.
@@ -87,7 +80,4 @@ UCLASS(Abstract, MinimalAPI)
 class UDynamicSubsystem : public USubsystem
 {
 	GENERATED_BODY()
-
-public:
-	ENGINE_API UDynamicSubsystem();
 };

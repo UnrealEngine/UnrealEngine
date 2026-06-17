@@ -35,7 +35,7 @@ protected:
 
 public:
 
-	virtual ~IVoiceEncoder() {}
+	virtual ~IVoiceEncoder() = default;
 
 	/**
 	 * Initialize the encoder
@@ -115,7 +115,7 @@ protected:
 
 public:
 
-	virtual ~IVoiceDecoder() {}
+	virtual ~IVoiceDecoder() = default;
 
 	/**
 	 * Initialize the decoder

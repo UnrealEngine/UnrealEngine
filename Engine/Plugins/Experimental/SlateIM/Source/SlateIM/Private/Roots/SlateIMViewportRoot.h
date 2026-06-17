@@ -4,15 +4,12 @@
 
 #if WITH_ENGINE
 #include "ISlateIMRoot.h"
+#include "SlateIMParametersFwd.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
 
 class SImWrapper;
-
-namespace SlateIM
-{
-	struct FViewportRootLayout;
-}
+class SScaleBox;
 
 class UGameViewportClient;
 class ULocalPlayer;
@@ -39,6 +36,7 @@ public:
 		return true;
 	}
 	virtual FSlateIMInputState& GetInputState() override;
+	virtual TSharedRef<SDockTab> GetRootTab() const override;
 
 	void UpdateViewport(const SlateIM::FViewportRootLayout& Layout);
 
@@ -49,8 +47,10 @@ public:
 #endif
 
 private:
+	TSharedPtr<SScaleBox> ScaleBox;
 	TSharedPtr<SImWrapper> Wrapper;
 	TSharedPtr<SWidget> ViewportRoot;
 	SConstraintCanvas::FSlot* Slot = nullptr;
+	TSharedRef<SDockTab> RootTab;
 };
 #endif // WITH_ENGINE

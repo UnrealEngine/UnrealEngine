@@ -266,7 +266,7 @@ void UTG_Expression_HistogramScan::Evaluate(FTG_EvaluationContext* InContext)
 	}
 
 	LevelsControl = MakeShared<FLevels>();
-	LevelsControl->InitFromPositionContrast(Position, Contrast);
+	LevelsControl->InitFromHistogramScan(Position, Contrast);
 
 
 	BufferDescriptor Desc = Output.GetBufferDescriptor();
@@ -287,7 +287,7 @@ void UTG_Expression_HistogramRange::Evaluate(FTG_EvaluationContext* InContext)
 	}
 
 	LevelsControl = MakeShared<FLevels>();
-	LevelsControl->InitFromRange(Range, Position);
+	LevelsControl->InitFromHistogramRange(Position, Range);
 
 	BufferDescriptor Desc = Output.GetBufferDescriptor();
 	Output = T_Levels::Create(InContext->Cycle, Desc, Input.RasterBlob, LevelsControl, InContext->TargetId);

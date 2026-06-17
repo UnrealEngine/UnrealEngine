@@ -203,3 +203,11 @@ SHADERCOMPILERCOMMON_API const ANSICHAR* PatchSpirvEntryPointWithCRC(FSpirv& Spi
 /** Parse global variables (anything but function local variables) of specified storage class from the specified SPIR-V module. */
 SHADERCOMPILERCOMMON_API void ParseSpirvGlobalVariables(const FSpirv& Spirv, SpvStorageClass StorageClass, TArray<FString>& OutVariableNames);
 
+/** Parse global variables (anything but function local variables) of specified storage class from the specified SPIR-V module.  Currently only supports plain data (integers, floats, vectors). */
+struct FSpirvStructureMemberData
+{
+	FString Name;
+	int32 Offset = -1;
+	uint32 Size = 0;
+};
+SHADERCOMPILERCOMMON_API TArray<FSpirvStructureMemberData> ParseSpirvStructureMembers(const FSpirv& Spirv, FAnsiStringView StructureName);

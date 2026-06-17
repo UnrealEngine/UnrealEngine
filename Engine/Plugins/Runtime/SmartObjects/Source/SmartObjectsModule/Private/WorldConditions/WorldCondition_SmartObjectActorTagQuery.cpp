@@ -13,19 +13,17 @@
 
 #define LOCTEXT_NAMESPACE "SmartObjects"
 
-#if WITH_EDITOR
 FText FWorldCondition_SmartObjectActorTagQuery::GetDescription() const
 {
 	return LOCTEXT("ActorTagQueryDesc", "Match SmartObject Actor Tags");
 }
-#endif // WITH_EDITOR
 
 bool FWorldCondition_SmartObjectActorTagQuery::Initialize(const UWorldConditionSchema& Schema)
 {
 	const USmartObjectWorldConditionSchema* SmartObjectSchema = Cast<USmartObjectWorldConditionSchema>(&Schema);
 	if (SmartObjectSchema == nullptr)
 	{
-		UE_LOG(LogSmartObject, Error, TEXT("[%hs] Expecting schema based on %s."), __FUNCTION__, *USmartObjectWorldConditionSchema::StaticClass()->GetName());
+		UE_LOGF(LogSmartObject, Error, "[%s] Expecting schema based on %ls.", __FUNCTION__, *USmartObjectWorldConditionSchema::StaticClass()->GetName());
 		return false;
 	}
 

@@ -69,6 +69,15 @@ enum ETemperatureMethod : int
 	TEMP_MAX,
 };
 
+/** Used by FPostProcessSettings to determine the tonemapping method. */
+UENUM()
+enum class ETonemappingMethod : uint8
+{
+	Filmic UMETA(DisplayName = "Filmic"),
+	StandardACES UMETA(DisplayName = "Standard ACES", ToolTip = "Film settings do not apply to this method."),
+	MAX,
+};
+
 
 UENUM() 
 enum class ELightUnits : uint8
@@ -116,6 +125,14 @@ enum class EReflectedAndRefractedRayTracedShadows : uint8
 	Disabled		UMETA(DisplayName = "Disabled"),
 	Hard_shadows	UMETA(DisplayName = "Hard Shadows"),
 	Area_shadows	UMETA(DisplayName = "Area Shadows"),
+};
+
+UENUM()
+enum class EVignetteType : uint8
+{
+	CosineFourthLaw	= 0 UMETA(DisplayName = "Cosine Fourth Law (Default)"),
+	Texture			= 1 UMETA(DisplayName = "Texture"),
+	Oval			= 2 UMETA(DisplayName = "Oval")
 };
 
 USTRUCT(BlueprintType)
@@ -168,13 +185,13 @@ struct FColorGradingSettings
 	UPROPERTY(Interp, BlueprintReadWrite, Category = "Color Grading")
 	FColorGradePerRangeSettings Highlights;
 
-	UPROPERTY(Interp, BlueprintReadWrite, Category = "Color Grading", meta = (UIMin = "-1.0", UIMax = "1.0", DisplayName = "ShadowsMax"))
+	UPROPERTY(Interp, BlueprintReadWrite, Category = "Color Grading|Shadows", meta = (UIMin = "-1.0", UIMax = "1.0", DisplayName = "ShadowsMax"))
 	float ShadowsMax;
 
-	UPROPERTY(Interp, BlueprintReadWrite, Category = "Color Grading", meta = (UIMin = "-1.0", UIMax = "1.0", DisplayName = "HighlightsMin"))
+	UPROPERTY(Interp, BlueprintReadWrite, Category = "Color Grading|Highlights", meta = (UIMin = "-1.0", UIMax = "1.0", DisplayName = "HighlightsMin"))
 	float HighlightsMin;
 
-	UPROPERTY(Interp, BlueprintReadWrite, Category = "Color Grading", meta = (UIMin = "1.0", UIMax = "10.0", DisplayName = "HighlightsMax"))
+	UPROPERTY(Interp, BlueprintReadWrite, Category = "Color Grading|Highlights", meta = (UIMin = "1.0", UIMax = "10.0", DisplayName = "HighlightsMax"))
 	float HighlightsMax;
 
 	FColorGradingSettings()
@@ -682,6 +699,8 @@ struct FPostProcessSettingsDebugInfo
 	float CurrentBlendWeight;
 	bool bIsEnabled;
 	bool bIsUnbound;
+
+	FString DebugPropertyValue;
 };
 
 /** To be able to use struct PostProcessSettings. */
@@ -762,6 +781,8 @@ struct FPostProcessSettings
 	uint8 bOverride_ToneCurveAmount : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_TonemappingMethod:1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_FilmSlope:1;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_FilmToe:1;
@@ -782,6 +803,9 @@ struct FPostProcessSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_bMegaLights:1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_MegaLightsFrontLayerTranslucency:1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_AmbientCubemapTint:1;
@@ -991,6 +1015,24 @@ struct FPostProcessSettings
 	uint8 bOverride_VignetteIntensity:1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_VignetteType:1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_VignetteCenter:1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_VignetteColor:1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_VignetteSize:1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_VignetteSoftness:1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_VignetteTexture:1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_Sharpen:1;
 
 	UPROPERTY()
@@ -1020,8 +1062,13 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_FilmGrainHighlightsMax : 1;
 
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	uint8 bOverride_FilmGrainTexelSize_DEPRECATED:1;
+#endif
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
-	uint8 bOverride_FilmGrainTexelSize:1;
+	uint8 bOverride_FilmGrainScale:1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_FilmGrainTexture : 1;
@@ -1138,6 +1185,9 @@ struct FPostProcessSettings
 	uint8 bOverride_ColorGradingLUT:1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_DepthOfFieldEnabled:1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_DepthOfFieldFocalDistance:1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
@@ -1248,8 +1298,9 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_ScreenSpaceReflectionMaxRoughness:1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
-	uint8 bOverride_ScreenSpaceReflectionRoughnessScale:1; // TODO: look useless...
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
+	uint8 bOverride_ScreenSpaceReflectionRoughnessScale:1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_UserFlags:1;
@@ -1261,19 +1312,24 @@ struct FPostProcessSettings
 	UPROPERTY()
 	uint32 bOverride_ReflectionsType_DEPRECATED : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingReflectionsMaxRoughness : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingReflectionsMaxBounces : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingReflectionsSamplesPerPixel : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingReflectionsShadows : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingReflectionsTranslucency : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
@@ -1334,6 +1390,9 @@ struct FPostProcessSettings
 	uint32 bOverride_LumenDiffuseColorBoost : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	uint32 bOverride_LumenAmbientOcclusionIntensity : 1;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	uint32 bOverride_LumenSkylightLeaking : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
@@ -1363,13 +1422,16 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_LumenSurfaceCacheResolution : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingGI : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingGIMaxBounces : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingGISamplesPerPixel : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
@@ -1531,6 +1593,9 @@ struct FPostProcessSettings
 	UPROPERTY(interp, BlueprintReadWrite, Category = "Color Grading|Misc", meta = (ClampMin = "0.0", UIMax = "1.0", editcondition = "bOverride_ToneCurveAmount"))
 	float ToneCurveAmount;
 
+	/** Controls the method of tonemapping. */
+	UPROPERTY(interp, BlueprintReadWrite, Category="Film", meta=(editcondition = "bOverride_TonemappingMethod", DisplayName = "Method"))
+	ETonemappingMethod TonemappingMethod;
 	/** Controls the overall steepness of the tonemapper curve.  Larger values increase scene contrast and smaller values reduce contrast. */
 	UPROPERTY(interp, BlueprintReadWrite, Category="Film", meta=(UIMin = "0.0", UIMax = "1.0", editcondition = "bOverride_FilmSlope", DisplayName = "Slope"))
 	float FilmSlope;
@@ -1749,6 +1814,10 @@ struct FPostProcessSettings
 	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Global Illumination|Lumen Global Illumination", AdvancedDisplay, meta = (ClampMin = "1.0", UIMax = ".01", ClampMax = "4", editcondition = "bOverride_LumenDiffuseColorBoost", DisplayName = "Diffuse Color Boost"))
 	float LumenDiffuseColorBoost;
 
+	/** Allows control over the strength of Lumen's Short Range Ambient Occlusion. */
+	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Global Illumination|Lumen Global Illumination", AdvancedDisplay, meta = (ClampMin = "0", UIMax = "1", ClampMax = "1", editcondition = "bOverride_LumenAmbientOcclusionIntensity", DisplayName = "Ambient Occlusion Intensity"))
+	float LumenAmbientOcclusionIntensity;
+
 	/** Controls what fraction of the skylight intensity should be allowed to leak.  This can be useful as an art direction knob (non-physically based) to keep indoor areas from going fully black. */
 	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Global Illumination|Lumen Global Illumination", AdvancedDisplay, meta = (ClampMin = "0", UIMax = ".02", ClampMax = "1", editcondition = "bOverride_LumenSkylightLeaking", DisplayName = "Skylight Leaking"))
 	float LumenSkylightLeaking;
@@ -1761,8 +1830,8 @@ struct FPostProcessSettings
 	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Global Illumination|Lumen Global Illumination", AdvancedDisplay, meta = (ClampMin = ".1", UIMax = "2000", editcondition = "bOverride_LumenFullSkylightLeakingDistance", DisplayName = "Full Skylight Leaking Distance"))
 	float LumenFullSkylightLeakingDistance;
 
-	/** Scale factor for Lumen Surface Cache resolution, for Scene Capture.  Smaller values save GPU memory, at a cost in quality.  Defaults to 0.5 if not overridden. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Global Illumination|Lumen Global Illumination", meta = (ClampMin = ".5", ClampMax = "1", editcondition = "bOverride_LumenSurfaceCacheResolution", DisplayName = "Scene Capture Cache Resolution Scale"))
+	/** Scale factor for Lumen Surface Cache resolution.  Smaller values save GPU memory, at a cost in quality.  Defaults to 0.5 for Scene Captures if not overridden. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Global Illumination|Lumen Global Illumination", meta = (ClampMin = ".5", ClampMax = "1", editcondition = "bOverride_LumenSurfaceCacheResolution"))
 	float LumenSurfaceCacheResolution;
 
 	/** Chooses the Reflection method. Not compatible with Forward Shading. */
@@ -1816,6 +1885,10 @@ struct FPostProcessSettings
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering Features", meta = (editcondition = "bOverride_bMegaLights", DisplayName = "MegaLights"))
 	uint8 bMegaLights : 1;
+	
+	/** Whether to use high quality direct lighting on the front layer of translucent surfaces.  Other layers will use the lower quality Translucency Lighting Volume.  Increases GPU cost when enabled. */
+	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Rendering Features", meta = (editcondition = "bOverride_MegaLightsFrontLayerTranslucency", DisplayName = "MegaLights - High Quality Translucency"))
+	uint8 MegaLightsFrontLayerTranslucency : 1;
 
 	/** AmbientCubemap tint color */
 	UPROPERTY(interp, BlueprintReadWrite, Category="Rendering Features|Ambient Cubemap", meta=(editcondition = "bOverride_AmbientCubemapTint", DisplayName = "Tint", HideAlphaChannel))
@@ -2069,6 +2142,30 @@ struct FPostProcessSettings
 	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Image Effects", meta=(UIMin = "0.0", UIMax = "1.0", editcondition = "bOverride_VignetteIntensity"))
 	float VignetteIntensity;
 
+	/** The shape type of the vignette */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Lens|Image Effects", AdvancedDisplay, meta=(editcondition = "bOverride_VignetteType"))
+	EVignetteType VignetteType;
+
+	/** Position of the vignette center in UV space.  */
+	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Image Effects", AdvancedDisplay, meta=(UIMin = "0.0", UIMax = "1.0", editcondition = "bOverride_VignetteCenter"))
+	FVector2f VignetteCenter;
+
+	/** Color multiplied with areas that are masked by the vignette. Default is black. */
+	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Image Effects", AdvancedDisplay, meta=(editcondition = "bOverride_VignetteColor"))
+	FLinearColor VignetteColor;
+
+	/** Scale of the vignette shape in screenspace. Can be used to scale vignette anamorphically. Default is 1. */
+	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Image Effects", AdvancedDisplay, meta=(ClampMin = "0.0", UIMin = "0.1", UIMax = "2.0", editcondition = "bOverride_VignetteSize"))
+	FVector2f VignetteSize;
+
+	/** The softness of the transition from opaque to transparant on the edge of the vignette shape. */
+	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Image Effects", AdvancedDisplay, meta=(ClampMin = "0.001", UIMax = "10.0", editcondition = "bOverride_VignetteSoftness"))
+	float VignetteSoftness;
+
+	/** Defines the shape of the vignette when VignetteType is set to Texture */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Lens|Image Effects", AdvancedDisplay, meta=(editcondition = "bOverride_VignetteTexture", DisplayName = "Vignette Texture"))
+	TObjectPtr<class UTexture> VignetteTexture;
+
 	/** Controls the strength of image sharpening applied during tonemapping. */
 	UPROPERTY(interp, BlueprintReadWrite, Category = "Lens|Image Effects", meta = (ClampMin = "0.0", ClampMax = "10.0", UIMin = "0.0", UIMax = "2.0", editcondition = "bOverride_Sharpen"))
 	float Sharpen;
@@ -2107,9 +2204,16 @@ struct FPostProcessSettings
 	UPROPERTY(interp, BlueprintReadWrite, Category = "Film Grain", meta = (UIMin = "1.0", UIMax = "10.0", editcondition = "bOverride_FilmGrainHighlightsMax"))
 	float FilmGrainHighlightsMax;
 
+#if WITH_EDITORONLY_DATA
 	/** Controls the size of the film grain. Size of texel of FilmGrainTexture on screen. */
-	UPROPERTY(interp, BlueprintReadWrite, Category = "Film Grain", meta = (UIMin = "0.0", UIMax = "4.0", editcondition = "bOverride_FilmGrainTexelSize"))
-	float FilmGrainTexelSize;
+	UE_DEPRECATED(5.8, "Use FilmGrainScale instead")
+	UPROPERTY()
+	float FilmGrainTexelSize_DEPRECATED;
+#endif
+
+	/** Controls the size of the film grain. Size of texel of FilmGrainTexture on screen. */
+	UPROPERTY(interp, BlueprintReadWrite, Category = "Film Grain", meta = (UIMin = "0.0", UIMax = "4.0", editcondition = "bOverride_FilmGrainScale"))
+	FVector2f FilmGrainScale;
 
 	/** Defines film grain texture to use. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Film Grain", meta = (editcondition = "bOverride_FilmGrainTexture"))
@@ -2194,6 +2298,10 @@ struct FPostProcessSettings
 	/** Look up table texture to use or none of not used*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Color Grading|Misc", meta=(editcondition = "bOverride_ColorGradingLUT", DisplayName = "Color Grading LUT"))
 	TObjectPtr<class UTexture> ColorGradingLUT;
+
+	/** When false, post-process depth of field will not be used. When true, DoF may be used depending on lens and scalability settings. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Lens|Depth of Field", meta=(editcondition = "bOverride_DepthOfFieldEnabled", DisplayName = "Enabled"))
+	bool DepthOfFieldEnabled;
 
 	/** Width of the camera sensor to assume, in mm. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Lens|Depth of Field", meta=(ForceUnits=mm, ClampMin = "0.1", UIMin="0.1", UIMax= "1000.0", editcondition = "bOverride_DepthOfFieldSensorWidth", DisplayName = "Sensor Width (mm)"))
@@ -2481,6 +2589,7 @@ struct FPostProcessSettings
 	// for backwards compatibility
 	void OnAfterLoad()
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		for(int32 i = 0, count = Blendables_DEPRECATED.Num(); i < count; ++i)
 		{
 			if(Blendables_DEPRECATED[i])
@@ -2514,6 +2623,13 @@ struct FPostProcessSettings
 			LocalExposureHighlightContrastScale = LocalExposureContrastScale_DEPRECATED;
 			LocalExposureShadowContrastScale = LocalExposureContrastScale_DEPRECATED;
 		}
+
+		if (bOverride_FilmGrainTexelSize_DEPRECATED)
+		{
+			bOverride_FilmGrainScale = true;
+			FilmGrainScale = FVector2f(FilmGrainTexelSize_DEPRECATED, FilmGrainTexelSize_DEPRECATED);
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 

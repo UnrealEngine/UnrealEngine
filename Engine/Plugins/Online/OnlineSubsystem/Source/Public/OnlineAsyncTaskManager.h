@@ -32,9 +32,7 @@ protected:
 
 public:
 	
-	virtual ~FOnlineAsyncItem() 
-	{
-	}
+	virtual ~FOnlineAsyncItem() = default; 
 
 	/**
 	 *	Get a human readable description of task
@@ -110,9 +108,7 @@ protected:
 
 public:
 
-	virtual ~FOnlineAsyncTask()
-	{
-	}
+	virtual ~FOnlineAsyncTask() = default;
 
 	/**
 	 * Initialize the task - called on game thread when queued
@@ -252,9 +248,7 @@ public:
 	{
 	}
 
-	virtual ~FOnlineAsyncTaskBasic()
-	{
-	}
+	virtual ~FOnlineAsyncTaskBasic() = default;
 
 	/**
 	 * Copies the contents of this task to another

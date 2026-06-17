@@ -7,6 +7,7 @@
 #include "RHIDefinitions.h"
 #include "ShaderParameterMacros.h"
 #include "ShaderParameterStruct.h"
+#include "RenderUtils.h"
 
 #if RHI_RAYTRACING
 

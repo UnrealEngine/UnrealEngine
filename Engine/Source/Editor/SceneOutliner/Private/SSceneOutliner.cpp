@@ -2,35 +2,36 @@
 
 #include "SSceneOutliner.h"
 
+#include "DetailLayoutBuilder.h"
 #include "Editor.h"
-#include "Styling/AppStyle.h"
+#include "EditorFolderUtils.h"
 #include "Engine/GameViewportClient.h"
+#include "FolderTreeItem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "ISceneOutlinerColumn.h"
+#include "ISceneOutlinerMode.h"
 #include "Layout/WidgetPath.h"
 #include "Modules/ModuleManager.h"
+#include "SceneOutlinerConfig.h"
+#include "SceneOutlinerFilterBar.h"
 #include "SceneOutlinerFilters.h"
 #include "SceneOutlinerModule.h"
 #include "ScopedTransaction.h"
+#include "Styling/AppStyle.h"
 #include "Textures/SlateIcon.h"
 #include "ToolMenus.h"
 #include "UObject/PackageReload.h"
+#include "Widgets/SInvalidationPanel.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
-#include "Widgets/SOverlay.h"
-#include "ISceneOutlinerMode.h"
-#include "FolderTreeItem.h"
-#include "EditorFolderUtils.h"
-#include "SceneOutlinerConfig.h"
-#include "SceneOutlinerFilterBar.h"
-#include "Framework/Notifications/NotificationManager.h"
-#include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
-#include "DetailLayoutBuilder.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 DEFINE_LOG_CATEGORY(LogSceneOutliner);
 
@@ -64,9 +65,10 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 		FilterTextBoxWidget = SNew(SFilterSearchBox)
 		.Visibility( InInitOptions.bShowSearchBox ? EVisibility::Visible : EVisibility::Collapsed )
 		.HintText( LOCTEXT( "FilterSearch", "Search..." ) )
-		.ToolTipText( LOCTEXT("FilterSearchHint", "Type here to search (pressing enter selects the results)") )
 		.OnTextChanged( this, &SSceneOutliner::OnFilterTextChanged )
-		.OnTextCommitted( this, &SSceneOutliner::OnFilterTextCommitted );
+		.OnTextCommitted( this, &SSceneOutliner::OnFilterTextCommitted )
+		.DelayChangeNotificationsWhileTyping( true )
+		.DelayChangeNotificationsWhileTypingSeconds( 0.2f );
 	}
 	
 	CreateFilterBar(InInitOptions.FilterBarOptions);
@@ -74,6 +76,13 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 	check(InInitOptions.ModeFactory.IsBound());
 	Mode = InInitOptions.ModeFactory.Execute(this);
 	check(Mode);
+
+	if (FilterBar)
+	{
+		// Defer loading the Filter settings until after the mode is initialized as they can
+		// add custom filters and we want those to be loaded/saved along with default filters
+		FilterBar->LoadSettings();
+	}	
 
 	bProcessingFullRefresh = false;
 	bFullRefresh = true;
@@ -106,7 +115,7 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 	// @todo outliner: Should save spacing for list view in layout
 
 	// Setup Commands
-	BindCommands();
+	BindCommands(InInitOptions.CommandList);
 
 	FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
 	SceneOutlinerModule.OnColumnPermissionListChanged().AddSP(this, &SSceneOutliner::OnColumnPermissionListChanged);
@@ -263,55 +272,63 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 
 		+SOverlay::Slot()
 		[
-			SAssignNew( OutlinerTreeView, SSceneOutlinerTreeView, StaticCastSharedRef<SSceneOutliner>(AsShared()) )
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+			SNew(SInvalidationPanel)
+			.UseDynamicInvalidation(true)
+			[
+#endif
+				SAssignNew( OutlinerTreeView, SSceneOutlinerTreeView, StaticCastSharedRef<SSceneOutliner>(AsShared()) )
 
-			// Determined by the mode
-			.SelectionMode( this, &SSceneOutliner::GetSelectionMode )
+				// Determined by the mode
+				.SelectionMode( this, &SSceneOutliner::GetSelectionMode )
 
-			// Point the tree to our array of root-level items.  Whenever this changes, we'll call RequestTreeRefresh()
-			.TreeItemsSource( &RootTreeItems )
+				// Point the tree to our array of root-level items.  Whenever this changes, we'll call RequestTreeRefresh()
+				.TreeItemsSource( &RootTreeItems )
 
-			// Find out when the user selects something in the tree
-			.OnSelectionChanged( this, &SSceneOutliner::OnOutlinerTreeSelectionChanged )
+				// Find out when the user selects something in the tree
+				.OnSelectionChanged( this, &SSceneOutliner::OnOutlinerTreeSelectionChanged )
 
-			// Called when the user double-clicks with LMB on an item in the list
-			.OnMouseButtonDoubleClick( this, &SSceneOutliner::OnOutlinerTreeDoubleClick )
+				// Called when the user double-clicks with LMB on an item in the list
+				.OnMouseButtonDoubleClick( this, &SSceneOutliner::OnOutlinerTreeDoubleClick )
 
-			// Called when the user single-clicks with LMB on an item in the list
-			.OnMouseButtonClick( this, &SSceneOutliner::OnOutlinerTreeSingleClick )
+				// Called when the user single-clicks with LMB on an item in the list
+				.OnMouseButtonClick( this, &SSceneOutliner::OnOutlinerTreeSingleClick )
 
-			// Called when an item is scrolled into view
-			.OnItemScrolledIntoView( this, &SSceneOutliner::OnOutlinerTreeItemScrolledIntoView )
+				// Called when an item is scrolled into view
+				.OnItemScrolledIntoView( this, &SSceneOutliner::OnOutlinerTreeItemScrolledIntoView )
 
-			// Called when an item is expanded or collapsed
-			.OnExpansionChanged(this, &SSceneOutliner::OnItemExpansionChanged)
+				// Called when an item is expanded or collapsed
+				.OnExpansionChanged(this, &SSceneOutliner::OnItemExpansionChanged)
 
-			// Called to child items for any given parent item
-			.OnGetChildren( this, &SSceneOutliner::OnGetChildrenForOutlinerTree )
+				// Called to child items for any given parent item
+				.OnGetChildren( this, &SSceneOutliner::OnGetChildrenForOutlinerTree )
 
-			// Generates the actual widget for a tree item
-			.OnGenerateRow( this, &SSceneOutliner::OnGenerateRowForOutlinerTree ) 
+				// Generates the actual widget for a tree item
+				.OnGenerateRow( this, &SSceneOutliner::OnGenerateRowForOutlinerTree ) 
 
-			// Generates the actual widget for a pinned tree item
-			.OnGeneratePinnedRow(this, &SSceneOutliner::OnGeneratePinnedRowForOutlinerTree)
+				// Generates the actual widget for a pinned tree item
+				.OnGeneratePinnedRow(this, &SSceneOutliner::OnGeneratePinnedRowForOutlinerTree)
 
-			// Use the level viewport context menu as the right click menu for tree items
-			.OnContextMenuOpening(this, &SSceneOutliner::OnOpenContextMenu)
+				// Use the level viewport context menu as the right click menu for tree items
+				.OnContextMenuOpening(this, &SSceneOutliner::OnOpenContextMenu)
 
-			// Header for the tree
-			.HeaderRow( HeaderRowWidget )
+				// Header for the tree
+				.HeaderRow( HeaderRowWidget )
 
-			// Called when an item is expanded or collapsed with the shift-key pressed down
-			.OnSetExpansionRecursive(this, &SSceneOutliner::SetItemExpansionRecursive)
+				// Called when an item is expanded or collapsed with the shift-key pressed down
+				.OnSetExpansionRecursive(this, &SSceneOutliner::SetItemExpansionRecursive)
 
-			// Make it easier to see hierarchies when there are a lot of items
-			.HighlightParentNodesForSelection(true)
+				// Make it easier to see hierarchies when there are a lot of items
+				.HighlightParentNodesForSelection(true)
 
-			// Show the Hierarchy of actors pinned at the top of the tree view
-			.ShouldStackHierarchyHeaders(this, &SSceneOutliner::ShouldStackHierarchyHeaders)
+				// Show the Hierarchy of actors pinned at the top of the tree view
+				.ShouldStackHierarchyHeaders(this, &SSceneOutliner::ShouldStackHierarchyHeaders)
 
-			// Preserve the selection when the selected item is hidden due to a parent collapsing
-			.AllowInvisibleItemSelection(true)
+				// Preserve the selection when the selected item is hidden due to a parent collapsing
+				.AllowInvisibleItemSelection(true)
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+			]
+#endif
 		]
 	];
 
@@ -473,7 +490,7 @@ void SSceneOutliner::AddColumn_Internal(const FName& ColumnId, const FSceneOutli
 		{
 			if (HeaderRow.GetVisibility() == EVisibility::Visible)
 			{
-				UE_LOG(LogSceneOutliner, Log, TEXT("Outliner Column %s does not have a localizable name, please specify one to FSceneOutlinerColumnInfo"), *ColumnId.ToString());
+				UE_LOGF(LogSceneOutliner, Log, "Outliner Column %ls does not have a localizable name, please specify one to FSceneOutlinerColumnInfo", *ColumnId.ToString());
 			}
 				
 			ColumnArgs.DefaultLabel(FText::FromName(ColumnId));
@@ -672,13 +689,18 @@ ESelectionMode::Type SSceneOutliner::GetSelectionMode() const
 
 void SSceneOutliner::Refresh()
 {
-	UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("Refresh requested, current refresh delay: %f SceneOutliner = %p"), UIRefreshDelay, this);
+	UE_LOGF(LogSceneOutliner, VeryVerbose, "Refresh requested, current refresh delay: %f SceneOutliner = %p", UIRefreshDelay, this);
 	bNeedsRefresh = true;
+}
+
+void SSceneOutliner::CustomAddToToolbar(TSharedPtr<SHorizontalBox> Toolbar)
+{
+	Mode->CustomAddToToolbar(Toolbar);
 }
 
 void SSceneOutliner::FullRefresh()
 {
-	UE_LOG(LogSceneOutliner, Verbose, TEXT("Full Refresh"));
+	UE_LOGF(LogSceneOutliner, Verbose, "Full Refresh");
 	bDisableIntermediateSorting = true;
 	bFullRefresh = true;
 	RefreshSelection();
@@ -754,23 +776,25 @@ void SSceneOutliner::Populate()
 			const double TimeSpentInMs = (FPlatformTime::Seconds() - StartTime) * 1000.0;
 			if (TimeSpentInMs > GSceneOutlinerProcessingBudgetPerFrame)
 			{
-				UE_LOG(LogSceneOutliner, Verbose, TEXT("Processing out of budget (%.2f ms) : %.2f ms"), GSceneOutlinerProcessingBudgetPerFrame, (float)TimeSpentInMs);
+				UE_LOGF(LogSceneOutliner, Verbose, "Processing out of budget (%.2f ms) : %.2f ms", GSceneOutlinerProcessingBudgetPerFrame, (float)TimeSpentInMs);
 				break;
 			}
 		}
 	}
 		
-	UE_LOG(LogSceneOutliner, Verbose, TEXT("%d Items Processed"), Index);
+	UE_LOGF(LogSceneOutliner, Verbose, "%d Items Processed", Index);
 	PendingOperations.RemoveAt(0, Index);
 
 	for (const FFolder& Folder : PendingFoldersSelect)
 	{
 		if (FSceneOutlinerTreeItemPtr* Item = TreeItemMap.Find(Folder))
 		{
-			OutlinerTreeView->SetItemSelection(*Item, true);
+			AddToSelection(*Item);
 		}
 	}
 	PendingFoldersSelect.Empty();
+
+	bool bFullRefreshDone = false;
 
 	// Check if we need to sort because we are finished with the populating operations
 	bool bFinalSort = false;
@@ -789,6 +813,8 @@ void SSceneOutliner::Populate()
 					ScrollItemIntoView(ItemToScroll);
 				}
 			}
+
+			bFullRefreshDone = true;
 		}
 
 		bProcessingFullRefresh = false;
@@ -806,6 +832,11 @@ void SSceneOutliner::Populate()
 	if ((bMadeAnySignificantChanges && !bDisableIntermediateSorting) || bFinalSort)
 	{
 		RequestSort();
+	}
+
+	if (bFullRefreshDone)
+	{
+		OnFullRefreshDone.Broadcast();
 	}
 }
 
@@ -939,7 +970,7 @@ FSceneOutlinerTreeItemPtr SSceneOutliner::GetTreeItem(FSceneOutlinerTreeItemID I
 
 void SSceneOutliner::SetNextUIRefreshDelay(float InDelay)
 {
-	UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("UI refresh delay set to %f, previously %f Scene Outliner = %p"), InDelay, UIRefreshDelay, this);
+	UE_LOGF(LogSceneOutliner, VeryVerbose, "UI refresh delay set to %f, previously %f Scene Outliner = %p", InDelay, UIRefreshDelay, this);
 	UIRefreshDelay = InDelay;
 }
 
@@ -1024,8 +1055,7 @@ bool SSceneOutliner::AddItemToTree(FSceneOutlinerTreeItemRef Item)
 		{
 			if (*ActionMask & SceneOutliner::ENewItemAction::Select)
 			{
-				OutlinerTreeView->ClearSelection();
-				OutlinerTreeView->SetItemSelection(Item, true);
+				SetItemSelection(Item, true);
 			}
 
 			if (*ActionMask & SceneOutliner::ENewItemAction::Rename && CanExecuteRenameRequest(*Item))
@@ -1050,10 +1080,10 @@ void SSceneOutliner::AddUnfilteredItemToTree(FSceneOutlinerTreeItemRef Item)
 	const FSceneOutlinerTreeItemID ItemID = Item->GetID();
 	if(TreeItemMap.Contains(ItemID))
 	{
-		UE_LOG(LogSceneOutliner, Error, TEXT("(%d | %s) already exists in tree.  Dumping map..."), GetTypeHash(ItemID), *Item->GetDisplayString() );
+		UE_LOGF(LogSceneOutliner, Error, "(%d | %ls) already exists in tree.  Dumping map...", GetTypeHash(ItemID), *Item->GetDisplayString() );
 		for(TPair<FSceneOutlinerTreeItemID, FSceneOutlinerTreeItemPtr>& Entry : TreeItemMap)
 		{
-			UE_LOG(LogSceneOutliner, Log, TEXT("(%d | %s)"), GetTypeHash(Entry.Key), *Entry.Value->GetDisplayString());
+			UE_LOGF(LogSceneOutliner, Log, "(%d | %ls)", GetTypeHash(Entry.Key), *Entry.Value->GetDisplayString());
 		}
 
 		// this is a fatal error
@@ -1290,6 +1320,11 @@ void SSceneOutliner::RemoveFromSelection(const TArray<FSceneOutlinerTreeItemPtr>
 	OutlinerTreeView->SetItemSelection(InItems, false, SelectInfo);
 }
 
+void SSceneOutliner::RemoveFromSelection(const FSceneOutlinerTreeItemPtr& InItem, ESelectInfo::Type SelectInfo)
+{
+	OutlinerTreeView->SetItemSelection(InItem, false, SelectInfo);
+}
+
 void SSceneOutliner::AddFolderToSelection(const FName& FolderName)
 {
 	// Not used (but public) : For backward compatibility, we use Mode->GetRootObject()
@@ -1298,7 +1333,7 @@ void SSceneOutliner::AddFolderToSelection(const FName& FolderName)
 	{
 		if (FSceneOutlinerTreeItemPtr* ItemPtr = TreeItemMap.Find(FFolder(RootObject, FolderName)))
 		{
-			OutlinerTreeView->SetItemSelection(*ItemPtr, true);
+			AddToSelection(*ItemPtr);
 		}
 	}
 }
@@ -1311,7 +1346,7 @@ void SSceneOutliner::RemoveFolderFromSelection(const FName& FolderName)
 	{
 		if (FSceneOutlinerTreeItemPtr* ItemPtr = TreeItemMap.Find(FFolder(RootObject, FolderName)))
 		{
-			OutlinerTreeView->SetItemSelection(*ItemPtr, false);
+			RemoveFromSelection(*ItemPtr);
 		}
 	}
 }
@@ -1764,7 +1799,7 @@ void SSceneOutliner::DuplicateFoldersHierarchy()
 	{
 		if (Item->IsA<FFolderTreeItem>())
 		{
-			OutlinerTreeView->SetItemSelection(Item, true);
+			AddToSelection(Item);
 		}
 		for (const TWeakPtr<ISceneOutlinerTreeItem>& Child : Item->GetChildren())
 		{
@@ -2072,7 +2107,7 @@ void SSceneOutliner::OnHierarchyChangedEvent(FSceneOutlinerHierarchyChangedData 
 			}
 		}
 		
-		UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("Refresh requested by FSceneOutlinerHierarchyChangedData::Removed"));
+		UE_LOGF(LogSceneOutliner, VeryVerbose, "Refresh requested by FSceneOutlinerHierarchyChangedData::Removed");
 
 		Refresh();
 	}
@@ -2099,7 +2134,7 @@ void SSceneOutliner::OnHierarchyChangedEvent(FSceneOutlinerHierarchyChangedData 
 				PendingOperations.Emplace(SceneOutliner::FPendingTreeOperation::Moved, TreeItemPtr.ToSharedRef());
 			}
 		}
-		UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("Refresh requested by FSceneOutlinerHierarchyChangedData::Moved"));
+		UE_LOGF(LogSceneOutliner, VeryVerbose, "Refresh requested by FSceneOutlinerHierarchyChangedData::Moved");
 
 		Refresh();
 	}
@@ -2126,12 +2161,12 @@ void SSceneOutliner::OnHierarchyChangedEvent(FSceneOutlinerHierarchyChangedData 
 			}
 		}
 		
-		UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("Refresh requested by FSceneOutlinerHierarchyChangedData::FolderMoved"));
+		UE_LOGF(LogSceneOutliner, VeryVerbose, "Refresh requested by FSceneOutlinerHierarchyChangedData::FolderMoved");
 		Refresh();
 	}
 	else if (Event.Type == FSceneOutlinerHierarchyChangedData::FullRefresh)
 	{
-		UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("Full Refresh requested by FSceneOutlinerHierarchyChangedData::FullRefresh"));
+		UE_LOGF(LogSceneOutliner, VeryVerbose, "Full Refresh requested by FSceneOutlinerHierarchyChangedData::FullRefresh");
 		FullRefresh();
 	}
 }
@@ -2141,7 +2176,7 @@ void SSceneOutliner::PostUndo(bool bSuccess)
 	// Refresh our tree in case any changes have been made to the scene that might effect our list
 	if( !bIsReentrant )
 	{
-		UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("FullRefresh requested by SSceneOutliner::PostUndo"));
+		UE_LOGF(LogSceneOutliner, VeryVerbose, "FullRefresh requested by SSceneOutliner::PostUndo");
 		FullRefresh();
 	}
 }
@@ -2184,12 +2219,21 @@ void SSceneOutliner::OnItemLabelChanged(FSceneOutlinerTreeItemPtr ChangedItem, b
 	}
 }
 
-void SSceneOutliner::BindCommands()
+void SSceneOutliner::BindCommands(const TSharedPtr<FUICommandList>& InCommandListToAppend)
 {
 	CommandList = MakeShared<FUICommandList>();
 
 	// Bind Mode Commands
-	Mode->BindCommands(CommandList.ToSharedRef());
+	if (Mode)
+	{
+		Mode->BindCommands(CommandList.ToSharedRef());
+	}
+
+	// Append additional commands
+	if (InCommandListToAppend.IsValid())
+	{
+		CommandList->Append(InCommandListToAppend.ToSharedRef());
+	}
 }
 
 void SSceneOutliner::OnAssetReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent)
@@ -2197,7 +2241,7 @@ void SSceneOutliner::OnAssetReloaded(const EPackageReloadPhase InPackageReloadPh
 	if (InPackageReloadPhase == EPackageReloadPhase::PostBatchPostGC)
 	{
 		// perhaps overkill but a simple Refresh() doesn't appear to work.
-		UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("FullRefresh requested by SSceneOutliner::OnAssetReloaded"));
+		UE_LOGF(LogSceneOutliner, VeryVerbose, "FullRefresh requested by SSceneOutliner::OnAssetReloaded");
 		FullRefresh();
 	}
 }
@@ -2290,6 +2334,12 @@ TAttribute<FText> SSceneOutliner::GetFilterHighlightText() const
 		auto FilterPtr = Filter.Pin();
 		return FilterPtr.IsValid() ? FilterPtr->GetRawFilterText() : FText();
 	}, TWeakPtr<SceneOutliner::TreeItemTextFilter>(SearchBoxFilter)));
+}
+
+SceneOutliner::TreeItemTextFilter::FChangedEvent& SSceneOutliner::OnTextFilterChanged() const
+{
+	check(SearchBoxFilter.IsValid());
+	return SearchBoxFilter->OnChanged();
 }
 
 void SSceneOutliner::SetKeyboardFocus()
@@ -2407,7 +2457,7 @@ void SSceneOutliner::Tick(const FGeometry& AllottedGeometry, const double InCurr
 
 		if (bExecuteSort)
 		{
-			UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("Sort Executed"));
+			UE_LOGF(LogSceneOutliner, VeryVerbose, "Sort Executed");
 
 			SortItems(RootTreeItems);
 
@@ -2552,6 +2602,11 @@ void SSceneOutliner::OnDropPayload(ISceneOutlinerTreeItem& DropTarget, const FSc
 FReply SSceneOutliner::OnDragOverItem(const FDragDropEvent& Event, const ISceneOutlinerTreeItem& Item) const 
 { 
 	return Mode->OnDragOverItem(Event, Item); 
+}
+
+bool SSceneOutliner::UpdateOperationDecorator(const FDragDropEvent& Event, const FSceneOutlinerDragValidationInfo* ValidationInfo) const
+{
+	return Mode->UpdateOperationDecorator(Event, ValidationInfo); 
 }
 
 void SSceneOutliner::PinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems)
@@ -2726,6 +2781,18 @@ bool SSceneOutliner::NeedsRefresh() const
 	return bNeedsRefresh || bFullRefresh;
 }
 
+void SSceneOutliner::AddTypeFilterToFilterBar(const TSharedRef<FFilterBase<SceneOutliner::FilterBarType>>& InFilter,
+	TArrayView<const TSharedPtr<FFilterCategory>> InAdditionalCategories) const
+{
+	if (FilterBar)
+	{
+		if (TSharedPtr<SSceneOutlinerFilterBar> OutlinerFilterBar = StaticCastSharedPtr<SSceneOutlinerFilterBar>(FilterBar))
+		{
+			OutlinerFilterBar->AddTypeFilter(InFilter, InAdditionalCategories);
+		}
+	}
+}
+
 void SSceneOutliner::CreateCustomTextFilter(const FCustomTextFilterData& InFilterData, bool bApplyFilter)
 {
 	if (FilterBar)
@@ -2796,8 +2863,6 @@ void SSceneOutliner::CreateFilterBar(const FSceneOutlinerFilterBarOptions& Filte
 
 		return MakeShareable(new FCustomTextFilter<SceneOutliner::FilterBarType>(Filter));
 	}));
-
-	FilterBar->LoadSettings();
 }
 
 bool SSceneOutliner::IsFilterActive(const FString& FilterName) const

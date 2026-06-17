@@ -25,6 +25,7 @@
 #include "MetasoundSettings.h"
 #include "Misc/Guid.h"
 #include "Sound/SoundWave.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -291,7 +292,7 @@ namespace Metasound::Editor
 									LiteralType NewValue {};
 									if (!TestLiteral.TryGet(NewValue))
 									{
-										UE_LOG(LogMetasoundEditor, Verbose, TEXT("Synchronizing Page Default: Setting member '%s' (type '%s') to literal value '%s'. Type has changed or literal could not be set and will be set to type's default constructed value."),
+										UE_LOGF(LogMetasoundEditor, Verbose, "Synchronizing Page Default: Setting member '%ls' (type '%ls') to literal value '%ls'. Type has changed or literal could not be set and will be set to type's default constructed value.",
 											*Member->GetMemberName().ToString(),
 											*Member->GetDataType().ToString(),
 											*TestLiteral.ToString());
@@ -614,26 +615,38 @@ void UMetasoundEditorGraphMemberDefaultFloat::InitDefault(const FGuid& InPageID)
 	MemberDefaultsPrivate::InitDefault<float>(*this, InPageID);
 }
 
-void UMetasoundEditorGraphMemberDefaultFloat::PostLoad()
+#if WITH_EDITORONLY_DATA
+bool UMetasoundEditorGraphMemberDefaultFloat::MigrateProperties()
 {
 	using namespace Metasound::Editor;
 	using namespace Metasound::Frontend;
 
-	Super::PostLoad();
+	bool bMigrated = false;
 
 	FMetasoundAssetBase& MetaSound = FGraphBuilder::GetOutermostMetaSoundChecked(*this);
 	const FMetasoundFrontendDocument& Document = MetaSound.GetConstDocumentChecked();
-	const bool bIsPreset = Document.RootGraph.PresetOptions.bIsPreset;
 
+	// Property migration occurs before document versioning, so check if either is true to
+	// ensure widget type is cleared irrespective of document version.
+	bool bIsPreset = Document.RootGraph.PresetOptions.bIsPreset;
+	if (!bIsPreset)
+	{
+		const UStruct* Struct = Document.Template.GetScriptStruct();
+		bIsPreset = Struct && Struct->IsChildOf(FPresetTemplate::StaticStruct());
+	}
 	// Set default input widget type from settings. Widgets do not apply to presets
 	if (bIsPreset)
 	{
 		if (WidgetType != EMetasoundMemberDefaultWidget::None)
 		{
 			WidgetType = EMetasoundMemberDefaultWidget::None;
+			bMigrated = true;
 		}
 	}
+
+	return bMigrated;
 }
+#endif // WITH_EDITORONLY_DATA
 
 void UMetasoundEditorGraphMemberDefaultFloat::Initialize()
 {

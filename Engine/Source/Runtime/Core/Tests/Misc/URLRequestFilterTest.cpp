@@ -435,7 +435,7 @@ TEST_CASE_NAMED(FMiscURLRequestFilterTest, "System::Core::Misc::URLRequestFilter
 
 	SECTION("Config initialization")
 	{
-		const FString TestConfigFilename = TEXT("TestConfigFile");
+		const FString TestConfigFilename = "TestConfigFile";
 		const TCHAR* ConfigContents = TEXT(R"(
 [NoScheme]
 

@@ -19,8 +19,12 @@ namespace BuildPatchServices
 		static const TCHAR* ChunkReferenceTracking = TEXT("05");
 		static const TCHAR* MissingPrereqForPrereqOnlyInstall = TEXT("06");
 		static const TCHAR* InvalidDataInManifest = TEXT("07");
-		static const TCHAR* InvalidInstallToMemory = TEXT("08");
-		static const TCHAR* InvalidMemoryConstructionConfig = TEXT("09");
+		static const TCHAR* EmptyCloudDirectories = TEXT("08");
+		static const TCHAR* VerifyOnlyActionMixedWithOtherActions = TEXT("09");
+		static const TCHAR* MissingEncryptionKeyForNonPreload = TEXT("10");
+		static const TCHAR* InvalidEncryptionKeyForNonPreload = TEXT("11");
+		static const TCHAR* InvalidInstallToMemory = TEXT("11");
+		static const TCHAR* InvalidMemoryConstructionConfig = TEXT("12");
 	}
 
 	/**
@@ -66,7 +70,9 @@ namespace BuildPatchServices
 		static const TCHAR* SerializationError = TEXT("06");
 		static const TCHAR* TrackingError = TEXT("07");
 		static const TCHAR* InternalConsistencyFailure = TEXT("08");
-		static const TCHAR* CloseFileError = TEXT("09");
+		static const TCHAR* SymlinkCreateFail = TEXT("09");
+		static const TCHAR* SymlinkCreateForbidden = TEXT("10");
+		static const TCHAR* CloseFileError = TEXT("11");
 	}
 
 	/**
@@ -84,12 +90,12 @@ namespace BuildPatchServices
 	 */
 	namespace VerifyErrorCodes
 	{
-		static const TCHAR* UnknownFail = TEXT("00");
-		static const TCHAR* FinalCheck = TEXT("01");
+		static const TCHAR* UnknownFail = TEXT("01");
 		static const TCHAR* FileMissing = TEXT("02");
 		static const TCHAR* OpenFileFailed = TEXT("03");
 		static const TCHAR* HashCheckFailed = TEXT("04");
 		static const TCHAR* FileSizeFailed = TEXT("05");
+		static const TCHAR* DeleteCorruptedFileFailed = TEXT("06");
 	}
 
 	/**
@@ -109,7 +115,16 @@ namespace BuildPatchServices
 	}
 
 	/**
-	 * A list of the error codes we will use for each case of cancellation.
+	 * A list of the error codes we will use for each case of the uninstall action failure.
+	 */
+	namespace UninstallCustomActionErrorPrefixes
+	{
+		static const TCHAR* ExecuteCode = TEXT("E");
+		static const TCHAR* ReturnCode = TEXT("R");
+	}
+
+	/**
+	 * A list of the error codes we will use for each case of the prerequisites install failure.
 	 */
 	namespace PrerequisiteErrorPrefixes
 	{
@@ -144,7 +159,7 @@ namespace BuildPatchServices
 		typedef TFunction<void()> FOnErrorDelegate;
 
 	public:
-		virtual ~IInstallerError() {}
+		virtual ~IInstallerError() = default;
 
 		/**
 		 * Get if there has been a fatal error reported.
@@ -192,6 +207,12 @@ namespace BuildPatchServices
 		virtual void SetError(EBuildPatchInstallError ErrorType, const TCHAR* ErrorSubType, uint32 ErrorCode = 0, FText ErrorText = FText::GetEmpty()) = 0;
 
 		/**
+		 * Resets the current error state without unregistering delegates added by RegisterForErrors.
+		 * @param bPreserveCancelled	If true the canceled error state is preserved instead of being reset.
+		 */
+		virtual void ResetError(bool bPreserveCancelled) = 0;
+
+		/**
 		 * Register a delegate to be called upon an error occurring.
 		 * @param Delegate      The delegate to be executed on error.
 		 * @return a handle for this registration, used to unregister.
@@ -203,11 +224,6 @@ namespace BuildPatchServices
 		 * @param Handle        The value that was returned RegisterForErrors for the delegate to be removed.
 		 */
 		virtual void UnregisterForErrors(int32 Handle) = 0;
-
-		/**
-		 * Reset internal state to be ready for a new process.
-		 */
-		virtual void Reset() = 0;
 	};
 
 	/**
@@ -223,11 +239,4 @@ namespace BuildPatchServices
 		 */
 		static IInstallerError* Create();
 	};
-	
-	/**
-	 * Returns the string representation of the specified FBuildPatchInstallError value. Used for logging only.
-	 * @param ErrorType     The error type value.
-	 * @return A string value for the EBuildPatchInstallError enum.
-	 */
-	FString EnumToString(const EBuildPatchInstallError& ErrorType);
 }

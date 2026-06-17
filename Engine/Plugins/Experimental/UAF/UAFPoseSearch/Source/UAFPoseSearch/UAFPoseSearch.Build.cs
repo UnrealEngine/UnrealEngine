@@ -6,19 +6,23 @@ namespace UnrealBuildTool.Rules
 	{
 		public UAFPoseSearch(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bAllowUETypesInNamespaces = true;
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"UAF",
-					"UAFAnimGraph",
+					"Chooser",
 					"Core",
 					"CoreUObject",
 					"Engine",
-					"HierarchyTableRuntime",
+					"EvaluationNotifiesRuntime",
 					"HierarchyTableAnimationRuntime",
+					"HierarchyTableRuntime",
 					"PoseSearch",
-					"Chooser",
 					"RigVM",
+					"UAF",
+					"UAFAnimGraph",
+					"UAFAnimNode"
 				}
 			);
 		}

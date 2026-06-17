@@ -344,7 +344,8 @@ UObject* UMirrorDataTableFactory::FactoryCreateNew(UClass* Class, UObject* InPar
 			}
 			if (Skeleton)
 			{
-				DataTable->FindReplaceMirroredNames();
+				// Sync fully so the table is considered up to date on first open.
+				DataTable->UpdateFromFindReplaceExpressions(UMirrorDataTable::FFindReplaceOptions::Sync());
 			}
 		}
 	}

@@ -3,12 +3,18 @@
 #include "TakePreset.h"
 #include "LevelSequence.h"
 #include "MovieScene.h"
+
+#if WITH_EDITOR
 #include "MovieSceneToolsProjectSettings.h"
+#endif // WITH_EDITOR
+
 #include "TakePresetSettings.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakePreset)
+
+FSimpleMulticastDelegate UTakePreset::OnTakePresetAllocatedDelegate;
 
 UTakePreset::UTakePreset(const FObjectInitializer& ObjInit)
 	: Super(ObjInit)
@@ -21,6 +27,11 @@ ULevelSequence* UTakePreset::GetOrCreateLevelSequence()
 		CreateLevelSequence();
 	}
 	return LevelSequence;
+}
+
+FSimpleMulticastDelegate& UTakePreset::OnTakePresetAllocated()
+{
+	return OnTakePresetAllocatedDelegate;
 }
 
 UTakePreset* UTakePreset::AllocateTransientPreset(UTakePreset* TemplatePreset)
@@ -53,6 +64,8 @@ UTakePreset* UTakePreset::AllocateTransientPreset(UTakePreset* TemplatePreset)
 
 	NewPreset->GetOrCreateLevelSequence();
 
+	OnTakePresetAllocatedDelegate.Broadcast();
+
 	return NewPreset;
 }
 
@@ -72,19 +85,29 @@ void UTakePreset::CreateLevelSequence()
 	LevelSequence = NewObject<ULevelSequence>(this, UTakePresetSettings::Get()->GetTargetRecordClass(), GetFName(), SequenceFlags);
 	LevelSequence->Initialize();
 
+#if WITH_EDITOR
 	const UMovieSceneToolsProjectSettings* ProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
-	UMovieScene* MovieScene = LevelSequence->GetMovieScene();
+	const float DefaultStartTime = ProjectSettings->DefaultStartTime;
+	const float DefaultDuration = ProjectSettings->DefaultDuration;
+#else // WITH_EDITOR
+	// These values are the default values from the Project Settings.
+	const float DefaultStartTime = 0.0f;
+	const float DefaultDuration = 5.0f;
+#endif // WITH_EDITOR
 
-	FFrameNumber StartFrame = (ProjectSettings->DefaultStartTime * MovieScene->GetTickResolution()).RoundToFrame();
-	int32        Duration = (ProjectSettings->DefaultDuration * MovieScene->GetTickResolution()).RoundToFrame().Value;
+	UMovieScene* MovieScene = LevelSequence->GetMovieScene();
+	FFrameNumber StartFrame = (DefaultStartTime * MovieScene->GetTickResolution()).RoundToFrame();
+	int32        Duration = (DefaultDuration * MovieScene->GetTickResolution()).RoundToFrame().Value;
 
 	LevelSequence->GetMovieScene()->SetPlaybackRange(StartFrame, Duration);
 
+#if WITH_EDITOR
 	FMovieSceneEditorData& EditorData = LevelSequence->GetMovieScene()->GetEditorData();
 	EditorData.ViewStart = -1.0;
 	EditorData.ViewEnd   =  5.0;
 	EditorData.WorkStart = -1.0;
 	EditorData.WorkEnd   =  5.0;
+#endif // WITH_EDITOR
 
 	OnLevelSequenceChangedEvent.Broadcast();
 }
@@ -144,6 +167,7 @@ void UTakePreset::RemoveOnLevelSequenceChanged(FDelegateHandle DelegateHandle)
 	OnLevelSequenceChangedEvent.Remove(DelegateHandle);
 }
 
+#if WITH_EDITOR
 void UTakePreset::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
 {
 	Super::PostTransacted(TransactionEvent);
@@ -153,4 +177,5 @@ void UTakePreset::PostTransacted(const FTransactionObjectEvent& TransactionEvent
 		OnLevelSequenceChangedEvent.Broadcast();
 	}
 }
+#endif // WITH_EDITOR
 

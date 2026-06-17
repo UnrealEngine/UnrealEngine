@@ -33,6 +33,7 @@
 #include <Backends/DX12/Compiler/DXIL/Blocks/DXILPhysicalBlockSection.h>
 #include <Backends/DX12/Compiler/DXIL/Blocks/DXILMetadataHandleEntry.h>
 #include <Backends/DX12/Compiler/DXIL/DXILIDType.h>
+#include <Backends/DX12/Compiler/DXBC/DXBCHeader.h>
 
 // Std
 #include <string_view>
@@ -102,6 +103,19 @@ public:
     void CreateResourceHandles(const DXCompileJob& job);
 
 public:
+    /// Is this module optimized?
+    bool IsOptimized();
+
+public:
+    /// Add or get a new input
+    /// @param name name of the input
+    /// @param semantic semantic kind
+    /// @param type component type
+    /// @param mask expected mask
+    /// @param precision numeric precision
+    /// @return input index
+    uint32_t GetOrCompileInput(const std::string& name, DXILSemantic semantic, DXILSignatureElementComponentType type, IL::ComponentMaskSet mask, DXILSignatureElementPrecision precision);
+    
     /// Get the IL component format
     /// \param type dxil type
     /// \return format, optionally unexposed
@@ -283,6 +297,12 @@ public:
         TrivialStackVector<EntryPoint, 4u> entries;
     } entryPoints;
 
+    /// Source arguments
+    struct SourceArguments {
+        uint32_t uid = ~0u;
+        LLVMRecord indirectList;
+    } sourceArguments;
+
     /// All resource entries
     struct Resources {
         uint32_t uid = ~0u;
@@ -421,6 +441,9 @@ public:
 
     /// Compile the shader data handles
     void CreateShaderDataHandles(const DXCompileJob& job);
+
+    /// Compile the shader binding data handles
+    void CreateShaderBindingDataHandles(const DXCompileJob& job);
 
     /// Compile the descriptor data handles
     void CreateDescriptorHandle(const DXCompileJob& job);

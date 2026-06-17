@@ -18,7 +18,7 @@ template <typename ChannelType, typename ScriptingKeyType, typename ScriptingKey
 * Stores a reference to the data so changes to this class are forwarded onto the underlying data structures.
 */
 UCLASS(BlueprintType)
-class UMovieSceneScriptingActorReferenceKey : public UMovieSceneScriptingKey, public TMovieSceneScriptingKey<FMovieSceneActorReferenceData, FMovieSceneActorReferenceKey>
+class UMovieSceneScriptingActorReferenceKey : public UMovieSceneScriptingKey, public TMovieSceneScriptingKey<FMovieSceneActorReferenceChannel, FMovieSceneActorReferenceKey>
 {
 	GENERATED_BODY()
 public:
@@ -67,7 +67,7 @@ class UMovieSceneScriptingActorReferenceChannel : public UMovieSceneScriptingCha
 {
 	GENERATED_BODY()
 
-	using Impl = TMovieSceneScriptingChannel<FMovieSceneActorReferenceData, UMovieSceneScriptingActorReferenceKey, FMovieSceneActorReferenceKey>;
+	using Impl = TMovieSceneScriptingChannel<FMovieSceneActorReferenceChannel, UMovieSceneScriptingActorReferenceKey, FMovieSceneActorReferenceKey>;
 
 public:
 	/**
@@ -135,8 +135,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Default (Actor Reference)"))
 	FMovieSceneObjectBindingID GetDefault() const
 	{
-		// FMovieSceneActorReferenceData doesn't implement GetDefault via TOptional, so we're wrapping this function by hand as well.
-		FMovieSceneActorReferenceData* Channel = ChannelHandle.Get();
+		// FMovieSceneActorReferenceChannel doesn't implement GetDefault via TOptional, so we're wrapping this function by hand as well.
+		FMovieSceneActorReferenceChannel* Channel = ChannelHandle.Get();
 		if (Channel)
 		{
 			FMovieSceneActorReferenceKey ReferenceKey = Channel->GetDefault();
@@ -158,9 +158,9 @@ public:
 			OwningSection->Modify();
 		}
 
-		// FMovieSceneActorReferenceData doesn't implement RemoveDefault, instead it implements ClearDefault(). Wrapping this function by hand,
+		// FMovieSceneActorReferenceChannel doesn't implement RemoveDefault, instead it implements ClearDefault(). Wrapping this function by hand,
 		// and not falling back to the template as a result, but keeping the same function name so it is consistent with the other scripting channels.
-		FMovieSceneActorReferenceData* Channel = ChannelHandle.Get();
+		FMovieSceneActorReferenceChannel* Channel = ChannelHandle.Get();
 		if (Channel)
 		{
 			Channel->ClearDefault();
@@ -169,7 +169,8 @@ public:
 			const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 			if (MetaData && OwningSection.IsValid() && OwningSequence.IsValid() && OwningSequence->GetMovieScene())
 			{
-				OwningSequence->GetMovieScene()->OnChannelChanged().Broadcast(MetaData, OwningSection.Get());
+				TArray<FFrameNumber> Frames;
+				OwningSequence->GetMovieScene()->OnChannelChangedWithTime().Broadcast(Frames, MetaData, OwningSection.Get());
 			}
 #endif
 			return;
@@ -204,5 +205,5 @@ public:
 public:
 	TWeakObjectPtr<UMovieSceneSequence> OwningSequence;
 	TWeakObjectPtr<UMovieSceneSection> OwningSection;
-	TMovieSceneChannelHandle<FMovieSceneActorReferenceData> ChannelHandle;
+	TMovieSceneChannelHandle<FMovieSceneActorReferenceChannel> ChannelHandle;
 };

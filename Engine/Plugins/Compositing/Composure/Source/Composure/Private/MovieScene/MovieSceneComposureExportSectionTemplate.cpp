@@ -91,7 +91,7 @@ struct FMovieSceneComposureExportPasses
 		{
 			if (InPass.bRenamePass != ExistingOptions->bRenamePass || (InPass.bRenamePass == true && InPass.ExportedAs != ExistingOptions->ExportedAs) )
 			{
-				UE_LOG(LogMovieScene, Error, TEXT("Encountered conflicting entries for exporting composure pass %s from element %s."), *InPass.TransformPassName.ToString(), *CompShotElement->GetName());
+				UE_LOGF(LogMovieScene, Error, "Encountered conflicting entries for exporting composure pass %ls from element %ls.", *InPass.TransformPassName.ToString(), *CompShotElement->GetName());
 			}
 		}
 		else

@@ -8,11 +8,11 @@
 #include "UbaFileAccessor.h"
 #include "UbaObjectFile.h"
 #include "UbaProcess.h"
+#include "UbaStaticPatcher.h"
 #include "UbaStorage.h"
 #include "UbaDirectoryIterator.h"
 #include "UbaApplicationRules.h"
 #include "UbaPathUtils.h"
-#include "UbaProtocol.h"
 #include "UbaStorageUtils.h"
 #include "UbaWorkManager.h"
 #include <span>
@@ -21,13 +21,29 @@
 extern char **environ;
 #endif
 
-#define UBA_DEBUG_TRACK_DIR 0 // UBA_DEBUG_LOGGER
+#if !PLATFORM_LINUX
+#include "UbaLinuxBinDependencyParser.h"
+#endif
+
+#if UBA_USE_NATIVE_MAC_SEMAPHORES
+#include <mach/mach.h>
+#include <mach/semaphore.h>
+#include <servers/bootstrap.h>
+#endif
+
+#define UBA_DEBUG_TRACK_DIR 0
+#define UBA_DEBUG_TRACK_WRITES 0 // UBA_DEBUG_LOGGER
 
 //////////////////////////////////////////////////////////////////////////////
 
 namespace uba
 {
+	template<typename Key, typename Value, typename Less = std::less<Key>>
+	using MultiMap = std::multimap<Key, Value, Less, Allocator<std::pair<const Key, Value>>>;
+
 	bool g_dummy;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	ProcessStartInfo::ProcessStartInfo() = default;
 	ProcessStartInfo::~ProcessStartInfo() = default;
@@ -175,6 +191,7 @@ namespace uba
 		UBA_ASSERT(m_process);
 		return m_process->IsRemote();
 	}
+
 	ProcessExecutionType ProcessHandle::GetExecutionType() const
 	{
 		UBA_ASSERT(m_process);
@@ -190,6 +207,8 @@ namespace uba
 		m_process = process;
 		process->AddRef();
 	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void SessionCreateInfo::Apply(const Config& config)
 	{
@@ -208,20 +227,22 @@ namespace uba
 		table.GetValueAsBool(allowMemoryMaps, TC("AllowMemoryMaps"));
 		table.GetValueAsBool(allowKeepFilesInMemory, TC("AllowKeepFilesInMemory"));
 		table.GetValueAsBool(allowOutputFiles, TC("AllowOutputFiles"));
+		table.GetValueAsBool(allowDiscardVirtualMemory, TC("AllowDiscardVirtualMemory"));
 		table.GetValueAsBool(allowSpecialApplications, TC("AllowSpecialApplications"));
 		table.GetValueAsBool(suppressLogging, TC("SuppressLogging"));
 		table.GetValueAsBool(shouldWriteToDisk, TC("ShouldWriteToDisk"));
+		table.GetValueAsBool(writePlaceholders, TC("WritePlaceholders"));
 		table.GetValueAsBool(traceEnabled, TC("TraceEnabled"));
 		table.GetValueAsBool(detailedTrace, TC("DetailedTrace"));
 		table.GetValueAsBool(traceChildProcesses, TC("TraceChildProcesses"));
 		table.GetValueAsBool(traceWrittenFiles, TC("TraceWrittenFiles"));
+		table.GetValueAsInt(linkCrawlerMaxParallel, TC("LinkCrawlerMaxParallel"));
 		table.GetValueAsBool(storeIntermediateFilesCompressed, TC("StoreIntermediateFilesCompressed"));
 		table.GetValueAsBool(allowLocalDetour, TC("AllowLocalDetour"));
 		table.GetValueAsBool(extractObjFilesSymbols, TC("ExtractObjFilesSymbols"));
 		table.GetValueAsBool(useFakeVolumeSerial, TC("UseFakeVolumeSerial"));
-		table.GetValueAsBool(keepTransientDataMapped, TC("KeepTransientDataMapped"));
 		table.GetValueAsBool(allowLinkDependencyCrawler, TC("AllowLinkDependencyCrawler"));
-		table.GetValueAsU32(traceReserveSizeMb, TC("TraceReserveSizeMb"));
+		table.GetValueAsU32(traceReserveSizeMb, TC("TraceReserveSizeMB"));
 		table.GetValueAsU32(writeFilesBottleneck, TC("WriteFilesBottleneck"));
 		table.GetValueAsU32(writeFilesFileMapMaxMb, TC("WriteFilesFileMapMaxMB"));
 		table.GetValueAsU32(writeFilesNoBufferingMinMb, TC("WriteFilesNoBufferingMinMB"));
@@ -229,25 +250,52 @@ namespace uba
 		table.GetValueAsU64(keepOutputFileMemoryMapsThreshold, TC("KeepOutputFileMemoryMapsThreshold"));
 	}
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	bool Session::WriteFileToDisk(ProcessImpl& process, WrittenFile& file)
 	{
 		auto& rules = *process.m_startInfo.rules;
 
 		if (StringView(file.name).StartsWith(m_tempPath) && !rules.KeepTempOutputFile(StringView(file.name)))
 		{
-			CloseFileMapping(m_logger, file.mappingHandle, file.backedName.c_str());
-			file.mappingHandle = {};
+			m_sharedMemory.CloseHandle(m_logger, file.memoryHandle, file.backedName.c_str());
+			file.memoryHandle = {};
 			#if UBA_DEBUG
 			m_logger.Info(TC("Skipping writing temp file %s to disk"), file.name.c_str());
 			#endif
 			return true;
 		}
 
-		bool shouldEvictFromMemory = IsRarelyReadAfterWritten(process, file.name) || file.mappingWritten > m_keepOutputFileMemoryMapsThreshold;
-		bool tryEvictFromMemory = false;
+		bool isMaybeReadAfterWritten = IsMaybeReadAfterWritten(process, file.name);
+		bool isBigEnoughToKeep = file.memoryWritten >= m_keepOutputFileMemoryMapsThreshold;
+
+		bool shouldKeepInMemory = isMaybeReadAfterWritten && isBigEnoughToKeep;
+		bool tryKeepInMemory = true;
 
 		u64 writtenSize = 0;
 		bool shouldWriteToDisk = ShouldWriteToDisk(file.name);
+
+		u64 fileSize = file.memoryWritten;
+		u8* mem = nullptr;
+		auto memClose = MakeGuard([&, memoryHandle = file.memoryHandle]()
+			{
+				if (mem)
+					m_sharedMemory.UnmapView(memoryHandle, mem);
+			});
+
+		#if UBA_DEBUG_TRACK_WRITES
+		static u64 firstFile = [](Logger* logger)
+			{
+				logger->Info(TC("[%5s %8s] %6s %9s %-13s File"), TC("Wall"), TC("Total"), TC("Time"), TC("Bytes"), TC("Mode"));
+				return GetTime();
+			}(m_debugLogger);
+		u64 start = GetTime(); 
+		StringBuffer<256> writeMode;
+		static Atomic<u64> allFilesSize;
+		#define UBA_WRITE_MODE_BUFFER &writeMode
+		#else
+		#define UBA_WRITE_MODE_BUFFER nullptr
+		#endif
 
 		if (shouldWriteToDisk)
 		{
@@ -259,76 +307,28 @@ namespace uba
 			if (!storeCompressed)
 				shouldDevirtualize = HasVfs(rootsHandle) && rules.ShouldDevirtualizeFile(file.name, escapeSpaces);
 
-#if UBA_ENABLE_ON_DISK_FILE_MAPPINGS
-			if (!storeCompressed && !shouldDevirtualize && file.mappingHandle.fh)
-			{
-				bool success = true;
-				SetFilePointerEx(file.mappingHandle.fh, ToLargeInteger(file.mappingWritten), NULL, FILE_BEGIN);
-				::SetEndOfFile(file.mappingHandle.fh);
-
-				if (false)
-				{
-					TrackWorkScope work(m_workManager, AsView(TC("Flush")));
-					work.AddHint(file.name);
-					FlushFileBuffers(file.mappingHandle.fh);
-				}
-
-				if (true)
-				{
-					FILE_DISPOSITION_INFO info;
-					info.DeleteFile = false;
-					if (!::SetFileInformationByHandle(file.mappingHandle.fh, FileDispositionInfo, &info, sizeof(info)))
-						m_logger.Warning(TC("Failed to remove delete-on-close"));
-				}
-
-				if (false)
-				{
-					StringBuffer<> name2;
-					name2.Append(TCV("\\??\\")).Append(file.name);
-
-					u8 buffer[2048];
-					auto& info = *(FILE_RENAME_INFO*)buffer;;
-					info.ReplaceIfExists = true;
-					info.RootDirectory = 0;
-					info.FileNameLength = u32(name2.count*sizeof(tchar));
-					info.Flags = FILE_RENAME_FLAG_POSIX_SEMANTICS;
-					memcpy(info.FileName, name2.data, info.FileNameLength+sizeof(tchar));
-					TrackWorkScope work(m_workManager, AsView(TC("Rename")));
-					work.AddHint(file.name);
-					success = SetFileInformationByHandle(file.mappingHandle.fh, FileRenameInfo, &info, sizeof(buffer));
-				}
-
-				if (success)
-				{
-					{
-						TrackWorkScope work(m_workManager, AsView(TC("CloseFileMapping")));
-						work.AddHint(file.name);
-						CloseFileMapping(m_logger, file.mappingHandle, file.name.c_str());
-					}
-					file.mappingHandle = {};
-					file.originalMappingHandle = {};
-					m_storage.InvalidateCachedFileInfo(file.key);
-					return true;
-				}
-				m_logger.Warning(TC("SetFileInformationByHandle failed %s (%s)"), file.name.c_str(), LastErrorToText().data);
-			}
-#endif
-
 			#if UBA_DEBUG_TRACK_MAPPING
-			m_debugLogger->Info(TC("Writing written file with mapping 0x%llx for %s"), u64(file.mappingHandle.mh), file.name.c_str());
+			m_debugLogger->Info(TC("Writing written file with mapping 0x%llx for %s"), u64(file.memoryHandle.ToU64()), file.name.c_str());
 			#endif
 
-			u64 fileSize = file.mappingWritten;
-			u8* mem = MapViewOfFile(m_logger, file.mappingHandle, FILE_MAP_READ, 0, fileSize);
+			u32 desiredAccess = FILE_MAP_READ;
+			if (m_allowDiscardVirtualMemory)
+				desiredAccess |= FILE_MAP_WRITE;
+
+			mem = m_sharedMemory.MapView(file.memoryHandle, file.name.c_str(), SharedMemoryMapType_ReadOnly);
 			if (!mem)
 				return m_logger.Error(TC("Failed to map view of filehandle for read %s (%s)"), file.name.c_str(), LastErrorToText().data);
 
-			//PrefetchVirtualMemory(mem, fileSize);
-
-			auto memClose = MakeGuard([&](){ UnmapViewOfFile(m_logger, mem, fileSize, file.name.c_str()); });
+			bool shouldWritePlaceholder = m_writePlaceholders && rules.SupportsPlaceholder(file.name);
 
 			if (storeCompressed)
 			{
+				UBA_ASSERT(!shouldWritePlaceholder);
+
+				#if UBA_DEBUG_TRACK_WRITES
+				writeMode = TCV("Compressed");
+				#endif
+
 				Storage::WriteResult res;
 				CompressedFileHeader header { CalculateCasKey(mem, fileSize, true, &m_workManager, file.name.c_str()) };
 
@@ -338,8 +338,8 @@ namespace uba
 				writtenSize = res.storedSize;
 
 				// Can't evict without properly update filemappingtable.. the file on disk does now not match what was registered for write
-				tryEvictFromMemory = shouldEvictFromMemory;
-				shouldEvictFromMemory = false;
+				tryKeepInMemory = shouldKeepInMemory;
+				shouldKeepInMemory = true;
 			}
 			else
 			{
@@ -347,12 +347,18 @@ namespace uba
 
 				if (shouldDevirtualize)
 				{
+					#if UBA_DEBUG_TRACK_WRITES
+					writeMode = TCV("Devirtualize");
+					#endif
+
+					UBA_ASSERT(!shouldWritePlaceholder);
+
 					// Need to turn paths back into local paths
 
 					if (!destinationFile.CreateWrite(false, DefaultAttributes(), 0, m_tempPath.data))
 						return false;
 
-					MemoryBlock block(5*1024*1024);
+					MemoryBlock block(TC("WriteFileToDiskDevirtualize"), 5*1024*1024);
 					if (!DevirtualizeDepsFile(rootsHandle, block, mem, fileSize, escapeSpaces, file.name.c_str()))
 						return false;
 
@@ -362,9 +368,16 @@ namespace uba
 				}
 				else
 				{
-					if (!WriteMemoryToDisk(destinationFile, mem, fileSize))
+					u64 writeSize = fileSize;
+					if (shouldWritePlaceholder)
+					{
+						writeSize = 0; // If writing placeholders we are ok with file size 0
+						shouldKeepInMemory = true; // Must keep in memory in case we want to use the cache
+					}
+
+					if (!WriteMemoryToDisk(destinationFile, mem, writeSize, UBA_WRITE_MODE_BUFFER))
 						return false;
-					writtenSize = fileSize;
+					writtenSize = writeSize;
 				}
 
 				if (u64 time = file.lastWriteTime)
@@ -381,21 +394,25 @@ namespace uba
 		}
 		else
 		{
+			#if UBA_DEBUG_TRACK_WRITES
+			writeMode = TCV("Skipped");
+			#endif
+
 			// Delete existing file to make sure it is not picked up (since it is out of date)
 			uba::DeleteFileW(file.name.c_str());
 
 			// If shouldWriteToDisk is false we can't evict from memory because we can't re-read from disk if needed
-			shouldEvictFromMemory = false;
+			shouldKeepInMemory = true;
 		}
 
-		FileMappingHandle mh = file.mappingHandle;
-		file.mappingHandle = {};
-		file.originalMappingHandle = {};
+		memClose.Execute();
 
-		if (!shouldEvictFromMemory)
+		SharedMemoryHandle memoryHandle = file.memoryHandle;
+		file.memoryHandle = {};
+		file.originalMemoryHandle = {};
+
+		if (shouldKeepInMemory)
 		{
-			StringBuffer<> name;
-			Storage::GetMappingString(name, mh, 0);
 			SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
 			auto insres = m_fileMappingTableLookup.try_emplace(file.key);
 			FileMappingEntry& entry = insres.first->second;
@@ -404,18 +421,23 @@ namespace uba
 			SCOPED_FUTEX(entry.lock, entryCs);
 			if (!insres.second && entry.canBeFreed) // It could be that this file has been read as input and that is fine.
 				m_logger.Error(TC("Trying to write the same file twice (%s)"), file.name.c_str());
-			UBA_ASSERT(mh.IsValid());
+			UBA_ASSERT(memoryHandle.IsValid());
 
-			if (!entry.handled && tryEvictFromMemory)
+			if (!entry.handled && !tryKeepInMemory)
 			{
-				shouldEvictFromMemory = true;
+				shouldKeepInMemory = false;
 			}
 			else
 			{
+				// Free up unused memory since we're keeping it around
+				m_sharedMemory.TrimMemory(memoryHandle, file.memoryWritten);
+
+				bool isInvisible = rules.IsInvisible(file.name);
+
 				entry.handled = true;
-				entry.mapping = mh;
-				entry.mappingOffset = 0;
-				entry.contentSize = file.mappingWritten;
+				entry.memoryHandle = memoryHandle;
+				entry.memoryOffset = 0;
+				entry.contentSize = file.memoryWritten;
 				entry.lastWriteTime = file.lastWriteTime;
 				entry.isDir = false;
 				entry.success = true;
@@ -423,55 +445,88 @@ namespace uba
 				entry.usedCount = 0;
 				entry.usedCountBeforeFree = g_globalRules.GetUsedCountBeforeFree(file.name);
 				entry.storedSize = writtenSize;
-				entry.isInvisible = rules.IsInvisible(file.name);
+				entry.isInvisible = isInvisible;
+
+				//m_logger.Info(TC("KEEPING %s"), file.name.c_str());
+				++m_independentMappingCreated;
+				++m_independentMappingActive;
+
+				if (shouldWriteToDisk)
+				{
+					// This is used to really make sure file stays in memory until process has called the exit callback
+					// if file is invisible it should never be 
+					file.entryToReduceRefCount = &entry;
+					++entry.refCount;
+
+					// If writing to disk we only keep file in memory for 3 seconds until we evict it
+					SCOPED_FUTEX(m_fileMappingsThatCanBeFreedLock, lock);
+					m_fileMappingsThatCanBeFreed[file.key] = GetTime() + MsToTime(3*1000);
+				}
 
 				#if UBA_DEBUG_TRACK_MAPPING
 				entry.name = file.name;
-				m_debugLogger->Info(TC("Mapping kept 0x%llx (%s) from detoured process (UsedCountBeforeFree: %u)"), u64(mh.mh), entry.name.c_str(), u32(entry.usedCountBeforeFree));
+				m_debugLogger->Info(TC("Mapping kept 0x%llx (%s) from detoured process (UsedCountBeforeFree: %u)"), u64(memoryHandle.ToU64()), entry.name.c_str(), u32(entry.usedCountBeforeFree));
 				#endif
 
-				if (!entry.isInvisible)
+				if (!isInvisible)
 				{
+					StringBuffer<> name;
+					GetMappingString(name, memoryHandle, 0, entry.canBeFreed);
+
 					SCOPED_WRITE_LOCK(m_fileMappingTableMemLock, lock);
 					BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize);
 					writer.WriteStringKey(file.key);
 					writer.WriteString(name);
-					writer.Write7BitEncoded(file.mappingWritten);
+					writer.Write7BitEncoded(file.memoryWritten);
 					u32 newSize = (u32)writer.GetPosition();
 					m_fileMappingTableSize = (u32)newSize;
 				}
 			}
 		}
 
-		if (shouldEvictFromMemory)
+		if (!shouldKeepInMemory)
 		{
+			//m_logger.Info(TC("EVICTING %s"), file.name.c_str());
+
 			#if UBA_DEBUG_TRACK_MAPPING
-			m_debugLogger->Info(TC("Mapping eviction queued 0x%llx (%s)"), u64(mh.mh), file.name.c_str());
+			m_debugLogger->Info(TC("Mapping evicted 0x%llx (%s)"), u64(memoryHandle.ToU64()), file.name.c_str());
 			#endif
 
-			m_workManager.AddWork([mh, n = file.name, this](const WorkContext&)
-				{
-					#if UBA_DEBUG_TRACK_MAPPING
-					m_debugLogger->Info(TC("Mapping evicted 0x%llx (%s)"), u64(mh.mh), n.c_str());
-					#endif
-
-					CloseFileMapping(m_logger, mh, n.c_str());
-				}, 1, TC("CloseFileMapping"));
+			m_sharedMemory.CloseHandle(m_logger, memoryHandle, file.name.c_str());
 		}
 
 		if (shouldWriteToDisk)
 			TraceWrittenFile(process.m_id, file.name, writtenSize);
 
+		RegisterCreateFileForWrite(StringKeyZero, file.name, writtenSize, file.lastWriteTime, file.attributes, false, true);
+
+		#if UBA_DEBUG_TRACK_WRITES
+		allFilesSize += fileSize;
+		m_debugLogger->Info(TC("[%5s %8s] %6s %9s %-13s %s"), TimeToText(start-firstFile), BytesToText(allFilesSize).str, TimeToText(GetTime() - start).str, BytesToText(fileSize).str, writeMode.data, StringView(file.name).GetFileName().data);
+		#endif
+		#undef UBA_WRITE_MODE_BUFFER
 		return true;
 	}
 
-	bool Session::WriteMemoryToDisk(FileAccessor& destinationFile, const void* fileMem, u64 fileSize)
+	bool Session::WriteMemoryToDisk(FileAccessor& destinationFile, const void* fileMem, u64 fileSize, StringBufferBase* outWriteMode)
 	{
 		// Seems like best combo (for windows at least) is to use writes with overlap and max 16 at the same time.
 		// On one machine we get twice as fast without overlap if no bottleneck. On another machine (ntfs compression on) we get twice as slow without overlap
 		// Both machines behaves well with overlap AND bottleneck. Both machine are 128 logical core thread rippers.
 		bool useFileMapForWrite = fileSize && fileSize <= m_writeFilesFileMapMax; // ::CreateFileMappingW does not work for zero-length files
-		bool useOverlap = !useFileMapForWrite && fileSize >= m_writeFilesNoBufferingMin;//fileSize > 2*1024*1024;
+		bool useOverlap = !useFileMapForWrite && fileSize >= m_writeFilesNoBufferingMin && EventIsNative;//fileSize > 2*1024*1024;
+
+		#if UBA_DEBUG_TRACK_WRITES
+		if (outWriteMode)
+		{
+			if (useOverlap)
+				outWriteMode->Append(TCV("NoBuffering"));
+			else if (useFileMapForWrite)
+				outWriteMode->Append(TCV("MemoryMap"));
+			else
+				outWriteMode->Append(TCV("Normal"));
+		}
+		#endif
 
 		u32 attributes = DefaultAttributes();
 		if (useOverlap)
@@ -481,7 +536,7 @@ namespace uba
 		{
 			if (!destinationFile.CreateMemoryWrite(false, attributes, fileSize, m_tempPath.data))
 				return false;
-			MapMemoryCopy(destinationFile.GetData(), fileMem, fileSize);
+			FileMapping_CopyMem(destinationFile.GetData(), fileMem, fileSize);
 		}
 		else
 		{
@@ -495,7 +550,7 @@ namespace uba
 
 	bool Session::GetFileMemory(const Function<bool(const void*, u64)>& func, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping)
 	{
-		FileMappingHandle mapping;
+		SharedMemoryHandle mapping;
 		u64 size;
 		{
 			SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
@@ -505,23 +560,24 @@ namespace uba
 			FileMappingEntry& entry = findIt->second;
 			if (deleteInternalMapping && !entry.isInvisible)
 				return m_logger.Error(TC("Trying to delete mapping that is not invisible (%s)"), filePath.data);
-			mapping = entry.mapping;
+			mapping = entry.memoryHandle;
 			size = entry.contentSize;
 			if (deleteInternalMapping)
 			{
+				UBA_ASSERT(entry.refCount == 0);
 				if (!entry.isInvisible)
 					return m_logger.Error(TC("Trying to delete mapping that is not invisible (%s)"), filePath.data);
 				m_fileMappingTableLookup.erase(findIt);
 			}
 		}
 
-		u8* mem = MapViewOfFile(m_logger, mapping, FILE_MAP_READ, 0, size);
+		u8* mem = m_sharedMemory.MapView(mapping, TC(""));
 		if (!mem)
 			return false;
 		bool res = func(mem, size);
-		UnmapViewOfFile(m_logger, mem, size, filePath.data);
+		m_sharedMemory.UnmapView(mapping, mem);
 		if (deleteInternalMapping)
-			CloseFileMapping(m_logger, mapping, TC(""));
+			m_sharedMemory.CloseHandle(m_logger, mapping, TC(""));
 		return res;
 	}
 
@@ -531,256 +587,6 @@ namespace uba
 		m_environmentVariables.push_back('=');
 		m_environmentVariables.insert(m_environmentVariables.end(), value.data, value.data + value.count);
 		m_environmentVariables.push_back(0);
-	}
-
-	bool Session::WriteDirectoryEntriesInternal(DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh, u32& outTableOffset)
-	{
-		if (dir.tableOffset != InvalidTableOffset && !isRefresh)
-		{
-			isRefresh = true;
-		}
-
-		auto& dirTable = m_directoryTable;
-
-		u32 volumeSerial = 0;
-		u32 volumeSerialIndex = 0;
-		u32 dirAttributes = 0;
-		u64 fileIndex = 0;
-
-		u64 written = 0;
-		u32 itemCount = 0;
-
-		StringKeyHasher hasher;
-		if (dirPath.count)
-		{
-			StringBuffer<> forHash;
-			forHash.Append(dirPath);
-			if (CaseInsensitiveFs)
-				forHash.MakeLower();
-			hasher.Update(forHash.data, forHash.count);
-		}
-
-		#if UBA_DEBUG_TRACK_DIR
-		m_debugLogger->BeginScope();
-		auto dg = MakeGuard([&]() { m_debugLogger->EndScope(); });
-		StringBuffer<> str;
-		str.Append(TCV("TRACKDIR "));
-		if (isRefresh)
-			str.Append(TCV("(Refresh) "));
-		str.Append(dirPath).Append('\n');
-		m_debugLogger->Log(LogEntryType_Info, str);
-		#endif
-
-
-		Vector<u8> memoryBlock;
-		memoryBlock.resize(4096);
-		BinaryWriter memoryWriter(memoryBlock.data(), 0, memoryBlock.size());
-
-		if (dirKey != m_directoryForcedEmpty)
-		{
-			StringBuffer<4> realPath;
-			if constexpr (IsWindows)
-			{
-				if (dirPath.count == 2)
-					dirPath = realPath.Append(dirPath).Append(PathSeparator);
-			}
-			else
-			{
-				if (!dirPath.count)
-					dirPath = realPath.Append(PathSeparator);
-			}
-
-			bool res = TraverseDir(m_logger, dirPath,
-				[&](const DirectoryEntry& e)
-				{
-					StringBuffer<256> fileNameForHash;
-					fileNameForHash.Append(PathSeparator).Append(e.name, e.nameLen);
-					if (CaseInsensitiveFs)
-						fileNameForHash.MakeLower();
-
-					StringKey fileKey = ToStringKey(hasher, fileNameForHash.data, fileNameForHash.count);
-					auto res = dir.files.try_emplace(fileKey, ~0u);
-					if (!res.second)
-						return;
-					UBA_ASSERT(e.attributes);
-					memoryWriter.WriteString(e.name, e.nameLen);
-
-					#if UBA_DEBUG_TRACK_DIR
-					m_debugLogger->Info(TC("    %s (Size: %llu, Attr: %u, Key: %s, Id: %llu)"), e.name, e.size, e.attributes, KeyToString(fileKey).data, e.id);
-					#endif
-
-					u64 id = e.id;
-					if (id == 0xffffffffffffffffllu) // When using projfs we might not have the file yet and in that case we need to make this up.
-						id = ++m_fileIndexCounter;
-
-					res.first->second = u32(memoryWriter.GetPosition()); // Temporary offset that will be used further down to calculate the real offset
-					memoryWriter.WriteFileAttributes(e.attributes);
-					memoryWriter.WriteVolumeSerial(e.volumeSerial == volumeSerial ? volumeSerialIndex : m_volumeCache.GetSerialIndex(e.volumeSerial));
-					memoryWriter.WriteFileIndex(id);
-					if (!IsDirectory(e.attributes))
-					{
-						memoryWriter.WriteFileTime(e.lastWritten);
-						memoryWriter.WriteFileSize(e.size);
-					}
-
-					FileEntryAdded(res.first->first, e.lastWritten, e.size);
-
-
-					++itemCount;
-					if (memoryWriter.GetPosition() > memoryBlock.size() - MaxPath)
-					{
-						memoryBlock.resize(memoryBlock.size() * 2);
-						memoryWriter.ChangeData(memoryBlock.data(), memoryBlock.size());
-					}
-				}, true,
-				[&](const DirectoryInfo& e)
-				{
-					volumeSerial = e.volumeSerial;
-					volumeSerialIndex = m_volumeCache.GetSerialIndex(volumeSerial);
-					dirAttributes = e.attributes;
-					fileIndex = e.id;
-				});
-			if (!res)
-			{
-				#if UBA_DEBUG_TRACK_DIR
-				m_debugLogger->Info(TC("    FAILED (not existing?)"));
-				#endif
-
-				if (!IsWindows || dirPath.count > 3)
-					return false;
-			}
-		}
-		else
-		{
-			#if UBA_DEBUG_TRACK_DIR
-			m_debugLogger->Info(TC("    FORCED EMPTY"));
-			#endif
-
-			#if PLATFORM_WINDOWS
-			dirAttributes = FILE_ATTRIBUTE_DIRECTORY;
-			#else
-			UBA_ASSERTF(false, TC("Not implemented"));
-			#endif
-		}
-
-		written = memoryWriter.GetPosition();
-
-		u64 storageSize = sizeof(StringKey) + Get7BitEncodedCount(dir.tableOffset) + Get7BitEncodedCount(itemCount) + written;
-
-		u32 tableOffset;
-
-		SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
-		u32 writePos = dirTable.m_memorySize;
-		EnsureDirectoryTableMemory(writePos + 128 + storageSize);
-		BinaryWriter tableWriter(m_directoryTableMem + dirTable.m_memorySize);
-
-		if (isRefresh)
-		{
-			tableWriter.Write7BitEncoded(storageSize);
-			tableWriter.WriteStringKey(dirKey);
-			tableOffset = writePos + u32(tableWriter.GetPosition());
-			tableWriter.Write7BitEncoded(dir.tableOffset);
-		}
-		else
-		{
-			storageSize += Get7BitEncodedCount(dirAttributes) + Get7BitEncodedCount(volumeSerialIndex) + sizeof(fileIndex);
-			tableWriter.Write7BitEncoded(storageSize);
-			tableWriter.WriteStringKey(dirKey);
-			tableOffset = writePos + u32(tableWriter.GetPosition());
-			tableWriter.Write7BitEncoded(dir.tableOffset);
-			tableWriter.WriteFileAttributes(dirAttributes);
-			tableWriter.WriteVolumeSerial(volumeSerialIndex);
-			tableWriter.WriteFileIndex(fileIndex);
-		}
-
-		tableWriter.Write7BitEncoded(itemCount);
-		u32 filesOffset = writePos + u32(tableWriter.GetPosition());
-		tableWriter.WriteBytes(memoryBlock.data(), written);
-		dirTable.m_memorySize += u32(tableWriter.GetPosition());
-		
-		memoryLock.Leave();
-
-		// Update offsets to be relative to full memory
-		for (auto& kv : dir.files)
-			kv.second = filesOffset + kv.second;
-
-
-		outTableOffset = tableOffset;
-		dir.tableOffset = tableOffset;
-		return true;
-	}
-
-	void Session::WriteDirectoryEntriesRecursive(const StringKey& dirKey, StringView dirPath, u32& outTableOffset)
-	{
-		auto& dirTable = m_directoryTable;
-		SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
-		auto res = dirTable.m_lookup.try_emplace(dirKey, dirTable.m_memoryBlock);
-		DirectoryTable::Directory& dir = res.first->second;
-		lookupLock.Leave();
-
-		SCOPED_WRITE_LOCK(dir.lock, dirLock);
-
-		if (dir.parseOffset == 1)
-		{
-			outTableOffset = dir.tableOffset;
-			return;
-		}
-
-		if (!WriteDirectoryEntriesInternal(dir, dirKey, dirPath, false, outTableOffset))
-		{
-			outTableOffset = InvalidTableOffset;
-			dir.parseOffset = 2;
-		}
-		else
-		{
-			dir.parseOffset = 1;
-		}
-
-		u64 dirlen = dirPath.count;
-
-		if (!dirlen) // This is for non-windows.. '/' is actually empty to get hashes correct
-			return;
-
-		// scan backwards first
-		const tchar* rit = (tchar*)dirPath.data + dirlen - 2;
-		while (rit > dirPath.data)
-		{
-			if (*rit != PathSeparator)
-			{
-				--rit;
-				continue;
-			}
-			break;
-		}
-
-		if (IsWindows && rit <= dirPath.data) // There are no path separators left, this is the drive
-		{
-			dirPath.count = 0;
-			return;
-		}
-
-		dirPath.count = u32(rit - dirPath.data);
-
-		StringBuffer<> parentDirForHash;
-		parentDirForHash.Append(dirPath);
-		if (CaseInsensitiveFs)
-			parentDirForHash.MakeLower();
-		StringKey parentKey = ToStringKey(parentDirForHash);
-
-		// Traverse through ancestors and populate them, this is an optimization
-		u32 parentOffset;
-		WriteDirectoryEntriesRecursive(parentKey, dirPath, parentOffset);
-	}
-
-	u32 Session::WriteDirectoryEntries(const StringKey& dirKey, const StringView& dirPath, u32* outTableOffset)
-	{
-		auto& dirTable = m_directoryTable;
-		u32 temp;
-		if (!outTableOffset)
-			outTableOffset = &temp;
-		WriteDirectoryEntriesRecursive(dirKey, dirPath, *outTableOffset);
-		SCOPED_READ_LOCK(dirTable.m_memoryLock, memoryLock);
-		return dirTable.m_memorySize;
 	}
 
 	u32 Session::AddFileMapping(StringKey fileNameKey, const tchar* fileName, const tchar* newFileName, u64 fileSize)
@@ -803,7 +609,7 @@ namespace uba
 		entry.contentSize = fileSize;
 		entry.isDir = false;
 		entry.success = true;
-		entry.mapping = {};
+		entry.memoryHandle = {};
 		entry.handled = true;
 
 		#if UBA_DEBUG_TRACK_MAPPING
@@ -845,14 +651,17 @@ namespace uba
 
 		SCOPED_FUTEX(entry.lock, entryLock);
 
+		if (requestingProcess && (requestingProcess->m_gotExitMessage || requestingProcess->m_cancelled)) // This is a crawler call that we can ignore
+			return false;
+
 		if (entry.handled)
 		{
 			if (!entry.success)
 				return false;
 			out.size = entry.contentSize;
-			if (entry.mapping.IsValid())
+			if (entry.memoryHandle.IsValid())
 			{
-				Storage::GetMappingString(out.name, entry.mapping, entry.mappingOffset);
+				GetMappingString(out.name, entry.memoryHandle, entry.memoryOffset, entry.canBeFreed);
 				updateRequestingProcess();
 			}
 			else
@@ -868,7 +677,7 @@ namespace uba
 		entry.handled = true;
 
 		bool isDir = false;
-		u32 attributes = DefaultAttributes();
+		u32 attributes = DefaultAttributes() | FILE_FLAG_SEQUENTIAL_SCAN;
 		FileHandle fileHandle = uba::CreateFileW(fileName, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, attributes);
 		if (fileHandle == InvalidFileHandle)
 		{
@@ -942,53 +751,90 @@ namespace uba
 			else
 				out.name.Append(TCV("$f"));
 		}
+#if 0
+		else if (isCompressed && fileNameView.EndsWith(TCV(".obj")) && m_sharedMemory.GetUsed() > 16ull*1024*1024*1024)
+		{
+			m_logger.Warning(TC("SharedMemory over threshold, off-loading memory mappings to disk (%s - %llu)"), fileName, contentSize);
+			Guid g;
+			CreateGuid(g);
+			StringBuffer<> tempFileName(m_tempPath);
+			tempFileName.Append(GuidToString(g));
+			FileAccessor tempFile(m_logger, tempFileName.data);
+			if (!tempFile.CreateMemoryWrite(false, FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_DELETE_ON_CLOSE, contentSize))
+				return false;
+			u8* tempFileMem = tempFile.GetData();
+			if (!m_storage.DecompressFileToMemory(fileName, fileHandle, tempFileMem, contentSize, TC("GetOrCreateMemoryMapFromFile"), fileStartOffset))
+				return false;
+			
+			FileHandle tempFileHandle;
+			if (!DuplicateHandle(GetCurrentProcess(), (HANDLE)tempFile.GetHandle(), GetCurrentProcess(), (HANDLE*)&tempFileHandle, 0, false, DUPLICATE_SAME_ACCESS))
+				return false;
+			if (tempFileHandle == InvalidFileHandle)
+				return false;
+			if (!tempFile.Close())
+				return false;
+			//FileHandle tempFileHandle;
+			//if (!OpenFileSequentialRead(m_logger, tempFileName.data, tempFileHandle))
+			//	return false;
+			FileMappingHandle mappingHandle = FileMapping_CreateFromFile(m_logger, tempFileHandle, PAGE_READONLY, contentSize, tempFileName.data);
+			if (!mappingHandle.IsValid())
+				return false;
+			//uba::CloseFile(tempFileName.data, tempFileHandle); // it seems like this can't be closed because then the mapping might go away
+			entry.memoryHandle = m_sharedMemory.RegisterExternalMapping(mappingHandle);
+			GetMappingString(out.name, entry.memoryHandle, 0, false);
+		}
+#endif
 		else
 		{
-			if (contentSize > m_fileMappingBuffer.GetFileMappingCapacity())
-				return m_logger.Error(TC("File %s has a size (%llu) that is too large to fit in mapping buffer (%s)"), fileName, contentSize, hint);
-
-			FileMappingHandle mapping;
-			u64 mappingOffset = 0;
-			u8* mappingMemory = nullptr;
+			SharedMemoryHandle memoryHandle;
+			u64 memoryOffset = 0;
+			u8* memory = nullptr;
 
 			MappedView mappedView;
 
-			auto ownedGuard1 = MakeGuard([&]() { CloseFileMapping(m_logger, mapping, fileName); });
-			auto ownedGuard2 = MakeGuard([&]() { m_workManager.AddWork([this, mappingMemory, contentSize, fn = fileNameView.ToString()](const WorkContext&) { UnmapViewOfFile(m_logger, mappingMemory, contentSize, fn.c_str()); }, 1, TC("UnmapViewOfFile")); });
+			auto ownedGuard1 = MakeGuard([&]() { m_sharedMemory.CloseHandle(m_logger, memoryHandle, fileName); });
+			auto ownedGuard2 = MakeGuard([&]() { m_sharedMemory.UnmapView(memoryHandle, memory); });
 			auto viewGuard = MakeGuard([&]() { m_fileMappingBuffer.UnmapView(mappedView, fileName); });
 
 			if (canBeFreed)
 			{
 				viewGuard.Cancel();
-				mapping = CreateMemoryMappingW(m_logger, PAGE_READWRITE, contentSize, nullptr, fileName);
-				if (!mapping.IsValid())
+
+				memoryHandle = m_sharedMemory.CreateHandle(m_logger, fileName);
+				if (!memoryHandle.IsValid())
 					return false;
-				mappingMemory = MapViewOfFile(m_logger, mapping, FILE_MAP_WRITE, 0, contentSize);
-				if (!mappingMemory)
+				m_sharedMemory.ExtendMemory(memoryHandle, contentSize, fileName, false);
+				memory = m_sharedMemory.MapView(memoryHandle, fileName, SharedMemoryMapType_ReadWrite);
+				if (!memory)
 					return false;
+
+				// TODO: THIS IS THE ALLOCATED obj files etc
+				//m_logger.Info(TC("MAPPING %s"), fileName);
+				++m_independentMappingCreated;
+				++m_independentMappingActive;
 			}
 			else
 			{
 				UBA_ASSERTF(alignment, TC("No alignment set when creating memory map for %s (%s)"), fileName, hint);
-				UBA_ASSERT(!entry.canBeFreed);
+				//UBA_ASSERTF(!entry.canBeFreed, TC("Found entry %s which is set as canBeFreed but is not opened as canBeFreed (%s)"), fileName, hint);
 				ownedGuard1.Cancel();
 				ownedGuard2.Cancel();
-				mappedView = m_fileMappingBuffer.AllocAndMapView(MappedView_Transient, contentSize, alignment, fileName, false);
+				mappedView = m_fileMappingBuffer.AllocAndMapView(contentSize, alignment, fileName);
 				if (!mappedView.memory)
 					return false;
-				mapping = mappedView.handle;
-				mappingOffset = mappedView.offset;
-				mappingMemory = mappedView.memory;
+				memoryHandle = mappedView.handle;
+				memoryOffset = mappedView.offset;
+				memory = mappedView.memory;
 			}
 
 			if (isCompressed)
 			{
-				if (!m_storage.DecompressFileToMemory(fileName, fileHandle, mappingMemory, contentSize, TC("GetOrCreateMemoryMapFromFile"), fileStartOffset))
+				if (!m_storage.DecompressFileToMemory(fileName, fileHandle, memory, contentSize, TC("GetOrCreateMemoryMapFromFile"), fileStartOffset))
 					return false;
 			}
 			else
 			{
-				if (!ReadFile(m_logger, fileName, fileHandle, mappingMemory, contentSize))
+				if (!ReadFile(m_logger, fileName, fileHandle, memory, contentSize))
 					return false;
 			}
 
@@ -997,12 +843,14 @@ namespace uba
 			viewGuard.Execute();
 
 			entry.canBeFreed = canBeFreed;
-			entry.mappingOffset = mappingOffset;
-			Storage::GetMappingString(out.name, mapping, mappingOffset);
-			entry.mapping = mapping;
+			entry.memoryOffset = memoryOffset;
+			entry.memoryHandle = memoryHandle;
+			GetMappingString(out.name, memoryHandle, memoryOffset, entry.canBeFreed);
 
 			if (canBeFreed)
 			{
+				UBA_ASSERT(!memoryHandle.IsValid() || m_sharedMemory.GetRefCount(memoryHandle));
+
 				entry.usedCount = 0;
 				entry.usedCountBeforeFree = g_globalRules.GetUsedCountBeforeFree(fileNameView);
 			}
@@ -1023,7 +871,7 @@ namespace uba
 
 		#if UBA_DEBUG_TRACK_MAPPING
 		entry.name = fileName;
-		m_debugLogger->Info(TC("Mapping created 0x%llx (%s) from file (%s) - %s"), u64(entry.mapping.mh), entry.name.c_str(), hint, TimeToText(GetTime() - ts2.start).str);
+		m_debugLogger->Info(TC("Mapping created 0x%llx (%s) from file (%s) - %s"), u64(entry.memoryHandle.ToU64()), entry.name.c_str(), hint, TimeToText(GetTime() - ts2.start).str);
 		#endif
 
 		entry.isDir = isDir;
@@ -1055,8 +903,8 @@ namespace uba
 			if (!entry.success)
 				return false;
 			out.size = entry.contentSize;
-			if (entry.mapping.IsValid())
-				Storage::GetMappingString(out.name, entry.mapping, entry.mappingOffset);
+			if (entry.memoryHandle.IsValid())
+				GetMappingString(out.name, entry.memoryHandle, entry.memoryOffset, entry.canBeFreed);
 			else
 				out.name.Append(entry.isDir ? TC("$d") : TC("$f"));
 			return true;
@@ -1066,7 +914,7 @@ namespace uba
 
 		entry.handled = true;
 
-		MappedView mappedViewRead = m_storage.MapView(casKey, fileName);
+		MappedView2 mappedViewRead = m_storage.MapView(casKey, fileName);
 		if (!mappedViewRead.handle.IsValid())
 			return false;
 
@@ -1085,10 +933,7 @@ namespace uba
 			}
 			else
 			{
-				if (contentSize > m_fileMappingBuffer.GetFileMappingCapacity())
-					return m_logger.Error(TC("File %s has a size (%llu) that is too large to fit in mapping buffer (GetOrCreateMemoryMapFromView)"), fileName, contentSize);
-
-				auto mappedViewWrite = m_fileMappingBuffer.AllocAndMapView(MappedView_Transient, contentSize, alignment, fileName);
+				auto mappedViewWrite = m_fileMappingBuffer.AllocAndMapView(contentSize, alignment, fileName);
 				if (!mappedViewWrite.memory)
 					return false;
 				auto unmapGuard = MakeGuard([&](){ m_fileMappingBuffer.UnmapView(mappedViewWrite, fileName); });
@@ -1097,18 +942,18 @@ namespace uba
 					return false;
 				unmapGuard.Execute();
 
-				entry.mappingOffset = mappedViewWrite.offset;
-				Storage::GetMappingString(out.name, mappedViewWrite.handle, mappedViewWrite.offset);
-				entry.mapping = mappedViewWrite.handle;
+				entry.memoryOffset = mappedViewWrite.offset;
+				entry.memoryHandle = mappedViewWrite.handle;
+				GetMappingString(out.name, mappedViewWrite.handle, mappedViewWrite.offset, entry.canBeFreed);
 			}
 			mvrg.Execute();
 		}
 		else
 		{
 			UBA_ASSERT(mappedViewRead.memory == nullptr);
-			entry.mappingOffset = mappedViewRead.offset;
-			Storage::GetMappingString(out.name, mappedViewRead.handle, mappedViewRead.offset);
-			entry.mapping = mappedViewRead.handle;
+			entry.memoryOffset = mappedViewRead.offset;
+			GetMappingString(out.name, mappedViewRead.handle, mappedViewRead.offset, entry.canBeFreed);
+			entry.memoryHandle = mappedViewRead.handle;
 			contentSize = mappedViewRead.size;
 		}
 		entry.success = true;
@@ -1129,282 +974,90 @@ namespace uba
 
 		#if UBA_DEBUG_TRACK_MAPPING
 		entry.name = fileName;
-		m_debugLogger->Info(TC("Mapping created 0x%llx (%s) from view"), u64(entry.mapping.mh), entry.name.c_str());
+		m_debugLogger->Info(TC("Mapping created 0x%llx (%s) from view"), u64(entry.memoryHandle.ToU64()), entry.name.c_str());
 		#endif
 
 		return true;
 	}
 
-	bool GetDirKey(StringKey& outDirKey, StringBufferBase& outDirName, const tchar*& outLastSlash, const StringView& fileName)
+	void Session::ThreadGcFileMappings()
 	{
-		outLastSlash = TStrrchr(fileName.data, PathSeparator);
-		UBA_ASSERTF(outLastSlash, TC("Can't get dir key for path %s"), fileName.data);
-		if (!outLastSlash)
-			return false;
-
-		u64 dirLen = u64(outLastSlash - fileName.data);
-		outDirName.Append(fileName.data, dirLen);
-		outDirKey = CaseInsensitiveFs ? ToStringKeyLower(outDirName) : ToStringKey(outDirName);
-		return true;
-	}
-
-	bool Session::RegisterCreateFileForWrite(StringKey fileNameKey, const StringView& fileName, bool registerRealFile, u64 fileSize, u64 lastWriteTime, bool invalidateStorage)
-	{
-		// Remote is not updating its own directory table
-		if (m_runningRemote)
-			return true;
-
-		auto& dirTable = m_directoryTable;
-
-		StringKey dirKey;
-		const tchar* lastSlash;
-		StringBuffer<> dirName;
-		if (!GetDirKey(dirKey, dirName, lastSlash, fileName))
-			return true;
-			
-		#if 0//_DEBUG  // Bring this back, turned off right now because a few lines above the call to this method we add a mapping
+		while (!m_fileMappingGcDone.IsSet(1000))
 		{
-			SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
-			auto findIt = m_fileMappingTableLookup.find(fileNameKey);
-			if (findIt != m_fileMappingTableLookup.end())
+			u64 now = GetTime();
+			SCOPED_FUTEX(m_fileMappingsThatCanBeFreedLock, lock);
+
+			for (auto i=m_fileMappingsThatCanBeFreed.begin(), e=m_fileMappingsThatCanBeFreed.end(); i!=e;)
 			{
+				auto inc = MakeGuard([&]() { ++i;  });
+				if (i->second < now)
+					continue;
+
+				SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
+				auto findIt = m_fileMappingTableLookup.find(i->first);
+				UBA_ASSERT(findIt != m_fileMappingTableLookup.end());
 				FileMappingEntry& entry = findIt->second;
 				lookupLock.Leave();
-				SCOPED_FUTEX(entry.lock, entryCs);
-				UBA_ASSERT(!entry.mapping);
+
+				SCOPED_FUTEX(entry.lock, entryLock);
+				if (entry.refCount)
+					continue;
+
+				if (entry.memoryHandle.IsValid() && entry.canBeFreed)
+				{
+					// There is a chance something might be evicted and re-added in between and when reloaded, loaded into non-freeable memory
+					if (entry.canBeFreed)
+					{
+						m_sharedMemory.CloseHandle(m_logger, entry.memoryHandle, TC("GarbageCollect"));
+						--m_independentMappingActive;
+						entry.handled = false;
+						entry.memoryHandle = {};
+					}
+				}
+
+				inc.Cancel();
+
+				i = m_fileMappingsThatCanBeFreed.erase(i);
+				e = m_fileMappingsThatCanBeFreed.end();
 			}
 		}
-		#endif
-
-		bool shouldWriteToDisk = registerRealFile && ShouldWriteToDisk(fileName);
-
-		// When not writing to disk we need to populate lookup before adding non-written files.. otherwise they will be lost once lookup is actually populated
-		if (!shouldWriteToDisk)
-		{
-			u32 res = WriteDirectoryEntries(dirKey, dirName);
-			UBA_ASSERTF(res, TC("Failed to write directory entries for %s"), dirName.data); (void)res;
-		}
-
-		SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupCs);
-		auto findIt = dirTable.m_lookup.find(dirKey);
-		if (findIt == dirTable.m_lookup.end())
-			return true;
-
-		DirectoryTable::Directory& dir = findIt->second;
-		lookupCs.Leave();
-
-		SCOPED_WRITE_LOCK(dir.lock, dirLock);
-
-		// To prevent race where code creating dir manage to add to lookup but then got here later than this thread.
-		while (dir.parseOffset == 0)
-		{
-			dirLock.Leave();
-			Sleep(1);
-			dirLock.Enter();
-		}
-
-		// Directory was attempted to be added when it didn't exist. It is still added to dirtable lookup but we set parseOffset to 2.
-		// If adding a file, clearly it does exist.. so let's reparse it.
-		if (dir.parseOffset == 2)
-		{
-			dirLock.Leave();
-			u32 res = WriteDirectoryEntries(dirKey, dirName);
-			UBA_ASSERT(res); (void)res;
-			dirLock.Enter();
-		}
-		UBA_ASSERTF(dir.parseOffset == 1 || !m_shouldWriteToDisk, TC("Registering create file for write %s with unexpect dir.parseOffset %u "), fileName.data, dir.parseOffset);
-
-		if (fileNameKey == StringKeyZero)
-		{
-			StringBuffer<> forKey;
-			forKey.Append(fileName);
-			if (CaseInsensitiveFs)
-				forKey.MakeLower();
-			fileNameKey = ToStringKey(forKey);
-		}
-		auto insres = dir.files.try_emplace(fileNameKey, ~u32(0));
-
-		u64 fileIndex = InvalidValue;
-		u32 attributes = 0;
-		u32 volumeSerial = 0;
-		bool isDirectory = false;
-
-		if (shouldWriteToDisk)
-		{
-			FileInformation info;
-			if (!GetFileInformation(info, m_logger, fileName.data))
-				return m_logger.Error(TC("Failed to get file information for %s while checking file added for write. This should not happen! (%s)"), fileName.data, LastErrorToText().data);
-
-			attributes = info.attributes;
-			volumeSerial = info.volumeSerialNumber;
-			lastWriteTime = info.lastWriteTime;
-			isDirectory = IsDirectory(attributes);
-			if (isDirectory)
-				fileSize = 0;
-			else
-				fileSize = info.size;
-			fileIndex = info.index;
-		}
-		else
-		{
-			// TODO: Do we need more code here?
-			attributes = DefaultAttributes();
-			volumeSerial = 1;
-			fileIndex = ++m_fileIndexCounter;
-		}
-
-		// Check if new write is actually a write. The file might just have been open with write permissions and then actually never written to.
-		// We check this by using lastWriteTime. If it hasn't change, directory table is already up-to-date
-		if (!insres.second && insres.first->second != ~u32(0))
-		{
-			BinaryReader reader(m_directoryTableMem + insres.first->second);
-			u32 oldAttr = reader.ReadFileAttributes();
-
-			if (isDirectory) // Ignore updating directories.. they should always be the same regardless
-			{
-				UBA_ASSERT(IsDirectory(oldAttr));
-				return true;
-			}
-			reader.ReadVolumeSerial();
-			u64 oldFileIndex = reader.ReadFileIndex();(void)oldFileIndex;
-
-			u64 oldLastWriteTime = reader.ReadFileTime();
-			if (lastWriteTime == oldLastWriteTime)
-			{
-				#if !PLATFORM_WINDOWS
-				UBA_ASSERT(oldFileIndex == fileIndex); // Checking so it is really the same file
-				#endif
-				u64 oldSize = reader.ReadFileSize();
-				if (oldSize == fileSize && oldAttr == attributes) // Only attributes could change from a chmod
-					return true;
-				// TODO: Somehow this can happen and I have no idea how. last written time should be set on close file so it shouldnt be possible.
-				//else
-				//	m_logger.Warning(TC("Somehow file %s has same last written time at two points in time but different size (old %llu new %llu)"), fileName.data, oldSize, fileSize);
-			}
-		}
-
-		// There are directory crawlers happening in parallel so we need to really make sure to invalidate this one since a crawler can actually
-		// hit this file with information from a query before it was written.. and then it will turn it back to "verified" using old info
-		if (registerRealFile && invalidateStorage)
-			m_storage.InvalidateCachedFileInfo(fileNameKey);
-
-		FileEntryAdded(fileNameKey, lastWriteTime, fileSize);
-
-		u8 temp[1024];
-		u64 written;
-		u64 entryPos;
-		{
-			BinaryWriter writer(temp, 0, sizeof(temp));
-			writer.WriteStringKey(dirKey);
-			writer.Write7BitEncoded(dir.tableOffset); // Previous entry for same directory
-			writer.Write7BitEncoded(1); // Count
-			writer.WriteString(lastSlash + 1);
-			entryPos = writer.GetPosition();
-			writer.WriteFileAttributes(attributes);
-			writer.WriteVolumeSerial(m_volumeCache.GetSerialIndex(volumeSerial));
-			writer.WriteFileIndex(fileIndex);
-			if (!isDirectory)
-			{
-				writer.WriteFileTime(lastWriteTime);
-				writer.WriteFileSize(fileSize);
-			}
-			written = writer.GetPosition();
-		}
-
-		#if UBA_DEBUG_TRACK_DIR
-		m_debugLogger->Info(TC("TRACKADD    %s (Size: %llu, Attr: %u, Key: %s, Id: %llu)"), fileName.data, fileSize, attributes, KeyToString(fileNameKey).data, fileIndex);
-		#endif
-
-
-		SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
-		u32 writePos = dirTable.m_memorySize;
-		EnsureDirectoryTableMemory(writePos + 8 + written);
-		BinaryWriter writer(m_directoryTableMem + writePos);
-		writer.Write7BitEncoded(written); // Storage size
-		insres.first->second = dirTable.m_memorySize + u32(writer.GetPosition() + entryPos); // Storing position to last write time
-		u32 tableOffset = u32(writer.GetPosition()) + sizeof(StringKey);
-		writer.WriteBytes(temp, written);
-		dir.tableOffset = dirTable.m_memorySize + tableOffset;
-		dirTable.m_memorySize += u32(writer.GetPosition());
-		return true;
 	}
 
-	u32 Session::RegisterDeleteFile(StringKey fileNameKey, const StringView& fileName)
+	bool Session::PopulateOverlayFiles(DirectoryTableOverlay& overlay, StringView overlayFiles)
 	{
-		// Remote is not updating its own directory table
-		if (m_runningRemote)
-			return GetDirectoryTableSize();
-
-		auto& dirTable = m_directoryTable;
-
-		StringKey dirKey;
-		const tchar* lastSlash;
-		StringBuffer<> dirName;
-		if (!GetDirKey(dirKey, dirName, lastSlash, fileName))
-			return InvalidTableOffset;
-
-		SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupCs);
-		auto res = dirTable.m_lookup.find(dirKey);
-		if (res == dirTable.m_lookup.end())
-			return 0;
-		DirectoryTable::Directory& dir = res->second;
-		lookupCs.Leave();
-		SCOPED_WRITE_LOCK(dir.lock, dirLock);
-
-		while (dir.parseOffset == 0)
-		{
-			dirLock.Leave();
-			Sleep(1);
-			dirLock.Enter();
-		}
-		UBA_ASSERTF(dir.parseOffset == 1, TC("Registering deleted file %s with unexpect dir.parseOffset %u "), fileName.data, dir.parseOffset);
-
-		if (fileNameKey == StringKeyZero)
-		{
-			StringBuffer<> forKey;
-			forKey.Append(fileName);
-			if (CaseInsensitiveFs)
-				forKey.MakeLower();
-			fileNameKey = ToStringKey(forKey);
-		}
-		
-		// Does not exist, no need adding to file table
-		if (dir.files.erase(fileNameKey) == 0)
-			return 0;
-
-		u8 temp[1024];
-		u64 written;
-		{
-			BinaryWriter writer(temp, 0, sizeof(temp));
-			writer.WriteStringKey(dirKey);
-			writer.Write7BitEncoded(dir.tableOffset); // Previous entry for same directory
-			writer.Write7BitEncoded(1); // Count
-			writer.WriteString(lastSlash + 1);
-			writer.WriteFileAttributes(0);
-			writer.WriteVolumeSerial(0);
-			writer.WriteFileIndex(0);
-			if (true) // !IsDirectory()
+		auto getFileInformation = [&](FileInformation& out, StringKey fileNameKey)
 			{
-				writer.WriteFileTime(0);
-				writer.WriteFileSize(0);
-			}
-			written = writer.GetPosition();
+				SCOPED_FUTEX(m_fileMappingTableLookupLock, mappingLookupLock);
+				auto findIt = m_fileMappingTableLookup.find(fileNameKey);
+				if (findIt == m_fileMappingTableLookup.end())
+					return false;
+				FileMappingEntry& entry = findIt->second;
+				mappingLookupLock.Leave();
+				out.size = entry.contentSize;
+				out.lastWriteTime = entry.lastWriteTime;
+				out.attributes = DefaultAttributes();
+				out.volumeSerialNumber = 0;
+				out.index = ++m_fileIndexCounter;
+				return true;
+			};
+
+		tchar* it = const_cast<tchar*>(overlayFiles.data);
+		tchar* end = it + overlayFiles.count;
+		while (*it)
+		{
+			tchar* fileEnd = TStrchr(it, ';');
+			if (fileEnd)
+				*fileEnd = 0;
+			else
+				fileEnd = end;
+			if (!PopulateOverlayFile(overlay, StringView(it, u32(fileEnd - it)), getFileInformation))
+				return false;
+			if (fileEnd == end)
+				break;
+			*fileEnd = ';';
+			it = ++fileEnd;
 		}
-
-		#if UBA_DEBUG_TRACK_DIR
-		m_debugLogger->Info(TC("TRACKDEL    %s (Key: %s)"), fileName.data, KeyToString(fileNameKey).data);
-		#endif
-
-		SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
-		u32 writePos = dirTable.m_memorySize;
-		EnsureDirectoryTableMemory(writePos + 8 + written);
-		BinaryWriter writer(m_directoryTableMem + writePos);
-		writer.Write7BitEncoded(written); // Storage size
-		u32 tableOffset = u32(writer.GetPosition()) + sizeof(StringKey);
-		writer.WriteBytes(temp, written);
-		dir.tableOffset = dirTable.m_memorySize + tableOffset;
-		dirTable.m_memorySize += u32(writer.GetPosition());
-		return dirTable.m_memorySize;
+		return true;
 	}
 
 	RootsHandle Session::RegisterRoots(const void* rootsData, uba::u64 rootsDataSize)
@@ -1428,7 +1081,7 @@ namespace uba
 		return WithVfs(rootsHandle, !entry.locals.empty());
 	}
 
-	bool Session::CopyImports(Vector<BinaryModule>& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const char* const* loaderPaths)
+	bool Session::CopyImports(BinaryAndDeps& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint)
 	{
 		if (!handledImports.insert(library).second)
 			return true;
@@ -1445,32 +1098,48 @@ namespace uba
 #if PLATFORM_WINDOWS
 			if (!SearchPathW(NULL, library, NULL, 512, temp, NULL))
 				return true; // TODO: We have to return true here because there are scenarios where failing is actually ok (it seems it can return false on crt shim libraries such as api-ms-win-crt*)
-#elif PLATFORM_MAC
-			if (!loaderPaths)
-				return m_logger.Error("CopyImports - Failed to find file %s (no loader paths)", applicationName);
+#else
 			u32 loaderPathCount = 0;
-			for (auto it = loaderPaths; *it; ++it)
+			auto handleLoaderPath = [&](StringView applicationPath, const char* loaderPath)
+				{
+					++loaderPathCount;
+					StringBuffer<> absolutePath;
+					if (loaderPath[0] == '/')
+						absolutePath.Append(loaderPath);
+					else
+						absolutePath.Append(applicationPath).Append(loaderPath);
+					absolutePath.EnsureEndsWithSlash().Append(library);
+					FixPath(absolutePath.data, nullptr, 0, temp3.Clear());
+					attr = GetFileAttributesW(temp3.data);
+					if (attr == INVALID_FILE_ATTRIBUTES)
+						return false;
+					memcpy(temp, temp3.data, temp3.count+1);
+					return true;
+				};
+
+			if (loaderPaths)
 			{
-				++loaderPathCount;
-				StringBuffer<> absolutePath;
-				absolutePath.Append(applicationDir, applicationDirEnd - applicationDir).Append(*it).EnsureEndsWithSlash().Append(library);
-				FixPath(absolutePath.data, nullptr, 0, temp3.Clear());
-				attr = GetFileAttributesW(temp3.data);
-				if (attr == INVALID_FILE_ATTRIBUTES)
-					continue;
-				memcpy(temp, temp3.data, temp3.count+1);
-				break;
+				StringView applicationPath(applicationDir, u32(applicationDirEnd - applicationDir));
+				for (auto it = loaderPaths; *it; ++it)
+					if (handleLoaderPath(applicationPath, *it))
+						break;
 			}
+
+			// TODO: Linux has hard coded paths. should probably parse /etc/ld.so.conf.d/*.conf and get the paths from there instead
+			#if PLATFORM_LINUX
+			const char* hardcodedPaths[] = { "/lib", "/usr/lib", "/lib64", "/usr/lib64", "/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu/" };
 			if (attr == INVALID_FILE_ATTRIBUTES)
-				return m_logger.Error("CopyImports - Failed to find file %s (%u loader paths)", applicationName, loaderPathCount);
-			//UBA_ASSERTF(false, TC("DIR NOT FOUND: %s"), applicationName);
-			#else
-			// SOOO, for linux it might be fine not finding these files.
-			// DT_NEEDED does not mean it is needed(!).. and no way of knowing which ones that are needed
-			#if UBA_DEBUG
-			m_logger.Error("Code path not implemented for linux! (CopyImports %s)", library);
+				for (auto hardcodedPath : hardcodedPaths)
+					if (handleLoaderPath({}, hardcodedPath))
+						break;
 			#endif
-			return true;
+
+			if (attr == INVALID_FILE_ATTRIBUTES)
+			{
+				LogEntryType logType = IsLinux ? LogEntryType_Warning : LogEntryType_Error;
+				m_logger.Logf(logType, "CopyImports - Failed to find file %s requested by %s (%u loader paths)", applicationName, hint, loaderPathCount);
+				return logType != LogEntryType_Error;
+			}
 #endif
 
 			applicationName = temp;
@@ -1492,26 +1161,89 @@ namespace uba
 
 		FixPath(applicationName, nullptr, 0, temp3.Clear());
 
-		bool isSystem = StartsWith(applicationName, m_systemPath.data);
-		if (isSystem && IsKnownSystemFile(applicationName))
+		bool isInSystemFolder = StartsWith(applicationName, m_systemPath.data);
+		if (isInSystemFolder && IsKnownSystemFile(applicationName))
 			return true;
 
-		BinaryModule& binaryModule = out.emplace_back(library, temp3.ToString(), attr, isSystem);(void)binaryModule;
+		#if PLATFORM_WINDOWS
+		if (isLinuxBinary)
+			temp3.Replace(PathSeparator, NonPathSeparator);
+		#endif
+
+		out.modules.emplace_back(library, temp3.ToString(), attr, isInSystemFolder);
+
+		// Statically-linked ELFs have no PT_DYNAMIC and no dependencies to
+		// ship — skip ParseBinary entirely, which would fail with "Failed
+		// to parse binary for imports". The static-detour patching is
+		// handled later (Session::PrepareProcess locally; UbaSessionServer
+		// on the agent-mode path before shipping the binary to a client).
+		#if PLATFORM_LINUX
+		{
+			FileAccessor sourceFile(m_logger, temp3.data);
+			if (!sourceFile.OpenMemoryRead())
+				return false;
+			if (BinaryRequiresPatching(m_logger, temp3, sourceFile.GetData(), sourceFile.GetSize()))
+				return true;
+		}
+		#endif
 
 		StringBuffer<> errorStr;
 		BinaryInfo info;
-		if (!ParseBinary(temp3, ToView(applicationDir), info, [&](const tchar* importName, bool isKnown, const char* const* importLoaderPaths)
+		auto handleImport = [&](const tchar* importName, bool isKnown, const tchar* const* importLoaderPaths)
 			{
 				if (result && !isKnown)
-					result = CopyImports(out, importName, applicationDir, applicationDirEnd, handledImports, importLoaderPaths);
-			}, errorStr))
-			return m_logger.Error(TC("Failed to parse binary %s for imports"), temp3.data);
+					result = CopyImports(out, importName, applicationDir, applicationDirEnd, handledImports, importLoaderPaths, isLinuxBinary, hint);
+			};
+
+		bool parseRes;
+		#if !PLATFORM_LINUX
+		if (isLinuxBinary)
+			parseRes = linux::ParseBinary(temp3, ToView(applicationDir), info, handleImport, errorStr);
+		else
+		#endif
+			parseRes = ParseBinary(temp3, ToView(applicationDir), info, handleImport, errorStr);
+
+		if (!parseRes)
+		{
+			#if PLATFORM_LINUX
+			if (out.modules.size() == 1)
+			{
+				// This can be a script using a shebang.. in that case we need to transfer the binaries it is using
+				FileAccessor readFile(m_logger, temp3.data);
+				if (readFile.OpenMemoryRead())
+				{
+					auto mem = (const u8*)readFile.GetData();
+					u64 fileSize = readFile.GetSize();
+					if (fileSize > 2 && mem[0] == '#' && mem[1] == '!')
+					{
+						u64 i=2;
+						for (; i<fileSize && i<132; ++i)
+							if (mem[i] == '\n')
+								break;
+						StringView shebang((const char*)mem+2, u32(i-2));
+						if (shebang.StartsWith("/usr/bin/env"))
+							shebang = shebang.Skip(13).Trim();
+						out.modules.clear();
+						out.isShebang = true;
+						if (!m_searchPathCache.SearchPathForFile(m_logger, temp3.Clear(), shebang, StringView(applicationDir, u32(applicationDirEnd - applicationDir)), {}))
+							return m_logger.Error(TC("Failed to find binary for shebang %.*s"), shebang.count, shebang.data);
+						readFile.Close();
+						handledImports.clear();
+						return CopyImports(out, temp3.data, temp, temp, handledImports, nullptr, isLinuxBinary, hint);
+					}
+				}
+			}
+			#endif
+
+			return m_logger.Error(TC("Failed to parse binary %s for imports%s"), temp3.data, isLinuxBinary ? TC(" (using linux binary parser)") : TC(""));
+		}
 
 		if (errorStr.count)
 			return m_logger.Error(errorStr.data);
 
 		#if PLATFORM_MAC
-		binaryModule.minOsVersion = info.minVersion;
+		UBA_ASSERT(!out.modules.empty());
+		out.modules[0].minOsVersion = info.minVersion;
 		#endif
 
 		// This code is needed if application is compiled with tsan
@@ -1520,19 +1252,31 @@ namespace uba
 		return result;
 	}
 
+	u32 GetCrawlerBottleneck(bool runningRemote, int linkCrawlerMaxParallel)
+	{
+		if (runningRemote)
+			return ~0u;
+		if (linkCrawlerMaxParallel <= 0)
+			return u32(Max(0, int(GetLogicalProcessorCount()) + linkCrawlerMaxParallel));
+		else
+			return u32(Min(linkCrawlerMaxParallel, int(GetLogicalProcessorCount())));
+	}
+
 	Session::Session(const SessionCreateInfo& info, const tchar* logPrefix, bool runningRemote, WorkManager& workManager)
-	:	m_storage(info.storage)
-	,	m_logger(info.logWriter, logPrefix)
+	:	DirectoryTableHolder(info.logWriter, logPrefix, runningRemote)
+	,	m_storage(info.storage)
+	,	m_sharedMemory(info.storage.GetSharedMemory())
 	,	m_workManager(workManager)
 	,	m_ownsTrace(info.trace == nullptr)
-	,	m_directoryTable(m_directoryTableMemory)
-	,	m_fileMappingBuffer(m_logger, &workManager)
+	,	m_fileMappingBuffer(m_logger, m_sharedMemory)
+	,	m_nameToHashTableMem(TC("SessionNameToHashTable"))
 	,	m_processCommunicationAllocator(m_logger, TC("CommunicationAllocator"))
+	,	m_processMessageThreads(*new WorkManagerImpl(~0u, TC("UbaProcMsg")))
 	,	m_trace(info.trace ? *info.trace : *new Trace(info.logWriter))
 	,	m_writeFilesBottleneck(info.writeFilesBottleneck)
 	,	m_writeFilesFileMapMax(u64(info.writeFilesFileMapMaxMb)*1024*1024)
 	,	m_writeFilesNoBufferingMin(u64(info.writeFilesNoBufferingMinMb)*1024*1024)
-	,	m_dependencyCrawler(m_logger, workManager)
+	,	m_dependencyCrawler(m_logger, workManager, GetCrawlerBottleneck(runningRemote, info.linkCrawlerMaxParallel))
 	{
 		UBA_ASSERTF(info.rootDir && *info.rootDir, TC("No root dir set when creating session"));
 		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
@@ -1567,11 +1311,10 @@ namespace uba
 		}
 		m_sessionDir.Append(PathSeparator);
 
-		m_runningRemote = runningRemote;
 		m_allowCustomAllocator = info.allowCustomAllocator;
-		m_allowMemoryMaps = info.allowMemoryMaps;
-		m_allowKeepFilesInMemory = info.allowKeepFilesInMemory;
-		m_allowOutputFiles = info.allowOutputFiles;
+		m_allowMemoryMaps = info.allowMemoryMaps && IsWindows;
+		m_allowKeepFilesInMemory = info.allowKeepFilesInMemory && IsWindows;
+		m_allowOutputFiles = info.allowOutputFiles && IsWindows;
 		m_allowSpecialApplications = info.allowSpecialApplications;
 		m_suppressLogging = info.suppressLogging;
 		if (!info.allowMemoryMaps)
@@ -1580,12 +1323,14 @@ namespace uba
 			m_keepOutputFileMemoryMapsThreshold = info.keepOutputFileMemoryMapsThreshold;
 		m_shouldWriteToDisk = info.shouldWriteToDisk;
 		UBA_ASSERTF(m_shouldWriteToDisk || m_allowMemoryMaps, TC("Can't disable both should write to disk and allow memory maps"));
+		m_writePlaceholders = info.writePlaceholders && m_allowMemoryMaps;
 
 		m_storeIntermediateFilesCompressed = info.storeIntermediateFilesCompressed && IsWindows; // Non-windows not implemented (yet)
 		m_readIntermediateFilesCompressed = (m_storeIntermediateFilesCompressed || (info.readIntermediateFilesCompressed && IsWindows)) && !runningRemote; // with remote we decompress the files into memory
 		m_allowLocalDetour = info.allowLocalDetour;
 		m_extractObjFilesSymbols = info.extractObjFilesSymbols;
-		m_allowLinkDependencyCrawler = info.allowLinkDependencyCrawler;
+		m_allowLinkDependencyCrawler = info.allowLinkDependencyCrawler && m_allowMemoryMaps;
+		m_allowDiscardVirtualMemory = info.allowDiscardVirtualMemory;
 
 		m_detailedTrace = info.detailedTrace;
 		m_traceChildProcesses = info.traceChildProcesses;
@@ -1637,18 +1382,8 @@ namespace uba
 		m_storage.CreateDirectory(m_sessionLogDir.data);
 		m_sessionLogDir.EnsureEndsWithSlash();
 
-		// We never want to populate files in Temp
-		#if PLATFORM_WINDOWS
 		if (info.treatTempDirAsEmpty)
-		{
-			wchar_t systemTemp[256];
-			GetEnvironmentVariableW(L"TEMP", systemTemp, 256);
-			StringBuffer<> temp;
-			FixPath(systemTemp, nullptr, 0, temp);
-			temp.MakeLower();
-			m_directoryForcedEmpty = ToStringKey(temp);
-		}
-		#endif
+			SetTreatTempDirAsEmpty();
 
 		if (info.traceOutputFile)
 			m_traceOutputFile = info.traceOutputFile;
@@ -1673,21 +1408,15 @@ namespace uba
 		m_systemPath.Append(TCV("/nonexistingpath"));
 		#endif
 
-		m_fileMappingTableHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, FileMappingTableMemSize, nullptr, TC("FileMappings"));
+		m_fileMappingTableHandle = FileMapping_Create(m_logger, PAGE_READWRITE, FileMappingTableMaxSize, nullptr, TC("FileMappings"));
 		UBA_ASSERT(m_fileMappingTableHandle.IsValid());
-		m_fileMappingTableMem = MapViewOfFile(m_logger, m_fileMappingTableHandle, FILE_MAP_WRITE, 0, FileMappingTableMemSize);
+		m_fileMappingTableMem = FileMapping_Map(m_logger, m_fileMappingTableHandle, FILE_MAP_WRITE, 0, FileMappingTableMaxSize, m_allowDiscardVirtualMemory);
+		LockMemory(m_logger, m_fileMappingTableMem, FileMappingTableMaxSize, TC("FileMappings"));
 		UBA_ASSERT(m_fileMappingTableMem);
-
-		m_directoryTableHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, DirTableMemSize, nullptr, TC("DirMappings"));
-		UBA_ASSERT(m_directoryTableHandle.IsValid());
-		m_directoryTableMem = MapViewOfFile(m_logger, m_directoryTableHandle, FILE_MAP_WRITE, 0, DirTableMemSize);
-		UBA_ASSERT(m_directoryTableMem);
-
-		m_directoryTable.m_memory = m_directoryTableMem;
-		m_directoryTable.m_lookup.reserve(30000);
 		m_fileMappingTableLookup.reserve(70000);
 
-		m_fileMappingBuffer.AddTransient(TC("FileMappings"), info.keepTransientDataMapped);
+		u64 capacity = 92ull*1024*1024*1024;
+		m_fileMappingBuffer.Init(TC("FileDataNoDelete"), capacity, 1ull*1024*1024); // 32 slots to be able to add multiple files in parallel
 
 		if (!m_processCommunicationAllocator.Init(CommunicationMemSize, CommunicationMemSize * 512))
 		{
@@ -1729,7 +1458,7 @@ namespace uba
 				{
 					Guid guid;
 					CreateGuid(guid);
-					traceName.Append(GuidToString(guid).str);
+					traceName.Append(GuidToString(guid));
 				}
 			}
 
@@ -1738,7 +1467,7 @@ namespace uba
 				u64 traceReserveSize = info.traceReserveSizeMb * 1024 * 1024;
 				if (m_detailedTrace)
 					traceReserveSize *= 2;
-				m_trace.StartWriteAndThread(IsWindows ? traceName.data : nullptr, traceReserveSize, true); // non-windows named shared memory not implemented (only needed for UbaVisualizer which you can't run on linux either way)
+				m_trace.StartWriteAndThread(traceName.data, traceReserveSize, true);
 			}
 		}
 
@@ -1780,23 +1509,37 @@ namespace uba
 					return false;
 				FileMappingEntry& entry = findIt->second;
 				lookupLock.Leave();
+
 				SCOPED_FUTEX_READ(entry.lock, entryLock);
-				if (!entry.handled || !entry.success || !entry.mapping.IsValid())
+				if (!entry.handled || !entry.success || !entry.memoryHandle.IsValid())
 					return false;
-				out.handle = entry.mapping;
-				out.offset = entry.mappingOffset;
+				
+				out.handle = m_sharedMemory.DuplicateHandle(entry.memoryHandle, TC("ExternalFileMapping"));
+				out.offset = entry.memoryOffset;
 				out.size = entry.contentSize;
 				out.lastWriteTime = entry.lastWriteTime;
 				out.storedSize = entry.storedSize;
 				out.createIndependentMapping = entry.createIndependentMapping;
+				out.dropCasAfterUse = entry.dropCasAfterUse; // TODO: Make this an option. This will throw away cas files after they have been used
 				return true;
 			});
+
+		#if UBA_USE_NATIVE_MAC_SEMAPHORES
+		if (!StartSemaphoreService())
+			return false;
+		#endif
+
+
+		m_fileMappingGcDone.Create(EventResetType_Manual);
+		m_fileMappingGcThread.Start([this]() { ThreadGcFileMappings();  return 0; }, TC("UbaMemGc"));
 
 		return true;
 	}
 
 	Session::~Session()
 	{
+		m_fileMappingGcDone.Set();
+
 		if (m_ownsTrace)
 		{
 			m_trace.StopThread();
@@ -1806,18 +1549,29 @@ namespace uba
 		CancelAllProcessesAndWait();
 		FlushDeadProcesses();
 
+		#if UBA_USE_NATIVE_MAC_SEMAPHORES
+		StopSemaphoreService();
+		#endif
+
+		delete &m_processMessageThreads;
+
+		m_fileMappingGcThread.Wait();
+
 		for (auto& kv : m_virtualSourceFiles)
-			CloseFileMapping(m_logger, kv.second.mappingHandle, TC("VirtualFile"));
+		{
+			VirtualSourceFile& file = kv.second;
+			if (file.mappingHandle.IsValid())
+				FileMapping_Close(m_logger, file.mappingHandle, TC("VirtualFile"));
+			if (file.memoryHandle.IsValid())
+				m_sharedMemory.CloseHandle(m_logger, file.memoryHandle, TC("VirtualFile"));
+		}
 
 		for (auto& i : m_fileMappingTableLookup)
 			if (i.second.canBeFreed)
-				CloseFileMapping(m_logger, i.second.mapping, TC("FileMappingKeptFromOutput"));
+				m_sharedMemory.CloseHandle(m_logger, i.second.memoryHandle, TC("FileMappingKeptFromOutput"));
 
-		UnmapViewOfFile(m_logger, m_fileMappingTableMem, FileMappingTableMemSize, TC("FileMappingTable"));
-		CloseFileMapping(m_logger, m_fileMappingTableHandle, TC("FileMappingTable"));
-
-		UnmapViewOfFile(m_logger, m_directoryTableMem, DirTableMemSize, TC("DirectoryTable"));
-		CloseFileMapping(m_logger, m_directoryTableHandle, TC("DirectoryTable"));
+		FileMapping_Unmap(m_logger, m_fileMappingTableMem, FileMappingTableMaxSize, TC("FileMappingTable"), m_allowDiscardVirtualMemory);
+		FileMapping_Close(m_logger, m_fileMappingTableHandle, TC("FileMappingTable"));
 
 		//#if !UBA_DEBUG
 		//u32 count;
@@ -1892,145 +1646,37 @@ namespace uba
 		FlushDeadProcesses();
 		ValidateStartInfo(startInfo);
 		enableDetour &= m_allowLocalDetour;
-		return InternalRunProcess(startInfo, async, nullptr, enableDetour);
+		return InternalRunProcess(startInfo, async, nullptr, enableDetour, startInfo.userData);
 	}
 
 	void Session::ValidateStartInfo(const ProcessStartInfo& startInfo)
 	{
 		UBA_ASSERTF(startInfo.workingDir && *startInfo.workingDir, TC("Working dir must be set when spawning process"));
 		UBA_ASSERTF(!TStrchr(startInfo.workingDir, '~'), TC("WorkingDir path must use long name (%s)"), startInfo.workingDir);
+		UBA_ASSERTF(!IsWindows || !TStrchr(startInfo.application, '~'), TC("Application path must use long name (%s)"), startInfo.application);
 	}
 
-	ProcessHandle Session::InternalRunProcess(const ProcessStartInfo& startInfo, bool async, ProcessImpl* parent, bool enableDetour)
+	ProcessHandle Session::InternalRunProcess(const ProcessStartInfo& startInfo, bool async, ProcessImpl* parent, bool enableDetour, void* userData)
 	{
 		auto& si = const_cast<ProcessStartInfo&>(startInfo);
 		const tchar* originalLogFile = si.logFile;
 		
 		u32 processId = CreateProcessId();
 
-		StringBuffer<> logFile;
-		if (si.logFile && *si.logFile)
-		{
-			if (TStrchr(si.logFile, PathSeparator) == nullptr)
-			{
-				logFile.Append(m_sessionLogDir).Append(si.logFile);
-				si.logFile = logFile.data;
-			}
-		}
-		else if (m_logToFile)
-		{
-			logFile.Append(m_sessionLogDir);
-			GenerateNameForProcess(logFile, startInfo.arguments, processId);
-			logFile.Append(TCV(".log"));
-			si.logFile = logFile.data;
-		}
+		StringBuffer<> temp;
+		si.logFile = FixLogFile(si.logFile, temp, startInfo.arguments, processId);
 
 		if (!si.rules)
 			si.rules = GetRules(si);
 
-		void* env = GetProcessEnvironmentVariables();
+		Vector<tchar>& env = GetProcessEnvironmentVariables();
 		auto process = new ProcessImpl(*this, processId, parent, enableDetour);
 		ProcessHandle h(process);
-		if (!process->Start(startInfo, m_runningRemote, env, async))
+		if (!process->Start(startInfo, m_runningRemote, env, async, userData))
 			h = {};
 
 		si.logFile = originalLogFile;
 		return h;
-	}
-
-	StringKey GetKeyAndFixedName(StringBuffer<>& outFixedFilePath, StringKeyHasher& outHasher, const tchar* filePath)
-	{
-		StringBuffer<> workingDir;
-		if (!IsAbsolutePath(filePath))
-		{
-			GetCurrentDirectoryW(workingDir);
-			workingDir.EnsureEndsWithSlash();
-		}
-		FixPath(filePath, workingDir.data, workingDir.count, outFixedFilePath);
-
-		StringKey dirKey;
-		StringBuffer<> dirNameForHash;
-		const tchar* baseFileName = nullptr;
-		GetDirKey(dirKey, dirNameForHash, baseFileName, outFixedFilePath);
-
-		if (CaseInsensitiveFs)
-			dirNameForHash.MakeLower();
-
-		outHasher.Update(dirNameForHash);
-
-		if (baseFileName)
-		{
-			StringBuffer<256> baseFileNameForHash;
-			baseFileNameForHash.Append(baseFileName);
-			if (CaseInsensitiveFs)
-				baseFileNameForHash.MakeLower();
-
-			outHasher.Update(baseFileNameForHash);
-		}
-
-		StringKey result = ToStringKey(outHasher);
-
-#if UBA_DEBUG
-		StringBuffer<> testPath(outFixedFilePath);
-		if (CaseInsensitiveFs)
-			testPath.MakeLower();
-		StringKey testKey = ToStringKey(testPath);
-		UBA_ASSERTF(testKey == result, TC("Key mismatch for %s"), outFixedFilePath.data);
-#endif
-
-		return result;
-	}
-
-	StringKey GetKeyAndFixedName(StringBuffer<>& outFixedFilePath, const tchar* filePath)
-	{
-		StringKeyHasher hasher;
-		return GetKeyAndFixedName(outFixedFilePath, hasher, filePath);
-	}
-
-	bool Session::RefreshDirectory(const tchar* dirName, bool forceRegister)
-	{
-		UBA_ASSERT(!m_runningRemote);
-
-		StringBuffer<> dirPath;
-		StringKeyHasher hasher;
-		GetKeyAndFixedName(dirPath, hasher, dirName);
-
-		StringKey dirKey = ToStringKey(hasher);
-
-		auto& dirTable = m_directoryTable;
-		SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupLock);
-		auto res = dirTable.m_lookup.find(dirKey);
-		if (res == dirTable.m_lookup.end())
-		{
-			lookupLock.Leave();
-			if (forceRegister)
-				WriteDirectoryEntries(dirKey, dirPath);
-			return true;
-		}
-		DirectoryTable::Directory& dir = res->second;
-		lookupLock.Leave();
-		SCOPED_WRITE_LOCK(dir.lock, dirLock);
-
-		while (dir.parseOffset == 0)
-		{
-			dirLock.Leave();
-			Sleep(1);
-			dirLock.Enter();
-		}
-		UBA_ASSERT(dir.parseOffset == 1);
-
-		//m_directoryTable.PopulateDirectoryNoLock(hasher, dir);
-
-		u32 tableOffset;
-		return WriteDirectoryEntriesInternal(dir, dirKey, dirPath, true, tableOffset);
-	}
-
-	bool Session::RegisterNewFile(const tchar* filePath)
-	{
-		UBA_ASSERT(!m_runningRemote);
-		StringBuffer<> fixedFilePath;
-		auto key = GetKeyAndFixedName(fixedFilePath, filePath);
-		return RegisterCreateFileForWrite(key, fixedFilePath, true);
 	}
 
 	bool Session::RegisterVirtualFile(const tchar* filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize)
@@ -2040,53 +1686,52 @@ namespace uba
 		auto fileNameKey = GetKeyAndFixedName(fixedFilePath, filePath);
 		if (!RegisterVirtualFileInternal(fileNameKey, fixedFilePath, sourceFile, sourceOffset, sourceSize))
 			return false;
-		return RegisterCreateFileForWrite(fileNameKey, fixedFilePath, false, sourceSize, 0, false);
+		return RegisterCreateFileForWrite(fileNameKey, fixedFilePath, sourceSize, 0, DefaultAttributes(), false, false);
 	}
 
-	bool Session::CreateVirtualFile(const tchar* filePath, const void* memory, u64 memorySize, bool transient)
+	bool Session::CreateVirtualFile(const tchar* filePath, const void* memory, u64 memorySize, bool transient, bool registerToDir)
 	{
 		UBA_ASSERT(!m_runningRemote);
 		StringBuffer<> fixedFilePath;
 		auto fileNameKey = GetKeyAndFixedName(fixedFilePath, filePath);
 		if (!CreateVirtualFileInternal(fileNameKey, fixedFilePath, memory, memorySize, transient))
 			return false;
-		return RegisterCreateFileForWrite(fileNameKey, fixedFilePath, false, memorySize, 0, false);
+		if (!registerToDir)
+			return true;
+		return RegisterCreateFileForWrite(fileNameKey, fixedFilePath, memorySize, 0, DefaultAttributes(), false, false);
 	}
 
-	bool Session::DeleteVirtualFile(const tchar* filePath)
+	bool Session::DeleteVirtualFile(const tchar* filePath, bool registerToDir)
 	{
 		UBA_ASSERT(!m_runningRemote);
 		StringBuffer<> fixedFilePath;
 		auto key = GetKeyAndFixedName(fixedFilePath, filePath);
-		RegisterDeleteFile(key, fixedFilePath);
+		if (registerToDir)
+			RegisterDeleteFile(key, fixedFilePath);
+
+		m_storage.DeleteExternalFileMapping(key, filePath);
 
 		SCOPED_FUTEX(m_virtualSourceFilesLock, virtualSourceFilesLock);
 		auto findIt = m_virtualSourceFiles.find(key); 
 		if (findIt == m_virtualSourceFiles.end())
+		{
+			//m_logger.Warning(TC("Failed to delete virtual file %s (%s)"), filePath, KeyToString(key).data);
 			return false;
+		}
 		VirtualSourceFile vsf = findIt->second;
 		m_virtualSourceFiles.erase(findIt);
 		virtualSourceFilesLock.Leave();
-		CloseFileMapping(m_logger, vsf.mappingHandle, TC("VirtualFile"));
-		return true;
-	}
 
-	void Session::RegisterDeleteFile(const tchar* filePath)
-	{
-		UBA_ASSERT(!m_runningRemote);
-		StringBuffer<> fixedFilePath;
-		auto key = GetKeyAndFixedName(fixedFilePath, filePath);
-		RegisterDeleteFile(key, fixedFilePath);
-	}
+		SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
+		auto findIt2 = m_fileMappingTableLookup.find(key);
+		if (findIt2 != m_fileMappingTableLookup.end())
+		{
+			UBA_ASSERTF(findIt2->second.refCount == 0, TC("Deleting virtual file %s which is in use"), filePath);
+			m_fileMappingTableLookup.erase(findIt2);
+		}
+		lookupLock.Leave();
 
-	bool Session::RegisterNewDirectory(const tchar* directoryPath)
-	{
-		UBA_ASSERT(!m_runningRemote);
-		StringBuffer<> fixedDirPath;
-		auto dirKey = GetKeyAndFixedName(fixedDirPath, directoryPath);
-		if (!RegisterCreateFileForWrite(dirKey, fixedDirPath, true))
-			return false;
-		WriteDirectoryEntries(dirKey, fixedDirPath);
+		m_sharedMemory.CloseHandle(m_logger, vsf.memoryHandle, TC("VirtualFile"));
 		return true;
 	}
 
@@ -2130,7 +1775,10 @@ namespace uba
 	Storage& Session::GetStorage() { return m_storage; }
 	MutableLogger& Session::GetLogger() { return m_logger; }
 	LogWriter& Session::GetLogWriter() { return m_logger.m_writer; }
+	WorkManager& Session::GetWorkManager() { return m_workManager; }
 	Trace& Session::GetTrace() { return m_trace; }
+	SearchPathCache& Session::GetSearchPathCache() { return m_searchPathCache; } 
+
 
 	const ApplicationRules* Session::GetRules(const ProcessStartInfo& si)
 	{
@@ -2168,7 +1816,7 @@ namespace uba
 				return rules[i].rules;
 			}
 
-			if (!exeName.Equals(TCV("dotnet.exe")))
+			if (!exeName.Equals(TCV("dotnet.exe")) && !exeName.Equals(TCV("dotnet")))
 				return rules[isDotnet].rules;
 			
 			isDotnet = true;
@@ -2206,7 +1854,6 @@ namespace uba
 			}
 			exeName.Clear().Append(si.arguments + firstArgumentStart, firstArgumentEnd - firstArgumentStart);
 		}
-		return rules[isDotnet].rules;
 	}
 
 	const tchar* Session::GetTempPath()
@@ -2407,7 +2054,7 @@ namespace uba
 
 		SCOPED_FUTEX(m_processesLock, lock);
 		bool success = m_processes.try_emplace(processId, ProcessHandle(&process)).second;
-		UBA_ASSERT(success);(void)success;
+		UBA_ASSERTF(success, TC("Failed to add process with id %u. It already exists (%s)"), processId, startInfo.GetDescription());(void)success;
 	}
 
 	void Session::ProcessExited(ProcessImpl& process, u64 executionTime)
@@ -2467,12 +2114,18 @@ namespace uba
 			UBA_ASSERT(entry.canBeFreed);
 
 			#if UBA_DEBUG_TRACK_MAPPING
-			m_debugLogger->Info(TC("Mapping freed 0x%llx (%s)"), u64(entry.mapping.mh), entry.name.c_str());
+			m_debugLogger->Info(TC("Mapping freed 0x%llx (%s)"), u64(entry.memoryHandle.ToU64()), entry.name.c_str());
 			#endif
 
-			m_workManager.AddWork([mh = entry.mapping, this](const WorkContext&) { CloseFileMapping(m_logger, mh, TC("UsedFileMapping")); }, 1, TC("CloseFileMapping"));
+			m_workManager.AddWork([mh = entry.memoryHandle, fileSize = entry.contentSize, this](const WorkContext&)
+				{
+					//m_logger.Info(TC("RELEASING %s"), name.c_str());
+					m_sharedMemory.CloseHandle(m_logger, mh, TC("UsedFileMapping"));
+					--m_independentMappingActive;
+
+				}, 1, TC("CloseFileMapping"));
 			entry.handled = false;
-			entry.mapping = {};
+			entry.memoryHandle = {};
 		}
 
 
@@ -2492,6 +2145,31 @@ namespace uba
 		Vector<ProcessHandle> deadProcesses;
 		deadProcesses.swap(m_deadProcesses);
 		lock.Leave();
+	}
+
+	const tchar* Session::FixLogFile(const tchar* logFile, StringBufferBase& temp, const tchar* processArguments, u32 processId)
+	{
+		if (logFile && *logFile)
+		{
+			if (TStrchr(logFile, PathSeparator) == nullptr)
+				return temp.Append(m_sessionLogDir).Append(logFile).data;
+		}
+		else if (m_logToFile)
+		{
+			temp.Append(m_sessionLogDir);
+			GenerateNameForProcess(temp, processArguments, processId);
+			return temp.Append(TCV(".log")).data;
+		}
+		return logFile;
+	}
+
+	void Session::SetProcessAsIdle(ProcessImpl& process, BinaryReader& prevStats, u32 prevExitCode)
+	{
+		m_trace.ProcessEnvironmentUpdated(process.GetId(), TCV("IDLE"), prevExitCode, prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""));
+		process.m_processStats = {};
+		process.m_sessionStats = {};
+		process.m_storageStats = {};
+		process.m_kernelStats = {};
 	}
 
 	bool Session::ProcessThreadStart(ProcessImpl& process)
@@ -2528,11 +2206,12 @@ namespace uba
 
 	bool Session::GetInitResponse(InitResponse& out, const InitMessage& msg)
 	{
+		out.sharedMemoryAllocatorHandle = m_sharedMemory;
+		out.permanentFilesHandle = m_fileMappingBuffer.GetMemoryHandle();
+
 		out.directoryTableHandle = m_directoryTableHandle.ToU64();
-		{
-			SCOPED_READ_LOCK(m_directoryTable.m_memoryLock, l);
-			out.directoryTableSize = (u32)m_directoryTable.m_memorySize;
-		}
+		out.directoryTableSize = GetDirectoryTableSize(&msg.process.m_shared.overlay);
+
 		{
 			SCOPED_READ_LOCK(m_directoryTable.m_lookupLock, l);
 			out.directoryTableCount = (u32)m_directoryTable.m_lookup.size();
@@ -2547,12 +2226,6 @@ namespace uba
 			out.mappedFileTableCount = (u32)m_fileMappingTableLookup.size();
 		}
 		return true;
-	}
-
-	u32 Session::GetDirectoryTableSize()
-	{
-		SCOPED_READ_LOCK(m_directoryTable.m_memoryLock, lock);
-		return m_directoryTable.m_memorySize;
 	}
 
 	u32 Session::GetFileMappingSize()
@@ -2610,7 +2283,7 @@ namespace uba
 		logger.EndScope();
 	}
 
-	bool Session::GetBinaryModules(Vector<BinaryModule>& out, const tchar* application)
+	bool Session::GetBinaryModules(BinaryAndDeps& out, const tchar* application, bool isLinuxBinary)
 	{
 		const tchar* applicationName = application;
 
@@ -2624,13 +2297,13 @@ namespace uba
 		tchar* applicationDirEnd = applicationDir + applicationDirLen;
 
 		UnorderedSet<TString> handledImports;
-		return CopyImports(out, applicationName, applicationDir, applicationDirEnd, handledImports, nullptr);
+		return CopyImports(out, applicationName, applicationDir, applicationDirEnd, handledImports, nullptr, isLinuxBinary, application);
 	}
 
-	void Session::Free(Vector<BinaryModule>& v)
+	void Session::Free(BinaryAndDeps& v)
 	{
-		v.resize(0);
-		v.shrink_to_fit();
+		v.modules.resize(0);
+		v.modules.shrink_to_fit();
 	}
 
 	bool Session::IsRarelyRead(ProcessImpl& process, const StringView& fileName) const
@@ -2638,9 +2311,9 @@ namespace uba
 		return process.m_startInfo.rules->IsRarelyRead(fileName);
 	}
 
-	bool Session::IsRarelyReadAfterWritten(ProcessImpl& process, const StringView& fileName) const
+	bool Session::IsMaybeReadAfterWritten(ProcessImpl& process, const StringView& fileName) const
 	{
-		return process.m_startInfo.rules->IsRarelyReadAfterWritten(fileName);
+		return process.m_startInfo.rules->IsMaybeReadAfterWritten(fileName);
 	}
 
 	bool Session::IsKnownSystemFile(const tchar* applicationName)
@@ -2652,11 +2325,21 @@ namespace uba
 #endif
 	}
 
-	bool Session::ShouldWriteToDisk(const StringView& fileName)
+	bool Session::IsInTemp(StringView path)
+	{
+		return path.StartsWith(m_tempPath);
+	}
+
+	bool Session::ShouldWriteToDisk(StringView fileName)
 	{
 		if (m_shouldWriteToDisk)
 			return true;
 		return fileName.EndsWith(TCV(".h"));
+	}
+
+	void Session::InvalidateCachedFileInfo(const StringKey& fileNameKey)
+	{
+		m_storage.InvalidateCachedFileInfo(fileNameKey);
 	}
 
 	bool Session::PrepareProcess(ProcessImpl& process, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir)
@@ -2667,11 +2350,26 @@ namespace uba
 
 		if (!IsAbsolutePath(startInfo.application))
 		{
-			if (!SearchPathForFile(m_logger, outRealApplication.Clear(), startInfo.application, ToView(startInfo.workingDir), {}))
-				return false;
+			if (!m_searchPathCache.SearchPathForFile(m_logger, outRealApplication.Clear(), ToView(startInfo.application), ToView(startInfo.workingDir), {}))
+				return m_logger.Error(TC("Failed to find path to application %s"), startInfo.application);
 			startInfo.applicationStr = outRealApplication.data;
 			startInfo.application = startInfo.applicationStr.c_str();
 		}
+
+		// Statically-linked ELFs (Go static binaries, glibc-static clang, AOSP
+		// build tools, etc.) can't be reached by LD_PRELOAD because they don't
+		// go through ld.so. When detouring is requested and the application is
+		// one of these, produce a patched `<app>.uba` copy via UbaStaticPatcher
+		// (which injects a freestanding detour stub at a fresh PT_LOAD and
+		// redirects e_entry) and run that instead. outRealApplication then
+		// points at the patched file; startInfo.application stays as the
+		// user's original path so description / logging / rules matching is
+		// unaffected. Dynamic binaries fall through and take the normal
+		// LD_PRELOAD path.
+		#if PLATFORM_LINUX
+		if (process.m_detourEnabled && !TryPatchBinary(outRealApplication, startInfo.applicationStr))
+			return false;
+		#endif
 
 		if (!isChild && !m_runningRemote && m_readIntermediateFilesCompressed && m_allowLinkDependencyCrawler)
 		{
@@ -2697,7 +2395,7 @@ namespace uba
 		// Reason is because there is additional overhead to use memory mappings.
 		// Upside is that all things that are memory mapped can be stored compressed in cas storage so it saves space.
 
-		if (fileName.EndsWith(TCV(".h")) || fileName.EndsWith(TCV(".inl")) || fileName.EndsWith(TCV(".gch")))
+		if (fileName.EndsWith(TCV(".h")) || fileName.EndsWith(TCV(".inl")) || fileName.EndsWith(TCV(".gch")) || fileName.EndsWith(TCV(".hpp")))
 			return 4 * 1024; // clang seems to need 4k alignment? Is it a coincidence it works or what is happening inside the code? (msvc works with alignment 1byte here)
 		if (fileName.EndsWith(TCV(".lib")))
 			return 4 * 1024;
@@ -2717,11 +2415,11 @@ namespace uba
 		return 0;
 	}
 
-	void* Session::GetProcessEnvironmentVariables()
+	Vector<tchar>& Session::GetProcessEnvironmentVariables()
 	{
 		SCOPED_FUTEX(m_environmentVariablesLock, lock);
 		if (!m_environmentVariables.empty())
-			return m_environmentVariables.data();
+			return m_environmentVariables;
 
 #if PLATFORM_WINDOWS
 		auto HandleEnvironmentVar = [&](const tchar* env)
@@ -2735,15 +2433,10 @@ namespace uba
 				AddEnvironmentVariableNoLock(TCV("PATH"), TCV("c:\\noenvironment"));
 				return;
 			}
-			if (varName.Equals(TCV("TEMP")) || varName.Equals(TCV("TMP")))
-			{
-				AddEnvironmentVariableNoLock(varName, m_tempPath);
+			if (varName.Equals(TCV("TEMP")) || varName.Equals(TCV("TMP"))) // These are added per-process
 				return;
-			}
 			if (varName.Equals(TCV("_CL_")) || varName.Equals(TCV("CL")))
-			{
 				return;
-			}
 
 			AddEnvironmentVariableNoLock(varName, ToView(varValue));
 		};
@@ -2801,7 +2494,7 @@ namespace uba
 					continue;
 				if (!paths.empty())
 					paths += ":";
-				paths.append(s, e);
+				paths.append(s, e - s);
 			}
 			AddEnvironmentVariableNoLock(TCV("PATH"), paths);
 		};
@@ -2818,48 +2511,59 @@ namespace uba
 			while (reader.GetLeft())
 				HandleEnvironmentVar(reader.ReadString().c_str());
 		}
-		AddEnvironmentVariableNoLock(TCV("TMPDIR"), m_tempPath);
 #endif
 
 		AddEnvironmentVariableNoLock(TCV("UBA_DETOURED"), TCV("1"));
 
+		// io_uring calls not detoured right now
+		AddEnvironmentVariableNoLock(TCV("UV_USE_IO_URING"), TCV("0"));
+
 		m_environmentVariables.push_back(0);
-		return m_environmentVariables.data();
+		return m_environmentVariables;
 	}
 
 	bool Session::CreateFile(CreateFileResponse& out, const CreateFileMessage& msg)
 	{
 		const StringBufferBase& fileName = msg.fileName;
 		const StringKey& fileNameKey = msg.fileNameKey;
+		auto& process = msg.process;
 
 		if ((msg.access & ~FileAccess_Read) == 0)
 		{
 			TrackWorkScope tws(m_workManager, AsView(TC("CreateFile")), ColorWork);
 			tws.AddHint(msg.fileName);
-			return CreateFileForRead(out, tws, fileName, fileNameKey, msg.process, *msg.process.m_startInfo.rules);
+			return CreateFileForRead(out, tws, fileName, fileNameKey, process, *process.m_startInfo.rules);
 		}
 
 		auto tableSizeGuard = MakeGuard([&]()
 			{
 				out.mappedFileTableSize = GetFileMappingSize();
-				out.directoryTableSize = GetDirectoryTableSize();
+				out.directoryTableSize = GetDirectoryTableSize(&process.m_shared.overlay);
 			});
 
 		// if ((message.Access & FileAccess.Write) != 0)
 		m_storage.ReportFileWrite(fileNameKey, fileName.data);
 
-		if (m_runningRemote && !fileName.StartsWith(m_tempPath.data))
+		if (m_runningRemote)
 		{
-			SCOPED_FUTEX(m_outputFilesLock, lock);
-			auto insres = m_outputFiles.try_emplace(fileName.data);
-			if (insres.second)
+			if (!fileName.StartsWith(process.m_shared.m_tempPath))
 			{
-				out.fileName.Append(m_sessionOutputDir).Append(KeyToString(fileNameKey));
-				insres.first->second = out.fileName.data;
+				SCOPED_FUTEX(m_outputFilesLock, lock);
+				auto insres = m_outputFiles.try_emplace(fileName.data);
+				if (insres.second)
+				{
+					out.fileName.Append(m_sessionOutputDir).Append(KeyToString(fileNameKey));
+					insres.first->second = out.fileName.data;
+				}
+				else
+				{
+					out.fileName.Append(insres.first->second.c_str());
+				}
 			}
 			else
 			{
-				out.fileName.Append(insres.first->second.c_str());
+				// We need to create fake names because the file could be under a sub directory under temp and we don't create dirs
+				out.fileName.Append(process.m_shared.m_tempPath).Append(KeyToString(fileNameKey));
 			}
 		}
 		else
@@ -2886,7 +2590,7 @@ namespace uba
 		auto tableSizeGuard = MakeGuard([&]()
 			{
 				out.mappedFileTableSize = GetFileMappingSize();
-				out.directoryTableSize = GetDirectoryTableSize();
+				out.directoryTableSize = GetDirectoryTableSize(&process.m_shared.overlay);
 			});
 
 		if constexpr (!IsWindows)
@@ -2914,6 +2618,7 @@ namespace uba
 				bool canBeFreed = canBeCompressed;
 				if (GetOrCreateMemoryMapFromFile(map, fileNameKey, fileName.data, false, alignment, TC("CreateFile"), &process, canBeFreed))
 				{
+					UBA_ASSERT(!map.name.IsEmpty());
 					out.size = map.size;
 					out.fileName.Append(map.name);
 				}
@@ -2930,11 +2635,11 @@ namespace uba
 				FileMappingEntry& entry = insres.first->second;
 				lookupLock.Leave();
 				SCOPED_FUTEX(entry.lock, entryLock);
-				if (entry.handled && entry.success && entry.mapping.IsValid())
+				if (entry.handled && entry.success && entry.memoryHandle.IsValid())
 				{
 					UBA_ASSERT(entry.isInvisible);
 					out.size = entry.contentSize;
-					Storage::GetMappingString(out.fileName, entry.mapping, entry.mappingOffset);
+					GetMappingString(out.fileName, entry.memoryHandle, entry.memoryOffset, entry.canBeFreed);
 					return true;
 				}
 			}
@@ -2959,7 +2664,7 @@ namespace uba
 		if (findIt == writtenFiles.end())
 			return;
 
-		FileMappingHandle h = findIt->second.mappingHandle;
+		SharedMemoryHandle h = findIt->second.memoryHandle;
 		TString name = findIt->second.name;
 		writtenFiles.erase(findIt);
 		writtenLock.Leave();
@@ -2968,10 +2673,10 @@ namespace uba
 			return;
 
 		#if UBA_DEBUG_TRACK_MAPPING
-		m_debugLogger->Info(TC("Removed %s with handle 0x%llx"), name.c_str(), h.mh);
+		m_debugLogger->Info(TC("Removed %s with handle 0x%llx"), name.c_str(), h.ToU64());
 		#endif
 
-		CloseFileMapping(process.m_session.GetLogger(), h, name.c_str());
+		m_sharedMemory.CloseHandle(process.m_session.GetLogger(), h, name.c_str());
 	}
 
 	bool Session::CloseFile(CloseFileResponse& out, const CloseFileMessage& msg)
@@ -2991,8 +2696,11 @@ namespace uba
 		}
 
 		bool registerRealFile = true;
-		u64 fileSize = 0;
-		u64 lastWriteTime = 0;
+		u64 fileSize = msg.fileSize;
+		u64 lastWriteTime = msg.lastWriteTime;
+		u32 attributes = msg.attributes;
+
+		ProcessImpl::Shared& shared = msg.process.m_shared;
 
 		ProcessStartInfo& startInfo = msg.process.m_startInfo;
 		auto& rules = *startInfo.rules;
@@ -3009,18 +2717,39 @@ namespace uba
 			if (!msg.newName.IsEmpty())
 			{
 				UBA_ASSERT(!msg.deleteOnClose);
-				RemoveWrittenFile(msg.process, key);
 				name = msg.newName;
 				key = msg.newNameKey;
 				if (!m_runningRemote)
 					msgName = msg.newName;
 			}
 			UBA_ASSERT(key != StringKeyZero);
-			SCOPED_FUTEX(msg.process.m_shared.writtenFilesLock, writtenLock);
-			auto insres = msg.process.m_shared.writtenFiles.try_emplace(key);
+			auto& writtenFiles = shared.writtenFiles;
+
+			SCOPED_FUTEX(shared.writtenFilesLock, writtenLock);
+			auto insres = writtenFiles.try_emplace(key);
 			WrittenFile& writtenFile = insres.first->second;
 
-			if (m_allowOutputFiles && writtenFile.owner != nullptr && writtenFile.owner != &msg.process)
+			if (!msg.newName.IsEmpty()) // Transfer potential memory map from old file
+			{
+				auto oldFindIt = writtenFiles.find(activeFile.nameKey);
+				if (oldFindIt != writtenFiles.end())
+				{
+					UBA_ASSERT(insres.second || !oldFindIt->second.memoryHandle.IsValid());
+					writtenFile.memoryHandle = oldFindIt->second.memoryHandle;
+					writtenFile.memoryWritten = oldFindIt->second.memoryWritten;
+					writtenFiles.erase(oldFindIt);
+				}
+				else if (writtenFile.memoryHandle.IsValid())
+				{
+					UBA_ASSERT(shared.sharedMemoryHandles.find(writtenFile.memoryHandle) == shared.sharedMemoryHandles.end());
+					UBA_ASSERT(writtenFile.memoryHandle != msg.memoryHandle);
+					m_sharedMemory.CloseHandle(m_logger, writtenFile.memoryHandle, msg.newName.data);
+					writtenFile.memoryHandle = {};
+					writtenFile.originalMemoryHandle = {};
+				}
+			}
+
+			if (m_allowOutputFiles && writtenFile.ownerId && writtenFile.ownerId != msg.process.m_id)
 			{
 				// This can happen when library has /GL (whole program optimization) but target has not.. then link.exe will restart
 				//UBA_ASSERTF(false, TC("File %s changed owner.. should not happen (OldOwner: %s New owner: %s)"), name, writtenFile.owner->m_realApplication.c_str(), msg.process.m_realApplication.c_str());
@@ -3034,43 +2763,44 @@ namespace uba
 				writtenFile.name = name.ToString();
 				writtenFile.key = key;
 				writtenFile.backedName = msgName.ToString();
-				writtenFile.owner = &msg.process;
+				writtenFile.ownerId = msg.process.m_id;
 			}
 			else
 			{
 				if (writtenFile.backedName != msgName.data)
 				{
-					UBA_ASSERT(!msg.mappingHandle.IsValid() && !writtenFile.mappingHandle.IsValid());
+					UBA_ASSERT(!msg.memoryHandle.IsValid() && !writtenFile.memoryHandle.IsValid());
 					writtenFile.backedName = msgName.ToString();
 				}
 
-				if (!msg.mappingHandle.IsValid() || (msg.mappingHandle == writtenFile.originalMappingHandle && writtenFile.owner == &msg.process))
+				if (!msg.memoryHandle.IsValid() || (msg.memoryHandle == writtenFile.originalMemoryHandle && writtenFile.ownerId == msg.process.m_id))
 				{
-					if (msg.mappingWritten)
+					if (msg.fileSize)
 					{
-						writtenFile.mappingWritten = msg.mappingWritten;
+						writtenFile.memoryWritten = msg.fileSize;
 						writtenFile.lastWriteTime = GetSystemTimeAsFileTime();
 					}
 					addMapping = false;
 				}
-				else if (writtenFile.mappingHandle.IsValid())
+				else if (writtenFile.memoryHandle.IsValid())
 				{
 					#if UBA_DEBUG_TRACK_MAPPING
-					m_debugLogger->Info(TC("Closing old mapping 0x%llx for %s"), u64(writtenFile.mappingHandle.mh), writtenFile.name.c_str());
+					m_debugLogger->Info(TC("Closing old mapping 0x%llx for %s"), u64(writtenFile.memoryHandle.ToU64()), writtenFile.name.c_str());
 					#endif
-
-					CloseFileMapping(m_logger, writtenFile.mappingHandle, msg.fileName.data);
-					writtenFile.mappingHandle = {};
-					writtenFile.originalMappingHandle = {};
+					
+					if (writtenFile.memoryHandle != msg.memoryHandle)
+						m_sharedMemory.CloseHandle(m_logger, writtenFile.memoryHandle, msg.fileName.data);
+					writtenFile.memoryHandle = {};
+					writtenFile.originalMemoryHandle = {};
 				}
 
-				writtenFile.owner = &msg.process;
+				writtenFile.ownerId = msg.process.m_id;
 			}
 
 			if (!m_runningRemote && HasVfs(startInfo.rootsHandle)) // For posix we write the dependency file directly to disk so we need to update it if vfs is enabled
 			{
 				bool escapeSpaces;
-				if (!msg.mappingHandle.IsValid() && rules.ShouldDevirtualizeFile(activeFile.name, escapeSpaces))
+				if (!msg.memoryHandle.IsValid() && rules.ShouldDevirtualizeFile(activeFile.name, escapeSpaces))
 				{
 					// TODO: On linux we don't use file mappings for outputs yet.. so we have to open the file and change it
 					FileAccessor readFile(m_logger, name.data);
@@ -3078,7 +2808,7 @@ namespace uba
 						return false;
 					void* mem = readFile.GetData();
 					fileSize = readFile.GetSize();
-					MemoryBlock block(5*1024*1024);
+					MemoryBlock block(TC("DevirtualizeDepsFile"), 5*1024*1024);
 					RootsHandle rootsHandle = startInfo.rootsHandle;
 					if (!DevirtualizeDepsFile(rootsHandle, block, mem, fileSize, escapeSpaces, name.data))
 						return false;
@@ -3095,53 +2825,84 @@ namespace uba
 				}
 			}
 
+			{
+				// We need to check if there are any memory maps for this file from before. If it is we need to update it (for example, build steps that writes .h files might be here)
+				// TODO For now we just turn that mapping to a normal file but maybe we should recreate the file mapping with a new mapping
+				SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
+				auto findMappingIt = m_fileMappingTableLookup.find(key);
+				if (findMappingIt != m_fileMappingTableLookup.end())
+				{
+					FileMappingEntry& entry = findMappingIt->second;
+					SCOPED_FUTEX(entry.lock, entryLock);
+					if (entry.memoryHandle.IsValid()) // If there is a memory map we need to make sure to update it..
+					{
+						//m_logger.Warning(TC("MOVING %s to file"), name.data), 
+						writtenFile.memoryHandle = {};
+						UBA_ASSERT(!msg.memoryHandle.IsValid());
+						entry.contentSize = InvalidValue;
+						entry.isDir = false;
+						entry.success = true;
+						entry.memoryHandle = {};
+						entry.handled = true;
+						#if UBA_DEBUG_TRACK_MAPPING
+						entry.name = TC("#");
+						#endif
+						SCOPED_WRITE_LOCK(m_fileMappingTableMemLock, memLock);
+						BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize);
+						writer.WriteStringKey(key);
+						if (m_runningRemote)
+							writer.WriteString(writtenFile.backedName);
+						else
+							writer.WriteString(TCV("#"));
+						writer.Write7BitEncoded(InvalidValue);
+						u32 newSize = (u32)writer.GetPosition();
+						m_fileMappingTableSize = (u32)newSize;
+						addMapping = false;
+					}
+				}
+			}
+
 			if (addMapping)
 			{
-				FileMappingHandle mappingHandle;
-				if (msg.mappingHandle.IsValid())
-					if (!DuplicateFileMapping(m_logger, msg.process.m_nativeProcessHandle, msg.mappingHandle, GetCurrentProcessHandle(), mappingHandle, 0, false, DUPLICATE_SAME_ACCESS, msgName.data))
-						return m_logger.Error(TC("Failed to duplicate file mapping handle for %s"), name.data);
-
-				writtenFile.mappingHandle = mappingHandle;
-				writtenFile.mappingWritten = msg.mappingWritten;
-				writtenFile.originalMappingHandle = msg.mappingHandle;
+				shared.sharedMemoryHandles.erase(msg.memoryHandle); // memory handle transferred to written files
+				writtenFile.memoryHandle = msg.memoryHandle;
+				writtenFile.originalMemoryHandle = msg.memoryHandle;
+				writtenFile.memoryWritten = msg.fileSize;
 				writtenFile.lastWriteTime = GetSystemTimeAsFileTime();
 
 				#if UBA_DEBUG_TRACK_MAPPING
-				m_debugLogger->Info(TC("Adding written file with mapping 0x%llx (from 0x%llx) for %s"), u64(writtenFile.mappingHandle.mh), u64(msg.mappingHandle.mh), writtenFile.name.c_str());
+				m_debugLogger->Info(TC("Adding written file with mapping 0x%llx (from 0x%llx) for %s"), u64(writtenFile.memoryHandle.ToU64()), u64(msg.memoryHandle.ToU64()), writtenFile.name.c_str());
 				#endif
 			}
 
-			if (writtenFile.mappingHandle.IsValid())
+			if (writtenFile.memoryHandle.IsValid())
 			{
 				registerRealFile = false;
-				fileSize = writtenFile.mappingWritten;
+				fileSize = writtenFile.memoryWritten;
 				lastWriteTime = writtenFile.lastWriteTime;
 			}
 
-			if ((msg.process.m_extractExports || m_extractObjFilesSymbols) && rules.ShouldExtractSymbols(activeFile.name) && fileSize != 0)
-				if (!ExtractSymbolsFromObjectFile(msg, name.data, fileSize))
+			if ((msg.process.m_extractExports || m_extractObjFilesSymbols) && rules.ShouldExtractSymbols(name))
+				if (!ExtractSymbolsFromObjectFile(msg.process, msg, name.data, fileSize))
 					return false;
 		}
 
-		if (!rules.IsInvisible(activeFile.name))
+		UBA_ASSERT(fileSize != InvalidValue);
+		if (!msg.newName.IsEmpty())
 		{
-			if (!msg.newName.IsEmpty())
-			{
-				RegisterDeleteFile(activeFile.nameKey, activeFile.name);
-				if (RegisterCreateFileForWrite(msg.newNameKey, msg.newName, registerRealFile, fileSize, lastWriteTime) && registerRealFile)
-					TraceWrittenFile(msg.process.m_id, msg.newName, fileSize);
-			}
-			else if (msg.deleteOnClose)
-				RegisterDeleteFile(activeFile.nameKey, activeFile.name);
-			else
-			{
-				if (RegisterCreateFileForWrite(activeFile.nameKey, activeFile.name, registerRealFile, fileSize, lastWriteTime) && registerRealFile)
-					TraceWrittenFile(msg.process.m_id, activeFile.name, fileSize);
-			}
+			RegisterOverlayDelete(shared.overlay, activeFile.nameKey, activeFile.name);
+			RegisterOverlayCreateOrWrite(shared.overlay, msg.newNameKey, msg.newName, fileSize, lastWriteTime, attributes);
+			//TraceWrittenFile(msg.process.m_id, msg.newName, fileSize);
+		}
+		else if (msg.deleteOnClose)
+			RegisterOverlayDelete(shared.overlay, activeFile.nameKey, activeFile.name);
+		else
+		{
+			RegisterOverlayCreateOrWrite(shared.overlay, activeFile.nameKey, activeFile.name, fileSize, lastWriteTime, attributes);
+			//TraceWrittenFile(msg.process.m_id, activeFile.name, fileSize);
 		}
 
-		out.directoryTableSize = GetDirectoryTableSize();
+		out.directoryTableSize = GetDirectoryTableSize(&shared.overlay);
 		return true;
 	}
 
@@ -3161,16 +2922,17 @@ namespace uba
 			m_outputFiles.erase(msg.fileName.data);
 		}
 
+		auto& shared = msg.process.m_shared;
+
 		{
-			auto& shared = msg.process.m_shared;
 			SCOPED_FUTEX(shared.writtenFilesLock, lock);
 			auto findIt = shared.writtenFiles.find(msg.fileNameKey);
 			if (findIt != shared.writtenFiles.end())
 			{
 				WrittenFile& writtenFile = findIt->second;
-				if (writtenFile.mappingHandle.IsValid())
+				if (writtenFile.memoryHandle.IsValid())
 				{
-					CloseFileMapping(m_logger, writtenFile.mappingHandle, writtenFile.name.c_str());
+					m_sharedMemory.CloseHandle(m_logger, writtenFile.memoryHandle, writtenFile.name.c_str());
 					deleteRealFile = false;
 				}
 				shared.writtenFiles.erase(findIt);
@@ -3182,23 +2944,51 @@ namespace uba
 		if (deleteRealFile)
 			out.result = uba::DeleteFileW(msg.fileName.data);
 		out.errorCode = GetLastError();
-		out.directoryTableSize = RegisterDeleteFile(msg.fileNameKey, msg.fileName);
+
+		RegisterOverlayDelete(shared.overlay, msg.fileNameKey, msg.fileName);
+
+		out.directoryTableSize = GetDirectoryTableSize(&msg.process.m_shared.overlay);
 		return true;
 	}
 
 	bool Session::CopyFile(CopyFileResponse& out, const CopyFileMessage& msg)
 	{
-		out.fromName.Append(msg.fromName);
-		out.toName.Append(msg.toName);
+		StringView fromName = msg.fromName;
+		StringView toName = msg.toName;
+		auto& process = msg.process;
+		auto& shared = process.m_shared;
+		auto& writtenFiles = shared.writtenFiles;(void)writtenFiles;
 
-		UBA_ASSERT(msg.toKey != StringKeyZero);
-		SCOPED_FUTEX(m_activeFilesLock, lock);
-		u32 closeId = m_wantsOnCloseIdCounter++;
-		if (!m_activeFiles.try_emplace(closeId, ActiveFile{ msg.toName.data, msg.toKey, &msg.process }).second)
 		{
-			m_logger.Error(TC("SHOULD NOT HAPPEN"));
+			SCOPED_FUTEX(shared.writtenFilesLock, lock);
+			UBA_ASSERTF(writtenFiles.find(msg.toKey) == writtenFiles.end(), TC("Not implemented, please fix (%s to %s)"), fromName.data, toName.data);
+			auto findIt = writtenFiles.find(msg.fromKey);
+			if (findIt != writtenFiles.end())
+				out.fromName.Clear().Append(findIt->second.backedName);
 		}
-		out.closeId = closeId;
+		if (!out.fromName.count)
+		{
+			CreateFileMessage readMsg { msg.process };
+			readMsg.fileName.Append(msg.fromName);
+			readMsg.fileNameKey = msg.fromKey;
+			readMsg.access = FileAccess_Read;
+			CreateFileResponse readOut;
+			if (!CreateFile(readOut, readMsg))
+				return false;
+			out.fromName.Append(readOut.fileName);
+		}
+
+		CreateFileMessage writeMsg { msg.process };
+		writeMsg.fileName.Append(msg.toName);
+		writeMsg.fileNameKey = msg.toKey;
+		writeMsg.access = FileAccess_Write;
+		CreateFileResponse writeOut;
+		if (!CreateFile(writeOut, writeMsg))
+			return false;
+
+		out.directoryTableSize = writeOut.directoryTableSize;
+		out.toName.Append(writeOut.fileName);
+		out.closeId = writeOut.closeId;
 		return true;
 	}
 
@@ -3206,14 +2996,24 @@ namespace uba
 	{
 		auto& process = msg.process;
 		bool isMoved = false;
+		auto& shared = process.m_shared;
+
+		auto updateDirTable = [&]()
+			{
+				RegisterOverlayCreateOrWrite(shared.overlay, msg.toKey, msg.toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes);
+				//if (RegisterCreateFileForWrite(msg.toKey, msg.toName, &shared.overlay, msg.fileSize, msg.lastWriteTime, msg.fileAttributes, true, true))
+				//	TraceWrittenFile(process.m_id, msg.toName, 0);
+				RegisterOverlayDelete(shared.overlay, msg.fromKey, msg.fromName);
+			};
+
+
 		{
-			auto& fs = process.m_shared;
-			SCOPED_FUTEX(fs.writtenFilesLock, writtenLock);
-			auto findIt = fs.writtenFiles.find(msg.fromKey);
-			if (findIt != fs.writtenFiles.end())
+			SCOPED_FUTEX(shared.writtenFilesLock, writtenLock);
+			auto findIt = shared.writtenFiles.find(msg.fromKey);
+			if (findIt != shared.writtenFiles.end())
 			{
 				auto& oldFile = findIt->second;
-				bool isMapping = oldFile.mappingHandle.IsValid();
+				bool isMapping = oldFile.memoryHandle.IsValid();
 				if (!isMapping)
 				{
 					out.result = MoveFileExW(msg.fromName.data, msg.toName.data, msg.flags);
@@ -3226,18 +3026,21 @@ namespace uba
 				}
 
 				UBA_ASSERT(msg.toKey != StringKeyZero);
-				auto insres = fs.writtenFiles.try_emplace(msg.toKey);
-				UBA_ASSERT(insres.second);
+				auto insres = shared.writtenFiles.try_emplace(msg.toKey);
 				WrittenFile& newFile = insres.first->second;
 				newFile = oldFile;
 				newFile.key = msg.toKey;
 				newFile.name = msg.toName.data;
-				fs.writtenFiles.erase(findIt);
+				if (!oldFile.memoryHandle.IsValid())
+					newFile.backedName = newFile.name; // Is this right?
+				shared.writtenFiles.erase(findIt);
 
 				if (isMapping)
 				{
 					out.errorCode = ERROR_SUCCESS;
 					out.result = true;
+					updateDirTable();
+					out.directoryTableSize = GetDirectoryTableSize(&shared.overlay);
 					return true;
 				}
 			}
@@ -3253,12 +3056,11 @@ namespace uba
 			}
 		}
 
-		if (!process.GetStartInfo().rules->IsInvisible(msg.toName))
-			if (RegisterCreateFileForWrite(msg.toKey, msg.toName, true))
-				TraceWrittenFile(process.m_id, msg.toName, 0);
+		updateDirTable();
 
 		out.errorCode = ERROR_SUCCESS;
-		out.directoryTableSize = RegisterDeleteFile(msg.fromKey, msg.fromName);
+
+		out.directoryTableSize = GetDirectoryTableSize(&shared.overlay);
 		return true;
 	}
 
@@ -3270,7 +3072,10 @@ namespace uba
 		out.errorCode = 0;
 		if (chmod(msg.fileName.data, (mode_t)msg.fileMode) == 0)
 		{
-			RegisterCreateFileForWrite(msg.fileNameKey, msg.fileName, true);
+			auto& shared = msg.process.m_shared;
+			// Should use overlay
+			// RegisterOverlayCreateOrWrite(shared.overlay, msg.fileNameKey, msg.fileName, f.memoryWritten, f.lastWriteTime, f.attributes);
+			RegisterCreateFileForWrite(msg.fileNameKey, msg.fileName, 0, 0, 0, true, true);
 			return true;
 		}
 		out.errorCode = errno;
@@ -3278,63 +3083,132 @@ namespace uba
 		return true;
 	}
 
+	bool Session::Symlink(SymlinkResponse& out, const SymlinkMessage& msg)
+	{
+		#if PLATFORM_WINDOWS
+		UBA_ASSERT(false); // This is not used
+		#else
+		out.errorCode = 0;
+		if (!m_runningRemote)
+		{
+			out.success = symlink(msg.symlinkContent.data, msg.symlinkFilePath.data) == 0;
+			if (!out.success)
+			{
+				out.errorCode = errno;
+				return true;
+			}
+		}
+		else
+		{
+			// Should probably create output file, point it to the other file with a real symlink
+			// Let's see how far we get by not doing anything except updating the dir table
+			out.success = true;
+		}
+
+		auto& overlay = msg.process.m_shared.overlay;
+
+		// This is very wrong, but we don't want to add support for symlinks to DirectoryTable system unless we really have to
+		if (!RegisterOverlayCreateOrWrite(overlay, msg.contentPathKey, msg.symlinkContentPath, msg.fileSize, msg.lastWriteTime, msg.fileAttributes))
+			return false;
+
+		overlay.symlinks.try_emplace(msg.symlinkFilePath.ToString(), msg.symlinkContent.ToString());
+
+		out.directoryTableSize = GetDirectoryTableSize(&overlay);
+
+		#endif
+		return true;
+	}
+
 	bool Session::CreateDirectory(CreateDirectoryResponse& out, const CreateDirectoryMessage& msg)
 	{
-		out.result = uba::CreateDirectoryW(msg.name.data);
+		auto& overlay = msg.process.m_shared.overlay;
+		
+		RegisterOverlayCreateOrWrite(overlay, msg.nameKey, msg.name, 0, 0, DefaultDirAttributes());
 
+		TString dirPath = msg.name.ToString();
+		UBA_ASSERT(!dirPath.empty());
+
+		SCOPED_WRITE_LOCK(overlay.lock, lock);
+		if (!overlay.removedDirectories.erase(dirPath))
+			overlay.createdDirectories.insert(dirPath);
+		lock.Leave();
+
+		auto g = MakeGuard([&]() { out.directoryTableSize = GetDirectoryTableSize(&overlay); });
+
+		// TODO: Remove all code below
+		// For now we create directories directly and add them to the real directory table.
+		// This is wrong but since we write output files directly in right position locally we have to do this.
+		// Needed for UBT compress mode
+
+		if (m_runningRemote)
+			return true;
+		auto& rules = *msg.process.m_startInfo.rules;
+		if (!uba::CreateDirectoryW(msg.name.data) && GetLastError() != ERROR_ALREADY_EXISTS)
+			return true;
+		if (msg.name.StartsWith(m_tempPath) && !rules.KeepTempOutputFile(msg.name))
+			return true;
+		if (rules.IsThrowAway(msg.name, true))
+			return true;
 		StringKey dirKey;
 		const tchar* lastSlash;
 		StringBuffer<> dirName;
-		if (!GetDirKey(dirKey, dirName, lastSlash, msg.name))
-			return true;
-
-		if (!out.result)
-			out.errorCode = GetLastError();
-
-		// There is a chance that another thread just created the directory and we can't return directoryTableSize until we know it is written
-		// So let's both success and already exists add entries
-		if (out.result || out.errorCode == ERROR_ALREADY_EXISTS)
-		{
-			// Both these functions need to be called. otherwise we can get created directories that does not end up in directory table
-			RegisterCreateFileForWrite(msg.nameKey, msg.name, true);
-			WriteDirectoryEntries(dirKey, dirName);
-		}
-
-		out.directoryTableSize = GetDirectoryTableSize();
+		GetDirKey(dirKey, dirName, lastSlash, msg.name);
+		RegisterCreateFileForWrite(msg.nameKey, msg.name, 0, 0, DefaultDirAttributes(), true, true);
+		WriteDirectoryEntries(dirKey, dirName);
 		return true;
 	}
 
 	bool Session::RemoveDirectory(RemoveDirectoryResponse& out, const RemoveDirectoryMessage& msg)
 	{
-		out.result = uba::RemoveDirectoryW(msg.name.data);
-		if (out.result)
-			RegisterDeleteFile(msg.nameKey, msg.name);
-		else
-			out.errorCode = GetLastError();
-		// This has a race condition. If same directory is removed at the same time the failing one
-		// might send back a directoryTableSize that does not include the delete
-		out.directoryTableSize = GetDirectoryTableSize();
+		// TODO: Remove?
+		if (!m_runningRemote)
+			uba::RemoveDirectoryW(msg.name.data);
+
+		auto& overlay = msg.process.m_shared.overlay;
+
+		RegisterOverlayDelete(overlay, msg.nameKey, msg.name);
+
+		SCOPED_WRITE_LOCK(overlay.lock, lock);
+		TString dirPath = msg.name.ToString();
+		if (!overlay.createdDirectories.erase(dirPath))
+			overlay.removedDirectories.insert(dirPath);
+		lock.Leave();
+
+		out.directoryTableSize = GetDirectoryTableSize(&overlay);
 		return true;
 	}
 
 	bool Session::GetFullFileName(GetFullFileNameResponse& out, const GetFullFileNameMessage& msg)
 	{
-		UBA_ASSERTF(false, TC("SHOULD NOT HAPPEN (only remote).. %s"), msg.fileName.data);
+		UBA_ASSERTF(false, TC("SHOULD NOT HAPPEN (only remote).. %s (%s)"), msg.fileName.data, msg.process.m_startInfo.GetDescription());
 		return false;
 	}
 
 	bool Session::GetLongPathName(GetLongPathNameResponse& out, const GetLongPathNameMessage& msg)
 	{
-		UBA_ASSERTF(false, TC("SHOULD NOT HAPPEN (only remote).. %s"), msg.fileName.data);
+		UBA_ASSERTF(false, TC("SHOULD NOT HAPPEN (only remote).. %s (%s)"), msg.fileName.data, msg.process.m_startInfo.GetDescription());
 		return false;
 	}
 
-	bool Session::GetListDirectoryInfo(ListDirectoryResponse& out, const StringView& dirName, const StringKey& dirKey)
+	bool Session::GetListDirectoryInfo(ListDirectoryResponse& out, const StringView& dirName, const StringKey& dirKey, DirectoryTableOverlay* overlay)
 	{
 		u32 tableOffset;
 		u32 tableSize = WriteDirectoryEntries(dirKey, dirName, &tableOffset);
 		out.tableOffset = tableOffset;
-		out.tableSize = tableSize;
+		u32 overlaySize = 0;
+		if (overlay)
+		{
+			SCOPED_READ_LOCK(overlay->lock, lock);
+			if (tableOffset == InvalidTableOffset)
+			{
+				auto findIt = overlay->lookup.find(dirKey);
+				if (findIt != overlay->lookup.end())
+					tableOffset = findIt->second.offset | OverlayTableFlag;
+			}
+			overlaySize = overlay->size;
+		}
+
+		out.directoryTableSize = {tableSize, overlaySize};
 		return true;
 	}
 
@@ -3370,20 +3244,19 @@ namespace uba
 		return true;
 	}
 
-	bool Session::GetNextProcess(Process& process, bool& outNewProcess, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& statsReader)
+	bool Session::GetNextProcess(Process& process, bool& outNewProcess, bool& outShouldExit, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& prevStats, u32 timeoutMs)
 	{
-		if (!m_getNextProcessFunction)
-		{
-			outNewProcess = false;
-			return true;
-		}
+		outShouldExit = false;
+		outNewProcess = false;
 
-		outNewProcess = m_getNextProcessFunction(process, outNextProcess, prevExitCode);
+		if (!m_getNextProcessFunction)
+			return true;
+
+		outNewProcess = m_getNextProcessFunction(process, outNextProcess, prevExitCode, prevStats, timeoutMs, outShouldExit);
 		if (!outNewProcess)
 			return true;
 
-		m_trace.ProcessEnvironmentUpdated(process.GetId(), outNextProcess.description, statsReader.GetPositionData(), statsReader.GetLeft(), outNextProcess.breadcrumbs);
-
+		m_trace.ProcessEnvironmentUpdated(process.GetId(), outNextProcess.description, prevExitCode, prevStats.GetPositionData(), prevStats.GetLeft(), outNextProcess.breadcrumbs);
 		return true;
 	}
 
@@ -3408,8 +3281,26 @@ namespace uba
 
 	bool Session::HostRun(BinaryReader& reader, BinaryWriter& writer)
 	{
-		#if !PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS
+		TString temp;
+		const tchar* subdir = nullptr;
+		int csidl = (int)reader.ReadU32();
+		DWORD flags = reader.ReadU32();
+		if (reader.ReadBool())
+		{
+			temp = reader.ReadString();
+			subdir = temp.data();
+		}
 
+		static HMODULE shellDll = LoadLibrary(TC("Shell32.dll"));
+		using SHGetFolderPathAndSubDirWFunc = HRESULT(HWND hwnd, int csidl, HANDLE hToken, DWORD dwFlags, LPCWSTR pszSubDir, LPWSTR pszPath);
+		static SHGetFolderPathAndSubDirWFunc* SHGetFolderPathAndSubDirW = (SHGetFolderPathAndSubDirWFunc*)GetProcAddress(shellDll, "SHGetFolderPathAndSubDirW");
+
+		tchar path[MAX_PATH];
+		HRESULT res = SHGetFolderPathAndSubDirW(0, csidl, NULL, flags, subdir, path);
+		writer.WriteU32(res);
+		writer.WriteString(path);
+#else
 		Vector<TString> args;
 		while (reader.GetLeft())
 			args.push_back(reader.ReadString());
@@ -3445,16 +3336,16 @@ namespace uba
 			snprintf(result, sizeof(result), "popen failed with command: %s", command.data);
 		writer.WriteBool(success);
 		writer.WriteString(result);
-		#endif
+#endif
 		return true;
 	}
 
-	bool Session::GetSymbols(const tchar* application, bool isArm, BinaryReader& reader, BinaryWriter& writer)
+	bool Session::GetSymbols(const tchar* application, bool isLinux, bool isArm, BinaryReader& reader, BinaryWriter& writer)
 	{
 		StringBuffer<256> detoursLibPath;
 		StringBuffer<256> alternativeLibPath;
 
-		detoursLibPath.Append(m_detoursLibrary[IsArmBinary].c_str()).Resize(detoursLibPath.Last(PathSeparator) - detoursLibPath.data);
+		detoursLibPath.Append(m_detoursLibrary[IsLinux][IsArmBinary].c_str()).Resize(detoursLibPath.Last(PathSeparator) - detoursLibPath.data);
 		GetAlternativeUbaPath(m_logger, alternativeLibPath, detoursLibPath, IsArmBinary);
 
 		StringView searchPaths[3] = { detoursLibPath, alternativeLibPath, {} };
@@ -3479,11 +3370,15 @@ namespace uba
 		//m_debugLogger->Info(TC("Mapping check (%s)"), fileName.data);
 		#endif
 
+		auto wg = MakeGuard([&]() { writer.WriteU32(GetFileMappingSize()); });
+
 		MemoryMap out;
 		u64 alignment = GetMemoryMapAlignment(fileName);
-		if (!GetOrCreateMemoryMapFromFile(out, fileNameKey, fileName.data, false, alignment, TC("Remap"), &process, true))
+		bool canBeFreed = true;
+		if (process.IsCancelled())
+			return false;
+		if (!GetOrCreateMemoryMapFromFile(out, fileNameKey, fileName.data, false, alignment, TC("Remap"), &process, canBeFreed))
 			return m_logger.Error(TC("Failed to remap %s"), fileName.data);
-		writer.WriteU32(GetFileMappingSize());
 		return true;
 	}
 
@@ -3493,10 +3388,6 @@ namespace uba
 		return true;
 	}
 	
-	void Session::FileEntryAdded(StringKey fileNameKey, u64 lastWritten, u64 size)
-	{
-	}
-
 	bool Session::FlushWrittenFiles(ProcessImpl& process)
 	{
 		return true;
@@ -3511,7 +3402,7 @@ namespace uba
 		process.m_processStats.Write(writer);
 		process.m_storageStats.Write(writer);
 		process.m_kernelStats.Write(writer);
-		m_trace.ProcessEnvironmentUpdated(process.GetId(), reason, writer.GetData(), writer.GetPosition(), ToView(process.GetStartInfo().breadcrumbs));
+		m_trace.ProcessEnvironmentUpdated(process.GetId(), reason, 0, writer.GetData(), writer.GetPosition(), ToView(process.GetStartInfo().breadcrumbs));
 		process.m_processStats = {};
 		process.m_storageStats = {};
 		process.m_kernelStats = {};
@@ -3523,14 +3414,17 @@ namespace uba
 		return true;
 	}
 
+	void Session::EmergencyShutdown()
+	{
+		FatalError(EmergencyShutdownExitCode, TC("Emergency shutdown. Likely out-of-memory"));
+	}
+
 	void Session::PrintSessionStats(Logger& logger)
 	{
-		u64 mappingBufferSize;
-		u32 mappingBufferCount;
-		m_fileMappingBuffer.GetSizeAndCount(MappedView_Transient, mappingBufferSize, mappingBufferCount);
-		logger.Info(TC("  DirectoryTable      %7u %9s"), u32(m_directoryTable.m_lookup.size()), BytesToText(GetDirectoryTableSize()).str);
+		logger.Info(TC("  DirectoryTable      %7u %9s"), u32(m_directoryTable.m_lookup.size()), BytesToText(GetDirectoryTableSize(nullptr).main).str);
 		logger.Info(TC("  MappingTable        %7u %9s"), u32(m_fileMappingTableLookup.size()), BytesToText(GetFileMappingSize()).str);
-		logger.Info(TC("  MappingBuffer       %7u %9s"), mappingBufferCount, BytesToText(mappingBufferSize).str);
+		logger.Info(TC("  MappingBuffer       %7u %9s"), 1, BytesToText(m_fileMappingBuffer.GetUsed()).str);
+		logger.Info(TC("  ProcessReuseCount   %7u"), m_reuseCount.load());
 		m_stats.Print(logger);
 		logger.Info(TC(""));
 	}
@@ -3548,11 +3442,11 @@ namespace uba
 			FileHandle fileHandle = uba::CreateFileW(sourceFile, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, DefaultAttributes());
 			if (fileHandle == InvalidFileHandle)
 				return m_logger.Error(TC("[RegisterVirtualFileInternal] CreateFileW for %s failed (%s)"), sourceFile, LastErrorToText().data);
+			auto fg = MakeGuard([&]() { uba::CloseFile(sourceFile, fileHandle); });
 			u64 fileSize = 0;
 			if (!GetFileSizeEx(fileSize, fileHandle))
 				return m_logger.Error(TC("[RegisterVirtualFileInternal] GetFileSizeEx for %s failed (%s)"), sourceFile, LastErrorToText().data);
-			auto fg = MakeGuard([&]() { uba::CloseFile(sourceFile, fileHandle); });
-			virtualFile.mappingHandle = CreateFileMappingW(m_logger, fileHandle, PAGE_READONLY, fileSize, sourceFile);
+			virtualFile.mappingHandle = FileMapping_CreateFromFile(m_logger, fileHandle, PAGE_READONLY, fileSize, sourceFile);
 			virtualFile.size = fileSize;
 			insres.first->second = virtualFile;
 		}
@@ -3565,7 +3459,9 @@ namespace uba
 		if (sourceSize + sourceOffset > virtualFile.size)
 			return m_logger.Error(TC("Virtual file offset(%llu)+size(%llu) outside source file size(%llu)"), sourceOffset, sourceSize, virtualFile.size, filePath.data);
 
-		return RegisterVirtualFileInternal(fileNameKey, filePath, virtualFile.mappingHandle, sourceSize, sourceOffset, false);
+		SharedMemoryHandle memoryHandle = m_sharedMemory.RegisterExternalMapping(virtualFile.mappingHandle);
+
+		return RegisterVirtualFileInternal(fileNameKey, filePath, memoryHandle, sourceSize, sourceOffset, false);
 	}
 
 	bool Session::CreateVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, const void* memory, u64 memorySize, bool transient)
@@ -3577,21 +3473,23 @@ namespace uba
 		if (!insres.second)
 			return false;
 		VirtualSourceFile& virtualFile = insres.first->second;
-		FileMappingHandle mapping = CreateMemoryMappingW(m_logger, PAGE_READWRITE, memorySize, nullptr, filePath.data);
+
+		SharedMemoryHandle mapping = m_sharedMemory.CreateHandle(m_logger, filePath.data);
 		if (!mapping.IsValid())
 			return false;
-		u8* mem2 = MapViewOfFile(m_logger, mapping, FILE_MAP_WRITE, 0, memorySize);
+		m_sharedMemory.ExtendMemory(mapping, memorySize, filePath.data, false);
+		u8* mem2 = m_sharedMemory.MapView(mapping, filePath.data, SharedMemoryMapType_ReadWrite);
 		if (!mem2)
 			return false;
-		MapMemoryCopy(mem2, memory, memorySize);
-		UnmapViewOfFile(m_logger, mem2, memorySize, filePath.data);
+		FileMapping_CopyMem(mem2, memory, memorySize);
+		m_sharedMemory.UnmapView(mapping, mem2);
 
-		virtualFile.mappingHandle = mapping;
+		virtualFile.memoryHandle = mapping;
 		virtualFile.size = memorySize;
-		return RegisterVirtualFileInternal(fileNameKey, filePath, virtualFile.mappingHandle, memorySize, 0, transient);
+		return RegisterVirtualFileInternal(fileNameKey, filePath, virtualFile.memoryHandle, memorySize, 0, transient);
 	}
 
-	bool Session::RegisterVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, FileMappingHandle mappingHandle, u64 mappingSize, u64 mappingOffset, bool transient)
+	bool Session::RegisterVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, SharedMemoryHandle memoryHandle, u64 mappingSize, u64 mappingOffset, bool transient)
 	{
 		SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
 		auto insres = m_fileMappingTableLookup.try_emplace(fileNameKey);
@@ -3603,21 +3501,24 @@ namespace uba
 		if (entry.handled)
 			return m_logger.Error(TC("Virtual file %s has already been registered"), filePath.data);
 
-		entry.mapping = mappingHandle;
-		entry.mappingOffset = mappingOffset;
+		entry.memoryHandle = memoryHandle;
+		entry.memoryOffset = mappingOffset;
 		entry.contentSize = mappingSize;
 		entry.handled = true;
 		entry.lastWriteTime = 0; // TODO: Take lastwritetime of source file?
 		entry.createIndependentMapping = true; // We want independent mapping in casdb so they can be deleted
 		entry.isInvisible = transient;
+		entry.dropCasAfterUse = true;
+		entry.canBeFreed = false;
 
 		StringBuffer<> mappingName;
-		Storage::GetMappingString(mappingName, mappingHandle, mappingOffset);
+		GetMappingString(mappingName, memoryHandle, mappingOffset, entry.canBeFreed);
+
 		entry.success = true;
 
 		#if UBA_DEBUG_TRACK_MAPPING
 		entry.name = filePath.data;
-		m_debugLogger->Info(TC("Mapping created 0x%llx (%s) from virtual file"), u64(entry.mapping.mh), entry.name.c_str());
+		m_debugLogger->Info(TC("Mapping created 0x%llx (%s) from virtual file"), u64(entry.memoryHandle.ToU64()), entry.name.c_str());
 		#endif
 
 		if (!transient)
@@ -3647,14 +3548,14 @@ namespace uba
 
 	bool Session::GetOutputFileDataInternal(void* outData, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping)
 	{
-		return GetFileMemory([&](const void* fileMem, u64 fileSize) { MapMemoryCopy(outData, fileMem, fileSize); return true; }, fileNameKey, filePath, deleteInternalMapping);
+		return GetFileMemory([&](const void* fileMem, u64 fileSize) { FileMapping_CopyMem(outData, fileMem, fileSize); return true; }, fileNameKey, filePath, deleteInternalMapping);
 	}
 
 	bool Session::WriteOutputFileInternal(const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping)
 	{
 		//m_logger.Info(TC("TRYING TO WRITE OUTPUT %s (%s)"), filePath, KeyToString(fileNameKey).data);
 		FileAccessor destinationFile(m_logger, filePath.data);
-		if (!GetFileMemory([&](const void* fileMem, u64 fileSize) { return WriteMemoryToDisk(destinationFile, fileMem, fileSize); }, fileNameKey, filePath, deleteInternalMapping))
+		if (!GetFileMemory([&](const void* fileMem, u64 fileSize) { return WriteMemoryToDisk(destinationFile, fileMem, fileSize, nullptr); }, fileNameKey, filePath, deleteInternalMapping))
 			return false;
 		if (!destinationFile.Close())
 			return false;
@@ -3672,25 +3573,6 @@ namespace uba
 		SetInformationJobObject(m_processJobObject, JobObjectExtendedLimitInformation, &info, sizeof(info));
 		#endif
 		return true;
-	}
-
-	void Session::EnsureDirectoryTableMemory(u64 neededSize)
-	{
-		auto& dirTable = m_directoryTable;
-		if (neededSize <= m_directoryTableMemCommitted)
-			return;
-
-		u64 newSize = AlignUp(neededSize, u64(1024*1024));
-		if (newSize > DirTableMemSize)
-		{
-			static bool called = m_logger.Error(TC("Directory table overflow. DirTableMemSize need to be increased (Size: %llu)"), dirTable.m_memorySize);
-		}
-
-		u64 toCommit = newSize - m_directoryTableMemCommitted;
-		u8* address = m_directoryTableMem + m_directoryTableMemCommitted;
-		if (!MapViewCommit(address, toCommit))
-			m_logger.Error(TC("Failed to commit memory for directory table (Committed: %llu, ToCommit: %llu) (%s)"), m_directoryTableMemCommitted, toCommit, LastErrorToText().data);
-		m_directoryTableMemCommitted += toCommit;
 	}
 
 	void Session::GetSessionInfo(StringBufferBase& out)
@@ -3761,21 +3643,76 @@ namespace uba
 		}
 	}
 
-	bool Session::ExtractSymbolsFromObjectFile(const CloseFileMessage& msg, const tchar* fileName, u64 fileSize)
+	u32 Session::PopTempDirectory(TString& out)
 	{
-		if (!msg.mappingHandle.IsValid())
+		u32 id;
+		bool isNew = false;
+		SCOPED_FUTEX(m_availableTempDirectoriesLock, lock);
+		if (m_availableTempDirectories.empty())
+		{
+			id = m_availableTempDirectoriesMax++;
+			isNew = true;
+		}
+		else
+		{
+			id = m_availableTempDirectories.back();
+			m_availableTempDirectories.pop_back();
+		}
+		lock.Leave();
+
+		StringBuffer<> path(m_tempPath);
+		path.AppendHex(id).EnsureEndsWithSlash();
+		if (isNew)
+			if (!uba::CreateDirectoryW(path.data))
+				m_logger.Error(TC("Failed to create temp directory %s"), path.data);
+		out = path.ToString();
+		return id;
+	}
+
+	void Session::PushTempDirectory(u32 id)
+	{
+		if (id == ~0u)
+			return;
+		ClearTempDirectory(id);
+		SCOPED_FUTEX(m_availableTempDirectoriesLock, lock);
+		m_availableTempDirectories.push_back(id);
+	}
+
+	void Session::ClearTempDirectory(u32 id)
+	{
+		UBA_ASSERT(id != ~0u);
+		StringBuffer<> temp(m_tempPath);
+		temp.AppendHex(id).EnsureEndsWithSlash();
+		DeleteAllFiles(m_logger, temp.data, false);
+	}
+
+	bool Session::ExtractSymbolsFromObjectFile(ProcessImpl& process, const CloseFileMessage& msg, const tchar* fileName, u64 fileSize)
+	{
+		u8* mem = nullptr;
+		
+		auto memClose = MakeGuard([&]() { if (msg.memoryHandle.IsValid()) m_sharedMemory.UnmapView(msg.memoryHandle, mem); });
+
+		FileAccessor objFile(m_logger, fileName);
+
+		if (msg.memoryHandle.IsValid())
+		{
+			if (!fileSize)
+				return true;
+			mem = m_sharedMemory.MapView(msg.memoryHandle, fileName);
+		}
+		else
+		{
+			#if PLATFORM_WINDOWS
 			return m_logger.Error(TC("Can't extract symbols from obj file that is written directly to disk (%s writing %s)"), msg.process.m_startInfo.application, fileName);
-
-		FileMappingHandle objectFileMappingHandle;
-
-		if (!DuplicateFileMapping(m_logger, msg.process.m_nativeProcessHandle, msg.mappingHandle, GetCurrentProcessHandle(), objectFileMappingHandle, FILE_MAP_ALL_ACCESS, false, 0, fileName))
-			return m_logger.Error(TC("Failed to duplicate file mapping handle for %s"), fileName);
-		auto ofmh = MakeGuard([&]() { CloseFileMapping(m_logger, objectFileMappingHandle, fileName); });
-
-		u8* mem = MapViewOfFile(m_logger, objectFileMappingHandle, FILE_MAP_ALL_ACCESS, 0, fileSize);
-		if (!mem)
-			return m_logger.Error(TC("Failed to map view of filehandle for read %s (%s)"), fileName, LastErrorToText().data);
-		auto memClose = MakeGuard([&](){ UnmapViewOfFile(m_logger, mem, fileSize, fileName); });
+			#else
+			if (!objFile.OpenMemoryRead())
+				return false;
+			mem = objFile.GetData();
+			fileSize = objFile.GetSize();
+			if (!fileSize)
+				return true;
+			#endif
+		}
 
 		ObjectFile* objectFile = ObjectFile::Parse(m_logger, ObjectFileParseMode_All, mem, fileSize, fileName);
 		if (!objectFile)
@@ -3791,38 +3728,53 @@ namespace uba
 		#if UBA_DEBUG
 		verbose = true;
 		#endif
-		MemoryBlock memoryBlock(32*1024*1024);
+		MemoryBlock memoryBlock(TC("ExtractSymbols"), 64*1024*1024); // Seen files that are over 32mb when verbose = true
 		if (!objectFile->WriteImportsAndExports(m_logger, memoryBlock, verbose))
 			return false;
 
-		FileMappingHandle symHandle = CreateMemoryMappingW(m_logger, PAGE_READWRITE, memoryBlock.writtenSize, nullptr, TC("SymHandle"));
-		if (!symHandle.IsValid())
-			return false;
-		auto mg = MakeGuard([&]() { CloseFileMapping(m_logger, symHandle, TC("SymHandle")); });
-		u8* mem2 = MapViewOfFile(m_logger, symHandle, FILE_MAP_ALL_ACCESS, 0, memoryBlock.writtenSize);
-		if (!mem2)
-			return false;
-
-		MapMemoryCopy(mem2, memoryBlock.memory, memoryBlock.writtenSize);
-		UnmapViewOfFile(m_logger, mem2, memoryBlock.writtenSize, TC("SymHandle"));
-
+		SharedMemoryHandle symHandle;
 		StringKey symFileKey = CaseInsensitiveFs ? ToStringKeyLower(exportsFile) : ToStringKey(exportsFile);
-		u64 lastWriteTime = GetSystemTimeAsFileTime();
+		u64 lastWriteTime = 0;
 
-		if (!RegisterCreateFileForWrite(symFileKey, exportsFile, false, memoryBlock.writtenSize, lastWriteTime))
-			return false;
+		if (m_allowMemoryMaps)
+		{
+			symHandle = m_sharedMemory.CreateHandle(m_logger, TC("SymHandle"));
+			auto mg = MakeGuard([&]() { m_sharedMemory.CloseHandle(m_logger, symHandle, TC("SymHandle")); });
+			m_sharedMemory.ExtendMemory(symHandle, memoryBlock.writtenSize, TC("SymHandle"), false);
+			u8* mem2 = m_sharedMemory.MapView(symHandle, TC("SymHandle"), SharedMemoryMapType_ReadWrite);
+			if (!mem2)
+				return false;
 
-		mg.Cancel();
+			FileMapping_CopyMem(mem2, memoryBlock.memory, memoryBlock.writtenSize);
+			m_sharedMemory.UnmapView(symHandle, mem2);
+
+			lastWriteTime = GetSystemTimeAsFileTime();
+			if (!RegisterOverlayCreateOrWrite(process.m_shared.overlay, symFileKey, exportsFile, memoryBlock.writtenSize, lastWriteTime, DefaultAttributes()))
+				return false;
+			mg.Cancel();
+		}
+		else
+		{
+			FileAccessor destFile(m_logger, exportsFile.data);
+			if (!destFile.CreateWrite(false, DefaultAttributes(), memoryBlock.writtenSize))
+				return false;
+			if (!destFile.Write(memoryBlock.memory, memoryBlock.writtenSize))
+				return false;
+			if (!destFile.Close(&lastWriteTime))
+				return false;
+			if (!RegisterOverlayCreateOrWrite(process.m_shared.overlay, symFileKey, exportsFile, memoryBlock.writtenSize, lastWriteTime, DefaultAttributes()))
+				return false;
+		}
 
 		auto insres = msg.process.m_shared.writtenFiles.try_emplace(symFileKey);
 		WrittenFile& writtenFile = insres.first->second;
 
-		UBA_ASSERT(writtenFile.owner == nullptr || writtenFile.owner == &msg.process);
+		UBA_ASSERT(!writtenFile.ownerId || writtenFile.ownerId == msg.process.m_id);
 		writtenFile.key = symFileKey;
-		writtenFile.owner = &msg.process;
+		writtenFile.ownerId = msg.process.m_id;
 		writtenFile.attributes = msg.attributes;
-		writtenFile.mappingHandle = symHandle;
-		writtenFile.mappingWritten = memoryBlock.writtenSize;
+		writtenFile.memoryHandle = symHandle;
+		writtenFile.memoryWritten = memoryBlock.writtenSize;
 		writtenFile.lastWriteTime = lastWriteTime;
 		writtenFile.name = exportsFile.data;
 
@@ -3878,6 +3830,59 @@ namespace uba
 		return rootsEntry.roots.NormalizeString<char>(m_logger, (const char*)sourceData, sourceSize, handleString, true, hint);
 	}
 
+#if PLATFORM_LINUX
+	bool Session::TryPatchBinary(StringBufferBase& out, StringView in)
+	{
+		SCOPED_FUTEX(m_patchedBinariesLock, lookupLock);
+		auto insres = m_patchedBinaries.try_emplace(in.ToString());
+		PatchedBinary& binary = insres.first->second;
+		lookupLock.Leave();
+
+		SCOPED_FUTEX(binary.lock, lock);
+
+		if (binary.handled)
+		{
+			lock.Leave();
+			if (binary.key != CasKey())
+				out.Clear().Append(m_sessionDir).Append(TCV("bin/1111/")).Append(CasKeyString(binary.key));
+			return true;
+		}
+		binary.handled = true;
+
+		StringBuffer<> temp;
+		temp.Append(m_sessionDir).Append(TCV("bin/1111/"));
+		if (!m_storage.CreateDirectory(temp.data))
+			return false;
+
+		FileAccessor sourceFile(m_logger, in.CheckTerminated());
+		if (!sourceFile.OpenMemoryRead())
+			return false;
+
+		if (!BinaryRequiresPatching(m_logger, in, sourceFile.GetData(), sourceFile.GetSize()))
+			return true;
+
+		StringBuffer<> stubPath;
+		if (!GetDirectoryOfCurrentModule(m_logger, stubPath))
+			return m_logger.Error(TC("Failed to resolve stub blob directory"));
+		stubPath.EnsureEndsWithSlash().Append(TCV("UbaStaticStub.bin"));
+
+
+		CasKey key = CalculateCasKey(sourceFile.GetData(), sourceFile.GetSize(), false, &m_workManager, in.data);
+		if (key == CasKey())
+			return false;
+
+		temp.Append(CasKeyString(key));
+
+		if (!PatchStaticBinary(m_logger, in, sourceFile.GetData(), sourceFile.GetSize(), temp, stubPath))
+			return m_logger.Error(TC("Failed to produce static-detoured copy of %.*s"), in.count, in.data);
+
+		binary.key = key;
+
+		out.Clear().Append(temp);
+		return true;
+	}
+#endif
+
 	void Session::TraceWrittenFile(u32 processId, const StringView& file, u64 size)
 	{
 		if (!m_traceWrittenFiles)
@@ -3906,28 +3911,41 @@ namespace uba
 		if (crawlerType == DependencyCrawlerType_None)
 			return;
 
-		const tchar* at = TStrchr(startInfo.arguments, '@');
-		if (!at)
-			return;
+		bool isLinkCrawler = crawlerType == DependencyCrawlerType_ClangLinker || crawlerType == DependencyCrawlerType_MsvcLinker;
 
-		auto CreateFileFunc = [this, ph = ProcessHandle(&process), rules = startInfo.rules](TrackWorkScope& tracker, const StringView& fileName, const DependencyCrawler::AccessFileFunc& func)
+		auto CreateFileFunc = [this, ph = ProcessHandle(&process), rules = startInfo.rules, isLinkCrawler](TrackWorkScope& tracker, const StringView& fileName, const DependencyCrawler::AccessFileFunc& func, bool& stopCrawling)
 			{
 				auto& process = *static_cast<ProcessImpl*>(ph.m_process);
-				if (process.IsCancelled())
+				if (process.m_gotExitMessage || process.IsCancelled() || process.HasExited())
+				{
+					stopCrawling = true;
 					return false;
+				}
+
+				StringKey fileNameKey = ToStringKey(fileName);
+
+				if (isLinkCrawler)
+				{
+					SCOPED_FUTEX_READ(process.m_usedFileMappingsLock, lock)
+					if (process.m_usedFileMappings.find(fileNameKey) != process.m_usedFileMappings.end())
+						return false;
+				}
 
 				CreateFileResponse out;
 				{
 					tracker.AddHint(fileName);
 
-					if (!CreateFileForRead(out, tracker, fileName, ToStringKey(fileName), process, *rules))
+					if (!CreateFileForRead(out, tracker, fileName, fileNameKey, process, *rules))
+					{
+						stopCrawling = process.m_gotExitMessage || process.IsCancelled() || process.HasExited();
 						return false;
+					}
 				}
 
 				if (!func)
 					return true;
 
-				if (out.fileName[0] == '^')
+				if (IsMemoryHandle(out.fileName.data))
 				{
 					MappedView view = m_fileMappingBuffer.MapView(out.fileName, out.size, fileName.data);
 					if (view.memory)
@@ -3952,13 +3970,137 @@ namespace uba
 				if (fa.OpenMemoryRead(0, false))
 					return func(fa.GetData(), fa.GetSize());
 				else
-					return m_logger.Warning(TC("Failed to open %s"), out.fileName.data);
+					return m_logger.Warning(TC("Failed to open %s (%s)"), out.fileName.data, LastErrorToText().data);
 			};
 
 		auto DevirtualizePathFunc = [this, rootsHandle = startInfo.rootsHandle](StringBufferBase& inOut) { return DevirtualizePath(inOut, rootsHandle, false); };
 
-		m_dependencyCrawler.Add(at + 1, startInfo.workingDir, CreateFileFunc, DevirtualizePathFunc, startInfo.application, crawlerType, startInfo.rules->index);
+		if (const tchar* at = TStrchr(startInfo.arguments, '@'))
+			m_dependencyCrawler.AddRsp(at + 1, startInfo.workingDir, CreateFileFunc, DevirtualizePathFunc, startInfo.application, crawlerType, startInfo.rules->index);
+		else if (!isLinkCrawler)
+			m_dependencyCrawler.AddCommandLine(startInfo.arguments, startInfo.workingDir, CreateFileFunc, DevirtualizePathFunc, startInfo.application, crawlerType, startInfo.rules->index);
 	}
+
+#if UBA_USE_NATIVE_MAC_SEMAPHORES
+	struct Session::SemaphoreServiceInfo { mach_port_t port = MACH_PORT_NULL; };
+
+	u32 Session::GetSessionId()
+	{
+		return getpid() + (m_sessionId << 20);
+	}
+
+	bool Session::StartSemaphoreService()
+	{
+		static Atomic<u32> id;
+		m_sessionId = id++;
+		mach_port_t port = MACH_PORT_NULL;
+		kern_return_t kr;
+		kr = mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &port);
+		if (kr != KERN_SUCCESS)
+			return m_logger.Error(("mach_port_allocate failed (%u)"), kr);
+
+		// Give ourselves a send right so the child can contact us if needed.
+		// (Optional if you only expect to receive.)
+		kr = mach_port_insert_right(mach_task_self(), port, port, MACH_MSG_TYPE_MAKE_SEND);
+		if (kr != KERN_SUCCESS)
+			return m_logger.Error(("mach_port_insert_right failed (%u)"), kr);
+
+		#pragma clang diagnostic push
+		#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+		StringBuffer<64> service;
+		service.Append("UbaSemaphoreService").AppendValue(GetSessionId());
+		//name_t service = "com.epicgames.uba";
+		kr = bootstrap_register(bootstrap_port, service.data, port);
+		if (kr != KERN_SUCCESS)
+			return m_logger.Error(("bootstrap_register failed trying to create %s (%u)"), service.data, kr);
+		#pragma clang diagnostic pop
+
+		m_semaphoreServiceInfo = new SemaphoreServiceInfo { port };
+		m_semaphoreServiceThread.Start([this]() { ThreadSemaphoreService(); return 0; }, TC("UbaSemSrv"));
+
+		return true;
+	}
+	
+	void Session::StopSemaphoreService()
+	{
+		#pragma clang diagnostic push
+		#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+		mach_port_destroy(mach_task_self(), m_semaphoreServiceInfo->port);
+		#pragma clang diagnostic pop
+
+		delete m_semaphoreServiceInfo;
+		m_semaphoreServiceInfo = nullptr;
+		m_semaphoreServiceThread.Wait();
+	}
+
+	void Session::ThreadSemaphoreService()
+	{
+		typedef struct {
+			mach_msg_header_t header;
+			u32 pid;
+			uint8_t           extra[512];
+		} request_msg_t;
+
+		typedef struct {
+			mach_msg_header_t        header;
+			mach_msg_body_t          body;
+			mach_msg_port_descriptor_t sem_desc[3]; // carries the semaphore right
+		} reply_msg_t;
+
+		kern_return_t kr;
+		mach_port_t port = m_semaphoreServiceInfo->port;
+
+		while (m_semaphoreServiceInfo)
+		{
+			request_msg_t req;
+			memset(&req, 0, sizeof(req));
+			kr = mach_msg(&req.header, MACH_RCV_MSG, 0, sizeof(req), port, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+			if (kr != KERN_SUCCESS)
+				break;
+			UBA_ASSERTF(kr == KERN_SUCCESS, "ERR: %u", kr);
+			
+			reply_msg_t rep;
+			memset(&rep, 0, sizeof(rep));
+			rep.header.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_MOVE_SEND_ONCE, 0) | MACH_MSGH_BITS_COMPLEX;
+			rep.header.msgh_size = sizeof(rep);
+			rep.header.msgh_remote_port = req.header.msgh_remote_port; // destination is child's reply port
+			rep.header.msgh_local_port  = MACH_PORT_NULL;
+			rep.body.msgh_descriptor_count = 3;
+
+			//printf("GOT REQUEST FOR PID %u\n", req.pid);
+
+			SCOPED_FUTEX_READ(m_processesLock, plock);
+			auto findIt = m_processes.find(req.pid);
+			if (findIt == m_processes.end())
+				continue;
+			ProcessImpl& proc = *(ProcessImpl*)findIt->second.m_process;
+
+			auto setSem = [&](int index, SharedEvent& event)
+			{
+				StringBuffer<32> str;
+				event.ToString(str);
+				u64 handle;
+				str.Parse(handle);
+				rep.sem_desc[index].name        = handle;
+				rep.sem_desc[index].disposition = MACH_MSG_TYPE_COPY_SEND;
+				rep.sem_desc[index].type        = MACH_MSG_PORT_DESCRIPTOR;
+			};
+			setSem(0, proc.m_cancelEvent);
+			setSem(1, proc.m_writeEvent);
+			setSem(2, proc.m_readEvent);
+
+			//printf("SENDING HANDLES FOR PID %u\n", req.pid);
+
+			kr = mach_msg(&rep.header, MACH_SEND_MSG, rep.header.msgh_size, 0, MACH_PORT_NULL, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+			if (kr != KERN_SUCCESS)
+				break;
+			UBA_ASSERTF(kr == KERN_SUCCESS, "ERR: %u", kr);
+		}
+		//printf("EXITED SEMA SERVICE\n");
+	}
+#endif
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void GenerateNameForProcess(StringBufferBase& out, const tchar* arguments, u32 counterSuffix)
 	{
@@ -3973,7 +4115,7 @@ namespace uba
 				continue;
 			}
 			temp.Clear();
-			temp.Append(start, u64(it - start));
+			temp.Append(start, Min(256ull, u64(it - start)));
 			if (!temp.Contains(TC(".rsp")) && !temp.Contains(TC(".bat")))
 			{
 				if (*it == 0)
@@ -3991,8 +4133,12 @@ namespace uba
 		if (out.IsEmpty())
 			out.Append(TCV("NoGoodName"));
 
-		if (counterSuffix)
-			out.Appendf(TC("_%03u"), counterSuffix);
+		if (!counterSuffix)
+			return;
+			
+		if (out.Contains('\"'))	// TODO: Should handle this properly: /home/honk/git/chromium/src/.ubaclientAgent0/sessions/260420_000243/log/liballoc_error_handler_impl.a.rsp/"_4322.log
+			out.Clear();
+		out.Appendf(TC("_%03u"), counterSuffix);
 	}
 
 	bool GetZone(StringBufferBase& outZone)
@@ -4016,4 +4162,6 @@ namespace uba
 
 		return false;
 	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

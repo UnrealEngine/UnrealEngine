@@ -15,7 +15,7 @@ bool UDataLinkJsonStructSimpleMapping::Apply(const TSharedRef<FJsonObject>& InSo
 		const UE::DataLink::FPropertyView TargetPropertyView = UE::DataLink::ResolvePropertyView(InTargetStructView, FieldMapping.Value.ToString(), &ErrorMessage);
 		if (!TargetPropertyView.Property)
 		{
-			UE_LOG(LogDataLinkJson, Error, TEXT("Field '%s' not found. %s")
+			UE_LOGF(LogDataLinkJson, Error, "Field '%ls' not found. %ls"
 				, *FieldMapping.Value.ToString()
 				, *ErrorMessage);
 			continue;
@@ -24,14 +24,14 @@ bool UDataLinkJsonStructSimpleMapping::Apply(const TSharedRef<FJsonObject>& InSo
 		const TSharedPtr<FJsonValue> JsonValue = UE::DataLinkJson::FindJsonValue(InSourceJson, FieldMapping.Key);
 		if (!JsonValue.IsValid())
 		{
-			UE_LOG(LogDataLinkJson, Error, TEXT("Field '%s' not found in json")
+			UE_LOGF(LogDataLinkJson, Error, "Field '%ls' not found in json"
 				, *FieldMapping.Key);
 			continue;
 		}
 
 		if (!FJsonObjectConverter::JsonValueToUProperty(JsonValue, TargetPropertyView.Property, TargetPropertyView.Memory))
 		{
-			UE_LOG(LogDataLinkJson, Error, TEXT("Could not copy Json Value with key '%s' to property '%s' in struct '%s'")
+			UE_LOGF(LogDataLinkJson, Error, "Could not copy Json Value with key '%ls' to property '%ls' in struct '%ls'"
 				, *FieldMapping.Key
 				, *TargetPropertyView.Property->GetName()
 				, *GetNameSafe(InTargetStructView.GetScriptStruct()));

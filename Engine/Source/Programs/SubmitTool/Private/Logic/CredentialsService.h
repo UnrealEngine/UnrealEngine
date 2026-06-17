@@ -2,52 +2,78 @@
 
 #pragma once
 #include "Misc/AES.h"
+#include "IHttpRouter.h"
+#include "HttpServerRequest.h"
 #include "Parameters/SubmitToolParameters.h"
 #include "Tasks/Task.h"
-#include "Services/Interfaces/ISubmitToolService.h"
+#include "Logic/Services/Interfaces/ICredentialsService.h"
+#include "Models/JiraToken.h"
 
 class FProcessWrapper;
 
-class FCredentialsService : public ISubmitToolService
+class FHttpServerListener
 {
 public:
-	FCredentialsService(const FOAuthTokenParams& InOAuthParameters);
+	FHttpServerListener(const FString& InURI, const EHttpServerRequestVerbs& InVerb, uint32 InPort, FHttpRequestHandler InCallback) : URI(InURI), Verb(InVerb), Port(InPort), Callback(InCallback)
+	{}
+	~FHttpServerListener()
+	{
+		StopListening();
+	}
+
+	bool StartListening();
+	void StopListening();
+
+	bool IsListening() const
+	{
+		return HttpRouter.IsValid();
+	}
+
+private:
+	TSharedPtr<IHttpRouter> HttpRouter = nullptr;
+	FHttpRouteHandle RouteHandle = nullptr;
+	FString URI;
+	EHttpServerRequestVerbs Verb;
+	uint32 Port;
+	FHttpRequestHandler Callback;
+};
+
+class FCredentialsService : public ICredentialsService
+{
+public:
+	FCredentialsService(const FSubmitToolParameters& InParameters);
 	virtual ~FCredentialsService();
 
-	bool HasCredentials() const
+	virtual bool HasJiraCredentials() const override
 	{
-		return !LoginString.IsEmpty();
+		return Parameters.JiraParameters.OAuthClientId.IsEmpty() ? !LoginString.IsEmpty() : JiraOAuthToken != nullptr;
 	}
 
-	bool AreCredentialsValid() const
+	virtual void InvalidateCredentials() override
 	{
-		return bValidatedCredentials;
+		LoginString.Empty();
+		JiraOAuthToken = nullptr;
 	}
 
-	void SetCredentialsValid(bool bValid)
-	{
-		bValidatedCredentials = bValid;
-	}
-
-	const FString& GetEncodedLoginString() const
+	virtual const FString& GetEncodedLoginString() const override
 	{
 		return LoginString;
 	}
 
-	FString GetUsername() const;
-	void SetLogin(const FString& InUsername, const FString& InPassword);
+	virtual FString GetUsername() const override;
+	virtual void SetLogin(const FString& InUsername, const FString& InPassword) override;
 
-	bool IsOIDCTokenEnabled()
+	virtual bool IsOIDCTokenEnabled() override
 	{
-		return !Parameters.OAuthTokenTool.IsEmpty();
+		return !Parameters.OAuthParameters.OAuthTokenTool.IsEmpty();
 	}
 
-	bool IsTokenReady() const
+	virtual bool IsTokenReady() const override
 	{
 		return !OIDCToken.IsEmpty();
 	}
 
-	const FString& GetToken() const
+	virtual const FString& GetToken() const override
 	{
 		return OIDCToken;
 	}
@@ -62,14 +88,21 @@ public:
 		return Key;
 	}
 
-	UE::Tasks::TTask<void> QueueWorkForToken(TFunction<void(const FString&)> InFunction)
+	virtual UE::Tasks::TTask<void> QueueWorkForToken(TFunction<void(const FString&)> InFunction) override;
+
+	virtual void SetJiraToken(FJiraToken&& InJiraToken) override
 	{
-		return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InFunction]() {
-			InFunction(OIDCToken);
-			}, GetOIDCTask);
+		JiraOAuthToken = MakeUnique<FJiraToken>(MoveTemp(InJiraToken));
+		SaveCredentials();
+	}
+
+	virtual const TUniquePtr<FJiraToken>& GetJiraToken() const override
+	{
+		return JiraOAuthToken;
 	}
 
 private:
+	TUniquePtr<FJiraToken> JiraOAuthToken;
 	static TUniquePtr<FAES::FAESKey> Key;
 	static void LoadKey();
 	static void GenerateKey();
@@ -79,7 +112,7 @@ private:
 	TUniquePtr<FProcessWrapper> OIDCProcess;
 	FString OIDCToken;
 	FDateTime TokenExpiration;
-	const FOAuthTokenParams Parameters;
+	const FSubmitToolParameters Parameters;
 
 	void GetOIDCToken();
 	bool ParseOIDCTokenData(const FString& InToken);

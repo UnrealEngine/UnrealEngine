@@ -31,7 +31,7 @@ namespace UE::UAF
 
 	FString FEvaluationProgram::ToString() const
 	{
-		FStringBuilderBase Result;
+		TStringBuilder<0> Result;
 
 		FString PropertyValue;
 		for (const TSharedPtr<FAnimNextEvaluationTask>& Task : Tasks)
@@ -65,6 +65,6 @@ namespace UE::UAF
 			}
 		}
 
-		return Result.ToString();
+		return FString(Result);
 	}
 }

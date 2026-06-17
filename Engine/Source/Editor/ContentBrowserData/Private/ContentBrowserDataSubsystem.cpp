@@ -55,7 +55,7 @@ namespace ContentBrowserDataSubsystem
 				const FString& VirtualPath = Args[0];
 				FNameBuilder ConvertedPath;
 				EContentBrowserPathType PathType = IContentBrowserDataModule::Get().GetSubsystem()->TryConvertVirtualPath(VirtualPath, ConvertedPath);
-				UE_LOG(LogContentBrowserDataSubsystem, Log, TEXT("InputVirtualPath: %s, ConvertedPath: %s, ConvertedPathType: %s"), *VirtualPath, *ConvertedPath, *UEnum::GetValueAsString(PathType));
+				UE_LOGF(LogContentBrowserDataSubsystem, Log, "InputVirtualPath: %ls, ConvertedPath: %ls, ConvertedPathType: %ls", *VirtualPath, *ConvertedPath, *UEnum::GetValueAsString(PathType));
 			}
 		}
 	));
@@ -70,7 +70,7 @@ namespace ContentBrowserDataSubsystem
 				const FString& InternalPath = Args[0];
 				FNameBuilder ConvertedPath;
 				IContentBrowserDataModule::Get().GetSubsystem()->ConvertInternalPathToVirtual(InternalPath, ConvertedPath);
-				UE_LOG(LogContentBrowserDataSubsystem, Log, TEXT("InputInternalPath: %s, ConvertedVirtualPath: %s"), *InternalPath, *ConvertedPath);
+				UE_LOGF(LogContentBrowserDataSubsystem, Log, "InputInternalPath: %ls, ConvertedVirtualPath: %ls", *InternalPath, *ConvertedPath);
 			}
 		}
 	));
@@ -877,7 +877,7 @@ void UContentBrowserDataSubsystem::Tick(const float InDeltaTime)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UContentBrowserDataSubsystem_Tick);
 
-	if (GIsSavingPackage || IsGarbageCollecting() || FUObjectThreadContext::Get().IsRoutingPostLoad)
+	if (UE::IsSavingPackage() || IsGarbageCollecting() || FUObjectThreadContext::Get().IsRoutingPostLoad)
 	{
 		// Not to safe to Tick right now, as the below code may try and find objects
 		return;
@@ -1078,21 +1078,7 @@ void UContentBrowserDataSubsystem::ConvertInternalPathToVirtual(const FStringVie
 		{
 			if (UsePluginVersePath(Plugin.ToSharedRef()))
 			{
-			#if 0
-				// @fixme The semantically correct thing to do would be this:
 				OutPath.Append(FPathViews::GetPath(UE::String::RemoveFromEnd(FStringView(Plugin->GetVersePath()), TEXTVIEW("/"))));
-			#else
-				// However we have an issue with multi-plugin projects to solve first
-				// The root module/plugin uses the project Verse path
-				// Non-root modules are "faking" their Verse path this way: /owner@domain.com/project/module
-				// It's semantically invalid in Verse because that module isn't actually a sub-module of the root module
-				// This creates problems in the content browser: the root plugin being an actual folder, the virtual path 
-				// of other plugins cannot be start with it (i.e. we can't mix real folder hierarchies with virtual path hierarchies)
-				// Another reason to fix this is to support "namespaces" in a project Verse paths such as: 
-				// /owner@domain/purely/organizational/structure/project
-				OutPath.AppendChar(TCHAR('/'));
-				OutPath.Append(FPathViews::GetMountPointNameFromPath(FStringView(Plugin->GetVersePath())));
-			#endif
 				OutPath.Append(InPath.GetData(), InPath.Len());
 				return;
 			}

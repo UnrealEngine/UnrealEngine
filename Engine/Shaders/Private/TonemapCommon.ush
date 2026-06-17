@@ -19,6 +19,10 @@
 	#include "ACES/ACES_v1.3.ush"
 #endif
 
+/** Values of output device (matching C++'s ETonemappingMethod) */
+#define TONEMAPPING_METHOD_Filmic 0
+#define TONEMAPPING_METHOD_ACES 1
+
 /** Values of output device (matching C++'s EDisplayOutputFormat) */
 #define TONEMAPPER_OUTPUT_sRGB 0
 #define TONEMAPPER_OUTPUT_Rec709 1
@@ -64,6 +68,7 @@ half3 TonemapAndGammaCorrect(half3 LinearColor)
 	return GammaColor;
 }
 
+uint TonemappingMethod;
 
 /*
 ============================================
@@ -316,10 +321,6 @@ static const int UE_ACES_SURROUND = 0;      // 0: dark ( NOTE: this is the only 
 static const bool UE_ACES_STRETCH_BLACK = true; // stretch black luminance to a PQ code value of 0
 static const bool UE_ACES_D60_SIM = false;
 static const bool UE_ACES_LEGAL_RANGE = false;
-// Scale white is usually only enabled when using a limiting white different from the encoding white
-static const bool UE_ACES_SCALE_WHITE = false;
-
-static const float UE_SCRGB_WHITE_NITS = 80.0; // ScRGB D65 white luminance (cd/m^2)
 
 #if USE_ACES_2
 float3 ACESOutputTransform(
@@ -329,19 +330,18 @@ float3 ACESOutputTransform(
 	Texture2D<float> ReachTable,
 	Texture2D<float> GamutTable,
 	Texture2D<float> GammaTable,
-	const bool bApplyWhiteLimiting = true
+	bool bScaleWhite,
+	float3x3 LIMIT_RGB_TO_XYZ,
+	float3x3 LIMIT_XYZ_TO_RGB,
+	FColorSpace EncodingColorSpace
 )
 {
-	// TODO: The display limiting color space should be user-exposed as part of display characterization.
-	const FColorSpace LimitingColorSpace = GetColorSpace(TONEMAPPER_GAMUT_ACEScg_D60);
-	const FColorSpace EncodingColorSpace = GetColorSpace(TONEMAPPER_GAMUT_ACEScg_D60);
-
 	float3 Aces = mul( WCS_2_AP0, SceneReferredLinearColor );
-	
+
 	ODTParams PARAMS = init_ODTParams(
 		PeakLuminance,
-		LimitingColorSpace.RGBtoXYZ,
-		LimitingColorSpace.XYZtoRGB,
+		LIMIT_RGB_TO_XYZ,
+		LIMIT_XYZ_TO_RGB,
 		EncodingColorSpace.RGBtoXYZ,
 		EncodingColorSpace.XYZtoRGB,
 		ReachTable,
@@ -349,36 +349,39 @@ float3 ACESOutputTransform(
 		GammaTable
 	);
 
-	float3 ColorXYZ = outputTransform_fwd(Aces, PeakLuminance, PARAMS);
+	float3 ColorXYZ = outputTransform_fwd(Aces, PARAMS);
 
-	if(bApplyWhiteLimiting)
+	// Clamp to peak luminance
+	ColorXYZ = clamp_zero_to_peakLuminance(ColorXYZ, PARAMS);
+
+	if (bScaleWhite)
 	{
-		ColorXYZ = white_limiting(ColorXYZ, PARAMS, UE_ACES_SCALE_WHITE);
+		ColorXYZ = apply_white_scale(ColorXYZ, PARAMS, false);
 	}
 
 	// Scale by reference luminance to return values in nits, matching our 1.3 transform
-	return mul(XYZ_2_AP1_MAT, ColorXYZ) * referenceLuminance;
+	return mul(EncodingColorSpace.XYZtoRGB, ColorXYZ) * referenceLuminance;
 }
 
 float3 ACESInvOutputTransform(
-	float3 ColorAP1_Nits,
+	float3 EncodingNits,
 	const float3x3 AP0_2_WCS,
 	float PeakLuminance,
 	Texture2D<float> ReachTable,
 	Texture2D<float> GamutTable,
 	Texture2D<float> GammaTable,
-	const bool bApplyWhiteLimiting = true
+	const bool bScaleWhite,
+	float3x3 LIMIT_RGB_TO_XYZ,
+	float3x3 LIMIT_XYZ_TO_RGB,
+	FColorSpace EncodingColorSpace
 )
 {
-	float3 ColorXYZ = mul(AP1_2_XYZ_MAT, ColorAP1_Nits / referenceLuminance);
+	float3 ColorXYZ = mul(EncodingColorSpace.RGBtoXYZ, EncodingNits / referenceLuminance);
 
-	const FColorSpace LimitingColorSpace = GetColorSpace(TONEMAPPER_GAMUT_ACEScg_D60);
-	const FColorSpace EncodingColorSpace = GetColorSpace(TONEMAPPER_GAMUT_ACEScg_D60);
-	
 	ODTParams PARAMS = init_ODTParams(
 		PeakLuminance,
-		LimitingColorSpace.RGBtoXYZ,
-		LimitingColorSpace.XYZtoRGB,
+		LIMIT_RGB_TO_XYZ,
+		LIMIT_XYZ_TO_RGB,
 		EncodingColorSpace.RGBtoXYZ,
 		EncodingColorSpace.XYZtoRGB,
 		ReachTable,
@@ -386,12 +389,15 @@ float3 ACESInvOutputTransform(
 		GammaTable
 	);
 
-	if(bApplyWhiteLimiting)
+	if (bScaleWhite)
 	{
-		ColorXYZ = white_limiting(ColorXYZ, PARAMS, UE_ACES_SCALE_WHITE, true);
+		ColorXYZ = apply_white_scale(ColorXYZ, PARAMS, true);
 	}
 
-    float3 Aces = outputTransform_inv(ColorXYZ, PeakLuminance, PARAMS);
+	// Clamp to peak luminance
+	ColorXYZ = clamp_zero_to_peakLuminance(ColorXYZ, PARAMS);
+
+	float3 Aces = outputTransform_inv(ColorXYZ, PARAMS);
 
 	return mul(AP0_2_WCS, Aces);
 }
@@ -472,7 +478,7 @@ static const float3x3 GamutMappingIdentityMatrix = { 1.0, 0.0, 0.0, 0.0, 1.0, 0.
 //
 // Gamut conversion matrices
 //
-float3x3 OuputGamutMappingMatrix( uint OutputGamut )
+float3x3 OutputGamutMappingMatrix( uint OutputGamut )
 {
 	// Gamut mapping matrices used later
 	const float3x3 AP1_2_sRGB    = mul( XYZ_2_sRGB_MAT, mul( D60_2_D65_CAT, AP1_2_XYZ_MAT ) );
@@ -499,7 +505,7 @@ float3x3 OuputGamutMappingMatrix( uint OutputGamut )
 	return GamutMappingMatrix; 
 }
 
-float3x3 OuputInverseGamutMappingMatrix( uint OutputGamut )
+float3x3 OutputInverseGamutMappingMatrix( uint OutputGamut )
 {
 	// Gamut mapping matrices used later
 	const float3x3 sRGB_2_AP1    = mul( XYZ_2_AP1_MAT, mul( D65_2_D60_CAT, sRGB_2_XYZ_MAT ) );

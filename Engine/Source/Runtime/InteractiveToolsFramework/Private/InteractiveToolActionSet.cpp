@@ -8,7 +8,8 @@
 void FInteractiveToolActionSet::RegisterAction(UInteractiveTool* Tool, int32 ActionID,
 	const FString& ActionName, const FText& ShortUIName, const FText& DescriptionText,
 	EModifierKey::Type Modifiers, const FKey& ShortcutKey,
-	TFunction<void()> ActionFunction )
+	TFunction<void()> ActionFunction,
+	EToolActionKeyRepeatMode KeyRepeatMode )
 {
 	checkf(FindActionByID(ActionID) == nullptr, TEXT("InteractiveToolActionSet::RegisterAction: Action ID is already registered!"));
 
@@ -20,6 +21,7 @@ void FInteractiveToolActionSet::RegisterAction(UInteractiveTool* Tool, int32 Act
 	NewAction.Description = DescriptionText;
 	NewAction.DefaultModifiers = Modifiers;
 	NewAction.DefaultKey = ShortcutKey;
+	NewAction.KeyRepeatMode = KeyRepeatMode;
 	NewAction.OnAction = ActionFunction;
 
 	Actions.Add(NewAction);

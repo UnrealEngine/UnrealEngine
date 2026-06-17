@@ -27,9 +27,6 @@
 bool bCanEditGeometryCollection = true;
 FAutoConsoleVariableRef CVarGeometryCollectionIsEditable(TEXT("p.Chaos.GC.IsEditable"), bCanEditGeometryCollection, TEXT("Whether to allow edits of the geometry collection"));
 
-bool bGeometryCollectionOpenEditorAskForDataflow = true;
-FAutoConsoleVariableRef CVarGeometryCollectionOpenEditorAskForDataflow(TEXT("p.Chaos.GC.OpenEditorAskForDataflow"), bGeometryCollectionOpenEditorAskForDataflow, TEXT("Whether to ask to create add a Dataflow graph when opening a Geometry Collection asset editor"));
-
 namespace UE::GeometryCollection
 {
 	struct FColorScheme
@@ -57,7 +54,10 @@ FLinearColor UAssetDefinition_GeometryCollection::GetAssetColor() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_GeometryCollection::GetAssetCategories() const
 {
-	static const auto Categories = { EAssetCategoryPaths::Physics };
+	static const TArray<FAssetCategoryPath> Categories = 
+		{
+			FAssetCategoryPath(EAssetCategoryPaths::Physics, LOCTEXT("GeometryCollection_SubMenu", "Geometry Collection"), ECategoryMenuType::Section)
+		};
 	return Categories;
 }
 
@@ -87,17 +87,6 @@ EAssetCommandResult UAssetDefinition_GeometryCollection::OpenAssets(const FAsset
 		// Validate the asset
 		if (UGeometryCollection* const GeometryCollection = Cast<UGeometryCollection>(GeometryCollectionObjects[0]))
 		{
-			if (bGeometryCollectionOpenEditorAskForDataflow)
-			{
-				if (!FDataflowEditorToolkit::HasDataflowAsset(GeometryCollection))
-				{
-					if (UDataflow* const NewDataflowAsset = Cast<UDataflow>(UE::DataflowAssetDefinitionHelpers::NewOrOpenDataflowAsset(GeometryCollection)))
-					{
-						GeometryCollection->DataflowInstance.SetDataflowAsset(NewDataflowAsset);
-					}
-				}
-			}
-
 			if (FDataflowEditorToolkit::HasDataflowAsset(GeometryCollection))
 			{
 				UAssetEditorSubsystem* const AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
@@ -215,9 +204,10 @@ namespace MenuExtension_GeometryCollection
 
 	}
 
-	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, [] {
-		UToolMenus::RegisterStartupCallback(
-			FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
+	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []()
+		{
+			UToolMenus::RegisterStartupCallback(
+				FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
 				{
 					FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
 					UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(UGeometryCollection::StaticClass());
@@ -229,7 +219,7 @@ namespace MenuExtension_GeometryCollection
 
 						FToolUIAction UIAction;
 						UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteExportToSkeletalMesh);
-						Section.AddMenuEntry("ControlRigPose_SelectControls", Label, ToolTip, Icon, UIAction);
+						Section.AddMenuEntry("GeometryCollection_ConvertToSkeletalMesh", Label, ToolTip, Icon, UIAction);
 					}
 				}));
 		});

@@ -149,12 +149,12 @@ namespace AvidDNx
 
 	void DNxUncompressedErrorHandler(const char* Message, void* /*UserData*/)
 	{
-		UE_LOG(LogAvidDNxMedia, Error, TEXT("DNxUncompressed Error: %S"), Message);
+		UE_LOGF(LogAvidDNxMedia, Error, "DNxUncompressed Error: %s", Message);
 	}
 
 	void MXFerrorHandler(const char* Message, void* /*UserData*/)
 	{
-		UE_LOG(LogAvidDNxMedia, Error, TEXT("Error initializing DNX MXF SDK: %S"), Message);
+		UE_LOGF(LogAvidDNxMedia, Error, "Error initializing DNX MXF SDK: %s", Message);
 	}
 }
 
@@ -184,7 +184,7 @@ bool FAvidDNxEncoder::Initialize()
 	{
 		char ErrorMessage[256];
 		DNX_GetErrorString(InitResult, &ErrorMessage[0]);
-		UE_LOG(LogAvidDNxMedia, Error, TEXT("Error initializing DNX SDK: %S"), ErrorMessage);
+		UE_LOGF(LogAvidDNxMedia, Error, "Error initializing DNX SDK: %s", ErrorMessage);
 		return false;
 	}
 
@@ -199,14 +199,14 @@ bool FAvidDNxEncoder::Initialize()
 	}
 	if (!bSuccess)
 	{
-		UE_LOG(LogAvidDNxMedia, Error, TEXT("Failed to initialize Encoder. Compressed: %d"), Options.bCompress);
+		UE_LOGF(LogAvidDNxMedia, Error, "Failed to initialize Encoder. Compressed: %d", Options.bCompress);
 		return false;
 	}
 
 	bSuccess = InitializeMXFWriter();
 	if (!bSuccess)
 	{
-		UE_LOG(LogAvidDNxMedia, Error, TEXT("Failed to initialize output file. File Path: %s"), *Options.OutputFilename);
+		UE_LOGF(LogAvidDNxMedia, Error, "Failed to initialize output file. File Path: %ls", *Options.OutputFilename);
 		return false;
 	}
 
@@ -288,7 +288,7 @@ bool FAvidDNxEncoder::InitializeCompressedEncoder()
 	{
 		char ErrorMessage[256];
 		DNX_GetErrorString(CreateResult, &ErrorMessage[0]);
-		UE_LOG(LogAvidDNxMedia, Error, TEXT("Error initializing DNX Encoder: %S"), ErrorMessage);
+		UE_LOGF(LogAvidDNxMedia, Error, "Error initializing DNX Encoder: %s", ErrorMessage);
 		return false;
 	}
 
@@ -308,7 +308,7 @@ bool FAvidDNxEncoder::InitializeUncompressedEncoder()
 
 	if (DNX_UNCOMPRESSED_ERR_SUCCESS != DNXUncompressed_CreateEncoder(&UncompressedOptions, &DNxUncEncoder))
 	{
-		UE_LOG(LogAvidDNxMedia, Error, TEXT("Failed to initialize Uncompressed Encoder."));
+		UE_LOGF(LogAvidDNxMedia, Error, "Failed to initialize Uncompressed Encoder.");
 		return false;
 	}
 
@@ -374,7 +374,7 @@ bool FAvidDNxEncoder::InitializeMXFWriter()
 
 	if (DNXMXF_CreateWriter(&MXFoptions, &MXFwriterParams, &MXFwriter) != DNXMXF_SUCCESS)
 	{
-		UE_LOG(LogAvidDNxMedia, Error, TEXT("Could not create MXF writer"));
+		UE_LOGF(LogAvidDNxMedia, Error, "Could not create MXF writer");
 		return false;
 	}
 
@@ -404,7 +404,7 @@ bool FAvidDNxEncoder::WriteFrame_Avid(const void* InSubSampledBuffer, const int3
 			DNX_GetErrorString(EncodeStatus, ErrorString);
 			// FVideoFrameData* FramePayload = InFrame.GetPayload<FVideoFrameData>();
 			// int32 FrameNumberDisplay = FramePayload->Metrics.FrameNumber;
-			UE_LOG(LogAvidDNxMedia, Error, TEXT("Unable to encode Frame: %S"), ErrorString);
+			UE_LOGF(LogAvidDNxMedia, Error, "Unable to encode Frame: %s", ErrorString);
 		}
 
 		bEncodingSuccessful = EncodeStatus == DNX_NO_ERROR;
@@ -437,7 +437,7 @@ bool FAvidDNxEncoder::WriteFrame_Avid(const void* InSubSampledBuffer, const int3
 	const double TotalDeltaTimeMs = (WriteEndTimeSeconds - WriteStartTimeSeconds) * 1000.0;
 
 	// FVideoFrameData* FramePayload = InFrame.GetPayload<FVideoFrameData>();
-	// UE_LOG(LogAvidDNxMedia, Verbose, TEXT("Processing Frame:%dx%d Frame:%d Conversion:%fms Codec:%fms Total:%fms"),
+	// UE_LOGF(LogAvidDNxMedia, Verbose, "Processing Frame:%dx%d Frame:%d Conversion:%fms Codec:%fms Total:%fms",
 	// 	InFrame.BufferSize.X,
 	// 	InFrame.BufferSize.Y,
 	// 	FramePayload->Metrics.FrameNumber,
@@ -569,7 +569,7 @@ void FAvidDNxEncoder::Finalize()
 	{
 		if (DNXMXF_FinishWrite(MXFwriter) != DNXMXF_SUCCESS)
 		{
-			UE_LOG(LogAvidDNxMedia, Error, TEXT("Could not finish writing to MXF"));
+			UE_LOGF(LogAvidDNxMedia, Error, "Could not finish writing to MXF");
 		}
 		DNXMXF_DestroyWriter(MXFwriter);
 	}

@@ -98,9 +98,6 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 
 	RebuildTemplateMapData();
 
-	// Display warnings to the user about disk space issues
-	ValidateFreeDiskSpace();
-
 	// Build databases used by source code navigation
 	FSourceCodeNavigation::Initialize();
 
@@ -232,11 +229,23 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 		ECookInitializationFlags BaseCookingFlags = ECookInitializationFlags::AutoTick | ECookInitializationFlags::AsyncSave;
 		BaseCookingFlags |= CookerSettings->bEnableBuildDDCInBackground ? ECookInitializationFlags::BuildDDCInBackground : ECookInitializationFlags::None;
 
+		bool bLegacyIterative = false;
+		GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterative"), bLegacyIterative, GEditorIni);
+
 		if (CookerSettings->bIterativeCookingForLaunchOn)
 		{
+			// Despite the name, the LegacyIterative cook flag does not cause CookSettings.LegacyIterative, aka
+			// bLegacyBuildDependencies. It triggers the same code as the "-iterate" commandline, which causes incremental
+			// cooks when LegacyIterative=false, and causes the cook to cook iteratively using the legacy method when
+			// LegacyIterative=true.
 			BaseCookingFlags |= ECookInitializationFlags::LegacyIterative;
-			BaseCookingFlags |= CookerSettings->bIgnoreIniSettingsOutOfDateForIteration ? ECookInitializationFlags::IgnoreIniSettingsOutOfDate : ECookInitializationFlags::None;
-			BaseCookingFlags |= CookerSettings->bIgnoreScriptPackagesOutOfDateForIteration ? ECookInitializationFlags::IgnoreScriptPackagesOutOfDate : ECookInitializationFlags::None;
+			if (bLegacyIterative)
+			{
+				BaseCookingFlags |= CookerSettings->bIgnoreIniSettingsOutOfDateForIteration
+					? ECookInitializationFlags::IgnoreIniSettingsOutOfDate : ECookInitializationFlags::None;
+				BaseCookingFlags |= CookerSettings->bIgnoreScriptPackagesOutOfDateForIteration
+					? ECookInitializationFlags::IgnoreScriptPackagesOutOfDate : ECookInitializationFlags::None;
+			}
 		}
 		
 		if (CookerSettings->bEnableCookOnTheSide)
@@ -626,9 +635,6 @@ void UUnrealEdEngine::AttemptModifiedPackageNotification()
 	FMessageLog EditorLog("EditorErrors");
 	if (PackagesDirtiedThisTick.Num() > 0 && !bIsCooking)
 	{
-		// Force source control state to be updated
-		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
-
 		FString PackageName;
 		TArray<FString> Files;
 		TArray<TWeakObjectPtr<UPackage>> Packages;
@@ -649,9 +655,11 @@ void UUnrealEdEngine::AttemptModifiedPackageNotification()
 			}
 		}
 
-		if (Files.Num() > 0)
+		const bool bIsCheckoutPromptEnabled = GetDefault<UEditorLoadingSavingSettings>()->bPromptForCheckoutOnAssetModification;
+		if (bIsCheckoutPromptEnabled && Files.Num() > 0)
 		{
-			SourceControlProvider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), SourceControlHelpers::AbsoluteFilenames(Files), EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateUObject(this, &UUnrealEdEngine::OnSourceControlStateUpdated, Packages));
+			// Force source control state to be updated
+			ISourceControlModule::Get().GetProvider().Execute(ISourceControlOperation::Create<FUpdateStatus>(), SourceControlHelpers::AbsoluteFilenames(Files), EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateUObject(this, &UUnrealEdEngine::OnSourceControlStateUpdated, Packages));
 		}
 	}
 	
@@ -1059,7 +1067,7 @@ void UUnrealEdEngine::AppendTemplateMaps(const TArray<FTemplateMapInfo>& InTempl
 		}
 		else
 		{
-			UE_LOG(LogUnrealEdEngine, Warning, TEXT("Attempted to register an already registered template map ('%s'). Skipping registration."), *TemplateMapInfo.Map.ToString());
+			UE_LOGF(LogUnrealEdEngine, Warning, "Attempted to register an already registered template map ('%ls'). Skipping registration.", *TemplateMapInfo.Map.ToString());
 		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
@@ -1421,7 +1429,7 @@ void UUnrealEdEngine::FixAnyInvertedBrushes(UWorld* World)
 	{
 		for (ABrush* Brush : Brushes)
 		{
-			UE_LOG(LogUnrealEdEngine, Warning, TEXT("Brush '%s' appears to be inside out - fixing."), *Brush->GetName());
+			UE_LOGF(LogUnrealEdEngine, Warning, "Brush '%ls' appears to be inside out - fixing.", *Brush->GetName());
 
 			// Invert the polys of the brush
 			for (FPoly& Poly : Brush->GetBrushComponent()->Brush->Polys->Element)
@@ -1563,41 +1571,3 @@ void UUnrealEdEngine::OnContentPathDismounted(const FString& AssetPath, const FS
 	MountPointCheckedForWritePermission.Remove(*AssetPath);
 }
 
-bool IsBelowFreeDiskSpaceLimit(const TCHAR* TestDir, FText& OutAppendMessage, const FText& LocationDescriptor, const uint64 MinMB = 5120)
-{
-	uint64 TotalDiskSpace = 0;
-	uint64 FreeDiskSpace = 0;
-
-	if (FPlatformMisc::GetDiskTotalAndFreeSpace(TestDir, TotalDiskSpace, FreeDiskSpace))
-	{
-		const uint64 HardDriveFreeMB = FreeDiskSpace / (1024 * 1024);
-		if (HardDriveFreeMB < MinMB)
-		{
-			static const FText AppendWarning = NSLOCTEXT("DriveSpaceDialog", "LowHardDriveSpaceFormatMsg", "{0}\n\n{1}\n\t\t{2}\n\t\tRecommended: {4} MB\n\t\tFree: {3} MB");
-
-			OutAppendMessage = FText::Format(AppendWarning, OutAppendMessage, LocationDescriptor, FText::FromString(FPaths::ConvertRelativePathToFull(TestDir)), HardDriveFreeMB, MinMB);
-
-			return true;
-		}
-	}
-	return false;
-}
-
-void UUnrealEdEngine::ValidateFreeDiskSpace() const
-{
-	FText Message = NSLOCTEXT("DriveSpaceDialog", "LowHardDriveSpaceMsgHeader", "The following locations have limited free space. To avoid potential problems, please consider freeing up at least the amounts recommended below.");
-	
-	bool bShowWarning = false;
-	bShowWarning |= IsBelowFreeDiskSpaceLimit(FPlatformProcess::BaseDir(), Message, NSLOCTEXT("DriveSpaceDialog", "BaseDirDescriptor", "The base engine directory:"));
-	bShowWarning |= IsBelowFreeDiskSpaceLimit(FPlatformMisc::ProjectDir(), Message, NSLOCTEXT("DriveSpaceDialog", "ProjectDirDescriptor", "The project directory:"));
-	bShowWarning |= IsBelowFreeDiskSpaceLimit(FPlatformProcess::UserDir(), Message, NSLOCTEXT("DriveSpaceDialog", "UserDirDescriptor", "The current user directory, for saving user-specific settings:"), 1024);
-
-	if (bShowWarning)
-	{
-		FEngineAnalytics::LowDriveSpaceDetected();
-
-		const FText Title = NSLOCTEXT("DriveSpaceDialog", "LowHardDriveSpaceMsgTitle", "Warning: Low Drive Space");
-
-		FMessageDialog::Open(EAppMsgType::Ok, Message, Title);
-	}
-}

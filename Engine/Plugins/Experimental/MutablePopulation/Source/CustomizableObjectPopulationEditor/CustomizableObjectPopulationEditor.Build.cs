@@ -10,7 +10,7 @@ public class CustomizableObjectPopulationEditor : ModuleRules
 	{
 		ShortName = "MuCOPE";
 
-		DefaultBuildSettings = BuildSettingsVersion.V2;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {

@@ -21,7 +21,7 @@ public:
 
 public:
 
-	virtual ~FSlatePasswordRun() {}
+	virtual ~FSlatePasswordRun() = default;
 
 	SLATE_API virtual FVector2D Measure( int32 StartIndex, int32 EndIndex, float Scale, const FRunTextContext& TextContext ) const override;
 	SLATE_API virtual int8 GetKerning(int32 CurrentIndex, float Scale, const FRunTextContext& TextContext) const override;

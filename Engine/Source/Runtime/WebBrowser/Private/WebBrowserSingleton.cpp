@@ -12,6 +12,11 @@
 #include "Framework/Application/SlateApplication.h"
 #include "IWebBrowserCookieManager.h"
 #include "WebBrowserLog.h"
+#include "HAL/Platform.h"
+
+#if PLATFORM_APPLE
+#include "Apple/ScopeAutoreleasePool.h"
+#endif
 
 #if WITH_CEF3
 #include "CEF3Utils.h"
@@ -62,25 +67,24 @@ THIRD_PARTY_INCLUDES_END
 
 // Define some platform-dependent file locations
 #if WITH_CEF3
+#	define CEF_VERSION_DIR TEXT("/") TEXT(CEF_VERSION)
 #	if CEF3_USE_EXPERIMENTAL_VERSION
-#		define CEF_VERSION_DIR TEXT("/") TEXT(CEF_VERSION)
+#		define CEF_VERSION_SUFFIX TEXT("")
 #	else
-#		define CEF_VERSION_DIR TEXT("")
+#		define CEF_VERSION_SUFFIX TEXT("+v2")
 #	endif
 #	define CEF3_BIN_DIR TEXT("Binaries/ThirdParty/CEF3")
-#	if PLATFORM_WINDOWS && PLATFORM_64BITS && PLATFORM_CPU_ARM_FAMILY
+#	if PLATFORM_WINDOWS && PLATFORM_CPU_ARM_FAMILY
 #		if PLATFORM_WINDOWS_ARM64EC
-#			define CEF3_RESOURCES_DIR CEF3_BIN_DIR TEXT("/Win64") CEF_VERSION_DIR TEXT("/Resources")
+#			define CEF3_RESOURCES_DIR CEF3_BIN_DIR TEXT("/Win64") CEF_VERSION_DIR CEF_VERSION_SUFFIX TEXT("/Resources")
+#			define CEF3_SUBPROCES_EXE TEXT("Binaries/Win64/EpicWebHelper.exe")
 #		else
 #			define CEF3_RESOURCES_DIR CEF3_BIN_DIR TEXT("/WinArm64") CEF_VERSION_DIR TEXT("/Resources")
+#			define CEF3_SUBPROCES_EXE TEXT("Binaries/Win64/EpicWebHelperarm64.exe")
 #		endif
-#		define CEF3_SUBPROCES_EXE TEXT("Binaries/Win64/EpicWebHelperarm64.exe")
-#	elif PLATFORM_WINDOWS && PLATFORM_64BITS && !PLATFORM_CPU_ARM_FAMILY
-#		define CEF3_RESOURCES_DIR CEF3_BIN_DIR TEXT("/Win64") CEF_VERSION_DIR TEXT("/Resources")
+#	elif PLATFORM_WINDOWS && !PLATFORM_CPU_ARM_FAMILY
+#		define CEF3_RESOURCES_DIR CEF3_BIN_DIR TEXT("/Win64") CEF_VERSION_DIR CEF_VERSION_SUFFIX TEXT("/Resources")
 #		define CEF3_SUBPROCES_EXE TEXT("Binaries/Win64/EpicWebHelper.exe")
-#	elif PLATFORM_WINDOWS && PLATFORM_32BITS
-#		define CEF3_RESOURCES_DIR CEF3_BIN_DIR TEXT("/Win32") CEF_VERSION_DIR TEXT("/Resources")
-#		define CEF3_SUBPROCES_EXE TEXT("Binaries/Win32/EpicWebHelper.exe")
 #	elif PLATFORM_MAC
 #		define CEF3_FRAMEWORK_DIR CEF3_BIN_DIR TEXT("/Mac") CEF_VERSION_DIR TEXT("/Chromium Embedded Framework.framework")
 #		define CEF3_RESOURCES_DIR CEF3_FRAMEWORK_DIR TEXT("/Resources")
@@ -117,8 +121,13 @@ FString FWebBrowserSingleton::ApplicationCacheDir() const
 	}
 	return FString(Result);
 #else
-	// Other platforms use the application data directory
-	return FPaths::ProjectSavedDir();
+	// Only store the web cache under ProjectSavedDir() if it points outside the .uproject dir (e.g. installed games or custom options set)
+	if (FPaths::ShouldSaveToUserDir())
+	{
+		return FPaths::ProjectSavedDir();
+	}
+
+	return FPaths::Combine(FPlatformProcess::UserSettingsDir(), FApp::GetEpicProductIdentifier(), FApp::HasProjectName() ? FApp::GetProjectName() : TEXT("Editor"));
 #endif
 }
 
@@ -147,9 +156,10 @@ public:
 		bool bThumbMouseButtonNavigation,
 		bool bInterceptLoadRequests = true,
 		TOptional<FString> ContentsToLoad = TOptional<FString>(),
+		TOptional<FString> UserAgentApplication = TOptional<FString>(),
 		bool ShowErrorMessage = true,
 		FColor BackgroundColor = FColor(255, 255, 255, 255),
-	    bool bMobileJSReturnInDict = true) override
+		bool bMobileJSReturnInDict = true) override
 	{
 		FCreateBrowserWindowSettings Settings;
 		Settings.OSWindowHandle = OSWindowHandle;
@@ -157,6 +167,7 @@ public:
 		Settings.bUseTransparency = bUseTransparency;
 		Settings.bThumbMouseButtonNavigation = bThumbMouseButtonNavigation;
 		Settings.ContentsToLoad = MoveTemp(ContentsToLoad);
+		Settings.UserAgentApplication = MoveTemp(UserAgentApplication);
 		Settings.bShowErrorMessage = ShowErrorMessage;
 		Settings.BackgroundColor = BackgroundColor;
 		Settings.bInterceptLoadRequests = bInterceptLoadRequests;
@@ -188,15 +199,23 @@ public:
 		bool bThumbMouseButtonNavigation,
 		bool bInterceptLoadRequests = true,
 		TOptional<FString> ContentsToLoad = TOptional<FString>(),
+		TOptional<FString> UserAgentApplication = TOptional<FString>(),
 		bool ShowErrorMessage = true,
 		FColor BackgroundColor = FColor(255, 255, 255, 255),
-	    bool bMobileJSReturnInDict = true) override
+		bool bMobileJSReturnInDict = true) override
 	{
 		return nullptr;
 	}
 };
 
 #if WITH_CEF3
+
+static FString MakeUserAgentProductString(const FString& UserAgentApplication)
+{
+	// Append Chrome engine version to the product part of the user agent string
+	return FString::Printf(TEXT("%s Chrome/%d.%d.%d.%d"), *UserAgentApplication, CHROME_VERSION_MAJOR, CHROME_VERSION_MINOR, CHROME_VERSION_BUILD, CHROME_VERSION_PATCH);
+}
+
 #if PLATFORM_MAC || PLATFORM_LINUX
 class FPosixSignalPreserver
 {
@@ -209,7 +228,7 @@ public:
 			FMemory::Memset(&Sigact, 0, sizeof(Sigact));
 			if (sigaction(PreserveSignals[i], nullptr, &Sigact) != 0)
 			{
-				UE_LOG(LogWebBrowser, Warning, TEXT("Failed to backup signal handler for %i."), PreserveSignals[i]);
+				UE_LOGF(LogWebBrowser, Warning, "Failed to backup signal handler for %i.", PreserveSignals[i]);
 			}
 			OriginalSignalHandlers[i] = Sigact;
 		}
@@ -221,7 +240,7 @@ public:
 		{
 			if(sigaction(PreserveSignals[i], &OriginalSignalHandlers[i], nullptr) != 0)
 			{
-				UE_LOG(LogWebBrowser, Warning, TEXT("Failed to restore signal handler for %i."), PreserveSignals[i]);
+				UE_LOGF(LogWebBrowser, Warning, "Failed to restore signal handler for %i.", PreserveSignals[i]);
 			}
 		}
 	}
@@ -277,27 +296,27 @@ static bool IsValidCEFLockFile(const FString& LockFile)
 FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBrowserInitSettings)
 #if WITH_CEF3
 	: WebBrowserWindowFactory(MakeShareable(new FWebBrowserWindowFactory()))
+	, bCEFInitialized(false)
+	, bTaskQueueFlushed(false)
 #else
 	: WebBrowserWindowFactory(MakeShareable(new FNoWebBrowserWindowFactory()))
-#if PLATFORM_IOS || PLATFORM_MAC || (PLATFORM_ANDROID && USE_ANDROID_JNI)
+#endif
 	, UserAgentApplication(WebBrowserInitSettings.ProductVersion)
-#endif
-#endif
 	, bDevToolsShortcutEnabled(UE_BUILD_DEBUG)
 	, bJSBindingsToLoweringEnabled(true)
 	, bAppIsFocused(false)
-#if WITH_CEF3
-	, bCEFInitialized(false)
+#if WITH_ENGINE
+	, DefaultMaterial(FSoftObjectPath(FString(TEXT("/Engine/WebBrowser/WebTexture_M.WebTexture_M"))))
+	, DefaultTranslucentMaterial(FSoftObjectPath(FString(TEXT("/Engine/WebBrowser/WebTexture_TM.WebTexture_TM"))))
 #endif
-	, DefaultMaterial(nullptr)
-	, DefaultTranslucentMaterial(nullptr)
 {
 #if WITH_CEF3
 	
 	// Only enable CEF if we have CEF3, we are not running a commandlet without rendering (e.g. cooking assets) and it has not been explicitly disabled
 	// Disallow CEF if we never plan on rendering, ie, with CanEverRender. This includes servers
-	bAllowCEF = (!IsRunningCommandlet() || (IsAllowCommandletRendering() && FParse::Param(FCommandLine::Get(), TEXT("AllowCommandletCEF")))) &&
-				FApp::CanEverRender() && !FParse::Param(FCommandLine::Get(), TEXT("nocef"));
+	bool bAllowCEF = (!IsRunningCommandlet() || (IsAllowCommandletRendering() && FParse::Param(FCommandLine::Get(), TEXT("AllowCommandletCEF")))) &&
+				FApp::CanEverRender() && !FParse::Param(FCommandLine::Get(), TEXT("nocef")) &&
+				IWebBrowserModule::Get().IsWebModuleAvailable();
 	if (bAllowCEF)
 	{
 		// The FWebBrowserSingleton must be initialized on the game thread
@@ -308,12 +327,6 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 		CefMainArgs MainArgs(hInstance);
 #else
 		CefMainArgs MainArgs;
-#endif
-
-#if CEF_VERSION_MAJOR < 128
-		// Enable high-DPI support early in CEF startup. For this to work it also depends
-		//  on FPlatformApplicationMisc::SetHighDPIMode() being called already which should happen by default
-		CefEnableHighDPISupport();
 #endif
 
 		bool bVerboseLogging = FParse::Param(FCommandLine::Get(), TEXT("cefverbose")) || FParse::Param(FCommandLine::Get(), TEXT("debuglog"));
@@ -350,9 +363,8 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 		FString LocaleCode = GetCurrentLocaleCode();
 		CefString(&Settings.locale) = TCHAR_TO_WCHAR(*LocaleCode);
 
-		// Append engine version to the user agent string.
-		FString UserAgentApplication = FString::Printf(TEXT("%s Chrome/%d.%d.%d.%d"), *WebBrowserInitSettings.ProductVersion, CHROME_VERSION_MAJOR, CHROME_VERSION_MINOR, CHROME_VERSION_BUILD, CHROME_VERSION_PATCH);
-		CefString(&Settings.user_agent_product) = TCHAR_TO_WCHAR(*UserAgentApplication);
+		FString UserAgentProduct = MakeUserAgentProductString(UserAgentApplication);
+		CefString(&Settings.user_agent_product) = TCHAR_TO_WCHAR(*UserAgentProduct);
 
 #if CEF3_DEFAULT_CACHE
 		// First clean up existing cache folders which contain outdated or problematic data
@@ -369,7 +381,7 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 		ResourcesPath = FPaths::ConvertRelativePathToFull(ResourcesPath);
 		if (!FPaths::DirectoryExists(ResourcesPath))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("Chromium Resources information not found at: %s."), *ResourcesPath);
+			UE_LOGF(LogWebBrowser, Error, "Chromium Resources information not found at: %ls.", *ResourcesPath);
 		}
 		CefString(&Settings.resources_dir_path) = TCHAR_TO_WCHAR(*ResourcesPath);
 
@@ -379,7 +391,7 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 		LocalesPath = FPaths::ConvertRelativePathToFull(LocalesPath);
 		if (!FPaths::DirectoryExists(LocalesPath))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("Chromium Locales information not found at: %s."), *LocalesPath);
+			UE_LOGF(LogWebBrowser, Error, "Chromium Locales information not found at: %ls.", *LocalesPath);
 		}
 		CefString(&Settings.locales_dir_path) = TCHAR_TO_WCHAR(*LocalesPath);
 #else
@@ -410,7 +422,7 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 
 		if (!IPlatformFile::GetPlatformPhysical().FileExists(*SubProcessPath))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("EpicWebHelper.exe not found, check that this program has been built and is placed in: %s."), *SubProcessPath);
+			UE_LOGF(LogWebBrowser, Error, "EpicWebHelper.exe not found, check that this program has been built and is placed in: %ls.", *SubProcessPath);
 		}
 		CefString(&Settings.browser_subprocess_path) = TCHAR_TO_WCHAR(*SubProcessPath);
 
@@ -420,15 +432,16 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 #endif
 
 		// Initialize CEF.
+		PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS // only windows uses retries, but restructuring for other platforms is not worth it
 		for (int NumRetries = 0; NumRetries <= CEF3_INIT_MAX_RETRIES; ++NumRetries)
 		{
+		PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 			bCEFInitialized = CefInitialize(MainArgs, Settings, CEFBrowserApp.get(), nullptr);
 			if (bCEFInitialized)
 			{
 				break;
 			}
 
-#if CEF3_DEFAULT_CACHE
 			const int CefExitCode = CefGetExitCode();
 			// There's a race condition that can occur when two UE instances are started close together:
 			// We check the presence of a lockfile inside the CEF cache dir to detect if that cache is already in use by another UE instance,
@@ -439,7 +452,7 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 			if (CefExitCode == CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED && NumRetries < CEF3_INIT_MAX_RETRIES)
 			{
 #if PLATFORM_WINDOWS
-				UE_LOG(LogWebBrowser, Warning, TEXT("Detected concurrent CEF initialization for cache dir %s! Retrying... (%d of %d)"), *CachePath, NumRetries + 1, CEF3_INIT_MAX_RETRIES);
+				UE_LOGF(LogWebBrowser, Warning, "Detected concurrent CEF initialization for cache dir %ls! Retrying... (%d of %d)", *CachePath, NumRetries + 1, CEF3_INIT_MAX_RETRIES);
 
 				// CEF/Chromium doesn't allow calling CefInitialize multiple times, even if the initialization failed,
 				// we have to fully unload the DLLs then reload them to restart from scratch.
@@ -451,7 +464,7 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 				if (!__FUnloadDelayLoadedDLL2(TCHAR_TO_UTF8(*FPaths::GetCleanFilename(CEFModuleFileName))))
 				{
 					// Don't attempt reloading if we couldn't clear the delay import address table, or it will result in crashes due to stale entries
-					UE_LOG(LogWebBrowser, Error, TEXT("Unable to cleanly reload CEF DLL, can't retry initialization!"));
+					UE_LOGF(LogWebBrowser, Error, "Unable to cleanly reload CEF DLL, can't retry initialization!");
 					break;
 				}
 
@@ -466,12 +479,11 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 				continue;
 #else
 				// No DLL unload/reload support on Linux or Mac, we have to bail out if CefInitialize reports an already existing instance
-				UE_LOG(LogWebBrowser, Warning, TEXT("Another CEF instance is already running with cache dir %s! WebBrowser module won't be functional."), *CachePath);
+				UE_LOGF(LogWebBrowser, Warning, "Another CEF instance is already running with cache dir %ls! WebBrowser module won't be functional.", *CachePath);
 				break;
 #endif // PLATFORM_WINDOWS
 			}
-			UE_LOG(LogWebBrowser, Error, TEXT("CEF initialization for cache dir %s failed with exit code %d!"), *CachePath, CefExitCode);
-#endif // CEF3_DEFAULT_CACHE
+			UE_LOGF(LogWebBrowser, Error, "CEF initialization for cache dir %ls failed with exit code %d!", *CachePath, CefExitCode);
 			break;
 		}
 		// this will upload a report to our online crash tool so we can find out why the initialization failed
@@ -490,7 +502,11 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 #elif PLATFORM_ANDROID
 	DefaultCookieManager = MakeShareable(new FAndroidCookieManager());
 #endif
-
+	
+#if WITH_ENGINE
+	DefaultMaterial.LoadSynchronous();
+	DefaultTranslucentMaterial.LoadSynchronous();
+#endif
 }
 
 
@@ -498,16 +514,16 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 void FWebBrowserSingleton::WaitForTaskQueueFlush()
 {
 	// Keep pumping messages until we see the one below clear the queue
-	bTaskFinished = false;
-	CefPostTask(TID_UI, new FCEFBrowserClosureTask(nullptr, [=, this]()
+	bTaskQueueFlushed = false;
+	CefPostTask(TID_UI, new FCEFBrowserClosureTask(nullptr, [this]()
 		{
-			bTaskFinished = true;
+			bTaskQueueFlushed = true;
 		}));
 
 	const double StartWaitAppTime = FPlatformTime::Seconds();
-	while (!bTaskFinished)
+	while (!bTaskQueueFlushed)
 	{
-		FPlatformProcess::Sleep(0.01);
+		FPlatformProcess::Sleep(0.01f);
 		// CEF needs the windows message pump run to be able to finish closing a browser, so run it manually here
 		if (FSlateApplication::IsInitialized())
 		{
@@ -527,10 +543,7 @@ void FWebBrowserSingleton::WaitForTaskQueueFlush()
 FWebBrowserSingleton::~FWebBrowserSingleton()
 {
 #if WITH_CEF3
-	if (!bCEFInitialized)
-		return; // CEF failed to init so don't crash trying to shut it down
-
-	if (bAllowCEF)
+	if (bCEFInitialized)
 	{
 		{
 			FScopeLock Lock(&WindowInterfacesCS);
@@ -573,7 +586,7 @@ FWebBrowserSingleton::~FWebBrowserSingleton()
 		CefShutdown();
 	}
 	bCEFInitialized = false;
-#elif PLATFORM_APPLE || PLATFORM_SPECIFIC_WEB_BROWSER || (PLATFORM_ANDROID && USE_ANDROID_JNI)
+#elif PLATFORM_IOS || PLATFORM_SPECIFIC_WEB_BROWSER || (PLATFORM_ANDROID && USE_ANDROID_JNI)
 	{
 		FScopeLock Lock(&WindowInterfacesCS);
 		// Clear this before CefShutdown() below
@@ -585,7 +598,7 @@ FWebBrowserSingleton::~FWebBrowserSingleton()
 bool FWebBrowserSingleton::IsShuttingDown() const
 {
 #if WITH_CEF3
-	return bAllowCEF && !CEFBrowserApp;
+	return bCEFInitialized && !CEFBrowserApp;
 #else
 	return false;
 #endif
@@ -602,7 +615,7 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(
 	)
 {
 #if WITH_CEF3
-	if (bAllowCEF)
+	if (bCEFInitialized)
 	{
 		TOptional<FString> ContentsToLoad;
 
@@ -610,8 +623,9 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(
 		bool bThumbMouseButtonNavigation = BrowserWindowParent->IsThumbMouseButtonNavigationEnabled();
 		bool bUseTransparency = BrowserWindowParent->UseTransparency();
 		bool bUsingAcceleratedPaint = BrowserWindowParent->UsingAcceleratedPaint();
+		FString UserAgentProduct = BrowserWindowParent->GetUserAgentProduct();
 		FString InitialURL = WCHAR_TO_TCHAR(BrowserWindowInfo->Browser->GetMainFrame()->GetURL().ToWString().c_str());
-		TSharedPtr<FCEFWebBrowserWindow> NewBrowserWindow(new FCEFWebBrowserWindow(BrowserWindowInfo->Browser, BrowserWindowInfo->Handler, InitialURL, ContentsToLoad, bShowErrorMessage, bThumbMouseButtonNavigation, bUseTransparency, bJSBindingsToLoweringEnabled, bUsingAcceleratedPaint));
+		TSharedPtr<FCEFWebBrowserWindow> NewBrowserWindow(new FCEFWebBrowserWindow(BrowserWindowInfo->Browser, BrowserWindowInfo->Handler, InitialURL, ContentsToLoad, UserAgentProduct, bShowErrorMessage, bThumbMouseButtonNavigation, bUseTransparency, bJSBindingsToLoweringEnabled, bUsingAcceleratedPaint));
 		BrowserWindowInfo->Handler->SetBrowserWindow(NewBrowserWindow);
 		{
 			FScopeLock Lock(&WindowInterfacesCS);
@@ -634,7 +648,7 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 	}
 
 #if WITH_CEF3
-	if (bAllowCEF)
+	if (bCEFInitialized)
 	{
 		// Information used when creating the native window.
 		CefWindowInfo WindowInfo;
@@ -648,12 +662,6 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 		// if bUseTransparency is false then you get the background color defined by your RGB setting here
 		BrowserSettings.background_color = CefColorSetARGB(WindowSettings.bUseTransparency ? 0 : WindowSettings.BackgroundColor.A, WindowSettings.BackgroundColor.R, WindowSettings.BackgroundColor.G, WindowSettings.BackgroundColor.B);
 
-#if CEF_VERSION_MAJOR < 128
-		// Disable plugins
-		BrowserSettings.plugins = STATE_DISABLED;
-#endif
-
-
 #if PLATFORM_WINDOWS
 		// Create the widget as a child window on windows when passing in a parent window
 		if (WindowSettings.OSWindowHandle != nullptr)
@@ -661,13 +669,19 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 			RECT ClientRect = { 0, 0, 0, 0 };
 			if (!GetClientRect((HWND)WindowSettings.OSWindowHandle, &ClientRect))
 			{
-				UE_LOG(LogWebBrowser, Error, TEXT("Failed to get client rect"));
+				UE_LOGF(LogWebBrowser, Error, "Failed to get client rect");
 			}
-#if CEF_VERSION_MAJOR < 128
-			WindowInfo.SetAsChild((CefWindowHandle)WindowSettings.OSWindowHandle, ClientRect);
-#else
-			WindowInfo.SetAsChild((CefWindowHandle)WindowSettings.OSWindowHandle, { ClientRect.left, ClientRect.top, ClientRect.right - ClientRect.left, ClientRect.bottom - ClientRect.top });
-#endif
+			RECT WindowRect = {};
+			float DPIScale = 1.0f;
+			if (!GetWindowRect((HWND)WindowSettings.OSWindowHandle, &WindowRect))
+			{
+				UE_LOGF(LogWebBrowser, Error, "Failed to get window rect");
+			}
+			else
+			{
+				DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(WindowRect.left, WindowRect.top);
+			}
+			WindowInfo.SetAsChild((CefWindowHandle)WindowSettings.OSWindowHandle, { 0, 0, static_cast<int>((ClientRect.right - ClientRect.left) / DPIScale), static_cast<int>((ClientRect.bottom - ClientRect.top) / DPIScale) });
 		}
 		else
 #endif
@@ -683,6 +697,13 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 			}
 			BrowserSettings.windowless_frame_rate = BrowserFrameRate;
 		}
+
+		FString UserAgentProduct = MakeUserAgentProductString(WindowSettings.UserAgentApplication.Get(UserAgentApplication /*DefaultValue*/));
+		// The user_agent_product setting is only available for Windows and Linux at the moment,
+		// as it requires updated EpicWebHelper binaries and that's not possible anymore on Mac until we update CEF
+#if PLATFORM_WINDOWS || PLATFORM_LINUX
+		CefString(&BrowserSettings.user_agent_product) = TCHAR_TO_WCHAR(*UserAgentProduct);
+#endif
 
 		TArray<FString> AuthorizationHeaderAllowListURLS;
 		GConfig->GetArray(TEXT("Browser"), TEXT("AuthorizationHeaderAllowListURLS"), AuthorizationHeaderAllowListURLS, GEngineIni);
@@ -702,9 +723,6 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 				CefString(&RequestContextSettings.accept_language_list) = Context.AcceptLanguageList.IsEmpty() ? TCHAR_TO_WCHAR(*GetCurrentLocaleCode()) : TCHAR_TO_WCHAR(*Context.AcceptLanguageList);
 				CefString(&RequestContextSettings.cache_path) = TCHAR_TO_WCHAR(*GenerateWebCacheFolderName(Context.CookieStorageLocation));
 				RequestContextSettings.persist_session_cookies = Context.bPersistSessionCookies;
-#if CEF_VERSION_MAJOR < 128
-				RequestContextSettings.ignore_certificate_errors = Context.bIgnoreCertificateErrors;
-#endif
 
 				CefRefPtr<FCEFResourceContextHandler> ResourceContextHandler = new FCEFResourceContextHandler(this);
 				ResourceContextHandler->OnBeforeLoad() = Context.OnBeforeContextResourceLoad;
@@ -719,7 +737,7 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 				RequestContext = *ExistingRequestContext;
 			}
 			SchemeHandlerFactories.RegisterFactoriesWith(RequestContext);
-			UE_LOG(LogWebBrowser, Log, TEXT("Creating browser for ContextId=%s."), *WindowSettings.Context.GetValue().Id);
+			UE_LOGF(LogWebBrowser, Log, "Creating browser for ContextId=%ls.", *WindowSettings.Context.GetValue().Id);
 		}
 		if (RequestContext == nullptr)
 		{
@@ -737,6 +755,7 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 				NewHandler,
 				WindowSettings.InitialURL,
 				WindowSettings.ContentsToLoad,
+				UserAgentProduct,
 				WindowSettings.bShowErrorMessage,
 				WindowSettings.bThumbMouseButtonNavigation,
 				WindowSettings.bUseTransparency,
@@ -751,6 +770,7 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 			return NewBrowserWindow;
 		}
 	}
+	return nullptr;
 #elif PLATFORM_ANDROID && USE_ANDROID_JNI
 	// Create new window
 	TSharedPtr<FAndroidWebBrowserWindow> NewBrowserWindow = MakeShareable(new FAndroidWebBrowserWindow(
@@ -760,8 +780,9 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 		WindowSettings.bThumbMouseButtonNavigation,
 		WindowSettings.bUseTransparency,
 		bJSBindingsToLoweringEnabled,
-		UserAgentApplication,
-	    WindowSettings.bMobileJSReturnInDict));
+		WindowSettings.UserAgentApplication.Get(UserAgentApplication /*DefaultValue*/),
+		WindowSettings.bMobileJSReturnInDict,
+	    WindowSettings.bEnablePaymentRequest));
 
 	{
 		FScopeLock Lock(&WindowInterfacesCS);
@@ -777,8 +798,8 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 		WindowSettings.bThumbMouseButtonNavigation, 
 		WindowSettings.bUseTransparency,
 		bJSBindingsToLoweringEnabled,
-		UserAgentApplication,
-	    WindowSettings.bMobileJSReturnInDict));
+		WindowSettings.UserAgentApplication.Get(UserAgentApplication /*DefaultValue*/),
+		WindowSettings.bMobileJSReturnInDict));
 
 	{
 		FScopeLock Lock(&WindowInterfacesCS);
@@ -799,8 +820,9 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 		WindowInterfaces.Add(NewBrowserWindow);
 	}
 	return NewBrowserWindow;
-#endif
+#else
 	return nullptr;
+#endif
 }
 
 #if BUILD_EMBEDDED_APP
@@ -818,10 +840,8 @@ bool FWebBrowserSingleton::Tick(float DeltaTime)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FWebBrowserSingleton_Tick);
 
-	PreviousTickTimeSeconds = FPlatformTime::Seconds();
-	
 #if WITH_CEF3
-	if (bAllowCEF)
+	if (bCEFInitialized)
 	{
 		{
 			FScopeLock Lock(&WindowInterfacesCS);
@@ -869,12 +889,6 @@ bool FWebBrowserSingleton::Tick(float DeltaTime)
 		float MinMessageLoopSeconds = 1.0f / MinMessageLoopHz;
 		float MaxForcedMessageLoopSeconds = 1.0f / MaxForcedMessageLoopHz;
 
-		// Set the external tick-call wait time to be in the acceptable range, but leaning heavily toward the longer time. That way, the ticker in
-		// this class is likely to tick itself first, whenever possible. If the ticker is suspended (see where this is used outside of this class),
-		// then this should be an acceptable wait time.
-		static constexpr float ExternalTickCallWaitSecondsScale = 0.95f; 
-		ExternalTickCallWaitSeconds = ExternalTickCallWaitSecondsScale * MaxForcedMessageLoopSeconds;
-		
 		static float SecondsSinceLastPump = 0;
 		static float SecondsSinceLastAppFocusCheck = MaxForcedMessageLoopSeconds;
 		static float SecondsToNextForcedPump = MaxForcedMessageLoopSeconds;
@@ -964,21 +978,6 @@ bool FWebBrowserSingleton::Tick(float DeltaTime)
 	return true;
 }
 
-#if WITH_CEF3
-double FWebBrowserSingleton::GetPreviousTickTimeSeconds() const
-{
-	return PreviousTickTimeSeconds;
-}
-#endif
-
-#if WITH_CEF3
-float FWebBrowserSingleton::GetExternalTickCallWaitSeconds() const
-{
-	static constexpr float DefaultExternalTickCallWaitSeconds = 0.064f;
-	return (ExternalTickCallWaitSeconds <= 0.0f ? DefaultExternalTickCallWaitSeconds : ExternalTickCallWaitSeconds);
-}
-#endif
-
 FString FWebBrowserSingleton::GetCurrentLocaleCode()
 {
 	FCultureRef Culture = FInternationalization::Get().GetCurrentCulture();
@@ -996,7 +995,7 @@ TSharedPtr<IWebBrowserCookieManager> FWebBrowserSingleton::GetCookieManager(TOpt
 	if (ContextId.IsSet())
 	{
 #if WITH_CEF3
-		if (bAllowCEF)
+		if (bCEFInitialized)
 		{
 			const CefRefPtr<CefRequestContext>* ExistingContext = RequestContexts.Find(ContextId.GetValue());
 
@@ -1007,7 +1006,7 @@ TSharedPtr<IWebBrowserCookieManager> FWebBrowserSingleton::GetCookieManager(TOpt
 			}
 			else
 			{
-				UE_LOG(LogWebBrowser, Log, TEXT("No cookie manager for ContextId=%s.  Using default cookie manager"), *ContextId.GetValue());
+				UE_LOGF(LogWebBrowser, Log, "No cookie manager for ContextId=%ls.  Using default cookie manager", *ContextId.GetValue());
 			}
 		}
 #endif
@@ -1043,8 +1042,7 @@ FString FWebBrowserSingleton::GenerateWebCacheFolderName(const FString& InputPat
 	// this means each new CEF build gets its own cache folder, making downgrading safe
 	FString VersionedCachePath = InputPath + "_" + MAKE_STRING(CHROME_VERSION_BUILD);
 
-#if CEF_VERSION_MAJOR >= 128
-	// CEF v128 prevents concurrent browser cache access between multiple processes.
+	// CEF prevents concurrent browser cache access between multiple processes.
 	// It locks the cache folder by creating a lockfile in it during initialization,
 	// so that other CEF initializations will fail as long as the cache folder is locked.
 	for (uint32 CacheNumber = 0; CacheNumber < 32; ++CacheNumber) {
@@ -1069,7 +1067,7 @@ FString FWebBrowserSingleton::GenerateWebCacheFolderName(const FString& InputPat
 			// CEF will replace the old lockfile with a new one.
 			if (!IsValidCEFLockFile(LockFile))
 			{
-				UE_LOG(LogWebBrowser, Warning, TEXT("Found stale CEF lockfile at %s, overwriting"), *LockFile);
+				UE_LOGF(LogWebBrowser, Warning, "Found stale CEF lockfile at %ls, overwriting", *LockFile);
 				return ConcurrentCachePath;
 			}
 		}
@@ -1085,9 +1083,8 @@ FString FWebBrowserSingleton::GenerateWebCacheFolderName(const FString& InputPat
 		}
 #endif // PLATFORM_WINDOWS
 	}
-	// just fall back to the base path and let CEF initialization fail if we've reached the limit
-#endif // CEF_VERSION_MAJOR >= 128
 
+	// just fall back to the base path and let CEF initialization fail if we've reached the limit
 	return VersionedCachePath;
 }
 #endif
@@ -1117,9 +1114,29 @@ void FWebBrowserSingleton::ClearOldCacheFolders(const FString &CachePathRoot, co
 		}
 	);
 
+	// When FPaths::ProjectSavedDir() points to the .uproject folder, check for and clean up any leftover webcache folders in there.
+	// (webcache folders are now always stored under FPlatformProcess::UserSettingsDir())
+	if (!FPaths::ShouldSaveToUserDir() && FPaths::ProjectSavedDir() != CachePathRoot)
+	{
+		IPlatformFile::GetPlatformPhysical().IterateDirectory(*FPaths::ProjectSavedDir(),
+			[&CachePrefix, &CacheFoldersToDelete](const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+			{
+				if (bIsDirectory)
+				{
+					FString DirName(FilenameOrDirectory);
+					if (FPaths::GetPathLeaf(DirName).StartsWith(CachePrefix))
+					{
+						CacheFoldersToDelete.Add(DirName);
+					}
+				}
+				return true;
+			}
+		);
+	}
+
 	for (const FString& CacheFolder: CacheFoldersToDelete)
 	{
-		UE_LOG(LogWebBrowser, Log, TEXT("Deleting outdated webcache folder %s"), *CacheFolder);
+		UE_LOGF(LogWebBrowser, Log, "Deleting outdated webcache folder %ls", *CacheFolder);
 		IPlatformFile::GetPlatformPhysical().DeleteDirectoryRecursively(*CacheFolder);
 	}
 #endif
@@ -1128,7 +1145,7 @@ void FWebBrowserSingleton::ClearOldCacheFolders(const FString &CachePathRoot, co
 bool FWebBrowserSingleton::RegisterContext(const FBrowserContextSettings& Settings)
 {
 #if WITH_CEF3
-	if (bAllowCEF)
+	if (bCEFInitialized)
 	{
 		const CefRefPtr<CefRequestContext>* ExistingContext = RequestContexts.Find(Settings.Id);
 
@@ -1143,9 +1160,6 @@ bool FWebBrowserSingleton::RegisterContext(const FBrowserContextSettings& Settin
 		CefString(&RequestContextSettings.accept_language_list) = Settings.AcceptLanguageList.IsEmpty() ? TCHAR_TO_WCHAR(*GetCurrentLocaleCode()) : TCHAR_TO_WCHAR(*Settings.AcceptLanguageList);
 		CefString(&RequestContextSettings.cache_path) = TCHAR_TO_WCHAR(*GenerateWebCacheFolderName(Settings.CookieStorageLocation));
 		RequestContextSettings.persist_session_cookies = Settings.bPersistSessionCookies;
-#if CEF_VERSION_MAJOR < 128
-		RequestContextSettings.ignore_certificate_errors = Settings.bIgnoreCertificateErrors;
-#endif
 
 		//Create a new one
 		CefRefPtr<FCEFResourceContextHandler> ResourceContextHandler = new FCEFResourceContextHandler(this);
@@ -1154,7 +1168,7 @@ bool FWebBrowserSingleton::RegisterContext(const FBrowserContextSettings& Settin
 		CefRefPtr<CefRequestContext> RequestContext = CefRequestContext::CreateContext(RequestContextSettings, ResourceContextHandler);
 		RequestContexts.Add(Settings.Id, RequestContext);
 		SchemeHandlerFactories.RegisterFactoriesWith(RequestContext);
-		UE_LOG(LogWebBrowser, Log, TEXT("Registering ContextId=%s."), *Settings.Id);
+		UE_LOGF(LogWebBrowser, Log, "Registering ContextId=%ls.", *Settings.Id);
 		return true;
 	}
 #endif
@@ -1165,9 +1179,9 @@ bool FWebBrowserSingleton::UnregisterContext(const FString& ContextId)
 {
 #if WITH_CEF3
 	bool bFoundContext = false;
-	if (bAllowCEF)
+	if (bCEFInitialized)
 	{
-		UE_LOG(LogWebBrowser, Log, TEXT("Unregistering ContextId=%s."), *ContextId);
+		UE_LOGF(LogWebBrowser, Log, "Unregistering ContextId=%ls.", *ContextId);
 
 		WaitForTaskQueueFlush();
 	
@@ -1193,7 +1207,7 @@ bool FWebBrowserSingleton::UnregisterContext(const FString& ContextId)
 bool FWebBrowserSingleton::RegisterSchemeHandlerFactory(FString Scheme, FString Domain, IWebBrowserSchemeHandlerFactory* WebBrowserSchemeHandlerFactory)
 {
 #if WITH_CEF3
-	if (bAllowCEF)
+	if (bCEFInitialized)
 	{
 		SchemeHandlerFactories.AddSchemeHandlerFactory(MoveTemp(Scheme), MoveTemp(Domain), WebBrowserSchemeHandlerFactory);
 		return true;
@@ -1205,7 +1219,7 @@ bool FWebBrowserSingleton::RegisterSchemeHandlerFactory(FString Scheme, FString 
 bool FWebBrowserSingleton::UnregisterSchemeHandlerFactory(IWebBrowserSchemeHandlerFactory* WebBrowserSchemeHandlerFactory)
 {
 #if WITH_CEF3
-	if (bAllowCEF)
+	if (bCEFInitialized)
 	{
 		SchemeHandlerFactories.RemoveSchemeHandlerFactory(WebBrowserSchemeHandlerFactory);
 		return true;

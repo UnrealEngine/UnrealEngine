@@ -20,6 +20,8 @@ public class RigVM : ModuleRules
 				"DeveloperSettings",
 				"Engine",
 				"Projects",
+				"TraceLog",
+				"RewindDebuggerRuntimeInterface",
 			}
 		);
 
@@ -31,6 +33,7 @@ public class RigVM : ModuleRules
                     "UnrealEd",
                     "BlueprintGraph",
 					"StructUtilsEditor",
+					"AssetTools"
 				}
             );
         }

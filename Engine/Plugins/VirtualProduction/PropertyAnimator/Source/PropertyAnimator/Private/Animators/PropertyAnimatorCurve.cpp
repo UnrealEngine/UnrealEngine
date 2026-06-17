@@ -96,10 +96,10 @@ bool UPropertyAnimatorCurve::EvaluateProperty(const FPropertyAnimatorCoreData& I
 	SampleCurve.GetValueRange(MinValue, MaxValue);
 
 	const double TimeElapsed = InParameters.GetValueDouble(TimeElapsedParameterName).GetValue();
-	const float Frequency = InParameters.GetValueDouble(FrequencyParameterName).GetValue();
-	const float Period = 1.f / Frequency;
+	const double Frequency = InParameters.GetValueDouble(FrequencyParameterName).GetValue();
+	const double Period = 1.0 / Frequency;
 
-	const float SampleTime = FMath::Fmod(TimeElapsed, Period);
+	const double SampleTime = FMath::Wrap(TimeElapsed, 0.0, Period);
 	const float NormalizedSampleTime = FMath::GetMappedRangeValueClamped(FVector2D(0, Period), FVector2D(MinTime, MaxTime), SampleTime);
 
 	const float SampleValue = SampleCurve.Eval(NormalizedSampleTime);

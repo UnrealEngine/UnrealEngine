@@ -74,14 +74,14 @@ public:
 	{
 		if ( Args.Num() < 1 )
 		{
-			UE_LOG(LogAssetRegistry, Log, TEXT("Usage: AssetRegistry.GetByName PackageName"));
+			UE_LOGF(LogAssetRegistry, Log, "Usage: AssetRegistry.GetByName PackageName");
 			return;
 		}
 
 		TArray<FAssetData> AssetData;
 		const FName AssetPackageName = FName(*Args[0]);
 		IAssetRegistry::GetChecked().GetAssetsByPackageName(AssetPackageName, AssetData);
-		UE_LOG(LogAssetRegistry, Log, TEXT("GetAssetsByPackageName for %s:"), *AssetPackageName.ToString());
+		UE_LOGF(LogAssetRegistry, Log, "GetAssetsByPackageName for %ls:", *AssetPackageName.ToString());
 		for (int32 AssetIdx = 0; AssetIdx < AssetData.Num(); ++AssetIdx)
 		{
 			AssetData[AssetIdx].PrintAssetData();
@@ -92,14 +92,14 @@ public:
 	{
 		if ( Args.Num() < 1 )
 		{
-			UE_LOG(LogAssetRegistry, Log, TEXT("Usage: AssetRegistry.GetByPath Path"));
+			UE_LOGF(LogAssetRegistry, Log, "Usage: AssetRegistry.GetByPath Path");
 			return;
 		}
 
 		TArray<FAssetData> AssetData;
 		const FName AssetPath = FName(*Args[0]);
 		IAssetRegistry::GetChecked().GetAssetsByPath(AssetPath, AssetData);
-		UE_LOG(LogAssetRegistry, Log, TEXT("GetAssetsByPath for %s:"), *AssetPath.ToString());
+		UE_LOGF(LogAssetRegistry, Log, "GetAssetsByPath for %ls:", *AssetPath.ToString());
 		for (int32 AssetIdx = 0; AssetIdx < AssetData.Num(); ++AssetIdx)
 		{
 			AssetData[AssetIdx].PrintAssetData();
@@ -110,7 +110,7 @@ public:
 	{
 		if ( Args.Num() < 1 )
 		{
-			UE_LOG(LogAssetRegistry, Log, TEXT("Usage: AssetRegistry.GetByClass ClassPathname"));
+			UE_LOGF(LogAssetRegistry, Log, "Usage: AssetRegistry.GetByClass ClassPathname");
 			return;
 		}
 
@@ -119,7 +119,7 @@ public:
 		if (!ClassPathName.IsNull())
 		{
 			IAssetRegistry::GetChecked().GetAssetsByClass(ClassPathName, AssetData);
-			UE_LOG(LogAssetRegistry, Log, TEXT("GetAssetsByClass for %s:"), *ClassPathName.ToString());
+			UE_LOGF(LogAssetRegistry, Log, "GetAssetsByClass for %ls:", *ClassPathName.ToString());
 			for (int32 AssetIdx = 0; AssetIdx < AssetData.Num(); ++AssetIdx)
 			{
 				AssetData[AssetIdx].PrintAssetData();
@@ -127,7 +127,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAssetRegistry, Error, TEXT("not a valid class path name (E.g. /Script/Engine.Actor)"));
+			UE_LOGF(LogAssetRegistry, Error, "not a valid class path name (E.g. /Script/Engine.Actor)");
 		}
 	}
 
@@ -135,7 +135,7 @@ public:
 	{
 		if ( Args.Num() < 2 )
 		{
-			UE_LOG(LogAssetRegistry, Log, TEXT("Usage: AssetRegistry.GetByTag TagName TagValue"));
+			UE_LOGF(LogAssetRegistry, Log, "Usage: AssetRegistry.GetByTag TagName TagValue");
 			return;
 		}
 
@@ -144,7 +144,7 @@ public:
 
 		TArray<FAssetData> AssetData;
 		IAssetRegistry::GetChecked().GetAssetsByTagValues(TagsAndValues, AssetData);
-		UE_LOG(LogAssetRegistry, Log, TEXT("GetAssetsByTagValues for Tag'%s' and Value'%s':"), *Args[0], *Args[1]);
+		UE_LOGF(LogAssetRegistry, Log, "GetAssetsByTagValues for Tag'%ls' and Value'%ls':", *Args[0], *Args[1]);
 		for (int32 AssetIdx = 0; AssetIdx < AssetData.Num(); ++AssetIdx)
 		{
 			AssetData[AssetIdx].PrintAssetData();
@@ -155,7 +155,7 @@ public:
 	{
  		if ( Args.Num() < 1 )
  		{
- 			UE_LOG(LogAssetRegistry, Log, TEXT("Usage: AssetRegistry.GetDependencies PackageName"));
+ 			UE_LOGF(LogAssetRegistry, Log, "Usage: AssetRegistry.GetDependencies PackageName");
  			return;
  		}
  
@@ -164,15 +164,15 @@ public:
  		
  		if ( IAssetRegistry::GetChecked().GetDependencies(PackageName, Dependencies) )
  		{
-			UE_LOG(LogAssetRegistry, Log, TEXT("Dependencies for %s:"), *PackageName.ToString());
+			UE_LOGF(LogAssetRegistry, Log, "Dependencies for %ls:", *PackageName.ToString());
 			for ( auto DependencyIt = Dependencies.CreateConstIterator(); DependencyIt; ++DependencyIt )
 			{
-				UE_LOG(LogAssetRegistry, Log, TEXT("   %s"), *(*DependencyIt).ToString());
+				UE_LOGF(LogAssetRegistry, Log, "   %ls", *(*DependencyIt).ToString());
 			}
  		}
  		else
  		{
- 			UE_LOG(LogAssetRegistry, Log, TEXT("Could not find dependency data for %s:"), *PackageName.ToString());
+ 			UE_LOGF(LogAssetRegistry, Log, "Could not find dependency data for %ls:", *PackageName.ToString());
  		}
 	}
 
@@ -180,7 +180,7 @@ public:
 	{
 		if ( Args.Num() < 1 )
 		{
-			UE_LOG(LogAssetRegistry, Log, TEXT("Usage: AssetRegistry.GetReferencers ObjectPath"));
+			UE_LOGF(LogAssetRegistry, Log, "Usage: AssetRegistry.GetReferencers ObjectPath");
 			return;
 		}
 
@@ -189,15 +189,15 @@ public:
 
 		if ( IAssetRegistry::GetChecked().GetReferencers(PackageName, Referencers) )
 		{
-			UE_LOG(LogAssetRegistry, Log, TEXT("Referencers for %s:"), *PackageName.ToString());
+			UE_LOGF(LogAssetRegistry, Log, "Referencers for %ls:", *PackageName.ToString());
 			for ( auto ReferencerIt = Referencers.CreateConstIterator(); ReferencerIt; ++ReferencerIt )
 			{
-				UE_LOG(LogAssetRegistry, Log, TEXT("   %s"), *(*ReferencerIt).ToString());
+				UE_LOGF(LogAssetRegistry, Log, "   %ls", *(*ReferencerIt).ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogAssetRegistry, Log, TEXT("Could not find referencer data for %s:"), *PackageName.ToString());
+			UE_LOGF(LogAssetRegistry, Log, "Could not find referencer data for %ls:", *PackageName.ToString());
 		}
 	}
 
@@ -206,7 +206,7 @@ public:
 		TArray<FAssetData> AllAssets;
 		IAssetRegistry::GetChecked().GetAllAssets(AllAssets);
 
-		UE_LOG(LogAssetRegistry, Log, TEXT("Invalid UAssets:"));
+		UE_LOGF(LogAssetRegistry, Log, "Invalid UAssets:");
 
 		for (int32 AssetIdx = 0; AssetIdx < AllAssets.Num(); ++AssetIdx)
 		{
@@ -220,7 +220,7 @@ public:
 				if (PackagePath.GetHeaderExtension() == EPackageExtension::Asset && !AssetData.IsUAsset())
 				{
 					// This asset was in a package with a uasset extension but did not share the name of the package
-					UE_LOG(LogAssetRegistry, Log, TEXT("%s"), *AssetData.GetObjectPathString());
+					UE_LOGF(LogAssetRegistry, Log, "%ls", *AssetData.GetObjectPathString());
 				}
 			}
 		}
@@ -250,7 +250,7 @@ public:
 		}
 		if (InPath.IsEmpty())
 		{
-			UE_LOG(LogAssetRegistry, Log, TEXT("Usage: AssetRegistry.ScanPath [-forcerescan] [-ignoreDenyLists] [-asfile] [-asdir] FileOrDirectoryPath"));
+			UE_LOGF(LogAssetRegistry, Log, "Usage: AssetRegistry.ScanPath [-forcerescan] [-ignoreDenyLists] [-asfile] [-asdir] FileOrDirectoryPath");
 			return;
 		}
 
@@ -292,7 +292,7 @@ public:
 	{
 		SIZE_T Size = IAssetRegistry::GetChecked().GetAllocatedSize(true);
 
-		UE_LOG(LogAssetRegistry, Log, TEXT("Total %2.f mb"), double(Size) / 1024.0 / 1024.0);
+		UE_LOGF(LogAssetRegistry, Log, "Total %2.f mb", double(Size) / 1024.0 / 1024.0);
 	}
 
 	void DumpState(const TArray<FString>& Args)	
@@ -301,7 +301,7 @@ public:
 		const bool bDashLog = Args.Contains(TEXT("-log"));
 		if (Args.Num() == 0 + int32(bLog) + int32(bDashLog))
 		{
-			UE_LOG(LogAssetRegistry, Error, TEXT("No arguments for asset registry dump."));
+			UE_LOGF(LogAssetRegistry, Error, "No arguments for asset registry dump.");
 			return;
 		}
 
@@ -317,16 +317,16 @@ public:
 		{
 			if( bDoLog )
 			{
-				UE_LOG(LogAssetRegistry, Log, TEXT("%s"), *Page);
+				UE_LOGF(LogAssetRegistry, Log, "%ls", *Page);
 			}
 #if ALLOW_DEBUG_FILES
 			Ar->Logf(TEXT("%s"), *Page);
 #endif
 		}
 
-		UE_LOG(LogAssetRegistry, Display, TEXT("Dumped asset registry state to %s."), *Path);
+		UE_LOGF(LogAssetRegistry, Display, "Dumped asset registry state to %ls.", *Path);
 #else
-		UE_LOG(LogAssetRegistry, Error, TEXT("Asset registry dumping is disabled by compilation flags."));
+		UE_LOGF(LogAssetRegistry, Error, "Asset registry dumping is disabled by compilation flags.");
 #endif
 	}
 

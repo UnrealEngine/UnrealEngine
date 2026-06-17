@@ -102,7 +102,7 @@ IMAGECORE_API ERawImageFormat::Type FImageCoreUtils::ConvertToRawImageFormat(ETe
 	// these are mapped to TSF_BGRA8/TSF_BGRE8 on load, so the runtime will never see them :
 	case TSF_RGBA8_DEPRECATED:
 	case TSF_RGBE8_DEPRECATED:
-		UE_LOG(LogImageCoreUtils, Warning,TEXT("Deprecated format in ConvertToRawImageFormat not supported."));
+		UE_LOGF(LogImageCoreUtils, Warning,"Deprecated format in ConvertToRawImageFormat not supported.");
 		return ERawImageFormat::Invalid;
 
 	default:

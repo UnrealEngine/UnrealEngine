@@ -19,8 +19,8 @@ struct PaddedBlockView {
     std::uint32_t sizePaddedToSecondLastFullBlock;
 
     PaddedBlockView() = default;
-    PaddedBlockView(std::uint32_t viewRowCount, std::uint32_t paddedRowCount, std::uint32_t blockHeight,
-                    std::uint32_t padTo) : size{viewRowCount} {
+    PaddedBlockView(std::uint32_t viewRowCount, std::uint32_t paddedRowCount, std::uint32_t blockHeight, std::uint32_t padTo) :
+        size{viewRowCount} {
         // Check whether the block was padded to blockHeight size or padTo size
         const bool endsWithPadToBlock = (paddedRowCount % blockHeight) == padTo;
         // Check if view boundary is within the region of the last padTo rows
@@ -60,7 +60,6 @@ struct PaddedBlockView {
     void serialize(Archive& archive) {
         archive(size, sizePaddedToLastFullBlock, sizePaddedToSecondLastFullBlock);
     }
-
 };
 
 }  // namespace rl4

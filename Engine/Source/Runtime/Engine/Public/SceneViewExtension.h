@@ -8,8 +8,12 @@
 
 #include "CoreMinimal.h"
 #include "Delegates/DelegateCombinations.h"
-#include "RendererInterface.h"
 #include "SceneViewExtensionContext.h"
+#include "SceneRenderingAllocator.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "RendererInterface.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 /**
  *  SCENE VIEW EXTENSIONS
@@ -90,10 +94,10 @@ struct FMobilePostProcessingInputs;
 struct FPostProcessMaterialInputs;
 struct FScreenPassTexture;
 class FViewport;
-
+class ISceneRenderer;
 
 /** This is used to add more flexibility to Post Processing, so that users can subscribe to any after Post Processing Pass events. */
-FUNC_DECLARE_DELEGATE(FPostProcessingPassDelegate, FScreenPassTexture /*ReturnSceneColor*/, FRDGBuilder& /*GraphBuilder*/, const FSceneView& /*View*/, const FPostProcessMaterialInputs& /*Inputs*/)
+using FPostProcessingPassDelegate = TDelegate<FScreenPassTexture(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs)>;
 using FPostProcessingPassDelegateArray = TArray<FPostProcessingPassDelegate, SceneRenderingAllocator>;
 
 // Soft deprecation of the previous after pass delegate names
@@ -105,7 +109,8 @@ enum class ESceneViewExtensionFlags : uint32
 {
 	None = 0,
 
-	SubscribesToPostTLASBuild = 1 << 0
+	SubscribesToPostTLASBuild = 1 << 0,
+	RequiresHardwareInlineRayTracing = 1 << 1
 };
 ENUM_CLASS_FLAGS(ESceneViewExtensionFlags);
 

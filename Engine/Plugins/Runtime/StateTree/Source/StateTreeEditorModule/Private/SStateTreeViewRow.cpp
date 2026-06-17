@@ -27,6 +27,10 @@
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Input/SButton.h"
 
+// @TODO: Dependency onto state centric to enable hierarchy driven colors. 
+// Should instead be driven by view model.
+#include "StateCentricView/StateCentricViewSettings.h"
+
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
 namespace UE::StateTree::Editor
@@ -409,7 +413,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTasksWidget(const TSharedPtr<SScrollB
 	for (int32 TaskIndex = 0; TaskIndex < NumTasks; TaskIndex++)
 	{
 		const FStateTreeEditorNode& TaskNode = State->Tasks[TaskIndex];
-		if (const FStateTreeTaskBase* Task = TaskNode.Node.GetPtr<FStateTreeTaskBase>())
+		if (const FStateTreeTaskBase* Task = TaskNode.GetNode().GetPtr<FStateTreeTaskBase>())
 		{
 			const FGuid TaskId = State->Tasks[TaskIndex].ID;
 			auto IsTaskEnabledFunc = [WeakState = WeakState, TaskIndex]
@@ -417,7 +421,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTasksWidget(const TSharedPtr<SScrollB
 					const UStateTreeState* State = WeakState.Get();
 					if (State != nullptr && State->Tasks.IsValidIndex(TaskIndex))
 					{
-						if (const FStateTreeTaskBase* Task = State->Tasks[TaskIndex].Node.GetPtr<FStateTreeTaskBase>())
+						if (const FStateTreeTaskBase* Task = State->Tasks[TaskIndex].GetNode().GetPtr<FStateTreeTaskBase>())
 						{
 							return (State->bEnabled && Task->bTaskEnabled);
 						}
@@ -464,9 +468,10 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTasksWidget(const TSharedPtr<SScrollB
 				};
 
 			TasksBox->AddSlot()
-				.Padding(FMargin(0, 0, 6, 0))
+				.Padding(FMargin(0.0f))
 				[
 					SNew(SStateTreeContextMenuButton, StateTreeViewModel.ToSharedRef(), WeakState, TaskId)
+					.bAllowDragAndDrop(true)
 					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 					.ContentPadding(FMargin(0, 0))
 					[
@@ -630,7 +635,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeConditionsWidget(const TSharedPtr<SSc
 		for (int32 ConditionIndex = 0; ConditionIndex < NumConditions; ConditionIndex++)
 		{
 			const FStateTreeEditorNode& ConditionNode = State->EnterConditions[ConditionIndex];
-			if (const FStateTreeConditionBase* Condition = ConditionNode.Node.GetPtr<FStateTreeConditionBase>())
+			if (const FStateTreeConditionBase* Condition = ConditionNode.GetNode().GetPtr<FStateTreeConditionBase>())
 			{
 				const FGuid ConditionId = ConditionNode.ID;
 
@@ -645,7 +650,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeConditionsWidget(const TSharedPtr<SSc
 						const UStateTreeState* State = WeakState.Get();
 						if (State != nullptr && State->EnterConditions.IsValidIndex(ConditionIndex))
 						{
-							if (const FStateTreeConditionBase* Condition = State->EnterConditions[ConditionIndex].Node.GetPtr<FStateTreeConditionBase>())
+							if (const FStateTreeConditionBase* Condition = State->EnterConditions[ConditionIndex].GetNode().GetPtr<FStateTreeConditionBase>())
 							{
 								return Condition->EvaluationMode != EStateTreeConditionEvaluationMode::Evaluated ? EVisibility::Visible : EVisibility::Hidden;
 							}
@@ -658,7 +663,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeConditionsWidget(const TSharedPtr<SSc
 						const UStateTreeState* State = WeakState.Get();
 						if (State != nullptr && State->EnterConditions.IsValidIndex(ConditionIndex))
 						{
-							if (const FStateTreeConditionBase* Condition = State->EnterConditions[ConditionIndex].Node.GetPtr<FStateTreeConditionBase>())
+							if (const FStateTreeConditionBase* Condition = State->EnterConditions[ConditionIndex].GetNode().GetPtr<FStateTreeConditionBase>())
 							{
 								if (Condition->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedTrue)
 								{
@@ -678,7 +683,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeConditionsWidget(const TSharedPtr<SSc
 						const UStateTreeState* State = WeakState.Get();
 						if (State != nullptr && State->EnterConditions.IsValidIndex(ConditionIndex))
 						{
-							if (const FStateTreeConditionBase* Condition = State->EnterConditions[ConditionIndex].Node.GetPtr<FStateTreeConditionBase>())
+							if (const FStateTreeConditionBase* Condition = State->EnterConditions[ConditionIndex].GetNode().GetPtr<FStateTreeConditionBase>())
 							{
 								if (Condition->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedTrue)
 								{
@@ -743,8 +748,9 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeConditionsWidget(const TSharedPtr<SSc
 									[
 
 										SNew(SStateTreeContextMenuButton, StateTreeViewModel.ToSharedRef(), WeakState, ConditionId)
+										.bAllowDragAndDrop(true)
 										.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-										.ContentPadding(FMargin(2.f, 0.f))
+										.ContentPadding(FMargin(0.0f))
 										[
 											SNew(SHorizontalBox)
 										
@@ -995,6 +1001,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTransitionWidgetInternal(const EState
 		FText Tooltip;
 		FStateTreeStateLink Link;
 		FGuid NodeID;
+		bool bSkipComma = false;
 	};
 
 	TArray<FItem> DescItems;
@@ -1022,6 +1029,15 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTransitionWidgetInternal(const EState
 		if (bMatch)
 		{
 			DescItems.Emplace(Transition.State, Transition.ID);
+
+			if (Transition.ReactivateTargetState == EStateTreeTransitionChangeTypeRules::ForceChanged)
+			{
+				FItem ReselectionNote;
+				ReselectionNote.Desc = LOCTEXT("ReactivateDesc", "(Re-Activate)");
+				ReselectionNote.Tooltip = LOCTEXT("ReactivateDescToolTip", "The target state and all the following states will be reactivated. Their instance data will be reinstantiated and will receive EnterState.");
+				ReselectionNote.bSkipComma = true;
+				DescItems.Emplace(ReselectionNote);
+			}
 		}
 	}
 
@@ -1050,11 +1066,11 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTransitionWidgetInternal(const EState
 		
 		for (const FStateTreeEditorNode& Task : State->Tasks)
 		{
-			AddLinksFromStruct(FStateTreeDataView(Task.Node.GetScriptStruct(), const_cast<uint8*>(Task.Node.GetMemory())), Task.ID);
+			AddLinksFromStruct(FStateTreeDataView(Task.GetNode().GetScriptStruct(), const_cast<uint8*>(Task.GetNode().GetMemory())), Task.ID);
 			AddLinksFromStruct(Task.GetInstance(), Task.ID);
 		}
 
-		AddLinksFromStruct(FStateTreeDataView(State->SingleTask.Node.GetScriptStruct(), const_cast<uint8*>(State->SingleTask.Node.GetMemory())), State->SingleTask.ID);
+		AddLinksFromStruct(FStateTreeDataView(State->SingleTask.GetNode().GetScriptStruct(), const_cast<uint8*>(State->SingleTask.GetNode().GetMemory())), State->SingleTask.ID);
 		AddLinksFromStruct(State->SingleTask.GetInstance(), State->SingleTask.ID);
 	}
 
@@ -1090,7 +1106,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTransitionWidgetInternal(const EState
 	{
 		const FItem& Item = DescItems[Index];
 
-		if (Index > 0)
+		if (Index > 0 && !Item.bSkipComma)
 		{
 			TransitionContainer->AddSlot()
 			.AutoWidth()
@@ -1163,8 +1179,11 @@ void SStateTreeViewRow::MakeFlagsWidget()
 		{
 			const bool bHasEvents = true;
 			const bool bHasBroadcastedDelegates = true;
-			if (RuntimeState->DoesRequestTickTasks(bHasEvents) || RuntimeState->bHasCustomTickRate || RuntimeState->ShouldTickTransitions(bHasEvents, bHasBroadcastedDelegates))
+			if (RuntimeState->bHasCustomTickRate
+				|| RuntimeState->DoesRequestTickTasks(bHasEvents)
+				|| RuntimeState->ShouldTickTransitions(bHasEvents, bHasBroadcastedDelegates))
 			{
+				bool bShow = true;
 				TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox);
 				if (RuntimeState->bHasCustomTickRate)
 				{
@@ -1178,7 +1197,7 @@ void SStateTreeViewRow::MakeFlagsWidget()
 						.ToolTipText(LOCTEXT("StateCustomTick", "The state has a custom tick rate."))
 					];
 				}
-				else if (RuntimeState->bHasTickTasks)
+				else if (RuntimeState->bCachedRequestTick)
 				{
 					Box->AddSlot()
 					.AutoWidth()
@@ -1190,7 +1209,8 @@ void SStateTreeViewRow::MakeFlagsWidget()
 						.ToolTipText(LOCTEXT("StateNodeTick", "The state contains at least one task that ticks at runtime."))
 					];
 				}
-				else if (RuntimeState->bHasTickTasksOnlyOnEvents)
+				//The task can tick, but it may not affect the scheduled system (see DelayTask as an example).
+				else if (RuntimeState->bCachedRequestTickOnlyOnEvents)
 				{
 					Box->AddSlot()
 					.AutoWidth()
@@ -1202,22 +1222,54 @@ void SStateTreeViewRow::MakeFlagsWidget()
 						.ToolTipText(LOCTEXT("StateNodeTickEvent", "The state contains at least one task that ticks at runtime when there's an event."))
 					];
 				}
-				
-				if (RuntimeState->bHasTransitionTasks)
+				else if (RuntimeState->bHasTransitionTasks)
 				{
 					Box->AddSlot()
 					.AutoWidth()
 					.VAlign(VAlign_Center)
 					[
 						SNew(SImage)
-						.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transitions"))
+						.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Flags.Tick"))
 						.ColorAndOpacity(IconTint)
-						.ToolTipText(LOCTEXT("StateNodeTickTransition", "The state contains at least one task that ticks at runtime when evaluating transitions."))
+						.ToolTipText(LOCTEXT("StateNodeTickTransitionTask", "The state contains at least one task that ticks at runtime when evaluating transitions."))
 					];
 				}
+				else if (RuntimeState->bHasTickTriggerTransitions)
+				{
+					Box->AddSlot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+						.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Flags.Tick"))
+						.ColorAndOpacity(IconTint)
+						.ToolTipText(LOCTEXT("StateNodeTickTransition", "The state contains at least one transition that ticks at runtime."))
+					];
+				}
+				else if (RuntimeState->bHasEventTriggerTransitions)
+				{
+					Box->AddSlot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+						.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Flags.TickOnEvent"))
+						.ColorAndOpacity(IconTint)
+						.ToolTipText(LOCTEXT("StateNodeTickTransitionEvent", "The state contains at least one transition that ticks at runtime when there's an event."))
+					];
+				}
+				else
+				{
+					// Don't show when bHasDelegateTriggerTransitions. It is not considered ticking.
+					// Don't show when the task ticked but not considered for scheduling.
+					bShow = false;
+				}
 
-				FlagsContainer->SetPadding(FMargin(4.0f));
-				FlagsContainer->SetContent(Box);
+				if (bShow)
+				{
+					FlagsContainer->SetPadding(FMargin(4.0f));
+					FlagsContainer->SetContent(Box);
+				}
 			}
 		}
 	}
@@ -1237,19 +1289,21 @@ FSlateColor SStateTreeViewRow::GetTitleColor(const float Alpha, const float Ligh
 	const UStateTreeEditorData* EditorData = WeakEditorData.Get();
 
 	FLinearColor Color(FColor(31, 151, 167));
-	
-	if (State != nullptr && EditorData != nullptr)
+
+	if (State && StateTreeViewModel)
 	{
-		if (const FStateTreeEditorColor* FoundColor = EditorData->FindColor(State->ColorRef))
+		Color = StateTreeViewModel->GetStateColor(State);
+
+		// @TODO: Dependency onto state centric to enable hierarchy driven colors. 
+		// Should instead be driven by view model.
+		if (UStateCentricViewSettings::IsStateCentricViewEnabled() && UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(StateTreeViewModel.Get()).bEnableHierarchyDrivenColors)
 		{
-			if (IsRootState() || State->Type == EStateTreeStateType::Subtree)
-			{
-				Color = UE::StateTree::Editor::LerpColorSRGB(FoundColor->Color, FColor::Black, 0.25f);
-			}
-			else
-			{
-				Color = FoundColor->Color;
-			}
+			Color = StateTreeViewModel->GetHierarchyBasedBackgroundColor(State);
+		}
+
+		if (IsRootState() || State->Type == EStateTreeStateType::Subtree)
+		{
+			Color = UE::StateTree::Editor::LerpColorSRGB(Color, FColor::Black, 0.25f);
 		}
 	}
 
@@ -1271,8 +1325,7 @@ FSlateColor SStateTreeViewRow::GetActiveStateColor() const
 		}
 		if (StateTreeViewModel && StateTreeViewModel->IsSelected(State))
 		{
-			// @todo: change to the common selection color.
-			return FLinearColor(FColor(236, 134, 39));
+			return FStateTreeEditorStyle::Get().GetSlateColor("Colors.StateSelection");
 		}
 	}
 
@@ -1456,7 +1509,7 @@ EVisibility SStateTreeViewRow::GetTaskIconVisibility(FGuid TaskID) const
 	bool bHasIcon = false;
 	if (const FStateTreeEditorNode* TaskNode = GetTaskNodeByID(TaskID))
 	{
-		if (const FStateTreeNodeBase* BaseNode = TaskNode->Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* BaseNode = TaskNode->GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			bHasIcon = !BaseNode->GetIconName().IsNone();
 		}
@@ -1468,7 +1521,7 @@ const FSlateBrush* SStateTreeViewRow::GetTaskIcon(FGuid TaskID) const
 {
 	if (const FStateTreeEditorNode* TaskNode = GetTaskNodeByID(TaskID))
 	{
-		if (const FStateTreeNodeBase* BaseNode = TaskNode->Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* BaseNode = TaskNode->GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			return UE::StateTreeEditor::EditorNodeUtils::ParseIcon(BaseNode->GetIconName()).GetIcon();
 		}
@@ -1480,7 +1533,7 @@ FSlateColor SStateTreeViewRow::GetTaskIconColor(FGuid TaskID) const
 {
 	if (const FStateTreeEditorNode* TaskNode = GetTaskNodeByID(TaskID))
 	{
-		if (const FStateTreeNodeBase* BaseNode = TaskNode->Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* BaseNode = TaskNode->GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			return FLinearColor(BaseNode->GetIconColor());
 		}
@@ -1528,7 +1581,7 @@ EVisibility SStateTreeViewRow::GetConditionIconVisibility(FGuid ConditionID) con
 	bool bHasIcon = false;
 	if (const FStateTreeEditorNode* Node = GetConditionNodeByID(ConditionID))
 	{
-		if (const FStateTreeNodeBase* BaseNode = Node->Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* BaseNode = Node->GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			bHasIcon = !BaseNode->GetIconName().IsNone();
 		}
@@ -1540,7 +1593,7 @@ const FSlateBrush* SStateTreeViewRow::GetConditionIcon(FGuid ConditionID) const
 {
 	if (const FStateTreeEditorNode* Node = GetConditionNodeByID(ConditionID))
 	{
-		if (const FStateTreeNodeBase* BaseNode = Node->Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* BaseNode = Node->GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			return UE::StateTreeEditor::EditorNodeUtils::ParseIcon(BaseNode->GetIconName()).GetIcon();
 		}
@@ -1552,7 +1605,7 @@ FSlateColor SStateTreeViewRow::GetConditionIconColor(FGuid ConditionID) const
 {
 	if (const FStateTreeEditorNode* Node = GetConditionNodeByID(ConditionID))
 	{
-		if (const FStateTreeNodeBase* BaseNode = Node->Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* BaseNode = Node->GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			return FLinearColor(BaseNode->GetIconColor());
 		}
@@ -1874,11 +1927,11 @@ FText SStateTreeViewRow::GetTransitionsDesc(const EStateTreeTransitionTrigger Tr
 		
 		for (const FStateTreeEditorNode& Task : State->Tasks)
 		{
-			AddLinksFromStruct(FStateTreeDataView(Task.Node.GetScriptStruct(), const_cast<uint8*>(Task.Node.GetMemory())));
+			AddLinksFromStruct(FStateTreeDataView(Task.GetNode().GetScriptStruct(), const_cast<uint8*>(Task.GetNode().GetMemory())));
 			AddLinksFromStruct(Task.GetInstance());
 		}
 
-		AddLinksFromStruct(FStateTreeDataView(State->SingleTask.Node.GetScriptStruct(), const_cast<uint8*>(State->SingleTask.Node.GetMemory())));
+		AddLinksFromStruct(FStateTreeDataView(State->SingleTask.GetNode().GetScriptStruct(), const_cast<uint8*>(State->SingleTask.GetNode().GetMemory())));
 		AddLinksFromStruct(State->SingleTask.GetInstance());
 	}
 
@@ -1961,6 +2014,11 @@ const FSlateBrush* SStateTreeViewRow::GetTransitionsIcon(const EStateTreeTransit
 			case EStateTreeTransitionType::NextSelectableState:
 				IconType |= IconNext;
 				break;
+			case EStateTreeTransitionType::Parent:
+			case EStateTreeTransitionType::NextParent:
+			case EStateTreeTransitionType::NextSelectableParent:
+				IconType |= IconParent;
+				break;
 			case EStateTreeTransitionType::GotoState:
 				IconType |= IconGoto;
 				break;
@@ -1971,7 +2029,7 @@ const FSlateBrush* SStateTreeViewRow::GetTransitionsIcon(const EStateTreeTransit
 		}
 	}
 
-	if (FMath::CountBits(static_cast<uint64>(IconType)) > 1)
+	if (FMath::CountBits64(static_cast<uint64>(IconType)) > 1)
 	{
 		// Prune down to just one icon.
 		IconType = IconGoto;
@@ -2068,15 +2126,17 @@ EVisibility SStateTreeViewRow::GetTransitionsVisibility(const EStateTreeTransiti
 		
 		for (const FStateTreeEditorNode& Task : State->Tasks)
 		{
-			if (HasAnyLinksInStruct(FStateTreeDataView(Task.Node.GetScriptStruct(), const_cast<uint8*>(Task.Node.GetMemory())))
-				|| HasAnyLinksInStruct(Task.GetInstance()))
+			if (HasAnyLinksInStruct(Task.GetNode())
+				|| HasAnyLinksInStruct(Task.GetInstance())
+				|| HasAnyLinksInStruct(Task.GetExecutionRuntimeData()))
 			{
 				return EVisibility::Visible;
 			}
 		}
 
-		if (HasAnyLinksInStruct(FStateTreeDataView(State->SingleTask.Node.GetScriptStruct(), const_cast<uint8*>(State->SingleTask.Node.GetMemory())))
-			|| HasAnyLinksInStruct(State->SingleTask.GetInstance()))
+		if (HasAnyLinksInStruct(State->SingleTask.GetNode())
+			|| HasAnyLinksInStruct(State->SingleTask.GetInstance())
+			|| HasAnyLinksInStruct(State->SingleTask.GetExecutionRuntimeData()))
 		{
 			return EVisibility::Visible;
 		}
@@ -2223,6 +2283,18 @@ TOptional<EItemDropZone> SStateTreeViewRow::HandleCanAcceptDrop(const FDragDropE
 	if (DragDropOperation.IsValid())
 	{
 		DragDropOperation->SetCanDrop(true);
+		
+		if (DragDropOperation->IsDraggingNode())
+		{
+			const bool bIsSameState = DragDropOperation->OriginState == TargetState;
+			DragDropOperation->SetCanDrop(!bIsSameState);
+			if (bIsSameState || DropZone != EItemDropZone::OntoItem)
+			{
+				return TOptional<EItemDropZone>();
+			}
+			
+			return DropZone;
+		}
 
 		// Cannot drop on selection or child of selection.
 		if (StateTreeViewModel && StateTreeViewModel->IsChildOfSelection(TargetState.Get()))
@@ -2244,17 +2316,32 @@ FReply SStateTreeViewRow::HandleAcceptDrop(const FDragDropEvent& DragDropEvent, 
 	{
 		if (StateTreeViewModel)
 		{
-			if (DropZone == EItemDropZone::AboveItem)
+			if (DragDropOperation->IsDraggingNode())
 			{
-				StateTreeViewModel->MoveSelectedStatesBefore(TargetState.Get());
-			}
-			else if (DropZone == EItemDropZone::BelowItem)
-			{
-				StateTreeViewModel->MoveSelectedStatesAfter(TargetState.Get());
+				if (DragDropOperation->bIsControlKeyDown)
+				{
+					StateTreeViewModel->CopyNode(DragDropOperation->OriginState.Get(), DragDropOperation->NodeID);
+					StateTreeViewModel->PasteNodesToStates(MakeConstArrayView({TargetState.Get()}));
+				}
+				else
+				{
+					StateTreeViewModel->MoveNode(DragDropOperation->OriginState, TargetState, DragDropOperation->NodeID);
+				}
 			}
 			else
 			{
-				StateTreeViewModel->MoveSelectedStatesInto(TargetState.Get());
+				if (DropZone == EItemDropZone::AboveItem)
+				{
+					StateTreeViewModel->MoveSelectedStatesBefore(TargetState.Get());
+				}
+				else if (DropZone == EItemDropZone::BelowItem)
+				{
+					StateTreeViewModel->MoveSelectedStatesAfter(TargetState.Get());
+				}
+				else
+				{
+					StateTreeViewModel->MoveSelectedStatesInto(TargetState.Get());
+				}
 			}
 
 			return FReply::Handled();

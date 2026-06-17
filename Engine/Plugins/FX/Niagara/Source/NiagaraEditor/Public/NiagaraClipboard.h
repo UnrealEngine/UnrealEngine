@@ -101,13 +101,16 @@ class UNiagaraClipboardRenderer : public UObject
 	GENERATED_BODY()
 
 public:
-	static NIAGARAEDITOR_API const UNiagaraClipboardRenderer* CreateRenderer(UObject* InOuter, UNiagaraRendererProperties* Renderer, TOptional<FNiagaraStackNoteData> StackNoteData = TOptional<FNiagaraStackNoteData>());
+	static NIAGARAEDITOR_API const UNiagaraClipboardRenderer* CreateRenderer(UObject* InOuter, UNiagaraRendererProperties* Renderer, TOptional<FNiagaraStackNoteData> StackNoteData = TOptional<FNiagaraStackNoteData>(), TOptional<FText> AlternateDisplayName = TOptional<FText>());
 
 	UPROPERTY()
 	TObjectPtr<UNiagaraRendererProperties> RendererProperties;
 
 	UPROPERTY()
-	FNiagaraStackNoteData StackNoteData;
+	TOptional<FNiagaraStackNoteData> StackNoteData;
+
+	UPROPERTY()
+	TOptional<FText> AlternateDisplayName;
 };
 
 UENUM()
@@ -234,10 +237,22 @@ struct FNiagaraClipboardPortableValue
 	static FNiagaraClipboardPortableValue NIAGARAEDITOR_API CreateFromTypedValue(const FNiagaraTypeDefinition& InType, const FNiagaraVariant& InValue);
 	static FNiagaraClipboardPortableValue NIAGARAEDITOR_API CreateFromPropertyHandle(const IPropertyHandle& InPropertyHandle);
 
+	template<typename StructType>
+	static FNiagaraClipboardPortableValue CreateFromStructValue(const StructType& InStructValue)
+	{
+		return CreateFromStructValue(*StructType::StaticStruct(), (uint8*)&InStructValue);
+	}
+
 	NIAGARAEDITOR_API bool TryUpdateStructValue(const UScriptStruct& TargetStruct, uint8* StructMemory) const;
 	NIAGARAEDITOR_API bool CanUpdateTypedValue(const FNiagaraTypeDefinition& InTargetInputType) const;
 	NIAGARAEDITOR_API bool TryUpdateTypedValue(const FNiagaraTypeDefinition& InTargetInputType, FNiagaraVariant& InValue) const;
 	NIAGARAEDITOR_API bool TryUpdatePropertyHandle(IPropertyHandle& InTargetPropertyHandle) const;
+
+	template<typename StructType>
+	bool TryUpdateStructValue(StructType& OutStructValue) const 
+	{
+		return TryUpdateStructValue(*StructType::StaticStruct(), (uint8*)&OutStructValue);
+	}
 
 	UPROPERTY()
 	FString ValueString;
@@ -292,6 +307,10 @@ public:
 	NIAGARAEDITOR_API void SetClipboardContent(UNiagaraClipboardContent* ClipboardContent);
 
 	NIAGARAEDITOR_API const UNiagaraClipboardContent* GetClipboardContent() const;
+
+	NIAGARAEDITOR_API static FString ClipboardContentToString(UNiagaraClipboardContent* ClipboardContent);
+
+	NIAGARAEDITOR_API static UNiagaraClipboardContent* ClipboardContentFromString(const FString& ClipboardText);
 };
 
 UCLASS(MinimalAPI)

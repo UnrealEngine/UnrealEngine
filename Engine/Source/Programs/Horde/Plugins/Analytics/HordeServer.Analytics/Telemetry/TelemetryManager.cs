@@ -48,6 +48,15 @@ namespace HordeServer.Telemetry
 			}
 
 			_telemetrySinks.Add(serviceProvider.GetRequiredService<MetricTelemetrySink>());
+
+			// Add any additional sinks registered by plugins
+			foreach (ITelemetrySink sink in serviceProvider.GetServices<ITelemetrySink>())
+			{
+				if (!_telemetrySinks.Contains(sink))
+				{
+					_telemetrySinks.Add(sink);
+				}
+			}
 		}
 
 		/// <inheritdoc/>

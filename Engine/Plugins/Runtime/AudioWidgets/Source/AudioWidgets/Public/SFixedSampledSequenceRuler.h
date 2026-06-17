@@ -38,6 +38,8 @@ public:
 	UE_API void OnStyleUpdated(const FFixedSampleSequenceRulerStyle UpdatedStyle);
 	UE_API FReply LaunchContextMenu();
 
+	UE_API void SetPlayheadVisible(bool Enable);
+
 	/** Delegate sent when the user selects a new display unit from the RMB menu*/
 	FOnTimeUnitMenuSelection OnTimeUnitMenuSelection;
 

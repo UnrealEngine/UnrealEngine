@@ -17,6 +17,8 @@
 class FAssetPackageData;
 class FSharedBuffer;
 
+namespace UE::Cook::Artifact { struct FAppendPackageMetaDataContext; }
+
 namespace UE::TargetDomain
 {
 
@@ -27,7 +29,7 @@ void CookInitialize();
 bool IsIncrementalCookEnabled(FName PackageName, bool bAllowAllClasses);
 
 /** Store extra information derived during save and used by the cooker for the given EditorDomain package. */
-void CommitEditorDomainCookAttachments(FName PackageName, TArrayView<IPackageWriter::FCommitAttachmentInfo> Attachments);
+void CommitEditorDomainCookAttachments(FName PackageName, UE::Cook::Artifact::FAppendPackageMetaDataContext& Context);
 
 /**
  * Reads / writes an oplog for EditorDomain BuildDefinitionLists.
@@ -39,7 +41,7 @@ public:
 	FEditorDomainOplog();
 
 	bool IsValid() const;
-	void CommitPackage(FName PackageName, TArrayView<IPackageWriter::FCommitAttachmentInfo> Attachments);
+	void CommitPackage(FName PackageName, UE::Cook::Artifact::FAppendPackageMetaDataContext& Context);
 	void GetOplogAttachments(TArrayView<FName> PackageName,
 		TArrayView<FUtf8StringView> AttachmentKeys,
 		TUniqueFunction<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)>&& Callback);
@@ -67,7 +69,7 @@ private:
 	static void StaticInit();
 	static bool IsReservedOplogKey(FUtf8StringView Key);
 
-	UE::FZenStoreHttpClient HttpClient;
+	TUniquePtr<UE::FZenStoreHttpClient> HttpClient;
 	FCriticalSection Lock;
 	TMap<FName, FOplogEntry> Entries;
 	bool bConnectSuccessful = false;

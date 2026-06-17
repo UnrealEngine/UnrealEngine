@@ -5,6 +5,7 @@
 #include "CurveEditorTypes.h"
 #include "Misc/Optional.h"
 #include "Tools/Lattice/LatticeFwd.h"
+#include "Tools/Lattice/LatticePointMetaData.h"
 #include "Tools/Lattice/PerCurveLatticeData.h"
 
 class FCurveEditor;
@@ -16,7 +17,8 @@ struct FPerCurveSnapshot
 {
 	FTransform2d GlobalToLocalTransform;
 	TArray<FLatticeKeyCoords> KeyCoords;
-	TArray<FKeyHandle> Keys;
+	/** The metadata for each point in the cell. */
+	TArray<FLatticePointMetaData> MetaData;
 	
 	friend FArchive& operator<<(FArchive& InArchive, FPerCurveSnapshot& InSnapshot);
 };

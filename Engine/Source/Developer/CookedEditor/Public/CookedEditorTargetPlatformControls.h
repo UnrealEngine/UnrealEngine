@@ -33,9 +33,7 @@ public:
 		PackageManager = MoveTemp(ExistingManager);
 	}
 
-	~TCookedEditorTargetPlatformControls()
-	{
-	}
+	~TCookedEditorTargetPlatformControls() = default;
 
 	virtual FString PlatformName() const override
 	{
@@ -80,11 +78,6 @@ public:
 		}
 	}
 
-	virtual bool IsRunningPlatform() const override
-	{
-		return false;
-	}
-
 	virtual float GetVariantPriority() const override
 	{
 		// by returning -1, we will never use this variant when targeting host platform this class implements
@@ -126,9 +119,7 @@ public:
 		PackageManager = MoveTemp(ExistingManager);
 	}
 
-	~TCookedCookerTargetPlatformControls()
-	{
-	}
+	~TCookedCookerTargetPlatformControls() = default;
 
 
 	virtual FString PlatformName() const override
@@ -187,22 +178,12 @@ public:
 		// no textures please
 	}
 
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override
-	{
-		// no textures please
-	}
-
 	virtual bool SupportsVariants() const override
 	{
 		return false;
 	}
 
 	virtual bool AllowAudioVisualData() const override
-	{
-		return false;
-	}
-
-	virtual bool IsRunningPlatform() const override
 	{
 		return false;
 	}

@@ -75,21 +75,18 @@ void FGenerateCardsClumpsNode::Evaluate(UE::Dataflow::FContext& Context, const F
 						bool bHasClumps = FHairCardGeneratorUtils::RunCardsGeneration(GenerationSettings, LODSettings.PipelineFlags,
 				[&StrandsClumps, &NumClumps, &StrandsFilter](const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags)
 						{
-							TArray<int32> FilterClumps; int32 ClumpCount = 0;
-							if(FHairCardGeneratorUtils::GenerateCardsClumps(GenerationSettings, FilterIndex, GenFlags, FilterClumps, ClumpCount))
+							FHairCardClumpData ClumpData;
+							if(FHairCardGeneratorUtils::GenerateCardsClumps(GenerationSettings, FilterIndex, GenFlags, ClumpData))
 							{
-								int32 NumFilterClumps = 0;
-								for (int32 CurveIndex = 0, NumCurves = FilterClumps.Num()-1; CurveIndex < NumCurves; ++CurveIndex)
+								for (int32 CurveIndex = 0; CurveIndex < ClumpData.StrandLabels.Num(); ++CurveIndex)
 								{
-									if (StrandsClumps.IsValidIndex(CurveIndex) && (FilterClumps[CurveIndex] != INDEX_NONE))
+									if (StrandsClumps.IsValidIndex(CurveIndex) && ClumpData.StrandLabels[CurveIndex] != INDEX_NONE)
 									{
-										StrandsClumps[CurveIndex] = FilterClumps[CurveIndex] + NumClumps;
+										StrandsClumps[CurveIndex] = ClumpData.StrandLabels[CurveIndex] + NumClumps;
 										StrandsFilter[CurveIndex] = FilterIndex;
-										NumFilterClumps = FMath::Max(NumFilterClumps,  FilterClumps[CurveIndex]);
 									}
 								}
-								NumFilterClumps += 1;
-								NumClumps += NumFilterClumps;
+								NumClumps += ClumpData.MaxMainClump + 1;
 								return true;
 							}
 							return false;

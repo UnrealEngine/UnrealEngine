@@ -50,7 +50,7 @@ void FVariableBindingPropertyCustomization::CustomizeHeader(TSharedRef<IProperty
 				break;
 			}
 			
-			if (UAnimNextRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+			if (UUAFRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UUAFRigVMAssetEditorData>())
 			{
 				TWeakObjectPtr<UAnimNextVariableEntry> WeakEntry(VariableEntry);
 				EditorData->OnModified().AddSP(this, &FVariableBindingPropertyCustomization::OnEditorDataModified, WeakEntry);
@@ -73,6 +73,10 @@ void FVariableBindingPropertyCustomization::CustomizeHeader(TSharedRef<IProperty
 		.AutoWidth()
 		[
 			SAssignNew(ValueWidget, SComboButton)
+			.ForegroundColor_Lambda([this]()
+			{
+				return bIsBindingValid ? FSlateColor::UseForeground() : FLinearColor::Red;
+			})
 			.Visibility_Lambda([this]()
 			{
 				return bShowBindingSelector ? EVisibility::Visible : EVisibility::Collapsed;
@@ -130,7 +134,7 @@ void FVariableBindingPropertyCustomization::CustomizeHeader(TSharedRef<IProperty
 		]
 	];
 
-	RequestRefresh();
+	Refresh();
 }
 
 void FVariableBindingPropertyCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
@@ -179,6 +183,7 @@ void FVariableBindingPropertyCustomization::Refresh()
 	{
 		NameText = LOCTEXT("MultipleTypes", "Multiple Types");
 		TooltipText = LOCTEXT("MultipleTypes", "Multiple Types");
+		bIsBindingValid = true;
 		bShowBindingSelector = true;
 		return;
 	}
@@ -221,6 +226,7 @@ void FVariableBindingPropertyCustomization::Refresh()
 		// Common values
 		NameText = GetBindingDisplayNameText(BindingData);
 		TooltipText = GetBindingTooltipText(BindingData);
+		bIsBindingValid = ValidateBinding(BindingData);
 		bShowBindingSelector = true;
 	}
 	else if(BindingStruct != nullptr)
@@ -228,6 +234,7 @@ void FVariableBindingPropertyCustomization::Refresh()
 		// No common values, but common struct, allow selection
 		NameText = LOCTEXT("MultipleValues", "Multiple Values");
 		TooltipText = LOCTEXT("MultipleValues", "Multiple Values");
+		bIsBindingValid = true;
 		bShowBindingSelector = true;
 	}
 	else
@@ -235,6 +242,7 @@ void FVariableBindingPropertyCustomization::Refresh()
 		// No common struct, dont allow binding selection 
 		NameText = LOCTEXT("MultipleValues", "Multiple Values");
 		TooltipText = LOCTEXT("MultipleValues", "Multiple Values");
+		bIsBindingValid = true;
 		bShowBindingSelector = false;
 	}
 }
@@ -279,6 +287,21 @@ FText FVariableBindingPropertyCustomization::GetBindingTooltipText(TConstStructV
 	}
 	
 	return TextBuilder.ToText();
+}
+
+bool FVariableBindingPropertyCustomization::ValidateBinding(TConstStructView<FAnimNextVariableBindingData> InBindingData)
+{
+	if(InBindingData.IsValid())
+	{
+		UncookedOnly::IAnimNextUncookedOnlyModule& UncookedOnlyModule = FModuleManager::GetModuleChecked<UncookedOnly::IAnimNextUncookedOnlyModule>("UAFUncookedOnly");
+		if(TSharedPtr<UncookedOnly::IVariableBindingType> BindingType = UncookedOnlyModule.FindVariableBindingType(InBindingData.GetScriptStruct()))
+		{
+			FText Error;
+			return BindingType->Validate(InBindingData, Error);
+		}
+	}
+
+	return true;
 }
 
 TSharedRef<SWidget> FVariableBindingPropertyCustomization::CreateBindingWidget() const

@@ -929,7 +929,7 @@ public:
 				]
 		];
 
-		UE_LOG(LogEditorClassViewer, VeryVerbose, TEXT("CLASS [%s]"), **ClassName);
+		UE_LOGF(LogEditorClassViewer, VeryVerbose, "CLASS [%ls]", **ClassName);
 
 
 		STableRow< TSharedPtr<FString> >::ConstructInternal(
@@ -1416,7 +1416,7 @@ void FClassHierarchy::PopulateClassHierarchy()
 			}
 			else
 			{
-				UE_LOG(LogEditorClassViewer, Warning, TEXT("AssetRegistry Blueprint %s is missing tag value for %s. Blueprint will not be available to ClassViewer when unloaded."),
+				UE_LOGF(LogEditorClassViewer, Warning, "AssetRegistry Blueprint %ls is missing tag value for %ls. Blueprint will not be available to ClassViewer when unloaded.",
 					*AssetData.GetObjectPathString(), *FBlueprintTags::GeneratedClassPath.ToString());
 			}
 		}
@@ -1458,7 +1458,7 @@ void FClassHierarchy::PopulateClassHierarchy()
 		}
 		if (!ParentNodePtr)
 		{
-			UE_LOG(LogEditorClassViewer, Warning, TEXT("Class %s has parent %s, but this parent is not found. The Class will not be shown in ClassViewer."),
+			UE_LOGF(LogEditorClassViewer, Warning, "Class %ls has parent %ls, but this parent is not found. The Class will not be shown in ClassViewer.",
 				*KVPair.Key.ToString(), *Node->ParentClassPath.ToString());
 			continue;
 		}

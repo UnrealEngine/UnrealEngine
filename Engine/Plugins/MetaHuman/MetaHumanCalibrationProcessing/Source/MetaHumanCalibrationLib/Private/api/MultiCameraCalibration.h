@@ -49,7 +49,7 @@ public:
      * @param[out] OutChessboardSharpness The estimated sharpness of the corner points in the image points detected in the image
      * @returns True if successful, false if chessboard pattern is not detected.
      */
-    bool DetectPattern(const std::string& InCameraName, const unsigned char* InImage, std::vector<float>& OutPoints, double& OutChessboardSharpness) const;
+    bool DetectPattern(const std::string& InCameraName, const unsigned char* InImage, std::vector<double>& OutPoints, double& OutChessboardSharpness) const;
 
     /**
      * Calibrates the intrinsics and extrinsics of the added cameras
@@ -58,8 +58,8 @@ public:
      * @param[out] OutMSE The reprojection error from the calibration
      * @returns True if successful, false upon any error.
      */
-    bool Calibrate(const std::vector<std::map<std::string, std::vector<float>>>& InCornerPointsPerCameraPerFrame,
-                   std::map<std::string, OpenCVCamera>& OutCalibrations,
+    bool Calibrate(const std::vector<std::map<std::string, std::vector<double>>>& InCornerPointsPerCameraPerFrame,
+                   std::map<std::string, OpenCVCameraD>& OutCalibrations,
                    double& OutMSE);
 
     /**
@@ -70,7 +70,7 @@ public:
      * @returns True if successful, false upon any error.
      */
     bool Calibrate(const std::vector<std::map<std::string, const unsigned char*>>& InImagePerCameraPerFrame,
-                   std::map<std::string, OpenCVCamera>& OutCalibrations,
+                   std::map<std::string, OpenCVCameraD>& OutCalibrations,
                    double& OutMSE);
 
     /**
@@ -79,7 +79,7 @@ public:
      * @param[in] InExportFilepath The filepath the calibration json will be written to
      * @returns True if successful, false upon any error.
      */
-    bool ExportCalibrations(const std::map<std::string, OpenCVCamera>& InCalibrations, const std::string& InExportFilepath) const;
+    bool ExportCalibrations(const std::map<std::string, OpenCVCameraD>& InCalibrations, const std::string& InExportFilepath) const;
 
 private:
     struct Private;

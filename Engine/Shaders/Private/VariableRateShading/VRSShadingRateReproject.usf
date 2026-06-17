@@ -45,7 +45,8 @@ float2 ReprojectBufferUV(uint3 DispatchThreadId, uint3 GroupThreadId, float2 Buf
 		// Center the UV in the middle of the 2x2 block
 		float2 UVOffset = ScaledUVOffset;
 		float2 DepthUV = UVOffset + (float2(DispatchThreadId.xy) + float2(1, 1)) * pixelUVSize;
-		CachedDepth[CachedDepthIndex.x][CachedDepthIndex.y] = LookupDeviceZ(DepthUV);  
+		DepthUV = clamp(DepthUV, View.BufferBilinearUVMinMax.xy, View.BufferBilinearUVMinMax.zw);
+		CachedDepth[CachedDepthIndex.x][CachedDepthIndex.y] = LookupDeviceZ(DepthUV);
     }
 	GroupMemoryBarrierWithGroupSync();
 
@@ -66,7 +67,7 @@ void RescaleVariableRateShading(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	StereoSetupCS(0); // Needed to support ViewportUVToBufferUV, since that function uses ResolvedView when INSTANCED_STEREO && !MOBILE_MULTI_VIEW
+	StereoSetupCS(0); // Needed to support ViewportUVToBufferUV / BufferUVToViewportUV, which read from ResolvedView under INSTANCED_STEREO || MOBILE_MULTI_VIEW
 
 	bool bValidThread = DispatchThreadId.x < ScaledSRIDimensions.x && DispatchThreadId.y < ScaledSRIDimensions.y;
 	

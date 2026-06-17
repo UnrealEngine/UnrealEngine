@@ -31,6 +31,8 @@ class UNiagaraEmitter;
 class UNiagaraEventReceiverEmitterAction;
 class UNiagaraSimulationStageBase;
 class UNiagaraEditorDataBase;
+class UNiagaraSystem;
+struct FNiagaraScriptRuntimeCompiledData;
 
 //TODO: Event action that spawns other whole Systems?
 //One that calls a BP exposed delegate?
@@ -225,11 +227,38 @@ struct FNiagaraDetailsLevelScaleOverrides
 struct FMemoryRuntimeEstimation
 {
 	TMap<uint64, int32> RuntimeAllocations;
-	bool IsEstimationDirty = false;
+	UE_DEPRECATED(5.8, "Direct use of IsEstimationDirty is deprecated please use the get / set methods")
+	std::atomic<bool> IsEstimationDirty = false;
 	int32 AllocationEstimate = 0;
 
+	FMemoryRuntimeEstimation();
+	FMemoryRuntimeEstimation(const FMemoryRuntimeEstimation& Other) { *this = Other; }
+
+	FMemoryRuntimeEstimation& operator=(const FMemoryRuntimeEstimation& Other)
+	{
+		EstimationCriticalSection = Other.EstimationCriticalSection;
+		RuntimeAllocations = Other.RuntimeAllocations;
+		SetIsEstimationDirty(Other.GetIsEstimationDirty());
+		AllocationEstimate = Other.AllocationEstimate;
+		return *this;
+	}
+
+	void SetIsEstimationDirty(bool bIsDirty)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		IsEstimationDirty.store(bIsDirty, std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	bool GetIsEstimationDirty() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return IsEstimationDirty.load(std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
 	NIAGARA_API FCriticalSection* GetCriticalSection();
-	NIAGARA_API void Init();
+
 private:
 	TSharedPtr<FCriticalSection> EstimationCriticalSection;
 };
@@ -261,6 +290,9 @@ struct FVersionedNiagaraEmitterData
 	/** Asset reference to a python script to run when updating to this script version. */
 	UPROPERTY()
 	FFilePath ScriptAsset;
+
+	UPROPERTY()
+	TSubclassOf<UNiagaraVersionUpgradeBase> UpdateUtilityClass;
 #endif //WITH_EDITORONLY_DATA
 
 	/* If this emitter version is no longer meant to be used, this option should be set.*/
@@ -302,6 +334,13 @@ struct FVersionedNiagaraEmitterData
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Emitter", meta = (SegmentedDisplay))
 	ENiagaraSimTarget SimTarget = ENiagaraSimTarget::CPUSim;
+	
+	// Determines how important this emitter is for the runtime and rendering of the system.
+	// An emitter with low priority does not block system execution or other emitters from rendering if its own materials are not yet done compiling.
+	// A critical emitter can block both activation and rendering of the system until it's ready.
+	// See also: readiness settings in the effect type.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Emitter")
+	ENiagaraEmitterImportance Importance = ENiagaraEmitterImportance::Normal;
 
 	/**
 	How should we calculate bounds for the emitter.
@@ -380,12 +419,13 @@ struct FVersionedNiagaraEmitterData
 	NIAGARA_API bool UsesScript(const UNiagaraScript* Script) const;
 	NIAGARA_API bool IsReadyToRun() const;
 	const TArray<UNiagaraRendererProperties*>& GetRenderers() const { return RendererProperties; }
+	UNiagaraRendererProperties* GetRenderer(int32 RendererIndex)const { return RendererProperties.IsValidIndex(RendererIndex) ? RendererProperties[RendererIndex] : nullptr; }
 	NIAGARA_API void GetScripts(TArray<UNiagaraScript*>& OutScripts, bool bCompilableOnly = true, bool bEnabledOnly = false) const;
 	NIAGARA_API UNiagaraScript* GetScript(ENiagaraScriptUsage Usage, FGuid UsageId) const;
 	UNiagaraScript* GetGPUComputeScript() { return GPUComputeScript; }
 	const UNiagaraScript* GetGPUComputeScript() const { return GPUComputeScript; }
 	inline const TArray<FNiagaraEventScriptProperties>& GetEventHandlers() const { return EventHandlerScriptProps; }
-	NIAGARA_API void CacheFromCompiledData(const FNiagaraDataSetCompiledData* CompiledData, const UNiagaraEmitter& Emitter);
+	NIAGARA_API void CacheFromCompiledData(const FNiagaraDataSetCompiledData* CompiledData, const UNiagaraEmitter& Emitter, const FGuid& EmitterHandleId);
 	NIAGARA_API void CacheFromShaderCompiled();
 	bool IsAllowedToExecute() const { return bIsAllowedToExecute; }
 	NIAGARA_API bool UsesInterpolatedSpawning() const;
@@ -429,8 +469,10 @@ struct FVersionedNiagaraEmitterData
 	template<typename TAction>
 	void ForEachScript(TAction Func) const;
 
+	/** Performs the passed action for all platform sets in this emitter.
+	Include NiagaraEmitterImpl.h to be able to call this function */
 	template<typename TAction>
-	void ForEachPlatformSet(TAction Func);
+	inline void ForEachPlatformSet(const UNiagaraSystem& OwningSystem, const FGuid& EmitterHandleId, TAction Func);
 
 	/** Returns true if this emitter's platform filter allows it on this platform and quality level. */
 	NIAGARA_API bool IsAllowedByScalability() const;
@@ -1125,38 +1167,4 @@ void FVersionedNiagaraEmitterData::ForEachScript(TAction Func) const
 	{
 		Func(EventScriptProps.Script);
 	}
-}
-
-template<typename TAction>
-void FVersionedNiagaraEmitterData::ForEachPlatformSet(TAction Func)
-{
-	Func(Platforms);
-
-	for (FNiagaraEmitterScalabilityOverride& Override : ScalabilityOverrides.Overrides)
-	{
-		Func(Override.Platforms);
-	}
-
-	for (UNiagaraRendererProperties* Renderer : RendererProperties)
-	{
-		if(Renderer)
-		{
-			Renderer->ForEachPlatformSet(Func);
-		}
-	}
-
-	auto HandleScript = [Func](UNiagaraScript* NiagaraScript)
-	{
-		if (NiagaraScript)
-		{
-			for (const FNiagaraScriptResolvedDataInterfaceInfo& DataInterfaceInfo : NiagaraScript->GetResolvedDataInterfaces())
-			{
-				if (UNiagaraDataInterfacePlatformSet* PlatformSetDI = Cast<UNiagaraDataInterfacePlatformSet>(DataInterfaceInfo.ResolvedDataInterface))
-				{
-					Func(PlatformSetDI->Platforms);
-				}
-			}
-		}
-	};
-	ForEachScript(HandleScript);
 }

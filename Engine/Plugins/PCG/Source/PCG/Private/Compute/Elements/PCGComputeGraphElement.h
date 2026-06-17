@@ -9,6 +9,7 @@
 #include "Compute/PCGDataBinding.h"
 #include "ComputeFramework/ComputeGraphInstance.h"
 
+#include "Async/Future.h"
 #include "Tasks/Task.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -31,6 +32,8 @@ enum class EPCGComputeGraphExecutionPhase : uint8
 	WaitForExecutionComplete,
 	PostExecute,
 	DebugAndInspection,
+	/** Wait for per-kernel GPU timing results to arrive via async callbacks (editor only, requires HAS_GPU_STATS). */
+	WaitForPerformanceData,
 	Done,
 };
 
@@ -41,6 +44,9 @@ public:
 	virtual ~FPCGComputeGraphContext();
 
 	bool HasPendingAsyncOperations() const;
+
+	/** Resolves and assigns ComputeGraph from the executor's compiler cache. Returns true if the graph was found. */
+	bool ResolveComputeGraph(const UPCGGraph* InGraph, uint32 GridSize, uint32 InComputeGraphIndex);
 
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
@@ -83,8 +89,20 @@ public:
 
 	std::atomic<bool> bGraphValid = false;
 
+#if PCG_PROFILING_ENABLED
+	/** Accumulated output memory size per GPU node, computed from data descriptions before the cache is flushed. */
+	TMap<TObjectKey<const UPCGNode>, uint64> NodeOutputMemorySizes;
+#endif
+
 	using FDebugDataPrepareAction = TFunction<bool(FPCGComputeGraphContext*)>;
 	TArray<FDebugDataPrepareAction> DebugDataPrepareActions;
+
+#if HAS_GPU_STATS
+	/** Per-kernel futures that become ready when the GPU profiler fires the timing callback for each kernel.
+	 *  Fulfilled by FComputeFrameworkGPUStat::OnTimingResults (value = busy time in ms) or with 0.0 on abort.
+	 *  WaitForPerformanceData polls these until all are ready, then PostExecuteInternal reads the values. */
+	TArray<TFuture<FComputeFrameworkKernelTiming>> KernelTimingFutures;
+#endif
 };
 
 /** Executes a CF graph. Created by the compiler when collapsing GPU nodes rather than by a settings/node. */
@@ -135,6 +153,10 @@ protected:
 	void StoreDataForInspection(FPCGComputeGraphContext* InContext) const;
 
 	void LogCompilationMessages(FPCGComputeGraphContext* InContext) const;
+#endif
+
+#if PCG_PROFILING_ENABLED
+	void ComputeNodeOutputMemorySize(FPCGComputeGraphContext* InContext) const;
 #endif
 };
 

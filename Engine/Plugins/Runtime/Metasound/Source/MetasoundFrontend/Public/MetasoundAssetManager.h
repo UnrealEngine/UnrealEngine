@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "JsonObjectConverter.h"
 #include "MetasoundAssetKey.h"
+#include "MetasoundAssetManagerTransaction.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendDocumentBuilderRegistry.h"
 #include "MetasoundFrontendQuery.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundVertex.h"
@@ -58,36 +59,6 @@ struct FMetaSoundDocumentInfo
 
 namespace Metasound::Frontend
 {
-	namespace AssetTags
-	{
-		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
-		extern const FString UE_API ArrayDelim;
-
-#if WITH_EDITORONLY_DATA
-		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
-		extern const FName UE_API IsPreset;
-#endif // WITH_EDITORONLY_DATA
-
-
-		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
-		extern const FName UE_API AssetClassID;
-
-		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
-		extern const FName UE_API RegistryVersionMajor;
-
-		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
-		extern const FName UE_API RegistryVersionMinor;
-
-#if WITH_EDITORONLY_DATA
-		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
-		extern const FName UE_API RegistryInputTypes;
-
-		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
-		extern const FName UE_API RegistryOutputTypes;
-#endif // WITH_EDITORONLY_DATA
-	} // namespace AssetTags
-
-
 	struct FMetaSoundAssetRegistrationOptions
 	{
 		// If true, forces a re-register of this class (and all class dependencies
@@ -285,6 +256,12 @@ namespace Metasound::Frontend
 		// If multiple assets are associated with the given key, the last one is returned. 
 		virtual FMetasoundAssetBase* FindAsset(const FMetaSoundAssetKey& InAssetKey) const = 0;
 
+		// Returns all class info associated with the given asset key (may be more than one due to errors in duplication
+		// of assets, improper plugin migration, etc. but should usually just be a single entry) registered
+		// with the manager. Info may not be returned if the asset has yet to be registered with the MetaSoundAssetManager
+		// or may be out-of-date if edited after last registration attempt via AddOrUpdate... calls.
+		virtual TArray<Frontend::FMetaSoundClassInfo> FindRegisteredClassInfo(const FMetaSoundAssetKey& InKey) const = 0;
+
 		// Returns object (if loaded) associated with the given key as a Document Interface (null if key not registered with the AssetManager)
 		virtual TScriptInterface<IMetaSoundDocumentInterface> FindAssetAsDocumentInterface(const FMetaSoundAssetKey& InKey) const = 0;
 
@@ -315,7 +292,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual bool GetReferencedPresetHierarchy(FMetasoundAssetBase& InAsset, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const = 0;
 #endif // WITH_EDITOR
 
-		// returns whether or not the given class is defined as a registered asset
+		// Returns default registration options for MetaSound assets
+		UE_INTERNAL virtual Frontend::FMetaSoundAssetRegistrationOptions GetRegistrationOptions() const = 0;
+
+		// Returns whether or not the given ClassMetadata is both valid asset ClassMetadata and is registered.
 		virtual bool IsAssetClass(const FMetasoundFrontendClassMetadata& ClassMetadata) const = 0;
 
 		UE_DEPRECATED(5.6, "Moved to Iterate ClassInfo")
@@ -343,11 +323,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual bool ReassignClassName(TScriptInterface<IMetaSoundDocumentInterface> DocInterface) = 0;
 #endif // WITH_EDITOR
 
-		// Requests an async load of all async referenced assets of the input asset.
-		virtual void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase) = 0;
+#if WITH_EDITORONLY_DATA
+		UE_DEPRECATED(5.8, "This is a deprecated feature, and exists to port old soft object references to hard references.")
+		virtual void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase, const TSet<FSoftObjectPath>* Paths = nullptr) { }
+#endif // WITH_EDITORONLY_DATA
 
-		// Synchronously requests unregister and re-register of all loaded MetaSound assets node class entries.
-		virtual void ReloadMetaSoundAssets() const = 0;
+		UE_DEPRECATED(5.8, "Use 'ReregisterLoadedAssets' instead.")
+		virtual void ReloadMetaSoundAssets() const { ReregisterLoadedAssets(); }
 
 		// Removes object from MetaSound asset manager
 		virtual void RemoveAsset(const UObject& InObject) = 0;
@@ -357,6 +339,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Updates the given MetaSound's asset record with the new name and optionally reregisters it with the Frontend Node Class Registry.
 		virtual void RenameAsset(const FAssetData& InAssetData, const FString& InOldObjectPath) = 0;
+
+		// Finds all currently loaded assets and re-registers them with the MetasoundUObjectRegistry. Ensures all paged data is targeted
+		// appropriately and can be expensive.
+		virtual void ReregisterLoadedAssets() const = 0;
 
 #if WITH_EDITORONLY_DATA
 		// Sets all access flags to the provided flags for the given assets. Optionally, recurses the given paths.
@@ -368,11 +354,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Populates the provided array with MetaSound packages whose document versions were out-of-date and consequently updated.
 		// Returns resulting versioned and unversioned paths.
 		virtual FVersionAssetResults VersionAssetsInFolders(const TArray<FString>& FolderPaths, bool bRecursePaths = true) const = 0;
-#endif // WITH_EDITORONLY_DATA
 
 		// Waits until all async load requests related to this asset are complete.
- 		virtual void WaitUntilAsyncLoadReferencedAssetsComplete(FMetasoundAssetBase& InAssetBase) = 0;
+		virtual void WaitUntilAsyncLoadReferencedAssetsComplete(const FMetasoundAssetBase& InAssetBase) = 0;
+#endif // WITH_EDITORONLY_DATA
 	};
+
+	class FMetaSoundAssetManagerBase : public IMetaSoundAssetManager
+	{
+	public:
+		UE_API FMetaSoundAssetManagerBase();
+		virtual ~FMetaSoundAssetManagerBase() = default;
+
+		UE_API IMetaSoundAssetTransactor& GetTransactor();
+
+	private:
+		TUniquePtr<IMetaSoundAssetTransactor> Transactor;
+	};
+
 } // namespace Metasound::Frontend
 
 #undef UE_API

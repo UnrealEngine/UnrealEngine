@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateTreeEditorPropertyBindings.h"
+
+#include "Algo/Copy.h"
+#include "StateTreeEditingSubsystem.h"
+#include "StateTreeEditorNode.h"
 #include "StateTreePropertyBindingCompiler.h"
 #include "StateTreeNodeBase.h"
 #include "StateTreePropertyFunctionBase.h"
-#include "StateTreeEditorNode.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeEditorPropertyBindings)
 
@@ -20,27 +23,24 @@ UStateTreeEditorPropertyBindingsOwner::UStateTreeEditorPropertyBindingsOwner(con
 FPropertyBindingPath FStateTreeEditorPropertyBindings::AddFunctionBinding(const UScriptStruct* InPropertyFunctionNodeStruct, TConstArrayView<FPropertyBindingPathSegment> InSourcePathSegments, const FPropertyBindingPath& TargetPath)
 {
 	check(InPropertyFunctionNodeStruct->IsChildOf<FStateTreePropertyFunctionBase>());
+	UObject* OwnerObject = GetBindingsOwnerObject();
+	check(OwnerObject);
 
-	FInstancedStruct PropertyFunctionNode(FStateTreeEditorNode::StaticStruct());
-	FStateTreeEditorNode& PropertyFunction = PropertyFunctionNode.GetMutable<FStateTreeEditorNode>();
-	const FGuid NodeID = FGuid::NewGuid();
-	PropertyFunction.ID = NodeID;
-	PropertyFunction.Node.InitializeAs(InPropertyFunctionNodeStruct);
-	const FStateTreePropertyFunctionBase& Function = PropertyFunction.Node.Get<FStateTreePropertyFunctionBase>();
-	if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Function.GetInstanceDataType()))
-	{
-		PropertyFunction.Instance.InitializeAs(InstanceType);
-	}
-	if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Function.GetExecutionRuntimeDataType()))
-	{
-		PropertyFunction.ExecutionRuntimeData.InitializeAs(InstanceType);
-	}
+	FStateTreeEditorNode PropertyFunction;
+	PropertyFunction.InitializeAs(OwnerObject, InPropertyFunctionNodeStruct);
 
 	Super::RemoveBindings(TargetPath, ESearchMode::Exact);
-	FPropertyBindingPath SourcePath = FPropertyBindingPath(NodeID, InSourcePathSegments);
-	PropertyBindings.Emplace(MoveTemp(PropertyFunctionNode), SourcePath, TargetPath);
+
+	FConstStructView PropertyFunctionView = FConstStructView::Make(PropertyFunction);
+	FPropertyBindingPath SourcePath = FPropertyBindingPath(PropertyFunction.GetInstanceDataID(), InSourcePathSegments);
+	PropertyBindings.Emplace(PropertyFunctionView, SourcePath, TargetPath);
 
 	UpdateSegmentsForNewlyAddedBinding(PropertyBindings.Last());
+
+	if (UStateTree* StateTree = OwnerObject->GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
 
 	return SourcePath;
 }
@@ -58,6 +58,59 @@ const FStateTreePropertyPathBinding* FStateTreeEditorPropertyBindings::AddOutput
 	}
 
 	return nullptr;
+}
+
+const FStateTreePropertyPathBinding* FStateTreeEditorPropertyBindings::AddTaskCompletionBinding(const FGuid& InSourceTask
+	, const FPropertyBindingPath& InTargetPath
+	, const UE::StateTree::ETaskCompletionCondition Completion)
+{
+	if (FStateTreePropertyPathBinding* AddedBinding = static_cast<FStateTreePropertyPathBinding*>(AddBindingInternal(FPropertyBindingPath(InSourceTask), InTargetPath)))
+	{
+		AddedBinding->SetCompletionBinding(Completion);
+
+		UpdateSegmentsForNewlyAddedBinding(*AddedBinding);
+
+		return AddedBinding;
+	}
+
+	return nullptr;
+}
+
+bool FStateTreeEditorPropertyBindings::IsDependentOn(TConstArrayView<UStruct*> InStructsDependedOn) const
+{
+	for (const UStruct* Struct : InStructsDependedOn)
+	{
+		if (CachedDependencies.Contains(Struct))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+TArray<TNotNull<const UStruct*>> FStateTreeEditorPropertyBindings::GatherDependencies() const
+{
+	TArray<TNotNull<const UStruct*>> DependentStructs;
+	DependentStructs.Reserve(CachedDependencies.Num());
+
+	for (const TObjectKey<const UStruct> StructObjectKey : CachedDependencies)
+	{
+		if (const UStruct* Struct = StructObjectKey.ResolveObjectPtr())
+		{
+			DependentStructs.Emplace(Struct);
+		}
+	}
+
+	return DependentStructs;
+}
+
+void FStateTreeEditorPropertyBindings::CacheDependency(const TConstArrayView<TNotNull<const UStruct*>> InDependentStructs)
+{
+	CachedDependencies.Reset();
+	CachedDependencies.Reserve(InDependentStructs.Num());
+
+	Algo::Copy(InDependentStructs, CachedDependencies, Algo::NoRef);
 }
 
 FPropertyBindingBinding* FStateTreeEditorPropertyBindings::AddBindingInternal(const FPropertyBindingPath& InSourcePath
@@ -87,7 +140,7 @@ void FStateTreeEditorPropertyBindings::CopyBindingsInternal(const FGuid InFromSt
 					const FStateTreeEditorNode* EditorNode = Binding.GetPropertyFunctionNode().GetPtr<const FStateTreeEditorNode>();
 					if (ensure(EditorNode))
 					{
-						FunctionBindingsToCopy.Emplace(EditorNode->Node.GetScriptStruct(), Binding.GetSourcePath(), FPropertyBindingPath(ToStructID, Binding.GetTargetPath().GetSegments()));
+						FunctionBindingsToCopy.Emplace(EditorNode->GetNode().GetScriptStruct(), Binding.GetSourcePath(), FPropertyBindingPath(ToStructID, Binding.GetTargetPath().GetSegments()));
 					}
 				}
 				return !bIsFunctionBinding;
@@ -129,7 +182,7 @@ void FStateTreeEditorPropertyBindings::ForEachBinding(TFunctionRef<void(const FP
 void FStateTreeEditorPropertyBindings::ForEachBinding(const FPropertyBindingIndex16 InBegin, const FPropertyBindingIndex16 InEnd
 	, const TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const
 {
-	ensureMsgf(InBegin.IsValid() && InEnd.IsValid(), TEXT("%hs expects valid indices."), __FUNCTION__);
+	checkf(InBegin.IsValid() && InEnd.IsValid(), TEXT("%hs expects valid indices."), __FUNCTION__);
 
 	for (int32 BindingIndex = InBegin.Get(); BindingIndex < InEnd.Get(); ++BindingIndex)
 	{
@@ -150,6 +203,20 @@ void FStateTreeEditorPropertyBindings::VisitBindings(TFunctionRef<EVisitResult(c
 	for (const FStateTreePropertyPathBinding& Binding : PropertyBindings)
 	{
 		if (InFunction(Binding) == EVisitResult::Break)
+		{
+			break;
+		}
+	}
+}
+
+void FStateTreeEditorPropertyBindings::VisitBindings(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd,
+	TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const
+{
+	checkf(InBegin.IsValid() && InEnd.IsValid(), TEXT("%hs expects valid indices."), __FUNCTION__);
+
+	for (int32 BindingIndex = InBegin.Get(); BindingIndex < InEnd.Get(); ++BindingIndex)
+	{
+		if (InFunction(PropertyBindings[BindingIndex], BindingIndex) == EVisitResult::Break)
 		{
 			break;
 		}
@@ -190,6 +257,7 @@ int32 FStateTreeEditorPropertyBindings::GetNumBindings() const
 FStateTreeBindingLookup::FStateTreeBindingLookup(const IStateTreeEditorPropertyBindingsOwner* InBindingOwner)
 	: BindingOwner(InBindingOwner)
 {
+	check(BindingOwner);
 }
 
 const FPropertyBindingPath* FStateTreeBindingLookup::GetPropertyBindingSource(const FPropertyBindingPath& InTargetPath) const
@@ -222,12 +290,12 @@ FText FStateTreeBindingLookup::GetPropertyPathDisplayName(const FPropertyBinding
 			const FConstStructView PropertyFuncEditorNodeView = BindingToPath->GetPropertyFunctionNode();
 			const FStateTreeEditorNode& EditorNode = PropertyFuncEditorNodeView.Get<const FStateTreeEditorNode>();
 
-			if (!EditorNode.Node.IsValid())
+			if (!EditorNode.GetNode().IsValid())
 			{
 				return LOCTEXT("Unlinked", "???");
 			}
 
-			const FStateTreeNodeBase& Node = EditorNode.Node.Get<FStateTreeNodeBase>();
+			const FStateTreeNodeBase& Node = EditorNode.GetNode().Get<FStateTreeNodeBase>();
 
 			// Skipping an output property if there's only one of them.
 			if (UE::StateTree::GetStructSingleOutputProperty(*Node.GetInstanceDataType()))

@@ -121,7 +121,7 @@ void FMovementModifierGroup::QueueMovementModifier(TSharedPtr<FMovementModifierB
 	if (ensure(Modifier.IsValid()))
 	{
 		QueuedModifiers.Add(Modifier);
-		UE_LOG(LogMover, VeryVerbose, TEXT("Queued Movement Modifier (%s)"), *Modifier->ToSimpleString());
+		UE_LOGF(LogMover, VeryVerbose, "Queued Movement Modifier (%ls)", *Modifier->ToSimpleString());
 	}
 }
 
@@ -217,7 +217,7 @@ static void CopyModifierArray(TArray<TSharedPtr<FMovementModifierBase>>& Dest, c
 			}
 			else
 			{
-				UE_LOG(LogMover, Warning, TEXT("CopyModifierArray trying to copy invalid Other Modifier"));
+				UE_LOGF(LogMover, Warning, "CopyModifierArray trying to copy invalid Other Modifier");
 			}
 		}
 	}
@@ -346,7 +346,7 @@ TArray<TSharedPtr<FMovementModifierBase>>::TConstIterator FMovementModifierGroup
 
 TArray<TSharedPtr<FMovementModifierBase>>::TConstIterator FMovementModifierGroup::GetQueuedModifiersIterator() const
 {
-	return ActiveModifiers.CreateConstIterator();
+	return QueuedModifiers.CreateConstIterator();
 }
 
 void FMovementModifierGroup::FlushModifierArrays(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
@@ -468,7 +468,7 @@ struct FMovementModifierDeleter
 	uint8 NumModifiersToSerialize;
 	if (Ar.IsSaving())
 	{
-		UE_CLOG(ModifierArray.Num() > MaxNumModifiersToSerialize, LogMover, Warning, TEXT("Too many Modifiers (%d!) to net serialize. Clamping to %d"),
+		UE_CLOGF(ModifierArray.Num() > MaxNumModifiersToSerialize, LogMover, Warning, "Too many Modifiers (%d!) to net serialize. Clamping to %d",
 			ModifierArray.Num(), MaxNumModifiersToSerialize);
 
 		NumModifiersToSerialize = FMath::Min<int32>(ModifierArray.Num(), MaxNumModifiersToSerialize);
@@ -531,14 +531,14 @@ struct FMovementModifierDeleter
 			}
 			else
 			{
-				UE_LOG(LogMover, Error, TEXT("FMovementModifierGroup::NetSerialize: ScriptStruct not derived from FMovementModifierBase attempted to serialize."));
+				UE_LOGF(LogMover, Error, "FMovementModifierGroup::NetSerialize: ScriptStruct not derived from FMovementModifierBase attempted to serialize.");
 				Ar.SetError();
 				break;
 			}
 		}
 		else if (ScriptStruct.IsError())
 		{
-			UE_LOG(LogMover, Error, TEXT("FMovementModifierGroup::NetSerialize: Invalid ScriptStruct serialized."));
+			UE_LOGF(LogMover, Error, "FMovementModifierGroup::NetSerialize: Invalid ScriptStruct serialized.");
 			Ar.SetError();
 			break;
 		}

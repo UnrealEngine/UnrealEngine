@@ -53,7 +53,7 @@ void FMeshReplacementChange::ProcessChangeVertices(const FDynamicMesh3* ChangedM
 
 FString FMeshReplacementChange::ToString() const
 {
-	return FString(TEXT("Mesh Change"));
+	return FString("Mesh Change");
 }
 
 

@@ -46,7 +46,10 @@ void ALandscapeSplineActor::UpdateSharedProperties(ULandscapeInfo* InLandscapeIn
 	check(InLandscapeInfo);
 	check(InLandscapeInfo->LandscapeGuid == LandscapeGuid);
 #if WITH_EDITOR
-	LandscapeActor = InLandscapeInfo->LandscapeActor.Get();
+	if (ALandscape* LandscapeInfoActor = InLandscapeInfo->LandscapeActor.Get())
+	{
+		LandscapeActor = LandscapeInfoActor;
+	}
 #endif // WITH_EDITOR
 }
 
@@ -158,7 +161,7 @@ void ALandscapeSplineActor::UnregisterAllComponents(bool bForReregister)
 void ALandscapeSplineActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
-	if (PropertyName == FName(TEXT("LandscapeActor")))
+	if (PropertyName == FName("LandscapeActor"))
 	{
 		if (LandscapeActor && !LandscapeActor->HasAnyFlags(RF_BeginDestroyed))
 		{

@@ -6,6 +6,7 @@
 #include "InteractiveTool.h"
 #include "InteractiveToolBuilder.h"
 #include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterEditorSubTools.h"
 #include "MetaHumanCharacterPipeline.h"
 #include "MetaHumanTypes.h"
 #include "Misc/Optional.h"
@@ -23,24 +24,18 @@ enum class EMetaHumanCharacterPipelineEditingTool : uint8
 };
 
 UCLASS()
-class UMetaHumanCharacterEditorPipelineToolBuilder : public UInteractiveToolWithToolTargetsBuilder
+class UMetaHumanCharacterEditorPipelineToolBuilder : public UMetaHumanCharacterEditorToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 
 public:
 
 	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 
 	UPROPERTY()
 	EMetaHumanCharacterPipelineEditingTool ToolType = EMetaHumanCharacterPipelineEditingTool::Pipeline;
-
-protected:
-	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
-	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
 /**
@@ -61,10 +56,14 @@ public:
 	void CopyTo(FMetaHumanCharacterAssemblySettings& OutAssemblySettings);
 
 public:
+	bool IsUEFN() const;
 
 	/** Selected type of pipeline to run the assembly */
-	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Assembly"))
+	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Assembly", EditCondition = InitializePipelineTypeVisibility, EditConditionHides))
 	EMetaHumanDefaultPipelineType PipelineType = EMetaHumanDefaultPipelineType::Cinematic;
+
+	UFUNCTION()
+	bool InitializePipelineTypeVisibility() const;
 
 	FName DefaultAnimationSystemNameAnimBP = TEXT("AnimBP");
 
@@ -100,25 +99,8 @@ public:
 	FString DefaultName;
 
 	/** Character name to use for the generated assets. */
-	UPROPERTY(EditAnywhere, Category = "Targets", meta = (DisplayName = "Name", EditConditionHides, EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::Cinematic || PipelineType == EMetaHumanDefaultPipelineType::Optimized)"))
+	UPROPERTY(EditAnywhere, Category = "Targets", meta = (DisplayName = "Name", EditConditionHides, EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::Cinematic || PipelineType == EMetaHumanDefaultPipelineType::Optimized || PipelineType == EMetaHumanDefaultPipelineType::UEFN)"))
 	FString NameOverride;
-
-	/** Folder path for the generated zip archive with the assets packaged for DCC tools */
-	UPROPERTY(EditAnywhere, Category = "Targets", meta = (PipelineDisplay = "Targets", EditConditionHides, EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::DCC)"))
-	FDirectoryPath OutputFolder;
-
-	/** Whether or not to bake the makeup into the generated face textures */
-	UPROPERTY(EditAnywhere, Category = "Targets", meta = (PipelineDisplay = "Targets", EditConditionHides, EditCondition = "PipelineType == EMetaHumanDefaultPipelineType::DCC"))
-	bool bBakeMakeup = true;
-
-	/** Whether or not to export files in ZIP archive */
-	UPROPERTY(EditAnywhere, Category = "Targets", meta = (PipelineDisplay = "Targets", EditConditionHides, EditCondition = "PipelineType == EMetaHumanDefaultPipelineType::DCC"))
-	bool bExportZipFile = false;
-
-	/** Optional name for the output archive, if empty the character asset name will be used */
-	UPROPERTY(EditAnywhere, Category = "Targets", meta = (PipelineDisplay = "Targets", EditConditionHides, 
-		EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::DCC && bExportZipFile)"))
-	FString ArchiveName;
 
 	// Trigger when either PipelineType or Quality are modified
 	FSimpleDelegate OnPipelineSelectionChanged;
@@ -164,6 +146,8 @@ public:
 
 protected:
 
+	/** Refreshes informational messages displayed by the tool (e.g. Virtual Textures usage notice). */
+	void UpdateToolMessage();
 	friend class FPipelineToolCommandChange;
 
 	UPROPERTY()
@@ -171,4 +155,7 @@ protected:
 
 	/** Keep track of previously set assembly settings */
 	FMetaHumanCharacterAssemblySettings PreviousAssemblySettings;
+
+	/** Handle to the OnUseVirtualTexturesChanged delegate so it can be removed on Shutdown */
+	FDelegateHandle UseVirtualTexturesChangedHandle;
 };

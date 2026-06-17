@@ -26,6 +26,7 @@ namespace Chaos
 		extern bool bChaos_PBDCollisionSolver_Velocity_SolveEnabled;
 		extern float Chaos_PBDCollisionSolver_Position_MinInvMassScale;
 		extern float Chaos_PBDCollisionSolver_Velocity_MinInvMassScale;
+		extern bool bChaos_PBDCollisionSolver_Use1DFriction;
 
 		// If one body is more than MassRatio1 times the mass of the other, adjust the solver stiffness when the lighter body is underneath.
 		// Solver stiffness will be equal to 1 when the mass ratio is MassRatio1.
@@ -79,7 +80,8 @@ namespace Chaos
 		const FRealSingle MaxDepenetrationVelocity,
 		const FRealSingle MaxPushOut,
 		const FConstraintSolverBody& Body0,
-		const FConstraintSolverBody& Body1)
+		const FConstraintSolverBody& Body1,
+		const FPBDCollisionSolverSettings& SolverSettings)
 	{
 		FManifoldPoint& ManifoldPoint = Constraint->GetManifoldPoint(ConstraintPointIndex);
 
@@ -102,18 +104,16 @@ namespace Chaos
 		// World-space normal
 		const FVec3f WorldContactNormal = FVec3f(ShapeWorldTransform1.TransformVectorNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactNormal)));
 
-		// World-space tangents
+		// World-space tangent U
 		FVec3f WorldContactTangentU = FVec3f::CrossProduct(FVec3f(0, 1, 0), WorldContactNormal);
 		if (!WorldContactTangentU.Normalize(FRealSingle(UE_KINDA_SMALL_NUMBER)))
 		{
 			WorldContactTangentU = FVec3f::CrossProduct(FVec3f(1, 0, 0), WorldContactNormal);
 			WorldContactTangentU = WorldContactTangentU.GetUnsafeNormal();
 		}
-		const FVec3f WorldContactTangentV = FVec3f::CrossProduct(WorldContactNormal, WorldContactTangentU);
-
 
 		// Calculate contact velocity if we will need it below (restitution and/or first-contact for friction or initial depenetration)
-		const bool bNeedContactVelocity = (!ManifoldPoint.Flags.bHasStaticFrictionAnchor) || (Restitution > FRealSingle(0)) || ManifoldPoint.Flags.bInitialContact;
+		const bool bNeedContactVelocity = (!ManifoldPoint.Flags.bHasStaticFrictionAnchor) || (Restitution > FRealSingle(0)) || ManifoldPoint.Flags.bInitialContact || CVars::bChaos_PBDCollisionSolver_Use1DFriction;
 		FVec3f ContactVel = FVec3(0);
 		FRealSingle ContactVelocityNormal = FRealSingle(0);
 		if (bNeedContactVelocity)
@@ -122,7 +122,17 @@ namespace Chaos
 			const FVec3f ContactVel1 = Body1.V() + FVec3f::CrossProduct(Body1.W(), WorldRelativeContact1);
 			ContactVel = ContactVel0 - ContactVel1;
 			ContactVelocityNormal = FVec3f::DotProduct(ContactVel, WorldContactNormal);
+			// Align TangentU with the relative sliding velocity direction,
+			// Falls back to the geometric axis when sliding velocity is near zero
+			FVec3f ContactVelTangent = ContactVel - ContactVelocityNormal * WorldContactNormal;
+			if (ContactVelTangent.Normalize(FRealSingle(UE_KINDA_SMALL_NUMBER)))
+			{
+				WorldContactTangentU = ContactVelTangent;
+			}
 		}
+
+		// TangentV is always perpendicular to both normal and TangentU
+		const FVec3f WorldContactTangentV = FVec3f::CrossProduct(WorldContactNormal, WorldContactTangentU);
 
 		// If we have contact data from a previous tick, use it to calculate the lateral position delta we need
 		// to apply to move the contacts back to their original relative locations (i.e., to enforce static friction).
@@ -143,8 +153,8 @@ namespace Chaos
 		// The contact point error we are trying to correct in this solver
 		const FVec3f WorldContactDelta = FVec3f(WorldContact0 - WorldContact1);
 		FRealSingle WorldContactDeltaNormal = FVec3f::DotProduct(WorldContactDelta, WorldContactNormal);
-		const FRealSingle WorldContactDeltaTangentU = FVec3f::DotProduct(WorldContactDelta + WorldFrictionDelta, WorldContactTangentU);
-		const FRealSingle WorldContactDeltaTangentV = FVec3f::DotProduct(WorldContactDelta + WorldFrictionDelta, WorldContactTangentV);
+		FRealSingle WorldContactDeltaTangentU = FVec3f::DotProduct(WorldContactDelta + WorldFrictionDelta, WorldContactTangentU);
+		FRealSingle WorldContactDeltaTangentV = FVec3f::DotProduct(WorldContactDelta + WorldFrictionDelta, WorldContactTangentV);
 
 		// The target contact velocity, taking restitution into account
 		FRealSingle WorldContactTargetVelocityNormal = FRealSingle(0);
@@ -156,12 +166,20 @@ namespace Chaos
 			}
 		}
 
+		// Optionally disable friction on the first contact frames
+		// @todo(chaos): this should be tied to its own setting rather than piggy-backing on bUseSplitImpulse
+		if (ManifoldPoint.Flags.bInitialContact && SolverSettings.bUseSplitImpulse)
+		{
+			WorldContactDeltaTangentU = 0;
+			WorldContactDeltaTangentV = 0;
+		}
+
+		// Overlap remaining from the previous frame, estimated from current contact phi and velocity
+		FRealSingle WorldContactResidualPhi = FMath::Min(WorldContactDeltaNormal, FRealSingle(0)) - FMath::Min(ContactVelocityNormal * Dt, FRealSingle(0));
+
 		// Handle initial overlaps. Initially overlapping objects will de-penetrate at MaxDepenetrationVelocity (which may be zero).
 		if ((MaxDepenetrationVelocity >= 0) && CVars::bChaos_Collision_EnableInitialDepenetration)
 		{
-			// Overlap remaining from the previous frame, estimated from current contact phi and velocity
-			FRealSingle WorldContactResidualPhi = FMath::Min(WorldContactDeltaNormal, FRealSingle(0)) - FMath::Min(ContactVelocityNormal * Dt, FRealSingle(0));
-
 			// We can handle initial overlap depenentration individually per manifold point or
 			// globally over all maifold points. See FPBDCollisionConstraint::Setup
 			const bool bUsePerContactInitialPhi = Constraint->UsePerContactInitialPhi();
@@ -221,6 +239,14 @@ namespace Chaos
 		// Adjust depth to account for target penetration from user
 		WorldContactDeltaNormal -= ManifoldPoint.TargetPhi;
 
+		FSolverReal SplitImpulseFraction = 0.0f;
+		if (SolverSettings.bUseSplitImpulse && !FMath::IsNearlyZero(WorldContactDeltaNormal))
+		{
+			// SplitImpulseFraction: how much of WorldContactDeltaNormal comes from residual overlap from the previous frame.
+			// Use a momentumless correction for all new overlap, but still add momentum to correct any redisual overlap
+			SplitImpulseFraction = FMath::Clamp(1.0f - (WorldContactResidualPhi / WorldContactDeltaNormal), 0.0f, 1.0f);
+		}
+
 		Solver.InitManifoldPoint(
 			SolverPointIndex,
 			Dt,
@@ -232,7 +258,12 @@ namespace Chaos
 			WorldContactDeltaNormal,
 			WorldContactDeltaTangentU,
 			WorldContactDeltaTangentV,
-			WorldContactTargetVelocityNormal);
+			WorldContactTargetVelocityNormal,
+			SplitImpulseFraction,
+			ManifoldPoint.Flags.bDisablePositionSolve,
+			ManifoldPoint.Flags.bDisableVelocitySolve,
+			ManifoldPoint.Flags.bDisableFriction
+			);
 	}
 
 	void UpdateCollisionSolverManifoldFromConstraint(
@@ -264,7 +295,12 @@ namespace Chaos
 				{
 					// Transform the constraint contact data into world space for use by the solver
 					// We build this data directly into the solver's world-space contact data which looks a bit odd with "Init" called after but there you go
-					UpdateCollisionSolverContactPointFromConstraint(Solver, SolverManifoldPointIndex, Constraint, ConstraintManifoldPointIndex, Dt, MaxDepenetrationVelocity, MaxPushOut, Body0, Body1);
+					UpdateCollisionSolverContactPointFromConstraint(
+						Solver, SolverManifoldPointIndex, 
+						Constraint, ConstraintManifoldPointIndex, 
+						Dt, MaxDepenetrationVelocity, MaxPushOut, 
+						Body0, Body1, 
+						SolverSettings);
 				}
 			}
 		}
@@ -290,22 +326,10 @@ namespace Chaos
 		if (SolverSettings.NumPositionFrictionIterations > 0)
 		{
 			PositionStaticFriction = StaticFriction;
-
-			// We have an option to apply dynamic friction in the velocity solver phase for spheres and capsules. 
-			// @todo(chaos): UE5.4: Remove quadratic special case when PBD static friction is enabled
-			const bool bUsePBDDynamicFriction = !Constraint->HasQuadraticShape() || (SolverSettings.NumVelocityFrictionIterations == 0);
-			if (bUsePBDDynamicFriction)
-			{
-				PositionDynamicFriction = DynamicFriction;
-			}
-			else
-			{
-				VelocityDynamicFriction = DynamicFriction;
-			}
+			PositionDynamicFriction = DynamicFriction;
 		}
-		else if (SolverSettings.NumVelocityFrictionIterations > 0)
+		if (SolverSettings.NumVelocityFrictionIterations > 0)
 		{
-			// We have an option to run without static friction and velocity-based dynamic friction (for RBAN)
 			VelocityDynamicFriction = DynamicFriction;
 		}
 
@@ -400,7 +424,7 @@ namespace Chaos
 		: FConstraintContainerSolver(InPriority)
 		, ConstraintContainer(InConstraintContainer)
 		, CollisionConstraints()
-		, AppliedShockPropagation(1)
+		, AppliedShockPropagation()
 		, Scratch()
 		, CollisionSolvers(nullptr)
 		, CollisionSolverManifoldPoints(nullptr)
@@ -415,12 +439,11 @@ namespace Chaos
 	{
 	}
 
-	void FPBDCollisionContainerSolver::Reset(const int32 MaxCollisions)
+	void FPBDCollisionContainerSolver::ResetImpl(const int32 MaxCollisions)
 	{
-		AppliedShockPropagation = FSolverReal(1);
-
 		const int CollisionBufferNum = CalculateCollisionBufferSize(MaxCollisions, CollisionConstraints.Num());
 		CollisionConstraints.Reset(CollisionBufferNum);
+		AppliedShockPropagation.Init(1, CollisionBufferNum);
 		bCollisionConstraintPerIterationCollisionDetection.Reset(CollisionBufferNum);
 
 		// Just set the array size for these right away - all data will be initialized later
@@ -478,7 +501,7 @@ namespace Chaos
 			if ((ManifoldPointLimit >= 0) && (MaxCollisionSolverManifoldPoints + MaxManifoldPoints > ManifoldPointLimit))
 			{
 				// At this point something is assumed to have gone wrong, so this is an error condition.
-				UE_LOG(LogChaos, Error, TEXT("FPBDCollisionContainerSolver: exceeded solver manifold point limit %d at constraint %d of %d. This and remaining constraints will not be solved"), ManifoldPointLimit, ConstraintIndex, CollisionConstraints.Num());
+				UE_LOGF(LogChaos, Error, "FPBDCollisionContainerSolver: exceeded solver manifold point limit %d at constraint %d of %d. This and remaining constraints will not be solved", ManifoldPointLimit, ConstraintIndex, CollisionConstraints.Num());
 				NumCollisionSolvers = ConstraintIndex;
 				break;
 			}
@@ -503,7 +526,7 @@ namespace Chaos
 		// Out of memory?
 		if (Scratch.BufferSize() == 0)
 		{
-			UE_LOG(LogChaos, Error, TEXT("FPBDCollisionContainerSolver: failed to allocate scratch buffer of size %lld bytes. NumCollisions=%d, NumManifoldPoints=%d. Collisions will be lost."), ScratchBufferSize, NumCollisionSolvers, MaxCollisionSolverManifoldPoints);
+			UE_LOGF(LogChaos, Error, "FPBDCollisionContainerSolver: failed to allocate scratch buffer of size %lld bytes. NumCollisions=%d, NumManifoldPoints=%d. Collisions will be lost.", ScratchBufferSize, NumCollisionSolvers, MaxCollisionSolverManifoldPoints);
 			MaxCollisionSolverManifoldPoints = 0;
 			NumCollisionSolvers = 0;
 			return;
@@ -516,8 +539,8 @@ namespace Chaos
 		// We should never see these errors if the size calculations are correct, but being extra careful...
 		if ((CollisionSolvers == nullptr) || (CollisionSolverManifoldPoints == nullptr))
 		{
-			UE_CLOG((CollisionSolvers == nullptr), LogChaos, Error, TEXT("FPBDCollisionContainerSolver: failed to allocate CollisionSolvers in scratch buffer of size %lld bytes. NumCollisions=%d, NumManifoldPoints=%d. Collisions will be lost."), ScratchBufferSize, NumCollisionSolvers, MaxCollisionSolverManifoldPoints);
-			UE_CLOG((CollisionSolverManifoldPoints == nullptr), LogChaos, Error, TEXT("FPBDCollisionContainerSolver: failed to allocate CollisionSolverManifoldPoints in scratch buffer of size %lld bytes. NumCollisions=%d, NumManifoldPoints=%d. Collisions will be lost."), ScratchBufferSize, NumCollisionSolvers, MaxCollisionSolverManifoldPoints);
+			UE_CLOGF((CollisionSolvers == nullptr), LogChaos, Error, "FPBDCollisionContainerSolver: failed to allocate CollisionSolvers in scratch buffer of size %lld bytes. NumCollisions=%d, NumManifoldPoints=%d. Collisions will be lost.", ScratchBufferSize, NumCollisionSolvers, MaxCollisionSolverManifoldPoints);
+			UE_CLOGF((CollisionSolverManifoldPoints == nullptr), LogChaos, Error, "FPBDCollisionContainerSolver: failed to allocate CollisionSolverManifoldPoints in scratch buffer of size %lld bytes. NumCollisions=%d, NumManifoldPoints=%d. Collisions will be lost.", ScratchBufferSize, NumCollisionSolvers, MaxCollisionSolverManifoldPoints);
 			MaxCollisionSolverManifoldPoints = 0;
 			NumCollisionSolvers = 0;
 			CollisionSolvers = nullptr;
@@ -543,11 +566,17 @@ namespace Chaos
 	{
 		for (Private::FPBDIslandConstraint* IslandConstraint : IslandConstraints)
 		{
-			FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
+			// Validate the constraint sleep state matches between the FPBDIslandConstraint and FConstraintHandle
+			ensureMsgf(IslandConstraint->IsSleeping() == IslandConstraint->GetConstraint()->IsSleeping(),
+				TEXT("Mismatch in constraint sleep state. Particle 0: %s, Particle 1: %s."),
+				*(IslandConstraint->GetConstraint()->GetConstrainedParticles()[0]->GetDebugName()),
+				*(IslandConstraint->GetConstraint()->GetConstrainedParticles()[1]->GetDebugName()));
 
 			// Filter out sleeping constraints in any partially sleeping island
-			if (!Constraint->IsSleeping())
+			if (!IslandConstraint->IsSleeping())
 			{
+				FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
+
 				// We will only ever be given constraints from our container (NOTE: AsUnsafe asserts in dev)
 				FPBDCollisionConstraint& CollisionConstraint = Constraint->AsUnsafe<FPBDCollisionConstraintHandle>()->GetContact();
 
@@ -562,9 +591,27 @@ namespace Chaos
 		CollisionConstraints.Add(&Constraint);
 	}
 
+	bool FPBDCollisionContainerSolver::SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum)
+	{
+		Private::SortArrayByPartitionIndex(CollisionConstraints, PartitionIndices, PrefixSum);
+		return true;
+	}
+
+	void FPBDCollisionContainerSolver::GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const
+	{
+		ParticleHandles.Reset();
+		ParticleHandles.Reserve(CollisionConstraints.Num() * 2);
+
+		for (const FPBDCollisionConstraint* Constraint : CollisionConstraints)
+		{
+			ParticleHandles.Add(Constraint->GetParticle0());
+			ParticleHandles.Add(Constraint->GetParticle1());
+		}
+	}
+
 	void FPBDCollisionContainerSolver::AddBodies(FSolverBodyContainer& SolverBodyContainer)
 	{
-		// All constarints are now added. We can allocate the solver buffers.
+		// All constraints are now added. We can allocate the solver buffers.
 		PrepareSolverBuffer();
 
 		if (CollisionSolverManifoldPoints == nullptr)
@@ -679,32 +726,52 @@ namespace Chaos
 			UpdateCollisionConstraintFromSolver(Constraint, CollisionSolver, Dt);
 
 			// Reset the collision solver here as the pointers will be invalid on the next tick
-			// @todo(chaos): Pointers are always reinitalized before use next tick so this isn't strictly necessary
+			// @todo(chaos): Pointers are always reinitialized before use next tick so this isn't strictly necessary
 			CollisionSolver.Reset(nullptr, 0);
 		}
 	}
 
 	void FPBDCollisionContainerSolver::ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
 	{
-		SolvePositionImpl(Dt, It, NumIts, 0, NumSolvers(), ConstraintContainer.GetSolverSettings());
+		check(NumSolvers() <= GetNumConstraints());
+		ApplyPositionConstraints(Dt, It, NumIts, 0, NumSolvers());
+	}
+
+	void FPBDCollisionContainerSolver::ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
+	{
+		check(NumSolvers() <= GetNumConstraints());
+		SolvePositionImpl(Dt, It, NumIts, BeginIndex, EndIndex, ConstraintContainer.GetSolverSettings());
 	}
 
 	void FPBDCollisionContainerSolver::ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts)
 	{
-		SolveVelocityImpl(Dt, It, NumIts, 0, NumSolvers(), ConstraintContainer.GetSolverSettings());
+		check(NumSolvers() <= GetNumConstraints());
+		ApplyVelocityConstraints(Dt, It, NumIts, 0, NumSolvers());
+	}
+
+	void FPBDCollisionContainerSolver::ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
+	{
+		check(NumSolvers() <= GetNumConstraints());
+		SolveVelocityImpl(Dt, It, NumIts, BeginIndex, EndIndex, ConstraintContainer.GetSolverSettings());
 	}
 
 	void FPBDCollisionContainerSolver::ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
 	{
+		check(NumSolvers() <= GetNumConstraints());
+		ApplyProjectionConstraints(Dt, It, NumIts, 0, NumSolvers());
+	}
+
+	void FPBDCollisionContainerSolver::ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
+	{
 		// Not supported for collisions
 	}
 
-	void FPBDCollisionContainerSolver::ApplyShockPropagation(const FSolverReal ShockPropagation)
+	void FPBDCollisionContainerSolver::ApplyShockPropagation(const FSolverReal ShockPropagation, const int32 BeginIndex, const int32 EndIndex)
 	{
 		// @todo(chaos): cache the mass scales so we don't have to look in the constraint again
-		if (ShockPropagation != AppliedShockPropagation)
+		for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
 		{
-			for (int32 SolverIndex = 0; SolverIndex < NumSolvers(); ++SolverIndex)
+			if (ShockPropagation != AppliedShockPropagation[SolverIndex])
 			{
 				const FPBDCollisionConstraint* Constraint = GetConstraint(SolverIndex);
 				Private::FPBDCollisionSolver& Solver = GetSolver(SolverIndex);
@@ -721,9 +788,9 @@ namespace Chaos
 						Solver.UpdateMassNormal();
 					}
 				}
-			}
 
-			AppliedShockPropagation = ShockPropagation;
+				AppliedShockPropagation[SolverIndex] = ShockPropagation;
+			}
 		}
 	}
 
@@ -731,23 +798,36 @@ namespace Chaos
 	{
 		const bool bEnableShockPropagation = (It >= NumIts - SolverSettings.NumPositionShockPropagationIterations);
 		const FSolverReal ShockPropagation = (bEnableShockPropagation) ? CVars::Chaos_PBDCollisionSolver_Position_MinInvMassScale : FSolverReal(1);
-		ApplyShockPropagation(ShockPropagation);
+		ApplyShockPropagation(ShockPropagation, BeginIndex, EndIndex);
 	}
 
 	void FPBDCollisionContainerSolver::UpdateVelocityShockPropagation(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings)
 	{
 		const bool bEnableShockPropagation = (It >= NumIts - SolverSettings.NumVelocityShockPropagationIterations);
 		const FSolverReal ShockPropagation = (bEnableShockPropagation) ? CVars::Chaos_PBDCollisionSolver_Velocity_MinInvMassScale : FSolverReal(1);
-		ApplyShockPropagation(ShockPropagation);
+		ApplyShockPropagation(ShockPropagation, BeginIndex, EndIndex);
 	}
 
-	void FPBDCollisionContainerSolver::SolvePositionImpl(const FReal InDt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings)
+	void FPBDCollisionContainerSolver::SolvePositionImpl(const FReal InDt, const int32 It, const int32 NumIts, const int32 ConstraintBeginIndex, const int32 ConstraintEndIndex, const FPBDCollisionSolverSettings& SolverSettings)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Collisions_Apply);
 		if (!CVars::bChaos_PBDCollisionSolver_Position_SolveEnabled)
 		{
 			return;
 		}
+
+		if (ConstraintEndIndex <= ConstraintBeginIndex)
+		{
+			return;
+		}
+
+		// NOTE: may be called in parallel. Should not change the container or any elements outside of [BeginIndex, EndIndex)
+		check(ConstraintBeginIndex >= 0);
+		check(ConstraintEndIndex <= CollisionConstraints.Num());
+
+		// Handle the case where we dropped some constraints because there were too  many
+		const int32 BeginIndex = FMath::Min(ConstraintBeginIndex, NumCollisionSolvers);
+		const int32 EndIndex = FMath::Min(ConstraintEndIndex, NumCollisionSolvers);
 
 		if (EndIndex <= BeginIndex)
 		{
@@ -774,27 +854,40 @@ namespace Chaos
 		// Apply the position correction
 		if (bApplyStaticFriction)
 		{
-			for (int32 SolverIndex = 0; SolverIndex < NumSolvers(); ++SolverIndex)
+			for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
 			{
 				CollisionSolvers[SolverIndex].SolvePositionWithFriction(Dt, MaxPushOut);
 			}
 		}
 		else
 		{
-			for (int32 SolverIndex = 0; SolverIndex < NumSolvers(); ++SolverIndex)
+			for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
 			{
 				CollisionSolvers[SolverIndex].SolvePositionNoFriction(Dt, MaxPushOut);
 			}
 		}
 	}
 
-	void FPBDCollisionContainerSolver::SolveVelocityImpl(const FReal InDt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings)
+	void FPBDCollisionContainerSolver::SolveVelocityImpl(const FReal InDt, const int32 It, const int32 NumIts, const int32 ConstraintBeginIndex, const int32 ConstraintEndIndex, const FPBDCollisionSolverSettings& SolverSettings)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Collisions_ApplyPushOut);
 		if (!CVars::bChaos_PBDCollisionSolver_Velocity_SolveEnabled)
 		{
 			return;
 		}
+
+		if (ConstraintEndIndex <= ConstraintBeginIndex)
+		{
+			return;
+		}
+
+		// NOTE: may be called in parallel. Should not change the container or any elements outside of [BeginIndex, EndIndex)
+		check(ConstraintBeginIndex >= 0);
+		check(ConstraintEndIndex <= CollisionConstraints.Num());
+
+		// Handle the case where we dropped some constraints because there were too  many
+		const int32 BeginIndex = FMath::Min(ConstraintBeginIndex, NumCollisionSolvers);
+		const int32 EndIndex = FMath::Min(ConstraintEndIndex, NumCollisionSolvers);
 
 		if (EndIndex <= BeginIndex)
 		{
@@ -806,7 +899,7 @@ namespace Chaos
 		const FSolverReal Dt = FSolverReal(InDt);
 		const bool bApplyDynamicFriction = (It >= NumIts - SolverSettings.NumVelocityFrictionIterations);
 
-		for (int32 SolverIndex = 0; SolverIndex < NumSolvers(); ++SolverIndex)
+		for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
 		{
 			CollisionSolvers[SolverIndex].SolveVelocity(Dt, bApplyDynamicFriction);
 		}

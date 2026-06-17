@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 using System;
+using System.Buffers;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -18,6 +20,132 @@ using static AutomationTool.CommandUtils;
 
 namespace AutomationTool
 {
+	/// <summary>
+	/// Reads from a StringBuilder line-by-line using pooled buffers to minimize allocations.
+	/// This avoids the 2GB string limitation when processing large outputs.
+	/// Uses GetChunks() for O(n) iteration instead of O(n²) from indexer access.
+	/// </summary>
+	public class StringBuilderReader : IDisposable
+	{
+		// Note: ChunkEnumerator is a struct - do NOT mark as readonly or MoveNext() won't work!
+		private StringBuilder.ChunkEnumerator ChunkEnumerator;
+		private ReadOnlyMemory<char> CurrentChunk;
+		private int ChunkPosition;
+		private bool HasMoreChunks;
+		private char[] Buffer;
+
+		public StringBuilderReader(StringBuilder builder)
+		{
+			if (builder == null)
+			{
+				throw new ArgumentNullException(nameof(builder));
+			}
+			ChunkEnumerator = builder.GetChunks();
+			HasMoreChunks = ChunkEnumerator.MoveNext();
+			if (HasMoreChunks)
+			{
+				CurrentChunk = ChunkEnumerator.Current;
+			}
+			ChunkPosition = 0;
+			Buffer = ArrayPool<char>.Shared.Rent(4096);
+		}
+
+		/// <summary>
+		/// Reads the next line as a ReadOnlySpan. The span is only valid until the next call to ReadLine.
+		/// Returns false when there are no more lines to read.
+		/// </summary>
+		public bool ReadLine(out ReadOnlySpan<char> Line)
+		{
+			if (!HasMoreChunks || (ChunkPosition >= CurrentChunk.Length && !MoveToNextChunk()))
+			{
+				Line = default;
+				return false;
+			}
+
+			int BufferPos = 0;
+
+			// Read characters until we hit a newline or end of content
+			while (HasMoreChunks)
+			{
+				ReadOnlySpan<char> ChunkSpan = CurrentChunk.Span;
+
+				while (ChunkPosition < ChunkSpan.Length)
+				{
+					char C = ChunkSpan[ChunkPosition];
+
+					if (C == '\r' || C == '\n')
+					{
+						// Skip the newline character(s)
+						ChunkPosition++;
+						// Handle \r\n sequence
+						if (C == '\r')
+						{
+							// Check if next char is \n (may be in next chunk)
+							if (ChunkPosition < ChunkSpan.Length)
+							{
+								if (ChunkSpan[ChunkPosition] == '\n')
+								{
+									ChunkPosition++;
+								}
+							}
+							else if (MoveToNextChunk())
+							{
+								if (CurrentChunk.Span[0] == '\n')
+								{
+									ChunkPosition = 1;
+								}
+							}
+						}
+						goto Done;
+					}
+
+					// Ensure buffer is large enough
+					if (BufferPos >= Buffer.Length)
+					{
+						char[] NewBuffer = ArrayPool<char>.Shared.Rent(Buffer.Length * 2);
+						Buffer.AsSpan(0, BufferPos).CopyTo(NewBuffer);
+						ArrayPool<char>.Shared.Return(Buffer, clearArray: true);
+						Buffer = NewBuffer;
+					}
+
+					Buffer[BufferPos++] = C;
+					ChunkPosition++;
+				}
+
+				// Move to next chunk
+				if (!MoveToNextChunk())
+				{
+					break;
+				}
+			}
+
+		Done:
+			Line = Buffer.AsSpan(0, BufferPos);
+			return true;
+		}
+
+		private bool MoveToNextChunk()
+		{
+			if (ChunkEnumerator.MoveNext())
+			{
+				CurrentChunk = ChunkEnumerator.Current;
+				ChunkPosition = 0;
+				return true;
+			}
+			HasMoreChunks = false;
+			return false;
+		}
+
+		public void Dispose()
+		{
+			if (Buffer != null)
+			{
+				ArrayPool<char>.Shared.Return(Buffer, clearArray: true);
+				Buffer = null;
+			}
+		}
+	}
+
 	public enum CtrlTypes
 	{
 		CTRL_C_EVENT = 0,
@@ -60,18 +188,18 @@ namespace AutomationTool
 		/// <returns>New Process objects</returns>
 		public static IProcessResult CreateProcess(string AppName, bool bAllowSpew, bool bCaptureSpew, Dictionary<string, string> Env = null, LogEventType SpewVerbosity = LogEventType.Console, ProcessResult.SpewFilterCallbackType SpewFilterCallback = null, string WorkingDir = null)
 		{
-			var NewProcess = HostPlatform.Current.CreateProcess(AppName);
+			Process NewProcess = HostPlatform.Current.CreateProcess(AppName);
 			if (Env != null)
 			{
-				foreach (var EnvPair in Env)
+				foreach (KeyValuePair<string, string> EnvPair in Env)
 				{
-					if (NewProcess.StartInfo.EnvironmentVariables.ContainsKey(EnvPair.Key))
+					if (NewProcess.StartInfo.Environment.ContainsKey(EnvPair.Key))
 					{
-						NewProcess.StartInfo.EnvironmentVariables.Remove(EnvPair.Key);
+						NewProcess.StartInfo.Environment.Remove(EnvPair.Key);
 					}
 					if (!String.IsNullOrEmpty(EnvPair.Value))
 					{
-						NewProcess.StartInfo.EnvironmentVariables.Add(EnvPair.Key, EnvPair.Value);
+						NewProcess.StartInfo.Environment.Add(EnvPair.Key, EnvPair.Value);
 					}
 				}
 			}
@@ -80,7 +208,7 @@ namespace AutomationTool
 				NewProcess.StartInfo.WorkingDirectory = WorkingDir;
 			}
 
-			var Result = new ProcessResult(AppName, NewProcess, bAllowSpew, bCaptureSpew, SpewVerbosity: SpewVerbosity, InSpewFilterCallback: SpewFilterCallback);
+			ProcessResult Result = new ProcessResult(AppName, NewProcess, bAllowSpew, bCaptureSpew, SpewVerbosity: SpewVerbosity, InSpewFilterCallback: SpewFilterCallback);
 			AddProcess(Result);
 			return Result;
 		}
@@ -147,7 +275,7 @@ namespace AutomationTool
 			if(ProcessesToKill.Count > 0)
 			{
 				Logger.LogDebug("Trying to kill {Arg0} spawned processes.", ProcessesToKill.Count);
-				foreach (var Proc in ProcessesToKill)
+				foreach (IProcess Proc in ProcessesToKill)
 				{
 					try
 					{
@@ -164,7 +292,7 @@ namespace AutomationTool
 					for (int Cnt = 0; Cnt < 9; Cnt++)
 					{
 						bool AllDone = true;
-						foreach (var Proc in ProcessesToKill)
+						foreach (IProcess Proc in ProcessesToKill)
 						{
 							try
 							{
@@ -201,7 +329,7 @@ namespace AutomationTool
 						Thread.Sleep(10000);
 					}
 				}
-				foreach (var Proc in ProcessesToKill)
+				foreach (IProcess Proc in ProcessesToKill)
 				{
 					var ProcName = string.Empty;
 					try
@@ -248,6 +376,7 @@ namespace AutomationTool
 		string ToString();
 		void WaitForExit();
 		FileReference WriteOutputToFile(string FileName);
+		StringBuilderReader GetOutputReader() => throw new NotImplementedException("GetOutputReader is not supported on this platform");
 	}
 	
 	/// <summary>
@@ -615,6 +744,15 @@ namespace AutomationTool
 			return new FileReference(FileName);
 		}
 
+		public StringBuilderReader GetOutputReader()
+		{
+			if (ProcessOutput == null)
+			{
+				return null;
+			}
+			return new StringBuilderReader(ProcessOutput);
+		}
+
 		/// <summary>
 		/// Finds child processes of the current process.
 		/// </summary>
@@ -670,11 +808,11 @@ namespace AutomationTool
 				bKilledAChild = false;
 				// For some reason Process.GetProcesses() sometimes returns the same process twice
 				// So keep track of all processes we already tried to kill
-				var KilledPids = new HashSet<int>();
-				var AllProcs = Process.GetProcesses();
+				HashSet<int> KilledPids = new HashSet<int>();
+				Process[] AllProcs = Process.GetProcesses();
 				foreach (Process KillCandidate in AllProcs)
 				{
-					var VisitedPids = new HashSet<int>();
+					HashSet<int> VisitedPids = new HashSet<int>();
 					if (ProcessManager.CanBeKilled(KillCandidate.ProcessName) && 
 						!KilledPids.Contains(KillCandidate.Id) && 
 						IsOurDescendant(ProcessToKill, KillCandidate.Id, VisitedPids))
@@ -795,7 +933,7 @@ namespace AutomationTool
 		{
 			lock(ExeToTimeInMs)
 			{
-				foreach (var Item in ExeToTimeInMs)
+				foreach (KeyValuePair<string, int> Item in ExeToTimeInMs)
 				{
 					Logger.LogDebug("Total {Time}s to run {Exe}", Item.Value / 1000, Item.Key);
 				}
@@ -976,7 +1114,7 @@ namespace AutomationTool
 
 				App = ResolvedPath;
 			}
-			var StartTime = DateTime.UtcNow;
+			DateTime StartTime = DateTime.UtcNow;
 
 			LogEventType SpewVerbosity = Options.HasFlag(ERunOptions.SpewIsVerbose) ? LogEventType.Verbose : LogEventType.Console;
 			if (!Options.HasFlag(ERunOptions.NoLoggingOfRunCommand))
@@ -987,18 +1125,36 @@ namespace AutomationTool
 			if (!IsEngineExecutable(App))
 			{
 				Dictionary<string, string> FinalEnv = (Env != null) ? new Dictionary<string, string>(Env) : new Dictionary<string, string>();
-			
-				// We're clearing DOTNET_* for any external programs to avoid enforcing our version of .NET
-				// on applications that may not be compatible with it e.g. requiring a newer version that may be
-				// installed on the system as part of their installer.
-				FinalEnv["DOTNET_ROOT"] = "";
-				FinalEnv["DOTNET_MULTILEVEL_LOOKUP"] = "";
-				FinalEnv["DOTNET_ROLL_FORWARD"] = "";
 
-				// Clearing our variable as well to make sure that if the spawned tool ends up calling our .bat files, we will reinitialize the envvars.
-				FinalEnv["UE_DOTNET_VERSION"] = "";
+				// Environment variables to preserve if explicitly set, otherwise clear
+				string[] dotnetVars = [
+					"DOTNET_ROOT",
+					"DOTNET_MULTILEVEL_LOOKUP",
+					"DOTNET_ROLL_FORWARD",
+					"DOTNET_HOST_PATH",
+					"DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR",
+					"DOTNET_MSBUILD_SDK_RESOLVER_SDKS_DIR",
+					"DOTNET_MSBUILD_SDK_RESOLVER_SDKS_VER",
+				];
 
-				Env = FinalEnv;					
+				foreach (string varName in dotnetVars)
+				{
+					if (Env == null || !Env.ContainsKey(varName))
+					{
+						FinalEnv[varName] = String.Empty;
+					}
+				}
+
+				// Allow rolling forward to a later dotnet runtime if it's not already specified
+				if (Env?.ContainsKey("DOTNET_ROLL_FORWARD") != true)
+				{
+					FinalEnv["DOTNET_ROLL_FORWARD"] = "Major";
+				}
+
+				// Clearing our variable as well
+				FinalEnv["UE_DOTNET_VERSION"] = String.Empty;
+
+				Env = FinalEnv;
 			}
 
 			bool bUseShellExecute = Options.HasFlag(ERunOptions.UseShellExecute);
@@ -1053,6 +1209,7 @@ namespace AutomationTool
 				{
 					Proc.StartInfo.StandardOutputEncoding = new System.Text.UnicodeEncoding(false, false, false);
 				}
+
 				Proc.Start();
 
 				if (bRedirectStdOut)

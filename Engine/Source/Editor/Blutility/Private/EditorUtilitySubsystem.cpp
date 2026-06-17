@@ -2,6 +2,7 @@
 
 #include "EditorUtilitySubsystem.h"
 
+#include "ContentBrowserModule.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -15,11 +16,13 @@
 #include "Engine/BlueprintCore.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "IBlutilityModule.h"
+#include "IContentBrowserSingleton.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
@@ -177,7 +180,7 @@ void UEditorUtilitySubsystem::HandleStartup()
 		UObject* Object = GetValid(ObjectPath.TryLoad());
 		if (!Object || Object->IsUnreachable())
 		{
-			UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Could not load: %s"), *ObjectPath.ToString());
+			UE_LOGF(LogEditorUtilityBlueprint, Warning, "Could not load: %ls", *ObjectPath.ToString());
 			continue;
 		}
 		
@@ -226,7 +229,7 @@ void UEditorUtilitySubsystem::HandleStartupAssets()
 			UObject* Object = StartupAsset.GetAsset();
 			if (!Object || Object->IsUnreachable())
 			{
-				UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Could not load: %s"), *StartupAsset.GetSoftObjectPath().ToString());
+				UE_LOGF(LogEditorUtilityBlueprint, Warning, "Could not load: %ls", *StartupAsset.GetSoftObjectPath().ToString());
 				continue;
 			}
 
@@ -251,7 +254,7 @@ void UEditorUtilitySubsystem::HandleDynamicStartupAssets(TConstArrayView<FAssetD
 				UObject* Object = Asset.GetAsset();
 				if (!Object || Object->IsUnreachable())
 				{
-					UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Could not load: %s"), *Asset.GetSoftObjectPath().ToString());
+					UE_LOGF(LogEditorUtilityBlueprint, Warning, "Could not load: %ls", *Asset.GetSoftObjectPath().ToString());
 					continue;
 				}
 
@@ -287,20 +290,20 @@ bool UEditorUtilitySubsystem::TryRun(UObject* Asset)
 {
 	if (!Asset || !IsValidChecked(Asset) || Asset->IsUnreachable())
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Could not run: %s"), Asset ? *Asset->GetPathName() : TEXT("None"));
+		UE_LOGF(LogEditorUtilityBlueprint, Warning, "Could not run: %ls", Asset ? *Asset->GetPathName() : TEXT("None"));
 		return false;
 	}
 
 	UClass* ObjectClass = UE::EditorUtility::Private::GetRunnableClassForAsset(Asset);
 	if (!ObjectClass)
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Missing class: %s"), *Asset->GetPathName());
+		UE_LOGF(LogEditorUtilityBlueprint, Warning, "Missing class: %ls", *Asset->GetPathName());
 		return false;
 	}
 
 	if (ObjectClass->IsChildOf(AActor::StaticClass()))
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Could not run because functions on actors can only be called when spawned in a world: %s"), *Asset->GetPathName());
+		UE_LOGF(LogEditorUtilityBlueprint, Warning, "Could not run because functions on actors can only be called when spawned in a world: %ls", *Asset->GetPathName());
 		return false;
 	}
 
@@ -316,7 +319,7 @@ bool UEditorUtilitySubsystem::TryRun(UObject* Asset)
 	}
 	else
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Missing 0 param function named 'Run': %s"), *Asset->GetPathName());
+		UE_LOGF(LogEditorUtilityBlueprint, Warning, "Missing 0 param function named 'Run': %ls", *Asset->GetPathName());
 	}
 
 	return false;
@@ -336,7 +339,7 @@ bool UEditorUtilitySubsystem::TryRunClass(UClass* ObjectClass)
 	}
 	else
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Missing 0 param function named 'Run': %s"), *ObjectClass->GetPathName());
+		UE_LOGF(LogEditorUtilityBlueprint, Warning, "Missing 0 param function named 'Run': %ls", *ObjectClass->GetPathName());
 	}
 
 	return false;
@@ -389,7 +392,7 @@ void UEditorUtilitySubsystem::RegisterTabAndGetID(class UEditorUtilityWidgetBlue
 {
 	if (InBlueprint && !IsRunningCommandlet())
 	{
-		FName RegistrationName = NewTabID.IsNone() ? FName(*(InBlueprint->GetPathName() + LOCTEXT("ActiveTabSuffix", "_ActiveTab").ToString())) : FName(*(InBlueprint->GetPathName() + NewTabID.ToString()));
+		FName RegistrationName = GenerateNewTabID(InBlueprint, NewTabID);
 		FText DisplayName = InBlueprint->GetTabDisplayName();
 		IBlutilityModule& BlutilityModule = FModuleManager::GetModuleChecked<IBlutilityModule>("Blutility");
 		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
@@ -466,11 +469,49 @@ UEditorUtilityWidget* UEditorUtilitySubsystem::SpawnAndRegisterTabWithIdGenerate
 	return SpawnAndRegisterTabAndGetIDGeneratedClass(InGeneratedWidgetBlueprint, InTabID);
 }
 
+void UEditorUtilitySubsystem::ExtendTabContextMenu(FMenuBuilder& InMenuBuilder, FName InTabId)
+{
+	InMenuBuilder.BeginSection("DockingTabAssetOptions", LOCTEXT("AssetTabSection", "Assets"));
+	{
+		InMenuBuilder.AddMenuEntry(
+			LOCTEXT("BrowseAssetInContentBrowser", "Browse to Asset"),
+			LOCTEXT("BrowseAssetInContentBrowserTooltip", "Browse to asset in content browser"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.BrowseContent"),
+			FUIAction(
+				FExecuteAction::CreateUObject(this, &UEditorUtilitySubsystem::OnBrowseAssetInContentBrowser, InTabId),
+				FCanExecuteAction::CreateUObject(this, &UEditorUtilitySubsystem::OnCanBrowseAssetInContentBrowser, InTabId)
+			)
+		);
+	}
+	InMenuBuilder.EndSection();
+}
+
+void UEditorUtilitySubsystem::OnBrowseAssetInContentBrowser(FName InTabId)
+{
+	UEditorUtilityWidgetBlueprint** UtilityWidget = RegisteredTabs.Find(InTabId);
+	if (UtilityWidget == nullptr || (*UtilityWidget) == nullptr)
+	{
+		return;
+	}
+
+	if (const FContentBrowserModule* ContentBrowserModule = FModuleManager::GetModulePtr<FContentBrowserModule>("ContentBrowser"))
+	{
+		const TArray<UObject*> Assets {*UtilityWidget};
+		ContentBrowserModule->Get().SyncBrowserToAssets(Assets);
+	}
+}
+
+bool UEditorUtilitySubsystem::OnCanBrowseAssetInContentBrowser(FName InTabId)
+{
+	UEditorUtilityWidgetBlueprint** UtilityWidget = RegisteredTabs.Find(InTabId);
+	return UtilityWidget != nullptr && (*UtilityWidget) != nullptr;
+}
+
 void UEditorUtilitySubsystem::RegisterTabAndGetIDGeneratedClass(UWidgetBlueprintGeneratedClass* InGeneratedWidgetBlueprint, FName& NewTabID)
 {
 	if (InGeneratedWidgetBlueprint && !IsRunningCommandlet())
 	{
-		FName RegistrationName = NewTabID.IsNone() ? FName(*(InGeneratedWidgetBlueprint->GetPathName() + LOCTEXT("ActiveTabSuffix", "_ActiveTab").ToString())) : FName(*(InGeneratedWidgetBlueprint->GetPathName() + NewTabID.ToString()));
+		FName RegistrationName = GenerateNewTabID(InGeneratedWidgetBlueprint, NewTabID);
 		FText DisplayName;
 		const UEditorUtilityWidget* EditorUtilityWidget = InGeneratedWidgetBlueprint->GetDefaultObject<UEditorUtilityWidget>();
 
@@ -517,13 +558,14 @@ bool UEditorUtilitySubsystem::SpawnRegisteredTabByID(FName NewTabID)
 				if (WidgetToSpawn)
 				{
 					check(*WidgetToSpawn);
+					NewDockTab->SetOnExtendContextMenu(SDockTab::FExtendContextMenu::CreateUObject(this, &UEditorUtilitySubsystem::ExtendTabContextMenu, NewTabID));
 					BlutilityModule->AddLoadedScriptUI(*WidgetToSpawn);
 					return true;
 				}
 			}
 			else
 			{
-				UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("TryInvokeTab failed with TabId: %s"), *NewTabID.ToString());
+				UE_LOGF(LogEditorUtilityBlueprint, Error, "TryInvokeTab failed with TabId: %ls", *NewTabID.ToString());
 			}
 		}
 	}
@@ -621,11 +663,22 @@ UEditorUtilityWidget* UEditorUtilitySubsystem::FindUtilityWidgetFromBlueprint(cl
 {
 	if (!IsValid(InBlueprint))
 	{ 
-		UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("Found Invalid Blueprint in FindUtilityWidgetFromBlueprint"));
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "Found Invalid Blueprint in FindUtilityWidgetFromBlueprint");
 		return nullptr; 
 	}
 
 	return InBlueprint->GetCreatedWidget();
+}
+
+FName UEditorUtilitySubsystem::GetTabIDFromBlueprint(class UEditorUtilityWidgetBlueprint* InBlueprint)
+{
+	if (!IsValid(InBlueprint))
+	{ 
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "Found Invalid Blueprint in GetTabIDFromBlueprint");
+		return NAME_None; 
+	}
+
+	return InBlueprint->GetRegistrationName();
 }
 
 bool UEditorUtilitySubsystem::Tick(float DeltaTime)
@@ -660,7 +713,7 @@ void UEditorUtilitySubsystem::StartTask(UEditorUtilityTask* Task)
 
 	ActiveTaskStack.Add(Task);
 
-	UE_LOG(LogEditorUtilityBlueprint, Log, TEXT("Running task %s"), *GetPathNameSafe(Task));
+	UE_LOGF(LogEditorUtilityBlueprint, Log, "Running task %ls", *GetPathNameSafe(Task));
 
 	// And start executing it
 	Task->StartExecutingTask();
@@ -675,11 +728,11 @@ void UEditorUtilitySubsystem::RunTaskCommand(const TArray<FString>& Params, UWor
 		{
 			if (!FoundClass->IsChildOf<UEditorUtilityTask>())
 			{
-				UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("Found Task: %s, but it's not a subclass of 'EditorUtilityTask'."), *FoundClass->GetName());
+				UE_LOGF(LogEditorUtilityBlueprint, Error, "Found Task: %ls, but it's not a subclass of 'EditorUtilityTask'.", *FoundClass->GetName());
 				return;
 			}
 
-			UE_LOG(LogEditorUtilityBlueprint, Log, TEXT("Running task %s"), *FoundClass->GetPathName());
+			UE_LOGF(LogEditorUtilityBlueprint, Log, "Running task %ls", *FoundClass->GetPathName());
 
 			UEditorUtilityTask* NewTask = NewObject<UEditorUtilityTask>(this, FoundClass);
 			
@@ -689,12 +742,12 @@ void UEditorUtilitySubsystem::RunTaskCommand(const TArray<FString>& Params, UWor
 		}
 		else
 		{
-			UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("Unable to find task named %s."), *TaskName);
+			UE_LOGF(LogEditorUtilityBlueprint, Error, "Unable to find task named %ls.", *TaskName);
 		}
 	}
 	else
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("No task specified.  RunTask <Name of Task>"));
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "No task specified.  RunTask <Name of Task>");
 	}
 }
 
@@ -751,7 +804,7 @@ void UEditorUtilitySubsystem::RemoveTaskFromActiveList(UEditorUtilityTask* Task)
 
 			Task->MyTaskManager = nullptr;
 
-			UE_LOG(LogEditorUtilityBlueprint, Log, TEXT("Task %s removed"), *GetPathNameSafe(Task));
+			UE_LOGF(LogEditorUtilityBlueprint, Log, "Task %ls removed", *GetPathNameSafe(Task));
 		}
 	}
 }
@@ -864,7 +917,7 @@ TSharedRef<SDockTab> UEditorUtilitySubsystem::SpawnEditorUITabFromGeneratedClass
 		.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute());
 	UEditorUtilityWidget* CreatedUMGWidget = nullptr;
 
-	auto CreateUtilityWidgetFromGeneratedClass = [&CreatedUMGWidget](UWidgetBlueprintGeneratedClass* InGeneratedWidgetBlueprint)
+	auto CreateUtilityWidgetFromGeneratedClass = [&CreatedUMGWidget, &SpawnTabArgs](UWidgetBlueprintGeneratedClass* InGeneratedWidgetBlueprint)
 	{
 		TSharedRef<SWidget> TabWidget = SNullWidget::NullWidget;
 
@@ -890,6 +943,11 @@ TSharedRef<SDockTab> UEditorUtilitySubsystem::SpawnEditorUITabFromGeneratedClass
 				[
 					CreatedUMGWidget->TakeWidget()
 				];
+
+			if (UEditorUtilityWidgetBlueprint* WidgetBlueprint = Cast<UEditorUtilityWidgetBlueprint>(InGeneratedWidgetBlueprint->ClassGeneratedBy))
+			{
+				WidgetBlueprint->SetRegistrationName(SpawnTabArgs.GetTabId().TabType);
+			}
 		}
 		return TabWidget;
 	};
@@ -931,6 +989,12 @@ void UEditorUtilitySubsystem::OnMapChanged(UWorld* World, EMapChangeType MapChan
 		}
 		SpawnedFromGeneratedClassTabs.Empty();
 	}
+}
+
+FName UEditorUtilitySubsystem::GenerateNewTabID(const UObject* WidgetObject, const FName& OptionalPostfix)
+{
+	static const FString DefaultPostfix = "_ActiveTab";
+	return OptionalPostfix.IsNone() ? FName(*(WidgetObject->GetPathName() + DefaultPostfix)) : FName(*(WidgetObject->GetPathName() + OptionalPostfix.ToString()));
 }
 
 #undef LOCTEXT_NAMESPACE

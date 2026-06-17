@@ -201,7 +201,7 @@ UE_NET_TEST_FIXTURE(FCompressedChangeMaskTest, WriteEmptyChangeMask)
 		// Debug data
 		const FNetBitArrayView ChangeMask = MakeNetBitArrayView(Data, BitCount);
 		const uint32 NumSetBits = ChangeMask.CountSetBits();
-		//UE_LOG(LogTemp, Log, TEXT("WroteSparseArray with SetBits %u / %u using %u Bits"), NumSetBits, BitCount, Writer.GetPosBits());
+		//UE_LOGF(LogTemp, Log, "WroteSparseArray with SetBits %u / %u using %u Bits", NumSetBits, BitCount, Writer.GetPosBits());
 	};
 
 	ForAllEntries(TestWriteFunc, TestData);
@@ -219,7 +219,7 @@ UE_NET_TEST_FIXTURE(FCompressedChangeMaskTest, WriteChangeMasks)
 		// Debug data
 		const FNetBitArrayView ChangeMask = MakeNetBitArrayView(Data, BitCount);
 		const uint32 NumSetBits = ChangeMask.CountSetBits();
-		//UE_LOG(LogTemp, Log, TEXT("WroteSparseArray with SetBits %u / %u using %u Bits"), NumSetBits, BitCount, Writer.GetPosBits());
+		//UE_LOGF(LogTemp, Log, "WroteSparseArray with SetBits %u / %u using %u Bits", NumSetBits, BitCount, Writer.GetPosBits());
 
 		ChangeMaskStats.TotalChangeMaskBits += BitCount;
 		ChangeMaskStats.TotalSetBits += NumSetBits;

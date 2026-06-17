@@ -34,6 +34,14 @@ namespace Gauntlet
 		public bool DeferReports;
 
 		/// <summary>
+		/// Optional delay in seconds to wait between test iterations. Primarily used to allow devices to cool down
+		/// when benchmarking to mitigate thermal throttling. Default is 0 (no additional delay beyond standard crash processing time).
+		/// Users can tune this value based on their specific device thermal characteristics and observed behavior.
+		/// </summary>
+		[AutoParam(0)]
+		public int TestIterationCooldownSeconds;
+
+		/// <summary>
 		/// Maximum number of seconds to wait for test start threads to join when a cancel is signalled
 		/// If this time elapses, the thread is abandoned and expected to close on it's own.
 		/// The most common case of this happening is during an installation to a devkit in UnrealSession
@@ -58,7 +66,8 @@ namespace Gauntlet
 				TimedOut,
 				Passed,
 				Failed,
-				Skipped
+				Skipped,
+				Interrupted
 			}
 
 			public ITestNode		TestNode;
@@ -171,9 +180,10 @@ namespace Gauntlet
 				RequiredTests = RequiredTests.OrderBy(Node => Node.Priority);
 			}
 
-			Dictionary<string, int> TestIterationsPasssed = new Dictionary<string, int>();
-			Dictionary<string, int> TestIterationsFailed = new Dictionary<string, int>();
-			Dictionary<string, int> TestIterationsPassedWithWarnings = new Dictionary<string, int>();
+			Dictionary<string, int> TestIterationsPassed = new Dictionary<string, int>();
+			Dictionary<string, int> TestIterationsInterrupted = new Dictionary<string, int>();
+            Dictionary<string, int> TestIterationsFailed = new Dictionary<string, int>();
+            Dictionary<string, int> TestIterationsPassedWithWarnings = new Dictionary<string, int>();
 
 			// Clean up local log files
 			if (Directory.Exists(ProcessUtils.LocalLogsPath))
@@ -193,7 +203,20 @@ namespace Gauntlet
 				{
 					// if repeating tests wait a little bit. If there was a crash CR might still be
 					// processing things.
-					Thread.Sleep(10000);
+					const int CrashProcessingDelayTimeMs = 10000;
+
+					// Apply optional device cooldown delay to mitigate thermal throttling between benchmark iterations.
+					// The delay is user-configurable based on device thermal characteristics.
+					// Clamp to valid range [0, 9999] to prevent negative values and overflow.
+					const int MaxCooldownSeconds = 9999;
+					int CooldownSeconds = Math.Clamp(Options.TestIterationCooldownSeconds, 0, MaxCooldownSeconds);
+					int TestIterationCooldownMs = CooldownSeconds * 1000;
+					if (CooldownSeconds > 0)
+					{
+						Log.Info("Cooling down for {CooldownSeconds} seconds", CooldownSeconds);
+					}
+
+					Thread.Sleep(Math.Max(CrashProcessingDelayTimeMs, TestIterationCooldownMs));
 				}
 
 				DateTime StartPassTime = DateTime.Now;
@@ -268,6 +291,8 @@ namespace Gauntlet
 									Node.AddTestEvent(new UnrealTestEvent(EventSeverity.Error, "Test Failed to Start", new List<string> { ex.Message }));
 									PendingTests[i] = null;
 									NodeInfo.TimeSetupBegan = NodeInfo.TimeSetupEnded = NodeInfo.TimeTestEnded = DateTime.Now;
+									Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.FailedToStart, "The test encountered a failure on startup.");
+									NodeInfo.Result = TestExecutionInfo.ExecutionResult.Interrupted;
 									CompletedTests.Add(NodeInfo);
 								}
 							}
@@ -305,6 +330,7 @@ namespace Gauntlet
 										PendingTests[i] = null;
 										NodeInfo.TimeSetupBegan = NodeInfo.TimeSetupEnded = NodeInfo.TimeTestEnded = DateTime.Now;
 										NodeInfo.Result = TestExecutionInfo.ExecutionResult.NotStarted;
+										Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.NotEnoughDevices, "The test was unable to secure enough devices to run.");
 										CompletedTests.Add(NodeInfo);
 									}
 								}
@@ -335,6 +361,7 @@ namespace Gauntlet
 									if (Started == false)
 									{
 										TestToStart.TimeSetupEnded = TestToStart.TimeTestEnded = DateTime.Now;
+										TestToStart.Result = TestExecutionInfo.ExecutionResult.Interrupted;
 										CompletedTests.Add(TestToStart);
 										Log.Error(KnownLogEvents.Horde_BuildHealth_Ignore, "Test {Name} failed to start", TestToStart);
 									}
@@ -389,7 +416,25 @@ namespace Gauntlet
 						else
 						{
 							TestInfo.TimeTestEnded = DateTime.Now;
-							TestInfo.Result = Result == TestResult.Passed ? TestExecutionInfo.ExecutionResult.Passed : TestExecutionInfo.ExecutionResult.Failed;
+							switch (Result)
+							{
+								case TestResult.Passed:
+									{
+										TestInfo.Result = TestExecutionInfo.ExecutionResult.Passed;
+										break;
+									}
+								case TestResult.Failed:
+									{
+										TestInfo.Result = TestExecutionInfo.ExecutionResult.Failed;
+										break;
+									}
+								default:
+									{
+										// Default to "Interrupt"... if the test actually Failed, then the test case should explicitly say so
+										TestInfo.Result = TestExecutionInfo.ExecutionResult.Interrupted;
+										break;
+									}
+							}
 							CompletedTests.Add(TestInfo);
 						}
 					}
@@ -466,8 +511,9 @@ namespace Gauntlet
 				{
 					TimeSpan PassDuration = DateTime.Now - StartPassTime;
 
-					int FailedCount = 0;
-					int TestCount = CompletedTests.Count;
+					int InterruptCount = 0;
+                    int FailedCount = 0;
+                    int TestCount = CompletedTests.Count;
 
 					CompletedTests.ForEach(T =>
 					{
@@ -478,33 +524,43 @@ namespace Gauntlet
 						// status msg, kept uniform to avoid spam on notifiers (ie. don't include timestamps, etc) 
 						string Msg = string.Format("Test {0} {1}", T.TestNode, T.Result);
 
-						bool TestHadErrors = T.Result != TestExecutionInfo.ExecutionResult.Passed && T.Result != TestExecutionInfo.ExecutionResult.Skipped;
+                        bool TestHadFailures = T.Result == TestExecutionInfo.ExecutionResult.Failed;
+                        bool TestHadInterrupts = !TestHadFailures && T.Result != TestExecutionInfo.ExecutionResult.Passed && T.Result != TestExecutionInfo.ExecutionResult.Skipped;
 						bool TestHadWarnings = T.TestNode.GetWarnings().Any();
 
-						if (TestHadErrors)
+						if (TestHadFailures)
 						{
 							FailedCount++;
 						}
+                        if (TestHadInterrupts)
+                        {
+                            InterruptCount++;
+                        }
 
-						// increment counts for each test
-						if (!TestIterationsPasssed.ContainsKey(T.TestNode.Name))
+                        // increment counts for each test
+                        if (!TestIterationsPassed.ContainsKey(T.TestNode.Name))
 						{
-							TestIterationsPasssed[T.TestNode.Name] = 0;
-							TestIterationsFailed[T.TestNode.Name] = 0;
-							TestIterationsPassedWithWarnings[T.TestNode.Name] = 0;
+							TestIterationsPassed[T.TestNode.Name] = 0;
+							TestIterationsInterrupted[T.TestNode.Name] = 0;
+                            TestIterationsFailed[T.TestNode.Name] = 0;
+                            TestIterationsPassedWithWarnings[T.TestNode.Name] = 0;
 						}
 
-						if (TestHadErrors)
+						if (TestHadInterrupts)
 						{
-							TestIterationsFailed[T.TestNode.Name]++;
+							TestIterationsInterrupted[T.TestNode.Name]++;
 						}
-						else if (TestHadWarnings)
+                        else if (TestHadFailures)
+                        {
+                            TestIterationsFailed[T.TestNode.Name]++;
+                        }
+                        else if (TestHadWarnings)
 						{
 							TestIterationsPassedWithWarnings[T.TestNode.Name]++;
 						}
 						else
 						{
-							TestIterationsPasssed[T.TestNode.Name]++;
+							TestIterationsPassed[T.TestNode.Name]++;
 						}
 
 						Log.Info(Msg);
@@ -523,7 +579,7 @@ namespace Gauntlet
 					// report all tests
 					ReportMainSummary(CurrentTestPass + 1, Options.TestIterations, PassDuration, CompletedTests);
 
-					if (FailedCount > 0 && Options.StopOnError)
+					if ((FailedCount > 0 || InterruptCount > 0) && Options.StopOnError)
 					{
 						break;
 					}
@@ -531,7 +587,8 @@ namespace Gauntlet
 			} // foreach pass
 
 			int TotalTests = RequiredTests.Count() * Options.TestIterations;
-			int FailedTestCount = TestIterationsFailed.Values.Sum();
+            int InterruptTestCount = TestIterationsInterrupted.Values.Sum();
+            int FailedTestCount = TestIterationsFailed.Values.Sum();
 
 			// show details for multi passes				
 			if (Options.TestIterations > 1)
@@ -540,29 +597,33 @@ namespace Gauntlet
 
 				MB.HorizontalLine();					
 
-				MB.Paragraph(string.Format("All iterations completed. {0} of {1} executed tests completed without error", TotalTests - FailedTestCount, TotalTests));
+				MB.Paragraph(string.Format("All iterations completed. {0} of {1} executed tests completed without error", TotalTests - (FailedTestCount + InterruptTestCount), TotalTests));
 
 				List<string> Lines = new List<string>();
 				foreach (ITestNode Test in RequiredTests)
 				{
-					int IterationsWithErrors = TestIterationsFailed[Test.Name];
-					int IterationsWithWarnings = TestIterationsPassedWithWarnings[Test.Name];
-					int IterationsWithPasses = TestIterationsPasssed[Test.Name];				
+					int IterationsWithInterrupts = TestIterationsInterrupted[Test.Name];
+                    int IterationsWithFailures = TestIterationsFailed[Test.Name];
+                    int IterationsWithWarnings = TestIterationsPassedWithWarnings[Test.Name];
+					int IterationsWithPasses = TestIterationsPassed[Test.Name];				
 
-					Lines.Add(string.Format("{0}: {1} Iterations, {2} Passed, {3} Passed with Warnings, {4} Failed", 
-						Test.Name, Options.TestIterations, IterationsWithPasses, IterationsWithWarnings, IterationsWithErrors));
+					Lines.Add(string.Format("{0}: {1} Iterations, {2} Passed, {3} Passed with Warnings, {4} Failed, {5} Interrupts", 
+						Test.Name, Options.TestIterations, IterationsWithPasses, IterationsWithWarnings, IterationsWithFailures, IterationsWithInterrupts));
 				}
 
 				MB.UnorderedList(Lines);
-					
-				if (FailedTestCount > 0)
+
+                if (InterruptTestCount > 0)
+                {
+                    MB.Paragraph(string.Format("Error: {0} of {1} executed tests had Interrupts.", InterruptTestCount, TotalTests));
+                }
+                if (FailedTestCount > 0)
 				{
 					MB.Paragraph(string.Format("Error: {0} of {1} executed tests failed.", FailedTestCount, TotalTests));
 				}
-				else
-				{
-					MB.Paragraph(string.Format("{0} total tests passed.", TotalTests));
-				}
+
+				// Always report the number of passed tests
+				MB.Paragraph(string.Format("{0} total tests passed.", TotalTests - (InterruptTestCount + FailedTestCount)));
 
 				MB.HorizontalLine();
 
@@ -574,7 +635,7 @@ namespace Gauntlet
 			Globals.AbortHandlers.Remove(CancelHandler);
 			Globals.PostAbortHandlers.Remove(PostCancelHandler);
 			
-			return FailedTestCount == 0 && !IsCancelled;
+			return InterruptTestCount == 0 && FailedTestCount == 0 && !IsCancelled;
 		}
 
 		/// <summary>
@@ -776,6 +837,7 @@ namespace Gauntlet
 					TestInfo.CancellationReason = string.Format("Terminating Test {0} due to maximum duration of {1} seconds. ", TestInfo.TestNode, TestInfo.TestNode.MaxDuration);
 					TestInfo.FinalResult = TestResult.TimedOut;
 					Log.Verbose("Terminating current test pass {TestName} due to maximum duration of {TestMaxDuration} seconds.", TestInfo.TestNode, TestInfo.TestNode.MaxDuration);
+					Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.TestTimeoutExceeded);
 				}
 				else if (TestInfo.TestNode.MaxDurationReachedResult == EMaxDurationReachedResult.Success)
 				{

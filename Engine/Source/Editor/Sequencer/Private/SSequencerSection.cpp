@@ -23,6 +23,7 @@
 #include "Editor.h"
 #include "ScopedTransaction.h"
 #include "Sequencer.h"
+#include "SequencerCommands.h"
 #include "SequencerSectionPainter.h"
 #include "MovieSceneSequence.h"
 #include "ISequencerEditTool.h"
@@ -42,6 +43,7 @@
 #include "Widgets/SWeakWidget.h"
 #include "Algo/Transform.h"
 #include "Tracks/IMovieSceneSectionsToKey.h"
+#include "Misc/InputState.h"
 
 namespace UE
 {
@@ -111,6 +113,9 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 	{
 		using namespace UE::MovieScene;
 
+		const USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
+		check(SequencerSettings);
+
 		TRange<FFrameNumber> SectionRange = SectionModel->GetRange();
 
 		const ESlateDrawEffect DrawEffects = bParentEnabled
@@ -135,7 +140,7 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 			FSlateLayoutTransform(FVector2D(-InfiniteLowerOffset, 0.f))
 			);
 
-		if (Sequencer.GetSequencerSettings()->ShouldShowPrePostRoll())
+		if (SequencerSettings->ShouldShowPrePostRoll())
 		{
 			TOptional<FSlateClippingState> PreviousClipState = DrawElements.GetClippingState();
 			if (PreviousClipState.IsSet())
@@ -211,7 +216,7 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 		const bool bHasChildren = Outliner && Outliner.AsModel()->GetChildren(EViewModelListType::Outliner);
 		const bool bIsExpanded  = Outliner && Outliner->IsExpanded();
 
-		FLinearColor BlendedTint = BlendColor(Tint).CopyWithNewOpacity(1.f);
+		const FLinearColor BlendedTint = BlendColor(Tint).CopyWithNewOpacity(SequencerSettings->GetSectionColorAlpha());
 
 		if (!bHasChildren || !bIsExpanded)
 		{
@@ -261,9 +266,11 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 			FLinearColor FillTint = BlendedTint.LinearRGBToHSV();
 			FillTint.G *= .5f;
 			FillTint.B = FMath::Max(.03f, FillTint.B*.1f);
+			// Draw contents background at base LayerId (not incremented) so child track lanes
+			// that paint at the same layer can draw their content on top
 			FSlateDrawElement::MakeBox(
 				DrawElements,
-				++LayerId,
+				LayerId,
 				ContentsGeometry.ToPaintGeometry(),
 				SectionContentsBackgroundBrush,
 				DrawEffects,
@@ -722,30 +729,32 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 			return;
 		}
 
-		// Find all our children
-		TSet<FWeakViewModelPtr> AllDescendents;
-		for (const FViewModelPtr& Descendent : SectionModel->GetDescendants())
-		{
-			AllDescendents.Add(Descendent);
-		}
-
 		// Find all our child track lanes
 		TArray<TSharedPtr<STrackLane>> EmptyChildLanes;
 		Algo::Transform(OwningTrackLane->GetChildLanes(), EmptyChildLanes, [](const TWeakPtr<STrackLane>& In){ return In.Pin(); });
 
-		// Remove any invalid track lanes, or track lanes that we made a widget for
+		// Remove invalid track lanes and lanes that have their own section widgets
+		// (sections handle their own background painting). Lanes with only channel/key
+		// area widgets still need background from this parent section.
 		for (int32 Index = EmptyChildLanes.Num()-1; Index >= 0; --Index)
 		{
 			if (EmptyChildLanes[Index])
 			{
-				for (const TPair<FWeakViewModelPtr, TSharedPtr<ITrackLaneWidget>>& Pair : EmptyChildLanes[Index]->GetAllWidgets())
+				bool bHasOwnSection = false;
+				for (const auto& Pair : EmptyChildLanes[Index]->GetAllWidgets())
 				{
-					if (AllDescendents.Contains(Pair.Key))
+					if (TSharedPtr<FViewModel> Model = Pair.Key.Pin())
 					{
-						EmptyChildLanes.RemoveAtSwap(Index, EAllowShrinking::No);
-						// Move onto the next child lane
-						break;
+						if (Model->IsA<FSectionModel>())
+						{
+							bHasOwnSection = true;
+							break;
+						}
 					}
+				}
+				if (bHasOwnSection)
+				{
+					EmptyChildLanes.RemoveAtSwap(Index, EAllowShrinking::No);
 				}
 			}
 			else
@@ -754,9 +763,34 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 			}
 		}
 
-		// Paint empty space for remaining track lanes
+		if (EmptyChildLanes.IsEmpty())
+		{
+			return;
+		}
+
+		// Paint section contents background for remaining track lanes (e.g., decoration channels)
+		// Use the same brush and color computation as the section contents area
 		const ESlateDrawEffect DrawEffects = bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
-		static const FSlateBrush* EmptySpaceBrush = FAppStyle::GetBrush("Sequencer.Section.EmptySpace");
+		static const FSlateBrush* ContentsBrush = FAppStyle::GetBrush("Sequencer.Section.Background_Contents");
+		if (!ContentsBrush)
+		{
+			return;
+		}
+
+		// Compute the fill tint the same way PaintSectionBackground does for expanded section contents
+		const USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
+		if (!SequencerSettings)
+		{
+			return;
+		}
+		UMovieSceneSection* SectionObject = SectionModel->GetSection();
+		UMovieSceneTrack* OuterTrack = SectionObject ? SectionObject->GetTypedOuter<UMovieSceneTrack>() : nullptr;
+		const FLinearColor TrackColor = OuterTrack ? OuterTrack->GetColorTint() : FLinearColor::White;
+		const FLinearColor BlendedTint = BlendColor(TrackColor).CopyWithNewOpacity(SequencerSettings->GetSectionColorAlpha());
+		FLinearColor FillTint = BlendedTint.LinearRGBToHSV();
+		FillTint.G *= .5f;
+		FillTint.B = FMath::Max(.03f, FillTint.B * .1f);
+		const FLinearColor FinalFillColor = FillTint.HSVToLinearRGB();
 
 		for (TSharedPtr<STrackLane> EmptyTrackLane : EmptyChildLanes)
 		{
@@ -770,8 +804,9 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 					LaneSize,
 					FSlateLayoutTransform(FVector2D(0.f, LaneTop))
 				).ToPaintGeometry(),
-				EmptySpaceBrush,
-				DrawEffects
+				ContentsBrush,
+				DrawEffects,
+				FinalFillColor
 			);
 		}
 
@@ -906,6 +941,12 @@ EVisibility SSequencerSection::GetTopLevelChannelGroupVisibility() const
 	TViewModelPtr<IOutlinerExtension> Outliner = SectionModel ? SectionModel->FindAncestorOfType<IOutlinerExtension>() : nullptr;
 
 	if (!SectionModel || !Outliner || Outliner->IsExpanded() || !SectionModel->GetDescendantsOfType<FChannelModel>())
+	{
+		return EVisibility::Collapsed;
+	}
+
+	// Allow sections to opt out of showing the key area when collapsed
+	if (SectionInterface && !SectionInterface->ShouldShowKeyAreaWhenCollapsed())
 	{
 		return EVisibility::Collapsed;
 	}
@@ -1397,7 +1438,8 @@ int32 SSequencerSection::OnPaint( const FPaintArgs& Args, const FGeometry& Allot
 
 	const bool bConditionPasses = !Condition || MovieSceneHelpers::EvaluateSequenceCondition(BindingID, GetSequencer().GetFocusedTemplateID(), Condition, Track, GetSequencer().GetSharedPlaybackState());
 	const bool bTrackDisabled = Track && (Track->IsEvalDisabled() || Track->IsRowEvalDisabled(SectionObject->GetRowIndex()));
-	const bool bEnabled = bParentEnabled && SectionObject->IsActive() && bConditionPasses && !(bTrackDisabled);
+	const bool bSectionLocalDisabled = SectionObject->IsLocalEvalDisabled();
+	const bool bEnabled = bParentEnabled && SectionObject->IsActive() && bConditionPasses && !(bTrackDisabled) && !bSectionLocalDisabled;
 
 	const ESlateDrawEffect DrawEffects = bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 
@@ -1754,6 +1796,11 @@ void SSequencerSection::PaintEasingHandles( FSequencerSectionPainter& InPainter,
 
 void SSequencerSection::DrawSectionHandles( const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, ESlateDrawEffect DrawEffects, FLinearColor SelectionColor, TSharedPtr<ITrackAreaHotspot> Hotspot ) const
 {
+	if (CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+	{
+		return;
+	}
+
 	UMovieSceneSection* ThisSection = SectionInterface->GetSectionObject();
 	if (!ThisSection)
 	{
@@ -2068,6 +2115,15 @@ FReply SSequencerSection::OnMouseButtonDoubleClick( const FGeometry& MyGeometry,
 
 FReply SSequencerSection::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	if (CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+	{
+		if (TSharedPtr<FTrackAreaViewModel> TrackAreaViewModel = GetTrackAreaViewModel())
+		{
+			TrackAreaViewModel->SetHotspot(nullptr);
+		}
+		return FReply::Unhandled();
+	}
+
 	if (MouseEvent.GetCursorDelta().Size() > 0)
 	{
 		if (CheckForEasingHandleInteraction(MouseEvent, MyGeometry) ||

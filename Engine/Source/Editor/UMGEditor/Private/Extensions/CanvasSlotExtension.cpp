@@ -160,6 +160,7 @@ TSharedRef<SWidget> FCanvasSlotExtension::MakeAnchorWidget(EAnchorWidget AnchorT
 		.OnMouseButtonUp(this, &FCanvasSlotExtension::HandleAnchorEndDrag, AnchorType)
 		.OnMouseMove(this, &FCanvasSlotExtension::HandleAnchorDragging, AnchorType)
 		.Visibility(this, &FCanvasSlotExtension::GetAnchorVisibility, AnchorType)
+		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("AnchorMedallion")))
 		.Padding(FMargin(0))
 		[
 			SNew(SEventShim)
@@ -720,7 +721,7 @@ void FCanvasSlotExtension::PaintCollisionLines(const TSet< FWidgetReference >& S
 			if ( UCanvasPanel* Canvas = CastChecked<UCanvasPanel>(CanvasSlot->Parent) )
 			{
 				//TODO UMG Only show guide lines when near them and dragging
-				if ( false )
+				#if 0
 				{
 					FGeometry MyArrangedGeometry;
 					if ( !Canvas->GetGeometryForSlot(CanvasSlot, MyArrangedGeometry) )
@@ -792,6 +793,7 @@ void FCanvasSlotExtension::PaintCollisionLines(const TSet< FWidgetReference >& S
 						}
 					}
 				}
+				#endif
 			}
 		}
 	}

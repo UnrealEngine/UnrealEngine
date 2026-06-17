@@ -132,7 +132,7 @@ void SPCGEditorGraphNodePalette::CollectAllActions(FGraphActionListBuilderBase& 
 	FGraphActionMenuBuilder ActionMenuBuilder;
 	FPCGEditor* Editor = PCGEditor.Pin().Get();
 	check(Editor);
-	FPCGActionsFilter ActionFilter(Editor->GetPCGEditorGraph(), ElementType & PCGSchema->GetElementTypeFiltering(), PCGSchema->GetGraphEditorCustomization(Editor->GetPCGEditorGraph()));
+	FPCGActionsFilter ActionFilter(Editor->GetMainEditorGraph(), ElementType & PCGSchema->GetElementTypeFiltering(), PCGSchema->GetGraphEditorCustomization(Editor->GetMainEditorGraph()));
 	
 	PCGSchema->GetPaletteActions(ActionMenuBuilder, ActionFilter);
 	OutAllActions.Append(ActionMenuBuilder);

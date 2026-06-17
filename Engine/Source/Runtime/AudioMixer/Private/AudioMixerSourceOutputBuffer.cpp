@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AudioMixerSourceOutputBuffer.h"
+#include "AudioMixerBus.h"
+#include "DSP/InterpolatedOnePole.h"
 #include "SoundFieldRendering.h"
 #include "AudioMixerSubmix.h"
 #include "DSP/FloatArrayMath.h"
@@ -498,6 +500,13 @@ namespace Audio
 		{
 			Audio::ArrayMixIn(PreAttenuationOutputBuffer, OutMixedBuffer, InSendLevel);
 		}
+	}
+
+	void FMixerSourceSubmixOutputBuffer::MixOutput(float InSendLevel, EMixerSourceSubmixSendStage InSubmixSendStage, const FSendFilterSettings& InFilter, FInterpolatedLPF& InLpf, FInterpolatedHPF& InHpf, FAlignedFloatBuffer& ScratchBuffer, FAlignedFloatBuffer& OutMixedBuffer)
+	{
+		const FAlignedFloatBuffer& SrcBuffer = (InSubmixSendStage == EMixerSourceSubmixSendStage::PostDistanceAttenuation) ? PostAttenuationOutputBuffer : PreAttenuationOutputBuffer;
+
+		Audio::ArrayFilterAndMixIn(SrcBuffer, OutMixedBuffer, InSendLevel, NumOutputChannels, InFilter.bEnableLPF, InFilter.LpfCutoff, InFilter.bEnableHPF, InFilter.HpfCutoff, InLpf, InHpf, ScratchBuffer);
 	}
 
 	FQuat FMixerSourceSubmixOutputBuffer::GetListenerRotation() const

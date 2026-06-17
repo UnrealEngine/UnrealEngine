@@ -45,7 +45,6 @@ TEST_F(TestRawGenes, Constructor) {
     ASSERT_EQ(0u, rawGenes.getSkinWeights().size());
 }
 
-
 TEST_F(TestRawGenes, IntegrationRawGenes) {
     RawGenes rawGenes{&memRes};
     rawGenes.set(arch.get());
@@ -55,8 +54,8 @@ TEST_F(TestRawGenes, IntegrationRawGenes) {
 TEST_F(TestRawGenes, IntegrationAccustomize) {
     RawGenes rawGenes{&memRes};
     rawGenes.set(arch.get());
-    Vector<const Reader*> dnas {dna0.get(), dna1.get()};
-    GenePoolImpl genePool {dna0.get(), {dnas.data(), dnas.size()}, gs4::GenePoolMask::All, &memRes};
+    Vector<const Reader*> dnas{dna0.get(), dna1.get()};
+    GenePoolImpl genePool{dna0.get(), {dnas.data(), dnas.size()}, gs4::GenePoolMask::All, &memRes};
 
     rawGenes.accustomize(&genePool);
     assertRawGenes(rawGenes, accustomedArch.get());

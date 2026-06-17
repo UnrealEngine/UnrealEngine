@@ -14,9 +14,9 @@ class UMVVMBlueprintView;
 struct FMVVMBlueprintViewBinding;
 class UMVVMBlueprintViewEvent;
 class UMVVMBlueprintViewCondition;
+class UMVVMWidgetBlueprintExtension_View;
 
 namespace UE::MVVM { struct FBindingEntry; }
-
 
 namespace UE::MVVM::BindingEntry
 {

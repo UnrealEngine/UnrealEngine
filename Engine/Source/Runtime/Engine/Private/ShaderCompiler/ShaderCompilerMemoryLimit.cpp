@@ -27,8 +27,25 @@ void FWindowsResourceProcessTreeMemory::Reset()
 {
 	RootProcessIds.Empty();
 
-	AllProcesses.Empty();
+	if (!bCachedSystemProcessIds)
+		AllProcesses.Empty();
+
 	TreeProcessIds.Empty();
+}
+
+void FWindowsResourceProcessTreeMemory::CacheSystemProcessIds()
+{
+	if (!bCachedSystemProcessIds)
+	{
+		RebuildSystemProcessIdList();
+	}
+	bCachedSystemProcessIds = true;
+}
+
+void FWindowsResourceProcessTreeMemory::ClearSystemProcessIdsCache()
+{
+	AllProcesses.Empty();
+	bCachedSystemProcessIds = false;
 }
 
 bool FWindowsResourceProcessTreeMemory::TryGetMemoryUsage(FPlatformProcessMemoryStats& OutStats)
@@ -54,7 +71,7 @@ bool FWindowsResourceProcessTreeMemory::TryGetMemoryUsage(FPlatformProcessMemory
 				}
 				else
 				{
-					UE_LOG(LogWindows, Warning, TEXT("Failure in call to GetProcessMemoryInfo (GetLastError=%d)"), ::GetLastError());
+					UE_LOGF(LogWindows, Warning, "Failure in call to GetProcessMemoryInfo (GetLastError=%d)", ::GetLastError());
 				}
 
 				::CloseHandle(ProcessHandle);
@@ -77,23 +94,13 @@ bool FWindowsResourceProcessTreeMemory::TryGetMemoryUsage(FPlatformProcessMemory
 
 void FWindowsResourceProcessTreeMemory::CollectTreeProcessIds()
 {
-	AllProcesses.Empty();
+	if (!bCachedSystemProcessIds)
+		AllProcesses.Empty();
 	TreeProcessIds.Empty();
 
 	if (!RootProcessIds.IsEmpty())
 	{
-		FPlatformProcess::FProcEnumerator ProcEnumerator;
-
-		while (ProcEnumerator.MoveNext())
-		{
-			FPlatformProcess::FProcEnumInfo ProcEnumInfo = ProcEnumerator.GetCurrent();
-
-			FProcessInfo ProcessInfo;
-			ProcessInfo.ProcessId = ProcEnumInfo.GetPID();
-			ProcessInfo.ParentProcessId = ProcEnumInfo.GetParentPID();
-
-			AllProcesses.Push(ProcessInfo);
-		}
+		RebuildSystemProcessIdList();
 
 		for (const uint32 RootProcessId : RootProcessIds)
 		{
@@ -126,6 +133,27 @@ void FWindowsResourceProcessTreeMemory::CollectTreeProcessIdsRecurse(uint32 Root
 	}
 }
 
+void FWindowsResourceProcessTreeMemory::RebuildSystemProcessIdList()
+{
+	// Dont rebuild if we already cached
+	if (bCachedSystemProcessIds)
+		return;
+
+	AllProcesses.Empty();
+
+	FPlatformProcess::FProcEnumerator ProcEnumerator;
+	while (ProcEnumerator.MoveNext())
+	{
+		FPlatformProcess::FProcEnumInfo ProcEnumInfo = ProcEnumerator.GetCurrent();
+
+		FProcessInfo ProcessInfo;
+		ProcessInfo.ProcessId = ProcEnumInfo.GetPID();
+		ProcessInfo.ParentProcessId = ProcEnumInfo.GetParentPID();
+
+		AllProcesses.Push(ProcessInfo);
+	}
+}
+
 #else
 
 void FGenericResourceProcessTreeMemory::AddRootProcessId(uint32 ProcessId)
@@ -134,6 +162,16 @@ void FGenericResourceProcessTreeMemory::AddRootProcessId(uint32 ProcessId)
 }
 
 void FGenericResourceProcessTreeMemory::Reset()
+{
+	// dummy
+}
+
+void FGenericResourceProcessTreeMemory::CacheSystemProcessIds()
+{
+	// dummy
+}
+
+void FGenericResourceProcessTreeMemory::ClearSystemProcessIdsCache()
 {
 	// dummy
 }

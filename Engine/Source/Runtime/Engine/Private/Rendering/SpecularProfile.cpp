@@ -50,7 +50,7 @@ static bool ForceUpdateSpecularProfile()
 
 static bool IsSpecularProfileSupport(EShaderPlatform InShaderPlatform)
 {
-	return IsFeatureLevelSupported(InShaderPlatform, ERHIFeatureLevel::SM5) && Substrate::IsSpecularProfileEnabled(InShaderPlatform);
+	return IsFeatureLevelSupported(InShaderPlatform, ERHIFeatureLevel::ES3_1) && Substrate::IsSpecularProfileEnabled(InShaderPlatform);
 }
 
 class FSpecularProfileCopyCS : public FGlobalShader
@@ -60,7 +60,8 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FSpecularProfileCopyCS, FGlobalShader);
 
 	class FProcedural : SHADER_PERMUTATION_BOOL("PERMUTATION_PROCEDURAL");
-	using FPermutationDomain = TShaderPermutationDomain<FProcedural>;
+	class FComponentCount : SHADER_PERMUTATION_SPARSE_INT("PERMUTATION_COMPONENT_COUNT", 3, 4);
+	using FPermutationDomain = TShaderPermutationDomain<FProcedural, FComponentCount>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_TEXTURE(Texture2D, SourceTexture)
@@ -96,7 +97,8 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FSpecularProfileConvolveCS, FGlobalShader);
 
 	class FReadWriteOnArray : SHADER_PERMUTATION_BOOL("PERMUTATION_READ_WRITE_ON_ARRAY");
-	using FPermutationDomain = TShaderPermutationDomain<FReadWriteOnArray>;
+	class FComponentCount : SHADER_PERMUTATION_SPARSE_INT("PERMUTATION_COMPONENT_COUNT", 3, 4);
+	using FPermutationDomain = TShaderPermutationDomain<FReadWriteOnArray, FComponentCount>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, SampleCount)
@@ -109,7 +111,12 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsSpecularProfileSupport(Parameters.Platform);
+		if (IsSpecularProfileSupport(Parameters.Platform))
+		{
+			const FPermutationDomain PermutationVector(Parameters.PermutationId);
+			return !IsOpenGLPlatform(Parameters.Platform) || !PermutationVector.Get<FReadWriteOnArray>();
+		}
+		return false;
 	}
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -362,8 +369,20 @@ IPooledRenderTarget* FSpecularProfileTextureManager::GetAtlasTexture(FRDGBuilder
 		RDG_EVENT_SCOPE(GraphBuilder, "SpecularProfile");
 
 		// 1. Create atlas texture
-		const bool bR11G11B10Supported = GPixelFormats[PF_FloatR11G11B10].Supported && UE::PixelFormat::HasCapabilities(PF_FloatR11G11B10, EPixelFormatCapabilities::TextureFilterable);
-		const EPixelFormat Format = bR11G11B10Supported ? PF_FloatR11G11B10 : PF_FloatRGBA;
+		// Check if we can do typed UAV loads on pixel formats with optional UAV load support
+		const bool bR11G11B10Supported = GPixelFormats[PF_FloatR11G11B10].Supported && UE::PixelFormat::HasCapabilities(PF_FloatR11G11B10, EPixelFormatCapabilities::TextureFilterable | EPixelFormatCapabilities::UAV);
+		const bool bR11G11B10TypedLoadSupported = bR11G11B10Supported && UE::PixelFormat::HasCapabilities(PF_FloatR11G11B10, EPixelFormatCapabilities::TypedUAVLoad);
+		const bool bRGBA16TypedLoadSupported = UE::PixelFormat::HasCapabilities(PF_FloatRGBA, EPixelFormatCapabilities::TypedUAVLoad);
+
+		// Certain platforms don't support read/write on the same texture array, even if this done safely on different slices.
+		// We fall back to an SRV load during convolution if we can't support this, or if neither pixel format supports typed UAV loads.
+		const bool bConvolveSupportsTypedUAVLoad = !IsOpenGLPlatform(ShaderPlatform) && (bR11G11B10TypedLoadSupported || bRGBA16TypedLoadSupported);
+
+		const EPixelFormat Format = bConvolveSupportsTypedUAVLoad ?
+			(bR11G11B10TypedLoadSupported ? PF_FloatR11G11B10 : PF_FloatRGBA) :
+			(bR11G11B10Supported ? PF_FloatR11G11B10 : PF_FloatRGBA);
+
+		const int32 ComponentCount = GPixelFormats[Format].NumComponents;
 
 		FPooledRenderTargetDesc Desc(FPooledRenderTargetDesc::Create2DArrayDesc(FIntPoint(Resolution, Resolution), Format, FClearValueBinding::None, TexCreate_None, TexCreate_UAV | TexCreate_ShaderResource, false, LayerCount * SUBSTRATE_SPECULAR_PROFILE_ENTRY_COUNT));
 		GRenderTargetPool.FindFreeElement(RHICmdList, Desc, GSpecularProfileTextureAtlas, TEXT("SpecularProfileTexture"));
@@ -422,6 +441,7 @@ IPooledRenderTarget* FSpecularProfileTextureManager::GetAtlasTexture(FRDGBuilder
 
 			FSpecularProfileCopyCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FSpecularProfileCopyCS::FProcedural>(Data.IsProcedural());
+			PermutationVector.Set<FSpecularProfileCopyCS::FComponentCount>(ComponentCount);
 			TShaderMapRef<FSpecularProfileCopyCS> Shader(GlobalShaderMap, PermutationVector);
 			FComputeShaderUtils::AddPass(GraphBuilder, 
 				RDG_EVENT_NAME("SpecularProfile::CopyTexture"), 
@@ -435,10 +455,8 @@ IPooledRenderTarget* FSpecularProfileTextureManager::GetAtlasTexture(FRDGBuilder
 		// Convolve all the profiles
 		if (LayerCount > 0)
 		{
-			// Certain platform don't support read/write on the same texture array, even if this done safely on different slices
-			const bool bPlatformSupportReadWriteOnTextureArray = !IsOpenGLPlatform(ShaderPlatform);
 			FRDGTextureRef SourceSpecularProfileTexture = nullptr;
-			if (!bPlatformSupportReadWriteOnTextureArray)
+			if (!bConvolveSupportsTypedUAVLoad)
 			{
 				const FIntPoint Extent = SpecularProfileTexture->Desc.Extent;
 				SourceSpecularProfileTexture = GraphBuilder.CreateTexture(SpecularProfileTexture->Desc, TEXT("ConvolvedSpecularProfileTexture"));
@@ -464,6 +482,7 @@ IPooledRenderTarget* FSpecularProfileTextureManager::GetAtlasTexture(FRDGBuilder
 
 			FSpecularProfileConvolveCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FSpecularProfileConvolveCS::FReadWriteOnArray>(PassParameters->SourceTexture == nullptr);
+			PermutationVector.Set<FSpecularProfileConvolveCS::FComponentCount>(ComponentCount);
 			TShaderMapRef<FSpecularProfileConvolveCS> Shader(GlobalShaderMap, PermutationVector);
 			FComputeShaderUtils::AddPass(GraphBuilder, 
 				RDG_EVENT_NAME("SpecularProfile::Convolve"), 
@@ -541,8 +560,11 @@ void USpecularProfile::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+#if WITH_EDITOR
 void USpecularProfile::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
 	const FSpecularProfileStruct LocalSettings = this->Settings;
 	USpecularProfile* LocalProfile = this;
 	GetRendererModule().InvalidatePathTracedOutput();
@@ -560,6 +582,7 @@ void USpecularProfile::PostEditChangeProperty(struct FPropertyChangedEvent& Prop
 		GSpecularProfileTextureManager.UpdateProfile(LocalProfile, LocalSettings, LocalTextureResource);
 	});
 }
+#endif // WITH_EDITOR
 
 void USpecularProfile::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
 
 public class ProceduralVegetationEditor : ModuleRules
@@ -7,6 +8,8 @@ public class ProceduralVegetationEditor : ModuleRules
 	public ProceduralVegetationEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		
+		PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "../ProceduralVegetation/Private"));
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
@@ -21,37 +24,38 @@ public class ProceduralVegetationEditor : ModuleRules
 				"CoreUObject",
 				"CurveEditor",
 				"DataflowEditor",
+				"DynamicWind",
+				"DynamicWindEditor",
+				"EditorFramework",
+				"EditorWidgets",
 				"Engine",
-				"GeometryCollectionEngine",
 				"GeometryCore",
 				"GeometryFramework",
 				"GeometryScriptingCore",
 				"InputCore",
+				"InteractiveToolsFramework",
 				"Json",
 				"JsonUtilities",
 				"LevelEditor",
-				"MeshConversionEngineTypes",
-				"MeshDescription",
 				"MeshConversion",
+				"MeshConversionEngineTypes",
 				"ModelingComponents",
-				"PackagesDialog",
 				"PCG",
 				"PCGEditor",
+				"PackagesDialog",
+				"PlanarCut",
 				"ProceduralVegetation",
 				"Projects",
 				"PropertyEditor",
-				"PlanarCut",
+				"RHI",
 				"RenderCore",
+				"SkeletalMeshDescription",
 				"Slate",
 				"SlateCore",
-				"SkeletalMeshDescription",
 				"StaticMeshDescription",
 				"ToolMenus",
 				"ToolWidgets",
-				"UnrealEd",
-				"DynamicWind",
-				"DynamicWindEditor",
-				"RHI"
+				"UnrealEd"
 			}
 		);
 	}

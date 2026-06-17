@@ -46,7 +46,7 @@ double FDisplayClusterMediaOutputSynchronizationPolicyVblankHandler::GetTimeBefo
 	if(VblankMonitor->IsVblankTimeDataAvailable())
 	{
 		const double TimeRemaining = VblankMonitor->GetNextVblankTime() - FPlatformTime::Seconds();
-		UE_LOG(LogDisplayClusterMediaSync, VeryVerbose, TEXT("V-blank media sync: time before V-blank - %lf"), TimeRemaining);
+		UE_LOGF(LogDisplayClusterMediaSync, VeryVerbose, "V-blank media sync: time before V-blank - %lf", TimeRemaining);
 		return TimeRemaining;
 	}
 

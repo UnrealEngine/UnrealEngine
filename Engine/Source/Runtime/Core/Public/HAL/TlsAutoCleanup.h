@@ -12,8 +12,7 @@ class FTlsAutoCleanup
 {
 public:
 	/** Virtual destructor. */
-	virtual ~FTlsAutoCleanup()
-	{}
+	virtual ~FTlsAutoCleanup() = default;
 
 	/** Register this instance to be auto-cleanup. */
 	CORE_API void Register();
@@ -31,8 +30,19 @@ public:
 		: Value(InValue)
 	{ }
 
+	/** Constructor. */
+	TTlsAutoCleanupValue(T&& InValue)
+		: Value(MoveTemp(InValue))
+	{ }
+
 	/** Gets the value. */
 	T Get() const
+	{
+		return Value;
+	}
+
+	/** Gets the value. */
+	T& Get()
 	{
 		return Value;
 	}

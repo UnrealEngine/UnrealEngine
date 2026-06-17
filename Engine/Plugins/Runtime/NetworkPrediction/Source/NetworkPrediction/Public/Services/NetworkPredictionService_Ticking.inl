@@ -45,8 +45,6 @@ struct TTickUtil
 		// Fixme: should only trace aux if it changed
 		UE_NP_TRACE_USER_STATE_SYNC(ModelDef, OutputFrameData.SyncState.Get());
 		UE_NP_TRACE_USER_STATE_AUX(ModelDef, OutputFrameData.AuxState.Get());
-
-		UE_NP_TRACE_PHYSICS_STATE_CURRENT(ModelDef, Instance.Info.Driver);
 	}
 
 	template<typename SimulationType = typename ModelDef::Simulation>

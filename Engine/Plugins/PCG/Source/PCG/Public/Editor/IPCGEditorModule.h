@@ -9,9 +9,18 @@
 #include "Internationalization/Text.h"
 #include "Modules/ModuleInterface.h"
 
+class UPropertyBagHierarchyRoot;
 class IPCGBaseSubsystem;
 struct FPCGStackContext;
+class APCGWorldActor;
 class UPCGComponent;
+
+enum class EPCGEditorPermissionMode : uint8
+{
+	All = 0,
+	Limited,
+	None
+};
 
 class IPCGEditorModule : public IModuleInterface
 {
@@ -26,9 +35,21 @@ public:
 	virtual const FPCGNodeVisualLogs& GetNodeVisualLogs() const = 0;
 	virtual FPCGNodeVisualLogs& GetNodeVisualLogsMutable() = 0;
 	virtual bool CanSelectPartitionActors() const = 0;
+	virtual void SetPermissionMode(EPCGEditorPermissionMode InPermissionMode) = 0;
+	virtual EPCGEditorPermissionMode GetPermissionMode() const = 0;
+	virtual void TransferPropertyBagMetadataIntoHierarchy(UPCGGraph* Graph) const = 0;
+	virtual UObject* CreatePropertyBagHierarchyRootObject(UPCGGraph* Graph) const = 0;
+	virtual void ConnectPropertyBagHierarchyRootObjectModifyDelegate(UPCGGraph* Graph) const = 0;
+	virtual void GraphIsBeingDestroyed(UPCGGraph* Graph) const = 0;
+
+	DECLARE_EVENT_OneParam(IPCGEditorModule, FPermissionModeChanged, EPCGEditorPermissionMode);
+	virtual FPermissionModeChanged& OnPermissionModeChanged() = 0;
+
+	static bool ShouldTreatViewportAsGenerationSource(const APCGWorldActor* InPCGWorldActor);
 #endif
 
 protected:
+	friend class IPCGBaseSubsystem;
 	friend class FPCGEditor;
 	friend class FPCGGraphExecutor;
 	friend class SPCGEditorGraphDebugObjectTree;
@@ -51,6 +72,10 @@ protected:
 	virtual TArray<FPCGStackSharedPtr> GetExecutedStacksPtrs(const IPCGGraphExecutionSource* InSource, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame = true) = 0;
 
 	virtual void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType) = 0;
+
+#if WITH_EDITOR
+	virtual bool ShouldTreatViewportAsGenerationSourceInternal(const APCGWorldActor* InPCGWorldActor) const = 0;
+#endif
 
 	PCG_API static void SetEditorModule(IPCGEditorModule* InModule);
 };

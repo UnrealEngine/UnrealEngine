@@ -11,6 +11,7 @@
 #include "Conditions/MovieSceneCondition.h"
 
 #include "MovieSceneSection.h"
+#include "MovieSceneTrack.h"
 
 namespace UE
 {
@@ -142,6 +143,17 @@ void FEntityLedger::UpdateOneShotEntities(UMovieSceneEntitySystemLinker* Linker,
 			if (UMovieSceneSection* Section = Cast<UMovieSceneSection>(EntityOwner))
 			{
 				Section->BuildDefaultComponents(Linker, Params, &ImportedEntity);
+
+				if (UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>())
+				{
+					for (UObject* Decoration : Track->GetDecorations())
+					{
+						if (IMovieSceneEntityDecorator* EntityDecorator = Cast<IMovieSceneEntityDecorator>(Decoration))
+						{
+							EntityDecorator->ExtendEntity(Linker, Params, &ImportedEntity);
+						}
+					}
+				}
 			}
 
 			FMovieSceneEntityID NewEntityID = ImportedEntity.Manufacture(Params, &Linker->EntityManager);
@@ -206,6 +218,17 @@ void FEntityLedger::UpdateConditionalEntities(UMovieSceneEntitySystemLinker* Lin
 				if (UMovieSceneSection* Section = Cast<UMovieSceneSection>(EntityOwner))
 				{
 					Section->BuildDefaultComponents(Linker, Params, &ImportedEntity);
+
+					if (UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>())
+					{
+						for (UObject* Decoration : Track->GetDecorations())
+						{
+							if (IMovieSceneEntityDecorator* EntityDecorator = Cast<IMovieSceneEntityDecorator>(Decoration))
+							{
+								EntityDecorator->ExtendEntity(Linker, Params, &ImportedEntity);
+							}
+						}
+					}
 				}
 
 				FMovieSceneEntityID NewEntityID = ImportedEntity.Manufacture(Params, &Linker->EntityManager);
@@ -394,6 +417,17 @@ void FEntityLedger::ImportEntity(UMovieSceneEntitySystemLinker* Linker, const FE
 		if (UMovieSceneSection* Section = Cast<UMovieSceneSection>(EntityOwner))
 		{
 			Section->BuildDefaultComponents(Linker, Params, &ImportedEntity);
+
+			if (UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>())
+			{
+				for (UObject* Decoration : Track->GetDecorations())
+				{
+					if (IMovieSceneEntityDecorator* EntityDecorator = Cast<IMovieSceneEntityDecorator>(Decoration))
+					{
+						EntityDecorator->ExtendEntity(Linker, Params, &ImportedEntity);
+					}
+				}
+			}
 		}
 
 		FMovieSceneEntityID NewEntityID = ImportedEntity.Manufacture(Params, &Linker->EntityManager);

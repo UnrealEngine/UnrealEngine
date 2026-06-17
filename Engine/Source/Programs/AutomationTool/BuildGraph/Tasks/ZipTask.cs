@@ -39,6 +39,12 @@ namespace AutomationTool.Tasks
 		public FileReference ZipFile { get; set; }
 
 		/// <summary>
+		/// Skips adding the resulting zip to the default tagset.
+		/// </summary>
+		[TaskParameter(Optional = true, ValidationType = TaskParameterValidationType.Default)]
+		public bool SkipDefaultTag { get; set; }
+
+		/// <summary>
 		/// Tag to be applied to the created zip file.
 		/// </summary>
 		[TaskParameter(Optional = true, ValidationType = TaskParameterValidationType.TagList)]
@@ -105,8 +111,11 @@ namespace AutomationTool.Tasks
 				FindOrAddTagSet(tagNameToFileSet, tagName).Add(_parameters.ZipFile);
 			}
 
-			// Add the archive to the set of build products
-			buildProducts.Add(_parameters.ZipFile);
+			if(!_parameters.SkipDefaultTag)
+			{
+				// Add the archive to the set of build products
+				buildProducts.Add(_parameters.ZipFile);
+			}
 			return Task.CompletedTask;
 		}
 

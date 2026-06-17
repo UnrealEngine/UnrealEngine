@@ -249,6 +249,16 @@ bool FLiveWidgetReflectorNode::GetWidgetEnabled() const
 	return FWidgetReflectorNodeUtils::GetWidgetEnabled(Widget.Pin());
 }
 
+UObject* FLiveWidgetReflectorNode::GetWidgetSourceObject() const
+{
+	if (Widget.IsValid())
+	{
+		return FReflectionMetaData::GetWidgetSourceObject(*Widget.Pin());
+	}
+
+	return nullptr;
+}
+
 
 /**
  * -----------------------------------------------------------------------------
@@ -447,6 +457,11 @@ FWidgetReflectorNodeBase::TPointerAsInt FSnapshotWidgetReflectorNode::GetWidgetA
 bool FSnapshotWidgetReflectorNode::GetWidgetEnabled() const
 {
 	return bCachedWidgetEnabled;
+}
+
+UObject* FSnapshotWidgetReflectorNode::GetWidgetSourceObject() const
+{
+	return nullptr;
 }
 
 TSharedRef<FJsonValue> FSnapshotWidgetReflectorNode::ToJson(const TSharedRef<FSnapshotWidgetReflectorNode>& RootSnapshotNode)
@@ -992,7 +1007,7 @@ bool FWidgetReflectorNodeUtils::GetWidgetSupportsInvalidation(const TSharedPtr<c
 bool FWidgetReflectorNodeUtils::GetWidgetSupportsInvalidationRecursive(const TSharedPtr<const SWidget>& InWidget)
 {
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
-	return InWidget.IsValid() ? InWidget->SupportsInvalidationRecursive() : false;
+	return InWidget.IsValid() ? InWidget->SupportsInvalidationRecursive(SWidget::EInvalidationStrategy::UseCachedValue) : false;
 #else
 	return false;
 #endif

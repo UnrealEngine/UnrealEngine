@@ -212,9 +212,6 @@ namespace UE::MLDeformer
 		 */
 		UE_API virtual FMLDeformerEditorActor* CreateEditorActor(const FMLDeformerEditorActor::FConstructSettings& Settings) const;
 
-		UE_DEPRECATED(5.4, "This method will be removed. Please use the CreateSamplerObject that returns a shared pointer instead.")
-		virtual FMLDeformerSampler* CreateSampler() const { return nullptr; }
-
 		/**
 		 * Create the vertex delta sampler object.
 		 * You can create your own sampler in case you use anything else than say a Geometry Cache as ground truth target data.
@@ -525,9 +522,6 @@ namespace UE::MLDeformer
 		 */
 		UE_API virtual void SetTrainingFrame(int32 FrameNumber, bool bIsScrubbing);
 
-		UE_DEPRECATED(5.5, "Please use the SetTrainingFrame that takes a bIsScrubbing parameter.")
-		virtual void SetTrainingFrame(int32 FrameNumber) { SetTrainingFrame(FrameNumber, false); }
-
 		/**
 		 * Go to a given frame in the test data.
 		 * Internally this will also call OnTimeSliderScrubPositionChanged, to go to the specific frame.
@@ -535,9 +529,6 @@ namespace UE::MLDeformer
 		 * @param bIsScrubbing This is set to true when we are scrubbing the timeline. It is set to false when the mouse button is released.
 		 */
 		UE_API virtual void SetTestFrame(int32 FrameNumber, bool bIsScrubbing);
-
-		UE_DEPRECATED(5.5, "Please use the SetTestFrame that takes a bIsScrubbing parameter.")
-		virtual void SetTestFrame(int32 FrameNumber) { SetTestFrame(FrameNumber, false); }
 
 		/**
 		 * Render additional (debug) things in the viewport.
@@ -710,19 +701,6 @@ namespace UE::MLDeformer
 		UE_API virtual void UpdatePreviewScene();
 
 		/**
-		 * Generate the normals for a given morph target.
-		 * @param LOD The LOD level.
-		 * @param SkelMesh The skeletal mesh to get the mesh data from.
-		 * @param MorphTargetIndex The index of the morph target to generate the normals for.
-		 * @param Deltas The per vertex deltas. The number of elements in this array is NumMorphTargets * NumImportedVertices.
-		 * @param BaseVertexPositions The positions of the base/neutral mesh, basically the unskinned vertices.
-		 * @param BaseNormals The normals of the base mesh.
-		 * @param OutDeltaNormals The array that we will write the generated normals to. This will automatically be resized by this method.
-		 */
-		UE_DEPRECATED(5.3, "Please call FMLDeformerMorphModelEditorModel::CalcMorphTargetNormals instead.")
-		UE_API virtual void GenerateNormalsForMorphTarget(int32 LOD, USkeletalMesh* SkelMesh, int32 MorphTargetIndex, TArrayView<const FVector3f> Deltas, TArrayView<const FVector3f> BaseVertexPositions, TArrayView<FVector3f> BaseNormals, TArray<FVector3f>& OutDeltaNormals);
-
-		/**
 		 * Called whenever the actor to debug has been changed.
 		 * This can be changed throughout the UI, in testing mode.
 		 * When debugging gets disabled, this will contain a nullptr.
@@ -833,13 +811,9 @@ namespace UE::MLDeformer
 		UE_API float GetScrubTime() const;
 
 		/** Set the current scrub position. */
-		UE_DEPRECATED(5.5, "Please use the SetScrubPosition which takes a bIsScrubbing parameter.")
-		UE_API void SetScrubPosition(FFrameTime NewScrubPosition);
 		UE_API void SetScrubPosition(FFrameTime NewScrubPosition, bool bIsScrubbing);
 
 		/** Set the current scrub position. */
-		UE_DEPRECATED(5.5, "Please use the SetScrubPosition which takes a bIsScrubbing parameter.")
-		UE_API void SetScrubPosition(FFrameNumber NewScrubPosition);
 		UE_API void SetScrubPosition(FFrameNumber NewScrubPosition, bool bIsScrubbing);
 
 		/** Set if frames are displayed. */
@@ -883,10 +857,6 @@ namespace UE::MLDeformer
 
 		/** Check whether we are ready to train. The Train button in the UI will be enabled or disabled based on this return value. */
 		bool IsReadyForTraining() const { return bIsReadyForTraining; }
-
-		/** Get the sampler we use to calculate vertex deltas when we are in training mdoe and enable deltas. */
-		UE_DEPRECATED(5.4, "Please use GetSamplerForTrainingAnim instead.")
-		UE_API FMLDeformerSampler* GetSampler() const;
 
 		/**
 		 * Get the vertex delta sampler for a given training input animation.
@@ -1015,19 +985,6 @@ namespace UE::MLDeformer
 		UE_API void CheckTrainingDataFrameChanged();
 
 		/**
-		 * Debug draw specific morph targets using lines and points.
-		 * This can show the user what deltas are included in which morph target.
-		 * @param PDI A pointer to the draw interface.
-		 * @param MorphDeltas A buffer of deltas for ALL morph targets. The size of the buffer must be a multiple of Model->GetBaseNumVerts().
-		 *        So the layout of this buffer is [Morph0_Deltas][Morph1_Deltas][Morph2_Deltas] etc.
-		 * @param DeltaThreshold Deltas with a length  larger or equal to the given threshold value will be colored differently than the ones smaller than this threshold.
-		 * @param MorphTargetIndex The morph target number to visualize.
-		 * @param DrawOffset An offset to perform the debug draw at.
-		 */
-		UE_DEPRECATED(5.3, "Please call FMLDeformerMorphModelEditorModel::DebugDrawMorphTargets instead.")
-		UE_API void DrawMorphTarget(FPrimitiveDrawInterface* PDI, const TArray<FVector3f>& MorphDeltas, float DeltaThreshold, int32 MorphTargetIndex, const FVector& DrawOffset);
-
-		/**
 		 * Find the ML Deformer component of a given editor actor.
 		 * @param ActorID The actor ID to get the component for.
 		 * @return A pointer to the ML Deformer component, if it exists on the actor, otherwise nullptr is returned.
@@ -1121,54 +1078,6 @@ namespace UE::MLDeformer
 		 * @return Returns true when at least the basic required inputs have been selected, false if not.
 		 */
 		UE_API bool IsEditorReadyForTrainingBasicChecks();
-
-		/** Zero all deltas with a length equal to, or smaller than the threshold value. */
-		UE_DEPRECATED(5.3, "Please call FMLDeformerMorphModelEditorModel::ZeroDeltasByLengthThreshold instead.")
-		UE_API void ZeroDeltasByThreshold(TArray<FVector3f>& Deltas, float Threshold);
-
-		/**
-		 * Generate engine morph targets from a set of deltas.
-		 * @param OutMorphTargets The output array with generated morph targets. This array will be reset, and then filled with generated morph targets.
-		 * @param Deltas The per vertex deltas for all morph targets, as one big buffer. Each morph target has 'GetNumBaseMeshVerts()' number of deltas.
-		 * @param NamePrefix The morph target name prefix. If set to "MorphTarget_" the names will be "MorphTarget_000", "MorphTarget_001", "MorphTarget_002", etc.
-		 * @param LOD The LOD index to generate the morphs for.
-		 * @param DeltaThreshold Only include deltas with a length larger than this threshold in the morph targets.
-		 * @param bIncludeNormals Include normals inside the morph targets? This can be an alternative to recalculating normals at the end, although setting this to true and not 
-		 *        recomputing normals can lead to lower quality results, in trade for faster performance.
-		 * @param MaskChannel The weight mask mode, which specifies what channel to get the weight data from. Such channel allows the user to define what areas the deformer should for example not be active in.
-		 * @param bInvertMaskChannel Specifies whether the weight mask should be inverted or not.
-		 */
-		UE_DEPRECATED(5.3, "Please call FMLDeformerMorphModelEditorModel::CreateMorphTargets instead.")
-		UE_API void CreateEngineMorphTargets(
-			TArray<UMorphTarget*>& OutMorphTargets,
-			const TArray<FVector3f>& Deltas,
-			const FString& NamePrefix = TEXT("MorphTarget_"),
-			int32 LOD = 0,
-			float DeltaThreshold = 0.01f,
-			bool bIncludeNormals=false,
-			const EMLDeformerMaskChannel MaskChannel = EMLDeformerMaskChannel::Disabled,
-			bool bInvertMaskChannel = false);
-
-		/** 
-		 * Compress morph targets into GPU based morph buffers.
-		 * @param OutMorphBuffers The output compressed GPU based morph buffers. If this buffer is already initialized it will be released first.
-		 * @param MorphTargets The morph targets to compress into GPU friendly buffers.
-		 * @param LOD The LOD index to generate the morphs for.
-		 * @param MorphErrorTolerance The error tolerance for the delta compression, in cm. Higher values compress better but can result in artifacts.
-		 */
-		UE_DEPRECATED(5.3, "Please call FMLDeformerMorphModelEditorModel::CompressMorphTargets instead.")
-		UE_API void CompressEngineMorphTargets(FMorphTargetVertexInfoBuffers& OutMorphBuffers, const TArray<UMorphTarget*>& MorphTargets, int32 LOD = 0, float MorphErrorTolerance = 0.01f);
-
-		/**
-		 * Calculate the normals for each vertex, given the triangle data and positions.
-		 * It computes this by summing up the face normals for each vertex using that face, and normalizing them at the end.
-		 * @param VertexPositions The buffer with vertex positions. This is the size of the number of imported vertices.
-		 * @param IndexArray The index buffer, which contains NumTriangles * 3 number of integers.
-		 * @param VertexMap For each render vertex, an imported vertex number. For example, for a cube these indices go from 0..7.
-		 * @param OutNormals The array that will contain the normals. This will automatically be resized internally by this method.
-		 */
-		UE_DEPRECATED(5.3, "Please call FMLDeformerMorphModelEditorModel::CalcVertexNormals instead.")
-		UE_API void CalcMeshNormals(TArrayView<const FVector3f> VertexPositions, TArrayView<const uint32> IndexArray, TArrayView<const int32> VertexMap, TArray<FVector3f>& OutNormals) const;
 
 		/**
 		 * Get the base actor depending on the currently active mode (train or test mode).

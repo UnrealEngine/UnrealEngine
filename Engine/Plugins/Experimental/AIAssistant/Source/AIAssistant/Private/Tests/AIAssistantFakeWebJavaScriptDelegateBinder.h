@@ -26,9 +26,9 @@ namespace UE::AIAssistant
 		{
 			if (BoundObjects.Find(Name))
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogAIAssistant, Error,
-					TEXT("Unable to bind object %s as JavaScript delegate as it is already bound"),
+					"Unable to bind object %ls as JavaScript delegate as it is already bound",
 					*Name);
 				return;
 			}
@@ -40,16 +40,16 @@ namespace UE::AIAssistant
 			auto* BoundObject = BoundObjects.Find(Name);
 			if (!BoundObject)
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogAIAssistant, Error,
-					TEXT("Object %s was not bound as a JavaScript delegate"), *Name);
+					"Object %ls was not bound as a JavaScript delegate", *Name);
 				return;
 			}
 			if (BoundObject->bIsPermanent != bIsPermanent)
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogAIAssistant, Error,
-					TEXT("Unable to unbind object %s due to bIsPermanent mismatch %d vs %d"),
+					"Unable to unbind object %ls due to bIsPermanent mismatch %d vs %d",
 					*Name, bIsPermanent ? 1 : 0, BoundObject->bIsPermanent ? 1 : 0);
 				return;
 			}

@@ -6,20 +6,21 @@
 #if WITH_EDITOR
 
 #include "Engine/Engine.h"
-#include "WorldPartition/WorldPartition.h"
 #include "Engine/Level.h"
-#include "WorldPartition/DataLayer/WorldDataLayers.h"
-#include "WorldPartition/ContentBundle/ContentBundleStatus.h"
+#include "WorldPartition/ActorDescContainerInstance.h"
+#include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionLevelHelper.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
+#include "WorldPartition/WorldPartitionSettings.h"
 #include "WorldPartition/ContentBundle/ContentBundleDescriptor.h"
 #include "WorldPartition/ContentBundle/ContentBundleEditorSubsystemInterface.h"
-#include "WorldPartition/ContentBundle/ContentBundleWorldSubsystem.h"
 #include "WorldPartition/ContentBundle/ContentBundleLog.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
-#include "WorldPartition/Cook/WorldPartitionCookPackageContextInterface.h"
+#include "WorldPartition/ContentBundle/ContentBundleStatus.h"
+#include "WorldPartition/ContentBundle/ContentBundleWorldSubsystem.h"
 #include "WorldPartition/Cook/WorldPartitionCookPackage.h"
-#include "WorldPartition/WorldPartitionLevelHelper.h"
-#include "WorldPartition/ActorDescContainerInstance.h"
+#include "WorldPartition/Cook/WorldPartitionCookPackageContextInterface.h"
+#include "WorldPartition/DataLayer/WorldDataLayers.h"
 
 FContentBundleEditor::FContentBundleEditor(TSharedPtr<FContentBundleClient>& InClient, UWorld* InWorld)
 	: FContentBundleBase(InClient, InWorld)
@@ -70,7 +71,7 @@ void FContentBundleEditor::DoInjectContent()
 		{
 			if (ActorDesc->GetActorSoftPath().GetAssetPath() != InjectedWorldAssetPath)
 			{
-				UE_LOG(LogContentBundle, Display, TEXT("%s Container '%s' : Actor '%s' object path doesn't match injected world path '%s'"),
+				UE_LOGF(LogContentBundle, Display, "%ls Container '%ls' : Actor '%ls' object path doesn't match injected world path '%ls'",
 					*ContentBundle::Log::MakeDebugInfoString(*this),
 					*ActorDescContainerPackage,
 					*ActorDesc->GetActorSoftPath().ToString(),
@@ -89,7 +90,7 @@ void FContentBundleEditor::DoInjectContent()
 		ActorDescContainerInstance = WorldPartition->RegisterActorDescContainerInstance(InitParams);
 		if (ActorDescContainerInstance.IsValid() && ActorDescContainerInstance->IsInitialized())
 		{
-			UE_CLOG(ActorDescContainerInstance->GetActorDescInstanceCount() > 0, LogContentBundle, Log, TEXT("%s ExternalActors in %s found. %u actors were injected"), *ContentBundle::Log::MakeDebugInfoString(*this), *ActorDescContainerInstance->GetExternalActorPath(), ActorDescContainerInstance->GetActorDescInstanceCount());
+			UE_CLOGF(ActorDescContainerInstance->GetActorDescInstanceCount() > 0, LogContentBundle, Log, "%ls ExternalActors in %ls found. %u actors were injected", *ContentBundle::Log::MakeDebugInfoString(*this), *ActorDescContainerInstance->GetExternalActorPath(), ActorDescContainerInstance->GetActorDescInstanceCount());
 
 			check(GetDescriptor()->GetGuid().IsValid());
 
@@ -110,13 +111,13 @@ void FContentBundleEditor::DoInjectContent()
 		}
 		else
 		{
-			UE_LOG(LogContentBundle, Error, TEXT("%s Failed to register actor desc container with %s"), *ContentBundle::Log::MakeDebugInfoString(*this), *ActorDescContainerPackage);
+			UE_LOGF(LogContentBundle, Error, "%ls Failed to register actor desc container with %ls", *ContentBundle::Log::MakeDebugInfoString(*this), *ActorDescContainerPackage);
 			SetStatus(EContentBundleStatus::FailedToInject);
 		}
 	}
 	else
 	{
-		UE_LOG(LogContentBundle, Error, TEXT("%s Failed to build Container Package Path using %s"), *ContentBundle::Log::MakeDebugInfoString(*this), *GetInjectedWorld()->GetPackage()->GetName());
+		UE_LOGF(LogContentBundle, Error, "%ls Failed to build Container Package Path using %ls", *ContentBundle::Log::MakeDebugInfoString(*this), *GetInjectedWorld()->GetPackage()->GetName());
 		SetStatus(EContentBundleStatus::FailedToInject);
 	}
 
@@ -185,7 +186,7 @@ bool FContentBundleEditor::AddActor(AActor* InActor)
 
 	if (GetStatus() == EContentBundleStatus::ReadyToInject)
 	{
-		UE_LOG(LogContentBundle, Verbose, TEXT("%s Adding first actor to content bundle."), *ContentBundle::Log::MakeDebugInfoString(*this));
+		UE_LOGF(LogContentBundle, Verbose, "%ls Adding first actor to content bundle.", *ContentBundle::Log::MakeDebugInfoString(*this));
 		SetStatus(EContentBundleStatus::ContentInjected);
 	}
 
@@ -202,7 +203,7 @@ bool FContentBundleEditor::AddActor(AActor* InActor)
 
 	UnsavedActorMonitor->MonitorActor(InActor);
 
-	UE_LOG(LogContentBundle, Verbose, TEXT("%s Added new actor %s, ActorCount:  %u. Package %s."), *ContentBundle::Log::MakeDebugInfoString(*this), *InActor->GetActorNameOrLabel(), GetActorCount(), *InActor->GetPackage()->GetName());
+	UE_LOGF(LogContentBundle, Verbose, "%ls Added new actor %ls, ActorCount:  %u. Package %ls.", *ContentBundle::Log::MakeDebugInfoString(*this), *InActor->GetActorNameOrLabel(), GetActorCount(), *InActor->GetPackage()->GetName());
 
 	return true;
 }
@@ -311,7 +312,7 @@ void FContentBundleEditor::StopEditing()
 void FContentBundleEditor::InjectBaseContent()
 {
 	check(GetStatus() == EContentBundleStatus::ReadyToInject);
-	UE_LOG(LogContentBundle, Log, TEXT("%s Injecting Base Content"), *ContentBundle::Log::MakeDebugInfoString(*this));
+	UE_LOGF(LogContentBundle, Log, "%ls Injecting Base Content", *ContentBundle::Log::MakeDebugInfoString(*this));
 
 	FActorSpawnParameters SpawnParameters;
 	SpawnParameters.Name = BuildWorlDataLayersName();
@@ -371,7 +372,7 @@ void FContentBundleEditor::GenerateStreaming(TArray<FString>* OutPackageToGenera
 		CellCount++;
 		return true;
 	});
-	UE_LOG(LogContentBundle, Log, TEXT("%s Generated streaming cells. %u cells were generated"), *ContentBundle::Log::MakeDebugInfoString(*this), CellCount);
+	UE_LOGF(LogContentBundle, Log, "%ls Generated streaming cells. %u cells were generated", *ContentBundle::Log::MakeDebugInfoString(*this), CellCount);
 
 	if (bIsPIE)
 	{
@@ -379,7 +380,7 @@ void FContentBundleEditor::GenerateStreaming(TArray<FString>* OutPackageToGenera
 		UContentBundleDuplicateForPIEHelper* DuplicateForPIEHelper = ContentBundleManager->GetPIEDuplicateHelper();
 		if (!DuplicateForPIEHelper->StoreContentBundleStreamingObect(*this, ExternalStreamingObject))
 		{
-			UE_LOG(LogContentBundle, Error, TEXT("%s Failed to store streaming object. PIE duplication will not work."), *ContentBundle::Log::MakeDebugInfoString(*this));
+			UE_LOGF(LogContentBundle, Error, "%ls Failed to store streaming object. PIE duplication will not work.", *ContentBundle::Log::MakeDebugInfoString(*this));
 		}
 
 		// Clear streaming object. It will be kept alive & duplicated by UContentBundleDuplicateForPIEHelper.
@@ -411,7 +412,8 @@ bool FContentBundleEditor::GatherPackagesToCook(class IWorldPartitionCookPackage
 
 	bool bIsSuccess = true;
 
-	if (HasCookedContent())
+	// Do not cook ContentBundles when building with (exclusive) EDL filters
+	if (HasCookedContent() && UWorldPartitionSettings::GetEDLCookFilters().IsEmpty())
 	{
 		ExternalStreamingObject->ForEachStreamingCells([this, &bIsSuccess, &CookContext](UWorldPartitionRuntimeCell& RuntimeCell)
 		{
@@ -421,7 +423,7 @@ bool FContentBundleEditor::GatherPackagesToCook(class IWorldPartitionCookPackage
 			}
 			else
 			{
-				UE_LOG(LogContentBundle, Error, TEXT("%s[Cook] Failed to add cell package %s in cook context."), *ContentBundle::Log::MakeDebugInfoString(*this), *RuntimeCell.GetPackageNameToCreate());
+				UE_LOGF(LogContentBundle, Error, "%ls[Cook] Failed to add cell package %ls in cook context.", *ContentBundle::Log::MakeDebugInfoString(*this), *RuntimeCell.GetPackageNameToCreate());
 				bIsSuccess = false;
 			}
 		});
@@ -429,7 +431,7 @@ bool FContentBundleEditor::GatherPackagesToCook(class IWorldPartitionCookPackage
 		const FWorldPartitionCookPackage* CookPackage = CookContext.AddPackageToGenerate(this, ExternalStreamingObject, ContentBundlePaths::GetCookedContentBundleLevelFolder(*this), GetExternalStreamingObjectPackageName());
 		if (CookPackage == nullptr)
 		{
-			UE_LOG(LogContentBundle, Error, TEXT("%s[Cook] Failed to add streaming object package in cook context."), *ContentBundle::Log::MakeDebugInfoString(*this));
+			UE_LOGF(LogContentBundle, Error, "%ls[Cook] Failed to add streaming object package in cook context.", *ContentBundle::Log::MakeDebugInfoString(*this));
 			bIsSuccess = false;
 		}
 	}
@@ -444,7 +446,7 @@ bool FContentBundleEditor::PopulateGeneratorPackageForCook(class IWorldPartition
 
 	if (HasCookedContent())
 	{
-		UE_LOG(LogContentBundle, Log, TEXT("%s[Cook] Populating Generator Package. %u Packages"), *ContentBundle::Log::MakeDebugInfoString(*this), PackagesToCook.Num());
+		UE_LOGF(LogContentBundle, Log, "%ls[Cook] Populating Generator Package. %u Packages", *ContentBundle::Log::MakeDebugInfoString(*this), PackagesToCook.Num());
 
 		for (const FWorldPartitionCookPackage* CookPackage : PackagesToCook)
 		{
@@ -458,13 +460,13 @@ bool FContentBundleEditor::PopulateGeneratorPackageForCook(class IWorldPartition
 
 					if (!Cell->OnPopulateGeneratorPackageForCook(CookContext, CookPackage->GetPackage()))
 					{
-						UE_LOG(LogContentBundle, Error, TEXT("%s[Cook] Failed to prepare cell with package %s for cook."), *ContentBundle::Log::MakeDebugInfoString(*this), *CookPackage->RelativePath);
+						UE_LOGF(LogContentBundle, Error, "%ls[Cook] Failed to prepare cell with package %ls for cook.", *ContentBundle::Log::MakeDebugInfoString(*this), *CookPackage->RelativePath);
 						bIsSuccess = false;
 					}
 				}
 				else
 				{
-					UE_LOG(LogContentBundle, Error, TEXT("%s[Cook] Could not find cell for package %s while populating generator packages."), *ContentBundle::Log::MakeDebugInfoString(*this), *CookPackage->RelativePath);
+					UE_LOGF(LogContentBundle, Error, "%ls[Cook] Could not find cell for package %ls while populating generator packages.", *ContentBundle::Log::MakeDebugInfoString(*this), *CookPackage->RelativePath);
 					bIsSuccess = false;
 				}
 			}
@@ -481,7 +483,7 @@ bool FContentBundleEditor::PopulateGeneratedPackageForCook(class IWorldPartition
 {
 	bool bIsSuccess = true;
 
-	UE_LOG(LogContentBundle, Log, TEXT("%s[Cook] Populating Generated Package %s"), *ContentBundle::Log::MakeDebugInfoString(*this), *PackageToCook.RelativePath);
+	UE_LOGF(LogContentBundle, Log, "%ls[Cook] Populating Generated Package %ls", *ContentBundle::Log::MakeDebugInfoString(*this), *PackageToCook.RelativePath);
 
 	if (PackageToCook.Type == FWorldPartitionCookPackage::EType::Level)
 	{
@@ -505,25 +507,25 @@ bool FContentBundleEditor::PopulateGeneratedPackageForCook(class IWorldPartition
 							// We already know that the cell will reside in the ExternalStreamingObject package at runtime.
 							if (!FWorldPartitionLevelHelper::RemapLevelCellPathInContentBundle(CellWorld->PersistentLevel, this, Cell))
 							{
-								UE_LOG(LogContentBundle, Warning, TEXT("%s[Cook] Failed to Remap cell in level for package %s."), *ContentBundle::Log::MakeDebugInfoString(*this), *PackageToCook.RelativePath);
+								UE_LOGF(LogContentBundle, Warning, "%ls[Cook] Failed to Remap cell in level for package %ls.", *ContentBundle::Log::MakeDebugInfoString(*this), *PackageToCook.RelativePath);
 								bIsSuccess = false;
 							}
 						}
 						else
 						{
-							UE_LOG(LogContentBundle, Warning, TEXT("%s[Cook] Failed to retrieve cell world from package %s."), *ContentBundle::Log::MakeDebugInfoString(*this), *PackageToCook.RelativePath);
+							UE_LOGF(LogContentBundle, Warning, "%ls[Cook] Failed to retrieve cell world from package %ls.", *ContentBundle::Log::MakeDebugInfoString(*this), *PackageToCook.RelativePath);
 							bIsSuccess = false;
 						}
 					}
 					else
 					{
-						UE_LOG(LogContentBundle, Error, TEXT("%s[Cook] Failed to populate cell package %s."), *ContentBundle::Log::MakeDebugInfoString(*this), *PackageToCook.RelativePath);
+						UE_LOGF(LogContentBundle, Error, "%ls[Cook] Failed to populate cell package %ls.", *ContentBundle::Log::MakeDebugInfoString(*this), *PackageToCook.RelativePath);
 						bIsSuccess = false;
 					}
 				}
 				else
 				{
-					UE_LOG(LogContentBundle, Warning, TEXT("%s[Cook] Cell %s is flagged always loaded. Content Bundles cells should never be always loaded. It will not be populated and be empty at runtime."),
+					UE_LOGF(LogContentBundle, Warning, "%ls[Cook] Cell %ls is flagged always loaded. Content Bundles cells should never be always loaded. It will not be populated and be empty at runtime.",
 						*ContentBundle::Log::MakeDebugInfoString(*this), *PackageToCook.RelativePath);
 					bIsSuccess = false;
 				}
@@ -531,7 +533,7 @@ bool FContentBundleEditor::PopulateGeneratedPackageForCook(class IWorldPartition
 		}
 		else
 		{
-			UE_LOG(LogContentBundle, Error, TEXT("%s[Cook] Could not find cell for package %s while populating generated pacakges."), *ContentBundle::Log::MakeDebugInfoString(*this), *PackageToCook.RelativePath);
+			UE_LOGF(LogContentBundle, Error, "%ls[Cook] Could not find cell for package %ls while populating generated pacakges.", *ContentBundle::Log::MakeDebugInfoString(*this), *PackageToCook.RelativePath);
 			bIsSuccess = false;
 		}
 	}
@@ -539,7 +541,7 @@ bool FContentBundleEditor::PopulateGeneratedPackageForCook(class IWorldPartition
 	{
 		if (!ExternalStreamingObject->OnPopulateGeneratedPackageForCook(CookContext, PackageToCook.GetPackage(), OutModifiedPackages))
 		{
-			UE_LOG(LogContentBundle, Error, TEXT("%s[Cook] Failed to rename streaming object package."), *ContentBundle::Log::MakeDebugInfoString(*this));
+			UE_LOGF(LogContentBundle, Error, "%ls[Cook] Failed to rename streaming object package.", *ContentBundle::Log::MakeDebugInfoString(*this));
 			bIsSuccess = false;
 		}
 	}
@@ -590,7 +592,7 @@ void FContentBundleEditor::UnregisterDelegates()
 
 void FContentBundleEditor::OnActorDescInstanceAdded(FWorldPartitionActorDescInstance* ActorDescInstance)
 {
-	UE_LOG(LogContentBundle, Verbose, TEXT("%s Added actor %s to container, ActorCount: %u. Package %s."), 
+	UE_LOGF(LogContentBundle, Verbose, "%ls Added actor %ls to container, ActorCount: %u. Package %ls.", 
 		*ContentBundle::Log::MakeDebugInfoString(*this), *ActorDescInstance->GetActorLabelOrName().ToString(), GetActorCount(), *ActorDescInstance->GetActorPackage().ToString());
 
 	AActor* Actor = ActorDescInstance->GetActor();
@@ -599,7 +601,7 @@ void FContentBundleEditor::OnActorDescInstanceAdded(FWorldPartitionActorDescInst
 
 void FContentBundleEditor::OnActorDescInstanceRemoved(FWorldPartitionActorDescInstance* ActorDescInstance)
 {
-	UE_LOG(LogContentBundle, Verbose, TEXT("%s Removed actor %s from container, ActorCount:  %u. Package %s."), 
+	UE_LOGF(LogContentBundle, Verbose, "%ls Removed actor %ls from container, ActorCount:  %u. Package %ls.", 
 		*ContentBundle::Log::MakeDebugInfoString(*this), *ActorDescInstance->GetActorLabelOrName().ToString(), GetActorCount(), *ActorDescInstance->GetActorPackage().ToString());
 
 	if (!HasUserPlacedActors())
@@ -616,7 +618,7 @@ void FContentBundleEditor::OnActorDescInstanceRemoved(FWorldPartitionActorDescIn
 
 void FContentBundleEditor::OnUnsavedActorDeleted(AActor* Actor)
 {
-	UE_LOG(LogContentBundle, Verbose, TEXT("%s Removed unsaved actor %s, ActorCount: %u. Package %s."),
+	UE_LOGF(LogContentBundle, Verbose, "%ls Removed unsaved actor %ls, ActorCount: %u. Package %ls.",
 		*ContentBundle::Log::MakeDebugInfoString(*this), *Actor->GetActorNameOrLabel(), GetActorCount(), *Actor->GetPackage()->GetName());
 
 	if (!HasUserPlacedActors())

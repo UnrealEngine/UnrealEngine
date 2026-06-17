@@ -69,7 +69,7 @@ struct FExecution_SingleNullProcessor : FExecutionTestBase
 		TArray<UMassProcessor*> Processors;
 		Processors.Add(nullptr);
 
-		AITEST_SCOPED_CHECK(TEXT("Processors contains nullptr"), 1);
+		MASS_SCOPED_ENSURE_TEST(TEXT("Processors contains nullptr"), 1);
 		// note that using RunProcessorsView is to bypass reasonable tests UE::Mass::Executor::Run(Pipeline,...) does that are 
 		// reported via ensures which are not handled by the automation framework
 		UE::Mass::Executor::RunProcessorsView(Processors, ProcessingContext);
@@ -111,7 +111,7 @@ struct FExecution_MultipleNullProcessors : FExecutionTestBase
 		Processors.Add(nullptr);
 		Processors.Add(nullptr);
 
-		AITEST_SCOPED_CHECK(TEXT("Processors contains nullptr"), 1);
+		MASS_SCOPED_ENSURE_TEST(TEXT("Processors contains nullptr"), 1);
 		// note that using RunProcessorsView is to bypass reasonable tests UE::Mass::Executor::Run(Pipeline,...) does that are 
 		// reported via ensures which are not handled by the automation framework
 		UE::Mass::Executor::RunProcessorsView(Processors, ProcessingContext);
@@ -144,7 +144,7 @@ struct FExecution_Sparse : FEntityTestBase
 		FMassArchetypeEntityCollection EntityCollection(FloatsArchetype);
 		// nothing should break. The actual result of processing is getting tested in MassProcessorTest.cpp
 		
-		UE::Mass::Executor::RunSparse(Pipeline, ProcessingContext, EntityCollection);
+		UE::Mass::Executor::RunWithCollection(Pipeline, ProcessingContext, EntityCollection);
 
 		return true;
 	}

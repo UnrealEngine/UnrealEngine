@@ -36,6 +36,9 @@ struct FPluginReferenceDescriptor
 
 	/** Whether this plugin dependency should also activate when the parent plugin is activated by the GameFeaturePlugin system. */
 	bool bActivate;
+
+	/** When true, empty SupportedTargetPlatforms and PlatformAllowList are interpreted as 'no platforms' with the expectation that explicit platforms will be added in plugin platform extensions */
+	bool bHasExplicitPlatforms;
 	
 	/** Description of the plugin for users that do not have it installed. */
 	FString Description;
@@ -61,11 +64,11 @@ struct FPluginReferenceDescriptor
 	/** If enabled, list of targets for which the plugin should be disabled. */
 	TArray<EBuildTargetType> TargetDenyList;
 
+	/** Overrides the loading phase in uplugin so that a plugin can be explicitly loaded for specified targets. */
+	TArray<EBuildTargetType> TargetsToExplicitlyLoad;
+
 	/** The list of supported target platforms for this plugin. This field is copied from the plugin descriptor, and supplements the user's allowed/denied platforms. */
 	TArray<FString> SupportedTargetPlatforms;
-
-	/** When true, empty SupportedTargetPlatforms and PlatformAllowList are interpreted as 'no platforms' with the expectation that explicit platforms will be added in plugin platform extensions */
-	bool bHasExplicitPlatforms;
 
 	/** When set, specifies a specific version of the plugin that this references. */
 	TOptional<int32> RequestedVersion;

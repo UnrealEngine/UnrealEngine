@@ -12,8 +12,12 @@
 #include "RayTracingInstance.h"
 #include "SceneInterface.h"
 #include "SplineMeshSceneProxyDesc.h"
+#include "DistanceFieldAtlas.h"
+#include "MeshCardBuild.h"
 
 IMPLEMENT_TYPE_LAYOUT(FSplineMeshVertexFactoryShaderParameters);
+
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FSplineMeshVFPrimitiveShaderParameters, "SplineMeshVFPrimitiveShaderParameters");
 
 static TAutoConsoleVariable<int32> CVarRayTracingSplineMeshes(
 	TEXT("r.RayTracing.Geometry.SplineMeshes"),
@@ -49,6 +53,62 @@ void FSplineMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStr
 	FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(VertexInputStreamType, Elements);
 }
 
+bool FSplineMeshSceneProxyCommon::OnMeshCardsTransformChanged(const FVector& LocalToWorldScale)
+{
+	const FVector3f NewLocalToWorldScale(LocalToWorldScale);
+	const bool bWasUniform = CachedLocalToWorldScale.IsUniform();
+	const bool bIsUniform = NewLocalToWorldScale.IsUniform();
+
+	// Uniformity changed or non-uniform scale changed
+	const bool bRefitCardRepresentation = bWasUniform != bIsUniform || !(bIsUniform || (NewLocalToWorldScale - CachedLocalToWorldScale).IsNearlyZero());
+
+	CachedLocalToWorldScale = NewLocalToWorldScale;
+	return bRefitCardRepresentation;
+}
+
+FMatrix FSplineMeshSceneProxyCommon::GetMeshCardsToWorld(const FMatrix& LocalToWorld) const
+{
+	return FTransform(FQuat(MeshCardsToLocalRotation), FVector(MeshCardsToLocalTranslation)).ToMatrixNoScale()
+		* (bCardsInWorldScale ? LocalToWorld.GetMatrixWithoutScale() : LocalToWorld);
+}
+
+void FSplineMeshSceneProxyCommon::SetSplineTextureCoord_RenderThread(uint32 SplineIndex, FUintVector2 TexCoord)
+{
+	check(SplineIndex == 0); // currently only support one spline type, but could do instanced later
+	SplineParams.TextureCoord = TexCoord;
+	RepackSplineMeshParamsInternal();
+}
+	
+void FSplineMeshSceneProxyCommon::UpdateSplineMeshParams_RenderThread(const FSplineMeshShaderParams& Params)
+{
+	// Don't replace the texture coord that was assigned to us in SetSplineTextureCoord
+	FUintVector2 TexCoord = SplineParams.TextureCoord;
+	SplineParams = Params;
+	SplineParams.TextureCoord = TexCoord;
+	RepackSplineMeshParamsInternal();
+}
+
+void FSplineMeshSceneProxyCommon::RepackSplineMeshParamsInternal()
+{
+	auto& SceneProxy = GetProxy();
+		
+	// NOTE: If the payload extension was not initialized, we're probably not using GPU Scene
+	if (SplineMeshInstanceData.Update(SplineParams))
+	{
+		// Request a GPU Scene update for this primitive so it updates its instance data
+		SceneProxy.GetScene().RequestGPUSceneUpdate(*SceneProxy.GetPrimitiveSceneInfo(), EPrimitiveDirtyState::ChangedOther);
+	}
+
+	if (SplineMeshVFPrimitiveShaderParametersUB)
+	{
+		FSplineMeshVFPrimitiveShaderParameters SplineMeshVFPrimitiveShaderParameters;
+		PackSplineMeshParams(SplineParams, SplineMeshVFPrimitiveShaderParameters.SplineParams);
+		SplineMeshVFPrimitiveShaderParametersUB.UpdateUniformBufferImmediate(FRHICommandListImmediate::Get(), SplineMeshVFPrimitiveShaderParameters);
+	}
+
+	bUpdateRayTracingGeometry = true;
+}
+
 FSplineMeshSceneProxy::FSplineMeshSceneProxy(USplineMeshComponent* InComponent) :
 	FSplineMeshSceneProxy(FStaticMeshSceneProxyDesc(InComponent), FSplineMeshSceneProxyDesc(InComponent))
 {}
@@ -65,8 +125,11 @@ FSplineMeshSceneProxy::FSplineMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	bVisibleInLumenScene = false;
 
 #if RHI_RAYTRACING
-	bHasRayTracingRepresentation = true;
-	bDynamicRayTracingGeometry = true;
+	if (bSupportRayTracing)
+	{
+		bHasRayTracingRepresentation = true;
+		bDynamicRayTracingGeometry = true;
+	}
 #endif
 
 	// make sure all the materials are okay to be rendered as a spline mesh
@@ -87,10 +150,16 @@ FSplineMeshSceneProxy::FSplineMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	// If we're using GPU Scene, we place the spline mesh parameters in the instance data buffer, with the
 	// exception of mobile platforms that are unable to pull this data from the structured buffer in the VS
 	const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
-	if (FeatureLevel > ERHIFeatureLevel::ES3_1 && UseGPUScene(GetScene().GetShaderPlatform(), FeatureLevel))
+	if (FeatureLevel > ERHIFeatureLevel::ES3_1 && UseGPUScene(GetScene().GetShaderPlatform()))
 	{
 		SplineMeshInstanceData.Setup(SplineParams);
 		SetupInstanceSceneDataBuffers(&SplineMeshInstanceData);
+	}
+	else
+	{
+		FSplineMeshVFPrimitiveShaderParameters SplineMeshVFPrimitiveShaderParameters;
+		PackSplineMeshParams(SplineParams, SplineMeshVFPrimitiveShaderParameters.SplineParams);
+		SplineMeshVFPrimitiveShaderParametersUB = CreateUniformBufferImmediate(SplineMeshVFPrimitiveShaderParameters, EUniformBufferUsage::UniformBuffer_MultiFrame);
 	}
 
 	for (int32 LODIndex = 0; LODIndex < LODs.Num(); LODIndex++)
@@ -126,9 +195,8 @@ void FSplineMeshSceneProxy::SetupMeshBatchForSpline(int32 InLODIndex, FMeshBatch
 	check(OutMeshBatch.Elements.Num() == 1);
 	OutMeshBatch.VertexFactory = OutMeshBatch.Elements[0].bUserDataIsColorVertexBuffer ? VFs.SplineVertexFactoryOverrideColorVertexBuffer : VFs.SplineVertexFactory;
 	check(OutMeshBatch.VertexFactory);
-	OutMeshBatch.Elements[0].SplineMeshSceneProxy = this;
-	OutMeshBatch.Elements[0].bIsSplineProxy = true;
 	OutMeshBatch.Elements[0].PrimitiveUniformBuffer = GetUniformBuffer();
+	OutMeshBatch.Elements[0].LooseParametersUniformBuffer = SplineMeshVFPrimitiveShaderParametersUB;
 	OutMeshBatch.ReverseCulling ^= (SplineParams.StartScale.X < 0) ^ (SplineParams.StartScale.Y < 0);
 }
 
@@ -138,9 +206,8 @@ void FSplineMeshSceneProxy::SetupRayTracingMeshBatchForSpline(int32 InLODIndex, 
 	check(OutMeshBatch.Elements.Num() == 1);
 	OutMeshBatch.VertexFactory = OutMeshBatch.Elements[0].bUserDataIsColorVertexBuffer ? VFs.SplineVertexFactoryOverrideColorVertexBuffer : VFs.SplineVertexFactory;
 	check(OutMeshBatch.VertexFactory);
-	OutMeshBatch.Elements[0].SplineMeshSceneProxy = this;
-	OutMeshBatch.Elements[0].bIsSplineProxy = true;
 	OutMeshBatch.Elements[0].PrimitiveUniformBuffer = GetUniformBuffer();
+	OutMeshBatch.Elements[0].LooseParametersUniformBuffer = SplineMeshVFPrimitiveShaderParametersUB;
 	OutMeshBatch.ReverseCulling ^= (SplineParams.StartScale.X < 0) ^ (SplineParams.StartScale.Y < 0);
 }
 
@@ -247,11 +314,8 @@ void FSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 
 			const FSceneView* View = Views[ViewIndex];
 
-			if (RenderData->RayTracingProxy->bUsingRenderingLODs)
-			{
-				// we use same LOD for all views
-				RayTracingMinLOD = FMath::Min(RayTracingMinLOD, GetLOD(View));
-			}
+			// we use same LOD for all views
+			RayTracingMinLOD = FMath::Min(RayTracingMinLOD, GetLOD(View));
 		}
 
 		// when using rendering LODs also need to limit based on currently loaded LOD
@@ -305,7 +369,7 @@ void FSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 		{
 			for (int32 SectionIndex = 0; SectionIndex < RayTracingLOD.Sections->Num(); SectionIndex++)
 			{
-				FMeshBatch& MeshBatch = CachedRayTracingMaterials.AddDefaulted_GetRef();
+				FMeshBatch MeshBatch;
 
 				bool bResult;
 				if (RenderData->RayTracingProxy->bUsingRenderingLODs)
@@ -319,15 +383,14 @@ void FSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 					bResult = GetRayTracingMeshElement(LODIndex, BatchIndex, SectionIndex, PrimitiveDPG, MeshBatch);
 				}
 
-				if (!bResult)
+				if (bResult)
 				{
-					// Hidden material
-					MeshBatch.MaterialRenderProxy = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
-					MeshBatch.VertexFactory = &(*RenderData->RayTracingProxy->LODVertexFactories)[LODIndex].VertexFactory;
+					MeshBatch.ReverseCulling = bReverseCulling;
+					MeshBatch.SegmentIndex = SectionIndex;
+					MeshBatch.MeshIdInPrimitive = SectionIndex;
+
+					CachedRayTracingMaterials.Add(MoveTemp(MeshBatch));
 				}
-				MeshBatch.ReverseCulling = bReverseCulling;
-				MeshBatch.SegmentIndex = SectionIndex;
-				MeshBatch.MeshIdInPrimitive = SectionIndex;
 			}
 		}
 
@@ -361,31 +424,26 @@ void FSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 		VertexBuffer = nullptr;
 	}
 
-	if (bNeedsUpdate && RenderData->LODVertexFactories[LODIndex].VertexFactory.GetType()->SupportsRayTracingDynamicGeometry())
+	if (bNeedsUpdate && (*RenderData->RayTracingProxy->LODVertexFactories)[LODIndex].SplineVertexFactory->GetType()->SupportsRayTracingDynamicGeometry())
 	{
 		const uint32 NumVertices = RayTracingLOD.VertexBuffers->PositionVertexBuffer.GetNumVertices();
 
-		Collector.AddRayTracingGeometryUpdate(
-			FirstActiveViewIndex,
-			FRayTracingDynamicGeometryUpdateParams
-			{
-				CachedRayTracingMaterials, // TODO: this copy can be avoided if FRayTracingDynamicGeometryUpdateParams supported array views
-				false,
-				NumVertices,
-				uint32((size_t)NumVertices * sizeof(FVector3f)),
-				Geometry.Initializer.TotalPrimitiveCount,
-				&Geometry,
-				VertexBuffer,
-				true
-			}
-		);
+		FRayTracingDynamicGeometryUpdateParams UpdateParams;
+		UpdateParams.MeshBatchesView = CachedRayTracingMaterials;
+		UpdateParams.NumVertices = NumVertices;
+		UpdateParams.VertexBufferSize = uint32((size_t)NumVertices * sizeof(FVector3f));
+		UpdateParams.NumTriangles = Geometry.GetInitializer().TotalPrimitiveCount;
+		UpdateParams.Geometry = &Geometry;
+		UpdateParams.Buffer = VertexBuffer;
+
+		Collector.AddRayTracingGeometryUpdate(FirstActiveViewIndex, MoveTemp(UpdateParams));
 
 		bUpdateRayTracingGeometry = false;
 	}
 
 	check(CachedRayTracingMaterials.Num() == RayTracingInstance.GetMaterials().Num());
-	checkf(RayTracingInstance.Geometry->Initializer.Segments.Num() == CachedRayTracingMaterials.Num(), TEXT("Segments/Materials mismatch. Number of segments: %d. Number of Materials: %d. LOD Index: %d"),
-		RayTracingInstance.Geometry->Initializer.Segments.Num(),
+	checkf(RayTracingInstance.Geometry->GetInitializer().Segments.Num() >= CachedRayTracingMaterials.Num(), TEXT("Segments/Materials mismatch. Number of segments: %d. Number of Materials: %d. LOD Index: %d"),
+		RayTracingInstance.Geometry->GetInitializer().Segments.Num(),
 		CachedRayTracingMaterials.Num(),
 		LODIndex);
 
@@ -505,6 +563,88 @@ void FNaniteSplineMeshSceneProxy::OnTransformChanged(FRHICommandListBase& RHICmd
 
 	// NOTE: The proxy's local bounds have already been padded for WPO/Displacement
 	SplineMeshInstanceData.UpdateDefaultInstance(GetLocalToWorld(), GetLocalBounds());
+
+	if (IsVisibleInLumenScene() && CardRepresentationData)
+	{
+		const FVector LocalToWorldScale = GetLocalToWorld().GetScaleVector();
+		const bool bRefitCardRepresentation = OnMeshCardsTransformChanged(LocalToWorldScale);
+
+		if (bRefitCardRepresentation || !bHasRuntimeCardRepresentationData)
+		{
+			if (bHasRuntimeCardRepresentationData)
+			{
+				delete CardRepresentationData;
+				CardRepresentationData = RenderData->LODResources[0].CardRepresentationData;
+			}
+
+			FSplineMeshSceneProxyDesc SplineDesc;
+			SplineDesc.InitializeFrom(GetSplineMeshParams(), StaticMesh, RenderData);
+
+			FBox MeshCardsBounds;
+			FTransform MeshCardsToLocal;
+			bCardsInWorldScale = SplineDesc.ComputeDistortedBoundsForLumenCardCapture(LocalToWorldScale, MeshCardsBounds, MeshCardsToLocal);
+
+			FVector LocalBoundsExtent = GetLocalBounds().BoxExtent;
+			if (bCardsInWorldScale)
+			{
+				LocalBoundsExtent *= LocalToWorldScale;
+			}
+			
+			auto GetBoxSurfaceArea = [](const FVector& Extent)
+			{
+				return Extent.X * Extent.Y + Extent.Y * Extent.Z + Extent.Z * Extent.X;
+			};
+
+			FCardRepresentationData* NewCardRepresentationData;
+			if (GetBoxSurfaceArea(LocalBoundsExtent) < GetBoxSurfaceArea(MeshCardsBounds.GetExtent()))
+			{
+				MeshCardsToLocalRotation = FQuat4f::Identity;
+				MeshCardsToLocalTranslation = FVector3f::ZeroVector;
+				bCardsInWorldScale = false;
+
+				NewCardRepresentationData = new FCardRepresentationData;
+				NewCardRepresentationData->MeshCardsBuildData.Bounds = GetLocalBounds().GetBox();
+				NewCardRepresentationData->MeshCardsBuildData.bMostlyTwoSided = CardRepresentationData->MeshCardsBuildData.bMostlyTwoSided;
+
+				MeshCardRepresentation::SetCardsFromBounds(NewCardRepresentationData->MeshCardsBuildData);
+			}
+			else
+			{
+				MeshCardsToLocalRotation = FQuat4f(MeshCardsToLocal.GetRotation());
+				MeshCardsToLocalTranslation = FVector3f(MeshCardsToLocal.GetTranslation());
+
+				// Mesh cards bounds is the SDF bounds or the render data bounds (see FMeshUtilities::GenerateCardRepresentationData)
+				// while the new bounds is computed based on SourceMeshBounds which is the LOD0 bounds.
+				// Try to match by expanding the new bounds by the same ratio.
+				FVector ExpandedBoxExtent;
+				if (DistanceFieldData && DistanceFieldData->LocalSpaceMeshBounds.IsValid)
+				{
+					ExpandedBoxExtent = FVector(DistanceFieldData->LocalSpaceMeshBounds.GetExtent());
+				}
+				else
+				{
+					ExpandedBoxExtent = RenderData->Bounds.BoxExtent;
+				}
+
+				const FVector ExpansionScale = FVector::Max(ExpandedBoxExtent / FVector::Max(SplineDesc.SourceMeshBounds.BoxExtent, FVector::OneVector), FVector::OneVector);
+				const FVector MeshCardsCenter = MeshCardsBounds.GetCenter();
+				const FVector MeshCardsExtent = MeshCardsBounds.GetExtent() * ExpansionScale;
+				MeshCardsBounds = FBox(MeshCardsCenter - MeshCardsExtent, MeshCardsCenter + MeshCardsExtent);
+			
+				NewCardRepresentationData = new FCardRepresentationData;
+				NewCardRepresentationData->MeshCardsBuildData = CardRepresentationData->MeshCardsBuildData;
+				NewCardRepresentationData->MeshCardsBuildData.FitToNewBounds(MeshCardsBounds);
+			}
+
+			CardRepresentationData = NewCardRepresentationData;
+			bHasRuntimeCardRepresentationData = true;
+		}
+	}
+}
+
+FMatrix FNaniteSplineMeshSceneProxy::GetMeshCardsToWorld(int32 InstanceIndex) const
+{
+	return FSplineMeshSceneProxyCommon::GetMeshCardsToWorld(GetLocalToWorld());
 }
 
 #if RHI_RAYTRACING

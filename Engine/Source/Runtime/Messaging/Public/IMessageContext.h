@@ -393,5 +393,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMessageContext() { }
+	virtual ~IMessageContext() = default;
 };

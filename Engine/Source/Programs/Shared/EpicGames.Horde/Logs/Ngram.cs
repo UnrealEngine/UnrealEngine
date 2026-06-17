@@ -80,7 +80,7 @@ namespace EpicGames.Horde.Logs
 		/// <returns></returns>
 		public static NgramSet Decompose(ReadOnlySpan<byte> text)
 		{
-			NgramSetBuilder builder = new NgramSetBuilder();
+			NgramSetBuilder builder = new();
 			Decompose(text, builder.Add);
 			return builder.ToNgramSet();
 		}

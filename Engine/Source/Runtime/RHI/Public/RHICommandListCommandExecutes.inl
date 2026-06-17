@@ -22,14 +22,12 @@ struct FRHICommandBeginRenderQuery;
 struct FRHICommandBuildLocalBoundShaderState;
 struct FRHICommandBuildLocalGraphicsPipelineState;
 struct FRHICommandBuildLocalUniformBuffer;
-struct FRHICommandDrawIndexedIndirect;
 struct FRHICommandDrawIndexedPrimitive;
 struct FRHICommandDrawIndexedPrimitiveIndirect;
 struct FRHICommandDrawPrimitive;
 struct FRHICommandDrawPrimitiveIndirect;
 struct FRHICommandMultiDrawPrimitiveIndirect;
 struct FRHICommandSetDepthBounds;
-struct FRHICommandEndDrawingViewport;
 struct FRHICommandEndOcclusionQueryBatch;
 struct FRHICommandEndRenderQuery;
 struct FRHICommandSetBlendFactor;
@@ -249,7 +247,7 @@ void FRHICommandDispatchComputeShaderBundle::Execute(FRHICommandListBase& CmdLis
 		}
 #endif
 	}
-	INTERNAL_DECORATOR_COMPUTE(RHIDispatchComputeShaderBundle)(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches, bEmulated);
+	INTERNAL_DECORATOR_COMPUTE(RHIDispatchComputeShaderBundle)(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches, Method);
 }
 
 void FRHICommandDispatchGraphicsShaderBundle::Execute(FRHICommandListBase& CmdList)
@@ -266,7 +264,7 @@ void FRHICommandDispatchGraphicsShaderBundle::Execute(FRHICommandListBase& CmdLi
 		}
 #endif
 	}
-	INTERNAL_DECORATOR_COMPUTE(RHIDispatchGraphicsShaderBundle)(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, bEmulated);
+	INTERNAL_DECORATOR_COMPUTE(RHIDispatchGraphicsShaderBundle)(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, Method);
 }
 
 void FRHICommandSetShaderRootConstants::Execute(FRHICommandListBase& CmdList)
@@ -275,6 +273,7 @@ void FRHICommandSetShaderRootConstants::Execute(FRHICommandListBase& CmdList)
 	INTERNAL_DECORATOR_COMPUTE(RHISetShaderRootConstants)(Constants);
 }
 
+#if ENABLE_RHI_VALIDATION
 void FRHICommandBeginUAVOverlap::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(BeginUAVOverlap);
@@ -298,17 +297,12 @@ void FRHICommandEndSpecificUAVOverlap::Execute(FRHICommandListBase& CmdList)
 	RHISTAT(EndSpecificUAVOverlap);
 	INTERNAL_DECORATOR_COMPUTE(RHIEndUAVOverlap)(UAVs);
 }
+#endif // ENABLE_RHI_VALIDATION
 
 void FRHICommandDrawPrimitiveIndirect::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(DrawPrimitiveIndirect);
 	INTERNAL_DECORATOR(RHIDrawPrimitiveIndirect)(ArgumentBuffer, ArgumentOffset);
-}
-
-void FRHICommandDrawIndexedIndirect::Execute(FRHICommandListBase& CmdList)
-{
-	RHISTAT(DrawIndexedIndirect);
-	INTERNAL_DECORATOR(RHIDrawIndexedIndirect)(IndexBufferRHI, ArgumentsBufferRHI, DrawArgumentsIndex, NumInstances);
 }
 
 void FRHICommandDrawIndexedPrimitiveIndirect::Execute(FRHICommandListBase& CmdList)
@@ -478,14 +472,6 @@ void FRHICommandEndRenderQuery::Execute(FRHICommandListBase& CmdList)
 	INTERNAL_DECORATOR(RHIEndRenderQuery)(RenderQuery);
 }
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-void FRHICommandCalibrateTimers::Execute(FRHICommandListBase& CmdList)
-{
-	RHISTAT(CalibrateTimers);
-	INTERNAL_DECORATOR(RHICalibrateTimers)(CalibrationQuery);
-}
-#endif
-
 void FRHICommandPostExternalCommandsReset::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(PostExternalCommandsReset);
@@ -512,12 +498,6 @@ void FRHICommandCommitShaderBindingTable::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(CommitShaderBindingTable);
 	INTERNAL_DECORATOR(RHICommitShaderBindingTable)(SBT, InlineBindingDataBuffer);
-}
-
-void FRHICommandClearShaderBindingTable::Execute(FRHICommandListBase& CmdList)
-{
-	RHISTAT(ClearShaderBindingTable);
-	INTERNAL_DECORATOR(RHIClearShaderBindingTable)(SBT);
 }
 
 void FRHICommandBuildAccelerationStructures::Execute(FRHICommandListBase& CmdList)
@@ -557,10 +537,4 @@ void FRHICommandSetBindingsOnShaderBindingTable::Execute(FRHICommandListBase& Cm
 	FRHIRayTracingPipelineState* RayTracingPipelineState = GetRHIRayTracingPipelineState(Pipeline);
 
 	INTERNAL_DECORATOR(RHISetBindingsOnShaderBindingTable)(SBT, RayTracingPipelineState, NumBindings, Bindings, BindingType);
-}
-
-void FRHICommandEndDrawingViewport::Execute(FRHICommandListBase& CmdList)
-{
-	RHISTAT(EndDrawingViewport);
-	INTERNAL_DECORATOR(RHIEndDrawingViewport)(Viewport, bPresent, bLockToVsync);
 }

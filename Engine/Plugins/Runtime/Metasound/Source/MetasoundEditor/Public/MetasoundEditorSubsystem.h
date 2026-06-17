@@ -29,6 +29,15 @@ class UMetaSoundEditorSubsystem : public UEditorSubsystem
 	GENERATED_BODY()
 
 public:
+	struct FInitAssetArgs
+	{
+		// (Optional) Template to apply to newly initialized asset
+		TInstancedStruct<FMetaSoundFrontendDocumentTemplate> Template;
+
+		// Currently selected objects in the focused ContentBrowser.
+		TArray<UObject*> SelectedObjects;
+	};
+
 	// Binds literal editor Metadata to the given member.  If the literal already exists, adds literal
 	// reference to given member (asserts that existing literal is of similar subclass provided).  If 
 	// it does not exist, or an optional template object is provided, metadata is generated then bound.
@@ -54,11 +63,8 @@ public:
 		EMetaSoundBuilderResult& OutResult,
 		UPARAM(DisplayName = "Template SoundWave") const USoundWave* TemplateSoundWave = nullptr);
 
-	// Creates new member metadata for a member of a given builder, copying data from the referenced asset in the case of preset inherited inputs
-	UE_API UMetasoundEditorGraphMemberDefaultLiteral* CreateMemberMetadata(
-		FMetaSoundFrontendDocumentBuilder& Builder,
-		FName InMemberName,
-		TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> LiteralClass) const;
+	UE_DEPRECATED(5.8, "Functionality is now private")
+	UE_API UMetasoundEditorGraphMemberDefaultLiteral* CreateMemberMetadata(FMetaSoundFrontendDocumentBuilder& Builder, FName InMemberName, TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> LiteralClass) const;
 
 	// Returns a builder for the given MetaSound asset. Returns null if provided a transient MetaSound. For finding builders for transient
 	// MetaSounds, use the UMetaSoundBuilderSubsystem's API (FindPatchBuilder, FindSourceBuilder, FindBuilderByName etc.)
@@ -69,8 +75,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API UPARAM(DisplayName = "Input Metadata") UMetaSoundFrontendMemberMetadata* FindOrCreateGraphInputMetadata(UPARAM(DisplayName = "Builder") UMetaSoundBuilderBase* InBuilder, FName InputName, EMetaSoundBuilderResult& OutResult);
 
+	
 	// Returns the corresponding literal class for a given type
 	UE_API TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> GetLiteralClassForType(FName TypeName) const;
+
+	// Get the build page 
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder|Editor")
+	UE_API FName GetBuildPage(UMetaSoundBuilderBase* Builder) const;
 
 	// Sets the visual location to InLocation of a given node InNode of a given builder's document.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder|Editor", meta = (ExpandEnumAsExecs = "OutResult"))
@@ -80,13 +91,12 @@ public:
 		UPARAM(DisplayName = "Location") const FVector2D& InLocation,
 		EMetaSoundBuilderResult& OutResult);
 
-	// Initialize the UObject asset
-	// with an optional MetaSound to be referenced if the asset is a preset
-	// and optionally clearing the existing MetaSound document (for the case of duplicated assets) 
-	UE_API void InitAsset(UObject& InNewMetaSound, UObject* InReferencedMetaSound = nullptr, const bool bClearDocument = false);
+	// Initialize the UObject asset with optional initialization arguments to be applied.
+	// Clears the existing MetaSound document (for the case of duplicated assets).
+	UE_API void InitAsset(UObject& InNewMetaSound, FInitAssetArgs InitAssetArgs = { });
 
-	UE_DEPRECATED(5.5, "EdGraph is now transiently generated and privately managed for asset editor use only.")
-	UE_API void InitEdGraph(UObject& InMetaSound);
+	UE_DEPRECATED(5.8, "Use overload that is passed optional initialization arguments. Call SetSoundWaveSettingsFromTemplate directly if desired.")
+	UE_API void InitAsset(UObject& InNewMetaSound, UObject* InReferencedMetaSound = nullptr, const bool bClearDocument = false);
 
 	// Returns whether or not a page with the given name both exists and is set as
 	// a valid, cooked target for the currently set audition platform in editor.
@@ -106,13 +116,19 @@ public:
 	// Register toolbar extender that will be displayed in the MetaSound Asset Editor.
 	UE_API void RegisterToolbarExtender(TSharedRef<FExtender> InExtender);
 
-	// If the given page name is implemented on the provided builder, sets the focused page of
+	// If the given page name is implemented on the provided builder, sets the focused (and build) page of
 	// the provided builder to the associated page and sets the audition page to
 	// the provided name. If the given builder has an asset editor open, optionally opens or brings
 	// that editor's associated PageID into user focus.
-	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder|Editor", meta = (ExpandEnumAsExecs = "OutResult"))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category = "Audio|MetaSound|Builder|Editor", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API void SetFocusedPage(UMetaSoundBuilderBase* Builder, FName PageName, bool bOpenEditor, EMetaSoundBuilderResult& OutResult) const;
 
+	// If the given page name is implemented on the provided builder, sets the build page.
+	// This page will be the page that graph operations (ex. node add)
+	// will be applied to by default if a page name is not specified.
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category = "Audio|MetaSound|Builder|Editor", meta = (ExpandEnumAsExecs = "OutResult"))
+	UE_API void SetBuildPage(UMetaSoundBuilderBase* Builder, FName PageName, EMetaSoundBuilderResult& OutResult) const;
+	
 	// If the given PageID is implemented on the provided builder, sets the focused page of
 	// the provided builder to the associated page and sets the audition target page to
 	// the provided ID. If the given builder has an asset editor open, optionally opens or brings
@@ -129,14 +145,17 @@ public:
 	// Returns all currently toolbar extenders registered to be displayed within the MetaSound Asset Editor.
 	UE_API const TArray<TSharedRef<FExtender>>& GetToolbarExtenders() const;
 
+	// Copy over sound wave settings such as attenuation, modulation, and sound class from the template sound wave to the MetaSound
+	UE_API void SetSoundWaveSettingsFromTemplate(USoundWave& NewMetasound, const USoundWave& TemplateSoundWave) const;
+
 	static UE_API UMetaSoundEditorSubsystem& GetChecked();
 	static UE_API const UMetaSoundEditorSubsystem& GetConstChecked();
 
 private:
-	UE_API bool SetFocusedPageInternal(FName PageName, const FGuid& InPageID, UMetaSoundBuilderBase& Builder, bool bOpenEditor, bool bPostTransaction) const;
+	UE_API UMetasoundEditorGraphMemberDefaultLiteral* CreateMemberMetadata(FMetaSoundFrontendDocumentBuilder& Builder, TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> LiteralClass) const;
 
-	// Copy over sound wave settings such as attenuation, modulation, and sound class from the template sound wave to the MetaSound
-	UE_API void SetSoundWaveSettingsFromTemplate(USoundWave& NewMetasound, const USoundWave& TemplateSoundWave) const;
+	UE_API bool SetFocusedPageInternal(FName PageName, const FGuid& InPageID, UMetaSoundBuilderBase& Builder, bool bOpenEditor, bool bPostTransaction, bool bSetAuditionPage = true) const;
+
 
 	// Editor Toolbar Extenders
 	TArray<TSharedRef<FExtender>> EditorToolbarExtenders;

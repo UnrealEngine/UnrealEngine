@@ -123,7 +123,7 @@ void FStageDataProvider::HandleDiscoveryMessage(const FStageProviderDiscoveryMes
 		{
 			InvalidMonitors.Add(Message.Identifier);
 			
-			UE_LOG(LogStageDataProvider, VeryVerbose, TEXT("Received discovery message from monitor (%s:%d) with unsupported version '%d'. Supported version is '%d'")
+			UE_LOGF(LogStageDataProvider, VeryVerbose, "Received discovery message from monitor (%ls:%d) with unsupported version '%d'. Supported version is '%d'"
 				, *Message.Descriptor.MachineName
 				, Message.Descriptor.ProcessId
 				, Message.StageMessageVersion
@@ -136,7 +136,7 @@ void FStageDataProvider::HandleDiscoveryMessage(const FStageProviderDiscoveryMes
 	const int32 Index = Monitors.IndexOfByPredicate([Message](const FMonitorEndpoints& Other) { return Other.Identifier == Message.Identifier; });
 	if (Index == INDEX_NONE)
 	{
-		UE_LOG(LogStageDataProvider, Log, TEXT("New monitor linked, %d"), Message.Descriptor.ProcessId);
+		UE_LOGF(LogStageDataProvider, Log, "New monitor linked, %d", Message.Descriptor.ProcessId);
 
 		FMonitorEndpoints NewMonitor;
 		NewMonitor.Address = Context->GetSender();
@@ -173,7 +173,7 @@ void FStageDataProvider::RemoveTimeoutedMonitors()
 		const double DeltaTime = FApp::GetCurrentTime() - It->LastReceivedMessageTime;
 		if (DeltaTime > GetDefault<UStageMonitoringSettings>()->TimeoutInterval)
 		{
-			UE_LOG(LogStageDataProvider, Log, TEXT("Monitor lost, %s|%d"), *It->Descriptor.MachineName, It->Descriptor.ProcessId);
+			UE_LOGF(LogStageDataProvider, Log, "Monitor lost, %ls|%d", *It->Descriptor.MachineName, It->Descriptor.ProcessId);
 			It.RemoveCurrent();
 		}
 	}

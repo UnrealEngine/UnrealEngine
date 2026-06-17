@@ -8,6 +8,8 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -18,6 +20,7 @@ namespace EpicGames.Core
 	/// </summary>
 	[Serializable]
 	[TypeConverter(typeof(FileReferenceTypeConverter))]
+	[JsonConverter(typeof(FileReferenceJsonConverter))]
 	public class FileReference : FileSystemReference, IEquatable<FileReference>, IComparable<FileReference>
 	{
 		/// <summary>
@@ -65,12 +68,11 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Create a FileReference from a string. If the string is null, returns a null FileReference.
+		/// Create a FileReference from a string. If the string is null or whitespace, returns a null FileReference.
 		/// </summary>
 		/// <param name="fileName">FileName for the string</param>
 		/// <returns>Returns a FileReference representing the given string, or null.</returns>
-		[return: NotNullIfNotNull(nameof(fileName))]
-		public static FileReference? FromString(string? fileName) => String.IsNullOrEmpty(fileName) ? null : new(fileName);
+		public static FileReference? FromString(string? fileName) => String.IsNullOrWhiteSpace(fileName) ? null : new(fileName);
 
 		/// <summary>
 		/// Gets the file name without path information
@@ -253,7 +255,7 @@ namespace EpicGames.Core
 				Span<byte> span = stackalloc byte[4];
 				using (FileStream stream = Open(location, FileMode.Open, FileAccess.Read, FileShare.Read))
 				{
-					stream.Read(span);
+					stream.ReadExactly(span);
 				}
 				return FileUtils.GetEncoding(span, out skipBytes);
 			}
@@ -284,7 +286,7 @@ namespace EpicGames.Core
 				byte[] buffer = new byte[4];
 				using (FileStream stream = Open(location, FileMode.Open, FileAccess.Read, FileShare.Read))
 				{
-					await stream.ReadAsync(buffer, 0, 4, cancellationToken);
+					await stream.ReadExactlyAsync(buffer, 0, 4, cancellationToken);
 				}
 				return FileUtils.GetEncoding(buffer);
 			}
@@ -859,6 +861,34 @@ namespace EpicGames.Core
 				return value?.ToString();
 			}
 			return base.ConvertTo(context, culture, value, destinationType);
+		}
+	}
+
+	internal class FileReferenceJsonConverter : JsonConverter<FileReference>
+	{
+		public override FileReference? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			string? fullName = reader.GetString();
+			return fullName is null ? null : new(fullName);
+		}
+
+		public override FileReference ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			if (reader.TokenType != JsonTokenType.PropertyName)
+			{
+				throw new JsonException("FileReference keys must be represented as JSON strings");
+			}
+			return new(reader.GetString()!);
+		}
+
+		public override void Write(Utf8JsonWriter writer, FileReference value, JsonSerializerOptions options)
+		{
+			writer.WriteStringValue(value.FullName);
+		}
+
+		public override void WriteAsPropertyName(Utf8JsonWriter writer, [DisallowNull] FileReference value, JsonSerializerOptions options)
+		{
+			writer.WritePropertyName(value.FullName);
 		}
 	}
 

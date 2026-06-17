@@ -73,7 +73,7 @@ public:
 	{
 	}
 
-	~FPBDSphericalConstraint() {}
+	~FPBDSphericalConstraint() = default;
 
 	CHAOS_API void SetProperties(
 		const FCollectionPropertyConstFacade& PropertyCollection,
@@ -221,7 +221,7 @@ public:
 		, UseLegacyBackstopIndex(ForceInit)
 	{
 	}
-	~FPBDSphericalBackstopConstraint() {}
+	~FPBDSphericalBackstopConstraint() = default;
 
 	CHAOS_API void SetProperties(
 		const FCollectionPropertyConstFacade& PropertyCollection,

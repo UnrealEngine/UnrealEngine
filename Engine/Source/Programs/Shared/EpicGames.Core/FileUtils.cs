@@ -6,6 +6,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Runtime.Versioning;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
@@ -32,7 +33,19 @@ namespace EpicGames.Core
 	/// <param name="fileName">Path to the process holding the lock</param>
 	/// <param name="appName">Name of the application</param>
 	/// <param name="startTime">Time at which the process started</param>
-	public class FileLockInfoWin32(int processId, string? fileName, string appName, DateTime startTime)
+	/// <param name="commandLine">Command-line arguments (may be null if unavailable)</param>
+	/// <param name="parentProcessId">Parent process id (0 if unavailable)</param>
+	/// <param name="parentFileName">Path to the parent process (may be null)</param>
+	/// <param name="parentCommandLine">Parent process command-line (may be null)</param>
+	public class FileLockInfoWin32(
+		int processId,
+		string? fileName,
+		string appName,
+		DateTime startTime,
+		string? commandLine,
+		int parentProcessId,
+		string? parentFileName,
+		string? parentCommandLine)
 	{
 		/// <summary>
 		/// Process id
@@ -54,8 +67,58 @@ namespace EpicGames.Core
 		/// </summary>
 		public DateTime StartTime => startTime;
 
+		/// <summary>
+		/// Command-line arguments used to start the process (may be null if unavailable)
+		/// </summary>
+		public string? CommandLine => commandLine;
+
+		/// <summary>
+		/// Parent process id (0 if unavailable or parent has exited)
+		/// </summary>
+		public int ParentProcessId => parentProcessId;
+
+		/// <summary>
+		/// Path to the parent process (may be null if parent has exited)
+		/// </summary>
+		public string? ParentFileName => parentFileName;
+
+		/// <summary>
+		/// Parent process command-line (may be null if parent has exited)
+		/// </summary>
+		public string? ParentCommandLine => parentCommandLine;
+
 		/// <inheritdoc/>
-		public override string ToString() => $"{ProcessId}: {FileName ?? AppName} (started {StartTime})";
+		public override string ToString()
+		{
+			StringBuilder sb = new ();
+
+			// Main process info
+			sb.Append($"{ProcessId}: {FileName ?? AppName} (started {StartTime})");
+
+			// Command line on next line, indented
+			if (!String.IsNullOrEmpty(CommandLine))
+			{
+				string cmdLine = CommandLine.Length > 200 ? CommandLine[..197] + "..." : CommandLine;
+				sb.Append($"\n    Command line: {cmdLine}");
+			}
+
+			// Parent process info on next line, indented
+			if (ParentProcessId > 0)
+			{
+				string parentName = ParentFileName != null ? Path.GetFileName(ParentFileName) : "(exited)";
+				sb.Append($"\n    Parent: {ParentProcessId} {parentName}");
+
+				if (!String.IsNullOrEmpty(ParentCommandLine))
+				{
+					string parentCmd = ParentCommandLine.Length > 100
+						? ParentCommandLine[..97] + "..."
+						: ParentCommandLine;
+					sb.Append($" [{parentCmd}]");
+				}
+			}
+
+			return sb.ToString();
+		}
 	}
 
 	/// <summary>
@@ -110,7 +173,7 @@ namespace EpicGames.Core
 			{
 				foreach (FileInfo childInfo in parentInfo.EnumerateFiles())
 				{
-					if (String.Equals(childInfo.Name, info.Name, FileReference.Comparison))
+					if (String.Equals(childInfo.Name, info.Name, FileSystemReference.Comparison))
 					{
 						return childInfo;
 					}
@@ -150,14 +213,14 @@ namespace EpicGames.Core
 				{
 					lockInfoList = GetFileLockInfoWin32(fileName);
 				}
-				catch
+				catch (Exception ex)
 				{
-					lockInfoList = null;
+					return $"Failed to query file lock info: {ex.Message}";
 				}
 
 				if (lockInfoList != null && lockInfoList.Count > 0)
 				{
-					StringBuilder message = new StringBuilder("Processes with open handles to file:");
+					StringBuilder message = new("Processes with open handles to file:");
 					foreach (FileLockInfoWin32 lockInfo in lockInfoList)
 					{
 						message.Append($"\n  {lockInfo}");
@@ -468,7 +531,7 @@ namespace EpicGames.Core
 				byte[] bytes = new byte[4];
 				using (FileStream stream = File.Open(filePath, FileMode.Open, FileAccess.Read, FileShare.Read))
 				{
-					stream.Read(bytes, 0, 4);
+					stream.ReadExactly(bytes, 0, 4);
 				}
 				return GetEncoding(bytes, out skipBytes);
 			}
@@ -493,7 +556,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public static int GetFileMode_Mac(string fileName)
 		{
-			stat64_t stat = new stat64_t();
+			stat64_t stat = new();
 			int result = stat64(fileName, stat);
 			return (result >= 0) ? stat.st_mode : -1;
 		}
@@ -515,7 +578,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public static int GetFileMode_Linux(string fileName)
 		{
-			stat64_linux_t stat = new stat64_linux_t();
+			stat64_linux_t stat = new();
 			int result = stat64_linux(1, fileName, stat);
 			return (result >= 0) ? (int)stat.st_mode : -1;
 		}
@@ -577,16 +640,19 @@ namespace EpicGames.Core
 		[return: MarshalAs(UnmanagedType.Bool)]
 		static extern bool SetFileAttributesW(string lpFileName, uint dwFileAttributes);
 
-		static readonly IntPtr INVALID_HANDLE_VALUE = new IntPtr(-1);
+		static readonly IntPtr INVALID_HANDLE_VALUE = new(-1);
 
 		const int ERROR_FILE_NOT_FOUND = 2;
 		const int ERROR_PATH_NOT_FOUND = 3;
 		const int ERROR_ACCESS_DENIED = 5;
+		const int ERROR_SHARING_VIOLATION = 32;
+		const int ERROR_DIR_NOT_EMPTY = 145;
 #pragma warning restore IDE1006 // Naming Styles
 
+		[SupportedOSPlatform("windows")]
 		private static void ForceDeleteLongDirectoryContentsWin32(string dirName)
 		{
-			WIN32_FIND_DATA findData = new WIN32_FIND_DATA();
+			WIN32_FIND_DATA findData = new();
 
 			const string RawPathPrefix = "\\\\?\\";
 			if (!dirName.StartsWith(RawPathPrefix, StringComparison.Ordinal))
@@ -610,6 +676,10 @@ namespace EpicGames.Core
 						{
 							if (findData.cFileName != "." && findData.cFileName != "..")
 							{
+								if ((findData.dwFileAttributes & FILE_ATTRIBUTE_READONLY) != 0)
+								{
+									SetFileAttributesW(fullName, (uint)(findData.dwFileAttributes & ~FILE_ATTRIBUTE_READONLY));
+								}
 								ForceDeleteLongDirectoryWin32(fullName);
 							}
 						}
@@ -635,17 +705,147 @@ namespace EpicGames.Core
 			}
 		}
 
+		[SupportedOSPlatform("windows")]
 		private static void ForceDeleteLongDirectoryWin32(string dirName)
 		{
 			ForceDeleteLongDirectoryContentsWin32(dirName);
+
+			// Clear read-only on the directory itself before attempting removal
+			int attrs = GetFileAttributesW(dirName);
+			if (attrs != -1 && (attrs & FILE_ATTRIBUTE_READONLY) != 0)
+			{
+				SetFileAttributesW(dirName, (uint)(attrs & ~FILE_ATTRIBUTE_READONLY));
+			}
 
 			if (!RemoveDirectory(dirName))
 			{
 				int errorCode = Marshal.GetLastWin32Error();
 				if (errorCode != ERROR_FILE_NOT_FOUND && errorCode != ERROR_PATH_NOT_FOUND)
 				{
-					throw new WrappedFileOrDirectoryException(new Win32Exception(errorCode), "Unable to delete " + dirName);
+					Win32Exception ex = new(errorCode);
+					StringBuilder message = new($"Unable to delete {dirName} - {ex.Message}");
+
+					if (errorCode is ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION or ERROR_DIR_NOT_EMPTY)
+					{
+						string? lockInfo = GetDirectoryLockInfo(dirName);
+						if (lockInfo != null)
+						{
+							message.Append('\n');
+							message.Append(lockInfo);
+						}
+					}
+
+					throw new WrappedFileOrDirectoryException(ex, message.ToString());
 				}
+			}
+		}
+
+		/// <summary>
+		/// Enumerates remaining files in a directory after RemoveDirectory fails and gathers lock info.
+		/// Returns null if no useful diagnostics could be gathered.
+		/// </summary>
+		[SupportedOSPlatform("windows")]
+		private static string? GetDirectoryLockInfo(string dirName)
+		{
+			const string RawPathPrefix = "\\\\?\\";
+			const int MaxFiles = 10;
+			const int MaxDirs = 5;
+
+			try
+			{
+				string searchPath = dirName;
+				if (!searchPath.StartsWith(RawPathPrefix, StringComparison.Ordinal))
+				{
+					searchPath = RawPathPrefix + searchPath;
+				}
+				if (!searchPath.EndsWith('\\'))
+				{
+					searchPath += "\\";
+				}
+
+				WIN32_FIND_DATA findData = new();
+				IntPtr hFind = FindFirstFileW(searchPath + "*", ref findData);
+				if (hFind == INVALID_HANDLE_VALUE)
+				{
+					return null;
+				}
+
+				List<string> remainingFiles = [];
+				List<string> remainingDirs = [];
+				try
+				{
+					for (; ; )
+					{
+						if (findData.cFileName != "." && findData.cFileName != "..")
+						{
+							string fullName = searchPath + findData.cFileName;
+							if ((findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+							{
+								if (remainingDirs.Count < MaxDirs)
+								{
+									remainingDirs.Add(fullName);
+								}
+							}
+							else
+							{
+								if (remainingFiles.Count < MaxFiles)
+								{
+									remainingFiles.Add(fullName);
+								}
+							}
+						}
+
+						if (!FindNextFileW(hFind, ref findData))
+						{
+							break;
+						}
+					}
+				}
+				finally
+				{
+					FindClose(hFind);
+				}
+
+				if (remainingFiles.Count == 0 && remainingDirs.Count == 0)
+				{
+					return "Directory is empty but could not be removed; a process may be holding a handle to the directory itself.";
+				}
+
+				StringBuilder message = new();
+				if (remainingDirs.Count > 0)
+				{
+					message.Append($"Directory still contains {remainingDirs.Count} subdirector{(remainingDirs.Count == 1 ? "y" : "ies")}:");
+					foreach (string dir in remainingDirs)
+					{
+						message.Append($"\n  {dir}");
+					}
+				}
+
+				foreach (string file in remainingFiles)
+				{
+					// Strip \\?\ prefix for Restart Manager compatibility
+					string fileForLockInfo = file;
+					if (fileForLockInfo.StartsWith(RawPathPrefix, StringComparison.Ordinal))
+					{
+						fileForLockInfo = fileForLockInfo.Substring(RawPathPrefix.Length);
+					}
+
+					string? lockInfo = GetFileLockInfo(fileForLockInfo);
+					if (lockInfo != null)
+					{
+						if (message.Length > 0)
+						{
+							message.Append('\n');
+						}
+						message.Append($"File: {file}\n{lockInfo}");
+					}
+				}
+
+				return message.Length > 0 ? message.ToString() : null;
+			}
+			catch (Exception ex)
+			{
+				return $"Failed to gather lock diagnostics: {ex.Message}";
 			}
 		}
 
@@ -656,62 +856,56 @@ namespace EpicGames.Core
 		/// Force-delete a file (Windows only)
 		/// </summary>
 		/// <param name="fileName"></param>
+		[SupportedOSPlatform("windows")]
 		public static void ForceDeleteFileWin32(string fileName)
 		{
-			// Try to delete the file normally
-			if (DeleteFileW(fileName))
+			if (TryDeleteFileWin32(fileName, out int errorCode))
 			{
 				return;
 			}
 
-			// Capture the exception for failing to delete the file
-			Win32Exception ex = new Win32Exception();
-
-			// Check the file exists and is not readonly
+			// If the file is read-only, clear the flag and retry
 			int attributes = GetFileAttributesW(fileName);
-			if (attributes == -1)
+			if (attributes != -1 && (attributes & (int)FileAttributes.ReadOnly) != 0)
 			{
-				int errorCode = Marshal.GetLastWin32Error();
-				if (errorCode == ERROR_PATH_NOT_FOUND || errorCode == ERROR_FILE_NOT_FOUND)
+				SetFileAttributesW(fileName, FILE_ATTRIBUTE_NORMAL);
+				if (TryDeleteFileWin32(fileName, out errorCode))
 				{
 					return;
 				}
 			}
-			else
+
+			// Build error message with lock info
+			Win32Exception ex = new(errorCode);
+			StringBuilder message = new($"Unable to delete {fileName} (error {errorCode}) - {ex.Message}");
+
+			if (errorCode is ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION)
 			{
-				if ((attributes & (int)FileAttributes.ReadOnly) != 0)
+				string? lockInfo = GetFileLockInfo(fileName);
+				if (lockInfo != null)
 				{
-					if (SetFileAttributesW(fileName, (int)FileAttributes.Normal) && DeleteFileW(fileName))
-					{
-						return;
-					}
+					message.Append('\n');
+					message.Append(lockInfo);
 				}
 			}
 
-			// Get a useful error message about why the delete failed
-			StringBuilder message = new StringBuilder($"Unable to delete {fileName} - {ex.Message}");
-			if (ex.NativeErrorCode == ERROR_ACCESS_DENIED)
-			{
-				List<FileLockInfoWin32>? lockInfoList;
-				try
-				{
-					lockInfoList = GetFileLockInfoWin32(fileName);
-				}
-				catch
-				{
-					lockInfoList = null;
-				}
-
-				if (lockInfoList != null && lockInfoList.Count > 0)
-				{
-					message.Append("\nProcesses with open handles to file:");
-					foreach (FileLockInfoWin32 lockInfo in lockInfoList)
-					{
-						message.Append($"\n  {lockInfo}");
-					}
-				}
-			}
 			throw new WrappedFileOrDirectoryException(ex, message.ToString());
+		}
+
+		/// <summary>
+		/// Attempt to delete a file, returning true on success or if the file does not exist.
+		/// </summary>
+		[SupportedOSPlatform("windows")]
+		private static bool TryDeleteFileWin32(string fileName, out int errorCode)
+		{
+			if (DeleteFileW(fileName))
+			{
+				errorCode = 0;
+				return true;
+			}
+
+			errorCode = Marshal.GetLastWin32Error();
+			return errorCode is ERROR_FILE_NOT_FOUND or ERROR_PATH_NOT_FOUND;
 		}
 
 		#endregion
@@ -778,8 +972,6 @@ namespace EpicGames.Core
 									[In, Out] RM_PROCESS_INFO[] rgAffectedApps,
 									ref uint lpdwRebootReasons);
 
-		const int PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
-
 		[DllImport("kernel32.dll", SetLastError = true)]
 		static extern SafeProcessHandle OpenProcess(
 			 int processAccess,
@@ -792,11 +984,6 @@ namespace EpicGames.Core
 		static extern bool GetProcessTimes(SafeProcessHandle hProcess, out FILETIME
 		   lpCreationTime, out FILETIME lpExitTime, out FILETIME lpKernelTime,
 		   out FILETIME lpUserTime);
-
-		[DllImport("kernel32.dll", SetLastError = true)]
-#pragma warning disable CA1838 // Avoid 'StringBuilder' parameters for P/Invokes
-		static extern bool QueryFullProcessImageName([In] SafeProcessHandle hProcess, [In] int dwFlags, [Out] StringBuilder lpExeName, ref int lpdwSize);
-#pragma warning restore CA1838 // Avoid 'StringBuilder' parameters for P/Invokes
 #pragma warning restore IDE1006
 
 		/// <summary>
@@ -804,12 +991,13 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="fileName">File to check</param>
 		/// <returns>List of processes with a lock open</returns>
+		[SupportedOSPlatform("windows")]
 		public static List<FileLockInfoWin32> GetFileLockInfoWin32(string fileName)
 		{
 			uint sessionHandle = 0;
 			try
 			{
-				StringBuilder sessionKey = new StringBuilder(CCH_RM_SESSION_KEY + 1);
+				StringBuilder sessionKey = new(CCH_RM_SESSION_KEY + 1);
 
 				int result = RmStartSession(out sessionHandle, 0, sessionKey);
 				if (result != 0)
@@ -828,9 +1016,18 @@ namespace EpicGames.Core
 				uint reason = 0;
 				RM_PROCESS_INFO[] processInfoArray = new RM_PROCESS_INFO[nProcInfo];
 				result = RmGetList(sessionHandle, out nProcInfoNeeded, ref nProcInfo, processInfoArray, ref reason);
+				
+				// ERROR_MORE_DATA thrown when more processes have an open file handle
+				if (result == 234)
+				{
+					nProcInfo = Math.Min(nProcInfoNeeded, 256); // Cap to 256 processes just in case
+					processInfoArray = new RM_PROCESS_INFO[nProcInfo];
+					result = RmGetList(sessionHandle, out nProcInfoNeeded, ref nProcInfo, processInfoArray, ref reason);
+				}
+
 				if (result != 0)
 				{
-					throw new Win32Exception(result, "Unable to query processes with file handle open");
+					throw new Win32Exception(result, $"(error {result}) - Unable to query processes with file handle open");
 				}
 
 				List<FileLockInfoWin32> fileLocks = [];
@@ -840,24 +1037,41 @@ namespace EpicGames.Core
 					long startTimeTicks = FileTimeToTicks(processInfo.Process.ProcessStartTime);
 
 					string? imageName = null;
-					using (SafeProcessHandle hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, processInfo.Process.dwProcessId))
+					string? commandLine = null;
+					int parentPid = 0;
+					string? parentFileName = null;
+					string? parentCommandLine = null;
+
+					using (SafeProcessHandle hProcess = OpenProcess(ProcessUtils.PROCESS_QUERY_LIMITED_INFORMATION | ProcessUtils.PROCESS_VM_READ, false, processInfo.Process.dwProcessId))
 					{
-						if (hProcess != null)
+						if (hProcess is { IsInvalid: false })
 						{
 							FILETIME createTime, exitTime, kernelTime, userTime;
 							if (GetProcessTimes(hProcess, out createTime, out exitTime, out kernelTime, out userTime) && FileTimeToTicks(createTime) == startTimeTicks)
 							{
-								int capacity = 260;
-								StringBuilder imageNameBuilder = new StringBuilder(capacity);
-								if (QueryFullProcessImageName(hProcess, 0, imageNameBuilder, ref capacity))
+								imageName = ProcessUtils.GetProcessImageName(hProcess);
+								commandLine = ProcessUtils.GetProcessCommandLine(hProcess);
+								parentPid = ProcessUtils.GetParentProcessId(hProcess);
+
+								// Get parent process info if parent is still running
+								if (parentPid > 0)
 								{
-									imageName = imageNameBuilder.ToString(0, capacity);
+									parentFileName = ProcessUtils.GetProcessImageName(parentPid);
+									parentCommandLine = ProcessUtils.GetProcessCommandLine(parentPid);
 								}
 							}
 						}
 					}
 
-					fileLocks.Add(new FileLockInfoWin32(processInfo.Process.dwProcessId, imageName, processInfo.strAppName, DateTime.FromFileTime(startTimeTicks)));
+					fileLocks.Add(new FileLockInfoWin32(
+						processInfo.Process.dwProcessId,
+						imageName,
+						processInfo.strAppName,
+						DateTime.FromFileTime(startTimeTicks),
+						commandLine,
+						parentPid,
+						parentFileName,
+						parentCommandLine));
 				}
 				return fileLocks;
 			}

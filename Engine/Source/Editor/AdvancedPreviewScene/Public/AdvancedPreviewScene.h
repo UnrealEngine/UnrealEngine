@@ -16,6 +16,7 @@
 
 #define UE_API ADVANCEDPREVIEWSCENE_API
 
+class FEditorViewportClient;
 class FViewport;
 class UAssetViewerSettings;
 class UMaterialInstanceConstant;
@@ -82,9 +83,11 @@ public:
 	UE_API bool IsFloorEnabled() const;
 
 	/** Toggle the grid on and off. */
+	UE_DEPRECATED(5.8, "bShowGrid is deprecated, this function does nothing")
 	UE_API void HandleToggleGrid();
 	
 	/** Whether the grid is enabled. */
+	UE_DEPRECATED(5.8, "bShowGrid is deprecated, this function returns false")
 	UE_API bool IsGridEnabled() const;
 
 	/** Toggle post processing on and off */
@@ -92,6 +95,21 @@ public:
 	
 	/** Whether post processing is enabled */
 	UE_API bool IsPostProcessingEnabled() const;
+	
+	/** Sets the mesh for the floor */
+	UE_API void SetFloorMesh(UStaticMesh* InFloorMesh);
+	
+	/** Sets the floor material on a specific slot, or -1 for all slots */
+	UE_API void SetFloorMaterial(UMaterialInterface* InFloorMaterial, int32 InIndex = -1);
+
+	/** Sets the floor mesh rotation */
+	UE_API void SetFloorMeshRotation(const FRotator& InRotation);
+
+	/** Sets the floor mesh scale */
+	UE_API void SetFloorMeshScale(const FVector& InScale);
+
+	/** Register sky rotation and light rotation viewport interactions on the given behavior source. */
+	UE_API static void AddPreviewSceneInteractions(class UViewportInteractionsBehaviorSource* InBehaviorSource);
 
 protected:
 	/** Create and map the command list. */
@@ -102,6 +120,16 @@ protected:
 	
 	/** Handle refreshing the scene when settings change */
 	UE_API void OnAssetViewerSettingsRefresh(const FName& InPropertyName);
+	
+	UE_API bool UsesViewportInteractions(const FEditorViewportClient* InViewportClient) const;
+
+	/** Navigate to the next or previous profile */
+	enum class ENavigationDirection : uint8
+	{
+		Forward,
+		Backward,
+	};
+	UE_API void NavigateProfile(ENavigationDirection InDirection);
 
 protected:
 	FOnProfileChanged OnProfileChangedDelegate;

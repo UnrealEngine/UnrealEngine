@@ -64,10 +64,16 @@
 #include "UObject/UnrealTypePrivate.h"
 #include "KismetCompilerModule.h"
 
+namespace UE::Private
+{
+	KISMETCOMPILER_API bool (*GCanSaveFunctionsForPackage)(const UPackage*) = nullptr;
+}
+
 static bool bDebugPropertyPropagation = false;
 
 FSimpleMulticastDelegate FKismetCompilerContext::OnPreCompile;
 FSimpleMulticastDelegate FKismetCompilerContext::OnPostCompile;
+FKismetCompilerContext::FOnPreCompileBlueprint FKismetCompilerContext::OnPreCompileBlueprint;
 
 #define USE_TRANSIENT_SKELETON 0
 
@@ -172,7 +178,7 @@ namespace UE::KismetCompiler::Private
 
 			if (!bMatchingPinFound)
 			{
-				UE_LOG(LogK2Compiler, Warning, TEXT("User pin '%s' ('%s') was not found in the pins list!"),
+				UE_LOGF(LogK2Compiler, Warning, "User pin '%ls' ('%ls') was not found in the pins list!",
 					*UserPinName.ToString(),
 					*Node->GetFullName());
 			}
@@ -203,7 +209,7 @@ namespace UE::KismetCompiler::Private
 
 				if (MapProperty->KeyProp->IsA<FFloatProperty>() || MapProperty->ValueProp->IsA<FFloatProperty>())
 				{
-					UE_LOG(LogK2Compiler, Warning, TEXT("A map with float entries was found in '%s'. Delegate signature may be inaccurate."),
+					UE_LOGF(LogK2Compiler, Warning, "A map with float entries was found in '%ls'. Delegate signature may be inaccurate.",
 						*Node->GetFullName());
 				}
 
@@ -256,7 +262,7 @@ namespace UE::KismetCompiler::Private
 						}
 						else
 						{
-							UE_LOG(LogK2Compiler, Warning, TEXT("Expected a 'real' type for user pin '%s' ('%s'), but found type '%s' instead!"),
+							UE_LOGF(LogK2Compiler, Warning, "Expected a 'real' type for user pin '%ls' ('%ls'), but found type '%ls' instead!",
 								*UserPin->PinName.ToString(),
 								*Node->GetFullName(),
 								*UserPin->PinType.PinCategory.ToString());
@@ -286,7 +292,7 @@ namespace UE::KismetCompiler::Private
 							}
 							else
 							{
-								UE_LOG(LogK2Compiler, Warning, TEXT("Expected a 'real' type for pin '%s' ('%s'), but found type '%s' instead!"),
+								UE_LOGF(LogK2Compiler, Warning, "Expected a 'real' type for pin '%ls' ('%ls'), but found type '%ls' instead!",
 									*Pin->PinName.ToString(),
 									*Node->GetFullName(),
 									*Pin->PinType.PinCategory.ToString());
@@ -294,7 +300,7 @@ namespace UE::KismetCompiler::Private
 						}
 						else
 						{
-							UE_LOG(LogK2Compiler, Warning, TEXT("PinCursor ('%s') has an invalid index: %d!"),
+							UE_LOGF(LogK2Compiler, Warning, "PinCursor ('%ls') has an invalid index: %d!",
 								*Node->GetFullName(),
 								PinCursor);
 						}
@@ -408,7 +414,7 @@ namespace UE::KismetCompiler::Private
 					}
 					else
 					{
-						UE_LOG(LogK2Compiler, Warning, TEXT("Unable to determine delegate signature for node '%s'!"),
+						UE_LOGF(LogK2Compiler, Warning, "Unable to determine delegate signature for node '%ls'!",
 							*DelegateNode->GetFullName());
 					}
 				}
@@ -459,7 +465,7 @@ namespace UE::KismetCompiler::Private
 					}
 					else
 					{
-						UE_LOG(LogK2Compiler, Warning, TEXT("Unable to determine delegate signature for node '%s'!"),
+						UE_LOGF(LogK2Compiler, Warning, "Unable to determine delegate signature for node '%ls'!",
 							*DelegateNode->GetFullName());
 					}
 				}
@@ -547,6 +553,7 @@ FKismetCompilerContext::FKismetCompilerContext(UBlueprint* SourceSketch, FCompil
 	, OldLinker(nullptr)
 	, TargetClass(nullptr)
 	, bAssignDelegateSignatureFunction(false)
+	, bAutomaticallyRegisterInputEvents(false)
 {
 	MacroRowMaxHeight = 0;
 
@@ -672,7 +679,7 @@ void FKismetCompilerContext::CleanAndSanitizeClass(UBlueprintGeneratedClass* Cla
 
 	// Purge all subobjects (properties, functions, params) of the class, as they will be regenerated
 	TArray<UObject*> ClassSubObjects;
-	GetObjectsWithOuter(ClassToClean, ClassSubObjects, false);
+	GetObjectsWithOuter(ClassToClean, ClassSubObjects, EGetObjectsFlags::None);
 
 	{
 		// Save subobjects, that won't be regenerated.
@@ -958,9 +965,6 @@ FProperty* FKismetCompilerContext::CreateVariable(const FName VarName, const FEd
 	FProperty* NewProperty = FKismetCompilerUtilities::CreatePropertyOnScope(NewClass, VarName, VarType, NewClass, CPF_None, Schema, MessageLog);
 	if (NewProperty != nullptr)
 	{
-		// This is necessary to stop async loading and partial reloads from corrupting the compiled data
-		// without marking the owning class for recompilation
-		NewProperty->SetFlags(RF_LoadCompleted);
 		FKismetCompilerUtilities::LinkAddedProperty(NewClass, NewProperty);
 	}
 	else
@@ -1020,6 +1024,14 @@ void FKismetCompilerContext::ValidateVariableNames()
 		{
 			FName OldVarName = VarDesc.VarName;
 			FName NewVarName = OldVarName;
+			
+			if (VarDesc.VarType.PinCategory == UEdGraphSchema_K2::PC_Struct)
+			{
+				if(!IsValid(VarDesc.VarType.PinSubCategoryObject.Get()))
+				{
+					VarDesc.VarType.PinSubCategoryObject = GetFallbackStruct();
+				}
+			}
 
 			FString VarNameStr = OldVarName.ToString();
 			if (ParentBPNameValidator.IsValid() && (ParentBPNameValidator->IsValid(VarNameStr) != EValidatorResult::Ok))
@@ -1031,7 +1043,7 @@ void FKismetCompilerContext::ValidateVariableNames()
 				FFieldVariant ExistingField = FindUFieldOrFProperty(ParentClass, *VarNameStr);
 				if (ExistingField)
 				{
-					UE_LOG(LogK2Compiler, Warning, TEXT("ValidateVariableNames name %s (used in %s) is already taken by %s")
+					UE_LOGF(LogK2Compiler, Warning, "ValidateVariableNames name %ls (used in %ls) is already taken by %ls"
 						, *VarNameStr, *Blueprint->GetPathName(), *ExistingField.GetPathName());
 
 					// If type is equivalent, we'll remove the blueprint variable and use the native variable wherever it's referenced
@@ -2291,6 +2303,11 @@ void FKismetCompilerContext::PrecompileFunction(FKismetFunctionContext& Context,
 
 		Context.Function = NewObject<UFunction>(NewClass, NewFunctionName, RF_Public);
 
+		if( UE::Private::GCanSaveFunctionsForPackage && 
+			!(*UE::Private::GCanSaveFunctionsForPackage)(Blueprint->GetPackage()))
+		{
+			Context.Function->SetFlags(RF_Transient);
+		}
 #if USE_TRANSIENT_SKELETON
 		// Propagate down transient settings from the class
 		if (NewClass->HasAnyFlags(RF_Transient))
@@ -2772,7 +2789,7 @@ void FKismetCompilerContext::CompileFunction(FKismetFunctionContext& Context)
 			}
 			else
 			{
-				UE_LOG(LogK2Compiler, Verbose, TEXT("Skipping implicit cast check for pin '%s' in function '%s'. Owning node '%s' is not in the execution list."),
+				UE_LOGF(LogK2Compiler, Verbose, "Skipping implicit cast check for pin '%ls' in function '%ls'. Owning node '%ls' is not in the execution list.",
 					*It.Key->PinName.ToString(),
 					*Context.Function->GetName(),
 					*It.Key->GetOwningNode()->GetName());
@@ -2781,12 +2798,12 @@ void FKismetCompilerContext::CompileFunction(FKismetFunctionContext& Context)
 
 		if (UnhandledPins.Num() > 0)
 		{
-			UE_LOG(LogK2Compiler, Warning, TEXT("Unhandled implicit casts found during compilation of function '%s'!"),
+			UE_LOGF(LogK2Compiler, Warning, "Unhandled implicit casts found during compilation of function '%ls'!",
 				*Context.Function->GetFullName());
 
 			for (UEdGraphPin* Pin : UnhandledPins)
 			{
-				UE_LOG(LogK2Compiler, Warning, TEXT("\tPin '%s' was not handled by node '%s'!"),
+				UE_LOGF(LogK2Compiler, Warning, "\tPin '%ls' was not handled by node '%ls'!",
 					*Pin->PinName.ToString(),
 					*Pin->GetOwningNode()->GetName());
 			}
@@ -4525,7 +4542,7 @@ void FKismetCompilerContext::ProcessOneFunctionGraph(UEdGraph* SourceGraph, bool
 		FString FunctionGraphName = SourceGraph->GetName() + TEXT("_MERGED");
 
 		ERenameFlags RenameFlags =
-			(REN_NonTransactional | REN_DoNotDirty | REN_DontCreateRedirectors);
+			(REN_NonTransactional | REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 		if (UEdGraph* ExistingGraph = FindObject<UEdGraph>(Blueprint, *FunctionGraphName))
 		{
@@ -4891,10 +4908,10 @@ void FKismetCompilerContext::CompileClassLayout(EInternalCompilerFlags InternalF
 	// Function list creation should process captured variables. Something went wrong if we missed any.
 	if (!ConvertibleDelegates.IsEmpty())
 	{
-		UE_LOG(LogK2Compiler, Warning, TEXT("%d convertible delegates were not processed during class layout compilation. Listing delegates in log below."), ConvertibleDelegates.Num());
+		UE_LOGF(LogK2Compiler, Warning, "%d convertible delegates were not processed during class layout compilation. Listing delegates in log below.", ConvertibleDelegates.Num());
 		for (auto DelegateIt = ConvertibleDelegates.CreateConstIterator(); DelegateIt; ++DelegateIt)
 		{
-			UE_LOG(LogK2Compiler, Display, TEXT("  Node:%s Function:%s Variable:%s"), *GetPathNameSafe(DelegateIt.Key()), *DelegateIt.Value().ProxyFunctionName.ToString(), *DelegateIt.Value().CapturedVariableName.ToString());
+			UE_LOGF(LogK2Compiler, Display, "  Node:%ls Function:%ls Variable:%ls", *GetPathNameSafe(DelegateIt.Key()), *DelegateIt.Value().ProxyFunctionName.ToString(), *DelegateIt.Value().CapturedVariableName.ToString());
 		}
 	}
 
@@ -5158,7 +5175,7 @@ void FKismetCompilerContext::CompileFunctions(EInternalCompilerFlags InternalFla
 				FKismetFunctionContext& Function = FunctionList[i];
 				if (Function.IsValid())
 				{
-					UE_LOG(LogK2Compiler, Log, TEXT("\n\n[function %s]:\n"), *(Function.Function->GetName()));
+					UE_LOGF(LogK2Compiler, Log, "\n\n[function %ls]:\n", *(Function.Function->GetName()));
 					Disasm.DisassembleStructure(Function.Function);
 				}
 			}
@@ -5167,21 +5184,21 @@ void FKismetCompilerContext::CompileFunctions(EInternalCompilerFlags InternalFla
 		static const FBoolConfigValueHelper DisplayLayout(TEXT("Kismet"), TEXT("bDisplaysLayout"), GEngineIni);
 		if (!Blueprint->bIsRegeneratingOnLoad && bIsFullCompile && DisplayLayout && NewClass && !IsRunningCommandlet())
 		{
-			UE_LOG(LogK2Compiler, Log, TEXT("\n\nLAYOUT CLASS %s:"), *GetNameSafe(NewClass));
+			UE_LOGF(LogK2Compiler, Log, "\n\nLAYOUT CLASS %ls:", *GetNameSafe(NewClass));
 
 			for (FProperty* Prop : TFieldRange<FProperty>(NewClass, EFieldIteratorFlags::ExcludeSuper))
 			{
-				UE_LOG(LogK2Compiler, Log, TEXT("%5d:\t%-64s\t%s"), Prop->GetOffset_ForGC(), *GetNameSafe(Prop), *Prop->GetCPPType());
+				UE_LOGF(LogK2Compiler, Log, "%5d:\t%-64ls\t%ls", Prop->GetOffset_ForGC(), *GetNameSafe(Prop), *Prop->GetCPPType());
 			}
 
 			for (UFunction* LocFunction : TFieldRange<UFunction>(NewClass, EFieldIteratorFlags::ExcludeSuper))
 			{
-				UE_LOG(LogK2Compiler, Log, TEXT("\n\nLAYOUT FUNCTION %s:"), *GetNameSafe(LocFunction));
+				UE_LOGF(LogK2Compiler, Log, "\n\nLAYOUT FUNCTION %ls:", *GetNameSafe(LocFunction));
 				for (FProperty* Prop : TFieldRange<FProperty>(LocFunction))
 				{
 					const bool bOutParam = Prop && (0 != (Prop->PropertyFlags & CPF_OutParm));
 					const bool bInParam = Prop && !bOutParam && (0 != (Prop->PropertyFlags & CPF_Parm));
-					UE_LOG(LogK2Compiler, Log, TEXT("%5d:\t%-64s\t%s %s%s")
+					UE_LOGF(LogK2Compiler, Log, "%5d:\t%-64ls\t%ls %ls%ls"
 						, Prop->GetOffset_ForGC(), *GetNameSafe(Prop), *Prop->GetCPPType()
 						, bInParam ? TEXT("Input") : TEXT("")
 						, bOutParam ? TEXT("Output") : TEXT(""));
@@ -5408,10 +5425,6 @@ void FKismetCompilerContext::PostCDOCompiled(const UObject::FPostCDOCompiledCont
 	NewClass->GetDefaultObject(false)->PostCDOCompiled(Context);
 	if (!Context.bIsSkeletonOnly)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		NewClass->GetDefaultObject(false)->PostCDOCompiled();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-		
 		for (const TFunction<void(const UObject::FPostCDOCompiledContext&, UObject*)>& Step : PostCDOCompileSteps)
 		{
 			Step(Context, NewClass->GetDefaultObject(false));
@@ -5431,6 +5444,16 @@ void FKismetCompilerContext::PostCDOCompiled(const UObject::FPostCDOCompiledCont
 void FKismetCompilerContext::AddPostCDOCompiledStep(TFunction<void(const UObject::FPostCDOCompiledContext&, UObject*)>&& StepFunction)
 {
 	PostCDOCompileSteps.Emplace(StepFunction);
+}
+
+void FKismetCompilerContext::SetAutomaticallyRegisterInputEvents(const bool bVal)
+{
+	bAutomaticallyRegisterInputEvents = bVal;
+}
+
+bool FKismetCompilerContext::GetAutomaticallyRegisterInputEvents() const
+{
+	return bAutomaticallyRegisterInputEvents;
 }
 
 void FKismetCompilerContext::Compile()
@@ -5478,7 +5501,6 @@ const UK2Node_FunctionEntry* FKismetCompilerContext::FindLocalEntryPoint(const U
 	return NULL;
 }
 
-#ifndef PVS_STUDIO // Bogus warning using GET_FUNCTION_NAME_CHECKED (see UE-88111)
 void FKismetCompilerContext::SetCanEverTick() const
 {
 	FTickFunction* TickFunction = nullptr;
@@ -5592,11 +5614,10 @@ void FKismetCompilerContext::SetCanEverTick() const
 	{
 		const FCoreTexts& CoreTexts = FCoreTexts::Get();
 
-		UE_LOG(LogK2Compiler, Verbose, TEXT("Overridden flag for class '%s': CanEverTick %s "), *NewClass->GetName(),
+		UE_LOGF(LogK2Compiler, Verbose, "Overridden flag for class '%ls': CanEverTick %ls ", *NewClass->GetName(),
 			TickFunction->bCanEverTick ? *(CoreTexts.True.ToString()) : *(CoreTexts.False.ToString()) );
 	}
 }
-#endif
 
 bool FKismetCompilerContext::UsePersistentUberGraphFrame() const
 {

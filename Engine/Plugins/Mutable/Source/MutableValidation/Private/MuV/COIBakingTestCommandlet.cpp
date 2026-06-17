@@ -30,9 +30,9 @@ bool bWasInstanceUpdateSuccessful = false;
 
 void OnCustomizableObjectCompilationEnd(const FCompileCallbackParams& CompilationParameters)
 {
-	UE_LOG(LogMutable,Display,
-		TEXT("The Customizable Object finished the compilation with state : "
-		"RequestFailed : %hhd , bWarnings : %hhd , bErrors : %hhd , bSkipped : %hhd , bCompiled : %hhd."),
+	UE_LOGF(LogMutable,Display,
+		"The Customizable Object finished the compilation with state : "
+		"RequestFailed : %hhd , bWarnings : %hhd , bErrors : %hhd , bSkipped : %hhd , bCompiled : %hhd.",
 		CompilationParameters.bRequestFailed,
 		CompilationParameters.bWarnings,
 		CompilationParameters.bErrors,
@@ -53,7 +53,7 @@ void OnCustomizableObjectCompilationEnd(const FCompileCallbackParams& Compilatio
 void OnInstanceUpdateEnd(const FUpdateContext& Result)
 {
 	const EUpdateResult InstanceUpdateResult = Result.UpdateResult;
-	UE_LOG(LogMutable,Display,TEXT("Instance finished update with state : %s."), *UEnum::GetValueAsString(InstanceUpdateResult));
+	UE_LOGF(LogMutable,Display, "Instance finished update with state : %ls.", *UEnum::GetValueAsString(InstanceUpdateResult));
 	bWasInstanceUpdateSuccessful = UCustomizableObjectSystem::IsUpdateResultValid(InstanceUpdateResult);
 	
 	// Clear update flag so we can exit the update while loop
@@ -76,7 +76,7 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 		FString CustomizableObjectInstanceAssetPath = "";
 		if (!FParse::Value(*Params, TEXT("CustomizableObjectInstance="), CustomizableObjectInstanceAssetPath))
 		{
-			UE_LOG(LogMutable,Error,TEXT("Failed to parse Customizable Object Instance package name from provided argument : %s"),*Params)
+			UE_LOGF(LogMutable,Error, "Failed to parse Customizable Object Instance package name from provided argument : %ls",*Params)
 			return 1;
 		}
 	
@@ -84,7 +84,7 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 		UObject* FoundObject = UE::Mutable::Private::LoadObject(FSoftObjectPath(CustomizableObjectInstanceAssetPath));
 		if (!FoundObject)
 		{
-			UE_LOG(LogMutable,Error,TEXT("Failed to retrieve UObject from path %s"),*CustomizableObjectInstanceAssetPath);
+			UE_LOGF(LogMutable,Error, "Failed to retrieve UObject from path %ls",*CustomizableObjectInstanceAssetPath);
 			return 1;
 		}
 	
@@ -92,11 +92,11 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 		TargetInstance = Cast<UCustomizableObjectInstance>(FoundObject);
 		if (!TargetInstance)
 		{
-			UE_LOG(LogMutable,Error,TEXT("Failed to cast found UObject to UCustomizableObjectInstance."));
+			UE_LOGF(LogMutable,Error, "Failed to cast found UObject to UCustomizableObjectInstance.");
 			return 1;
 		}
 
-		UE_LOG(LogMutable,Display,TEXT("Successfully loaded %s Customizable Object Instance!"), *TargetInstance->GetName());
+		UE_LOGF(LogMutable,Display, "Successfully loaded %ls Customizable Object Instance!", *TargetInstance->GetName());
 	}
 
 	// Perform a blocking search to ensure all assets used by mutable are reachable using the AssetRegistry
@@ -118,7 +118,7 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 	UCustomizableObject* InstanceCustomizableObject = TargetInstance->GetCustomizableObject();
 	if (!InstanceCustomizableObject)
 	{
-		UE_LOG(LogMutable,Error,TEXT("The instance %s does not have a CO to compile : Exiting commandlet."), *TargetInstance->GetName());
+		UE_LOGF(LogMutable,Error, "The instance %ls does not have a CO to compile : Exiting commandlet.", *TargetInstance->GetName());
 		return 1;
 	}
 	
@@ -134,14 +134,25 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 		// To prevent the warnings related to partial compilation from appearing in CIS
 		constexpr bool bPerformPartialCompilation = false;
 
-		UE_LOG(LogMutable, Display, TEXT("Scheduling Customizable Object compilation."));
+		UE_LOGF(LogMutable, Display, "Scheduling Customizable Object compilation.");
 		ScheduleCOCompilationForBaking(*TargetInstance, CompilationEndDelegate, bPerformPartialCompilation);
+		
+		// Exit the wait process once the compilation finishes
+		while (bIsCustomizableObjectBeingCompiled) 
+		{ 
+			// Tick the engine
+			CommandletHelpers::TickEngine();
 
-		WaitUntilConditionChanges(bIsCustomizableObjectBeingCompiled);
-
+			// Stop if exit was requested
+			if (IsEngineExitRequested())
+			{
+				break;
+			}
+		}
+		
 		if (!bWasCustomizableObjectCompilationSuccessful)
 		{
-			UE_LOG(LogMutable, Error, TEXT("Failed to successfully compile the target COIs CO. Exiting commandlet."));
+			UE_LOGF(LogMutable, Error, "Failed to successfully compile the target COIs CO. Exiting commandlet.");
 			return 1;
 		}
 	}
@@ -159,16 +170,26 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 		InstanceUpdateDelegate.AddStatic(&OnInstanceUpdateEnd);
 		
 		bIsInstanceBeingUpdated = true;
-		UE_LOG(LogMutable, Display, TEXT("Scheduling instance update."));
+		UE_LOGF(LogMutable, Display, "Scheduling instance update.");
 		ScheduleInstanceUpdateForBaking(*TargetInstance, InstanceUpdateDelegate);
-
+		
 		// Now tick the engine so the instance gets updated while running in the commandlet context
-		WaitUntilConditionChanges(bIsInstanceBeingUpdated);
+		while (bIsInstanceBeingUpdated) 
+		{ 
+			// Tick the engine
+			CommandletHelpers::TickEngine();
+
+			// Stop if exit was requested
+			if (IsEngineExitRequested())
+			{
+				break;
+			}
+		}
 		
 		// Check the end status of the instance update
 		if (!bWasInstanceUpdateSuccessful)
 		{
-			UE_LOG(LogMutable, Error, TEXT("Failed to successfully update the target COI. Exiting commandlet."));
+			UE_LOGF(LogMutable, Error, "Failed to successfully update the target COI. Exiting commandlet.");
 			return 1;
 		}
 	}
@@ -191,10 +212,10 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 		// Delete it then but notify the user since this may mean that we have duplicated COIs
 		if (FPaths::DirectoryExists(GlobalBakingDirectory))
 		{
-			UE_LOG(LogMutable,Warning,TEXT("The directory with path  \" %s \" does already exist. This may be produced by an incomplete execution of a previous test. Clearing it out before continuing..."), *GlobalBakingDirectory);
+			UE_LOGF(LogMutable,Warning, "The directory with path  \" %ls \" does already exist. This may be produced by an incomplete execution of a previous test. Clearing it out before continuing...", *GlobalBakingDirectory);
 			if (!IFileManager::Get().DeleteDirectory(*GlobalBakingDirectory,false,true))
 			{
-				UE_LOG(LogMutable,Error,TEXT("Failed to delete the baking directory at path \" %s \"."), *GlobalBakingDirectory);
+				UE_LOGF(LogMutable,Error, "Failed to delete the baking directory at path \" %ls \".", *GlobalBakingDirectory);
 				return 1;
 			}
 		}
@@ -205,7 +226,7 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 		// Create a new directory where to save the bake itself
 		if (IFileManager::Get().MakeDirectory(*GlobalBakingDirectory, true))
 		{
-			UE_LOG(LogMutable,Display,TEXT("Starting Instance Baking operation."));
+			UE_LOGF(LogMutable,Display, "Starting Instance Baking operation.");
 			{
 				FBakingConfiguration Configuration;
 				Configuration.OutputFilesBaseName = FString::Printf(TEXT("%s_Bake"), *TargetInstance->GetName());
@@ -213,7 +234,7 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 				Configuration.bExportAllResourcesOnBake = true;
 				Configuration.bGenerateConstantMaterialInstancesOnBake = true;
 
-				TMap<UPackage*, EPackageSaveResolutionType> SavedPackages;
+				TMap<UPackage*,const FResourceBakingData> SavedPackages;
 				bWasBakingSuccessful = BakeCustomizableObjectInstance(
 					*TargetInstance,
 					Configuration,
@@ -225,13 +246,13 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 				const UEnum* Enum = StaticEnum<EPackageSaveResolutionType>();
 				check(Enum);
 				
-				for (const TPair<UPackage*, EPackageSaveResolutionType>& SavedPackagePair : SavedPackages)
+				for (const TPair<UPackage*,const FResourceBakingData>& SavedPackagePair : SavedPackages)
 				{
 					const UPackage* SavedPackage = SavedPackagePair.Key;
 					if (ensureMsgf(SavedPackage, TEXT("One entry of the \"SavedPackages\" map is a null pointer. All entries are expected to point to non null objects.")))
 					{
-						const FString SaveTypeString = Enum->GetNameByIndex(static_cast<uint8>(SavedPackagePair.Value)).ToString();
-						UE_LOG(LogMutable, Display, TEXT("Stored package \"%s\" with \"%s\" as save resolution type."), *SavedPackage->GetName(), *SaveTypeString)
+						const FString SaveTypeString = Enum->GetNameByIndex(static_cast<uint8>(SavedPackagePair.Value.SaveResolutionType)).ToString();
+						UE_LOGF(LogMutable, Display, "Stored package \"%ls\" with \"%ls\" as save resolution type.", *SavedPackage->GetName(), *SaveTypeString)
 					}
 				}
 			}
@@ -239,25 +260,25 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 			// Delete the target directory where we did save the baked instance
 			if (!IFileManager::Get().DeleteDirectory(*GlobalBakingDirectory,true,true))
 			{
-				UE_LOG(LogMutable,Error,TEXT("Failed to delete the baking directory at path \" %s \"."), *GlobalBakingDirectory);
+				UE_LOGF(LogMutable,Error, "Failed to delete the baking directory at path \" %ls \".", *GlobalBakingDirectory);
 				return 1;
 			}
 		}
 		else
 		{
-			UE_LOG(LogMutable,Error,TEXT("Failed to create baking directory at path \" %s \"."), *GlobalBakingDirectory);
+			UE_LOGF(LogMutable,Error, "Failed to create baking directory at path \" %ls \".", *GlobalBakingDirectory);
 			return 1;
 		}
 	}
 	
 	if (bWasBakingSuccessful)
 	{
-		UE_LOG(LogMutable, Display, TEXT("Instance Baking operation has been completed successfully."));
+		UE_LOGF(LogMutable, Display, "Instance Baking operation has been completed successfully.");
 		return 0;
 	}
 	else
 	{
-		UE_LOG(LogMutable, Display, TEXT("Instance Baking operation has been completed with errors."));
+		UE_LOGF(LogMutable, Display, "Instance Baking operation has been completed with errors.");
 		return 1;
 	}
 }

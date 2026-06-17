@@ -116,7 +116,7 @@ static bool TryAddClusterToPage(FPage& Page, const FCluster& Cluster, const FEnc
 	return false;
 }
 
-void AssignClustersToPages(
+bool AssignClustersToPages(
 	FClusterDAG& ClusterDAG,
 	TArray<FPageRangeKey>& PageRangeLookup,
 	const TArray<FEncodingInfo>& EncodingInfos,
@@ -328,6 +328,13 @@ void AssignClustersToPages(
 			{
 				PageRangeLookup.Append(MakeConstArrayView(&PageRanges[NumExisting], NumToAdd));
 			}
+
+			if (RangeStartIndex > NANITE_PAGE_RANGE_KEY_MAX_INDEX || RangeCount > NANITE_PAGE_RANGE_KEY_MAX_COUNT)
+			{
+				// we have exceeded the addressable space in the page range lookup or the max representable number of
+				// pages/ranges, we must fail to prevent assertion failures
+				return false;
+			}
 			
 			Group.PageRangeKey = FPageRangeKey(RangeStartIndex, RangeCount, /* bMultiRange = */ true, bAnyStreamingPages);
 		}
@@ -352,6 +359,8 @@ void AssignClustersToPages(
 		Part.Bounds = Bounds;
 		Part.MinLODError = MinLODError;
 	}
+
+	return true;
 }
 
 } // namespace Nanite

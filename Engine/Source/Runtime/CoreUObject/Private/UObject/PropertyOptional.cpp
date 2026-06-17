@@ -37,10 +37,10 @@ struct FLegacyFOptionPropertyCustomVersion
 	{}
 };
 static FLegacyFOptionPropertyCustomVersion LegacyFOptionPropertyCustomVersion;
-static const FString InitString = TEXT("__INIT__");
+static const FString InitString = "__INIT__";
 
-FOptionalProperty::FOptionalProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FOptionalProperty::FOptionalProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 
@@ -169,9 +169,9 @@ void FOptionalProperty::LinkInternal(FArchive& Ar)
 	}
 }
 
-bool FOptionalProperty::Identical(const void* A, const void* B, uint32 PortFlags) const
+bool FOptionalProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
-	checkSlow(A && ValueProperty);
+	checkSlow(ValueProperty);
 
 	if (B == nullptr)
 	{
@@ -192,7 +192,7 @@ bool FOptionalProperty::Identical(const void* A, const void* B, uint32 PortFlags
 	return ValueProperty->Identical(GetValuePointerForRead(A), GetValuePointerForRead(B), PortFlags);
 }
 
-void FOptionalProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Data, void const* Defaults) const
+void FOptionalProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Data, void const* Defaults) const
 {
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 	const bool bIsLoading = UnderlyingArchive.IsLoading();
@@ -267,7 +267,7 @@ void FOptionalProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Data
 				const int64 NumLoadedBytes = UnderlyingArchive.Tell() - ValueStartOffset;
 				checkf(
 					ValueTag.Size == NumLoadedBytes,
-					TEXT("Value tagged with ID %s was saved as %i bytes, but loading it as a %s loaded " INT64_FMT " bytes."),
+					TEXT("Value tagged with ID %s was saved as %i bytes, but loading it as a %s loaded %" INT64_FMT " bytes."),
 					*ValueTag.Type.ToString(),
 					ValueTag.Size,
 					*GetValueProperty()->GetClass()->GetFName().ToString(),
@@ -306,7 +306,7 @@ void FOptionalProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Data
 	}
 }
 
-bool FOptionalProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8>* MetaData /*= nullptr*/) const
+bool FOptionalProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData /*= nullptr*/) const
 {
 	bool bSuccess = true;
 	bool bIsLoading = Ar.IsLoading();
@@ -337,7 +337,7 @@ bool FOptionalProperty::SupportsNetSharedSerialization() const
 	return ValueProperty->SupportsNetSharedSerialization();
 }
 
-void FOptionalProperty::ExportText_Internal(FString& ValueStr, const void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
+void FOptionalProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	checkSlow(ValueProperty);
 	void* OptionalValuePointer = PointerToValuePtr(ContainerOrPropertyPtr, PropertyPointerType);
@@ -358,7 +358,7 @@ void FOptionalProperty::ExportText_Internal(FString& ValueStr, const void* Conta
 	ValueStr += TEXT(")");
 }
 
-const TCHAR* FOptionalProperty::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FOptionalProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	checkSlow(ValueProperty);
 	void* Data = PointerToValuePtr(ContainerOrPropertyPtr, PropertyPointerType);
@@ -658,7 +658,7 @@ bool FOptionalProperty::LoadTypeName(UE::FPropertyTypeName Type, const FProperty
 	}
 
 	const UE::FPropertyTypeName ValueType = Type.GetParameter(0);
-	FField* Field = FField::TryConstruct(ValueType.GetName(), this, GetFName(), RF_NoFlags);
+	FField* Field = FField::TryConstruct(ValueType.GetName(), this, GetFName());
 	if (FProperty* Property = CastField<FProperty>(Field); Property && Property->LoadTypeName(ValueType, Tag))
 	{
 		ValueProperty = Property;

@@ -372,8 +372,8 @@ namespace UE::MultiUserClient::Replication
 			FMultiUserReplicationClientPreset* TargetClientPreset = Preset->AddClientIfUnique(ClientInfo, MultiUserStreamID);
 			if (!TargetClientPreset)
 			{
-				UE_LOG(LogConcert, Warning,
-					TEXT("There are multiple clients with display name %s and device name %s in the session. Only the 1st encountered will be saved into the preset. Did you perhaps launch 2 editors on the same machine (if so you can use -CONCERTDISPLAYNAME)?"),
+				UE_LOGF(LogConcert, Warning,
+					"There are multiple clients with display name %ls and device name %ls in the session. Only the 1st encountered will be saved into the preset. Did you perhaps launch 2 editors on the same machine (if so you can use -CONCERTDISPLAYNAME)?",
 					*ClientInfo.DisplayName,
 					*ClientInfo.DeviceName
 					);

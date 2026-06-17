@@ -186,7 +186,7 @@ public:
 
 		if (bReturnVal)
 		{
-			UE_LOG(LogUnitTest, Log, TEXT("Blocking disabled assert: %s"), V);
+			UE_LOGF(LogUnitTest, Log, "Blocking disabled assert: %ls", V);
 		}
 
 		return bReturnVal;
@@ -365,7 +365,7 @@ struct NUTUtil
 	static inline UNetDriver* GetActiveNetDriver(UWorld* InWorld)
 	{
 		UNetDriver* ReturnVal = NULL;
-		FWorldContext* WorldContext = GEngine->GetWorldContextFromWorld(InWorld); //-V595
+		FWorldContext* WorldContext = GEngine->GetWorldContextFromWorld(InWorld);
 
 		if (WorldContext != NULL && WorldContext->PendingNetGame != NULL && WorldContext->PendingNetGame->NetDriver != NULL)
 		{

@@ -226,16 +226,29 @@ uint32 FAndroidPlatformStackWalk::CaptureStackBackTrace(uint64* BackTrace, uint3
 	}
 
 	// zero results
-	FPlatformMemory::Memzero(BackTrace, MaxDepth*sizeof(uint64));
+	FPlatformMemory::Memzero(BackTrace, MaxDepth * sizeof(uint64));
 	
+	auto DefaultUnwindBacktrace = [BackTrace, MaxDepth]()
+	{
+		AndroidStackWalkHelpers::BackTrace = BackTrace;
+		AndroidStackWalkHelpers::MaxDepth = MaxDepth;
+		uint32 Depth = 0;
+		_Unwind_Backtrace(AndroidStackWalkHelpers::BacktraceCallback, &Depth);
+		return Depth;
+	};
+
 #if PLATFORM_ANDROID_ARM
-	if (Context != nullptr)
+	if (Context)
 	{
 		// Android signal handlers always catch signals before user handlers and passes it down to user later
 		// _Unwind_Backtrace does not use signal context and will produce wrong callstack in this case
 		// We use code from libcorkscrew to unwind backtrace using actual signal context
 		// Code taken from https://android.googlesource.com/platform/system/core/+/jb-dev/libcorkscrew/arch-arm/backtrace-arm.c
 		return unwind_backtrace_signal(Context, BackTrace, MaxDepth);
+	}
+	else
+	{
+		return DefaultUnwindBacktrace();
 	}
 #elif HAS_LIBUNWIND
 	if (Context)
@@ -249,13 +262,10 @@ uint32 FAndroidPlatformStackWalk::CaptureStackBackTrace(uint64* BackTrace, uint3
 	{
 		return unw_backtrace((void**)BackTrace, MaxDepth);
 	}
+#else
+	return DefaultUnwindBacktrace();
 #endif 
 
-	AndroidStackWalkHelpers::BackTrace = BackTrace;
-	AndroidStackWalkHelpers::MaxDepth = MaxDepth;
-	uint32 Depth = 0;
-	_Unwind_Backtrace(AndroidStackWalkHelpers::BacktraceCallback, &Depth);
-	return Depth;
 }
 
 uint32 FAndroidPlatformStackWalk::CaptureStackBackTraceViaFramePointerWalking(uint64* BackTrace, uint32 MaxDepth)

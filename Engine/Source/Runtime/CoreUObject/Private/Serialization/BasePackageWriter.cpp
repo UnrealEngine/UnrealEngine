@@ -99,7 +99,7 @@ static void WriteToFile(const FString& Filename, const FCompositeBuffer& Buffer)
 	{
 		ReasonText = TEXT("Unknown failure reason.");
 	}
-	UE_LOG(LogSavePackage, Fatal, TEXT("SavePackage Async write %s failed: %s"), *Filename, *ReasonText);
+	UE_LOGF(LogSavePackage, Fatal, "SavePackage Async write %ls failed: %ls", *Filename, *ReasonText);
 }
 
 void HashAndWrite(const UE::PackageWriter::Private::FWriteFileData& FileData, FMD5& AccumulatedHash,

@@ -9,6 +9,11 @@
 
 #include "DataValidation.generated.h"
 
+namespace UE::DataValidation
+{
+	extern COREUOBJECT_API const FName MessageLogName;
+}
+
 struct FAssetData;
 
 UENUM(BlueprintType)
@@ -59,17 +64,20 @@ public:
 	
 	FDataValidationContext() = default;
 	
-	/** 
+	/**
 	 * Constructor for use by UEditorValidatorSubsystem.
 	 * @param Inusecase allows validators to skip certain validation steps depending on the validation trigger condition
+	 * @param The name of the message log to use for warnings/errors/etc
 	 * @param InAssociatedObjects allows validators to check additional associated objects of the asset being validated e.g. validating external actors
 	 */
 	FDataValidationContext(
-		bool InWasAssetLoadedForValidation,
-		EDataValidationUsecase InUsecase,
-		TConstArrayView<FAssetData> InAssociatedObjects)
+			bool InWasAssetLoadedForValidation,
+			EDataValidationUsecase InUsecase,
+			TConstArrayView<FAssetData> InAssociatedObjects,
+			FName InMessageLogName = UE::DataValidation::MessageLogName)
 		: AssociatedExternalObjects(InAssociatedObjects)
 		, ValidationUsecase(InUsecase)
+		, MessageLogName(InMessageLogName)
 		, bWasAssetLoadedForValidation(InWasAssetLoadedForValidation)
 	{}
 
@@ -114,6 +122,8 @@ public:
 	uint32 GetNumErrors() const { return NumErrors; }
 
 	COREUOBJECT_API void SplitIssues(TArray<FText>& Warnings, TArray<FText>& Errors, TArray<TSharedRef<FTokenizedMessage>>* Messages = nullptr) const;
+
+	FName GetMessageLogName() const { return MessageLogName; }
 	
 private:
 	TArray<FIssue> Issues;
@@ -122,5 +132,6 @@ private:
 	
 	TConstArrayView<FAssetData> AssociatedExternalObjects;
 	EDataValidationUsecase ValidationUsecase = EDataValidationUsecase::None;
+	FName MessageLogName;
 	bool bWasAssetLoadedForValidation = false;
 };

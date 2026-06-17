@@ -48,7 +48,7 @@ class ICollisionAnalyzer
 {
 public:
 	/** Virtual destructor */
-	virtual ~ICollisionAnalyzer() {}
+	virtual ~ICollisionAnalyzer() = default;
 
 	/** */
 	virtual void CaptureQuery(

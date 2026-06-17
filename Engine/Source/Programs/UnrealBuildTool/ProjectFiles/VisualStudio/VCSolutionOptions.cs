@@ -139,6 +139,7 @@ namespace UnrealBuildTool
 			Consolidate = 8,
 		}
 
+#pragma warning disable CA1069 // Enums should not have duplicate values - must match https://learn.microsoft.com/en-us/windows/win32/stg/stgm-constants
 		[Flags]
 		public enum STGM : int
 		{
@@ -161,6 +162,7 @@ namespace UnrealBuildTool
 			NoSnapshot = 0x00200000,
 			DirectSWMR = 0x00400000,
 		}
+#pragma warning restore CA1069
 
 		[ComImport, Guid("0000000c-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 		interface IOleStream
@@ -222,8 +224,12 @@ namespace UnrealBuildTool
 
 		public VCOleContainer(string InputFileName)
 		{
-			IOleStorage? Storage = null;
-			StgOpenStorage(InputFileName, null, STGM.Direct | STGM.Read | STGM.ShareExclusive, IntPtr.Zero, 0, out Storage);
+			int HResult = StgOpenStorage(InputFileName, null, STGM.Direct | STGM.Read | STGM.ShareExclusive, IntPtr.Zero, 0, out IOleStorage? Storage);
+			if (HResult != 0)
+			{
+				throw new COMException("Call to StgOpenStorage failed", HResult);
+			}
+
 			try
 			{
 				IOleEnumSTATSTG? Enumerator = null;
@@ -264,8 +270,12 @@ namespace UnrealBuildTool
 
 		public void Write(string OutputFileName)
 		{
-			IOleStorage? OleStorage = null;
-			StgCreateDocfile(OutputFileName, STGM.Direct | STGM.Create | STGM.Write | STGM.ShareExclusive, 0, out OleStorage);
+			int HResult = StgCreateDocfile(OutputFileName, STGM.Direct | STGM.Create | STGM.Write | STGM.ShareExclusive, 0, out IOleStorage? OleStorage);
+			if (HResult != 0)
+			{
+				throw new COMException("Call to StgCreateDocfile failed", HResult);
+			}
+
 			try
 			{
 				foreach (KeyValuePair<string, byte[]> Section in Sections)
@@ -465,7 +475,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		void ReadEpilogue(BinaryReader Reader)
+		private static void ReadEpilogue(BinaryReader Reader)
 		{
 			long EpilogueEnd = Reader.BaseStream.Position + Reader.ReadInt32();
 			if (Reader.ReadInt32() != 1 || ReadString(Reader) != EpilogueGuid || Reader.ReadInt32() != 0)
@@ -475,7 +485,7 @@ namespace UnrealBuildTool
 			Debug.Assert(Reader.BaseStream.Position == EpilogueEnd);
 		}
 
-		void WriteEpilogue(BinaryWriter Writer)
+		private static void WriteEpilogue(BinaryWriter Writer)
 		{
 			Writer.Write(4 + 4 + GetStringSize(EpilogueGuid) + 4);
 			Writer.Write(1);
@@ -483,7 +493,7 @@ namespace UnrealBuildTool
 			Writer.Write(0);
 		}
 
-		string ReadString(BinaryReader Reader)
+		private static string ReadString(BinaryReader Reader)
 		{
 			// Read the number of bytes
 			int NumBytes = Reader.ReadByte();
@@ -497,7 +507,7 @@ namespace UnrealBuildTool
 			return new string(Reader.ReadChars(NumBytes / 2));
 		}
 
-		void WriteString(BinaryWriter Writer, string Text)
+		private static void WriteString(BinaryWriter Writer, string Text)
 		{
 			// Write the number of bytes in the string, encoded as a sequence of 7-bit values with the top bit set on all but the last
 			int NumBytes = Text.Length * 2;
@@ -512,7 +522,7 @@ namespace UnrealBuildTool
 			Writer.Write(Text.ToCharArray());
 		}
 
-		int GetStringSize(string Text)
+		private static int GetStringSize(string Text)
 		{
 			int Size = 1 + (Text.Length * 2);
 			for (int Length = Text.Length; Length > 127; Length >>= 7)
@@ -526,7 +536,7 @@ namespace UnrealBuildTool
 	[SupportedOSPlatform("windows")]
 	class VCSolutionOptions : VCOleContainer
 	{
-		VCProjectFileFormat Format;
+		readonly VCProjectFileFormat Format;
 
 		public VCSolutionOptions(VCProjectFileFormat Format)
 		{

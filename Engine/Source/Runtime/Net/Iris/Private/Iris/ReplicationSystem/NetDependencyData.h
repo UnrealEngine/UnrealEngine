@@ -8,9 +8,13 @@
 #include "Containers/SparseArray.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 
-namespace UE::Net::Private
+namespace UE::Net
 {
 	typedef uint32 FInternalNetRefIndex;
+}
+
+namespace UE::Net::Private
+{
 	typedef int8 FLifeTimeConditionStorage;
 }
 
@@ -22,6 +26,7 @@ struct FChildSubObjectsInfo
 	const FInternalNetRefIndex* ChildSubObjects = nullptr;
 	const FLifeTimeConditionStorage* SubObjectLifeTimeConditions = nullptr;
 	uint32 NumSubObjects = 0U;
+	bool bReplicateChildSubObjectsAfterParent = true;
 };
 
 struct FDependentObjectInfo
@@ -35,9 +40,10 @@ class FNetDependencyData
 public:
 	FNetDependencyData();
 
-	typedef TArray<FInternalNetRefIndex, TInlineAllocator<8>> FInternalNetRefIndexArray;
+	typedef TArray<FInternalNetRefIndex, TInlineAllocator<8>> FInternalNetIndexArray;
 	typedef TArray<FLifeTimeConditionStorage, TInlineAllocator<8>> FSubObjectConditionalsArray;
 	typedef TArray<FDependentObjectInfo, TInlineAllocator<8>> FDependentObjectInfoArray;
+	typedef TArray<FInternalNetRefIndex, TInlineAllocator<8>> FCreationDependentInfoArray;
 	typedef TArray<FInternalNetRefIndex, TInlineAllocator<2>> FCreationDependencyInfoArray;
 
 	enum EArrayType
@@ -50,7 +56,7 @@ public:
 	};
 
 	template<EArrayType TypeIndex>
-	FInternalNetRefIndexArray& GetOrCreateInternalIndexArray(FInternalNetRefIndex InternalIndex)
+	FInternalNetIndexArray& GetOrCreateInternalIndexArray(FInternalNetRefIndex InternalIndex)
 	{
 		static_assert(TypeIndex != EArrayType::Count, "Invalid array type index");
 		return GetOrCreateInternalIndexArray(InternalIndex, TypeIndex);
@@ -81,9 +87,9 @@ public:
 
 	FSubObjectConditionalsArray& GetOrCreateSubObjectConditionalsArray(FInternalNetRefIndex InternalIndex);
 
-	FInternalNetRefIndexArray& GetOrCreateInternalChildSubObjectsArray(FInternalNetRefIndex InternalIndex, FSubObjectConditionalsArray*& OutSubObjectConditionals);
+	FInternalNetIndexArray& GetOrCreateInternalChildSubObjectsArray(FInternalNetRefIndex InternalIndex, FSubObjectConditionalsArray*& OutSubObjectConditionals);
 
-	bool GetInternalChildSubObjectAndConditionalArrays(FInternalNetRefIndex InternalIndex, FInternalNetRefIndexArray*& OutChildSubObjectsArray, FSubObjectConditionalsArray*& OutSubObjectConditionals)
+	bool GetInternalChildSubObjectAndConditionalArrays(FInternalNetRefIndex InternalIndex, FInternalNetIndexArray*& OutChildSubObjectsArray, FSubObjectConditionalsArray*& OutSubObjectConditionals)
 	{
 		const FDependencyInfo* Entry = DependencyInfos.Find(InternalIndex);
 		const uint32 ArrayIndex = Entry ? Entry->ArrayIndices[ChildSubObjects] : FDependencyInfo::InvalidCacheIndex;
@@ -113,6 +119,26 @@ public:
 		return true;
 	}
 
+	FCreationDependentInfoArray& GetOrCreateCreationDependentInfoArray(FInternalNetRefIndex ParentIndex);
+
+	void FreeCreationDependentInfoArray(FInternalNetRefIndex ParentIndex);
+
+	FCreationDependentInfoArray* GetCreationDependentInfoArray(FInternalNetRefIndex ParentIndex)
+	{
+		const FDependencyInfo* Entry = DependencyInfos.Find(ParentIndex);
+		const uint32 ArrayIndex = Entry ? Entry->CreationDependentArrayIndex : FDependencyInfo::InvalidCacheIndex;
+		if (ArrayIndex != FDependencyInfo::InvalidCacheIndex)
+		{
+			return &CreationDependentInfosStorage[ArrayIndex];
+		}
+		return nullptr;
+	}
+
+	const FCreationDependentInfoArray* GetCreationDependentInfoArray(FInternalNetRefIndex ParentIndex) const
+	{
+		return const_cast<FNetDependencyData*>(this)->GetCreationDependentInfoArray(ParentIndex);
+	}
+
 	/** Create or return the creation dependency list of an object */
 	FCreationDependencyInfoArray& GetOrCreateCreationDependencyInfoArray(FInternalNetRefIndex ChildIndex);
 	
@@ -132,17 +158,11 @@ public:
 
 	const FCreationDependencyInfoArray* GetCreationDependencyInfoArray(FInternalNetRefIndex ChildIndex) const
 	{
-		const FDependencyInfo* Entry = DependencyInfos.Find(ChildIndex);
-		const uint32 ArrayIndex = Entry ? Entry->CreationDependencyArrayIndex : FDependencyInfo::InvalidCacheIndex;
-		if (ArrayIndex != FDependencyInfo::InvalidCacheIndex)
-		{
-			return &CreationDependencyInfosStorage[ArrayIndex];
-		}
-		return nullptr;
+		return const_cast<FNetDependencyData*>(this)->GetCreationDependencyInfoArray(ChildIndex);
 	}
 
 	template<EArrayType TypeIndex>
-	FInternalNetRefIndexArray* GetInternalIndexArray(FInternalNetRefIndex InternalIndex)
+	FInternalNetIndexArray* GetInternalIndexArray(FInternalNetRefIndex InternalIndex)
 	{
 		static_assert(TypeIndex != EArrayType::Count, "Invalid array type index");
 		const FDependencyInfo* Entry = DependencyInfos.Find(InternalIndex);
@@ -178,18 +198,19 @@ private:
 		uint32 ArrayIndices[EArrayType::Count] = { InvalidCacheIndex, InvalidCacheIndex, InvalidCacheIndex, InvalidCacheIndex };
 		uint32 SubObjectConditionalArrayIndex = InvalidCacheIndex;
 		uint32 DependentObjectsInfoArrayIndex = InvalidCacheIndex;
+		uint32 CreationDependentArrayIndex = InvalidCacheIndex;
 		uint32 CreationDependencyArrayIndex = InvalidCacheIndex;
 	};
 
 private:
-	FInternalNetRefIndexArray& GetOrCreateInternalIndexArray(FInternalNetRefIndex InternalIndex, EArrayType Type);
+	FInternalNetIndexArray& GetOrCreateInternalIndexArray(FInternalNetRefIndex InternalIndex, EArrayType Type);
 	FDependencyInfo& GetOrCreateCacheEntry(FInternalNetRefIndex InternalIndex);
 	
 	// Map to track the replicated objects with subObjects or dependencies
 	TMap<FInternalNetRefIndex, FDependencyInfo> DependencyInfos;
 
 	// Storage for DependentObjects and SubObjects
-	TSparseArray<FInternalNetRefIndexArray> DependentObjectsStorage;
+	TSparseArray<FInternalNetIndexArray> DependentObjectsStorage;
 
 	// Storage for SubObject conditionals
 	TSparseArray<FSubObjectConditionalsArray> SubObjectConditionalsStorage;
@@ -197,9 +218,12 @@ private:
 	// Storage for DependentObjects traits and info (bound on the Parent)
 	TSparseArray<FDependentObjectInfoArray> DependentObjectInfosStorage;
 
+	// Storage for creation dependent infos (bound on the Parent)
+	TSparseArray<FCreationDependentInfoArray> CreationDependentInfosStorage;
+
 	// Storage for creation dependency infos (bound on the Child)
 	TSparseArray<FCreationDependencyInfoArray> CreationDependencyInfosStorage;
 
 };
 
-}
+} // end namespace UE::Net::Private

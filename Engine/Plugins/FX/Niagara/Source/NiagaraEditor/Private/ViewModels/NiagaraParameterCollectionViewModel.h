@@ -23,7 +23,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnParameterValueChanged, TConstArrayView<FName>);
 
 public:
-	virtual ~INiagaraParameterCollectionViewModel() { }
+	virtual ~INiagaraParameterCollectionViewModel() = default;
 
 	/** Gets the display name for the parameter collection. */
 	virtual FText GetDisplayName() const = 0;
@@ -95,7 +95,7 @@ class FNiagaraParameterCollectionViewModel : public INiagaraParameterCollectionV
 public:
 	FNiagaraParameterCollectionViewModel(ENiagaraParameterEditMode InParameterEditMode);
 
-	virtual ~FNiagaraParameterCollectionViewModel() { }
+	virtual ~FNiagaraParameterCollectionViewModel() = default;
 
 	//~ INiagaraParameterCollectionViewModel interface.
 	virtual bool GetIsExpanded() const override;

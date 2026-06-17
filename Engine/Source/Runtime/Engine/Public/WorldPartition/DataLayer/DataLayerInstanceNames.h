@@ -2,8 +2,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Algo/Unique.h"
 
 #include "DataLayerInstanceNames.generated.h"
+
+namespace WorldPartitionTests
+{
+	class FDataLayerInstanceNamesTest;
+}
 
 USTRUCT()
 struct FDataLayerInstanceNames
@@ -36,6 +42,35 @@ struct FDataLayerInstanceNames
 		check(!bIsFirstDataLayerExternal || !DataLayers.IsEmpty());
 		return bIsFirstDataLayerExternal ? DataLayers[0] : NAME_None;
 	}
+
+#if WITH_EDITOR
+	void Append(const FDataLayerInstanceNames& Other)
+	{
+		check(!HasExternalDataLayer() || !Other.HasExternalDataLayer() || (GetExternalDataLayer() == Other.GetExternalDataLayer()));
+
+		if (!Other.HasExternalDataLayer())
+		{
+			DataLayers.Append(Other.GetNonExternalDataLayers());
+		}
+		else
+		{
+			TArrayView<const FName> ThisNonDataLayersView(GetNonExternalDataLayers());
+			TArray<FName> ThisNonDataLayers(ThisNonDataLayersView.GetData(), ThisNonDataLayersView.Num());
+			DataLayers = Other.ToArray();
+			bIsFirstDataLayerExternal = Other.bIsFirstDataLayerExternal;
+			DataLayers.Append(ThisNonDataLayers);
+		}
+
+		if (bIsForcedEmptyNonExternalDataLayers)
+		{
+			ForceEmptyNonExternalDataLayers();
+		}
+
+		// Remove potential duplicates from sorted non-external data layers
+		GetNonExternalDataLayers().Sort(FNameFastLess());
+		DataLayers.SetNum(Algo::Unique(DataLayers));
+	}
+#endif
 
 	/**
 	* DO NOT USE DIRECTLY
@@ -112,4 +147,5 @@ private:
 	TArray<FName> DataLayers;
 
 	friend class FStreamingGenerationActorDescView;
+	friend class WorldPartitionTests::FDataLayerInstanceNamesTest;
 };

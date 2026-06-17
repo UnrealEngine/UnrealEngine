@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SHomeScreen.h"
 
 #include "DesktopPlatformModule.h"
 #include "Dialogs/SOutputLogDialog.h"
 #include "Editor.h"
+#include "EngineAnalytics.h"
+#include "Features/IModularFeatures.h"
 #include "Frame/MainFrameActions.h"
 #include "Frame/RootWindowLocation.h"
 #include "GameProjectGenerationModule.h"
@@ -14,6 +16,7 @@
 #include "HomeScreenWeb.h"
 #include "HttpModule.h"
 #include "HttpRetrySystem.h"
+#include "IWebBrowserSingleton.h"
 #include "IWebBrowserWindow.h"
 #include "MainFrameModule.h"
 #include "ProjectDescriptor.h"
@@ -24,7 +27,9 @@
 #include "TimerManager.h"
 #include "ToolMenus.h"
 #include "UnrealEdGlobals.h"
+#include "WebBrowserModule.h"
 #include "Internationalization/Culture.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
@@ -40,61 +45,15 @@
 
 #define LOCTEXT_NAMESPACE "SHomeScreen"
 
-SHomeScreen::SHomeScreen()
-{
-	if (!HttpRetryManager.IsValid())
-	{
-		HttpRetryManager = MakeShared<FHttpRetrySystem::FManager>(
-			FHttpRetrySystem::FRetryLimitCountSetting(3),
-			FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting(3));
-	}
-
-	if (GEditor && GEditor->IsTimerManagerValid())
-	{
-		constexpr float TimerManagerCallRate = 5.f;
-		constexpr bool bLoop = true;
-
-		GEditor->GetTimerManager()->SetTimer(
-			CheckInternetConnectionTimerHandle,
-			FTimerDelegate::CreateLambda([this] ()
-				{
-					if (bIsRequestFinished)
-					{
-						if (bIsConnected || bForceRetry)
-						{
-							bForceRetry = false;
-							TimerManagerCountOnceDisconnected = 0;
-							CheckInternetConnection();
-						}
-						else
-						{
-							// When disconnected retry connection less times than when you are connected
-							TimerManagerCountOnceDisconnected += 1;
-							bForceRetry = TimerManagerCountOnceDisconnected == MaxTimerManagerCountOnceDisconnectedBeforeRetry;
-						}
-					}
-				}),
-				TimerManagerCallRate,
-				bLoop);
-	}
-}
-
 SHomeScreen::~SHomeScreen()
 {
-	if (UHomeScreenSettings* HomeScreenSettings = GetMutableDefault<UHomeScreenSettings>())
-	{
-		HomeScreenSettings->OnLoadAtStartupChanged().RemoveAll(this);
-	}
-
-	if (GEditor && GEditor->IsTimerManagerValid())
-	{
-		GEditor->GetTimerManager()->ClearTimer(CheckInternetConnectionTimerHandle);
-	}
+	StopInternetConnectionTickCheck();
 
 	if (WebObject.IsValid())
 	{
 		WebObject->OnNavigationChanged().RemoveAll(this);
 		WebObject->OnTutorialProjectRequested().RemoveAll(this);
+		WebObject->OnOpenLink().RemoveAll(this);
 	}
 
 	if (HttpRetryRequest.IsValid())
@@ -103,29 +62,44 @@ SHomeScreen::~SHomeScreen()
 		HttpRetryRequest.Reset();
 	}
 
+	FGlobalTabmanager::Get()->OnTabForegrounded_Unsubscribe(OnTabForegroundedHandle);
+
 	HttpRetryManager.Reset();
+
+	// Register a Destroyed event for the analytics
+	RegisterOnDestructedAnalyticEvent();
 }
 
-void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrowser> InWebBrowser, const TWeakObjectPtr<UHomeScreenWeb> InWebObject)
+void SHomeScreen::Construct(const FArguments& InArgs)
 {
-	WebBrowser = InWebBrowser;
-	WebObject = InWebObject;
+	SectionLinks = InArgs._SectionLinks;
+	OnGetStartupSettingDelegate = InArgs._OnGetStartupSetting;
+
+	HttpRetryManager = MakeShared<FHttpRetrySystem::FManager>(
+		FHttpRetrySystem::FRetryLimitCountSetting(3),
+		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting(3));
+
+	OnTabForegroundedHandle = FGlobalTabmanager::Get()->OnTabForegrounded_Subscribe(FOnActiveTabChanged::FDelegate::CreateSP(this, &SHomeScreen::OnTabForegrounded));
+
+	// Automatically start the internet connection check as if the HomeScreen is not a tab it won't ever start
+	StartInternetConnectionTickCheck();
 
 	AutoLoadProjectComboBoxSelection = EAutoLoadProject::HomeScreen;
-	if (UHomeScreenSettings* HomeScreenSettings = GetMutableDefault<UHomeScreenSettings>())
+	if (OnGetStartupSettingDelegate.IsBound())
 	{
-		HomeScreenSettings->OnLoadAtStartupChanged().AddSP(this, &SHomeScreen::OnLoadAtStartupSettingChanged);
-		AutoLoadProjectComboBoxSelection = HomeScreenSettings->LoadAtStartup;
+		FHomeScreenLoadAtStartupSetting& LoadAtStartupSetting = OnGetStartupSettingDelegate.Execute();
+		LoadAtStartupSetting.OnLoadAtStartupChanged().AddSP(this, &SHomeScreen::OnLoadAtStartupSettingChanged);
+		AutoLoadProjectComboBoxSelection = LoadAtStartupSetting.GetOnLoadAtStartup() ? EAutoLoadProject::LastProject : EAutoLoadProject::HomeScreen;
 	}
 
-	if (WebObject.IsValid())
-	{
-		WebObject->OnNavigationChanged().AddSP(this, &SHomeScreen::OnNavigateToSection);
-		WebObject->OnTutorialProjectRequested().AddSP(this, &SHomeScreen::OnOpenGettingStartedProject);
-	}
+	bHasProjectsOnMachine = InArgs._AlwaysShowRecentList || HasAlreadyLatestEngineProject();
+	MainHomeSelection = bHasProjectsOnMachine ? EMainSectionMenu::Home : EMainSectionMenu::GettingStarted;
 
-	bHasLatestEngineProjects = HasAlreadyLatestEngineProject();
-	MainHomeSelection = bHasLatestEngineProjects ? EMainSectionMenu::Home : EMainSectionMenu::GettingStarted;
+	// If the default home section is not found set it to none, so that at least the recent projects are shown
+	if (!SectionLinks.Contains(MainHomeSelection))
+	{
+		MainHomeSelection = EMainSectionMenu::None;
+	}
 
 	// Fixed Button Size
 	constexpr float SectionButtonCheckBoxHeight = 28.f;
@@ -135,18 +109,6 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 	CreateMainSectionCheckBox(NewsCheckBox, EMainSectionMenu::News, LOCTEXT("ProjectHomeNews", "News"), FAppStyle::GetBrush("HomeScreen.News"));
 	CreateMainSectionCheckBox(GettingStartedCheckBox, EMainSectionMenu::GettingStarted, LOCTEXT("ProjectHomeGettingStarted", "Getting Started"), FAppStyle::GetBrush("HomeScreen.Rocket"));
 	CreateMainSectionCheckBox(SampleProjectsCheckBox, EMainSectionMenu::SampleProjects, LOCTEXT("ProjectHomeSampleProjects", "Sample Projects"), FAppStyle::GetBrush("HomeScreen.Archive"));
-
-	// Documentation and Community Buttons
-	CreateResourceButtons(ForumsButton, TEXT("https://forums.unrealengine.com/categories?tag=unreal-engine"),
-		LOCTEXT("ProjectHomeForumsButton", "Forums"), FAppStyle::GetBrush("HomeScreen.Forum"));
-	CreateResourceButtons(DocumentationButton, TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-5-6-documentation"),
-		LOCTEXT("ProjectHomeDocumentation", "Documentation"), FAppStyle::GetBrush("HomeScreen.Documentation"));
-	CreateResourceButtons(TutorialsButton, TEXT("https://dev.epicgames.com/community/unreal-engine/learning"),
-		LOCTEXT("ProjectHomeTutorialsButton", "Tutorials"), FAppStyle::GetBrush("HomeScreen.Tutorial"));
-	CreateResourceButtons(RoadmapButton, TEXT("https://portal.productboard.com/epicgames/1-unreal-engine-public-roadmap/tabs/127-unreal-engine-5-7"),
-		LOCTEXT("ProjectHomeRoadmapButton", "Roadmap"), FAppStyle::GetBrush("HomeScreen.Roadmap"));
-	CreateResourceButtons(ReleaseNotesButton, TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-5-6-release-notes"),
-		LOCTEXT("ProjectHomeReleaseNotesButton", "Release Notes"), FAppStyle::GetBrush("HomeScreen.ReleaseNotes"));
 
 	// Social Media Buttons
 	TSharedPtr<SButton> FacebookButton;
@@ -161,11 +123,8 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 	CreateSocialMediaButtons(TwitchButton, TEXT("https://www.twitch.tv/unrealengine"), FAppStyle::GetBrush("SocialMedia.Twitch"));
 	CreateSocialMediaButtons(InstagramButton, TEXT("https://www.instagram.com/unrealengine/"), FAppStyle::GetBrush("SocialMedia.Instagram"));
 
-	// Project Browser
-	ProjectBrowser = FGameProjectGenerationModule::Get().CreateProjectBrowser(false, false);
-
-	// Check for internet connection on startup
-	CheckInternetConnection();
+	// WebBrowser (delay-loaded)
+	SAssignNew(WebBrowserContainer, SBox);
 
 	ChildSlot
 	[
@@ -193,7 +152,7 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 					.Padding(0.f, 32.f)
 					[
 						SNew(SImage)
-						.Image(FAppStyle::GetBrush("HomeScreen.UnrealLogo"))
+						.Image(InArgs._UnrealLogoBrush)
 					]
 
 					// Create and MyFolder Buttons
@@ -321,47 +280,7 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 					.AutoHeight()
 					.Padding(16.f, 0.f)
 					[
-						SNew(SVerticalBox)
-
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.MinHeight(SectionButtonCheckBoxHeight)
-						.MaxHeight(SectionButtonCheckBoxHeight)
-						[
-							ForumsButton.ToSharedRef()
-						]
-
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.MinHeight(SectionButtonCheckBoxHeight)
-						.MaxHeight(SectionButtonCheckBoxHeight)
-						[
-							DocumentationButton.ToSharedRef()
-						]
-
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.MinHeight(SectionButtonCheckBoxHeight)
-						.MaxHeight(SectionButtonCheckBoxHeight)
-						[
-							TutorialsButton.ToSharedRef()
-						]
-
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.MinHeight(SectionButtonCheckBoxHeight)
-						.MaxHeight(SectionButtonCheckBoxHeight)
-						[
-							RoadmapButton.ToSharedRef()
-						]
-
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.MinHeight(SectionButtonCheckBoxHeight)
-						.MaxHeight(SectionButtonCheckBoxHeight)
-						[
-							ReleaseNotesButton.ToSharedRef()
-						]
+						SAssignNew(ResourceAndCommunityVerticalBox, SVerticalBox)
 					]
 
 					// Load on Startup Section
@@ -447,6 +366,7 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 						.HAlign(HAlign_Left)
 						[
 							SNew(STextBlock)
+							.Visibility(OnGetStartupSettingDelegate.IsBound() ? EVisibility::Visible : EVisibility::Collapsed)
 							.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
 							.Text(LOCTEXT("ProjectHomeLoad", "Load on Startup"))
 						]
@@ -456,6 +376,7 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 						.Padding(16.f, 8.f, 16.f, 36.f)
 						[
 							SAssignNew(AutoLoadProjectComboBox, SComboButton)
+							.Visibility(OnGetStartupSettingDelegate.IsBound() ? EVisibility::Visible : EVisibility::Collapsed)
 							.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("HomeScreen.ComboButton"))
 							.MenuPlacement(EMenuPlacement::MenuPlacement_CenteredAboveAnchor)
 							.HasDownArrow(true)
@@ -533,7 +454,8 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 				SNew(SWidgetSwitcher)
 				.WidgetIndex_Lambda([this] ()
 				{
-					return MainHomeSelection == EMainSectionMenu::Home && bHasLatestEngineProjects ? /** Show Recent Projects */ 0 : /** Show just the WebPage */ 1;
+					// If the main home selection is none or if you are in the Home section and projects were found in your machine show the RecentProjects
+					return MainHomeSelection == EMainSectionMenu::None || (MainHomeSelection == EMainSectionMenu::Home && bHasProjectsOnMachine) ? /** Show Recent Projects */ 0 : /** Show just the WebPage */ 1;
 				})
 
 				+ SWidgetSwitcher::Slot()
@@ -557,7 +479,7 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 						[
 							SNew(SVerticalBox)
 							+ SVerticalBox::Slot()
-							.Padding(0.f, 64.f, 0.f, 16.f)
+							.Padding(0.f, 64.f, 0.f, 48.f)
 							[
 								SNew(SHorizontalBox)
 							
@@ -571,19 +493,25 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 									.Font(FAppStyle::GetFontStyle("HomeScreen.Font.RecentProject"))
 									.ColorAndOpacity(FStyleColors::White)
 								]
-							
+
+								+ SHorizontalBox::Slot()
+								[
+									SNew(SSpacer)
+								]
+
 								+ SHorizontalBox::Slot()
 								.AutoWidth()
 								.VAlign(VAlign_Center)
+								.HAlign(HAlign_Right)
 								[
 									SNew(SButton)
 									.ButtonStyle(FAppStyle::Get(), "HomeScreen.SeeAllProjectsButton")
 									.OnClicked(this, &SHomeScreen::OnCreateProjectDialog, /** bInAllowProjectOpening */true, /** bInAllowProjectCreation */false)
-									.ContentPadding(FMargin(18, 10))
+									.ContentPadding(FMargin(16, 8))
 									[
 										SNew(STextBlock)
-										.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
-										.Text(LOCTEXT("SeeAllProjects", "See All Projects"))
+										.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultBoldSize"))
+										.Text(LOCTEXT("SeeAllProjects", "See all projects"))
 									]
 								]
 							]
@@ -596,17 +524,7 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 								.BorderImage(FAppStyle::GetBrush("HomeScreen.RecentProjects.Background"))
 								.Padding(24.f)
 								[
-									SNew(SVerticalBox)
-
-									+ SVerticalBox::Slot()
-									[
-										SNew(SBox)
-										.HeightOverride(172.f)
-										.Padding(0.f)
-										[
-											ProjectBrowser.ToSharedRef()
-										]
-									]
+									InArgs._RecentProjectList
 								]
 							]
 						]
@@ -621,50 +539,108 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 					+ SVerticalBox::Slot()
 					.FillHeight(1.f)
 					[
-						WebBrowser.ToSharedRef()
+						WebBrowserContainer.ToSharedRef()
 					]
 				]
 
 				+ SWidgetSwitcher::Slot()
 				[
-					WebBrowser.ToSharedRef()
+					WebBrowserContainer.ToSharedRef()
 				]
 			]
 		]
 	];
 
-	OnMainHomeSectionChanged(ECheckBoxState::Checked, MainHomeSelection);
+	for (const FHomeScreenResourceCommunityEntry& ResourceCommunityEntries : InArgs._ResourceCommunityEntries)
+	{
+		TSharedPtr<SButton> OutButton;
+		CreateResourceButtons(OutButton, ResourceCommunityEntries.Link, ResourceCommunityEntries.DisplayName, FAppStyle::GetBrush(ResourceCommunityEntries.IconBrushName));
+		ResourceAndCommunityVerticalBox->AddSlot()
+			.AutoHeight()
+			.MinHeight(SectionButtonCheckBoxHeight)
+			.MaxHeight(SectionButtonCheckBoxHeight)
+			[
+				OutButton.ToSharedRef()
+			];
+	}
+}
+
+void SHomeScreen::Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	CreateWebBrowserWidgetIfNeeded();
+
+	SCompoundWidget::Tick(InAllottedGeometry, InCurrentTime, InDeltaTime);
+}
+
+void SHomeScreen::OnTabForegrounded(TSharedPtr<SDockTab> NewForegroundTab, TSharedPtr<SDockTab> BackgroundTab)
+{
+	// Stop the internet connection check if the foreground tab is not valid and return early
+	if (!NewForegroundTab.IsValid())
+	{
+		StopInternetConnectionTickCheck();
+		return;
+	}
+
+	// If the foreground tab contain this widget start its internet connection timer
+	// If it goes to the background then stop the internet connection
+	if (NewForegroundTab->GetContent() == AsShared())
+	{
+		StartInternetConnectionTickCheck();
+	}
+	else
+	{
+		StopInternetConnectionTickCheck();
+	}
 }
 
 FReply SHomeScreen::OnCreateProjectDialog(bool bInAllowProjectOpening, bool bInAllowProjectCreation)
 {
-	if (GUnrealEd->WarnIfLightingBuildIsCurrentlyRunning())
-	{
-		return FReply::Handled();
-	}
+	FHomeScreenInteractionAnalyticsParam AnalyticsParam;
 
-	TSharedRef<SWindow> NewProjectWindow =
-		FMainFrameActionCallbacks::CreateProjectBrowserWindow(bInAllowProjectOpening, bInAllowProjectCreation);
+	AnalyticsParam.HomeScreenElement = bInAllowProjectCreation ? 
+		EHomeScreenElement::CreateNewProjectButton 
+		: EHomeScreenElement::OpenProjectButton;
 
-	NewProjectWindow->SetContent(FGameProjectGenerationModule::Get().CreateGameProjectDialog(bInAllowProjectOpening, bInAllowProjectCreation));
+	AnalyticsParam.InteractionType = EHomeScreenInteractionType::Click;
+	AnalyticsParam.LoadAtStartup = AutoLoadProjectComboBoxSelection;
+	AnalyticsParam.ActiveSection = MainHomeSelection;
+	AnalyticsParam.bHasProjectsOnMachine = bHasProjectsOnMachine;
 
-	IMainFrameModule& MainFrameModule = FModuleManager::GetModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
-	if (MainFrameModule.GetParentWindow().IsValid())
-	{
-		FSlateApplication::Get().AddWindowAsNativeChild(NewProjectWindow, MainFrameModule.GetParentWindow().ToSharedRef());
-	}
-	else
-	{
-		FSlateApplication::Get().AddWindow(NewProjectWindow);
-	}
+	FHomeScreenInteractionAnalyticsUtils::RegisterInteractionUserAnalytics(AnalyticsParam);
+
+	IMainFrameModule::Get().ShowProjectBrowser(bInAllowProjectOpening, bInAllowProjectCreation);
 
 	return FReply::Handled();
 }
 
-FReply SHomeScreen::OnSocialMediaClicked(FString InURL)
+FReply SHomeScreen::OnLinkClicked(TAttribute<FString> InURL, const EHomeScreenElement InElement) const
 {
+	const FString URL = InURL.Get();
+	if (!URL.IsEmpty())
+	{
+		return OnLinkClicked(URL, InElement);
+	}
+	return FReply::Handled();
+}
+
+FReply SHomeScreen::OnLinkClicked(FString InURL, const EHomeScreenElement InElement) const
+{
+	FHomeScreenInteractionAnalyticsParam AnalyticsParam;
+	AnalyticsParam.HomeScreenElement = InElement;
+	AnalyticsParam.InteractionType = EHomeScreenInteractionType::Click;
+	AnalyticsParam.LoadAtStartup = AutoLoadProjectComboBoxSelection;
+	AnalyticsParam.ActiveSection = MainHomeSelection;
+	AnalyticsParam.bHasProjectsOnMachine = bHasProjectsOnMachine;
+	AnalyticsParam.DestinationURL = InURL;
+	FHomeScreenInteractionAnalyticsUtils::RegisterInteractionUserAnalytics(AnalyticsParam);
+
 	FPlatformProcess::LaunchURL(*InURL, nullptr, nullptr);
 	return FReply::Handled();
+}
+
+void SHomeScreen::OnWebLinkClicked(FString InURL) const
+{
+	OnLinkClicked(InURL, EHomeScreenElement::WebLinkButton);
 }
 
 ECheckBoxState SHomeScreen::IsMainHomeSectionChecked(EMainSectionMenu InMainHomeSelection) const
@@ -672,43 +648,58 @@ ECheckBoxState SHomeScreen::IsMainHomeSectionChecked(EMainSectionMenu InMainHome
 	return MainHomeSelection == InMainHomeSelection ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
-void SHomeScreen::OnMainHomeSectionChanged(ECheckBoxState InCheckBoxState, EMainSectionMenu InMainHomeSelection)
+void SHomeScreen::OnMainHomeSectionChanged(ECheckBoxState InCheckBoxState, EMainSectionMenu InMainHomeSelection, bool bSkipAnalytics)
 {
-	FString URL = TEXT("");
-	const FString BaseURL = TEXT("https://editor.unrealengine.com");
+	// If this HomeScreen version do not have a link for the requested section menu do not process it
+	if (!SectionLinks.Contains(InMainHomeSelection))
+	{
+		return;
+	}
+
+	MainHomeSelection = InMainHomeSelection;
+
+	if (!bSkipAnalytics)
+	{
+		FHomeScreenInteractionAnalyticsParam AnalyticsParam;
+		AnalyticsParam.HomeScreenElement = EHomeScreenElement::SectionButton;
+		AnalyticsParam.InteractionType = EHomeScreenInteractionType::Click;
+		AnalyticsParam.LoadAtStartup = AutoLoadProjectComboBoxSelection;
+		AnalyticsParam.ActiveSection = MainHomeSelection;
+		AnalyticsParam.bHasProjectsOnMachine = bHasProjectsOnMachine;
+		FHomeScreenInteractionAnalyticsUtils::RegisterInteractionUserAnalytics(AnalyticsParam);
+	}
+
+	const FHomeScreenSectionLink& CurrentRequestedLink = SectionLinks[InMainHomeSelection];
+	const FString BaseURL = CurrentRequestedLink.BeforeLocaleURL;
+
 	// Use the Editor Language for the WebPage language.
 	const FString FullLocale = FInternationalization::Get().GetCurrentLanguage()->GetName();
-	switch (InMainHomeSelection)
+	FString EndURL = CurrentRequestedLink.AfterLocaleURL;
+
+	if (!bHasProjectsOnMachine && !CurrentRequestedLink.AfterLocaleNoProjectURL.IsEmpty())
 	{
-	case EMainSectionMenu::News:
-		MainHomeSelection = EMainSectionMenu::News;
-		URL = BaseURL / FullLocale / TEXT("news");
-		break;
-	case EMainSectionMenu::GettingStarted:
-		MainHomeSelection = EMainSectionMenu::GettingStarted;
-		URL = BaseURL / FullLocale / TEXT("get-started-with-unreal-engine");
-		break;
-	case EMainSectionMenu::SampleProjects:
-		MainHomeSelection = EMainSectionMenu::SampleProjects;
-		URL = BaseURL / FullLocale / TEXT("samples");
-		break;
-	case EMainSectionMenu::None:
-	case EMainSectionMenu::Home:
-	default:
-		MainHomeSelection = EMainSectionMenu::Home;
-		URL = bHasLatestEngineProjects ? BaseURL / FullLocale / TEXT("recent-projects") : BaseURL / FullLocale / TEXT("no-projects");
-		break;
+		EndURL = CurrentRequestedLink.AfterLocaleNoProjectURL;
 	}
+
+	const FString FinalURL = BaseURL / FullLocale / EndURL;
 
 	if (WebBrowser.IsValid())
 	{
-		WebBrowser->LoadURL(URL);
+		WebBrowser->LoadURL(FinalURL);
 	}
 }
 
 void SHomeScreen::OnLoadAtStartupSettingChanged(EAutoLoadProject InAutoLoadOption)
 {
 	AutoLoadProjectComboBoxSelection = InAutoLoadOption;
+
+	FHomeScreenInteractionAnalyticsParam AnalyticsParam;
+	AnalyticsParam.HomeScreenElement = EHomeScreenElement::LoadAtStartup;
+	AnalyticsParam.InteractionType = EHomeScreenInteractionType::Click;
+	AnalyticsParam.LoadAtStartup = AutoLoadProjectComboBoxSelection;
+	AnalyticsParam.ActiveSection = MainHomeSelection;
+	AnalyticsParam.bHasProjectsOnMachine = bHasProjectsOnMachine;
+	FHomeScreenInteractionAnalyticsUtils::RegisterInteractionUserAnalytics(AnalyticsParam);
 }
 
 FReply SHomeScreen::OnAutoLoadOptionChanged(EAutoLoadProject InAutoLoadOption)
@@ -718,18 +709,13 @@ FReply SHomeScreen::OnAutoLoadOptionChanged(EAutoLoadProject InAutoLoadOption)
 		return FReply::Handled();
 	}
 
-	// Do not change the option if we can't change the setting otherwise they are not synced, the PostEditChangeProperty will handle the call to set our ComboBoxSelection.
-	if (UHomeScreenSettings* HomeScreenSettings = GetMutableDefault<UHomeScreenSettings>())
+	// SetOnLoad should change the setting value and the setting class should call the OnChanged that will call out OnLoadAtStartupSettingChanged
+	// This is done so that the setting class will decide to change the setting or not since there may be more logic there
+	// If the Set is later on skipped for example we will still have the setting here and in the setting class synced
+	if (OnGetStartupSettingDelegate.IsBound())
 	{
-		HomeScreenSettings->LoadAtStartup = InAutoLoadOption;
-
-		// Manually trigger the property changed event so that the home screen editor settings UI updates to reflect the change
-		FProperty* LoadAtStartupProperty = FindFProperty<FProperty>(HomeScreenSettings->GetClass(), "LoadAtStartup");
-		if (LoadAtStartupProperty != NULL)
-		{
-			FPropertyChangedEvent PropertyUpdateStruct(LoadAtStartupProperty);
-			HomeScreenSettings->PostEditChangeProperty(PropertyUpdateStruct);
-		}
+		const FHomeScreenLoadAtStartupSetting& LoadAtStartupSetting = OnGetStartupSettingDelegate.Execute();
+		LoadAtStartupSetting.SetOnLoadAtStartup(InAutoLoadOption == EAutoLoadProject::LastProject);
 	}
 
 	if (TSharedPtr<SWidget> ComboButtonMenu = ComboButtonMenuWeak.Pin())
@@ -768,10 +754,11 @@ FSlateColor SHomeScreen::GetResourceAndSocialMediaButtonColor(const TSharedPtr<S
 void SHomeScreen::CreateMainSectionCheckBox(TSharedPtr<SCheckBox>& OutCheckBox, EMainSectionMenu InMainHomeSelection, const FText& InText, const FSlateBrush* InImage)
 {
 	OutCheckBox = SNew(SCheckBox)
+		.Visibility_Lambda([this, InMainHomeSelection] () { return SectionLinks.Contains(InMainHomeSelection) ? EVisibility::Visible : EVisibility::Collapsed; })
 		.IsEnabled(this, &SHomeScreen::IsMainSectionEnabled, InMainHomeSelection)
 		.Style(FAppStyle::Get(), "HomeScreen.MainMenuSectionButton")
 		.IsChecked(this, &SHomeScreen::IsMainHomeSectionChecked, InMainHomeSelection)
-		.OnCheckStateChanged(this, &SHomeScreen::OnMainHomeSectionChanged, InMainHomeSelection)
+		.OnCheckStateChanged(this, &SHomeScreen::OnMainHomeSectionChanged, InMainHomeSelection, false)
 		.Padding(FMargin(8.f, 2.f));
 
 	OutCheckBox->SetContent(
@@ -798,13 +785,13 @@ void SHomeScreen::CreateMainSectionCheckBox(TSharedPtr<SCheckBox>& OutCheckBox, 
 		]);
 }
 
-void SHomeScreen::CreateResourceButtons(TSharedPtr<SButton>& OutButton, FString InLink, const FText& InText, const FSlateBrush* InImage)
+void SHomeScreen::CreateResourceButtons(TSharedPtr<SButton>& OutButton, TAttribute<FString> InLink, const FText& InText, const FSlateBrush* InImage)
 {
 	SAssignNew(OutButton, SButton)
 	.IsEnabled(this, &SHomeScreen::IsConnectedToInternet)
 	.ButtonStyle(FAppStyle::Get(), "NoBorder")
 	.ContentPadding(FMargin(0.f, 2.f))
-	.OnClicked(this, &SHomeScreen::OnSocialMediaClicked, InLink);
+	.OnClicked(this, &SHomeScreen::OnLinkClicked, InLink, EHomeScreenElement::ResourceButton);
 
 	OutButton->SetContent(
 		SNew(SHorizontalBox)
@@ -834,12 +821,101 @@ void SHomeScreen::CreateSocialMediaButtons(TSharedPtr<SButton>& OutButton, FStri
 {
 	SAssignNew(OutButton, SButton)
 	.ButtonStyle(FAppStyle::Get(), "NoBorder")
-	.OnClicked(this, &SHomeScreen::OnSocialMediaClicked, InLink);
+	.OnClicked(this, &SHomeScreen::OnLinkClicked, InLink, EHomeScreenElement::SocialLinkButton);
 
 	OutButton->SetContent(
 			SNew(SImage)
 			.Image(InImage)
 			.ColorAndOpacity(this, &SHomeScreen::GetResourceAndSocialMediaButtonColor, OutButton));
+}
+
+void SHomeScreen::CreateWebBrowserWidgetIfNeeded()
+{
+	// WebBrowser already created or failed to create, early exit
+	// Note that we check WebObject instead of WebBrowser to avoid showing error messages repeatedly in case the WebBrowserModule initialization or WebBrowser creation fails
+	if (WebObject.IsValid())
+	{
+		return;
+	}
+
+	WebObject = TStrongObjectPtr(NewObject<UHomeScreenWeb>());
+	WebObject->OnNavigationChanged().AddSP(this, &SHomeScreen::OnNavigateToSection);
+	WebObject->OnTutorialProjectRequested().AddSP(this, &SHomeScreen::OnOpenGettingStartedProject);
+	WebObject->OnOpenLink().AddSP(this, &SHomeScreen::OnWebLinkClicked);
+
+	IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
+	if (!IWebBrowserModule::IsAvailable() || !WebBrowserModule.IsWebModuleAvailable())
+	{
+		WebBrowserContainer->SetContent(
+			SNew(STextBlock)
+			.Text(LOCTEXT("WebBrowserModuleNotAvailable", "Failed to load the web browser module, can't display web content!"))
+			.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
+			.Justification(ETextJustify::Center)
+		);
+		return;
+	}
+
+	IWebBrowserSingleton* WebBrowserSingleton = WebBrowserModule.GetSingleton();
+
+	FCreateBrowserWindowSettings WindowSettings;
+	WindowSettings.bUseTransparency = true;
+	TSharedPtr<IWebBrowserWindow> WebBrowserWindow = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
+	if (!WebBrowserWindow.IsValid())
+	{
+		WebBrowserContainer->SetContent(
+			SNew(STextBlock)
+			.Text(LOCTEXT("WebBrowserWindowCreationIssue", "Failed to create the web browser window, can't display web content!"))
+			.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
+			.Justification(ETextJustify::Center)
+		);
+		return;
+	}
+
+#if !UE_BUILD_SHIPPING
+	WebBrowserSingleton->SetDevToolsShortcutEnabled(true);
+	WebBrowserWindow->OnCreateWindow().BindSPLambda(this, [](const TWeakPtr<IWebBrowserWindow>& InNewBrowserWindowWeak, const TWeakPtr<IWebBrowserPopupFeatures>& PopupFeatures)
+		{
+			if (const TSharedPtr<IWebBrowserWindow> NewBrowserWindow = InNewBrowserWindowWeak.Pin())
+			{
+				// Initialize a dialog
+				auto DialogMainWindow = SNew(SWindow)
+					.Title(FText::FromString(TEXT("Chrome Debugging Tools")))
+					.ClientSize(FVector2D(700, 700))
+					.SupportsMaximize(true)
+					.SupportsMinimize(true)
+					[
+						SNew(SVerticalBox)
+
+						+ SVerticalBox::Slot()
+						.HAlign(HAlign_Fill)
+						.VAlign(VAlign_Fill)
+						[
+							SNew(SWebBrowser, NewBrowserWindow.ToSharedRef())
+						]
+					];
+				FSlateApplication::Get().AddWindow(DialogMainWindow);
+				return true;
+			}
+			return false;
+		});
+#endif
+
+	SAssignNew(WebBrowser, SWebBrowser, WebBrowserWindow)
+		.OnLoadStarted(FSimpleDelegate::CreateSPLambda(this, [this]() { WebBrowser->ShowThrobber(); }))
+		.OnLoadError(FSimpleDelegate::CreateSPLambda(this, [this]() { WebBrowser->HideThrobber(); }))
+		.OnLoadCompleted(FSimpleDelegate::CreateSPLambda(this, [this]() { WebBrowser->HideThrobber(); }))
+		.ShowControls(false)
+		.SupportsTransparency(true)
+		.ShowAddressBar(false);
+
+	WebBrowserContainer->SetContent(WebBrowser.ToSharedRef());
+
+	constexpr bool bIsPermanent = true;
+	WebBrowser->BindUObject(TEXT("uebridge"), WebObject.Get(), bIsPermanent);
+
+	// Skip the analytics when selecting the first section during the construction of the widget
+	constexpr bool bSkipAnalytics = true;
+	OnMainHomeSectionChanged(ECheckBoxState::Checked, MainHomeSelection, bSkipAnalytics);
 }
 
 TSharedRef<SWidget> SHomeScreen::CreateComboButtonMenuContentWidget()
@@ -875,9 +951,7 @@ void SHomeScreen::CheckInternetConnection()
 		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting(3),
 		FHttpRetrySystem::FRetryResponseCodes(),
 		FHttpRetrySystem::FRetryVerbs(),
-		FHttpRetrySystem::FRetryDomainsPtr(),
-		FHttpRetrySystem::FRetryLimitCountSetting(3),
-		FHttpRetrySystem::FExponentialBackoffCurve());
+		FHttpRetrySystem::FRetryDomainsPtr());
 
 	HttpRetryRequest->SetURL(TEXT("https://www.google.com/generate_204"));
 	HttpRetryRequest->SetVerb("GET");
@@ -914,6 +988,14 @@ void SHomeScreen::OnNavigateToSection(EMainSectionMenu InSectionToNavigate)
 
 void SHomeScreen::OnOpenGettingStartedProject()
 {
+	FHomeScreenInteractionAnalyticsParam AnalyticsParam;
+	AnalyticsParam.HomeScreenElement = EHomeScreenElement::CreateStartupProjectButton;
+	AnalyticsParam.InteractionType = EHomeScreenInteractionType::Click;
+	AnalyticsParam.LoadAtStartup = AutoLoadProjectComboBoxSelection;
+	AnalyticsParam.ActiveSection = MainHomeSelection;
+	AnalyticsParam.bHasProjectsOnMachine = bHasProjectsOnMachine;
+	FHomeScreenInteractionAnalyticsUtils::RegisterInteractionUserAnalytics(AnalyticsParam);
+
 	FString TemplateRootFolders = FPaths::RootDir() + TEXT("Templates");
 	FString UEIntroRootFolder = TemplateRootFolders / TEXT("TP_UEIntro_BP");
 	const FString SearchString = UEIntroRootFolder / TEXT("*.") + FProjectDescriptor::GetExtension();
@@ -1005,7 +1087,7 @@ void SHomeScreen::OnOpenGettingStartedProject()
 	else
 	{
 		FString ErrorString = FailReasonOpen.ToString();
-		UE_LOG(LogTemp, Log, TEXT("%s"), *ErrorString);
+		UE_LOGF(LogTemp, Log, "%ls", *ErrorString);
 		FMessageDialog::Open(EAppMsgType::Ok, FailReasonOpen);
 	}
 }
@@ -1023,169 +1105,243 @@ FReply SHomeScreen::OnInternetConnectionRetried()
 
 bool SHomeScreen::HasAlreadyLatestEngineProject() const
 {
-	TArray<FString> ProjectFiles;
-
-	FString RootDir;
 	IDesktopPlatform* DesktopPlatformModule = FDesktopPlatformModule::Get();
 	if (!DesktopPlatformModule)
 	{
 		return false;
 	}
 
-	const FString EngineIdentifier = DesktopPlatformModule->GetCurrentEngineIdentifier();
-
-	DesktopPlatformModule->EnumerateProjectsKnownByEngine(EngineIdentifier, false, ProjectFiles);
-	if (!DesktopPlatformModule->GetEngineRootDirFromIdentifier(EngineIdentifier, RootDir))
+	// Get all engine installation and projects known by them
+	TMap<FString, FString> EngineInstallations;
+	DesktopPlatformModule->EnumerateEngineInstallations(EngineInstallations);
+	
+	for (TMap<FString, FString>::TConstIterator Iter(EngineInstallations); Iter; ++Iter)
 	{
-		// The engine root dir couldn't be found so fake that it's a new user
-		return false;
-	}
+		TArray<FString> ProjectFiles;
 
-	ProjectFiles.RemoveAll([RootDir, DesktopPlatformModule] (const FString& InProjectFile)
+		if (DesktopPlatformModule->EnumerateProjectsKnownByEngine(Iter.Key(), false, ProjectFiles))
 		{
-			FString ProjectFilename = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*InProjectFile);
-			if (!FPaths::FileExists(ProjectFilename))
+			FString RootDir;
+			if (DesktopPlatformModule->GetEngineRootDirFromIdentifier(Iter.Key(), RootDir))
 			{
-				return true;
-			}
-
-			if (ProjectFilename.Contains(RootDir))
-			{
-				return true;
-			}
-			FString Identifier;
-			DesktopPlatformModule->GetEngineIdentifierForProject(ProjectFilename, Identifier);
-
-			FEngineVersion ProjectEngineVersion;
-
-			if (DesktopPlatformModule->IsStockEngineRelease(Identifier))
-			{
-				DesktopPlatformModule->TryParseStockEngineVersion(Identifier, ProjectEngineVersion);
-			}
-
-			if (ProjectEngineVersion.IsEmpty())
-			{
-				FString RootProjectDir;
-				DesktopPlatformModule->GetEngineRootDirFromIdentifier(Identifier, RootProjectDir);
-				if (!DesktopPlatformModule->TryGetEngineVersion(RootProjectDir, ProjectEngineVersion))
+				// Iterate over each found project and return true if one of them is made with this engine version
+				for (const FString& Project : ProjectFiles)
 				{
-					return true;
+					const FString ProjectFilename = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*Project);
+					if (!FPaths::FileExists(ProjectFilename) || ProjectFilename.Contains(RootDir))
+					{
+						continue;
+					}
+                    
+                    FString Identifier;
+                    DesktopPlatformModule->GetEngineIdentifierForProject(ProjectFilename, Identifier);
+                    
+                    FEngineVersion ProjectEngineVersion;
+                    
+                    if (DesktopPlatformModule->IsStockEngineRelease(Identifier))
+                    {
+                    	DesktopPlatformModule->TryParseStockEngineVersion(Identifier, ProjectEngineVersion);
+                    }
+                    
+                    if (ProjectEngineVersion.IsEmpty())
+                    {
+                    	FString RootProjectDir;
+                    	DesktopPlatformModule->GetEngineRootDirFromIdentifier(Identifier, RootProjectDir);
+                    	if (!DesktopPlatformModule->TryGetEngineVersion(RootProjectDir, ProjectEngineVersion))
+                    	{
+                    		continue;
+                    	}
+                    }
+                    
+                    const FString EngineVersionString = FEngineVersion::Current().ToString(EVersionComponent::Minor);
+                    const FString ProjectEngineVersionString = ProjectEngineVersion.ToString(EVersionComponent::Minor);
+                    
+                    if (EngineVersionString == ProjectEngineVersionString)
+                    {
+                    	return true;
+                    }
 				}
 			}
+		}
+	}
 
-			const FString EngineVersionString = FEngineVersion::Current().ToString(EVersionComponent::Patch);
-			const FString ProjectEngineVersionString = ProjectEngineVersion.ToString(EVersionComponent::Patch);
+	return false;
+}
 
-			if (EngineVersionString != ProjectEngineVersionString)
+void SHomeScreen::StartInternetConnectionTickCheck()
+{
+	if (GEditor && GEditor->IsTimerManagerValid() && !CheckInternetConnectionTimerHandle.IsValid())
+	{
+		constexpr float TimerManagerCallRate = 5.f;
+		constexpr bool bLoop = true;
+
+		GEditor->GetTimerManager()->SetTimer(
+			CheckInternetConnectionTimerHandle,
+			FTimerDelegate::CreateSPLambda(this, [this]()
+				{
+					if (bIsRequestFinished)
+					{
+						if (bIsConnected || bForceRetry)
+						{
+							bForceRetry = false;
+							TimerManagerCountOnceDisconnected = 0;
+							CheckInternetConnection();
+						}
+						else
+						{
+							// When disconnected retry connection less times than when you are connected
+							TimerManagerCountOnceDisconnected += 1;
+							bForceRetry = TimerManagerCountOnceDisconnected == MaxTimerManagerCountOnceDisconnectedBeforeRetry;
+						}
+					}
+				}),
+				TimerManagerCallRate,
+				bLoop);
+	}
+}
+
+void SHomeScreen::StopInternetConnectionTickCheck()
+{
+	if (GEditor && GEditor->IsTimerManagerValid() && CheckInternetConnectionTimerHandle.IsValid())
+	{
+		GEditor->GetTimerManager()->ClearTimer(CheckInternetConnectionTimerHandle);
+		CheckInternetConnectionTimerHandle.Invalidate();
+	}
+}
+
+void SHomeScreen::RegisterOnDestructedAnalyticEvent()
+{
+	if (FEngineAnalytics::IsAvailable())
+	{
+		TArray<FAnalyticsEventAttribute> Attributes;
+		bool bIsRequestingMainFrameControl = false;
+
+		const TArray<IEditorMainFrameProvider*> MainFrameProviders = IModularFeatures::Get().GetModularFeatureImplementations<IEditorMainFrameProvider>(IEditorMainFrameProvider::GetModularFeatureName());		
+		for (const IEditorMainFrameProvider* Provider : MainFrameProviders)
+		{
+			// If a provider is requesting main frame control assume that there is no project opened
+			// Since these provider are used as project creation/opening when opening up the engine with no project
+			// We can't really use FApp::HasProjectName since there are cases where the project has a name, but it's not a user project
+			if (Provider && Provider->IsRequestingMainFrameControl())
 			{
-				return true;
+				bIsRequestingMainFrameControl = true;
+				break;
 			}
+		}
 
-			return false;
-		});
+		// If a provider is requesting control consider the current session as a no project one
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("ClosedWithoutProject"), bIsRequestingMainFrameControl));
 
-	return !ProjectFiles.IsEmpty();
+		// Register the last section the user was on
+		static const UEnum* MainSectionEnum = StaticEnum<EMainSectionMenu>();
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("LastSection"),  MainSectionEnum->GetNameByValue((int64)MainHomeSelection)));
+
+		// Record the destroyed event of the HomeScreen
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.HomeScreen.Destroyed"), Attributes);
+	}
 }
 
 FDelayedAutoRegisterHelper SHomeScreen::LoadStartupComboButtonRegistration(
-	EDelayedRegisterRunPhase::EndOfEngineInit,
-	[]
-		{
-			FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
-			static const FName LoadStartupComboButtonName("HomeScreenComboButtonMenu");
-			UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(LoadStartupComboButtonName);
-			FToolMenuSection& Section = Menu->AddSection("StartupSection");
+	EDelayedRegisterRunPhase::EndOfEngineInit, 
+	[] {
+			UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
+				{
+					FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
+					static const FName LoadStartupComboButtonName("HomeScreenComboButtonMenu");
+					UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(LoadStartupComboButtonName);
+					FToolMenuSection& Section = Menu->AddSection("StartupSection");
 
-			Section.AddDynamicEntry(
-				TEXT("HomeTabDynamic"),
-				FNewToolMenuSectionDelegate::CreateLambda([] (FToolMenuSection& InSection)
-					{
-						if (UHomeScreenContext* Context = InSection.FindContext<UHomeScreenContext>())
-						{
-							if (const TSharedPtr<SHomeScreen> HomeScreen = Context->HomeScreen.Pin())
+					Section.AddDynamicEntry(
+						TEXT("HomeTabDynamic"),
+						FNewToolMenuSectionDelegate::CreateLambda([] (FToolMenuSection& InSection)
 							{
-								const TSharedRef<SHomeScreen> HomeScreenRef = HomeScreen.ToSharedRef();
+								if (UHomeScreenContext* Context = InSection.FindContext<UHomeScreenContext>())
+								{
+									if (const TSharedPtr<SHomeScreen> HomeScreen = Context->HomeScreen.Pin())
+									{
+										const TSharedRef<SHomeScreen> HomeScreenRef = HomeScreen.ToSharedRef();
 
-								TSharedRef<SButton> HomeTabWidget = SNew(SButton)
-									.ButtonStyle(FAppStyle::Get(), "HomeScreen.ComboButton.MenuButton")
-									.ContentPadding(FMargin(12.f, 10.f))
-									.OnClicked(HomeScreenRef, &SHomeScreen::OnAutoLoadOptionChanged, EAutoLoadProject::HomeScreen)
-									[
-										SNew(SHorizontalBox)
+										TSharedRef<SButton> HomeTabWidget = SNew(SButton)
+											.ButtonStyle(FAppStyle::Get(), "HomeScreen.ComboButton.MenuButton")
+											.ContentPadding(FMargin(12.f, 10.f))
+											.OnClicked(HomeScreenRef, &SHomeScreen::OnAutoLoadOptionChanged, EAutoLoadProject::HomeScreen)
+											[
+												SNew(SHorizontalBox)
 
-										+ SHorizontalBox::Slot()
-										.Padding(0.f, 0.f, 8.f, 0.f)
-										.AutoWidth()
-										[
-											SNew(SImage)
-											.Image(FAppStyle::GetBrush("Icons.Check"))
-											.Visibility(HomeScreenRef, &SHomeScreen::IsAutoLoadOptionCheckVisible, EAutoLoadProject::HomeScreen)
-										]
+												+ SHorizontalBox::Slot()
+												.Padding(0.f, 0.f, 8.f, 0.f)
+												.AutoWidth()
+												[
+													SNew(SImage)
+													.Image(FAppStyle::GetBrush("Icons.Check"))
+													.Visibility(HomeScreenRef, &SHomeScreen::IsAutoLoadOptionCheckVisible, EAutoLoadProject::HomeScreen)
+												]
 
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
-										[
-											SNew(STextBlock)
-											.Text(LOCTEXT("HomeScreenHomePanel", "Home Panel"))
-											.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
-											.ColorAndOpacity(FStyleColors::White)
-										]
-									];
+												+ SHorizontalBox::Slot()
+												.AutoWidth()
+												[
+													SNew(STextBlock)
+													.Text(LOCTEXT("HomeScreenHomePanel", "Home Panel"))
+													.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
+													.ColorAndOpacity(FStyleColors::White)
+												]
+											];
 
-								InSection.AddEntry(FToolMenuEntry::InitWidget(
-									TEXT("HomeTab"),
-									SNew(SBox).Padding(8.f, 0.f, 8.f, 4.f)[HomeTabWidget],
-									FText::GetEmpty()));
-							}
-						}
-					})
-				);
+										InSection.AddEntry(FToolMenuEntry::InitWidget(
+											TEXT("HomeTab"),
+											SNew(SBox).Padding(8.f, 0.f, 8.f, 4.f)[HomeTabWidget],
+											FText::GetEmpty()));
+									}
+								}
+							})
+						);
 
 
-			Section.AddDynamicEntry(
-				TEXT("MostRecentProjectDynamic"),
-				FNewToolMenuSectionDelegate::CreateLambda([] (FToolMenuSection& InSection)
-					{
-						if (UHomeScreenContext* Context = InSection.FindContext<UHomeScreenContext>())
-						{
-							if (const TSharedPtr<SHomeScreen> HomeScreen = Context->HomeScreen.Pin())
+					Section.AddDynamicEntry(
+						TEXT("MostRecentProjectDynamic"),
+						FNewToolMenuSectionDelegate::CreateLambda([] (FToolMenuSection& InSection)
 							{
-								const TSharedRef<SHomeScreen> HomeScreenRef = HomeScreen.ToSharedRef();
+								if (UHomeScreenContext* Context = InSection.FindContext<UHomeScreenContext>())
+								{
+									if (const TSharedPtr<SHomeScreen> HomeScreen = Context->HomeScreen.Pin())
+									{
+										const TSharedRef<SHomeScreen> HomeScreenRef = HomeScreen.ToSharedRef();
 
-								TSharedRef<SButton> MostRecentProjectWidget = SNew(SButton)
-									.ButtonStyle(FAppStyle::Get(), "HomeScreen.ComboButton.MenuButton")
-									.ContentPadding(FMargin(12.f, 10.f))
-									.OnClicked(HomeScreenRef, &SHomeScreen::OnAutoLoadOptionChanged, EAutoLoadProject::LastProject)
-									[
-										SNew(SHorizontalBox)
+										TSharedRef<SButton> MostRecentProjectWidget = SNew(SButton)
+											.ButtonStyle(FAppStyle::Get(), "HomeScreen.ComboButton.MenuButton")
+											.ContentPadding(FMargin(12.f, 10.f))
+											.OnClicked(HomeScreenRef, &SHomeScreen::OnAutoLoadOptionChanged, EAutoLoadProject::LastProject)
+											[
+												SNew(SHorizontalBox)
 
-										+ SHorizontalBox::Slot()
-										.Padding(0.f, 0.f, 8.f, 0.f)
-										.AutoWidth()
-										[
-											SNew(SImage)
-											.Image(FAppStyle::GetBrush("Icons.Check"))
-											.Visibility(HomeScreenRef, &SHomeScreen::IsAutoLoadOptionCheckVisible, EAutoLoadProject::LastProject)
-										]
+												+ SHorizontalBox::Slot()
+												.Padding(0.f, 0.f, 8.f, 0.f)
+												.AutoWidth()
+												[
+													SNew(SImage)
+													.Image(FAppStyle::GetBrush("Icons.Check"))
+													.Visibility(HomeScreenRef, &SHomeScreen::IsAutoLoadOptionCheckVisible, EAutoLoadProject::LastProject)
+												]
 
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
-										[
-											SNew(STextBlock)
-											.Text(LOCTEXT("HomeScreenMostRecentProject", "Most Recent Project"))
-											.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
-											.ColorAndOpacity(FStyleColors::White)
-										]
-									];
+												+ SHorizontalBox::Slot()
+												.AutoWidth()
+												[
+													SNew(STextBlock)
+													.Text(LOCTEXT("HomeScreenMostRecentProject", "Most Recent Project"))
+													.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
+													.ColorAndOpacity(FStyleColors::White)
+												]
+											];
 
-								InSection.AddEntry(FToolMenuEntry::InitWidget(
-									TEXT("MostRecentProject"),
-									SNew(SBox).Padding(8.f, 0.f)[MostRecentProjectWidget],
-									FText::GetEmpty()));
-							}
-						}
-					})
-				);
+										InSection.AddEntry(FToolMenuEntry::InitWidget(
+											TEXT("MostRecentProject"),
+											SNew(SBox).Padding(8.f, 0.f)[MostRecentProjectWidget],
+											FText::GetEmpty()));
+									}
+								}
+							})
+						);
+				}));
 		}
 );
 

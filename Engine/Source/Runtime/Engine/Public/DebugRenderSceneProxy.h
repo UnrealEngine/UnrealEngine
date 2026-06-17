@@ -105,6 +105,13 @@ public:
 		return ViewFrustum.IntersectLineSegment(StartPoint, EndPoint);
 	}
 
+	inline static bool BoxInFrustum(const FBox& Box, const FConvexVolume& ViewFrustum)
+	{
+		FVector Center, Extents;
+		Box.GetCenterAndExtents(Center, Extents);
+		return BoxInFrustum(Center, Extents, ViewFrustum);
+	}
+
 	inline static bool BoxInFrustum(const FVector& Origin, const FVector& Extent, const FConvexVolume& ViewFrustum)
 	{
 		return ViewFrustum.IntersectBox(Origin, Extent);
@@ -137,17 +144,19 @@ public:
 	/** Struct to hold info about lines to render. */
 	struct FDebugLine
 	{
-		FDebugLine(const FVector &InStart, const FVector &InEnd, const FColor &InColor, const float InThickness = 0.f) 
+		FDebugLine(const FVector &InStart, const FVector &InEnd, const FColor &InColor, const float InThickness = 0.f, ESceneDepthPriorityGroup InPriorityGroup = ESceneDepthPriorityGroup::SDPG_World)
 			: Start(InStart)
 			, End(InEnd)
 			, Color(InColor)
-			, Thickness(InThickness) 
+			, Thickness(InThickness)
+			, PriorityGroup(InPriorityGroup)
 		{}
 
 		FVector Start;
 		FVector End;
 		FColor Color;
 		float Thickness;
+		ESceneDepthPriorityGroup PriorityGroup;
 
 		ENGINE_API void Draw(FPrimitiveDrawInterface* PDI) const;
 	};
@@ -439,7 +448,7 @@ struct FDebugDrawDelegateHelper
 		, FarClippingDistance(0.0)
 	{}
 
-	virtual ~FDebugDrawDelegateHelper() {}
+	virtual ~FDebugDrawDelegateHelper() = default;
 
 protected:
 	typedef TArray<FDebugRenderSceneProxy::FText3d> TextArray;

@@ -257,7 +257,7 @@ public:
 
 		if (Data == nullptr)
 		{
-			UE_LOG(LogRHI, Fatal, TEXT("Failed to lock buffer: Resource %u, Size %u, Offset %u, bReadOnly %d, bUseMapBuffer %d, glError (0x%x)"), 
+			UE_LOGF(LogRHI, Fatal, "Failed to lock buffer: Resource %u, Size %u, Offset %u, bReadOnly %d, bUseMapBuffer %d, glError (0x%x)", 
 				(uint32)Resource, 
 				InSize, 
 				InOffset, 
@@ -330,7 +330,7 @@ public:
 
 		if (Data == nullptr)
 		{
-			UE_LOG(LogRHI, Fatal, TEXT("Failed to lock buffer (write only): Resource %u, Size %u, Offset %u, bUseMapBuffer %d, glError (0x%x)"), 
+			UE_LOGF(LogRHI, Fatal, "Failed to lock buffer (write only): Resource %u, Size %u, Offset %u, bUseMapBuffer %d, glError (0x%x)", 
 				(uint32)Resource, 
 				InSize, 
 				InOffset, 
@@ -466,7 +466,7 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogRHI, Warning, TEXT("Destroying TOpenGLBuffer without returning memory to the driver; possibly called RHIMapStagingSurface() but didn't call RHIUnmapStagingSurface()? Resource %u"), Resource);
+					UE_LOGF(LogRHI, Warning, "Destroying TOpenGLBuffer without returning memory to the driver; possibly called RHIMapStagingSurface() but didn't call RHIUnmapStagingSurface()? Resource %u", Resource);
 				}
 			}
 
@@ -630,7 +630,7 @@ class TOpenGLStreamedBufferArray
 public:
 
 	TOpenGLStreamedBufferArray( void ) {}
-	virtual ~TOpenGLStreamedBufferArray( void ) {}
+	virtual ~TOpenGLStreamedBufferArray( void ) = default;
 
 	void Init( uint32 InitialBufferSize )
 	{
@@ -1021,11 +1021,6 @@ public:
 	}
 
 	/**
-	 * Clone texture from a source using CopyImageSubData
-	 */
-	UE_API void CloneViaCopyImage(FOpenGLTexture* Src, uint32 InNumMips, int32 SrcOffset, int32 DstOffset);
-
-	/**
 	 * Resolved the specified face for a read Lock, for non-renderable, CPU readable surfaces this eliminates the readback inside Lock itself.
 	 */
 	UE_API void Resolve(uint32 MipIndex, uint32 ArrayIndex);
@@ -1115,8 +1110,6 @@ public:
 	uint8 const bMultisampleRenderbuffer : 1;
 };
 
-#if RHI_NEW_GPU_PROFILER
-
 struct FOpenGLProfiler
 {
 	struct FCalibration
@@ -1165,7 +1158,7 @@ struct FOpenGLProfiler
 	void Setup();
 	void Shutdown();
 
-	void EndFrame(FDynamicRHI::FRHIEndFrameArgs const& Args);
+	void EndFrame(FRHIEndFrameArgs const& Args);
 
 	template <typename TEventType, typename... TArgs>
 	TEventType& EmplaceEvent(TArgs&&... Args)
@@ -1174,8 +1167,6 @@ struct FOpenGLProfiler
 	}
 };
 
-#endif
-
 class FOpenGLRenderQuery
 {
 public:
@@ -1183,18 +1174,10 @@ public:
 	{
 		Timestamp,
 		Occlusion,
-	#if RHI_NEW_GPU_PROFILER
 		Profiler,
-	#else
-		Disjoint,
-	#endif
 
 		Num
 	};
-
-#if RHI_NEW_GPU_PROFILER == 0
-	static constexpr uint64 InvalidDisjointMask = 0x8000000000000000;
-#endif
 
 private:
 	// Render queries that should be polled by the RHI thread.
@@ -1383,17 +1366,23 @@ public:
 	struct FPlatformOpenGLContext* GetGLContext() const { return OpenGLContext; }
 	FOpenGLDynamicRHI* GetOpenGLRHI() const { return OpenGLRHI; }
 
+	struct FPlatformOpenGLSurfaceContext* GetGLSurfaceContext() const { return OpenGLSurfaceContext; }
+
 	virtual void SetCustomPresent(FRHICustomPresent* InCustomPresent) override
 	{
 		CustomPresent = InCustomPresent;
 	}
 	FRHICustomPresent* GetCustomPresent() const { return CustomPresent.GetReference(); }
+
+	void* GetWindowHandle() { return WindowHandle; }
+
 private:
 
 	friend class FOpenGLDynamicRHI;
 
 	FOpenGLDynamicRHI* OpenGLRHI;
 	struct FPlatformOpenGLContext* OpenGLContext;
+	FPlatformOpenGLSurfaceContext* OpenGLSurfaceContext;
 	uint32 SizeX;
 	uint32 SizeY;
 	bool bIsFullscreen;
@@ -1402,6 +1391,7 @@ private:
 	TRefCountPtr<FOpenGLTexture> BackBuffer;
 	TUniquePtr<FOpenGLEventQuery> FrameSyncEvent;
 	FCustomPresentRHIRef CustomPresent;
+	void* WindowHandle;
 };
 
 class FOpenGLGPUFence final : public FRHIGPUFence

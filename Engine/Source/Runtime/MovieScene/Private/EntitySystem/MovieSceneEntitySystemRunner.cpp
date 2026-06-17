@@ -189,7 +189,7 @@ void FMovieSceneEntitySystemRunner::QueueUpdate(const FMovieSceneContext& Contex
 		const TSharedRef<FSharedPlaybackState> SharedPlaybackState = SequenceInstance.GetSharedPlaybackState();
 		const UMovieSceneSequence* Sequence = SharedPlaybackState->GetSequence(SequenceInstance.GetSequenceID());
 
-		UE_LOG(LogMovieSceneECS, VeryVerbose, TEXT("Queue update: Instance(%d,%d); Status='%s'; Range=%s; Sequence='%s'"),
+		UE_LOGF(LogMovieSceneECS, VeryVerbose, "Queue update: Instance(%d,%d); Status='%ls'; Range=%ls; Sequence='%ls'",
 				Instance.InstanceID, Instance.InstanceSerial,
 				*UEnum::GetValueAsString(Context.GetStatus()),
 				*LexToString(Context.GetRange()),
@@ -217,7 +217,7 @@ void FMovieSceneEntitySystemRunner::QueueUpdate(const FMovieSceneContext& Contex
 		const TSharedRef<FSharedPlaybackState> SharedPlaybackState = SequenceInstance.GetSharedPlaybackState();
 		const UMovieSceneSequence* Sequence = SharedPlaybackState->GetSequence(SequenceInstance.GetSequenceID());
 
-		UE_LOG(LogMovieSceneECS, VeryVerbose, TEXT("Queue update: Instance(%d,%d); Status='%s'; Range=%s; Sequence='%s'"),
+		UE_LOGF(LogMovieSceneECS, VeryVerbose, "Queue update: Instance(%d,%d); Status='%ls'; Range=%ls; Sequence='%ls'",
 				Instance.InstanceID, Instance.InstanceSerial,
 				*UEnum::GetValueAsString(Context.GetStatus()),
 				*LexToString(Context.GetRange()),
@@ -307,7 +307,7 @@ bool FMovieSceneEntitySystemRunner::QueueFinalUpdateImpl(FInstanceHandle InInsta
 		const TSharedRef<FSharedPlaybackState> SharedPlaybackState = Instance.GetSharedPlaybackState();
 		const UMovieSceneSequence* Sequence = SharedPlaybackState->GetSequence(Instance.GetSequenceID());
 
-		UE_LOG(LogMovieSceneECS, VeryVerbose, TEXT("Queue update: Instance(%d,%d); %s; Sequence='%s'"),
+		UE_LOGF(LogMovieSceneECS, VeryVerbose, "Queue update: Instance(%d,%d); %ls; Sequence='%ls'",
 				InInstanceHandle.InstanceID, InInstanceHandle.InstanceSerial,
 				bDestroyInstance ? TEXT("Destroy Instance") : TEXT("Finish Instance"),
 				*GetNameSafe(Sequence));
@@ -509,7 +509,7 @@ void FMovieSceneEntitySystemRunner::FlushOutstanding(double BudgetMs, UE::MovieS
 	// If this runner is already being flushed, early return
 	if (CurrentFlushState != ERunnerFlushState::None)
 	{
-		UE_LOG(LogMovieSceneECS, Warning, TEXT("Cannot flush this runner while it is already being flushed outside of a re-entrancy window"));
+		UE_LOGF(LogMovieSceneECS, Warning, "Cannot flush this runner while it is already being flushed outside of a re-entrancy window");
 		return;
 	}
 
@@ -519,6 +519,11 @@ void FMovieSceneEntitySystemRunner::FlushOutstanding(double BudgetMs, UE::MovieS
 	{
 		return;
 	}
+
+	// Fire PreFlush before any phases run, allowing systems to perform
+	// work that must happen outside the ECS pipeline (e.g. rebuilding
+	// caches that require re-entrant evaluation).
+	Linker->Events.PreFlush.Broadcast(Linker);
 
 	SCOPE_CYCLE_COUNTER(MovieSceneEval_RunnerFlush);
 
@@ -540,7 +545,7 @@ void FMovieSceneEntitySystemRunner::FlushOutstanding(double BudgetMs, UE::MovieS
 		TargetState = FlushState::Everything;
 	}
 
-	UE_LOG(LogMovieSceneECS, VeryVerbose, TEXT("Flushing ECS runner state '0x%#08x' with budget %fms"), FlushState, BudgetMs);
+	UE_LOGF(LogMovieSceneECS, VeryVerbose, "Flushing ECS runner state '0x%#08x' with budget %fms", EnumToUnderlyingType(FlushState), BudgetMs);
 
 	const double BudgetSeconds = BudgetMs / 1000.f;
 	if (bRequireFullFlush)
@@ -894,7 +899,7 @@ UE::MovieScene::ERunnerFlushResult FMovieSceneEntitySystemRunner::GameThread_Upd
 #if !NO_LOGGING
 	if (LogMovieSceneECS.GetVerbosity() >= ELogVerbosity::VeryVerbose && DissectedUpdates.Num() > 0)
 	{
-		UE_LOG(LogMovieSceneECS, VeryVerbose, TEXT("Executing %d dissected updates"), DissectedUpdates.Num());
+		UE_LOGF(LogMovieSceneECS, VeryVerbose, "Executing %d dissected updates", DissectedUpdates.Num());
 
 		for (int32 Index = 0; Index < DissectedUpdates.Num(); ++Index)
 		{
@@ -903,15 +908,15 @@ UE::MovieScene::ERunnerFlushResult FMovieSceneEntitySystemRunner::GameThread_Upd
 			const TSharedRef<FSharedPlaybackState> SharedPlaybackState = Instance.GetSharedPlaybackState();
 			const UMovieSceneSequence* Sequence = SharedPlaybackState->GetSequence(Instance.GetSequenceID());
 
-			UE_LOG(LogMovieSceneECS, VeryVerbose,
-					TEXT("[%d] Order='%s'; Instance(%d,%d); Status='%s'; Range=%s; OnFlushed='%s'; Flags='%#03x', Sequence='%s'"),
+			UE_LOGF(LogMovieSceneECS, VeryVerbose,
+					"[%d] Order='%ls'; Instance(%d,%d); Status='%ls'; Range=%ls; OnFlushed='%ls'; Flags='%#03x', Sequence='%ls'",
 					Index,
 					DissectedUpdate.Order == MAX_int32 ? TEXT("MAX") : *LexToString(DissectedUpdate.Order),
 					DissectedUpdate.InstanceHandle.InstanceID, DissectedUpdate.InstanceHandle.InstanceSerial,
 					*UEnum::GetValueAsString(DissectedUpdate.Context.GetStatus()),
 					*LexToString(DissectedUpdate.Context.GetRange()),
 					DissectedUpdate.OnFlushed.IsBound() ? TEXT("BOUND") : TEXT("unbound"),
-					DissectedUpdate.UpdateFlags,
+					EnumToUnderlyingType(DissectedUpdate.UpdateFlags),
 					*GetNameSafe(Sequence));
 		}
 	}
@@ -962,7 +967,7 @@ UE::MovieScene::ERunnerFlushResult FMovieSceneEntitySystemRunner::GameThread_Upd
 #if !NO_LOGGING
 	if (LogMovieSceneECS.GetVerbosity() >= ELogVerbosity::VeryVerbose && CurrentInstances.Num() > 0)
 	{
-		UE_LOG(LogMovieSceneECS, VeryVerbose, TEXT("Running evaluation for %d current instances to update"), CurrentInstances.Num());
+		UE_LOGF(LogMovieSceneECS, VeryVerbose, "Running evaluation for %d current instances to update", CurrentInstances.Num());
 
 		for (int32 Index = 0; Index < CurrentInstances.Num(); ++Index)
 		{
@@ -971,13 +976,13 @@ UE::MovieScene::ERunnerFlushResult FMovieSceneEntitySystemRunner::GameThread_Upd
 			const TSharedRef<FSharedPlaybackState> SharedPlaybackState = Instance.GetSharedPlaybackState();
 			const UMovieSceneSequence* Sequence = SharedPlaybackState->GetSequence(Instance.GetSequenceID());
 
-			UE_LOG(LogMovieSceneECS, VeryVerbose,
-					TEXT("[%d] Instance(%d,%d); Status='%s'; Range=%s; Flags='%#03x', Sequence='%s'"),
+			UE_LOGF(LogMovieSceneECS, VeryVerbose,
+					"[%d] Instance(%d,%d); Status='%ls'; Range=%ls; Flags='%#03x', Sequence='%ls'",
 					Index,
 					UpdateParams.InstanceHandle.InstanceID, UpdateParams.InstanceHandle.InstanceSerial,
 					*UEnum::GetValueAsString(Instance.GetContext().GetStatus()),
 					*LexToString(Instance.GetContext().GetRange()),
-					UpdateParams.UpdateFlags,
+					EnumToUnderlyingType(UpdateParams.UpdateFlags),
 					*GetNameSafe(Sequence));
 		}
 	}
@@ -1083,6 +1088,7 @@ UE::MovieScene::ERunnerFlushResult FMovieSceneEntitySystemRunner::GameThread_Spa
 			// The spawn phase can queue events to trigger from the event tracks.
 			bCanQueueEventTriggers = true;
 			{
+				Linker->EntityManager.UpdateThreadingModel();
 				Linker->SystemGraph.ExecutePhase(ESystemPhase::Spawn, Linker, AllTasks);
 			}
 			bCanQueueEventTriggers = false;
@@ -1132,6 +1138,8 @@ UE::MovieScene::ERunnerFlushResult FMovieSceneEntitySystemRunner::GameThread_Ins
 	check(GameThread == ENamedThreads::GameThread || GameThread == ENamedThreads::GameThread_Local);
 
 	CurrentPhase = ESystemPhase::Instantiation;
+
+	Linker->EntityManager.UpdateThreadingModel();
 
 	FGraphEventArray AllTasks;
 	Linker->SystemGraph.ExecutePhase(ESystemPhase::Instantiation, Linker, AllTasks);
@@ -1200,6 +1208,8 @@ UE::MovieScene::ERunnerFlushResult FMovieSceneEntitySystemRunner::GameThread_Eva
 
 	checkf(!Linker->EntityManager.ContainsComponent(FBuiltInComponentTypes::Get()->Tags.NeedsUnlink), TEXT("Stale entities remain in the entity manager during evaluation - these should have been destroyed during the instantiation phase. Did it run?"));
 
+	Linker->EntityManager.UpdateThreadingModel();
+
 	if (FEntitySystemScheduler::IsCustomSchedulingEnabled())
 	{
 		Linker->SystemGraph.ScheduleTasks(&Linker->EntityManager);
@@ -1258,6 +1268,8 @@ void FMovieSceneEntitySystemRunner::GameThread_EvaluationFinalizationPhase(UMovi
 				}
 			}
 		}
+
+		Linker->EntityManager.UpdateThreadingModel();
 
 		FGraphEventArray Tasks;
 		Linker->SystemGraph.ExecutePhase(ESystemPhase::Finalization, Linker, Tasks);
@@ -1444,6 +1456,8 @@ bool FMovieSceneEntitySystemRunner::FlushSingleEvaluationPhase()
 	TGuardValue<ESystemPhase> PhaseGuard(CurrentPhase, ESystemPhase::Evaluation);
 
 	Linker->EntityManager.LockDown();
+
+	Linker->EntityManager.UpdateThreadingModel();
 
 	if (FEntitySystemScheduler::IsCustomSchedulingEnabled())
 	{

@@ -41,7 +41,7 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletonFromStaticMesh(
 	
 	if (InSkeleton->GetReferenceSkeleton().GetNum() != 0)
 	{
-		UE_LOG(LogStaticToSkeletalMeshConverter, Error, TEXT("Skeleton '%s' is not empty"), *InSkeleton->GetPathName());
+		UE_LOGF(LogStaticToSkeletalMeshConverter, Error, "Skeleton '%ls' is not empty", *InSkeleton->GetPathName());
 		return false;
 	}
 	
@@ -77,7 +77,7 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletonFromStaticMesh(
 	
 	if (InSkeleton->GetReferenceSkeleton().GetNum() != 0)
 	{
-		UE_LOG(LogStaticToSkeletalMeshConverter, Error, TEXT("Skeleton '%s' is not empty"), *InSkeleton->GetPathName());
+		UE_LOGF(LogStaticToSkeletalMeshConverter, Error, "Skeleton '%ls' is not empty", *InSkeleton->GetPathName());
 		return false;
 	}
 
@@ -227,7 +227,7 @@ static bool AddLODFromMeshDescription(
 	{
 		for(const FText& Message: WarningMessages)
 		{
-			UE_LOG(LogStaticToSkeletalMeshConverter, Warning, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogStaticToSkeletalMeshConverter, Warning, "%ls", *Message.ToString());
 		}
 		return false;
 	}
@@ -377,7 +377,7 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromStaticMesh(
 
 	if (!InSkeletalMesh->GetImportedModel()->LODModels.IsEmpty())
 	{
-		UE_LOG(LogStaticToSkeletalMeshConverter, Error, TEXT("Skeletal mesh '%s' is not empty"), *InSkeletalMesh->GetPathName());
+		UE_LOGF(LogStaticToSkeletalMeshConverter, Error, "Skeletal mesh '%ls' is not empty", *InSkeletalMesh->GetPathName());
 		return false;
 	}
 
@@ -392,7 +392,7 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromStaticMesh(
 		BoneIndex = InReferenceSkeleton.FindRawBoneIndex(InBindBone);
 		if (BoneIndex == INDEX_NONE)
 		{
-			UE_LOG(LogStaticToSkeletalMeshConverter, Error, TEXT("Bone '%s' not found in skeleton."), *InBindBone.ToString());
+			UE_LOGF(LogStaticToSkeletalMeshConverter, Error, "Bone '%ls' not found in skeleton.", *InBindBone.ToString());
 			return false;
 		}
 	}
@@ -474,7 +474,7 @@ static bool ValidateSkinWeightAttribute(
 	TArray<FName> Profiles = MeshAttributes.GetSkinWeightProfileNames(); 
 	if (Profiles.IsEmpty())
 	{
-		UE_LOG(LogStaticToSkeletalMeshConverter, Error, TEXT("Mesh description doesn't have a skin weight attribute."));
+		UE_LOGF(LogStaticToSkeletalMeshConverter, Error, "Mesh description doesn't have a skin weight attribute.");
 		return false;
 	}
 
@@ -488,7 +488,7 @@ static bool ValidateSkinWeightAttribute(
 		{
 			if (BoneWeight.GetBoneIndex() >= BoneIndexMax)
 			{
-				UE_LOG(LogStaticToSkeletalMeshConverter, Error, TEXT("Mesh description's skin weight refers to a non-existent bone (%d of %d)."), BoneWeight.GetBoneIndex(), BoneIndexMax);
+				UE_LOGF(LogStaticToSkeletalMeshConverter, Error, "Mesh description's skin weight refers to a non-existent bone (%d of %d).", BoneWeight.GetBoneIndex(), BoneIndexMax);
 				return false;
 			}
 		}
@@ -507,6 +507,22 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 	const bool bCacheOptimize
 )	
 {
+	FInitializationParams Parameters;
+	Parameters.Materials = InMaterials;
+	Parameters.bRecomputeNormals = bInRecomputeNormals;
+	Parameters.bRecomputeTangents = bInRecomputeTangents;
+	Parameters.bCacheOptimize = bCacheOptimize;
+	
+	return InitializeSkeletalMeshFromMeshDescriptions(InSkeletalMesh, InMeshDescriptions, InReferenceSkeleton, Parameters);
+}
+
+bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
+	USkeletalMesh* InSkeletalMesh,
+	TArrayView<const FMeshDescription*> InMeshDescriptions,
+	const FReferenceSkeleton& InReferenceSkeleton,
+	const FInitializationParams& InParams
+)	
+{
 	if (!ensure(InSkeletalMesh))
 	{
 		return false;
@@ -514,13 +530,13 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 
 	if (!InSkeletalMesh->GetImportedModel()->LODModels.IsEmpty())
 	{
-		UE_LOG(LogStaticToSkeletalMeshConverter, Error, TEXT("Skeletal mesh '%s' is not empty"), *InSkeletalMesh->GetPathName());
+		UE_LOGF(LogStaticToSkeletalMeshConverter, Error, "Skeletal mesh '%ls' is not empty", *InSkeletalMesh->GetPathName());
 		return false;
 	}
 
 	if (InMeshDescriptions.IsEmpty())
 	{
-		UE_LOG(LogStaticToSkeletalMeshConverter, Error, TEXT("No mesh descriptions given"));
+		UE_LOGF(LogStaticToSkeletalMeshConverter, Error, "No mesh descriptions given");
 		return false;
 	}
 
@@ -535,12 +551,12 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 
 	// Set the materials before we start converting. We'll add dummy materials afterward if there are more sections
 	// than materials in any of the LODs. Not the best system, but the best we have for now.
-	InSkeletalMesh->SetMaterials(TArray<FSkeletalMaterial>{InMaterials});
+	InSkeletalMesh->SetMaterials(TArray<FSkeletalMaterial>{InParams.Materials});
 
 	TSet<FName> ValidMaterialSlotNames;
-	for (int32 Index = 0; Index < InMaterials.Num(); Index++)
+	for (int32 Index = 0; Index < InParams.Materials.Num(); Index++)
 	{
-		const FSkeletalMaterial& Material = InMaterials[Index];
+		const FSkeletalMaterial& Material = InParams.Materials[Index];
 		if (!Material.MaterialSlotName.IsNone())
 		{
 			ValidMaterialSlotNames.Add(Material.MaterialSlotName);
@@ -568,8 +584,8 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 			SkeletalLODInfo.ReductionSettings.MaxDeviationPercentage = 0.0f;
 			SkeletalLODInfo.LODHysteresis = 0.02f;
 
-			SkeletalLODInfo.BuildSettings.bRecomputeNormals = bInRecomputeNormals;
-			SkeletalLODInfo.BuildSettings.bRecomputeTangents = bInRecomputeTangents;
+			SkeletalLODInfo.BuildSettings.bRecomputeNormals = InParams.bRecomputeNormals;
+			SkeletalLODInfo.BuildSettings.bRecomputeTangents = InParams.bRecomputeTangents;
 
 			FMeshDescription ClonedDescription(*MeshDescription);
 
@@ -583,12 +599,33 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 				if (!ValidMaterialSlotNames.Contains(MaterialSlotNamesAttribute.Get(PolygonGroupID)))
 				{
 					int32 MaterialIndex = PolygonGroupID.GetValue();
-					MaterialIndex = FMath::Clamp(MaterialIndex, 0, InMaterials.Num() - 1);
-					MaterialSlotNamesAttribute.Set(PolygonGroupID, InMaterials[MaterialIndex].MaterialSlotName);
+					MaterialIndex = FMath::Clamp(MaterialIndex, 0, InParams.Materials.Num() - 1);
+					if (InParams.Materials.IsValidIndex(MaterialIndex))
+					{
+						MaterialSlotNamesAttribute.Set(PolygonGroupID, InParams.Materials[MaterialIndex].MaterialSlotName);
+					}
 				}
 			}
 			
-			if (!AddLODFromMeshDescription(MoveTemp(ClonedDescription), InSkeletalMesh, MeshUtilities, bCacheOptimize))
+			// pre-add the vertex attributes to enable for render so that the render mesh generation takes them into account during creation. 
+			if (!InParams.VertexAttributesForRender.IsEmpty())
+			{
+				const TAttributesSet<FVertexID>& VertexAttributes = MeshDescription->VertexAttributes();
+				VertexAttributes.ForEachByType<float>([&InParams, &SkeletalLODInfo](const FName AttributeName, TVertexAttributesConstRef<float>)
+				{
+					if (!FSkeletalMeshAttributes::IsReservedAttributeName(AttributeName))
+					{
+						if (InParams.VertexAttributesForRender.Contains(AttributeName))
+						{
+							FSkeletalMeshVertexAttributeInfo& NewAttribute = SkeletalLODInfo.VertexAttributes.AddDefaulted_GetRef();
+							NewAttribute.Name = AttributeName;
+							NewAttribute.EnabledForRender = true;
+						}
+					}
+				});
+			}
+			
+			if (!AddLODFromMeshDescription(MoveTemp(ClonedDescription), InSkeletalMesh, MeshUtilities, InParams.bCacheOptimize))
 			{
 				// If we didn't get a model for LOD index 0, we don't have a mesh. Bail out.
 				if (bFirstSourceModel)

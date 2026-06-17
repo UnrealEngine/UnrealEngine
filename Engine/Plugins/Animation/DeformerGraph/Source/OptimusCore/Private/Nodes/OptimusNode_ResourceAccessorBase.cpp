@@ -163,7 +163,7 @@ void UOptimusNode_ResourceAccessorBase::SetResourceDescription(UOptimusResourceD
 
 	if (!EnumHasAnyFlags(InResourceDesc->DataType->UsageFlags, EOptimusDataTypeUsageFlags::Resource))
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Data type '%s' is not usable in a resource"),
+		UE_LOGF(LogOptimusCore, Error, "Data type '%ls' is not usable in a resource",
 		    *InResourceDesc->DataType->TypeName.ToString());
 		return;
 	}

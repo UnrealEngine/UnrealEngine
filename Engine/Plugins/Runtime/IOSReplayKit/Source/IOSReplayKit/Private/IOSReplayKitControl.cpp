@@ -8,13 +8,13 @@ void UIOSReplayKitControl::StartRecording(bool bMicrophoneEnabled)
     IIOSReplayKitModuleInterface::Get().Initialize(bMicrophoneEnabled, false);
     IIOSReplayKitModuleInterface::Get().StartRecording();
 	
-    UE_LOG(LogIOSReplayKit, Log, TEXT("Starting recording!"));
+    UE_LOGF(LogIOSReplayKit, Log, "Starting recording!");
 }
 
 void UIOSReplayKitControl::StopRecording()
 {
     IIOSReplayKitModuleInterface::Get().StopRecording();
-    UE_LOG(LogIOSReplayKit, Log, TEXT("Stopping recording!"));
+    UE_LOGF(LogIOSReplayKit, Log, "Stopping recording!");
 }
 
 void UIOSReplayKitControl::StartCaptureToFile(bool bMicrophoneEnabled)

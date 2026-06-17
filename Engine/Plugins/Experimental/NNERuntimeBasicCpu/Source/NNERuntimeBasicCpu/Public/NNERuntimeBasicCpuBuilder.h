@@ -99,13 +99,13 @@ namespace UE::NNE::RuntimeBasic
 			UE_API FWeightInitializationSettings();
 
 			// Type of initialization to use
-			EWeightInitializationType Type = EWeightInitializationType::KaimingGaussian;
+			EWeightInitializationType Type = EWeightInitializationType::KaimingUniform;
 
 			// Overall scale of the weight initialization
 			float Scale = 1.0f;
 
 			// If true, initializes biases using the given initialization method, otherwise initializes them to zeros
-			bool bInitializeBiases = false;
+			bool bInitializeBiases = true;
 		};
 
 		/** Linear Layer settings including the type of layer and the way the weights are initialized */
@@ -231,6 +231,9 @@ namespace UE::NNE::RuntimeBasic
 
 		/** Makes a TanH Activation Layer */
 		UE_API FModelBuilderElement MakeTanH(const uint32 InputOutputSize);
+
+		/** Makes a Softmax Layer */
+		UE_API FModelBuilderElement MakeSoftmax(const uint32 InputOutputSize);
 
 		/** Makes a Copy Layer */
 		UE_API FModelBuilderElement MakeCopy(const uint32 InputOutputSize);

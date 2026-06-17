@@ -49,4 +49,3 @@ private:
 	static TOptional<FChaosSolverEditorStyle> Singleton;
 };
 
-TOptional<FChaosSolverEditorStyle> FChaosSolverEditorStyle::Singleton;

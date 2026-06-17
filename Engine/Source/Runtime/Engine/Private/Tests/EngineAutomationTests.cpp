@@ -129,7 +129,7 @@ bool FStatsVerificationMapTest::RunTest(const FString& Parameters)
 	}
 	else
 	{
-		UE_LOG(LogEngineAutomationTests, Log, TEXT("Automation test map doesn't exist or is not set: %s.  \nUsing the currently loaded map."), *AutomationTestSettings->AutomationTestmap.GetLongPackageName());
+		UE_LOGF(LogEngineAutomationTests, Log, "Automation test map doesn't exist or is not set: %ls.  \nUsing the currently loaded map.", *AutomationTestSettings->AutomationTestmap.GetLongPackageName());
 	}
 
 	ADD_LATENT_AUTOMATION_COMMAND(FExecStringLatentCommand(TEXT("stat game")));
@@ -241,7 +241,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCVarEnvironmentTest, "System.Engine.Automation
  */
 bool FCVarEnvironmentTest::RunTest(const FString& Parameters)
 {
-	const FString DummyTestName = TEXT("Automation.DummyTestVariable");
+	const FString DummyTestName = "Automation.DummyTestVariable";
 	const int32 TestValue = 12345;
 
 	TAutoConsoleVariable<int32> CVarDummyTestVariable(
@@ -313,7 +313,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCVarEnvironmentReuseTest, "System.Engine.Autom
  */
 bool FCVarEnvironmentReuseTest::RunTest(const FString& Parameters)
 {
-	const FString DummyTestName = TEXT("Automation.DummyTestVariable");
+	const FString DummyTestName = "Automation.DummyTestVariable";
 
 	TAutoConsoleVariable<int32> CVarDummyTestVariable(
 		*DummyTestName,
@@ -1086,7 +1086,6 @@ bool FAutomationTestInequalityInt64::RunTest(const FString& Parameters)
 	return true;
 }
 
-#if PLATFORM_64BITS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAutomationTestInequalitySizeT, "TestFramework.Validation.TestInequalitySizeT", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter);
 bool FAutomationTestInequalitySizeT::RunTest(const FString& Parameters)
 {
@@ -1114,7 +1113,6 @@ bool FAutomationTestInequalitySizeT::RunTest(const FString& Parameters)
 
 	return true;
 }
-#endif // PLATFORM_64BITS
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAutomationTestInequalityFloat, "TestFramework.Validation.TestInequalityFloat", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter);
 bool FAutomationTestInequalityFloat::RunTest(const FString& Parameters)
@@ -1252,7 +1250,7 @@ bool FAutomationTestInequalityString::RunTest(const FString& Parameters)
 	const TCHAR* LowercaseCharPtr = TEXT("forty-two");
 	FString UppercaseString("FORTY-TWO");
 	const TCHAR* UppercaseCharPtr = TEXT("FORTY-TWO");
-	FString EmptyString("");
+	FString EmptyString;
 	const TCHAR* EmptyCharPtr = TEXT("");
 	FString DifferentString("42");
 	const TCHAR* DifferentCharPtr = TEXT("42");
@@ -1614,7 +1612,7 @@ void AttachmentTest_CommonTests(AActor* ParentActor, AActor* ChildActor, FAutoma
 	for (uint8 LocationInteger = (uint8)EAttachLocation::KeepRelativeOffset; LocationInteger <= (uint8)EAttachLocation::SnapToTargetIncludingScale; ++LocationInteger)
 	{
 #if DUMP_EXPECTED_TRANSFORMS
-		UE_LOG(LogTemp, Log, TEXT("{"));
+		UE_LOGF(LogTemp, Log, "{");
 #endif
 		EAttachLocation::Type Location = (EAttachLocation::Type)LocationInteger;
 
@@ -1629,11 +1627,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// check we have expected transforms for each mode
 #if DUMP_EXPECTED_TRANSFORMS
-		UE_LOG(LogTemp, Log, TEXT("\tFTransform("));
-		UE_LOG(LogTemp, Log, TEXT("\t\tFQuat(%.8ff, %.8ff, %.8ff, %.8ff),"), ChildActor->GetActorQuat().X, ChildActor->GetActorQuat().Y, ChildActor->GetActorQuat().Z, ChildActor->GetActorQuat().W);
-		UE_LOG(LogTemp, Log, TEXT("\t\tFVector(%.8ff, %.8ff, %.8ff),"), ChildActor->GetActorLocation().X, ChildActor->GetActorLocation().Y, ChildActor->GetActorLocation().Z);
-		UE_LOG(LogTemp, Log, TEXT("\t\tFVector(%.8ff, %.8ff, %.8ff)"), ChildActor->GetActorScale3D().X, ChildActor->GetActorScale3D().Y, ChildActor->GetActorScale3D().Z);
-		UE_LOG(LogTemp, Log, TEXT("\t),"));
+		UE_LOGF(LogTemp, Log, "\tFTransform(");
+		UE_LOGF(LogTemp, Log, "\t\tFQuat(%.8ff, %.8ff, %.8ff, %.8ff),", ChildActor->GetActorQuat().X, ChildActor->GetActorQuat().Y, ChildActor->GetActorQuat().Z, ChildActor->GetActorQuat().W);
+		UE_LOGF(LogTemp, Log, "\t\tFVector(%.8ff, %.8ff, %.8ff),", ChildActor->GetActorLocation().X, ChildActor->GetActorLocation().Y, ChildActor->GetActorLocation().Z);
+		UE_LOGF(LogTemp, Log, "\t\tFVector(%.8ff, %.8ff, %.8ff)", ChildActor->GetActorScale3D().X, ChildActor->GetActorScale3D().Y, ChildActor->GetActorScale3D().Z);
+		UE_LOGF(LogTemp, Log, "\t),");
 #endif
 
 		Test->TestTrue(FString::Printf(TEXT("Child world location was incorrect after attachment (was %s, should be %s)"), *ChildActor->GetActorLocation().ToString(), *LegacyExpectedChildTransforms[LocationInteger][0].GetLocation().ToString()), ChildActor->GetActorLocation().Equals(LegacyExpectedChildTransforms[LocationInteger][0].GetLocation(), KINDA_SMALL_NUMBER));
@@ -1649,18 +1647,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// check we have expected transforms for each mode
 #if DUMP_EXPECTED_TRANSFORMS
-		UE_LOG(LogTemp, Log, TEXT("\tFTransform("));
-		UE_LOG(LogTemp, Log, TEXT("\t\tFQuat(%.8ff, %.8ff, %.8ff, %.8ff),"), ChildActor->GetActorQuat().X, ChildActor->GetActorQuat().Y, ChildActor->GetActorQuat().Z, ChildActor->GetActorQuat().W);
-		UE_LOG(LogTemp, Log, TEXT("\t\tFVector(%.8ff, %.8ff, %.8ff),"), ChildActor->GetActorLocation().X, ChildActor->GetActorLocation().Y, ChildActor->GetActorLocation().Z);
-		UE_LOG(LogTemp, Log, TEXT("\t\tFVector(%.8ff, %.8ff, %.8ff)"), ChildActor->GetActorScale3D().X, ChildActor->GetActorScale3D().Y, ChildActor->GetActorScale3D().Z);
-		UE_LOG(LogTemp, Log, TEXT("\t),"));
+		UE_LOGF(LogTemp, Log, "\tFTransform(");
+		UE_LOGF(LogTemp, Log, "\t\tFQuat(%.8ff, %.8ff, %.8ff, %.8ff),", ChildActor->GetActorQuat().X, ChildActor->GetActorQuat().Y, ChildActor->GetActorQuat().Z, ChildActor->GetActorQuat().W);
+		UE_LOGF(LogTemp, Log, "\t\tFVector(%.8ff, %.8ff, %.8ff),", ChildActor->GetActorLocation().X, ChildActor->GetActorLocation().Y, ChildActor->GetActorLocation().Z);
+		UE_LOGF(LogTemp, Log, "\t\tFVector(%.8ff, %.8ff, %.8ff)", ChildActor->GetActorScale3D().X, ChildActor->GetActorScale3D().Y, ChildActor->GetActorScale3D().Z);
+		UE_LOGF(LogTemp, Log, "\t),");
 #endif
 
 		Test->TestTrue(FString::Printf(TEXT("Child relative location was incorrect after detachment (was %s, should be %s)"), *ChildActor->GetActorLocation().ToString(), *LegacyExpectedChildTransforms[LocationInteger][1].GetLocation().ToString()), ChildActor->GetActorLocation().Equals(LegacyExpectedChildTransforms[LocationInteger][1].GetLocation(), KINDA_SMALL_NUMBER));
 		Test->TestTrue(FString::Printf(TEXT("Child relative rotation was incorrect after detachment (was %s, should be %s)"), *ChildActor->GetActorQuat().ToString(), *LegacyExpectedChildTransforms[LocationInteger][1].GetRotation().ToString()), ChildActor->GetActorQuat().Equals(LegacyExpectedChildTransforms[LocationInteger][1].GetRotation(), KINDA_SMALL_NUMBER));
 		Test->TestTrue(FString::Printf(TEXT("Child relative scale was incorrect after detachment (was %s, should be %s)"), *ChildActor->GetActorScale3D().ToString(), *LegacyExpectedChildTransforms[LocationInteger][1].GetScale3D().ToString()), ChildActor->GetActorScale3D().Equals(LegacyExpectedChildTransforms[LocationInteger][1].GetScale3D(), KINDA_SMALL_NUMBER));
 #if DUMP_EXPECTED_TRANSFORMS
-		UE_LOG(LogTemp, Log, TEXT("},"));
+		UE_LOGF(LogTemp, Log, "},");
 #endif
 	}
 #endif
@@ -2026,17 +2024,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	for (uint8 RuleInteger0 = (uint8)EAttachmentRule::KeepRelative; RuleInteger0 <= (uint8)EAttachmentRule::SnapToTarget; ++RuleInteger0)
 	{
 #if DUMP_EXPECTED_TRANSFORMS
-		UE_LOG(LogTemp, Log, TEXT("{"));
+		UE_LOGF(LogTemp, Log, "{");
 #endif
 		for (uint8 RuleInteger1 = (uint8)EAttachmentRule::KeepRelative; RuleInteger1 <= (uint8)EAttachmentRule::SnapToTarget; ++RuleInteger1)
 		{
 #if DUMP_EXPECTED_TRANSFORMS
-			UE_LOG(LogTemp, Log, TEXT("\t{"));
+			UE_LOGF(LogTemp, Log, "\t{");
 #endif
 			for (uint8 RuleInteger2 = (uint8)EAttachmentRule::KeepRelative; RuleInteger2 <= (uint8)EAttachmentRule::SnapToTarget; ++RuleInteger2)
 			{
 #if DUMP_EXPECTED_TRANSFORMS
-				UE_LOG(LogTemp, Log, TEXT("\t\t{"));
+				UE_LOGF(LogTemp, Log, "\t\t{");
 #endif
 				EAttachmentRule Rule0 = (EAttachmentRule)RuleInteger0;
 				EAttachmentRule Rule1 = (EAttachmentRule)RuleInteger1;
@@ -2053,11 +2051,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				// check we have expected transforms for each mode
 #if DUMP_EXPECTED_TRANSFORMS
-				UE_LOG(LogTemp, Log, TEXT("\t\t\tFTransform("));
-				UE_LOG(LogTemp, Log, TEXT("\t\t\t\tFQuat(%.8ff, %.8ff, %.8ff, %.8ff),"), ChildActor->GetActorQuat().X, ChildActor->GetActorQuat().Y, ChildActor->GetActorQuat().Z, ChildActor->GetActorQuat().W);
-				UE_LOG(LogTemp, Log, TEXT("\t\t\t\tFVector(%.8ff, %.8ff, %.8ff),"), ChildActor->GetActorLocation().X, ChildActor->GetActorLocation().Y, ChildActor->GetActorLocation().Z);
-				UE_LOG(LogTemp, Log, TEXT("\t\t\t\tFVector(%.8ff, %.8ff, %.8ff)"), ChildActor->GetActorScale3D().X, ChildActor->GetActorScale3D().Y, ChildActor->GetActorScale3D().Z);
-				UE_LOG(LogTemp, Log, TEXT("\t\t\t),"));
+				UE_LOGF(LogTemp, Log, "\t\t\tFTransform(");
+				UE_LOGF(LogTemp, Log, "\t\t\t\tFQuat(%.8ff, %.8ff, %.8ff, %.8ff),", ChildActor->GetActorQuat().X, ChildActor->GetActorQuat().Y, ChildActor->GetActorQuat().Z, ChildActor->GetActorQuat().W);
+				UE_LOGF(LogTemp, Log, "\t\t\t\tFVector(%.8ff, %.8ff, %.8ff),", ChildActor->GetActorLocation().X, ChildActor->GetActorLocation().Y, ChildActor->GetActorLocation().Z);
+				UE_LOGF(LogTemp, Log, "\t\t\t\tFVector(%.8ff, %.8ff, %.8ff)", ChildActor->GetActorScale3D().X, ChildActor->GetActorScale3D().Y, ChildActor->GetActorScale3D().Z);
+				UE_LOGF(LogTemp, Log, "\t\t\t),");
 #endif
 
 				Test->TestTrue(FString::Printf(TEXT("Child world location was incorrect after attachment (was %s, should be %s)"), *ChildActor->GetActorLocation().ToString(), *ExpectedChildTransforms[RuleInteger0][RuleInteger1][RuleInteger2][0].GetLocation().ToString()), ChildActor->GetActorLocation().Equals(ExpectedChildTransforms[RuleInteger0][RuleInteger1][RuleInteger2][0].GetLocation(), UE_KINDA_SMALL_NUMBER));
@@ -2073,26 +2071,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				// check we have expected transforms for each mode
 #if DUMP_EXPECTED_TRANSFORMS
-				UE_LOG(LogTemp, Log, TEXT("\t\t\tFTransform("));
-				UE_LOG(LogTemp, Log, TEXT("\t\t\t\tFQuat(%.8ff, %.8ff, %.8ff, %.8ff),"), ChildActor->GetActorQuat().X, ChildActor->GetActorQuat().Y, ChildActor->GetActorQuat().Z, ChildActor->GetActorQuat().W);
-				UE_LOG(LogTemp, Log, TEXT("\t\t\t\tFVector(%.8ff, %.8ff, %.8ff),"), ChildActor->GetActorLocation().X, ChildActor->GetActorLocation().Y, ChildActor->GetActorLocation().Z);
-				UE_LOG(LogTemp, Log, TEXT("\t\t\t\tFVector(%.8ff, %.8ff, %.8ff)"), ChildActor->GetActorScale3D().X, ChildActor->GetActorScale3D().Y, ChildActor->GetActorScale3D().Z);
-				UE_LOG(LogTemp, Log, TEXT("\t\t\t),"));
+				UE_LOGF(LogTemp, Log, "\t\t\tFTransform(");
+				UE_LOGF(LogTemp, Log, "\t\t\t\tFQuat(%.8ff, %.8ff, %.8ff, %.8ff),", ChildActor->GetActorQuat().X, ChildActor->GetActorQuat().Y, ChildActor->GetActorQuat().Z, ChildActor->GetActorQuat().W);
+				UE_LOGF(LogTemp, Log, "\t\t\t\tFVector(%.8ff, %.8ff, %.8ff),", ChildActor->GetActorLocation().X, ChildActor->GetActorLocation().Y, ChildActor->GetActorLocation().Z);
+				UE_LOGF(LogTemp, Log, "\t\t\t\tFVector(%.8ff, %.8ff, %.8ff)", ChildActor->GetActorScale3D().X, ChildActor->GetActorScale3D().Y, ChildActor->GetActorScale3D().Z);
+				UE_LOGF(LogTemp, Log, "\t\t\t),");
 #endif
 
 				Test->TestTrue(FString::Printf(TEXT("Child relative location was incorrect after detachment (was %s, should be %s)"), *ChildActor->GetActorLocation().ToString(), *ExpectedChildTransforms[RuleInteger0][RuleInteger1][RuleInteger2][1].GetLocation().ToString()), ChildActor->GetActorLocation().Equals(ExpectedChildTransforms[RuleInteger0][RuleInteger1][RuleInteger2][1].GetLocation(), UE_KINDA_SMALL_NUMBER));
 				Test->TestTrue(FString::Printf(TEXT("Child relative rotation was incorrect after detachment (was %s, should be %s)"), *ChildActor->GetActorQuat().ToString(), *ExpectedChildTransforms[RuleInteger0][RuleInteger1][RuleInteger2][1].GetRotation().ToString()), ChildActor->GetActorQuat().Equals(ExpectedChildTransforms[RuleInteger0][RuleInteger1][RuleInteger2][1].GetRotation(), UE_KINDA_SMALL_NUMBER));
 				Test->TestTrue(FString::Printf(TEXT("Child relative scale was incorrect after detachment (was %s, should be %s)"), *ChildActor->GetActorScale3D().ToString(), *ExpectedChildTransforms[RuleInteger0][RuleInteger1][RuleInteger2][1].GetScale3D().ToString()), ChildActor->GetActorScale3D().Equals(ExpectedChildTransforms[RuleInteger0][RuleInteger1][RuleInteger2][1].GetScale3D(), UE_KINDA_SMALL_NUMBER));
 #if DUMP_EXPECTED_TRANSFORMS
-				UE_LOG(LogTemp, Log, TEXT("\t\t},"));
+				UE_LOGF(LogTemp, Log, "\t\t},");
 #endif
 			}
 #if DUMP_EXPECTED_TRANSFORMS
-			UE_LOG(LogTemp, Log, TEXT("\t},"));
+			UE_LOGF(LogTemp, Log, "\t},");
 #endif
 		}
 #if DUMP_EXPECTED_TRANSFORMS
-		UE_LOG(LogTemp, Log, TEXT("},"));
+		UE_LOGF(LogTemp, Log, "},");
 #endif
 	}
 #endif // TEST_NEW_ATTACHMENTS
@@ -2165,7 +2163,7 @@ bool FAutomationAttachment::RunTest(const FString& Parameters)
 	return false;
 }
 
-constexpr auto ExampleTag = "[TestExampleTag]";
+constexpr auto ExampleTag = "[TestExampleTag][MustPass]";
 constexpr auto OtherTag = "[SomeOtherTag]";
 constexpr auto NegativeTag = "[DoNotWant]";
 constexpr auto NegativeAndExampleTags = "[TestExampleTag][DoNotWant]";
@@ -2320,8 +2318,8 @@ bool FAutomationTagsFilterBothReverseOrder::RunTest(const FString& Parameters)
 	return true;
 }
 
-constexpr auto ComplexTags1 = "[TestExampleTagComplex][FirstExample]";
-constexpr auto ComplexTags2 = "[TestExampleTagComplex][SecondExample]";
+constexpr auto ComplexTags1 = "[TestExampleTagComplex][FirstExample][MustPass]";
+constexpr auto ComplexTags2 = "[TestExampleTagComplex][SecondExample][MustPass]";
 constexpr auto ComplexTagTestPath = "TestFramework.Tags.Complex";
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FAutomationTagsForComplexSuite, ComplexTagTestPath, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 void FAutomationTagsForComplexSuite::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const

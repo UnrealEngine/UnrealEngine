@@ -25,6 +25,7 @@ namespace Gauntlet
 		Cancelled,
 		TimedOut,
 		InsufficientDevices,
+		OperationalException,	// It's not a test failure, but also not specifically a Cancel, or Timeout, or lack of available devices
 	};
 
 	/// <summary>

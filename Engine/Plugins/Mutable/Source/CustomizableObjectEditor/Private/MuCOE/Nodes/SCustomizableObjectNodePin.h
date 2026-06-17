@@ -28,9 +28,9 @@ private:
 	
 	void OnTextCommited(const FText& InValue, ETextCommit::Type InCommitInfo);
 	
-	EVisibility GetWidgetVisibility() const;
+	EVisibility GetHideIfLinkedWidgetVisibility() const;
 
 
 	const FSlateBrush* PassThroughImageConnected = nullptr;
-		const FSlateBrush* PassThroughImageDisconnected = nullptr;
-	};
+	const FSlateBrush* PassThroughImageDisconnected = nullptr;
+};

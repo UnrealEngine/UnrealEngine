@@ -4,6 +4,10 @@
 
 #include "CoreMinimal.h"
 #include "Animation/AnimData/AttributeIdentifier.h"
+#include "Animation/BuiltInAttributeTypes.h"
+#include "UAF/Attributes/AttributeBindingIndex.h"
+#include "UAF/Attributes/AttributeBindingData.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
 
 #include "AbstractSkeletonSetBinding.generated.h"
 
@@ -43,11 +47,15 @@ class UAbstractSkeletonSetBinding : public UObject
 	GENERATED_BODY()
 
 public:
+	// UObject implementation
+	virtual void PostLoad() override;
+	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+
 	UE_API bool SetSkeleton(const TObjectPtr<USkeleton> InSkeleton);
 
 	UE_API TObjectPtr<USkeleton> GetSkeleton() const;
 
-	UE_API bool SetSetCollection(const TObjectPtr<const UAbstractSkeletonSetCollection> InSetCollection);
+	UE_API bool SetSetCollection(const TObjectPtr<UAbstractSkeletonSetCollection> InSetCollection);
 	
 	UE_API TObjectPtr<const UAbstractSkeletonSetCollection> GetSetCollection() const;
 	
@@ -68,9 +76,24 @@ public:
 		
 	// Attribute Bindings
 
+	// Adds all the default attributes that should always be present
+	UE_API void AddDefaultAttributes();
+
 	UE_API bool AddAttributeToSet(const FAnimationAttributeIdentifier Attribute, const FName SetName);
 
+	// Note this function does two different things depending on the type of attribute provided.
+	// If the attribute is bound then it is unbound from its set. This does not remove it from the
+	// set binding and instead just assigns it to the NANE_None set.
+	// If the attribute is unbound then it is completely removed from the set binding.
+	// TODO: This function needs to be changed to avoid confusion
 	UE_API bool RemoveAttributeFromSet(const FAnimationAttributeIdentifier Attribute);
+
+	// Unbinds all attributes bound to a set. Returns whether or not any attributes were removed.
+	UE_API bool RemoveAllFromSet(const FName SetName);
+	
+	// Returns if an attribute with the given name is currently stored in this set binding.
+	// Note that an attribute existing does not mean it is bound to a set.
+	[[nodiscard]] UE_API bool ContainsAttribute(const FName AttributeName) const;
 	
 	// Returns true if the provided attribute is in ANY set
 	UE_API bool IsAttributeInSet(const FAnimationAttributeIdentifier Attribute) const;
@@ -80,9 +103,29 @@ public:
 
 	UE_API const TConstArrayView<FAbstractSkeleton_AttributeBinding> GetAttributeBindings() const;
 
+#if WITH_EDITOR
+	UE_API FDelegateHandle RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate&& InDelegate);
+	UE_API bool UnregisterOnBindingsChanged(const FDelegateHandle InHandle);
+#endif
+
 private:
+#if WITH_EDITOR
+	void OnSkeletonChanged();
+
+	void OnSetCollectionChanged();
+
+	// If a change is made to the set collection while we are loaded/unloaded we need
+	// to remove any bindings that are bound to invalid sets
+	void FilterOrphanedBindings();
+#endif
+
+	// Called internally whenever a change is made to the attribute bindings (bones + attributes)
+	void OnBindingsChanged();
+
+	void RebuildBindingData();
+
 	UPROPERTY()
-	TObjectPtr<const UAbstractSkeletonSetCollection> SetCollection;
+	TObjectPtr<UAbstractSkeletonSetCollection> SetCollection;
 	
 	UPROPERTY(AssetRegistrySearchable)
 	TObjectPtr<USkeleton> Skeleton;
@@ -92,6 +135,14 @@ private:
 
 	UPROPERTY()
 	TArray<FAbstractSkeleton_AttributeBinding> AttributeBindings;
+
+	// TODO: Cache sets in PostLoad for cooked builds
+
+#if WITH_EDITOR
+	FDelegateHandle SetCollectionChangedHandle;
+
+	FSimpleMulticastDelegate OnBindingsChangedDelegate;
+#endif
 };
 
 #undef UE_API

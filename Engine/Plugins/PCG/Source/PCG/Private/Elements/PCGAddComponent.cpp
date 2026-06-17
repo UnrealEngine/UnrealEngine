@@ -2,8 +2,8 @@
 
 #include "Elements/PCGAddComponent.h"
 
-#include "PCGComponent.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedResourceContainer.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -13,7 +13,12 @@
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Engine.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/Package.h"
+
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAddComponent)
 
@@ -30,6 +35,12 @@ void UPCGAddComponentSettings::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
+	// Note: Before we were not allowing template editing if we were spawning as attribute, so force it at false in that case.
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGAllowTemplateWhenSpawningFromAttribute && bUseClassAttribute)
+	{
+		bAllowTemplateComponentEditing = false;
+	}
+
 	SetupOnBlueprintChangedEvent();
 
 	if (TemplateComponentClass && TemplateComponent)
@@ -166,7 +177,7 @@ void UPCGAddComponentSettings::RefreshTemplateComponent()
 				Options.bNotifyObjectReplacement = true;
 				UEngine::CopyPropertiesForUnrelatedObjects(TemplateComponent, NewTemplateComponent, Options);
 
-				TemplateComponent->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_ForceNoResetLoaders);
+				TemplateComponent->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 				TMap<UObject*, UObject*> OldToNew;
 				OldToNew.Emplace(TemplateComponent, NewTemplateComponent);
@@ -181,7 +192,7 @@ void UPCGAddComponentSettings::RefreshTemplateComponent()
 			TemplateComponent->Modify();
 
 			// Outer to this object
-			TemplateComponent->Rename(nullptr, this, REN_DoNotDirty | REN_DontCreateRedirectors | REN_ForceNoResetLoaders);
+			TemplateComponent->Rename(nullptr, this, REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}
 	}
 	else
@@ -237,8 +248,8 @@ bool FPCGAddComponentElement::ExecuteInternal(FPCGContext* InContext) const
 	TArray<FPCGTaggedData> TargetActors = Context->InputData.GetInputsByPin(PCGAddComponentConstants::TargetActorPinLabel);
 
 	// Early outs & validation
-	const UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	if (Inputs.Num() == 0 || !SourceComponent)
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	if (Inputs.Num() == 0 || !ExecutionSource)
 	{
 		return true;
 	}
@@ -344,8 +355,14 @@ bool FPCGAddComponentElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 		else
 		{
-			// Wrap on default actor namely the owner of the PCG component.
-			TargetActorAccessor = MakeUnique<FPCGConstantValueAccessor<FSoftObjectPath>>(FSoftObjectPath(SourceComponent->GetOwner()));
+			if (!ExecutionSource->GetExecutionState().GetTarget())
+			{
+				PCGE_LOG(Error, GraphAndLog, LOCTEXT("DefaultTargetSourceInvalid", "Unable to retrieve the owner of the execution source."));
+				continue;
+			}
+
+			// Wrap on the execution source target (in most cases, this will be the owner of the PCG component)
+			TargetActorAccessor = MakeUnique<FPCGConstantValueAccessor<FSoftObjectPath>>(FSoftObjectPath(ExecutionSource->GetExecutionState().GetTarget()));
 			TargetActorKeys = MakeUnique<FPCGAttributeAccessorKeysSingleObjectPtr<void>>();
 		}
 
@@ -374,6 +391,8 @@ bool FPCGAddComponentElement::ExecuteInternal(FPCGContext* InContext) const
 
 		// Now create and add the components
 		AddComponents(Context,
+			OriginalData,
+			Settings,
 			TransformAccessor.Get(),
 			TransformKeys.Get(),
 			ClassOrTemplateAccessor.Get(),
@@ -394,6 +413,8 @@ bool FPCGAddComponentElement::ExecuteInternal(FPCGContext* InContext) const
 }
 
 void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
+	const UPCGData* OriginalData,
+	const UPCGAddComponentSettings* Settings,
 	const IPCGAttributeAccessor* TransformAccessor,
 	const IPCGAttributeAccessorKeys* TransformKeys,
 	const IPCGAttributeAccessor* ClassOrTemplateAccessor,
@@ -409,9 +430,9 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 	check(OutputComponentAccessor && OutputComponentKeys);
 
 	// TODO: implement component reuse
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	check(SourceComponent);
-	const bool bIsInPreviewMode = SourceComponent->IsInPreviewMode();
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	check(ExecutionSource);
+	const bool bIsInPreviewMode = ExecutionSource->GetExecutionState().IsInPreviewMode();
 	const EObjectFlags ObjectFlags = bIsInPreviewMode ? RF_Transient : RF_NoFlags;
 
 	// Similar approach to PCGMetadataCommon::ApplyOnAccessorRange
@@ -424,8 +445,16 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 		return;
 	}
 
+	FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(ExecutionSource);
+	UObject* ExecutionSourceAsObject = Cast<UObject>(ExecutionSource);
+	if (!ManagedResourcesContainerHelper.IsValid() || !ExecutionSourceAsObject)
+	{
+		// Need resource container for tracking purposes
+		return;
+	}
+
 	// TODO: root location? (needed for reuse) + settings UID
-	UPCGManagedComponentList* Resource = NewObject<UPCGManagedComponentList>(SourceComponent);
+	UPCGManagedComponentList* Resource = NewObject<UPCGManagedComponentList>(ExecutionSourceAsObject);
 	check(Resource);
 	Resource->GeneratedComponents.Reserve(NumberOfEntries);
 
@@ -458,6 +487,10 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 			continue;
 		}
 
+#if WITH_EDITOR
+		FScopedTransaction Transaction(LOCTEXT("AddComponents", "Adding components to actors from PCG"), Context->ExecutionSource->GetExecutionState().UseTransactions());
+#endif
+
 		for (int32 j = 0; j < TransformsView.Num(); ++j)
 		{
 			ComponentReferencesView[j] = FSoftObjectPath();
@@ -472,11 +505,28 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 			TSoftClassPtr<UActorComponent> ComponentClassPtr(ClassOrTemplatePath);
 			ComponentClass = ComponentClassPtr.Get();
 
+			bool bCopyTemplateComponent = false;
+
 			if (!ComponentClass)
 			{
 				TSoftObjectPtr<UActorComponent> ComponentObjectPtr(ClassOrTemplatePath);
 				ComponentTemplate = ComponentObjectPtr.Get();
 				ComponentClass = ComponentTemplate ? ComponentTemplate->GetClass() : nullptr;
+			}
+			else if (Settings->bAllowTemplateComponentEditing && Settings->TemplateComponent)
+			{
+				// Use the Template from the settings if it exists. Only use it if it is a parent class of the class we want to spawn
+				if (!ComponentClass->IsChildOf(Settings->TemplateComponent->GetClass()))
+				{
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidTemplateClass", "For input {0}, point index {1}, tried to spawn a component of class {2}, while providing a template component of type {3}. This is invalid. The template component must be of a parent class of the spawned component class."),
+						Context->CurrentInputIndex,
+						j,
+						FText::FromName(ComponentClass->GetFName()),
+						FText::FromName(Settings->TemplateComponent->GetClass()->GetFName())));
+					continue;
+				}
+
+				bCopyTemplateComponent = true;
 			}
 			
 			if (TargetActor && ComponentClass)
@@ -486,6 +536,22 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 				if (!Component)
 				{
 					continue;
+				}
+
+				if (bCopyTemplateComponent)
+				{
+					UEngine::CopyPropertiesForUnrelatedObjects(Settings->TemplateComponent, Component);
+				}
+
+				if (!Settings->PropertyOverrideDescriptions.IsEmpty() && OriginalData)
+				{
+					FPCGObjectOverrides DescriptorOverride(ComponentTemplate);
+					DescriptorOverride.Initialize(Settings->PropertyOverrideDescriptions, ComponentTemplate, OriginalData, Context);
+					const int32 Index = StartIndex + j;
+					if (DescriptorOverride.IsValid() && !DescriptorOverride.Apply(Index))
+					{
+						PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("FailOverride", "Failed to override descriptor for input {0}"), Index));
+					}
 				}
 
 				Component->RegisterComponent();
@@ -501,7 +567,11 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 					SceneComponent->SetWorldTransform(Transform);
 				}
 
-				Component->ComponentTags.Add(SourceComponent->GetFName());
+				if (UObject* SourceObject = Cast<UObject>(ExecutionSource))
+				{
+					Component->ComponentTags.Add(SourceObject->GetFName());
+				}
+				
 				Component->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
 
 				// Add component reference on output data
@@ -519,7 +589,7 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 	// Finally add the resource to the component
 	if (!Resource->GeneratedComponents.IsEmpty())
 	{
-		SourceComponent->AddToManagedResources(Resource);
+		ManagedResourcesContainerHelper.AddManagedResource(Resource);
 	}	
 }
 

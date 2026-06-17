@@ -113,6 +113,11 @@ void UAvaShapeCubeDynamicMesh::OnSizeChanged()
 	MarkAllMeshesDirty();
 }
 
+bool UAvaShapeCubeDynamicMesh::CanUpdateMeshInAnyThread() const
+{
+	return GetClass() == UAvaShapeCubeDynamicMesh::StaticClass();
+}
+
 void UAvaShapeCubeDynamicMesh::OnSegmentChanged()
 {
 	MarkAllMeshesDirty();

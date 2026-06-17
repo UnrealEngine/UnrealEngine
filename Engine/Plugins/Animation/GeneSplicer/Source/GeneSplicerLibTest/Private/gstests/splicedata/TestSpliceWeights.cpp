@@ -16,9 +16,9 @@
 
 class TestSpliceWeights : public ::testing::Test {
 
-    protected:
-        gs4::AlignedMemoryResource memRes;
-        std::unique_ptr<gs4::SpliceWeights> spliceWeights;
+protected:
+    gs4::AlignedMemoryResource memRes;
+    std::unique_ptr<gs4::SpliceWeights> spliceWeights;
 };
 
 TEST_F(TestSpliceWeights, getRegionCount) {
@@ -36,10 +36,7 @@ TEST_F(TestSpliceWeights, GetWeightsForDNA) {
     std::uint16_t regionCount = 4u;
     spliceWeights.reset(new gs4::SpliceWeights{dnaCount, regionCount, &memRes});
 
-    const float weights[] = {
-        0.0f, 0.0f, 0.0f, 0.0f,
-        0.0f, 0.0f, 0.0f, 0.0f,
-        0.0f, 0.5f, 0.6f, 0.8f};
+    const float weights[] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 0.6f, 0.8f};
 
     spliceWeights->set(0u, {weights, static_cast<std::size_t>(regionCount * dnaCount)});
     ASSERT_EQ(spliceWeights->get(0), (gs4::ConstArrayView<float>{weights, 4ul}));
@@ -52,10 +49,7 @@ TEST_F(TestSpliceWeights, GetWeightData) {
     std::uint16_t regionCount = 4u;
     spliceWeights.reset(new gs4::SpliceWeights{dnaCount, regionCount, &memRes});
 
-    const float weights[] = {
-        0.0f, 0.0f, 0.0f, 0.0f,
-        0.0f, 0.0f, 0.0f, 0.0f,
-        0.0f, 0.5f, 0.6f, 0.8f};
+    const float weights[] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 0.6f, 0.8f};
 
     spliceWeights->set(0u, {weights, static_cast<std::size_t>(regionCount * dnaCount)});
     auto data = spliceWeights->getData();
@@ -71,9 +65,7 @@ TEST_F(TestSpliceWeights, OffsetSetWeightData) {
     std::uint16_t regionCount = 4u;
     spliceWeights.reset(new gs4::SpliceWeights{dnaCount, regionCount, &memRes});
 
-    const float weights[] = {
-        0.1f, 0.2f, 0.3f, 0.4f,
-        0.5f, 0.6f, 0.7f, 0.8f};
+    const float weights[] = {0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f};
 
     spliceWeights->set(1u, {weights, static_cast<std::size_t>(regionCount * 2u)});
     auto data = spliceWeights->getData();

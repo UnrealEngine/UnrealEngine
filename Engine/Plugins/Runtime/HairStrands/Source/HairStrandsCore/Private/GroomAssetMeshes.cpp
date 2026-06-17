@@ -32,7 +32,7 @@ FString FHairGroupsMeshesSourceDescription::GetMeshKey() const
 		FStaticMeshSourceModel& SourceModel = ImportedMesh->GetSourceModel(0);
 		if (SourceModel.GetMeshDescriptionBulkData())
 		{
-			return SourceModel.GetMeshDescriptionBulkData()->GetIdString();
+			return SourceModel.GetMeshDescriptionBulkData()->GetUnversionedIdString();
 		}
 	}
 #endif
@@ -44,7 +44,7 @@ bool FHairGroupsMeshesSourceDescription::HasMeshChanged() const
 #if WITH_EDITORONLY_DATA
 	if (ImportedMesh)
 	{
-		return ImportedMeshKey == GetMeshKey();
+		return ImportedMeshKey != GetMeshKey();
 	}
 #endif
 	return false;

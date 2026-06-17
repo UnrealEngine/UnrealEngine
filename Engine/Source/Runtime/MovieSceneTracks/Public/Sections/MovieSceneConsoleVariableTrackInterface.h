@@ -3,14 +3,12 @@
 #pragma once
 
 #include "Containers/ContainersFwd.h"
+#include "Templates/TupleFwd.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Interface.h"
 
 #include "MovieSceneConsoleVariableTrackInterface.generated.h"
-
-template<typename...> struct TTuple;
-class FString;
 
 UINTERFACE(MinimalAPI)
 class UMovieSceneConsoleVariableTrackInterface : public UInterface

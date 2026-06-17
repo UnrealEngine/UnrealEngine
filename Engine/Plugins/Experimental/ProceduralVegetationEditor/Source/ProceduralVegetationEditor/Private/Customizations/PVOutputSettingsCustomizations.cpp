@@ -10,7 +10,7 @@
 
 #include "Framework/Docking/TabManager.h"
 
-#include "Nodes/PVOutputSettings.h"
+#include "Nodes/PVExportSettings.h"
 
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
@@ -20,11 +20,6 @@ FReply OnOpenProjectSettings()
 {
 	FModuleManager::GetModulePtr<ISettingsModule>("Settings")->ShowViewer("Project", "Engine", "Rendering");
 	return FReply::Handled();
-}
-
-FString GetInternalName(const TSharedPtr<IPropertyHandle>& ChildHandle)
-{
-	return ChildHandle->GetProperty()->GetName();
 }
 
 TSharedRef<IPropertyTypeCustomization> FPVOutputSettingsCustomizations::MakeInstance()
@@ -45,6 +40,11 @@ void FPVOutputSettingsCustomizations::CustomizeChildren(
 	IPropertyTypeCustomizationUtils& CustomizationUtils
 )
 {
+	const auto GetInternalName = [](const TSharedPtr<IPropertyHandle>& ChildHandle)
+		{
+			return ChildHandle->GetProperty()->GetName();
+		};
+	
 	uint32 NumChild;
 	PropertyHandle->GetNumChildren(NumChild);
 

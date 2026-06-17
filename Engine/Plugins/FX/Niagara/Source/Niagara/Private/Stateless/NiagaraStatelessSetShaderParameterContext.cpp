@@ -2,10 +2,12 @@
 
 #include "Stateless/NiagaraStatelessSetShaderParameterContext.h"
 
-FNiagaraStatelessSetShaderParameterContext::FNiagaraStatelessSetShaderParameterContext(const FNiagaraStatelessSpaceTransforms& InSpaceTransforms, TConstArrayView<uint8> InRendererParameterData, TConstArrayView<uint8> InBuiltData, const FShaderParametersMetadata* InShaderParametersMetadata, uint8* InShaderParameters)
+FNiagaraStatelessSetShaderParameterContext::FNiagaraStatelessSetShaderParameterContext(const FNiagaraStatelessSpaceTransforms& InSpaceTransforms, TConstArrayView<uint8> InRendererParameterData, TConstArrayView<uint8> InBuiltData, TConstArrayView<uint8> InSharedBuiltData, TConstArrayView<TPair<FName, uint32>> InSharedBuiltDataOffsets, const FShaderParametersMetadata* InShaderParametersMetadata, uint8* InShaderParameters)
 	: SpaceTransforms(InSpaceTransforms)
 	, RendererParameterData(InRendererParameterData)
 	, BuiltData(InBuiltData)
+	, SharedBuiltData(InSharedBuiltData)
+	, SharedBuiltDataOffsets(InSharedBuiltDataOffsets)
 	, ShaderParametersBase(InShaderParameters)
 	, ParameterOffset(0)
 	, ShaderParametersMetadata(InShaderParametersMetadata)
@@ -23,6 +25,20 @@ void FNiagaraStatelessSetShaderParameterContext::TransformVectorRangeToScaleBias
 	{
 		OutScale = FNiagaraStatelessRangeDefaultValue<FVector3f>::Zero();
 		OutBias  = SpaceTransforms.TransformVector(SourceSpace, GetRendererParameterValue(Range.ParameterOffset, Range.Min));
+	}
+}
+
+void FNiagaraStatelessSetShaderParameterContext::TransformVectorNoScaleRangeToScaleBias(const FNiagaraStatelessRangeVector3& Range, ENiagaraCoordinateSpace SourceSpace, FVector3f& OutScale, FVector3f& OutBias) const
+{
+	if (Range.ParameterOffset == INDEX_NONE)
+	{
+		OutScale = SpaceTransforms.TransformVectorNoScale(SourceSpace, Range.GetScale());
+		OutBias = SpaceTransforms.TransformVectorNoScale(SourceSpace, Range.Min);
+	}
+	else
+	{
+		OutScale = FNiagaraStatelessRangeDefaultValue<FVector3f>::Zero();
+		OutBias = SpaceTransforms.TransformVectorNoScale(SourceSpace, GetRendererParameterValue(Range.ParameterOffset, Range.Min));
 	}
 }
 
@@ -77,10 +93,10 @@ void FNiagaraStatelessSetShaderParameterContext::ValidateIncludeStructType(uint3
 		}
 
 		const TCHAR* StructType = Member.GetStructMetadata() ? Member.GetStructMetadata()->GetStructTypeName() : TEXT("null");
-		UE_LOG(LogNiagara, Fatal, TEXT("Shader parameter struct member (%s) at offset (%u) is not of type (%s) struct type is (%s)"), Member.GetName(), StructOffset, StructMetaData->GetStructTypeName(), StructType);
+		UE_LOGF(LogNiagara, Fatal, "Shader parameter struct member (%ls) at offset (%u) is not of type (%ls) struct type is (%ls)", Member.GetName(), StructOffset, StructMetaData->GetStructTypeName(), StructType);
 		return;
 	}
 
-	UE_LOG(LogNiagara, Fatal, TEXT("Failed to find shader parameter struct member type (%s) at offset (%u)"), StructMetaData->GetStructTypeName(), StructOffset);
+	UE_LOGF(LogNiagara, Fatal, "Failed to find shader parameter struct member type (%ls) at offset (%u)", StructMetaData->GetStructTypeName(), StructOffset);
 }
 #endif //DO_CHECK

@@ -723,7 +723,7 @@ export class JobDetailsV2 extends PollBase {
             return;
          }
 
-         [step.inputDependencies, step.orderDependencies].flat().forEach(id => {
+         [step.inputDependencies, step.optionalInputDependencies, step.orderDependencies].flat().forEach(id => {
             const s = this.stepById(id);
             if (s && !steps.find(s => s.id === id)) {
                steps.push(s);

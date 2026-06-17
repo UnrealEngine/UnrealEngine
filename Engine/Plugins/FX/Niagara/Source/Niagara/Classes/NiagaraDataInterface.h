@@ -27,6 +27,8 @@ class FNiagaraSystemInstance;
 struct FNiagaraDataInterfaceHlslGenerationContext;
 class FNiagaraGPUInstanceCountManager;
 class FNiagaraGpuReadbackManager;
+class FNiagaraScriptRuntimeData;
+struct FNiagaraScriptResolvedDataInterfaceInfo;
 
 namespace ERHIFeatureLevel { enum Type : int; }
 
@@ -119,8 +121,7 @@ struct NDI_FUNC_BINDER(ClassName, FuncName)\
 	template<typename ... ParamTypes>\
 	static void Bind(UNiagaraDataInterface* Interface, const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction &OutFunc)\
 	{\
-		auto Lambda = [Interface](FVectorVMExternalFunctionContext& Context) { static_cast<ClassName*>(Interface)->FuncName<ParamTypes...>(Context); };\
-		OutFunc = FVMExternalFunction::CreateLambda(Lambda);\
+		OutFunc.BindUObject(static_cast<ClassName*>(Interface), &ClassName::FuncName<ParamTypes...>);\
 	}\
 };
 
@@ -129,8 +130,7 @@ struct NDI_FUNC_BINDER(ClassName, FuncName)\
 {\
 	static void Bind(UNiagaraDataInterface* Interface, FVMExternalFunction &OutFunc)\
 	{\
-		auto Lambda = [Interface](FVectorVMExternalFunctionContext& Context) { static_cast<ClassName*>(Interface)->FuncName(Context); };\
-		OutFunc = FVMExternalFunction::CreateLambda(Lambda);\
+		OutFunc.BindUObject(static_cast<ClassName*>(Interface), &ClassName::FuncName);\
 	}\
 };
 
@@ -141,7 +141,7 @@ struct NDI_FUNC_BINDER(ClassName, FuncName)\
 	static void Bind(UNiagaraDataInterface* Interface, FVMExternalFunction &OutFunc, VarTypes... Var)\
 	{\
 		auto Lambda = [Interface, Var...](FVectorVMExternalFunctionContext& Context) { static_cast<ClassName*>(Interface)->FuncName(Context, Var...); };\
-		OutFunc = FVMExternalFunction::CreateLambda(Lambda);\
+		OutFunc.BindLambda(Lambda);\
 	}\
 };
 
@@ -405,9 +405,6 @@ struct FNiagaraDataInterfaceProxy
 	virtual int32 PerInstanceDataPassedToRenderThreadSize() const = 0;
 	virtual void ConsumePerInstanceDataFromGameThread(void* PerInstanceData, const FNiagaraSystemInstanceID& Instance) { check(false); }
 
-	// #todo(dmp): move all of this stuff to the RW interface to keep it out of here?
-	FName SourceDIName;
-
 	// New data interface path
 	virtual void ResetData(const FNDIGpuComputeResetContext& Context) { }
 	virtual void PreStage(const FNDIGpuComputePreStageContext& Context) {}
@@ -422,9 +419,25 @@ struct FNiagaraDataInterfaceProxy
 
 	virtual FNiagaraDataInterfaceProxyRW* AsIterationProxy() { return nullptr; }
 
+	inline FName GetSourceDIName() const
+	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return IsInGameThread() || IsInParallelGameThread() ? SourceDIName : SourceDIName_RT;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	void SetSourceDIName(FName InName);
+
 #if NIAGARA_VALIDATE_NDIPROXY_REFS
 	std::atomic<int32> ProxyTickRefs;
 #endif
+
+	// #todo(dmp): move all of this stuff to the RW interface to keep it out of here?
+	UE_DEPRECATED(5.8, "Please update your API to use the get API to read SourceDIName")
+	FName SourceDIName;
+
+private:
+	FName SourceDIName_RT;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -554,7 +567,7 @@ struct FNDIStageTickHandler
 	TArray<int32> PostStageTickList;
 	ENiagaraScriptUsage Usage;
 
-	void Init(UNiagaraScript* Script, FNiagaraSystemInstance* Instance);
+	void Init(ENiagaraScriptUsage ScriptUsage, const FNiagaraScriptRuntimeData* ScriptRuntimeData, FNiagaraSystemInstance* Instance);
 	void PreStageTick(FNiagaraSystemInstance* Instance, float DeltaSeconds);
 	void PostStageTick(FNiagaraSystemInstance* Instance, float DeltaSeconds);
 	void Empty()
@@ -604,10 +617,10 @@ public:
 #endif
 
 	/** Allows data interfaces to cache any static data that may be shared between instances */
-	virtual void CacheStaticBuffers(struct FNiagaraSystemStaticBuffers& StaticBuffers, const FNiagaraVariable& ResolvedVariable, bool bUsedByCPU, bool bUsedByGPU) {}
+	virtual void CacheStaticBuffers(struct FNiagaraSystemStaticBuffers& StaticBuffers, bool bIsExternalDataInterface, bool bUsedByCPU, bool bUsedByGPU) {}
 
 	virtual bool NeedsGPUContextInit() const { return false; }
-	virtual bool GPUContextInit(const FNiagaraScriptDataInterfaceCompileInfo& InInfo, void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) const { return false; }
+	virtual bool GPUContextInit(const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData, const TArray<FVMExternalFunctionBindingInfo>& CalledFunctions, void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) const { return false; }
 
 	/** Initializes the per instance data for this interface. Returns false if there was some error and the simulation should be disabled. */
 	virtual bool InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) { return true; }

@@ -11,6 +11,7 @@
 #include "RHIPipeline.h"
 #include "Templates/RefCounting.h"
 
+class FD3D12DescriptorManager;
 class FD3D12View;
 
 struct FD3D12DescriptorHeap;
@@ -78,20 +79,24 @@ inline D3D12_DESCRIPTOR_HEAP_FLAGS Translate(ED3D12DescriptorHeapFlags InHeapFla
 	return D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
 }
 
+using FD3D12DescriptorIndex = uint32;
+
 namespace UE::D3D12Descriptors
 {
 	FD3D12DescriptorHeap* CreateDescriptorHeap(FD3D12Device* Device, const TCHAR* DebugName, ERHIDescriptorHeapType HeapType, uint32 NumDescriptors, ED3D12DescriptorHeapFlags Flags, bool bGlobal = false);
+
+	void CopyDescriptor(FD3D12Device* Device, FD3D12DescriptorHeap* TargetHeap, FD3D12DescriptorIndex DstIndex, D3D12_CPU_DESCRIPTOR_HANDLE SrcCpuHandle);
 	void CopyDescriptor(FD3D12Device* Device, FD3D12DescriptorHeap* TargetHeap, FRHIDescriptorHandle DstHandle, D3D12_CPU_DESCRIPTOR_HANDLE SrcCpuHandle);
+
 	void CopyDescriptors(FD3D12Device* Device, FD3D12DescriptorHeap* TargetHeap, FD3D12DescriptorHeap* SourceHeap, uint32 FirstDescriptor, uint32 NumDescriptors);
-	void CopyDescriptors(FD3D12Device* Device, FD3D12DescriptorHeap* TargetHeap, FD3D12DescriptorHeap* SourceHeap, TConstArrayView<FRHIDescriptorHandle> Handles);
-	void CopyDescriptors(FD3D12Device* Device, FD3D12DescriptorHeap* TargetHeap, TConstArrayView<FRHIDescriptorHandle> DstHandles, TConstArrayView<FD3D12OfflineDescriptor> SrcOfflineDescriptors);
+	void CopyDescriptors(FD3D12Device* Device, FD3D12DescriptorHeap* TargetHeap, FD3D12DescriptorHeap* SourceHeap, TConstArrayView<FD3D12DescriptorIndex> Indices);
 
 	FD3D12OfflineDescriptor CreateOfflineCopy(FD3D12Device* Device, D3D12_CPU_DESCRIPTOR_HANDLE InDescriptor, ERHIDescriptorHeapType InType);
 	FD3D12OfflineDescriptor CreateOfflineCopy(FD3D12Device* Device, FD3D12DescriptorHeap* InHeap, FRHIDescriptorHandle InHandle);
 	void FreeOfflineCopy(FD3D12Device* Device, FD3D12OfflineDescriptor& InDescriptor, ERHIDescriptorHeapType InType);
 }
 
-struct FD3D12DescriptorHeap : public FD3D12DeviceChild, public FThreadSafeRefCountedObject
+struct FD3D12DescriptorHeap : public FD3D12DeviceChild, public FRefCountedObject
 {
 public:
 	FD3D12DescriptorHeap() = delete;
@@ -101,6 +106,9 @@ public:
 
 	// Heap created as a suballocation of another heap.
 	FD3D12DescriptorHeap(FD3D12DescriptorHeap* SubAllocateSourceHeap, uint32 InOffset, uint32 InNumDescriptors);
+
+	// Heap created as an allocation from a descriptor manager.
+	FD3D12DescriptorHeap(FD3D12DescriptorManager* Manager, uint32 InOffset, uint32 InNumDescriptors);
 
 	~FD3D12DescriptorHeap();
 
@@ -128,6 +136,9 @@ public:
 
 private:
 	TRefCountPtr<ID3D12DescriptorHeap> Heap;
+
+	// Manager this heap is a suballocation of, if any.
+	FD3D12DescriptorManager* Manager = nullptr;
 
 	const CD3DX12_CPU_DESCRIPTOR_HANDLE CpuBase;
 	const CD3DX12_GPU_DESCRIPTOR_HANDLE GpuBase;
@@ -163,6 +174,9 @@ public:
 	inline       FD3D12DescriptorHeap* GetHeap()       { return Heap.GetReference(); }
 	inline const FD3D12DescriptorHeap* GetHeap() const { return Heap.GetReference(); }
 
+	FD3D12DescriptorHeap* AllocateSubheap(uint32 InNumDescriptors);
+	void FreeSubheap(FD3D12DescriptorHeap* InHeap);
+
 	bool HandlesHeapAllocationsWithFlags(ERHIDescriptorHeapType InHeapType, ED3D12DescriptorHeapFlags InHeapFlags) const
 	{
 		return HandlesAllocations(D3D12DescriptorTypeMaskFromHeapType(InHeapType)) && Heap->GetFlags() == InHeapFlags;
@@ -172,7 +186,6 @@ public:
 	{
 		return HandlesAllocation(InDescriptorType) && Heap->GetFlags() == InHeapFlags;
 	}
-
 
 	inline bool IsHeapAChild(const FD3D12DescriptorHeap* InHeap)
 	{
@@ -307,7 +320,6 @@ public:
 	FD3D12DescriptorHeap* AllocateIndependentHeap(const TCHAR* InDebugName, ERHIDescriptorHeapType InHeapType, uint32 InNumDescriptors, ED3D12DescriptorHeapFlags InHeapFlags);
 	FD3D12DescriptorHeap* AllocateHeap(const TCHAR* InDebugName, ERHIDescriptorHeapType InHeapType, uint32 InNumDescriptors, ED3D12DescriptorHeapFlags InHeapFlags);
 	void DeferredFreeHeap(FD3D12DescriptorHeap* InHeap);
-	void ImmediateFreeHeap(FD3D12DescriptorHeap* InHeap);
 
 	void AddHeapToPool(TRefCountPtr<ID3D12DescriptorHeap>&& InHeap, ERHIDescriptorHeapType InType, uint32 InNumDescriptors, ED3D12DescriptorHeapFlags InFlags);
 

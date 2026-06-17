@@ -2,42 +2,43 @@
 
 #pragma once
 #include "Component/AnimNextComponent.h"
+#include "Module/AnimNextModule.h"
+#include "Module/UAFWeakSystemReference.h"
 
 struct FAnimMixerUtils
 {
-
-	static void RegisterWithUAFSubsystem(UAnimNextComponent* InComponent)
+	static void RegisterUAFSystem(UUAFComponent* InComponent)
 	{
 		if (InComponent)
 		{
-			InComponent->RegisterWithSubsystem();
+			InComponent->RegisterSystem();
 		}
 	}
 
-	static void UnregisterWithUAFSubsystem(UAnimNextComponent* InComponent)
+	static void UnregisterUAFSystem(UUAFComponent* InComponent)
 	{
 		if (InComponent)
 		{
-			InComponent->UnregisterWithSubsystem();
+			InComponent->UnregisterSystem();
 		}
 	}
 
-	static void SetUAFComponentModule(UAnimNextComponent* InComponent, TObjectPtr<UAnimNextModule> InModule)
+	static void SetUAFComponentModule(UUAFComponent* InComponent, TObjectPtr<const UUAFSystem> InModule)
 	{
 		if (InComponent)
 		{
-			InComponent->SetModule(InModule);
+			InComponent->SetAssetFromObject(InModule);
 		}
 	}
 
-	static bool IsUAFModuleValid(UAnimNextComponent* InComponent)
+	static bool IsUAFModuleValid(UUAFComponent* InComponent)
 	{
 		return InComponent ? InComponent->IsModuleValid() : false;
 	}
 
-	static TObjectPtr<UAnimNextModule> GetUAFModule(UAnimNextComponent* InComponent)
+	static TObjectPtr<const UUAFSystem> GetUAFModule(UUAFComponent* InComponent)
 	{
-		return InComponent ? InComponent->Module : nullptr;
+		return InComponent ? InComponent->GetSystemReference().GetSystem() : nullptr;
 	}
 	
 };

@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class AdvancedPreviewScene : ModuleRules
 {
     public AdvancedPreviewScene(ReadOnlyTargetRules Target) : base(Target)
@@ -18,6 +19,7 @@ public class AdvancedPreviewScene : ModuleRules
                 "Core",
                 "CoreUObject",
                 "Engine",
+				"EditorInteractiveToolsFramework",
                 "InputCore",
                 "Slate",
                 "SlateCore",

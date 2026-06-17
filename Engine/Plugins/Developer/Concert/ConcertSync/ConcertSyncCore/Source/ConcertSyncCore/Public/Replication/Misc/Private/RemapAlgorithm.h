@@ -225,8 +225,8 @@ namespace UE::ConcertSyncCore::Private
 				if (!ensure(TargetPath.IsSet()))
 				{
 					// We don't expect this case to occur - so log it.
-					UE_LOG(LogConcert, Warning,
-						TEXT("Remapping: OriginalObject %s is no world object, or PossibleTargetActor %s is not an actor"),
+					UE_LOGF(LogConcert, Warning,
+						"Remapping: OriginalObject %ls is no world object, or PossibleTargetActor %ls is not an actor",
 						*OriginalObject.ToString(),
 						*TargetCandidate.ToString()
 						);

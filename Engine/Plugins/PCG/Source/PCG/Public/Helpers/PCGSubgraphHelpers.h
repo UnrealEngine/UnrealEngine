@@ -9,12 +9,13 @@ class UPCGGraph;
 class UPCGNode;
 class UPCGPin;
 class UPCGSettings;
+class UPCGBaseSubgraphSettings;
 class UObject;
 
 class FPCGSubgraphHelpers
 {
 public:
-	static PCG_API UPCGGraph* CollapseIntoSubgraphWithReason(UPCGGraph* InOriginalGraph, const TArray<UPCGNode*>& InNodesToCollapse, const TArray<UObject*>& InExtraNodesToCollapse, FText& OutFailReason, UPCGGraph* OptionalPreAllocatedGraph = nullptr);
+	static PCG_API UPCGGraph* CollapseIntoSubgraphWithReason(UPCGGraph* InOriginalGraph, const TArray<UPCGNode*>& InNodesToCollapse, const TArray<UObject*>& InExtraNodesToCollapse, FText& OutFailReason, UPCGGraph* OptionalPreAllocatedGraph = nullptr, TSubclassOf<UPCGBaseSubgraphSettings> InSubgraphSettingsClass = nullptr);
 	static PCG_API UPCGGraph* CollapseIntoSubgraph(UPCGGraph* InOriginalGraph, const TArray<UPCGNode*>& InNodesToCollapse, const TArray<UObject*>& InExtraNodesToCollapse, UPCGGraph* OptionalPreAllocatedGraph = nullptr);
 
 	/** Generic function to spawn a node and connect it to the default in and out pins. */

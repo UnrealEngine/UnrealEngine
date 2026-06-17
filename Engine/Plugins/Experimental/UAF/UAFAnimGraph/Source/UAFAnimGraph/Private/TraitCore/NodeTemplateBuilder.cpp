@@ -5,6 +5,7 @@
 #include "TraitCore/Trait.h"
 #include "TraitCore/TraitRegistry.h"
 #include "TraitCore/NodeTemplate.h"
+#include "TraitInterfaces/IGarbageCollection.h"
 
 namespace UE::UAF
 {
@@ -103,9 +104,11 @@ namespace UE::UAF
 				TraitIndexOrNumTraits++;
 			}
 		}
+		
+		const bool bGCAware = Trait->GetTraitInterface(IGarbageCollection::InterfaceUID) != nullptr;
 
 		// Append our trait template
 		const int32 BufferIndex = NodeTemplateBuffer.AddUninitialized(sizeof(FTraitTemplate));
-		new(&NodeTemplateBuffer[BufferIndex]) FTraitTemplate(TraitUID, TraitHandle, TraitMode, TraitIndexOrNumTraits);
+		new(&NodeTemplateBuffer[BufferIndex]) FTraitTemplate(TraitUID, TraitHandle, TraitMode, bGCAware, TraitIndexOrNumTraits);
 	}
 }

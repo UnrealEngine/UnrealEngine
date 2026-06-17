@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Iris/IrisConfig.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Net/Core/NetToken/NetToken.h"
 #include "UObject/NameTypes.h"
 #include "Containers/Array.h"
@@ -133,7 +135,7 @@ public:
 	// Serialization methods for NetTokens that does not include the TypeId as this is known by the NetTokenDataStore.
 
 	// Write NetToken
-	IRISCORE_API void WriteNetToken(UE::Net::FNetSerializationContext& Context, FNetToken Token);
+	IRISCORE_API void WriteNetToken(UE::Net::FNetSerializationContext& Context, FNetToken Token) const;
 
 	// Read NetToken
 	IRISCORE_API FNetToken ReadNetToken(UE::Net::FNetSerializationContext& Context);
@@ -178,6 +180,22 @@ protected:
 private:
 	friend FNetTokenStore;
 	FNetToken::FTypeId TypeId;
+};
+
+/**
+* A helper RAII class to allow thread-safe access to NetTokenStore
+* When making calls to the FNetTokenStore in a parallel phase, first create FScopedNetTokenStoreAccess to
+* ensure that the access is threadsafe during the lifetime of the FScopedNetTokenStoreAccess object.
+*/
+class FScopedNetTokenStoreAccess
+{
+public:
+	IRISCORE_API explicit FScopedNetTokenStoreAccess(const FNetTokenStore* InTokenStore);
+
+	IRISCORE_API ~FScopedNetTokenStoreAccess();
+
+private:
+	const FNetTokenStore* TokenStore = nullptr;
 };
 
 /**
@@ -313,7 +331,7 @@ public:
 			const T* DataStore = GetDataStore<T>();
 			if (!DataStore || (DataStore->GetTypeId() != NetToken.GetTypeId()))
 			{
-				UE_LOG(LogNetToken, Error, TEXT("Tried to write NetToken %s using invalid NetTokenStore %s"), *NetToken.ToString(), *(T::GetTokenStoreName().ToString()));
+				UE_LOGF(LogNetToken, Error, "Tried to write NetToken %ls using invalid NetTokenStore %ls", *NetToken.ToString(), *(T::GetTokenStoreName().ToString()));
 				// Just to get some attention to the log.
 				ensure(DataStore && (DataStore->GetTypeId() == NetToken.GetTypeId()));
 			}
@@ -336,7 +354,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogNetToken, Error, TEXT("ReadNetTokenWithKnownType Tried to read NetToken using invalid NetTokenStore %s"), *(T::GetTokenStoreName().ToString()));
+			UE_LOGF(LogNetToken, Error, "ReadNetTokenWithKnownType Tried to read NetToken using invalid NetTokenStore %ls", *(T::GetTokenStoreName().ToString()));
 			// Just to get some attention to the log.
 			ensure(DataStore);
 		}
@@ -369,7 +387,15 @@ public:
 	{
 		return InternalReadNetToken(Ar, FNetToken::InvalidTokenTypeId);
 	}
-	
+
+#if UE_SUPPORT_PARALLEL_IRIS
+protected:
+	friend FScopedNetTokenStoreAccess;
+
+	//Coarse grain mutex which is used to protect access of all NetTokenStore, NetTokenStoreState and NetTokenDataStore. 
+	mutable FTransactionallySafeCriticalSection NetTokenStoreCS;
+#endif
+
 private:
 
 	friend UNetTokenDataStream;
@@ -407,6 +433,7 @@ private:
 
 inline FNetTokenDataStore::FNetTokenStoreKey FNetTokenDataStore::GetNextNetTokenStoreKey()
 {
+	UE_IRIS_PARALLEL_EXPR(FScopedNetTokenStoreAccess ScopeAccess(&TokenStore));
 	uint32 NextTokenStoreKeyIndex = (uint32)StoredTokens.Num();
 	if (ensure(NextTokenStoreKeyIndex < FNetToken::MaxNetTokenCount))
 	{

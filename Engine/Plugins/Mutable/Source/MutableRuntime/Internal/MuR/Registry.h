@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "Chaos/Character/CharacterGroundConstraintContainer.h"
-#include "Chaos/Deformable/MuscleActivationConstraints.h"
 #include "Templates/SharedPointer.h"
 #include "Misc/ScopeLock.h"
 

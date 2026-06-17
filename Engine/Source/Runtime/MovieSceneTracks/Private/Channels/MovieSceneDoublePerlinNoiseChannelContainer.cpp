@@ -37,7 +37,9 @@ void UMovieSceneDoublePerlinNoiseChannelContainer::ImportEntityImpl(const UE::Mo
 #if WITH_EDITOR
 FMovieSceneChannelHandle UMovieSceneDoublePerlinNoiseChannelContainer::AddChannelProxy(FName ChannelName, FMovieSceneChannelProxyData& ProxyData, const FMovieSceneChannelMetaData& MetaData)
 {
-	return ProxyData.AddWithDefaultEditorData(PerlinNoiseChannel, MetaData);
+	FMovieSceneChannelMetaData NoiseMetaData(MetaData);
+	NoiseMetaData.bCanBeKeyed = false;
+	return ProxyData.AddWithDefaultEditorData(PerlinNoiseChannel, NoiseMetaData);
 }
 #else
 void UMovieSceneDoublePerlinNoiseChannelContainer::AddChannelProxy(FName ChannelName, FMovieSceneChannelProxyData& ProxyData)

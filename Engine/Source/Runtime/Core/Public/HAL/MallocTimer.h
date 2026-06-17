@@ -57,9 +57,7 @@ struct FScopedVirtualMallocTimer
 	UE_FORCEINLINE_HINT FScopedVirtualMallocTimer(int32 InIndex = 0, int32 InPlatformTypeIndex = 0)
 	{
 	}
-	UE_FORCEINLINE_HINT ~FScopedVirtualMallocTimer()
-	{
-	}
+	UE_FORCEINLINE_HINT ~FScopedVirtualMallocTimer() = default;
 	static UE_FORCEINLINE_HINT void UpdateStats()
 	{
 	}

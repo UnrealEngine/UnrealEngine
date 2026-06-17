@@ -99,6 +99,15 @@ namespace GeometryCollection::Facades
 		/** Get the managed array collection */
 		const FManagedArrayCollection& GetManagedArrayCollection() const {return ConstCollection;}
 		
+		/** Get the point positions of a specific curve */
+		CHAOS_API void GetCurvePointPositions(const int32 CurveIndex, TArray<FVector3f>& OutPoints) const;
+
+		/** 
+		* Get the resampled positions of a specific curve 
+		* the curve will be sampled at regular interval along the curve, to match the NumSamples parameters
+		*/
+		CHAOS_API void GetCurveResampledPositions(const int32 CurveIndex, int32 NumSamples, TArray<FVector3f>& OutPoints) const;
+
 	protected :
 
 		/** Build geometry collection from the curves one */
@@ -210,6 +219,49 @@ namespace GeometryCollection::Facades
 
 		/** Curve lod indices */
 		TManagedArrayAccessor<int32> CurveLodIndices;
+	};
+	
+	class FCollectionCurveAttributesFacade
+	{
+	public:
+
+		/** Collection attribute names */
+		static CHAOS_API const FName CurveCardGroupsAttribute;
+
+		CHAOS_API FCollectionCurveAttributesFacade(FManagedArrayCollection& InCollection);
+		CHAOS_API FCollectionCurveAttributesFacade(const FManagedArrayCollection& InCollection);
+
+		/** Create the facade attributes. */
+		CHAOS_API void DefineSchema();
+
+		/** Is the facade defined constant. */
+		bool IsConst() const { return Collection == nullptr; }
+
+		/** Is the Facade defined on the collection? */
+		CHAOS_API bool IsValid() const;
+		
+		/** Get the number of curves */
+		int32 GetNumCurves() const { return CurveCardGroups.Num(); }
+		
+		/** Get the curve card groups */
+		const TArray<FName>& GetCurveCardGroups() const { return CurveCardGroups.Get().GetConstArray(); }
+
+		/** Set the curve card groups */
+		void SetCurveCardGroups(const TArray<FName>& InCurveCardGroups) { CurveCardGroups.Modify() = InCurveCardGroups; }
+
+		/** Get the managed array collection */
+		const FManagedArrayCollection& GetManagedArrayCollection() const {return ConstCollection;}
+		
+	protected :
+		
+		/** Const collection the facade is linked to */
+		const FManagedArrayCollection& ConstCollection;
+
+		/** Non-const collection the facade is linked to */
+		FManagedArrayCollection* Collection = nullptr;
+
+		/** Curve card groups */
+		TManagedArrayAccessor<FName> CurveCardGroups;
 	};
 }
 

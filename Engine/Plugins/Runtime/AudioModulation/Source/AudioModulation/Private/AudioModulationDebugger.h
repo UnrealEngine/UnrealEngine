@@ -5,6 +5,7 @@
 
 #if WITH_AUDIOMODULATION
 #if !UE_BUILD_SHIPPING
+#include "IAudioModulationDebugDataProvider.h"
 #include "SoundControlBus.h"
 #include "SoundControlBusMix.h"
 #include "SoundModulationGenerator.h"
@@ -16,35 +17,7 @@ namespace AudioModulation
 {
 	// Forward Declarations
 	struct FReferencedProxies;
-
-	struct FControlBusMixStageDebugInfo
-	{
-		float TargetValue;
-		float CurrentValue;
-	};
-
-	struct FControlBusMixDebugInfo
-	{
-		FString Name;
-		uint32 Id = -1;
-		uint32 RefCount = 0;
-		bool bIsGlobal = false;
-		double Timer = -1.0;
-
-		TMap<uint32, FControlBusMixStageDebugInfo> Stages;
-	};
-
-	struct FControlBusDebugInfo
-	{
-		FString Name;
-		float DefaultValue;
-		float GeneratorValue;
-		float MixValue;
-		float Value;
-		uint32 Id;
-		uint32 RefCount;
-	};
-
+	
 	struct FGeneratorSort
 	{
 		FORCEINLINE bool operator()(const FString& A, const FString& B) const
@@ -73,10 +46,11 @@ namespace AudioModulation
 		TArray<FInstanceValues> FilteredInstances;
 	};
 
-	class FAudioModulationDebugger : public TSharedFromThis<FAudioModulationDebugger, ESPMode::ThreadSafe>
+	class FAudioModulationDebugger : public IDebugDataProvider, public TSharedFromThis<FAudioModulationDebugger, ESPMode::ThreadSafe>
 	{
 	public:
 		FAudioModulationDebugger();
+		virtual ~FAudioModulationDebugger();
 
 		void UpdateDebugData(double InElapsed, const FReferencedProxies& InRefProxies, Audio::FDeviceId DeviceId);
 		void SetDebugBusFilter(const FString* InNameFilter);
@@ -93,6 +67,12 @@ namespace AudioModulation
 
 		void ResetGeneratorStats();
 
+		//IdebugDataProviderInterface
+		virtual Audio::FDeviceId GetAssociatedDeviceID() override;
+		virtual void GetControlBusDebugInfo(TArray<FControlBusDebugInfo>& OutDebugInfo) override;
+		virtual void GetControlBusMixDebugInfo(TArray<FControlBusMixDebugInfo>& OutDebugInfo) override;
+		
+
 	private:
 		uint8 bActive : 1;
 		uint8 bShowRenderStatMix : 1;
@@ -101,7 +81,11 @@ namespace AudioModulation
 		uint8 bShowActiveMixes : 1;
 		uint8 bShowGlobalMixes : 1;
 
+		Audio::FDeviceId AssociatedDeviceId;
+
+		TArray<FControlBusDebugInfo> UnfilteredBuses;
 		TArray<FControlBusDebugInfo> FilteredBuses;
+		TArray<FControlBusMixDebugInfo> UnfilteredMixes;
 		TArray<FControlBusMixDebugInfo> FilteredMixes;
 
 		using FGeneratorSortMap = TSortedMap<FString, FGeneratorDebugInfo, FDefaultAllocator, FGeneratorSort>;

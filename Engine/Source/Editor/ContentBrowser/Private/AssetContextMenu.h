@@ -136,8 +136,8 @@ private:
 	/** Try to get AssetAccessSpecifier for asset **/
 	bool GetAssetAccessSpecifierFromSelection(EAssetAccessSpecifier& OutAssetAccessSpecifier);
 
-	/** Try to set AssetAccessSpecifier. Returns true if known to be modified. */
-	bool SetAssetAccessSpecifier(FAssetData& ItemAssetData, const EAssetAccessSpecifier InAssetAccessSpecifier, const bool bEmitEvent);
+	/** Compares two access specifiers.  Returns < 0 if A less accessible than B, > 0 if A more accessible than B, and 0 if they are equal. **/
+	static int32 CompareAssetAccessSpecifiers(EAssetAccessSpecifier A, EAssetAccessSpecifier B);
 
 	/** Handler for when new AssetAccessSpecifier is chosen.  */
 	void ExecuteSetAssetAccessSpecifier(EAssetAccessSpecifier InAssetAccessSpecifier);
@@ -192,6 +192,8 @@ private:
 	/** Cached CanExecute vars */
 	bool bCanExecuteFindInExplorer = false;
 
+	bool bCanShowSetAssetAccessMenu = false;
+
 	bool bCanExecuteSetPublicAsset = false;
 	bool bCanExecuteSetEpicInternalAsset = false;
 	bool bCanExecuteSetPrivateAsset = false;
@@ -199,4 +201,6 @@ private:
 	bool bCanExecuteBulkSetPublicAsset = false;
 	bool bCanExecuteBulkSetEpicInternalAsset = false;
 	bool bCanExecuteBulkSetPrivateAsset = false;
+
+	FText DisallowSetPublicReason;
 };

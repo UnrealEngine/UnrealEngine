@@ -41,7 +41,7 @@ void UPixelStreaming2Input::SendPixelStreaming2Response(const FString& Descripto
 		TSharedPtr<IPixelStreaming2InputHandler> Handler = Streamer->GetInputHandler().Pin();
 		if (!Handler)
 		{
-			UE_LOG(LogPixelStreaming2, Error, TEXT("Pixel Streaming input handler was null when sending response message."));
+			UE_LOGF(LogPixelStreaming2, Error, "Pixel Streaming input handler was null when sending response message.");
 			return;
 		}
 		Streamer->SendAllPlayersMessage(EPixelStreaming2FromStreamerMessage::Response, Descriptor);

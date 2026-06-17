@@ -3,10 +3,12 @@
 #include "Unix/UnixPlatformFile.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/PlatformOutputDevices.h"
 #include "Containers/StringConv.h"
 #include "Containers/LruCache.h"
 #include "Logging/LogMacros.h"
 #include "Misc/Paths.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Async/MappedFileHandle.h"
 #include "AutoRTFM.h"
 #include <sys/file.h>
@@ -14,6 +16,8 @@
 
 #include "HAL/PlatformFileCommon.h"
 #include "HAL/PlatformFileManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CountersTrace.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogUnixPlatformFile, Log, All);
 
@@ -55,6 +59,17 @@ namespace
 		{ \
 			bLoggingError = true;  \
 			UE_LOG(LogUnixPlatformFile, Verbosity, Format, ##__VA_ARGS__); \
+			bLoggingError = false; \
+		} \
+	}
+
+	// Wrapper around UE_LOG to avoid infinite logging if the act of logging causes an error
+	#define UE_LOGF_UNIX_FILE(Verbosity, Format, ...) \
+	{ \
+		if (!bLoggingError) \
+		{ \
+			bLoggingError = true;  \
+			UE_LOGF(LogUnixPlatformFile, Verbosity, Format, ##__VA_ARGS__); \
 			bLoggingError = false; \
 		} \
 	}
@@ -250,16 +265,16 @@ public:
 		do
 		{
 			size_t BytesToRead32 = static_cast<size_t>(FMath::Min<int64>(READWRITE_SIZE, BytesToRead));
-			ssize_t BytesRead = pread(FileHandle, Destination, BytesToRead, Offset);
+			ssize_t BytesRead = pread(FileHandle, Destination, BytesToRead32, Offset);
 
 			if (BytesRead == -1 && errno == EFAULT)
 			{
 				// Hacky workaround @see ReadInternal
-				void* TempDest = FMemory::Malloc(BytesToRead);
+				void* TempDest = FMemory::Malloc(BytesToRead32);
 				if (TempDest)
 				{
-					BytesRead = pread(FileHandle, TempDest, BytesToRead, Offset);
-					if (BytesRead > 0 && BytesRead <= BytesToRead)
+					BytesRead = pread(FileHandle, TempDest, BytesToRead32, Offset);
+					if (BytesRead > 0 && BytesRead <= BytesToRead32)
 					{
 						FMemory::Memcpy(Destination, TempDest, BytesRead);
 					}
@@ -267,13 +282,18 @@ public:
 				}
 			}
 
-			if (BytesRead != BytesToRead32)
+			if (BytesRead == -1 && errno == EINTR)
+			{
+				continue;
+			}
+			if (BytesRead <= 0)
 			{
 				return false;
 			}
 
 			Offset += BytesRead;
-			BytesToRead -= BytesToRead32;
+			BytesToRead -= BytesRead;
+			Destination += BytesRead;
 
 		} while (BytesToRead > 0);
 
@@ -351,6 +371,7 @@ private:
 			int64 ThisSize = FMath::Min<int64>(READWRITE_SIZE, BytesToRead);
 			check(Destination);
 			int64 ThisRead = read(FileHandle, Destination, ThisSize);
+			
 			if (ThisRead == -1 && errno == EFAULT)
 			{
 				// hacky workaround for UE-69018
@@ -365,6 +386,17 @@ private:
 					FMemory::Free(TempDest);
 				}
 			}
+			
+			if (ThisRead == -1 && errno == EINTR)   // need to retry
+			{
+				continue;
+			}			
+			
+			if (ThisRead == -1)  // some other error just bail
+			{
+				return BytesRead;
+			}
+
 			BytesRead += ThisRead;
 			if (ThisRead != ThisSize)
 			{
@@ -497,6 +529,10 @@ namespace
  * A class to handle case insensitive file opening. This is a band-aid, non-performant approach,
  * without any caching.
  */
+
+ TRACE_DECLARE_INT_COUNTER(FUnixFileMapper_UnnecessaryFileRemapping, TEXT("FUnixFileMapper/Unnecessary File Remappings"));
+ TRACE_DECLARE_INT_COUNTER(FUnixFileMapper_NecessaryFileRemapping, TEXT("FUnixFileMapper/Necessary File Remappings"));
+
 class FUnixFileMapper
 {
 
@@ -508,6 +544,8 @@ public:
 
 	FString GetPathComponent(const FString & Filename, int NumPathComponent)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FUnixFileMapper::GetPathComponent);
+
 		// skip over empty part
 		int StartPosition = (Filename[0] == TEXT('/')) ? 1 : 0;
 		
@@ -576,6 +614,8 @@ public:
 	 */
 	bool MapFileRecursively(const FString & Filename, int PathComponentToLookFor, int MaxPathComponents, FString & ConstructedPath)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FUnixFileMapper::MapFileRecursively);
+
 		// get the directory without the last path component
 		FString BaseDir = ConstructedPath;
 
@@ -652,7 +692,9 @@ public:
 	 */
 	bool MapCaseInsensitiveFile(const FString & PossiblyWrongFilename, FString & ExistingFilename)
 	{
-		// Cannot log anything here, as this may result in infinite recursion when this function is called on log file itself
+		TRACE_CPUPROFILER_EVENT_SCOPE(FUnixFileMapper::MapCaseInsensitiveFile);
+
+		// Have to be careful logging in this function since this is called for setting up the log file
 
 		// We can get some "absolute" filenames like "D:/Blah/" here (e.g. non-Linux paths to source files embedded in assets).
 		// In that case, fail silently.
@@ -700,7 +742,7 @@ public:
 				return FString();
 			}
 
-			FString FoundFilename(TEXT("/"));	// Start from the root.
+			FString FoundFilename("/");	// Start from the root.
 			bFound = MapFileRecursively(PossiblyWrongFilename, 0, MaxPathComponents, FoundFilename);
 			if (bFound)
 			{
@@ -715,6 +757,23 @@ public:
 			}
 		});
 
+		if (bFound && !PossiblyWrongFilename.Equals(ExistingFilename, ESearchCase::CaseSensitive) && !ExistingFilename.IsEmpty())
+		{
+			// Can't just log directly here.  Use LowLevelOutputDebugString if logging isn't hooked up.
+			if (GLog && FPlatformOutputDevices::GetLog() && GLog->IsRedirectingTo(FPlatformOutputDevices::GetLog()))
+			{
+				UE_LOGF(LogUnixPlatformFile, Log, "FUnixFileMapper::MapCaseInsensitiveFile: Lookup:%ls Found:%ls\n", *PossiblyWrongFilename, *ExistingFilename);
+			}
+			else
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FUnixFileMapper::MapCaseInsensitiveFile: Lookup:%s Found:%s\n"), *PossiblyWrongFilename, *ExistingFilename);
+			}
+			TRACE_COUNTER_ADD(FUnixFileMapper_NecessaryFileRemapping, 1);
+		}
+		else
+		{
+			TRACE_COUNTER_ADD(FUnixFileMapper_UnnecessaryFileRemapping, 1);
+		}
 		return bFound;
 	}
 
@@ -735,6 +794,7 @@ public:
 
 		// try opening right away
 		int32 Handle = open(TCHAR_TO_UTF8(*Filename), O_RDONLY | O_CLOEXEC);
+		const int ErrNo = errno;
 		if (Handle != -1)
 		{
 			MappedToFilename = Filename;
@@ -742,10 +802,9 @@ public:
 		else
 		{
 			// log non-standard errors only
-			if (ENOENT != errno)
+			if (ENOENT != ErrNo)
 			{
-				int ErrNo = errno;
-				UE_LOG(LogUnixPlatformFile, Warning, TEXT( "open('%s', O_RDONLY | O_CLOEXEC) failed: errno=%d (%s)" ), *Filename, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+				UE_LOGF(LogUnixPlatformFile, Warning, "open('%ls', O_RDONLY | O_CLOEXEC) failed: errno=%d (%ls)", *Filename, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 			}
 			else
 			{
@@ -757,6 +816,7 @@ public:
 					return -1;
 				}
 #endif
+				TRACE_CPUPROFILER_EVENT_SCOPE(FUnixFileMapper::OpenCaseInsensitiveRead);
 				// perform a case-insensitive search
 				// make sure we get the absolute filename
 				checkf(Filename[0] == TEXT('/'), TEXT("Filename '%s' given to OpenCaseInsensitiveRead is not absolute!"), *Filename);
@@ -764,18 +824,23 @@ public:
 				int MaxPathComponents = CountPathComponents(Filename);
 				if (MaxPathComponents > 0)
 				{
-					FString FoundFilename(TEXT("/"));	// start with root
+					FString FoundFilename("/");	// start with root
 					if (MapFileRecursively(Filename, 0, MaxPathComponents, FoundFilename))
 					{
 						Handle = open(TCHAR_TO_UTF8(*FoundFilename), O_RDONLY | O_CLOEXEC);
 						if (Handle != -1)
 						{
 							MappedToFilename = FoundFilename;
-							if (Filename != MappedToFilename)
+							if (!Filename.Equals(MappedToFilename, ESearchCase::CaseSensitive))
 							{
-								UE_LOG(LogUnixPlatformFile, Log, TEXT("Mapped '%s' to '%s'"), *Filename, *MappedToFilename);
+								UE_LOGF(LogUnixPlatformFile, Log, "FUnixFileMapper::OpenCaseInsensitiveRead: '%ls' to '%ls'", *Filename, *MappedToFilename);
+								TRACE_COUNTER_ADD(FUnixFileMapper_NecessaryFileRemapping, 1);
 							}
 						}
+					}
+					else
+					{
+						TRACE_COUNTER_ADD(FUnixFileMapper_UnnecessaryFileRemapping, 1);
 					}
 				}
 			}
@@ -859,7 +924,7 @@ public:
 		const uint8* AlignedMapPtr = static_cast<const uint8*>(mmap(nullptr, AlignedSize, Protection, InternalFlags, FileHandle, AlignedOffset));
 		if (AlignedMapPtr == MAP_FAILED || AlignedMapPtr == nullptr)
 		{
-			UE_LOG(LogUnixPlatformFile, Warning, TEXT("Failed to map memory %s, error is %d"), *Filename, errno);
+			UE_LOGF(LogUnixPlatformFile, Warning, "Failed to map memory %ls, error is %d", *Filename, errno);
 			return nullptr;
 		}
 		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, AlignedMapPtr, AlignedSize));
@@ -879,7 +944,7 @@ public:
 
 		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Region->AlignedPtr));
 		const int Res = munmap(const_cast<uint8*>(Region->AlignedPtr), Region->AlignedSize);
-		checkf(Res == 0, TEXT("Failed to unmap, error is %d, errno is %d [params: %x, %d]"), Res, errno, MappedPtr, GetFileSize());
+		checkf(Res == 0, TEXT("Failed to unmap, error is %d, errno is %d [params: %llx, %lld]"), Res, errno, MappedPtr, GetFileSize());
 	}
 
 private:
@@ -1253,10 +1318,41 @@ IFileHandle* FUnixPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, b
 
 FOpenMappedResult FUnixPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
 {
+	EOpenMappedFlags ActualOpenOptions = EOpenMappedFlags::None;
+	if (EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite))
+	{
+		ActualOpenOptions |= EOpenMappedFlags::OpenForWrite;
+		ActualOpenOptions |= EOpenMappedFlags::OpenExisting;
+	}
+
+	return OpenMappedEx2(Filename, ActualOpenOptions, MaximumSize);
+}
+
+FOpenMappedResult FUnixPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
+{
 	const FString NormalizedFilename = NormalizeFilename(Filename, false);
 
-	const int Flags = EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite) ? O_RDWR : O_RDONLY;
-	const int32 Handle = open(TCHAR_TO_UTF8(*NormalizedFilename), Flags);
+	int Flags = O_RDONLY | O_CLOEXEC;
+	if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
+	{
+		Flags = O_RDWR | O_CLOEXEC;
+		if (!EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenExisting))
+		{
+			Flags |= O_CREAT;
+			Flags |= O_TRUNC;
+		}
+	}
+
+	int32 Handle = -1;
+	if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
+	{
+		Handle = open(TCHAR_TO_UTF8(*NormalizedFilename), Flags, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH);
+	}
+	else
+	{
+		Handle = open(TCHAR_TO_UTF8(*NormalizedFilename), Flags);
+	}
+
 	if (Handle == -1)
 	{
 		const int ErrNo = errno;
@@ -1265,7 +1361,7 @@ FOpenMappedResult FUnixPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenRe
 
 		return MakeError(MoveTemp(ErrorStr));
 	}
-	
+
 	struct stat FileInfo;
 	FileInfo.st_size = -1;
 	const int StatResult = fstat(Handle, &FileInfo);
@@ -1275,10 +1371,61 @@ FOpenMappedResult FUnixPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenRe
 		FString ErrorStr = FString::Printf(TEXT("stat('%s', Flags=0x%08X) failed: errno=%d (%s)"), *NormalizedFilename, Flags, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 		UE_LOG_UNIX_FILE(Warning, TEXT("%s"), *ErrorStr);
 
+		close(Handle);
 		return MakeError(MoveTemp(ErrorStr));
 	}
-	
-	return MakeValue(new FUnixMappedFileHandle(Handle, FileInfo.st_size, NormalizedFilename));
+
+	if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
+	{
+		if (MaximumSize < 1)
+		{
+			if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenExisting))
+			{
+				if (FileInfo.st_size < 1)
+				{
+					close(Handle);
+					return MakeError(TEXT("File size is 0"));
+				}
+
+				MaximumSize = FileInfo.st_size;
+			}
+			else
+			{
+				close(Handle);
+				return MakeError(TEXT("No maximum size provided."));
+			}
+		}
+		else if (MaximumSize > FileInfo.st_size)
+		{
+			int TruncResult = 0;
+			do { TruncResult = ftruncate(Handle, MaximumSize); } while (TruncResult < 0 && errno == EINTR);
+
+			if (TruncResult == -1)
+			{
+				int ErrNo = errno;
+				FString ErrorStr = FString::Printf(TEXT("ftruncate() failed for '%s': errno=%d (%s)"), *NormalizedFilename, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+				UE_LOG_UNIX_FILE(Warning, TEXT("%s"), *ErrorStr);
+
+				close(Handle);
+				return MakeError(MoveTemp(ErrorStr));
+			}
+		}
+	}
+	else
+	{
+		if (FileInfo.st_size < 1)
+		{
+			close(Handle);
+			return MakeError(TEXT("File size is 0"));
+		}
+
+		if (MaximumSize < 1 || MaximumSize > FileInfo.st_size)
+		{
+			MaximumSize = FileInfo.st_size;
+		}
+	}
+
+	return MakeValue(new FUnixMappedFileHandle(Handle, MaximumSize, NormalizedFilename));
 }
 
 bool FUnixPlatformFile::DirectoryExists(const TCHAR* Directory)
@@ -1337,7 +1484,7 @@ bool FUnixPlatformFile::DeleteDirectory(const TCHAR* Directory)
 	// removing mapped directory is too dangerous
 	if (IntendedFilename != CaseSensitiveFilename)
 	{
-		UE_LOG(LogUnixPlatformFile, Warning, TEXT("Could not find directory '%s', deleting '%s' instead (for consistency with the rest of file ops)"), *IntendedFilename, *CaseSensitiveFilename);
+		UE_LOGF(LogUnixPlatformFile, Warning, "Could not find directory '%ls', deleting '%ls' instead (for consistency with the rest of file ops)", *IntendedFilename, *CaseSensitiveFilename);
 	}
 	return rmdir(TCHAR_TO_UTF8(*CaseSensitiveFilename)) == 0;
 }
@@ -1386,7 +1533,7 @@ bool FUnixPlatformFile::IterateDirectory(const TCHAR* Directory, FDirectoryVisit
 			else
 			{
 				int ErrNo = errno;
-				UE_LOG(LogUnixPlatformFile, Warning, TEXT( "Cannot determine whether '%s' is a directory - d_type not supported and stat() failed with errno=%d (%s)"), *AbsoluteUnicodeName, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+				UE_LOGF(LogUnixPlatformFile, Warning, "Cannot determine whether '%ls' is a directory - d_type not supported and stat() failed with errno=%d (%ls)", *AbsoluteUnicodeName, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 			}
 		}
 
@@ -1484,7 +1631,7 @@ bool FUnixPlatformFile::CreateDirectoriesFromPath(const TCHAR* Path)
 					continue;
 				}
 
-				UE_LOG_UNIX_FILE(Warning, TEXT( "create dir('%s') failed: errno=%d (%s)" ), UTF8_TO_TCHAR(DirPath), ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+				UE_LOGF_UNIX_FILE(Warning, "create dir('%s') failed: errno=%d (%s)", SubPath, ErrNo, strerror(ErrNo));
 
 				FMemory::Free(DirPath);
 				FMemory::Free(SubPath);
@@ -1520,13 +1667,13 @@ bool FUnixFileRegistry::PlatformReopenFile(FRegisteredFileHandle* Handle)
 	{
 		if (lseek(UnixHandle->FileHandle, UnixHandle->FileOffset, SEEK_SET) == -1)
 		{
-			UE_LOG(LogUnixPlatformFile, Warning, TEXT("Could not seek to the previous position on handle for file '%s'"), *(UnixHandle->Filename));
+			UE_LOGF(LogUnixPlatformFile, Warning, "Could not seek to the previous position on handle for file '%ls'", *(UnixHandle->Filename));
 			bSuccess = false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogUnixPlatformFile, Warning, TEXT("Could not reopen handle for file '%s'"), *(UnixHandle->Filename));
+		UE_LOGF(LogUnixPlatformFile, Warning, "Could not reopen handle for file '%ls'", *(UnixHandle->Filename));
 		bSuccess = false;
 	}
 

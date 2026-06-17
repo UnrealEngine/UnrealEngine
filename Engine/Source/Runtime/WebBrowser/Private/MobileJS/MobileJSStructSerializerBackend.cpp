@@ -51,7 +51,7 @@ FString FMobileJSStructSerializerBackend::ToString()
 }
 
 FMobileJSStructSerializerBackend::FMobileJSStructSerializerBackend(TSharedRef<class FMobileJSScripting> InScripting)
-	: FJsonStructSerializerBackend(Writer, EStructSerializerBackendFlags::Legacy)
+	: FJsonStructSerializerBackend(Writer, EStructSerializerBackendFlags::None)
 	, Scripting(InScripting)
 	, ReturnBuffer()
 	, Writer(ReturnBuffer)

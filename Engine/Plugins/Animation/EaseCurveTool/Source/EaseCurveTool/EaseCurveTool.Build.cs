@@ -15,7 +15,9 @@ public class EaseCurveTool : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"AssetDefinition",
 			"ApplicationCore",
+			"ContentBrowser",
 			"CoreUObject",
 			"CurveEditor",
 			"DeveloperSettings",

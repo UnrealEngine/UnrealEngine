@@ -3,7 +3,7 @@
 #include "MuT/ASTOpImageResize.h"
 
 #include "Containers/Map.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "MuR/ImagePrivate.h"
@@ -17,6 +17,7 @@
 #include "MuT/ASTOpImageTransform.h"
 #include "MuT/ASTOpImageSwizzle.h"
 #include "MuT/ASTOpImageCompose.h"
+#include "MuT/ASTOpImageMultiCompose.h"
 #include "MuT/ASTOpImageMakeGrowMap.h"
 #include "MuT/ASTOpImageInterpolate.h"
 #include "MuT/ASTOpImagePlainColor.h"
@@ -52,13 +53,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageResize::Hash() const
+	uint32 ASTOpImageResize::Hash() const
 	{
-		uint64 Res = std::hash<EOpType>()(GetOpType());
-		hash_combine(Res, Source.child().get());
-		hash_combine(Res, Size[0]);
-		hash_combine(Res, Size[1]);
-		return Res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		Result = HashCombineFast(Result, GetTypeHash(Size));
+
+		return Result;
 	}
 
 
@@ -80,20 +82,22 @@ namespace UE::Mutable::Private
 	void ASTOpImageResize::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageResizeArgs Args;
+			FOperation::ImageResizeArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Source)
 			{
-				Args.Source = Source->linkedAddress;
+				Args.Source = Source->LinkedAddress;
 			}
+
 			Args.Size[0] = Size[0];
 			Args.Size[1] = Size[1];
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
@@ -130,10 +134,7 @@ namespace UE::Mutable::Private
 		Result.m_size[1] = Size[1];
 
 		// Cache the result
-		if (Context)
-		{
-			Context->m_results.Add(this, Result);
-		}
+		Context->m_results.Add(this, Result);
 
 		return Result;
 	}
@@ -180,14 +181,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageResize::IsImagePlainConstant(FVector4f& OutColour) const
+	bool ASTOpImageResize::IsImagePlainConstant(FVector4f& OutColor) const
 	{
 		bool bResult = true;
-		OutColour = FVector4f(0.0f,0.0f,0.0f,1.0f);
+		OutColor = FVector4f(0.0f,0.0f,0.0f,1.0f);
 
 		if (Source)
 		{
-			bResult = Source->IsImagePlainConstant(OutColour);
+			bResult = Source->IsImagePlainConstant(OutColor);
 		}
 
 		return bResult;
@@ -215,7 +216,7 @@ namespace UE::Mutable::Private
 		EOpType SourceType = SourceAt->GetOpType();
 		switch (SourceType)
 		{
-		case EOpType::IM_PLAINCOLOUR:
+		case EOpType::IM_PLAINCOLOR:
 		{
 			Ptr<ASTOpImagePlainColor> NewOp = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(SourceAt.get());
 			NewOp->Size[0] = Size[0];
@@ -255,7 +256,7 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PLAINCOLOUR:
+		case EOpType::IM_PLAINCOLOR:
 		{
 			// Set the size in the children and remove resize
 			Ptr<ASTOpImagePlainColor> SourceOp = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(SourceAt.get());
@@ -354,6 +355,29 @@ namespace UE::Mutable::Private
 				MaskOp->Source = NewOp->Mask.child();
 				NewOp->Mask = MaskOp;
 			}
+
+			Result = NewOp;
+			break;
+		}
+
+		case EOpType::IM_MULTICOMPOSE:
+		{
+			Ptr<ASTOpImageMultiCompose> NewOp = UE::Mutable::Private::Clone<ASTOpImageMultiCompose>(SourceAt);
+
+			Ptr<ASTOpImageResize> BaseOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
+			BaseOp->Source = NewOp->Base.child();
+			NewOp->Base = BaseOp;
+
+			Ptr<ASTOpImageResize> SourceImageOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
+			SourceImageOp->Source = NewOp->SourceImage.child();
+			NewOp->SourceImage = SourceImageOp;
+
+			//if (NewOp->Mask)
+			//{
+			//	Ptr<ASTOpImageResize> MaskOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
+			//	MaskOp->Source = NewOp->Mask.child();
+			//	NewOp->Mask = MaskOp;
+			//}
 
 			Result = NewOp;
 			break;
@@ -472,7 +496,7 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_LAYERCOLOUR:
+		case EOpType::IM_LAYERCOLOR:
 		{
 			Ptr<ASTOpImageLayerColor> NewOp = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(SourceAt);
 

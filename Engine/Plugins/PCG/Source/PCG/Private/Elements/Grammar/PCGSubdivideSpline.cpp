@@ -19,6 +19,7 @@ namespace PCGSubdivideSplineHelpers
 	struct FParameters
 	{
 		FPCGContext* Context = nullptr;
+		const UPCGSubdivideSplineSettings* Settings = nullptr;
 
 		PCGSubdivisionBase::FModuleInfoMap ModulesInfo;
 		TMap<FString, PCGGrammar::FTokenizedGrammar> CachedModules;
@@ -102,6 +103,7 @@ namespace PCGSubdivideSplineHelpers
 		}
 
 		const double SplineLength = InOutParameters.PolyLineData->GetLength();
+		const double HalfModuleHeight = InOutParameters.ModuleHeight / 2;
 
 		/* Implementation Note: Subdivided spline length will always be equal or greater than discretized linear length, depending on the curvature of the spline.
 		 * For extremely long or curvy splines, this can result in the tokenized grammar being cut short. Alternative subdivision solutions may need to be explored.
@@ -110,6 +112,11 @@ namespace PCGSubdivideSplineHelpers
 		double RemainingSubdivide;
 		if (!Subdivide(*CurrentTokenizedGrammar.ModuleGrammar, SplineLength, ModulesInstances, RemainingSubdivide, InOutParameters.Context, InOutParameters.AdditionalSeed))
 		{
+			if (!InOutParameters.Settings->bSilenceGrammarDoesNotFitErrors)
+			{
+				PCGLog::LogErrorOnGraph(LOCTEXT("GrammarDoesNotFit", "Grammar does not fit for this spline."), InOutParameters.Context);
+			}
+
 			return;
 		}
 
@@ -257,7 +264,8 @@ namespace PCGSubdivideSplineHelpers
 			FPCGPoint OutPoint(FTransform(Rotation, Position, Scale), /*InDensity=*/1, PCGHelpers::ComputeSeedFromPosition(Position));
 
 			const double HalfSubmoduleSize = SubdivisionSubmodule.Size * 0.5;
-			OutPoint.SetLocalBounds(FBox(FVector(-HalfSubmoduleSize, 0, 0), FVector(HalfSubmoduleSize, 1, InOutParameters.ModuleHeight)));
+			const double OffsetZ = InOutParameters.Settings->bCenterBounds ? 0.0 : HalfModuleHeight;
+			OutPoint.SetLocalBounds(FBox(FVector(-HalfSubmoduleSize, 0, -HalfModuleHeight + OffsetZ), FVector(HalfSubmoduleSize, 1, HalfModuleHeight + OffsetZ)));
 
 			// Now, handle the metadata attributes
 			if (bHasMetadata)
@@ -301,6 +309,19 @@ FPCGElementPtr UPCGSubdivideSplineSettings::CreateElement() const
 	return MakeShared<FPCGSubdivideSplineElement>();
 }
 
+void UPCGSubdivideSplineSettings::PostLoad()
+{
+	Super::PostLoad();
+	
+#if WITH_EDITOR
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGMeshSamplerDefaultColorPCGSubdivideSplineBoundsFixes)
+	{
+		// For all previous nodes, we'll force this option to false. for retro-compatibility
+		bCenterBounds = false;
+	}
+#endif // WITH_EDITOR
+}
+
 TArray<FPCGPinProperties> UPCGSubdivideSplineSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
@@ -339,6 +360,7 @@ bool FPCGSubdivideSplineElement::ExecuteInternal(FPCGContext* InContext) const
 	PCGSubdivideSplineHelpers::FParameters Parameters
 	{
 		.Context = InContext,
+		.Settings = Settings,
 		.ModulesInfo = ModulesInfo,
 		.bAcceptIncompleteSubdivision = Settings->bAcceptIncompleteSubdivision,
 		.BisectionTolerance = Settings->ModulePlacementTolerance

@@ -8,6 +8,7 @@
 class ADisplayClusterRootActor;
 class UActorComponent;
 class UDisplayClusterBlueprint;
+class FEditorModeTools;
 class FEditorViewportTabContent;
 class UDisplayClusterConfigurationData;
 class IDisplayClusterConfiguratorView;
@@ -45,6 +46,7 @@ private:
 	static TArray<TWeakPtr<FDisplayClusterConfiguratorBlueprintEditor>> EditorsRegisteredForPanelExtension;
 
 public:
+	FDisplayClusterConfiguratorBlueprintEditor();
 	~FDisplayClusterConfiguratorBlueprintEditor();
 
 public:
@@ -95,6 +97,9 @@ public:
 	TSharedPtr<SWidget> GetSCSEditorWrapper() const { return SCSEditorWrapper; }
 
 	TSharedPtr<FDisplayClusterConfiguratorToolbar> GetConfiguratorToolbar() const { return ConfiguratorToolbar; }
+
+	/** Returns mode tools used by this editor instance */
+	TSharedRef<FEditorModeTools> GetModeTools() const;
 
 	/** Syncs shared properties between viewports. */
 	void SyncViewports();
@@ -241,6 +246,9 @@ private:
 
 	TSharedPtr<FExtender> MenuExtender;
 	TSharedPtr<FExtender> ToolbarExtender;
+
+	/** A mode tools instance shared among viewports */
+	TSharedRef<FEditorModeTools> SharedModeTools;
 
 	TSharedPtr<FDisplayClusterConfiguratorToolbar> ConfiguratorToolbar;
 	

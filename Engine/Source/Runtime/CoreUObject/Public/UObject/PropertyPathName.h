@@ -2,12 +2,12 @@
 
 #pragma once
 
+#include "UObject/PropertyTypeName.h"
 #include "CoreTypes.h"
 #include "Containers/Array.h"
 #include "Containers/StringFwd.h"
 #include "Templates/SharedPointerFwd.h"
 #include "UObject/NameTypes.h"
-#include "UObject/PropertyTypeName.h"
 
 #define UE_API COREUOBJECT_API
 

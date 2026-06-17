@@ -188,7 +188,7 @@ public:
 
 	NIAGARAEDITOR_API FOnNodeVisualsChanged& OnVisualsChanged();
 
-	virtual void AppendFunctionAliasForContext(const FNiagaraGraphFunctionAliasContext& InFunctionAliasContext, FString& InOutFunctionAlias, bool& OutOnlyOncePerNodeType) const { };
+	virtual void UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const { };
 
 	/** Old style compile hash code. To be removed in the future.*/
 	NIAGARAEDITOR_API virtual void UpdateCompileHashForNode(FSHA1& HashState) const;

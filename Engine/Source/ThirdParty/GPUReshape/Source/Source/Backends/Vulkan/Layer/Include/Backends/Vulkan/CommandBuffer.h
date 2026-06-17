@@ -33,6 +33,9 @@
 #include <Backends/Vulkan/Command/ReconstructionFlag.h>
 #include <Backends/Vulkan/Objects/CommandBufferObject.h>
 
+// Backend
+#include <Backend/IL/Execution/ExecutionInfo.h>
+
 // Forward declarations
 struct ShaderExportDeviceAllocation;
 
@@ -44,6 +47,17 @@ void CreateDeviceCommandProxies(DeviceDispatchTable* table);
 /// \param table
 /// \param featureSet
 void SetDeviceCommandFeatureSetAndCommit(DeviceDispatchTable* table, uint64_t featureSet);
+
+/// Check if execution info is enabled
+/// @param object current command object state
+/// @param type pipeline type to check
+bool UsesExecutionInfo(CommandBufferObject* object, PipelineType type);
+
+/// Get the basic execution info for the bound pipeline
+/// @param object current command object state
+/// @param type pipeline type to check
+/// @return info
+ExecutionInfo GetBaseExecutionInfo(CommandBufferObject* object, PipelineType type);
 
 /// Add a new debug stream to the streamer
 /// @param commandBuffer command buffer to stage the stream from
@@ -115,5 +129,7 @@ VKAPI_ATTR void     VKAPI_CALL Hook_vkCmdSetEvent2(CommandBufferObject *commandB
 VKAPI_ATTR void     VKAPI_CALL Hook_vkCmdWaitEvents2(CommandBufferObject *commandBuffer, uint32_t eventCount, const VkEvent *pEvents, const VkDependencyInfo *pDependencyInfos);
 VKAPI_ATTR void     VKAPI_CALL Hook_vkCmdPipelineBarrier2(CommandBufferObject *commandBuffer, const VkDependencyInfo *pDependencyInfo);
 VKAPI_ATTR void     VKAPI_CALL Hook_vkCmdDrawMeshTasksEXT(CommandBufferObject *commandBuffer, uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ);
-VKAPI_ATTR void VKAPI_CALL Hook_vkCmdDrawMeshTasksIndirectEXT(CommandBufferObject *commandBuffer, VkBuffer buffer, VkDeviceSize offset, uint32_t drawCount, uint32_t stride);
-VKAPI_ATTR void VKAPI_CALL Hook_vkCmdDrawMeshTasksIndirectCountEXT(CommandBufferObject *commandBuffer, VkBuffer buffer, VkDeviceSize offset, VkBuffer countBuffer, VkDeviceSize countBufferOffset, uint32_t maxDrawCount, uint32_t stride);
+VKAPI_ATTR void     VKAPI_CALL Hook_vkCmdDrawMeshTasksIndirectEXT(CommandBufferObject *commandBuffer, VkBuffer buffer, VkDeviceSize offset, uint32_t drawCount, uint32_t stride);
+VKAPI_ATTR void     VKAPI_CALL Hook_vkCmdDrawMeshTasksIndirectCountEXT(CommandBufferObject *commandBuffer, VkBuffer buffer, VkDeviceSize offset, VkBuffer countBuffer, VkDeviceSize countBufferOffset, uint32_t maxDrawCount, uint32_t stride);
+VKAPI_ATTR void     VKAPI_CALL Hook_vkCmdBeginDebugUtilsLabelEXT(CommandBufferObject *commandBuffer, const VkDebugUtilsLabelEXT* pLabelInfo);
+VKAPI_ATTR void     VKAPI_CALL Hook_vkCmdEndDebugUtilsLabelEXT(CommandBufferObject *commandBuffer);

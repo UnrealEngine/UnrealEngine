@@ -36,13 +36,16 @@ class FFilterConfiguratorNode : public FBaseTreeNode
 
 public:
 	/** Initialization constructor for the filter configurator node. */
-	UE_API FFilterConfiguratorNode(const FName InName, bool bInIsGroup);
+	UE_API FFilterConfiguratorNode(bool bInIsGroup);
+
+	UE_DEPRECATED(5.8, "Use constructor without Name")
+	UE_API FFilterConfiguratorNode(FName InName, bool bInIsGroup) : FFilterConfiguratorNode(bInIsGroup) {}
 
 	static UE_API TSharedRef<FFilterConfiguratorNode> DeepCopy(const FFilterConfiguratorNode& Node);
 
 	UE_API bool operator==(const FFilterConfiguratorNode& Other) const;
 
-	virtual ~FFilterConfiguratorNode() {}
+	virtual ~FFilterConfiguratorNode() = default;
 
 	UE_API void SetAvailableFilters(TSharedPtr<TArray<TSharedPtr<FFilter>>> InAvailableFilters);
 	TSharedPtr<TArray<TSharedPtr<FFilter>>> GetAvailableFilters() { return AvailableFilters; }
@@ -62,7 +65,7 @@ public:
 	const FString& GetTextBoxValue() { return TextBoxValue; }
 	UE_API void SetTextBoxValue(const FString& InValue);
 
-	UE_API bool ApplyFilters(const class FFilterContext& Context) const;
+	UE_API bool ApplyFilters(const FBaseFilterContext& Context) const;
 
 	UE_API void GetUsedKeys(TSet<int32>& GetUsedKeys) const;
 

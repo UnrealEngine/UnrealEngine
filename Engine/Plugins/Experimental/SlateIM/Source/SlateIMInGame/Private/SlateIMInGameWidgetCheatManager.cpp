@@ -35,7 +35,7 @@ void USlateIMInGameWidgetCheatManager::ToggleSlateIMInGameWidget(const FString& 
 	const TSoftClassPtr<ASlateIMInGameWidgetBase> InGameWidgetClass = FSlateIMInGameWidgetModularFeature::FindWidgetClass(SlateIMInGameWidget::ModularFeatureName, Path);
 	if (InGameWidgetClass.Get() == nullptr)
 	{
-		UE_LOG(LogConsoleResponse, Warning, TEXT("No in game widget with path '%s'"), *Path);
+		UE_LOGF(LogConsoleResponse, Warning, "No in game widget with path '%ls'", *Path);
 		return;
 	}
 

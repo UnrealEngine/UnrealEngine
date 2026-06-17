@@ -85,8 +85,6 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	// Alpha value used for separate translucency pass
 	float AdjustedAlpha = saturate(dot(Transmittance, float3(1.0f, 1.0f, 1.0f) / 3.0f));
-	
-	FinalColor *= View.PreExposure;
 
 	// Write final color - typed load
 	#if PERMUTATION_MODULATE

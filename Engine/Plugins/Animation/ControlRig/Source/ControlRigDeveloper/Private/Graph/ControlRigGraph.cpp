@@ -18,7 +18,7 @@ UControlRigGraph::UControlRigGraph()
 	bIsFunctionDefinition = false;
 }
 
-void UControlRigGraph::InitializeFromAsset(FRigVMAssetInterfacePtr InAsset)
+void UControlRigGraph::InitializeFromAsset(FRigVMEditorAssetInterfacePtr InAsset)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -124,30 +124,33 @@ void UControlRigGraph::CacheNameLists(URigHierarchy* InHierarchy, const FRigVMDr
 		LibraryNameMap = ControlRig->ShapeLibraryNameMap;
 	}
 
-	for(const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrary : ShapeLibraries)
+	for(const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrarySoftPtr : ShapeLibraries)
 	{
-		if(ShapeLibrary.IsNull() || !ShapeLibrary.IsValid())
+		if(ShapeLibrarySoftPtr.IsNull() || !ShapeLibrarySoftPtr.IsValid())
 		{
-			ShapeLibrary.LoadSynchronous();
+			(void)ShapeLibrarySoftPtr.LoadSynchronous();
 		}
 
-		if(ShapeLibrary.IsNull() || !ShapeLibrary.IsValid())
+		UControlRigShapeLibrary* ShapeLibrary = ShapeLibrarySoftPtr.Get();
+		if (!ShapeLibrary)
 		{
 			continue;
 		}
-
-		const bool bUseNameSpace = ShapeLibraries.Num() > 1;
-		FString LibraryName = ShapeLibrary->GetName();
-		if(const FString* RemappedName = LibraryNameMap.Find(LibraryName))
-		{
-			LibraryName = *RemappedName;
-		}
 		
-		const FString NameSpace = bUseNameSpace ? LibraryName + TEXT(".") : FString();
-		ShapeNameList.Add(MakeShared<FRigVMStringWithTag>(UControlRigShapeLibrary::GetShapeName(ShapeLibrary.Get(), bUseNameSpace, LibraryNameMap, ShapeLibrary->DefaultShape)));
+		const bool bUseNameSpace = ShapeLibraries.Num() > 1;
+		auto AddShapeDefinition = [&ShapeNameListRef = ShapeNameList, ShapeLibrary, bUseNameSpace, &LibraryNameMap](const FControlRigShapeDefinition& ShapeDefinition)
+		{
+			if (!ShapeDefinition.ShapeProxy.IsNull())
+			{
+				const FString ShapeName = UControlRigShapeLibrary::GetShapeName(ShapeLibrary, bUseNameSpace, LibraryNameMap, ShapeDefinition);
+				ShapeNameListRef.Add(MakeShared<FRigVMStringWithTag>(ShapeName));
+			}
+		};
+		
+		AddShapeDefinition(ShapeLibrary->DefaultShape);		
 		for (const FControlRigShapeDefinition& Shape : ShapeLibrary->Shapes)
 		{
-			ShapeNameList.Add(MakeShared<FRigVMStringWithTag>(UControlRigShapeLibrary::GetShapeName(ShapeLibrary.Get(), bUseNameSpace, LibraryNameMap, Shape)));
+			AddShapeDefinition(Shape);
 		}
 	}
 }
@@ -216,13 +219,13 @@ const TArray<TSharedPtr<FRigVMStringWithTag>> UControlRigGraph::GetSelectedEleme
 		return OuterGraph->GetSelectedElementsNameList();
 	}
 	
-	const UControlRigBlueprint* Blueprint = CastChecked<UControlRigBlueprint>(GetAsset()->GetObject());
+	const FControlRigAssetInterfacePtr Blueprint = GetAsset()->GetObject();
 	if(Blueprint == nullptr)
 	{
 		return Result;
 	}
 	
-	TArray<FRigElementKey> Keys = Blueprint->Hierarchy->GetSelectedKeys();
+	TArray<FRigElementKey> Keys = Blueprint->GetHierarchy()->GetSelectedKeys();
 	for (const FRigElementKey& Key : Keys)
 	{
 		FString ValueStr;
@@ -253,7 +256,7 @@ const TArray<TSharedPtr<FRigVMStringWithTag>>* UControlRigGraph::GetShapeNameLis
 
 FReply UControlRigGraph::HandleGetSelectedClicked(URigVMEdGraph* InEdGraph, URigVMPin* InPin, FString InDefaultValue)
 {
-	UControlRigBlueprint* RigVMBlueprint = CastChecked<UControlRigBlueprint>(InEdGraph->GetAsset()->GetObject());
+	FControlRigAssetInterfacePtr RigVMBlueprint = InEdGraph->GetAsset()->GetObject();
 	if(InPin->GetCustomWidgetName() == TEXT("ElementName"))
 	{
 		if (URigVMPin* ParentPin = InPin->GetParentPin())
@@ -265,7 +268,7 @@ FReply UControlRigGraph::HandleGetSelectedClicked(URigVMEdGraph* InEdGraph, URig
 
 	else if (InPin->GetCustomWidgetName() == TEXT("BoneName"))
 	{
-		URigHierarchy* Hierarchy = RigVMBlueprint->Hierarchy;
+		URigHierarchy* Hierarchy = RigVMBlueprint->GetHierarchy();
 		TArray<FRigElementKey> Keys = Hierarchy->GetSelectedKeys();
 		FRigBaseElement* Element = Hierarchy->FindChecked(Keys[0]);
 		if (Element->GetType() == ERigElementType::Bone)
@@ -308,7 +311,7 @@ FReply UControlRigGraph::HandleGetSelectedClicked(URigVMEdGraph* InEdGraph, URig
 
 FReply UControlRigGraph::HandleBrowseClicked(URigVMEdGraph* InEdGraph, URigVMPin* InPin, FString InDefaultValue)
 {
-	UControlRigBlueprint* RigVMBlueprint = CastChecked<UControlRigBlueprint>(InEdGraph->GetAsset()->GetObject());
+	FControlRigAssetInterfacePtr RigVMBlueprint = InEdGraph->GetAsset()->GetObject();
 	URigVMPin* KeyPin = InPin->GetParentPin();
 	if(KeyPin && KeyPin->GetCPPTypeObject() == FRigElementKey::StaticStruct())
 	{

@@ -15,16 +15,18 @@ class UCustomizableObjectNodeStaticString : public UCustomizableObjectNode
 
 public:
 	// EdGraphNode interface
-	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	UE_API virtual FText GetTooltipText() const override;
-	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	virtual FText GetTooltipText() const override;
+	virtual FLinearColor GetNodeTitleColor() const override;
 	
 	// UCustomizableObjectNode interface
-	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	UE_API virtual bool CanRenamePin(const UEdGraphPin& Pin) const override;
-	UE_API virtual FText GetPinEditableName(const UEdGraphPin& Pin) const override;
-	UE_API virtual void SetPinEditableName(const UEdGraphPin& Pin, const FText& Value) override;
-	
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual bool CanRenamePin(const UEdGraphPin& Pin) const override;
+	virtual FText GetPinEditableName(const UEdGraphPin& Pin) const override;
+	virtual void SetPinEditableName(const UEdGraphPin& Pin, const FText& Value) override;
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	virtual EEditablePinNameBoxVisibilityPolicy GetEditablePinNameVisibilityPolicy(const UEdGraphPin& Pin) const override;
+
 	UPROPERTY()
 	FString Value;
 };

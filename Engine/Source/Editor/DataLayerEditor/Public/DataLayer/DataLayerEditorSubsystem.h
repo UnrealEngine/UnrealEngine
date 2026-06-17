@@ -25,7 +25,6 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "WorldPartition/WorldPartitionHandle.h"
-#include "WorldPartition/DataLayer/ActorDataLayer.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "LevelEditorDragDropHandler.h"
@@ -40,7 +39,6 @@ class FDataLayersBroadcast;
 class FLevelEditorViewportClient;
 class FSubsystemCollectionBase;
 class SWidget;
-class UDEPRECATED_DataLayer;
 class UDataLayerAsset;
 class UEditorEngine;
 class ULevel;
@@ -60,7 +58,7 @@ struct FDataLayerCreationParameters
 
 	UE_API FDataLayerCreationParameters();
 
-	// Required. Will assign the asset to the created instance.
+	// Required if bIsPrivate is false. Will assign the asset to the created instance.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data Layer")
 	TObjectPtr<UDataLayerAsset> DataLayerAsset;
 
@@ -69,7 +67,7 @@ struct FDataLayerCreationParameters
 	TObjectPtr<AWorldDataLayers> WorldDataLayers;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data Layer")
-	bool bIsPrivate;
+	bool bIsPrivate; 
 };
 
 UCLASS()
@@ -85,7 +83,7 @@ public:
 	TArray<TSoftObjectPtr<const UDataLayerAsset>> DataLayerAssets;
 };
 
-UCLASS(MinimalAPI)
+UCLASS(BlueprintType, MinimalAPI)
 class UDataLayerEditorSubsystem final : public UEditorSubsystem, public IActorEditorContextClient, public FTickableGameObject
 {
 	GENERATED_BODY()
@@ -110,7 +108,7 @@ public:
 	/**
 	 *	Destructor
 	 */
-	virtual ~UDataLayerEditorSubsystem() {}
+	virtual ~UDataLayerEditorSubsystem() = default;
 
 	//~ Begin FTickableGameObject interface
 	UE_API virtual UWorld* GetTickableGameObjectWorld() const override;
@@ -172,14 +170,9 @@ public:
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Operations on an individual actor.
 
-	/**
-	 *	Checks to see if the specified actor is in an appropriate state to interact with DataLayers
-	 *
-	 *	@param	Actor	The actor to validate
-	 */
-	UE_DEPRECATED(5.4, "Use IsActorValidForDataLayerInstances instead.")
-	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	UE_API bool IsActorValidForDataLayer(AActor* Actor);
+	UE_DEPRECATED(all, "Use IsActorValidForDataLayerInstances instead.")
+	UFUNCTION(meta = (DeprecatedFunction, DeprecationMessage = "Use IsActorValidForDataLayerInstances instead."))
+	bool IsActorValidForDataLayer(AActor* Actor) { return false; }
 
 	/**
 	 *	Checks to see if the specified actor is in an appropriate state to interact with DataLayers
@@ -691,7 +684,8 @@ public:
 	/**
 	* Whether there are any deprecated DataLayerInstance found
 	*/
-	UE_API bool HasDeprecatedDataLayers() const;
+	UE_DEPRECATED(5.8, "Deprecated data layers should have been removed by now.")
+	bool HasDeprecatedDataLayers() const { return false; }
 
 	/**
 	 * Assign new unique short name to DataLayerInstance if it supports it. 
@@ -705,56 +699,53 @@ public:
 	 */
 	UE_API bool ApplyActorEditorContextDataLayersToActors(const TArray<AActor*>& InActors);
 
+	/** Returns whether the actor handle passes the data layers filter. */
+	UE_API bool PassDataLayersFilter(UWorld* World, const FWorldPartitionHandle& ActorHandle);
+
 	//~ Begin Deprecated
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-	UE_DEPRECATED(5.0, "Per-view Data Layer visibility was removed.")
+	UE_DEPRECATED(all, "Per-view Data Layer visibility was removed.")
 	UFUNCTION(BlueprintCallable, Category = DataLayers, meta = (DeprecatedFunction, DeprecationMessage = "Per-view Data Layer visibility was removed."))
 	void UpdateAllViewVisibility(UDEPRECATED_DataLayer* DataLayerThatChanged) {}
 
-	UE_DEPRECATED(5.0, "Per-view Data Layer visibility was removed.")
-	void UpdatePerViewVisibility(FLevelEditorViewportClient* ViewportClient, UDEPRECATED_DataLayer* DataLayerThatChanged = nullptr) {}
-
-	UE_DEPRECATED(5.0, "Per-view Data Layer visibility was removed.")
-	void UpdateActorViewVisibility(FLevelEditorViewportClient* ViewportClient, AActor* Actor, const bool bReregisterIfDirty = true) {}
-
-	UE_DEPRECATED(5.0, "Per-view Data Layer visibility was removed.")
+	UE_DEPRECATED(all, "Per-view Data Layer visibility was removed.")
 	UFUNCTION(BlueprintCallable, Category = DataLayers, meta = (DeprecatedFunction, DeprecationMessage = "Per-view Data Layer visibility was removed."))
 	void UpdateActorAllViewsVisibility(AActor* Actor) {}
 		
-	UE_DEPRECATED(5.0, "Use SetDataLayerIsLoadedInEditor() instead.")
+	UE_DEPRECATED(all, "Use SetDataLayerIsLoadedInEditor() instead.")
 	UFUNCTION(BlueprintCallable, Category = DataLayers, meta = (DeprecatedFunction, DeprecationMessage = "Use SetDataLayerIsLoadedInEditor instead"))
 	bool SetDataLayerIsDynamicallyLoadedInEditor(UDEPRECATED_DataLayer* DataLayer, const bool bIsLoadedInEditor, const bool bIsFromUserChange) { return false; }
-
-	UE_DEPRECATED(5.0, "Use SetDataLayersIsLoadedInEditor() instead.")
+	
+	UE_DEPRECATED(all, "Use SetDataLayersIsLoadedInEditor() instead.")
 	UFUNCTION(BlueprintCallable, Category = DataLayers, meta = (DeprecatedFunction, DeprecationMessage = "Use SetDataLayersIsLoadedInEditor instead"))
 	bool SetDataLayersIsDynamicallyLoadedInEditor(const TArray<UDEPRECATED_DataLayer*>& DataLayers, const bool bIsLoadedInEditor, const bool bIsFromUserChange) { return false;  }
-
-	UE_DEPRECATED(5.0, "Use ToggleDataLayerIsLoadedInEditor() instead.")
+	
+	UE_DEPRECATED(all, "Use ToggleDataLayerIsLoadedInEditor() instead.")
 	UFUNCTION(BlueprintCallable, Category = DataLayers, meta = (DeprecatedFunction, DeprecationMessage = "Use ToggleDataLayerIsLoadedInEditor instead"))
 	bool ToggleDataLayerIsDynamicallyLoadedInEditor(UDEPRECATED_DataLayer* DataLayer, const bool bIsFromUserChange) { return false; }
-
-	UE_DEPRECATED(5.0, "Use ToggleDataLayersIsLoadedInEditor() instead.")
+	
+	UE_DEPRECATED(all, "Use ToggleDataLayersIsLoadedInEditor() instead.")
 	UFUNCTION(BlueprintCallable, Category = DataLayers, meta = (DeprecatedFunction, DeprecationMessage = "Use ToggleDataLayersIsLoadedInEditor instead"))
 	bool ToggleDataLayersIsDynamicallyLoadedInEditor(const TArray<UDEPRECATED_DataLayer*>& DataLayers, const bool bIsFromUserChange) { return false; }
+	
+	UE_DEPRECATED(all, "Use GetDataLayerInstance instead")
+	UFUNCTION(meta = (DeprecatedFunction, DeprecationMessage = "Use GetDataLayerInstance instead"))
+	UDataLayerInstance* GetDataLayer(const struct FActorDataLayer& ActorDataLayer) const { return nullptr; }
 
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			
-	UE_DEPRECATED(5.1, "Use GetDataLayerInstance instead")
-	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	UE_API UDataLayerInstance* GetDataLayer(const FActorDataLayer& ActorDataLayer) const;
 
-	UE_DEPRECATED(5.1, "Use GetDataLayerInstance instead")
-	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	UE_API UDataLayerInstance* GetDataLayerFromLabel(const FName& DataLayerLabel) const;
+	UE_DEPRECATED(all, "Use GetDataLayerInstance instead")
+	UFUNCTION(meta = (DeprecatedFunction, DeprecationMessage = "Use GetDataLayerInstance instead"))
+	UDataLayerInstance* GetDataLayerFromLabel(const FName& DataLayerLabel) const { return nullptr; }
 
-	UE_DEPRECATED(5.1, "Renaming is not permitted anymore")
-	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	UE_API bool RenameDataLayer(UDataLayerInstance* DataLayer, const FName& NewDataLayerLabel);
+	UE_DEPRECATED(all, "Renaming is not permitted anymore")
+	UFUNCTION(meta = (DeprecatedFunction, DeprecationMessage = "Renaming is not permitted anymore"))
+	bool RenameDataLayer(UDataLayerInstance* DataLayer, const FName& NewDataLayerLabel) { return false; }
 
-	UE_DEPRECATED(5.1, "Use CreateDataLayerInstance with FDataLayerCreationParameters instead")
-	UFUNCTION(BlueprintCallable, Category = DataLayers)
+	UE_DEPRECATED(all, "Use CreateDataLayerInstance with FDataLayerCreationParameters instead")
+	UFUNCTION(meta = (DeprecatedFunction, DeprecationMessage = "Use CreateDataLayerInstance with FDataLayerCreationParameters instead"))
 	UDataLayerInstance* CreateDataLayer(UDataLayerInstance* ParentDataLayer = nullptr) { return nullptr; }
 
 	//~ End Deprecated
@@ -798,8 +789,6 @@ private:
 	UE_API void OnDataLayerEditorLoadingStateChanged(bool bIsFromUserChange);
 
 	UE_API bool SetDataLayerIsLoadedInEditorInternal(UDataLayerInstance* DataLayer, const bool bIsLoadedInEditor, const bool bIsFromUserChange);
-
-	UE_API bool PassDataLayersFilter(UWorld* World, const FWorldPartitionHandle& ActorHandle);
 
 	UE_API void BroadcastActorDataLayersChanged(const TWeakObjectPtr<AActor>& ChangedActor);
 	UE_API void BroadcastDataLayerChanged(const EDataLayerAction Action, const TWeakObjectPtr<const UDataLayerInstance>& ChangedDataLayer, const FName& ChangedProperty);

@@ -13,6 +13,7 @@
 #include "Toolkits/FConsoleCommandExecutor.h"
 
 class FLiveLinkHubAutosaveHandler;
+class FLiveLinkHubMediaProfileHandler;
 class FLiveLinkHubClient;
 class FLiveLinkHubClientsController;
 class FLiveLinkHubPlaybackController;
@@ -24,6 +25,7 @@ class FLiveLinkHubProvider;
 class ILiveLinkHubSessionManager;
 class SWindow;
 class ULiveLinkRole;
+class UMediaProfile;
 class ULiveLinkUAssetRecording;
 struct FLiveLinkSubjectKey;
 
@@ -99,9 +101,11 @@ public:
 	/** Delegate called when the topology mode changed. */
 	FOnTopologyModeChanged& OnTopologyModeChanged() { return TopologyModeChangedDelegate; }
 
-	/** Save an existing recording as a new file. */
-	void UpgradeAndSaveRecording(ULiveLinkUAssetRecording* InRecording);
-	
+	/** 
+	 * Upgrade a recording and save to a new file or over the existing file.
+	 */
+	void UpgradeAndSaveRecording(ULiveLinkUAssetRecording* InRecording, bool bUpgradeInPlace = false);
+
 	/** Delegate triggered whenever the Live Link Client receives frame data. */
 	FSimpleDelegate& OnFrameReceived() { return OnFrameReceivedDelegate; }
 
@@ -161,7 +165,7 @@ private:
 	void OnSubjectOutboundNameModified(const FLiveLinkSubjectKey& SubjectKey, const FString& PreviousOutboundName, const FString& NewOutboundName) const;
 
 	/** Callback when playback is ready because we are performing an upgrade. */
-	void OnPlaybackReadyForUpgrade();
+	void OnPlaybackReadyForUpgrade(bool bUpgradeInPlace);
 	
 private:
 	/** Implements the logic to manage the clients tabs. */
@@ -198,6 +202,27 @@ private:
 	FOnTopologyModeChanged TopologyModeChangedDelegate;
 	/** Delegate called whenever LL Client receives a frame. */
 	FSimpleDelegate OnFrameReceivedDelegate;
+	/** Handle for media profile changed delegate. */
+	FDelegateHandle MediaProfileChangedHandle;
+	/** Handle for object property changed delegate (to detect edits within the active MediaProfile). */
+	FDelegateHandle ObjectPropertyChangedHandle;
+	/** Handle for engine custom time step changed delegate (used to keep the Hub off the MediaProfile's genlock). */
+	FDelegateHandle CustomTimeStepChangedHandle;
+
+	/** Manages the transient MediaProfile and its session serialization. */
+	TPimplPtr<FLiveLinkHubMediaProfileHandler> MediaProfileHandler;
+
+	/** Called when the active MediaProfile changes. Re-broadcasts timecode/genlock settings to connected clients. */
+	void OnMediaProfileChanged(UMediaProfile* PreviousProfile, UMediaProfile* NewProfile);
+
+	/** Called when any UObject property changes. Filters for the active MediaProfile and its timecode/genlock subobjects. */
+	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
+
+	/**
+	 * Called when GEngine's custom time step changes. Hub shouldn't ever run with a custom timestep,
+	 * so when the MediaProfile installs its custom time step we synchronously clear it.
+	 */
+	void OnEngineCustomTimeStepChanged();
 
 	friend class FLiveLinkHubModule;
 };

@@ -72,6 +72,7 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 	const FParticleNonFrequentData* NewNonFrequentData = ParticleData.FindNonFrequentData(Manager, DataIdx);
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+	bool bIsMigrated = false;
 	if (FSerializedDataBufferPtr PendingStateData = Dirty.Proxy && !Dirty.Proxy->IsInitialized() ? Solver.GetSerializer().PopPendingInternalSerializedStateForProxy(Dirty.Proxy) : nullptr)
 	{
 		// Currently we don't serialize collision geometry and shape data, so we need to apply it first
@@ -82,8 +83,9 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 		}
 
 		Solver.GetSerializer().ApplySerializedStateToParticle(Handle, *PendingStateData);
+
+		bIsMigrated = true;
 	}
-	else
 #endif
 	{
 		if (bResimInitialized)	//todo: assumes particles are always initialized as enabled. This is not true in future versions of code, so check PushData
@@ -110,12 +112,17 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 				Evolution.SetParticleTransform(Handle, NewXR->X(), NewXR->R(), bIsTeleport, bWakeUp);
 			}
 
-			if(NewNonFrequentData)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			if (!bIsMigrated)
+#endif
 			{
-				// Geometry may have changed, we need to remove the particle and its collisions from the graph
-				Evolution.InvalidateParticle(Handle);
+				if (NewNonFrequentData)
+				{
+					// Geometry may have changed, we need to remove the particle and its collisions from the graph
+					Evolution.InvalidateParticle(Handle);
 
-				Handle->SetNonFrequentData(*NewNonFrequentData);
+					Handle->SetNonFrequentData(*NewNonFrequentData);
+				}
 			}
 
 			auto NewVelocities = bHasKinematicData ? ParticleData.FindVelocities(Manager, DataIdx) : nullptr;
@@ -125,9 +132,10 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 			}
 			
 			auto NewKinematicTargetGT = bHasKinematicData ? ParticleData.FindKinematicTarget(Manager, DataIdx) : nullptr;
+			bool bSkipDirtyParticle = false;
 			if (NewKinematicTargetGT)
 			{
-				Evolution.SetParticleKinematicTarget(KinematicHandle, *NewKinematicTargetGT);
+				bSkipDirtyParticle = Evolution.SetParticleKinematicTarget(KinematicHandle, *NewKinematicTargetGT);
 			}
 
 			if(NewXR || NewNonFrequentData || NewVelocities || NewKinematicTargetGT)
@@ -138,7 +146,13 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 				const FRigidTransform3 WorldTransform = !bHasKinematicTarget ? FRigidTransform3(Handle->GetX(), Handle->GetR()) : NewKinematicTargetGT->GetTransform();
 				Handle->UpdateWorldSpaceState(WorldTransform, FVec3(0));
 
-				Evolution.DirtyParticle(*Handle);
+				// Kinematic target added the particle in the active list or in the moving kinematic list and so it will be updated
+				// No need to added into the dirty list 
+				if (!bSkipDirtyParticle)
+				{
+					Evolution.DirtyParticle(*Handle);
+				}
+				
 			}
 
 			if(bHasDynamicData)
@@ -352,22 +366,22 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 				return ErrorDistanceSqr < (Velocity * MaxErrorDesyncTime).SizeSquared();
 			};
 
-			// If error is within interpolation limit, set the number of physics frames to interpolate over, else leave at 0 frames to instantly correct the error.
-			int32 RenderInterpErrorCorrectionDurationTicks = 0;
+			// Accumulate error if within interpolation limits
 			if (ErrorDistanceSqr < MaxErrorCorrection || VelocitySnapLimitHelper(Rigid->V()) || VelocitySnapLimitHelper(PullData.V) || (NextPullData && VelocitySnapLimitHelper(NextPullData->V)))
 			{
-				RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
-			}
+				const int32 RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
+				InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
 
-			InterpData->AccumlateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
-			
-			const int32 RenderInterpErrorVelocitySmoothingDurationTicks = FMath::FloorToInt32(RenderInterpolationCVars::RenderInterpErrorVelocitySmoothingDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
-			InterpData->SetVelocitySmoothing(Rigid->V(), Rigid->X(), RenderInterpErrorVelocitySmoothingDurationTicks);
+				const int32 RenderInterpErrorVelocitySmoothingDurationTicks = FMath::FloorToInt32(RenderInterpolationCVars::RenderInterpErrorVelocitySmoothingDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
+				InterpData->SetVelocitySmoothing(Rigid->V(), Rigid->X(), RenderInterpErrorVelocitySmoothingDurationTicks);
+			}
 		}
 		const bool bHasInterpolationData = InterpData != nullptr;
 
 		if (NextPullData)
 		{
+			const Chaos::FRealSingle LerpAlpha = RenderInterpolationCVars::bSnapToLatest ? 1.0f : *Alpha;
+
 			auto LerpHelper = [SolverSyncTimestamp](const auto& Prev, const auto& OverwriteProperty) -> const auto*
 			{
 				//if overwrite is in the future, do nothing
@@ -390,12 +404,12 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 
 				if (const FVec3* Prev = LerpHelper(PullData.X, ProxyTimestamp->OverWriteX))
 				{
-					FVec3 Target = FMath::Lerp(*Prev, NextPullData->X, *Alpha);
+					FVec3 Target = FMath::Lerp(*Prev, NextPullData->X, LerpAlpha);
 					if (bIsReplicationErrorSmoothing)
 					{
 						DirectionalDecayPerformed = InterpData->DirectionalDecay(NextPullData->X - *Prev, RenderInterpolationCVars::RenderInterpErrorDirectionalDecayMultiplier);
 
-						Target += InterpData->GetErrorX(*Alpha);
+						Target += InterpData->GetErrorX(LerpAlpha);
 
 						if (InterpData->IsErrorVelocitySmoothing())
 						{
@@ -403,14 +417,14 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 							if (RenderInterpolationCVars::bRenderInterpDebugDraw)
 							{
 								const FVector ZOffset = FVector(0,0, RenderInterpolationCVars::RenderInterpDebugDrawZOffset);
-								Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + (Target - InterpData->GetErrorX(*Alpha)), ZOffset + Target, 1, FColor::Blue, false, 5.0f, 0, 0.5f);
-								Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + InterpData->GetErrorVelocitySmoothingX(*Alpha), ZOffset + Target, 1, FColor::Blue, false, 5.0f, 0, 0.5f);
+								Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + (Target - InterpData->GetErrorX(LerpAlpha)), ZOffset + Target, 1, FColor::Blue, false, 5.0f, 0, 0.5f);
+								Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + InterpData->GetErrorVelocitySmoothingX(LerpAlpha), ZOffset + Target, 1, FColor::Blue, false, 5.0f, 0, 0.5f);
 								Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(ZOffset + Target, FVector(2, 1, 1), Rigid->R(), FColor::Cyan, false, 5.f, 0, 0.25f);
 							}
 #endif // CHAOS_DEBUG_DRAW
 
 							const int32 RenderInterpErrorVelocitySmoothingDurationTicks = FMath::FloorToInt32(RenderInterpolationCVars::RenderInterpErrorVelocitySmoothingDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
-							Target = FMath::Lerp(Target, InterpData->GetErrorVelocitySmoothingX(*Alpha), InterpData->GetErrorVelocitySmoothingAlpha(RenderInterpErrorVelocitySmoothingDurationTicks));
+							Target = FMath::Lerp(Target, InterpData->GetErrorVelocitySmoothingX(LerpAlpha), InterpData->GetErrorVelocitySmoothingAlpha(RenderInterpErrorVelocitySmoothingDurationTicks));
 						}
 					}
 
@@ -420,10 +434,10 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 
 				if (const FQuat* Prev = LerpHelper(PullData.R, ProxyTimestamp->OverWriteR))
 				{
-					FQuat Target = FMath::Lerp(*Prev, NextPullData->R, *Alpha);
+					FQuat Target = FMath::Lerp(*Prev, NextPullData->R, LerpAlpha);
 					if (bIsReplicationErrorSmoothing)
 					{
-						Target = Target * InterpData->GetErrorR(*Alpha); // Add rotational error offset in local space
+						Target = Target * InterpData->GetErrorR(LerpAlpha); // Add rotational error offset in local space
 					}
 					Rigid->SetR(Target, false);
 					bNeedUpdateShapeBounds = true;
@@ -447,11 +461,11 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 
 						if (InterpData->IsErrorVelocitySmoothing())
 						{
-							Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(ZOffset + InterpData->GetErrorVelocitySmoothingX(*Alpha), FVector(2, 2, 2), Rigid->R(), FColor::Purple, false, 5.f, 0, 0.5f);
+							Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(ZOffset + InterpData->GetErrorVelocitySmoothingX(LerpAlpha), FVector(2, 2, 2), Rigid->R(), FColor::Purple, false, 5.f, 0, 0.5f);
 						}
 						else
 						{
-							Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + (Rigid->X() - InterpData->GetErrorX(*Alpha)), ZOffset + Rigid->X(), 1, FColor::Blue, false, 5.0f, 0, 0.5f);
+							Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + (Rigid->X() - InterpData->GetErrorX(LerpAlpha)), ZOffset + Rigid->X(), 1, FColor::Blue, false, 5.0f, 0, 0.5f);
 						}
 					}
 				}
@@ -460,13 +474,13 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 
 			if (const FVec3* Prev = LerpHelper(PullData.V, ProxyTimestamp->OverWriteV))
 			{
-				FVec3 Target = FMath::Lerp(*Prev, NextPullData->V, *Alpha);
+				FVec3 Target = FMath::Lerp(*Prev, NextPullData->V, LerpAlpha);
 				Rigid->SetV(Target, false);
 			}
 
 			if (const FVec3* Prev = LerpHelper(PullData.W, ProxyTimestamp->OverWriteW))
 			{
-				FVec3 Target = FMath::Lerp(*Prev, NextPullData->W, *Alpha);
+				FVec3 Target = FMath::Lerp(*Prev, NextPullData->W, LerpAlpha);
 				Rigid->SetW(Target, false);
 			}
 
@@ -476,7 +490,7 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 			{
 				Rigid->SetObjectState(PullData.ObjectState, true, /*bInvalidate=*/false);
 			}
-			else if(ProxyTimestamp->ObjectStateTimestamp == SolverSyncTimestamp && *Alpha == 1.f)
+			else if(ProxyTimestamp->ObjectStateTimestamp == SolverSyncTimestamp && LerpAlpha == 1.f)
 			{
 				//if timestamp is the same as next, AND alpha is exactly 1, we are exactly at Next's time
 				//so we can use its sleep state
@@ -545,4 +559,17 @@ void FSingleParticlePhysicsProxy::ClearEvents()
 		Rigid->ClearEvents();
 	}
 }
+
+void FRigidBodyHandle_External::SetShapeFilterData(int32 InShapeIndex, const Filter::FShapeFilterData& FilterData)
+{
+	VerifyContext();
+	GetParticle_LowLevel()->SetShapeFilterData(InShapeIndex, FilterData);
+}
+
+void FRigidBodyHandle_External::SetShapeFilterInstanceData(int32 InShapeIndex, const Filter::FInstanceData& InstanceData)
+{
+	VerifyContext();
+	GetParticle_LowLevel()->SetShapeFilterInstanceData(InShapeIndex, InstanceData);
+}
+
 }

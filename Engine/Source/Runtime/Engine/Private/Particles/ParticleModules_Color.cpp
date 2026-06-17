@@ -95,7 +95,7 @@ void UParticleModuleColor::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
 	if (PropertyThatChanged)
 	{
-		if (PropertyThatChanged->GetFName() == FName(TEXT("bClampAlpha")))
+		if (PropertyThatChanged->GetFName() == FName("bClampAlpha"))
 		{
 			UObject* OuterObj = GetOuter();
 			check(OuterObj);
@@ -103,7 +103,7 @@ void UParticleModuleColor::PostEditChangeProperty(FPropertyChangedEvent& Propert
 			if (LODLevel)
 			{
 				// The outer is incorrect - warn the user and handle it
-				UE_LOG(LogParticles, Warning, TEXT("UParticleModuleColor has an incorrect outer... run FixupEmitters on package %s"),
+				UE_LOGF(LogParticles, Warning, "UParticleModuleColor has an incorrect outer... run FixupEmitters on package %ls",
 					*(OuterObj->GetOutermost()->GetPathName()));
 				OuterObj = LODLevel->GetOuter();
 				UParticleEmitter* Emitter = Cast<UParticleEmitter>(OuterObj);
@@ -290,7 +290,7 @@ void UParticleModuleColorOverLife::PostEditChangeProperty(FPropertyChangedEvent&
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
 	if (PropertyThatChanged)
 	{
-		if (PropertyThatChanged->GetFName() == FName(TEXT("bClampAlpha")))
+		if (PropertyThatChanged->GetFName() == FName("bClampAlpha"))
 		{
 			UObject* OuterObj = GetOuter();
 			check(OuterObj);
@@ -298,7 +298,7 @@ void UParticleModuleColorOverLife::PostEditChangeProperty(FPropertyChangedEvent&
 			if (LODLevel)
 			{
 				// The outer is incorrect - warn the user and handle it
-				UE_LOG(LogParticles, Warning, TEXT("UParticleModuleColorOverLife has an incorrect outer... run FixupEmitters on package %s"),
+				UE_LOGF(LogParticles, Warning, "UParticleModuleColorOverLife has an incorrect outer... run FixupEmitters on package %ls",
 					*(OuterObj->GetOutermost()->GetPathName()));
 				OuterObj = LODLevel->GetOuter();
 				UParticleEmitter* Emitter = Cast<UParticleEmitter>(OuterObj);
@@ -668,12 +668,12 @@ bool UParticleModuleColorScaleOverLife::PerformCustomMenuEntry(int32 InEntryInde
 	{
 		if (InEntryIndex == 0)
 		{
-			UE_LOG(LogParticles, Log, TEXT("Setup color scale over life for particle param!"));
+			UE_LOGF(LogParticles, Log, "Setup color scale over life for particle param!");
 			ColorScaleOverLife.Distribution = NewObject<UDistributionVectorParticleParameter>(this);
 			UDistributionVectorParticleParameter* ColorDist = Cast<UDistributionVectorParticleParameter>(ColorScaleOverLife.Distribution);
 			if (ColorDist)
 			{
-				ColorDist->ParameterName = FName(TEXT("InstanceColorScaleOverLife"));
+				ColorDist->ParameterName = FName("InstanceColorScaleOverLife");
 				ColorDist->ParamModes[0] = DPM_Direct;
 				ColorDist->ParamModes[1] = DPM_Direct;
 				ColorDist->ParamModes[2] = DPM_Direct;
@@ -685,7 +685,7 @@ bool UParticleModuleColorScaleOverLife::PerformCustomMenuEntry(int32 InEntryInde
 			UDistributionFloatParticleParameter* AlphaDist = Cast<UDistributionFloatParticleParameter>(AlphaScaleOverLife.Distribution);
 			if (AlphaDist)
 			{
-				AlphaDist->ParameterName = FName(TEXT("InstanceAlphaScaleOverLife"));
+				AlphaDist->ParameterName = FName("InstanceAlphaScaleOverLife");
 				AlphaDist->ParamMode = DPM_Direct;
 				AlphaDist->Constant = 1.0f;
 				AlphaDist->bIsDirty = true;

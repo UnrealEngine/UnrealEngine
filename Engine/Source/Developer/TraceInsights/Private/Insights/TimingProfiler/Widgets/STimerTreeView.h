@@ -34,8 +34,10 @@ namespace UE::Insights
 namespace UE::Insights::TimingProfiler
 {
 
+enum class ESelectEventType : uint32;
 class SFrameTrack;
 class FTimingGraphTrack;
+class STimingProfilerWindow;
 class STimingView;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -45,6 +47,14 @@ class STimingView;
  */
 class STimerTreeView : public SCompoundWidget
 {
+public:
+	enum class ETreeType
+	{
+		Timers,
+		Callers,
+		Callees,
+	};
+
 public:
 	/** Default constructor. */
 	STimerTreeView();
@@ -59,7 +69,7 @@ public:
 	 * Construct this widget
 	 * @param InArgs - The declaration data for this widget
 	 */
-	void Construct(const FArguments& InArgs, const FText& InViewName);
+	void Construct(const FArguments& InArgs, const FText& InViewName, ETreeType InTreeType);
 
 	void Reset();
 
@@ -73,7 +83,8 @@ public:
 
 private:
 	void InitCommandList();
-	FTimerNodePtr CreateTimerNodeRec(const TraceServices::FTimingProfilerButterflyNode& Node);
+
+	FTimerNodePtr CreateTimerNodeRec(const TraceServices::FTimingProfilerButterflyNode& Node, const TraceServices::ITimingProfilerProvider& TimingProfilerProvider);
 	void ExpandNodesRec(FTimerNodePtr NodePtr, int32 Depth);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -117,10 +128,10 @@ private:
 	void TreeView_FindMenu(FMenuBuilder& MenuBuilder);
 
 	bool ContextMenu_FindInstance_CanExecute() const;
-	void ContextMenu_FindInstance_Execute(bool bFindMax) const;
+	void ContextMenu_FindInstance_Execute(ESelectEventType EventType) const;
 
 	bool ContextMenu_FindInstanceInSelection_CanExecute() const;
-	void ContextMenu_FindInstanceInSelection_Execute(bool bFindMax) const;
+	void ContextMenu_FindInstanceInSelection_Execute(ESelectEventType EventType) const;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Tree View - Columns' Header
@@ -163,8 +174,7 @@ private:
 	EHorizontalAlignment TableRow_GetColumnOutlineHAlignment(const FName ColumnId) const;
 
 	FText TableRow_GetHighlightText() const;
-	FName TableRow_GetHighlightedNodeName() const;
-
+	
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Sorting
 
@@ -247,6 +257,7 @@ private:
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	TSharedPtr<STimingProfilerWindow> GetProfilerWindow() const;
 	TSharedPtr<STimingView> GetTimingView() const;
 
 	FTimerNodePtr GetTimerNodeRec(uint32 TimerId, const FTimerNodePtr TimerNode) const;
@@ -254,6 +265,8 @@ private:
 private:
 	/** Table view model. */
 	TSharedPtr<FTable> Table;
+
+	ETreeType TreeType;
 
 	/** The view name (ex.: "Callers" or "Callees"). */
 	FText ViewName;
@@ -280,9 +293,6 @@ private:
 
 	/** A shared pointer to the timer node currently being hovered by the mouse. */
 	FTimerNodePtr HoveredNodePtr;
-
-	/** Name of the timer that should be drawn as highlighted. */
-	FName HighlightedNodeName;
 
 	//////////////////////////////////////////////////
 	// Timer Nodes

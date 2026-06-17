@@ -76,12 +76,6 @@ public:
 	}
 #endif
 
-	UE_DEPRECATED(5.6, "Constructing a FWeakObjectPtr from NULL has been deprecated - please use nullptr instead.")
-	UE_FORCEINLINE_HINT FWeakObjectPtr(int)
-	{
-		(*this) = nullptr;
-	}
-
 	/**  
 	 * Construct from an object pointer or something that can be implicitly converted to an object pointer
 	 * @param Object object to create a weak pointer to
@@ -223,6 +217,16 @@ public:
 	 */
 	COREUOBJECT_API class UObject* Get(/*bool bEvenIfGarbage = false*/) const;
 
+	/** Operators for direct access to Get() */
+	UE_REWRITE UObject& operator*() const
+	{
+		return *Get();
+	}
+	UE_REWRITE UObject* operator->() const
+	{
+		return Get();
+	}
+
 	/** Dereference the weak pointer even if it is marked as Garbage or Unreachable */
 	COREUOBJECT_API class UObject* GetEvenIfUnreachable() const;
 
@@ -338,11 +342,26 @@ public:
 	/**
 	* Returns true if the object this weak pointer represents is owned by another server
 	*/
+	UE_FORCEINLINE_HINT EResidence GetResidence() const
+	{
+		return UE::RemoteObject::Handle::GetResidence(ObjectRemoteId);
+	}
+
+	/**
+	* Returns true if the object this weak pointer represents is owned by another server
+	*/
+	UE_DEPRECATED(5.8, "Use GetResidence() instead.")
 	UE_FORCEINLINE_HINT bool IsRemote() const
 	{
-		return UE::RemoteObject::Handle::IsRemote(ObjectRemoteId);
+		return GetResidence() == EResidence::Remote;
 	}
 #else
+	UE_FORCEINLINE_HINT EResidence GetResidence() const
+	{
+		return EResidence::Local;
+	}
+
+	UE_DEPRECATED(5.8, "Use GetResidence() instead.")
 	UE_FORCEINLINE_HINT bool IsRemote() const
 	{
 		return false;
@@ -367,13 +386,6 @@ public:
 	 */
 	COREUOBJECT_API void Serialize(FArchive& Ar);
 
-protected:
-	UE_DEPRECATED(5.1, "GetObjectIndex is now deprecated, and will be removed.")
-	UE_FORCEINLINE_HINT int32 GetObjectIndex() const
-	{
-		return ObjectIndex;
-	}
-
 private:
 	inline int32 GetObjectIndex_Private() const
 	{
@@ -392,7 +404,7 @@ private:
 	
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	COREUOBJECT_API FUObjectItem* TryResolveRemoteObject() const;
-	COREUOBJECT_API bool CanBeResolved() const;
+	COREUOBJECT_API bool CanBeResolved(UE::RemoteObject::Handle::ECanResolveObjectBehavior CanResolveObjectBehavior) const;
 #endif
 
 	/**  
@@ -513,7 +525,14 @@ private:
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(ObjectIndex);
 		if (!ObjectItem || !SerialNumbersMatch(ObjectItem))
 		{
-			return CanBeResolved();
+			if (bEvenIfGarbage)
+			{
+				return CanBeResolved(UE::RemoteObject::Handle::ECanResolveObjectBehavior::Default);
+			}
+			else
+			{
+				return CanBeResolved(UE::RemoteObject::Handle::ECanResolveObjectBehavior::CannotResolveGarbageObjects);
+			}
 		}
 		else if (bThreadsafeTest)
 		{

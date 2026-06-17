@@ -16,8 +16,7 @@ struct FSineSequence : public FProceduralDaySequence
 {
 	GENERATED_BODY()
 
-	virtual ~FSineSequence() override
-	{}
+	virtual ~FSineSequence() override = default;
 	
 	// The name of the float property to animate.
 	UPROPERTY(EditAnywhere, Category = "Procedural Parameters")

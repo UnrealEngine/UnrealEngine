@@ -47,16 +47,16 @@ void USocialChatManager::JoinChatRoomPublic(const FChatRoomId& RoomId, const FCh
 			const FUniqueNetIdPtr LocalUserNetId = LocalUser.GetUserId(InSocialSubsystem).GetUniqueNetId();
 			check(LocalUserNetId.IsValid());
 			ChatInterface->JoinPublicRoom(*LocalUserNetId.Get(), RoomId, LocalUser.GetDisplayName(InSocialSubsystem), InChatRoomConfig);
-			UE_LOG(LogOnline, VeryVerbose, TEXT("USocialChatManager::JoinChatRoomPublic - Attempting to join room %s"), *RoomId);
+			UE_LOGF(LogOnline, VeryVerbose, "USocialChatManager::JoinChatRoomPublic - Attempting to join room %ls", *RoomId);
 		}
 		else
 		{
-			UE_LOG(LogOnline, Warning, TEXT("USocialChatManager::JoinChatRoomPublic - Missing ChatInterface for subsystem %s when asked to join room %s"), LexToString(InSocialSubsystem), *RoomId);
+			UE_LOGF(LogOnline, Warning, "USocialChatManager::JoinChatRoomPublic - Missing ChatInterface for subsystem %ls when asked to join room %ls", LexToString(InSocialSubsystem), *RoomId);
 		}
 	}
 	else
 	{
-		UE_LOG(LogOnline, Warning, TEXT("USocialChatManager::JoinChatRoomPublic - Missing RoomId when asked to join room"));
+		UE_LOGF(LogOnline, Warning, "USocialChatManager::JoinChatRoomPublic - Missing RoomId when asked to join room");
 	}
 }
 
@@ -71,16 +71,16 @@ void USocialChatManager::JoinChatRoomPrivate(const FChatRoomId& RoomId, const FC
 			const FUniqueNetIdPtr LocalUserNetId = LocalUser.GetUserId(InSocialSubsystem).GetUniqueNetId();
 			check(LocalUserNetId.IsValid());
 			ChatInterface->JoinPrivateRoom(*LocalUserNetId.Get(), RoomId, LocalUser.GetDisplayName(InSocialSubsystem), InChatRoomConfig);
-			UE_LOG(LogOnline, VeryVerbose, TEXT("USocialChatManager::JoinChatRoomPrivate - Attempting to join room %s"), *RoomId);
+			UE_LOGF(LogOnline, VeryVerbose, "USocialChatManager::JoinChatRoomPrivate - Attempting to join room %ls", *RoomId);
 		}
 		else
 		{
-			UE_LOG(LogOnline, Warning, TEXT("USocialChatManager::JoinChatRoomPrivate - Missing ChatInterface for subsystem %s when asked to join room %s"), LexToString(InSocialSubsystem), *RoomId);
+			UE_LOGF(LogOnline, Warning, "USocialChatManager::JoinChatRoomPrivate - Missing ChatInterface for subsystem %ls when asked to join room %ls", LexToString(InSocialSubsystem), *RoomId);
 		}
 	}
 	else
 	{
-		UE_LOG(LogOnline, Warning, TEXT("USocialChatManager::JoinChatRoomPrivate - Missing RoomId when asked to join room"));
+		UE_LOGF(LogOnline, Warning, "USocialChatManager::JoinChatRoomPrivate - Missing RoomId when asked to join room");
 	}
 }
 
@@ -95,16 +95,16 @@ void USocialChatManager::ExitChatRoom(const FChatRoomId& RoomId, ESocialSubsyste
 			const FUniqueNetIdPtr LocalUserNetId = LocalUser.GetUserId(InSocialSubsystem).GetUniqueNetId();
 			check(LocalUserNetId.IsValid());
 			ChatInterface->ExitRoom(*LocalUserNetId.Get(), RoomId);
-			UE_LOG(LogOnline, VeryVerbose, TEXT("USocialChatManager::ExitChatRoom - Attempting to exit room %s"), *RoomId);
+			UE_LOGF(LogOnline, VeryVerbose, "USocialChatManager::ExitChatRoom - Attempting to exit room %ls", *RoomId);
 		}
 		else
 		{
-			UE_LOG(LogOnline, Warning, TEXT("USocialChatManager::ExitChatRoom - Missing ChatInterface for subsystem %s when asked to join room %s"), LexToString(InSocialSubsystem), *RoomId);
+			UE_LOGF(LogOnline, Warning, "USocialChatManager::ExitChatRoom - Missing ChatInterface for subsystem %ls when asked to join room %ls", LexToString(InSocialSubsystem), *RoomId);
 		}
 	}
 	else
 	{
-		UE_LOG(LogOnline, Warning, TEXT("USocialChatManager::ExitChatRoom - Missing RoomId when asked to join room"));
+		UE_LOGF(LogOnline, Warning, "USocialChatManager::ExitChatRoom - Missing RoomId when asked to join room");
 	}
 }
 

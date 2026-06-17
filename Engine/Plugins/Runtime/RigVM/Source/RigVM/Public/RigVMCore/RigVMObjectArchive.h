@@ -24,16 +24,24 @@ public:
 	UE_API void Empty();
 	UE_API bool IsEmpty() const;
 	UE_API void Compress();
-	UE_API void Decompress();
+	UE_API bool Decompress();
 	bool IsCompressed() const
 	{
 		return bIsCompressed;
 	}
 
+	UE_API FString ToString();
+	UE_API bool SetFromString(const FString& InString);
+
 	RIGVM_API friend FArchive& operator<<(FArchive& Ar, FRigVMObjectArchive& Data);
+
+	RIGVM_API void SetVersionsFromArchive(const FArchive& Ar);
 
 private:
 
+	UPROPERTY()
+	TMap<FGuid,int32> Versions;
+	
 	UPROPERTY()
 	TArray<uint8> Buffer;
 
@@ -54,6 +62,7 @@ class FRigVMObjectArchiveWriter : public FArchiveUObject
 {
 public:
 	UE_API FRigVMObjectArchiveWriter( FRigVMObjectArchive& InOutArchive, const UObject* InRoot );
+	UE_API virtual ~FRigVMObjectArchiveWriter() override;
 	UE_API virtual void Serialize( void* V, int64 Length ) override;
 	UE_API virtual int64 Tell() override;
 	UE_API virtual int64 TotalSize() override;
@@ -114,6 +123,8 @@ public:
 	UE_API FObjectHeader GetRootObjectHeader();
 
 protected:
+
+	void ReadVersions();
 
 	TMap<FName, UClass*> ReadClasses;
 	TMap<FName, UObject*> ReadObjects;

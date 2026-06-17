@@ -176,13 +176,13 @@ bool UAvaRundownPagePlayer::Initialize(UAvaRundown* InRundown, const FAvaRundown
 {
 	if (!InRundown)
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("UAvaRundownPagePlayer::Initialize: Invalid rundown."));
+		UE_LOGF(LogAvaRundown, Error, "UAvaRundownPagePlayer::Initialize: Invalid rundown.");
 		return false;
 	}
 
 	if (!InPage.IsValidPage())
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("UAvaRundownPagePlayer::Initialize: Invalid page."));
+		UE_LOGF(LogAvaRundown, Error, "UAvaRundownPagePlayer::Initialize: Invalid page.");
 		return false;
 	}
 	
@@ -216,14 +216,14 @@ UAvaRundownPlaybackInstancePlayer* UAvaRundownPagePlayer::LoadInstancePlayer(int
 	UAvaRundown* Rundown = RundownWeak.Get();
 	if (!Rundown)
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("UAvaRundownPagePlayer::LoadSubPage: Rundown is no longuer valid."));
+		UE_LOGF(LogAvaRundown, Error, "UAvaRundownPagePlayer::LoadSubPage: Rundown is no longuer valid.");
 		return nullptr;
 	}
 
 	const FAvaRundownPage& Page = Rundown->GetPage(PageId);
 	if (!Page.IsValidPage())
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("UAvaRundownPagePlayer::LoadSubPage: Invalid pageId %d."), PageId);
+		UE_LOGF(LogAvaRundown, Error, "UAvaRundownPagePlayer::LoadSubPage: Invalid pageId %d.", PageId);
 		return nullptr;
 	}
 
@@ -403,15 +403,15 @@ void UAvaRundownPagePlayer::HandleOnPlayableSequenceEvent(UAvaPlayable* InPlayab
 		using namespace UE::AvaPlayback::Utils;
 		if (InEventType == EAvaPlayableSequenceEventType::Started)
 		{
-			UE_LOG(LogAvaRundown, Verbose,
-				TEXT("%s Rundown Page %d (playable %s): Sequence Started \"%s\"."),
+			UE_LOGF(LogAvaRundown, Verbose,
+				"%ls Rundown Page %d (playable %ls): Sequence Started \"%ls\".",
 				*GetBriefFrameInfo(), PageId, *InPlayable->GetInstanceId().ToString(), *InSequenceLabel.ToString());
 		}
 
 		if (InEventType == EAvaPlayableSequenceEventType::Finished)
 		{
-			UE_LOG(LogAvaRundown, Verbose,
-				TEXT("%s Rundown Page %d (playable %s): Sequence Finished \"%s\"."),
+			UE_LOGF(LogAvaRundown, Verbose,
+				"%ls Rundown Page %d (playable %ls): Sequence Finished \"%ls\".",
 				*GetBriefFrameInfo(), PageId, *InPlayable->GetInstanceId().ToString(), *InSequenceLabel.ToString());
 
 			RundownWeak->NotifyPageSequenceFinished(PageId);

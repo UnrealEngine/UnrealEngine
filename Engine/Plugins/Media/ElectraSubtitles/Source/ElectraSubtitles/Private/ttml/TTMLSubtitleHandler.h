@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
 #include "PlayerTime.h"
 
 struct FScriptContainerElement;

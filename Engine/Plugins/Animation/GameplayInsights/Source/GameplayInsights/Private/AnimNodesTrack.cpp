@@ -4,6 +4,7 @@
 
 #include "AnimationProvider.h"
 #include "AnimationSharedData.h"
+#include "Common/ProviderLock.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameplayProvider.h"
 #include "GameplayTimingViewExtender.h"
@@ -115,7 +116,7 @@ void FAnimNodesTrack::BuildDrawState(ITimingEventsTrackDrawStateBuilder& Builder
 
 	if(AnimationProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 
 		AnimationProvider->ReadAnimGraphTimeline(GetGameplayTrack().GetObjectId(), [&Context, &Builder](const FAnimationProvider::AnimGraphTimeline& InTimeline)
 		{
@@ -175,7 +176,7 @@ void FAnimNodesTrack::FindAnimGraphMessage(const FTimingEventSearchParameters& I
 
 			if(AnimationProvider)
 			{
-				TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 
 				AnimationProvider->ReadAnimGraphTimeline(GetGameplayTrack().GetObjectId(), [&InContext](const FAnimationProvider::AnimGraphTimeline& InTimeline)
 				{
@@ -213,14 +214,21 @@ void FAnimNodesTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 							GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AnimBlueprint);
 
 							const FGameplayProvider* GameplayProvider = SharedData.GetAnalysisSession().ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
-							if(GameplayProvider)
+							if (GameplayProvider)
 							{
-								TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+								uint64 OuterUObjectId = 0;
+								{
+									TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+									if(const FObjectInfo* AnimInstanceObjectInfo = GameplayProvider->FindObjectInfo(GetGameplayTrack().GetObjectId()))
+									{
+										OuterUObjectId = AnimInstanceObjectInfo->GetOuterUObjectId();
+									}
+								}
 
-								if(const FObjectInfo* AnimInstanceObjectInfo = GameplayProvider->FindObjectInfo(GetGameplayTrack().GetObjectId()))
+								if (OuterUObjectId != 0)
 								{
 									// find a counterpart skeletal mesh pose track
-									TSharedPtr<FSkeletalMeshPoseTrack> SkeletalMeshPoseTrack = SharedData.FindSkeletalMeshPoseTrack(AnimInstanceObjectInfo->GetOuterUObjectId());
+									TSharedPtr<FSkeletalMeshPoseTrack> SkeletalMeshPoseTrack = SharedData.FindSkeletalMeshPoseTrack(OuterUObjectId);
 									if(SkeletalMeshPoseTrack.IsValid())
 									{
 										SkeletalMeshPoseTrack->MarkPotentiallyDebugged();
@@ -247,14 +255,21 @@ void FAnimNodesTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 						if(UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(InstanceClass.Get()->ClassGeneratedBy))
 						{
 							const FGameplayProvider* GameplayProvider = SharedData.GetAnalysisSession().ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
-							if(GameplayProvider)
+							if (GameplayProvider)
 							{
-								TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+								uint64 OuterUObjectId = 0;
+								{
+									TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+									if(const FObjectInfo* AnimInstanceObjectInfo = GameplayProvider->FindObjectInfo(GetGameplayTrack().GetAssociatedObjectId()))
+									{
+										OuterUObjectId = AnimInstanceObjectInfo->GetOuterUObjectId();
+									}
+								}
 
-								if(const FObjectInfo* AnimInstanceObjectInfo = GameplayProvider->FindObjectInfo(GetGameplayTrack().GetAssociatedObjectId()))
+								if (OuterUObjectId != 0)
 								{
 									// find a counterpart skeletal mesh pose track
-									TSharedPtr<FSkeletalMeshPoseTrack> SkeletalMeshPoseTrack = SharedData.FindSkeletalMeshPoseTrack(AnimInstanceObjectInfo->GetOuterUObjectId());
+									TSharedPtr<FSkeletalMeshPoseTrack> SkeletalMeshPoseTrack = SharedData.FindSkeletalMeshPoseTrack(OuterUObjectId);
 									if(SkeletalMeshPoseTrack.IsValid())
 									{
 										if(USkeletalMeshComponent* SkeletalMeshComponent = SkeletalMeshPoseTrack->GetComponent(FGameplayTimingViewExtender::GetWorldToVisualize()))
@@ -320,7 +335,7 @@ void FAnimNodesTrack::UpdateDebugData(const TraceServices::FFrame& InFrame)
 
 				if(AnimationProvider && GameplayProvider)
 				{
-					TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+					TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
 
 					const int32 NodeCount = InstanceClass.Get()->GetAnimNodeProperties().Num();
 
@@ -356,7 +371,7 @@ void FAnimNodesTrack::UpdateDebugData(const TraceServices::FFrame& InFrame)
 										});
 									});
 
-									AnimationProvider->ReadAnimSequencePlayersTimeline(GetGameplayTrack().GetObjectId(), [InGraphStartTime, InGraphEndTime, GameplayProvider, &DebugData](const FAnimationProvider::AnimSequencePlayersTimeline& InSequencePlayersTimeline)
+									AnimationProvider->ReadAnimSequencePlayersTimeline(GetGameplayTrack().GetObjectId(), [InGraphStartTime, InGraphEndTime, &DebugData](const FAnimationProvider::AnimSequencePlayersTimeline& InSequencePlayersTimeline)
 									{
 										InSequencePlayersTimeline.EnumerateEvents(InGraphStartTime, InGraphEndTime, [&DebugData](double InStartTime, double InEndTime, uint32 InDepth, const FAnimSequencePlayerMessage& InMessage)
 										{
@@ -367,6 +382,7 @@ void FAnimNodesTrack::UpdateDebugData(const TraceServices::FFrame& InFrame)
 
 									AnimationProvider->ReadAnimBlendSpacePlayersTimeline(GetGameplayTrack().GetObjectId(), [InGraphStartTime, InGraphEndTime, GameplayProvider, &DebugData](const FAnimationProvider::BlendSpacePlayersTimeline& InBlendSpacePlayersTimeline)
 									{
+										TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 										InBlendSpacePlayersTimeline.EnumerateEvents(InGraphStartTime, InGraphEndTime, [GameplayProvider, &DebugData](double InStartTime, double InEndTime, uint32 InDepth, const FBlendSpacePlayerMessage& InMessage)
 										{
 											UBlendSpace* BlendSpace = nullptr;
@@ -441,14 +457,21 @@ void FAnimNodesTrack::GetCustomDebugObjects(const IAnimationBlueprintEditor& InA
 		if(UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(InstanceClass.Get()->ClassGeneratedBy))
 		{
 			const FGameplayProvider* GameplayProvider = SharedData.GetAnalysisSession().ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
-			if(GameplayProvider)
+			if (GameplayProvider)
 			{
-				TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+				uint64 OuterUObjectId = 0;
+				{
+					TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+					if(const FObjectInfo* AnimInstanceObjectInfo = GameplayProvider->FindObjectInfo(GetGameplayTrack().GetObjectId()))
+					{
+						OuterUObjectId = AnimInstanceObjectInfo->GetOuterUObjectId();
+					}
+				}
 
-				if(const FObjectInfo* AnimInstanceObjectInfo = GameplayProvider->FindObjectInfo(GetGameplayTrack().GetObjectId()))
+				if (OuterUObjectId != 0)
 				{
 					// find a counterpart skeletal mesh pose track
-					TSharedPtr<FSkeletalMeshPoseTrack> SkeletalMeshPoseTrack = SharedData.FindSkeletalMeshPoseTrack(AnimInstanceObjectInfo->GetOuterUObjectId());
+					TSharedPtr<FSkeletalMeshPoseTrack> SkeletalMeshPoseTrack = SharedData.FindSkeletalMeshPoseTrack(OuterUObjectId);
 					if(SkeletalMeshPoseTrack.IsValid())
 					{
 						SkeletalMeshPoseTrack->MarkPotentiallyDebugged();

@@ -21,8 +21,9 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/STedsHierarchyViewer.h"
 #include "Widgets/STedsTableViewer.h"
-#include "Widgets/SRowDetails.h"
+#include "Widgets/SRowDetailsNavigator.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/STedsSearchBox.h"
 
 #define LOCTEXT_NAMESPACE "TedsDebuggerModule"
 
@@ -31,7 +32,16 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	SResultsView::~SResultsView()
 	{
 		Model->GetModelChangedDelegate().Remove(ModelChangedDelegateHandle);
-		Model->OnHierarchyChanged().Remove(HierarchyChangedDelegateHandle);
+		Model->OnTableViewerRefreshRequired().Remove(TableViewerRefreshRequiredDelegateHandle);
+
+		if (CountQueryHandle != InvalidQueryHandle)
+		{
+			if (ICoreProvider* TedsInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+			{
+				TedsInterface->UnregisterQuery(CountQueryHandle);
+			}
+			CountQueryHandle = InvalidQueryHandle;
+		}
 	}
 
 	void SResultsView::Construct(const FArguments& InArgs, FTedsQueryEditorModel& InModel)
@@ -40,7 +50,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		
 		Model = &InModel;
 		ModelChangedDelegateHandle = Model->GetModelChangedDelegate().AddRaw(this, &SResultsView::OnModelChanged);
-		HierarchyChangedDelegateHandle = Model->OnHierarchyChanged().AddRaw(this, &SResultsView::OnHierarchyChanged);
+		TableViewerRefreshRequiredDelegateHandle = Model->OnTableViewerRefreshRequired().AddRaw(this, &SResultsView::OnTableViewerRefreshRequired);
 		
 		UiProvider = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 		checkf(UiProvider, TEXT("Cannot create SResultsView without TEDS UI"));
@@ -49,12 +59,6 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		CreateRowHandleColumn();
 	
 		QueryNode = MakeShared<FQueryNode>(Model->GetTedsInterface());
-
-		// Use RefreshOnUpdate to re-run the query every frame since we don't have a good change detection mechanism for hierarchies right now
-		// and just using observers can cause the visual hierarchy to go out of sync
-		RowQueryStack = MakeShared<FRowQueryResultsNode>(Model->GetTedsInterface(), QueryNode,
-			FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate);
-		//RowQueryStack = MakeShared<FRowMonitorNode>(Model->GetTedsInterface(), RowQueryStack, QueryNode);
 		
 		ChildSlot
 		[
@@ -65,18 +69,29 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 				+SSplitter::Slot()
 				.Value(0.5f)
 				[
-					SAssignNew(TableViewerSlot, SBorder)
+					SNew(SVerticalBox)
+					+SVerticalBox::Slot()
+					.AutoHeight()
 					[
-						CreateTableViewer()
+						SAssignNew(SearchBoxSlot, SBorder)
+						[
+							CreateSearchBox()
+						]
 					]
-					
+					+SVerticalBox::Slot()
+					.FillContentHeight(1.0f)
+					[
+						SAssignNew(TableViewerSlot, SBorder)
+						[
+							CreateTableViewer()
+						]
+					]
 				]
 				+SSplitter::Slot()
 				.Value(0.5f)
 				[
-					SAssignNew(RowDetailsWidget, SRowDetails)
+					SAssignNew(RowDetailsNavigator, SRowDetailsNavigator)
 				]
-		
 			]
 			+SVerticalBox::Slot()
 			.AutoHeight()
@@ -88,7 +103,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 					FQueryResult QueryResult = TedsInterface.RunQuery(CountQueryHandle);
 					if (QueryResult.Completed == FQueryResult::ECompletion::Fully)
 					{
-						FString String = FString::Printf(TEXT("Element Count: %u"), QueryResult.Count);
+						FString String = FString::Printf(TEXT("Element Count: %u"), QueryResult.Count.load());
 						return FText::FromString(String);
 					}
 					else
@@ -98,6 +113,8 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 				})
 			]
 		];
+
+		RowQueryStack = MakeShared<FRowMonitorNode>(Model->GetTedsInterface(), RowQueryStack, QueryNode);
 
 		if(RowHandleColumn)
 		{
@@ -131,13 +148,13 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 				RowHandle DefaultPurposeRowHandle = UiProvider->FindPurpose(UiProvider->GetDefaultWidgetPurposeID());
 
 				// Temporarily add the default purpose as a parent of the general purpose so the debugger can support both
-				TedsInterface.AddColumn(GeneralPurposeRowHandle, FTableRowParentColumn{.Parent = DefaultPurposeRowHandle});
+				TedsInterface.SetParentRow(UiProvider->GetWidgetPurposeHierarchyHandle(), GeneralPurposeRowHandle, DefaultPurposeRowHandle);
 
 				// Update the columns in the table viewer using the selection types from the query description
 				TableViewer->SetColumns(TArray<TWeakObjectPtr<const UScriptStruct>>(TableViewerQueryDescription.SelectionTypes));
 
 				// Remove the parenting chain after we have used it to generate widgets
-				TedsInterface.RemoveColumns<FTableRowParentColumn>(GeneralPurposeRowHandle);
+				TedsInterface.SetParentRow(UiProvider->GetWidgetPurposeHierarchyHandle(), GeneralPurposeRowHandle, InvalidRowHandle);
 
 				// Since setting the columns clears all columns, we are going to re-add the custom column back
 				if(RowHandleColumn)
@@ -169,6 +186,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	{
 		ResultsViewMode = InViewMode;
 		TableViewerSlot->SetContent(CreateTableViewer()); // Regenerate the table viewer widget
+		SearchBoxSlot->SetContent(CreateSearchBox()); // Regenerate the search box since the sync flag depends on the view mode
 	}
 
 	void SResultsView::OnModelChanged()
@@ -177,21 +195,19 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		Invalidate(EInvalidateWidgetReason::Layout);
 	}
 
-	void SResultsView::OnHierarchyChanged()
+	void SResultsView::OnTableViewerRefreshRequired()
 	{
-		HierarchyHandle = Model->GetHierarchy();
-
-		if (ResultsViewMode == ETableViewMode::Tree)
+		if (!Model->HasRelationType())
 		{
-			TableViewerSlot->SetContent(CreateTableViewer()); // Regenerate the table viewer widget
+			HierarchyHandle = Model->GetHierarchy();
 		}
+		TableViewerSlot->SetContent(CreateTableViewer());
 	}
 
 	void SResultsView::CreateRowHandleColumn()
 	{
-		auto AssignWidgetToColumn = [this](TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+		auto AssignWidgetToColumn = [this](IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 		{
-			TSharedPtr<FTypedElementWidgetConstructor> WidgetConstructor(Constructor.Release());
 			RowHandleColumn = MakeShared<FTedsTableViewerColumn>(TEXT("Row Handle"), WidgetConstructor);
 			return false;
 		};
@@ -203,24 +219,29 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 
 	TSharedRef<SWidget> SResultsView::CreateTableViewer()
 	{
+		TSharedPtr<FMetaData> DebuggerMetaData = MakeShared<FMetaData>();
+		DebuggerMetaData->AddOrSetMutableData("bUseDisplayNameTooltip", false);
+
 		switch (ResultsViewMode)
 		{
 		case ETableViewMode::List:
 			TableViewer = SNew(STedsTableViewer)
 					.QueryStack(RowQueryStack)
+					.GenericMetaData(DebuggerMetaData)
+					.ShowHiddenRows(Model->GetShowHiddenRows())
 					.EmptyRowsMessage(LOCTEXT("EmptyRowsMessage", "The provided query has no results."))
 					.OnSelectionChanged(STedsTableViewer::FOnSelectionChanged::CreateLambda(
-						[this](RowHandle SelectedRow)
+						[this](RowHandle SelectedRow, ESelectInfo::Type SelectInfo)
 							{
-								if(RowDetailsWidget)
+								if(RowDetailsNavigator)
 								{
 									if(SelectedRow != InvalidRowHandle)
 									{
-										RowDetailsWidget->SetRow(SelectedRow);
+										RowDetailsNavigator->SetRow(SelectedRow);
 									}
 									else
 									{
-										RowDetailsWidget->ClearRow();
+										RowDetailsNavigator->ClearRow();
 									}
 								}
 							}));
@@ -228,24 +249,33 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		
 		case ETableViewMode::Tree:
 
-			HierarchyData = MakeShared<FHierarchyViewerData>(HierarchyHandle);
+			if (Model->HasRelationType())
+			{
+				HierarchyData = MakeShared<FRelationTypeHierarchyViewerData>(Model->GetRelationType());
+			}
+			else
+			{
+				HierarchyData = MakeShared<FHierarchyViewerData>(Model->GetTedsInterface(), HierarchyHandle);
+			}
 
 			TableViewer =
 				SNew(SHierarchyViewer, HierarchyData)
 					.AllNodeProvider(RowQueryStack)
+					.GenericMetaData(DebuggerMetaData)
+					.ShowHiddenRows(Model->GetShowHiddenRows())
 					.EmptyRowsMessage(LOCTEXT("EmptyRowsMessage", "The provided query has no results."))
 					.OnSelectionChanged(STedsTableViewer::FOnSelectionChanged::CreateLambda(
-						[this](RowHandle SelectedRow)
+						[this](RowHandle SelectedRow, ESelectInfo::Type SelectInfo)
 							{
-								if(RowDetailsWidget)
+								if(RowDetailsNavigator)
 								{
 									if(SelectedRow != InvalidRowHandle)
 									{
-										RowDetailsWidget->SetRow(SelectedRow);
+										RowDetailsNavigator->SetRow(SelectedRow);
 									}
 									else
 									{
-										RowDetailsWidget->ClearRow();
+										RowDetailsNavigator->ClearRow();
 									}
 								}
 							}));
@@ -259,14 +289,28 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 			return SNullWidget::NullWidget;
 		}
 
-		if (RowDetailsWidget)
+		if (RowDetailsNavigator)
 		{
-			RowDetailsWidget->ClearRow();
+			RowDetailsNavigator->ClearRow();
 		}
 
 		bModelDirty = true; // We need to set the columns again
 		
 		return TableViewer->AsWidget();
+	}
+
+	TSharedRef<SWidget> SResultsView::CreateSearchBox()
+	{
+		// We cannot detect hierarchy changes by checking the cached state since they are data changes, so we use force refresh when viewing hierarchies
+		STedsSearchBox::ESearchableQueryFlags QueryFlags =
+			(ResultsViewMode == ETableViewMode::Tree)
+			? STedsSearchBox::ESearchableQueryFlags::ForceRefreshOnUpdate 
+			: STedsSearchBox::ESearchableQueryFlags::RefreshOnUpdate;
+		
+		return SNew(STedsSearchBox)
+			.InSearchableQueryNode(QueryNode)
+			.InSearchableQueryFlags(QueryFlags)
+			.OutSearchNode(&RowQueryStack);
 	}
 } // namespace UE::Editor::DataStorage::Debug::QueryEditor
 

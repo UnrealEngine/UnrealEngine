@@ -43,7 +43,15 @@ CDefinition::CDefinition(EKind Kind, CScope& EnclosingScope, const CSymbol& Name
     , _Qualifier{SQualifier::Unknown()}
     , _Kind(Kind)
 {
-    EnclosingScope.GetProgram()._SymbolMap.FindOrInsert(Name)._Value.Add(this);
+    // _GlobalSymbolMap only tracks module/snippet-level definitions because its
+    // sole consumer (NeedsQualification in the digest generator) only needs global
+    // definitions here - digest amalgamation can only introduce new visibility
+    // through `using` of module scopes. Non-global definitions visible from a
+    // given scope are found via CLogicalScope::FindDefinitions instead.
+    if (EnclosingScope.IsModuleOrSnippet())
+    {
+        EnclosingScope.GetProgram()._GlobalSymbolMap.FindOrInsert(Name)._Value.Add(this);
+    }
 }
 
 CDefinition::~CDefinition()
@@ -93,14 +101,22 @@ bool CDefinition::IsExperimental() const
     return HasAttributeClass(_EnclosingScope.GetProgram()._experimentalClass, _EnclosingScope.GetProgram());
 }
 
-bool CDefinition::IsFinal() const
+bool CDefinition::IsFinal(uint32_t UploadedAtFNVersion) const
 {
-    return HasAttributeClass(_EnclosingScope.GetProgram()._finalClass, _EnclosingScope.GetProgram());
+    if (GetPrototypeDefinition() == this
+        || VerseFN::UploadedAtFNVersion::FixOverrideOfParametricFinalFields(UploadedAtFNVersion))
+    {
+        return GetPrototypeDefinition()->HasAttributeClass(_EnclosingScope.GetProgram()._finalClass, _EnclosingScope.GetProgram());
+    }
+    else
+    {
+        return false;
+    }
 }
 
 const CExpressionBase* CDefinition::GetNativeSpecifierExpression() const
 {
-    return FindAttributeExpr(_EnclosingScope.GetProgram()._nativeClass, _EnclosingScope.GetProgram());
+    return GetPrototypeDefinition()->GetAttributes().FindAttributeExpr(_EnclosingScope.GetProgram()._nativeClass, _EnclosingScope.GetProgram());
 }
 
 bool CDefinition::IsNative() const
@@ -200,18 +216,38 @@ void CDefinition::SetName(const CSymbol& NewName)
         EnclosingLogicalScope->GetDefinitionNameMap().FindOrInsert(NewName)._Value.Add(this);
     }
 
-    // Update the program-wide CSymbol->Definition map
-    if (SSymbolDefinitionArray* SymbolDefinitions = _EnclosingScope.GetProgram()._SymbolMap.Find(OldName))
+    // Update the program-wide CSymbol->Definition map (only tracks module/snippet definitions)
+    if (_EnclosingScope.IsModuleOrSnippet())
     {
-        SymbolDefinitions->Remove(this);
-        if (SymbolDefinitions->IsEmpty())
+        if (SSymbolDefinitionArray* SymbolDefinitions = _EnclosingScope.GetProgram()._GlobalSymbolMap.Find(OldName))
         {
-            _EnclosingScope.GetProgram()._SymbolMap.Remove(OldName);
+            SymbolDefinitions->Remove(this);
+            if (SymbolDefinitions->IsEmpty())
+            {
+                _EnclosingScope.GetProgram()._GlobalSymbolMap.Remove(OldName);
+            }
         }
+        _EnclosingScope.GetProgram()._GlobalSymbolMap.FindOrInsert(NewName)._Value.Add(this);
     }
-    _EnclosingScope.GetProgram()._SymbolMap.FindOrInsert(NewName)._Value.Add(this);
 
     _Name = NewName;
+}
+
+void CDefinition::SetInstantiatedOverriddenDefinition(const CNormalType& InstType, const CDefinition& GeneralizedDefinition)
+{
+    const CDefinition* OverriddenDefinition = GeneralizedDefinition.GetOverriddenDefinition();
+    if (!OverriddenDefinition)
+    {
+        return;
+    }
+    for (const CDefinition* SuperDefinition : InstType.FindInstanceMember(GeneralizedDefinition.GetName(), EMemberOrigin::Inherited, GeneralizedDefinition.GetImplicitQualifier()))
+    {
+        if (OverriddenDefinition->GetPrototypeDefinition() == SuperDefinition->GetPrototypeDefinition())
+        {
+            SetOverriddenDefinition(SuperDefinition);
+            break;
+        }
+    }
 }
 
 }  // namespace uLang

@@ -16,6 +16,12 @@ namespace Chaos::CVars
 
 	bool bMeshContactGeneratorFixContactNormalFixEnabled = true;
 	FAutoConsoleVariableRef CVarChaosMeshContactGeneratorFixContactNormalFixEnabled(TEXT("p.Chaos.MeshContactGenerator.FixContactNormal.FixEnabled"), bMeshContactGeneratorFixContactNormalFixEnabled, TEXT("Until new code path is well tested"));
+
+	bool bMeshContactGeneratorTreatBoundaryVertexAsFace = true;
+	FAutoConsoleVariableRef CVarChaosMeshContactGeneratorTreatBoundaryVertexAsFace(TEXT("p.Chaos.MeshContactGenerator.TreatBoundaryVertexAsFace"), bMeshContactGeneratorTreatBoundaryVertexAsFace, TEXT("Treat boundary vertex collisions as face collisions"));
+
+	bool bMeshContactGeneratorTreatBoundaryEdgeAsFace = true;
+	FAutoConsoleVariableRef CVarChaosMeshContactGeneratorTreatBoundaryEdgeAsFace(TEXT("p.Chaos.MeshContactGenerator.TreatBoundaryEdgeAsFace"), bMeshContactGeneratorTreatBoundaryEdgeAsFace, TEXT("Treat boundary edge collisions as face collisions"));
 }
 
 namespace Chaos::Private
@@ -38,7 +44,8 @@ namespace Chaos::Private
 	FMeshContactGenerator::FMeshContactGenerator(const FMeshContactGeneratorSettings& InSettings)
 		: Settings(InSettings)
 		, EdgeTriangleIndicesMap(InSettings.HashSize)
-		, VertexContactIndicesMap(InSettings.HashSize)
+		, VertexContactDataMap(InSettings.HashSize)
+		, EdgeContactDataMap(InSettings.HashSize)
 	{
 	}
 
@@ -53,8 +60,9 @@ namespace Chaos::Private
 		// but not all are shared so lets go with NumEdges = (2 * NumTriangles)
 		EdgeTriangleIndicesMap.Reset(InMaxTriangles * 2);
 
-		// Worst case - assume all contacts are vertex contacts
-		VertexContactIndicesMap.Reset(InMaxContacts);
+		// Worst case - assume all contacts are vertex contacts or edge contacts
+		VertexContactDataMap.Reset(InMaxContacts);
+		EdgeContactDataMap.Reset(InMaxContacts);
 	}
 
 	void FMeshContactGenerator::AddTriangleContacts(const int32 LocalTriangleIndex, const TArrayView<FContactPoint>& TriangleContactPoints)
@@ -93,12 +101,69 @@ namespace Chaos::Private
 			// Register vertex and edge collisions
 			if ((VertexID0 != INDEX_NONE) && (VertexID1 != INDEX_NONE))
 			{
-				// Edge collisions - if it's a face normal, tell each triangle using the edge it has a face contact
+				// Edge collisions - keep the contacts from only one of the triangles sharing the edge.
+				// NOTES:
+				//  - for convex-vs-triangle collisions we can have up to 2 collisions per triangle edge.
+				//	- each triangle sharing the edge should report the same 0, 1, or 2 collisions which
+				//	  means we can ignore contacts from one of the triangles.
+				//	- except that convex-triangle manifold creation limits contacts to 4 so it may have 
+				//	  thrown away different edge contacts from each triangle. This should be fine though
+				//	  since it only happens when we already have a lot of contacts on the triangles so
+				//	  we don't need those edge contacts.
+				FContactEdgeID EdgeID = FContactEdgeID(VertexID0, VertexID1);
+
+				// If we already have collisions with this edge on another triangle,
+				// keep those with the normal closest to its face normal
+				FEdgeContactData* EdgeContact = EdgeContactDataMap.Find(EdgeID);
+				if (EdgeContact != nullptr)
+				{
+					// We have an existing contact on this edge. Is it on another triangle?
+					if (EdgeContact->LocalTriangleIndex != LocalTriangleIndex)
+					{
+						// If existing contact was a face contact just keep it and ignore the new contact.
+						if (EdgeContact->bIsFaceContact)
+						{
+							continue;
+						}
+							
+						// If the existing contact had a normal closer to its face normal, keep it and ignore the new contact
+						if (!bIsFaceContact && (ContactNormalDotTriangleNormal < EdgeContact->ContactNormalDotTriangleNormal))
+						{
+							continue;
+						}
+
+						// Throw away the existing edge contacts
+						if (EdgeContact->ContactIndices[0] != INDEX_NONE)
+						{
+							ContactDatas[EdgeContact->ContactIndices[0]].SetDisabled();
+						}
+						if (EdgeContact->ContactIndices[1] != INDEX_NONE)
+						{
+							ContactDatas[EdgeContact->ContactIndices[1]].SetDisabled();
+						}
+
+						// Change existing edge contact to refer to this triangle
+						EdgeContact->Init(EdgeID, LocalTriangleIndex);
+					}
+				}
+				else
+				{
+					// First time we have seen this edge - start tracking its contacts
+					EdgeContact = &EdgeContactDataMap.Emplace(EdgeID, EdgeID, LocalTriangleIndex);
+				}
+
+				// Track this edge contact
+				check(EdgeContact != nullptr);
+				EdgeContact->AddContact(NewContactIndex, ContactNormalDotTriangleNormal, bIsFaceContact);
+
+				// If it's a face contact, tell each triangle using the edge it has a face contact. 
+				// This is used in the outer loop to skip triangles that have multiple contacts from 
+				// adjacent triangle edges or verts.
 				if (bIsFaceContact)
 				{
 					Triangles[LocalTriangleIndex].AddFaceEdgeCollision();
 
-					const int32 OtherLocalTriangleIndex = GetOtherTriangleIndexForEdge(LocalTriangleIndex, FContactEdgeID(VertexID0, VertexID1));
+					const int32 OtherLocalTriangleIndex = GetOtherTriangleIndexForEdge(LocalTriangleIndex, EdgeID);
 					if (OtherLocalTriangleIndex != INDEX_NONE)
 					{
 						Triangles[OtherLocalTriangleIndex].AddFaceEdgeCollision();
@@ -108,15 +173,15 @@ namespace Chaos::Private
 			else if ((VertexID0 != INDEX_NONE) && (VertexID1 == INDEX_NONE))
 			{
 				// Vertex collisions - we only keep one vertex collision per vertex
-				if (FVertexContactIndex* ExistingContactIndex = VertexContactIndicesMap.Find(VertexID0))
+				if (FVertexContactData* ExistingVertexContact = VertexContactDataMap.Find(VertexID0))
 				{
 					// We have an existing contact at this vertex. 
 					// If it was a face contact just ignore the new contact, 
 					// otherwise keep the contact with the most face-pointing normal.
-					if (!ExistingContactIndex->bIsFaceContact)
+					if (!ExistingVertexContact->bIsFaceContact)
 					{
-						FContactPoint& ExistingContact = Contacts[ExistingContactIndex->ContactIndex];
-						FTriangleContactPointData& ExistingContactData = ContactDatas[ExistingContactIndex->ContactIndex];
+						FContactPoint& ExistingContact = Contacts[ExistingVertexContact->ContactIndex];
+						FTriangleContactPointData& ExistingContactData = ContactDatas[ExistingVertexContact->ContactIndex];
 						if (ContactNormalDotTriangleNormal > ExistingContactData.GetContactNormalDotTriangleNormal())
 						{
 							ExistingContact = ContactPoint;
@@ -126,7 +191,7 @@ namespace Chaos::Private
 							ExistingContactData.SetContactNormalDotTriangleNormal(ContactNormalDotTriangleNormal);
 							ExistingContactData.SetTriangleIndex(LocalTriangleIndex);
 
-							ExistingContactIndex->bIsFaceContact = bIsFaceContact;
+							ExistingVertexContact->bIsFaceContact = bIsFaceContact;
 						}
 					}
 
@@ -135,7 +200,7 @@ namespace Chaos::Private
 				}
 
 				// This is the first time we hit this vertex so store the contact index with the vertex
-				VertexContactIndicesMap.Emplace(VertexID0, VertexID0, NewContactIndex, bIsFaceContact);
+				VertexContactDataMap.Emplace(VertexID0, VertexID0, NewContactIndex, bIsFaceContact);
 			}
 
 			// Store the contact, set the face index
@@ -153,6 +218,11 @@ namespace Chaos::Private
 
 	void FMeshContactGenerator::ProcessGeneratedContacts(const FRigidTransform3& ConvexTransform, const FRigidTransform3& MeshToConvexTransform)
 	{
+		if (Contacts.Num() == 0)
+		{
+			return;
+		}
+
 		if (!!Settings.bFixNormals)
 		{
 			// Contacts that get pruned or corrected will show as green
@@ -185,6 +255,12 @@ namespace Chaos::Private
 		for (int32 ContactIndex = 0; ContactIndex < Contacts.Num(); ++ContactIndex)
 		{
 			FTriangleContactPointData& ContactPointData = ContactDatas[ContactIndex];
+
+			// Some contacts may be disabled during the AddContacts phase
+			if (!ContactPointData.IsEnabled())
+			{
+				continue;
+			}
 
 			// Reject back-faces
 			if (!!Settings.bCullBackFaces && (ContactPointData.GetContactNormalDotTriangleNormal() < -Settings.BackFaceCullTolerance))
@@ -219,10 +295,10 @@ namespace Chaos::Private
 		// on the triangles that share that edge or vertex.
 		if (ContactPointData.IsEdge())
 		{
-			// We have an edge collision. The contact normal must lie between the normals of the two faces using the edge
 			const int32 OtherLocalTriangleIndex = GetOtherTriangleIndexForEdge(LocalTriangleIndex, ContactPointData.GetEdgeID());
 			if (OtherLocalTriangleIndex != INDEX_NONE)
 			{
+				// This is a shared edge, so the contact normal must lie between the normals of the two faces using the edge.
 				const FTriangleExt& OtherTriangle = Triangles[OtherLocalTriangleIndex];
 				const FVec3& OtherTriangleNormal = OtherTriangle.GetNormal();
 
@@ -260,6 +336,14 @@ namespace Chaos::Private
 					ContactPointData.SetTriangleIndex(CorrectedTriangleIndex);
 				}
 			}
+			else if (CVars::bMeshContactGeneratorTreatBoundaryEdgeAsFace)
+			{
+				// This is a boundary edge, so remap the contact to a face contact.
+				// @todo(chaos): ideally we would have information about edge sharing between adjancent meshes, in which case
+				// we could perform normal correction in all cases.
+				ContactPoint.ShapeContactNormal = TriangleNormal;
+				ContactPoint.ShapeContactPoints[0] = ContactPoint.ShapeContactPoints[1] + ContactPoint.Phi * TriangleNormal;
+			}
 		}
 		else if (ContactPointData.IsVertex())
 		{
@@ -283,18 +367,21 @@ namespace Chaos::Private
 				{
 					const FTriangleExt& OtherTriangle = Triangles[OtherLocalTriangleIndex];
 
-					// We don't collide with boundary vertices. The vertex is a boundary vertex if any of the edges including
-					// the vertex are boundary edges (i.e., not shared between two triangles)
-					int32 OtherVertexIndexB, OtherVertexIndexC;
-					if (OtherTriangle.GetOtherVertexIDs(VertexIndexA, OtherVertexIndexB, OtherVertexIndexC))
+					// If we have a boundary vertex, remap the contact to a face context. The vertex is a boundary 
+					// vertex if any of the edges including the vertex are boundary edges (i.e., not shared between two triangles)
+					if (CVars::bMeshContactGeneratorTreatBoundaryVertexAsFace)
 					{
-						const FContactEdgeID EdgeAB = FContactEdgeID(VertexIndexA, OtherVertexIndexB);
-						const FContactEdgeID EdgeCA = FContactEdgeID(OtherVertexIndexC, VertexIndexA);
-						if (!IsSharedEdge(EdgeAB) || !IsSharedEdge(EdgeCA))
+						int32 OtherVertexIndexB, OtherVertexIndexC;
+						if (OtherTriangle.GetOtherVertexIDs(VertexIndexA, OtherVertexIndexB, OtherVertexIndexC))
 						{
-							ContactPoint.ShapeContactNormal = TriangleNormal;
-							ContactPoint.ShapeContactPoints[0] = ContactPoint.ShapeContactPoints[1] + ContactPoint.Phi * TriangleNormal;
-							break;
+							const FContactEdgeID EdgeAB = FContactEdgeID(VertexIndexA, OtherVertexIndexB);
+							const FContactEdgeID EdgeCA = FContactEdgeID(OtherVertexIndexC, VertexIndexA);
+							if (!IsSharedEdge(EdgeAB) || !IsSharedEdge(EdgeCA))
+							{
+								ContactPoint.ShapeContactNormal = TriangleNormal;
+								ContactPoint.ShapeContactPoints[0] = ContactPoint.ShapeContactPoints[1] + ContactPoint.Phi * TriangleNormal;
+								break;
+							}
 						}
 					}
 

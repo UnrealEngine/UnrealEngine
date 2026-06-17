@@ -2,10 +2,6 @@
 
 #pragma once
 
-#include "Experimental/ZenGlobals.h"
-
-#if UE_WITH_ZEN
-
 #include "Containers/Array.h"
 #include "Http/HttpClient.h"
 
@@ -27,11 +23,15 @@ public:
 	ZEN_API void Reset();
 	ZEN_API const FMemoryView Body() const;
 
-	ZEN_API static bool ShouldRecoverAndRetry(FZenServiceInstance& ZenServiceInstance, IHttpResponse& LocalResponse);
+	ZEN_API bool ShouldRetry(FZenServiceInstance& ZenServiceInstance, IHttpResponse& LocalResponse, bool UseSoftRecovery) const;
+
+	ZEN_API static FString GetPayloadAsString(EHttpMediaType ContentType, FMemoryView BodyView);
 
 private:
 	ZEN_API IHttpReceiver* OnCreate(IHttpResponse& Response) final;
 	ZEN_API IHttpReceiver* OnComplete(IHttpResponse& Response) final;
+
+	bool TryRecover(Zen::FZenServiceInstance& ZenServiceInstance, bool UseSoftRecovery) const;
 
 private:
 	FCbPackage& Package;
@@ -41,5 +41,3 @@ private:
 };
 
 } // namespace UE::Zen
-
-#endif // UE_WITH_ZEN

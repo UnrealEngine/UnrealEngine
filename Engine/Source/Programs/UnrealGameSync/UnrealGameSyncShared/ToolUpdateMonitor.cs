@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -91,7 +92,7 @@ namespace UnrealGameSync
 
 		bool _readLegacyConfig;
 
-		Dictionary<string, ToolInfo> _perforceTools = new Dictionary<string, ToolInfo>(StringComparer.Ordinal);
+		IReadOnlyDictionary<string, ToolInfo> _perforceTools = new Dictionary<string, ToolInfo>(StringComparer.Ordinal);
 		int _perforceToolsChange = -1;
 
 		IReadOnlyList<ToolInfo> _tools = Array.Empty<ToolInfo>();
@@ -348,33 +349,31 @@ namespace UnrealGameSync
 			List<ChangesRecord> changes = await perforce.GetChangesAsync(ChangesOptions.None, 1, ChangeStatus.Submitted, $"{DeploymentSettings.Instance.ToolsDepotPath}/...", cancellationToken);
 			if (changes.Count > 0 && changes[0].Number != _perforceToolsChange)
 			{
-				Dictionary<string, ToolInfo> newPerforceTools = new Dictionary<string, ToolInfo>(StringComparer.Ordinal);
+				ConcurrentDictionary<string, ToolInfo> newPerforceTools = new ConcurrentDictionary<string, ToolInfo>(StringComparer.Ordinal);
 
 				List<FilesRecord> fileRecords = await perforce.FilesAsync(FilesOptions.ExcludeDeleted, $"{DeploymentSettings.Instance.ToolsDepotPath}/...", cancellationToken);
 
-				foreach (FilesRecord fileRecord in fileRecords)
+				await Parallel.ForEachAsync(fileRecords, cancellationToken, async (fileRecord, ct) =>
 				{
 					if (fileRecord.DepotFile != null && fileRecord.DepotFile.EndsWith(".ini", StringComparison.OrdinalIgnoreCase))
 					{
 						string zipFile = fileRecord.DepotFile.Substring(0, fileRecord.DepotFile.Length - 4) + ".zip";
 						FilesRecord? zipRecord = fileRecords.FirstOrDefault(x => String.Equals(x.DepotFile, zipFile, StringComparison.OrdinalIgnoreCase));
-
 						if (zipRecord != null)
 						{
 							string toolRevision = $"{zipFile}@{Math.Max(fileRecord.Change, zipRecord.Change)}";
-
 							ToolInfo? toolInfo;
 							if (!_perforceTools.TryGetValue(toolRevision, out toolInfo))
 							{
-								toolInfo = await ReadToolDefinitionAsync(perforce, $"{fileRecord.DepotFile}@{fileRecord.Change}", toolRevision, cancellationToken);
+								toolInfo = await ReadToolDefinitionAsync(perforce, $"{fileRecord.DepotFile}@{fileRecord.Change}", toolRevision, ct);
 							}
 							if (toolInfo != null)
 							{
-								newPerforceTools.Add(toolRevision, toolInfo);
+								newPerforceTools.TryAdd(toolRevision, toolInfo);
 							}
 						}
 					}
-				}
+				});
 
 				_perforceTools = newPerforceTools;
 				_perforceToolsChange = changes[0].Number;

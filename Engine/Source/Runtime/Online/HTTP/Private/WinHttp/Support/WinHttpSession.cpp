@@ -7,7 +7,7 @@
 #include "WinHttp/Support/WinHttpConnection.h"
 #include "WinHttp/Support/WinHttpTypes.h"
 #include "GenericPlatform/GenericPlatformHttp.h"
-#include "Http.h"
+#include "Misc/ConfigCacheIni.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <errhandlingapi.h>
@@ -61,31 +61,34 @@ FWinHttpSession::FWinHttpSession(uint32 SecurityProtocolFlags, const bool bInFor
 	DWORD FlagEnableHTTP2 = WINHTTP_PROTOCOL_FLAG_HTTP2;
 	if (WinHttpSetOption(SessionHandle.Get(), WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, &FlagEnableHTTP2, sizeof(FlagEnableHTTP2)))
 	{
-		UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp local machine has support for HTTP/2"));
+		UE_LOGF(LogWinHttp, Verbose, "WinHttp local machine has support for HTTP/2");
 	}
 	else
 	{
-		UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp local machine does not support HTTP/2, HTTP/1.1 will be used"));
+		UE_LOGF(LogWinHttp, Verbose, "WinHttp local machine does not support HTTP/2, HTTP/1.1 will be used");
 	}
 #else // ^^^ UE_HAS_HTTP2_SUPPORT ^^^ // vvv !UE_HAS_HTTP2_SUPPORT vvv
-	UE_LOG(LogWinHttp, Verbose, TEXT("UE WinHttp compiled without HTTP/2 support"));
+	UE_LOGF(LogWinHttp, Verbose, "UE WinHttp compiled without HTTP/2 support");
 #endif // !UE_HAS_HTTP2_SUPPORT
 
 	// Opportunistically enable request compression if we can
 	DWORD FlagEnableCompression = WINHTTP_DECOMPRESSION_FLAG_ALL;
 	if (WinHttpSetOption(SessionHandle.Get(), WINHTTP_OPTION_DECOMPRESSION, &FlagEnableCompression, sizeof(FlagEnableCompression)))
 	{
-		UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp local machine has support for compression"));
+		UE_LOGF(LogWinHttp, Verbose, "WinHttp local machine has support for compression");
 	}
 	else
 	{
-		UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp local machine does not support for compression"));
+		UE_LOGF(LogWinHttp, Verbose, "WinHttp local machine does not support for compression");
 	}
 
-	FHttpModule& HttpModule = FHttpModule::Get();
-	const FTimespan ConnectionTimeout = FTimespan::FromSeconds(HttpModule.GetHttpConnectionTimeout() > 0 ? HttpModule.GetHttpConnectionTimeout() : 0);
+	float HttpConnectionTimeout = 30.0f;
+	float HttpActivityTimeout = 30.0f;
+	GConfig->GetFloat(TEXT("HTTP"), TEXT("HttpConnectionTimeout"), HttpConnectionTimeout, GEngineIni);
+	GConfig->GetFloat(TEXT("HTTP"), TEXT("HttpActivityTimeout"), HttpActivityTimeout, GEngineIni);
+	const FTimespan ConnectionTimeout = FTimespan::FromSeconds(HttpConnectionTimeout > 0 ? HttpConnectionTimeout : 0);
 	const FTimespan ResolveTimeout = ConnectionTimeout;
-	const FTimespan ReceiveTimeout = FTimespan::FromSeconds(HttpModule.GetHttpActivityTimeout() > 0 ? HttpModule.GetHttpActivityTimeout() : 0);
+	const FTimespan ReceiveTimeout = FTimespan::FromSeconds(HttpActivityTimeout > 0 ? HttpActivityTimeout : 0);
 	const FTimespan SendTimeout = ReceiveTimeout;
 
 	if (!WinHttpSetTimeouts(SessionHandle.Get(), ResolveTimeout.GetTotalMilliseconds(), ConnectionTimeout.GetTotalMilliseconds(), SendTimeout.GetTotalMilliseconds(), ReceiveTimeout.GetTotalMilliseconds()))

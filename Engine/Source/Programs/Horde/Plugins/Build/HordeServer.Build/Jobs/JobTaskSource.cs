@@ -170,6 +170,11 @@ namespace HordeServer.Jobs
 			public TaskCompletionSource<CreateLeaseOptions?> LeaseSource { get; } = new TaskCompletionSource<CreateLeaseOptions?>(TaskCreationOptions.RunContinuationsAsynchronously);
 
 			/// <summary>
+			/// Ignore the waiting agent when trying to assign a new queue item
+			/// </summary>
+			public bool Skip { get; set; }
+
+			/// <summary>
 			/// Constructor
 			/// </summary>
 			/// <param name="agent">The agent waiting for a task</param>
@@ -202,6 +207,7 @@ namespace HordeServer.Jobs
 		readonly ILogger<JobTaskSource> _logger;
 		readonly Tracer _tracer;
 		readonly ITicker _ticker;
+		readonly IEnumerable<IWorkspaceMessageEnricher> _workspaceEnrichers;
 
 		// Object used for ensuring mutual exclusion to the queues
 		readonly object _lockObject = new object();
@@ -212,8 +218,11 @@ namespace HordeServer.Jobs
 		// Map from batch id to the corresponding queue item
 		Dictionary<(JobId, JobStepBatchId), QueueItem> _batchIdToQueueItem = new Dictionary<(JobId, JobStepBatchId), QueueItem>();
 
-		// Set of long-poll tasks waiting to be satisfied 
+		// Set of long-poll tasks waiting to be satisfied
 		readonly HashSet<QueueWaiter> _waiters = new HashSet<QueueWaiter>();
+
+		// Batches for which OnJobScheduled has already been fired (prevents re-firing on every queue refresh)
+		readonly HashSet<(JobId, JobStepBatchId)> _scheduledNotificationFired = new HashSet<(JobId, JobStepBatchId)>();
 
 		// During a background queue refresh operation, any updated batches are added to this dictionary for merging into the updated queue.
 		List<QueueItem>? _newQueueItemsDuringUpdate;
@@ -234,7 +243,7 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public JobTaskSource(IAclService aclService, Lazy<AgentService> agentService, IJobCollection jobs, IJobStepRefCollection jobStepRefs, IBisectTaskCollection bisectTasks, IGraphCollection graphs, IPoolCollection pools, PoolService poolService, IUgsMetadataCollection ugsMetadataCollection, IStreamCollection streamCollection, ILogCollection logCollection, PerforceLoadBalancer perforceLoadBalancer, IClock clock, IServerInfo serverInfo, IOptionsMonitor<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<JobTaskSource> logger)
+		public JobTaskSource(IAclService aclService, Lazy<AgentService> agentService, IJobCollection jobs, IJobStepRefCollection jobStepRefs, IBisectTaskCollection bisectTasks, IGraphCollection graphs, IPoolCollection pools, PoolService poolService, IUgsMetadataCollection ugsMetadataCollection, IStreamCollection streamCollection, ILogCollection logCollection, PerforceLoadBalancer perforceLoadBalancer, IClock clock, IServerInfo serverInfo, IOptionsMonitor<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<JobTaskSource> logger, IEnumerable<IWorkspaceMessageEnricher> workspaceEnrichers)
 		{
 			_aclService = aclService;
 			_agentService = agentService;
@@ -255,6 +264,7 @@ namespace HordeServer.Jobs
 			_settings = settings;
 			_tracer = tracer;
 			_logger = logger;
+			_workspaceEnrichers = workspaceEnrichers;
 
 			OnLeaseStartedProperties.Add(nameof(ExecuteJobTask.JobId), x => JobId.Parse(x.JobId)).Add(nameof(ExecuteJobTask.BatchId), x => JobStepBatchId.Parse(x.BatchId)).Add(nameof(ExecuteJobTask.LogId), x => LogId.Parse(x.LogId));
 		}
@@ -488,7 +498,7 @@ namespace HordeServer.Jobs
 							newBatchIdToQueueItem[(newJob.Id, batch.Id)] = newQueueItem;
 
 							IPoolConfig? newJobPool = pools.FirstOrDefault(p => p.Id == agentType.Pool);
-							if (newJobPool != null)
+							if (newJobPool != null && _scheduledNotificationFired.Add((newJob.Id, batch.Id)))
 							{
 								OnJobScheduled?.Invoke(newJobPool, poolStatus[agentType.Pool].HasOnlineAgents, newJob, graph, batch.Id);
 							}
@@ -533,6 +543,9 @@ namespace HordeServer.Jobs
 
 				// Clear out the list to capture queue items during an update
 				_newQueueItemsDuringUpdate = null;
+
+				// Prune notification tracking to only batches still in the queue
+				_scheduledNotificationFired.IntersectWith(_batchIdToQueueItem.Keys);
 			}
 		}
 
@@ -610,7 +623,7 @@ namespace HordeServer.Jobs
 		/// <returns></returns>
 		bool TryAssignItemToWaiter(QueueItem item, QueueWaiter waiter)
 		{
-			if (item._assignTask == null && item.Batch.SessionId == null && waiter.Agent.Enabled && waiter.Agent.Leases.Count == 0 && waiter.Agent.IsInPool(item._poolId))
+			if (item._assignTask == null && item.Batch.SessionId == null && waiter.Agent.Enabled && waiter.Agent.Leases.Count == 0 && waiter.Agent.IsInPool(item._poolId) && !waiter.Skip)
 			{
 				Task startTask = new Task<Task>(() => TryCreateLeaseAsync(item, waiter, CancellationToken.None));
 				Task executeTask = startTask.ContinueWith(task => task, TaskScheduler.Default);
@@ -760,6 +773,27 @@ namespace HordeServer.Jobs
 			return CancelLeaseAsync(agent, JobId.Parse(task.JobId), JobStepBatchId.Parse(task.BatchId), cancellationToken);
 		}
 
+		private async Task<bool> AutoConformAgentAsync(IAgent agent, CancellationToken cancellationToken)
+		{
+			if (!_buildConfig.CurrentValue.EnableJobTaskConformCheck)
+			{
+				return false;
+			}
+
+			if (!(_settings.CurrentValue.EnableConformTasks && _buildConfig.CurrentValue.EnableConformTasks))
+			{
+				return false;
+			}
+
+			if (agent.ConformAttemptCount is null or 0 && agent.RequestFullConform)
+			{
+				_logger.LogInformation("Skipping assigning lease to {AgentId}, as a conform is already pending", agent.Id);
+				return true;
+			}
+
+			return await ConformUtilities.AutoConformAgentAsync(agent, _poolService, _buildConfig.CurrentValue, _logger, cancellationToken);
+		}
+
 		/// <summary>
 		/// Assign a new batch to be executed by the given agent
 		/// </summary>
@@ -780,6 +814,27 @@ namespace HordeServer.Jobs
 				.WithProperty("AgentId", agent.Id.ToString())
 				.WithProperty("LeaseId", leaseId.ToString())
 				.BeginScope();
+
+			bool conformRequested = await AutoConformAgentAsync(waiter.Agent, cancellationToken);
+			if (conformRequested)
+			{
+				// Won't be assigning a lease to this waiter
+				if (waiter.LeaseSource.TrySetResult(null))
+				{
+					_logger.LogInformation("Skipping assigning lease to {AgentId}, as a conform has been requested", agent.Id);
+
+					// Don't try to assign another item to this waiter to avoid duplicating a conform request
+					waiter.Skip = true;
+
+					// Clear out the assignment for this item, and try to reassign it
+					item._assignTask = null;
+					if (!item._removed)
+					{
+						AssignQueueItemToAnyWaiter(item);
+					}
+					return null;
+				}
+			}
 
 			_logger.LogInformation("Assigning job to waiter");
 
@@ -934,6 +989,29 @@ namespace HordeServer.Jobs
 			}
 
 			task.Workspace = workspaces.Last();
+
+			// For hash-based version control systems, set the revision hash on the workspace
+			if (job.CommitId.TryGetPerforceChange() == null)
+			{
+				task.Workspace.RevisionHash = job.CommitId.ToString();
+			}
+
+			// Allow plugins to enrich workspace messages (e.g., add VCS-specific credentials)
+			foreach (IWorkspaceMessageEnricher enricher in _workspaceEnrichers)
+			{
+				try
+				{
+					if (task.AutoSdkWorkspace != null && autoSdkWorkspace != null)
+					{
+						await enricher.EnrichAsync(task.AutoSdkWorkspace, autoSdkWorkspace, agent, job, cancellationToken);
+					}
+					await enricher.EnrichAsync(task.Workspace, workspace, agent, job, cancellationToken);
+				}
+				catch (Exception ex)
+				{
+					_logger.LogError(ex, "Workspace enricher {Enricher} threw an exception for job {JobId}", enricher.GetType().Name, job.Id);
+				}
+			}
 
 			return task;
 		}

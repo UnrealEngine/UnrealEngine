@@ -7,8 +7,9 @@
 #include "Param/ParamType.h"
 #include "AnimNextSharedVariablesEntry.generated.h"
 
-class UAnimNextSharedVariables;
-class UAnimNextRigVMAssetEditorData;
+class IRigVMRuntimeAssetInterface;
+class UUAFSharedVariables;
+class UUAFRigVMAssetEditorData;
 class UAssetDefinition_AnimNextSharedVariablesEntry;
 
 namespace UE::UAF::Editor
@@ -21,8 +22,9 @@ namespace UE::UAF::Editor
 	class SAddVariablesDialog;
 	class SVariableOverride;
 	class FVariablesOutlinerMode;
-	class SVariablesOutliner;
-	struct FVariablesOutlinerAssetItem;
+	class FFunctionsOutlinerMode;
+	class FOutlinerHierarchy;
+	class SCommonOutliner;
 }
 
 namespace UE::UAF::UncookedOnly
@@ -34,18 +36,20 @@ namespace UE::UAF::UncookedOnly
 UENUM()
 enum class EAnimNextSharedVariablesType : uint8
 {
-	Asset,
-	Struct
+	Asset,		// reference to shared variable defined in UUAFSharedVariables
+	Struct,		// Reference to a property of a native struct
+	RigVMAsset	// Reference to an external variable defined in a RigVMAsset
 };
 
 UCLASS(MinimalAPI, Category = "Shared Variables", DisplayName = "Shared Variables")
-class UAnimNextSharedVariablesEntry : public UAnimNextRigVMAssetEntry
+class UUAFSharedVariablesEntry : public UUAFRigVMAssetEntry
 {
 	GENERATED_BODY()
 
-	friend class UAnimNextRigVMAssetEditorData;
+	friend class UUAFRigVMAssetEditorData;
 	friend class UAssetDefinition_AnimNextSharedVariablesEntry;
 	friend class UE::UAF::Editor::FVariablesOutlinerHierarchy;
+	friend class UE::UAF::Editor::FOutlinerHierarchy;
 	friend struct UE::UAF::Editor::FVariablesOutlinerStructSharedVariablesItem;
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend class UE::UAF::Editor::SVariablesOutlinerStructSharedVariablesLabel;
@@ -53,13 +57,17 @@ class UAnimNextSharedVariablesEntry : public UAnimNextRigVMAssetEntry
 	friend class UE::UAF::Editor::FVariableProxyCustomization;
 	friend class UE::UAF::Editor::SAddVariablesDialog;
 	friend class UE::UAF::Editor::SVariableOverride;
-	friend class UE::UAF::Editor::SVariablesOutliner;
-	friend struct UE::UAF::Editor::FVariablesOutlinerAssetItem;
 	friend UE::UAF::Editor::FVariablesOutlinerMode;
+	friend UE::UAF::Editor::SCommonOutliner;
+	friend UE::UAF::Editor::FFunctionsOutlinerMode;
 	friend class UAnimNextAssetFindReplaceVariables;
 
-	// UAnimNextRigVMAssetEntry interface
-	virtual void Initialize(UAnimNextRigVMAssetEditorData* InEditorData) override;
+	// UObject interface
+	UAFUNCOOKEDONLY_API virtual void Serialize(FArchive& Ar) override;
+	UAFUNCOOKEDONLY_API virtual void PostLoad() override;
+
+	// UUAFRigVMAssetEntry interface
+	virtual void Initialize(UUAFRigVMAssetEditorData* InEditorData) override;
 	virtual FName GetEntryName() const override;
 	virtual void SetEntryName(FName InName, bool bSetupUndoRedo = true) override {}
 	virtual FText GetDisplayName() const override;
@@ -72,10 +80,13 @@ class UAnimNextSharedVariablesEntry : public UAnimNextRigVMAssetEntry
 	}
 
 	// Set this entry to use an asset (rather than a struct)
-	UAFUNCOOKEDONLY_API void SetAsset(const UAnimNextSharedVariables* InAsset, bool bSetupUndoRedo = true);
+	UAFUNCOOKEDONLY_API void SetAsset(const UUAFSharedVariables* InAsset, bool bSetupUndoRedo = true);
+
+	// Set this entry to use an asset (rather than a struct)
+	UAFUNCOOKEDONLY_API void SetRigVMAsset(const IRigVMRuntimeAssetInterface* InRigVMAsset, bool bSetupUndoRedo = true);
 
 	// Get the asset that this entry represents. If this entry uses a struct, this call will return nullptr
-	UAFUNCOOKEDONLY_API const UAnimNextSharedVariables* GetAsset() const;
+	UAFUNCOOKEDONLY_API const UUAFSharedVariables* GetAsset() const;
 
 	// Get the path to the asset/struct path that this entry represents, if any
 	UAFUNCOOKEDONLY_API FSoftObjectPath GetObjectPath() const;
@@ -86,8 +97,13 @@ class UAnimNextSharedVariablesEntry : public UAnimNextRigVMAssetEntry
 	// Get the struct that this entry represents. If this entry uses an asset, this call will return nullptr
 	UAFUNCOOKEDONLY_API const UScriptStruct* GetStruct() const;
 
+	UAFUNCOOKEDONLY_API const TScriptInterface<const IRigVMRuntimeAssetInterface>& GetRigVMAsset() const { return RigVMAsset; }
+
 	// Recompiles this asset when the linked asset is modified
-	void HandleAssetModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject);
+	void HandleAssetModified(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject);
+	
+	// Marks this asset as requiring compilation when the linked asset is marked as such
+	void HandleAssetRequiresCompilation(TWeakObjectPtr<UUAFRigVMAssetEditorData> WeakEditorData) const;
 
 #if WITH_LIVE_CODING
 	// Recompiles this asset when live coding is run (potentially modifying the struct we reference)
@@ -96,7 +112,11 @@ class UAnimNextSharedVariablesEntry : public UAnimNextRigVMAssetEntry
 
 	/** The asset whose variables we share */
 	UPROPERTY(VisibleAnywhere, Category = "Asset")
-	TObjectPtr<const UAnimNextSharedVariables> Asset;
+	TObjectPtr<const UUAFSharedVariables> Asset;
+
+	/** The asset whose variables we share */
+	UPROPERTY(VisibleAnywhere, Category = "Asset")
+	TScriptInterface<const IRigVMRuntimeAssetInterface> RigVMAsset;
 
 	/** Soft reference to the asset/struct for error reporting */
 	UPROPERTY()

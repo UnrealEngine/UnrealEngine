@@ -8,7 +8,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// General deploy support functions, exported for UAT
 	/// </summary>
-	public class DeployExports
+	public static class DeployExports
 	{
 		/// <summary>
 		/// The max length of the deploy folder name.
@@ -28,8 +28,8 @@ namespace UnrealBuildTool
 				Unreal.RootDirectory.GetDirectoryName(),
 				Environment.UserName);
 
-			DeployFolder = DeployFolder.Replace(" ", "");
-			DeployFolder = DeployFolder.Replace(".", "");
+			DeployFolder = DeployFolder.Replace(" ", "", StringComparison.Ordinal);
+			DeployFolder = DeployFolder.Replace(".", "", StringComparison.Ordinal);
 
 			if (DeployFolder.Length > DeployFolderMaxLength)
 			{

@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "PixelFormat.h"
+#include "RHIResources.h"
 #include "Templates/UniquePtr.h"
 #include "VulkanThirdParty.h"
 
@@ -14,6 +15,7 @@ class FVulkanRenderTargetLayout;
 struct FGfxPipelineDesc;
 class FVulkanPhysicalDeviceFeatures;
 class FVulkanCommandBuffer;
+class FVulkanShader;
 
 enum EShaderPlatform : uint16;
 enum class EGpuVendorId : uint32;
@@ -78,8 +80,6 @@ public:
 
 	static bool SupportsTimestampRenderQueries() { return true; }
 
-	static bool HasCustomFrameTiming() { return false; }
-
 	static bool RequiresMobileRenderer() { return false; }
 
 	static ERHIFeatureLevel::Type GetFeatureLevel(ERHIFeatureLevel::Type RequestedFeatureLevel);
@@ -90,19 +90,15 @@ public:
 	// Some platforms have issues with the access flags for the Present layout
 	static bool RequiresPresentLayoutFix() { return false; }
 
-	static bool SupportsDeviceLocalHostVisibleWithNoPenalty(EGpuVendorId VendorId) { return false; }
-
 	static bool HasUnifiedMemory() { return false; }
-
-	static bool RegisterGPUWork() { return true; }
 
 	// Allow the platform code to restrict the device features
 	static void RestrictEnabledPhysicalDeviceFeatures(FVulkanPhysicalDeviceFeatures* InOutFeaturesToEnable);
 
 	static bool SupportParallelRenderingTasks() { return true; }
 
-	/** The status quo is false, so the default is chosen to not change it. As platforms opt in it may be better to flip the default. */
-	static bool SupportsDynamicResolution() { return false; }
+	/** The status quo is true, Platforms might opt out if GPU timing queries are not supported. */
+	static bool SupportsDynamicResolution() { return true; }
 
 	static bool SupportsVolumeTextureRendering() { return true; }
 
@@ -122,6 +118,13 @@ public:
 
 	// Whether to attempt recreate swapchain when present or acqurire operations fail
 	static bool RecreateSwapchainOnFail() { return true; }
+
+	// Check if a native window handle is still valid for presentation.
+	// Platforms where surfaces can be invalidated externally (e.g. Wayland) should override this.
+	static bool IsWindowValid(void* WindowHandle) { return WindowHandle != nullptr; }
+
+	// Test-and-clear a platform-side swapchain-recreate request.
+	static bool TryConsumeSwapchainRecreateRequest(void* WindowHandle) { return false; }
 
 	// Ensure the last frame completed on the GPU
 	static bool RequiresWaitingForFrameCompletionEvent() { return true; }
@@ -147,8 +150,8 @@ public:
 	// Gathers a list of pso cache filenames to attempt to load
 	static TArray<FString> GetPSOCacheFilenames();
 
-	// Gives platform a chance to handle precompile of PSOs, returns nullptr if unsupported
-	static VkPipelineCache PrecompilePSO(FVulkanDevice* Device, const uint8* OptionalPSOCacheData,VkGraphicsPipelineCreateInfo* PipelineInfo, const FGfxPipelineDesc* GfxEntry, const FVulkanRenderTargetLayout* RTLayout, TArrayView<uint32_t> VS, TArrayView<uint32_t> PS, size_t& AfterSize, FString* FailureMessageOUT = nullptr) { return VK_NULL_HANDLE; }
+	// Gives platform a chance to handle precompile of PSOs, returns VK_NULL_HANDLE if unsupported
+	static VkPipelineCache PrecompilePSO(FVulkanDevice* Device, const TArrayView<const uint8> ContextData, const TArrayView<const uint8> OptionalPSOCacheData, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType, const VkGraphicsPipelineCreateInfo* PipelineInfo, const FGfxPipelineDesc* GfxEntry, const FVulkanRenderTargetLayout* RTLayout, TArrayView<const uint32_t> VS, TArrayView<const uint32_t> PS, size_t& AfterSize, FString* FailureMessageOUT = nullptr) { return VK_NULL_HANDLE;}
 
 	// Return VK_FALSE if platform wants to suppress the given debug report from the validation layers, VK_TRUE to print it.
 	static VkBool32 DebugReportFunction(VkDebugReportFlagsEXT MsgFlags, VkDebugReportObjectTypeEXT ObjType, uint64_t SrcObject, size_t Location, int32 MsgCode, const ANSICHAR* LayerPrefix, const ANSICHAR* Msg, void* UserData) { return VK_TRUE; }
@@ -164,4 +167,8 @@ public:
 	static VkShaderStageFlags RequiredWaveOpsShaderStageFlags(VkShaderStageFlags VulkanDeviceShaderStageFlags) { return VulkanDeviceShaderStageFlags; }
 
 	static VkTimeDomainKHR GetTimeDomain() { return VK_TIME_DOMAIN_DEVICE_KHR; }
+
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+	static void OnCreatePipelineCrash(struct FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, TStringView<TCHAR> ExtraInfo, bool bIsPrecache);
+#endif
 };

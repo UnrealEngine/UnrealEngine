@@ -405,8 +405,19 @@ public:
 
 	void AddReferencedObjects(FReferenceCollector& Collector);
 	
+	UE_DEPRECATED(5.8, "Use SetIsProjectContent from CustomPrepass instead")
 	SLATECORE_API void SetIsInGameLayer(bool bInGameLayer);
+
+	UE_DEPRECATED(5.8, "Renamed to IsInProjectContent")
 	SLATECORE_API bool GetIsInGameLayer();
+
+	void SetIsInProjectContent(bool bIsInProjectContent);
+
+	/** Whether the stack frame is drawing the project's content (as opposed to editor, chrome, diagnostic output). */
+	bool IsInProjectContent() const
+	{
+		return bIsProjectContent;
+	}
 
 	TArrayView<FSlateCachedElementList* const> GetCurrentCachedElementWithNewData() const
 	{ 
@@ -482,6 +493,9 @@ private:
 	 */
 	TArray< TSharedPtr<FDeferredPaint> > DeferredPaintList;
 
+	/** Caches whether the current widget constitutes "content" (as opposed to editor, chrome, diagnostic output). */
+	bool bIsProjectContent;
+
 	bool bNeedsDeferredResolve;
 	TArray<int32> ResolveToDeferredIndex;
 
@@ -512,7 +526,4 @@ private:
 
 	/** Store the size of the window being used to paint */
 	FVector2f WindowSize;
-
-	/** Store if currently drawing within Game Layer */
-	bool bIsInGameLayer;
 };

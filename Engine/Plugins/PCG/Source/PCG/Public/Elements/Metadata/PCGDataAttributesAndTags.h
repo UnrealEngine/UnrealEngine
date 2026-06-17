@@ -56,6 +56,10 @@ public:
 	// Do not output the value of the attribute in the tag (e.g. MyAttr:1), but only the attribute name (e.g. MyAttr)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Settings", meta = (PCG_Overridable))
 	bool bDiscardAttributeValue = false;
+
+	// Controls whether string attribute will be broken down as their contents only, and supports CSV too.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Settings", meta = (PCG_Overridable))
+	bool bTreatStringAttributesAsTags = false;
 };
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))

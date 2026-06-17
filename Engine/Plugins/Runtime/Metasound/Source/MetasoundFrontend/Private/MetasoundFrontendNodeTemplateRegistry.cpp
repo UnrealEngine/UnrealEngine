@@ -185,22 +185,15 @@ namespace Metasound::Frontend
 	{
 		class FTemplateRegistryEntry : public INodeTemplateRegistryEntry
 		{
-			const FNodeClassInfo ClassInfo;
 			const FMetasoundFrontendClass FrontendClass;
 
 		public:
 			FTemplateRegistryEntry(const INodeTemplate& InNodeTemplate)
-				: ClassInfo(InNodeTemplate.GetFrontendClass().Metadata)
-				, FrontendClass(InNodeTemplate.GetFrontendClass())
+				: FrontendClass(InNodeTemplate.GetFrontendClass())
 			{
 			}
 
 			virtual ~FTemplateRegistryEntry() = default;
-
-			virtual const FNodeClassInfo& GetClassInfo() const override
-			{
-				return ClassInfo;
-			}
 
 			/** Return a FMetasoundFrontendClass which describes the node. */
 			virtual const FMetasoundFrontendClass& GetFrontendClass() const override

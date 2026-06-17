@@ -18,6 +18,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Serialization;
+using Microsoft.Extensions.DependencyInjection;
 using UnrealBuildBase;
 using UnrealBuildTool;
 
@@ -114,6 +115,12 @@ namespace AutomationTool
 		/// Shared service provider instance, constructed on startup
 		/// </summary>
 		public static IServiceProvider ServiceProvider { get; set; } = null!;
+
+		
+		/// <summary>
+		/// Access to scoped services which are created per command
+		/// </summary>
+		public static IServiceScope ServiceScope { get; set; } = null!;
 
 		/// <summary>
 		/// Global activity source for UAT. Can be used to add trace data and additional context to logs.
@@ -964,7 +971,7 @@ namespace AutomationTool
 		/// <param name="UtcDate">The accessed and modified date to set.  If not specified, defaults to the current date and time.</param>
 		public static void TouchFile(string Filename, DateTime? UtcDate = null)
 		{
-			var Date = UtcDate ?? DateTime.UtcNow;
+			DateTime Date = UtcDate ?? DateTime.UtcNow;
 			Filename = ConvertSeparators(PathSeparator.Slash, Filename);
 			if (!File.Exists(Filename))
 			{
@@ -1266,7 +1273,7 @@ namespace AutomationTool
 				CombinePathMaxLength += (PathPart != null) ? PathPart.Length : 0;
 			}
 			CombinePathMaxLength += Paths.Length;
-			var CombinedPath = new StringBuilder(CombinePathMaxLength);
+			StringBuilder CombinedPath = new StringBuilder(CombinePathMaxLength);
 
 			// Combine all paths
 			CombinedPath.Append(Paths[0].Replace("\"", ""));
@@ -1762,8 +1769,8 @@ namespace AutomationTool
 		public static void ThreadedCopyFiles(string SourceDirectory, string DestDirectory, int MaxThreads = 64)
 		{
 			CreateDirectory(DestDirectory);
-			var SourceFiles = Directory.EnumerateFiles(SourceDirectory, "*", SearchOption.AllDirectories).ToList();
-			var DestFiles = SourceFiles.Select(SourceFile => CommandUtils.MakeRerootedFilePath(SourceFile, SourceDirectory, DestDirectory)).ToList();
+			List<string> SourceFiles = Directory.EnumerateFiles(SourceDirectory, "*", SearchOption.AllDirectories).ToList();
+			List<string> DestFiles = SourceFiles.Select(SourceFile => CommandUtils.MakeRerootedFilePath(SourceFile, SourceDirectory, DestDirectory)).ToList();
 			ThreadedCopyFiles(SourceFiles, DestFiles, MaxThreads);
 		}
 
@@ -1841,8 +1848,8 @@ namespace AutomationTool
 		/// <returns>List of filenames copied to the target directory</returns>
 		public static List<string> ThreadedCopyFiles(string SourceDir, string TargetDir, List<string> RelativePaths, int MaxThreads = 64, bool bRetry = false)
 		{
-			var SourceFileNames = RelativePaths.Select(RelativePath => CommandUtils.CombinePaths(SourceDir, RelativePath)).ToList();
-			var TargetFileNames = RelativePaths.Select(RelativePath => CommandUtils.CombinePaths(TargetDir, RelativePath)).ToList();
+			List<string> SourceFileNames = RelativePaths.Select(RelativePath => CommandUtils.CombinePaths(SourceDir, RelativePath)).ToList();
+			List<string> TargetFileNames = RelativePaths.Select(RelativePath => CommandUtils.CombinePaths(TargetDir, RelativePath)).ToList();
 			CommandUtils.ThreadedCopyFiles(SourceFileNames, TargetFileNames, MaxThreads, bRetry: bRetry);
 			return TargetFileNames;
 		}
@@ -1862,7 +1869,7 @@ namespace AutomationTool
 			// Filter all the relative paths
 			Logger.LogInformation("Applying filter to {SourceDir}...", SourceDir);
 			DirectoryReference SourceDirRef = new DirectoryReference(SourceDir);
-			var RelativePaths = Filter.ApplyToDirectory(SourceDirRef, bIgnoreSymlinks).Select(x => x.MakeRelativeTo(SourceDirRef)).ToList();
+			List<string> RelativePaths = Filter.ApplyToDirectory(SourceDirRef, bIgnoreSymlinks).Select(x => x.MakeRelativeTo(SourceDirRef)).ToList();
 			return ThreadedCopyFiles(SourceDir, TargetDir, RelativePaths, MaxThreads, bRetry: bRetry);
 		}
 
@@ -2520,24 +2527,20 @@ namespace AutomationTool
 			}
 			else
 			{
-				// manually extract the files. There was a problem with the Ionic.Zip library that required this on non-PC at one point,
-				// but that problem is now fixed. Leaving this code as is as we need to return the list of created files anyway.
-				using (Ionic.Zip.ZipFile Zip = new Ionic.Zip.ZipFile(ZipFileName))
+				// Manually extract the files. Leaving this code as is in order to preserve behaviour around file permissions.
+				using ZipArchive Zip = ZipFile.OpenRead(ZipFileName);
+				FileMode OutputFileMode = (OverwriteFiles) ? FileMode.Create : FileMode.CreateNew;
+				foreach (ZipArchiveEntry Entry in Zip.Entries.Where(e => !string.IsNullOrEmpty(e.Name)))
 				{
-					FileMode OutputFileMode = (OverwriteFiles) ? FileMode.Create : FileMode.CreateNew;
-					foreach (Ionic.Zip.ZipEntry Entry in Zip.Entries.Where(x => !x.IsDirectory))
+					string OutputFileName = Path.Combine(BaseDirectory, Entry.FullName);
+					if (OverwriteFiles || File.Exists(OutputFileName) == false)
 					{
-						string OutputFileName = Path.Combine(BaseDirectory, Entry.FileName);
-						if (OverwriteFiles || File.Exists(OutputFileName) == false)
-						{
-							Directory.CreateDirectory(Path.GetDirectoryName(OutputFileName));
-							using (FileStream OutputStream = new FileStream(OutputFileName, OutputFileMode, FileAccess.Write))
-							{
-								Entry.Extract(OutputStream);
-							}
-						}
-						OutputFileNames.Add(OutputFileName);
+						Directory.CreateDirectory(Path.GetDirectoryName(OutputFileName));
+						using FileStream OutputStream = new(OutputFileName, OutputFileMode, FileAccess.Write);
+						using Stream EntryStream = Entry.Open();
+						EntryStream.CopyTo(OutputStream);
 					}
+					OutputFileNames.Add(OutputFileName);
 				}
 			}
 			return OutputFileNames;
@@ -2648,7 +2651,7 @@ namespace AutomationTool
 
 					// We've failed to take the lock. Throw an exception if the timeout has elapsed.
 					// Otherwise print a log message and retry.
-					var CurrentTime = DateTime.Now;
+					DateTime CurrentTime = DateTime.Now;
 					if (CurrentTime >= Deadline)
 					{
 						throw new AutomationException("Couldn't create lock file '{0}' after {1} seconds.", LockFilePath, CurrentTime.Subtract(StartTime).TotalSeconds);
@@ -3218,10 +3221,10 @@ namespace AutomationTool
 			{
 				// Find and load the first helper class
 				Assembly[] LoadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-				foreach (var Dll in LoadedAssemblies)
+				foreach (Assembly Dll in LoadedAssemblies)
 				{
 					Type[] AllTypes = Dll.SafeGetLoadedTypes();
-					foreach (var PotentialConfigType in AllTypes.Where(x => !x.IsAbstract && x != typeof(ICodeSignHelper) && typeof(ICodeSignHelper).IsAssignableFrom(x)))
+					foreach (Type PotentialConfigType in AllTypes.Where(x => !x.IsAbstract && x != typeof(ICodeSignHelper) && typeof(ICodeSignHelper).IsAssignableFrom(x)))
 					{
 						try
 						{
@@ -3235,7 +3238,7 @@ namespace AutomationTool
 						}
 						catch (Exception Ex)
 						{
-							var Inner = Ex.InnerException;
+							Exception Inner = Ex.InnerException;
 							while (null != Inner)
 							{
 								Logger.LogWarning("Exception encountered creating HelperClass [{Name}] with error: {Message}", PotentialConfigType.Name, Inner.Message);

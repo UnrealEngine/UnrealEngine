@@ -43,8 +43,16 @@ public:
 
 	// Removes a previously registered reference pose for the given SkeletalMeshComponent
 	UE_API void RemoveReferencePose(USkeletalMeshComponent* SkeletalMeshComponent);
-
 	
+	// Generates and registers a reference pose for a SkeletalMesh asset
+	UE_API FDataHandle RegisterReferencePose(USkeletalMesh* SkeletalMesh);
+
+	// Returns a ref counted handle to the reference pose of the given skeletal mesh
+	UE_API FDataHandle GetOrGenerateReferencePose(USkeletalMesh* SkeletalMesh);
+
+	// Removes a previously registered reference pose for the given SkeletalMesh
+	UE_API void RemoveReferencePose(USkeletalMesh* SkeletalMesh);
+
 	// --- AnimationData Storage / Retrieval  --- 
 
 	// Registers an anim data handle with arbitrary data using an FName
@@ -183,18 +191,23 @@ private:
 	TMap <FName, FDataHandle> StoredData;
 	mutable FRWLock StoredDataLock;
 
-	// Map holding reference poses for SkeletalMeshes
-	TMap <TObjectKey<USkeletalMeshComponent>, FReferencePoseData> SkeletalMeshReferencePoses;
+	// Map holding reference poses for Skeletal Mesh Components
+	TMap <TObjectKey<USkeletalMeshComponent>, FReferencePoseData> SkeletalMeshComponentReferencePoses;
+	mutable FRWLock SkeletalMeshComponentReferencePosesLock;
+
+	TMap <TObjectKey<USkeletalMesh>, FReferencePoseData> SkeletalMeshReferencePoses;
 	mutable FRWLock SkeletalMeshReferencePosesLock;
 
 	// A handle to our ticker when GC runs and we need to clean things up
 	FTSTicker::FDelegateHandle GCCleanupTickerHandle;
 
 	// Array of keys to clean up post-GC
-	TArray<TObjectKey<USkeletalMeshComponent>> GCKeysToCleanup;
+	TArray<TObjectKey<USkeletalMeshComponent>> GCComponentKeysToCleanup;
+	TArray<TObjectKey<USkeletalMesh>> GCMeshKeysToCleanup;
 
 	// The current index of GC keys to process
-	int32 GCKeysProcessedIndex = 0;
+	int32 GCComponentKeysProcessedIndex = 0;
+	int32 GCMeshKeysProcessedIndex = 0;
 
 	// Registers a type and sets the allocation block size
 	template<typename DataType>

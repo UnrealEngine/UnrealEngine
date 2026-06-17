@@ -1,12 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	LumenScreenProbeFiltering.cpp
-=============================================================================*/
-
 #include "LumenScreenProbeGather.h"
-#include "RendererPrivate.h"
-#include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -14,12 +8,28 @@
 #include "ReflectionEnvironment.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "ShaderPermutationUtils.h"
+#include "SceneViewState.h"
 
 int32 GLumenScreenProbeSpatialFilterNumPasses = 3;
 FAutoConsoleVariableRef GVarLumenScreenProbeSpatialFilterNumPasses(
 	TEXT("r.Lumen.ScreenProbeGather.SpatialFilterNumPasses"),
 	GLumenScreenProbeSpatialFilterNumPasses,
 	TEXT("Number of spatial filter passes"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarLumenScreenProbeSpatialFilterDisocclusionMaxFrames(
+	TEXT("r.Lumen.ScreenProbeGather.SpatialFilter.DisocclusionMaxFrames"),
+	4,
+	TEXT("Number of history frames to apply probe spatial filtering on history disocclusion.")
+	TEXT("0 disables any disocclusion spatial filtering."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenScreenProbeSpatialFilterDisocclusionFraction(
+	TEXT("r.Lumen.ScreenProbeGather.SpatialFilter.DisocclusionFraction"),
+	0.4f,
+	TEXT("Fraction of pixels below DisocclusionMaxFrames to apply stronger spatial filtering on probe."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -94,6 +104,24 @@ FAutoConsoleVariableRef CVarLumenScreenProbeFilteringWaveOps(
 	TEXT("Whether to use Wave Ops path for screen probe filtering."),
 	ECVF_RenderThreadSafe
 );
+
+namespace LumenScreenProbeGather
+{
+	float GetSpatialFilterDisocclusionMaxFrames()
+	{
+		return CVarLumenScreenProbeSpatialFilterDisocclusionMaxFrames.GetValueOnRenderThread();
+	}
+
+	float GetSpatialFilterDisocclusionFraction()
+	{
+		return CVarLumenScreenProbeSpatialFilterDisocclusionFraction.GetValueOnRenderThread();
+	}
+
+	bool UseDisocclusionSpatialFilter()
+	{
+		return GetSpatialFilterDisocclusionMaxFrames() > 0;
+	}
+}
 
 class FScreenProbeCompositeTracesWithScatterCS : public FGlobalShader
 {
@@ -207,7 +235,8 @@ class FScreenProbeFilterGatherTracesCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FScreenProbeExtraAO : SHADER_PERMUTATION_BOOL("SCREEN_PROBE_EXTRA_AO");
-	using FPermutationDomain = TShaderPermutationDomain<FScreenProbeExtraAO>;
+	class FScreenProbeDisocclusion : SHADER_PERMUTATION_BOOL("SCREEN_PROBE_DISOCCLUSION");
+	using FPermutationDomain = TShaderPermutationDomain<FScreenProbeExtraAO, FScreenProbeDisocclusion>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -356,6 +385,7 @@ class FScreenProbeFixupBordersCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWScreenProbeRadiance)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeRadiance)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeParameters, ScreenProbeParameters)
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -572,7 +602,8 @@ void FilterScreenProbes(
 			PassParameters->SpatialFilterPassIndex = PassIndex;
 
 			FScreenProbeFilterGatherTracesCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set< FScreenProbeFilterGatherTracesCS::FScreenProbeExtraAO >(LumenScreenProbeGather::UseScreenProbeExtraAO());
+			PermutationVector.Set<FScreenProbeFilterGatherTracesCS::FScreenProbeExtraAO>(LumenScreenProbeGather::UseScreenProbeExtraAO());
+			PermutationVector.Set<FScreenProbeFilterGatherTracesCS::FScreenProbeDisocclusion>(LumenScreenProbeGather::UseDisocclusionSpatialFilter());
 			auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeFilterGatherTracesCS>(PermutationVector);
 
 			FComputeShaderUtils::AddPass(
@@ -605,7 +636,7 @@ void FilterScreenProbes(
 	FRDGTextureRef ScreenProbeRadianceSHDirectional = nullptr;
 	FRDGTextureRef ScreenProbeIrradianceWithBorder = nullptr;
 
-	const EScreenProbeIrradianceFormat ScreenProbeIrradianceFormat = LumenScreenProbeGather::GetScreenProbeIrradianceFormat(View.Family->EngineShowFlags);
+	const EScreenProbeIrradianceFormat ScreenProbeIrradianceFormat = LumenScreenProbeGather::GetScreenProbeIrradianceFormat(View.Family->EngineShowFlags, View.FinalPostProcessSettings.LumenAmbientOcclusionIntensity);
 	if (ScreenProbeIrradianceFormat == EScreenProbeIrradianceFormat::SH3)
 	{
 		FRDGTextureDesc ScreenProbeRadianceSHAmbientDesc(FRDGTextureDesc::Create2D(ScreenProbeParameters.ScreenProbeAtlasBufferSize, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
@@ -689,6 +720,7 @@ void FilterScreenProbes(
 		PassParameters->RWScreenProbeRadiance = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeRadianceWithBorder));
 		PassParameters->ScreenProbeRadiance = ScreenProbeRadiance;
 		PassParameters->ScreenProbeParameters = ScreenProbeParameters;
+		PassParameters->View = View.ViewUniformBuffer;
 
 		auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeFixupBordersCS>(0);
 

@@ -31,13 +31,37 @@ float GetSlateHDRUILevel()
 float GetSlateHDRUILuminance()
 {
 	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Luminance"));
-	return CVar ? CVar->GetFloat() : 300.0f;
+	return CVar ? CVar->GetFloat() : 203.f;
 }
 
-int GetSlateHDRUICompositeEOTF()
+int32 GetSlateHDRUILuminanceMode()
+{
+	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Luminance.Mode"));
+	return CVar ? CVar->GetInt() : 1;
+}
+
+int32 GetSlateHDRUICompositeEOTF()
 {
 	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.CompositeEOTF"));
 	return CVar ? CVar->GetInt() : 0;
+}
+
+float GetSlateHDRUICompositeEOTFGamma()
+{
+	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.CompositeEOTF.Gamma"));
+	return CVar ? CVar->GetFloat() : 2.4f;
+}
+
+int32 GetSlateHDRUICompositeBlend()
+{
+	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.CompositeBlend"));
+	return CVar ? CVar->GetInt() : 0;
+}
+
+float GetSlateHDRUICompositeBlendGamma()
+{
+	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.CompositeBlend.Gamma"));
+	return CVar ? CVar->GetFloat() : 2.4f;
 }
 
 ETextureCreateFlags GetSlateTransientRenderTargetFlags()
@@ -75,6 +99,10 @@ public:
 		SHADER_PARAMETER(float, UILevel)
 		SHADER_PARAMETER(float, UILuminance)
 		SHADER_PARAMETER(int32, UICompositeEOTF)
+		SHADER_PARAMETER(float, UICompositeEOTFGamma)
+		SHADER_PARAMETER(int32, UICompositeBlend)
+		SHADER_PARAMETER(float, UICompositeBlendGamma)
+		SHADER_PARAMETER(float, UICompositeBlendInvGamma)
 		SHADER_PARAMETER(FVector2f, UITextureSize)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -99,6 +127,7 @@ struct FSlateCompositeHDRForBlurPassInputs
 	FRDGTexture* InputCompositeTexture;
 	FRDGTexture* InputTexture;
 	FIntPoint OutputExtent;
+	float HDRPaperWhiteInNits;
 };
 
 FScreenPassTexture AddSlateCompositeHDRForBlurPass(FRDGBuilder& GraphBuilder, const FSlateCompositeHDRForBlurPassInputs& Inputs)
@@ -132,8 +161,13 @@ FScreenPassTexture AddSlateCompositeHDRForBlurPass(FRDGBuilder& GraphBuilder, co
 	PassParameters->UISampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 	PassParameters->UITextureSize = InputViewport.Extent;
 	PassParameters->UILevel = GetSlateHDRUILevel();
-	PassParameters->UILuminance = GetSlateHDRUILuminance();
+	PassParameters->UILuminance = GetSlateHDRUILuminanceMode() ? GetSlateHDRUILuminance() : Inputs.HDRPaperWhiteInNits;
 	PassParameters->UICompositeEOTF = GetSlateHDRUICompositeEOTF();
+	PassParameters->UICompositeEOTFGamma = GetSlateHDRUICompositeEOTFGamma();
+	PassParameters->UICompositeBlend = GetSlateHDRUICompositeBlend();
+	const float UICompositeBlendGamma = GetSlateHDRUICompositeBlendGamma();
+	PassParameters->UICompositeBlendGamma = UICompositeBlendGamma;
+	PassParameters->UICompositeBlendInvGamma = 1.f / UICompositeBlendGamma;
 
 	TShaderMapRef<FCompositeHDRForBlurPS> PixelShader(ShaderMap, PermutationVector);
 	AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("CompositeHDR"), FeatureLevel, OutputViewport, InputViewport, PixelShader, PassParameters);
@@ -311,7 +345,15 @@ void AddSlatePostProcessUpsamplePass(FRDGBuilder& GraphBuilder, const FSlatePost
 	PassParameters->ShaderParams = FVector4f(InputParameters.ViewportSize, InputParameters.UVViewportSize);
 	PassParameters->ShaderParams2 = Inputs.CornerRadius;
 
-	FRHIBlendState* BlendState = Inputs.CornerRadius == FVector4f::Zero() ? TStaticBlendState<>::GetRHI() : TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
+	// RT0: overwrite when no rounded corners (skip dst read), alpha blend otherwise
+	// RT1: punch out UI render target by (1 - src.a)
+	FRHIBlendState* const BlendState = (Inputs.CornerRadius == FVector4f::Zero())
+		? TStaticBlendState<
+			CW_RGBA, BO_Add, BF_One, BF_Zero, BO_Add, BF_One, BF_Zero,
+			CW_RGBA, BO_Add, BF_Zero, BF_Zero, BO_Add, BF_Zero, BF_Zero>::GetRHI()
+		: TStaticBlendState<
+			CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha,
+			CW_RGBA, BO_Add, BF_Zero, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI();
 
 	FScreenPassPipelineState PipelineState(VertexShader, PixelShader, BlendState);
 	GetSlateClippingPipelineState(Inputs.ClippingOp, PipelineState.DepthStencilState, PipelineState.StencilRef);
@@ -734,6 +776,7 @@ void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProc
 		CompositeInputs.InputTexture = Inputs.InputTexture;
 		CompositeInputs.InputCompositeTexture = Inputs.SDRCompositeUITexture;
 		CompositeInputs.OutputExtent = OutputTextureViewport.Extent;
+		CompositeInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
 
 		BlurInputTexture = AddSlateCompositeHDRForBlurPass(GraphBuilder, CompositeInputs);
 	}

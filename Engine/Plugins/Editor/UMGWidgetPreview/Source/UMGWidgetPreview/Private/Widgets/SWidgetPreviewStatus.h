@@ -26,6 +26,7 @@ namespace UE::UMGWidgetPreview::Private
 
 	private:
 		void OnStateChanged(FWidgetPreviewToolkitStateBase* InOldState, FWidgetPreviewToolkitStateBase* InNewState);
+		void OnMessageChanged();
 
 		TSharedRef<SWidget> MakeMessageWidget();
 
@@ -41,5 +42,6 @@ namespace UE::UMGWidgetPreview::Private
 		TSharedPtr<SBox> MessageContainerWidget;
 
 		FDelegateHandle OnStateChangedHandle;
+		FDelegateHandle OnMessageChangedHandle;
 	};
 }

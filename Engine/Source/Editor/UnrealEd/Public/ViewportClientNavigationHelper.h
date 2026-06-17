@@ -26,7 +26,9 @@ public:
 	FRotator RotationDelta;
 
 	/**
-	 * A delta which is used by Editor Viewport Client to compute orbit movement values
+	 * A delta which is used by Editor Viewport Client to compute orbit movement values.
+	 * In perspective view, Z indicates a Dolly action.
+	 * In orthographic view, Z indicates an orthographic zoom
 	 */
 	FVector OrbitDelta;
 
@@ -37,7 +39,7 @@ public:
 	FCameraControllerUserImpulseData ImpulseDataDelta;
 
 	/**
-	 * Check whether non-zero location or rotation deltas are available. Also checks for Orbit delta.
+	 * Check whether non-zero location, rotation, or orbit deltas are available.
 	 * Useful to skip certain logic in FEditorViewportClient::UpdateMouseDelta() or for other purposes
 	 */
 	bool HasTransformDelta() const;
@@ -47,7 +49,7 @@ public:
 	 * @param OutLocationDelta location delta will be copied to OutLocationDelta
 	 * @param OutRotationDelta rotation delta will be copied to OutRotationDelta
 	 */
-	void ConsumeTransformDelta(FVector& OutLocationDelta, FRotator& OutRotationDelta);
+	void ConsumeTransformDelta(FVector& OutLocationDelta, FRotator& OutRotationDelta, FVector& OutOrbitDelta);
 
 	/**
 	 * Retrieve current impulse deltas and zero them out
@@ -75,4 +77,7 @@ public:
 	 * This flag is true when the user is controlling a viewport camera using the mouse
 	 */
 	bool bIsMouseLooking;
+
+	UE_DEPRECATED(5.8, "FEditorViewportClient::TranslateViewportCamera can be used to translate the camera when needed.")
+	bool bCameraFollowsGizmo;
 };

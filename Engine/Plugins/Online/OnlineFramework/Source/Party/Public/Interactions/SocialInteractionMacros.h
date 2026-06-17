@@ -14,7 +14,7 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FOnCustomIsInteractionAvailable, const US
 class ISocialInteractionWrapper
 {
 public:
-	virtual ~ISocialInteractionWrapper() {}
+	virtual ~ISocialInteractionWrapper() = default;
 
 	virtual FName GetInteractionName() const = 0;
 	virtual FText GetDisplayName(const USocialUser& User) const = 0;
@@ -59,7 +59,7 @@ private:
 		static bool IsAvailable(const USocialUser& User);	\
 		static APIMacro void ExecuteInteractionWithContext(USocialUser& User, const TMap<FString, FString>& AnalyticsContext);	\
 		static APIMacro void ExecuteInteraction(USocialUser& User);	\
-		static FOnCustomIsInteractionAvailable& OnCustomIsInteractionAvailable();	\
+		static APIMacro FOnCustomIsInteractionAvailable& OnCustomIsInteractionAvailable();	\
 	private: \
 		static APIMacro bool CanExecute(const USocialUser& User); \
 	}

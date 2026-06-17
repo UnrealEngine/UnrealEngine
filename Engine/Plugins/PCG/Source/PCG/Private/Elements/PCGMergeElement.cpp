@@ -60,12 +60,19 @@ bool FPCGMergeElement::ExecuteInternal(FPCGContext* Context) const
 	check(Context);
 
 	const UPCGMergeSettings* Settings = Context->GetInputSettings<UPCGMergeSettings>();
-	const bool bMergeMetadata = !Settings || Settings->bMergeMetadata;
+	check(Settings);
+	const bool bMergeMetadata = Settings->bMergeMetadata;
 
 	TArray<FPCGTaggedData> Sources;
+	int NumSourcesOnFirstPin = -1;
 	for (FName PinLabel : Settings->GetNodeDefinedPinLabels())
 	{
 		Sources.Append(Context->InputData.GetInputsByPin(PinLabel));
+
+		if (NumSourcesOnFirstPin == -1)
+		{
+			NumSourcesOnFirstPin = Sources.Num();
+		}
 	}
 
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
@@ -78,8 +85,9 @@ bool FPCGMergeElement::ExecuteInternal(FPCGContext* Context) const
 
 	// Prepare data & metadata
 	// Done in two passes for futureproofing - expecting changes in the metadata attribute creation vs. usage in points
-	for (const FPCGTaggedData& Source : Sources)
+	for(int SourceIndex = 0; SourceIndex < Sources.Num(); ++SourceIndex)
 	{
+		const FPCGTaggedData& Source = Sources[SourceIndex];
 		const UPCGBasePointData* SourcePointData = Cast<const UPCGBasePointData>(Source.Data);
 
 		if (!SourcePointData)
@@ -100,6 +108,13 @@ bool FPCGMergeElement::ExecuteInternal(FPCGContext* Context) const
 		if (!TargetTaggedData)
 		{
 			TargetTaggedData = &(Outputs.Add_GetRef(Source));
+
+			if (Settings->MergeTagsMode == EPCGMergeTagsMode::None ||
+				(Settings->MergeTagsMode == EPCGMergeTagsMode::SelectTagsFromFirstData && SourceIndex != 0) ||
+				(Settings->MergeTagsMode == EPCGMergeTagsMode::MergeTagsFromFirstPin && SourceIndex >= NumSourcesOnFirstPin))
+			{
+				TargetTaggedData->Tags.Reset();
+			}
 		}
 		else if (!TargetPointData)
 		{
@@ -123,7 +138,12 @@ bool FPCGMergeElement::ExecuteInternal(FPCGContext* Context) const
 			}
 			
 			check(TargetTaggedData);
-			TargetTaggedData->Tags.Append(Source.Tags);
+			// By definition once we're here, it's the second data.
+			if (Settings->MergeTagsMode == EPCGMergeTagsMode::MergeAllTags ||
+				(Settings->MergeTagsMode == EPCGMergeTagsMode::MergeTagsFromFirstPin && SourceIndex < NumSourcesOnFirstPin))
+			{
+				TargetTaggedData->Tags.Append(Source.Tags);
+			}
 		}
 	}
 

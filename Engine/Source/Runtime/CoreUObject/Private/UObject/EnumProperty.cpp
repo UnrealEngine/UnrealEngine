@@ -9,6 +9,7 @@
 #include "UObject/UObjectThreadContext.h"
 
 #if WITH_EDITORONLY_DATA
+#include "UObject/CoreRedirects.h"
 #include "UObject/PropertyStateTracking.h"
 #endif
 
@@ -24,10 +25,10 @@ namespace UE::CoreUObject::Private
 		{
 			NewValue = Enum->HasAnyEnumFlags(EEnumFlags::Flags) ? 0 : Enum->GetMaxEnumValue();
 
-			UE_LOG(
+			UE_LOGF(
 				LogClass,
 				Warning,
-				TEXT("Failed to find valid enum value '%s' for enum type '%s' when converting property '%s' during property loading - setting to '%s'"),
+				"Failed to find valid enum value '%ls' for enum type '%ls' when converting property '%ls' during property loading - setting to '%ls'",
 				*LexToString(OldValue),
 				*Enum->GetName(),
 				*EnumProp->GetName(),
@@ -218,8 +219,8 @@ bool TryLoadEnumValueByName(FStructuredArchive::FSlot Slot, FArchive& Underlying
 
 IMPLEMENT_FIELD(FEnumProperty)
 
-FEnumProperty::FEnumProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)	
+FEnumProperty::FEnumProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)	
 	, UnderlyingProp(nullptr)
 	, Enum(nullptr)
 {
@@ -229,7 +230,7 @@ FEnumProperty::FEnumProperty(FFieldVariant InOwner, const FName& InName, EObject
 FEnumProperty::FEnumProperty(FFieldVariant InOwner, const UECodeGen_Private::FEnumPropertyParams& Prop)
 	: Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop, CPF_HasGetValueTypeHash)
 {
-	Enum = Prop.EnumFunc ? Prop.EnumFunc() : nullptr;
+	Enum = Prop.EnumFunc ? Prop.EnumFunc(ETypeConstructPhase::Inner) : nullptr;
 
 	// This is expected to be set post-construction by AddCppProperty
 	UnderlyingProp = nullptr;
@@ -276,7 +277,7 @@ void FEnumProperty::AddCppProperty(FProperty* Inner)
 	}
 }
 
-void FEnumProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const
+void FEnumProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 
@@ -331,13 +332,9 @@ void FEnumProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, v
 
 				#if WITH_EDITORONLY_DATA
 					// Fix up the type name when this property is impersonating another enum type.
-					FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-					if (SerializeContext->bImpersonateProperties)
+					if (UE::FPropertyTypeName OriginalType = UE::FindOriginalType(this); !OriginalType.IsEmpty())
 					{
-						if (UE::FPropertyTypeName OriginalType = UE::FindOriginalType(this); !OriginalType.IsEmpty())
-						{
-							EnumValueName = FName(EnumValueName.ToString().Replace(*Enum->GetName(), *OriginalType.GetName().ToString()));
-						}
+						EnumValueName = FName(EnumValueName.ToString().Replace(*Enum->GetName(), *OriginalType.GetName().ToString()));
 					}
 				#endif
 				}
@@ -352,7 +349,7 @@ void FEnumProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, v
 	}
 }
 
-bool FEnumProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8>* MetaData) const
+bool FEnumProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData) const
 {
 	Ar.UsingCustomVersion(FEngineNetworkCustomVersion::Guid);
 
@@ -411,14 +408,14 @@ FString FEnumProperty::GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFla
 	return EnumName;
 }
 
-void FEnumProperty::ExportText_Internal(FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
+void FEnumProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	if (Enum == nullptr)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogClass,
 			Warning,
-			TEXT("Member 'Enum' of %s is nullptr, export operation would fail. This can occur when the enum class has been moved or deleted."),
+			"Member 'Enum' of %ls is nullptr, export operation would fail. This can occur when the enum class has been moved or deleted.",
 			*GetFullName()
 		);
 		return;
@@ -430,7 +427,7 @@ void FEnumProperty::ExportText_Internal(FString& ValueStr, const void* PropertyV
 	UE::CoreUObject::Private::ExportEnumToBuffer(Enum, this, UnderlyingProp, ValueStr, PropertyValueOrContainer, PropertyPointerType, DefaultValue, Parent, PortFlags, ExportRootScope);
 }
 
-const TCHAR* FEnumProperty::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FEnumProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	check(Enum);
 	check(UnderlyingProp);
@@ -470,7 +467,7 @@ void FEnumProperty::LinkInternal(FArchive& Ar)
 	PropertyFlags |= (UnderlyingProp->PropertyFlags & CPF_HasGetValueTypeHash);
 }
 
-bool FEnumProperty::Identical(const void* A, const void* B, uint32 PortFlags) const
+bool FEnumProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	return UnderlyingProp->Identical(A, B, PortFlags);
 }
@@ -595,6 +592,25 @@ void FEnumProperty::AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnly) con
 		{
 			AppendHash(Builder, Enum->GetNameByIndex(Index));
 		}
+
+		// All redirectors that should trigger a recook are handled either by schema hash, package digest, package redirector dependencies or 
+		// global core redirect dependencies. But there is one case not handled : native package redirectors mapping an enum value to another. 
+		// To detect when an enum value is redirected to another value, I add the FCoreRedirect to the schema hash. This will trigger
+		// a recook when an enum property value might be changed because of a redirector.
+		// It might trigger useless recooks as well since the redirection could be about a value not used by the current object but it's
+		// better than not detecting those cases at all.
+		// Adding enum value redirectors to the schema hash will also change the package digest of any package containing an object with this enum. 
+		// This is also a case I want to detect. For example : package A depends on package B and package B has an object with an enum property. 
+		// If the enum property value is redirected, then it could matter for package A. The change of package digest for B will trigger a recook of A.
+		FCoreRedirectObjectName OldName(*NameBuilder);
+		FCoreRedirectObjectName NewName;
+		const FCoreRedirect* Redirect = nullptr;
+		FCoreRedirects::RedirectNameAndValues(ECoreRedirectFlags::Type_Enum, OldName, NewName, &Redirect);
+
+		if (Redirect)
+		{
+			Redirect->AppendHash(Builder);
+		}
 	}
 }
 #endif
@@ -652,12 +668,12 @@ bool FEnumProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTag*
 	}
 
 	const UE::FPropertyTypeName UnderlyingType = Type.GetParameter(1);
-	FField* Field = FField::TryConstruct(UnderlyingType.GetName(), this, GetFName(), RF_NoFlags);
+	FField* Field = FField::TryConstruct(UnderlyingType.GetName(), this, GetFName());
 	if (FNumericProperty* Property = CastField<FNumericProperty>(Field); Property && Property->LoadTypeName(UnderlyingType, Tag))
 	{
 		Enum = LocalEnum;
-		UE_CLOG(!Property->CanHoldValue(Enum->GetMaxEnumValue()), LogClass, Warning,
-			TEXT("Enum '%s' does not fit in a %s loading property '%s'."),
+		UE_CLOGF(!Property->CanHoldValue(Enum->GetMaxEnumValue()), LogClass, Warning,
+			"Enum '%ls' does not fit in a %ls loading property '%ls'.",
 			*WriteToString<64>(Enum->GetFName()), *WriteToString<32>(Property->GetID()), *WriteToString<32>(GetFName()));
 		AddCppProperty(Property);
 		return true;

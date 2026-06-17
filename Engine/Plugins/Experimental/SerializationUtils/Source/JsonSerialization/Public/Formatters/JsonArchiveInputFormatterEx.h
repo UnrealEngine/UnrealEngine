@@ -6,6 +6,7 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
+#include "Dom/JsonObject.h"
 #include "HAL/Platform.h"
 #include "Serialization/StructuredArchiveFormatter.h"
 #include "Serialization/StructuredArchiveNameHelpers.h"
@@ -118,7 +119,7 @@ private:
 	UObject* RootObject;
 	TArray<FObjectRecord> ObjectStack;
 	TArray<TSharedPtr<FJsonValue>> ValueStack;
-	TArray<TMap<FString, TSharedPtr<FJsonValue>>::TIterator> MapIteratorStack;
+	TArray<TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>::TIterator> MapIteratorStack;
 	TArray<int32> ArrayValuesRemainingStack;
 
 	static FString EscapeFieldName(const TCHAR* Name);

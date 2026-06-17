@@ -5,8 +5,8 @@
 #include "RendererPrivateUtils.h"
 #include "MaterialCache/MaterialCacheAttribute.h"
 #include "MaterialCacheDefinitions.h"
-#include "RendererModule.h"
 #include "ScenePrivate.h"
+#include "MaterialCache/IMaterialCacheVirtualTextureAllocation.h"
 #include "MaterialCache/MaterialCachePrimitiveData.h"
 #include "MaterialCache/MaterialCacheVirtualProducer.h"
 
@@ -23,7 +23,7 @@ struct FMaterialCacheTagBucket
 	FMaterialCacheTagLayout Layout;
 
 	/** All virtual textures registered to this tag */
-	TArray<IAllocatedVirtualTexture*> VirtualTextures;
+	TArray<FMaterialCacheVirtualTextureAllocation*> VirtualTextures;
 
 	/** All host-side tag entries */
 	TArray<UE::HLSL::FMaterialCacheTagEntry> TagEntries;
@@ -64,7 +64,7 @@ void FMaterialCacheTagProvider::CreateDeviceBuffersOrResize(struct FMaterialCach
 	const uint64 MinBufferSize = sizeof(UE::HLSL::FMaterialCacheTagEntry) * Bucket.TagEntries.Num();
 
 	// Can we accomodate for the current entry count?
-	if (Bucket.EntryBuffer.IsValid() && Bucket.EntryBuffer->GetDesc().Size < MinBufferSize)
+	if (Bucket.EntryBuffer.IsValid() && Bucket.EntryBuffer->GetDesc().Size >= MinBufferSize)
 	{
 		return;
 	}
@@ -162,6 +162,14 @@ void FMaterialCacheTagProvider::CallPendingCallbacks()
 	}
 }
 
+void FMaterialCacheTagProvider::NotifyAllTagSceneInvalidation()
+{
+	for (auto&& [Key, _] : TagBuckets)
+	{
+		NotifyTagSceneInvalidation(Key);
+	}
+}
+
 uint32 FMaterialCacheTagProvider::AllocatePrimitiveTagOffset()
 {
 	FScopeLock Lock(&Mutex);
@@ -212,32 +220,60 @@ void FMaterialCacheTagProvider::FreePrimitiveTagOffset(uint32 TagOffset)
 	FreeTagIndices.Add(TagOffset);
 }
 
+static FMaterialCacheVirtualTextureAllocation* GetFirstAllocation(FMaterialCacheTagBucket* Bucket)
+{
+	/**
+	 * TODO: This is quite horrible, across both the allocator and related it makes more sense
+	 * to take ownership of a particular space and associated physical textures so we don't have to 
+	 * constantly query this, or track it elsewhere.
+	 */
+	
+	for (FMaterialCacheVirtualTextureAllocation* Allocation : Bucket->VirtualTextures)
+	{
+		if (Allocation->VirtualTexture)
+		{
+			return Allocation;
+		}
+	}
+
+	return nullptr;
+}
+
 FMaterialCacheTagBindingData FMaterialCacheTagProvider::GetBindingData(const FGuid& Guid)
 {
 	FScopeLock Lock(&Mutex);
+	
 	FMaterialCacheTagBindingData Out;
+	Out.TagBufferSRV = GEmptyStructuredBufferWithUAV->ShaderResourceViewRHI;
+	Out.PageTableSRV = GBlackUintTexture->TextureRHI;
 
 	// If there's no bucket, assign dummy values
 	FMaterialCacheTagBucket** It = TagBuckets.Find(Guid);
 	if (!It || (*It)->VirtualTextures.IsEmpty())
 	{
-		Out.TagBufferSRV = GEmptyStructuredBufferWithUAV->ShaderResourceViewRHI;
-		Out.PageTableSRV = GBlackUintTexture->TextureRHI;
+		Out.PhysicalTextureSRVs.Add(GBlackTextureWithSRV->ShaderResourceViewRHI);
+		return Out;
+	}
+
+	// All virtual textures in the bucket share the same page table
+	FMaterialCacheVirtualTextureAllocation* ReferenceTexture = GetFirstAllocation(*It);
+	if (!ReferenceTexture)
+	{
 		Out.PhysicalTextureSRVs.Add(GBlackTextureWithSRV->ShaderResourceViewRHI);
 		return Out;
 	}
 	
 	FMaterialCacheTagBucket* Bucket = *It;
 	Out.TagBufferSRV = Bucket->EntryBufferSRV;
-
-	// All virtual textures in the bucket share the same page table
-	IAllocatedVirtualTexture* ReferenceTexture = Bucket->VirtualTextures[0];
-	Out.PageTableSRV = ReferenceTexture->GetPageTableTexture(0);
+	check(Out.TagBufferSRV);
+	
+	Out.PageTableSRV = ReferenceTexture->VirtualTexture->GetPageTableTexture(0);
+	check(Out.PageTableSRV);
 
 	// And all physical textures
-	for (uint32 i = 0; i < ReferenceTexture->GetNumTextureLayers(); i++)
+	for (uint32 i = 0; i < ReferenceTexture->VirtualTexture->GetNumTextureLayers(); i++)
 	{
-		Out.PhysicalTextureSRVs.Add(ReferenceTexture->GetPhysicalTextureSRV(i, Bucket->Layout.Layers[i].bIsSRGB));
+		Out.PhysicalTextureSRVs.Add(ReferenceTexture->VirtualTexture->GetPhysicalTextureSRV(i, Bucket->Layout.Layers[i].bIsSRGB));
 	}
 
 	return Out;
@@ -246,43 +282,61 @@ FMaterialCacheTagBindingData FMaterialCacheTagProvider::GetBindingData(const FGu
 FMaterialCacheTagUniformData FMaterialCacheTagProvider::GetUniformData(const FGuid& Guid)
 {
 	FScopeLock Lock(&Mutex);
+	
 	FMaterialCacheTagUniformData Out;
+	Out.PackedTableUniform = FUintVector4::ZeroValue;
 	
 	// If there's no bucket, assign dummy values
 	FMaterialCacheTagBucket** It = TagBuckets.Find(Guid);
 	if (!It || (*It)->VirtualTextures.IsEmpty())
 	{
-		Out.PackedTableUniform = FUintVector4::ZeroValue;
 		return Out;
 	}
 
 	FMaterialCacheTagBucket* Bucket = *It;
 
 	// All virtual textures in the bucket share the same physical uniforms
-	IAllocatedVirtualTexture* ReferenceTexture = Bucket->VirtualTextures[0];
+	FMaterialCacheVirtualTextureAllocation* Allocation = GetFirstAllocation(Bucket);
+	if (!Allocation)
+	{
+		return Out;
+	}
+	
+	IAllocatedVirtualTexture* ReferenceTexture = Allocation->VirtualTexture;
 	
 	const uint32 PageSize               = ReferenceTexture->GetVirtualTileSize();
 	const uint32 PageBorderSize         = ReferenceTexture->GetTileBorderSize();
 	const float  RcpPhysicalTextureSize = 1.0f / static_cast<float>(ReferenceTexture->GetPhysicalTextureSize(0));
 	const uint32 PageSizeWithBorder     = PageSize + PageBorderSize * 2u;
-	const bool   bPageTableExtraBits    = ReferenceTexture->GetPageTableFormat() == EVTPageTableFormat::UInt32;
-	const float  PackedSignBit          = bPageTableExtraBits ? 1.0f : -1.0f;
 
 	Out.PackedTableUniform.X  = 0xFFFFFFFF;
 	Out.PackedTableUniform.Y  = FMath::AsUInt(static_cast<float>(PageSize) * RcpPhysicalTextureSize);
 	Out.PackedTableUniform.Z  = FMath::AsUInt(static_cast<float>(PageBorderSize) * RcpPhysicalTextureSize);
-	Out.PackedTableUniform.W  = FMath::AsUInt(static_cast<float>(PageSizeWithBorder) * RcpPhysicalTextureSize * PackedSignBit);
+	Out.PackedTableUniform.W  = FMath::AsUInt(static_cast<float>(PageSizeWithBorder) * RcpPhysicalTextureSize);
 	
 	return Out;
 }
 
-void FMaterialCacheTagProvider::Register(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, const FMaterialCacheTagLayout& TagLayout, IAllocatedVirtualTexture* VirtualTexture)
+void FMaterialCacheTagProvider::Register(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, FMaterialCacheVirtualTextureAllocation* VirtualTexture)
 {
 	FScopeLock Lock(&Mutex);
-	
-	// Register texture
-	VirtualTextures.Add({PrimitiveComponentId, TagLayout.Guid}, VirtualTexture);
 
+	// Register texture
+	VirtualTextures.Add({PrimitiveComponentId, VirtualTexture->Description.TagLayout.Guid}, VirtualTexture);
+}
+
+void FMaterialCacheTagProvider::Unregister(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, FMaterialCacheVirtualTextureAllocation* VirtualTexture)
+{
+	FScopeLock Lock(&Mutex);
+
+	// Unregister association
+	VirtualTextures.Remove({PrimitiveComponentId, VirtualTexture->Description.TagLayout.Guid });
+}
+
+void FMaterialCacheTagProvider::Register(FMaterialCacheVirtualTextureAllocation* VirtualTexture)
+{
+	const FMaterialCacheTagLayout& TagLayout = VirtualTexture->Description.TagLayout;
+	
 	// Try to find a bucket
 	FMaterialCacheTagBucket* Bucket = nullptr;
 	if (FMaterialCacheTagBucket** It = TagBuckets.Find(TagLayout.Guid))
@@ -309,23 +363,21 @@ void FMaterialCacheTagProvider::Register(FSceneInterface* Scene, FPrimitiveCompo
 	Bucket->VirtualTextures.AddUnique(VirtualTexture);
 }
 
-void FMaterialCacheTagProvider::Unregister(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, const FGuid& TagGuid, IAllocatedVirtualTexture* VirtualTexture)
+void FMaterialCacheTagProvider::Unregister(FMaterialCacheVirtualTextureAllocation* VirtualTexture)
 {
-	FScopeLock Lock(&Mutex);
-
-	// Unregister texture
-	VirtualTextures.Remove({PrimitiveComponentId, TagGuid});
-
+	const FGuid& TagGuid = VirtualTexture->Description.TagLayout.Guid;
+	
 	// Shouldn't happen
 	FMaterialCacheTagBucket** It = TagBuckets.Find(TagGuid);
 	if (!It)
 	{
 		return;
 	}
-
+	
 	// Remove texture from bucket
 	FMaterialCacheTagBucket* Bucket = *It;
-	Bucket->VirtualTextures.RemoveSingle(VirtualTexture);
+	uint32_t N = (*It)->VirtualTextures.Num();
+	(*It)->VirtualTextures.RemoveSingle(VirtualTexture);
 
 	// If this was the last texture, remove the bucket entirely
 	if (Bucket->VirtualTextures.IsEmpty())
@@ -343,24 +395,13 @@ void FMaterialCacheTagProvider::Flush(FSceneInterface* Scene, FPrimitiveComponen
 	FScopeLock Lock(&Mutex);
 
 	// Find the texture and flush it
-	if (IAllocatedVirtualTexture** It = VirtualTextures.Find({PrimitiveComponentId, TagGuid}))
+	if (FMaterialCacheVirtualTextureAllocation** It = VirtualTextures.Find({PrimitiveComponentId, TagGuid}))
 	{
-		GetRendererModule().FlushVirtualTextureCache(*It, FVector2f(0, 0), FVector2f(1, 1));
+		if ((*It)->VirtualTexture)
+		{
+			GetRendererModule().FlushVirtualTextureCache((*It)->VirtualTexture, FVector2f(0, 0), FVector2f(1, 1));
+		}
 	}
-}
-
-IVirtualTexture* FMaterialCacheTagProvider::CreateProducer(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, const FMaterialCacheTagLayout& TagLayout, const FVTProducerDescription& ProducerDesc)
-{
-	FScopeLock Lock(&Mutex);
-	
-	// May be headless
-	FScene* RenderScene = Scene->GetRenderScene();
-	if (!RenderScene)
-	{
-		return nullptr;
-	}
-
-	return new FMaterialCacheVirtualProducer(RenderScene, PrimitiveComponentId, TagLayout, ProducerDesc);
 }
 
 void FMaterialCacheTagProvider::AddTagSceneInvalidationCallback(const FGuid& TagGuid, FMaterialCacheTagProviderSceneInvalidationDelegate Delegate, void* Baton)

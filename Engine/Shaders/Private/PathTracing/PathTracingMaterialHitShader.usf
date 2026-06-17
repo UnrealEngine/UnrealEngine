@@ -44,6 +44,7 @@
 #include "/Engine/Private/DeferredShadingCommon.ush"
 #include "/Engine/Private/SubsurfaceProfileCommon.ush"
 #include "/Engine/Private/BurleyNormalizedSSSCommon.ush"
+#include "/Engine/Private/ParticipatingMediaCommon.ush"
 #include "/Engine/Private/PathTracing/PathTracingCommon.ush"
 #include "/Engine/Private/PathTracing/Material/PathTracingFresnel.ush"
 
@@ -75,7 +76,11 @@ float AdjustMaterialRoughness(float Roughness, float PathRoughness)
 	return max(Roughness, PathRoughness);
 }
 
-#define PATH_TRACER_USE_SUBSTRATE_GLASS_LOBE    (MATERIALBLENDING_TRANSLUCENT && (SUBSTRATE_BLENDING_TRANSLUCENT_GREYTRANSMITTANCE || SUBSTRATE_BLENDING_TRANSLUCENT_COLOREDTRANSMITTANCE))
+#define PATH_TRACER_USE_SUBSTRATE_GLASS_LOBE    	(MATERIALBLENDING_TRANSLUCENT && (SUBSTRATE_BLENDING_TRANSLUCENT_GREYTRANSMITTANCE || SUBSTRATE_BLENDING_TRANSLUCENT_COLOREDTRANSMITTANCE))
+
+// Translucent shading cases that use a different BSDF response than normal (implemented with SH lighting in the raster pipeline)
+#define PATH_TRACER_USE_VOLUMETRIC_SHADING_MODEL 				(TRANSLUCENCY_LIGHTING_SURFACE_LIGHTINGVOLUME || TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_NONDIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_DIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL)
+#define PATH_TRACER_USE_VOLUMETRIC_SHADING_MODEL_DIRECTIONAL 	(TRANSLUCENCY_LIGHTING_SURFACE_LIGHTINGVOLUME || TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_DIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL)
 
 #if REFRACTION_USE_INDEX_OF_REFRACTION || REFRACTION_USE_INDEX_OF_REFRACTION_FROM_F0
 
@@ -206,7 +211,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	// this is a newer codepath that is both more flexible and allows for more direct calculation compared to the other codepath
 	// TODO: implement such a method for all vertex factories
 	float3 GeoNormal = 0;
-	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(TranslatedWorldRayOrigin(), WorldRayDirection(), RayTCurrent(), PrimitiveIndex(), Attributes, HitKind(), SvPosition, GeoNormal);
+	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(TranslatedWorldRayOrigin(), WorldRayDirection(), RayTCurrent(), PrimitiveIndex(), GetClusterID(), Attributes, HitKind(), SvPosition, GeoNormal);
 #else
 	FVertexFactoryInterpolantsVSToPS Interpolants;
 	float3 GeoNormal = 0;
@@ -219,7 +224,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 
 	FPixelMaterialInputs PixelMaterialInputs;
 
-	const bool bIsFrontFace = HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
+	const bool bIsFrontFace = IsFrontFaceHit();
 	{
 		const float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
 		MaterialParameters.CameraVector = -WorldRayDirection();
@@ -271,10 +276,10 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	 * Set common material attributes for both full and simplified materials
 	 **/
 
-#if (TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_NONDIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_DIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL)
-	Payload.ShadingModelID = SHADINGMODELID_UNLIT;
+#if PATH_TRACER_USE_VOLUMETRIC_SHADING_MODEL
+	uint ShadingModelID = SHADINGMODELID_UNLIT;
 #else
-	Payload.ShadingModelID = GetMaterialShadingModel(PixelMaterialInputs);
+	uint ShadingModelID = GetMaterialShadingModel(PixelMaterialInputs);
 #endif
 
 #if MATERIALBLENDING_ALPHACOMPOSITE
@@ -285,7 +290,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	Payload.TransparencyColor = 1.0 - GetMaterialOpacity(PixelMaterialInputs);
 	Payload.SetHoldout();
 	HLSL_STATIC_ASSERT(MATERIAL_SHADINGMODEL_UNLIT == 1, "Alpha holdout blend mode requires unlit shading model");
-	Payload.ShadingModelID = SHADINGMODELID_UNLIT;
+	ShadingModelID = SHADINGMODELID_UNLIT;
 #elif MATERIALBLENDING_TRANSLUCENT
 	Payload.BSDFOpacity = GetMaterialOpacity(PixelMaterialInputs);
 	Payload.TransparencyColor = 1.0 - Payload.BSDFOpacity;
@@ -298,7 +303,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	// NOTE: in the case of substrate materials we could have DEFAULT_LIT here
 	HLSL_STATIC_ASSERT(MATERIAL_SHADINGMODEL_UNLIT == 1 ||
 	                   MATERIAL_SHADINGMODEL_DEFAULT_LIT == 1, "Modulate blend mode requires unlit shading model");
-	Payload.ShadingModelID = SHADINGMODELID_UNLIT;
+	ShadingModelID = SHADINGMODELID_UNLIT;
 #elif MATERIALBLENDING_MASKED && MATERIAL_DITHER_OPACITY_MASK
 	// dithering emulates real transparency, so switch to translucent
 	// NOTE: the raster path technically takes into account the opacity mask clip value, so the effective transparency should be:
@@ -324,7 +329,8 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	Payload.PrimitiveLightingChannelMask = GetPrimitive_LightingChannelMask_FromFlags(PrimitiveFlags);
 
 	Payload.HitT = RayTCurrent();
-	if (HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE)
+
+	if (IsFrontFaceHit())
 	{
 		Payload.SetFrontFace();
 	}
@@ -341,22 +347,16 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #endif
 
 	float GeoNormalSign = MaterialParameters.TwoSidedSign;
-#if !VF_SUPPORTS_RAYTRACING_PREPARE_MATERIAL_PIXEL_PARAMETERS
 	// Because the geometric normal is computed directly in world space
 	// it doesn't reflect the sign flip from the object transform, so apply it here
-	GeoNormalSign *= GetPrimitive_DeterminantSign_FromFlags(PrimitiveFlags);
-#endif
+	float3x4 ObjectToWorldXform = ObjectToWorld3x4();
+	GeoNormalSign *= sign(determinant(float3x3(ObjectToWorldXform[0].xyz, ObjectToWorldXform[1].xyz, ObjectToWorldXform[2].xyz)));
 	Payload.WorldGeoNormal = GeoNormalSign * GeoNormal;
 	Payload.WorldSmoothNormal = MaterialParameters.TwoSidedSign * TransformTangentNormalToWorld(MaterialParameters.TangentToWorld, float3(0, 0, 1));
-#if (TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_NONDIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_DIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL)
-	// no need to adjust normal on volumetric shading models
-#else
-	Payload.WorldSmoothNormal = AdjustShadingNormal(Payload.WorldSmoothNormal, Payload.WorldGeoNormal, WorldRayDirection());
-#endif
 
 #if SUBSTRATE_ENABLED && !USE_LEGACY_CODEPATH_FOR_SUBSTRATE
 	// unless proven otherwise, we are a basic unlit material
-	Payload.ShadingModelID = SHADINGMODELID_UNLIT;
+	Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_LAMBERT;
 
 	float BaseBSDFOpacity = 1; //Payload.BSDFOpacity;
 
@@ -373,7 +373,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #if !MATERIAL_TANGENTSPACENORMAL
 			N *= MaterialParameters.TwoSidedSign;
 #endif
-			SubstratePixelHeader.SharedLocalBases.Normals[Index] = AdjustShadingNormal(N, Payload.WorldGeoNormal, WorldRayDirection());
+			SubstratePixelHeader.SharedLocalBases.Normals[Index] = N;
 		}
 
 
@@ -543,18 +543,17 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							Payload.WeightV               = BSDF.LuminanceWeightV;
 							Payload.TransmittanceN        = BSDF.TransmittanceAboveAlongN;
 							Payload.CoverageAboveAlongN   = BSDF.CoverageAboveAlongN;
-							Payload.ShadingModelID    	  = SHADINGMODELID_SUBSTRATE;
+							Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_BASIC;
 							Payload.Ior                   = 0.0;
 							Payload.DiffuseColor          = DiffuseColor;
 							Payload.SpecularColor         = F0;
 							Payload.SpecularEdgeColor     = F90;
 							Payload.RoughnessData         = RoughnessData;
-							Payload.BottomNormalOct16bits = 0;
 							if (bUseClearCoat)
 							{
-								Payload.ShadingModelID = SHADINGMODELID_CLEAR_COAT;
+								Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_CLEARCOAT;
 							#if CLEAR_COAT_BOTTOM_NORMAL
-								Payload.BottomNormalOct16bits = SLAB_HAZINESS(BSDF) >> 16;
+								Payload.SetBottomCoatNormal(SubstrateGetSimpleCoatBottomNormal(UnpackHaziness(SLAB_HAZINESS(BSDF)).BottomNormalOct, N));
 							#endif
 							}
 							Payload.Anisotropy = BSDF_GETHASANISOTROPY(BSDF) ? SLAB_ANISOTROPY(BSDF) : 0.0;
@@ -587,7 +586,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							else if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_TWO_SIDED_WRAP)
 							{
 								// Legacy support for SHADINGMODELID_TWOSIDED_FOLIAGE
-								Payload.ShadingModelID = SHADINGMODELID_TWOSIDED_FOLIAGE;
+								Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_FOLIAGE;
 								Payload.SetFoliageTransmissionColor(LegacySubsurfaceColor);
 							}
 							else
@@ -603,23 +602,27 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							}
 
 							// Handle special-case specular features
-							Payload.SpecularProfileId = 0;
-							Payload.GlintValue = 1.f;
-
-							#if SUBSTRATE_COMPLEXPATH
-							if (BSDF_GETHASSPECPROFILE(BSDF))
-							{
-								Payload.SpecularProfileId = SLAB_SPECPROFILEID(BSDF);
-							}
+							#if SUBSTRATE_PATH_TRACING_SPECULAR_PROFILE
+								Payload.SpecularProfileId = 0;
+								#if SUBSTRATE_COMPLEXSPECIALPATH
+								if (BSDF_GETHASSPECPROFILE(BSDF))
+								{
+									Payload.SpecularProfileId = SLAB_SPECPROFILEID(BSDF);
+								}
+								#endif
 							#endif
-							#if SUBSTRATE_COMPLEXSPECIALPATH
-							if (BSDF_GETHASGLINT(BSDF))
-							{
-								Payload.GlintValue = SLAB_GLINT_VALUE(BSDF);
-								Payload.GlintUV    = SLAB_GLINT_UV(BSDF);
-								Payload.GlintUVdx  = SLAB_GLINT_UVDDX(BSDF);
-								Payload.GlintUVdy  = SLAB_GLINT_UVDDY(BSDF);
-							}
+
+							#if SUBSTRATE_PATH_TRACING_GLINTS
+								Payload.GlintValue = 1.f;
+								#if SUBSTRATE_COMPLEXSPECIALPATH
+								if (BSDF_GETHASGLINT(BSDF))
+								{
+									Payload.GlintValue = SLAB_GLINT_VALUE(BSDF);
+									Payload.GlintUV    = SLAB_GLINT_UV(BSDF);
+									Payload.GlintUVdx  = SLAB_GLINT_UVDDX(BSDF);
+									Payload.GlintUVdy  = SLAB_GLINT_UVDDY(BSDF);
+								}
+								#endif
 							#endif
 						}
 					#if PATH_TRACER_USE_SUBSTRATE_GLASS_LOBE
@@ -639,9 +642,9 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							Payload.TransmittanceN        = BSDF.TransmittanceAboveAlongN;
 							Payload.CoverageAboveAlongN   = BSDF.CoverageAboveAlongN;
 							#if MATERIAL_ISTHINSURFACE
-							Payload.ShadingModelID = SHADINGMODELID_THIN_TRANSLUCENT;
+							Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_THIN_GLASS;
 							#else
-							Payload.ShadingModelID = SHADINGMODELID_SOLID_GLASS;
+							Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_SOLID_GLASS;
 							// Albedo inversion for ambient medium
 							// NOTE: we could technically also include IOR and Phase function - but this basic inversion does most of the work
 							float3 Color = DiffuseColor;
@@ -657,17 +660,25 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							Payload.SpecularColor         = F0;
 							Payload.SpecularEdgeColor     = F90;
 							Payload.RoughnessData         = RoughnessData;
-							Payload.BottomNormalOct16bits = 0;
 							Payload.Anisotropy = BSDF_GETHASANISOTROPY(BSDF) ? SLAB_ANISOTROPY(BSDF) : 0.0;
 							Payload.FuzzAmount    = FuzzAmount;
 							Payload.FuzzColor     = FuzzColor;
 							Payload.FuzzRoughness = FuzzRoughness;
+							#if MATERIAL_ISTHINSURFACE
+							// Convert to transmittance color now since we won't be using the raw extinction coeffient
+							Payload.SetTransmittanceColor(exp(-MeanFreePath * SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM));
+							#else
 							Payload.MeanFreePath  = MeanFreePath;
+							#endif
 							Payload.PhaseG        = PhaseG;
 							Payload.Ior           = Ior;
 							// SUBSTRATE_TODO: should these be supported in the Glass case?
+						#if SUBSTRATE_PATH_TRACING_SPECULAR_PROFILE
 							Payload.SpecularProfileId = 0;
+						#endif
+						#if SUBSTRATE_PATH_TRACING_GLINTS
 							Payload.GlintValue = 1.f;
+						#endif
 
 							// Material is configured as a thin surface, and refraction is disabled
 							#if MATERIAL_ISTHINSURFACE && PATH_TRACER_REFRACTION_ENABLED == 0
@@ -711,9 +722,13 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 					Payload.SetEyeCausticNormal(CausticNormal);
 					Payload.SetEyeIrisMask(IrisMask);
 					Payload.SetEyeIrisNormal(normalize(EYE_IRISNORMAL(BSDF)));
-					Payload.ShadingModelID = SHADINGMODELID_EYE;
+					Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_EYE;
+				#if SUBSTRATE_PATH_TRACING_SPECULAR_PROFILE
 					Payload.SpecularProfileId = 0;
+				#endif
+				#if SUBSTRATE_PATH_TRACING_GLINTS
 					Payload.GlintValue = 1.f;
+				#endif
 					break;
 				}
 				case SUBSTRATE_BSDF_TYPE_HAIR:
@@ -732,9 +747,13 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 					#else
 					Payload.SetHairPrimitiveUV(0.5);
 					#endif
-					Payload.ShadingModelID = SHADINGMODELID_HAIR;
+					Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_HAIR;
+					#if SUBSTRATE_PATH_TRACING_SPECULAR_PROFILE
 					Payload.SpecularProfileId = 0;
+					#endif
+					#if SUBSTRATE_PATH_TRACING_GLINTS
 					Payload.GlintValue = 1.f;
+					#endif
 					break;
 				}
 				case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:
@@ -742,7 +761,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 					SlabSampler.Accept(1); // dummy, avoids special case below
 					Payload.WorldNormal = SubstratePixelHeader.SharedLocalBases.Normals[BSDF_GETSHAREDLOCALBASISID(BSDF)];
 					Payload.BSDFOpacity = 1;
-					Payload.ShadingModelID = SHADINGMODELID_SOLID_GLASS;
+					Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_SOLID_GLASS;
 					float3 BaseColor = SLW_BASECOLOR(BSDF);
 					float Metallic = SLW_METALLIC(BSDF);
 					float Specular = SLW_SPECULAR(BSDF);
@@ -769,8 +788,43 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 					Payload.FuzzAmount = 0;
 					Payload.FuzzRoughness = 0;
 					Payload.FuzzColor = 0;
+					#if SUBSTRATE_PATH_TRACING_SPECULAR_PROFILE
 					Payload.SpecularProfileId = 0;
+					#endif
+					#if SUBSTRATE_PATH_TRACING_GLINTS
 					Payload.GlintValue = 1.f;
+					#endif
+					break;
+				}
+				case SUBSTRATE_BSDF_TYPE_TOON:
+				{
+					Payload.BSDFOpacity = BaseBSDFOpacity;
+					Payload.WorldNormal = SubstratePixelHeader.SharedLocalBases.Normals[BSDF_GETSHAREDLOCALBASISID(BSDF)];
+					if (SubstrateGetSharedLocalBasisType(SubstratePixelHeader.SharedLocalBases.Types, BSDFIdx) == SUBSTRATE_BASIS_TYPE_TANGENT)
+					{
+						Payload.WorldTangent = SubstratePixelHeader.SharedLocalBases.Tangents[BSDF_GETSHAREDLOCALBASISID(BSDF)];
+					}
+					Payload.WeightV               = BSDF.LuminanceWeightV;
+					Payload.TransmittanceN        = BSDF.TransmittanceAboveAlongN;
+					Payload.CoverageAboveAlongN   = BSDF.CoverageAboveAlongN;
+					Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_BASIC;
+					Payload.Ior                   = 0.0f;
+					Payload.DiffuseColor          = float3(1,0,1); // TOON_TODO
+					Payload.SpecularColor         = 0.0f;
+					Payload.SpecularEdgeColor     = 0.0f;
+					Payload.RoughnessData         = 0.0f;
+
+					// Handle special-case specular features
+					Payload.Anisotropy			= 0.0f;
+					Payload.FuzzAmount			= 0.0f;
+					Payload.FuzzColor			= 0.0f;
+					Payload.FuzzRoughness		= 0.0f;
+					#if SUBSTRATE_PATH_TRACING_SPECULAR_PROFILE
+					Payload.SpecularProfileId	= 0.0f;
+					#endif
+					#if SUBSTRATE_PATH_TRACING_GLINTS
+					Payload.GlintValue			= 1.0f;
+					#endif
 					break;
 				}
 			}  // switch on slab tyype
@@ -795,12 +849,6 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	Payload.WorldNormal *= MaterialParameters.TwoSidedSign;
 #endif
 
-#if (TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_NONDIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_DIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL)
-	// volumetric shading doesn't need to adjust normal
-#else
-	Payload.WorldNormal = AdjustShadingNormal(Payload.WorldNormal, Payload.WorldGeoNormal, WorldRayDirection());
-#endif
-
 	// Store the results in local variables and reuse instead of calling the functions multiple times.
 	half3 BaseColor = GetMaterialBaseColor(PixelMaterialInputs);
 	half  Metallic = GetMaterialMetallic(PixelMaterialInputs);
@@ -813,7 +861,6 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	Ior = GetRefractionIor(PixelMaterialInputs);
 #endif
 
-#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
 	Payload.DiffuseColor = ComputeDiffuseAlbedo(BaseColor, Metallic);
 	Payload.SpecularColor = ComputeF0(Specular, BaseColor, Metallic);
 	Payload.RoughnessData = float3(Roughness, Roughness, 0);
@@ -822,14 +869,12 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	Payload.WeightV = 1;
 	Payload.CoverageAboveAlongN = 0;
 	Payload.TransmittanceN = 1;
+	#if SUBSTRATE_PATH_TRACING_GLINTS
 	Payload.GlintValue = 1;
+	#endif
+	#if SUBSTRATE_PATH_TRACING_SPECULAR_PROFILE
 	Payload.SpecularProfileId = 0;
-#else
-	Payload.BaseColor = BaseColor;
-	Payload.Specular = Specular;
-	Payload.Metallic = Metallic;
-	Payload.Roughness = Roughness;
-#endif
+	#endif
 
 #if MATERIAL_USES_ANISOTROPY
 	Payload.WorldTangent = CalculateAnisotropyTangent(MaterialParameters, PixelMaterialInputs);
@@ -837,128 +882,94 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #endif	
 
 #if HAIR_STRAND_MESH_FACTORY
-	Payload.WorldSmoothNormal = Payload.WorldNormal = Payload.WorldGeoNormal;
+	Payload.WorldNormal = Payload.WorldGeoNormal;
 	Payload.WorldTangent = MaterialParameters.TangentToWorld[2];
-	// Take into account per-pixel normal shading variation
-	// Note: For hair shading the tangent is actually stored as the normal input
-	Payload.WorldTangent = normalize(MaterialParameters.WorldNormal);
+
+	// Repurpose WorldSmoothNormal to encode hair strand direction
+	Payload.WorldSmoothNormal = normalize(MaterialParameters.WorldNormal);
 #endif
 
-#if (TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_NONDIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_DIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL)
-	if (Payload.ShadingModelID == SHADINGMODELID_UNLIT)
+#if PATH_TRACER_USE_VOLUMETRIC_SHADING_MODEL
+	if (ShadingModelID == SHADINGMODELID_UNLIT)
 	{
-		// encode the directionality using the specular field
-	#if TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_DIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL
-		Payload.Anisotropy = GetMaterialTranslucencyDirectionalLightingIntensity();
+		// encode the directionality using Anisotropy: remap [0,2] range to [-1,1]
+	#if PATH_TRACER_USE_VOLUMETRIC_SHADING_MODEL_DIRECTIONAL
+		Payload.Anisotropy = clamp(GetMaterialTranslucencyDirectionalLightingIntensity() - 1, -1, 1);
 	#else
-		Payload.Anisotropy = 0;
+		Payload.Anisotropy = -1;
 	#endif
 
-	#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
 		Payload.DiffuseColor = BaseColor;
 		Payload.SpecularColor = 0;
 		Payload.RoughnessData = 1;
-	#else
-		Payload.Specular = 0;
-		Payload.Metallic = 0;
-		Payload.Roughness = 1;
-	#endif
+		Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_VOLUMETRIC;
 	}
 	else
 #elif MATERIAL_SHADINGMODEL_UNLIT
-	if (Payload.ShadingModelID == SHADINGMODELID_UNLIT)
+	if (ShadingModelID == SHADINGMODELID_UNLIT)
 	{
 		// Regular unlit material, make sure the volumetric component is zero'ed out
-	#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
 		Payload.DiffuseColor = 0;
 		Payload.SpecularColor = 0;
-	#else
-		Payload.BaseColor = 0;
-		Payload.Specular = 0;
-		Payload.Metallic = 0;
-	#endif
+		Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_LAMBERT;
 	}
 	else
 #endif // MATERIAL_SHADINGMODEL_UNLIT
 
 
 #if MATERIAL_SHADINGMODEL_CLEAR_COAT
-	if (Payload.ShadingModelID == SHADINGMODELID_CLEAR_COAT)
+	if (ShadingModelID == SHADINGMODELID_CLEAR_COAT)
 	{
 		const float ClearCoat = GetMaterialCustomData0(PixelMaterialInputs);
 		const float ClearCoatRoughness = GetMaterialCustomData1(PixelMaterialInputs);
 
 	#if CLEAR_COAT_BOTTOM_NORMAL
 		#if NUM_MATERIAL_OUTPUTS_CLEARCOATBOTTOMNORMAL > 0
+			float3 BottomNormal = ClearCoatBottomNormal0(MaterialParameters);
 			#if MATERIAL_TANGENTSPACENORMAL
-				float3 BottomNormal = normalize(TransformTangentVectorToWorld(MaterialParameters.TangentToWorld, ClearCoatBottomNormal0(MaterialParameters)));
-			#else
-				float3 BottomNormal = ClearCoatBottomNormal0(MaterialParameters);
+		    BottomNormal = normalize(TransformTangentVectorToWorld(MaterialParameters.TangentToWorld, BottomNormal));
 			#endif
-		
-			// if we got a custom normal for the clearcoat, adjust it now
-			BottomNormal = AdjustShadingNormal(BottomNormal, Payload.WorldGeoNormal, WorldRayDirection());
+			Payload.SetBottomCoatNormal(BottomNormal);
 		#else
-			float3 BottomNormal = Payload.WorldNormal;
+			Payload.SetBottomCoatNormal(Payload.WorldNormal);
 		#endif
-	#else
-			float3 BottomNormal = Payload.WorldNormal;
 	#endif
-
-#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
 		Payload.RoughnessData.y = ClearCoatRoughness; // adjusted later
 		Payload.RoughnessData.z = ClearCoat;
-
-		float2 oct2 = UnitVectorToOctahedron(Payload.WorldNormal);
-		float2 oct1 = UnitVectorToOctahedron(BottomNormal);
-		float2 BottomNormalOct = ((oct1 - oct2) * 0.25) + (128.0 / 255.0);
-		Payload.BottomNormalOct16bits = PackR8(BottomNormalOct.x) | (PackR8(BottomNormalOct.y) << 8);
-#else
-		Payload.SetClearCoat(ClearCoat);
-		Payload.SetClearCoatRoughness(AdjustMaterialRoughness(ClearCoatRoughness, PackedPayload.GetPathRoughness()));
-		Payload.SetClearCoatBottomNormal(BottomNormal);
-#endif
+		Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_CLEARCOAT;
 	}
 	else
 #endif // MATERIAL_SHADINGMODEL_CLEAR_COAT
 
 #if MATERIAL_SHADINGMODEL_CLOTH
-	if (Payload.ShadingModelID == SHADINGMODELID_CLOTH)
+	if (ShadingModelID == SHADINGMODELID_CLOTH)
 	{
 		const float3 ClothColor = GetMaterialSubsurfaceData(PixelMaterialInputs).rgb;
 		const float Fuzz = saturate(GetMaterialCustomData0(PixelMaterialInputs));
-	#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
 		// the default substrate model includes a fuzz layer, so we can do it this way
 		// Additionally, tune the look like in SubstrateConvertLegacyMaterialDynamic
 		Payload.SpecularColor *= 1 - Fuzz;
 		Payload.FuzzColor = ClothColor;
 		Payload.FuzzAmount = Fuzz;
 		Payload.FuzzRoughness = 0.5 * Roughness + 0.5; // (adjust range because the legacy model has a very different response)
-		Payload.ShadingModelID = SHADINGMODELID_SUBSTRATE;
-	#else
-		Payload.SetClothColor(ClothColor);
-		Payload.SetClothAmount(Fuzz);
-	#endif
+		Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_BASIC;
 	}
 	else
 #endif // MATERIAL_SHADINGMODEL_CLOTH
 
 #if MATERIAL_SHADINGMODEL_TWOSIDED_FOLIAGE
-	if (Payload.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE)
+	if (ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE)
 	{
 		const float3 SubsurfaceColor = GetMaterialSubsurfaceData(PixelMaterialInputs).rgb;
-	#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
 		Payload.SetFoliageTransmissionColor(SubsurfaceColor);
-	#else
-		Payload.SetSubsurfaceColor(SubsurfaceColor);
-	#endif
+		Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_FOLIAGE;
 	}
 	else
 #endif // MATERIAL_SHADINGMODEL_TWOSIDED_FOLIAGE
 
 #if MATERIAL_SHADINGMODEL_SUBSURFACE || MATERIAL_SHADINGMODEL_PREINTEGRATED_SKIN
-	if (Payload.ShadingModelID == SHADINGMODELID_SUBSURFACE ||
-		Payload.ShadingModelID == SHADINGMODELID_PREINTEGRATED_SKIN)
+	if (ShadingModelID == SHADINGMODELID_SUBSURFACE ||
+		ShadingModelID == SHADINGMODELID_PREINTEGRATED_SKIN)
 	{
 		float3 SubsurfaceColor = GetMaterialSubsurfaceData(PixelMaterialInputs).rgb;
 
@@ -978,25 +989,18 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 		float PhaseG = 0.0;
 	#endif
 
-	#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
 		AdjustPathTracingTwoSidedColorBalance(Payload.DiffuseColor, SubsurfaceColor);
 		// default substrate slab includes SSS
-		Payload.ShadingModelID = SHADINGMODELID_SUBSTRATE;
+		Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_BASIC;
 		Payload.DiffuseColor += SubsurfaceColor; // no distinction between diffuse portion and SSS portion (could try using stochastic blending here instead?)
 		Payload.MeanFreePath = SSSRadius;
 		Payload.PhaseG = PhaseG;
-	#else
-		Payload.ShadingModelID = SHADINGMODELID_SUBSURFACE;
-		Payload.SetSubsurfaceColor(SubsurfaceColor);
-		Payload.SetSubsurfaceRadius(SSSRadius);
-		Payload.SetSubsurfacePhaseFunction(PhaseG);
-	#endif
 	}
 	else
 #endif // MATERIAL_SHADINGMODEL_SUBSURFACE || MATERIAL_SHADINGMODEL_PREINTEGRATED_SKIN
 
 #if MATERIAL_SHADINGMODEL_SUBSURFACE_PROFILE
-	if (Payload.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE)
+	if (ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE)
 	{
 		const uint ProfileId = ExtractSubsurfaceProfileInt(GetMaterialSubsurfaceDataRaw(PixelMaterialInputs).a);
 
@@ -1034,23 +1038,17 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 		float PhaseG = 0;
 	#endif
 
-	#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
 		// substrate slab includes SSS and dual roughness already
-		Payload.ShadingModelID = SHADINGMODELID_SUBSTRATE;
+		Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_BASIC;
 		Payload.MeanFreePath = SSSRadius;
 		Payload.PhaseG = PhaseG;
 		Payload.RoughnessData = float3(Lobe0Roughness, Lobe1Roughness, LobeMix);
-	#else
-		Payload.SetSubsurfaceRadius(SSSRadius);
-		Payload.SetSubsurfacePhaseFunction(PhaseG);
-		Payload.SetDualRoughnessSpecular(Lobe0Roughness, Lobe1Roughness, LobeMix);
-	#endif
 	}
 	else
 #endif // MATERIAL_SHADINGMODEL_SUBSURFACE_PROFILE
 
 #if MATERIAL_SHADINGMODEL_SINGLELAYERWATER
-	if (Payload.ShadingModelID == SHADINGMODELID_SINGLELAYERWATER)
+	if (ShadingModelID == SHADINGMODELID_SINGLELAYERWATER)
 	{
 		// For single layer water we always want to treat it as front facing when evaluating parameters 
 		// as hitting back face is treated as being underwater and we get completely different parameters.
@@ -1064,12 +1062,8 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 		const float3 WaterExtinction = ScatteringCoeff + AbsorptionCoeff;
 		const float3 WaterAlbedo = select(WaterExtinction > 0.0, ScatteringCoeff / WaterExtinction, float3(0.0, 0.0, 0.0));
 
-		Payload.ShadingModelID = SHADINGMODELID_SOLID_GLASS; // replace shading model to avoid extra cases in raygen
-	#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
-		Payload.MeanFreePath = rcp(max(1e-5, WaterExtinction));
-	#else
-		Payload.SetExtinction(WaterExtinction);
-	#endif
+		Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_SOLID_GLASS; // replace shading model to avoid extra cases in raygen
+		Payload.MeanFreePath = rcp(WaterExtinction);
 	    Payload.SetGlassAlbedo(WaterAlbedo);
 		Payload.SetGlassPhase(PhaseG);
 		Payload.Ior = DielectricF0ToIor(DielectricSpecularToF0(Specular));
@@ -1081,7 +1075,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #endif // MATERIAL_SHADINGMODEL_SINGLELAYERWATER
 
 #if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
-	if (Payload.ShadingModelID == SHADINGMODELID_THIN_TRANSLUCENT)
+	if (ShadingModelID == SHADINGMODELID_THIN_TRANSLUCENT)
 	{
 		const float3 TransmittanceColor = GetThinTranslucentMaterialOutput0(MaterialParameters);
 
@@ -1090,22 +1084,15 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 		{
 			// Pick glass lobe - shade as glass (leave SHADINGMODELID_THIN_TRANSLUCENT on)
 			Payload.Ior = Ior;
-		#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
-			Payload.MeanFreePath = TransmittanceToMeanFreePath(TransmittanceColor, SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM * CENTIMETER_TO_METER) * METER_TO_CENTIMETER;
-			Payload.DiffuseColor = 0;
-		#else
 			Payload.SetTransmittanceColor(TransmittanceColor);
-		#endif
+			Payload.DiffuseColor = 0;
+			Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_THIN_GLASS;
 		}
 		else
 		{
 			// Pick solid lobe -- toggle back to default_lit response
 			// Ior stays 0.0 since this mode does not include any refraction
-		#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
-			Payload.ShadingModelID = SHADINGMODELID_SUBSTRATE;
-		#else
-			Payload.ShadingModelID = SHADINGMODELID_DEFAULT_LIT;
-		#endif
+			Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_BASIC;
 		}
 		
 		float SurfaceCoverage = GetThinTranslucentMaterialOutput1(MaterialParameters);
@@ -1137,7 +1124,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #endif // MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
 
 #if MATERIAL_SHADINGMODEL_HAIR
-	if (Payload.ShadingModelID == SHADINGMODELID_HAIR)
+	if (ShadingModelID == SHADINGMODELID_HAIR)
 	{
 		Payload.SetBaseColor(BaseColor);
 		Payload.SetHairLongitudinalRoughness(AdjustMaterialRoughness(Roughness, PackedPayload.GetPathRoughness()));
@@ -1149,22 +1136,19 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #else
 		Payload.SetHairPrimitiveUV(0.5);
 #endif
+		Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_HAIR;
 	}
 	else
 #endif // MATERIAL_SHADINGMODEL_HAIR
 
 #if MATERIAL_SHADINGMODEL_EYE
-	if (Payload.ShadingModelID == SHADINGMODELID_EYE)
+	if (ShadingModelID == SHADINGMODELID_EYE)
 	{
 		// This is all based on logic from ShadingModelsMaterial.ush
 		const float IrisMask     = saturate(GetMaterialCustomData0(PixelMaterialInputs));
 		const float IrisDistance = saturate(GetMaterialCustomData1(PixelMaterialInputs));
 		Payload.SetEyeIrisMask(IrisMask);
-	#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
 		Payload.SpecularColor = ComputeF0(Specular, BaseColor, 0);
-	#else
-		Payload.Metallic = 0.0;
-	#endif
 
 	#if NUM_MATERIAL_OUTPUTS_GETTANGENTOUTPUT > 0
 		// Blend in the negative intersection normal to create some concavity
@@ -1182,11 +1166,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 
 	#if IRIS_NORMAL // on
 		// Match BasePassPixelShader logic, Specular part of g-buffer is re-use, so hard code the term
-		#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
-			Payload.SpecularColor = DielectricSpecularToF0(0.25);
-		#else
-			Payload.Specular = 0.25;
-		#endif
+		Payload.SpecularColor = DielectricSpecularToF0(0.25);
 
 		#if NUM_MATERIAL_OUTPUTS_CLEARCOATBOTTOMNORMAL > 0
 			float3 IrisNormal = normalize( ClearCoatBottomNormal0(MaterialParameters) );
@@ -1222,23 +1202,17 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 		float PhaseG = 0;
 	#endif
 
-	#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
 		Payload.MeanFreePath = SSSRadius;
 		Payload.PhaseG = PhaseG;
-	#else
-		Payload.SetSubsurfaceRadius(SSSRadius);
-		Payload.SetSubsurfacePhaseFunction(PhaseG);
-	#endif
+		Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_EYE;
 	}
 	else
 #endif // MATERIAL_SHADINGMODEL_EYE
 
 #if MATERIAL_SHADINGMODEL_DEFAULT_LIT
-	if (Payload.ShadingModelID == SHADINGMODELID_DEFAULT_LIT)
+	if (ShadingModelID == SHADINGMODELID_DEFAULT_LIT)
 	{
-		#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
-		Payload.ShadingModelID = SHADINGMODELID_SUBSTRATE;
-		#endif
+		Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_BASIC;
 
 	#if PATH_TRACER_REFRACTION_ENABLED
 		// only allow refraction for default lit materials since we need space for the absorption amount
@@ -1255,7 +1229,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 				// glass
 				// we are using actual refraction, so disable transparency
 				Payload.Ior = Ior;
-				Payload.ShadingModelID = SHADINGMODELID_SOLID_GLASS;
+				Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_SOLID_GLASS;
 
 			#if HAVE_GetAbsorptionMediumMaterialOutput0
 				float3 Extinction = PathTracingGlassTransmittanceToExtinction(GetAbsorptionMediumMaterialOutput0(MaterialParameters));
@@ -1264,12 +1238,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 				float Extinction = 0;
 			#endif
 
-			#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
-				Payload.MeanFreePath = rcp(max(Extinction, 1e-5f));
-			#else
-				Payload.SetExtinction(Extinction);
-			#endif
-
+				Payload.MeanFreePath = rcp(Extinction);
 				Payload.SetGlassAlbedo(0.0);
 			}
 			Payload.BSDFOpacity = 1.0; // cancels out with the probability of selecting the lobe
@@ -1283,17 +1252,13 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	}
 
 	// adjust after everything else (because SSS profile case needs to decode the dual spec info from the unmodified roughness)
-#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
 	Payload.RoughnessData.x = AdjustMaterialRoughness(Payload.RoughnessData.x, PackedPayload.GetPathRoughness());
 	Payload.RoughnessData.y = AdjustMaterialRoughness(Payload.RoughnessData.y, PackedPayload.GetPathRoughness());
-#else
-	Payload.Roughness = AdjustMaterialRoughness(Payload.Roughness, PackedPayload.GetPathRoughness());
-#endif
 
 #endif // SUBSTRATE_ENABLED && !USE_LEGACY_CODEPATH_FOR_SUBSTRATE
 
 #if MATERIAL_TWOSIDED == 0
-	if (MaterialParameters.TwoSidedSign < 0)
+	if (HitKind() == HIT_KIND_TRIANGLE_BACK_FACE)
 	{
 		// when viewing the surface from "inside", don't include emission
 		Payload.Radiance = 0;
@@ -1334,10 +1299,9 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 			}
 
 			Payload.SetHoldout();
-			// zero-out the material contribution (including base-color and specular since UNLIT is used for volumetric lighting modes - see above)
-			Payload.ShadingModelID = SHADINGMODELID_UNLIT;
+			// zero-out the material contribution so it renders black
+			Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_LAMBERT;
 			Payload.Radiance = 0;
-			Payload.Anisotropy = 0;
 			Payload.SetBaseColor(0.0);
 		}
 	}
@@ -1371,13 +1335,40 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	}
 #endif
 
+    // Support for debug modes that require information only avaiable inside CHS
+    int DebugInfo = PackedPayload.GetFlags() & PATH_TRACING_PAYLOAD_INPUT_FLAG_DEBUG_INFO_MASK;
+    if (DebugInfo)
+    {
+        Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_LAMBERT;
+        Payload.SetBaseColor(0.0);
+        uint PayloadTriangleID = PrimitiveIndex();
+        uint PayloadInstanceID = InstanceID();
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+        uint PayloadClusterID = GetClusterID();
+#else
+        uint PayloadClusterID = 0;
+#endif
+        uint Bits = StrongIntegerHash(PayloadInstanceID);
+        if (DebugInfo == PATH_TRACING_PAYLOAD_INPUT_FLAG_DEBUG_CLUSTER_ID)
+        {
+            Bits += StrongIntegerHash(PayloadClusterID);
+        }
+        if (DebugInfo == PATH_TRACING_PAYLOAD_INPUT_FLAG_DEBUG_TRIANGLE_ID)
+        {
+            Bits += StrongIntegerHash(PayloadTriangleID);
+        }
+        Payload.Radiance = ((Bits >> int3(0, 10, 20)) & 1023) * (1.0f / 1023);
+    }
+
 	// Output depth for solid, masked 
-	// or when `output depth and velocity' is set and Opacity >= Opacity mask clip value to match the behavior of the rasterizer path. 
+	// or when `output depth and velocity' is set and Transparency is below the clip value to match the behavior of the rasterizer path. 
+	// If refraction is enabled, we always output depth (but still check against the transparency to support glass with partial coverage
 #if (MATERIALBLENDING_SOLID || MATERIALBLENDING_MASKED)
 	Payload.SetOutputDepth();
-#elif (TRANSLUCENT_WRITING_VELOCITY && \
+#elif ((TRANSLUCENT_WRITING_VELOCITY || PATH_TRACER_REFRACTION_ENABLED) && \
 	(MATERIALBLENDING_TRANSLUCENT || MATERIALBLENDING_ADDITIVE || MATERIALBLENDING_MODULATE || MATERIALBLENDING_ALPHACOMPOSITE || MATERIALBLENDING_ALPHAHOLDOUT))
-	if (GetMaterialOpacity(PixelMaterialInputs) >= GetMaterialOpacityMaskClipValue())
+	float TransparencyLimit = 1.0 - GetMaterialOpacityMaskClipValue();
+	if (any(Payload.TransparencyColor < TransparencyLimit))
 	{
 		Payload.SetOutputDepth();
 	}
@@ -1422,7 +1413,7 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 	// this is a newer codepath that is both more flexible and allows for more direct calculation compared to the other codepath
 	// TODO: implement such a method for all vertex factories
 	float3 GeoNormal = 0;
-	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(TranslatedWorldRayOrigin(), WorldRayDirection(), RayTCurrent(), PrimitiveIndex(), Attributes, HitKind(), SvPosition, GeoNormal);
+	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(TranslatedWorldRayOrigin(), WorldRayDirection(), RayTCurrent(), PrimitiveIndex(), GetClusterID(), Attributes, HitKind(), SvPosition, GeoNormal);
 #else
 	FVertexFactoryInterpolantsVSToPS Interpolants;
 	float3 GeoNormal = 0;
@@ -1433,7 +1424,7 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 
 	FPixelMaterialInputs PixelMaterialInputs;
 
-	const bool bIsFrontFace = HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
+	const bool bIsFrontFace = IsFrontFaceHit();
 
 	{
 		const float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
@@ -1552,6 +1543,11 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 						float F0 = DielectricSpecularToF0(SLW_SPECULAR(BSDF));
 						Ior = DielectricF0ToIor(F0);
 						RefractMix = 1;
+						break;
+					}
+					case SUBSTRATE_BSDF_TYPE_TOON:
+					{
+						// No refraction
 						break;
 					}
 				}

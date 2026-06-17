@@ -3,6 +3,7 @@
 #pragma once
 
 #include "IGameplayProvider.h"
+#include "Common/ProviderLock.h"
 #include "Containers/Map.h"
 #include "Containers/StringView.h"
 #include "Math/TransformVectorized.h"
@@ -18,6 +19,7 @@ struct FObjectId;
 namespace TraceServices
 {
 class IAnalysisSession;
+extern thread_local FProviderLock::FThreadLocalState GGameplayProviderLockState;
 }
 
 class FGameplayProvider : public IGameplayProvider
@@ -25,9 +27,41 @@ class FGameplayProvider : public IGameplayProvider
 public:
 	static FName ProviderName;
 
-	FGameplayProvider(TraceServices::IAnalysisSession& InSession);
+	explicit FGameplayProvider(TraceServices::IAnalysisSession& InSession);
 
-	/** IGameplayProvider interface */
+	//~ IProvider
+	virtual void BeginRead() const override
+	{
+		Lock.BeginRead(TraceServices::GGameplayProviderLockState);
+	}
+
+	virtual void EndRead() const override
+	{
+		Lock.EndRead(TraceServices::GGameplayProviderLockState);
+	}
+
+	virtual void ReadAccessCheck() const override
+	{
+		Lock.ReadAccessCheck(TraceServices::GGameplayProviderLockState);
+	}
+
+	//~ IEditableProvider
+	virtual void BeginEdit() const override
+	{
+		Lock.BeginWrite(TraceServices::GGameplayProviderLockState);
+	}
+
+	virtual void EndEdit() const override
+	{
+		Lock.EndWrite(TraceServices::GGameplayProviderLockState);
+	}
+
+	virtual void EditAccessCheck() const override
+	{
+		Lock.WriteAccessCheck(TraceServices::GGameplayProviderLockState);
+	}
+
+	//~ IGameplayProvider
 	virtual bool ReadObjectEventsTimeline(const RewindDebugger::FObjectId& InObjectId, TFunctionRef<void(const ObjectEventsTimeline&)> Callback) const override;
 	virtual bool ReadObjectEvent(const RewindDebugger::FObjectId& InObjectId, uint64 InMessageId, TFunctionRef<void(const FObjectEventMessage&)> Callback) const override;
 	virtual bool ReadObjectPropertiesTimeline(uint64 InObjectId, TFunctionRef<void(const ObjectPropertiesTimeline&)> Callback) const override;
@@ -39,7 +73,7 @@ public:
 	virtual void EnumerateSubobjects(const RewindDebugger::FObjectId& InObjectId, TFunctionRef<void(const RewindDebugger::FObjectId& SubObjectId)> Callback) const override;
 	virtual const FObjectPropertyValue* FindPropertyValueFromStorageIndex(uint64 InObjectId, int64 InStorageIndex) const override;
 	virtual const FClassInfo* FindClassInfo(uint64 InClassId) const override;
-	virtual const UClass* FindClass(uint64 InClassId, bool bSearchBlueprints = true) const override;
+	virtual const UStruct* FindType(uint64 InTypeId, bool bSearchBlueprints = true) const override;
 	virtual const FClassInfo* FindClassInfo(const TCHAR* InClassPath) const override;
 	virtual bool IsSubClassOf(uint64 InSubClassId, uint64 InParentClassId) const override;
 	virtual const FObjectInfo* FindObjectInfo(const uint64 InObjectId) const override;
@@ -122,6 +156,7 @@ public:
 	virtual TRange<double> GetObjectRecordingLifetime(const RewindDebugger::FObjectId& InObjectId) const override;
 
 private:
+	mutable TraceServices::FProviderLock Lock;
 	TraceServices::IAnalysisSession& Session;
 
 	/** All class info, grow only for stable indices */
@@ -213,15 +248,18 @@ private:
 	// map from object id to index in ObjectRecordingLifetimes, for lookup
 	TMap<RewindDebugger::FObjectId, uint64> ActiveObjectRecordingLifetimes;
 
+	/** MultiMap from parent object to sub objects, to avoid slow reverse lookups */
+	TMultiMap<RewindDebugger::FObjectId, RewindDebugger::FObjectId> ObjectHierarchy;
+
+	/** The target type specified in the current analysis session */
+	TOptional<EBuildTargetType> TargetType;
+
 	/** Whether we have any data */
 	bool bHasAnyData = false;
 
-	/** Whether we have any data */
+	/** The elapsed world time */
 	double RecordingDuration = 0.0;
 
 	/** Whether we have any object properties */
 	bool bHasObjectProperties = false;
-
-	/** MultiMap from parent object to sub objects, to avoid slow reverse lookups */
-	TMultiMap<RewindDebugger::FObjectId, RewindDebugger::FObjectId> ObjectHierarchy;
 };

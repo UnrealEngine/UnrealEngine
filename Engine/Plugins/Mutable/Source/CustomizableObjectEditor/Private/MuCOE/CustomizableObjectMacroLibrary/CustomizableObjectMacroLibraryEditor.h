@@ -17,7 +17,7 @@ public:
 	void InitEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UObject* ObjectToEdit);
 
 	/** Destructor */
-	virtual ~FCustomizableObjectMacroLibraryEditor() {};
+	virtual ~FCustomizableObjectMacroLibraryEditor() = default;
 
 	/** IToolkit interface */
 	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;

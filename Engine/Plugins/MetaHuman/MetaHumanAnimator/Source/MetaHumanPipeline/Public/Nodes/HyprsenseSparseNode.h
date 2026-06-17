@@ -15,7 +15,10 @@ namespace UE::MetaHuman::Pipeline
 		UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
 		UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
 		
+		UE_DEPRECATED(5.8, "SetTrackers with GPU interface is deprecated. Use SetTrackers with RunSync interface instead.")
 		UE_API bool SetTrackers(const TSharedPtr<UE::NNE::IModelInstanceGPU>& InFaceTracker, const TSharedPtr<UE::NNE::IModelInstanceGPU>& InFaceDetector);
+
+		UE_API bool SetTrackers(const TSharedPtr<UE::NNE::IModelInstanceRunSync>& InFaceTracker, const TSharedPtr<UE::NNE::IModelInstanceRunSync>& InFaceDetector);
 	};
 
 
@@ -25,7 +28,7 @@ namespace UE::MetaHuman::Pipeline
 	class FHyprsenseSparseManagedNode : public FHyprsenseSparseNode
 	{
 	public:
-		UE_API FHyprsenseSparseManagedNode(const FString& InName);
+		UE_API FHyprsenseSparseManagedNode(const FString& InName, const FString& InNNEBackend = "");
 
 	};
 }

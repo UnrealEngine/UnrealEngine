@@ -35,10 +35,12 @@
 #include "Rigs/FKControlRig.h"
 #include "UObject/UObjectAnnotation.h"
 #include "Rigs/RigHierarchy.h"
+#include "Transform/DependencyBuilder.h"
 #include "Transform/TransformConstraint.h"
 #include "Transform/TransformableHandle.h"
 #include "Transform/TransformableHandleUtils.h"
 #include "Constraints/ControlRigTransformableHandle.h"
+
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -59,7 +61,7 @@ UControlRig* GetControlRig(UMovieSceneControlRigParameterTrack* Track, UObject* 
 {
 	UWorld* GameWorld = (BoundObject && BoundObject->GetWorld() && BoundObject->GetWorld()->IsGameWorld()) ? BoundObject->GetWorld() : nullptr;
 
-	UControlRig* ControlRig = GameWorld ? Track->GetGameWorldControlRig(GameWorld) : Track->GetControlRig();
+	UControlRig* ControlRig = GameWorld ? Track->GetGameWorldControlRig(GameWorld, BoundObject) : Track->GetControlRig();
 	if (!ControlRig)
 	{
 		return nullptr;
@@ -790,35 +792,40 @@ void FPreAnimatedControlRigTraits::RestorePreAnimatedValue(const FObjectKey& InO
 {
 	if (UControlRig* ControlRig = Cast<UControlRig>(InObject.ResolveObjectPtr()))
 	{
-		ControlRig->Evaluate_AnyThread();
-
-		//unbind instances and reset animbp
-		FControlRigBindingHelper::UnBindFromSequencerInstance(ControlRig);
-
-		//do a tick and restore skel mesh
-		if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject()))
+		// When the anim mixer is the pose producer it owns the anim instance and skel-mesh restore,
+		// so skip the evaluate / sequencer-instance unbind / skel-mesh tick path.
+		if (!State.bAnimMixerPoseProducer)
 		{
-			// If the skel mesh comp owner has been removed from the world, no need to restore anything
-			if (SkeletalMeshComponent->IsRegistered())
-			{
-				// Restore pose after unbinding to force the restored pose
-				SkeletalMeshComponent->SetUpdateAnimationInEditor(true);
-				SkeletalMeshComponent->SetUpdateClothInEditor(true);
-				if (!SkeletalMeshComponent->IsPostEvaluatingAnimation())
-				{
-					SkeletalMeshComponent->TickAnimation(0.f, false);
-					SkeletalMeshComponent->RefreshBoneTransforms();
-					SkeletalMeshComponent->RefreshFollowerComponents();
-					SkeletalMeshComponent->UpdateComponentToWorld();
-					SkeletalMeshComponent->FinalizeBoneTransform();
-					SkeletalMeshComponent->MarkRenderTransformDirty();
-					SkeletalMeshComponent->MarkRenderDynamicDataDirty();
-				}
-				State.SkeletalMeshRestoreState.RestoreState();
+			ControlRig->Evaluate_AnyThread();
 
-				if (SkeletalMeshComponent->GetAnimationMode() != State.AnimationMode)
+			//unbind instances and reset animbp
+			FControlRigBindingHelper::UnBindFromSequencerInstance(ControlRig);
+
+			//do a tick and restore skel mesh
+			if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject()))
+			{
+				// If the skel mesh comp owner has been removed from the world, no need to restore anything
+				if (SkeletalMeshComponent->IsRegistered())
 				{
-					SkeletalMeshComponent->SetAnimationMode(State.AnimationMode);
+					// Restore pose after unbinding to force the restored pose
+					SkeletalMeshComponent->SetUpdateAnimationInEditor(true);
+					SkeletalMeshComponent->SetUpdateClothInEditor(true);
+					if (!SkeletalMeshComponent->IsPostEvaluatingAnimation())
+					{
+						SkeletalMeshComponent->TickAnimation(0.f, false);
+						SkeletalMeshComponent->RefreshBoneTransforms();
+						SkeletalMeshComponent->RefreshFollowerComponents();
+						SkeletalMeshComponent->UpdateComponentToWorld();
+						SkeletalMeshComponent->FinalizeBoneTransform();
+						SkeletalMeshComponent->MarkRenderTransformDirty();
+						SkeletalMeshComponent->MarkRenderDynamicDataDirty();
+					}
+					State.SkeletalMeshRestoreState.RestoreState();
+
+					if (SkeletalMeshComponent->GetAnimationMode() != State.AnimationMode)
+					{
+						SkeletalMeshComponent->SetAnimationMode(State.AnimationMode);
+					}
 				}
 			}
 		}
@@ -1080,8 +1087,6 @@ struct FOverlappingControlRigParameterHandler
 
 };
 
-
-
 struct FEvaluateBaseControlRigs
 {
 	FInstanceRegistry* InstanceRegistry;
@@ -1095,7 +1100,6 @@ struct FEvaluateBaseControlRigs
 		FRootInstanceHandle RootInstanceHandle,
 		const FMovieSceneSequenceID* OptSequenceID,
 		FFrameTime EvalTime,
-		float EvalTimeSeconds,
 		const double* OptWeightAndEasing,
 		const FControlRigSourceData& ControlRigSource,
 		FBaseControlRigEvalData& InOutBaseEvalData) const
@@ -1111,6 +1115,9 @@ struct FEvaluateBaseControlRigs
 		InOutBaseEvalData.bWasDoNotKey = InOutBaseEvalData.Section->GetDoNotKey();
 		InOutBaseEvalData.Section->SetDoNotKey(false);
 
+		InOutBaseEvalData.WarpedTime = InOutBaseEvalData.Section->RemapTime(EvalTime);
+		const FFrameRate TickResolution = InOutBaseEvalData.Section->GetTypedOuter<UMovieScene>()->GetTickResolution();
+		float EvalTimeSeconds = TickResolution.AsSeconds(InOutBaseEvalData.WarpedTime);
 		UObject* BoundObject = ControlRig->GetObjectBinding()->GetBoundObject();
 		if (!BoundObject)
 		{
@@ -1121,15 +1128,34 @@ struct FEvaluateBaseControlRigs
 		{
 			if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(BoundObject))
 			{
-				if (UControlRigLayerInstance* AnimInstance = Cast<UControlRigLayerInstance>(SkeletalMeshComponent->GetAnimInstance()))
+				UControlRigLayerInstance* AnimInstance = Cast<UControlRigLayerInstance>(SkeletalMeshComponent->GetAnimInstance());
+				if (!AnimInstance && !InOutBaseEvalData.bAnimMixerPoseProducer)
 				{
-					const float Weight = static_cast<float>(OptWeightAndEasing ? *OptWeightAndEasing : 1.0);
+					// The ControlRigLayerInstance may have been destroyed by pre-animated state
+					// restoration during PostInstantiation (e.g. when skeletal animation entities
+					// are unlinked after a BakeToControlRig operation). Re-bind to recreate it.
+					FControlRigBindingHelper::BindToSequencerInstance(ControlRig);
+					AnimInstance = Cast<UControlRigLayerInstance>(SkeletalMeshComponent->GetAnimInstance());
+				}
+				if (AnimInstance)
+				{
+					float Weight = InOutBaseEvalData.Section->EvaluateEasing(InOutBaseEvalData.WarpedTime);
+					if (EnumHasAllFlags(InOutBaseEvalData.Section->TransformMask.GetChannels(), EMovieSceneTransformChannel::Weight))
+					{
+						float ManualWeight = 1.f;
+						InOutBaseEvalData.Section->Weight.Evaluate(InOutBaseEvalData.WarpedTime, ManualWeight);
+						Weight *= ManualWeight;
+					}
 
 					FControlRigIOSettings InputSettings;
 					InputSettings.bUpdateCurves = true;
 					InputSettings.bUpdatePose = true;
 
-					AnimInstance->UpdateControlRigTrack(ControlRig->GetUniqueID(), Weight, InputSettings, true);
+					// Only update for Absolute sections - additive sections handle weight through control value blending
+					if (InOutBaseEvalData.Section->GetBlendType() == EMovieSceneBlendType::Absolute)
+					{
+						AnimInstance->UpdateControlRigTrack(ControlRig->GetUniqueID(), Weight, InputSettings, true);
+					}
 				}
 			}
 
@@ -1142,7 +1168,7 @@ struct FEvaluateBaseControlRigs
 		// (24399 instead of 24400) and leads to spaces and constraints switching parents/state after the control changes
 		// its transform. (float/double channels will interpolate to a value pretty close to the one at 24400 as its based
 		// on that 0.999928 subframe value.
-		const FFrameTime RoundTime = EvalTime.RoundToFrame();
+		const FFrameTime RoundTime = InOutBaseEvalData.WarpedTime.RoundToFrame();
 
 		TSharedRef<FSharedPlaybackState> SharedPlaybackState = InstanceRegistry->GetInstance(RootInstanceHandle).GetSharedPlaybackState();
 
@@ -1184,7 +1210,8 @@ struct FEvaluateBaseControlRigs
 					if (UTransformableComponentHandle* ParentHandle = Cast<UTransformableComponentHandle>(TransformConstraint->ParentTRSHandle))
 					{
 						constexpr bool bRecursive = true;
-						TransformableHandleUtils::MarkComponentForEvaluation(Cast<USkeletalMeshComponent>(ParentHandle->GetTarget()), bRecursive);
+						USceneComponent* ParentComponent = TransformableHandleUtils::GetTarget<USceneComponent>(TransformConstraint->ParentTRSHandle);
+						TransformableHandleUtils::MarkComponentForEvaluation(ParentComponent, bRecursive);
 					}
 				}
 			}
@@ -1239,6 +1266,7 @@ struct FEvaluateBaseControlRigs
 
 		// this is the default's section rig. when bIsGameWorld is false, InControlRigInstance should be equal to SectionRig
 		const UControlRig* SectionRig = InBaseEvalData.Section->GetControlRig();
+		const bool bIsRigInstanceSectionRig = InControlRigInstance == SectionRig;
 
 		const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(BoundObjectWorld);
 		const TArray< TWeakObjectPtr<UTickableConstraint>> Constraints = Controller.GetAllConstraints();
@@ -1254,15 +1282,17 @@ struct FEvaluateBaseControlRigs
 					// switch from section's rig to the game instance
 					if (ParentControlHandle->ControlRig == SectionRig)
 					{
+						FConstraintDependencyScope Scope(TransformConstraint);
 						ParentControlHandle->ResolveBoundObjects(InSequenceID, InSharedPlaybackState, InControlRigInstance);
 						TransformConstraint->EnsurePrimaryDependency(BoundObjectWorld);
 					}
 				}
 				else
 				{
-					// switch from the game instance to the section's rig
-					if (WasAGameInstance(ParentControlHandle->ControlRig.Get()))
+					// resolve to the incoming rig instance if it's the default rig for the section or if the previous one was a game instance
+					if (WasAGameInstance(ParentControlHandle->ControlRig.Get()) || bIsRigInstanceSectionRig)
 					{
+						FConstraintDependencyScope Scope(TransformConstraint);
 						ParentControlHandle->ResolveBoundObjects(InSequenceID, InSharedPlaybackState, InControlRigInstance);
 						TransformConstraint->EnsurePrimaryDependency(BoundObjectWorld);
 					}
@@ -1273,18 +1303,26 @@ struct FEvaluateBaseControlRigs
 };
 
 
-/** This should logically be in its own system, but that is unlikely to be of use anywhere else ,
-, currently not called since we do space eval in the base*/
 struct FEvaluateControlRigSpaceChannels
 {
-	static void ForEachEntity(FFrameTime EvalTime, const FMovieSceneControlRigSpaceChannel* Channel, FMovieSceneControlRigSpaceBaseKey& OutValue)
+	static void ForEachEntity(const FMovieSceneControlRigSpaceChannel* Channel,
+		const FControlRigSourceData& ControlRigSource, FFrameTime EvalTime, FMovieSceneControlRigSpaceBaseKey& OutValue)
 	{
+		UMovieSceneControlRigParameterSection* Section = ControlRigSource.Section.Get();
+		if (!Section)
+		{
+			return;
+		}
+
+		// Apply the section's time remapping (play rate), matching what FEvaluateBaseControlRigs does.
+		const FFrameTime WarpedTime = Section->RemapTime(EvalTime);
+
 		// when playing animation, instead of scrubbing/stepping thru frames, InTime might have a subframe of 0.999928
 		// leading to a decimal value of 24399.999928 (for example). This results in evaluating one frame less than expected
 		// (24399 instead of 24400) and leads to spaces and constraints switching parents/state after the control changes
 		// its transform. (float/double channels will interpolate to a value pretty close to the one at 24400 as its based
 		// on that 0.999928 subframe value.
-		Channel->Evaluate(EvalTime.RoundToFrame(), OutValue);
+		Channel->Evaluate(WarpedTime.RoundToFrame(), OutValue);
 	}
 };
 
@@ -1296,8 +1334,7 @@ struct FGatherControlRigParameterValues
 	FControlRigComponentTypes* ControlRigComponents = FControlRigComponentTypes::Get();
 	FMovieSceneTracksComponentTypes* TracksComponents = FMovieSceneTracksComponentTypes::Get();
 
-	void ForEachAllocation(FEntityAllocationIteratorItem Item, const FAccumulatedControlEntryIndex* EntryIndices,
-		const FName* ParameterNames,
+	void ForEachAllocation(FEntityAllocationIteratorItem Item, const FAccumulatedControlEntryIndex* EntryIndices, const FName* ParameterNames, 
 		const FMovieSceneControlRigSpaceBaseKey* OptSpaceResults, const bool* OptBoolResults, const uint8* OptByteResults, const int64* OptIntegerResults,
 		const double* OptDoubleResults0, const double* OptDoubleResults1, const double* OptDoubleResults2,
 		const double* OptDoubleResults3, const double* OptDoubleResults4, const double* OptDoubleResults5,
@@ -1574,7 +1611,6 @@ void UMovieSceneControlRigParameterEvaluatorSystem::OnUnlink()
 		GroupingSystem->RemoveGrouping(ParameterGroupingKey);
 	}
 	ParameterGroupingKey = FEntityGroupingPolicyKey();
-
 }
 
 void UMovieSceneControlRigParameterEvaluatorSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents)
@@ -1679,13 +1715,15 @@ void UMovieSceneControlRigParameterEvaluatorSystem::OnInstantiation()
 		.Write(ControlRigComponents->BaseControlRigEvalData)
 		.PassthroughFilter(FEntityComponentFilter().All({ BuiltInComponents->Tags.RestoreState }))
 		.PassthroughFilter(FEntityComponentFilter().All({ BuiltInComponents->WeightAndEasingResult }))
+		.PassthroughFilter(FEntityComponentFilter().All({ TracksComponents->Tags.AnimMixerPoseProducer}))
 		.FilterNone({ BuiltInComponents->Tags.NeedsUnlink })
 		.Iterate_PerEntity(&Linker->EntityManager, [this, &EncounteredRigs](FMovieSceneEntityID EntityID, const FGuid& ObjectBindingID, FRootInstanceHandle RootInstanceHandle, const FMovieSceneSequenceID* OptSequenceID,
-				const FControlRigSourceData& ControlRigSource, FBaseControlRigEvalData& OutBaseData, bool bWantsRestoreState, bool bHasWeight)
+				const FControlRigSourceData& ControlRigSource, FBaseControlRigEvalData& OutBaseData, bool bWantsRestoreState, bool bHasWeight, bool bAnimMixerPoseProducer)
 			{
 
 				OutBaseData.bIsActive = false;
 				OutBaseData.bHasWeight = bHasWeight;
+				OutBaseData.bAnimMixerPoseProducer = bAnimMixerPoseProducer;
 				OutBaseData.WeakControlRig = nullptr;
 
 				FMovieSceneSequenceID SequenceID = OptSequenceID ? *OptSequenceID : MovieSceneSequenceID::Root;
@@ -1702,6 +1740,7 @@ void UMovieSceneControlRigParameterEvaluatorSystem::OnInstantiation()
 							RootInstanceHandle,
 							bWantsRestoreState,
 							bHasWeight,
+							bAnimMixerPoseProducer,
 							ControlRigSource,
 							OutBaseData,
 							EncounteredRigs);
@@ -1714,6 +1753,11 @@ void UMovieSceneControlRigParameterEvaluatorSystem::OnInstantiation()
 
 	// Compact the accululation buffers if necessary
 	AccumulatedValues.Compact();
+
+	// --------------------------------------------------------------------------------------------------------
+	// Check for parameter entities whose sections were reconstructed during rig binding
+	// (e.g., procedural rigs adding controls). Repair stale channels if possible or mark stale entities for reimport.
+	RepairOrInvalidateStaleParameterEntities();
 
 	// --------------------------------------------------------------------------------------------------------
 	// Process overlapping control rig parameter entities that animate the same parameter based on the group ID
@@ -1815,6 +1859,225 @@ void UMovieSceneControlRigParameterEvaluatorSystem::OnInstantiation()
 }
 
 
+void UMovieSceneControlRigParameterEvaluatorSystem::RepairOrInvalidateStaleParameterEntities()
+{
+	using namespace UE::MovieScene;
+
+	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
+	FControlRigComponentTypes* ControlRigComponents = FControlRigComponentTypes::Get();
+
+	// Collect entities that need to be unlinked (can't add/remove components during iteration)
+	TArray<FMovieSceneEntityID> EntitiesToUnlink;
+
+	// Iterate all control rig parameter entities and check if their section has been
+	// reconstructed since they were imported. This can happen when procedural rigs
+	// add controls during binding (in InitializeBaseRigComponent), which causes
+	// RecreateWithThisControlRig to be called, potentially invalidating channel pointers.
+	// We repair stale entities by updating their channel pointers directly.
+	FEntityTaskBuilder()
+	.ReadEntityIDs()
+	.Write(ControlRigComponents->ControlRigSource)
+	.WriteOptional(ControlRigComponents->SpaceChannel)
+	.WriteOptional(BuiltInComponents->BoolChannel)
+	.WriteOptional(BuiltInComponents->ByteChannel)
+	.WriteOptional(BuiltInComponents->IntegerChannel)
+	.WriteOptional(BuiltInComponents->FloatChannel[0])
+	.WriteOptional(BuiltInComponents->FloatChannel[1])
+	.WriteOptional(BuiltInComponents->FloatChannel[2])
+	.WriteOptional(BuiltInComponents->FloatChannel[3])
+	.WriteOptional(BuiltInComponents->FloatChannel[4])
+	.WriteOptional(BuiltInComponents->FloatChannel[5])
+	.WriteOptional(BuiltInComponents->FloatChannel[6])
+	.WriteOptional(BuiltInComponents->FloatChannel[7])
+	.WriteOptional(BuiltInComponents->FloatChannel[8])
+	.FilterAll({ ControlRigComponents->Tags.ControlRigParameter })
+	.FilterNone({ BuiltInComponents->Tags.NeedsUnlink, BuiltInComponents->BlendChannelOutput })
+	.Iterate_PerEntity(&Linker->EntityManager,
+		[&EntitiesToUnlink](
+			FMovieSceneEntityID EntityID,
+			FControlRigSourceData& ControlRigSource,
+			const FMovieSceneControlRigSpaceChannel** SpaceChannel,
+			FSourceBoolChannel* BoolChannel,
+			FSourceByteChannel* ByteChannel,
+			FSourceIntegerChannel* IntegerChannel,
+			FSourceFloatChannel* FloatChannel0,
+			FSourceFloatChannel* FloatChannel1,
+			FSourceFloatChannel* FloatChannel2,
+			FSourceFloatChannel* FloatChannel3,
+			FSourceFloatChannel* FloatChannel4,
+			FSourceFloatChannel* FloatChannel5,
+			FSourceFloatChannel* FloatChannel6,
+			FSourceFloatChannel* FloatChannel7,
+			FSourceFloatChannel* FloatChannel8)
+		{
+			UMovieSceneControlRigParameterSection* Section = ControlRigSource.Section.Get();
+			if (!Section)
+			{
+				return;
+			}
+
+			uint32 CurrentHash = Section->GetLastControlsHash();
+			if (CurrentHash == ControlRigSource.ImportedControlsHash)
+			{
+				// Not stale, nothing to do
+				return;
+			}
+
+			// Section was reconstructed since this entity was imported - repair channel pointers
+			int32 EntityIndex = 0;
+			EControlRigEntityType EntityType;
+			DecodeControlRigEntityID(ControlRigSource.ImportedEntityID, EntityIndex, EntityType);
+
+			bool bFoundChannel = false;
+
+			switch (EntityType)
+			{
+			case EControlRigEntityType::Space:
+			{
+				TArray<FSpaceControlNameAndChannel>& SpaceChannels = Section->GetSpaceChannels();
+				if (SpaceChannel && EntityIndex < SpaceChannels.Num())
+				{
+					*SpaceChannel = &SpaceChannels[EntityIndex].SpaceCurve;
+					ControlRigSource.ImportedControlsHash = CurrentHash;
+					bFoundChannel = true;
+				}
+				break;
+			}
+			case EControlRigEntityType::BoolParameter:
+			{
+				TArray<FBoolParameterNameAndCurve>& BoolParams = Section->GetBoolParameterNamesAndCurves();
+				if (BoolChannel && EntityIndex < BoolParams.Num())
+				{
+					BoolChannel->Source = &BoolParams[EntityIndex].ParameterCurve;
+					ControlRigSource.ImportedControlsHash = CurrentHash;
+					bFoundChannel = true;
+				}
+				break;
+			}
+			case EControlRigEntityType::EnumParameter:
+			{
+				TArray<FEnumParameterNameAndCurve>& EnumParams = Section->GetEnumParameterNamesAndCurves();
+				if (ByteChannel && EntityIndex < EnumParams.Num())
+				{
+					ByteChannel->Source = &EnumParams[EntityIndex].ParameterCurve;
+					ControlRigSource.ImportedControlsHash = CurrentHash;
+					bFoundChannel = true;
+				}
+				break;
+			}
+			case EControlRigEntityType::IntegerParameter:
+			{
+				TArray<FIntegerParameterNameAndCurve>& IntParams = Section->GetIntegerParameterNamesAndCurves();
+				if (IntegerChannel && EntityIndex < IntParams.Num())
+				{
+					IntegerChannel->Source = &IntParams[EntityIndex].ParameterCurve;
+					ControlRigSource.ImportedControlsHash = CurrentHash;
+					bFoundChannel = true;
+				}
+				break;
+			}
+			case EControlRigEntityType::ScalarParameter:
+			{
+				TArray<FScalarParameterNameAndCurve>& ScalarParams = Section->GetScalarParameterNamesAndCurves();
+				if (FloatChannel0 && EntityIndex < ScalarParams.Num())
+				{
+					FloatChannel0->Source = &ScalarParams[EntityIndex].ParameterCurve;
+					ControlRigSource.ImportedControlsHash = CurrentHash;
+					bFoundChannel = true;
+				}
+				break;
+			}
+			case EControlRigEntityType::VectorParameter:
+			{
+				// Vector entities can be Vector2D or Vector3 based on index
+				TArray<FVector2DParameterNameAndCurves>& Vector2DParams = Section->GetVector2DParameterNamesAndCurves();
+				if (EntityIndex < Vector2DParams.Num())
+				{
+					FVector2DParameterNameAndCurves& Vec2D = Vector2DParams[EntityIndex];
+					// Update whichever float channels exist on the entity.
+					// Channels are conditionally added based on HasAnyData() at import time,
+					// so a valid Vector2D entity may have only FloatChannel0 or FloatChannel1.
+					if (FloatChannel0)
+					{
+						FloatChannel0->Source = &Vec2D.XCurve;
+					}
+					if (FloatChannel1)
+					{
+						FloatChannel1->Source = &Vec2D.YCurve;
+					}
+					if (FloatChannel0 || FloatChannel1)
+					{
+						ControlRigSource.ImportedControlsHash = CurrentHash;
+						bFoundChannel = true;
+					}
+				}
+				else
+				{
+					int32 VectorIndex = EntityIndex - Vector2DParams.Num();
+					TArray<FVectorParameterNameAndCurves>& VectorParams = Section->GetVectorParameterNamesAndCurves();
+					if (VectorIndex >= 0 && VectorIndex < VectorParams.Num())
+					{
+						if (FloatChannel0 && FloatChannel1 && FloatChannel2)
+						{
+							FVectorParameterNameAndCurves& Vec = VectorParams[VectorIndex];
+							FloatChannel0->Source = &Vec.XCurve;
+							FloatChannel1->Source = &Vec.YCurve;
+							FloatChannel2->Source = &Vec.ZCurve;
+							ControlRigSource.ImportedControlsHash = CurrentHash;
+							bFoundChannel = true;
+						}
+					}
+				}
+				break;
+			}
+			case EControlRigEntityType::TransformParameter:
+			{
+				TArray<FTransformParameterNameAndCurves>& TransformParams = Section->GetTransformParameterNamesAndCurves();
+				if (EntityIndex < TransformParams.Num())
+				{
+					if (FloatChannel0 && FloatChannel1 && FloatChannel2 &&
+						FloatChannel3 && FloatChannel4 && FloatChannel5 &&
+						FloatChannel6 && FloatChannel7 && FloatChannel8)
+					{
+						FTransformParameterNameAndCurves& Transform = TransformParams[EntityIndex];
+						FloatChannel0->Source = &Transform.Translation[0];
+						FloatChannel1->Source = &Transform.Translation[1];
+						FloatChannel2->Source = &Transform.Translation[2];
+						FloatChannel3->Source = &Transform.Rotation[0];
+						FloatChannel4->Source = &Transform.Rotation[1];
+						FloatChannel5->Source = &Transform.Rotation[2];
+						FloatChannel6->Source = &Transform.Scale[0];
+						FloatChannel7->Source = &Transform.Scale[1];
+						FloatChannel8->Source = &Transform.Scale[2];
+						ControlRigSource.ImportedControlsHash = CurrentHash;
+						bFoundChannel = true;
+					}
+				}
+				break;
+			}
+			default:
+				break;
+			}
+
+			if (!bFoundChannel)
+			{
+				// Channel no longer exists - collect for unlinking outside iteration
+				EntitiesToUnlink.Add(EntityID);
+			}
+		}
+	);
+
+	// Mark entities whose channels no longer exist for unlink
+	for (FMovieSceneEntityID EntityID : EntitiesToUnlink)
+	{
+		if (Linker->EntityManager.HasComponent(EntityID, BuiltInComponents->Tags.NeedsLink))
+		{
+			Linker->EntityManager.RemoveComponent(EntityID, BuiltInComponents->Tags.NeedsLink);
+		}
+		Linker->EntityManager.AddComponent(EntityID, BuiltInComponents->Tags.NeedsUnlink);
+	}
+}
+
 void UMovieSceneControlRigParameterEvaluatorSystem::OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler)
 {
 	using namespace UE::MovieScene;
@@ -1828,17 +2091,19 @@ void UMovieSceneControlRigParameterEvaluatorSystem::OnSchedulePersistentTasks(UE
 	.Read(BuiltInComponents->RootInstanceHandle)
 	.ReadOptional(BuiltInComponents->SequenceID)
 	.Read(BuiltInComponents->EvalTime)
-	.Read(BuiltInComponents->EvalSeconds)
 	.ReadOptional(BuiltInComponents->WeightAndEasingResult)
 	.Read(ControlRigComponents->ControlRigSource)
 	.Write(ControlRigComponents->BaseControlRigEvalData)
 	.SetDesiredThread(Linker->EntityManager.GetGatherThread())
 	.Schedule_PerEntity<FEvaluateBaseControlRigs>(&Linker->EntityManager, TaskScheduler, Linker->GetInstanceRegistry());
 
-	// Evaluate space channels
+	// Evaluate space channels. Space entities have SpaceChannel, ControlRigSource, and EvalTime
+	// (EvalTime is added via mutual inclusion with SpaceChannel, see MovieSceneControlRigComponentTypes.cpp).
+	// We read ControlRigSource to apply the section's time remapping (play rate) inside the task.
 	FTaskID EvalSpaces = FEntityTaskBuilder()
-	.Read(BuiltInComponents->EvalTime)
 	.Read(ControlRigComponents->SpaceChannel)
+	.Read(ControlRigComponents->ControlRigSource)
+	.Read(BuiltInComponents->EvalTime)
 	.Write(ControlRigComponents->SpaceResult)
 	.Fork_PerEntity<FEvaluateControlRigSpaceChannels>(&Linker->EntityManager, TaskScheduler);
 
@@ -1889,6 +2154,7 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 	UE::MovieScene::FRootInstanceHandle RootInstanceHandle,
 	bool bWantsRestoreState,
 	bool bHasWeight,
+	bool bAnimMixerPoseProducer,
 	UE::MovieScene::FControlRigSourceData ControlRigSource,
 	UE::MovieScene::FBaseControlRigEvalData& OutBaseData,
 	TMap<UControlRig*, UE::MovieScene::FBaseControlRigEvalData*>& OutBaseComponentTracker)
@@ -1908,7 +2174,7 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 	{
 		if (GameWorld)
 		{
-			ControlRig = Track->GetGameWorldControlRig(GameWorld);
+			ControlRig = Track->GetGameWorldControlRig(GameWorld, BoundObject);
 		}
 		else
 		{
@@ -1921,7 +2187,8 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 		return;
 	}
 
-	// Begin tracking this entity for the base pre-animated state that keeps the rig bound to our target object
+	// Begin tracking this entity for the base pre-animated state that keeps the rig bound to our target object.
+	// The anim-mixer case is differentiated inside RestorePreAnimatedValue via FPreAnimatedControlRigState::bAnimMixerPoseProducer.
 	this->ControlRigStorage->BeginTrackingEntity(
 		EntityID,
 		bWantsRestoreState,
@@ -1952,13 +2219,10 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 		TArray<FName> NewSelectedControls = ControlRig->CurrentControlSelection();
 		if (SelectedControls != NewSelectedControls)
 		{
-			if (ControlRig)
+			ControlRig->ClearControlSelection();
+			for (const FName& Name : SelectedControls)
 			{
-				ControlRig->ClearControlSelection();
-				for (const FName& Name : SelectedControls)
-				{
-					ControlRig->SelectControl(Name, true);
-				}
+				ControlRig->SelectControl(Name, true);
 			}
 		}
 	}
@@ -1975,8 +2239,16 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 
 	OutBaseData.WeakControlRig = ControlRig;
 
-	// Cache pre-animated value now that the control rig is bound to the correct object
-	this->ControlRigStorage->CachePreAnimatedValue(ControlRig);
+	// Cache pre-animated value now that the control rig is bound to the correct object.
+	// Stamp bAnimMixerPoseProducer onto the state so the restore path can branch the same way the init path did.
+	this->ControlRigStorage->CachePreAnimatedValue(
+		FCachePreAnimatedValueParams(), ControlRig,
+		[bAnimMixerPoseProducer](const FObjectKey& InObject)
+		{
+			FPreAnimatedControlRigState State = FPreAnimatedControlRigTraits::CachePreAnimatedValue(InObject);
+			State.bAnimMixerPoseProducer = bAnimMixerPoseProducer;
+			return State;
+		});
 
 	FBaseControlRigEvalData** ExistingData = OutBaseComponentTracker.Find(ControlRig);
 	if (ExistingData)
@@ -2002,24 +2274,34 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 		OutBaseData.bIsActive = true;
 		OutBaseComponentTracker.Add(ControlRig, &OutBaseData);
 	}
+	
 
-#if WITH_EDITOR
+#if WITH_EDITOR	
+	// The anim mixer handles binding to the skeletal mesh component
 	TWeakObjectPtr<UAnimInstance> PreviousAnimInstanceWeakPtr = nullptr;
-			
-	if (ControlRig->GetObjectBinding())
+	if (!bAnimMixerPoseProducer)
 	{
-		if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject()))
+		if (ControlRig->GetObjectBinding())
 		{
-			PreviousAnimInstanceWeakPtr = SkeletalMeshComponent->GetAnimInstance();
+			if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject()))
+			{
+				PreviousAnimInstanceWeakPtr = SkeletalMeshComponent->GetAnimInstance();
+			}
 		}
 	}
 #endif
 
-	bool bWasCreated = FControlRigBindingHelper::BindToSequencerInstance(ControlRig);
+	// We bind to sequencer instance if we're not an anim mixer pose producer or if our bound object is not a skm component.
+	bool bWasCreated = false;
+	if (!bAnimMixerPoseProducer || (ControlRig->GetObjectBinding() && Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject()) == nullptr))
+	{
+		bWasCreated = FControlRigBindingHelper::BindToSequencerInstance(ControlRig);
+	}
+	
 	this->AccumulatedValues.InitializeRig(Track, ControlRig);
 
 #if WITH_EDITOR
-	if (GEditor && bWasCreated)
+	if (!bAnimMixerPoseProducer && GEditor && bWasCreated)
 	{
 		if (ControlRig->GetObjectBinding())
 		{
@@ -2036,12 +2318,12 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 					}
 				});
 								
+
 				PreCompileHandles.Add(PreCompileHandle);
 			}
 		}
 	}
 #endif
-	
 }
 
 #if WITH_EDITOR
@@ -2056,4 +2338,5 @@ UMovieSceneControlRigParameterEvaluatorSystem::~UMovieSceneControlRigParameterEv
 	}
 }
 #endif
+
 

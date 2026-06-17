@@ -31,9 +31,7 @@ public:
 		PackageManager = MoveTemp(ExistingManager);
 	}
 
-	~TCookedEditorTargetPlatformSettings()
-	{
-	}
+	~TCookedEditorTargetPlatformSettings() = default;
 
 	virtual void GetReflectionCaptureFormats(TArray<FName>& OutFormats) const override
 	{
@@ -68,9 +66,7 @@ public:
 		PackageManager = MoveTemp(ExistingManager);
 	}
 
-	~TCookedCookerTargetPlatformSettings()
-	{
-	}
+	~TCookedCookerTargetPlatformSettings() = default;
 	
 	//////////////////////////////////////////////////////////////////
 	// Disabling stuff since it's just a cooker

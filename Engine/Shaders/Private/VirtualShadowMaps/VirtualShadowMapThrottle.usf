@@ -41,7 +41,7 @@ void ProcessPrevFramePerfDataCS(uint DispatchThreadId : SV_DispatchThreadID)
 		FVirtualShadowMapHandle PrevVSMHandle = FVirtualShadowMapHandle::MakeFromId(DispatchThreadId);
 		const FNextVirtualShadowMapData NextVSMData = NextVirtualShadowMapData[PrevVSMHandle.GetDataIndex()];
 
-		if (NextVSMData.Flags & VSM_NEXT_FLAG_VALID)
+		if (NextVSMData.Flags & VSM_NEXT_FLAG_ID_VALID)
 		{
 			FVirtualShadowMapHandle NextVSMHandle = FVirtualShadowMapHandle::MakeFromId(NextVSMData.NextVirtualShadowMapId);
 

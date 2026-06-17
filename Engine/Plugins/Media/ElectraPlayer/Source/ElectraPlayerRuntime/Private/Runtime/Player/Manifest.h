@@ -10,7 +10,7 @@
 #include "Player/AdaptiveStreamingPlayerMetrics.h"
 #include "Player/PlayerSessionServices.h"
 #include "ParameterDictionary.h"
-#include "Utilities/UtilsMP4.h"
+#include "MediaStreamMetadata.h"
 
 namespace Electra
 {
@@ -183,6 +183,7 @@ namespace Electra
 				BeforeStart,		//!< Time is before the start time
 				TryAgainLater,		//!< Not found at the moment. Playlist load may be pending
 				NotLoaded,			//!< Not loaded (playlist has not been requested)
+				Error				//!< An unrecoverable error
 			};
 			FResult(EType InType = EType::NotFound)
 				: Type(InType)
@@ -252,6 +253,10 @@ namespace Electra
 					{
 						return TEXT("Not loaded");
 					}
+					case EType::Error:
+					{
+						return TEXT("Error");
+					}
 					default:
 					{
 						return TEXT("undefined");
@@ -271,6 +276,16 @@ namespace Electra
 		//-------------------------------------------------------------------------
 		// Presentation related functions
 		//
+
+		//! Returns the media format of this presentation.
+		virtual EMediaFormatType GetMediaFormatType() const = 0;
+		//! Returns true if the media playlist will be updated periodically, false if not.
+		virtual bool ReloadsPlaylistPeriodically() const = 0;
+		//! Returns true if there could be more than one track per kind to switch between.
+		virtual bool SupportsMultipleTracksPerKind() const = 0;
+		//! Returns true if during playback the order of tracks can change (like in DASH period transitions).
+		virtual bool OrderOfTracksCanChangeDynamically() const = 0;
+
 		//! Returns the type of this presentation, either on-demand or live.
 		virtual EType GetPresentationType() const = 0;
 
@@ -374,7 +389,7 @@ namespace Electra
 		virtual void GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata, EStreamType StreamType) const = 0;
 
 		//! Updates long term playback metadata (mostly for audio casts)
-		virtual void UpdateRunningMetaData(TSharedPtrTS<UtilsMP4::FMetadataParser> InUpdatedMetaData) = 0;
+		virtual void UpdateRunningMetaData(TSharedPtrTS<FMetadataParser> InUpdatedMetaData) = 0;
 
 		//
 		virtual FTimeValue GetMinBufferTime() const = 0;
@@ -598,7 +613,7 @@ namespace Electra
 	class FPlaylistMetadataUpdateMessage : public IPlayerMessage
 	{
 	public:
-		static TSharedPtrTS<IPlayerMessage> Create(FTimeValue InValidFrom, TSharedPtrTS<UtilsMP4::FMetadataParser> InMetadata, bool bInTriggerInternalRefresh)
+		static TSharedPtrTS<IPlayerMessage> Create(FTimeValue InValidFrom, TSharedPtrTS<FMetadataParser> InMetadata, bool bInTriggerInternalRefresh)
 		{
 			TSharedPtrTS<FPlaylistMetadataUpdateMessage> p(new FPlaylistMetadataUpdateMessage(InValidFrom, InMetadata, bInTriggerInternalRefresh));
 			return p;
@@ -620,7 +635,7 @@ namespace Electra
 			return ValidFrom;
 		}
 
-		TSharedPtrTS<UtilsMP4::FMetadataParser> GetMetadata() const
+		TSharedPtrTS<FMetadataParser> GetMetadata() const
 		{
 			return Metadata;
 		}
@@ -631,13 +646,13 @@ namespace Electra
 		}
 
 	private:
-		FPlaylistMetadataUpdateMessage(FTimeValue InValidFrom, TSharedPtrTS<UtilsMP4::FMetadataParser> InMetadata, bool bInTriggerInternalRefresh)
+		FPlaylistMetadataUpdateMessage(FTimeValue InValidFrom, TSharedPtrTS<FMetadataParser> InMetadata, bool bInTriggerInternalRefresh)
 			: ValidFrom(InValidFrom)
 			, Metadata(MoveTemp(InMetadata))
 			, bTriggerInternalRefresh(bInTriggerInternalRefresh)
 		{ }
 		FTimeValue ValidFrom;
-		TSharedPtrTS<UtilsMP4::FMetadataParser> Metadata;
+		TSharedPtrTS<FMetadataParser> Metadata;
 		bool bTriggerInternalRefresh;
 	};
 

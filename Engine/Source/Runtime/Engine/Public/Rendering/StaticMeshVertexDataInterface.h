@@ -23,7 +23,7 @@ class FStaticMeshVertexDataInterface
 public:
 
 	/** Virtual destructor. */
-	virtual ~FStaticMeshVertexDataInterface() {}
+	virtual ~FStaticMeshVertexDataInterface() = default;
 
 	/**
 	* Resizes the vertex data buffer, discarding any data which no longer fits.

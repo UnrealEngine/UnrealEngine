@@ -19,8 +19,11 @@ enum class ECompositeDistortion : uint8
 	Distort,
 };
 
-/** Pass to apply an Distortion transform. */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Distortion Pass"))
+/**
+ * Applies a lens distortion or undistortion transform to the layer input.
+ * Driven by a distortion model supplied through the camera calibration system.
+ */
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Distortion"))
 class UCompositePassDistortion : public UCompositePassBase
 {
 	GENERATED_BODY()
@@ -35,13 +38,13 @@ public:
 	virtual void PostInitProperties() override;
 	//~ End UObject Interface
 
-	virtual bool IsActive() const override;
+	virtual bool GetIsActive() const override;
 
-	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
+	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 public:
 	/** Distortion to apply on input. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
 	ECompositeDistortion Distortion;
 
 private:

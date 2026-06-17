@@ -9,6 +9,8 @@
 #include "UObject/Package.h"
 #include "ModelingSelectionInteraction.generated.h"
 
+#define UE_API MODELINGTOOLSEDITORMODE_API
+
 class UCombinedTransformGizmo;
 class URectangleMarqueeInteraction;
 class UTransformProxy;
@@ -60,7 +62,7 @@ enum class EModelingSelectionInteraction_LocalFrameMode : uint8
  * Editor interaction behaviors are re-implemented as InputBehaviors)
  * 
  */
-UCLASS()
+UCLASS(MinimalAPI)
 class UModelingSelectionInteraction : public UObject, public IInputBehaviorSource, public IClickBehaviorTarget, public IHoverBehaviorTarget
 {
 	GENERATED_BODY()
@@ -90,7 +92,7 @@ public:
 	//
 
 	EModelingSelectionInteraction_DragMode GetActiveDragMode() const { return ActiveDragMode; }
-	void SetActiveDragMode(EModelingSelectionInteraction_DragMode NewMode);
+	UE_API void SetActiveDragMode(EModelingSelectionInteraction_DragMode NewMode);
 
 	//
 	// Support for transformation of selected geometry
@@ -109,7 +111,7 @@ public:
 	// Support for Adjusting Local Frame Mode
 	//
 	EModelingSelectionInteraction_LocalFrameMode GetLocalFrameMode() const { return LocalFrameMode; }
-	void SetLocalFrameMode(EModelingSelectionInteraction_LocalFrameMode NewLocalFrameMode);
+	UE_API void SetLocalFrameMode(EModelingSelectionInteraction_LocalFrameMode NewLocalFrameMode);
 
 protected:
 	// click-to-select behavior, various drag behaviors
@@ -256,3 +258,5 @@ protected:
 	virtual void OnTerminateDragSequence() override;
 
 };
+
+#undef UE_API

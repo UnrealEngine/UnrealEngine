@@ -252,7 +252,7 @@ void FOptimusDataTypeRegistry::RegisterBuiltinTypes()
 	    FText::FromString(TEXT("Bool")),
 	    FShaderValueType::Get(EShaderFundamentalType::Bool),
 		[](FFieldVariant InScope, FName InName) {
-		    FBoolProperty* Property = new FBoolProperty(InScope, InName, RF_Public);
+		    FBoolProperty* Property = new FBoolProperty(InScope, InName);
 		    Property->SetBoolSize(sizeof(bool), true);
 			return Property;
 		},
@@ -266,7 +266,7 @@ void FOptimusDataTypeRegistry::RegisterBuiltinTypes()
 	    FText::FromString(TEXT("Int")),
 	    FShaderValueType::Get(EShaderFundamentalType::Int),
 	    [](FFieldVariant InScope, FName InName) {
-		    FIntProperty* Property = new FIntProperty(InScope, InName, RF_Public);
+		    FIntProperty* Property = new FIntProperty(InScope, InName);
 			Property->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		    return Property;
 	    },
@@ -306,12 +306,12 @@ void FOptimusDataTypeRegistry::RegisterBuiltinTypes()
 	    FText::FromString(TEXT("UInt")),
 		FShaderValueType::Get(EShaderFundamentalType::Uint),
 		[](FFieldVariant InScope, FName InName) {
-			FUInt32Property* Property = new FUInt32Property(InScope, InName, RF_Public);
+			FUInt32Property* Property = new FUInt32Property(InScope, InName);
 			Property->SetPropertyFlags(CPF_HasGetValueTypeHash);
 			return Property;
 		},
 		ConvertPropertyValuePOD<uint32, uint32>,
-		FName(TEXT("uint")), FLinearColor(0.0275f, 0.733, 0.820f, 1.0f), 
+		FName(TEXT("uint")), FLinearColor(0.0275f, 0.733f, 0.820f, 1.0f), 
 		EOptimusDataTypeUsageFlags::Resource | EOptimusDataTypeUsageFlags::Variable | EOptimusDataTypeUsageFlags::DataInterfaceOutput | EOptimusDataTypeUsageFlags::PinType);
 
 	/* FIXME: Need the corresponding definitions in UObject/Class.h @ line 3537
@@ -348,7 +348,7 @@ void FOptimusDataTypeRegistry::RegisterBuiltinTypes()
 	    FText::FromString(TEXT("Float")),
 	    FShaderValueType::Get(EShaderFundamentalType::Float),
 	    [](FFieldVariant InScope, FName InName) {
-		    FFloatProperty* Property = new FFloatProperty(InScope, InName, RF_Public);
+		    FFloatProperty* Property = new FFloatProperty(InScope, InName);
 		    Property->SetPropertyFlags(CPF_HasGetValueTypeHash);
 #if WITH_EDITOR
 	    	Property->SetMetaData(TEXT("UIMin"), TEXT("0.0"));
@@ -368,7 +368,7 @@ void FOptimusDataTypeRegistry::RegisterBuiltinTypes()
 	    FText::FromString(TEXT("Float")),
 	    FShaderValueType::Get(EShaderFundamentalType::Float),
 	    [](FFieldVariant InScope, FName InName) {
-		    FDoubleProperty* Property = new FDoubleProperty(InScope, InName, RF_Public);
+		    FDoubleProperty* Property = new FDoubleProperty(InScope, InName);
 		    Property->SetPropertyFlags(CPF_HasGetValueTypeHash);
 #if WITH_EDITOR
 	    	Property->SetMetaData(TEXT("UIMin"), TEXT("0.0"));
@@ -482,7 +482,7 @@ void FOptimusDataTypeRegistry::RegisterBuiltinTypes()
 		FText::FromString(TEXT("Name")),
 		FShaderValueTypeHandle(),
 		[](FFieldVariant InScope, FName InName) {
-			FNameProperty* Property = new FNameProperty(InScope, InName, RF_Public);
+			FNameProperty* Property = new FNameProperty(InScope, InName);
 			return Property;
 		},
 		{},
@@ -559,13 +559,13 @@ bool FOptimusDataTypeRegistry::RegisterType(
 {
 	if (InTypeName == NAME_None)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Invalid type name."));
+		UE_LOGF(LogOptimusCore, Error, "Invalid type name.");
 		return false;
 	}
 
 	if (RegisteredTypes.Contains(InTypeName))
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Type '%s' is already registered."), *InTypeName.ToString());
+		UE_LOGF(LogOptimusCore, Error, "Type '%ls' is already registered.", *InTypeName.ToString());
 		return false;
 	}
 
@@ -607,7 +607,7 @@ bool FOptimusDataTypeRegistry::RegisterStructType(UScriptStruct* InStructType)
 	PropertyCreateFuncT PropertyCreateFunc;
 	PropertyCreateFunc = [bIsHashable, InStructType](FFieldVariant InScope, FName InName) -> FProperty *
 	{
-		auto Property = new FStructProperty(InScope, InName, RF_Public);
+		auto Property = new FStructProperty(InScope, InName);
 		Property->Struct = InStructType;
 		Property->SetElementSize(InStructType->GetStructureSize());
 		if (bIsHashable)
@@ -916,7 +916,7 @@ bool FOptimusDataTypeRegistry::RegisterArrayTypeIfApplicable(FOptimusDataTypeHan
 	PropertyCreateFuncT ElementPropertyCreateFunc = FindPropertyCreateFunc(InElementDataType->TypeName);
 	PropertyCreateFuncT	ArrayPropertyCreateFunc = [ElementPropertyCreateFunc](FFieldVariant InScope, FName InName) -> FProperty*
 	{
-		FArrayProperty* ArrayProperty = new FArrayProperty(InScope, InName, RF_NoFlags);
+		FArrayProperty* ArrayProperty = new FArrayProperty(InScope, InName);
 		ArrayProperty->Inner = ElementPropertyCreateFunc(ArrayProperty, TEXT("Inner"));
 		
 		return ArrayProperty;
@@ -1091,7 +1091,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 			{
 				if (FindType(*Property) == nullptr)
 				{
-					UE_LOG(LogOptimusCore, Error, TEXT("Found un-registered sub-element '%s' when registering '%s'"),
+					UE_LOGF(LogOptimusCore, Error, "Found un-registered sub-element '%ls' when registering '%ls'",
 						*(Property->GetClass()->GetName()), *InStructType->GetName());
 					return false;
 				}
@@ -1110,7 +1110,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 
 			PropertyCreateFunc = [bIsHashable, InStructType](FFieldVariant InScope, FName InName) -> FProperty *
 			{
-				auto Property = new FStructProperty(InScope, InName, RF_Public);
+				auto Property = new FStructProperty(InScope, InName);
 				Property->Struct = InStructType;
 				Property->SetElementSize(InStructType->GetStructureSize());
 				if (bIsHashable)
@@ -1136,7 +1136,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 				FOptimusDataTypeHandle TypeHandle = FindType(*Property);
 				if (!TypeHandle.IsValid())
 				{
-					UE_LOG(LogOptimusCore, Error, TEXT("Found un-registered sub-element '%s' when converting '%s'"),
+					UE_LOGF(LogOptimusCore, Error, "Found un-registered sub-element '%ls' when converting '%ls'",
 						*(Property->GetClass()->GetName()), *InStructType->GetName());
 					return false;
 				}
@@ -1146,7 +1146,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 				ConversionInfo.ConversionFunc = FindPropertyValueConvertFunc(TypeHandle->TypeName);
 				if (!ConversionInfo.ConversionFunc)
 				{
-					UE_LOG(LogOptimusCore, Error, TEXT("Sub-element '%s' has no conversion when converting '%s'"),
+					UE_LOGF(LogOptimusCore, Error, "Sub-element '%ls' has no conversion when converting '%ls'",
 						*(Property->GetClass()->GetName()), *InStructType->GetName());
 					return false;
 				}
@@ -1252,7 +1252,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 			{
 				if (FindType(*Property) == nullptr)
 				{
-					UE_LOG(LogOptimusCore, Error, TEXT("Found un-registered sub-element '%s' when registering '%s'"),
+					UE_LOGF(LogOptimusCore, Error, "Found un-registered sub-element '%ls' when registering '%ls'",
 						*(Property->GetClass()->GetName()), *InStructType->GetName());
 					return false;
 				}
@@ -1270,7 +1270,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 
 			PropertyCreateFunc = [bIsHashable, InStructType](FFieldVariant InScope, FName InName) -> FProperty *
 			{
-				FStructProperty* Property = new FStructProperty(InScope, InName, RF_Public);
+				FStructProperty* Property = new FStructProperty(InScope, InName);
 				Property->Struct = InStructType;
 				Property->SetElementSize(InStructType->GetStructureSize());
 				if (bIsHashable)
@@ -1325,7 +1325,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 			const bool bIsHashable = IsStructHashable(InStructType);
 			
 			PropertyCreateFunc = [bIsHashable, InStructType](FFieldVariant InScope, FName InName) -> FProperty* {
-				FStructProperty* Property = new FStructProperty(InScope, InName, RF_Public);
+				FStructProperty* Property = new FStructProperty(InScope, InName);
 				Property->Struct = InStructType;
 				Property->SetElementSize(InStructType->GetStructureSize());
 				if (bIsHashable)
@@ -1372,7 +1372,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 		if (EnumHasAnyFlags(InUsageFlags, EOptimusDataTypeUsageFlags::Variable))
 		{
 			PropertyCreateFunc = [InClassType](FFieldVariant InScope, FName InName) -> FProperty* {
-				FObjectProperty* Property = new FObjectProperty(InScope, InName, RF_Public);
+				FObjectProperty* Property = new FObjectProperty(InScope, InName);
 				Property->SetPropertyClass(InClassType);
 				Property->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Property;
@@ -1412,7 +1412,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 {
 	if (EnumHasAnyFlags(InUsageFlags, EOptimusDataTypeUsageFlags::Variable))
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Can't register '%s' for use in variables when there is no associated native type."), *InTypeName.ToString());
+		UE_LOGF(LogOptimusCore, Error, "Can't register '%ls' for use in variables when there is no associated native type.", *InTypeName.ToString());
 		return false;
 	}
 
@@ -1601,7 +1601,7 @@ FOptimusDataTypeRegistry::PropertyCreateFuncT FOptimusDataTypeRegistry::FindProp
 	const FTypeInfo* InfoPtr = RegisteredTypes.Find(InTypeName);
 	if (!InfoPtr)
 	{
-		UE_LOG(LogOptimusCore, Fatal, TEXT("CreateProperty: Invalid type name."));
+		UE_LOGF(LogOptimusCore, Fatal, "CreateProperty: Invalid type name.");
 		return nullptr;
 	}
 
@@ -1686,7 +1686,7 @@ FOptimusDataTypeRegistry::PropertyValueConvertFuncT FOptimusDataTypeRegistry::Fi
 	const FTypeInfo* InfoPtr = RegisteredTypes.Find(InTypeName);
 	if (!InfoPtr)
 	{
-		UE_LOG(LogOptimusCore, Fatal, TEXT("CreateProperty: Invalid type name."));
+		UE_LOGF(LogOptimusCore, Fatal, "CreateProperty: Invalid type name.");
 		return nullptr;
 	}
 
@@ -1699,7 +1699,7 @@ TArray<FOptimusDataTypeRegistry::FArrayMetadata> FOptimusDataTypeRegistry::FindA
 	const FTypeInfo* InfoPtr = RegisteredTypes.Find(InTypeName);
 	if (!InfoPtr)
 	{
-		UE_LOG(LogOptimusCore, Fatal, TEXT("CreateProperty: Invalid type name."));
+		UE_LOGF(LogOptimusCore, Fatal, "CreateProperty: Invalid type name.");
 		return {};
 	}
 
@@ -1716,7 +1716,7 @@ UScriptStruct* FOptimusDataTypeRegistry::FindAttributeType(FName InTypeName) con
 	const FTypeInfo* InfoPtr = RegisteredTypes.Find(InTypeName);
 	if (!InfoPtr)
 	{
-		UE_LOG(LogOptimusCore, Fatal, TEXT("CreateProperty: Invalid type name."));
+		UE_LOGF(LogOptimusCore, Fatal, "CreateProperty: Invalid type name.");
 		return nullptr;
 	}
 

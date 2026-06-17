@@ -18,6 +18,12 @@ namespace UnrealBuildTool
 		public List<FileReference> OutputFiles = new List<FileReference>();
 
 		/// <summary>
+		/// The MSVC toolchain version used to compile the precompiled objects.
+		/// Null for non-MSVC or manifests produced before this field was added.
+		/// </summary>
+		public VersionNumber? ToolChainVersion = null;
+
+		/// <summary>
 		/// Default constructor
 		/// </summary>
 		public PrecompiledManifest()
@@ -39,6 +45,11 @@ namespace UnrealBuildTool
 			foreach (string OutputFile in OutputFiles)
 			{
 				Manifest.OutputFiles.Add(FileReference.Combine(BaseDir, OutputFile));
+			}
+
+			if (RawObject.TryGetStringField("ToolChainVersion", out string? ToolChainVersionStr))
+			{
+				_ = VersionNumber.TryParse(ToolChainVersionStr, out Manifest.ToolChainVersion);
 			}
 
 			return Manifest;
@@ -86,9 +97,14 @@ namespace UnrealBuildTool
 				string[] OutputFileStrings = new string[OutputFiles.Count];
 				for (int Idx = 0; Idx < OutputFiles.Count; Idx++)
 				{
-					OutputFileStrings[Idx] = OutputFiles[Idx].MakeRelativeTo(BaseDir);
+					OutputFileStrings[Idx] = OutputFiles[Idx].MakeRelativeTo(BaseDir).Replace('\\', '/');
 				}
 				Writer.WriteStringArrayField("OutputFiles", OutputFileStrings);
+
+				if (ToolChainVersion != null)
+				{
+					Writer.WriteValue("ToolChainVersion", ToolChainVersion.ToString());
+				}
 
 				Writer.WriteObjectEnd();
 			}

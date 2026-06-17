@@ -27,7 +27,7 @@ static FAutoConsoleVariableRef CVarSequencerAutoTangentInterpolation(
 
 static TAutoConsoleVariable<float> CVarSequencerSmartAutoBlendLocationPercentage(
 	TEXT("Sequencer.SmartAutoBlendLocationPercentage"),
-	0.8,
+	0.8f,
 	TEXT("Percentage near the next value that the tangent will blend to the adjacent tangent, if over 1.0 we won't blend. Default to 0.8"),
 	ECVF_Default);
 
@@ -618,8 +618,8 @@ float TMovieSceneCurveChannelImpl<ChannelType>::CalcSmartTangent(ChannelType* In
 			}
 		}
 
-		const CurveValueType OneThird = 1.0 / 3.0;
-		const CurveValueType TwoThird = 2.0 / 3.0;
+		const CurveValueType OneThird = static_cast<CurveValueType>(1.0 / 3.0);
+		const CurveValueType TwoThird = static_cast<CurveValueType>(2.0 / 3.0);
 		//we calculate the tangent one third from the previous and next tangents
 		const double TimeToPrevious = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[Index].Value - InChannel->Times[PrevIndex].Value);
 		const double OneThirdTimeToPrevious = OneThird * TimeToPrevious;
@@ -845,7 +845,8 @@ void TMovieSceneCurveChannelImpl<ChannelType>::DeleteKeysFrom(ChannelType* InCha
 			CurveValueType Value = 0;
 			if (Evaluate(InChannel, InTime, Value))
 			{
-				AddCubicKey(InChannel, InTime, Value);
+				EMovieSceneKeyInterpolation Interpolation = GetInterpolationMode(InChannel, InTime, EMovieSceneKeyInterpolation::SmartAuto);
+				AddKeyToChannel(InChannel, InTime, Value, Interpolation);
 			}
 		}
 	}
@@ -935,7 +936,7 @@ EMovieSceneKeyInterpolation TMovieSceneCurveChannelImpl<ChannelType>::GetInterpo
 		{
 			Index = 0;
 		}
-		const ChannelValueType& Value = Values[Index]; //-V758
+		const ChannelValueType& Value = Values[Index];
 		switch (Value.InterpMode.GetValue())
 		{
 		case RCIM_Linear:
@@ -1020,7 +1021,7 @@ FKeyHandle TMovieSceneCurveChannelImpl<ChannelType>::AddKeyToChannel(ChannelType
 	int32 ExistingIndex = ChannelData.FindKey(InFrameNumber);
 	if (ExistingIndex != INDEX_NONE)
 	{
-		ChannelValueType& Value = ChannelData.GetValues()[ExistingIndex]; //-V758
+		ChannelValueType& Value = ChannelData.GetValues()[ExistingIndex];
 		Value.Value = InValue;
 		AutoSetTangents(InChannel);
 	}

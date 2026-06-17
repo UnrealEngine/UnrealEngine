@@ -87,9 +87,11 @@
 #include "pxr/usd/usd/timeCode.h"
 #include "pxr/usd/usdGeom/camera.h"
 #include "pxr/usd/usdGeom/capsule.h"
+#include "pxr/usd/usdGeom/capsule_1.h"
 #include "pxr/usd/usdGeom/cone.h"
 #include "pxr/usd/usdGeom/cube.h"
 #include "pxr/usd/usdGeom/cylinder.h"
+#include "pxr/usd/usdGeom/cylinder_1.h"
 #include "pxr/usd/usdGeom/imageable.h"
 #include "pxr/usd/usdGeom/mesh.h"
 #include "pxr/usd/usdGeom/modelAPI.h"
@@ -104,6 +106,7 @@
 #include "pxr/usd/usdLux/diskLight.h"
 #include "pxr/usd/usdLux/distantLight.h"
 #include "pxr/usd/usdLux/domeLight.h"
+#include "pxr/usd/usdLux/domeLight_1.h"
 #include "pxr/usd/usdLux/lightAPI.h"
 #include "pxr/usd/usdLux/rectLight.h"
 #include "pxr/usd/usdLux/shadowAPI.h"
@@ -163,9 +166,6 @@ namespace UE::USDPrimConversion::Private
 
 		// References: private constructor for UsdGeomXformOp that can receive a UsdPrim and UsdGeomXformable::AddXformOp
 
-		// Clear the existing xform op order for this prim on this layer
-		Xformable.ClearXformOpOrder();
-
 		// Find details about the transform attribute related to the default transform type xform op
 		pxr::TfToken TransformAttrName = pxr::UsdGeomXformOp::GetOpName(pxr::UsdGeomXformOp::TypeTransform);
 		const pxr::SdfValueTypeName& TransformAttrTypeName = pxr::UsdGeomXformOp::GetValueTypeName(
@@ -193,6 +193,69 @@ namespace UE::USDPrimConversion::Private
 		{
 			return {};
 		}
+
+		// If we have other xformOps, let's convert them to matrix xforms as well.
+		// This is important as we can end up in edge cases like UE-221328, where we may have some timeSamples for different
+		// xformOps that are fully lost when we author a single default opinion for a matrix op, as we'll also force the
+		// xformOpOrder to just use our matrix op
+		bool bResetsXformStack = false;
+		std::vector<pxr::UsdGeomXformOp> ExistingOps = Xformable.GetOrderedXformOps(&bResetsXformStack);
+		if (ExistingOps.size() > 0)
+		{
+			// If there's exactly one op and it's already xformOp:transform, then we don't need to do any conversion
+			bool bNeedConversion = false;
+			if (ExistingOps.size() > 1)
+			{
+				bNeedConversion = true;
+			}
+			else if (ExistingOps[0].GetOpType() != pxr::UsdGeomXformOp::TypeTransform || ExistingOps[0].IsInverseOp())
+			{
+				bNeedConversion = true;
+			}
+
+			if (bNeedConversion)
+			{
+				// Convert default opinion if any of the Ops have one
+				bool bHasDefault = false;
+				for (const pxr::UsdGeomXformOp& Op : ExistingOps)
+				{
+					const pxr::UsdAttribute& OpAttr = Op;
+					bHasDefault = OpAttr.GetResolveInfo(pxr::UsdTimeCode::Default()).HasAuthoredValue();
+					if (bHasDefault)
+					{
+						break;
+					}
+				}
+				if (bHasDefault)
+				{
+					// TODO: Proper handling of bResetsXformStack
+					pxr::GfMatrix4d Transform;
+					bool bResetsXformStackDefault = false;
+					if (Xformable.GetLocalTransformation(&Transform, &bResetsXformStackDefault, pxr::UsdTimeCode::Default()))
+					{
+						TransformAttr.Set(Transform, pxr::UsdTimeCode::Default());
+					}
+				}
+
+				// Convert timeSamples
+				std::vector<double> TimeSamples;
+				if (Xformable.GetTimeSamples(&TimeSamples) && TimeSamples.size() > 0)
+				{
+					for (double TimeSample : TimeSamples)
+					{
+						pxr::GfMatrix4d Transform;
+						bool bResetsXformStackTimeSample = false;
+						if (Xformable.GetLocalTransformation(&Transform, &bResetsXformStackTimeSample, TimeSample))
+						{
+							TransformAttr.Set(Transform, TimeSample);
+						}
+					}
+				}
+			}
+		}
+
+		// Clear the existing xform op order for this prim on this layer
+		Xformable.ClearXformOpOrder();
 
 		// Store the Op name on an array that will be our new op order value
 		pxr::VtTokenArray NewOps;
@@ -513,6 +576,10 @@ bool UsdToUnreal::ConvertGeomCamera(const UE::FUsdPrim& Prim, UCineCameraCompone
 	UE::FUsdStage Stage = Prim.GetStage();
 	FUsdStageInfo StageInfo(Stage);
 
+	bool bNeedsManualFocus = false;
+	bool bNeedsManualExposure = false;
+	bool bDisableFocus = false;
+
 	if (pxr::UsdAttribute Attr = GeomCamera.GetFocalLengthAttr(); Attr.HasAuthoredValue())
 	{
 		CameraComponent.SetCurrentFocalLength(UsdToUnreal::ConvertDistance(StageInfo, UsdUtils::GetUsdValue<float>(Attr, UsdTimeCode)));
@@ -520,30 +587,39 @@ bool UsdToUnreal::ConvertGeomCamera(const UE::FUsdPrim& Prim, UCineCameraCompone
 
 	if (pxr::UsdAttribute Attr = GeomCamera.GetFocusDistanceAttr(); Attr.HasAuthoredValue())
 	{
-		CameraComponent.FocusSettings.ManualFocusDistance = UsdToUnreal::ConvertDistance(
+		float UsdFocusDistance = UsdToUnreal::ConvertDistance(
 			StageInfo,
 			UsdUtils::GetUsdValue<float>(GeomCamera.GetFocusDistanceAttr(), UsdTimeCode)
 		);
 
-		if (FMath::IsNearlyZero(CameraComponent.FocusSettings.ManualFocusDistance))
+		CameraComponent.FocusSettings.ManualFocusDistance = UsdFocusDistance;
+
+		if (!FMath::IsNearlyZero(UsdFocusDistance))
 		{
-			CameraComponent.FocusSettings.FocusMethod = ECameraFocusMethod::DoNotOverride;
-		}
-		else
-		{
-			CameraComponent.FocusSettings.FocusMethod = ECameraFocusMethod::Manual;
+			bNeedsManualFocus = true;
 		}
 	}
 
+	// Regular 'fStop' is now meant to be used for DoF effects according to the latest schema
 	if (pxr::UsdAttribute Attr = GeomCamera.GetFStopAttr(); Attr.HasAuthoredValue())
 	{
 		const float UsdFStop = UsdUtils::GetUsdValue<float>(Attr, UsdTimeCode);
-		CameraComponent.SetCurrentAperture(UsdFStop);
+		CameraComponent.PostProcessSettings.bOverride_DepthOfFieldFstop = true;
+		CameraComponent.PostProcessSettings.DepthOfFieldFstop = UsdFStop;
+		bNeedsManualFocus = true;
 
 		if (FMath::IsNearlyZero(UsdFStop))
 		{
-			CameraComponent.FocusSettings.FocusMethod = ECameraFocusMethod::Disable;
+			bDisableFocus = true;
 		}
+	}
+
+	// 'exposure:fStop' is the the value that is meant to affect exposure
+	if (pxr::UsdAttribute Attr = GeomCamera.GetExposureFStopAttr(); Attr.HasAuthoredValue())
+	{
+		const float UsdFStop = UsdUtils::GetUsdValue<float>(Attr, UsdTimeCode);
+		CameraComponent.SetCurrentAperture(UsdFStop);
+		bNeedsManualExposure = true;
 	}
 
 	if (pxr::UsdAttribute Attr = GeomCamera.GetHorizontalApertureAttr(); Attr.HasAuthoredValue())
@@ -570,6 +646,8 @@ bool UsdToUnreal::ConvertGeomCamera(const UE::FUsdPrim& Prim, UCineCameraCompone
 	{
 		CameraComponent.PostProcessSettings.bOverride_AutoExposureBias = true;
 		CameraComponent.PostProcessSettings.AutoExposureBias = UsdUtils::GetUsdValue<float>(Attr, UsdTimeCode);
+
+		// We don't necessarily want manual exposure just because we have this: It still works with auto exposure
 	}
 
 	if (pxr::UsdAttribute Attr = GeomCamera.GetProjectionAttr(); Attr.HasAuthoredValue())
@@ -591,6 +669,43 @@ bool UsdToUnreal::ConvertGeomCamera(const UE::FUsdPrim& Prim, UCineCameraCompone
 
 		CameraComponent.SetCustomNearClippingPlane(UENear);
 		CameraComponent.bOverride_CustomNearClippingPlane = true;
+	}
+
+	if (pxr::UsdAttribute Attr = GeomCamera.GetExposureIsoAttr(); Attr.HasAuthoredValue())
+	{
+		CameraComponent.PostProcessSettings.bOverride_CameraISO = true;
+		CameraComponent.PostProcessSettings.CameraISO = UsdUtils::GetUsdValue<float>(Attr, UsdTimeCode);
+		bNeedsManualExposure = true;
+	}
+
+	if (pxr::UsdAttribute Attr = GeomCamera.GetExposureTimeAttr(); Attr.HasAuthoredValue())
+	{
+		float UsdTimeSeconds = UsdUtils::GetUsdValue<float>(Attr, UsdTimeCode);
+		if (!FMath::IsNearlyZero(UsdTimeSeconds))
+		{
+			CameraComponent.PostProcessSettings.bOverride_CameraShutterSpeed = true;
+			CameraComponent.PostProcessSettings.CameraShutterSpeed = 1.0f / UsdTimeSeconds;
+		}
+		bNeedsManualExposure = true;
+	}
+
+	if (bDisableFocus)
+	{
+		CameraComponent.FocusSettings.FocusMethod = ECameraFocusMethod::Disable;
+	}
+	else if (bNeedsManualFocus)
+	{
+		CameraComponent.FocusSettings.FocusMethod = ECameraFocusMethod::Manual;
+	}
+	else
+	{
+		CameraComponent.FocusSettings.FocusMethod = ECameraFocusMethod::DoNotOverride;
+	}
+
+	if (bNeedsManualExposure)
+	{
+		CameraComponent.PostProcessSettings.bOverride_AutoExposureMethod = true;
+		CameraComponent.PostProcessSettings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
 	}
 
 	return true;
@@ -1313,6 +1428,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 	{
 		TOptional<int32> ClippingPlaneIndex;
 		bool bConvertDistance = true;
+		bool bInvertValue = false;
 		pxr::UsdAttribute Attr;
 
 		if (PropertyPath == UnrealIdentifiers::CurrentFocalLengthPropertyName)
@@ -1326,7 +1442,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 		else if (PropertyPath == UnrealIdentifiers::CurrentAperturePropertyName)
 		{
 			bConvertDistance = false;
-			Attr = Camera.GetFStopAttr();
+			Attr = Camera.GetExposureFStopAttr();
 		}
 		else if (PropertyPath == UnrealIdentifiers::SensorWidthPropertyName)
 		{
@@ -1363,6 +1479,22 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 		{
 			Attr = Camera.GetClippingRangeAttr();
 			ClippingPlaneIndex = 0;	   // Near plane
+		}
+		else if (PropertyPath == UnrealIdentifiers::DepthOfFieldFstopPropertyName)
+		{
+			bConvertDistance = false;
+			Attr = Camera.GetFStopAttr();
+		}
+		else if (PropertyPath == UnrealIdentifiers::CameraISOPropertyName)
+		{
+			bConvertDistance = false;
+			Attr = Camera.GetExposureIsoAttr();
+		}
+		else if (PropertyPath == UnrealIdentifiers::CameraShutterSpeedPropertyName)
+		{
+			bInvertValue = true;
+			bConvertDistance = false;
+			Attr = Camera.GetExposureTimeAttr();
 		}
 
 		// TODO: Projection mode track reader? Would need new enum flag reader types
@@ -1412,12 +1544,27 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 				float Default = 0.0;
 				Attr.Get<float>(&Default);
 
-				Reader.FloatReader = [Attr, Default](double UsdTimeCode)
+				if (bInvertValue)
 				{
-					float Result = Default;
-					Attr.Get<float>(&Result, UsdTimeCode);
-					return Result;
-				};
+					Reader.FloatReader = [Attr, Default](double UsdTimeCode)
+					{
+						float Result = Default;
+						Attr.Get<float>(&Result, UsdTimeCode);
+
+						return Result != 0.0f ? (1.0f / Result) : 0.0f;
+					};
+				}
+				else
+				{
+					Reader.FloatReader = [Attr, Default](double UsdTimeCode)
+					{
+						float Result = Default;
+						Attr.Get<float>(&Result, UsdTimeCode);
+
+						return Result;
+					};
+				}
+
 				return Reader;
 			}
 		}
@@ -1513,56 +1660,27 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 				{
 					pxr::UsdAttribute IntensityAttr = SphereLight.GetIntensityAttr();
 					pxr::UsdAttribute ExposureAttr = SphereLight.GetExposureAttr();
-					pxr::UsdAttribute RadiusAttr = SphereLight.GetRadiusAttr();
-					pxr::UsdAttribute ConeAngleAttr = ShapingAPI.GetShapingConeAngleAttr();
-					pxr::UsdAttribute ConeSoftnessAttr = ShapingAPI.GetShapingConeSoftnessAttr();
 
-					if (IntensityAttr && ExposureAttr && RadiusAttr && ConeAngleAttr && ConeSoftnessAttr)
+					if (IntensityAttr && ExposureAttr)
 					{
 						// Default values directly from pxr/usd/usdLux/schema.usda
 						float DefaultUsdIntensity = 1.0f;
 						float DefaultUsdExposure = 0.0f;
-						float DefaultUsdRadius = 0.5f;
-						float DefaultUsdConeAngle = 90.0f;
-						float DefaultUsdConeSoftness = 0.0f;
 
 						IntensityAttr.Get<float>(&DefaultUsdIntensity);
 						ExposureAttr.Get<float>(&DefaultUsdExposure);
-						RadiusAttr.Get<float>(&DefaultUsdRadius);
-						ConeAngleAttr.Get<float>(&DefaultUsdConeAngle);
-						ConeSoftnessAttr.Get<float>(&DefaultUsdConeSoftness);
 
-						float Default = UsdToUnreal::ConvertLuxShapingAPIIntensityAttr(
-							DefaultUsdIntensity,
-							DefaultUsdExposure,
-							DefaultUsdRadius,
-							DefaultUsdConeAngle,
-							DefaultUsdConeSoftness,
-							StageInfo
-						);
+						float Default = UsdToUnreal::ConvertLightIntensity(DefaultUsdIntensity, DefaultUsdExposure);
 
-						Reader.FloatReader =
-							[IntensityAttr, ExposureAttr, RadiusAttr, ConeAngleAttr, ConeSoftnessAttr, Default, StageInfo](double UsdTimeCode)
+						Reader.FloatReader = [IntensityAttr, ExposureAttr, Default, StageInfo](double UsdTimeCode)
 						{
 							float Result = Default;
 
 							float UsdIntensity = 1.0f;
 							float UsdExposure = 0.0f;
-							float UsdRadius = 0.5f;
-							float UsdConeAngle = 90.0f;
-							float UsdConeSoftness = 0.0f;
-							if (IntensityAttr.Get<float>(&UsdIntensity, UsdTimeCode) && ExposureAttr.Get<float>(&UsdExposure, UsdTimeCode)
-								&& RadiusAttr.Get<float>(&UsdRadius, UsdTimeCode) && ConeAngleAttr.Get<float>(&UsdConeAngle, UsdTimeCode)
-								&& ConeSoftnessAttr.Get<float>(&UsdConeSoftness, UsdTimeCode))
+							if (IntensityAttr.Get<float>(&UsdIntensity, UsdTimeCode) && ExposureAttr.Get<float>(&UsdExposure, UsdTimeCode))
 							{
-								Result = UsdToUnreal::ConvertLuxShapingAPIIntensityAttr(
-									UsdIntensity,
-									UsdExposure,
-									UsdRadius,
-									UsdConeAngle,
-									UsdConeSoftness,
-									StageInfo
-								);
+								Result = UsdToUnreal::ConvertLightIntensity(UsdIntensity, UsdExposure);
 							}
 
 							return Result;
@@ -1600,18 +1718,20 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 						ConeAngleAttr.Get<float>(&DefaultUsdConeAngle);
 						ConeSoftnessAttr.Get<float>(&DefaultUsdConeSoftness);
 
-						float Default = 0.0f;
-						UsdToUnreal::ConvertConeAngleSoftnessAttr(DefaultUsdConeAngle, DefaultUsdConeSoftness, Default);
+						float DefaultInnerConeAngle = 0.0f;
+						float DefaultOuterConeAngle = 0.0f;
+						UsdToUnreal::ConvertSpotLightConeAngles(DefaultUsdConeAngle, DefaultUsdConeSoftness, DefaultOuterConeAngle, DefaultInnerConeAngle);
 
-						Reader.FloatReader = [ConeAngleAttr, ConeSoftnessAttr, Default](double UsdTimeCode)
+						Reader.FloatReader = [ConeAngleAttr, ConeSoftnessAttr, DefaultInnerConeAngle](double UsdTimeCode)
 						{
-							float Result = Default;
+							float Result = DefaultInnerConeAngle;
 
 							float UsdConeAngle = 90.0f;
 							float UsdConeSoftness = 0.0f;
 							if (ConeAngleAttr.Get<float>(&UsdConeAngle, UsdTimeCode) && ConeSoftnessAttr.Get<float>(&UsdConeSoftness, UsdTimeCode))
 							{
-								UsdToUnreal::ConvertConeAngleSoftnessAttr(UsdConeAngle, UsdConeSoftness, Result);
+								float OuterConeAngle = 0.0f;
+								UsdToUnreal::ConvertSpotLightConeAngles(UsdConeAngle, UsdConeSoftness, OuterConeAngle, Result);
 							}
 
 							return Result;
@@ -1634,30 +1754,21 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 						// Default values directly from pxr/usd/usdLux/schema.usda
 						float DefaultUsdIntensity = 1.0f;
 						float DefaultUsdExposure = 0.0f;
-						float DefaultUsdRadius = 0.5f;
 
 						IntensityAttr.Get<float>(&DefaultUsdIntensity);
 						ExposureAttr.Get<float>(&DefaultUsdExposure);
-						RadiusAttr.Get<float>(&DefaultUsdRadius);
 
-						float Default = UsdToUnreal::ConvertSphereLightIntensityAttr(
-							DefaultUsdIntensity,
-							DefaultUsdExposure,
-							DefaultUsdRadius,
-							StageInfo
-						);
+						float Default = UsdToUnreal::ConvertLightIntensity(DefaultUsdIntensity, DefaultUsdExposure);
 
-						Reader.FloatReader = [IntensityAttr, ExposureAttr, RadiusAttr, Default, StageInfo](double UsdTimeCode)
+						Reader.FloatReader = [IntensityAttr, ExposureAttr, Default, StageInfo](double UsdTimeCode)
 						{
 							float Result = Default;
 
 							float UsdIntensity = 1.0f;
 							float UsdExposure = 0.0f;
-							float UsdRadius = 0.5f;
-							if (IntensityAttr.Get<float>(&UsdIntensity, UsdTimeCode) && ExposureAttr.Get<float>(&UsdExposure, UsdTimeCode)
-								&& RadiusAttr.Get<float>(&UsdRadius, UsdTimeCode))
+							if (IntensityAttr.Get<float>(&UsdIntensity, UsdTimeCode) && ExposureAttr.Get<float>(&UsdExposure, UsdTimeCode))
 							{
-								Result = UsdToUnreal::ConvertSphereLightIntensityAttr(UsdIntensity, UsdExposure, UsdRadius, StageInfo);
+								Result = UsdToUnreal::ConvertLightIntensity(UsdIntensity, UsdExposure);
 							}
 
 							return Result;
@@ -1715,42 +1826,27 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 			{
 				pxr::UsdAttribute IntensityAttr = RectLight.GetIntensityAttr();
 				pxr::UsdAttribute ExposureAttr = RectLight.GetExposureAttr();
-				pxr::UsdAttribute WidthAttr = RectLight.GetWidthAttr();
-				pxr::UsdAttribute HeightAttr = RectLight.GetHeightAttr();
 
-				if (IntensityAttr && ExposureAttr && WidthAttr && HeightAttr)
+				if (IntensityAttr && ExposureAttr)
 				{
 					// Default values directly from pxr/usd/usdLux/schema.usda
 					float DefaultUsdIntensity = 1.0f;
 					float DefaultUsdExposure = 0.0f;
-					float DefaultUsdWidth = 1.0f;
-					float DefaultUsdHeight = 1.0f;
 
 					IntensityAttr.Get<float>(&DefaultUsdIntensity);
 					ExposureAttr.Get<float>(&DefaultUsdExposure);
-					WidthAttr.Get<float>(&DefaultUsdWidth);
-					HeightAttr.Get<float>(&DefaultUsdHeight);
 
-					float Default = UsdToUnreal::ConvertRectLightIntensityAttr(
-						DefaultUsdIntensity,
-						DefaultUsdExposure,
-						DefaultUsdWidth,
-						DefaultUsdHeight,
-						StageInfo
-					);
+					float Default = UsdToUnreal::ConvertLightIntensity(DefaultUsdIntensity, DefaultUsdExposure);
 
-					Reader.FloatReader = [IntensityAttr, ExposureAttr, WidthAttr, HeightAttr, Default, StageInfo](double UsdTimeCode)
+					Reader.FloatReader = [IntensityAttr, ExposureAttr, Default, StageInfo](double UsdTimeCode)
 					{
 						float Result = Default;
 
 						float UsdIntensity = 1.0f;
 						float UsdExposure = 0.0f;
-						float UsdWidth = 1.0f;
-						float UsdHeight = 1.0f;
-						if (IntensityAttr.Get<float>(&UsdIntensity, UsdTimeCode) && ExposureAttr.Get<float>(&UsdExposure, UsdTimeCode)
-							&& WidthAttr.Get<float>(&UsdWidth, UsdTimeCode) && HeightAttr.Get<float>(&UsdHeight, UsdTimeCode))
+						if (IntensityAttr.Get<float>(&UsdIntensity, UsdTimeCode) && ExposureAttr.Get<float>(&UsdExposure, UsdTimeCode))
 						{
-							Result = UsdToUnreal::ConvertRectLightIntensityAttr(UsdIntensity, UsdExposure, UsdWidth, UsdHeight, StageInfo);
+							Result = UsdToUnreal::ConvertLightIntensity(UsdIntensity, UsdExposure);
 						}
 
 						return Result;
@@ -1765,18 +1861,23 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 			{
 				if (pxr::UsdAttribute Attr = DiskLight.GetRadiusAttr())
 				{
-					// Our conversion is that Width == Height == 2 * Radius
-
+					// The convention is that we fake a disk light with a rect light. For area lights the most important thing
+					// is to preserve the area though, so here we compute the side of the rect light that would produce the same
+					// total area as the disk
 					float Default = 0.0;
 					Attr.Get<float>(&Default);
-					Default = 2.0f * UsdToUnreal::ConvertDistance(StageInfo, Default);
+					float UsdArea = PI * Default * Default;
+					float UsdSquareSide = FMath::Sqrt(UsdArea);
+					Default = UsdToUnreal::ConvertDistance(StageInfo, UsdSquareSide);
 
 					Reader.FloatReader = [Attr, Default, StageInfo](double UsdTimeCode)
 					{
 						float Result = Default;
 						if (Attr.Get<float>(&Result, UsdTimeCode))
 						{
-							Result = 2.0f * UsdToUnreal::ConvertDistance(StageInfo, Result);
+							float UsdArea = PI * Result * Result;
+							float UsdSquareSide = FMath::Sqrt(UsdArea);
+							Result = UsdToUnreal::ConvertDistance(StageInfo, UsdSquareSide);
 						}
 
 						return Result;
@@ -1788,32 +1889,27 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 			{
 				pxr::UsdAttribute IntensityAttr = DiskLight.GetIntensityAttr();
 				pxr::UsdAttribute ExposureAttr = DiskLight.GetExposureAttr();
-				pxr::UsdAttribute RadiusAttr = DiskLight.GetRadiusAttr();
 
-				if (IntensityAttr && ExposureAttr && RadiusAttr)
+				if (IntensityAttr && ExposureAttr)
 				{
 					// Default values directly from pxr/usd/usdLux/schema.usda
 					float DefaultUsdIntensity = 1.0f;
 					float DefaultUsdExposure = 0.0f;
-					float DefaultUsdRadius = 0.5f;
 
 					IntensityAttr.Get<float>(&DefaultUsdIntensity);
 					ExposureAttr.Get<float>(&DefaultUsdExposure);
-					RadiusAttr.Get<float>(&DefaultUsdRadius);
 
-					float Default = UsdToUnreal::ConvertDiskLightIntensityAttr(DefaultUsdIntensity, DefaultUsdExposure, DefaultUsdRadius, StageInfo);
+					float Default = UsdToUnreal::ConvertLightIntensity(DefaultUsdIntensity, DefaultUsdExposure);
 
-					Reader.FloatReader = [IntensityAttr, ExposureAttr, RadiusAttr, Default, StageInfo](double UsdTimeCode)
+					Reader.FloatReader = [IntensityAttr, ExposureAttr, Default, StageInfo](double UsdTimeCode)
 					{
 						float Result = Default;
 
 						float UsdIntensity = 1.0f;
 						float UsdExposure = 0.0f;
-						float UsdRadius = 0.5f;
-						if (IntensityAttr.Get<float>(&UsdIntensity, UsdTimeCode) && ExposureAttr.Get<float>(&UsdExposure, UsdTimeCode)
-							&& RadiusAttr.Get<float>(&UsdRadius, UsdTimeCode))
+						if (IntensityAttr.Get<float>(&UsdIntensity, UsdTimeCode) && ExposureAttr.Get<float>(&UsdExposure, UsdTimeCode))
 						{
-							Result = UsdToUnreal::ConvertDiskLightIntensityAttr(UsdIntensity, UsdExposure, UsdRadius, StageInfo);
+							Result = UsdToUnreal::ConvertLightIntensity(UsdIntensity, UsdExposure);
 						}
 
 						return Result;
@@ -1842,8 +1938,8 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 			}
 			else if (PropertyPath == UnrealIdentifiers::IntensityPropertyName)
 			{
-				pxr::UsdAttribute IntensityAttr = SphereLight.GetIntensityAttr();
-				pxr::UsdAttribute ExposureAttr = SphereLight.GetExposureAttr();
+				pxr::UsdAttribute IntensityAttr = DistantLight.GetIntensityAttr();
+				pxr::UsdAttribute ExposureAttr = DistantLight.GetExposureAttr();
 
 				if (IntensityAttr && ExposureAttr)
 				{
@@ -1854,7 +1950,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 					IntensityAttr.Get<float>(&DefaultUsdIntensity);
 					ExposureAttr.Get<float>(&DefaultUsdExposure);
 
-					float Default = UsdToUnreal::ConvertDistantLightIntensityAttr(DefaultUsdIntensity, DefaultUsdExposure);
+					float Default = UsdToUnreal::ConvertLightIntensity(DefaultUsdIntensity, DefaultUsdExposure);
 
 					Reader.FloatReader = [IntensityAttr, ExposureAttr, Default, StageInfo](double UsdTimeCode)
 					{
@@ -1864,7 +1960,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 						float UsdExposure = 0.0f;
 						if (IntensityAttr.Get<float>(&UsdIntensity, UsdTimeCode) && ExposureAttr.Get<float>(&UsdExposure, UsdTimeCode))
 						{
-							Result = UsdToUnreal::ConvertDistantLightIntensityAttr(UsdIntensity, UsdExposure);
+							Result = UsdToUnreal::ConvertLightIntensity(UsdIntensity, UsdExposure);
 						}
 
 						return Result;
@@ -1873,12 +1969,14 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 				}
 			}
 		}
-		else if (pxr::UsdLuxDomeLight DomeLight{UsdPrim})
+		else if (UsdPrim.IsA<pxr::UsdLuxDomeLight>() || UsdPrim.IsA<pxr::UsdLuxDomeLight_1>())
 		{
+			pxr::UsdLuxNonboundableLightBase LightBase{UsdPrim};
+
 			if (PropertyPath == UnrealIdentifiers::IntensityPropertyName)
 			{
-				pxr::UsdAttribute IntensityAttr = SphereLight.GetIntensityAttr();
-				pxr::UsdAttribute ExposureAttr = SphereLight.GetExposureAttr();
+				pxr::UsdAttribute IntensityAttr = LightBase.GetIntensityAttr();
+				pxr::UsdAttribute ExposureAttr = LightBase.GetExposureAttr();
 
 				if (IntensityAttr && ExposureAttr)
 				{
@@ -1889,7 +1987,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 					IntensityAttr.Get<float>(&DefaultUsdIntensity);
 					ExposureAttr.Get<float>(&DefaultUsdExposure);
 
-					float Default = UsdToUnreal::ConvertLightIntensityAttr(DefaultUsdIntensity, DefaultUsdExposure);
+					float Default = UsdToUnreal::ConvertLightIntensity(DefaultUsdIntensity, DefaultUsdExposure);
 
 					Reader.FloatReader = [IntensityAttr, ExposureAttr, Default, StageInfo](double UsdTimeCode)
 					{
@@ -1899,7 +1997,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 						float UsdExposure = 0.0f;
 						if (IntensityAttr.Get<float>(&UsdIntensity, UsdTimeCode) && ExposureAttr.Get<float>(&UsdExposure, UsdTimeCode))
 						{
-							Result = UsdToUnreal::ConvertLightIntensityAttr(UsdIntensity, UsdExposure);
+							Result = UsdToUnreal::ConvertLightIntensity(UsdIntensity, UsdExposure);
 						}
 
 						return Result;
@@ -2284,16 +2382,22 @@ bool UnrealToUsd::ConvertCameraComponent(const UCineCameraComponent& CameraCompo
 		UsdUtils::NotifyIfOverriddenOpinion(Attr);
 	}
 
-	if (pxr::UsdAttribute Attr = GeomCamera.CreateFocusDistanceAttr())
+	if (CameraComponent.FocusSettings.FocusMethod == ECameraFocusMethod::Manual)
 	{
-		Attr.Set<float>(UnrealToUsd::ConvertDistance(StageInfo, CameraComponent.FocusSettings.ManualFocusDistance), UsdTimeCode);
-		UsdUtils::NotifyIfOverriddenOpinion(Attr);
-	}
+		if (CameraComponent.PostProcessSettings.bOverride_DepthOfFieldFstop)
+		{
+			if (pxr::UsdAttribute Attr = GeomCamera.CreateFStopAttr())
+			{
+				Attr.Set<float>(CameraComponent.PostProcessSettings.DepthOfFieldFstop, UsdTimeCode);
+				UsdUtils::NotifyIfOverriddenOpinion(Attr);
+			}
+		}
 
-	if (pxr::UsdAttribute Attr = GeomCamera.CreateFStopAttr())
-	{
-		Attr.Set<float>(CameraComponent.CurrentAperture, UsdTimeCode);
-		UsdUtils::NotifyIfOverriddenOpinion(Attr);
+		if (pxr::UsdAttribute Attr = GeomCamera.CreateFocusDistanceAttr())
+		{
+			Attr.Set<float>(UnrealToUsd::ConvertDistance(StageInfo, CameraComponent.FocusSettings.ManualFocusDistance), UsdTimeCode);
+			UsdUtils::NotifyIfOverriddenOpinion(Attr);
+		}
 	}
 
 	if (pxr::UsdAttribute Attr = GeomCamera.CreateHorizontalApertureAttr())
@@ -2320,10 +2424,13 @@ bool UnrealToUsd::ConvertCameraComponent(const UCineCameraComponent& CameraCompo
 		UsdUtils::NotifyIfOverriddenOpinion(Attr);
 	}
 
-	if (pxr::UsdAttribute Attr = GeomCamera.CreateExposureAttr(); CameraComponent.PostProcessSettings.bOverride_AutoExposureBias)
+	if (CameraComponent.PostProcessSettings.bOverride_AutoExposureBias)
 	{
-		Attr.Set<float>(CameraComponent.PostProcessSettings.AutoExposureBias, UsdTimeCode);
-		UsdUtils::NotifyIfOverriddenOpinion(Attr);
+		if (pxr::UsdAttribute Attr = GeomCamera.CreateExposureAttr())
+		{
+			Attr.Set<float>(CameraComponent.PostProcessSettings.AutoExposureBias, UsdTimeCode);
+			UsdUtils::NotifyIfOverriddenOpinion(Attr);
+		}
 	}
 
 	if (pxr::UsdAttribute Attr = GeomCamera.CreateProjectionAttr())
@@ -2364,6 +2471,34 @@ bool UnrealToUsd::ConvertCameraComponent(const UCineCameraComponent& CameraCompo
 			Attr.Set<pxr::GfVec2f>(ClippingRangeUsdUnits, UsdTimeCode);
 
 			UsdUtils::NotifyIfOverriddenOpinion(Attr);
+		}
+	}
+
+	if (CameraComponent.PostProcessSettings.bOverride_AutoExposureMethod && CameraComponent.PostProcessSettings.AutoExposureMethod == EAutoExposureMethod::AEM_Manual)
+	{
+		if (pxr::UsdAttribute Attr = GeomCamera.CreateExposureFStopAttr())
+		{
+			Attr.Set<float>(CameraComponent.CurrentAperture, UsdTimeCode);
+			UsdUtils::NotifyIfOverriddenOpinion(Attr);
+		}
+
+		if (CameraComponent.PostProcessSettings.bOverride_CameraISO)
+		{
+			if (pxr::UsdAttribute Attr = GeomCamera.CreateExposureIsoAttr())
+			{
+				Attr.Set<float>(CameraComponent.PostProcessSettings.CameraISO, UsdTimeCode);
+				UsdUtils::NotifyIfOverriddenOpinion(Attr);
+			}
+		}
+
+		if (CameraComponent.PostProcessSettings.bOverride_CameraShutterSpeed)
+		{
+			if (pxr::UsdAttribute Attr = GeomCamera.CreateExposureTimeAttr())
+			{
+				float UsdValue = CameraComponent.PostProcessSettings.CameraShutterSpeed != 0.0f ? (1.0f / CameraComponent.PostProcessSettings.CameraShutterSpeed) : 0.0f;
+				Attr.Set<float>(UsdValue, UsdTimeCode);
+				UsdUtils::NotifyIfOverriddenOpinion(Attr);
+			}
 		}
 	}
 
@@ -3598,7 +3733,8 @@ bool UnrealToUsd::ConvertMaterialOverrides(
 	const TArray<UMaterialInterface*> MaterialOverrides,
 	pxr::UsdPrim& UsdPrim,
 	int32 LowestLOD,
-	int32 HighestLOD
+	int32 HighestLOD,
+	bool bCheckAssetUserData
 )
 {
 #if WITH_EDITOR
@@ -3733,12 +3869,16 @@ bool UnrealToUsd::ConvertMaterialOverrides(
 				continue;
 			}
 
+			const UUsdMeshAssetUserData* UserData = bCheckAssetUserData
+				? const_cast<UGeometryCache*>(GeometryCache)->GetAssetUserData<UUsdMeshAssetUserData>()
+				: nullptr;
+
 			// If we have user data this is one of our meshes, so we know exactly the prim that corresponds to each
 			// material slot. Let's use that.
 			//
 			// const_cast as there's no const access to asset user data on IInterface_AssetUserData, but we won't
 			// modify anything
-			if (const UUsdMeshAssetUserData* UserData = const_cast<UGeometryCache*>(GeometryCache)->GetAssetUserData<UUsdMeshAssetUserData>())
+			if (UserData)
 			{
 				AuthorOverrideViaUserData(UserData, MatIndex, {MeshPrimPath}, Override->GetPathName());
 			}
@@ -3777,7 +3917,9 @@ bool UnrealToUsd::ConvertMaterialOverrides(
 		}
 		const bool bHasLODs = NumLODs > 1;
 
-		const UUsdMeshAssetUserData* UserData = const_cast<UStaticMesh*>(StaticMesh)->GetAssetUserData<UUsdMeshAssetUserData>();
+		const UUsdMeshAssetUserData* UserData = bCheckAssetUserData
+			? const_cast<UStaticMesh*>(StaticMesh)->GetAssetUserData<UUsdMeshAssetUserData>() 
+			: nullptr;
 
 		for (int32 MatIndex = 0; MatIndex < MaterialOverrides.Num(); ++MatIndex)
 		{
@@ -3850,7 +3992,9 @@ bool UnrealToUsd::ConvertMaterialOverrides(
 			return false;
 		}
 
-		const UUsdMeshAssetUserData* UserData = const_cast<USkeletalMesh*>(SkeletalMesh)->GetAssetUserData<UUsdMeshAssetUserData>();
+		const UUsdMeshAssetUserData* UserData = bCheckAssetUserData
+			? const_cast<USkeletalMesh*>(SkeletalMesh)->GetAssetUserData<UUsdMeshAssetUserData>()
+			: nullptr;
 
 		TIndirectArray<FSkeletalMeshLODRenderData>& LodRenderData = RenderData->LODRenderData;
 		if (LodRenderData.Num() == 0)
@@ -4516,6 +4660,11 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 		return UEValue;
 	};
 
+	TFunction<float(float)> InvertConversion = [StageInfo](float UEValue)
+	{
+		return UEValue != 0.0f ? (1.0f / UEValue) : 0.0f;
+	};
+
 	TFunction<bool(bool)> NoBoolConversion = [](bool Value)
 	{
 		return Value;
@@ -4565,8 +4714,6 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 			{
 				return false;
 			}
-
-			Xformable.CreateXformOpOrderAttr();
 
 			// Clear existing transform data and leave just one Transform op there
 			pxr::UsdGeomXformOp TransformOp = UE::USDPrimConversion::Private::ForceMatrixXform(Xformable);
@@ -4761,6 +4908,9 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 			pxr::UsdAttribute ExposureAttr = GeomCamera.CreateExposureAttr();
 			pxr::UsdAttribute ProjectionAttr = GeomCamera.CreateProjectionAttr();
 			pxr::UsdAttribute ClippingRangeAttr = GeomCamera.CreateClippingRangeAttr();
+			pxr::UsdAttribute ExposureFStopAttr = GeomCamera.CreateExposureFStopAttr();
+			pxr::UsdAttribute ExposureISOAttr = GeomCamera.CreateExposureIsoAttr();
+			pxr::UsdAttribute ExposureTimeAttr = GeomCamera.CreateExposureTimeAttr();
 
 			TFunction<void(float, double)> FocalLengthSetter = CreateCachedAttrSetter(FocalLengthAttr, DistanceConversion);
 			TFunction<void(float, double)> FocusDistanceSetter = CreateCachedAttrSetter(FocusDistanceAttr, DistanceConversion);
@@ -4772,6 +4922,9 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 			TFunction<void(float, double)> ExposureSetter = CreateCachedAttrSetter(ExposureAttr, NoFloatConversion);
 			TFunction<void(ECameraProjectionMode::Type, double)> ProjectionSetter = CreateCachedAttrSetter(ProjectionAttr, ProjectionConversion);
 			TFunction<void(const FVector2D&, double)> ClippingRangeSetter = CreateCachedAttrSetter(ClippingRangeAttr, ClippingRangeConversion);
+			TFunction<void(float, double)> ExposureFStopSetter = CreateCachedAttrSetter(ExposureFStopAttr, NoFloatConversion);
+			TFunction<void(float, double)> ExposureISOSetter = CreateCachedAttrSetter(ExposureISOAttr, NoFloatConversion);
+			TFunction<void(float, double)> ExposureTimeSetter = CreateCachedAttrSetter(ExposureTimeAttr, InvertConversion);
 
 			float DefaultUEFarPlane = FLT_MAX;
 			if (ClippingRangeAttr)
@@ -4794,7 +4947,10 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 							 VerticalApertureOffsetSetter,
 							 ExposureSetter,
 							 ProjectionSetter,
-							 ClippingRangeSetter](double UsdTimeCode) mutable
+							 ClippingRangeSetter,
+							 ExposureFStopSetter,
+							 ExposureISOSetter,
+							 ExposureTimeSetter](double UsdTimeCode) mutable
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(CameraBaker);
 
@@ -4806,7 +4962,12 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 
 				FocalLengthSetter(CameraComponent->CurrentFocalLength, UsdTimeCode);
 				FocusDistanceSetter(CameraComponent->FocusSettings.ManualFocusDistance, UsdTimeCode);
-				FStopSetter(CameraComponent->CurrentAperture, UsdTimeCode);
+
+				if (CameraComponent->PostProcessSettings.bOverride_DepthOfFieldFstop)
+				{
+					FStopSetter(CameraComponent->PostProcessSettings.DepthOfFieldFstop, UsdTimeCode);
+				}
+
 				HorizontalApertureSetter(CameraComponent->Filmback.SensorWidth, UsdTimeCode);
 				VerticalApertureSetter(CameraComponent->Filmback.SensorHeight, UsdTimeCode);
 				HorizontalApertureOffsetSetter(CameraComponent->Filmback.SensorHorizontalOffset, UsdTimeCode);
@@ -4838,6 +4999,18 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 				if (bWriteClippingRange)
 				{
 					ClippingRangeSetter(UEClippingRange, UsdTimeCode);
+				}
+
+				ExposureFStopSetter(CameraComponent->CurrentAperture, UsdTimeCode);
+
+				if (CameraComponent->PostProcessSettings.bOverride_CameraISO)
+				{
+					ExposureISOSetter(CameraComponent->PostProcessSettings.CameraISO, UsdTimeCode);
+				}
+
+				if (CameraComponent->PostProcessSettings.bOverride_CameraShutterSpeed)
+				{
+					ExposureTimeSetter(CameraComponent->PostProcessSettings.CameraShutterSpeed, UsdTimeCode);
 				}
 			};
 		}
@@ -4878,6 +5051,9 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 		TFunction<void(float, double)> TemperatureSetter = CreateCachedAttrSetter(TemperatureAttr, NoFloatConversion);
 		TFunction<void(bool, double)> ShadowSetter = CreateCachedAttrSetter(ShadowEnableAttr, NoBoolConversion);
 
+		static IConsoleVariable* MinLightSourceSizeCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("USD.LightExport.MinLightSourceSize"));
+		const float MinLightSourceSize = MinLightSourceSizeCvar ? MinLightSourceSizeCvar->GetFloat() : 1.0f;
+
 		if (const URectLightComponent* RectLightComponent = Cast<URectLightComponent>(LightComponentBase))
 		{
 			static TSet<FString> RelevantProperties =
@@ -4897,7 +5073,7 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 				TFunction<const URectLightComponent*(void)> ComponentGetter = CreateComponentGetter(RectLightComponent);
 
 				TFunction<void(float, double)> WidthSetter = CreateCachedAttrSetter(WidthAttr, DistanceConversion);
-				TFunction<void(float, double)> HeightSetter = CreateCachedAttrSetter(WidthAttr, DistanceConversion);
+				TFunction<void(float, double)> HeightSetter = CreateCachedAttrSetter(HeightAttr, DistanceConversion);
 
 				BakerType = EBakingType::Light;
 				BakerFunction = [ComponentGetter,
@@ -4907,7 +5083,8 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 								 TemperatureSetter,
 								 ShadowSetter,
 								 WidthSetter,
-								 HeightSetter](double UsdTimeCode) mutable
+								 HeightSetter,
+								 MinLightSourceSize](double UsdTimeCode) mutable
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(RectLightBaker);
 
@@ -4917,25 +5094,20 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 						return;
 					}
 
-					float UEIntensity = RectLightComponent->Intensity;
-
-					float AreaInSqMeters = (RectLightComponent->SourceWidth / 100.0f) * (RectLightComponent->SourceHeight / 100.0f);
-					if (FMath::IsNearlyZero(AreaInSqMeters))
-					{
-						UEIntensity = 0.0f;
-					}
-
-					const float Steradians = PI;
+					const float SourceWidthUE = FMath::Max(RectLightComponent->SourceWidth, MinLightSourceSize);
+					const float SourceHeightUE = FMath::Max(RectLightComponent->SourceHeight, MinLightSourceSize);
+					const float SolidAngle = UsdUtils::GetRectLightSolidAngle();
+					const float AreaInSqMeters = UsdUtils::GetRectLightArea(SourceWidthUE / 100.0f, SourceHeightUE / 100.0f);
 					const float FinalIntensityNits = UsdUtils::ConvertIntensityToNits(
-						UEIntensity,
-						Steradians,
+						RectLightComponent->Intensity,
+						SolidAngle,
 						AreaInSqMeters,
 						RectLightComponent->IntensityUnits
 					);
 
 					IntensitySetter(FinalIntensityNits, UsdTimeCode);
-					WidthSetter(RectLightComponent->SourceWidth, UsdTimeCode);
-					HeightSetter(RectLightComponent->SourceHeight, UsdTimeCode);
+					WidthSetter(SourceWidthUE, UsdTimeCode);
+					HeightSetter(SourceHeightUE, UsdTimeCode);
 
 					ColorSetter(RectLightComponent->LightColor, UsdTimeCode);
 					EnableTemperatureSetter(RectLightComponent->bUseTemperature, UsdTimeCode);
@@ -4981,7 +5153,8 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 								 TemperatureSetter,
 								 ShadowSetter,
 								 AngleSetter,
-								 SoftnessSetter](double UsdTimeCode) mutable
+								 SoftnessSetter,
+								 MinLightSourceSize](double UsdTimeCode) mutable
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(SpotLightBaker);
 
@@ -4991,8 +5164,9 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 						return;
 					}
 
-					const float SolidAngle = 2.f * PI * (1.0f - SpotLightComponent->GetCosHalfConeAngle());
-					const float AreaInSqMeters = FMath::Max(SolidAngle * FMath::Square(SpotLightComponent->SourceRadius / 100.f), KINDA_SMALL_NUMBER);
+					const float SourceRadiusUE = FMath::Max(SpotLightComponent->SourceRadius, MinLightSourceSize);
+					const float SolidAngle = UsdUtils::GetSpotLightSolidAngle(SpotLightComponent->OuterConeAngle, SpotLightComponent->InnerConeAngle);
+					const float AreaInSqMeters = UsdUtils::GetSpotLightArea(SourceRadiusUE / 100.0f);
 					const float FinalIntensityNits = UsdUtils::ConvertIntensityToNits(
 						SpotLightComponent->Intensity,
 						SolidAngle,
@@ -5002,13 +5176,13 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 
 					IntensitySetter(FinalIntensityNits, UsdTimeCode);
 					TreatAsPointSetter(FMath::IsNearlyZero(SpotLightComponent->SourceRadius), UsdTimeCode);
-					RadiusSetter(SpotLightComponent->SourceRadius, UsdTimeCode);
-					AngleSetter(SpotLightComponent->OuterConeAngle, UsdTimeCode);
-
-					const float Softness = FMath::IsNearlyZero(SpotLightComponent->OuterConeAngle)
-											   ? 0.0
-											   : 1.0f - SpotLightComponent->InnerConeAngle / SpotLightComponent->OuterConeAngle;
-					SoftnessSetter(Softness, UsdTimeCode);
+					RadiusSetter(SourceRadiusUE, UsdTimeCode);
+					
+					float UsdConeAngle = 90.0;
+					float UsdConeSoftness = 0.0f;
+					UnrealToUsd::ConvertSpotLightConeAngles(SpotLightComponent->OuterConeAngle, SpotLightComponent->InnerConeAngle, UsdConeAngle, UsdConeSoftness);
+					AngleSetter(UsdConeAngle, UsdTimeCode);
+					SoftnessSetter(UsdConeSoftness, UsdTimeCode);
 
 					ColorSetter(SpotLightComponent->LightColor, UsdTimeCode);
 					EnableTemperatureSetter(SpotLightComponent->bUseTemperature, UsdTimeCode);
@@ -5047,7 +5221,8 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 								 ColorSetter,
 								 EnableTemperatureSetter,
 								 TemperatureSetter,
-								 ShadowSetter](double UsdTimeCode) mutable
+								 ShadowSetter,
+								 MinLightSourceSize](double UsdTimeCode) mutable
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(PointLightBaker);
 
@@ -5057,11 +5232,9 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 						return;
 					}
 
-					const float SolidAngle = 4.f * PI;
-					const float AreaInSqMeters = FMath::Max(
-						SolidAngle * FMath::Square(PointLightComponent->SourceRadius / 100.f),
-						KINDA_SMALL_NUMBER
-					);
+					const float SourceRadiusUE = FMath::Max(PointLightComponent->SourceRadius, MinLightSourceSize);
+					const float SolidAngle = UsdUtils::GetPointLightSolidAngle();
+					const float AreaInSqMeters = UsdUtils::GetPointLightArea(SourceRadiusUE / 100.0f);
 					const float FinalIntensityNits = UsdUtils::ConvertIntensityToNits(
 						PointLightComponent->Intensity,
 						SolidAngle,
@@ -5071,7 +5244,7 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 
 					IntensitySetter(FinalIntensityNits, UsdTimeCode);
 					TreatAsPointSetter(FMath::IsNearlyZero(PointLightComponent->SourceRadius), UsdTimeCode);
-					RadiusSetter(PointLightComponent->SourceRadius, UsdTimeCode);
+					RadiusSetter(SourceRadiusUE, UsdTimeCode);
 
 					ColorSetter(PointLightComponent->LightColor, UsdTimeCode);
 					EnableTemperatureSetter(PointLightComponent->bUseTemperature, UsdTimeCode);
@@ -5491,8 +5664,6 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 			{
 				if (pxr::UsdGeomXformable Xformable{UsdPrim})
 				{
-					Xformable.CreateXformOpOrderAttr();
-
 					if (pxr::UsdGeomXformOp TransformOp = UE::USDPrimConversion::Private::ForceMatrixXform(Xformable))
 					{
 						Attr = TransformOp.GetAttr();
@@ -5572,6 +5743,7 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 
 		if (pxr::UsdGeomCamera Camera{UsdPrim})
 		{
+			bool bInvertValue = false;
 			bool bConvertDistance = true;
 			TOptional<int32> ClippingPlaneIndex;
 
@@ -5586,7 +5758,7 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 			else if (PropertyPath == UnrealIdentifiers::CurrentAperturePropertyName)
 			{
 				bConvertDistance = false;
-				Attr = Camera.CreateFStopAttr();
+				Attr = Camera.CreateExposureFStopAttr();
 			}
 			else if (PropertyPath == UnrealIdentifiers::SensorWidthPropertyName)
 			{
@@ -5624,6 +5796,22 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 				Attr = Camera.CreateClippingRangeAttr();
 				ClippingPlaneIndex = 0;
 			}
+			else if (PropertyPath == UnrealIdentifiers::DepthOfFieldFstopPropertyName)
+			{
+				bConvertDistance = false;
+				Attr = Camera.CreateFStopAttr();
+			}
+			else if (PropertyPath == UnrealIdentifiers::CameraISOPropertyName)
+			{
+				bConvertDistance = false;
+				Attr = Camera.CreateExposureIsoAttr();
+			}
+			else if (PropertyPath == UnrealIdentifiers::CameraShutterSpeedPropertyName)
+			{
+				bConvertDistance = false;
+				bInvertValue = true;
+				Attr = Camera.CreateExposureTimeAttr();
+			}
 
 			// TODO: Write out animation track for camera projection? Would need a new custom Enum writer type
 
@@ -5648,6 +5836,13 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 					Result.FloatWriter = [Attr, StageInfo](float UEValue, double UsdTimeCode) mutable
 					{
 						Attr.Set(UnrealToUsd::ConvertDistance(StageInfo, UEValue), UsdTimeCode);
+					};
+				}
+				else if (bInvertValue)
+				{
+					Result.FloatWriter = [Attr](float UEValue, double UsdTimeCode) mutable
+					{
+						Attr.Set(UEValue != 0.0f ? (1.0f / UEValue) : 0.0f, UsdTimeCode);
 					};
 				}
 				else
@@ -5700,8 +5895,6 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 			{
 				if (PropertyPath == UnrealIdentifiers::SourceRadiusPropertyName)
 				{
-					OutPropertyPathsToRefresh.Add(UnrealIdentifiers::IntensityPropertyName);
-
 					Attr = SphereLight.GetRadiusAttr();
 					if (Attr)
 					{
@@ -5732,7 +5925,7 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 						}
 
 						// For now we'll assume the light intensity units are constant and the user doesn't have any light intensity unit tracks...
-						ELightUnits Units = ELightUnits::Lumens;
+						ELightUnits Units = ELightUnits::Nits;
 						if (const ULocalLightComponent* LightComponent = Cast<const ULocalLightComponent>(&Component))
 						{
 							Units = LightComponent->IntensityUnits;
@@ -5741,27 +5934,22 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 						if (Attr && RadiusAttr && ConeAngleAttr && ConeSoftnessAttr)
 						{
 							Result.FloatWriter =
-								[Attr, RadiusAttr, ConeAngleAttr, ConeSoftnessAttr, StageInfo, Units](float UEValue, double UsdTimeCode)
+								[Attr, RadiusAttr, ConeAngleAttr, ConeSoftnessAttr, StageInfo, Units](float UEIntensity, double UsdTimeCode)
 							{
 								const float UsdConeAngle = UsdUtils::GetUsdValue<float>(ConeAngleAttr, UsdTimeCode);
 								const float UsdConeSoftness = UsdUtils::GetUsdValue<float>(ConeSoftnessAttr, UsdTimeCode);
 								const float UsdRadius = UsdUtils::GetUsdValue<float>(RadiusAttr, UsdTimeCode);
 
 								float InnerConeAngle = 0.0f;
-								const float OuterConeAngle = UsdToUnreal::ConvertConeAngleSoftnessAttr(UsdConeAngle, UsdConeSoftness, InnerConeAngle);
-								const float SourceRadius = UsdToUnreal::ConvertDistance(StageInfo, UsdRadius);
+								float OuterConeAngle = 1.0f;
+								UsdToUnreal::ConvertSpotLightConeAngles(UsdConeAngle, UsdConeSoftness, OuterConeAngle, InnerConeAngle);
 
-								Attr.Set(
-									UnrealToUsd::ConvertSpotLightIntensityProperty(
-										UEValue,
-										OuterConeAngle,
-										InnerConeAngle,
-										SourceRadius,
-										StageInfo,
-										Units
-									),
-									UsdTimeCode
-								);
+								const float RadiusMeters = UsdToUnreal::ConvertDistance(StageInfo, UsdRadius) / 100.0f;
+								const float AreaSqMeters = UsdUtils::GetSpotLightArea(RadiusMeters);
+								const float SolidAngle = UsdUtils::GetSpotLightSolidAngle(OuterConeAngle, InnerConeAngle);
+								const float UsdIntensity = UsdUtils::ConvertIntensityToNits(UEIntensity, SolidAngle, AreaSqMeters, Units);
+
+								Attr.Set(UsdIntensity, UsdTimeCode);
 							};
 						}
 					}
@@ -5786,13 +5974,18 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 
 						if (ConeAngleAttr && Attr)
 						{
-							Result.FloatWriter = [Attr, ConeAngleAttr](float UEValue, double UsdTimeCode)
+							Result.FloatWriter = [Attr, ConeAngleAttr](float UEInnerConeAngle, double UsdTimeCode)
 							{
-								const float UsdConeAngle = UsdUtils::GetUsdValue<float>(ConeAngleAttr, UsdTimeCode);
-								const float OuterConeAngle = UsdConeAngle;
+								// Awkwardly, to write the cone softness we need not only the inner cone angle, but
+								// the outer cone angle too. We know that the outer cone angle matches the USD cone angle,
+								// so here we just read the angle from USD
+								float UsdConeAngle = UsdUtils::GetUsdValue<float>(ConeAngleAttr, UsdTimeCode);
+								float OuterConeAngle = UsdConeAngle;
 
-								const float OutNewSoftness = UnrealToUsd::ConvertInnerConeAngleProperty(UEValue, OuterConeAngle);
-								Attr.Set(OutNewSoftness, UsdTimeCode);
+								float UsdConeSoftness = 0.0f;
+								UnrealToUsd::ConvertSpotLightConeAngles(OuterConeAngle, UEInnerConeAngle, UsdConeAngle, UsdConeSoftness);
+
+								Attr.Set(UsdConeSoftness, UsdTimeCode);
 							};
 						}
 					}
@@ -5813,7 +6006,7 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 						}
 
 						// For now we'll assume the light intensity units are constant and the user doesn't have any light intensity unit tracks...
-						ELightUnits Units = ELightUnits::Lumens;
+						ELightUnits Units = ELightUnits::Nits;
 						if (const ULocalLightComponent* LightComponent = Cast<const ULocalLightComponent>(&Component))
 						{
 							Units = LightComponent->IntensityUnits;
@@ -5821,13 +6014,16 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 
 						if (Attr && RadiusAttr)
 						{
-							Result.FloatWriter = [Attr, RadiusAttr, StageInfo, Units](float UEValue, double UsdTimeCode)
+							Result.FloatWriter = [Attr, RadiusAttr, StageInfo, Units](float UEIntensity, double UsdTimeCode)
 							{
-								const float SourceRadius = UsdToUnreal::ConvertDistance(
-									StageInfo,
-									UsdUtils::GetUsdValue<float>(RadiusAttr, UsdTimeCode)
-								);
-								Attr.Set(UnrealToUsd::ConvertPointLightIntensityProperty(UEValue, SourceRadius, StageInfo, Units), UsdTimeCode);
+								const float UsdRadius = UsdUtils::GetUsdValue<float>(RadiusAttr, UsdTimeCode);
+
+								const float RadiusMeters = UsdToUnreal::ConvertDistance(StageInfo, UsdRadius) / 100.0f;
+								const float SolidAngle = UsdUtils::GetPointLightSolidAngle();
+								const float AreaSqMeters = UsdUtils::GetPointLightArea(RadiusMeters);
+								const float UsdIntensity = UsdUtils::ConvertIntensityToNits(UEIntensity, SolidAngle, AreaSqMeters, Units);
+
+								Attr.Set(UsdIntensity, UsdTimeCode);
 							};
 						}
 					}
@@ -5840,8 +6036,6 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 					Attr = RectLight.GetWidthAttr();
 					if (Attr)
 					{
-						OutPropertyPathsToRefresh.Add(UnrealIdentifiers::IntensityPropertyName);
-
 						Result.FloatWriter = [Attr, StageInfo](float UEValue, double UsdTimeCode)
 						{
 							Attr.Set(UnrealToUsd::ConvertDistance(StageInfo, UEValue), UsdTimeCode);
@@ -5853,8 +6047,6 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 					Attr = RectLight.GetHeightAttr();
 					if (Attr)
 					{
-						OutPropertyPathsToRefresh.Add(UnrealIdentifiers::IntensityPropertyName);
-
 						Result.FloatWriter = [Attr, StageInfo](float UEValue, double UsdTimeCode)
 						{
 							Attr.Set(UnrealToUsd::ConvertDistance(StageInfo, UEValue), UsdTimeCode);
@@ -5875,7 +6067,7 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 					}
 
 					// For now we'll assume the light intensity units are constant and the user doesn't have any light intensity unit tracks...
-					ELightUnits Units = ELightUnits::Lumens;
+					ELightUnits Units = ELightUnits::Nits;
 					if (const ULocalLightComponent* LightComponent = Cast<const ULocalLightComponent>(&Component))
 					{
 						Units = LightComponent->IntensityUnits;
@@ -5883,12 +6075,18 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 
 					if (Attr && WidthAttr && HeightAttr)
 					{
-						Result.FloatWriter = [Attr, WidthAttr, HeightAttr, StageInfo, Units](float UEValue, double UsdTimeCode)
+						Result.FloatWriter = [Attr, WidthAttr, HeightAttr, StageInfo, Units](float UEIntensity, double UsdTimeCode)
 						{
-							const float Width = UsdToUnreal::ConvertDistance(StageInfo, UsdUtils::GetUsdValue<float>(WidthAttr, UsdTimeCode));
-							const float Height = UsdToUnreal::ConvertDistance(StageInfo, UsdUtils::GetUsdValue<float>(HeightAttr, UsdTimeCode));
+							const float UsdWidth = UsdUtils::GetUsdValue<float>(WidthAttr, UsdTimeCode);
+							const float UsdHeight = UsdUtils::GetUsdValue<float>(HeightAttr, UsdTimeCode);
 
-							Attr.Set(UnrealToUsd::ConvertRectLightIntensityProperty(UEValue, Width, Height, StageInfo, Units), UsdTimeCode);
+							const float WidthMeters = UsdToUnreal::ConvertDistance(StageInfo, UsdWidth) / 100.0f;
+							const float HeightMeters = UsdToUnreal::ConvertDistance(StageInfo, UsdHeight) / 100.0f;
+							const float SolidAngle = UsdUtils::GetRectLightSolidAngle();
+							const float AreaSqMeters = UsdUtils::GetRectLightArea(WidthMeters, HeightMeters);
+							const float UsdIntensity = UsdUtils::ConvertIntensityToNits(UEIntensity, SolidAngle, AreaSqMeters, Units);
+
+							Attr.Set(UsdIntensity, UsdTimeCode);
 						};
 					}
 				}
@@ -5900,8 +6098,6 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 					Attr = DiskLight.GetRadiusAttr();
 					if (Attr)
 					{
-						OutPropertyPathsToRefresh.Add(UnrealIdentifiers::IntensityPropertyName);
-
 						// Resync the other to match this one after we bake it, effectively always enforcing the UE rect light into a square shape
 						OutPropertyPathsToRefresh.Add(
 							PropertyPath == UnrealIdentifiers::SourceWidthPropertyName ? UnrealIdentifiers::SourceHeightPropertyName
@@ -5910,24 +6106,26 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 
 						Result.FloatWriter = [Attr, StageInfo](float UEValue, double UsdTimeCode)
 						{
-							Attr.Set(UnrealToUsd::ConvertDistance(StageInfo, UEValue * 0.5f), UsdTimeCode);
+							float UEArea = UEValue * UEValue;
+							float UERadius = FMath::Sqrt(UEArea / PI);
+							Attr.Set(UnrealToUsd::ConvertDistance(StageInfo, UERadius), UsdTimeCode);
 						};
 					}
 				}
 				else if (PropertyPath == UnrealIdentifiers::IntensityPropertyName)
 				{
-					Attr = RectLight.GetIntensityAttr();
+					Attr = DiskLight.GetIntensityAttr();
 					pxr::UsdAttribute RadiusAttr = DiskLight.GetRadiusAttr();
 
 					// Always clear exposure because we'll put all of our "light intensity" on the intensity attr and assume exposure
 					// is zero, as we can't manipulate something like that exposure directly from UE anyway
-					if (pxr::UsdAttribute ExposureAttr = RectLight.GetExposureAttr())
+					if (pxr::UsdAttribute ExposureAttr = DiskLight.GetExposureAttr())
 					{
 						ExposureAttr.Clear();
 					}
 
 					// For now we'll assume the light intensity units are constant and the user doesn't have any light intensity unit tracks...
-					ELightUnits Units = ELightUnits::Lumens;
+					ELightUnits Units = ELightUnits::Nits;
 					if (const ULocalLightComponent* LightComponent = Cast<const ULocalLightComponent>(&Component))
 					{
 						Units = LightComponent->IntensityUnits;
@@ -5935,11 +6133,16 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 
 					if (Attr && RadiusAttr)
 					{
-						Result.FloatWriter = [Attr, RadiusAttr, StageInfo, Units](float UEValue, double UsdTimeCode)
+						Result.FloatWriter = [Attr, RadiusAttr, StageInfo, Units](float UEIntensity, double UsdTimeCode)
 						{
-							const float Radius = UsdToUnreal::ConvertDistance(StageInfo, UsdUtils::GetUsdValue<float>(RadiusAttr, UsdTimeCode));
+							const float UsdRadius = UsdUtils::GetUsdValue<float>(RadiusAttr, UsdTimeCode);
 
-							Attr.Set(UnrealToUsd::ConvertRectLightIntensityProperty(UEValue, Radius, StageInfo, Units), UsdTimeCode);
+							const float RadiusMeters = UsdToUnreal::ConvertDistance(StageInfo, UsdRadius) / 100.0f;
+							const float SolidAngle = UsdUtils::GetDiskLightSolidAngle();
+							const float AreaSqMeters = UsdUtils::GetDiskLightArea(RadiusMeters);
+							const float UsdIntensity = UsdUtils::ConvertIntensityToNits(UEIntensity, SolidAngle, AreaSqMeters, Units);
+
+							Attr.Set(UsdIntensity, UsdTimeCode);
 						};
 					}
 				}
@@ -5963,16 +6166,40 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 
 					// Always clear exposure because we'll put all of our "light intensity" on the intensity attr and assume exposure
 					// is zero, as we can't manipulate something like that exposure directly from UE anyway
-					if (pxr::UsdAttribute ExposureAttr = RectLight.GetExposureAttr())
+					if (pxr::UsdAttribute ExposureAttr = DistantLight.GetExposureAttr())
 					{
 						ExposureAttr.Clear();
 					}
 
 					if (Attr)
 					{
-						Result.FloatWriter = [Attr](float UEValue, double UsdTimeCode)
+						Result.FloatWriter = [Attr](float UEIntensity, double UsdTimeCode)
 						{
-							Attr.Set(UnrealToUsd::ConvertLightIntensityProperty(UEValue), UsdTimeCode);
+							// Both UE and USD exclusively use lux for directional light intensity
+							Attr.Set(UEIntensity, UsdTimeCode);
+						};
+					}
+				}
+			}
+			else if (pxr::UsdLuxDomeLight DomeLight{UsdPrim})
+			{
+				if (PropertyPath == UnrealIdentifiers::IntensityPropertyName)
+				{
+					Attr = DomeLight.GetIntensityAttr();
+
+					// Always clear exposure because we'll put all of our "light intensity" on the intensity attr and assume exposure
+					// is zero, as we can't manipulate something like that exposure directly from UE anyway
+					if (pxr::UsdAttribute ExposureAttr = DomeLight.GetExposureAttr())
+					{
+						ExposureAttr.Clear();
+					}
+
+					if (Attr)
+					{
+						Result.FloatWriter = [Attr](float UEIntensity, double UsdTimeCode)
+						{
+							// Both UE and USD use a flat multiplier for dome/skylight intensity
+							Attr.Set(UEIntensity, UsdTimeCode);
 						};
 					}
 				}
@@ -6339,11 +6566,6 @@ bool UnrealToUsd::ConvertXformable(
 	return true;
 }
 
-TArray<UE::FUsdAttribute> UnrealToUsd::GetAttributesForProperty(const UE::FUsdPrim& Prim, const FName& PropertyPath)
-{
-	return UsdUtils::GetAttributesForProperty(Prim, PropertyPath);
-}
-
 TArray<UE::FUsdAttribute> UsdUtils::GetAttributesForProperty(const UE::FUsdPrim& Prim, const FName& PropertyPath)
 {
 	using namespace UnrealIdentifiers;
@@ -6375,6 +6597,11 @@ TArray<UE::FUsdAttribute> UsdUtils::GetAttributesForProperty(const UE::FUsdPrim&
 			Attrs.Emplace(Capsule.GetHeightAttr());
 			Attrs.Emplace(Capsule.GetRadiusAttr());
 		}
+		if (pxr::UsdGeomCapsule_1 Capsule_1{UsdPrim})
+		{
+			Attrs.Emplace(Capsule_1.GetHeightAttr());
+			Attrs.Emplace(Capsule_1.GetRadiusTopAttr());
+		}
 		else if (pxr::UsdGeomCone Cone{UsdPrim})
 		{
 			Attrs.Emplace(Cone.GetHeightAttr());
@@ -6388,6 +6615,11 @@ TArray<UE::FUsdAttribute> UsdUtils::GetAttributesForProperty(const UE::FUsdPrim&
 		{
 			Attrs.Emplace(Cylinder.GetHeightAttr());
 			Attrs.Emplace(Cylinder.GetRadiusAttr());
+		}
+		else if (pxr::UsdGeomCylinder_1 Cylinder_1{UsdPrim})
+		{
+			Attrs.Emplace(Cylinder_1.GetHeightAttr());
+			Attrs.Emplace(Cylinder_1.GetRadiusTopAttr());
 		}
 		else if (pxr::UsdGeomPlane Plane{UsdPrim})
 		{
@@ -6417,7 +6649,7 @@ TArray<UE::FUsdAttribute> UsdUtils::GetAttributesForProperty(const UE::FUsdPrim&
 	}
 	else if (PropertyPath == CurrentAperturePropertyName)
 	{
-		return {UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdGeomTokens->fStop)}};
+		return {UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdGeomTokens->exposureFStop)}};
 	}
 	else if (PropertyPath == SensorWidthPropertyName)
 	{
@@ -6449,55 +6681,26 @@ TArray<UE::FUsdAttribute> UsdUtils::GetAttributesForProperty(const UE::FUsdPrim&
 	{
 		return {UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdGeomTokens->clippingRange)}};
 	}
+	else if (PropertyPath == DepthOfFieldFstopPropertyName)
+	{
+		return {UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdGeomTokens->fStop)}};
+	}
+	else if (PropertyPath == CameraISOPropertyName)
+	{
+		return {UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdGeomTokens->exposureIso)}};
+	}
+	else if (PropertyPath == CameraShutterSpeedPropertyName)
+	{
+		return {UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdGeomTokens->exposureTime)}};
+	}
 
 	// Light attributes
 	else if (PropertyPath == IntensityPropertyName)
 	{
-		if (UsdPrim.IsA<pxr::UsdLuxRectLight>())
-		{
-			return {
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)},
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsWidth)},
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsHeight)}
-			};
-		}
-		else if (UsdPrim.IsA<pxr::UsdLuxDiskLight>())
-		{
-			return {
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)},
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsRadius)}
-			};
-		}
-		else if (UsdPrim.IsA<pxr::UsdLuxDistantLight>() || UsdPrim.IsA<pxr::UsdLuxDomeLight>())
-		{
-			return {
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)}
-			};
-		}
-		else if (UsdPrim.IsA<pxr::UsdLuxSphereLight>())
-		{
-			if (UsdPrim.HasAPI<pxr::UsdLuxShapingAPI>())
-			{
-				return {
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)},
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsRadius)},
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsShapingConeAngle)},
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsShapingConeSoftness)}
-				};
-			}
-			else
-			{
-				return {
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)},
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsRadius)}
-				};
-			}
-		}
+		return {
+			UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},
+			UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)}
+		};
 	}
 	else if (PropertyPath == LightColorPropertyName)
 	{
@@ -6627,7 +6830,7 @@ TArray<FName> UsdUtils::GetPropertiesForAttribute(const UE::FUsdPrim& Prim, cons
 
 		{pxr::UsdGeomTokens->focalLength, 					{CurrentFocalLengthPropertyName}},
 		{pxr::UsdGeomTokens->focusDistance, 				{ManualFocusDistancePropertyName}},
-		{pxr::UsdGeomTokens->fStop, 						{CurrentAperturePropertyName}},
+		{pxr::UsdGeomTokens->fStop, 						{DepthOfFieldFstopPropertyName}},
 		{pxr::UsdGeomTokens->horizontalAperture, 			{SensorWidthPropertyName}},
 		{pxr::UsdGeomTokens->verticalAperture, 				{SensorHeightPropertyName}},
 		{pxr::UsdGeomTokens->horizontalApertureOffset, 		{SensorHorizontalOffsetPropertyName}},
@@ -6635,10 +6838,18 @@ TArray<FName> UsdUtils::GetPropertiesForAttribute(const UE::FUsdPrim& Prim, cons
 		{pxr::UsdGeomTokens->exposure, 						{ExposureCompensationPropertyName}},
 		{pxr::UsdGeomTokens->projection, 					{ProjectionModePropertyName}},
 		{pxr::UsdGeomTokens->clippingRange, 				{OrthoFarClipPlanePropertyName, OrthoNearClipPlanePropertyName, CustomNearClipppingPlanePropertyName}},
+		{pxr::UsdGeomTokens->exposureFStop, 				{CurrentAperturePropertyName}},
+		{pxr::UsdGeomTokens->exposureIso, 					{CameraISOPropertyName}},
+		{pxr::UsdGeomTokens->exposureTime, 					{CameraShutterSpeedPropertyName}},
 
 		{pxr::UsdLuxTokens->inputsIntensity, 				{IntensityPropertyName}},
 		{pxr::UsdLuxTokens->inputsExposure, 				{IntensityPropertyName}}, // In USD true intensity is just a function of "intensity" and "exposure"
 		{pxr::UsdLuxTokens->inputsColor, 					{LightColorPropertyName}},
+		{pxr::UsdLuxTokens->inputsWidth, 					{SourceWidthPropertyName}},
+		{pxr::UsdLuxTokens->inputsHeight, 					{SourceHeightPropertyName}},
+		{pxr::UsdLuxTokens->inputsAngle, 					{LightSourceAnglePropertyName}},
+		{pxr::UsdLuxTokens->inputsShapingConeAngle, 		{OuterConeAnglePropertyName}},
+		{pxr::UsdLuxTokens->inputsShapingConeSoftness, 		{InnerConeAnglePropertyName}},
 		{pxr::UsdLuxTokens->inputsColorTemperature, 		{TemperaturePropertyName}},
 		{pxr::UsdLuxTokens->inputsEnableColorTemperature, 	{UseTemperaturePropertyName}},
 	};
@@ -6649,55 +6860,103 @@ TArray<FName> UsdUtils::GetPropertiesForAttribute(const UE::FUsdPrim& Prim, cons
 		return Iter->second;
 	}
 
-	// Check to see if it's one of the edge cases that depends on the prim type.
+	// Check to see if it's one of the edge cases that depends on the prim type
 	if (AttrToken == pxr::UsdLuxTokens->inputsRadius)
 	{
 		if (UsdPrim.IsA<pxr::UsdLuxSphereLight>())
 		{
-			return {SourceRadiusPropertyName, IntensityPropertyName};
+			return {SourceRadiusPropertyName};
 		}
 		else if (UsdPrim.IsA<pxr::UsdLuxDiskLight>())
 		{
-			return {SourceWidthPropertyName, SourceHeightPropertyName, IntensityPropertyName};
-		}
-	}
-	else if (AttrToken == pxr::UsdLuxTokens->inputsWidth)
-	{
-		if (UsdPrim.IsA<pxr::UsdLuxRectLight>())
-		{
-			return {SourceWidthPropertyName, IntensityPropertyName};
-		}
-	}
-	else if (AttrToken == pxr::UsdLuxTokens->inputsHeight)
-	{
-		if (UsdPrim.IsA<pxr::UsdLuxRectLight>())
-		{
-			return {SourceHeightPropertyName, IntensityPropertyName};
-		}
-	}
-	else if (AttrToken == pxr::UsdLuxTokens->inputsAngle)
-	{
-		if (UsdPrim.IsA<pxr::UsdLuxDistantLight>())
-		{
-			return {LightSourceAnglePropertyName};
-		}
-	}
-	else if (AttrToken == pxr::UsdLuxTokens->inputsShapingConeAngle)
-	{
-		if (UsdPrim.IsA<pxr::UsdLuxSphereLight>() && UsdPrim.HasAPI<pxr::UsdLuxShapingAPI>())
-		{
-			return {OuterConeAnglePropertyName, IntensityPropertyName};
-		}
-	}
-	else if (AttrToken == pxr::UsdLuxTokens->inputsShapingConeSoftness)
-	{
-		if (UsdPrim.IsA<pxr::UsdLuxSphereLight>() && UsdPrim.HasAPI<pxr::UsdLuxShapingAPI>())
-		{
-			return {InnerConeAnglePropertyName, IntensityPropertyName};
+			return {SourceWidthPropertyName, SourceHeightPropertyName};
 		}
 	}
 
 	return {};
+}
+
+void UsdUtils::DensifyTimeSamplesIfNeeded(
+	const UE::FUsdPrim& Prim,
+	const FName& PropertyPath,
+	TArray<double>& InOutTimeSamples
+)
+{
+	using namespace UnrealIdentifiers;
+
+	// For now, only light intensity needs densification, because the final USD intensity
+	// is intensity * 2^exposure, which is non-linear in exposure. If we only sample at
+	// authored keyframe times, linearly interpolating the resulting UE keyframes won't
+	// match the non-linear USD interpolation of the separate attributes.
+	if (PropertyPath != IntensityPropertyName)
+	{
+		return;
+	}
+
+	if (InOutTimeSamples.Num() < 2)
+	{
+		return;
+	}
+
+	FScopedUsdAllocs Allocs;
+	pxr::UsdPrim UsdPrim{Prim};
+
+	pxr::UsdAttribute ExposureAttr = UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure);
+	if (!ExposureAttr || !ExposureAttr.ValueMightBeTimeVarying())
+	{
+		return;
+	}
+
+	// Check if all exposure time samples are zero (effectively no exposure animation)
+	std::vector<double> ExposureSamples;
+	ExposureAttr.GetTimeSamples(&ExposureSamples);
+	if (ExposureSamples.empty())
+	{
+		return;
+	}
+
+	bool bAllZero = true;
+	for (double SampleTime : ExposureSamples)
+	{
+		float ExposureValue = 0.0f;
+		if (ExposureAttr.Get<float>(&ExposureValue, SampleTime) && !FMath::IsNearlyZero(ExposureValue))
+		{
+			bAllZero = false;
+			break;
+		}
+	}
+	if (bAllZero)
+	{
+		return;
+	}
+
+	// Densify: generate every integer time code between the first and last sample
+	USD_LOG_INFO(
+		TEXT("Baking light intensity animation frame-by-frame for prim '%s' because it has animated exposure, "
+			 "which combines non-linearly with intensity (intensity * 2^exposure)"),
+		*Prim.GetPrimPath().GetString()
+	);
+
+	const double First = FMath::FloorToDouble(InOutTimeSamples[0]);
+	const double Last = FMath::CeilToDouble(InOutTimeSamples.Last());
+
+	TSet<double> TimeCodeSet;
+	TimeCodeSet.Reserve(static_cast<int32>(Last - First) + 1 + InOutTimeSamples.Num());
+
+	// Preserve original samples (they may not be on integer boundaries)
+	for (double Sample : InOutTimeSamples)
+	{
+		TimeCodeSet.Add(Sample);
+	}
+
+	// Add every integer time code in the range
+	for (double TimeCode = First; TimeCode <= Last; TimeCode += 1.0)
+	{
+		TimeCodeSet.Add(TimeCode);
+	}
+
+	InOutTimeSamples = TimeCodeSet.Array();
+	InOutTimeSamples.Sort();
 }
 
 bool UnrealToUsd::ConvertDrawModeComponent(

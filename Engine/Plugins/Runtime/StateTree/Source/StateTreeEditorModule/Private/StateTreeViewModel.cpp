@@ -4,6 +4,7 @@
 
 #include "StateTree.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeEditorStyle.h"
 #include "StateTreeDelegates.h"
 #include "Debugger/StateTreeDebugger.h"
 #include "Editor.h"
@@ -15,8 +16,10 @@
 #include "StateTreeTaskBase.h"
 #include "StateTreeConditionBase.h"
 #include "StateTreeConsiderationBase.h"
+#include "StateTreeEditingSubsystem.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeEditorDataClipboardHelpers.h"
+#include "Styling/SlateBrush.h"
 #include "Misc/NotNull.h"
 #include "Misc/StringOutputDevice.h"
 
@@ -24,8 +27,21 @@
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
+bool bEnableSimpleHierarchyDrivenColors = false;
+FAutoConsoleVariableRef CVarEnableSimpleHierarchyDrivenColors(
+	TEXT("StateTree.Editor.Experimental.EnableSimpleHierarchyDrivenColors"),
+	bEnableSimpleHierarchyDrivenColors,
+	TEXT("Set true to use a straightforward approach of replacing base colors for hierarchy colors. Disable hierarchy colors in settings to use.")
+);
+
 namespace UE::StateTree::Editor
 {
+	static const FLinearColor DefaultStateColor = FLinearColor(FColor(31, 151, 167));
+
+	// These defaults only apply when using hierarchy driven colors
+	static const FLinearColor DefaultRootColor = FLinearColor(0.347f, 0.347f, 0.347f);
+	static const FLinearColor DefaultParentColor = FLinearColor(1.0f, 0.125f, 0.913f);
+
 	class FStateTreeStateTextFactory : public FCustomizableTextObjectFactory
 	{
 	public:
@@ -128,25 +144,17 @@ namespace UE::StateTree::Editor
 			IDsMap.Emplace(Node.ID, NewNodeID);
 			Node.ID = NewNodeID;
 
-			if (Node.Node.IsValid())
+			if (Node.GetNode().IsValid())
 			{
-				CollectStateLinks(Node.Node.GetScriptStruct(), Node.Node.GetMutableMemory(), Links);
+				CollectStateLinks(Node.GetNode().GetScriptStruct(), Node.GetNode().GetMemory(), Links);
 			}
-			if (Node.Instance.IsValid())
+			if (Node.GetInstance().IsValid())
 			{
-				CollectStateLinks(Node.Instance.GetScriptStruct(), Node.Instance.GetMutableMemory(), Links);
+				CollectStateLinks(Node.GetInstance().GetStruct(), Node.GetInstance().GetMutableMemory(), Links);
 			}
-			if (Node.InstanceObject)
+			if (Node.GetExecutionRuntimeData().IsValid())
 			{
-				CollectStateLinks(Node.InstanceObject->GetClass(), Node.InstanceObject, Links);
-			}
-			if (Node.ExecutionRuntimeData.IsValid())
-			{
-				CollectStateLinks(Node.ExecutionRuntimeData.GetScriptStruct(), Node.ExecutionRuntimeData.GetMutableMemory(), Links);
-			}
-			if (Node.ExecutionRuntimeDataObject)
-			{
-				CollectStateLinks(Node.ExecutionRuntimeDataObject->GetClass(), Node.ExecutionRuntimeDataObject, Links);
+				CollectStateLinks(Node.GetExecutionRuntimeData().GetStruct(), Node.GetExecutionRuntimeData().GetMutableMemory(), Links);
 			}
 		}
 	}
@@ -156,10 +164,14 @@ namespace UE::StateTree::Editor
 	{
 		State->Modify();
 
+		const FGuid OldStateEventID = State->GetEventID();
+
 		const FGuid NewStateID = FGuid::NewGuid();
 		IDsMap.Emplace(State->ID, NewStateID);
 		State->ID = NewStateID;
 		
+		IDsMap.Emplace(OldStateEventID, State->GetEventID());
+
 		const FGuid NewParametersID = FGuid::NewGuid();
 		IDsMap.Emplace(State->Parameters.ID, NewParametersID);
 		State->Parameters.ID = NewParametersID;
@@ -367,9 +379,10 @@ namespace Private
 			return ArrayIndex;
 		}
 	};
-}
 
-};
+} //namespace Private
+
+} // namespace UE::StateTree::Editor
 
 FStateTreeViewModel::FStateTreeViewModel()
 	: TreeDataWeak(nullptr)
@@ -422,6 +435,16 @@ const UStateTreeEditorData* FStateTreeViewModel::GetStateTreeEditorData() const
 	return TreeDataWeak.Get();
 }
 
+const UStateTreeSchema* FStateTreeViewModel::GetStateTreeSchema() const
+{
+	if (const UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		return TreeData->Schema;
+	}
+
+	return nullptr;
+}
+
 const UStateTreeState* FStateTreeViewModel::GetStateByID(const FGuid StateID) const
 {
 	if (const UStateTreeEditorData* TreeData = TreeDataWeak.Get())
@@ -440,11 +463,42 @@ UStateTreeState* FStateTreeViewModel::GetMutableStateByID(const FGuid StateID) c
 	return nullptr;
 }
 
+const FStateTreeTransition* FStateTreeViewModel::GetTransitionByID(const FGuid TransitionID) const
+{
+	return GetMutableTransitionByID(TransitionID);
+}
+
+FStateTreeTransition* FStateTreeViewModel::GetMutableTransitionByID(const FGuid TransitionID) const
+{
+	FStateTreeTransition* Result = nullptr;
+
+	auto FindMatchingTransition = [&](UStateTreeState& HierarchyState, UStateTreeState* ParentState)
+	{
+		for (FStateTreeTransition& Transition : HierarchyState.Transitions)
+		{
+			if (Transition.ID == TransitionID)
+			{
+				Result = &Transition;
+				return EStateTreeVisitor::Break;
+			}
+		}
+
+		return EStateTreeVisitor::Continue;
+	};
+
+	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		TreeData->VisitHierarchy(FindMatchingTransition);
+	}
+
+	return Result;
+}
+
 void FStateTreeViewModel::HandleIdentifierChanged(const UStateTree& StateTree) const
 {
 	if (GetStateTree() == &StateTree)
 	{
-		OnAssetChanged.Broadcast();
+		NotifyAssetChangedExternally();
 	}
 }
 
@@ -630,26 +684,26 @@ void FStateTreeViewModel::HandleEnableStateBreakpoint(EStateTreeBreakpointType T
 	if (CanAddStateBreakpoint(Type))
 	{
 		const FScopedTransaction Transaction(LOCTEXT("AddStateBreakpoint", "Add State Breakpoint(s)"));
-		EditorData->Modify();
+		EditorData->Modify(/*bAlwaysMarkDirty*/false);
 		for (int Index = 0; Index < ValidatedSelectedStates.Num(); ++Index)
 		{
 			const UStateTreeState* SelectedState = ValidatedSelectedStates[Index];
 			if (HasBreakpoint[Index] == false && SelectedState != nullptr)
 			{
-				EditorData->AddBreakpoint(SelectedState->ID, Type);	
+				EditorData->AddBreakpoint(SelectedState->ID, Type);
 			}
 		}
 	}
 	else if (CanRemoveStateBreakpoint(Type))
 	{
 		const FScopedTransaction Transaction(LOCTEXT("RemoveStateBreakpoint", "Remove State Breakpoint(s)"));
-		EditorData->Modify();
+		EditorData->Modify(/*bAlwaysMarkDirty*/false);
 		for (int Index = 0; Index < ValidatedSelectedStates.Num(); ++Index)
 		{
 			const UStateTreeState* SelectedState = ValidatedSelectedStates[Index];
 			if (HasBreakpoint[Index] && SelectedState != nullptr)
 			{
-				EditorData->RemoveBreakpoint(SelectedState->ID, Type);	
+				EditorData->RemoveBreakpoint(SelectedState->ID, Type);
 			}
 		}
 	}
@@ -858,15 +912,54 @@ void FStateTreeViewModel::GetLinkStates(FGuid StateID, TArray<FGuid>& LinkingIn,
 	}
 }
 
+UStateTreeState* FStateTreeViewModel::GetTransitionToState(TNotNull<const UStateTreeState*> TransitionOwningState, const FGuid TransitionID) const
+{
+	const FStateTreeTransition* Transition = TransitionOwningState->GetTransitionByID(TransitionID);
+	ensure(Transition);
+	if (Transition == nullptr)
+	{
+		return nullptr;
+	}
+
+	switch (Transition->State.LinkType)
+	{
+	case EStateTreeTransitionType::GotoState:
+		return GetMutableStateByID(Transition->State.ID);
+	case EStateTreeTransitionType::Parent:
+		return TransitionOwningState->Parent ? TransitionOwningState->Parent.Get() : nullptr;
+	case EStateTreeTransitionType::NextState:
+	case EStateTreeTransitionType::NextSelectableState:
+		return TransitionOwningState->GetNextSelectableSiblingState();
+	case EStateTreeTransitionType::NextParent:
+	case EStateTreeTransitionType::NextSelectableParent:
+		return TransitionOwningState->Parent ? TransitionOwningState->Parent->GetNextSelectableSiblingState() : nullptr;
+	case EStateTreeTransitionType::None:
+	case EStateTreeTransitionType::Succeeded:
+	case EStateTreeTransitionType::Failed:
+	default:
+		return nullptr;
+	}
+}
+
 void FStateTreeViewModel::PostUndo(bool bSuccess)
 {
 	// TODO: see if we can narrow this down.
-	OnAssetChanged.Broadcast();
+	NotifyAssetChangedExternally();
+
+	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+	}
 }
 
 void FStateTreeViewModel::PostRedo(bool bSuccess)
 {
-	OnAssetChanged.Broadcast();
+	NotifyAssetChangedExternally();
+
+	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+	}
 }
 
 void FStateTreeViewModel::ClearSelection()
@@ -879,6 +972,7 @@ void FStateTreeViewModel::ClearSelection()
 	SelectedStates.Reset();
 
 	const TArray<TWeakObjectPtr<UStateTreeState>> SelectedStatesArr;
+	LastSelectedState = FGuid();
 	OnSelectionChanged.Broadcast(SelectedStatesArr);
 }
 
@@ -894,10 +988,9 @@ void FStateTreeViewModel::SetSelection(UStateTreeState* Selected)
 	{
 		SelectedStates.Add(Selected);
 	}
-
-	TArray<TWeakObjectPtr<UStateTreeState>> SelectedStatesArr;
-	SelectedStatesArr.Add(Selected);
-	OnSelectionChanged.Broadcast(SelectedStatesArr);
+	
+	LastSelectedState = Selected ? Selected->ID : FGuid();
+	OnSelectionChanged.Broadcast({ Selected });
 }
 
 void FStateTreeViewModel::DeleteNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID)
@@ -926,7 +1019,7 @@ void FStateTreeViewModel::DeleteNode(TWeakObjectPtr<UStateTreeState> State, cons
 						StateNodeHandle.GetEditorNodeArray().RemoveAt(StateNodeHandle.GetNodeIndex());
 					}
 
-					UE::StateTreeEditor::RemoveInvalidBindings(InEditorData);
+					InEditorData->RemoveInvalidBindings();
 				};
 
 			UE::StateTree::PropertyHelpers::ModifyStateInPreAndPostEdit(
@@ -940,6 +1033,7 @@ void FStateTreeViewModel::DeleteNode(TWeakObjectPtr<UStateTreeState> State, cons
 
 
 			OnStateNodesChanged.Broadcast(OwnerState);
+			UStateTreeEditingSubsystem::MarkAsModified(EditorData->GetTypedOuter<UStateTree>());
 		}
 	}
 }
@@ -970,7 +1064,7 @@ void FStateTreeViewModel::DeleteAllNodes(TWeakObjectPtr<UStateTreeState> State, 
 						StateNodeHandle.GetEditorNodeArray().Empty();
 					}
 
-					UE::StateTreeEditor::RemoveInvalidBindings(InEditorData);
+					InEditorData->RemoveInvalidBindings();
 				};
 
 			UE::StateTree::PropertyHelpers::ModifyStateInPreAndPostEdit(
@@ -984,6 +1078,7 @@ void FStateTreeViewModel::DeleteAllNodes(TWeakObjectPtr<UStateTreeState> State, 
 
 
 			OnStateNodesChanged.Broadcast(OwnerState);
+			UStateTreeEditingSubsystem::MarkAsModified(EditorData->GetTypedOuter<UStateTree>());
 		}
 	}
 }
@@ -1147,30 +1242,35 @@ void FStateTreeViewModel::PasteNode(TWeakObjectPtr<UStateTreeState> State, const
 				EPropertyChangeType::ValueSet);
 
 			OnStateNodesChanged.Broadcast(OwnerState);
+			UStateTreeEditingSubsystem::MarkAsModified(EditorData->GetTypedOuter<UStateTree>());
 		}
 	}
 }
 
 void FStateTreeViewModel::PasteNodesToSelectedStates()
 {
+	TArray<UStateTreeState*> CurrentlySelectedStates;
+	GetSelectedStates(CurrentlySelectedStates);
+	PasteNodesToStates(CurrentlySelectedStates);
+}
+
+void FStateTreeViewModel::PasteNodesToStates(TConstArrayView<UStateTreeState*> States)
+{
 	if (UStateTreeEditorData* EditorData = TreeDataWeak.Get())
 	{
-		TArray<UStateTreeState*> CurrentlySelectedStates;
-		GetSelectedStates(CurrentlySelectedStates);
-
-		if (CurrentlySelectedStates.Num())
+		if (!States.IsEmpty())
 		{
 			using namespace UE::StateTreeEditor;
 			TArray<FClipboardEditorData, TInlineAllocator<4>> Clipboards;
-			Clipboards.AddDefaulted(CurrentlySelectedStates.Num());
+			Clipboards.AddDefaulted(States.Num());
 
-			for (int32 Idx = 0; Idx < CurrentlySelectedStates.Num(); ++Idx)
+			for (int32 Idx = 0; Idx < States.Num(); ++Idx)
 			{
 				FClipboardEditorData& Clipboard = Clipboards[Idx];
 
 				// any editor nodes and transitions
 				constexpr const UScriptStruct* TargetType = nullptr;
-				ImportTextAsClipboardEditorData(TargetType, EditorData, CurrentlySelectedStates[Idx], Clipboard);
+				ImportTextAsClipboardEditorData(TargetType, EditorData, States[Idx], Clipboard);
 
 				if (!Clipboard.IsValid())
 				{
@@ -1181,14 +1281,92 @@ void FStateTreeViewModel::PasteNodesToSelectedStates()
 			FScopedTransaction ScopedTransaction(LOCTEXT("PasteNodesToSelectedStatesTransaction", "Paste Nodes To Selected States"));
 			EditorData->Modify();
 
-			for (int32 Idx = 0; Idx < CurrentlySelectedStates.Num(); ++Idx)
+			for (int32 Idx = 0; Idx < States.Num(); ++Idx)
 			{
-				UStateTreeState* SelectedState = CurrentlySelectedStates[Idx];
+				UStateTreeState* SelectedState = States[Idx];
 
 				SelectedState->Modify();
 
 				PasteNodesToState(EditorData, SelectedState, Clipboards[Idx]);
 			}
+		}
+	}
+}
+
+void FStateTreeViewModel::MoveNode(TWeakObjectPtr<UStateTreeState> From, TWeakObjectPtr<UStateTreeState> To, const FGuid& ID)
+{
+	if (UStateTreeEditorData* EditorData = TreeDataWeak.Get())
+	{
+		UStateTreeState* FromState = From.Get();
+		UStateTreeState* ToState = To.Get();
+		if (FromState && ToState)
+		{
+			FScopedTransaction ScopedTransaction(LOCTEXT("MoveNodeTransaction", "Move Node To New State"));
+			const UE::StateTree::Editor::Private::FStateTreeStateNodeEditorHandle StateNodeHandle(EditorData, FromState, ID);
+			if (!StateNodeHandle.IsValid())
+			{
+				return;
+			}
+			
+			FromState->Modify();
+			ToState->Modify();
+			StateNodeHandle.EditorData->Modify();
+			
+			if (StateNodeHandle.IsTransition())
+			{
+				FStateTreeTransition& Transition = StateNodeHandle.GetTransitionArray()[StateNodeHandle.GetNodeIndex()];
+				UE::StateTree::PropertyHelpers::ModifyStateInPreAndPostEdit(
+					LOCTEXT("MoveNodeToState", "Move Node To State"),
+					ToState,
+					EditorData,
+					TEXT("Transitions"),
+					[&Transition](TNotNull<UStateTreeState*> InOwnerState, TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath& InPropertyPath)
+					{
+						InOwnerState->Transitions.Add(MoveTemp(Transition));
+					},
+					INDEX_NONE,
+					EPropertyChangeType::ValueSet);
+				DeleteNode(From, ID);
+			}
+			else
+			{
+				TArray<FStateTreeEditorNode>* TargetArray = nullptr;
+				const UScriptStruct* NodeType = StateNodeHandle.GetEditorNode().GetNode().GetScriptStruct();
+				FString RelativeNodePath;
+				if (NodeType->IsChildOf<FStateTreeTaskBase>())
+				{
+					TargetArray = &ToState->Tasks;
+					RelativeNodePath = "Tasks";
+				}
+				else if (NodeType->IsChildOf<FStateTreeConditionBase>())
+				{
+					TargetArray = &ToState->EnterConditions;
+					RelativeNodePath = "EnterConditions";
+				}
+				else if (NodeType->IsChildOf<FStateTreeConsiderationBase>())
+				{
+					TargetArray = &ToState->Considerations;
+					RelativeNodePath = "Considerations";
+				}
+				
+				FStateTreeEditorNode& EditorNode = StateNodeHandle.GetEditorNodeArray()[StateNodeHandle.GetNodeIndex()];
+				UE::StateTree::PropertyHelpers::ModifyStateInPreAndPostEdit(
+					LOCTEXT("MoveNodeToState", "Move Node To State"),
+					ToState,
+					EditorData,
+					RelativeNodePath,
+					[&TargetArray, &EditorNode](TNotNull<UStateTreeState*> InOwnerState, TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath& InPropertyPath)
+					{
+						TargetArray->Add(MoveTemp(EditorNode));
+					},
+					INDEX_NONE,
+					EPropertyChangeType::ValueSet);
+				DeleteNode(From, ID);
+			}
+			
+			OnStateNodesChanged.Broadcast(FromState);
+			OnStateNodesChanged.Broadcast(ToState);
+			UStateTreeEditingSubsystem::MarkAsModified(EditorData->GetTypedOuter<UStateTree>());
 		}
 	}
 }
@@ -1271,6 +1449,7 @@ void FStateTreeViewModel::DuplicateNode(TWeakObjectPtr<UStateTreeState> State, c
 				EPropertyChangeType::Duplicate);
 
 			OnStateNodesChanged.Broadcast(OwnerState);
+			UStateTreeEditingSubsystem::MarkAsModified(EditorData->GetTypedOuter<UStateTree>());
 		}
 	}
 }
@@ -1289,6 +1468,7 @@ void FStateTreeViewModel::SetSelection(const TArray<TWeakObjectPtr<UStateTreeSta
 		if (State.Get())
 		{
 			SelectedStates.Add(State);
+			LastSelectedState = State->ID;
 		}
 	}
 
@@ -1350,10 +1530,48 @@ bool FStateTreeViewModel::HasSelection() const
 	return SelectedStates.Num() > 0;
 }
 
+UStateTreeState* FStateTreeViewModel::GetLastSelectedState() const
+{
+	return GetMutableStateByID(LastSelectedState);
+}
+
 void FStateTreeViewModel::BringNodeToFocus(UStateTreeState* State, const FGuid NodeID)
 {
 	SetSelection(State);
 	OnBringNodeToFocus.Broadcast(State, NodeID);
+}
+
+void FStateTreeViewModel::BringBindingPathToFocus(const FPropertyBindingPath& InBindingPath)
+{
+	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		UStateTreeState* BindingPathOwnerState = const_cast<UStateTreeState*>(TreeData->GetStateByStructID(InBindingPath.GetStructID()));
+		if (BindingPathOwnerState)
+		{
+			SetSelection(BindingPathOwnerState);
+		}
+
+		OnBringBindingPathToFocus.Broadcast(BindingPathOwnerState, InBindingPath);
+	}
+}
+
+UStateTreeState* FStateTreeViewModel::GetViewState() const
+{
+	UStateTreeState* ViewState = GetLastSelectedState();
+
+	// Try to view the first root when we have no selection
+	if (!ViewState)
+	{
+		TArray<TWeakObjectPtr<UStateTreeState>> OutSubtrees;
+		GetSubTrees(OutSubtrees);
+
+		if (!OutSubtrees.IsEmpty())
+		{
+			ViewState = OutSubtrees[0].Get();
+		}
+	}
+
+	return ViewState;
 }
 
 void FStateTreeViewModel::GetPersistentExpandedStates(TSet<TWeakObjectPtr<UStateTreeState>>& OutExpandedStates)
@@ -1465,6 +1683,7 @@ void FStateTreeViewModel::AddState(UStateTreeState* AfterState)
 	}
 
 	OnStateAdded.Broadcast(ParentState, NewState);
+	UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
 }
 
 void FStateTreeViewModel::AddChildState(UStateTreeState* ParentState)
@@ -1485,6 +1704,7 @@ void FStateTreeViewModel::AddChildState(UStateTreeState* ParentState)
 	NewState->Parent = ParentState;
 
 	OnStateAdded.Broadcast(ParentState, NewState);
+	UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
 }
 
 void FStateTreeViewModel::RenameState(UStateTreeState* State, FName NewName)
@@ -1503,7 +1723,12 @@ void FStateTreeViewModel::RenameState(UStateTreeState* State, FName NewName)
 
 	FProperty* NameProperty = FindFProperty<FProperty>(UStateTreeState::StaticClass(), GET_MEMBER_NAME_CHECKED(UStateTreeState, Name));
 	FPropertyChangedEvent PropertyChangedEvent(NameProperty, EPropertyChangeType::ValueSet);
-	OnStatesChanged.Broadcast(AffectedStates, PropertyChangedEvent);
+	NotifyStatesChangedExternally(AffectedStates, PropertyChangedEvent);
+
+	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+	}
 }
 
 void FStateTreeViewModel::RemoveSelectedStates()
@@ -1556,6 +1781,7 @@ void FStateTreeViewModel::RemoveSelectedStates()
 		}
 
 		OnStatesRemoved.Broadcast(AffectedParents);
+		UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
 
 		ClearSelection();
 	}
@@ -1697,6 +1923,7 @@ void FStateTreeViewModel::PasteStatesAsChildrenFromText(const FString& TextToImp
 	{
 		OnStateAdded.Broadcast(State->Parent, State);
 	}
+	UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
 }
 
 void FStateTreeViewModel::DuplicateSelectedStates()
@@ -1818,8 +2045,393 @@ void FStateTreeViewModel::SetSelectedStatesEnabled(const bool bEnable)
 			State->bEnabled = bEnable;
 		}
 
-		OnAssetChanged.Broadcast();
+		NotifyAssetChangedExternally();
+		if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+		{
+			UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+		}
 	}
+}
+
+void FStateTreeViewModel::ForEachParent(TNotNull<UStateTreeState*> State, TFunctionRef<EStateTreeVisitor(UStateTreeState& ParentState)> InFunc) const
+{
+	UStateTreeState* ParentState = State->Parent;
+	while (ParentState)
+	{
+		EStateTreeVisitor ContinueVisitor = InFunc(*ParentState);
+		if (ContinueVisitor != EStateTreeVisitor::Continue)
+		{
+			return;
+		}
+
+		ParentState = ParentState->Parent;
+	}
+}
+
+void FStateTreeViewModel::ForEachInTransition(TNotNull<UStateTreeState*> State, TFunctionRef<EStateTreeVisitor(FStateTreeTransition& TransitionToState)> InFunc) const
+{
+	auto VisitStateTransitionsToState = [&](UStateTreeState& HierarchyState, UStateTreeState* ParentState)
+	{
+		for (FStateTreeTransition& Transition : HierarchyState.Transitions)
+		{
+			if (Transition.State.ID == State->GetLinkToState().ID)
+			{
+				EStateTreeVisitor ContinueVisitor = InFunc(Transition);
+				if (ContinueVisitor != EStateTreeVisitor::Continue)
+				{
+					return EStateTreeVisitor::Break;
+				}
+			}
+		}
+
+		return EStateTreeVisitor::Continue;
+	};
+
+	if (const UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		TreeData->VisitHierarchy(VisitStateTransitionsToState);
+	}
+}
+
+void FStateTreeViewModel::ForEachOutTransition(TNotNull<UStateTreeState*> State, TFunctionRef<EStateTreeVisitor(FStateTreeTransition& TransitionFromState)> InFunc) const
+{
+	// Note: Yes this is trivial. But the view doesn't need to know that.
+	for (FStateTreeTransition& Transition : State->Transitions)
+	{
+		EStateTreeVisitor ContinueVisitor = InFunc(Transition);
+		if (ContinueVisitor != EStateTreeVisitor::Continue)
+		{
+			return;
+		}
+	}
+}
+
+void FStateTreeViewModel::ForEachChild(TNotNull<UStateTreeState*> State, TFunctionRef<EStateTreeVisitor(UStateTreeState& ChildState)> InFunc) const
+{
+	// Note: Yes this is trivial. But the view doesn't need to know that.
+	for (UStateTreeState* Child : State->Children)
+	{
+		if (Child)
+		{
+			EStateTreeVisitor ContinueVisitor = InFunc(*Child);
+			if (ContinueVisitor != EStateTreeVisitor::Continue)
+			{
+				return;
+			}
+		}
+	}
+}
+
+TArray<UStateTreeState*> FStateTreeViewModel::GetStateParents(TNotNull<UStateTreeState*> State) const
+{
+	TArray<UStateTreeState*> ParentStates;
+	auto GatherParentStates = [&](UStateTreeState& ParentState)
+	{
+		ParentStates.Add(&ParentState);
+		return EStateTreeVisitor::Continue;
+	};
+
+	ForEachParent(State, GatherParentStates);
+	return ParentStates;
+}
+
+TArray<FStateTreeTransition*> FStateTreeViewModel::GetStateInTransitions(TNotNull<UStateTreeState*> State) const
+{
+	TArray<FStateTreeTransition*> TransitionsToState;
+	auto GatherInTransitions = [&](FStateTreeTransition& Transition)
+	{
+		TransitionsToState.Add(&Transition);
+		return EStateTreeVisitor::Continue;
+	};
+
+	ForEachInTransition(State, GatherInTransitions);
+	return TransitionsToState;
+}
+
+TArray<FStateTreeTransition*> FStateTreeViewModel::GetStateOutTransitions(TNotNull<UStateTreeState*> State) const
+{
+	TArray<FStateTreeTransition*> TransitionsFromState;
+	auto GatherOutTransitions = [&](FStateTreeTransition& Transition)
+	{
+			TransitionsFromState.Add(&Transition);
+		return EStateTreeVisitor::Continue;
+	};
+
+	ForEachOutTransition(State, GatherOutTransitions);
+	return TransitionsFromState;
+}
+
+TArray<UStateTreeState*> FStateTreeViewModel::GetStateChildren(TNotNull<UStateTreeState*> State) const
+{
+	TArray<UStateTreeState*> ChildStates;
+	auto GatherChildStates = [&](UStateTreeState& ChildState)
+	{
+		ChildStates.Add(&ChildState);
+		return EStateTreeVisitor::Continue;
+	};
+
+	ForEachChild(State, GatherChildStates);
+	return ChildStates;
+}
+
+const UStateTreeState* FStateTreeViewModel::GetSourceStateFromTransition(TNotNull<const FStateTreeTransition*> Transition) const
+{
+	const UStateTreeState* SourceState = nullptr;
+
+	auto VisitStateFindTransitionSource = [&](UStateTreeState& HierarchyState, UStateTreeState* ParentState)
+	{
+		auto TransitionCompareID = [&](const FStateTreeTransition& Other)
+		{
+			return Other.ID == Transition->ID;
+		};
+
+		if (HierarchyState.Transitions.ContainsByPredicate(TransitionCompareID))
+		{
+			SourceState = &HierarchyState;
+			return EStateTreeVisitor::Break;
+		}
+
+		return EStateTreeVisitor::Continue;
+	};
+
+	if (const UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		TreeData->VisitHierarchy(VisitStateFindTransitionSource);
+	}
+
+	return SourceState;
+}
+
+const UStateTreeState* FStateTreeViewModel::GetSourceParentStateFromTransition(TNotNull<const FStateTreeTransition*> Transition) const
+{
+	if (const UStateTreeState* TransitionState = GetSourceStateFromTransition(Transition))
+	{
+		return TransitionState->Parent;
+	}
+
+	return nullptr;
+}
+
+const UStateTreeState* FStateTreeViewModel::GetTargetStateFromTransition(TNotNull<const FStateTreeTransition*> Transition) const
+{
+	if (const UStateTreeState* TransitionOwningState = GetSourceStateFromTransition(Transition))
+	{
+		return GetTransitionToState(TransitionOwningState, Transition->ID);
+	}
+
+	return nullptr;
+}
+
+const UStateTreeState* FStateTreeViewModel::GetTargetParentStateFromTransition(TNotNull<const FStateTreeTransition*> Transition) const
+{
+	if (const UStateTreeState* TransitionState = GetTargetStateFromTransition(Transition))
+	{
+		return TransitionState->Parent;
+	}
+
+	return nullptr;
+}
+
+FStateTreeTransition& FStateTreeViewModel::AddTransition(TNotNull<UStateTreeState*> State, const EStateTreeTransitionTrigger InTrigger, const EStateTreeTransitionType InType, const UStateTreeState* InState) const
+{
+	FStateTreeTransition* Result = nullptr;
+	if (UStateTreeEditorData* EditorData = TreeDataWeak.Get())
+	{
+		static const FString TransitionsPropertyNodeName = GET_MEMBER_NAME_CHECKED(UStateTreeState, Transitions).ToString();
+
+		auto AddFunc = [&](TNotNull<UStateTreeState*> InOwnerState, TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath& InPropertyPath)
+		{
+			Result = &State->AddTransition(InTrigger, InType, InState);
+		};
+
+		UE::StateTree::PropertyHelpers::ModifyStateInPreAndPostEdit(
+			LOCTEXT("AddTransitionTransaction", "Add Transition"),
+			State,
+			EditorData,
+			TransitionsPropertyNodeName,
+			AddFunc,
+			State->Transitions.Num(),
+			EPropertyChangeType::ArrayAdd);
+	}
+
+	// No editor, still add the state
+	if (!Result)
+	{
+		Result = &State->AddTransition(InTrigger, InType, InState);
+	}
+
+	return *Result;
+}
+
+FStateTreeTransition& FStateTreeViewModel::AddTransition(TNotNull<UStateTreeState*> State, const EStateTreeTransitionTrigger InTrigger, const FGameplayTag InEventTag, const EStateTreeTransitionType InType, const UStateTreeState* InState) const
+{
+	FStateTreeTransition* Result = nullptr;
+	if (UStateTreeEditorData* EditorData = TreeDataWeak.Get())
+	{
+		static const FString TransitionsPropertyNodeName = GET_MEMBER_NAME_CHECKED(UStateTreeState, Transitions).ToString();
+
+		auto AddFunc = [&](TNotNull<UStateTreeState*> InOwnerState, TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath& InPropertyPath)
+		{
+			Result = &State->AddTransition(InTrigger, InEventTag, InType, InState);
+		};
+
+		UE::StateTree::PropertyHelpers::ModifyStateInPreAndPostEdit(
+			LOCTEXT("AddTransitionTransaction", "Add Transition"),
+			State,
+			EditorData,
+			TransitionsPropertyNodeName,
+			AddFunc,
+			State->Transitions.Num(),
+			EPropertyChangeType::ArrayAdd);
+	}
+
+	// No editor, still add the state
+	if (!Result)
+	{
+		Result = &State->AddTransition(InTrigger, InEventTag, InType, InState);
+	}
+
+	return *Result;
+}
+
+void FStateTreeViewModel::RemoveTransition(TNotNull<UStateTreeState*> State, const FGuid TransitionID)
+{
+	// Same as delete node. This method exists to make API more intuitive
+	DeleteNode(State, TransitionID);
+}
+
+FLinearColor FStateTreeViewModel::GetStateColor(TNotNull<const UStateTreeState*> State, EStateTreeViewModelColorAdjustment ColorAdjustment) const
+{
+	if (bEnableSimpleHierarchyDrivenColors)
+	{
+		return GetColorAdjusted(GetHierarchyBasedBackgroundColor(State), ColorAdjustment);
+	}
+
+	FLinearColor Result = UE::StateTree::Editor::DefaultStateColor;
+
+	if (const UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		if (const FStateTreeEditorColor* StateColor = TreeData->FindColor(FStateTreeEditorColorRef(State->ColorRef)))
+		{
+			Result = StateColor->Color;
+		}
+	}
+
+	return GetColorAdjusted(Result, ColorAdjustment);
+}
+
+FLinearColor FStateTreeViewModel::GetHierarchyBasedHighlightColor(TNotNull<const UStateTreeState*> State, EStateTreeViewModelColorAdjustment ColorAdjustment) const
+{
+	// If we are a leaf, then just use leaf color
+	if (State->Children.IsEmpty())
+	{
+		return GetColorAdjusted(UE::StateTree::Editor::DefaultStateColor, ColorAdjustment);
+	}
+
+	int8 NumParents = 0;
+	auto CountNumParents = [&](UStateTreeState& ParentState)
+	{
+		NumParents++;
+		return NumParents == 1 ? EStateTreeVisitor::Break : EStateTreeVisitor::Continue;
+	};
+	ForEachParent(const_cast<UStateTreeState*>(NotNullGet(State)), CountNumParents);
+
+	return GetColorAdjusted(NumParents > 0 ? UE::StateTree::Editor::DefaultParentColor : UE::StateTree::Editor::DefaultRootColor, ColorAdjustment);
+}
+
+FLinearColor FStateTreeViewModel::GetHierarchyBasedBackgroundColor(TNotNull<const UStateTreeState*> State, EStateTreeViewModelColorAdjustment ColorAdjustment) const
+{
+	// If we are a leaf, then just use leaf color
+	if (State->Children.IsEmpty())
+	{
+		return GetColorAdjusted(UE::StateTree::Editor::DefaultStateColor, ColorAdjustment);
+	}
+
+	// We have 4 parent value levels and 1 root value level. Find our depth.
+	int8 NumParents = 0;
+	auto CountNumParents = [&](UStateTreeState& ParentState)
+	{
+		NumParents++;
+		return NumParents == 4 ? EStateTreeVisitor::Break : EStateTreeVisitor::Continue;
+	};
+	ForEachParent(const_cast<UStateTreeState*>(NotNullGet(State)), CountNumParents);
+
+	const FLinearColor DefaultParentColorHSV = UE::StateTree::Editor::DefaultParentColor.LinearRGBToHSV();
+	const FLinearColor BrightnessScale = { 0.0f, 0.0f, 1.0f, 0.0f };
+
+	FLinearColor Result = UE::StateTree::Editor::DefaultStateColor;
+	switch (NumParents)
+	{
+	case 0:
+		Result = UE::StateTree::Editor::DefaultRootColor;
+		break;
+	case 1:
+		Result = UE::StateTree::Editor::DefaultParentColor;
+		break;
+	case 2:
+		Result = (DefaultParentColorHSV - DefaultParentColorHSV * BrightnessScale + BrightnessScale * 0.515f).HSVToLinearRGB();
+		break;
+	case 3:
+		Result = (DefaultParentColorHSV - DefaultParentColorHSV * BrightnessScale + BrightnessScale * 0.300f).HSVToLinearRGB();
+		break;
+	case 4:
+		Result = (DefaultParentColorHSV - DefaultParentColorHSV * BrightnessScale + BrightnessScale * 0.150f).HSVToLinearRGB();
+		break;
+	default:
+		Result = (DefaultParentColorHSV - DefaultParentColorHSV * BrightnessScale + BrightnessScale * 0.150f).HSVToLinearRGB();
+		break;
+	}
+
+	return GetColorAdjusted(Result, ColorAdjustment);
+}
+
+FLinearColor FStateTreeViewModel::GetColorAdjusted(const FLinearColor& InColor, EStateTreeViewModelColorAdjustment ColorAdjustment) const
+{
+	FLinearColor ValueShift;
+	FLinearColor ValueScale;
+	FLinearColor InColorHSV = InColor.LinearRGBToHSV();
+
+	switch (ColorAdjustment)
+	{
+	case EStateTreeViewModelColorAdjustment::Normal:
+		return InColor;
+
+	case EStateTreeViewModelColorAdjustment::Bright:
+		ValueShift = { 0.0f, 0.0f, 0.5f, 0.0f };
+		ValueScale = { 1.0f, 1.0f, 0.5f, 1.0f };
+		return (InColorHSV * ValueScale + ValueShift).HSVToLinearRGB();
+
+	case EStateTreeViewModelColorAdjustment::Brighter:
+		ValueShift = { 0.0f, 0.0f, 0.7f, 0.0f };
+		ValueScale = { 1.0f, 1.0f, 0.3f, 1.0f };
+		return (InColorHSV * ValueScale + ValueShift).HSVToLinearRGB();
+
+	case EStateTreeViewModelColorAdjustment::Dark:
+		ValueScale = { 1.0f, 1.0f, 0.3f, 1.0f };
+		return (InColorHSV * ValueScale).HSVToLinearRGB();
+
+	case EStateTreeViewModelColorAdjustment::Darker:
+		ValueScale = { 1.0f, 1.0f, 0.18f, 1.0f };
+		return (InColorHSV * ValueScale).HSVToLinearRGB();
+
+	default:
+		return InColor;
+	}
+}
+
+const FSlateBrush* FStateTreeViewModel::GetSelectorIcon(TNotNull<const UStateTreeState*> State) const
+{
+	return FStateTreeEditorStyle::GetBrushForSelectionBehaviorType(State->SelectionBehavior, !State->Children.IsEmpty(), State->Type);
+}
+
+FText FStateTreeViewModel::GetNodeDescription(const FStateTreeEditorNode& Node, const EStateTreeNodeFormatting Formatting) const
+{
+	if (const UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		return TreeData->GetNodeDescription(Node, Formatting);
+	}
+
+	return FText::GetEmpty();
 }
 
 void FStateTreeViewModel::MoveSelectedStates(UStateTreeState* TargetState, const EStateTreeViewModelInsert RelativeLocation)
@@ -1847,7 +2459,6 @@ void FStateTreeViewModel::MoveSelectedStates(UStateTreeState* TargetState, const
 		const FScopedTransaction Transaction(LOCTEXT("MoveTransaction", "Move"));
 
 		TSet<UStateTreeState*> AffectedParents;
-		TSet<UStateTreeState*> AffectedStates;
 
 		UStateTreeState* TargetParent = TargetState->Parent;
 		if (RelativeLocation == EStateTreeViewModelInsert::Into)
@@ -1886,10 +2497,11 @@ void FStateTreeViewModel::MoveSelectedStates(UStateTreeState* TargetState, const
 			}
 		}
 
+		TSet<UStateTreeState*> AffectedStates;
 		// Add in reverse order to keep the original order.
-		for (int32 i = States.Num() - 1; i >= 0; i--)
+		for (int32 Idx = States.Num() - 1; Idx >= 0; Idx--)
 		{
-			if (UStateTreeState* SelectedState = States[i])
+			if (UStateTreeState* SelectedState = States[Idx])
 			{
 				AffectedStates.Add(SelectedState);
 
@@ -1920,7 +2532,10 @@ void FStateTreeViewModel::MoveSelectedStates(UStateTreeState* TargetState, const
 						if (RelativeLocation == EStateTreeViewModelInsert::Before)
 						{
 							// Before
-							ArrayToMoveTo.Insert(SelectedState, TargetIndex);
+							const int32 IndexToInsertBefore = TargetIndex - (States.Num() - 1 - Idx);
+							check(ArrayToMoveTo.IsValidIndex(IndexToInsertBefore));
+
+							ArrayToMoveTo.Insert(SelectedState, IndexToInsertBefore);
 							SelectedState->Parent = TargetParent;
 						}
 						else if (RelativeLocation == EStateTreeViewModelInsert::After)
@@ -1942,6 +2557,7 @@ void FStateTreeViewModel::MoveSelectedStates(UStateTreeState* TargetState, const
 		}
 
 		OnStatesMoved.Broadcast(AffectedParents, AffectedStates);
+		UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
 
 		TArray<TWeakObjectPtr<UStateTreeState>> WeakStates;
 		for (UStateTreeState* State : States)
@@ -2083,6 +2699,7 @@ void FStateTreeViewModel::PasteNodesToState(TNotNull<UStateTreeEditorData*> InEd
 	}
 
 	OnStateNodesChanged.Broadcast(InState);
+	UStateTreeEditingSubsystem::MarkAsModified(InEditorData->GetTypedOuter<UStateTree>());
 }
 
 bool FStateTreeViewModel::IsStateActiveInDebugger(const UStateTreeState& State) const

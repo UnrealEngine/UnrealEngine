@@ -153,7 +153,7 @@ private:
 
 	/** Mesh Wrap will terminate early if the Projection tolerance is within this threshold.*/
 	UPROPERTY(EditAnywhere, Category = "Mesh Wrap", Meta =(ClampMin = "0"))
-	float ProjectionTolerance = 1e-4;
+	float ProjectionTolerance = 1e-4f;
 
 	/** Weight of mesh wrap to retain Source Topology mesh features.*/
 	UPROPERTY(EditAnywhere, Category = "Mesh Wrap", AdvancedDisplay, Meta = (ClampMin = "0"))
@@ -161,7 +161,7 @@ private:
 
 	/** Initial weight of mesh wrap to match projected Target Shape. Each outer loop will multiply this stiffness by ProjectionStiffnessMultiplier.*/
 	UPROPERTY(EditAnywhere, Category = "Mesh Wrap", AdvancedDisplay, Meta = (ClampMin = "0"))
-	float InitialProjectionStiffness = 0.1;
+	float InitialProjectionStiffness = 0.1f;
 	
 	/** Each outer loop will multiply InitialProjectionStiffness by this to improve Target Shape match.*/
 	UPROPERTY(EditAnywhere, Category = "Mesh Wrap", AdvancedDisplay, Meta = (ClampMin = "0"))

@@ -80,6 +80,10 @@ public:
 	/** call with a true argument if this window need to do its custom size management in response to DPI variations */
 	APPLICATIONCORE_API virtual void SetManualManageDPIChanges(const bool bManualDPIChanges) override;
 
+	bool IsInModalSizeLoop() const { return bInModalSizeLoop; }
+	void EnterModalSizeLoop() { bInModalSizeLoop = true; }
+	void ExitModalSizeLoop() { bInModalSizeLoop = false; }
+
 	/** Called when our parent window is minimized (which will in turn cause us to become minimized). */
 	APPLICATIONCORE_API void OnParentWindowMinimized();
 
@@ -127,6 +131,7 @@ public:
 	APPLICATIONCORE_API virtual int32 GetWindowTitleBarSize() const override;
 	virtual void* GetOSWindowHandle() const  override { return HWnd; }
 	APPLICATIONCORE_API virtual bool IsForegroundWindow() const override;
+	APPLICATIONCORE_API virtual bool SupportsDynamicCursorLock() const override;
 	APPLICATIONCORE_API virtual bool IsFullscreenSupported() const override;
 	APPLICATIONCORE_API virtual void SetText(const TCHAR* const Text) override;
 	APPLICATIONCORE_API virtual void DrawAttention(const FWindowDrawAttentionParameters& Parameters) override;
@@ -155,11 +160,18 @@ private:
 
 	APPLICATIONCORE_API void UpdateVisibility();
 
-	/** Creates an HRGN for the window's current region.  Remember to delete this when you're done with it using
-	   ::DeleteObject, unless you're passing it to SetWindowRgn(), which will absorb the reference itself. */
-	APPLICATIONCORE_API HRGN MakeWindowRegionObject(bool bIncludeBorderWhenMaximized) const;
+	/**
+	 * Creates an HRGN for the window's current region.  Remember to delete the returned handle when you're done with it using ::DeleteObject, unless
+     * you're passing it to SetWindowRgn(), which will absorb the reference itself.
+	 *
+	 * @param bForQuery Bypasses situational behavior compensation, so that the same compensation does not also need to be applied to the queried
+	 *     location.
+	 */
+	APPLICATIONCORE_API HRGN MakeWindowRegionObject(bool bForQuery) const;
 
 	APPLICATIONCORE_API void DisableTouchFeedback();
+
+	int32 GetWin32BorderSize() const;
 
 private:
 
@@ -213,4 +225,7 @@ private:
 
 	/** when true the window is responsible for its own size adjustments in response to a DPI change */
 	bool bHandleManualDPIChanges = false;
+
+	/** when true the window in the middle of a windows modal size loop */
+	bool bInModalSizeLoop = false;
 };

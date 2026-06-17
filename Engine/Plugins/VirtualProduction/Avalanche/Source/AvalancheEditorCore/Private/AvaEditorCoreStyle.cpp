@@ -5,6 +5,12 @@
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 
+FAvaEditorCoreStyle& FAvaEditorCoreStyle::Get()
+{
+	static FAvaEditorCoreStyle Instance;
+	return Instance;
+}
+
 FAvaEditorCoreStyle::FAvaEditorCoreStyle()
 	: FSlateStyleSet(TEXT("AvaEditorCore"))
 {
@@ -16,7 +22,7 @@ FAvaEditorCoreStyle::FAvaEditorCoreStyle()
 	FSlateStyleSet::SetContentRoot(Plugin->GetBaseDir() / TEXT("Resources"));
 	FSlateStyleSet::SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 
-	Set("Icons.MotionDesign", new IMAGE_BRUSH(TEXT("Icons/ToolboxIcons/toolbox"), Icon16));
+	Set("Icons.MotionDesign", new IMAGE_BRUSH_SVG("Icons/MotionDesign_16", Icon16));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

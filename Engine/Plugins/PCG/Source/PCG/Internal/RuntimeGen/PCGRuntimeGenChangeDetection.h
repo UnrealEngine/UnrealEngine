@@ -3,25 +3,24 @@
 #pragma once
 
 #include "PCGCommon.h"
-#include "PCGComponent.h"
+#include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
 
 #include "UObject/ObjectKey.h"
 
 class IPCGGenSourceBase;
-class UPCGComponent;
 
 namespace PCGRuntimeGenChangeDetection
 {
-	using FDetectionInputsBase = TTuple<TObjectKey<UPCGComponent>, const IPCGGenSourceBase*, FPCGRuntimeGenerationRadii, /*RadiusMultiplier*/float, /*UseGenSourceDirection*/bool, /*MinGridSize*/uint32>;
+	using FDetectionInputsBase = TTuple</*OriginalExecutionSource*/TObjectKey<UObject>, const IPCGGenSourceBase*, FPCGRuntimeGenerationRadii, /*RadiusMultiplier*/float, /*UseGenSourceDirection*/bool, /*MinGridSize*/uint32>;
 
 	/** The key used for the state cache. */
 	struct FDetectionInputs : FDetectionInputsBase
 	{
-		FDetectionInputs(const UPCGComponent* InOriginalComponent, const IPCGGenSourceBase* InGenSource, const FPCGRuntimeGenerationRadii& InGenerationRadii, float InRadiusMultiplier, bool bInUseGenSourceDirection, uint32 InMinGridSize)
-			: FDetectionInputsBase(InOriginalComponent, InGenSource, InGenerationRadii, InRadiusMultiplier, bInUseGenSourceDirection, InMinGridSize)
+		FDetectionInputs(const IPCGGraphExecutionSource* InOriginalExecutionSource, const IPCGGenSourceBase* InGenSource, const FPCGRuntimeGenerationRadii& InGenerationRadii, float InRadiusMultiplier, bool bInUseGenSourceDirection, uint32 InMinGridSize)
+			: FDetectionInputsBase(Cast<UObject>(InOriginalExecutionSource), InGenSource, InGenerationRadii, InRadiusMultiplier, bInUseGenSourceDirection, InMinGridSize)
 		{}
 
-		const UPCGComponent* GetOriginalComponent() const { return Get<0>().ResolveObjectPtr(); }
+		const IPCGGraphExecutionSource* GetOriginalExecutionSource() const { return Cast<IPCGGraphExecutionSource>(Get<0>().ResolveObjectPtr()); }
 		const IPCGGenSourceBase* GetGenSource() const { return Get<1>(); }
 		const FPCGRuntimeGenerationRadii& GetGenerationRadii() const { return Get<2>(); }
 		float GetGenerationRadiusMultiplier() const { return Get<3>(); }
@@ -54,7 +53,7 @@ namespace PCGRuntimeGenChangeDetection
 		void OnCellsScanned(const FDetectionInputs& InInputs);
 
 		/** Flush any recorded state, resulting in a rescan of the component on next tick. If nullptr provided all components will rescan. */
-		void FlushCachedState(const UPCGComponent* InOptionalOriginalComponent = nullptr);
+		void FlushCachedState(const IPCGGraphExecutionSource* InOptionalOriginalExecutionSource = nullptr);
 
 	private:
 		TMap<FDetectionInputs, FCachedState> StateCache;

@@ -41,7 +41,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeImageSwizzle() {}
+		~NodeImageSwizzle() = default;
 
 	private:
 

@@ -53,7 +53,8 @@ public class BuildCookRun : BuildCommand, IProjectParamsHelpers
 		(
 			Command: this,
 			// Shared
-			RawProjectPath: ProjectPath
+			RawProjectPath: ProjectPath,
+			RunChunkAssigner: ParseParam("RunChunkAssigner")
 		);
 
 		var WithTagFilter = ParseParam("WithTagFilter");

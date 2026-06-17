@@ -17,82 +17,45 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModule_EditorData)
 
-TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextModule_EditorData::GetEntryClasses() const
+TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UUAFSystem_EditorData::GetEntryClasses() const
 {
-	static const TSubclassOf<UAnimNextRigVMAssetEntry> Classes[] =
+	static const TSubclassOf<UUAFRigVMAssetEntry> Classes[] =
 	{
 		UAnimNextEventGraphEntry::StaticClass(),
 		UAnimNextVariableEntry::StaticClass(),
-		UAnimNextSharedVariablesEntry::StaticClass(),
+		UUAFSharedVariablesEntry::StaticClass(),
 	};
 	
 	return Classes;
 }
 
-void UAnimNextModule_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSettings)
+void UUAFSystem_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSettings)
 {
 	using namespace UE::UAF::UncookedOnly;
 
-	UAnimNextModule* Module = FUtils::GetAsset<UAnimNextModule>(this);
+	UUAFSystem* Module = FUtils::GetAsset<UUAFSystem>(this);
 
-	Module->RequiredComponents.Empty();
 	Module->Dependencies.Empty();
 }
 
-void UAnimNextModule_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext)
+void UUAFSystem_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext)
 {
 	using namespace UE::UAF::UncookedOnly;
 
-	FUtils::CompileVariableBindings(InSettings, FUtils::GetAsset<UAnimNextModule>(this), OutCompileContext.GetMutableProgrammaticGraphs());
+	FUtils::CompileVariableBindings(InSettings, FUtils::GetAsset<UUAFSystem>(this), OutCompileContext.GetMutableProgrammaticGraphs());
 }
 
-void UAnimNextModule_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext)
+void UUAFSystem_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext)
 {
 	using namespace UE::UAF::UncookedOnly;
 
-	UAnimNextModule* Module = FUtils::GetAsset<UAnimNextModule>(this);
-
-	// Gather any required components from node metadata
-	for(URigVMGraph* Graph : OutCompileContext.GetMutableAllGraphs())
-	{
-		for(URigVMNode* Node : Graph->GetNodes())
-		{
-			URigVMTemplateNode* TemplateNode = Cast<URigVMTemplateNode>(Node);
-			if(TemplateNode == nullptr)
-			{
-				continue;
-			}
-
-			UScriptStruct* Struct = TemplateNode->GetScriptStruct();
-			if(Struct == nullptr)
-			{
-				continue;
-			}
-
-			static FName Metadata_RequiredComponents("RequiredComponents");
-			FString ComponentsString = Struct->GetMetaData(Metadata_RequiredComponents);
-			if(ComponentsString.Len() == 0)
-			{
-				continue;
-			}
-
-			UE::String::ParseTokens(ComponentsString, TEXT(','), [Module](FStringView InToken)
-			{
-				FString StructName(InToken);
-				UScriptStruct* ComponentStruct = FindFirstObject<UScriptStruct>(*StructName);
-				if(ComponentStruct)
-				{
-					Module->RequiredComponents.Add(ComponentStruct);
-				}
-			});
-		}
-	}
+	UUAFSystem* Module = FUtils::GetAsset<UUAFSystem>(this);
 
 	// Copy dependencies
 	Module->Dependencies = Dependencies;
 }
 
-void UAnimNextModule_EditorData::CustomizeNewAssetEntry(UAnimNextRigVMAssetEntry* InNewEntry) const
+void UUAFSystem_EditorData::CustomizeNewAssetEntry(UUAFRigVMAssetEntry* InNewEntry) const
 {
 	Super::CustomizeNewAssetEntry(InNewEntry);
 	

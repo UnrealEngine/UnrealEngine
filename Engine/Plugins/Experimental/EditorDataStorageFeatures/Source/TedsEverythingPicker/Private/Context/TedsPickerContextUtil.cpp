@@ -53,7 +53,7 @@ namespace UE::Editor::DataStorage::Picker
 			{
 				FinalNode =
 					MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
-						ReferenceQueryNode, QueryStack::FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate);
+						ReferenceQueryNode, QueryStack::FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
 			}
 			else
 			{
@@ -83,22 +83,16 @@ namespace UE::Editor::DataStorage::Picker
 		// Using the Teds Outliner Purpose for matching customization for now
 		IUiProvider::FPurposeID PurposeId = IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", NAME_None).GeneratePurposeID();
 
-		auto ParentExtractionFunction = [](const void* Column, const UScriptStruct*)->RowHandle
-		{
-			const FTableRowParentColumn* ParentColumn = static_cast<const FTableRowParentColumn*>(Column);
-			return ParentColumn->Parent;
-			
-		};
-
-		TSharedPtr<FHierarchyViewerLegacyData> HierarchyData = MakeShared<FHierarchyViewerLegacyData>(FTableRowParentColumn::StaticStruct(), MoveTemp(ParentExtractionFunction));
-
+		TSharedPtr<FHierarchyViewerData> HierarchyData = MakeShared<FHierarchyViewerData>(*Storage, InArgs._HierarchyHandle);
+		
 		TSharedPtr<SHierarchyViewer> ReferenceView = SNew(SHierarchyViewer, HierarchyData)
 			.AllNodeProvider(FinalNode)
-			.Columns({ FTypedElementLabelColumn::StaticStruct(), FTypedElementClassTypeInfoColumn::StaticStruct() })
+			.Columns(InArgs._Columns)
 			.CellWidgetPurpose(PurposeId)
-			.OnSelectionChanged(InArgs._OnSelectionChanged)
-			.DefaultExpansionState(SHierarchyViewer::EExpansionState::Expanded);
+			.OnSelectionChanged(InArgs._OnSelectionChanged);
 
+		ReferenceView->ExpandAll();
+		
 		ChildSlot
 			[
 				SNew(SVerticalBox)
@@ -145,7 +139,7 @@ namespace UE::Editor::DataStorage::Picker
 			{
 				FinalNode =
 					MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
-						TypeQueryNode, QueryStack::FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate);
+						TypeQueryNode, QueryStack::FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
 			}
 			else
 			{
@@ -172,11 +166,11 @@ namespace UE::Editor::DataStorage::Picker
 
 				// Acquire the row list of BaseClass + SubClasses
 				FHierarchyHandle ClassHierarchyHandle = Storage->FindHierarchyByName(TEXT("ClassHierarchy"));
-				TSharedRef<FHierarchyRowNode> HierarchyNode =
-					MakeShared<FHierarchyRowNode>(*Storage, ClassHierarchyHandle, BaseClassRowNode, FHierarchyRowNode::ESyncFlags::IncrementWhenDifferent);
+				TSharedRef<QueryStack::FHierarchyRowNode> HierarchyNode =
+					MakeShared<QueryStack::FHierarchyRowNode>(*Storage, ClassHierarchyHandle, BaseClassRowNode, QueryStack::FHierarchyRowNode::ESyncFlags::IncrementWhenDifferent);
 
 				// Do an initial update to populate the node
-				HierarchyNode->Update();
+				QueryStack::FExplicitUpdateExecutor("STypeListContextView Query Stack one-shot", HierarchyNode).Update();
 
 				// If we had a valid query and a valid base class we will take the intersection of the two lists as our final
 				if (bHasValidQuery)

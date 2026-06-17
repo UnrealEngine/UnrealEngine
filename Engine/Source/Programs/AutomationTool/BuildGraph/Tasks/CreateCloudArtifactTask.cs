@@ -14,6 +14,7 @@ using EpicGames.Horde.Commits;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Streams;
+using EpicGames.ProjectStore;
 using EpicGames.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -119,6 +120,12 @@ namespace AutomationTool.Tasks
 		public string Files { get; set; } = null!;
 
 		/// <summary>
+		/// Files to include in the symbols artifact.
+		/// </summary>
+		[TaskParameter(ValidationType = TaskParameterValidationType.FileSpec, Optional = true)]
+		public string? SymbolFiles { get; set; } = null;
+
+		/// <summary>
 		/// Other metadata for the artifact, separated by semicolons. Use key=value for each field.
 		/// </summary>
 		[TaskParameter(Optional = true)]
@@ -135,12 +142,6 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string BaselineBranch { get; set; } = null!;
-
-		/// <summary>
-        /// Set to upload more blobs in parallel, defaults to number of cores. Set to -1 to go as wide as possible.
-        /// </summary>
-        [TaskParameter(Optional = true)]
-        public int MaxBlobUploadParallelism { get; set; } = Environment.ProcessorCount;
 
 		/// <summary>
 		/// Enable to use multipart endpoints if valuable
@@ -186,6 +187,12 @@ namespace AutomationTool.Tasks
 	{
 		readonly CreateCloudArtifactTaskParameters _parameters;
 
+		private readonly HashSet<string> _supportedSymbolsExtensions = [
+			".exp",
+			".map",
+			".pdb"
+		];
+
 		/// <summary>
 		/// Constructor.
 		/// </summary>
@@ -208,12 +215,12 @@ namespace AutomationTool.Tasks
 
 			string name = String.IsNullOrEmpty(_parameters.Name) ? _parameters.HordeArtifactID : _parameters.Name;
 			ArtifactType type = new ArtifactType(_parameters.Type);
-			string sanitizedHordeArtifactParam = SanitizeBucketValue(String.IsNullOrEmpty(_parameters.HordeArtifactID) ? name : _parameters.HordeArtifactID);
+			string sanitizedHordeArtifactParam = ICloudStorage.SanitizeBucketValue(String.IsNullOrEmpty(_parameters.HordeArtifactID) ? name : _parameters.HordeArtifactID);
 			ArtifactName hordeArtifactID = new ArtifactName(sanitizedHordeArtifactParam);
 			List<string> metadataParam = (_parameters.Metadata ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
 			Dictionary<string, object> metadata = new Dictionary<string, object>();
-			string platform = SanitizeBucketValue(_parameters.Platform);
+			string platform = ICloudStorage.SanitizeBucketValue(_parameters.Platform);
 			
 			FileReference? projectPath = _parameters.Project;
 			string project = projectPath != null ? projectPath.GetFileNameWithoutExtension() : "";
@@ -319,7 +326,7 @@ namespace AutomationTool.Tasks
 					throw new AutomationException("Missing UE_HORDE_STREAMID environment variable; unable to determine current stream.");
 				}
 			}
-			string streamId = SanitizeBucketValue(streamIdTyped.ToString());
+			string streamId = ICloudStorage.SanitizeBucketValue(streamIdTyped.ToString());
 			metadata.Add("stream", streamId);
 			
 			string baselineBranch =_parameters.BaselineBranch;
@@ -334,7 +341,7 @@ namespace AutomationTool.Tasks
 				baselineBranch = streamId;
 			}
 
-			baselineBranch = SanitizeBucketValue(baselineBranch);
+			baselineBranch = ICloudStorage.SanitizeBucketValue(baselineBranch);
 
 			CommitId commitId = CommitId.Empty;
 
@@ -459,69 +466,114 @@ namespace AutomationTool.Tasks
 			{
 				throw new AutomationException("Missing UE-CloudDataCacheAccessToken environment variable; unable to find access token to use.");
 			}
-
-			// Resolve the files to include
+			
 			DirectoryReference baseDir = ResolveDirectory(_parameters.BaseDir);
-			List<FileReference> files = BgTaskImpl.ResolveFilespec(baseDir, _parameters.Files, tagNameToFileSet).ToList();
 
-			FileReference manifestFile = FileReference.Combine(baseDir, "zen-manifest.txt");
+			if (!Directory.Exists(baseDir.FullName))
 			{
-				await using StreamWriter streamWriter = new StreamWriter(manifestFile.FullName);
-				bool validFiles = files.Count != 0;
-				if (files.Count != 0)
+				Directory.CreateDirectory(baseDir.FullName);
+			}
+
+			long totalSize = 0;
+
+			FileReference manifestFile = FileReference.Combine(baseDir, "zen-manifest.json");
+			{
+				using JsonWriter writer = new JsonWriter(manifestFile);
+				
+				void WriteFilesArray(string filePattern, Predicate<string>? filter = null)
 				{
-					foreach (FileReference file in files)
+					writer.WriteArrayStart("files");
+				
+					// Resolve the files to include
+					List<FileReference> files = ResolveFilespec(baseDir, filePattern, tagNameToFileSet).ToList();
+
+					bool validFiles = files.Count != 0;
+					if (files.Count != 0)
 					{
-						if (!file.IsUnderDirectory(baseDir))
+						foreach (FileReference file in files)
 						{
-							Logger.LogError("Artifact file {File} is not under {BaseDir}", file, baseDir);
-							validFiles = false;
+							if (filter != null && !filter(file.GetFileName()))
+							{
+								Logger.LogInformation("Skipping file {FileName}", file.GetFileName());
+								continue;
+							}
+							
+							if (!file.IsUnderDirectory(baseDir))
+							{
+								Logger.LogError("Artifact file {File} is not under {BaseDir}", file, baseDir);
+								validFiles = false;
+							}
+
+							// always use / as path separation in the manifest no matter the host platform
+							writer.WriteValue(file.MakeRelativeTo(baseDir).Replace('\\', '/'));
+							totalSize += file.ToFileInfo().Length;
 						}
-
-						// always use / as path separation in the manifest no matter the host platform
-						await streamWriter.WriteLineAsync(file.MakeRelativeTo(baseDir).Replace('\\', '/'));
 					}
-				}
-				else
-				{
-					Logger.LogWarning("No files found under {BaseDir}", baseDir);
+					else
+					{
+						Logger.LogWarning("No files found under {BaseDir}", baseDir);
+					}
+
+					if (!validFiles)
+					{
+						throw new AutomationException($"Unable to create artifact {name} with given file list.");
+					}
+				
+					writer.WriteArrayEnd();
 				}
 
-				if (!validFiles)
+				writer.WriteObjectStart();
 				{
-					throw new AutomationException($"Unable to create artifact {name} with given file list.");
+					writer.WriteObjectStart("parts");
+					{
+						writer.WriteObjectStart("default");
+						{
+							writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
+							WriteFilesArray(_parameters.Files);
+						}
+						writer.WriteObjectEnd();
+
+						if (!String.IsNullOrEmpty(_parameters.SymbolFiles))
+						{
+							writer.WriteObjectStart("symbols");
+							{
+								writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
+								WriteFilesArray(_parameters.SymbolFiles!,
+									filter: fileName => _supportedSymbolsExtensions.Contains(Path.GetExtension(fileName).ToLowerInvariant()));
+							}
+							writer.WriteObjectEnd();
+						}
+					}
+					writer.WriteObjectEnd();
 				}
+				writer.WriteObjectEnd();
 			}
 
 			string bucketId = $"{project}.{type}.{streamId}.{platform}";
-
-			long totalSize = files.Sum(x => x.ToFileInfo().Length);
 
 			metadata.Add("totalSize", totalSize);
 			string createdAtString = DateTime.UtcNow.ToString("O");
 			metadata.Add("createdAt", createdAtString);
 
 			Uri? buildUri = null;
-			// set part name to default by default - should be exposed as a option to allow for uploading separate parts
-			string partName = "default";
 
 			const int MaxAttempts = 3;
+			const int WarnAtAttempts = MaxAttempts - 1;
 			for (int countOfRetries = 0; countOfRetries < MaxAttempts; countOfRetries++)
 			{
 				// generate new build and part ids for each attempt so that we do not continue to append to a broken build in case of a retry
 				CbObjectId buildId = CbObjectId.NewObjectId();
-				CbObjectId partId = CbObjectId.NewObjectId();
 
 				FileReference? traceFile = null;
 				if (_parameters.EnableTracing)
 				{
 					// this is automatically uploaded as it's in the Saved folder
-					traceFile = FileReference.Combine(Unreal.RootDirectory, $"Engine/Programs/AutomationTool/Saved/Logs/build-upload-{buildId}-{partId}.utrace");
+					traceFile = FileReference.Combine(Unreal.RootDirectory, $"Engine/Programs/AutomationTool/Saved/Logs/build-upload-{buildId}.utrace");
 				}
 
 				try
 				{
-					BuildUploader.UploadBuild(host, baseDir, ns, bucketId, buildId, partName, partId, manifestFile, metadata, accessToken, new BuildUploader.BuildInfo
+					BuildUploader.UploadBuild(host, baseDir, ns, bucketId, buildId, manifestFile, metadata, accessToken, new BuildUploader.BuildInfo
 					{
 						Name = name.ToString(),
 						ProjectName = project,
@@ -541,7 +593,14 @@ namespace AutomationTool.Tasks
 					int[] waitDurationSeconds = [60, 300, 900];
 					int waitDuration = waitDurationSeconds[countOfRetries];
 					int exitCode = (int)e.ErrorCode;
-					if (exitCode is 502 or 504)
+					// 502 or 504 are the old exit codes that indicate errors
+					// new exit codes for retries that also work on mac and linux are 69, 92 and 93
+					// From zen: 
+					// kHttpServiceUnavailable  = 69,	// ServiceUnavailable(503)
+					// kHttpBadGateway          = 92,	// BadGateway(502)
+					// kHttpGatewayTimeout      = 93,	// GatewayTimeout(504)
+
+					if (exitCode is 502 or 504 or 69 or 92 or 93 or 84)
 					{
 						// zen returns http status code as exit codes if it had an issue
 						Logger.LogInformation("Http Status code {ExitCode} returned from zen. Waiting {WaitDuration}s before trying.", exitCode, waitDuration);
@@ -553,6 +612,10 @@ namespace AutomationTool.Tasks
 						}
 						else
 						{
+							if (countOfRetries + 1 == WarnAtAttempts)
+							{
+								Logger.LogWarning("Zen returned http status code {ExitCode} after {RetryAttempts} retries. This is a indication of an infrastructure issue.", exitCode, countOfRetries);
+							}
 							Thread.Sleep(TimeSpan.FromSeconds(waitDuration));
 							continue; // retry
 						}
@@ -596,15 +659,6 @@ namespace AutomationTool.Tasks
 			return (engineConfigs, gameConfigs);
 		}
 
-		internal static string SanitizeBucketValue(string s)
-		{
-			// trim starting + and then replace any + and . with -
-			s = s.TrimStart('+');
-			s = s.Replace("+", "-", StringComparison.OrdinalIgnoreCase);
-			// . have special meaning in the bucket names, its used as a separator between components, as such component can not themselves contain .
-			return s.Replace(".", "-", StringComparison.OrdinalIgnoreCase);
-		}
-		
 		async Task RegisterHordeArtifactAsync(Uri buildUri, ArtifactName name, ArtifactType type, StreamId streamId, CommitId commitId, Dictionary<string, object> metadata)
 		{		
 			// Add keys used to collate and find builds
@@ -675,7 +729,7 @@ namespace AutomationTool.Tasks
 			public string BaselineBranch { get; set; }
 		}
 		public static void UploadBuild(string host, DirectoryReference baseDir, string namespaceId, string bucketId, CbObjectId buildId,
-			string partName, CbObjectId partId, FileReference manifestFile, Dictionary<string, object> metadata, string accessToken, BuildInfo info,
+			FileReference manifestFile, Dictionary<string, object> metadata, string accessToken, BuildInfo info,
 			bool allowMultipart = false, bool assumeHttp2 = false, bool forceClean = false, bool verify = false, bool verbose = false,
 			bool boostWorkers = false, FileReference? traceFile = null)
 		{
@@ -703,10 +757,16 @@ namespace AutomationTool.Tasks
 							continue;
 						}
 
-						if (pair.Value is int value)
+						// Use IConvertible + TypeCode to detect any numeric primitive (sbyte through decimal)
+						// rather than explicitly checking each type. This makes sure numerical values are written as numbers.
+						if (pair.Value is IConvertible conv)
 						{
-							jsonWriter.WriteValue(pair.Key, value);
-							continue;
+							TypeCode tc = conv.GetTypeCode();
+							if (tc is >= TypeCode.SByte and <= TypeCode.Decimal)
+							{
+								jsonWriter.WriteValue(pair.Key, conv.ToDouble(null));
+								continue;
+							}
 						}
 						jsonWriter.WriteValue(pair.Key, pair.Value.ToString());
 
@@ -722,9 +782,21 @@ namespace AutomationTool.Tasks
 				// trace file option needs to be passed before other arguments including the verbs
 				string traceOption = traceFile != null ? $"--tracefile={traceFile.FullName} " : "";
 				// pass the access token via environment variable to avoid showing it on the cli
-				string cmdline = $"{traceOption}builds upload --url {host} --namespace {namespaceId} --bucket {bucketId} --build-id {buildId} --build-part-name \"{partName}\" --build-part-id {partId} --metadata-path \"{metadataJsonPath}\" --manifest-path \"{manifestFile}\" --access-token-env UE-CloudDataCacheAccessToken --create-build --plain-progress --allow-multipart={allowMultipart} {http2Options} {boostWorkersOption} --clean={forceClean} {verifyOption} {verboseOption} \"{baseDir}\"";
+				string cmdline = $"{traceOption}builds upload --url {host} --namespace {namespaceId} --bucket {bucketId} --build-id {buildId} --metadata-path \"{metadataJsonPath}\" --manifest-path \"{manifestFile}\" --access-token-env UE-CloudDataCacheAccessToken --create-build --plain-progress --allow-multipart={allowMultipart} {http2Options} {boostWorkersOption} --clean={forceClean} {verifyOption} {verboseOption} \"{baseDir}\"";
 				Log.Logger.LogInformation("Using metadata '{Metadata}'", metadataString);
-				CommandUtils.RunAndLog(CommandUtils.CmdEnv, zenExe.FullName,cmdline , Options: CommandUtils.ERunOptions.Default, EnvVars: new Dictionary<string, string> {{"UE-CloudDataCacheAccessToken", accessToken}});
+
+				try
+				{
+					// Suppress matcher-based log processing for zen output. Must use Log.WriteLine (not Log.Logger.LogInformation)
+					// so the marker is fed into Log.EventParser.WriteLine; routing via ILogger goes through LegacyEventLogger
+					// which writes directly to the inner sink and never delivers the marker to the parser.
+					Log.WriteLine(LogEventType.Console, "<-- Suspend Log Parsing -->");
+					CommandUtils.RunAndLog(CommandUtils.CmdEnv, zenExe.FullName, cmdline, Options: CommandUtils.ERunOptions.Default, EnvVars: new Dictionary<string, string> { { "UE-CloudDataCacheAccessToken", accessToken } });
+				}
+				finally
+				{
+					Log.WriteLine(LogEventType.Console, "<-- Resume Log Parsing -->");
+				}
 			}
 			finally
 			{

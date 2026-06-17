@@ -22,7 +22,7 @@ static_assert(ETransport::Active == ETransport::TidPacketSync, "Tail-tracing is 
 
 ////////////////////////////////////////////////////////////////////////////////
 uint32		GetEncodeMaxSize(uint32);
-int32		Encode(const void*, int32, void*, int32);
+int32		EncodeInstr(const void*, int32, void*, int32);
 void*		Writer_MemoryAllocate(SIZE_T, uint32);
 void		Writer_MemoryFree(void*, uint32);
 void		Writer_SendData(uint32, uint8* __restrict, uint32);
@@ -53,7 +53,7 @@ public:
 	FRange			GetBackPackets() const;
 	FRange			GetFrontPackets() const;
 	template <typename CallbackType>
-	void			IterateRanges(CallbackType&& Callback);
+	void			IterateRanges(CallbackType&& Callback, uint32 MaxSize);
 	template <typename PacketType>
 	PacketType*		Append(uint32 InSize);
 	template <typename PacketType>
@@ -127,19 +127,37 @@ FPacketRing::FRange FPacketRing::GetFrontPackets() const
 
 ////////////////////////////////////////////////////////////////////////////////
 template <typename CallbackType>
-void FPacketRing::IterateRanges(CallbackType&& Callback)
+void FPacketRing::IterateRanges(CallbackType&& Callback, uint32 MaxSize)
 {
 	FPacketRing::FRange Ranges[] = { GetBackPackets(), GetFrontPackets() };
 
-	// Send out the ranges.
+	int32 BytesToSkip = 0;
+	if (MaxSize != 0 && MaxSize < INT32_MAX)
+	{
+		const uint32 TotalSize = Ranges[0].Size + Ranges[1].Size;
+		const uint32 TotalBytesToSkip = MaxSize > TotalSize ? 0 : TotalSize - MaxSize;
+		BytesToSkip = TotalBytesToSkip;
+	}
+
 	for (const auto& Range : Ranges)
 	{
 		if (Range.Size == 0)
 		{
 			continue;
 		}
+		uint32 RangeSkipped = 0;
+		uint8* RangeOffset = (uint8*) Range.Data;
+		while (BytesToSkip > 0 && RangeOffset < ((uint8*)Range.Data + Range.Size))
+		{
+			// We need to skip over entire packages
+			FTidPacketBase* Packet = (FTidPacketBase*) RangeOffset;
+			BytesToSkip -= Packet->PacketSize;
+			RangeSkipped += Packet->PacketSize;
+			RangeOffset = RangeOffset + Packet->PacketSize;
+		} 
 
-		Callback(Range);
+		FPacketRing::FRange RangeView = {RangeOffset, Range.Size - RangeSkipped};
+		Callback(RangeView);
 	}
 }
 
@@ -225,6 +243,9 @@ static FPacketRing GPacketRing; // = {};
 void Writer_TailAppend(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 {
 	FProfilerScope _(__func__);
+
+	// We expect supplied thread id to not contain any flags
+	ThreadId &= FTidPacketBase::ThreadIdMask;
 	
 	// Perhaps tail tracing is disabled?
 	if (!GPacketRing.IsActive())
@@ -232,22 +253,17 @@ void Writer_TailAppend(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 		return Writer_SendData(ThreadId, Data, Size);
 	}
 
-	// If the packet is going to be too big (discounting compression ratio as
-	// that's unknown) then we'll drop the history and this packet.
-	if (uint32(Size + sizeof(FTidPacketEncoded)) > GPacketRing.GetSize())
-	{
-		GPacketRing.Reset();
-		return Writer_SendData(ThreadId, Data, Size);
-	}
-
-	ThreadId &= FTidPacketBase::ThreadIdMask;
-
 	// Smaller buffers usually aren't redundant enough to benefit from being
 	// compressed. They often end up being larger.
 	if (Size > 384)
 	{
 		uint32 EncodeMaxSize = GetEncodeMaxSize(Size);
-		auto* Packet = GPacketRing.Append<FTidPacketEncoded>(EncodeMaxSize);
+		FTidPacketEncoded* Packet = GPacketRing.Append<FTidPacketEncoded>(EncodeMaxSize);
+		if (Packet == nullptr)
+		{
+			// FPacketRing::AppendImpl resets if the packet is too large,
+			return Writer_SendData(ThreadId, Data, Size);
+		}
 		Packet->ThreadId = uint16(ThreadId);
 		Packet->ThreadId |= FTidPacketBase::EncodedMarker;
 #if UE_TRACE_PACKET_VERIFICATION
@@ -255,7 +271,7 @@ void Writer_TailAppend(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 #endif
 		Packet->DecodedSize = uint16(Size);
 
-		int32 EncodedSize = Encode(Data, Size, Packet->Data, EncodeMaxSize);
+		int32 EncodedSize = EncodeInstr(Data, Size, Packet->Data, EncodeMaxSize);
 		if (EncodedSize > 0)
 		{
 			// Reclaim buffer space (worst case size - actual size)
@@ -278,14 +294,16 @@ void Writer_TailAppend(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 	}
 
 	FTidPacket* Packet = GPacketRing.Append<FTidPacket>(Size);
+	if (Packet == nullptr)
+	{
+		// FPacketRing::AppendImpl resets if the packet is too large,
+		return Writer_SendData(ThreadId, Data, Size);
+	}
 	Packet->ThreadId = uint16(ThreadId);
 #if UE_TRACE_PACKET_VERIFICATION
 	Packet->ThreadId |= FTidPacketBase::Verification;
 #endif
-	if (Packet->Data != nullptr)
-	{
-		::memcpy(Packet->Data, Data, Size);
-	}
+	::memcpy(Packet->Data, Data, Size);
 
 	Writer_SendDataRaw(Packet, Packet->PacketSize);
 #if UE_TRACE_PACKET_VERIFICATION
@@ -295,7 +313,7 @@ void Writer_TailAppend(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void Writer_TailOnConnect()
+void Writer_TailOnConnect(uint32 MaxBytes /*= 0*/)
 {
 	FProfilerScope _(__func__);
 	
@@ -308,7 +326,7 @@ void Writer_TailOnConnect()
 	GPacketRing.IterateRanges([] (const FPacketRing::FRange& Range)
 	{
 		Writer_SendDataRaw(Range.Data, Range.Size);
-	});
+	}, MaxBytes);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

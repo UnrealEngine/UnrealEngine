@@ -17,7 +17,7 @@ class UMovieSceneBoolTrack;
 class FMovieSceneVisibilityTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
 {
 public:
-	virtual ~FMovieSceneVisibilityTrackRecorderFactory() {}
+	virtual ~FMovieSceneVisibilityTrackRecorderFactory() = default;
 
 	UE_API virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
 	UE_API virtual UMovieSceneTrackRecorder* CreateTrackRecorderForObject() const override;

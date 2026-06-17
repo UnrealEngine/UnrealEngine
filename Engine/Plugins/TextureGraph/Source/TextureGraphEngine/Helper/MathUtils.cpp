@@ -55,7 +55,7 @@ FVector MathUtils::GetDirection(float YZAngle, float XAngle, int XSign /*= 1*/)
 {
 	FVector Direction = FVector::RightVector;
 
-	UE_LOG(LogTemp, Log, TEXT("MathUtils : Direction : xyAngle {%f}, zAngle {%f} and zSign {%d}"), YZAngle, XAngle, XSign);
+	UE_LOGF(LogTemp, Log, "MathUtils : Direction : xyAngle {%f}, zAngle {%f} and zSign {%d}", YZAngle, XAngle, XSign);
 
 	YZAngle = YZAngle > 0 ? YZAngle : 180 + (180 - FMath::Abs(YZAngle));
 	Direction = FQuat::MakeFromEuler(FVector(0, 0, XAngle)) * Direction;
@@ -65,7 +65,7 @@ FVector MathUtils::GetDirection(float YZAngle, float XAngle, int XSign /*= 1*/)
 
 	Direction.Normalize();
 
-	UE_LOG(LogTemp, Log, TEXT("MathUtils : Direction : {%f}, {%f}, {%f}"), Direction.X, Direction.Y, Direction.Z);
+	UE_LOGF(LogTemp, Log, "MathUtils : Direction : {%f}, {%f}, {%f}", Direction.X, Direction.Y, Direction.Z);
 	
 	return Direction;
 }

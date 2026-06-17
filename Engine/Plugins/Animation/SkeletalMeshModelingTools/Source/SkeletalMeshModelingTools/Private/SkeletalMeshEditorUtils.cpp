@@ -9,7 +9,6 @@
 #include "SkeletalMeshEditingCache.h"
 #include "SkeletalMeshModelingToolsEditorMode.h"
 #include "SkeletonModifier.h"
-#include "SReferenceSkeletonTree.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshEditorUtils)
@@ -54,46 +53,6 @@ USkeletalMeshEditorContextObject* UE::SkeletalMeshEditorUtils::GetEditorContextO
 	return ToolsContext->ContextObjectStore->FindContext<USkeletalMeshEditorContextObject>();
 }
 
-UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope::FSkeletalMeshNotifierBindScope(
-	TWeakPtr<ISkeletalMeshNotifier> InNotifierA,
-	TWeakPtr<ISkeletalMeshNotifier> InNotifierB
-	) : NotifierA(InNotifierA)
-	, NotifierB(InNotifierB)
-{
-
-	DelegateToRemoveFromNotifierA = InNotifierA.Pin()->Delegate().AddLambda(
-	[InNotifierB](const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType)
-	{
-		if (InNotifierB.IsValid())
-		{
-			InNotifierB.Pin()->HandleNotification(BoneNames, InNotifyType);
-		}
-	});
-	
-	DelegateToRemoveFromNotifierB = InNotifierB.Pin()->Delegate().AddLambda(
-	[InNotifierA](const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType)
-	{
-		if (InNotifierA.IsValid())
-		{
-			InNotifierA.Pin()->HandleNotification(BoneNames, InNotifyType);
-		}
-	});
-}
-
-UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope::~FSkeletalMeshNotifierBindScope()
-{
-	if (DelegateToRemoveFromNotifierA.IsValid() && NotifierA.IsValid())
-	{
-		check(NotifierA.Pin()->Delegate().Remove(DelegateToRemoveFromNotifierA));
-	}
-
-	if (DelegateToRemoveFromNotifierB.IsValid() && NotifierB.IsValid())
-	{
-		check(NotifierB.Pin()->Delegate().Remove(DelegateToRemoveFromNotifierB));
-	}
-}
-
-
 
 void USkeletalMeshEditorContextObject::Register(UInteractiveToolManager* InToolManager)
 {
@@ -113,7 +72,6 @@ void USkeletalMeshEditorContextObject::Unregister(UInteractiveToolManager* InToo
 	InToolManager->GetContextObjectStore()->RemoveContextObject(this);
 
 	EditorBindings.Reset();
-	TreeBindings.Reset();
 	
 	bRegistered = false;
 }
@@ -123,7 +81,6 @@ void USkeletalMeshEditorContextObject::Init(USkeletalMeshModelingToolsEditorMode
 	EditorMode = InEditorMode;
 	
 	EditorBindings.Reset();
-	TreeBindings.Reset();
 }
 
 EMeshLODIdentifier USkeletalMeshEditorContextObject::GetEditingLOD()
@@ -183,6 +140,22 @@ void USkeletalMeshEditorContextObject::NotifyMorphTargetEdited()
 	return EditorMode->GetCurrentEditingCache()->HandleMorphTargetEdited( EditorMode->GetEditingMorphTarget() );
 }
 
+const UE::Geometry::FMeshPlanarSymmetry* USkeletalMeshEditorContextObject::GetBaseMeshSymmetry()
+{
+	if (!EditorMode.IsValid())
+	{
+		return nullptr;
+	}
+	USkeletalMeshEditingCache* Cache = EditorMode->GetCurrentEditingCache();
+	return Cache ? Cache->GetBaseMeshSymmetry() : nullptr;
+}
+
+const TArray<int32>& USkeletalMeshEditorContextObject::GetIsolatedTriangles() const
+{
+	static const TArray<int32> Empty;
+	return (EditorMode.IsValid() && EditorMode->GetCurrentEditingCache()) ? EditorMode->GetCurrentEditingCache()->GetSavedIsolationTriangles() : Empty;
+}
+
 void USkeletalMeshEditorContextObject::BindTo(ISkeletalMeshEditingInterface* InEditingInterface)
 {
 	if (!InEditingInterface)
@@ -191,7 +164,7 @@ void USkeletalMeshEditorContextObject::BindTo(ISkeletalMeshEditingInterface* InE
 	}
 	
 	BindEditor(InEditingInterface);
-	BindRefSkeletonTree(InEditingInterface);
+	EditorMode->BindToolSkeletonTree(InEditingInterface);
 }
 
 void USkeletalMeshEditorContextObject::UnbindFrom(ISkeletalMeshEditingInterface* InEditingInterface)
@@ -201,8 +174,11 @@ void USkeletalMeshEditorContextObject::UnbindFrom(ISkeletalMeshEditingInterface*
 		return;
 	}
 
+	if (EditorMode.IsValid())
+	{
+		EditorMode->UnbindToolSkeletonTree();
+	}
 	UnbindEditor(InEditingInterface);
-	UnbindRefSkeletonTree(InEditingInterface);
 }
 
 
@@ -212,7 +188,7 @@ USkeletalMeshEditorContextObject::FBindData USkeletalMeshEditorContextObject::Bi
 	TSharedPtr<ISkeletalMeshNotifier> InOtherNotifier)
 {
 	FBindData BindData;
-	BindData.BindScope.Reset(new UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope(InInterface->GetNotifier(), InOtherNotifier));
+	BindData.BindScope.Reset(new FSkeletalMeshNotifierBindScope(InInterface->GetNotifier(), InOtherNotifier));
 	
 	return BindData;
 
@@ -255,110 +231,6 @@ void USkeletalMeshEditorContextObject::UnbindEditor(ISkeletalMeshEditingInterfac
 	
 		EditorBindings.Remove(InEditingInterface);
 	}
-}
-
-void USkeletalMeshEditorContextObject::BindRefSkeletonTree(ISkeletalMeshEditingInterface* InEditingInterface)
-{
-	if (!InEditingInterface || !EditorMode.IsValid())
-	{
-		return;
-	}
-	
-	const TWeakObjectPtr<USkeletonModifier> Modifier = InEditingInterface->GetModifier();
-	if (!Modifier.IsValid())
-	{
-		return;
-	}
-	
-	const TSharedPtr<FTabManager> TabManager = EditorMode->GetAssociatedTabManager();
-	TSharedPtr<SDockTab> SkeletonTab = TabManager->FindExistingLiveTab(GetSkeletonTreeTabId());
-	if (SkeletonTab.IsValid())
-	{
-		DefaultSkeletonWidget = SkeletonTab->GetContent();
-	}
-	else
-	{
-		SkeletonTab = TabManager->TryInvokeTab(GetSkeletonTreeTabId());
-	}
-
-	check(SkeletonTab.IsValid());
-
-	SAssignNew(RefSkeletonWidget, SBorder)
-		.Padding(4.f)
-		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-	[
-		SAssignNew(RefSkeletonTree, SReferenceSkeletonTree)
-			.Modifier(Modifier)
-	];
-
-	// switch between SSkeletonTree and SReferenceSkeletonTree
-	SkeletonTab->SetContent(RefSkeletonWidget.ToSharedRef());
-
-	TreeBindings.Emplace(InEditingInterface, BindInterfaceTo(InEditingInterface, RefSkeletonTree->GetNotifier()));
-
-	// unbind notifications on the initial SSkeletonTree to avoid useless notifications
-	if(const TSharedPtr<ISkeletalMeshEditorBinding> Binding = EditorMode->GetModeBinding())
-	{
-		const TArray<FName> SelectedBones = Binding->GetSelectedBones();
-		
-		if (FBindData* EditorBindData = EditorBindings.Find(InEditingInterface))
-		{
-			UnbindInterfaceFrom(*EditorBindData);
-			EditorBindings.Remove(InEditingInterface);
-			
-			Binding->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::BonesSelected);
-		}
-
-		RefSkeletonTree->GetNotifier()->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);
-	}
-}
-
-void USkeletalMeshEditorContextObject::UnbindRefSkeletonTree(ISkeletalMeshEditingInterface* InEditingInterface)
-{
-	if (FBindData* BindData = TreeBindings.Find(InEditingInterface))
-	{
-		TArray<FName> SelectedBones;
-		if (RefSkeletonTree.IsValid())
-		{
-			RefSkeletonTree->GetSelectedBoneNames(SelectedBones);
-			UnbindInterfaceFrom(*BindData);
-		}
-
-		if (EditorMode.IsValid())
-		{
-			const TSharedPtr<FTabManager> TabManager = EditorMode->GetAssociatedTabManager();
-			if (TabManager.IsValid())
-			{
-				const TSharedPtr<SDockTab> SkeletonTab = TabManager->FindExistingLiveTab(GetSkeletonTreeTabId());
-				if (SkeletonTab.IsValid())
-				{
-					if (SkeletonTab->GetContent() == RefSkeletonWidget)
-					{
-						SkeletonTab->SetContent(DefaultSkeletonWidget.IsValid() ? DefaultSkeletonWidget.ToSharedRef() : SNullWidget::NullWidget);
-					}
-				}	
-			}
-
-			// update the default skeleton widget with the new RefSkeleton and set current selection 
-			if (const TSharedPtr<ISkeletalMeshEditorBinding> Binding = EditorMode->GetModeBinding())
-			{
-				TSharedPtr<ISkeletalMeshNotifier> Notifier = Binding->GetNotifier();
-				Notifier->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::HierarchyChanged);
-				Notifier->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);
-			}
-		}
-		
-		RefSkeletonTree.Reset();
-		RefSkeletonWidget.Reset();
-		
-		TreeBindings.Remove(InEditingInterface);
-	}
-}
-
-const FName& USkeletalMeshEditorContextObject::GetSkeletonTreeTabId()
-{
-	static const FName SkeletonTreeId(TEXT("SkeletonTreeView"));
-	return SkeletonTreeId;
 }
 
 TSharedPtr<ISkeletalMeshEditorBinding> USkeletalMeshEditorContextObject::GetBinding() const

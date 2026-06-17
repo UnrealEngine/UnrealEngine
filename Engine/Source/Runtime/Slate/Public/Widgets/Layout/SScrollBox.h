@@ -24,13 +24,14 @@
 
 #include "SScrollBox.generated.h"
 
+class FNavigationMetaData;
 class FPaintArgs;
 class FSlateWindowElementList;
 class SScrollPanel;
 
 DECLARE_DELEGATE(FOnScrollBoxFocusReceived);
 DECLARE_DELEGATE(FOnScrollBoxFocusLost);
-
+DECLARE_DELEGATE_TwoParams(FOnScrollBoxFocusChanging, const FWeakWidgetPath& /*PreviousFocusPath*/, const FWidgetPath& /*NewWidgetPath*/);
 
 /** Where to scroll the descendant to */
 UENUM(BlueprintType)
@@ -69,6 +70,12 @@ enum class EScrollWhenFocusChanges : uint8
 
 	/** Use animation to scroll using NavigationDestination rule */
 	AnimatedScroll,
+};
+
+template <>
+struct TWidgetTypeTraits<class SScrollBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 /** SScrollBox can scroll through an arbitrary number of widgets. */
@@ -166,10 +173,12 @@ public:
 		, _NavigationDestination(EDescendantScrollDestination::IntoView)
 		, _NavigationScrollPadding(0.0f)
 		, _ScrollWhenFocusChanges(EScrollWhenFocusChanges::NoScroll)
+		, _ScrollBarRightClickDragAllowed(false)
 		, _OnUserScrolled()
 	    , _OnScrollBarVisibilityChanged()
 		, _OnFocusReceived()
 		, _OnFocusLost()
+		, _OnFocusChanging()
 		, _ConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible)
 		, _AllowContentToShrink(false)
 		{
@@ -227,6 +236,8 @@ public:
 
 		SLATE_ARGUMENT(EScrollWhenFocusChanges, ScrollWhenFocusChanges);
 
+		SLATE_ARGUMENT(bool, ScrollBarRightClickDragAllowed);
+
 		/** Called when the button is clicked */
 		SLATE_EVENT(FOnUserScrolled, OnUserScrolled)
 
@@ -238,6 +249,9 @@ public:
 		
 		/** If bIsFocusable is enabled, Called when the scrollbox focus is lost */
 		SLATE_EVENT(FOnScrollBoxFocusLost, OnFocusLost)
+
+		/** If bIsFocusable is enabled, Called when the scrollbox focus is changing */
+		SLATE_EVENT(FOnScrollBoxFocusChanging, OnFocusChanging)
 
 		SLATE_ARGUMENT(EConsumeMouseWheel, ConsumeMouseWheel);
 
@@ -385,13 +399,24 @@ public:
 	SLATE_API virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 	SLATE_API virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
 	virtual bool SupportsKeyboardFocus() const override { return bIsFocusable; }
+	SLATE_API virtual FSlateRect GetHitTestBoundingRect() const override;
+	SLATE_API virtual void OnAddedMetadata(const TSharedRef<ISlateMetaData>& AddedMetaData) override;
+	SLATE_API virtual void OnRemovedMetadata(const TSharedRef<ISlateMetaData>& RemovedMetaData) override;
 	// End of SWidget interface
+
+private:
+	FNavigationReply OnNavigation_Default(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent);
 
 protected:
 	SLATE_API void OnClippingChanged();
 
-private:
+public:
+	bool HasNavigationMetaData() const
+	{
+		return bNavigationDataExists;
+	}
 
+private:
 	/** Builds a default Scrollbar */
 	TSharedPtr<SScrollBar> ConstructScrollBar();
 
@@ -476,6 +501,14 @@ protected:
 	/** The scrollbar which controls scrolling for the scrollbox. */
 	TSharedPtr<SScrollBar> ScrollBar;
 
+	/** Flag if Navigation Data exists for the ScrollBox */
+	bool bNavigationDataExists = false;
+
+	/** The Top or Left Image of the shadow hint depending on orientation. */
+	TSharedPtr<SImage> TopLeftShadowHint;
+	/** The Bottom or Right Image of the shadow hint depending on orientation. */
+	TSharedPtr<SImage> BottomRightShadowHint;
+
 	/** The amount we have scrolled this tick cycle */
 	float TickScrollDelta;
 
@@ -529,6 +562,9 @@ protected:
 		
 	/** If bIsFocusable is enabled, Called when the scrollbox focus is lost */
 	FOnScrollBoxFocusLost OnScrollBoxFocusLost;
+
+	/** If bIsFocusable is enabled, Called when the scrollbox focus is changing */
+	FOnScrollBoxFocusChanging OnScrollBoxFocusChanging;
 
 	/** The scrolling and stacking orientation. */
 	EOrientation Orientation;
@@ -598,11 +634,23 @@ protected:
 	bool bAllowContentToShrink = false;
 };
 
+
+template <>
+struct TWidgetTypeTraits<class SScrollPanel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SScrollPanel : public SPanel
 {
+	SLATE_DECLARE_WIDGET(SScrollPanel, SPanel)
 public:
 
 	SLATE_BEGIN_ARGS(SScrollPanel)
+		: _Orientation(EOrientation::Orient_Horizontal)
+		, _BackPadScrolling(false)
+		, _FrontPadScrolling(false)
+		, _AllowContentToShrink(false)
 	{
 		_Visibility = EVisibility::SelfHitTestInvisible;
 	}
@@ -619,7 +667,7 @@ public:
 	{
 	}
 
-	void Construct(const FArguments& InArgs, TArray<SScrollBox::FSlot::FSlotArguments> InSlots);
+	void Construct(const FArguments& InArgs, TArray<SScrollBox::FSlot::FSlotArguments> InSlots, TSharedRef<SScrollBox> InScrollBox);
 
 public:
 
@@ -631,9 +679,11 @@ public:
 	void SetOrientation(EOrientation InOrientation)
 	{
 		Orientation = InOrientation;
+		Invalidate(EInvalidateWidgetReason::Layout);
 	}
 
 	virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 	virtual FChildren* GetChildren() override
 	{
@@ -654,7 +704,7 @@ protected:
 	// End SWidget overrides.
 
 private:
-
+	TWeakPtr<SScrollBox> OwningScrollBox;
 	EOrientation Orientation;
 	bool BackPadScrolling;
 	bool FrontPadScrolling;

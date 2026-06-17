@@ -168,7 +168,7 @@ void UOptimusNode_GetVariable::SetVariableDescription(UOptimusVariableDescriptio
 
 	if (!EnumHasAnyFlags(InVariableDesc->DataType->UsageFlags, EOptimusDataTypeUsageFlags::Variable | EOptimusDataTypeUsageFlags::Property))
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Data type '%s' is not usable in a variable"),
+		UE_LOGF(LogOptimusCore, Error, "Data type '%ls' is not usable in a variable",
 		    *InVariableDesc->DataType->TypeName.ToString());
 		return;
 	}

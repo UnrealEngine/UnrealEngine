@@ -34,8 +34,6 @@ public:
 	// Begin UAnimNotify interface
 	NIAGARAANIMNOTIFIES_API virtual FString GetNotifyName_Implementation() const override;
 	
-	UE_DEPRECATED(5.0, "Please use the other Notify function instead")
-	NIAGARAANIMNOTIFIES_API virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation) override;
 	NIAGARAANIMNOTIFIES_API virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
 #if WITH_EDITOR
 	NIAGARAANIMNOTIFIES_API virtual void ValidateAssociatedAssets() override;
@@ -88,7 +86,3 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AnimNotify", meta = (AnimNotifyBoneName = "true"))
 	FName SocketName;
 };
-
-
-
-

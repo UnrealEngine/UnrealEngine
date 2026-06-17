@@ -223,25 +223,22 @@ void STaskTableTreeView::RebuildTree(bool bResync)
 
 		if (QueryStartTime < QueryEndTime && Session.IsValid())
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
 			const TraceServices::ITasksProvider* TasksProvider = TraceServices::ReadTasksProvider(*Session.Get());
-
 			if (TasksProvider)
 			{
-				FName BaseNodeName(TEXT("task"));
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
 				TArray<FTableTreeNodePtr>* Nodes = &TableRowNodes;
-
-				TasksProvider->EnumerateTasks(QueryStartTime, QueryEndTime, SelectedTasksSelectionOption, [&Tasks, &TaskTable, &BaseNodeName, Nodes](const TraceServices::FTaskInfo& TaskInfo)
-				{
-					Tasks.Emplace(TaskInfo);
-					uint32 Index = Tasks.Num() - 1;
-					FName NodeName(BaseNodeName, static_cast<int32>(TaskInfo.Id + 1));
-					FTaskNodePtr NodePtr = MakeShared<FTaskNode>(NodeName, TaskTable, Index);
-					Nodes->Add(NodePtr);
-					return TraceServices::ETaskEnumerationResult::Continue;
-				});
+				TasksProvider->EnumerateTasks(QueryStartTime, QueryEndTime, SelectedTasksSelectionOption,
+					[&Tasks, &TaskTable, Nodes]
+					(const TraceServices::FTaskInfo& TaskInfo)
+					{
+						Tasks.Emplace(TaskInfo);
+						int32 Index = Tasks.Num() - 1;
+						FTaskNodePtr NodePtr = MakeShared<FTaskNode>(TaskTable, Index);
+						Nodes->Add(NodePtr);
+						return TraceServices::ETaskEnumerationResult::Continue;
+					});
 			}
 		}
 

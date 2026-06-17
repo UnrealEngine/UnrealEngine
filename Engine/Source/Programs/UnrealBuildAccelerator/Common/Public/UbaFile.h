@@ -2,18 +2,25 @@
 
 #pragma once
 
+#include "UbaFileHandle.h"
 #include "UbaLogger.h"
 #include "UbaMemory.h"
 #include "UbaPlatform.h"
+#include "UbaUnorderedMap.h"
+#include <string> // TODO: Remove
 
 namespace uba
 {
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	#if !PLATFORM_WINDOWS
 	inline constexpr u32 ERROR_FILE_NOT_FOUND = ENOENT;
 	inline constexpr u32 ERROR_PATH_NOT_FOUND = ENOENT;
 	inline constexpr u32 ERROR_ALREADY_EXISTS = EEXIST;
+	inline constexpr u32 ERROR_FILE_EXISTS = EEXIST;
 	inline constexpr u32 ERROR_ACCESS_DENIED = EACCES;
 	inline constexpr u32 ERROR_DIRECTORY = ENOTDIR;
+	inline constexpr u32 ERROR_DIR_NOT_EMPTY = ENOTEMPTY;
 	inline constexpr u32 MOVEFILE_REPLACE_EXISTING = 0x00000001;
 	inline constexpr u32 INVALID_FILE_ATTRIBUTES = (u32)-1;
 
@@ -31,54 +38,61 @@ namespace uba
 	inline constexpr u32 FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
 	inline constexpr u32 FILE_FLAG_SEQUENTIAL_SCAN = 0;
 
+	inline constexpr u32 CREATE_NEW = 1;
 	inline constexpr u32 CREATE_ALWAYS = 2;
 	inline constexpr u32 OPEN_EXISTING = 3;
-	inline constexpr u32 PAGE_READONLY = 0x02;
 	#endif
 	inline constexpr u32 FILE_SHARE_ALL = 0x00000007;
-
-	inline constexpr u64 FileHandleFlagMask = 0x0000'0000'ffff'ffff;
 
 	#if PLATFORM_WINDOWS
 	inline constexpr u64 OverlappedIoFlag = 0x0000'0001'0000'0000; // Only used by windows
 	#endif
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	struct FileBasicInformation
 	{
-		u32 attributes;
-		u64 lastWriteTime;
-		u64 size;
+		u32 attributes = 0;
+		u64 lastWriteTime = 0;
+		u64 size = 0;
 	};
 	bool GetFileBasicInformationByHandle(FileBasicInformation& out, Logger& logger, const tchar* fileName, FileHandle hFile, bool errorOnFail = true);
 	bool GetFileBasicInformation(FileBasicInformation& out, Logger& logger, const tchar* fileName, bool errorOnFail = true);
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	struct FileInformation
 	{
-		u32 attributes;
-		u32 volumeSerialNumber;
-		u64 lastWriteTime;
-		u64 size;
-		u64 index;
+		u32 attributes = 0;
+		u32 volumeSerialNumber = 0;
+		u64 lastWriteTime = 0;
+		u64 size = 0;
+		u64 index = 0;
 	};
 	bool GetFileInformationByHandle(FileInformation& out, Logger& logger, const tchar* fileName, FileHandle hFile);
-	bool GetFileInformation(FileInformation& out, Logger& logger, const tchar* fileName);
+	bool GetFileInformation(FileInformation& out, Logger& logger, StringView fileName);
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	bool ReadFile(Logger& logger, const tchar* fileName, FileHandle fileHandle, void* b, u64 bufferLen);
+	bool WriteFile(Logger& logger, const tchar* fileName, FileHandle fileHandle, const void* b, u64 bufferLen);
 	bool OpenFileSequentialRead(Logger& logger, const tchar* fileName, FileHandle& outHandle, bool fileNotFoundIsError = true, bool overlapped = false, bool showErrors = true);
 	bool FileExists(Logger& logger, const tchar* fileName, u64* outSize = nullptr, u32* outAttributes = nullptr, u64* lastWriteTime = nullptr);
 	bool SetFilePointer(Logger& logger, const tchar* fileName, FileHandle handle, u64 position);
 	bool SetEndOfFile(Logger& logger, const tchar* fileName, FileHandle handle, u64 size);
+	bool MakeSparse(Logger& logger, const tchar* fileName, FileHandle h, u64 size);
 	bool GetDirectoryOfCurrentModule(Logger& logger, StringBufferBase& out);
 	bool DeleteAllFiles(Logger& logger, const tchar* dir, bool deleteDir = true, u32* count = nullptr);
-	bool SearchPathForFile(Logger& logger, StringBufferBase& out, const tchar* file, StringView workingDir, StringView applicationDir);
+	bool SearchPathForFile(Logger& logger, StringBufferBase& out, StringView file, StringView workingDir, StringView applicationDir);
 
-	//
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	FileHandle CreateFileW(const tchar* fileName, u32 desiredAccess, u32 shareMode, u32 createDisp, u32 flagsAndAttributes);
 	bool CloseFile(const tchar* fileName, FileHandle h);
 	bool CreateDirectoryW(const tchar* pathName);
 	bool RemoveDirectoryW(const tchar* pathName);
 	bool DeleteFileW(const tchar* fileName);
-	bool CopyFileW(const tchar* existingFileName, const tchar* newFileName, bool bFailIfExists);
+	bool CopyFileW(const tchar* existingFileName, const tchar* newFileName, bool bFailIfExists, u8* scratch = nullptr, u64 scratchSize = 0);
 	u32 GetLongPathNameW(const tchar* lpszShortPath, tchar* lpszLongPath, u32 cchBuffer);
 	bool GetFileLastWriteTime(u64& outTime, FileHandle hFile);
 	bool SetFileLastWriteTime(FileHandle fileHandle, u64 writeTime);
@@ -88,6 +102,7 @@ namespace uba
 	u32 GetFileAttributesW(const tchar* fileName);
 	bool IsReadOnly(u32 attributes);
 	u32 DefaultAttributes(bool execute = false);
+	u32 DefaultDirAttributes();
 	bool CreateHardLinkW(const tchar* newFileName, const tchar* existingFileName);
 	u32 GetFullPathNameW(const tchar* fileName, u32 nBufferLength, tchar* lpBuffer, tchar** lpFilePart);
 	bool SearchPathW(const tchar* a, const tchar* b, const tchar* c, u32 d, tchar* e, tchar** f);
@@ -101,6 +116,20 @@ namespace uba
 	void ReportSystemError(u32 error);
 	void SetSystemErrorCallback(const Function<void(u32)>& callback);
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	class SearchPathCache
+	{
+	public:
+		bool SearchPathForFile(Logger& logger, StringBufferBase& out, StringView file, StringView workingDir, StringView applicationDir);
+
+	private:
+		Futex m_lock;
+		UnorderedMap<TString, TString> m_map;
+	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	class DirectoryCache
 	{
 	public:
@@ -109,10 +138,11 @@ namespace uba
 
 	private:
 		Futex m_createdDirsLock;
-		struct CreatedDir { Futex lock; bool handled = false; };
+		struct CreatedDir { Futex lock; Atomic<bool> handled = false; };
 		UnorderedMap<TString, CreatedDir> m_createdDirs;
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	template<typename LineFunc>
 	bool ReadLines(Logger& logger, const tchar* file, const LineFunc& lineFunc)
@@ -159,6 +189,8 @@ namespace uba
 		return true;
 	}
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	struct VolumeCache
 	{
 		~VolumeCache();
@@ -184,4 +216,6 @@ namespace uba
 
 		Vector<Volume> volumes;
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

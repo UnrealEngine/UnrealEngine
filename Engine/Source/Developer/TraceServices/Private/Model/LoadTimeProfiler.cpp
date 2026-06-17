@@ -262,29 +262,30 @@ ITable<FLoadTimeProfilerAggregatedStats>* FLoadTimeProfilerProvider::CreateEvent
 	{
 		return Event.Package;
 	};
-	TMap<const FPackageInfo*, FAggregatedTimingStats> Aggregation;
+
+	FTimelineStatistics::TAggregationResult<const FPackageInfo*, FAggregatedTimingStats> Aggregation;
 
 	// Cancellation not currently implemented for LoadTimeProfilerProvider.
 	TSharedPtr<TraceServices::FCancellationToken> bIsCancelRequested = MakeShared<TraceServices::FCancellationToken>();
 
 	FTimelineStatistics::CreateAggregation(Timelines, BucketMapper, IntervalStart, IntervalEnd, bIsCancelRequested, Aggregation);
+
 	TTable<FLoadTimeProfilerAggregatedStats>* Table = new TTable<FLoadTimeProfilerAggregatedStats>(AggregatedStatsTableLayout);
-	for (const auto& KV : Aggregation)
+	for (const auto& KV : Aggregation.GetMap())
 	{
 		const FPackageInfo* Package = KV.Key;
-		if (!Package)
+		if (Package)
 		{
-			continue;
+			FLoadTimeProfilerAggregatedStats& Row = Table->AddRow();
+			Row.Name = Package->Name;
+			const FAggregatedTimingStats& Stats = KV.Value;
+			Row.Count = Stats.InstanceCount;
+			Row.Total = Stats.TotalExclusiveTime;
+			Row.Min = Stats.MinExclusiveTime;
+			Row.Max = Stats.MaxExclusiveTime;
+			Row.Average = Stats.AverageExclusiveTime;
+			Row.Median = Stats.MedianExclusiveTime;
 		}
-		FLoadTimeProfilerAggregatedStats& Row = Table->AddRow();
-		Row.Name = Package->Name;
-		const FAggregatedTimingStats& Stats = KV.Value;
-		Row.Count = Stats.InstanceCount;
-		Row.Total = Stats.TotalExclusiveTime;
-		Row.Min = Stats.MinExclusiveTime;
-		Row.Max = Stats.MaxExclusiveTime;
-		Row.Average = Stats.AverageExclusiveTime;
-		Row.Median = Stats.MedianExclusiveTime;
 	}
 	return Table;
 }
@@ -301,14 +302,15 @@ ITable<FLoadTimeProfilerAggregatedStats>* FLoadTimeProfilerProvider::CreateObjec
 	{
 		return Event.Export ? Event.Export->Class : nullptr;
 	};
-	TMap<const FClassInfo*, FAggregatedTimingStats> Aggregation;
+
+	FTimelineStatistics::TAggregationResult<const FClassInfo*, FAggregatedTimingStats> Aggregation;
 
 	// Cancellation not currently implemented for LoadTimeProfilerProvider.
 	TSharedPtr<TraceServices::FCancellationToken> CancellationToken = MakeShared<TraceServices::FCancellationToken>();
 
 	FTimelineStatistics::CreateAggregation(Timelines, BucketMapper, IntervalStart, IntervalEnd, CancellationToken, Aggregation);
 	TTable<FLoadTimeProfilerAggregatedStats>* Table = new TTable<FLoadTimeProfilerAggregatedStats>(AggregatedStatsTableLayout);
-	for (const auto& KV : Aggregation)
+	for (const auto& KV : Aggregation.GetMap())
 	{
 		const FClassInfo* ClassInfo = KV.Key;
 		if (ClassInfo)

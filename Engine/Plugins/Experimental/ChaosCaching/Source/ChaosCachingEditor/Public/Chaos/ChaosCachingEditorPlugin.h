@@ -52,7 +52,6 @@ private:
 	
 	void OnCreateCacheManager();
 
-	FAssetTypeActions_ChaosCacheCollection* AssetTypeActions_ChaosCacheCollection;
 	FDelegateHandle StartupHandle;
 	FDelegateHandle TrackEditorBindingHandle;
 	FDelegateHandle SourcesMenuExtension;

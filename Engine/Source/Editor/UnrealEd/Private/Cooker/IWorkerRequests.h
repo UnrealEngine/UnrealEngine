@@ -22,7 +22,7 @@ namespace UE::Cook
 class IWorkerRequests
 {
 public:
-	virtual ~IWorkerRequests() {}
+	virtual ~IWorkerRequests() = default;
 
 	// Reading Callbacks And Requests
 	/**

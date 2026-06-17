@@ -11,6 +11,7 @@
 #include "NiagaraStackEditorData.h"
 #include "NiagaraScriptMergeManager.h"
 #include "Misc/SecureHash.h"
+#include "Internationalization/Text.h"
 #include "ScopedTransaction.h"
 #include "DataHierarchyViewModelBase.h"
 #include "ViewModels/HierarchyEditor/NiagaraSummaryViewViewModel.h"
@@ -34,6 +35,33 @@ const FName UNiagaraStackEntry::FExecutionSubcategoryNames::Render = TEXT("Rende
 
 #define LOCTEXT_NAMESPACE "UNiagaraStackEntry"
 
+namespace
+{
+	// Build a locale-independent hash input for an FText. LOCTEXT-derived text carries a stable
+	// (Namespace, Key) pair that survives translation - we prefer that so two LOCTEXT entries
+	// that translate to the same string (or even share an English source string) still produce
+	// distinct identifiers. Source-string fallback covers FText::FromString / FText::Format
+	// results that have no key; ToString() is a final fallback for FText with neither.
+	FString MakeStableIdentifierInput(const FText& Text)
+	{
+		const TOptional<FString> Namespace = FTextInspector::GetNamespace(Text);
+		const TOptional<FString> Key = FTextInspector::GetKey(Text);
+		if (Key.IsSet() && !Key->IsEmpty())
+		{
+			return FString::Printf(TEXT("%s::%s"),
+				Namespace.IsSet() ? **Namespace : TEXT(""),
+				**Key);
+		}
+
+		if (const FString* Source = FTextInspector::GetSourceString(Text))
+		{
+			return *Source;
+		}
+
+		return Text.ToString();
+	}
+}
+
 UNiagaraStackEntry::FStackIssueFix::FStackIssueFix() : Style(EStackIssueFixStyle::Fix)
 {
 }
@@ -42,7 +70,7 @@ UNiagaraStackEntry::FStackIssueFix::FStackIssueFix(FText InDescription, FStackIs
 	: Description(InDescription)
 	, FixDelegate(InFixDelegate)
 	, Style(InFixStyle)
-	, UniqueIdentifier(FMD5::HashAnsiString(*FString::Printf(TEXT("%s"), *InDescription.ToString())))
+	, UniqueIdentifier(FMD5::HashAnsiString(*MakeStableIdentifierInput(InDescription)))
 {
 	checkf(Description.IsEmptyOrWhitespace() == false, TEXT("Description can not be empty."));
 	checkf(InFixDelegate.IsBound(), TEXT("Fix delegate must be bound."));
@@ -88,7 +116,7 @@ UNiagaraStackEntry::FStackIssue::FStackIssue(EStackIssueSeverity InSeverity, FTe
 	: Severity(InSeverity)
 	, ShortDescription(InShortDescription)
 	, LongDescription(InLongDescription)
-	, UniqueIdentifier(FMD5::HashAnsiString(*FString::Printf(TEXT("%s-%s-%s"), *InStackEditorDataKey, *InShortDescription.ToString(), *InLongDescription.ToString())))
+	, UniqueIdentifier(FMD5::HashAnsiString(*FString::Printf(TEXT("%s-%s-%s"), *InStackEditorDataKey, *MakeStableIdentifierInput(InShortDescription), *MakeStableIdentifierInput(InLongDescription))))
 	, bCanBeDismissed(bInCanBeDismissed)
 	, Fixes(InFixes)
 	, DismissHandler(InDismissHandler)

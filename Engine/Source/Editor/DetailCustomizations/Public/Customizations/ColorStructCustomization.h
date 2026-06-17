@@ -39,17 +39,19 @@ class FColorStructCustomization
 public:
 
 	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
-	UE_API ~FColorStructCustomization();
+	UE_API virtual ~FColorStructCustomization() override;
 
 protected:
 
 	FColorStructCustomization()
-		: bIgnoreAlpha(false)
+		: bIsLinearColor(false)
+		, bIgnoreAlpha(false)
 		, bIsInlineColorPickerVisible(false)
 		, bIsInteractive(false)
+		, bIsInBlueprint(false)
 		, bDontUpdateWhileEditing(false)
-
-	{}
+	{
+	}
 
 protected:
 
@@ -216,6 +218,9 @@ protected:
 
 	/** True if the user is performing an interactive color change */
 	bool bIsInteractive;
+	
+	/** True if the property we are editing is contained within a blueprint */
+	bool bIsInBlueprint;
 
 	/** Last color set from color picker as string*/
 	FString LastPickerColorString;

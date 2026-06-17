@@ -21,13 +21,74 @@ TRACE_DECLARE_MEMORY_COUNTER(RenderTargetPoolSize, TEXT("RenderTargetPool/Size")
 
 UE_TRACE_EVENT_BEGIN(Cpu, FRenderTargetPool_CreateTexture, NoSync)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+	UE_TRACE_EVENT_FIELD(uint32, Width)
+	UE_TRACE_EVENT_FIELD(uint32, Height)
 UE_TRACE_EVENT_END()
+
+
+///////////////////////////////////////////////////////////////////////////////
 
 static int32 GRenderTargetPoolLogCreationSizes = 0;
 static FAutoConsoleVariableRef CVarRenderTargetPoolLogCreationSizes(
 	TEXT("r.RenderTargetPool.LogCreationSizes"),
 	GRenderTargetPoolLogCreationSizes,
 	TEXT("Enable/disable warning log for render target pool creation sizes."));
+
+static int32 GRenderTargetPoolLogCreationSizesSpamInterval = 4; // 4 per frames
+static FAutoConsoleVariableRef CVarRenderTargetPoolLogCreationSpamInterval(
+	TEXT("r.RenderTargetPool.LogCreationSizesSpamInterval"),
+	GRenderTargetPoolLogCreationSizesSpamInterval,
+	TEXT("The number of logs in a given frame that are generated before we force a print."));
+
+static int32 GRenderTargetPoolLogCreationSizesSizeInterval = 1024 * 1024; // 1 MB
+static FAutoConsoleVariableRef CVarRenderTargetPoolLogCreationSizeInterval(
+	TEXT("r.RenderTargetPool.LogCreationSizesSizeInterval"),
+	GRenderTargetPoolLogCreationSizesSizeInterval,
+	TEXT("The total size of accumulated logs during a frame before we force a print."));
+
+static void LogRenderTargetCreationSizeAndFrequencies(const FRHITextureCreateInfo& Desc, const TCHAR* Name)
+{
+#if !UE_BUILD_SHIPPING && !UE_SERVER
+	static FString AccumulatedLogs;
+	static uint64 AccumulatedCreatedTargets = 0;
+	static uint64 AccumulatedCreatedTargetSizes = 0;
+	static uint64 TrackingCurrentFrame = 0;
+	
+	if (GRenderTargetPoolLogCreationSizes <= 0)
+	{
+		AccumulatedLogs.Empty();
+		AccumulatedCreatedTargets = 0;
+		AccumulatedCreatedTargetSizes = 0;
+		TrackingCurrentFrame = 0;
+		return;
+	}
+
+	// Log last frame's results IFF we are over one or more of our target
+	// thresholds. Either way, clear the accumulators for the current frame.
+	const uint64 CurrentRTFrame = GFrameCounterRenderThread;
+	if (TrackingCurrentFrame != CurrentRTFrame)
+	{
+		if (AccumulatedCreatedTargets >= GRenderTargetPoolLogCreationSizesSpamInterval ||
+			AccumulatedCreatedTargetSizes >= GRenderTargetPoolLogCreationSizesSizeInterval)
+		{
+			UE_LOGF(LogRenderTargetPool, Warning, "FRenderTargetPool::CreateRenderTarget(s) since last frame:\n%ls", *AccumulatedLogs);
+		}
+
+		AccumulatedLogs.Empty();
+		AccumulatedCreatedTargets = 0;
+		AccumulatedCreatedTargetSizes = 0;
+		TrackingCurrentFrame = CurrentRTFrame;
+	}
+
+	const uint64 CreationSize = RHICalcTexturePlatformSize(Desc).Size;
+	AccumulatedCreatedTargets += 1;
+	AccumulatedCreatedTargetSizes += CreationSize;
+	AccumulatedLogs += FString::Printf(
+		TEXT("\tRenderTargetCreation { \"%s\", Size(%.2f KB) }\n"), Name, CreationSize / 1024.0);
+#endif
+}
+
+///////////////////////////////////////////////////////////////////////////////
 
 TRefCountPtr<IPooledRenderTarget> CreateRenderTarget(FRHITexture* Texture, const TCHAR* Name)
 {
@@ -75,29 +136,14 @@ FPooledRenderTarget* FRenderTargetPool::CreateRenderTarget(FRHICommandListBase& 
 {
 #if CPUPROFILERTRACE_ENABLED
 	UE_TRACE_LOG_SCOPED_T(Cpu, FRenderTargetPool_CreateTexture, CpuChannel)
-		<< FRenderTargetPool_CreateTexture.Name(Name);
+		<< FRenderTargetPool_CreateTexture.Name(Name)
+		<< FRenderTargetPool_CreateTexture.Width(Desc.Extent.X)
+		<< FRenderTargetPool_CreateTexture.Height(Desc.Extent.Y);
 #endif
 
-	if (GRenderTargetPoolLogCreationSizes > 0)
-	{
-#if CSV_PROFILER_STATS
-		int32 CurrentCaptureFrame = 0;
-		if (!FCsvProfiler::Get())
-		{
-			CurrentCaptureFrame = -1;
-		}
-		else if (FCsvProfiler::Get()->IsCapturing_Renderthread())
-		{
-			CurrentCaptureFrame = FCsvProfiler::Get()->GetCaptureFrameNumberRT();
-		}
-		UE_LOG(LogRenderTargetPool, Warning, TEXT("FRenderTargetPool::CreateRenderTarget{Frame %d}: %s create with expected size - %ld"), CurrentCaptureFrame, Name, RHICalcTexturePlatformSize(Desc).Size);
-#else
-		UE_LOG(LogRenderTargetPool, Warning, TEXT("FRenderTargetPool::CreateRenderTarget: %s create with expected size - %ld"), Name, RHICalcTexturePlatformSize(Desc).Size);
-#endif
-	}
+	LogRenderTargetCreationSizeAndFrequencies(Desc, Name);
 
-	const ERHIAccess AccessInitial = ERHIAccess::SRVMask;
-	FRHITextureCreateDesc CreateDesc(Desc, AccessInitial, Name);
+	FRHITextureCreateDesc CreateDesc(Desc, ERHIAccess::SRVMask, Name);
 	const static FLazyName ClassName(TEXT("FPooledRenderTarget"));
 	CreateDesc.SetClassName(ClassName);
 
@@ -111,9 +157,6 @@ FPooledRenderTarget* FRenderTargetPool::CreateRenderTarget(FRHICommandListBase& 
 
 	if (EnumHasAnyFlags(Desc.Flags, TexCreate_UAV))
 	{
-		// The render target desc is invalid if a UAV is requested with an RHI that doesn't support the high-end feature level.
-		check(GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5 || GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1);
-
 		if (GRHISupportsUAVFormatAliasing)
 		{
 			EPixelFormat AliasFormat = Desc.UAVFormat != PF_Unknown
@@ -148,8 +191,13 @@ FPooledRenderTarget* FRenderTargetPool::TryFindRenderTarget(const FRHITextureCre
 		{
 			FPooledRenderTarget* Element = PooledRenderTargets[Index];
 
-			checkf(Element, TEXT("Hash was not cleared from the list."));
-			checkf(Translate(Element->GetDesc()) == Desc, TEXT("Invalid hash or collision when attempting to allocate %s"), Element->GetDesc().DebugName);
+			checkf(Element && Element->GetRHI(), TEXT("Hash was not cleared from the list."));
+
+			// Compare the descriptors to avoid hash collisions.
+			if (Element->GetRHI()->GetDesc() != Desc)
+			{
+				continue;
+			}
 
 			if (Element->IsFree() && Predicate(Element))
 			{
@@ -240,15 +288,12 @@ bool FRenderTargetPool::FindFreeElement(FRHICommandListBase& RHICmdList, const F
 	{
 		Current = (FPooledRenderTarget*)Out.GetReference();
 
-		if (Translate(Out->GetDesc()) == Desc)
+		if (Out->GetRHI() && Out->GetRHI()->GetDesc() == Desc)
 		{
 			// we can reuse the same, but the debug name might have changed
 			Current->Desc.DebugName = Name;
 #if RHI_USE_RESOURCE_DEBUG_NAME
-			if (Current->GetRHI())
-			{
-				RHICmdList.BindDebugLabelName(Current->GetRHI(), Name);
-			}
+			RHICmdList.BindDebugLabelName(Current->GetRHI(), Name);
 #endif
 			check(!Out->IsFree());
 			return true;
@@ -400,7 +445,7 @@ void FRenderTargetPool::TickPoolElements()
 			//   * Ignore (editor case, might start using slow memory which can be ok)
 			if (!bCurrentlyOverBudget)
 			{
-				UE_CLOG(IsRunningClientOnly() && MinimumPoolSizeInKB != 0, LogRenderTargetPool, Warning, TEXT("r.RenderTargetPoolMin exceeded %d/%d MB (ok in editor, bad on fixed memory platform)"), (AllocationLevelInKB + 1023) / 1024, MinimumPoolSizeInKB / 1024);
+				UE_CLOGF(IsRunningClientOnly() && MinimumPoolSizeInKB != 0, LogRenderTargetPool, Warning, "r.RenderTargetPoolMin exceeded %d/%d MB (ok in editor, bad on fixed memory platform)", (AllocationLevelInKB + 1023) / 1024, MinimumPoolSizeInKB / 1024);
 				bCurrentlyOverBudget = true;
 			}
 			// at this point we need to give up
@@ -412,7 +457,7 @@ void FRenderTargetPool::TickPoolElements()
 	{
 		if (bCurrentlyOverBudget)
 		{
-			UE_CLOG(MinimumPoolSizeInKB != 0, LogRenderTargetPool, Display, TEXT("r.RenderTargetPoolMin resolved %d/%d MB"), (AllocationLevelInKB + 1023) / 1024, MinimumPoolSizeInKB / 1024);
+			UE_CLOGF(MinimumPoolSizeInKB != 0, LogRenderTargetPool, Display, "r.RenderTargetPoolMin resolved %d/%d MB", (AllocationLevelInKB + 1023) / 1024, MinimumPoolSizeInKB / 1024);
 			bCurrentlyOverBudget = false;
 		}
 	}

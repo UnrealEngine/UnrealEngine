@@ -2,6 +2,7 @@
 
 #include "SQLiteResultSet.h"
 #include "CoreGlobals.h"
+#include "SQLiteDatabase.h"
 #include "SQLiteTypes.h"
 
 FSQLiteResultSet::FSQLiteResultSet(FSQLitePreparedStatement&& InPreparedStatement)
@@ -9,7 +10,7 @@ FSQLiteResultSet::FSQLiteResultSet(FSQLitePreparedStatement&& InPreparedStatemen
 {
 	check(PreparedStatement.IsValid());
 
-	StepResult = PreparedStatement.Step();
+	StepResult = PreparedStatement.Step(&StepResultErrorCode);
 	if (StepResult == ESQLitePreparedStatementStepResult::Row)
 	{
 		const TArray<FString>& ColumnNames = PreparedStatement.GetColumnNames();
@@ -63,7 +64,7 @@ int64 FSQLiteResultSet::GetBigInt(const TCHAR* Column) const
 	int64 Value = 0;
 	if (!PreparedStatement.GetColumnValueByName(Column, Value))
 	{
-		//UE_LOG(LogDataBase, Log, TEXT("SQLITE: Failure retrieving big int value for column [%s]"), Column);
+		//UE_LOGF(LogDataBase, Log, "SQLITE: Failure retrieving big int value for column [%ls]", Column);
 	}
 	return Value;
 }
@@ -73,7 +74,7 @@ float FSQLiteResultSet::GetFloat(const TCHAR* Column) const
 	float Value = 0.0f;
 	if (!PreparedStatement.GetColumnValueByName(Column, Value))
 	{
-		//UE_LOG(LogDataBase, Log, TEXT("SQLITE: Failure retrieving float value for column [%s]"), Column);
+		//UE_LOGF(LogDataBase, Log, "SQLITE: Failure retrieving float value for column [%ls]", Column);
 	}
 	return Value;
 }
@@ -83,7 +84,7 @@ int32 FSQLiteResultSet::GetInt(const TCHAR* Column) const
 	int32 Value = 0;
 	if (!PreparedStatement.GetColumnValueByName(Column, Value))
 	{
-		//UE_LOG(LogDataBase, Log, TEXT("SQLITE: Failure retrieving int value for column [%s]"), Column);
+		//UE_LOGF(LogDataBase, Log, "SQLITE: Failure retrieving int value for column [%ls]", Column);
 	}
 	return Value;
 }
@@ -93,7 +94,7 @@ FString FSQLiteResultSet::GetString(const TCHAR* Column) const
 	FString Value;
 	if (!PreparedStatement.GetColumnValueByName(Column, Value))
 	{
-		//UE_LOG(LogDataBase, Log, TEXT("SQLITE: Failure retrieving string value for column [%s]"), Column);
+		//UE_LOGF(LogDataBase, Log, "SQLITE: Failure retrieving string value for column [%ls]", Column);
 	}
 	return Value;
 }
@@ -108,13 +109,28 @@ bool FSQLiteResultSet::IsAtEnd() const
 	return StepResult == ESQLitePreparedStatementStepResult::Done;
 }
 
+bool FSQLiteResultSet::HasError() const
+{
+	return StepResult == ESQLitePreparedStatementStepResult::Error;
+}
+
+int32 FSQLiteResultSet::GetErrorCode() const
+{
+	return StepResultErrorCode;
+}
+
+FString FSQLiteResultSet::GetErrorMessage() const
+{
+	return FString::Printf(TEXT("%s(%d)"), *FSQLiteDatabase::GetErrorForCode(StepResultErrorCode), StepResultErrorCode);
+}
+
 void FSQLiteResultSet::MoveToNext()
 {
-	StepResult = PreparedStatement.Step();
+	StepResult = PreparedStatement.Step(&StepResultErrorCode);
 }
 
 void FSQLiteResultSet::MoveToFirst()
 {
 	PreparedStatement.Reset();
-	StepResult = PreparedStatement.Step();
+	StepResult = PreparedStatement.Step(&StepResultErrorCode);
 }

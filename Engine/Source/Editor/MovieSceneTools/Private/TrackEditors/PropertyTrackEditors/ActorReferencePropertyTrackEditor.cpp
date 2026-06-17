@@ -29,11 +29,16 @@ FText FActorReferencePropertyTrackEditor::GetDisplayName() const
 	return LOCTEXT("ActorReferencePropertyTrackEditor_DisplayName", "Actor Reference Property");
 }
 
-void FActorReferencePropertyTrackEditor::GenerateKeysFromPropertyChanged( const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys )
+void FActorReferencePropertyTrackEditor::ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer, TArray<UE::Sequencer::FAddKeyResult>* OutResults)
+{
+	Operation.ApplyDefault(InKeyTime, InSequencer, OutResults);
+}
+
+void FActorReferencePropertyTrackEditor::GenerateKeysFromPropertyChanged(const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys)
 {
 	// Care is taken here to ensure that GetPropertyValue is templated on UObject* which causes it to use the correct instantiation of GetPropertyValueImpl
 	AActor* NewReferencedActor = Cast<AActor>(PropertyChangedParams.GetPropertyValue<UObject*>());
-	if ( NewReferencedActor != nullptr )
+	if (NewReferencedActor != nullptr)
 	{
 		TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
 
@@ -55,9 +60,30 @@ void FActorReferencePropertyTrackEditor::GenerateKeysFromPropertyChanged( const 
 		{
 			FMovieSceneActorReferenceKey NewKey;
 			NewKey.Object = Binding;
-			OutGeneratedKeys.Add(FMovieSceneChannelValueSetter::Create<FMovieSceneActorReferenceData>(0, NewKey, true));
+			OutGeneratedKeys.Add(FMovieSceneChannelValueSetter::Create<FMovieSceneActorReferenceChannel>(0, NewKey, true));
 		}
 	}
+}
+
+void FActorReferencePropertyTrackEditor::OnAnimatedPropertyChanged(const FPropertyChangedParams& PropertyChangedParams)
+{
+	// When the changed object is a spawnable, force a manual key so that the change will generate an actor reference track. 
+	// Otherwise, the object will get referenced by an unstable soft object ptr.
+	FPropertyChangedParams NewPropertyChangedParams(PropertyChangedParams);
+
+	AActor* NewReferencedActor = Cast<AActor>(PropertyChangedParams.GetPropertyValue<UObject*>());
+	if (NewReferencedActor != nullptr)
+	{
+		TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+
+		TOptional<FMovieSceneSpawnableAnnotation> Spawnable = FMovieSceneSpawnableAnnotation::Find(NewReferencedActor);
+		if (Spawnable.IsSet())
+		{
+			NewPropertyChangedParams.KeyMode = ESequencerKeyMode::ManualKey;
+		}
+	}
+
+	FPropertyTrackEditor::OnAnimatedPropertyChanged(NewPropertyChangedParams);
 }
 
 #undef LOCTEXT_NAMESPACE

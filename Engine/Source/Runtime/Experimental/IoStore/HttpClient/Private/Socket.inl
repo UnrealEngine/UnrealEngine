@@ -372,6 +372,7 @@ public:
 	FSocket&	operator = (FSocket&& Rhs)	{ Move(MoveTemp(Rhs)); return *this; }
 	bool		IsValid() const				{ return Socket != InvalidSocket; }
 	FWaitable	GetWaitable() const			{ return { Socket }; }
+	uint64		GetRecvSize() const;
 	bool		Create();
 	void		Destroy();
 	FOutcome	Connect(uint32 Ip, uint32 Port);
@@ -384,6 +385,7 @@ public:
 
 private:
 	void		Move(FSocket&& Rhs);
+	uint64		RecvSize = 0;
 	SocketType	Socket = InvalidSocket;
 
 				FSocket(const FSocket&) = delete;
@@ -395,6 +397,13 @@ void FSocket::Move(FSocket&& Rhs)
 {
 	check(!IsValid() || !Rhs.IsValid()); // currently we only want to pass one around
 	Swap(Socket, Rhs.Socket);
+	RecvSize = 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint64 FSocket::GetRecvSize() const
+{
+	return RecvSize;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -513,6 +522,11 @@ FOutcome FSocket::Recv(char* Dest, uint32 Size)
 		return Outcome;
 	};
 
+	if (Result > 0)
+	{
+		RecvSize += Result;
+	}
+
 	if (Result > 0)						return Return(FOutcome::Ok(Result));
 	if (Result == 0)					return Return(FOutcome::Error("Recv ATH0"));
 	if (IsSocketResult(EWOULDBLOCK))	return Return(FOutcome::Waiting());
@@ -539,7 +553,7 @@ bool FSocket::SetBlocking(bool bBlocking)
 	int32 NewFlags = bBlocking
 		? (Flags & ~int32(O_NONBLOCK))
 		: (Flags |	int32(O_NONBLOCK));
-	return (Flags == NewFlags) || (fcntl(Socket, F_SETFL, Flags) >= 0);
+	return (Flags == NewFlags) || (fcntl(Socket, F_SETFL, NewFlags) >= 0);
 #endif
 }
 

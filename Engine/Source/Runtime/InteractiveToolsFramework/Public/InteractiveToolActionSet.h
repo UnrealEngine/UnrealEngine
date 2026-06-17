@@ -33,6 +33,16 @@ enum class EStandardToolActions
 
 
 /**
+ * Controls whether a tool Action re-fires (by key repeat) while its shortcut key is held down
+ */
+enum class EToolActionKeyRepeatMode
+{
+	Disabled,
+	Enabled
+};
+
+
+/**
  * FInteractiveToolAction is returned by a UInteractiveTool to represent
  * an "Action" the Tool can execute. 
  */
@@ -55,6 +65,9 @@ struct FInteractiveToolAction
 	EModifierKey::Type DefaultModifiers;
 	/** Suggested keybinding for this Action. */
 	FKey DefaultKey;
+
+	/** Whether to re-fire (by key repeat) this Action while the shortcut key is held down */
+	EToolActionKeyRepeatMode KeyRepeatMode = EToolActionKeyRepeatMode::Disabled;
 
 	/** Call this function to execute the Action */
 	TFunction<void()> OnAction;
@@ -98,7 +111,8 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API void RegisterAction(UInteractiveTool* Tool, int32 ActionID,
 		const FString& ActionName, const FText& ShortUIName, const FText& DescriptionText,
 		EModifierKey::Type Modifiers, const FKey& ShortcutKey,
-		TFunction<void()> ActionFunction );
+		TFunction<void()> ActionFunction,
+		EToolActionKeyRepeatMode KeyRepeatMode = EToolActionKeyRepeatMode::Disabled );
 
 	/**
 	 * Find an existing Action by ID

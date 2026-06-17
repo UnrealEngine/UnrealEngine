@@ -8,6 +8,7 @@ using EpicGames.Horde.Acls;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Common;
 using EpicGames.Horde.Compute;
+using EpicGames.Horde.Telemetry;
 using EpicGames.Horde.Tools;
 using EpicGames.Serialization;
 using HordeServer.Acls;
@@ -28,8 +29,20 @@ namespace HordeServer
 	/// <summary>
 	/// Configuration for the compute system
 	/// </summary>
+	[ConfigIncludeRoot]
+	[ConfigMacroScope]
 	public class ComputeConfig : IPluginConfig
 	{
+		/// <summary>
+		/// Includes for other configuration files
+		/// </summary>
+		public List<ConfigInclude> Include { get; set; } = new List<ConfigInclude>();
+
+		/// <summary>
+		/// Macros within the compute config
+		/// </summary>
+		public List<ConfigMacro> Macros { get; set; } = new List<ConfigMacro>();
+
 		/// <summary>
 		/// Inherited root acl
 		/// </summary>
@@ -39,6 +52,11 @@ namespace HordeServer
 		/// Config version number
 		/// </summary>
 		public ConfigVersion VersionEnum { get; private set; }
+
+		/// <summary>
+		/// Telemetry store for lease and compute telemetry data
+		/// </summary>
+		public TelemetryStoreId TelemetryStoreId { get; set; } = TelemetryStoreId.Default;
 
 		/// <summary>
 		/// List of costs of a particular agent type

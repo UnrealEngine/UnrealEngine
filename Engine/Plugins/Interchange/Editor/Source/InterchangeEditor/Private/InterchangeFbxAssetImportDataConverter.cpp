@@ -128,7 +128,7 @@ namespace UE::Interchange::Private
 		DestinationStaticMeshImportData->bAutoGenerateCollision = GenericAssetPipeline->MeshPipeline->bCollision && GenericAssetPipeline->MeshPipeline->Collision != EInterchangeMeshCollision::None;
 		DestinationStaticMeshImportData->bBuildNanite = GenericAssetPipeline->MeshPipeline->bBuildNanite;
 		DestinationStaticMeshImportData->bBuildReversedIndexBuffer = GenericAssetPipeline->MeshPipeline->bBuildReversedIndexBuffer;
-		DestinationStaticMeshImportData->bCombineMeshes = GenericAssetPipeline->MeshPipeline->bCombineStaticMeshes;
+		DestinationStaticMeshImportData->bCombineMeshes = GenericAssetPipeline->MeshPipeline->CombineStaticMeshesBehavior == EInterchangeCombineStaticMeshesBehavior::All;
 		DestinationStaticMeshImportData->bGenerateLightmapUVs = GenericAssetPipeline->MeshPipeline->bGenerateLightmapUVs;
 		DestinationStaticMeshImportData->bOneConvexHullPerUCX = GenericAssetPipeline->MeshPipeline->bOneConvexHullPerUCX;
 		DestinationStaticMeshImportData->bRemoveDegenerates = GenericAssetPipeline->CommonMeshesProperties->bRemoveDegenerates;
@@ -151,7 +151,7 @@ namespace UE::Interchange::Private
 
 	void FillFbxSkeletalMeshImportData(const UInterchangeGenericAssetsPipeline* GenericAssetPipeline, UFbxSkeletalMeshImportData* DestinationSkeletalMeshImportData)
 	{
-		DestinationSkeletalMeshImportData->bImportMeshesInBoneHierarchy = GenericAssetPipeline->CommonSkeletalMeshesAndAnimationsProperties->bImportMeshesInBoneHierarchy;
+		DestinationSkeletalMeshImportData->bImportMeshesInBoneHierarchy = GenericAssetPipeline->CommonMeshesProperties->bConvertStaticsInBoneHierarchyToSkeletals;
 		DestinationSkeletalMeshImportData->bImportMorphTargets = GenericAssetPipeline->MeshPipeline->bImportMorphTargets;
 		DestinationSkeletalMeshImportData->bImportVertexAttributes = GenericAssetPipeline->MeshPipeline->bImportVertexAttributes;
 		DestinationSkeletalMeshImportData->bKeepSectionsSeparate = GenericAssetPipeline->CommonMeshesProperties->bKeepSectionsSeparate;
@@ -231,11 +231,11 @@ namespace UE::Interchange::Private
 		DestinationAnimSequenceImportData->bDoNotImportCurveWithZero = GenericAssetPipeline->AnimationPipeline->bDoNotImportCurveWithZero;
 		DestinationAnimSequenceImportData->bImportBoneTracks = GenericAssetPipeline->AnimationPipeline->bImportBoneTracks;
 		DestinationAnimSequenceImportData->bImportCustomAttribute = GenericAssetPipeline->AnimationPipeline->bImportCustomAttribute;
-		DestinationAnimSequenceImportData->bImportMeshesInBoneHierarchy = GenericAssetPipeline->CommonSkeletalMeshesAndAnimationsProperties->bImportMeshesInBoneHierarchy;
+		DestinationAnimSequenceImportData->bImportMeshesInBoneHierarchy = GenericAssetPipeline->CommonMeshesProperties->bConvertStaticsInBoneHierarchyToSkeletals;
 		DestinationAnimSequenceImportData->bPreserveLocalTransform = false;
 		DestinationAnimSequenceImportData->bRemoveRedundantKeys = GenericAssetPipeline->AnimationPipeline->bRemoveCurveRedundantKeys;
 		DestinationAnimSequenceImportData->bSetMaterialDriveParameterOnCustomAttribute = GenericAssetPipeline->AnimationPipeline->bSetMaterialDriveParameterOnCustomAttribute;
-		DestinationAnimSequenceImportData->bSnapToClosestFrameBoundary = GenericAssetPipeline->AnimationPipeline->bSnapToClosestFrameBoundary;
+		DestinationAnimSequenceImportData->bSnapToClosestFrameBoundary = GenericAssetPipeline->AnimationPipeline->FrameAlignment == EInterchangeFrameAlignment::SnapToClosest ? true : false;
 		DestinationAnimSequenceImportData->bUseDefaultSampleRate = GenericAssetPipeline->AnimationPipeline->bUse30HzToBakeBoneAnimation;
 		DestinationAnimSequenceImportData->CustomSampleRate = GenericAssetPipeline->AnimationPipeline->CustomBoneAnimationSampleRate;
 		DestinationAnimSequenceImportData->FrameImportRange = GenericAssetPipeline->AnimationPipeline->FrameImportRange;
@@ -317,7 +317,7 @@ namespace UE::Interchange::Private
 		GenericAssetPipeline->MeshPipeline->Collision = StaticMeshImportData->bAutoGenerateCollision ? EInterchangeMeshCollision::Convex18DOP : EInterchangeMeshCollision::None;
 		GenericAssetPipeline->MeshPipeline->bBuildNanite = StaticMeshImportData->bBuildNanite;
 		GenericAssetPipeline->MeshPipeline->bBuildReversedIndexBuffer = StaticMeshImportData->bBuildReversedIndexBuffer;
-		GenericAssetPipeline->MeshPipeline->bCombineStaticMeshes = StaticMeshImportData->bCombineMeshes;
+		GenericAssetPipeline->MeshPipeline->CombineStaticMeshesBehavior = StaticMeshImportData->bCombineMeshes ? EInterchangeCombineStaticMeshesBehavior::All : EInterchangeCombineStaticMeshesBehavior::DoNotCombine;
 		GenericAssetPipeline->MeshPipeline->bGenerateLightmapUVs = StaticMeshImportData->bGenerateLightmapUVs;
 		GenericAssetPipeline->MeshPipeline->bOneConvexHullPerUCX = StaticMeshImportData->bOneConvexHullPerUCX;
 		GenericAssetPipeline->CommonMeshesProperties->bRemoveDegenerates = StaticMeshImportData->bRemoveDegenerates;
@@ -353,7 +353,7 @@ namespace UE::Interchange::Private
 			FillInterchangeGenericAssetsPipelineFromFbxMeshImportData(GenericAssetPipeline, SkeletalMeshImportData);
 		}
 
-		GenericAssetPipeline->CommonSkeletalMeshesAndAnimationsProperties->bImportMeshesInBoneHierarchy = SkeletalMeshImportData->bImportMeshesInBoneHierarchy;
+		GenericAssetPipeline->CommonMeshesProperties->bConvertStaticsInBoneHierarchyToSkeletals = SkeletalMeshImportData->bImportMeshesInBoneHierarchy;
 		GenericAssetPipeline->CommonMeshesProperties->bKeepSectionsSeparate = SkeletalMeshImportData->bKeepSectionsSeparate;
 		GenericAssetPipeline->MeshPipeline->bCreatePhysicsAsset = false;
 		GenericAssetPipeline->MeshPipeline->bImportMorphTargets = SkeletalMeshImportData->bImportMorphTargets;
@@ -439,10 +439,10 @@ namespace UE::Interchange::Private
 		GenericAssetPipeline->AnimationPipeline->bDoNotImportCurveWithZero = AnimSequenceImportData->bDoNotImportCurveWithZero;
 		GenericAssetPipeline->AnimationPipeline->bImportBoneTracks = AnimSequenceImportData->bImportBoneTracks;
 		GenericAssetPipeline->AnimationPipeline->bImportCustomAttribute = AnimSequenceImportData->bImportCustomAttribute;
-		GenericAssetPipeline->CommonSkeletalMeshesAndAnimationsProperties->bImportMeshesInBoneHierarchy = AnimSequenceImportData->bImportMeshesInBoneHierarchy;
+		GenericAssetPipeline->CommonMeshesProperties->bConvertStaticsInBoneHierarchyToSkeletals = AnimSequenceImportData->bImportMeshesInBoneHierarchy;
 		GenericAssetPipeline->AnimationPipeline->bRemoveCurveRedundantKeys = AnimSequenceImportData->bRemoveRedundantKeys;
 		GenericAssetPipeline->AnimationPipeline->bSetMaterialDriveParameterOnCustomAttribute = AnimSequenceImportData->bSetMaterialDriveParameterOnCustomAttribute;
-		GenericAssetPipeline->AnimationPipeline->bSnapToClosestFrameBoundary = AnimSequenceImportData->bSnapToClosestFrameBoundary;
+		GenericAssetPipeline->AnimationPipeline->FrameAlignment = AnimSequenceImportData->bSnapToClosestFrameBoundary ? EInterchangeFrameAlignment::SnapToClosest : EInterchangeFrameAlignment::None;
 		GenericAssetPipeline->AnimationPipeline->bUse30HzToBakeBoneAnimation = AnimSequenceImportData->bUseDefaultSampleRate;
 		GenericAssetPipeline->AnimationPipeline->CustomBoneAnimationSampleRate = AnimSequenceImportData->CustomSampleRate;
 		GenericAssetPipeline->AnimationPipeline->FrameImportRange = AnimSequenceImportData->FrameImportRange;
@@ -627,23 +627,27 @@ namespace UE::Interchange::Private
 
 		//Material Options
 		DestinationData->bImportMaterials = GenericAssetPipeline->MaterialPipeline->bImportMaterials;
-		switch (GenericAssetPipeline->MaterialPipeline->SearchLocation)
+		if (!GenericAssetPipeline->MaterialPipeline->bReuseExistingMaterials)
 		{
-		case EInterchangeMaterialSearchLocation::Local:
-			DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::Local;
-			break;
-		case EInterchangeMaterialSearchLocation::UnderParent:
-			DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::UnderParent;
-			break;
-		case EInterchangeMaterialSearchLocation::UnderRoot:
-			DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::UnderRoot;
-			break;
-		case EInterchangeMaterialSearchLocation::AllAssets:
-			DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::AllAssets;
-			break;
-		case EInterchangeMaterialSearchLocation::DoNotSearch:
 			DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::DoNotSearch;
-			break;
+		}
+		else
+		{
+			switch (GenericAssetPipeline->MaterialPipeline->SearchLocation)
+			{
+			case EInterchangeMaterialSearchLocation::Local:
+				DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::Local;
+				break;
+			case EInterchangeMaterialSearchLocation::UnderParent:
+				DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::UnderParent;
+				break;
+			case EInterchangeMaterialSearchLocation::UnderRoot:
+				DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::UnderRoot;
+				break;
+			case EInterchangeMaterialSearchLocation::AllAssets:
+				DestinationData->TextureImportData->MaterialSearchLocation = EMaterialSearchLocation::AllAssets;
+				break;
+			}
 		}
 
 		if (GenericAssetPipeline->MaterialPipeline->ParentMaterial.IsAsset())
@@ -679,8 +683,12 @@ namespace UE::Interchange::Private
 		{
 			DestinationData->bAutomatedImportShouldDetectType = true;
 		}
-		DestinationData->Skeleton = GenericAssetPipeline->CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Get();
-
+		
+		if (GenericAssetPipeline->CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
+		{
+			DestinationData->Skeleton = GenericAssetPipeline->CommonSkeletalMeshesAndAnimationsProperties->Skeleton.LoadSynchronous();
+		}
+		
 		return DestinationData;
 	}
 
@@ -815,6 +823,7 @@ namespace UE::Interchange::Private
 
 		//Material Options
 		GenericAssetPipeline->MaterialPipeline->bImportMaterials = FbxImportUI->bImportMaterials;
+		GenericAssetPipeline->MaterialPipeline->bReuseExistingMaterials = true;
 		switch (FbxImportUI->TextureImportData->MaterialSearchLocation)
 		{
 			case EMaterialSearchLocation::Local:
@@ -830,7 +839,12 @@ namespace UE::Interchange::Private
 				GenericAssetPipeline->MaterialPipeline->SearchLocation = EInterchangeMaterialSearchLocation::AllAssets;
 				break;
 			case EMaterialSearchLocation::DoNotSearch:
-				GenericAssetPipeline->MaterialPipeline->SearchLocation = EInterchangeMaterialSearchLocation::DoNotSearch;
+				{
+					GenericAssetPipeline->MaterialPipeline->bReuseExistingMaterials = false;
+				}
+				break;
+			default:
+				ensure(false);
 				break;
 		}
 		if (FbxImportUI->TextureImportData->BaseMaterialName.IsAsset())
@@ -1081,24 +1095,41 @@ bool UInterchangeFbxAssetImportDataConverter::ConvertImportData(const UObject* S
 	UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
 	if (SourceImportData->IsA<UInterchangeAssetImportData>())
 	{
-		if (UFbxImportUI* FbxImportUI = UE::Interchange::Private::ConvertToLegacyFbx(SourceImportData->GetOuter(), Cast<UInterchangeAssetImportData>(SourceImportData)))
+		// UE-359435: Make sure UFbxImportUI is created using Transient package to prevent Editor-only dependencies.
+		if (UFbxImportUI* FbxImportUI = UE::Interchange::Private::ConvertToLegacyFbx(GetTransientPackage(), Cast<UInterchangeAssetImportData>(SourceImportData)))
 		{
-			bResult = true;
+			UObject* DestinationPtr = nullptr;
+
 			if (DestinationClass->IsChildOf<UFbxImportUI>())
 			{
-				*DestinationImportData = FbxImportUI;
+				DestinationPtr = FbxImportUI;
 			}
-			else if (DestinationClass->IsChildOf<UFbxStaticMeshImportData>())
+			else
 			{
-				(*DestinationImportData) = FbxImportUI->StaticMeshImportData;
+				if (DestinationClass->IsChildOf<UFbxStaticMeshImportData>())
+				{
+					DestinationPtr = FbxImportUI->StaticMeshImportData;
+				}
+				else if (DestinationClass->IsChildOf<UFbxSkeletalMeshImportData>())
+				{
+					DestinationPtr = FbxImportUI->SkeletalMeshImportData;
+				}
+				else if (DestinationClass->IsChildOf<UFbxAnimSequenceImportData>())
+				{
+					DestinationPtr = FbxImportUI->AnimSequenceImportData;
+				}
+
+				if (DestinationPtr)
+				{
+					//Don't forget to set proper outer for supported classes.
+					DestinationPtr->Rename(nullptr, SourceImportData->GetOuter(), REN_DontCreateRedirectors | REN_NonTransactional);
+				}
 			}
-			else if (DestinationClass->IsChildOf<UFbxSkeletalMeshImportData>())
+
+			if (DestinationPtr)
 			{
-				(*DestinationImportData) = FbxImportUI->SkeletalMeshImportData;
-			}
-			else if (DestinationClass->IsChildOf<UFbxAnimSequenceImportData>())
-			{
-				(*DestinationImportData) = FbxImportUI->AnimSequenceImportData;
+				(*DestinationImportData) = DestinationPtr;
+				bResult = true;
 			}
 			else
 			{
@@ -1128,7 +1159,7 @@ bool UInterchangeFbxAssetImportDataConverter::ConvertImportData(const UObject* S
 					DestinationAssetImportData->ImportUniformScale = SourceAssetImportData->ImportUniformScale;
 				};
 
-			UFbxImportUI* TempFbxImportUI = NewObject<UFbxImportUI>(SourceImportData->GetOuter());
+			UFbxImportUI* TempFbxImportUI = NewObject<UFbxImportUI>(GetTransientPackage());
 			TempFbxImportUI->bImportMaterials = false;
 			TempFbxImportUI->bImportAsSkeletal = false;
 			TempFbxImportUI->bImportMesh = false;

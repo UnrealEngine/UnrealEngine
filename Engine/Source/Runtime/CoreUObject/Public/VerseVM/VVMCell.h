@@ -30,7 +30,6 @@ struct FMarkStackVisitor;
 struct FStrongCellRegistry;
 struct VEmergentType;
 struct FOpResult;
-using VerseVMToJsonCallback = TFunction<TSharedPtr<FJsonValue>(FRunningContext Context, VValue Value, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, uint32 RecursionDepth, FJsonObject* Defs)>;
 
 namespace Private
 {
@@ -42,6 +41,15 @@ struct VCellMutexParams
 } // namespace Private
 
 /// An object managed by the Verse GC. Represents both Verse VM-internal data structures and user-facing values.
+///
+/// The Verse GC and UObject GC are integrated, so both kinds of objects can point at each other.
+///
+/// UObject properties of type FVRestValueProperty may point to VCells representing Verse values, including
+/// objects, structs, arrays, maps, etc. UObject APIs thus tend to treat these VCells similarly to subobjects,
+/// though VCells do not have an Outer or a name so this is not an exact comparison.
+///
+/// Outside of the Verse VM and CoreUObject, most code should not need to interact with VCells directly.
+/// Instead, there are higher level APIs for interacting with Verse values from C++.
 struct VCell
 {
 	// If set in GCData, means that this object has an object in the libpas verse_heap client_data for the verse_heap_page_header
@@ -58,9 +66,11 @@ struct VCell
 	mutable std::atomic<uint8> Mutex{0};
 	// The first bit of Misc2 being set indicates this cell is deeply mutable.
 	static constexpr uint8 DeeplyMutableTag = 1;
-	// The second bit of Misc2 being set indicates this cell is a subobject of a CDO.
-	// TODO(SOL-7928): Remove this bit. It is a hack for BPVM compatibility.
-	static constexpr uint8 ArchetypeTag = 2;
+	// The second bit of Misc2 being set indicates a melted VNativeStruct.
+	// Note: This is being used by VNativeStructs to avoid creating Ref's for
+	// all of their fields when melting which is what Verse semantics prescribe. Instead,
+	// we check this when loading fields from a VNativeStruct and create Refs as needed.
+	static constexpr uint8 MeltedNativeStructTag = 2;
 	union
 	{
 		struct
@@ -93,20 +103,24 @@ struct VCell
 	void AddRef(FAccessContext Context); // Temporarily prevent this cell from being GC'ed
 	void ReleaseRef();
 
-	COREUOBJECT_API ECompares Equal(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
-	COREUOBJECT_API VValue Melt(FAllocationContext Context);
-	COREUOBJECT_API FOpResult Freeze(FAllocationContext Context, VTask*, FOp* AwaitPC);
-	COREUOBJECT_API bool Subsumes(FAllocationContext Context, VValue);
-	COREUOBJECT_API void VisitMembers(FAllocationContext Context, FDebuggerVisitor& Visitor);
-	COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0);
-	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
-	COREUOBJECT_API VValue FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format);
-	COREUOBJECT_API void Serialize(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
-	COREUOBJECT_API void Serialize(FAllocationContext Context, FArchive& Ar);
+	AUTORTFM_DISABLE COREUOBJECT_API ECompares Equal(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue Melt(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API FOpResult Freeze(FAllocationContext Context, VTask* Task);
+	AUTORTFM_DISABLE COREUOBJECT_API bool Subsumes(FAllocationContext Context, VValue);
+	AUTORTFM_DISABLE COREUOBJECT_API void VisitMembers(FAllocationContext Context, FDebuggerVisitor& Visitor);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0);
+	AUTORTFM_DISABLE COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
+	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue FromJSON(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
+	AUTORTFM_DISABLE COREUOBJECT_API static void SerializeLayout(FAllocationContext Context, const VCppClassInfo* CppClassInfo, VCell*& This, FArchive& Ar);
+	AUTORTFM_DISABLE COREUOBJECT_API void Serialize(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE COREUOBJECT_API void Serialize(FAllocationContext Context, FArchive& Ar);
 
 	bool IsDeeplyMutable() const { return Misc2 & DeeplyMutableTag; }
 	bool SetIsDeeplyMutable() { return Misc2 |= DeeplyMutableTag; }
+
+	bool IsMeltedNativeStruct() const { return Misc2 & MeltedNativeStructTag; }
+	bool SetIsMeltedNativeStruct() { return Misc2 |= MeltedNativeStructTag; }
 
 	COREUOBJECT_API static void InitializeGlobals(FAllocationContext Context);
 
@@ -165,7 +179,7 @@ protected:
 	COREUOBJECT_API VValue MeltImpl(FAllocationContext Context);
 
 	// Override this if your cell is a mutable representation and requires deep copying.
-	COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
+	COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context, VTask* Task);
 
 	// Override this if your cell represents a type that can be used in casts.
 	COREUOBJECT_API bool SubsumesImpl(FAllocationContext, VValue);
@@ -174,15 +188,15 @@ protected:
 	COREUOBJECT_API void VisitMembersImpl(FAllocationContext, FDebuggerVisitor&);
 
 	// Override this to customize how your cell is displayed, in the debugger and elsewhere.
-	COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
 	// Override this to customize how your cell is printed for JSON formats [Analytics, Persistence, Persona]
 	// Note: This runs in the closed! So any allocations / most Ref accesses will require an AutoRTFM::Open
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
+	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
 
 	// Override this if you are a supported Persistence/Persona type
 	// TODO: Make a new vtable for VType which inherits our VCell vtable and appends this to it
-	COREUOBJECT_API VValue FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format);
+	COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
 
 	// Override these if your cell is serializable.
 	//
@@ -196,12 +210,17 @@ protected:
 	static constexpr bool SerializeIdentity = true;
 
 	template <typename CellType>
-	static void SerializeLayout(FAllocationContext, CellType*&, FStructuredArchiveVisitor&)
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext, CellType*&, FStructuredArchiveVisitor&)
 	{
 		V_DIE("VCell subtype without `SerializeLayout` override called!");
 	}
 
 	COREUOBJECT_API void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
+
+	// True if cells of this type should be cloned by APIs like InstanceSubobjects or StaticDuplicateObject.
+	// May be necessary because the cell is mutable, or because it may point to other objects that should be cloned.
+	// This will need to be made more precise in the future, e.g. via `own`.
+	static constexpr bool InstancedCell = false;
 
 	// VCell() and SetEmergentType(..) are used during setup when creating some cyclic dependencies.
 	VCell()
@@ -212,6 +231,7 @@ protected:
 
 public:
 	COREUOBJECT_API void SetEmergentType(FAccessContext, VEmergentType* EmergentType);
+	COREUOBJECT_API void SetEmergentType(FAccessContext, uint32 Offset);
 
 	// Override this if your cell subtype has a destructor.
 	//

@@ -50,7 +50,7 @@ namespace NiagaraDataInterfaceRenderTargetCommon
 							GNiagaraRenderTargetOverrideFormatEnabled = false;
 						}
 					}
-					UE_LOG(LogNiagara, Log, TEXT("Niagara RenderTarget Override is '%s' with format '%s'."), GNiagaraRenderTargetOverrideFormatEnabled ? TEXT("Enabled") : TEXT("Disabled"), *TextureRenderTargetFormatEnum->GetNameStringByIndex(int32(GNiagaraRenderTargetOverrideFormat)));
+					UE_LOGF(LogNiagara, Log, "Niagara RenderTarget Override is '%ls' with format '%ls'.", GNiagaraRenderTargetOverrideFormatEnabled ? TEXT("Enabled") : TEXT("Disabled"), *TextureRenderTargetFormatEnum->GetNameStringByIndex(int32(GNiagaraRenderTargetOverrideFormat)));
 				}
 			}
 		)
@@ -119,7 +119,7 @@ namespace NiagaraDataInterfaceRenderTargetCommon
 			break;
 		}
 
-		UE_LOG(LogNiagara, Error, TEXT("No mapping from pixel format to render target format is possible"));
+		UE_LOGF(LogNiagara, Error, "No mapping from pixel format to render target format is possible");
 		return ETextureRenderTargetFormat::RTF_RGBA8;
 	}
 

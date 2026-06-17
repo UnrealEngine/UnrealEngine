@@ -15,6 +15,8 @@ class USceneComponent;
 class ACharacter;
 class UMotionWarpingBaseAdapter;
 
+struct FRootMotionModifierSwapState;
+
 /** 
  * Context passed to any active root motion modifier during the update phase. 
  * Contains relevant data from the animation that contributed to root motion this frame (or in the past when replaying saved moves)
@@ -144,9 +146,14 @@ public:
 	/** Returns a pointer to the actor that owns the component that owns this modifier */
 	UE_API AActor* GetActorOwner() const;
 	
-	/** Returns a pointer to the Character that owns the component using this modifier. Returns null if not owned by a Character actor. */
-	UE_DEPRECATED(5.5, "Motion Warping is no longer limited to Character actors. Use GetActorOwner instead.")
-	UE_API ACharacter* GetCharacterOwner() const;
+	/** Returns a snapshot of the current state of this modifier */
+	UE_API virtual TSharedPtr<FRootMotionModifierSwapState> GetSwapState() const;
+
+	/** Restores this modifer to some previous state snapshot */
+	UE_API virtual void RestoreFromSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState);
+
+	/** Populates given swap state */
+	UE_API virtual void PopulateSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState) const;
 
 	UE_API virtual void Update(const FMotionWarpingUpdateContext& Context);
 	virtual FTransform ProcessRootMotion(const FTransform& InRootMotion, float DeltaSeconds) { return FTransform::Identity; }
@@ -164,6 +171,23 @@ private:
 
 	/** Current state */
 	UPROPERTY()
+	ERootMotionModifierState State = ERootMotionModifierState::Waiting;
+};
+
+/** Stateful properties for URootMotionModifier */
+struct FRootMotionModifierSwapState
+{
+	virtual ~FRootMotionModifierSwapState() = default;
+
+	float StartTime = 0.f;
+	float EndTime = 0.f;
+	float PreviousPosition = 0.f;
+	float CurrentPosition = 0.f;
+	float Weight = 0.f;
+	float PlayRate = 1.f;
+	FTransform StartTransform;
+	float ActualStartTime = 0.f;
+	FTransform TotalRootMotionWithinWindow;
 	ERootMotionModifierState State = ERootMotionModifierState::Waiting;
 };
 
@@ -282,10 +306,10 @@ enum class EMotionWarpRotationType : uint8
 	Facing,
 
 	/** Character rotates to match the rotation of the sync point, rotated by half of full angle around up axis (180 degrees yaw) */
-	OppositeDefault,
+	OppositeDefault UE_DEPRECATED(5.8, "Use AdditionalRotationOffset instead") UMETA(Hidden),
 
 	/** Character rotates to face the sync point with their back. Essentially facing + 180 degrees yaw. */
-	OppositeFacing,
+	OppositeFacing UE_DEPRECATED(5.8, "Use AdditionalRotationOffset instead") UMETA(Hidden),
 };
 
 UENUM(BlueprintType)
@@ -378,6 +402,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
 	bool bSubtractRemainingRootMotion = false;
 
+	/** Applied as a final rotational offset on the warp target */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
+	FRotator AdditionalRotationOffset = FRotator::ZeroRotator;
+
 	/**
 	 * Allow to modify how fast the rotation is warped.
 	 * e.g if the window duration is 2sec and this is 0.5, the target rotation will be reached in 1sec instead of 2sec
@@ -399,6 +427,10 @@ public:
 	UE_API virtual void OnTargetTransformChanged();
 
 	UE_API virtual void OnStateChanged(ERootMotionModifierState LastState) override;
+
+	UE_API virtual TSharedPtr<FRootMotionModifierSwapState> GetSwapState() const override;
+	UE_API virtual void PopulateSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState) const override;
+	UE_API virtual void RestoreFromSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState) override;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	UE_API void PrintLog(const FString& Name, const FTransform& OriginalRootMotion, const FTransform& WarpedRootMotion) const;
@@ -424,6 +456,17 @@ protected:
 	/** Rotation offset defined in warp target */
 	FQuat RotationOffset = FQuat::Identity;
 	
+	bool bWarpingPaused = false;
+	bool bRootMotionPaused = false;
+};
+
+struct FRootMotionModifier_WarpSwapState : public FRootMotionModifierSwapState
+{
+	FRotator AdditionalRotationOffset = FRotator::ZeroRotator;
+	FTransform CachedTargetTransform = FTransform::Identity;
+	FTransform RootMotionRemainingAfterNotify = FTransform::Identity;
+	TOptional<FTransform> CachedOffsetFromWarpPoint;
+	FQuat RotationOffset = FQuat::Identity;
 	bool bWarpingPaused = false;
 	bool bRootMotionPaused = false;
 };
@@ -473,6 +516,24 @@ public:
 		UPARAM(DisplayName = "Start Time") float InStartTime,
 		UPARAM(DisplayName = "End Time") float InEndTime,
 		UPARAM(DisplayName = "Scale") FVector InScale = FVector(1.f));
+};
+
+// URootMotionModifier_Blueprintable
+///////////////////////////////////////////////////////////////
+
+UCLASS(Experimental, MinimalAPI, Blueprintable, meta = (DisplayName = "Blueprintable"))
+class URootMotionModifier_Blueprintable : public URootMotionModifier
+{
+	GENERATED_BODY()
+
+public:
+
+	URootMotionModifier_Blueprintable(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer) {}
+
+	virtual FTransform ProcessRootMotion(const FTransform& InRootMotion, float DeltaSeconds) override;
+
+	UFUNCTION(BlueprintPure, BlueprintImplementableEvent, meta=(DisplayName = "Process Root Motion"), Category = "Settings")
+	UE_API FTransform BP_ProcessRootMotion(const AActor* Actor, const USkeletalMeshComponent* Mesh, const FTransform& InRootMotion, float DeltaSeconds) const;
 };
 
 #undef UE_API

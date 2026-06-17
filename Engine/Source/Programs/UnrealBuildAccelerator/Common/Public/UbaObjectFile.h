@@ -4,7 +4,10 @@
 
 #include "UbaHash.h"
 #include "UbaLogger.h"
+#include "UbaString.h"
 #include "UbaStringBuffer.h"
+#include "UbaUnorderedMap.h"
+#include <string>
 
 namespace uba
 {

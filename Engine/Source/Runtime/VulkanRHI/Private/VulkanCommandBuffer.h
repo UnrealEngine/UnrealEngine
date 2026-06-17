@@ -15,6 +15,7 @@ class FVulkanCommandBufferPool;
 class FVulkanContextCommon;
 class FVulkanQueue;
 class FVulkanQueryPool;
+class FVulkanShader;
 struct FVulkanBeginRenderPassInfo;
 struct FGfxPipelineDesc;
 
@@ -114,6 +115,7 @@ public:
 	uint8 bHasViewport					: 1 = 0;
 	uint8 bHasScissor					: 1 = 0;
 	uint8 bHasStencilRef				: 1 = 0;
+	uint8 bHasBoundDescriptorHeap		: 1 = 0;
 
 	uint8 CurrentMultiViewCount = 0;
 
@@ -125,8 +127,8 @@ public:
 	void EndRenderPass();
 
 	// Begin/End calls for when using VK_KHR_dynamic_rendering
-	void BeginDynamicRendering(const VkRenderingInfo& RenderingInfo);
-	void EndDynamicRendering();
+	void BeginDynamicRendering(const VkRenderingInfo& RenderingInfo, FVulkanQueryPool* OptionalQueryPool);
+	void EndDynamicRendering(FVulkanQueryPool* OptionalQueryPool);
 
 	// Flags used with the last dynamic rendering pass
 	VkRenderingFlags LastDynamicRenderingFlags = 0;
@@ -135,7 +137,6 @@ public:
 	void BeginSplitBarrier(VkEvent BarrierEvent, const VkDependencyInfo& DependencyInfo);
 	void EndSplitBarrier(VkEvent BarrierEvent, const VkDependencyInfo& DependencyInfo);
 
-#if RHI_NEW_GPU_PROFILER
 	template <typename TEventType, typename... TArgs>
 	TEventType& EmplaceProfilerEvent(TArgs&&... Args)
 	{
@@ -161,19 +162,18 @@ public:
 
 		Destination.Append(MoveTemp(EventStream));
 	}
-#else
-	uint64 GetBusyCycles() const
-	{
-		if (EndTimestamp > StartTimestamp)
-		{
-			return (EndTimestamp - StartTimestamp);
-		}
-		return 0;
-	}
-#endif
 
 	// Public immutable reference to be accessed directly
 	FVulkanDevice& Device;
+
+	void SetUnusedGraphicsDynamicStates();
+
+	void BindPipeline(VkPipelineBindPoint BindPoint, VkPipeline PipelineHandle, bool bBindless);
+	void BindGraphicsShaderObjects(TArrayView<FVulkanShader*> VulkanShaders);
+	void BindComputeShaderObject(FVulkanShader* VulkanShader);
+
+	void SetStaticUniformBufferPushConstants(TConstArrayView<uint32> StaticUniformBuffers);
+	void SetBindingPushConstants(EShaderFrequency Frequency, uint64 GlobalsAddressOrFirstBinding, TConstArrayView<uint32> Bindings);
 
 private:
 	VkCommandBuffer CommandBufferHandle = VK_NULL_HANDLE;
@@ -183,18 +183,21 @@ private:
 
 	FVulkanCommandBufferPool& CommandBufferPool;
 
+	VkPipeline CurrentPipelineHandle = VK_NULL_HANDLE;
+	VkShaderEXT CurrentComputeShaderObject = VK_NULL_HANDLE;
+	VkShaderEXT CurrentGraphicsShaderObjects[ShaderStage::NumGraphicsStages] = { VK_NULL_HANDLE };
+	TArray<uint32> CurrentPushConstants;
+
+	void ResetCurrentState();
+	void ResetBoundShaderObject();
+
 	TArray<VkEvent> EndedBarrierEvents;
 
 	void AllocMemory();
 	void FreeMemory();
 
-#if RHI_NEW_GPU_PROFILER
 	UE::RHI::GPUProfiler::FEventStream EventStream;
 	TArray<UE::RHI::GPUProfiler::FEvent::FBeginWork*, TInlineAllocator<8>> BeginEvents;
-#else
-	uint64 StartTimestamp = 0;
-	uint64 EndTimestamp = 0;
-#endif
 
 	friend class FVulkanDynamicRHI;
 	friend FVulkanContextCommon;

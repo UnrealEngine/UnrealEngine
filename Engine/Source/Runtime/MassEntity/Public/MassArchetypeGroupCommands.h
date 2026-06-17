@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassArchetypeGroup.h"
+#include "Mass/ArchetypeGroup.h"
 #include "MassCommands.h"
 
 #if CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
@@ -50,4 +50,4 @@ namespace UE::Mass::Command
 		TMap<FArchetypeGroupHandle, TArray<FMassEntityHandle>> Groups;
 	};
 
-} // namespace UE::Mass
+} // namespace UE::Mass::Command

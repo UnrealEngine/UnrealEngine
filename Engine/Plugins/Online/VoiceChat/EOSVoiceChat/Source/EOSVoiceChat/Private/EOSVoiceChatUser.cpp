@@ -861,18 +861,28 @@ void FEOSVoiceChatUser::UnregisterOnVoiceChatBeforeCaptureAudioSentDelegate(FDel
 	OnVoiceChatBeforeCaptureAudioSentDelegate.Remove(Handle);
 }
 
-FDelegateHandle FEOSVoiceChatUser::RegisterOnVoiceChatBeforeRecvAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate)
+FDelegateHandle FEOSVoiceChatUser::RegisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate)
 {
-	FScopeLock Lock(&BeforeRecvAudioRenderedLock);
-
-	return OnVoiceChatBeforeRecvAudioRenderedDelegate.Add(Delegate);
+	FScopeLock Lock(&BeforeRecvMixedAudioRenderedLock);
+	return OnVoiceChatBeforeRecvMixedAudioRenderedDelegate.Add(Delegate);
 }
 
-void FEOSVoiceChatUser::UnregisterOnVoiceChatBeforeRecvAudioRenderedDelegate(FDelegateHandle Handle)
+void FEOSVoiceChatUser::UnregisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(FDelegateHandle Handle)
 {
-	FScopeLock Lock(&BeforeRecvAudioRenderedLock);
+	FScopeLock Lock(&BeforeRecvMixedAudioRenderedLock);
+	OnVoiceChatBeforeRecvMixedAudioRenderedDelegate.Remove(Handle);
+}
 
-	OnVoiceChatBeforeRecvAudioRenderedDelegate.Remove(Handle);
+FDelegateHandle FEOSVoiceChatUser::RegisterOnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate)
+{
+	FScopeLock Lock(&BeforeRecvUnmixedAudioRenderedLock);
+	return OnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate.Add(Delegate);
+}
+
+void FEOSVoiceChatUser::UnregisterOnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate(FDelegateHandle Handle)
+{
+	FScopeLock Lock(&BeforeRecvUnmixedAudioRenderedLock);
+	OnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate.Remove(Handle);
 }
 
 FString FEOSVoiceChatUser::InsecureGetLoginToken(const FString& PlayerName)
@@ -1405,8 +1415,8 @@ void FEOSVoiceChatUser::BindChannelCallbacks(FChannelSession& ChannelSession)
 			ChannelSession.AudioBeforeSendCallback = MoveTemp(Callback);
 		}
 	}
-
-	// OnAudioBeforeRender
+		
+	// OnAudioBeforeRender (Mixed)
 	{
 		EOS_RTCAudio_AddNotifyAudioBeforeRenderOptions AudioBeforeRenderOptions = {};
 		AudioBeforeRenderOptions.ApiVersion = 1;
@@ -1414,10 +1424,25 @@ void FEOSVoiceChatUser::BindChannelCallbacks(FChannelSession& ChannelSession)
 		AudioBeforeRenderOptions.LocalUserId = LoginSession.LocalUserProductUserId;
 		AudioBeforeRenderOptions.RoomName = Utf8RoomName.Get();
 		AudioBeforeRenderOptions.bUnmixedAudio = false;
-		ChannelSession.OnAudioBeforeRenderNotificationId = EOS_RTCAudio_AddNotifyAudioBeforeRender(EOS_RTC_GetAudioInterface(GetRtcInterface()), &AudioBeforeRenderOptions, this, &FEOSVoiceChatUser::OnChannelAudioBeforeRenderStatic);
-		if (ChannelSession.OnAudioBeforeRenderNotificationId == EOS_INVALID_NOTIFICATIONID)
+		ChannelSession.OnMixedAudioBeforeRenderNotificationId = EOS_RTCAudio_AddNotifyAudioBeforeRender(EOS_RTC_GetAudioInterface(GetRtcInterface()), &AudioBeforeRenderOptions, this, &FEOSVoiceChatUser::OnChannelMixedAudioBeforeRenderStatic);
+		if (ChannelSession.OnMixedAudioBeforeRenderNotificationId == EOS_INVALID_NOTIFICATIONID)
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("BindChannelCallbacks EOS_RTCAudio_AddNotifyAudioBeforeRender failed"));
+			EOSVOICECHATUSER_LOG(Warning, TEXT("BindChannelCallbacks EOS_RTCAudio_AddNotifyAudioBeforeRender (Mixed) failed"));
+		}
+	}
+	
+	// OnAudioBeforeRender (Unmixed)
+	{
+		EOS_RTCAudio_AddNotifyAudioBeforeRenderOptions AudioBeforeRenderOptions = {};
+		AudioBeforeRenderOptions.ApiVersion = 1;
+		UE_EOS_CHECK_API_MISMATCH(EOS_RTCAUDIO_ADDNOTIFYAUDIOBEFORERENDER_API_LATEST, 1);
+		AudioBeforeRenderOptions.LocalUserId = LoginSession.LocalUserProductUserId;
+		AudioBeforeRenderOptions.RoomName = Utf8RoomName.Get();
+		AudioBeforeRenderOptions.bUnmixedAudio = true;
+		ChannelSession.OnUnmixedAudioBeforeRenderNotificationId = EOS_RTCAudio_AddNotifyAudioBeforeRender(EOS_RTC_GetAudioInterface(GetRtcInterface()), &AudioBeforeRenderOptions, this, &FEOSVoiceChatUser::OnChannelUnmixedAudioBeforeRenderStatic);
+		if (ChannelSession.OnUnmixedAudioBeforeRenderNotificationId == EOS_INVALID_NOTIFICATIONID)
+		{
+			EOSVOICECHATUSER_LOG(Warning, TEXT("BindChannelCallbacks EOS_RTCAudio_AddNotifyAudioBeforeRender (Unmixed) failed"));
 		}
 	}
 
@@ -1477,10 +1502,16 @@ void FEOSVoiceChatUser::UnbindChannelCallbacks(FChannelSession& ChannelSession)
 		}
 	}
 
-	if (ChannelSession.OnAudioBeforeRenderNotificationId != EOS_INVALID_NOTIFICATIONID)
+	if (ChannelSession.OnMixedAudioBeforeRenderNotificationId != EOS_INVALID_NOTIFICATIONID)
 	{
-		EOS_RTCAudio_RemoveNotifyAudioBeforeRender(EOS_RTC_GetAudioInterface(GetRtcInterface()), ChannelSession.OnAudioBeforeRenderNotificationId);
-		ChannelSession.OnAudioBeforeRenderNotificationId = EOS_INVALID_NOTIFICATIONID;
+		EOS_RTCAudio_RemoveNotifyAudioBeforeRender(EOS_RTC_GetAudioInterface(GetRtcInterface()), ChannelSession.OnMixedAudioBeforeRenderNotificationId);
+		ChannelSession.OnMixedAudioBeforeRenderNotificationId = EOS_INVALID_NOTIFICATIONID;
+	}
+	
+	if (ChannelSession.OnUnmixedAudioBeforeRenderNotificationId != EOS_INVALID_NOTIFICATIONID)
+	{
+		EOS_RTCAudio_RemoveNotifyAudioBeforeRender(EOS_RTC_GetAudioInterface(GetRtcInterface()), ChannelSession.OnUnmixedAudioBeforeRenderNotificationId);
+		ChannelSession.OnUnmixedAudioBeforeRenderNotificationId = EOS_INVALID_NOTIFICATIONID;
 	}
 
 	if (ChannelSession.OnAudioInputStateNotificationId != EOS_INVALID_NOTIFICATIONID)
@@ -1644,12 +1675,12 @@ void EOS_CALL FEOSVoiceChatUser::OnJoinRoomStatic(const EOS_RTC_JoinRoomCallback
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnJoinRoomStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnJoinRoomStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnJoinRoomStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnJoinRoomStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -1724,12 +1755,12 @@ void EOS_CALL FEOSVoiceChatUser::OnLeaveRoomStatic(const EOS_RTC_LeaveRoomCallba
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnLeaveRoomStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnLeaveRoomStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnLeaveRoomStatic Error CallbackInfo=nullptr"))
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnLeaveRoomStatic Error CallbackInfo=nullptr")
 	}
 }
 
@@ -1796,12 +1827,12 @@ void EOS_CALL FEOSVoiceChatUser::OnBlockParticipantStatic(const EOS_RTC_BlockPar
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnBlockUserStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnBlockUserStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnBlockUserStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnBlockUserStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -1835,12 +1866,12 @@ void EOS_CALL FEOSVoiceChatUser::OnUpdateParticipantVolumeStatic(const EOS_RTCAu
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnUpdateParticipantVolumeStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnUpdateParticipantVolumeStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnUpdateParticipantVolumeStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnUpdateParticipantVolumeStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -1882,12 +1913,12 @@ void EOS_CALL FEOSVoiceChatUser::OnUpdateReceivingAudioStatic(const EOS_RTCAudio
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnUpdateReceivingStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnUpdateReceivingStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnUpdateReceivingStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnUpdateReceivingStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -1980,12 +2011,12 @@ void EOS_CALL FEOSVoiceChatUser::OnChannelDisconnectedStatic(const EOS_RTC_Disco
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelDisconnectedStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelDisconnectedStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelDisconnectedStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelDisconnectedStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -2027,12 +2058,12 @@ void EOS_CALL FEOSVoiceChatUser::OnLobbyChannelConnectionChangedStatic(const EOS
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnLobbyChannelConnectionChangedStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnLobbyChannelConnectionChangedStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnLobbyChannelConnectionChangedStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnLobbyChannelConnectionChangedStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -2077,12 +2108,12 @@ void EOS_CALL FEOSVoiceChatUser::OnChannelParticipantStatusChangedStatic(const E
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelParticipantStatusChangedStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelParticipantStatusChangedStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelParticipantStatusChangedStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelParticipantStatusChangedStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -2151,12 +2182,12 @@ void EOS_CALL FEOSVoiceChatUser::OnChannelParticipantAudioUpdatedStatic(const EO
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelParticipantAudioUpdatedStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelParticipantAudioUpdatedStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelParticipantAudioUpdatedStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelParticipantAudioUpdatedStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -2255,26 +2286,45 @@ void FEOSVoiceChatUser::OnChannelAudioBeforeSend(const EOS_RTCAudio_AudioBeforeS
 	}
 }
 
-void EOS_CALL FEOSVoiceChatUser::OnChannelAudioBeforeRenderStatic(const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* CallbackInfo)
+void EOS_CALL FEOSVoiceChatUser::OnChannelMixedAudioBeforeRenderStatic(const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* CallbackInfo)
 {
 	if (CallbackInfo)
 	{
 		if (FEOSVoiceChatUser* EosVoiceChatPtr = static_cast<FEOSVoiceChatUser*>(CallbackInfo->ClientData))
 		{
-			EosVoiceChatPtr->OnChannelAudioBeforeRender(CallbackInfo);
+			EosVoiceChatPtr->OnChannelMixedAudioBeforeRender(CallbackInfo);
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelAudioBeforeRenderStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelMixedAudioBeforeRenderStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelAudioBeforeRenderStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelMixedAudioBeforeRenderStatic Error CallbackInfo=nullptr");
 	}
 }
 
-void FEOSVoiceChatUser::OnChannelAudioBeforeRender(const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* CallbackInfo)
+void EOS_CALL FEOSVoiceChatUser::OnChannelUnmixedAudioBeforeRenderStatic(const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* CallbackInfo)
+{
+	if (CallbackInfo)
+	{
+		if (FEOSVoiceChatUser* EosVoiceChatPtr = static_cast<FEOSVoiceChatUser*>(CallbackInfo->ClientData))
+		{
+			EosVoiceChatPtr->OnChannelUnmixedAudioBeforeRender(CallbackInfo);
+		}
+		else
+		{
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelUnmixedAudioBeforeRenderStatic Error EosVoiceChatPtr=nullptr");
+		}
+	}
+	else
+	{
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelUnmixedAudioBeforeRenderStatic Error CallbackInfo=nullptr");
+	}
+}
+
+void FEOSVoiceChatUser::OnChannelMixedAudioBeforeRender(const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* CallbackInfo)
 {
 	if (EOS_RTCAudio_AudioBuffer* Buffer = CallbackInfo->Buffer)
 	{
@@ -2287,17 +2337,44 @@ void FEOSVoiceChatUser::OnChannelAudioBeforeRender(const EOS_RTCAudio_AudioBefor
 			const FString PlayerName = LexToString(CallbackInfo->ParticipantId);
 			const FString ChannelName = UTF8_TO_TCHAR(CallbackInfo->RoomName);
 
-			FScopeLock Lock(&BeforeRecvAudioRenderedLock);
-			OnVoiceChatBeforeRecvAudioRenderedDelegate.Broadcast(Samples, Buffer->SampleRate, Buffer->Channels, bIsSilence, ChannelName, PlayerName);
+			FScopeLock Lock(&BeforeRecvMixedAudioRenderedLock);
+			OnVoiceChatBeforeRecvMixedAudioRenderedDelegate.Broadcast(Samples, Buffer->SampleRate, Buffer->Channels, bIsSilence, ChannelName, PlayerName);
 		}
 		else
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelAudioBeforeRender Error Frames=nullptr"));
+			EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelMixedAudioBeforeRender Error Frames=nullptr"));
 		}
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelAudioBeforeRender Error Buffer=nullptr"));
+		EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelMixedAudioBeforeRender Error Buffer=nullptr"));
+	}
+}
+
+void FEOSVoiceChatUser::OnChannelUnmixedAudioBeforeRender(const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* CallbackInfo)
+{
+	if (EOS_RTCAudio_AudioBuffer* Buffer = CallbackInfo->Buffer)
+	{
+		if (Buffer->Frames)
+		{
+			TArrayView<int16> Samples = MakeArrayView(Buffer->Frames, Buffer->FramesCount * Buffer->Channels);
+
+			// TODO EOS doesn't tell us if it's silence or not, maybe need to compare all the samples to some threshold?
+			const bool bIsSilence = false;
+			const FString PlayerName = LexToString(CallbackInfo->ParticipantId);
+			const FString ChannelName = UTF8_TO_TCHAR(CallbackInfo->RoomName);
+
+			FScopeLock Lock(&BeforeRecvUnmixedAudioRenderedLock);
+			OnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate.Broadcast(Samples, Buffer->SampleRate, Buffer->Channels, bIsSilence, ChannelName, PlayerName);
+		}
+		else
+		{
+			EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelUnmixedAudioBeforeRender Error Frames=nullptr"));
+		}
+	}
+	else
+	{
+		EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelUnmixedAudioBeforeRender Error Buffer=nullptr"));
 	}
 }
 
@@ -2311,12 +2388,12 @@ void EOS_CALL FEOSVoiceChatUser::OnChannelAudioInputStateStatic(const EOS_RTCAud
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelAudioInputStateStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelAudioInputStateStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelAudioInputStateStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelAudioInputStateStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -2671,7 +2748,8 @@ FEOSVoiceChatUser::FChannelSession::~FChannelSession()
 	check(OnParticipantStatusChangedNotificationId == EOS_INVALID_NOTIFICATIONID);
 	check(OnParticipantAudioUpdatedNotificationId == EOS_INVALID_NOTIFICATIONID);
 	check(OnAudioBeforeSendNotificationId == EOS_INVALID_NOTIFICATIONID);
-	check(OnAudioBeforeRenderNotificationId == EOS_INVALID_NOTIFICATIONID);
+	check(OnMixedAudioBeforeRenderNotificationId == EOS_INVALID_NOTIFICATIONID);
+	check(OnUnmixedAudioBeforeRenderNotificationId == EOS_INVALID_NOTIFICATIONID);
 	check(OnAudioInputStateNotificationId == EOS_INVALID_NOTIFICATIONID);
 }
 

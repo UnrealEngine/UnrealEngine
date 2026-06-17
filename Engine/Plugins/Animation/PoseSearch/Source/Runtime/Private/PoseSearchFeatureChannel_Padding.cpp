@@ -38,7 +38,7 @@ void UPoseSearchFeatureChannel_Padding::FillWeights(TArrayView<float> Weights) c
 
 bool UPoseSearchFeatureChannel_Padding::IndexAsset(UE::PoseSearch::FAssetIndexer& Indexer) const
 {
-	UE_LOG(LogPoseSearch, Log, TEXT("UPoseSearchFeatureChannel_Padding::IndexAsset: padding data with '%d' additional floats per pose in UPoseSearchSchema '%s'"), PaddingSize, *GetNameSafe(GetSchema()));
+	UE_LOGF(LogPoseSearch, Log, "UPoseSearchFeatureChannel_Padding::IndexAsset: padding data with '%d' additional floats per pose in UPoseSearchSchema '%ls'", PaddingSize, *GetNameSafe(GetSchema()));
 	return true;
 }
 

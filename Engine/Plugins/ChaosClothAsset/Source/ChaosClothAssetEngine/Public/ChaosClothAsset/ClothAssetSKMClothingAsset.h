@@ -8,6 +8,7 @@
 #define UE_API CHAOSCLOTHASSETENGINE_API
 
 struct FManagedArrayCollection;
+struct FChaosClothSimulationModel;
 class UChaosClothAssetBase;
 
 /**
@@ -47,33 +48,31 @@ public:
 		return ClothSimulationModelIndex;
 	}
 
-	bool HasAnySimulationMeshData(const int32 LODIndex) const
-	{
-		return LODHasAnySimulationMeshData.IsValidIndex(LODIndex) && LODHasAnySimulationMeshData[LODIndex];
-	}
+	const TSharedPtr<const FChaosClothSimulationModel>& GetTransientSimulationModel() const;
+
+	bool HasAnySimulationMeshData(const int32 LODIndex) const;
 
 private:
 	//~ Begin UObject Interface
-	virtual void PostLoad() override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface
 
 	//~ Begin UClothingAssetBase Interface
 	virtual bool BindToSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex, const int32 SectionIndex, const int32 AssetLodIndex) override;
-	virtual void UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh) override;
-	virtual void UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex) override;
+	virtual void UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndexx, const int32 SectionIndex) override;
 	virtual void UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh) override;
+	virtual void GetSimulationMesh(const int32 InMeshLodIndex, TArray<FVector3f>& OutPositions, TArray<uint32>& OutIndices, TArray<float>& OutMaxDistances) const override;
+	virtual TArray<TPair<FText, FText>> GetStats() const override;
+	virtual USkinnedAsset* GetSkinnedAssetDependency() const override;
 #endif  // #if WITH_EDITOR
-	virtual void RefreshBoneMapping(USkeletalMesh* SkeletalMesh) override {}
+	virtual void RefreshBoneMapping(USkeletalMesh* SkeletalMesh) override;
 	virtual bool IsValid() const override
 	{
 		return GetClothSimulationModelIndex() != INDEX_NONE;
 	}
 	virtual void PostUpdateAllAssets() override {}
 	//~ End UClothingAssetBase Interface
-
-	void CalculateLODHasAnySimulationMeshData();
 
 #if WITH_EDITOR
 	void OnModelChanged();
@@ -101,8 +100,8 @@ private:
 	UPROPERTY()
 	int32 ClothSimulationModelIndex = INDEX_NONE;
 
-	// Calculated from Asset during PostLoad or OnAssetChanged
-	TBitArray<> LODHasAnySimulationMeshData;
+	TSharedPtr<const FChaosClothSimulationModel> TransientSimulationModel;
+
 };
 
 #undef UE_API

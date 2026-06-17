@@ -32,6 +32,8 @@ namespace UnrealBuildTool.Rules
 					"ElectraCodecFactory",
 					"ElectraDecoders"
                 });
+
+			PrivateIncludePathModuleNames.Add("D3D12RHI");
 		}
 	}
 }

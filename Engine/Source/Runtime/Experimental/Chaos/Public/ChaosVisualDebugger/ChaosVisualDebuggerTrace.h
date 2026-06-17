@@ -1,23 +1,31 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "Chaos/Core.h"
-#include "Chaos/ParticleHandleFwd.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "Chaos/Serializable.h"
-#include "Containers/Set.h"
+#include "ChaosVDContextProvider.h"
+#include "HAL/ThreadSafeBool.h"
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+#include "ChaosVDRuntimeModule.h"
+#endif
+
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 #include "Chaos/ChaosArchive.h"
-#include "ChaosVDContextProvider.h"
-#include "ChaosVDOptionalDataChannel.h"
+#include "Chaos/Core.h"
+#include "Chaos/ParticleHandleFwd.h"
 #include "Chaos/ParticleIterator.h"
-#include "HAL/ThreadSafeBool.h"
+#include "ChaosVDOptionalDataChannel.h"
+#include "Containers/Set.h"
 
 #ifndef CHAOS_VISUAL_DEBUGGER_ENABLED
 	#define CHAOS_VISUAL_DEBUGGER_ENABLED WITH_CHAOS_VISUAL_DEBUGGER
 #endif
 
-#ifndef CHAOS_VISUAL_DEBUGGER_WITHOUT_TRACE
-	#define CHAOS_VISUAL_DEBUGGER_WITHOUT_TRACE 0
+#ifndef TRACE_BASED_DEBUGGERS_WITHOUT_TRACE
+	#define TRACE_BASED_DEBUGGERS_WITHOUT_TRACE 0
 #endif
 
 #include "Chaos/Framework/PhysicsSolverBase.h"
@@ -27,11 +35,12 @@
 
 #include "Chaos/ChaosDebugNameDefines.h"
 #include "ChaosVDMemWriterReader.h"
-#include "ChaosVDRuntimeModule.h"
 #include "Containers/StripedMap.h"
 #include "DataWrappers/ChaosVDImplicitObjectDataWrapper.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
+
+enum class EChaosVDFullCaptureFlags;
 
 namespace Chaos
 {
@@ -136,6 +145,10 @@ UE_TRACE_MINIMAL_EVENT_BEGIN_EXTERN(ChaosVDLogger, ChaosVDUsesAutoRTFM)
 	UE_TRACE_MINIMAL_EVENT_FIELD(bool, bUsingAutoRTFM)
 UE_TRACE_MINIMAL_EVENT_END()
 
+UE_TRACE_MINIMAL_EVENT_BEGIN_EXTERN(ChaosVDLogger, ChaosVDMiscHeaderData)
+	UE_TRACE_MINIMAL_EVENT_FIELD(bool, bUsesSharedGeometryContextArchive)
+UE_TRACE_MINIMAL_EVENT_END()
+
 UE_TRACE_MINIMAL_EVENT_BEGIN_EXTERN(ChaosVDLogger, ChaosVDTraceRelevancyVolume)
 	CVD_DEFINE_TRACE_VECTOR(Chaos::FReal, BoxMin)
 	CVD_DEFINE_TRACE_VECTOR(Chaos::FReal, BoxMax)
@@ -156,6 +169,8 @@ struct FCollisionObjectQueryParams;
 struct FCollisionResponseParams;
 struct FCollisionQueryParams;
 enum ECollisionChannel : int;
+class AActor;
+class UWorld;
 
 namespace Chaos
 {
@@ -281,7 +296,12 @@ namespace Chaos::VD
 			return NewID;
 		}
 
-		static constexpr uint64 InvalidUniqueID = 0; 
+		static constexpr uint64 InvalidUniqueID = 0;
+
+		TSharedRef<FChaosArchiveContext> ArchiveContext;
+		FTransactionallySafeMutex ArchiveContextLock;
+
+		bool UsingSharedGeometryArchiveContext = true;
 
 		private:
 		std::atomic<uint64> InternalGenericIDCounter;
@@ -316,6 +336,10 @@ public:
 	 * @param ParticlesSoA Particles SoA to evaluate and trace
 	 */
 	static CHAOS_API void TraceParticlesSoA(const Chaos::FPBDRigidsSOAs& ParticlesSoA, Chaos::FRigidClustering* ClusteringData = nullptr);
+
+
+	/** Traces data from cameras */
+	static CHAOS_API void TraceCamera(AActor* Object, UWorld* World, FName CameraName, const FVector& Position, const FQuat& Rotation, float FOV);
 
 	/** Traces the provided particle view in parallel */
 	template<typename ParticleType>
@@ -796,6 +820,16 @@ namespace Chaos::VisualDebugger
 	{
 		FChaosVDMemoryWriter MemWriterAr(InOutDataBuffer, FChaosVisualDebuggerTrace::GetNameTableInstance());
 		TArchive Ar(MemWriterAr);
+		Ar.SetShouldSkipUpdateCustomVersion(true);
+
+		Data.Serialize(Ar);
+	}
+
+	template<typename TDataToSerialize>
+	void WriteDataToBuffer(TArray<uint8>& InOutDataBuffer, TDataToSerialize& Data, const TSharedRef<FChaosArchiveContext>& InSharedArchiveContext)
+	{
+		FChaosVDMemoryWriter MemWriterAr(InOutDataBuffer, FChaosVisualDebuggerTrace::GetNameTableInstance());
+		FChaosVDSharedContextArchive Ar(MemWriterAr, InSharedArchiveContext);
 		Ar.SetShouldSkipUpdateCustomVersion(true);
 
 		Data.Serialize(Ar);

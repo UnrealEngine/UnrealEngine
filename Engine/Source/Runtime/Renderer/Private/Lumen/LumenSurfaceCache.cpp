@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -10,6 +9,7 @@
 #include "LumenSceneCardCapture.h"
 #include "LumenRadiosity.h"
 #include "ComponentRecreateRenderStateContext.h"
+#include "DeferredShadingRenderer.h"
 
 static TAutoConsoleVariable<int32> CVarLumenSurfaceCacheDilationMode(
 	TEXT("r.LumenScene.SurfaceCache.DilationMode"),
@@ -81,7 +81,6 @@ enum class ELumenSurfaceCacheLayer : uint8
 {
 	Depth,
 	Albedo,
-	Opacity,
 	Normal,
 	Emissive,
 
@@ -103,7 +102,6 @@ const FLumenSurfaceLayerConfig& GetSurfaceLayerConfig(ELumenSurfaceCacheLayer La
 	{
 		{ TEXT("Depth"),		PF_G16,				PF_Unknown,	PF_Unknown,				FVector(1.0f, 0.0f, 0.0f) },
 		{ TEXT("Albedo"),		PF_R8G8B8A8,		PF_BC7,		PF_R32G32B32A32_UINT,	FVector(0.0f, 0.0f, 0.0f) },
-		{ TEXT("Opacity"),		PF_G8,				PF_Unknown,	PF_Unknown,				FVector(1.0f, 0.0f, 0.0f) }, // #lumen_todo: Fix BC4 compression and re-enable
 		{ TEXT("Normal"),		PF_R8G8,			PF_BC5,		PF_R32G32B32A32_UINT,	FVector(0.0f, 0.0f, 0.0f) },
 		{ TEXT("Emissive"),		PF_FloatR11G11B10,	PF_BC6H,	PF_R32G32B32A32_UINT,	FVector(0.0f, 0.0f, 0.0f) }
 	};	
@@ -240,7 +238,6 @@ void FLumenSceneData::AllocateCardAtlases(FRDGBuilder& GraphBuilder, FLumenScene
 	const FIntPoint PageAtlasSize = GetPhysicalAtlasSize();
 
 	FrameTemporaries.AlbedoAtlas = CreateCardAtlas(GraphBuilder, PageAtlasSize, PhysicalAtlasCompression, ELumenSurfaceCacheLayer::Albedo, TEXT("Lumen.SceneAlbedo"));
-	FrameTemporaries.OpacityAtlas = CreateCardAtlas(GraphBuilder, PageAtlasSize, PhysicalAtlasCompression, ELumenSurfaceCacheLayer::Opacity, TEXT("Lumen.SceneOpacity"));
 	FrameTemporaries.DepthAtlas = CreateCardAtlas(GraphBuilder, PageAtlasSize, PhysicalAtlasCompression, ELumenSurfaceCacheLayer::Depth, TEXT("Lumen.SceneDepth"));
 	FrameTemporaries.NormalAtlas = CreateCardAtlas(GraphBuilder, PageAtlasSize, PhysicalAtlasCompression, ELumenSurfaceCacheLayer::Normal, TEXT("Lumen.SceneNormal"));
 	FrameTemporaries.EmissiveAtlas = CreateCardAtlas(GraphBuilder, PageAtlasSize, PhysicalAtlasCompression, ELumenSurfaceCacheLayer::Emissive, TEXT("Lumen.SceneEmissive"));
@@ -252,22 +249,6 @@ void FLumenSceneData::AllocateCardAtlases(FRDGBuilder& GraphBuilder, FLumenScene
 			FClearValueBinding::Black,
 			TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
 		), TEXT("Lumen.SceneDirectLighting"));
-
-	FrameTemporaries.IndirectLightingAtlas = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(
-			GetRadiosityAtlasSize(),
-			Lumen::GetIndirectLightingAtlasFormat(),
-				FClearValueBinding::Black,
-				TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
-			), TEXT("Lumen.SceneIndirectLighting"));
-
-	FrameTemporaries.RadiosityNumFramesAccumulatedAtlas = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(
-			GetRadiosityAtlasSize(),
-			Lumen::GetNumFramesAccumulatedAtlasFormat(),
-			FClearValueBinding::Black,
-			TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
-		), TEXT("Lumen.SceneNumFramesAccumulatedAtlas"));
 
 	FrameTemporaries.FinalLightingAtlas = GraphBuilder.CreateTexture(
 		FRDGTextureDesc::Create2D(
@@ -302,6 +283,28 @@ void FLumenSceneData::AllocateCardAtlases(FRDGBuilder& GraphBuilder, FLumenScene
 				TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
 		), TEXT("Lumen.SceneDirectLighting.NumFramesAccumulatedHistory"));
 	}
+}
+
+void FLumenSceneData::AllocateRadiosityCardAtlases(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries)
+{
+	FrameTemporaries.IndirectLightingAtlas = GraphBuilder.CreateTexture(
+		FRDGTextureDesc::Create2D(
+			GetRadiosityAtlasSize(),
+			Lumen::GetIndirectLightingAtlasFormat(),
+			FClearValueBinding::Black,
+			TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
+		), TEXT("Lumen.Radiosity.SceneIndirectLighting"));
+
+	// One texel per card tile
+	const FIntPoint SceneAtlasSizeInTiles = FIntPoint::DivideAndRoundUp(GetPhysicalAtlasSize(), Lumen::CardTileSize);
+
+	FrameTemporaries.RadiosityNumFramesAccumulatedAtlas = GraphBuilder.CreateTexture(
+		FRDGTextureDesc::Create2D(
+			SceneAtlasSizeInTiles,
+			Lumen::GetNumFramesAccumulatedAtlasFormat(),
+			FClearValueBinding::Black,
+			TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
+		), TEXT("Lumen.Radiosity.NumFramesAccumulatedAtlas"));
 }
 
 class FGenerateDilationTileDataCS : public FGlobalShader
@@ -574,7 +577,6 @@ void FDeferredShadingSceneRenderer::UpdateLumenSurfaceCacheAtlas(
 	{
 		{ FrameTemporaries.DepthAtlas,		ELumenSurfaceCacheLayer::Depth },
 		{ FrameTemporaries.AlbedoAtlas,		ELumenSurfaceCacheLayer::Albedo },
-		{ FrameTemporaries.OpacityAtlas,	ELumenSurfaceCacheLayer::Opacity },
 		{ FrameTemporaries.NormalAtlas,		ELumenSurfaceCacheLayer::Normal },
 		{ FrameTemporaries.EmissiveAtlas,	ELumenSurfaceCacheLayer::Emissive },
 	};
@@ -793,8 +795,10 @@ void FDeferredShadingSceneRenderer::UpdateLumenSurfaceCacheAtlas(
 
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(FrameTemporaries.DirectLightingAtlas, ERenderTargetLoadAction::ELoad, 0);
 		PassParameters->RenderTargets[1] = FRenderTargetBinding(FrameTemporaries.FinalLightingAtlas, ERenderTargetLoadAction::ELoad, 0);
-		PassParameters->RenderTargets[2] = FRenderTargetBinding(FrameTemporaries.IndirectLightingAtlas, ERenderTargetLoadAction::ELoad, 0);
-		PassParameters->RenderTargets[3] = FRenderTargetBinding(FrameTemporaries.RadiosityNumFramesAccumulatedAtlas, ERenderTargetLoadAction::ELoad, 0);
+		if (bRadiosityEnabled)
+		{
+			PassParameters->RenderTargets[2] = FRenderTargetBinding(FrameTemporaries.IndirectLightingAtlas, ERenderTargetLoadAction::ELoad, 0);
+		}
 
 		PassParameters->PS.View = View.ViewUniformBuffer;
 		PassParameters->PS.DiffuseColorBoost = 1.0f / FMath::Max(View.FinalPostProcessSettings.LumenDiffuseColorBoost, 1.0f);
@@ -808,6 +812,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenSurfaceCacheAtlas(
 		PassParameters->PS.RadiosityNumFramesAccumulatedCardCaptureAtlas = ResampledCardCaptureAtlas.NumFramesAccumulated;
 		PassParameters->PS.TileShadowDownsampleFactorAtlasForResampling = bResample ? GraphBuilder.CreateSRV(ResampledCardCaptureAtlas.TileShadowDownsampleFactor, PF_R32G32B32A32_UINT) : nullptr;
 		PassParameters->PS.RWTileShadowDownsampleFactorAtlas = GraphBuilder.CreateUAV(FrameTemporaries.TileShadowDownsampleFactorAtlas, PF_R32G32B32A32_UINT);
+		PassParameters->PS.RWRadiosityNumFramesAccumulatedAtlas = FrameTemporaries.RadiosityNumFramesAccumulatedAtlas ? GraphBuilder.CreateUAV(FrameTemporaries.RadiosityNumFramesAccumulatedAtlas) : nullptr;
 
 		FCopyCardCaptureLightingToAtlasPS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FCopyCardCaptureLightingToAtlasPS::FIndirectLighting>(bRadiosityEnabled);
@@ -889,7 +894,6 @@ void FDeferredShadingSceneRenderer::ClearLumenSurfaceCacheAtlas(
 	{
 		{ FrameTemporaries.DepthAtlas,		ELumenSurfaceCacheLayer::Depth },
 		{ FrameTemporaries.AlbedoAtlas,		ELumenSurfaceCacheLayer::Albedo },
-		{ FrameTemporaries.OpacityAtlas,	ELumenSurfaceCacheLayer::Opacity },
 		{ FrameTemporaries.NormalAtlas,		ELumenSurfaceCacheLayer::Normal },
 		{ FrameTemporaries.EmissiveAtlas,	ELumenSurfaceCacheLayer::Emissive },
 	};
@@ -1008,8 +1012,6 @@ void FDeferredShadingSceneRenderer::ClearLumenSurfaceCacheAtlas(
 	}
 
 	AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.DirectLightingAtlas);
-	AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
-	AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.RadiosityNumFramesAccumulatedAtlas);
 	AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.FinalLightingAtlas);
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(FrameTemporaries.TileShadowDownsampleFactorAtlas, PF_R32_UINT), 0);
 }

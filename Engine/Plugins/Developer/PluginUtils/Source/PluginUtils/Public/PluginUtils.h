@@ -122,6 +122,9 @@ public:
 		/** Whether this plugin has SceneGraph enabled, which impacts the generated Verse Asset Digest. */
 		bool bEnableSceneGraph = false;
 
+		/** Whether this plugin has SceneGraph Animation enabled, which impacts the generated Verse Asset Digest. */
+		bool bEnableSceneGraphAnimation = false;
+
 		/** If to generate Verse source code definitions from assets contained in this plugin */
 		bool bEnableVerseAssetReflection = false;
 
@@ -136,6 +139,14 @@ public:
 
 		/** If this plugin has Source, when should the module be loaded (may need to be earlier than default if used in blueprints) */
 		ELoadingPhase::Type LoadingPhase = ELoadingPhase::Default;
+		
+		/**
+		 * Strings used to run a python script once the plugin has been created.
+		 * If PostCreatePythonScriptPath is empty, it will not run anything.
+		 */
+		FString PostCreatePythonScriptPath;
+		FString PostCreatePythonScriptArguments;
+		FString PostCreatePythonScriptAdditionalArguments;
 	};
 
 	/**
@@ -160,6 +171,14 @@ public:
 		 * If empty, the plugin name will be used.
 		 */
 		FString NameToReplace;
+		
+		/**
+		 * Strings used to run a python script once the plugin has been created.
+		 * If PostCreatePythonScriptPath is empty, it will not run anything.
+		 */
+		FString PostCreatePythonScriptPath;
+		FString PostCreatePythonScriptArguments;
+		FString PostCreatePythonScriptAdditionalArguments;
 	};
 
 	/**
@@ -189,33 +208,14 @@ public:
 		FText* OutFailReason = nullptr;
 	};
 
-	struct UE_DEPRECATED(5.0, "FMountPluginParams is deprecated; please use FLoadPluginParams instead") FMountPluginParams;
-	/**
-	 * Parameters for mounting a plugin.
-	 */
-	struct FMountPluginParams
-	{
-		/** Whether to enable the plugin in the current project config. */
-		bool bEnablePluginInProject = true;
-
-		/**
-		 * Whether to update the project additional plugin directories (persistently saved in uproject file)
-		 * if the plugin location is not under the engine or project plugin folder.
-		 */
-		bool bUpdateProjectPluginSearchPath = true;
-
-		/** Whether to select the plugin Content folder (if any) in the content browser. */
-		bool bSelectInContentBrowser = true;
-	};
-
 	/**
 	 * Helper to create and load a new plugin
 	 * @param PluginName Plugin name
 	 * @param PluginLocation Directory that contains the plugin folder
 	 * @param CreationParams Plugin creation parameters
-	 * @param MountParams Plugin loading parameters
+	 * @param LoadParams Plugin loading parameters
 	 * @return The newly created plugin. If something goes wrong during the creation process, the plugin folder gets deleted and null is returned.
-	 * @note MountParams.OutFailReason outputs the reason the plugin creation or loading failed (if applicable)
+	 * @note LoadParams.OutFailReason outputs the reason the plugin creation or loading failed (if applicable)
 	 * @note Will fail if the plugin already exists
 	 */
 	static PLUGINUTILS_API TSharedPtr<IPlugin> CreateAndLoadNewPlugin(const FString& PluginName, const FString& PluginLocation, const FNewPluginParams& CreationParams, FLoadPluginParams& LoadParams);
@@ -227,7 +227,7 @@ public:
 	 * @param CreationParams Plugin creation parameters
 	 * @param LoadParams Plugin loading parameters
 	 * @return The newly created plugin. If something goes wrong during the creation process, the plugin folder gets deleted and null is returned.
-	 * @note MountParams.OutFailReason outputs the reason the plugin creation or loading failed (if applicable)
+	 * @note LoadParams.OutFailReason outputs the reason the plugin creation or loading failed (if applicable)
 	 * @note Will fail if the plugin already exists
 	 */
 	static PLUGINUTILS_API TSharedPtr<IPlugin> CreateAndLoadNewPlugin(const FString& PluginName, const FString& PluginLocation, const FNewPluginParamsWithDescriptor& CreationParams, FLoadPluginParams& LoadParams);
@@ -240,7 +240,7 @@ public:
 	 * @param CreationParams Plugin creation parameters
 	 * @param LoadParams Plugin loading parameters
 	 * @return The newly created plugin. If something goes wrong during the creation process, the plugin folder gets deleted and null is returned.
-	 * @note MountParams.OutFailReason outputs the reason the plugin creation or loading failed (if applicable)
+	 * @note LoadParams.OutFailReason outputs the reason the plugin creation or loading failed (if applicable)
 	 * @note Will fail if the plugin already exists
 	 */
 	UE_DEPRECATED(5.6, "Please set NameToReplace in the FNewPluginParamsWithDescriptor and call the CreateAndLoadNewPlugin overload without the NameToReplace parameter.")
@@ -250,9 +250,9 @@ public:
 	 * Helper to create and load a new plugin
 	 * @param PluginFilePath Plugin descriptor file path
 	 * @param CreationParams Plugin creation parameters
-	 * @param MountParams Plugin loading parameters
+	 * @param LoadParams Plugin loading parameters
 	 * @return The newly created plugin. If something goes wrong during the creation process, the plugin folder gets deleted and null is returned.
-	 * @note MountParams.OutFailReason outputs the reason the plugin creation or loading failed (if applicable)
+	 * @note LoadParams.OutFailReason outputs the reason the plugin creation or loading failed (if applicable)
 	 * @note Will fail if the plugin already exists
 	 * @note This function can circumvent the standard plugin directory structure, in which case the newly created plugin may also need to be loaded by full path
 	 */
@@ -264,41 +264,11 @@ public:
 	 * @param CreationParams Plugin creation parameters
 	 * @param LoadParams Plugin loading parameters
 	 * @return The newly created plugin. If something goes wrong during the creation process, the plugin folder gets deleted and null is returned.
-	 * @note MountParams.OutFailReason outputs the reason the plugin creation or loading failed (if applicable)
+	 * @note LoadParams.OutFailReason outputs the reason the plugin creation or loading failed (if applicable)
 	 * @note Will fail if the plugin already exists
 	 * @note This function can circumvent the standard plugin directory structure, in which case the newly created plugin may also need to be loaded by full path
 	 */
 	static PLUGINUTILS_API TSharedPtr<IPlugin> CreateAndLoadNewPlugin(const FString& PluginFilePath, const FNewPluginParamsWithDescriptor& CreationParams, FLoadPluginParams& LoadParams);
-
-	/**
-	 * Helper to create and mount a new plugin.
-	 * @param PluginName Plugin name
-	 * @param PluginLocation Directory that contains the plugin folder
-	 * @param CreationParams Plugin creation parameters
-	 * @param MountParams Plugin mounting parameters
-	 * @param FailReason Reason the plugin creation/mount failed
-	 * @return The newly created plugin. If something goes wrong during the creation process, the plugin folder gets deleted and null is returned.
-	 * @note Will fail if the plugin already exists
-	 */
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.0, "CreateAndMountNewPlugin is deprecated; please use CreateAndLoadNewPlugin instead")
-	static PLUGINUTILS_API TSharedPtr<IPlugin> CreateAndMountNewPlugin(const FString& PluginName, const FString& PluginLocation, const FNewPluginParams& CreationParams, const FMountPluginParams& MountParams, FText& FailReason);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	/**
-	 * Helper to create and mount a new plugin.
-	 * @param PluginName Plugin name
-	 * @param PluginLocation Directory that contains the plugin folder
-	 * @param CreationParams Plugin creation parameters
-	 * @param MountParams Plugin mounting parameters
-	 * @param FailReason Reason the plugin creation/mount failed
-	 * @return The newly created plugin. If something goes wrong during the creation process, the plugin folder gets deleted and null is returned.
-	 * @note Will fail if the plugin already exists
-	 */
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.0, "CreateAndMountNewPlugin is deprecated; please use CreateAndLoadNewPlugin instead")
-	static PLUGINUTILS_API TSharedPtr<IPlugin> CreateAndMountNewPlugin(const FString& PluginName, const FString& PluginLocation, const FNewPluginParamsWithDescriptor& CreationParams, const FMountPluginParams& MountParams, FText& FailReason);
-	PLUGINUTILS_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Load/mount the specified plugin
@@ -307,7 +277,7 @@ public:
 	 * @param LoadParams Plugin loading parameters
 	 * @return The loaded plugin or null on failure
 	 */
-	static TSharedPtr<IPlugin> LoadPlugin(const FString& PluginName, const FString& PluginLocation, FLoadPluginParams& LoadParams);
+	static PLUGINUTILS_API TSharedPtr<IPlugin> LoadPlugin(const FString& PluginName, const FString& PluginLocation, FLoadPluginParams& LoadParams);
 
 	/**
 	 * Load/mount the specified plugin
@@ -341,22 +311,9 @@ public:
 	}
 
 	/**
-	 * Load/mount the specified plugin.
-	 * @param PluginName Plugin name
-	 * @param PluginLocation Directory that contains the plugin folder
-	 * @param MountParams Plugin mounting parameters
-	 * @param FailReason Reason the plugin failed to load
-	 * @return The mounted plugin or null on failure
-	 */
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.0, "MountPlugin is deprecated; please use LoadPlugin instead")
-	static PLUGINUTILS_API TSharedPtr<IPlugin> MountPlugin(const FString& PluginName, const FString& PluginLocation, const FMountPluginParams& MountParams, FText& FailReason);
-	PLUGINUTILS_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	/**
 	 * Finds a loaded plugin from a plugin descriptor file path
 	 */
-	static TSharedPtr<IPlugin> FindLoadedPlugin(const FString& PluginDescriptorFileName);
+	static PLUGINUTILS_API TSharedPtr<IPlugin> FindLoadedPlugin(const FString& PluginDescriptorFileName);
 
 	/**
 	 * Finds the plugin that contains the specified package, if any

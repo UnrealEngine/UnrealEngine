@@ -275,7 +275,7 @@ bool ULidarPointCloudFileIO_ASCII::HandleImport(const FString& Filename, TShared
 bool ULidarPointCloudFileIO_ASCII::HandleExport(const FString& Filename, class ULidarPointCloud* PointCloud)
 {
 	// Store the point count
-	FFileHelper::SaveStringToFile(FString::Printf(TEXT("%d\n"), PointCloud->GetNumPoints()), *Filename);
+	FFileHelper::SaveStringToFile(FString::Printf(TEXT("%lld\n"), PointCloud->GetNumPoints()), *Filename);
 
 	const float ExportScale = GetDefault<ULidarPointCloudSettings>()->ExportScale;
 

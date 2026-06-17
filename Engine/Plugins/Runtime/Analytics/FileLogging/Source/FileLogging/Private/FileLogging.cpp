@@ -81,11 +81,11 @@ bool FAnalyticsProviderFileLogging::StartSession(const TArray<FAnalyticsEventAtt
 		}
 		FileArchive->Logf(TEXT("\t\"events\" : ["));
 		bHasSessionStarted = true;
-		UE_LOG(LogFileLoggingAnalytics, Display, TEXT("Session created file (%s) for user (%s)"), *FileName, *UserId);
+		UE_LOGF(LogFileLoggingAnalytics, Display, "Session created file (%ls) for user (%ls)", *FileName, *UserId);
 	}
 	else
 	{
-		UE_LOG(LogFileLoggingAnalytics, Warning, TEXT("FAnalyticsProviderFileLogging::StartSession failed to create file to log analytics events to"));
+		UE_LOGF(LogFileLoggingAnalytics, Warning, "FAnalyticsProviderFileLogging::StartSession failed to create file to log analytics events to");
 	}
 	return bHasSessionStarted;
 }
@@ -100,7 +100,7 @@ void FAnalyticsProviderFileLogging::EndSession()
 		FileArchive->Close();
 		delete FileArchive;
 		FileArchive = nullptr;
-		UE_LOG(LogFileLoggingAnalytics, Display, TEXT("Session ended for user (%s) and session id (%s)"), *UserId, *SessionId);
+		UE_LOGF(LogFileLoggingAnalytics, Display, "Session ended for user (%ls) and session id (%ls)", *UserId, *SessionId);
 	}
 	bHasWrittenFirstEvent = false;
 	bHasSessionStarted = false;
@@ -111,7 +111,7 @@ void FAnalyticsProviderFileLogging::FlushEvents()
 	if (FileArchive != nullptr)
 	{
 		FileArchive->Flush();
-		UE_LOG(LogFileLoggingAnalytics, Display, TEXT("Analytics file flushed"));
+		UE_LOGF(LogFileLoggingAnalytics, Display, "Analytics file flushed");
 	}
 }
 
@@ -120,12 +120,12 @@ void FAnalyticsProviderFileLogging::SetUserID(const FString& InUserID)
 	if (!bHasSessionStarted)
 	{
 		UserId = InUserID;
-		UE_LOG(LogFileLoggingAnalytics, Display, TEXT("User is now (%s)"), *UserId);
+		UE_LOGF(LogFileLoggingAnalytics, Display, "User is now (%ls)", *UserId);
 	}
 	else
 	{
 		// Log that we shouldn't switch users during a session
-		UE_LOG(LogFileLoggingAnalytics, Warning, TEXT("FAnalyticsProviderFileLogging::SetUserID called while a session is in progress. Ignoring."));
+		UE_LOGF(LogFileLoggingAnalytics, Warning, "FAnalyticsProviderFileLogging::SetUserID called while a session is in progress. Ignoring.");
 	}
 }
 
@@ -144,12 +144,12 @@ bool FAnalyticsProviderFileLogging::SetSessionID(const FString& InSessionID)
 	if (!bHasSessionStarted)
 	{
 		SessionId = InSessionID;
-		UE_LOG(LogFileLoggingAnalytics, Display, TEXT("Session is now (%s)"), *SessionId);
+		UE_LOGF(LogFileLoggingAnalytics, Display, "Session is now (%ls)", *SessionId);
 	}
 	else
 	{
 		// Log that we shouldn't switch session ids during a session
-		UE_LOG(LogFileLoggingAnalytics, Warning, TEXT("FAnalyticsProviderFileLogging::SetSessionID called while a session is in progress. Ignoring."));
+		UE_LOGF(LogFileLoggingAnalytics, Warning, "FAnalyticsProviderFileLogging::SetSessionID called while a session is in progress. Ignoring.");
 	}
 	return !bHasSessionStarted;
 }
@@ -216,11 +216,11 @@ void FAnalyticsProviderFileLogging::RecordEvent(const FString& EventName, const 
 		}
 		FileArchive->Logf(TEXT("\t\t}"));
 
-		UE_LOG(LogFileLoggingAnalytics, Display, TEXT("Analytics event (%s) written with (%d) attributes"), *EventName, Attributes.Num());
+		UE_LOGF(LogFileLoggingAnalytics, Display, "Analytics event (%ls) written with (%d) attributes", *EventName, Attributes.Num());
 	}
 	else
 	{
-		UE_LOG(LogFileLoggingAnalytics, Warning, TEXT("FAnalyticsProviderFileLogging::RecordEvent called before StartSession. Ignoring."));
+		UE_LOGF(LogFileLoggingAnalytics, Warning, "FAnalyticsProviderFileLogging::RecordEvent called before StartSession. Ignoring.");
 	}
 }
 
@@ -251,11 +251,11 @@ void FAnalyticsProviderFileLogging::RecordItemPurchase(const FString& ItemId, co
 
 		FileArchive->Logf(TEXT("\t\t}"));
 
-		UE_LOG(LogFileLoggingAnalytics, Display, TEXT("(%d) number of item (%s) purchased with (%s) at a cost of (%d) each"), ItemQuantity, *ItemId, *Currency, PerItemCost);
+		UE_LOGF(LogFileLoggingAnalytics, Display, "(%d) number of item (%ls) purchased with (%ls) at a cost of (%d) each", ItemQuantity, *ItemId, *Currency, PerItemCost);
 	}
 	else
 	{
-		UE_LOG(LogFileLoggingAnalytics, Warning, TEXT("FAnalyticsProviderFileLogging::RecordItemPurchase called before StartSession. Ignoring."));
+		UE_LOGF(LogFileLoggingAnalytics, Warning, "FAnalyticsProviderFileLogging::RecordItemPurchase called before StartSession. Ignoring.");
 	}
 }
 
@@ -287,11 +287,11 @@ void FAnalyticsProviderFileLogging::RecordCurrencyPurchase(const FString& GameCu
 
 		FileArchive->Logf(TEXT("\t\t}"));
 
-		UE_LOG(LogFileLoggingAnalytics, Display, TEXT("(%d) amount of in game currency (%s) purchased with (%s) at a cost of (%f) each"), GameCurrencyAmount, *GameCurrencyType, *RealCurrencyType, RealMoneyCost);
+		UE_LOGF(LogFileLoggingAnalytics, Display, "(%d) amount of in game currency (%ls) purchased with (%ls) at a cost of (%f) each", GameCurrencyAmount, *GameCurrencyType, *RealCurrencyType, RealMoneyCost);
 	}
 	else
 	{
-		UE_LOG(LogFileLoggingAnalytics, Warning, TEXT("FAnalyticsProviderFileLogging::RecordCurrencyPurchase called before StartSession. Ignoring."));
+		UE_LOGF(LogFileLoggingAnalytics, Warning, "FAnalyticsProviderFileLogging::RecordCurrencyPurchase called before StartSession. Ignoring.");
 	}
 }
 
@@ -320,11 +320,11 @@ void FAnalyticsProviderFileLogging::RecordCurrencyGiven(const FString& GameCurre
 
 		FileArchive->Logf(TEXT("\t\t}"));
 
-		UE_LOG(LogFileLoggingAnalytics, Display, TEXT("(%d) amount of in game currency (%s) given to user"), GameCurrencyAmount, *GameCurrencyType);
+		UE_LOGF(LogFileLoggingAnalytics, Display, "(%d) amount of in game currency (%ls) given to user", GameCurrencyAmount, *GameCurrencyType);
 	}
 	else
 	{
-		UE_LOG(LogFileLoggingAnalytics, Warning, TEXT("FAnalyticsProviderFileLogging::RecordCurrencyGiven called before StartSession. Ignoring."));
+		UE_LOGF(LogFileLoggingAnalytics, Warning, "FAnalyticsProviderFileLogging::RecordCurrencyGiven called before StartSession. Ignoring.");
 	}
 }
 
@@ -383,11 +383,11 @@ void FAnalyticsProviderFileLogging::RecordError(const FString& Error, const TArr
 
 		FileArchive->Logf(TEXT("\t\t}"));
 
-		UE_LOG(LogFileLoggingAnalytics, Display, TEXT("Error is (%s) number of attributes is (%d)"), *Error, Attributes.Num());
+		UE_LOGF(LogFileLoggingAnalytics, Display, "Error is (%ls) number of attributes is (%d)", *Error, Attributes.Num());
 	}
 	else
 	{
-		UE_LOG(LogFileLoggingAnalytics, Warning, TEXT("FAnalyticsProviderFileLogging::RecordError called before StartSession. Ignoring."));
+		UE_LOGF(LogFileLoggingAnalytics, Warning, "FAnalyticsProviderFileLogging::RecordError called before StartSession. Ignoring.");
 	}
 }
 
@@ -428,11 +428,11 @@ void FAnalyticsProviderFileLogging::RecordProgress(const FString& ProgressType, 
 
 		FileArchive->Logf(TEXT("\t\t}"));
 
-		UE_LOG(LogFileLoggingAnalytics, Display, TEXT("Progress event is type (%s), named (%s), number of attributes is (%d)"), *ProgressType, *ProgressName, Attributes.Num());
+		UE_LOGF(LogFileLoggingAnalytics, Display, "Progress event is type (%ls), named (%ls), number of attributes is (%d)", *ProgressType, *ProgressName, Attributes.Num());
 	}
 	else
 	{
-		UE_LOG(LogFileLoggingAnalytics, Warning, TEXT("FAnalyticsProviderFileLogging::RecordProgress called before StartSession. Ignoring."));
+		UE_LOGF(LogFileLoggingAnalytics, Warning, "FAnalyticsProviderFileLogging::RecordProgress called before StartSession. Ignoring.");
 	}
 }
 
@@ -473,11 +473,11 @@ void FAnalyticsProviderFileLogging::RecordItemPurchase(const FString& ItemId, in
 
 		FileArchive->Logf(TEXT("\t\t}"));
 
-		UE_LOG(LogFileLoggingAnalytics, Display, TEXT("Item purchase id (%s), quantity (%d), number of attributes is (%d)"), *ItemId, ItemQuantity, Attributes.Num());
+		UE_LOGF(LogFileLoggingAnalytics, Display, "Item purchase id (%ls), quantity (%d), number of attributes is (%d)", *ItemId, ItemQuantity, Attributes.Num());
 	}
 	else
 	{
-		UE_LOG(LogFileLoggingAnalytics, Warning, TEXT("FAnalyticsProviderFileLogging::RecordItemPurchase called before StartSession. Ignoring."));
+		UE_LOGF(LogFileLoggingAnalytics, Warning, "FAnalyticsProviderFileLogging::RecordItemPurchase called before StartSession. Ignoring.");
 	}
 }
 
@@ -518,11 +518,11 @@ void FAnalyticsProviderFileLogging::RecordCurrencyPurchase(const FString& GameCu
 
 		FileArchive->Logf(TEXT("\t\t}"));
 
-		UE_LOG(LogFileLoggingAnalytics, Display, TEXT("Currency purchase type (%s), quantity (%d), number of attributes is (%d)"), *GameCurrencyType, GameCurrencyAmount, Attributes.Num());
+		UE_LOGF(LogFileLoggingAnalytics, Display, "Currency purchase type (%ls), quantity (%d), number of attributes is (%d)", *GameCurrencyType, GameCurrencyAmount, Attributes.Num());
 	}
 	else
 	{
-		UE_LOG(LogFileLoggingAnalytics, Warning, TEXT("FAnalyticsProviderFileLogging::RecordCurrencyPurchase called before StartSession. Ignoring."));
+		UE_LOGF(LogFileLoggingAnalytics, Warning, "FAnalyticsProviderFileLogging::RecordCurrencyPurchase called before StartSession. Ignoring.");
 	}
 }
 
@@ -563,11 +563,11 @@ void FAnalyticsProviderFileLogging::RecordCurrencyGiven(const FString& GameCurre
 
 		FileArchive->Logf(TEXT("\t\t}"));
 
-		UE_LOG(LogFileLoggingAnalytics, Display, TEXT("Currency given type (%s), quantity (%d), number of attributes is (%d)"), *GameCurrencyType, GameCurrencyAmount, Attributes.Num());
+		UE_LOGF(LogFileLoggingAnalytics, Display, "Currency given type (%ls), quantity (%d), number of attributes is (%d)", *GameCurrencyType, GameCurrencyAmount, Attributes.Num());
 	}
 	else
 	{
-		UE_LOG(LogFileLoggingAnalytics, Warning, TEXT("FAnalyticsProviderFileLogging::RecordCurrencyGiven called before StartSession. Ignoring."));
+		UE_LOGF(LogFileLoggingAnalytics, Warning, "FAnalyticsProviderFileLogging::RecordCurrencyGiven called before StartSession. Ignoring.");
 	}
 }
 

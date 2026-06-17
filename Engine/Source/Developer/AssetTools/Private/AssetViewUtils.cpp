@@ -2,6 +2,7 @@
 
 #include "AssetViewUtils.h"
 #include "Algo/Transform.h"
+#include "Bookmarks/BookmarkScoped.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
@@ -428,9 +429,17 @@ int32 AssetViewUtils::DeleteAssets(const TArray<UObject*>& AssetsToDelete)
 
 bool AssetViewUtils::DeleteFolders(const TArray<FString>& PathsToDelete)
 {
+	FDeleteFolderParameters Options;
+	Options.bShowConfirmationBeforeLoadingAssets = true;
+	Options.PathsToDelete = PathsToDelete;
+	return DeleteFolders(Options);
+}
+
+bool AssetViewUtils::DeleteFolders(const FDeleteFolderParameters& InOptions)
+{
 	// Get a list of assets in the paths to delete
 	TArray<FAssetData> AssetDataList;
-	GetAssetsInPaths(PathsToDelete, AssetDataList);
+	GetAssetsInPaths(InOptions.PathsToDelete, AssetDataList);
 
 	// Add localized variants associated with the current assets to delete if the user wants to include them
 	if (!ObjectTools::AddExtraLocalizedVariantsToDelete(AssetDataList, AssetDataList))
@@ -440,52 +449,79 @@ bool AssetViewUtils::DeleteFolders(const TArray<FString>& PathsToDelete)
 	}
 
 	const int32 NumAssetsInPaths = AssetDataList.Num();
-	bool bAllowFolderDelete = false;
+	bool bSuccess = false;
 	if ( NumAssetsInPaths == 0 )
 	{
-		// There were no assets, allow the folder delete.
-		bAllowFolderDelete = true;
+		// There were no assets found, allow the empty folders deletion without any confirmation
+		ObjectTools::FDeleteItemsParameters Options;
+		Options.FoldersToDelete = InOptions.PathsToDelete;
+		Options.bShowConfirmation = false;
+		bSuccess = ObjectTools::DeleteItems(Options).FoldersDeleted == InOptions.PathsToDelete.Num();
 	}
 	else
 	{
-		// Load all the assets in the folder and attempt to delete them.
-		// If it was successful, allow the folder delete.
-
-		// Get a list of object paths for input into LoadAssetsIfNeeded
-		TArray<FString> ObjectPaths;
-		for ( auto AssetIt = AssetDataList.CreateConstIterator(); AssetIt; ++AssetIt )
+		if (InOptions.bShowConfirmationBeforeLoadingAssets)
 		{
-			ObjectPaths.Add((*AssetIt).GetObjectPathString());
+			FText Prompt;
+			if (InOptions.PathsToDelete.Num() == 1)
+			{
+				Prompt = FText::Format(LOCTEXT("FolderDeleteConfirm_Single", "Delete folder '{0}'?"), FText::FromString(InOptions.PathsToDelete[0]));
+			}
+			else
+			{
+				Prompt = FText::Format(LOCTEXT("FolderDeleteConfirm_Multiple", "Delete {0} folders?"), FText::AsNumber(InOptions.PathsToDelete.Num()));
+			}
+
+			// If we had any folders selected, ask the user whether they want to delete them 
+			// as it can be slow to build the deletion dialog on an accidental click (due to assets being loaded)
+			if (FMessageDialog::Open(EAppMsgType::YesNo, Prompt, LOCTEXT("FolderDeleteConfirmTitle", "Delete")) != EAppReturnType::Type::Yes)
+			{
+				return false;
+			}
 		}
 
-		// Load all the assets in the selected paths
+		// Load all the assets in the folder and attempt to delete them. If it was successful, allow the folder delete.
 		TArray<UObject*> LoadedAssets;
 		FLoadAssetsSettings Settings{
 			.bFollowRedirectors = false,
 			.bLoadWorldPartitionMaps = true,
 			.bLoadAllExternalObjects = true,
 		};
-		if (LoadAssetsIfNeeded(ObjectPaths, LoadedAssets, Settings) == ELoadAssetsResult::Success)
+		if (LoadAssetsIfNeeded(AssetDataList, LoadedAssets, Settings) == ELoadAssetsResult::Success)
 		{
-			// Make sure we loaded all of them
-			if ( LoadedAssets.Num() == NumAssetsInPaths )
+			// Make sure loaded assets match with pending deletion assets
+			bool bProcessDelete = LoadedAssets.Num() == NumAssetsInPaths;
+
+			if (!bProcessDelete)
 			{
-				TArray<UObject*> ToDelete = LoadedAssets;
-				ObjectTools::AddExtraObjectsToDelete(ToDelete);
-				const int32 NumAssetsDeleted = DeleteAssets(ToDelete);
-				if ( NumAssetsDeleted == ToDelete.Num() )
+				// Add any missing object contained within the same package from AssetDataList like blueprint generated class
+				TSet<UObject*> LoadedAssetsSet(LoadedAssets);
+				for (const FAssetData& Asset : AssetDataList)
 				{
-					// Successfully deleted all assets in the specified path. Allow the folder to be removed.
-					bAllowFolderDelete = true;
+					if (UObject* Object = Asset.FastGetAsset(/** Load */false))
+					{
+						LoadedAssetsSet.Add(Object);
+					}
 				}
-				else
-				{
-					// Not all the assets in the selected paths were deleted
-				}
+
+				LoadedAssets = LoadedAssetsSet.Array();
+				bProcessDelete = LoadedAssets.Num() == NumAssetsInPaths;
+			}
+
+			if (bProcessDelete)
+			{
+				ObjectTools::FDeleteItemsParameters Options;
+				Options.ObjectsToDelete = LoadedAssets;
+				Options.FoldersToDelete = InOptions.PathsToDelete;
+				ObjectTools::AddExtraObjectsToDelete(Options.ObjectsToDelete);
+				ObjectTools::FDeleteItemsResult Result = ObjectTools::DeleteItems(Options);
+				bSuccess = Result.FoldersDeleted == Options.FoldersToDelete.Num()
+					&& Result.ObjectsDeleted == Options.ObjectsToDelete.Num();
 			}
 			else
 			{
 				// Not all the assets in the selected paths were loaded
+				UE_LOGF(LogAssetViewTools, Warning, "Cannot load some assets for deletion operation (%i vs %i) cannot proceed...", LoadedAssets.Num(), NumAssetsInPaths);
 			}
 		}
 		else
@@ -493,23 +529,8 @@ bool AssetViewUtils::DeleteFolders(const TArray<FString>& PathsToDelete)
 			// The user declined to load some assets or some assets failed to load
 		}
 	}
-	
-	if ( bAllowFolderDelete )
-	{
-		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 
-		for (const FString& PathToDelete : PathsToDelete)
-		{
-			if (DeleteEmptyFolderFromDisk(PathToDelete))
-			{
-				AssetRegistryModule.Get().RemovePath(PathToDelete);
-			}
-		}
-
-		return true;
-	}
-
-	return false;
+	return bSuccess;
 }
 
 bool AssetViewUtils::DeleteEmptyFolderFromDisk(const FString& InPathToDelete)
@@ -644,12 +665,11 @@ bool AssetViewUtils::RenameFolder(const FString& DestPath, const FString& Source
 	const bool bLoadAllExternalObjects = true;
 	GetObjectsInAssetData(AssetsInFolder, ObjectsInFolder, bLoadAllExternalObjects);
 
-	FResultMessage Result;
-	Result.bSuccess = true;
-	FEditorDelegates::OnPreDestructiveAssetAction.Broadcast(ObjectsInFolder, EDestructiveAssetActions::AssetRename, Result);
-	if (!Result.bSuccess)
+	FOnPreDestructiveAssetActionArgs PreDestructiveArgs(ObjectsInFolder, EDestructiveAssetActions::AssetRename);
+	FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
+	if (!PreDestructiveArgs.Result.bSuccess)
 	{
-		UE_LOG(LogAssetViewTools, Warning, TEXT("%s"), *Result.ErrorMessage);
+		UE_LOGF(LogAssetViewTools, Warning, "%ls", *PreDestructiveArgs.Result.ErrorMessage);
 		return false;
 	}
 
@@ -754,17 +774,34 @@ bool AssetViewUtils::MoveFolders(const TArray<FString>& InSourcePathNames, const
 	}
 
 	TArray<UObject*> AssetsToMove;
+	TArray<FTopLevelAssetPath> Destinations;
 	for (auto PathIt = SourcePathToLoadedAssets.CreateConstIterator(); PathIt; ++PathIt)
 	{
 		AssetsToMove.Append(PathIt.Value());
+
+		const FString& SourcePath = PathIt.Key();
+		const FStringView SourcePathPrefix = FPathViews::GetPath(SourcePath);
+
+		for (UObject* Obj : PathIt.Value())
+		{
+			FSoftObjectPath SourceObjectPath(Obj);
+			FNameBuilder SourcePackagePath(SourceObjectPath.GetLongPackageFName());
+			FStringView RelativePath = SourcePackagePath.ToView().RightChop(SourcePathPrefix.Len() + 1);
+
+			FNameBuilder DestPackagePath;
+			DestPackagePath.Append(DestPath);
+			FPathViews::AppendPath(DestPackagePath, RelativePath);
+
+			FTopLevelAssetPath Dest(FName(DestPackagePath.ToView()), SourceObjectPath.GetAssetFName());
+			Destinations.Add(Dest);
+		}
 	}
 
-	FResultMessage Result;
-	Result.bSuccess = true;
-	FEditorDelegates::OnPreDestructiveAssetAction.Broadcast(AssetsToMove, EDestructiveAssetActions::AssetMove, Result);
-	if (!Result.bSuccess)
+	FOnPreDestructiveAssetActionArgs PreDestructiveArgs(AssetsToMove, EDestructiveAssetActions::AssetMove, Destinations);
+	FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
+	if (!PreDestructiveArgs.Result.bSuccess)
 	{
-		UE_LOG(LogAssetViewTools, Warning, TEXT("%s"), *Result.ErrorMessage);
+		UE_LOGF(LogAssetViewTools, Warning, "%ls", *PreDestructiveArgs.Result.ErrorMessage);
 		return false;
 	}
 	
@@ -1438,7 +1475,8 @@ bool AssetViewUtils::IsValidObjectPathForCreate(const FString& ObjectPath, const
 	// Make sure we are not creating an FName that is too large
 	if ( ObjectPath.Len() >= NAME_SIZE )
 	{
-		OutErrorMessage = LOCTEXT("AssetNameTooLong", "This asset name is too long. Please choose a shorter name.");
+		OutErrorMessage = FText::Format(LOCTEXT("AssetNameTooLong", "The name for the asset is too long, the maximum is '{0}'. \nPlease choose a shorter name for the asset or create it in a shallower folder structure."),
+			FText::AsNumber(NAME_SIZE - 1));
 		// Return false to indicate that the user should enter a new name
 		return false;
 	}
@@ -1520,6 +1558,15 @@ bool AssetViewUtils::IsValidFolderPathForCreate(const FString& InFolderPath, con
 	if (!bAllowExistingFolder && DoesFolderExist(NewFolderPath))
 	{
 		OutErrorMessage = LOCTEXT("RenameFolderAlreadyExists", "A folder already exists at this location with this name.");
+		return false;
+	}
+
+	// Make sure we are not creating an FName that is too large
+	if (NewFolderPath.Len() >= NAME_SIZE)
+	{
+		OutErrorMessage = FText::Format(LOCTEXT("PackagePathTooLong", "The path for the folder is too deep, the maximum is '{0}'. \nPlease choose a shorter name for the folder or create it in a shallower folder structure."),
+			FText::AsNumber(NAME_SIZE - 1));
+		// Return false to indicate that the user should enter a new name
 		return false;
 	}
 
@@ -1870,7 +1917,9 @@ bool AssetViewUtils::SyncPackagesFromSourceControl(const TArray<FString>& Packag
 	if (PackageNames.Num() > 0)
 	{
 		// Broadcast sync starting...
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 		AssetViewUtils::OnSyncStart().Broadcast();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 		TArray<FString> PackageNamesToSync = PackageNames;
 
@@ -1910,7 +1959,15 @@ bool AssetViewUtils::SyncPackagesFromSourceControl(const TArray<FString>& Packag
 		});
 
 		// Hot-reload the new packages...
-		UPackageTools::ReloadPackages(LoadedPackages);
+		if (LoadedPackages.Num() > 0)
+		{
+			FBookmarkScoped BookmarkScoped;
+			FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "Reload", "Reloading..."));
+			SlowTaskScoped.MakeDialog();
+			SlowTaskScoped.EnterProgressFrame(1.f);
+
+			UPackageTools::ReloadPackages(LoadedPackages);
+		}
 
 		// Unload any deleted packages...
 		TArray<UPackage*> PackageRawPtrsToUnload;
@@ -1928,7 +1985,9 @@ bool AssetViewUtils::SyncPackagesFromSourceControl(const TArray<FString>& Packag
 		SCCProvider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), PackageFilenames);
 
 		// Broadcast sync finished...
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 		AssetViewUtils::OnSyncFinish().Broadcast(SyncResult == ECommandResult::Succeeded, &PackageFilenames);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 		// Return result...
 		return (SyncResult == ECommandResult::Succeeded);
@@ -1963,7 +2022,9 @@ static bool SyncPathsFromSourceControl(const FString& Revision, const TArray<FSt
 	if (PathsOnDisk.Num() > 0)
 	{
 		// Broadcast sync starting...
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 		AssetViewUtils::OnSyncStart().Broadcast();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 		ISourceControlProvider& SCCProvider = ISourceControlModule::Get().GetProvider();
 
@@ -2090,7 +2151,15 @@ static bool SyncPathsFromSourceControl(const FString& Revision, const TArray<FSt
 		}
 
 		// Hot-reload the new packages...
-		UPackageTools::ReloadPackages(LoadedPackages);
+		if (LoadedPackages.Num() > 0)
+		{
+			FBookmarkScoped BookmarkScoped;
+			FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "Reload", "Reloading..."));
+			SlowTaskScoped.MakeDialog();
+			SlowTaskScoped.EnterProgressFrame(1.f);
+
+			UPackageTools::ReloadPackages(LoadedPackages);
+		}
 
 		// Unload any deleted packages...
 		TArray<UPackage*> PackageRawPtrsToUnload;
@@ -2108,7 +2177,9 @@ static bool SyncPathsFromSourceControl(const FString& Revision, const TArray<FSt
 		SCCProvider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), AffectedFiles.Num() > 0 ? AffectedFiles : PathsOnDisk);
 
 		// Broadcast sync finished...
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 		AssetViewUtils::OnSyncFinish().Broadcast(SyncResult == ECommandResult::Succeeded, AffectedFiles.Num() > 0 ? &AffectedFiles : nullptr);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 		// Return result...
 		return (SyncResult == ECommandResult::Succeeded);

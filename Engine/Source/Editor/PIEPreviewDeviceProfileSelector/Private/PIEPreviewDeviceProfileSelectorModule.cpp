@@ -25,6 +25,8 @@
 #include "PIEPreviewWindowCoreStyle.h"
 #include "Misc/CommandLine.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 DECLARE_LOG_CATEGORY_EXTERN(LogPIEPreviewDevice, Log, All); 
 DEFINE_LOG_CATEGORY(LogPIEPreviewDevice);
 IMPLEMENT_MODULE(FPIEPreviewDeviceModule, PIEPreviewDeviceProfileSelector);
@@ -167,7 +169,6 @@ TSharedRef<SWindow> FPIEPreviewDeviceModule::CreatePIEPreviewDeviceWindow(FVecto
 	static FWindowStyle BackgroundlessStyle = FCoreStyle::Get().GetWidgetStyle<FWindowStyle>("Window");
 	BackgroundlessStyle.SetBackgroundBrush(FSlateNoResource());
 	TSharedRef<SPIEPreviewWindow> Window = SNew(SPIEPreviewWindow)
-		.Type(EWindowType::GameWindow)
 		.Style(&BackgroundlessStyle)
 		.ClientSize(ClientSize)
 		.Title(WindowTitle)
@@ -296,7 +297,7 @@ bool FPIEPreviewDeviceModule::ReadDeviceSpecification()
 	bool bValidDeviceSpec = Device.IsValid();
 	if (!bValidDeviceSpec)
 	{
-		UE_LOG(LogPIEPreviewDevice, Warning, TEXT("Could not load device specifications for preview target device '%s'"), *PreviewDevice);
+		UE_LOGF(LogPIEPreviewDevice, Warning, "Could not load device specifications for preview target device '%ls'", *PreviewDevice);
 	}
 
 	return bValidDeviceSpec;
@@ -312,3 +313,4 @@ void FPIEPreviewDeviceModule::SetGameLayerManagerWidget(TSharedPtr<class SGameLa
 		WindowPtr->SetGameLayerManagerWidget(GameLayerManager);
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

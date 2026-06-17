@@ -164,6 +164,9 @@ public:
 	/** call this to notify the editor that the edited material changed from outside */
 	virtual void NotifyExternalMaterialChange() {}
 
+	/** Rebuild the preview + graph view from the asset under edit (Material or MaterialFunction). */
+	virtual void RefreshGraphFromOriginal() {}
+
 	/** Fills inheritance drop down menu */
 	virtual void GenerateInheritanceMenu(class UToolMenu* Menu) {};
 
@@ -172,6 +175,10 @@ public:
 
 	/** Start/Stop Previewing the specified material graph node */
 	virtual void PreviewNode(UMaterialGraphNode* InGraphNode) {};
+
+	/** Set the custom primitive data to use in the preview display area */
+	virtual void SetCustomPrimitiveData(TConstArrayView<float> CustomFloats) {}
+
 private:
 	FMaterialEditorClosedEvent MaterialEditorClosedEvent;
 	FRegisterTabSpawnersEvent RegisterTabSpawnersEvent;

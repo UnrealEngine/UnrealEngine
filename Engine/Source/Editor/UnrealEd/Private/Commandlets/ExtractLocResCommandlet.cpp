@@ -55,7 +55,7 @@ int32 UExtractLocResCommandlet::Main(const FString& Params)
 			}
 			else
 			{
-				UE_LOG(LogExtractLocRes, Warning, TEXT("'%s' did not map to a known file or directory."), *PotentialLocResFileName);
+				UE_LOGF(LogExtractLocRes, Warning, "'%ls' did not map to a known file or directory.", *PotentialLocResFileName);
 				continue;
 			}
 		}
@@ -63,7 +63,7 @@ int32 UExtractLocResCommandlet::Main(const FString& Params)
 
 	if (LocResFileNames.Num() == 0)
 	{
-		UE_LOG(LogExtractLocRes, Error, TEXT("-LocRes not specified or failed to resolve to a valid file."));
+		UE_LOGF(LogExtractLocRes, Error, "-LocRes not specified or failed to resolve to a valid file.");
 		return -1;
 	}
 
@@ -73,7 +73,7 @@ int32 UExtractLocResCommandlet::Main(const FString& Params)
 		FTextLocalizationResource LocResFile;
 		if (!LocResFile.LoadFromFile(LocResFileName, 0))
 		{
-			UE_LOG(LogExtractLocRes, Error, TEXT("'%s' failed to load."), *LocResFileName);
+			UE_LOGF(LogExtractLocRes, Error, "'%ls' failed to load.", *LocResFileName);
 			continue;
 		}
 
@@ -114,11 +114,11 @@ int32 UExtractLocResCommandlet::Main(const FString& Params)
 		const FString LocResCSVFileName = FPaths::GetPath(LocResFileName) / FString::Printf(TEXT("%s_Extracted.csv"), *FPaths::GetBaseFilename(LocResFileName));
 		if (!FFileHelper::SaveStringToFile(LocResCSV, *LocResCSVFileName, FFileHelper::EEncodingOptions::ForceUTF8))
 		{
-			UE_LOG(LogExtractLocRes, Error, TEXT("'%s' failed to write."), *LocResCSVFileName);
+			UE_LOGF(LogExtractLocRes, Error, "'%ls' failed to write.", *LocResCSVFileName);
 			continue;
 		}
 
-		UE_LOG(LogExtractLocRes, Display, TEXT("Extracted '%s' as '%s'."), *LocResFileName, *LocResCSVFileName);
+		UE_LOGF(LogExtractLocRes, Display, "Extracted '%ls' as '%ls'.", *LocResFileName, *LocResCSVFileName);
 	}
 
 	return 0;

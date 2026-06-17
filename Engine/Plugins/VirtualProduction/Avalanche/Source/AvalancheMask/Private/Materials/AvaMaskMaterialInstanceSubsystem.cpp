@@ -18,9 +18,15 @@ UMaterialInstanceDynamic* UAvaMaskMaterialInstanceProvider::FindOrAddMID(
 	{
 		return nullptr;
 	}
-	
-	FAvaMaskMaterialPermutations& MaterialPermutations = MaterialInstanceCache.FindOrAdd(InParentMaterial, { InParentMaterial, {} });
-	if (const TWeakObjectPtr<UMaterialInstanceDynamic>* WeakMaterialInstance = MaterialPermutations.Instances.Find(InInstanceKey))
+
+	FAvaMaskMaterialPermutations* MaterialPermutations = MaterialInstanceCache.Find(InParentMaterial);
+	if (!MaterialPermutations)
+	{
+		MaterialPermutations = &MaterialInstanceCache.Add(InParentMaterial, { InParentMaterial, {} });
+	}
+	check(MaterialPermutations);
+
+	if (const TWeakObjectPtr<UMaterialInstanceDynamic>* WeakMaterialInstance = MaterialPermutations->Instances.Find(InInstanceKey))
 	{
 		if (WeakMaterialInstance->IsValid())
 		{
@@ -35,14 +41,14 @@ UMaterialInstanceDynamic* UAvaMaskMaterialInstanceProvider::FindOrAddMID(
 		if (UMaterialInstanceDynamic* ResultFromParentProvider = Parent->FindOrAddMID(InParentMaterial, InInstanceKey))
 		{
 			// If found in parent, duplicate with this as outer
-			MaterialPermutations.Instances.Emplace(InInstanceKey, DuplicateObject(ResultFromParentProvider, this));
+			MaterialPermutations->Instances.Emplace(InInstanceKey, DuplicateObject(ResultFromParentProvider, this));
 			return ResultFromParentProvider;
 		}
 	}
 
 	if (MaterialInstanceFactories.IsEmpty())
 	{
-		UE_LOG(LogAvaMask, Warning, TEXT("No MID found for the given key, and MaterialInstanceFactories is empty. Returning nullptr."))
+		UE_LOGF(LogAvaMask, Warning, "No MID found for the given key, and MaterialInstanceFactories is empty. Returning nullptr.")
 		return nullptr;
 	}
 
@@ -54,11 +60,11 @@ UMaterialInstanceDynamic* UAvaMaskMaterialInstanceProvider::FindOrAddMID(
 	}
 	else
 	{
-		UE_LOG(LogAvaMask, Warning, TEXT("No UAvaMaskMaterialFactory was found for class '%s', using UMaterialInstanceDynamic::Create"), *InParentMaterial->StaticClass()->GetName());
+		UE_LOGF(LogAvaMask, Warning, "No UAvaMaskMaterialFactory was found for class '%ls', using UMaterialInstanceDynamic::Create", *InParentMaterial->StaticClass()->GetName());
 		MaterialInstance = UMaterialInstanceDynamic::Create(InParentMaterial, this);
 	}
 
-	MaterialPermutations.Instances.Emplace(InInstanceKey, MaterialInstance);
+	MaterialPermutations->Instances.Emplace(InInstanceKey, MaterialInstance);
 
 	return MaterialInstance;
 }

@@ -6,6 +6,7 @@
 #include "EditorInteractiveGizmoManager.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
+#include "TransformGizmoEditorSettings.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/Platform.h"
@@ -82,13 +83,6 @@ bool UEditorTransformGizmoSource::GetVisible(const EViewportContext InViewportCo
 			return false;
 		}
 
-		if (InViewportContext == EViewportContext::Hovered)
-		{
-			// Always show for hover even in game mode
-			constexpr bool bCanHoverInGameMode = true;
-			return bCanHoverInGameMode;
-		}
-		
 		return CanInteract(InViewportContext);
 	}
 	return false;
@@ -105,7 +99,7 @@ bool UEditorTransformGizmoSource::CanInteract(const EViewportContext InViewportC
 			bool bUseLegacyWidget = (WidgetMode == UE::Widget::WM_TranslateRotateZ || WidgetMode == UE::Widget::WM_2D);
 			if (!bUseLegacyWidget)
 			{
-				bUseLegacyWidget = !UEditorInteractiveGizmoManager::UsesNewTRSGizmos();
+				bUseLegacyWidget = !UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(&ModeTools);
 			}
 			return !bUseLegacyWidget;
 		}
@@ -115,6 +109,17 @@ bool UEditorTransformGizmoSource::CanInteract(const EViewportContext InViewportC
 
 EGizmoTransformScaleType UEditorTransformGizmoSource::GetScaleType() const
 {
+	EGizmoTransformScaleType ResolvedScaleType = FGizmoElementScaleInteraction::GetDefaultScaleType();
+	if (const UTransformGizmoEditorSettings* Settings = GetDefault<UTransformGizmoEditorSettings>())
+	{
+		ResolvedScaleType = Settings->GizmosParameters.ScaleType;
+	}
+	
+	if (ResolvedScaleType != EGizmoTransformScaleType::Legacy)
+	{
+		return ResolvedScaleType;
+	}
+
 	if (GEditor->UsePercentageBasedScaling())
 	{
 		return EGizmoTransformScaleType::PercentageBased;

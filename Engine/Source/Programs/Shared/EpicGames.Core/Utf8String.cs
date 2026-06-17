@@ -14,7 +14,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// An empty string
 		/// </summary>
-		public static readonly Utf8String Empty = new Utf8String();
+		public static readonly Utf8String Empty = new();
 
 		/// <summary>
 		/// The data represented by this string
@@ -138,7 +138,7 @@ namespace EpicGames.Core
 		public static bool operator >(Utf8String left, Utf8String right) => left.CompareTo(right) > 0;
 
 		/// <inheritdoc/>
-		public static bool operator >=(Utf8String left, Utf8String right) =>  left.CompareTo(right) >= 0;
+		public static bool operator >=(Utf8String left, Utf8String right) => left.CompareTo(right) >= 0;
 
 		/// <inheritdoc cref="String.Contains(String)"/>
 		public bool Contains(Utf8String str) => IndexOf(str) != -1;
@@ -161,7 +161,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				return Span.IndexOf(Encoding.UTF8.GetBytes(new[] { character }));
+				return Span.IndexOf(Encoding.UTF8.GetBytes([character]));
 			}
 		}
 
@@ -178,7 +178,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				result = Span.Slice(index, count).IndexOf(Encoding.UTF8.GetBytes(new[] { character }));
+				result = Span.Slice(index, count).IndexOf(Encoding.UTF8.GetBytes([character]));
 			}
 			return (result == -1) ? -1 : result + index;
 		}
@@ -217,7 +217,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				return Span.LastIndexOf(Encoding.UTF8.GetBytes(new[] { character }));
+				return Span.LastIndexOf(Encoding.UTF8.GetBytes([character]));
 			}
 		}
 
@@ -280,7 +280,7 @@ namespace EpicGames.Core
 		{
 			return new Utf8String(Memory.Slice(start, count));
 		}
-		
+
 		/// <summary>
 		/// Tests if this string is equal to the other object
 		/// </summary>
@@ -400,7 +400,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Comparison between ReadOnlyUtf8String objects that ignores case for ASCII characters
 		/// </summary>
-		sealed class OrdinalIgnoreCaseComparer : Utf8StringComparer 
+		sealed class OrdinalIgnoreCaseComparer : Utf8StringComparer
 		{
 			/// <inheritdoc/>
 			public override bool Equals(ReadOnlySpan<byte> strA, ReadOnlySpan<byte> strB)
@@ -424,7 +424,7 @@ namespace EpicGames.Core
 			/// <inheritdoc/>
 			public override int GetHashCode(ReadOnlySpan<byte> str)
 			{
-				HashCode hashCode = new HashCode();
+				HashCode hashCode = new();
 				for (int idx = 0; idx < str.Length; idx++)
 				{
 					hashCode.Add(ToUpper(str[idx]));
@@ -538,7 +538,7 @@ namespace EpicGames.Core
 				int length = memory.Span.IndexOf((byte)0);
 				if (length != -1)
 				{
-					Utf8String str = new Utf8String(memory.Slice(0, length));
+					Utf8String str = new(memory.Slice(0, length));
 					reader.Advance(length + 1);
 					return str;
 				}

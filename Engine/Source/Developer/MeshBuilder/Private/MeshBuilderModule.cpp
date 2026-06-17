@@ -67,11 +67,11 @@ bool FMeshBuilderModule::BuildMeshVertexPositions(
 	// Add some log lines to help identify why BuildMeshVertexPositions has failed.
 	if ( Mesh==nullptr )
 	{
-		UE_LOG(LogMeshBuilderModule, Warning, TEXT("NULL Mesh UObject passed to BuildMeshVertexPositions"));
+		UE_LOGF(LogMeshBuilderModule, Warning, "NULL Mesh UObject passed to BuildMeshVertexPositions");
 	}	
 	else if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogMeshBuilderModule, Warning, TEXT("Mesh UObject %s (%s) passed to BuildMeshVertexPositions could not be converted to a UStaticMesh"), *Mesh->GetFName().ToString(), *Mesh->GetPathName());
+		UE_LOGF(LogMeshBuilderModule, Warning, "Mesh UObject %ls (%ls) passed to BuildMeshVertexPositions could not be converted to a UStaticMesh", *Mesh->GetFName().ToString(), *Mesh->GetPathName());
 	}
 
 	return false;

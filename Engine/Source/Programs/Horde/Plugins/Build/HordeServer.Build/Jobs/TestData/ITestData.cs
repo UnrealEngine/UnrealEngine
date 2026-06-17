@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Jobs.TestData;
 using EpicGames.Horde.Streams;
+using EpicGames.Horde.Users;
 using MongoDB.Bson;
 
 namespace HordeServer.Jobs.TestData
@@ -282,6 +284,26 @@ namespace HordeServer.Jobs.TestData
 		/// The display name of the test
 		/// </summary>
 		string Name { get; }
+
+		/// <summary>
+		/// The team associated with the test
+		/// </summary>
+		string? Team { get; }
+
+		/// <summary>
+		/// The test intent
+		/// </summary>
+		string? Intent { get; }
+
+		/// <summary>
+		/// The harness used by the test
+		/// </summary>
+		string? Harness { get; }
+
+		/// <summary>
+		/// The test profile (unit test, functional, performance, etc)
+		/// </summary>
+		string? Profile { get; }
 	}
 
 	/// <summary>
@@ -343,6 +365,251 @@ namespace HordeServer.Jobs.TestData
 	}
 
 	/// <summary>
+	/// A param entry key value pair
+	/// </summary>
+	public interface ITestParamEntry
+	{
+		/// <summary>
+		/// The param key
+		/// </summary>
+		string Key { get; }
+
+		/// <summary>
+		/// The param value
+		/// </summary>
+		object Value { get; }
+	}
+
+	/// <summary>
+	/// A test recipe reference
+	/// </summary>
+	public interface ITestRecipeRef
+	{
+		/// <summary>
+		/// The test recipe id
+		/// </summary>
+		TestRecipeId Id { get; }
+
+		/// <summary>
+		/// The test name id associated with this recipe
+		/// </summary>
+		TestId NameRef { get; }
+
+		/// <summary>
+		/// The stream id associated with this recipe
+		/// </summary>
+		StreamId StreamId { get; }
+
+		/// <summary>
+		/// The job template associated with this recipe
+		/// </summary>
+		TemplateId JobTemplateId { get; }
+
+		/// <summary>
+		/// The job step node name associated with this recipe
+		/// </summary>
+		string JobStep { get; }
+
+		/// <summary>
+		/// The workflow associated with this recipe
+		/// </summary>
+		WorkflowId? WorkflowId { get; }
+
+		/// <summary>
+		/// The test node class
+		/// </summary>
+		string NodeClass { get; }
+
+		/// <summary>
+		/// The test version
+		/// </summary>
+		string Version { get; }
+
+		/// <summary>
+		/// The test timeout in minute
+		/// </summary>
+		float TimeoutMinutes { get; }
+
+		/// <summary>
+		/// The test params
+		/// </summary>
+		IReadOnlyList<ITestParamEntry>? Params { get; }
+	}
+
+	/// <summary>
+	/// A test health report
+	/// </summary>
+	public interface ITestHealthReport
+	{
+		/// <summary>
+		/// The report id
+		/// </summary>
+		ObjectId Id { get; }
+
+		/// <summary>
+		/// The test id associated with this report
+		/// </summary>
+		TestId TestId { get; }
+
+		/// <summary>
+		/// The test name associated with this report
+		/// </summary>
+		string TestName { get; }
+
+		/// <summary>
+		/// The stream id associated with this report
+		/// </summary>
+		StreamId StreamId { get; }
+
+		/// <summary>
+		/// The last update date associated with this report
+		/// </summary>
+		DateTime LastUpdateDateUtc { get; }
+
+		/// <summary>
+		/// Whether or not the test is healthy
+		/// </summary>
+		bool IsHealthy { get; }
+
+		/// <summary>
+		/// The state associated with this test health
+		/// </summary>
+		string State { get; }
+
+		/// <summary>
+		/// The previous state associated with this test health
+		/// </summary>
+		string? PreviousState { get; }
+
+		/// <summary>
+		/// The success rate of the test health
+		/// </summary>
+		int SuccessRate { get; }
+
+		/// <summary>
+		/// The failure rate of the test health
+		/// </summary>
+		int FailureRate { get; }
+
+		/// <summary>
+		/// The catastrophic rate of the failure
+		/// </summary>
+		int CatastrophicFailureRate { get; }
+
+		/// <summary>
+		/// The rate of the redundant errors
+		/// </summary>
+		int RedundantErrorRate { get; }
+
+		/// <summary>
+		/// The date of the last notification sent for this report
+		/// </summary>
+		DateTime? NotificationLastDateUtc { get; }
+	}
+
+	/// <summary>
+	/// A test notification settings
+	/// </summary>
+	public interface ITestNotificationSettings
+	{
+		/// <summary>
+		/// The Stream associated with this entry
+		/// </summary>
+		StreamId Stream { get; }
+
+		/// <summary>
+		/// The Workflow associated with this entry
+		/// </summary>
+		WorkflowId Workflow { get; }
+	}
+
+	/// <summary>
+	/// A test audit entry
+	/// </summary>
+	public interface ITestAudit
+	{
+		/// <summary>
+		/// The test audit id
+		/// </summary>
+		TestAuditId Id { get; }
+
+		/// <summary>
+		/// The test name id associated with this audit
+		/// </summary>
+		TestId TestId { get; }
+
+		/// <summary>
+		/// The date at which this audit was filed
+		/// </summary>
+		DateTime UserInputDate { get; }
+
+		/// <summary>
+		/// Whether or not this entry is archived
+		/// </summary>
+		bool Archived { get; }
+
+		/// <summary>
+		/// The user id that updated the audit
+		/// </summary>
+		UserId UserId { get; }
+
+		/// <summary>
+		/// Whether or not the associated test should be run on the schedule
+		/// </summary>
+		bool EnableSchedule { get; }
+
+		/// <summary>
+		/// The date at which the audit was last officially taken place
+		/// </summary>
+		DateTime? LastAuditDate { get; }
+
+		/// <summary>
+		/// Whether or not the associated test is under audit
+		/// </summary>
+		bool? IsUnderAudit { get; }
+
+		/// <summary>
+		/// The owner user id of the associated test
+		/// </summary>
+		UserId? Owner { get; }
+
+		/// <summary>
+		/// The customer user ids of the associated test
+		/// </summary>
+		IReadOnlyList<UserId>? Customers { get; }
+
+		/// <summary>
+		/// The workflow notification settings associated with this test
+		/// </summary>
+		IReadOnlyList<ITestNotificationSettings>? Notifications { get; }
+
+		/// <summary>
+		/// The team associated with this test
+		/// </summary>
+		string? Team { get; }
+
+		/// <summary>
+		/// The harness associated with this test
+		/// </summary>
+		string? Harness { get; }
+
+		/// <summary>
+		/// The intent associated with this test
+		/// </summary>
+		string? Intent { get; }
+
+		/// <summary>
+		/// The profile associated with this test
+		/// </summary>
+		string? Profile { get; }
+
+		/// <summary>
+		/// Notes associated with this test
+		/// </summary>
+		string? Notes { get; }
+	}
+
+	/// <summary>
 	/// A test tag reference
 	/// </summary>
 	public interface ITestTagRef
@@ -372,6 +639,11 @@ namespace HordeServer.Jobs.TestData
 		/// The metadata associated with the test session
 		/// </summary>
 		TestMetaId Metadata { get; }
+
+		/// <summary>
+		/// The recipe associated with this test session
+		/// </summary>
+		TestRecipeId? Recipe { get; }
 
 		/// <summary>
 		/// The tags associated with the test session
@@ -446,6 +718,27 @@ namespace HordeServer.Jobs.TestData
 		/// The number of phases that failed during the test session
 		/// </summary>
 		int PhasesFailedCount { get; }
+
+		/// <summary>
+		/// The unique error fingerprints collected from the phase events
+		/// </summary>
+		IReadOnlyList<IErrorFingerprintEntry>? ErrorFingerprints { get; }
+	}
+
+	/// <summary>
+	/// A error fingerprint entry
+	/// </summary>
+	public interface IErrorFingerprintEntry
+	{
+		/// <summary>
+		/// The error fingerprint key
+		/// </summary>
+		string Key { get; }
+
+		/// <summary>
+		/// The phase keys associated with the error fingerprint
+		/// </summary>
+		IReadOnlyList<string> Phases { get; }
 	}
 
 	/// <summary>

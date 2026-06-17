@@ -85,7 +85,7 @@ void LoadSwappy()
 	SwappyLibHandle = dlopen("libswappy.so", RTLD_NOW | RTLD_LOCAL);
 	if (!SwappyLibHandle)
 	{
-		UE_LOG(LogAndroid, Log, TEXT("Failed to load libswappy.so"));
+		UE_LOGF(LogAndroid, Log, "Failed to load libswappy.so");
 		return;
 	}
 

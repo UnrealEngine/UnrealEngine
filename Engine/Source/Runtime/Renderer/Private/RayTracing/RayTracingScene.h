@@ -14,10 +14,13 @@
 #include "RHIGPUReadback.h"
 #include "RenderGraphResources.h"
 #include "Misc/MemStack.h"
+#include "Misc/MTAccessDetector.h"
 #include "Containers/ArrayView.h"
 #include "MeshPassProcessor.h"
 #include "RayTracingShaderBindingTable.h"
 #include "RayTracingInstanceBufferUtil.h"
+#include "RayTracingGeometryInstance.h"
+#include "RayTracingGeometryManagerTypes.h"
 #include "RayTracingDebugTypes.h"
 
 class FGPUScene;
@@ -26,11 +29,6 @@ class FRHIShaderResourceView;
 class FRayTracingGeometry;
 class FRDGBuilder;
 class FPrimitiveSceneProxy;
-
-namespace Nanite
-{
-	using CoarseMeshStreamingHandle = int16;
-}
 
 enum class ERayTracingSceneLayer : uint8
 {
@@ -119,7 +117,7 @@ public:
 	FRayTracingScene();
 	~FRayTracingScene();
 
-	FInstanceHandle AddCachedInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, int32 GeometryHandle = INDEX_NONE);
+	FInstanceHandle AddCachedInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, RayTracing::FGeometryHandle GeometryHandle = {});
 	void FreeCachedInstance(FInstanceHandle Handle);
 	void FreeCachedInstance(uint32 PackedHandle);
 
@@ -129,7 +127,7 @@ public:
 	FRHIRayTracingGeometry* GetCachedInstanceGeometry(FInstanceHandle Handle) const;
 	FRHIRayTracingGeometry* GetCachedInstanceGeometry(uint32 PackedHandle) const;
 
-	FInstanceHandle AddTransientInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, FViewHandle ViewHandle, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, int32 GeometryHandle = INDEX_NONE);
+	FInstanceHandle AddTransientInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, FViewHandle ViewHandle, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, RayTracing::FGeometryHandle GeometryHandle = {});
 
 	void MarkInstanceVisible(FInstanceHandle Handle, FViewHandle ViewHandle);
 	void MarkInstanceVisible(uint32 PackedHandle, FViewHandle ViewHandle);
@@ -214,10 +212,7 @@ public:
 
 	// Public members for initial refactoring step (previously were public members of FViewInfo).
 
-	// Geometries which still have a pending build request but are used this frame and require a force build.
-	TArray<const FRayTracingGeometry*> GeometriesToBuild;
-
-	bool bUsesLightingChannels = false;
+	uint8 LightingChannelAndMask = 0xFF;
 
 	UE::Tasks::FTask InitTask; // Task to asynchronously call BuildInitializationData()
 
@@ -262,7 +257,7 @@ private:
 
 		// Feedback
 		FRDGBufferRef GeometryHandleBuffer = nullptr;
-		TArray<int32> GeometryHandles;
+		TArray<RayTracing::FGeometryHandle> GeometryHandles;
 
 		// Special data for debugging purposes
 		FRDGBufferRef InstanceDebugBuffer = nullptr;
@@ -294,6 +289,8 @@ private:
 
 		// Used for transforming to translated world space in which TLAS was built.
 		FVector PreViewTranslation;
+
+		uint32 ViewKey = 0;
 	};
 
 	TArray<FViewParameters> ViewParameters;
@@ -312,6 +309,10 @@ private:
 	// Adding/freeing cached instances is not allowed when this bool is set (used for validation)
 	bool bCachedInstancesLocked = false;
 
+	// Validates concurrent access to Layer.Instances (debug-only, no actual locking).
+	// WRITE = structural mutation (Add/resize). READ = element-level access (safe to overlap if different indices).
+	UE_MT_DECLARE_RW_ACCESS_DETECTOR(InstancesAccessDetector);
+
 	struct FFeedbackReadbackData
 	{
 		FRHIGPUBufferReadback* GeometryHandleReadbackBuffer = nullptr;
@@ -329,6 +330,7 @@ private:
 	struct FStatsReadbackData
 	{
 		FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
+		TArray<uint32> ViewKeys;
 		uint32 MaxNumViews = 0;
 	};
 

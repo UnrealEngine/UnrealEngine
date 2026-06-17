@@ -12,6 +12,8 @@
 #include "Templates/PointerIsConvertibleFromTo.h"
 #include <type_traits>
 
+#define UE_API GAMEPLAYCAMERAS_API
+
 struct FCameraContextDataDefinition;
 struct FCameraContextDataTableAllocationInfo;
 
@@ -59,6 +61,12 @@ public:
 	/** Initializes the context data table so that it fits the provided allocation info. */
 	void Initialize(const FCameraContextDataTableAllocationInfo& AllocationInfo);
 
+	/**
+	 * Ensure that all the data referenced in the given allocation info exist in the table.
+	 * Returns false if some data had to be added.
+	 */
+	bool EnsureData(const FCameraContextDataTableAllocationInfo& AllocationInfo);
+
 	/** Adds a data entry to the table. */
 	void AddData(const FCameraContextDataDefinition& DataDefinition);
 
@@ -68,7 +76,7 @@ public:
 
 	const FName& GetNameData(FCameraContextDataID InID) const;
 	const FString& GetStringData(FCameraContextDataID InID) const;
-	uint8 GetEnumData(FCameraContextDataID InID, const UEnum* EnumType) const;
+	uint32 GetEnumData(FCameraContextDataID InID, const UEnum* EnumType) const;
 	FConstStructView GetStructViewData(FCameraContextDataID InID, const UScriptStruct* StructType) const;
 	FInstancedStruct GetInstancedStructData(FCameraContextDataID InID, const UScriptStruct* StructType) const;
 	UObject* GetObjectData(FCameraContextDataID InID) const;
@@ -102,7 +110,7 @@ public:
 
 	void SetNameData(FCameraContextDataID InID, const FName& InData);
 	void SetStringData(FCameraContextDataID InID, const FString& InData);
-	void SetEnumData(FCameraContextDataID InID, const UEnum* EnumType, uint8 InData);
+	void SetEnumData(FCameraContextDataID InID, const UEnum* EnumType, uint32 InData);
 	void SetObjectData(FCameraContextDataID InID, UObject* InData);
 	void SetClassData(FCameraContextDataID InID, UClass* InData);
 
@@ -117,7 +125,7 @@ public:
 
 	void SetNameArrayData(FCameraContextDataID InID, TConstArrayView<FName> InData);
 	void SetStringArrayData(FCameraContextDataID InID, TConstArrayView<FString> InData);
-	void SetEnumArrayData(FCameraContextDataID InID, const UEnum* EnumType, TConstArrayView<uint8> InData);
+	void SetEnumArrayData(FCameraContextDataID InID, const UEnum* EnumType, TConstArrayView<uint32> InData);
 	void SetObjectArrayData(FCameraContextDataID InID, TConstArrayView<UObject*> InData);
 	void SetClassArrayData(FCameraContextDataID InID, TConstArrayView<UClass*> InData);
 
@@ -149,50 +157,50 @@ public:
 	using FEntryScriptArray = FScriptArray;
 
 	// Low-level API.
-	const uint8* GetData(
+	UE_API const uint8* GetData(
 			FCameraContextDataID DataID,
 			ECameraContextDataType ExpectedDataType,
 			const UObject* ExpectedDataTypeObject,
 			bool bOnlyIfWritten = true) const;
 
-	const uint8* TryGetData(
+	UE_API const uint8* TryGetData(
 			FCameraContextDataID DataID,
 			ECameraContextDataType ExpectedDataType,
 			const UObject* ExpectedDataTypeObject,
 			bool bOnlyIfWritten = true) const;
 
-	const FEntryScriptArray* TryGetArrayData(
+	UE_API const FEntryScriptArray* TryGetArrayData(
 			FCameraContextDataID DataID,
 			ECameraContextDataType ExpectedDataType,
 			const UObject* ExpectedDataTypeObject,
 			bool bOnlyIfWritten = true) const;
 
-	const uint8* TryGetRawDataPtr(
+	UE_API const uint8* TryGetRawDataPtr(
 			FCameraContextDataID DataID,
 			ECameraContextDataType ExpectedDataType,
 			const UObject* ExpectedDataTypeObject,
 			bool bOnlyIfWritten = true) const;
 
-	void SetData(
+	UE_API void SetData(
 			FCameraContextDataID DataID,
 			ECameraContextDataType ExpectedDataType,
 			const UObject* ExpectedDataTypeObject,
 			const uint8* InRawDataPtr,
 			bool bMarkAsWrittenThisFrame = true);
 
-	bool TrySetData(
+	UE_API bool TrySetData(
 			FCameraContextDataID DataID,
 			ECameraContextDataType ExpectedDataType,
 			const UObject* ExpectedDataTypeObject,
 			const uint8* InRawDataPtr,
 			bool bMarkAsWrittenThisFrame = true);
 
-	bool TrySetArrayDataNum(
+	UE_API bool TrySetArrayDataNum(
 			FCameraContextDataID DataID, 
 			int32 Count,
 			bool bMarkAsWrittenThisFrame = true);
 
-	bool TrySetArrayData(
+	UE_API bool TrySetArrayData(
 			FCameraContextDataID DataID, 
 			ECameraContextDataType ExpectedDataType,
 			const UObject* ExpectedDataTypeObject,
@@ -200,7 +208,7 @@ public:
 			const uint8* InRawDataPtr,
 			bool bMarkAsWrittenThisFrame = true);
 
-	uint8* TryGetMutableRawDataPtr(
+	UE_API uint8* TryGetMutableRawDataPtr(
 			FCameraContextDataID DataID,
 			ECameraContextDataType ExpectedDataType,
 			const UObject* ExpectedDataTypeObject,
@@ -269,6 +277,8 @@ private:
 	static bool SetDataValue(ECameraContextDataType DataType, ECameraContextDataContainerType DataContainerType, const UObject* DataTypeObject, uint8* DestDataPtr, const uint8* SrcDataPtr);
 	static bool SetDataValue(ECameraContextDataType DataType, const UObject* DataTypeObject, uint8* DestDataPtr, const uint8* SrcDataPtr);
 
+	static void CreateEntry(const FCameraContextDataDefinition& DataDefinition, FEntry& OutEntry);
+
 	const FEntry* FindEntry(FCameraContextDataID InID) const;
 	FEntry* FindEntry(FCameraContextDataID InID);
 
@@ -291,11 +301,15 @@ private:
 
 private:
 
+	static const uint32 GDefaultCapacity;
+	static const uint32 GDefaultAlignment;
+
 	TArray<FEntry> Entries;
 	TMap<FCameraContextDataID, int32> EntryLookup;
 
 	uint8* Memory = nullptr;
 	uint32 Capacity = 0;
+	uint32 Alignment = 0;
 	uint32 Used = 0;
 
 #if UE_GAMEPLAY_CAMERAS_DEBUG
@@ -308,7 +322,7 @@ ENUM_CLASS_FLAGS(FCameraContextDataTable::EEntryFlags)
 template<typename EnumType>
 EnumType FCameraContextDataTable::GetEnumData(FCameraContextDataID InID) const
 {
-	if (const uint8* Value = GetDataImpl<uint8>(InID, ECameraContextDataType::Enum, StaticEnum<EnumType>()))
+	if (const uint32* Value = GetDataImpl<uint32>(InID, ECameraContextDataType::Enum, StaticEnum<EnumType>()))
 	{
 		return EnumType(*Value);
 	}
@@ -350,6 +364,9 @@ TSubclassOf<BaseClass> FCameraContextDataTable::GetClassData(FCameraContextDataI
 template<typename ValueType>
 const ValueType* FCameraContextDataTable::TryGetData(FCameraContextDataID InID) const
 {
+	// Can't return a direct pointer to an enum value because we coerce them to uint32 but ValueType may be smaller or larger.
+	static_assert(!std::is_enum_v<ValueType>, "Enum types aren't supported with this method.");
+
 	ECameraContextDataType DataType = TCameraContextDataTraits<ValueType>::GetDataType();
 	const UObject* DataTypeObject = TCameraContextDataTraits<ValueType>::GetDataTypeObject();
 	if (const uint8* RawValue = TryGetData(InID, DataType, DataTypeObject))
@@ -373,6 +390,9 @@ TConstArrayView<ValueType> FCameraContextDataTable::TryGetArrayData(FCameraConte
 template<typename ValueType>
 bool FCameraContextDataTable::TryGetArrayData(FCameraContextDataID InID, TConstArrayView<ValueType>& OutValues) const
 {
+	// Can't return a direct pointer to an array of enums because we coerce them to uint32 but ValueType may be smaller or larger.
+	static_assert(!std::is_enum_v<ValueType>, "Enum types aren't supported with this method.");
+
 	ECameraContextDataType DataType = TCameraContextDataTraits<ValueType>::GetDataType();
 	const UObject* DataTypeObject = TCameraContextDataTraits<ValueType>::GetDataTypeObject();
 	if (const FEntryScriptArray* Array = TryGetArrayData(InID, DataType, DataTypeObject))
@@ -398,7 +418,7 @@ const ValueType* FCameraContextDataTable::TryGetArrayData(FCameraContextDataID I
 template<typename EnumType>
 void FCameraContextDataTable::SetEnumData(FCameraContextDataID InID, EnumType InData)
 {
-	SetDataImpl(InID, ECameraContextDataType::Enum, StaticEnum<EnumType>(), InData);
+	SetDataImpl(InID, ECameraContextDataType::Enum, StaticEnum<EnumType>(), (uint32)InData);
 }
 
 template<typename StructType>
@@ -410,7 +430,12 @@ void FCameraContextDataTable::SetStructData(FCameraContextDataID InID, const Str
 template<typename EnumType>
 void FCameraContextDataTable::SetEnumArrayData(FCameraContextDataID InID, TConstArrayView<EnumType> InData)
 {
-	SetArrayDataImpl(InID, ECameraContextDataType::Enum, StaticEnum<EnumType>(), InData);
+	TArray<uint32> CoercedData;
+	for (EnumType Item : InData)
+	{
+		CoercedData.Add((uint32)Item);
+	}
+	SetArrayDataImpl(InID, ECameraContextDataType::Enum, StaticEnum<EnumType>(), CoercedData);
 }
 
 template<typename StructType>
@@ -500,7 +525,7 @@ ECameraContextDataType TCameraContextDataTraits<DataType>::GetDataType()
 	}
 	else if constexpr(std::is_same_v<DataType, FString>)
 	{
-		return ECameraContextDataType::Name;
+		return ECameraContextDataType::String;
 	}
 	else if constexpr(std::is_enum_v<DataType>)
 	{
@@ -548,3 +573,4 @@ const UObject* TCameraContextDataTraits<DataType>::GetDataTypeObject()
 
 }  // namespace UE::Cameras
 
+#undef UE_API 

@@ -83,7 +83,7 @@ bool FSQLiteDatabase::Open(const TCHAR* InFilename, const ESQLiteDatabaseOpenMod
 	{
 		if (Database)
 		{
-			UE_LOG(LogSQLiteDatabase, Warning, TEXT("Failed to open database '%s': %s"), InFilename, *GetLastError());
+			UE_LOGF(LogSQLiteDatabase, Warning, "Failed to open database '%ls': %ls", InFilename, *GetLastError());
 
 			// Partially opened a database - try and close it
 			sqlite3_close(Database);
@@ -91,7 +91,7 @@ bool FSQLiteDatabase::Open(const TCHAR* InFilename, const ESQLiteDatabaseOpenMod
 		}
 		return false;
 	}
-	UE_LOG(LogSQLiteDatabase, Log, TEXT("Opened database '%s'"), InFilename);
+	UE_LOGF(LogSQLiteDatabase, Log, "Opened database '%ls'", InFilename);
 
 	return true;
 }
@@ -192,6 +192,15 @@ FSQLitePreparedStatement FSQLiteDatabase::PrepareStatement(const TCHAR* InStatem
 	return Database
 		? FSQLitePreparedStatement(*this, InStatement, InFlags)
 		: FSQLitePreparedStatement();
+}
+
+FString FSQLiteDatabase::GetErrorForCode(const int32 ResultCode)
+{
+	if (const char* ErrorStr = sqlite3_errstr(ResultCode))
+	{
+		return UTF8_TO_TCHAR(ErrorStr);
+	}
+	return FString();
 }
 
 FString FSQLiteDatabase::GetLastError() const

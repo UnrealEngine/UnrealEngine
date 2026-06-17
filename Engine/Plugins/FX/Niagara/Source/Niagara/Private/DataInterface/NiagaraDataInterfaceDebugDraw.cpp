@@ -223,6 +223,11 @@ struct FNDIDebugDrawInstanceData_GameThread
 
 	void AddCylinder(const FVector3f& Location, const FQuat4f& Rotation, float Height, float Radius, int32 NumHeightSegments, int32 NumRadiusSegments, const FLinearColor& Color, bool bHemiXDraw, bool bHemiYDraw, const FVector3f& NonUniformScale, bool bCenterVertically)
 	{
+		if (NumHeightSegments == 0 || NumRadiusSegments == 0)
+		{
+			return;
+		}
+
 		const FVector3f HeightVector = FVector3f::ZAxisVector * Height;
 		const FVector3f HalfHeightOffset = bCenterVertically? HeightVector * 0.5f : FVector3f::ZeroVector;
 		const FVector3f AxisStep = FVector3f::ZAxisVector * Height / NumHeightSegments;
@@ -475,7 +480,7 @@ struct FNDIDebugDrawInstanceData_GameThread
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Unknown space!"));
+				UE_LOGF(LogNiagara, Warning, "Unknown space!");
 			}
 		}
 
@@ -498,7 +503,7 @@ struct FNDIDebugDrawInstanceData_GameThread
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Unknown space!"));
+				UE_LOGF(LogNiagara, Warning, "Unknown space!");
 			}
 		}
 
@@ -521,7 +526,7 @@ struct FNDIDebugDrawInstanceData_GameThread
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Unknown space!"));
+				UE_LOGF(LogNiagara, Warning, "Unknown space!");
 			}
 		}
 
@@ -544,7 +549,7 @@ struct FNDIDebugDrawInstanceData_GameThread
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Unknown space!"));
+				UE_LOGF(LogNiagara, Warning, "Unknown space!");
 			}
 		}
 
@@ -2996,17 +3001,22 @@ bool UNiagaraDataInterfaceDebugDraw::GenerateCompilerTagPrefix(const FNiagaraFun
 
 #endif
 
-bool UNiagaraDataInterfaceDebugDraw::GPUContextInit(const FNiagaraScriptDataInterfaceCompileInfo& InInfo, void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) const
+bool UNiagaraDataInterfaceDebugDraw::GPUContextInit(const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData, const TArray<FVMExternalFunctionBindingInfo>& CalledFunctions, void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) const
 {
-#if NIAGARA_COMPUTEDEBUG_ENABLED && WITH_EDITORONLY_DATA
-	FNDIDebugDrawInstanceData_GameThread* InstanceData = reinterpret_cast<FNDIDebugDrawInstanceData_GameThread*>(PerInstanceData);
-	for (const FNiagaraFunctionSignature& Sig : InInfo.RegisteredFunctions)
+	if (PerInstanceData == nullptr)
 	{
-		if (PerInstanceData && Sig.FunctionSpecifiers.Num() > 0)
+		return true;
+	}
+#if NIAGARA_COMPUTEDEBUG_ENABLED && WITH_EDITORONLY_DATA
+
+	FNDIDebugDrawInstanceData_GameThread* InstanceData = reinterpret_cast<FNDIDebugDrawInstanceData_GameThread*>(PerInstanceData);
+	for (const FVMExternalFunctionBindingInfo& Sig : CalledFunctions)
+	{
+		if (Sig.OwnerName == ResolvedDataInterfaceData.CompileName && Sig.FunctionSpecifiers.Num() > 0)
 		{
 			// The HLSL translator adds this function specifier in so that we have a unqiue key during compilation.
-			const FName* Specifier = Sig.FunctionSpecifiers.Find(NDIDebugDrawLocal::CompileTagKey);
-
+			const FVMFunctionSpecifier* SpecifierPtr = Sig.FindSpecifier(NDIDebugDrawLocal::CompileTagKey);
+			const FName* Specifier = SpecifierPtr != nullptr ? &SpecifierPtr->Value : nullptr;
 			if (Specifier && !Specifier->IsNone())
 			{
 				if (Sig.Name == NDIDebugDrawLocal::DrawLinePersistentName)

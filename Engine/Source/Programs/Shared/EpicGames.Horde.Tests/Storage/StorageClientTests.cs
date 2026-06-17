@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Storage;
@@ -18,10 +17,10 @@ namespace EpicGames.Horde.Tests.Storage
 		[BlobConverter(typeof(TestNodeConverter))]
 		class TestNode
 		{
-			public static BlobType BlobType = new BlobType("{99601905-4F6E-A089-03D6-F187711BAFEE}", 1);
+			public static BlobType BlobType = new("{99601905-4F6E-A089-03D6-F187711BAFEE}", 1);
 
 			public int Value { get; }
-			public byte[] Padding { get; set; } = Array.Empty<byte>();
+			public byte[] Padding { get; set; } = [];
 			public IHashedBlobRef<TestNode>[] Refs { get; }
 
 			public TestNode(int value, params IHashedBlobRef<TestNode>[] refs)
@@ -89,7 +88,7 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task PendingRefsAsync()
 		{
-			await using BundleCache cache = new BundleCache();
+			await using BundleCache cache = new();
 
 			BundleStorageNamespace store = BundleStorageNamespace.CreateInMemory(NullLogger.Instance);
 
@@ -113,9 +112,9 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task PacketFlushAsync()
 		{
-			await using BundleCache cache = new BundleCache();
+			await using BundleCache cache = new();
 
-			BundleOptions bundleOptions = new BundleOptions { MinCompressionPacketSize = 100, MaxBlobSize = 1024 * 1024, MaxVersion = BundleVersion.LatestV2 };
+			BundleOptions bundleOptions = new() { MinCompressionPacketSize = 100, MaxBlobSize = 1024 * 1024, MaxVersion = BundleVersion.LatestV2 };
 			BundleStorageNamespace store = BundleStorageNamespace.CreateInMemory(bundleOptions, NullLogger.Instance);
 
 			await using IBlobWriter writer = store.CreateBlobWriter();

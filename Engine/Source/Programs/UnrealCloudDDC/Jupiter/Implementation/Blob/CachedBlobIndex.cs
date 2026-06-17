@@ -4,7 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.Horde.Storage;
+using Jupiter.Common;
 
 namespace Jupiter.Implementation.Blob;
 
@@ -17,7 +17,8 @@ public class CachedBlobIndex : IBlobIndex
 		_fileSystemStore = fileSystemStore;
 	}
 
-	public async Task AddBlobToIndexAsync(NamespaceId ns, BlobId id, string? region = null, CancellationToken cancellationToken = default)
+	public async Task AddBlobToIndexAsync(NamespaceId ns, BlobId id, ulong rawSize, string? region = null,
+		CancellationToken cancellationToken = default)
 	{
 		// We do not actually track any blob information when running in cached mode
 		await Task.CompletedTask;
@@ -47,7 +48,7 @@ public class CachedBlobIndex : IBlobIndex
 
 	public async Task<bool> BlobExistsInRegionAsync(NamespaceId ns, BlobId blobIdentifier, string? region = null, CancellationToken cancellationToken = default)
 	{
-		return await _fileSystemStore.ExistsAsync(ns, blobIdentifier, forceCheck: false);
+		return await _fileSystemStore.ExistsAsync(ns, blobIdentifier, forceCheck: false, cancellationToken: cancellationToken);
 	}
 
 	public async Task AddRefToBlobsAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId[] blobs, CancellationToken cancellationToken)

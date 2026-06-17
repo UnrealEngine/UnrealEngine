@@ -21,7 +21,8 @@ class FSkeletalMeshModelingToolsEditorModeToolkit : public FModeToolkit
 public:
 
 	virtual ~FSkeletalMeshModelingToolsEditorModeToolkit() override;
-	
+
+
 	// IToolkit overrides
 	virtual void Init(const TSharedPtr<IToolkitHost>& InToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode) override;
 	virtual FName GetToolkitFName() const override;
@@ -40,9 +41,20 @@ public:
 	void ResetDynamicMeshBoneTransforms(bool bSelectedOnly);
 	void ShowDynamicMeshSkeletonTree();
 	void ShowSkeletalMeshSkeletonTree();
+	void ShowToolSkeletonTree();
+	
+	void EnableDynamicMeshSkeletonCommands();
+	void EnableSkeletalMeshSkeletonCommands();
+	// When tool has its own skeleton, the editing cache skeleton is hidden and shouldn't receive commands like reset bone transforms
+	void DisableEditingCacheSkeletonCommands();
 
-	void RefreshMorphTargetManager();
+	bool BindToolSkeletonTree(ISkeletalMeshEditingInterface* InTool);
+	void UnbindToolSkeletonTree();
+	
+	void RefreshDynamicMeshSkeletonTreeIfNeeded();
 private:
+	void SetupCommands();
+
 	void PostNotification(const FText& Message);
 	void ClearNotification();
 
@@ -51,7 +63,7 @@ private:
 
 
 	void OnEditorModeInitialized();
-
+	void UpdateSelectionColors(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent) const;
 
 	TSharedPtr<SWidget> MakeFooterWidget();
 	bool IsApplyButtonEnabled() const;
@@ -90,23 +102,31 @@ private:
 	TSharedPtr<STextBlock> AssetLODModeLabel;
 	TSharedPtr<STextComboBox> AssetLODMode;
 
-	TArray<USkeletalMeshModelingToolsEditorMode::EApplyMode> ApplyModeEnums;
-	TArray<TSharedPtr<FString>> ApplyModeStrings;
-	TSharedPtr<STextBlock> ApplyModeLabel;
-	TSharedPtr<STextComboBox> ApplyModeComboBox;
 	
 	TSharedPtr<SWidget> DefaultSkeletonWidget;
-	TSharedPtr<SBorder> RefSkeletonWidget;
-	TSharedPtr<SReferenceSkeletonTree> RefSkeletonTree;
+	TSharedPtr<SBorder> DynamicMeshSkeletonWidget;
+	TSharedPtr<SReferenceSkeletonTree> DynamicMeshSkeletonTree;
+
+	TSharedPtr<SBorder> ToolSkeletonTreeHost;
+	
 
 	TSharedPtr<SWidget> DefaultMorphTargetWidget; 
 	TSharedPtr<SBorder> MorphTargetManagerWidget; 
 	TSharedPtr<SMorphTargetManager> MorphTargetManager; 
 
-	TUniquePtr<UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope> SkeletonNotifierBindScope;
+	TUniquePtr<FSkeletalMeshNotifierBindScope> DynamicMeshSkeletonTreeNotifierBindScope;
 
 	TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> EditorMode;
 
 	FUIAction DefaultResetBoneTransformsAction;
 	FUIAction DefaultResetAllBoneTransformsAction;
+	
+	enum ESkeletonTabState
+	{
+		DisplayDefaultSkeletalMeshSkeletonTree,
+		DisplayDynamicMeshSkeletonTree,
+		DisplayToolSkeletonTree,
+	};
+	
+	ESkeletonTabState SkeletonTreeTabState = ESkeletonTabState::DisplayDefaultSkeletalMeshSkeletonTree;
 };

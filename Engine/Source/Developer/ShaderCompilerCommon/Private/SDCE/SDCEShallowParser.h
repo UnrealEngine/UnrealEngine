@@ -554,7 +554,7 @@ namespace UE::ShaderMinifier::SDCE
 				MarkIdentifiersAsComplexBase(FParseViewType(Begin, Tk.Begin - Begin));
 
 	#if UE_SHADER_SDCE_LOG_COMPLEX
-				UE_LOG(LogTemp, Error, TEXT("Skipped complex statement: %hs"), *FParseStringType::ConstructFromPtrSize(Begin, Tk.Begin - Begin));
+				UE_LOGF(LogTemp, Error, "Skipped complex statement: %s", *FParseStringType::ConstructFromPtrSize(Begin, Tk.Begin - Begin));
 	#endif // UE_SHADER_SDCE_LOG_COMPLEX
 			}
 		}
@@ -739,12 +739,22 @@ namespace UE::ShaderMinifier::SDCE
 			return true;
 		}
 
-		void TryParseTypePostfix(FShallowTokenizer& Tk)
+		void TryParseTypePostfix(FShallowTokenizer& TkOuter)
 		{
+			FShallowTokenizer Tk = Branch(TkOuter);
+			
 			for (;;)
 			{
 				if (Tk.IsConsume(ETokenType::SquareOpen))
 				{
+					// Reject annotations
+					if (Tk.Is(ETokenType::SquareOpen))
+					{
+						// No longer a type postfix, any prior postfixes have been accepted at this point
+						Reject(Tk);
+						break;
+					}
+					
 					// May close immediately for automatic sizing
 					if (!Tk.Is(ETokenType::SquareClose))
 					{
@@ -755,10 +765,14 @@ namespace UE::ShaderMinifier::SDCE
 					
 					check(Tk.Is(ETokenType::SquareClose));
 					Tk.Next();
+					
+					Accept(TkOuter, Tk);
+					Tk = Branch(TkOuter);
 					continue;
 				}
-
+				
 				// Not a postfix
+				Reject(Tk);
 				break;
 			}
 		}

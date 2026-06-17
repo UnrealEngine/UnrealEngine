@@ -167,7 +167,7 @@ TSharedPtr<SWidget> FVariantManagerColorPropertyNode::GetPropertyValueWidget()
 {
 	if (PropertyValues.Num() < 1)
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("PropertyNode has no UPropertyValues!"));
+		UE_LOGF(LogVariantManager, Error, "PropertyNode has no UPropertyValues!");
 		return SNullWidget::NullWidget;
 	}
 

@@ -21,6 +21,8 @@ void FMVVMEditorCommands::RegisterCommands()
 #else
 	UI_COMMAND(ToggleMVVMDrawer, "Toggle MVVM Drawer", "Toggle MVVM Drawer", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::B));
 #endif
+
+	UI_COMMAND(PopoutEditor, "Popout Editor", "Popout a standalone Property Editor for this object.", EUserInterfaceActionType::Button, FInputChord());
 }
 
 const FMVVMEditorCommands& FMVVMEditorCommands::Get()

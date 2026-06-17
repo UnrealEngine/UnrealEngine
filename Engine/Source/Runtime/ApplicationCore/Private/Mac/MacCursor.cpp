@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mac/MacCursor.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "Mac/MacWindow.h"
 #include "Mac/MacApplication.h"
 #include "Math/IntRect.h"

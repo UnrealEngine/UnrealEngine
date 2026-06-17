@@ -62,7 +62,7 @@ public:
 	UE_API UPCGMeshSamplerSettings();
 
 	//~Begin UObject interface
-	UE_API virtual void PostLoad() override;
+	virtual void PostLoad() override;
 	//~End UObject interface
 
 	//~Begin UPCGSettings interface
@@ -84,16 +84,16 @@ protected:
 
 public:
 	/** 
-	* Can provide a list of inputs to sample the meshes from. It can be a list of StaticMeshes, a list of Actors that have a Scene Component (like a Static Mesh Component), or a list of Scene Components directly.
+	* Can provide a list of inputs to sample the meshes from. It can be a list of StaticMeshes/SkeletalMeshes, a list of Actors that have a Scene Component (like a Static Mesh Component), or a list of Scene Components directly.
 	* Geometry Script needs to be able to extract a dynamic mesh from this scene component (so won't work for ISMCs for example) and for now will work only with a single scene component.
-	* Each entry (either in the same data or seperate data) will produce a unique output data.
+	* Each entry (either in the same data or separate data) will produce a unique output data.
 	*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings")
 	bool bExtractMeshFromInput = false;
 
-	/** Soft Object Path to the mesh to sample from. Will be loaded. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (PCG_Overridable, EditCondition = "!bExtractMeshFromInput", EditConditionHides, ShowAfter = "bExtractMeshFromInput"))
-	TSoftObjectPtr<UStaticMesh> StaticMesh;
+	/** Soft Object Path to the mesh to sample from. Supports Static Meshes and Skeletal Meshes. Will be loaded. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, PCG_OverrideAliases="StaticMesh", AllowedClasses="/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh", EditCondition = "!bExtractMeshFromInput", EditConditionHides, ShowAfter = "bExtractMeshFromInput"))
+	TSoftObjectPtr<UObject> Mesh;
 
 	/** Selector to read data from. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (PCG_Overridable, EditCondition = "bExtractMeshFromInput", EditConditionHides, ShowAfter = "bExtractMeshFromInput"))
@@ -108,6 +108,13 @@ public:
 	
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Color & Density", meta = (PCG_Overridable, EditCondition="bUseColorChannelAsDensity"))
 	EPCGColorChannel ColorChannelAsDensity = EPCGColorChannel::Red;
+	
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Color & Density", meta = (InlineEditConditionToggle, PCG_Overridable))
+	bool bHasDefaultColorOverride = true;
+
+	/** When the mesh doesn't have any vertex color, will use this color instead. Otherwise, it will use (0,0,0,0) for "per point" and white for the rest. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Color & Density", meta = (PCG_Overridable, EditCondition=bHasDefaultColorOverride))
+	FLinearColor DefaultColorOverride = FLinearColor::White;
 
 	/** Enable voxelisation as a preparation pass. Can be more expensive given the VoxelSize. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Voxelize Options", meta = (PCG_Overridable))
@@ -121,7 +128,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Voxelize Options", meta = (PCG_Overridable, EditCondition = "bVoxelize"))
 	bool bRemoveHiddenTriangles = true;
 
-	/** LOD type to use when creating DynamicMesh from specified StaticMesh. */
+	/** LOD type to use when creating DynamicMesh from specified StaticMesh/SkeletalMesh. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|LODSettings", meta = (PCG_Overridable))
 	EGeometryScriptLODType RequestedLODType = EGeometryScriptLODType::RenderData;
 
@@ -161,7 +168,7 @@ public:
 
 	/** Each PCG point represents a discretized, volumetric region of world space. The points' Steepness value [0.0 to
 	 * 1.0] establishes how "hard" or "soft" that volume will be represented. From 0, it will ramp up linearly
-	 * increasing its influence over the density from the point's center to up to two times the bounds. At 1, it will
+	 * increasing its influence over the density from the point's center up to two times the bounds. At 1, it will
 	 * represent a binary box function with the size of the point's bounds.
 	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Points", meta=(ClampMin="0", ClampMax="1", PCG_Overridable))
@@ -169,16 +176,9 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug")
 	bool bSynchronousLoad = false;
-	
-protected:
-#if WITH_EDITORONLY_DATA
-	// Deprecated in UE 5.3 in favor of StaticMesh
-	UPROPERTY()
-	FSoftObjectPath StaticMeshPath_DEPRECATED;
 
-	UPROPERTY()
-	bool bUseRedAsDensity_DEPRECATED = false;
-#endif
+	UE_DEPRECATED(5.8, "Use Mesh property")
+	TSoftObjectPtr<UStaticMesh> StaticMesh;
 };
 
 /**
@@ -195,7 +195,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	using SetPointDensityFunc = void(*)(const FLinearColor&, FPCGPoint&);
 
 	void SetAttributeValues(int32 UVChannel, int32 TriangleId, const FVector& BarycentricCoord, int64& MetadataEntry, int32 DataIndex);
-	void SetPointColorAndDensity(SetPointDensityFunc SetPointDensityFuncPtr, int32 TriangleId, const FVector& BarycentricCoord, FPCGPoint& OutPoint, int32 DataIndex);
+	void SetPointColorAndDensity(SetPointDensityFunc SetPointDensityFuncPtr, int32 TriangleId, const FVector& BarycentricCoord, FPCGPoint& OutPoint, int32 DataIndex, TOptional<FLinearColor> DefaultColor);
 
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
@@ -249,6 +249,7 @@ protected:
 	virtual FPCGContext* CreateContext() override;
 	virtual bool PrepareDataInternal(FPCGContext* InContext) const override;
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };
 
 #undef UE_API

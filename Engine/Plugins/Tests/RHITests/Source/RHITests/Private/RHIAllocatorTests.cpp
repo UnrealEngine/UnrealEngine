@@ -38,11 +38,11 @@ bool FRHIAllocatorTests::Test_LockBuffer16ByteAlignment(FRHICommandListImmediate
 
 		if (!bResult)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"Test_LockBuffer16ByteAlignment\" (%s)"), UsageFlagNames[TestIdx]);
+			UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Test_LockBuffer16ByteAlignment\" (%ls)", UsageFlagNames[TestIdx]);
 		}
 		else
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"Test_LockBuffer16ByteAlignment\" (%s)"), UsageFlagNames[TestIdx]);
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"Test_LockBuffer16ByteAlignment\" (%ls)", UsageFlagNames[TestIdx]);
 		}
 
 		RHICmdList.UnlockBuffer(TestBuffer);

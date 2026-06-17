@@ -264,25 +264,30 @@ namespace CSVTools
 			GraphGenerator generator = new GraphGenerator(csvs);
 
 			bool writeErrorsToSVG = GetIntArg("writeErrorsToSVG", 1) == 1;
-			try
+			if (Debugger.IsAttached && !GetBoolArg("catchExceptions"))
 			{
 				generator.MakeGraph(graphParams, svgFilename, writeErrorsToSVG);
-
-				if ( GetBoolArg("view") )
-				{
-					ViewGraph(System.IO.Path.GetFullPath(svgFilename));
-				}
-
 			}
-			catch (System.Exception e)
+			else
 			{
-				// Write the error to the SVG
-				string errorString = e.ToString();
-				Console.Out.WriteLine("Error: " + e.ToString());
+				try
+				{
+					generator.MakeGraph(graphParams, svgFilename, writeErrorsToSVG);
+				}
+				catch (System.Exception e)
+				{
+					// Write the error to the SVG
+					string errorString = e.ToString();
+					Console.Out.WriteLine("Error: " + e.ToString());
+				}
+			}
+			if (GetBoolArg("view"))
+			{
+				ViewGraph(System.IO.Path.GetFullPath(svgFilename));
 			}
 		}
 
-        static string[] MakeArgsArray(string argsStr)
+		static string[] MakeArgsArray(string argsStr)
         {
             List<string> argsOut = new List<string>();
             string currentArg = "";

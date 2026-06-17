@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 /**
  * TFunction<FuncType>
  *
@@ -55,3 +57,5 @@ template <typename T> struct TIsTFunctionRef<TFunctionRef<T>> { enum { Value = t
 template <typename T> struct TIsTFunctionRef<const          T> { enum { Value = TIsTFunctionRef<T>::Value }; };
 template <typename T> struct TIsTFunctionRef<      volatile T> { enum { Value = TIsTFunctionRef<T>::Value }; };
 template <typename T> struct TIsTFunctionRef<const volatile T> { enum { Value = TIsTFunctionRef<T>::Value }; };
+
+// IWYU pragma: end_exports

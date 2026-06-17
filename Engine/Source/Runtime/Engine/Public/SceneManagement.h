@@ -34,6 +34,7 @@
 
 #if RHI_RAYTRACING
 #include "RayTracingInstance.h"
+#include "RayTracingGeometryManagerTypes.h"
 #endif // RHI_RAYTRACING
 
 class FCanvas;
@@ -69,12 +70,6 @@ class FLandscapeRayTracingStateList;
 struct FPrimitiveUniformShaderParametersBuilder;
 struct FSceneViewStateSystemMemoryMirror;
 
-namespace RayTracing
-{
-	using FGeometryGroupHandle = int32;
-	using GeometryGroupHandle UE_DEPRECATED(5.6, "Use FGeometryGroupHandle instead.") = FGeometryGroupHandle;
-}
-
 namespace UE { namespace Color { class FColorSpace; } }
 
 DECLARE_LOG_CATEGORY_EXTERN(LogBufferVisualization, Log, All);
@@ -103,18 +98,10 @@ struct FTemporalLODState
 	{
 
 	}
-	/** 
-	 * Returns the blend factor between the last two LOD samples
-	 */
-	float GetTemporalLODTransition(float LastRenderTime) const
-	{
-		if (TemporalLODLag == 0.0)
-		{
-			return 0.0f; // no fade
-		}
-		return FMath::Clamp((LastRenderTime - TemporalLODLag - TemporalLODTime[0]) / (TemporalLODTime[1] - TemporalLODTime[0]), 0.0f, 1.0f);
-	}
 
+	/* Returns the blend factor between the last two LOD samples */
+	ENGINE_API float GetTemporalLODTransition(float LastRenderTime) const;
+	
 	ENGINE_API void UpdateTemporalLODTransition(const FSceneView& View, float LastRenderTime);
 };
 
@@ -274,7 +261,7 @@ public:
 
 protected:
 	// Don't allow direct deletion of the view state, Destroy should be called instead.
-	virtual ~FSceneViewStateInterface() {}
+	virtual ~FSceneViewStateInterface() = default;
 
 	uint8 bValidEyeAdaptationBuffer : 1;
 
@@ -819,7 +806,7 @@ ENGINE_API extern TGlobalResource< FDefaultLightmapResourceClusterUniformBuffer 
 class FLightCacheInterface
 {
 public:
-	virtual ~FLightCacheInterface() {}
+	virtual ~FLightCacheInterface() = default;
 
 	// @param LightSceneProxy must not be 0
 	virtual FLightInteraction GetInteraction(const class FLightSceneProxy* LightSceneProxy) const = 0;
@@ -1074,6 +1061,7 @@ ENGINE_API bool DoesProjectSupportDistanceFields();
 ENGINE_API bool ShouldAllPrimitivesHaveDistanceField(EShaderPlatform ShaderPlatform);
 
 ENGINE_API bool ShouldCompileDistanceFieldShaders(EShaderPlatform ShaderPlatform);
+ENGINE_API bool ShouldCompileDistanceFieldAOShaders(EShaderPlatform ShaderPlatform);
 
 /**
  * Centralized decision function to avoid diverging logic.
@@ -1292,7 +1280,7 @@ public:
 class FStaticPrimitiveDrawInterface
 {
 public:
-	virtual ~FStaticPrimitiveDrawInterface() { }
+	virtual ~FStaticPrimitiveDrawInterface() = default;
 
 	virtual void SetHitProxy(HHitProxy* HitProxy) = 0;
 
@@ -1452,7 +1440,13 @@ class FOneFrameResource
 {
 public:
 
-	virtual ~FOneFrameResource() {}
+	virtual ~FOneFrameResource() = default;
+};
+
+/** One-frame resource that owns a TArray<FMeshBatch> for use as shared backing storage for mesh batch views. */
+struct FOneFrameMeshBatchArray : public FOneFrameResource
+{
+	TArray<FMeshBatch> MeshBatches;
 };
 
 /** 
@@ -1487,7 +1481,21 @@ public:
 
 struct FRayTracingDynamicGeometryUpdateParams
 {
+	UE_DEPRECATED(5.8, "Use MeshBatchesView instead. Allocate mesh batches from FRayTracingInstanceCollector::AllocateMeshBatchArray() for shared ownership.")
 	TArray<FMeshBatch> MeshBatches;
+
+	/** Non-owning view of mesh batches. Preferred over MeshBatches TArray to avoid redundant copies.
+	 *  When set, GetMeshBatches() returns this view instead of the deprecated MeshBatches array. */
+	TConstArrayView<FMeshBatch> MeshBatchesView;
+
+	/** Returns the mesh batches, preferring the view if set, falling back to the deprecated owned array. */
+	TConstArrayView<FMeshBatch> GetMeshBatches() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (MeshBatchesView.Num() > 0) return MeshBatchesView;
+		return TConstArrayView<FMeshBatch>(MeshBatches);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	bool bUsingIndirectDraw = false;
 	// When bUsingIndirectDraw == false, NumVertices == the actual number of vertices to process
@@ -1506,6 +1514,15 @@ struct FRayTracingDynamicGeometryUpdateParams
 
 	bool bAlphaMasked = false;
 	FBufferRHIRef IndexBuffer = nullptr;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FRayTracingDynamicGeometryUpdateParams() = default;
+	FRayTracingDynamicGeometryUpdateParams(const FRayTracingDynamicGeometryUpdateParams&) = default;
+	FRayTracingDynamicGeometryUpdateParams& operator=(const FRayTracingDynamicGeometryUpdateParams&) = default;
+	FRayTracingDynamicGeometryUpdateParams(FRayTracingDynamicGeometryUpdateParams&&) = default;
+	FRayTracingDynamicGeometryUpdateParams& operator=(FRayTracingDynamicGeometryUpdateParams&&) = default;
+	~FRayTracingDynamicGeometryUpdateParams() = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 namespace RayTracing
@@ -1535,8 +1552,8 @@ public:
 
 	ENGINE_API void AddRayTracingInstance(int32 ViewIndex, FRayTracingInstance Instance);
 
+	ENGINE_API void AddReferencedGeometry(RayTracing::FGeometryHandle Geometry);
 	ENGINE_API void AddReferencedGeometryGroup(RayTracing::FGeometryGroupHandle GeometryGroup);
-
 	ENGINE_API void AddReferencedGeometryGroupForDynamicUpdate(RayTracing::FGeometryGroupHandle GeometryGroup);
 
 	UE_DEPRECATED(5.7, "Please specify ViewIndex.")
@@ -1555,12 +1572,20 @@ public:
 		RDGPooledBuffers[ViewIndex].Add(PooledBuffer);
 	}
 
+	/** Allocate a frame-lifetime mesh batch array. Both FRayTracingInstance::MaterialsView and
+	 *  FRayTracingDynamicGeometryUpdateParams::MeshBatchesView can reference the returned array
+	 *  to avoid redundant copies and ensure both paths see the same mesh batch data. */
+	TArray<FMeshBatch>& AllocateMeshBatchArray()
+	{
+		return AllocateOneFrameResource<FOneFrameMeshBatchArray>().MeshBatches;
+	}
+
 private:
 
 	ENGINE_API FRayTracingInstanceCollector(
 		ERHIFeatureLevel::Type InFeatureLevel,
 		FSceneRenderingBulkObjectAllocator& InBulkAllocator,
-		bool bInTrackReferencedGeometryGroups);
+		bool bInTrackReferencedGeometry);
 
 	ENGINE_API void AddViewMeshArrays(
 		const FSceneView* InView,
@@ -1582,13 +1607,15 @@ private:
 	};
 
 	TArray<const FSceneView*> Views;
-	TArray<FRayTracingInstanceAndViewIndex, SceneRenderingAllocator> RayTracingInstances;
 	TArray<TSet<FRDGPooledBuffer*>, TInlineAllocator<2, SceneRenderingAllocator> > RDGPooledBuffers;
-	TArray<FRayTracingDynamicGeometryUpdateRequest, SceneRenderingAllocator> RayTracingGeometriesToUpdate;
+	TChunkedArray<FRayTracingInstanceAndViewIndex, 16384, SceneRenderingAllocator> RayTracingInstances;
+	TChunkedArray<FRayTracingDynamicGeometryUpdateRequest, 16384, SceneRenderingAllocator> RayTracingGeometriesToUpdate;
+
+	TSet<RayTracing::FGeometryHandle> ReferencedGeometries;
 	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
 	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroupsForDynamicUpdate;
 
-	const bool bTrackReferencedGeometryGroups;
+	const bool bTrackReferencedGeometry;
 
 	uint32 VisibilityMap;
 
@@ -1961,13 +1988,3 @@ extern ENGINE_API FSharedSamplerState* Clamp_WorldGroupSettings;
 
 /** Initializes the shared sampler states. */
 extern ENGINE_API void InitializeSharedSamplerStates();
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "MeshPaintVisualize.h"
-#include "Rendering/SkyAtmosphereCommonData.h"
-#include "SceneProxies/SkyAtmosphereSceneProxy.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
-#include "SceneProxies/WindSourceSceneProxy.h"
-#include "SceneProxies/DeferredDecalProxy.h"
-#include "SceneProxies/ReflectionCaptureProxy.h"
-#endif

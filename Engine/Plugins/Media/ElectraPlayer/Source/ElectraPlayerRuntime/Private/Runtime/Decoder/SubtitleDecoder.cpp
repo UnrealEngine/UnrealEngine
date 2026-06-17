@@ -4,6 +4,8 @@
 #include "Features/IModularFeatures.h"
 #include "IElectraSubtitleDecoder.h"
 #include "IElectraSubtitleModule.h"
+#include "IElectraSubtitleSample.h"
+
 
 namespace Electra
 {
@@ -127,23 +129,21 @@ public:
 	FSubtitleDecoder(TSharedPtr<IElectraSubtitleDecoder, ESPMode::ThreadSafe> InPluginDecoder);
 	virtual ~FSubtitleDecoder();
 
-	virtual void SetPlayerSessionServices(IPlayerSessionServices* SessionServices) override;
+	void SetPlayerSessionServices(IPlayerSessionServices* SessionServices) override;
+	void SetMediaSamples(TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> InMediaSamples) override;
 
-	virtual void Open(const FParamDict& Options) override;
-	virtual void Close() override;
-	virtual void Start() override;
-	virtual void Stop() override;
-	virtual void UpdatePlaybackPosition(FTimeValue InAbsolutePosition, FTimeValue InLocalPosition) override;
+	void Open(const FParamDict& Options) override;
+	void Close() override;
+	void Start() override;
+	void Stop() override;
+	void UpdatePlaybackPosition(FTimeValue InAbsolutePosition, FTimeValue InLocalPosition) override;
 
-	virtual FTimeValue GetStreamedDeliveryTimeOffset() override;
+	FTimeValue GetStreamedDeliveryTimeOffset() override;
 
-	virtual FDecodedSubtitleReceivedDelegate& GetDecodedSubtitleReceiveDelegate() override;
-	virtual FDecodedSubtitleFlushDelegate& GetDecodedSubtitleFlushDelegate() override;
-
-	virtual void AUdataPushAU(FAccessUnit* AccessUnit) override;
-	virtual void AUdataPushEOD() override;
-	virtual void AUdataClearEOD() override;
-	virtual void AUdataFlushEverything() override;
+	void AUdataPushAU(FAccessUnit* AccessUnit) override;
+	void AUdataPushEOD() override;
+	void AUdataClearEOD() override;
+	void AUdataFlushEverything() override;
 
 	void SetIsSideloaded(bool bInIsSideloaded)
 	{
@@ -167,14 +167,15 @@ public:
 
 private:
 	void OnDecodedSubtitleReceived(ISubtitleDecoderOutputPtr DecodedSubtitle);
+	void FlushSamples();
+
+	TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> CurrentMediaSamples;
 
 	TSharedPtr<IElectraSubtitleDecoder, ESPMode::ThreadSafe> PluginDecoder;
 	FParamDict PluginDecoderOptions;
 	IPlayerSessionServices* PlayerSessionServices = nullptr;
 	FTimeValue DeliveryOffset;
 	FDelegateHandle ReceiveDelegateHandle;
-	FDecodedSubtitleReceivedDelegate SubtitleReceiverDelegate;
-	FDecodedSubtitleFlushDelegate SubtitleFlushDelegate;
 	bool bIsStarted = false;
 
 	struct FCurrentConfig
@@ -256,6 +257,11 @@ void FSubtitleDecoder::SetPlayerSessionServices(IPlayerSessionServices* InSessio
 	PlayerSessionServices = InSessionServices;
 }
 
+void FSubtitleDecoder::SetMediaSamples(TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> InMediaSamples)
+{
+	CurrentMediaSamples = MoveTemp(InMediaSamples);
+}
+
 void FSubtitleDecoder::Open(const FParamDict& Options)
 {
 	check(PlayerSessionServices);
@@ -293,6 +299,7 @@ void FSubtitleDecoder::Close()
 		PluginDecoder->GetParsedSubtitleReceiveDelegate().Remove(ReceiveDelegateHandle);
 		ReceiveDelegateHandle.Reset();
 	}
+	CurrentMediaSamples.Reset();
 	PluginDecoder.Reset();
 	CurrentConfig.Reset();
 }
@@ -329,25 +336,22 @@ FTimeValue FSubtitleDecoder::GetStreamedDeliveryTimeOffset()
 	return DeliveryOffset;
 }
 
-ISubtitleDecoder::FDecodedSubtitleReceivedDelegate& FSubtitleDecoder::GetDecodedSubtitleReceiveDelegate()
-{
-	return SubtitleReceiverDelegate;
-}
-
-ISubtitleDecoder::FDecodedSubtitleFlushDelegate& FSubtitleDecoder::GetDecodedSubtitleFlushDelegate()
-{
-	return SubtitleFlushDelegate;
-}
-
 void FSubtitleDecoder::OnDecodedSubtitleReceived(ISubtitleDecoderOutputPtr DecodedSubtitle)
 {
 	if (DecodedSubtitle.IsValid())
 	{
-	/*
-		FDecoderTimeStamp ts = DecodedSubtitle->GetTime();
-		DecodedSubtitle->SetTime(ts);
-	*/
-		SubtitleReceiverDelegate.ExecuteIfBound(DecodedSubtitle);
+		auto MediaSamples = CurrentMediaSamples;
+		if (MediaSamples.IsValid())
+		{
+			FDecoderTimeStamp ts = DecodedSubtitle->GetTime();
+			FUTF8ToTCHAR cnv((const ANSICHAR*)DecodedSubtitle->GetData().GetData(), DecodedSubtitle->GetData().Num());
+
+			TSharedRef<FElectraSubtitleSample, ESPMode::ThreadSafe> SubtitleSample = MakeShared<FElectraSubtitleSample, ESPMode::ThreadSafe>();
+			SubtitleSample->Timestamp.SetTimeAndIndexValue(ts.Time, ts.SequenceIndex); 
+			SubtitleSample->Duration = DecodedSubtitle->GetDuration();
+			SubtitleSample->Text = FString::ConstructFromPtrSize(cnv.Get(), cnv.Length());
+			MediaSamples->AddSubtitle(SubtitleSample);
+		}
 	}
 }
 
@@ -360,7 +364,7 @@ bool FSubtitleDecoder::ResetForTrackChange(FAccessUnit* AccessUnit)
 	{
 		PluginDecoder->Flush();
 	}
-	SubtitleFlushDelegate.ExecuteIfBound();
+	FlushSamples();
 
 	// Do we need to close and create a new decoder?
 	if (AccessUnit && AccessUnit->AUCodecData.IsValid())
@@ -371,6 +375,7 @@ bool FSubtitleDecoder::ResetForTrackChange(FAccessUnit* AccessUnit)
 			CurrentConfig.RawCSD != AccessUnit->AUCodecData->RawCSD ||
 			!CurrentConfig.CodecInfo.Equals(AccessUnit->AUCodecData->ParsedInfo))
 		{
+			auto MediaSamples = CurrentMediaSamples;
 			Close();
 			if (AccessUnit && AccessUnit->AUCodecData.IsValid())
 			{
@@ -390,6 +395,7 @@ bool FSubtitleDecoder::ResetForTrackChange(FAccessUnit* AccessUnit)
 					SetSourceID(NewSourceID);
 					SetCSD(AccessUnit->AUCodecData->RawCSD);
 					SetCodecInfo(AccessUnit->AUCodecData->ParsedInfo);
+					CurrentMediaSamples = MoveTemp(MediaSamples);
 					Open(PluginDecoderOptions);
 					if (bWasStarted)
 					{
@@ -437,7 +443,19 @@ void FSubtitleDecoder::AUdataPushAU(FAccessUnit* AccessUnit)
 			{
 				Addtl.Set(SubtitleOptionKeys::PresentationTimeOffset, AccessUnit->AUCodecData->ParsedInfo.GetExtras().GetValue(StreamCodecInformationOptions::PresentationTimeOffset));
 			}
-			PluginDecoder->AddStreamedSubtitleData(TArray<uint8>((const uint8*)AccessUnit->AUData, (int32)AccessUnit->AUSize), AccessUnit->PTS, AccessUnit->Duration, Addtl);
+
+			FTimeValue PTS(AccessUnit->PTS);
+			FTimeValue Duration(AccessUnit->Duration);
+			// Check if the duration is zero. This might happen with the last sample that is usually used to send
+			// blank text to remove the subtitle from the screen. We cannot have zero duration for media samples
+			// as this leaves their time interval empty, causing issues with timestamp overlap checks.
+			if (Duration.IsZero())
+			{
+				// Set a short duration for overlap tests to work. Adjust the PTS down by that amount as well.
+				Duration.SetFromMicroseconds(10);
+				PTS -= Duration;
+			}
+			PluginDecoder->AddStreamedSubtitleData(TArray<uint8>((const uint8*)AccessUnit->AUData, (int32)AccessUnit->AUSize), PTS, Duration, Addtl);
 		}
 	}
 }
@@ -465,8 +483,20 @@ void FSubtitleDecoder::AUdataFlushEverything()
 	{
 		PluginDecoder->Flush();
 	}
-	SubtitleFlushDelegate.ExecuteIfBound();
+	FlushSamples();
 }
 
-} // namespace Electra
+void FSubtitleDecoder::FlushSamples()
+{
+	auto MediaSamples = CurrentMediaSamples;
+	if (MediaSamples.IsValid())
+	{
+		TRange<FTimespan> AllTime(FTimespan::MinValue(), FTimespan::MaxValue());
+		TSharedPtr<IMediaOverlaySample, ESPMode::ThreadSafe> FlushSample;
+		while(MediaSamples->FetchSubtitle(AllTime, FlushSample))
+		{ }
+	}
+}
 
+
+} // namespace Electra

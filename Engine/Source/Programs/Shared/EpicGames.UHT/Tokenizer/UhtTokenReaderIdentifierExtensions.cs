@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Tokenizer
@@ -278,7 +279,7 @@ namespace EpicGames.UHT.Tokenizer
 							UhtToken token = tokenReader.GetToken();
 							if (token.TokenType.IsEndType())
 							{
-								throw new UhtTokenException(tokenReader, token, new string[] { "<", ">" }, "template");
+								throw new UhtTokenException(tokenReader, token, new List<string> { "<", ">" }, "template");
 							}
 							listTail.Next = UhtTokenListCache.Borrow(token);
 							listTail = listTail.Next;

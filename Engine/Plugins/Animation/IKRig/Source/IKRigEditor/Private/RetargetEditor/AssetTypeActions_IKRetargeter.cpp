@@ -93,7 +93,7 @@ void FAssetTypeActions_IKRetargeter::CreateNewIKRetargeterFromIKRig(UObject* InS
 	UIKRigDefinition* IKRigAsset = Cast<UIKRigDefinition>(InSelectedObject);
 	if(!IKRigAsset)
 	{
-		UE_LOG(LogTemp, Error, TEXT("CreateNewIKRetargeterFromIKRig: Provided object has to be an IK Rig."));
+		UE_LOGF(LogTemp, Error, "CreateNewIKRetargeterFromIKRig: Provided object has to be an IK Rig.");
 		return;
 	}
 	

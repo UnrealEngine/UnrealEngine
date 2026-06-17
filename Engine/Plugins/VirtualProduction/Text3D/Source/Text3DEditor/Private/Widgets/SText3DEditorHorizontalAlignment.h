@@ -27,10 +27,12 @@ public:
 private:
 	TSharedRef<SButton> MakeAlignmentButton(EText3DHorizontalTextAlignment InAlignment, FName InBrushName, const FText& InTooltip);
 	FSlateColor GetButtonColorAndOpacity(EText3DHorizontalTextAlignment InAlignment) const;
-	FReply OnAlignmentButtonClicked(EText3DHorizontalTextAlignment InAlignment);
+	TEXT3DEDITOR_API FReply OnAlignmentButtonClicked(EText3DHorizontalTextAlignment InAlignment);
 	EText3DHorizontalTextAlignment GetPropertyAlignment() const;
 	void OnPropertyChanged();
 
 	TSharedPtr<IPropertyHandle> PropertyHandle;
 	FOnHorizontalAlignmentChanged AlignmentChangedDelegate;
+
+	friend class UText3DEditorAccessHelper;
 };

@@ -93,7 +93,14 @@ void FQuixelDragDropWorkflow::Execute()
 
 	DragOperation = MakeUnique<FDragImportOperation>(PlaceHolderAsset, DragAssetType);
 
-	auto OnDragInfoSuccess = [this](const FString& InDownloadUrl, const FFabAssetMetadata& AssetMetadata)
+	TWeakObjectPtr<UFabBrowserApi> WeakApi = FFabBrowser::GetBrowserApi();
+	UFabBrowserApi* FabBrowserApi = WeakApi.Get();
+	if (!FabBrowserApi)
+	{
+		return;
+	}
+
+	auto OnDragInfoSuccess = [this, WeakApi](const FString& InDownloadUrl, const FFabAssetMetadata& AssetMetadata)
 	{
 		if (AssetId == AssetMetadata.AssetId)
 		{
@@ -108,13 +115,16 @@ void FQuixelDragDropWorkflow::Execute()
 			}
 			if (SignedUrlHandle.IsValid())
 			{
-				FFabBrowser::GetBrowserApi()->RemoveSignedUrlHandle(SignedUrlHandle);
+				if (UFabBrowserApi* Api = WeakApi.Get())
+				{
+					Api->RemoveSignedUrlHandle(SignedUrlHandle);
+				}
 				SignedUrlHandle.Reset();
 			}
 		}
 	};
 
-	SignedUrlHandle = FFabBrowser::GetBrowserApi()->AddSignedUrlCallback(OnDragInfoSuccess);
+	SignedUrlHandle = FabBrowserApi->AddSignedUrlCallback(OnDragInfoSuccess);
 }
 
 void FQuixelDragDropWorkflow::OnContentDownloadProgress(const FFabDownloadRequest* Request, const FFabDownloadStats& DownloadStats)
@@ -125,9 +135,12 @@ void FQuixelDragDropWorkflow::OnContentDownloadProgress(const FFabDownloadReques
 	{
 		return;
 	}
-	if (DragOperation && DragOperation->GetSpawnedActor())
+	if (DragOperation)
 	{
-		if (UMeshComponent* const MeshComponent = DragOperation->GetSpawnedActor()->GetComponentByClass<UMeshComponent>())
+		const TWeakObjectPtr<AActor>& SpawnedActor = DragOperation->GetSpawnedActor();
+		if (!SpawnedActor.IsValid()) return;
+
+		if (UMeshComponent* const MeshComponent = SpawnedActor->GetComponentByClass<UMeshComponent>())
 		{
 			if (MeshComponent->GetNumOverrideMaterials() == 0)
 			{

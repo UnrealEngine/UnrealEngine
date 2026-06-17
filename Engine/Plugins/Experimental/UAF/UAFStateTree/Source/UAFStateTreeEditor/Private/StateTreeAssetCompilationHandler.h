@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -34,8 +34,6 @@ private:
 	void HandleStatesMoved(const TSet<UStateTreeState*>& /*AffectedParents*/, const TSet<UStateTreeState*>& /*MovedStates*/);
 
 	TWeakObjectPtr<UStateTree> CachedStateTree;
-	uint32 EditorDataHash = 0;
-	bool bLastCompileSucceeded = true;
 };
 
 }

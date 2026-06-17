@@ -48,5 +48,8 @@ public:
 	static SLATECORE_API FString GetWidgetDebugInfo(const SWidget* InWidget);
 	static SLATECORE_API FString GetWidgetDebugInfo(const SWidget& InWidget);
 
+	static SLATECORE_API UObject* GetWidgetSourceObject(const SWidget* InWidget);
+	static SLATECORE_API UObject* GetWidgetSourceObject(const SWidget& InWidget);
+
 	static SLATECORE_API TSharedPtr<FReflectionMetaData> GetWidgetOrParentMetaData(const SWidget* InWidget);
 };

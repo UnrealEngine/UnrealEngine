@@ -5,6 +5,10 @@
 #include "TSRKernels.ush"
 #include "/Engine/Public/LaneVectorization.ush"
 
+/** Additional functions for LaneVectorization used in TSR */
+TVECTOR_FUNCTION_1PARAMS(ScalarType, SafeRcp)
+
+//-------------------------------------------------------
 
 #ifndef WAVE_COUNT_X
 	#error WAVE_COUNT_X is undefined.

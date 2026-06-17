@@ -31,7 +31,7 @@ struct FMeshApproximationSettings;
 class IGeometryProcessing_ApproximateActors : public IModularFeature
 {
 public:
-	virtual ~IGeometryProcessing_ApproximateActors() {}
+	virtual ~IGeometryProcessing_ApproximateActors() = default;
 
 	enum class EMeshDataSourceLODPolicy
 	{

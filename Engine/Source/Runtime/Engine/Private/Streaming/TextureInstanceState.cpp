@@ -18,15 +18,15 @@ FRenderAssetInstanceState::FRenderAssetInstanceState(bool bForDynamicInstances)
 {
 }
 
-int32 FRenderAssetInstanceState::AddBounds(const UPrimitiveComponent* Component)
+int32 FRenderAssetInstanceState::AddBounds(const IPrimitiveComponent* Component)
 {
 	checkf(bIsDynamicInstanceState, TEXT("This version of AddBounds should only be called by the dynamic instance manager."));
-	FBoxSphereBounds Bounds = Component->Bounds;
-	Bounds.SphereRadius = Component->GetStreamingScale();
-	return AddBounds(Bounds, PackedRelativeBox_Identity, Component, Component->GetLastRenderTimeOnScreen(), Component->Bounds.Origin, 0, 0, FLT_MAX);
+	FBoxSphereBounds BoundsCopy = Component->GetBounds();
+	BoundsCopy.SphereRadius = Component->GetStreamingScale();
+	return AddBounds(BoundsCopy, PackedRelativeBox_Identity, Component, Component->GetLastRenderTimeOnScreen(), BoundsCopy.Origin, 0, 0, FLT_MAX);
 }
 
-int32 FRenderAssetInstanceState::AddBounds(const FBoxSphereBounds& Bounds, uint32 PackedRelativeBox, const UPrimitiveComponent* InComponent, float LastRenderTime, const FVector4& RangeOrigin, float MinDistanceSq, float MinRangeSq, float MaxRangeSq)
+int32 FRenderAssetInstanceState::AddBounds(const FBoxSphereBounds& Bounds, uint32 PackedRelativeBox, const IPrimitiveComponent* InComponent, float LastRenderTime, const FVector4& RangeOrigin, float MinDistanceSq, float MinRangeSq, float MaxRangeSq)
 {
 	check(InComponent);
 
@@ -98,7 +98,7 @@ void FRenderAssetInstanceState::RemoveBounds(int32 BoundsIndex)
 	}
 }
 
-void FRenderAssetInstanceState::AddElement(const UPrimitiveComponent* InComponent, const UStreamableRenderAsset* InAsset, int InBoundsIndex, float InTexelFactor, bool InForceLoad, int32*& ComponentLink)
+void FRenderAssetInstanceState::AddElement(const IPrimitiveComponent* InComponent, const UStreamableRenderAsset* InAsset, int InBoundsIndex, float InTexelFactor, bool InForceLoad, int32*& ComponentLink)
 {
 	check(InComponent && InAsset);
 
@@ -251,11 +251,11 @@ FORCEINLINE bool operator<(const FBoxSphereBounds& Lhs, const FBoxSphereBounds& 
 	return FMemory::Memcmp(&Lhs, &Rhs, sizeof(FBoxSphereBounds)) < 0;
 }
 
-void FRenderAssetInstanceState::AddRenderAssetElements(const UPrimitiveComponent* Component, const TArray<FPreAddRenderAssetElement>& RenderAssetElements, int32 BoundsIndex, int32*& ComponentLink)
+void FRenderAssetInstanceState::AddRenderAssetElements(const IPrimitiveComponent* Component, const TArray<FPreAddRenderAssetElement>& RenderAssetElements, int32 BoundsIndex, int32*& ComponentLink)
 {
 	for (const FPreAddRenderAssetElement& Element : RenderAssetElements)
 	{
-		AddElement(Component, Element.RenderAsset, BoundsIndex, Element.MergedTexelFactor, Component->bForceMipStreaming, ComponentLink);
+		AddElement(Component, Element.RenderAsset, BoundsIndex, Element.MergedTexelFactor, Component->IsMipStreamingForced(), ComponentLink);
 	}
 }
 
@@ -318,11 +318,11 @@ static void PreAddRenderAssetElements(const TArrayView<FStreamingRenderAssetPrim
 }
 }
 
-void FRenderAssetInstanceState::AddRenderAssetElements(const UPrimitiveComponent* Component, const TArrayView<FStreamingRenderAssetPrimitiveInfo>& RenderAssetInstanceInfos, int32 BoundsIndex, int32*& ComponentLink)
+void FRenderAssetInstanceState::AddRenderAssetElements(const IPrimitiveComponent* Component, const TArrayView<FStreamingRenderAssetPrimitiveInfo>& RenderAssetInstanceInfos, int32 BoundsIndex, int32*& ComponentLink)
 {
 	UE::Private::ForEachRenderAssetTexelFactorGroup(RenderAssetInstanceInfos, [this, Component, BoundsIndex, &ComponentLink](const UStreamableRenderAsset* RenderAsset, float TexelFactor)
 	{
-		AddElement(Component, RenderAsset, BoundsIndex, TexelFactor, Component->bForceMipStreaming, ComponentLink);
+		AddElement(Component, RenderAsset, BoundsIndex, TexelFactor, Component->IsMipStreamingForced(), ComponentLink);
 	});
 }
 
@@ -378,18 +378,18 @@ EAddComponentResult FRenderAssetInstanceState::AddComponentInternal(const FPreAd
 	return Payload.Result;
 }
 
-void FRenderAssetInstanceState::PreAddComponent(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity, FPreAddComponentPayload& OutPreAddPayload)
+void FRenderAssetInstanceState::PreAddComponent(const IPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity, FPreAddComponentPayload& OutPreAddPayload)
 {
 	OutPreAddPayload.Result = AddComponentInternal(Component, LevelContext, MaxAllowedUIDensity, nullptr, &OutPreAddPayload);
 	check(OutPreAddPayload.Component == Component);
 }
 
-EAddComponentResult FRenderAssetInstanceState::AddComponent(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity)
+EAddComponentResult FRenderAssetInstanceState::AddComponent(const IPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity)
 {
 	return AddComponentInternal(Component, LevelContext, MaxAllowedUIDensity, this, nullptr);
 }
 
-EAddComponentResult FRenderAssetInstanceState::AddComponentInternal(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity, FRenderAssetInstanceState* State, FPreAddComponentPayload* OutPreAddPayload)
+EAddComponentResult FRenderAssetInstanceState::AddComponentInternal(const IPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity, FRenderAssetInstanceState* State, FPreAddComponentPayload* OutPreAddPayload)
 {
 	check(State || OutPreAddPayload);
 	checkf(!State || !State->bIsDynamicInstanceState, TEXT("Error: trying to add component to dynamic instance manager as static"));
@@ -400,8 +400,7 @@ EAddComponentResult FRenderAssetInstanceState::AddComponentInternal(const UPrimi
 	}
 
 	check(Component);
-	TArray<FStreamingRenderAssetPrimitiveInfo> RenderAssetInstanceInfos;
-	Component->GetStreamingRenderAssetInfoWithNULLRemoval(LevelContext, RenderAssetInstanceInfos);
+	TArray<FStreamingRenderAssetPrimitiveInfo> RenderAssetInstanceInfos = LevelContext.GetStreamingRenderAssetInfoWithNULLRemoval(Component);
 
 	const float ComponentScale = Component->GetStreamingScale();
 	if (ComponentScale != 1.f)
@@ -533,14 +532,14 @@ EAddComponentResult FRenderAssetInstanceState::AddComponentInternal(const UPrimi
 			GetDistanceAndRange(Component, Info.Bounds, MinDistanceSq, MinRangeSq, MaxRangeSq);
 			if (State)
 			{
-				const int32 BoundsIndex = State->AddBounds(Info.Bounds, PackedRelativeBox_Identity, Component, Component->GetLastRenderTimeOnScreen(), Component->Bounds.Origin, MinDistanceSq, MinRangeSq, MaxRangeSq);
+				const int32 BoundsIndex = State->AddBounds(Info.Bounds, PackedRelativeBox_Identity, Component, Component->GetLastRenderTimeOnScreen(), Component->GetBounds().Origin, MinDistanceSq, MinRangeSq, MaxRangeSq);
 				State->AddRenderAssetElements(Component, TArrayView<FStreamingRenderAssetPrimitiveInfo>(RenderAssetInstanceInfos.GetData() + InfoIndex, NumOfBoundReferences), BoundsIndex, ComponentLink);
 			}
 			else
 			{
 				check(OutPreAddPayload);
-				FPreAddBounds& OutBounds = OutPreAddPayload->Bounds.Emplace_GetRef(Info.Bounds, PackedRelativeBox_Identity, false, Component->Bounds.Origin, MinDistanceSq, MinRangeSq, MaxRangeSq);
-				UE::Private::PreAddRenderAssetElements(RenderAssetInstanceInfos, OutBounds.RenderAssets);
+				FPreAddBounds& OutBounds = OutPreAddPayload->Bounds.Emplace_GetRef(Info.Bounds, PackedRelativeBox_Identity, false, Component->GetBounds().Origin, MinDistanceSq, MinRangeSq, MaxRangeSq);
+				UE::Private::PreAddRenderAssetElements(TArrayView<FStreamingRenderAssetPrimitiveInfo>(RenderAssetInstanceInfos.GetData() + InfoIndex, NumOfBoundReferences), OutBounds.RenderAssets);
 			}
 
 			InfoIndex += NumOfBoundReferences;
@@ -549,7 +548,7 @@ EAddComponentResult FRenderAssetInstanceState::AddComponentInternal(const UPrimi
 	return EAddComponentResult::Success;
 }
 
-void FRenderAssetInstanceState::PreAddComponentIgnoreBounds(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, FPreAddComponentIgnoreBoundsPayload& OutPayload)
+void FRenderAssetInstanceState::PreAddComponentIgnoreBounds(const IPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, FPreAddComponentIgnoreBoundsPayload& OutPayload)
 {
 	OutPayload.Result = AddComponentIgnoreBoundsInternal(Component, LevelContext, nullptr, &OutPayload);
 	check(OutPayload.Component == Component);
@@ -566,12 +565,12 @@ EAddComponentResult FRenderAssetInstanceState::AddComponentIgnoreBounds(const FP
 	return Payload.Result;
 }
 
-EAddComponentResult FRenderAssetInstanceState::AddComponentIgnoreBounds(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext)
+EAddComponentResult FRenderAssetInstanceState::AddComponentIgnoreBounds(const IPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext)
 {
 	return AddComponentIgnoreBoundsInternal(Component, LevelContext, this, nullptr);
 }
 
-EAddComponentResult FRenderAssetInstanceState::AddComponentIgnoreBoundsInternal(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, FRenderAssetInstanceState* State, FPreAddComponentIgnoreBoundsPayload* OutPreAddPayload)
+EAddComponentResult FRenderAssetInstanceState::AddComponentIgnoreBoundsInternal(const IPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, FRenderAssetInstanceState* State, FPreAddComponentIgnoreBoundsPayload* OutPreAddPayload)
 {
 	check(Component->IsRegistered()); // Must be registered otherwise bounds are invalid.
 	check(State || OutPreAddPayload);
@@ -582,8 +581,7 @@ EAddComponentResult FRenderAssetInstanceState::AddComponentIgnoreBoundsInternal(
 		OutPreAddPayload->Component = Component;
 	}
 
-	TArray<FStreamingRenderAssetPrimitiveInfo> RenderAssetInstanceInfos;
-	Component->GetStreamingRenderAssetInfoWithNULLRemoval(LevelContext, RenderAssetInstanceInfos);
+	TArray<FStreamingRenderAssetPrimitiveInfo> RenderAssetInstanceInfos = LevelContext.GetStreamingRenderAssetInfoWithNULLRemoval(Component);
 
 	if (!RenderAssetInstanceInfos.Num())
 	{
@@ -643,7 +641,7 @@ void FRenderAssetInstanceState::RemoveComponentByHandle(FRemovedComponentHandle 
 	}
 }
 
-void FRenderAssetInstanceState::RemoveComponent(const UPrimitiveComponent* Component, FRemovedRenderAssetArray* RemovedRenderAssets)
+void FRenderAssetInstanceState::RemoveComponent(const IPrimitiveComponent* Component, FRemovedRenderAssetArray* RemovedRenderAssets)
 {
 	int32 ElementIndex = INDEX_NONE;
 	ComponentMap.RemoveAndCopyValue(Component, ElementIndex);
@@ -651,7 +649,7 @@ void FRenderAssetInstanceState::RemoveComponent(const UPrimitiveComponent* Compo
 	RemoveComponentByHandle(ElementIndex, RemovedRenderAssets);
 }
 
-bool FRenderAssetInstanceState::RemoveComponentReferences(const UPrimitiveComponent* Component) 
+bool FRenderAssetInstanceState::RemoveComponentReferences(const IPrimitiveComponent* Component)
 {
 	// Because the async streaming task could be running, we can't change the async view state. 
 	// We limit ourself to clearing the component ptr to avoid invalid access when updating visibility.
@@ -696,20 +694,11 @@ void FRenderAssetInstanceState::FlushPendingRemoveComponents(FRemovedRenderAsset
 	PendingRemoveComponents.Reset();
 }
 
-void FRenderAssetInstanceState::GetReferencedComponents(TArray<const UPrimitiveComponent*>& Components) const
-{
-	for (TMap<const UPrimitiveComponent*, int32>::TConstIterator It(ComponentMap); It; ++It)
-	{
-		Components.Add(It.Key());
-	}
-}
-
-void FRenderAssetInstanceState::UpdateBounds(const UPrimitiveComponent* Component)
+void FRenderAssetInstanceState::UpdateBounds(const IPrimitiveComponent* Component)
 {
 	checkf(bIsDynamicInstanceState, TEXT("Bounds shouldn't be updated after creation unless the instances are dynamic"));
 
-	int32* ComponentLink = ComponentMap.Find(Component);
-	if (ComponentLink)
+	if (int32* ComponentLink = ComponentMap.Find(Component))
 	{
 		int32 ElementIndex = *ComponentLink;
 		while (ElementIndex != INDEX_NONE)
@@ -717,7 +706,8 @@ void FRenderAssetInstanceState::UpdateBounds(const UPrimitiveComponent* Componen
 			const FElement& Element = Elements[ElementIndex];
 			if (Element.BoundsIndex != INDEX_NONE)
 			{
-				Bounds4[Element.BoundsIndex / 4].FullUpdate(Element.BoundsIndex % 4, Component->Bounds.Origin, Component->Bounds.BoxExtent, Component->GetStreamingScale(), Component->GetLastRenderTimeOnScreen());
+				const FBoxSphereBounds& Bounds = Component->GetBounds();
+				Bounds4[Element.BoundsIndex / 4].FullUpdate(Element.BoundsIndex % 4, Bounds.Origin, Bounds.BoxExtent, Component->GetStreamingScale(), Component->GetLastRenderTimeOnScreen());
 			}
 			ElementIndex = Element.NextComponentLink;
 		}
@@ -728,10 +718,11 @@ bool FRenderAssetInstanceState::UpdateBounds(int32 BoundIndex)
 {
 	checkf(bIsDynamicInstanceState, TEXT("Bounds shouldn't be updated after creation unless the instances are dynamic"));
 
-	const UPrimitiveComponent* Component = ensure(Bounds4Components.IsValidIndex(BoundIndex)) ? Bounds4Components[BoundIndex] : nullptr;
+	const IPrimitiveComponent* Component = ensure(Bounds4Components.IsValidIndex(BoundIndex)) ? Bounds4Components[BoundIndex] : nullptr;
 	if (Component)
 	{
-		Bounds4[BoundIndex / 4].FullUpdate(BoundIndex % 4, Component->Bounds.Origin, Component->Bounds.BoxExtent, Component->GetStreamingScale(), Component->GetLastRenderTimeOnScreen());
+		const FBoxSphereBounds& Bounds = Component->GetBounds();
+		Bounds4[BoundIndex / 4].FullUpdate(BoundIndex % 4, Bounds.Origin, Bounds.BoxExtent, Component->GetStreamingScale(), Component->GetLastRenderTimeOnScreen());
 		return true;
 	}
 	else
@@ -744,12 +735,12 @@ bool FRenderAssetInstanceState::ConditionalUpdateBounds(int32 BoundIndex)
 {
 	checkf(bIsDynamicInstanceState, TEXT("Bounds shouldn't be updated after creation unless the instances are dynamic"));
 
-	const UPrimitiveComponent* Component = ensure(Bounds4Components.IsValidIndex(BoundIndex)) ? Bounds4Components[BoundIndex] : nullptr;
+	const IPrimitiveComponent* Component = ensure(Bounds4Components.IsValidIndex(BoundIndex)) ? Bounds4Components[BoundIndex] : nullptr;
 	if (Component)
 	{
-		const FBoxSphereBounds& Bounds = Component->Bounds;
+		const FBoxSphereBounds& Bounds = Component->GetBounds();
 
-		if (Component->Mobility != EComponentMobility::Static)
+		if (!Component->IsStaticMobility())
 		{
 			// Check if the bound is coherent as it could be updated while we read it (from async task).
 			// We don't have to check the position, as if it was partially updated, this should be ok (interp)
@@ -784,7 +775,7 @@ bool FRenderAssetInstanceState::ConditionalUpdateBounds(int32 BoundIndex)
 
 void FRenderAssetInstanceState::UpdateLastRenderTimeAndMaxDrawDistance(int32 BoundIndex)
 {
-	const UPrimitiveComponent* Component = ensure(Bounds4Components.IsValidIndex(BoundIndex)) ? Bounds4Components[BoundIndex] : nullptr;
+	const IPrimitiveComponent* Component = ensure(Bounds4Components.IsValidIndex(BoundIndex)) ? Bounds4Components[BoundIndex] : nullptr;
 	if (Component)
 	{
 		const int32 Bounds4Idx = BoundIndex / 4;
@@ -792,14 +783,14 @@ void FRenderAssetInstanceState::UpdateLastRenderTimeAndMaxDrawDistance(int32 Bou
 		Bounds4[Bounds4Idx].UpdateLastRenderTime(SubIdx, Component->GetLastRenderTimeOnScreen());
 		// The min draw distances of HLODs can change dynamically (see Tick, PauseDitherTransition,
 		// and StartDitherTransition methods of ALODActor)
-		const UPrimitiveComponent* LODParent = Component->GetLODParentPrimitive();
+		const IPrimitiveComponent* LODParent = Component->GetLODParentPrimitive();
 		if (LODParent)
 		{
 			const float MaxRangeSq = FRenderAssetInstanceView::GetMaxDrawDistSqWithLODParent(
-				Component->Bounds.Origin,
-				LODParent->Bounds.Origin,
-				LODParent->MinDrawDistance,
-				LODParent->Bounds.SphereRadius);
+				Component->GetBounds().Origin,
+				LODParent->GetBounds().Origin,
+				LODParent->GetMinDrawDistance(),
+				LODParent->GetBounds().SphereRadius);
 			Bounds4[Bounds4Idx].UpdateMaxDrawDistanceSquared(SubIdx, MaxRangeSq);
 		}
 	}
@@ -880,7 +871,7 @@ int32 FRenderAssetInstanceState::CompileElements()
 
 			CompiledElemements[CompiledElementCount].BoundsIndex = ElementIt.GetBoundsIndex();
 			CompiledElemements[CompiledElementCount].TexelFactor = TexelFactor;
-			CompiledElemements[CompiledElementCount].bForceLoad = ElementIt.GetForceLoad();;
+			CompiledElemements[CompiledElementCount].bForceLoad = ElementIt.GetForceLoad();
 
 			++CompiledElementCount;
 		}
@@ -902,18 +893,17 @@ int32 FRenderAssetInstanceState::CompileElements()
 	return CompiledRenderAssetMap.Num();
 }
 
-int32 FRenderAssetInstanceState::CheckRegistrationAndUnpackBounds(TArray<const UPrimitiveComponent*>& RemovedComponents)
+int32 FRenderAssetInstanceState::CheckRegistrationAndUnpackBounds(TArray<const IPrimitiveComponent*>& RemovedComponents)
 {
 	for (int32 BoundIndex : BoundsToUnpack)
 	{
 		if (Bounds4Components.IsValidIndex(BoundIndex))
 		{
-			const UPrimitiveComponent* Component = Bounds4Components[BoundIndex];
-			if (Component)
+			if (const IPrimitiveComponent* Component = Bounds4Components[BoundIndex])
 			{
 				// At this point the component must be registered. If the proxy is valid, reject any component without one.
 				// This would be hidden primitives, and also editor / debug primitives.
-				if (Component->IsRegistered() && (!Component->IsRenderStateCreated() || Component->SceneProxy))
+				if (Component->IsRegistered() && (!Component->IsRenderStateCreated() || Component->GetSceneProxy()))
 				{
 					Bounds4[BoundIndex / 4].UnpackBounds(BoundIndex % 4, Component);
 				}
@@ -945,11 +935,10 @@ bool FRenderAssetInstanceState::MoveBound(int32 SrcBoundIndex, int32 DstBoundInd
 		// Update the free list.
 		FreeBoundIndices[FreeListIndex] = SrcBoundIndex;
 
-		const UPrimitiveComponent* Component = Bounds4Components[SrcBoundIndex];
+		const IPrimitiveComponent* Component = Bounds4Components[SrcBoundIndex];
 
 		// Update the elements.
-		int32* ComponentLink = ComponentMap.Find(Component);
-		if (ComponentLink)
+		if (int32* ComponentLink = ComponentMap.Find(Component))
 		{
 			int32 ElementIndex = *ComponentLink;
 			while (ElementIndex != INDEX_NONE)

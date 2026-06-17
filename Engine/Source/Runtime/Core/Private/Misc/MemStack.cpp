@@ -289,7 +289,7 @@ void FPageAllocator::LatchProtectedMode()
 	GMemStackProtection = 1;
 	if (bNoProtection)
 	{
-		UE_LOG(LogTemp, Display, TEXT("Enabling purgatory and virtual memory protection to catch stale pointers to mem stacks items (and other users of the page allocator)."));
+		UE_LOGF(LogTemp, Display, "Enabling purgatory and virtual memory protection to catch stale pointers to mem stacks items (and other users of the page allocator).");
 		GMemStackProtection = 0;
 	}
 	GMemStackProtectionLatched = 1;

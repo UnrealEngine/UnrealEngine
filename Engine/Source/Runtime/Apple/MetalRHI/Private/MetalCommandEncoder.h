@@ -9,11 +9,9 @@
 #include "MetalProfiler.h"
 #include "MetalCounterSampler.h"
 
-class FMetalCommandList;
 class FMetalCommandQueue;
 class FMetalGraphicsPipelineState;
 class FMetalDevice;
-struct FMetalCommandBufferStats;
 class FMetalRHICommandContext;
 class FMetalShaderPipeline;
 typedef TSharedPtr<FMetalShaderPipeline, ESPMode::ThreadSafe> FMetalShaderPipelinePtr;
@@ -151,7 +149,7 @@ public:
 #pragma mark - Public C++ Boilerplate -
 
 	/** Default constructor */
-	FMetalCommandEncoder(FMetalDevice& Device, FMetalCommandList& CmdList);
+	FMetalCommandEncoder(FMetalDevice& Device, FMetalCommandQueue& CommandQueue);
 	
 	/** Release Function */
 	void Release(void);
@@ -299,6 +297,12 @@ public:
 	
 	/** Prevent further GPU work until the event is reached. */
 	void WaitForEvent(MTLEventPtr Event, uint32_t SignalCount);
+	
+	/** Update the event to capture all GPU work so far enqueued by this encoder. */
+	void SignalSharedEvent(MTLSharedEventPtr Event, uint32_t SignalCount);
+	
+	/** Prevent further GPU work until the event is reached. */
+	void WaitForSharedEvent(MTLSharedEventPtr Event, uint32_t SignalCount);
 
 #pragma mark - Public Debug Support -
 	
@@ -316,11 +320,6 @@ public:
 	
 	/* Pop the latest named string off of the stack. */
 	void PopDebugGroup(void);
-	
-#if ENABLE_METAL_GPUPROFILE
-	/* Get the command-buffer stats object. */
-	FMetalCommandBufferStats* GetCommandBufferStats(void);
-#endif
 
 #pragma mark - Public Render State Mutators -
 
@@ -513,6 +512,7 @@ public:
 	 */
 	void SetComputePipelineState(FMetalShaderPipelinePtr State);
 
+	void SetComputePipelineState(MTL::ComputePipelineState* State);
 #pragma mark - Public Ring-Buffer Accessor -
 	
 	/*
@@ -596,7 +596,7 @@ public:
 	
 #pragma mark - Private Member Variables -
 	FMetalDevice& Device;
-	FMetalCommandList& CommandList;
+	FMetalCommandQueue& CommandQueue;
 
 	FMetalBufferBindings ShaderBuffers[int(MTL::FunctionTypeObject)+1];
 	
@@ -619,9 +619,6 @@ public:
 #endif // METAL_RHI_RAYTRACING
 	
 	TRefCountPtr<FMetalFence> EncoderFence;
-#if ENABLE_METAL_GPUPROFILE
-	FMetalCommandBufferStats* CommandBufferStats;
-#endif
 
 	TArray<NS::String*> DebugGroups;
     

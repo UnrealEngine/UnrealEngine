@@ -2,6 +2,8 @@
 
 #include "PixelStreamingMediaTexture.h"
 #include "PixelStreamingMediaTextureResource.h"
+#include "RHI.h"
+#include "RenderingThread.h"
 #include "Async/Async.h"
 #include "WebRTCIncludes.h"
 

@@ -56,5 +56,5 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~INetworkFileServer(void) { }
+	virtual ~INetworkFileServer(void) = default;
 };

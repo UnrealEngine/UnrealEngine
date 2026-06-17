@@ -121,6 +121,18 @@ FString FRigVMFunction::GetModuleRelativeHeaderPath() const
 	return FString();
 }
 
+int32 FRigVMFunction::GetArgumentIndex(const FName& InArgumentName) const
+{
+	for (int32 ArgumentIndex = 0; ArgumentIndex < Arguments.Num(); ArgumentIndex++)
+	{
+		if (Arguments[ArgumentIndex].Name == InArgumentName)
+		{
+			return ArgumentIndex;
+		}
+	}
+	return INDEX_NONE;
+}
+
 const TArray<TRigVMTypeIndex>& FRigVMFunction::GetArgumentTypeIndices() const
 {
 	FRigVMRegistryWriteLock Lock;
@@ -279,7 +291,7 @@ const FName& FRigVMFunction::GetArgumentNameForOperandIndex(int32 InOperandIndex
 	return ArgumentNames[InOperandIndex];
 }
 
-void FRigVMFunction::Serialize_NoLock(FArchive& Ar, FRigVMRegistryHandle& InRegistry)
+void FRigVMFunction::Serialize_NoLock(FArchive& Ar, FRigVMRegistryHandle& InRegistry, const UObject* Owner)
 {
 	if(Ar.IsSaving())
 	{
@@ -324,11 +336,72 @@ void FRigVMFunction::Serialize_NoLock(FArchive& Ar, FRigVMRegistryHandle& InRegi
 			{
 				FunctionPtr = GlobalFunction->FunctionPtr;
 #if WITH_EDITOR
-				check(GlobalFunction->Struct == Struct);
-				check(GlobalFunction->Arguments.Num() == Arguments.Num());
-				for(int32 Arg = 0; Arg< Arguments.Num(); Arg++)
+				checkf(GlobalFunction->Struct == Struct, TEXT("Struct mismatch when looking for function '%s'. GlobalFunction->Struct:%s Struct:%s"), *Name, *GetPathNameSafe(GlobalFunction->Struct), *GetPathNameSafe(Struct));
+
+				auto CompareArguments = [GlobalFunction, Owner](const FRigVMFunctionArgument& SerializedArg, const FRigVMFunctionArgument& CurrentArg)
 				{
-					check(GlobalFunction->Arguments[Arg] == Arguments[Arg]);
+					if (SerializedArg == CurrentArg)
+					{
+						return;
+					}
+					UE_LOGF(LogRigVM, Error, "Localized Registry Function '%ls' mismatch for argument '%ls'. Please outdate function instead of changing them in the code and roll back potential changes. Owner: [%ls]", *GlobalFunction->Struct->GetStructCPPName(), CurrentArg.Name, Owner ? *Owner->GetPathName() : TEXT("null"));
+				};
+
+				// do a rough pass to see of all arguments match.
+				bool bAllArgumentsMatch = true;
+				if (GlobalFunction->Arguments.Num() == Arguments.Num())
+				{
+					for(int32 Arg = 0; Arg < Arguments.Num(); Arg++)
+					{
+						if(Arguments[Arg] != GlobalFunction->Arguments[Arg])
+						{
+							bAllArgumentsMatch = false;
+						}
+					}
+				}
+				
+				// if we have more arguments in the serialized file compared
+				// to what we have now - we need to let users know about the missing arguments.
+				if(GlobalFunction->Arguments.Num() < Arguments.Num())
+				{
+					TMap<FName, int32> GlobalArgumentToIndex;
+					for(int32 GlobalArgIndex = 0; GlobalArgIndex < GlobalFunction->Arguments.Num(); GlobalArgIndex++)
+					{
+						GlobalArgumentToIndex.Add(GlobalFunction->Arguments[GlobalArgIndex].Name, GlobalArgIndex);
+					}
+					for(int32 SerializedArgIndex = 0; SerializedArgIndex < Arguments.Num(); SerializedArgIndex++)
+					{
+						const FName ArgName = Arguments[SerializedArgIndex].Name;
+						const int32* GlobalArgIndex = GlobalArgumentToIndex.Find(ArgName);
+						if (!GlobalArgIndex)
+						{
+							UE_LOGF(LogRigVM, Error, "Localized Registry Function '%ls' is missing formerly existing argument '%ls'. Please outdate function instead of changing them in the code and roll back potential changes. Owner: [%ls]", *GlobalFunction->Struct->GetStructCPPName(), *ArgName.ToString(), Owner ? *Owner->GetPathName() : TEXT("null"));
+							continue;
+						}
+						CompareArguments(Arguments[SerializedArgIndex], GlobalFunction->Arguments[*GlobalArgIndex]);
+					}
+				}
+
+				// if we have more or sufficient arguments now,
+				// we still need to check mismatches.
+				else if (!bAllArgumentsMatch)
+				{
+					TMap<FName, int32> SerializedArgumentToIndex;
+					for(int32 SerializedArgIndex = 0; SerializedArgIndex < Arguments.Num(); SerializedArgIndex++)
+					{
+						SerializedArgumentToIndex.Add(Arguments[SerializedArgIndex].Name, SerializedArgIndex);
+					}
+					for(int32 GlobalArgIndex = 0; GlobalArgIndex < GlobalFunction->Arguments.Num(); GlobalArgIndex++)
+					{
+						const FName ArgName = GlobalFunction->Arguments[GlobalArgIndex].Name;
+						const int32* SerializedArgIndex = SerializedArgumentToIndex.Find(ArgName);
+						if (!SerializedArgIndex)
+						{
+							// if the function has more arguments now - that's not in the file - that's ok.
+							continue;
+						}
+						CompareArguments(Arguments[*SerializedArgIndex], GlobalFunction->Arguments[GlobalArgIndex]);
+					}
 				}
 #endif
 			}
@@ -351,3 +424,39 @@ void FRigVMFunction::Serialize_NoLock(FArchive& Ar, FRigVMRegistryHandle& InRegi
 		}
 	}
 }
+
+#if WITH_EDITOR
+
+bool FRigVMFunction::IsFixedSizeArray(const FName& InArgumentName) const
+{
+	if (Factory)
+	{
+		static const FString TrueString = TEXT("True");
+		return Factory->GetArgumentMetaData(InArgumentName, FRigVMStruct::FixedSizeArrayMetaName) == TrueString;
+	}
+	if (Struct)
+	{
+		const FProperty* Property = Struct->FindPropertyByName(InArgumentName);
+		check(Property);
+		return Property->HasMetaData(FRigVMStruct::FixedSizeArrayMetaName); 
+	}
+	return false;
+}
+
+bool FRigVMFunction::IsLazyValue(const FName& InArgumentName) const
+{
+	if (Factory)
+	{
+		static const FString TrueString = TEXT("True");
+		return Factory->GetArgumentMetaData(InArgumentName, FRigVMStruct::ComputeLazilyMetaName) == TrueString;
+	}
+	if (Struct)
+	{
+		const FProperty* Property = Struct->FindPropertyByName(InArgumentName);
+		check(Property);
+		return Property->HasMetaData(FRigVMStruct::ComputeLazilyMetaName); 
+	}
+	return false;
+}
+
+#endif

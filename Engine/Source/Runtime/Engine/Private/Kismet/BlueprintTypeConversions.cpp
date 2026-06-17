@@ -38,8 +38,8 @@
 		&TVariantStructure<BASETYPE>::Get,																	\
 		&TVariantStructure<DOUBLEVARIANT>::Get,																\
 		&TVariantStructure<FLOATVARIANT>::Get,																\
-		TEXT(PREPROCESSOR_TO_STRING(MAKE_CONVERSION_FUNCTION_NAME(DOUBLEVARIANT, FLOATVARIANT))),			\
-		TEXT(PREPROCESSOR_TO_STRING(MAKE_CONVERSION_FUNCTION_NAME(FLOATVARIANT, DOUBLEVARIANT))),			\
+		TEXT(UE_STRINGIZE(MAKE_CONVERSION_FUNCTION_NAME(DOUBLEVARIANT, FLOATVARIANT))),						\
+		TEXT(UE_STRINGIZE(MAKE_CONVERSION_FUNCTION_NAME(FLOATVARIANT, DOUBLEVARIANT))),						\
 		&UE::Kismet::BlueprintTypeConversions::Internal::ConvertType<DOUBLEVARIANT, FLOATVARIANT>,			\
 		&UE::Kismet::BlueprintTypeConversions::Internal::ConvertType<FLOATVARIANT, DOUBLEVARIANT>			\
 	);
@@ -411,8 +411,8 @@ UE::Kismet::BlueprintTypeConversions::Internal::FStructConversionEntry FBox2DEnt
 	&ReturnNullVariant,
 	&ReturnNullVariant,
 	&TVariantStructure<FBox2f>::Get,
-	TEXT(PREPROCESSOR_TO_STRING(MAKE_CONVERSION_FUNCTION_NAME(FBox2d, FBox2f))),
-	TEXT(PREPROCESSOR_TO_STRING(MAKE_CONVERSION_FUNCTION_NAME(FBox2f, FBox2d))),
+	TEXT(UE_STRINGIZE(MAKE_CONVERSION_FUNCTION_NAME(FBox2d, FBox2f))),
+	TEXT(UE_STRINGIZE(MAKE_CONVERSION_FUNCTION_NAME(FBox2f, FBox2d))),
 	&UE::Kismet::BlueprintTypeConversions::Internal::ConvertType<FBox2d, FBox2f>,
 	&UE::Kismet::BlueprintTypeConversions::Internal::ConvertType<FBox2f, FBox2d>
 );
@@ -446,8 +446,8 @@ UE::Kismet::BlueprintTypeConversions::Internal::FStructConversionEntry FVector2D
 	&ReturnNullVariant,
 	&ReturnNullVariant,
 	&TVariantStructure<FVector2f>::Get,
-	TEXT(PREPROCESSOR_TO_STRING(MAKE_CONVERSION_FUNCTION_NAME(FVector2d, FVector2f))),
-	TEXT(PREPROCESSOR_TO_STRING(MAKE_CONVERSION_FUNCTION_NAME(FVector2f, FVector2d))),
+	TEXT(UE_STRINGIZE(MAKE_CONVERSION_FUNCTION_NAME(FVector2d, FVector2f))),
+	TEXT(UE_STRINGIZE(MAKE_CONVERSION_FUNCTION_NAME(FVector2f, FVector2d))),
 	&UE::Kismet::BlueprintTypeConversions::Internal::ConvertType<FVector2d, FVector2f>,
 	&UE::Kismet::BlueprintTypeConversions::Internal::ConvertType<FVector2f, FVector2d>
 );
@@ -457,8 +457,8 @@ UE::Kismet::BlueprintTypeConversions::Internal::FStructConversionEntry FDeprecat
 	&TVariantStructure<FVector2f>::Get,
 	&TBaseStructure<FVector2D>::Get,
 	&TVariantStructure<FVector2f>::Get,
-	TEXT(PREPROCESSOR_TO_STRING(MAKE_CONVERSION_FUNCTION_NAME(FVector2d, FVector2f))),
-	TEXT(PREPROCESSOR_TO_STRING(MAKE_CONVERSION_FUNCTION_NAME(FVector2f, FVector2d))),
+	TEXT(UE_STRINGIZE(MAKE_CONVERSION_FUNCTION_NAME(FVector2d, FVector2f))),
+	TEXT(UE_STRINGIZE(MAKE_CONVERSION_FUNCTION_NAME(FVector2f, FVector2d))),
 	&UE::Kismet::BlueprintTypeConversions::Internal::ConvertType<FVector2d, FVector2f>,
 	&UE::Kismet::BlueprintTypeConversions::Internal::ConvertType<FVector2f, FVector2d>
 );

@@ -16,9 +16,11 @@ struct FRigUnit_PoseSearchDatabaseGetTags : public FRigUnit_AnimNextBase
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
+	// The data base to retrieve the meta data tags from
 	UPROPERTY(EditAnywhere, Transient, Category = "Pose Search", meta = (Input))
 	TObjectPtr<UPoseSearchDatabase> Database;
 
+	// The resulting array of meta data tags
 	UPROPERTY(EditAnywhere, Transient, Category = "Pose Search", meta = (Output))
 	TArray<FName> OutTags;
 };

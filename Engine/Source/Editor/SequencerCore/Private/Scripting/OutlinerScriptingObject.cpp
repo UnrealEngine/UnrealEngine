@@ -138,7 +138,7 @@ void USequencerOutlinerScriptingObject::SetSelection(const TArray<FSequencerView
 				TViewModelPtr<ISelectableExtension> Selectable = Item.WeakViewModel.ImplicitPin();
 				if (Selectable && !EnumHasAnyFlags(Selectable->IsSelectable(), ESelectionIntent::PersistentSelection))
 				{
-					UE_LOG(LogSequencerCore, Warning, TEXT("Refusing to select item %s because it is not selectable."), *OutlinerItem->GetLabel().ToString());
+					UE_LOGF(LogSequencerCore, Warning, "Refusing to select item %ls because it is not selectable.", *OutlinerItem->GetLabel().ToString());
 					continue;
 				}
 
@@ -341,6 +341,34 @@ void USequencerOutlinerScriptingObject::SetPinnedNodes(const TArray<FSequencerVi
 			PinnableItem->SetPinned(bInPinned);
 		}
 	}
+}
+
+void USequencerOutlinerScriptingObject::SetExpansion(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bExpanded)
+{
+	using namespace UE::Sequencer;
+
+	for (const FSequencerViewModelScriptingStruct& Item : InNodes)
+	{
+		TViewModelPtr<IOutlinerExtension> OutlinerItem = Item.WeakViewModel.ImplicitPin();
+		if (OutlinerItem)
+		{
+			OutlinerItem->SetExpansion(bExpanded);
+		}
+	}
+}
+
+bool USequencerOutlinerScriptingObject::IsExpanded(FSequencerViewModelScriptingStruct InNode) const
+{
+	using namespace UE::Sequencer;
+
+	TViewModelPtr<IOutlinerExtension> OutlinerItem = InNode.WeakViewModel.ImplicitPin();
+	if (OutlinerItem)
+	{
+		return OutlinerItem->IsExpanded();
+	}
+
+	FFrame::KismetExecutionMessage(*LOCTEXT("ViewModelNotValid", "View Model is no longer valid.").ToString(), ELogVerbosity::Error);
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

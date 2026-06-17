@@ -54,6 +54,11 @@ public:
 
 	UE_API virtual void SetErrorSimulationCommands(const FString& CommandLine) override;
 
+	virtual void SetAnalyticsProvider(TSharedPtr<IAnalyticsProviderET> NewAnalyticsProvider) override
+	{
+		AnalyticsProvider = NewAnalyticsProvider;
+	}
+
 	//Function that loads BulkBundleBuild information from a generated BulkBuildBundleIni instead of applying reg-ex at runtime
 	//Returns true if BulkBundleBuild.ini existed and was parsed successfully, false otherwise
 	//Removes any loaded entries from InOutFileList
@@ -64,8 +69,6 @@ public:
 
 	// Support for on demand tocs, must be implemented by the game
 protected:
-	UE_API virtual void GetOnDemandHostGroup(UE::IoStore::FOnDemandHostGroup& OutHostGroup);
-	UE_API virtual FString GetOnDemandTocRelativeURL();
 
 	// Optionally used to modify what ContentPaths are returned in the base implementation of RequestUpdateContent
 	virtual void FilterContentBundlePaths(const FRequestUpdateContentBundleContext& BundleContext, TArray<FString>& InOutContentPaths) {}

@@ -104,7 +104,7 @@ public:
 	void SetFilterBarLayout(const EFilterBarLayout InLayout);
 
 	float GetLastFilterBarSizeCoefficient() const;
-	void SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient);
+	void SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient, const bool bInSaveConfig);
 
 	bool ShouldSyncSelectionToNavigationTool() const;
 	void SetSyncSelectionToNavigationTool(const bool bInSync, const bool bInSaveConfig = true);

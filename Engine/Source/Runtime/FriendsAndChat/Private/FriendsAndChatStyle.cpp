@@ -110,7 +110,7 @@ void FFriendsAndChatModuleStyle::Shutdown()
 
 FName FFriendsAndChatModuleStyle::GetStyleSetName()
 {
-	static FName StyleSetName(TEXT("FriendsAndChat"));
+	static FName StyleSetName("FriendsAndChat");
 	return StyleSetName;
 }
 

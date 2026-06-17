@@ -8,6 +8,10 @@
 #include "IMediaPlayer.h"
 #include "IMediaView.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #import <AVFoundation/AVFoundation.h>
 
 class FAvfMediaTracks;

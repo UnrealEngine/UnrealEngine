@@ -79,26 +79,67 @@ FString FConstraintTickFunction::DiagnosticMessage()
  * UTickableConstraint
  **/
 
-FConstraintTickFunction& UTickableConstraint::GetTickFunction(UWorld* InWorld) 
+FConstraintTickFunction& UTickableConstraint::GetTickFunction(const UWorld* InWorld)
 {
-	FConstraintTickFunction& ConstraintTick = ConstraintTicks.FindOrAdd(InWorld->GetCurrentLevel());
-	return ConstraintTick;
+	if (!ensure(InWorld && InWorld->GetCurrentLevel()))
+	{
+		static FConstraintTickFunction DummyFunction;
+		return DummyFunction;
+	}
+
+	if (TUniquePtr<FConstraintTickFunction>* Found = ConstraintTicks.Find(InWorld->GetCurrentLevel()))
+	{
+		if (!ensure(Found->Get()))
+		{
+			(*Found) = MakeUnique<FConstraintTickFunction>();
+		}
+		return *Found->Get();
+	}
+	
+	TUniquePtr<FConstraintTickFunction>& NewFunction = ConstraintTicks.Emplace(InWorld->GetCurrentLevel(), MakeUnique<FConstraintTickFunction>());
+	return *NewFunction.Get();
 }
 
-const FConstraintTickFunction& UTickableConstraint::GetTickFunction(UWorld* InWorld) const
+const FConstraintTickFunction& UTickableConstraint::GetTickFunction(const UWorld* InWorld) const
 {
-	const FConstraintTickFunction& ConstraintTick = ConstraintTicks.FindOrAdd(InWorld->GetCurrentLevel());
-	return ConstraintTick;
+	if (!ensure(InWorld && InWorld->GetCurrentLevel()))
+	{
+		static const FConstraintTickFunction DummyFunction;
+		return DummyFunction;
+	}
+	
+	if (TUniquePtr<FConstraintTickFunction>* Found = ConstraintTicks.Find(InWorld->GetCurrentLevel()))
+	{
+		if (!ensure(Found->Get()))
+		{
+			(*Found) = MakeUnique<FConstraintTickFunction>();
+		}
+		return *Found->Get();
+	}
+	
+	TUniquePtr<FConstraintTickFunction>& NewFunction = ConstraintTicks.Emplace(InWorld->GetCurrentLevel(), MakeUnique<FConstraintTickFunction>());
+	return *NewFunction.Get();
+}
+
+FConstraintTickFunction* UTickableConstraint::FindTickFunction(const UWorld* InWorld) const
+{
+	if (!ensure(InWorld && InWorld->GetCurrentLevel()))
+	{
+		return nullptr;
+	}
+	const TUniquePtr<FConstraintTickFunction>* Found = ConstraintTicks.Find(InWorld->GetCurrentLevel());
+	return Found && Found->IsValid() ? Found->Get() : nullptr;
 }
 
 void UTickableConstraint::SetActive(const bool bIsActive)
 {
 	Active = bIsActive;
-	for (TPair<TWeakObjectPtr<ULevel>, FConstraintTickFunction>& Pair : ConstraintTicks)
+
+	for (auto& [WeakLevel, UniqueFunction] : ConstraintTicks)
 	{
-		if (Pair.Key.IsValid())
+		if (WeakLevel.IsValid() && UniqueFunction.IsValid())
 		{
-			Pair.Value.SetTickFunctionEnable(bIsActive);
+			UniqueFunction->SetTickFunctionEnable(bIsActive);
 		}
 	}
 }
@@ -110,11 +151,11 @@ bool UTickableConstraint::IsFullyActive() const
 
 void UTickableConstraint::Evaluate(bool bTickHandlesAlso) const
 {
-	for (const TPair<TWeakObjectPtr<ULevel>, FConstraintTickFunction>& Pair : ConstraintTicks)
+	for (const auto& [WeakLevel, UniqueFunction] : ConstraintTicks)
 	{
-		if (Pair.Key.IsValid())
+		if (WeakLevel.IsValid() && UniqueFunction.IsValid())
 		{
-			Pair.Value.EvaluateFunctions();
+			UniqueFunction->EvaluateFunctions();
 		}
 	}
 }
@@ -178,14 +219,14 @@ void UTickableConstraint::PostEditChangeProperty(FPropertyChangedEvent& Property
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UTickableConstraint, Active))
 	{
-		for (TPair<TWeakObjectPtr<ULevel>, FConstraintTickFunction>& Pair : ConstraintTicks)
+		for (auto& [WeakLevel, UniqueFunction] : ConstraintTicks)
 		{
-			if (Pair.Key.IsValid())
+			if (WeakLevel.IsValid() && UniqueFunction.IsValid())
 			{
-				Pair.Value.SetTickFunctionEnable(Active);
+				UniqueFunction->SetTickFunctionEnable(Active);
 				if (Active)
 				{
-					Pair.Value.EvaluateFunctions();
+					UniqueFunction->EvaluateFunctions();
 				}
 			}	
 		}
@@ -198,12 +239,12 @@ void UTickableConstraint::PostEditUndo()
 
 	// make sure we update ticking when undone
 	const bool bActiveTick = ::IsValidChecked(this);
-	for (TPair<TWeakObjectPtr<ULevel>, FConstraintTickFunction>& Pair : ConstraintTicks)
+	for (auto& [WeakLevel, UniqueFunction] : ConstraintTicks)
 	{
-		if (Pair.Key.IsValid())
+		if (WeakLevel.IsValid() && UniqueFunction.IsValid())
 		{
-			Pair.Value.SetTickFunctionEnable(bActiveTick);
-			Pair.Value.bCanEverTick = bActiveTick;
+			UniqueFunction->SetTickFunctionEnable(bActiveTick);
+			UniqueFunction->bCanEverTick = bActiveTick;
 		}
 	}
 }
@@ -350,12 +391,12 @@ void UConstraintsManager::Clear(UWorld* InWorld)
 }
 void UConstraintsManager::Dump() const
 {
-	UE_LOG(LogTemp, Error, TEXT("nb consts = %d"), Constraints.Num());
+	UE_LOGF(LogTemp, Error, "nb consts = %d", Constraints.Num());
 	for (const TObjectPtr<UTickableConstraint>& Constraint: Constraints)
 	{
 		if (IsValid(Constraint))
 		{
-			UE_LOG(LogTemp, Warning, TEXT("\t%s (target hash = %u)"),
+			UE_LOGF(LogTemp, Warning, "\t%ls (target hash = %u)",
 				*Constraint->GetName(), Constraint->GetTargetHash());
 		}
 	}
@@ -482,7 +523,7 @@ void FConstraintsManagerController::StaticConstraintCreated(UTickableConstraint*
 		{
 			Manager->Modify();
 			Manager->Constraints.Add(InConstraint);
-			InConstraint->Rename(nullptr, Manager, REN_DontCreateRedirectors);
+			InConstraint->Rename(nullptr, Manager, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 			Manager->OnConstraintAdded_BP.Broadcast(Manager, InConstraint);
 		}
 	}	
@@ -899,7 +940,7 @@ TArray< TWeakObjectPtr<UTickableConstraint> > FConstraintsManagerController::Get
 	const UE::Private::FScopedControllerContext Context(World);
 	
 	// use evaluation graph cached data
-	if (FConstraintsEvaluationGraph::UseEvaluationGraph() && bSorted)
+	if (bSorted)
 	{
 		TArray<TWeakObjectPtr<UTickableConstraint>> SortedConstraints;
 		if (Subsystem->GetEvaluationGraph(Context.GetWorld()).GetSortedConstraints(SortedConstraints))
@@ -909,20 +950,11 @@ TArray< TWeakObjectPtr<UTickableConstraint> > FConstraintsManagerController::Get
 	}
 
 	TArray<TWeakObjectPtr<UTickableConstraint>> Constraints = Subsystem->GetConstraints(Context.GetWorld());
-
 	// Remove stale constraints (note that GCd constraints should already have been caught by UConstraintSubsystem)
 	Constraints.RemoveAll([](const TWeakObjectPtr<UTickableConstraint>& ExistingConstraint) -> bool
 	{
 		return ExistingConstraint.IsStale();
 	});
-	
-	if (!bSorted)
-	{
-		return Constraints;
-	}
-
-	UE::Constraints::Graph::SortConstraints(Context.GetWorld(), Constraints);
-	
 	return Constraints;
 }
 
@@ -930,15 +962,14 @@ void FConstraintsManagerController::EvaluateAllConstraints() const
 {
 	using ConstraintPtr = TWeakObjectPtr<UTickableConstraint>;
 
-	static constexpr bool bSorted = true, bTickHandles = true;
+	static constexpr bool bSorted = true;
 	const TArray<ConstraintPtr> Constraints = GetAllConstraints(bSorted);
-	for (const ConstraintPtr& Constraint : Constraints)
+	if (Constraints.IsEmpty())
 	{
-		if (Constraint.IsValid())
-		{
-			Constraint->Evaluate(bTickHandles);
-		}
+		return;
 	}
+
+	UE::Anim::Constraints::EvaluateConstraints(Constraints);
 }
 
 FConstraintsManagerController::FOnSceneComponentConstrained& FConstraintsManagerController::OnSceneComponentConstrained()
@@ -1008,10 +1039,6 @@ void FConstraintsManagerController::InvalidateEvaluationGraph() const
 
 void FConstraintsManagerController::FlushEvaluationGraph() const
 {
-	if (!FConstraintsEvaluationGraph::UseEvaluationGraph())
-	{
-		return;
-	}
 	UConstraintSubsystem* SubSystem = UConstraintSubsystem::Get();
 	if (!SubSystem || !World)
 	{

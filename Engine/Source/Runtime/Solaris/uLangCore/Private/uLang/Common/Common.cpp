@@ -6,16 +6,12 @@
 namespace uLang
 {
 
-SSystemParams& GetSystemParams()
-{
-    static SSystemParams Instance = { 0, nullptr, nullptr, nullptr, nullptr, nullptr };
-    return Instance;
-}
+SSystemParams GSystemParams = {};
 
 const CAllocatorInstance GSystemAllocatorInstance(
-    [](const CAllocatorInstance *, size_t NumBytes) -> void * { return GetSystemParams()._HeapMalloc(NumBytes); },
-    [](const CAllocatorInstance *, void * Memory, size_t NumBytes) -> void * { return GetSystemParams()._HeapRealloc(Memory, NumBytes); },
-    [](const CAllocatorInstance *, void * Memory) { GetSystemParams()._HeapFree(Memory); }
+    [](const CAllocatorInstance *, size_t NumBytes) -> void * { return GSystemParams._HeapMalloc(NumBytes); },
+    [](const CAllocatorInstance *, void * Memory, size_t NumBytes) -> void * { return GSystemParams._HeapRealloc(Memory, NumBytes); },
+    [](const CAllocatorInstance *, void * Memory) { GSystemParams._HeapFree(Memory); }
 );
 
 bool operator==(const SSystemParams& Lhs, const SSystemParams& Rhs)
@@ -29,16 +25,16 @@ bool operator==(const SSystemParams& Lhs, const SSystemParams& Rhs)
 
 EResult Initialize(const SSystemParams & Params)
 {
-    GetSystemParams() = Params;
+    GSystemParams = Params;
 
-    ULANG_ASSERTF(GetSystemParams()._APIVersion == ULANG_API_VERSION, "Version mismatch (expected %d, got %d)! Are you linking with a stale DLL?", int32_t(ULANG_API_VERSION), GetSystemParams()._APIVersion);
+    ULANG_ASSERTF(GSystemParams._APIVersion == ULANG_API_VERSION, "Version mismatch (expected %d, got %d)! Are you linking with a stale DLL?", int32_t(ULANG_API_VERSION), GSystemParams._APIVersion);
 
     return EResult::OK;
 }
 
 bool IsInitialized()
 {
-    return GetSystemParams()._APIVersion != 0;
+    return GSystemParams._APIVersion != 0;
 }
 
 EResult DeInitialize()
@@ -48,7 +44,7 @@ EResult DeInitialize()
 
 void SetGlobalVerbosity(const uLang::ELogVerbosity GlobalVerbosity)
 {
-    GetSystemParams()._Verbosity = GlobalVerbosity;
+    GSystemParams._Verbosity = GlobalVerbosity;
 }
 
 }

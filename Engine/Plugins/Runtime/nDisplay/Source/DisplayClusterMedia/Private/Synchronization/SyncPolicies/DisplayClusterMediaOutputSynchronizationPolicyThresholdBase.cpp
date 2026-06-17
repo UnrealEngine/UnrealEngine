@@ -25,7 +25,7 @@ void FDisplayClusterMediaOutputSynchronizationPolicyThresholdBaseHandler::Synchr
 		// Sleep for a bit longer to skip the alignment timepoint
 		const float SleepTime = TimeLeftSeconds * 1.01f;
 
-		UE_LOG(LogDisplayClusterMediaSync, VeryVerbose, TEXT("'%s': TimeLeft(%lf) < Margin(%lf) --> Sleeping for %lf..."),
+		UE_LOGF(LogDisplayClusterMediaSync, VeryVerbose, "'%ls': TimeLeft(%lf) < Margin(%lf) --> Sleeping for %lf...",
 			*GetMediaDeviceId(), TimeLeftSeconds, MarginSeconds, SleepTime);
 
 		FPlatformProcess::SleepNoStats(SleepTime);

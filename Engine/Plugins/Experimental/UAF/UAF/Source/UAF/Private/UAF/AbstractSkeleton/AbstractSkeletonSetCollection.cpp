@@ -7,6 +7,11 @@
 
 bool UAbstractSkeletonSetCollection::AddSet(const FName InSetName, const FName InParentSetName)
 {
+	if (!IsValidSetName(InSetName))
+	{
+		return false;
+	}
+
 	if (HasSet(InSetName))
 	{
 		return false; // Set with this name already exists
@@ -18,6 +23,10 @@ bool UAbstractSkeletonSetCollection::AddSet(const FName InSetName, const FName I
 
 	SortSetHierarchy();
 
+#if WITH_EDITOR
+	OnSetsChanged.Broadcast();
+#endif
+
 	return true;
 }
 
@@ -28,6 +37,11 @@ bool UAbstractSkeletonSetCollection::HasSet(const FName InSetName) const
 
 bool UAbstractSkeletonSetCollection::RenameSet(const FName OldSetName, const FName NewSetName)
 {
+	if (!IsValidSetName(NewSetName))
+	{
+		return false;
+	}
+
 	if (HasSet(NewSetName))
 	{
 		return false; // Set with this name already exists
@@ -44,6 +58,10 @@ bool UAbstractSkeletonSetCollection::RenameSet(const FName OldSetName, const FNa
 			Set.ParentSetName = NewSetName;
 		}
 	}
+
+#if WITH_EDITOR
+	OnSetsChanged.Broadcast();
+#endif
 
 	return true;
 }
@@ -74,6 +92,10 @@ bool UAbstractSkeletonSetCollection::RemoveSet(const FName SetName)
 
 	SetHierarchy.RemoveAt(SetIndex);
 
+#if WITH_EDITOR
+	OnSetsChanged.Broadcast();
+#endif
+
 	return true;
 }
 
@@ -89,6 +111,10 @@ bool UAbstractSkeletonSetCollection::ReparentSet(const FName SetName, const FNam
 	{
 		SetHierarchy[SetIndex].ParentSetName = NewParentName;
 		SortSetHierarchy();
+
+#if WITH_EDITOR
+		OnSetsChanged.Broadcast();
+#endif
 
 		return true;
 	}
@@ -112,6 +138,11 @@ FName UAbstractSkeletonSetCollection::GetParentSetName(const FName SetName) cons
 const TArrayView<const FAbstractSkeletonSet> UAbstractSkeletonSetCollection::GetSetHierarchy() const
 {
 	return SetHierarchy;
+}
+
+bool UAbstractSkeletonSetCollection::IsValidSetName(const FName SetName) const
+{
+	return !SetName.IsNone();
 }
 
 int32 UAbstractSkeletonSetCollection::GetSetIndex(const FName SetName) const
@@ -161,3 +192,17 @@ FAbstractSkeletonSet& UAbstractSkeletonSetCollection::GetSetRef(const FName SetN
 	check(SetIndex != INDEX_NONE)
 	return SetHierarchy[SetIndex];
 }
+
+#if WITH_EDITOR
+
+FDelegateHandle UAbstractSkeletonSetCollection::RegisterOnSetsChanged(FSimpleMulticastDelegate::FDelegate&& InDelegate)
+{
+	return OnSetsChanged.Add(InDelegate);
+}
+
+bool UAbstractSkeletonSetCollection::UnregisterOnSetsChanged(const FDelegateHandle InHandle)
+{
+	return OnSetsChanged.Remove(InHandle);
+}
+
+#endif // WITH_EDITOR

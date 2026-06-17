@@ -122,9 +122,11 @@ bool UDMMaterialEffectStack::AddEffect(UDMMaterialEffect* InEffect)
 
 	if (GUndo)
 	{
+		Modify();
 		InEffect->Modify();
 	}
 
+	Effects.Remove(nullptr);
 	TArray<UDMMaterialEffect*> IncompatibleEffects = GetIncompatibleEffects(InEffect);
 
 	if (IncompatibleEffects.Num() == 1)
@@ -153,8 +155,6 @@ bool UDMMaterialEffectStack::AddEffect(UDMMaterialEffect* InEffect)
 
 	Effects.Add(InEffect);
 
-	InEffect->Rename(nullptr, this, UE::DynamicMaterial::RenameFlags);
-
 	if (IsComponentAdded())
 	{
 		InEffect->SetComponentState(EDMComponentLifetimeState::Added);
@@ -182,7 +182,6 @@ UDMMaterialEffect* UDMMaterialEffectStack::SetEffect(int32 InIndex, UDMMaterialE
 		}
 
 		OldEffect->SetEnabled(false);
-		OldEffect->Rename(nullptr, GetTransientPackage(), UE::DynamicMaterial::RenameFlags);
 		OldEffect->SetComponentState(EDMComponentLifetimeState::Removed);
 	}
 
@@ -192,7 +191,6 @@ UDMMaterialEffect* UDMMaterialEffectStack::SetEffect(int32 InIndex, UDMMaterialE
 	}
 
 	InEffect->SetEnabled(true);
-	InEffect->Rename(nullptr, this, UE::DynamicMaterial::RenameFlags);
 	InEffect->SetComponentState(EDMComponentLifetimeState::Added);
 
 	Effects[InIndex] = InEffect;
@@ -218,6 +216,11 @@ bool UDMMaterialEffectStack::MoveEffect(int32 InIndex, int32 InNewIndex)
 	}
 
 	UDMMaterialEffect* MovedEffect = Effects[InIndex];
+
+	if (GUndo)
+	{
+		Modify();
+	}
 
 	Effects.RemoveAt(InIndex, EAllowShrinking::No); // Don't allow shrinking.
 	Effects.Insert(MovedEffect, InNewIndex);
@@ -262,11 +265,11 @@ UDMMaterialEffect* UDMMaterialEffectStack::RemoveEffect(int32 InIndex)
 
 	if (GUndo)
 	{
+		Modify();
 		Effect->Modify();
 	}
 
 	Effect->SetEnabled(false);
-	Effect->Rename(nullptr, GetTransientPackage(), UE::DynamicMaterial::RenameFlags);
 	Effect->SetComponentState(EDMComponentLifetimeState::Removed);
 
 	Effects.RemoveAt(InIndex);
@@ -480,7 +483,7 @@ TArray<UDMMaterialEffect*> UDMMaterialEffectStack::GetIncompatibleEffects(UDMMat
 
 	for (const TObjectPtr<UDMMaterialEffect>& Effect : Effects)
 	{
-		if (!Effect->IsCompatibleWith(InEffect))
+		if (!Effect || !Effect->IsCompatibleWith(InEffect))
 		{
 			IncompatibleEffects.Add(Effect);
 		}
@@ -502,7 +505,7 @@ TArray<UDMMaterialEffect*> UDMMaterialEffectStack::RemoveIncompatibleEffects(UDM
 	{
 		UDMMaterialEffect* Effect = Effects[Index];
 
-		if (!Effect->IsCompatibleWith(InEffect))
+		if (!Effect || !Effect->IsCompatibleWith(InEffect))
 		{
 			IncompatibleEffects.Add(Effect);
 			RemoveEffect(Index);

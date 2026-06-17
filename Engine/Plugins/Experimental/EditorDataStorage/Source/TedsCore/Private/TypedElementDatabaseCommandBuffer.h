@@ -32,9 +32,7 @@ namespace UE::Editor::DataStorage
 			void ListColumns(RowHandle Row, ColumnListCallbackRef Callback) const;
 			/** Returns a list of columns and their data addresses (can be null for tags) pending processing for a row.. */
 			void ListColumns(RowHandle Row, ColumnListWithDataCallbackRef Callback);
-			/** Clears all entries in the internal cache for the provided row. */
-			void Clear(RowHandle Row);
-	
+			
 			/**
 			 * @section Queue_* functions create a command that can be stored for later execution in the provided command buffer.
 			 * Typically the Execute_* counter part will be called for execution.
@@ -46,6 +44,8 @@ namespace UE::Editor::DataStorage
 	
 			void Queue_RemoveColumnCommand(RowHandle Row, const UScriptStruct* ColumnType);
 			void Queue_RemoveColumnsCommand(RowHandle Row, FMassFragmentBitSet FragmentsToRemove, FMassTagBitSet TagsToRemove);
+
+			void Queue_AddRemoveColumnsCommand(TConstArrayView<RowHandle> Rows, FMassElementBitSet ColumnsToAdd, FMassElementBitSet ColumnsToRemove);
 	
 			/**
 			 * @section Execute_* functions directly execute a command with limited validation checks.
@@ -71,6 +71,9 @@ namespace UE::Editor::DataStorage
 			static void Execute_RemoveColumnsCommand(
 				FMassEntityManager& MassEntityManager, RowHandle Row,
 				FMassFragmentBitSet FragmentsToRemove, FMassTagBitSet TagsToRemove);
+			static void Execute_AddRemoveColumnsCommand(
+				FMassEntityManager& MassEntityManager, TArrayView<RowHandle> Rows,
+				FMassElementBitSet ElementsToAdd, FMassElementBitSet ElementsToRemove);
 	
 			void ProcessCommands();
 			void ClearCommands();
@@ -78,10 +81,12 @@ namespace UE::Editor::DataStorage
 		private:
 			struct FAddColumnCommand
 			{
+				RowHandle Row;
 				TWeakObjectPtr<const UScriptStruct> ColumnType;
 			};
 			struct FAddDataColumnCommand
 			{
+				RowHandle Row;
 				TWeakObjectPtr<const UScriptStruct> ColumnType;
 				ColumnCopyOrMoveCallback Relocator;
 				void* Data;
@@ -90,37 +95,41 @@ namespace UE::Editor::DataStorage
 			};
 			struct FAddColumnsCommand
 			{
+				RowHandle Row;
 				FMassFragmentBitSet FragmentsToAdd;
 				FMassTagBitSet TagsToAdd;
 			};
 			struct FRemoveColumnCommand
 			{
+				RowHandle Row;
 				TWeakObjectPtr<const UScriptStruct> ColumnType;
 			};
 			struct FRemoveColumnsCommand
 			{
+				RowHandle Row;
 				FMassFragmentBitSet FragmentsToRemove;
 				FMassTagBitSet TagsToRemove;
+			};
+			struct FAddRemoveColumnsCommand
+			{
+				TArrayView<RowHandle> Rows;
+				FMassElementBitSet ElementsToAdd;
+				FMassElementBitSet ElementsToRemove;
 			};
 			using CommandData = TVariant<
 				FAddColumnCommand,
 				FAddDataColumnCommand,
 				FAddColumnsCommand,
 				FRemoveColumnCommand,
-				FRemoveColumnsCommand>;
-	
-			struct FCommand
-			{
-				RowHandle Row;
-				CommandData Data;
-			};
-	
+				FRemoveColumnsCommand,
+				FAddRemoveColumnsCommand>;
+
 			template<typename T>
-			void AddCommand(RowHandle Row, T&& Args);
+			void AddCommand(T&& Args);
 	
 			using PendingColumnMappingKey = TPair<RowHandle, TWeakObjectPtr<const UScriptStruct>>;
 			TMap<PendingColumnMappingKey, void*> PendingColumns;
-			TArray<FCommand> Commands;
+			TArray<CommandData> Commands;
 			FEnvironment& Environment;
 		};
 	} // namespace Legacy

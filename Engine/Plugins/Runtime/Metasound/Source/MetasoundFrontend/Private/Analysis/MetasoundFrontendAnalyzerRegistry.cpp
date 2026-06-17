@@ -32,7 +32,7 @@ namespace Metasound
 				const TUniquePtr<IVertexAnalyzerFactory>* Factory = AnalyzerFactoryRegistry.Find(InAnalyzerName);
 				if (nullptr == Factory)
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Failed to find registered MetaSound Analyzer Factory with name '%s'"), *InAnalyzerName.ToString());
+					UE_LOGF(LogMetaSound, Warning, "Failed to find registered MetaSound Analyzer Factory with name '%ls'", *InAnalyzerName.ToString());
 					return nullptr;
 				}
 

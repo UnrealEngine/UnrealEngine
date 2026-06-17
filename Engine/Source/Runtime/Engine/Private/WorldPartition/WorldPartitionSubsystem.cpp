@@ -11,7 +11,9 @@
 #include "WorldPartition/WorldPartitionStreamingSource.h"
 #include "WorldPartition/WorldPartitionReplay.h"
 #include "WorldPartition/WorldPartitionDraw2DContext.h"
+#include "WorldPartition/WorldPartitionSettings.h"
 #include "WorldPartition/WorldPartitionStreamingPolicy.h"
+#include "WorldPartition/WorldPartitionStreamingTrace.h"
 #include "WorldPartition/ActorDescContainerSubsystem.h"
 #include "WorldPartition/DataLayer/WorldDataLayersActorDesc.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
@@ -49,9 +51,11 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionSubsystem)
 
+
 DECLARE_CYCLE_STAT(TEXT("Update Streaming State"), STAT_WorldPartitionUpdateStreamingState, STATGROUP_WorldPartition);
 DECLARE_CYCLE_STAT(TEXT("Update Streaming State (External)"), STAT_WorldPartitionUpdateStreamingStateExternal, STATGROUP_WorldPartition);
 CSV_DEFINE_CATEGORY(WorldPartition, (!UE_BUILD_SHIPPING));
+
 
 extern int32 GBlockOnSlowStreaming;
 static const FName NAME_WorldPartitionRuntimeHash("WorldPartitionRuntimeHash");
@@ -146,6 +150,14 @@ static FAutoConsoleVariableRef CVarGLevelStreamingContinuouslyIncrementalGCWhile
 	TEXT("wp.Runtime.LevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurgeForWP"),
 	GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurgeForWP,
 	TEXT("Force a GC update when there's more than the number of specified pending purge levels."),
+	ECVF_Default
+);
+
+int32 GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurgeForWP = 0;	// Disabled by default
+static FAutoConsoleVariableRef CVarGLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurgeForWP(
+	TEXT("wp.Runtime.LevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurgeForWP"),
+	GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurgeForWP,
+	TEXT("Force a GC update when there's more than the number of specified Actors (from levels) pending purge."),
 	ECVF_Default
 );
 
@@ -390,7 +402,7 @@ TMap<FActorContainerID, TSet<FGuid>> UWorldPartitionSubsystem::GetFilteredActors
 		const TMap<FSoftObjectPath, FWorldPartitionActorFilter::FDataLayerFilter>& DataLayerFilters = DataLayerFiltersPerContainer.FindChecked(InContainerID);
 		for (FActorDescList::TConstIterator<> ActorDescIt(InContainer); ActorDescIt; ++ActorDescIt)
 		{
-			if (ActorDescIt->GetDataLayers().Num() > 0 && ActorDescIt->IsUsingDataLayerAsset())
+			if (ActorDescIt->GetDataLayers().Num() > 0)
 			{
 				bool bExcluded = false;
 				for (FName DataLayerName : ActorDescIt->GetDataLayers())
@@ -472,6 +484,10 @@ void UWorldPartitionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	GetWorld()->OnWorldPartitionUninitialized().AddUObject(this, &UWorldPartitionSubsystem::OnWorldPartitionUninitialized);
 	if (GetWorld()->IsGameWorld())
 	{
+#if WITH_EDITOR
+		FWorldDelegates::OnStartGameInstance.AddUObject(this, &UWorldPartitionSubsystem::OnStartGameInstance);
+#endif // WITH_EDITOR
+
 		FLevelStreamingDelegates::OnLevelBeginMakingVisible.AddUObject(this, &UWorldPartitionSubsystem::OnLevelBeginMakingVisible);
 		FLevelStreamingDelegates::OnLevelBeginMakingInvisible.AddUObject(this, &UWorldPartitionSubsystem::OnLevelBeginMakingInvisible);
 		FLevelStreamingDelegates::OnLevelStreamingTargetStateChanged.AddUObject(this, &UWorldPartitionSubsystem::OnLevelStreamingTargetStateChanged);
@@ -501,6 +517,10 @@ void UWorldPartitionSubsystem::Deinitialize()
 		FLevelStreamingDelegates::OnLevelBeginMakingInvisible.RemoveAll(this);
 		FLevelStreamingDelegates::OnLevelStreamingTargetStateChanged.RemoveAll(this);
 		FLevelStreamingDelegates::OnLevelStreamingStateChanged.RemoveAll(this);
+
+#if WITH_EDITOR
+		FWorldDelegates::OnStartGameInstance.RemoveAll(this);
+#endif // WITH_EDITOR
 	}
 
 	// At this point World Partition should be uninitialized
@@ -556,6 +576,13 @@ uint32 UWorldPartitionSubsystem::GetOverriddenLoadingRangesEpoch()
 }
 #endif
 
+#if WITH_EDITOR
+void UWorldPartitionSubsystem::OnStartGameInstance(UGameInstance* GameInstance)
+{
+	InitDynamicLoadingRangeScale();
+}
+#endif // WITH_EDITOR
+
 void UWorldPartitionSubsystem::OnWorldPartitionInitialized(UWorldPartition* InWorldPartition)
 {
 	if (RegisteredWorldPartitions.IsEmpty())
@@ -566,9 +593,11 @@ void UWorldPartitionSubsystem::OnWorldPartitionInitialized(UWorldPartition* InWo
 		if (GetWorld()->IsGameWorld())
 		{
 			LevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge = GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge;
+			LevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge = GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge;
 			LevelStreamingForceGCAfterLevelStreamedOut = GLevelStreamingForceGCAfterLevelStreamedOut;
 
 			GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge = GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurgeForWP;
+			GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge = GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurgeForWP;
 			GLevelStreamingForceGCAfterLevelStreamedOut = 0;
 		}
 	}
@@ -627,6 +656,7 @@ void UWorldPartitionSubsystem::OnWorldPartitionUninitialized(UWorldPartition* In
 		if (GetWorld()->IsGameWorld())
 		{
 			GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge = LevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge;
+			GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge = LevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge;
 			GLevelStreamingForceGCAfterLevelStreamedOut = LevelStreamingForceGCAfterLevelStreamedOut;
 		}
 
@@ -679,6 +709,8 @@ void UWorldPartitionSubsystem::OnLevelStreamingStateChanged(UWorld* InWorld, con
 	{
 		return;
 	}
+
+	UE_TRACE_WP_STREAMING_CONTAINER_STATE(InWorld, InStreamingLevel, NewState);
 
 	UpdateLoadingAndPendingLoadStreamingLevels(InStreamingLevel);
 
@@ -757,7 +789,7 @@ void UWorldPartitionSubsystem::RegisterStreamingSourceProvider(IWorldPartitionSt
 {
 	bool bIsAlreadyInSet = false;
 	StreamingSourceProviders.Add(StreamingSource, &bIsAlreadyInSet);
-	UE_CLOG(bIsAlreadyInSet, LogWorldPartition, Warning, TEXT("Streaming source provider already registered."));
+	UE_CLOGF(bIsAlreadyInSet, LogWorldPartition, Warning, "Streaming source provider already registered.");
 }
 
 bool UWorldPartitionSubsystem::IsStreamingSourceProviderRegistered(IWorldPartitionStreamingSourceProvider* StreamingSource) const
@@ -914,7 +946,7 @@ static FAutoConsoleVariableRef CVarUpdateStreamingSources(
 	TEXT("Set to 0 to stop updating (freeze) world partition streaming sources."));
 
 #if WITH_EDITOR
-static const FName NAME_SIEStreamingSource(TEXT("SIE"));
+static const FName NAME_SIEStreamingSource("SIE");
 #endif
 
 bool UWorldPartitionSubsystem::IsServer(const UWorld* InWorld)
@@ -1042,6 +1074,7 @@ void UWorldPartitionSubsystem::UpdateStreamingSources()
 	}
 
 	StreamingSourcesHash = 0;
+
 	const double CurrentTime = World->GetTimeSeconds();
 	for (FWorldPartitionStreamingSource& StreamingSource : StreamingSources)
 	{
@@ -1056,7 +1089,11 @@ void UWorldPartitionSubsystem::UpdateStreamingSources()
 		StreamingSource.UpdateHash();
 		// Build hash for all streaming sources
 		StreamingSourcesHash = HashCombine(StreamingSourcesHash, StreamingSource.GetHash());
+
+		UE_TRACE_WP_STREAMING_SOURCE_STATE(World, StreamingSource);
 	}
+
+	UE_TRACE_WP_STREAMING_SOURCE_END_UPDATES(World);
 
 	// Cleanup StreamingSourcesVelocity
 	for (auto It(StreamingSourcesVelocity.CreateIterator()); It; ++It)
@@ -1097,6 +1134,22 @@ void UWorldPartitionSubsystem::GetStreamingSources(const UWorldPartition* InWorl
 			StreamingSource.Location = WorldToLocal.TransformPosition(StreamingSource.Location);
 			StreamingSource.Rotation = WorldToLocal.TransformRotation(StreamingSource.Rotation.Quaternion()).Rotator();
 			StreamingSource.Velocity = WorldToLocal.TransformVector(StreamingSource.Velocity);
+		}
+	}
+}
+
+void UWorldPartitionSubsystem::UpdateStreamingSourcesVelocity(const UWorldPartition* InWorldPartition, TArray<FWorldPartitionStreamingSource>& InOutStreamingSources) const
+{
+	if (InOutStreamingSources.Num())
+	{
+		const FTransform WorldToLocal = InWorldPartition->GetInstanceTransform().Inverse();
+		for (FWorldPartitionStreamingSource& StreamingSourceToUpdate : InOutStreamingSources)
+		{
+			// Here we can't assume that StreamingSources matches InOutStreamingSources, so we find the streaming sources based on its name
+			if (const FWorldPartitionStreamingSource* StreamingSource = StreamingSources.FindByPredicate([Name = StreamingSourceToUpdate.Name](const FWorldPartitionStreamingSource& Source) { return Source.Name == Name; }))
+			{
+				StreamingSourceToUpdate.Velocity = WorldToLocal.TransformVector(StreamingSource->Velocity);
+			}
 		}
 	}
 }
@@ -1202,7 +1255,10 @@ void UWorldPartitionSubsystem::UpdateStreamingStateInternal(const UWorld* InWorl
 
 	ON_SCOPE_EXIT
 	{
-		WorldPartitionSubsystem->OnStreamingStateUpdated().Broadcast();
+		if (WorldPartitionSubsystem)
+		{
+			WorldPartitionSubsystem->OnStreamingStateUpdated().Broadcast();
+		}
 	};
 
 	TArray<TObjectPtr<UWorldPartition>> RegisteredWorldPartitionsCopy;
@@ -1211,7 +1267,7 @@ void UWorldPartitionSubsystem::UpdateStreamingStateInternal(const UWorld* InWorl
 		if (RegisteredWorldPartitionsCopy.IsEmpty())
 		{
 			// Make temp copy of array as UpdateStreamingState may FlushAsyncLoading, which may add a new world partition to RegisteredWorldPartitions while iterating
-			RegisteredWorldPartitionsCopy = InWorldPartition ? TArray<TObjectPtr<UWorldPartition>>({ InWorldPartition }) : WorldPartitionSubsystem->RegisteredWorldPartitions;
+			RegisteredWorldPartitionsCopy = InWorldPartition ? TArray<TObjectPtr<UWorldPartition>>({ InWorldPartition }) : (WorldPartitionSubsystem) ? WorldPartitionSubsystem->RegisteredWorldPartitions : TArray<TObjectPtr<UWorldPartition>>{};
 		}
 		return RegisteredWorldPartitionsCopy;
 	};
@@ -1226,7 +1282,7 @@ void UWorldPartitionSubsystem::UpdateStreamingStateInternal(const UWorld* InWorl
 
 	const bool bIsServer = IsServer(InWorld);
 	const bool bServerStreamingEnabled = bIsServer && WorldPartitionSubsystem && WorldPartitionSubsystem->HasAnyWorldPartitionServerStreamingEnabled();
-	const int32 WorldPartitionUpdateCount = InWorldPartition ? 1 : WorldPartitionSubsystem->RegisteredWorldPartitions.Num();
+	const int32 WorldPartitionUpdateCount = InWorldPartition ? 1 : (WorldPartitionSubsystem) ? WorldPartitionSubsystem->RegisteredWorldPartitions.Num() : 0;
 
 	const bool bIsInBlockTillLevelStreamingCompleted = InWorld->GetIsInBlockTillLevelStreamingCompleted();
 	const bool bForceDisableIncrementalUpdate = IsHighPriorityLoading(InWorld) || !InWorld->bMatchStarted || InWorld->IsInSeamlessTravel() || bIsInBlockTillLevelStreamingCompleted;
@@ -1235,11 +1291,18 @@ void UWorldPartitionSubsystem::UpdateStreamingStateInternal(const UWorld* InWorl
 									!bForceDisableIncrementalUpdate &&
 									(!bIsServer || bServerStreamingEnabled); // No increment on server except if server streaming is enabled
 
+#if WITH_EDITOR
+	if (WorldPartitionSubsystem)
+	{
+		WorldPartitionSubsystem->UpdateDynamicLoadingRangeScale();
+	}
+#endif // WITH_EDITOR
+
 	// Update streaming state of all registered world partitions
 	if (bIncrementalUpdate)
 	{
 		// Early out if incremental update doesn't complete
-		if (!WorldPartitionSubsystem->IncrementalUpdateStreamingState())
+		if (WorldPartitionSubsystem && !WorldPartitionSubsystem->IncrementalUpdateStreamingState())
 		{
 			return;
 		}
@@ -1578,7 +1641,7 @@ void UWorldPartitionSubsystem::Draw(UCanvas* Canvas, class APlayerController* PC
 		const TArray<FWorldPartitionStreamingSource>& LocalStreamingSources = SingleWorldPartition ? SingleWorldPartition->GetStreamingSources() : StreamingSources;
 		if (LocalStreamingSources.Num() > 0)
 		{
-			FString Title(TEXT("Streaming Sources"));
+			FString Title("Streaming Sources");
 			FWorldPartitionDebugHelper::DrawText(Canvas, Title, GEngine->GetSmallFont(), FColor::Yellow, CurrentOffset);
 
 			FVector2D Pos = CurrentOffset;
@@ -1677,6 +1740,71 @@ void UWorldPartitionSubsystem::DrawStreamingStatusLegend(class UCanvas* Canvas, 
 	Offset.X += MaxTextWidth + 10;
 }
 
+#if WITH_EDITOR
+
+namespace UE
+{
+	namespace Private
+	{
+		void AssignLinearScale(FDynamicLoadingRangeScales& Scales, float Linear)
+		{
+			Scales.LinearScale = Linear;
+			Scales.Scale2D = FMath::Sqrt(Scales.LinearScale);
+			Scales.Scale3D = FMath::Pow(Scales.LinearScale, 1.f / 3.f);
+		}
+	}
+}
+
+void UWorldPartitionSubsystem::InitDynamicLoadingRangeScale()
+{
+	if (GetWorld()->GetWorldSettings()->GetDynamicLoadingRangeScalingEnable())
+	{
+		FDynamicLoadingRangeScaling& ScaleSettings = GetWorld()->GetWorldSettings()->DynamicLoadingRangeScaling;
+		UE::Private::AssignLinearScale(LoadingRangeScales, FMath::Clamp(ScaleSettings.InitialDynamicLoadingRangeScaling, 0.f, 100.f) * 0.01f);
+		DynamicLoadingRangeScaleStartTime = GetWorld()->GetTimeSeconds();
+	}
+	else
+	{
+		UE::Private::AssignLinearScale(LoadingRangeScales, 1.f);
+	}
+}
+
+void UWorldPartitionSubsystem::UpdateDynamicLoadingRangeScale()
+{
+	if (LoadingRangeScales.LinearScale < 1.f) // Can skip the update if the scale is at 1.f already
+	{
+		if (GetWorld()->GetWorldSettings()->GetDynamicLoadingRangeScalingEnable())
+		{
+			FDynamicLoadingRangeScaling& ScaleSettings = GetWorld()->GetWorldSettings()->DynamicLoadingRangeScaling;
+			// ScaleSettings.InitialDynamicLoadingRangeScaling is a percentage value
+			float InitialScale = FMath::Clamp(ScaleSettings.InitialDynamicLoadingRangeScaling * 0.01f, 0.f, 1.f);
+			if (GetWorld()->GetIsInBlockTillLevelStreamingCompleted() && (LoadingRangeScales.LinearScale == InitialScale))
+			{
+				// Do not interpolate as long as we are still loading the levels, and use the initial loading range
+				DynamicLoadingRangeScaleStartTime = GetWorld()->GetTimeSeconds(); // StartTime is the time when initial level loading is complete, so update the time
+			}
+			else
+			{
+				// Start interpolating
+				float InterpolationTime = GetWorld()->GetTimeSeconds() - DynamicLoadingRangeScaleStartTime;
+				float Delay = FMath::Max(ScaleSettings.DynamicLoadingRangeScalingDelay, 0.0f);
+				float Duration = FMath::Max(ScaleSettings.DynamicLoadingRangeScalingDuration, 0.0f);
+
+				float EffectiveTime = InterpolationTime - Delay;
+				float Progress = (EffectiveTime < 0.f) ? 0.f : (Duration == 0.f) ? 1.f : FMath::Min(EffectiveTime / Duration, 1.f);
+				UE::Private::AssignLinearScale(LoadingRangeScales, Progress * (1.f - InitialScale) + InitialScale);
+			}
+		}
+		else
+		{
+			// Reset scale to 1.f if user disables the feature during runtime
+			UE::Private::AssignLinearScale(LoadingRangeScales, 1.f);
+		}
+	}
+}
+
+#endif // WITH_EDITOR
+
 /*
  * FStreamingSourceVelocity Implementation
  */
@@ -1697,7 +1825,7 @@ FVector FStreamingSourceVelocity::GetAverageVelocity(const FVector& NewPosition,
 
 	if (DeltaSeconds <= 0.0)
 	{
-		UE_LOG(LogWorldPartition, Verbose, TEXT("Detected Invalid Delta Time: %s"), *SourceName.ToString());
+		UE_LOGF(LogWorldPartition, Verbose, "Detected Invalid Delta Time: %ls", *SourceName.ToString());
 		AvgVelocity = FVector::Zero();
 	}
 	else
@@ -1714,17 +1842,17 @@ FVector FStreamingSourceVelocity::GetAverageVelocity(const FVector& NewPosition,
 
 		if (bNewSource)
 		{
-			UE_LOG(LogWorldPartition, Verbose, TEXT("New Streaming Source: %s -> Position: %s"), *SourceName.ToString(), *NewPosition.ToString());
+			UE_LOGF(LogWorldPartition, Verbose, "New Streaming Source: %ls -> Position: %ls", *SourceName.ToString(), *NewPosition.ToString());
 			AvgVelocity = FVector::Zero();
 		}
 		else if (Distance > TeleportDistance)
 		{
-			UE_LOG(LogWorldPartition, Verbose, TEXT("Detected Streaming Source Teleport: %s -> Last Position: %s -> New Position: %s"), *SourceName.ToString(), *LastPosition.ToString(), *NewPosition.ToString());
+			UE_LOGF(LogWorldPartition, Verbose, "Detected Streaming Source Teleport: %ls -> Last Position: %ls -> New Position: %ls", *SourceName.ToString(), *LastPosition.ToString(), *NewPosition.ToString());
 			AvgVelocity = FVector::Zero();
 		}
 		else if  (DeltaSeconds > MaxDeltaSeconds)
 		{
-			UE_LOG(LogWorldPartition, Verbose, TEXT("Detected Inactive Streaming Source: %s -> Last Position: %s -> New Position: %s"), *SourceName.ToString(), *LastPosition.ToString(), *NewPosition.ToString());
+			UE_LOGF(LogWorldPartition, Verbose, "Detected Inactive Streaming Source: %ls -> Last Position: %ls -> New Position: %ls", *SourceName.ToString(), *LastPosition.ToString(), *NewPosition.ToString());
 			AvgVelocity = FVector::Zero();
 		}
 		else

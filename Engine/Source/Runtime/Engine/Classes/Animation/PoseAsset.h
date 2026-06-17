@@ -20,6 +20,7 @@ class USkeletalMeshComponent;
 struct FLiveLinkCurveElement;
 struct FReferenceSkeleton;
 class FPoseAssetDetails;
+class FAnimationRuntimeRetargetBoneTransformContext;
 
 /** 
  * Pose data 
@@ -78,6 +79,133 @@ struct FPoseAssetInfluences
 	TArray<FPoseAssetInfluence> Influences;
 };
 
+USTRUCT()
+struct FPoseAssetInfluenceForPose
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY()
+	int32 TrackIndex = INDEX_NONE;
+
+	UPROPERTY()
+	int32 BoneTransformIndex = INDEX_NONE;
+};
+
+/**
+ * Intermediary Interface class to be implemented to extract information from a pose asset.
+ * This is used for UPoseAsset::GetAnimationPose, for example.
+ */
+class FPoseAssetExtractionContext
+{
+public:
+	FPoseAssetExtractionContext() {}
+	virtual ~FPoseAssetExtractionContext() {}
+
+	/**
+	 * The number of pose curves available in this context
+	 * @return The number of pose curves available in this context
+	 */
+	virtual int32 NumPoses() const = 0;
+
+	/**
+	 * Retrieves the name of the pose given an index.
+	 * @param InPoseIndexInContext The index of the pose to return the name of
+	 * @return The name of the pose given the index
+	 */
+	virtual const FName& GetPoseName(const int32& InPoseIndexInContext) const = 0;
+
+	/**
+	 * Retrieves the index of the pose in the pose asset given the index of the pose within the context.
+	 * @param InPoseIndexInContext The index of the pose within the context
+	 * @return The index of the pose in the pose asset
+	 */
+	virtual int32 GetPoseIndexInPoseAsset(const int32& InPoseIndexInContext) const = 0;
+
+	/**
+	 * Retrieves the weight / value of a pose in the context
+	 * @param InPoseIndexInContext The index of the pose in the context
+	 * @return The weight / value of a pose in the context
+	 */
+	virtual float GetPoseWeight(const int32& InPoseIndexInContext) const = 0;
+
+	/**
+	 * Retrieves the pose stored in the context as a FPoseCurve
+	 * @param InPoseIndexInContext The index of the pose in the context
+	 * @return The FPoseCurve representing the stored pose in the context
+	 */
+	virtual FPoseCurve GetPoseCurve(const int32& InPoseIndexInContext) const
+	{
+		return FPoseCurve(
+			GetPoseIndexInPoseAsset(InPoseIndexInContext),
+			GetPoseName(InPoseIndexInContext),
+			GetPoseWeight(InPoseIndexInContext)
+		);
+	}
+
+	/**
+	 * Returns the number of curves stored in the context
+	 * @return The number of curves stored in the context
+	 */
+	virtual int32 NumCurves() const = 0;
+
+	/**
+	 * Blends an existing blended curve onto this context given a weight
+	 * @param InCurve The curve to blend onto this context
+	 * @param InWeight The weight to use when blending
+	 */
+	virtual void BlendPoseCurve(const FBlendedCurve& InCurve, float InWeight) = 0;
+
+	/**
+	 * Returns the target skeleton this context is using
+	 * @param bEvenIfUnreachable If true the skeleton will be returned using a most expensive lookup if the cached weakptr is invalid
+	 * @return The target skeleton this context is using
+	 */
+	virtual const USkeleton* GetTargetSkeleton(bool bEvenIfUnreachable = false) const = 0;
+
+	/**
+	 * Returns true if a given bone is required to be computed.
+	 * @param InOutputBoneIndex The bone index within the context
+	 * @return True if a given bone is required to be computed.
+	 */
+	virtual bool IsOutputBoneRequired(const int32& InOutputBoneIndex) const = 0;
+
+	/**
+	 * Returns the bone index within the output pose of this context given the skeleton pose bone index
+	 * @param InSkeletonBoneIndex The index of the bone in the skeleton's pose
+	 * @return The bone index within the output pose
+	 */
+	virtual int32 GetOutputPoseBoneIndexFromSkeletonPoseBoneIndex(const int32& InSkeletonBoneIndex) const = 0;
+
+	/**
+	 * Returns the curve filter to apply when blending curves (or nullptr)
+	 * @return The curve filter to apply when blending curves (or nullptr)
+	 */
+	virtual const UE::Anim::FCurveFilter* GetCurveFilter() const = 0;
+
+	/**
+	 * Resets the output pose to additive identity (with zero scale)
+	 */
+	virtual void ResetPoseToAdditiveIdentity() = 0;
+
+	/**
+	 * Resets the output pose to the reference pose
+	 */
+	virtual void ResetPoseToRefPose() = 0;
+
+	/**
+	 * Returns the transform within the output pose given a bone index
+	 * @param InOutputBoneIndex The index of the bone within this context
+	 * @return The transform within the output pose given a bone index
+	 */
+	virtual FTransform& GetOutputTransform(const int32& InOutputBoneIndex) = 0;
+
+	/**
+	 * Returns the context to use for FAnimationRuntime::RetargetBoneTransform
+	 * @return The context to use for FAnimationRuntime::RetargetBoneTransform
+	 */
+	virtual const FAnimationRuntimeRetargetBoneTransformContext* GetRetargetBoneTransformContext() const = 0;
+};
+
 /**
 * Pose data container
 * 
@@ -96,8 +224,10 @@ public:
 private:
 #if WITH_EDITORONLY_DATA
 	// pose names - horizontal data
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	TArray<FSmartName> PoseNames_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	// pose names - horizontal data
@@ -138,6 +268,7 @@ private:
 	bool IsValid() const { return PoseFNames.Num() == Poses.Num() && Tracks.Num() == TrackBoneIndices.Num(); }
 	ENGINE_API void GetPoseCurve(const FPoseData* PoseData, FBlendedCurve& OutCurve) const;
 	ENGINE_API void BlendPoseCurve(const FPoseData* PoseData, FBlendedCurve& OutCurve, float Weight) const;
+	ENGINE_API void BlendPoseCurve(const FPoseData* PoseData, FPoseAssetExtractionContext* InOutContext, float Weight) const;
 
 	// we have to delete tracks if skeleton has modified
 	// usually this may not be issue since once cooked, it should match
@@ -176,7 +307,6 @@ struct TStructOpsTypeTraits<FPoseDataContainer> : public TStructOpsTypeTraitsBas
 		WithPostSerialize = true,
 	};
 };
-
 
 /**
  * Pose Asset that can be blended by weight of curves 
@@ -235,7 +365,8 @@ public:
 	*/
 	UE_DEPRECATED(4.26, "Use GetAnimationPose with other signature")
 	ENGINE_API bool GetAnimationPose(struct FCompactPose& OutPose, FBlendedCurve& OutCurve, const FAnimExtractContext& ExtractionContext) const;
-	ENGINE_API bool GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext) const;
+	ENGINE_API bool GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext, const bool bIgnoreSourceAnimationCurves = false, const bool bAllowNegativeWeights = false) const;
+	ENGINE_API bool GetAnimationPose(FPoseAssetExtractionContext* InOutContext, const bool bIgnoreSourceAnimationCurves = false, const bool bAllowNegativeWeights = false) const;
 
 	UE_DEPRECATED(4.26, "Use GetBaseAnimationPose with other signature")
 	ENGINE_API void GetBaseAnimationPose(struct FCompactPose& OutPose, FBlendedCurve& OutCurve) const;
@@ -254,8 +385,6 @@ public:
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 //End UObject Interface
 
 public:
@@ -263,18 +392,20 @@ public:
 	ENGINE_API int32 GetNumCurves() const;
 	ENGINE_API int32 GetNumTracks() const;
 
-	UE_DEPRECATED(5.3, "Please use GetPoseFNames.")
-	ENGINE_API const TArray<FSmartName> GetPoseNames() const;
-	
 	ENGINE_API const TArray<FName>& GetPoseFNames() const;
 	ENGINE_API const TArray<FName>& GetTrackNames() const;
 
-	UE_DEPRECATED(5.3, "Please use GetCurveFNames.")
-	ENGINE_API const TArray<FSmartName> GetCurveNames() const;
-	
 	ENGINE_API const TArray<FName> GetCurveFNames() const;
 	ENGINE_API const TArray<FAnimCurveBase>& GetCurveData() const;
-	ENGINE_API const TArray<float> GetCurveValues(const int32 PoseIndex) const;
+	ENGINE_API const TArray<float>& GetCurveValues(const int32 PoseIndex) const;
+
+#if WITH_EDITOR
+	// Return full / absolute curve values. Will do conversion if PoseAsset is Additive. 
+	ENGINE_API const TArray<float>& GetFullCurveValues(const int32 PoseIndex) const;
+#endif
+	// Return relative / additive curve values. Will give access to raw data and won't do conversion.
+	// This is the same as GetCurveValues
+	ENGINE_API const TArray<float>& GetRawCurveValues(const int32 PoseIndex) const;
 
 	/** Find index of a track with a given bone name. Returns INDEX_NONE if not found. */
 	ENGINE_API const int32 GetTrackIndexByName(const FName& InTrackName) const;
@@ -285,8 +416,6 @@ public:
 	 */
 	ENGINE_API bool GetCurveValue(const int32 PoseIndex, const int32 CurveIndex, float& OutValue) const;
 
-	UE_DEPRECATED(5.3, "Please use ContainsPose that takes a FName.")
-	bool ContainsPose(const FSmartName& InPoseName) const { return PoseContainer.Contains(InPoseName.DisplayName); }
 	ENGINE_API bool ContainsPose(const FName& InPoseName) const;
 
 #if WITH_EDITOR
@@ -306,24 +435,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category=PoseAsset)
     bool SetBasePoseName(const FName& NewBasePoseName);
 
-	UE_DEPRECATED(5.3, "Please use AddPoseWithUniqueName.")
-	bool AddOrUpdatePoseWithUniqueName(const USkeletalMeshComponent* MeshComponent, FSmartName* OutPoseName = nullptr) { return false; }
-	
 	ENGINE_API FName AddPoseWithUniqueName(const USkeletalMeshComponent* MeshComponent);
-	
-	UE_DEPRECATED(5.3, "Please use AddOrUpdatePose that takes a FName.")
-	void AddOrUpdatePose(const FSmartName& PoseName, const USkeletalMeshComponent* MeshComponent, bool bUpdateCurves = true) { AddOrUpdatePose(PoseName.DisplayName, MeshComponent, bUpdateCurves); }
 
 	ENGINE_API void AddOrUpdatePose(const FName& PoseName, const USkeletalMeshComponent* MeshComponent, bool bUpdateCurves = true);
 
-	UE_DEPRECATED(5.3, "Please use AddReferencePose that takes a FName.")
-	ENGINE_API void AddReferencePose(const FSmartName& PoseName, const FReferenceSkeleton& ReferenceSkeleton);
-
 	ENGINE_API void AddReferencePose(const FName& PoseName, const FReferenceSkeleton& ReferenceSkeleton);
 
-	UE_DEPRECATED(5.3, "Please use CreatePoseFromAnimation that takes a ptr to an array of FNames.")
-	void CreatePoseFromAnimation(class UAnimSequence* AnimSequence, const TArray<FSmartName>* InPoseNames) {}
-	
 	ENGINE_API void CreatePoseFromAnimation(class UAnimSequence* AnimSequence, const TArray<FName>* InPoseNames = nullptr);
 
 	/** Contained poses are re-generated from the provided Animation Sequence*/
@@ -335,20 +452,10 @@ public:
 	virtual void ReplaceReferredAnimations(const TMap<UAnimationAsset*, UAnimationAsset*>& ReplacementMap) override;
 	// End AnimationAsset interface
 
-	UE_DEPRECATED(5.3, "Please use ModifyPoseName that does not take a UID.")
-	bool ModifyPoseName(FName OldPoseName, FName NewPoseName, const SmartName::UID_Type* NewUID) { return ModifyPoseName(OldPoseName, NewPoseName); }
-
 	ENGINE_API bool ModifyPoseName(FName OldPoseName, FName NewPoseName);
-
-	
-	UE_DEPRECATED(5.3, "Please use RenamePoseOrCurveName.")
-	ENGINE_API void RenameSmartName(const FName& InOriginalName, const FName& InNewName);
 
 	// Rename poses or curves using the names supplied
 	ENGINE_API void RenamePoseOrCurveName(const FName& InOriginalName, const FName& InNewName);
-
-	UE_DEPRECATED(5.3, "Please use RemovePoseOrCurveNames.")
-	ENGINE_API void RemoveSmartNames(const TArray<FName>& InNamesToRemove);
 
 	// Remove poses or curves using the names supplied
 	ENGINE_API void RemovePoseOrCurveNames(const TArray<FName>& InNamesToRemove);
@@ -357,12 +464,20 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	// Return full (local space, non additive) pose. Will do conversion if PoseAsset is Additive. 
 	ENGINE_API bool GetFullPose(int32 PoseIndex, TArray<FTransform>& OutTransforms) const;
-	
+	ENGINE_API const TArray<FTransform>& GetFullPose(int32 PoseIndex) const;
+#endif
+
+	// Return local (local space, additive) pose. Will give access to raw data and won't do conversion 
+	ENGINE_API bool GetRawPose(int32 PoseIndex, TArray<FTransform>& OutTransforms) const;
+	ENGINE_API const TArray<FTransform>& GetRawPose(int32 PoseIndex) const;
+
+#if WITH_EDITOR
 	// util to return transform of a bone from the pose asset in component space, by walking up tracks in pose asset */
 	ENGINE_API FTransform GetComponentSpaceTransform(FName BoneName, const TArray<FTransform>& LocalTransforms) const;
 
 	// util to return transform of a bone from the pose asset in local space */
 	ENGINE_API const FTransform& GetLocalSpaceTransform(FName BoneName, int32 PoseIndex = 0) const;
+	ENGINE_API const FTransform& GetLocalSpaceTransform(int32 TrackIndex, int32 PoseIndex = 0) const;
 
 	ENGINE_API int32 DeletePoses(TArray<FName> PoseNamesToDelete);
 	ENGINE_API int32 DeleteCurves(TArray<FName> CurveNamesToDelete);
@@ -373,6 +488,13 @@ public:
 	int32 GetBasePoseIndex() const { return BasePoseIndex;  }
 	ENGINE_API const int32 GetPoseIndexByName(const FName& InBasePoseName) const;
 	ENGINE_API const int32 GetCurveIndexByName(const FName& InCurveName) const;
+
+	ENGINE_API bool GetBasePoseTransform(TArray<FTransform>& OutBasePose, TArray<float>& OutBaseCurve) const;
+	ENGINE_API bool GetTrackInfluencesForPose(const int32 PoseIndex, TArray<FPoseAssetInfluenceForPose>& OutInfluences) const;
+	ENGINE_API bool GetTrackInfluencesForPoses(const TArrayView<const FPoseCurve>& InPoses, TArray<FPoseAssetInfluenceForPose>& OutInfluences) const;
+	ENGINE_API bool ConvertToFullPose(const int32 PoseIndex, TArray<FTransform>& OutFullPose, TArray<FPoseAssetInfluenceForPose>& OutInfluences, TArray<float>& OutFullCurves) const;
+	ENGINE_API bool ConvertToFullPose(const int32 PoseIndex, TArray<FTransform>& OutFullPose, TArray<FPoseAssetInfluenceForPose>& OutInfluences) const;
+	ENGINE_API bool ConvertToFullPose(const int32 PoseIndex, TArray<float>& OutFullCurves) const;
 
 #if WITH_EDITOR
 private: 
@@ -393,14 +515,9 @@ public:
 		OnPoseListChanged.Remove(Handle);
 	}
 
-	UE_DEPRECATED(5.3, "Please use GetUniquePoseName scoped to this pose asset.")
-	ENGINE_API static FName GetUniquePoseName(const USkeleton* Skeleton);
-	UE_DEPRECATED(5.3, "Please use GetUniquePoseName.")
-	ENGINE_API static FSmartName GetUniquePoseSmartName(USkeleton* Skeleton);
-	
 	ENGINE_API static FName GetUniquePoseName(UPoseAsset* PoseAsset);
 	ENGINE_API FGuid GetSourceAnimationGuid() const;
-
+	
 protected:
 	virtual void RemapTracksToNewSkeleton(USkeleton* NewSkeleton, bool bConvertSpaces) override;
 private: 
@@ -410,7 +527,6 @@ private:
 
 	void ConvertToFullPose();
 	void ConvertToAdditivePose(int32 NewBasePoseIndex);
-	bool GetBasePoseTransform(TArray<FTransform>& OutBasePose, TArray<float>& OutCurve) const;
 	void Reinitialize();
 
 	// After any update to SourceLocalPoses, this does update runtime data
@@ -443,9 +559,8 @@ public:
 	ENGINE_API void UpdateRetargetSourceAssetData();
 #endif
 
-private:
-	const TArray<FTransform>& GetRetargetTransforms() const;
-	FName GetRetargetTransformsSourceName() const;
+	ENGINE_API const TArray<FTransform>& GetRetargetTransforms() const;
+	ENGINE_API FName GetRetargetTransformsSourceName() const;
 
 	friend class FPoseAssetDetails;
 };

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ControlRigBlueprintEditorLibrary.h"
-#include "Editor/SRigHierarchy.h"
-#include "Editor/SModularRigModel.h"
+
+#include "ControlRigAssetActions.h"
+#include "Editor/Hierarchy/Views/SRigHierarchy.h"
+#include "Editor/Hierarchy/Views/SModularRigHierarchy.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "RigVMModel/RigVMPin.h"
 
@@ -89,7 +91,7 @@ void UControlRigBlueprintEditorLibrary::SetupAllEditorMenus()
 {
 	SRigHierarchy::CreateContextMenu();
 	SRigHierarchy::CreateDragDropMenu();
-	SModularRigModel::CreateContextMenu();
+	SModularRigHierarchy::CreateContextMenu();
 }
 
 TArray<FRigModuleDescription> UControlRigBlueprintEditorLibrary::GetAvailableRigModules()
@@ -128,4 +130,9 @@ TArray<FRigModuleDescription> UControlRigBlueprintEditorLibrary::GetAvailableRig
 	}
 	
 	return ModuleDescriptions;
+}
+
+UControlRigRuntimeAsset* UControlRigBlueprintEditorLibrary::CreateControlRigAssetFromBlueprint(UControlRigBlueprint* InRigBlueprint)
+{
+	return FControlRigAssetActions::CreateNewControlRigAsset(InRigBlueprint);
 }

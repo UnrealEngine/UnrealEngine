@@ -5,7 +5,6 @@
 =============================================================================*/
 
 #include "VolumetricFog.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "VolumetricFogShared.h"
@@ -33,6 +32,11 @@ FAutoConsoleVariableRef CVarVolumetricFogVoxelizationShowOnlyPassIndex(
 	TEXT("When >= 0, indicates a single voxelization pass to render for debugging."),
 	ECVF_RenderThreadSafe
 	);
+
+static bool DoesPlatformSupportVolumetricFogVoxelization(const FStaticShaderPlatform Platform)
+{
+	return RHISupportsGeometryShaders(Platform) || RHISupportsVertexShaderLayer(Platform);
+}
 
 static FORCEINLINE int32 GetVoxelizationSlicesPerPass(EShaderPlatform Platform)
 {
@@ -667,7 +671,7 @@ void VoxelizeVolumePrimitive(FVoxelizeVolumeMeshProcessor& PassMeshProcessor,
 
 		FBoxSphereBounds Bounds = PrimitiveSceneProxy->GetBounds();
 		//@todo - compute NumSlices based on the largest particle size.  Bounds is overly conservative in most cases.
-		float BoundsCenterDepth = View.ViewMatrices.GetViewMatrix().TransformPosition(Bounds.Origin).Z;
+		float BoundsCenterDepth = View.ViewMatrices.GetWorldToView().TransformPosition(Bounds.Origin).Z;
 		int32 NearSlice = ComputeZSliceFromDepth(BoundsCenterDepth - Bounds.SphereRadius, GridZParams);
 		int32 FarSlice = ComputeZSliceFromDepth(BoundsCenterDepth + Bounds.SphereRadius, GridZParams);
 

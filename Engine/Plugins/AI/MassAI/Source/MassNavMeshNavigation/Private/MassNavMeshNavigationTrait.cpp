@@ -2,6 +2,7 @@
 
 #include "MassNavMeshNavigationTrait.h"
 
+#include "MassCommonFragments.h"
 #include "MassEntityTemplateRegistry.h"
 #include "MassNavigationFragments.h"
 #include "MassNavMeshNavigationFragments.h"
@@ -11,6 +12,9 @@
 void UMassNavMeshNavigationTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
 	BuildContext.RequireFragment<FMassMoveTargetFragment>();
+
+	BuildContext.AddFragment<FAgentRadiusFragment>();
+	BuildContext.AddFragment<FAgentHeightFragment>();
 
 	BuildContext.AddFragment<FMassNavMeshCachedPathFragment>();
 	BuildContext.AddFragment<FMassNavMeshShortPathFragment>();

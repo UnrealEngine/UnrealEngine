@@ -244,6 +244,10 @@ public:
 	UE_API void RebuildDrawer(const FName InDrawerId, const bool bInOnlyIfOpen = true);
 
 private:
+	EVisibility GetSidebarVisibility() const;
+
+	void RecreateDrawerWidgets();
+
 	UE_API void OnTabDrawerButtonPressed(const TSharedRef<FSidebarDrawer>& InDrawer);
 	UE_API void OnDrawerTabPinToggled(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bIsPinned);
 	UE_API void OnDrawerTabDockToggled(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bIsDocked);

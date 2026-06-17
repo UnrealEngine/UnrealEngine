@@ -8,6 +8,7 @@
 #include "Math/GuardedInt.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Optional.h"
+#include "Misc/SourceLocation.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Serialization/LargeMemoryReader.h"
@@ -89,6 +90,26 @@ FString LexToString(EBulkDataFlags Flags)
 {
 	TStringBuilder<256> Sb;
 	return LexToString(Flags, Sb).ToString();
+}
+
+EIoChunkType GetIoChunkTypeFromFlags(EBulkDataFlags Flags)
+{
+	if (!FBulkData::HasFlags(Flags, BULKDATA_PayloadAtEndOfFile))
+	{
+		return EIoChunkType::ExportBundleData;
+	}
+
+	if (FBulkData::HasFlags(Flags, BULKDATA_OptionalPayload))
+	{
+		return EIoChunkType::OptionalBulkData;
+	}
+
+	if (FBulkData::HasFlags(Flags, BULKDATA_MemoryMappedPayload))
+	{
+		return EIoChunkType::MemoryMappedBulkData;
+	}
+
+	return EIoChunkType::BulkData;
 }
 
 const FIoFilenameHash FALLBACK_IO_FILENAME_HASH = INVALID_IO_FILENAME_HASH - 1;
@@ -295,7 +316,7 @@ bool FBulkMetaData::FromSerialized(FArchive& Ar, int64 ElementSize, FBulkMetaDat
 	{
 		// Note that setting the error flag on the archive is not enough to stop the package from being loaded so for now we 
 		// need to fatal error to prevent the process from continuing to use the corrupted package.
-		UE_LOG(LogSerialization, Fatal, TEXT("Bulkdata error when serializing '%s', could not serialize FBulkMetaResource correctly"), *GetDebugNameFromArchive(Ar));
+		UE_LOGF(LogSerialization, Fatal, "Bulkdata error when serializing '%ls', could not serialize FBulkMetaResource correctly", *GetDebugNameFromArchive(Ar));
 		return false;
 	}
 
@@ -350,50 +371,6 @@ FIoOffsetAndLength FBulkMetaData::GetOffsetAndLength() const
 		: FIoOffsetAndLength();
 }
 
-/**
- * Bulkdata payload lengths are stored as type int64 but FMemory::Malloc takes SIZE_T which could potentially
- * be 32bit. This utility helps convert between the two and makes sure that if SizeInBytes exceeds the max size
- * that FMemory::Malloc accepts that we return nullptr rather than a smaller buffer than was requested.
-*/
-inline void* SafeMalloc(int64 SizeInBytes, uint32 Alignment)
-{
-#if !PLATFORM_32BITS
-	return FMemory::Malloc(SizeInBytes, Alignment);
-#else
-	if (SizeInBytes >= 0 && (uint64)SizeInBytes <= TNumericLimits<SIZE_T>::Max())
-	{
-		return FMemory::Malloc(SizeInBytes, Alignment);
-	}
-	else
-	{
-		UE_LOG(LogSerialization, Fatal, TEXT("Bulkdata payload allocation is an invalid length (%" INT64_FMT ") max size allowed (%" SIZE_T_FMT ")"), SizeInBytes, TNumericLimits<SIZE_T>::Max());
-		return nullptr;
-	}
-#endif //!PLATFORM_32BITS
-}
-
-/**
- * Bulkdata payload lengths are stored as type int64 but FMemory::Malloc takes SIZE_T which could potentially
- * be 32bit. This utility helps convert between the two and makes sure that if SizeInBytes exceeds the max size
- * that FMemory::Realloc accepts that we return nullptr rather than a smaller buffer than was requested.
-*/
-inline void* SafeRealloc(void* Original, int64 SizeInBytes, uint32 Alignment)
-{
-#if !PLATFORM_32BITS
-	return FMemory::Realloc(Original, SizeInBytes, DEFAULT_ALIGNMENT);
-#else
-	if (SizeInBytes >= 0 && (uint64)SizeInBytes <= TNumericLimits<SIZE_T>::Max())
-	{
-		return FMemory::Realloc(Original, SizeInBytes, DEFAULT_ALIGNMENT);
-	}
-	else
-	{
-		UE_LOG(LogSerialization, Fatal, TEXT("Bulkdata payload allocation is an invalid length (%" INT64_FMT ") max size allowed (%" SIZE_T_FMT ")"), SizeInBytes, TNumericLimits<SIZE_T>::Max());
-		return nullptr;
-	}
-#endif //!PLATFORM_32BITS
-}
-
 } // namespace UE::BulkData::Private
 
 /*-----------------------------------------------------------------------------
@@ -404,7 +381,7 @@ void FBulkData::FAllocatedPtr::Free(FBulkData* Owner)
 {
 	if (!Owner->IsDataMemoryMapped())
 	{
-		FMemory::Free(Allocation.RawData); //-V611 We know this was allocated via FMemory::Malloc if ::IsDataMemoryMapped returned false
+		FMemory::Free(Allocation.RawData);
 		Allocation.RawData = nullptr;
 	}
 	else
@@ -418,7 +395,7 @@ void* FBulkData::FAllocatedPtr::ReallocateData(FBulkData* Owner, int64 SizeInByt
 {
 	checkf(!Owner->IsDataMemoryMapped(),  TEXT("Trying to reallocate a memory mapped BulkData object without freeing it first!"));
 
-	Allocation.RawData = UE::BulkData::Private::SafeRealloc(Allocation.RawData, SizeInBytes, DEFAULT_ALIGNMENT);
+	Allocation.RawData = FMemory::Realloc(Allocation.RawData, SizeInBytes, DEFAULT_ALIGNMENT);
 
 	return Allocation.RawData;
 }
@@ -494,7 +471,7 @@ void FBulkData::FAllocatedPtr::Swap(FBulkData* Owner, void** DstBuffer)
 	{
 		const int64 DataSize = Owner->GetBulkDataSize();
 
-		*DstBuffer = UE::BulkData::Private::SafeMalloc(DataSize, DEFAULT_ALIGNMENT);
+		*DstBuffer = FMemory::Malloc(DataSize, DEFAULT_ALIGNMENT);
 		FMemory::Memcpy(*DstBuffer, Allocation.MemoryMappedData->GetPointer(), DataSize);
 
 		delete Allocation.MemoryMappedData;
@@ -737,23 +714,23 @@ void FBulkData::DumpBulkDataUsage( FOutputDevice& Log )
 	PerClassSizeArray.Sort( FCompareFObjectAndSize() );
 
 	// Log information.
-	UE_LOG(LogSerialization, Log, TEXT(""));
-	UE_LOG(LogSerialization, Log, TEXT("Per class summary of bulk data use:"));
+	UE_LOGF(LogSerialization, Log, "");
+	UE_LOGF(LogSerialization, Log, "Per class summary of bulk data use:");
 	for( int32 PerClassIndex=0; PerClassIndex<PerClassSizeArray.Num(); PerClassIndex++ )
 	{
 		const FObjectAndSize& PerClassSize = PerClassSizeArray[ PerClassIndex ];
 		Log.Logf( TEXT("  %5lld KByte of bulk data for Class %s"), PerClassSize.Size / 1024, *PerClassSize.Object->GetPathName() );
 	}
-	UE_LOG(LogSerialization, Log, TEXT(""));
-	UE_LOG(LogSerialization, Log, TEXT("Detailed per object stats of bulk data use:"));
+	UE_LOGF(LogSerialization, Log, "");
+	UE_LOGF(LogSerialization, Log, "Detailed per object stats of bulk data use:");
 	for( int32 PerObjectIndex=0; PerObjectIndex<PerObjectSizeArray.Num(); PerObjectIndex++ )
 	{
 		const FObjectAndSize& PerObjectSize = PerObjectSizeArray[ PerObjectIndex ];
 		Log.Logf( TEXT("  %5lld KByte of bulk data for %s"), PerObjectSize.Size / 1024, *PerObjectSize.Object->GetFullName() );
 	}
-	UE_LOG(LogSerialization, Log, TEXT(""));
+	UE_LOGF(LogSerialization, Log, "");
 #else
-	UE_LOG(LogSerialization, Log, TEXT("Please recompiled with TRACK_BULKDATA_USE set to 1 in UnBulkData.cpp."));
+	UE_LOGF(LogSerialization, Log, "Please recompiled with TRACK_BULKDATA_USE set to 1 in UnBulkData.cpp.");
 #endif
 }
 
@@ -846,19 +823,6 @@ bool FBulkData::IsBulkDataLoaded() const
 	return DataAllocation.IsLoaded();
 }
 
-bool FBulkData::IsAsyncLoadingComplete() const
-{
-	// This call no longer returns anything useful as ::StartAsyncLoading was removed in UE 5.5
-	return true;
-}
-
-bool FBulkData::IsAvailableForUse() const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return BulkMeta.HasAnyFlags(BULKDATA_Unused) == false;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 /*-----------------------------------------------------------------------------
 	Data retrieval and manipulation.
 -----------------------------------------------------------------------------*/
@@ -889,7 +853,7 @@ void FBulkData::GetCopy( void** Dest, bool bDiscardInternalCopy )
 			if( bDiscardInternalCopy && CanDiscardInternalData() )
 			{
 #if USE_RUNTIME_BULKDATA && !WITH_LOW_LEVEL_TESTS 
-				UE_LOG(LogSerialization, Warning, TEXT("FBulkData::GetCopy both copied and discarded it's data, passing in an empty pointer would avoid an extra allocate and memcpy!"));
+				UE_LOGF(LogSerialization, Warning, "FBulkData::GetCopy both copied and discarded it's data, passing in an empty pointer would avoid an extra allocate and memcpy!");
 #endif
 				FreeData();
 			}
@@ -920,7 +884,7 @@ void FBulkData::GetCopy( void** Dest, bool bDiscardInternalCopy )
 				if (BulkDataSize != 0)
 				{
 					// Allocate enough memory for data...
-					*Dest = UE::BulkData::Private::SafeMalloc(BulkDataSize, GetBulkDataAlignment());
+					*Dest = FMemory::Malloc(BulkDataSize, GetBulkDataAlignment());
 
 					// ... and copy it into memory now pointed to by out parameter.
 					FMemory::Memcpy( *Dest, GetDataBufferReadOnly(), BulkDataSize );
@@ -955,12 +919,16 @@ void FBulkData::GetCopy( void** Dest, bool bDiscardInternalCopy )
  *
  * @param	LockFlags	Flags determining lock behavior
  */
-void* FBulkData::Lock( uint32 LockFlags )
+void* FBulkData::Lock(uint32 LockFlags, UE::FSourceLocation Location)
 {
 	check(IsUnlocked());
 	
 	// Make sure bulk data is loaded.
 	MakeSureBulkDataIsLoaded();
+
+#if WITH_EDITOR && DO_CHECK
+	LockSourceLocation.Emplace(Location);
+#endif
 		
 	// Read-write operations are allowed on returned memory.
 	if( LockFlags & LOCK_READ_WRITE )
@@ -987,12 +955,12 @@ void* FBulkData::Lock( uint32 LockFlags )
 	}
 	else
 	{
-		UE_LOG(LogSerialization, Fatal, TEXT("Unknown lock flag '%u'"), LockFlags);
+		UE_LOGF(LogSerialization, Fatal, "Unknown lock flag '%u'", LockFlags);
 		return nullptr;
 	}
 }
 
-const void* FBulkData::LockReadOnly() const
+const void* FBulkData::LockReadOnly(UE::FSourceLocation Location) const
 {
 	check(IsUnlocked());
 	
@@ -1003,6 +971,9 @@ const void* FBulkData::LockReadOnly() const
 
 	// Only read operations are allowed on returned memory.
 	mutable_this->BulkMeta.SetLockStatus(LOCKSTATUS_ReadOnlyLock);
+#if WITH_EDITOR && DO_CHECK
+	mutable_this->LockSourceLocation.Emplace(Location);
+#endif
 
 	return GetDataBufferReadOnly();
 }
@@ -1035,6 +1006,9 @@ void FBulkData::Unlock() const
 	FBulkData* mutable_this = const_cast<FBulkData*>(this);
 
 	mutable_this->BulkMeta.SetLockStatus(LOCKSTATUS_Unlocked);
+#if WITH_EDITOR && DO_CHECK
+	mutable_this->LockSourceLocation.Reset();
+#endif
 
 	// Free pointer if we're guaranteed to only to access the data once.
 	if (BulkMeta.HasAnyFlags(BULKDATA_SingleUse))
@@ -1466,7 +1440,23 @@ void FBulkData::DetachFromArchive( FArchive* Ar, bool bEnsureBulkDataIsLoaded )
 {
 	check( Ar );
 	check( Ar == AttachedAr || AttachedAr == nullptr || AttachedAr->IsProxyOf(Ar) );
-	check( IsUnlocked() );
+#if DO_CHECK
+	if (!IsUnlocked())
+	{
+		FLinker* FromLinker = Ar->GetLinker();
+#if WITH_EDITOR
+		UE::FSourceLocation* Location = LockSourceLocation.GetPtrOrNull();
+#else
+		UE::FSourceLocation* Location = nullptr;
+#endif // WITH_EDITOR
+		checkf(false, TEXT("Bulk data cannot be detached while still locked. BulkData: %s, Linker: %s, Archive: %s. LockLocation: %s %s(%d)"), 
+			*GetDebugName(), FromLinker ? *FromLinker->GetDebugName() : TEXT("nullptr"), *Ar->GetArchiveName(),
+			Location ? StringCast<TCHAR>(Location->GetFunctionName()).Get() : TEXT("null"),
+			Location ? StringCast<TCHAR>(Location->GetFileName()).Get() : TEXT("null"),
+			Location ? Location->GetLine() : 0
+		);
+	}
+#endif // DO_CHECK
 
 	// Make sure bulk data is loaded.
 	if( bEnsureBulkDataIsLoaded )
@@ -1658,6 +1648,11 @@ bool FBulkData::TryLoadDataIntoMemory(FIoBuffer Dest)
 		{
 			{
 				FArchive::FScopeSeekTo _(*Ar, BulkDataOffset);
+				
+#if UE_INTERNAL_LINKER_BOUNDS
+				FArchiveBoundsScope Bounds(Ar->SetBounds(Dest.GetSize()));
+#endif//UE_INTERNAL_LINKER_BOUNDS
+				
 				SerializeBulkData(*Ar, Dest.GetData(), Dest.GetSize(), BulkMeta.GetFlags());
 			}
 			Ar->FlushCache();
@@ -1669,7 +1664,7 @@ bool FBulkData::TryLoadDataIntoMemory(FIoBuffer Dest)
 	   
 	if (CanLoadFromDisk() == false)
 	{
-		UE_LOG(LogSerialization, Error, TEXT("Attempting to load a BulkData object that cannot be loaded from disk"));
+		UE_LOGF(LogSerialization, Error, "Attempting to load a BulkData object that cannot be loaded from disk");
 		return false;
 	}
 

@@ -57,7 +57,9 @@ public:
 	bool IsInitialized() const { return bContainerInitialized; }
 
 	ENGINE_API void OnObjectPreSave(UObject* Object, FObjectPreSaveContext SaveContext);
+	ENGINE_API void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewObjectMap);
 	ENGINE_API void OnPackageDeleted(UPackage* Package);
+	ENGINE_API void OnEditorActorReplaced(AActor* InOldActor, AActor* InNewActor);
 	ENGINE_API void OnClassDescriptorUpdated(const FWorldPartitionActorDesc* InClassDesc);
 
 	virtual FString GetContainerName() const { return ContainerPackageName.ToString(); }
@@ -83,11 +85,26 @@ public:
 	DECLARE_EVENT_OneParam(UActorDescContainer, FActorDescRemovedEvent, FWorldPartitionActorDesc*);
 	FActorDescRemovedEvent OnActorDescRemovedEvent;
 
+	// Pre update event, before the ActorDesc gets updated
 	DECLARE_EVENT_OneParam(UActorDescContainer, FActorDescUpdatingEvent, FWorldPartitionActorDesc*);
-	FActorDescUpdatingEvent OnActorDescUpdatingEvent;
+	FActorDescUpdatingEvent OnActorDescPreUpdateEvent;
 
+	// Update event, to update to the new pointer
+	DECLARE_EVENT_OneParam(UActorDescContainer, FOnActorDescUpdatingEvent, FWorldPartitionActorDesc*);
+	FOnActorDescUpdatingEvent OnActorDescUpdatingEvent;
+
+	// Post update event, when the new pointer is now safe to use across instance containers
 	DECLARE_EVENT_OneParam(UActorDescContainer, FActorDescUpdatedEvent, FWorldPartitionActorDesc*);
 	FActorDescUpdatedEvent OnActorDescUpdatedEvent;
+
+	// On objects replaced event, for container instances
+	using FOnObjectsReplacedEventType = const TMap<UObject*, UObject*>&;
+	DECLARE_EVENT_OneParam(UActorDescContainer, FOnObjectsReplacedEvent, FOnObjectsReplacedEventType);
+	FOnObjectsReplacedEvent OnObjectsReplacedEvent;
+
+	// On editor object replaced event, for container instances
+	DECLARE_EVENT_TwoParams(UActorDescContainer, FOnEditorActorReplaced, AActor*, AActor*);
+	FOnEditorActorReplaced OnEditorActorReplacedEvent;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FActorDescContainerInitializeDelegate, UActorDescContainer*);
 	static ENGINE_API FActorDescContainerInitializeDelegate OnActorDescContainerInitialized;
@@ -101,6 +118,7 @@ public:
 
 	ENGINE_API void OnActorDescAdded(FWorldPartitionActorDesc* NewActorDesc);
 	ENGINE_API void OnActorDescRemoved(FWorldPartitionActorDesc* ActorDesc);
+	ENGINE_API void OnActorDescPreUpdate(FWorldPartitionActorDesc* ActorDesc);
 	ENGINE_API void OnActorDescUpdating(FWorldPartitionActorDesc* ActorDesc);
 	ENGINE_API void OnActorDescUpdated(FWorldPartitionActorDesc* ActorDesc);
 
@@ -118,34 +136,7 @@ public:
 
 	TArray<FAssetData> InvalidActors;
 
-	//~ Begin Deprecation
-	UE_DEPRECATED(5.4, "UActorDescContainer::Update is deprecated.")
-	void Update() {}
-
-	UE_DEPRECATED(5.4, "Use UActorDescContainerInstance::GetInstancingContext instead")
-	const FLinkerInstancingContext* GetInstancingContext() const { return nullptr; }
-	
-	UE_DEPRECATED(5.4, "Use UActorDescContainerInstance::GetInstanceTransform instead")
-	FTransform GetInstanceTransform() const { return FTransform::Identity; }
-
-	UE_DEPRECATED(5.4, "Use UActorDescContainerInstance::LoadAllActors instead")
-	void LoadAllActors(TArray<FWorldPartitionReference>& OutReferences) {}
-
-	UE_DEPRECATED(5.4, "Use UActorDescContainerInstance::OnObjectsReplaced instead")
-	void OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewObjectMap) {}
-
-	UE_DEPRECATED(5.4, "UActorDescContainer::IsTemplateContainer is deprecated")
-	bool IsTemplateContainer() const { return true;}
-
-	UE_DEPRECATED(5.4, "UActorDescContainer::IsMainWorldPartitionContainer is deprecated")
-	bool IsMainPartitionContainer() const { return false; }
-	
-	UE_DEPRECATED(5.4, "Use UActorDescContainerInstance::GetWorldPartition instead")
-	UWorldPartition* GetWorldPartition() const { return nullptr; }
-
-	UE_DEPRECATED(5.4, "Use version without UWorld parameter")
-	void RegisterActorDescriptor(FWorldPartitionActorDesc* ActorDesc, UWorld* InWorldContext) {}
-	//~ End Deprecation
+	void ForEachChildActorDesc(const FGuid& InActorGuid, TFunctionRef<void(const FGuid&)> InFunc);
 
 protected:
 	FNameActorDescMap ActorsByName;
@@ -158,6 +149,13 @@ protected:
 
 	ENGINE_API bool ShouldHandleActorEvent(const AActor* Actor, bool bInUseLoadedPath) const;
 	ENGINE_API bool IsActorDescHandled(const AActor* InActor, bool bInUseLoadedPath) const;
+
+	// Updater for the ActorDesc which allows UpdateAction to change the pointer
+	void ReassignActorDesc(TUniquePtr<FWorldPartitionActorDesc>& DescToUpdate, TFunctionRef<void(TUniquePtr<FWorldPartitionActorDesc>& ActorDesc)> UpdateAction);
+
+	// Updater for the ActorDesc which only allows updating the contents of the descriptor
+	void UpdateActorDesc(FWorldPartitionActorDesc* DescToUpdate, TFunctionRef<void(FWorldPartitionActorDesc* ActorDesc)> UpdateAction);
+
 private:
 	// GetWorld() should never be called on an ActorDescContainer to avoid any confusion as it can be used as a template
 	UWorld* GetWorld() const override { return nullptr; }
@@ -174,7 +172,6 @@ private:
 	void RemoveChildActorFromParentMap(FWorldPartitionActorDesc* ActorDesc);
 
 	void PropagateActorToWorldUpdate(FWorldPartitionActorDesc* ActorDesc);
-	void PropagateActorToWorldUpdateInternal(FWorldPartitionActorDesc* ActorDesc, TSet<FGuid>& CycleDetector);
 
 	static FUObjectAnnotationSparse<FDeletedObjectPlaceholderAnnotation, true> DeletedObjectPlaceholdersAnnotation;
 

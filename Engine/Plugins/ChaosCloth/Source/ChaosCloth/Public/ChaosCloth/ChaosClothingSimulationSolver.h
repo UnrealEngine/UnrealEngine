@@ -10,10 +10,28 @@
 #include "Chaos/Framework/PhysicsSolverBase.h"
 #include "Chaos/ImplicitObject.h"
 #include "PhysicsProxy/PerSolverFieldSystem.h"
+#include "ChaosClothingSimulationSolver.generated.h"
 
 class USkeletalMeshComponent;
 class UClothingAssetCommon;
 struct FClothingSimulationCacheData;
+
+/**
+ * Fictitious forces model.
+ * Decide how fictitious forces (e.g. centrifugal force) are applied to the simulation.
+ */
+UENUM()
+enum class EChaosClothingSimulationSolverFictitiousForcesModel : uint8
+{
+	// Don't apply fictitious forces.
+	None,
+	// Use partial scaled angular velocity, fictitious forces are calculated from the portion of the scaled character velocities. Legacy behavior, use the FullScale model instead.
+	Legacy,
+	// Use applied angular velocity (velocities after clamping), fictitious forces are calculated from the applied scale character velocities.
+	AppliedScale,
+	// Use full angular velocity, fictitious forces are calculated from the full scale character velocities.
+	FullScale,
+};
 
 namespace Chaos
 {
@@ -34,6 +52,8 @@ namespace Chaos
 	class FClothingSimulationSolver final : public FPhysicsSolverEvents
 	{
 	public:
+		using EFictitiousForcesModel = EChaosClothingSimulationSolverFictitiousForcesModel;
+
 		CHAOSCLOTH_API FClothingSimulationSolver(FClothingSimulationConfig* InConfig = nullptr, bool bUseLegacySolver = true);
 		CHAOSCLOTH_API ~FClothingSimulationSolver();
 		
@@ -91,7 +111,7 @@ namespace Chaos
 		 */
 		CHAOSCLOTH_API void SetConfig(FClothingSimulationConfig* InConfig);
 
-		void SetSolverLOD(int32 LODIndex) { SolverLOD = LODIndex; }
+		CHAOSCLOTH_API void SetSolverLOD(int32 LODIndex);
 		int32 GetSolverLOD() const { return SolverLOD; }
 
 		/** Advance the simulation. */
@@ -138,7 +158,8 @@ namespace Chaos
 
 		// Set the amount of velocity allowed to filter from the given change in reference space transform, including local simulation space.
 		// NOTE: Force-based solver does not apply FictitiousAngularScale here. It's applied directly via the PropertyCollection.
-		CHAOSCLOTH_API void SetReferenceVelocityScale(uint32 GroupId,
+		CHAOSCLOTH_API void SetReferenceVelocityScale(
+			uint32 GroupId,
 			const FRigidTransform3& OldReferenceSpaceTransform,
 			const FRigidTransform3& ReferenceSpaceTransform,
 			TVec3<FReal>& InOutAppliedReferenceVelocity, // Old reference velocity is passed in. New reference velocity is returned.
@@ -152,9 +173,47 @@ namespace Chaos
 			FRealSingle MaxAngularAcceleration,
 			FRealSingle FictitiousAngularScale,
 			FRealSingle MaxVelocityScale,
-			bool bDisableFictitiousForces);
+			EFictitiousForcesModel FictitiousForcesModel);
 
-		void SetReferenceVelocityScale(uint32 GroupId,
+		UE_DEPRECATED(5.8, "Use the version that takes a EFictitiousForcesModel argument instead.")
+		void SetReferenceVelocityScale(
+			uint32 GroupId,
+			const FRigidTransform3& OldReferenceSpaceTransform,
+			const FRigidTransform3& ReferenceSpaceTransform,
+			TVec3<FReal>& InOutAppliedReferenceVelocity, // Old reference velocity is passed in. New reference velocity is returned.
+			TVec3<FReal>& InOutAppliedReferenceAngularVelocity, // Old reference velocity is passed in. New reference velocity is returned.
+			const EChaosSoftsSimulationSpace VelocityScaleSpace, // the space the following linear velocity properties are in.
+			const TVec3<FRealSingle>& LinearVelocityScale,
+			const TVec3<FRealSingle>& MaxLinearVelocity,
+			const TVec3<FRealSingle>& MaxLinearAcceleration,
+			FRealSingle AngularVelocityScale,
+			FRealSingle MaxAngularVelocity,
+			FRealSingle MaxAngularAcceleration,
+			FRealSingle FictitiousAngularScale,
+			FRealSingle MaxVelocityScale,
+			bool bDisableFictitiousForces)
+		{
+			SetReferenceVelocityScale(
+				GroupId,
+				OldReferenceSpaceTransform,
+				ReferenceSpaceTransform,
+				InOutAppliedReferenceVelocity,
+				InOutAppliedReferenceAngularVelocity,
+				VelocityScaleSpace,
+				LinearVelocityScale,
+				MaxLinearVelocity,
+				MaxLinearAcceleration,
+				AngularVelocityScale,
+				MaxAngularVelocity,
+				MaxAngularAcceleration,
+				FictitiousAngularScale,
+				MaxVelocityScale,
+				bDisableFictitiousForces ? EFictitiousForcesModel::None : EFictitiousForcesModel::Legacy);
+		}
+
+		UE_DEPRECATED(5.8, "Use the version that takes a EFictitiousForcesModel argument instead.")
+		void SetReferenceVelocityScale(
+			uint32 GroupId,
 			const FRigidTransform3& OldReferenceSpaceTransform,
 			const FRigidTransform3& ReferenceSpaceTransform,
 			const TVec3<FRealSingle>& LinearVelocityScale,
@@ -166,10 +225,22 @@ namespace Chaos
 			// Acceleration clamps are disabled, so it doesn't matter what the old velocities were.
 			TVec3<FReal> ReferenceVelocity(0.);
 			TVec3<FReal> ReferenceAngularVelocity(0.);
-			SetReferenceVelocityScale(GroupId, OldReferenceSpaceTransform, ReferenceSpaceTransform, ReferenceVelocity, ReferenceAngularVelocity,
-				EChaosSoftsSimulationSpace::ReferenceBoneSpace, LinearVelocityScale, TVec3<FRealSingle>(TNumericLimits<FRealSingle>::Max()),
-				TVec3<FRealSingle>(TNumericLimits<FRealSingle>::Max()), AngularVelocityScale, FictitiousAngularScale,
-				MaxVelocityScale, TNumericLimits<FRealSingle>::Max(), TNumericLimits<FRealSingle>::Max(), bDisableFictitiousForces);
+			SetReferenceVelocityScale(
+				GroupId,
+				OldReferenceSpaceTransform,
+				ReferenceSpaceTransform,
+				ReferenceVelocity,
+				ReferenceAngularVelocity,
+				EChaosSoftsSimulationSpace::ReferenceBoneSpace,
+				LinearVelocityScale,
+				TVec3<FRealSingle>(TNumericLimits<FRealSingle>::Max()),
+				TVec3<FRealSingle>(TNumericLimits<FRealSingle>::Max()),
+				AngularVelocityScale,
+				TNumericLimits<FRealSingle>::Max(),
+				TNumericLimits<FRealSingle>::Max(),
+				FictitiousAngularScale,
+				MaxVelocityScale,
+				bDisableFictitiousForces ? EFictitiousForcesModel::None : EFictitiousForcesModel::Legacy);
 		}
 
 		/** PBDSolver version */
@@ -343,10 +414,21 @@ namespace Chaos
 		}
 
 		const FClothConstraints& GetClothConstraints(int32 ParticleRangeId) const { return *ClothsConstraints.FindChecked(ParticleRangeId); }
-		FClothConstraints& GetClothConstraints(int32 ParticleRangeId) { return *ClothsConstraints.FindChecked(ParticleRangeId); }
+		FClothConstraints& GetClothConstraints(int32 ParticleRangeId) { return *ClothsConstraints.FindChecked(ParticleRangeId); }		
+
+		CHAOSCLOTH_API bool UsesBuoyancy();
+		CHAOSCLOTH_API void PreSimulateBuoyancyField_GameThread(float dt, const UWorld* World, const FBox BoundingBox);		
+
 		CHAOSCLOTH_API uint32 GetNumParticles() const;
 		CHAOSCLOTH_API int32 GetNumActiveParticles() const;
 		CHAOSCLOTH_API int32 GetGlobalParticleOffset(int32 ParticleRangeId) const;
+
+		const Softs::FSolverVec3& GetAppliedReferenceSpaceVelocity(uint32 GroupId) const { return AppliedReferenceSpaceVelocities[GroupId]; }
+		const Softs::FSolverVec3& GetAppliedReferenceSpaceAngularVelocity(uint32 GroupId) const { return AppliedReferenceSpaceAngularVelocities[GroupId]; }
+#if CHAOS_DEBUG_DRAW
+		const Softs::FSolverVec3& GetOriginalReferenceSpaceVelocity(uint32 GroupId) const { return OriginalReferenceSpaceVelocities[GroupId]; }
+		const Softs::FSolverVec3& GetOriginalReferenceSpaceAngularVelocity(uint32 GroupId) const { return OriginalReferenceSpaceAngularVelocities[GroupId]; }
+#endif
 		// ---- End of the Cloth interface ----
 
 		// ---- Collider interface ----
@@ -483,6 +565,11 @@ namespace Chaos
 		TArrayCollectionArray<Softs::FSolverVec3> ReferenceSpaceLocations;  // Center of rotations for fictitious forces and local velocity damping in local coordinate to the simulation space location
 		TArrayCollectionArray<Softs::FSolverVec3> AppliedReferenceSpaceVelocities; // Used for local velocity damping.
 		TArrayCollectionArray<Softs::FSolverVec3> AppliedReferenceSpaceAngularVelocities; // Used for local velocity damping.
+#if CHAOS_DEBUG_DRAW
+		TArrayCollectionArray<Softs::FSolverVec3> OriginalReferenceSpaceVelocities; // Reference space velocity before any scaling or clamping. Used for debug draw.
+		TArrayCollectionArray<Softs::FSolverVec3> OriginalReferenceSpaceAngularVelocities; // Reference space velocity before any scaling or clamping. Used for debug draw.
+#endif
+
 
 		// Particle attributes
 		TArrayCollectionArray<Softs::FSolverVec3> Normals;

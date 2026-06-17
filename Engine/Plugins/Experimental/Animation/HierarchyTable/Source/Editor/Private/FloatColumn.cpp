@@ -25,7 +25,9 @@ TSharedRef<SWidget> FHierarchyTableColumn_Float::CreateEntryWidget(TObjectPtr<UH
 			})
 		.OnValueChanged_Lambda([HierarchyTable, EntryIndex](float NewValue)
 			{
+				// TODO: Update API to avoid having to manually regenerate guid
 				HierarchyTable->GetMutableTableEntry(EntryIndex)->GetMutableValue<FHierarchyTable_ElementType_Float>()->Value = NewValue;
+				HierarchyTable->RegenerateEntriesGuid();
 			})
 		.OnBeginSliderMovement_Lambda([HierarchyTable]()
 			{

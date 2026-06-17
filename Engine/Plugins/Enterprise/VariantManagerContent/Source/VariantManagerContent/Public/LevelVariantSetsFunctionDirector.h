@@ -16,9 +16,7 @@ class ULevelVariantSetsFunctionDirector : public UObject
 public:
 	GENERATED_BODY()
 
-	~ULevelVariantSetsFunctionDirector()
-	{
-	}
+	~ULevelVariantSetsFunctionDirector() = default;
 
 	virtual void BeginDestroy() override
 	{

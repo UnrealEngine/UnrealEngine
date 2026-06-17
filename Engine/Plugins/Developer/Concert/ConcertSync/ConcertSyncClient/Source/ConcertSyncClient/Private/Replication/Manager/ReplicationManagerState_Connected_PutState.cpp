@@ -219,7 +219,7 @@ namespace UE::ConcertSyncClient::Replication
 		// If we receive this from a different endpoint, it's probably from malicious user or someone scripting around with the API, either way warn about it.
 		if (!ensure(Context.SourceEndpointId == LiveSession->GetSessionServerEndpointId()))
 		{
-			UE_LOG(LogConcert, Warning, TEXT("The FConcertReplication_ChangeClientEvent is only supposed to be sent by the server."))
+			UE_LOGF(LogConcert, Warning, "The FConcertReplication_ChangeClientEvent is only supposed to be sent by the server.")
 			return;
 		}
 

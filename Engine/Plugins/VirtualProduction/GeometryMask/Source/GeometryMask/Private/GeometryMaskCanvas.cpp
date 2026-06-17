@@ -1,13 +1,15 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GeometryMaskCanvas.h"
-
 #include "Algo/RemoveIf.h"
+#include "Components/PrimitiveComponent.h"
 #include "Engine/CanvasRenderTarget2D.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GeometryMaskCanvasResource.h"
+#include "GeometryMaskCanvasSharedData.h"
 #include "GeometryMaskModule.h"
+#include "GeometryMaskWriter.h"
 #include "IGeometryMaskWriteInterface.h"
 
 const FName UGeometryMaskCanvas::ApplyBlurPropertyName = GET_MEMBER_NAME_CHECKED(UGeometryMaskCanvas, bApplyBlur);
@@ -15,13 +17,6 @@ const FName UGeometryMaskCanvas::BlurStrengthPropertyName = GET_MEMBER_NAME_CHEC
 const FName UGeometryMaskCanvas::ApplyFeatherPropertyName = GET_MEMBER_NAME_CHECKED(UGeometryMaskCanvas, bApplyFeather);
 const FName UGeometryMaskCanvas::OuterFeatherRadiusPropertyName = GET_MEMBER_NAME_CHECKED(UGeometryMaskCanvas, InnerFeatherRadius);
 const FName UGeometryMaskCanvas::InnerFeatherRadiusPropertyName = GET_MEMBER_NAME_CHECKED(UGeometryMaskCanvas, OuterFeatherRadius);
-
-void UGeometryMaskCanvas::BeginDestroy()
-{
-	FreeResource();
-	
-	UObject::BeginDestroy();
-}
 
 #if WITH_EDITOR
 void UGeometryMaskCanvas::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
@@ -123,23 +118,37 @@ bool UGeometryMaskCanvas::IsDefaultCanvas() const
 void UGeometryMaskCanvas::Free()
 {
 	Writers.Empty();
-	FreeResource();
 	OnDeactivated().ExecuteIfBound();
 }
 
 UCanvasRenderTarget2D* UGeometryMaskCanvas::GetTexture() const
 {
-	if (CanvasResource)
-	{
-		return CanvasResource->GetRenderTargetTexture();
-	}
-
 	return nullptr;
+}
+
+UTextureRenderTarget2DArray* UGeometryMaskCanvas::GetRenderTarget() const
+{
+	return CanvasResource ? CanvasResource->GetRenderTarget() : nullptr;
+}
+
+int16 UGeometryMaskCanvas::GetRenderTargetSliceIndex() const
+{
+	return CanvasResource ? CanvasResource->GetRenderTargetSliceIndex() : -1;
+}
+
+int32 UGeometryMaskCanvas::BP_GetRenderTargetSliceIndex() const
+{
+	return GetRenderTargetSliceIndex();
 }
 
 const FGeometryMaskCanvasId& UGeometryMaskCanvas::GetCanvasId() const
 {
 	return CanvasId;
+}
+
+FName UGeometryMaskCanvas::GetCanvasName() const
+{
+	return CanvasName;
 }
 
 bool UGeometryMaskCanvas::IsBlurApplied() const
@@ -214,7 +223,7 @@ void UGeometryMaskCanvas::SetInnerFeatherRadius(const int32 InValue)
 
 EGeometryMaskColorChannel UGeometryMaskCanvas::GetColorChannel() const
 {
-	return ColorChannel;
+	return EGeometryMaskColorChannel::Red;
 }
 
 void UGeometryMaskCanvas::RemoveInvalidWriters()
@@ -236,18 +245,40 @@ void UGeometryMaskCanvas::RemoveInvalidWriters()
 	}
 }
 
-void UGeometryMaskCanvas::OnDrawToCanvas(const FGeometryMaskDrawingContext& InDrawingContext, FCanvas* InCanvas)
+void UGeometryMaskCanvas::OnDrawToCanvas(const FGeometryMaskDrawingContext& InDrawingContext, FSceneView& InView, FCanvas* InCanvas)
 {
+	if (!ensure(InCanvas))
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskCanvas::OnDrawToCanvas);
+
 	// Sort so subtract happens after additive, etc.
 	SortWriters();
 
-	for (const TWeakInterfacePtr<IGeometryMaskWriteInterface>& Writer : Writers)
+	for (const TWeakInterfacePtr<IGeometryMaskWriteInterface>& WriterWeak : Writers)
 	{
-		if (Writer.IsValid())
+		IGeometryMaskWriteInterface* const Writer = WriterWeak.Get();
+		if (!Writer || !Writer->IsMaskWriterEnabled())
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskCanvas::OnDrawToCanvas);
-			DECLARE_SCOPE_CYCLE_COUNTER(TEXT("UGeometryMaskCanvas::OnDrawToCanvas"), STAT_GeometryMask_Update, STATGROUP_GeometryMask);
-			Writer->DrawToCanvas(InCanvas);	
+			continue;
+		}
+
+		// Draw the mask primitives to canvas
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(IGeometryMaskWriteInterface::OnDrawToCanvas);
+			Writer->DrawToCanvas(InCanvas);
+		}
+
+		// Add the mask primitives to the hidden list
+		if (UE::GeometryMask::FMaskWriter* MaskWriter = Writer->GetMaskWriter())
+		{
+			MaskWriter->ForEachMaskPrimitive(
+				[&InView](TNotNull<const UPrimitiveComponent*> InComponent)
+				{
+					InView.HiddenPrimitives.Add(InComponent->GetPrimitiveSceneId());
+				});
 		}
 	}
 }
@@ -256,52 +287,44 @@ void UGeometryMaskCanvas::UpdateRenderParameters()
 {
 	if (CanvasResource)
 	{
-		CanvasResource->UpdateRenderParameters(ColorChannel, bApplyBlur, BlurStrength, bApplyFeather, OuterFeatherRadius, InnerFeatherRadius);
+		CanvasResource->UpdateRenderParameters(bApplyBlur, BlurStrength, bApplyFeather, OuterFeatherRadius, InnerFeatherRadius);
 	}
 }
 
 void UGeometryMaskCanvas::Initialize(const ULevel* InLevel, FName InCanvasName)
 {
-	CanvasName = InCanvasName;
-	CanvasId = FGeometryMaskCanvasId(InLevel, CanvasName);
 }
 
-void UGeometryMaskCanvas::Update(
-	const ULevel* InLevel,
-	FSceneView& InView)
+void UGeometryMaskCanvas::Initialize(const FInitParams& InInitParams)
+{
+	CanvasName = InInitParams.CanvasName;
+	CanvasId = FGeometryMaskCanvasId(InInitParams.Level, CanvasName);
+
+	CanvasResource = NewObject<UGeometryMaskCanvasResource>(this);
+	CanvasResource->Initialize(InInitParams.RenderTarget, InInitParams.SliceIndex, InInitParams.SharedData);
+	UpdateRenderParameters();
+}
+
+void UGeometryMaskCanvas::Update(const ULevel* InLevel,FSceneView& InView)
 {
 	RemoveInvalidWriters();
 }
 
-void UGeometryMaskCanvas::AssignResource(
-	UGeometryMaskCanvasResource* InResource,
-	const EGeometryMaskColorChannel InColorChannel)
+TSharedPtr<FGeometryMaskCanvasSharedData> UGeometryMaskCanvas::GetSharedData() const
 {
-	// If we're already using this resource (just changing channel), no need to free
-	if (!CanvasResource
-		|| (CanvasResource && CanvasResource != InResource))
+	if (CanvasResource)
 	{
-		FreeResource();
-		CanvasResource = InResource;
-		CanvasResource->OnDrawToCanvas().AddUObject(this, &UGeometryMaskCanvas::OnDrawToCanvas);
+		return CanvasResource->GetSharedData();
 	}
+	return nullptr;
+}
 
-	ColorChannel = InColorChannel;
-
-	UpdateRenderParameters();
+void UGeometryMaskCanvas::AssignResource(UGeometryMaskCanvasResource* InResource, const EGeometryMaskColorChannel InColorChannel)
+{
 }
 
 void UGeometryMaskCanvas::FreeResource()
 {
-	if (CanvasResource)
-	{
-		CanvasResource->OnDrawToCanvas().RemoveAll(this);
-		ColorChannel = EGeometryMaskColorChannel::None;
-	
-		// Free up the resource
-		CanvasResource->Checkin(CanvasId);
-		CanvasResource = nullptr;
-	}
 }
 
 FName UGeometryMaskCanvas::GetApplyBlurPropertyName()

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Containers/CircularBuffer.h"
+#include "RollbackCircularBuffer.h"
 #include "MoverLog.h"
 #include "UObject/Interface.h"
 #include "UObject/Object.h"
@@ -52,28 +52,34 @@ enum class EBlackboardSizingPolicy : uint8
 	 */
 	FixedBackendBufferSize UMETA(Hidden),
 
-	/** Minimizes data size for blackboard entries where thread contention and rolling back shouldn't change the value.
-	 * Example: a statistic tracking the maximum time spent in a particular mode's simulation tick. 
-	 * Note this will still have multiple elements for asynchronous simulations, to prevent thread contention over the entry.
-	 * NOT YET IMPLEMENTED
+	/** Buffer size is minimal, for a single value slot. Useful for cases where rolling back shouldn't change the value, 
+	 * or for short-lived values that are only set & read within the same simulation frame.
+	 * Example: a statistic tracking the maximum time spent in a particular mode's simulation tick.
+	 * Note this will still have 2 elements for asynchronous simulations, to prevent thread contention over the entry.
 	 */
-	SingleEntry UMETA(Hidden),
+	SingleEntry,
 };
 
 /**
- * Determines how long a blackboard entry is valid once its been set.
+ * Determines how long a blackboard entry can be read after its value is set. Time is in terms of simulation frames or simulation time.
  */
 UENUM()
 enum class EBlackboardPersistencePolicy : uint8
 {
 	/** Any edits to the entry remain valid and readable indefinitely */
-	Forever,
+	Forever = 0,
 
 	/** Any edits remain valid until the end of the next simulation frame. If an edit occurs during frame N, the entry will be readable for the remainder of frame N and frame N+1. */
-	NextFrameOnly,
+	NextFrameOnly UE_DEPRECATED(5.8, "Deprecated in favor of ThroughNextFrame, which has identical behavior") = 1,
+
+	/** Any edits remain valid until the end of the next simulation frame. If an edit occurs during frame N, the entry will be readable for the remainder of frame N and frame N+1. */
+	ThroughNextFrame = 2,
+
+	/** Any edits remain valid until the end of the current simulation frame. If an edit occurs during frame N, the entry will be readable for the remainder of frame N, until frame N+1 begins. */
+	CurrentFrameOnly = 3,
 
 	/** NOT YET IMPLEMENTED. Any edits remain valid until a specified amount of simulation time has passed. */
-	LimitedTime UMETA(Hidden),
+	LimitedTime = 4 UMETA(Hidden)
 };
 
 
@@ -83,8 +89,11 @@ enum class EBlackboardPersistencePolicy : uint8
 UENUM()
 enum class EBlackboardRollbackPolicy : uint8
 {
-	/** Entries occurring after the rollback time are effectively erased and no longer retrievable. New entries may be written during resimulation. */
+	/** Entry changes occurring after the rollback time are effectively erased and no longer retrievable. New entries may be written during resimulation. */
 	InvalidatedOnRollback,
+
+	/** Current value does not change when a rollback occurs. Typically paired with the SingleEntry sizing policy. */
+	IgnoreRollback,
 
 	/** Entries are not invalidated during rollback, and may be read/written during resim. If left alone, they will persist. NOT YET IMPLEMENTED. */
 	WritableDuringResimulation UMETA(Hidden),
@@ -97,8 +106,8 @@ enum class EBlackboardRollbackPolicy : uint8
 
 
 /**
- * This is the core rollback blackboard, with API for external access.
- * See @URollbackBlackboard_InternalWrapper for in-simulation use.
+ * This is the core rollback blackboard, with API for external access and admin use. 
+ * See @FRollbackBlackboardSimWrapper for in-simulation use.
  */ 
 UCLASS(MinimalAPI)
 class URollbackBlackboard : public UObject
@@ -140,8 +149,9 @@ private:
 
 	enum EEntryIndexType : uint8
 	{
-		External,	// entry index for outside systems to read
-		Internal	// entry index for in-simulation system to read/write
+		External,   // entry index for outside systems to read
+		Internal,   // entry index for in-simulation system to read/write
+		Predictive  // entry index for a predicting system to read/write
 	};
 
 	// untyped base, so we can use entries of multiple types in a single-typed container
@@ -149,7 +159,7 @@ private:
 	{
 	public:
 		BlackboardEntryBase() = delete;
-		UE_API BlackboardEntryBase(const EntrySettings& InSettings, uint32 BufferSize);
+		UE_API BlackboardEntryBase(const EntrySettings& InSettings, uint32 BufferSize, ERollbackBufferFlags BufferFlags);
 
 		virtual ~BlackboardEntryBase()
 		{
@@ -164,14 +174,20 @@ private:
 		// Note that NewPendingFrame means the frame that will now be re-simulated. So any existing entries with a Frame >= NewPendingFrame can be invalidated.
 		UE_API void RollBack(uint32 NewPendingFrame);
 
+		UE_API void InvalidatePredictiveState();
+		
+
 		UE_API static uint32 ComputeBufferSize(EBlackboardSizingPolicy InSizingPolicy, uint32 FixedBufferSize = -1);
 
 	protected:
-		UE_API bool CanReadEntryAt(const EntryTimeStamp& ReaderTimeStamp, EEntryIndexType IndexType) const;
+		UE_API bool CanReadEntryAtTime(const EntryTimeStamp& ReaderTimeStamp, EEntryIndexType IndexType) const;
+		UE_API bool CanReadEntryAtTime(const EntryTimeStamp& ReaderTimeStamp, const EntryTimeStamp& EntryTimeStamp) const;
+
+		virtual void ResetPredictiveElement() {}
 
 		EntrySettings Settings;
-
-		TCircularBuffer<EntryTimeStamp> Timestamps;
+		
+		TRollbackCircularBuffer<EntryTimeStamp> Timestamps;
 
 		uint32 ExternalIdx;	// Indexes to the last entry on a committed frame
 		uint32 InternalIdx;	// Indexes to where in-progress simulations should read/write (matches ExternalIdx when not mid-simulation, and advances if written during simulation)
@@ -187,9 +203,9 @@ private:
 	public:
 
 		// TODO: consider what options need to be specified
-		BlackboardEntry(const EntrySettings& InSettings, uint32 InBufferSize, const EntryT* OptionalInitialObj=nullptr)
-			: BlackboardEntryBase(InSettings, InBufferSize)
-			, EntryBuffer(InBufferSize)
+		BlackboardEntry(const EntrySettings& InSettings, uint32 InBufferSize, ERollbackBufferFlags InBufferFlags, const EntryT* OptionalInitialObj=nullptr)
+			: BlackboardEntryBase(InSettings, InBufferSize, InBufferFlags)
+			, EntryBuffer(InBufferSize, InBufferFlags), DefaultValue()
 		{
 			// JAH TODO: Consider making the initial object required, so we can also initialize where in the buffer we point to
 			if (OptionalInitialObj)
@@ -198,13 +214,20 @@ private:
 				{
 					EntryBuffer[i] = *OptionalInitialObj;
 				}
+
+				DefaultValue = *OptionalInitialObj;
 			}
 		}
 
-
-		bool TryGetEntryValue(const EntryTimeStamp& CurrentExternalTime, EntryT& ValueOut)
+		void SetValueAtTime_External(const EntryT& Value, const EntryTimeStamp& TimeStamp)
 		{
-			if (CanReadEntryAt(CurrentExternalTime, EEntryIndexType::External))
+			EntryBuffer[ExternalIdx] = Value;
+			Timestamps[ExternalIdx] = TimeStamp;
+		}
+
+		bool TryGetValueAtTime_External(const EntryTimeStamp& CurrentExternalTime, EntryT& ValueOut) const
+		{
+			if (CanReadEntryAtTime(CurrentExternalTime, EEntryIndexType::External))
 			{
 				ValueOut = EntryBuffer[ExternalIdx];
 				return true;
@@ -214,9 +237,9 @@ private:
 		}
 
 		// TODO: Consider whether it's worthwhile to have this function... dangerous to let external folks hold onto references to internal storage, but may allow more efficient editing
-		EntryT* TryGetEntryRef(const EntryTimeStamp& CurrentExternalTime)
+		const EntryT* TryGetRefAtTime_External(const EntryTimeStamp& CurrentExternalTime) const
 		{
-			if (CanReadEntryAt(CurrentExternalTime, EEntryIndexType::External))
+			if (CanReadEntryAtTime(CurrentExternalTime, EEntryIndexType::External))
 			{ 
 				return &EntryBuffer[ExternalIdx];
 			}
@@ -224,9 +247,9 @@ private:
 			return nullptr;
 		}
 
-		bool TryGetEntryValue_Internal(const EntryTimeStamp& InternalTime, EntryT& ValueOut)
+		bool TryGetValueAtTime_Internal(const EntryTimeStamp& InternalTime, EntryT& ValueOut) const
 		{
-			if (CanReadEntryAt(InternalTime, EEntryIndexType::Internal))
+			if (CanReadEntryAtTime(InternalTime, EEntryIndexType::Internal))
 			{
 				ValueOut = EntryBuffer[InternalIdx];
 				return true;
@@ -235,9 +258,9 @@ private:
 			return false;
 		}
 
-		EntryT* TryGetEntryRef_Internal(const EntryTimeStamp& InternalTime)
+		const EntryT* TryGetRefAtTime_Internal(const EntryTimeStamp& InternalTime) const
 		{
-			if (CanReadEntryAt(InternalTime, EEntryIndexType::Internal))
+			if (CanReadEntryAtTime(InternalTime, EEntryIndexType::Internal))
 			{
 				return &EntryBuffer[InternalIdx];
 			}
@@ -245,7 +268,7 @@ private:
 			return nullptr;
 		}
 
-		void SetEntryValue_Internal(const EntryT& Value, const EntryTimeStamp& TimeStamp)
+		void SetValueAtTime_Internal(const EntryT& Value, const EntryTimeStamp& TimeStamp)
 		{
 			InternalIdx = ExternalIdx + 1;	// always writing internal, one slot ahead of external slot
 
@@ -253,10 +276,66 @@ private:
 			Timestamps[InternalIdx] = TimeStamp;
 		}
 
+		bool TryGetValueAtTime_Predictive(const EntryTimeStamp& PredictiveReaderTime, EntryT& ValueOut) const
+		{
+			// For predictive reading, we can either be reading the current External entry
+			// OR the Predictive entry if it's been written to during this Predictive window.
+			const bool bHasPredictiveValue = Timestamps.GetPredictiveElement().IsValid();
+			
+			if (bHasPredictiveValue)
+			{
+				if (CanReadEntryAtTime(PredictiveReaderTime, EEntryIndexType::Predictive))
+				{
+					ValueOut = EntryBuffer.GetPredictiveElement();
+					return true;
+				}
+			}
+			else
+			{
+				// No prediction writes have occurred yet, so we'll try to read the external value
+				return TryGetValueAtTime_External(PredictiveReaderTime, ValueOut);
+			}
+
+			return false;
+		}
+
+		const EntryT* TryGetRefAtTime_Predictive(const EntryTimeStamp& PredictiveReaderTime) const
+		{
+			// For predictive reading, we can either be reading the current External entry
+			// OR the Predictive entry if it's been written to during this Predictive window.
+			const bool bHasPredictiveValue = Timestamps.GetPredictiveElement().IsValid();
+
+			if (bHasPredictiveValue)
+			{
+				if (CanReadEntryAtTime(PredictiveReaderTime, EEntryIndexType::Predictive))
+				{
+					return &EntryBuffer.GetPredictiveElement();
+				}
+			}
+			else
+			{
+				// No prediction writes have occurred yet, so we'll try to read the external value
+				return TryGetRefAtTime_External(PredictiveReaderTime);
+			}
+
+			return nullptr;
+		}
+
+		void SetValueAtTime_Predictive(const EntryT& Value, const EntryTimeStamp& TimeStamp)
+		{
+			// Writes ALWAYS go to the predictive element
+			EntryBuffer.GetPredictiveElement() = Value;
+			Timestamps.GetPredictiveElement() = TimeStamp;
+		}
+
+		virtual void ResetPredictiveElement() override
+		{
+			EntryBuffer.GetPredictiveElement() = DefaultValue;
+		}
+
 	
-		// TODO: Consider whether these need to be TCircularBuffers, or whether a TArray would be just fine.  TCircularBuffers round up to the next power of 2 in capacity, so may be wasting significant memory for larger structures.
-		// Note that these EntryBuffer is always the same capacity as Timestamps
-		TCircularBuffer<EntryT> EntryBuffer;
+		TRollbackCircularBuffer<EntryT> EntryBuffer;
+		EntryT DefaultValue;
 
 
 	};	// end BlackboardEntry
@@ -269,12 +348,12 @@ public:
 	{
 		if (EntryMap.Contains(EntryName))
 		{
-			UE_LOG(LogMover, Warning, TEXT("Skipping attempt to create a new blackboard entry named %s since it already exists. Policy settings from the first entry will be retained."), *EntryName.ToString());
+			UE_LOGF(LogMover, Verbose, "Skipping attempt to create a new blackboard entry named %ls since it already exists. Policy settings from the first entry will be retained.", *EntryName.ToString());
 			return false;
 		}
 
 		const uint32 BufferSize = BlackboardEntryBase::ComputeBufferSize(InSettings.SizingPolicy, InSettings.FixedSize);
-		EntryMap.Emplace(EntryName, MakeUnique<BlackboardEntry<EntryT>>(InSettings, BufferSize, nullptr));
+		EntryMap.Emplace(EntryName, MakeUnique<BlackboardEntry<EntryT>>(InSettings, BufferSize, BufferFlags, nullptr));
 		return true;
 	}
 
@@ -283,15 +362,16 @@ public:
 		return EntryMap.Contains(EntryName);
 	}
 
+private:
 	/** Store object by a named key, overwriting any existing object */
 	template<typename EntryT>
-	bool TrySet(FName ObjName, EntryT& Obj)
+	bool TrySet_External(FName ObjName, const EntryT& Obj)
 	{
 		// TODO: Verify this isn't happening mid-sim on the sim thread (_Internal should be used instead)
 
 		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
 		{
-			Entry->SetEntryValue(Obj);
+			Entry->SetValueAtTime_External(Obj, CurrentSimTimeStamp);
 			return true;
 		}
 
@@ -301,11 +381,11 @@ public:
 
 	/** Attempt to retrieve an object from the blackboard. If found, OutFoundValue will be set. Returns true/false to indicate whether it was found. */
 	template<typename EntryT>
-	bool TryGet(FName ObjName, EntryT& OutFoundValue) const
+	bool TryGet_External(FName ObjName, EntryT& OutFoundValue) const
 	{
 		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
 		{
-			return Entry->TryGetEntryValue(CurrentSimTimeStamp, OutFoundValue);
+			return Entry->TryGetValueAtTime_External(CurrentSimTimeStamp, OutFoundValue);
 		}
 
 		return false;
@@ -315,19 +395,18 @@ public:
 	 * Although you can get access to the reference, it is not safe to hold references over time. 
 	 */
 	template<typename EntryT>
-	EntryT* TryGetRef(FName ObjName) const
+	const EntryT* TryGetRef_External(FName ObjName) const
 	{
 		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
 		{
-			return Entry->TryGetEntryRef(CurrentSimTimeStamp);
+			return Entry->TryGetRefAtTime_External(CurrentSimTimeStamp);
 		}
 
 		return nullptr;
 	}
 
 
-private:
-	/** Store object by a named key, overwriting any existing object. Should only be called from within the simulation. */
+	/** Store object of a named key, overwriting any existing object. Should only be called from within the simulation. */
 	template<typename EntryT>
 	bool TrySet_Internal(FName ObjName, const EntryT& Obj)
 	{
@@ -336,7 +415,7 @@ private:
 
 		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
 		{
-			Entry->SetEntryValue_Internal(Obj, InProgressSimTimeStamp);
+			Entry->SetValueAtTime_Internal(Obj, InProgressSimTimeStamp);
 			return true;
 		}
 
@@ -351,27 +430,69 @@ private:
 
 		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
 		{
-			return Entry->TryGetEntryValue_Internal(InProgressSimTimeStamp, OutFoundValue);
+			return Entry->TryGetValueAtTime_Internal(InProgressSimTimeStamp, OutFoundValue);
 		}
 
 		return false;
 	}
 
 	template<typename EntryT>
-	EntryT* TryGetRef_Internal(FName ObjName) const
+	const EntryT* TryGetRef_Internal(FName ObjName) const
 	{
 		check((bIsSimulationInProgress && (InProgressSimFrameThreadId == FPlatformTLS::GetCurrentThreadId())) ||
 			  (bIsRollbackInProgress && (InRollbackThreadId == FPlatformTLS::GetCurrentThreadId())));
 
 		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
 		{
-			return Entry->TryGetEntryRef_Internal(InProgressSimTimeStamp);
+			return Entry->TryGetRefAtTime_Internal(InProgressSimTimeStamp);
 		}
 
 		return nullptr;
 	}
 
+private:
+	/** Store object by a named key, overwriting any existing object. Should only be called from within the predicting simulation. */
+	template<typename EntryT>
+	bool TrySet_Predictive(FName ObjName, const EntryT& Obj)
+	{
+		check(bIsPredictionInProgress && (InPredictionThreadId == FPlatformTLS::GetCurrentThreadId()));
 
+		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		{
+			Entry->SetValueAtTime_Predictive(Obj, InProgressSimTimeStamp);
+			return true;
+		}
+
+		return false;
+	}
+
+	template<typename EntryT>
+	bool TryGet_Predictive(FName ObjName, EntryT& OutFoundValue) const
+	{
+		check(bIsPredictionInProgress && (InPredictionThreadId == FPlatformTLS::GetCurrentThreadId()));
+
+		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		{
+			return Entry->TryGetValueAtTime_Predictive(InProgressSimTimeStamp, OutFoundValue);
+		}
+
+		return false;
+	}
+
+	template<typename EntryT>
+	const EntryT* TryGetRef_Predictive(FName ObjName) const
+	{
+		check(bIsPredictionInProgress && (InPredictionThreadId == FPlatformTLS::GetCurrentThreadId()));
+
+		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		{
+			return Entry->TryGetRefAtTime_Predictive(InProgressSimTimeStamp);
+		}
+
+		return nullptr;
+	}
+
+private:
 
 	BlackboardEntryBase* FindEntry(FName EntryName) const
 	{
@@ -384,88 +505,46 @@ private:
 	}
 
 
-private:
+public:	// Administration functions for keeping the blackboard in sync with the simulation
+
+	// Begin/EndSimulationFrames: advances true simulation flow, regardless of whether this is resimulation or not. Calls will bookend a simulation frame.
 	UE_API void BeginSimulationFrame(const FMoverTimeStep& PendingTimeStep);
 	UE_API void EndSimulationFrame();
 
-	UE_API void BeginRollback(const FMoverTimeStep& NewBaseTimeStep);	// NewBaseTimeStep represents the current time and the PENDING frame that's next to be resimulated
+	// Begin/EndRollback: reverts the blackboard back to an older state. EndRollback will be called before any simulation frames are started (resim or not).
+	UE_API void BeginRollback(const FMoverTimeStep& NewBaseTimeStep);	// NewBaseTimeStep represents the current time and the PENDING step that's next to be resimulated
 	UE_API void EndRollback();
 
+	// BeginPredictionFrame/EndPrediction: this is for predictive simulation that is temporary and can't rollback. Note there may be multiple calls to BeginPredictionFrame before a single call to EndPrediction.
+	UE_API void BeginPredictionFrame(const FMoverTimeStep& PendingTimeStep);	// Called to start a new prediction OR continue a sequential frame
+	UE_API void EndPrediction();	// Called at the end of ALL prediction frames
 
 private:
+	UE_API bool IsInSimulationThread() const;
+	UE_API bool IsInPredictionThread() const;
+
+	ERollbackBufferFlags BufferFlags = ERollbackBufferFlags::Prediction;
 	
 	TMap<FName, TUniquePtr<BlackboardEntryBase>> EntryMap;
 
 
 	bool bIsSimulationInProgress = false;
 	bool bIsResimulating = false;
-	uint32 InProgressSimFrameThreadId;
+	uint32 InProgressSimFrameThreadId = 0;
 
 	bool bIsRollbackInProgress = false;
-	uint32 InRollbackThreadId;
+	uint32 InRollbackThreadId = 0;
 
+	bool bIsPredictionInProgress = false;
+	uint32 InPredictionThreadId = 0;
 
 	EntryTimeStamp CurrentSimTimeStamp;	// this is the "committed" simulation time, and will lag behind InProgressSimTimeStamp while in the middle of a simulation frame
 	EntryTimeStamp InProgressSimTimeStamp;	// this is the sim time that's actively being used mid-simulation. It is only valid during a simulation step.
 
-	friend class URollbackBlackboard_InternalWrapper;	// expose non-public API to this wrapper class
+	// we expose user API through these wrapper types
+	friend struct FRollbackBlackboardSimWrapper;
+	friend struct FRollbackBlackboardExternalWrapper;
 };
 
-
-
-/** 
- * Wrapper class for in-simulation access to the blackboard. This exposes otherwise private API, and redirects
- * set/get operations to the internal versions.
- */
-UCLASS(MinimalAPI)
-class URollbackBlackboard_InternalWrapper : public UObject
-{
-	GENERATED_BODY()
-
-public:
-	void Init(URollbackBlackboard& InBlackboard)
-	{
-		Blackboard = &InBlackboard;
-	}
-
-	template<typename EntryT>
-	bool CreateEntry(FName EntryName, const URollbackBlackboard::EntrySettings& InSettings)
-	{
-		return Blackboard->CreateEntry<EntryT>(EntryName, InSettings);
-	}
-
-	bool HasEntry(FName EntryName) const
-	{
-		return Blackboard->HasEntry(EntryName);
-	}
-
-	template<typename EntryT>
-	bool TrySet(FName ObjName, const EntryT& Obj)
-	{
-		return Blackboard->TrySet_Internal<EntryT>(ObjName, Obj);
-	}
-
-	template<typename EntryT>
-	bool TryGet(FName ObjName, EntryT& OutFoundValue) const
-	{
-		return Blackboard->TryGet_Internal(ObjName, OutFoundValue);
-	}
-
-	template<typename EntryT>
-	EntryT* TryGetRef(FName ObjName) const
-	{
-		return Blackboard->TryGetRef_Internal<EntryT>(ObjName);
-	}
-
-	UE_API void BeginSimulationFrame(const FMoverTimeStep& PendingTimeStep);
-	UE_API void EndSimulationFrame();
-
-	UE_API void BeginRollback(const FMoverTimeStep& NewBaseTimeStep);
-	UE_API void EndRollback();
-
-private: 
-	UPROPERTY()
-	TObjectPtr<URollbackBlackboard> Blackboard;
-};
 
 #undef UE_API

@@ -201,7 +201,7 @@ namespace UE::NearestNeighborModel
 							TSharedPtr<SNewAttributesDialog> Dialog = SNew(SNewAttributesDialog);
 							Dialog->ShowModal();
 							const FString& AttributesName = Dialog->GetAttributesName();
-							UE_LOG(LogNearestNeighborModel, Log, TEXT("Create Attributes: %s"), *AttributesName);
+							UE_LOGF(LogNearestNeighborModel, Log, "Create Attributes: %ls", *AttributesName);
 
 							UNearestNeighborModel* const Model = Cast<UNearestNeighborModel>(EditorModel.GetModel());
 							if (!Model || !Model->GetSkeletalMesh())

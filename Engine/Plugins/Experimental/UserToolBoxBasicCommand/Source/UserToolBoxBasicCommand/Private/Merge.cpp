@@ -58,7 +58,7 @@ void UMerge::Execute()
 	UStaticMeshEditorSubsystem* StaticMeshEditorSubsystem = GEditor->GetEditorSubsystem<UStaticMeshEditorSubsystem>();
 	if (StaticMeshEditorSubsystem == nullptr)
 	{
-		UE_LOG(LogUserToolBoxBasicCommand, Warning, TEXT("Could no retrieve StaticMeshEditorSubsystem"));
+		UE_LOGF(LogUserToolBoxBasicCommand, Warning, "Could no retrieve StaticMeshEditorSubsystem");
 		return;
 	}
 	FMergeStaticMeshActorsOptions MergeOptions;

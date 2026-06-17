@@ -6,6 +6,8 @@ public class PreLoadScreen : ModuleRules
 {
 	public PreLoadScreen(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 					"Engine",

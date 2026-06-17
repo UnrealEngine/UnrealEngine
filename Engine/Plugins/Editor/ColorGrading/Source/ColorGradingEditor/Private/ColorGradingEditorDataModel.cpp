@@ -215,10 +215,10 @@ void FColorGradingEditorDataModel::SetSelectedColorGradingGroup(int32 InColorGra
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FColorGradingEditorDataModel::SetSelectedColorGradingGroup);
 
-	SelectedColorGradingGroupIndex = InColorGradingGroupIndex <= ColorGradingGroups.Num() ? InColorGradingGroupIndex : INDEX_NONE;
+	SelectedColorGradingGroupIndex = ColorGradingGroups.IsValidIndex(InColorGradingGroupIndex) ? InColorGradingGroupIndex : INDEX_NONE;
 
 	// When the color grading group has changed, reset the selected color grading element as well
-	const bool bHasColorGradingElements = SelectedColorGradingGroupIndex > INDEX_NONE && ColorGradingGroups[SelectedColorGradingElementIndex].ColorGradingElements.Num();
+	const bool bHasColorGradingElements = ColorGradingGroups.IsValidIndex(SelectedColorGradingGroupIndex) && ColorGradingGroups[SelectedColorGradingGroupIndex].ColorGradingElements.Num() > 0;
 	SelectedColorGradingElementIndex = bHasColorGradingElements ? 0 : INDEX_NONE;
 
 	OnColorGradingGroupSelectionChangedDelegate.Broadcast();

@@ -38,7 +38,7 @@ void FOnlineServicesEOSGSModule::StartupModule()
 
 	if (TEMP_ShouldUseEpicModularPlugins())
 	{
-		UE_LOG(LogOnlineServices, Verbose, TEXT("TEMP_ShouldUseEpicModularPlugins() = true, skipping FOnlineServicesEOSGSModule startup."));
+		UE_LOGF(LogOnlineServices, Verbose, "TEMP_ShouldUseEpicModularPlugins() = true, skipping FOnlineServicesEOSGSModule startup.");
 		return;
 	}
 

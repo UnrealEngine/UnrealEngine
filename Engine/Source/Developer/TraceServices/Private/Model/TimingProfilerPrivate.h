@@ -42,12 +42,14 @@ public:
 	// Timers
 
 	virtual void ReadTimers(TFunctionRef<void(const ITimingProfilerTimerReader&)> Callback) const override;
+	virtual const ITimingProfilerTimerReader& GetTimerReader() const override { return *this; }
 
 	// Metadata
 
 	virtual uint32 GetOriginalTimerIdFromMetadata(uint32 MetadataTimerId) const override; // also in ITimingProfilerTimerReader
 	virtual TArrayView<const uint8> GetMetadata(uint32 MetadataTimerId) const override; // also in ITimingProfilerTimerReader
 	virtual const FMetadataSpec* GetMetadataSpec(uint32 MetadataSpecId) const override;
+	virtual void MakeTimerDisplayName(const FTimingProfilerTimer& InTimer, TStringBuilder<1024>& InOutDisplayName) const override;
 
 	// GPU
 

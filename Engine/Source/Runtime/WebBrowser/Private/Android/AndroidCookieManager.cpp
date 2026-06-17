@@ -29,10 +29,10 @@ void FAndroidCookieManager::SetCookie(const FString& URL, const FCookie& Cookie,
 		static jmethodID SetCookieFunc = FJavaWrapper::FindMethod(Env, FJavaWrapper::GameActivityClassID, "AndroidThunkJava_CookieManager_SetCookie", "(Ljava/lang/String;Ljava/lang/String;)Z", false);
 		if (SetCookieFunc != nullptr)
 		{
-			FString CookieData = Cookie.Name + FString(TEXT("=")) + Cookie.Value;
+			FString CookieData = Cookie.Name + FString("=") + Cookie.Value;
 			if (Cookie.bHasExpires)
 			{
-				CookieData += FString(TEXT(";expires")) + Cookie.Expires.ToHttpDate() + FString(TEXT(";"));
+				CookieData += FString(";expires") + Cookie.Expires.ToHttpDate() + FString(";");
 			}
 
 			jstring jUrl = Env->NewStringUTF(TCHAR_TO_UTF8(*URL));

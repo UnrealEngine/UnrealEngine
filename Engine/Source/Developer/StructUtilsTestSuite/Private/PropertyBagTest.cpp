@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/MemoryReader.h"
 #include "StructUtilsTestTypes.h"
+#include "StructUtils/PropertyBagMapRef.h"
 
 #define LOCTEXT_NAMESPACE "StructUtilsTests"
 
@@ -694,12 +698,909 @@ struct FTest_Sets : FAITestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FTest_Sets, "System.StructUtils.PropertyBag.Sets");
 
+struct FTest_Maps : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		static const FName NameToFloatMapName(TEXT("NameToFloatMap"));
+		static const FName EnumToStructMapName(TEXT("EnumToStructMap"));
+		static const FName StringToObjectMapName(TEXT("StringToObjectMap"));
+		static const FName ClassToTextMapName(TEXT("ClassToTextMap"));
+		static const FName IntToSoftObjectMapName(TEXT("IntToSoftObjectMap"));
+		static const FName SoftClassToSoftObjectMapName(TEXT("SoftClassToSoftObjectMap"));
+		static const FName StructToSoftClassMapName(TEXT("StructToSoftClassMap"));
+		static const FName VectorToClassMapName(TEXT("VectorToClassMap"));
+
+		FInstancedPropertyBag Bag;
+		EPropertyBagAlterationResult AlterationResult = Bag.AddProperties({
+			{ NameToFloatMapName, EPropertyBagContainerType::Map, EPropertyBagPropertyType::Float, nullptr, CPF_Edit, EPropertyBagPropertyType::Name },
+			{ EnumToStructMapName, EPropertyBagContainerType::Map, EPropertyBagPropertyType::Struct, FTestStructHashable1::StaticStruct(), CPF_Edit, EPropertyBagPropertyType::Enum, StaticEnum<EPropertyBagTest1>() },
+			{ StringToObjectMapName, EPropertyBagContainerType::Map, EPropertyBagPropertyType::Object, UBagTestObject1::StaticClass(), CPF_Edit, EPropertyBagPropertyType::String },
+			{ ClassToTextMapName, EPropertyBagContainerType::Map, EPropertyBagPropertyType::Text, nullptr, CPF_Edit, EPropertyBagPropertyType::Class, UBagTestObject1::StaticClass() },
+			{ IntToSoftObjectMapName, EPropertyBagContainerType::Map, EPropertyBagPropertyType::SoftObject, UBagTestObject1::StaticClass(), CPF_Edit, EPropertyBagPropertyType::Int32 },
+			{ SoftClassToSoftObjectMapName, EPropertyBagContainerType::Map, EPropertyBagPropertyType::SoftObject, UBagTestObject1::StaticClass(), CPF_Edit, EPropertyBagPropertyType::SoftClass, UBagTestObject2::StaticClass() },
+			{ StructToSoftClassMapName, EPropertyBagContainerType::Map, EPropertyBagPropertyType::SoftClass, UBagTestObject1::StaticClass(), CPF_Edit, EPropertyBagPropertyType::Struct, FTestStructHashable1::StaticStruct() },
+		});
+		AITEST_EQUAL(TEXT("Bag.AddProperties should succeed"), AlterationResult, EPropertyBagAlterationResult::Success);
+		
+		{
+			AlterationResult = Bag.AddMapProperty(VectorToClassMapName, EPropertyBagPropertyType::Struct, EPropertyBagPropertyType::Class, TBaseStructure<FVector>::Get(), UBagTestObject1::StaticClass());
+			AITEST_EQUAL(TEXT("Bag.AddMapProperty should succeed"), AlterationResult, EPropertyBagAlterationResult::Success);
+		}
+
+		{
+			AlterationResult = Bag.AddMapProperty(FName("BoolKeyTypeIsNotHashable"), EPropertyBagPropertyType::Bool, EPropertyBagPropertyType::Struct, nullptr, FTestStructHashable1::StaticStruct());
+			AITEST_EQUAL(TEXT("Bag.AddMapProperty should fail with PropertyKeyTypeNotHashable for Bool KeyType"), AlterationResult, EPropertyBagAlterationResult::PropertyKeyTypeNotHashable);
+
+			AlterationResult = Bag.AddMapProperty(FName("TextKeyTypeIsNotHashable"), EPropertyBagPropertyType::Text, EPropertyBagPropertyType::Struct, nullptr, FTestStructHashable1::StaticStruct());
+			AITEST_EQUAL(TEXT("Bag.AddMapProperty should fail with PropertyKeyTypeNotHashable for Text KeyType"), AlterationResult, EPropertyBagAlterationResult::PropertyKeyTypeNotHashable);
+
+			AlterationResult = Bag.AddMapProperty(FName("RotatorKeyTypeIsNotHashable"), EPropertyBagPropertyType::Struct, EPropertyBagPropertyType::Struct, TBaseStructure<FRotator>::Get(), FTestStructHashable1::StaticStruct());
+			AITEST_EQUAL(TEXT("Bag.AddMapProperty should fail with PropertyKeyTypeNotHashable for FRotator KeyType"), AlterationResult, EPropertyBagAlterationResult::PropertyKeyTypeNotHashable);
+		}
+
+		// map: Name->Float
+		{
+			TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> GetMapResult = Bag.GetMapRef(NameToFloatMapName);
+			AITEST_TRUE(TEXT("Bag should have map: Name->Float"), GetMapResult.IsValid());
+
+			FPropertyBagMapRef NameToFloatMap = GetMapResult.GetValue();
+			AITEST_EQUAL(TEXT("NameToFloatMap should be empty"), NameToFloatMap.Num(), 0);
+
+			TValueOrError<bool, EPropertyBagResult> ContainsResult = NameToFloatMap.Contains(FName("NotGonnaFindIt"));
+			AITEST_TRUE(TEXT("NameToFloatMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("NameToFloatMap.Contains result should be false"), ContainsResult.GetValue(), false);
+
+			ContainsResult = NameToFloatMap.Contains(42);
+			AITEST_TRUE(TEXT("NameToFloatMap.Contains result should have error"), ContainsResult.HasError());
+			AITEST_EQUAL(TEXT("NameToFloatMap.Contains result should be TypeMismatch"), ContainsResult.GetError(), EPropertyBagResult::TypeMismatch);
+
+			EPropertyBagResult AddResult = NameToFloatMap.Add(FName("PI"), 3.14f);
+			AITEST_EQUAL(TEXT("NameToFloatMap.Add should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("NameToFloatMap should have 1 pair"), NameToFloatMap.Num(), 1);
+			
+			AddResult = NameToFloatMap.Add(FName("Wrong"), FName("Type"));
+			AITEST_EQUAL(TEXT("NameToFloatMap.Add should fail with TypeMismatch"), AddResult, EPropertyBagResult::TypeMismatch);
+			AITEST_EQUAL(TEXT("NameToFloatMap should have 1 pair"), NameToFloatMap.Num(), 1);
+
+			AddResult = NameToFloatMap.Add(FName("PI"), 3.14159f);
+			AITEST_EQUAL(TEXT("NameToFloatMap.Add should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("NameToFloatMap should have 1 pair"), NameToFloatMap.Num(), 1);
+
+			AddResult = NameToFloatMap.Add(FName("Answer"), 42.f);
+			AITEST_EQUAL(TEXT("NameToFloatMap.Add should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("NameToFloatMap should have 2 pairs"), NameToFloatMap.Num(), 2);
+
+			ContainsResult = NameToFloatMap.Contains(FName("Answer"));
+			AITEST_TRUE(TEXT("NameToFloatMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("NameToFloatMap.Contains result should be true"), ContainsResult.GetValue(), true);
+
+			TValueOrError<float, EPropertyBagResult> FindResult = NameToFloatMap.Find<FName, float>(FName("PI"));
+			AITEST_TRUE(TEXT("NameToFloatMap.Find result should have value"), FindResult.HasValue());
+			AITEST_EQUAL(TEXT("NameToFloatMap.Find result should be expected value"), FindResult.GetValue(), 3.14159f);
+
+			FindResult = NameToFloatMap.Find<FName, float>(FName("NotGonnaFindIt"));
+			AITEST_TRUE(TEXT("NameToFloatMap.Find result should have error"), FindResult.HasError());
+			AITEST_EQUAL(TEXT("NameToFloatMap.Find result should be PropertyNotFound"), FindResult.GetError(), EPropertyBagResult::PropertyNotFound);
+
+			EPropertyBagResult RemoveResult = NameToFloatMap.Remove(FName("Answer"));
+			AITEST_EQUAL(TEXT("NameToFloatMap.Remove should succeed"), RemoveResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("NameToFloatMap should have 1 pair"), NameToFloatMap.Num(), 1);
+
+			ContainsResult = NameToFloatMap.Contains(FName("Answer"));
+			AITEST_TRUE(TEXT("NameToFloatMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("NameToFloatMap.Contains result should be false"), ContainsResult.GetValue(), false);
+
+			NameToFloatMap.Empty();
+			AITEST_EQUAL(TEXT("NameToFloatMap should be empty"), NameToFloatMap.Num(), 0);
+
+			ContainsResult = NameToFloatMap.Contains(FName("PI"));
+			AITEST_TRUE(TEXT("NameToFloatMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("NameToFloatMap.Contains result should be false"), ContainsResult.GetValue(), false);
+		}
+
+		// map: Enum->Struct
+		{
+			TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> GetMapResult = Bag.GetMapRef(EnumToStructMapName);
+			AITEST_TRUE(TEXT("Bag should have map: Enum->Struct"), GetMapResult.IsValid());
+
+			FPropertyBagMapRef EnumToStructMap = GetMapResult.GetValue();
+			AITEST_EQUAL(TEXT("EnumToStructMap should be empty"), EnumToStructMap.Num(), 0);
+
+			TValueOrError<bool, EPropertyBagResult> ContainsResult = EnumToStructMap.Contains(EPropertyBagTest1::Foo);
+			AITEST_TRUE(TEXT("EnumToStructMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("EnumToStructMap.Contains result should be false"), ContainsResult.GetValue(), false);
+
+			ContainsResult = EnumToStructMap.Contains(EPropertyBagTest2::Bingo);
+			AITEST_TRUE(TEXT("EnumToStructMap.Contains result should have error"), ContainsResult.HasError());
+			AITEST_EQUAL(TEXT("EnumToStructMap.Contains result should be TypeMismatch"), ContainsResult.GetError(), EPropertyBagResult::TypeMismatch);
+
+			FTestStructHashable1 Struct1;
+			Struct1.Float = 3.14f;
+
+			EPropertyBagResult AddResult = EnumToStructMap.Add(EPropertyBagTest1::Foo, Struct1);
+			AITEST_EQUAL(TEXT("EnumToStructMap.Add should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("EnumToStructMap should have 1 pair"), EnumToStructMap.Num(), 1);
+
+			AddResult = EnumToStructMap.Add(EPropertyBagTest1::Bar, FName("WrongType"));
+			AITEST_EQUAL(TEXT("EnumToStructMap.Add should fail with TypeMismatch"), AddResult, EPropertyBagResult::TypeMismatch);
+			AITEST_EQUAL(TEXT("EnumToStructMap should have 1 pair"), EnumToStructMap.Num(), 1);
+
+			FTestStructHashable1 Struct2;
+			Struct2.Float = 3.14159f;
+
+			AddResult = EnumToStructMap.Add(EPropertyBagTest1::Foo, Struct2);
+			AITEST_EQUAL(TEXT("EnumToStructMap.Add should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("EnumToStructMap should have 1 pair"), EnumToStructMap.Num(), 1);
+
+			FTestStructHashable1 Struct3;
+			Struct3.Float = 42.f;
+
+			AddResult = EnumToStructMap.Add(EPropertyBagTest1::Bar, Struct3);
+			AITEST_EQUAL(TEXT("EnumToStructMap.Add should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("EnumToStructMap should have 2 pairs"), EnumToStructMap.Num(), 2);
+
+			ContainsResult = EnumToStructMap.Contains(EPropertyBagTest1::Bar);
+			AITEST_TRUE(TEXT("EnumToStructMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("EnumToStructMap.Contains result should be true"), ContainsResult.GetValue(), true);
+
+			TValueOrError<FTestStructHashable1, EPropertyBagResult> FindResult = EnumToStructMap.Find<EPropertyBagTest1, FTestStructHashable1>(EPropertyBagTest1::Bar);
+			AITEST_TRUE(TEXT("EnumToStructMap.Find result should have value"), FindResult.HasValue());
+			AITEST_EQUAL(TEXT("EnumToStructMap.Find result should be expected value"), FindResult.GetValue().Float, 42.f);
+
+			FindResult = EnumToStructMap.Find<EPropertyBagTest1, FTestStructHashable1>(EPropertyBagTest1::Baz);
+			AITEST_TRUE(TEXT("EnumToStructMap.Find result should have error"), FindResult.HasError());
+			AITEST_EQUAL(TEXT("EnumToStructMap.Find result should be PropertyNotFound"), FindResult.GetError(), EPropertyBagResult::PropertyNotFound);
+
+			EPropertyBagResult RemoveResult = EnumToStructMap.Remove(EPropertyBagTest1::Bar);
+			AITEST_EQUAL(TEXT("EnumToStructMap.Remove should succeed"), RemoveResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("EnumToStructMap should have 1 pair"), EnumToStructMap.Num(), 1);
+
+			ContainsResult = EnumToStructMap.Contains(EPropertyBagTest1::Bar);
+			AITEST_TRUE(TEXT("EnumToStructMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("EnumToStructMap.Contains result should be false"), ContainsResult.GetValue(), false);
+
+			EnumToStructMap.Empty();
+			AITEST_EQUAL(TEXT("EnumToStructMap should be empty"), EnumToStructMap.Num(), 0);
+
+			ContainsResult = EnumToStructMap.Contains(EPropertyBagTest1::Foo);
+			AITEST_TRUE(TEXT("EnumToStructMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("EnumToStructMap.Contains result should be false"), ContainsResult.GetValue(), false);
+		}
+
+		// map: String->Object
+		{
+			TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> GetMapResult = Bag.GetMapRef(StringToObjectMapName);
+			AITEST_TRUE(TEXT("Bag should have map: String->Object"), GetMapResult.IsValid());
+
+			FPropertyBagMapRef StringToObjectMap = GetMapResult.GetValue();
+			AITEST_EQUAL(TEXT("StringToObjectMap should be empty"), StringToObjectMap.Num(), 0);
+
+			TValueOrError<bool, EPropertyBagResult> ContainsResult = StringToObjectMap.Contains(FString(TEXT("Key")));
+			AITEST_TRUE(TEXT("StringToObjectMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("StringToObjectMap.Contains result should be false"), ContainsResult.GetValue(), false);
+
+			UBagTestObject1* TestObject1_Instance1 = NewObject<UBagTestObject1>();
+
+			EPropertyBagResult AddResult = StringToObjectMap.Add(FString(TEXT("Key")), TestObject1_Instance1);
+			AITEST_EQUAL(TEXT("StringToObjectMap.Add should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("StringToObjectMap should have 1 pair"), StringToObjectMap.Num(), 1);
+
+			UBagTestObject2* TestObject2_Instance1 = NewObject<UBagTestObject2>();
+
+			AddResult = StringToObjectMap.Add(FString(TEXT("AnotherKey")), TestObject2_Instance1);
+			AITEST_EQUAL(TEXT("StringToObjectMap.Add should fail with TypeMismatch"), AddResult, EPropertyBagResult::TypeMismatch);
+			AITEST_EQUAL(TEXT("StringToObjectMap should have 1 pair"), StringToObjectMap.Num(), 1);
+
+			UBagTestObject1* TestObject1_Instance2 = NewObject<UBagTestObject1>();
+
+			AddResult = StringToObjectMap.Add(FString(TEXT("Key")), TestObject1_Instance2);
+			AITEST_EQUAL(TEXT("StringToObjectMap.Add should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("StringToObjectMap should have 1 pair"), StringToObjectMap.Num(), 1);
+
+			UBagTestObject1* TestObject1_Instance3 = NewObject<UBagTestObject1>();
+
+			AddResult = StringToObjectMap.Add(FString(TEXT("AnotherKey")), TestObject1_Instance3);
+			AITEST_EQUAL(TEXT("StringToObjectMap.Add should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("StringToObjectMap should have 2 pairs"), StringToObjectMap.Num(), 2);
+
+			ContainsResult = StringToObjectMap.Contains(FString(TEXT("AnotherKey")));
+			AITEST_TRUE(TEXT("StringToObjectMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("StringToObjectMap.Contains result should be true"), ContainsResult.GetValue(), true);
+
+			TValueOrError<UBagTestObject1*, EPropertyBagResult> FindResult = StringToObjectMap.Find<FString, UBagTestObject1*>(FString(TEXT("AnotherKey")));
+			AITEST_TRUE(TEXT("StringToObjectMap.Find result should have value"), FindResult.HasValue());
+			AITEST_EQUAL(TEXT("StringToObjectMap.Find result should be expected value"), FindResult.GetValue(), TestObject1_Instance3);
+
+			FindResult = StringToObjectMap.Find<FString, UBagTestObject1*>(FString(TEXT("MissingKey")));
+			AITEST_TRUE(TEXT("StringToObjectMap.Find result should have error"), FindResult.HasError());
+			AITEST_EQUAL(TEXT("StringToObjectMap.Find result should be PropertyNotFound"), FindResult.GetError(), EPropertyBagResult::PropertyNotFound);
+
+			EPropertyBagResult RemoveResult = StringToObjectMap.Remove(FString(TEXT("AnotherKey")));
+			AITEST_EQUAL(TEXT("StringToObjectMap.Remove should succeed"), RemoveResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("StringToObjectMap should have 1 pair"), StringToObjectMap.Num(), 1);
+
+			ContainsResult = StringToObjectMap.Contains(FString(TEXT("AnotherKey")));
+			AITEST_TRUE(TEXT("StringToObjectMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("StringToObjectMap.Contains result should be false"), ContainsResult.GetValue(), false);
+
+			StringToObjectMap.Empty();
+			AITEST_EQUAL(TEXT("StringToObjectMap should be empty"), StringToObjectMap.Num(), 0);
+
+			ContainsResult = StringToObjectMap.Contains(FString(TEXT("Key")));
+			AITEST_TRUE(TEXT("StringToObjectMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("StringToObjectMap.Contains result should be false"), ContainsResult.GetValue(), false);
+		}
+
+		// map: Class->Text
+		{
+			TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> GetMapResult = Bag.GetMapRef(ClassToTextMapName);
+			AITEST_TRUE(TEXT("Bag should have map: Class->Text"), GetMapResult.IsValid());
+
+			FPropertyBagMapRef ClassToTextMap = GetMapResult.GetValue();
+			AITEST_EQUAL(TEXT("ClassToTextMap should be empty"), ClassToTextMap.Num(), 0);
+
+			TValueOrError<bool, EPropertyBagResult> ContainsResult = ClassToTextMap.Contains(UBagTestObject1::StaticClass());
+			AITEST_TRUE(TEXT("ClassToTextMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("ClassToTextMap.Contains result should be false"), ContainsResult.GetValue(), false);
+
+			EPropertyBagResult AddResult = ClassToTextMap.Add(UBagTestObject1::StaticClass(), FText::FromString(TEXT("Value")));
+			AITEST_EQUAL(TEXT("ClassToTextMap.Add should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("ClassToTextMap should have 1 pair"), ClassToTextMap.Num(), 1);
+
+			AddResult = ClassToTextMap.Add(UBagTestObject2::StaticClass(), FText::FromString(TEXT("WrongKeyType")));
+			AITEST_EQUAL(TEXT("ClassToTextMap.Add should fail with TypeMismatch"), AddResult, EPropertyBagResult::TypeMismatch);
+			AITEST_EQUAL(TEXT("ClassToTextMap should have 1 pair"), ClassToTextMap.Num(), 1);
+
+			AddResult = ClassToTextMap.Add(UBagTestObject1::StaticClass(), FText::FromString(TEXT("AnotherValue")));
+			AITEST_EQUAL(TEXT("ClassToTextMap.Add should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("ClassToTextMap should have 1 pair"), ClassToTextMap.Num(), 1);
+
+			AddResult = ClassToTextMap.Add(UBagTestObject1Derived::StaticClass(), FText::FromString(TEXT("ValueForSecondPair")));
+			AITEST_EQUAL(TEXT("ClassToTextMap.Add should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("ClassToTextMap should have 2 pairs"), ClassToTextMap.Num(), 2);
+
+			ContainsResult = ClassToTextMap.Contains(UBagTestObject1Derived::StaticClass());
+			AITEST_TRUE(TEXT("ClassToTextMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("ClassToTextMap.Contains result should be true"), ContainsResult.GetValue(), true);
+
+			TValueOrError<FText, EPropertyBagResult> FindResult = ClassToTextMap.Find<UClass*, FText>(UBagTestObject1Derived::StaticClass());
+			AITEST_TRUE(TEXT("ClassToTextMap.Find result should have value"), FindResult.HasValue());
+			AITEST_EQUAL(TEXT("ClassToTextMap.Find result should be expected value"), FindResult.GetValue(), FText::FromString(TEXT("ValueForSecondPair")));
+
+			FindResult = ClassToTextMap.Find<UClass*, FText>(UBagTestObject1Derived2::StaticClass());
+			AITEST_TRUE(TEXT("ClassToTextMap.Find result should have error"), FindResult.HasError());
+			AITEST_EQUAL(TEXT("ClassToTextMap.Find result should be PropertyNotFound"), FindResult.GetError(), EPropertyBagResult::PropertyNotFound);
+
+			EPropertyBagResult RemoveResult = ClassToTextMap.Remove(UBagTestObject1Derived::StaticClass());
+			AITEST_EQUAL(TEXT("ClassToTextMap.Remove should succeed"), RemoveResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("ClassToTextMap should have 1 pair"), ClassToTextMap.Num(), 1);
+
+			ContainsResult = ClassToTextMap.Contains(UBagTestObject1Derived::StaticClass());
+			AITEST_TRUE(TEXT("ClassToTextMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("ClassToTextMap.Contains result should be false"), ContainsResult.GetValue(), false);
+
+			ClassToTextMap.Empty();
+			AITEST_EQUAL(TEXT("ClassToTextMap should be empty"), ClassToTextMap.Num(), 0);
+
+			ContainsResult = ClassToTextMap.Contains(UBagTestObject1::StaticClass());
+			AITEST_TRUE(TEXT("ClassToTextMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("ClassToTextMap.Contains result should be false"), ContainsResult.GetValue(), false);
+		}
+
+		// map: int->SoftObject
+		{
+			TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> GetMapResult = Bag.GetMapRef(IntToSoftObjectMapName);
+			AITEST_TRUE(TEXT("Bag should have map: int->SoftObject"), GetMapResult.IsValid());
+
+			FPropertyBagMapRef IntToSoftObjectMap = GetMapResult.GetValue();
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap should be empty"), IntToSoftObjectMap.Num(), 0);
+
+			TValueOrError<bool, EPropertyBagResult> ContainsResult = IntToSoftObjectMap.Contains(42);
+			AITEST_TRUE(TEXT("IntToSoftObjectMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap.Contains result should be false"), ContainsResult.GetValue(), false);
+
+			EPropertyBagResult AddResult = IntToSoftObjectMap.Add(42, FSoftObjectPath("/Game/Answer"));
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap.Add<FSoftObjectPath> should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap should have 1 pair"), IntToSoftObjectMap.Num(), 1);
+
+			UBagTestObject2* TestObject2_Instance1 = NewObject<UBagTestObject2>();
+
+			AddResult = IntToSoftObjectMap.Add(13, TestObject2_Instance1);
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap.Add<UBagTestObject2> should fail with TypeMismatch"), AddResult, EPropertyBagResult::TypeMismatch);
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap should have 1 pair"), IntToSoftObjectMap.Num(), 1);
+			
+			UBagTestObject1* TestObject1_Instance1 = NewObject<UBagTestObject1>();
+
+			AddResult = IntToSoftObjectMap.Add(128, TestObject1_Instance1);
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap.Add<UBagTestObject1> should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap should have 2 pairs"), IntToSoftObjectMap.Num(), 2);
+
+			UBagTestObject1* TestObject1_Instance2 = NewObject<UBagTestObject1>();
+
+			AddResult = IntToSoftObjectMap.Add(13, FSoftObjectPath(TestObject1_Instance2));
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap.Add<FSoftObjectPath> should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap should have 3 pairs"), IntToSoftObjectMap.Num(), 3);
+						
+			ContainsResult = IntToSoftObjectMap.Contains(42);
+			AITEST_TRUE(TEXT("IntToSoftObjectMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap.Contains result should be true"), ContainsResult.GetValue(), true);
+
+			TValueOrError<FSoftObjectPath, EPropertyBagResult> FindAsSoftObjectPathResult = IntToSoftObjectMap.Find<int, FSoftObjectPath>(13);
+			AITEST_TRUE(TEXT("IntToSoftObjectMap.Find<FSoftObjectPath> result should have value"), FindAsSoftObjectPathResult.HasValue());
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap.Find<FSoftObjectPath> result should be expected value"), FindAsSoftObjectPathResult.GetValue(), FSoftObjectPath(TestObject1_Instance2));
+
+			TValueOrError<FSoftObjectPtr, EPropertyBagResult> FindAsSoftObjectPtrResult = IntToSoftObjectMap.Find<int, FSoftObjectPtr>(13);
+			AITEST_TRUE(TEXT("IntToSoftObjectMap.Find<FSoftObjectPtr> result should have value"), FindAsSoftObjectPtrResult.HasValue());
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap.Find<FSoftObjectPtr> result should be expected value"), FindAsSoftObjectPtrResult.GetValue(), FSoftObjectPtr(TestObject1_Instance2));
+
+			TValueOrError<UBagTestObject1*, EPropertyBagResult> FindAsUObjectPtrResult = IntToSoftObjectMap.Find<int, UBagTestObject1*>(13);
+			AITEST_TRUE(TEXT("IntToSoftObjectMap.Find<UBagTestObject1> result should have value"), FindAsUObjectPtrResult.HasValue());
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap.Find<UBagTestObject1> result should be expected value"), FindAsUObjectPtrResult.GetValue(), TestObject1_Instance2);
+
+			FindAsSoftObjectPathResult = IntToSoftObjectMap.Find<int, FSoftObjectPath>(42);
+			AITEST_TRUE(TEXT("IntToSoftObjectMap.Find<FSoftObjectPath> result should have value"), FindAsSoftObjectPathResult.HasValue());
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap.Find<FSoftObjectPath> result should be expected value"), FindAsSoftObjectPathResult.GetValue(), FSoftObjectPath("/Game/Answer"));
+
+			FindAsSoftObjectPtrResult = IntToSoftObjectMap.Find<int, FSoftObjectPtr>(42);
+			AITEST_TRUE(TEXT("IntToSoftObjectMap.Find<FSoftObjectPtr> result should have value"), FindAsSoftObjectPtrResult.HasValue());
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap.Find<FSoftObjectPtr> result should be expected value"), FindAsSoftObjectPtrResult.GetValue(), FSoftObjectPtr(FSoftObjectPath("/Game/Answer")));
+
+			FindAsUObjectPtrResult = IntToSoftObjectMap.Find<int, UBagTestObject1*>(42);
+			AITEST_TRUE(TEXT("IntToSoftObjectMap.Find<UBagTestObject1> result should have value"), FindAsUObjectPtrResult.HasValue());
+			AITEST_NULL(TEXT("IntToSoftObjectMap.Find<UBagTestObject1> result should be null"), FindAsUObjectPtrResult.GetValue());
+
+			EPropertyBagResult RemoveResult = IntToSoftObjectMap.Remove(128);
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap.Remove should succeed"), RemoveResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap should have 2 pair"), IntToSoftObjectMap.Num(), 2);
+
+			ContainsResult = IntToSoftObjectMap.Contains(128);
+			AITEST_TRUE(TEXT("IntToSoftObjectMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap.Contains result should be false"), ContainsResult.GetValue(), false);
+
+			IntToSoftObjectMap.Empty();
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap should be empty"), IntToSoftObjectMap.Num(), 0);
+
+			ContainsResult = IntToSoftObjectMap.Contains(42);
+			AITEST_TRUE(TEXT("IntToSoftObjectMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("IntToSoftObjectMap.Contains result should be false"), ContainsResult.GetValue(), false);
+		}
+
+		// map: SoftClass->SoftObject
+		{
+			TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> GetMapResult = Bag.GetMapRef(SoftClassToSoftObjectMapName);
+			AITEST_TRUE(TEXT("Bag should have map: SoftClass->SoftObject"), GetMapResult.IsValid());
+
+			FPropertyBagMapRef SoftClassToSoftObjectMap = GetMapResult.GetValue();
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap should be empty"), SoftClassToSoftObjectMap.Num(), 0);
+
+			TValueOrError<bool, EPropertyBagResult> ContainsResult = SoftClassToSoftObjectMap.Contains(FSoftClassPath("/Game/Classy"));
+			AITEST_TRUE(TEXT("SoftClassToSoftObjectMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap.Contains result should be false"), ContainsResult.GetValue(), false);
+
+			EPropertyBagResult AddResult = SoftClassToSoftObjectMap.Add(FSoftClassPath("/Game/Classy"), FSoftObjectPath("/Game/Answer"));
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap.Add<FSoftClassPath, FSoftObjectPath> should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap should have 1 pair"), SoftClassToSoftObjectMap.Num(), 1);
+
+			ContainsResult = SoftClassToSoftObjectMap.Contains(FSoftClassPath("/Game/Classy"));
+			AITEST_TRUE(TEXT("SoftClassToSoftObjectMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap.Contains result should be true"), ContainsResult.GetValue(), true);
+
+			UBagTestObject1* TestObject1_Instance1 = NewObject<UBagTestObject1>();
+
+			AddResult = SoftClassToSoftObjectMap.Add(UBagTestObject2::StaticClass(), FSoftObjectPath(TestObject1_Instance1));
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap.Add<FSoftClassPath, FSoftObjectPath> should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap should have 2 pairs"), SoftClassToSoftObjectMap.Num(), 2);
+
+			ContainsResult = SoftClassToSoftObjectMap.Contains(FSoftClassPath(UBagTestObject2::StaticClass()));
+			AITEST_TRUE(TEXT("SoftClassToSoftObjectMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap.Contains result should be true"), ContainsResult.GetValue(), true);
+
+			AddResult = SoftClassToSoftObjectMap.Add(UBagTestObject1::StaticClass(), FSoftObjectPath("/Game/Mismatch"));
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap.Add<UBagTestObject2> should fail with TypeMismatch"), AddResult, EPropertyBagResult::TypeMismatch);
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap should have 2 pairs"), SoftClassToSoftObjectMap.Num(), 2);
+
+			TValueOrError<FSoftObjectPath, EPropertyBagResult> FindAsSoftObjectPathResult = SoftClassToSoftObjectMap.Find<FSoftClassPath, FSoftObjectPath>(FSoftClassPath(UBagTestObject2::StaticClass()));
+			AITEST_TRUE(TEXT("SoftClassToSoftObjectMap.Find<FSoftClassPath, FSoftObjectPath> result should have value"), FindAsSoftObjectPathResult.HasValue());
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap.Find<FSoftClassPath, FSoftObjectPath> result should be expected value"), FindAsSoftObjectPathResult.GetValue(), FSoftObjectPath(TestObject1_Instance1));
+
+			FindAsSoftObjectPathResult = SoftClassToSoftObjectMap.Find<UClass*, FSoftObjectPath>(UBagTestObject2::StaticClass());
+			AITEST_TRUE(TEXT("SoftClassToSoftObjectMap.Find<UClass*, FSoftObjectPath> result should have value"), FindAsSoftObjectPathResult.HasValue());
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap.Find<UClass*, FSoftObjectPath> result should be expected value"), FindAsSoftObjectPathResult.GetValue(), FSoftObjectPath(TestObject1_Instance1));
+
+			TValueOrError<UBagTestObject1*, EPropertyBagResult> FindAsUObjectPtrResult = SoftClassToSoftObjectMap.Find<FSoftClassPath, UBagTestObject1*>(FSoftClassPath(UBagTestObject2::StaticClass()));
+			AITEST_TRUE(TEXT("SoftClassToSoftObjectMap.Find<FSoftClassPath, UBagTestObject1*> result should have value"), FindAsUObjectPtrResult.HasValue());
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap.Find<FSoftClassPath, UBagTestObject1*> result should be expected value"), FindAsUObjectPtrResult.GetValue(), TestObject1_Instance1);
+
+			FindAsUObjectPtrResult = SoftClassToSoftObjectMap.Find<UClass*, UBagTestObject1*>(UBagTestObject2::StaticClass());
+			AITEST_TRUE(TEXT("SoftClassToSoftObjectMap.Find<UClass*, UBagTestObject1*> result should have value"), FindAsUObjectPtrResult.HasValue());
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap.Find<UClass*, UBagTestObject1*> result should be expected value"), FindAsUObjectPtrResult.GetValue(), TestObject1_Instance1);
+
+			EPropertyBagResult RemoveResult = SoftClassToSoftObjectMap.Remove(FSoftClassPath("/Game/Classy"));
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap.Remove should succeed"), RemoveResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap should have 1 pair"), SoftClassToSoftObjectMap.Num(), 1);
+
+			RemoveResult = SoftClassToSoftObjectMap.Remove(UBagTestObject2::StaticClass());
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap.Remove should succeed"), RemoveResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("SoftClassToSoftObjectMap should be empty"), SoftClassToSoftObjectMap.Num(), 0);
+		}
+
+		// map: Struct->SoftClass
+		{
+			TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> GetMapResult = Bag.GetMapRef(StructToSoftClassMapName);
+			AITEST_TRUE(TEXT("Bag should have map: Struct->SoftClass"), GetMapResult.IsValid());
+
+			FPropertyBagMapRef StructToSoftClassMap = GetMapResult.GetValue();
+			AITEST_EQUAL(TEXT("StructToSoftClassMap should be empty"), StructToSoftClassMap.Num(), 0);
+			
+			FTestStructHashable1 Struct1;
+			Struct1.Float = 3.14f;
+
+			TValueOrError<bool, EPropertyBagResult> ContainsResult = StructToSoftClassMap.Contains(Struct1);
+			AITEST_TRUE(TEXT("StructToSoftClassMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("StructToSoftClassMap.Contains result should be false"), ContainsResult.GetValue(), false);
+
+			EPropertyBagResult AddResult = StructToSoftClassMap.Add(Struct1, FSoftClassPath("/Game/Classy"));
+			AITEST_EQUAL(TEXT("StructToSoftClassMap.Add<FSoftClassPath> should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("StructToSoftClassMap should have 1 pair"), StructToSoftClassMap.Num(), 1);
+
+			ContainsResult = StructToSoftClassMap.Contains(Struct1);
+			AITEST_TRUE(TEXT("StructToSoftClassMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("StructToSoftClassMap.Contains result should be true"), ContainsResult.GetValue(), true);
+
+			FTestStructHashable1 Struct2;
+			Struct2.Float = 3.14159f;
+
+			AddResult = StructToSoftClassMap.Add(Struct2, UBagTestObject1::StaticClass());
+			AITEST_EQUAL(TEXT("StructToSoftClassMap.Add<UClass*> should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("StructToSoftClassMap should have 2 pairs"), StructToSoftClassMap.Num(), 2);
+
+			ContainsResult = StructToSoftClassMap.Contains(Struct2);
+			AITEST_TRUE(TEXT("StructToSoftClassMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("StructToSoftClassMap.Contains result should be true"), ContainsResult.GetValue(), true);
+
+			FTestStructHashable2 WrongStructType;
+			WrongStructType.Int = 42;
+
+			AddResult = StructToSoftClassMap.Add(WrongStructType, FSoftClassPath("/Game/Mismatch"));
+			AITEST_EQUAL(TEXT("StructToSoftClassMap.Add<FSoftClassPath> should fail with TypeMismatch"), AddResult, EPropertyBagResult::TypeMismatch);
+			AITEST_EQUAL(TEXT("StructToSoftClassMap should have 2 pairs"), StructToSoftClassMap.Num(), 2);
+
+			TValueOrError<UClass*, EPropertyBagResult> FindAsUClassPtrResult = StructToSoftClassMap.Find<FTestStructHashable1, UClass*>(Struct1);
+			AITEST_TRUE(TEXT("StructToSoftClassMap.Find<FTestStructHashable1, UClass*> result should have value"), FindAsUClassPtrResult.HasValue());
+			AITEST_NULL(TEXT("StructToSoftClassMap.Find<FTestStructHashable1, UClass*> result should be null"), FindAsUClassPtrResult.GetValue());
+
+			TValueOrError<FSoftClassPath, EPropertyBagResult> FindAsSoftClassPathResult = StructToSoftClassMap.Find<FTestStructHashable1, FSoftClassPath>(Struct1);
+			AITEST_TRUE(TEXT("StructToSoftClassMap.Find<FTestStructHashable1, FSoftClassPath> result should have value"), FindAsSoftClassPathResult.HasValue());
+			AITEST_EQUAL(TEXT("StructToSoftClassMap.Find<FTestStructHashable1, FSoftClassPath> result should be expected value"), FindAsSoftClassPathResult.GetValue(), FSoftClassPath("/Game/Classy"));
+
+			FindAsUClassPtrResult = StructToSoftClassMap.Find<FTestStructHashable1, UClass*>(Struct2);
+			AITEST_TRUE(TEXT("StructToSoftClassMap.Find<FTestStructHashable1, UClass*> result should have value"), FindAsUClassPtrResult.HasValue());
+			AITEST_EQUAL(TEXT("StructToSoftClassMap.Find<FTestStructHashable1, UClass*> result should be expected value"), FindAsUClassPtrResult.GetValue(), UBagTestObject1::StaticClass());
+
+			FindAsSoftClassPathResult = StructToSoftClassMap.Find<FTestStructHashable1, FSoftClassPath>(Struct2);
+			AITEST_TRUE(TEXT("StructToSoftClassMap.Find<FTestStructHashable1, FSoftClassPath> result should have value"), FindAsSoftClassPathResult.HasValue());
+			AITEST_EQUAL(TEXT("StructToSoftClassMap.Find<FTestStructHashable1, FSoftClassPath> result should be expected value"), FindAsSoftClassPathResult.GetValue(), FSoftClassPath(UBagTestObject1::StaticClass()));
+
+			EPropertyBagResult RemoveResult = StructToSoftClassMap.Remove(Struct2);
+			AITEST_EQUAL(TEXT("StructToSoftClassMap.Remove should succeed"), RemoveResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("StructToSoftClassMap should have 1 pair"), StructToSoftClassMap.Num(), 1);
+
+			RemoveResult = StructToSoftClassMap.Remove(Struct1);
+			AITEST_EQUAL(TEXT("StructToSoftClassMap.Remove should succeed"), RemoveResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("StructToSoftClassMap should be empty"), StructToSoftClassMap.Num(), 0);
+		}
+
+		// map: Vector->Class
+		{
+			TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> GetMapResult = Bag.GetMapRef(VectorToClassMapName);
+			AITEST_TRUE(TEXT("Bag should have map: Vector->Class"), GetMapResult.IsValid());
+
+			FPropertyBagMapRef VectorToClassMap = GetMapResult.GetValue();
+			AITEST_EQUAL(TEXT("VectorToClassMap should be empty"), VectorToClassMap.Num(), 0);
+
+			TValueOrError<bool, EPropertyBagResult> ContainsResult = VectorToClassMap.Contains(FVector{ 1.0, 2.0, 3.0 });
+			AITEST_TRUE(TEXT("VectorToClassMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("VectorToClassMap.Contains result should be false"), ContainsResult.GetValue(), false);
+
+			EPropertyBagResult AddResult = VectorToClassMap.Add(FVector{ 1.0, 2.0, 3.0 }, UBagTestObject1::StaticClass());
+			AITEST_EQUAL(TEXT("VectorToClassMap.Add should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("VectorToClassMap should have 1 pair"), VectorToClassMap.Num(), 1);
+
+			ContainsResult = VectorToClassMap.Contains(FVector{ 1.0, 2.0, 3.0 });
+			AITEST_TRUE(TEXT("VectorToClassMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("VectorToClassMap.Contains result should be true"), ContainsResult.GetValue(), true);
+
+			AddResult = VectorToClassMap.Add(FVector{ 4.0, 5.0, 6.0 }, UBagTestObject1Derived::StaticClass());
+			AITEST_EQUAL(TEXT("VectorToClassMap.Add should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("VectorToClassMap should have 2 pairs"), VectorToClassMap.Num(), 2);
+
+			ContainsResult = VectorToClassMap.Contains(FVector{ 4.0, 5.0, 6.0 });
+			AITEST_TRUE(TEXT("VectorToClassMap.Contains result should have value"), ContainsResult.HasValue());
+			AITEST_EQUAL(TEXT("VectorToClassMap.Contains result should be true"), ContainsResult.GetValue(), true);
+
+			TValueOrError<UClass*, EPropertyBagResult> FindResult = VectorToClassMap.Find<FVector, UClass*>(FVector{ 1.0, 2.0, 3.0 });
+			AITEST_TRUE(TEXT("VectorToClassMap.Find result should have value"), FindResult.HasValue());
+			AITEST_EQUAL(TEXT("VectorToClassMap.Find result should be expected value"), FindResult.GetValue(), UBagTestObject1::StaticClass());
+
+			FindResult = VectorToClassMap.Find<FVector, UClass*>(FVector{ 4.0, 5.0, 6.0 });
+			AITEST_TRUE(TEXT("VectorToClassMap.Find result should have value"), FindResult.HasValue());
+			AITEST_EQUAL(TEXT("VectorToClassMap.Find result should be expected value"), FindResult.GetValue(), UBagTestObject1Derived::StaticClass());
+
+			EPropertyBagResult RemoveResult = VectorToClassMap.Remove(FVector{ 1.0, 2.0, 3.0 });
+			AITEST_EQUAL(TEXT("VectorToClassMap.Remove should succeed"), RemoveResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("VectorToClassMap should have 1 pair"), VectorToClassMap.Num(), 1);
+
+			RemoveResult = VectorToClassMap.Remove(FVector{ 1.0, 2.0, 3.0 });
+			AITEST_EQUAL(TEXT("VectorToClassMap.Remove should fail"), RemoveResult, EPropertyBagResult::PropertyNotFound);
+			AITEST_EQUAL(TEXT("VectorToClassMap should have 1 pair"), VectorToClassMap.Num(), 1);
+
+			RemoveResult = VectorToClassMap.Remove(FVector{ 4.0, 5.0, 6.0 });
+			AITEST_EQUAL(TEXT("VectorToClassMap.Remove should succeed"), RemoveResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("VectorToClassMap should be empty"), VectorToClassMap.Num(), 0);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FTest_Maps, "System.StructUtils.PropertyBag.Maps");
+
+struct FTest_MapsSerialize : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		static const FName NameToFloatMapName(TEXT("NameToFloatMap"));
+		static const FName EnumToStructMapName(TEXT("EnumToStructMap"));
+		static const FName VectorToClassMapName(TEXT("VectorToClassMap"));
+
+		FInstancedPropertyBag Bag;
+		Bag.AddProperties({
+			{ NameToFloatMapName, EPropertyBagContainerType::Map, EPropertyBagPropertyType::Float, nullptr, CPF_Edit, EPropertyBagPropertyType::Name },
+			{ EnumToStructMapName, EPropertyBagContainerType::Map, EPropertyBagPropertyType::Struct, FTestStructHashable1::StaticStruct(), CPF_Edit, EPropertyBagPropertyType::Enum, StaticEnum<EPropertyBagTest1>() },
+			{ VectorToClassMapName, EPropertyBagContainerType::Map, EPropertyBagPropertyType::Class, UBagTestObject1::StaticClass(), CPF_Edit, EPropertyBagPropertyType::Struct, TBaseStructure<FVector>::Get() },
+		});
+
+		TArray<uint8> Memory;
+
+		FMemoryWriter Writer(Memory);
+		FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/false);
+		const bool bSaveResult = Bag.Serialize(WriterProxy);
+		AITEST_TRUE(TEXT("Saving should succeed"), bSaveResult);
+
+		FInstancedPropertyBag Bag2;
+		FMemoryReader Reader(Memory);
+		FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
+		const bool bLoadResult = Bag2.Serialize(ReaderProxy);
+		AITEST_TRUE(TEXT("Loading to Bag2 should succeed"), bLoadResult);
+		AITEST_EQUAL(TEXT("Bag2 should have 3 items"), Bag2.GetNumPropertiesInBag(), 3);
+
+		{
+			const FPropertyBagPropertyDesc* NameToFloatMapPropertyDesc = Bag2.FindPropertyDescByName(NameToFloatMapName);
+			AITEST_NOT_NULL(TEXT("NameToFloatMapPropertyDesc should be not null"), NameToFloatMapPropertyDesc);
+			AITEST_EQUAL(TEXT("NameToFloatMapPropertyDesc->KeyType should be Name"), NameToFloatMapPropertyDesc->KeyType, EPropertyBagPropertyType::Name);
+			AITEST_NULL(TEXT("NameToFloatMapPropertyDesc->KeyTypeObject should be null"), NameToFloatMapPropertyDesc->KeyTypeObject);
+			AITEST_EQUAL(TEXT("NameToFloatMapPropertyDesc->ValueType should be Float"), NameToFloatMapPropertyDesc->ValueType, EPropertyBagPropertyType::Float);
+			AITEST_NULL(TEXT("NameToFloatMapPropertyDesc->ValueTypeObject should be null"), NameToFloatMapPropertyDesc->ValueTypeObject);
+			AITEST_EQUAL(TEXT("NameToFloatMapPropertyDesc->ContainerTypes should have 1 type"), NameToFloatMapPropertyDesc->ContainerTypes.Num(), 1);
+			AITEST_EQUAL(TEXT("NameToFloatMapPropertyDesc->ContainerTypes.GetFirstContainerType() should be Map"), NameToFloatMapPropertyDesc->ContainerTypes.GetFirstContainerType(), EPropertyBagContainerType::Map);
+		}
+
+		{
+			const FPropertyBagPropertyDesc* EnumToStructMapPropertyDesc = Bag2.FindPropertyDescByName(EnumToStructMapName);
+			AITEST_NOT_NULL(TEXT("EnumToStructMapPropertyDesc should be not null"), EnumToStructMapPropertyDesc);
+			AITEST_EQUAL(TEXT("EnumToStructMapPropertyDesc->KeyType should be Enum"), EnumToStructMapPropertyDesc->KeyType, EPropertyBagPropertyType::Enum);
+			AITEST_EQUAL(TEXT("EnumToStructMapPropertyDesc->KeyTypeObject should be EPropertyBagTest1"), Cast<UEnum>(EnumToStructMapPropertyDesc->KeyTypeObject), StaticEnum<EPropertyBagTest1>());
+			AITEST_EQUAL(TEXT("EnumToStructMapPropertyDesc->ValueType should be Struct"), EnumToStructMapPropertyDesc->ValueType, EPropertyBagPropertyType::Struct);
+			AITEST_EQUAL(TEXT("EnumToStructMapPropertyDesc->ValueTypeObject should be FTestStructHashable1"), Cast<UScriptStruct>(EnumToStructMapPropertyDesc->ValueTypeObject), FTestStructHashable1::StaticStruct());
+			AITEST_EQUAL(TEXT("EnumToStructMapPropertyDesc->ContainerTypes should have 1 type"), EnumToStructMapPropertyDesc->ContainerTypes.Num(), 1);
+			AITEST_EQUAL(TEXT("EnumToStructMapPropertyDesc->ContainerTypes.GetFirstContainerType() should be Map"), EnumToStructMapPropertyDesc->ContainerTypes.GetFirstContainerType(), EPropertyBagContainerType::Map);
+		}
+		
+		{
+			const FPropertyBagPropertyDesc* VectorToClassMapPropertyDesc = Bag2.FindPropertyDescByName(VectorToClassMapName);
+			AITEST_NOT_NULL(TEXT("VectorToClassMapPropertyDesc should be not null"), VectorToClassMapPropertyDesc);
+			AITEST_EQUAL(TEXT("VectorToClassMapPropertyDesc->KeyType should be Struct"), VectorToClassMapPropertyDesc->KeyType, EPropertyBagPropertyType::Struct);
+			AITEST_EQUAL(TEXT("VectorToClassMapPropertyDesc->KeyTypeObject should be FVector"), Cast<UScriptStruct>(VectorToClassMapPropertyDesc->KeyTypeObject), TBaseStructure<FVector>::Get());
+			AITEST_EQUAL(TEXT("VectorToClassMapPropertyDesc->ValueType should be Class"), VectorToClassMapPropertyDesc->ValueType, EPropertyBagPropertyType::Class);
+			AITEST_EQUAL(TEXT("VectorToClassMapPropertyDesc->ValueTypeObject should be UBagTestObject1"), Cast<UClass>(VectorToClassMapPropertyDesc->ValueTypeObject), UBagTestObject1::StaticClass());
+			AITEST_EQUAL(TEXT("VectorToClassMapPropertyDesc->ContainerTypes should have 1 type"), VectorToClassMapPropertyDesc->ContainerTypes.Num(), 1);
+			AITEST_EQUAL(TEXT("VectorToClassMapPropertyDesc->ContainerTypes.GetFirstContainerType() should be Map"), VectorToClassMapPropertyDesc->ContainerTypes.GetFirstContainerType(), EPropertyBagContainerType::Map);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FTest_MapsSerialize, "System.StructUtils.PropertyBag.MapsSerialize");
+
+struct FTest_MapsNestedArray : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		static const FName NameToIntArrayMapName(TEXT("NameToIntArrayMap"));
+		static const FName NestedArrayName(TEXT("NestedIntArray"));
+		static const TArray<int32> TestArray = {42, 13, 57};
+
+		FInstancedPropertyBag Bag;
+
+		{
+			EPropertyBagAlterationResult AlterationResult = Bag.AddMapProperty(NameToIntArrayMapName, EPropertyBagPropertyType::Name, EPropertyBagPropertyType::Int32, nullptr, nullptr, EPropertyBagContainerType::Array);
+			AITEST_EQUAL(TEXT("Bag.AddMapProperty should succeed"), AlterationResult, EPropertyBagAlterationResult::Success);
+		}
+
+		TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> GetMapResult = Bag.GetMapRef(NameToIntArrayMapName);
+		AITEST_TRUE(TEXT("Bag should have map: Name->IntArray"), GetMapResult.IsValid());
+
+		FPropertyBagMapRef NameToIntArrayMap = GetMapResult.GetValue();
+		AITEST_EQUAL(TEXT("NameToIntArrayMap should be empty"), NameToIntArrayMap.Num(), 0);
+
+		// Verify that we can't add values directly to the map
+		{
+			EPropertyBagResult AddResult = NameToIntArrayMap.Add(FName("NotAnArray"), 42);
+			AITEST_EQUAL(TEXT("NameToIntArrayMap.Add<FName,int> should fail with TypeMismatch"), AddResult, EPropertyBagResult::TypeMismatch);
+			AITEST_EQUAL(TEXT("NameToIntArrayMap should be empty"), NameToIntArrayMap.Num(), 0);
+
+			AddResult = NameToIntArrayMap.Add(FName("AnIntArray"), TArray<int32>{ 1, 2, 3 });
+			AITEST_EQUAL(TEXT("NameToIntArrayMap.Add<FName,TArray<int32>> should fail with TypeMismatch"), AddResult, EPropertyBagResult::TypeMismatch);
+			AITEST_EQUAL(TEXT("NameToIntArrayMap should be empty"), NameToIntArrayMap.Num(), 0);
+		}
+		
+		// Reserve a pair for a given key
+		{
+			EPropertyBagResult AddResult = NameToIntArrayMap.Add(NestedArrayName);
+			AITEST_EQUAL(TEXT("NameToIntArrayMap.Add<FName> should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("NameToIntArrayMap should have 1 pair"), NameToIntArrayMap.Num(), 1);
+			
+			AddResult = NameToIntArrayMap.Add(NestedArrayName);
+			AITEST_EQUAL(TEXT("NameToIntArrayMap.Add<FName> should fail with DuplicatedValue"), AddResult, EPropertyBagResult::DuplicatedValue);
+			AITEST_EQUAL(TEXT("NameToIntArrayMap should have 1 pair"), NameToIntArrayMap.Num(), 1);
+		}
+
+		// Verify that we can't get helpers for other nested container types
+		{
+			TValueOrError<FPropertyBagSetRef, EPropertyBagResult> GetMutableNestedSetResult = NameToIntArrayMap.GetMutableNestedSetRef(NestedArrayName);
+			AITEST_TRUE(TEXT("NameToIntArrayMap.GetMutableNestedSetRef<FName>"), GetMutableNestedSetResult.HasError());
+			AITEST_EQUAL(TEXT("NameToIntArrayMap.GetMutableNestedSetRef<FName> should fail with TypeMismatch"), GetMutableNestedSetResult.GetError(), EPropertyBagResult::TypeMismatch);
+			
+			TValueOrError<FPropertyBagMapRef, EPropertyBagResult> GetMutableNestedMapResult = NameToIntArrayMap.GetMutableNestedMapRef(NestedArrayName);
+			AITEST_TRUE(TEXT("NameToIntArrayMap.GetMutableNestedMapRef<FName>"), GetMutableNestedMapResult.HasError());
+			AITEST_EQUAL(TEXT("NameToIntArrayMap.GetMutableNestedMapRef<FName> should fail with TypeMismatch"), GetMutableNestedMapResult.GetError(), EPropertyBagResult::TypeMismatch);
+		}
+
+		// Set Nested Array values using mutable helper interface
+		{
+			TValueOrError<FPropertyBagArrayRef, EPropertyBagResult> GetMutableNestedArrayResult = NameToIntArrayMap.GetMutableNestedArrayRef(NestedArrayName);
+			AITEST_TRUE(TEXT("NameToIntArrayMap.GetMutableNestedArrayRef<FName> should succeed."), GetMutableNestedArrayResult.HasValue());
+			
+			FPropertyBagArrayRef MutableNestedIntArray = GetMutableNestedArrayResult.GetValue();
+			AITEST_EQUAL(TEXT("MutableNestedIntArray should be empty"), MutableNestedIntArray.Num(), 0);
+
+			MutableNestedIntArray.AddUninitializedValues(TestArray.Num());
+
+			for (int32 i = 0; i < TestArray.Num(); i++)
+			{
+				EPropertyBagResult SetValueResult = MutableNestedIntArray.SetValueInt32(i, TestArray[i]);
+				AITEST_EQUAL(TEXT("MutableNestedIntArray.SetValueInt32 should succeed"), SetValueResult, EPropertyBagResult::Success);
+			}
+
+			AITEST_EQUAL(TEXT("MutableNestedIntArray.Num should match expected count"), MutableNestedIntArray.Num(), TestArray.Num());
+		}
+
+		// Get Nested Array values using const helper interface
+		{
+			TValueOrError<const FPropertyBagArrayRef, EPropertyBagResult> GetNestedArrayResult = NameToIntArrayMap.GetNestedArrayRef(NestedArrayName);
+			AITEST_TRUE(TEXT("NameToIntArrayMap.GetNestedArrayResult<FName> should succeed."), GetNestedArrayResult.HasValue());
+
+			const FPropertyBagArrayRef& NestedIntArray = GetNestedArrayResult.GetValue();
+			AITEST_EQUAL(TEXT("NestedIntArray.Num should match expected count"), NestedIntArray.Num(), TestArray.Num());
+
+			for (int32 i = 0; i < NestedIntArray.Num(); i++)
+			{
+				const TValueOrError<int32, EPropertyBagResult> GetValueResult = NestedIntArray.GetValueInt32(i);
+				AITEST_TRUE(TEXT("NestedIntArray.GetValueInt32 should succeed"), GetValueResult.HasValue());
+				AITEST_EQUAL(TEXT("NestedIntArray.GetValueInt32 should match expected value"), GetValueResult.GetValue(), TestArray[i]);
+			}
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FTest_MapsNestedArray, "System.StructUtils.PropertyBag.MapsNestedArray");
+
+struct FTest_MapsNestedSet : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		static const FName NameToEnumSetMapName(TEXT("NameToEnumSetMap"));
+		static const FName NestedSetName(TEXT("NestedEnumSet"));
+		static const TSet<EPropertyBagTest1> TestSet = { EPropertyBagTest1::Foo, EPropertyBagTest1::Bar, EPropertyBagTest1::Baz };
+
+		FInstancedPropertyBag Bag;
+
+		{
+			EPropertyBagAlterationResult AlterationResult = Bag.AddMapProperty(NameToEnumSetMapName, EPropertyBagPropertyType::Name, EPropertyBagPropertyType::Enum, nullptr, StaticEnum<EPropertyBagTest1>(), EPropertyBagContainerType::Set);
+			AITEST_EQUAL(TEXT("Bag.AddMapProperty should succeed"), AlterationResult, EPropertyBagAlterationResult::Success);
+		}
+
+		TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> GetMapResult = Bag.GetMapRef(NameToEnumSetMapName);
+		AITEST_TRUE(TEXT("Bag should have map: Name->EnumSet"), GetMapResult.IsValid());
+
+		FPropertyBagMapRef NameToEnumSetMap = GetMapResult.GetValue();
+		AITEST_EQUAL(TEXT("NameToEnumSetMap should be empty"), NameToEnumSetMap.Num(), 0);
+
+		// Verify that we can't add values directly to the map
+		{
+			EPropertyBagResult AddResult = NameToEnumSetMap.Add(FName("NotASet"), EPropertyBagTest1::Foo);
+			AITEST_EQUAL(TEXT("NameToEnumSetMap.Add<FName,Enum> should fail with TypeMismatch"), AddResult, EPropertyBagResult::TypeMismatch);
+			AITEST_EQUAL(TEXT("NameToEnumSetMap should be empty"), NameToEnumSetMap.Num(), 0);
+
+			AddResult = NameToEnumSetMap.Add(FName("AnEnumSet"), TSet<EPropertyBagTest1>{ EPropertyBagTest1::Foo });
+			AITEST_EQUAL(TEXT("NameToEnumSetMap.Add<FName,TSet<Enum>> should fail with TypeMismatch"), AddResult, EPropertyBagResult::TypeMismatch);
+			AITEST_EQUAL(TEXT("NameToEnumSetMap should be empty"), NameToEnumSetMap.Num(), 0);
+		}
+
+		// Reserve a pair for a given key
+		{
+			EPropertyBagResult AddResult = NameToEnumSetMap.Add(NestedSetName);
+			AITEST_EQUAL(TEXT("NameToEnumSetMap.Add<FName> should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("NameToEnumSetMap should have 1 pair"), NameToEnumSetMap.Num(), 1);
+
+			AddResult = NameToEnumSetMap.Add(NestedSetName);
+			AITEST_EQUAL(TEXT("NameToEnumSetMap.Add<FName> should fail with DuplicatedValue"), AddResult, EPropertyBagResult::DuplicatedValue);
+			AITEST_EQUAL(TEXT("NameToEnumSetMap should have 1 pair"), NameToEnumSetMap.Num(), 1);
+		}
+
+		// Verify that we can't get helpers for other nested container types
+		{
+			TValueOrError<FPropertyBagArrayRef, EPropertyBagResult> GetMutableNestedArrayResult = NameToEnumSetMap.GetMutableNestedArrayRef(NestedSetName);
+			AITEST_TRUE(TEXT("NameToEnumSetMap.GetMutableNestedArrayRef<FName>"), GetMutableNestedArrayResult.HasError());
+			AITEST_EQUAL(TEXT("NameToEnumSetMap.GetMutableNestedArrayRef<FName> should fail with TypeMismatch"), GetMutableNestedArrayResult.GetError(), EPropertyBagResult::TypeMismatch);
+
+			TValueOrError<FPropertyBagMapRef, EPropertyBagResult> GetMutableNestedMapResult = NameToEnumSetMap.GetMutableNestedMapRef(NestedSetName);
+			AITEST_TRUE(TEXT("NameToEnumSetMap.GetMutableNestedMapRef<FName>"), GetMutableNestedMapResult.HasError());
+			AITEST_EQUAL(TEXT("NameToEnumSetMap.GetMutableNestedMapRef<FName> should fail with TypeMismatch"), GetMutableNestedMapResult.GetError(), EPropertyBagResult::TypeMismatch);
+		}
+
+		// Add Nested Set values using mutable helper interface
+		{
+			TValueOrError<FPropertyBagSetRef, EPropertyBagResult> GetMutableNestedSetResult = NameToEnumSetMap.GetMutableNestedSetRef(NestedSetName);
+			AITEST_TRUE(TEXT("NameToEnumSetMap.GetMutableNestedSetRef<FName> should succeed."), GetMutableNestedSetResult.HasValue());
+
+			FPropertyBagSetRef MutableNestedEnumSet = GetMutableNestedSetResult.GetValue();
+			AITEST_EQUAL(TEXT("MutableNestedEnumSet should be empty"), MutableNestedEnumSet.Num(), 0);
+
+			for (EPropertyBagTest1 TestEnum : TestSet)
+			{
+				EPropertyBagResult AddValueResult = MutableNestedEnumSet.AddValueEnum(TestEnum);
+				AITEST_EQUAL(TEXT("MutableNestedEnumSet.AddValueEnum should succeed"), AddValueResult, EPropertyBagResult::Success);
+			}
+
+			AITEST_EQUAL(TEXT("MutableNestedEnumSet.Num should match expected count"), MutableNestedEnumSet.Num(), TestSet.Num());
+		}
+
+		// Check Nested Set values using const helper interface
+		{
+			TValueOrError<const FPropertyBagSetRef, EPropertyBagResult> GetNestedSetResult = NameToEnumSetMap.GetNestedSetRef(NestedSetName);
+			AITEST_TRUE(TEXT("NameToEnumSetMap.GetNestedSetRef<FName> should succeed."), GetNestedSetResult.HasValue());
+			
+			const FPropertyBagSetRef& NestedEnumSet = GetNestedSetResult.GetValue();
+			AITEST_EQUAL(TEXT("NestedEnumSet.Num should match expected count"), NestedEnumSet.Num(), TestSet.Num());
+
+			for (EPropertyBagTest1 TestEnum : TestSet)
+			{
+				TValueOrError<bool, EPropertyBagResult> ContainsResult = NestedEnumSet.Contains(TestEnum);
+				AITEST_TRUE(TEXT("NestedEnumSet.Contains should have value"), ContainsResult.HasValue());
+				AITEST_TRUE(TEXT("NestedEnumSet.Contains should succeed."), ContainsResult.GetValue());
+			}
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FTest_MapsNestedSet, "System.StructUtils.PropertyBag.MapsNestedSet");
+
+struct FTest_MapsNestedMap : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		static const FName NameToVectorMapMapName(TEXT("NameToVectorMapMap"));
+		static const FName NestedMapName(TEXT("NestedVectorMap"));
+		static const TMap<FName, FVector> TestMap = { { FName("OneTwoThree"), FVector{1, 2, 3} }, { FName("FourFiveSix"), FVector{4, 5, 6} } };
+
+		FInstancedPropertyBag Bag;
+
+		{
+			EPropertyBagAlterationResult AlterationResult = Bag.AddMapProperty(NameToVectorMapMapName, EPropertyBagPropertyType::Name, EPropertyBagPropertyType::Struct, nullptr, TBaseStructure<FVector>::Get(), EPropertyBagContainerType::Map);
+			AITEST_EQUAL(TEXT("Bag.AddMapProperty should succeed"), AlterationResult, EPropertyBagAlterationResult::Success);
+		}
+
+		TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> GetMapResult = Bag.GetMapRef(NameToVectorMapMapName);
+		AITEST_TRUE(TEXT("Bag should have map: Name->VectorMap"), GetMapResult.IsValid());
+
+		FPropertyBagMapRef NameToVectorMapMap = GetMapResult.GetValue();
+		AITEST_EQUAL(TEXT("NameToVectorMapMap should be empty"), NameToVectorMapMap.Num(), 0);
+
+		// Verify that we can't add values directly to the map
+		{
+			EPropertyBagResult AddResult = NameToVectorMapMap.Add(FName("NotAMap"), FVector{ 1, 2, 3});
+			AITEST_EQUAL(TEXT("NameToVectorMapMap.Add<FName,FVector> should fail with TypeMismatch"), AddResult, EPropertyBagResult::TypeMismatch);
+			AITEST_EQUAL(TEXT("NameToVectorMapMap should be empty"), NameToVectorMapMap.Num(), 0);
+
+			AddResult = NameToVectorMapMap.Add(FName("AVectorMap"), TMap<FName, FVector>{ { FName("OneTwoThree"), FVector{ 1, 2, 3 } } });
+			AITEST_EQUAL(TEXT("NameToVectorMapMap.Add<FName,TMap<FName, FVector>> should fail with TypeMismatch"), AddResult, EPropertyBagResult::TypeMismatch);
+			AITEST_EQUAL(TEXT("NameToVectorMapMap should be empty"), NameToVectorMapMap.Num(), 0);
+		}
+
+		// Reserve a pair for a given key
+		{
+			EPropertyBagResult AddResult = NameToVectorMapMap.Add(NestedMapName);
+			AITEST_EQUAL(TEXT("NameToVectorMapMap.Add<FName> should succeed"), AddResult, EPropertyBagResult::Success);
+			AITEST_EQUAL(TEXT("NameToVectorMapMap should have 1 pair"), NameToVectorMapMap.Num(), 1);
+
+			AddResult = NameToVectorMapMap.Add(NestedMapName);
+			AITEST_EQUAL(TEXT("NameToVectorMapMap.Add<FName> should fail with DuplicatedValue"), AddResult, EPropertyBagResult::DuplicatedValue);
+			AITEST_EQUAL(TEXT("NameToVectorMapMap should have 1 pair"), NameToVectorMapMap.Num(), 1);
+		}
+
+		// Verify that we can't get helpers for other nested container types
+		{
+			TValueOrError<FPropertyBagArrayRef, EPropertyBagResult> GetMutableNestedArrayResult = NameToVectorMapMap.GetMutableNestedArrayRef(NestedMapName);
+			AITEST_TRUE(TEXT("NameToVectorMapMap.GetMutableNestedArrayRef<FName>"), GetMutableNestedArrayResult.HasError());
+			AITEST_EQUAL(TEXT("NameToVectorMapMap.GetMutableNestedArrayRef<FName> should fail with TypeMismatch"), GetMutableNestedArrayResult.GetError(), EPropertyBagResult::TypeMismatch);
+
+			TValueOrError<FPropertyBagSetRef, EPropertyBagResult> GetMutableNestedSetResult = NameToVectorMapMap.GetMutableNestedSetRef(NestedMapName);
+			AITEST_TRUE(TEXT("NameToVectorMapMap.GetMutableNestedSetRef<FName>"), GetMutableNestedSetResult.HasError());
+			AITEST_EQUAL(TEXT("NameToVectorMapMap.GetMutableNestedSetRef<FName> should fail with TypeMismatch"), GetMutableNestedSetResult.GetError(), EPropertyBagResult::TypeMismatch);
+		}
+
+		// Add Nested Map values using mutable helper interface
+		{
+			TValueOrError<FPropertyBagMapRef, EPropertyBagResult> GetMutableNestedMapResult = NameToVectorMapMap.GetMutableNestedMapRef(NestedMapName);
+			AITEST_TRUE(TEXT("NameToVectorMapMap.GetMutableNestedMapRef<FName> should succeed."), GetMutableNestedMapResult.HasValue());
+
+			FPropertyBagMapRef MutableNestedVectorMap = GetMutableNestedMapResult.GetValue();
+			AITEST_EQUAL(TEXT("MutableNestedVectorMap should be empty"), MutableNestedVectorMap.Num(), 0);
+
+			for (const TPair<FName, FVector>& Pair : TestMap)
+			{
+				EPropertyBagResult AddValueResult = MutableNestedVectorMap.Add(Pair.Key, Pair.Value);
+				AITEST_EQUAL(TEXT("MutableNestedVectorMap.Add should succeed"), AddValueResult, EPropertyBagResult::Success);
+			}
+
+			AITEST_EQUAL(TEXT("MutableNestedVectorMap.Num should match expected count"), MutableNestedVectorMap.Num(), TestMap.Num());
+		}
+
+		// Check Nested Map values using const helper interface
+		{
+			TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> GetNestedMapResult = NameToVectorMapMap.GetNestedMapRef(NestedMapName);
+			AITEST_TRUE(TEXT("NameToVectorMapMap.GetNestedMapRef<FName> should succeed."), GetNestedMapResult.HasValue());
+
+			const FPropertyBagMapRef& NestedVectorMap = GetNestedMapResult.GetValue();
+			AITEST_EQUAL(TEXT("NestedVectorMap.Num should match expected count"), NestedVectorMap.Num(), TestMap.Num());
+
+			for (const TPair<FName, FVector>& Pair : TestMap)
+			{
+				TValueOrError<bool, EPropertyBagResult> ContainsResult = NestedVectorMap.Contains(Pair.Key);
+				AITEST_TRUE(TEXT("NestedVectorMap.Contains should have value"), ContainsResult.HasValue());
+				AITEST_TRUE(TEXT("NestedVectorMap.Contains should succeed."), ContainsResult.GetValue());
+
+				TValueOrError<FVector, EPropertyBagResult> FindResult = NestedVectorMap.Find<FName, FVector>(Pair.Key);
+				AITEST_TRUE(TEXT("NestedVectorMap.Find should have value"), FindResult.HasValue());
+				AITEST_EQUAL(TEXT("NestedVectorMap.Find should match expected value"), FindResult.GetValue(), Pair.Value);
+			}
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FTest_MapsNestedMap, "System.StructUtils.PropertyBag.MapsNestedMap");
+
 struct FTest_SameBag : FAITestBase
 {
 	virtual bool InstantTest() override
 	{
 		static const FName TemperatureName(TEXT("Temperature"));
 		static const FName CountName(TEXT("Count"));
+		static const FName AmountName(TEXT("Amount"));
 
 		FInstancedPropertyBag BagA;
 		BagA.AddProperties({
@@ -717,10 +1618,72 @@ struct FTest_SameBag : FAITestBase
 		// Same descriptors should result in same bag struct
 		AITEST_TRUE(TEXT("Property bags should match"), BagA.GetPropertyBagStruct() == BagB.GetPropertyBagStruct());
 
+		//@TODO fix those cases
+		//// Add a new property. They should not match.
+		//BagB.AddProperties({ {AmountName, EPropertyBagPropertyType::UInt64} });
+		//AITEST_FALSE(TEXT("Property bags not should match after adding a new property"), BagA.GetPropertyBagStruct() == BagB.GetPropertyBagStruct());
+
+		//// Remove previous property. They should now matches.
+		//BagB.RemovePropertiesByName({AmountName});
+		//AITEST_TRUE(TEXT("Property bags should match after removing the new property"), BagA.GetPropertyBagStruct() == BagB.GetPropertyBagStruct());
+
+		//// Remove exiting property. They should not matches.
+		//BagB.RemovePropertiesByName({CountName});
+		//AITEST_FALSE(TEXT("Property bags should not match after removing a property"), BagA.GetPropertyBagStruct() == BagB.GetPropertyBagStruct());
+
+		//// Re-adding the property. They should now matches.
+		//BagB.AddProperties({ {CountName, EPropertyBagPropertyType::Int32} });
+		//AITEST_TRUE(TEXT("Property bags should match after readding the property"), BagA.GetPropertyBagStruct() == BagB.GetPropertyBagStruct());
+
 		return true;
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FTest_SameBag, "System.StructUtils.PropertyBag.SameBag");
+
+struct FTest_StructOfStructRefCounting : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		static const FName InnerName(TEXT("Inner"));
+		static const FName StringName(TEXT("String"));
+
+		// Create a first bag with an instance, and then a second bag that has the first bag as member.
+		// Use a string type, because with previous behavior, the property bag would be marked "ZeroConstructor" (since String can be zero constructed)
+		// but will still have to call a destructor (because strings are not trivially destructible). 
+		// It is expected that the refcount of the first bag would be 2, and the ref count of the second bag to be 1.
+		// Since RefCounting of the property bag is protected, we can't check explicitly the refcount. But
+		// if refcounting is not correct, releasing the instances would throw an error and will make the test fail.
+		// At the end of the block, instances will be released and will go through decrementing the refcount.
+		// We'll also check that the property bags are not zero constructed and have a destructor (in order for the ref count to be incremented/decremented)
+
+		{
+			FInstancedPropertyBag InnerBag;
+			InnerBag.AddProperties({
+				{ StringName, EPropertyBagPropertyType::String },
+			});
+
+			const UPropertyBag* InnerPropertyBag = InnerBag.GetPropertyBagStruct();
+			AITEST_NOT_NULL(TEXT("Inner property bag is valid"), InnerPropertyBag);
+			AITEST_TRUE(TEXT("Inner property bag is not zero constructible"), (InnerPropertyBag->StructFlags & STRUCT_ZeroConstructor) == 0);
+			AITEST_TRUE(TEXT("Inner property bag has a destructor"), (InnerPropertyBag->StructFlags & STRUCT_NoDestructor) == 0);
+			AITEST_TRUE(TEXT("Inner property bag is not plain old data"), (InnerPropertyBag->StructFlags & STRUCT_IsPlainOldData) == 0);
+
+			FInstancedPropertyBag OuterBag;
+			OuterBag.AddProperties({
+				{ InnerName, EPropertyBagContainerType::None, EPropertyBagPropertyType::Struct, InnerPropertyBag }
+			});
+		
+			const UPropertyBag* OuterPropertyBag = OuterBag.GetPropertyBagStruct();
+			AITEST_NOT_NULL(TEXT("Outer property bag is valid"), OuterPropertyBag);
+			AITEST_TRUE(TEXT("Outer property bag is not zero constructible"), (OuterPropertyBag->StructFlags & STRUCT_ZeroConstructor) == 0);
+			AITEST_TRUE(TEXT("Outer property bag has a destructor"), (OuterPropertyBag->StructFlags & STRUCT_NoDestructor) == 0);
+			AITEST_TRUE(TEXT("Outer property bag is not plain old data"), (OuterPropertyBag->StructFlags & STRUCT_IsPlainOldData) == 0);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FTest_StructOfStructRefCounting, "System.StructUtils.PropertyBag.StructOfStructRefCounting");
 
 } // FPropertyBagTest
 

@@ -6,18 +6,17 @@
 
 #if WITH_EDITOR
 
-//
 struct FMaterialIRModuleBuilder
 {
-	UMaterial* Material;
+	UMaterialInterface* MaterialInterface;
 	EShaderPlatform ShaderPlatform;
 	const ITargetPlatform* TargetPlatform;
 	ERHIFeatureLevel::Type FeatureLevel;
 	EMaterialQualityLevel::Type QualityLevel;
 	EBlendMode BlendMode;
-	const FStaticParameterSet& StaticParameters;
+	const FStaticParameterSet* StaticParameters{};
 	FMaterialInsights* TargetInsights{};
-	UMaterialExpression* PreviewExpression;
+	UMaterialExpression* PreviewExpression{};
 
 	bool Build(FMaterialIRModule* TargetModule);
 };

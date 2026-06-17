@@ -91,7 +91,7 @@ void FTextureShareResource::InitDynamicRHI_D3D12(FRHICommandListBase& RHICmdList
 			TSharedPtr<ITextureShareCoreD3D12ResourcesCache, ESPMode::ThreadSafe> D3D12ResourcesCache = GetD3D12ResourcesCache();
 			if (D3D12ResourcesCache.IsValid())
 			{
-				if (ID3D12Device* D3D12DevicePtr = GetID3D12DynamicRHI()->RHIGetDevice(0))
+				if (ID3D12Device* D3D12DevicePtr = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU())
 				{
 					const DXGI_FORMAT PlatformResourceFormat = FindSharedResourceDXGIFormat((DXGI_FORMAT)GPixelFormats[ResourceSettings.Format].PlatformFormat, ResourceSettings.bShouldUseSRGB);
 					FTextureShareCoreResourceHandle ResourceHandle;
@@ -117,7 +117,7 @@ bool FTextureShareResource::D3D12RegisterResourceHandle_RenderThread(FRHICommand
 	if (IsRHID3D12() && TextureRHI.IsValid())
 	{
 		ID3D12DynamicRHI* D3D12RHI = GetID3D12DynamicRHI();
-		ID3D12Device* D3D12DevicePtr = D3D12RHI->RHIGetDevice(0);
+		ID3D12Device* D3D12DevicePtr = D3D12RHI->RHIGetDevice_NoMGPU();
 		ID3D12Resource* D3D12ResourcePtr = (ID3D12Resource*)D3D12RHI->RHIGetResource(TextureRHI);
 
 		if (D3D12DevicePtr && D3D12ResourcePtr)
@@ -165,7 +165,7 @@ bool FTextureShareResource::D3D12ReleaseTextureShareHandle_RenderThread()
 	if (IsRHID3D12() && TextureRHI.IsValid())
 	{
 		ID3D12DynamicRHI* D3D12RHI = GetID3D12DynamicRHI();
-		ID3D12Device* D3D12DevicePtr = D3D12RHI->RHIGetDevice(0);
+		ID3D12Device* D3D12DevicePtr = D3D12RHI->RHIGetDevice_NoMGPU();
 		ID3D12Resource* D3D12ResourcePtr = (ID3D12Resource*)D3D12RHI->RHIGetResource(TextureRHI);
 
 		if (D3D12DevicePtr && D3D12ResourcePtr)

@@ -24,7 +24,7 @@ enum class EIoEncryptionMethod : uint8
 /** Defines how the I/O chunk gets encoded into a set of compressed and encrypted block(s). */
 struct FIoChunkEncodingParams
 {
-	FName CompressionFormat = TEXT("Oodle");
+	FName CompressionFormat = "Oodle";
 	FMemoryView EncryptionKey;
 	uint32 BlockSize = (64 << 10);
 };

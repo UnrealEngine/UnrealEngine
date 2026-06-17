@@ -6,6 +6,7 @@
 #include "Algo/RemoveIf.h"
 #include "AnimDetails/AnimDetailsMultiEditUtil.h"
 #include "AnimDetails/AnimDetailsSelection.h"
+#include "AnimDetails/Customizations/AnimDetailsPropertyRowExtensions.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyBool.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyEnum.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyFloat.h"
@@ -25,10 +26,14 @@
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
+#include "MVVM/Extensions/ITrackExtension.h"
 #include "MVVM/Selection/Selection.h"
-#include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/Selection/SequencerOutlinerSelection.h"
+#include "MVVM/TrackModelStorageExtension.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "MVVM/ViewModels/TrackModel.h"
 #include "Rigs/RigHierarchyDefines.h"
+#include "Sequencer/ControlRigParameterTrackEditor.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Tracks/MovieSceneBoolTrack.h"
 #include "Tracks/MovieSceneDoubleTrack.h"
@@ -40,11 +45,31 @@
 
 UAnimDetailsProxyManager::UAnimDetailsProxyManager()
 {
-	AnimDetailsSelection = NewObject<UAnimDetailsSelection>(this, "AnimDetailsSelection", RF_Transactional);
+	if (!IsTemplate())
+	{
+		AnimDetailsSelection = NewObject<UAnimDetailsSelection>(this, "AnimDetailsSelection", RF_Transactional);
+
+		UE::ControlRigEditor::FAnimDetailsPropertyRowExtensions::Get().RegisterRowExtensions();
+	}
+}
+
+void UAnimDetailsProxyManager::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	if (!IsTemplate())
+	{
+		UE::ControlRigEditor::FAnimDetailsPropertyRowExtensions::Get().UnregisterRowExtensions();
+	}
 }
 
 void UAnimDetailsProxyManager::SetSuspended(const bool bInSuspended)
 {
+	if (bSuspended == bInSuspended)
+	{
+		return;
+	}
+
 	bSuspended = bInSuspended;
 
 	if (bSuspended)
@@ -53,6 +78,7 @@ void UAnimDetailsProxyManager::SetSuspended(const bool bInSuspended)
 
 		// Clear out selection so it won't update itself
 		AnimDetailsSelection = nullptr;
+
 	}
 	else
 	{
@@ -60,6 +86,7 @@ void UAnimDetailsProxyManager::SetSuspended(const bool bInSuspended)
 
 		// Reinstall selection
 		AnimDetailsSelection = NewObject<UAnimDetailsSelection>(this, "AnimDetailsSelection", RF_Transactional);
+
 	}
 }
 
@@ -184,10 +211,18 @@ bool UAnimDetailsProxyManager::UpdateSequencer()
 
 void UAnimDetailsProxyManager::SetupBingings()
 {
-	if (WeakSequencer.IsValid() &&
-		!WeakSequencer.Pin()->GetSelectionChangedObjectGuids().IsBoundToObject(this))
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.IsValid() ? WeakSequencer.Pin() : nullptr;
+	if (Sequencer.IsValid())
 	{
-		WeakSequencer.Pin()->GetSelectionChangedObjectGuids().AddUObject(this, &UAnimDetailsProxyManager::OnSequencerSelectionChanged);
+		if (!Sequencer->OnMovieSceneBindingsChanged().IsBoundToObject(this))
+		{
+			Sequencer->OnMovieSceneBindingsChanged().AddUObject(this, &UAnimDetailsProxyManager::RequestUpdateProxies);
+		}
+
+		if (!Sequencer->GetSelectionChangedObjectGuids().IsBoundToObject(this))
+		{
+			Sequencer->GetSelectionChangedObjectGuids().AddUObject(this, &UAnimDetailsProxyManager::OnSequencerSelectionChanged);
+		}
 	}
 
 	// Listen to the control rig edit mode
@@ -211,9 +246,11 @@ void UAnimDetailsProxyManager::SetupBingings()
 
 void UAnimDetailsProxyManager::ReleaseBindings()
 {
-	if (WeakSequencer.IsValid())
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.IsValid() ? WeakSequencer.Pin() : nullptr;
+	if (Sequencer.IsValid())
 	{
-		WeakSequencer.Pin()->GetSelectionChangedObjectGuids().RemoveAll(this);
+		Sequencer->OnMovieSceneBindingsChanged().RemoveAll(this);
+		Sequencer->GetSelectionChangedObjectGuids().RemoveAll(this);
 	}
 
 	FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
@@ -226,7 +263,6 @@ void UAnimDetailsProxyManager::ReleaseBindings()
 
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 }
-
 
 void UAnimDetailsProxyManager::OnControlRigShapeActorsRecreated()
 {
@@ -249,7 +285,8 @@ void UAnimDetailsProxyManager::OnControlRigControlAdded(UControlRig* ControlRig,
 void UAnimDetailsProxyManager::OnControlRigSelectionChanged(UControlRig* ControlRig, const FRigElementKey& RigElementKey, const bool bIsSelected)
 {
 	FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
-	if (EditMode && !EditMode->AreEditingControlRigDirectly())
+	const bool bInNotChangingSelection = AnimDetailsSelection && !AnimDetailsSelection->IsAnimLayersChangingSelection();
+	if (EditMode && !EditMode->AreEditingControlRigDirectly() && bInNotChangingSelection)
 	{
 		RequestUpdateProxies();
 	}
@@ -258,7 +295,8 @@ void UAnimDetailsProxyManager::OnControlRigSelectionChanged(UControlRig* Control
 void UAnimDetailsProxyManager::OnSequencerSelectionChanged(TArray<FGuid> ObjectGuids)
 {
 	// Don't update proxies if anim layers is changing selection. Instead let the selection object override its selection.
-	if (AnimDetailsSelection && !AnimDetailsSelection->IsAnimLayersChangingSelection())
+	const bool bInNotChangingSelection = AnimDetailsSelection && !AnimDetailsSelection->IsAnimLayersChangingSelection();
+	if (bInNotChangingSelection)
 	{
 		RequestUpdateProxies();
 	}
@@ -276,7 +314,7 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 		return;
 	}
 
-	FTSTicker::GetCoreTicker().RemoveTicker(RequestUpdateProxiesTickerHandle);
+	FTSTicker::RemoveTicker(RequestUpdateProxiesTickerHandle);
 	RequestUpdateProxiesTickerHandle.Reset();
 
 	const FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
@@ -301,6 +339,48 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 		{
 			TMap<UControlRig*, TArray<FRigElementKey>> ControlRigToSelectedKeysMap;
 			EditMode->GetAllSelectedControls(ControlRigToSelectedKeysMap);
+			
+			// Add grouped children to selected controls
+			for (TPair <UControlRig*, TArray<FRigElementKey>>& SelectedKeys : ControlRigToSelectedKeysMap)
+			{
+				if (SelectedKeys.Key != nullptr)
+				{
+					if (URigHierarchy* Hierarchy = SelectedKeys.Key->GetHierarchy())
+					{
+						for (int32 Index = 0; Index < SelectedKeys.Value.Num(); ++Index)
+						{
+							if (FRigControlElement* ParentControl = Hierarchy->Find<FRigControlElement>(SelectedKeys.Value[Index]))
+							{
+								TArrayView<FRigBaseElement*> Children = Hierarchy->GetChildren(ParentControl);
+								for (FRigBaseElement* BaseElement : Children)
+								{
+									if (FRigControlElement* Control = Cast<FRigControlElement>(BaseElement))
+									{
+										//if groupable and not contained/selected add it to the array
+										FRigElementKey ChildKey = Control->GetKey();
+										if (SelectedKeys.Value.Contains(ChildKey) == false && Hierarchy->ShouldBeGrouped(Control))
+										{
+											Index = SelectedKeys.Value.Insert(ChildKey, Index);
+										}
+									}
+								}
+								//now also check the WHOLE hierarchy to see if it's a hosted or whatever channel
+								//similar to what's done in the track editor
+
+								Hierarchy->ForEach<FRigControlElement>([Hierarchy, ParentControl, &SelectedKeys,&Index](FRigControlElement* OtherControlElement) -> bool
+								{
+									FRigElementKey ChildKey = OtherControlElement->GetKey();
+									if (SelectedKeys.Value.Contains(ChildKey) == false && FControlRigParameterTrackEditor::ShouldBeSelected(Hierarchy, ParentControl, OtherControlElement))
+									{
+										Index = SelectedKeys.Value.Insert(ChildKey, Index);
+									}
+									return true;
+								});
+							}
+						}
+					}
+				}
+			}
 
 			for (const TTuple<UControlRig*, TArray<FRigElementKey>>& ControlRigToSelectedKeysPair : ControlRigToSelectedKeysMap)
 			{
@@ -310,6 +390,22 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 				{
 					continue;
 				}
+
+				// In order of the hierarchy
+				TArray<FRigControlElement*> OrderedControlElements;
+				ControlRig->GetControlsInOrder(OrderedControlElements);
+
+				Algo::SortBy(ControlRigToSelectedKeysPair.Value,
+					[&OrderedControlElements](const FRigElementKey& ElementKey)
+					{
+						return OrderedControlElements.IndexOfByPredicate(
+							[&ElementKey](const FRigControlElement* ControlElement)
+							{
+								return
+									ControlElement &&
+									ControlElement->GetKey() == ElementKey;
+							});
+					});
 
 				for (const FRigElementKey& ElementKey : ControlRigToSelectedKeysPair.Value)
 				{
@@ -345,7 +441,7 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 
 	// Update sequencer proxies
 	{
-		//just care abour outliner selection
+		// Just care about the outliner selection
 		TArray<FGuid> ObjectGuids;
 		TSet<FGuid> ObjectGuidsSet;
 		using namespace UE::Sequencer;
@@ -430,16 +526,6 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 			if (bIsIndividualA != bIsIndividualB)
 			{
 				return !bIsIndividualA;
-			}
-
-			const UMovieSceneTrack* TrackA = ProxyA.GetSequencerItem().GetMovieSceneTrack();
-			const UMovieSceneTrack* TrackB = ProxyB.GetSequencerItem().GetMovieSceneTrack();
-			if (TrackA &&
-				TrackB)
-			{
-				const bool bLexicalLess = TrackA->GetDisplayName().ToString() < TrackB->GetDisplayName().ToString();
-
-				return bLexicalLess;
 			}
 
 			return false;
@@ -711,10 +797,27 @@ bool UAnimDetailsProxyManager::TryGetControlTypeFromTrackType(const UMovieSceneP
 
 TMap<FGuid, TArray<UMovieScenePropertyTrack*>> UAnimDetailsProxyManager::GetPropertyTracks(const TSharedRef<ISequencer>& Sequencer, const TArray<FGuid>& ObjectGuids) const
 {
+	using namespace UE::Sequencer;
+
 	TMap<FGuid, TArray<UMovieScenePropertyTrack*>> ObjectGuidToPropertyTracksMap;
 
-	const auto FindPropertyTracks = [&ObjectGuidToPropertyTracksMap, &ObjectGuids](const UMovieScene* MovieScene)
+	const TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = Sequencer->GetViewModel();
+	const FViewModelPtr RootModel = SequencerViewModel.IsValid() ? SequencerViewModel->GetRootModel() : nullptr;
+	const FTrackModelStorageExtension* TrackStorage = RootModel.IsValid() ? RootModel->CastDynamic<FTrackModelStorageExtension>() : nullptr;
+	if (!SequencerViewModel.IsValid() ||
+		!RootModel.IsValid() ||
+		!TrackStorage)
+	{
+		return ObjectGuidToPropertyTracksMap;
+	}
+
+	const auto FindPropertyTracks = [&](const UMovieScene* MovieScene)
 		{
+			if (!MovieScene)
+			{
+				return;
+			}
+
 			for (const FGuid& ObjectGuid : ObjectGuids)
 			{
 				const TArray<UMovieSceneTrack*> Tracks = MovieScene->FindTracks(UMovieScenePropertyTrack::StaticClass(), ObjectGuid);
@@ -725,6 +828,24 @@ TMap<FGuid, TArray<UMovieScenePropertyTrack*>> UAnimDetailsProxyManager::GetProp
 					{
 						ObjectGuidToPropertyTracksMap.FindOrAdd(ObjectGuid).Add(PropertyTrack);
 					}
+				}
+
+				// Sort in sequencer order
+				for (TTuple<FGuid, TArray<UMovieScenePropertyTrack*>>& ObjectGuidToPropertyTracksPair : ObjectGuidToPropertyTracksMap)
+				{
+					ObjectGuidToPropertyTracksPair.Value.Sort(
+						[&](UMovieScenePropertyTrack& TrackA, UMovieScenePropertyTrack& TrackB)
+						{
+							const TSharedPtr<FTrackModel> TrackModelA = TrackStorage->FindModelForTrack(&TrackA);
+							const TSharedPtr<FTrackModel> TrackModelB = TrackStorage->FindModelForTrack(&TrackB);
+
+							if (TrackModelA && TrackModelB)
+							{
+								return FSortingKey::CompareCustomOrderFirst(TrackModelA->GetSortingKey(), TrackModelB->GetSortingKey());
+							}
+
+							return false;
+						});
 				}
 			}
 		};

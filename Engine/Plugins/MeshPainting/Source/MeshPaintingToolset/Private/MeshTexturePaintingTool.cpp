@@ -17,6 +17,7 @@
 #include "InteractiveToolManager.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialShared.h"
+#include "MeshPaintChannelSet.h"
 #include "MeshPaintHelpers.h"
 #include "MeshVertexPaintingTool.h"
 #include "ObjectCacheContext.h"
@@ -102,8 +103,11 @@ void UMeshTexturePaintingTool::Setup()
 void UMeshTexturePaintingTool::Shutdown(EToolShutdownType ShutdownType)
 {
 	FinishPainting();
-	
-	ClearAllTextureOverrides();
+
+	{
+		FMaterialUpdateContext MaterialUpdateContext(FMaterialUpdateContext::EOptions::Default|FMaterialUpdateContext::EOptions::SkipRecacheStaticPermutations);
+		ClearAllTextureOverrides(MaterialUpdateContext);
+	}
 
 	PaintTargetData.Empty();
 
@@ -181,10 +185,7 @@ void UMeshTexturePaintingTool::OnTick(float DeltaTime)
 				BucketFillParams.PaintAction = EMeshPaintModeAction::Paint;
 				BucketFillParams.BrushColor = TextureProperties->PaintColor;
 				BucketFillParams.BrushStrength = BrushStrength;
-				BucketFillParams.bWriteRed = TextureProperties->bWriteRed;
-				BucketFillParams.bWriteGreen = TextureProperties->bWriteGreen;
-				BucketFillParams.bWriteBlue = TextureProperties->bWriteBlue;
-				BucketFillParams.bWriteAlpha = TextureProperties->bWriteAlpha;
+				TextureProperties->GetWriteMask(BucketFillParams.bWriteRed, BucketFillParams.bWriteGreen, BucketFillParams.bWriteBlue, BucketFillParams.bWriteAlpha);
 				BucketFillParams.bUseFillBucket = true;
 			}
 
@@ -198,7 +199,7 @@ void UMeshTexturePaintingTool::OnTick(float DeltaTime)
 				}
 
 				const int32 UVChannel = GetSelectedUVChannel(SelectedComponent);
-				if (UVChannel >= MeshAdapter->GetNumUVChannels())
+				if (UVChannel < 0 || UVChannel >= MeshAdapter->GetNumUVChannels())
 				{
 					continue;
 				}
@@ -237,6 +238,8 @@ void UMeshTexturePaintingTool::OnTick(float DeltaTime)
 					TempAction.Execute(MeshAdapter.Get(), i / 3, TriangleIndices);
 				}
 
+				ApplyWorldChannelUVs(TrianglePaintInfoArray);
+
 				// Painting textures
 				UTexture2D* SelectedPaintTexure = GetSelectedPaintTexture(SelectedComponent);
 				if (PaintingTexture2D != nullptr && PaintingTexture2D != SelectedPaintTexure)
@@ -258,12 +261,14 @@ void UMeshTexturePaintingTool::OnTick(float DeltaTime)
 		UMeshComponent* FirstSelectedComponent = SelectedMeshComponents.IsValidIndex(0) ? SelectedMeshComponents[0] : nullptr;
 		if (MeshPaintingSubsystem->bNeedsRecache || (PaintableTextures.Num() > 0 && GetSelectedPaintTexture(FirstSelectedComponent) == nullptr))
 		{
-			ClearAllTextureOverrides();
+			FMaterialUpdateContext MaterialUpdateContext(FMaterialUpdateContext::EOptions::Default|FMaterialUpdateContext::EOptions::SkipRecacheStaticPermutations);
+
+			ClearAllTextureOverrides(MaterialUpdateContext);
 
 			CacheSelectionData();
 			CacheTexturePaintData();
 
-			SetAllTextureOverrides();
+			SetAllTextureOverrides(MaterialUpdateContext);
 		}
 	}
 
@@ -458,11 +463,8 @@ bool UMeshTexturePaintingTool::PaintInternal(const TArrayView<TPair<FVector, FVe
 					Params.InnerBrushDepth = BrushDepth - Params.BrushDepthFalloffRange;
 					Params.BrushStrength = BrushStrength;
 					Params.BrushToWorldMatrix = FMatrix(BrushXAxis, BrushYAxis, Params.BrushNormal, Params.BrushPosition);
-					Params.InverseBrushToWorldMatrix = Params.BrushToWorldMatrix.InverseFast();
-					Params.bWriteRed = TextureProperties->bWriteRed;
-					Params.bWriteGreen = TextureProperties->bWriteGreen;
-					Params.bWriteBlue = TextureProperties->bWriteBlue;
-					Params.bWriteAlpha = TextureProperties->bWriteAlpha;
+					Params.InverseBrushToWorldMatrix = Params.BrushToWorldMatrix.Inverse();
+					TextureProperties->GetWriteMask(Params.bWriteRed, Params.bWriteGreen, Params.bWriteBlue, Params.bWriteAlpha);
 					FVector BrushSpaceVertexPosition = Params.InverseBrushToWorldMatrix.TransformVector(FVector4(Params.BrushPosition, 1.0f));
 					Params.BrushPosition2D = FVector2f(BrushSpaceVertexPosition.X, BrushSpaceVertexPosition.Y);
 				}
@@ -489,7 +491,7 @@ bool UMeshTexturePaintingTool::PaintInternal(const TArrayView<TPair<FVector, FVe
 				}
 				
 				const int32 UVChannel = GetSelectedUVChannel(HoveredComponent);
-				if (UVChannel >= MeshAdapter->GetNumUVChannels())
+				if (UVChannel < 0 || UVChannel >= MeshAdapter->GetNumUVChannels())
 				{
 					continue;
 				}
@@ -527,6 +529,8 @@ bool UMeshTexturePaintingTool::PaintInternal(const TArrayView<TPair<FVector, FVe
 				{
 					continue;
 				}
+
+				ApplyWorldChannelUVs(TrianglePaintInfoArray);
 
 				// Painting textures
 				bAnyPaintApplied = true;
@@ -1233,9 +1237,10 @@ void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int3
 	// Need to invalidate runtime virtual textures if paint texture is used in a material that writes to one.
 	if (bRequiresRuntimeVirtualTextureUpdates)
 	{
+		FBoxSphereBounds BrushBounds(FSphere(InParams.BrushPosition, InParams.InnerBrushRadius + InParams.BrushRadialFalloffRange));
 		for (TObjectIterator<URuntimeVirtualTextureComponent> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
 		{
-			It->Invalidate(It->Bounds, EVTInvalidatePriority::High);
+			It->Invalidate(BrushBounds, EVTInvalidatePriority::High);
 		}
 	}
 }
@@ -1292,12 +1297,10 @@ void UMeshTexturePaintingTool::FinishPaintingTexture()
 	PaintingTexture2D = nullptr;
 }
 
-void UMeshTexturePaintingTool::ClearAllTextureOverrides()
+void UMeshTexturePaintingTool::ClearAllTextureOverrides(FMaterialUpdateContext& MaterialUpdateContext)
 {
 	if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
 	{
-		FMaterialUpdateContext MaterialUpdateContext;
-
 		/** Remove all texture overrides which are currently stored and active */
 		for (decltype(PaintTargetData)::TIterator It(PaintTargetData); It; ++It)
 		{
@@ -1316,7 +1319,7 @@ void UMeshTexturePaintingTool::ClearAllTextureOverrides()
 	}
 }
 
-void UMeshTexturePaintingTool::SetAllTextureOverrides()
+void UMeshTexturePaintingTool::SetAllTextureOverrides(FMaterialUpdateContext& MaterialUpdateContext)
 {
 	UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
 	TArray<UMeshComponent*> SelectedMeshComponents = MeshPaintingSubsystem->GetSelectedMeshComponents();
@@ -1396,7 +1399,6 @@ void UMeshTexturePaintingTool::SetAllTextureOverrides()
 		}
 
 		// Apply the overrides.
-		FMaterialUpdateContext MaterialUpdateContext;
 		for (UMeshComponent* MeshComponent : PaintableMeshComponents)
 		{
 			TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter = MeshPaintingSubsystem->GetAdapterForComponent(MeshComponent);
@@ -1539,7 +1541,36 @@ void UMeshTextureAssetPaintingTool::OnPropertyModified(UObject* PropertySet, FPr
 {
 	Super::OnPropertyModified(PropertySet, Property);
 
-	if (Property && (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMeshTextureAssetPaintingToolProperties, PaintTexture)))
+	// Need to update the currently painted texture.
+	bool bUpdateTextureOverrides = false;
+	// Need to recache PaintableTextures.
+	bool bUpdateCachedTexturePaintData = false;
+	
+	if (Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMeshTextureAssetPaintingToolProperties, ChannelSet))
+	{
+		// Changing channel set changes the PaintableTextures.
+		bUpdateCachedTexturePaintData = true;
+	}
+
+	if (Property &&	Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMeshTextureAssetPaintingToolProperties, ChannelName))
+	{
+		UTexture2D* ChannelPaintTexture = nullptr;
+		if (AssetProperties->ChannelSet)
+		{
+			if (FMeshPaintChannelDesc const* Channel = AssetProperties->ChannelSet->GetChannelDesc(AssetProperties->ChannelName))
+			{
+				ChannelPaintTexture = Channel->PaintTexture;
+			}
+		}
+		
+		bUpdateTextureOverrides |= AssetProperties->PaintTexture != ChannelPaintTexture || AssetProperties->UVChannel != 0;
+		bUpdateCachedTexturePaintData |= PaintableTextures.Num() != 1 || PaintableTextures[0].Texture != ChannelPaintTexture;
+
+		AssetProperties->PaintTexture = ChannelPaintTexture;
+		AssetProperties->UVChannel = 0;
+	}
+
+	if (Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMeshTextureAssetPaintingToolProperties, PaintTexture))
 	{
 		// Find the selected texture and apply it's UV channel.
 		for (FPaintableTexture& PaintableTexture : PaintableTextures)
@@ -1552,13 +1583,43 @@ void UMeshTextureAssetPaintingTool::OnPropertyModified(UObject* PropertySet, FPr
 		}
 		
 		// Need to recreate the render target overrides with the newly selected texture.
-		ClearAllTextureOverrides();
-		SetAllTextureOverrides();
+		bUpdateTextureOverrides = true;
+	}
+	
+	if (bUpdateTextureOverrides || bUpdateCachedTexturePaintData)
+	{
+		FMaterialUpdateContext MaterialUpdateContext(FMaterialUpdateContext::EOptions::Default|FMaterialUpdateContext::EOptions::SkipRecacheStaticPermutations);
+
+		ClearAllTextureOverrides(MaterialUpdateContext);
+		if (bUpdateCachedTexturePaintData)
+		{
+			CacheTexturePaintData();
+		}
+		SetAllTextureOverrides(MaterialUpdateContext);
 	}
 }
 
 void UMeshTextureAssetPaintingTool::CacheTexturePaintData()
 {
+	if (AssetProperties->ChannelSet != nullptr)
+	{
+		PaintableTextures.Reset();
+		AssetProperties->PaintTexture = nullptr;
+		AssetProperties->UVChannel = INDEX_NONE;
+
+		if (FMeshPaintChannelDesc const* Channel = AssetProperties->ChannelSet->GetChannelDesc(AssetProperties->ChannelName))
+		{
+			if (Channel->PaintTexture)
+			{
+				PaintableTextures.Add(Channel->PaintTexture);
+				AssetProperties->PaintTexture = Channel->PaintTexture;
+				AssetProperties->UVChannel = 0;
+			}
+		}
+
+		return;
+	}
+
 	UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
 	if (MeshPaintingSubsystem)
 	{
@@ -1660,6 +1721,10 @@ UTexture* UMeshTextureAssetPaintingTool::GetSelectedPaintTextureWithOverride() c
 
 void UMeshTextureAssetPaintingTool::CycleTextures(int32 Direction)
 {
+	if (AssetProperties->ChannelSet != nullptr)
+	{
+		return;
+	}
 	if (!PaintableTextures.Num())
 	{
 		return;
@@ -1680,6 +1745,78 @@ void UMeshTextureAssetPaintingTool::CycleTextures(int32 Direction)
 			SelectedTexture = (UTexture2D*)PaintableTextures[NewTextureIndex].Texture;
 		}
 	}
+}
+
+void UMeshTextureAssetPaintingTool::ApplyWorldChannelUVs(TArrayView<FTexturePaintTriangleInfo> TriangleInfo) const
+{
+	if (AssetProperties->ChannelSet)
+	{
+		if (FMeshPaintChannelDesc const* Channel = AssetProperties->ChannelSet->GetChannelDesc(AssetProperties->ChannelName))
+		{
+			// Scale is stored as UV->World to make UI easier to use (it's difficult to enter very small numbers with precision).
+			const float WorldToUVScaleX = FMath::IsNearlyZero(Channel->UVToWorldScale.X) ? 1.f : 1.f / Channel->UVToWorldScale.X;
+			const float WorldToUVScaleY = FMath::IsNearlyZero(Channel->UVToWorldScale.Y) ? 1.f : 1.f / Channel->UVToWorldScale.Y;
+
+			for (FTexturePaintTriangleInfo& Info : TriangleInfo)
+			{
+				Info.TriUVs[0].X = FMath::Clamp(Info.TriVertices[0].X * WorldToUVScaleX + Channel->WorldToUVBias.X, Channel->ClampUVMin.X, Channel->ClampUVMax.X);
+				Info.TriUVs[0].Y = FMath::Clamp(Info.TriVertices[0].Y * WorldToUVScaleY + Channel->WorldToUVBias.Y, Channel->ClampUVMin.Y, Channel->ClampUVMax.Y);
+				Info.TriUVs[1].X = FMath::Clamp(Info.TriVertices[1].X * WorldToUVScaleX + Channel->WorldToUVBias.X, Channel->ClampUVMin.X, Channel->ClampUVMax.X);
+				Info.TriUVs[1].Y = FMath::Clamp(Info.TriVertices[1].Y * WorldToUVScaleY + Channel->WorldToUVBias.Y, Channel->ClampUVMin.Y, Channel->ClampUVMax.Y);
+				Info.TriUVs[2].X = FMath::Clamp(Info.TriVertices[2].X * WorldToUVScaleX + Channel->WorldToUVBias.X, Channel->ClampUVMin.X, Channel->ClampUVMax.X);
+				Info.TriUVs[2].Y = FMath::Clamp(Info.TriVertices[2].Y * WorldToUVScaleY + Channel->WorldToUVBias.Y, Channel->ClampUVMin.Y, Channel->ClampUVMax.Y);
+			}
+		}
+	}
+}
+
+TArray<FName> UMeshTextureAssetPaintingToolProperties::GetChannelNames() const
+{
+	TArray<FName> ChannelNames;
+	if (ChannelSet != nullptr)
+	{
+		for (FMeshPaintChannelDesc const& Channel : ChannelSet->Channels)
+		{
+			ChannelNames.AddUnique(Channel.ChannelName);
+		}
+	}
+	return ChannelNames;
+}
+
+bool UMeshTextureAssetPaintingToolProperties::CanEditChange(const FProperty* InProperty) const
+{
+	bool bCanEdit = Super::CanEditChange(InProperty);
+	if (InProperty != nullptr && 
+		(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMeshTexturePaintingToolProperties, bWriteRed) ||
+		InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMeshTexturePaintingToolProperties, bWriteGreen) ||
+		InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMeshTexturePaintingToolProperties, bWriteBlue) ||
+		InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMeshTexturePaintingToolProperties, bWriteAlpha) ||
+		InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMeshTexturePaintingToolProperties, bEnableSeamPainting)))
+	{
+		bCanEdit &= ChannelSet == nullptr;
+	}
+	return bCanEdit;
+}
+
+void UMeshTextureAssetPaintingToolProperties::GetWriteMask(bool& bOutWriteRed, bool& bOutWriteGreen, bool& bOutWriteBlue, bool& bOutWriteAlpha) const
+{
+	if (ChannelSet == nullptr)
+	{
+		Super::GetWriteMask(bOutWriteRed, bOutWriteGreen, bOutWriteBlue, bOutWriteAlpha);
+		return;
+	}
+
+	if (FMeshPaintChannelDesc const* Channel = ChannelSet->GetChannelDesc(ChannelName))
+	{
+		bOutWriteRed = Channel->bWriteRed;
+		bOutWriteGreen = Channel->bWriteGreen;
+		bOutWriteBlue = Channel->bWriteBlue;
+		bOutWriteAlpha = Channel->bWriteAlpha;
+		return;
+	}
+		
+	// Didn't find channel so disable all writes.
+	bOutWriteRed = bOutWriteGreen = bOutWriteBlue = bOutWriteAlpha = false;
 }
 
 #undef LOCTEXT_NAMESPACE

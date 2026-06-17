@@ -5,14 +5,14 @@
 #include "TakeRecorderActorSource.h"
 #include "LevelSequenceActor.h"
 #include "GameFramework/Actor.h"
-#include "ScopedTransaction.h"
 #include "TakeRecorderLevelSequenceSource.h"
 #include "TakeRecorderTimeProcessing.h"
-
 #include "LevelSequence.h"
-#include "MovieSceneTakeSection.h"
 
+#if WITH_EDITOR
 #include "Editor.h"
+#include "ScopedTransaction.h"
+#endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "TakeRecorderSourceHelpers"
 
@@ -27,8 +27,10 @@ void AddActorSources(
 {
 	if (ActorsToRecord.Num() > 0)
 	{
+	#if WITH_EDITOR
 		FScopedTransaction Transaction(FText::Format(
 			LOCTEXT("AddSources", "Add Recording {0}|plural(one=Source, other=Sources)"), ActorsToRecord.Num()));
+	#endif // WITH_EDITOR
 		TakeRecorderSources->Modify();
 
 		for (AActor* Actor : ActorsToRecord)
@@ -69,21 +71,19 @@ void AddActorSources(
 			else
 			{
 				UTakeRecorderActorSource* NewSource = TakeRecorderSources->AddSource<UTakeRecorderActorSource>();
+				AActor* TargetActor = Actor;
 
+			#if WITH_EDITOR
 				if (AActor* EditorActor = EditorUtilities::GetEditorWorldCounterpartActor(Actor))
 				{
-					NewSource->Target = EditorActor;
+					TargetActor = EditorActor;
 				}
-				else
-				{
-					NewSource->Target = Actor;
-				}
+			#endif // WITH_EDITOR
+				
+				NewSource->SetSourceActor(TargetActor);
+
 				NewSource->bShowProgressDialog = bShowProgress;
 				NewSource->bReduceKeys = bReduceKeys;
-
-				// Send a PropertyChangedEvent so the class catches the callback and rebuilds the property map.
-				FPropertyChangedEvent PropertyChangedEvent(UTakeRecorderActorSource::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UTakeRecorderActorSource, Target)), EPropertyChangeType::ValueSet);
-				NewSource->PostEditChangeProperty(PropertyChangedEvent);
 			}
 		}
 	}
@@ -96,9 +96,11 @@ void RemoveActorSources(UTakeRecorderSources* TakeRecorderSources, TArrayView<AA
 		return;
 	}
 
+#if WITH_EDITOR
 	FScopedTransaction Transaction(FText::Format(LOCTEXT(
 			"RemoveActorSources", 
 			"Remove Recording {0}|plural(one=Source, other=Sources)"), ActorsToRemove.Num()));
+#endif // WITH_EDITOR
 	TakeRecorderSources->Modify();
 
 	for (UTakeRecorderSource* Source : TakeRecorderSources->GetSourcesCopy())
@@ -120,9 +122,11 @@ void RemoveAllActorSources(UTakeRecorderSources* TakeRecorderSources)
 		return;
 	}
 
+#if WITH_EDITOR
 	FScopedTransaction Transaction(FText::Format(LOCTEXT(
 			"RemoveAllActorSources", 
 			"Remove Recording {0}|plural(one=Source, other=Sources)"), TakeRecorderSources->GetSources().Num()));
+#endif // WITH_EDITOR
 	TakeRecorderSources->Modify();
 
 	while (!TakeRecorderSources->GetSources().IsEmpty())

@@ -87,6 +87,14 @@ public:
 
 			return ErrorToolTipWidget;
 		}
+		else if (!IsLegacyProfile())
+		{
+			ErrorToolTipWidget->SetContentWidget(
+				SNew(STextBlock)
+				.Text(LOCTEXT("ProjectLauncherNotLegacyProfile", "This profile can only be used with the new Project Launcher")));
+
+			return ErrorToolTipWidget;
+		}
 		return SWidget::GetToolTip();
 	}
 
@@ -103,10 +111,16 @@ private:
 		return true;
 	}
 
+	bool IsLegacyProfile() const
+	{
+		ILauncherProfilePtr LaunchProfile = LaunchProfileAttr.Get();
+		return LaunchProfile.IsValid() && LaunchProfile->SupportsLegacyProjectLauncher();
+	};
+
 	// Callback to see if the launch button should be enabled
 	bool ButtonEnabled() const
 	{
-		return !HasError();
+		return !HasError() && IsLegacyProfile();
 	}
 
 	// Get the SlateIcon for Launch Button

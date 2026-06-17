@@ -3,7 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ControlRigAsset.h"
+#include "ControlRigEditorAsset.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "EdGraph/EdGraph.h"
 #include "Rigs/RigHierarchyDefines.h"
 
@@ -16,7 +17,7 @@ class URigVMGraph;
 class URigVMNode;
 class URigVMPin;
 class SRigHierarchy;
-class SModularRigModel;
+class SModularRigHierarchy;
 
 USTRUCT(BlueprintType)
 struct FControlRigRigHierarchyDragAndDropContext
@@ -99,7 +100,7 @@ struct FControlRigMenuSpecificContext
 	
 	FControlRigRigHierarchyDragAndDropContext RigHierarchyDragAndDropContext;
 
-	TWeakPtr<SModularRigModel> ModularRigModelPanel;
+	TWeakPtr<SModularRigHierarchy> ModularRigModelPanel;
 	
 	FControlRigGraphNodeContextMenuContext GraphNodeContextMenuContext;
 
@@ -121,10 +122,10 @@ public:
 
 	/** Get the control rig blueprint that we are editing */
 	UFUNCTION(BlueprintCallable, Category = ControlRigEditorExtensions, meta=(DeprecatedFunction, DeprecationMessage="Function has been deprecated, please rely on GetControlRigAssetInterface instead."))
-    UControlRigBlueprint* GetControlRigBlueprint() const { return nullptr; }
+    UControlRigBlueprint* GetControlRigBlueprint() const { return Cast<UControlRigBlueprint>(GetControlRigAssetInterface().GetObject()); }
 
 	UFUNCTION(BlueprintCallable, Category = ControlRigEditorExtensions)
-	TScriptInterface<IControlRigAssetInterface> GetControlRigAssetInterface() const;
+	TScriptInterface<IControlRigEditorAssetInterface> GetControlRigAssetInterface() const;
 	
 	/** Get the active control rig instance in the viewport */
 	UFUNCTION(BlueprintCallable, Category = ControlRigEditorExtensions)
@@ -148,7 +149,7 @@ public:
 
 	SRigHierarchy* GetRigHierarchyPanel() const;
 
-	SModularRigModel* GetModularRigModelPanel() const;
+	SModularRigHierarchy* GetModularRigModelPanel() const;
 	
 	IControlRigBaseEditor* GetControlRigEditor() const;
 

@@ -25,20 +25,6 @@ struct FCompilationOptions
 	// From 0 to UE_MUTABLE_MAX_OPTIMIZATION
 	int32 OptimizationLevel = UE_MUTABLE_MAX_OPTIMIZATION;
 
-	/** Use the disk to store intermediate compilation data.This slows down the object compilation
-	 * but it may be necessary for huge objects.
-	 *
-	 * This option does not modify the DDC Key.
-	 * */
-	bool bUseDiskCompilation = false;
-
-	/** High limit of the size in bytes of the packaged data when cooking this object.
-	 * This limit is before any pak or filesystem compression. This limit will be broken if a single piece of data is bigger because data is not fragmented for packaging purposes.
-	 *
-	 * This option does not modify the DDC Key.
-	 */
-	uint64 PackagedDataBytesLimit = 256 * 1024 * 1024;
-
 	/** High (inclusive) limit of the size in bytes of a data block to be included into the compiled object directly instead of stored in a streamable file.
 	 *
 	 * This option does not modify the DDC Key.
@@ -65,9 +51,6 @@ struct FCompilationOptions
 	// Used to enable the use of real time morph targets.
 	bool bRealTimeMorphTargetsEnabled = false;
 
-	// Used to enable the use of clothing.
-	bool bClothingEnabled = false;
-
 	// Used to enable 16 bit bone weights
 	bool b16BitBoneWeightsEnabled = false;
 
@@ -77,15 +60,15 @@ struct FCompilationOptions
 	// Used to enable physics asset merge.
 	bool bPhysicsAssetMergeEnabled = false;
 
+	// Determines if the max grid size is determined solely by the Skeletal Mesh noded or if the Mesh Section and Material Modify nodes can alter it.
+	bool bUseLegacyLayouts = false;
+	
 	// Used to enable AnimBp override physics mainipualtion.  
 	bool bAnimBpPhysicsManipulationEnabled = false;
 	
 	/** Force a very big number on the mips to skip during compilation. Useful to debug special cooks of the data. */
 	bool bForceLargeLODBias = false;
 	int32 DebugBias = 0;
-
-	// Control image tiled generation
-	int32 ImageTiling = 0;
 
 	/** If true, gather all game asset references and save them in the Customizable Object. 
 	 *
@@ -107,12 +90,6 @@ struct FCompilationOptions
 	
 	/** Stores the only option of an Int Param that should be compiled. */
 	TMap<FString, FString> ParamNamesToSelectedOptions;
-
-	/** Used to know if the object will be using FByteBulkData.
-	 *
-	 * This option does not modify the DDC Key. 
-	 */
-	bool bUseBulkData = false;
 };
 
 

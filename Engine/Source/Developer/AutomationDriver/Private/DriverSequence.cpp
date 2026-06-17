@@ -235,6 +235,12 @@ public:
 		return *this;
 	}
 
+	virtual IAsyncActionSequence& MoveToPosition(const FVector2D& Position) override
+	{
+		InternalMoveToPosition(Position);
+		return *this;
+	}
+
 	virtual IAsyncActionSequence& ScrollBy(float Delta) override
 	{
 		InternalScrollBy(Delta);
@@ -931,6 +937,17 @@ private:
 		});
 	}
 
+	void InternalMoveToPosition(const FVector2D& Position)
+	{
+		StepsExecutor->Add([this, Position](const FTimespan& TotalProcessTime) -> FStepResult {
+
+			Application->Cursor->SetPosition(Position.X, Position.Y);
+			Application->GetRealMessageHandler()->OnMouseMove();
+
+			return FStep::Done();
+			});
+	}
+
 	void InternalScrollBy(float Delta)
 	{
 		StepsExecutor->Add([this, Delta](const FTimespan& TotalProcessTime) -> FStepResult {
@@ -1453,6 +1470,12 @@ public:
 	virtual IActionSequence& MoveByOffset(int32 XOffset, int32 YOffset) override
 	{
 		ActionSequence->MoveByOffset(XOffset, YOffset);
+		return *this;
+	}
+
+	virtual IActionSequence& MoveToPosition(const FVector2D& Position) override
+	{
+		ActionSequence->MoveToPosition(Position);
 		return *this;
 	}
 

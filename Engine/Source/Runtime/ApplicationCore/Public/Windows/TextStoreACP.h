@@ -18,7 +18,7 @@ class FTextStoreACP : public ITextStoreACP, public ITfContextOwnerCompositionSin
 {
 public:
 	FTextStoreACP(const TSharedRef<ITextInputMethodContext>& Context);
-	virtual ~FTextStoreACP() {}
+	virtual ~FTextStoreACP() = default;
 
 	// IUnknown Interface Begin
 	STDMETHODIMP			QueryInterface(REFIID riid, void **ppvObj);

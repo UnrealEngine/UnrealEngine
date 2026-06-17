@@ -51,6 +51,7 @@
 #include "FileHelpers.h"
 #include "AssetToolsModule.h"
 #include "Misc/FileHelper.h"
+#include "EdGraphNode_Comment.h"
 #include "EdGraphUtilities.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -388,7 +389,7 @@ bool SMoviePipelineGraphPanel::CanCopySelectedNodes() const
 	{
 		for (UObject* Object : GraphEditorWidget->GetSelectedNodes())
 		{
-			if (const UMoviePipelineEdGraphNodeBase* GraphNode = CastChecked<UMoviePipelineEdGraphNodeBase>(Object))
+			if (const UMoviePipelineEdGraphNodeBase* GraphNode = Cast<UMoviePipelineEdGraphNodeBase>(Object))
 			{
 				// Invalid runtime nodes (likely from an unloaded plugin) cannot be copied.
 				if (!GraphNode->GetRuntimeNode())
@@ -397,6 +398,15 @@ bool SMoviePipelineGraphPanel::CanCopySelectedNodes() const
 				}
 				
 				if (GraphNode->CanDuplicateNode())
+				{
+					bAtLeastOneCopyableNode = true;
+					break;
+				}
+			}
+			else if (const UEdGraphNode* EdGraphNode = Cast<UEdGraphNode>(Object))
+			{
+				// Covers non-MRG nodes, but is likely a Comment node.
+				if (EdGraphNode->CanDuplicateNode())
 				{
 					bAtLeastOneCopyableNode = true;
 					break;
@@ -689,6 +699,14 @@ void SMoviePipelineGraphPanel::PostUndo(bool bSuccess)
 
 		if (GraphEditorWidget.IsValid())
 		{
+			// Undo has the potential to leave behind an invalid graph or schema. To be on the safe side, close out
+			// the editor if this is the case.
+			if (!GraphEditorWidget->GetCurrentGraph() || !GraphEditorWidget->GetCurrentGraph()->GetSchema())
+			{
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(CurrentGraph);
+				return;
+			}
+
 			// This unfortunately causes the graph to flicker for one frame, but all Blueprint Graphs do this.
 			// This is needed so that when a node is pasted, then undone, the widgets on the graph for the now
 			// deleted nodes also get removed, otherwise we try to draw them and they're pointed to invalid uobjects.
@@ -719,6 +737,12 @@ void SMoviePipelineGraphPanel::OnSelectedNodesChanged(const TSet<UObject*>& NewS
 					SelectedObjects.Add(GraphNode);
 				}
 			}
+		}
+		else if (UEdGraphNode_Comment* CommentNode = Cast<UEdGraphNode_Comment>(Obj))
+		{
+			// Comment nodes are not MRQ-specific nodes, so they don't have a runtime node.
+			// Add the comment node directly so its properties are displayed in the details panel.
+			SelectedObjects.Add(CommentNode);
 		}
 	}
 
@@ -834,7 +858,7 @@ bool SMoviePipelineGraphPanel::IsRenderRemoteEnabled() const
 void SMoviePipelineGraphPanel::OnJobPresetChosen(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot)
 {
 	UMovieRenderPipelineProjectSettings* ProjectSettings = GetMutableDefault<UMovieRenderPipelineProjectSettings>();
-	if (!InShot.IsValid())
+	if (!InShot.IsValid() && InJob.IsValid())
 	{
 		// Store the preset so the next job they make will use it.
 		ProjectSettings->LastPresetOrigin = InJob->GetPresetOrigin();
@@ -844,6 +868,11 @@ void SMoviePipelineGraphPanel::OnJobPresetChosen(TWeakObjectPtr<UMoviePipelineEx
 
 void SMoviePipelineGraphPanel::OnEditJobConfigRequested(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot)
 {
+	if (!InJob.IsValid())
+	{
+		return;
+	}
+
 	// Only allow one editor open at once for now.
 	if (WeakEditorWindow.IsValid())
 	{

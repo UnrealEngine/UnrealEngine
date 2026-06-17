@@ -469,19 +469,19 @@ void FVisualizeTexture::DisplayPoolResourceListToLog(FVisualizeTexture::ESortBy 
 	{
 		const FSortedLines& Entry = SortedLines[Index];
 
-		UE_LOG(LogConsoleResponse, Log, TEXT("   %3d = %s"), Entry.PoolIndex + 1, *Entry.Line);
+		UE_LOGF(LogConsoleResponse, Log, "   %3d = %ls", Entry.PoolIndex + 1, *Entry.Line);
 	}
 
-	UE_LOG(LogConsoleResponse, Log, TEXT(""));
+	UE_LOGF(LogConsoleResponse, Log, "");
 
 	uint32 WholeCount;
 	uint32 WholePoolInKB;
 	uint32 UsedInKB;
 	GRenderTargetPool.GetStats(WholeCount, WholePoolInKB, UsedInKB);
 
-	UE_LOG(LogConsoleResponse, Log, TEXT("Pool: %d/%d MB (referenced/allocated)"), (UsedInKB + 1023) / 1024, (WholePoolInKB + 1023) / 1024);
+	UE_LOGF(LogConsoleResponse, Log, "Pool: %d/%d MB (referenced/allocated)", (UsedInKB + 1023) / 1024, (WholePoolInKB + 1023) / 1024);
 
-	UE_LOG(LogConsoleResponse, Log, TEXT(""));
+	UE_LOGF(LogConsoleResponse, Log, "");
 }
 
 void FVisualizeTexture::DisplayResourceListToLog(const TOptional<FWildcardString>& Wildcard)
@@ -493,7 +493,7 @@ void FVisualizeTexture::DisplayResourceListToLog(const TOptional<FWildcardString
 		return;
 	}
 
-	UE_LOG(LogConsoleResponse, Log, TEXT("RDGResourceName (what was rendered this frame, use <RDGResourceName>@<Version> to get intermediate versions):"));
+	UE_LOGF(LogConsoleResponse, Log, "RDGResourceName (what was rendered this frame, use <RDGResourceName>@<Version> to get intermediate versions):");
 
 	TArray<FString> Entries;
 	Entries.Reserve(VersionCountMap.Num());
@@ -564,10 +564,10 @@ void FVisualizeTexture::DisplayResourceListToLog(const TOptional<FWildcardString
 			ColumnAlignment += SpaceBetweenColumns + ColumnWidths[ColumnId];
 		}
 
-		UE_LOG(LogConsoleResponse, Log, TEXT("   %s"), *Line);
+		UE_LOGF(LogConsoleResponse, Log, "   %ls", *Line);
 	}
 
-	UE_LOG(LogConsoleResponse, Log, TEXT(""));
+	UE_LOGF(LogConsoleResponse, Log, "");
 }
 
 void FVisualizeTexture::DisplayViewListToLog()
@@ -591,11 +591,11 @@ void FVisualizeTexture::DisplayViewListToLog()
 		return ViewDescriptionMap.Get(A).Key < ViewDescriptionMap.Get(B).Key;
 	});
 
-	UE_LOG(LogConsoleResponse, Log, TEXT("Visualize Texture available views:"));
+	UE_LOGF(LogConsoleResponse, Log, "Visualize Texture available views:");
 
 	for (FSetElementId ElementId : Entries)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("   %d  %s"), ViewDescriptionMap.Get(ElementId).Key, *ViewDescriptionMap.Get(ElementId).Value);
+		UE_LOGF(LogConsoleResponse, Log, "   %d  %ls", ViewDescriptionMap.Get(ElementId).Key, *ViewDescriptionMap.Get(ElementId).Value);
 	}
 }
 
@@ -894,7 +894,7 @@ void FVisualizeTexture::CreateContentCapturePass(FRDGBuilder& GraphBuilder, cons
 		}
 	}
 
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	FRDGTextureRef OutputTexture = AddVisualizeTexturePass(GraphBuilder, ShaderMap, InputTexture, Config, InputValueMapping, CaptureId);
 
 	FIntPoint OutputExtent = InputExtent;
@@ -944,11 +944,11 @@ void FVisualizeTexture::CreateContentCapturePass(FRDGBuilder& GraphBuilder, cons
 				// Save the contents of the array to a bitmap file. (24bit only so alpha channel is dropped)
 				FFileHelper::CreateBitmap(*Filename, ExtendXWithMSAA, Extent.Y, Bitmap.GetData());
 
-				UE_LOG(LogRendererCore, Display, TEXT("Content was saved to \"%s\""), *FPaths::ScreenShotDir());
+				UE_LOGF(LogRendererCore, Display, "Content was saved to \"%ls\"", *FPaths::ScreenShotDir());
 			}
 			else
 			{
-				UE_LOG(LogRendererCore, Error, TEXT("Failed to save BMP for VisualizeTexture, format or texture type is not supported"));
+				UE_LOGF(LogRendererCore, Error, "Failed to save BMP for VisualizeTexture, format or texture type is not supported");
 			}
 		});
 	}
@@ -968,10 +968,10 @@ static bool VisualizeTextureViewNameMatches(const FString& ViewName, const TCHAR
 	return !FCString::Strnicmp(*ViewName, Description, ViewNameLen) && (Description[ViewNameLen] == ' ' || Description[ViewNameLen] == 0);
 }
 
-void FVisualizeTexture::BeginViewRenderThread(ERHIFeatureLevel::Type InFeatureLevel, int32 UniqueId, const TCHAR* Description, bool bIsSceneCapture)
+void FVisualizeTexture::BeginViewRenderThread(ERHIFeatureLevel::Type InFeatureLevel, int32 UniqueId, const TCHAR* Description, bool bIsSceneCapture, bool bIsReflectionCapture)
 {
-	// Only support visualization for views with a unique ID
-	if (State == EState::Inactive || !UniqueId)
+	// Only support visualization for views with a unique ID, or reflection scene captures
+	if (State == EState::Inactive || (!UniqueId && !(bIsSceneCapture && bIsReflectionCapture)))
 	{
 		return;
 	}
@@ -987,7 +987,7 @@ void FVisualizeTexture::BeginViewRenderThread(ERHIFeatureLevel::Type InFeatureLe
 
 	ViewDescriptionMap.FindOrAdd(UniqueId) = Description;
 
-	if (!Requested.ViewName.IsEmpty() ? VisualizeTextureViewNameMatches(Requested.ViewName, Description) : Requested.ViewUniqueId == UniqueId)
+	if (!Requested.ViewName.IsEmpty() ? VisualizeTextureViewNameMatches(Requested.ViewName, Description) : (UniqueId && Requested.ViewUniqueId == UniqueId))
 	{
 		// Found the specific view we requested
 		bIsRequestedView = true;
@@ -1109,14 +1109,45 @@ void FVisualizeTexture::Visualize(const FString& InName, TOptional<uint32> InVer
 
 #endif // SUPPORTS_VISUALIZE_TEXTURE
 
+bool FVisualizeTexture::IsNamedView(const TCHAR* Name) const
+{
+#if SUPPORTS_VISUALIZE_TEXTURE
+	return VisualizeTextureViewNameMatches(Requested.ViewName, Name);
+#else
+	return false;
+#endif
+}
+
 // static
 FRDGTextureRef FVisualizeTexture::AddVisualizeTexturePass(
 	FRDGBuilder& GraphBuilder,
 	class FGlobalShaderMap* ShaderMap,
-	const FRDGTextureRef InputTexture)
+	const FRDGTextureRef InputTexture,
+	bool bUseConfig)
 #if SUPPORTS_VISUALIZE_TEXTURE
 {
 	check(InputTexture);
+
+	if (bUseConfig)
+	{
+		// This function is called to visualize an external resource that isn't written by RDG, so we only want to add a visualization pass the first time
+		// it's encountered, rather than each time, as we don't expect it to change.  So if it's already in VersionCountMap, return.  Also skip if this
+		// isn't the active view.
+		if (!GVisualizeTexture.IsRequestedView() || GVisualizeTexture.VersionCountMap.Find(InputTexture->Name))
+		{
+			return InputTexture;
+		}
+
+		// Add it to the map, so it shows up in the list of textures that can be visualized (even if it's not the requested texture).
+		GVisualizeTexture.VersionCountMap.Add(InputTexture->Name) = 1;
+
+		// If not the requested texture, just return.
+		if (InputTexture->Name != GVisualizeTexture.Requested.Name)
+		{
+			return InputTexture;
+		}
+	}
+
 	EInputValueMapping InputValueMapping = EInputValueMapping::Color;
 	{
 		if (InputTexture->Desc.Format == PF_ShadowDepth)
@@ -1131,7 +1162,7 @@ FRDGTextureRef FVisualizeTexture::AddVisualizeTexturePass(
 
 	FConfig VisualizeConfig;
 
-	return AddVisualizeTexturePass(GraphBuilder, ShaderMap, InputTexture, VisualizeConfig, InputValueMapping, /* CaptureId = */ 0);
+	return AddVisualizeTexturePass(GraphBuilder, ShaderMap, InputTexture, bUseConfig ? GVisualizeTexture.Config : VisualizeConfig, InputValueMapping, /* CaptureId = */ 0);
 }
 #else
 {

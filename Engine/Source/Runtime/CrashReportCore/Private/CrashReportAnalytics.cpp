@@ -51,6 +51,7 @@ IAnalyticsProviderET& FCrashReportAnalytics::GetProvider()
 
 void FCrashReportAnalytics::Initialize(const FString& EpicAccountId)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FCrashReportAnalytics::Initialize");
 	checkf(!bIsInitialized, TEXT("FCrashReportAnalytics::Initialize called more than once."));
 
 	// Allow build machines to force CRC to enable internal telemetry.

@@ -16,7 +16,7 @@ class FComponentVisualizerManager
 {
 public:
 	UNREALED_API FComponentVisualizerManager();
-	virtual ~FComponentVisualizerManager() {}
+	virtual ~FComponentVisualizerManager() = default;
 
 
 	/** Activate a component visualizer given a clicked proxy */

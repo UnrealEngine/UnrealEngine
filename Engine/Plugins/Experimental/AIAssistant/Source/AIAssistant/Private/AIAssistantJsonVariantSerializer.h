@@ -86,8 +86,8 @@ namespace UE::AIAssistant
 					}
 					else
 					{
-						UE_LOG(LogAIAssistant, Warning,
-							TEXT("Failed to load variant from field '%s' as it is missing."),
+						UE_LOGF(LogAIAssistant, Warning,
+							"Failed to load variant from field '%ls' as it is missing.",
 							VariantFieldName);
 					}
 				}

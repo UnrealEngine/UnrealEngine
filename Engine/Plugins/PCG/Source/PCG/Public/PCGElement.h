@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGData.h"
+#include "Graph/DataOverride/PCGDataOverride.h"
 
 #include "Logging/LogVerbosity.h"
 #include "Templates/SharedPointer.h"
@@ -10,16 +11,19 @@
 
 #define UE_API PCG_API
 
-class IPCGGraphExecutionSource;
-class UPCGSettingsInterface;
-struct FPCGContext;
-struct FPCGCrc;
-
 class IPCGElement;
 class IPCGGraphCache;
+class IPCGGraphExecutionSource;
 class UPCGComponent;
-class UPCGSettings;
 class UPCGNode;
+class UPCGSettings;
+class UPCGSettingsInterface;
+
+struct FPCGContext;
+struct FPCGCrc;
+struct FPCGGetFromCacheParams;
+
+enum class EPCGDataOverridePhase : uint8;
 
 typedef TSharedPtr<IPCGElement, ESPMode::ThreadSafe> FPCGElementPtr;
 
@@ -168,7 +172,13 @@ public:
 	UE_DEPRECATED(5.6, "Use/Implement version with FPCGGetDependenciesCrcParams parameter instead")
 	UE_API virtual void GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const;
 
+	/** Build a query structure to call RetrieveResultsFromCache */
+	UE_API bool BuildCacheParams(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGGetFromCacheParams& OutCacheParams) const;
+
 	/** Gather input data (pre-context creation) and tries to retrieve matching data from the cache if the element is cacheable. */
+	UE_API EPCGCachingStatus RetrieveResultsFromCache(IPCGGraphCache* Cache, const FPCGGetFromCacheParams& InCacheParams, FPCGDataCollection& Output) const;
+
+	UE_DEPRECATED(5.8, "Use BuildCacheParam/RetrieveResultsFromCache combination instead")
 	UE_API EPCGCachingStatus RetrieveResultsFromCache(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGDataCollection& Output, FPCGCrc* OutCrc = nullptr) const;
 
 	/** Public function that executes the element on the appropriately created context.
@@ -192,6 +202,9 @@ public:
 
 	/** Performs some input conversions if element doesn't support it. Called in PrepareData but available for proxy nodes */
 	UE_API bool ConvertInputsIfNeeded(FPCGContext* Context) const;
+
+	/** Which phase to apply the data overrides to the internal data. */
+	UE_API virtual EPCGDataOverridePhase GetDataOverridePhase() const { return EPCGDataOverridePhase::PostExecute; }
 
 protected:
 	/** This function is called at the beginning of an execution. Will be called until it returns true. */

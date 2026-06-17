@@ -26,7 +26,7 @@ public:
 	 * Discover all files in the crash report directory
 	 * @param Directory Full path to directory containing the report
 	 */
-	explicit FAndroidErrorReport(const FString& Directory);
+	CRASHREPORTCORE_API explicit FAndroidErrorReport(const FString& Directory);
 
 	/**
 	 * Load helper modules
@@ -40,7 +40,7 @@ public:
 
 	/**
 	 */
-	FText DiagnoseReport() const;
+	CRASHREPORTCORE_API FText DiagnoseReport() const;
 
 	/**
 	 * Do nothing - shouldn't be called on Android

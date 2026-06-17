@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EaseCurveEditorExtension.h"
 #include "EaseCurvePreset.h"
@@ -92,9 +92,7 @@ void FEaseCurveEditorExtension::PopupToolbarMenu()
 		return;
 	}
 
-	const FGeometry ButtonGeometry = ButtonWidget->GetCachedGeometry();
-	const FVector2D SummonLocation = FVector2D(ButtonGeometry.AbsolutePosition.X,
-		ButtonGeometry.AbsolutePosition.Y + ButtonGeometry.GetAbsoluteSize().Y);
+	const FVector2D SummonLocation = FSlateApplication::Get().GetCursorPos();
 
 	ButtonMenu = MakeShared<FCurveEditorToolBarMenu>(GetToolInstance());
 

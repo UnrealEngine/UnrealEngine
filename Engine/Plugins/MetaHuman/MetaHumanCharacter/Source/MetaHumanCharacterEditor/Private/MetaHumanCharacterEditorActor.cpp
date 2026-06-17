@@ -31,13 +31,7 @@ AMetaHumanCharacterEditorActor::AMetaHumanCharacterEditorActor()
 	BodyComponent->SetupAttachment(RootComponent);
 	FaceComponent->SetupAttachment(BodyComponent);
 
-	// Add the IK retargeter component and assign our IK retargeter asset.
-	static ConstructorHelpers::FObjectFinder<UIKRetargeter> IKRetargeterFinder(TEXT("/" UE_PLUGIN_NAME "/Animation/Retargeting/RTG_MH_IKRig"));
-	if (IKRetargeterFinder.Succeeded())
-	{
-		IKRetargeter = IKRetargeterFinder.Object;
-	}
-
+	// Add the IK retargeter component
 	RetargetComponent = CreateDefaultSubobject<URetargetComponent>(TEXT("Retarget"));
 }
 
@@ -65,6 +59,11 @@ void AMetaHumanCharacterEditorActor::ReinitAnimation()
 	if (!IsValid(FaceComponent) || !IsValid(BodyComponent) || !IsValid(Character))
 	{
 		return;
+	}
+
+	if (!IKRetargeter)
+	{
+		IKRetargeter = LoadObject<UIKRetargeter>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Animation/Retargeting/RTG_MH_IKRig"));
 	}
 
 	const bool bIsCharacterRigged = Character->HasFaceDNA();
@@ -122,7 +121,7 @@ void AMetaHumanCharacterEditorActor::ResetAnimation()
 }
 
 void AMetaHumanCharacterEditorActor::InitializeMetaHumanCharacterEditorActor(
-	TNotNull<const UMetaHumanCharacterInstance*> InCharacterInstance,
+	TNotNull<const UMetaHumanInstance*> InCharacterInstance,
 	TNotNull<UMetaHumanCharacter*> InCharacter,
 	TNotNull<USkeletalMesh*> InFaceMesh,
 	TNotNull<USkeletalMesh*> InBodyMesh,
@@ -254,34 +253,49 @@ void AMetaHumanCharacterEditorActor::SetShowNormalsOnFace(const bool InShowNorma
 {
 	FaceComponent->bDrawNormals = InShowNormals;
 	FaceComponent->MarkRenderStateDirty();
+	FlushPendingRenderStateUpdates();
 }
 
 void AMetaHumanCharacterEditorActor::SetShowNormalsOnBody(const bool InShowNormals)
 {
 	BodyComponent->bDrawNormals = InShowNormals;
 	BodyComponent->MarkRenderStateDirty();
+	FlushPendingRenderStateUpdates();
 }
 
 void AMetaHumanCharacterEditorActor::SetShowTangentsOnFace(const bool InShowTangents)
 {
 	FaceComponent->bDrawTangents = InShowTangents;
 	FaceComponent->MarkRenderStateDirty();
+	FlushPendingRenderStateUpdates();
 }
 
 void AMetaHumanCharacterEditorActor::SetShowTangentsOnBody(const bool InShowTangents)
 {
 	BodyComponent->bDrawTangents = InShowTangents;
 	BodyComponent->MarkRenderStateDirty();
+	FlushPendingRenderStateUpdates();
 }
 
 void AMetaHumanCharacterEditorActor::SetShowBinormalsOnFace(const bool InShowBinormals)
 {
 	FaceComponent->bDrawBinormals = InShowBinormals;
 	FaceComponent->MarkRenderStateDirty();
+	FlushPendingRenderStateUpdates();
 }
 
 void AMetaHumanCharacterEditorActor::SetShowBinormalsOnBody(const bool InShowBinormals)
 {
 	BodyComponent->bDrawBinormals = InShowBinormals;
 	BodyComponent->MarkRenderStateDirty();
+	FlushPendingRenderStateUpdates();
 }
+
+void AMetaHumanCharacterEditorActor::FlushPendingRenderStateUpdates() const
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->SendAllEndOfFrameUpdates();
+	}
+}
+

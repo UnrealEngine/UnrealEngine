@@ -17,7 +17,7 @@ namespace Chaos
 		{
 		}
 
-		void FCharacterGroundConstraintContainerSolver::Reset(const int32 InMaxConstraints)
+		void FCharacterGroundConstraintContainerSolver::ResetImpl(const int32 InMaxConstraints)
 		{
 			SolvedConstraints.Reset(InMaxConstraints);
 
@@ -39,16 +39,11 @@ namespace Chaos
 		{
 			for (Private::FPBDIslandConstraint* IslandConstraint : IslandConstraints)
 			{
-				FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
-				
 				// Filter out sleeping constraints in any partially sleeping island
-				// @todo(chaos): This is not working correctly since IsSleeping() always returns false for this constraint type.
-				// As a result, the constraint is added to the solver, data is gathered and scattered, and the constraint correction is computed.
-				// Nevertheless, the two connected particles are considered kinematic and, thus, do not "feel" the effect of the constraint.
-				// Hence, the solve remains correct, but we do more work than needed.
-				// In the future, we should store sleep state of for this constraint type as well.
-				if (!Constraint->IsSleeping())
+				if (!IslandConstraint->IsSleeping())
 				{
+					FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
+
 					// We will only ever be given constraints from our container (asserts in non-shipping)
 					FCharacterGroundConstraintHandle* CharacterGroundConstraint = Constraint->AsUnsafe<FCharacterGroundConstraintHandle>();
 
@@ -63,6 +58,24 @@ namespace Chaos
 			check(SolvedConstraints.Num() < SolvedConstraints.Max());
 
 			SolvedConstraints.Add(Constraint);
+		}
+
+		bool FCharacterGroundConstraintContainerSolver::SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum)
+		{
+			Private::SortArrayByPartitionIndex(SolvedConstraints, PartitionIndices, PrefixSum);
+			return true;
+		}
+
+		void FCharacterGroundConstraintContainerSolver::GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const
+		{
+			ParticleHandles.Reset();
+			ParticleHandles.Reserve(SolvedConstraints.Num() * 2);
+
+			for (const FCharacterGroundConstraintHandle* Constraint : SolvedConstraints)
+			{
+				ParticleHandles.Add(Constraint->GetCharacterParticle());
+				ParticleHandles.Add(Constraint->GetGroundParticle());
+			}
 		}
 
 		void FCharacterGroundConstraintContainerSolver::AddBodies(FSolverBodyContainer& SolverBodyContainer)
@@ -129,7 +142,27 @@ namespace Chaos
 
 		void FCharacterGroundConstraintContainerSolver::ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
 		{
-			for (int32 SolverConstraintIndex = 0; SolverConstraintIndex < Solvers.Num(); ++SolverConstraintIndex)
+			check(Solvers.Num() <= GetNumConstraints());
+			ApplyPositionConstraints(Dt, It, NumIts, 0, Solvers.Num());
+		}
+
+		void FCharacterGroundConstraintContainerSolver::ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 ConstraintBeginIndex, const int32 ConstraintEndIndex)
+		{
+			if (ConstraintEndIndex <= ConstraintBeginIndex)
+			{
+				return;
+			}
+
+			check(Solvers.Num() <= GetNumConstraints());
+			// NOTE: may be called in parallel. Should not change the container or any elements outside of [BeginIndex, EndIndex)
+			check(ConstraintBeginIndex >= 0);
+			check(ConstraintEndIndex <= GetNumConstraints());
+
+			// Handle the case where we dropped some constraints because there were too  many
+			const int32 BeginIndex = FMath::Min(ConstraintBeginIndex, Solvers.Num());
+			const int32 EndIndex = FMath::Min(ConstraintEndIndex, Solvers.Num());
+
+			for (int32 SolverConstraintIndex = BeginIndex; SolverConstraintIndex < EndIndex; ++SolverConstraintIndex)
 			{
 				Solvers[SolverConstraintIndex].SolvePosition();
 			}
@@ -139,7 +172,15 @@ namespace Chaos
 		{
 		}
 
+		void FCharacterGroundConstraintContainerSolver::ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
+		{
+		}
+
 		void FCharacterGroundConstraintContainerSolver::ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
+		{
+		}
+
+		void FCharacterGroundConstraintContainerSolver::ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
 		{
 		}
 

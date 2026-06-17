@@ -11,10 +11,10 @@ float ComputeDirectionalLightStaticShadowing(float3 TranslatedWorldPosition)
 	float ShadowFactor = 1;
 #if ALLOW_STATIC_LIGHTING
 	BRANCH
-	if (ForwardLightStruct.DirectionalLightUseStaticShadowing > 0)
+	if (ForwardDirLightShadowStruct.DirectionalLightUseStaticShadowing > 0)
 	{
 		// Transform the world position into shadowmap space
-		float4 HomogeneousShadowPosition = mul(float4(TranslatedWorldPosition, 1), ForwardLightStruct.DirectionalLightTranslatedWorldToStaticShadow);
+		float4 HomogeneousShadowPosition = mul(float4(TranslatedWorldPosition, 1), ForwardDirLightShadowStruct.DirectionalLightTranslatedWorldToStaticShadow);
 		float2 ShadowUVs = HomogeneousShadowPosition.xy / HomogeneousShadowPosition.w;
 
 		// Treat as unshadowed if the voxel is outside of the shadow map
@@ -23,9 +23,9 @@ float ComputeDirectionalLightStaticShadowing(float3 TranslatedWorldPosition)
 			#define FILTER_STATIC_SHADOWING 0
 			#if FILTER_STATIC_SHADOWING
 				FPCFSamplerSettings Settings;
-				Settings.ShadowDepthTexture = ForwardLightStruct.DirectionalLightStaticShadowmap;
-				Settings.ShadowDepthTextureSampler = ForwardLightStruct.StaticShadowmapSampler;
-				Settings.ShadowBufferSize = ForwardLightStruct.DirectionalLightStaticShadowBufferSize;
+				Settings.ShadowDepthTexture = ForwardDirLightShadowStruct.DirectionalLightStaticShadowmap;
+				Settings.ShadowDepthTextureSampler = ForwardDirLightShadowStruct.StaticShadowmapSampler;
+				Settings.ShadowBufferSize = ForwardDirLightShadowStruct.DirectionalLightStaticShadowBufferSize;
 				Settings.SceneDepth = 1 - HomogeneousShadowPosition.z;
 				Settings.TransitionScale = 40;
 				Settings.bSubsurface = false;
@@ -37,7 +37,7 @@ float ComputeDirectionalLightStaticShadowing(float3 TranslatedWorldPosition)
 				ShadowFactor = Manual1x1PCF(ShadowUVs, Settings);
 			#else
 				// Sample the shadowmap depth and determine if this voxel is shadowed
-				float ShadowDepth = Texture2DSampleLevel(ForwardLightStruct.DirectionalLightStaticShadowmap, ForwardLightStruct.StaticShadowmapSampler, ShadowUVs, 0).x;
+				float ShadowDepth = Texture2DSampleLevel(ForwardDirLightShadowStruct.DirectionalLightStaticShadowmap, ForwardDirLightShadowStruct.StaticShadowmapSampler, ShadowUVs, 0).x;
 				ShadowFactor = HomogeneousShadowPosition.z < ShadowDepth || ShadowDepth > .99f;
 			#endif
 		}
@@ -61,25 +61,25 @@ float ComputeDirectionalLightDynamicShadowing(float3 TranslatedWorldPosition, fl
 	float ShadowFactor = 1;
 	bShadowingFromValidUVArea = false;
 
-	const uint NumCascades = ForwardLightStruct.NumDirectionalLightCascades;
+	const uint NumCascades = ForwardDirLightShadowStruct.NumDirectionalLightCascades;
 	if (NumCascades > 0)
 	{
-		uint CascadeIndex = GetForwardLightingCascadeIndex(ForwardLightStruct.CascadeEndDepths, SceneDepth);
+		uint CascadeIndex = GetForwardLightingCascadeIndex(ForwardDirLightShadowStruct.CascadeEndDepths, SceneDepth);
 		if (CascadeIndex < NumCascades)
 		{
 			// Transform the world position into shadowmap space
-			float4 HomogeneousShadowPosition = mul(float4(TranslatedWorldPosition, 1), ForwardLightStruct.DirectionalLightTranslatedWorldToShadowMatrix[CascadeIndex]);
+			float4 HomogeneousShadowPosition = mul(float4(TranslatedWorldPosition, 1), ForwardDirLightShadowStruct.DirectionalLightTranslatedWorldToShadowMatrix[CascadeIndex]);
 			float2 ShadowUVs = HomogeneousShadowPosition.xy / HomogeneousShadowPosition.w;
-			float4 ShadowmapMinMax = ForwardLightStruct.DirectionalLightShadowmapMinMax[CascadeIndex];
+			float4 ShadowmapMinMax = ForwardDirLightShadowStruct.DirectionalLightShadowmapMinMax[CascadeIndex];
 
 			// Treat as unshadowed if the voxel is outside of the shadow map
 			if (all(and(ShadowUVs >= ShadowmapMinMax.xy, ShadowUVs <= ShadowmapMinMax.zw)))
 			{
 			#if FILTER_DIRECTIONAL_LIGHT_SHADOWING
 				FPCFSamplerSettings Settings;
-				Settings.ShadowDepthTexture = ForwardLightStruct.DirectionalLightShadowmapAtlas;
-				Settings.ShadowDepthTextureSampler = ForwardLightStruct.ShadowmapSampler;
-				Settings.ShadowBufferSize = ForwardLightStruct.DirectionalLightShadowmapAtlasBufferSize;
+				Settings.ShadowDepthTexture = ForwardDirLightShadowStruct.DirectionalLightShadowmapAtlas;
+				Settings.ShadowDepthTextureSampler = ForwardDirLightShadowStruct.ShadowmapSampler;
+				Settings.ShadowBufferSize = ForwardDirLightShadowStruct.DirectionalLightShadowmapAtlasBufferSize;
 				Settings.SceneDepth = 1 - HomogeneousShadowPosition.z;
 				Settings.TransitionScale = 4000;
 				Settings.bSubsurface = false;
@@ -90,8 +90,8 @@ float ComputeDirectionalLightDynamicShadowing(float3 TranslatedWorldPosition, fl
 				ShadowFactor = Manual1x1PCF(ShadowUVs, Settings);
 			#else
 				// Sample the shadowmap depth and determine if this voxel is shadowed
-				float ShadowDepth = Texture2DSampleLevel(ForwardLightStruct.DirectionalLightShadowmapAtlas, ForwardLightStruct.ShadowmapSampler, ShadowUVs, 0).x;
-				ShadowFactor = 1 - HomogeneousShadowPosition.z < ShadowDepth - ForwardLightStruct.DirectionalLightDepthBias.x;
+				float ShadowDepth = Texture2DSampleLevel(ForwardDirLightShadowStruct.DirectionalLightShadowmapAtlas, ForwardDirLightShadowStruct.ShadowmapSampler, ShadowUVs, 0).x;
+				ShadowFactor = 1 - HomogeneousShadowPosition.z < ShadowDepth - ForwardDirLightShadowStruct.DirectionalLightDepthBias.x;
 			#endif
 
 				// Note this doesn't actually mean the shadow factor computed is valid, eg CSM culling removes meshes which would cast on off-screen areas of the shadowmap, which still have valid UVs

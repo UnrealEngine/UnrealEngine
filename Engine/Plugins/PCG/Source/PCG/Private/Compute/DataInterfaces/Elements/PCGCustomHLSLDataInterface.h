@@ -9,7 +9,12 @@
 class FPCGCustomHLSLDataInterfaceParameters;
 struct FPCGKernelParams;
 
-/** Data Interface to marshal UPCGCustomHLSLSettings settings to the GPU. */
+/**
+ * Data Interface to marshal UPCGCustomHLSLSettings settings to the GPU.
+ * This subclass handles its own marshalling of overridable params because it has bespoke thread
+ * configuration logic that is tightly coupled to the override param layout.
+ * New nodes should prefer the automatic UPCGKernelParamsDataInterface (see its class comment).
+ */
 UCLASS(ClassGroup = (Procedural))
 class UPCGCustomHLSLDataInterface : public UPCGKernelParamsDataInterface
 {
@@ -19,6 +24,7 @@ public:
 	//~ Begin UComputeDataInterface Interface
 	virtual TCHAR const* GetClassName() const override { return TEXT("PCGCustomHLSL"); }
 	virtual void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	virtual void GetShaderHash(FString& InOutKey) const override;
 	virtual UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 };
@@ -48,8 +54,9 @@ public:
 	struct FCustomHLSLData
 	{
 		int32 NumElements = 0;
-		// @todo_pcg: Support param override for NumElements2D. Requires struct support for GPU overridable params.
-		//FIntPoint NumElements2D = FIntPoint::ZeroValue;
+		int32 NumElementsX = 0;
+		int32 NumElementsY = 0;
+		int32 NumElementsZ = 0;
 		int32 ThreadCountMultiplier = 0;
 		int32 FixedThreadCount = 0;
 	};

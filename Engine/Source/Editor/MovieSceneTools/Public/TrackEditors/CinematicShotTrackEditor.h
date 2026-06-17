@@ -36,7 +36,7 @@ public:
 	UE_API FCinematicShotTrackEditor(TSharedRef<ISequencer> InSequencer);
 
 	/** Virtual destructor. */
-	virtual ~FCinematicShotTrackEditor() { }
+	virtual ~FCinematicShotTrackEditor() = default;
 
 	/**
 	 * Creates an instance of this class.  Called by a sequencer .

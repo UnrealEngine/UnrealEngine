@@ -5,7 +5,8 @@
 namespace gs4 {
 
 enum class Alignment {
-    Aligned, Unaligned
+    Aligned,
+    Unaligned
 };
 
 }  // namespace gs4

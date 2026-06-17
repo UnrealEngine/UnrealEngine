@@ -85,7 +85,7 @@ bool FUserPlatform::IsCrossplayWithLocalPlatform() const
 
 void FSocialActionTimeTracker::BeginStep(FName StepName)
 {
-	UE_LOG(LogParty, VeryVerbose, TEXT("Beginning social action step [%s]"), *StepName.ToString());
+	UE_LOGF(LogParty, VeryVerbose, "Beginning social action step [%ls]", *StepName.ToString());
 
 	FSocialActionStep& NewStep = ActionSteps[ActionSteps.Add(FSocialActionStep())];
 	NewStep.StepName = StepName;
@@ -98,7 +98,7 @@ void FSocialActionTimeTracker::CompleteStep(FName StepName)
 	{
 		Step->EndTime = FPlatformTime::Seconds();
 
-		UE_LOG(LogParty, VeryVerbose, TEXT("Finished social action step [%s] in %.2fs"), *StepName.ToString(), Step->GetDurationMs());
+		UE_LOGF(LogParty, VeryVerbose, "Finished social action step [%ls] in %.2fs", *StepName.ToString(), Step->GetDurationMs());
 	}
 }
 

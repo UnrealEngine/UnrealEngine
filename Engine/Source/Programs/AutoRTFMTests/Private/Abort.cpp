@@ -1,9 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 #include "AutoRTFMTestUtils.h"
+#include "AutoRTFM/AutoRTFMUE.h"
+#include "Async/Mutex.h"
+#include "Async/RecursiveMutex.h"
+#include "Async/SharedMutex.h"
 #include "Catch2Includes.h"
+#include "Containers/MpscQueue.h"
+#include "Containers/SpscQueue.h"
+#include "Misc/StringOutputDevice.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 
 #include <map>
 #include <vector>
@@ -55,7 +64,7 @@ TEST_CASE("Abort.NestedAbortOrder")
 {
 	unsigned Orderer = 0;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		// If we are retrying transactions, need to reset the test state.
 		AutoRTFM::OnAbort([&]
@@ -99,7 +108,7 @@ TEST_CASE("Abort.NestedAbortOrder")
 
 TEST_CASE("Abort.TransactionInOnCommit")
 {
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		AutoRTFM::OnCommit([&]
 		{
@@ -110,7 +119,7 @@ TEST_CASE("Abort.TransactionInOnCommit")
 				bDidSomething = true;
 			});
 
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByTransactDuringCommit == Result);
+			REQUIRE(AutoRTFM::ETransactionResult::RejectedTransactDuringCommit == Result);
 			REQUIRE(false == bDidSomething);
 		});
 	});
@@ -130,7 +139,7 @@ TEST_CASE("Abort.TransactionInOnAbort")
 				bDidSomething = true;
 			});
 
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByTransactDuringAbort == InnerResult);
+			REQUIRE(AutoRTFM::ETransactionResult::RejectedTransactDuringAbort == InnerResult);
 			REQUIRE(false == bDidSomething);
 		});
 
@@ -153,7 +162,7 @@ TEST_CASE("Abort.TransactionInOnPreAbort")
 				bDidSomething = true;
 			});
 
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByTransactDuringAbort == InnerResult);
+			REQUIRE(AutoRTFM::ETransactionResult::RejectedTransactDuringAbort == InnerResult);
 			REQUIRE(false == bDidSomething);
 		});
 
@@ -176,7 +185,7 @@ TEST_CASE("Abort.TransactionInAbortedOnComplete")
 				bDidSomething = true;
 			});
 
-			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringAbort);
+			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::RejectedTransactDuringCompletion);
 			REQUIRE(!bDidSomething);
 		});
 
@@ -184,14 +193,17 @@ TEST_CASE("Abort.TransactionInAbortedOnComplete")
 	});
 }
 
-TEST_CASE("Abort.TransactionInCommittedOnComplete")
+TEST_CASE("Abort.TransactionInOnComplete")
 {
-	bool bGotAbortedDuringCommit = false;
+	AUTORTFM_SCOPED_DISABLE_RETRY();
 
+	size_t CallCount = 0;
 	AutoRTFM::Testing::Commit([&]
 	{
 		AutoRTFM::OnComplete([&]
 		{
+			CallCount++;
+
 			bool bDidSomething = false;
 
 			AutoRTFM::ETransactionResult InnerResult = AutoRTFM::Transact([&]
@@ -199,19 +211,42 @@ TEST_CASE("Abort.TransactionInCommittedOnComplete")
 				bDidSomething = true;
 			});
 
-			// The test harness will abort this transaction and retry it when `ShouldRetryNonNestedTransactions` 
-			// is set, which unfortunately muddles the test result here since we'd normally expect "transact during
-			// commit" here, not "transact during abort."
-			REQUIRE((InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringCommit ||
-			         InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringAbort));
-
-			bGotAbortedDuringCommit |= (InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringCommit);
 			REQUIRE(!bDidSomething);
+			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::RejectedTransactDuringCompletion);
 		});
 	});
+	REQUIRE(CallCount == 1);
+}
 
-	// The test only passes if we actually got aborted during commit, so verify that this really happened.
-	REQUIRE(bGotAbortedDuringCommit);
+TEST_CASE("Abort.TransactionInOnRetry")
+{
+	AUTORTFM_SCOPED_DISABLE_RETRY();
+
+	size_t CallCount = 0;
+	AutoRTFM::Testing::Commit([&]
+	{
+		AutoRTFM::OnRetry([&]
+		{
+			CallCount++;
+
+			bool bDidSomething = false;
+
+			AutoRTFM::ETransactionResult InnerResult = AutoRTFM::Transact([&]
+			{
+				bDidSomething = true;
+			});
+
+			REQUIRE(!bDidSomething);
+			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::RejectedTransactDuringRetry);
+		});
+		
+		if (CallCount == 0)
+		{
+			AutoRTFM::CascadingRetryTransaction();
+		}
+	});
+
+	REQUIRE(CallCount == 1);
 }
 
 TEST_CASE("Abort.AbortInInnerTransaction")
@@ -304,7 +339,7 @@ TEST_CASE("Abort.Cascade")
 		FAIL("Execution should never reach this point");
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
 	REQUIRE(false == bTouched);
 }
 
@@ -329,7 +364,7 @@ TEST_CASE("Abort.CascadeWithOnCompleteCallback")
 		FAIL("Execution should never reach this point");
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
 	REQUIRE(!bTouched);
 	REQUIRE(bPostAbortCallbackWasExecuted);
 }
@@ -360,13 +395,13 @@ TEST_CASE("Abort.CascadingAbortMustRunOnAbortsBeforeOnComplete")
 		AutoRTFM::CascadingAbortTransaction();
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
 	REQUIRE(bOnAbortWasCalled);
 	REQUIRE(bOnPreAbortWasCalled);
 	REQUIRE(bPostAbortCallbackWasExecuted);
 }
 
-TEST_CASE("Abort.ForTheRuntime.CascadingAbortRollbackTransaction")
+TEST_CASE("Abort.CascadingAbortRollbackTransaction")
 {
 	bool bTouched = false;
 	bool bExecutedCodeAfterCascadingRollback = false;
@@ -375,15 +410,14 @@ TEST_CASE("Abort.ForTheRuntime.CascadingAbortRollbackTransaction")
 	{
 		bTouched = true;
 
-		AutoRTFM::Open([&]
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			AutoRTFM::ForTheRuntime::CascadingAbortRollbackTransaction();
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascadingAbort == AutoRTFM::ForTheRuntime::GetContextStatus());
+			AutoRTFM::CascadingAbortTransaction();
 			bExecutedCodeAfterCascadingRollback = true;
 		});
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
 	REQUIRE(!bTouched);
 	REQUIRE(bExecutedCodeAfterCascadingRollback);
 }
@@ -391,27 +425,37 @@ TEST_CASE("Abort.ForTheRuntime.CascadingAbortRollbackTransaction")
 TEST_CASE("Abort.CascadeThroughOpen")
 {
 	bool bTouched = false;
+	bool bOnAbortCallbackWasExecuted = false;
 
 	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 	{
 		bTouched = true;
 
-		AutoRTFM::Open([&]
+		AutoRTFM::OnAbort([&]
 		{
-			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			REQUIRE(!bTouched);  // Rollbacks must occur before the post-abort callback is invoked.
+			bOnAbortCallbackWasExecuted = true;
+		});
+		
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		{
+			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				AutoRTFM::Transact([&]
 				{
 					AutoRTFM::CascadingAbortTransaction();
 				});
+
+				FAIL("AutoRTFM::Transact() failed to throw after a cascading abort");
 			});
 
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascadingAbort == Status);
+			REQUIRE(Status == AutoRTFM::ETransactionStatus::AbortedByCascadingAbort);
 		});
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
-	REQUIRE(false == bTouched);
+	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
+	REQUIRE(bOnAbortCallbackWasExecuted);
+	REQUIRE(!bTouched);
 }
 
 TEST_CASE("Abort.CascadeWithOnCompleteThroughOpen")
@@ -423,27 +467,29 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughOpen")
 	{
 		bTouched = true;
 
-		AutoRTFM::Open([&]
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				AutoRTFM::Transact([&]
 				{
 					AutoRTFM::OnComplete([&]
 					{
-						REQUIRE(!bTouched);  // Rollbacks must occur before the post-abort callback is invoked.
+						REQUIRE(!bTouched);  // Rollbacks must occur before the complete callback is invoked.
 						bOnCompleteCallbackWasExecuted = true;
 					});
 					AutoRTFM::CascadingAbortTransaction();
 				});
+
+				FAIL("AutoRTFM::Transact() failed to throw after a cascading abort");
 			});
 
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascadingAbort == Status);
+			REQUIRE(Status == AutoRTFM::ETransactionStatus::AbortedByCascadingAbort);
 		});
-		FAIL("AutoRTFM::Open() failed to throw after an abort");
+		FAIL("AutoRTFM::Open() failed to throw after a cascading abort");
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
 	REQUIRE(!bTouched);
 	REQUIRE(bOnCompleteCallbackWasExecuted);
 }
@@ -474,7 +520,7 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughFunctionAttribute")
 
 		void CallCloseTransactCascadingAbort()
 		{
-			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				AutoRTFM::Transact([&]
 				{
@@ -486,8 +532,9 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughFunctionAttribute")
 					AutoRTFM::CascadingAbortTransaction();
 				});
 			});
+			REQUIRE(Status == AutoRTFM::ETransactionStatus::AbortedByCascadingAbort);
 		}
-		
+
 		bool bTouched = false;
 		bool bOnCompleteCallbackWasExecuted = false;
 	};
@@ -530,12 +577,12 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughFunctionAttribute")
 			FAIL("UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION function failed to throw after an abort");
 		});
 	}
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
 	REQUIRE(!State.bTouched);
 	REQUIRE(State.bOnCompleteCallbackWasExecuted);
 }
 
-TEST_CASE("Abort.ForTheRuntime.CascadeThroughManualTransaction")
+TEST_CASE("Abort.CascadeThroughManualTransaction")
 {
 	bool bOnCompleteCallbackWasExecuted = false;
 	bool bTouched = false;
@@ -544,11 +591,11 @@ TEST_CASE("Abort.ForTheRuntime.CascadeThroughManualTransaction")
 	{
 		bTouched = true;
 
-		AutoRTFM::Open([&]
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
+			AutoRTFM::StartTransaction();
 
-			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				AutoRTFM::OnComplete([&]
 				{
@@ -558,17 +605,11 @@ TEST_CASE("Abort.ForTheRuntime.CascadeThroughManualTransaction")
 				AutoRTFM::CascadingAbortTransaction();
 			});
 
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascadingAbort == Status);
-
-			// We need to clear the status ourselves.
-			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
-
-			// Before manually starting the cascade again.
-			AutoRTFM::ForTheRuntime::CascadingAbortRollbackTransaction();
+			REQUIRE(Status == AutoRTFM::ETransactionStatus::AbortedByCascadingAbort);
 		});
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
 	REQUIRE(!bTouched);
 	REQUIRE(bOnCompleteCallbackWasExecuted);
 }
@@ -579,7 +620,7 @@ TEST_CASE("Abort.PushOnAbortHandler_NoAbort")
 {
 	int Value = 55;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		Value = 66;
 		AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value](){ Value = 77; });
@@ -624,7 +665,7 @@ TEST_CASE("Abort.PushOnAbortHandler_WithPop_NoAbort")
 {
 	int Value = 55;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		Value = 66;
 		AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value]() { Value = 77; });
@@ -640,7 +681,7 @@ TEST_CASE("Abort.PushOnAbortHandler_WithPopAll_NoAbort")
 {
 	int Value = 55;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		Value = 66;
 		AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value](){ Value = 77; });
@@ -812,7 +853,7 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 				});
 
 				// Make a child transaction.
-				AutoRTFM::Commit([&]
+				AutoRTFM::Testing::Commit([&]
 				{
 					AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value]()
 					{
@@ -864,11 +905,11 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 				AutoRTFM::OnAbort([&Value] { REQUIRE(40 == Value); Value += 1; });
 
 				// Make a child transaction.
-				AutoRTFM::Commit([&]
+				AutoRTFM::Testing::Commit([&]
 				{
 					AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value]()
 					{
-						// Only if we are retrying on 
+						// Only if we are retrying on
 						REQUIRE(AutoRTFM::ForTheRuntime::ShouldRetryNestedTransactionsToo());
 					});
 				});
@@ -892,7 +933,7 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 			int Value = 99;
 
 			AutoRTFM::ETransactionResult Result = AutoRTFM::ETransactionResult::Committed;
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				AutoRTFM::OnCommit([&Value] { REQUIRE(37 == Value); Value += 1; });
 
@@ -903,7 +944,7 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 					AutoRTFM::AbortTransaction();
 				});
 
-				AutoRTFM::Open([&]
+				AutoRTFM::Open([&] AUTORTFM_DISABLE
 				{
 					REQUIRE(Value == 101);
 				});
@@ -925,7 +966,7 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
 				AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value] { Value = 42; });
-				AutoRTFM::Commit([&] { AutoRTFM::PopOnAbortHandler(&SAbortKey); });
+				AutoRTFM::Testing::Commit([&] { AutoRTFM::PopOnAbortHandler(&SAbortKey); });
 				AutoRTFM::AbortTransaction();
 			});
 
@@ -963,7 +1004,7 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
 				AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value] { Value = 42; });
-				AutoRTFM::Commit([&] { AutoRTFM::Commit([&] { AutoRTFM::PopOnAbortHandler(&SAbortKey); }); });
+				AutoRTFM::Testing::Commit([&] { AutoRTFM::Testing::Commit([&] { AutoRTFM::PopOnAbortHandler(&SAbortKey); }); });
 				AutoRTFM::AbortTransaction();
 			});
 
@@ -977,7 +1018,7 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
 				AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value] { Value = 42; });
-				AutoRTFM::Commit([&]
+				AutoRTFM::Testing::Commit([&]
 				{
 					AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value] { Value = 13; });
 					AutoRTFM::PopAllOnAbortHandlers(&SAbortKey);
@@ -1018,7 +1059,7 @@ TEST_CASE("Abort.OnAbortTiming")
 	bool bOnPreAbortRan = false;
 	bool bOnAbortRan = false;
 	int Memory = 666;
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		// If we are retrying transactions, need to reset the test state.
 		AutoRTFM::OnPreAbort([&]
@@ -1096,14 +1137,14 @@ TEST_CASE("Abort.LanguageThroughOpen")
 	{
 		bTouched = true;
 
-		AutoRTFM::Open([&]
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				FnHasNoClosed();
 			});
 
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByLanguage == Status);
+			REQUIRE(Status == AutoRTFM::ETransactionStatus::AbortedByLanguage);
 		});
 	});
 
@@ -1117,13 +1158,13 @@ TEST_CASE("Abort.StackWriteToOuterOpen")
 	bool WritesUndone = true;
 	bool Success = false;
 
-	const AutoRTFM::ETransactionResult TransactionResult = AutoRTFM::Transact([&]
+	AutoRTFM::Testing::Abort([&]
 	{
-		AutoRTFM::Open([&]
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
 			std::array<int, 64> Values{};
 
-			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				// On stack outside transaction.
 				// Should be reverted as part of the abort.
@@ -1137,7 +1178,7 @@ TEST_CASE("Abort.StackWriteToOuterOpen")
 				}
 			});
 
-			REQUIRE(AutoRTFM::EContextStatus::OnTrack == Status);
+			REQUIRE(Status == AutoRTFM::ETransactionStatus::Executing);
 		});
 
 		// If any of the variables on the stack within the Open() get written to
@@ -1178,7 +1219,6 @@ TEST_CASE("Abort.StackWriteToOuterOpen")
 	});
 
 	REQUIRE(Success);
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == TransactionResult);
 }
 
 TEST_CASE("Abort.PushOnAbortOrdering")
@@ -1223,7 +1263,7 @@ TEST_CASE("Abort.PushOnAbortOrdering")
 			AutoRTFM::OnAbort([&] { REQUIRE(14 == Orderer++); });
 
 			// This commits which will add the on abort handlers to the parent scope.
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				AutoRTFM::OnAbort([&] { REQUIRE(13 == Orderer++); });
 				AutoRTFM::PushOnAbortHandler(&Orderer, [&] { REQUIRE(12 == Orderer++); });
@@ -1251,9 +1291,10 @@ TEST_CASE("Abort.PushOnAbortOrdering")
 	}
 }
 
+#if AUTORTFM_SANITIZER
 TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 {
-	AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+	AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
 	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
 
 	int Memory = 0;
@@ -1273,7 +1314,7 @@ TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 			});
 		});
 
-		REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInAbortHandlerWarning));
+		REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 	}
 
 	SECTION("OnPreAbort")
@@ -1291,12 +1332,12 @@ TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 			});
 		});
 
-		REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInAbortHandlerWarning));
+		REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 	}
 
 	SECTION("Destructor")
 	{
-		struct IncrementOnDtor
+		struct AUTORTFM_ENABLE IncrementOnDtor
 		{
 			~IncrementOnDtor() { (*Ptr)++; }
 			int* const Ptr;
@@ -1316,7 +1357,7 @@ TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 				});
 			});
 
-			REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInAbortHandlerDtorWarning));
+			REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 		}
 
 		SECTION("OnPreAbort")
@@ -1333,7 +1374,7 @@ TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 				});
 			});
 
-			REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInAbortHandlerDtorWarning));
+			REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 		}
 
 		SECTION("OnCommit")
@@ -1350,7 +1391,302 @@ TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 				});
 			});
 
-			REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInCommitHandlerDtorWarning));
+			REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 		}
 	}
+}
+#endif // AUTORTFM_SANITIZER
+
+namespace
+{
+
+class FScopedErrorHintTest
+{
+	private:
+		AutoRTFMTestUtils::FScopedInternalAbortAction Scoped1{AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort};
+		AutoRTFMTestUtils::FScopedEnsureOnInternalAbort Scoped2{false};
+};
+
+}
+
+TEST_CASE("Abort.Language.ErrorHints.CriticalSection")
+{
+	FScopedErrorHintTest ScopedTest;
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+	AutoRTFM::ETransactionResult Result;
+
+	SECTION("InitializeCriticalSection")
+	{
+		Result = AutoRTFM::Transact([&]
+		{
+			FCriticalSection CS;
+		});
+	};
+
+	SECTION("EnterCriticalSection")
+	{
+		FCriticalSection CS;
+
+		Result = AutoRTFM::Transact([&]
+		{
+			CS.Lock();
+		});
+	};
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+
+	// Did we print our detailed error message?
+	REQUIRE(WarningContext.HasWarningSubstring("A critical section was accessed while inside an AutoRTFM transaction."));
+	REQUIRE(WarningContext.HasWarningSubstring("AutoRTFM/Documentation/README.md"));
+	REQUIRE(WarningContext.HasWarningSubstring("Use the call stack below to find the FCriticalSection"));
+}
+
+TEST_CASE("Abort.Language.ErrorHints.RWLock")
+{
+	FScopedErrorHintTest ScopedTest;
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
+	FRWLock RW;
+	AutoRTFM::ETransactionResult Result;
+
+	SECTION("WriteLock")
+	{
+		Result = AutoRTFM::Transact([&]
+		{
+			RW.WriteLock();
+		});
+	}
+
+	SECTION("TryReadLock")
+	{
+		Result = AutoRTFM::Transact([&]
+		{
+			REQUIRE(RW.TryReadLock());
+		});
+	}
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+
+	// Did we print our message?
+	REQUIRE(WarningContext.HasWarningSubstring("A read-write lock was accessed while inside an AutoRTFM transaction."));
+}
+
+TEST_CASE("Abort.Language.ErrorHints.Mutex")
+{
+	FScopedErrorHintTest ScopedTest;
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
+	UE::FMutex Mutex;
+	AutoRTFM::ETransactionResult Result;
+
+	SECTION("Lock")
+	{
+		Result = AutoRTFM::Transact([&]
+		{
+			Mutex.Lock();
+		});
+	}
+
+	SECTION("IsLocked?")
+	{
+		Result = AutoRTFM::Transact([&]
+		{
+			REQUIRE(!Mutex.IsLocked());
+		});
+	}
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+
+	// Did we print our message?
+	REQUIRE(WarningContext.HasWarningSubstring("A mutex was accessed while inside an AutoRTFM transaction."));
+}
+
+TEST_CASE("Abort.Language.ErrorHints.SharedMutex")
+{
+	FScopedErrorHintTest ScopedTest;
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
+	UE::FSharedMutex Mutex;
+	AutoRTFM::ETransactionResult Result;
+
+	SECTION("LockShared")
+	{
+		Result = AutoRTFM::Transact([&]
+		{
+			Mutex.LockShared();
+		});
+	}
+
+	SECTION("IsLocked?")
+	{
+		Result = AutoRTFM::Transact([&]
+		{
+			REQUIRE(!Mutex.IsLockShared());
+		});
+	}
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+
+	// Did we print our message?
+	REQUIRE(WarningContext.HasWarningSubstring("A shared mutex was accessed while inside an AutoRTFM transaction."));
+}
+
+TEST_CASE("Abort.Language.ErrorHints.RecursiveMutex")
+{
+	FScopedErrorHintTest ScopedTest;
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
+	UE::FRecursiveMutex Mutex;
+	AutoRTFM::ETransactionResult Result;
+
+	SECTION("Lock")
+	{
+		Result = AutoRTFM::Transact([&]
+		{
+			Mutex.Lock();
+		});
+	}
+
+	SECTION("IsLocked?")
+	{
+		Result = AutoRTFM::Transact([&]
+		{
+			REQUIRE(!Mutex.IsLocked());
+		});
+	}
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+
+	// Did we print our message?
+	REQUIRE(WarningContext.HasWarningSubstring("A recursive mutex was accessed while inside an AutoRTFM transaction."));
+}
+
+#if 0
+// Testing an open free is flaky, since it leads to a double free--one inside the open block, and one during the
+// transactional abort caused by an AutoRTFM hazard. This can cause the unit test harness to fail on a subsequent test,
+// or during shutdown. In normal operation, this doesn't matter, because AutoRTFM hazards are designed to abort.
+TEST_CASE("Abort.Language.ErrorHints.MallocOpenFree")
+{
+	FScopedErrorHintTest ScopedTest;
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
+	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	{
+		void* Data = FMemory::Malloc(100);
+
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		{
+			FMemory::Free(Data);
+		});
+	});
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+
+	// Did we print our message?
+	REQUIRE(WarningContext.HasWarningSubstring("Memory has been freed from the open while inside an AutoRTFM transaction."));
+}
+#endif
+
+TEMPLATE_TEST_CASE("Abort.Language.SpscMpscQueue.SafeCtorDtor", "", TSpscQueue<int>, TMpscQueue<int>)
+{
+	SECTION("Ctor")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			TestType Queue;
+		});
+	}
+
+	SECTION("Dtor, Commit")
+	{
+		TUniquePtr<TestType> Queue = MakeUnique<TestType>();
+		Queue->Enqueue(123);
+		Queue->Enqueue(456);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Queue = nullptr;
+		});
+	}
+
+	SECTION("Dtor, Abort")
+	{
+		TUniquePtr<TestType> Queue = MakeUnique<TestType>();
+		Queue->Enqueue(123);
+		Queue->Enqueue(456);
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			Queue = nullptr;
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(!Queue->IsEmpty());
+	}
+}
+
+TEMPLATE_TEST_CASE("Abort.Language.ErrorHints.SpscMpscQueue", "", TSpscQueue<int>, TMpscQueue<int>)
+{
+	FScopedErrorHintTest ScopedTest;
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
+	TestType Queue;
+	AutoRTFM::ETransactionResult Result;
+
+	SECTION("Enqueue")
+	{
+		Result = AutoRTFM::Transact([&]
+		{
+			Queue.Enqueue(42);
+		});
+	}
+
+	SECTION("Dequeue -> int")
+	{
+		Queue.Enqueue(42);
+
+		Result = AutoRTFM::Transact([&]
+		{
+			REQUIRE(Queue.Dequeue() == 42);
+		});
+	}
+
+	SECTION("Dequeue(int&)")
+	{
+		Queue.Enqueue(42);
+
+		Result = AutoRTFM::Transact([&]
+		{
+			int FortyTwo;
+			Queue.Dequeue(FortyTwo);
+		});
+	}
+
+	SECTION("Peek")
+	{
+		Queue.Enqueue(42);
+
+		Result = AutoRTFM::Transact([&]
+		{
+			REQUIRE(*Queue.Peek() == 42);
+		});
+	}
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+
+	// Did we print our message?
+	const char* ExpectedMessage = "???";
+	if constexpr (std::is_same_v<TestType, TSpscQueue<int>>)
+	{
+		ExpectedMessage = "An SPSC queue was accessed while inside an AutoRTFM transaction.";
+	}
+	else if constexpr (std::is_same_v<TestType, TMpscQueue<int>>)
+	{
+		ExpectedMessage = "An MPSC queue was accessed while inside an AutoRTFM transaction.";
+	}
+	else
+	{
+		static_assert(!"unexpected TestType");
+	}
+	REQUIRE(WarningContext.HasWarningSubstring(ExpectedMessage));
 }

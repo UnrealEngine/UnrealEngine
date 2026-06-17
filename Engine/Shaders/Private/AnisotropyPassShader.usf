@@ -145,7 +145,7 @@ void MainPixelShader(
 		0.0f // Curvature
 		);
 
-	float Anisotropy = Export.Anisotropy;
+	float Anisotropy = clamp(Export.Anisotropy, -1.0f, 1.0f);
 
 	// Similar to CalculateAnisotropyTangent. SUBSTRATE_TODO: merge the code and account for bottom normal.
 	// Exported tangent and normal are already normalized (from storage in SharedLocalNormal).
@@ -165,6 +165,13 @@ void MainPixelShader(
 	float3 WorldTangent = MaterialParameters.WorldTangent;
 
 #endif // SUBSTRATE_ENABLED
+
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==0
+	if(!LegacyShadingModelSupportsAnisotropy(GetMaterialShadingModel(PixelMaterialInputs)))
+	{
+		Anisotropy = 0.0f;
+	}
+#endif
 
 	GBufferF = EncodeWorldTangentAndAnisotropy(WorldTangent, Anisotropy);
 }

@@ -27,7 +27,7 @@ public:
 	static bool ShouldCreateExtension(FScene& Scene) { return true; }
 
 	explicit ISceneExtension(FScene& InScene) : Scene(InScene) {}
-	virtual ~ISceneExtension() {}
+	virtual ~ISceneExtension() = default;
 
 	/**
 	 * InitExtension is called after _all_ scene extensions have been created, and an extension can therefore query for other extensions here.
@@ -44,7 +44,7 @@ protected:
 class ISceneExtensionUpdater
 {
 public:
-	virtual ~ISceneExtensionUpdater() {}
+	virtual ~ISceneExtensionUpdater() = default;
 
 	virtual void Begin(FScene& InScene) {}
 	virtual void End() {}
@@ -58,10 +58,10 @@ public:
 	// Some care and caution is needed when using the SceneUniforms passed in here.
 	// These passes run outside of the context of the renderer so certain changes may not persist.
 	// Additionally - particularly in the pre-scene update - only certain fields of the SceneUniforms will be populated (GPUScene notably).
-	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms) {}
+	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) {}
 
 	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) {}
-	virtual void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms) {}
+	virtual void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder) {}
 };
 
 /** Abstract interface for an extension to the scene renderer */
@@ -69,10 +69,18 @@ class ISceneExtensionRenderer
 {
 public:
 	explicit ISceneExtensionRenderer(FSceneRendererBase& InSceneRenderer) : SceneRendererInternal(InSceneRenderer) { }
-	virtual ~ISceneExtensionRenderer() {}
+	virtual ~ISceneExtensionRenderer() = default;
 
 	virtual void Begin(FSceneRendererBase* InRenderer) { }
 	virtual void End() {}
+
+	/**
+	 * Called before LaunchVisibilityTasks to allow scene extensions to prepare data for use during these steps.
+	 * Note that because of the visibility tasks being launched as early as possible, this can happen before the end of FScene::Update, 
+	 * Notably, it happens (when done early) _after_ SceneExtensionsUpdaters.PostSceneUpdate and _before_ GPU-Scene update, in the callback Parameters.Callbacks.PostStaticMeshUpdate. 
+	 * Thus, you can always rely on the updaters to have processed scene updates, but nothing after that sequencing point.
+	 */
+	virtual void PreVisibilityTasks(FRDGBuilder& GraphBuilder) {}
 
 	/**
 	 * Called before BeginInitViews to allow creating tasks work that have dependencies in InitViews.
@@ -111,7 +119,7 @@ class ISceneExtensionFactory
 	friend class FSceneExtensionRegistry;
 
 public:
-	virtual ~ISceneExtensionFactory() {}
+	virtual ~ISceneExtensionFactory() = default;
 	virtual ISceneExtension* CreateInstance(FScene& Scene) = 0;
 
 	const int32 GetExtensionID() const { return ExtensionID; }
@@ -243,9 +251,9 @@ public:
 		for (auto Updater : Updaters) { Updater->PostLightsUpdate(GraphBuilder, LightSceneChangeSet); }
 	}
 
-	void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms)
+	void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
 	{
-		for (auto Updater : Updaters) { Updater->PreSceneUpdate(GraphBuilder, ChangeSet, SceneUniforms); }
+		for (auto Updater : Updaters) { Updater->PreSceneUpdate(GraphBuilder, ChangeSet); }
 	}
 
 	void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
@@ -253,9 +261,9 @@ public:
 		for (auto Updater : Updaters) { Updater->PostSceneUpdate(GraphBuilder, ChangeSet); }
 	}
 
-	void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms)
+	void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder)
 	{
-		for (auto Updater : Updaters) { Updater->PostGPUSceneUpdate(GraphBuilder, SceneUniforms); }
+		for (auto Updater : Updaters) { Updater->PostGPUSceneUpdate(GraphBuilder); }
 	}
 
 private:
@@ -294,6 +302,16 @@ public:
 	template<typename TRenderer>
 	const TRenderer& GetRenderer() const { return const_cast<FSceneExtensionsRenderers*>(this)->GetRenderer<TRenderer>(); }
 	
+	/**
+	 * Called before LaunchVisibilityTasks to allow scene extensions to prepare data for use during these steps.
+	 * For details see ISceneExtensionRenderer::PreVisibilityTasks
+	 */
+	void PreVisibilityTasks(FRDGBuilder& GraphBuilder)
+	{
+		ValidateAdvanceCallbackStage(ECallbackStage::PreVisibilityTasks);
+		for (auto Renderer : Renderers) { Renderer->PreVisibilityTasks(GraphBuilder); }
+	}	
+
 	/**
 	 * Called before BeginInitViews to allow creating tasks work that have dependencies in InitViews.
 	 */
@@ -338,6 +356,7 @@ private:
 	enum class ECallbackStage : int32
 	{
 		Begin,
+		PreVisibilityTasks,
 		PreInitViews,
 		UpdateViewData,
 		UpdateSceneUniformBuffer,
@@ -368,7 +387,7 @@ public:
 		FSceneExtensionRegistry::Get().Register(*this);
 	}
 
-	virtual ~TSceneExtensionRegistration() {}
+	virtual ~TSceneExtensionRegistration() = default;
 
 	virtual ISceneExtension* CreateInstance(FScene& Scene) override
 	{
@@ -383,7 +402,7 @@ public:
 /** Use these macros in the class definitions of your extension. */
 #define DECLARE_SCENE_EXTENSION(ModuleExport, ClassName) \
 	public: \
-		ModuleExport static int32 GetExtensionID() { return ExtensionRegistration.GetExtensionID();  } \
+		ModuleExport static int32 GetExtensionID(); \
 	private: \
 		ModuleExport static TSceneExtensionRegistration<ClassName> ExtensionRegistration
 
@@ -397,4 +416,5 @@ public:
 
 /** Use this macro in the implementation source file of your extension. */
 #define IMPLEMENT_SCENE_EXTENSION(ClassName) \
+	int32 ClassName::GetExtensionID() { return ExtensionRegistration.GetExtensionID();  } \
 	TSceneExtensionRegistration<ClassName> ClassName::ExtensionRegistration

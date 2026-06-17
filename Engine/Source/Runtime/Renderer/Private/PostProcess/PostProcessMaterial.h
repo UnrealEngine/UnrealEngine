@@ -5,11 +5,11 @@
 #include "ScreenPass.h"
 #include "OverridePassSequence.h"
 #include "Substrate/Substrate.h"
-
 #include "NeuralPostProcess.h"
-#include "PostProcess/PostProcessMaterialInputs.h"
 
 class UMaterialInterface;
+struct FPostProcessMaterialInputs;
+class FViewInfo;
 
 using FPostProcessMaterialChain = TArray<const UMaterialInterface*, TInlineAllocator<10>>;
 

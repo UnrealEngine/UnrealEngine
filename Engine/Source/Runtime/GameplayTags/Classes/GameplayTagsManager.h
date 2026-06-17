@@ -3,7 +3,9 @@
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
+#include "Containers/LruCache.h"
 #include "CoreMinimal.h"
+#include "Misc/EnumRange.h"
 #include "Stats/Stats.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
@@ -19,13 +21,16 @@
 
 #include "GameplayTagsManager.generated.h"
 
+class FCbFieldViewIterator;
+class FNativeGameplayTag;
 class UGameplayTagsList;
 struct FStreamableHandle;
-class FNativeGameplayTag;
 
 #if WITH_EDITOR
+namespace GameplayTagUtil { struct FGameplayTagCookDependency; }
 namespace UE::Cook { class FCookDependency; }
 namespace UE::Cook { class ICookInfo; }
+namespace UE::Cook { struct FCookDependencyContext; }
 #endif
 
 /** Simple struct for a table row in the gameplay tag table and element in the ini list */
@@ -85,6 +90,8 @@ enum class EGameplayTagSourceType : uint8
 	DataTable,			// From a DataTable
 	Invalid,			// Not a real source
 };
+
+ENUM_RANGE_BY_COUNT(EGameplayTagSourceType, EGameplayTagSourceType::Invalid);
 
 UENUM()
 enum class EGameplayTagSelectionType : uint8
@@ -386,7 +393,7 @@ class UGameplayTagsManager : public UObject
 
 	/**
 	 * Registers the given name as a gameplay tag, and tracks that it is being directly referenced from code
-	 * This can only be called during engine initialization, the table needs to be locked down before replication
+	 * This can be called after initial engine startup but can invalidate FastReplication
 	 *
 	 * @param TagName The Name of the tag to add
 	 * @param TagDevComment The developer comment clarifying the usage of the tag
@@ -405,14 +412,27 @@ public:
 	GAMEPLAYTAGS_API void DoneAddingNativeTags();
 
 	/** This is a delegate that is called during initialization/initial loading and signals the last chance to add tags before we are considered to be fully loaded (all tags registered). */
+	UE_DEPRECATED(5.8, "Replace with CallOrRegister_OnAddNativeTagsDelegate or call AddNativeGameplayTag directly, tags can be safely added after startup with default settings")
 	static GAMEPLAYTAGS_API FSimpleMulticastDelegate& OnLastChanceToAddNativeTags();
+
+	/**
+	 * Register a callback for initialization to add additional native tags right before fully initializing gameplay tags.
+	 * Or, if the startup native tags have already been added, execute Delegate before the end of the current module load.
+	 */
+	static GAMEPLAYTAGS_API FDelegateHandle CallOrRegister_OnAddNativeTagsDelegate(const FSimpleMulticastDelegate::FDelegate& Delegate);
 
 	/**
 	 * Register a callback for when native tags are done being added (this is also a safe point to consider that the gameplay tags have fully been initialized).
 	 * Or, if the native tags have already been added (and thus we have registered all valid tags), then execute this Delegate immediately.
 	 * This is useful if your code is potentially executed during load time, and therefore any tags in your block of code could be not-yet-loaded, but possibly valid after being loaded.
 	 */
-	GAMEPLAYTAGS_API FDelegateHandle CallOrRegister_OnDoneAddingNativeTagsDelegate(const FSimpleMulticastDelegate::FDelegate& Delegate) const;
+	static GAMEPLAYTAGS_API FDelegateHandle CallOrRegister_OnDoneAddingNativeTagsDelegate(const FSimpleMulticastDelegate::FDelegate& Delegate);
+
+	/** 
+	 * Unregisters a previously registered callback from either OnAddNativeTagsDelegate or OnDoneAddingNativeTagsDelegate.
+	 * If the delegate has already activated or the handle is empty this will do nothing.
+	 */ 
+	static GAMEPLAYTAGS_API void UnregisterNativeTagDelegate(FDelegateHandle DelegateHandle);
 
 	/**
 	 * Gets a Tag Container containing the supplied tag and all of its parents as explicit tags.
@@ -604,6 +624,12 @@ public:
 	/** Stops suppressing GameplayTag tree rebuilds and (optionally) rebuilds the tree */
 	GAMEPLAYTAGS_API void ClearShouldDeferGameplayTagTreeRebuilds(bool bRebuildTree);
 
+	/** Temporarily disables IGameplayTagsModule::OnGameplayTagTreeChanged callback for changes to the gameplay tag tree. This does not stop it from actually rebuilding the tree */
+	GAMEPLAYTAGS_API void PushDeferOnGameplayTagTreeChangedBroadcast();
+
+	/** Re-enables OnGameplayTagTreeChanged callbacks, there must be one call to this function for every Push. This will execute callbacks immediately if they were deferred */
+	GAMEPLAYTAGS_API void PopDeferOnGameplayTagTreeChangedBroadcast();
+
 	/** Returns the hash of NetworkGameplayTagNodeIndex */
 	uint32 GetNetworkGameplayTagNodeIndexHash() const { VerifyNetworkIndex(); return NetworkGameplayTagNodeIndexHash; }
 
@@ -651,9 +677,6 @@ public:
 
 	/** Numbers of bits to use for replicating container size. This can be set via config. */
 	int32 NumBitsForContainerSize;
-
-	GAMEPLAYTAGS_API void PushDeferOnGameplayTagTreeChangedBroadcast();
-	GAMEPLAYTAGS_API void PopDeferOnGameplayTagTreeChangedBroadcast();
 
 private:
 	/** Cached number of bits we need to replicate tags. That is, Log2(Number of Tags). Will always be <= 16. */
@@ -708,7 +731,10 @@ public:
 	/** Returns information about tag. If not found return false */
     GAMEPLAYTAGS_API bool GetTagEditorData(FName TagName, FString& OutComment, TArray<FName>& OutTagSources, bool& bOutIsTagExplicit, bool &bOutIsRestrictedTag, bool &bOutAllowNonRestrictedChildren) const;
 
-	/** This is called after EditorRefreshGameplayTagTree. Useful if you need to do anything editor related when tags are added or removed */
+	/** 
+	 * This is called after EditorRefreshGameplayTagTree. Useful if you need to do anything editor related when the gameplay tag tree is destroyed and recreated.
+	 * IGameplayTagsModule::OnGameplayTagTreeChanged is called first and will happen when any tags are added or removed, not just when the settings are fully refreshed.
+	 */
 	static GAMEPLAYTAGS_API FSimpleMulticastDelegate OnEditorRefreshGameplayTagTree;
 
 	/** Refresh the gameplaytag tree due to an editor change */
@@ -773,12 +799,14 @@ public:
 	GAMEPLAYTAGS_API bool ShowGameplayTagAsHyperLinkEditor(FString TagName);
 
 	/**
-	 * Used for incremental cooking. Create an FCookDependency that reports tags that have been read from ini.
+	 * Used for incremental cooking. Create an FCookDependency for a gameplay tag.
 	 * Packages that pass this dependency to AddCookLoadDependency or AddCookSaveDependency in their OnCookEvent or
 	 * (if Ar.IsCooking()) Serialize function will be invalidated and recooked by the incremental cook whenever those
 	 * tags change.
 	 */
-	GAMEPLAYTAGS_API UE::Cook::FCookDependency CreateCookDependency();
+	GAMEPLAYTAGS_API UE::Cook::FCookDependency CreateCookDependency(const FGameplayTag& Tag) const;
+
+	GAMEPLAYTAGS_API void AppendDependencyHash(const FName& TagName, FBlake3& OutHasher) const;
 
 	/** Implementation of console command GameplayTags.DumpSources */
 	void DumpSources(FOutputDevice& Out) const;
@@ -902,7 +930,7 @@ private:
 	{
 		if (!bUseFastReplication)
 		{
-			UE_LOG(LogGameplayTags, Warning, TEXT("%hs called when not using FastReplication (not rebuilding the fast replication cache)"), __func__);
+			UE_LOGF(LogGameplayTags, Warning, "%s called when not using FastReplication (not rebuilding the fast replication cache)", __func__);
 		}
 		else if (bNetworkIndexInvalidated)
 		{
@@ -918,9 +946,21 @@ private:
 	/** Call after modifying the tag tree nodes, this will either call the full editor refresh or a limited game refresh */
 	GAMEPLAYTAGS_API void HandleGameplayTagTreeChanged(bool bRecreateTree);
 
+	/** Handles pending tag changes */
+	void HandleModuleObjectsLoaded(FName InModuleName, bool bCanProcessNewlyLoadedObjects);
+	
+	/** Temporarily disables any game or editor rebuilds of the gameplay tag tree, this should only be used when making multiple tag changes at once */
+	void PushDeferGameplayTagTreeRebuilds();
+
+	/** Re-enables game and editor rebuilds of the gameplay tag tree, there must be one call to this function for every Push. This will rebuild the tree immediately if it was deferred */
+	void PopDeferGameplayTagTreeRebuilds();
+
 #if WITH_EDITOR
-	void UpdateIncrementalCookHash(UE::Cook::ICookInfo& CookInfo);
-#endif
+
+	GameplayTagUtil::FGameplayTagCookDependency CreateGameplayTagCookDependency(const FGameplayTag& Tag) const;
+	
+	void ValidateGameplayTagCookDependencies(const FCbFieldViewIterator& Args, UE::Cook::FCookDependencyContext& Context) const;
+#endif //#if WITH_EDITOR
 
 	// Tag Sources
 	///////////////////////////////////////////////////////
@@ -966,11 +1006,19 @@ private:
 	/** Used to suppress calls to HandleGameplayTagTreeChanged that would result in a complete rebuild of the GameplayTag tree*/
 	TOptional<bool> ShouldDeferGameplayTagTreeRebuilds;
 
+	/** Used for HandleModuleObjectsLoaded */
+	FDelegateHandle HandleModuleObjectsLoadedHandle;
+
 	/** True if native tags have all been added and flushed */
 	bool bDoneAddingNativeTags;
 
-	int32 bDeferBroadcastOnGameplayTagTreeChanged = 0;
-	bool bShouldBroadcastDeferredOnGameplayTagTreeChanged = false;
+	/** Used to suppress calls to BroadcastOnGameplayTagTreeChanged*/
+	int32 DeferBroadcastOnGameplayTagTreeChanged = 0;
+	bool bBroadcastOnGameplayTagTreeChangedWasDeferred = false;
+
+	/** Used to suppress calls to HandleGameplayTagTreeChanged that would result in a complete rebuild of the GameplayTag tree */
+	int32 DeferGameplayTagTreeRebuilds = 0;
+	bool bGameplayTagTreeRebuildWasDeferred = false;
 
 	/** If true, an action that would require a tree rebuild was performed during initialization **/
 	bool bNeedsTreeRebuildOnDoneAddingGameplayTags = false;
@@ -985,9 +1033,6 @@ private:
 #if WITH_EDITOR
 	// Transient editor-only tags to support quick-iteration PIE workflows
 	TSet<FName> TransientEditorTags;
-
-	TSet<FGuid> EditorRefreshGameplayTagTreeSuspendTokens;
-	bool bEditorRefreshGameplayTagTreeRequestedDuringSuspend = false;
 
 	FBlake3Hash IncrementalCookHash;
 #endif //if WITH_EDITOR
@@ -1007,4 +1052,6 @@ private:
 	GAMEPLAYTAGS_API const static FName NAME_GameplayTagFilter;
 
 	friend class UGameplayTagsManagerIncrementalCookFunctions;
+
+	mutable TLruCache<FGameplayTag, FGameplayTagContainer> ChildNodesCache;
 };

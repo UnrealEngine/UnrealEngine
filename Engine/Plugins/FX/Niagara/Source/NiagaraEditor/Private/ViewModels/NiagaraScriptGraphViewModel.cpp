@@ -313,7 +313,7 @@ void FNiagaraScriptGraphViewModel::CopySelectedNodes()
 		}
 		else
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Variable %s was encountered as parameter during a copy nodes operation, but the corresponding script variable could not be found."), *(Var.GetName().ToString()));
+			UE_LOGF(LogNiagaraEditor, Log, "Variable %ls was encountered as parameter during a copy nodes operation, but the corresponding script variable could not be found.", *(Var.GetName().ToString()));
 		}
 	}
 	

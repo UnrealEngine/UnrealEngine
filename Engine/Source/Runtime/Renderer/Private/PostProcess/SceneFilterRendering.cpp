@@ -13,8 +13,8 @@
 #include "PixelShaderUtils.h"
 #include "CommonRenderResources.h"
 #include "PostProcess/DrawRectangle.h"
-#include "ScenePrivate.h"
 #include "RHIResourceUtils.h"
+#include "SceneRendering.h"
 
 void FTesselatedScreenRectangleIndexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {

@@ -12,6 +12,6 @@ class IOpenCVHelperModule : public IModuleInterface
 {
 public:
 	/** Virtual destructor. */
-	virtual ~IOpenCVHelperModule() {}
+	virtual ~IOpenCVHelperModule() = default;
 };
 

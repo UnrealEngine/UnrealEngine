@@ -32,16 +32,6 @@ namespace Anim
 {
 
 #if WITH_EDITOR
-void BuildPoseFromModel(const IAnimationDataModel* Model, FCompactPose& OutPose, const double Time, const EAnimInterpolationType& InterpolationType, const FName& RetargetSource, const TArray<FTransform>& RetargetTransforms)
-{
-	FBlendedCurve TempCurve;
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	TempCurve.InitFrom(OutPose.GetBoneContainer());
-
-	FAnimationPoseData PoseData(OutPose, TempCurve, TempAttributes);
-	BuildPoseFromModel(Model, PoseData, Time, InterpolationType, RetargetSource, RetargetTransforms);
-}
-				
 void BuildPoseFromModel(const IAnimationDataModel* Model, FAnimationPoseData& OutPoseData, const double Time, const EAnimInterpolationType& InterpolationType, const FName& RetargetSource, const TArray<FTransform>& RetargetTransforms)
 {
 	FCompactPose& OutPose = OutPoseData.GetPose();
@@ -90,34 +80,6 @@ void EvaluateTransformCurvesFromModel(const IAnimationDataModel* Model, TMap<FNa
 			// note we're not checking Curve.GetCurveTypeFlags() yet
 			FTransform& Value = OutCurves.FindOrAdd(Curve.GetName());
 			Value = Curve.Evaluate(Time, BlendWeight);
-		}
-	}
-}
-
-void GetBoneTransformFromModel(const IAnimationDataModel* Model, FTransform& OutTransform, int32 TrackIndex, double Time, const EAnimInterpolationType& Interpolation)
-{
-	TArray<FName> TrackNames;
-	Model->GetBoneTrackNames(TrackNames);
-	OutTransform = Model->EvaluateBoneTrackTransform(TrackNames[TrackIndex], Model->GetFrameRate().AsFrameTime(Time), Interpolation);
-}
-
-void GetBoneTransformFromModel(const IAnimationDataModel* Model, FTransform& OutTransform, int32 TrackIndex, int32 KeyIndex)
-{
-	TArray<FName> TrackNames;
-	Model->GetBoneTrackNames(TrackNames);
-	OutTransform = Model->GetBoneTrackTransform(TrackNames[TrackIndex], KeyIndex);
-
-	for (const FTransformCurve& AdditiveTransformCurve : Model->GetTransformCurves())
-	{
-		if (AdditiveTransformCurve.GetName() == TrackNames[TrackIndex])
-		{
-			const float TimeInterval = Model->GetFrameRate().AsSeconds(KeyIndex);
-			const FTransform AdditiveTransform = AdditiveTransformCurve.Evaluate(TimeInterval, 1.f);
-			const FTransform LocalTransform = OutTransform;
-			OutTransform.SetRotation(LocalTransform.GetRotation() * AdditiveTransform.GetRotation());
-			OutTransform.SetTranslation(LocalTransform.TransformPosition(AdditiveTransform.GetTranslation()));
-			OutTransform.SetScale3D(LocalTransform.GetScale3D() * AdditiveTransform.GetScale3D());			
-			break;
 		}
 	}
 }
@@ -173,7 +135,7 @@ void CopyCurveDataToModel(const FRawCurveTracks& CurveData, const USkeleton* Ske
 	// Bail out (with rather wacky data) if data is empty for some reason.
 	if (RawTrack.PosKeys.Num() == 0 || RawTrack.RotKeys.Num() == 0)
 	{
-		UE_LOG(LogAnimation, Log, TEXT("GetBoneTransform : No anim data in track!"));
+		UE_LOGF(LogAnimation, Log, "GetBoneTransform : No anim data in track!");
 		OutTransform.SetIdentity();
 		return;
 	}
@@ -375,25 +337,6 @@ Retargeting::FRetargetingScope::~FRetargetingScope()
 	}
 }
 
-void Retargeting::RetargetPose(FCompactPose& InOutPose, const FName& RetargetSource, const TArray<FTransform>& RetargetTransforms)
-{
-	const FBoneContainer& RequiredBones = InOutPose.GetBoneContainer();
-	const bool bDisableRetargeting = RequiredBones.GetDisableRetargeting();
-
-	if (!bDisableRetargeting && RetargetTransforms.Num())
-	{
-		const TArray<UE::Anim::Retargeting::FRetargetTracking>& RetargetTracking = UE::Anim::FBuildRawPoseScratchArea::Get().RetargetTracking;
-
-		USkeleton* Skeleton = RequiredBones.GetSkeletonAsset();
-
-		for (const UE::Anim::Retargeting::FRetargetTracking& RT : RetargetTracking)
-		{
-			FAnimationRuntime::RetargetBoneTransform(Skeleton, RetargetSource, RetargetTransforms, InOutPose[RT.PoseBoneIndex], RT.SkeletonBoneIndex, RT.PoseBoneIndex, RequiredBones, false);
-		}
-	}
-}
-
-
 #if WITH_EDITOR
 bool CopyNotifies(const UAnimSequenceBase* SourceAnimSeq, UAnimSequenceBase* DestAnimSeq, bool bShowDialogs, bool bDeleteNotifies)
 {
@@ -414,7 +357,7 @@ bool CopyNotifies(const UAnimSequenceBase* SourceAnimSeq, UAnimSequenceBase* Des
 			const FAnimNotifyEvent& SrcNotifyEvent = SourceAnimSeq->Notifies[NotifyIndex];
 			if (SrcNotifyEvent.GetTriggerTime() > DestAnimSeq->GetPlayLength())
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Animation Notify trigger time %f falls outside of the destination animation sequence its length %f, notify will not be copied."), SrcNotifyEvent.GetTriggerTime(), DestAnimSeq->GetPlayLength());
+				UE_LOGF(LogAnimation, Warning, "Animation Notify trigger time %f falls outside of the destination animation sequence its length %f, notify will not be copied.", SrcNotifyEvent.GetTriggerTime(), DestAnimSeq->GetPlayLength());
 				
 				const bool bProceed = !bShowDialogs || EAppReturnType::Yes == FMessageDialog::Open(EAppMsgType::YesNo, NSLOCTEXT("UnrealEd", "SomeNotifiesWillNotBeCopiedQ", "Some notifies will not be copied because the destination sequence is not long enough.  Proceed?"));
 				if (!bProceed)
@@ -516,23 +459,6 @@ bool CopyNotifies(const UAnimSequenceBase* SourceAnimSeq, UAnimSequenceBase* Des
 
 #endif // WITH_EDITOR
 
-bool Compression::CompressAnimationDataTracks(TArray<FRawAnimSequenceTrack>& RawAnimationData, int32 NumberOfKeys, FName ErrorName, float MaxPosDiff /*= 0.0001f*/, float MaxAngleDiff /*= 0.0003f*/, float MaxScaleDiff)
-{
-	bool bRemovedKeys = false;
-
-#if WITH_EDITORONLY_DATA
-	if (ensureMsgf(RawAnimationData.Num() > 0, TEXT("%s is trying to compress while raw animation is missing"), * ErrorName.ToString()))
-	{
-		// This removes trivial keys, and this has to happen before the removing tracks
-		for (int32 TrackIndex = 0; TrackIndex < RawAnimationData.Num(); TrackIndex++)
-		{
-			bRemovedKeys |= CompressRawAnimSequenceTrack(RawAnimationData[TrackIndex], NumberOfKeys, ErrorName, MaxPosDiff, MaxAngleDiff, MaxScaleDiff);
-		}
-	}
-#endif
-	return bRemovedKeys;
-}
-
 bool Compression::CompressAnimationDataTracks(const USkeleton* Skeleton, const TArray<FTrackToSkeletonMap>& TrackToSkeleton, TArray<FRawAnimSequenceTrack>& RawAnimationData, int32 NumberOfKeys, FName ErrorName, float MaxPosDiff, float MaxAngleDiff, float MaxScaleDiff)
 {
 	bool bRemovedKeys = false;
@@ -550,11 +476,6 @@ bool Compression::CompressAnimationDataTracks(const USkeleton* Skeleton, const T
 	return bRemovedKeys;
 }
 
-bool Compression::CompressRawAnimSequenceTrack(FRawAnimSequenceTrack& RawTrack, int32 NumberOfKeys, FName ErrorName, float MaxPosDiff, float MaxAngleDiff)
-{
-	return CompressRawAnimSequenceTrack(RawTrack, NumberOfKeys, ErrorName, MaxPosDiff, MaxAngleDiff, 0.0001f);
-}
-
 bool Compression::CompressRawAnimSequenceTrack(FRawAnimSequenceTrack& RawTrack, int32 NumberOfKeys, FName ErrorName, float MaxPosDiff, float MaxAngleDiff, float MaxScaleDiff)
 {
 	bool bRemovedKeys = false;
@@ -563,7 +484,7 @@ bool Compression::CompressRawAnimSequenceTrack(FRawAnimSequenceTrack& RawTrack, 
 	bool const bPosTrackIsValid = (RawTrack.PosKeys.Num() == 1 || RawTrack.PosKeys.Num() == NumberOfKeys);
 	if (!bPosTrackIsValid)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Found non valid position track for %s, %d frames, instead of %d. Chopping!"), *ErrorName.ToString(), RawTrack.PosKeys.Num(), NumberOfKeys);
+		UE_LOGF(LogAnimation, Warning, "Found non valid position track for %ls, %d frames, instead of %d. Chopping!", *ErrorName.ToString(), RawTrack.PosKeys.Num(), NumberOfKeys);
 		bRemovedKeys = true;
 		RawTrack.PosKeys.RemoveAt(1, RawTrack.PosKeys.Num() - 1);
 		RawTrack.PosKeys.Shrink();
@@ -573,7 +494,7 @@ bool Compression::CompressRawAnimSequenceTrack(FRawAnimSequenceTrack& RawTrack, 
 	bool const bRotTrackIsValid = (RawTrack.RotKeys.Num() == 1 || RawTrack.RotKeys.Num() == NumberOfKeys);
 	if (!bRotTrackIsValid)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Found non valid rotation track for %s, %d frames, instead of %d. Chopping!"), *ErrorName.ToString(), RawTrack.RotKeys.Num(), NumberOfKeys);
+		UE_LOGF(LogAnimation, Warning, "Found non valid rotation track for %ls, %d frames, instead of %d. Chopping!", *ErrorName.ToString(), RawTrack.RotKeys.Num(), NumberOfKeys);
 		bRemovedKeys = true;
 		RawTrack.RotKeys.RemoveAt(1, RawTrack.RotKeys.Num() - 1);
 		RawTrack.RotKeys.Shrink();
@@ -584,7 +505,7 @@ bool Compression::CompressRawAnimSequenceTrack(FRawAnimSequenceTrack& RawTrack, 
 	bool const bScaleTrackIsValid = (RawTrack.ScaleKeys.Num() == 0 || RawTrack.ScaleKeys.Num() == 1 || RawTrack.ScaleKeys.Num() == NumberOfKeys);
 	if (!bScaleTrackIsValid)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Found non valid scaling track for %s, %d frames, instead of %d. Chopping!"), *ErrorName.ToString(), RawTrack.ScaleKeys.Num(), NumberOfKeys);
+		UE_LOGF(LogAnimation, Warning, "Found non valid scaling track for %ls, %d frames, instead of %d. Chopping!", *ErrorName.ToString(), RawTrack.ScaleKeys.Num(), NumberOfKeys);
 		bRemovedKeys = true;
 		RawTrack.ScaleKeys.RemoveAt(1, RawTrack.ScaleKeys.Num() - 1);
 		RawTrack.ScaleKeys.Shrink();
@@ -846,16 +767,6 @@ bool AnimationData::Trim(UAnimSequence* InSequence, TRange<FFrameNumber> TrimRan
 	return false;
 }
 
-bool AnimationData::Trim(UAnimSequence* InSequence, float TrimStart, float TrimEnd, bool bInclusiveEnd /*=false*/ )
-{
-	const IAnimationDataModel* DataModel = InSequence->GetDataModel();
-	const FFrameRate& FrameRate = DataModel->GetFrameRate();
-	const FFrameNumber StartFrameTrim = FrameRate.AsFrameTime(TrimStart).RoundToFrame();
-	const FFrameNumber EndFrameTrim = FrameRate.AsFrameTime(TrimEnd).RoundToFrame();
-
-	const TRange<FFrameNumber> TrimRange(TRangeBound<FFrameNumber>::Inclusive(StartFrameTrim), bInclusiveEnd ? TRangeBound<FFrameNumber>::Inclusive(EndFrameTrim) : TRangeBound<FFrameNumber>::Exclusive(EndFrameTrim));
-	return Trim(InSequence, TrimRange);
-}
 
 void AnimationData::DuplicateKeys(UAnimSequence* InSequence, int32 StartKeyIndex, int32 NumDuplicates, int32 SourceKeyIndex /*= INDEX_NONE */)
 {

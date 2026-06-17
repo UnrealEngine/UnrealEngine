@@ -103,19 +103,19 @@ const FWorldPartitionCookPackage* FWorldPartitionCookPackageContext::AddPackageT
 			TArray<FWorldPartitionCookPackage*>& PackagesToCookForHandler = PackagesToCookByGenerator.FindOrAdd(CookPackageGenerator);
 			PackagesToCookForHandler.Add(CookPackage.Get());
 
-			UE_LOG(LogWorldPartition, Verbose, TEXT("[Cook] Added Package %s with ID %llu in context"), *CookPackage->GetFullGeneratedPath(), PackageId);
+			UE_LOGF(LogWorldPartition, Verbose, "[Cook] Added Package %ls with ID %llu in context", *CookPackage->GetFullGeneratedPath(), PackageId);
 
 			return CookPackage.Get();
 		}
 		else
 		{
-			UE_LOG(LogWorldPartition, Error, TEXT("[Cook] Trying to add package %s in context but there is already a package to generate with the same ID (%llu). Other package: %s Id %llu"),
+			UE_LOGF(LogWorldPartition, Error, "[Cook] Trying to add package %ls in context but there is already a package to generate with the same ID (%llu). Other package: %ls Id %llu",
 				*FWorldPartitionCookPackage::MakeGeneratedFullPath(Root, RelativePath), PackageId, *(*ExistingPackage)->GetFullGeneratedPath(), (*ExistingPackage)->PackageId);
 		}
 	}
 	else
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("[Cook] Trying to add package %s in context, but its generator is not registered."), *FWorldPartitionCookPackage::MakeGeneratedFullPath(Root, RelativePath));
+		UE_LOGF(LogWorldPartition, Error, "[Cook] Trying to add package %ls in context, but its generator is not registered.", *FWorldPartitionCookPackage::MakeGeneratedFullPath(Root, RelativePath));
 	}
 
 	return nullptr;

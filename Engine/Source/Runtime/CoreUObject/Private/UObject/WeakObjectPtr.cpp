@@ -35,7 +35,7 @@ void FWeakObjectPtr::operator=(FObjectPtr ObjectPtr)
 		ObjectRemoteId = ObjectPtr.GetRemoteId();
 
 		// if the object is local, fill in the index and serial number immediately
-		if (!ObjectPtr.IsRemote())
+		if (ObjectPtr.GetResidence() == EResidence::Local)
 #endif
 		{
 			const UObject* Object = ObjectPtr.Get();
@@ -237,8 +237,8 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 	UObject* ResolvedObject = StaticFindObjectFastInternal(RemoteId);
 
 	if (ResolvedObject)
-	{		
-		if (UE::RemoteObject::Handle::IsRemote(ResolvedObject))
+	{
+		if (UE::RemoteObject::Handle::GetResidence(ResolvedObject) != EResidence::Local)
 		{
 			// Object memory is still on this server but it's marked as remote so we need to resolve it
 			ResolvedObject = ResolveObject(ResolvedObject, ERemoteReferenceType::Weak);
@@ -258,6 +258,18 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 
 	if (ResolvedObject)
 	{
+		if (IsForceReturnObjectHandles())
+		{
+			// In this mode the result from ResolveObject() is actually an FObjectHandle which means it can also be a pointer to FRemoteObjectStub
+			FObjectHandle ResolvedHandle = *reinterpret_cast<FObjectHandle*>(&ResolvedObject);
+			checkf(IsInGameThread(), TEXT("Trying to dereference %s but when ForceReturnObjectHandles is active, weak object pointers can only be resolved on the game thread"), *ResolvedHandle.GetRemoteId().ToString());
+			static FUObjectItem TempObjectItem;
+			FMemory::Memzero(&TempObjectItem, sizeof(FUObjectItem));
+			TempObjectItem.SetRemoteId(ResolvedHandle.GetRemoteId());
+			TempObjectItem.SetObject(ResolvedObject);
+			return &TempObjectItem;
+		}
+
 		int32 NewIndex = GUObjectArray.ObjectToIndex(ResolvedObject);
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(NewIndex);
 		checkf(ObjectItem->GetRemoteId() == RemoteId, TEXT("Remote object %s has a different id (%s) than the weak object pointer that resolved it (%s)"),
@@ -273,8 +285,10 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 		}
 		if (ObjectSerialNumber != ObjectItem->GetSerialNumber())
 		{
-			checkf(ObjectSerialNumber == 0, TEXT("Attempting to change existing and valid serial number %d to %d when resolving remote object %s (%s)"),
-				ObjectSerialNumber, ObjectItem->GetSerialNumber(), *ResolvedObject->GetPathName(), *RemoteId.ToString());
+			// ObjectSerialNumber doesn't play an important role when remote object support is enabled because the remote id is a globally unique
+			// identifier of an object but we keep it as an optimization (no need to resolve the remote object if the serial numbers match).
+			// The reason why the SerialNumber may change is that we could have a stale weak object ptr we want to resolve after the thing it pointed at was GC'd
+			// and later created / loaded / migrated back.
 			FPlatformAtomics::AtomicStore(&const_cast<FWeakObjectPtr*>(this)->ObjectSerialNumber, ObjectItem->GetSerialNumber());
 		}
 		return ObjectItem;
@@ -283,9 +297,9 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 	return nullptr;
 }
 
-bool FWeakObjectPtr::CanBeResolved() const
+bool FWeakObjectPtr::CanBeResolved(UE::RemoteObject::Handle::ECanResolveObjectBehavior CanResolveObjectBehavior) const
 {
-	return UE::RemoteObject::Handle::CanResolveObject(ObjectRemoteId);
+	return UE::RemoteObject::Handle::CanResolveObject(ObjectRemoteId, CanResolveObjectBehavior);
 }
 
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE

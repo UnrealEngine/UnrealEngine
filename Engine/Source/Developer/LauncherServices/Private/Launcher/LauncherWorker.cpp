@@ -4,8 +4,6 @@
 #include "HAL/PlatformTime.h"
 #include "HAL/FileManager.h"
 #include "ILauncherServicesModule.h"
-#include "ISourceCodeAccessor.h"
-#include "ISourceCodeAccessModule.h"
 #include "ITargetDeviceProxy.h"
 #include "ITargetDeviceProxyManager.h"
 #include "ITurnkeyIOModule.h"
@@ -20,6 +18,7 @@
 #include "PlatformInfo.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Profiles/LauncherProfile.h"
+#include "Profiles/LauncherProfileBuildCookRun.h"
 #include "DerivedDataCacheInterface.h"
 
 
@@ -35,11 +34,13 @@ FThreadSafeCounter FLauncherTask::TaskCounter;
 /* FLauncherWorker structors
  *****************************************************************************/
 
-FLauncherWorker::FLauncherWorker(const TSharedRef<ITargetDeviceProxyManager>& InDeviceProxyManager, const ILauncherProfileRef& InProfile)
+FLauncherWorker::FLauncherWorker(const TSharedRef<ITargetDeviceProxyManager>& InDeviceProxyManager, const ILauncherProfileRef& InProfile, const TCHAR* InWorkerName)
 	: DeviceProxyManager(InDeviceProxyManager)
 	, Profile(InProfile)
 {
 	CreateAndExecuteTasks(InProfile);
+	
+	Thread = TUniquePtr<FRunnableThread>{FRunnableThread::Create(this, InWorkerName)};
 }
 
 
@@ -54,96 +55,92 @@ bool FLauncherWorker::Init( )
 
 uint32 FLauncherWorker::Run( )
 {
-	FString Line;
-
 	LaunchStartTime = FPlatformTime::Seconds();
 
-	auto MessageReceived = [this](const FString& InMessage)
 	{
-		FStringView MessageView = InMessage;
+		auto MessageReceived = [this](FString InMessage)
 		{
-			FStringView PackageDevicePrefix = TEXTVIEW("Running Package@Device:");
-			if (MessageView.StartsWith(PackageDevicePrefix))
+			InMessage.TrimEndInline();
+			FStringView MessageView = InMessage;
 			{
-				FStringView Value = MessageView.RightChop(PackageDevicePrefix.Len());
-				int32 SplitIndex;
-				if (Value.FindChar('@', SplitIndex))
+				FStringView PackageDevicePrefix = TEXTVIEW("Running Package@Device:");
+				if (MessageView.StartsWith(PackageDevicePrefix))
 				{
-					FString Package(Value.SubStr(0, SplitIndex));
-					FString Device(Value.SubStr(SplitIndex + 1, Value.Len()));
-					AddDevicePackagePair(Device, Package);
+					FStringView Value = MessageView.RightChop(PackageDevicePrefix.Len());
+					int32 SplitIndex;
+					if (Value.FindChar('@', SplitIndex))
+					{
+						FString Package(Value.SubStr(0, SplitIndex));
+						FString Device(Value.SubStr(SplitIndex + 1, Value.Len()));
+						AddDevicePackagePair(Device, Package);
+					}
 				}
 			}
-		}
-		OutputMessageReceived.Broadcast(InMessage);
-	};
+			OutputMessageReceived.Broadcast(InMessage);
+		};
 
-	// wait for tasks to be completed
-	while (Status == ELauncherWorkerStatus::Busy)
-	{
-		FPlatformProcess::Sleep(0.01f);
-
-		FString NewLine = FPlatformProcess::ReadPipe(ReadPipe);
-		if (NewLine.Len() > 0)
+		FString Line;
+		auto ReadLines = [this, &MessageReceived, &Line]
 		{
-			// process the string to break it up in to lines
+			FString NewLine = InputPipe.Read();
+			if (NewLine.IsEmpty())
+			{
+				return false;
+			}
+
+			// process the string to break it up into lines
 			Line += NewLine;
-			TArray<FString> StringArray;
-			int32 count = Line.ParseIntoArray(StringArray, TEXT("\n"), true);
-			if (count > 1)
+	
+			if (int32 NewLineIndex; NewLine.FindChar(TCHAR('\n'), NewLineIndex))
 			{
-				for (int32 Index = 0; Index < count-1; ++Index)
+				FStringView NewLineView = FStringView{NewLine}.RightChop(NewLineIndex + 1);
+				MessageReceived(Line.LeftChop(NewLineView.Len() + 1));
+		
+				while (NewLineView.FindChar(TCHAR('\n'), NewLineIndex))
 				{
-					StringArray[Index].TrimEndInline();
-					MessageReceived(StringArray[Index]);
+					FStringView _NewLineView = NewLineView.RightChop(NewLineIndex + 1);
+					MessageReceived(FString{NewLineView.LeftChop(_NewLineView.Len() + 1)});
+					NewLineView = _NewLineView;
 				}
-				Line = StringArray[count-1];
-				if (NewLine.EndsWith(TEXT("\n")))
-				{
-					Line += TEXT("\n");
-				}
-			}
-		}
 
-		if (TaskChain.IsValid() && TaskChain->IsChainFinished())
+				Line = NewLineView;
+			}
+
+			return true;
+		};
+
+		// wait for tasks to be completed
+		while (Status.load(std::memory_order_relaxed) == ELauncherWorkerStatus::Busy)
 		{
-			Status = ELauncherWorkerStatus::Completed;
+			FPlatformProcess::Sleep(0.01f);
 
-			NewLine = FPlatformProcess::ReadPipe(ReadPipe);
-			while (NewLine.Len() > 0)
+			ReadLines();
+
+			if (TaskChain.IsValid() && TaskChain->IsChainFinished())
 			{
-				// process the string to break it up in to lines
-				Line += NewLine;
-				TArray<FString> StringArray;
-				int32 count = Line.ParseIntoArray(StringArray, TEXT("\n"), true);
-				if (count > 1)
+				Status.store(ELauncherWorkerStatus::Completed, std::memory_order_relaxed);
+
+				while (ReadLines());
+
+				// fire off the last line
+				if (Line.Len() > 0)
 				{
-					for (int32 Index = 0; Index < count-1; ++Index)
-					{
-						StringArray[Index].TrimEndInline();
-						MessageReceived(StringArray[Index]);
-					}
-					Line = StringArray[count-1];
-					if (NewLine.EndsWith(TEXT("\n")))
-					{
-						Line += TEXT("\n");
-					}
+					MessageReceived(MoveTemp(Line));
 				}
-
-				NewLine = FPlatformProcess::ReadPipe(ReadPipe);
+				break;
 			}
-
-			// fire off the last line
-			MessageReceived(Line);
-
 		}
 	}
 
 	// wait for tasks to be canceled
-	if (Status == ELauncherWorkerStatus::Canceling)
+	if (Status.load(std::memory_order_relaxed) == ELauncherWorkerStatus::Canceling)
 	{
 		// kill the uat process tree
-		FPlatformProcess::TerminateProc(ProcHandle, true);
+		if (Process)
+		{
+			Process.Kill(true);
+		}
+		
 		// kill any lingering target processes left after killing uat
 		TerminateLaunchedProcess();
 
@@ -155,12 +152,13 @@ uint32 FLauncherWorker::Run( )
 		}		
 	}
 
-	FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+	Process = nullptr;
+	InputPipe = nullptr;
 
-	if (!TaskChain.IsValid() || Status == ELauncherWorkerStatus::Canceling)
+	if (!TaskChain.IsValid() || Status.load(std::memory_order_relaxed) == ELauncherWorkerStatus::Canceling)
 	{
 		LaunchCanceled.Broadcast(FPlatformTime::Seconds() - LaunchStartTime);
-		Status = ELauncherWorkerStatus::Canceled;
+		Status.store(ELauncherWorkerStatus::Canceled, std::memory_order_relaxed);
 	}
 	else
 	{
@@ -188,19 +186,19 @@ void FLauncherWorker::Stop( )
 
 void FLauncherWorker::Cancel( )
 {
-	if (Status == ELauncherWorkerStatus::Busy)
+	if (Status.load(std::memory_order_relaxed) == ELauncherWorkerStatus::Busy)
 	{
-		Status = ELauncherWorkerStatus::Canceling;
+		Status.store(ELauncherWorkerStatus::Canceling, std::memory_order_relaxed);
 	}
 }
 
 
 void FLauncherWorker::CancelAndWait( )
 {
-	if (Status == ELauncherWorkerStatus::Busy)
+	if (Status.load(std::memory_order_relaxed) == ELauncherWorkerStatus::Busy)
 	{
-		Status = ELauncherWorkerStatus::Canceling;
-		while (Status != ELauncherWorkerStatus::Canceled)
+		Status.store(ELauncherWorkerStatus::Canceling, std::memory_order_relaxed);
+		while (Status.load(std::memory_order_relaxed) != ELauncherWorkerStatus::Canceled)
 		{
 			FPlatformProcess::Sleep(0);
 		}
@@ -238,14 +236,14 @@ int32 FLauncherWorker::GetTasks( TArray<ILauncherTaskPtr>& OutTasks ) const
 }
 
 
-void FLauncherWorker::OnTaskStarted(const FString& TaskName)
+void FLauncherWorker::OnTaskStarted(const FString& TaskName, ILauncherProfileUATCommandPtr UnifiedUATCommand)
 {
 	StageStartTime = FPlatformTime::Seconds();
 	StageStarted.Broadcast(TaskName);
 	// look for disconnected devices only after displaying "Running on..."
 	if(TaskName.Contains(TEXT("Run Task")))
 	{
-		EnableDeviceDiscoveryListener();
+		EnableDeviceDiscoveryListener(UnifiedUATCommand);
 	}
 }
 
@@ -255,12 +253,12 @@ void FLauncherWorker::OnTaskCompleted(const FString& TaskName)
 	StageCompleted.Broadcast(TaskName, FPlatformTime::Seconds() - StageStartTime);
 }
 
-static void AddDeviceToLaunchCommand(const FString& DeviceId, TSharedPtr<ITargetDeviceProxy> DeviceProxy, const ILauncherProfileRef& InProfile, FString& DeviceNames, FString& RoleCommands, bool& bVsyncAdded)
+static void AddDeviceToLaunchCommand(const FString& DeviceId, TSharedPtr<ITargetDeviceProxy> DeviceProxy, const ILauncherProfileBuildCookRunRef& InBuildCookRun, const ILauncherProfileRef& InProfile, FString& DeviceNames, FString& RoleCommands, bool& bVsyncAdded)
 {
 	// add the platform
 	DeviceNames += TEXT("+\"") + DeviceId + TEXT("\"");
 	TArray<ILauncherProfileLaunchRolePtr> Roles;
-	if (InProfile->GetLaunchRolesFor(DeviceId, Roles) > 0)
+	if (InBuildCookRun->GetLaunchRolesFor(DeviceId, Roles) > 0)
 	{
 		for (int32 RoleIndex = 0; RoleIndex < Roles.Num(); RoleIndex++)
 		{
@@ -371,7 +369,7 @@ static void AddDeviceToLaunchCommand(const FString& DeviceId, TSharedPtr<ITarget
 		}
 		else
 		{
-			UE_LOG(LogLauncherProfile, Warning, TEXT("The editor is running on Vulkan, but Vulkan is not enabled for launch platform '%s'. Launching process with the default RHI."), *Platform);
+			UE_LOGF(LogLauncherProfile, Warning, "The editor is running on Vulkan, but Vulkan is not enabled for launch platform '%ls'. Launching process with the default RHI.", *Platform);
 		}
 	}
 }
@@ -388,22 +386,58 @@ static FString Join(const TSet<FString>& Tokens, const FString& Delimeter)
 	return Result.RightChop(Delimeter.Len());
 }
 
-FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& CommandStart, bool bForTurnkeyCustomBuild )
+FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfileBuildCookRunRef& InBuildCookRun, const ILauncherProfileRef& InProfile, TArray<FCommandDesc>& OutCommands, FString& CommandStart, const FCommandAdjustments& Adjustments, bool bForTurnkeyCustomBuild )
 {
 	ILauncherProfileManagerRef LauncherProfileManager = FModuleManager::LoadModuleChecked<ILauncherServicesModule>("LauncherServices").GetProfileManager();
 
 	CommandStart = TEXT("");
-	FString UATCommand = bForTurnkeyCustomBuild ? TEXT("") : TEXT(" -utf8output");
-	FGuid SessionId(FGuid::NewGuid());
-	FString InitialMap = InProfile->GetDefaultLaunchRole()->GetInitialMap();
-	if (InitialMap.IsEmpty() && InProfile->GetCookedMaps().Num() == 1)
+
+	// early out if this will be a no-op
+	if (!InBuildCookRun->IsImportingZenSnapshot() &&
+		!InBuildCookRun->IsArchiving() &&
+		InBuildCookRun->GetBuildMode() == ELauncherProfileBuildModes::DoNotBuild &&
+		InBuildCookRun->GetCookMode() == ELauncherProfileCookModes::DoNotCook &&
+		InBuildCookRun->GetDeploymentMode() == ELauncherProfileDeploymentModes::DoNotDeploy &&
+		(InBuildCookRun->GetLaunchMode() == ELauncherProfileLaunchModes::DoNotLaunch || Adjustments.bDisableRun))
 	{
-		InitialMap = InProfile->GetCookedMaps()[0];
+		UE_LOGF(LogLauncherProfile, Log, "Skipping BuildCookRun \"%ls\" because it will not do anything", *InBuildCookRun->GetDescription());
+		return FString();
+	}
+
+
+	bool bPreferCookedPlatforms = (Adjustments.bPreferCookedPlatforms || InBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBook || InBuildCookRun->ShouldBuild());
+	TArray<FString> FinalPlatforms = FinalizePlatforms(InBuildCookRun->GetCookedPlatforms(), InBuildCookRun->GetDeployedDeviceGroup(), bPreferCookedPlatforms);
+
+	bool bRun = (InBuildCookRun->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch && !Adjustments.bDisableRun);
+
+	// base UAT command arguments
+	static const FString ConfigStrings[] = { TEXT("Unknown"), TEXT("Debug"), TEXT("DebugGame"), TEXT("Development"), TEXT("Shipping"), TEXT("Test") };
+	FString UATCommand = FString::Printf(TEXT("BuildCookRun -project=\"%s\" -clientconfig=%s -serverconfig=%s"), // @todo: don't have to always add -clientconfig & -serverconfig
+		*FPaths::ConvertRelativePathToFull(InProfile->GetProjectPath()),
+		LexToString(InBuildCookRun->GetBuildConfiguration()),
+		LexToString(InBuildCookRun->GetBuildConfiguration()));
+
+	// we never want to build the editor when launching from the editor or running with an installed engine (which can't rebuild itself)
+	UATCommand += GIsEditor || FApp::IsEngineInstalled() ? TEXT(" -nocompileeditor") : TEXT("");
+	UATCommand += FApp::IsEngineInstalled() ? TEXT(" -installed") : TEXT("");
+
+	// specify the path to the editor exe if necessary
+	FString EditorExe =  InProfile->GetEditorExe();
+	if(EditorExe.Len() > 0)
+	{
+		UATCommand += FString::Printf(TEXT(" -unrealexe=\"%s\""), *EditorExe);
+	}
+
+	FGuid SessionId(FGuid::NewGuid());
+	FString InitialMap = InBuildCookRun->GetDefaultLaunchRole()->GetInitialMap();
+	if (InitialMap.IsEmpty() && InBuildCookRun->GetCookedMaps().Num() == 1)
+	{
+		InitialMap = InBuildCookRun->GetCookedMaps()[0];
 	}
 
 	// staging directory
 	FString StageDirectory = TEXT("");
-	auto PackageDirectory = InProfile->GetPackageDirectory();
+	auto PackageDirectory = InBuildCookRun->GetPackageDirectory();
 	if (PackageDirectory.Len() > 0)
 	{
 		StageDirectory += FString::Printf(TEXT(" -stagingdirectory=\"%s\""), *PackageDirectory);
@@ -417,12 +451,13 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 	FString OptionalParams = TEXT("");
 	TSet<FString> OptionalTargetPlatforms;
 	TSet<FString> OptionalCookFlavors;
+	TSet<EBuildTargetType> BuildTargets;
 	
 	bool bUATClosesAfterLaunch = false;
-	for (int32 PlatformIndex = 0; PlatformIndex < InPlatforms.Num(); ++PlatformIndex)
+	for (int32 PlatformIndex = 0; PlatformIndex < FinalPlatforms.Num(); ++PlatformIndex)
 	{
 		// Platform info for the given platform
-		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(FName(*InPlatforms[PlatformIndex]));
+		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(FName(*FinalPlatforms[PlatformIndex]));
 		if (bForTurnkeyCustomBuild && PlatformInfo == nullptr)
 		{
 			continue;
@@ -459,6 +494,8 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 				OptionalParams += OptionalUATCommandLine;
 			}
 			bUATClosesAfterLaunch |= PlatformInfo->DataDrivenPlatformInfo->bUATClosesAfterLaunch;
+
+			BuildTargets.Add(PlatformInfo->PlatformType);
 		}
 	}
 
@@ -476,9 +513,9 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 			OptionalParams += TEXT(" -noclient");
 		}
 
-		if (InProfile->GetServerArchitectures().Num() > 0)
+		if (InBuildCookRun->GetServerArchitectures().Num() > 0)
 		{
-			ServerCommand += TEXT(" -serverarchitecture=") + FString::Join(InProfile->GetServerArchitectures(), TEXT("+") );
+			ServerCommand += TEXT(" -serverarchitecture=") + FString::Join(InBuildCookRun->GetServerArchitectures(), TEXT("+") );
 		}
 	}
 	bool bSetClientArchitecture = false;
@@ -502,12 +539,12 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		UATCommand += (TEXT(" -cookflavor=") + Join(OptionalCookFlavors, TEXT("+")));
 	}
 
-	if (InProfile->GetBuildTarget().Len() > 0)
+	if (InBuildCookRun->GetBuildTargets().Num() > 0 && !InBuildCookRun->GetBuildTargets().Contains(FString()))
 	{
-		UATCommand += TEXT(" -target=") + InProfile->GetBuildTarget();
+		UATCommand += TEXT(" -target=") + FString::Join(InBuildCookRun->GetBuildTargets(), TEXT("+"));
 	}
 
-	if (InProfile->IsDeviceASimulator())
+	if (InBuildCookRun->IsDeviceASimulator())
 	{
 		if (Platforms.Contains(TEXT("IOS")))
 		{
@@ -517,9 +554,9 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		// TODO: add tvOS and VisionOS simulators below
 	}
 
-	if (bSetClientArchitecture && InProfile->GetClientArchitectures().Num() > 0)
+	if (bSetClientArchitecture && InBuildCookRun->GetClientArchitectures().Num() > 0)
 	{
-		UATCommand += TEXT(" -clientarchitecture=") + FString::Join(InProfile->GetClientArchitectures(), TEXT("+") );
+		UATCommand += TEXT(" -clientarchitecture=") + FString::Join(InBuildCookRun->GetClientArchitectures(), TEXT("+") );
 	}
 
 
@@ -527,7 +564,7 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 	FString DeviceNames = TEXT("");
 	FString DeviceCommand = TEXT("");
 	FString RoleCommands = TEXT("");
-	ILauncherDeviceGroupPtr DeviceGroup = InProfile->GetDeployedDeviceGroup();
+	ILauncherDeviceGroupPtr DeviceGroup = InBuildCookRun->GetDeployedDeviceGroup();
 
 	bool bVsyncAdded = false;
 
@@ -544,7 +581,7 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 				TSharedPtr<ITargetDeviceProxy> DeviceProxy = DeviceProxyManager->FindProxyDeviceForTargetDevice(DeviceId);
 				if (DeviceProxy.IsValid())
 				{
-					AddDeviceToLaunchCommand(DeviceId, DeviceProxy, InProfile, DeviceNames, RoleCommands, bVsyncAdded);
+					AddDeviceToLaunchCommand(DeviceId, DeviceProxy, InBuildCookRun, InProfile, DeviceNames, RoleCommands, bVsyncAdded);
 
 					// also add the credentials, if necessary
 					FString DeviceUser = DeviceProxy->GetDeviceUser();
@@ -563,7 +600,7 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		}
 		else
 		{
-			RoleCommands = InProfile->GetDefaultLaunchRole()->GetUATCommandLine();
+			RoleCommands = InBuildCookRun->GetDefaultLaunchRole()->GetUATCommandLine();
 		}
 	}
 
@@ -573,6 +610,7 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 	}
 
 	// game command line
+	//@fixme: this is destined for UECommandLine.txt ... probably want initial map (if set) but not -Messaging ?
 	FString CommandLine = FString::Printf(TEXT(" -cmdline=\"%s%s\""),
 		*InitialMap, 
 		bForTurnkeyCustomBuild ? TEXT("") : TEXT(" -Messaging") );
@@ -592,53 +630,89 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 	}
 #endif	// WITH_EDITOR
 
-	// to reduce UECommandLine.txt churn (timestamp causing extra work), for LaunchOn (ie iterative deploy) we use a single session guid
-	if (InProfile->GetDeploymentMode() == ELauncherProfileDeploymentModes::CopyToDevice && InProfile->IsDeployingIncrementally())
-	{
-		static FGuid StaticGuid(FGuid::NewGuid());
-		SessionId = StaticGuid;
-	}
-
-	// additional commands to be sent to the commandline
-	FString SessionCommands;
-	if (!bForTurnkeyCustomBuild)
-	{
-		FString SessionName = InProfile->GetName().Replace(TEXT("\'"), TEXT("_")).Replace(TEXT("\'"), TEXT("_"));
-		FString SessionOwner = FString(FPlatformProcess::UserName(false)).Replace(TEXT("\'"), TEXT("_")).Replace(TEXT("\'"), TEXT("_"));;
-		SessionCommands = FString::Printf(TEXT("-SessionId=%s -SessionOwner='%s' -SessionName='%s' "),
-		*SessionId.ToString(),
-		*SessionOwner,
-		*SessionName);
-	}
-
-	// allow external items to adjust the command line
-	FString ProfileAdditionalCommandLineParameters = InProfile->GetAdditionalCommandLineParameters();
-	LauncherProfileManager->OnPostProcessLaunchCommandLine().Broadcast(InProfile, ProfileAdditionalCommandLineParameters);
-
-	FString AdditionalCommandLine;
-	TStringBuilder<64> InheritableGameOptions;
-	ECommandLineArgumentFlags CommandLineContextFlags = ECommandLineArgumentFlags::ClientContext | ECommandLineArgumentFlags::ServerContext;
 	const bool bOnlyInherited = true; // Only getting inherited, not explicitly set subprocess commandline args due to issues when passing
-									  // the -Multiprocess explicitly set commandline argument which prevents configs from saving/writing
-	FCommandLine::BuildSubprocessCommandLine(CommandLineContextFlags, bOnlyInherited, InheritableGameOptions);
-	FString EscapedInheritableGameOptions(InheritableGameOptions);
-	EscapedInheritableGameOptions.ReplaceInline(TEXT("\""), TEXT("\\\""));
-	FString AddCmdLine = FString::Printf(TEXT("%s%s %s %s%s"),
-		*SessionCommands,
-		*RoleCommands,
-		*LocalizationCommands,
-		*ProfileAdditionalCommandLineParameters,
-		*EscapedInheritableGameOptions);
-	if (!AddCmdLine.TrimStartAndEnd().IsEmpty()) // don't bother with -addcmdline if it's empty
+										// the -Multiprocess explicitly set commandline argument which prevents configs from saving/writing
+	if (bRun)
 	{
-		AdditionalCommandLine = FString::Printf(TEXT(" -addcmdline=\"%s\""), *AddCmdLine);
+		// to reduce UECommandLine.txt churn (timestamp causing extra work), for LaunchOn (ie iterative deploy) we use a single session guid
+		if (InBuildCookRun->GetDeploymentMode() == ELauncherProfileDeploymentModes::CopyToDevice && InBuildCookRun->IsDeployingIncrementally())
+		{
+			static FGuid StaticGuid(FGuid::NewGuid());
+			SessionId = StaticGuid;
+		}
+
+		// additional commands to be sent to the commandline
+		FString SessionCommands;
+		if (!bForTurnkeyCustomBuild)
+		{
+			FString SessionName = InProfile->GetName().Replace(TEXT("\'"), TEXT("_")).Replace(TEXT("\'"), TEXT("_")).Replace(TEXT("&"), TEXT("_"));
+			FString SessionOwner = FString(FPlatformProcess::UserName(false)).Replace(TEXT("\'"), TEXT("_")).Replace(TEXT("\'"), TEXT("_"));;
+			SessionCommands = FString::Printf(TEXT("-SessionId=%s -SessionOwner='%s' -SessionName='%s' "),
+			*SessionId.ToString(),
+			*SessionOwner,
+			*SessionName);
+		}
+
+		// allow external items to adjust the command line
+		FString ProfileAdditionalCommandLineParameters = InBuildCookRun->GetAdditionalCommandLineParameters();
+		LauncherProfileManager->OnPostProcessLaunchCommandLine().Broadcast(InProfile, EBuildTargetType::Unknown, ProfileAdditionalCommandLineParameters);
+		// Escape embedded double quotes so they survive the outer -addcmdline="..." wrapper applied below.
+		ProfileAdditionalCommandLineParameters.ReplaceInline(TEXT("\""), TEXT("\\\""));
+
+		FString AdditionalCommandLine;
+		TStringBuilder<64> InheritableGameOptions;
+		ECommandLineArgumentFlags CommandLineContextFlags = ECommandLineArgumentFlags::ClientContext | ECommandLineArgumentFlags::ServerContext;
+		FCommandLine::BuildSubprocessCommandLine(CommandLineContextFlags, bOnlyInherited, InheritableGameOptions);
+		FString EscapedInheritableGameOptions(InheritableGameOptions);
+		EscapedInheritableGameOptions.ReplaceInline(TEXT("\""), TEXT("\\\""));
+		FString AddCmdLine = FString::Printf(TEXT("%s%s %s %s%s"),
+			*SessionCommands,
+			*RoleCommands,
+			*LocalizationCommands,
+			*ProfileAdditionalCommandLineParameters,
+			*EscapedInheritableGameOptions);
+		if (!AddCmdLine.TrimStartAndEnd().IsEmpty()) // don't bother with -addcmdline if it's empty
+		{
+			AdditionalCommandLine = FString::Printf(TEXT(" -addcmdline=\"%s\""), *FinalizeCommandLine(AddCmdLine));
+		}
+
+		for (EBuildTargetType BuildTarget : BuildTargets)
+		{
+			FString BuildTargetCmdLine = InBuildCookRun->GetAdditionalTargetCommandLineParameters(BuildTarget);
+			LauncherProfileManager->OnPostProcessLaunchCommandLine().Broadcast(InProfile, BuildTarget, BuildTargetCmdLine);
+			if (BuildTargetCmdLine.TrimStartAndEnd().IsEmpty())
+			{
+				continue;		
+			}
+			BuildTargetCmdLine.ReplaceInline(TEXT("\""), TEXT("\\\""));
+
+			switch (BuildTarget)
+			{
+				case EBuildTargetType::Server:
+				{
+					AdditionalCommandLine += FString::Printf(TEXT(" -servercmdline=\"%s\""), *FinalizeCommandLine(BuildTargetCmdLine));
+				}
+				break;
+
+				case EBuildTargetType::Client:
+				case EBuildTargetType::Game:
+				{
+					AdditionalCommandLine += FString::Printf(TEXT(" -clientcmdline=\"%s\""), *FinalizeCommandLine(BuildTargetCmdLine));
+				}
+				break;
+			}
+		}
+
+		UATCommand += AdditionalCommandLine;
 	}
+
+	bool bPreStaged = InBuildCookRun->IsUsingPreStagedBuild();
 
 
 	// map list
 	FString MapList;
-	const TArray<FString>& CookedMaps = InProfile->GetCookedMaps();
-	if (CookedMaps.Num() > 0 && (InProfile->GetCookMode() == ELauncherProfileCookModes::ByTheBook || InProfile->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor))
+	const TArray<FString>& CookedMaps = InBuildCookRun->GetCookedMaps();
+	if (CookedMaps.Num() > 0 && (InBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBook || InBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor))
 	{
 		if (!InitialMap.IsEmpty())
 		{
@@ -659,23 +733,23 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 	// culture list
 	FString CultureList;
 	{
-		const TArray<FString>& CookedCultures = InProfile->GetCookedCultures();
-		if (CookedCultures.Num() > 0 && (InProfile->GetCookMode() == ELauncherProfileCookModes::ByTheBook || InProfile->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor))
+		const TArray<FString>& CookedCultures = InBuildCookRun->GetCookedCultures();
+		if (CookedCultures.Num() > 0 && (InBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBook || InBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor))
 		{
 			CultureList += TEXT(" -CookCultures=");
 			CultureList += FString::Join(CookedCultures, TEXT("+"));
 		}
 	}
 
-	bool bIsBuilding = InProfile->ShouldBuild();
+	bool bIsBuilding = InBuildCookRun->ShouldBuild();
 
 	// build
-	if (bIsBuilding)
+	if (bIsBuilding && !bPreStaged)
 	{
 		UATCommand += TEXT(" -build");
 
 		FCommandDesc Desc;
-		FText Command = FText::Format(LOCTEXT("LauncherBuildDesc", "Build game for {0}"), FText::FromString(Platforms.RightChop(1)));
+		FText Command = FText::Format(LOCTEXT("LauncherBuildDesc", "Build game for {0}"), FText::FromString(FString::Join(FinalPlatforms, TEXT("+") )));
 		Desc.Name = "Build Task";
 		Desc.Desc = Command.ToString();
 		Desc.EndText = TEXT("********** BUILD COMMAND COMPLETED **********");
@@ -684,18 +758,18 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		// @todo: server
 	}
 	
-	if (InProfile->IsFastIterate())
+	if (InBuildCookRun->IsFastIterate())
 	{
 		UATCommand += TEXT(" -FastIterate -ubtargs=\"-FastIterate\"");
 	}
 
 	// snapshot import
-	if (InProfile->IsImportingZenSnapshot())
+	if (InBuildCookRun->IsImportingZenSnapshot() && !bPreStaged)
 	{
 		UATCommand += TEXT(" -snapshot");
 
 		FCommandDesc Desc;
-		FText Command = FText::Format(LOCTEXT("LauncherSnapshotDesc", "Import Zen snapshot for {0}"), FText::FromString(Platforms.RightChop(1)));
+		FText Command = FText::Format(LOCTEXT("LauncherSnapshotDesc", "Import Zen snapshot for {0}"), FText::FromString(FString::Join(FinalPlatforms, TEXT("+") )));
 		Desc.Name = "Snapshot Import Task";
 		Desc.Desc = Command.ToString();
 		Desc.EndText = TEXT("********** SNAPSHOT IMPORT COMPLETED **********");
@@ -704,317 +778,327 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 	}
 
 	// cook
-	switch(InProfile->GetCookMode())
+	if (!bPreStaged)
 	{
-	case ELauncherProfileCookModes::ByTheBook:
+		switch(InBuildCookRun->GetCookMode())
 		{
-			UATCommand += TEXT(" -cook");
-
-			UATCommand += MapList;
-			UATCommand += CultureList;
-
-			if (InProfile->IsCookingUnversioned())
+		case ELauncherProfileCookModes::ByTheBook:
 			{
-				UATCommand += TEXT(" -unversionedcookedcontent");
-			}
+				UATCommand += TEXT(" -cook");
 
-			if (InProfile->IsEncryptingIniFiles())
-			{
-				UATCommand += TEXT(" -encryptinifiles");
-			}
+				UATCommand += MapList;
+				UATCommand += CultureList;
 
-			TStringBuilder<64> InheritableCookOptions;
-			FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::CommandletContext, bOnlyInherited, InheritableCookOptions);
-			FString AdditionalOptions = InProfile->GetCookOptions();
-			if (!AdditionalOptions.IsEmpty() || (InheritableCookOptions.Len() > 0))
-			{
-				UATCommand += TEXT(" -additionalcookeroptions=\"");
-
-				// Escape any quotes in the argument list
-				UATCommand += AdditionalOptions.Replace(TEXT("\""), TEXT("\\\""));
-
-				if (InheritableCookOptions.Len() > 0)
+				if (InBuildCookRun->IsCookingUnversioned())
 				{
-					if (!AdditionalOptions.IsEmpty())
+					UATCommand += TEXT(" -unversionedcookedcontent");
+				}
+
+				if (InBuildCookRun->IsEncryptingIniFiles())
+				{
+					UATCommand += TEXT(" -encryptinifiles");
+				}
+
+				TStringBuilder<64> InheritableCookOptions;
+				FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::CommandletContext, bOnlyInherited, InheritableCookOptions);
+				FString AdditionalOptions = InBuildCookRun->GetCookOptions();
+				if (!AdditionalOptions.IsEmpty() || (InheritableCookOptions.Len() > 0))
+				{
+					UATCommand += TEXT(" -additionalcookeroptions=\"");
+
+					// Escape any quotes in the argument list
+					UATCommand += AdditionalOptions.Replace(TEXT("\""), TEXT("\\\""));
+
+					if (InheritableCookOptions.Len() > 0)
 					{
-						UATCommand += TEXT(" ");
+						if (!AdditionalOptions.IsEmpty())
+						{
+							UATCommand += TEXT(" ");
+						}
+						FString EscapedInheritableCookOptions(InheritableCookOptions);
+						EscapedInheritableCookOptions.ReplaceInline(TEXT("\""), TEXT("\\\""));
+						UATCommand += EscapedInheritableCookOptions;
 					}
-					FString EscapedInheritableCookOptions(InheritableCookOptions);
-					EscapedInheritableCookOptions.ReplaceInline(TEXT("\""), TEXT("\\\""));
-					UATCommand += EscapedInheritableCookOptions;
+
+					// If the additional options ends with a slash, make sure we don't escape the quote
+					if (UATCommand.EndsWith("\\"))
+					{
+						UATCommand += TEXT("\\");
+					}
+
+					UATCommand += TEXT("\"");
 				}
 
-				// If the additional options ends with a slash, make sure we don't escape the quote
-				if (UATCommand.EndsWith("\\"))
+				if (FParse::Param(FCommandLine::Get(), TEXT("fastcook")))
 				{
-					UATCommand += TEXT("\\");
+					// if our editor has nomcp then pass it through the launched game
+					UATCommand += TEXT(" -fastcook");
 				}
 
-				UATCommand += TEXT("\"");
-			}
+				if (InBuildCookRun->IsUsingZenStore())
+				{
+					UATCommand += TEXT(" -zenstore");
+				}
 
-			if (FParse::Param(FCommandLine::Get(), TEXT("fastcook")))
+				if (FDerivedDataCacheInterface* DDC = TryGetDerivedDataCache())
+				{
+					const TCHAR* GraphName = DDC->GetGraphName();
+					if (FCString::Strcmp(GraphName, DDC->GetDefaultGraphName()))
+					{
+						UATCommand += FString::Printf(TEXT(" -DDC=%s"), GraphName);
+					}
+				}
+
+				if (InBuildCookRun->IsPackingWithUnrealPak())
+				{
+					UATCommand += TEXT(" -pak");
+					UATCommand += TEXT(" -stage");
+					if (InBuildCookRun->IsUsingIoStore())
+					{
+						UATCommand += TEXT(" -iostore");
+					}
+					if (InBuildCookRun->IsCompressed())
+					{
+						UATCommand += TEXT(" -compressed");
+					}
+				}
+
+				if (InBuildCookRun->MakeBinaryConfig())
+				{
+					UATCommand += TEXT(" -makebinaryconfig");
+				}
+
+				if ( InBuildCookRun->IsCreatingReleaseVersion() )
+				{
+					UATCommand += TEXT(" -createreleaseversion=");
+					UATCommand += InBuildCookRun->GetCreateReleaseVersionName();
+				
+				}
+
+				if ( InBuildCookRun->IsCreatingDLC() )
+				{
+					UATCommand += TEXT(" -dlcname=");
+					UATCommand += InBuildCookRun->GetDLCName();
+				}
+
+				if ( InBuildCookRun->IsDLCIncludingEngineContent() )
+				{
+					UATCommand += TEXT(" -DLCIncludeEngineContent");
+				}
+
+				if ( InBuildCookRun->IsGeneratingPatch() )
+				{
+					UATCommand += TEXT(" -generatepatch");
+
+					if ( InBuildCookRun->ShouldAddPatchLevel() )
+					{
+						UATCommand += TEXT(" -addpatchlevel");
+					}
+				}
+
+				if ( InBuildCookRun->IsGeneratingPatch() || 
+					InBuildCookRun->IsCreatingReleaseVersion() || 
+					InBuildCookRun->IsCreatingDLC() )
+				{
+					if ( InBuildCookRun->GetBasedOnReleaseVersionName().IsEmpty() == false )
+					{
+						UATCommand += TEXT(" -basedonreleaseversion=");
+						UATCommand += InBuildCookRun->GetBasedOnReleaseVersionName();
+					}
+
+					if (InBuildCookRun->GetOriginalReleaseVersionName().IsEmpty() == false)
+					{
+						UATCommand += TEXT(" -originalreleaseversion=");
+						UATCommand += InBuildCookRun->GetOriginalReleaseVersionName();
+					}
+				}
+
+				if (InBuildCookRun->IsGeneratingChunks())
+				{
+					UATCommand += TEXT(" -manifests");
+				}
+
+				if (InBuildCookRun->IsGenerateHttpChunkData())
+				{
+					auto Cmd = FString::Printf(TEXT(" -createchunkinstall -chunkinstalldirectory=\"%s\" -chunkinstallversion=\"%s\""), *InBuildCookRun->GetHttpChunkDataDirectory(), *InBuildCookRun->GetHttpChunkDataReleaseName());
+					UATCommand += Cmd;
+				}
+			
+				// Creating a packed DLC requires staging
+				if (InBuildCookRun->GetPackagingMode() == ELauncherProfilePackagingModes::DoNotPackage && InBuildCookRun->IsCreatingDLC() && InBuildCookRun->IsPackingWithUnrealPak())
+				{
+					UATCommand += TEXT(" -stage");
+				}
+
+				FCommandDesc Desc;
+				FText Command = FText::Format(LOCTEXT("LauncherCookDesc", "Cook content for {0}"), FText::FromString(FString::Join(FinalPlatforms, TEXT("+") )));
+				Desc.Name = "Cook Task";
+				Desc.Desc = Command.ToString();
+				Desc.EndText = TEXT("********** COOK COMMAND COMPLETED **********");
+				OutCommands.Add(Desc);
+				if (CommandStart.Len() == 0)
+				{
+					CommandStart = TEXT("********** COOK COMMAND STARTED **********");
+				}
+			}
+			break;
+		case ELauncherProfileCookModes::OnTheFly:
 			{
-				// if our editor has nomcp then pass it through the launched game
-				UATCommand += TEXT(" -fastcook");
-			}
+				UATCommand += TEXT(" -cookonthefly");
+			
+				if (InBuildCookRun->IsUsingZenStore())
+				{
+					UATCommand += TEXT(" -zenstore");
+				}
 
-			if (InProfile->IsUsingZenStore())
+				TStringBuilder<64> InheritableCookOptions;
+				FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::CommandletContext, bOnlyInherited, InheritableCookOptions);
+
+				FString AdditionalOptions = InBuildCookRun->GetCookOptions();
+				if (!AdditionalOptions.IsEmpty() || (InheritableCookOptions.Len() > 0))
+				{
+					UATCommand += TEXT(" -additionalcookeroptions=\"");
+
+					// Escape any quotes in the argument list
+					UATCommand += AdditionalOptions.Replace(TEXT("\""), TEXT("\\\""));
+
+					if (InheritableCookOptions.Len() > 0)
+					{
+						if (!AdditionalOptions.IsEmpty())
+						{
+							UATCommand += TEXT(" ");
+						}
+						FString EscapedInheritableCookOptions(InheritableCookOptions);
+						EscapedInheritableCookOptions.ReplaceInline(TEXT("\""), TEXT("\\\""));
+						UATCommand += EscapedInheritableCookOptions;
+					}
+
+					// If the additional options ends with a slash, make sure we don't escape the quote
+					if (UATCommand.EndsWith("\\"))
+					{
+						UATCommand += TEXT("\\");
+					}
+
+					UATCommand += TEXT("\"");
+				}
+
+				if (FDerivedDataCacheInterface* DDC = GetDerivedDataCache())
+				{
+					UATCommand += FString::Printf(TEXT(" -ddc=%s"), DDC->GetGraphName());
+				}
+
+				//if UAT doesn't stick around as long as the process we are going to run, then we can't kill the COTF server when UAT goes down because the program
+				//will still need it.  If UAT DOES stick around with the process then we DO want the COTF server to die with UAT so the next time we launch we don't end up
+				//with two COTF servers.
+				if (bUATClosesAfterLaunch)
+				{
+					UATCommand += " -nokill";
+				}
+				UATCommand += MapList;
+
+				FCommandDesc Desc;
+				FText Command = LOCTEXT("LauncherCookOnTheFlyDesc", "Starting cook on the fly server");
+				Desc.Name = "Cook Server Task";
+				Desc.Desc = Command.ToString();
+				Desc.EndText = TEXT("********** COOK COMMAND COMPLETED **********");
+				OutCommands.Add(Desc);
+				if (CommandStart.Len() == 0)
+				{
+					CommandStart = TEXT("********** COOK COMMAND STARTED **********");
+				}
+			}
+			break;
+		case ELauncherProfileCookModes::OnTheFlyInEditor:
+			UATCommand += MapList;
+			UATCommand += " -skipcook -cookonthefly -CookInEditor";
+			if (InBuildCookRun->IsUsingZenStore())
 			{
 				UATCommand += TEXT(" -zenstore");
 			}
-
-			if (FDerivedDataCacheInterface* DDC = TryGetDerivedDataCache())
+			break;
+		case ELauncherProfileCookModes::ByTheBookInEditor:
+			UATCommand += MapList;
+			UATCommand += CultureList;
+			UATCommand += TEXT(" -skipcook -CookInEditor"); // don't cook anything the editor is doing it ;)
+			if (InBuildCookRun->IsUsingZenStore())
 			{
-				const TCHAR* GraphName = DDC->GetGraphName();
-				if (FCString::Strcmp(GraphName, DDC->GetDefaultGraphName()))
-				{
-					UATCommand += FString::Printf(TEXT(" -DDC=%s"), GraphName);
-				}
+				UATCommand += TEXT(" -zenstore");
 			}
-
-			if (InProfile->IsPackingWithUnrealPak())
+			if (InBuildCookRun->IsPackingWithUnrealPak())
 			{
 				UATCommand += TEXT(" -pak");
-				UATCommand += TEXT(" -stage");
-				if (InProfile->IsUsingIoStore())
+				if (InBuildCookRun->IsUsingIoStore())
 				{
 					UATCommand += TEXT(" -iostore");
 				}
-				if (InProfile->IsCompressed())
+				if (InBuildCookRun->IsCompressed())
 				{
 					UATCommand += TEXT(" -compressed");
 				}
 			}
-
-			if (InProfile->MakeBinaryConfig())
+			break;
+		case ELauncherProfileCookModes::DoNotCook:
+			UATCommand += TEXT(" -skipcook");
+			if (InBuildCookRun->IsUsingZenPakStreaming())
 			{
-				UATCommand += TEXT(" -makebinaryconfig");
+				UATCommand += FString::Printf(TEXT(" -skippak -ZenWorkspaceSharePath=\\\"%s\\\" "), *InBuildCookRun->GetZenPakStreamingPath() );
 			}
-
-			if ( InProfile->IsCreatingReleaseVersion() )
+			else if (InBuildCookRun->IsImportingZenSnapshot() && InBuildCookRun->IsPackingWithUnrealPak())
 			{
-				UATCommand += TEXT(" -createreleaseversion=");
-				UATCommand += InProfile->GetCreateReleaseVersionName();
-				
-			}
-
-			if ( InProfile->IsCreatingDLC() )
-			{
-				UATCommand += TEXT(" -dlcname=");
-				UATCommand += InProfile->GetDLCName();
-			}
-
-			if ( InProfile->IsDLCIncludingEngineContent() )
-			{
-				UATCommand += TEXT(" -DLCIncludeEngineContent");
-			}
-
-			if ( InProfile->IsGeneratingPatch() )
-			{
-				UATCommand += TEXT(" -generatepatch");
-
-				if ( InProfile->ShouldAddPatchLevel() )
+				UATCommand += TEXT(" -pak");
+				if (InBuildCookRun->IsUsingIoStore())
 				{
-					UATCommand += TEXT(" -addpatchlevel");
+					UATCommand += TEXT(" -iostore");
+				}
+				if (InBuildCookRun->IsCompressed())
+				{
+					UATCommand += TEXT(" -compressed");
 				}
 			}
-
-			if ( InProfile->IsGeneratingPatch() || 
-				InProfile->IsCreatingReleaseVersion() || 
-				InProfile->IsCreatingDLC() )
-			{
-				if ( InProfile->GetBasedOnReleaseVersionName().IsEmpty() == false )
-				{
-					UATCommand += TEXT(" -basedonreleaseversion=");
-					UATCommand += InProfile->GetBasedOnReleaseVersionName();
-				}
-
-				if (InProfile->GetOriginalReleaseVersionName().IsEmpty() == false)
-				{
-					UATCommand += TEXT(" -originalreleaseversion=");
-					UATCommand += InProfile->GetOriginalReleaseVersionName();
-				}
-			}
-
-			if (InProfile->IsGeneratingChunks())
-			{
-				UATCommand += TEXT(" -manifests");
-			}
-
-			if (InProfile->IsGenerateHttpChunkData())
-			{
-				auto Cmd = FString::Printf(TEXT(" -createchunkinstall -chunkinstalldirectory=\"%s\" -chunkinstallversion=\"%s\""), *InProfile->GetHttpChunkDataDirectory(), *InProfile->GetHttpChunkDataReleaseName());
-				UATCommand += Cmd;
-			}
-			
-			// Creating a packed DLC requires staging
-			if (InProfile->GetPackagingMode() == ELauncherProfilePackagingModes::DoNotPackage && InProfile->IsCreatingDLC() && InProfile->IsPackingWithUnrealPak())
-			{
-				UATCommand += TEXT(" -stage");
-			}
-
-			FCommandDesc Desc;
-			FText Command = FText::Format(LOCTEXT("LauncherCookDesc", "Cook content for {0}"), FText::FromString(Platforms.RightChop(1)));
-			Desc.Name = "Cook Task";
-			Desc.Desc = Command.ToString();
-			Desc.EndText = TEXT("********** COOK COMMAND COMPLETED **********");
-			OutCommands.Add(Desc);
-			if (CommandStart.Len() == 0)
-			{
-				CommandStart = TEXT("********** COOK COMMAND STARTED **********");
-			}
+			break;
 		}
-		break;
-	case ELauncherProfileCookModes::OnTheFly:
+
+		if ( InBuildCookRun->IsForDistribution() )
 		{
-			UATCommand += TEXT(" -cookonthefly");
-			
-			if (InProfile->IsUsingZenStore())
-			{
-				UATCommand += TEXT(" -zenstore");
-			}
-
-			TStringBuilder<64> InheritableCookOptions;
-			FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::CommandletContext, bOnlyInherited, InheritableCookOptions);
-
-			FString AdditionalOptions = InProfile->GetCookOptions();
-			if (!AdditionalOptions.IsEmpty() || (InheritableCookOptions.Len() > 0))
-			{
-				UATCommand += TEXT(" -additionalcookeroptions=\"");
-
-				// Escape any quotes in the argument list
-				UATCommand += AdditionalOptions.Replace(TEXT("\""), TEXT("\\\""));
-
-				if (InheritableCookOptions.Len() > 0)
-				{
-					if (!AdditionalOptions.IsEmpty())
-					{
-						UATCommand += TEXT(" ");
-					}
-					FString EscapedInheritableCookOptions(InheritableCookOptions);
-					EscapedInheritableCookOptions.ReplaceInline(TEXT("\""), TEXT("\\\""));
-					UATCommand += EscapedInheritableCookOptions;
-				}
-
-				// If the additional options ends with a slash, make sure we don't escape the quote
-				if (UATCommand.EndsWith("\\"))
-				{
-					UATCommand += TEXT("\\");
-				}
-
-				UATCommand += TEXT("\"");
-			}
-
-			if (FDerivedDataCacheInterface* DDC = GetDerivedDataCache())
-			{
-				UATCommand += FString::Printf(TEXT(" -ddc=%s"), DDC->GetGraphName());
-			}
-
-			//if UAT doesn't stick around as long as the process we are going to run, then we can't kill the COTF server when UAT goes down because the program
-			//will still need it.  If UAT DOES stick around with the process then we DO want the COTF server to die with UAT so the next time we launch we don't end up
-			//with two COTF servers.
-			if (bUATClosesAfterLaunch)
-			{
-				UATCommand += " -nokill";
-			}
-			UATCommand += MapList;
-
-			FCommandDesc Desc;
-			FText Command = LOCTEXT("LauncherCookOnTheFlyDesc", "Starting cook on the fly server");
-			Desc.Name = "Cook Server Task";
-			Desc.Desc = Command.ToString();
-			Desc.EndText = TEXT("********** COOK COMMAND COMPLETED **********");
-			OutCommands.Add(Desc);
-			if (CommandStart.Len() == 0)
-			{
-				CommandStart = TEXT("********** COOK COMMAND STARTED **********");
-			}
+			UATCommand += TEXT(" -distribution");
 		}
-		break;
-	case ELauncherProfileCookModes::OnTheFlyInEditor:
-		UATCommand += MapList;
-		UATCommand += " -skipcook -cookonthefly -CookInEditor";
-		if (InProfile->IsUsingZenStore())
-		{
-			UATCommand += TEXT(" -zenstore");
-		}
-		break;
-	case ELauncherProfileCookModes::ByTheBookInEditor:
-		UATCommand += MapList;
-		UATCommand += CultureList;
-		UATCommand += TEXT(" -skipcook -CookInEditor"); // don't cook anything the editor is doing it ;)
-		if (InProfile->IsUsingZenStore())
-		{
-			UATCommand += TEXT(" -zenstore");
-		}
-		if (InProfile->IsPackingWithUnrealPak())
-		{
-			UATCommand += TEXT(" -pak");
-			if (InProfile->IsUsingIoStore())
-			{
-				UATCommand += TEXT(" -iostore");
-			}
-			if (InProfile->IsCompressed())
-			{
-				UATCommand += TEXT(" -compressed");
-			}
-		}
-		break;
-	case ELauncherProfileCookModes::DoNotCook:
-		UATCommand += TEXT(" -skipcook");
-		if (InProfile->IsUsingZenPakStreaming())
-		{
-			UATCommand += FString::Printf(TEXT(" -skippak -ZenWorkspaceSharePath=\\\"%s\\\" "), *InProfile->GetZenPakStreamingPath() );
-		}
-		break;
-	}
 
-	if ( InProfile->IsForDistribution() )
-	{
-		UATCommand += TEXT(" -distribution");
-	}
-
-	switch (InProfile->GetIncrementalCookMode())
-	{
-		case ELauncherProfileIncrementalCookMode::ModifiedOnly:
+		if (InBuildCookRun->IsCookingIncrementally())
 		{
 			UATCommand += TEXT(" -iterativecooking");
 		}
-		break;
 
-		case ELauncherProfileIncrementalCookMode::ModifiedAndDependencies:
+		if ( InBuildCookRun->IsIterateSharedCookedBuild() )
 		{
-			UATCommand += TEXT(" -cookincremental");
+			UATCommand += TEXT(" -iteratesharedcookedbuild=usesyncedbuild");
 		}
-		break;
-	}
 
-	if ( InProfile->IsIterateSharedCookedBuild() )
-	{
-		UATCommand += TEXT(" -iteratesharedcookedbuild=usesyncedbuild");
-	}
-
-	if (InProfile->GetSkipCookingEditorContent())
-	{
-		UATCommand += TEXT(" -SkipCookingEditorContent");
+		if (InBuildCookRun->GetSkipCookingEditorContent())
+		{
+			UATCommand += TEXT(" -SkipCookingEditorContent");
+		}
 	}
 
 	FString StageAdditionalCommandLine;
-	if (InProfile->IsUsingIoStore() &&
-		InProfile->GetReferenceContainerGlobalFileName().Len())
+	if (InBuildCookRun->IsUsingIoStore() &&
+		InBuildCookRun->GetReferenceContainerGlobalFileName().Len())
 	{
-		StageAdditionalCommandLine += TEXT(" -ReferenceContainerGlobalFileName=\"") + InProfile->GetReferenceContainerGlobalFileName() + TEXT("\"");
-		if (InProfile->GetReferenceContainerCryptoKeysFileName().Len())
+		StageAdditionalCommandLine += TEXT(" -ReferenceContainerGlobalFileName=\"") + InBuildCookRun->GetReferenceContainerGlobalFileName() + TEXT("\"");
+		if (InBuildCookRun->GetReferenceContainerCryptoKeysFileName().Len())
 		{
-			StageAdditionalCommandLine += TEXT(" -ReferenceContainerCryptoKeys=\"") + InProfile->GetReferenceContainerCryptoKeysFileName() + TEXT("\"") ;
+			StageAdditionalCommandLine += TEXT(" -ReferenceContainerCryptoKeys=\"") + InBuildCookRun->GetReferenceContainerCryptoKeysFileName() + TEXT("\"") ;
 		}
 	}
 
 	// stage/package/deploy
-	if (InProfile->GetDeploymentMode() != ELauncherProfileDeploymentModes::DoNotDeploy)
+	if (bPreStaged)
 	{
-		switch (InProfile->GetDeploymentMode())
+		UATCommand += TEXT(" -prestaged");
+	}
+
+	if (InBuildCookRun->GetDeploymentMode() != ELauncherProfileDeploymentModes::DoNotDeploy)
+	{
+		switch (InBuildCookRun->GetDeploymentMode())
 		{
 		case ELauncherProfileDeploymentModes::CopyRepository:
 			{
@@ -1022,10 +1106,9 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 				UATCommand += CommandLine;
 				UATCommand += StageDirectory;
 				UATCommand += DeviceCommand;
-				UATCommand += AdditionalCommandLine;
 
 				FCommandDesc Desc;
-				FText Command = FText::Format(LOCTEXT("LauncherDeployDesc", "Deploying content for {0}"), FText::FromString(Platforms.RightChop(1)));
+				FText Command = FText::Format(LOCTEXT("LauncherDeployDesc", "Deploying content for {0}"), FText::FromString(FString::Join(FinalPlatforms, TEXT("+") )));
 				Desc.Name = "Deploy Task";
 				Desc.Desc = Command.ToString();
 				Desc.EndText = TEXT("********** DEPLOY COMMAND COMPLETED **********");
@@ -1039,9 +1122,13 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 
 		case ELauncherProfileDeploymentModes::CopyToDevice:
 			{
-				if (InProfile->IsDeployingIncrementally())
+				if (InBuildCookRun->IsDeployingIncrementally())
 				{
 					UATCommand += " -iterativedeploy";
+				}
+				if (InBuildCookRun->GetPackagingMode() == ELauncherProfilePackagingModes::Locally)
+				{
+					UATCommand += TEXT(" -package");
 				}
 			}
 		case ELauncherProfileDeploymentModes::FileServer:
@@ -1050,11 +1137,10 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 				UATCommand += CommandLine;
 				UATCommand += StageDirectory;
 				UATCommand += DeviceCommand;
-				UATCommand += AdditionalCommandLine;
 				UATCommand += StageAdditionalCommandLine;
 
 				FCommandDesc Desc;
-				FText Command = FText::Format(LOCTEXT("LauncherDeployDesc", "Deploying content for {0}"), FText::FromString(Platforms.RightChop(1)));
+				FText Command = FText::Format(LOCTEXT("LauncherDeployDesc", "Deploying content for {0}"), FText::FromString(FString::Join(FinalPlatforms, TEXT("+") )));
 				Desc.Name = "Deploy Task";
 				Desc.Desc = Command.ToString();
 				Desc.EndText = TEXT("********** DEPLOY COMMAND COMPLETED **********");
@@ -1066,41 +1152,23 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 			}
 			break;
 		}
-
-		// run
-		if (InProfile->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch && InProfile->GetAutomatedTests().Num() == 0)
-		{
-			UATCommand += TEXT(" -run ");
-
-			FCommandDesc Desc;
-			FText Command = FText::Format(LOCTEXT("LauncherRunDesc", "Launching on {0}"), FText::FromString(DeviceNames.RightChop(1)));
-			Desc.Name = "Run Task";
-			Desc.Desc = Command.ToString();
-			Desc.EndText = TEXT("********** RUN COMMAND COMPLETED **********");
-			OutCommands.Add(Desc);
-			if (CommandStart.Len() == 0)
-			{
-				CommandStart = TEXT("********** RUN COMMAND STARTED **********");
-			}
-		}
 	}
 	else
 	{
-		if (InProfile->IsIncludingPrerequisites())
+		if (InBuildCookRun->IsIncludingPrerequisites())
 		{
 			UATCommand += TEXT(" -prereqs");
 		}
 
-		if (InProfile->GetPackagingMode() == ELauncherProfilePackagingModes::Locally)
+		if (InBuildCookRun->GetPackagingMode() == ELauncherProfilePackagingModes::Locally)
 		{
 			UATCommand += TEXT(" -stage -package");
 			UATCommand += StageDirectory;
 			UATCommand += CommandLine;
-			UATCommand += AdditionalCommandLine;
 			UATCommand += StageAdditionalCommandLine;
 
 			FCommandDesc Desc;
-			FText Command = FText::Format(LOCTEXT("LauncherPackageDesc", "Packaging content for {0}"), FText::FromString(Platforms.RightChop(1)));
+			FText Command = FText::Format(LOCTEXT("LauncherPackageDesc", "Packaging content for {0}"), FText::FromString(FString::Join(FinalPlatforms, TEXT("+") )));
 			Desc.Name = "Package Task";
 			Desc.Desc = Command.ToString();
 			Desc.EndText = TEXT("********** PACKAGE COMMAND COMPLETED **********");
@@ -1111,12 +1179,12 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 			}
 		}
 
-		if (InProfile->IsArchiving())
+		if (InBuildCookRun->IsArchiving())
 		{
-			UATCommand += FString::Printf(TEXT(" -archive -archivedirectory=\"%s\""), *InProfile->GetArchiveDirectory());
+			UATCommand += FString::Printf(TEXT(" -archive -archivedirectory=\"%s\""), *InBuildCookRun->GetArchiveDirectory());
 
 			FCommandDesc Desc;
-			FText Command = FText::Format(LOCTEXT("LauncherArchiveDesc", "Archiving content for {0}"), FText::FromString(Platforms.RightChop(1)));
+			FText Command = FText::Format(LOCTEXT("LauncherArchiveDesc", "Archiving content for {0}"), FText::FromString(FString::Join(FinalPlatforms, TEXT("+") )));
 			Desc.Name = "Archive Task";
 			Desc.Desc = Command.ToString();
 			Desc.EndText = TEXT("********** ARCHIVE COMMAND COMPLETED **********");
@@ -1128,63 +1196,109 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		}
 	}
 
-	return UATCommand;
-}
-
-
-FString FLauncherWorker::CreateUATCommandForAutomatedTests( const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& OutCommandStart )
-{
-	FString UATCommand;
-
-	if (InProfile->GetAutomatedTests().Num() > 0)
+	// run
+	if (bRun)
 	{
-		TArray<ILauncherProfileAutomatedTestRef> PrioritizedAutomatedTests = InProfile->GetAutomatedTests();
-		PrioritizedAutomatedTests.Sort([]( const ILauncherProfileAutomatedTestRef& A, const ILauncherProfileAutomatedTestRef& B)
-		{
-			return A->GetPriority() < B->GetPriority();
-		});
-
-		for (const ILauncherProfileAutomatedTestRef& AutomatedTest : PrioritizedAutomatedTests)
-		{
-			FString AutomatedTestCommand = CreateUATCommandForAutomatedTest(AutomatedTest, InProfile, InPlatforms, OutCommands, OutCommandStart);
-			UATCommand += AutomatedTestCommand + TEXT(" ");
-		}
+		UATCommand += TEXT(" -run ");
 
 		FCommandDesc Desc;
-		FText Command = LOCTEXT("LauncherAutoTestDesc", "Automated Testing");
-		Desc.Name = "Automated Testing Task";
+		FText Command = FText::Format(LOCTEXT("LauncherRunDesc", "Launching on {0}"), FText::FromString(DeviceNames.RightChop(1)));
+		Desc.Name = "Run Task";
 		Desc.Desc = Command.ToString();
-		Desc.EndText = TEXT("********** AUTOMATED TESTS COMPLETED **********"); // @note: this isn't actually logged anywhere - this is the last real task so it will advance automatically
+		Desc.EndText = TEXT("********** RUN COMMAND COMPLETED **********");
 		OutCommands.Add(Desc);
+		if (CommandStart.Len() == 0)
+		{
+			CommandStart = TEXT("********** RUN COMMAND STARTED **********");
+		}
 	}
 
-	return UATCommand;
+
+	FString AdditionalUATCommandLine = InBuildCookRun->GetAdditionalUATCommandLine();
+	if (!AdditionalUATCommandLine.IsEmpty())
+	{
+		AdditionalUATCommandLine.ReplaceInline(TEXT("\""), TEXT("\\\""));
+
+		UATCommand += TEXT(" ");
+		UATCommand += AdditionalUATCommandLine;
+	}
+
+	// Dispatch the event which may further customize the command line passed to the automated test.
+	FUATCommandPostProcessParameters PostProcessParameters =
+	{
+		.bShouldBeSkipped = false, // don't skip by default
+		.Profile = InProfile,
+		.UATCommand = InBuildCookRun,
+		.UATCommandLine = UATCommand,
+		.Commands = OutCommands,
+		.CommandStart = CommandStart,
+	};
+	LauncherProfileManager->OnPostProcessUATCommandLine().Broadcast(PostProcessParameters);
+	if (PostProcessParameters.bShouldBeSkipped)
+	{
+		UE_LOGF(LogLauncherProfile, Log, "skipping BuildCookRun %ls", InBuildCookRun->GetInternalName() );
+		return FString();
+	}
+
+
+
+	return FinalizeCommandLine(UATCommand);
 }
 
 
-FString FLauncherWorker::CreateUATCommandForAutomatedTest( const ILauncherProfileAutomatedTestRef& InAutomatedTest, const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& OutCommandStart )
+FString FLauncherWorker::CreateUATCommandForAutomatedTest( const ILauncherProfileAutomatedTestRef& InAutomatedTest, const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& OutCommandStart, const FCommandAdjustments& Adjustments )
 {
+	checkf(InAutomatedTest->GetOrder() >= 0, TEXT("Automated tests should not have negative order"));
+
+
 	// skip disabled tests
 	if (!InAutomatedTest->IsEnabled())
 	{
 		return FString();
 	}
-
+	
 	ILauncherProfileManagerRef LauncherProfileManager = FModuleManager::LoadModuleChecked<ILauncherServicesModule>("LauncherServices").GetProfileManager();
+
+
+	// @todo: could potentially add BuildConfiguation, LocalExecutable, Command Line, DeviceIDs and Platforms to each automated test so they can be run without a BCR... but maybe an overkill?
+	// ...for now, generate values based on unified values from the BuildCookRuns
+	EBuildConfiguration BuildConfiguration = EBuildConfiguration::Development;
+	bool bUsingLocalExecutables = false;
+	FString LaunchCommandLineParameters;
+	TArray<FString> DeviceIDs;
+	TArray<FString> SelectedPlatforms = InPlatforms;
+	for (ILauncherProfileBuildCookRunRef BuildCookRun : InProfile->GetBuildCookRunCommands())
+	{
+		if (BuildCookRun->IsEnabled())
+		{
+			BuildConfiguration = FMath::Max( BuildCookRun->GetBuildConfiguration(), BuildConfiguration );
+			LaunchCommandLineParameters += TEXT(" ");
+			LaunchCommandLineParameters += BuildCookRun->GetAdditionalCommandLineParameters();
+			bUsingLocalExecutables |= BuildCookRun->ShouldBuild();
+			if (BuildCookRun->GetDeployedDeviceGroup().IsValid())
+			{
+				for (const FString& DeviceID : BuildCookRun->GetDeployedDeviceGroup()->GetDeviceIDs())
+				{
+					DeviceIDs.AddUnique(DeviceID);
+				}
+			}
+		}
+	}
+	LaunchCommandLineParameters.TrimStartInline();
 
 
 	// basic command parameters
 	FString AutomatedTestCommand = FString::Printf( TEXT("%s -utf8output -nop4 "), *InAutomatedTest->GetUATCommand() );
-	AutomatedTestCommand += FString::Printf(TEXT("-project=\"%s\" "), *InProfile->GetProjectPath());
-	AutomatedTestCommand += FString::Printf(TEXT("-configuration=%s "), LexToString(InProfile->GetBuildConfiguration()) );
+	AutomatedTestCommand += FString::Printf(TEXT("-project=\"%s\" "), *FPaths::ConvertRelativePathToFull(InProfile->GetProjectPath()));
+	AutomatedTestCommand += FString::Printf(TEXT("-configuration=%s "), LexToString(BuildConfiguration) );
 	AutomatedTestCommand += FString::Printf(TEXT("-tests=%s "), *InAutomatedTest->GetTests());
 
 	// collect platforms
 	FString ServerPlatforms = TEXT("");
 	FString Platforms = TEXT("");
-	for (int32 PlatformIndex = 0; PlatformIndex < InPlatforms.Num(); ++PlatformIndex)
+	for (int32 PlatformIndex = 0; PlatformIndex < SelectedPlatforms.Num(); ++PlatformIndex)
 	{
-		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(FName(*InPlatforms[PlatformIndex]));
+		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(FName(*SelectedPlatforms[PlatformIndex]));
 		if (ensure(PlatformInfo))
 		{
 			FString& PlatformString = (PlatformInfo->PlatformType == EBuildTargetType::Server) ? ServerPlatforms : Platforms;
@@ -1212,7 +1326,7 @@ FString FLauncherWorker::CreateUATCommandForAutomatedTest( const ILauncherProfil
 	}
 
 	// use the local executables we just made if necessary
-	if (InProfile->ShouldBuild())
+	if (bUsingLocalExecutables)
 	{
 		AutomatedTestCommand += TEXT("-dev ");
 	}
@@ -1232,11 +1346,10 @@ FString FLauncherWorker::CreateUATCommandForAutomatedTest( const ILauncherProfil
 	};
 
 	// specify the devices to use
-	ILauncherDeviceGroupPtr DeviceGroup = InProfile->GetDeployedDeviceGroup();
-	if (DeviceGroup.IsValid() && DeviceGroup->GetNumDevices() > 0)
+	if (DeviceIDs.Num() > 0)
 	{
 		FString DeviceNames;
-		for (const FString& DeviceId : DeviceGroup->GetDeviceIDs())
+		for (const FString& DeviceId : DeviceIDs)
 		{
 			FString FinalDeviceId = DeviceId.TrimStartAndEnd().Replace(TEXT("@"), TEXT(":"));
 			if (!FinalDeviceId.IsEmpty())
@@ -1250,9 +1363,47 @@ FString FLauncherWorker::CreateUATCommandForAutomatedTest( const ILauncherProfil
 		}
 	}
 
-	// final extra command line parameters
-	FString AdditionalCommandLine = InAutomatedTest->GetAdditionalCommandLine();
+	// Profile 'additional command line parameters' are commands for the app wrapped in the flag -addcmdline in CreateUATCommand. Wrap the value if 
+	// it exists in the automated test equivalent which is -Args. 
+	FString AdditionalCommandLine;
+
+	// Append the tests command line parameters
+	FString LaunchAdditionalCommandLine = LaunchCommandLineParameters;
+	if (!LaunchAdditionalCommandLine.IsEmpty())
+	{
+		AdditionalCommandLine = FString::Printf(TEXT("-Args=\"%s\""), *LaunchAdditionalCommandLine.Replace(TEXT("\""), TEXT("\\\"")));
+	}
+
+	// Append the tests additional command line parameters
+	FString AdditionalUATCommandLine = InAutomatedTest->GetAdditionalUATCommandLine();
+	if (!AdditionalUATCommandLine.IsEmpty())
+	{
+		AdditionalUATCommandLine.ReplaceInline(TEXT("\""), TEXT("\\\""));
+
+		AdditionalCommandLine += TEXT(" ");
+		AdditionalCommandLine += AdditionalUATCommandLine;
+	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	LauncherProfileManager->OnPostProcessAutomatedTestCommandLine().Broadcast(InAutomatedTest, InProfile, AdditionalCommandLine);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Dispatch the event which may further customize the command line passed to the automated test.
+	FUATCommandPostProcessParameters PostProcessParameters =
+	{
+		.bShouldBeSkipped = true, // skip tests by default unless something explicitly requets it
+		.Profile = InProfile,
+		.UATCommand = InAutomatedTest,
+		.UATCommandLine = AdditionalCommandLine,
+		.Commands = OutCommands,
+		.CommandStart = OutCommandStart,
+	};
+	LauncherProfileManager->OnPostProcessUATCommandLine().Broadcast(PostProcessParameters);
+	if (PostProcessParameters.bShouldBeSkipped)
+	{
+		UE_LOGF(LogLauncherProfile, Log, "skipping automated test %ls", InAutomatedTest->GetInternalName() );
+		return FString();
+	}
 
 	if (!AdditionalCommandLine.IsEmpty())
 	{
@@ -1260,16 +1411,89 @@ FString FLauncherWorker::CreateUATCommandForAutomatedTest( const ILauncherProfil
 		AutomatedTestCommand += AdditionalCommandLine;
 	}
 
-	return AutomatedTestCommand;
+	return FinalizeCommandLine(AutomatedTestCommand);
 }
+
+
+FString FLauncherWorker::CreateUATCommand( const ILauncherProfileUATCommandRef& InUATCommand, const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& OutCommandStart, const FCommandAdjustments& Adjustments )
+{
+	// skip disabled tests
+	if (!InUATCommand->IsEnabled())
+	{
+		return FString();
+	}
+
+	// special case for automated tests
+	ILauncherProfileAutomatedTestPtr AutomatedTest = InUATCommand->AsAutomatedTest();
+	if (AutomatedTest.IsValid())
+	{
+		return CreateUATCommandForAutomatedTest(AutomatedTest.ToSharedRef(), InProfile, InPlatforms, OutCommands, OutCommandStart, Adjustments);
+	}
+
+	// special case for BuildCookRun
+	ILauncherProfileBuildCookRunPtr BuildCookRun = InUATCommand->AsBuildCookRun();
+	if (BuildCookRun.IsValid())
+	{
+		return CreateUATCommandForBuildCookRun(BuildCookRun.ToSharedRef(), InProfile, OutCommands, OutCommandStart, Adjustments);
+	}
+
+
+	// basic command parameters
+	FString UATCommandLine = FString::Printf( TEXT("%s "), *InUATCommand->GetUATCommand() );
+
+	FString AdditionalUATCommandLine = InUATCommand->GetAdditionalUATCommandLine();
+	if (!AdditionalUATCommandLine.IsEmpty())
+	{
+		AdditionalUATCommandLine.ReplaceInline(TEXT("\""), TEXT("\\\""));
+
+		UATCommandLine += TEXT(" ");
+		UATCommandLine += AdditionalUATCommandLine;
+	}
+
+	// Dispatch the event which may further customize the command line passed to the automated test.
+	ILauncherProfileManagerRef LauncherProfileManager = FModuleManager::LoadModuleChecked<ILauncherServicesModule>("LauncherServices").GetProfileManager();
+
+	FUATCommandPostProcessParameters PostProcessParameters =
+	{
+		.bShouldBeSkipped = true, // skip general-purpose UAT commands unless something explicitly requets it
+		.Profile = InProfile,
+		.UATCommand = InUATCommand,
+		.UATCommandLine = UATCommandLine,
+		.Commands = OutCommands,
+		.CommandStart = OutCommandStart,
+	};
+	LauncherProfileManager->OnPostProcessUATCommandLine().Broadcast(PostProcessParameters);
+	if (PostProcessParameters.bShouldBeSkipped)
+	{
+		UE_LOGF(LogLauncherProfile, Log, "skipping UAT command %ls", InUATCommand->GetInternalName() );
+		return FString();
+	}
+
+
+	return FinalizeCommandLine(UATCommandLine);
+
+}
+
+
 
 FString FLauncherWorker::MakeBuildCookRunParamsForProjectCustomBuild(const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms)
 {
+	// this function can only support one build cook run command (aka "classic launcher profiles")
+	TArray<ILauncherProfileBuildCookRunRef> AllBuildCookRunCmds = InProfile->GetBuildCookRunCommands();
+	if (AllBuildCookRunCmds.Num() != 1)
+	{
+		return FString();
+	}
+	ILauncherProfileBuildCookRunRef BuildCookRun = AllBuildCookRunCmds[0];
+	
+
+
 	// get the basic UAT command line
 	FLauncherWorker TempWorker(NoInit);
 	TArray<FCommandDesc> Commands;
 	FString CommandStart;
-	FString BuildCookRunParams = TempWorker.CreateUATCommand(InProfile, InPlatforms, Commands, CommandStart, true);
+	const FCommandAdjustments Adjustments;
+	FString BuildCookRunParams = TempWorker.CreateUATCommandForBuildCookRun(AllBuildCookRunCmds[0], InProfile, Commands, CommandStart, Adjustments, true);
 
 	// optional project
 	if (InProfile->HasProjectSpecified())
@@ -1288,17 +1512,17 @@ FString FLauncherWorker::MakeBuildCookRunParamsForProjectCustomBuild(const ILaun
 	}
 
 	// optional device
-	if ( InProfile->GetDeploymentMode() == ELauncherProfileDeploymentModes::CopyToDevice || 
-		 InProfile->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch ||
-		 InProfile->GetDeployedDeviceGroup() != nullptr )
+	if ( BuildCookRun->GetDeploymentMode() == ELauncherProfileDeploymentModes::CopyToDevice || 
+		 BuildCookRun->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch ||
+		 BuildCookRun->GetDeployedDeviceGroup() != nullptr )
 	{
 		BuildCookRunParams += TEXT(" -device={DeviceId}");
 	}
 
 	// configuration
-	if (InProfile->GetBuildConfiguration() != EBuildConfiguration::Unknown)
+	if (BuildCookRun->GetBuildConfiguration() != EBuildConfiguration::Unknown)
 	{
-		BuildCookRunParams += FString::Printf( TEXT(" -configuration=%s"), LexToString(InProfile->GetBuildConfiguration()) );
+		BuildCookRunParams += FString::Printf( TEXT(" -configuration=%s"), LexToString(BuildCookRun->GetBuildConfiguration()) );
 	}
 
 	return BuildCookRunParams;
@@ -1306,23 +1530,198 @@ FString FLauncherWorker::MakeBuildCookRunParamsForProjectCustomBuild(const ILaun
 
 
 
-
-/* FLauncherWorker implementation
- *****************************************************************************/
-
-void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfile )
+ILauncherProfileUATCommandPtr FLauncherWorker::MakeTemporaryUnifiedRunCommand(const ILauncherProfileRef& InProfile)
 {
-	FPlatformProcess::CreatePipe(ReadPipe, WritePipe);
-
-	// create task chains
-	TArray<FString> Platforms;
-	if (InProfile->GetCookMode() == ELauncherProfileCookModes::ByTheBook || InProfile->ShouldBuild())
+	// find all BuildCookRun commands that want to run that we are able to unify
+	TArray<ILauncherProfileBuildCookRunRef> BuildCookRuns;
+	for (const ILauncherProfileBuildCookRunRef& BuildCookRun : InProfile->GetBuildCookRunCommands())
 	{
-		Platforms = InProfile->GetCookedPlatforms();
+		if (BuildCookRun->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch && !BuildCookRun->IsUsingZenPakStreaming() && BuildCookRun->IsEnabled())
+		{
+			BuildCookRuns.Add(BuildCookRun);
+		}
+	}
+
+	// nothing to do if there's nothing to unify
+	if (BuildCookRuns.Num() < 2)
+	{
+		return nullptr;
+	}
+
+	const TArray<FTargetInfo>& BuildTargets = FDesktopPlatformModule::Get()->GetTargetsForProject(InProfile->GetProjectPath());
+	ILauncherProfileManagerRef LauncherProfileManager = FModuleManager::LoadModuleChecked<ILauncherServicesModule>("LauncherServices").GetProfileManager();
+	ILauncherProfileBuildCookRunPtr UnifiedRunCommand = MakeShared<FLauncherProfileBuildCookRun>(LauncherProfileManager, nullptr, TEXT("TEMP_UnifiedRunCommand") );
+
+
+	auto CombineCommandLine = []( const FString& A, const FString& B)
+	{
+		if (A.IsEmpty())
+		{
+			return B;
+		}
+		else if (B.IsEmpty())
+		{
+			return A;
+		}
+		else
+		{
+			return A + TEXT(" ") + B;
+		}
+	};
+
+	auto GetCommandLine = []( const ILauncherProfileBuildCookRunPtr& BuildCookRun, EBuildTargetType BuildTarget )
+	{
+		if (BuildTarget == EBuildTargetType::Unknown)
+		{
+			return BuildCookRun->GetAdditionalCommandLineParameters();
+		}
+		else
+		{
+			return BuildCookRun->GetAdditionalTargetCommandLineParameters(BuildTarget);
+		}
+	};
+
+	auto SetCommandLine = []( const ILauncherProfileBuildCookRunPtr& BuildCookRun, EBuildTargetType BuildTarget, const FString& CommandLine )
+	{
+		if (BuildTarget == EBuildTargetType::Unknown)
+		{
+			BuildCookRun->SetAdditionalCommandLineParameters(CommandLine);
+		}
+		else
+		{
+			BuildCookRun->SetAdditionalTargetCommandLineParameters(CommandLine, BuildTarget);
+		}
+	};
+
+	auto MergeCommandLine = [this, UnifiedRunCommand, CombineCommandLine, GetCommandLine, SetCommandLine]( EBuildTargetType BuildTarget, const FString& OtherCommandLine)
+	{
+		FString CombinedCommandLine = FinalizeCommandLine(CombineCommandLine( GetCommandLine(UnifiedRunCommand, BuildTarget), OtherCommandLine ));
+		SetCommandLine( UnifiedRunCommand, BuildTarget, CombinedCommandLine);
+	};
+
+	auto GetBuildTargetType = [BuildTargets]( const FString& BuildTargetName )
+	{
+		for (const FTargetInfo& BuildTarget : BuildTargets)
+		{
+			if (BuildTarget.Name == BuildTargetName)
+			{
+				return BuildTarget.Type;
+			}
+		}
+
+		return EBuildTargetType::Unknown;
+	};
+
+
+	UnifiedRunCommand->SetDeployedDeviceGroup( LauncherProfileManager->CreateUnmanagedDeviceGroup() );
+
+	UnifiedRunCommand->SetDescription(TEXT("Unified Run"));
+	UnifiedRunCommand->SetBuildMode(ELauncherProfileBuildModes::DoNotBuild);
+	UnifiedRunCommand->SetCookMode(ELauncherProfileCookModes::DoNotCook);
+	UnifiedRunCommand->SetPackagingMode(ELauncherProfilePackagingModes::DoNotPackage);
+	UnifiedRunCommand->SetDeploymentMode(ELauncherProfileDeploymentModes::DoNotDeploy);
+	UnifiedRunCommand->SetLaunchMode(ELauncherProfileLaunchModes::DefaultRole);
+	UnifiedRunCommand->SetAdditionalUATCommandLine(TEXT(" -skipbuild -skipcook -skipstage -skipdeploy")); // @todo: check if any of these are implied by the items above
+
+	bool bFirstItem = true;
+	for ( const ILauncherProfileBuildCookRunRef& BuildCookRun : BuildCookRuns)
+	{
+		// unify platforms & targets
+		for (const FString& CookedPlatform : BuildCookRun->GetCookedPlatforms())
+		{
+			UnifiedRunCommand->AddCookedPlatform(CookedPlatform);
+		}
+
+		for (const FString& BuildTarget : BuildCookRun->GetBuildTargets())
+		{
+			UnifiedRunCommand->AddBuildTarget(BuildTarget);
+			UnifiedRunCommand->SetBuildTargetSpecified(true);
+		}
+
+		// unify architectures
+		TArray<FString> ClientArchitectures;
+		for (const FString& ClientArchitecture : BuildCookRun->GetClientArchitectures())
+		{
+			ClientArchitectures.AddUnique(ClientArchitecture);
+		}
+		UnifiedRunCommand->SetClientArchitectures(ClientArchitectures);
+
+		TArray<FString> ServerArchitectures;
+		for (const FString& ServerArchitecture : BuildCookRun->GetServerArchitectures())
+		{
+			ServerArchitectures.AddUnique(ServerArchitecture);
+		}
+		UnifiedRunCommand->SetServerArchitectures(ServerArchitectures);
+
+		TArray<FString> EditorArchitectures;
+		for (const FString& EditorArchitecture : BuildCookRun->GetEditorArchitectures())
+		{
+			EditorArchitectures.AddUnique(EditorArchitecture);
+		}
+		UnifiedRunCommand->SetEditorArchitectures(EditorArchitectures);
+
+		// unify launch command lines
+		EBuildTargetType SingleBuildTarget = (BuildCookRun->GetBuildTargets().Num() == 1) ? GetBuildTargetType(BuildCookRun->GetBuildTargets()[0]) : EBuildTargetType::Unknown;
+
+		const EBuildTargetType SupportedBuildTargets[] = { EBuildTargetType::Unknown, EBuildTargetType::Client, EBuildTargetType::Server, EBuildTargetType::Game, EBuildTargetType::Editor };
+		for (const EBuildTargetType BuildTarget : SupportedBuildTargets)
+		{
+			// copy the per-target type command line over - only if the build target matches, or the source has many targets anyway
+			if (SingleBuildTarget == EBuildTargetType::Unknown || SingleBuildTarget == BuildTarget)
+			{
+				MergeCommandLine( BuildTarget, GetCommandLine(BuildCookRun, BuildTarget) );
+			}
+
+			// copy the target-agnostic command line over into the target-specific command line property
+			if (SingleBuildTarget != EBuildTargetType::Unknown && BuildTarget == EBuildTargetType::Unknown)
+			{
+				MergeCommandLine( SingleBuildTarget, GetCommandLine(BuildCookRun, BuildTarget) );
+			}
+
+		}
+
+		// unify devices
+		for ( const FString& DeviceId : BuildCookRun->GetDeployedDeviceGroup()->GetDeviceIDs())
+		{
+			UnifiedRunCommand->GetDeployedDeviceGroup()->AddDevice(DeviceId);
+		}
+
+		// first come, first served on the initial map
+		if (UnifiedRunCommand->GetDefaultLaunchRole()->GetInitialMap().IsEmpty())
+		{
+			UnifiedRunCommand->GetDefaultLaunchRole()->SetInitialMap(BuildCookRun->GetDefaultLaunchRole()->GetInitialMap());
+		}
+
+		// get consensus on using a pre-staged build
+		if (bFirstItem && BuildCookRun->IsUsingPreStagedBuild())
+		{
+			UnifiedRunCommand->SetUsePreStagedBuild(true);
+		}
+		else if (!bFirstItem && BuildCookRun->IsUsingPreStagedBuild() != UnifiedRunCommand->IsUsingPreStagedBuild())
+		{
+			// @todo: surface this better
+			UE_LOGF(LogLauncherProfile, Warning, "Cannot create unified build cook run because not all builds agree on whether to use a pre-staged build");
+			return nullptr;
+		}
+
+		// ... @todo: any other properties that need unification? ...
+
+
+		bFirstItem = false;
+	}
+
+	return UnifiedRunCommand;
+}
+
+TArray<FString> FLauncherWorker::FinalizePlatforms( const TArray<FString>& CookPlatforms, const ILauncherDeviceGroupPtr& DeviceGroup, bool bPreferCookedPlatforms ) const
+{
+	TArray<FString> Platforms;
+	if (bPreferCookedPlatforms)
+	{
+		Platforms = CookPlatforms;
 	}
 
 	// determine deployment platforms
-	ILauncherDeviceGroupPtr DeviceGroup = InProfile->GetDeployedDeviceGroup();
 	FName Variant = NAME_None;
 
 	if (DeviceGroup.IsValid() && Platforms.Num() < 1)
@@ -1344,16 +1743,67 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 		}
 	}
 
-#if !WITH_EDITOR
-	// can't cook by the book in the editor if we are not in the editor...
-	check( InProfile->GetCookMode() != ELauncherProfileCookModes::ByTheBookInEditor );
-	check( InProfile->GetCookMode() != ELauncherProfileCookModes::OnTheFlyInEditor );
-#endif
-
-	TSharedPtr<FLauncherTask> NextTask;
-	auto AddTask = [this, &NextTask](TSharedPtr<FLauncherTask> NewTask)
+	// could not get a platform from the device proxy (suggesting to use the default device) so use the selected cook platforms
+	if (Platforms.Num() == 0)
 	{
-		NewTask->OnStarted().AddRaw(this, &FLauncherWorker::OnTaskStarted);
+		Platforms = CookPlatforms;
+	}
+
+	return MoveTemp(Platforms);
+}
+
+FString FLauncherWorker::FinalizeCommandLine( const FString& CommandLine ) const
+{
+	const TCHAR* CommandLinePtr = CommandLine.GetCharArray().GetData();
+	
+	TArray<FString> Result;
+
+	FString Token;
+	while( CommandLinePtr != nullptr && FParse::Token(CommandLinePtr, Token, false) )
+	{
+		Result.AddUnique(Token);
+	}
+
+	return FString::Join(Result, TEXT(" "));
+}
+
+
+
+/* FLauncherWorker implementation
+ *****************************************************************************/
+
+void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfile )
+{
+	InputPipe = UE::HAL::NewPipe;
+
+	TArray<FString> Platforms;
+	TArray<FString> DeviceIDs;
+	for (const ILauncherProfileBuildCookRunRef& BuildCookRun : InProfile->GetBuildCookRunCommands())
+	{
+		bool bPreferCookedPlatforms = BuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBook || BuildCookRun->ShouldBuild();
+		TArray<FString> FinalPlatforms = FinalizePlatforms(BuildCookRun->GetCookedPlatforms(), BuildCookRun->GetDeployedDeviceGroup(), bPreferCookedPlatforms);
+		for (const FString& Platform : FinalPlatforms)
+		{
+			Platforms.AddUnique(Platform);
+		}
+
+		for (const FString& DeviceID : BuildCookRun->GetDeployedDeviceGroup()->GetDeviceIDs())
+		{
+			DeviceIDs.AddUnique(DeviceID);
+		}
+
+#if !WITH_EDITOR
+		// can't cook by the book in the editor if we are not in the editor...
+		check( BuildCookRun->GetCookMode() != ELauncherProfileCookModes::ByTheBookInEditor );
+		check( BuildCookRun->GetCookMode() != ELauncherProfileCookModes::OnTheFlyInEditor );
+#endif
+	}
+
+	// create task chains
+	TSharedPtr<FLauncherTask> NextTask;
+	auto AddTask = [this, &NextTask](TSharedPtr<FLauncherTask> NewTask, ILauncherProfileUATCommandPtr UnifiedUATCommand = nullptr)
+	{
+		NewTask->OnStarted().AddRaw(this, &FLauncherWorker::OnTaskStarted, UnifiedUATCommand);
 		NewTask->OnCompleted().AddRaw(this, &FLauncherWorker::OnTaskCompleted);
 
 		if (NextTask.IsValid())
@@ -1367,22 +1817,24 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 		}
 	};
 
-	if (InProfile->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor)
+	if (InProfile->GetFirstBuildCookRun().IsValid() && InProfile->GetFirstBuildCookRun()->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor)
 	{
 		// need a command which will wait for the cook to finish
-		class FWaitForCookInEditorToFinish : public FLauncherTask
+		struct FWaitForCookInEditorToFinish: FLauncherTask
 		{
-		public:
-			FWaitForCookInEditorToFinish() : FLauncherTask( FString(TEXT("Cooking in the editor")), FString(TEXT("Preparing content to run on device")))
+			FWaitForCookInEditorToFinish()
+				: FLauncherTask{TEXT("Cooking in the editor"), TEXT("Preparing content to run on device")}
 			{
 			}
-			virtual bool PerformTask( FLauncherTaskChainState& ChainState ) override
+
+		protected:
+			virtual bool PerformTask(const FLauncherTaskChainState& InChainState) override
 			{
-				while ( !ChainState.Profile->OnIsCookFinished().Execute() )
+				while ( !InChainState.Profile->OnIsCookFinished().Execute() )
 				{
 					if (IsCancelling())
 					{
-						ChainState.Profile->OnCookCanceled().Execute();
+						InChainState.Profile->OnCookCanceled().Execute();
 						return false;
 					}
 					FPlatformProcess::Sleep( 0.1f );
@@ -1390,22 +1842,74 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 				return true;
 			}
 		};
-		TSharedPtr<FLauncherTask> WaitTask = MakeShareable(new FWaitForCookInEditorToFinish());
-		AddTask(WaitTask);
-	}
-	TArray<FCommandDesc> Commands;
-	FString StartString;
-	FString UATCommand = CreateUATCommand(InProfile, Platforms, Commands, StartString);
-	
-	// have Turnkey 
-	FString TurnkeyCommand;
-	if (Profile->ShouldUpdateDeviceFlash() && DeviceGroup->GetDeviceIDs().Num() >= 0)
-	{
-		TurnkeyCommand = FString::Printf(TEXT("Turnkey -command=VerifySdk -type=Flash -device=%s -UpdateIfNeeded -utf8output -WaitForUATMutex %s"), *FString::Join(DeviceGroup->GetDeviceIDs(), TEXT("+")), *ITurnkeyIOModule::Get().GetUATParams());
+		AddTask(MakeShared<FWaitForCookInEditorToFinish>());
 	}
 
-	// have Automated tests
-	FString PostCommand = CreateUATCommandForAutomatedTests( InProfile, Platforms, Commands, StartString );
+	// gather all ordered UAT commands
+	TArray<ILauncherProfileUATCommandRef> UATCommands = InProfile->GetUATCommands();
+	UATCommands.Sort( []( const ILauncherProfileUATCommandRef& A, const ILauncherProfileUATCommandRef& B)
+	{
+		return A->GetOrder() < B->GetOrder();
+	});
+	int UATCommandIndex = 0;
+
+
+	FCommandAdjustments CommandAdjustments;
+	TArray<FCommandDesc> Commands;
+	FString StartString;
+	FString UATCommandString;
+
+	// special case for Turnkey
+	if (Profile->ShouldUpdateDeviceFlash() && DeviceIDs.Num() > 0)
+	{
+		UATCommandString += FString::Printf(TEXT("Turnkey -command=VerifySdk -type=Flash -device=%s -UpdateIfNeeded -WaitForUATMutex %s "), *FString::Join(DeviceIDs, TEXT("+")), *ITurnkeyIOModule::Get().GetUATParams());
+	}
+
+	
+	ILauncherProfileUATCommandPtr UnifiedRunUATCommand;
+	if (InProfile->GetAutomatedTests().Num() > 0)
+	{
+		// disable run in BuildCookRun commands if there are automated tests as they will take care of the run
+		CommandAdjustments.bDisableRun = true;
+	}
+	else
+	{
+		// disable run in BuildCookRun commands if there is multiple BuildCookRun commands that want to run - in this case, they're gathered together and run in a separate unified run command at the end
+		UnifiedRunUATCommand = MakeTemporaryUnifiedRunCommand(InProfile);
+		if (UnifiedRunUATCommand.IsValid())
+		{
+			UATCommands.Add(UnifiedRunUATCommand.ToSharedRef());
+			CommandAdjustments.bDisableRun = true;
+		}
+	}
+
+
+	// build all UAT commands
+	for (const ILauncherProfileUATCommandRef& UATCommand : UATCommands)
+	{
+		FCommandAdjustments Adjustments = CommandAdjustments;
+		if (UATCommand == UnifiedRunUATCommand)
+		{
+			Adjustments.bDisableRun = false;
+			Adjustments.bPreferCookedPlatforms = true;
+		}
+
+		UATCommandString += CreateUATCommand(UATCommand, InProfile, Platforms, Commands, StartString, Adjustments);
+		UATCommandString += TEXT(" ");
+	}
+
+
+	// wait for completion of automated tests
+	if (Profile->GetAutomatedTests().Num() > 0)
+	{
+		FCommandDesc Desc;
+		FText Command = LOCTEXT("LauncherAutoTestDesc", "Automated Testing");
+		Desc.Name = "Automated Testing Task";
+		Desc.Desc = Command.ToString();
+		Desc.EndText = TEXT("********** AUTOMATED TESTS COMPLETED **********"); // @note: this isn't actually logged anywhere - this is the last real task so it will advance automatically
+		Commands.Add(Desc);
+	}
+
 
 	// wait for completion of UAT
 	{
@@ -1417,19 +1921,17 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 		Commands.Add(Desc);
 	}
 
-
-	TSharedPtr<FLauncherTask> LaunchTask = MakeShareable(new FLauncherUATTask(UATCommand, TEXT("Launch Task"), TEXT("Launching UAT..."), ReadPipe, WritePipe, InProfile->GetEditorExe(), ProcHandle, this, StartString, TurnkeyCommand, PostCommand));
-	AddTask(LaunchTask);
+	TSharedPtr<FLauncherTask> LaunchTask = MakeShareable(new FLauncherUATTask(UATCommandString, TEXT("Launch Task"), TEXT("Launching UAT..."), InputPipe, Process, this, StartString));
+	AddTask(LaunchTask, UnifiedRunUATCommand);
 	for (int32 Index = 0; Index < Commands.Num(); ++Index)
 	{
-		class FLauncherWaitTask : public FLauncherTask
+		struct FLauncherWaitTask: FLauncherTask
 		{
-		public:
-			FLauncherWaitTask( const FString& InCommandEnd, const FString& InName, const FString& InDesc, FProcHandle& InProcessHandle, ILauncherWorker* InWorker)
-				: FLauncherTask(InName, InDesc)
-				, CommandText(InCommandEnd)
-				, ProcessHandle(InProcessHandle)
-				, LauncherWorker(InWorker)
+			FLauncherWaitTask(FString InCommandEnd, FString InName, FString InDesc, UE::HAL::FProcess& InProcess, ILauncherWorker* InWorker)
+				: FLauncherTask{MoveTemp(InName), MoveTemp(InDesc)}
+				, CommandText{MoveTemp(InCommandEnd)}
+				, Process{InProcess}
+				, LauncherWorker{InWorker}
 			{
 				InWorker->OnOutputReceived().AddRaw(this, &FLauncherWaitTask::HandleOutputReceived);
 			}
@@ -1440,68 +1942,98 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 			}
 
 		protected:
-			virtual bool PerformTask( FLauncherTaskChainState& ChainState ) override
+			virtual bool PerformTask(const FLauncherTaskChainState& InChainState) override
 			{
-				while (FPlatformProcess::IsProcRunning(ProcessHandle) && !EndTextFound)
+				while (!EndTextFound.load(std::memory_order_relaxed))
 				{
+					if (!Process.IsRunning())
+					{
+						Result = *Process.GetExitCode();
+						break;
+					}
+
 					FPlatformProcess::Sleep(0.25);
 				}
-				if (!EndTextFound && !FPlatformProcess::GetProcReturnCode(ProcessHandle, &Result))
-				{
-					return false;
-				}
-				return (Result == 0);
+
+				return Result == 0;
 			}
 
 			void HandleOutputReceived(const FString& InMessage)
 			{
-				EndTextFound |= InMessage.Contains(CommandText);
+				EndTextFound.store(EndTextFound.load(std::memory_order_relaxed) || InMessage.Contains(CommandText), std::memory_order_relaxed);
 			}
 
 		private:
 			FString CommandText;
-			FProcHandle& ProcessHandle;
+			UE::HAL::FProcess& Process;
 			ILauncherWorker* LauncherWorker = nullptr;
-			bool EndTextFound = false;
+			std::atomic_bool EndTextFound = false;
 		};			
-
-		TSharedPtr<FLauncherTask> WaitTask = MakeShareable(new FLauncherWaitTask(Commands[Index].EndText, Commands[Index].Name, Commands[Index].Desc, ProcHandle, this));
-		AddTask(WaitTask);
+		AddTask(MakeShared<FLauncherWaitTask>(Commands[Index].EndText, Commands[Index].Name, Commands[Index].Desc, Process, this));
 	}
 
 	// execute the chain
-	FLauncherTaskChainState ChainState;
 	ChainState.Profile = InProfile;
 	ChainState.SessionId = FGuid::NewGuid();
-	TaskChain->Execute(ChainState);
+	TaskChain->Execute(&ChainState);
 }
 
 /** Callback for when a device proxy has been removed from the device proxy manager. */
-void FLauncherWorker::HandleDeviceProxyManagerProxyRemoved(const TSharedRef<ITargetDeviceProxy>& RemovedProxy)
+void FLauncherWorker::HandleDeviceProxyManagerProxyRemoved(const TSharedRef<ITargetDeviceProxy>& RemovedProxy, ILauncherProfileUATCommandPtr UnifiedUATCommand)
 {
-	FString TargetDeviceId = RemovedProxy->GetTargetDeviceId(NAME_None);
-	
-	// determine deployment devices
-	ILauncherDeviceGroupPtr DeviceGroup = Profile->GetDeployedDeviceGroup();
+	TArray<FName> Variants;
+	RemovedProxy->GetVariants(Variants);
 
-	if (DeviceGroup.IsValid() && DeviceGroup->GetNumDevices() > 0)
+	TSet<FString> TargetDeviceIds;
+	for (FName Variant : Variants)
 	{
-		// remove disconnected device from the list
-		DeviceGroup->RemoveDevice(TargetDeviceId);
-		if (DeviceGroup->GetNumDevices() == 0)
+		TargetDeviceIds.Append( RemovedProxy->GetTargetDeviceIds(Variant) );
+	}
+
+	TArray<ILauncherProfileUATCommandRef> UATCommands = Profile->GetUATCommands();
+	if (UnifiedUATCommand.IsValid())
+	{
+		UATCommands.Add(UnifiedUATCommand.ToSharedRef());
+	}
+
+	for (const ILauncherProfileUATCommandRef& UATCommand : UATCommands)
+	{
+		if (!UATCommand->IsEnabled())
 		{
-			// this was the last device running, stop working
-			Stop();
+			continue;
+		}
+
+		if (ILauncherProfileBuildCookRunPtr BuildCookRun = UATCommand->AsBuildCookRun())
+		{
+			if (BuildCookRun->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch && (!UnifiedUATCommand.IsValid() || UnifiedUATCommand == UATCommand))
+			{
+				ILauncherDeviceGroupPtr DeviceGroup = BuildCookRun->GetDeployedDeviceGroup();
+
+				if (DeviceGroup.IsValid() && DeviceGroup->GetNumDevices() > 0)
+				{
+					// remove disconnected device from the list
+					for (const FString& TargetDeviceId : TargetDeviceIds)
+					{
+						DeviceGroup->RemoveDevice(TargetDeviceId);
+						if (DeviceGroup->GetNumDevices() == 0)
+						{
+							// this was the last device running, stop working
+							Stop();
+							break;
+						}
+					}
+				}
+			}
 		}
 	}
 }
 
 // start looking for disconnected devices
-void FLauncherWorker::EnableDeviceDiscoveryListener()
+void FLauncherWorker::EnableDeviceDiscoveryListener(ILauncherProfileUATCommandPtr UnifiedUATCommand)
 {
 	if (!OnProxyRemovedDelegateHandle.IsValid())
 	{
-		OnProxyRemovedDelegateHandle = DeviceProxyManager->OnProxyRemoved().AddRaw(this, &FLauncherWorker::HandleDeviceProxyManagerProxyRemoved);
+		OnProxyRemovedDelegateHandle = DeviceProxyManager->OnProxyRemoved().AddRaw(this, &FLauncherWorker::HandleDeviceProxyManagerProxyRemoved, UnifiedUATCommand);
 	}
 }
 
@@ -1519,15 +2051,23 @@ void FLauncherWorker::DisableDeviceDiscoveryListener()
 //Cancel the currently running application on all devices
 bool FLauncherWorker::TerminateLaunchedProcess()
 {
-	// determine deployment devices
-	ILauncherDeviceGroupPtr DeviceGroup = Profile->GetDeployedDeviceGroup();
-	FName Variant = NAME_None;
-
-	// device list
-	FString DeviceNamesParam = TEXT("");
-	if (DeviceGroup.IsValid())
+	for (const ILauncherProfileUATCommandRef& UATCommand : Profile->GetUATCommands())
 	{
-		const TArray<FString>& Devices = DeviceGroup->GetDeviceIDs();
+		TArray<FString> Devices;
+		if (const ILauncherProfileBuildCookRunPtr BuildCookRun = UATCommand->AsBuildCookRun())
+		{
+			// determine deployment devices
+			ILauncherDeviceGroupPtr DeviceGroup = BuildCookRun->GetDeployedDeviceGroup();
+			FName Variant = NAME_None;
+
+			// device list
+			FString DeviceNamesParam = TEXT("");
+			if (DeviceGroup.IsValid())
+			{
+				Devices = DeviceGroup->GetDeviceIDs();
+			}
+		}
+
 		// cancel the app onr each device
 		for (int32 DeviceIndex = 0; DeviceIndex < Devices.Num(); ++DeviceIndex)
 		{

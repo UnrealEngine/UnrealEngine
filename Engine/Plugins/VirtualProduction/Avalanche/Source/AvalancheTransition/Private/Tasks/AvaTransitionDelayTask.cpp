@@ -3,8 +3,8 @@
 #include "Tasks/AvaTransitionDelayTask.h"
 #include "AvaTransitionContext.h"
 #include "AvaTransitionScene.h"
-#include "AvaTransitionTree.h"
 #include "AvaTransitionUtils.h"
+#include "Behavior/IAvaTransitionBehavior.h"
 #include "Engine/Level.h"
 #include "Rendering/AvaTransitionRenderingSubsystem.h"
 #include "StateTreeExecutionContext.h"
@@ -30,21 +30,6 @@ bool FAvaTransitionDelayTask::Link(FStateTreeLinker& InLinker)
 	Super::Link(InLinker);
 	InLinker.LinkExternalData(RenderingSubsystemHandle);
 	return true;
-}
-
-void FAvaTransitionDelayTask::PostLoad(FStateTreeDataView InInstanceDataView)
-{
-	Super::PostLoad(InInstanceDataView);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (Duration_DEPRECATED >= 0.f)
-	{
-		if (FInstanceDataType* InstanceData = UE::AvaTransition::TryGetInstanceData(*this, InInstanceDataView))
-		{
-			InstanceData->Duration = Duration_DEPRECATED;
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 EStateTreeRunStatus FAvaTransitionDelayTask::EnterState(FStateTreeExecutionContext& InContext, const FStateTreeTransitionResult& InTransition) const
@@ -98,8 +83,8 @@ bool FAvaTransitionDelayTask::ShouldHideLevel(const FStateTreeExecutionContext& 
 	}
 
 	// If Instancing Mode is set to Reuse, and user set to Hide Level regardless, allow Hiding Reused Level
-	const UAvaTransitionTree* TransitionTree = Cast<UAvaTransitionTree>(InContext.GetStateTree());
-	if (TransitionTree && TransitionTree->GetInstancingMode() == EAvaTransitionInstancingMode::Reuse)
+	const IAvaTransitionBehavior* TransitionBehavior = Cast<IAvaTransitionBehavior>(InContext.GetOwner());
+	if (TransitionBehavior && TransitionBehavior->GetInstancingMode() == EAvaTransitionInstancingMode::Reuse)
 	{
 		return InInstanceData.HideMode == EAvaTransitionLevelHideMode::AlwaysHide;
 	}

@@ -493,6 +493,7 @@ void STimedDataInputTableRow::OnEnabledCheckStateChanged(ECheckBoxState NewState
 	{
 		TimedDataMonitorSubsystem->SetChannelEnabled(Item->ChannelIdentifier, NewState == ECheckBoxState::Checked);
 	}
+	OwnerTreeView->MarkSettingsDirty();
 	OwnerTreeView->RequestRefresh();
 }
 
@@ -572,7 +573,8 @@ void STimedDataInputTableRow::SetEvaluationOffset(double InValue, ETextCommit::T
 		{
 			ensure(false);
 		}
-		
+
+		OwnerTreeView->MarkSettingsDirty();
 		OwnerTreeView->RequestRefresh();
 	}
 }
@@ -619,6 +621,7 @@ void STimedDataInputTableRow::SetBufferSize(int32 InValue, ETextCommit::Type InT
 			TimedDataMonitorSubsystem->SetChannelDataBufferSize(Item->ChannelIdentifier, InValue);
 			Item->CachedBufferSize = TimedDataMonitorSubsystem->GetChannelDataBufferSize(Item->ChannelIdentifier);
 		}
+		OwnerTreeView->MarkSettingsDirty();
 		OwnerTreeView->RequestRefresh();
 	}
 }
@@ -701,6 +704,7 @@ void STimedDataInputTableRow::SetInputEvaluationType(ETimedDataInputEvaluationTy
 	{
 		TimedDataMonitorSubsystem->SetInputEvaluationType(Item->InputIdentifier, EvaluationType);
 
+		OwnerTreeView->MarkSettingsDirty();
 		OwnerTreeView->RequestRefresh();
 	}
 }
@@ -845,6 +849,15 @@ void STimedDataInputListView::RequestRefresh()
 }
 
 
+void STimedDataInputListView::MarkSettingsDirty()
+{
+	if (TSharedPtr<STimedDataMonitorPanel> OwnerPanelPin = OwnerPanel.Pin())
+	{
+		OwnerPanelPin->MarkSettingsDirty();
+	}
+}
+
+
 void STimedDataInputListView::UpdateCachedValue()
 {
 	if (bRebuildListRequested)
@@ -946,6 +959,11 @@ void STimedDataInputListView::OnToggleAllEnabledCheckState(ECheckBoxState CheckB
 	for (const FTimedDataInputTableRowDataPtr& RowDataPtr : ListItemsSource)
 	{
 		TimedDataMonitorSubsystem->SetInputEnabled(RowDataPtr->InputIdentifier, bIsEnabled);
+	}
+
+	if (TSharedPtr<STimedDataMonitorPanel> OwnerPanelPin = OwnerPanel.Pin())
+	{
+		OwnerPanelPin->MarkSettingsDirty();
 	}
 }
 

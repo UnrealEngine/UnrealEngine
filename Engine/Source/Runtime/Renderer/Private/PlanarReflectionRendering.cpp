@@ -21,6 +21,7 @@
 #include "GlobalShader.h"
 #include "SceneRenderTargetParameters.h"
 #include "SceneRendering.h"
+#include "SceneRenderingUtils.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
 #include "PostProcess/SceneFilterRendering.h"
@@ -35,8 +36,10 @@
 #include "ClearQuad.h"
 #include "SceneTextureParameters.h"
 #include "SceneViewExtension.h"
+#include "SceneCaptureRendering.h"
 #include "Substrate/Substrate.h"
 #include "SceneRenderBuilder.h"
+#include "SceneViewState.h"
 
 void SetupPlanarReflectionUniformParameters(const class FSceneView& View, const FPlanarReflectionSceneProxy* ReflectionSceneProxy, FPlanarReflectionUniformParameters& OutParameters)
 {
@@ -394,7 +397,7 @@ static bool UpdatePlanarReflectionContents_RenderThread(
 		}
 	}
 
-	UE_CLOG(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, TEXT("Running UpdatePlanarReflectionContents_RenderThread."));
+	UE_CLOGF(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, "Running UpdatePlanarReflectionContents_RenderThread.");
 
 	SceneRenderer->Render(GraphBuilder, SceneUpdateInputs);
 
@@ -420,27 +423,33 @@ static bool UpdatePlanarReflectionContents_RenderThread(
 	return true;
 }
 
-extern void BuildProjectionMatrix(FIntPoint RenderTargetSize, float FOV, float InNearClippingPlane, FMatrix& ProjectionMatrix);
+extern void BuildProjectionMatrix(FIntPoint RenderTargetSize, float FOV, float InNearClippingPlane, float InFarClippingPlane, FMatrix& ProjectionMatrix);
+
+namespace UE::Renderer::SceneCapture::Private
+{
 
 extern TArray<FSceneView*> SetupViewFamilyForSceneCapture(
 	FSceneViewFamily& ViewFamily,
 	USceneCaptureComponent* SceneCaptureComponent,
 	const TArrayView<const FSceneCaptureViewInfo> Views,
 	float MaxViewDistance,
-	bool bCaptureSceneColor,
-	bool bIsPlanarReflection,
+	ESetupViewFamilyFlags Flags,
 	FPostProcessSettings* PostProcessSettings,
 	const FFinalPostProcessSettings* InheritedMainViewPostProcessSettings,
 	float PostProcessBlendWeight,
 	const AActor* ViewActor,
-	int32 CubemapFaceIndex);
+	int32 CubemapFaceIndex,
+	int32 CubemapFaceOffset);
 
 extern void SetupSceneViewExtensionsForSceneCapture(
 	FSceneViewFamily& ViewFamily,
 	TConstArrayView<FSceneView*> Views);
 
+} // namespace UE::Renderer::SceneCapture::Private
+
 void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureComponent, FSceneRenderer& ParentSceneRenderer, ISceneRenderBuilder& SceneRenderBuilder)
 {
+	using namespace UE::Renderer::SceneCapture::Private;
 	check(CaptureComponent);
 
 	FIntPoint DesiredBufferSize = FSceneRenderer::GetDesiredInternalBufferSize(ParentSceneRenderer.ViewFamily);
@@ -496,7 +505,7 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 
 		// Create a mirror matrix and premultiply the view transform by it
 		const FMirrorMatrix MirrorMatrix(MirrorPlane);
-		const FMatrix ViewMatrix(MirrorMatrix * View.ViewMatrices.GetViewMatrix());
+		const FMatrix ViewMatrix(MirrorMatrix * View.ViewMatrices.GetWorldToView());
 		const FVector ViewOrigin = ViewMatrix.InverseTransformPosition(FVector::ZeroVector);
 		const FMatrix ViewRotationMatrix = ViewMatrix.RemoveTranslation();
 
@@ -504,12 +513,12 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 		if (!View.IsPerspectiveProjection() || (CaptureComponent->ExtraFOV == 0.f && ParentSceneRenderer.Views.Num() > 1))
 		{
 			// Prefer exact (potentially uneven) stereo projection matrices when no extra FOV is requested
-			ProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+			ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 		}
 		else
 		{
-			const float HalfFOV = FMath::Atan(1.0f / View.ViewMatrices.GetProjectionMatrix().M[0][0]);
-			BuildProjectionMatrix(View.UnscaledViewRect.Size(), HalfFOV + FMath::DegreesToRadians(CaptureComponent->ExtraFOV), GNearClippingPlane, ProjectionMatrix);
+			const float HalfFOV = FMath::Atan(1.0f / View.ViewMatrices.GetViewToClip().M[0][0]);
+			BuildProjectionMatrix(View.UnscaledViewRect.Size(), HalfFOV + FMath::DegreesToRadians(CaptureComponent->ExtraFOV), GNearClippingPlane, GNearClippingPlane, ProjectionMatrix);
 		}
 
 		NewView.ViewLocation = View.ViewLocation;
@@ -544,17 +553,23 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 	ViewExtensionContext.bStereoEnabled = true;
 	ViewFamily.ViewExtensions = GEngine->ViewExtensions->GatherActiveExtensions(ViewExtensionContext);
 
+	ESetupViewFamilyFlags SetupViewFamilyFlags = ESetupViewFamilyFlags::CaptureSceneColor | ESetupViewFamilyFlags::IsPlanarReflection;
+	if (CaptureComponent->bOverrideVirtualTextureThrottle)
+	{
+		SetupViewFamilyFlags |= ESetupViewFamilyFlags::OverrideVirtualTextureThrottle;
+	}
+
 	TArray<FSceneView*> Views = SetupViewFamilyForSceneCapture(
 		ViewFamily,
 		CaptureComponent,
 		SceneCaptureViewInfo, CaptureComponent->MaxViewDistanceOverride,
-		/* bCaptureSceneColor = */ true,
-		/* bIsPlanarReflection = */ true,
+		SetupViewFamilyFlags,
 		&PostProcessSettings,
 		/* InheritedMainViewPostProcessSettings = */ nullptr,
 		1.0f,
 		/*ViewActor =*/ nullptr,
-		/*CubemapFaceIndex =*/ INDEX_NONE);
+		/*CubemapFaceIndex =*/ INDEX_NONE,
+		/*CubemapFaceOffset =*/ 0);
 
 	// Fork main renderer's screen percentage interface to have exactly same settings.
 	ViewFamily.EngineShowFlags.ScreenPercentage = ParentSceneRenderer.ViewFamily.EngineShowFlags.ScreenPercentage;
@@ -580,7 +595,7 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 		CaptureComponent->ProjectionWithExtraFOV[ViewIndex] = SceneCaptureViewInfo[ViewIndex].ProjectionMatrix;
 	}
 
-	FString EventName = TEXT("PlanarReflection");
+	FString EventName = "PlanarReflection";
 
 #if WANTS_DRAW_MESH_EVENTS
 	if (CaptureComponent->GetOwner())
@@ -649,7 +664,7 @@ void FScene::AddPlanarReflection(UPlanarReflectionComponent* Component)
 	ENQUEUE_RENDER_COMMAND(FAddPlanarReflectionCommand)(
 		[SceneProxy, Scene](FRHICommandListImmediate& RHICmdList)
 		{
-			Scene->ReflectionSceneData.bRegisteredReflectionCapturesHasChanged = true;
+			Scene->ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
 			Scene->PlanarReflections.Add(SceneProxy);
 		});
 }
@@ -664,8 +679,14 @@ void FScene::RemovePlanarReflection(UPlanarReflectionComponent* Component)
 	ENQUEUE_RENDER_COMMAND(FRemovePlanarReflectionCommand)(
 		[SceneProxy, Scene](FRHICommandListImmediate& RHICmdList)
 		{
-			Scene->ReflectionSceneData.bRegisteredReflectionCapturesHasChanged = true;
+			Scene->ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
 			Scene->PlanarReflections.Remove(SceneProxy);
+
+			// Need to clear out all planar reflection references on removal to avoid dangling pointers.
+			for (int32 PrimitiveIndex = 0; PrimitiveIndex < Scene->Primitives.Num(); ++PrimitiveIndex)
+			{
+				Scene->Primitives[PrimitiveIndex]->RemoveCachedPlanarReflection(SceneProxy);
+			}
 		});
 }
 
@@ -679,7 +700,7 @@ void FScene::UpdatePlanarReflectionTransform(UPlanarReflectionComponent* Compone
 	ENQUEUE_RENDER_COMMAND(FUpdatePlanarReflectionCommand)(
 		[SceneProxy, Transform, Scene](FRHICommandListImmediate& RHICmdList)
 		{
-			Scene->ReflectionSceneData.bRegisteredReflectionCapturesHasChanged = true;
+			Scene->ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
 			SceneProxy->UpdateTransform(Transform);
 		});
 }

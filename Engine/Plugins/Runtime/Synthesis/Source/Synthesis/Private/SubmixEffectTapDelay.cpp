@@ -340,7 +340,7 @@ void USubmixEffectTapDelayPreset::RemoveTap(int32 TapId)
 	}
 
 	// if we got here, we couldn't find the tap ID.
-	UE_LOG(LogTapDelay, Warning, TEXT("Tried to remove Invalid Tap ID %d!"), TapId);
+	UE_LOGF(LogTapDelay, Warning, "Tried to remove Invalid Tap ID %d!", TapId);
 	
 }
 
@@ -368,7 +368,7 @@ void USubmixEffectTapDelayPreset::SetTap(int32 TapId, const FTapDelayInfo& TapIn
 	}
 
 	// if we got here, we couldn't find the tap ID.
-	UE_LOG(LogTapDelay, Warning, TEXT("Tried to set Invalid Tap ID %d!"), TapId);
+	UE_LOGF(LogTapDelay, Warning, "Tried to set Invalid Tap ID %d!", TapId);
 }
 
 void USubmixEffectTapDelayPreset::GetTap(int32 TapId, FTapDelayInfo& TapInfo)
@@ -383,7 +383,7 @@ void USubmixEffectTapDelayPreset::GetTap(int32 TapId, FTapDelayInfo& TapInfo)
 	}
 
 	// if we got here, we couldn't find the tap ID.
-	UE_LOG(LogTapDelay, Warning, TEXT("Tried to get Invalid Tap ID %d!"), TapId);
+	UE_LOGF(LogTapDelay, Warning, "Tried to get Invalid Tap ID %d!", TapId);
 }
 
 void USubmixEffectTapDelayPreset::GetTapIds(TArray<int32>& TapIds)

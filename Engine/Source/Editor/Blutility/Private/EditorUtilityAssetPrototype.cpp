@@ -7,10 +7,23 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "JsonObjectConverter.h"
 #include "AssetRegistry/AssetData.h"
+#include "Editor/EditorPerProjectUserSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "Serialization/JsonSerializerMacros.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorUtilityAssetPrototype)
+
+namespace AssetActionUtilityConsoleVariables
+{
+	bool bHideAmbiguousScriptedAssetActions = true;
+	FAutoConsoleVariableRef CVarEnableMutatorsSubsystem(
+		TEXT("AssetActionUtility.HideAmbiguousScriptedAssetActions"),
+		bHideAmbiguousScriptedAssetActions,
+		TEXT("If enabled, Scripted Asset Actions will only show up if they explicitly define Supported Class(es) via their Class Defaults.\n0: Disable, 1: Enable (default)"),
+		ECVF_Default);
+
+} // namespace AssetActionUtilityConsoleVariables
 
 const FName AssetActionUtilityTags::BlutilityTagVersion(TEXT("BlutilityTagVersion"));
 const FName AssetActionUtilityTags::SupportedClasses(TEXT("SupportedClasses"));
@@ -75,7 +88,12 @@ TArray<TSoftClassPtr<UObject>> FAssetActionUtilityPrototype::GetSupportedClasses
 
 	if (SupportedClasses.Num() == 0)
 	{
-		SupportedClasses.Add(TSoftClassPtr<UObject>(UObject::StaticClass()));
+		// If this cvar is set, we DON'T assume an empty array means we support UObject and derived classes
+		// This cleans up the "Scripted Asset Actions" list and ensures only actions that explicitly support the asset class being requested show up
+		if (!AssetActionUtilityConsoleVariables::bHideAmbiguousScriptedAssetActions)
+		{
+			SupportedClasses.Add(TSoftClassPtr<UObject>(UObject::StaticClass()));
+		}
 	}
 	
 	return SupportedClasses;

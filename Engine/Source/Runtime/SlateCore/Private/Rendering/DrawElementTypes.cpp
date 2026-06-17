@@ -35,15 +35,24 @@ static void HandleApplyDisabledEffectOnWidgetsToggled(IConsoleVariable* CVar)
 static FAutoConsoleVariableRef CVarApplyDisabledEffectOnWidgets(
 	TEXT("Slate.ApplyDisabledEffectOnWidgets"),
 	bApplyDisabledEffectOnWidgets,
-	TEXT("If true, disabled game-layer widgets will have alpha multiplied by 0.45."),
+	TEXT("If true, disabled widgets will have alpha multiplied by 0.45 (applies to project content only, not editor)."),
 	FConsoleVariableDelegate::CreateStatic(&HandleApplyDisabledEffectOnWidgetsToggled)
 );
 
 static bool IsResourceObjectValid(UObject*& InObject)
 {
-	if (InObject != nullptr && (!IsValidChecked(InObject) || InObject->IsUnreachable() || InObject->HasAnyFlags(RF_BeginDestroyed)))
+	if (InObject == nullptr)
 	{
-		UE_LOG(LogSlate, Warning, TEXT("Attempted to access resource for %s which is pending kill, unreachable or pending destroy"), *InObject->GetName());
+		return true;
+	}
+
+	// Catch GC'd-but-not-yet-collected UObjects via the engine's standard flag/state checks.
+	// NOTE: these still dereference InObject (to read flags / internal index), so they do NOT survive
+	// a fully freed/unmapped backing page. Such case must be fixed upstream by ensuring the FSlateBrush isn't dangling.
+	if (!IsValidChecked(InObject) || InObject->IsUnreachable() || InObject->HasAnyFlags(RF_BeginDestroyed))
+	{
+		UE_LOGF(LogSlate, Warning, "[%ls] Attempted to access resource for %ls which is pending kill, unreachable or pending destroy - Platform=%ls",
+			ANSI_TO_TCHAR(__FUNCTION__), *InObject->GetName(), ANSI_TO_TCHAR(FPlatformProperties::PlatformName()));
 		return false;
 	}
 
@@ -153,7 +162,7 @@ static bool ShouldCull(const FSlateWindowElementList& ElementList, const FPaintG
 
 void FSlateDrawElement::Init(FSlateWindowElementList& ElementList, EElementType InElementType, uint32 InLayer, const FPaintGeometry& PaintGeometry, ESlateDrawEffect InDrawEffects)
 {
-	if (ElementList.GetIsInGameLayer() && !bApplyDisabledEffectOnWidgets)
+	if (ElementList.IsInProjectContent() && !bApplyDisabledEffectOnWidgets)
 	{
 		InDrawEffects &= ~ESlateDrawEffect::DisabledEffect;
 	}
@@ -413,7 +422,7 @@ void FSlateDrawElement::MakeText( FSlateWindowElementList& ElementList, uint32 I
 #if !UE_BUILD_SHIPPING
 	if (UE::Slate::Private::GLogPaintedText)
 	{
-		UE_LOG(LogSlate, Log, TEXT("MakeText: '%s'."), *InText);
+		UE_LOGF(LogSlate, Log, "MakeText: '%ls'.", *InText);
 	}
 #endif
 	FSlateTextElement& Element = ElementList.AddUninitialized<EElementType::ET_Text>();
@@ -435,7 +444,7 @@ namespace SlateDrawElement
 			bool bIsValidLowLevel = InMaterialResource->IsValidLowLevelFast(false);
 			if (!bIsValidLowLevel || !IsValid(InMaterialResource) || InMaterialResource->GetClass()->GetFName() == MaterialInterfaceClassName)
 			{
-				UE_LOG(LogSlate, Error, TEXT("Material '%s' is not valid. PendingKill:'%d'. ValidLowLevelFast:'%d'. InvalidClass:'%d'")
+				UE_LOGF(LogSlate, Error, "Material '%ls' is not valid. PendingKill:'%d'. ValidLowLevelFast:'%d'. InvalidClass:'%d'"
 					, MaterialMessage
 					, (bIsValidLowLevel ? !IsValid(InMaterialResource) : false)
 					, bIsValidLowLevel
@@ -443,13 +452,13 @@ namespace SlateDrawElement
 
 				if (bIsValidLowLevel)
 				{
-					UE_LOG(LogSlate, Error, TEXT("Material name: '%s'"), *InMaterialResource->GetFullName());
+					UE_LOGF(LogSlate, Error, "Material name: '%ls'", *InMaterialResource->GetFullName());
 				}
 
 				const TCHAR* Message = TEXT("We detected an invalid resource in FSlateDrawElement. Check the log for more detail.");
 				if (GSlateCheckUObjectRenderResourcesShouldLogFatal)
 				{
-					UE_LOG(LogSlate, Fatal, TEXT("%s"), Message);
+					UE_LOGF(LogSlate, Fatal, "%ls", Message);
 				}
 				else
 				{
@@ -767,7 +776,7 @@ void FSlateDrawElement::MakeCustom( FSlateWindowElementList& ElementList, uint32
 }
 
 
-void FSlateDrawElement::MakeCustomVerts(FSlateWindowElementList& ElementList, uint32 InLayer, const FSlateResourceHandle& InRenderResourceHandle, const TArray<FSlateVertex>& InVerts, const TArray<SlateIndex>& InIndexes, ISlateUpdatableInstanceBuffer* InInstanceData, uint32 InInstanceOffset, uint32 InNumInstances, ESlateDrawEffect InDrawEffects)
+void FSlateDrawElement::MakeCustomVerts(FSlateWindowElementList& ElementList, uint32 InLayer, const FSlateResourceHandle& InRenderResourceHandle, const TArray<FSlateVertex>& InVerts, const TArray<SlateIndex>& InIndexes, ISlateUpdatableInstanceBuffer* InInstanceData, uint32 InInstanceOffset, uint32 InNumInstances, ESlateDrawEffect InDrawEffects, ESlateBatchDrawFlag InBatchFlags)
 {
 	SCOPE_CYCLE_COUNTER(STAT_SlateDrawElementMakeCustomVertsTime);
 	
@@ -783,6 +792,7 @@ void FSlateDrawElement::MakeCustomVerts(FSlateWindowElementList& ElementList, ui
 	Element.SetCustomVerts(RenderingProxy, InVerts, InIndexes, RenderProxy, InInstanceOffset, InNumInstances);
 
 	Element.Init(ElementList, EElementType::ET_CustomVerts, InLayer, FPaintGeometry(), InDrawEffects);
+	Element.AddBatchFlags(InBatchFlags);
 	Element.RenderTransform = FSlateRenderTransform();
 }
 

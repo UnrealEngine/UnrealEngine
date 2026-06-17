@@ -170,17 +170,17 @@ void FStateMachineConnectionDrawingPolicy::Internal_DrawLineWithArrow(const FVec
 	// Draw the transition grab handles in case the mouse is hovering the transition
 	bool bStartHovered = false;
 	bool bEndHovered = false;
-	const FVector2f FVecMousePos = FVector2f(LocalMousePosition.X, LocalMousePosition.Y);
+	const FVector2f FVecMousePos = FVector2f(AbsoluteMousePosition.X, AbsoluteMousePosition.Y);
 	const FVector2f ClosestPoint = FMath::ClosestPointOnSegment2D(FVecMousePos, StartPoint, EndPoint);
 	if ((ClosestPoint - FVecMousePos).Length() < RelinkHandleHoverRadius * ZoomFactor)
 	{
-		bStartHovered = (StartPoint - LocalMousePosition).Length() < RelinkHandleHoverRadius * ZoomFactor;
-		bEndHovered = (EndPoint - LocalMousePosition).Length() < RelinkHandleHoverRadius * ZoomFactor;
+		bStartHovered = (StartPoint - AbsoluteMousePosition).Length() < RelinkHandleHoverRadius * ZoomFactor;
+		bEndHovered = (EndPoint - AbsoluteMousePosition).Length() < RelinkHandleHoverRadius * ZoomFactor;
 		FVector2f HoverIndicatorPosition = bStartHovered ? StartPoint : EndPoint;
 
 		// Set the hovered pin results. This will be used by the SGraphPanel again.
-		const float SquaredDistToPin1 = (Params.AssociatedPin1 != nullptr) ? (StartPoint - LocalMousePosition).SizeSquared() : FLT_MAX;
-		const float SquaredDistToPin2 = (Params.AssociatedPin2 != nullptr) ? (EndPoint - LocalMousePosition).SizeSquared() : FLT_MAX;
+		const float SquaredDistToPin1 = (Params.AssociatedPin1 != nullptr) ? (StartPoint - AbsoluteMousePosition).SizeSquared() : FLT_MAX;
+		const float SquaredDistToPin2 = (Params.AssociatedPin2 != nullptr) ? (EndPoint - AbsoluteMousePosition).SizeSquared() : FLT_MAX;
 		UEdGraphPin* Pin1 = Params.AssociatedPin1;
 		UEdGraphPin* Pin2 = Params.AssociatedPin2;
 		if (Pin2)

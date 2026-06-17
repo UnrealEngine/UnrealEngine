@@ -620,6 +620,8 @@ struct FUILobbyJoinRequested
 class ILobbies
 {
 public:
+	virtual ~ILobbies() = default;
+
 	//----------------------------------------------------------------------------------------------
 	// Operations
 

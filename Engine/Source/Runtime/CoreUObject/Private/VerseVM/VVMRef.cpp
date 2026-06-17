@@ -11,6 +11,7 @@
 #include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMNativeAllocationGuard.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMValuePrinting.h"
@@ -25,6 +26,7 @@ COREUOBJECT_API extern FOpErr StopInterpreterSentry;
 template <typename TVisitor>
 void VRefRareData::VisitReferencesImpl(TVisitor& Visitor)
 {
+	Visitor.Visit(Domain, TEXT("Domain"));
 	if (LiveTask)
 	{
 		if (LiveTask->ResumePC == &StopInterpreterSentry)
@@ -62,11 +64,11 @@ VTask* VRefRareData::GetLiveTask() const
 	return LiveTask.Get();
 }
 
-void VRefRareData::AddAwaitTask(FAccessContext Context, VTask& Task, const FOp& AwaitPC)
+void VRefRareData::AddAwaitTask(FAccessContext Context, VTask& Task)
 {
 	FCellUniqueLock Lock(Mutex);
 	TNativeAllocationGuard NativeAllocationGuard{this};
-	FRefAwaiter Key{Context, Task, AwaitPC};
+	FRefAwaiter Key{Context, Task, *Task.AwaitPC};
 	FSetElementId ElementId;
 	FRefAwaiter* Awaiter;
 	if (ElementId = AwaiterBuffer.FindId(Key); ElementId.IsValidId())
@@ -108,13 +110,13 @@ void VRef::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(RareData, TEXT("RareData"));
 }
 
-void VRef::AddAwaitTask(FAllocationContext Context, VTask& AwaitTask, const FOp& AwaitPC)
+void VRef::AddAwaitTask(FAllocationContext Context, VTask& AwaitTask)
 {
 	if (!RareData)
 	{
-		RareData.Set(Context, VRefRareData::New(Context));
+		RareData.Set(Context, VRefRareData::New(Context, {}));
 	}
-	RareData->AddAwaitTask(Context, AwaitTask, AwaitPC);
+	RareData->AddAwaitTask(Context, AwaitTask);
 }
 
 void VRef::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
@@ -122,7 +124,7 @@ void VRef::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase
 	Get(Context).AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
 }
 
-TSharedPtr<FJsonValue> VRef::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VRef::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	return Get(Context).ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 }
@@ -131,7 +133,7 @@ void VRef::SerializeLayout(FAllocationContext Context, VRef*& This, FStructuredA
 {
 	if (Visitor.IsLoading())
 	{
-		This = &VRef::New(Context);
+		This = &VRef::New(Context, {});
 	}
 }
 
@@ -164,9 +166,18 @@ void VRef::SetLiveTask(FAllocationContext Context, VTask* Task)
 {
 	if (!RareData)
 	{
-		RareData.Set(Context, VRefRareData::New(Context));
+		RareData.Set(Context, VRefRareData::New(Context, {}));
 	}
 	RareData->SetLiveTask(Context, Task);
+}
+
+DEFINE_DERIVED_VCPPCLASSINFO(VBatchedRefs);
+TGlobalTrivialEmergentTypePtr<&VBatchedRefs::StaticCppClassInfo> VBatchedRefs::GlobalTrivialEmergentType;
+
+template <typename TVisitor>
+void VBatchedRefs::VisitReferencesImpl(TVisitor& Visitor)
+{
+	Visitor.Visit(BatchedRefs, TEXT("BatchedRefs"));
 }
 } // namespace Verse
 

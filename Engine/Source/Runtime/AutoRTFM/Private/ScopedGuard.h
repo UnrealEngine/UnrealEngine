@@ -4,30 +4,30 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "Utils.h"
+
 namespace AutoRTFM
 {
 
-template<typename T>
-class TScopedGuard
+template <typename T>
+class AUTORTFM_INTERNAL TScopedGuard
 {
 public:
-    TScopedGuard(T& Ref, const T& Value)
-        : OldValue(Ref)
-        , Ref(Ref)
-    {
-        Ref = Value;
-    }
+	TScopedGuard(T& Ref, const T& Value) : OldValue(Ref), Ref(Ref)
+	{
+		Ref = Value;
+	}
 
-    ~TScopedGuard()
-    {
-        Ref = OldValue;
-    }
+	~TScopedGuard()
+	{
+		Ref = OldValue;
+	}
 
 private:
-    T OldValue;
-    T& Ref;
+	T OldValue;
+	T& Ref;
 };
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

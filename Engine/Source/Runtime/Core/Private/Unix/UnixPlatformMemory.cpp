@@ -19,6 +19,8 @@
 #include "HAL/MallocJemalloc.h"
 #include "HAL/MallocBinned.h"
 #include "HAL/MallocBinned2.h"
+#include "HAL/MallocBinned3.h"
+#include "HAL/MallocBinned4.h"
 #include "HAL/MallocReplayProxy.h"
 #include "HAL/MallocStomp.h"
 #include "HAL/PlatformMallocCrash.h"
@@ -31,19 +33,19 @@
 #include "GenericPlatform/OSAllocationPool.h"
 #include "Misc/ScopeLock.h"
 
-// on 64 bit Linux, it is easier to run out of vm.max_map_count than of other limits. Due to that, trade VIRT (address space) size for smaller amount of distinct mappings
-// by not leaving holes between them (kernel will coalesce the adjoining mappings into a single one)
-// Disable by default as this causes large wasted virtual memory areas as we've to cut out 64k aligned pointers from a larger memory area then requested but then leave them mmap'd
-#define UE4_PLATFORM_REDUCE_NUMBER_OF_MAPS					(0 && PLATFORM_UNIX && PLATFORM_64BITS)
-
+#ifdef UE4_DO_ROOT_PRIVILEGE_CHECK
+	// UE_DEPRECATED(5.8)
+	#warning "UE4_DO_ROOT_PRIVILEGE_CHECK has been renamed UE_DO_ROOT_PRIVILEGE_CHECK"
+	#define UE_DO_ROOT_PRIVILEGE_CHECK UE4_DO_ROOT_PRIVILEGE_CHECK
+#endif
 // do not do a root privilege check on non-x86-64 platforms (assume an embedded device)
-#ifndef UE4_DO_ROOT_PRIVILEGE_CHECK
+#ifndef UE_DO_ROOT_PRIVILEGE_CHECK
   #if defined(_M_X64) || defined(__x86_64__) || defined (__amd64__)
-    #define UE4_DO_ROOT_PRIVILEGE_CHECK	 1
+#define UE_DO_ROOT_PRIVILEGE_CHECK	 1
   #else
-    #define UE4_DO_ROOT_PRIVILEGE_CHECK	 0
+    #define UE_DO_ROOT_PRIVILEGE_CHECK	 0
   #endif // defined(_M_X64) || defined(__x86_64__) || defined (__amd64__) 
-#endif // ifndef UE4_DO_ROOT_PRIVILEGE_CHECK
+#endif // ifndef UE_DO_ROOT_PRIVILEGE_CHECK
 
 // Set to 1 if we should try to use /proc/self/smaps_rollup in FUnixPlatformMemory::GetExtendedStats().
 // There is a potential tradeoff in that smaps_rollup appears to be quite a bit faster in
@@ -90,6 +92,7 @@ namespace
 	// The max allowed to be set for the caching
 	const int32 MaximumAllowedMaxNumFileMappingCache = 1000000;
 	bool GEnableProtectForkedPages = false;
+	std::atomic<uint64> GSharedMemoryCOWBytes = 0;
 }
 
 CSV_DECLARE_CATEGORY_EXTERN(FMemory);
@@ -113,16 +116,16 @@ void FUnixPlatformMemory::Init()
 	FGenericPlatformMemory::Init();
 
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-	UE_LOG(LogInit, Log, TEXT(" - Physical RAM available (not considering process quota): %d GB (%lu MB, %lu KB, %lu bytes)"), 
+	UE_LOGF(LogInit, Log, " - Physical RAM available (not considering process quota): %d GB (%lu MB, %lu KB, %lu bytes)", 
 		MemoryConstants.TotalPhysicalGB, 
 		MemoryConstants.TotalPhysical / ( 1024ULL * 1024ULL ), 
 		MemoryConstants.TotalPhysical / 1024ULL, 
 		MemoryConstants.TotalPhysical);
-	UE_LOG(LogInit, Log, TEXT(" - VirtualMemoryAllocator pools will grow at scale %g"), GVMAPoolScale);
-	UE_LOG(LogInit, Log, TEXT(" - MemoryRangeDecommit() will %s"), 
+	UE_LOGF(LogInit, Log, " - VirtualMemoryAllocator pools will grow at scale %g", GVMAPoolScale);
+	UE_LOGF(LogInit, Log, " - MemoryRangeDecommit() will %ls", 
 		GMemoryRangeDecommitIsNoOp ? TEXT("be a no-op (re-run with -vmapoolevict to change)") : TEXT("will evict the memory from RAM (re-run with -novmapoolevict to change)"));
-	UE_LOG(LogInit, Log, TEXT(" - PageSize %zu"), MemoryConstants.PageSize);
-	UE_LOG(LogInit, Log, TEXT(" - BinnedPageSize %zu"), MemoryConstants.BinnedPageSize);
+	UE_LOGF(LogInit, Log, " - PageSize %zu", MemoryConstants.PageSize);
+	UE_LOGF(LogInit, Log, " - BinnedPageSize %zu", MemoryConstants.BinnedPageSize);
 }
 
 bool FUnixPlatformMemory::HasForkPageProtectorEnabled()
@@ -138,7 +141,7 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 		return Allocator;
 	}
 
-#if UE4_DO_ROOT_PRIVILEGE_CHECK && !IS_PROGRAM
+#if UE_DO_ROOT_PRIVILEGE_CHECK && !IS_PROGRAM
 	// This function gets executed very early, way before main() (because global constructors will allocate memory).
 	// This makes it ideal, if unobvious, place for a root privilege check.
 	if (geteuid() == 0)
@@ -148,7 +151,7 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 		// unreachable
 		return nullptr;
 	}
-#endif // UE4_DO_ROOT_PRIVILEGE_CHECK && !IS_PROGRAM
+#endif // UE_DO_ROOT_PRIVILEGE_CHECK && !IS_PROGRAM
 
 #if UE_USE_MALLOC_REPLAY_PROXY
 	bool bAddReplayProxy = false;
@@ -157,6 +160,10 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 	if (USE_MALLOC_BINNED2)
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Binned2;
+	}
+	else if (USE_MALLOC_BINNED3)
+	{
+		AllocatorToUse = EMemoryAllocatorToUse::Binned3;
 	}
 	else
 	{
@@ -209,6 +216,18 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 			if (FCStringAnsi::Stricmp(Arg, "-binnedmalloc2") == 0)
 			{
 				AllocatorToUse = EMemoryAllocatorToUse::Binned2;
+				break;
+			}
+
+			if (FCStringAnsi::Stricmp(Arg, "-binnedmalloc3") == 0)
+			{
+				AllocatorToUse = EMemoryAllocatorToUse::Binned3;
+				break;
+			}
+
+			if (FCStringAnsi::Stricmp(Arg, "-binnedmalloc4") == 0)
+			{
+				AllocatorToUse = EMemoryAllocatorToUse::Binned4;
 				break;
 			}
 
@@ -338,6 +357,14 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 		Allocator = new FMallocBinned2();
 		break;
 
+	case EMemoryAllocatorToUse::Binned3:
+		Allocator = new FMallocBinned3();
+		break;
+
+	case EMemoryAllocatorToUse::Binned4:
+		Allocator = new FMallocBinned4();
+		break;
+
 	default:	// intentional fall-through
 	case EMemoryAllocatorToUse::Binned:
 		Allocator = new FMallocBinned(FPlatformMemory::GetConstants().BinnedPageSize & MAX_uint32, 0x100000000);
@@ -392,7 +419,7 @@ static void MarkMappedMemoryMergable(void* Pointer, SIZE_T Size)
 		if (Ret != 0)
 		{
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Fatal, TEXT("madvise(addr=%p, length=%d, advice=MADV_MERGEABLE) failed with errno = %d (%s)"),
+			UE_LOGF(LogHAL, Fatal, "madvise(addr=%p, length=%zu, advice=MADV_MERGEABLE) failed with errno = %d (%ls)",
 				Pointer, Size, ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
 			// unreachable
 		}
@@ -403,7 +430,7 @@ static void MarkMappedMemoryMergable(void* Pointer, SIZE_T Size)
 	#define MALLOC_LEAKDETECTION 0
 #endif
 // check bookkeeping info against the passed in parameters in Debug and Development (the latter only in games and servers. also, only if leak detection is disabled, otherwise things are very slow)
-#define UE4_PLATFORM_SANITY_CHECK_OS_ALLOCATIONS			(UE_BUILD_DEBUG || (UE_BUILD_DEVELOPMENT && (UE_GAME || UE_SERVER) && !MALLOC_LEAKDETECTION))
+#define UE_PLATFORM_SANITY_CHECK_OS_ALLOCATIONS			(UE_BUILD_DEBUG || (UE_BUILD_DEVELOPMENT && (UE_GAME || UE_SERVER) && !MALLOC_LEAKDETECTION))
 
 /** This structure is stored in the page after each OS allocation and checks that its properties are valid on Free. Should be less than the page size (4096 on all platforms we support) */
 struct FOSAllocationDescriptor
@@ -445,7 +472,11 @@ void* FUnixPlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 	// Binned expects OS allocations to be BinnedPageSize-aligned, and that page is at least 64KB. mmap() alone cannot do this, so carve out the needed chunks.
 	const SIZE_T ExpectedAlignment = FPlatformMemory::GetConstants().BinnedPageSize;
 	// Descriptor is only used if we're sanity checking. However, #ifdef'ing its use would make the code more fragile. Size needs to be at least one page.
-	const SIZE_T DescriptorSize = (UE4_PLATFORM_REDUCE_NUMBER_OF_MAPS != 0 || UE4_PLATFORM_SANITY_CHECK_OS_ALLOCATIONS != 0) ? OSPageSize : 0;
+#if (UE_PLATFORM_SANITY_CHECK_OS_ALLOCATIONS != 0)
+	const SIZE_T DescriptorSize = OSPageSize;
+#else
+	const SIZE_T DescriptorSize = 0;
+#endif
 
 	SIZE_T ActualSizeMapped = SizeInWholePages + ExpectedAlignment;
 
@@ -459,7 +490,6 @@ void* FUnixPlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 	{
 		FPlatformMemory::OnOutOfMemory(ActualSizeMapped, ExpectedAlignment);
 		// unreachable
-		return nullptr;
 	}
 
 	SIZE_T Offset = (reinterpret_cast<SIZE_T>(Pointer) % ExpectedAlignment);
@@ -471,20 +501,15 @@ void* FUnixPlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 		SIZE_T SizeToNextAlignedPointer = ExpectedAlignment - Offset;
 		void* AlignedPointer = reinterpret_cast<void*>(reinterpret_cast<SIZE_T>(Pointer) + SizeToNextAlignedPointer);
 
-		// do not unmap if we're trying to reduce the number of distinct maps, since holes prevent the Linux kernel from coalescing two adjoining mmap()s into a single VMA
-		if (!UE4_PLATFORM_REDUCE_NUMBER_OF_MAPS)
+		// unmap the part before
+		if (munmap(Pointer, SizeToNextAlignedPointer) != 0)
 		{
-			// unmap the part before
-			if (munmap(Pointer, SizeToNextAlignedPointer) != 0)
-			{
-				FPlatformMemory::OnOutOfMemory(SizeToNextAlignedPointer, ExpectedAlignment);
-				// unreachable
-				return nullptr;
-			}
-
-			// account for reduced mmaped size
-			ActualSizeMapped -= SizeToNextAlignedPointer;
+			FPlatformMemory::OnOutOfMemory(SizeToNextAlignedPointer, ExpectedAlignment);
+			// unreachable
 		}
+
+		// account for reduced mmaped size
+		ActualSizeMapped -= SizeToNextAlignedPointer;
 
 		// now, make it appear as if we initially got the allocation right
 		Pointer = AlignedPointer;
@@ -496,41 +521,30 @@ void* FUnixPlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 	// or we already got rid of the extra memory that was allocated in the front.
 	checkf((reinterpret_cast<SIZE_T>(Pointer) % ExpectedAlignment) == 0, TEXT("BinnedAllocFromOS(): Internal error: did not align the pointer as expected."));
 
-	// do not unmap if we're trying to reduce the number of distinct maps, since holes prevent the Linux kernel from coalescing two adjoining mmap()s into a single VMA
-	if (!UE4_PLATFORM_REDUCE_NUMBER_OF_MAPS)
-	{
-		// Now unmap the tail only, if any, but leave just enough space for the descriptor
-		void* TailPtr = reinterpret_cast<void*>(reinterpret_cast<SIZE_T>(Pointer) + SizeInWholePages + DescriptorSize);
-		SIZE_T TailSize = ActualSizeMapped - SizeInWholePages - DescriptorSize;
+	// Now unmap the tail only, if any, but leave just enough space for the descriptor
+	void* TailPtr = reinterpret_cast<void*>(reinterpret_cast<SIZE_T>(Pointer) + SizeInWholePages + DescriptorSize);
+	SIZE_T TailSize = ActualSizeMapped - SizeInWholePages - DescriptorSize;
 
-		if (LIKELY(TailSize > 0))
+	if (LIKELY(TailSize > 0))
+	{
+		if (munmap(TailPtr, TailSize) != 0)
 		{
-			if (munmap(TailPtr, TailSize) != 0)
-			{
-				FPlatformMemory::OnOutOfMemory(TailSize, ExpectedAlignment);
-				// unreachable
-				return nullptr;
-			}
+			FPlatformMemory::OnOutOfMemory(TailSize, ExpectedAlignment);
+			// unreachable
 		}
 	}
 
+#if (UE_PLATFORM_SANITY_CHECK_OS_ALLOCATIONS != 0)
 	// we're done with this allocation, fill in the descriptor with the info
 	if (LIKELY(DescriptorSize > 0))
 	{
 		FOSAllocationDescriptor* AllocDescriptor = reinterpret_cast<FOSAllocationDescriptor*>(reinterpret_cast<SIZE_T>(Pointer) + Size);
 		AllocDescriptor->Magic = FOSAllocationDescriptor::MagicType::Marker;
-		if (!UE4_PLATFORM_REDUCE_NUMBER_OF_MAPS)
-		{
-			AllocDescriptor->PointerToUnmap = Pointer;
-			AllocDescriptor->SizeToUnmap = SizeInWholePages + DescriptorSize;
-		}
-		else
-		{
-			AllocDescriptor->PointerToUnmap = PointerWeGotFromMMap;
-			AllocDescriptor->SizeToUnmap = ActualSizeMapped;
-		}
+		AllocDescriptor->PointerToUnmap = Pointer;
+		AllocDescriptor->SizeToUnmap = SizeInWholePages + DescriptorSize;
 		AllocDescriptor->OriginalSizeAsPassed = Size;
 	}
+#endif
 
 	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Pointer, Size));
 	UE::FForkPageProtector::Get().AddMemoryRegion(Pointer, Size);
@@ -545,14 +559,14 @@ void FUnixPlatformMemory::BinnedFreeToOS(void* Ptr, SIZE_T Size)
 	static SIZE_T OSPageSize = FPlatformMemory::GetConstants().PageSize;
 	SIZE_T SizeInWholePages = (Size % OSPageSize) ? (Size + OSPageSize - (Size % OSPageSize)) : Size;
 
-	if (UE4_PLATFORM_REDUCE_NUMBER_OF_MAPS || UE4_PLATFORM_SANITY_CHECK_OS_ALLOCATIONS)
+	#if (UE_PLATFORM_SANITY_CHECK_OS_ALLOCATIONS)
 	{
 		const SIZE_T DescriptorSize = OSPageSize;
 
 		FOSAllocationDescriptor* AllocDescriptor = reinterpret_cast<FOSAllocationDescriptor*>(reinterpret_cast<SIZE_T>(Ptr) + Size);
 		if (UNLIKELY(AllocDescriptor->Magic != FOSAllocationDescriptor::MagicType::Marker))
 		{
-			UE_LOG(LogHAL, Fatal, TEXT("BinnedFreeToOS() has been passed an address %p (size %llu) not allocated through it."), Ptr, (uint64)Size);
+			UE_LOGF(LogHAL, Fatal, "BinnedFreeToOS() has been passed an address %p (size %llu) not allocated through it.", Ptr, (uint64)Size);
 			// unreachable
 			return;
 		}
@@ -562,26 +576,18 @@ void FUnixPlatformMemory::BinnedFreeToOS(void* Ptr, SIZE_T Size)
 
 		UE::FForkPageProtector::Get().FreeMemoryRegion(PointerToUnmap);
 
-		// do checks, from most to least serious
-		if (UE4_PLATFORM_SANITY_CHECK_OS_ALLOCATIONS != 0)
+		if (UNLIKELY(PointerToUnmap != Ptr || SizeToUnmap != SizeInWholePages + DescriptorSize))
 		{
-			// this check only makes sense when we're not reducing number of maps, since the pointer will have to be different.
-			if (UE4_PLATFORM_REDUCE_NUMBER_OF_MAPS == 0)
-			{
-				if (UNLIKELY(PointerToUnmap != Ptr || SizeToUnmap != SizeInWholePages + DescriptorSize))
-				{
-					UE_LOG(LogHAL, Fatal, TEXT("BinnedFreeToOS(): info mismatch: descriptor ptr: %p, size %llu, but our pointer is %p and size %llu."), PointerToUnmap, SizeToUnmap, AllocDescriptor, (uint64)(SizeInWholePages + DescriptorSize));
-					// unreachable
-					return;
-				}
-			}
+			UE_LOGF(LogHAL, Fatal, "BinnedFreeToOS(): info mismatch: descriptor ptr: %p, size %llu, but our pointer is %p and size %llu.", PointerToUnmap, SizeToUnmap, AllocDescriptor, (uint64)(SizeInWholePages + DescriptorSize));
+			// unreachable
+			return;
+		}
 
-			if (UNLIKELY(AllocDescriptor->OriginalSizeAsPassed != Size))
-			{
-				UE_LOG(LogHAL, Fatal, TEXT("BinnedFreeToOS(): info mismatch: descriptor original size %llu, our size is %llu for pointer %p"), AllocDescriptor->OriginalSizeAsPassed, Size, Ptr);
-				// unreachable
-				return;
-			}
+		if (UNLIKELY(AllocDescriptor->OriginalSizeAsPassed != Size))
+		{
+			UE_LOGF(LogHAL, Fatal, "BinnedFreeToOS(): info mismatch: descriptor original size %llu, our size is %llu for pointer %p", AllocDescriptor->OriginalSizeAsPassed, Size, Ptr);
+			// unreachable
+			return;
 		}
 
 		AllocDescriptor = nullptr;	// just so no one touches it
@@ -592,7 +598,7 @@ void FUnixPlatformMemory::BinnedFreeToOS(void* Ptr, SIZE_T Size)
 			// unreachable
 		}
 	}
-	else
+	#else
 	{
 		UE::FForkPageProtector::Get().FreeMemoryRegion(Ptr);
 
@@ -602,6 +608,7 @@ void FUnixPlatformMemory::BinnedFreeToOS(void* Ptr, SIZE_T Size)
 			// unreachable
 		}
 	}
+	#endif
 }
 
 size_t FUnixPlatformMemory::FPlatformVirtualMemoryBlock::GetVirtualSizeAlignment()
@@ -625,7 +632,7 @@ FUnixPlatformMemory::FPlatformVirtualMemoryBlock FUnixPlatformMemory::FPlatformV
 	size_t Alignment = FMath::Max(InAlignment, GetVirtualSizeAlignment());
 	check(Alignment <= GetVirtualSizeAlignment());
 
-	Result.Ptr = mmap(nullptr, Result.GetActualSize(), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	Result.Ptr = mmap(nullptr, Result.GetActualSize(), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
 	if (LIKELY(Result.Ptr != MAP_FAILED))
 	{
 		MarkMappedMemoryMergable(Result.Ptr, Result.GetActualSize());
@@ -755,7 +762,7 @@ static uint32 ReadProcFields(const char *FileName, FProcField *ProcFields, uint3
 			BytesAvailableInChunk += BytesRead;
 
 			uint64 BytesParsed = ParseProcFieldsChunk(Buffer, BytesAvailableInChunk, ProcFields, NumFields, NumFieldsFound);
-			checkf(BytesParsed <= BytesAvailableInChunk, TEXT("BytesParsed more than BytesAvailableInChunk %u %u"), BytesParsed, BytesAvailableInChunk);
+			checkf(BytesParsed <= BytesAvailableInChunk, TEXT("BytesParsed more than BytesAvailableInChunk %llu %llu"), BytesParsed, BytesAvailableInChunk);
 
 			if (BytesRead < BytesToRead || NumFieldsFound == NumFields)
 			{
@@ -1075,7 +1082,7 @@ bool FUnixPlatformMemory::GetForkedPageAllocationInfo(TArray<FForkedPageAllocati
 	int Fd = open("/proc/self/smaps", O_RDONLY);
 	if (Fd < 0)
 	{
-		UE_LOG(LogHAL, Warning, TEXT("Failed to open /proc/self/smaps for pages"));
+		UE_LOGF(LogHAL, Warning, "Failed to open /proc/self/smaps for pages");
 		return false;
 	}
 
@@ -1104,7 +1111,7 @@ bool FUnixPlatformMemory::GetForkedPageAllocationInfo(TArray<FForkedPageAllocati
 		BytesAvailableInChunk += BytesRead;
 
 		uint64 BytesParsed = ParseSMapsPage(Buffer, BytesAvailableInChunk, ParseState, OutPages, SMapsFields, UE_ARRAY_COUNT(SMapsFields));
-		checkf(BytesParsed <= BytesAvailableInChunk, TEXT("BytesParsed more than BytesAvailableInChunk %u %u"), BytesParsed, BytesAvailableInChunk);
+		checkf(BytesParsed <= BytesAvailableInChunk, TEXT("BytesParsed more than BytesAvailableInChunk %llu %llu"), BytesParsed, BytesAvailableInChunk);
 		if (BytesParsed > BytesAvailableInChunk)
 		{
 			FPlatformMisc::LowLevelOutputDebugString(TEXT("Critical parse fail in ParseSMapsPage"));
@@ -1184,7 +1191,7 @@ FExtendedPlatformMemoryStats FUnixPlatformMemory::GetExtendedStats()
 				BytesAvailableInChunk += BytesRead;
 
 				uint64 BytesParsed = ParseSMapsFileChunk(Buffer, BytesAvailableInChunk, SMapsFields, UE_ARRAY_COUNT(SMapsFields));
-				checkf(BytesParsed <= BytesAvailableInChunk, TEXT("BytesParsed more than BytesAvailableInChunk %u %u"), BytesParsed, BytesAvailableInChunk);
+				checkf(BytesParsed <= BytesAvailableInChunk, TEXT("BytesParsed more than BytesAvailableInChunk %llu %llu"), BytesParsed, BytesAvailableInChunk);
 				if (BytesParsed > BytesAvailableInChunk)
 				{
 					FPlatformMisc::LowLevelOutputDebugString(TEXT("Critical parse fail in ParseSMapsPage"));
@@ -1203,18 +1210,28 @@ FExtendedPlatformMemoryStats FUnixPlatformMemory::GetExtendedStats()
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_GetExtendedStats_KsmStat);
 		
-		if (access("/sys/kernel/mm/ksm/run", F_OK) == 0)
+		int Fd = open("/sys/kernel/mm/ksm/run", O_RDONLY);
+		if (Fd != -1)
 		{
-			MemoryStats.bIs_KSM_Enabled = true;
+			char Value = 0;
+			read(Fd, &Value, 1);
+			close(Fd);
 
-			FProcField Field = { "ksm_process_profit", (uint64 *)&MemoryStats.KSM_Process_Profit };
-			if (ReadProcFields("/proc/self/ksm_stat", &Field, 1))
+			if (Value == '1')
 			{
-				// ReadProcFields expects KiB so has already multiplied by 1024
-				MemoryStats.KSM_Process_Profit /= 1024;
+				MemoryStats.bIs_KSM_Enabled = true;
+
+				FProcField Field = { "ksm_process_profit", (uint64 *)&MemoryStats.KSM_Process_Profit };
+				if (ReadProcFields("/proc/self/ksm_stat", &Field, 1))
+				{
+					// ReadProcFields expects KiB so has already multiplied by 1024
+					MemoryStats.KSM_Process_Profit /= 1024;
+				}
 			}
 		}
 	}
+
+	MemoryStats.Shared_Memory_COW_Bytes = GSharedMemoryCOWBytes;
 
 	return MemoryStats;
 }
@@ -1233,7 +1250,9 @@ const FPlatformMemoryConstants& FUnixPlatformMemory::GetConstants()
 		if (0 == sysinfo(&SysInfo))
 		{
 			MaxPhysicalRAMBytes = static_cast< unsigned long long >( SysInfo.mem_unit ) * static_cast< unsigned long long >( SysInfo.totalram );
-			MaxVirtualRAMBytes = static_cast< unsigned long long >( SysInfo.mem_unit ) * static_cast< unsigned long long >( SysInfo.totalswap );
+			MaxVirtualRAMBytes
+				= MaxPhysicalRAMBytes
+				+ static_cast< unsigned long long >( SysInfo.mem_unit ) * static_cast< unsigned long long >( SysInfo.totalswap );
 		}
 
 		MemoryConstants.TotalPhysical = MaxPhysicalRAMBytes;
@@ -1290,7 +1309,7 @@ FPlatformMemory::FSharedMemoryRegion* FUnixPlatformMemory::MapNamedSharedMemoryR
 	if (SharedMemoryFd == -1)
 	{
 		int ErrNo = errno;
-		UE_LOG(LogHAL, Warning, TEXT("shm_open(name='%s', flags=0x%x, mode=0x%x) failed with errno = %d (%s)"), *Name, ShmOpenFlags, ShmOpenMode, ErrNo, 
+		UE_LOGF(LogHAL, Warning, "shm_open(name='%ls', flags=0x%x, mode=0x%x) failed with errno = %d (%ls)", *Name, ShmOpenFlags, ShmOpenMode, ErrNo, 
 			StringCast< TCHAR >(strerror(ErrNo)).Get());
 		return NULL;
 	}
@@ -1302,7 +1321,7 @@ FPlatformMemory::FSharedMemoryRegion* FUnixPlatformMemory::MapNamedSharedMemoryR
 		if (Res != 0)
 		{
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Warning, TEXT("ftruncate(fd=%d, size=%d) failed with errno = %d (%s)"), SharedMemoryFd, Size, ErrNo, 
+			UE_LOGF(LogHAL, Warning, "ftruncate(fd=%d, size=%zu) failed with errno = %d (%ls)", SharedMemoryFd, Size, ErrNo,
 				StringCast< TCHAR >(strerror(ErrNo)).Get());
 			shm_unlink(NameUTF8.Get());
 			return NULL;
@@ -1325,7 +1344,7 @@ FPlatformMemory::FSharedMemoryRegion* FUnixPlatformMemory::MapNamedSharedMemoryR
 	if (Ptr == MAP_FAILED)
 	{
 		int ErrNo = errno;
-		UE_LOG(LogHAL, Warning, TEXT("mmap(addr=NULL, length=%d, prot=0x%x, flags=MAP_SHARED, fd=%d, 0) failed with errno = %d (%s)"), Size, MmapProtFlags, SharedMemoryFd, ErrNo, 
+		UE_LOGF(LogHAL, Warning, "mmap(addr=NULL, length=%zu, prot=0x%x, flags=MAP_SHARED, fd=%d, 0) failed with errno = %d (%ls)", Size, MmapProtFlags, SharedMemoryFd, ErrNo,
 			StringCast< TCHAR >(strerror(ErrNo)).Get());
 
 		if (bCreate)
@@ -1351,7 +1370,7 @@ bool FUnixPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * Mem
 			bAllSucceeded = false;
 
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Warning, TEXT("munmap(addr=%p, len=%d) failed with errno = %d (%s)"), UnixRegion->GetAddress(), UnixRegion->GetSize(), ErrNo, 
+			UE_LOGF(LogHAL, Warning, "munmap(addr=%p, len=%zu) failed with errno = %d (%ls)", UnixRegion->GetAddress(), UnixRegion->GetSize(), ErrNo,
 				StringCast< TCHAR >(strerror(ErrNo)).Get());
 		}
 
@@ -1360,7 +1379,7 @@ bool FUnixPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * Mem
 			bAllSucceeded = false;
 
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Warning, TEXT("close(fd=%d) failed with errno = %d (%s)"), UnixRegion->GetFileDescriptor(), ErrNo, 
+			UE_LOGF(LogHAL, Warning, "close(fd=%d) failed with errno = %d (%ls)", UnixRegion->GetFileDescriptor(), ErrNo, 
 				StringCast< TCHAR >(strerror(ErrNo)).Get());
 		}
 
@@ -1372,7 +1391,7 @@ bool FUnixPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * Mem
 				bAllSucceeded = false;
 
 				int ErrNo = errno;
-				UE_LOG(LogHAL, Warning, TEXT("shm_unlink(name='%s') failed with errno = %d (%s)"), UnixRegion->GetName(), ErrNo, 
+				UE_LOGF(LogHAL, Warning, "shm_unlink(name='%ls') failed with errno = %d (%ls)", UnixRegion->GetName(), ErrNo, 
 					StringCast< TCHAR >(strerror(ErrNo)).Get());
 			}
 		}
@@ -1425,7 +1444,7 @@ void FUnixPlatformMemory::OnOutOfMemory(uint64 Size, uint32 Alignment)
 		FCoreDelegates::GetOutOfMemoryDelegate().Broadcast();
 
 		// ErrorMsg might be unrelated to OoM error in some cases as the code that calls OnOutOfMemory could have called other system functions that modified errno
-		UE_LOG(LogMemory, Fatal, TEXT("Ran out of memory allocating %llu bytes with alignment %u. Last error msg: %s."), Size, Alignment, ErrorMsg);
+		UE_LOGF(LogMemory, Fatal, "Ran out of memory allocating %llu bytes with alignment %u. Last error msg: %ls.", Size, Alignment, ErrorMsg);
 	};
 	
 	UE_CALL_ONCE(HandleOOM);
@@ -1452,7 +1471,7 @@ void LLMFree(void* Addr, size_t Size)
 	if (Addr != nullptr && munmap(Addr, Size) != 0)
 	{
 		const int ErrNo = errno;
-		UE_LOG(LogHAL, Fatal, TEXT("munmap(addr=%p, len=%llu) failed with errno = %d (%s)"), Addr, Size,
+		UE_LOGF(LogHAL, Fatal, "munmap(addr=%p, len=%llu) failed with errno = %d (%ls)", Addr, Size,
 			ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
 	}
 }
@@ -1475,4 +1494,9 @@ bool FUnixPlatformMemory::CanOverallocateVirtualMemory()
 {
 	static int OvercommitPolicy = ReadOvercommitMode();
 	return OvercommitPolicy != 2;
+}
+
+void FUnixPlatformMemory::IncSharedMemoryCOWBytes(size_t Bytes)
+{
+	std::atomic_fetch_add(&GSharedMemoryCOWBytes, Bytes);
 }

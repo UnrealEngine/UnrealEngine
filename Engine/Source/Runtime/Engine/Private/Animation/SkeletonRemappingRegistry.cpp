@@ -112,11 +112,9 @@ void FSkeletonRemappingRegistry::RefreshMappings(const USkeleton* InSkeleton)
 {
 	TArray<TSharedPtr<FSkeletonRemapping>> ExistingMappings;
 	{
-		UE::TReadScopeLock ReadLock(MappingsLock);
-		PerSkeletonMappings.MultiFind(InSkeleton, ExistingMappings);
-	}
-	{
 		UE::TWriteScopeLock WriteLock(MappingsLock);
+		PerSkeletonMappings.MultiFind(InSkeleton, ExistingMappings);
+		
 		for(const TSharedPtr<FSkeletonRemapping>& ExistingMapping : ExistingMappings)
 		{
 			ExistingMapping->RegenerateMapping();

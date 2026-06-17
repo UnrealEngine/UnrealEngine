@@ -15,7 +15,7 @@
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
 
-extern CORE_API bool GIsGPUCrashed;
+static std::atomic<int> GGPUCrashDetected = false;
 
 TLockFreePointerListUnordered<void, PLATFORM_CACHE_LINE_SIZE> FVulkanSyncPoint::MemoryPool;
 
@@ -38,11 +38,6 @@ void FVulkanSyncPoint::Wait() const
 
 FVulkanPayload::~FVulkanPayload()
 {
-	for (FVulkanSemaphore* Semaphore : WaitSemaphores)
-	{
-		Semaphore->Release();
-	}
-
 	if (Fence)
 	{
 		Fence->GetOwner().ReleaseFence(Fence);
@@ -170,7 +165,6 @@ void FVulkanDynamicRHI::InitializeSubmissionPipe()
 		}
 	}
 
-#if RHI_NEW_GPU_PROFILER
 	// Initialize the timing structs in each queue, and the engine GPU profilers
 	{
 		TArray<UE::RHI::GPUProfiler::FQueue> ProfilerQueues;
@@ -186,7 +180,6 @@ void FVulkanDynamicRHI::InitializeSubmissionPipe()
 		UE::RHI::GPUProfiler::InitializeQueues(ProfilerQueues);
 		PendingPayloadsForSubmission.Enqueue(Payloads);
 	}
-#endif
 }
 
 void FVulkanDynamicRHI::ShutdownSubmissionPipe()
@@ -244,93 +237,96 @@ void FVulkanDynamicRHI::KickSubmissionThread(bool bForce)
 	}
 }
 
-void FVulkanDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
+static FCriticalSection GSecondaryPayloadsCS;
+FDynamicRHI::FRHIFinalizeContextsResult FVulkanDynamicRHI::RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args)
 {
-	auto GetPlatformCommandList = [&Output](ERHIPipeline Pipeline)
-	{
-		if (!Output[Pipeline])
-		{
-			Output[Pipeline] = new FVulkanPlatformCommandList();
-		}
-		return ResourceCast(Output[Pipeline]);
-	};
+	FRHIFinalizeContextsResult Result;
 
-	// :todo-jn: Place uploads first on the graphics pipe for now
 	if (Args.UploadContext)
 	{
-		FVulkanPlatformCommandList& PlatformCmdList = *GetPlatformCommandList(ERHIPipeline::Graphics);
+		FVulkanPlatformCommandList* PlatformCmdList = new FVulkanPlatformCommandList;
+		Result.UploadCommandList = PlatformCmdList;
+
 		FVulkanUploadContext* UploadContext = ResourceCast(Args.UploadContext);
-		UploadContext->Finalize(PlatformCmdList);
+		UploadContext->Finalize(*PlatformCmdList);
+
 		FVulkanUploadContext::Pool.Push(UploadContext);
-		Args.UploadContext = nullptr;
 	}
 
-	for (IRHIComputeContext* Context : Args.Contexts)
+	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
 	{
-		FVulkanPlatformCommandList& PlatformCmdList = *GetPlatformCommandList(Context->GetPipeline());
-
-		FVulkanCommandListContext* VulkanContext = static_cast<FVulkanCommandListContext*>(Context);
-		VulkanContext->Finalize(PlatformCmdList);
-
-		if (VulkanContext->IsImmediate())
+		if (FVulkanCommandListContext* Context = static_cast<FVulkanCommandListContext*>(Args.Contexts[Pipeline]))
 		{
-			// :todo-jn: clean up immediate context for next use?
-		}
-		else
-		{
-			delete VulkanContext;
+			if (FVulkanParallelRenderPassInfo* ParallelRPInfo = Context->GetParallelRenderPassInfo())
+			{
+				// Handle finalizing of parallel render pass contexts.
+				if (Device->GetOptionalExtensions().HasKHRDynamicRendering)
+				{
+					FVulkanQueryPool* OptionalTimestampQueryPool = GRHIGlobals.SupportsTimestampRenderQueries 
+						? Context->GetCurrentTimestampQueryPool()
+						: nullptr;
+
+					Context->GetCommandBuffer().EndDynamicRendering(OptionalTimestampQueryPool);
+				}
+
+				FScopeLock Lock(&GSecondaryPayloadsCS);
+				Context->Finalize(ParallelRPInfo->SecondaryPayloads);
+			}
+			else
+			{
+				FVulkanPlatformCommandList* PlatformCmdList = new FVulkanPlatformCommandList;
+				Result.CommandLists[Pipeline] = PlatformCmdList;
+
+				Context->Finalize(*PlatformCmdList);
+			}
+
+			if (Context->IsImmediate())
+			{
+				// :todo-jn: clean up immediate context for next use?
+			}
+			else
+			{
+				delete Context;
+			}
 		}
 	}
+
+	return Result;
 }
 
-IRHIComputeContext* FVulkanDynamicRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass, FRHIGPUMask GPUMask)
+IRHICommandContext* FVulkanDynamicRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass)
 {
-	FVulkanParallelRenderPassInfo* VulkanParallelRenderPassInfo = (FVulkanParallelRenderPassInfo*)ParallelRenderPass.RHIPlatformData;
+	FVulkanParallelRenderPassInfo* VulkanParallelRenderPassInfo = static_cast<FVulkanParallelRenderPassInfo*>(ParallelRenderPass.RHIPlatformData);
 	checkf(VulkanParallelRenderPassInfo, TEXT("Must begin parallel render pass on parent context before creating parallel contexts!"));
-	FVulkanCommandListContext* ParallelCommandContext = new FVulkanCommandListContext(*Device, &Device->GetImmediateContext(), VulkanParallelRenderPassInfo);
+
+	FVulkanCommandListContext* ParallelCommandContext = new FVulkanCommandListContext(*Device, VulkanParallelRenderPassInfo);
+
 	ParallelCommandContext->RenderPassInfo = ParallelRenderPass;
 
 	if (Device->GetOptionalExtensions().HasKHRDynamicRendering)
 	{
 		check(VulkanParallelRenderPassInfo->DynamicRenderingInfo);
 
+		FVulkanQueryPool* OptionalTimestampQueryPool = GRHIGlobals.SupportsTimestampRenderQueries
+			? ParallelCommandContext->GetCurrentTimestampQueryPool()
+			: nullptr;
+
 		const int32 ContextIndex = VulkanParallelRenderPassInfo->NumParallelContexts++;
-		if (ContextIndex < 2)
+		if (ContextIndex == 0)
 		{
-			// Make sure to create bookends (first context who only suspends, last context who only resumes)
+			// The first context has nothing to resume, it only needs the suspend flag
+			// NOTE: a dummy pass will be created to resume without suspending at the end
 			VkRenderingInfo RenderingInfo = VulkanParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo;
-			RenderingInfo.flags = (ContextIndex == 0) ? VK_RENDERING_SUSPENDING_BIT : VK_RENDERING_RESUMING_BIT;
-			ParallelCommandContext->GetCommandBuffer().BeginDynamicRendering(RenderingInfo);
+			RenderingInfo.flags = VK_RENDERING_SUSPENDING_BIT;
+			ParallelCommandContext->GetCommandBuffer().BeginDynamicRendering(RenderingInfo, OptionalTimestampQueryPool);
 		}
 		else
 		{
-			ParallelCommandContext->GetCommandBuffer().BeginDynamicRendering(VulkanParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo);
+			ParallelCommandContext->GetCommandBuffer().BeginDynamicRendering(VulkanParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo, OptionalTimestampQueryPool);
 		}
 	}
 
 	return ParallelCommandContext;
-}
-
-static FCriticalSection GSecondaryPayloadsCS;
-IRHIPlatformCommandList* FVulkanDynamicRHI::RHIFinalizeParallelContext(IRHIComputeContext* Context)
-{
-	FVulkanCommandListContext* VulkanContext = static_cast<FVulkanCommandListContext*>(Context);
-
-	if (Device->GetOptionalExtensions().HasKHRDynamicRendering)
-	{
-		VulkanContext->GetCommandBuffer().EndDynamicRendering();
-	}
-
-	// Call Finalize under this lock
-	{
-		FScopeLock Lock(&GSecondaryPayloadsCS);
-		FVulkanParallelRenderPassInfo* VulkanParallelRenderPassInfo = VulkanContext->GetParallelRenderPassInfo();
-		checkf(VulkanParallelRenderPassInfo, TEXT("Attempting to call RHIFinalizeParallelContext on a non-parallel context!"));
-		VulkanContext->Finalize(VulkanParallelRenderPassInfo->SecondaryPayloads);
-	}
-
-	delete VulkanContext;
-	return nullptr;
 }
 
 bool FVulkanDynamicRHI::ProcessSubmissionQueue()
@@ -341,31 +337,27 @@ bool FVulkanDynamicRHI::ProcessSubmissionQueue()
 	FVulkanPlatformCommandList* PlatformCmdList = nullptr;
 	while (PendingPayloadsForSubmission.Dequeue(PlatformCmdList))
 	{
-
-#if WITH_RHI_BREADCRUMBS && RHI_NEW_GPU_PROFILER
+	#if WITH_RHI_BREADCRUMBS
 		TSharedPtr<FRHIBreadcrumbAllocatorArray> BreadcrumbAllocators{};
 		if (PlatformCmdList->BreadcrumbAllocators.Num())
 		{
 			BreadcrumbAllocators = MakeShared<FRHIBreadcrumbAllocatorArray>(MoveTemp(PlatformCmdList->BreadcrumbAllocators));
 		}
+	#endif
 
 		for (FVulkanPayload* Payload : *PlatformCmdList)
 		{
+		#if WITH_RHI_BREADCRUMBS
 			Payload->BreadcrumbRange = PlatformCmdList->BreadcrumbRange;
 			if (BreadcrumbAllocators.IsValid())
 			{
 				check(!Payload->BreadcrumbAllocators.IsValid());
 				Payload->BreadcrumbAllocators = BreadcrumbAllocators;
 			}
+		#endif
 
-			Payload->Queue.EnqueuePayload(Payload);
+			Payload->Queue.PendingSubmission.Enqueue(Payload);
 		}
-#else
-		for (FVulkanPayload* Payload : *PlatformCmdList)
-		{
-			Payload->Queue.EnqueuePayload(Payload);
-		}
-#endif
 
 		delete PlatformCmdList;
 	}
@@ -405,8 +397,7 @@ bool FVulkanDynamicRHI::WaitAndProcessInterruptQueue()
 			bProgress |= (Queue.ProcessInterruptQueue(0) > 0);
 
 			// Get the next payload to wait on
-			FVulkanPayload* Payload = Queue.GetNextInterruptPayload();
-			if (Payload)
+			if (FVulkanPayload* Payload = Queue.PendingInterrupt.Peek())
 			{
 				NextPayloads[NumSyncs++] = Payload;
 			}
@@ -492,7 +483,7 @@ bool FVulkanDynamicRHI::ProcessInterruptQueue()
 		bProgress |= Queue.ProcessInterruptQueue(0) > 0;
 	});
 
-	if (GIsGPUCrashed)
+	if (GGPUCrashDetected.load())
 	{
 		TerminateOnGPUCrash(TEXT("ProcessInterruptQueue"));
 	}
@@ -703,7 +694,7 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 				{
 					break;
 				}
-				else if (GIsGPUCrashed)
+				else if (GGPUCrashDetected.load())
 				{
 					// The GPU is crashed and we are the current interrupt thread, 
 					// terminate right away if we crashed since no more progress is possible
@@ -729,8 +720,11 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 			for (uint32 QueryIndex = 0; QueryIndex < QueryPool->CurrentQueryCount; ++QueryIndex)
 			{
 					uint64* ResultPtr = QueryPool->QueryResults[QueryIndex];
-					if (ResultPtr)
+				if (!ResultPtr)
 					{
+					continue;
+				}
+
 					uint64 QueryResult = 0;
 					for (uint32 ViewIndex = 0; ViewIndex < QueryPool->QueryStride; ++ViewIndex)
 					{
@@ -748,11 +742,10 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 						}
 						else
 						{
-							UE_LOG(LogVulkanRHI, Warning, TEXT("Could not read back query: [PoolType=%d, Index=%d, View=%d]"), (int32)QueryPool->GetPoolType(), QueryIndex, ViewIndex);
+							UE_LOGF(LogVulkanRHI, Warning, "Could not read back query: [PoolType=%d, Index=%d, View=%d]", (int32)QueryPool->GetPoolType(), QueryIndex, ViewIndex);
 						}
 					}
 
-#if RHI_NEW_GPU_PROFILER
 						if (QueryPool->GetPoolType() == EVulkanQueryPoolType::Timestamp)
 						{
 							// Convert from GPU timestamp to CPU timestamp (relative to FPlatformTime::Cycles64())
@@ -771,17 +764,17 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 									if (!bWarnOnce)
 									{
 										bWarnOnce = true;
-										UE_LOG(LogVulkanRHI, Warning,
-											TEXT("GPU timestamp can't be moved to CPU timeline.  ")
-											TEXT("Calibration data is invalid (Curr=%lld  Cal=%lld)!  ")
-											TEXT("CPU and GPU profiling data will not line up!"),
+										UE_LOGF(LogVulkanRHI, Warning,
+											"GPU timestamp can't be moved to CPU timeline.  " "Calibration data is invalid (Curr=%lld  Cal=%lld)!  " "CPU and GPU profiling data will not line up!",
 										QueryResult, GPUCalibrationTimestamp);
 									}
 
 									const uint64 CurrentTimestamp = FPlatformTime::Cycles64();
-									ReferenceCPUTimestamp = ((CPUCalibrationTimestamp != 0) && 
-										(CPUCalibrationTimestamp < CurrentTimestamp)) ?
-										CPUCalibrationTimestamp : CurrentTimestamp;
+
+							ReferenceCPUTimestamp = ((CPUCalibrationTimestamp != 0) && (CPUCalibrationTimestamp < CurrentTimestamp))
+								? CPUCalibrationTimestamp
+								: CurrentTimestamp;
+									
 								ReferenceGPUTimestamp = QueryResult;
 									bBypassTiming = true;
 								}
@@ -795,15 +788,14 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 
 						const uint64 GPUDelta = QueryResult - GPUCalibrationTimestamp;
 							const uint64 CPUDelta = (GPUDelta * CurrentTiming->CPUFrequency) / CurrentTiming->GPUFrequency;
+
 							(*ResultPtr) = CPUCalibrationTimestamp + CPUDelta;
 						}
 						else
-#endif
 						{
 						(*ResultPtr) = QueryResult;
 						}
 					}
-				}
 
 			QueryPool->QueryRefs.Empty(QueryPool->GetMaxQueries());
 			Device->ReleaseQueryPool(QueryPool);
@@ -828,12 +820,7 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 			}
 		}
 
-#if RHI_NEW_GPU_PROFILER
-		const bool bEndFrame = Payload->EndFrameEvent.IsSet();
-#else
-		const bool bEndFrame = Payload->bEndFrame;
-#endif
-		if (bEndFrame)
+		if (Payload->EndFrameEvent.IsSet())
 		{
 			DiagnosticBuffer.CurrentExtendedIndex = (DiagnosticBuffer.CurrentExtendedIndex + 1) % DiagnosticBuffer.ExtendedBreadcrumbAllocators.Num();
 			DiagnosticBuffer.ExtendedBreadcrumbAllocators[DiagnosticBuffer.CurrentExtendedIndex].Reset();
@@ -841,8 +828,6 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 	}
 #endif // WITH_RHI_BREADCRUMBS
 
-
-#if RHI_NEW_GPU_PROFILER
 	if (!Payload->EventStream.IsEmpty())
 	{
 		check(Payload->Queue.Timing);
@@ -859,25 +844,6 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 		ReferenceCPUTimestamp = 0;
 		ReferenceGPUTimestamp = 0;
 	}
-#else
-	if (GRHIGlobals.SupportsTimestampRenderQueries && !FVulkanPlatform::HasCustomFrameTiming())
-	{
-		static uint64 BusyCycles = 0;
-		if (Payload->Queue.QueueType == EVulkanQueueType::Graphics)
-		{
-			for (FVulkanCommandBuffer* CommandBuffer : Payload->CommandBuffers)
-			{
-				BusyCycles += CommandBuffer->GetBusyCycles();
-			}
-		}
-		if (Payload->bEndFrame && (BusyCycles > 0))
-		{
-			const double Frequency = double((uint64)((1000.0 * 1000.0 * 1000.0) / Device->GetLimits().timestampPeriod));
-			GRHIGPUFrameTimeHistory.PushFrameCycles(Frequency, BusyCycles);
-			BusyCycles = 0;
-		}
-	}
-#endif
 
 	for (FVulkanSyncPointRef& SyncPoint : Payload->SyncPoints)
 	{
@@ -939,6 +905,7 @@ void FVulkanDynamicRHI::RHIRunOnQueue(EVulkanRHIRunOnQueueType QueueType, TFunct
 void FVulkanDynamicRHI::ProcessInterruptQueueOnGPUCrash()
 {
 	// This function will not return.
+	GGPUCrashDetected.store(true);
 
 	if (InterruptThread)
 	{

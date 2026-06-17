@@ -125,6 +125,12 @@ FSceneStateMachine FStateMachineCompiler::Compile()
 	// Upgrade the map to absolute indices before baking it to the generated class' map
 	ToAbsoluteIndexMap(StateNodeIndexMap, StateMachine.StateRange.Index);
 	TemplateData->StateNodeToIndex.Append(MoveTemp(StateNodeIndexMap));
+	StateNodeIndexMap.Reset();
+
+	// Upgrade the map to absolute indices before baking it to the generated class' map
+	ToAbsoluteIndexMap(StateParameterIdIndexMap, StateMachine.StateRange.Index);
+	TemplateData->StateParameterIdToIndex.Append(MoveTemp(StateParameterIdIndexMap));
+	StateParameterIdIndexMap.Reset();
 
 	StateMachine.ConduitRange.Index = TemplateData->Conduits.Num();
 	StateMachine.ConduitRange.Count = Conduits.Num();
@@ -156,11 +162,13 @@ void FStateMachineCompiler::CompileState(const USceneStateMachineStateNode* InSt
 	check(StateIndex == StateMetadataIndex);
 
 	FSceneState& NewState = States[StateIndex];
+	NewState.Parameters = InStateNode->Parameters;
 
 	FSceneStateMetadata& NewStateMetadata = StateMetadata[StateIndex];
 	NewStateMetadata.StateName = InStateNode->GetNodeName().ToString();
 
 	StateNodeIndexMap.Add(InStateNode, StateIndex);
+	StateParameterIdIndexMap.Add(InStateNode->ParametersId, StateIndex);
 
 	CompileSubStateMachines(NewState, InStateNode);
 	CompileTasks(NewState, InStateNode);
@@ -195,13 +203,16 @@ void FStateMachineCompiler::FollowTransitions(TConstArrayView<USceneStateMachine
 void FStateMachineCompiler::CompileSubStateMachines(FSceneState& InNewState, const USceneStateMachineStateNode* InStateNode)
 {
 	// Compile Sub State Machine Graphs into Runtime State Machines owned by this new State
-	TArray<UEdGraph*> SubGraphs = InStateNode->GetSubGraphs();
+	const TArray<UEdGraph*> SubGraphs = InStateNode->GetSubGraphs();
 
 	TArray<FSceneStateMachine> SubStateMachines;
 	SubStateMachines.Reserve(SubGraphs.Num());
 
 	TMap<FObjectKey, uint16> StateMachineGraphToIndex;
 	StateMachineGraphToIndex.Reserve(SubGraphs.Num());
+
+	TMap<FGuid, uint16> StateMachineIdToIndex;
+	StateMachineIdToIndex.Reserve(SubGraphs.Num());
 
 	for (UEdGraph* SubGraph : SubGraphs)
 	{
@@ -215,8 +226,10 @@ void FStateMachineCompiler::CompileSubStateMachines(FSceneState& InNewState, con
 		FSceneStateMachine NewStateMachine = StateMachineCompiler.Compile();
 		if (NewStateMachine.IsValid())
 		{
-			StateMachineGraphToIndex.Emplace(NewStateMachineGraph, StateMachineGraphToIndex.Num());
+			const uint16 StateMachineIndex = SubStateMachines.Num();
 			SubStateMachines.Emplace(MoveTemp(NewStateMachine));
+			StateMachineGraphToIndex.Emplace(NewStateMachineGraph, StateMachineIndex);
+			StateMachineIdToIndex.Emplace(NewStateMachineGraph->ParametersId, StateMachineIndex);
 		}
 	}
 
@@ -227,6 +240,10 @@ void FStateMachineCompiler::CompileSubStateMachines(FSceneState& InNewState, con
 	// Upgrade the map to absolute indices before baking it to the generated class' map
 	ToAbsoluteIndexMap(StateMachineGraphToIndex, InNewState.StateMachineRange.Index);
 	TemplateData->StateMachineGraphToIndex.Append(MoveTemp(StateMachineGraphToIndex));
+
+	// Upgrade the map to absolute indices before baking it to the generated class' map
+	ToAbsoluteIndexMap(StateMachineIdToIndex, InNewState.StateMachineRange.Index);
+	TemplateData->StateMachineIdToIndex.Append(MoveTemp(StateMachineIdToIndex));
 }
 
 void FStateMachineCompiler::AddConduitToCompile(const USceneStateMachineConduitNode* InConduitNode)
@@ -275,7 +292,6 @@ void FStateMachineCompiler::CompileTasks(FSceneState& InNewState, const USceneSt
 		Task.GetMutable<FSceneStateTask>().PrerequisiteRange.Index += TaskPrerequisiteIndex;
 	}
 
-	// todo: bigger chunks to reduce FInstancedStructContainer realloc
 	TemplateData->Tasks.Append(MoveTemp(TaskCompileResult.Tasks));
 	TemplateData->TaskInstances.Append(TaskCompileResult.TaskInstances);
 	TemplateData->TaskMetadata.Append(MoveTemp(TaskCompileResult.TaskMetadata));

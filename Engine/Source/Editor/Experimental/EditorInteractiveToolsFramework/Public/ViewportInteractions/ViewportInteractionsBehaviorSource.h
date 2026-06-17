@@ -16,8 +16,13 @@ class FUICommandInfo;
 class FViewportCameraMover;
 class FViewportClickHandler;
 class UEditorInteractiveToolsContext;
+class UEditorTransformGizmo;
 class UInputBehaviorSet;
+class UTransformGizmo;
+class UTransformProxy;
 class UViewportInteraction;
+
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
 
 namespace UE::Editor::ViewportInteractions
 {
@@ -27,41 +32,52 @@ DECLARE_MULTICAST_DELEGATE(FOnEditorViewportInteractionsToggleDelegate)
 /**
  * Returns true if ITF-based input tools should be used.
  */
-EDITORINTERACTIVETOOLSFRAMEWORK_API bool UseEditorViewportInteractions();
+UE_API bool UseEditorViewportInteractions();
 
 /**
  * Helps hiding unwanted logs. For testing.
  */
-EDITORINTERACTIVETOOLSFRAMEWORK_API bool IsVerbose();
+UE_API bool IsVerbose();
 
 /**
  * Toggles ITF Viewport Interactions On/Off
  */
-EDITORINTERACTIVETOOLSFRAMEWORK_API void ToggleEditorViewportInteractions(bool bInEnable);
+UE_API void ToggleEditorViewportInteractions(bool bInEnable);
 
-EDITORINTERACTIVETOOLSFRAMEWORK_API FOnEditorViewportInteractionsToggleDelegate& OnEditorViewportInteractionsActivated();
-EDITORINTERACTIVETOOLSFRAMEWORK_API FOnEditorViewportInteractionsToggleDelegate& OnEditorViewportInteractionsDeactivated();
+UE_API FOnEditorViewportInteractionsToggleDelegate& OnEditorViewportInteractionsActivated();
+UE_API FOnEditorViewportInteractionsToggleDelegate& OnEditorViewportInteractionsDeactivated();
 
 /**
  * Checks whether the specified Command should be triggered by the specified Key
  */
 bool CommandMatchesKey(const TSharedPtr<FUICommandInfo>& InCommandInfo, const FKey& InKeyID);
 
-EDITORINTERACTIVETOOLSFRAMEWORK_API void LOG(const TCHAR* InMessage);
-
 } // namespace UE::Editor::ViewportInteractions
+
+DECLARE_LOG_CATEGORY_EXTERN(LogITFViewportInteractions, Log, All);
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMouseLookingChanged, bool /* bIsMouseLooking*/)
 
-	/**
-	 * This class hosts a list of ITF Viewport Interactions and a UBehaviorSet containing the UInteractionBehavior
-	 * instances required by those Viewport Interactions.
-	 * It also acts as a behavior target, registering the status of Shift, Alt, Ctrl modifier keys. That and other
-	 * pieces of information can be accessed externally, so that e.g. Viewport Interactions can know about modifier
-	 * states without having to implement themselves what would be duplicate logic to handle those inputs. This class
-	 * can also be used to know whether the Viewport camera is being moved using the mouse,or to mark it as such.
-	 */
-	UCLASS(Transient, MinimalAPI)
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnModifierKeyChanged, bool /* bIsDown*/)
+
+USTRUCT()
+struct FViewportInteractionGroup
+{
+	GENERATED_BODY()
+	
+	UPROPERTY()
+	TArray<TObjectPtr<UViewportInteraction>> Interactions;
+};
+
+/**
+ * This class hosts a list of ITF Viewport Interactions and a UBehaviorSet containing the UInteractionBehavior
+ * instances required by those Viewport Interactions.
+ * It also acts as a behavior target, registering the status of Shift, Alt, Ctrl modifier keys. That and other
+ * pieces of information can be accessed externally, so that e.g. Viewport Interactions can know about modifier
+ * states without having to implement themselves what would be duplicate logic to handle those inputs. This class
+ * can also be used to know whether the Viewport camera is being moved using the mouse,or to mark it as such.
+ */
+UCLASS(Transient, MinimalAPI)
 class UViewportInteractionsBehaviorSource final
 	: public UObject
 	, public IInputBehaviorSource
@@ -85,43 +101,73 @@ public:
 	/**
 	 * Will initialize the required behaviors and the Behavior Set
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext);
+	UE_API void Initialize(UEditorInteractiveToolsContext* InInteractiveToolsContext);
 
 	/**
 	 * Register this Input Behavior Source to the InputRouter
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void RegisterBehaviorSources();
+	UE_API void RegisterBehaviorSources();
 
 	/**
 	 * Deregister this Input Behavior Source from the InputRouter
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void DeregisterBehaviorSources();
+	UE_API void DeregisterBehaviorSources();
 
 	/**
 	 * Call Tick on those Viewport Interactions which require it (e.g. Camera Mover)
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void Tick(float InDeltaTime) const;
+	UE_API void Tick(float InDeltaTime);
+
+	/**
+	 * Renders the active tool on the specified View/World
+	 */
+	UE_API void RenderTools(IToolsContextRenderAPI* InRenderAPI) const;
+
+	/**
+	 * Draws the active tool on the specified View/Canvas
+	 */
+	UE_API void DrawTools(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI) const;
 
 	/**
 	 * Add the specified interactions to this Behavior Source
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void AddInteractions(
-		const TArray<const UClass*>& InInteractions, bool bInReregister = false
-	);
+	UE_API void AddInteractions(const TArray<const UClass*>& InInteractions, bool bInReregister = false);
 
 	/**
-	 *
 	 * Add the specified interaction to this Behavior Source
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportInteraction* AddInteraction(
-		const UClass* InInteractionClass, bool bInReregister = false
-	);
+	UE_API UViewportInteraction* AddInteraction(const UClass* InInteractionClass, bool bInReregister = false);
+
+	/**
+	 * Finds an interaction with a given class if one exists
+	 */
+	UE_API UViewportInteraction* FindInteraction(const UClass* InInteractionClass) const;
+
+	/**
+	 * Finds an interaction with a given name if one exists
+	 */
+	UE_API UViewportInteraction* FindInteraction(const FName& InName) const;
+
+	/**
+	 * Returns true if any interaction in the given group is enabled. An enabled interaction can potentially take action.
+	 */
+	UE_API bool IsAnyInteractionInGroupEnabled(const FName& InName) const;
+	
+	/**
+	 * Returns true if any interaction in the given group is active. An active interaction is currently taking action.
+	 */
+	UE_API bool IsAnyInteractionInGroupActive(const FName& InName) const;
+
+	/**
+	 * Removes the specified interaction from the active ones.
+	 */
+	UE_API void RemoveInteraction(const FName InInteractionName, bool bInReregister = false);
 
 	/**
 	 * De-registers behaviors, removes viewport interactions.
 	 * Behaviors added by Initialize will be kept around.
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void Reset();
+	UE_API void Reset();
 
 	/**
 	 * Returns the first Viewport Interaction of type T
@@ -169,7 +215,9 @@ public:
 	/**
 	 * Sets current mouse cursor override
 	 */
-	void SetMouseCursorOverride(EMouseCursor::Type InMouseCursor);
+	UE_API void SetMouseCursorOverride(EMouseCursor::Type InMouseCursor);
+
+	UE_API void ClearMouseCursorOverride();
 
 	/**
 	 * Use the templated version in case there is some class specific initialization required by the newly created interaction,
@@ -211,25 +259,60 @@ public:
 		return bIsRightMouseButtonDown;
 	}
 
-	bool IsMouseLooking() const;
+	UE_API bool IsMouseLooking() const;
 
-	void SetIsMouseLooking(bool bInIsLooking);
+	UE_API void SetIsMouseLooking(bool bInIsLooking);
 
-	FEditorViewportClient* GetEditorViewportClient() const;
+	bool HasCameraMoved() const
+	{
+		return bCameraHasMoved;
+	}
 
-	/**
-	 * Marks the specified interaction type as active (meaning a viewport interaction of that type is currently active)
-	 */
-	void SetViewportInteractionActive(FName InViewportInteraction, bool bInActive);
+	void SetCameraHasMoved(bool bInHasMoved);
 
-	/**
-	 * Checks if there is any active viewport interaction of the specified type
-	 */
-	bool EDITORINTERACTIVETOOLSFRAMEWORK_API IsViewportInteractionActive(FName InViewportInteraction);
+	/** Whether the Editor Transform Gizmo is being interacted with */
+	bool IsGizmoDragging() const
+	{
+		return bGizmoDragging;
+	}
+
+	/** If available, return the current Editor Transform Gizmo */
+	UEditorTransformGizmo* GetEditorTransformGizmo() const
+	{
+		return TransformGizmo;
+	}
+
+	FEditorModeTools* GetModeTools() const;
+
+	UE_API FEditorViewportClient* GetEditorViewportClient() const;
+
+	UE_API FEditorViewportClient* GetHoveredEditorViewportClient() const;
 
 	FOnMouseLookingChanged& OnMouseLookingStateChanged()
 	{
 		return OnMouseLookingChangedDelegate;
+	}
+
+	FOnModifierKeyChanged& OnAltKeyStateChanged()
+	{
+		return OnAltKeyStateChangedDelegate;
+	}
+
+	FOnModifierKeyChanged& OnCtrlKeyStateChanged()
+	{
+		return OnCtrlKeyStateChangedDelegate;
+	}
+
+	FOnModifierKeyChanged& OnShiftKeyStateChanged()
+	{
+		return OnShiftKeyStateChangedDelegate;
+	}
+
+	UE_API void SetUnsupportedViewportInteractions(const TArray<FName>& InUnsupportedInteractions);
+
+	const TArray<FName>& GetUnsupportedViewportInteractions() const
+	{
+		return UnsupportedInteractions;
 	}
 
 private:
@@ -238,6 +321,10 @@ private:
 	 */
 	UPROPERTY(Transient)
 	TObjectPtr<UInputBehaviorSet> BehaviorSet;
+	
+	/** Behaviors that are guaranteed to always be present */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInputBehavior>> CoreBehaviors;
 
 	/**
 	 * A collection of ITF-based Viewport Interactions
@@ -246,6 +333,28 @@ private:
 	UPROPERTY(Transient)
 	TMap<FName, TObjectPtr<UViewportInteraction>> ViewportInteractions;
 
+	/**
+	 * Groups <-> Interactions is a many-to-many relationship. This provides easy access to a list of interactions by group.
+	 */
+	UPROPERTY(Transient)
+	TMap<FName, FViewportInteractionGroup> ViewportInteractionGroups;
+	
+	void SetAltKeyState(bool bInDown);
+	void SetCtrlKeyState(bool bInDown);
+	void SetShiftKeyState(bool bInDown);
+
+	void RegisterProxyDelegates();
+	void DeregisterProxyDelegates();
+
+	void OnGizmoCreatedDelegate(UTransformGizmo* InTransformGizmo);
+	void OnGizmoMovementBegin(UTransformProxy* InTransformProxy);
+	void OnGizmoMovementEnd(UTransformProxy* InTransformProxy);
+	
+	UToolsContextCursorAPI* GetCursorAPI();
+	
+	void CacheCursorPosition();
+	void RestoreCursorPosition();
+	
 	bool bIsShiftDown;
 	bool bIsCtrlDown;
 	bool bIsAltDown;
@@ -254,16 +363,33 @@ private:
 	bool bIsMiddleMouseButtonDown;
 	bool bIsRightMouseButtonDown;
 
-	EMouseCursor::Type CursorOverride = EMouseCursor::None;
-
-	UPROPERTY(Transient)
-	TWeakObjectPtr<const UEditorInteractiveToolsContext> EditorInteractiveToolsContextWeak;
+	TOptional<EMouseCursor::Type> CursorOverride;
+	TOptional<EMouseCursor::Type> LastCursorOverride;
 
 	/**
-	 * Keeping track of active Viewport Interactions, so that FEditorViewportClient can disable legacy behaviors
-	 * accordingly e.g. if viewport interactions for zooming are enabled, skip the legacy ones doing the same
+	 * Caches cursor position whenever we hide it, so we can place it back where it was as soon as we show it again
 	 */
-	TMap<FName, bool> ViewportInteractionsStatusMap;
+	TOptional<FIntPoint> HiddenCursorPosition;
+
+	UPROPERTY(Transient)
+	TWeakObjectPtr<UEditorInteractiveToolsContext> EditorInteractiveToolsContextWeak;
+	
+	UPROPERTY(Transient)
+	TWeakObjectPtr<UToolsContextCursorAPI> WeakCursorAPI = nullptr;
 
 	FOnMouseLookingChanged OnMouseLookingChangedDelegate;
+
+	FOnModifierKeyChanged OnAltKeyStateChangedDelegate;
+	FOnModifierKeyChanged OnCtrlKeyStateChangedDelegate;
+	FOnModifierKeyChanged OnShiftKeyStateChangedDelegate;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UEditorTransformGizmo> TransformGizmo;
+
+	bool bGizmoDragging = false;
+	bool bCameraHasMoved = false;
+
+	TArray<FName> UnsupportedInteractions;
 };
+
+#undef UE_API

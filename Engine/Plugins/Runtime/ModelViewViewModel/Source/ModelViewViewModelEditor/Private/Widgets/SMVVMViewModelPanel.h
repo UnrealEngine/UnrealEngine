@@ -6,8 +6,10 @@
 #include "Misc/NotifyHook.h"
 #include "Widgets/PropertyViewer/SPropertyViewer.h"
 
-#include "UObject/StrongObjectPtr.h"
+#include "Containers/ContainersFwd.h"
 #include "MVVMBlueprintViewModelContext.h"
+#include "UObject/StrongObjectPtr.h"
+
 #include "SMVVMViewModelPanel.generated.h"
 
 namespace ETextCommit { enum Type : int; }
@@ -17,6 +19,7 @@ namespace UE::PropertyViewer { class FFieldExpander_Default; }
 
 class INotifyFieldValueChanged;
 class FWidgetBlueprintEditor;
+class SBox;
 class SInlineEditableTextBlock;
 class SPositiveActionButton;
 class UBlueprintExtension;
@@ -75,6 +78,9 @@ private:
 
 	void HandleViewUpdated(UBlueprintExtension* Extension);
 	void HandleViewModelsUpdated();
+	TSet<UObject*> GetSelectedEditableObjects() const;
+	bool HandleCanPopoutEditor() const;
+	void HandlePopoutEditor();
 
 	TSharedRef<SWidget> MakeAddMenu();
 	void HandleCancelAddMenu();
@@ -86,6 +92,7 @@ private:
 	TSharedPtr<SWidget> HandleContextMenuOpening(UE::PropertyViewer::SPropertyViewer::FHandle ContainerHandle, TArrayView<const FFieldVariant> Field) const;
 	void HandleSelectionChanged(UE::PropertyViewer::SPropertyViewer::FHandle, TArrayView<const FFieldVariant>, ESelectInfo::Type);
 	void HandleEditorSelectionChanged();
+	void HandleSetObjectBeingDebugged(UObject* DebugObject);
 	bool HandleCanRename(FGuid ViewModelGuid) const;
 	bool HandleVerifyNameTextChanged(const FText& InText, FText& OutErrorMessage, FGuid ViewModelGuid);
 	void HandleNameTextCommited(const FText& InText, ETextCommit::Type CommitInfo, FGuid ViewModelGuid);
@@ -105,6 +112,8 @@ private:
 	void FillViewModel();
 	bool RenameViewModelProperty(FGuid ViewModelGuid, const FText& RenameTo, bool bCommit, FText& OutErrorMessage) const;
 
+	void CreateViewModelTreeView(UE::PropertyViewer::SPropertyViewer::EPropertyVisibility InPropertyVisibility);
+
 	//~ Begin FNotifyHook
 	virtual void NotifyPreChange(FProperty* PropertyAboutToChange) override;
 	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
@@ -112,6 +121,7 @@ private:
 
 private:
 	TSharedPtr<SPositiveActionButton> AddMenuButton;
+	TSharedPtr<SBox> ViewModelTreeViewContainer;
 	TSharedPtr<UE::PropertyViewer::SPropertyViewer> ViewModelTreeView;
 	TUniquePtr<FFieldIterator_Bindable> FieldIterator;
 	TUniquePtr<UE::PropertyViewer::FFieldExpander_Default> FieldExpander;
@@ -132,6 +142,10 @@ private:
 	FName PreviousViewModelPropertyName;
 	bool bIsViewModelSelecting = false;
 	bool bDisableWarningPanel = false;
+
+	UE::PropertyViewer::SPropertyViewer::EPropertyVisibility PropertyVisibility;
+	TSharedPtr<SWidget> ToolbarWidget;
+	TSharedPtr<SWidget> SettingsWidget;
 };
 
 } // namespace

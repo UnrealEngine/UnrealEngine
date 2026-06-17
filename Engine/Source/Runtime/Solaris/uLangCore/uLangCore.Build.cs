@@ -68,7 +68,13 @@ public class uLangCore : ModuleRules
 			PublicDefinitions.Add("ULANG_IS_MONOLITHIC=0");
 		}
 
-		PrivateDependencyModuleNames.Add("AutoRTFM");
+		PublicDependencyModuleNames.AddRange(
+			new string[] {
+				"AutoRTFM",
+				"Core",
+			}
+		);
+
 		PrivateDefinitions.Add("UE_AUTORTFM_DO_NOT_INCLUDE_PLATFORM_H=1");
 
 		// uLang is built and placed in Engine/Binaries/<Platform>/NotForLicensees. We want to add this to others that depend on us

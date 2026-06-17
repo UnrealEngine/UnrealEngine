@@ -17,14 +17,14 @@
 void SStormSyncStatusWidget::Construct(const FArguments& InArgs, const TSharedRef<FStormSyncTransportStatusResponse>& InStatusResponse)
 {
 	FStormSyncTransportStatusResponse& StatusResponse = InStatusResponse.Get();
-	UE_LOG(LogStormSyncEditor, Display, TEXT("Construct StormSyncStatusWidget with %s"), *StatusResponse.ToString());
+	UE_LOGF(LogStormSyncEditor, Display, "Construct StormSyncStatusWidget with %ls", *StatusResponse.ToString());
 
 	const FStormSyncConnectionInfo RemoteInfo = InStatusResponse->ConnectionInfo;
-	UE_LOG(LogStormSyncEditor, Display, TEXT("\t Remote: %s"), *RemoteInfo.ToString());
+	UE_LOGF(LogStormSyncEditor, Display, "\t Remote: %ls", *RemoteInfo.ToString());
 	
 	for (const FStormSyncFileModifierInfo& Modifier : StatusResponse.Modifiers)
 	{
-		UE_LOG(LogStormSyncEditor, Display, TEXT("\t\t Modifier: %s"), *Modifier.ToString());
+		UE_LOGF(LogStormSyncEditor, Display, "\t\t Modifier: %ls", *Modifier.ToString());
 
 		FStormSyncImportFileInfo Info;
 
@@ -286,7 +286,7 @@ FText SStormSyncStatusWidget::GetModifierOperationTooltip(EStormSyncModifierOper
 		case EStormSyncModifierOperation::Overwrite:
 			return LOCTEXT("Operation_Overwrite_Description", "This is an overwrite, meaning both remote and local have the file, but in a different state (mismatch filesize, hash, etc.)");
 		default: 
-			UE_LOG(LogStormSyncEditor, Warning, TEXT("SStormSyncStatusWidget::GetModifierOperationTooltip: Invalid operation %d"), static_cast<int32>(InModifierOperation));
+			UE_LOGF(LogStormSyncEditor, Warning, "SStormSyncStatusWidget::GetModifierOperationTooltip: Invalid operation %d", static_cast<int32>(InModifierOperation));
 			return FText::GetEmpty();
 	}
 }

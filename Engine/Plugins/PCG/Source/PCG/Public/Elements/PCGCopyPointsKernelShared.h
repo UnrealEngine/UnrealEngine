@@ -3,10 +3,11 @@
 #pragma once
 
 class UPCGComputeKernel;
-struct FPCGComputeGraphContext;
+class UPCGDataBinding;
+struct FPCGContext;
 
 namespace PCGCopyPointsKernel
 {
 	/** Performs data validation common to all copy points kernels. */
-	bool IsKernelDataValid(const UPCGComputeKernel* InKernel, const FPCGComputeGraphContext* InContext);
+	bool IsKernelDataValid(const UPCGComputeKernel* InKernel, const UPCGDataBinding* InDataBinding, FPCGContext* InContext = nullptr);
 }

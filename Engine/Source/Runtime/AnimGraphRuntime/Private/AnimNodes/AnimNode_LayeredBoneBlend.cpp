@@ -154,9 +154,15 @@ void FAnimNode_LayeredBoneBlend::Update_AnyThread(const FAnimationUpdateContext&
 	float RootMotionWeight = 0.f;
 	const float RootMotionClearWeight = bBlendRootMotionBasedOnRootBone ? 0.f : 1.f;
 
+	TArray<float, TInlineAllocator<64>> ChildRootMotionWeight;
 	if (IsLODEnabled(Context.AnimInstanceProxy))
 	{
 		GetEvaluateGraphExposedInputs().Execute(Context);
+
+		if (bUpdateBasePoseFirst)
+		{
+			ChildRootMotionWeight.SetNumZeroed(BlendPoses.Num());
+		}
 
 		for (int32 ChildIndex = 0; ChildIndex < BlendPoses.Num(); ++ChildIndex)
 		{
@@ -184,7 +190,14 @@ void FAnimNode_LayeredBoneBlend::Update_AnyThread(const FAnimationUpdateContext&
 				}
 
 				const float ThisPoseRootMotionWeight = (ChildIndex == RootMotionBlendPose) ? RootMotionWeight : RootMotionClearWeight;
-				BlendPoses[ChildIndex].Update(Context.FractionalWeightAndRootMotion(ChildWeight, ThisPoseRootMotionWeight));
+				if (bUpdateBasePoseFirst)
+				{
+					ChildRootMotionWeight[ChildIndex] = ThisPoseRootMotionWeight;
+				}
+				else
+				{
+					BlendPoses[ChildIndex].Update(Context.FractionalWeightAndRootMotion(ChildWeight, ThisPoseRootMotionWeight));
+				}
 			}
 		}
 	}
@@ -201,7 +214,30 @@ void FAnimNode_LayeredBoneBlend::Update_AnyThread(const FAnimationUpdateContext&
 		BasePose.Update(Context);
 	}
 
+	if (!ChildRootMotionWeight.IsEmpty())
+	{
+		check(bUpdateBasePoseFirst);
+		check(ChildRootMotionWeight.Num() == BlendPoses.Num());
+
+		for (int32 ChildIndex = 0; ChildIndex < BlendPoses.Num(); ++ChildIndex)
+		{
+			const float ChildWeight = BlendWeights[ChildIndex];
+			if (FAnimWeight::IsRelevant(ChildWeight))
+			{
+				const float ThisPoseRootMotionWeight = ChildRootMotionWeight[ChildIndex];
+				BlendPoses[ChildIndex].Update(Context.FractionalWeightAndRootMotion(ChildWeight, ThisPoseRootMotionWeight));
+			}
+		}
+	}
+
+#if ANIM_TRACE_ENABLED
 	TRACE_ANIM_NODE_VALUE(Context, TEXT("Num Poses"), BlendPoses.Num());
+	TRACE_ANIM_NODE_VALUE(Context, TEXT("Has Relevant Poses"), bHasRelevantPoses);
+	for (int32 LayerIndex = 0; LayerIndex < BlendWeights.Num(); ++LayerIndex)
+	{
+		TRACE_ANIM_NODE_VALUE(Context, *FString::Printf(TEXT("Layer %d Weight"), LayerIndex), BlendWeights[LayerIndex]);
+	}
+#endif
 }
 
 void FAnimNode_LayeredBoneBlend::Evaluate_AnyThread(FPoseContext& Output)
@@ -294,11 +330,11 @@ void FAnimNode_LayeredBoneBlend::GatherDebugData(FNodeDebugData& DebugData)
 	const int NumPoses = BlendPoses.Num();
 
 	FString DebugLine = DebugData.GetNodeName(this);
-	DebugLine += FString::Printf(TEXT("(Num Poses: %i)"), NumPoses);
+	DebugLine += FString::Printf(TEXT("(Num Poses: %i, Has Relevant Poses: %s)"), NumPoses, bHasRelevantPoses ? TEXT("true") : TEXT("false"));
 	DebugData.AddDebugItem(DebugLine);
 
 	BasePose.GatherDebugData(DebugData.BranchFlow(1.f));
-	
+
 	for (int32 ChildIndex = 0; ChildIndex < NumPoses; ++ChildIndex)
 	{
 		BlendPoses[ChildIndex].GatherDebugData(DebugData.BranchFlow(BlendWeights[ChildIndex]));

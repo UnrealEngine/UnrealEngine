@@ -180,14 +180,14 @@ bool FEXRImageWriteTask::GenerateFilePartsForResolution(const FIntPoint& Resolut
 	static_assert(static_cast<uint8>(EEXRCompressionFormat::Max) == Imf::Compression::NUM_COMPRESSION_METHODS);
 	Imf::Compression FileCompression = static_cast<Imf::Compression>(CompressionType);
 	
-	// If using lossy compression, specify the compression level in the header per exr spec.
+	OutPart.Header = GenerateHeader(DisplayWindow, DataWindow, FileCompression);
+
+	// If using DWA compression, specify the compression level directly on the header.
 	if (FileCompression == Imf::Compression::DWAA_COMPRESSION ||
 		FileCompression == Imf::Compression::DWAB_COMPRESSION)
 	{
-		FileMetadata.Add("dwaCompressionLevel", CompressionLevel);
+		OutPart.Header.dwaCompressionLevel() = static_cast<float>(CompressionLevel);
 	}
-
-	OutPart.Header = GenerateHeader(DisplayWindow, DataWindow, FileCompression);
 
 	if (ColorSpaceChromaticities.Num() > 0)
 	{
@@ -219,7 +219,7 @@ bool FEXRImageWriteTask::GenerateFilePartsForResolution(const FIntPoint& Resolut
 		bSuccess = Layer->GetRawData(RawDataPtr, RawDataSize);
 		if (!bSuccess)
 		{
-			UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to retrieve raw data from image data for writing. Bailing."));
+			UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to retrieve raw data from image data for writing. Bailing.");
 			break;
 		}
 
@@ -331,7 +331,7 @@ bool FEXRImageWriteTask::WriteToDisk()
 				
 				if (!GenerateFilePartsForResolution(Layer->GetSize(), { Layer.Get() }, LayerCompressionType, PartName, Part, QuantizedLayers))
 				{
-					UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("There was an error writing layer '%s' to the EXR file. The pixel format may not be compatible with this image type, or there was a resolution mismatch."), *LayerNames[Layer.Get()]);
+					UE_LOGF(LogMovieRenderPipelineIO, Error, "There was an error writing layer '%ls' to the EXR file. The pixel format may not be compatible with this image type, or there was a resolution mismatch.", *LayerNames[Layer.Get()]);
 					bSuccess = false;
 					break;
 				}
@@ -349,19 +349,26 @@ bool FEXRImageWriteTask::WriteToDisk()
 			{
 				bSuccess = false;
 			}
-
-			Parts.Add(Part);
+			else
+			{
+				Parts.Add(Part);
+			}
 		}
-		
-		int64 TotalBytesWritten = Algo::Accumulate(Parts, 0, [](int64 Sum, const FEXRPart& Part) { return Sum + Part.BytesWritten; });
-		OutputFile.Data.Reserve(TotalBytesWritten);
 		
 		if (Parts.Num() == 0)
 		{
-			UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to write any layers to EXR file. The pixel format may not be compatible with this image type, or there was a resolution mismatch."));
+			UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to write any layers to EXR file. The pixel format may not be compatible with this image type, or there was a resolution mismatch.");
 			return false;
 		}
 		
+		const int64 TotalBytesWritten = Algo::Accumulate(Parts, int64(0), [](int64 Sum, const FEXRPart& Part) { return Sum + Part.BytesWritten; });
+		if (!ensureMsgf(TotalBytesWritten >= 0, TEXT("Invalid estimated EXR byte count: %lld"), TotalBytesWritten))
+		{
+			return false;
+		}
+
+		OutputFile.Data.Reserve(TotalBytesWritten);
+
 		// This scope ensures that IMF::Outputfile creates a complete file by closing the file when it goes out of scope.
 		// To complete the file, EXR seeks back into the file and writes the scanline offsets when the file is closed, 
 		// which moves the tellp location. So file length is stored in advance for later use. The output file needs to be
@@ -395,7 +402,7 @@ bool FEXRImageWriteTask::WriteToDisk()
 			{
 				if (Parts.Num() > 1)
 				{
-					UE_LOG(LogMovieRenderPipelineIO, Warning, TEXT("Multiple headers were created which is only supported for multi-part EXR files, only the first header will be used"));
+					UE_LOGF(LogMovieRenderPipelineIO, Warning, "Multiple headers were created which is only supported for multi-part EXR files, only the first header will be used");
 				}
 				
 				Imf::OutputFile ImfFile(OutputFile, Parts[0].Header);
@@ -406,7 +413,7 @@ bool FEXRImageWriteTask::WriteToDisk()
 #if WITH_EDITOR
 		catch (const IEX_NAMESPACE::BaseExc& Exception)
 		{
-			UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Caught exception: %hs"), Exception.message().c_str());
+			UE_LOGF(LogMovieRenderPipelineIO, Error, "Caught exception: %s", Exception.message().c_str());
 		}
 #endif
 		
@@ -419,7 +426,7 @@ bool FEXRImageWriteTask::WriteToDisk()
 
 	if (!bSuccess)
 	{
-		UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to write image to '%s'. The pixel format may not be compatible with this image type, or there was an error writing to that filename."), *Filename);
+		UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to write image to '%ls'. The pixel format may not be compatible with this image type, or there was an error writing to that filename.", *Filename);
 	}
 
 	return bSuccess;
@@ -490,7 +497,7 @@ int64 FEXRImageWriteTask::CompressRaw(Imf::Header& InHeader, Imf::FrameBuffer& I
 
 	if (InLayer->GetRawData(RawDataPtr, RawDataSize) == false)
 	{
-		UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to retrieve raw data from image data for writing. Bailing."));
+		UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to retrieve raw data from image data for writing. Bailing.");
 		return 0;
 	}
 		
@@ -544,7 +551,7 @@ bool FEXRImageWriteTask::EnsureWritableFile()
 	// We can't write to the file
 	else
 	{
-		UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to write image to '%s'. Should Overwrite: %d - If we should have overwritten the file, we failed to delete the file. If we shouldn't have overwritten the file the file already exists so we can't replace it."), *Filename, bOverwriteFile);
+		UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to write image to '%ls'. Should Overwrite: %d - If we should have overwritten the file, we failed to delete the file. If we shouldn't have overwritten the file the file already exists so we can't replace it.", *Filename, bOverwriteFile);
 		return false;
 	}
 }
@@ -717,6 +724,7 @@ void UMoviePipelineImageSequenceOutput_EXR::OnReceiveImageDataImpl(FMoviePipelin
 
 	// We need to resolve the filename format string. We combine the folder and file name into one long string first
 	FString FinalFilePath;
+	FString FrameTemplatedFilePath;
 	FMoviePipelineFormatArgs FinalFormatArgs;
 	FString FinalImageSequenceFileName;
 	FString ClipName;
@@ -747,6 +755,15 @@ void UMoviePipelineImageSequenceOutput_EXR::OnReceiveImageDataImpl(FMoviePipelin
 			FinalFilePath = FPaths::ConvertRelativePathToFull(FinalFilePath);
 		}
 
+		// Re-resolve using the frame-templated format string
+		const FString FrameTemplatedFormatString = MoviePipeline::GetFrameTemplatedFilePath(FilePathFormatString);	
+		GetPipeline()->ResolveFilenameFormatArguments(FrameTemplatedFormatString, FormatOverrides, FrameTemplatedFilePath, FinalFormatArgs, &InMergedOutputFrame->FrameOutputState);
+
+		if (FPaths::IsRelative(FrameTemplatedFilePath))
+		{
+			FrameTemplatedFilePath = FPaths::ConvertRelativePathToFull(FrameTemplatedFilePath);
+		}
+
 		// Create a deterministic clipname by removing frame numbers, file extension, and any trailing .'s
 		UE::MoviePipeline::RemoveFrameNumberFormatStrings(FileNameFormatString, true);
 		GetPipeline()->ResolveFilenameFormatArguments(FileNameFormatString, FormatOverrides, ClipName, FinalFormatArgs, &InMergedOutputFrame->FrameOutputState);
@@ -762,8 +779,7 @@ void UMoviePipelineImageSequenceOutput_EXR::OnReceiveImageDataImpl(FMoviePipelin
 	MultiLayerImageTask->bMultipart = bMultipart;
 	MultiLayerImageTask->bPadToDataWindowSize = bPadToDataWindowSize;
 	MultiLayerImageTask->Compression = Compression;
-	// MultiLayerImageTask->CompressionLevel is intentionally skipped because it doesn't seem to make any practical difference
-	// so we don't expose it to the user because that will just cause confusion where the setting doesn't seem to do anything.
+	// MRQ keeps the default DWA compression level. MRG exposes this on its EXR output nodes.
 
 	// FinalFormatArgs.FileMetadata has been merged by ResolveFilenameFormatArgs with the FrameOutputState,
 	// but we need to convert from FString, FString (needed for BP/Python purposes) to a FStringFormatArg as
@@ -837,7 +853,9 @@ void UMoviePipelineImageSequenceOutput_EXR::OnReceiveImageDataImpl(FMoviePipelin
 	MoviePipeline::FMoviePipelineOutputFutureData OutputData;
 	OutputData.Shot = GetPipeline()->GetActiveShotList()[ShotIndex];
 	OutputData.PassIdentifier = FMoviePipelinePassIdentifier(TEXT("")); // exrs put all the render passes internally so this resolves to a ""
+	OutputData.OriginSettingClass = GetClass();
 	OutputData.FilePath = FinalFilePath;
+	OutputData.FrameTemplatedFilePath = FrameTemplatedFilePath;
 	GetPipeline()->AddOutputFuture(ImageWriteQueue->Enqueue(MoveTemp(MultiLayerImageTask)), OutputData);
 
 #if WITH_EDITOR

@@ -291,12 +291,12 @@ TEST_CASE("Split PackageNameRoot", "[CoreUObject][FPackageName::SplitPackageName
 
 	PackageName = TEXTVIEW("/root");
 	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath);
-	REQUIRE(Root == TEXTVIEW("/root"));
+	REQUIRE(Root == TEXTVIEW("root"));
 	REQUIRE(RelPath == TEXTVIEW(""));
 
 	PackageName = TEXTVIEW("/");
 	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath);
-	REQUIRE(Root == TEXTVIEW("/"));
+	REQUIRE(Root == TEXTVIEW(""));
 	REQUIRE(RelPath == TEXTVIEW(""));
 
 	PackageName = TEXTVIEW("");
@@ -333,6 +333,42 @@ TEST_CASE("Split PackageNameRoot", "[CoreUObject][FPackageName::SplitPackageName
 	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath, FPackageName::EPathFormatFlags::MountPointSlashes);
 	REQUIRE(Root == TEXTVIEW("/root/"));
 	REQUIRE(RelPath == TEXTVIEW("path/leaf"));
+
+	// Path formats in edge case with no second slash 
+	PackageName = TEXTVIEW("/root");
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath, FPackageName::EPathFormatFlags::MountPointNoSlashes);
+	REQUIRE(Root == TEXTVIEW("root"));
+	REQUIRE(RelPath == TEXTVIEW(""));
+
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath, FPackageName::EPathFormatFlags::MountPointLeadingSlash);
+	REQUIRE(Root == TEXTVIEW("/root"));
+	REQUIRE(RelPath == TEXTVIEW(""));
+
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath, FPackageName::EPathFormatFlags::MountPointTrailingSlash);
+	REQUIRE(Root == TEXTVIEW("root"));
+	REQUIRE(RelPath == TEXTVIEW(""));
+
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath, FPackageName::EPathFormatFlags::MountPointSlashes);
+	REQUIRE(Root == TEXTVIEW("/root"));
+	REQUIRE(RelPath == TEXTVIEW(""));
+
+	// Path formats in edge case with a string equal to single slash
+	PackageName = TEXTVIEW("/");
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath, FPackageName::EPathFormatFlags::MountPointNoSlashes);
+	REQUIRE(Root == TEXTVIEW(""));
+	REQUIRE(RelPath == TEXTVIEW(""));
+
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath, FPackageName::EPathFormatFlags::MountPointLeadingSlash);
+	REQUIRE(Root == TEXTVIEW("/"));
+	REQUIRE(RelPath == TEXTVIEW(""));
+
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath, FPackageName::EPathFormatFlags::MountPointTrailingSlash);
+	REQUIRE(Root == TEXTVIEW(""));
+	REQUIRE(RelPath == TEXTVIEW(""));
+
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath, FPackageName::EPathFormatFlags::MountPointSlashes);
+	REQUIRE(Root == TEXTVIEW("/"));
+	REQUIRE(RelPath == TEXTVIEW(""));
 
 	// Verify Path formats are respected in the FName version
 	FString RootStr;

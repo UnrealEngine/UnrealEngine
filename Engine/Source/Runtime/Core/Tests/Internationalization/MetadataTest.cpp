@@ -18,8 +18,8 @@ TEST_CASE_NAMED(FMetadataTest, "System::Core::Misc::Internationalization Metadat
 	TSharedPtr<FLocMetadataValue> MetadataValueBoolTrue = MakeShareable( new FLocMetadataValueBoolean( BoolTrue ) );
 
 	// StringValue metadata
-	FString StringA = TEXT("A");
-	FString StringB = TEXT("B");
+	FString StringA = "A";
+	FString StringB = "B";
 	TSharedPtr<FLocMetadataValue> MetadataValueStringA = MakeShareable( new FLocMetadataValueString( StringA ) );
 	TSharedPtr<FLocMetadataValue> MetadataValueStringB = MakeShareable( new FLocMetadataValueString( StringB ) );
 

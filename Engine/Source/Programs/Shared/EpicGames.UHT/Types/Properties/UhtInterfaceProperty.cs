@@ -13,6 +13,8 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
+	using static EpicGames.UHT.Exporters.CodeGen.UhtExpressionFactory;
+
 	/// <summary>
 	/// FInterfaceProperty
 	/// </summary>
@@ -32,6 +34,12 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.TypeText;
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FInterfacePropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::Interface";
+
 		/// <summary>
 		/// Referenced interface class
 		/// </summary>
@@ -49,10 +57,30 @@ namespace EpicGames.UHT.Types
 			PropertyFlags |= EPropertyFlags.UObjectWrapper;
 			PropertyCaps |= UhtPropertyCaps.CanExposeOnSpawn | UhtPropertyCaps.IsParameterSupportedByBlueprint | UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.PassCppArgsByRef;
 			PropertyCaps &= ~(UhtPropertyCaps.CanHaveConfig | UhtPropertyCaps.CanBeContainerKey);
-			if (Session.Config!.AreRigVMUInterfaceProeprtiesEnabled)
+			if (Session.Config!.AreRigVMUInterfacePropertiesEnabled)
 			{
 				PropertyCaps |= UhtPropertyCaps.SupportsRigVM;
 			}
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtInterfaceProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			InterfaceClass = (reader.ReadType() as UhtClass)!;
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteType(InterfaceClass);
 		}
 
 		/// <inheritdoc/>
@@ -81,7 +109,7 @@ namespace EpicGames.UHT.Types
 		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
 			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
-			collector.AddCrossModuleReference(InterfaceClass, UhtSingletonType.Unregistered);
+			collector.AddObjectReference(InterfaceClass.AlternateObject ?? InterfaceClass, UhtSingletonType.Unregistered);
 			if (addForwardDeclarations)
 			{
 				UhtClass? exportClass = InterfaceClass;
@@ -123,28 +151,16 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
-		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FInterfacePropertyParams");
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
+		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
 			// FScriptInterface<USomeInterface> is valid so in that case we need to pass in the interface class and not the alternate object (which in the end is the same object)
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FInterfacePropertyParams", "UECodeGen_Private::EPropertyGenFlags::Interface");
-			AppendMemberDefRef(builder, context, InterfaceClass.AlternateObject ?? InterfaceClass, Exporters.CodeGen.UhtSingletonType.Unregistered);
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
-			return builder;
+			return AppendParamsDefRef(builder, context, InterfaceClass.AlternateObject ?? InterfaceClass, UhtSingletonType.Unregistered);
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			AppendMemberDefRef(builder, context, InterfaceClass.AlternateObject ?? InterfaceClass, Exporters.CodeGen.UhtSingletonType.ConstInit);
-			AppendConstInitMemberDefEnd(builder, context);
-			return builder;
+			return builder.Append($"{ConstInitSingletonRef(context, InterfaceClass.AlternateObject ?? InterfaceClass, true)}, ");
 		}
 
 		/// <inheritdoc/>
@@ -191,7 +207,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "FScriptInterface", Options = UhtPropertyTypeOptions.Simple)] // This can't be immediate due to the reference to UInterface
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? FScriptInterfaceProperty(UhtPropertyResolveArgs args)
+		private static UhtInterfaceProperty? FScriptInterfaceProperty(UhtPropertyResolveArgs args)
 		{
 			return new UhtInterfaceProperty(args.PropertySettings, args.Session.IInterface);
 		}

@@ -1,21 +1,30 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { AlreadyIntegrated, Blockage, ChangeInfo, ForcedCl, PendingChange } from './branch-interfaces';
-import { BeginIntegratingToGateEvent, EndIntegratingToGateEvent } from './branch-interfaces';
+import { AlreadyIntegrated, Blockage, ChangeInfo, ForcedCl, PauseEvent, PendingChange } from './branch-interfaces';
+import { BeginIntegratingToGateEvent, EndIntegratingToGateEvent, NagBlockageEvent } from './branch-interfaces';
 import { BotConfig } from './branchdefs';
 import { PersistentConflict } from './conflict-interfaces';
 
 type OnChangeParsed = (arg: ChangeInfo) => void
 type OnBlockage = (arg: Blockage, isNew: boolean) => void
 type OnBlockageAcknowledged = (arg: PersistentConflict) => void
+type OnNagBlockage = (arg: NagBlockageEvent) => void
 type OnCommit = (arg: PendingChange) => void
 type OnAlreadyIntegrated = (arg: AlreadyIntegrated) => void
 type OnForcedLastCl = (arg: ForcedCl) => void
 type OnNonSkipLastClChange = (arg: ForcedCl) => void
+type OnPause = (arg: PauseEvent) => void
+type OnUnpause = (arg: PauseEvent) => void
 type OnBranchUnblocked = (arg: PersistentConflict) => void
 type OnConflictStatus = (arg: boolean) => void
 type OnBeginIntegratingToGate = (arg: BeginIntegratingToGateEvent) => void
 type OnEndIntegratingToGate = (arg: EndIntegratingToGateEvent) => void
+
+export interface BlockageStatusChangedEvent {
+	previousConflict: PersistentConflict
+	newBlockage: Blockage
+}
+type OnBlockageStatusChanged = (arg: BlockageStatusChangedEvent) => void
 
 export interface BotEventHandler {
 	onChangeParsed?: OnChangeParsed
@@ -25,11 +34,14 @@ export interface BotEventHandler {
 	onAlreadyIntegrated?: OnAlreadyIntegrated
 	onForcedLastCl?: OnForcedLastCl
 	onNonSkipLastClChange?: OnNonSkipLastClChange
+	onPause?: OnPause
+	onUnpause?: OnUnpause
 	onBranchUnblocked?: OnBranchUnblocked
 	onConflictStatus?: OnConflictStatus
 
 	onBeginIntegratingToGate?: OnBeginIntegratingToGate
 	onEndIntegratingToGate?: OnEndIntegratingToGate
+	onBlockageStatusChanged?: OnBlockageStatusChanged
 }
 
 /** Bindings for bot events */
@@ -52,6 +64,10 @@ export class BotEvents {
 		this.blockageAcknowledgedListeners.push(listener)
 	}
 
+	onNagBlockage(listener: OnNagBlockage) {
+		this.nagBlockageListeners.push(listener)
+	}
+
 	// Fired when a merge has been committed
 	onCommit(listener: OnCommit) {
 		this.commitListeners.push(listener)
@@ -72,6 +88,14 @@ export class BotEvents {
 		this.nonSkipLastClChangeListeners.push(listener)
 	}
 
+	onPause(listener: OnPause) {
+		this.pauseListeners.push(listener)
+	}
+
+	onUnpause(listener: OnUnpause) {
+		this.unpauseListeners.push(listener)
+	}
+
 	// Fired when a previously blocked bot has been unblocked
 	onBranchUnblocked(listener: OnBranchUnblocked) {
 		this.branchUnblockedListeners.push(listener)
@@ -90,6 +114,10 @@ export class BotEvents {
 		this.endIntegratingToGateListeners.push(listener)
 	}
 
+	onBlockageStatusChanged(listener: OnBlockageStatusChanged) {
+		this.blockageStatusChangedListeners.push(listener)
+	}
+
 	// register an object to handle some or all of the above
 	registerHandler(handler: BotEventHandler) {
 		const proto = handler.constructor.prototype
@@ -99,14 +127,18 @@ export class BotEvents {
 				case 'onChangeParsed': this.changeParsedListeners.push(arg => prop.call(handler, arg)); break
 				case 'onBlockage': this.blockageListeners.push((arg, isNew) => prop.call(handler, arg, isNew)); break
 				case 'onBlockageAcknowledged': this.blockageAcknowledgedListeners.push((arg) => prop.call(handler, arg)); break
+				case 'onNagBlockage': this.nagBlockageListeners.push((arg) => prop.call(handler, arg)); break
 				case 'onCommit': this.commitListeners.push(arg => prop.call(handler, arg)); break
 				case 'onAlreadyIntegrated': this.alreadyIntegratedListeners.push(arg => prop.call(handler, arg)); break
 				case 'onForcedLastCl': this.forcedLastClListeners.push(arg => prop.call(handler, arg)); break
 				case 'onNonSkipLastClChange': this.nonSkipLastClChangeListeners.push(arg => prop.call(handler, arg)); break
+				case 'onPause': this.pauseListeners.push(arg => prop.call(handler, arg)); break
+				case 'onUnpause': this.unpauseListeners.push(arg => prop.call(handler, arg)); break
 				case 'onBranchUnblocked': this.branchUnblockedListeners.push(arg => prop.call(handler, arg)); break
 				case 'onConflictStatus': this.conflictStatusListeners.push(arg => prop.call(handler, arg)); break
 				case 'onBeginIntegratingToGate': this.beginIntegratingToGateListeners.push(arg => prop.call(handler, arg)); break
 				case 'onEndIntegratingToGate': this.endIntegratingToGateListeners.push(arg => prop.call(handler, arg)); break
+			case 'onBlockageStatusChanged': this.blockageStatusChangedListeners.push(arg => prop.call(handler, arg)); break
 			}
 		}
 	}
@@ -114,14 +146,18 @@ export class BotEvents {
 	protected readonly changeParsedListeners: OnChangeParsed[] = []
 	protected readonly blockageListeners: OnBlockage[] = []
 	protected readonly blockageAcknowledgedListeners: OnBlockageAcknowledged[] = []
+	protected readonly nagBlockageListeners: OnNagBlockage[] = []
 	protected readonly commitListeners: OnCommit[] = []
 	protected readonly alreadyIntegratedListeners: OnAlreadyIntegrated[] = []
 	protected readonly forcedLastClListeners: OnForcedLastCl[] = []
 	protected readonly nonSkipLastClChangeListeners: OnNonSkipLastClChange[] = []
+	protected readonly pauseListeners: OnPause[] = []
+	protected readonly unpauseListeners: OnUnpause[] = []
 	protected readonly branchUnblockedListeners: OnBranchUnblocked[] = []
 	protected readonly conflictStatusListeners: OnConflictStatus[] = []
 	protected readonly beginIntegratingToGateListeners: OnBeginIntegratingToGate[] = []
 	protected readonly endIntegratingToGateListeners: OnEndIntegratingToGate[] = []
+	protected readonly blockageStatusChangedListeners: OnBlockageStatusChanged[] = []
 }
 
 /** API for firing bot events */
@@ -140,6 +176,12 @@ export class BotEventTriggers extends BotEvents {
 
 	reportBlockageAcknowledged(arg: PersistentConflict) {
 		for (const listener of this.blockageAcknowledgedListeners) {
+			listener(arg)
+		}
+	}
+
+	nagBlockage(arg: NagBlockageEvent) {
+		for (const listener of this.nagBlockageListeners) {
 			listener(arg)
 		}
 	}
@@ -168,6 +210,18 @@ export class BotEventTriggers extends BotEvents {
 		}
 	}
 
+	reportPause(arg: PauseEvent) {
+		for (const listener of this.pauseListeners) {
+			listener(arg)
+		}
+	}
+
+	reportUnpause(arg: PauseEvent) {
+		for (const listener of this.unpauseListeners) {
+			listener(arg)
+		}
+	}
+
 	reportBranchUnblocked(arg: PersistentConflict) {
 		for (const listener of this.branchUnblockedListeners) {
 			listener(arg)
@@ -188,6 +242,12 @@ export class BotEventTriggers extends BotEvents {
 
 	reportEndIntegratingToGate(arg: EndIntegratingToGateEvent) {
 		for (const listener of this.endIntegratingToGateListeners) {
+			listener(arg)
+		}
+	}
+
+	reportBlockageStatusChanged(arg: BlockageStatusChangedEvent) {
+		for (const listener of this.blockageStatusChangedListeners) {
 			listener(arg)
 		}
 	}

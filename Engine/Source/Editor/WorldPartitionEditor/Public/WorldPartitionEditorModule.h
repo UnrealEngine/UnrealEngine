@@ -10,6 +10,7 @@ class SDockTab;
 class FSpawnTabArgs;
 class SContentBundleBrowser;
 struct FAssetData;
+struct FSceneOutlinerInitializationOptions;
 
 
 /**
@@ -171,6 +172,7 @@ private:
 	void RunCommandletAsExternalProcess(const FString& InCommandletArgs, const FText& InOperationDescription, int32& OutResult, bool& bOutCancelled);
 	void OnConvertMap();
 	bool OnIsCrossPluginReferenceAllowed(const FAssetData& ReferencingAssetData, const FAssetData& ReferencedAssetData);
+	void OnCreateActorBrowserColumns(FSceneOutlinerInitializationOptions& InitOptions, UWorld* World);
 
 	FDelegateHandle EditorInitializedHandle;
 	FDelegateHandle EditorCloseHandle;

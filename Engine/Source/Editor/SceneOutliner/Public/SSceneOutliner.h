@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #pragma once
 
 #include "EditorUndoClient.h"
@@ -243,13 +244,13 @@ public:
 	{}
 	SLATE_END_ARGS()
 
-		/**
-			* Construct this widget.  Called by the SNew() Slate macro.
-			*
-			* @param	InArgs		Declaration used by the SNew() macro to construct this widget
-			* @param	InitOptions	Programmer-driven initialization options for this widget
-			*/
-		UE_API void Construct(const FArguments& InArgs, const FSceneOutlinerInitializationOptions& InitOptions);
+	/**
+	* Construct this widget.  Called by the SNew() Slate macro.
+	*
+	* @param	InArgs		Declaration used by the SNew() macro to construct this widget
+	* @param	InitOptions	Programmer-driven initialization options for this widget
+	*/
+	UE_API void Construct(const FArguments& InArgs, const FSceneOutlinerInitializationOptions& InitOptions);
 
 	/** Default constructor - initializes data that is shared between all tree items */
 	SSceneOutliner() 
@@ -295,6 +296,9 @@ public:
 
 	/** @return Returns a string to use for highlighting results in the outliner list */
 	UE_API virtual TAttribute<FText> GetFilterHighlightText() const override;
+
+	/** @return Returns an Event to use for highlighting changes in the outliner list */
+	UE_API SceneOutliner::TreeItemTextFilter::FChangedEvent& OnTextFilterChanged() const;
 
 	/** Set the keyboard focus to the outliner */
 	UE_API virtual void SetKeyboardFocus() override;
@@ -408,8 +412,8 @@ public:
 	/** Tells the scene outliner that it should do a full refresh, which will clear the entire tree and rebuild it from scratch. */
 	UE_API virtual void FullRefresh() override;
 
-	/** Hook to add custom options to toolbar in a derived class */
-	virtual void CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Toolbar) {}
+	/** Hook to add custom options to toolbar in a derived class. Defaults to delegating to the mode's CustomAddToToolbar. */
+	UE_API virtual void CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Toolbar);
 
 	/** Check if a filter with the given name exists and is active in the filter bar for this Outliner (if this Outliner has a filter bar). */
 	UE_API virtual bool IsFilterActive(const FString& FilterName) const override;
@@ -431,6 +435,9 @@ public:
 		*/
 	SceneOutliner::FOnItemSelectionChanged& GetOnItemSelectionChanged() { return OnItemSelectionChanged; }
 
+	/** Event that's broadcast after the scene outliner has been re-populated. */
+	FSimpleMulticastDelegate& GetOnFullRefreshDone() { return OnFullRefreshDone; }
+
 	/** Set the item selection of the outliner based on a selector function. Any items which return true will be added */
 	UE_API virtual void SetSelection(const TFunctionRef<bool(ISceneOutlinerTreeItem&)> Selector) override;
 
@@ -444,7 +451,10 @@ public:
 	UE_API void AddToSelection(const TArray<FSceneOutlinerTreeItemPtr>& InItems, ESelectInfo::Type SelectInfo = ESelectInfo::Direct);
 
 	/** Remove a set of items from the current selection */
-	UE_API void RemoveFromSelection(const TArray<FSceneOutlinerTreeItemPtr>& InItems, ESelectInfo::Type SelectInfo = ESelectInfo::Direct);\
+	UE_API void RemoveFromSelection(const TArray<FSceneOutlinerTreeItemPtr>& InItems, ESelectInfo::Type SelectInfo = ESelectInfo::Direct);
+	
+	/** Remove a single item from the current selection */
+	UE_API void RemoveFromSelection(const FSceneOutlinerTreeItemPtr& InItem, ESelectInfo::Type SelectInfo = ESelectInfo::Direct);
 
 	/** Adds a single item to the current selection */
 	UE_API void AddToSelection(const FSceneOutlinerTreeItemPtr& InItem, ESelectInfo::Type SelectInfo = ESelectInfo::Direct);
@@ -551,6 +561,9 @@ public:
 
 	/** Called when a payload is dragged over an item */
 	UE_API FReply OnDragOverItem(const FDragDropEvent& Event, const ISceneOutlinerTreeItem& Item) const;
+	
+	/** Called when a drag-over/enter/leave warrants updating the DragDrop decorator */ 
+	UE_API bool UpdateOperationDecorator(const FDragDropEvent& Event, const FSceneOutlinerDragValidationInfo* ValidationInfo) const;	
 
 	/** Used to test if Outliner related selection changes have already been handled */
 	bool GetIsReentrant() const { return bIsReentrant; }
@@ -681,10 +694,10 @@ private:
 
 	/** Handler for when a property changes on any item. Called by the mode */
 	UE_API void OnItemLabelChanged(FSceneOutlinerTreeItemPtr ChangedItem, bool bFlashHighlight = true);
+	
 private:
-
-	/** BindCommands for this Outliner */
-	UE_API void BindCommands();
+	/** BindCommands for this Outliner with additional commands to append */
+	UE_API void BindCommands(const TSharedPtr<FUICommandList>& InCommandListToAppend);
 
 	/** Map of columns that are shown on this outliner. */
 	TMap<FName, TSharedPtr<ISceneOutlinerColumn>> Columns;
@@ -722,7 +735,7 @@ public:
 	/** Scroll the specified item into view */
 	UE_API void ScrollItemIntoView(const FSceneOutlinerTreeItemPtr& Item);
 
-	UE_API void SetItemExpansion(const FSceneOutlinerTreeItemPtr& Item, bool bIsExpanded);
+	UE_API virtual void SetItemExpansion(const FSceneOutlinerTreeItemPtr& Item, bool bIsExpanded) override;
 		
 	UE_API bool IsItemExpanded(const FSceneOutlinerTreeItemPtr& Item) const;
 
@@ -1004,6 +1017,8 @@ private:
 	SceneOutliner::FTreeItemPtrEvent OnDoubleClickOnTreeEvent;
 
 	SceneOutliner::FOnItemSelectionChanged OnItemSelectionChanged;
+
+	FSimpleMulticastDelegate OnFullRefreshDone;
 	
 	/** The primary column for this outliner, used to determine initial sorting and where the hierarchy arrows appear */
 	FName PrimaryColumnName;
@@ -1076,6 +1091,15 @@ public:
 	UE_API void FilterByType(TSharedPtr<FCustomClassFilterData> CustomClassFilterData);
 	UE_API void FilterByTypeCategory(TSharedPtr<FFilterCategory> TypeCategory, TArray<TSharedPtr<FCustomClassFilterData>> Classes);
 	UE_API bool NeedsRefresh() const;
+
+	/**
+	 * Add a type filter to the scene outliner's filter bar. Added separately so it can appear in the 'Type Filters' section
+	 * of the Add Filter menu rather than "Other Filters". The filter will appear under its primary category (set in the Filter)
+	 * and each additional category in the "Add Filter" menu. Toggling from any category activates the same filter instance,
+	 * providing a shared state.
+	 */
+	UE_API void AddTypeFilterToFilterBar(const TSharedRef<FFilterBase<SceneOutliner::FilterBarType>>& InFilter,
+		TArrayView<const TSharedPtr<FFilterCategory>> InAdditionalCategories = {}) const;
 
 	UE_API void CreateCustomTextFilter(const FCustomTextFilterData& InFilterData, bool bApplyFilter);
 	UE_API void ModifyCustomTextFilter(const FCustomTextFilterData& InFilterData, const TSharedPtr<ICustomTextFilter<SceneOutliner::FilterBarType>>& InFilter);

@@ -16,6 +16,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/DefaultValueHelper.h"
 #include "Modules/ModuleManager.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/TNiagaraViewModelManager.h"
@@ -38,6 +39,7 @@
 #include "NiagaraParameterDefinitions.h"
 #include "NiagaraParameterMapHistory.h"
 #include "NiagaraRendererProperties.h"
+#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraScriptVariable.h"
 #include "NiagaraSimulationStageBase.h"
@@ -50,12 +52,364 @@
 #include "Stateless/NiagaraStatelessEmitter.h"
 //-TODO:stateless:Remove and unify emitter
 
+#include "Widgets/SNiagaraColorEditor.h"
 #include "Widgets/SNiagaraParameterMenu.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraTypeCustomizations)
 
 #define LOCTEXT_NAMESPACE "FNiagaraVariableAttributeBindingCustomization"
 #define ALLOW_LIBRARY_TO_LIBRARY_DEFAULT_BINDING 0
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FNiagaraMaterialParameterValueHelper : public TSharedFromThis<FNiagaraMaterialParameterValueHelper>
+{
+	FNiagaraMaterialParameterValueHelper(TSharedPtr<IPropertyHandle> InNamePropertyHandle, TSharedPtr<IPropertyHandle> InValuePropertyHandle, TWeakObjectPtr<UNiagaraRendererProperties> InWeakRenderProperties)
+		: NamePropertyHandle(InNamePropertyHandle.ToSharedRef())
+		, ValuePropertyHandle(InValuePropertyHandle.ToSharedRef())
+		, WeakRenderProperties(InWeakRenderProperties)
+	{
+	}
+
+	template<typename TType>
+	TOptional<TType> GetMaterialDefaultValue(UMaterialInterface* Material, FName ParameterName) const;
+
+	template<>
+	TOptional<float> GetMaterialDefaultValue(UMaterialInterface* Material, FName ParameterName) const
+	{
+		float DefaultValue;
+		if (Material->GetScalarParameterDefaultValue(ParameterName, DefaultValue))
+		{
+			return DefaultValue;
+		}
+		return {};
+	}
+
+	template<>
+	TOptional<FLinearColor> GetMaterialDefaultValue(UMaterialInterface* Material, FName ParameterName) const
+	{
+		FLinearColor DefaultValue;
+		if (Material->GetVectorParameterDefaultValue(ParameterName, DefaultValue))
+		{
+			return DefaultValue;
+		}
+		return {};
+	}
+
+	template<>
+	TOptional<UTexture*> GetMaterialDefaultValue(UMaterialInterface* Material, FName ParameterName) const
+	{
+		UTexture* DefaultValue;
+		if (Material->GetTextureParameterDefaultValue(ParameterName, DefaultValue))
+		{
+			return DefaultValue;
+		}
+		return {};
+	}
+
+	void AppendValueToString(float V, FString& ValuesString) const
+	{
+		ValuesString.Appendf(TEXT("%f"), V);
+	}
+
+	void AppendValueToString(const FLinearColor& V, FString& ValuesString) const
+	{
+		ValuesString.Appendf(TEXT("{R=%f, G=%f, B=%f, A=%f}"), V.R, V.G, V.B, V.A);
+	}
+
+	void AppendValueToString(const UTexture* V, FString& ValuesString) const
+	{
+		ValuesString.Append(*GetNameSafe(V));
+	}
+
+	template<typename TType>
+	FText FromValuesAsText(TArray<TType> Values) const
+	{
+		FString ValuesString;
+		for (const TType& V : Values)
+		{
+			if (!ValuesString.IsEmpty())
+			{
+				ValuesString.Append(TEXT(", "));
+			}
+			AppendValueToString(V, ValuesString);
+		}
+		return FText::FromString(ValuesString);
+	}
+
+	FName GetParameterName() const
+	{
+		FName ParameterName;
+		NamePropertyHandle->GetValue(ParameterName);
+		return ParameterName;
+	}
+
+	template<typename TType>
+	TArray<TType> TryResolveMaterialDefaultValue() const
+	{
+		TArray<TType> DefaultValues;
+
+		if (UNiagaraRendererProperties* RenderProperties = WeakRenderProperties.Get())
+		{
+			const FName ParameterName = GetParameterName();
+
+			TArray<UMaterialInterface*> UsedMaterials;
+			RenderProperties->GetUsedMaterials(nullptr, UsedMaterials);
+
+			for (UMaterialInterface* Material : UsedMaterials)
+			{
+				if (Material == nullptr)
+				{
+					continue;
+				}
+
+				TOptional<TType> DefaultValue = GetMaterialDefaultValue<TType>(Material, ParameterName);
+				if (DefaultValue.IsSet())
+				{
+					DefaultValues.AddUnique(DefaultValue.GetValue());
+				}
+			}
+		}
+
+		return DefaultValues;
+	}
+
+	template<typename TType>
+	FText GetToolTipText() const
+	{
+		const TArray<TType> Values = TryResolveMaterialDefaultValue<TType>();
+		const FText ParameterNameText = FText::FromName(GetParameterName());
+		if (Values.Num() == 0)
+		{
+			return FText::Format(LOCTEXT("GetDefaultMaterialValue_InvalidBinding", "Parameter '{0}' is either invalid or not found on the material"), ParameterNameText);
+		}
+		else if (Values.Num() == 1)
+		{
+			return FText::Format(LOCTEXT("GetDefaultMaterialValue_Value", "Reset To Default\nSet to parameter '{0}' default value '{1}'"), ParameterNameText, FromValuesAsText(Values));
+		}
+		else
+		{
+			return FText::Format(LOCTEXT("GetDefaultMaterialValue_Conflict", "Reset To Default\nParameter '{0}' has conflicting values '{1}'"), ParameterNameText, FromValuesAsText(Values));
+		}
+	}
+
+	template<typename TType>
+	bool GetPropertyValue(TType& OutValue) const
+	{
+		return ValuePropertyHandle->GetValue(OutValue) == FPropertyAccess::Success;
+	}
+
+	template<>
+	bool GetPropertyValue(UTexture*& OutValue) const
+	{
+		UObject* TempValue = nullptr;
+		bool bSuccess = ValuePropertyHandle->GetValue(TempValue) == FPropertyAccess::Success;
+		OutValue = Cast<UTexture>(TempValue);
+		return bSuccess;
+	}
+
+	template<>
+	bool GetPropertyValue(FLinearColor& OutValue) const
+	{
+		TArray<void*> RawDatas;
+		ValuePropertyHandle->AccessRawData(RawDatas);
+
+		if (RawDatas.Num() == 1 && RawDatas[0] != nullptr)
+		{
+			FMemory::Memcpy(&OutValue, RawDatas[0], sizeof(FLinearColor));
+			return true;
+		}
+		return false;
+	}
+
+	template<typename TType>
+	EVisibility IsVisible() const
+	{
+		TType Value;
+		if (GetPropertyValue(Value))
+		{
+			const TArray<TType> Values = TryResolveMaterialDefaultValue<TType>();
+			if (Values.Num() > 0 && Value != Values[0])
+			{
+				return EVisibility::Visible;
+			}
+		}
+		return EVisibility::Hidden;
+	}
+
+	template<typename TType>
+	void SetPropertyValue(TType Value) const
+	{
+		ValuePropertyHandle->SetValue(Value);
+	}
+
+	template<>
+	void SetPropertyValue(FLinearColor Value) const
+	{
+		TArray<void*> RawDatas;
+		ValuePropertyHandle->AccessRawData(RawDatas);
+
+		for (void* RawData : RawDatas)
+		{
+			if (RawData)
+			{
+				FMemory::Memcpy(RawData, &Value, sizeof(FLinearColor));
+			}
+		}
+	}
+
+	template<typename TType>
+	FReply OnClicked() const
+	{
+		const TArray<TType> Values = TryResolveMaterialDefaultValue<TType>();
+		if (Values.Num() > 0)
+		{
+			FScopedTransaction Transaction(LOCTEXT("SetValueToMaterialDefault", "Set Value To Material Default"));
+
+			TArray<UObject*> OuterObjects;
+			ValuePropertyHandle->GetOuterObjects(OuterObjects);
+			for (UObject* OuterObject : OuterObjects)
+			{
+				OuterObject->Modify();
+			}
+
+			ValuePropertyHandle->NotifyPreChange();
+
+			SetPropertyValue(Values[0]);
+
+			ValuePropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+		}
+		return FReply::Handled();
+	}
+
+	template<typename TType>
+	TSharedRef<SWidget> CreatePropertyWidget()
+	{
+		return ValuePropertyHandle->CreatePropertyValueWidget();
+	}
+
+	template<>
+	TSharedRef<SWidget> CreatePropertyWidget<FLinearColor>()
+	{
+		return SNew(SNiagaraColorEditor)
+			.ShowAlpha(true)
+			.ShowExpander(true)
+			.Color(this, &FNiagaraMaterialParameterValueHelper::GetColorValue)
+			.OnColorChanged(this, &FNiagaraMaterialParameterValueHelper::SetColorValue)
+			.OnBeginEditing(this, &FNiagaraMaterialParameterValueHelper::BeginContinuousTransaction)
+			.OnEndEditing(this, &FNiagaraMaterialParameterValueHelper::EndContinuousTransaction)
+			.OnCancelEditing(this, &FNiagaraMaterialParameterValueHelper::CancelContinuousTransaction)
+		;
+	}
+
+	FLinearColor GetColorValue() const
+	{
+		FLinearColor Color = FLinearColor::White;
+		GetPropertyValue(Color);
+		return Color;
+	}
+
+	void SetColorValue(FLinearColor InColorValue)
+	{
+		const FText TransactionText = LOCTEXT("SetColorValue", "Set Color Value");
+		if (bContinuousTransactionPending)
+		{
+			bContinuousTransactionPending = false;
+			ContinuousTransactionIndex = GEditor->BeginTransaction(TransactionText);
+		}
+
+		const bool bIsContinousTransaction = ContinuousTransactionIndex.IsSet();
+
+		FScopedTransaction Transaction(TransactionText, !bIsContinousTransaction);
+
+		TArray<UObject*> OuterObjects;
+		ValuePropertyHandle->GetOuterObjects(OuterObjects);
+		for (UObject* OuterObject : OuterObjects)
+		{
+			OuterObject->Modify();
+		}
+
+		ValuePropertyHandle->NotifyPreChange();
+
+		SetPropertyValue(InColorValue);
+
+		ValuePropertyHandle->NotifyPostChange(bIsContinousTransaction ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
+	}
+
+	void BeginContinuousTransaction()
+	{
+		bContinuousTransactionPending = true;
+	}
+
+	void EndContinuousTransaction()
+	{
+		bContinuousTransactionPending = false;
+		if (ContinuousTransactionIndex.IsSet())
+		{
+			GEditor->EndTransaction();
+			ContinuousTransactionIndex.Reset();
+		}
+	}
+
+	void CancelContinuousTransaction(FLinearColor OriginalValue)
+	{
+		bContinuousTransactionPending = false;
+		if (ContinuousTransactionIndex.IsSet())
+		{
+			GEditor->CancelTransaction(ContinuousTransactionIndex.GetValue());
+			ContinuousTransactionIndex.Reset();
+		}
+		SetPropertyValue(OriginalValue);
+	}
+
+	template<typename TType>
+	bool CreateWidget(IDetailChildrenBuilder& ChildBuilder)
+	{
+		ChildBuilder.AddCustomRow(ValuePropertyHandle->GetPropertyDisplayName())
+		.NameWidget
+		[
+			ValuePropertyHandle->CreatePropertyNameWidget()
+		]
+		.ValueWidget
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			[
+				CreatePropertyWidget<TType>()
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(2, 1)
+			[
+				SNew(SButton)
+				.IsFocusable(false)
+				.ToolTipText(this, &FNiagaraMaterialParameterValueHelper::GetToolTipText<TType>)
+				.ButtonStyle(FAppStyle::Get(), "NoBorder")
+				.ContentPadding(0)
+				.Visibility(this, &FNiagaraMaterialParameterValueHelper::IsVisible<TType>)
+				.OnClicked(this, &FNiagaraMaterialParameterValueHelper::OnClicked<TType>)
+				.Content()
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+		];
+
+		return true;
+	}
+
+	TSharedRef<IPropertyHandle>					NamePropertyHandle;
+	TSharedRef<IPropertyHandle>					ValuePropertyHandle;
+	TWeakObjectPtr<UNiagaraRendererProperties>	WeakRenderProperties;
+
+	bool				bContinuousTransactionPending = false;
+	TOptional<int32>	ContinuousTransactionIndex;
+};
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FNiagaraNumericCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
@@ -463,7 +817,7 @@ void FNiagaraVariableAttributeBindingCustomization::ChangeSource(FName InVarName
 
 void FNiagaraVariableAttributeBindingCustomization::ResetToDefault()
 {
-	UE_LOG(LogNiagaraEditor, Warning, TEXT("Reset to default!"));
+	UE_LOGF(LogNiagaraEditor, Warning, "Reset to default!");
 }
 
 EVisibility FNiagaraVariableAttributeBindingCustomization::IsResetToDefaultsVisible() const
@@ -551,7 +905,7 @@ void FNiagaraVariableAttributeBindingCustomization::CustomizeHeader(TSharedRef<I
 
 				if(EmitterHandleGuid.IsValid() == false)
 				{
-					UE_LOG(LogNiagaraEditor, Warning, TEXT("EmitterHandleViewModel was not valid. This shouldn't happen and implies some mismatch in emitter names."));
+					UE_LOGF(LogNiagaraEditor, Warning, "EmitterHandleViewModel was not valid. This shouldn't happen and implies some mismatch in emitter names.");
 				}
 			}
 			
@@ -694,10 +1048,29 @@ TArray<FName> FNiagaraUserParameterBindingCustomization::GetNames() const
 
 	if (IsValid() && TargetUserParameterBinding)
 	{
+		// Build list of allowed types
+		TArray<FNiagaraTypeDefinition> AllowedTypes;
+		AllowedTypes.Add(TargetUserParameterBinding->Parameter.GetType());
+		{
+			TArray<FString> AdditionalAllowedClasses;
+			const FString& AdditionalAllowedClassesMetadata = PropertyHandle->GetProperty()->GetMetaData(TEXT("AdditionalAllowedClasses"));
+			if (!AdditionalAllowedClassesMetadata.IsEmpty())
+			{
+				AdditionalAllowedClassesMetadata.ParseIntoArray(AdditionalAllowedClasses, TEXT(","), true);
+				for (const FString& AllowedClass : AdditionalAllowedClasses)
+				{
+					if ( UClass* Class = FindObject<UClass>(nullptr, *AllowedClass) )
+					{
+						AllowedTypes.Add(FNiagaraTypeDefinition(Class));
+					}
+				}
+			}
+		}
+
 		UNiagaraSystem* BaseSystem = BaseSystemWeakPtr.Get();
 		for (const FNiagaraVariable Var : BaseSystem->GetExposedParameters().ReadParameterVariables())
 		{
-			if (FNiagaraParameterUtilities::IsUserParameter(Var) && Var.GetType() == TargetUserParameterBinding->Parameter.GetType())
+			if (FNiagaraParameterUtilities::IsUserParameter(Var) && AllowedTypes.Contains(Var.GetType()))
 			{
 				Names.AddUnique(Var.GetName());
 			}
@@ -1029,13 +1402,18 @@ TArray<TPair<FNiagaraVariableBase, FNiagaraVariableBase> > FNiagaraMaterialAttri
 		const bool bUser = true;
 		const bool bStatic = false;
 		BaseVars = FNiagaraStackAssetAction_VarBind::FindVariables(BaseSystem, BaseEmitter, bSystem, bEmitter, bParticles, bUser, bStatic);
-
-		TArray<UNiagaraScript*> Scripts;
-		Scripts.Add(BaseSystem->GetSystemUpdateScript());
-		Scripts.Add(BaseSystem->GetSystemSpawnScript());
+		
+		TArray<FNiagaraScriptDataKey> ScriptDataKeys;
+		ScriptDataKeys.Add(FNiagaraScriptDataKey(nullptr, *BaseSystem->GetSystemSpawnScript()));
+		ScriptDataKeys.Add(FNiagaraScriptDataKey(nullptr, *BaseSystem->GetSystemUpdateScript()));
 		if (FVersionedNiagaraEmitterData* EmitterData = BaseEmitter.GetEmitterData())
 		{
+			TArray<UNiagaraScript*> Scripts;
 			EmitterData->GetScripts(Scripts, false);
+			for (UNiagaraScript* Script : Scripts)
+			{
+				ScriptDataKeys.Add(FNiagaraScriptDataKey(BaseEmitterHandleId, Script->GetUsage(), Script->GetUsageId()));
+			}
 		}
 
 		TMap<FString, FString> EmitterAlias;
@@ -1049,24 +1427,33 @@ TArray<TPair<FNiagaraVariableBase, FNiagaraVariableBase> > FNiagaraMaterialAttri
 		auto FindCachedDI = 
 			[&](const FNiagaraVariableBase& BaseVariable) -> UNiagaraDataInterface*
 			{
-				FName VariableName = BaseVariable.GetName();
+				FNiagaraVariableBase ResolvedVariable;
 				if (BaseVariable.IsInNameSpace(FNiagaraConstants::EmitterNamespaceString))
 				{
 					//-TODO:stateless:Remove and unify emitter
 					check(BaseEmitter.Emitter);
 					//-TODO:stateless:Remove and unify emitter
-					VariableName = FNiagaraUtilities::ResolveAliases(BaseVariable, FNiagaraAliasContext()
-						.ChangeEmitterToEmitterName(BaseEmitter.Emitter->GetUniqueEmitterName())).GetName();
+					ResolvedVariable = FNiagaraUtilities::ResolveAliases(BaseVariable, FNiagaraAliasContext()
+						.ChangeEmitterToEmitterName(BaseEmitter.Emitter->GetUniqueEmitterName()));
+				}
+				else
+				{
+					ResolvedVariable = BaseVariable;
 				}
 
-				for (UNiagaraScript* Script : Scripts)
+				for (const FNiagaraScriptDataKey& ScriptDataKey : ScriptDataKeys)
 				{
-					TArray<FNiagaraScriptDataInterfaceInfo>& CachedDIs = Script->GetCachedDefaultDataInterfaces();
-					for (const FNiagaraScriptDataInterfaceInfo& Info : CachedDIs)
+					const FNiagaraScriptRuntimeData* ScriptRuntimeData = BaseSystem->GetScriptRuntimeData(ScriptDataKey).Get();
+					if (ScriptRuntimeData == nullptr)
 					{
-						if (Info.RegisteredParameterMapWrite == VariableName)
+						continue;
+					}
+					
+					for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData : ScriptRuntimeData->GetResolvedDataInterfaces())
+					{
+						if (ResolvedDataInterfaceData.ParameterStoreVariable == ResolvedVariable)
 						{
-							return Info.DataInterface;
+							return ResolvedDataInterfaceData.ResolvedDataInterface;
 						}
 					}
 				}
@@ -1422,6 +1809,7 @@ void FNiagaraMaterialAttributeBindingCustomization::CustomizeChildren(TSharedRef
 	RenderProps = nullptr;
 	BaseSystem =  nullptr;
 	BaseEmitter = FVersionedNiagaraEmitter();
+	BaseEmitterHandleId = FGuid();
 	  
 	TArray<UObject*> Objects;
 	PropertyHandle->GetOuterObjects(Objects);
@@ -1432,6 +1820,14 @@ void FNiagaraMaterialAttributeBindingCustomization::CustomizeChildren(TSharedRef
 		if (RenderProps)
 		{
 			BaseEmitter = RenderProps->GetOuterEmitter();
+			if (BaseEmitter.Emitter != nullptr)
+			{
+				const FNiagaraEmitterHandle* EmitterHandle = BaseSystem != nullptr 
+					? BaseSystem->GetEmitterHandles().FindByPredicate([this]
+						(const FNiagaraEmitterHandle& EmitterHandle) { return EmitterHandle.GetInstance().Emitter == BaseEmitter.Emitter; })
+					: nullptr;
+				BaseEmitterHandleId = EmitterHandle != nullptr ? EmitterHandle->GetId() : FGuid();
+			}
 			//-TODO:stateless:Remove and unify emitter
 			StatelessEmitter = RenderProps->GetTypedOuter<UNiagaraStatelessEmitter>();
 			//-TODO:stateless:Remove and unify emitter
@@ -2282,6 +2678,7 @@ void FNiagaraRendererMaterialParameterCustomization::CustomizeChildren(TSharedRe
 		TSharedPtr<IPropertyHandle> ChildHandle = StructPropertyHandle->GetChildHandle(ChildIndex);
 		if ( ChildHandle->GetProperty()->GetFName() == NAME_MaterialParameterName )
 		{
+			NamePropertyHandle = ChildHandle;
 			ChildBuilder.AddCustomRow(ChildHandle->GetPropertyDisplayName())
 			.NameWidget
 			[
@@ -2417,16 +2814,46 @@ void FNiagaraRendererMaterialScalarParameterCustomization::GetMaterialParameterI
 	Material->GetAllScalarParameterInfo(OutMaterialParameterInfos, Guids);
 }
 
+bool FNiagaraRendererMaterialScalarParameterCustomization::CustomizeChildProperty(IDetailChildrenBuilder& ChildBuilder, TSharedPtr<IPropertyHandle> PropertyHandle)
+{
+	if (NamePropertyHandle.IsValid() && PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(FNiagaraRendererMaterialScalarParameter, Value))
+	{
+		ValueHelper = MakeShared<FNiagaraMaterialParameterValueHelper>(NamePropertyHandle, PropertyHandle, WeakRenderProperties);
+		return ValueHelper->CreateWidget<float>(ChildBuilder);
+	}
+	return false;
+}
+
 void FNiagaraRendererMaterialVectorParameterCustomization::GetMaterialParameterInfos(UMaterialInterface* Material, TArray<FMaterialParameterInfo>& OutMaterialParameterInfos) const
 {
 	TArray<FGuid> Guids;
 	Material->GetAllVectorParameterInfo(OutMaterialParameterInfos, Guids);
 }
 
+bool FNiagaraRendererMaterialVectorParameterCustomization::CustomizeChildProperty(IDetailChildrenBuilder& ChildBuilder, TSharedPtr<IPropertyHandle> PropertyHandle)
+{
+	if (NamePropertyHandle.IsValid() && PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(FNiagaraRendererMaterialVectorParameter, Value))
+	{
+		ValueHelper = MakeShared<FNiagaraMaterialParameterValueHelper>(NamePropertyHandle, PropertyHandle, WeakRenderProperties);
+		return ValueHelper->CreateWidget<FLinearColor>(ChildBuilder);
+	}
+	return false;
+}
+
 void FNiagaraRendererMaterialTextureParameterCustomization::GetMaterialParameterInfos(UMaterialInterface* Material, TArray<FMaterialParameterInfo>& OutMaterialParameterInfos) const
 {
 	TArray<FGuid> Guids;
 	Material->GetAllTextureParameterInfo(OutMaterialParameterInfos, Guids);
+}
+
+bool FNiagaraRendererMaterialTextureParameterCustomization::CustomizeChildProperty(IDetailChildrenBuilder& ChildBuilder, TSharedPtr<IPropertyHandle> PropertyHandle)
+{
+	if (NamePropertyHandle.IsValid() && PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(FNiagaraRendererMaterialTextureParameter, Texture))
+	{
+		ValueHelper = MakeShared<FNiagaraMaterialParameterValueHelper>(NamePropertyHandle, PropertyHandle, WeakRenderProperties);
+		return ValueHelper->CreateWidget<UTexture*>(ChildBuilder);
+	}
+	return false;
 }
 
 bool FNiagaraRendererMaterialStaticBoolParameterCustomization::CustomizeChildProperty(class IDetailChildrenBuilder& ChildBuilder, TSharedPtr<IPropertyHandle> PropertyHandle)

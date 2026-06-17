@@ -21,6 +21,7 @@ class SSCSEditorViewport : public SEditorViewport
 public:
 	SLATE_BEGIN_ARGS(SSCSEditorViewport){}
 		SLATE_ARGUMENT(TWeakPtr<class FBlueprintEditor>, BlueprintEditor)
+		SLATE_ARGUMENT(TSharedPtr<class FEditorModeTools>, ModeTools)
 	SLATE_END_ARGS()
 
 	/**
@@ -119,4 +120,7 @@ private:
 
 	/** Handle to the registered OnPreviewFeatureLevelChanged delegate. */
 	FDelegateHandle PreviewFeatureLevelChangedHandle;
+
+	/** Pre-configured mode tools for the viewport (optional) */
+	TSharedPtr<class FEditorModeTools> ModeTools;
 };

@@ -28,6 +28,10 @@ public:
 
 	UPROPERTY(EditAnywhere, Category=NoCategory)
 	TObjectPtr<UPoseAsset> PoseAsset;
+
+	// TODO Remove. Only used because poses are the diff from a Reference Skeleton. Once the pose is absolute remove this.
+	UPROPERTY(EditAnywhere, Category=NoCategory)
+	TObjectPtr<USkeletalMesh> ReferenceSkeletalMesh;
 	
 	// Begin EdGraphNode interface
 	UE_API UEdGraphPin* GetInputMeshPin() const;

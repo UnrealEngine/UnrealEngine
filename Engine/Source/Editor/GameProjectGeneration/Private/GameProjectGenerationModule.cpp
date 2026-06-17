@@ -73,6 +73,11 @@ TSharedRef<SWidget> FGameProjectGenerationModule::CreateProjectBrowser(bool bInS
 	return SNew(SProjectBrowser).ShowHeaderBar(bInShowHeaderBar).AllowScrolling(bInAllowScrolling);
 }
 
+TSharedRef<class SWidget> FGameProjectGenerationModule::CreateEmbeddedProjectBrowser()
+{
+	return SNew(SProjectBrowser).IsEmbedded(true);
+}
+
 void FGameProjectGenerationModule::OpenAddCodeToProjectDialog(const FAddToProjectConfig& Config)
 {
 	GameProjectUtils::OpenAddToProjectDialog(Config, EClassDomain::Native);
@@ -172,6 +177,8 @@ bool FGameProjectGenerationModule::OpenProject(const FString& InProjectFile, FTe
 
 void FGameProjectGenerationModule::LoadTemplateCategories()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FGameProjectGenerationModule::LoadTemplateCategories);
+
 	// Now discover and all data driven templates
 	TArray<FString> TemplateRootFolders;
 
@@ -217,8 +224,8 @@ void FGameProjectGenerationModule::LoadTemplateCategories()
 				}
 
 				TemplateCategory->Key = Category.Key;
-				TemplateCategory->DisplayName = FLocalizedTemplateString::GetLocalizedText(Category.LocalizedDisplayNames);
-				TemplateCategory->Description = FLocalizedTemplateString::GetLocalizedText(Category.LocalizedDescriptions);
+				TemplateCategory->LocalizedDisplayNames = Category.LocalizedDisplayNames;
+				TemplateCategory->LocalizedDescriptions = Category.LocalizedDescriptions;
 				
 				const FName BrushName(*Category.Icon);
 

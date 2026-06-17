@@ -221,12 +221,223 @@ public:
 	}
 };
 
-void SActorDetails::Construct(const FArguments& InArgs, UTypedElementSelectionSet* InSelectionSet, const FName TabIdentifier, TSharedPtr<FUICommandList> InCommandList, TSharedPtr<FTabManager> InTabManager)
+class SActorDetails::FInternalSubobjectCustomization : public ISCSEditorUICustomization
+{
+public:
+
+	explicit FInternalSubobjectCustomization(TSharedPtr<FActorDetailsSCSEditorUICustomization>& ParentCustomization);
+	virtual ~FInternalSubobjectCustomization() override = default;
+
+	void SetHideAddComponentButton(bool bShouldHide);
+	void SetHideBlueprintButton(bool bShouldHide);
+	
+	virtual bool HideAddComponentButton(TArrayView<UObject*> Context) const override;
+	virtual bool HideBlueprintButtons(TArrayView<UObject*> Context) const override;
+	virtual bool HideComponentsTree(TArrayView<UObject*> Context) const override;
+	virtual bool HideComponentsFilterBox(TArrayView<UObject*> Context) const override;
+	virtual const FSlateBrush* GetIconBrush(const FSubobjectData&) const override;
+	virtual TSharedPtr<SWidget> GetControlsWidget(TSharedRef<SSubobjectEditor>& InSubobjectEditor, const FSubobjectData&) const override;
+	virtual bool OverrideDesiredVisibility(const UE::Editor::FSubobjectEditorContext& Context, EVisibility& VisibilityOut) const override;
+	virtual EChildActorComponentTreeViewVisualizationMode GetChildActorVisualizationMode() const override;
+	virtual TSubclassOf<UActorComponent> GetComponentTypeFilter(TArrayView<UObject*> Context) const override;
+	virtual bool FilterSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData) const override;
+	virtual bool SortSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData) override;
+	virtual bool SupportsTreeViewOverlay(const SSubobjectEditor& Editor) const override;
+	virtual TSharedRef<class SWidget> ConstructTreeViewOverlay(TWeakPtr<class SSubobjectEditor> Editor) const override;
+	virtual void PrePotentialTargetChange(SSubobjectEditor& SubobjectEditor) override;
+	virtual bool SelectDefaultSubobject(SSubobjectEditor& SubobjectEditor) override;
+
+private:
+	TSharedPtr<FActorDetailsSCSEditorUICustomization> ParentCustomization;
+	
+	bool bHideAddComponentButton = true;
+	bool bHideBlueprintButton = true;
+};
+
+bool SActorDetails::FInternalSubobjectCustomization::HideAddComponentButton(TArrayView<UObject*> Context) const
+{
+	if (const bool bParentHides = ParentCustomization && ParentCustomization->HideAddComponentButton(Context))
+	{
+		return bParentHides;
+	}
+	
+	return bHideAddComponentButton;
+}
+
+bool SActorDetails::FInternalSubobjectCustomization::HideBlueprintButtons(TArrayView<UObject*> Context) const
+{
+	if (const bool bParentHides = ParentCustomization && ParentCustomization->HideBlueprintButtons(Context))
+	{
+		return bParentHides;
+	}
+	
+	return bHideBlueprintButton;
+}
+
+bool SActorDetails::FInternalSubobjectCustomization::HideComponentsTree(TArrayView<UObject*> Context) const
+{
+	if (const bool bParentHides = ParentCustomization && ParentCustomization->HideComponentsTree(Context))
+	{
+		return bParentHides;
+	}
+
+	return false;
+}
+
+bool SActorDetails::FInternalSubobjectCustomization::HideComponentsFilterBox(TArrayView<UObject*> Context) const
+{
+	if (const bool bParentHides = ParentCustomization && ParentCustomization->HideComponentsFilterBox(Context))
+	{
+		return bParentHides;
+	}
+
+	return false;
+}
+
+const FSlateBrush* SActorDetails::FInternalSubobjectCustomization::GetIconBrush(const FSubobjectData& SubobjectData) const
+{
+	if (ParentCustomization)
+	{
+		return ParentCustomization->GetIconBrush(SubobjectData);
+	}
+	
+	return ISCSEditorUICustomization::GetIconBrush(SubobjectData);
+}
+
+TSharedPtr<SWidget> SActorDetails::FInternalSubobjectCustomization::GetControlsWidget(TSharedRef<SSubobjectEditor>& InSubobjectEditor, const FSubobjectData& SubobjectData) const
+{
+	if (ParentCustomization)
+	{
+		return ParentCustomization->GetControlsWidget(InSubobjectEditor, SubobjectData);
+	}
+
+	return ISCSEditorUICustomization::GetControlsWidget(InSubobjectEditor, SubobjectData);
+}
+
+bool SActorDetails::FInternalSubobjectCustomization::OverrideDesiredVisibility(const UE::Editor::FSubobjectEditorContext& Context, EVisibility& VisibilityOut) const
+{
+	if (ParentCustomization)
+	{
+		if (ParentCustomization->OverrideDesiredVisibility(Context, VisibilityOut))
+		{
+			return true;
+		}
+	}
+	return ISCSEditorUICustomization::OverrideDesiredVisibility(Context, VisibilityOut);
+}
+
+EChildActorComponentTreeViewVisualizationMode SActorDetails::FInternalSubobjectCustomization::GetChildActorVisualizationMode() const
+{
+	if (ParentCustomization)
+	{
+		return ParentCustomization->GetChildActorVisualizationMode();
+	}
+
+	return EChildActorComponentTreeViewVisualizationMode::UseDefault;
+}
+
+TSubclassOf<UActorComponent> SActorDetails::FInternalSubobjectCustomization::GetComponentTypeFilter(TArrayView<UObject*> Context) const
+{
+	if (ParentCustomization)
+	{
+		return ParentCustomization->GetComponentTypeFilter(Context);
+	}
+
+	return nullptr;
+}
+
+bool SActorDetails::FInternalSubobjectCustomization::FilterSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData) const
+{
+	if (ParentCustomization)
+	{
+		return ParentCustomization->FilterSubobjectData(SubobjectData);
+	}
+	return false;
+}
+
+bool SActorDetails::FInternalSubobjectCustomization::SortSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData)
+{
+	if (ParentCustomization)
+	{
+		return ParentCustomization->SortSubobjectData(SubobjectData);
+	}
+	return false;
+}
+
+bool SActorDetails::FInternalSubobjectCustomization::SupportsTreeViewOverlay(const SSubobjectEditor& Editor) const
+{
+	if (ParentCustomization)
+	{
+		return ParentCustomization->SupportsTreeViewOverlay(Editor);
+	}
+	return false;
+}
+
+TSharedRef<SWidget> SActorDetails::FInternalSubobjectCustomization::ConstructTreeViewOverlay(TWeakPtr<SSubobjectEditor> Editor) const
+{
+	if (ParentCustomization)
+	{
+		return ParentCustomization->ConstructTreeViewOverlay(Editor);
+	}
+	return SNullWidget::NullWidget;
+}
+
+void SActorDetails::FInternalSubobjectCustomization::PrePotentialTargetChange(SSubobjectEditor& InSubobjectEditor)
+{
+	if (ParentCustomization)
+	{
+		ParentCustomization->PrePotentialTargetChange(InSubobjectEditor);
+	}
+	ISCSEditorUICustomization::PrePotentialTargetChange(InSubobjectEditor);
+}
+
+bool SActorDetails::FInternalSubobjectCustomization::SelectDefaultSubobject(SSubobjectEditor& InSubobjectEditor)
+{
+	if (ParentCustomization)
+	{
+		return ParentCustomization->SelectDefaultSubobject(InSubobjectEditor);
+	}
+	return ISCSEditorUICustomization::SelectDefaultSubobject(InSubobjectEditor);
+}
+
+SActorDetails::FInternalSubobjectCustomization::FInternalSubobjectCustomization(
+	TSharedPtr<FActorDetailsSCSEditorUICustomization>& InParentCustomization)
+		: ParentCustomization(InParentCustomization)
+{
+}
+
+void SActorDetails::FInternalSubobjectCustomization::SetHideAddComponentButton(bool bShouldHide)
+{
+	bHideAddComponentButton = bShouldHide;
+}
+
+void SActorDetails::FInternalSubobjectCustomization::SetHideBlueprintButton(bool bShouldHide)
+{
+	bHideBlueprintButton = bShouldHide;
+}
+
+namespace ActorDetails
+{
+	bool bCVarDisableComponentEditorButtonsAreaOnMultiSelect = false;
+	FAutoConsoleVariableRef CVarLegacyAlwaysDisableComponentEditorButtonsAreaOnMultiSelect(
+		TEXT("Editor.LevelEditor.LegacyAlwaysDisableComponentEditorButtonsAreaOnMultiSelect"),
+		bCVarDisableComponentEditorButtonsAreaOnMultiSelect,
+		TEXT("Disables all component editor buttons in a level editor details panel.  CVar used for backwards compatibility. Please update extension widgets to change visibility based on selected subobject nodes."),
+		ECVF_Default);
+}
+
+void SActorDetails::Construct(
+	const FArguments& InArgs,
+	UTypedElementSelectionSet* InSelectionSet,
+	const FName TabIdentifier,
+	TSharedPtr<FUICommandList> InCommandList,
+	TSharedPtr<FTabManager> InTabManager,
+	TWeakPtr<FActorDetailsSCSEditorUICustomization> InLevelEditorSubobjectEditorCustomization)
 {
 	SelectionSet = InSelectionSet;
 	checkf(SelectionSet, TEXT("SActorDetails must be constructed with a valid selection set!"));
 
-	FCoreUObjectDelegates::OnObjectsReplaced.AddRaw(this, &SActorDetails::OnObjectsReplaced);
+	FCoreUObjectDelegates::OnObjectsReinstanced.AddRaw(this, &SActorDetails::OnObjectsReinstanced);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &SActorDetails::OnObjectPropertyChanged);
 
 	FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
@@ -245,6 +456,7 @@ void SActorDetails::Construct(const FArguments& InArgs, UTypedElementSelectionSe
 	DetailsViewArgs.HostCommandList = InCommandList;
 	DetailsViewArgs.HostTabManager = InTabManager;
 	DetailsViewArgs.bShowSectionSelector = true;
+	DetailsViewArgs.RightColumnMinWidth = 44.0f;
 
 	FPropertyEditorModule& PropPlugin = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	DetailsView = PropPlugin.CreateDetailView(DetailsViewArgs);
@@ -274,19 +486,37 @@ void SActorDetails::Construct(const FArguments& InArgs, UTypedElementSelectionSe
 		.Visibility(this, &SActorDetails::GetComponentEditorVisibility);
 
 	FModuleManager::LoadModuleChecked<FSubobjectEditorModule>("SubobjectEditor");
+
+	LevelEditorSubobjectEditorCustomization = InLevelEditorSubobjectEditorCustomization.Pin();
+	
+	TSharedPtr<ISCSEditorUICustomization> SubobjectEditorCustomization = nullptr;
+	if (ActorDetails::bCVarDisableComponentEditorButtonsAreaOnMultiSelect)
+	{
+		SubobjectEditorCustomization = LevelEditorSubobjectEditorCustomization;
+	}
+	else
+	{
+		InternalSubobjectEditorCustomization = MakeShared<FInternalSubobjectCustomization>(LevelEditorSubobjectEditorCustomization);
+		SubobjectEditorCustomization = InternalSubobjectEditorCustomization;
+	}
 	
 	SubobjectEditor = SNew(SSubobjectInstanceEditor)
 		.ObjectContext(this, &SActorDetails::GetObjectContext)
 		.AllowEditing(this, &SActorDetails::GetAllowComponentTreeEditing)
 		.OnSelectionUpdated(this, &SActorDetails::OnSubobjectEditorTreeViewSelectionChanged)
 		.OnItemDoubleClicked(this, &SActorDetails::OnSubobjectEditorTreeViewItemDoubleClicked)
-		.SCSEditorUICustomization(InArgs._SCSEditorUICustomization);
+		.SCSEditorUICustomization(SubobjectEditorCustomization);
+	
+	SubobjectEditor->SetSelectionSet(SelectionSet);
 
 	ComponentsBox->SetContent(SubobjectEditor.ToSharedRef());
 
 	TSharedRef<SWidget> SubobjectEditorButtonBox = SubobjectEditor->GetToolButtonsBox().ToSharedRef();
-	SubobjectEditorButtonBox->SetVisibility(MakeAttributeSP(this, &SActorDetails::GetComponentEditorButtonsVisibility));
-
+	
+	if (ActorDetails::bCVarDisableComponentEditorButtonsAreaOnMultiSelect)
+	{
+		SubobjectEditorButtonBox->SetVisibility(MakeAttributeSP(this, &SActorDetails::GetComponentEditorButtonsVisibility));
+	}
 
 	TFunction<TArray<TTypedElement<ITypedElementDetailsInterface>>()> GetDetailsHandles = [this]()
 	{
@@ -410,7 +640,7 @@ SActorDetails::~SActorDetails()
 		GEditor->UnregisterForUndo(this);
 	}
 
-	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
+	FCoreUObjectDelegates::OnObjectsReinstanced.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 
 	RemoveBPComponentCompileEventDelegate();
@@ -492,6 +722,13 @@ void SActorDetails::RefreshTopLevelElements(TArrayView<const TTypedElement<IType
 		}
 	}
 
+	if (InternalSubobjectEditorCustomization)
+	{
+		const bool bHideButtons = TopLevelElements.Num() != 1;
+		InternalSubobjectEditorCustomization->SetHideAddComponentButton(bHideButtons);
+		InternalSubobjectEditorCustomization->SetHideBlueprintButton(bHideButtons);
+	}
+
 	// Update the underlying details view and the Elements buttons
 	SetElementDetailsObjects(TopLevelElements, bForceRefresh, bOverrideLock, &InDetailsElements);
 
@@ -499,7 +736,10 @@ void SActorDetails::RefreshTopLevelElements(TArrayView<const TTypedElement<IType
 	{
 		// Enable the selection guard to prevent OnTreeSelectionChanged() from altering the editor's component selection
 		TGuardValue<bool> SelectionGuard(bSelectionGuard, true);
+		SubobjectEditor->PrePotentialTargetChange();
+		// Make our subobject tree correspond to our selected top-level elements (e.g. rebuild from current actor)
 		SubobjectEditor->UpdateTree();
+		// Adjust the selection of subobjects based on editor selection (e.g. based on actor component selection)
 		UpdateComponentTreeFromEditorSelection();
 	}
 
@@ -575,12 +815,19 @@ void SActorDetails::RefreshSubobjectTreeElements(TArrayView<const FSubobjectEdit
 						const FSubobjectDataSubsystemContextData_TedsRow* TedsRowAdapter = Data->GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
 						if (TedsRowAdapter)
 						{
-							UE::Editor::DataStorage::RowHandle ComponentRowHandle = TedsRowAdapter->RowHandle;
-							if (const FTedsTypedElementColumn* TypedElementHandleColumn = CoreProvider->GetColumn<FTedsTypedElementColumn>(ComponentRowHandle))
+							RowHandle ComponentRowHandle = TedsRowAdapter->GetRow();
+							
+							if (const FSubobjectDataSubsystemRowReferenceCollection* Collection = CoreProvider->GetColumn<FSubobjectDataSubsystemRowReferenceCollection>(ComponentRowHandle))
 							{
-								FTypedElementHandle ComponentElementHandle = TypedElementHandleColumn->Handle;
-								Components.Add(TypedElementHandleColumn->Handle);
+								for (UE::Editor::DataStorage::RowHandle Row : Collection->Rows)
+								{
+									if (const Compatibility::FTypedElementColumn* TypedElementColumn = CoreProvider->GetColumn<UE::Editor::DataStorage::Compatibility::FTypedElementColumn>(Row))
+									{
+										Components.Add(TypedElementColumn->Handle);
+									}
+								}
 							}
+							
 						}
 					}
 				}
@@ -666,14 +913,6 @@ FString SActorDetails::GetReferencerName() const
 	DetailsView->SetObjectFilter(InActorDetailsObjectFilter);
 	DetailsView->SetRootObjectCustomizationInstance(ActorDetailsRootCustomization);
 	DetailsView->ForceRefresh();
-}
-
-void SActorDetails::SetSubobjectEditorUICustomization(TSharedPtr<ISCSEditorUICustomization> ActorDetailsSubobjectEditorUICustomization)
-{
-	if(SubobjectEditor.IsValid())
-	{
-		SubobjectEditor->SetUICustomization(ActorDetailsSubobjectEditorUICustomization);
-	}
 }
 
 void SActorDetails::OnComponentsEditedInWorld()
@@ -785,13 +1024,20 @@ void SActorDetails::OnSubobjectEditorTreeViewSelectionChanged(const TArray<FSubo
 
 			// Enable the selection guard to prevent OnEditorSelectionChanged() from altering the contents of the SubobjectTreeWidget
 			TGuardValue<bool> SelectionGuard(bSelectionGuard, true);
+
+			// Make sure we clear component visualizers if active. This ensures things like the viewport gizmos reflect the actual selection.
+			if (GUnrealEd && GUnrealEd->ComponentVisManager.IsActive())
+			{
+				GUnrealEd->ComponentVisManager.ClearActiveComponentVis();
+			}
+
 			SelectionSet->SetSelection(NewEditorSelection, FTypedElementSelectionOptions());
 			SelectionSet->NotifyPendingChanges(); // Fire while still under the selection guard
 		}
 		// Update the underlying details view
 		RefreshSubobjectTreeElements(SelectedNodes, /*bForceRefresh*/false, DetailsView->IsLocked());
 	}
-	else if (UObject* ObjectContext = GetObjectContext())
+	else if (!TopLevelElements.IsEmpty())
 	{
 		RefreshSubobjectTreeElements(SelectedNodes, /*bForceRefresh*/false, DetailsView->IsLocked());
 	}
@@ -838,7 +1084,7 @@ void SActorDetails::UpdateComponentTreeFromEditorSelection()
 	TArray<FSubobjectEditorTreeNodePtrType> SelectedNodes = SubobjectEditor->GetSelectedNodes();
 	if (SelectedNodes.Num() == 0)
 	{
-		SubobjectEditor->SelectRoot();
+		SubobjectEditor->SelectDefaultSubobject();
 		SelectedNodes = SubobjectEditor->GetSelectedNodes();
 	}
 
@@ -918,7 +1164,7 @@ void SActorDetails::OnNativeComponentWarningHyperlinkClicked(const FSlateHyperli
 		if (bFileFound)
 		{
 			const FString AbsoluteHeaderPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*NativeParentClassHeaderPath);
-			FSourceCodeNavigation::OpenSourceFile(AbsoluteHeaderPath);
+			FSourceCodeNavigation::OpenSourceFileAsync(AbsoluteHeaderPath);
 		}
 	}
 }
@@ -928,8 +1174,12 @@ EVisibility SActorDetails::GetComponentEditorVisibility() const
 	// see if we need to hide the editor due to the current object display 
 	const bool bHideEditorFromDetailsView = (DisplayManager.IsValid() &&
 							                 DisplayManager->ShouldHideComponentEditor() );
+	if (bHideEditorFromDetailsView)
+	{
+		return EVisibility::Collapsed;
+	}
 
-	return GetObjectContext() && !bHideEditorFromDetailsView  ? EVisibility::Visible : EVisibility::Collapsed;
+	return SubobjectEditor.IsValid() ? SubobjectEditor->GetDesiredVisibility() : EVisibility::Collapsed;
 }
 
 EVisibility SActorDetails::GetComponentEditorButtonsVisibility() const
@@ -1068,7 +1318,7 @@ void SActorDetails::OnBlueprintComponentCompiled(UBlueprint* ComponentBlueprint)
 	UpdateComponentTreeFromEditorSelection();
 }
 
-void SActorDetails::OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementObjects)
+void SActorDetails::OnObjectsReinstanced(const TMap<UObject*, UObject*>& InReplacementObjects)
 {
 	if (bHasSelectionOverride && SelectionOverrideActors.Num() > 0)
 	{
@@ -1131,6 +1381,21 @@ void SActorDetails::OnObjectPropertyChanged(UObject* ObjectBeingModified, FPrope
 			break;
 		}
 	}
+}
+
+FReply SActorDetails::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (DetailsView.IsValid())
+    {
+		// This leaves a chance to events coming from the whole Details tab that do not come directly from Detail view to be handled
+		FReply Reply = DetailsView->OnKeyDown(InGeometry, InKeyEvent);
+		if (Reply.IsEventHandled())
+		{
+			return Reply;
+		}
+    }
+
+	return SCompoundWidget::OnKeyDown(InGeometry, InKeyEvent);
 }
 
 #undef LOCTEXT_NAMESPACE

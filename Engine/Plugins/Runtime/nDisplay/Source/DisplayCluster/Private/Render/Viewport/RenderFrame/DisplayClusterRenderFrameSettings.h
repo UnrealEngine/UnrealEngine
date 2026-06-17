@@ -11,6 +11,9 @@
 // Settings for render frame builder
 struct FDisplayClusterRenderFrameSettings
 {
+	// If set, use this value instead of GFrameNumber.
+	TOptional<uint32> FrameNumberOverride;
+
 	// customize mono\stereo render modes
 	EDisplayClusterRenderFrameMode RenderMode = EDisplayClusterRenderFrameMode::Unknown;
 
@@ -63,6 +66,17 @@ struct FDisplayClusterRenderFrameSettings
 	// Performance: Stereoscopic rendering uses a single viewfamily(RTT) for both eyes
 	uint8 bEnableStereoscopicRenderingOptimization : 1 = 0;
 
+	// When set, nDisplay's own overscan settings are ignored and this external value is used instead.
+	uint8 bUseExternalOverscan : 1 = 0;
+
+	// When external overscan is active, controls whether viewports render at the overscan resolution (true)
+	// or at the configured resolution with post-render scaling (false).
+	uint8 bExternalOverscanOversize : 1 = 1;
+
+	// Overrides the camera overscan value when bUseExternalOverscan is true.
+	// When not set, the overscan is read from FMinimalViewInfo.GetOverscan().
+	TOptional<float> ExternalOverscanOverride;
+
 	/** Settings for the current cluster node. */
 	struct FCurrentClusterNodeSettings
 	{
@@ -79,6 +93,10 @@ struct FDisplayClusterRenderFrameSettings
 	} CurrentNode;
 
 public:
+	// Scales the render resolution of all viewports uniformly.
+	// Set via IDisplayClusterViewportConfiguration::SetRenderResolutionScale().
+	float RenderResolutionScale = 1.f;
+
 	// Multiply all viewports RTT size's for whole cluster by this value
 	float ClusterRenderTargetRatioMult = 1.f;
 
@@ -105,8 +123,14 @@ public:
 	TOptional<FIntPoint> PreviewMultiGPURendering;
 
 public:
+	/** Returns true if ICVFX rendering can be used. */
+	bool IsICVFXEnabled() const;
+
 	/** Current frame is preview. */
 	bool IsPreviewRendering() const;
+
+	/** Returns true if this DCRA is using cluster rendering. */
+	bool IsClusterRendering() const;
 
 	/** Returns true, if Techvis is used. */
 	bool IsTechvisEnabled() const;
@@ -163,6 +187,17 @@ public:
 	/** Ability to reuse the viewport across all nodes in the cluster (DCRA Preview). */
 	bool CanReuseViewportWithinClusterNodes() const;
 
-	/** Return number of contexts per viewport. */
+	/** Return number of views per viewport. */
 	int32 GetViewPerViewportAmount() const;
+
+	/** Return current frame number. */
+	inline uint32 GetFrameNumber() const
+	{
+		if (FrameNumberOverride.IsSet())
+		{
+			return *FrameNumberOverride;
+		}
+
+		return GFrameNumber;
+	}
 };

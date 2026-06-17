@@ -19,6 +19,7 @@
 #if PLATFORM_IOS
 #import <UIKit/UIKit.h>
 #else
+#include "Mac/MacSystemIncludes.h"
 #import <AppKit/AppKit.h>
 #endif
 
@@ -49,15 +50,24 @@ class SWebBrowserView;
 	bool bNeedsAddToView;
 	bool Is3DBrowser;
 	bool bVideoTextureValid;
+	bool bUsingIndirectRendering;
+	bool bAllowScreenshots;
+	// needs to be atomic as it is set on the game thread
+	// but read from AppKit/UIKit's UI thread during WebKit
+	// callbacks
+	std::atomic<bool> bShuttingDown;
+	bool bReadyToAddToNativeLayer;
 }
 #if !PLATFORM_TVOS
 @property(strong) WKWebView* WebView;
 #if PLATFORM_MAC
 @property(strong) NSView* WebViewContainer;
 @property(strong) NSView* GameWindowView;
+@property(strong) NSImage* LastWebViewScreenshot;
 #else
 @property(strong) WebViewCloseButton* CloseButton;
 @property(strong) UIView* WebViewContainer;
+@property(strong) UIImage* LastWebViewScreenshot;
 #endif
 @property(strong) WKUserContentController* UserContentController;
 #endif
@@ -75,9 +85,14 @@ enableFloatingCloseButton : (bool)bEnableFloatingCloseButton;
 -(void)loadstring:(NSString*)InString dummyurl:(NSURL*)InURL;
 -(void)loadurl:(NSURL*)InURL;
 -(void)executejavascript:(NSString*)InJavaScript;
+-(bool)isUsingIndirectRendering;
+-(void)setUsingIndirectRendering:(bool)UsingIndirectRendering;
+-(bool)isAllowingScreenshots;
+-(void)setAllowingScreenshots:(bool)AllowScreenshots;
 -(void)set3D:(bool)InIs3DBrowser;
 -(void)setDefaultVisibility;
 -(void)setVisibility:(bool)InIsVisible;
+-(void)disableCallbacksOnShutdown;
 -(void)stopLoading;
 -(void)reload;
 -(void)goBack;
@@ -89,9 +104,17 @@ enableFloatingCloseButton : (bool)bEnableFloatingCloseButton;
 -(void)SetVideoTextureValid:(bool)Condition;
 -(bool)IsVideoTextureValid;
 -(bool)UpdateVideoFrame:(void*)ptr;
+#if PLATFORM_MAC
+-(void)replaceMetalTexture:(id<MTLTexture>)Texture fromImage:(NSImage*)Image;
+#else
+-(void)replaceMetalTexture:(id<MTLTexture>)Texture fromImage:(UIImage*)Image;
+#endif
 -(void)updateWebViewMetalTexture : (id<MTLTexture>)texture;
 -(void)leaveDeadWindow;
 -(bool)inKeyWindow;
+#if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
+-(bool)isReadyToAddToNativeLayer;
+#endif
 #if !PLATFORM_MAC
 -(CGFloat)getScreenScale;
 #endif
@@ -163,6 +186,10 @@ public:
 	virtual FReply OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent, bool bIsPopup) override;
 	virtual void OnFocus(bool SetFocus, bool bIsPopup) override;
 	virtual void OnCaptureLost() override;
+	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	virtual bool CanGoBack() const override;
 	virtual void GoBack() override;
 	virtual bool CanGoForward() const override;
@@ -179,7 +206,6 @@ public:
 	virtual void SetIsDisabled(bool bValue) override;
 	virtual TSharedPtr<SWindow> GetParentWindow() const override;
 	virtual void SetParentWindow(TSharedPtr<SWindow> Window) override;
-	virtual void SetParentDockTab(TSharedPtr<SDockTab> DockTab) override;
 	virtual void ShowFloatingCloseButton(bool bShow, bool bDraggable) override;
 
 	// TODO: None of these events are actually called
@@ -349,10 +375,6 @@ public:
 		OnTitleChanged().Broadcast(Title);
 	}
 	
-	void OnActiveTabChanged(TSharedPtr<SDockTab> ActiveTab, TSharedPtr<SDockTab> PreviouslyActiveTab);
-	
-	TWeakPtr<SDockTab> GetParentDockTab();
-
 private:
 
 	TOptional<FSlateRenderTransform> GetWebBrowserRenderTransform() const;
@@ -455,7 +477,6 @@ private:
 	FOnUnhandledKeyChar UnhandledKeyCharDelegate;
 
 	TWeakPtr<SWindow> ParentWindow;
-	TWeakPtr<SDockTab> ParentDockTab;
 	FDelegateHandle ParentDockTabDelegate;
 
 	FIntPoint WindowSize;

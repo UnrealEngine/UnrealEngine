@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/SubsurfaceProfile.h"
+#include "Engine/SubsurfaceScatteringMath.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Math/Float16.h"
 #include "Rendering/BurleyNormalizedSSS.h"
@@ -9,6 +10,7 @@
 #include "PixelShaderUtils.h"
 #include "RenderingThread.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "Serialization/CustomVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubsurfaceProfile)
 
@@ -47,7 +49,6 @@ static bool ForceUpdateSSProfilesPreIntegratedTexture()
 #endif
 }
 
-
 // lives on the render thread
 ENGINE_API TGlobalResource<FSubsurfaceProfileTexture> GSubsurfaceProfileTextureObject;
 
@@ -56,6 +57,39 @@ static TRefCountPtr<IPooledRenderTarget> GSSProfiles;
 
 // Texture with one or more pre-integrated textures or 0 if there is no user
 static TRefCountPtr<IPooledRenderTarget> GSSProfilesPreIntegratedTexture;
+
+
+// Custom serialization for USubsurfaceProfile
+struct FSubsurfaceProfileCustomVersion
+{
+	enum Type
+	{
+		// Before any version changes were made
+		BeforeCustomVersionWasAdded = 0,
+
+		// Old profile will change extinction value and transmission unit scale
+		ExtinctionTransmissionMultiplierFix,
+
+		// Old profile will move one extra surface albedo to transmission tint.
+		FactorExtraSurfaceAlbedoToTransmissionTintFix,
+
+		// -----<new versions can be added above this line>-------------------------------------------------
+		VersionPlusOne,
+		LatestVersion = VersionPlusOne - 1
+	};
+
+	// The GUID for this custom version number
+	const static FGuid GUID;
+
+private:
+	FSubsurfaceProfileCustomVersion() {}
+};
+
+const FGuid FSubsurfaceProfileCustomVersion::GUID(0xDCC215F2, 0x6CB44CD0, 0x9693A2A0, 0xBE6A6D23);
+
+// Register the custom version with core
+FCustomVersionRegistration GRegisterSubsurfaceProfileCustomVersion(FSubsurfaceProfileCustomVersion::GUID, FSubsurfaceProfileCustomVersion::LatestVersion, TEXT("SubsurfaceProfileVer"));
+
 
 void ConvertSubsurfaceParametersFromSeparableToBurley(const FSubsurfaceProfileStruct& Settings, FLinearColor& SurfaceAlbedo, FLinearColor& MeanFreePathColor, float& MeanFreePathDistance)
 {
@@ -80,9 +114,6 @@ void UpgradeSeparableToBurley(FSubsurfaceProfileStruct& Settings)
 	Settings.bEnableBurley = true;
 }
 
-// Match the magic number in BurleyNormalizedSSSCommon.ush
-const float Dmfp2MfpMagicNumber = 0.6f;
-
 void UpgradeDiffuseMeanFreePathToMeanFreePath(FSubsurfaceProfileStruct& Settings)
 {
 	// 1. Update dmfp to mean free path
@@ -90,8 +121,7 @@ void UpgradeDiffuseMeanFreePathToMeanFreePath(FSubsurfaceProfileStruct& Settings
 	
 	FLinearColor OldDmfp = Settings.MeanFreePathColor * Settings.MeanFreePathDistance;
 	
-	FLinearColor Mfp = GetMeanFreePathFromDiffuseMeanFreePath(Settings.SurfaceAlbedo, OldDmfp);
-	Mfp *= Dmfp2MfpMagicNumber;
+	FLinearColor Mfp = SubsurfaceScattering::BurleyNormalized::GetMeanFreePathFromDiffuseMeanFreePath(Settings.SurfaceAlbedo, OldDmfp);
 
 	Settings.MeanFreePathDistance = FMath::Max3(Mfp.R, Mfp.G, Mfp.B);
 	Settings.MeanFreePathColor = Mfp / Settings.MeanFreePathDistance;
@@ -132,6 +162,20 @@ FSubsurfaceProfileTexture::FSubsurfaceProfileTexture()
 
 	//The default burley in slot 0 behaves the same as Separable previously
 	UpgradeSubsurfaceProfileParameters(DefaultSkin);
+
+	// Default skin is not loaded from the disk, so we have to add this so that the default retains the old look for backward compatability.
+	// Same to Ar.CustomVer(FSubsurfaceProfileCustomVersion::GUID) < FSubsurfaceProfileCustomVersion::ExtinctionTransmissionMultiplierFix
+	{
+		DefaultSkin.ExtinctionScale *= 3.1f;
+
+		// The transmission distance was scaled up by 10.0 in old profiles.
+		DefaultSkin.DistanceScale *= 10.0f;
+	}
+
+	// Same to Ar.CustomVer(FSubsurfaceProfileCustomVersion::GUID) < FSubsurfaceProfileCustomVersion::FactorExtraSurfaceAlbedoToTransmissionTintFix
+	{
+		DefaultSkin.TransmissionTintColor *= DefaultSkin.SurfaceAlbedo;
+	}
 
 	// add element 0, it is used as default profile
 	SubsurfaceProfileEntries.Add(FSubsurfaceProfileEntry(DefaultSkin, 0));
@@ -411,7 +455,7 @@ void SetupSurfaceAlbedoAndDiffuseMeanFreePath(FLinearColor& SurfaceAlbedo, FLine
 	int32 SamplingSelectionMethod = FMath::Clamp(CVarSSProfilesSamplingChannelSelection.GetValueOnAnyThread(), 0, 1);
 	FLinearColor Distance = SamplingSelectionMethod == 0 ?
 		Dmfp															// 0: by max diffuse mean free path
-		: GetMeanFreePathFromDiffuseMeanFreePath(SurfaceAlbedo, Dmfp);	// 1: by max mean free path
+		: SubsurfaceScattering::BurleyNormalized::GetMeanFreePathFromDiffuseMeanFreePath(SurfaceAlbedo, Dmfp);	// 1: by max mean free path
 	//Store the value that corresponds to the largest Dmfp (diffuse mean free path) channel to A channel.
 	//This is an optimization to shift finding the max correspondence workload
 	//to CPU.
@@ -495,12 +539,13 @@ void FSubsurfaceProfileTexture::CreateTexture(FRHICommandListImmediate& RHICmdLi
 
 		if (Data.bEnableMeanFreePath)
 		{
-			DifffuseMeanFreePathInMm = GetDiffuseMeanFreePathFromMeanFreePath(Data.SurfaceAlbedo, Data.MeanFreePathColor * Data.MeanFreePathDistance) * CmToMm / Dmfp2MfpMagicNumber;
+			DifffuseMeanFreePathInMm = 
+				SubsurfaceScattering::BurleyNormalized::GetDiffuseMeanFreePathFromMeanFreePath(Data.SurfaceAlbedo, Data.MeanFreePathColor * Data.MeanFreePathDistance) * CmToMm;
 		}
 		else
 		{
 			DifffuseMeanFreePathInMm = (Data.MeanFreePathColor * Data.MeanFreePathDistance) * CmToMm;
-			UE_LOG(LogSubsurfaceProfile, Warning, TEXT("DMFP has already been upgraded to MFP. Should not reach here."));
+			UE_LOGF(LogSubsurfaceProfile, Warning, "DMFP has already been upgraded to MFP. Should not reach here.");
 		}
 
 		SetupSurfaceAlbedoAndDiffuseMeanFreePath(Data.SurfaceAlbedo, DifffuseMeanFreePathInMm);
@@ -540,11 +585,11 @@ void FSubsurfaceProfileTexture::CreateTexture(FRHICommandListImmediate& RHICmdLi
 		}
 		else
 		{
-			UE_LOG(LogSubsurfaceProfile, Warning, TEXT("Dipole model has already been upgraded to Burley. Should not reach here."));
+			UE_LOGF(LogSubsurfaceProfile, Warning, "Dipole model has already been upgraded to Burley. Should not reach here.");
 		}
 
 		ComputeTransmissionProfileBurley(&TextureRow[BSSS_TRANSMISSION_PROFILE_OFFSET], BSSS_TRANSMISSION_PROFILE_SIZE, 
-			Data.FalloffColor, Data.ExtinctionScale, Data.SurfaceAlbedo, DifffuseMeanFreePathInMm, Data.WorldUnitScale, Data.TransmissionTintColor);
+			Data.FalloffColor, Data.ExtinctionScale, Data.SurfaceAlbedo, DifffuseMeanFreePathInMm, Data.WorldUnitScale * Data.DistanceScale, Data.TransmissionTintColor);
 
 		// could be lower than 1 (but higher than 0) to range compress for better quality (for 8 bit)
 		const float TableMaxRGB = 1.0f;
@@ -682,33 +727,33 @@ int32 FSubsurfaceProfileTexture::FindAllocationId(const USubsurfaceProfile* InPr
 void FSubsurfaceProfileTexture::Dump()
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	UE_LOG(LogSubsurfaceProfile, Log, TEXT("USubsurfaceProfileManager::Dump"));
+	UE_LOGF(LogSubsurfaceProfile, Log, "USubsurfaceProfileManager::Dump");
 	for (int32 i = 0; i < SubsurfaceProfileEntries.Num(); ++i)
 	{
 		// + 1 as the Id is one higher than the array index, 0 is used for the default profile (not assigned)
-		UE_LOG(LogSubsurfaceProfile, Log, TEXT("  %d. AllocationId=%d, Pointer=%p"), i, i + 1, SubsurfaceProfileEntries[i].Profile);
+		UE_LOGF(LogSubsurfaceProfile, Log, "  %d. AllocationId=%d, Pointer=%p", i, i + 1, SubsurfaceProfileEntries[i].Profile);
 
 		{
-			UE_LOG(LogSubsurfaceProfile, Log, TEXT("     SurfaceAlbedo=%f %f %f"),
+			UE_LOGF(LogSubsurfaceProfile, Log, "     SurfaceAlbedo=%f %f %f",
 				SubsurfaceProfileEntries[i].Settings.SurfaceAlbedo.R, SubsurfaceProfileEntries[i].Settings.SurfaceAlbedo.G, SubsurfaceProfileEntries[i].Settings.SurfaceAlbedo.B);
-			UE_LOG(LogSubsurfaceProfile, Log, TEXT("     MeanFreePathColor=%f %f %f"),
+			UE_LOGF(LogSubsurfaceProfile, Log, "     MeanFreePathColor=%f %f %f",
 				SubsurfaceProfileEntries[i].Settings.MeanFreePathColor.R, SubsurfaceProfileEntries[i].Settings.MeanFreePathColor.G, SubsurfaceProfileEntries[i].Settings.MeanFreePathColor.B);
-			UE_LOG(LogSubsurfaceProfile, Log, TEXT("     MeanFreePathDistance=%f"),
+			UE_LOGF(LogSubsurfaceProfile, Log, "     MeanFreePathDistance=%f",
 				SubsurfaceProfileEntries[i].Settings.MeanFreePathDistance);
-			UE_LOG(LogSubsurfaceProfile, Log, TEXT("     WorldUnitScale=%f"),
+			UE_LOGF(LogSubsurfaceProfile, Log, "     WorldUnitScale=%f",
 				SubsurfaceProfileEntries[i].Settings.WorldUnitScale);
-			UE_LOG(LogSubsurfaceProfile, Log, TEXT("     Tint=%f %f %f"),
+			UE_LOGF(LogSubsurfaceProfile, Log, "     Tint=%f %f %f",
 				SubsurfaceProfileEntries[i].Settings.Tint.R, SubsurfaceProfileEntries[i].Settings.Tint.G, SubsurfaceProfileEntries[i].Settings.Tint.B);
-			UE_LOG(LogSubsurfaceProfile, Log, TEXT("     Boundary Color Bleed=%f %f %f"),
+			UE_LOGF(LogSubsurfaceProfile, Log, "     Boundary Color Bleed=%f %f %f",
 				SubsurfaceProfileEntries[i].Settings.BoundaryColorBleed.R, SubsurfaceProfileEntries[i].Settings.BoundaryColorBleed.G, SubsurfaceProfileEntries[i].Settings.BoundaryColorBleed.B);
-			UE_LOG(LogSubsurfaceProfile, Log, TEXT("     TransmissionTintColor=%f %f %f"),
+			UE_LOGF(LogSubsurfaceProfile, Log, "     TransmissionTintColor=%f %f %f",
 				SubsurfaceProfileEntries[i].Settings.TransmissionTintColor.R, SubsurfaceProfileEntries[i].Settings.TransmissionTintColor.G, SubsurfaceProfileEntries[i].Settings.TransmissionTintColor.B);
-			UE_LOG(LogSubsurfaceProfile, Log, TEXT("     %s"),
+			UE_LOGF(LogSubsurfaceProfile, Log, "     %ls",
 				SubsurfaceProfileEntries[i].Settings.Implementation == ESubsurfaceImplementationTechniqueHint::SIH_AFIS?TEXT("AFIS") : TEXT("Separable"));
 		}
 	}
 
-	UE_LOG(LogSubsurfaceProfile, Log, TEXT(""));
+	UE_LOGF(LogSubsurfaceProfile, Log, "");
 #endif
 }
 
@@ -752,7 +797,7 @@ namespace SubsurfaceProfile
 
 FName GetSubsurfaceProfileParameterName()
 {
-	static FName NameSubsurfaceProfile(TEXT("__SubsurfaceProfile"));
+	static FName NameSubsurfaceProfile("__SubsurfaceProfile");
 	return NameSubsurfaceProfile;
 }
 
@@ -824,8 +869,11 @@ void USubsurfaceProfile::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+#if WITH_EDITOR
 void USubsurfaceProfile::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
 	const FSubsurfaceProfileStruct SettingsLocal = this->Settings;
 	USubsurfaceProfile* Profile = this;
 	GetRendererModule().InvalidatePathTracedOutput();
@@ -836,6 +884,7 @@ void USubsurfaceProfile::PostEditChangeProperty(struct FPropertyChangedEvent& Pr
 			GSubsurfaceProfileTextureObject.UpdateProfile(SettingsLocal, Profile);
 		});
 }
+#endif // WITH_EDITOR
 
 void USubsurfaceProfile::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {
@@ -863,6 +912,31 @@ void USubsurfaceProfile::Serialize(FArchive& Ar)
 		// Generate a unique GUID from the unique project asset path the first time we load an older asset.
 		const FString PathName = this->GetPathName();
 		Guid = FGuid::NewDeterministicGuid(PathName, 123u);
+	}
+
+	// Engine-level subsurface profile versioning
+	Ar.UsingCustomVersion(FSubsurfaceProfileCustomVersion::GUID);
+
+	if (Ar.IsLoading())
+	{
+		if (Ar.CustomVer(FSubsurfaceProfileCustomVersion::GUID) < FSubsurfaceProfileCustomVersion::ExtinctionTransmissionMultiplierFix)
+		{
+			// Previously we have 3.1f multiplied in all shaders calculating the transmission distance.
+			// The ray traced shadow tries to mimic it.
+			// The original purpose is to reduce the max transmission distance to 5.0/3.1 = 1.61 cm while the transmission profile is 10 times larger.
+			// d * 3.1 * ExtinctionScale = d * (3.1 * ExtinctionScale)
+			// Move 3.1 to extinction scale.
+			Settings.ExtinctionScale *= 3.1f;
+
+			// The transmission distance was scaled up by 10.0 in old profiles.
+			Settings.DistanceScale *= 10.0f;
+		}
+
+		if (Ar.CustomVer(FSubsurfaceProfileCustomVersion::GUID) < FSubsurfaceProfileCustomVersion::FactorExtraSurfaceAlbedoToTransmissionTintFix)
+		{
+			// Transmission has SurfaceAlbedo * StoredBaseColor previously.
+			Settings.TransmissionTintColor *= Settings.SurfaceAlbedo;
+		}
 	}
 }
 

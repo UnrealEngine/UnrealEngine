@@ -11,12 +11,14 @@
 
 #include "SceneSnappingManager.generated.h"
 
-class ISnappingPolicy;
 class AActor;
+class ISnappingPolicy;
 class UActorComponent;
-class UPrimitiveComponent;
-class UInteractiveToolManager;
 class UInteractiveGizmoManager;
+class UInteractiveToolManager;
+class UPrimitiveComponent;
+struct FSceneSnapQueryRequest;
+struct FSceneSnapQueryResult;
 
 struct FSceneQueryVisibilityFilter
 {
@@ -30,14 +32,40 @@ struct FSceneQueryVisibilityFilter
 	INTERACTIVETOOLSFRAMEWORK_API bool IsVisible(const UPrimitiveComponent* Component) const;
 };
 
+/** Types of Hit Targets that a caller may want to run hit queries against. */
+UENUM()
+enum class ESceneHitQueryTargetType : uint8
+{
+	None = 0,
+	/** Consider any mesh vertex */
+	MeshVertex = 1,
+	/** Consider any mesh edge */
+	MeshEdge = 2,
+	/** Hit any primitive with a surface representation */
+	PrimitiveSurface = 4,
+	/** Any primitive with a transform representation  */
+	PrimitiveTransform = 8,
+	/** As defined by an FName */
+	Custom = 16,
+
+	All = MeshVertex | MeshEdge | PrimitiveSurface | PrimitiveTransform | Custom
+};
+ENUM_CLASS_FLAGS(ESceneHitQueryTargetType);
+
 
 /**
 * Configuration variables for a USceneSnappingManager hit query request.
 */
 struct FSceneHitQueryRequest
 {
-	/** scene query ray */
-	FRay3d WorldRay;
+	/** Scene query ray. */
+	FRay WorldRay;
+
+	/** What does the caller want to try to hit. */
+	ESceneHitQueryTargetType TargetTypes = ESceneHitQueryTargetType::All;
+
+	/** The name of the custom TargetTypes, if applicable. */
+	TSet<FName> CustomTargetTypes;
 
 	bool bWantHitGeometryInfo = false;
 
@@ -129,6 +157,78 @@ enum class ESceneSnapQueryTargetResult : uint8
 	Unsupported
 };
 
+/** A custom query target implementation, allowing extensibility and handling
+ * of custom targets not defined in the ESceneSnapQueryTargetType enum. */
+class FSceneSnapQueryTargetHandler
+{
+public:
+	virtual ~FSceneSnapQueryTargetHandler() = default;
+
+	virtual INTERACTIVETOOLSFRAMEWORK_API ESceneSnapQueryTargetResult SnapPosition(const FSceneSnapQueryRequest& InRequest, TArray<FSceneSnapQueryResult>& OutResults) const;
+	virtual ESceneSnapQueryTargetResult SnapPosition(const FVector& InPosition, FVector& OutSnappedPosition, const EAxisList::Type InAxisList = EAxisList::All) const { return ESceneSnapQueryTargetResult::Unsupported; }
+	virtual ESceneSnapQueryTargetResult SnapPositionAxis(const double InAxisValue, double& OutSnappedAxisValue, const EAxisList::Type InAxis) const { return ESceneSnapQueryTargetResult::Unsupported; }
+
+	virtual INTERACTIVETOOLSFRAMEWORK_API ESceneSnapQueryTargetResult SnapRotation(const FSceneSnapQueryRequest& InRequest, TArray<FSceneSnapQueryResult>& OutResults) const;
+	virtual ESceneSnapQueryTargetResult SnapRotation(const FQuat& InRotation, FQuat& OutSnappedRotation, const EAxisList::Type InAxisList = EAxisList::All) const { return ESceneSnapQueryTargetResult::Unsupported; }
+	virtual ESceneSnapQueryTargetResult SnapRotationAxisAngle(const double& InAngle, double& OutSnappedAngle, const EAxisList::Type InAxis) const { return ESceneSnapQueryTargetResult::Unsupported; }
+
+	virtual INTERACTIVETOOLSFRAMEWORK_API ESceneSnapQueryTargetResult SnapScale(const FSceneSnapQueryRequest& InRequest, TArray<FSceneSnapQueryResult>& OutResults) const;
+	virtual ESceneSnapQueryTargetResult SnapScale(const FVector& InScale, FVector& OutSnappedScale, const EAxisList::Type InAxisList = EAxisList::All) const { return ESceneSnapQueryTargetResult::Unsupported; }
+	virtual ESceneSnapQueryTargetResult SnapScaleAxis(const double InAxisValue, double& OutSnappedAxisValue, const EAxisList::Type InAxis) const { return ESceneSnapQueryTargetResult::Unsupported; }
+
+	virtual ESceneSnapQueryTargetType GetTargetTypes() const { return ESceneSnapQueryTargetType::Custom; }
+
+	/** Returns true if the given query type can -ever- be supported, regardless of any variable state. */
+	virtual bool IsQueryTypeSupported(const ESceneSnapQueryType InQueryType) const { return false; }
+
+	bool operator==(const FSceneSnapQueryTargetHandler& InOther) const
+	{
+		return TargetName == InOther.TargetName;
+	}
+
+	bool operator !=(const FSceneSnapQueryTargetHandler& InOther) const
+	{
+		return TargetName != InOther.TargetName;
+	}
+
+public:
+	/** Unique query target name, ie. "Grid" */
+	FName TargetName;
+};
+
+inline uint32 GetTypeHash(const FSceneSnapQueryTargetHandler& InSnapQueryTargetHandler)
+{
+	return GetTypeHash(InSnapQueryTargetHandler.TargetName);
+}
+
+/** A custom query target implementation with typed parameters, allowing extensibility and handling
+ * of custom targets not defined in the ESceneSnapQueryTargetType enum. */
+template <typename TargetRequestParametersType UE_REQUIRES(std::is_class_v<TargetRequestParametersType>)>
+class TSceneSnapQueryTargetHandler : public FSceneSnapQueryTargetHandler
+{
+public:
+	virtual ESceneSnapQueryTargetResult SnapPosition(const FSceneSnapQueryRequest& InRequest, TArray<FSceneSnapQueryResult>& OutResults) const override { return FSceneSnapQueryTargetHandler::SnapPosition(InRequest, OutResults); }
+	virtual ESceneSnapQueryTargetResult SnapPosition(const FVector& InPosition, FVector& OutSnappedPosition, const EAxisList::Type InAxisList = EAxisList::All) const override { return ESceneSnapQueryTargetResult::Unsupported; }
+	virtual ESceneSnapQueryTargetResult SnapPosition(const TargetRequestParametersType& InTargetRequest, const FVector& InPosition, FVector& OutSnappedPosition, const EAxisList::Type InAxisList = EAxisList::All) const { return ESceneSnapQueryTargetResult::Unsupported; }
+
+	virtual ESceneSnapQueryTargetResult SnapPositionAxis(const double InAxisValue, double& OutSnappedAxisValue, const EAxisList::Type InAxis) const override { return ESceneSnapQueryTargetResult::Unsupported; }
+	virtual ESceneSnapQueryTargetResult SnapPositionAxis(const TargetRequestParametersType& InTargetRequest, const double InAxisValue, double& OutSnappedAxisValue, const EAxisList::Type InAxis) const { return ESceneSnapQueryTargetResult::Unsupported; }
+
+	virtual ESceneSnapQueryTargetResult SnapRotation(const FSceneSnapQueryRequest& InRequest, TArray<FSceneSnapQueryResult>& OutResults) const override { return FSceneSnapQueryTargetHandler::SnapRotation(InRequest, OutResults); }
+	virtual ESceneSnapQueryTargetResult SnapRotation(const FQuat& InRotation, FQuat& OutSnappedRotation, const EAxisList::Type InAxisList = EAxisList::All) const override { return ESceneSnapQueryTargetResult::Unsupported; }
+	virtual ESceneSnapQueryTargetResult SnapRotation(const TargetRequestParametersType& InTargetRequest, const FQuat& InRotation, FQuat& OutSnappedRotation, const EAxisList::Type InAxisList = EAxisList::All) const { return ESceneSnapQueryTargetResult::Unsupported; }
+
+	virtual ESceneSnapQueryTargetResult SnapRotationAxisAngle(const double& InAngle, double& OutSnappedAngle, const EAxisList::Type InAxis) const override { return ESceneSnapQueryTargetResult::Unsupported; }
+	virtual ESceneSnapQueryTargetResult SnapRotationAxisAngle(const TargetRequestParametersType& InTargetRequest, const double& InAngle, double& OutSnappedAngle, const EAxisList::Type InAxis) const { return ESceneSnapQueryTargetResult::Unsupported; }
+
+	virtual ESceneSnapQueryTargetResult SnapScale(const FSceneSnapQueryRequest& InRequest, TArray<FSceneSnapQueryResult>& OutResults) const override { return FSceneSnapQueryTargetHandler::SnapScale(InRequest, OutResults); }
+	virtual ESceneSnapQueryTargetResult SnapScale(const FVector& InScale, FVector& OutSnappedScale, const EAxisList::Type InAxisList = EAxisList::All) const override { return ESceneSnapQueryTargetResult::Unsupported; }
+	virtual ESceneSnapQueryTargetResult SnapScale(const TargetRequestParametersType& InTargetRequest, const FVector& InScale, FVector& OutSnappedScale, const EAxisList::Type InAxisList = EAxisList::All) const { return ESceneSnapQueryTargetResult::Unsupported; }
+
+	virtual ESceneSnapQueryTargetResult SnapScaleAxis(const double InAxisValue, double& OutSnappedAxisValue, const EAxisList::Type InAxis) const override { return ESceneSnapQueryTargetResult::Unsupported; }
+	virtual ESceneSnapQueryTargetResult SnapScaleAxis(const TargetRequestParametersType& InTargetRequest, const double InAxisValue, double& OutSnappedAxisValue, const EAxisList::Type InAxis) const { return ESceneSnapQueryTargetResult::Unsupported; }
+};
+
 /**
  * Configuration variables for a USceneSnappingManager snap query request.
  */
@@ -136,6 +236,9 @@ struct FSceneSnapQueryRequest
 {
 	/** Coordinate space of the request data */
 	EToolContextCoordinateSystem RequestCoordinateSpace;
+
+	/** Coordinate transform, which may be the same as Transform but could also be a screen-space plane. */
+	FTransform CoordinateTransform = FTransform::Identity;
 
 	/** Optionally specify the desired result coordinate space, which can prevent unnecessary transforms. Defaults to the requested RequestCoordinateSpace */
 	TOptional<EToolContextCoordinateSystem> ResultCoordinateSpace;
@@ -158,6 +261,9 @@ struct FSceneSnapQueryRequest
 	/** Optional explicitly specified scale grid */
 	TOptional<FVector> ScaleGridSize{};
 
+	/** Snap input transform in absolute coordinates (not delta) */
+	FTransform Transform = FTransform::Identity;
+
 	/** Snap input position */
 	FVector Position = FVector::ZeroVector;
 
@@ -174,10 +280,13 @@ struct FSceneSnapQueryRequest
 	double RotationAngle = 0.0;
 
 	/** Snap input axis constraints, defaults to all (unconstrained) */
-	EAxisList::Type AxisList;
+	EAxisList::Type AxisList = EAxisList::All;
 
 	/** Snap input scale */
 	FVector Scale = FVector::OneVector;
+
+	/** Scene query ray, required by some snapping operations. */
+	FRay WorldRay;
 
 	/** Optional: components to consider invisible even if they aren't. */
 	const TArray<const UPrimitiveComponent*>* ComponentsToIgnore = nullptr;
@@ -202,19 +311,19 @@ struct FSceneSnapQueryResult
 	AActor* TargetActor = nullptr;
 	/** Component that owns snap target */
 	UActorComponent* TargetComponent = nullptr;
-	/** What kind of geometric element was snapped to */
+	/** What kind of geometric element(s) were snapped to */
 	ESceneSnapQueryTargetType TargetType = ESceneSnapQueryTargetType::None;
 
 	/** Snap position (may not be set depending on query types) */
-	FVector Position;
+	FVector Position = FVector::ZeroVector;
 	/** Snap normal (may not be set depending on query types) */
 	FVector Normal;
 	/** Snap rotation delta (may not be set depending on query types) */
-	FQuat   DeltaRotation;
+	FQuat   DeltaRotation = FQuat::Identity;
 	/** Snap rotation angle (may not be set depending on query types) */
-	double  RotationAngle;
+	double  RotationAngle = 0.0;
 	/** Snap scale (may not be set depending on query types) */
-	FVector Scale;
+	FVector Scale = FVector::ZeroVector;
 
 	/** Vertices of triangle that contains result (for debugging, may not be set) */
 	FVector TriVertices[3];
@@ -249,6 +358,18 @@ public:
 	* @warning implementations are not required (and may not be able) to support hit testing
 	*/
 	virtual bool ExecuteSceneHitQuery(const FSceneHitQueryRequest& Request, FSceneHitQueryResult& ResultOut) const
+	{
+		return false;
+	}
+
+	/**
+	* Try to find a Hit Object in the scene that satisfies the Hit Query, returning all candidate results
+	* @param Request hit query configuration
+	* @param Results hit query results
+	* @return true if any valid hit target was found
+	* @warning implementations are not required (and may not be able) to support hit testing
+	*/
+	virtual bool ExecuteSceneHitQuery(const FSceneHitQueryRequest& Request, TArray<FSceneHitQueryResult>& ResultsOut) const
 	{
 		return false;
 	}

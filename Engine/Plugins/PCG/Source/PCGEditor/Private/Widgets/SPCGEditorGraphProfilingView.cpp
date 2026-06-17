@@ -13,6 +13,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -36,7 +37,10 @@ namespace PCGEditorGraphProfilingView
 	const FName NAME_NbExecutionFrames = FName(TEXT("NbExecutionFrames"));
 	const FName NAME_TotalTime = FName(TEXT("TotalTime"));
 	const FName NAME_TotalWallTime = FName(TEXT("Total_WallTime"));
-	const FName NAME_MemoryInMB = FName(TEXT("Data size (MB)"));
+	const FName NAME_CPUMemoryInMB = FName(TEXT("CPU data size (MB)"));
+	const FName NAME_GPUMemoryInMB = FName(TEXT("GPU data size (MB)"));
+	const FName NAME_GPUTimeMs = FName(TEXT("GPUTime"));
+	const FName NAME_NumberOfTasks = FName(TEXT("NumberOfTasks"));
 
 	/** Labels of the columns */
 	const FText TEXT_NodeLabel = LOCTEXT("NodeLabel", "Node");
@@ -50,7 +54,10 @@ namespace PCGEditorGraphProfilingView
 	const FText TEXT_NbExecutionFramesLabel = LOCTEXT("NbExecutionFramesLabel", "Exec Frames");
 	const FText TEXT_TotalTimeLabel = LOCTEXT("TotalTimeLabel", "Total");
 	const FText TEXT_TotalWallTimeLabel = LOCTEXT("TotalWallTimeLabel", "Total WallTime");
-	const FText TEXT_MemoryInMBLabel = LOCTEXT("MemoryInMBLabel", "Data size (MB)");
+	const FText TEXT_CPUMemoryInMBLabel = LOCTEXT("CPUMemoryInMBLabel", "CPU data (MB)");
+	const FText TEXT_GPUMemoryInMBLabel = LOCTEXT("GPUMemoryInMBLabel", "GPU data (MB)");
+	const FText TEXT_GPUTimeMsLabel = LOCTEXT("GPUTimeMsLabel", "GPU Time (ms)");
+	const FText TEXT_NumberOfTasks = LOCTEXT("NumberOfTasksLabel", "Num Subtasks");
 
 	/** Tooltips */
 	const FText TEXT_PrepareDataTimeTooltip = LOCTEXT("PrepareDataTimeTooltip", "Cost of the PrepareData execution phase which some nodes use to process the incoming data, in ms.");
@@ -63,7 +70,100 @@ namespace PCGEditorGraphProfilingView
 	const FText TEXT_NbExecutionFramesTooltip = LOCTEXT("NbExecutionFramesTooltip", "The number of frames in which one or more execution phases were executed.");
 	const FText TEXT_TotalTimeTooltip = LOCTEXT("TotalTimeTooltip", "The total time spent in this node, summed over all execution and prepare data frames, in ms.");
 	const FText TEXT_TotalWallTimeTooltip = LOCTEXT("TotalWallTimeTooltip", "Total real time elapsed between the first call until completion, including any wait/sleep time, in ms.");
-	const FText TEXT_MemoryInMBTooltip = LOCTEXT("MemoryInMBTooltip", "Size in MB of newly created data.");
+	const FText TEXT_CPUMemoryInMBTooltip = LOCTEXT("CPUMemoryInMBTooltip", "Size in MB of newly created CPU system memory data.");
+	const FText TEXT_GPUMemoryInMBTooltip = LOCTEXT("GPUMemoryInMBTooltip", "Size in MB of output data allocated in GPU memory while executing kernels emitted by the node. This memory is freed once any downstream consumers have executed.");
+	const FText TEXT_GPUTimeMsTooltip = LOCTEXT("GPUTimeMsTooltip", "GPU kernel execution time in ms, measured via GPU hardware counters. Only available for GPU nodes in editor builds with GPU stats enabled.");
+	const FText TEXT_NumberOfTasksTooltip = LOCTEXT("NumberOfTasksTooltip", "Number of subtasks executed for this subgraph. It's an approximation to give an order of magnitude. Only show a value for subgraph nodes.");
+}
+
+FText FPCGProfilingTotalData::GetTotalTimeLabel() const
+{
+	return FText::Format(LOCTEXT("GraphTotalTimeLabel", "Total Time: {0} s"), TotalTime);
+}
+
+FText FPCGProfilingTotalData::GetTotalWallTimeLabel() const
+{
+	return FText::Format(LOCTEXT("GraphTotalWallTimeLabel", "Total Wall Time: {0} s"), TotalWallTime);
+}
+
+FText FPCGProfilingTotalData::GetTotalCPUDataSizeInMBLabel() const
+{
+	return FText::Format(LOCTEXT("GraphTotalCPUDataSizeInMBLabel", "Total CPU data (MB): {0} MB"), TotalCPUDataSizeInMB);
+}
+
+FText FPCGProfilingTotalData::GetTotalGPUDataSizeInMBLabel() const
+{
+	return FText::Format(LOCTEXT("GraphTotalGPUDataSizeInMBLabel", "Total GPU data (MB): {0} MB"), TotalGPUDataSizeInMB);
+}
+
+FText FPCGProfilingTotalData::GetTotalNumTasksLabel() const
+{
+	return FText::Format(LOCTEXT("GraphTotalNumTasksLabel", "Total Num Tasks: {0}"), TotalNumTasks);
+}
+
+TSharedRef<SWidget> FPCGProfilingTotalData::MakeOptionsWidget()
+{
+	TSharedPtr<SComboButton> OptionsWidget = SNew(SComboButton)
+	.ForegroundColor(FSlateColor::UseStyle())
+	.HasDownArrow(false)
+	.OnGetMenuContent(FOnGetContent::CreateLambda([this](){ return OnOptionsMenu();}))
+	.ContentPadding(1)
+	.ButtonContent()
+	[
+		SNew(SImage)
+		.Image(FAppStyle::GetBrush("EditorViewportToolBar.OptionsDropdown"))
+		.ColorAndOpacity(FSlateColor::UseForeground())
+	];
+
+	return OptionsWidget.ToSharedRef();
+}
+
+TSharedRef<SWidget> FPCGProfilingTotalData::OnOptionsMenu()
+{
+	FMenuBuilder MenuBuilder(false, nullptr);
+
+	auto AddEntry = [&MenuBuilder](FText Text, bool* bValue)
+	{
+		MenuBuilder.AddMenuEntry(
+			MoveTemp(Text),
+			FText{},
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([bValue]() { *bValue = !*bValue;}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda([bValue](){ return *bValue;})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+	};
+
+	AddEntry(LOCTEXT("TotalTimeOption", "Show Total Time"), &bShowTotalTime);
+	AddEntry(LOCTEXT("TotalWallTimeOption", "Show Total Wall Time"), &bShowTotalWallTime);
+	AddEntry(LOCTEXT("TotalCPUDataSizeOption", "Show Total CPU Data Size"), &bShowTotalCPUDataSize);
+	AddEntry(LOCTEXT("TotalGPUDataSizeOption", "Show Total GPU Data Size"), &bShowTotalGPUDataSize);
+	AddEntry(LOCTEXT("TotalNumTasksOption", "Show Total Num Tasks"), &bShowTotalTasks);
+
+	return MenuBuilder.MakeWidget();
+}
+
+void FPCGProfilingTotalData::Reset()
+{
+	TotalNumTasks = 0;
+	TotalCPUDataSizeInMB = 0.0;
+	TotalGPUDataSizeInMB = 0.0;
+	TotalTime = 0;
+	TotalWallTime = 0;
+}
+
+static FText FormatMemoryMB(uint64 Bytes)
+{
+	const double ValueMB = Bytes / (1024.0 * 1024.0);
+
+	// For zero or values >= 1 MB, use 2 decimal places. For smaller values, use enough decimal places to show 2 significant figures.
+	const int32 FractionalDigits = (ValueMB == 0.0 || ValueMB >= 1.0) ? 2 : 1 - FMath::FloorToInt(FMath::LogX(10.0, ValueMB));
+	FNumberFormattingOptions Opts;
+	Opts.MinimumFractionalDigits = FractionalDigits;
+	Opts.MaximumFractionalDigits = FractionalDigits;
+
+	return FText::AsNumber(ValueMB, &Opts);
 }
 
 void SPCGProfilingListViewItemRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, const PCGProfilingListViewItemPtr& Item)
@@ -88,7 +188,7 @@ FText FPCGProfilingListViewItem::GetTextForColumn(FName ColumnId, bool bNoGroupi
 		{
 			if (PCGSettings->ShouldExecuteOnGPU())
 			{
-				return FText::FromString(Name + TEXT(" (profiling GPU nodes not supported)"));
+				return FText::FromString(Name + TEXT(" (GPU)"));
 			}
 			else if (!PCGSettings->bEnabled)
 			{
@@ -96,7 +196,7 @@ FText FPCGProfilingListViewItem::GetTextForColumn(FName ColumnId, bool bNoGroupi
 			}
 		}
 
-		if (bHasData)
+		if (bHasCPUTimingData)
 		{
 			return FText::FromString(Name);
 		}
@@ -113,7 +213,19 @@ FText FPCGProfilingListViewItem::GetTextForColumn(FName ColumnId, bool bNoGroupi
 	{
 		return ((CallTime.PrepareDataFrameCount >= 0) ? FText::AsNumber(CallTime.PrepareDataFrameCount, NumberFormattingOptions) : FText());
 	}
-	else if (!bHasData)
+	else if (ColumnId == PCGEditorGraphProfilingView::NAME_CPUMemoryInMB)
+	{
+		return CallTime.OutputCPUMemorySize.IsSet() ? FormatMemoryMB(CallTime.OutputCPUMemorySize.GetValue()) : PCGEditorGraphProfilingView::NoDataAvailableText;
+	}
+	else if (ColumnId == PCGEditorGraphProfilingView::NAME_GPUMemoryInMB)
+	{
+		return CallTime.OutputGPUMemorySize.IsSet() ? FormatMemoryMB(CallTime.OutputGPUMemorySize.GetValue()) : PCGEditorGraphProfilingView::NoDataAvailableText;
+	}
+	else if (ColumnId == PCGEditorGraphProfilingView::NAME_GPUTimeMs)
+	{
+		return CallTime.GPUTime.IsSet() ? FText::AsNumber(CallTime.GPUTime.GetValue() * 1000.0, NumberFormattingOptions) : PCGEditorGraphProfilingView::NoDataAvailableText;
+	}
+	else if (!bHasCPUTimingData)
 	{
 		return PCGEditorGraphProfilingView::NoDataAvailableText;
 	}
@@ -157,10 +269,10 @@ FText FPCGProfilingListViewItem::GetTextForColumn(FName ColumnId, bool bNoGroupi
 		// In ms
 		return FText::AsNumber((CallTime.TotalWallTime()) * 1000.0, NumberFormattingOptions);
 	}
-	else if (ColumnId == PCGEditorGraphProfilingView::NAME_MemoryInMB)
+	else if (ColumnId == PCGEditorGraphProfilingView::NAME_NumberOfTasks)
 	{
-		// In MB
-		return FText::AsNumber(CallTime.OutputDataMemorySize / (1024.0 * 1024.0), NumberFormattingOptions);
+		// Do not show the number of tasks if it is not higher than 1
+		return NumberOfTasks > 1 ? FText::AsNumber(NumberOfTasks) : FText{};
 	}
 	else
 	{
@@ -177,7 +289,7 @@ TSharedRef<SWidget> SPCGProfilingListViewItemRow::GenerateWidgetForColumn(const 
 	{
 		ColumnData = InternalItem->GetTextForColumn(ColumnId, /*bNoGrouping=*/false);
 
-		if (!InternalItem->bHasData)
+		if (!InternalItem->bHasCPUTimingData && !InternalItem->CallTime.OutputCPUMemorySize.IsSet() && !InternalItem->CallTime.OutputGPUMemorySize.IsSet() && !InternalItem->CallTime.GPUTime.IsSet())
 		{
 			ColumnDataColor = FColor(75, 75, 75);
 		}
@@ -229,7 +341,7 @@ void SPCGEditorGraphProfilingView::Construct(const FArguments& InArgs, TSharedPt
 	const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorPtr.Pin();
 	if (PCGEditor)
 	{
-		PCGEditorGraph = PCGEditor->GetPCGEditorGraph();
+		PCGEditorGraph = PCGEditor->GetMainEditorGraph();
 		PCGEditor->GetInspectionDataManager().OnInspectedStackChangedDelegate.AddSP(this, &SPCGEditorGraphProfilingView::OnDebugStackChanged);
 	}
 
@@ -299,16 +411,7 @@ void SPCGEditorGraphProfilingView::Construct(const FArguments& InArgs, TSharedPt
 			.VAlign(EVerticalAlignment::VAlign_Center)
 			.AutoWidth()
 			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("TotalExecutionTime", "Total Time:"))
-			]
-			+SHorizontalBox::Slot()
-			.VAlign(EVerticalAlignment::VAlign_Center)
-			.AutoWidth()
-			[
-				SNew(STextBlock)
-				.Text(this, &SPCGEditorGraphProfilingView::GetTotalTimeLabel)
-				.MinDesiredWidth(50.0f)
+				ProfilingTotalData.MakeOptionsWidget()
 			]
 			+SHorizontalBox::Slot()
 			.Padding(FMargin(30.0f, 0.0f, 2.0f, 0.0f))
@@ -316,15 +419,8 @@ void SPCGEditorGraphProfilingView::Construct(const FArguments& InArgs, TSharedPt
 			.AutoWidth()
 			[
 				SNew(STextBlock)
-				.Text(LOCTEXT("TotalExecutionWallTime", "Total Wall Time:"))
-			]
-			+SHorizontalBox::Slot()
-			.VAlign(EVerticalAlignment::VAlign_Center)
-			.AutoWidth()
-			[
-				SNew(STextBlock)
-				.Text(this, &SPCGEditorGraphProfilingView::GetTotalWallTimeLabel)
-				.MinDesiredWidth(50.0f)
+				.Text_Lambda([this]() { return ProfilingTotalData.GetTotalTimeLabel();})
+				.Visibility_Lambda([this]() { return ProfilingTotalData.bShowTotalTime ? EVisibility::Visible : EVisibility::Collapsed;})
 			]
 			+SHorizontalBox::Slot()
 			.Padding(FMargin(30.0f, 0.0f, 2.0f, 0.0f))
@@ -332,15 +428,35 @@ void SPCGEditorGraphProfilingView::Construct(const FArguments& InArgs, TSharedPt
 			.AutoWidth()
 			[
 				SNew(STextBlock)
-				.Text(LOCTEXT("TotalMemoryInM", "Total data size (MB):"))
+				.Text_Lambda([this]() { return ProfilingTotalData.GetTotalWallTimeLabel();})
+				.Visibility_Lambda([this]() { return ProfilingTotalData.bShowTotalWallTime ? EVisibility::Visible : EVisibility::Collapsed;})
 			]
 			+SHorizontalBox::Slot()
+			.Padding(FMargin(30.0f, 0.0f, 2.0f, 0.0f))
 			.VAlign(EVerticalAlignment::VAlign_Center)
 			.AutoWidth()
 			[
 				SNew(STextBlock)
-				.Text(this, &SPCGEditorGraphProfilingView::GetTotalDataSizeInMB)
-				.MinDesiredWidth(50.0f)
+				.Text_Lambda([this]() { return ProfilingTotalData.GetTotalCPUDataSizeInMBLabel();})
+				.Visibility_Lambda([this]() { return ProfilingTotalData.bShowTotalCPUDataSize ? EVisibility::Visible : EVisibility::Collapsed;})
+			]
+			+SHorizontalBox::Slot()
+			.Padding(FMargin(30.0f, 0.0f, 2.0f, 0.0f))
+			.VAlign(EVerticalAlignment::VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Text_Lambda([this]() { return ProfilingTotalData.GetTotalGPUDataSizeInMBLabel();})
+				.Visibility_Lambda([this]() { return ProfilingTotalData.bShowTotalGPUDataSize ? EVisibility::Visible : EVisibility::Collapsed;})
+			]
+			+SHorizontalBox::Slot()
+			.Padding(FMargin(30.0f, 0.0f, 2.0f, 0.0f))
+			.VAlign(EVerticalAlignment::VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Text_Lambda([this]() { return ProfilingTotalData.GetTotalNumTasksLabel();})
+				.Visibility_Lambda([this]() { return ProfilingTotalData.bShowTotalTasks ? EVisibility::Visible : EVisibility::Collapsed;})
 			]
 		]
 		+SVerticalBox::Slot()
@@ -491,30 +607,42 @@ TSharedRef<SHeaderRow> SPCGEditorGraphProfilingView::CreateHeaderRowWidget()
 		.OnSort(this, &SPCGEditorGraphProfilingView::OnSortColumnHeader)
 		.InitialSortMode(EColumnSortMode::Descending)
 		.DefaultTooltip(PCGEditorGraphProfilingView::TEXT_TotalWallTimeTooltip)
-		+ SHeaderRow::Column(PCGEditorGraphProfilingView::NAME_MemoryInMB)
+		+ SHeaderRow::Column(PCGEditorGraphProfilingView::NAME_CPUMemoryInMB)
 		.ManualWidth(100.0f)
-		.DefaultLabel(PCGEditorGraphProfilingView::TEXT_MemoryInMBLabel)
+		.DefaultLabel(PCGEditorGraphProfilingView::TEXT_CPUMemoryInMBLabel)
 		.HAlignHeader(HAlign_Center)
 		.HAlignCell(HAlign_Right)
-		.SortMode(this, &SPCGEditorGraphProfilingView::GetColumnSortMode, PCGEditorGraphProfilingView::NAME_MemoryInMB)
+		.SortMode(this, &SPCGEditorGraphProfilingView::GetColumnSortMode, PCGEditorGraphProfilingView::NAME_CPUMemoryInMB)
 		.OnSort(this, &SPCGEditorGraphProfilingView::OnSortColumnHeader)
 		.InitialSortMode(EColumnSortMode::Descending)
-		.DefaultTooltip(PCGEditorGraphProfilingView::TEXT_MemoryInMBTooltip);
-}
-
-FText SPCGEditorGraphProfilingView::GetTotalTimeLabel() const
-{
-	return FText::Format(LOCTEXT("GraphTotalTimeLabel", "{0} s"), TotalTime);
-}
-
-FText SPCGEditorGraphProfilingView::GetTotalWallTimeLabel() const
-{
-	return FText::Format(LOCTEXT("GraphTotalWallTimeLabel", "{0} s"), TotalWallTime);
-}
-
-FText SPCGEditorGraphProfilingView::GetTotalDataSizeInMB() const
-{
-	return FText::Format(LOCTEXT("GraphTotalDataSizeInMBLabel", "{0} MB"), TotalDataSizeInMB);
+		.DefaultTooltip(PCGEditorGraphProfilingView::TEXT_CPUMemoryInMBTooltip)
+		+ SHeaderRow::Column(PCGEditorGraphProfilingView::NAME_GPUMemoryInMB)
+		.ManualWidth(100.0f)
+		.DefaultLabel(PCGEditorGraphProfilingView::TEXT_GPUMemoryInMBLabel)
+		.HAlignHeader(HAlign_Center)
+		.HAlignCell(HAlign_Right)
+		.SortMode(this, &SPCGEditorGraphProfilingView::GetColumnSortMode, PCGEditorGraphProfilingView::NAME_GPUMemoryInMB)
+		.OnSort(this, &SPCGEditorGraphProfilingView::OnSortColumnHeader)
+		.InitialSortMode(EColumnSortMode::Descending)
+		.DefaultTooltip(PCGEditorGraphProfilingView::TEXT_GPUMemoryInMBTooltip)
+		+ SHeaderRow::Column(PCGEditorGraphProfilingView::NAME_GPUTimeMs)
+		.ManualWidth(100.0f)
+		.DefaultLabel(PCGEditorGraphProfilingView::TEXT_GPUTimeMsLabel)
+		.HAlignHeader(HAlign_Center)
+		.HAlignCell(HAlign_Right)
+		.SortMode(this, &SPCGEditorGraphProfilingView::GetColumnSortMode, PCGEditorGraphProfilingView::NAME_GPUTimeMs)
+		.OnSort(this, &SPCGEditorGraphProfilingView::OnSortColumnHeader)
+		.InitialSortMode(EColumnSortMode::Descending)
+		.DefaultTooltip(PCGEditorGraphProfilingView::TEXT_GPUTimeMsTooltip)
+		+ SHeaderRow::Column(PCGEditorGraphProfilingView::NAME_NumberOfTasks)
+		.ManualWidth(110.0f)
+		.DefaultLabel(PCGEditorGraphProfilingView::TEXT_NumberOfTasks)
+		.HAlignHeader(HAlign_Center)
+		.HAlignCell(HAlign_Right)
+		.SortMode(this, &SPCGEditorGraphProfilingView::GetColumnSortMode, PCGEditorGraphProfilingView::NAME_NumberOfTasks)
+		.OnSort(this, &SPCGEditorGraphProfilingView::OnSortColumnHeader)
+		.InitialSortMode(EColumnSortMode::Descending)
+		.DefaultTooltip(PCGEditorGraphProfilingView::TEXT_NumberOfTasksTooltip);
 }
 
 void SPCGEditorGraphProfilingView::OnSortColumnHeader(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type NewSortMode)
@@ -662,9 +790,10 @@ namespace PCGEditorGraphProfilingView
 				ListViewItem->PCGNode = Info.Node;
 				ListViewItem->EditorNode = EditorNode;
 				ListViewItem->Name = Fullname;
-				ListViewItem->bHasData = (Info.CallTime.MaxExecutionFrameTime > 0);
+				ListViewItem->bHasCPUTimingData = (Info.CallTime.MaxExecutionFrameTime > 0);
 
 				ListViewItem->CallTime = Info.CallTime;
+				ListViewItem->NumberOfTasks = Info.NumberOfTasks;
 
 				OutListViewItems.Add(ListViewItem);
 			}
@@ -684,9 +813,7 @@ void SPCGEditorGraphProfilingView::RequestRefresh()
 
 FReply SPCGEditorGraphProfilingView::Refresh()
 {
-	TotalTime = 0;
-	TotalWallTime = 0;
-	TotalDataSizeInMB = 0;
+	ProfilingTotalData.Reset();
 
 	ListViewItems.Empty();
 	ListView->RequestListRefresh();
@@ -723,9 +850,11 @@ FReply SPCGEditorGraphProfilingView::Refresh()
 
 	if (TreeInfo.Children.Num() > 0)
 	{
-		TotalTime = TreeInfo.CallTime.TotalTime();
-		TotalWallTime = TreeInfo.CallTime.TotalWallTime();
-		TotalDataSizeInMB = TreeInfo.CallTime.OutputDataMemorySize / (1024.0 * 1024.0);
+		ProfilingTotalData.TotalTime = TreeInfo.CallTime.TotalTime();
+		ProfilingTotalData.TotalWallTime = TreeInfo.CallTime.TotalWallTime();
+		ProfilingTotalData.TotalCPUDataSizeInMB = TreeInfo.CallTime.OutputCPUMemorySize.Get(0) / (1024.0 * 1024.0);
+		ProfilingTotalData.TotalGPUDataSizeInMB = TreeInfo.CallTime.OutputGPUMemorySize.Get(0) / (1024.0 * 1024.0);
+		ProfilingTotalData.TotalNumTasks = TreeInfo.NumberOfTasks;
 	}
 
 	//TODO: could turn this into a tree instead of expanding into a list
@@ -736,6 +865,36 @@ FReply SPCGEditorGraphProfilingView::Refresh()
 		Algo::Sort(ListViewItems, [this](const PCGProfilingListViewItemPtr& A, const PCGProfilingListViewItemPtr& B)
 			{
 				bool isLess = false;
+
+				// N/A always sorts to the bottom.
+				auto IsNA = [](const PCGProfilingListViewItemPtr& Item, FName Column) -> bool
+				{
+					if (Column == PCGEditorGraphProfilingView::NAME_CPUMemoryInMB)
+					{
+						return !Item->CallTime.OutputCPUMemorySize.IsSet();
+					}
+					else if (Column == PCGEditorGraphProfilingView::NAME_GPUMemoryInMB)
+					{
+						return !Item->CallTime.OutputGPUMemorySize.IsSet();
+					}
+					else if (Column == PCGEditorGraphProfilingView::NAME_GPUTimeMs)
+					{
+						return !Item->CallTime.GPUTime.IsSet();
+					}
+					else if (Column != PCGEditorGraphProfilingView::NAME_Node && Column != PCGEditorGraphProfilingView::NAME_NumberOfTasks)
+					{
+						return !Item->bHasCPUTimingData;
+					}
+					return false;
+				};
+
+				// Early out if one or both are N/A.
+				const bool bAIsNA = IsNA(A, SortingColumn);
+				if (bAIsNA != IsNA(B, SortingColumn) || bAIsNA)
+				{
+					return !bAIsNA;
+				}
+
 				if (SortingColumn == PCGEditorGraphProfilingView::NAME_Node)
 				{
 					isLess = A->Name < B->Name;
@@ -780,9 +939,21 @@ FReply SPCGEditorGraphProfilingView::Refresh()
 				{
 					isLess = A->CallTime.TotalWallTime() < B->CallTime.TotalWallTime();
 				}
-				else if (SortingColumn == PCGEditorGraphProfilingView::NAME_MemoryInMB)
+				else if (SortingColumn == PCGEditorGraphProfilingView::NAME_CPUMemoryInMB)
 				{
-					isLess = A->CallTime.OutputDataMemorySize < B->CallTime.OutputDataMemorySize;
+					isLess = A->CallTime.OutputCPUMemorySize.Get(0) < B->CallTime.OutputCPUMemorySize.Get(0);
+				}
+				else if (SortingColumn == PCGEditorGraphProfilingView::NAME_GPUMemoryInMB)
+				{
+					isLess = A->CallTime.OutputGPUMemorySize.Get(0) < B->CallTime.OutputGPUMemorySize.Get(0);
+				}
+				else if (SortingColumn == PCGEditorGraphProfilingView::NAME_GPUTimeMs)
+				{
+					isLess = A->CallTime.GPUTime.Get(0.0) < B->CallTime.GPUTime.Get(0.0);
+				}
+				else if (SortingColumn == PCGEditorGraphProfilingView::NAME_NumberOfTasks)
+				{
+					isLess = A->NumberOfTasks < B->NumberOfTasks;
 				}
 
 				return SortMode == EColumnSortMode::Ascending ? isLess : !isLess;

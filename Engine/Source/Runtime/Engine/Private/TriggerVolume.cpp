@@ -9,7 +9,7 @@
 ATriggerVolume::ATriggerVolume(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	static FName CollisionProfileName(TEXT("Trigger"));
+	static FName CollisionProfileName("Trigger");
 	GetBrushComponent()->SetCollisionProfileName(CollisionProfileName);
 
 	bColored = true;
@@ -28,7 +28,7 @@ void ATriggerVolume::LoadedFromAnotherClass(const FName& OldClassName)
 
 	if(GetLinkerUEVersion() < VER_UE4_REMOVE_DYNAMIC_VOLUME_CLASSES)
 	{
-		static FName DynamicTriggerVolume_NAME(TEXT("DynamicTriggerVolume"));
+		static FName DynamicTriggerVolume_NAME("DynamicTriggerVolume");
 
 		if(OldClassName == DynamicTriggerVolume_NAME)
 		{

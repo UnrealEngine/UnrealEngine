@@ -163,9 +163,9 @@ float Easing::Circ(float InProgress, EPropertyAnimatorEasingType InType)
 
 float Easing::Back(float InProgress, EPropertyAnimatorEasingType InType)
 {
-	constexpr float C1 = 1.70158;
-	constexpr float C2 = C1 * 1.525;
-	constexpr float C3 = C1 + 1;
+	constexpr float C1 = 1.70158f;
+	constexpr float C2 = C1 * 1.525f;
+	constexpr float C3 = C1 + 1.0f;
 
 	switch (InType)
 	{
@@ -185,8 +185,8 @@ float Easing::Back(float InProgress, EPropertyAnimatorEasingType InType)
 
 float Easing::Elastic(float InProgress, EPropertyAnimatorEasingType InType)
 {
-	constexpr float C4 = (2 * PI) / 3;
-	constexpr float C5 = (2 * PI) / 4.5;
+	constexpr float C4 = (2 * PI) / 3.0f;
+	constexpr float C5 = (2 * PI) / 4.5f;
 
 	if (InProgress == 0)
 	{
@@ -235,18 +235,18 @@ float Easing::Bounce(float InProgress, EPropertyAnimatorEasingType InType)
 			}
 			else if (InProgress < 2 / D1)
 			{
-				InProgress -= 1.5 / D1;
-				return N1 * InProgress * InProgress + 0.75;
+				InProgress -= 1.5f / D1;
+				return N1 * InProgress * InProgress + 0.75f;
 			}
-			else if (InProgress < 2.5 / D1)
+			else if (InProgress < 2.5f / D1)
 			{
-				InProgress -= 2.25 / D1;
-				return N1 * InProgress * InProgress + 0.9375;
+				InProgress -= 2.25f / D1;
+				return N1 * InProgress * InProgress + 0.9375f;
 			}
 			else
 			{
-				InProgress -= 2.625 / D1;
-				return N1 * InProgress * InProgress + 0.984375;
+				InProgress -= 2.625f / D1;
+				return N1 * InProgress * InProgress + 0.984375f;
 			}
 
 		case EPropertyAnimatorEasingType::InOut:
@@ -297,13 +297,13 @@ double Wave::InvertedSquare(double InTime, double InAmplitude, double InFrequenc
 
 double Wave::Sawtooth(double InTime, double InAmplitude, double InFrequency, double InOffset)
 {
-	return InAmplitude * (2 * FMath::Fmod(InTime + InOffset, 1.0f / InFrequency) * InFrequency - 1);
+	return InAmplitude * (2 * FMath::Wrap(InTime + InOffset, 0.0, 1.0f / InFrequency) * InFrequency - 1);
 }
 
 double Wave::Triangle(double InTime, double InAmplitude, double InFrequency, double InOffset)
 {
 	const double Period = 1.0 / InFrequency;
-	const double NormalizedTime = FMath::Fmod(InTime + InOffset, Period) / Period;
+	const double NormalizedTime = FMath::Wrap(InTime + InOffset, 0.0, Period) / Period;
 
 	return (NormalizedTime >= 0.5)
 		? 2 * FMath::GetMappedRangeValueClamped(FVector2D(0.5, 1), FVector2D(1, 0), NormalizedTime) - 1
@@ -313,7 +313,7 @@ double Wave::Triangle(double InTime, double InAmplitude, double InFrequency, dou
 double Wave::Bounce(double InTime, double InAmplitude, double InFrequency, double InOffset)
 {
 	const double Period = 1.0 / InFrequency;
-	const double NormalizedTime = FMath::Fmod(InTime + InOffset, Period) / Period;
+	const double NormalizedTime = FMath::Wrap(InTime + InOffset, 0.0, Period) / Period;
 
 	return (NormalizedTime < 0.5)
 		? (4.0 * InAmplitude * NormalizedTime - InAmplitude)
@@ -325,7 +325,7 @@ double Wave::Pulse(double InTime, double InAmplitude, double InFrequency, double
 	const double Period = 1.0 / InFrequency;
 	constexpr double DutyCycle = 0.2; // 20% duty cycle
 	const double Time = DutyCycle * Period;
-	const double NormalizedTime = FMath::Fmod(InTime + InOffset, Period);
+	const double NormalizedTime = FMath::Wrap(InTime + InOffset, 0.0, Period);
 
 	return (NormalizedTime < Time) ? InAmplitude : -InAmplitude;
 }

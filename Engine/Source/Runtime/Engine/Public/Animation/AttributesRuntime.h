@@ -88,6 +88,9 @@ namespace UE
 
 			/** Add any new or accumulate with existing custom attributes */
 			static ENGINE_API void AccumulateAttributes(const FStackAttributeContainer& SourceAttributes, FStackAttributeContainer& OutAttributes, float Weight, EAdditiveAnimationType AdditiveType);
+			
+			/** Add any new or accumulate with existing custom attributes with optional per attribute weight overrides */
+			static ENGINE_API void AccumulateAttributesWithOverrideWeights(const FStackAttributeContainer& SourceAttributes, FStackAttributeContainer& OutAttributes, const TMap<FAttributeId, float>& AttributeWeightOverrides, float Weight, EAdditiveAnimationType AdditiveType);
 
 			/** Add (negated) any new or subtract from existing custom attributes */
 			static ENGINE_API void ConvertToAdditive(const FStackAttributeContainer& BaseAttributes, FStackAttributeContainer& OutAdditiveAttributes);

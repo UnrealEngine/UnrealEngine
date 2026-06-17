@@ -150,7 +150,7 @@ void FODSCClientData::CleanupWorldPartitionAssets()
 
 	if (!OutErrorMessage.IsEmpty())
 	{
-		UE_LOG(LogShaders, Error, TEXT("UPackageTools::UnloadPackages: %s"), *OutErrorMessage.ToString());
+		UE_LOGF(LogShaders, Error, "UPackageTools::UnloadPackages: %ls", *OutErrorMessage.ToString());
 	}
 }
 
@@ -429,7 +429,7 @@ void FODSCClientData::ScanWorldPartitionAssets(const FString& InAssetPath)
 		WorldPartitionAssets.Add(AssetData.GetSoftObjectPath().ToString(), DynamicMaterialData);
 
         // Uncomment to see all the WP actors collected
-//		UE_LOG(LogShaders, Display, TEXT("ScanAssets: %s->%s"), *AssetData.GetSoftObjectPath().ToString(), *DynamicMaterialData.PackageName);
+//		UE_LOGF(LogShaders, Display, "ScanAssets: %ls->%ls", *AssetData.GetSoftObjectPath().ToString(), *DynamicMaterialData.PackageName);
 
 	}
 }
@@ -469,7 +469,7 @@ static void AddUClassPackagesToExclusionList(TSet<FName>& ExcludedPackageNames, 
 			continue;
 		}
 
-		UE_LOG(LogShaders, Display, TEXT("FODSCClientData excluding package '%s' because '%s' is a uasset inheriting from %s"), 
+		UE_LOGF(LogShaders, Display, "FODSCClientData excluding package '%ls' because '%ls' is a uasset inheriting from %ls", 
 			   *DerivedClassName.GetPackageName().ToString(), *DerivedClassName.ToString(), *ClassName);
 
 		ExcludedPackageNames.Add(FName(DerivedClassName.GetPackageName().ToString()));

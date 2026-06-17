@@ -68,13 +68,13 @@ bool FViosoPolicyConfiguration::Initialize(const TMap<FString, FString>& InParam
 
 	if (DisplayClusterHelpers::map::template ExtractValueFromString(InParameters, DisplayClusterProjectionStrings::cfg::VIOSO::Origin, OriginCompId))
 	{
-		UE_LOG(LogDisplayClusterProjectionVIOSO, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%s'"), *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::Origin, *OriginCompId);
+		UE_LOGF(LogDisplayClusterProjectionVIOSO, Verbose, "Viewport <%ls>: Projection parameter '%ls' - '%ls'", *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::Origin, *OriginCompId);
 	}
 	else
 	{
 		if (!FDisplayClusterProjectionPolicyBase::IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Viewport <%s>: Projection parameter '%s' not found"), *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::Origin);
+			UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Viewport <%ls>: Projection parameter '%ls' not found", *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::Origin);
 		}
 
 		return false;
@@ -82,13 +82,13 @@ bool FViosoPolicyConfiguration::Initialize(const TMap<FString, FString>& InParam
 
 	if (DisplayClusterHelpers::map::template ExtractValueFromString(InParameters, DisplayClusterProjectionStrings::cfg::VIOSO::EnablePreview, bIsPreviewMeshEnabled))
 	{
-		UE_LOG(LogDisplayClusterProjectionVIOSO, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%s'"), *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::EnablePreview, *DisplayClusterHelpers::str::BoolToStr(bIsPreviewMeshEnabled));
+		UE_LOGF(LogDisplayClusterProjectionVIOSO, Verbose, "Viewport <%ls>: Projection parameter '%ls' - '%ls'", *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::EnablePreview, *DisplayClusterHelpers::str::BoolToStr(bIsPreviewMeshEnabled));
 	}
 
 	FString CfgINIFile;
 	if (DisplayClusterHelpers::map::template ExtractValueFromString(InParameters, DisplayClusterProjectionStrings::cfg::VIOSO::INIFile, CfgINIFile) && !CfgINIFile.IsEmpty())
 	{
-		UE_LOG(LogDisplayClusterProjectionVIOSO, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%s'"), *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::INIFile, *CfgINIFile);
+		UE_LOGF(LogDisplayClusterProjectionVIOSO, Verbose, "Viewport <%ls>: Projection parameter '%ls' - '%ls'", *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::INIFile, *CfgINIFile);
 
 		// Get full path to calibration file:
 		INIFile = DisplayClusterHelpers::filesystem::GetFullPathForConfigResource(CfgINIFile);
@@ -97,7 +97,7 @@ bool FViosoPolicyConfiguration::Initialize(const TMap<FString, FString>& InParam
 		{
 			if (!FDisplayClusterProjectionPolicyBase::IsEditorOperationMode(InViewport))
 			{
-				UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Vioso INI file empty string"));
+				UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Vioso INI file empty string");
 			}
 
 			return false;
@@ -106,19 +106,19 @@ bool FViosoPolicyConfiguration::Initialize(const TMap<FString, FString>& InParam
 		// Test fullpath filename exist
 		if (!FPaths::FileExists(INIFile))
 		{
-			UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Vioso INI file '%s' not found"), *INIFile);
+			UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Vioso INI file '%ls' not found", *INIFile);
 			return false;
 		}
 
 		if (DisplayClusterHelpers::map::template ExtractValueFromString(InParameters, DisplayClusterProjectionStrings::cfg::VIOSO::ChannelName, ChannelName))
 		{
-			UE_LOG(LogDisplayClusterProjectionVIOSO, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%s'"), *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::ChannelName, *ChannelName);
+			UE_LOGF(LogDisplayClusterProjectionVIOSO, Verbose, "Viewport <%ls>: Projection parameter '%ls' - '%ls'", *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::ChannelName, *ChannelName);
 		}
 		else
 		{
 			if (!FDisplayClusterProjectionPolicyBase::IsEditorOperationMode(InViewport))
 			{
-				UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Viewport <%s>: Projection parameter '%s' not found"), *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::ChannelName);
+				UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Viewport <%ls>: Projection parameter '%ls' not found", *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::ChannelName);
 			}
 
 			return false;
@@ -132,7 +132,7 @@ bool FViosoPolicyConfiguration::Initialize(const TMap<FString, FString>& InParam
 	FString CfgCalibrationFile;
 	if (DisplayClusterHelpers::map::template ExtractValueFromString(InParameters, DisplayClusterProjectionStrings::cfg::VIOSO::File, CfgCalibrationFile) && !CfgCalibrationFile.IsEmpty())
 	{
-		UE_LOG(LogDisplayClusterProjectionVIOSO, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%s'"), *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::File, *CfgCalibrationFile);
+		UE_LOGF(LogDisplayClusterProjectionVIOSO, Verbose, "Viewport <%ls>: Projection parameter '%ls' - '%ls'", *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::File, *CfgCalibrationFile);
 
 		// Get full path to calibration file:
 		CalibrationFile = DisplayClusterHelpers::filesystem::GetFullPathForConfigResource(CfgCalibrationFile);
@@ -141,7 +141,7 @@ bool FViosoPolicyConfiguration::Initialize(const TMap<FString, FString>& InParam
 		{
 			if (!FDisplayClusterProjectionPolicyBase::IsEditorOperationMode(InViewport))
 			{
-				UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Calibration file empty string"));
+				UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Calibration file empty string");
 			}
 
 			return false;
@@ -150,13 +150,13 @@ bool FViosoPolicyConfiguration::Initialize(const TMap<FString, FString>& InParam
 		// Test fullpath filename exist
 		if (!FPaths::FileExists(CalibrationFile))
 		{
-			UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Calibration file '%s' not found"), *CalibrationFile);
+			UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Calibration file '%ls' not found", *CalibrationFile);
 			return false;
 		}
 
 		if (DisplayClusterHelpers::map::template ExtractValueFromString(InParameters, DisplayClusterProjectionStrings::cfg::VIOSO::CalibIndex, CalibrationIndex))
 		{
-			UE_LOG(LogDisplayClusterProjectionVIOSO, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%d'"), *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::CalibIndex, CalibrationIndex);
+			UE_LOGF(LogDisplayClusterProjectionVIOSO, Verbose, "Viewport <%ls>: Projection parameter '%ls' - '%d'", *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::CalibIndex, CalibrationIndex);
 		}
 		else
 			if (CalibrationIndex < 0)
@@ -165,7 +165,7 @@ bool FViosoPolicyConfiguration::Initialize(const TMap<FString, FString>& InParam
 				int32 AdapterIndex = 0;
 				if (DisplayClusterHelpers::map::template ExtractValueFromString(InParameters, DisplayClusterProjectionStrings::cfg::VIOSO::CalibAdapter, AdapterIndex))
 				{
-					UE_LOG(LogDisplayClusterProjectionVIOSO, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%d'"), *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::CalibAdapter, AdapterIndex);
+					UE_LOGF(LogDisplayClusterProjectionVIOSO, Verbose, "Viewport <%ls>: Projection parameter '%ls' - '%d'", *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::CalibAdapter, AdapterIndex);
 					CalibrationIndex = -1 * AdapterIndex;
 				}
 				else
@@ -173,34 +173,34 @@ bool FViosoPolicyConfiguration::Initialize(const TMap<FString, FString>& InParam
 					CalibrationIndex = 0;
 					if (!FDisplayClusterProjectionPolicyBase::IsEditorOperationMode(InViewport))
 					{
-						UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Viewport <%s>: Projection parameter '%s' or '%s'  not found, Use default value - '%d'"), *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::CalibIndex, DisplayClusterProjectionStrings::cfg::VIOSO::CalibAdapter, CalibrationIndex);
+						UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Viewport <%ls>: Projection parameter '%ls' or '%ls'  not found, Use default value - '%d'", *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::CalibIndex, DisplayClusterProjectionStrings::cfg::VIOSO::CalibAdapter, CalibrationIndex);
 					}
 				}
 			}
 
 		if (DisplayClusterHelpers::map::template ExtractValueFromString(InParameters, DisplayClusterProjectionStrings::cfg::VIOSO::UnitsInMeter, UnitsInMeter))
 		{
-			UE_LOG(LogDisplayClusterProjectionVIOSO, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%f'"), *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::UnitsInMeter, UnitsInMeter);
+			UE_LOGF(LogDisplayClusterProjectionVIOSO, Verbose, "Viewport <%ls>: Projection parameter '%ls' - '%f'", *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::UnitsInMeter, UnitsInMeter);
 		}
 		else
 		{
 			UnitsInMeter = 1000.f;
 			if (!FDisplayClusterProjectionPolicyBase::IsEditorOperationMode(InViewport))
 			{
-				UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Viewport <%s>: Projection parameter '%s' not found, Use default value - '%f'"), *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::UnitsInMeter, UnitsInMeter);
+				UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Viewport <%ls>: Projection parameter '%ls' not found, Use default value - '%f'", *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::UnitsInMeter, UnitsInMeter);
 			}
 		}
 
 
 		if (DisplayClusterHelpers::map::template ExtractValueFromString(InParameters, DisplayClusterProjectionStrings::cfg::VIOSO::Gamma, Gamma))
 		{
-			UE_LOG(LogDisplayClusterProjectionVIOSO, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%f'"), *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::Gamma, Gamma);
+			UE_LOGF(LogDisplayClusterProjectionVIOSO, Verbose, "Viewport <%ls>: Projection parameter '%ls' - '%f'", *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::Gamma, Gamma);
 		}
 		else
 		{
 			if (!FDisplayClusterProjectionPolicyBase::IsEditorOperationMode(InViewport))
 			{
-				UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Viewport <%s>: Projection parameter '%s' not found. Assigned default value - '%f'"), *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::Gamma, Gamma);
+				UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Viewport <%ls>: Projection parameter '%ls' not found. Assigned default value - '%f'", *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::Gamma, Gamma);
 			}
 		}
 
@@ -209,7 +209,7 @@ bool FViosoPolicyConfiguration::Initialize(const TMap<FString, FString>& InParam
 
 	if (!FDisplayClusterProjectionPolicyBase::IsEditorOperationMode(InViewport))
 	{
-		UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Viewport <%s>: Projection parameter '%s' not found"), *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::File);
+		UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Viewport <%ls>: Projection parameter '%ls' not found", *InViewportId, DisplayClusterProjectionStrings::cfg::VIOSO::File);
 	}
 
 	return false;

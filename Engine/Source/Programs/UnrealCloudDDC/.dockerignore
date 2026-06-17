@@ -5,5 +5,7 @@
 
 **/bin
 **/obj
+**/uatbin
+**/uatobj
 **/out
 **/node_modules

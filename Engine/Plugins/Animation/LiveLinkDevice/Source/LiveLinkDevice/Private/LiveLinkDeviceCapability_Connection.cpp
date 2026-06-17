@@ -3,6 +3,7 @@
 #include "LiveLinkDeviceCapability_Connection.h"
 #include "Engine/Engine.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "LiveLinkDefaultColumns.h"
 #include "LiveLinkDevice.h"
 #include "LiveLinkDeviceSubsystem.h"
 #include "Styling/StyleColors.h"
@@ -46,6 +47,12 @@ protected:
 	TAttribute<ELiveLinkDeviceConnectionStatus> ConnectionStatus;
 };
 
+
+ULiveLinkDeviceCapability_Connection::ULiveLinkDeviceCapability_Connection()
+	: Column_HardwareId(RegisterTableColumn("HardwareId"))
+{
+	RegisterGlobalTableColumnHandler(UE::LiveLink::DefaultColumn::Machine);
+}
 
 SHeaderRow::FColumn::FArguments& ULiveLinkDeviceCapability_Connection::GenerateHeaderForColumn(
 	const FName InColumnId,
@@ -114,7 +121,6 @@ TSharedPtr<SWidget> ULiveLinkDeviceCapability_Connection::GenerateWidgetForColum
 			}
 		);
 }
-
 
 TSharedRef<SWidget> ULiveLinkDeviceCapability_Connection::Header_GetMenuContent()
 {

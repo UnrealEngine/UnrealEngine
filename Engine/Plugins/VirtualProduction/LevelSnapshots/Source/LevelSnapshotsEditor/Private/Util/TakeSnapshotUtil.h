@@ -9,6 +9,14 @@ class ULevelSnapshot;
 namespace SnapshotEditor
 {
 	/**
+	 * Get the world to use for taking a level snapshot.
+	 * @param bIgnorePIE  if true and we are in a PIE world, we ignore the PIE world and use the editor world context.
+	 *
+	 * @return The current UWorld.
+	 */
+	UWorld* GetWorld(bool bIgnorePIE);
+
+	/**
 	 * Shows the window for taking snapshots, if enabled by the user settings. Otherwise just takes a snapshot.
 	 */
 	void TakeSnapshotWithOptionalForm();

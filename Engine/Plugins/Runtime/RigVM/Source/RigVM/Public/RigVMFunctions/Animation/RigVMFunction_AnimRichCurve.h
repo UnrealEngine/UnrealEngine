@@ -24,6 +24,7 @@ struct FRigVMFunction_AnimRichCurve : public FRigVMFunction_AnimBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The pass through animation rich curve
 	UPROPERTY(meta=(Input, Output, Constant))
 	FRuntimeFloatCurve Curve;
 };

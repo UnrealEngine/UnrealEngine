@@ -192,7 +192,7 @@ void FARKitMeshData::UpdateMeshData()
 			}
 			else
 			{
-				UE_LOG(LogAppleARKit, Error, TEXT("Mesh anchor contains incorrectly formatted vertex data!"));
+				UE_LOGF(LogAppleARKit, Error, "Mesh anchor contains incorrectly formatted vertex data!");
 				break;
 			}
 		}
@@ -212,7 +212,7 @@ void FARKitMeshData::UpdateMeshData()
 			}
 			else
 			{
-				UE_LOG(LogAppleARKit, Error, TEXT("Mesh anchor contains incorrectly formatted index data!"));
+				UE_LOGF(LogAppleARKit, Error, "Mesh anchor contains incorrectly formatted index data!");
 				break;
 			}
 		}
@@ -248,7 +248,7 @@ void FARKitMeshData::UpdateMeshData()
 			}
 			else
 			{
-				UE_LOG(LogAppleARKit, Error, TEXT("Mesh anchor contains incorrectly formatted normal data!"));
+				UE_LOGF(LogAppleARKit, Error, "Mesh anchor contains incorrectly formatted normal data!");
 				break;
 			}
 		}
@@ -283,7 +283,7 @@ void FARKitMeshData::UpdateMeshData()
 				}
 				else
 				{
-					UE_LOG(LogAppleARKit, Error, TEXT("Mesh anchor contains incorrectly formatted classification data!"));
+					UE_LOGF(LogAppleARKit, Error, "Mesh anchor contains incorrectly formatted classification data!");
 					break;
 				}
 			}

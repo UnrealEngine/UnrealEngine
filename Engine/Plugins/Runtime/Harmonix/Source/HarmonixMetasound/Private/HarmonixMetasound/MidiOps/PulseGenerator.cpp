@@ -14,7 +14,7 @@ namespace Harmonix::Midi::Ops
 		Interval = NewInterval;
 
 		// Multiplier should be >= 1
-		Interval.IntervalMultiplier = FMath::Max(Interval.IntervalMultiplier, static_cast<uint16>(1));
+		Interval.IntervalMultiplier = FMath::Max(Interval.IntervalMultiplier, 1);
 	}
 
 	void FPulseGenerator::SetDutyCycle(float InDutyCycle)

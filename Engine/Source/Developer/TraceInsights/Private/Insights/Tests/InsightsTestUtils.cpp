@@ -24,7 +24,6 @@
 #include "Insights/InsightsManager.h"
 #include "Insights/IUnrealInsightsModule.h"
 
-
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FInsightsTestUtils::FInsightsTestUtils(FAutomationTestBase* InTest) :
@@ -146,7 +145,7 @@ bool FInsightsTestUtils::FileContainsString(const FString& PathToFile, const FSt
 bool FInsightsTestUtils::IsUnrealTraceServerReady(const TCHAR* Host, int32 Port) const
 {
 	using namespace UE::Trace;
-	TSharedPtr<FStoreClient> StoreClient(FStoreClient::Connect(Host, Port));
+	TUniquePtr<FStoreClient> StoreClient = FStoreClient::Create(Host, Port);
 	if (!StoreClient.IsValid())
 	{
 		Test->AddInfo(TEXT("Cannot connect to UTS"));
@@ -326,12 +325,14 @@ void FInsightsTestUtils::ResetSession() const
 
 TSharedPtr<UE::Trace::FStoreClient> FInsightsTestUtils::CreateStoreClient(const TCHAR* Host, int32 Port) const
 {
-	TSharedPtr<UE::Trace::FStoreClient> StoreClient(UE::Trace::FStoreClient::Connect(Host, Port));
-	if (!StoreClient.IsValid())
+	TUniquePtr<UE::Trace::FStoreClient> StoreClient = UE::Trace::FStoreClient::Create(Host, Port);
+	TSharedPtr<UE::Trace::FStoreClient> SharedStoreClient = TSharedPtr<UE::Trace::FStoreClient>(StoreClient.Release());
+	if (!SharedStoreClient.IsValid())
 	{
 		Test->AddInfo(TEXT("The StoreClient shouldn't be null"));
 	}
-	return StoreClient;
+	
+	return SharedStoreClient;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -399,10 +400,12 @@ bool FInsightsTestUtils::GetMetadata(const FString& TraceFilePath, TMap<FString,
 		OutMetadata.Add("ProjectName", SessionInfo.ProjectName);
 		OutMetadata.Add("Branch", SessionInfo.Branch);
 		OutMetadata.Add("BuildVersion", SessionInfo.BuildVersion);
+		OutMetadata.Add("EngineVersion", SessionInfo.EngineVersion);
 		OutMetadata.Add("Changelist", FString::FromInt(SessionInfo.Changelist));
 		OutMetadata.Add("BuildConfigurationType", LexToString(SessionInfo.ConfigurationType));
 		OutMetadata.Add("BuildTargetType", LexToString(SessionInfo.TargetType));
 		OutMetadata.Add("CommandLine", SessionInfo.CommandLine);
+		OutMetadata.Add("VFSPaths", SessionInfo.VFSPaths);
 
 		return true;
 	}

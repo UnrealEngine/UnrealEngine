@@ -14,6 +14,7 @@
 #include "MovieSceneSequenceID.h"
 #include "ITimeSlider.h"
 #include "ISequencerModule.h"
+#include "ISequencerWidget.h"
 #include "ToolMenu.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Widgets/Input/NumericTypeInterface.h"
@@ -29,6 +30,7 @@ class FFolderDragDropOp;
 class FAssetDragDropOp;
 class FClassDragDropOp;
 class FMovieSceneClipboard;
+class FSequencerSelectionDrawer;
 class FSequencerTimeSliderController;
 class FSequencerTrackFilter;
 class FSequencerViewOptionsMenu;
@@ -41,11 +43,11 @@ class SCurveEditorPanel;
 class SBox;
 class SDockTab;
 class SFilterSearchBox;
-class SGridPanel;
 class SSidebar;
 class SSidebarContainer;
 class SWindow;
 class USequencerSettings;
+class SPopoutTabInlineContent;
 class SSequencerGroupManager;
 class SSequencerSearchBox;
 class SSequencerTreeFilterStatusBar;
@@ -60,12 +62,18 @@ namespace UE
 {
 namespace Sequencer
 {
+class SFilterBarSwitcher;
+class SOutlinerView;
+class SSequencerSearchAndFilterRow;
+class STrackAreaView;
+class FVirtualTrackArea;
+class IOutlinerColumn;
+struct FSequencerSelectionCurveFilter;
 
-	class SOutlinerView;
-	class STrackAreaView;
-	class FVirtualTrackArea;
-	class IOutlinerColumn;
-	struct FSequencerSelectionCurveFilter;
+namespace SimpleView
+{
+	class FSimpleViewTimeline;
+}
 
 } // namespace Sequencer
 } // namespace UE
@@ -120,6 +128,8 @@ struct FSequencerOutlinerColumnVisibility
 
 	FSequencerOutlinerColumnVisibility(TSharedPtr<UE::Sequencer::IOutlinerColumn> InColumn);
 	FSequencerOutlinerColumnVisibility(TSharedPtr<UE::Sequencer::IOutlinerColumn> InColumn, bool bInIsColumnVisible);
+
+	bool operator==(const FSequencerOutlinerColumnVisibility& InOther) const;
 };
 
 
@@ -130,8 +140,12 @@ class SSequencer
 	: public SCompoundWidget
 	, public FGCObject
 	, public FNotifyHook
+	, public UE::Sequencer::ISequencerWidget
 {
 public:
+
+	static constexpr float DefaultOutlinerWidth = 250.f;
+	static constexpr float MinOutlinerWidth = 150.f;
 
 	DECLARE_DELEGATE_OneParam( FOnToggleBoolOption, bool )
 	SLATE_BEGIN_ARGS( SSequencer )
@@ -223,9 +237,6 @@ public:
 		/** Called when the user adds a marked frame */
 		SLATE_EVENT(FOnAddMarkedFrame, OnAddMarkedFrame)
 
-		/** Called when the user deletes a marked frame */
-		SLATE_EVENT(FOnDeleteMarkedFrame, OnDeleteMarkedFrame)
-
 		/** Called when all marked frames should be deleted */
 		SLATE_EVENT( FSimpleDelegate, OnDeleteAllMarkedFrames)
 
@@ -288,7 +299,7 @@ public:
 
 	void Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSequencer);
 
-	void BindCommands(TSharedRef<FUICommandList> SequencerCommandBindings, TSharedRef<FUICommandList> CurveEditorSharedBindings);
+	void BindCommands(TSharedRef<FUICommandList> SequencerCommandBindings);
 	
 	~SSequencer();
 	
@@ -345,12 +356,6 @@ public:
 	/** Sets the play time for the sequence. Will extend the working range if out of bounds. */
 	void SetPlayTime(double Frame);
 
-	/** Gets the text to search by */
-	FText GetSearchText() const;
-
-	/** Sets the text to search by */
-	void SetSearchText(const FText& InSearchText);
-
 public:
 
 	// FNotifyHook overrides
@@ -368,6 +373,7 @@ protected:
 	virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
 	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 	virtual void OnFocusChanging( const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent ) override;
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
@@ -375,14 +381,19 @@ private:
 
 	static constexpr float CommonPadding = 3.f;
 
+	TSharedRef<SWidget> ConstructToolBar();
 	TSharedRef<SWidget> ConstructSidebarContent();
 	TSharedRef<SWidget> ConstructFilterBarContent();
-	TSharedRef<SWidget> ConstructSearchAndFilterRow();
-	TSharedRef<SWidget> ConstructGridOverlayContent();
-	TSharedRef<SGridPanel> ConstructTrackAreaGridPanel(const FArguments& InArgs, const FTimeSliderArgs& InTimeSliderArgs);
+	TSharedRef<SSplitter> ConstructOutlinerAndTrackArea(const FArguments& InArgs, const FTimeSliderArgs& InTimeSliderArgs);
+	TSharedRef<SWidget> ConstructMainTreeView(const TSharedRef<FSequencer>& InSequencer);
+	TSharedRef<SWidget> ConstructTransportPanel(const TSharedRef<ISequencer>& InSequencer);
+	TSharedRef<SWidget> ConstructTransportControls(const TSharedRef<ISequencer>& InSequencer);
 
-	/** Can be called anytime after Construct() to rebuild most of the main content (except for the toolbar). */
-	void RebuildForSidebar();
+	/** Can be called anytime after Construct() to rebuild most of the main content (except for the toolbar).
+	 * If the sidebar visibility, sidebar layout orientation, or host capabilities for simple view change, this function must be called. */
+	void RebuildMainContent();
+
+	/** Can be called anytime after Construct() to rebuild most of the main content */
 	void RebuildFilterBarContent();
 	void RebuildSearchAndFilterRow();
 
@@ -444,6 +455,9 @@ private:
 	/** Makes the column visibility menu for the toolbar. */
 	void FillColumnVisibilityMenu(FMenuBuilder& InMenuBuilder);
 
+	/** Makes the playhead scrubbing limit menu for the toolbar. */
+	void FillPlayheadScrubbingLimitMenu(FMenuBuilder& InMenuBuilder);
+
 	/** Return the current sequencer settings */ 
 	USequencerSettings* GetSequencerSettings() const;
 
@@ -461,6 +475,9 @@ public:
 
 	/** Gets the top time sliders widget. */
 	TSharedPtr<ITimeSlider> GetTopTimeSliderWidget() const;
+
+	bool IsReadOnly() const;
+	void SetReadOnly(const bool bInReadOnly);
 
 private:
 
@@ -491,24 +508,6 @@ private:
 	* @param InInterval	The new value snap interval
 	*/
 	void OnValueSnapIntervalChanged( float InInterval );
-
-	/**
-	 * Called when the outliner search terms change                                                              
-	 */
-	void OnOutlinerSearchChanged(const FText& InFilter);
-
-	void OnOutlinerSearchCommitted(const FText& InFilter, ETextCommit::Type InCommitInfo);
-	
-	void OnOutlinerSearchSaved(const FText& InFilterText);
-
-	/**
-	 * @return The fill percentage of the animation outliner
-	 */
-	float GetColumnFillCoefficient(int32 ColumnIndex) const
-	{
-		ensure(ColumnIndex == 0 || ColumnIndex == 1);
-		return ColumnFillCoefficients[ColumnIndex];
-	}
 
 	void AddFromContentBrowser();
 	bool CanAddFromContentBrowser() const;
@@ -556,12 +555,17 @@ private:
 	FText GetBreadcrumbTextForSection(TWeakObjectPtr<UMovieSceneSubSection> SubSection) const;
 	FText GetBreadcrumbTextForSequence(TWeakObjectPtr<UMovieSceneSequence> Sequence, bool bIsActive) const;
 
+	/** @return Visibility of the breadcrumb navigation widgets */
+	EVisibility GetBreadcrumbNavigateVisibility() const;
+
 	/** Gets whether or not the breadcrumb trail should be visible. */
 	EVisibility GetBreadcrumbTrailVisibility() const;
 
+public:
 	/** Return whether there are breadcrumbs to navigate. */
 	bool CanNavigateBreadcrumbs() const;
 
+private:
 	/** Gets whether or not the bottom time slider should be visible. */
 	EVisibility GetBottomTimeSliderVisibility() const;
 
@@ -580,29 +584,16 @@ private:
 	/** What is the preferred display format for time values. */
 	EFrameNumberDisplayFormats GetTimeDisplayFormat() const;
 
-	/** Called when a column fill percentage is changed by a splitter slot. */
-	void OnColumnFillCoefficientChanged(float FillCoefficient, int32 ColumnIndex);
-
-	void OnSplitterFinishedResizing();
-
 	/** Gets paint options for painting the playback range on sequencer */
 	FPaintPlaybackRangeArgs GetSectionPlaybackRangeArgs() const;
 
 	EVisibility GetDebugVisualizerVisibility() const;
-	
-	void SetPlaybackSpeed(float InPlaybackSpeed);
-	float GetPlaybackSpeed() const;
 
 	/** Controls how fast Spinboxes change values. */
 	double GetSpinboxDelta() const;
 
-	bool GetIsSequenceReadOnly() const;
-	void OnSetSequenceReadOnly(ECheckBoxState CheckBoxState);
-
 	/** Returns whether or not the Curve Editor is enabled. Allows us to bind to the Slate Enabled attribute. */
-	bool GetIsCurveEditorEnabled() const { return !GetIsSequenceReadOnly(); }
-
-	void BakeTransform();
+	bool GetIsCurveEditorEnabled() const { return !IsReadOnly(); }
 
 public:
 	/** On Paste Command */
@@ -683,6 +674,15 @@ public:
 	/** Toggle the visibility of the sidebar. */
 	void ToggleSidebarVisible();
 
+	/** @return True if the selection details are popped out of the Sequencer tab to its own tab window. */
+	bool IsSelectionDetailsPoppedOut() const;
+
+	/** Set the popped out state of the selection details in the Sequencer tab. */
+	void SetSelectionDetailsPoppedOut(const bool bInPoppedOut);
+
+	/** Toggle the popped out state of the selection details in the Sequencer tab. */
+	void ToggleSelectionDetailsPoppedOut();
+
 	/** Toggles the sidebar "Selection" drawer open or closed. */
 	void ToggleSidebarSelectionDrawerOpen();
 
@@ -690,16 +690,26 @@ public:
 	void ToggleSidebarDrawerDock();
 
 	/** Enable/disable pending focus in sequencer */
-	SEQUENCER_API void EnablePendingFocusOnHovering(const bool InEnabled);
+	virtual void EnablePendingFocusOnHovering(const bool InEnabled) override;
 	
 	TSharedPtr<FSequencerFilterBar> GetFilterBar() const;
-	TSharedPtr<SSequencerFilterBar> GetFilterBarWidget() const;
+	
+	bool IsTransportControlsVisible() const;
+	void SetTransportControlsVisible(const bool bInVisible);
+	void ToggleTransportControlsVisible();
 
-	bool IsFilterBarVisible() const;
-	void ToggleFilterBarVisibility();
+	bool IsTransportControlsPoppedOut() const;
+	void SetTransportControlsPoppedOut(const bool bInPoppedOut);
+	void ToggleTransportControlsPoppedOut();
 
-	EFilterBarLayout GetFilterBarLayout() const;
-	void SetFilterBarLayout(const EFilterBarLayout InLayout);
+	TSharedPtr<FTabManager> GetTabManager() const;
+
+	TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> GetSimpleViewTimeline() const;
+	bool IsSimpleView() const;
+	void EnableSimpleView(const bool bInEnable);
+	void ToggleSimpleView();
+
+	void ToggleToolBarVisible();
 
 private:
 
@@ -714,17 +724,25 @@ private:
 
 	void OnSidebarStateChanged(const FSidebarState& InNewState);
 
-	void OnFilterBarStateChanged(const bool bInIsVisible, const EFilterBarLayout InNewLayout);
+	void RegisterSelectionDetailsTab();
+	void UnregisterSelectionDetailsTab();
 
-	void OnTrackFiltersChanged(const ESequencerFilterChange InChangeType, const TSharedRef<FSequencerTrackFilter>& InFilter);
+	TSharedRef<SDockTab> SpawnSelectionDetailsTab(const FSpawnTabArgs& InArgs);
+	void CloseSelectionDetailsTab();
+
+	FText GetSidebarSelectionDrawerToolTipText() const;
+
+	FOptionalSize GetOutlinerWidth() const;
+
+	EVisibility GetPopoutTransportControlsVisibility() const;
 
 	/** This is the main container widget for the Sequencer (minus the toolbar). This is the parent of
 	 * the GridPanel widget below and is used to rebuild content when the sidebar is added/removed. */
 	TSharedPtr<SBox> MainContentContainer;
 
-	/** Grid panel that holds most of the content and contains MainSequencerArea widget below.
+	/** Splitter that holds most of the content and contains MainSequencerArea widget below.
 	 * Built once at Sequencer initialize and used when rebuilding the main content container when the sidebar is added/removed. */
-	TSharedPtr<SGridPanel> GridPanel;
+	TSharedPtr<SSplitter> OutlinerAndTrackAreaContent;
 
 	/** Contains the outliner tree and track area. Used by GetPinnedAreaMaxHeight().
 	 * Built once at Sequencer initialize and used when rebuilding the main content container when the sidebar is added/removed. */
@@ -748,14 +766,8 @@ private:
 	/** Section area widget for pinned tracks*/
 	TSharedPtr<UE::Sequencer::STrackAreaView> PinnedTrackArea;
 
-	/** Curve editor filter that shows only the selected nodes */
-	TSharedPtr<UE::Sequencer::FSequencerSelectionCurveFilter> SequencerSelectionCurveEditorFilter;
-
 	/** The breadcrumb trail widget for this sequencer */
 	TSharedPtr<SBreadcrumbTrail<FSequencerBreadcrumb>> BreadcrumbTrail;
-
-	/** The search box for filtering tracks. */
-	TSharedPtr<SSequencerSearchBox> SearchBox;
 
 	/** The current playback time display. */
 	TSharedPtr<STemporarilyFocusedSpinBox<double>> PlayTimeDisplay;
@@ -789,19 +801,18 @@ private:
 	/** Container for the toolbar, so that we can re-create it as needed. */
 	TSharedPtr<SBox> ToolbarContainer;
 
-	/** The fill coefficients of each column in the grid. */
-	float ColumnFillCoefficients[2];
+	/** Exposing these slots so the equivalent track areas can match their height */
+	SVerticalBox::FSlot* OutlinerSearchAndFilterSlot = nullptr;
+	SVerticalBox::FSlot* OutlinerPinnedSlot = nullptr;
+
+	/** Width of the outliner tree. Mainly used while sizing so we don't need to SaveConfig() and query settings, which causes a performance hit */
+	mutable float TreeViewWidth = 0.f;
 
 	/** List of registered outliner columns with their visibility states */
 	TArray<FSequencerOutlinerColumnVisibility> OutlinerColumnVisibilities;
 
-	TSharedPtr<class SSequencerSplitterOverlay> TreeViewSplitter;
-
 	/** Whether the active timer is currently registered */
 	bool bIsActiveTimerRegistered;
-
-	/** Whether the user is selecting. Ignore selection changes from the level when the user is selecting. */
-	bool bUserIsSelecting;
 
 	/** Default initialized in the view params to a lambda that gives us the standard speeds */
 	ISequencer::FOnGetPlaybackSpeeds OnGetPlaybackSpeeds;
@@ -893,12 +904,16 @@ private:
 	TSharedPtr<SSidebarContainer> SidebarContainer;
 	TSharedPtr<SSidebar> DetailsSidebar;
 
-	TSharedPtr<SSequencerFilterBar> FilterBarWidget;
-	TSharedPtr<SComboButton> FilterComboButtonWidget;
+	TSharedPtr<FSequencerSelectionDrawer> SelectionDetailsDrawer;
 
-	/** The button that displays view options */
-	TSharedPtr<SComboButton> ViewOptionsComboButton;
-	TSharedPtr<FSequencerViewOptionsMenu> ViewOptionsMenu;
-
+	/** Contains the filters widgets plus the filter bar. */
 	TSharedPtr<SVerticalBox> SearchAndFilterRow;
+	/** The widgets displayed above the tree view. */
+	TSharedPtr<UE::Sequencer::SSequencerSearchAndFilterRow> FilterRow;
+
+	/** Widget that manages popped out state (tab window registration) of the transport controls */
+	TSharedPtr<SPopoutTabInlineContent> TransportControlsPopoutTab;
+
+	/** Toolable timeline used for the Sequencer simple view */
+	TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> SimpleViewTimeline;
 };

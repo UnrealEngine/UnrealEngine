@@ -9,6 +9,7 @@
 #include "PixelShaderUtils.h"
 #include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "SceneManagement.h"
@@ -57,6 +58,8 @@ class FCompositeCoreMergeShader : public FGlobalShader
 		SHADER_PARAMETER(uint32, MergeOp)
 		SHADER_PARAMETER(uint32, OutputEncoding)
 		SHADER_PARAMETER(uint32, bFlags)
+		SHADER_PARAMETER(uint32, bBlendInDisplaySpace)
+		SHADER_PARAMETER(uint32, bLuminanceOnly)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -84,7 +87,7 @@ namespace UE
 			FCompositeCoreMergeShader::FInputPassTextureParameters Parameters;
 
 			Parameters.Texture = Input.Texture.Texture;
-			Parameters.Sampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+			Parameters.Sampler = Input.Metadata.GetSamplerState();
 			Parameters.bInvertedAlpha = Input.Metadata.bInvertedAlpha;
 			Parameters.SourceEncoding = static_cast<uint32>(Input.Metadata.Encoding);
 			Parameters.Exposure = 1.0f;
@@ -116,11 +119,12 @@ namespace UE
 			return Parameters;
 		}
 
-		FMergePassProxy::FMergePassProxy(FPassInputDeclArray InPassDeclaredInputs, ECompositeCoreMergeOp InMergeOp, const TCHAR* InParentName, ELensDistortionHandling bInUseLensDistortion)
+		FMergePassProxy::FMergePassProxy(FPassInputDeclArray InPassDeclaredInputs, ECompositeCoreMergeOp InMergeOp, const TCHAR* InParentName, ELensDistortionHandling bInUseLensDistortion, bool bInUltimatteBlend)
 			: FCompositeCorePassProxy(MoveTemp(InPassDeclaredInputs))
 			, MergeOp(InMergeOp)
 			, ParentName(InParentName)
 			, bUseLensDistortion(bInUseLensDistortion)
+			, bUltimatteBlend(bInUltimatteBlend)
 		{
 		}
 
@@ -132,9 +136,8 @@ namespace UE
 				Inputs[0].Texture.ViewRect.Width(),
 				Inputs[0].Texture.ViewRect.Height()
 			);
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCoreMerge);
 
-			UE_LOG(LogCompositeCore, VeryVerbose, TEXT("CompositeCore.Merge: %s"), ParentName);
+			UE_LOGF(LogCompositeCore, VeryVerbose, "CompositeCore.Merge: %ls", ParentName);
 
 			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
 			const FSceneViewFamily* Family = InView.Family;
@@ -182,7 +185,11 @@ namespace UE
 			if (!Output.IsValid())
 			{
 				const FRDGTextureDesc Desc = Inputs[0].Texture.Texture->Desc;
-				Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Desc, TEXT("CompositeCoreMergeOutput"));
+
+				FString& DynamicDebugName = *GraphBuilder.AllocObject<FString>();
+				DynamicDebugName = FString::Printf(TEXT("%sOutput"), ParentName);
+
+				Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Desc, *DynamicDebugName);
 			}
 
 			FCompositeCoreMergeShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeCoreMergeShader::FParameters>();
@@ -208,6 +215,8 @@ namespace UE
 			PassParameters->MergeOp = static_cast<uint32>(MergeOp);
 			PassParameters->OutputEncoding = static_cast<uint32>(OutMetadata.Encoding);
 			PassParameters->bFlags = static_cast<uint32>(PassContext.bOutputSceneColor);
+			PassParameters->bBlendInDisplaySpace = static_cast<uint32>(bUltimatteBlend);
+			PassParameters->bLuminanceOnly = static_cast<uint32>(bLuminanceOnly);
 			PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 			FCompositeCoreMergeShader::FPermutationDomain PermutationVector;

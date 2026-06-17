@@ -17,7 +17,7 @@ AGeometryCollectionRenderLevelSetActor* AGeometryCollectionRenderLevelSetActor::
 	AGeometryCollectionRenderLevelSetActor* Actor = nullptr;
 	if (!World)
 	{
-		UE_LOG(LSR_LOG, Warning, TEXT("No valid World where to search for an existing GeometryCollectionRenderLevelSetActor singleton actor."));
+		UE_LOGF(LSR_LOG, Warning, "No valid World where to search for an existing GeometryCollectionRenderLevelSetActor singleton actor.");
 	}
 	else
 	{
@@ -34,7 +34,7 @@ AGeometryCollectionRenderLevelSetActor* AGeometryCollectionRenderLevelSetActor::
 		}
 		if (!Actor)
 		{
-			UE_LOG(LSR_LOG, Warning, TEXT("No GeometryCollectionRenderLevelSetActor singleton actor could be found or created."));
+			UE_LOGF(LSR_LOG, Warning, "No GeometryCollectionRenderLevelSetActor singleton actor could be found or created.");
 		}
 	}
 	return Actor;
@@ -131,7 +131,7 @@ bool AGeometryCollectionRenderLevelSetActor::SetLevelSetToRender(const Chaos::FL
 	// error case when the target volume texture isn't set
 	if (TargetVolumeTexture == NULL)
 	{
-		UE_LOG(LSR_LOG, Warning, TEXT("Target UVolumeTexture is null on %s"), *GetFullName());
+		UE_LOGF(LSR_LOG, Warning, "Target UVolumeTexture is null on %ls", *GetFullName());
 		return false;
 	}
 
@@ -153,7 +153,7 @@ bool AGeometryCollectionRenderLevelSetActor::SetLevelSetToRender(const Chaos::FL
 	// Error case when the voxel size is sufficiently small
 	if (VoxelSize < KINDA_SMALL_NUMBER)
 	{
-		UE_LOG(LSR_LOG, Warning, TEXT("Voxel size is too small on %s"), *GetFullName());
+		UE_LOGF(LSR_LOG, Warning, "Voxel size is too small on %ls", *GetFullName());
 		return false;
 	}
 
@@ -176,14 +176,14 @@ bool AGeometryCollectionRenderLevelSetActor::SetLevelSetToRender(const Chaos::FL
 
 	if (!success)
 	{
-		UE_LOG(LSR_LOG, Warning, TEXT("Couldn't create target volume texture from FLevelSet with %s"), *GetFullName());
+		UE_LOGF(LSR_LOG, Warning, "Couldn't create target volume texture from FLevelSet with %ls", *GetFullName());
 		return false;
 	}
 
 	// set all parameters on our dynamic material instance to sync state
 	SyncMaterialParameters();
 
-	UE_LOG(LSR_LOG, Log, TEXT("Volume Bounds: %s - %s -- Volume Dims: %d %d %d -- Voxel Size: %f -- World To Local: %s"), *MinBBoxCorner.ToString(), *MaxBBoxCorner.ToString(), Counts.X, Counts.Y, Counts.Z, VoxelSize, *WorldToLocal.ToString());
+	UE_LOGF(LSR_LOG, Log, "Volume Bounds: %ls - %ls -- Volume Dims: %d %d %d -- Voxel Size: %f -- World To Local: %ls", *MinBBoxCorner.ToString(), *MaxBBoxCorner.ToString(), Counts.X, Counts.Y, Counts.Z, VoxelSize, *WorldToLocal.ToString());
 
 	return true;
 }

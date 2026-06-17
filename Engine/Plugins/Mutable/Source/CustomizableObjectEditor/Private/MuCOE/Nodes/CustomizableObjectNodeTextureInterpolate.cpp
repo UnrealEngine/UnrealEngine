@@ -34,19 +34,14 @@ void UCustomizableObjectNodeTextureInterpolate::AllocateDefaultPins(UCustomizabl
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
-	FString PinName = TEXT("Texture");
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName));
-	OutputPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Output, Schema->PC_Texture, TEXT("Texture"), LOCTEXT("Texture", "Texture"));
 	
-	PinName = TEXT("Factor");
-	UEdGraphPin* FactorPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
-	FactorPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Input, Schema->PC_Float, TEXT("Factor"), LOCTEXT("Factor", "Factor"));
 
 	for ( int LayerIndex = 0; LayerIndex < NumTargets; ++LayerIndex )
 	{
-		PinName = FString::Printf(TEXT("Target %d"), LayerIndex);
-		UEdGraphPin* LayerPin = CustomCreatePin(EGPD_Input, Schema->PC_Texture, FName(*PinName));
-		LayerPin->bDefaultValueIsIgnored = true;
+		FString PinName = FString::Printf(TEXT("Target %d"), LayerIndex);
+		CustomCreatePin(EGPD_Input, Schema->PC_Texture, FName(*PinName), FText::FromString(PinName));
 	}
 }
 

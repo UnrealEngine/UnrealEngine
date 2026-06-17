@@ -32,20 +32,20 @@ static void Field_WriteAuxData(uint32 Index, int32 Size, CallbackType&& Callback
 	// along. However, if we're writing a second aux field where the first fetched
 	// a new buffer then it is a different buffer to the one the event's written
 	// into, thus it is us that needs to update Committed.
-	bool bCommit = (Buffer->Cursor == Buffer->Committed);
+	bool bCommit = (Buffer->ReadCursor() == Buffer->Committed);
 
 	// Do we have enough space to write at least [header][overflow-1] bytes of payload?
-	int32 Remaining = int32(ptrdiff_t((uint8*)Buffer - Buffer->Cursor));
+	int32 Remaining = int32(ptrdiff_t((uint8*)Buffer - Buffer->ReadCursor()));
 	auto NextBuffer = [&Buffer, &Remaining, &bCommit] ()
 	{
 		if (bCommit)
 		{
-			AtomicStoreRelease(&(uint8* volatile&)(Buffer->Committed), Buffer->Cursor);
+			AtomicStoreRelease(&(uint8* volatile&)(Buffer->Committed), Buffer->ReadCursor());
 		}
 		bCommit = true;
 
-		Buffer = Writer_NextBuffer();
-		Remaining = int32(ptrdiff_t((uint8*)Buffer - Buffer->Cursor));
+		Buffer = Writer_NextBuffer(Buffer);
+		Remaining = int32(ptrdiff_t((uint8*)Buffer - Buffer->ReadCursor()));
 	};
 
 	if (Remaining <= 0)
@@ -65,13 +65,13 @@ static void Field_WriteAuxData(uint32 Index, int32 Size, CallbackType&& Callback
 		// Write header
 		uint32 Pack = SegmentSize << FAuxHeader::SizeShift;
 		Pack |= Index << FAuxHeader::FieldShift;
-		memcpy(Buffer->Cursor, &Pack, sizeof(uint32)); /* FAuxHeader::Pack */
-		Buffer->Cursor[0] = uint8(EKnownEventUids::AuxData) << EKnownEventUids::_UidShift; /* FAuxHeader::Uid */
-		Buffer->Cursor += sizeof(FAuxHeader);
+		memcpy(Buffer->ReadCursor(), &Pack, sizeof(uint32)); /* FAuxHeader::Pack */
+		*Buffer->ReadCursor() = uint8(EKnownEventUids::AuxData) << EKnownEventUids::_UidShift; /* FAuxHeader::Uid */
+		Buffer->MoveCursor(sizeof(FAuxHeader));
 
 		// Write payload data
-		Callback(Buffer->Cursor, SegmentSize);
-		Buffer->Cursor += SegmentSize;
+		Callback(Buffer->ReadCursor(), SegmentSize);
+		Buffer->MoveCursor((uint16)SegmentSize);
 
 		// Bounds check
 		Size -= SegmentSize;
@@ -85,7 +85,7 @@ static void Field_WriteAuxData(uint32 Index, int32 Size, CallbackType&& Callback
 
 	if (bCommit)
 	{
-		AtomicStoreRelease(&(uint8* volatile&)(Buffer->Committed), Buffer->Cursor);
+		AtomicStoreRelease(&(uint8* volatile&)(Buffer->Committed), Buffer->ReadCursor());
 	}
 }
 

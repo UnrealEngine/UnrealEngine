@@ -70,6 +70,15 @@ enum class HairStrandsTriangleType
 	DeformedPose,
 };
 
+static void AddShaderPrintDebugFlag(EShaderPlatform InPlatform, FShaderCompilerEnvironment& OutEnvironment)
+{
+	const bool bNeedDebugFlags = FDataDrivenShaderPlatformInfo::GetIsLanguageNintendo(InPlatform);
+	if (bNeedDebugFlags)
+	{
+		OutEnvironment.CompilerFlags.Add(CFLAG_Debug);
+	}
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FHairProjectionHairDebugCS : public FGlobalShader
@@ -763,8 +772,7 @@ public:
 		// Skip optimization for avoiding long compilation time due to large UAV writes
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		ShaderPrint::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-
-		OutEnvironment.CompilerFlags.Add(CFLAG_Debug);
+		AddShaderPrintDebugFlag(Parameters.Platform, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("SHADER_PRINT_INSTANCE"), 1);
 	}
 };
@@ -823,7 +831,7 @@ static void AddHairDebugPrintInstancePass(
 	Infos.Reserve(InstanceCount);
 	for (uint32 InstanceIndex = 0; InstanceIndex < InstanceCount; ++InstanceIndex)
 	{
-		const FHairGroupInstance* Instance = static_cast<const FHairGroupInstance*>(Instances[InstanceIndex]);
+		const FHairGroupInstance* Instance = static_cast<const FHairGroupInstance*>(Instances[InstanceIndex].GetReference());
 
 		// Collect InstanceNames
 		InstanceNames.Add(*Instance->Debug.GroomAssetName, InstanceIndex);
@@ -1010,8 +1018,7 @@ public:
 		// Skip optimization for avoiding long compilation time due to large UAV writes
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		ShaderPrint::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-
-		OutEnvironment.CompilerFlags.Add(CFLAG_Debug);
+		AddShaderPrintDebugFlag(Parameters.Platform, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("SHADER_PRINT_MEMORY"), 1);
 	}
 };

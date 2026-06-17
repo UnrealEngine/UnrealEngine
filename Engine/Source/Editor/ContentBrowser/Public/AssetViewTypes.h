@@ -61,6 +61,9 @@ public:
 	/** Caches the Verse path to use when filtering items. */
 	UE_INTERNAL void CacheVersePathTextForTextFiltering();
 
+	/** Gets the asset class name to use when viewing. */
+	UE_INTERNAL FText GetAssetClassText() const;
+
 	/** Gets the asset path to use when viewing or sorting the path column. */
 	UE_INTERNAL const FText& GetAssetPathText() const;
 

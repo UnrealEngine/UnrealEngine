@@ -11,11 +11,7 @@
 
 #include "GeometryCollectionFracturingNodes.generated.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-namespace Dataflow = UE::Dataflow;
-#else
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
-#endif
 
 class FGeometryCollection;
 class UStaticMesh;
@@ -62,7 +58,6 @@ struct FUniformScatterPointsDataflowNode_v2 : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FUniformScatterPointsDataflowNode_v2, "UniformScatterPoints", "Generators|Point", "")
-	DATAFLOW_NODE_RENDER_TYPE("PointsRender", FName("TArray<FVector>"), "Points")
 
 public:
 	/** Minimum for the random range */
@@ -104,7 +99,6 @@ struct FClusterScatterPointsDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FClusterScatterPointsDataflowNode, "ClusterScatterPoints", "Generators|Point", "")
-	DATAFLOW_NODE_RENDER_TYPE("PointsRender", FName("TArray<FVector>"), "Points")
 
 private:
 
@@ -129,14 +123,14 @@ private:
 	 * Each point will be placed at least this far (plus the Cluster Radius Offset) from its cluster center.
 	 */
 	UPROPERTY(EditAnywhere, Category = Scatter, meta = (DisplayName = "Min Dist from Center (as Frac of Bounds)", ClampMin = "0.0", UIMax = "1.0", DataflowInput))
-	float ClusterRadiusFractionMin = .1;
+	float ClusterRadiusFractionMin = .1f;
 
 	/**
 	 * Maximum cluster radius (as fraction of the overall bounding box size). Cluster Radius Offset will be added to this.
 	 * Each point will be placed at most this far (plus the Cluster Radius Offset) from its cluster center.
 	 */
 	UPROPERTY(EditAnywhere, Category = Scatter, meta = (DisplayName = "Max Dist from Center (as Frac of Bounds)", ClampMin = "0.0", UIMax = "1.0", DataflowInput))
-	float ClusterRadiusFractionMax = .2;
+	float ClusterRadiusFractionMax = .2f;
 
 	/** Cluster radius offset (in cm). This offset will be added to the 'Min/Max Dist from Center' distance */
 	UPROPERTY(EditAnywhere, Category = Scatter, meta = (Units = "cm", DataflowInput))
@@ -217,7 +211,6 @@ struct FRadialScatterPointsDataflowNode_v2 : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FRadialScatterPointsDataflowNode_v2, "RadialScatterPoints", "Generators|Point", "")
-	DATAFLOW_NODE_RENDER_TYPE("PointsRender", FName("TArray<FVector>"), "Points")
 
 public:
 	/** BoundingBox to generate points inside of */
@@ -313,7 +306,6 @@ struct FGridScatterPointsDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FGridScatterPointsDataflowNode, "GridScatterPoints", "Generators|Point", "")
-	DATAFLOW_NODE_RENDER_TYPE("PointsRender", FName("TArray<FVector>"), "Points")
 
 public:
 	/** Number of points in X direction */
@@ -377,7 +369,6 @@ struct FTransformPointsDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FTransformPointsDataflowNode, "TransformPoints", "Generators|Point", "")
-	DATAFLOW_NODE_RENDER_TYPE("PointsRender", FName("TArray<FVector>"), "Points")
 
 private:
 	UPROPERTY(meta = (DataflowOutput, DataflowInput, DataflowPassthrough = Points, DataflowIntrinsic))
@@ -400,7 +391,6 @@ struct FAppendPointsDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FAppendPointsDataflowNode, "AppendPoints", "Generators|Point", "")
-	DATAFLOW_NODE_RENDER_TYPE("PointsRender", FName("TArray<FVector>"), "Points")
 
 private:
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
@@ -538,9 +528,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Common Fracture", meta = (DataflowInput, UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"));
 	float ChanceToFracture = 1.f;
 
-	/** Whether to split the fractured mesh pieces based on geometric connectivity after fracturing */
-	UPROPERTY(EditAnywhere, Category = "Common Fracture");
+	/** Whether to split the fractured mesh pieces into separate islands based on geometric connectivity after fracturing */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands");
 	bool SplitIslands = true;
+
+	/** Distance threshold for connecting spatially-close vertices before computing islands */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands", meta = (EditCondition = "SplitIslands", Units = "cm", ClampMin = "0.0"));
+	float CloseVertexDistance = 0.001f;
+
+	/** If > 0, bridge separate islands whose surfaces are within this vertex-to-triangle distance. 0 = disabled. */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands", meta = (EditCondition = "SplitIslands", Units = "cm", ClampMin = "0.0"));
+	float VertexToSurfaceBridgeDistance = 0.f;
 
 	/** Amount of space to leave between cut pieces */
 	UPROPERTY(EditAnywhere, Category = "Common Fracture", meta = (DataflowInput, UIMin = 0.f));
@@ -741,9 +739,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Common Fracture", meta = (DataflowInput, UIMin = 0.f, DisplayName = "Chance To Fracture Per Bone", UIMax = 1.f));
 	float ChanceToFracture = 1.f;
 
-	/** Whether to split the fractured mesh pieces based on geometric connectivity after fracturing */
-	UPROPERTY(EditAnywhere, Category = "Common Fracture");
+	/** Whether to split the fractured mesh pieces into separate islands based on geometric connectivity after fracturing */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands");
 	bool SplitIslands = true;
+
+	/** Distance threshold for connecting spatially-close vertices before computing islands */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands", meta = (EditCondition = "SplitIslands", Units = "cm", ClampMin = "0.0"));
+	float CloseVertexDistance = 0.001f;
+
+	/** If > 0, bridge separate islands whose surfaces are within this vertex-to-triangle distance. 0 = disabled. */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands", meta = (EditCondition = "SplitIslands", Units = "cm", ClampMin = "0.0"));
+	float VertexToSurfaceBridgeDistance = 0.f;
 
 	/** Amount of space to leave between cut pieces */
 	UPROPERTY(EditAnywhere, Category = "Common Fracture", meta = (DataflowInput, UIMin = 0.f));
@@ -953,9 +959,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Common Fracture", meta = (DataflowInput, UIMin = 0.f, UIMax = 1.f));
 	float ChanceToFracture = 1.f;
 
-	/** Whether to split the fractured mesh pieces based on geometric connectivity after fracturing */
-	UPROPERTY(EditAnywhere, Category = "Common Fracture");
+	/** Whether to split the fractured mesh pieces into separate islands based on geometric connectivity after fracturing */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands");
 	bool SplitIslands = true;
+
+	/** Distance threshold for connecting spatially-close vertices before computing islands */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands", meta = (EditCondition = "SplitIslands", Units = "cm", ClampMin = "0.0"));
+	float CloseVertexDistance = 0.001f;
+
+	/** If > 0, bridge separate islands whose surfaces are within this vertex-to-triangle distance. 0 = disabled. */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands", meta = (EditCondition = "SplitIslands", Units = "cm", ClampMin = "0.0"));
+	float VertexToSurfaceBridgeDistance = 0.f;
 
 	/** Amount of space to leave between cut pieces */
 	UPROPERTY(EditAnywhere, Category = "Common Fracture", meta = (DataflowInput, UIMin = 0.f));
@@ -1091,9 +1105,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Common Fracture", meta = (DataflowInput, UIMin = 0.f, UIMax = 1.f));
 	float ChanceToFracture = 1.f;
 
-	/** Whether to split the fractured mesh pieces based on geometric connectivity after fracturing */
-	UPROPERTY(EditAnywhere, Category = "Common Fracture");
+	/** Whether to split the fractured mesh pieces into separate islands based on geometric connectivity after fracturing */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands");
 	bool SplitIslands = true;
+
+	/** Distance threshold for connecting spatially-close vertices before computing islands */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands", meta = (EditCondition = "SplitIslands", Units = "cm", ClampMin = "0.0"));
+	float CloseVertexDistance = 0.001f;
+
+	/** If > 0, bridge separate islands whose surfaces are within this vertex-to-triangle distance. 0 = disabled. */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands", meta = (EditCondition = "SplitIslands", Units = "cm", ClampMin = "0.0"));
+	float VertexToSurfaceBridgeDistance = 0.f;
 
 	/** Amount of space to leave between cut pieces */
 	UPROPERTY(EditAnywhere, Category = "Common Fracture", meta = (DataflowInput, UIMin = 0.f));
@@ -1279,10 +1301,18 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Common Fracture", meta = (DataflowInput, UIMin = 0.f, UIMax = 1.f));
 	float ChanceToFracture = 1.f;
 
-	/** Whether to split the fractured mesh pieces based on geometric connectivity after fracturing */
-	UPROPERTY(EditAnywhere, Category = "Common Fracture");
+	/** Whether to split the fractured mesh pieces into separate islands based on geometric connectivity after fracturing */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands");
 	bool SplitIslands = true;
-	
+
+	/** Distance threshold for connecting spatially-close vertices before computing islands */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands", meta = (EditCondition = "SplitIslands", Units = "cm", ClampMin = "0.0"));
+	float CloseVertexDistance = 0.001f;
+
+	/** If > 0, bridge separate islands whose surfaces are within this vertex-to-triangle distance. 0 = disabled. */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands", meta = (EditCondition = "SplitIslands", Units = "cm", ClampMin = "0.0"));
+	float VertexToSurfaceBridgeDistance = 0.f;
+
 	/**
 	 * If enabled, add extra vertices (without triangles) to the geometry in regions where vertices are spaced too far apart (e.g. across large triangles)
 	 * These extra vertices will be used as collision samples in particle-implicit collisions, and can help the physics system detect collisions more accurately
@@ -1382,9 +1412,17 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Common Fracture");
 	bool GroupFracture = true;
 
-	/** Whether to split the fractured mesh pieces based on geometric connectivity after fracturing */
-	UPROPERTY(EditAnywhere, Category = "Common Fracture");
+	/** Whether to split the fractured mesh pieces into separate islands based on geometric connectivity after fracturing */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands");
 	bool SplitIslands = true;
+
+	/** Distance threshold for connecting spatially-close vertices before computing islands */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands", meta = (EditCondition = "SplitIslands", Units = "cm", ClampMin = "0.0"));
+	float CloseVertexDistance = 0.001f;
+
+	/** If > 0, bridge separate islands whose surfaces are within this vertex-to-triangle distance. 0 = disabled. */
+	UPROPERTY(EditAnywhere, Category = "Common Fracture|Split Islands", meta = (EditCondition = "SplitIslands", Units = "cm", ClampMin = "0.0"));
+	float VertexToSurfaceBridgeDistance = 0.f;
 
 	/** Amount of space to leave between cut pieces */
 	UPROPERTY(EditAnywhere, Category = "Common Fracture", meta = (DataflowInput, UIMin = 0.f));

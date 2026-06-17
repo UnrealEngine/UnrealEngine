@@ -5,6 +5,7 @@
 #include "EditMode/ControlRigBaseDockableView.h"
 #include "Misc/Flyout/FlyoutOverlayManager.h"
 #include "TweenLogic.h"
+#include "Misc/Flyout/Command/FlyoutCommandBinder.h"
 
 namespace UE::ControlRigEditor
 {
@@ -54,6 +55,8 @@ private:
 	const FTweenLogicWidgets WidgetHierarchy;
 	/** Contains the tween slider widget. Allows it to be dragged around, commands, etc.  */
 	FFlyoutOverlayManager FlyoutWidgetManager;
+	/** Process the command bindings that affect FlyoutWidgetManager. */
+	FFlyoutCommandBinder FlyoutCommands;
 	
 	/** Set while the user is sliding using U+LMB. */
 	TSharedPtr<FFlyoutTemporaryPositionOverride> IndirectSlidePositionOverride;

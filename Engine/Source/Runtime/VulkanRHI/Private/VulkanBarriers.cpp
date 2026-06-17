@@ -7,10 +7,9 @@
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RHICoreTransitions.h"
 
-// All shader stages supported by VK device - VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, FRAGMENT etc
-extern uint32 GVulkanDevicePipelineStageBits;
+// All the graphic shader stages supported by the VkDevice (VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, etc)
+extern VkPipelineStageFlags GVulkanDeviceGraphicsPipelineStageBits;
 
-extern int32 GVulkanAllowConcurrentBuffer;
 extern int32 GVulkanAllowConcurrentImage;
 
 int32 GVulkanUseMemoryBarrierOpt = 1;
@@ -42,7 +41,6 @@ static FAutoConsoleVariableRef CVarVulkanAllowSplitBarriers(
 	TEXT(" 1: Allow split barriers using Synchronization2 events (default)\n"),
 	ECVF_Default
 );
-
 
 //
 // The following two functions are used when the RHI needs to do image layout transitions internally.
@@ -350,9 +348,32 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 		ProcessedRHIFlags |= (uint32)ERHIAccess::DSVRead;
 	}
 
-	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::SRVGraphics))
+	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::SRVGraphicsNonPixel))
 	{
-		StageFlags |= (GVulkanDevicePipelineStageBits & ~VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+		StageFlags |= (GVulkanDeviceGraphicsPipelineStageBits & ~VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+		AccessFlags |= VK_ACCESS_SHADER_READ_BIT;
+		if ((UsageFlags & VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) != 0)
+		{
+			AccessFlags |= VK_ACCESS_UNIFORM_READ_BIT;
+		}
+		if ((UsageFlags & VK_BUFFER_USAGE_INDEX_BUFFER_BIT) != 0)
+		{
+			StageFlags |= VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
+			AccessFlags |= VK_ACCESS_INDEX_READ_BIT;
+		}
+		if ((UsageFlags & VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) != 0)
+		{
+			StageFlags |= VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
+			AccessFlags |= VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
+		}
+		Layout = SRVLayout;
+
+		ProcessedRHIFlags |= (uint32)ERHIAccess::SRVGraphicsNonPixel;
+	}
+
+	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::SRVGraphicsPixel))
+	{
+		StageFlags |= VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
 		AccessFlags |= VK_ACCESS_SHADER_READ_BIT;
 		if ((UsageFlags & VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) != 0)
 		{
@@ -360,7 +381,7 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 		}
 		Layout = SRVLayout;
 
-		ProcessedRHIFlags |= (uint32)ERHIAccess::SRVGraphics;
+		ProcessedRHIFlags |= (uint32)ERHIAccess::SRVGraphicsPixel;
 	}
 
 	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::SRVCompute))
@@ -377,7 +398,7 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 
 	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::UAVGraphics))
 	{
-		StageFlags |= (GVulkanDevicePipelineStageBits & ~VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+		StageFlags |= GVulkanDeviceGraphicsPipelineStageBits;
 		AccessFlags |= VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
 		Layout = VK_IMAGE_LAYOUT_GENERAL;
 
@@ -445,7 +466,7 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 	}
 
 	uint32 RemainingFlags = (uint32)RHIAccess & (~ProcessedRHIFlags);
-	ensureMsgf(RemainingFlags == 0, TEXT("Some access flags were not processed. RHIAccess=%x, ProcessedRHIFlags=%x, RemainingFlags=%x"), RHIAccess, ProcessedRHIFlags, RemainingFlags);
+	ensureMsgf(RemainingFlags == 0, TEXT("Some access flags were not processed. RHIAccess=%x, ProcessedRHIFlags=%x, RemainingFlags=%x"), EnumToUnderlyingType(RHIAccess), ProcessedRHIFlags, RemainingFlags);
 }
 
 
@@ -581,7 +602,7 @@ static void GetDepthOrStencilStageAndAccessFlags(ERHIAccess Access, VkPipelineSt
 	}
 
 	const uint32 RemainingFlags = (uint32)Access & (~ProcessedRHIFlags);
-	ensureMsgf(RemainingFlags == 0, TEXT("Some access flags were not processed. Access=%x, ProcessedRHIFlags=%x, RemainingFlags=%x"), Access, ProcessedRHIFlags, RemainingFlags);
+	ensureMsgf(RemainingFlags == 0, TEXT("Some access flags were not processed. Access=%x, ProcessedRHIFlags=%x, RemainingFlags=%x"), EnumToUnderlyingType(Access), ProcessedRHIFlags, RemainingFlags);
 }
 
 
@@ -618,32 +639,6 @@ static void SetupImageBarrierEntireRes(VkImageMemoryBarrier2& ImgBarrier, VkImag
 	SetupImageBarrier(ImgBarrier, Image, SrcStageFlags, DstStageFlags, SrcAccessFlags, DstAccessFlags, SrcLayout, DstLayout, SubresRange);
 }
 
-// Fill in a VkImageSubresourceRange struct from the data contained inside a transition info struct coming from the public API.
-static void SetupSubresourceRange(VkImageSubresourceRange& SubresRange, const FRHITransitionInfo& TransitionInfo, VkImageAspectFlags AspectMask)
-{
-	SubresRange.aspectMask = AspectMask;
-	if (TransitionInfo.IsAllMips())
-	{
-		SubresRange.baseMipLevel = 0;
-		SubresRange.levelCount = VK_REMAINING_MIP_LEVELS;
-	}
-	else
-	{
-		SubresRange.baseMipLevel = TransitionInfo.MipIndex;
-		SubresRange.levelCount = 1;
-	}
-
-	if (TransitionInfo.IsAllArraySlices())
-	{
-		SubresRange.baseArrayLayer = 0;
-		SubresRange.layerCount = VK_REMAINING_ARRAY_LAYERS;
-	}
-	else
-	{
-		SubresRange.baseArrayLayer = TransitionInfo.ArraySlice;
-		SubresRange.layerCount = 1;
-	}
-}
 
 void FVulkanDynamicRHI::RHICreateTransition(FRHITransition* Transition, const FRHITransitionCreateInfo& CreateInfo)
 {
@@ -657,7 +652,8 @@ void FVulkanDynamicRHI::RHICreateTransition(FRHITransition* Transition, const FR
 	Data->SrcPipelines = SrcPipelines;
 	Data->DstPipelines = DstPipelines;
 
-	if ((SrcPipelines != DstPipelines) && !EnumHasAnyFlags(CreateInfo.Flags, ERHITransitionCreateFlags::NoFence))
+	// If queue ownership transfers are necessary, always use fences on cross queue to ensure they are submitted in order
+	if ((SrcPipelines != DstPipelines) && (Device->NeedsQueueFamilyOwnershipTransfers() || !EnumHasAnyFlags(CreateInfo.Flags, ERHITransitionCreateFlags::NoFence)))
 	{
 		Data->Semaphore = new FVulkanSemaphore(*Device);
 	}
@@ -868,12 +864,16 @@ void ConvertTransitionToBarriers(FVulkanCommandListContext& Context, const FVulk
 			GetVkStageAndAccessFlags(ResourceState.AccessBefore, UnderlyingType, UsageFlags, bIsDepthStencil, bSupportsReadOnlyOptimal, SrcStageMask, SrcAccessFlags, SrcLayout, true);
 			GetVkStageAndAccessFlags(ResourceState.AccessAfter, UnderlyingType, UsageFlags, bIsDepthStencil, bSupportsReadOnlyOptimal, DstStageMask, DstAccessFlags, DstLayout, false);
 
-			// If not compute, remove vertex pipeline bits as only compute updates vertex buffers
-			// EXCEPT the special case for SRVGraphicsNonPixel where Vertex needs to be preserved
-			const bool bKeepVertex = Texture && EnumHasAnyFlags(ResourceState.AccessAfter, ERHIAccess::SRVGraphicsNonPixel) && !EnumHasAnyFlags(ResourceState.AccessAfter, ERHIAccess::SRVGraphicsPixel);
-			if (!bKeepVertex && !VKHasAllFlags(SrcStageMask, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT))
+			// Keep this hack around until we know we can always be running with UseDedicatedNonPixelAccess
+			if (!GRHIGlobals.SupportsDedicatedSRVGraphicsNonPixelAccess)
 			{
-				DstStageMask &= ~(VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT);
+				// If not compute, remove vertex pipeline bits as only compute updates vertex buffers
+				// EXCEPT the special case for SRVGraphicsNonPixel where Vertex needs to be preserved
+				const bool bKeepVertex = Texture && EnumHasAnyFlags(ResourceState.AccessAfter, ERHIAccess::SRVGraphicsNonPixel) && !EnumHasAnyFlags(ResourceState.AccessAfter, ERHIAccess::SRVGraphicsPixel);
+				if (!bKeepVertex && !VKHasAllFlags(SrcStageMask, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT))
+				{
+					DstStageMask &= ~(VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT);
+				}
 			}
 		}
 
@@ -948,7 +948,23 @@ void ConvertTransitionToBarriers(FVulkanCommandListContext& Context, const FVulk
 			ImageBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 			ImageBarrier.image = Texture->Image;
 
-			SetupSubresourceRange(ImageBarrier.subresourceRange, Info, AspectFlags);
+			// For 3D textures created with VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT when Maintenance9 is enabled,
+			// a layerCount==1 refers to a single slice (used to refer to the rest of the texture).  Maintain the same behavior
+			// with/without Maintenance9 (without altering values for drivers without).
+			const FRHITextureDesc& Desc = Texture->GetDesc();
+			const bool bUseAllSlices =
+				(Desc.Dimension == ETextureDimension::Texture3D) &&
+				Context.Device.GetOptionalExtensions().HasKHRMaintenance9 &&
+				!EnumHasAnyFlags(Desc.Flags, TexCreate_ReservedResource);
+
+			// Fill the ImageBarrier.subresourceRange from the FRHITransitionInfo
+			ImageBarrier.subresourceRange = {
+				.aspectMask = AspectFlags,
+				.baseMipLevel = Info.IsAllMips() ? 0u : Info.MipIndex,
+				.levelCount = Info.IsAllMips() ? VK_REMAINING_MIP_LEVELS : 1u,
+				.baseArrayLayer = Info.IsAllArraySlices() ? 0u : Info.ArraySlice,
+				.layerCount = (Info.IsAllArraySlices() || bUseAllSlices) ? VK_REMAINING_ARRAY_LAYERS : 1u
+			};
 
 			if constexpr (bIsLegacyBarrier)
 			{
@@ -1239,13 +1255,14 @@ void ProcessTransitionLegacy(FVulkanCommandListContext& Context, TArrayView<cons
 
 // Removes stages/access that aren't supported by the compute queue
 template<typename BarrierType>
-static void MaskSupportedAsyncFlags(FVulkanDevice& Device, TArray<BarrierType>& InOutBarriers, bool bMaskSrc, bool bMaskDst)
+static void MaskSupportedAsyncFlags(FVulkanDevice& Device, TArray<BarrierType>& InOutBarriers, bool bMaskSrc, bool bMaskDst, bool bRemoveEmpty)
 {
 	const VkPipelineStageFlags SupportedComputeStageMask = Device.GetComputeQueue()->GetSupportedStageBits();
 	const VkAccessFlags SupportedComputeAccessMasks = Device.GetComputeQueue()->GetSupportedAccessFlags();
 
-	for (BarrierType& Barrier : InOutBarriers)
+	for (int32 Index = InOutBarriers.Num() - 1; Index >= 0; --Index)
 	{
+		BarrierType& Barrier = InOutBarriers[Index];
 		if (bMaskSrc)
 		{
 			Barrier.srcStageMask &= SupportedComputeStageMask;
@@ -1255,6 +1272,10 @@ static void MaskSupportedAsyncFlags(FVulkanDevice& Device, TArray<BarrierType>& 
 		{
 			Barrier.dstStageMask &= SupportedComputeStageMask;
 			Barrier.dstAccessMask &= SupportedComputeAccessMasks;
+		}
+		if (bRemoveEmpty && ((Barrier.srcStageMask == 0) || (Barrier.dstStageMask == 0)))
+		{
+			InOutBarriers.RemoveAtSwap(Index);
 		}
 	}
 }
@@ -1298,7 +1319,7 @@ static void PatchCrossPipeTransitions(TArray<BarrierType>& Barriers, FVulkanComm
 		const bool bSrcIsGraphics = ((SrcPipelines == ERHIPipeline::Graphics) || (DstPipelines == ERHIPipeline::AsyncCompute));
 
 		// When a transition uses ERHIPipeline::All, it might include stages/access that isn't supported on all queues
-		MaskSupportedAsyncFlags(Context.Device, Barriers, !bSrcIsGraphics, bSrcIsGraphics);
+		MaskSupportedAsyncFlags(Context.Device, Barriers, !bSrcIsGraphics, bSrcIsGraphics, false);
 
 		for (int32 Index = 0; Index < Barriers.Num(); ++Index)
 		{
@@ -1412,10 +1433,9 @@ void ProcessTransitionSync2(FVulkanCommandListContext& Context, TArrayView<const
 		};
 
 
-	TArray<VkBufferMemoryBarrier2> TempBufferBarriers;
 	TArray<VkImageMemoryBarrier2> TempImageBarriers;
 
-	const bool bUseOwnershipTransfers = Context.Device.HasAsyncComputeQueue() && (!GVulkanAllowConcurrentBuffer || !GVulkanAllowConcurrentImage);
+	const bool bUseOwnershipTransfers = Context.Device.HasAsyncComputeQueue() && !GVulkanAllowConcurrentImage && Context.Device.NeedsQueueFamilyOwnershipTransfers();
 	for (const FRHITransition* Transition : Transitions)
 	{
 		const FVulkanTransitionData* Data = Transition->GetPrivateData<FVulkanTransitionData>();
@@ -1463,16 +1483,26 @@ void ProcessTransitionSync2(FVulkanCommandListContext& Context, TArrayView<const
 		if (IsSingleRHIPipeline(Data->SrcPipelines) && IsSingleRHIPipeline(Data->DstPipelines))
 		{
 			// For cross-queue 1..1 transitions we will keep the layout change in the same barrier as the queue transfer
-			if (bUseOwnershipTransfers && (Data->SrcPipelines != Data->DstPipelines))
+			if (Data->SrcPipelines != Data->DstPipelines)
 			{
-				if (!GVulkanAllowConcurrentBuffer)
+				if (bUseOwnershipTransfers)
 				{
-					PatchCrossPipeTransitions(BarrierArrays.BufferBarriers, Context, Data->SrcPipelines, Data->DstPipelines, bIsBeginTransition);
-				}
+					// For buffer transitions, just remove unsupported flags for the compute queue
+					if (ExecutingPipeline == ERHIPipeline::AsyncCompute)
+					{
+						MaskSupportedAsyncFlags(Context.Device, BarrierArrays.BufferBarriers, true, true, true);
+					}
 
-				if (!GVulkanAllowConcurrentImage)
-				{
 					PatchCrossPipeTransitions(BarrierArrays.ImageBarriers, Context, Data->SrcPipelines, Data->DstPipelines, bIsBeginTransition);
+				}
+				else
+				{
+					// When we don't have ownership transfers, only submit the barrier once on the graphics queue (ensures all stages are supported)
+					check((TargetPipeline == ERHIPipeline::Graphics) || (OtherPipeline == ERHIPipeline::Graphics));
+					if (ExecutingPipeline != ERHIPipeline::Graphics)
+					{
+						continue;
+					}
 				}
 			}
 
@@ -1489,22 +1519,14 @@ void ProcessTransitionSync2(FVulkanCommandListContext& Context, TArrayView<const
 			(IsSingleRHIPipeline(Data->SrcPipelines) && !IsSingleRHIPipeline(Data->DstPipelines) && (Data->SrcPipelines != ExecutingPipeline))));
 
 
-		// For resources without concurrent sharing mode, make copies of the array so we can:
+		// For images without concurrent sharing mode, make copies of the array so we can:
 		// - wipe the layout transitions from the barriers
 		// - patch in the actual queue family ownership transfer
-		if (bUseOwnershipTransfers && (bNeedsRelease || bNeedsAcquire))
+		// NOTE: Maintenance9 being a requirement, ownership transfers aren't required for buffers
+		if (bUseOwnershipTransfers && (bNeedsRelease || bNeedsAcquire) && !GVulkanAllowConcurrentImage)
 		{
-			if (!GVulkanAllowConcurrentBuffer)
-			{
-				TempBufferBarriers = BarrierArrays.BufferBarriers;
-				PatchCrossPipeTransitions(TempBufferBarriers, Context, Data->SrcPipelines, Data->DstPipelines, bIsBeginTransition);
-			}
-
-			if (!GVulkanAllowConcurrentImage)
-			{
-				TempImageBarriers = BarrierArrays.ImageBarriers;
-				PatchCrossPipeTransitions(TempImageBarriers, Context, Data->SrcPipelines, Data->DstPipelines, bIsBeginTransition);
-			}
+			TempImageBarriers = BarrierArrays.ImageBarriers;
+			PatchCrossPipeTransitions(TempImageBarriers, Context, Data->SrcPipelines, Data->DstPipelines, bIsBeginTransition);
 		}
 
 		if (bNeedsPreLayoutChange)
@@ -1512,17 +1534,16 @@ void ProcessTransitionSync2(FVulkanCommandListContext& Context, TArrayView<const
 			// Remove unsupported flags if we're submitting on the compute queue
 			if (ExecutingPipeline == ERHIPipeline::AsyncCompute)
 			{
-				MaskSupportedAsyncFlags(Context.Device, BarrierArrays.BufferBarriers, false, true);
-				MaskSupportedAsyncFlags(Context.Device, BarrierArrays.ImageBarriers, false, true);
+				MaskSupportedAsyncFlags(Context.Device, BarrierArrays.BufferBarriers, false, true, true);
+				MaskSupportedAsyncFlags(Context.Device, BarrierArrays.ImageBarriers, false, true, false);
 			}
 
 			SubmitBarriers(MakeArrayView(BarrierArrays.MemoryBarriers), MakeArrayView(BarrierArrays.BufferBarriers), MakeArrayView(BarrierArrays.ImageBarriers));
 		}
 
-		if (TempBufferBarriers.Num() || TempImageBarriers.Num())
+		if (TempImageBarriers.Num())
 		{
-			SubmitBarriers(MakeArrayView(BarrierArrays.MemoryBarriers), MakeArrayView(TempBufferBarriers), MakeArrayView(TempImageBarriers));
-			TempBufferBarriers.Reset();
+			SubmitBarriers(MakeArrayView(BarrierArrays.MemoryBarriers), {/* no ownership transfers for buffers */}, MakeArrayView(TempImageBarriers));
 			TempImageBarriers.Reset();
 		}
 
@@ -1531,8 +1552,8 @@ void ProcessTransitionSync2(FVulkanCommandListContext& Context, TArrayView<const
 			// Remove unsupported flags if we're submitting on the compute queue
 			if (ExecutingPipeline == ERHIPipeline::AsyncCompute)
 			{
-				MaskSupportedAsyncFlags(Context.Device, BarrierArrays.BufferBarriers, true, false);
-				MaskSupportedAsyncFlags(Context.Device, BarrierArrays.ImageBarriers, true, false);
+				MaskSupportedAsyncFlags(Context.Device, BarrierArrays.BufferBarriers, true, false, true);
+				MaskSupportedAsyncFlags(Context.Device, BarrierArrays.ImageBarriers, true, false, false);
 			}
 
 			SubmitBarriers(MakeArrayView(BarrierArrays.MemoryBarriers), MakeArrayView(BarrierArrays.BufferBarriers), MakeArrayView(BarrierArrays.ImageBarriers));
@@ -1602,6 +1623,12 @@ static void ProcessCrossQueueSemaphores(FVulkanCommandListContext& Context, TArr
 }
 
 
+
+
+
+
+
+
 void FVulkanCommandListContext::RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions)
 {
 	if (Device.SupportsParallelRendering())
@@ -1621,7 +1648,6 @@ void FVulkanCommandListContext::RHIBeginTransitions(TArrayView<const FRHITransit
 	{
 		// Nothing to do for legacy barriers on begin (no split support, no async compute support)
 	}
-
 }
 
 void FVulkanCommandListContext::RHIEndTransitions(TArrayView<const FRHITransition*> Transitions)

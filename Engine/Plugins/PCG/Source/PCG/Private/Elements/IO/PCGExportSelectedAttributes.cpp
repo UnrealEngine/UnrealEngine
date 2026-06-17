@@ -22,6 +22,7 @@
 
 #if WITH_EDITOR
 #include "IContentBrowserSingleton.h"
+#include "ScopedTransaction.h"
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGExportSelectedAttributes)
@@ -171,30 +172,34 @@ bool FPCGExportSelectedAttributesElement::ExecuteInternal(FPCGContext* Context) 
 		if (!bSuccess || OutputDirectory.IsEmpty())
 #endif // WITH_EDITOR
 		{
-			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidDirectoryError", "Invalid or empty export directory: {0}"), FText::FromString(OutputDirectory)));
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidDirectoryError", "Invalid or empty export directory: {0}"), FText::FromString(OutputDirectory)), Context);
 			return true;
 		}
 	}
 
 	if (Settings->FileName.IsEmpty())
 	{
-		PCGLog::LogErrorOnGraph(LOCTEXT("EmptyFileName", "A valid file name is required."));
+		PCGLog::LogErrorOnGraph(LOCTEXT("EmptyFileName", "A valid file name is required."), Context);
 		return true;
 	}
+
+#if WITH_EDITOR
+	FScopedTransaction Transaction(LOCTEXT("ExportingSelectedAttributes", "Exporting Selected Attributes from PCG"), Context->ExecutionSource.Get() && Context->ExecutionSource->GetExecutionState().UseTransactions());
+#endif
 
 	// Create the serialization object pointers to be utilized and cleaned up later.
 	FArchive* Archive = nullptr;
 	TSharedPtr<FJsonObject> RootJsonObject = nullptr;
 
-	using namespace PCG::IO::Constants::Attribute;
+	using namespace PCG::IO::Constants;
 	// Initialize the serialization object needed.
 	if (Settings->Format == EPCGExportAttributesFormat::Binary)
 	{
-		FString FinalPath = *Helpers::String::MergeFileName(OutputDirectory, Settings->FileName, TEXT(".bin"));
+		FString FinalPath = *Helpers::String::MergeFileName(OutputDirectory, Settings->FileName, PCG::IO::Binary::Constants::Extension);
 		Archive = IFileManager::Get().CreateFileWriter(*FinalPath);
 		if (!Archive)
 		{
-			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("FileWriterInvalidPath", "Could not create a valid archive writer with path: {0}"), FText::FromString(FinalPath)));
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("FileWriterInvalidPath", "Could not create a valid archive writer with path: {0}"), FText::FromString(FinalPath)), Context);
 			return true;
 		}
 
@@ -214,8 +219,9 @@ bool FPCGExportSelectedAttributesElement::ExecuteInternal(FPCGContext* Context) 
 
 		// Set up the Json header to include custom versions
 		TSharedPtr<FJsonObject> JsonHeaderObject = MakeShared<FJsonObject>();
-		PCG::IO::Json::Helpers::AppendHeader(JsonHeaderObject, FCustomExportVersion::LatestVersion, Settings->bAddCustomDataVersion ? Settings->CustomVersion : -1);
-		RootJsonObject->SetObjectField(LOCTEXT("JsonHeaderField", "Header").ToString(), std::move(JsonHeaderObject));
+		PCG::IO::Json::Helpers::AppendVersionToHeader(JsonHeaderObject, FCustomExportVersion::LatestVersion);
+		JsonHeaderObject->SetNumberField(TEXT("custom_data_version"), Settings->bAddCustomDataVersion ? Settings->CustomVersion : -1);
+		RootJsonObject->SetObjectField(TEXT("Header"), std::move(JsonHeaderObject));
 	}
 
 	const UPCGData* InputData = Inputs[0].Data;
@@ -406,14 +412,14 @@ bool FPCGExportSelectedAttributesElement::ExecuteInternal(FPCGContext* Context) 
 		const TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString);
 		if (!FJsonSerializer::Serialize(RootJsonObject.ToSharedRef(), JsonWriter))
 		{
-			PCGLog::LogErrorOnGraph(LOCTEXT("JsonSerializationError", "Serialization of Json data failed."));
+			PCGLog::LogErrorOnGraph(LOCTEXT("JsonSerializationError", "Serialization of Json data failed."), Context);
 			return true;
 		}
 
 		const FString FinalPath = Helpers::String::MergeFileName(OutputDirectory, Settings->FileName, TEXT(".json"));
 		if (!FFileHelper::SaveStringToFile(JsonString, *FinalPath))
 		{
-			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("JsonInvalidPath", "Could not create a valid Json file with path: {0}"), FText::FromString(FinalPath)));
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("JsonInvalidPath", "Could not create a valid Json file with path: {0}"), FText::FromString(FinalPath)), Context);
 			return true;
 		}
 	}
@@ -424,7 +430,7 @@ bool FPCGExportSelectedAttributesElement::ExecuteInternal(FPCGContext* Context) 
 	}
 
 #else  // Not Windows, Linux, or Mac
-	UE_LOG(LogPCG, Verbose, TEXT("Running 'Export Selected Attributes' node, which has been disabled on this platform."));
+	UE_LOGF(LogPCG, Verbose, "Running 'Export Selected Attributes' node, which has been disabled on this platform.");
 #endif // PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC
 
 	return true;

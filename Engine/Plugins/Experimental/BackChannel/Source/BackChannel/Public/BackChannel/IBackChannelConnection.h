@@ -11,7 +11,7 @@ class IBackChannelConnection
 {
 public:
 
-	virtual ~IBackChannelConnection() {}
+	virtual ~IBackChannelConnection() = default;
 
 	virtual FString GetProtocolName() const = 0;
 

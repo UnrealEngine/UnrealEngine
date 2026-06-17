@@ -12,7 +12,7 @@ import { BoolParameterData, ChangeQueryConfig, CreateJobRequest, GetJobsTabRespo
 import dashboard from "../../backend/Dashboard";
 import { ProjectStore } from "../../backend/ProjectStore";
 import templateCache from "../../backend/TemplateCache";
-import { copyToClipboard } from "../../base/utilities/clipboard";
+import { copyToClipboard, copyToClipboardAsync } from "../../base/utilities/clipboard";
 import { getHordeStyling } from "../../styles/Styles";
 import { errorDialogStore } from "../error/ErrorStore";
 import { NewBuild } from "../NewBuild";
@@ -40,11 +40,12 @@ type OptionsConstruction = {
    jobDetails?: JobDetailsV2;
    jobKey?: string;
    readOnly?: boolean;
+   aliasTemplates?: string[];
 }
 
 class BuildOptions {
 
-   constructor(streamId: string, projectStore: ProjectStore, onClose: (newJobId: string | undefined) => void, jobDetails?: JobDetailsV2, jobKey?: string, readOnly?: boolean) {
+   constructor(streamId: string, projectStore: ProjectStore, onClose: (newJobId: string | undefined) => void, jobDetails?: JobDetailsV2, jobKey?: string, readOnly?: boolean, aliasTemplates?: string[]) {
 
       if (BuildOptions.instance) {
          // can happen with hot reload
@@ -60,27 +61,28 @@ class BuildOptions {
          onClose: onClose,
          jobDetails: jobDetails,
          jobKey: jobKey,
-         readOnly: readOnly
+         readOnly: readOnly,
+         aliasTemplates: aliasTemplates
       }
 
       this.init();
 
    }
 
-   getQuotedArg(arg: string){
+   getQuotedArg(arg: string) {
       // Ignore args that don't follow "-set:XXX=YYY"
       // Also prevents overquoting incorrectly recorded args 
       // i.e., forgetting "" in -set:XXX=YYY ZZZ AAA BBB => -set:XXX="YYY" "ZZZ" "AAA" "BBB"
-      if(!arg.startsWith("-set")) return arg;
+      if (!arg.startsWith("-set")) return arg;
 
       // Replace any existing quotes with escaped quotes
       arg = arg.replace(/"/g, '\\"');
-      
+
       // Split argument on space to extract left side assignment
       const splitOnSpace = arg.split(" ");
-      
+
       // Ignore args without spaces
-      if(splitOnSpace.length === 1) return arg;
+      if (splitOnSpace.length === 1) return arg;
 
       // Split assignment on equals, getting the last = sign. Which equals sign doesn't necessarily matter.
       // It looks best/is more semantic to do the inner most one, though.
@@ -88,11 +90,11 @@ class BuildOptions {
 
       // Add double quote just before value
       splitOnEquals[splitOnEquals.length - 1] = `"${splitOnEquals[splitOnEquals.length - 1]}`;
-      
+
       // Replace splitOnSpace[0], Restore string, and add " to end
       splitOnSpace[0] = splitOnEquals.join("=");
       let finalString = splitOnSpace.join(" ") + '"';
-      
+
       // -set:XXX=YYY=AAA BBB CCC --> -set:XXX=YYY="AAA BBB CCC"
       return finalString;
    }
@@ -101,8 +103,11 @@ class BuildOptions {
 
       this.change = undefined;
       this.changeOption = undefined;
+      this.changeCommitId = undefined;
       this.preflightChange = undefined;
+      this.preflightCommitId = undefined;
       this.queryShelvedChange = undefined;
+      this.queryShelvedCommitId = undefined;
       this.autoSubmit = undefined;
       this.advJobName = undefined;
       this.updateIssues = undefined;
@@ -125,15 +130,23 @@ class BuildOptions {
       this.isPreflightSubmit = !!query.get("shelvedchange");
       this.isFromP4V = !!query.get("p4v");
       this.queryTemplateId = !query.get("templateId") ? "" : query.get("templateId")!;
-      const queryChange = parseInt(query.get("shelvedchange") ? query.get("shelvedchange")! : "0");
-      if (!isNaN(queryChange) && queryChange) {
-         this.queryShelvedChange = queryChange;
+      const queryShelvedParam = query.get("shelvedchange") ?? "";
+      if (queryShelvedParam) {
+         const parsed = parseInt(queryShelvedParam);
+         if (!isNaN(parsed) && parsed) {
+            this.queryShelvedChange = parsed;
+         } else if (/^[a-f0-9]+$/i.test(queryShelvedParam)) {
+            this.queryShelvedCommitId = queryShelvedParam.trim().toLowerCase();
+         }
       }
 
       this.preflightChange = jobDetails?.jobData?.preflightChange;
+      this.preflightCommitId = jobDetails?.jobData?.preflightCommitId;
       this.change = jobDetails?.jobData?.change;
-      if (!this.preflightChange) {
+
+      if (!this.preflightChange && !this.preflightCommitId) {
          this.preflightChange = this.queryShelvedChange;
+         this.preflightCommitId = this.queryShelvedCommitId;
       }
 
       this.advJobPriority = jobDetails?.jobData?.priority;
@@ -247,8 +260,11 @@ class BuildOptions {
 
    change?: number;
    changeOption?: string;
+   changeCommitId?: string;
    preflightChange?: number;
+   preflightCommitId?: string;
    queryShelvedChange?: number;
+   queryShelvedCommitId?: string;
    autoSubmit?: boolean;
 
    static initialized() {
@@ -341,6 +357,21 @@ class BuildOptions {
       }
 
       this.preflightChange = preflightCL;
+      if (preflightCL) {
+         this.preflightCommitId = undefined;
+      }
+
+      this.setChanged();
+   }
+
+   onPreflightCommitIdChange(commitId?: string) {
+      if (this.preflightCommitId === commitId) {
+         return;
+      }
+      this.preflightCommitId = commitId;
+      if (commitId) {
+         this.preflightChange = undefined;
+      }
 
       this.setChanged();
    }
@@ -477,7 +508,7 @@ class BuildOptions {
       }
 
       if (this.preflightChange && !this.template.allowPreflights) {
-         errors.push({ error: `Template "${this.template.name}" does not allow preflights`, paramString: "Shelved Change", value: this.preflightChange.toString() })
+         errors.push({ error: `Template "${this.template.name}" does not allow preflights`, paramString: "Preflight Change", value: this.preflightChange.toString() })
       }
 
       if (this.change !== undefined && isNaN(this.change)) {
@@ -490,10 +521,14 @@ class BuildOptions {
 
       if (this.preflightChange !== undefined && isNaN(this.preflightChange)) {
          errors.push({
-            paramString: "Shelved Change",
+            paramString: "Preflight Change",
             value: this.preflightChange.toString(),
             error: "Invalid shelved changelist"
          });
+      }
+
+      if (this.preflightCommitId && !this.template.allowPreflights) {
+         errors.push({ error: `Template "${this.template.name}" does not allow preflights`, paramString: "Preflight Change", value: this.preflightCommitId })
       }
 
       this.template.parameters.forEach(p => {
@@ -915,7 +950,7 @@ class BuildOptions {
          t = this.allTemplates.find(t => t.name === jobDetails.template!.name);
       }
       // handle preflight redirect case
-      if (!t && this.queryShelvedChange && !jobDetails) {
+      if (!t && this.isPreflightSubmit && !jobDetails) {
 
          if (queryTemplateId) {
             let errorReason = "";
@@ -1045,6 +1080,13 @@ class BuildOptions {
             templates = [...this.allTemplates].sort((a, b) => a.name.localeCompare(b.name));
          }
 
+      }
+
+      // Filter by alias templates if present
+      const aliasTemplates = this.construction.aliasTemplates;
+      if (aliasTemplates && aliasTemplates.length > 0) {
+         const aliasTemplateSet = new Set(aliasTemplates);
+         templates = templates.filter(t => aliasTemplateSet.has(t.id));
       }
 
       this.templates = templates;
@@ -1911,7 +1953,51 @@ const AdvancedPanel: React.FC = observer(() => {
 
 })
 
+async function buildParametersUrl(template: GetTemplateRefResponse): Promise<boolean> {
+
+   // Note: can't rely on current path for template as user can change that via All Templates and URL won't update.
+   const setParams = new URLSearchParams(`${location.search}&newbuild=true&templateId=${template.id}`);
+   const args = BuildOptions.get().parameters;
+
+   for (const p of template.parameters) {
+      switch (p.type) {
+         case ParameterType.Bool: {
+            const b = p as BoolParameterData;
+            if (args[b.id] && args[b.id] !== b.default.toString()) {
+               setParams.set(`id-${b.id}`, args[b.id]);
+            }
+            break;
+         }
+         case ParameterType.Text: {
+            const t = p as TextParameterData;
+            if (args[t.id] && args[t.id] !== t.default) {
+               setParams.set(`id-${t.id}`, args[t.id]);
+            }
+            break;
+         }
+         case ParameterType.List: {
+            const list = p as ListParameterData;
+            for (const i of list.items) {
+               // Note: need to include only true values for lists, as setDefaultParameters clears all values if any are present in the url.
+               if (args[i.id] && args[i.id].toLowerCase() === "true") {
+                  setParams.set(`id-${i.id}`, args[i.id]);
+               }
+            }
+            break;
+         }
+         default:
+            console.error(`Unknown parameter type ${p.type}`);
+      }
+   }
+   
+   const query = new URL(window.location.href);
+   query.search = setParams.toString();
+   return await copyToClipboardAsync(query.toString());
+}
+
 const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = observer(({ setUseLegacyDialog }) => {
+
+   const [parametersUrlCopied, setParametersUrlCopied] = useState(false);
 
    const options = BuildOptions.get();
    options.subscribe();
@@ -1939,6 +2025,9 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
    if (options.change) {
       changeText = options.change.toString();
    }
+   if (options.changeCommitId) {
+      changeText = options.changeCommitId;
+   }
    if (options.changeOption) {
       changeText = options.changeOption;
    }
@@ -1953,7 +2042,7 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
 
       let changeQueries: ChangeQueryConfig[] | undefined;
 
-      if (typeof options.change !== 'number') {
+      if (typeof options.change !== 'number' && !options.changeCommitId) {
          const changeOption = options.changeOption ?? "Latest Change";
          if (changeOption !== "Latest Change" && defaultPreflightQuery) {
             changeQueries = defaultPreflightQuery;
@@ -2003,6 +2092,10 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
          data.change = options.change;
       }
 
+      if (options.changeCommitId) {
+         data.commitId = options.changeCommitId;
+      }
+
       if (typeof (options.preflightChange) === 'number') {
 
          data.preflightChange = options.preflightChange;
@@ -2013,6 +2106,11 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
             data.autoSubmit = true;
          }
 
+      }
+
+      if (options.preflightCommitId) {
+         data.preflightCommitId = options.preflightCommitId;
+         data.updateIssues = false;
       }
 
       const submit = async () => {
@@ -2137,14 +2235,22 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
                            ev.preventDefault();
                            if (option) {
                               options.change = undefined;
+                              options.changeCommitId = undefined;
                               options.changeOption = option.text;
                            } else {
                               options.changeOption = undefined;
                               if (!value) {
                                  options.change = undefined;
+                                 options.changeCommitId = undefined;
                               } else {
                                  const nvalue = parseInt(value);
-                                 options.change = !isNaN(nvalue) ? nvalue : undefined;
+                                 if (!isNaN(nvalue)) {
+                                    options.change = nvalue;
+                                    options.changeCommitId = undefined;
+                                 } else {
+                                    options.change = undefined;
+                                    options.changeCommitId = value.trim().toLowerCase();
+                                 }
                               }
                            }
                            options.setChanged();
@@ -2155,24 +2261,29 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
 
                      <Stack>
                         <TextField
-                           key={`build_shelved_change_key_${options.currentRenderKey}`}
+                           key={`build_preflight_key_${options.currentRenderKey}`}
                            label="Shelved Change"
-                           style={{ width: 146 }}
-                           placeholder={!template!.allowPreflights ? "Disabled by template" : "None"}
-                           title={!template!.allowPreflights ? "Preflights are disabled for this template" : undefined}
-                           autoComplete="off" value={options.preflightChange?.toString() ?? ""} disabled={!template!.allowPreflights || options.readOnly || options.isPreflightSubmit} onChange={(ev, newValue) => {
+                           style={{ width: 120 }}
+                           placeholder={!template!.allowPreflights ? "Disabled" : ""}
+                           autoComplete="off"
+                           spellCheck={false}
+                           value={options.preflightChange?.toString() ?? options.preflightCommitId ?? ""}
+                           disabled={!template!.allowPreflights || options.readOnly || options.isPreflightSubmit}
+                           onChange={(ev, newValue) => {
                               ev.preventDefault();
-
-                              let change: number | undefined;
-                              if (newValue) {
-                                 change = parseInt(newValue);
-                                 if (isNaN(change)) {
-                                    change = undefined;
-                                 }
+                              const trimmed = newValue?.trim() ?? "";
+                              if (!trimmed) {
+                                 options.onPreflightChange(undefined);
+                                 options.onPreflightCommitIdChange(undefined);
+                                 return;
                               }
-                              options.onPreflightChange(change);
-                           }} />
-
+                              if (/^\d+$/.test(trimmed)) {
+                                 options.onPreflightChange(parseInt(trimmed));
+                              } else {
+                                 options.onPreflightCommitIdChange(trimmed.toLowerCase());
+                              }
+                           }}
+                        />
                      </Stack>
                   </Stack>
                </Stack>
@@ -2182,8 +2293,16 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
                </Stack>
                <Stack horizontal tokens={{ childrenGap: 16 }} styles={{ root: { paddingTop: 32, paddingLeft: 8, paddingBottom: 8 } }}>
                   {!options.jobDetails && !options.readOnly && <Stack>
-                     <DefaultButton text="Reset" style={{ width: 160 }} onClick={() => options.onResetToDefaults()} />
+                     <DefaultButton text="Reset" style={{ width: 110 }} onClick={() => options.onResetToDefaults()} />
                   </Stack>}
+                  <DefaultButton text={parametersUrlCopied ? "URL copied!": "Create URL"} disabled={!template}
+                     onClick={async () => { 
+                        const copySuccess = await buildParametersUrl(template);
+                        setParametersUrlCopied(copySuccess);
+                        if (copySuccess) {
+                           setTimeout(() => setParametersUrlCopied(false), 5000);
+                        }
+                  }} />
 
                   <Stack grow />
                   <PrimaryButton text="Start Job" disabled={!template || !template.canRun || options.readOnly || options.preview} onClick={() => { onSubmit(); }} />
@@ -2210,14 +2329,14 @@ const NewBuildV2Inner: React.FC<{ setUseLegacyDialog: (value: boolean) => void }
 
 })
 
-export const NewBuildV2: React.FC<{ streamId: string; show: boolean; onClose: (newJobId: string | undefined) => void, jobKey?: string; jobDetails?: JobDetailsV2, readOnly?: boolean }> = ({ streamId, jobKey, show, onClose, jobDetails, readOnly }) => {
+export const NewBuildV2: React.FC<{ streamId: string; show: boolean; onClose: (newJobId: string | undefined) => void, jobKey?: string; jobDetails?: JobDetailsV2, readOnly?: boolean, aliasTemplates?: string[] }> = ({ streamId, jobKey, show, onClose, jobDetails, readOnly, aliasTemplates }) => {
 
    const { projectStore } = useBackend();
    const [useNewBuildV1, setNewBuildV1] = useState<boolean>(false);
 
    // initially had this using useConst, though not working
    if (!BuildOptions.initialized()) {
-      new BuildOptions(streamId, projectStore, onClose, jobDetails, jobKey, readOnly);
+      new BuildOptions(streamId, projectStore, onClose, jobDetails, jobKey, readOnly, aliasTemplates);
    }
 
    const options = BuildOptions.get();

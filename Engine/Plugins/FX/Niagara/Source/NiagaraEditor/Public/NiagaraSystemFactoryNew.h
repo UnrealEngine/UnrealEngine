@@ -15,13 +15,18 @@ class UNiagaraEmitter;
 UCLASS(hidecategories = Object)
 class UNiagaraSystemFactoryNew : public UFactory
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
-	UNiagaraSystem* SystemToCopy = nullptr;
+public:
+	UNiagaraSystemFactoryNew();
+	
+	TWeakObjectPtr<UNiagaraSystem> SystemToCopy;
 	TArray<FVersionedNiagaraEmitter> EmittersToAddToNewSystem;
 
+private:
 	//~ Begin UFactory Interface
 	virtual bool ConfigureProperties() override;
+	virtual bool ConfigurePropertiesAsync(FOnFactoryConfigurePropertiesAsyncComplete OnComplete, FOnFactoryConfigurePropertiesAsyncCancelled OnCancelled) override;
 	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 	//~ Begin UFactory Interface	
 
@@ -30,7 +35,8 @@ public:
 
 private:
 	void TryAssignDefaultEffectType(UNiagaraSystem* System);
-	
+
+	void OnAssetsActivated(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type ActivationMethod);
 	bool OnAdditionalShouldFilterAsset(const FAssetData& AssetData) const;
 	void OnExtendAddFilterMenu(UToolMenu* ToolMenu) const;
 	TArray<TSharedRef<FFrontendFilter>> OnGetExtraFrontendFilters() const;

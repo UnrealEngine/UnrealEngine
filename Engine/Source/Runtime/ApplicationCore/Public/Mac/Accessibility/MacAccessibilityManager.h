@@ -5,6 +5,7 @@
 #if WITH_ACCESSIBILITY
 
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
+#include "Mac/MacSystemIncludes.h"
 
 @class FMacAccessibilityElement;
 

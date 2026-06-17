@@ -13,16 +13,11 @@
 
 namespace UE::Mutable::Private
 {
+	class NodeSkeletalMeshNew;
 
-	/** */
 	class NodeComponent : public Node
 	{
 	public:
-
-		TArray<Ptr<NodeLOD>> LODs;
-
-	public:
-
         // Node interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }
@@ -36,7 +31,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		inline ~NodeComponent() {}
+		inline ~NodeComponent() = default;
 
 	private:
 

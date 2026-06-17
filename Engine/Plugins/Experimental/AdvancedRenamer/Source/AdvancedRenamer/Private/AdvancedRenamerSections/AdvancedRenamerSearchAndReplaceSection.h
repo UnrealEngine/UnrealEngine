@@ -29,7 +29,7 @@ class FAdvancedRenamerSearchAndReplaceSection : public FAdvancedRenamerSectionBa
 public:
 	FAdvancedRenamerSearchAndReplaceSection();
 
-	virtual ~FAdvancedRenamerSearchAndReplaceSection() {}
+	virtual ~FAdvancedRenamerSearchAndReplaceSection() = default;
 
 	/** Init the given section */
 	virtual void Init(TSharedRef<IAdvancedRenamer> InRenamer) override;

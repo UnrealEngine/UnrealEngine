@@ -555,10 +555,7 @@ static void OnThemeEditorClosed(bool bSaved, TWeakPtr<FEditorStyleSettingsCustom
 		}
 		else
 		{
-			for (int32 ColorIndex = 0; ColorIndex < (int32)EStyleColor::MAX; ++ColorIndex)
-			{
-				USlateThemeManager::Get().ResetActiveColorToDefault((EStyleColor)ColorIndex);
-			}
+			USlateThemeManager::Get().ResetColorsToDefault();
 		}
 	}
 }

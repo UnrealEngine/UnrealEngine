@@ -3,17 +3,18 @@
 #include "EditorValidatorHelpers.h"
 
 #include "Algo/AllOf.h"
+#include "AnalyticsEventAttribute.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetDataToken.h"
-#include "Logging/MessageLog.h"
 #include "Containers/ArrayView.h"
+#include "EditorValidatorSubsystem.h"
+#include "JsonUtils/RapidJsonUtils.h"
+#include "Logging/MessageLog.h"
 #include "Misc/DataValidation.h"
 #include "Misc/WildcardString.h"
 
 namespace UE::DataValidation
 {
-
-const FName MessageLogName("AssetCheck");
 
 void AddAssetValidationMessages(
     FMessageLog& Log,
@@ -81,6 +82,69 @@ void AddAssetValidationMessages(
         }
     }
 }
+
+FText MakeTimestampedMessageLogPageTitle(const FText& BaseTitle)
+{
+	return MakeTimestampedMessageLogPageTitle(BaseTitle, FDateTime::UtcNow());
+}
+
+FText MakeTimestampedMessageLogPageTitle(const FText& BaseTitle, const FDateTime& UtcTimestamp)
+{
+	static const FTextFormat TimestampedPageTitleFmt = NSLOCTEXT("DataValidation", "TimestampedPageTitleFmt", "[{0}]\t{1}");
+	return FText::Format(TimestampedPageTitleFmt, FText::AsDateTime(UtcTimestamp, EDateTimeStyle::Short, EDateTimeStyle::Default), BaseTitle);
+}
+
+FString ValidationStatsToJsonString(const TMap<FTopLevelAssetPath, FValidatorStatistics>& ValidationStats)
+{
+	UE::Json::FDocument JsonDocument(rapidjson::kArrayType);
+	{
+		UE::Json::FArray JsonRootArray = JsonDocument.GetArray();
+		UE::Json::FAllocator& JsonAllocator = JsonDocument.GetAllocator();
+
+		for (const TTuple<FTopLevelAssetPath, FValidatorStatistics>& ValidationStatsPair : ValidationStats)
+		{
+			UE::Json::FValue ValidationStatsJsonObject(rapidjson::kObjectType);
+			{
+				FString ValidatorType = ValidationStatsPair.Key.GetAssetName().ToString();
+				ValidatorType.ToLowerInline();
+
+				ValidationStatsJsonObject.AddMember(
+					UE::Json::MakeStringRef(TEXTVIEW("validator_type")),
+					UE::Json::MakeStringValue(ValidatorType, JsonAllocator),
+					JsonAllocator);
+
+				ValidationStatsJsonObject.AddMember(
+					UE::Json::MakeStringRef(TEXTVIEW("total_duration_secs")),
+					ValidationStatsPair.Value.TotalDurationSeconds,
+					JsonAllocator);
+
+				ValidationStatsJsonObject.AddMember(
+					UE::Json::MakeStringRef(TEXTVIEW("assets_validated")),
+					ValidationStatsPair.Value.AssetsValidated,
+					JsonAllocator);
+			}
+			JsonRootArray.PushBack(MoveTemp(ValidationStatsJsonObject), JsonAllocator);
+		}
+	}
+
+	return UE::Json::WriteCompact(JsonDocument);
+}
+
+void ValidationStatsToAnalyticEventData(const TMap<FTopLevelAssetPath, FValidatorStatistics>& ValidationStats, TArray<FAnalyticsEventAttribute>& OutEventAttributes)
+{
+	// This matches the format used by FEditorTelemetry::RecordEvent_Cooking, where StatName ("Validation") is combined with each AttrName ("Stats") to form "{StatName}_{AttrName}"
+	// (see the below variant of ValidationStatsToAnalyticEventData)
+	OutEventAttributes.Emplace(TEXT("Validation_Stats"), FJsonFragment(ValidationStatsToJsonString(ValidationStats)));
+}
+
+#if ENABLE_COOK_STATS
+void ValidationStatsToAnalyticEventData(const TMap<FTopLevelAssetPath, FValidatorStatistics>& ValidationStats, FCookStatsManager::AddStatFuncRef AddStat)
+{
+	// StatName ("Validation") is combined with each AttrName ("Stats") in FEditorTelemetry::RecordEvent_Cooking, to form "{StatName}_{AttrName}"
+	// (see the above variant of ValidationStatsToAnalyticEventData)
+	AddStat(TEXT("Validation"), FCookStatsManager::CreateKeyValueArray(TEXT("Stats"), ValidationStatsToJsonString(ValidationStats)));
+}
+#endif
 
 struct FLogMessageGathererImpl : public FOutputDevice
 {

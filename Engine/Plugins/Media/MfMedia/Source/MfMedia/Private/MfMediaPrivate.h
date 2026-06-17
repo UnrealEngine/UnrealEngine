@@ -43,7 +43,7 @@
 	#include "Microsoft/HideMicrosoftPlatformTypes.h"
 
 #elif PLATFORM_WINDOWS && !UE_SERVER
-	#pragma message("Skipping MfMedia (requires WINVER >= 0x0601, but WINVER is " PREPROCESSOR_TO_STRING(WINVER) ")")
+	#pragma message("Skipping MfMedia (requires WINVER >= 0x0601, but WINVER is " UE_STRINGIZE(WINVER) ")")
 
 #endif //MFMEDIA_SUPPORTED_PLATFORM
 

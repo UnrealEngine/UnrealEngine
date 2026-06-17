@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Views/STreeView.h"
@@ -119,7 +119,6 @@ private:
 	UE_API FText GetVarOptionComboBoxToolTip() const;
 	UE_API void OnVarOptionComboOpening();
 	UE_API bool IsVarOptionEnabled() const;
-	UE_API TSharedPtr<FString> GetVarOptionString(FName VarOptionName) const;
 
 	UE_API ECheckBoxState IsPinChecked() const;
 	UE_API void OnPinCheckStatusChanged(ECheckBoxState NewState);

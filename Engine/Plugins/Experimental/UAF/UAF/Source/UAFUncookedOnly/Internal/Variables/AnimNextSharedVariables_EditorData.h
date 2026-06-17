@@ -9,26 +9,26 @@
 
 #define UE_API UAFUNCOOKEDONLY_API
 
-class UAnimNextSharedVariablesFactory;
+class UUAFSharedVariablesFactory;
 
 namespace UE::UAF::UncookedOnly
 {
 	struct FUtils;
 }
 
-/** Editor data for AnimNext data interfaces */
+/** Editor data for UAF shared variables */
 UCLASS(MinimalAPI)
-class UAnimNextSharedVariables_EditorData : public UAnimNextRigVMAssetEditorData
+class UUAFSharedVariables_EditorData : public UUAFRigVMAssetEditorData
 {
 	GENERATED_BODY()
 
 protected:
-	// UAnimNextRigVMAssetEditorData interface
+	// UUAFRigVMAssetEditorData interface
 	virtual UScriptStruct* GetExecuteContextStruct() const override { return FAnimNextExecuteContext::StaticStruct(); }
-	UE_API virtual TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> GetEntryClasses() const override;
-	UE_API virtual void CustomizeNewAssetEntry(UAnimNextRigVMAssetEntry* InNewEntry) const override;
+	UE_API virtual TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> GetEntryClasses() const override;
+	UE_API virtual void CustomizeNewAssetEntry(UUAFRigVMAssetEntry* InNewEntry) const override;
 
-	friend class UAnimNextSharedVariablesFactory;
+	friend class UUAFSharedVariablesFactory;
 	friend UE::UAF::UncookedOnly::FUtils;
 };
 

@@ -24,7 +24,7 @@ AProceduralMeshActor::AProceduralMeshActor()
 
 AProceduralMeshActor::~AProceduralMeshActor()
 {
-	UE_LOG(LogTemp, Log, TEXT("Actor being destructed"));
+	UE_LOGF(LogTemp, Log, "Actor being destructed");
 }
 
 void AProceduralMeshActor::InitSceneCaptureComponent()
@@ -63,7 +63,7 @@ void AProceduralMeshActor::InitMeshObj()
 void AProceduralMeshActor::BeginPlay()
 {
 	Super::BeginPlay();
-	UE_LOG(LogTemp, Warning, TEXT("Actor lifespan %f"), GetLifeSpan());
+	UE_LOGF(LogTemp, Warning, "Actor lifespan %f", GetLifeSpan());
 }
 
 // Called every frame

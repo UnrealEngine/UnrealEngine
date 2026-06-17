@@ -44,7 +44,7 @@ namespace EpicGames.UHT.Tokenizer
 		public static bool TryOptionalAPIMacro(this IUhtTokenReader tokenReader, out UhtToken apiMacroToken)
 		{
 			ref UhtToken token = ref tokenReader.PeekToken();
-			if (token.IsIdentifier() && token.Value.Span.EndsWith("_API"))
+			if (token.IsIdentifier() && token.Value.Span.EndsWith("_API", StringComparison.Ordinal))
 			{
 				apiMacroToken = token;
 				tokenReader.ConsumeToken();
@@ -207,9 +207,9 @@ namespace EpicGames.UHT.Tokenizer
 			}
 
 			// Test for known delegate and event macros.
-			if (span.StartsWith("DECLARE_MULTICAST_DELEGATE") ||
-				span.StartsWith("DECLARE_DELEGATE") ||
-				span.StartsWith("DECLARE_EVENT"))
+			if (span.StartsWith("DECLARE_MULTICAST_DELEGATE", StringComparison.Ordinal) ||
+				span.StartsWith("DECLARE_DELEGATE", StringComparison.Ordinal) ||
+				span.StartsWith("DECLARE_EVENT", StringComparison.Ordinal))
 			{
 				return true;
 			}

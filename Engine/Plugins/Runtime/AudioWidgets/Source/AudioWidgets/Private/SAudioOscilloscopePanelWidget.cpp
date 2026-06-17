@@ -376,7 +376,7 @@ void SAudioOscilloscopePanelWidget::CreateChannelCombobox()
 	{
 		if (!InChannel.IsValid())
 		{
-			UE_LOG(LogAudioWidgets, Verbose, TEXT("Oscilloscope channel selection changed but the TSharedPtr that carries the channel number FString is null."));
+			UE_LOGF(LogAudioWidgets, Verbose, "Oscilloscope channel selection changed but the TSharedPtr that carries the channel number FString is null.");
 			return;
 		}
 
@@ -422,7 +422,7 @@ void SAudioOscilloscopePanelWidget::CreateTriggerModeCombobox()
 	{
 		if (!InTriggerMode.IsValid())
 		{
-			UE_LOG(LogAudioWidgets, Verbose, TEXT("Oscilloscope trigger mode selection changed but the TSharedPtr that carries the trigger mode is null."));
+			UE_LOGF(LogAudioWidgets, Verbose, "Oscilloscope trigger mode selection changed but the TSharedPtr that carries the trigger mode is null.");
 			return;
 		}
 
@@ -514,7 +514,7 @@ void SAudioOscilloscopePanelWidget::CreateTriggerThresholdKnob()
 		}
 		else
 		{
-			UE_LOG(LogAudioWidgets, Warning, TEXT("Unmatched oscilloscope widget transaction."));
+			UE_LOGF(LogAudioWidgets, Warning, "Unmatched oscilloscope widget transaction.");
 		}
 	};
 
@@ -586,7 +586,7 @@ void SAudioOscilloscopePanelWidget::CreateTimeWindowKnob()
 		}
 		else
 		{
-			UE_LOG(LogAudioWidgets, Warning, TEXT("Unmatched oscilloscope widget transaction."));
+			UE_LOGF(LogAudioWidgets, Warning, "Unmatched oscilloscope widget transaction.");
 		}
 	};
 
@@ -652,7 +652,7 @@ void SAudioOscilloscopePanelWidget::CreateAnalysisPeriodKnob()
 		}
 		else
 		{
-			UE_LOG(LogAudioWidgets, Warning, TEXT("Unmatched oscilloscope widget transaction."));
+			UE_LOGF(LogAudioWidgets, Warning, "Unmatched oscilloscope widget transaction.");
 		}
 	};
 

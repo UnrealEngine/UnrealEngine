@@ -6,6 +6,7 @@
 #include "PCapDataTable.h"
 #include "PCapDatabase.h"
 #include "PCapSessionTemplate.h"
+#include "PCapWorkflowCustomization.h"
 #include "Table/AssetDefinition_DataTable.h"
 
 #include "PCapAssetDefinition.generated.h"
@@ -24,7 +25,13 @@ class PERFORMANCECAPTUREWORKFLOW_API UAssetDefinition_PCapDataTable : public UAs
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UPCapDataTable::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Misc) };
+		static const FAssetCategoryPath Categories[] =
+		{
+			FAssetCategoryPath(
+				FAssetCategoryPath(NSLOCTEXT("AssetDefinition", "PCapDataTable_AssetCategory", "Virtual Production")),
+				NSLOCTEXT("AssetDefinition", "PCapDataTable_CategorySection", "Performance Capture"), ECategoryMenuType::Section)
+		};
+
 		return Categories;
 	}
 	virtual bool CanImport() const override { return true; }
@@ -40,6 +47,17 @@ public:
 	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetDefinition", "PCapDataAsset", "PCap DataAsset"); }
 	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(161, 57, 191)); }
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UPCapDataAsset::StaticClass(); }
+	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
+	{
+		static const FAssetCategoryPath Categories[] =
+		{
+			FAssetCategoryPath(
+				FAssetCategoryPath(NSLOCTEXT("AssetDefinition", "PCapDataAsset_AssetCategory", "Virtual Production")),
+				NSLOCTEXT("AssetDefinition", "PCapDataAsset_CategorySection", "Performance Capture"), ECategoryMenuType::Section)
+		};
+
+		return Categories;
+	}
 	// UAssetDefinition End
 };
 
@@ -84,6 +102,7 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UPCapPropDataAsset::StaticClass(); }
 	// UAssetDefinition End
 };
+
 UCLASS()
 class UAssetDefinition_SessionTemplateAsset : public UAssetDefinition_PCapDataAsset
 {
@@ -95,5 +114,19 @@ public:
 	virtual const FSlateBrush* GetIconBrush(const FAssetData& InAssetData, const FName InClassName) const override;
 	virtual const FSlateBrush* GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const override;
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UPCapSessionTemplate::StaticClass(); }
+	// UAssetDefinition End
+};
+UCLASS()
+class UAssetDefinition_PCapDataWorkflowCustomization : public UAssetDefinition_DataAsset
+{
+	GENERATED_BODY()
+public:
+	
+	// UAssetDefinition Implementation
+	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetDefinition", "PCapDataAsset", "PCap DataAsset"); }
+	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(161, 57, 191)); }
+	virtual const FSlateBrush* GetIconBrush(const FAssetData& InAssetData, const FName InClassName) const override;
+	virtual const FSlateBrush* GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const override;
+	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UPCapWorkflowCustomization::StaticClass(); }
 	// UAssetDefinition End
 };

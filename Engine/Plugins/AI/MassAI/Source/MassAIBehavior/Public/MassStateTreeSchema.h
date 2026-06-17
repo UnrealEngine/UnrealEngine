@@ -20,6 +20,14 @@ public:
 	/** Fetches a read-only view of the Mass-relevant requirements of the associated StateTee */
 	const TArray<FMassStateTreeDependency>& GetDependencies() const;
 
+#if WITH_EDITOR
+	virtual bool AllowQueuedCompilation() const override
+	{
+		// If queued, they might be compiled in a mass worker thread via CompileIfNeededSynchronously.
+		return false;
+	}
+#endif
+
 protected:
 	UE_API virtual bool IsStructAllowed(const UScriptStruct* InScriptStruct) const override;
 	UE_API virtual bool IsExternalItemAllowed(const UStruct& InStruct) const override;

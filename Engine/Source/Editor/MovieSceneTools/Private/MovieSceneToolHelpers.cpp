@@ -56,6 +56,7 @@
 #include "Evaluation/MovieSceneEvaluationTrack.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "IMovieScenePlayer.h"
+#include "TrackEditors/TransformTrackEditor.h"
 #include "Tracks/MovieSceneCinematicShotTrack.h"
 #include "Tracks/MovieSceneCameraCutTrack.h"
 #include "Tracks/MovieScene3DConstraintTrack.h"
@@ -720,11 +721,14 @@ FString MovieSceneToolHelpers::GenerateNewSubsequenceName(const TArray<UMovieSce
 	return ComposeShotName(SubsequencePrefix, ProjectSettings->FirstShotNumber, ProjectSettings->FirstTakeNumber, ProjectSettings->ShotNumDigits, ProjectSettings->TakeNumDigits);
 }
 
-UMovieSceneSequence* MovieSceneToolHelpers::CreateSequence(FString& NewSequenceName, FString& NewSequencePath, UMovieSceneSubSection* SectionToDuplicate)
+UMovieSceneSequence* MovieSceneToolHelpers::CreateSequence(FString& NewSequenceName, FString& NewSequencePath, UMovieSceneSubSection* SectionToDuplicate, TSubclassOf<UMovieSceneSequence> SequenceClass)
 {
 	// Create a new level sequence asset with the appropriate name
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
+	if (!SequenceClass)
+	{
+		SequenceClass = ULevelSequence::StaticClass();
+	}
 	UObject* NewAsset = nullptr;
 	for (TObjectIterator<UClass> It; It; ++It)
 	{
@@ -732,7 +736,7 @@ UMovieSceneSequence* MovieSceneToolHelpers::CreateSequence(FString& NewSequenceN
 		if (CurrentClass->IsChildOf(UFactory::StaticClass()) && !(CurrentClass->HasAnyClassFlags(CLASS_Abstract)))
 		{
 			UFactory* Factory = Cast<UFactory>(CurrentClass->GetDefaultObject());
-			if (Factory->CanCreateNew() && Factory->ImportPriority >= 0 && Factory->SupportedClass == ULevelSequence::StaticClass())
+			if (Factory->CanCreateNew() && Factory->ImportPriority >= 0 && Factory->SupportedClass == SequenceClass)
 			{
 				if (SectionToDuplicate != nullptr)
 				{
@@ -740,7 +744,7 @@ UMovieSceneSequence* MovieSceneToolHelpers::CreateSequence(FString& NewSequenceN
 				}
 				else
 				{
-					NewAsset = AssetTools.CreateAssetWithDialog(NewSequenceName, NewSequencePath, ULevelSequence::StaticClass(), Factory);
+					NewAsset = AssetTools.CreateAssetWithDialog(NewSequenceName, NewSequencePath, SequenceClass, Factory);
 				}
 				break;
 			}
@@ -1171,11 +1175,11 @@ void MovieSceneToolHelpers::MovieSceneTranslatorLogOutput(FMovieSceneTranslator 
 	{
 		if (Message->GetSeverity() == EMessageSeverity::Error)
 		{
-			UE_LOG(LogMovieScene, Error, TEXT("%s"), *Message->ToText().ToString());
+			UE_LOGF(LogMovieScene, Error, "%ls", *Message->ToText().ToString());
 		}
 		else if (Message->GetSeverity() == EMessageSeverity::Warning)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("%s"), *Message->ToText().ToString());
+			UE_LOGF(LogMovieScene, Warning, "%ls", *Message->ToText().ToString());
 
 		}
 	}
@@ -2337,7 +2341,7 @@ private:
 		FMovieSceneSequenceTransform RootToLocalTransform;
 		if (Sequencer.IsValid())
 		{
-			RootToLocalTransform = Sequencer.Pin()->GetFocusedMovieSceneSequenceTransform();
+			RootToLocalTransform = Sequencer.Pin()->GetFocusedMovieSceneSequenceTransformUnwarped();
 		}
 
 		const bool bValid = MovieSceneToolHelpers::ExportFBXFromControlRigChannels(
@@ -3153,8 +3157,9 @@ bool ImportFBXTransform(FString NodeName, FGuid ObjectBinding, UnFbx::FFbxCurves
 	}
 	if (DoubleChannels[4].Get())
 	{
+		const bool bNegateTangents = ImportFBXSettings->bForceFrontXAxis;
 		DoubleChannels[4].Get()->SetDefault(Rotation.Y);
-		ImportTransformChannelToDouble(EulerRotation[1], DoubleChannels[4].Get(), FrameRate, false, true);
+		ImportTransformChannelToDouble(EulerRotation[1], DoubleChannels[4].Get(), FrameRate, bNegateTangents, true);
 	}
 	if (DoubleChannels[5].Get())
 	{
@@ -3747,14 +3752,15 @@ private:
 		bool bMatchByNameOnly = ImportFBXSettings->bMatchByNameOnly;
 		if (ObjectBindingMap.Num() == 1 && bMatchByNameOnly)
 		{
-			UE_LOG(LogMovieScene, Display, TEXT("Fbx Import: Importing onto one selected binding, disabling match by name only."));
+			UE_LOGF(LogMovieScene, Display, "Fbx Import: Importing onto one selected binding, disabling match by name only.");
 			bMatchByNameOnly = false;
 		}
 
 		// Import static cameras first
 		ImportFBXCamera(FbxImporter, Sequence, *Sequencer, ObjectBindingMap, bMatchByNameOnly, bCreateCameras.IsSet() ? bCreateCameras.GetValue() : ImportFBXSettings->bCreateCameras);
 
-		UWorld* World = Sequencer->GetPlaybackContext()->GetWorld();
+		UObject* PlaybackContext = Sequencer->GetPlaybackContext();
+		UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
 		bool bValid = MovieSceneToolHelpers::ImportFBXIfReady(World, Sequence, Sequencer, Sequencer->GetFocusedTemplateID(), ObjectBindingMap, ImportFBXSettings, InOutParams, Sequencer);
 	
 		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
@@ -3871,13 +3877,13 @@ bool MovieSceneToolHelpers::ImportFBXIfReady(UWorld* World, UMovieSceneSequence*
 		}
 
 		bool bFoundMatch = false;
-		for (auto It = ObjectBindingMap.CreateConstIterator(); It; ++It)
+		for (auto It = ObjectBindingMap.CreateIterator(); It; ++It)
 		{
 			if (FCString::Strcmp(*It.Value().ToUpper(), *NodeName.ToUpper()) == 0)
 			{
 				MovieSceneToolHelpers::ImportFBXNode(NodeName, CurveAPI, Sequence, Player, TemplateID, It.Key(), Sequencer);
 
-				ObjectBindingMap.Remove(It.Key());
+				It.RemoveCurrent();
 				AllNodeNames.RemoveAt(NodeIndex);
 
 				bFoundMatch = true;
@@ -3910,7 +3916,7 @@ bool MovieSceneToolHelpers::ImportFBXIfReady(UWorld* World, UMovieSceneSequence*
 			{
 				MovieSceneToolHelpers::ImportFBXNode(NodeName, CurveAPI, Sequence, Player, TemplateID, It.Key(), Sequencer);
 
-				UE_LOG(LogMovieScene, Warning, TEXT("Fbx Import: Failed to find any matching node for (%s). Defaulting to first available (%s)."), *NodeName, *It.Value());
+				UE_LOGF(LogMovieScene, Warning, "Fbx Import: Failed to find any matching node for (%ls). Defaulting to first available (%ls).", *NodeName, *It.Value());
 				ObjectBindingMap.Remove(It.Key());
 				AllNodeNames.RemoveAt(NodeIndex);
 				continue;
@@ -3922,7 +3928,7 @@ bool MovieSceneToolHelpers::ImportFBXIfReady(UWorld* World, UMovieSceneSequence*
 
 	for (FString NodeName : AllNodeNames)
 	{
-		UE_LOG(LogMovieScene, Warning, TEXT("Fbx Import: Failed to find any matching node for (%s)."), *NodeName);
+		UE_LOGF(LogMovieScene, Warning, "Fbx Import: Failed to find any matching node for (%ls).", *NodeName);
 	}
 
 	// restore
@@ -4077,16 +4083,19 @@ bool MovieSceneToolHelpers::ExportFBX(UWorld* World, const FAnimExportSequencePa
 	Exporter->SetTransformBaking(false);
 	Exporter->SetKeepHierarchy(true);
 
-	ExportLevelMesh(Exporter, World->PersistentLevel, AESP.Player, Bindings, NodeNameAdapter, Template);
-
-	// Export streaming levels and actors
-	for (ULevelStreaming* StreamingLevel : World->GetStreamingLevels())
+	if (World)
 	{
-		if (StreamingLevel)
+		ExportLevelMesh(Exporter, World->PersistentLevel, AESP.Player, Bindings, NodeNameAdapter, Template);
+
+		// Export streaming levels and actors
+		for (ULevelStreaming* StreamingLevel : World->GetStreamingLevels())
 		{
-			if (ULevel* Level = StreamingLevel->GetLoadedLevel())
+			if (StreamingLevel)
 			{
-				ExportLevelMesh(Exporter, Level, AESP.Player, Bindings, NodeNameAdapter, Template);
+				if (ULevel* Level = StreamingLevel->GetLoadedLevel())
+				{
+					ExportLevelMesh(Exporter, Level, AESP.Player, Bindings, NodeNameAdapter, Template);
+				}
 			}
 		}
 	}
@@ -4194,7 +4203,7 @@ bool MovieSceneToolHelpers::BakeToSkelMeshToCallbacks(const FAnimExportSequenceP
 	TArray< USkeletalMeshComponent*> SkelMeshComps;
 	if (!ExportOptions)
 	{
-		UE_LOG(LogMovieScene, Warning, TEXT(" MovieSceneToolHelpers::BakeToSkelMesh functions require a valid AnimSeqExportOption"));
+		UE_LOGF(LogMovieScene, Warning, " MovieSceneToolHelpers::BakeToSkelMesh functions require a valid AnimSeqExportOption");
 		return false;
 	}
 	if (ExportOptions->bEvaluateAllSkeletalMeshComponents)
@@ -4215,7 +4224,7 @@ bool MovieSceneToolHelpers::BakeToSkelMeshToCallbacks(const FAnimExportSequenceP
 		InSkelMeshComp->RecalcRequiredBones(0);
 		if (InSkelMeshComp->GetBoneSpaceTransforms().Num() <= 0)
 		{
-			UE_LOG(LogMovieScene, Error, TEXT("Error Ba"));
+			UE_LOGF(LogMovieScene, Error, "Error Ba");
 			return false;
 		}
 	}
@@ -4397,12 +4406,12 @@ static FString GetSlateFromMovieSceneSequence(UMovieSceneSequence* MovieSceneSeq
 			}
 			else
 			{
-				UE_LOG(LogMovieScene, Error, TEXT("TakesMetaData::Slate property was found, but it unexpectedly was not a String property."));
+				UE_LOGF(LogMovieScene, Error, "TakesMetaData::Slate property was found, but it unexpectedly was not a String property.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogMovieScene, Error, TEXT("TakesMetaData class was found, but it unexpectedly did not have a Slate property."));
+			UE_LOGF(LogMovieScene, Error, "TakesMetaData class was found, but it unexpectedly did not have a Slate property.");
 		}
 	}
 
@@ -4414,7 +4423,7 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 {
 	if (AnimSequence == nullptr || ExportOptions == nullptr || AESP.MovieSceneSequence == nullptr || AESP.RootMovieSceneSequence == nullptr || SkelMeshComp == nullptr)
 	{
-		UE_LOG(LogMovieScene, Error, TEXT("MovieSceneToolHelpers::ExportToAnimSequence All parameters must be valid."));
+		UE_LOGF(LogMovieScene, Error, "MovieSceneToolHelpers::ExportToAnimSequence All parameters must be valid.");
 		return false;
 	}
 
@@ -4451,14 +4460,17 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 			RecordingSettings.Length = 0;
 			RecordingSettings.bRemoveRootAnimation = false;
 			RecordingSettings.bCheckDeltaTimeAtBeginning = false;
+			RecordingSettings.bSetRetargetSourceAsset = ExportOptions->bSetRetargetSourceAsset;
 			RecordingSettings.bRecordTransforms = ExportOptions->bExportTransforms;
 			RecordingSettings.bRecordMorphTargets = ExportOptions->bExportMorphTargets;
 			RecordingSettings.bRecordAttributeCurves = ExportOptions->bExportAttributeCurves;
 			RecordingSettings.bRecordMaterialCurves = ExportOptions->bExportMaterialCurves;
+			RecordingSettings.bSkipCurvesWithZeroValue = ExportOptions->bSkipCurvesWithZeroValue;
 			RecordingSettings.bRecordInWorldSpace = ExportOptions->bRecordInWorldSpace;
 			RecordingSettings.IncludeAnimationNames = ExportOptions->IncludeAnimationNames;
 			RecordingSettings.ExcludeAnimationNames = ExportOptions->ExcludeAnimationNames;
-			RecordingSettings.bTransactRecording = ExportOptions->bTransactRecording;
+			RecordingSettings.bRemoveExcludedCurves = ExportOptions->bRemoveExcludedCurves;
+			RecordingSettings.bTransactRecording = false; //don't do this it breaks undo's
 			AnimationRecorder.Init(SkelMeshComp, AnimSequence, nullptr, RecordingSettings);
 		});
 
@@ -4666,22 +4678,43 @@ void FAllSpawnableRestoreState::SaveStateForSpawnable(bool& bInOutWasChanged, TM
 
 	SpawnOwnershipSetter(ESpawnOwnership::RootSequence);
 
-	UMovieSceneSpawnTrack* SpawnTrack = WeakMovieScene->FindTrack<UMovieSceneSpawnTrack>(BindingGuid);
-
-	if (SpawnTrack && SpawnTrack->GetAllSections().Num() > 0)
+	const UMovieSceneSpawnTrack* SpawnTrack = WeakMovieScene->FindTrack<UMovieSceneSpawnTrack>(BindingGuid);
+	if (SpawnTrack && !SpawnTrack->IsEmpty())
 	{
-		// Start a transaction that will be undone later for the modifications to the spawn track
-		if (!bInOutWasChanged)
+		if (UMovieSceneSpawnSection* SpawnSection = Cast<UMovieSceneSpawnSection>(SpawnTrack->GetAllSections()[0]))
 		{
-			GEditor->BeginTransaction(NSLOCTEXT("MovieSceneToolHelpers", "SpwanableRestoreState", "SpawnableRestoreState"));
+			// no need to modify the spawned state if it's constant
+			auto ShouldSectionBeModified = [SpawnSection]()
+			{
+				const FMovieSceneBoolChannel& SpawnedChannel = SpawnSection->GetChannel();
+				const TArrayView<const bool>& Values = SpawnedChannel.GetValues();
+				if (!Values.IsEmpty())
+				{
+					for (int32 Index = 1; Index < Values.Num(); Index++)
+					{
+						if (Values[Index] != Values[Index-1])
+						{
+							return true;
+						}
+					}
+				}
+				return false;
+			};
+		
+			if (ShouldSectionBeModified())
+			{
+				// Start a transaction that will be undone later for the modifications to the spawn track
+				if (!bInOutWasChanged)
+				{
+					GEditor->BeginTransaction(NSLOCTEXT("MovieSceneToolHelpers", "SpwanableRestoreState", "SpawnableRestoreState"));
+					bInOutWasChanged = true;
+				}
+
+				// spawn it by default 
+				SpawnSection->Modify();
+				SpawnSection->GetChannel().SetDefault(true);
+			}
 		}
-
-		bInOutWasChanged = true;
-
-		UMovieSceneSpawnSection* SpawnSection = Cast<UMovieSceneSpawnSection>(SpawnTrack->GetAllSections()[0]);
-		SpawnSection->Modify();
-		SpawnSection->GetChannel().Reset();
-		SpawnSection->GetChannel().SetDefault(true);
 	}
 
 	UMovieSceneBindingLifetimeTrack* BindingLifetimeTrack = WeakMovieScene->FindTrack<UMovieSceneBindingLifetimeTrack>(BindingGuid);
@@ -4703,7 +4736,8 @@ void FAllSpawnableRestoreState::SaveStateForSpawnable(bool& bInOutWasChanged, TM
 		NewSection->SetRange(TRange<FFrameNumber>::All());
 		BindingLifetimeTrack->AddSection(*NewSection);
 	}
-};
+}
+
 FAllSpawnableRestoreState::FAllSpawnableRestoreState(TSharedPtr<UE::MovieScene::FSharedPlaybackState> InSharedPlaybackState, UMovieScene* InMovieScene)
 	: SharedPlaybackState(InSharedPlaybackState)
 {
@@ -4711,7 +4745,7 @@ FAllSpawnableRestoreState::FAllSpawnableRestoreState(TSharedPtr<UE::MovieScene::
 	TSharedPtr<UE::MovieScene::FSharedPlaybackState> SharedPlaybackStateToUse = SharedPlaybackState;
 	if (!SharedPlaybackStateToUse)
 	{
-		UE_LOG(LogMovieScene, Warning, TEXT("FAllSpawnableRestoreState requires a valid FSharedPlaybackState"));
+		UE_LOGF(LogMovieScene, Warning, "FAllSpawnableRestoreState requires a valid FSharedPlaybackState");
 		return;
 	}
 	if (InMovieScene)
@@ -4738,7 +4772,7 @@ FAllSpawnableRestoreState::FAllSpawnableRestoreState(TSharedPtr<UE::MovieScene::
 			}
 			else
 			{
-				UE_LOG(LogMovieScene, Warning, TEXT("FAllSpawnableRestoreState requires a valid Root Sequence from FSharedPlaybackState"));
+				UE_LOGF(LogMovieScene, Warning, "FAllSpawnableRestoreState requires a valid Root Sequence from FSharedPlaybackState");
 				return;
 			}
 		}
@@ -5095,6 +5129,8 @@ static void GetSequencerActorWorldTransforms(IMovieScenePlayer* Player, FMovieSc
 			}
 
 			const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
+			const float DeltaTime = DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f;
+			
 			for (int32 Index = 0; Index < Frames.Num(); ++Index)
 			{
 				FFrameNumber FrameNumber = Frames[Index];
@@ -5117,7 +5153,7 @@ static void GetSequencerActorWorldTransforms(IMovieScenePlayer* Player, FMovieSc
 
 
 				{
-					const UE::Anim::FEvaluationForCachingScope CachingScope(DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f);
+					const UE::Anim::FEvaluationForCachingScope CachingScope(DeltaTime);
 					const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(Actor->GetWorld());
 					Controller.EvaluateAllConstraints();
 				}
@@ -5165,6 +5201,122 @@ static void GetSequencerActorWorldTransforms(IMovieScenePlayer* Player, FMovieSc
 			}
 		}	
 	}
+}
+
+void MovieSceneToolHelpers::RunSequencerTasks(
+	ISequencer* Sequencer,
+	UWorld* World,
+	const TArray<FFrameNumber>& Frames,
+	const TArrayView<TFunction<void(int32)>>& Tasks)
+{
+	if (Frames.IsEmpty() || Tasks.IsEmpty())
+	{
+		return;
+	}
+
+	UMovieSceneSequence* MovieSceneSequence = Sequencer ? Sequencer->GetFocusedMovieSceneSequence() : nullptr;
+	UMovieScene* MovieScene = MovieSceneSequence ? MovieSceneSequence->GetMovieScene() : nullptr;
+	if (!MovieScene)
+	{
+		return;
+	}
+	
+	FFrameRate TickResolution = MovieScene->GetTickResolution();
+	FMovieSceneRootEvaluationTemplateInstance& EvaluationTemplate = Sequencer->GetEvaluationTemplate();
+	const FMovieSceneInverseSequenceTransform InverseSequenceTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
+	
+	FMovieSceneToolsAnimationBakingWrapper BakeWrapper(MovieScene);
+	BakeWrapper.Start();
+
+	const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
+	const float DeltaTime = DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f;
+	
+	for (int32 Index = 0; Index < Frames.Num(); ++Index)
+	{
+		FFrameNumber FrameNumber = Frames[Index];
+		FFrameTime GlobalTime = InverseSequenceTransform.TryTransformTime(FrameNumber).Get(FrameNumber); //player evals in root time so need to go back to it.
+
+		BakeWrapper.PreEvaluate(FrameNumber);
+
+		FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, TickResolution), Sequencer->GetPlaybackStatus()).SetHasJumped(true);
+		if (Index == 0) // similar with baking first time in we need to evaluate twice (think due to double buffering that happens with skel mesh components).
+		{
+			EvaluationTemplate.EvaluateSynchronousBlocking(Context);
+		}
+		EvaluationTemplate.EvaluateSynchronousBlocking(Context);
+
+		if (World)
+		{
+			const UE::Anim::FEvaluationForCachingScope CachingScope(DeltaTime);
+			const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+			Controller.EvaluateAllConstraints();
+		}
+
+		BakeWrapper.PostEvaluate(FrameNumber);
+
+		for (const TFunction<void(int32)>& Task: Tasks)
+		{
+			Task(Index);
+		}
+	}
+
+	BakeWrapper.Stop();
+}
+
+void MovieSceneToolHelpers::RunSequencerTask(
+		ISequencer* Sequencer,
+		UWorld* World,
+		const TArray<FFrameNumber>& Frames,
+		const TFunctionRef<void(int32)>& Task)
+{
+	if (Frames.IsEmpty())
+	{
+		return;
+	}
+
+	UMovieSceneSequence* MovieSceneSequence = Sequencer ? Sequencer->GetFocusedMovieSceneSequence() : nullptr;
+	UMovieScene* MovieScene = MovieSceneSequence ? MovieSceneSequence->GetMovieScene() : nullptr;
+	if (!MovieScene)
+	{
+		return;
+	}
+	
+	FFrameRate TickResolution = MovieScene->GetTickResolution();
+	FMovieSceneRootEvaluationTemplateInstance& EvaluationTemplate = Sequencer->GetEvaluationTemplate();
+	const FMovieSceneInverseSequenceTransform InverseSequenceTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
+	
+	FMovieSceneToolsAnimationBakingWrapper BakeWrapper(MovieScene);
+	BakeWrapper.Start();
+
+	const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
+	const float DeltaTime = DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f;
+	for (int32 Index = 0; Index < Frames.Num(); ++Index)
+	{
+		FFrameNumber FrameNumber = Frames[Index];
+		FFrameTime GlobalTime = InverseSequenceTransform.TryTransformTime(FrameNumber).Get(FrameNumber); //player evals in root time so need to go back to it.
+
+		BakeWrapper.PreEvaluate(FrameNumber);
+
+		FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, TickResolution), Sequencer->GetPlaybackStatus()).SetHasJumped(true);
+		if (Index == 0) // similar with baking first time in we need to evaluate twice (think due to double buffering that happens with skel mesh components).
+		{
+			EvaluationTemplate.EvaluateSynchronousBlocking(Context);
+		}
+		EvaluationTemplate.EvaluateSynchronousBlocking(Context);
+
+		if (World)
+		{
+			const UE::Anim::FEvaluationForCachingScope CachingScope(DeltaTime);
+			const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+			Controller.EvaluateAllConstraints();
+		}
+
+		BakeWrapper.PostEvaluate(FrameNumber);
+
+		Task(Index);
+	}
+
+	BakeWrapper.Stop();
 }
 
 static void GetNonSequencerActorWorldTransforms(IMovieScenePlayer* Player, FMovieSceneSequenceTransform RootToLocalTransform, UMovieSceneSequence* InSequence, FMovieSceneSequenceIDRef Template, const FActorForWorldTransforms& ActorSelection, const TArray<FFrameNumber>& Frames, TArray<FTransform>& OutTransforms)
@@ -5226,7 +5378,7 @@ void MovieSceneToolHelpers::GetActorWorldTransforms(ISequencer* Sequencer, const
 	{
 		if (Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->FindTrack<UMovieScene3DTransformTrack>(ObjectHandle))
 		{
-			GetSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransform(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
+			GetSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
 			return;
 		}
 	}
@@ -5236,18 +5388,18 @@ void MovieSceneToolHelpers::GetActorWorldTransforms(ISequencer* Sequencer, const
 	{
 		if (Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->FindTrack<UMovieScene3DTransformTrack>(ObjectHandle))
 		{
-			GetSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransform(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
+			GetSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
 			return;
 		}
 	}
 	if (bAvoidEvaluates)
 	{
 		TArray<FFrameNumber> NoFrame; //this will make sure we don't evaluate
-		GetNonSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransform(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, NoFrame, OutWorldTransforms);
+		GetNonSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, NoFrame, OutWorldTransforms);
 	}
 	else
 	{
-		GetNonSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransform(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
+		GetNonSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
 	}
 }
 
@@ -5266,7 +5418,7 @@ bool MovieSceneToolHelpers::IsValidAsset(UMovieSceneSequence* Sequence, const FA
 	FText FailureReason;
 	if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(InAssetData, &FailureReason))
 	{
-		UE_LOG(LogMovieScene, Warning, TEXT("%s cannot reference because: %s"), *GetNameSafe(Sequence), *FailureReason.ToString());
+		UE_LOGF(LogMovieScene, Warning, "%ls cannot reference because: %ls", *GetNameSafe(Sequence), *FailureReason.ToString());
 		return false;
 	}
 	return true;
@@ -5277,7 +5429,7 @@ void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneFloatV
 	int32 ExistingIndex = ChannelData.FindKey(Time);
 	if (ExistingIndex != INDEX_NONE)
 	{
-		FMovieSceneFloatValue& FloatValue = ChannelData.GetValues()[ExistingIndex]; //-V758
+		FMovieSceneFloatValue& FloatValue = ChannelData.GetValues()[ExistingIndex];
 		FloatValue.Value = Value;
 	}
 	else
@@ -5341,7 +5493,7 @@ void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneFloatV
 	int32 ExistingIndex = ChannelData.FindKey(Time);
 	if (ExistingIndex != INDEX_NONE)
 	{
-		FMovieSceneFloatValue& FloatValue = ChannelData.GetValues()[ExistingIndex]; //-V758
+		FMovieSceneFloatValue& FloatValue = ChannelData.GetValues()[ExistingIndex];
 		FloatValue.Value = Value.Value;
 	}
 	else
@@ -5387,7 +5539,7 @@ void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneDouble
 	int32 ExistingIndex = ChannelData.FindKey(Time);
 	if (ExistingIndex != INDEX_NONE)
 	{
-		FMovieSceneDoubleValue& DoubleValue = ChannelData.GetValues()[ExistingIndex]; //-V758
+		FMovieSceneDoubleValue& DoubleValue = ChannelData.GetValues()[ExistingIndex];
 		DoubleValue.Value = Value.Value;
 	}
 	else
@@ -5401,7 +5553,7 @@ void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneDouble
 	int32 ExistingIndex = ChannelData.FindKey(Time);
 	if (ExistingIndex != INDEX_NONE)
 	{
-		FMovieSceneDoubleValue& DoubleValue = ChannelData.GetValues()[ExistingIndex]; //-V758
+		FMovieSceneDoubleValue& DoubleValue = ChannelData.GetValues()[ExistingIndex];
 		DoubleValue.Value = Value;
 	}
 	else
@@ -5593,6 +5745,13 @@ void MovieSceneToolHelpers::GetActorParentsWithAttachments(ISequencer* Sequencer
 void MovieSceneToolHelpers::GetActorsAndParentsKeyFrames(ISequencer* Sequencer, const FActorForWorldTransforms& InActor,
 	const FFrameNumber& StartFrame, const FFrameNumber& EndFrame, TSortedMap<FFrameNumber, FFrameNumber>& OutFrameMap)
 {
+	UMovieSceneSequence* Sequence = Sequencer ? Sequencer->GetFocusedMovieSceneSequence() : nullptr;
+	UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
+	if (!MovieScene)
+	{
+		return;
+	}
+
 	TArray<FFrameNumber> FramesToUse;
 	TArray<FActorForWorldTransforms> ParentActors;
 	ParentActors.Add(InActor);
@@ -5611,14 +5770,23 @@ void MovieSceneToolHelpers::GetActorsAndParentsKeyFrames(ISequencer* Sequencer, 
 		}
 		if (Guid.IsValid())
 		{
-			if (UMovieScene3DTransformSection* TransformSection = MovieSceneToolHelpers::GetTransformSection(Sequencer, Guid))
-			{
-				TArrayView<FMovieSceneDoubleChannel*> Channels = TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
-				TArray<FFrameNumber> TransformFrameTimes = FMovieSceneConstraintChannelHelper::GetTransformTimes(
-					Channels, StartFrame, EndFrame);
-				for (FFrameNumber& FrameNumber : TransformFrameTimes)
+			for (UMovieSceneTrack* Track : MovieScene->FindTracks(UMovieScene3DTransformTrack::StaticClass(), Guid))
+			{	
+				if (Track)
 				{
-					OutFrameMap.Add(FrameNumber,FrameNumber);
+					for (UMovieSceneSection* Section : Track->GetAllSections())
+					{
+						if (Section)
+						{
+							TArrayView<FMovieSceneDoubleChannel*> Channels = Section->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+							TArray<FFrameNumber> TransformFrameTimes = FMovieSceneConstraintChannelHelper::GetTransformTimes(
+								Channels, StartFrame, EndFrame);
+							for (FFrameNumber& FrameNumber : TransformFrameTimes)
+							{
+								OutFrameMap.Add(FrameNumber, FrameNumber);
+							}
+						}
+					}
 				}
 			}
 		}
@@ -6086,6 +6254,15 @@ bool MovieSceneToolHelpers::AddTransformKeys(
 
 	return true;
 }
+
+void MovieSceneToolHelpers::AddTransformKeysForObject(UObject* Object, EMovieSceneTransformChannel ChannelToKey)
+{
+	if (F3DTransformTrackEditor::CurrentEditor)
+	{
+		F3DTransformTrackEditor::CurrentEditor->AddTransformKeysForObject(Object, ChannelToKey, ESequencerKeyMode::ManualKeyForced);
+	}
+}
+
 
 void AddUnwoundKey(FMovieSceneDoubleChannel& Channel, FFrameNumber Time, double Value)
 {

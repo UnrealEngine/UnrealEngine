@@ -338,7 +338,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::GetLargestVertexBo
 		}
 		else
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("GetLargestMeshBoneWeight: VertexID %d does not exist"), VertexID);
+			UE_LOGF(LogGeometry, Warning, "GetLargestMeshBoneWeight: VertexID %d does not exist", VertexID);
 		}
 		return MaxBoneWeight;
 	});

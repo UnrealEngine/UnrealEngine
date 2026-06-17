@@ -14,7 +14,7 @@ class FOutputDevice;
 struct FLinkerExportObject;
 
 class
-UE_DEPRECATED(5.6, "Functionality is no longer needed, now that legacy Save is removed and Save2 is standard. Contact Epic if you need this functionality.")
+UE_DEPRECATED(5.6, "Functionality is no longer needed, now that legacy Save is removed. Contact Epic if you need this functionality.")
 FLinkerDiff
 {
 public:

@@ -11,6 +11,7 @@
 #include "PipelineStateCache.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "IbmLiveStreaming.h"
+#include "Slate/SlateViewportProvider.h"
 
 #include "VideoEncoderFactory.h"
 #include "VideoEncoderInput.h"
@@ -19,6 +20,12 @@
 #include "CommonRenderResources.h"
 
 #include "AudioEncoderFactory.h"
+
+#if PLATFORM_DESKTOP && !PLATFORM_APPLE
+#include "ID3D11DynamicRHI.h"
+#include "ID3D12DynamicRHI.h"
+#include "IVulkanDynamicRHI.h"
+#endif
 
 DEFINE_LOG_CATEGORY(GameplayMediaEncoder);
 CSV_DEFINE_CATEGORY(GameplayMediaEncoder, true);
@@ -106,7 +113,7 @@ bool FGameplayMediaEncoder::RegisterListener(IGameplayMediaEncoderListener* List
 	
 	if(bFirstListener)
 	{
-		UE_LOG(GameplayMediaEncoder, Log, TEXT("Registering the first listener"));
+		UE_LOGF(GameplayMediaEncoder, Log, "Registering the first listener");
 		if(!Start())
 		{
 			return false;
@@ -129,7 +136,7 @@ void FGameplayMediaEncoder::UnregisterListener(IGameplayMediaEncoderListener* Li
 
 	if(bAnyListenersLeft == false)
 	{
-		UE_LOG(GameplayMediaEncoder, Log, TEXT("Unregistered the last listener"));
+		UE_LOGF(GameplayMediaEncoder, Log, "Unregistered the last listener");
 		Stop();
 	}
 }
@@ -140,7 +147,7 @@ bool FGameplayMediaEncoder::Initialize()
 
 	if(VideoEncoder)
 	{
-		UE_LOG(GameplayMediaEncoder, Log, TEXT("Already initialized"));
+		UE_LOGF(GameplayMediaEncoder, Log, "Already initialized");
 		return true;
 	}
 
@@ -162,7 +169,7 @@ bool FGameplayMediaEncoder::Initialize()
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if(!AudioEncoderFactory)
 	{
-		UE_LOG(GameplayMediaEncoder, Error, TEXT("No audio encoder for aac found"));
+		UE_LOGF(GameplayMediaEncoder, Error, "No audio encoder for aac found");
 		return false;
 	}
 
@@ -171,7 +178,7 @@ bool FGameplayMediaEncoder::Initialize()
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if(!AudioEncoder)
 	{
-		UE_LOG(GameplayMediaEncoder, Error, TEXT("Could not create audio encoder"));
+		UE_LOGF(GameplayMediaEncoder, Error, "Could not create audio encoder");
 		return false;
 	}
 
@@ -182,7 +189,7 @@ bool FGameplayMediaEncoder::Initialize()
 	AudioConfig.Bitrate = HardcodedAudioBitrate;
 	if(!AudioEncoder->Initialize(AudioConfig))
 	{
-		UE_LOG(GameplayMediaEncoder, Error, TEXT("Could not initialize audio encoder"));
+		UE_LOGF(GameplayMediaEncoder, Error, "Could not initialize audio encoder");
 		return false;
 	}
 
@@ -198,7 +205,7 @@ bool FGameplayMediaEncoder::Initialize()
 	VideoConfig.Codec = "h264";
 	VideoConfig.Height = VideoConfig.Width = VideoConfig.Framerate = VideoConfig.Bitrate = 0;
 	FParse::Value(FCommandLine::Get(), TEXT("GameplayMediaEncoder.ResY="), VideoConfig.Height);
-	UE_LOG(GameplayMediaEncoder, Log, TEXT("GameplayMediaEncoder.ResY = %d"), VideoConfig.Height);
+	UE_LOGF(GameplayMediaEncoder, Log, "GameplayMediaEncoder.ResY = %d", VideoConfig.Height);
 	if(VideoConfig.Height == 0 || VideoConfig.Height == 720)
 	{
 		VideoConfig.Width = 1280;
@@ -212,7 +219,7 @@ bool FGameplayMediaEncoder::Initialize()
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	else
 	{
-		UE_LOG(GameplayMediaEncoder, Fatal, TEXT("GameplayMediaEncoder.ResY can only have a value of 720 or 1080"));
+		UE_LOGF(GameplayMediaEncoder, Fatal, "GameplayMediaEncoder.ResY can only have a value of 720 or 1080");
 		return false;
 	}
 
@@ -228,13 +235,13 @@ bool FGameplayMediaEncoder::Initialize()
 		VideoConfig.Framerate = HardcodedVideoFPS;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bDoFrameSkipping = false;
-		UE_LOG(GameplayMediaEncoder, Log, TEXT("Uncapping FPS"));
+		UE_LOGF(GameplayMediaEncoder, Log, "Uncapping FPS");
 	}
 	else
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		VideoConfig.Framerate = FMath::Clamp(VideoConfig.Framerate, (uint32)MinVideoFPS, (uint32)MaxVideoFPS);
-		UE_LOG(GameplayMediaEncoder, Log, TEXT("Capping FPS %u"), VideoConfig.Framerate);
+		UE_LOGF(GameplayMediaEncoder, Log, "Capping FPS %u", VideoConfig.Framerate);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bDoFrameSkipping = true;
 	}
@@ -260,28 +267,25 @@ bool FGameplayMediaEncoder::Initialize()
 		if (RHIType == ERHIInterfaceType::D3D11)
 		{
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			VideoEncoderInput = AVEncoder::FVideoEncoderInput::CreateForD3D11(GDynamicRHI->RHIGetNativeDevice(), true, IsRHIDeviceAMD());
+			VideoEncoderInput = AVEncoder::FVideoEncoderInput::CreateForD3D11(GetID3D11DynamicRHI()->RHIGetDevice(), true, IsRHIDeviceAMD());
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
-		
 		else if (RHIType == ERHIInterfaceType::D3D12)
 		{
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			VideoEncoderInput = AVEncoder::FVideoEncoderInput::CreateForD3D12(GDynamicRHI->RHIGetNativeDevice(), true, IsRHIDeviceNVIDIA());
+			VideoEncoderInput = AVEncoder::FVideoEncoderInput::CreateForD3D12(GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU(), true, IsRHIDeviceNVIDIA());
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
-		
 		else if (RHIType == ERHIInterfaceType::Vulkan)
 		{
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			VideoEncoderInput = AVEncoder::FVideoEncoderInput::CreateForVulkan(GDynamicRHI->RHIGetNativeDevice(), true);
+			VideoEncoderInput = AVEncoder::FVideoEncoderInput::CreateForVulkan(GetIVulkanDynamicRHI()->RHIGetVkDevice(), true);
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
-		
 		else
 #endif
 		{
-			UE_LOG(GameplayMediaEncoder, Error, TEXT("Video encoding is not supported with the current Platform/RHI combo."));
+			UE_LOGF(GameplayMediaEncoder, Error, "Video encoding is not supported with the current Platform/RHI combo.");
 			return false;
 		}
 	}
@@ -292,7 +296,7 @@ bool FGameplayMediaEncoder::Initialize()
 
 	if (AvailableEncodersInfo.Num() == 0)
 	{
-		UE_LOG(GameplayMediaEncoder, Error, TEXT("No video encoders found. Check if relevent encoder plugins have been enabled for this project."));
+		UE_LOGF(GameplayMediaEncoder, Error, "No video encoders found. Check if relevent encoder plugins have been enabled for this project.");
 		return false;
 	}
 
@@ -308,7 +312,7 @@ bool FGameplayMediaEncoder::Initialize()
 
 	if (!VideoEncoder)
 	{
-		UE_LOG(GameplayMediaEncoder, Error, TEXT("No H264 video encoder found. Check if relevent encoder plugins have been enabled for this project."));
+		UE_LOGF(GameplayMediaEncoder, Error, "No H264 video encoder found. Check if relevent encoder plugins have been enabled for this project.");
 		return false;
 	}
 
@@ -319,7 +323,7 @@ bool FGameplayMediaEncoder::Initialize()
 
 	if(!VideoEncoder)
 	{
-		UE_LOG(GameplayMediaEncoder, Fatal, TEXT("Creating video encoder failed."));
+		UE_LOGF(GameplayMediaEncoder, Fatal, "Creating video encoder failed.");
 		return false;
 	}
 
@@ -333,13 +337,13 @@ bool FGameplayMediaEncoder::Start()
 {
 	if(StartTime != 0)
 	{
-		UE_LOG(GameplayMediaEncoder, Log, TEXT("Already running"));
+		UE_LOGF(GameplayMediaEncoder, Log, "Already running");
 		return true;
 	}
 
 	if(!VideoEncoder)
 	{
-		UE_LOG(GameplayMediaEncoder, Log, TEXT("Not initialized yet , so also performing a Intialize()"));
+		UE_LOGF(GameplayMediaEncoder, Log, "Not initialized yet , so also performing a Intialize()");
 		if(!Initialize())
 		{
 			return false;
@@ -374,7 +378,7 @@ void FGameplayMediaEncoder::Stop()
 
 	if(StartTime == 0)
 	{
-		UE_LOG(GameplayMediaEncoder, Log, TEXT("Not running"));
+		UE_LOGF(GameplayMediaEncoder, Log, "Not running");
 		return;
 	}
 
@@ -421,7 +425,7 @@ void FGameplayMediaEncoder::Shutdown()
 {
 	if(StartTime != 0)
 	{
-		UE_LOG(GameplayMediaEncoder, Log, TEXT("Currently running, so also performing a Stop()"));
+		UE_LOGF(GameplayMediaEncoder, Log, "Currently running, so also performing a Stop()");
 		Stop();
 	}
 
@@ -468,7 +472,7 @@ void FGameplayMediaEncoder::OnNewSubmixBuffer(const USoundSubmix* OwningSubmix, 
 		if(!bAudioFormatChecked)
 		{
 			bAudioFormatChecked = true;
-			UE_LOG(GameplayMediaEncoder, Error, TEXT("Audio SampleRate needs to be %d HZ, current value is %d. VideoRecordingSystem won't record audio"), HardcodedAudioSamplerate, SampleRate);
+			UE_LOGF(GameplayMediaEncoder, Error, "Audio SampleRate needs to be %d HZ, current value is %d. VideoRecordingSystem won't record audio", HardcodedAudioSamplerate, SampleRate);
 		}
 		return;
 	}
@@ -476,11 +480,11 @@ void FGameplayMediaEncoder::OnNewSubmixBuffer(const USoundSubmix* OwningSubmix, 
 	ProcessAudioFrame(AudioData, NumSamples, NumChannels, SampleRate);
 }
 
-void FGameplayMediaEncoder::OnFrameBufferReady(SWindow& SlateWindow, const FTextureRHIRef& FrameBuffer)
+void FGameplayMediaEncoder::OnFrameBufferReady(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider)
 {
 	CSV_SCOPED_TIMING_STAT(GameplayMediaEncoder, OnBackBufferReady);
 	check(IsInRenderingThread());
-	ProcessVideoFrame(FrameBuffer);
+	ProcessVideoFrame(ViewportProvider.GetBackBufferResource());
 }
 
 void FGameplayMediaEncoder::FloatToPCM16(float const* floatSamples, int32 numSamples, TArray<int16>& out) const
@@ -552,7 +556,7 @@ void FGameplayMediaEncoder::ProcessAudioFrame(const float* AudioData, int32 NumS
 	FTimespan Now = GetMediaTimestamp();
 	if(AudioClock < Now.GetTotalSeconds())
 	{
-		UE_LOG(GameplayMediaEncoder, Warning, TEXT("Audio clock falling behind real time clock by %.3f seconds. Ajusting audio clock"), Now.GetTotalSeconds() - AudioClock);
+		UE_LOGF(GameplayMediaEncoder, Warning, "Audio clock falling behind real time clock by %.3f seconds. Ajusting audio clock", Now.GetTotalSeconds() - AudioClock);
 		// Put it slightly ahead of the real time clock
 		AudioClock = Now.GetTotalSeconds() + (FloatBuffer.GetSampleDuration() / 2);
 	}
@@ -629,7 +633,7 @@ void FGameplayMediaEncoder::ProcessVideoFrame(const FTextureRHIRef& FrameBuffer)
 		UE_LOG(GameplayMediaEncoder, VeryVerbose, TEXT("time %.3f: captured %" UINT64_FMT ", expected %" UINT64_FMT), Now.GetTotalSeconds(), NumCapturedFrames + 1, NumExpectedFrames);
 		if(NumCapturedFrames + 1 > NumExpectedFrames)
 		{
-			UE_LOG(GameplayMediaEncoder, Verbose, TEXT("Framerate control dropped captured frame"));
+			UE_LOGF(GameplayMediaEncoder, Verbose, "Framerate control dropped captured frame");
 			return;
 		}
 	}
@@ -677,7 +681,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (RHIType == ERHIInterfaceType::D3D11)
 		{
-			FTextureRHIRef Texture = RHICreateTexture(Desc);
+			FTextureRHIRef Texture = FRHICommandListImmediate::Get().CreateTexture(Desc);
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			InputFrame->SetTexture((ID3D11Texture2D*)Texture->GetNativeResource(), [&, InputFrame](ID3D11Texture2D* NativeTexture) { BackBuffers.Remove(InputFrame); });
@@ -686,7 +690,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (RHIType == ERHIInterfaceType::D3D12)
 		{
-			FTextureRHIRef Texture = RHICreateTexture(Desc);
+			FTextureRHIRef Texture = FRHICommandListImmediate::Get().CreateTexture(Desc);
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			InputFrame->SetTexture((ID3D12Resource*)Texture->GetNativeResource(), [&, InputFrame](ID3D12Resource* NativeTexture) { BackBuffers.Remove(InputFrame); });
@@ -694,7 +698,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			BackBuffers.Add(InputFrame, Texture);
 		}
 
-		UE_LOG(LogTemp, Log, TEXT("%d backbuffers currently allocated"), BackBuffers.Num());
+		UE_LOGF(LogTemp, Log, "%d backbuffers currently allocated", BackBuffers.Num());
 #else
 		unimplemented();
 #endif	// PLATFORM_DESKTOP && !PLATFORM_APPLE

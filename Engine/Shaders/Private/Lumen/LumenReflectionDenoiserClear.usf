@@ -8,7 +8,8 @@
 RWTexture2DArray<float3> RWResolvedSpecular;
 RWTexture2DArray<float4> RWSpecularAndSecondMoment;
 RWTexture2D<float4> RWFinalRadiance;
-RWTexture2D<float3> RWBackgroundVisibility;
+RWTexture2D<float3> RWFinalThroughput;
+RWTexture2D<UNORM float2> RWBackgroundVisibility;
 
 uint bClearToSceneColor;
 uint ClosureIndex;
@@ -31,7 +32,7 @@ void LumenReflectionDenoiserClearCS(
 		RWResolvedSpecular[Coord.SvPositionFlatten] = INVALID_LIGHTING;
 		RWSpecularAndSecondMoment[Coord.SvPositionFlatten] = float4(INVALID_LIGHTING, 0.0f);
 
-	#if CLEAR_FINAL_RADIANCE_AND_BACKGROUND_VISIBILITY
+	#if CLEAR_FINAL_RADIANCE_AND_THROUGHPUT
 		if (bClearToSceneColor != 0)
 		{
 			RWFinalRadiance[Coord.SvPosition] = SceneTexturesStruct.SceneColorTexture.Load(int3(Coord.SvPosition, 0));
@@ -39,7 +40,10 @@ void LumenReflectionDenoiserClearCS(
 		else
 		{
 			RWFinalRadiance[Coord.SvPosition] = float4(0, 0, 0, 1);
-			RWBackgroundVisibility[Coord.SvPosition] = 1.0f;
+			RWFinalThroughput[Coord.SvPosition] = 1.0f;
+		#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
+			RWBackgroundVisibility[Coord.SvPosition] = float2(0, 1);
+		#endif
 		}
 	#endif
 	}

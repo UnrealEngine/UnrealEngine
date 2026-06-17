@@ -140,7 +140,7 @@ namespace Metasound
 				// If we have a valid writer and enabled.
 				if (Writer && *Enabled && NumInputChannels > 0)
 				{
-					Audio::FCatUtils::Interleave(*AudioInputs, InterleaveBuffer);
+					Audio::FChannelAgnosticUtils::Interleave(*AudioInputs, InterleaveBuffer);
 					Writer->Write(InterleaveBuffer);
 				}
 			}

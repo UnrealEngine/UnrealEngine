@@ -47,7 +47,7 @@ public:
 	FName OwnerName = NAME_None;
 
 #if RHI_RAYTRACING
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
+	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -92,10 +92,10 @@ public:
 	/** Get the estimated memory overhead of buffers marked as NeedsCPUAccess. */
 	ENGINE_API SIZE_T GetCPUAccessMemoryOverhead() const;
 
-	/** Returns true if this resource must be skinned on the CPU for the given feature level. */
+	UE_DEPRECATED(5.8, "Always returns false. All platforms support 16-bit bone indices and sections are no longer split by bone count.")
 	ENGINE_API bool RequiresCPUSkinning(ERHIFeatureLevel::Type FeatureLevel) const;
-	
-	/** Returns true if this resource must be skinned on the CPU for the given feature level starting at MinLODIdx */
+
+	UE_DEPRECATED(5.8, "Always returns false. All platforms support 16-bit bone indices and sections are no longer split by bone count.")
 	ENGINE_API bool RequiresCPUSkinning(ERHIFeatureLevel::Type FeatureLevel, int32 MinLODIdx) const;
 
 	/** Returns the number of bone influences per vertex. */
@@ -104,14 +104,10 @@ public:
 	/** Returns the number of bone influences per vertex starting at MinLODIdx. */
 	ENGINE_API uint32 GetNumBoneInfluences(int32 MinLODIdx) const;
 	
-	/**
-	* Computes the maximum number of bones per section used to render this mesh.
-	*/
+	UE_DEPRECATED(5.8, "Sections are no longer split by bone count. Use BoneMap.Num() on individual sections if needed.")
 	ENGINE_API int32 GetMaxBonesPerSection() const;
-	
-	/**
-	* Computes the maximum number of bones per section used to render this mesh starting at MinLODIdx.
-	*/
+
+	UE_DEPRECATED(5.8, "Sections are no longer split by bone count. Use BoneMap.Num() on individual sections if needed.")
 	ENGINE_API int32 GetMaxBonesPerSection(int32 MinLODIdx) const;
 	
 	/** Return first valid LOD index starting at MinLODIdx. */
@@ -142,9 +138,29 @@ public:
 		return bInitialized;
 	}
 
+	bool HasUnifiedBoneMap() const
+	{
+		return !UnifiedBoneMap.IsEmpty();
+	}
+
+	TConstArrayView<FBoneIndexType> GetUnifiedBoneMap() const
+	{
+		return UnifiedBoneMap;
+	}
+
+	/** Initialize the render data's unified bone map from the last LOD's storage. Call after LOD render data is fully built. */
+	void InitUnifiedBoneMapFromLODs()
+	{
+		UnifiedBoneMap = !LODRenderData.IsEmpty() ? LODRenderData.Last().GetUnifiedBoneMap() : TConstArrayView<FBoneIndexType>{};
+	}
+
 	ENGINE_API bool HasValidNaniteData() const;
 
+	ENGINE_API bool IsLODDataReady() const;
+
 private:
+	/** When populated, all sections share the same unified bone map across LODs. */
+	TConstArrayView<FBoneIndexType> UnifiedBoneMap;
 
 	/** Count the number of LODs that are inlined and not streamable. Starting from the last LOD and stopping at the first non inlined LOD. */
 	int32 GetNumNonStreamingLODs() const;

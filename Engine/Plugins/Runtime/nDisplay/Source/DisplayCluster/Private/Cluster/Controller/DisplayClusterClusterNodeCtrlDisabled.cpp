@@ -66,7 +66,7 @@ EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlDisabled::GetTimeData(do
 	return EDisplayClusterCommResult::NotAllowed;
 }
 
-EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlDisabled::GetObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)
+EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlDisabled::GetObjectsData(EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData)
 {
 	return EDisplayClusterCommResult::NotAllowed;
 }
@@ -78,7 +78,12 @@ EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlDisabled::GetEventsData(
 	return EDisplayClusterCommResult::NotAllowed;
 }
 
-EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlDisabled::GetNativeInputData(TMap<FString, FString>& OutNativeInputData)
+EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlDisabled::GetNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData)
+{
+	return EDisplayClusterCommResult::NotAllowed;
+}
+
+EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlDisabled::PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData)
 {
 	return EDisplayClusterCommResult::NotAllowed;
 }

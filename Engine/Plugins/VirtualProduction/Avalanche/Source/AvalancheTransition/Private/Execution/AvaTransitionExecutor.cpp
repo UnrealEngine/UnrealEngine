@@ -8,6 +8,8 @@
 #include "AvaTransitionSubsystem.h"
 #include "AvaTransitionTree.h"
 #include "Behavior/IAvaTransitionBehavior.h"
+#include "Engine/Engine.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Execution/AvaTransitionExecutorBuilder.h"
 #include "Misc/EnumerateRange.h"
@@ -33,8 +35,8 @@ FAvaTransitionExecutor::~FAvaTransitionExecutor()
 	{
 		// Log rather than ensuring because this can still happen when running behaviors and shutting down engine,
 		// transitioning to another level, etc
-		UE_LOG(LogAvaTransitionExecutor, Warning
-			, TEXT("FAvaTransitionExecutor '%p' (in Context %s) has been destroyed while still running Behaviors!")
+		UE_LOGF(LogAvaTransitionExecutor, Warning
+			, "FAvaTransitionExecutor '%p' (in Context %ls) has been destroyed while still running Behaviors!"
 			, this
 			, *ContextName);
 	}
@@ -49,6 +51,8 @@ void FAvaTransitionExecutor::Setup()
 			InInstance.SetLogContext(ContextName);
 			InInstance.Setup();
 		});
+
+	DetermineTickWorld();
 
 	struct FLayerInfo
 	{
@@ -125,15 +129,15 @@ void FAvaTransitionExecutor::Setup()
 			{
 				bool bSceneReused = false;
 
-				const UAvaTransitionTree* TransitionTree = ExitInstance.GetTransitionTree();
-				if (TransitionTree && TransitionTree->GetInstancingMode() == EAvaTransitionInstancingMode::Reuse)
+				const IAvaTransitionBehavior* TransitionBehavior = ExitInstance.GetBehavior();
+				if (TransitionBehavior && TransitionBehavior->GetInstancingMode() == EAvaTransitionInstancingMode::Reuse)
 				{
-					// Scene reused if the Tree Instancing Mode is set to reuse, and if there is an Enter Instance with matching Tree (i.e. Level)
+					// Scene reused if the Tree Instancing Mode is set to reuse, and if there is an Enter Instance with matching behavior (i.e. Level)
 					bSceneReused |= Pair.Value.EnterInstances.ContainsByPredicate(
-						[TransitionTree, &Instances = Instances](int32 InEnterInstanceIndex)
+						[TransitionBehavior, &Instances = Instances](int32 InEnterInstanceIndex)
 						{
 							const FAvaTransitionBehaviorInstance& EnterInstance = Instances[InEnterInstanceIndex];
-							return EnterInstance.GetTransitionTree() == TransitionTree;
+							return EnterInstance.GetBehavior() == TransitionBehavior;
 						});
 				}
 
@@ -147,12 +151,59 @@ void FAvaTransitionExecutor::Setup()
 	}
 }
 
+void FAvaTransitionExecutor::DetermineTickWorld()
+{
+	WorldWeak.Reset();
+
+	TArray<UWorld*, TInlineAllocator<1>> CandidateWorlds;
+
+	// Gather all candidate worlds from the instances
+	ForEachInstance(
+		[&CandidateWorlds](FAvaTransitionBehaviorInstance& InInstance)
+		{
+			const FAvaTransitionScene* const TransitionScene = InInstance.GetTransitionContext().GetTransitionScene();
+			if (!TransitionScene)
+			{
+				return;
+			}
+			const ULevel* const Level = TransitionScene->GetLevel();
+			if (!Level)
+			{
+				return;
+			}
+			if (UWorld* const World = Level->GetWorld())
+			{
+				CandidateWorlds.AddUnique(World);
+			}
+		});
+
+	if (CandidateWorlds.IsEmpty())
+	{
+		return;
+	}
+
+	if (GEngine)
+	{
+		for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+		{
+			if (CandidateWorlds.Contains(WorldContext.World()))
+			{
+				WorldWeak = WorldContext.World();
+				return;
+			}
+		}
+	}
+
+	// Fallback, no world in the list was found, use the first candidate.
+	WorldWeak = CandidateWorlds[0];
+}
+
 void FAvaTransitionExecutor::Start()
 {
 	if (!ensureAlways(!IsRunning()))
 	{
-		UE_LOG(LogAvaTransitionExecutor, Error
-			, TEXT("Trying to start an already-running FAvaTransitionExecutor '%p' (in Context %s)!")
+		UE_LOGF(LogAvaTransitionExecutor, Error
+			, "Trying to start an already-running FAvaTransitionExecutor '%p' (in Context %ls)!"
 			, this
 			, *ContextName);
 		return;
@@ -234,6 +285,11 @@ void FAvaTransitionExecutor::Tick(float InDeltaSeconds)
 bool FAvaTransitionExecutor::IsTickable() const
 {
 	return IsRunning();
+}
+
+UWorld* FAvaTransitionExecutor::GetTickableGameObjectWorld() const
+{
+	return WorldWeak.Get();
 }
 
 FString FAvaTransitionExecutor::GetReferencerName() const

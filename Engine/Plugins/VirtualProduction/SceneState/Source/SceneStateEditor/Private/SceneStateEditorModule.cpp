@@ -12,12 +12,12 @@ IMPLEMENT_MODULE(FSceneStateEditorModule, SceneStateEditor)
 
 void FSceneStateEditorModule::StartupModule()
 {
-	OnPostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddRaw(this, &FSceneStateEditorModule::OnPostEngineInit);
+	OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FSceneStateEditorModule::OnPostEngineInit);
 }
 
 void FSceneStateEditorModule::ShutdownModule()
 {
-	FCoreDelegates::OnPostEngineInit.Remove(OnPostEngineInitHandle);
+	FCoreDelegates::GetOnPostEngineInit().Remove(OnPostEngineInitHandle);
 	OnPostEngineInitHandle.Reset();
 }
 

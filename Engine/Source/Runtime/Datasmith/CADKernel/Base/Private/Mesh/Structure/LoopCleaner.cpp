@@ -109,7 +109,7 @@ bool FLoopCleaner::CleanLoops()
 		{
 			if (StartSegmentIndex == 0)
 			{
-				FMessage::Printf(Log, TEXT("The outer loop of the surface %d is degenerated. The mesh of this surface is canceled.\n"), Grid.GetFace().GetId());
+				UE_LOGF(LogCADKernelBase, Warning, "The outer loop of the surface %d is degenerated. The mesh of this surface is canceled.\n", Grid.GetFace().GetId());
 				return false;
 			}
 			continue;
@@ -118,11 +118,6 @@ bool FLoopCleaner::CleanLoops()
 		Intersections.Empty(5);
 
 		GetLoopNodeStartingFrom(StartNode, NodesOfLoop);
-
-#ifdef DEBUG_CLEAN_LOOPS		
-		Grid.DisplayGridPolyline(TEXT("Loop: start"), EGridSpace::UniformScaled, NodesOfLoop, true, EVisuProperty::YellowCurve);
-		//Wait(bDisplay);
-#endif
 
 		if (!RemoveLoopPicks())
 		{
@@ -149,7 +144,7 @@ bool FLoopCleaner::CleanLoops()
 		{
 			if (StartSegmentIndex == 0)
 			{
-				FMessage::Printf(Log, TEXT("The outer loop of the surface %d is degenerated. The mesh of this surface is canceled.\n"), Grid.GetFace().GetId());
+				UE_LOGF(LogCADKernelBase, Warning, "The outer loop of the surface %d is degenerated. The mesh of this surface is canceled.\n", Grid.GetFace().GetId());
 				return false;
 			}
 			continue;
@@ -166,7 +161,7 @@ bool FLoopCleaner::CleanLoops()
 		{
 			if (!RemoveSelfIntersectionsOfLoop())
 			{
-				FMessage::Printf(Log, TEXT("Loop intersections of the surface %d cannot be fixed. The mesh of this surface is canceled.\n"), Grid.GetFace().GetId());
+				UE_LOGF(LogCADKernelBase, Warning, "Loop intersections of the surface %d cannot be fixed. The mesh of this surface is canceled.\n", Grid.GetFace().GetId());
 				return false;
 			}
 
@@ -174,7 +169,7 @@ bool FLoopCleaner::CleanLoops()
 			FindLoopIntersections();
 			if (Intersections.Num())
 			{
-				FMessage::Printf(Log, TEXT("Loop intersections of the surface %d cannot be fixed. The mesh of this surface is canceled.\n"), Grid.GetFace().GetId());
+				UE_LOGF(LogCADKernelBase, Warning, "Loop intersections of the surface %d cannot be fixed. The mesh of this surface is canceled.\n", Grid.GetFace().GetId());
 				return false;
 			}
 #ifdef DEBUG_CLEAN_LOOPS		
@@ -185,7 +180,7 @@ bool FLoopCleaner::CleanLoops()
 
 		if (!RemoveLoopPicks())
 		{
-			FMessage::Printf(Log, TEXT("Loop picks of the surface %d cannot be fixed. The mesh of this surface is canceled.\n"), Grid.GetFace().GetId());
+			UE_LOGF(LogCADKernelBase, Warning, "Loop picks of the surface %d cannot be fixed. The mesh of this surface is canceled.\n", Grid.GetFace().GetId());
 			return false;
 		}
 
@@ -564,10 +559,10 @@ void FLoopCleaner::RemoveIntersectionByMovingOutsideSegmentNodeInside(const FIso
 	SegmentPoints[0] = Segment.GetFirstNode().Get2DPoint(EGridSpace::UniformScaled, Grid);
 	SegmentPoints[1] = Segment.GetSecondNode().Get2DPoint(EGridSpace::UniformScaled, Grid);
 
-	double SquareLenghtIntersectingSegment = FVector2d::DistSquared(IntersectingPoints[0], IntersectingPoints[1]);
-	double SquareLenghtSegment = FVector2d::DistSquared(SegmentPoints[0], SegmentPoints[1]);
+	double SquareLengthIntersectingSegment = FVector2d::DistSquared(IntersectingPoints[0], IntersectingPoints[1]);
+	double SquareLengthSegment = FVector2d::DistSquared(SegmentPoints[0], SegmentPoints[1]);
 
-	if (SquareLenghtSegment > 10 * SquareLenghtIntersectingSegment)
+	if (SquareLengthSegment > 10 * SquareLengthIntersectingSegment)
 	{
 		return RemoveIntersectionByMovingOutsideSegmentNodeInside(Segment, const_cast<FIsoSegment&>(IntersectingSegment), bIsSameInnerLoop);
 	}

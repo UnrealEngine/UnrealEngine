@@ -2,7 +2,6 @@
 
 #pragma once
 #include "Memory/SharedBuffer.h"
-#include "SourceControlResultInfo.h"
 #include "Internationalization/Internationalization.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
 
@@ -18,7 +17,7 @@ THIRD_PARTY_INCLUDES_END
 #define LOCTEXT_NAMESPACE "SubmitToolPerforce"
 
 UENUM()
-enum class EP4ClientUserFlags
+enum class EP4ClientUserFlags : uint64
 {
 	None = 0,
 	/** The server uses unicode */
@@ -27,7 +26,8 @@ enum class EP4ClientUserFlags
 	CollectData = 1 << 1,
 	UseZTag = 1 << 2,
 	UseClient = 1 << 3,
-	UseUser = 1 << 4
+	UseUser = 1 << 4,
+	SilentErrors = 1 << 5,
 };
 
 ENUM_CLASS_FLAGS(EP4ClientUserFlags)
@@ -152,18 +152,30 @@ class FSTClientUser : public ClientUser
 {
 public:
 
-	FSTClientUser(FSCCRecordSet& InRecords, EP4ClientUserFlags InFlags, FSourceControlResultInfo& OutResultInfo)
+	FSTClientUser(FSCCommand& InCommand, EP4ClientUserFlags InFlags)
 		: ClientUser()
 		, Flags(InFlags)
-		, Records(InRecords)
-		, ResultInfo(OutResultInfo)
+		, Command(InCommand)
 	{
 
 	}
 
+
+	/** Called by P4API on "change -i" command to fill OutBuffer. */
+	virtual void InputData(StrBuf* OutBuffer, Error* OutError) override
+	{
+		if (!Command.InputData.IsEmpty())
+		{
+			OutBuffer->Append(FROM_TCHAR(*Command.InputData, IsUnicodeServer()));
+		}
+	}
+
+
 	/**  Called by P4API when the results from running a command are ready. */
 	virtual void OutputStat(StrDict* VarList) override
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSTClientUser::OutputStat);
+
 		TMap<FString, FString> Record = {};
 		StrRef Var, Value;
 
@@ -180,25 +192,28 @@ public:
 				FText Message = FText::Format(LOCTEXT("P4Client_GatheringUnfinished", "Started gathering depot file '{0}' before the previous file finished!"),
 					FText::FromString(File.GetDepotPath()));
 
-				ResultInfo.ErrorMessages.Add(MoveTemp(Message));
+				Command.Results.ErrorMessages.Add(MoveTemp(Message));
 			}
 
 			File.Initialize(Record);
 		}
 
-		Records.Add(Record);
+		Command.Values.Add(Record);
 	}
 
 	/** Called by P4API when it output a chunk of text data from a file (commonly via P4 Print) */
 	virtual void OutputText(const char* DataPtr, int DataLength) override
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSTClientUser::OutputText);
+
 		if(IsCollectingData())
 		{
 			if(File.OnDataDownloaded(DataPtr, DataLength))
 			{
 				if(File.IsFileComplete())
 				{
-					Files.Add(File.Release());
+					const FString Filename = File.GetDepotPath();
+					Files.Add(Filename, File.Release());
 				}
 			}
 			else
@@ -209,7 +224,7 @@ public:
 					File.GetRemainingBytes(),
 					FText::FromString(File.GetDepotPath()));
 
-				ResultInfo.ErrorMessages.Add(MoveTemp(Message));
+				Command.Results.ErrorMessages.Add(MoveTemp(Message));
 
 				File.Reset();
 			}
@@ -223,6 +238,8 @@ public:
 	/**  Called by P4API when it output a chunk of binary data from a file (commonly via P4 Print) */
 	void OutputBinary(const char* DataPtr, int DataLength)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSTClientUser::OutputBinary);
+
 		if(IsCollectingData())
 		{
 			// For binary files we get a zero size call once the file is completed so we wait for that
@@ -231,7 +248,8 @@ public:
 			{
 				if(File.IsFileComplete())
 				{
-					Files.Add(File.Release());
+					const FString Filename = File.GetDepotPath();
+					Files.Add(Filename, File.Release());
 				}
 				else
 				{
@@ -240,7 +258,7 @@ public:
 						File.GetRemainingBytes(),
 						FText::FromString(File.GetDepotPath()));
 
-					ResultInfo.ErrorMessages.Add(MoveTemp(Message));
+					Command.Results.ErrorMessages.Add(MoveTemp(Message));
 
 					File.Reset();
 				}
@@ -253,7 +271,7 @@ public:
 					File.GetRemainingBytes(),
 					FText::FromString(File.GetDepotPath()));
 
-				ResultInfo.ErrorMessages.Add(MoveTemp(Message));
+				Command.Results.ErrorMessages.Add(MoveTemp(Message));
 
 				File.Reset();
 			}
@@ -266,6 +284,8 @@ public:
 
 	virtual void Message(Error* err) override
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSTClientUser::Message);
+
 		StrBuf Buffer;
 		err->Fmt(Buffer, EF_PLAIN);
 
@@ -280,31 +300,35 @@ public:
 
 		if(err->GetSeverity() <= ErrorSeverity::E_INFO)
 		{
-			ResultInfo.InfoMessages.Add(FText::FromString(MoveTemp(Message)));
+			Command.Results.InfoMessages.Add(FText::FromString(MoveTemp(Message)));
 		}
 		else
 		{
-			ResultInfo.ErrorMessages.Add(FText::FromString(MoveTemp(Message)));
+			Command.Results.ErrorMessages.Add(FText::FromString(MoveTemp(Message)));
 		}
 	}
 
 	virtual void OutputInfo(char Indent, const char* InInfo) override
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSTClientUser::OutputInfo);
+
 		// We don't expect this to ever be called (info messages should come
 		// via ClientUser::Message) but implemented just to be safe.
 
-		ResultInfo.InfoMessages.Add(FText::FromString(FString(TO_TCHAR(InInfo, IsUnicodeServer()))));
+		Command.Results.InfoMessages.Add(FText::FromString(FString(TO_TCHAR(InInfo, IsUnicodeServer()))));
 	}
 
 	virtual void OutputError(const char* errBuf) override
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSTClientUser::OutputError);
+
 		// In general we expect errors to be passed to use via ClientUser::Message but some
 		// errors raised by the p4 cpp api can call ::HandleError or ::OutputError directly.
 		// Since the default implementation of ::HandleError calls ::OutputError we only need
 		// to implement this method to make sure we capture all of the errors being passed in
 		// this way.
 
-		ResultInfo.ErrorMessages.Add(FText::FromString(FString(TO_TCHAR(errBuf, IsUnicodeServer()))));
+		Command.Results.ErrorMessages.Add(FText::FromString(FString(TO_TCHAR(errBuf, IsUnicodeServer()))));
 	}
 
 	inline bool IsUnicodeServer() const
@@ -318,18 +342,17 @@ public:
 	}
 
 	/** Returns DataBuffer as a FSharedBuffer, note that once called DataBuffer will be empty */
-	inline TArray<FSharedBuffer> ReleaseData()
+	inline TMap<FString, FSharedBuffer> ReleaseData()
 	{
 		return MoveTemp(Files);
 	}
 
 	EP4ClientUserFlags Flags;
-	FSCCRecordSet& Records;
 
-	FSourceControlResultInfo& ResultInfo;
+	FSCCommand& Command;
 
 private:
-	TArray<FSharedBuffer> Files;
+	TMap<FString, FSharedBuffer> Files;
 
 	FP4File File;
 };

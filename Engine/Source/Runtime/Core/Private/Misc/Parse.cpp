@@ -353,7 +353,7 @@ bool FParse::Param( const TCHAR* Stream, const TCHAR* Param )
 // 
 // Parse a string.
 //
-bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, FString& Value, bool bShouldStopOnSeparator, const TCHAR** OptStreamGotTo)
+bool FParse::Value(const TCHAR* Stream, const TCHAR* Match, FString& Value, bool bShouldStopOnSeparator, const TCHAR** OptStreamGotTo)
 {
 	if (!Stream)
 	{
@@ -533,7 +533,7 @@ bool FParse::Text( const TCHAR* Buffer, FText& Value, const TCHAR* Namespace )
 // Parse an Text.
 // This is expected to in the form NSLOCTEXT("Namespace","Key","SourceString") or LOCTEXT("Key","SourceString")
 //
-bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, FText& Value, const TCHAR* Namespace )
+bool FParse::Value(const TCHAR* Stream, const TCHAR* Match, FText& Value, const TCHAR* Namespace)
 {
 	// The FText 
 	Stream = FCString::Strifind( Stream, Match );
@@ -549,19 +549,19 @@ bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, FText& Value, const
 //
 // Parse a quadword.
 //
-bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, uint64& Value )
+bool FParse::Value(const TCHAR* Stream, const TCHAR* Match, uint64& Value, const TCHAR** OptStreamGotTo)
 {
-	return FParse::Value( Stream, Match, *(int64*)&Value );
+	return FParse::Value( Stream, Match, *(int64*)&Value, OptStreamGotTo);
 }
 
 //
 // Parse a signed quadword.
 //
-bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, int64& Value )
+bool FParse::Value(const TCHAR* Stream, const TCHAR* Match, int64& Value, const TCHAR** OptStreamGotTo)
 {
 	TCHAR Temp[4096] = {};
 	TCHAR* Ptr = Temp;
-	if( FParse::Value( Stream, Match, Temp, UE_ARRAY_COUNT(Temp) ) )
+	if (FParse::Value( Stream, Match, Temp, UE_ARRAY_COUNT(Temp), true, OptStreamGotTo))
 	{
 		Value = 0;
 		bool Negative = (*Ptr=='-');
@@ -581,11 +581,11 @@ bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, int64& Value )
 //
 // Get a name.
 //
-bool FParse::Value(	const TCHAR* Stream, const TCHAR* Match, FName& Name )
+bool FParse::Value(const TCHAR* Stream, const TCHAR* Match, FName& Name, const TCHAR** OptStreamGotTo)
 {
 	TCHAR TempStr[NAME_SIZE];
 
-	if( !FParse::Value(Stream,Match,TempStr,NAME_SIZE) )
+	if (!FParse::Value(Stream, Match, TempStr, NAME_SIZE, true, OptStreamGotTo))
 	{
 		return false;
 	}
@@ -598,10 +598,10 @@ bool FParse::Value(	const TCHAR* Stream, const TCHAR* Match, FName& Name )
 //
 // Get a uint32.
 //
-bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, uint32& Value )
+bool FParse::Value(const TCHAR* Stream, const TCHAR* Match, uint32& Value, const TCHAR** OptStreamGotTo)
 {
 	TCHAR Temp[256];
-	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp)))
+	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp), true, OptStreamGotTo))
 	{
 		return false;
 	}
@@ -615,10 +615,10 @@ bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, uint32& Value )
 //
 // Get a byte.
 //
-bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, uint8& Value )
+bool FParse::Value(const TCHAR* Stream, const TCHAR* Match, uint8& Value, const TCHAR** OptStreamGotTo)
 {
 	TCHAR Temp[256];
-	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp)))
+	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp), true, OptStreamGotTo))
 	{
 		return false;
 	}
@@ -630,10 +630,10 @@ bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, uint8& Value )
 //
 // Get a signed byte.
 //
-bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, int8& Value )
+bool FParse::Value(const TCHAR* Stream, const TCHAR* Match, int8& Value, const TCHAR** OptStreamGotTo)
 {
 	TCHAR Temp[256];
-	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp)))
+	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp), true, OptStreamGotTo))
 	{
 		return false;
 	}
@@ -645,10 +645,10 @@ bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, int8& Value )
 //
 // Get a word.
 //
-bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, uint16& Value )
+bool FParse::Value(const TCHAR* Stream, const TCHAR* Match, uint16& Value, const TCHAR** OptStreamGotTo)
 {
 	TCHAR Temp[256];
-	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp)))
+	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp), true, OptStreamGotTo))
 	{
 		return false;
 	}
@@ -660,10 +660,10 @@ bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, uint16& Value )
 //
 // Get a signed word.
 //
-bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, int16& Value )
+bool FParse::Value(const TCHAR* Stream, const TCHAR* Match, int16& Value, const TCHAR** OptStreamGotTo)
 {
 	TCHAR Temp[256];
-	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp)))
+	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp), true, OptStreamGotTo))
 	{
 		return false;
 	}
@@ -675,10 +675,10 @@ bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, int16& Value )
 //
 // Get a floating-point number.
 //
-bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, float& Value )
+bool FParse::Value(const TCHAR* Stream, const TCHAR* Match, float& Value, const TCHAR** OptStreamGotTo)
 {
 	TCHAR Temp[256];
-	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp)))
+	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp), true, OptStreamGotTo))
 	{
 		return false;
 	}
@@ -690,10 +690,10 @@ bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, float& Value )
 //
 // Get a double precision floating-point number.
 //
-bool FParse::Value(const TCHAR* Stream, const TCHAR* Match, double& Value)
+bool FParse::Value(const TCHAR* Stream, const TCHAR* Match, double& Value, const TCHAR** OptStreamGotTo)
 {
 	TCHAR Temp[256];
-	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp)))
+	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp), true, OptStreamGotTo))
 	{
 		return false;
 	}
@@ -706,10 +706,10 @@ bool FParse::Value(const TCHAR* Stream, const TCHAR* Match, double& Value)
 //
 // Get a signed double word.
 //
-bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, int32& Value )
+bool FParse::Value(const TCHAR* Stream, const TCHAR* Match, int32& Value, const TCHAR** OptStreamGotTo)
 {
 	TCHAR Temp[256];
-	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp)))
+	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp), true, OptStreamGotTo))
 	{
 		return false;
 	}
@@ -721,10 +721,10 @@ bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, int32& Value )
 //
 // Get a boolean value.
 //
-bool FParse::Bool(const TCHAR* Stream, const TCHAR* Match, bool& OnOff)
+bool FParse::Bool(const TCHAR* Stream, const TCHAR* Match, bool& OnOff, const TCHAR** OptStreamGotTo)
 {
 	TCHAR TempStr[16];
-	if (FParse::Value(Stream, Match, TempStr, UE_ARRAY_COUNT(TempStr)))
+	if (FParse::Value(Stream, Match, TempStr, UE_ARRAY_COUNT(TempStr), true, OptStreamGotTo))
 	{
 		OnOff = FCString::ToBool(TempStr);
 		return true;
@@ -738,7 +738,7 @@ bool FParse::Bool(const TCHAR* Stream, const TCHAR* Match, bool& OnOff)
 //
 // Get a globally unique identifier.
 //
-bool FParse::Value( const TCHAR* Stream, const TCHAR* Match, struct FGuid& Guid )
+bool FParse::Value(const TCHAR* Stream, const TCHAR* Match, struct FGuid& Guid, const TCHAR** OptStreamGotTo)
 {
 	TCHAR Temp[256];
 	if (!FParse::Value(Stream, Match, Temp, UE_ARRAY_COUNT(Temp)))

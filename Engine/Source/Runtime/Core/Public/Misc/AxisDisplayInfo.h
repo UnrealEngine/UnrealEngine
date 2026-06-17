@@ -83,7 +83,7 @@ public:
 
 	static FName GetModularFeatureName()
 	{
-		static const FName Name = TEXT("AxisDisplayInfo");
+		static const FName Name = "AxisDisplayInfo";
 		return Name;
 	}
 

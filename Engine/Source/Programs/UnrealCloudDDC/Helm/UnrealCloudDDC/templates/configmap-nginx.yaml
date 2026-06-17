@@ -45,6 +45,9 @@ data:
         proxy_http_version 1.1;
         
         location /api {
+          {{ if .Values.nginx.readTimeout }}
+          proxy_read_timeout {{ .Values.nginx.readTimeout }};
+          {{- end }}
           proxy_set_header X-Jupiter-XAccel-Supported true;
           proxy_set_header X-Jupiter-Port Public;
           proxy_set_header Connection "";
@@ -97,6 +100,9 @@ data:
         proxy_http_version 1.1;
         
         location /api {
+          {{ if .Values.nginx.readTimeout }}
+          proxy_read_timeout {{ .Values.nginx.readTimeout }};
+          {{- end }}
           proxy_set_header X-Jupiter-XAccel-Supported true;
           proxy_set_header X-Jupiter-Port Corp;
           proxy_set_header Connection "";
@@ -150,6 +156,9 @@ data:
         proxy_http_version 1.1;
         
         location /api {
+          {{ if .Values.nginx.readTimeout }}
+          proxy_read_timeout {{ .Values.nginx.readTimeout }};
+          {{- end }}
           proxy_set_header X-Jupiter-XAccel-Supported true;
           proxy_set_header X-Jupiter-Port Public;
           proxy_set_header Connection "";
@@ -203,6 +212,9 @@ data:
         proxy_http_version 1.1;
         
         location /api {
+          {{ if .Values.nginx.readTimeout }}
+          proxy_read_timeout {{ .Values.nginx.readTimeout }};
+          {{- end }}
           proxy_set_header X-Jupiter-XAccel-Supported true;
           proxy_set_header X-Jupiter-Port Corp;
           proxy_set_header Connection "";

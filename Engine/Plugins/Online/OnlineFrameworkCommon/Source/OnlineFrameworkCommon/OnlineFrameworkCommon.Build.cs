@@ -14,8 +14,12 @@ public class OnlineFrameworkCommon : ModuleRules
 				"Core",
 				"CoreOnline",
 				"CoreUObject",
-				"Engine",
 			});
+
+		if (Target.bCompileAgainstEngine)
+		{
+			PublicDependencyModuleNames.Add("Engine");
+		}
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]

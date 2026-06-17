@@ -18,6 +18,7 @@ class ALandscapeProxy;
 class FRDGBuilder;
 class FRDGEventName;
 class ULandscapeComponent;
+class ULandscapeGrassType;
 class ULandscapeLayerInfoObject;
 class ULandscapeMaterialInstanceConstant;
 class ULevel;
@@ -46,6 +47,8 @@ LANDSCAPE_API void ModifyShaderCompilerEnvironmentForDebug(FShaderCompilerEnviro
 LANDSCAPE_API ELandscapeToolTargetTypeFlags GetLandscapeToolTargetTypeAsFlags(ELandscapeToolTargetType InTargetType);
 LANDSCAPE_API ELandscapeToolTargetType GetLandscapeToolTargetTypeSingleFlagAsType(ELandscapeToolTargetTypeFlags InSingleFlag);
 LANDSCAPE_API FString GetLandscapeToolTargetTypeFlagsAsString(ELandscapeToolTargetTypeFlags InTargetTypeFlags);
+
+LANDSCAPE_API bool SupportsRuntimeGrassMapGeneration();
 
 // ----------------------------------------------------------------------------------
 
@@ -191,7 +194,8 @@ public:
 	class FScopedBreadcrumbEvent final
 	{
 	public:
-		FScopedBreadcrumbEvent(FRDGBuilderRecorder& InRecorder, TCHAR const* StaticName, FRDGEventName&& EventName)
+		template <size_t N>
+		FScopedBreadcrumbEvent(FRDGBuilderRecorder& InRecorder, TCHAR const(&StaticName)[N], FRDGEventName&& EventName)
 			: Recorder(&InRecorder)
 			, RDGEvent(MakeShared<TOptional<TRDGEventScopeGuard<FRDGScope_RHI>>>())
 		{
@@ -200,7 +204,7 @@ public:
 			Recorder->EnqueueRDGCommand(
 			[
 				RDGEvent = RDGEvent, 
-				StaticName = StaticName,
+				&StaticName = StaticName,
 				EventName = MoveTemp(EventName)
 			](FRDGBuilder& GraphBuilder) mutable
 			{
@@ -309,16 +313,6 @@ LANDSCAPE_API FString GetSharedAssetsPath(const ULevel* InLevel);
 LANDSCAPE_API FString GetLayerInfoObjectPackageName(const FName& InLayerName, const FString& InPackagePath, FName& OutLayerObjectName);
 
 /**
- * Returns a generated package name for a Layer Info Object
- * @param	InLevel		Level's Path will be used as a basis to generate package's path. If /Temp/, it will be replaced by the last valid path used for level.
- * @param	InLayerName		The LayerName of the Layer Info Object
- * @param	OutLayerObjectName	The generated object name for Layer Info Object
- * @return
-*/
-UE_DEPRECATED(5.6, "This Get function is deprecated. Please use new GetLayerInfo and pass in a full asset package path.")
-LANDSCAPE_API FString GetLayerInfoObjectPackageName(const ULevel* InLevel, const FName& InLayerName, FName& OutLayerObjectName);
-
-/**
 * Creates a new layer info object, using the default template if available, or a new empty one. Sets asset file name as LayerName_LayerInfo_%d
 * @param	InLayerName	The layer name of the created asset info
 * @param	InFilePath	New asset file path, typically is CurrentLevel/SharedAssetPath or the LandscapeEditorObject->TargetLayerAssetFilePath->DirectoryPath
@@ -337,14 +331,6 @@ LANDSCAPE_API ULandscapeLayerInfoObject* CreateTargetLayerInfo(const FName& InLa
 
 /** Returns true if the provided layer info object is the current visibility layer. */
 LANDSCAPE_API bool IsVisibilityLayer(const ULandscapeLayerInfoObject* InLayerInfoObject);
-
-struct UE_DEPRECATED(5.6, "This helper struct is deprecated. Please use utility methods in LandscapeEditorUtils.") FLayerInfoFinder
-{
-	LANDSCAPE_API FLayerInfoFinder();
-	LANDSCAPE_API ~FLayerInfoFinder() = default;
-	LANDSCAPE_API ULandscapeLayerInfoObject* Find(const FName& LayerName) const;
-	TArray<FAssetData> LayerInfoAssets;
-};
 
 /**
  * Returns a pointer to a newly created ULandscapeMaterialInstanceConstant
@@ -370,9 +356,31 @@ LANDSCAPE_API FString ConvertTargetLayerNamesToString(const TArrayView<const FNa
  */
 LANDSCAPE_API bool DeleteActors(const TArray<AActor*>& InActorsToDelete, UWorld* InWorld, bool bInAllowUI);
 
+
+/**
+ * Analyzes the material's material expressions and return the landscape target layer names declared in them
+ * @param InMaterial the material to analyze
+ * @param bIncludeVisibilityLayer when false, removes the landscape visibility layer from the list of names returned by the material
+ * 
+ * @return the list of unique target layer names declared in that material
+ */
+LANDSCAPE_API TArray<FName> RetrieveTargetLayerNamesFromMaterial(UMaterialInterface* InMaterial, bool bIncludeVisibilityLayer = true);
+
 #endif // WITH_EDITOR
 
 /** Helper to sort ALandscapeProxy actors by their section base. Compares X axis values by default and Y values if needed */
 LANDSCAPE_API bool LandscapeProxySortPredicate(const TWeakObjectPtr<ALandscapeProxy> APtr, const TWeakObjectPtr<ALandscapeProxy> BPtr);
 
 } // end namespace UE::Landscape
+
+
+// ----------------------------------------------------------------------------------
+
+namespace UE::Landscape::Grass
+{
+
+LANDSCAPE_API TArray<TPair<FName, TObjectPtr<ULandscapeGrassType>>> ConvertToNamedGrassTypesList(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes);
+/** From the list of named grass types, only retain those with a valid name and grass type. */
+LANDSCAPE_API TMap<FName, TObjectPtr<ULandscapeGrassType>> FilterValidNamedGrassTypes(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes);
+
+} // namespace UE::Landscape::Grass

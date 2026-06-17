@@ -9,7 +9,7 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "AnimNextAnimationGraphEntry.generated.h"
 
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 class UAnimNextEdGraph;
 enum class ERigVMGraphNotifType : uint8;
 
@@ -28,11 +28,11 @@ namespace UE::UAF::Tests
 
 /** An Animation Graph entry in an AnimNext module asset */
 UCLASS(MinimalAPI, Category = "Animation Graphs", DisplayName = "Animation Graph")
-class UAnimNextAnimationGraphEntry : public UAnimNextRigVMAssetEntry, public IAnimNextRigVMGraphInterface, public IAnimNextRigVMExportInterface
+class UAnimNextAnimationGraphEntry : public UUAFRigVMAssetEntry, public IUAFRigVMGraphInterface, public IUAFRigVMExportInterface
 {
 	GENERATED_BODY()
 
-	friend class UAnimNextAnimationGraph_EditorData;
+	friend class UUAFAnimGraph_EditorData;
 	friend struct UE::UAF::Editor::FUtils;
 	friend class UE::UAF::Editor::FAnimNextAnimGraphEditorModule;
 	friend class UE::UAF::Tests::FEditor_Graphs;
@@ -44,7 +44,7 @@ class UAnimNextAnimationGraphEntry : public UAnimNextRigVMAssetEntry, public IAn
 	virtual EAnimNextExportAccessSpecifier GetExportAccessSpecifier() const override;
 	virtual void SetExportAccessSpecifier(EAnimNextExportAccessSpecifier InAccessSpecifier, bool bSetupUndoRedo = true) override;
 
-	// UAnimNextRigVMAssetEntry interface
+	// UUAFRigVMAssetEntry interface
 	virtual FName GetEntryName() const override;
 	virtual void SetEntryName(FName InName, bool bSetupUndoRedo = true) override;
 

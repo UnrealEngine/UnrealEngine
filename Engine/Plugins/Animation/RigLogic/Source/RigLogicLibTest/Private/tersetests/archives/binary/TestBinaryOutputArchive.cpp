@@ -34,8 +34,14 @@ TEST(BinaryOutputArchiveTest, StreamInsertionOperator) {
     archive << source1 << source2;
 
     unsigned char expected[sizeof(std::int32_t) * 2ul] = {
-        0x00, 0x00, 0x04, 0xd2,  // 1234
-        0x00, 0x00, 0x16, 0x2e  // 5678
+        0x00,
+        0x00,
+        0x04,
+        0xd2,  // 1234
+        0x00,
+        0x00,
+        0x16,
+        0x2e  // 5678
     };
     unsigned char bytes[sizeof(expected)];
     stream.seek(0ul);
@@ -61,11 +67,11 @@ TEST(BinaryOutputArchiveTest, ArchiveOffset) {
         0x00, 0x00, 0x00, 0x19,  // first offset
         0x00, 0x00, 0x00, 0x1d,  // second offset
         0x00, 0x00, 0x04, 0xd2,  // a = 1234
-        0x78,  // b = 'x'
+        0x78,                    // b = 'x'
         0x00, 0x00, 0x00, 0x04,  // c size = 4
         0x61, 0x62, 0x63, 0x64,  // c = 'abcd'
         0x00, 0x00, 0x01, 0x00,  // firstInt = 256
-        0x00, 0x00, 0x04, 0x00  // secondInt = 1024
+        0x00, 0x00, 0x04, 0x00   // secondInt = 1024
 
     };
     unsigned char bytes[sizeof(expected)];
@@ -86,14 +92,21 @@ struct OffsetSizeTest {
 
     terse::ArchiveSize<std::uint32_t, std::uint32_t>::Proxy sizeMarker;
 
-    OffsetSizeTest() : somePadding{}, size{}, size2{}, base{}, a{}, b{}, c{}, sizeMarker{size, base} {
+    OffsetSizeTest() :
+        somePadding{},
+        size{},
+        size2{},
+        base{},
+        a{},
+        b{},
+        c{},
+        sizeMarker{size, base} {
     }
 
     template<class Archive>
     void serialize(Archive& archive) {
         archive(somePadding, size, size2, base, a, b, c, sizeMarker, terse::proxy(size2, base));
     }
-
 };
 
 TEST(BinaryOutputArchiveTest, ArchiveSizeIsRelativeToOffset) {
@@ -112,9 +125,9 @@ TEST(BinaryOutputArchiveTest, ArchiveSizeIsRelativeToOffset) {
         0x00, 0x00, 0x00, 0x0d,  // size
         0x00, 0x00, 0x00, 0x0d,  // size2
         0x00, 0x00, 0x04, 0xd2,  // a = 1234
-        0x78,  // b = 'x'
+        0x78,                    // b = 'x'
         0x00, 0x00, 0x00, 0x04,  // c size = 4
-        0x61, 0x62, 0x63, 0x64  // c = 'abcd'
+        0x61, 0x62, 0x63, 0x64   // c = 'abcd'
     };
 
     ASSERT_EQ(stream.size(), sizeof(expected));
@@ -166,10 +179,18 @@ TEST(BinaryOutputArchiveTest, ComplexTypeSerialization) {
     unsigned char expected[14ul] = {
         0x7f,  // 127
         0xff,  // 255
-        0x7f, 0xff,  // 32767
-        0xff, 0xff,  // 65535
-        0x7f, 0xff, 0xff, 0xff,  // 2147483647
-        0xff, 0xff, 0xff, 0xff,  // 4294967295
+        0x7f,
+        0xff,  // 32767
+        0xff,
+        0xff,  // 65535
+        0x7f,
+        0xff,
+        0xff,
+        0xff,  // 2147483647
+        0xff,
+        0xff,
+        0xff,
+        0xff,  // 4294967295
     };
     unsigned char bytes[sizeof(expected)];
     stream.seek(0ul);
@@ -186,8 +207,12 @@ TEST(BinaryOutputArchiveTest, FreeSerialize) {
     archive(source);
 
     unsigned char expected[6ul] = {
-        0xff, 0xff, 0xff, 0xff,  // 4294967295
-        0xff, 0xff  // 65535
+        0xff,
+        0xff,
+        0xff,
+        0xff,  // 4294967295
+        0xff,
+        0xff  // 65535
     };
     unsigned char bytes[sizeof(expected)];
     stream.seek(0ul);
@@ -204,8 +229,12 @@ TEST(BinaryOutputArchiveTest, FreeSave) {
     archive(source);
 
     unsigned char expected[6ul] = {
-        0xff, 0xff, 0xff, 0xff,  // 4294967295
-        0xff, 0xff  // 65535
+        0xff,
+        0xff,
+        0xff,
+        0xff,  // 4294967295
+        0xff,
+        0xff  // 65535
     };
     unsigned char bytes[sizeof(expected)];
     stream.seek(0ul);
@@ -222,7 +251,10 @@ TEST(BinaryOutputArchiveTest, StringSerialization) {
     archive(source);
 
     unsigned char expected[12ul] = {
-        0x00, 0x00, 0x00, 0x08,  // 8
+        0x00,
+        0x00,
+        0x00,
+        0x08,  // 8
         0x61,  // 'a'
         0x62,  // 'b'
         0x63,  // 'c'
@@ -230,7 +262,7 @@ TEST(BinaryOutputArchiveTest, StringSerialization) {
         0x65,  // 'e'
         0x66,  // 'f'
         0x67,  // 'g'
-        0x68  // 'h'
+        0x68   // 'h'
     };
     unsigned char bytes[sizeof(expected)];
     stream.seek(0ul);
@@ -240,7 +272,7 @@ TEST(BinaryOutputArchiveTest, StringSerialization) {
 }
 
 TEST(BinaryOutputArchiveTest, BlobSerialization) {
-    terse::Blob<char, pma::PolyAllocator<char> > dest;
+    terse::Blob<char, pma::PolyAllocator<char>> dest;
     dest.setSize(4ul);
     std::memcpy(dest.data(), "abcd", dest.size());
 
@@ -252,7 +284,7 @@ TEST(BinaryOutputArchiveTest, BlobSerialization) {
         0x61,  // 'a'
         0x62,  // 'b'
         0x63,  // 'c'
-        0x64  // 'd'
+        0x64   // 'd'
     };
     unsigned char bytes[sizeof(expected)];
     stream.seek(0ul);
@@ -273,7 +305,7 @@ TEST(BinaryOutputArchiveTest, VectorOfIntegerTypeSerialization) {
         0x00, 0x00, 0x00, 0x10,  // 16
         0x00, 0x00, 0x01, 0x00,  // 256
         0x00, 0x00, 0x10, 0x00,  // 4096
-        0x00, 0x01, 0x00, 0x00  // 65536
+        0x00, 0x01, 0x00, 0x00   // 65536
     };
     unsigned char bytes[sizeof(expected)];
     stream.seek(0ul);
@@ -294,7 +326,7 @@ TEST(BinaryOutputArchiveTest, VectorOfFloatTypeSerialization) {
         0x3f, 0x99, 0x99, 0x9a,  // 1.2f
         0x40, 0x48, 0xf5, 0xc3,  // 3.14f
         0x3d, 0x4c, 0xcc, 0xcd,  // 0.05f
-        0x3f, 0x3d, 0x70, 0xa4  // 0.74f
+        0x3f, 0x3d, 0x70, 0xa4   // 0.74f
     };
     unsigned char bytes[sizeof(expected)];
     stream.seek(0ul);
@@ -314,18 +346,18 @@ TEST(BinaryOutputArchiveTest, VectorOfComplexTypeSerialization) {
 
     unsigned char expected[32ul] = {
         0x00, 0x00, 0x00, 0x02,  // 2
-        0x7f,  // 127
-        0xff,  // 255
-        0x7f, 0xff,  // 32767
-        0xff, 0xff,  // 65535
+        0x7f,                    // 127
+        0xff,                    // 255
+        0x7f, 0xff,              // 32767
+        0xff, 0xff,              // 65535
         0x7f, 0xff, 0xff, 0xff,  // 2147483647
         0xff, 0xff, 0xff, 0xff,  // 4294967295
-        0x7f,  // 127
-        0xff,  // 255
-        0x7f, 0xff,  // 32767
-        0xff, 0xff,  // 65535
+        0x7f,                    // 127
+        0xff,                    // 255
+        0x7f, 0xff,              // 32767
+        0xff, 0xff,              // 65535
         0x7f, 0xff, 0xff, 0xff,  // 2147483647
-        0xff, 0xff, 0xff, 0xff  // 4294967295
+        0xff, 0xff, 0xff, 0xff   // 4294967295
     };
     unsigned char bytes[sizeof(expected)];
     stream.seek(0ul);
@@ -335,7 +367,7 @@ TEST(BinaryOutputArchiveTest, VectorOfComplexTypeSerialization) {
 }
 
 TEST(BinaryOutputArchiveTest, DynArrayOfPrimitiveStructSerialization) {
-    terse::DynArray<ComplexType, pma::PolyAllocator<ComplexType> > source;
+    terse::DynArray<ComplexType, pma::PolyAllocator<ComplexType>> source;
     source.resize_uninitialized(2ul);
     source[0] = {127, 255, 32767, 65535, 2147483647, 4294967295};
     source[1] = {127, 255, 32767, 65535, 2147483647, 4294967295};
@@ -346,18 +378,18 @@ TEST(BinaryOutputArchiveTest, DynArrayOfPrimitiveStructSerialization) {
 
     unsigned char expected[32ul] = {
         0x00, 0x00, 0x00, 0x02,  // 2
-        0x7f,  // 127
-        0xff,  // 255
-        0x7f, 0xff,  // 32767
-        0xff, 0xff,  // 65535
+        0x7f,                    // 127
+        0xff,                    // 255
+        0x7f, 0xff,              // 32767
+        0xff, 0xff,              // 65535
         0x7f, 0xff, 0xff, 0xff,  // 2147483647
         0xff, 0xff, 0xff, 0xff,  // 4294967295
-        0x7f,  // 127
-        0xff,  // 255
-        0x7f, 0xff,  // 32767
-        0xff, 0xff,  // 65535
+        0x7f,                    // 127
+        0xff,                    // 255
+        0x7f, 0xff,              // 32767
+        0xff, 0xff,              // 65535
         0x7f, 0xff, 0xff, 0xff,  // 2147483647
-        0xff, 0xff, 0xff, 0xff  // 4294967295
+        0xff, 0xff, 0xff, 0xff   // 4294967295
     };
     unsigned char bytes[sizeof(expected)];
     stream.seek(0ul);
@@ -374,11 +406,11 @@ TEST(BinaryOutputArchiveTest, VectorOfStringSerialization) {
     archive(source);
 
     unsigned char expected[28ul] = {
-        0x00, 0x00, 0x00, 0x02,  // 2
-        0x00, 0x00, 0x00, 0x08,  // 8
+        0x00, 0x00, 0x00, 0x02,                          // 2
+        0x00, 0x00, 0x00, 0x08,                          // 8
         0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68,  // "abcdefgh"
-        0x00, 0x00, 0x00, 0x08,  // 8
-        0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68  // "abcdefgh"
+        0x00, 0x00, 0x00, 0x08,                          // 8
+        0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68   // "abcdefgh"
     };
     unsigned char bytes[sizeof(expected)];
     stream.seek(0ul);
@@ -415,18 +447,18 @@ TEST(BinaryOutputArchiveTest, VectorOfPairOfStringsSerialization) {
 
 TEST(BinaryOutputArchiveTest, VectorOfVectorOfPrimitiveTypeSerialization) {
     pma::Vector<std::uint16_t> values{4, 16, 256, 4096};
-    std::vector<pma::Vector<std::uint16_t> > source{values, values};
+    std::vector<pma::Vector<std::uint16_t>> source{values, values};
 
     tersetests::FakeStream stream;
     terse::BinaryOutputArchive<tersetests::FakeStream> archive(&stream);
     archive(source);
 
     unsigned char expected[28ul] = {
-        0x00, 0x00, 0x00, 0x02,  // 2
-        0x00, 0x00, 0x00, 0x04,  // 4
+        0x00, 0x00, 0x00, 0x02,                          // 2
+        0x00, 0x00, 0x00, 0x04,                          // 4
         0x00, 0x04, 0x00, 0x10, 0x01, 0x00, 0x10, 0x00,  // 4, 16, 256, 4096
-        0x00, 0x00, 0x00, 0x04,  // 4
-        0x00, 0x04, 0x00, 0x10, 0x01, 0x00, 0x10, 0x00  // 4, 16, 256, 4096
+        0x00, 0x00, 0x00, 0x04,                          // 4
+        0x00, 0x04, 0x00, 0x10, 0x01, 0x00, 0x10, 0x00   // 4, 16, 256, 4096
     };
     unsigned char bytes[sizeof(expected)];
     stream.seek(0ul);
@@ -467,18 +499,18 @@ TEST(BinaryOutputArchiveTest, MixedNestedTypes) {
     archive(source);
 
     unsigned char expected[68ul] = {
-        0x00, 0x00, 0x00, 0x01,  // 1
-        0x00, 0x00, 0x00, 0x04,  // 4
-        0x72, 0x6f, 0x6f, 0x74,  // "root"
-        0x00, 0x00, 0x00, 0x02,  // 2
-        0x00, 0x00, 0x00, 0x03,  // 3
-        0x00, 0x01, 0x00, 0x02, 0x00, 0x03,  // 1, 2, 3
-        0x00, 0x00, 0x00, 0x03,  // 3
+        0x00, 0x00, 0x00, 0x01,                                                  // 1
+        0x00, 0x00, 0x00, 0x04,                                                  // 4
+        0x72, 0x6f, 0x6f, 0x74,                                                  // "root"
+        0x00, 0x00, 0x00, 0x02,                                                  // 2
+        0x00, 0x00, 0x00, 0x03,                                                  // 3
+        0x00, 0x01, 0x00, 0x02, 0x00, 0x03,                                      // 1, 2, 3
+        0x00, 0x00, 0x00, 0x03,                                                  // 3
         0x3c, 0x23, 0xd7, 0x0a, 0x3f, 0x7d, 0x70, 0xa4, 0x40, 0x48, 0xf5, 0xc3,  // 0.01f, 0.99f, 3.14f
-        0x00, 0x00, 0x00, 0x03,  // 3
-        0x00, 0x01, 0x00, 0x02, 0x00, 0x03,  // 1, 2, 3
-        0x00, 0x00, 0x00, 0x03,  // 3
-        0x3c, 0x23, 0xd7, 0x0a, 0x3f, 0x7d, 0x70, 0xa4, 0x40, 0x48, 0xf5, 0xc3  // 0.01f, 0.99f, 3.14f
+        0x00, 0x00, 0x00, 0x03,                                                  // 3
+        0x00, 0x01, 0x00, 0x02, 0x00, 0x03,                                      // 1, 2, 3
+        0x00, 0x00, 0x00, 0x03,                                                  // 3
+        0x3c, 0x23, 0xd7, 0x0a, 0x3f, 0x7d, 0x70, 0xa4, 0x40, 0x48, 0xf5, 0xc3   // 0.01f, 0.99f, 3.14f
     };
     unsigned char bytes[sizeof(expected)];
     stream.seek(0ul);
@@ -504,7 +536,7 @@ TEST(BinaryOutputArchiveTest, SaveVersionedType) {
     archive(terse::versioned(source, terse::Version<1>{}));
     archive(terse::versioned(source, terse::Version<2>{}));
 
-    unsigned char expectedv1[] = {0x00, 0x00, 0x04, 0xd2};  // 1234
+    unsigned char expectedv1[] = {0x00, 0x00, 0x04, 0xd2};              // 1234
     unsigned char expectedv2[] = {0x00, 0x00, 0x04, 0xd2, 0x00, 0xff};  // 1234, 255
 
     unsigned char bytesv1[sizeof(expectedv1)];

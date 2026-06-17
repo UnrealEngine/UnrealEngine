@@ -97,7 +97,7 @@ void UPaperTileMap::Serialize(FArchive& Ar)
 
 	if (SpriteCollisionDomain == ESpriteCollisionMode::Use2DPhysics)
 	{
-		UE_LOG(LogPaper2D, Warning, TEXT("PaperTileMap '%s' was using 2D physics which has been removed, it has been switched to 3D physics."), *GetPathName());
+		UE_LOGF(LogPaper2D, Warning, "PaperTileMap '%ls' was using 2D physics which has been removed, it has been switched to 3D physics.", *GetPathName());
 		SpriteCollisionDomain = ESpriteCollisionMode::Use3DPhysics;
 	}
 }
@@ -202,6 +202,11 @@ void UPaperTileMap::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 		// Make sure that the layers are all of the right size
 		for (UPaperTileLayer* TileLayer : TileLayers)
 		{
+			if (TileLayer == nullptr)
+			{
+				continue;
+			}
+
 			if ((TileLayer->GetLayerWidth() != MapWidth) || (TileLayer->GetLayerHeight() != MapHeight))
 			{
 				TileLayer->Modify();
@@ -242,7 +247,7 @@ void UPaperTileMap::ValidateSelectedLayerIndex()
 		SelectedLayerIndex = INDEX_NONE;
 		for (int32 LayerIndex = 0; (LayerIndex < TileLayers.Num()) && (SelectedLayerIndex == INDEX_NONE); ++LayerIndex)
 		{
-			if (TileLayers[LayerIndex]->ShouldRenderInEditor())
+			if (TileLayers[LayerIndex] && TileLayers[LayerIndex]->ShouldRenderInEditor())
 			{
 				SelectedLayerIndex = LayerIndex;
 			}
@@ -258,13 +263,6 @@ void UPaperTileMap::ValidateSelectedLayerIndex()
 #endif
 
 #if WITH_EDITORONLY_DATA
-void UPaperTileMap::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UPaperTileMap::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	if (AssetImportData)

@@ -40,7 +40,8 @@ void FAnimNextDebugSceneProxy::GetDynamicMeshElements(const TArray<const FSceneV
 		if (VisibilityMap & (1 << ViewIndex))
 		{
 			const FSceneView* View = Views[ViewIndex];
-			FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
+
+			FPrimitiveDrawInterface* PDI = Collector.GetDebugPDI(ViewIndex);
 
 			if (bIsEnabled)
 			{ 
@@ -123,6 +124,7 @@ FDebugDraw::FCustomSceneProxyDesc::FCustomSceneProxyDesc(UObject* InOwner)
 	bVisibleInReflectionCaptures = false;
 	bVisibleInRealTimeSkyCaptures = false;
 	bVisibleInRayTracing = false;
+	bVisibleInReflections = false;
 
 	bCastDynamicShadow = false;
 	bCastStaticShadow = false;
@@ -143,6 +145,8 @@ FDebugDraw::FDebugDraw(UObject* InOwner)
 	: SceneProxyDesc(InOwner)
 	, SceneProxy(new FAnimNextDebugSceneProxy(SceneProxyDesc))
 {
+	LLM_SCOPE_BYNAME(TEXT("UAF/Debug"));
+
 	check(IsInGameThread());
 
 	SceneInfoData = new FPrimitiveSceneInfoData();
@@ -165,7 +169,7 @@ FDebugDraw::FDebugDraw(UObject* InOwner)
 
 void FDebugDraw::RemovePrimitive()
 {
-	FWriteScopeLock WriteLock(Lock);
+	UE::TWriteScopeLock WriteLock(Lock);
 
 	Scene->RemovePrimitive(&SceneDesc);
 	bIsRegistered = false;
@@ -179,7 +183,7 @@ void FDebugDraw::RemovePrimitive()
 
 void FDebugDraw::Draw()
 {
-	FWriteScopeLock WriteLock(Lock);
+	UE::TWriteScopeLock WriteLock(Lock);
 
 	if (!bIsRegistered)
 	{

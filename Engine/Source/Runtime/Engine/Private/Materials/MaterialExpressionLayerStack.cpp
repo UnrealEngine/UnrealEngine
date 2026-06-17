@@ -413,12 +413,12 @@ bool UMaterialExpressionLayerStack::ValidateLayerConfiguration(FMaterialCompiler
 							const FString FunctionType = bIsBlendArray ? "blends" : "layers";
 							if (AvailableFunctions.Contains(BaseFunction))
 							{
-								UE_LOG(LogMaterial, Warning, TEXT("%s not appended because available %s already contain the base (%s)."), *Function->GetName(), *FunctionType, *BaseFunction->GetName());
+								UE_LOGF(LogMaterial, Warning, "%ls not appended because available %ls already contain the base (%ls).", *Function->GetName(), *FunctionType, *BaseFunction->GetName());
 								Function = nullptr;
 							}
 							else
 							{
-								UE_LOG(LogMaterial, Warning, TEXT("Resolving base (%s) of %s for the available %s list."), *BaseFunction->GetName(), *Function->GetName(), *FunctionType);
+								UE_LOGF(LogMaterial, Warning, "Resolving base (%ls) of %ls for the available %ls list.", *BaseFunction->GetName(), *Function->GetName(), *FunctionType);
 								Function = BaseFunction;
 								bRequiresValidation = true;
 							}
@@ -685,7 +685,7 @@ void UMaterialExpressionLayerStack::RebuildLayerGraph(bool bReportErrors)
 							//If we hit an input that can't be connected, break the chain connection.
 							if (CallInputIndex < CurrentLayer->FunctionInputs.Num() - 1)
 							{
-								UE_LOG(LogMaterial, Warning, TEXT("LayerStack's layer-only graph chain in \"%s\" is cut short due to missing MaterialAttributes input in %s."),
+								UE_LOGF(LogMaterial, Warning, "LayerStack's layer-only graph chain in \"%ls\" is cut short due to missing MaterialAttributes input in %ls.",
 									Material ? *(Material->GetName()) : TEXT("Unknown"), *CurrentLayer->GetName());
 							}
 							break;
@@ -715,7 +715,7 @@ void UMaterialExpressionLayerStack::RebuildLayerGraph(bool bReportErrors)
 
 	if (!bIsLayerGraphBuilt && bReportErrors)
 	{
-		UE_LOG(LogMaterial, Warning, TEXT("Failed to build LayerStack graph for %s."), Material ? *(Material->GetName()) : TEXT("Unknown"));
+		UE_LOGF(LogMaterial, Warning, "Failed to build LayerStack graph for %ls.", Material ? *(Material->GetName()) : TEXT("Unknown"));
 	}
 }
 

@@ -389,9 +389,9 @@ void SRCBehaviourPanel::PasteItemsFromClipboard()
 
 bool SRCBehaviourPanel::CanPasteClipboardItems(const TArrayView<const TObjectPtr<UObject>> InLogicClipboardItems) const
 {
-	for (const UObject* LogicClipboardItem : InLogicClipboardItems)
+	if (InLogicClipboardItems.Num() > 0)
 	{
-		const URCBehaviour* LogicClipboardBehaviour = Cast<URCBehaviour>(LogicClipboardItem);
+		const URCBehaviour* LogicClipboardBehaviour = Cast<URCBehaviour>(InLogicClipboardItems[0]);
 
 		const URCController* ControllerSource = LogicClipboardBehaviour->ControllerWeakPtr.Get();
 		if (!ControllerSource)

@@ -16,6 +16,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectPropertyNode.h"
+#include "PropertyEditorCommands.h"
 #include "PropertyEditorHelpers.h"
 #include "SDetailNameArea.h"
 #include "Styling/StyleColors.h"
@@ -68,6 +69,8 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 {
 	DetailsViewArgs = InDetailsViewArgs;
 	DetailsNameWidgetOverrideCustomization = DetailsViewArgs.DetailsNameWidgetOverrideCustomization;
+	
+	BindCommands();
 
 	const FDetailsViewConfig* ViewConfig = GetConstViewConfig();
 	if (ViewConfig != nullptr)
@@ -86,11 +89,16 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 	}
 
 	CurrentFilter.bShowLooseProperties = InDetailsViewArgs.bShowLooseProperties;
+	CurrentFilter.bShowHeaders = InDetailsViewArgs.bShowHeaders;
 	CurrentFilter.ShouldForceHideProperty = InDetailsViewArgs.ShouldForceHideProperty;
 
 	if (DetailsViewArgs.InitialSections.Num() > 0)
 	{
 		CurrentFilter.VisibleSections = DetailsViewArgs.InitialSections;
+	}
+	if (DetailsViewArgs.InitialCategories.Num() > 0)
+	{
+		CurrentFilter.VisibleCategories = DetailsViewArgs.InitialCategories;
 	}
 
 	ColumnSizeData.SetValueColumnWidth(DetailsViewArgs.ColumnWidth);
@@ -114,7 +122,7 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 	const TSharedRef<SScrollBar> ExternalScrollbar = InDetailsViewArgs.ExternalScrollbar ? InDetailsViewArgs.ExternalScrollbar.ToSharedRef() : SNew(SScrollBar);
 	ExternalScrollbar->SetVisibility( TAttribute<EVisibility>( this, &SDetailsView::GetScrollBarVisibility ) );
 
-	FMenuBuilder DetailViewOptions(true, nullptr, InDetailsViewArgs.OptionsExtender);
+	FMenuBuilder DetailViewOptions(true, InternalCommands, InDetailsViewArgs.OptionsExtender);
 	const bool bDisplayShowSectionHeadingText = InDetailsViewArgs.OptionsExtender.IsValid() && (InDetailsViewArgs.OptionsExtender->NumExtensions() > 0);
 	DetailViewOptions.BeginSection("DetailsViewShowOptions", (bDisplayShowSectionHeadingText ? LOCTEXT("ShowSectionHeading", "Show") : FText::GetEmpty()));
 
@@ -253,22 +261,27 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 		),
 		NAME_None,
 		EUserInterfaceActionType::Check
-	);		
+	);
+	
+	DetailViewOptions.AddMenuEntry(
+		LOCTEXT("ShowHelperSections", "Show Helper Sections"),
+		LOCTEXT("ShowHelperSectionsToolTip", "Specifies whether helper sections like Favorites, Modified are shown in the filter bar"),
+		FSlateIcon(),
+		FUIAction( 
+			FExecuteAction::CreateSP(this, &SDetailsView::OnShowHelperSectionsClicked),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &SDetailsView::IsShowHelperSectionsChecked)
+		),
+		NAME_None,
+		EUserInterfaceActionType::Check
+	);
 
 	DetailViewOptions.EndSection();
 	DetailViewOptions.BeginSection("DetailsViewCategories");
 
-	DetailViewOptions.AddMenuEntry(
-		LOCTEXT("CollapseAll", "Collapse All Categories"),
-		LOCTEXT("CollapseAll_ToolTip", "Collapses all root level categories"),
-		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateSP(this, &SDetailsView::SetRootExpansionStates, /*bExpanded=*/false, /*bRecurse=*/false )));
-
-	DetailViewOptions.AddMenuEntry(
-		LOCTEXT("ExpandAll", "Expand All Categories"),
-		LOCTEXT("ExpandAll_ToolTip", "Expands all root level categories"),
-		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateSP(this, &SDetailsView::SetRootExpansionStates, /*bExpanded=*/true, /*bRecurse=*/false )));
+	// Commands have been registered earlier
+	DetailViewOptions.AddMenuEntry(FPropertyEditorCommands::Get().CollapseAll);
+	DetailViewOptions.AddMenuEntry(FPropertyEditorCommands::Get().ExpandAll);
 
 	TSharedRef<SVerticalBox> VerticalBox = SNew(SVerticalBox);
 		
@@ -344,6 +357,7 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 				.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
 				.OnClicked(this, &SDetailsView::OnToggleFavoritesClicked)
 				.ToolTipText(LOCTEXT("ToggleFavorites", "Toggle Favorites"))
+				.AddMetaData<FTagMetaData>(TEXT("Details.ToggleFavorites"))
 				[
 					SNew(SImage)
 					.ColorAndOpacity(this, &SDetailsView::GetToggleFavoritesColor)
@@ -399,6 +413,7 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 			SAssignNew(SectionSelectorBox, SWrapBox)
 			.UseAllottedSize(true)
 			.InnerSlotPadding(FVector2D(4.0f,4.0f))
+			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SectionView")))
 		];
 
 	RebuildSectionSelector();
@@ -529,8 +544,22 @@ bool SDetailsView::CanOpenRawPropertyEditor() const
 
 EVisibility SDetailsView::CanShowRawPropertyEditorButton(const bool bAllowedByDetailsViewArgs) const
 {
-	const bool bShowPropertyMatrixOverride =  FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" ).GetCanUsePropertyMatrix();
-	return (DetailsViewArgs.bShowPropertyMatrixButton && bShowPropertyMatrixOverride) ? EVisibility::Visible : EVisibility::Collapsed;
+	auto SelectionContainsNonActors = [this]() -> bool
+	{
+		for (const TWeakObjectPtr<UObject> Object : SelectedObjects)
+		{
+			if (Object.IsValid() && !Object->IsA<AActor>() && !Object->IsA<UActorComponent>())
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	const FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	const bool bShowPropertyMatrixOverride = PropertyModule.GetCanUsePropertyMatrix();
+	return (DetailsViewArgs.bShowPropertyMatrixButton && bShowPropertyMatrixOverride 
+		&& (PropertyModule.CVarAllowPropertyMatrixForNonActors.GetValueOnAnyThread() || !SelectionContainsNonActors())) ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 FReply SDetailsView::OnOpenRawPropertyEditorClicked()
@@ -644,13 +673,6 @@ void SDetailsView::SetObjectPackageOverrides(const TMap<TWeakObjectPtr<UObject>,
 void SDetailsView::SetRootObjectCustomizationInstance(TSharedPtr<IDetailRootObjectCustomization> InRootObjectCustomization)
 {
 	RootObjectCustomization = InRootObjectCustomization;
-	RerunCurrentFilter();
-}
-
-void SDetailsView::ClearSearch()
-{
-	CurrentFilter.FilterStrings.Empty();
-	SearchBox->SetText(FText::GetEmpty());
 	RerunCurrentFilter();
 }
 
@@ -954,14 +976,6 @@ void SDetailsView::PreSetObject(int32 InNewNumObjects)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SDetailsView::PreSetObject);
 
-	TSharedPtr<SColorPicker> ExistingColorPicker = GetColorPicker();
-	if (ExistingColorPicker.IsValid()
-		&& ExistingColorPicker->GetOptionalOwningDetailsView().IsValid()
-		&& ExistingColorPicker->GetOptionalOwningDetailsView().Get() != this)
-	{
-		DestroyColorPicker();
-	}
-
 	// Save existing expanded items first
 	for(TSharedPtr<FComplexPropertyNode>& RootNode : RootPropertyNodes)
 	{
@@ -1004,14 +1018,6 @@ void SDetailsView::PreSetObject(int32 InNewNumObjects)
 void SDetailsView::PostSetObject(const TArray<FDetailsViewObjectRoot>& Roots)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SDetailsView::PostSetObject);
-
-	TSharedPtr<SColorPicker> ExistingColorPicker = GetColorPicker();
-	if (ExistingColorPicker.IsValid()
-		&& (!ExistingColorPicker->GetOptionalOwningDetailsView().IsValid()
-			|| ExistingColorPicker->GetOptionalOwningDetailsView().Get() == this))
-	{
-		DestroyColorPicker();
-	}
 
 	ColorPropertyNode = nullptr;
 
@@ -1162,6 +1168,24 @@ void SDetailsView::OnShowSectionsClicked()
 
 	RebuildSectionSelector();
 	UpdateFilteredDetails();
+}
+
+bool SDetailsView::IsShowHelperSectionsChecked() const
+{
+	const FDetailsViewConfig* ViewConfig = GetConstViewConfig();
+	return ViewConfig && ViewConfig->bShowHelperSections;
+}
+
+void SDetailsView::OnShowHelperSectionsClicked()
+{
+	if (FDetailsViewConfig* ViewConfig = GetMutableViewConfig())
+	{
+		ViewConfig->bShowHelperSections = !ViewConfig->bShowHelperSections;
+
+		SaveViewConfig();
+		RebuildSectionSelector();
+		UpdateFilteredDetails();
+	}
 }
 
 FSlateColor SDetailsView::GetToggleFavoritesColor() const
@@ -1414,6 +1438,28 @@ void SDetailsView::RebuildSectionSelector()
 		CreateSection(FName("All"), NSLOCTEXT("UObjectSection", "All", "All"))
 	];
 
+	const bool bAddHelperSections = IsShowHelperSectionsChecked();
+
+	if (bAddHelperSections
+		&& DetailsViewArgs.bShowOptions 
+		&& DetailsViewArgs.bAllowFavoriteSystem)
+	{
+		SectionSelectorBox->AddSlot()
+		[
+			CreateSection(FName("Favorites"), NSLOCTEXT("UObjectSection", "Favorites", "Favorites"))
+		];
+	}
+
+	if (bAddHelperSections
+		&& DetailsViewArgs.bShowOptions 
+		&& DetailsViewArgs.bShowModifiedPropertiesOption)
+	{
+		SectionSelectorBox->AddSlot()
+		[
+			CreateSection(FName("Modified"), NSLOCTEXT("UObjectSection", "Modified", "Modified"))
+		];
+	}
+
 	SectionSelectorBox->SetVisibility(EVisibility::Visible);
 
 	CurrentFilter.VisibleSections.Reset();
@@ -1506,17 +1552,32 @@ TMap<FName, SDetailsView::FSection> SDetailsView::GetAllSections() const
 
 	TMap<FName, SDetailsView::FSection> AllSections;
 
+	// Only include a category if it has children in the tree.
+	// Permission-list filtering removes items from the tree entirely (not just visually), so a category
+	// with no allowed properties will have no children. We use bInIgnoreVisibility=true so that
+	// search/section filtering (which hides but doesn't remove items) doesn't affect this check.
+	TArray<FName> LayoutCategories;
+	auto AddCategoryIfNotEmpty = [&LayoutCategories](const TSharedRef<IDetailTreeNode>& CategoryNode)
+	{
+		TArray<TSharedRef<IDetailTreeNode>> Children;
+		const bool bInIgnoreVisibility = true;
+		CategoryNode->GetChildren(Children, bInIgnoreVisibility);
+		if (!Children.IsEmpty())
+		{
+			LayoutCategories.Add(CategoryNode->GetNodeName());
+		}
+	};
+
 	// for every category, check every base struct and find the associated section
 	// if one exists, add it to the set of valid section names
 	// we fetch the list of categories from the layouts since AllTreeNodes gets filtered
-	TArray<FName> LayoutCategories;
 	for (const FDetailLayoutData& Layout : DetailLayouts)
 	{
 		for (const TSharedRef<FDetailTreeNode>& TreeNode : Layout.DetailLayout->GetAllRootTreeNodes())
 		{
 			if (TreeNode->GetNodeType() == EDetailNodeType::Category)
 			{
-				LayoutCategories.Add(TreeNode->GetNodeName());
+				AddCategoryIfNotEmpty(TreeNode);
 			}
 			else if (TreeNode->GetNodeType() == EDetailNodeType::Object)
 			{
@@ -1527,7 +1588,7 @@ TMap<FName, SDetailsView::FSection> SDetailsView::GetAllSections() const
 				{
 					if (RootObjectChild->GetNodeType() == EDetailNodeType::Category)
 					{
-						LayoutCategories.Add(RootObjectChild->GetNodeName());
+						AddCategoryIfNotEmpty(RootObjectChild);
 					}
 				}
 			}
@@ -1537,7 +1598,7 @@ TMap<FName, SDetailsView::FSection> SDetailsView::GetAllSections() const
 	for (const TSharedPtr<FComplexPropertyNode>& RootPropertyNode : RootPropertyNodes)
 	{
 		const UStruct* RootBaseStruct = RootPropertyNode->GetBaseStructure();
-		
+
 		for (const FName& Category : LayoutCategories)
 		{
 			TArray<TSharedPtr<FPropertySection>> SectionsForCategory = PropertyModule.FindSectionsForCategory(RootBaseStruct, Category);

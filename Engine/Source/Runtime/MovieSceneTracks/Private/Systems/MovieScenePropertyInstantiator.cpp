@@ -1111,7 +1111,7 @@ bool UMovieScenePropertyInstantiatorSystem::ResolveProperty(UE::MovieScene::FCus
 	TOptional<FResolvedProperty> ResolvedProperty = FPropertyRegistry::ResolveProperty(Object, PropertyBinding, CustomAccessors);
 	if (!ResolvedProperty.IsSet())
 	{
-		UE_LOG(LogMovieScene, Warning, TEXT("Unable to resolve property '%s' from '%s' instance '%s'"), *PropertyBinding.PropertyPath.ToString(), *Object->GetClass()->GetName(), *Object->GetName());
+		UE_LOGF(LogMovieScene, Warning, "Unable to resolve property '%ls' from '%ls' instance '%ls'", *PropertyBinding.PropertyPath.ToString(), *Object->GetClass()->GetName(), *Object->GetName());
 		return false;
 	}
 
@@ -1157,7 +1157,7 @@ UE::MovieScene::FPropertyRecomposerPropertyInfo UMovieScenePropertyInstantiatorS
 	}
 
 	const int32 PropertyIndex = GroupID->GroupIndex;
-	if (PropertyIndex != INDEX_NONE && ensure(ResolvedProperties.IsValidIndex(PropertyIndex)))
+	if (PropertyIndex != INDEX_NONE && ResolvedProperties.IsValidIndex(PropertyIndex))
 	{
 		const uint16 BlendChannel = ResolvedProperties[PropertyIndex].BlendChannel;
 		const FObjectPropertyInfo& PropertyInfo = ResolvedProperties[PropertyIndex];

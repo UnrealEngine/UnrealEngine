@@ -5,7 +5,6 @@
 =============================================================================*/
 
 #include "VolumetricFog.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "LightFunctionRendering.h"
@@ -14,6 +13,8 @@
 #include "PostProcess/PostProcessing.h"
 #include "PipelineStateCache.h"
 #include "ShadowRendering.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "LogRenderer.h"
 
 float GVolumetricFogLightFunctionDirectionalLightSupersampleScale = 2.0f;
 FAutoConsoleVariableRef CVarVolumetricFogLightFunctionSupersampleScale(
@@ -152,8 +153,8 @@ void FSceneRenderer::RenderLightFunctionForVolumetricFog(
 		if (LiFuncResXU32 > MaxTextureResU32 || LiFuncResYU32 > MaxTextureResU32)
 		{
 #if !(UE_BUILD_SHIPPING)
-			UE_LOG(LogRenderer, Error,
-				TEXT("Invalid LightFunctionResolution %dx%d, View={ %s}, LightDirection={ %s }"),
+			UE_LOGF(LogRenderer, Error,
+				"Invalid LightFunctionResolution %dx%d, View={ %ls}, LightDirection={ %ls }",
 				LightFunctionResolution.X,
 				LightFunctionResolution.Y,
 				*View.ViewMatrices.GetOverriddenTranslatedViewMatrix().ToString(),

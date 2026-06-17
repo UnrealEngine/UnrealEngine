@@ -172,11 +172,8 @@ namespace EpicGames.Core
 
 			void DisposeResource()
 			{
-				if (_resource != null)
-				{
-					_resource.Dispose();
-					_resource = null;
-				}
+				_resource?.Dispose();
+				_resource = null;
 			}
 		}
 

@@ -8,15 +8,23 @@ namespace UnrealBuildTool.Rules
 	{
 		public LowLevelTestsRunner(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+			
 			PCHUsage = PCHUsageMode.NoPCHs;
 			PrecompileForTargets = PrecompileTargetsType.None;
 			bUseUnity = false;
 			bRequiresImplementModule = false;
 
+#if WITH_CATCH2
+			string Catch2Version = Catch2.Catch2Version;
+#else
+			string Catch2Version = "v3.11.0";
+#endif
+
 			PublicIncludePaths.AddRange(
 				new string[]
 				{
-					Path.Combine(Target.UEThirdPartySourceDirectory, "Catch2", "v3.4.0", "src")
+					Path.Combine(Target.UEThirdPartySourceDirectory, "Catch2", Catch2Version, "src")
 				}
 			);
 
@@ -30,7 +38,7 @@ namespace UnrealBuildTool.Rules
 			{
 				PrivateDependencyModuleNames.Add("UnrealEd");
 			}
-			if (TestTargetRules.bTestsRequireEngine)
+			if (TestTargetRules.bTestsRequireEngine == true)
 			{
 				PrivateDependencyModuleNames.Add("Engine");
 			}

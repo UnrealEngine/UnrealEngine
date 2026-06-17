@@ -117,6 +117,12 @@ bool FPostProcessUtils::OverridePostProcessSettings(FPostProcessSettings& ThisFr
 		UE_SET_PP(LensFlareBokehSize);
 		UE_SET_PP(LensFlareThreshold);
 		UE_SET_PP(VignetteIntensity);
+		UE_SET_PP(VignetteType);
+		UE_SET_PP(VignetteCenter);
+		UE_SET_PP(VignetteColor);
+		UE_SET_PP(VignetteSize);
+		UE_SET_PP(VignetteSoftness);
+		UE_SET_PP(VignetteTexture);
 		UE_SET_PP(Sharpen);
 		UE_SET_PP(FilmGrainIntensity);
 		UE_SET_PP(FilmGrainIntensityShadows);
@@ -125,7 +131,7 @@ bool FPostProcessUtils::OverridePostProcessSettings(FPostProcessSettings& ThisFr
 		UE_SET_PP(FilmGrainShadowsMax);
 		UE_SET_PP(FilmGrainHighlightsMin);
 		UE_SET_PP(FilmGrainHighlightsMax);
-		UE_SET_PP(FilmGrainTexelSize);
+		UE_SET_PP(FilmGrainScale);
 		UE_SET_PP(AmbientOcclusionIntensity);
 		UE_SET_PP(AmbientOcclusionStaticFraction);
 		UE_SET_PP(AmbientOcclusionRadius);
@@ -141,9 +147,8 @@ bool FPostProcessUtils::OverridePostProcessSettings(FPostProcessSettings& ThisFr
 		UE_SET_PP(AmbientOcclusionTemporalBlendWeight);
 		UE_SET_PP(IndirectLightingColor);
 		UE_SET_PP(IndirectLightingIntensity);
-
+		UE_SET_PP(DepthOfFieldEnabled);
 		UE_SET_PP(DepthOfFieldFocalDistance);
-
 		UE_SET_PP(DepthOfFieldFstop);
 		UE_SET_PP(DepthOfFieldMinFstop);
 		UE_SET_PP(DepthOfFieldSensorWidth);
@@ -187,6 +192,7 @@ bool FPostProcessUtils::OverridePostProcessSettings(FPostProcessSettings& ThisFr
 		UE_SET_PP(LumenMaxTraceDistance);
 
 		UE_SET_PP(LumenDiffuseColorBoost);
+		UE_SET_PP(LumenAmbientOcclusionIntensity);
 		UE_SET_PP(LumenSkylightLeaking);
 		UE_SET_PP(LumenFullSkylightLeakingDistance);
 
@@ -401,6 +407,12 @@ bool FPostProcessUtils::BlendPostProcessSettings(FPostProcessSettings& ThisFrom,
 		UE_LERP_PP(LensFlareBokehSize);
 		UE_LERP_PP(LensFlareThreshold);
 		UE_LERP_PP(VignetteIntensity);
+		UE_SET_PP(VignetteType);
+		UE_LERP_PP(VignetteCenter);
+		UE_LERP_PP(VignetteColor);
+		UE_LERP_PP(VignetteSize);
+		UE_LERP_PP(VignetteSoftness);
+		UE_SET_PP(VignetteTexture);
 		UE_LERP_PP(Sharpen);
 		UE_LERP_PP(FilmGrainIntensity);
 		UE_LERP_PP(FilmGrainIntensityShadows);
@@ -409,7 +421,7 @@ bool FPostProcessUtils::BlendPostProcessSettings(FPostProcessSettings& ThisFrom,
 		UE_LERP_PP(FilmGrainShadowsMax);
 		UE_LERP_PP(FilmGrainHighlightsMin);
 		UE_LERP_PP(FilmGrainHighlightsMax);
-		UE_LERP_PP(FilmGrainTexelSize);
+		UE_LERP_PP(FilmGrainScale);
 		UE_LERP_PP(AmbientOcclusionIntensity);
 		UE_LERP_PP(AmbientOcclusionStaticFraction);
 		UE_LERP_PP(AmbientOcclusionRadius);
@@ -438,6 +450,7 @@ bool FPostProcessUtils::BlendPostProcessSettings(FPostProcessSettings& ThisFrom,
 			}
 			bAnyOverwritten = true;
 		}
+		UE_SET_PP(DepthOfFieldEnabled)
 		UE_LERP_PP(DepthOfFieldFstop);
 		UE_LERP_PP(DepthOfFieldMinFstop);
 		UE_LERP_PP(DepthOfFieldSensorWidth);
@@ -480,6 +493,7 @@ bool FPostProcessUtils::BlendPostProcessSettings(FPostProcessSettings& ThisFrom,
 		UE_SET_PP(LumenMaxTraceDistance);
 
 		UE_LERP_PP(LumenDiffuseColorBoost);
+		UE_LERP_PP(LumenAmbientOcclusionIntensity);
 		UE_LERP_PP(LumenSkylightLeaking);
 		UE_LERP_PP(LumenFullSkylightLeakingDistance);
 

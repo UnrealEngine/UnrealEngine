@@ -43,7 +43,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Accessor for the written data
 		/// </summary>
-		public Utf8String WrittenString => new Utf8String(_writer.WrittenMemory);
+		public Utf8String WrittenString => new(_writer.WrittenMemory);
 
 		/// <summary>
 		/// Constructor

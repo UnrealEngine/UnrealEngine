@@ -141,7 +141,7 @@ void SPropertyBinding::Construct(const FArguments& InArgs, UBlueprint* InBluepri
 	];
 }
 
-bool SPropertyBinding::IsClassDenied(UClass* InClass) const
+bool SPropertyBinding::IsClassDenied(const FPropertyBindingWidgetArgs& Args, UClass* InClass)
 {
 	if(Args.OnCanBindToClass.IsBound() && Args.OnCanBindToClass.Execute(InClass))
 	{
@@ -151,17 +151,17 @@ bool SPropertyBinding::IsClassDenied(UClass* InClass) const
 	return true;
 }
 
-bool SPropertyBinding::IsFieldFromDeniedClass(FFieldVariant Field) const
+bool SPropertyBinding::IsFieldFromDeniedClass(const FPropertyBindingWidgetArgs& Args, FFieldVariant Field)
 {
-	return IsClassDenied(Field.GetOwnerClass());
+	return IsClassDenied(Args, Field.GetOwnerClass());
 }
 
 template <typename Predicate>
-void SPropertyBinding::ForEachBindableFunction(UClass* FromClass, Predicate Pred) const
+void SPropertyBinding::ForEachBindableFunction(const FPropertyBindingWidgetArgs& Args, UClass* FromClass, Predicate Pred)
 {
 	if(Args.OnCanBindFunction.IsBound())
 	{
-		auto CheckBindableClass = [this, &Pred](UClass* InBindableClass)
+		auto CheckBindableClass = [&Args, &Pred](UClass* InBindableClass)
 		{
 			// Early exit if this class is excluded by permissions
 			if ( !FBlueprintActionDatabase::IsClassAllowed(InBindableClass, FBlueprintActionDatabase::EPermissionsContext::Property) )
@@ -175,7 +175,7 @@ void SPropertyBinding::ForEachBindableFunction(UClass* FromClass, Predicate Pred
 				UFunction* Function = *FuncIt;
 
 				// Stop processing functions after reaching a base class that it doesn't make sense to go beyond.
-				if ( IsFieldFromDeniedClass(Function) )
+				if ( IsFieldFromDeniedClass(Args, Function) )
 				{
 					break;
 				}
@@ -322,7 +322,7 @@ bool SPropertyBinding::HasCategorySomethingToDisplayRecursive(const FBindingCont
 
 		TArray<TSharedPtr<FBindingChainElement>> BindingChain;
 		BindingChain.Emplace(MakeShared<FBindingChainElement>(nullptr, ContextStructIndex));
-		if (HasBindableProperties(Struct, BindingChain))
+		if (HasBindableProperties(Args, Blueprint, Struct, BindingChain))
 		{
 			return true;
 		}
@@ -387,7 +387,7 @@ TSharedRef<SWidget> SPropertyBinding::MakeContextStructWidget(const FBindingCont
 }
 
 template <typename Predicate>
-void SPropertyBinding::ForEachBindableProperty(UStruct* InStruct, const TArray<TSharedPtr<FBindingChainElement>>& BindingChain, Predicate Pred) const
+void SPropertyBinding::ForEachBindableProperty(const FPropertyBindingWidgetArgs& Args,  const UBlueprint* Blueprint, UStruct* InStruct, const TArray<TSharedPtr<FBindingChainElement>>& BindingChain, Predicate Pred)
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const bool bIsOnCanBindPropertyBound = Args.OnCanBindProperty.IsBound() || Args.OnCanBindPropertyWithBindingChain.IsBound();
@@ -402,12 +402,12 @@ void SPropertyBinding::ForEachBindableProperty(UStruct* InStruct, const TArray<T
 			FProperty* Property = *PropIt;
 
 			// Stop processing properties after reaching the stopped base class
-			if ( IsFieldFromDeniedClass(Property) )
+			if ( IsFieldFromDeniedClass(Args, Property) )
 			{
 				break;
 			}
 
-			if (!CanAcceptPropertyOrChildren(Property, BindingChain))
+			if (!CanAcceptPropertyOrChildren(Args, Property, BindingChain))
 			{
 				continue;
 			}
@@ -436,13 +436,13 @@ void SPropertyBinding::ForEachBindableProperty(UStruct* InStruct, const TArray<T
 	}
 }
 
-bool SPropertyBinding::HasBindableProperties(UStruct* InStruct, TArray<TSharedPtr<FBindingChainElement>>& BindingChain) const
+bool SPropertyBinding::HasBindableProperties(const FPropertyBindingWidgetArgs& Args, const UBlueprint* Blueprint, UStruct* InStruct, TArray<TSharedPtr<FBindingChainElement>>& BindingChain)
 {
 	TSet<UStruct*> VisitedStructs;
-	return HasBindablePropertiesRecursive(InStruct, VisitedStructs, BindingChain);
+	return HasBindablePropertiesRecursive(Args, Blueprint, InStruct, VisitedStructs, BindingChain);
 }
 
-bool SPropertyBinding::HasBindablePropertiesRecursive(UStruct* InStruct, TSet<UStruct*>& VisitedStructs, TArray<TSharedPtr<FBindingChainElement>>& BindingChain) const
+bool SPropertyBinding::HasBindablePropertiesRecursive(const FPropertyBindingWidgetArgs& Args, const UBlueprint* Blueprint, UStruct* InStruct, TSet<UStruct*>& VisitedStructs, TArray<TSharedPtr<FBindingChainElement>>& BindingChain)
 {
 	if (VisitedStructs.Contains(InStruct))
 	{
@@ -459,14 +459,14 @@ bool SPropertyBinding::HasBindablePropertiesRecursive(UStruct* InStruct, TSet<US
 	}
 	
 	int32 BindableCount = 0;
-	ForEachBindableProperty(InStruct, BindingChain, [this, &BindableCount, &VisitedStructs, &BindingChain] (FProperty* Property)
+	ForEachBindableProperty(Args, Blueprint, InStruct, BindingChain, [&Args, Blueprint, &BindableCount, &VisitedStructs, &BindingChain] (FProperty* Property)
 	{
 		BindingChain.Emplace(MakeShared<FBindingChainElement>(Property));
 		ON_SCOPE_EXIT{ BindingChain.Pop(); };
 
 		FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
 
-		if(CanBindProperty(Property, BindingChain))
+		if(CanBindProperty(Args, Property, BindingChain))
 		{
 			BindableCount++;
 			return;
@@ -478,7 +478,7 @@ bool SPropertyBinding::HasBindablePropertiesRecursive(UStruct* InStruct, TSet<US
 			BindingChain.Last()->ArrayIndex = 0;
 			ON_SCOPE_EXIT{ BindingChain.Pop(); };
 
-			if(CanBindProperty(ArrayProperty->Inner, BindingChain))
+			if(CanBindProperty(Args, ArrayProperty->Inner, BindingChain))
 			{
 				BindableCount++;
 				return;
@@ -508,19 +508,19 @@ bool SPropertyBinding::HasBindablePropertiesRecursive(UStruct* InStruct, TSet<US
 
 		if (Struct)
 		{
-			if (UStruct* ResolvedStruct = ResolveIndirection(BindingChain))
+			if (UStruct* ResolvedStruct = ResolveIndirection(Args, BindingChain))
 			{
 				Struct = ResolvedStruct;
 			}
 
 			// Recurse into a struct, except if it is the same type as the one we're binding.
-			if (HasBindablePropertiesRecursive(Struct, VisitedStructs, BindingChain))
+			if (HasBindablePropertiesRecursive(Args, Blueprint, Struct, VisitedStructs, BindingChain))
 			{
 				if (Class)
 				{
 					// Ignore any subobject properties that are not bindable.
 					// Also ignore any class that is explicitly on the deny list.
-					if (IsClassDenied(Class) || (Args.OnCanBindToSubObjectClass.IsBound() && Args.OnCanBindToSubObjectClass.Execute(Class)))
+					if (IsClassDenied(Args, Class) || (Args.OnCanBindToSubObjectClass.IsBound() && Args.OnCanBindToSubObjectClass.Execute(Class)))
 					{
 						return;
 					}
@@ -540,7 +540,7 @@ bool SPropertyBinding::HasBindablePropertiesRecursive(UStruct* InStruct, TSet<US
 
 	if(UClass* Class = Cast<UClass>(InStruct))
 	{
-		ForEachBindableFunction(Class, [this, &BindableCount, &VisitedStructs, &BindingChain](const FFunctionInfo& Info)
+		ForEachBindableFunction(Args, Class, [&Args, &Blueprint, &BindableCount, &VisitedStructs, &BindingChain](const FFunctionInfo& Info)
 		{
 			BindingChain.Emplace(MakeShared<FBindingChainElement>(Info.Function));
 			ON_SCOPE_EXIT{ BindingChain.Pop(); };
@@ -548,7 +548,7 @@ bool SPropertyBinding::HasBindablePropertiesRecursive(UStruct* InStruct, TSet<US
 			FProperty* ReturnProperty = Info.Function->GetReturnProperty();
 			
 			// We can get here if we accept non-leaf UObject functions, so if so we need to check the return value for compatibility
-			if(!Args.bAllowUObjectFunctions || CanBindProperty(ReturnProperty, BindingChain))
+			if(!Args.bAllowUObjectFunctions || CanBindProperty(Args, ReturnProperty, BindingChain))
 			{
 				BindableCount++;
 			}
@@ -558,7 +558,7 @@ bool SPropertyBinding::HasBindablePropertiesRecursive(UStruct* InStruct, TSet<US
 			{
 				if(FObjectPropertyBase* ObjectPropertyBase = CastField<FObjectPropertyBase>(ReturnProperty))
 				{
-					if (HasBindablePropertiesRecursive(ObjectPropertyBase->PropertyClass, VisitedStructs, BindingChain))
+					if (HasBindablePropertiesRecursive(Args, Blueprint,ObjectPropertyBase->PropertyClass, VisitedStructs, BindingChain))
 					{
 						if (Args.bAllowUObjectFunctions)
 						{
@@ -568,7 +568,7 @@ bool SPropertyBinding::HasBindablePropertiesRecursive(UStruct* InStruct, TSet<US
 				}
 				else if(FStructProperty* StructProperty = CastField<FStructProperty>(ReturnProperty))
 				{
-					if (HasBindablePropertiesRecursive(StructProperty->Struct, VisitedStructs, BindingChain))
+					if (HasBindablePropertiesRecursive(Args, Blueprint, StructProperty->Struct, VisitedStructs, BindingChain))
 					{
 						BindableCount++;
 					}
@@ -662,7 +662,7 @@ TSharedRef<SWidget> SPropertyBinding::OnGenerateDelegateMenu()
 						FUIAction(FExecuteAction::CreateSP(this, &SPropertyBinding::HandleAddBinding, BindingChain)),
 						MakeContextStructWidget(ContextStruct));
 				}
-				if (HasBindableProperties(ContextStruct.Struct, BindingChain))
+				if (HasBindableProperties(Args, Blueprint, ContextStruct.Struct, BindingChain))
 				{
 					// Show struct properties.
 					MenuBuilder.AddSubMenu(
@@ -689,7 +689,12 @@ TSharedRef<SWidget> SPropertyBinding::OnGenerateDelegateMenu()
 
 void SPropertyBinding::FillPropertyMenu(FMenuBuilder& MenuBuilder, UStruct* InOwnerStruct, TArray<TSharedPtr<FBindingChainElement>> InBindingChain)
 {
-	auto MakeArrayElementPropertyWidget = [this](FProperty* InProperty, const TArray<TSharedPtr<FBindingChainElement>>& InNewBindingChain)
+	FillPropertyMenu(MenuBuilder, Args, Blueprint, PropertyName, InOwnerStruct, InBindingChain);	
+}
+
+void SPropertyBinding::FillPropertyMenu(FMenuBuilder& MenuBuilder, const FPropertyBindingWidgetArgs& Args, const UBlueprint* Blueprint, FName PropertyName,  UStruct* InOwnerStruct, TArray<TSharedPtr<FBindingChainElement>> InBindingChain)
+{
+	auto MakeArrayElementPropertyWidget = [&Args, PropertyName](FProperty* InProperty, const TArray<TSharedPtr<FBindingChainElement>>& InNewBindingChain)
 	{
 		const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
 
@@ -734,15 +739,21 @@ void SPropertyBinding::FillPropertyMenu(FMenuBuilder& MenuBuilder, UStruct* InOw
 					SNew(SNumericEntryBox<int32>)
 					.ToolTipText(LOCTEXT("ArrayIndex", "Array Index"))
 					.Value_Lambda([LeafElement](){ return LeafElement->ArrayIndex == INDEX_NONE ? TOptional<int32>() : TOptional<int32>(LeafElement->ArrayIndex); })
-					.OnValueCommitted(this, &SPropertyBinding::HandleSetBindingArrayIndex, InProperty, InNewBindingChain)
+					.OnValueCommitted_Lambda([Args, PropertyName, InProperty, InNewBindingChain](int32 ArrayIndex, ETextCommit::Type TextCommitType)
+						{
+							HandleSetBindingArrayIndex(Args, PropertyName, ArrayIndex, TextCommitType, InProperty, InNewBindingChain);
+						})
 				]
 			];
 	};
 
-	auto MakeArrayElementEntry = [this, &MenuBuilder, &MakeArrayElementPropertyWidget](FProperty* InProperty, const TArray<TSharedPtr<FBindingChainElement>>& InNewBindingChain)
+	auto MakeArrayElementEntry = [&Args, PropertyName, &MenuBuilder, &MakeArrayElementPropertyWidget](FProperty* InProperty, const TArray<TSharedPtr<FBindingChainElement>>& InNewBindingChain)
 	{
 		MenuBuilder.AddMenuEntry(
-			FUIAction(FExecuteAction::CreateSP(this, &SPropertyBinding::HandleAddBinding, InNewBindingChain)),
+			FUIAction(FExecuteAction::CreateLambda([Args, PropertyName, InNewBindingChain]()
+				{
+					HandleAddBinding(Args, PropertyName, InNewBindingChain);
+				})),
 			SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
 			.FillWidth(1.0f)
@@ -757,7 +768,7 @@ void SPropertyBinding::FillPropertyMenu(FMenuBuilder& MenuBuilder, UStruct* InOw
 			]);
 	};
 
-	auto MakePropertyWidget = [this](FProperty* InProperty)
+	auto MakePropertyWidget = [](FProperty* InProperty)
 	{
 		const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
 
@@ -808,14 +819,18 @@ void SPropertyBinding::FillPropertyMenu(FMenuBuilder& MenuBuilder, UStruct* InOw
 			];
 	};
 
-	auto MakePropertyEntry = [this, &MenuBuilder, &MakePropertyWidget](FProperty* InProperty, const TArray<TSharedPtr<FBindingChainElement>>& InNewBindingChain)
+	auto MakePropertyEntry = [&Args, PropertyName, &MenuBuilder, &MakePropertyWidget](FProperty* InProperty, const TArray<TSharedPtr<FBindingChainElement>>& InNewBindingChain)
 	{
 		MenuBuilder.AddMenuEntry(
-			FUIAction(FExecuteAction::CreateSP(this, &SPropertyBinding::HandleAddBinding, InNewBindingChain)),
+			FUIAction(FExecuteAction::CreateLambda(
+				[Args, PropertyName, InNewBindingChain]()
+				{
+					HandleAddBinding(Args, PropertyName, InNewBindingChain);
+				})),
 			MakePropertyWidget(InProperty));
 	};
 
-	auto MakeFunctionWidget = [this](const FFunctionInfo& Info)
+	auto MakeFunctionWidget = [](const FFunctionInfo& Info)
 	{
 		static FName FunctionIcon(TEXT("GraphEditor.Function_16x"));
 
@@ -865,17 +880,21 @@ void SPropertyBinding::FillPropertyMenu(FMenuBuilder& MenuBuilder, UStruct* InOw
 
 			MenuBuilder.BeginSection("Functions", LOCTEXT("Functions", "Functions"));
 			{
-				ForEachBindableFunction(OwnerClass, [this, &InBindingChain, &MenuBuilder, &MakeFunctionWidget] (const FFunctionInfo& Info) 
+				ForEachBindableFunction(Args, OwnerClass, [&Args, Blueprint, PropertyName, &InBindingChain, &MenuBuilder, &MakeFunctionWidget] (const FFunctionInfo& Info) 
 				{
 					TArray<TSharedPtr<FBindingChainElement>> NewBindingChain(InBindingChain);
 					NewBindingChain.Emplace(MakeShared<FBindingChainElement>(Info.Function));
 
 					FProperty* ReturnProperty = Info.Function->GetReturnProperty();
 					// We can get here if we accept non-leaf UObject functions, so if so we need to check the return value for compatibility
-					if(!Args.bAllowUObjectFunctions || CanBindProperty(ReturnProperty, InBindingChain))
+					if(!Args.bAllowUObjectFunctions || CanBindProperty(Args, ReturnProperty, InBindingChain))
 					{
 						MenuBuilder.AddMenuEntry(
-							FUIAction(FExecuteAction::CreateSP(this, &SPropertyBinding::HandleAddBinding, NewBindingChain)),
+							FUIAction(FExecuteAction::CreateLambda(
+								[Args, PropertyName, NewBindingChain]()
+									{
+										HandleAddBinding(Args, PropertyName, NewBindingChain);
+									})),
 							MakeFunctionWidget(Info));
 					}
 
@@ -884,20 +903,27 @@ void SPropertyBinding::FillPropertyMenu(FMenuBuilder& MenuBuilder, UStruct* InOw
 					{
 						if(FObjectPropertyBase* ObjectPropertyBase = CastField<FObjectPropertyBase>(ReturnProperty))
 						{
-							if (HasBindableProperties(ObjectPropertyBase->PropertyClass, NewBindingChain))
+							if (HasBindableProperties(Args, Blueprint, ObjectPropertyBase->PropertyClass,  NewBindingChain))
 							{
 								MenuBuilder.AddSubMenu(
 									MakeFunctionWidget(Info),
-									FNewMenuDelegate::CreateSP(this, &SPropertyBinding::FillPropertyMenu, static_cast<UStruct*>(ObjectPropertyBase->PropertyClass), NewBindingChain));
+									FNewMenuDelegate::CreateLambda(
+										[Args, Blueprint, PropertyName, ObjectPropertyBase, NewBindingChain](FMenuBuilder& MenuBuilder)
+											{
+												FillPropertyMenu(MenuBuilder, Args, Blueprint, PropertyName, static_cast<UStruct*>(ObjectPropertyBase->PropertyClass), NewBindingChain);
+											}));
 							}
 						}
 						else if(FStructProperty* StructProperty = CastField<FStructProperty>(ReturnProperty))
 						{
-							if (HasBindableProperties(StructProperty->Struct, NewBindingChain))
+							if (HasBindableProperties(Args, Blueprint, StructProperty->Struct, NewBindingChain))
 							{
 								MenuBuilder.AddSubMenu(
 									MakeFunctionWidget(Info),
-									FNewMenuDelegate::CreateSP(this, &SPropertyBinding::FillPropertyMenu, static_cast<UStruct*>(StructProperty->Struct), NewBindingChain));
+									FNewMenuDelegate::CreateLambda([Args, Blueprint, PropertyName, StructProperty, NewBindingChain](FMenuBuilder& MenuBuilder)
+								{
+									FillPropertyMenu(MenuBuilder, Args, Blueprint, PropertyName, static_cast<UStruct*>(StructProperty->Struct), NewBindingChain);
+								}));
 							}
 						}
 					}
@@ -925,7 +951,7 @@ void SPropertyBinding::FillPropertyMenu(FMenuBuilder& MenuBuilder, UStruct* InOw
 
 		// Find the binder that can handle the delegate return type, don't bother allowing people 
 		// to look for bindings that we don't support
-		if (CanBindProperty(BindingProperty, InBindingChain))
+		if (CanBindProperty(Args, BindingProperty, InBindingChain))
 		{
 			UStruct* BindingStruct = nullptr;
 			FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(BindingProperty);
@@ -941,13 +967,13 @@ void SPropertyBinding::FillPropertyMenu(FMenuBuilder& MenuBuilder, UStruct* InOw
 
 			MenuBuilder.BeginSection("Properties", LOCTEXT("Properties", "Properties"));
 			{
-				ForEachBindableProperty(InOwnerStruct, InBindingChain, [this, &InBindingChain, BindingStruct, &MenuBuilder, &MakeArrayElementPropertyWidget, &MakePropertyWidget, &MakePropertyEntry, &MakeArrayElementEntry](FProperty* Property)
+				ForEachBindableProperty(Args, Blueprint, InOwnerStruct, InBindingChain, [&Args, Blueprint, PropertyName, &InBindingChain, BindingStruct, &MenuBuilder, &MakeArrayElementPropertyWidget, &MakePropertyWidget, &MakePropertyEntry, &MakeArrayElementEntry](FProperty* Property)
 					{
 						TArray<TSharedPtr<FBindingChainElement>> NewBindingChain(InBindingChain);
 						TArray<TSharedPtr<FBindingChainElement>> NewArrayElementBindingChain;
 						NewBindingChain.Emplace(MakeShared<FBindingChainElement>(Property));
 
-						if (CanBindProperty(Property, NewBindingChain))
+						if (CanBindProperty(Args, Property, NewBindingChain))
 						{
 							MakePropertyEntry(Property, NewBindingChain);
 						}
@@ -961,7 +987,7 @@ void SPropertyBinding::FillPropertyMenu(FMenuBuilder& MenuBuilder, UStruct* InOw
 							NewArrayElementBindingChain = InBindingChain;
 							NewArrayElementBindingChain.Emplace(MakeShared<FBindingChainElement>(Property));
 							NewArrayElementBindingChain.Last()->ArrayIndex = 0;
-							if (CanBindProperty(ArrayProperty->Inner, NewArrayElementBindingChain))
+							if (CanBindProperty(Args, ArrayProperty->Inner, NewArrayElementBindingChain))
 							{
 								MakeArrayElementEntry(ArrayProperty->Inner, NewArrayElementBindingChain);
 							}
@@ -987,7 +1013,7 @@ void SPropertyBinding::FillPropertyMenu(FMenuBuilder& MenuBuilder, UStruct* InOw
 						// Recurse into a struct if it has some properties we can bind to.
 						if (Struct)
 						{
-							if (UStruct* ResolvedStruct = ResolveIndirection(NewBindingChain))
+							if (UStruct* ResolvedStruct = ResolveIndirection(Args, NewBindingChain))
 							{
 								Struct = ResolvedStruct;
 							}
@@ -996,7 +1022,7 @@ void SPropertyBinding::FillPropertyMenu(FMenuBuilder& MenuBuilder, UStruct* InOw
 							{
 								// Ignore any subobject properties that are not bindable.
 								// Also ignore any class that is explicitly on the deny list.
-								if (IsClassDenied(Class) || (Args.OnCanBindToSubObjectClass.IsBound() && Args.OnCanBindToSubObjectClass.Execute(Class)))
+								if (IsClassDenied(Args, Class) || (Args.OnCanBindToSubObjectClass.IsBound() && Args.OnCanBindToSubObjectClass.Execute(Class)))
 								{
 									return;
 								}
@@ -1005,20 +1031,29 @@ void SPropertyBinding::FillPropertyMenu(FMenuBuilder& MenuBuilder, UStruct* InOw
 							TArray<TSharedPtr<FBindingChainElement>>& BindablePropertyBindingChain = bUseArrayProperty
 								? NewArrayElementBindingChain
 								: NewBindingChain;
-							if (HasBindableProperties(Struct, BindablePropertyBindingChain))
+							if (HasBindableProperties(Args, Blueprint, Struct, BindablePropertyBindingChain))
 							{
 								if (bUseArrayProperty)
 								{
 									MenuBuilder.AddSubMenu(
 										MakeArrayElementPropertyWidget(ArrayProperty->Inner, NewArrayElementBindingChain),
-										FNewMenuDelegate::CreateSP(this, &SPropertyBinding::FillPropertyMenu, Struct, NewArrayElementBindingChain)
+										FNewMenuDelegate::CreateLambda(
+											[Args, Blueprint, PropertyName, Struct, NewArrayElementBindingChain](FMenuBuilder& MenuBuilder)
+												{
+													FillPropertyMenu(MenuBuilder, Args, Blueprint, PropertyName, Struct, NewArrayElementBindingChain);
+												})
 									);
 								}
 								else if (Args.bAllowStructMemberBindings)
 								{
 									MenuBuilder.AddSubMenu(
 										MakePropertyWidget(Property),
-										FNewMenuDelegate::CreateSP(this, &SPropertyBinding::FillPropertyMenu, Struct, NewBindingChain));
+										FNewMenuDelegate::CreateLambda(
+											[Args, Blueprint, PropertyName, Struct, NewBindingChain](FMenuBuilder& MenuBuilder)
+												{
+													FillPropertyMenu(MenuBuilder, Args, Blueprint, PropertyName, Struct, NewBindingChain);
+												})
+									);
 								}
 							}
 						}
@@ -1064,7 +1099,7 @@ void SPropertyBinding::FillCategoryMenu(FMenuBuilder& MenuBuilder, const FBindin
 				FUIAction(FExecuteAction::CreateSP(this, &SPropertyBinding::HandleAddBinding, BindingChain)),
 				MakeContextStructWidget(ContextStruct));
 		}
-		if (HasBindableProperties(ContextStruct.Struct, BindingChain))
+		if (HasBindableProperties(Args, Blueprint, ContextStruct.Struct, BindingChain))
 		{
 			// Show struct properties.
 			MenuBuilder.AddSubMenu(
@@ -1161,7 +1196,12 @@ void SPropertyBinding::HandleRemoveBinding()
 	}
 }
 
-void SPropertyBinding::HandleAddBinding(TArray<TSharedPtr<FBindingChainElement>> InBindingChain)
+void SPropertyBinding::HandleAddBinding(const TArray<TSharedPtr<FBindingChainElement>> InBindingChain) const
+{
+	HandleAddBinding(Args, PropertyName, InBindingChain);
+}
+
+void SPropertyBinding::HandleAddBinding(const FPropertyBindingWidgetArgs& Args, FName PropertyName, const TArray<TSharedPtr<FBindingChainElement>>& InBindingChain)
 {
 	if(Args.OnAddBinding.IsBound())
 	{
@@ -1177,14 +1217,14 @@ void SPropertyBinding::HandleAddBinding(TArray<TSharedPtr<FBindingChainElement>>
 	}
 }
 
-void SPropertyBinding::HandleSetBindingArrayIndex(int32 InArrayIndex, ETextCommit::Type InCommitType, FProperty* InProperty, TArray<TSharedPtr<FBindingChainElement>> InBindingChain)
+void SPropertyBinding::HandleSetBindingArrayIndex(const FPropertyBindingWidgetArgs& Args, FName PropertyName, int32 InArrayIndex, ETextCommit::Type InCommitType, FProperty* InProperty, TArray<TSharedPtr<FBindingChainElement>> InBindingChain)
 {
 	InBindingChain.Last()->ArrayIndex = InArrayIndex;
 
 	// If the user hit enter on a compatible property, assume they want to accept
-	if(CanBindProperty(InProperty, InBindingChain) && InCommitType == ETextCommit::OnEnter)
+	if(CanBindProperty(Args, InProperty, InBindingChain) && InCommitType == ETextCommit::OnEnter)
 	{
-		HandleAddBinding(InBindingChain);
+		HandleAddBinding(Args, PropertyName, InBindingChain);
 	}
 }
 
@@ -1231,7 +1271,7 @@ void SPropertyBinding::HandleCreateAndAddBinding()
 	TArray<TSharedPtr<FBindingChainElement>> BindingPath;
 	BindingPath.Emplace(MakeShared<FBindingChainElement>(Function));
 
-	HandleAddBinding(BindingPath);
+	HandleAddBinding(Args, PropertyName, BindingPath);
 
 	// Only mark bindings as pure that need to be.
 	if ( Args.bGeneratePureBindings )
@@ -1243,7 +1283,7 @@ void SPropertyBinding::HandleCreateAndAddBinding()
 	HandleGotoBindingClicked();
 }
 
-UStruct* SPropertyBinding::ResolveIndirection(const TArray<TSharedPtr<FBindingChainElement>>& InBindingChain) const
+UStruct* SPropertyBinding::ResolveIndirection(const FPropertyBindingWidgetArgs& Args, const TArray<TSharedPtr<FBindingChainElement>>& InBindingChain)
 {
 	UStruct* ResolvedStruct = nullptr;
 
@@ -1288,7 +1328,7 @@ FReply SPropertyBinding::HandleGotoBindingClicked()
 	return FReply::Unhandled();
 }
 
-bool SPropertyBinding::CanAcceptPropertyOrChildren(FProperty* InProperty, TConstArrayView<TSharedPtr<FBindingChainElement>> InBindingChain) const
+bool SPropertyBinding::CanAcceptPropertyOrChildren(const FPropertyBindingWidgetArgs& Args, FProperty* InProperty, TConstArrayView<TSharedPtr<FBindingChainElement>> InBindingChain)
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Args.OnCanAcceptPropertyOrChildren.IsBound() && Args.OnCanAcceptPropertyOrChildren.Execute(InProperty) == false)
@@ -1314,7 +1354,7 @@ bool SPropertyBinding::CanAcceptPropertyOrChildren(FProperty* InProperty, TConst
 	return true;
 }
 
-bool SPropertyBinding::CanBindProperty(FProperty* InProperty, TConstArrayView<TSharedPtr<FBindingChainElement>> InBindingChain) const
+bool SPropertyBinding::CanBindProperty(const FPropertyBindingWidgetArgs& Args, FProperty* InProperty, TConstArrayView<TSharedPtr<FBindingChainElement>> InBindingChain)
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Args.OnCanBindProperty.IsBound() && Args.OnCanBindProperty.Execute(InProperty) == false)

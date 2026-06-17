@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldPartition/HLOD/HLODActor.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
 #include "WorldPartition/HLOD/HLODRuntimeSubsystem.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -35,6 +37,7 @@
 #include "WorldPartition/HLOD/HLODActorDesc.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODStats.h"
+#include "WorldPartition/HLOD/HLODUtils.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilities.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilitiesModule.h"
 #include "WorldPartition/HLOD/HLODSourceActorsFromCell.h"
@@ -52,6 +55,8 @@ static FAutoConsoleVariableRef CVarWorldPartitionHLODForceDisableShadows(
 #if WITH_EDITOR
 const FName AWorldPartitionHLOD::NAME_HLODHash_AssetTag(TEXT("HLODActor_HLODHash"));
 FWorldPartitionHLODBuildEventDelegate AWorldPartitionHLOD::HLODBuildEventDelegate;
+FWorldPartitionHLODActorEditorRegisteredDelegate AWorldPartitionHLOD::HLODActorEditorRegisteredDelegate;
+FWorldPartitionHLODActorEditorUnregisteredDelegate AWorldPartitionHLOD::HLODActorEditorUnregisteredDelegate;
 #endif
 
 AWorldPartitionHLOD::AWorldPartitionHLOD(const FObjectInitializer& ObjectInitializer)
@@ -70,12 +75,14 @@ AWorldPartitionHLOD::AWorldPartitionHLOD(const FObjectInitializer& ObjectInitial
 	SetNetUpdateFrequency(1.f);
 
 #if WITH_EDITORONLY_DATA
-	HLODHash = 0;
 	HLODBounds = FBox(EForceInit::ForceInit);
 #endif
 
 #if WITH_EDITOR
-	FWorldDelegates::OnWorldCleanup.AddUObject(this, &AWorldPartitionHLOD::OnWorldCleanup);
+	if (!IsInAsyncLoadingThread())
+	{
+		FWorldDelegates::OnWorldCleanup.AddUObject(this, &AWorldPartitionHLOD::OnWorldCleanup);
+	}
 #endif
 }
 
@@ -111,6 +118,12 @@ bool AWorldPartitionHLOD::IsStandalone() const
 
 const FGuid& AWorldPartitionHLOD::GetStandaloneHLODGuid() const
 {
+#if WITH_EDITOR
+	if (IsStandalone())
+	{
+		return GetActorInstanceGuid();
+	}
+#endif
 	return StandaloneHLODGuid;
 }
 
@@ -321,6 +334,8 @@ void AWorldPartitionHLOD::PostLoad()
 			check(SourceCellGuid.IsValid());
 		}
 	}
+
+	FWorldDelegates::OnWorldCleanup.AddUObject(this, &AWorldPartitionHLOD::OnWorldCleanup);
 #endif
 }
 
@@ -352,23 +367,71 @@ void AWorldPartitionHLOD::PreSave(FObjectPreSaveContext ObjectSaveContext)
 					// If the HLOD process did create this static mesh
 					if (StaticMesh->GetPackage() == GetPackage())
 					{
-						if (UBodySetup* BodySetup = StaticMesh->GetBodySetup())
-						{
- 							// To ensure a deterministic cook, save the current GUID and restore it below
-							FGuid PreviousBodySetupGuid = BodySetup->BodySetupGuid;
-							BodySetup->DefaultInstance.SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-							BodySetup->bNeverNeedsCookedCollisionData = true;
-							BodySetup->bHasCookedCollisionData = false;
-							BodySetup->InvalidatePhysicsData();
-							BodySetup->BodySetupGuid = PreviousBodySetupGuid;
-						}
+						UE::Private::HLOD::RemoveCollisionData(StaticMesh);
 					}
 				}
 			}
 		}
 	});
+
+	if (ObjectSaveContext.IsCooking() && IsStandalone())
+	{
+		StandaloneHLODGuid = GetActorInstanceGuid();
+	}
 }
 #endif
+
+void AWorldPartitionHLOD::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (HasAnyFlags(RF_ClassDefaultObject) && ExactCast<AWorldPartitionHLOD>(this))
+	{
+		CVarWorldPartitionHLODForceDisableShadows->OnChangedDelegate().RemoveAll(this);
+		CVarWorldPartitionHLODForceDisableShadows->OnChangedDelegate().AddUObject(this, &AWorldPartitionHLOD::OnForceDisableShadowsCVarChanged);
+	}
+}
+
+void AWorldPartitionHLOD::BeginDestroy()
+{
+	if (HasAnyFlags(RF_ClassDefaultObject) && ExactCast<AWorldPartitionHLOD>(this))
+	{
+		CVarWorldPartitionHLODForceDisableShadows->OnChangedDelegate().RemoveAll(this);
+	}
+
+	Super::BeginDestroy();
+}
+
+void AWorldPartitionHLOD::OnForceDisableShadowsCVarChanged(IConsoleVariable* CVar)
+{
+	const bool bShouldCastShadows = (CVar != nullptr) ? !CVar->GetBool() : true;
+
+	for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+	{
+		UWorld* World = WorldContext.World();
+		if (!World || !World->IsGameWorld())
+		{
+			continue;
+		}
+
+		for (TActorIterator<AWorldPartitionHLOD> It(World); It; ++It)
+		{
+			AWorldPartitionHLOD * HLODActor = *It;
+			if (IsValid(HLODActor))
+			{
+				HLODActor->ApplyCastShadowToComponents(bShouldCastShadows);
+			}
+		}
+	}
+}
+
+void AWorldPartitionHLOD::ApplyCastShadowToComponents(bool bInShouldCastShadows)
+{
+	ForEachComponent<UPrimitiveComponent>(false, [bInShouldCastShadows](UPrimitiveComponent* PrimitiveComponent)
+	{
+		PrimitiveComponent->SetCastShadow(bInShouldCastShadows);
+	});
+}
 
 void AWorldPartitionHLOD::PreRegisterAllComponents()
 {
@@ -376,10 +439,7 @@ void AWorldPartitionHLOD::PreRegisterAllComponents()
 
 	if (GWorldPartitionHLODForceDisableShadows && GetWorld() && GetWorld()->IsGameWorld())
 	{
-		ForEachComponent<UPrimitiveComponent>(false, [](UPrimitiveComponent* PrimitiveComponent)
-		{
-			PrimitiveComponent->SetCastShadow(false);
-		});
+		ApplyCastShadowToComponents(false);
 	}
 
 #if WITH_EDITOR
@@ -429,6 +489,34 @@ void AWorldPartitionHLOD::PreRegisterAllComponents()
 	}
 }
 
+void AWorldPartitionHLOD::PostRegisterAllComponents()
+{
+	Super::PostRegisterAllComponents();
+#if WITH_EDITOR
+	if (UWorld* World = GetWorld())
+	{
+		if (World->IsEditorWorld())
+		{
+			HLODActorEditorRegisteredDelegate.Broadcast(this);
+		}
+	}
+#endif
+}
+
+void AWorldPartitionHLOD::PostUnregisterAllComponents()
+{
+#if WITH_EDITOR
+	if (UWorld* World = GetWorld())
+	{
+		if (World->IsEditorWorld())
+		{
+			HLODActorEditorUnregisteredDelegate.Broadcast(this);
+		}
+	}
+#endif
+	Super::PostUnregisterAllComponents();
+}
+
 #if WITH_EDITOR
 void AWorldPartitionHLOD::RerunConstructionScripts()
 {}
@@ -441,7 +529,7 @@ void AWorldPartitionHLOD::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bo
 	{
 		if (!World->IsGameWorld())
 		{
-			UPackage* HLODPackage = GetPackage();
+			UPackage* HLODResourcesPackage = GetHLODResourcesPackage();
 
 			// Find all assets being edited
 			UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
@@ -449,7 +537,7 @@ void AWorldPartitionHLOD::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bo
 
 			for (UObject* Asset : AllAssets)
 			{
-				if (Asset->GetPackage() == HLODPackage)
+				if (Asset->GetPackage() == HLODResourcesPackage)
 				{
 					AssetEditorSubsystem->CloseAllEditorsForAsset(Asset);
 				}
@@ -563,6 +651,17 @@ void AWorldPartitionHLOD::SetHLODBounds(const FBox& InBounds)
 	HLODBounds = InBounds;
 }
 
+UPackage* AWorldPartitionHLOD::GetHLODResourcesPackage() const
+{
+	if (!HLODResourcesPackagePath.IsNone())
+	{
+		// If HLODResourcesPackagePath is set, HLOD resources are in that package
+		return FindPackage(nullptr, *HLODResourcesPackagePath.ToString());
+	}
+	// If HLODResourcesPackagePath is not set, HLOD resources are in the actor's package
+	return GetPackage();
+}
+
 void AWorldPartitionHLOD::GetStreamingBounds(FBox& OutRuntimeBounds, FBox& OutEditorBounds) const
 {
 	OutRuntimeBounds = OutEditorBounds = HLODBounds;
@@ -578,30 +677,19 @@ int64 AWorldPartitionHLOD::GetStat(FName InStatName) const
 	return HLODStats.FindRef(InStatName);
 }
 
-uint32 AWorldPartitionHLOD::GetHLODHash() const
+bool AWorldPartitionHLOD::BuildHLOD(bool bForceBuild)
 {
-	return HLODHash;
-}
+	bool bBuiltHLOD = false;
 
-void AWorldPartitionHLOD::SetHLODHash(uint32 InHLODHash, const FString& InHLODBuildReportContent)
-{
-	HLODHash = InHLODHash;
-	UpdateHLODBuildReportContent(InHLODBuildReportContent);
-}
-
-void AWorldPartitionHLOD::BuildHLOD(bool bForceBuild)
-{
 	GetHLODBuildEventDelegate().Broadcast({ FWorldPartitionHLODBuildEvent::EEventType::BeginBuild, this });
 
 	IWorldPartitionHLODUtilitiesModule* WPHLODUtilitiesModule = FModuleManager::Get().LoadModulePtr<IWorldPartitionHLODUtilitiesModule>("WorldPartitionHLODUtilities");
 	if (IWorldPartitionHLODUtilities* WPHLODUtilities = WPHLODUtilitiesModule != nullptr ? WPHLODUtilitiesModule->GetUtilities() : nullptr)
 	{
-		if (bForceBuild)
-		{
-			HLODHash = 0;
-		}
-
-		WPHLODUtilities->BuildHLOD(this);
+		FHLODBuildParams BuildParams;
+		BuildParams.HLODActor = this;
+		BuildParams.bForceBuild = bForceBuild;
+		bBuiltHLOD = WPHLODUtilities->BuildHLOD(BuildParams);
 	}
 
 	// When generating WorldPartition HLODs, we have the renderer initialized.
@@ -611,17 +699,25 @@ void AWorldPartitionHLOD::BuildHLOD(bool bForceBuild)
 	BuildActorTextureStreamingData(this, EMaterialQualityLevel::High, GMaxRHIFeatureLevel);
 
 	GetHLODBuildEventDelegate().Broadcast({ FWorldPartitionHLODBuildEvent::EEventType::EndBuild, this });
+
+	return bBuiltHLOD;
 }
 
-uint32 AWorldPartitionHLOD::ComputeHLODHash() const
+bool AWorldPartitionHLOD::ShouldBuildHLOD() const
 {
-	uint32 ComputedHLODHash = 0;
+	bool bDirty = false;
+
 	IWorldPartitionHLODUtilitiesModule* WPHLODUtilitiesModule = FModuleManager::Get().LoadModulePtr<IWorldPartitionHLODUtilitiesModule>("WorldPartitionHLODUtilities");
 	if (IWorldPartitionHLODUtilities* WPHLODUtilities = WPHLODUtilitiesModule != nullptr ? WPHLODUtilitiesModule->GetUtilities() : nullptr)
 	{
-		ComputedHLODHash = WPHLODUtilities->ComputeHLODHash(this);
+		FHLODBuildParams BuildParams;
+		BuildParams.HLODActor = const_cast<AWorldPartitionHLOD*>(this);
+		BuildParams.bForceBuild = false;
+		BuildParams.bTestOnly = true;
+		bDirty = WPHLODUtilities->BuildHLOD(BuildParams);
 	}
-	return ComputedHLODHash;
+
+	return bDirty;
 }
 
 FWorldPartitionHLODBuildEventDelegate& AWorldPartitionHLOD::GetHLODBuildEventDelegate()
@@ -629,10 +725,14 @@ FWorldPartitionHLODBuildEventDelegate& AWorldPartitionHLOD::GetHLODBuildEventDel
 	return HLODBuildEventDelegate;
 }
 
-void AWorldPartitionHLOD::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+FWorldPartitionHLODActorEditorRegisteredDelegate& AWorldPartitionHLOD::GetHLODActorEditorRegisteredDelegate()
 {
-	Super::GetAssetRegistryTags(Context);
-	Context.AddTag(UObject::FAssetRegistryTag(NAME_HLODHash_AssetTag, LexToString(HLODHash), UObject::FAssetRegistryTag::TT_Hidden));
+	return HLODActorEditorRegisteredDelegate;
+}
+
+FWorldPartitionHLODActorEditorUnregisteredDelegate& AWorldPartitionHLOD::GetHLODActorEditorUnregisteredDelegate()
+{
+	return HLODActorEditorUnregisteredDelegate;
 }
 
 const TCHAR* HLOD_REPORT_BEGIN = TEXT("### HLOD_REPORT_BEGIN ###");
@@ -675,7 +775,6 @@ FString AWorldPartitionHLOD::GenerateHLODBuildReportHeaderString() const
 
 	BuildReportHeader << HLODActorDetailsSectionHeader << LINE_TERMINATOR;
 	BuildReportHeader << TEXT(" * HLOD Actor Descriptor:   ") << LINE_TERMINATOR << TEXT("\t") << ActorDesc << LINE_TERMINATOR; // Will log on multiple lines
-	BuildReportHeader << TEXT(" * HLOD Actor Build Hash:   ") << FString::Printf(TEXT("%08X"), HLODHash) << LINE_TERMINATOR;
 	BuildReportHeader << TEXT(" * HLOD Actor IsStandalone: ") << (IsStandalone() ? TEXT("1") : TEXT("0")) << LINE_TERMINATOR;
 
 	return FString(BuildReportHeader);
@@ -728,7 +827,7 @@ void AWorldPartitionHLOD::UpdateHLODBuildReportHeader()
 	HLODBuildReport += BuildReportContent;
 }
 
-void AWorldPartitionHLOD::UpdateHLODBuildReportContent(const FString& InHLODBuildReportContent)
+void AWorldPartitionHLOD::UpdateHLODBuildReportContent()
 {
 	HLODBuildReport.Reset();
 
@@ -739,8 +838,17 @@ void AWorldPartitionHLOD::UpdateHLODBuildReportContent(const FString& InHLODBuil
 	HLODBuildReport += LINE_TERMINATOR;
 	HLODBuildReport += HLODBuildDetailsSectionHeader;
 	HLODBuildReport += LINE_TERMINATOR;
-	HLODBuildReport += InHLODBuildReportContent.TrimEnd();
-	HLODBuildReport += LINE_TERMINATOR;
+
+	for (const TObjectPtr<UHLODRebuildPolicyData>& HLODRebuildPolicyData : HLODRebuildPolicyDataSet)
+	{
+		FString HLODPolicyDataString = HLODRebuildPolicyData->ToString();
+		if (!HLODPolicyDataString.IsEmpty())
+		{
+			HLODBuildReport += HLODPolicyDataString.TrimEnd();
+			HLODBuildReport += LINE_TERMINATOR;
+		}
+	}
+
 	HLODBuildReport += HLOD_REPORT_END;
 	HLODBuildReport += LINE_TERMINATOR;
 }
@@ -750,10 +858,10 @@ TArray<UObject*> AWorldPartitionHLOD::ExportHLODAssets(const FExportHLODAssetsPa
 	TArray<UObject*> ExportedAssets;
 	OutErrorMessage = TEXT("");
 		
-	auto ShouldExportAsset = [ActorPackage = GetPackage()](const UObject* InAsset)
+	auto ShouldExportAsset = [ResourcesPackage = GetHLODResourcesPackage()](const UObject* InAsset)
 	{
 		// Skip null entries and assets that are not in the HLOD package (no need for export)
-		return InAsset && InAsset->IsInPackage(ActorPackage);
+		return InAsset && InAsset->IsInPackage(ResourcesPackage);
 	};
 
 	// Unbuilt HLODs will have no static mesh components, we can ignore them
@@ -983,6 +1091,23 @@ TArray<UObject*> AWorldPartitionHLOD::ExportHLODAssets(const FExportHLODAssetsPa
 	OutErrorMessage = TEXT("");
 
 	return ExportedAssets;
+}
+
+const FHLODRebuildPolicyDataSet& AWorldPartitionHLOD::GetHLODRebuildPolicyDataSet() const
+{
+	return HLODRebuildPolicyDataSet;
+}
+
+void AWorldPartitionHLOD::SetHLODRebuildPolicyDataSet(const FHLODRebuildPolicyDataSet& InHLODRebuildPolicyDataSet)
+{
+	HLODRebuildPolicyDataSet = InHLODRebuildPolicyDataSet;
+
+	for (TObjectPtr<UHLODRebuildPolicyData>& HLODRebuildPolicyData : HLODRebuildPolicyDataSet)
+	{
+		HLODRebuildPolicyData->Rename(nullptr, this, REN_None);
+	}
+
+	UpdateHLODBuildReportContent();
 }
 
 #endif // WITH_EDITOR

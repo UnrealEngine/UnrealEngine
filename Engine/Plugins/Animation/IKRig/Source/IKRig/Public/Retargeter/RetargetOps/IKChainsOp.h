@@ -70,7 +70,7 @@ struct FRetargetIKChainSettings
 	FRetargetIKChainSettings(const FName InTargetChainName) : TargetChainName(InTargetChainName) {}
 
 	/** The name of the TARGET chain to transfer animation onto. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit, NotOverrideable))
 	FName TargetChainName;
 	
 	/** Whether to modify the location of the IK goal on this chain. Default is true.
@@ -134,6 +134,8 @@ struct FRetargetIKChainSettings
 	double Extension = 1.0f;
 
 	UE_API bool operator==(const FRetargetIKChainSettings& Other) const;
+	FName GetName() const { return TargetChainName; };
+	void SetName(const FName InName) { TargetChainName = InName; };
 
 	/** Custom serialization to handle loading old assets */
 	bool Serialize(FArchive& Ar);
@@ -150,7 +152,7 @@ struct FIKRetargetIKChainsOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit, TitleProperty="TargetChainName"))
 	TArray<FRetargetIKChainSettings> ChainsToRetarget;
 	
 	// Draw final IK goal locations. 
@@ -194,7 +196,7 @@ struct FChainDebugData
 };
 #endif
 
-USTRUCT(BlueprintType, meta = (DisplayName = "Retarget IK Goals"))
+USTRUCT(BlueprintType, meta = (DisplayName = "Retarget IK Goals", Deprecated))
 struct FIKRetargetIKChainsOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
@@ -217,8 +219,6 @@ struct FIKRetargetIKChainsOp : public FIKRetargetOpBase
 	UE_API virtual void OnAssignIKRig(const ERetargetSourceOrTarget SourceOrTarget, const UIKRigDefinition* InIKRig, const FIKRetargetOpBase* InParentOp) override;
 
 	UE_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
-	
-	UE_API virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
 	
 	UE_API virtual const UScriptStruct* GetSettingsType() const override;
 
@@ -255,6 +255,7 @@ public:
 
 	UE_API virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
 	UE_API virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
+	UE_API virtual uint8* GetChainSettingsMemory(const FName InChainName) override;
 #endif
 
 private:

@@ -16,7 +16,7 @@ class SGridPanel;
 namespace UE::Insights
 {
 
-struct FTraceViewModel;
+class FTraceViewModel;
 class STraceStoreWindow;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -30,8 +30,10 @@ struct FTraceListColumns
 	static const FName AppName;
 	static const FName BuildConfig;
 	static const FName BuildTarget;
-	static const FName BuildBranch;
 	static const FName BuildVersion;
+	static const FName BuildBranch;
+	static const FName Changelist;
+	static const FName EngineVersion;
 	static const FName Size;
 	static const FName Status;
 };
@@ -60,14 +62,16 @@ public:
 	FSlateColor GetColorForPath() const;
 	FText GetTracePlatform() const;
 	FText GetTraceAppName() const;
-	FText GetTraceCommandLine() const;
-	FText GetTraceCommandLineHighlightText() const;
-	FText GetTraceBranch() const;
+	FText GetTraceEngineVersion() const;
 	FText GetTraceBuildVersion() const;
+	FText GetTraceBranch() const;
 	FText GetTraceChangelist() const;
 	EVisibility TraceChangelistVisibility() const;
 	FText GetTraceBuildConfiguration() const;
 	FText GetTraceBuildTarget() const;
+	FText GetTraceCommandLine() const;
+	FText GetTraceCommandLineHighlightText() const;
+	FText GetTraceVFSPaths() const;
 	FText GetTraceTimestamp() const;
 	FText GetTraceTimestampForTooltip() const;
 	FText GetTraceSize() const;

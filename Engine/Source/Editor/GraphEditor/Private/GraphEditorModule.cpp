@@ -74,7 +74,8 @@ TSharedRef<SGraphEditor> FGraphEditorModule::PRIVATE_MakeGraphEditor(
 	FSimpleDelegate InOnNavigateHistoryForward,
 	TAttribute<bool> ShowGraphStateOverlay,
 	TAttribute<bool> AllowConnectionSlicing,
-	FOnGraphEditorTickDelegate InOnTickDelegate)
+	FOnGraphEditorTickDelegate InOnTickDelegate,
+	bool bGraphSupportsInvalidation)
 {
 	return
 		SNew(SGraphEditorImpl)
@@ -92,7 +93,8 @@ TSharedRef<SGraphEditor> FGraphEditorModule::PRIVATE_MakeGraphEditor(
 		.OnNavigateHistoryForward(InOnNavigateHistoryForward)
 		.OnTick(InOnTickDelegate)
 		.ShowGraphStateOverlay(ShowGraphStateOverlay)
-		.AllowConnectionSlicing(AllowConnectionSlicing);
+		.AllowConnectionSlicing(AllowConnectionSlicing)
+		.GraphSupportsInvalidation(bGraphSupportsInvalidation);
 }
 
 /////////////////////////////////////////////////////

@@ -15,7 +15,7 @@ template<typename> class STreeView;
 class UAbstractSkeletonLabelBinding;
 class UAbstractSkeletonLabelCollection;
 
-namespace UE::UAF::Labels
+namespace UE::UAF::Editor
 {
 	class ILabelsTab;
 

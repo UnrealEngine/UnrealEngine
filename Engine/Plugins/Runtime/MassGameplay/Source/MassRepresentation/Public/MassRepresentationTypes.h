@@ -3,10 +3,7 @@
 #pragma once
 
 #include "MassLODTypes.h"
-#include "MassEntityHandle.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "MassEntityTypes.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
+#include "Mass/EntityHandle.h"
 #include "Engine/DataTable.h"
 #include "Misc/MTAccessDetector.h"
 #include "InstanceDataTypes.h"
@@ -15,6 +12,8 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Math/MathFwd.h"
 #include "MassRepresentationTypes.generated.h"
+
+#define UE_API MASSREPRESENTATION_API
 
 class UMaterialInterface;
 class UStaticMesh;
@@ -26,6 +25,9 @@ DECLARE_LOG_CATEGORY_EXTERN(LogMassRepresentation, Log, All);
 namespace UE::Mass::ProcessorGroupNames
 {
 	const FName Representation = FName(TEXT("Representation"));
+	// Sub-group of Representation containing every UMassVisualizationProcessor subclass.
+	// Consumers that depend on CurrentRepresentation being finalised should ExecuteAfter this.
+	const FName VisualizationProcessing = FName(TEXT("Representation.VisualizationProcessing"));
 }
 
 using FISMCSharedDataKey = TObjectKey<UInstancedStaticMeshComponent>;
@@ -35,9 +37,30 @@ enum class EMassRepresentationType : uint8
 {
 	HighResSpawnedActor,
 	LowResSpawnedActor,
+	SkinnedMeshInstance,
 	StaticMeshInstance,
 	None,
 };
+
+namespace UE::Mass::Representation
+{
+	UE_API inline bool IsValidMeshRepresentation(EMassRepresentationType RepresentationType)
+	{
+		return RepresentationType == EMassRepresentationType::SkinnedMeshInstance || RepresentationType == EMassRepresentationType::StaticMeshInstance;
+	}
+
+	UE_API inline bool IsValidActorRepresentation(EMassRepresentationType RepresentationType)
+	{
+		return RepresentationType == EMassRepresentationType::HighResSpawnedActor || RepresentationType == EMassRepresentationType::LowResSpawnedActor;
+	}
+
+	/**
+	 * Debug-draw color per EMassRepresentationType, shared across Mass visualization debug paths.
+	 * The array is sized to cover every enum value (including None);
+	 * a static_assert in MassRepresentationTypes.cpp keeps it in sync with the enum.
+	 */
+	extern UE_API const FColor RepresentationTypeColors[];
+}
 
 enum class EMassActorEnabledType : uint8
 {
@@ -51,7 +74,7 @@ struct FMassStaticMeshInstanceVisualizationMeshDesc
 {
 	GENERATED_BODY()
 
-	MASSREPRESENTATION_API FMassStaticMeshInstanceVisualizationMeshDesc();
+	UE_API FMassStaticMeshInstanceVisualizationMeshDesc();
 
 	/** A relative Transform from the parent, passed along to FMassISMCSharedData::LocalTransform */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
@@ -163,11 +186,14 @@ struct FStaticMeshInstanceVisualizationDesc : public FTableRowBase
 
 	void Reset()
 	{
-		new(this)FStaticMeshInstanceVisualizationDesc();
+		Meshes.Empty();
+		bUseTransformOffset = false;
+		TransformOffset = FTransform::Identity;
+		CustomDataFloats.Empty();
 	}
 
 	/** @return whether any of descriptions in Meshes is valid. This implies that empty Meshes will be treated as not valid.*/
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 };
 
 /** Handle for FStaticMeshInstanceVisualizationDesc's registered with UMassRepresentationSubsystem */
@@ -519,22 +545,6 @@ protected:
 	TBitArray<> DirtyData;
 	/** Indices to Data that are available for reuse */
 	TArray<int32> FreeIndices;
-
-public:
-	UE_DEPRECATED(5.5, "Deprecated. Using hashes in Mass Visualization is being phased out. Use FISMCSharedDataKey instead.")
-	FMassISMCSharedData& GetAndMarkDirtyChecked(const uint32 Hash);
-	UE_DEPRECATED(5.5, "Deprecated. Using hashes in Mass Visualization is being phased out. Use FISMCSharedDataKey instead.")
-	FMassISMCSharedData* GetAndMarkDirty(const uint32 Hash);	
-	template<typename... TArgs>
-	UE_DEPRECATED(5.5, "Deprecated. Using hashes in Mass Visualization is being phased out. Use FISMCSharedDataKey instead.")
-	FMassISMCSharedData& FindOrAdd(const uint32 Hash, TArgs&&... InNewInstanceArgs);
-	UE_DEPRECATED(5.5, "Deprecated. Using hashes in Mass Visualization is being phased out. Use FISMCSharedDataKey instead.")
-	FMassISMCSharedData* Find(const uint32 Hash);
-	template<typename... TArgs>
-	UE_DEPRECATED(5.5, "Deprecated. Using hashes in Mass Visualization is being phased out. Use FISMCSharedDataKey instead.")
-	FMassISMCSharedData& Add(const uint32 Hash, TArgs&&... InNewInstanceArgs);
-	UE_DEPRECATED(5.5, "Deprecated. Using hashes in Mass Visualization is being phased out. Use FISMCSharedDataKey instead.")
-	void Remove(const uint32 Hash);
 };
 
 
@@ -544,7 +554,7 @@ struct FMassLODSignificanceRange
 	GENERATED_BODY()
 public:
 
-	MASSREPRESENTATION_API void AddBatchedTransform(const FMassEntityHandle EntityHandle, const FTransform& Transform, const FTransform& PrevTransform, TConstArrayView<FISMCSharedDataKey> ExcludeStaticMeshRefs);
+	UE_API void AddBatchedTransform(const FMassEntityHandle EntityHandle, const FTransform& Transform, const FTransform& PrevTransform, TConstArrayView<FISMCSharedDataKey> ExcludeStaticMeshRefs);
 
 	// Adds the specified struct reinterpreted as custom floats to our custom data. Individual members of the specified struct should always fit into a float.
 	// When adding any custom data, the custom data must be added for every instance.
@@ -569,18 +579,18 @@ public:
 		}
 	}
 
-	MASSREPRESENTATION_API void AddBatchedCustomDataFloats(const TArray<float>& CustomFloats, const TArray<FISMCSharedDataKey>& ExcludeStaticMeshRefs);
+	UE_API void AddBatchedCustomDataFloats(const TArray<float>& CustomFloats, const TArray<FISMCSharedDataKey>& ExcludeStaticMeshRefs);
 
 	/** Single-instance version of AddBatchedCustomData when called to add entities (as opposed to modify existing ones).*/
-	MASSREPRESENTATION_API void AddInstance(const FMassEntityHandle EntityHandle, const FTransform& Transform);
+	UE_API void AddInstance(const FMassEntityHandle EntityHandle, const FTransform& Transform);
 
-	MASSREPRESENTATION_API void RemoveInstance(const FMassEntityHandle EntityHandle);
+	UE_API void RemoveInstance(const FMassEntityHandle EntityHandle);
 
-	MASSREPRESENTATION_API void WriteCustomDataFloatsAtStartIndex(int32 StaticMeshIndex, const TArrayView<float>& CustomFloats, const int32 FloatsPerInstance, const int32 StartIndex, const TArray<FISMCSharedDataKey>& ExcludeStaticMeshRefs);
+	UE_API void WriteCustomDataFloatsAtStartIndex(int32 StaticMeshIndex, const TArrayView<float>& CustomFloats, const int32 FloatsPerInstance, const int32 StartIndex, const TArray<FISMCSharedDataKey>& ExcludeStaticMeshRefs);
 
 	/** LOD Significance range */
-	float MinSignificance;
-	float MaxSignificance;
+	float MinSignificance = 0.0f;
+	float MaxSignificance = 0.0f;
 
 	/** The component handling these instances */
 	TArray<FISMCSharedDataKey> StaticMeshRefs;
@@ -602,7 +612,7 @@ public:
 	}
 
 	/** Clears out contents so that a given FMassInstancedStaticMeshInfo instance can be reused */
-	MASSREPRESENTATION_API void Reset();
+	UE_API void Reset();
 
 	const FStaticMeshInstanceVisualizationDesc& GetDesc() const
 	{
@@ -723,7 +733,7 @@ public:
 protected:
 
 	/** Destroy the visual instance */
-	MASSREPRESENTATION_API void ClearVisualInstance(UInstancedStaticMeshComponent& ISMComponent);
+	UE_API void ClearVisualInstance(UInstancedStaticMeshComponent& ISMComponent);
 
 	/** Information about this static mesh which will represent all instances */
 	UPROPERTY(VisibleAnywhere, Category = "Mass/Debug")
@@ -737,12 +747,6 @@ protected:
 	TArray<FMassLODSignificanceRange> LODSignificanceRanges;
 
 	friend class UMassVisualizationComponent;
-
-	//-----------------------------------------------------------------------------
-	// DEPRECATED
-	//-----------------------------------------------------------------------------
-	UE_DEPRECATED(5.5, "Deprecated in flavor of the function taking the ISMComponent parameter. This version is not defunct")
-	void ClearVisualInstance(FMassISMCSharedDataMap& ISMCSharedData) {}
 };
 
 #if ENABLE_MT_DETECTOR
@@ -794,30 +798,14 @@ private:
 	const FRWAccessDetector* AccessDetector;
 };
 
-typedef FMassInstancedStaticMeshInfoArrayViewAccessDetector FMassInstancedStaticMeshInfoArrayView;
+using FMassInstancedStaticMeshInfoArrayView = FMassInstancedStaticMeshInfoArrayViewAccessDetector;
 
 #else // ENABLE_MT_DETECTOR
 
 #define MAKE_MASS_INSTANCED_STATIC_MESH_INFO_ARRAY_VIEW(ArrayView, AccessDetector) ArrayView
 
-typedef TArrayView<FMassInstancedStaticMeshInfo> FMassInstancedStaticMeshInfoArrayView;
+using FMassInstancedStaticMeshInfoArrayView = TArrayView<FMassInstancedStaticMeshInfo>;
 
 #endif // ENABLE_MT_DETECTOR
 
-//-----------------------------------------------------------------------------
-// DEPRECATED
-//-----------------------------------------------------------------------------
-
-template<typename... TArgs>
-FMassISMCSharedData& FMassISMCSharedDataMap::FindOrAdd(const uint32 Hash, TArgs&&... InNewInstanceArgs)
-{
-	static FMassISMCSharedData Dummy;
-	return Dummy;
-}
-
-template<typename... TArgs>
-FMassISMCSharedData& FMassISMCSharedDataMap::Add(const uint32 Hash, TArgs&&... InNewInstanceArgs)
-{
-	static FMassISMCSharedData Dummy;
-	return Dummy;
-}
+#undef UE_API

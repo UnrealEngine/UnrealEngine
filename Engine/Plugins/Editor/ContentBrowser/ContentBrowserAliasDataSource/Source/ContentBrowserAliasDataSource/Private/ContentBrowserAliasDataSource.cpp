@@ -73,8 +73,8 @@ void UContentBrowserAliasDataSource::Initialize(const bool InAutoRegister)
 	if (GIsEditor && !IsRunningCommandlet())
 	{
 		AssetRegistry = &FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName).Get();
-		AssetTools = &FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		ContentBrowserModule = &FModuleManager::Get().GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+		AssetTools = &FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+		ContentBrowserModule = &FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 
 		AssetRegistry->OnAssetAdded().AddUObject(this, &UContentBrowserAliasDataSource::OnAssetAdded);
 		AssetRegistry->OnAssetRemoved().AddUObject(this, &UContentBrowserAliasDataSource::OnAssetRemoved);
@@ -195,7 +195,6 @@ void UContentBrowserAliasDataSource::EnumerateItemsMatchingFilter(const FContent
 
 	if (EnumHasAnyFlags(InFilter.ItemTypeFilter, EContentBrowserItemTypeFilter::IncludeFiles) && !AssetDataFilter->bFilterExcludesAllAssets && !AssetDataFilter->InclusiveFilter.IsEmpty())
 	{
-		bool bIsAlreadyInSet = false;
 		if (AssetDataFilter->InclusiveFilter.PackagePaths.Num() > 0)
 		{
 			// Find all aliases for each requested package path and check if it passes both
@@ -210,14 +209,9 @@ void UContentBrowserAliasDataSource::EnumerateItemsMatchingFilter(const FContent
 						const FAliasData& AliasData = AllAliases[Alias];
 						if (DoesAliasPassFilter(AliasData, *AssetDataFilter))
 						{
-							AlreadyAddedOriginalAssets.Add(AliasData.AssetData.GetSoftObjectPath(), &bIsAlreadyInSet);
-							if (!bIsAlreadyInSet)
+							if (!InCallback(CreateAssetFileItem(Alias)))
 							{
-								if (!InCallback(CreateAssetFileItem(Alias)))
-								{
-									AlreadyAddedOriginalAssets.Reset();
-									return;
-								}
+								return;
 							}
 						}
 					}
@@ -231,19 +225,13 @@ void UContentBrowserAliasDataSource::EnumerateItemsMatchingFilter(const FContent
 			{
 				if (DoesAliasPassFilter(Pair.Value, *AssetDataFilter))
 				{
-					AlreadyAddedOriginalAssets.Add(Pair.Value.AssetData.GetSoftObjectPath(), &bIsAlreadyInSet);
-					if (!bIsAlreadyInSet)
+					if (!InCallback(CreateAssetFileItem(Pair.Key)))
 					{
-						if (!InCallback(CreateAssetFileItem(Pair.Key)))
-						{
-							AlreadyAddedOriginalAssets.Reset();
-							return;
-						}
+						return;
 					}
 				}
 			}
 		}
-		AlreadyAddedOriginalAssets.Reset();
 	}
 }
 
@@ -423,6 +411,22 @@ TArray<FContentBrowserItemPath> UContentBrowserAliasDataSource::GetAliasesForPat
 	return OutAliases;
 }
 
+bool UContentBrowserAliasDataSource::GetItemAliasedPath(const FContentBrowserItemData& InItemData, FSoftObjectPath& OutObjectPath) const
+{
+	if (InItemData.GetOwnerDataSource() == this && InItemData.IsFile())
+	{
+		if (const TSharedPtr<const FContentBrowserAliasItemDataPayload> AliasPayload = StaticCastSharedPtr<const FContentBrowserAliasItemDataPayload>(InItemData.GetPayload()))
+		{
+			if (AliasPayload->Alias.Key.IsValid())
+			{
+				OutObjectPath = AliasPayload->Alias.Key;
+				return true;
+			}
+		}
+	}
+	return Super::GetItemAliasedPath(InItemData, OutObjectPath);
+}
+
 bool UContentBrowserAliasDataSource::HasAliasesForPath(const FSoftObjectPath& ObjectPath) const
 {
 	return AliasesForObjectPath.Contains(ObjectPath);
@@ -465,7 +469,7 @@ void UContentBrowserAliasDataSource::AddAliasImpl(const FAssetData& Asset, const
 
 	auto LogErrorMessage = [&Alias, &Asset](const TCHAR* Reason)
 	{
-		UE_LOG(LogContentBrowserAliasDataSource, Warning, TEXT("Cannot add alias %s for %s because: %s"), *Alias.ToString(), *Asset.GetObjectPathString(), Reason);
+		UE_LOGF(LogContentBrowserAliasDataSource, Warning, "Cannot add alias %ls for %ls because: %ls", *Alias.ToString(), *Asset.GetObjectPathString(), Reason);
 	};
 	
 	FContentBrowserUniqueAlias UniqueAlias = MakeTuple(Asset.GetSoftObjectPath(), Alias);
@@ -526,7 +530,7 @@ void UContentBrowserAliasDataSource::AddAliasImpl(const FAssetData& Asset, const
 	QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemAddedUpdate(CreateAssetFileItem(UniqueAlias)));
 
 	// This logging might get out of control if there ends up being hundreds of thousands of aliases.
-	//UE_LOG(LogContentBrowserAliasDataSource, VeryVerbose, TEXT("Adding alias %s for %s"), *AliasString, *Asset.ObjectPath.ToString());
+	//UE_LOGF(LogContentBrowserAliasDataSource, VeryVerbose, "Adding alias %ls for %ls", *AliasString, *Asset.ObjectPath.ToString());
 }
 
 void UContentBrowserAliasDataSource::RemoveFoldersRecursively(FStringView LeafFolder)
@@ -644,7 +648,6 @@ void UContentBrowserAliasDataSource::RebuildAliases()
 	AliasesForObjectPath.Reset();
 	AliasesInPackagePath.Reset();
 	AliasFolderDisplayNames.Reset();
-	AlreadyAddedOriginalAssets.Reset();
 	FilterCache.Reset();
 	RootPathVirtualTree.Reset();
 
@@ -830,7 +833,7 @@ void UContentBrowserAliasDataSource::LogAliases() const
 		StringBuilder.Append(TEXT(" -> \""));
 		StringBuilder.Append(Alias.Value.ToString());
 		StringBuilder.AppendChar(TCHAR('"'));
-		UE_LOG(LogContentBrowserAliasDataSource, Log, TEXT("%s"), StringBuilder.ToString());
+		UE_LOGF(LogContentBrowserAliasDataSource, Log, "%ls", StringBuilder.ToString());
 	}
 }
 
@@ -1096,10 +1099,7 @@ bool UContentBrowserAliasDataSource::Legacy_TryConvertPackagePathToVirtualPath(c
 
 bool UContentBrowserAliasDataSource::Legacy_TryConvertAssetDataToVirtualPath(const FAssetData& InAssetData, const bool InUseFolderPaths, FName& OutPath)
 {
-	return InAssetData.AssetClassPath != FTopLevelAssetPath(TEXT("/Script/CoreUObject"), NAME_Class) // Ignore legacy class items
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		&& TryConvertInternalPathToVirtual(InUseFolderPaths ? InAssetData.PackagePath : InAssetData.ObjectPath, OutPath);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return false;
 }
 
 void UContentBrowserAliasDataSource::RemoveUnusedCachedFilterData(const FContentBrowserDataFilterCacheIDOwner& IDOwner, TArrayView<const FName> InVirtualPathsInUse, const FContentBrowserDataFilter& DataFilter)

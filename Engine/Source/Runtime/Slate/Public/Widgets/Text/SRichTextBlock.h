@@ -11,6 +11,7 @@
 #include "Styling/SlateTypes.h"
 #include "Styling/CoreStyle.h"
 #include "Framework/Text/TextLayout.h"
+#include "Framework/Text/SlateAsyncFontLoadingTypes.h"
 #include "Framework/Text/SlateHyperlinkRun.h"
 #include "Framework/Text/ITextDecorator.h"
 #include "Framework/Text/TextDecorators.h"
@@ -54,6 +55,7 @@ public:
 		, _Parser()
 		, _OverflowPolicy()
 		, _MinDesiredWidth()
+		, _FontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy::DoNotPaint)
 	{
 		_Clipping = EWidgetClipping::OnDemand;
 	}
@@ -118,6 +120,12 @@ public:
 
 		/** Minimum width that this text block should be */
 		SLATE_ATTRIBUTE(float, MinDesiredWidth)
+
+		/** The paint policy to use for text if the font faces are still async loading. */
+		SLATE_ARGUMENT(EFontFacesLoadingPaintPolicy, FontFacesLoadingPaintPolicy)
+
+		/** Called when all font faces for the text have finished loading asynchronously */
+		SLATE_EVENT(FSimpleDelegate, OnAllFontFacesFinishLoading)
 
 		/** Additional decorators can be append to the widget inline. Inline decorators get precedence over decorators not specified inline. */
 		TArray< TSharedRef< ITextDecorator > > InlineDecorators;
@@ -243,6 +251,8 @@ public:
 	/** set the scale value at the TextLayout*/
 	SLATE_API void SetTextBlockScale(const float NewTextBlockScale);
 
+	/** Set the paint policy for the text layout if font faces are still async loading.*/
+	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 protected:
 	//~ SWidget interface
 	SLATE_API virtual FVector2D ComputeDesiredSize(float) const override;

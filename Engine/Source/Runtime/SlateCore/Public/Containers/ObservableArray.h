@@ -230,9 +230,7 @@ public:
 	TObservableArray(TObservableArray&& Other) = delete;
 	TObservableArray& operator=(TObservableArray&& Other) = delete;
 
-	~TObservableArray()
-	{
-	}
+	~TObservableArray() = default;
 	
 public:
 	FArrayChangedDelegate& OnArrayChanged()
@@ -310,11 +308,6 @@ public:
 		RemoveAt(Index, 1, AllowShrinking);
 		return 1;
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveSingle")
-	inline SizeType RemoveSingle(const ElementType& Item, bool bAllowShrinking)
-	{
-		return RemoveSingle(Item, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	SizeType RemoveSingleSwap(const ElementType& Item, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
@@ -325,11 +318,6 @@ public:
 		}
 		RemoveAtSwap(Index, 1, AllowShrinking);
 		return 1;
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveSingleSwap")
-	inline SizeType RemoveSingleSwap(const ElementType& Item, bool bAllowShrinking)
-	{
-		return RemoveSingleSwap(Item, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	void RemoveAt(SizeType Index, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
@@ -369,11 +357,6 @@ public:
 				ArrayChangedDelegate.Broadcast(ObservableArrayChangedArgsType::MakeRemoveAction({ RemovedElements.GetData(), NumToRemove }, Index));
 			}
 		}
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAt")
-	inline void RemoveAt(SizeType Index, SizeType NumToRemove, bool bAllowShrinking)
-	{
-		RemoveAt(Index, NumToRemove, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	void RemoveAtSwap(SizeType Index, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
@@ -417,11 +400,6 @@ public:
 				ArrayChangedDelegate.Broadcast(ObservableArrayChangedArgsType::MakeRemoveSwapAction({ RemovedElements.GetData(), NumToRemove }, Index, PreviousNum - SwapAmount));
 			}
 		}
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAtSwap")
-	inline void RemoveAtSwap(SizeType Index, SizeType NumToRemove, bool bAllowShrinking)
-	{
-		RemoveAtSwap(Index, NumToRemove, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	void Swap(SizeType FirstIndexToSwap, SizeType SecondIndexToSwap)

@@ -12,6 +12,7 @@
 class IConcertClientSession;
 class IConcertSyncClient;
 class SConcertClientSessionBrowser;
+namespace UE::FileSandboxUI { class IExternalSandboxActiveViewModel; }
 namespace UE::MultiUserClient { class SActiveSessionRoot; }
 namespace UE::MultiUserClient::Replication { class FMultiUserReplicationManager; }
 
@@ -36,7 +37,8 @@ public:
 	*/
 	void Construct(const FArguments& InArgs,
 		TSharedRef<IConcertSyncClient> InSyncClient,
-		TSharedRef<UE::MultiUserClient::Replication::FMultiUserReplicationManager> InReplicationManager
+		TSharedRef<UE::MultiUserClient::Replication::FMultiUserReplicationManager> InReplicationManager,
+		TSharedPtr<UE::FileSandboxUI::IExternalSandboxActiveViewModel> InExternalSandboxViewModel
 		);
 
 	const TWeakPtr<UE::MultiUserClient::SActiveSessionRoot>& GetActiveSessionWidget() const { return ActiveSessionWidget; }
@@ -48,6 +50,8 @@ private:
 	TWeakPtr<IConcertSyncClient> WeakConcertSyncClient;
 	/** Interacts with the replication system on behalf of Multi-User. */
 	TWeakPtr<UE::MultiUserClient::Replication::FMultiUserReplicationManager> WeakReplicationManager;
+	/** This view model is used to overlay a widget onto the browser when the engine is already sandboxed. */
+	TWeakPtr<UE::FileSandboxUI::IExternalSandboxActiveViewModel> ExternalSandboxViewModel;
 
 	/** Only valid when in session. */
 	TWeakPtr<UE::MultiUserClient::SActiveSessionRoot> ActiveSessionWidget;
@@ -62,4 +66,6 @@ private:
 
 	/** Attaches the child widgets according to the connection status. */
 	void AttachChildWidget(EConcertConnectionStatus ConnectionStatus);
+	void AttachActiveWidget(const TSharedRef<IConcertSyncClient>& InConcertSyncClient);
+	void AttachBrowserWidget(const TSharedRef<IConcertSyncClient>& InConcertSyncClient);
 };

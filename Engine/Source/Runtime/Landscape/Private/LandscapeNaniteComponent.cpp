@@ -78,7 +78,7 @@ namespace UE::Landscape
 			{
 				FString LandscapeName = LandscapeWeakRef.IsValid() ? LandscapeWeakRef->GetName() : FString("INVALID");
 
-				UE_LOG(LogLandscape, Warning, TEXT("Nanite Build Task for '%s' is taking a long time: Req:%f Exp:%f-%f MB:%f-%f BB:%f PMB:%f LU:%f-%f Complete:%f Cancelled:%f Now:%f bResult:%d bCancel:%d bNeedsPMB:%d  Changing landscape.Nanite.StallDetectionTimeout controls how long until this message appears."),
+				UE_LOGF(LogLandscape, Warning, "Nanite Build Task for '%ls' is taking a long time: Req:%f Exp:%f-%f MB:%f-%f BB:%f PMB:%f LU:%f-%f Complete:%f Cancelled:%f Now:%f bResult:%d bCancel:%d bNeedsPMB:%d  Changing landscape.Nanite.StallDetectionTimeout controls how long until this message appears.",
 					*LandscapeName,
 					TimeStamp_Requested,
 					TimeStamp_ExportMeshStart,
@@ -160,6 +160,9 @@ void ULandscapeNaniteComponent::CollectPSOPrecacheData(const FPSOPrecacheParams&
 	for (FMaterialInterfacePSOPrecacheParams& Params : OutParams)
 	{
 		Params.Priority = EPSOPrecachePriority::High;
+
+		// Ignore masked because don't want this to be the only reason for pixel programmable
+		Params.PSOPrecacheParams.bIgnoreMaskMaterial = true;
 	}
 }
 
@@ -226,9 +229,12 @@ bool ULandscapeNaniteComponent::IsHLODRelevant() const
 
 FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscapeProxy* Landscape, const FGuid& NewProxyContentId, const TArray<ULandscapeComponent*>& InComponentsToExport, int32 InNaniteComponentIndex)
 {
-	UE_LOG(LogLandscape, VeryVerbose, TEXT("InitializeForLandscapeAsync actor: '%s' package:'%s'"), *Landscape->GetActorNameOrLabel(), *Landscape->GetPackage()->GetName());
+	UE_LOGF(LogLandscape, VeryVerbose, "InitializeForLandscapeAsync actor: '%ls' package:'%ls'", *Landscape->GetActorNameOrLabel(), *Landscape->GetPackage()->GetName());
 
 	check(bVisibleInRayTracing == false);
+
+	// Make sure we don't allow Nanite landscape to be built in standalone editor (-game) mode (see GetNaniteContentId())
+	check(GIsEditor);
 
 	UWorld* World = Landscape->GetWorld();
 	
@@ -247,7 +253,7 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 		{			
 			TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeNaniteComponent::ExportLandscapeAsync-ExportMeshTask);
 
-			UE_LOG(LogLandscape,  VeryVerbose, TEXT("Exporting actor '%s' package:'%s'"), *Name, *AsyncBuildData->LandscapeWeakRef->GetPackage()->GetName());
+			UE_LOGF(LogLandscape,  VeryVerbose, "Exporting actor '%ls' package:'%ls'", *Name, *AsyncBuildData->LandscapeWeakRef->GetPackage()->GetName());
 			AsyncBuildData->TimeStamp_ExportMeshStart = FPlatformTime::Seconds();
 
 			if (!AsyncBuildData->LandscapeWeakRef.IsValid() || AsyncBuildData->bCancelled)
@@ -279,12 +285,16 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 				// Mesh Export Version, expressed as a GUID string.  Change this if any of the mesh building code here changes.
 				// NOTE: this does not invalidate the outer cache where we check if nanite meshes need to be rebuilt on load/cook.
 				// it only invalidates the MeshExport DDC cache here.
-				static const char* MeshExportVersion = "070c6830-8d06-42a3-f43e-0709bc41a5a9";
+				static const char* MeshExportVersion = "b395d787-a7f0-1be9-244a-0c8689c8b7a6";
 
 				FSHA1 Hasher;
 				check(PLATFORM_LITTLE_ENDIAN); // not sure if NewProxyContentId byte order is platform agnostic or not
 				Hasher.Update(reinterpret_cast<const uint8*>(&ProxyContentId), sizeof(FGuid));
 				Hasher.Update(reinterpret_cast<const uint8*>(MeshExportVersion), strlen(MeshExportVersion));
+				
+				// Ensure the key also changes when the FMeshDescription serialization format changes.
+				FTCHARToUTF8 MeshSerializationVersionId(*FMeshDescriptionBulkData::GetSerializationVersionIdString());
+				Hasher.Update(reinterpret_cast<const uint8*>(MeshSerializationVersionId.Get()), MeshSerializationVersionId.Length() * sizeof(UTF8CHAR));
 
 				// since we can break proxies into multiple nanite meshes, the hash needs to include which piece(s) we are building here
 				for (ULandscapeComponent* Component : AsyncBuildData->InputComponents)
@@ -407,7 +417,7 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 			const double ExportSeconds = FPlatformTime::Seconds() - AsyncBuildData->TimeStamp_ExportMeshStart;
 			if (!bSuccess)
 			{
-				UE_LOG(LogLandscape, Log, TEXT("Failed export of raw static mesh for Nanite landscape (%i components) for actor %s : (DDC: %d, DDC read: %lld bytes, DDC write: %lld bytes, key: %s, export: %f seconds)"), AsyncBuildData->InputComponents.Num(), *Name, bUseNaniteExportCache, DDCReadBytes, DDCWriteBytes, *ExportDDCKey, ExportSeconds);
+				UE_LOGF(LogLandscape, Log, "Failed export of raw static mesh for Nanite landscape (%i components) for actor %ls : (DDC: %d, DDC read: %lld bytes, DDC write: %lld bytes, key: %ls, export: %f seconds)", AsyncBuildData->InputComponents.Num(), *Name, bUseNaniteExportCache, DDCReadBytes, DDCWriteBytes, *ExportDDCKey, ExportSeconds);
 				if (AsyncBuildData->TimeStamp_Cancelled < 0.0)
 				{
 					AsyncBuildData->TimeStamp_Cancelled = FPlatformTime::Seconds();
@@ -434,7 +444,7 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 
 			AsyncBuildData->TimeStamp_ExportMeshEnd = FPlatformTime::Seconds();
 			const double DurationSeconds = AsyncBuildData->TimeStamp_ExportMeshEnd - AsyncBuildData->TimeStamp_ExportMeshStart;
-			UE_LOG(LogLandscape, Log, TEXT("Successful export of raw static mesh for Nanite landscape (%i components) for actor %s : (DDC: %d, DDC read: %lld bytes, DDC write: %lld bytes, key: %s, export: %f seconds, commit: %f seconds)"), AsyncBuildData->InputComponents.Num(), *Name, bUseNaniteExportCache, DDCReadBytes, DDCWriteBytes, *ExportDDCKey, ExportSeconds, DurationSeconds - ExportSeconds);
+			UE_LOGF(LogLandscape, Log, "Successful export of raw static mesh for Nanite landscape (%i components) for actor %ls : (DDC: %d, DDC read: %lld bytes, DDC write: %lld bytes, key: %ls, export: %f seconds, commit: %f seconds)", AsyncBuildData->InputComponents.Num(), *Name, bUseNaniteExportCache, DDCReadBytes, DDCWriteBytes, *ExportDDCKey, ExportSeconds, DurationSeconds - ExportSeconds);
 
 			if (const double ExtraWait = FMath::Max(LandscapeNaniteAsyncDebugWait - DurationSeconds, 0.0); ExtraWait > 0.0)
 			{
@@ -462,7 +472,7 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 			if (AsyncBuildData->bCancelled || !AsyncBuildData->LandscapeWeakRef.IsValid())
 			{
 				AsyncBuildData->TimeStamp_StaticMeshBuildEnd = AsyncBuildData->TimeStamp_StaticMeshBuildStart;
-				UE_LOG(LogLandscape, Verbose, TEXT("CANCELLED Build Static Mesh '%s'"), *Name);
+				UE_LOGF(LogLandscape, Verbose, "CANCELLED Build Static Mesh '%ls'", *Name);
 				OnFinishTask();
 				if (AsyncBuildData->TimeStamp_Cancelled < 0.0)
 				{
@@ -474,7 +484,7 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 			TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeNaniteComponent::ExportLandscapeAsync-BatchBuildTask);
 			AsyncBuildData->NaniteStaticMesh->SetImportVersion(EImportStaticMeshVersion::LastVersion);
 
-			UE_LOG(LogLandscape, VeryVerbose, TEXT("Build Static Mesh '%s' package:'%s'"), *Name, *AsyncBuildData->LandscapeWeakRef->GetPackage()->GetName());
+			UE_LOGF(LogLandscape, VeryVerbose, "Build Static Mesh '%ls' package:'%ls'", *Name, *AsyncBuildData->LandscapeWeakRef->GetPackage()->GetName());
 			auto CompleteStaticMesh = [AsyncBuildData, Component, NewProxyContentId, Name, InNaniteComponentIndex, OnFinishTask](UStaticMesh* InStaticMesh)
 			{
 				check(IsInGameThread());
@@ -496,7 +506,7 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 				if (AsyncBuildData->bStaticMeshNeedsToCallPostMeshBuild)
 				{
 					AsyncBuildData->TimeStamp_StaticMeshBatchBuildPostMeshBuildCall = FPlatformTime::Seconds();
-					UE_LOG(LogLandscape, Verbose, TEXT("Called CompleteStaticMesh from PostMeshBuild for %s"), *Name);
+					UE_LOGF(LogLandscape, Verbose, "Called CompleteStaticMesh from PostMeshBuild for %ls", *Name);
 					AsyncBuildData->bStaticMeshNeedsToCallPostMeshBuild = false;
 					check(AsyncBuildData->PostMeshBuildDelegateHandle.IsValid());	// will be removed on scope exit
 				}
@@ -563,7 +573,7 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 				AsyncBuildData->bIsComplete = true;
 				AsyncBuildData->TimeStamp_Complete = FPlatformTime::Seconds();
 
-				UE_LOG(LogLandscape, VeryVerbose, TEXT("Complete Static Mesh '%s' package:'%s'"), *Name, *AsyncBuildData->LandscapeWeakRef->GetPackage()->GetName());
+				UE_LOGF(LogLandscape, VeryVerbose, "Complete Static Mesh '%ls' package:'%ls'", *Name, *AsyncBuildData->LandscapeWeakRef->GetPackage()->GetName());
 				AsyncBuildData->TimeStamp_LandscapeUpdateEnd = FPlatformTime::Seconds();
 
 				OnFinishTask();
@@ -571,7 +581,7 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 
 			// when static mesh build is complete, call CompleteStaticMesh
 			AsyncBuildData->bStaticMeshNeedsToCallPostMeshBuild = true;
-			UE_LOG(LogLandscape, VeryVerbose, TEXT("Attaching to PostMeshBuild for %s"), *Name);
+			UE_LOGF(LogLandscape, VeryVerbose, "Attaching to PostMeshBuild for %ls", *Name);
 
 			AsyncBuildData->PostMeshBuildDelegateHandle =
 				AsyncBuildData->NaniteStaticMesh->OnPostMeshBuild().AddLambda(CompleteStaticMesh);
@@ -651,7 +661,7 @@ void ULandscapeNaniteComponent::UpdateMaterials()
 
 void ULandscapeNaniteComponent::SetSourceLandscapeComponents(const TArray<ULandscapeComponent*>& InSourceLandscapeComponents)
 {
-	UE_LOG(LogLandscape, Display, TEXT("SetSourceLandscapeComponents for '%s' package:'%s'"), *GetLandscapeProxy()->GetActorNameOrLabel(), *GetLandscapeProxy()->GetPackage()->GetName());
+	UE_LOGF(LogLandscape, Display, "SetSourceLandscapeComponents for '%ls' package:'%ls'", *GetLandscapeProxy()->GetActorNameOrLabel(), *GetLandscapeProxy()->GetPackage()->GetName());
 	SourceLandscapeComponents.Reset();
 	Algo::Transform(InSourceLandscapeComponents, SourceLandscapeComponents, [](ULandscapeComponent* Component){return TObjectPtr<ULandscapeComponent>(Component);});
 	UpdateMaterials();
@@ -674,15 +684,15 @@ bool ULandscapeNaniteComponent::InitializeForLandscape(ALandscapeProxy* Landscap
 bool ULandscapeNaniteComponent::InitializePlatformForLandscape(ALandscapeProxy* Landscape, const ITargetPlatform* TargetPlatform)
 {
 	
-	UE_LOG(LogLandscape, Verbose, TEXT("InitializePlatformForLandscape '%s' package:'%s'"), *Landscape->GetActorNameOrLabel(), *Landscape->GetPackage()->GetName());
+	UE_LOGF(LogLandscape, Verbose, "InitializePlatformForLandscape '%ls' package:'%ls'", *Landscape->GetActorNameOrLabel(), *Landscape->GetPackage()->GetName());
 
 	// This is a workaround. IsCachedCookedPlatformDataLoaded needs to return true to ensure that StreamablePages are loaded from DDC
 	if (TargetPlatform)
 	{
-		UE_LOG(LogLandscape, Verbose, TEXT("InitializePlatformForLandscape '%s' platform:'%s'"), *Landscape->GetActorNameOrLabel(), *TargetPlatform->DisplayName().ToString());
+		UE_LOGF(LogLandscape, Verbose, "InitializePlatformForLandscape '%ls' platform:'%ls'", *Landscape->GetActorNameOrLabel(), *TargetPlatform->DisplayName().ToString());
 		if (UStaticMesh* NaniteStaticMesh = GetStaticMesh())
 		{
-			UE_LOG(LogLandscape, Verbose, TEXT("InitializePlatformForLandscape '%s' mesh:'%p'"), *Landscape->GetActorNameOrLabel(), NaniteStaticMesh);
+			UE_LOGF(LogLandscape, Verbose, "InitializePlatformForLandscape '%ls' mesh:'%p'", *Landscape->GetActorNameOrLabel(), NaniteStaticMesh);
 			NaniteStaticMesh->BeginCacheForCookedPlatformData(TargetPlatform);
 			FStaticMeshCompilingManager::Get().FinishCompilation({ NaniteStaticMesh });
 
@@ -691,16 +701,16 @@ bool ULandscapeNaniteComponent::InitializePlatformForLandscape(ALandscapeProxy* 
 			while (!NaniteStaticMesh->IsCachedCookedPlatformDataLoaded(TargetPlatform))
 			{
 				FAssetCompilingManager::Get().ProcessAsyncTasks(true);
-				FPlatformProcess::Sleep(0.01);
+				FPlatformProcess::Sleep(0.01f);
 
 				constexpr double MaxWaitSeconds = 240.0;
 				if (FPlatformTime::Seconds() - StartTime > MaxWaitSeconds)
 				{
-					UE_LOG(LogLandscape, Error, TEXT("ULandscapeNaniteComponent::InitializePlatformForLandscape waited more than %f seconds for IsCachedCookedPlatformDataLoaded to return true"), MaxWaitSeconds);
+					UE_LOGF(LogLandscape, Error, "ULandscapeNaniteComponent::InitializePlatformForLandscape waited more than %f seconds for IsCachedCookedPlatformDataLoaded to return true", MaxWaitSeconds);
 					return false;
 				}
 			}
-			UE_LOG(LogLandscape, Verbose, TEXT("InitializePlatformForLandscape '%s' Finished in %f"), *Landscape->GetActorNameOrLabel(), FPlatformTime::Seconds() - StartTime);
+			UE_LOGF(LogLandscape, Verbose, "InitializePlatformForLandscape '%ls' Finished in %f", *Landscape->GetActorNameOrLabel(), FPlatformTime::Seconds() - StartTime);
 		}	
 	}
 

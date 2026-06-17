@@ -21,7 +21,7 @@ bool FWebMAudioBackendSDL::InitializePlatform()
 	int32 Result = SDL_InitSubSystem(SDL_INIT_AUDIO);
 	if (Result < 0)
 	{
-		UE_LOG(LogWebMMoviePlayer, Error, TEXT("SDL_InitSubSystem create failed: %d"), Result);
+		UE_LOGF(LogWebMMoviePlayer, Error, "SDL_InitSubSystem create failed: %d", Result);
 		bSDLInitialized = false;
 		return false;
 	}
@@ -57,7 +57,7 @@ bool FWebMAudioBackendSDL::StartStreaming(int32 SampleRate, int32 NumOfChannels,
 
 	if (!AudioStream)
 	{
-		UE_LOG(LogWebMMoviePlayer, Error, TEXT("SDL_OpenAudioDevice failed"));
+		UE_LOGF(LogWebMMoviePlayer, Error, "SDL_OpenAudioDevice failed");
 		return false;
 	}
 	else
@@ -81,7 +81,7 @@ bool FWebMAudioBackendSDL::SendAudio(const FTimespan& Timespan, const uint8* Buf
 	int32 Result = SDL_PutAudioStreamData(AudioStream, Buffer, BufferSize);
 	if (Result < 0)
 	{
-		UE_LOG(LogWebMMoviePlayer, Error, TEXT("SDL_QueueAudio failed: %d"), Result);
+		UE_LOGF(LogWebMMoviePlayer, Error, "SDL_QueueAudio failed: %d", Result);
 		return false;
 	}
 	else

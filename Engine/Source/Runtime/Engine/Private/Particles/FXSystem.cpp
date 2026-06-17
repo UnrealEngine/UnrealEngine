@@ -54,7 +54,7 @@ void FFXSystemInterface::FFXInterfaceDeletor::operator()(FFXSystemInterface* Obj
 	External FX system interface.
 -----------------------------------------------------------------------------*/
 
-FFXSystemInterface* FFXSystemInterface::Create(ERHIFeatureLevel::Type InFeatureLevel, FSceneInterface* Scene)
+TSharedRef<FFXSystemInterface> FFXSystemInterface::Create(ERHIFeatureLevel::Type InFeatureLevel, FSceneInterface* Scene)
 {
 	check(Scene);
 	EShaderPlatform InShaderPlatform = Scene->GetShaderPlatform();
@@ -65,8 +65,8 @@ FFXSystemInterface* FFXSystemInterface::Create(ERHIFeatureLevel::Type InFeatureL
 
 	if (CreateCustomFXDelegates.Num())
 	{
-		FFXSystemSet* Set = new FFXSystemSet(GPUSortManager);
-		Scene->SetFXSystem(Set);
+		TSharedRef<FFXSystemSet> Set = MakeShareable(new FFXSystemSet(GPUSortManager), FFXInterfaceDeletor());
+		Scene->SetFXSystem(&Set.Get());
 		Set->SetSceneInterface(Scene);
 		Set->SetScene((FScene*)Scene);
 
@@ -86,8 +86,8 @@ FFXSystemInterface* FFXSystemInterface::Create(ERHIFeatureLevel::Type InFeatureL
 	}
 	else
 	{
-		FFXSystemInterface* Ret = new FFXSystem(InFeatureLevel, InShaderPlatform, GPUSortManager);
-		Scene->SetFXSystem(Ret);
+		TSharedRef<FFXSystemInterface> Ret = MakeShareable(new FFXSystem(InFeatureLevel, InShaderPlatform, GPUSortManager), FFXInterfaceDeletor());
+		Scene->SetFXSystem(&Ret.Get());
 		Ret->SetSceneInterface(Scene);
 		Ret->SetScene((FScene*)Scene);
 		return Ret;
@@ -514,7 +514,6 @@ void FFXSystem::PreRender(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneVie
 	if (RHISupportsGPUParticles() && bAllowGPUParticleSceneUpdate)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FXSystemPreRender, "FXSystemPreRender");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, FXSystemPreRender);
 		RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, FXSystem);
 
 		TUniformBufferRef<FViewUniformShaderParameters> ViewUniformBuffer = Views[0].ViewUniformBuffer;
@@ -530,16 +529,11 @@ void FFXSystem::PreRender(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneVie
 				SCOPED_DRAW_EVENT(RHICmdList, GPUParticles_PreRender);
 				UpdateMultiGPUResources(RHICmdList);
 
-				PrepareGPUSimulation(RHICmdList);
 				SimulateGPUParticles(RHICmdList, EParticleSimulatePhase::Main, {}, nullptr);
-				FinalizeGPUSimulation(RHICmdList);
 
 				if (IsParticleCollisionModeSupported(GetShaderPlatform(), PCM_DistanceField))
 				{
-					PrepareGPUSimulation(RHICmdList);
 					SimulateGPUParticles(RHICmdList, EParticleSimulatePhase::CollisionDistanceField, ViewUniformBuffer, GlobalDistanceFieldParameterData);
-					//particles rendered during basepass may need to read pos/velocity buffers; must finalize unless we know for sure that nothing in base pass will read it.
-					FinalizeGPUSimulation(RHICmdList);
 				}
 			}
 		);
@@ -553,7 +547,6 @@ void FFXSystem::PostRenderOpaque(FRDGBuilder& GraphBuilder, TConstStridedView<FS
 	if (RHISupportsGPUParticles() && IsParticleCollisionModeSupported(GetShaderPlatform(), PCM_DepthBuffer) && bAllowGPUParticleUpdate)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FXSystemPostRenderOpaque, "FXSystemPostRenderOpaque");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, FXSystemPostRenderOpaque);
 		RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, FXSystem);
 
 		TUniformBufferRef<FViewUniformShaderParameters> ViewUniformBuffer = Views[0].ViewUniformBuffer;
@@ -562,9 +555,7 @@ void FFXSystem::PostRenderOpaque(FRDGBuilder& GraphBuilder, TConstStridedView<FS
 			[this, ViewUniformBuffer](FRHICommandListImmediate& RHICmdList)
 			{
 				SCOPED_DRAW_EVENT(RHICmdList, GPUParticles_PostRenderOpaque);
-				PrepareGPUSimulation(RHICmdList);
 				SimulateGPUParticles(RHICmdList, EParticleSimulatePhase::CollisionDepthBuffer, ViewUniformBuffer, nullptr);
-				FinalizeGPUSimulation(RHICmdList);
 			}
 		);
 	}

@@ -8,9 +8,7 @@
 #include "ObjectTrace.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 
-#include "ObjectTraceDefines.h"
-
-#define ANIM_TRACE_ENABLED (OBJECT_TRACE_ENABLED && !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
+#include "Animation/AnimTraceDefines.h"
 
 #if ANIM_TRACE_ENABLED
 

@@ -632,6 +632,14 @@ public:
 	UMG_API bool HasKeyboardFocus() const;
 
 	/**
+	* Checks to see if this widget supports keyboard focus
+	*
+	* @return  True if this widget supports keyboard focus
+	*/
+	UFUNCTION(BlueprintCallable, Category="Widget")
+	UMG_API bool SupportsKeyboardFocus() const;
+
+	/**
 	 * Checks to see if this widget is the current mouse captor
 	 * @return  True if this widget has captured the mouse
 	 */

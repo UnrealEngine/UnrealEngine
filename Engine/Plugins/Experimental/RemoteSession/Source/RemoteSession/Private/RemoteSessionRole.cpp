@@ -44,6 +44,47 @@ void LexFromString(ERemoteSessionChannelMode& Value, const TCHAR* String)
 	}
 }
 
+// Helpers for the /RS.V2Hello endpoint. OSC's Read is positional (the InName argument
+// is ignored), so we encode named key/value pairs as consecutive OSC string slots:
+// key, value, key, value, ... — the reader walks pairs and builds a map. Adding,
+// removing, or reordering pairs is safe across peer versions.
+namespace
+{
+	void WriteNamedPair(IBackChannelPacket& Packet, const TCHAR* Key, const FString& Value)
+	{
+		Packet.Write(TEXT("Key"), FString(Key));
+		Packet.Write(TEXT("Value"), Value);
+	}
+
+	TMap<FString, FString> ReadNamedPairs(IBackChannelPacket& Message)
+	{
+		TMap<FString, FString> Result;
+		Message.ResetReading();
+
+		// Bound the loop by the actual OSC argument count so we don't trigger the
+		// "no more tags to read" warning on what would otherwise be the loop's
+		// natural terminator. Same cast pattern as OnReceiveChannelList.
+		FBackChannelOSCMessage& OSCMessage = static_cast<FBackChannelOSCMessage&>(Message);
+		const int32 NumPairs = OSCMessage.GetArgumentCount() / 2;
+
+		for (int32 i = 0; i < NumPairs; ++i)
+		{
+			FString Key;
+			if (Message.Read(TEXT("Key"), Key) != 0)
+			{
+				break;
+			}
+			FString Value;
+			if (Message.Read(TEXT("Value"), Value) != 0)
+			{
+				break;
+			}
+			Result.Add(MoveTemp(Key), MoveTemp(Value));
+		}
+		return Result;
+	}
+}
+
 // Simple struct use to establish a cancellation token for async tasks.
 //
 struct FRemoteSessionRoleCancellationToken
@@ -54,7 +95,7 @@ FRemoteSessionRole::FRemoteSessionRole()
 	:bIsUsingPixelStreaming(false)
 {
 	ExternalHelloRouteDelegateHandles.Empty();
-	ExternalHelloRoutePendingDelegates.Empty();
+
 }
 
 FRemoteSessionRole::~FRemoteSessionRole()
@@ -75,6 +116,7 @@ void FRemoteSessionRole::CloseConnections()
 	CurrentState = ConnectionState::Disconnected;
 	PendingState = ConnectionState::Unknown;
 	RemoteVersion = TEXT("");
+	RemoteBuildInfo.Reset();
 	LastPingTime = 0;
 	SecondsForPeerResponse = 0;
 	LastReponseTime = 0;
@@ -108,18 +150,18 @@ void FRemoteSessionRole::Tick(float DeltaTime)
 
 	if (PendingState != ConnectionState::Unknown)
 	{
-		UE_LOG(LogRemoteSession, Log, TEXT("Processing change from %s to %s"), LexToString(CurrentState), LexToString(PendingState));
+		UE_LOGF(LogRemoteSession, Log, "Processing change from %ls to %ls", LexToString(CurrentState), LexToString(PendingState));
 		// pass this in so code can know where we came from if needed
 		ConnectionState OldState = CurrentState;
 		CurrentState = PendingState;
 		PendingState = ConnectionState::Unknown;
 		if (ProcessStateChange(CurrentState, OldState))
 		{
-			UE_LOG(LogRemoteSession, Log, TEXT("Changed state to %s"), LexToString(CurrentState));
+			UE_LOGF(LogRemoteSession, Log, "Changed state to %ls", LexToString(CurrentState));
 
 			if (CurrentState == ConnectionState::Connected)
 			{
-				UE_LOG(LogRemoteSession, Log, TEXT("Starting OSC receive thread for future messages"));
+				UE_LOGF(LogRemoteSession, Log, "Starting OSC receive thread for future messages");
 				OSCConnection->StartReceiveThread();
 				ConnectionChangeDelegate.Broadcast(this, ERemoteSessionConnectionChange::Connected);
 			}
@@ -187,7 +229,7 @@ void FRemoteSessionRole::Tick(float DeltaTime)
 	}
 	else if (DidHaveConnection)
 	{
-		UE_LOG(LogRemoteSession, Warning, TEXT("Connection %s has disconnected."), *OSCConnection->GetDescription());
+		UE_LOGF(LogRemoteSession, Warning, "Connection %ls has disconnected.", *OSCConnection->GetDescription());
 		OSCConnection = nullptr;
 	}
 }
@@ -245,15 +287,14 @@ FDelegateHandle FRemoteSessionRole::RegisterChannelListDelegate(FOnRemoteSession
 
 void FRemoteSessionRole::RegisterHelloRouteMessageDelegate(FBackChannelRouteDelegate::FDelegate InDelegate)
 {
+	// Keep a persistent copy so the delegate survives reconnects
+	ExternalHelloRouteDelegates.Add(InDelegate);
+
 	if (BackChannelConnection.IsValid())
 	{
 		TBackChannelSharedPtr<IBackChannelConnection> CurrentConnection = BackChannelConnection.Pin();
 		FDelegateHandle Handle = CurrentConnection->AddRouteDelegate(kHelloEndPoint, InDelegate);
 		ExternalHelloRouteDelegateHandles.Add(Handle);
-	}
-	else
-	{
-		ExternalHelloRoutePendingDelegates.Add(InDelegate);
 	}
 }
 
@@ -262,6 +303,12 @@ void FRemoteSessionRole::RemoveAllDelegates(FDelegateUserObject UserObject)
 	ConnectionChangeDelegate.RemoveAll(UserObject);
 	ChannelChangeDelegate.RemoveAll(UserObject);
 	ReceiveChannelListDelegate.RemoveAll(UserObject);
+
+	// Purge persistent delegates bound to this object so they aren't re-registered on reconnect
+	ExternalHelloRouteDelegates.RemoveAll([UserObject](const FBackChannelRouteDelegate::FDelegate& Delegate)
+	{
+		return Delegate.IsBoundToObject(UserObject);
+	});
 
 	if (!BackChannelConnection.IsValid())
 	{
@@ -275,7 +322,6 @@ void FRemoteSessionRole::RemoveAllDelegates(FDelegateUserObject UserObject)
 	}
 
 	ExternalHelloRouteDelegateHandles.Empty();
-	ExternalHelloRoutePendingDelegates.Empty();
 }
 
 void FRemoteSessionRole::RemoveRouteDelegates()
@@ -287,6 +333,7 @@ void FRemoteSessionRole::RemoveRouteDelegates()
 	TBackChannelSharedPtr<IBackChannelConnection> InConnection = BackChannelConnection.Pin();
 
 	InConnection->RemoveRouteDelegate(kHelloEndPoint, RouteDelegates.Hello);
+	InConnection->RemoveRouteDelegate(kHelloV2EndPoint, RouteDelegates.HelloV2);
 	InConnection->RemoveRouteDelegate(kGoodbyeEndPoint, RouteDelegates.Goodbye);
 	InConnection->RemoveRouteDelegate(kPingEndPoint, RouteDelegates.Ping);
 	InConnection->RemoveRouteDelegate(kPongEndPoint, RouteDelegates.Pong);
@@ -309,6 +356,9 @@ void FRemoteSessionRole::BindEndpoints(TBackChannelSharedPtr<IBackChannelConnect
 	auto Delegate = FBackChannelRouteDelegate::FDelegate::CreateRaw(this, &FRemoteSessionRole::OnReceiveHello);
 	RouteDelegates.Hello = InConnection->AddRouteDelegate(kHelloEndPoint, Delegate);
 
+	Delegate = FBackChannelRouteDelegate::FDelegate::CreateRaw(this, &FRemoteSessionRole::OnReceiveHelloV2);
+	RouteDelegates.HelloV2 = InConnection->AddRouteDelegate(kHelloV2EndPoint, Delegate);
+
 	Delegate = FBackChannelRouteDelegate::FDelegate::CreateRaw(this, &FRemoteSessionRole::OnReceiveGoodbye);
 	RouteDelegates.Goodbye = InConnection->AddRouteDelegate(kGoodbyeEndPoint, Delegate);
 
@@ -324,12 +374,14 @@ void FRemoteSessionRole::BindEndpoints(TBackChannelSharedPtr<IBackChannelConnect
 	Delegate = FBackChannelRouteDelegate::FDelegate::CreateRaw(this, &FRemoteSessionRole::OnReceiveChangeChannel);
 	RouteDelegates.ChangeChannel = InConnection->AddRouteDelegate(kChangeChannelEndPoint, Delegate);
 
-	for (FBackChannelRouteDelegate::FDelegate& PendingDelegate : ExternalHelloRoutePendingDelegates)
+	// Re-register all external Hello delegates (survives reconnects)
+	ExternalHelloRouteDelegateHandles.Empty();
+	for (FBackChannelRouteDelegate::FDelegate& ExternalDelegate : ExternalHelloRouteDelegates)
 	{
-		FDelegateHandle Handle = InConnection->AddRouteDelegate(kHelloEndPoint, PendingDelegate);
+		FDelegateHandle Handle = InConnection->AddRouteDelegate(kHelloEndPoint, ExternalDelegate);
 		ExternalHelloRouteDelegateHandles.Add(Handle);
 	}
-	ExternalHelloRoutePendingDelegates.Empty();
+
 
 	BackChannelConnection = InConnection;
 }
@@ -357,7 +409,7 @@ void FRemoteSessionRole::OnReceiveLegacyVersion(IBackChannelPacket& Message)
 {
 	if (IsStateCurrentOrPending(ConnectionState::Connected))
 	{
-		UE_LOG(LogRemoteSession, Log, TEXT("Already connected with new protocol. Ignoring legacy connection message."));
+		UE_LOGF(LogRemoteSession, Log, "Already connected with new protocol. Ignoring legacy connection message.");
 		return;
 	}
 
@@ -375,7 +427,7 @@ void FRemoteSessionRole::OnReceiveLegacyVersion(IBackChannelPacket& Message)
 	{
 		if (VersionString == IRemoteSessionModule::GetLastSupportedVersion())
 		{
-			UE_LOG(LogRemoteSession, Warning, TEXT("Detected legacy version %s. Setting compatibility options."), *VersionString);
+			UE_LOGF(LogRemoteSession, Warning, "Detected legacy version %ls. Setting compatibility options.", *VersionString);
 			RemoteVersion = VersionString;
 		}
 		else
@@ -386,7 +438,8 @@ void FRemoteSessionRole::OnReceiveLegacyVersion(IBackChannelPacket& Message)
 	else
 	{
 		// this path should not be possible..
-		if (ensureMsgf(false, TEXT("Received new protocol version through legacy handshake!")))
+		bool value = ensureMsgf(false, TEXT("Received new protocol version through legacy handshake!"));
+		if (value)
 		{
 			RemoteVersion = VersionString;
 		}
@@ -394,8 +447,8 @@ void FRemoteSessionRole::OnReceiveLegacyVersion(IBackChannelPacket& Message)
 
 	if (VersionErrorMessage.Len() > 0)
 	{
-		UE_LOG(LogRemoteSession, Error, TEXT("%s"), *VersionErrorMessage);
-		UE_LOG(LogRemoteSession, Log, TEXT("FRemoteSessionRole: Closing connection due to version mismatch"));
+		UE_LOGF(LogRemoteSession, Error, "%ls", *VersionErrorMessage);
+		UE_LOGF(LogRemoteSession, Log, "FRemoteSessionRole: Closing connection due to version mismatch");
 		CloseWithError(VersionErrorMessage);
 	}
 	else
@@ -413,6 +466,14 @@ void FRemoteSessionRole::SendHello()
 	{
 		TBackChannelSharedPtr<IBackChannelPacket> Packet = OSCConnection->CreatePacket();
 
+		// Send the v2 Hello FIRST. The state transition to Connected is driven by
+		// receipt of the v1.1 Hello, and analytics fire on the next game-thread tick
+		// after that. If v1.1 and v2 arrive in separate ReceiveAndDispatch passes
+		// (likely on real networks with TCP segmentation), sending v2 first ensures
+		// RemoteBuildInfo and any future v2 fields are populated before the analytics
+		// broadcast — without coupling the state machine to the v2 endpoint.
+		SendHelloV2();
+
 		Packet->SetPath(kHelloEndPoint);
 		Packet->Write(TEXT("Version"), IRemoteSessionModule::GetLocalVersion());
 
@@ -422,11 +483,25 @@ void FRemoteSessionRole::SendHello()
 	}
 }
 
+void FRemoteSessionRole::SendHelloV2()
+{
+	if (!OSCConnection.IsValid())
+	{
+		return;
+	}
+
+	TBackChannelSharedPtr<IBackChannelPacket> Packet = OSCConnection->CreatePacket();
+	Packet->SetPath(kHelloV2EndPoint);
+	WriteNamedPair(*Packet, TEXT("BuildInfo"), IRemoteSessionModule::GetClientBuildInfo());
+	// Future v2-only fields are added here as additional named pairs.
+	OSCConnection->SendPacket(Packet);
+}
+
 void FRemoteSessionRole::OnReceiveHello(IBackChannelPacket& Message)
 {
 	if (IsStateCurrentOrPending(ConnectionState::Connected) || IsLegacyConnection())
 	{
-		UE_LOG(LogRemoteSession, Log, TEXT("Received Hello to established legacy connection. Switching to new protocol"));
+		UE_LOGF(LogRemoteSession, Log, "Received Hello to established legacy connection. Switching to new protocol");
 		RemoteVersion = TEXT("");
 		FBackChannelOSCMessage::SetLegacyMode(false);
 	}
@@ -456,13 +531,22 @@ void FRemoteSessionRole::OnReceiveHello(IBackChannelPacket& Message)
 
 	if (VersionErrorMessage.Len() > 0)
 	{
-		UE_LOG(LogRemoteSession, Error, TEXT("%s"), *VersionErrorMessage);
-		UE_LOG(LogRemoteSession, Log, TEXT("FRemoteSessionRole: Closing connection due to version mismatch"));
+		UE_LOGF(LogRemoteSession, Error, "%ls", *VersionErrorMessage);
+		UE_LOGF(LogRemoteSession, Log, "FRemoteSessionRole: Closing connection due to version mismatch");
 		CloseWithError(VersionErrorMessage);
 	}
 	else
 	{
 		SetPendingState(ConnectionState::Connected);
+	}
+}
+
+void FRemoteSessionRole::OnReceiveHelloV2(IBackChannelPacket& Message)
+{
+	const TMap<FString, FString> Pairs = ReadNamedPairs(Message);
+	if (const FString* BuildInfo = Pairs.Find(TEXT("BuildInfo")))
+	{
+		RemoteBuildInfo = *BuildInfo;
 	}
 }
 
@@ -483,7 +567,7 @@ void FRemoteSessionRole::OnReceiveGoodbye(IBackChannelPacket& Message)
 	FString Reason;
 	Message.Read(TEXT("Reason"), Reason);
 
-	UE_LOG(LogRemoteSession, Display, TEXT("FRemoteSessionRole: Closing due to goodbye from peer. '%s'"), *Reason);
+	UE_LOGF(LogRemoteSession, Display, "FRemoteSessionRole: Closing due to goodbye from peer. '%ls'", *Reason);
 	CancelCloseToken = MakeShared<FRemoteSessionRoleCancellationToken>();
 	TWeakPtr<FRemoteSessionRoleCancellationToken> WeakCloseToken = CancelCloseToken;
 
@@ -508,7 +592,7 @@ void FRemoteSessionRole::SendPing()
 {
 	if (OSCConnection.IsValid())
 	{
-		UE_LOG(LogRemoteSession, Verbose, TEXT("Sending ping to %s to check connection"), *Connection->GetDescription());
+		UE_LOGF(LogRemoteSession, Verbose, "Sending ping to %ls to check connection", *Connection->GetDescription());
 		FBackChannelOSCMessage Msg(kPingEndPoint);
 		OSCConnection->SendPacket(Msg);
 		LastPingTime = FPlatformTime::Seconds();
@@ -520,7 +604,7 @@ void FRemoteSessionRole::OnReceivePing(IBackChannelPacket& InMessage)
 	// send pong
 	if (OSCConnection.IsValid())
 	{
-		UE_LOG(LogRemoteSession, Verbose, TEXT("Received Ping, Sending Pong"));
+		UE_LOGF(LogRemoteSession, Verbose, "Received Ping, Sending Pong");
 		FBackChannelOSCMessage OutMessage(kPongEndPoint);
 		OSCConnection->SendPacket(OutMessage);
 	}
@@ -529,7 +613,7 @@ void FRemoteSessionRole::OnReceivePing(IBackChannelPacket& InMessage)
 void FRemoteSessionRole::OnReceivePong(IBackChannelPacket& Message)
 {
 	SecondsForPeerResponse = FPlatformTime::Seconds() - LastPingTime;
-	UE_LOG(LogRemoteSession, Verbose, TEXT("Peer latency is currently %.02f seconds"), SecondsForPeerResponse);
+	UE_LOGF(LogRemoteSession, Verbose, "Peer latency is currently %.02f seconds", SecondsForPeerResponse);
 }
 
 void FRemoteSessionRole::OnReceiveChannelChanged(IBackChannelPacket& Message)
@@ -541,7 +625,7 @@ void FRemoteSessionRole::OnReceiveChannelChanged(IBackChannelPacket& Message)
 	Message.Read(TEXT("Mode"), ChannelMode);
 
 	AsyncTask(ENamedThreads::GameThread, [this, ChannelName, ChannelMode] {
-		UE_LOG(LogRemoteSession, Log, TEXT("Peer created Channel %s with mode %s"), *ChannelName, *ChannelMode);
+		UE_LOGF(LogRemoteSession, Log, "Peer created Channel %ls with mode %ls", *ChannelName, *ChannelMode);
 
 		TSharedPtr<IRemoteSessionChannel> NewChannel = GetChannel(*ChannelName);
 		ChannelChangeDelegate.Broadcast(this, NewChannel, ERemoteSessionChannelChange::Created);
@@ -592,7 +676,7 @@ bool FRemoteSessionRole::OpenChannel(const FRemoteSessionChannelInfo& Info)
 
 	if (ChannelExists)
 	{
-		UE_LOG(LogRemoteSession, Warning, TEXT("OpenChannel: OpenChannel called for %s that already exists"), *Info.Type);
+		UE_LOGF(LogRemoteSession, Warning, "OpenChannel: OpenChannel called for %ls that already exists", *Info.Type);
 		return false;
 	}
 
@@ -602,7 +686,7 @@ bool FRemoteSessionRole::OpenChannel(const FRemoteSessionChannelInfo& Info)
 
 	if (!IsSupported)
 	{
-		UE_LOG(LogRemoteSession, Display, TEXT("OpenChannel: OpenChannel called for %s is not supported"), *Info.Type);
+		UE_LOGF(LogRemoteSession, Display, "OpenChannel: OpenChannel called for %ls is not supported", *Info.Type);
 		return false;
 	}
 		
@@ -617,7 +701,7 @@ bool FRemoteSessionRole::OpenChannel(const FRemoteSessionChannelInfo& Info)
 	{
 		FString ModeString = ::LexToString(Info.Mode);
 
-		UE_LOG(LogRemoteSession, Log, TEXT("OpenChannel: Created Channel %s with mode %s"), *Info.Type, *ModeString);
+		UE_LOGF(LogRemoteSession, Log, "OpenChannel: Created Channel %ls with mode %ls", *Info.Type, *ModeString);
 		Channels.Add(NewChannel);
 
 		TBackChannelSharedPtr<IBackChannelPacket> Packet = OSCConnection->CreatePacket();
@@ -632,13 +716,13 @@ bool FRemoteSessionRole::OpenChannel(const FRemoteSessionChannelInfo& Info)
 		Packet->Write(TEXT("ChannelMode"), RequiredModeString);
 		Packet->Write(TEXT("Enabled"), 1);
 
-		UE_LOG(LogRemoteSession, Log, TEXT("OpenChannel: Requesting channel %s with mode %s from peer"), *Info.Type, *RequiredModeString);
+		UE_LOGF(LogRemoteSession, Log, "OpenChannel: Requesting channel %ls with mode %ls from peer", *Info.Type, *RequiredModeString);
 
 		OSCConnection->SendPacket(Packet);
 	}
 	else
 	{
-		UE_LOG(LogRemoteSession, Error, TEXT("OpenChannel: Requested Channel %s was not recognized"), *Info.Type);
+		UE_LOGF(LogRemoteSession, Error, "OpenChannel: Requested Channel %ls was not recognized", *Info.Type);
 	}		
 
 	return true;
@@ -659,7 +743,7 @@ void FRemoteSessionRole::OnReceiveChangeChannel(IBackChannelPacket& Message)
 
 	if (ChannelName.Len() == 0 || Mode == ERemoteSessionChannelMode::Unknown)
 	{
-		UE_LOG(LogRemoteSession, Error, TEXT("OnReceiveChangeChannel: Invalid channel details. Name=%s, Mode=%s"), *ChannelName, *ChannelMode);
+		UE_LOGF(LogRemoteSession, Error, "OnReceiveChangeChannel: Invalid channel details. Name=%ls, Mode=%ls", *ChannelName, *ChannelMode);
 	}
 	else
 	{
@@ -670,7 +754,7 @@ void FRemoteSessionRole::OnReceiveChangeChannel(IBackChannelPacket& Message)
 		if (ExistingChannel != nullptr && ExistingChannel->IsValid())
 		{
 			// this is a response to us creating a channe; so broadcast the delegate now it exists at both ends
-			UE_LOG(LogRemoteSession, Log, TEXT("OnReceiveChangeChannel: Channel %s exists. Assuming peer response and broadcasting channel creation with mode %s"), *ChannelName, *ChannelMode);
+			UE_LOGF(LogRemoteSession, Log, "OnReceiveChangeChannel: Channel %ls exists. Assuming peer response and broadcasting channel creation with mode %ls", *ChannelName, *ChannelMode);
 			ChannelChangeDelegate.Broadcast(this, *ExistingChannel, ERemoteSessionChannelChange::Created);
 		}
 		else
@@ -678,7 +762,7 @@ void FRemoteSessionRole::OnReceiveChangeChannel(IBackChannelPacket& Message)
 			// Need to create channels on the main thread
 			AsyncTask(ENamedThreads::GameThread, [this, ChannelName, ChannelMode, Mode] {
 
-				UE_LOG(LogRemoteSession, Log, TEXT("OnReceiveChangeChannel: Received request for %s with mode=%s"), *ChannelName, *ChannelMode);
+				UE_LOGF(LogRemoteSession, Log, "OnReceiveChangeChannel: Received request for %ls with mode=%ls", *ChannelName, *ChannelMode);
 				FRemoteSessionChannelInfo Info(ChannelName, Mode);
 				
 				if (OpenChannel(Info))
@@ -686,7 +770,7 @@ void FRemoteSessionRole::OnReceiveChangeChannel(IBackChannelPacket& Message)
 					TSharedPtr<IRemoteSessionChannel> Channel = GetChannel(*ChannelName);
 					check(Channel.IsValid());
 					// Since we received a request the channel should exist on the other end and we can send to it now.
-					UE_LOG(LogRemoteSession, Log, TEXT("OnReceiveChangeChannel: Broadcasting channel %s creation with mode %s"), *ChannelName, *ChannelMode);
+					UE_LOGF(LogRemoteSession, Log, "OnReceiveChangeChannel: Broadcasting channel %ls creation with mode %ls", *ChannelName, *ChannelMode);
 					ChannelChangeDelegate.Broadcast(this, Channel, ERemoteSessionChannelChange::Created);
 				}
 			});	

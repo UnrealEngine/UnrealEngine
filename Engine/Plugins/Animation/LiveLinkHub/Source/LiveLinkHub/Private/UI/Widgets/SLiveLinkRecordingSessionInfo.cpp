@@ -2,7 +2,7 @@
 
 #include "SLiveLinkRecordingSessionInfo.h"
 
-#include "ILiveLinkRecordingSessionInfo.h"
+#include "LiveLinkHub/ILiveLinkRecordingSession.h"
 #include "SPositiveActionButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Text/STextBlock.h"
@@ -16,7 +16,7 @@ void SLiveLinkRecordingSessionInfo::Construct(const FArguments& InArgs)
 {
 	const FMargin IntraElementPadding = FMargin(6.0, 4.0);
 
-	ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
+	ILiveLinkRecordingSession& SessionInfo = ILiveLinkRecordingSession::Get();
 
 	ChildSlot
 	[

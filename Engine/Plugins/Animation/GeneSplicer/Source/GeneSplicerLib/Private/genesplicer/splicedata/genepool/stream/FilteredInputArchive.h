@@ -18,35 +18,35 @@ class FilteredInputArchive final : public terse::ExtendableBinaryInputArchive<Fi
                                                                               std::uint64_t,
                                                                               std::uint64_t,
                                                                               terse::Endianness::Network> {
-    private:
-        using BaseArchive = terse::ExtendableBinaryInputArchive<FilteredInputArchive,
-                                                                BoundedIOStream,
-                                                                std::uint64_t,
-                                                                std::uint64_t,
-                                                                terse::Endianness::Network>;
-        friend Archive<FilteredInputArchive>;
+private:
+    using BaseArchive = terse::ExtendableBinaryInputArchive<FilteredInputArchive,
+                                                            BoundedIOStream,
+                                                            std::uint64_t,
+                                                            std::uint64_t,
+                                                            terse::Endianness::Network>;
+    friend Archive<FilteredInputArchive>;
 
-    public:
-        FilteredInputArchive(BoundedIOStream* stream_, GenePoolMask mask_, MemoryResource* memRes_);
+public:
+    FilteredInputArchive(BoundedIOStream* stream_, GenePoolMask mask_, MemoryResource* memRes_);
 
-    private:
-        bool isMasked(GenePoolMask poolType);
-        void process(GenePoolImpl::MetaData& dest);
-        void process(NeutralMeshPool& dest);
-        void process(BlendShapePool& dest);
-        void process(NeutralJointPool& dest);
-        void process(SkinWeightPool& dest);
-        void process(JointBehaviorPool& dest);
+private:
+    bool isMasked(GenePoolMask poolType);
+    void process(GenePoolImpl::MetaData& dest);
+    void process(NeutralMeshPool& dest);
+    void process(BlendShapePool& dest);
+    void process(NeutralJointPool& dest);
+    void process(SkinWeightPool& dest);
+    void process(JointBehaviorPool& dest);
 
-        template<typename ... Args>
-        void process(Args&& ... args) {
-            BaseArchive::process(std::forward<Args>(args)...);
-        }
+    template<typename... Args>
+    void process(Args&&... args) {
+        BaseArchive::process(std::forward<Args>(args)...);
+    }
 
-    private:
-        BoundedIOStream* stream;
-        MemoryResource* memRes;
-        GenePoolMask mask;
+private:
+    BoundedIOStream* stream;
+    MemoryResource* memRes;
+    GenePoolMask mask;
 };
 
-}  // namespace dna
+}  // namespace gs4

@@ -19,7 +19,7 @@
 #include "RemoteControlEntity.h"
 #include "RemoteControlPreset.h"
 #include "RemoteControlSettings.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
 #include "UObject/TextProperty.h"

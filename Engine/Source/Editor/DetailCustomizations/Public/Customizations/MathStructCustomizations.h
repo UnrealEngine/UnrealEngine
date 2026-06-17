@@ -41,7 +41,7 @@ public:
 		, bPreserveScaleRatio(false)
 	{ }
 
-	virtual ~FMathStructCustomization() {}
+	virtual ~FMathStructCustomization() = default;
 
 	/** IPropertyTypeCustomization instance */
 	UE_API virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;

@@ -9,7 +9,9 @@
 #include "AudioGameplayVolumeMutator.h"
 #include "AudioDevice.h"
 #include "Engine/World.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/App.h"
+#include "Misc/ScopeLock.h"
 #include "Stats/Stats.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioGameplayVolumeSubsystem)
@@ -59,6 +61,14 @@ namespace AudioGameplayVolumeConsoleVariables
 		TEXT("When non-zero, will not add a Submix Sends if one already is there sending to the same Submix."),
 		ECVF_Default);
 
+#if !UE_BUILD_SHIPPING
+	float MicroSecsBeforeWarnContainsPositionTooLong = 40.;
+	FAutoConsoleVariableRef CVarMicroSecsBeforeWarnContainsPositionTooLong(
+		TEXT("au.AudioGameplayVolumes.MicroSecsBeforeWarnContainsPositionTooLong"),
+		MicroSecsBeforeWarnContainsPositionTooLong,
+		TEXT("Warns whenever a ContainsPosition test on an AGV would take more than this time, logging the name of the expensive volume."),
+		ECVF_Default);
+#endif
 } // namespace AudioGameplayVolumeConsoleVariables
 
 void FAudioGameplayActiveSoundInfo::Update(double ListenerInteriorStartTime)
@@ -87,9 +97,6 @@ void FAudioProxyMutatorSearchObject::SearchVolumes(const TArray<UAudioGameplayVo
 	SCOPED_NAMED_EVENT(FAudioProxyMutatorSearchObject_SearchVolumes, FColor::Blue);
 
 	OutResult.Reset();
-	FAudioProxyMutatorPriorities MutatorPriorities;
-	MutatorPriorities.PayloadType = PayloadType;
-	MutatorPriorities.bFilterPayload = bFilterPayload;
 
 	for (const UAudioGameplayVolumeProxy* ProxyVolume : ProxyVolumes)
 	{
@@ -102,16 +109,32 @@ void FAudioProxyMutatorSearchObject::SearchVolumes(const TArray<UAudioGameplayVo
 		{
 			continue;
 		}
-
-		if (!ProxyVolume->ContainsPosition(Location))
+		
 		{
-			continue;
+#if !UE_BUILD_SHIPPING
+			const uint64 StartTime = FPlatformTime::Cycles64();
+			ON_SCOPE_EXIT{
+				const double DurationMicroSecs = FTimespan(FPlatformTime::Cycles64() - StartTime).GetTotalMicroseconds();
+				if (DurationMicroSecs >= AudioGameplayVolumeConsoleVariables::MicroSecsBeforeWarnContainsPositionTooLong)
+				{
+					// Some AGV proxies might just have costly ContainsPosition() checks, or Brush-based volumes might just have a shape that's too 
+					// complex. This allows to find outliers.
+					// Note: With WorldPartition enabled and its UAID_ actor names, you can still search your level in the Editor
+					//       Outliner for that string and the volume actor will show up.
+					UE_LOGFMT(AudioGameplayVolumeLog, Verbose, "{AGV} ContainsPosition() took {Duration} µs", ProxyVolume->GetOwnerName(), DurationMicroSecs);
+				}
+			};
+#endif
+
+			if (!ProxyVolume->ContainsPosition(Location))
+			{
+				continue;
+			}
 		}
 
 		if (bCollectMutators)
 		{
-			// We only need to calculate priorities for mutators if we're collecting them.
-			ProxyVolume->FindMutatorPriority(MutatorPriorities);
+			ProxyVolume->CollectMutators(OutResult.MatchingMutators);
 		}
 		OutResult.VolumeSet.Add(ProxyVolume->GetVolumeID());
 	}
@@ -122,19 +145,46 @@ void FAudioProxyMutatorSearchObject::SearchVolumes(const TArray<UAudioGameplayVo
 		AudioDeviceHandle->GetDefaultAudioSettings(WorldID, OutResult.ReverbSettings, OutResult.InteriorSettings);
 	}
 
+	// Sort our mutators and apply interior settings
 	if (bCollectMutators)
 	{
-		for (const UAudioGameplayVolumeProxy* ProxyVolume : ProxyVolumes)
+		auto SortPredicate = [](TSharedPtr<FProxyVolumeMutator>& A, TSharedPtr<FProxyVolumeMutator>& B)
 		{
-			if (!ProxyVolume)
+			check(A.IsValid() && B.IsValid());
+
+			if (A->MutatorName.IsEqual(B->MutatorName))
+			{
+				return A->Priority > B->Priority;
+			}
+
+			return A->MutatorName.FastLess(B->MutatorName);
+		};
+
+		// Remove invalid mutators and sort
+		OutResult.MatchingMutators.RemoveAllSwap([](TSharedPtr<FProxyVolumeMutator>& ProxyMutator) { return !ProxyMutator.IsValid(); });
+		Algo::Sort(OutResult.MatchingMutators, SortPredicate);
+
+		FName MutatorGroup;
+		int32 CurrentPriority = INDEX_NONE;
+
+		// Apply mutators to our interior settings.
+		// Mutators are sorted by type (name) and descending priority, so we can quickly apply the highest priority mutators.
+		for (TSharedPtr<FProxyVolumeMutator>& Mutator : OutResult.MatchingMutators)
+		{
+			// If we encounter a new name, it's a new type - with the highest priority for that group
+			if (!Mutator->MutatorName.IsEqual(MutatorGroup))
+			{
+				MutatorGroup = Mutator->MutatorName;
+				CurrentPriority = Mutator->Priority;
+			}
+
+			// Lower priority mutators are ignored, we need to advance to the next named group
+			if (Mutator->Priority < CurrentPriority)
 			{
 				continue;
 			}
 
-			if (OutResult.VolumeSet.Contains(ProxyVolume->GetVolumeID()))
-			{
-				ProxyVolume->GatherMutators(MutatorPriorities, OutResult);
-			}
+			Mutator->Apply(OutResult.InteriorSettings);
 		}
 	}
 }
@@ -178,6 +228,7 @@ bool UAudioGameplayVolumeSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 
 void UAudioGameplayVolumeSubsystem::Deinitialize()
 {
+	FScopeLock Lock(&AGVComponentsCriticalSection);
 	AGVComponents.Reset();
 }
 
@@ -284,13 +335,32 @@ void UAudioGameplayVolumeSubsystem::ApplyInteriorSettings(const FActiveSound& Ac
 	FAudioProxyActiveSoundParams Params(*ActiveSoundInfo, Listener);
 	Params.bAllowSpatialization = ActiveSound.bAllowSpatialization;
 
-	for (const TSharedPtr<FProxyVolumeMutator>& SoundMutator : ActiveSoundInfo->CurrentMutators)
+	// Apply mutators to our active sound params
+	// Mutators are sorted by type (name) and descending priority, so we can quickly apply the highest priority mutators.
+	FName MutatorGroup;
+	int32 CurrentPriority = INDEX_NONE;
+	for (const TSharedPtr<FProxyVolumeMutator>& Mutator : ActiveSoundInfo->CurrentMutators)
 	{
-		if (SoundMutator.IsValid())
+		if (!Mutator.IsValid())
 		{
-			Params.bListenerInVolume = IsAnyListenerInVolume(WorldID, SoundMutator->VolumeID);
-			SoundMutator->Apply(Params);
+			continue;
 		}
+
+		// If we encounter a new name, it's a new type - with the highest priority for that group
+		if (!Mutator->MutatorName.IsEqual(MutatorGroup))
+		{
+			MutatorGroup = Mutator->MutatorName;
+			CurrentPriority = Mutator->Priority;
+		}
+
+		// Lower priority mutators are ignored, we need to advance to the next named group
+		if (Mutator->Priority < CurrentPriority)
+		{
+			continue;
+		}
+
+		Params.bListenerInVolume = IsAnyListenerInVolume(WorldID, Mutator->VolumeID);
+		Mutator->Apply(Params);
 	}
 
 	// Update interior values
@@ -348,7 +418,7 @@ void UAudioGameplayVolumeSubsystem::AddVolumeComponent(const UAudioGameplayVolum
 {
 	if (!VolumeComponent)
 	{
-		UE_LOG(AudioGameplayVolumeLog, Verbose, TEXT("AudioGameplayVolumeSubsystem - Attempting to add invalid volume component!"));
+		UE_LOGF(AudioGameplayVolumeLog, Verbose, "AudioGameplayVolumeSubsystem - Attempting to add invalid volume component!");
 		return;
 	}
 	
@@ -362,10 +432,13 @@ void UAudioGameplayVolumeSubsystem::AddVolumeComponent(const UAudioGameplayVolum
 	if (VolumeProxy && !AGVComponents.Contains(ComponentID))
 	{
 		VolumeProxy->InitFromComponent(VolumeComponent);
-		AGVComponents.Emplace(ComponentID, VolumeComponent);
+		{
+			FScopeLock Lock(&AGVComponentsCriticalSection);
+			AGVComponents.Emplace(ComponentID, VolumeComponent);
+		}
 		const uint32 WorldID = VolumeProxy->GetWorldID();
 
-		UE_LOG(AudioGameplayVolumeLog, VeryVerbose, TEXT("AudioGameplayVolumeComponent %s [%08x] added"), *VolumeComponent->GetFName().ToString(), ComponentID);
+		UE_LOGF(AudioGameplayVolumeLog, VeryVerbose, "AudioGameplayVolumeComponent %ls [%08x] added", *VolumeComponent->GetFName().ToString(), ComponentID);
 
 		// Copy representation of volume to audio thread
 		Audio::FDeviceId CurrentDeviceId = GetAudioDeviceId();
@@ -390,7 +463,7 @@ void UAudioGameplayVolumeSubsystem::UpdateVolumeComponent(const UAudioGameplayVo
 {
 	if (!VolumeComponent || !VolumeComponent->GetWorld())
 	{
-		UE_LOG(AudioGameplayVolumeLog, Verbose, TEXT("AudioGameplayVolumeSubsystem - Attempting to update invalid volume component!"));
+		UE_LOGF(AudioGameplayVolumeLog, Verbose, "AudioGameplayVolumeSubsystem - Attempting to update invalid volume component!");
 		return;
 	}
 
@@ -400,7 +473,7 @@ void UAudioGameplayVolumeSubsystem::UpdateVolumeComponent(const UAudioGameplayVo
 	{
 		VolumeProxy->InitFromComponent(VolumeComponent);
 
-		UE_LOG(AudioGameplayVolumeLog, VeryVerbose, TEXT("AudioGameplayVolumeComponent %s [%08x] updated"), *VolumeComponent->GetFName().ToString(), ComponentID);
+		UE_LOGF(AudioGameplayVolumeLog, VeryVerbose, "AudioGameplayVolumeComponent %ls [%08x] updated", *VolumeComponent->GetFName().ToString(), ComponentID);
 
 		// Update representation of volume on audio thread
 		Audio::FDeviceId CurrentDeviceId = GetAudioDeviceId();
@@ -425,15 +498,16 @@ void UAudioGameplayVolumeSubsystem::RemoveVolumeComponent(const UAudioGameplayVo
 {
 	if (!VolumeComponent || !VolumeComponent->GetWorld())
 	{
-		UE_LOG(AudioGameplayVolumeLog, Verbose, TEXT("AudioGameplayVolumeSubsystem - Attempting to remove invalid volume component!"));
+		UE_LOGF(AudioGameplayVolumeLog, Verbose, "AudioGameplayVolumeSubsystem - Attempting to remove invalid volume component!");
 		return;
 	}
 
 	const uint32 ComponentID = VolumeComponent->GetUniqueID();
 	if (AGVComponents.Contains(ComponentID))
 	{
+		FScopeLock Lock(&AGVComponentsCriticalSection);
 		AGVComponents.Remove(ComponentID);
-		UE_LOG(AudioGameplayVolumeLog, VeryVerbose, TEXT("AudioGameplayVolumeComponent %s [%08x] removed"), *VolumeComponent->GetFName().ToString(), ComponentID);
+		UE_LOGF(AudioGameplayVolumeLog, VeryVerbose, "AudioGameplayVolumeComponent %ls [%08x] removed", *VolumeComponent->GetFName().ToString(), ComponentID);
 	}
 
 	// Remove representation of volume from audio thread
@@ -481,21 +555,27 @@ bool UAudioGameplayVolumeSubsystem::AddProxy(uint32 AudioGameplayVolumeID, uint3
 {
 	check(IsInAudioThread());
 
+	const UAudioGameplayVolumeComponent* AGVComponent;
+	{
+		FScopeLock Lock(&AGVComponentsCriticalSection);
+		AGVComponent = AGVComponents.FindRef(AudioGameplayVolumeID);
+	}
+
 	// Make sure the component is in the map and non-null
-	if (!AGVComponents.Contains(AudioGameplayVolumeID) || AGVComponents[AudioGameplayVolumeID] == nullptr)
+	if (AGVComponent == nullptr)
 	{
 		return false;
 	}
 
 	// Make sure our proxy is valid
-	if (AGVComponents[AudioGameplayVolumeID]->GetProxy() == nullptr)
+	if (AGVComponent->GetProxy() == nullptr)
 	{
 		return false;
 	}
 
 	if (KnownProxyIDs.Contains(AudioGameplayVolumeID))
 	{
-		UE_LOG(AudioGameplayVolumeLog, VeryVerbose, TEXT("Attempting to add Proxy [%08x] multiple times"), AudioGameplayVolumeID);
+		UE_LOGF(AudioGameplayVolumeLog, VeryVerbose, "Attempting to add Proxy [%08x] multiple times", AudioGameplayVolumeID);
 		return false;
 	}
 
@@ -503,7 +583,7 @@ bool UAudioGameplayVolumeSubsystem::AddProxy(uint32 AudioGameplayVolumeID, uint3
 	WorldProxyLists.FindOrAdd(WorldID);
 	bHasStaleProxy = true;
 
-	UE_LOG(AudioGameplayVolumeLog, VeryVerbose, TEXT("Proxy [%08x] added"), AudioGameplayVolumeID);
+	UE_LOGF(AudioGameplayVolumeLog, VeryVerbose, "Proxy [%08x] added", AudioGameplayVolumeID);
 	return true;
 }
 
@@ -528,7 +608,7 @@ bool UAudioGameplayVolumeSubsystem::RemoveProxy(uint32 AudioGameplayVolumeID)
 	if (NumRemoved > 0)
 	{
 		bHasStaleProxy = true;
-		UE_LOG(AudioGameplayVolumeLog, VeryVerbose, TEXT("Removed %d Proxies with Id [%08x]"), NumRemoved, AudioGameplayVolumeID);
+		UE_LOGF(AudioGameplayVolumeLog, VeryVerbose, "Removed %d Proxies with Id [%08x]", NumRemoved, AudioGameplayVolumeID);
 		return true;
 	}
 
@@ -538,6 +618,8 @@ bool UAudioGameplayVolumeSubsystem::RemoveProxy(uint32 AudioGameplayVolumeID)
 void UAudioGameplayVolumeSubsystem::GenerateVolumeProxyList()
 {
 	TransientProxyList.Reset(256);
+	
+	FScopeLock Lock(&AGVComponentsCriticalSection);
 	Algo::Transform(AGVComponents, TransientProxyList, [](const TPair<uint32, TObjectPtr<const UAudioGameplayVolumeComponent>>& Pair)
 	{
 		return Pair.Value ? Pair.Value->GetProxy() : nullptr;

@@ -82,12 +82,12 @@ public:
 					}
 					else
 					{
-						UE_LOG(LogVTDiskCache, Log, TEXT("Found invalid existing VT DDC cache %s, mismatched hash, deleting"), *FinalFilename);
+						UE_LOGF(LogVTDiskCache, Log, "Found invalid existing VT DDC cache %ls, mismatched hash, deleting", *FinalFilename);
 					}
 				}
 				else
 				{
-					UE_LOG(LogVTDiskCache, Log, TEXT("Found invalid existing VT DDC cache %s, Magic: %d Version: %d HashSize: %d, deleting"), *FinalFilename, Header.Magic, Header.Version, Header.HashSize);
+					UE_LOGF(LogVTDiskCache, Log, "Found invalid existing VT DDC cache %ls, Magic: %d Version: %d HashSize: %d, deleting", *FinalFilename, Header.Magic, Header.Version, Header.HashSize);
 				}
 
 				Ar.Reset();
@@ -108,7 +108,7 @@ public:
 
 		if (Results.IsNull())
 		{
-			UE_LOG(LogVTDiskCache, Log, TEXT("Failed to fetch data from DDC (key: %s)"), *Chunk->DerivedDataKey);
+			UE_LOGF(LogVTDiskCache, Log, "Failed to fetch data from DDC (key: %ls)", *Chunk->DerivedDataKey);
 			return;
 		}
 
@@ -125,7 +125,7 @@ public:
 		FSHA1::HashBuffer(ChunkData, ChunkDataSize, Hash.Hash);
 		if (Hash != Chunk->BulkDataHash)
 		{
-			UE_LOG(LogVTDiskCache, Error, TEXT("VT DDC data is corrupt (key: %s)"), *Chunk->DerivedDataKey);
+			UE_LOGF(LogVTDiskCache, Error, "VT DDC data is corrupt (key: %ls)", *Chunk->DerivedDataKey);
 			return;
 		}
 
@@ -134,7 +134,7 @@ public:
 			TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*TempFilename, 0));
 			if (!Ar)
 			{
-				UE_LOG(LogVTDiskCache, Error, TEXT("Failed to write to %s"), *TempFilename);
+				UE_LOGF(LogVTDiskCache, Error, "Failed to write to %ls", *TempFilename);
 				return;
 			}
 
@@ -196,7 +196,7 @@ void FVirtualTextureChunkDDCCache::Initialize()
 	int32 TestFileSize = IFileManager::Get().FileSize(*TempFilename);
 	if (TestFileSize < 4)
 	{
-		UE_LOG(LogVTDiskCache, Warning, TEXT("Fail to write to %s, derived data cache to this directory will be read only."), *AbsoluteCachePath);
+		UE_LOGF(LogVTDiskCache, Warning, "Fail to write to %ls, derived data cache to this directory will be read only.", *AbsoluteCachePath);
 	}
 	if (TestFileSize >= 0)
 	{
@@ -220,7 +220,7 @@ void FVirtualTextureChunkDDCCache::Initialize()
 			{
 				// Delete the file
 				const bool Result = IFileManager::Get().Delete(FileName, false, true, true);
-				UE_LOG(LogVTDiskCache, Log, TEXT("Deleted old VT cache file %s"), FileName);
+				UE_LOGF(LogVTDiskCache, Log, "Deleted old VT cache file %ls", FileName);
 			}
 		}
 

@@ -25,8 +25,8 @@ void UConsoleVariablesEditorFunctionLibrary::LoadPresetIntoConsoleVariablesEdito
 {
 	if (!InAsset)
 	{
-		UE_LOG(LogConsoleVariablesEditor, Error,
-			TEXT("%hs: InAsset was nullptr, please verify that InAsset is valid."),
+		UE_LOGF(LogConsoleVariablesEditor, Error,
+			"%s: InAsset was nullptr, please verify that InAsset is valid.",
 			__FUNCTION__);
 		return;
 	}
@@ -40,8 +40,8 @@ bool UConsoleVariablesEditorFunctionLibrary::CopyCurrentListToAsset(UConsoleVari
 {
 	if (!InAsset)
 	{
-		UE_LOG(LogConsoleVariablesEditor, Error,
-			TEXT("%hs: InAsset was nullptr, please verify that InAsset is valid."),
+		UE_LOGF(LogConsoleVariablesEditor, Error,
+			"%s: InAsset was nullptr, please verify that InAsset is valid.",
 			__FUNCTION__);
 		return false;
 	}
@@ -89,8 +89,8 @@ bool UConsoleVariablesEditorFunctionLibrary::GetListOfCommandsFromPreset(
 {
 	if (!InAsset)
 	{
-		UE_LOG(LogConsoleVariablesEditor, Error,
-			TEXT("%hs: InAsset was nullptr, please verify that InAsset is valid."),
+		UE_LOGF(LogConsoleVariablesEditor, Error,
+			"%s: InAsset was nullptr, please verify that InAsset is valid.",
 			__FUNCTION__);
 		return false;
 	}
@@ -103,8 +103,8 @@ bool UConsoleVariablesEditorFunctionLibrary::GetListOfCommandsFromPreset(
 
 	if (OutCommandList.Num() < 0)
 	{
-		UE_LOG(LogConsoleVariablesEditor, Error,
-			TEXT("%hs: InAsset has no saved commands. Please verify you're using the right asset."),
+		UE_LOGF(LogConsoleVariablesEditor, Error,
+			"%s: InAsset has no saved commands. Please verify you're using the right asset.",
 			__FUNCTION__);
 		return false;
 	}
@@ -144,14 +144,14 @@ bool UConsoleVariablesEditorFunctionLibrary::SetConsoleVariableByName_String(con
 			return true;
 		}
 		
-		UE_LOG(LogConsoleVariablesEditor, Error,
-			TEXT("%hs: Command %s is not a variable type. Please do not enter console commands, only console variables."),
+		UE_LOGF(LogConsoleVariablesEditor, Error,
+			"%s: Command %ls is not a variable type. Please do not enter console commands, only console variables.",
 			__FUNCTION__, *InCommandName);
 	}
 	else
 	{
-		UE_LOG(LogConsoleVariablesEditor, Error,
-			TEXT("%hs: FConsoleVariablesEditorCommandInfo was not foundwith given name: %s."),
+		UE_LOGF(LogConsoleVariablesEditor, Error,
+			"%s: FConsoleVariablesEditorCommandInfo was not foundwith given name: %ls.",
 			__FUNCTION__, *InCommandName);
 	}
 	return false;
@@ -172,8 +172,8 @@ bool UConsoleVariablesEditorFunctionLibrary::GetConsoleVariableStringValue(
 		}
 	}
 
-	UE_LOG(LogConsoleVariablesEditor, Error,
-		TEXT("%hs: FConsoleVariablesEditorCommandInfo was not foundwith given name: %s."),
+	UE_LOGF(LogConsoleVariablesEditor, Error,
+		"%s: FConsoleVariablesEditorCommandInfo was not foundwith given name: %ls.",
 		__FUNCTION__, *InCommandName);
 	return false;
 }
@@ -189,8 +189,8 @@ bool UConsoleVariablesEditorFunctionLibrary::GetConsoleVariableSourceByName(cons
 		return true;
 	}
 
-	UE_LOG(LogConsoleVariablesEditor, Error,
-		TEXT("%hs: FConsoleVariablesEditorCommandInfo was not found with given name: %s."),
+	UE_LOGF(LogConsoleVariablesEditor, Error,
+		"%s: FConsoleVariablesEditorCommandInfo was not found with given name: %ls.",
 		__FUNCTION__, *InCommandName);
 	return false;
 }
@@ -202,8 +202,8 @@ bool UConsoleVariablesEditorFunctionLibrary::GetEnableMultiUserCVarSync()
 		return CVarSync->bSyncCVarTransactions;
 	}
 
-	UE_LOG(LogConsoleVariablesEditor, Error,
-		TEXT("%hs: UConcertCVarSynchronization was not found, please verify the Multi-user plugin is enabled and this object class is compiled."),
+	UE_LOGF(LogConsoleVariablesEditor, Error,
+		"%s: UConcertCVarSynchronization was not found, please verify the Multi-user plugin is enabled and this object class is compiled.",
 		__FUNCTION__);
 	return false;
 }
@@ -216,7 +216,7 @@ void UConsoleVariablesEditorFunctionLibrary::SetEnableMultiUserCVarSync(bool bNe
 		return;
 	}
 
-	UE_LOG(LogConsoleVariablesEditor, Error,
-		TEXT("%hs: UConcertCVarSynchronization was not found, please verify the Multi-user plugin is enabled and this object class is compiled."),
+	UE_LOGF(LogConsoleVariablesEditor, Error,
+		"%s: UConcertCVarSynchronization was not found, please verify the Multi-user plugin is enabled and this object class is compiled.",
 		__FUNCTION__);
 }

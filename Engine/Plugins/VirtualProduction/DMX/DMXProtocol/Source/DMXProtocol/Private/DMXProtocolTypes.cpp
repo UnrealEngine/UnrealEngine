@@ -63,9 +63,9 @@ FName FDMXFixtureCategory::GetFirstValue()
 {
 	const TSet<FName>& FixtureCategories = GetDefault<UDMXProtocolSettings>()->FixtureCategories;
 
-	for (const auto& Itt : FixtureCategories)
+	if (const FName* FixtureCategory = FixtureCategories.FindArbitraryElement())
 	{
-		return Itt;
+		return *FixtureCategory;
 	}
 
 	return FName();

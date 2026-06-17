@@ -5,7 +5,9 @@
 
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
+#include "DNA.h"
 #include "DNAAsset.h"
+#include "DNAAssetUserData.h"
 #include "LODPose.h"
 #include "SharedRigRuntimeContext.h"
 
@@ -17,35 +19,43 @@ namespace UE::UAF
 
 		if (!ReferencePose)
 		{
-			UE_LOG(LogRigLogicUAF, Error, TEXT("Reference pose invalid."));
+			UE_LOGF(LogRigLogicUAF, Error, "Reference pose invalid.");
 			return;
 		}
 
 		USkeletalMesh* SkeletalMesh = const_cast<USkeletalMesh*>(ReferencePose->SkeletalMesh.Get());
 		if (!SkeletalMesh)
 		{
-			UE_LOG(LogRigLogicUAF, Error, TEXT("No skeletal mesh assigned to reference pose."));
+			UE_LOGF(LogRigLogicUAF, Error, "No skeletal mesh assigned to reference pose.");
 			return;
 		}
 
 		const USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
 		if (!Skeleton)
 		{
-			UE_LOG(LogRigLogicUAF, Error, TEXT("No skeleton assigned to the skeletal mesh."));
+			UE_LOGF(LogRigLogicUAF, Error, "No skeleton assigned to the skeletal mesh.");
 			return;
 		}
 
-		UDNAAsset* DNAAsset = Cast<UDNAAsset>(SkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass()));
-		if (!DNAAsset)
+		// Resolve DNA: try the new UDNAAssetUserData first, then fall back to the legacy UDNAAsset
+		TSharedPtr<FSharedRigRuntimeContext> SharedRigRuntimeContext;
+		if (UDNAAssetUserData* DNAUserData = Cast<UDNAAssetUserData>(SkeletalMesh->GetAssetUserDataOfClass(UDNAAssetUserData::StaticClass())))
 		{
-			UE_LOG(LogRigLogicUAF, Warning, TEXT("No DNA asset assigned to the skeletal mesh."));
-			return;
+			if (UDNA* DNA = DNAUserData->DNAAsset)
+			{
+				SharedRigRuntimeContext = DNA->GetRigRuntimeContext();
+				CachedDNAIndexMapping = DNA->GetDNAIndexMapping(Skeleton, SkeletalMesh);
+			}
+		}
+		else if (UDNAAsset* DNAAsset = Cast<UDNAAsset>(SkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass())))
+		{
+			SharedRigRuntimeContext = DNAAsset->GetRigRuntimeContext();
+			CachedDNAIndexMapping = DNAAsset->GetDNAIndexMapping(Skeleton, SkeletalMesh);
 		}
 
-		TSharedPtr<FSharedRigRuntimeContext> SharedRigRuntimeContext = DNAAsset->GetRigRuntimeContext();
 		if (!SharedRigRuntimeContext.IsValid())
 		{
-			UE_LOG(LogRigLogicUAF, Error, TEXT("Can't get the shared rig runtime context."));
+			UE_LOGF(LogRigLogicUAF, Warning, "No DNA asset assigned to the skeletal mesh.");
 			return;
 		}
 
@@ -53,8 +63,6 @@ namespace UE::UAF
 		{
 			CachedRigRuntimeContext = SharedRigRuntimeContext;
 		}
-
-		CachedDNAIndexMapping = DNAAsset->GetDNAIndexMapping(Skeleton, SkeletalMesh);
 
 		NumLODs = CachedRigRuntimeContext->VariableJointIndicesPerLOD.Num();
 
@@ -91,7 +99,7 @@ namespace UE::UAF
 				}
 				else
 				{
-					UE_LOG(LogTemp, Warning, TEXT("Could not find bone in skeleton for RigLogic joint with index %i."), RigLogicJointIndex);
+					UE_LOGF(LogTemp, Warning, "Could not find bone in skeleton for RigLogic joint with index %i.", RigLogicJointIndex);
 				}
 			}
 		}

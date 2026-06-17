@@ -270,7 +270,7 @@ namespace Chaos
 		{
 		}
 
-		void FPBDCollisionContainerSolverJacobi::Reset(const int32 MaxCollisions)
+		void FPBDCollisionContainerSolverJacobi::ResetImpl(const int32 MaxCollisions)
 		{
 			// A over-allocation policy to avoid reallocation every frame in the common case where a pile of objects is dropped
 			// and the number of contacts increases every tick.
@@ -306,11 +306,17 @@ namespace Chaos
 		{
 			for (Private::FPBDIslandConstraint* IslandConstraint : IslandConstraints)
 			{
-				FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
+				// Validate the constraint sleep state matches between the FPBDIslandConstraint and FConstraintHandle
+				ensureMsgf(IslandConstraint->IsSleeping() == IslandConstraint->GetConstraint()->IsSleeping(),
+					TEXT("Mismatch in constraint sleep state. Particle 0: %s, Particle 1: %s."), 
+					*(IslandConstraint->GetConstraint()->GetConstrainedParticles()[0]->GetDebugName()),
+					*(IslandConstraint->GetConstraint()->GetConstrainedParticles()[1]->GetDebugName()));
 
 				// Filter out sleeping constraints in any partially sleeping island
-				if (!Constraint->IsSleeping())
+				if (!IslandConstraint->IsSleeping())
 				{
+					FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
+
 					// We will only ever be given constraints from our container (asserts in non-shipping)
 					FPBDCollisionConstraint& CollisionConstraint = Constraint->AsUnsafe<FPBDCollisionConstraintHandle>()->GetContact();
 
@@ -327,6 +333,23 @@ namespace Chaos
 			CollisionSolvers[Index].Reset();
 		}
 
+		bool FPBDCollisionContainerSolverJacobi::SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum)
+		{
+			Private::SortArrayByPartitionIndex(CollisionConstraints, PartitionIndices, PrefixSum);
+			return true;
+		}
+
+		void FPBDCollisionContainerSolverJacobi::GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const
+		{
+			ParticleHandles.Reset();
+			ParticleHandles.Reserve(CollisionConstraints.Num() * 2);
+
+			for (const FPBDCollisionConstraint* Constraint : CollisionConstraints)
+			{
+				ParticleHandles.Add(Constraint->GetParticle0());
+				ParticleHandles.Add(Constraint->GetParticle1());
+			}
+		}
 
 		void FPBDCollisionContainerSolverJacobi::AddBodies(FSolverBodyContainer& SolverBodyContainer)
 		{
@@ -419,22 +442,41 @@ namespace Chaos
 				UpdateCollisionConstraintFromSolver(Constraint, CollisionSolver, Dt);
 
 				// Reset the collision solver here as the pointers will be invalid on the next tick
-				// @todo(chaos): Pointers are always reinitalized before use next tick so this isn't strictly necessary
+				// @todo(chaos): Pointers are always reinitialized before use next tick so this isn't strictly necessary
 				CollisionSolver.Reset();
 			}
 		}
 
 		void FPBDCollisionContainerSolverJacobi::ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
 		{
-			SolvePositionImpl(Dt, It, NumIts, 0, NumSolvers(), ConstraintContainer.GetSolverSettings());
+			check(NumSolvers() <= GetNumConstraints());
+			ApplyPositionConstraints(Dt, It, NumIts, 0, NumSolvers());
+		}
+
+		void FPBDCollisionContainerSolverJacobi::ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
+		{
+			check(NumSolvers() <= GetNumConstraints());
+			SolvePositionImpl(Dt, It, NumIts, BeginIndex, EndIndex, ConstraintContainer.GetSolverSettings());
 		}
 
 		void FPBDCollisionContainerSolverJacobi::ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts)
 		{
-			SolveVelocityImpl(Dt, It, NumIts, 0, NumSolvers(), ConstraintContainer.GetSolverSettings());
+			check(NumSolvers() <= GetNumConstraints());
+			ApplyVelocityConstraints(Dt, It, NumIts, 0, NumSolvers());
+		}
+
+		void FPBDCollisionContainerSolverJacobi::ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
+		{
+			check(NumSolvers() <= GetNumConstraints());
+			SolveVelocityImpl(Dt, It, NumIts, BeginIndex, EndIndex, ConstraintContainer.GetSolverSettings());
 		}
 
 		void FPBDCollisionContainerSolverJacobi::ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
+		{
+			ApplyProjectionConstraints(Dt, It, NumIts, 0, NumSolvers());
+		}
+
+		void FPBDCollisionContainerSolverJacobi::ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
 		{
 			// Not supported for collisions
 		}
@@ -486,6 +528,12 @@ namespace Chaos
 				return false;
 			}
 
+			check(NumSolvers() == GetNumConstraints());
+
+			// NOTE: may be called in parallel. Should not change the container or any elements outside of [BeginIndex, EndIndex)
+			check(BeginIndex >= 0);
+			check(EndIndex <= GetNumConstraints());
+
 			UpdatePositionShockPropagation(InDt, It, NumIts, BeginIndex, EndIndex, SolverSettings);
 
 			// We run collision detection here under two conditions (normally it is run after Integration and before the constraint solver phase):
@@ -516,7 +564,7 @@ namespace Chaos
 			return true;
 		}
 
-		bool FPBDCollisionContainerSolverJacobi::SolveVelocityImpl(const FReal InDt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings)
+		bool FPBDCollisionContainerSolverJacobi::SolveVelocityImpl(const FReal InDt, const int32 It, const int32 NumIts, const int32 ConstraintBeginIndex, const int32 ConstraintEndIndex, const FPBDCollisionSolverSettings& SolverSettings)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_Collisions_ApplyPushOut);
 			if (!CVars::bChaos_PBDCollisionSolver_Velocity_SolveEnabled)
@@ -524,10 +572,20 @@ namespace Chaos
 				return false;
 			}
 
-			if (EndIndex <= BeginIndex)
+			if (ConstraintEndIndex <= ConstraintBeginIndex)
 			{
 				return false;
 			}
+
+			check(NumSolvers() <= GetNumConstraints());
+
+			// NOTE: may be called in parallel. Should not change the container or any elements outside of [BeginIndex, EndIndex)
+			check(ConstraintBeginIndex >= 0);
+			check(ConstraintEndIndex <= GetNumConstraints());
+
+			// Handle the case where we dropped some constraints because there were too  many
+			const int32 BeginIndex = FMath::Min(ConstraintBeginIndex, NumSolvers());
+			const int32 EndIndex = FMath::Min(ConstraintEndIndex, NumSolvers());
 
 			UpdateVelocityShockPropagation(InDt, It, NumIts, BeginIndex, EndIndex, SolverSettings);
 

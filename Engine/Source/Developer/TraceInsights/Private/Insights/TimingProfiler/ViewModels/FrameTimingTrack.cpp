@@ -116,42 +116,40 @@ void FFrameSharedState::Tick(Timing::ITimingViewSession& InSession, const TraceS
 		return;
 	}
 
+	bool bTracksOrderChanged = false;
+	int32 Order = FTimingTrackOrder::First + 300;
+	constexpr int32 OrderIncrement = 10;
+	static_assert(FTimingTrackOrder::GroupRange > 100 + OrderIncrement * TraceFrameType_Count, "Order group range too small");
+
+	// Create a track for each available frame type.
+	for (uint32 FrameType = 0; FrameType < TraceFrameType_Count; ++FrameType)
 	{
-		bool bTracksOrderChanged = false;
-		int32 Order = FTimingTrackOrder::First + 300;
-		constexpr int32 OrderIncrement = 10;
-		static_assert(FTimingTrackOrder::GroupRange > 100 + OrderIncrement * TraceFrameType_Count, "Order group range too small");
-
-		// Create a track for each available frame type.
-		for (uint32 FrameType = 0; FrameType < TraceFrameType_Count; ++FrameType)
+		TSharedPtr<FFrameTimingTrack>* TrackPtrPtr = FrameTracks.Find(FrameType);
+		if (!TrackPtrPtr)
 		{
-			TSharedPtr<FFrameTimingTrack>* TrackPtrPtr = FrameTracks.Find(FrameType);
-			if (!TrackPtrPtr)
+			const FString TrackName = FFrameTimingTrack::GetFrameTrackName(FrameType);
+			TSharedPtr<FFrameTimingTrack> Track = MakeShared<FFrameTimingTrack>(*this, TrackName, FrameType);
+			Track->SetOrder(Order);
+			FrameTracks.Add(FrameType, Track);
+			Track->SetVisibilityFlag(bShowHideAllFrameTracks);
+			InSession.AddScrollableTrack(Track);
+		}
+		else
+		{
+			TSharedPtr<FFrameTimingTrack> Track = *TrackPtrPtr;
+			if (Track->GetOrder() != Order)
 			{
-				const FString TrackName = FString::Printf(TEXT("%s Frames"), FFrameTrackDrawHelper::FrameTypeToString(FrameType));
-				TSharedPtr<FFrameTimingTrack> Track = MakeShared<FFrameTimingTrack>(*this, TrackName, FrameType);
 				Track->SetOrder(Order);
-				FrameTracks.Add(FrameType, Track);
-				Track->SetVisibilityFlag(bShowHideAllFrameTracks);
-				InSession.AddScrollableTrack(Track);
+				bTracksOrderChanged = true;
 			}
-			else
-			{
-				TSharedPtr<FFrameTimingTrack> Track = *TrackPtrPtr;
-				if (Track->GetOrder() != Order)
-				{
-					Track->SetOrder(Order);
-					bTracksOrderChanged = true;
-				}
-			}
-
-			Order += OrderIncrement;
 		}
 
-		if (bTracksOrderChanged)
-		{
-			InSession.InvalidateScrollableTracksOrder();
-		}
+		Order += OrderIncrement;
+	}
+
+	if (bTracksOrderChanged)
+	{
+		InSession.InvalidateScrollableTracksOrder();
 	}
 }
 
@@ -232,6 +230,7 @@ void FFrameTimingTrack::BuildDrawState(ITimingEventsTrackDrawStateBuilder& Build
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 		const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*Session.Get());
+
 		const FTimingTrackViewport& Viewport = Context.GetViewport();
 
 		const TArray64<double>& FrameStartTimes = FramesProvider.GetFrameStartTimes(static_cast<ETraceFrameType>(FrameType));
@@ -244,13 +243,15 @@ void FFrameTimingTrack::BuildDrawState(ITimingEventsTrackDrawStateBuilder& Build
 
 		const uint32 Color = FFrameTrackDrawHelper::GetColor32ByFrameType(FrameType);
 
-		FramesProvider.EnumerateFrames(static_cast<ETraceFrameType>(FrameType), StartIndex, EndIndex, [this, Color, &Builder](const TraceServices::FFrame& Frame)
-		{
-			constexpr uint32 Depth = 0;
-			const FString FrameName = GetShortFrameName(Frame.Index);
-			const uint64 IndexAsFrameType = Frame.Index;
-			Builder.AddEvent(Frame.StartTime, Frame.EndTime, Depth, *FrameName, IndexAsFrameType, Color);
-		});
+		FramesProvider.EnumerateFrames(static_cast<ETraceFrameType>(FrameType), StartIndex, EndIndex,
+			[this, Color, &Builder]
+			(const TraceServices::FFrame& Frame)
+			{
+				constexpr uint32 Depth = 0;
+				const FString FrameName = GetShortFrameName(Frame.Index);
+				const uint64 IndexAsFrameType = Frame.Index;
+				Builder.AddEvent(Frame.StartTime, Frame.EndTime, Depth, *FrameName, IndexAsFrameType, Color);
+			});
 	}
 }
 
@@ -266,6 +267,7 @@ void FFrameTimingTrack::BuildFilteredDrawState(ITimingEventsTrackDrawStateBuilde
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 			const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*Session.Get());
+
 			const FTimingTrackViewport& Viewport = Context.GetViewport();
 
 			const TArray64<double>& FrameStartTimes = FramesProvider.GetFrameStartTimes(static_cast<ETraceFrameType>(FrameType));
@@ -278,19 +280,21 @@ void FFrameTimingTrack::BuildFilteredDrawState(ITimingEventsTrackDrawStateBuilde
 
 			const uint32 Color = FFrameTrackDrawHelper::GetColor32ByFrameType(FrameType);
 
-			FramesProvider.EnumerateFrames(static_cast<ETraceFrameType>(FrameType), StartIndex, EndIndex, [this, Color, &Builder, &EventFilterPtr](const TraceServices::FFrame& Frame)
-			{
-				constexpr uint32 Depth = 0;
-				const uint64 IndexAsEventType = Frame.Index;
-
-				FTimingEvent TimingEvent(SharedThis(this), Frame.StartTime, Frame.EndTime, Depth, IndexAsEventType);
-
-				if (EventFilterPtr->FilterEvent(TimingEvent))
+			FramesProvider.EnumerateFrames(static_cast<ETraceFrameType>(FrameType), StartIndex, EndIndex,
+				[this, Color, &Builder, &EventFilterPtr]
+				(const TraceServices::FFrame& Frame)
 				{
-					const FString FrameName = GetShortFrameName(Frame.Index);
-					Builder.AddEvent(Frame.StartTime, Frame.EndTime, Depth, *FrameName, IndexAsEventType, Color);
-				}
-			});
+					constexpr uint32 Depth = 0;
+					const uint64 IndexAsEventType = Frame.Index;
+
+					FTimingEvent TimingEvent(SharedThis(this), Frame.StartTime, Frame.EndTime, Depth, IndexAsEventType);
+
+					if (EventFilterPtr->FilterEvent(TimingEvent))
+					{
+						const FString FrameName = GetShortFrameName(Frame.Index);
+						Builder.AddEvent(Frame.StartTime, Frame.EndTime, Depth, *FrameName, IndexAsEventType, Color);
+					}
+				});
 		}
 	}
 }
@@ -319,8 +323,12 @@ void FFrameTimingTrack::PostUpdate(const ITimingTrackUpdateContext& Context)
 
 void FFrameTimingTrack::Draw(const ITimingTrackDrawContext& Context) const
 {
-	DrawEvents(Context, 1.0f);
-	Header.Draw(Context);
+	if (GetHeight() > 0)
+	{
+		DrawEvents(Context, 1.0f);
+
+		Header.Draw(Context);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -351,29 +359,31 @@ void FFrameTimingTrack::PostDraw(const ITimingTrackDrawContext& Context) const
 
 void FFrameTimingTrack::DrawSelectedEventInfo(const FTimingEvent& SelectedEvent, const FTimingTrackViewport& Viewport, const FDrawContext& DrawContext, const FSlateBrush* WhiteBrush, const FSlateFontInfo& Font) const
 {
-	FindFrame(SelectedEvent, [this, &SelectedEvent, &Font, &Viewport, &DrawContext, &WhiteBrush](double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const TraceServices::FFrame& InFoundFrame)
-	{
-		//const double Duration = SelectedEvent.GetDuration();
-		const double Duration = InFoundFrame.EndTime - InFoundFrame.StartTime;
-		const FString Str = GetCompleteFrameName(InFoundFrame.Index, Duration);
+	FindFrame(SelectedEvent,
+		[this, &SelectedEvent, &Font, &Viewport, &DrawContext, &WhiteBrush]
+		(double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const TraceServices::FFrame& InFoundFrame)
+		{
+			//const double Duration = SelectedEvent.GetDuration();
+			const double Duration = InFoundFrame.EndTime - InFoundFrame.StartTime;
+			const FString Str = GetCompleteFrameName(InFoundFrame.Index, Duration);
 
-		const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		const float FontScale = DrawContext.Geometry.Scale;
-		const FVector2D Size = FontMeasureService->Measure(Str, Font, FontScale) / FontScale;
-		const float W = static_cast<float>(Size.X);
-		const float H = static_cast<float>(Size.Y);
-		const float X = Viewport.GetWidth() - W - 23.0f;
-		const float Y = Viewport.GetPosY() + Viewport.GetHeight() - H - 18.0f;
+			const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+			const float FontScale = DrawContext.Geometry.Scale;
+			const FVector2D Size = FontMeasureService->Measure(Str, Font, FontScale) / FontScale;
+			const float W = static_cast<float>(Size.X);
+			const float H = static_cast<float>(Size.Y);
+			const float X = Viewport.GetWidth() - W - 23.0f;
+			const float Y = Viewport.GetPosY() + Viewport.GetHeight() - H - 18.0f;
 
-		const FLinearColor BackgroundColor(0.05f, 0.05f, 0.05f, 1.0f);
-		const FLinearColor TextColor(0.7f, 0.7f, 0.7f, 1.0f);
+			const FLinearColor BackgroundColor(0.05f, 0.05f, 0.05f, 1.0f);
+			const FLinearColor TextColor(0.7f, 0.7f, 0.7f, 1.0f);
 
-		DrawContext.DrawBox(X - 8.0f, Y - 2.0f, W + 16.0f, H + 4.0f, WhiteBrush, BackgroundColor);
-		DrawContext.LayerId++;
+			DrawContext.DrawBox(X - 8.0f, Y - 2.0f, W + 16.0f, H + 4.0f, WhiteBrush, BackgroundColor);
+			DrawContext.LayerId++;
 
-		DrawContext.DrawText(X, Y, Str, Font, TextColor);
-		DrawContext.LayerId++;
-	});
+			DrawContext.DrawText(X, Y, Str, Font, TextColor);
+			DrawContext.LayerId++;
+		});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -409,19 +419,21 @@ void FFrameTimingTrack::InitTooltip(FTooltipDrawState& InOutTooltip, const ITimi
 	{
 		const FTimingEvent& TooltipEvent = InTooltipEvent.As<FTimingEvent>();
 
-		FindFrame(TooltipEvent, [this, &InOutTooltip, &TooltipEvent](double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const TraceServices::FFrame& InFoundFrame)
-		{
-			InOutTooltip.ResetContent();
+		FindFrame(TooltipEvent,
+			[this, &InOutTooltip, &TooltipEvent]
+			(double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const TraceServices::FFrame& InFoundFrame)
+			{
+				InOutTooltip.ResetContent();
 
-			const FString FrameName = GetFrameName(InFoundFrame.Index);
-			InOutTooltip.AddTitle(FrameName);
+				const FString FrameName = GetFrameName(FrameType, InFoundFrame.Index);
+				InOutTooltip.AddTitle(FrameName);
 
-			//const double Duration = TooltipEvent.GetDuration();
-			const double Duration = InFoundFrame.EndTime - InFoundFrame.StartTime;
-			InOutTooltip.AddNameValueTextLine(TEXT("Duration:"), FormatTimeAuto(Duration));
+				//const double Duration = TooltipEvent.GetDuration();
+				const double Duration = InFoundFrame.EndTime - InFoundFrame.StartTime;
+				InOutTooltip.AddNameValueTextLine(TEXT("Duration:"), FormatTimeAuto(Duration));
 
-			InOutTooltip.UpdateLayout();
-		});
+				InOutTooltip.UpdateLayout();
+			});
 	}
 }
 
@@ -431,11 +443,13 @@ const TSharedPtr<const ITimingEvent> FFrameTimingTrack::SearchEvent(const FTimin
 {
 	TSharedPtr<const ITimingEvent> FoundEvent;
 
-	FindFrame(InSearchParameters, [this, &FoundEvent](double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const TraceServices::FFrame& InFoundFrame)
-	{
-		const uint64 IndexAsEventType = InFoundFrame.Index; // storing the frame index as event type
-		FoundEvent = MakeShared<FTimingEvent>(SharedThis(this), InFoundStartTime, InFoundEndTime, InFoundDepth, IndexAsEventType);
-	});
+	FindFrame(InSearchParameters,
+		[this, &FoundEvent]
+		(double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const TraceServices::FFrame& InFoundFrame)
+		{
+			const uint64 IndexAsEventType = InFoundFrame.Index; // storing the frame index as event type
+			FoundEvent = MakeShared<FTimingEvent>(SharedThis(this), InFoundStartTime, InFoundEndTime, InFoundDepth, IndexAsEventType);
+		});
 
 	return FoundEvent;
 }
@@ -460,7 +474,7 @@ void FFrameTimingTrack::OnClipboardCopyEvent(const ITimingEvent& InSelectedEvent
 		const FTimingEvent& TrackEvent = InSelectedEvent.As<FTimingEvent>();
 
 		const uint64 FrameIndex = TrackEvent.GetType(); // using event type as frame index
-		const FString FrameName = GetFrameName(FrameIndex);
+		const FString FrameName = GetFrameName(FrameType, FrameIndex);
 
 		// Copy name of selected frame to clipboard.
 		FPlatformApplicationMisc::ClipboardCopy(*FrameName);
@@ -529,15 +543,17 @@ bool FFrameTimingTrack::FindFrame(const FTimingEventSearchParameters& InParamete
 				const int64 EndLowerBound = Algo::LowerBound(FrameStartTimes, InContext.GetParameters().EndTime);
 				const uint64 EndIndex = EndLowerBound;
 
-				FramesProvider.EnumerateFrames(static_cast<ETraceFrameType>(FrameType), StartIndex, EndIndex, [&InContext](const TraceServices::FFrame& Frame)
-				{
-					if (Frame.StartTime < InContext.GetParameters().EndTime &&
-						Frame.EndTime > InContext.GetParameters().StartTime)
+				FramesProvider.EnumerateFrames(static_cast<ETraceFrameType>(FrameType), StartIndex, EndIndex,
+					[&InContext]
+					(const TraceServices::FFrame& Frame)
 					{
-						constexpr uint32 Depth = 0;
-						InContext.Check(Frame.StartTime, Frame.EndTime, Depth, Frame);
-					}
-				});
+						if (Frame.StartTime < InContext.GetParameters().EndTime &&
+							Frame.EndTime > InContext.GetParameters().StartTime)
+						{
+							constexpr uint32 Depth = 0;
+							InContext.Check(Frame.StartTime, Frame.EndTime, Depth, Frame);
+						}
+					});
 			}
 		},
 
@@ -563,7 +579,7 @@ const FString FFrameTimingTrack::GetShortFrameName(const uint64 InFrameIndex) co
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-const FString FFrameTimingTrack::GetFrameName(const uint64 InFrameIndex) const
+FString FFrameTimingTrack::GetFrameName(const uint32 FrameType, const uint64 InFrameIndex)
 {
 	return FString::Printf(TEXT("%s Frame %" UINT64_FMT), FFrameTrackDrawHelper::FrameTypeToString(FrameType), InFrameIndex);
 }
@@ -573,6 +589,13 @@ const FString FFrameTimingTrack::GetFrameName(const uint64 InFrameIndex) const
 const FString FFrameTimingTrack::GetCompleteFrameName(const uint64 InFrameIndex, const double InFrameDuration) const
 {
 	return FString::Printf(TEXT("%s Frame %" UINT64_FMT " (%s)"), FFrameTrackDrawHelper::FrameTypeToString(FrameType), InFrameIndex, *FormatTimeAuto(InFrameDuration));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FString FFrameTimingTrack::GetFrameTrackName(uint32 FrameType)
+{
+	return FString::Printf(TEXT("%s Frames"), FFrameTrackDrawHelper::FrameTypeToString(FrameType));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

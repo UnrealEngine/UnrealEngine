@@ -15,7 +15,7 @@ float UWaveFunctionCollapseBPLibrary::CalculateShannonEntropy(const TArray<FWave
 {
 	if (Options.IsEmpty())
 	{
-		UE_LOG(LogWFC, Display, TEXT("Cannot calculate shannon entropy because the options are empty."));
+		UE_LOGF(LogWFC, Display, "Cannot calculate shannon entropy because the options are empty.");
 		return -1;
 	}
 
@@ -33,7 +33,7 @@ float UWaveFunctionCollapseBPLibrary::CalculateShannonEntropy(const TArray<FWave
 
 	if (SumWeights == 0)
 	{
-		UE_LOG(LogWFC, Display, TEXT("Cannot calculate shannon entropy because the sum of weights equals zero."));
+		UE_LOGF(LogWFC, Display, "Cannot calculate shannon entropy because the sum of weights equals zero.");
 		return -1;
 	}
 
@@ -294,7 +294,7 @@ void UWaveFunctionCollapseBPLibrary::DeriveModelFromActors(UPARAM(ref) const TAr
 			UStaticMesh* InputStaticMesh = InputStaticMeshActor->GetStaticMeshComponent()->GetStaticMesh();
 			if (!InputStaticMesh)
 			{
-				UE_LOG(LogWFC, Display, TEXT("%s contains invalid StaticMesh, skipping."), *InputStaticMeshActor->GetFName().ToString());
+				UE_LOGF(LogWFC, Display, "%ls contains invalid StaticMesh, skipping.", *InputStaticMeshActor->GetFName().ToString());
 				continue;
 			}
 
@@ -303,7 +303,7 @@ void UWaveFunctionCollapseBPLibrary::DeriveModelFromActors(UPARAM(ref) const TAr
 			FIntVector CurrentGridPosition = FIntVector(FMath::RoundHalfFromZero(CurrentGridPositionFloat.X), FMath::RoundHalfFromZero(CurrentGridPositionFloat.Y), FMath::RoundHalfFromZero(CurrentGridPositionFloat.Z));
 			if (TmpPositionToOptionMap.Contains(CurrentGridPosition))
 			{
-				UE_LOG(LogWFC, Display, TEXT("%s is in an overlapping position, skipping."), *InputStaticMeshActor->GetFName().ToString());
+				UE_LOGF(LogWFC, Display, "%ls is in an overlapping position, skipping.", *InputStaticMeshActor->GetFName().ToString());
 				continue;
 			}
 
@@ -525,7 +525,7 @@ bool UWaveFunctionCollapseBPLibrary::GetPositionToOptionMapFromActor(AActor* Act
 	// Check if Model is valid
 	if (!Actor)
 	{
-		UE_LOG(LogWFC, Display, TEXT("GetPositionToOptionMapFromActor called with a null Actor"));
+		UE_LOGF(LogWFC, Display, "GetPositionToOptionMapFromActor called with a null Actor");
 		return false;
 	}
 
@@ -543,7 +543,7 @@ bool UWaveFunctionCollapseBPLibrary::GetPositionToOptionMapFromActor(AActor* Act
 		UStaticMesh* InputStaticMesh = ISMComponent->GetStaticMesh();
 		if (!InputStaticMesh)
 		{
-			UE_LOG(LogWFC, Display, TEXT("%s.%s contains invalid StaticMesh, skipping."), *Actor->GetFName().ToString(), *ISMComponent->GetFName().ToString());
+			UE_LOGF(LogWFC, Display, "%ls.%ls contains invalid StaticMesh, skipping.", *Actor->GetFName().ToString(), *ISMComponent->GetFName().ToString());
 			continue;
 		}
 		else
@@ -558,7 +558,7 @@ bool UWaveFunctionCollapseBPLibrary::GetPositionToOptionMapFromActor(AActor* Act
 				FIntVector CurrentGridPosition = FIntVector(FMath::RoundHalfFromZero(CurrentGridPositionFloat.X), FMath::RoundHalfFromZero(CurrentGridPositionFloat.Y), FMath::RoundHalfFromZero(CurrentGridPositionFloat.Z));
 				if (TmpPositionToOptionMap.Contains(CurrentGridPosition))
 				{
-					UE_LOG(LogWFC, Display, TEXT("%s.%s Index %d is in an overlapping position, skipping."), *Actor->GetFName().ToString(), *ISMComponent->GetFName().ToString(), InstanceIndex);
+					UE_LOGF(LogWFC, Display, "%ls.%ls Index %d is in an overlapping position, skipping.", *Actor->GetFName().ToString(), *ISMComponent->GetFName().ToString(), InstanceIndex);
 					continue;
 				}
 

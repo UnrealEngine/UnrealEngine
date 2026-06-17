@@ -23,16 +23,16 @@ public:
     CAvailableAttributeVstFilter() {}
 
     //~ Begin IPostVstFilter interface
-    virtual void Filter(const TSRef<Verse::Vst::Snippet>& VstSnippet, const SBuildContext& BuildContext) override
+    virtual void Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet, const SBuildContext& BuildContext) override
     {
         StaticFilter(VstSnippet.As<Verse::Vst::Node>(), BuildContext);
     }
     //~ End IPostVstFilter interface
 
-    static UE_API void StaticFilter(const TSRef<Verse::Vst::Node>& VstNode, const SBuildContext& BuildContext);
+    static UE_API void StaticFilter(const Verse::Vst::TNodeRef<Verse::Vst::Node>& VstNode, const SBuildContext& BuildContext);
 
 private:
-    static UE_API void StaticFilterHelper(const TSRef<Verse::Vst::Node>& VstNode,
+    static UE_API void StaticFilterHelper(const Verse::Vst::TNodeRef<Verse::Vst::Node>& VstNode,
         const SBuildContext& BuildContext,
         const SBuildVersionInfo& BuildVersion);
 };

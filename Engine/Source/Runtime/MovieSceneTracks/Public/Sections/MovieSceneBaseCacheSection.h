@@ -15,7 +15,7 @@ struct FMovieSceneBaseCacheParams
 
 	/** Constructor/Destructor */
 	MOVIESCENETRACKS_API FMovieSceneBaseCacheParams();
-	virtual ~FMovieSceneBaseCacheParams() {}
+	virtual ~FMovieSceneBaseCacheParams() = default;
 
 	/** Gets the animation sequence length, not modified by play rate */
 	virtual float GetSequenceLength() const {return 0.0f;}
@@ -55,7 +55,7 @@ public:
 	FMovieSceneBaseCacheParams* ParamsPtr = nullptr;
 	
 	/** Get Frame Time as Animation Time*/
-	MOVIESCENETRACKS_API virtual float MapTimeToAnimation(float ComponentDuration, FFrameTime InPosition, FFrameRate InFrameRate) const;
+	MOVIESCENETRACKS_API virtual float MapTimeToAnimation(float ComponentDuration, FFrameTime InPosition, FFrameRate InTickResolution) const;
 	MOVIESCENETRACKS_API virtual TOptional<TRange<FFrameNumber> > GetAutoSizeRange() const override;
 	
 protected:

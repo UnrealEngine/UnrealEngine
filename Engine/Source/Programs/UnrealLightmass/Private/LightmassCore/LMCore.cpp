@@ -137,7 +137,7 @@ void FinishInitCPUFrequency()
 	double NumSeconds				= GInitCPUFrequency.EndTime - GInitCPUFrequency.StartTime;
 	GCPUFrequency					= double(GInitCPUFrequency.EndCPUTime - GInitCPUFrequency.StartCPUTime) / NumSeconds;
 	GSecondPerCPUCycle				= NumSeconds / double(GInitCPUFrequency.EndCPUTime - GInitCPUFrequency.StartCPUTime);
-	UE_LOG(LogLightmass, Log, TEXT("Measured CPU frequency: %.2f GHz"), GCPUFrequency/1000000000.0);
+	UE_LOGF(LogLightmass, Log, "Measured CPU frequency: %.2f GHz", GCPUFrequency/1000000000.0);
 }
 
 }

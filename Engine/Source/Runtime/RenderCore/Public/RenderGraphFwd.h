@@ -38,6 +38,8 @@ using FRDGShaderResourceViewRef = FRDGShaderResourceView*;
 class FRDGTexture;
 using FRDGTextureRef = FRDGTexture*;
 
+struct FRDGTextureDesc;
+
 class FRDGTextureSRV;
 using FRDGTextureSRVRef = FRDGTextureSRV*;
 

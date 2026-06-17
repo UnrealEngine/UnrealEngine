@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EdGraph/RigVMEdGraph.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "RigVMBlueprintGeneratedClass.h"
 #include "Editor/EditorEngine.h"
 #include "EdGraph/RigVMEdGraphSchema.h"
@@ -15,6 +15,7 @@
 #include "RigVMModel/Nodes/RigVMRerouteNode.h"
 #include "Stats/StatsHierarchical.h"
 #include "Blueprint/BlueprintExtension.h"
+#include "RigVMDeveloperTypeUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMEdGraph)
 
@@ -80,7 +81,7 @@ void URigVMEdGraph::HandleRigVMGraphRenamed(const FString& InOldNodePath, const 
 		}
 		GraphName = FRigVMClient::GetUniqueName(GetOuter(), *GraphName).ToString();
 
-		Rename(*GraphName, nullptr, REN_DontCreateRedirectors);
+		Rename(*GraphName, nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 	}
 	else if(ModelNodePath.StartsWith(OldPrefix))
 	{
@@ -110,12 +111,12 @@ const URigVMBlueprint* URigVMEdGraph::GetBlueprintDefaultObject() const
 	return Cast<URigVMBlueprint>(GetAssetDefaultObject().GetObject());
 }
 
-const FRigVMAssetInterfacePtr URigVMEdGraph::GetAssetDefaultObject() const
+const FRigVMEditorAssetInterfacePtr URigVMEdGraph::GetAssetDefaultObject() const
 {
 	if(RigVMBlueprintClass)
 	{
 		UObject* Obj = RigVMBlueprintClass->GetDefaultObject(false);
-		if (Obj->Implements<URigVMAssetInterface>())
+		if (Obj->Implements<URigVMEditorAssetInterface>())
 		{
 			return Obj;
 		}
@@ -126,13 +127,13 @@ const FRigVMAssetInterfacePtr URigVMEdGraph::GetAssetDefaultObject() const
 void URigVMEdGraph::SetBlueprintClass(const UClass* InClass)
 {
 	RigVMBlueprintClass = InClass;
-	if(const FRigVMAssetInterfacePtr Blueprint = GetAssetDefaultObject())
+	if(const FRigVMEditorAssetInterfacePtr Blueprint = GetAssetDefaultObject())
 	{
 		Schema = Blueprint->GetRigVMClientHost()->GetRigVMEdGraphSchemaClass();
 	}
 }
 
-void URigVMEdGraph::InitializeFromAsset(FRigVMAssetInterfacePtr InBlueprint)
+void URigVMEdGraph::InitializeFromAsset(FRigVMEditorAssetInterfacePtr InBlueprint)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -1021,7 +1022,7 @@ void URigVMEdGraph::AddLocalVariableSearchMetaDataInfo(const FName InVariableNam
 			{
 				OutTaggedMetaData.Emplace(FRigVMSearchTags::FiB_Name, FText::FromName(InVariableName));
 				
-				const FEdGraphPinType Type = LocalVariable.ToPinType();
+				const FEdGraphPinType Type = RigVMTypeUtils::PinTypeFromRigVMVariableDescription(LocalVariable);
 				OutTaggedMetaData.Emplace(FRigVMSearchTags::FiB_PinCategory, FText::FromName(Type.PinCategory));
 				OutTaggedMetaData.Emplace(FRigVMSearchTags::FiB_PinSubCategory, FText::FromName(Type.PinSubCategory));
 				if (Type.PinSubCategoryObject.IsValid())
@@ -1034,7 +1035,7 @@ void URigVMEdGraph::AddLocalVariableSearchMetaDataInfo(const FName InVariableNam
 	}
 }
 
-FRigVMAssetInterfacePtr URigVMEdGraph::GetAsset() const
+FRigVMEditorAssetInterfacePtr URigVMEdGraph::GetAsset() const
 {
 	if (URigVMEdGraph* OuterGraph = Cast<URigVMEdGraph>(GetOuter()))
 	{
@@ -1052,9 +1053,11 @@ URigVMGraph* URigVMEdGraph::GetModel() const
 	
 	if (const FRigVMClient* Client = GetRigVMClient())
 	{
-		URigVMGraph* Model = Client->GetModel(this);
-		CachedModelGraph = Model;
-		return Model;
+		if (URigVMGraph* Model = Client->GetModel(this))
+		{
+			CachedModelGraph = Model;
+			return Model;
+		}
 	}
 
 	// for preview scenarios we'll nest the edgraph under the model graph
@@ -1071,7 +1074,10 @@ URigVMController* URigVMEdGraph::GetController() const
 {
 	if (FRigVMClient* Client = GetRigVMClient())
 	{
-		return Client->GetOrCreateController(GetModel());
+		if (URigVMController* Controller = Client->GetOrCreateController(GetModel()))
+		{
+			return Controller;
+		}
 	}
 	
 	// for preview scenarios we'll nest the edgraph under the model graph
@@ -1173,6 +1179,8 @@ void URigVMEdGraph::RemoveNode(UEdGraphNode* InNode)
 
 	// this also subsequently calls NotifyGraphChanged
 	Super::RemoveNode(InNode);
+
+	PostEditChange();
 }
 
 void URigVMEdGraph::HandleVMCompiledEvent(UObject* InCompiledObject, URigVM* InVM, FRigVMExtendedExecuteContext& InContext)

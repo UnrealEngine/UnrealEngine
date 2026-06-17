@@ -6,7 +6,13 @@
 
 #pragma once
 
+#include "HAL/Platform.h"
 #include "CrossCompilerCommon.h"
+#include "RayTracingBuiltInResources.h"
+
+THIRD_PARTY_INCLUDES_START
+#include "metal_irconverter.h"
+THIRD_PARTY_INCLUDES_END
 
 /**
 * Buffer data-types for MetalRHI & MetalSL
@@ -93,6 +99,38 @@ enum class EMetalBindingsFlags : uint8
 	UseMetalShaderConverter = 1 << 1,
 };
 
+static constexpr IRStaticSamplerDescriptor MakeStaticSampler(const IRFilter Filter, const IRTextureAddressMode WrapMode, const uint32 Register, const uint32 Space)
+{
+	IRStaticSamplerDescriptor Result = {};
+
+	Result.Filter           = Filter;
+	Result.AddressU         = WrapMode;
+	Result.AddressV         = WrapMode;
+	Result.AddressW         = WrapMode;
+	Result.MipLODBias       = 0.0f;
+	Result.MaxAnisotropy    = 1;
+	Result.ComparisonFunc   = IRComparisonFunctionNever;
+	Result.BorderColor      = IRStaticBorderColorTransparentBlack;
+	Result.MinLOD           = 0.0f;
+	Result.MaxLOD           = FLT_MAX;
+	Result.ShaderRegister   = Register;
+	Result.RegisterSpace    = Space;
+	Result.ShaderVisibility = IRShaderVisibilityAll;
+
+	return Result;
+}
+
+// Static sampler table must match MetalCommon.ush
+static IRStaticSamplerDescriptor StaticSamplerDescs[] =
+{
+	MakeStaticSampler(IRFilterMinMagMipPoint,        IRTextureAddressModeWrap,  0, 1000),
+	MakeStaticSampler(IRFilterMinMagMipPoint,        IRTextureAddressModeClamp, 1, 1000),
+	MakeStaticSampler(IRFilterMinMagLinearMipPoint,  IRTextureAddressModeWrap,  2, 1000),
+	MakeStaticSampler(IRFilterMinMagLinearMipPoint,  IRTextureAddressModeClamp, 3, 1000),
+	MakeStaticSampler(IRFilterMinMagMipLinear,       IRTextureAddressModeWrap,  4, 1000),
+	MakeStaticSampler(IRFilterMinMagMipLinear,       IRTextureAddressModeClamp, 5, 1000),
+};
+
 struct FMetalShaderBindings
 {
 	TArray<CrossCompiler::FPackedArrayInfo>			PackedGlobalArrays;
@@ -164,22 +202,52 @@ enum class EMetalComponentType : uint8
 
 struct FMetalRayTracingHeader
 {
-	uint32 InstanceIndexBuffer;
-
+	uint32 PayloadType;
+	uint32 PayloadSize;
+	uint32 DefaultBytecodeStage = IRShaderStageInvalid;
+	uint32 ExtendedBytecodeStage = IRShaderStageInvalid;
+	FString EntryPoint;
+	FString AnyHitEntryPoint;
+	FString IntersectionEntryPoint;
+	int32 ExtendedCodeDataOffset;
+	int32 ExtendedCodeDataSize;
+	
+	TArray<IRRootParameter1> GlobalRootParams;
+	TArray<IRRootParameter1> LocalRootParams;
+	
 	bool IsValid() const
 	{
-		return InstanceIndexBuffer != UINT32_MAX;
+		return (PayloadType != UINT32_MAX
+			&& PayloadSize != UINT32_MAX
+			&& DefaultBytecodeStage != IRShaderStageInvalid
+			&& !EntryPoint.IsEmpty());
 	}
 
 	FMetalRayTracingHeader()
-		: InstanceIndexBuffer(UINT32_MAX)
+		: PayloadType(UINT32_MAX)
+		, PayloadSize(UINT32_MAX)
+		, DefaultBytecodeStage(IRShaderStageInvalid)
+		, ExtendedBytecodeStage(IRShaderStageInvalid)
+		, ExtendedCodeDataOffset(-1)
+		, ExtendedCodeDataSize(-1)
 	{
 
 	}
 
 	friend FArchive& operator<<(FArchive& Ar, FMetalRayTracingHeader& Header)
 	{
-		Ar << Header.InstanceIndexBuffer;
+		Ar << Header.PayloadType;
+		Ar << Header.PayloadSize;
+		Ar << Header.DefaultBytecodeStage;
+		Ar << Header.ExtendedBytecodeStage;
+		Ar << Header.EntryPoint;
+		Ar << Header.AnyHitEntryPoint;
+		Ar << Header.IntersectionEntryPoint;
+		Ar << Header.GlobalRootParams;
+		Ar << Header.LocalRootParams;
+		Ar << Header.ExtendedCodeDataOffset;
+		Ar << Header.ExtendedCodeDataSize;
+
 		return Ar;
 	}
 };
@@ -227,7 +295,7 @@ struct FMetalCodeHeader
 	FMetalRayTracingHeader RayTracing;
 	uint8 Frequency;
 	int8 SideTable;
-	uint8 bDeviceFunctionConstants;
+	
 	
 	FMetalCodeHeader()
 	: SourceLen(0)
@@ -239,7 +307,6 @@ struct FMetalCodeHeader
 	, CompileFlags(0)
 	, Frequency(0)
 	, SideTable(-1)
-	, bDeviceFunctionConstants(0)
 	{
 	}
 
@@ -264,7 +331,6 @@ inline FArchive& FMetalCodeHeader::Serialize(FArchive& Ar, FShaderResourceTable&
 	}
 	Ar << CompileFlags;
 	Ar << SideTable;
-	Ar << bDeviceFunctionConstants;
 	
     return Ar;
 }
@@ -279,4 +345,72 @@ struct FMetalShaderLibraryHeader
 	{
 		return Ar << Header.Format << Header.NumLibraries << Header.NumShadersPerLibrary;
 	}
+};
+
+inline FArchive& operator<<(FArchive &Ar, IRRootDescriptor1 &RootDescriptor)
+{
+	Ar << RootDescriptor.ShaderRegister;
+	Ar << RootDescriptor.RegisterSpace;
+	Ar << reinterpret_cast<uint32&>(RootDescriptor.Flags);
+	
+	return Ar;
+}
+
+inline FArchive& operator<<(FArchive &Ar, IRRootParameter1 &RootParameter)
+{
+	Ar << reinterpret_cast<uint32&>(RootParameter.ParameterType);
+	Ar << RootParameter.Descriptor;
+	Ar << reinterpret_cast<uint32&>(RootParameter.ShaderVisibility);
+
+	return Ar;
+}
+
+struct FMetalShaderBytecode
+{
+	FString NativePath;
+	TArray<uint8> OutputFile;
+	TArray<uint8> ObjectFile;
+	
+	friend FArchive& operator<<( FArchive& Ar, FMetalShaderBytecode& Info )
+	{
+		Ar << Info.NativePath << Info.OutputFile << Info.ObjectFile;
+		return Ar;
+	}
+};
+
+struct FMetalBindlessShaderInfo
+{
+	FString RayEntryPoint;
+	FString RayAnyHitEntryPoint;
+	FString RayIntersectionEntryPoint;
+	FString UniqueEntryPointName;
+	FString UniqueRayAnyHitEntryPoint;
+	FString UniqueRayIntersectionEntryPoint;
+	
+	uint32_t NumInstructions = 0;
+	uint32_t NumCBVs = 0;
+	
+	uint32 CRCLen = 0;
+	uint32 CRC = 0;
+	uint32 SourceLen = 0;
+	bool bUsesDualSourceBlending = false;
+
+	TArray<IRRootParameter1> GlobalRootParams;
+	TArray<IRRootParameter1> UnsortedLocalRootParams;
+	TArray<IRRootParameter1> LocalRootParams;
+	
+	static constexpr uint32 NumShaderSpaces = (UE_HLSL_SPACE_STATIC_SHADER_BINDINGS + 1);
+	
+	// Temporary cache to remove dupes when processing a shader library. Key is the register index; Value is the binding name (for sanity check at compile time).
+	TMap<uint32, FString> RootParamsCache[NumShaderSpaces];
+	
+	// Main entry point
+	FMetalShaderBytecode MetalBytecode;
+	IRShaderStage DefaultBytecodeShaderStage;
+		
+	// Extended entry point (only used by RayTracing IS/AHS)
+	FMetalShaderBytecode MetalBytecodeExtended;
+	IRShaderStage ExtendedBytecodeShaderStage = IRShaderStageInvalid;
+
+	bool bIsProcedural = false; 
 };

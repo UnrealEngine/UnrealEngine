@@ -20,7 +20,7 @@ class TSmokeEvolution
 		MVelocity.Fill(0);
 		MDensity.Fill(0);
 	}
-	~TSmokeEvolution() {}
+	~TSmokeEvolution() = default;
 
 	void AdvanceOneTimeStep(const T Dt);
 

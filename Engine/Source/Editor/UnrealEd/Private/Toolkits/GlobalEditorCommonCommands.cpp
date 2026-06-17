@@ -3,21 +3,23 @@
 #include "Toolkits/GlobalEditorCommonCommands.h"
 
 #include "FindInBlueprints.h"
-#include "Modules/ModuleManager.h"
-#include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Widgets/SWindow.h"
-#include "Layout/WidgetPath.h"
 #include "Framework/Application/MenuStack.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Styling/AppStyle.h"
-#include "OutputLogModule.h"
+#include "Interfaces/IMainFrameModule.h"
+#include "ISettingsModule.h"
+#include "Layout/WidgetPath.h"
 #include "LevelEditor.h"
-#include "Widgets/Docking/SDockTab.h"
+#include "LevelEditorActions.h"
+#include "Modules/ModuleManager.h"
+#include "OutputLogModule.h"
+#include "StatusBarSubsystem.h"
+#include "Styling/AppStyle.h"
 #include "Toolkits/SGlobalOpenAssetDialog.h"
 #include "Toolkits/SGlobalTabSwitchingDialog.h"
-#include "StatusBarSubsystem.h"
-#include "LevelEditorActions.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/SWindow.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "GlobalEditorCommonCommands"
 
@@ -51,7 +53,7 @@ void FGlobalEditorCommonCommands::RegisterCommands()
 
 	UI_COMMAND(SummonOpenAssetDialog, "Open Asset...", "Summons an asset picker", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::P));
 	UI_COMMAND(SummonOpenAssetDialogAlternate, "Open Asset...", "Summons an asset picker", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt | EModifierKey::Shift, EKeys::O));
-	UI_COMMAND(FindInContentBrowser, "Browse to Asset", "Browses to the associated asset and selects it in the most recently used Content Browser (summoning one if necessary)", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::B));
+	UI_COMMAND(FindInContentBrowser, "Browse to Asset(s)", "Browses and selects the associated asset(s) in the most recently used Content Browser (summoning one if necessary)", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::B));
 
 	UI_COMMAND(OpenConsoleCommandBox, "Open Console Command Box", "Opens an edit box where you can type in a console command", EUserInterfaceActionType::Button, FInputChord(EKeys::Tilde));
 	UI_COMMAND(SelectNextConsoleExecutor, "Iterate Console Executor", "Iterates through active Console Executors (Python, Cmd, etc.)", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::Tilde));
@@ -70,56 +72,90 @@ void FGlobalEditorCommonCommands::RegisterCommands()
 #endif
 
 	UI_COMMAND(OpenFindInAllBlueprints, "Open Find in all Blueprints", "Opens the Find in all Blueprints dialogue", EUserInterfaceActionType::Button, FInputChord());
+
+#if PLATFORM_MAC
+	EModifierKey::Type ModifierKey = EModifierKey::Command;
+#else
+	EModifierKey::Type ModifierKey = EModifierKey::Control;
+#endif
+
+	UI_COMMAND(OpenEditorPreferences, "Editor Preferences...", "Configure the behavior and features of the Unreal Editor.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt | ModifierKey, EKeys::E));
+	UI_COMMAND(OpenKeyboardShortcuts, "Keyboard Shortcuts...", "Configure the keyboard shortcuts of the Unreal Editor.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt | ModifierKey, EKeys::K));
+	UI_COMMAND(OpenProjectSettings, "Project Settings...", "Change the settings of the currently loaded project.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt | ModifierKey, EKeys::P));
 }
 
 void FGlobalEditorCommonCommands::MapActions(TSharedRef<FUICommandList>& ToolkitCommands)
 {
 	Register();
+	
+	FGlobalEditorCommonCommands& GlobalEditorCommands = Get();
 
 	ToolkitCommands->MapAction(
-		Get().SummonControlTabNavigation,
-		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OnPressedCtrlTab, Get().SummonControlTabNavigation));
+		GlobalEditorCommands.SummonControlTabNavigation,
+		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OnPressedCtrlTab, GlobalEditorCommands.SummonControlTabNavigation));
 
 	ToolkitCommands->MapAction(
-		Get().SummonControlTabNavigationAlternate,
-		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OnPressedCtrlTab, Get().SummonControlTabNavigationAlternate));
+		GlobalEditorCommands.SummonControlTabNavigationAlternate,
+		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OnPressedCtrlTab, GlobalEditorCommands.SummonControlTabNavigationAlternate));
 
 	ToolkitCommands->MapAction(
-		Get().SummonControlTabNavigationBackwards,
-		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OnPressedCtrlTab, Get().SummonControlTabNavigationBackwards));
+		GlobalEditorCommands.SummonControlTabNavigationBackwards,
+		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OnPressedCtrlTab, GlobalEditorCommands.SummonControlTabNavigationBackwards));
 
 	ToolkitCommands->MapAction(
-		Get().SummonControlTabNavigationBackwardsAlternate,
-		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OnPressedCtrlTab, Get().SummonControlTabNavigationBackwardsAlternate));
+		GlobalEditorCommands.SummonControlTabNavigationBackwardsAlternate,
+		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OnPressedCtrlTab, GlobalEditorCommands.SummonControlTabNavigationBackwardsAlternate));
 
 	ToolkitCommands->MapAction(
-		Get().SummonOpenAssetDialog,
+		GlobalEditorCommands.SummonOpenAssetDialog,
 		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OnSummonedAssetPicker));
 
 	ToolkitCommands->MapAction(
-		Get().SummonOpenAssetDialogAlternate,
+		GlobalEditorCommands.SummonOpenAssetDialogAlternate,
 		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OnSummonedAssetPicker));
 
 	ToolkitCommands->MapAction(
-		Get().OpenConsoleCommandBox,
+		GlobalEditorCommands.OpenConsoleCommandBox,
 		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OnSummonedConsoleCommandBox));
 
 	ToolkitCommands->MapAction(
-		Get().OpenContentBrowserDrawer,
+		GlobalEditorCommands.OpenContentBrowserDrawer,
 		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OnOpenContentBrowserDrawer));
 
 	ToolkitCommands->MapAction(
-		Get().OpenOutputLogDrawer,
+		GlobalEditorCommands.OpenOutputLogDrawer,
 		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OnOpenOutputLogDrawer));
 
 	ToolkitCommands->MapAction(
-		Get().OpenLevel,
+		GlobalEditorCommands.OpenLevel,
 		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::OpenLevel),
 		FCanExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::OpenLevel_CanExecute));
 
 	ToolkitCommands->MapAction(
-		Get().OpenFindInAllBlueprints,
+		GlobalEditorCommands.OpenFindInAllBlueprints,
 		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OnOpenFindInAllBlueprints));
+	
+	// Get editor default category and section
+	FName CategoryName = NAME_None; // "All settings"
+	FName SectionName = NAME_None; // "All settings"
+	if (IMainFrameModule* MainFrameModule = FModuleManager::GetModulePtr<IMainFrameModule>("MainFrame"))
+	{
+		MainFrameModule->GetEditorSettingsDefaultSelectionOverride(CategoryName, SectionName);
+	}
+
+	ToolkitCommands->MapAction(
+		GlobalEditorCommands.OpenEditorPreferences,
+		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OpenSettings, FName("Editor"), CategoryName, SectionName));
+
+	ToolkitCommands->MapAction(
+		GlobalEditorCommands.OpenKeyboardShortcuts,
+		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OpenSettings, FName("InputBinding"), FName("Shortcuts"), FName("InputBindings")));
+
+	CategoryName = NAME_None; // "All settings"
+	SectionName = NAME_None; // "All settings"
+	ToolkitCommands->MapAction(
+		GlobalEditorCommands.OpenProjectSettings,
+		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OpenSettings, FName("Project"), CategoryName, SectionName));
 }
 
 void FGlobalEditorCommonCommands::OnPressedCtrlTab(TSharedPtr<FUICommandInfo> TriggeringCommand)
@@ -173,7 +209,7 @@ void FGlobalEditorCommonCommands::OnSummonedAssetPicker()
 TSharedPtr<IMenu> FGlobalEditorCommonCommands::OpenPopupMenu(TSharedRef<SWidget> WindowContents, const FVector2D& PopupDesiredSize)
 {
 	// Determine where the pop-up should open
-	TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().GetActiveTopLevelWindow();
+	TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().GetActiveTopLevelRegularWindow();
 	FVector2D WindowPosition = FSlateApplication::Get().GetCursorPos();
 	if (!ParentWindow.IsValid())
 	{
@@ -194,6 +230,11 @@ TSharedPtr<IMenu> FGlobalEditorCommonCommands::OpenPopupMenu(TSharedRef<SWidget>
 	}
 
 	return TSharedPtr<IMenu>();
+}
+
+void FGlobalEditorCommonCommands::OpenSettings(FName InContainerName, FName InCategoryName, FName InSectionName)
+{
+	FModuleManager::LoadModuleChecked<ISettingsModule>("Settings").ShowViewer(InContainerName, InCategoryName, InSectionName);
 }
 
 static void CloseDebugConsole()

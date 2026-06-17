@@ -82,12 +82,12 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			Axis = Attributes.GetValueOrDefault(TEXT("axis"), Axis);
 			if (Axis >= Data.GetShape().Rank())
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Gather: Axis attribute should be inferior to first input rank"));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Gather: Axis attribute should be inferior to first input rank");
 				return false;
 			}
 			if (Axis < -Data.GetShape().Rank())
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Gather: Axis attribute should be superior or equal to minus the first input rank"));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Gather: Axis attribute should be superior or equal to minus the first input rank");
 				return false;
 			}
 			Axis = Axis >= 0 ? Axis : Data.GetShape().Rank() + Axis;
@@ -129,7 +129,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			FIntVector ThreadGroupCount = TGatherCS::GetGroupCount(*Parameters);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorGather, "NNE.Operator.Hlsl.Gather");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorGather);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -169,14 +168,14 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 		if(InputShapes[0].Rank() < 1)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Gather: input tensor must have rank >= 1."));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Gather: input tensor must have rank >= 1.");
 			return false;
 		}
 
 		const int32 OutputRank = InputShapes[1].Rank() + (InputShapes[0].Rank() - 1);
 		if(OutputRank > NNEHlslShaders::Internal::FGatherConstants::MAX_NUM_DIMENSIONS)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Gather: output tensor has rank %d higher than maximum supported: %d."), OutputRank, NNEHlslShaders::Internal::FGatherConstants::MAX_NUM_DIMENSIONS);
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Gather: output tensor has rank %d higher than maximum supported: %d.", OutputRank, NNEHlslShaders::Internal::FGatherConstants::MAX_NUM_DIMENSIONS);
 			return false;
 		}
 

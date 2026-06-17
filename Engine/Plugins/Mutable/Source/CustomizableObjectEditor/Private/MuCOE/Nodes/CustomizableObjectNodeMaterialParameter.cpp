@@ -7,12 +7,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeMaterialParameter)
 
 
-bool UCustomizableObjectNodeMaterialParameter::IsExperimental() const
-{
-	return true;
-}
-
-
 FName UCustomizableObjectNodeMaterialParameter::GetCategory() const
 {
 	return UEdGraphSchema_CustomizableObject::PC_Material;

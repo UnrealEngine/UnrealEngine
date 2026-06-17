@@ -65,7 +65,7 @@ void FMotoSynthSourceDataManager::RegisterData(uint32 InSourceID, const FName& I
 
 	if (SourceDataTable.Contains(InSourceID))
 	{
-		UE_LOG(LogMotoSynth, Error, TEXT("Moto synth source data already registered for source ID %d"), InSourceID);
+		UE_LOGF(LogMotoSynth, Error, "Moto synth source data already registered for source ID %d", InSourceID);
 		return;
 	}
 
@@ -105,7 +105,7 @@ void FMotoSynthSourceDataManager::RegisterData(uint32 InSourceID, const FName& I
 	{
 		int32 SourceDataSizeBytes = InSourceDataPCM.Num() * sizeof(int16);
 		int32 GrainTableDataSizeBytes = InGrainTable.Num() * sizeof(FGrainTableEntry);
-		UE_LOG(LogMotoSynth, Display, TEXT("Registering New Moto Synth Source (Name: %s, Id: %d), Source Size %d MB, Grain Table Size %d MB"), *InSourceName.ToString(), InSourceID, SourceDataSizeBytes / (1024 * 1024), GrainTableDataSizeBytes / (1024 * 1024));
+		UE_LOGF(LogMotoSynth, Display, "Registering New Moto Synth Source (Name: %ls, Id: %d), Source Size %d MB, Grain Table Size %d MB", *InSourceName.ToString(), InSourceID, SourceDataSizeBytes / (1024 * 1024), GrainTableDataSizeBytes / (1024 * 1024));
 		LogMemoryUsage();
 	}
 }
@@ -120,12 +120,12 @@ void FMotoSynthSourceDataManager::UnRegisterData(uint32 InSourceID)
 	int32 NumRemoved = SourceDataTable.Remove(InSourceID);
 	if (NumRemoved == 0)
 	{
-		UE_LOG(LogMotoSynth, Error, TEXT("No entry in moto synth source data entry for moto synth source ID %d"), InSourceID);
+		UE_LOGF(LogMotoSynth, Error, "No entry in moto synth source data entry for moto synth source ID %d", InSourceID);
 	}
 
 	if (NumRemoved == 1 && MemoryLoggingCvar == 1)
 	{
-		UE_LOG(LogMotoSynth, Display, TEXT("Unregistering Moto Synth Source (Id: %d)"), InSourceID);
+		UE_LOGF(LogMotoSynth, Display, "Unregistering Moto Synth Source (Id: %d)", InSourceID);
 		LogMemoryUsage();
 	}
 }
@@ -141,7 +141,7 @@ MotoSynthDataPtr FMotoSynthSourceDataManager::GetMotoSynthData(uint32 InSourceID
 	}
 	else
 	{
-		UE_LOG(LogMotoSynth, Error, TEXT("Unable to get moto synth data view for source ID %d"), InSourceID);
+		UE_LOGF(LogMotoSynth, Error, "Unable to get moto synth data view for source ID %d", InSourceID);
 		return nullptr;
 	}
 }
@@ -167,7 +167,7 @@ void FMotoSynthSourceDataManager::LogMemoryUsage()
 	float NumMBSource = (float)NumBytesSource / (1024.0f * 1024.0f);
 	float NumMBGrainTable = (float)NumBytesGrainTable / (1024.0f * 1024.0f);
 
-	UE_LOG(LogMotoSynth, Display, TEXT("MotoSynthSource Data: %d Sources, %.2f MB source, %.2f MB grain table (%.2f MB total)"), NumSources, NumMBSource, NumMBGrainTable, NumMBSource + NumMBGrainTable);
+	UE_LOGF(LogMotoSynth, Display, "MotoSynthSource Data: %d Sources, %.2f MB source, %.2f MB grain table (%.2f MB total)", NumSources, NumMBSource, NumMBGrainTable, NumMBSource + NumMBGrainTable);
 }
 
 

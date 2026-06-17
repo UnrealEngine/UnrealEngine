@@ -40,7 +40,7 @@ public:
 	{
 	}
 
-	virtual ~FThreadTimingTrackImpl() override {}
+	virtual ~FThreadTimingTrackImpl() override = default;
 
 	const TCHAR* GetGroupName() const { return GroupName; };
 
@@ -78,8 +78,8 @@ public:
 
 	//////////////////////////////////////////////////
 
-	TSharedPtr<const ITimingEvent> FindMaxEventInstance(uint32 TimerId, double StartTime, double EndTime) const;
-	TSharedPtr<const ITimingEvent> FindMinEventInstance(uint32 TimerId, double StartTime, double EndTime) const;
+	TSharedPtr<const ITimingEvent> FindMaxEventInstance(uint32 TimerId, double StartTime, double EndTime, double MaxValidTime) const;
+	TSharedPtr<const ITimingEvent> FindMinEventInstance(uint32 TimerId, double StartTime, double EndTime, double MaxValidTime) const;
 
 protected:
 	FThreadTimingSharedState& GetSharedState() const { return SharedState; }

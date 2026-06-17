@@ -57,6 +57,39 @@ public:
 		}
 	}
 
+	static T InterpolateCubic(TArrayView<const T* const> Window, float Parameter)
+	{
+		if (Window.Num() < 4)
+		{
+			// Fallback to linear interpolation if not enough points
+			return Interpolate(Window, Parameter);
+		}
+		if constexpr (TIsMathInterpolable<T>::value)
+		{
+			// Calculate Bernstein basis functions
+			const float t = Parameter;
+			const float OneMinusT = 1.0f - t;
+			const float t2 = t * t;
+			const float OneMinusT2 = OneMinusT * OneMinusT;
+		
+			// Cubic Bernstein polynomials
+			const float Basis[4] =
+			{
+				OneMinusT * OneMinusT2,     // (1-t)³
+				3.0f * t * OneMinusT2,      // 3t(1-t)²
+				3.0f * t2 * OneMinusT,      // 3t²(1-t)
+				t * t2                      // t³
+			};
+		
+			return TSplineInterpolationPolicy<T>::InterpolateWithBasis(Window, Basis);
+		}
+		else
+		{
+			// Fallback for non-math types:
+			return Parameter < 0.5f ? *Window[1] : *Window[2];
+		}
+	}
+
 	// Add window-based interpolation for spline implementations
 	static T InterpolateWithBasis(TArrayView<const T* const> Window, TArrayView<const float> Basis)
 	{
@@ -212,134 +245,204 @@ public:
         return TQuat::Slerp(*Window[0], *Window[1], static_cast<RealType>(Parameter));
 	}
 
-	// Weighted quaternion interpolation 
-	// based on eigenvector approach from Markley et al.,
-	// which handles antipodal quaternions and degenerate cases effectively.
+	/**
+	 * Cubic interpolation using SQUAD (Spherical Quadrangle).
+	 * Provides C1 continuous rotation interpolation matching FInterpCurve behavior.
+	 * 
+	 * Window layout matches cubic Bezier:
+	 * - P0: Start rotation
+	 * - C0: Out control (tangent at start)
+	 * - C1: In control (tangent at end)
+	 * - P1: End rotation
+	 * - Alpha parameter is in [0,1]
+	 */
+	static TQuat InterpolateCubic(TArrayView<const TQuat* const> Window, float Alpha)
+	{
+		if (Window.Num() < 4)
+		{
+			// Fallback if not enough points
+			return Interpolate(Window, Alpha);
+		}
+		
+		return TQuat::Squad(
+				*Window[0],  // P0 - start point
+				*Window[1],  // C0 - out control
+				*Window[3],  // P1 - end point
+				*Window[2],  // C1 - in control
+				Alpha);
+	}
+	
+	/**
+	 * Performs a weighted blend of multiple quaternions using arbitrary basis weights.
+	 *
+	 * This implements a *reference-centric* log–exp mean on S³:
+	 *   1) Choose a reference quaternion Qref (here: the sample with max |weight|).
+	 *   2) For each sample Qi, hemisphere-align to Qref, form the relative rotation
+	 *      Qrel = Qref^{-1} * Qi, map to tangent via V = Log(Qrel).
+	 *   3) Average the tangent vectors with the given weights and map back:
+	 *      Result = Qref * Exp( average(V) ).
+	 *
+	 * Properties:
+	 *  - Smooth, normalized, and works for arbitrary (even non-convex) weights.
+	 *  - With two inputs and convex weights [1−t, t], this reduces exactly to SLERP.
+	 *  - This is a *mean*, not a spherical Bezier/SQUAD; use de Casteljau/SQUAD for true cubic curves.
+	 *  - If all weights are nonnegative, we normalize by the signed sum (convex case, allows cancellation).
+	 *  - For mixed-sign weights we normalize by the sum of absolutes to avoid degeneracy.
+	 */
 	static TQuat InterpolateWithBasis(TArrayView<const TQuat* const> Window, TArrayView<const float> Basis)
 	{
-		const int32 Count = FMath::Min(Window.Num(), Basis.Num());
-		if (Count == 0)
+		const int32 N = FMath::Min(Window.Num(), Basis.Num());
+		if (N <= 0)
 		{
 			return TQuat::Identity;
 		}
-
-		// Use first quaternion as reference for hemisphere checks
-		const TQuat& ReferenceQuat = *Window[0];
-
-        // Build 4x4 correlation matrix
-		RealType M[4][4] = {};
-        RealType TotalWeight = 0;
-
-		for (int32 Index = 0; Index < Count; ++Index)
+		if (N == 1)
 		{
-            const RealType Weight = static_cast<RealType>(Basis[Index]);
-            if (Weight > static_cast<RealType>(UE_KINDA_SMALL_NUMBER))
+			TQuat q = *Window[0];
+			q.Normalize();
+			return q;
+		}
+		// Optimization: detect linear case (2 points with [1-t, t] weights)
+		if (N == 2)
+		{
+			const RealType W0 = static_cast<RealType>(Basis[0]);
+			const RealType W1 = static_cast<RealType>(Basis[1]);
+			const RealType Sum = W0 + W1;
+			
+			if (FMath::IsNearlyEqual(Sum, static_cast<RealType>(1), static_cast<RealType>(1e-4)) && 
+				W0 >= static_cast<RealType>(0) && W1 >= static_cast<RealType>(0))
 			{
-				TQuat Quat = *Window[Index];
-
-                // Ensure consistent hemisphere to avoid cancellation
-				if ((Quat | ReferenceQuat) < static_cast<RealType>(0))
+				// Linear blend - use efficient Slerp
+				TQuat Q0 = (*Window[0]); Q0.Normalize();
+				TQuat Q1 = (*Window[1]); Q1.Normalize();
+				
+				if ((Q0 | Q1) < static_cast<RealType>(0))
 				{
-					Quat *= static_cast<RealType>(-1);
+					Q1 = Q1 * static_cast<RealType>(-1);
 				}
+				
+				return TQuat::Slerp(Q0, Q1, W1 / Sum);
+			}
+		}
+		constexpr RealType DotAntipodalCut  = static_cast<RealType>(-0.95); // treat dot ≤ -0.95 as "nearly antipodal"
+		constexpr RealType WeightBalanceTol = static_cast<RealType>(0.05);  // within 5% of each other -> "balanced"
 
-				// Accumulate outer product contribution
-				const RealType Q[4] = {Quat.X, Quat.Y, Quat.Z, Quat.W};
-				for (int32 Row = 0; Row < 4; ++Row)
+		// ---------------------------------------------------------------------------
+		// Antipodal pair detection: if two high-weight samples are nearly opposite
+		// and their weights are nearly equal, we want cancellation about Identity.
+		// ---------------------------------------------------------------------------
+		bool bHasAntipodalBalancedPair = false;
+		for (int32 i = 0; i < N && !bHasAntipodalBalancedPair; ++i)
+		{
+			for (int32 j = i + 1; j < N; ++j)
+			{
+				const RealType wi = static_cast<RealType>(Basis[i]);
+				const RealType wj = static_cast<RealType>(Basis[j]);
+				if (wi >= static_cast<RealType>(0) && wj >= static_cast<RealType>(0)) // convex-only check
 				{
-					for (int32 Col = 0; Col < 4; ++Col)
+					const RealType sum = wi + wj;
+					if (sum > static_cast<RealType>(UE_KINDA_SMALL_NUMBER))
 					{
-						M[Row][Col] += Weight * Q[Row] * Q[Col];
+						const RealType balance = FMath::Abs(wi - wj) / sum;
+						TQuat qi = *Window[i]; qi.Normalize();
+						TQuat qj = *Window[j]; qj.Normalize();
+						const RealType dot = (qi | qj);
+
+						if (dot <= DotAntipodalCut && balance <= WeightBalanceTol)
+						{
+							bHasAntipodalBalancedPair = true;
+							break;
+						}
 					}
 				}
-
-				TotalWeight += Weight;
 			}
 		}
+		
+		// ---------------------------------------------------------------------------
+		// Choose reference quaternion
+		// - If antipodal balanced pair detected: use Identity so the pair cancels.
+		// - Else: use the max-|weight| sample (your current strategy).
+		// ---------------------------------------------------------------------------
+		TQuat Qref;
+		int32 RefIdx = 0;
 
-		if (FMath::IsNearlyZero(TotalWeight))
+		if (bHasAntipodalBalancedPair)
 		{
-			return TQuat::Identity;
+			Qref = TQuat::Identity;
 		}
-
-		// Precompute inverse for efficiency
-		double InvTotalWeight = 1.0 / TotalWeight;
-
-        // Normalize matrix for numerical stability
-		for (int32 Row = 0; Row < 4; ++Row)
+		else
 		{
-			for (int32 Col = 0; Col < 4; ++Col)
+			RealType MaxAbsW = static_cast<RealType>(0);
+			for (int32 i = 0; i < N; ++i)
 			{
-				M[Row][Col] *= InvTotalWeight;
-			}
-		}
-
-		// Find dominant eigenvector using power iteration
-        RealType EigenVec[4] = {0, 0, 0, 1};
-        RealType PrevEigenValue = 0;
-
-		constexpr int32 MaxIterations = 32;
-		for (int32 Iter = 0; Iter < MaxIterations; ++Iter)
-		{
-			// Matrix-vector multiplication: v' = M*v
-            RealType NewVec[4] = {0};
-			for (int32 Row = 0; Row < 4; ++Row)
-			{
-				for (int32 Col = 0; Col < 4; ++Col)
+				const RealType aw = FMath::Abs(static_cast<RealType>(Basis[i]));
+				if (aw > MaxAbsW)
 				{
-					NewVec[Row] += M[Row][Col] * EigenVec[Col];
+					MaxAbsW = aw;
+					RefIdx = i;
 				}
 			}
+			Qref = *Window[RefIdx];
+			Qref.Normalize();
 
-            // Normalize vector
-			RealType LengthSq = 
-				NewVec[0] * NewVec[0] + 
-				NewVec[1] * NewVec[1] +
-				NewVec[2] * NewVec[2] + 
-				NewVec[3] * NewVec[3];
-
-			// Possible with certain opposing quaternion configurations
-			if (FMath::IsNearlyZero(LengthSq))
+			if (MaxAbsW <= static_cast<RealType>(UE_KINDA_SMALL_NUMBER))
 			{
-				return TQuat::Identity;
+				return Qref; // nothing meaningful to average
 			}
-
-			RealType InvLength = FMath::InvSqrt(LengthSq);
-			for (int32 i = 0; i < 4; ++i)
-			{
-				EigenVec[i] = NewVec[i] * InvLength;
-			}
-
-			// Calculate Rayleigh quotient for convergence check
-            RealType EigenValue = 0;
-			for (int32 Row = 0; Row < 4; ++Row)
-			{
-				for (int32 Col = 0; Col < 4; ++Col)
-				{
-					EigenValue += EigenVec[Row] * M[Row][Col] * EigenVec[Col];
-				}
-			}
-
-			// Check for sufficient convergence
-			if (FMath::IsNearlyEqual(EigenValue, PrevEigenValue))
-			{
-				break;
-			}
-
-			PrevEigenValue = EigenValue;
 		}
 
-        // Convert eigenvector to TQuat
-		TQuat ResultQuat(
-            EigenVec[0],
-            EigenVec[1],
-            EigenVec[2],
-            EigenVec[3]
-		);
+		const TQuat QrefInv = Qref.Inverse();
+		
+		// Accumulate weighted logarithms in tangent space
+		RealType SumX = 0, SumY = 0, SumZ = 0;
+		RealType WeightSum = 0;          // signed sum for nonnegative bases
+		RealType WeightAbsSum = 0;       // backup for mixed-sign cases
+		bool bAllNonNegative = true;
+		
+		for (int32 i = 0; i < N; ++i)
+		{
+			const RealType Weight = static_cast<RealType>(Basis[i]);
+			if (FMath::IsNearlyZero(Weight))
+			{
+				continue;
+			}
+			bAllNonNegative &= (Weight >= static_cast<RealType>(0));
+			
+			TQuat Qi = (*Window[i]);
+			Qi.Normalize();
 
-		ResultQuat.Normalize();
-		return ResultQuat;
+			// Hemisphere alignment relative to reference
+			if ((Qref | Qi) < static_cast<RealType>(0))
+			{
+				Qi = Qi * static_cast<RealType>(-1);
+			}
+
+			// Relative rotation: Qrel = Qref^{-1} * Qi
+			const TQuat Qrel = QrefInv * Qi;
+			const TQuat V = Qrel.Log(); // tangent vector (pure imaginary)
+
+			SumX += Weight * V.X;
+			SumY += Weight * V.Y;
+			SumZ += Weight * V.Z;
+			WeightSum += Weight;
+			WeightAbsSum += FMath::Abs(Weight);
+		}
+
+		// If all weights are nonnegative, use their (signed) sum so cancellations happen naturally.
+		// If mixed signs, fall back to the absolute sum to avoid division by ~0 and keep continuity.
+		const RealType Norm = bAllNonNegative ? WeightSum : WeightAbsSum;
+		if (Norm <= static_cast<RealType>(UE_KINDA_SMALL_NUMBER))
+		{
+			return Qref;
+		}
+
+		// Map back to manifold: Qref * Exp(avg tangent)
+		const TQuat D = TQuat(SumX / Norm, SumY / Norm, SumZ / Norm, static_cast<RealType>(0)).Exp();
+		TQuat Result = Qref * D;
+		Result.Normalize();
+		return Result;
 	}
+
 
 
 	// Template-based n-th derivative calculation

@@ -293,7 +293,7 @@ void CreateInternalArrays(const TArray<TWeakObjectPtr<UPhysicsAsset>>& PhysicsAs
 		}
 		else
 		{
-			UE_LOG(LogPhysicsAsset, Warning, TEXT("Number of physics asset primitives is higher than the niagara %d limit"), PHYSICS_ASSET_MAX_PRIMITIVES);
+			UE_LOGF(LogPhysicsAsset, Warning, "Number of physics asset primitives is higher than the niagara %d limit", PHYSICS_ASSET_MAX_PRIMITIVES);
 		}
 	}
 }
@@ -525,7 +525,7 @@ void FNDIPhysicsAssetProxy::ConsumePerInstanceDataFromGameThread(void* PerInstan
 	}
 	else
 	{
-		UE_LOG(LogPhysicsAsset, Log, TEXT("ConsumePerInstanceDataFromGameThread() ... could not find %d"), Instance);
+		UE_LOGF(LogPhysicsAsset, Log, "ConsumePerInstanceDataFromGameThread() ... could not find %lld", Instance);
 	}
 	SourceData->~FNDIPhysicsAssetData();
 }
@@ -581,6 +581,8 @@ UNiagaraDataInterfacePhysicsAsset::UNiagaraDataInterfacePhysicsAsset(FObjectInit
 
 void UNiagaraDataInterfacePhysicsAsset::ExtractSourceComponent(FNiagaraSystemInstance* SystemInstance, FTransform& BoneTransform)
 {
+	check(SystemInstance);
+
 	// Helper to scour an actor (or its parents) for a valid skeletal mesh component
 	auto FindActorSkelMeshComponent = [](AActor* Actor, bool bRecurseParents = false) -> USkeletalMeshComponent*
 	{
@@ -623,8 +625,7 @@ void UNiagaraDataInterfacePhysicsAsset::ExtractSourceComponent(FNiagaraSystemIns
 	// Track down the source component
 	TWeakObjectPtr<USkeletalMeshComponent> SourceComponent;
 	
-	
-	if (MeshUserParameter.Parameter.IsValid() && SystemInstance != nullptr)
+	if (MeshUserParameter.Parameter.IsValid())
 	{
 		// Initialize the binding and retrieve the object. If a valid object is bound, we'll try and retrieve the SkelMesh component from it.
 		// If it's not valid yet, we'll reset and do this again when/if a valid object is set on the binding
@@ -647,9 +648,9 @@ void UNiagaraDataInterfacePhysicsAsset::ExtractSourceComponent(FNiagaraSystemIns
 			else
 			{
 				//We have a valid, non-null UObject parameter type but it is not a type we can use to get a skeletal mesh from.
-				UE_LOG(LogPhysicsAsset, Warning, TEXT("SkeletalMesh data interface using object parameter with invalid type. Skeletal Mesh Data Interfaces can only get a valid mesh from SkeletalMeshComponents, SkeletalMeshActors or Actors."));
-				UE_LOG(LogPhysicsAsset, Warning, TEXT("Invalid Parameter : %s"), *UserParamObject->GetFullName());
-				UE_LOG(LogPhysicsAsset, Warning, TEXT("System : %s"), *GetFullNameSafe(SystemInstance->GetSystem()));
+				UE_LOGF(LogPhysicsAsset, Warning, "SkeletalMesh data interface using object parameter with invalid type. Skeletal Mesh Data Interfaces can only get a valid mesh from SkeletalMeshComponents, SkeletalMeshActors or Actors.");
+				UE_LOGF(LogPhysicsAsset, Warning, "Invalid Parameter : %ls", *UserParamObject->GetFullName());
+				UE_LOGF(LogPhysicsAsset, Warning, "System : %ls", *GetFullNameSafe(SystemInstance->GetSystem()));
 			}
 		}
 		else

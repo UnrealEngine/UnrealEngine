@@ -44,8 +44,8 @@ namespace UE::CoreUObject::Private
 -----------------------------------------------------------------------------*/
 IMPLEMENT_FIELD(FObjectPropertyBase)
 
-FObjectPropertyBase::FObjectPropertyBase(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FObjectPropertyBase::FObjectPropertyBase(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, PropertyClass(nullptr)
 {
 }
@@ -53,7 +53,7 @@ FObjectPropertyBase::FObjectPropertyBase(FFieldVariant InOwner, const FName& InN
 FObjectPropertyBase::FObjectPropertyBase(FFieldVariant InOwner, const UECodeGen_Private::FObjectPropertyParams& Prop, EPropertyFlags AdditionalPropertyFlags /*= CPF_None*/)
 	: Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop, AdditionalPropertyFlags)
 {
-	PropertyClass = Prop.ClassFunc ? Prop.ClassFunc() : nullptr;
+	PropertyClass = Prop.ClassFunc ? Prop.ClassFunc(ETypeConstructPhase::Inner) : nullptr;
 }
 FObjectPropertyBase::FObjectPropertyBase(FFieldVariant InOwner, const UECodeGen_Private::FObjectPropertyParamsWithoutClass& Prop, EPropertyFlags AdditionalPropertyFlags /*= CPF_None*/)
 	: Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop, AdditionalPropertyFlags)
@@ -69,18 +69,6 @@ FObjectPropertyBase::FObjectPropertyBase(UField* InField)
 	PropertyClass = SourceProperty->PropertyClass;
 }
 #endif // WITH_EDITORONLY_DATA
-
-void FObjectPropertyBase::BeginDestroy()
-{
-#if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-	if (ULinkerPlaceholderClass* PlaceholderClass = Cast<ULinkerPlaceholderClass>(PropertyClass))
-	{
-		PlaceholderClass->RemoveReferencingProperty(this);
-	}
-#endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-
-	Super::BeginDestroy();
-}
 
 void FObjectPropertyBase::InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> InOwner, FObjectInstancingGraph* InstanceGraph )
 {
@@ -106,7 +94,7 @@ void FObjectPropertyBase::InstanceSubobjects(void* Data, void const* DefaultData
 	}
 }
 
-bool FObjectPropertyBase::Identical( const void* A, const void* B, uint32 PortFlags ) const
+bool FObjectPropertyBase::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	// We never return Identical when duplicating for PIE because we want to be sure to serialize everything. An example is the LevelScriptActor being serialized against its CDO,
 	// which contains actor references. We want to serialize those references so they are fixed up.
@@ -115,7 +103,7 @@ bool FObjectPropertyBase::Identical( const void* A, const void* B, uint32 PortFl
 		return false;
 	}
 
-	UObject* ObjectA = A ? GetObjectPropertyValue(A) : nullptr;
+	UObject* ObjectA = GetObjectPropertyValue(A);
 	UObject* ObjectB = B ? GetObjectPropertyValue(B) : nullptr;
 
 	return StaticIdentical(ObjectA, ObjectB, PortFlags);
@@ -166,7 +154,7 @@ bool FObjectPropertyBase::StaticIdentical(UObject* ObjectA, UObject* ObjectB, ui
 	return bResult;
 }
 
-bool FObjectPropertyBase::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData ) const
+bool FObjectPropertyBase::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData) const
 {
 	UObject* Object = GetObjectPropertyValue(Data);
 	bool Result = Map->SerializeObject( Ar, PropertyClass, Object );
@@ -276,7 +264,7 @@ FString FObjectPropertyBase::GetExportPath(const TObjectPtr<const UObject>& Obje
 	return ExportPath;
 }
 
-void FObjectPropertyBase::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void FObjectPropertyBase::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	TObjectPtr<UObject> Temp;
 
@@ -305,8 +293,11 @@ void FObjectPropertyBase::ExportText_Internal( FString& ValueStr, const void* Pr
 				 // be that it's inside the package we are currently in, which means the Temp pointer should be resolved 
 				 // already.  So don't move forward with the check unless it's resolved, we don't want to force a deferred
 				 // loaded asset if we don't have to with this check.
-		         // We also want to make sure the object is actually inside the package we are currently in
-				 && Temp.IsResolved() && Temp && Temp->IsDefaultSubobject() && Temp->IsIn(Parent->GetOutermostObject())
+				 && Temp.IsResolved() && Temp && Temp->IsDefaultSubobject() 
+				 // Use short name only if import will find it by searching Parent's outer chain.
+				 // Import searches upward for objects with matching name,
+				 // so Temp->GetOuter() must be Parent or an ancestor of Parent to avoid ambiguity.
+				 && (Temp->GetOuter() && (Temp->GetOuter() == Parent || Parent->IsInOuter(Temp->GetOuter())))
 				)
 		{
 			if (PortFlags & PPF_Delimited)
@@ -344,7 +335,7 @@ bool FObjectPropertyBase::ParseObjectPropertyValue(const FProperty* Property, UO
 	check(Property);
 	if (!RequiredMetaClass)
 	{
-		UE_LOG(LogProperty, Error, TEXT("ParseObjectPropertyValue Error: RequiredMetaClass is null, for property: %s "), *Property->GetFullName());
+		UE_LOGF(LogProperty, Error, "ParseObjectPropertyValue Error: RequiredMetaClass is null, for property: %ls ", *Property->GetFullName());
 		out_ResolvedValue = nullptr;
 		return false;
 	}
@@ -370,16 +361,18 @@ bool FObjectPropertyBase::ParseObjectPropertyValue(const FProperty* Property, UO
 
 		bool bWarnOnnullptr = (PortFlags&PPF_CheckReferences)!=0;
 
-		if( *Buffer == TCHAR('\'') )
+		if (*Buffer == TEXT('\''))
 		{
+			// This is likely the remnants of stripping off the class part of a fully qualified object path
+			// eg) /Script/Module.Class'/Game/Foo.Foo:Name With A Space.Bar' -> '/Game/Foo.Foo:Name With A Space.Bar'
+			// We walk to the next ' so that we correctly handle object paths with spaces in them, which is technically 
+			// not allowed by INVALID_OBJECTNAME_CHARACTERS, but happens all the time in BPs
 			Temp.Reset();
-			Buffer = FPropertyHelpers::ReadToken( ++Buffer, /* out */ Temp, true);
-			if( Buffer == nullptr )
 			{
-				return false;
+				const int32 MaxTokenLength = FName::StringBufferSize - 1;
+				Buffer = FPropertyHelpers::ReadTerminatedToken(++Buffer, /*Out*/Temp, TEXT('\''), &MaxTokenLength);
 			}
-
-			if( *Buffer++ != TCHAR('\'') )
+			if (!Buffer || *Buffer++ != TEXT('\''))
 			{
 				return false;
 			}
@@ -398,7 +391,7 @@ bool FObjectPropertyBase::ParseObjectPropertyValue(const FProperty* Property, UO
 		{
 			if (bWarnOnnullptr )
 			{
-				UE_LOG(LogProperty, Error, TEXT("%s: bad cast in '%s'"), *Property->GetFullName(), InBuffer );
+				UE_LOGF(LogProperty, Error, "%ls: bad cast in '%ls'", *Property->GetFullName(), InBuffer );
 			}
 
 			out_ResolvedValue = nullptr;
@@ -410,7 +403,7 @@ bool FObjectPropertyBase::ParseObjectPropertyValue(const FProperty* Property, UO
 		{
 			if( bWarnOnnullptr )
 			{
-				UE_LOG(LogProperty, Warning, TEXT("%s: unresolved reference to '%s'"), *Property->GetFullName(), InBuffer );
+				UE_LOGF(LogProperty, Warning, "%ls: unresolved reference to '%ls'", *Property->GetFullName(), InBuffer );
 			}
 			return false;
 		}
@@ -419,14 +412,32 @@ bool FObjectPropertyBase::ParseObjectPropertyValue(const FProperty* Property, UO
 	return true;
 }
 
-const TCHAR* FObjectPropertyBase::ImportText_Internal( const TCHAR* InBuffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText ) const
+const TCHAR* FObjectPropertyBase::ImportText_Internal(const TCHAR* InBuffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	const TCHAR* Buffer = InBuffer;
 	TObjectPtr<UObject> Result = nullptr;
 
 	bool bOk = ParseObjectPropertyValue(this, Parent, PropertyClass, PortFlags, Buffer, Result, FUObjectThreadContext::Get().GetSerializeContext());
 
-	if (Result && (PortFlags & PPF_InstanceSubobjects) != 0 && (HasAnyPropertyFlags(CPF_InstancedReference) || (Parent && Parent->GetClass()->ShouldUseDynamicSubobjectInstancing())))
+	bool bNeedsInstancing = false;
+	if (Result && ((PortFlags & PPF_InstanceSubobjects) != 0))
+	{
+		if (HasAnyPropertyFlags(CPF_InstancedReference))
+		{
+			// Always duplicate the imported reference for explicitly-instanced properties.
+			bNeedsInstancing = true;
+		}
+		else if (Parent && Parent->GetClass()->ShouldUseDynamicSubobjectInstancing())
+		{
+			// Only duplicate the imported reference when scoped to the parent or its archetype.
+			if (Result->IsInOuter(Parent) || Result->IsInOuter(Parent->GetArchetype()))
+			{
+				bNeedsInstancing = true;
+			}
+		}
+	}
+
+	if (bNeedsInstancing)
 	{
 		FName DesiredName = Result->GetFName();
 
@@ -434,7 +445,7 @@ const TCHAR* FObjectPropertyBase::ImportText_Internal( const TCHAR* InBuffer, vo
 		// 
 		if (UObject* ExistingObject = static_cast<UObject*>(FindObjectWithOuter(Parent, nullptr, DesiredName)))
 		{
-			ExistingObject->Rename(nullptr, nullptr, REN_DontCreateRedirectors);
+			ExistingObject->Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}
 		
 		const EObjectFlags MaskedOuterFlags = Parent ? Parent->GetMaskedFlags(RF_PropagateToSubObjects) : RF_AllFlags;
@@ -563,7 +574,7 @@ TObjectPtr<UObject> FObjectPropertyBase::FindImportedObject( const FProperty* Pr
 			}
 		}
 		// If we still can't find it, try to load it. (Only try to load fully qualified names)
-		if(!Result && Dot && !GIsSavingPackage)
+		if(!Result && Dot && !UE::IsSavingPackage())
 		{
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE 
 			FSoftObjectPath Path(Text);
@@ -592,7 +603,7 @@ TObjectPtr<UObject> FObjectPropertyBase::FindImportedObject( const FProperty* Pr
 			{
 				const uint32 LoadFlags = LOAD_NoWarn | LOAD_FindIfFail;		
 
-				UE_LOG(LogProperty, Verbose, TEXT("FindImportedObject is attempting to import [%s] (class = %s) with StaticLoadObject"), Text, *GetFullNameSafe(ObjectClass));
+				UE_LOGF(LogProperty, Verbose, "FindImportedObject is attempting to import [%ls] (class = %ls) with StaticLoadObject", Text, *GetFullNameSafe(ObjectClass));
 				Result = StaticLoadObject(ObjectClass, nullptr, Text, nullptr, LoadFlags, nullptr, true);
 
 #if USE_DEFERRED_DEPENDENCY_CHECK_VERIFICATION_TESTS
@@ -610,7 +621,7 @@ TObjectPtr<UObject> FObjectPropertyBase::FindImportedObject( const FProperty* Pr
 		const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(Property);
 		if (!ObjectProperty || !ObjectProperty->AllowCrossLevel())
 		{
-			UE_LOG(LogProperty, Warning, TEXT("Illegal TEXT reference to a private object in external package (%s) from referencer (%s).  Import failed..."), *Result->GetFullName(), *OwnerObject->GetFullName());
+			UE_LOGF(LogProperty, Warning, "Illegal TEXT reference to a private object in external package (%ls) from referencer (%ls).  Import failed...", *Result->GetFullName(), *OwnerObject->GetFullName());
 			Result = nullptr;
 		}
 	}
@@ -676,7 +687,7 @@ void FObjectPropertyBase::SetObjectPropertyValue(void* PropertyValueAddress, UOb
 	}
 	else
 	{
-		UE_LOG(LogProperty, Verbose /*Warning*/, TEXT("Trying to assign null object value to non-nullable \"%s\""), *GetFullName());
+		UE_LOGF(LogProperty, Verbose /*Warning*/, "Trying to assign null object value to non-nullable \"%ls\"", *GetFullName());
 	}
 }
 
@@ -688,7 +699,7 @@ void FObjectPropertyBase::SetObjectPtrPropertyValue(void* PropertyValueAddress, 
 	}
 	else
 	{
-		UE_LOG(LogProperty, Verbose /*Warning*/, TEXT("Trying to assign null object value to non-nullable \"%s\""), *GetFullName());
+		UE_LOGF(LogProperty, Verbose /*Warning*/, "Trying to assign null object value to non-nullable \"%ls\"", *GetFullName());
 	}
 }
 
@@ -700,7 +711,7 @@ void FObjectPropertyBase::SetObjectPropertyValue_InContainer(void* ContainerAddr
 	}
 	else
 	{
-		UE_LOG(LogProperty, Verbose /*Warning*/, TEXT("Trying to assign null object value to non-nullable \"%s\""), *GetFullName());
+		UE_LOGF(LogProperty, Verbose /*Warning*/, "Trying to assign null object value to non-nullable \"%ls\"", *GetFullName());
 	}
 }
 
@@ -712,7 +723,7 @@ void FObjectPropertyBase::SetObjectPtrPropertyValue_InContainer(void* ContainerA
 	}
 	else
 	{
-		UE_LOG(LogProperty, Verbose /*Warning*/, TEXT("Trying to assign null object value to non-nullable \"%s\""), *GetFullName());
+		UE_LOGF(LogProperty, Verbose /*Warning*/, "Trying to assign null object value to non-nullable \"%ls\"", *GetFullName());
 	}
 }
 
@@ -778,7 +789,10 @@ static bool CanPropertyHoldObject(const FObjectPropertyBase* Prop, TObjectPtr<co
 
 UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* ExistingValue, FString* OutFailureReason, const void* Defaults) const
 {
+	UObject* Template = nullptr;
+	UClass* NewClass = PropertyClass;
 	UObject* NewDefaultObjectValue = nullptr;
+	bool bCanPropertyHoldExistingValue = false;
 
 	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
 	UObject* Outer = SerializeContext ? SerializeContext->SerializedObject : nullptr;
@@ -786,10 +800,6 @@ UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* Ex
 	{
 		Outer = GetTransientPackage();
 	}
-
-	// Filter out any flags that do not belong to the RF_Load or RF_PropagateToSubObjects groups. We mostly want to exclude
-	// UObject life-time and internal GC flags.
-	const EObjectFlags FlagsToKeepMask = (RF_Load | RF_PropagateToSubObjects);
 
 	if (ExistingValue)
 	{
@@ -800,10 +810,9 @@ UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* Ex
 			if (ExistingValue->IsTemplate() && 	// Existing value is a template so we can construct a new value with it as the archetype
 				ExistingValue->GetOuter() != Outer) // Unless the template's Outer is the same as the new Outer in which case the template (ExistingValue) IS the object we can reuse
 			{
-				EObjectFlags NewFlags = ExistingValue->GetFlags() & FlagsToKeepMask;
-
 				// We probably got here because an object value failed to load (missing import class) and the property is left with a template of default subobject
-				NewDefaultObjectValue = NewObject<UObject>(Outer, ExistingValue->GetClass(), NAME_None, NewFlags, ExistingValue);
+				Template = ExistingValue;
+				NewClass = ExistingValueClass;
 			}
 			else
 			{
@@ -811,12 +820,18 @@ UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* Ex
 				// Similar to the above condition but the property was not referencing an instanced value in which case it's ok to leave the CDO default here
 				NewDefaultObjectValue = ExistingValue;
 			}
+
+			bCanPropertyHoldExistingValue = true;
 		}
 	}
 
 	// We cannot know which object to create if the class is abstract or if there is a required interface
 	if (!NewDefaultObjectValue)
 	{
+#if WITH_METADATA
+		UClass* MetaDataClass = this->GetOwnerProperty()->GetClassMetaData(TEXT("ObjectMustImplement"));
+#endif
+
 		if (!ensureMsgf(PropertyClass, TEXT("Malformed %s: PropertyClass=null."), *GetFullName()))
 		{
 			if (OutFailureReason)
@@ -824,15 +839,17 @@ UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* Ex
 				*OutFailureReason = TEXT("malformed property: PropertyClass=null");
 			}
 		}
-		else if (PropertyClass->HasAnyClassFlags(CLASS_Abstract))
+		else if (NewClass->HasAnyClassFlags(CLASS_Abstract))
 		{
 			if (OutFailureReason)
 			{
-				*OutFailureReason = FString::Printf(TEXT("class '%s' is abstract"), *PropertyClass->GetName());
+				*OutFailureReason = FString::Printf(TEXT("class '%s' is abstract"), *NewClass->GetName());
 			}
 		}
 #if WITH_METADATA
-		else if (UClass* MetaDataClass = this->GetOwnerProperty()->GetClassMetaData(TEXT("ObjectMustImplement")))
+		// CanPropertyHoldObject has already determined that we can instantiate an object with NewClass so when bCanPropertyHoldExistingValue
+		// is true we bypass the check for 'ObjectMustImplement'. 
+		else if (!bCanPropertyHoldExistingValue && MetaDataClass)
 		{
 			if (OutFailureReason)
 			{
@@ -847,20 +864,46 @@ UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* Ex
 			// We can use the existing name if: 
 			// a) there is no existing object with that name in the outer, or
 			// b) we are replacing an object of the same type.
-			bool bCanReplaceObjectWithExistingName = !ObjectWithExistingName || ObjectWithExistingName->GetClass()->IsChildOf(PropertyClass);
+			bool bCanReplaceObjectWithExistingName = !ObjectWithExistingName || ObjectWithExistingName->GetClass()->IsChildOf(NewClass);
 
 			FName NewName = (bCanReplaceObjectWithExistingName) ? ExistingName : NAME_None;
-			EObjectFlags NewFlags = ExistingValue ? (ExistingValue->GetFlags() & FlagsToKeepMask) : RF_NoFlags;
-			UObject* Template = Defaults ? GetObjectPropertyValue(Defaults) : nullptr;
-			if (Template && !Template->IsA(PropertyClass))
+
+			// Filter out any flags that do not belong to the RF_Load or RF_PropagateToSubObjects groups. We mostly want to exclude
+			// UObject life-time and internal GC flags.
+			EObjectFlags NewFlags = Outer->GetMaskedFlags(RF_PropagateToSubObjects);
+			if (ExistingValue && ExistingValue != Template)
+			{
+				NewFlags |= ExistingValue->GetMaskedFlags(RF_Load | RF_Transient);
+			}
+			
+			// We might be in the middle of serializing the containing object, so we have to treat the default value as if it were
+			// also being loaded in order to defer any subobject instancing and bytecode execution until after the load is complete.
+			if (SerializeContext && Outer->HasAnyFlags(RF_WasLoaded) && !Outer->HasAnyFlags(RF_LoadCompleted))
+			{
+				NewFlags |= RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects;
+			}
+			
+			if (!Template && Defaults)
+			{
+				Template = GetObjectPropertyValue(Defaults);
+			}
+			
+			if (Template && !Template->IsA(NewClass))
 			{
 				Template = nullptr;
 			}
 
-			// Existing value did not exist or it could not be used as a template
+			// Existing value did not exist, was not type-compatible or is being used as a template
 			// Existing value may be null in case we were serializing an array of UObjects that failed to load (missing import class). Since the array is first pre-allocated with null values
 			// it will not have any existing objects to instantiate
-			NewDefaultObjectValue = NewObject<UObject>(Outer, PropertyClass, NewName, NewFlags, Template);
+			NewDefaultObjectValue = NewObject<UObject>(Outer, NewClass, NewName, NewFlags, Template);
+
+			// Register the new value as a loaded object if necessary to make sure it gets included in the PostLoad phase.
+			if (SerializeContext && NewDefaultObjectValue->HasAnyFlags(RF_NeedLoad))
+			{
+				NewDefaultObjectValue->ClearFlags(RF_NeedLoad);
+				SerializeContext->AddLoadedObject(NewDefaultObjectValue);
+			}
 		}
 	}
 
@@ -877,7 +920,7 @@ void FObjectPropertyBase::CheckValidObject(void* ValueAddress, TObjectPtr<UObjec
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	// Verifying the object class will result in resolving remote objects and we don't want that.
 	// However, since remote objects are guarnteed to have compatible binaries it's not required to validate objects.
-	if (Object.IsRemote())
+	if (Object.GetResidence() != EResidence::Local)
 	{
 		return;
 	}
@@ -887,7 +930,7 @@ void FObjectPropertyBase::CheckValidObject(void* ValueAddress, TObjectPtr<UObjec
 	// object type expected by the property...
 
 	UClass* ObjectClass = Object.GetClass();
-	UE_CLOG(!ObjectClass, LogProperty, Fatal, TEXT("Object without class referenced by %s, object: 0x%016llx %s"), *GetPathName(), (int64)(PTRINT)ValueAddress, *Object.GetPathName());
+	UE_CLOGF(!ObjectClass, LogProperty, Fatal, "Object without class referenced by %ls, object: 0x%016llx %ls", *GetPathName(), (int64)(PTRINT)ValueAddress, *Object.GetPathName());
 
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 	auto IsDeferringValueLoad = [&]()
@@ -929,8 +972,8 @@ void FObjectPropertyBase::CheckValidObject(void* ValueAddress, TObjectPtr<UObjec
 			}
 			if (!HasAnyPropertyFlags(CPF_NonNullable))
 			{
-				UE_LOG(LogProperty, Warning,
-					TEXT("Serialized %s for a property of %s. Reference will be nulled.\n    ReferencingObject = %s\n    Property = %s\n    Item = %s"),
+				UE_LOGF(LogProperty, Warning,
+					"Serialized %ls for a property of %ls. Reference will be nulled.\n    ReferencingObject = %ls\n    Property = %ls\n    Item = %ls",
 					*ObjectClass->GetFullName(),
 					*PropertyClass->GetFullName(),
 					*GetFullNameSafe(Outer),
@@ -956,8 +999,8 @@ void FObjectPropertyBase::CheckValidObject(void* ValueAddress, TObjectPtr<UObjec
 
 				if (DefaultValue)
 				{
-					UE_LOG(LogProperty, Warning,
-						TEXT("Serialized %s for a non-nullable property of %s but %s. Reference will be defaulted to %s (previously: %s).\n    ReferencingObject = %s\n    Property = %s\n    Item = %s"),
+					UE_LOGF(LogProperty, Warning,
+						"Serialized %ls for a non-nullable property of %ls but %ls. Reference will be defaulted to %ls (previously: %ls).\n    ReferencingObject = %ls\n    Property = %ls\n    Item = %ls",
 						*ObjectClass->GetFullName(),
 						*PropertyClass->GetFullName(),
 						*HoldFailReasonString,
@@ -970,8 +1013,8 @@ void FObjectPropertyBase::CheckValidObject(void* ValueAddress, TObjectPtr<UObjec
 				}
 				else if (NonNullableBehavior == ENonNullableBehavior::LogWarning)
 				{
-					UE_LOG(LogProperty, Warning,
-						TEXT("Serialized %s for a non-nullable property of %s but %s. Reference will be nulled%s (previously: %s) - will cause a runtime error if accessed.\n    ReferencingObject = %s\n    Property = %s\n    Item = %s"),
+					UE_LOGF(LogProperty, Warning,
+						"Serialized %ls for a non-nullable property of %ls but %ls. Reference will be nulled%ls (previously: %ls) - will cause a runtime error if accessed.\n    ReferencingObject = %ls\n    Property = %ls\n    Item = %ls",
 						*ObjectClass->GetFullName(),
 						*PropertyClass->GetFullName(),
 						*HoldFailReasonString,
@@ -984,8 +1027,8 @@ void FObjectPropertyBase::CheckValidObject(void* ValueAddress, TObjectPtr<UObjec
 				}
 				else
 				{
-					UE_LOG(LogProperty, Error,
-						TEXT("Serialized %s for a non-nullable property of %s but %s. Reference will be nulled%s (previously: %s) - will cause a runtime error if accessed.\n    ReferencingObject = %s\n    Property = %s\n    Item = %s"),
+					UE_LOGF(LogProperty, Error,
+						"Serialized %ls for a non-nullable property of %ls but %ls. Reference will be nulled%ls (previously: %ls) - will cause a runtime error if accessed.\n    ReferencingObject = %ls\n    Property = %ls\n    Item = %ls",
 						*ObjectClass->GetFullName(),
 						*PropertyClass->GetFullName(),
 						*HoldFailReasonString,

@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -90,13 +91,14 @@ namespace UnrealBuildTool
 	/// </summary>
 	class GitSourceFileWorkingSet : ISourceFileWorkingSet
 	{
-		DirectoryReference RootDir;
+		readonly DirectoryReference RootDir;
 		Process? BackgroundProcess;
-		HashSet<FileReference> Files;
-		List<DirectoryReference> Directories;
-		List<string> ErrorOutput;
-		GitSourceFileWorkingSet? Inner;
-		ILogger Logger;
+		readonly Lock BackgroundProcessDisposeLock = new();
+		readonly Lazy<bool> BackgroundProcessDone;
+		readonly HashSet<FileReference> Files;
+		readonly List<DirectoryReference> Directories;
+		readonly List<string> ErrorOutput;
+		readonly GitSourceFileWorkingSet? Inner;
 
 		/// <summary>
 		/// Constructor
@@ -112,16 +114,16 @@ namespace UnrealBuildTool
 			Directories = [];
 			ErrorOutput = [];
 			this.Inner = Inner;
-			this.Logger = Logger;
 
 			Logger.LogInformation("Using 'git status' to determine working set for adaptive non-unity build ({RootDir}).", RootDir);
 
+			string Arguments = "--no-optional-locks status --porcelain";
 			BackgroundProcess = new()
 			{
 				StartInfo = new()
 				{
 					FileName = GitPath,
-					Arguments = "--no-optional-locks status --porcelain",
+					Arguments = Arguments,
 					WorkingDirectory = RootDir.FullName,
 					RedirectStandardOutput = true,
 					RedirectStandardError = true,
@@ -138,58 +140,43 @@ namespace UnrealBuildTool
 			}
 			catch
 			{
+				Logger.LogInformation("Failed to start git process using command line {GitPath} {Arguments}", GitPath, Arguments);
 				BackgroundProcess.Dispose();
 				BackgroundProcess = null;
 			}
-		}
 
-		/// <summary>
-		/// Terminates the background process.
-		/// </summary>
-		private void TerminateBackgroundProcess()
-		{
-			if (BackgroundProcess != null)
+			BackgroundProcessDone = new Lazy<bool>(() =>
 			{
-				if (BackgroundProcess?.HasExited == false)
+				if (BackgroundProcess == null)
 				{
-					try
-					{
-						BackgroundProcess?.Kill();
-					}
-					catch
-					{
-					}
+					return true;
 				}
-				WaitForBackgroundProcess();
-			}
-		}
 
-		/// <summary>
-		/// Waits for the background to terminate.
-		/// </summary>
-		private void WaitForBackgroundProcess()
-		{
-			if (BackgroundProcess != null)
-			{
-				if (BackgroundProcess?.WaitForExit(500) == false)
+				using ITimelineEvent _ = Timeline.ScopeEvent("GitWait");
+
+				if (BackgroundProcess.WaitForExit(500) == false)
 				{
 					Logger.LogInformation("Waiting for 'git status' command to complete");
 				}
-				if (BackgroundProcess?.WaitForExit(15000) == false)
+				if (BackgroundProcess.WaitForExit(15000) == false)
 				{
 					Logger.LogInformation("Terminating git child process due to timeout");
 					try
 					{
-						BackgroundProcess?.Kill();
+						BackgroundProcess.Kill();
 					}
 					catch
 					{
 					}
 				}
-				BackgroundProcess?.WaitForExit();
-				BackgroundProcess?.Dispose();
-				BackgroundProcess = null;
-			}
+				BackgroundProcess.WaitForExit();
+				lock (BackgroundProcessDisposeLock)
+				{
+					BackgroundProcess.Dispose();
+					BackgroundProcess = null;
+				}
+				return true;
+			});
 		}
 
 		/// <summary>
@@ -197,7 +184,22 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void Dispose()
 		{
-			TerminateBackgroundProcess();
+			lock (BackgroundProcessDisposeLock)
+			{
+				if (BackgroundProcess != null && !BackgroundProcess.HasExited)
+				{
+					try
+					{
+						BackgroundProcess.Kill();
+						BackgroundProcess.Dispose();
+						BackgroundProcess = null;
+					}
+					catch
+					{
+					}
+				}
+			}
+			bool _ = BackgroundProcessDone.Value;
 
 			Inner?.Dispose();
 		}
@@ -215,7 +217,8 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			WaitForBackgroundProcess();
+			bool _ = BackgroundProcessDone.Value;
+
 			if (Files.Contains(File.Location) || Directories.Any(x => File.Location.IsUnderDirectory(x)))
 			{
 				return true;
@@ -247,7 +250,7 @@ namespace UnrealBuildTool
 					MaxIdx--;
 				}
 
-				int ArrowIdx = Args.Data.IndexOf(" -> ", MinIdx, MaxIdx - MinIdx);
+				int ArrowIdx = Args.Data.IndexOf(" -> ", MinIdx, MaxIdx - MinIdx, StringComparison.Ordinal);
 				if (ArrowIdx == -1)
 				{
 					AddPath(Args.Data.Substring(MinIdx, MaxIdx - MinIdx));
@@ -278,7 +281,7 @@ namespace UnrealBuildTool
 		/// <param name="Path">Path to be added</param>
 		void AddPath(string Path)
 		{
-			if (Path.EndsWith("/"))
+			if (Path.EndsWith('/'))
 			{
 				Directories.Add(DirectoryReference.Combine(RootDir, Path));
 			}
@@ -302,11 +305,13 @@ namespace UnrealBuildTool
 			Git
 		};
 
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by XML configuration.
 		/// <summary>
 		/// Sets the provider to use for determining the working set.
 		/// </summary>
 		[XmlConfigFile]
 		static ProviderType Provider = ProviderType.Default;
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Sets the path to use for the repository. Interpreted relative to the Unreal Engine root directory (the folder above the Engine folder) -- if relative.
@@ -357,7 +362,7 @@ namespace UnrealBuildTool
 				{
 					return WorkingSet;
 				}
-				else if (TryCreatePerforceWorkingSet(RootDir, ProjectDirs, Logger, out WorkingSet))
+				else if (TryCreatePerforceWorkingSet(RootDir, out WorkingSet))
 				{
 					return WorkingSet;
 				}
@@ -396,7 +401,7 @@ namespace UnrealBuildTool
 			return OutWorkingSet != null;
 		}
 
-		static bool TryCreatePerforceWorkingSet(DirectoryReference RootDir, IEnumerable<DirectoryReference> ProjectDirs, ILogger Logger, [NotNullWhen(true)] out ISourceFileWorkingSet? OutWorkingSet)
+		static bool TryCreatePerforceWorkingSet(DirectoryReference RootDir, [NotNullWhen(true)] out ISourceFileWorkingSet? OutWorkingSet)
 		{
 			PerforceSourceFileWorkingSet? WorkingSet = null;
 			// If an installed engine, or the root directory contains any read-only files assume this is a perforce working set

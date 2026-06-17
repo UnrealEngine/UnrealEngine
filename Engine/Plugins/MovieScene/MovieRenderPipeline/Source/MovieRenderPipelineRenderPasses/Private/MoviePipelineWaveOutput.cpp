@@ -115,9 +115,11 @@ void UMoviePipelineWaveOutput::BeginFinalizeImpl()
 		FormatOverrides.Add(TEXT("render_pass"), TEXT("Audio"));
 		FormatOverrides.Add(TEXT("ext"), TEXT("wav"));
 
+		// Append the submix name to have a different .wav output per submix
+		FString FileNameWithSubmix = FileNameFormatString + Segment.SubmixName;
 		FMoviePipelineFormatArgs FinalFormatArgs;
 		FString FinalFilePath;
-		GetPipeline()->ResolveFilenameFormatArguments(FileNameFormatString, FormatOverrides, FinalFilePath, FinalFormatArgs, &Segment.OutputState);
+		GetPipeline()->ResolveFilenameFormatArguments(FileNameWithSubmix, FormatOverrides, FinalFilePath, FinalFormatArgs, &Segment.OutputState);
 
 		if (FPaths::IsRelative(FinalFilePath))
 		{
@@ -147,7 +149,7 @@ void UMoviePipelineWaveOutput::BeginFinalizeImpl()
 		double StartTime = FPlatformTime::Seconds();
 		Audio::TSampleBuffer<int16> SampleBuffer = Audio::TSampleBuffer<int16>(Segment.SegmentData.GetData(), Segment.SegmentData.Num(), Segment.NumChannels, Segment.SampleRate);
 		OutputSegment->SampleBuffer.Append(SampleBuffer.GetData(), Segment.SegmentData.Num(), Segment.NumChannels, Segment.SampleRate);
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Audio Segment took %f seconds to convert to a sample buffer."), (FPlatformTime::Seconds() - StartTime));
+		UE_LOGF(LogMovieRenderPipeline, Log, "Audio Segment took %f seconds to convert to a sample buffer.", (FPlatformTime::Seconds() - StartTime));
 	}
 
 	for(FOutputSegment& Segment : FinalSegments)
@@ -155,6 +157,7 @@ void UMoviePipelineWaveOutput::BeginFinalizeImpl()
 		MoviePipeline::FMoviePipelineOutputFutureData OutputData;
 		OutputData.Shot = GetPipeline()->GetActiveShotList()[Segment.ShotIndex];
 		OutputData.PassIdentifier = FMoviePipelinePassIdentifier(TEXT("Audio"));
+		OutputData.OriginSettingClass = GetClass();
 
 		// Do this before we start manipulating the filepath for the audio API
 		OutputData.FilePath = Segment.FilePath;
@@ -178,7 +181,7 @@ void UMoviePipelineWaveOutput::BeginFinalizeImpl()
 	// longer than 0.5s to write to disk.
 	if (const TConsoleVariableData<float>* CVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("MovieRenderPipeline.WaveOutput.WriteDelay")))
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Delaying main thread for %f seconds while audio writes to disk."), CVar->GetValueOnGameThread());
+		UE_LOGF(LogMovieRenderPipeline, Log, "Delaying main thread for %f seconds while audio writes to disk.", CVar->GetValueOnGameThread());
 		FPlatformProcess::Sleep(CVar->GetValueOnGameThread());
 	}
 }
@@ -187,14 +190,14 @@ void UMoviePipelineWaveOutput::OnShotFinishedImpl(const UMoviePipelineExecutorSh
 {
 	if (bFlushToDisk)
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("UMoviePipelineWaveOutput flushing disk..."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "UMoviePipelineWaveOutput flushing disk...");
 		const double FlushBeginTime = FPlatformTime::Seconds();
 
 		BeginFinalizeImpl();
 		FinalizeImpl();
 
 		const float ElapsedS = float((FPlatformTime::Seconds() - FlushBeginTime));
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Finished flushing tasks to disk after %2.2fs!"), ElapsedS);
+		UE_LOGF(LogMovieRenderPipeline, Log, "Finished flushing tasks to disk after %2.2fs!", ElapsedS);
 	}
 }
 

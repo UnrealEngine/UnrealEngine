@@ -1,12 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using Microsoft.Extensions.Logging;
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 
 namespace EpicGames.UBA.Impl
 {
+	/// <summary>
+	/// Logger implementation which logs to an ILogger
+	/// </summary>
 	internal class LoggerImpl : ILogger
 	{
 		delegate void BeginScopeCallback();
@@ -18,12 +22,9 @@ namespace EpicGames.UBA.Impl
 		readonly BeginScopeCallback _beginScopeCallbackDelegate;
 		readonly EndScopeCallback _endScopeCallbackDelegate;
 		readonly LogCallback _logCallbackDelegate;
-		readonly object _lock = new object();
+		readonly Lock _lock = new();
 
 		#region DllImport
-		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern nint GetDefaultLogWriter();
-
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern nint CreateCallbackLogWriter(BeginScopeCallback begin, EndScopeCallback end, LogCallback log);
 
@@ -31,18 +32,31 @@ namespace EpicGames.UBA.Impl
 		static extern void DestroyCallbackLogWriter(nint logger);
 		#endregion
 
-		public LoggerImpl(Microsoft.Extensions.Logging.ILogger logger)
+		public LoggerImpl(Microsoft.Extensions.Logging.ILogger logger, bool makeGlobal)
 		{
 			_logger = logger;
 			_beginScopeCallbackDelegate = BeginScope;
 			_endScopeCallbackDelegate = EndScope;
 			_logCallbackDelegate = Log;
 			_handle = CreateCallbackLogWriter(_beginScopeCallbackDelegate, _endScopeCallbackDelegate, _logCallbackDelegate);
+			if (makeGlobal)
+			{
+				try
+				{
+					GlobalLoggerImpl = this;
+				}
+				catch (EntryPointNotFoundException)
+				{
+				}
+			}
 		}
+
+		internal static LoggerImpl? GlobalLoggerImpl { set; get; }
 
 		#region IDisposable
 		~LoggerImpl() => Dispose(false);
 
+		/// <inheritdoc/>
 		public void Dispose()
 		{
 			Dispose(true);
@@ -64,35 +78,39 @@ namespace EpicGames.UBA.Impl
 		#endregion
 
 		#region ILogger
-
+		/// <inheritdoc/>
 		public nint GetHandle() => _handle;
 
-		public void BeginScope()
-		{
-			Monitor.Enter(_lock);
-		}
+		/// <inheritdoc/>
+		public void BeginScope() => _lock.Enter();
 
-		public void EndScope()
-		{
-			Monitor.Exit(_lock);
-		}
+		/// <inheritdoc/>
+		public void EndScope() => _lock.Exit();
 
+		/// <inheritdoc/>
 		public void Log(LogEntryType type, string message)
 		{
+			LogLevel logLevel = LogEntryTypeToLogLevel(type);
 			lock (_lock)
 			{
-				switch (type)
-				{
-					case LogEntryType.Error: _logger.LogError("{Message}", message); break;
-					case LogEntryType.Warning: _logger.LogWarning("{Message}", message); break;
-					case LogEntryType.Info: _logger.LogInformation("{Message}", message); break;
-					case LogEntryType.Detail: _logger.LogDebug("{Message}", message); break;
-					case LogEntryType.Debug: _logger.LogDebug("{Message}", message); break;
-				}
+				_logger.Log(logLevel, KnownLogEvents.UBA, "{Message}", message);
 			}
 		}
 		#endregion
 
 		void Log(LogEntryType type, nint ptr, uint len) => Log(type, Marshal.PtrToStringAuto(ptr, (int)len) ?? String.Empty);
+
+		static LogLevel LogEntryTypeToLogLevel(LogEntryType type)
+		{
+			switch (type)
+			{
+				case LogEntryType.Error: return LogLevel.Error;
+				case LogEntryType.Warning: return LogLevel.Warning;
+				case LogEntryType.Info: return LogLevel.Information;
+				case LogEntryType.Detail:
+				case LogEntryType.Debug:
+				default: return LogLevel.Debug;
+			}
+		}
 	}
 }

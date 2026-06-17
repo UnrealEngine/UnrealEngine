@@ -1768,11 +1768,11 @@ void FAssetTable::AddDefaultColumns()
 		{
 			int32 RowIndex = *StartingNodes.CreateConstIterator();
 			const FAssetTableRow& Row = *OwningTable.GetAsset(RowIndex);
-			UE_LOG(LogInsights, Log, TEXT("ComputeTotalSizeExternalDependencies(%s%s) : %.3fs"), Row.Path, Row.Name, Duration);
+			UE_LOGF(LogInsights, Log, "ComputeTotalSizeExternalDependencies(%ls%ls) : %.3fs", Row.Path, Row.Name, Duration);
 		}
 		else
 		{
-			UE_LOG(LogInsights, Log, TEXT("ComputeTotalSizeExternalDependencies(<%d Assets>) --> %d Dependencies : %.3fs"), StartingNodes.Num(), NumDependenciesIncluded, Duration);
+			UE_LOGF(LogInsights, Log, "ComputeTotalSizeExternalDependencies(<%d Assets>) --> %d Dependencies : %.3fs", StartingNodes.Num(), NumDependenciesIncluded, Duration);
 		}
 	}
 
@@ -1796,7 +1796,7 @@ int64 FAssetTableRow::GetOrComputeTotalSizeUniqueDependencies(const FAssetTable&
 		const double Duration = Stopwatch.GetAccumulatedTime();
 		if (Duration > 0.2f)
 		{
-			UE_LOG(LogInsights, Log, TEXT("ComputeDependencySizes(%s%s) : %.3fs"), Path, Name, Duration);
+			UE_LOGF(LogInsights, Log, "ComputeDependencySizes(%ls%ls) : %.3fs", Path, Name, Duration);
 		}
 	}
 	return TotalSizeUniqueDependencies;
@@ -1819,7 +1819,7 @@ int64 FAssetTableRow::GetOrComputeTotalSizeSharedDependencies(const FAssetTable&
 		const double Duration = Stopwatch.GetAccumulatedTime();
 		if (Duration > 1.0)
 		{
-			UE_LOG(LogInsights, Log, TEXT("ComputeDependencySizes(%s%s) : %.3fs"), Path, Name, Duration);
+			UE_LOGF(LogInsights, Log, "ComputeDependencySizes(%ls%ls) : %.3fs", Path, Name, Duration);
 		}
 	}
 	return TotalSizeSharedDependencies;

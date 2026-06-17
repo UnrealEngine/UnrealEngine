@@ -6,7 +6,7 @@
 #if WITH_ACCESSIBILITY
 #include "Widgets/Accessibility/SlateCoreAccessibleWidgets.h"
 #endif
-
+#include "Debugging/SlateCrashReporterHandler.h"
 
 SLATE_IMPLEMENT_WIDGET(SImage)
 void SImage::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
@@ -43,6 +43,10 @@ void SImage::Construct( const FArguments& InArgs )
 
 int32 SImage::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
+#if UE_WITH_SLATE_CRASHREPORTER
+	UE_SLATE_CRASH_REPORTER_CONTEXT_SCOPE(*this, "ImagePaint");
+#endif
+
 	const FSlateBrush* ImageBrush = ImageAttribute.Get();
 
 	if ((ImageBrush != nullptr) && (ImageBrush->DrawAs != ESlateBrushDrawType::NoDrawType))

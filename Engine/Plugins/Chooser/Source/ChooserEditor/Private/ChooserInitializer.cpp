@@ -13,14 +13,14 @@
 #define LOCTEXT_NAMESPACE "ChooserInitializer"
 
 
-void FGenericChooserInitializer::Initialize(UChooserTable* Chooser) const
+void FGenericChooserInitializer::InitializeSignature(UChooserSignature* Chooser) const
 {
 	Chooser->ContextData = ContextData;
 	Chooser->ResultType = ResultType;
 	Chooser->OutputObjectType = OutputObjectType;
 }
 
-void FChooserPlayerInitializer::Initialize(UChooserTable* Chooser) const
+void FChooserPlayerInitializer::InitializeSignature(UChooserSignature* Chooser) const
 {
 	Chooser->ContextData.SetNum(2);
 	Chooser->ContextData[0].InitializeAs(FContextObjectTypeClass::StaticStruct());
@@ -43,7 +43,7 @@ void FChooserPlayerInitializer::Initialize(UChooserTable* Chooser) const
 	Chooser->OutputObjectType = UAnimationAsset::StaticClass();
 }
 
-void FNoPrimaryResultChooserInitializer::Initialize(UChooserTable* Chooser) const
+void FNoPrimaryResultChooserInitializer::InitializeSignature(UChooserSignature* Chooser) const
 {
 	Chooser->ContextData = ContextData;
 	Chooser->ResultType = EObjectChooserResultType::NoPrimaryResult;

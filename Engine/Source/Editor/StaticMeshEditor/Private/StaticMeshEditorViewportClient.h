@@ -43,6 +43,9 @@ public:
 	virtual FMatrix GetWidgetCoordSystem() const override;
 	virtual ECoordSystem GetWidgetCoordSystemSpace() const override;
 	virtual bool ShouldOrbitCamera() const override;
+	
+	virtual bool BeginTransform(const FGizmoState& InState) override;
+	virtual bool EndTransform(const FGizmoState& InState) override;
 
 	/** 
 	 *	Updates the static mesh and static mesh component being used in the Static Mesh Editor.
@@ -179,6 +182,8 @@ protected:
 	void UpdateComplexCollisionDisplay();
 private:
 	bool IsCustomModeUsingWidget() const;
+
+	void BeginManipulation(bool bDuplicate);
 
 	/** The Simplygon logo to be drawn when Simplygon has been used on the static mesh. */
 	UTexture2D* SimplygonLogo;

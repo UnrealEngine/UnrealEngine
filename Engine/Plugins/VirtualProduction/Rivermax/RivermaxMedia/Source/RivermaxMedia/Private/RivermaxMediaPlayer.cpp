@@ -50,6 +50,38 @@ DECLARE_GPU_STAT(RivermaxSource_SampleConversion);
 
 namespace UE::RivermaxMedia
 {
+	/** Concrete IRivermaxAncSample implementation used by the ANC input stream. */
+	class FRivermaxAncSample : public IRivermaxAncSample
+	{
+	public:
+		/** RTP timestamp set when the frame is requested; used to match this ANC sample to its video frame. */
+		uint32 RTPTimestamp = 0;
+
+		virtual void SetAncData(uint16 InDID, uint16 InSDID, const TArray<uint16>& InUDWs) override
+		{
+			DID = InDID;
+			SDID = InSDID;
+			UDWs = InUDWs;
+		}
+		virtual uint16 GetDID() const override
+		{
+			return DID;
+		}
+		virtual uint16 GetSDID() const override
+		{
+			return SDID;
+		}
+		virtual const TArray<uint16>& GetUserDataWords() const override
+		{
+			return UDWs;
+		}
+
+	private:
+		uint16 DID = 0;
+		uint16 SDID = 0;
+		TArray<uint16> UDWs;
+	};
+
 	static TAutoConsoleVariable<int32> CVarRivermaxForcedFramelockLatency(
 		TEXT("Rivermax.Player.Latency"),
 		-1,
@@ -95,7 +127,7 @@ namespace UE::RivermaxMedia
 			}
 			else
 			{
-				UE_CALL_ONCE([&] { UE_LOG(LogRivermaxMedia, Warning, TEXT("Rivermax Timecode provider is required for accurate playback.")); });
+				UE_CALL_ONCE([&] { UE_LOGF(LogRivermaxMedia, Warning, "Rivermax Timecode provider is required for accurate playback."); });
 			}
 
 			// Rollover 24 hours.
@@ -138,7 +170,7 @@ namespace UE::RivermaxMedia
 
 		//Video related options
 		{
-			DesiredPixelFormat = (ERivermaxMediaSourcePixelFormat)Options->GetMediaOption(RivermaxMediaOption::PixelFormat, (int64)ERivermaxMediaSourcePixelFormat::RGB_8bit);
+			DesiredPixelFormat = (ERivermaxPixelFormat)Options->GetMediaOption(RivermaxMediaOption::PixelFormat, (int64)ERivermaxPixelFormat::RGB_8bit);
 			const bool bOverrideResolution = Options->GetMediaOption(RivermaxMediaOption::OverrideResolution, false);
 			bFollowsStreamResolution = !bOverrideResolution;
 		}
@@ -166,27 +198,54 @@ namespace UE::RivermaxMedia
 
 		if (InputStream == nullptr || !InputStream->Initialize(StreamOptions, *this))
 		{
-			UE_LOG(LogRivermaxMedia, Warning, TEXT("Failed to initialize Rivermax input stream."));
+			UE_LOGF(LogRivermaxMedia, Warning, "Failed to initialize Rivermax input stream.");
 			RivermaxThreadNewState = EMediaState::Error;
 			InputStream.Reset();
 			return false;
 		}
 
+		// Create ANC input streams for each entry configured in the media source.
+		if (Module)
+		{
+			if (const URivermaxMediaSource* RivermaxSource = Cast<URivermaxMediaSource>(Options->ToUObject()))
+			{
+				for (const FRivermaxAncStream& AncStreamConfig : RivermaxSource->AncStreams)
+				{
+					if (AncStreamConfig.StreamType == ERivermaxAncStreamType::None)
+					{
+						continue;
+					}
+
+					const UE::RivermaxCore::ERivermaxStreamType AncType = static_cast<UE::RivermaxCore::ERivermaxStreamType>(AncStreamConfig.StreamType);
+
+					TArray<char> AncSDP;
+					TUniquePtr<IRivermaxInputStream> NewAncInputStream = Module->CreateInputStream(AncType, AncSDP);
+					if (NewAncInputStream)
+					{
+						FRivermaxInputStreamOptions AncOptions;
+						AncOptions.InterfaceAddress = AncStreamConfig.InterfaceAddress;
+						AncOptions.StreamAddress    = AncStreamConfig.StreamAddress;
+						AncOptions.Port             = static_cast<uint32>(AncStreamConfig.Port);
+						AncOptions.FrameRate        = StreamOptions.FrameRate;
+						AncOptions.bUseGPUDirect    = false;
+
+						TUniquePtr<FAncStreamListener> NewListener = MakeUnique<FAncStreamListener>(*this);
+						if (NewAncInputStream->Initialize(AncOptions, *NewListener))
+						{
+							AncInputStreams.Add(MoveTemp(NewAncInputStream));
+							AncStreamListeners.Add(MoveTemp(NewListener));
+						}
+						else
+						{
+							UE_LOG(LogRivermaxMedia, Warning, TEXT("Failed to initialize ANC input stream."));
+						}
+					}
+				}
+			}
+		}
+
 		// Setup our different supported channels based on source settings
 		SetupSampleChannels();
-
-#if WITH_EDITOR
-		if (FEngineAnalytics::IsAvailable())
-		{
-			TArray<FAnalyticsEventAttribute> EventAttributes;
-
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), VideoTrackFormat.Dim.X)));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), VideoTrackFormat.Dim.Y)));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), *VideoFrameRate.ToPrettyText().ToString()));
-
-			FEngineAnalytics::GetProvider().RecordEvent(TEXT("MediaFramework.RivermaxSourceOpened"), EventAttributes);
-		}
-#endif
 
 		return true;
 	}
@@ -196,6 +255,16 @@ namespace UE::RivermaxMedia
 		RivermaxThreadNewState = EMediaState::Closed;
 
 		WaitForPendingTasks();
+
+		for (TUniquePtr<IRivermaxInputStream>& AncStream : AncInputStreams)
+		{
+			if (AncStream)
+			{
+				AncStream->Uninitialize();
+			}
+		}
+		AncInputStreams.Reset();
+		AncStreamListeners.Reset();
 
 		if (InputStream)
 		{
@@ -270,7 +339,7 @@ namespace UE::RivermaxMedia
 			// (More of a sanity check. Shouldn't be in this state.).
 			if (!Sample.IsValid())
 			{
-				UE_LOG(LogRivermaxMedia, Warning, TEXT("Failed to provide a frame for incoming frame %u with timestamp %u"), FrameInfo.FrameNumber, FrameInfo.Timestamp);
+				UE_LOGF(LogRivermaxMedia, Warning, "Failed to provide a frame for incoming frame %u with timestamp %u", FrameInfo.FrameNumber, FrameInfo.Timestamp);
 				return nullptr;
 			}
 
@@ -279,26 +348,24 @@ namespace UE::RivermaxMedia
 			if (Sample->GetReceptionState() != IRivermaxVideoSample::ESampleState::Idle)
 			{
 				const TCHAR*& SampleStateString = FRivermaxMediaTextureSample::SampleStateToStringRef(Sample->GetReceptionState());
-				UE_LOG(LogRivermaxMedia, Warning, TEXT("The sample hasn't completed it's cycle. The frame number of the incomplete Sample: %u Frame Number of the sample about to be received: %u, State: %s"), Sample->GetFrameNumber(), FrameInfo.FrameNumber, SampleStateString);
+				UE_LOGF(LogRivermaxMedia, Warning, "The sample hasn't completed it's cycle. The frame number of the incomplete Sample: %llu Frame Number of the sample about to be received: %u, State: %ls", Sample->GetFrameNumber(), FrameInfo.FrameNumber, SampleStateString);
 			}
 
 			// With Unreal as the sender the receiver shouldn't be in situations where it receives the same number twice in a row. However it might be different with other devices.
 			// in case such situation is encountered it is good to have something logged.
 			if (LastFrameToAttemptReception == FrameInfo.FrameNumber) 
 			{
-				UE_LOG(LogRivermaxMedia, Warning, TEXT("The same frame number has been received twice in a row. Frame Number: %u, Timestamp: %u"), FrameInfo.FrameNumber, FrameInfo.Timestamp);
+				UE_LOGF(LogRivermaxMedia, Warning, "The same frame number has been received twice in a row. Frame Number: %u, Timestamp: %u", FrameInfo.FrameNumber, FrameInfo.Timestamp);
 			}
 
-			UE_LOG(LogRivermaxMedia, Verbose, TEXT("Starting to receive frame '%u' with timestamp %u"), FrameInfo.FrameNumber, FrameInfo.Timestamp);
+			UE_LOGF(LogRivermaxMedia, Verbose, "Starting to receive frame '%u' with timestamp %u", FrameInfo.FrameNumber, FrameInfo.Timestamp);
 
-			// Until PTP Timecode is available sample records frame reception start time for sample picking.
+			// Fallback timing: record wall-clock reception window for sample selection when no ANC timecode is available.
 			Sample->FrameReceptionStart = GetCurrentPTPTimeOfDay();
 
-			// the following will be restored once we have true PTP timecode support.
-			//const double MediaFrameTimeSecs = UE::RivermaxCore::ConvertRTPTimeStampToSeconds(FrameInfo.Timestamp);
-			//Sample->SetTime(FTimespan::FromSeconds(MediaFrameTimeSecs));
 			Sample->SetReceptionState(IRivermaxSample::ESampleState::ReadyForReception);
 			Sample->SetFrameNumber(FrameInfo.FrameNumber);
+			Sample->RTPTimestamp = FrameInfo.Timestamp;
 			LastFrameToAttemptReception = FrameInfo.FrameNumber;
 
 			return Sample;
@@ -318,7 +385,18 @@ namespace UE::RivermaxMedia
 		TSharedPtr<FRivermaxMediaTextureSample> Sample = StaticCastSharedPtr<FRivermaxMediaTextureSample>(InReceivedVideoFrame);
 		check(Sample.IsValid());
 
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::OnVideoFrameReceived %u"), (Sample->GetFrameNumber())));
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::OnVideoFrameReceived %llu"), (Sample->GetFrameNumber())));
+
+		// Attaching the ANC timecode (and other ANC data in the future) for this video frame. 
+		{
+			FScopeLock Lock(&PendingAncDataLock);
+			if (const FVideoFrameAncData* AncData = PendingAncData.Find(Sample->RTPTimestamp))
+			{
+				Sample->SetTimecode(AncData->Timecode);
+				PendingAncData.Remove(Sample->RTPTimestamp);
+			}
+		}
+
 		if (!IS_FRAMELOCKED())
 		{
 			Samples->AddVideo(Sample.ToSharedRef());
@@ -330,7 +408,7 @@ namespace UE::RivermaxMedia
 
 		Sample->SetReceptionState(IRivermaxSample::ESampleState::Received);
 
-		// Until PTP Timecode is available sample records frame reception start time for sample picking.
+		// Fallback timing: record wall-clock reception window for sample selection when no ANC timecode is available.
 		Sample->FrameReceptionEnd = GetCurrentPTPTimeOfDay();
 		
 	}
@@ -370,7 +448,7 @@ namespace UE::RivermaxMedia
 
 		if (VideoTrackFormat.Dim != CachedStreamResolution)
 		{
-			UE_LOG(LogRivermaxMedia, Log, TEXT("Player needs to apply newly detected stream resolution : %dx%d"), CachedStreamResolution.X, CachedStreamResolution.Y);
+			UE_LOGF(LogRivermaxMedia, Log, "Player needs to apply newly detected stream resolution : %dx%d", CachedStreamResolution.X, CachedStreamResolution.Y);
 
 			{
 				WaitForPendingTasks();
@@ -423,6 +501,20 @@ namespace UE::RivermaxMedia
 		}
 	}
 
+#if WITH_EDITOR
+	FString FRivermaxMediaPlayer::GetAnalyticsEventPrefix() const
+	{
+		return TEXT("MediaFramework.Rivermax");
+	}
+
+	void FRivermaxMediaPlayer::GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const
+	{
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), StreamResolution.X)));
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), StreamResolution.Y)));
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), *VideoFrameRate.ToPrettyText().ToString()));
+	}
+#endif
+
 	void FRivermaxMediaPlayer::OnInitializationCompleted(const FRivermaxInputInitializationResult& Result)
 	{
 		RivermaxThreadNewState = Result.bHasSucceed ? EMediaState::Playing : EMediaState::Error;
@@ -444,7 +536,7 @@ namespace UE::RivermaxMedia
 		const bool bFoundDevice = Module->GetRivermaxManager()->GetMatchingDevice(DesiredInterface, StreamOptions.InterfaceAddress);
 		if (bFoundDevice == false)
 		{
-			UE_LOG(LogRivermaxMedia, Error, TEXT("Could not find a matching interface for IP '%s'"), *DesiredInterface);
+			UE_LOGF(LogRivermaxMedia, Error, "Could not find a matching interface for IP '%ls'", *DesiredInterface);
 			return false;
 		}
 
@@ -452,7 +544,7 @@ namespace UE::RivermaxMedia
 		StreamOptions.Port = Options->GetMediaOption(RivermaxMediaOption::Port, (int64)0);
 		StreamOptions.bUseGPUDirect = Options->GetMediaOption(RivermaxMediaOption::UseGPUDirect, false);
 		StreamOptions.FrameRate = VideoFrameRate;
-		StreamOptions.PixelFormat = UE::RivermaxMediaUtils::Private::MediaSourcePixelFormatToRivermaxSamplingType(DesiredPixelFormat);
+		StreamOptions.PixelFormat = UE::RivermaxMediaUtils::Private::PixelFormatToRivermaxSamplingType(DesiredPixelFormat);
 		const FVideoFormatInfo FormatInfo = FStandardVideoFormat::GetVideoFormatInfo(StreamOptions.PixelFormat);
 		const uint32 PixelAlignment = FormatInfo.PixelGroupCoverage;
 		const uint32 AlignedHorizontalResolution = (VideoTrackFormat.Dim.X % PixelAlignment) ? VideoTrackFormat.Dim.X + (PixelAlignment - (VideoTrackFormat.Dim.X % PixelAlignment)) : VideoTrackFormat.Dim.X;
@@ -468,19 +560,22 @@ namespace UE::RivermaxMedia
 		using namespace UE::RivermaxCore;
 		using namespace UE::RivermaxMediaUtils::Private;
 
+		Samples->FlushSamples();
+
+		// Only need to store latest frame and the number of frames delayed by.
+		Samples->SetSampleBufferSize(FrameDelay + 1);
+
 		if (VideoTextureSamplePool.IsValid())
 		{
 			VideoTextureSamplePool->Reset();
 		}
 
 		VideoTextureSamplePool = MakeUnique<FRivermaxMediaTextureSamplePool>();
-		Samples->FlushSamples();
-
-		// Only need to store latest frame and the number of frames delayed by.
-		Samples->SetSampleBufferSize(FrameDelay + 1);
-
 
 		TSharedPtr<FRivermaxMediaTextureSample> NewSample;
+
+		// Used to temporarily store initialized gpu buffers to avoid them returning to the pool before everything is initialized.
+		TArray<TSharedPtr<FRivermaxMediaTextureSample>> TempStorage;
 		// Allocate our pool of samples where incoming ones will be written and chosen from
 		for (int32 Index = 0; Index < kMaxNumVideoFrameBuffer; Index++)
 		{
@@ -494,7 +589,14 @@ namespace UE::RivermaxMedia
 			{
 				FrameLockedSamples[Index] = NewSample;
 			}
+			else
+			{
+				TempStorage.Add(NewSample);
+			}
 		}
+
+		// Return initialized buffers back to the pool
+		TempStorage.Empty();
 
 		// Create the proxy sample that is going to be used for color conversion.
 		ENQUEUE_RENDER_COMMAND(FRivermaxMediaTextureSample)(
@@ -504,11 +606,7 @@ namespace UE::RivermaxMedia
 
 				ProxySampleDummy = MakeShared<FRivermaxMediaTextureSample>();
 				ProxySampleDummy->SetTexture(CreateIntermediateRenderTarget(RHICmdList, Resolution, NewSample->GetPixelFormat(), NewSample->IsOutputSrgb()));
-				UE::MediaIOCore::FColorFormatArgs ColorArgs;
-				ColorArgs.ColorSpaceType = bOverrideSourceColorSpace ? (UE::Color::EColorSpace)OverrideSourceColorSpace : UE::Color::EColorSpace::None;
-				ColorArgs.Encoding = bOverrideSourceEncoding ? (UE::Color::EEncoding)OverrideSourceEncoding : UE::Color::EEncoding::None;
-
-				ProxySampleDummy->SetProperties(NewSample->GetStride(), VideoTrackFormat.Dim.X, VideoTrackFormat.Dim.X, NewSample->GetFormat(), FTimespan(0), FFrameRate(), FTimecode(), ColorArgs);
+				ProxySampleDummy->SetProperties(NewSample->GetStride(), VideoTrackFormat.Dim.X, VideoTrackFormat.Dim.Y, NewSample->GetFormat(), FTimespan(0), FFrameRate(), FTimecode(), SourceColorSettings);
 			});
 
 
@@ -523,7 +621,7 @@ namespace UE::RivermaxMedia
 	void FRivermaxMediaPlayer::OnStreamError()
 	{
 		// If the stream ends up in error, stop the player
-		UE_LOG(LogRivermaxMedia, Error, TEXT("Stream caught an error. Player will stop."));
+		UE_LOGF(LogRivermaxMedia, Error, "Stream caught an error. Player will stop.");
 		RivermaxThreadNewState = EMediaState::Error;
 	}
 
@@ -560,7 +658,7 @@ namespace UE::RivermaxMedia
 		// Player renders into an intermediate render target that is then used to be converted into the right color encoding if needed.
 		InDestinationTexture = ProxySampleDummy->GetTexture();
 		TRACE_CPUPROFILER_EVENT_SCOPE(RivermaxPlayerLateUpdate);
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::StartingRender %u"), (GFrameCounterRenderThread)));
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::StartingRender %llu"), (GFrameCounterRenderThread)));
 
 		// Sanity check to make sure that we are not rendering this sample twice per frame.
 		check(LastEngineRTFrameThatUpdatedJustInTime != GFrameCounterRenderThread);
@@ -575,13 +673,13 @@ namespace UE::RivermaxMedia
 		TSharedPtr<FRivermaxMediaTextureSample> SamplePtr = StaticCastSharedPtr<FRivermaxMediaTextureSample>(PickSampleToRender_RenderThread(FrameInformation));
 		if (!SamplePtr.IsValid())
 		{
-			UE_LOG(LogRivermaxMedia, Verbose, TEXT("Couldn't find a sample to render for frame %u."), FrameInformation.FrameNumber);
+			UE_LOGF(LogRivermaxMedia, Verbose, "Couldn't find a sample to render for frame %u.", FrameInformation.FrameNumber);
 			return false;
 		}
 
 		if (!InDestinationTexture.IsValid())
 		{
-			UE_LOG(LogRivermaxMedia, Warning, TEXT("Couldn't find texture to render into for sample %u."), SamplePtr->GetFrameNumber());
+			UE_LOGF(LogRivermaxMedia, Warning, "Couldn't find texture to render into for sample %llu.", SamplePtr->GetFrameNumber());
 			return false;
 		}
 
@@ -590,12 +688,12 @@ namespace UE::RivermaxMedia
 		{
 			if (IS_FRAMELOCKED())
 			{
-				UE_LOG(LogRivermaxMedia, Warning, TEXT("Framelocked sample %u was still rendering when we expected to reuse its location."), SamplePtr->GetFrameNumber());
+				UE_LOGF(LogRivermaxMedia, Warning, "Framelocked sample %llu was still rendering when we expected to reuse its location.", SamplePtr->GetFrameNumber());
 				return false;
 			}
 			else
 			{
-				UE_LOG(LogRivermaxMedia, Verbose, TEXT("Sample %u was either already rendered or is already being rendered."), SamplePtr->GetFrameNumber());
+				UE_LOGF(LogRivermaxMedia, Verbose, "Sample %llu was either already rendered or is already being rendered.", SamplePtr->GetFrameNumber());
 				return false;
 			}
 		}
@@ -604,13 +702,13 @@ namespace UE::RivermaxMedia
 		SampleUploadSetupTaskThreadMode(SamplePtr, ConverterSetup);
 
 		// If no input data was provided, no need to render
-		if (ConverterSetup.GetGPUBufferFunc == nullptr && ConverterSetup.GetSystemBufferFunc == nullptr)
+		if (ConverterSetup.GetGPUBufferFunc == nullptr)
 		{
 			ensureMsgf(false, TEXT("Rivermax player late update succeeded but didn't provide any source data."));
 			return false;
 		}
 
-		FRDGBuilder GraphBuilder((FRHICommandListExecutor::GetImmediateCommandList()));
+		FRDGBuilder GraphBuilder(RHICmdList);
 		if (ConverterSetup.PreConvertFunc)
 		{
 			ConverterSetup.PreConvertFunc(GraphBuilder);
@@ -623,36 +721,12 @@ namespace UE::RivermaxMedia
 		{
 			FRDGBufferRef InputBuffer;
 
-			RDG_GPU_STAT_SCOPE(GraphBuilder, RivermaxSource_SampleConversion);
+			RDG_EVENT_SCOPE_STAT(GraphBuilder, RivermaxSource_SampleConversion, "RivermaxSource_SampleConversion");
 			SCOPED_DRAW_EVENT(GraphBuilder.RHICmdList, Rivermax_SampleConverter);
 
 			FRDGTextureRef OutputResource = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InDestinationTexture, TEXT("RivermaxMediaTextureOutputResource")));
 
-			// If we have a valid GPUBuffer, i.e GPUDirect is involved, use that one. Otherwise, take the system buffer and upload it in a new structured buffer.
-			if (ConverterSetup.GetGPUBufferFunc)
-			{
-				InputBuffer = GraphBuilder.RegisterExternalBuffer(ConverterSetup.GetGPUBufferFunc(), TEXT("RMaxGPUBuffer"));
-			}
-			else if (ConverterSetup.GetSystemBufferFunc)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(RivermaxSampleConverter::CreateStructuredBuffer);
-				FRDGBufferNumElementsCallback NumElementCallback = [NumElements = SourceBufferDesc.NumberOfElements]()
-					{
-						return NumElements;
-					};
-
-				FRDGBufferInitialDataCallback GetDataCallback = ConverterSetup.GetSystemBufferFunc;
-				FRDGBufferInitialDataSizeCallback TotalSizeCallback = [TotalSize = SourceBufferDesc.BytesPerElement * SourceBufferDesc.NumberOfElements]()
-					{
-						return TotalSize;
-					};
-
-				InputBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("RivermaxInputBuffer"), SourceBufferDesc.BytesPerElement, MoveTemp(NumElementCallback), MoveTemp(GetDataCallback), MoveTemp(TotalSizeCallback));
-			}
-			else
-			{
-				return false;
-			}
+			InputBuffer = GraphBuilder.RegisterExternalBuffer(ConverterSetup.GetGPUBufferFunc(), TEXT("RMaxGPUBuffer"));
 
 			const FIntPoint ProcessedOutputDimension = { (int32)SourceBufferDesc.NumberOfElements, 1 };
 			const FIntVector GroupCount = UE::RivermaxMediaUtils::Private::GetComputeShaderGroupCount(SourceBufferDesc.NumberOfElements);
@@ -661,7 +735,7 @@ namespace UE::RivermaxMedia
 			//Configure shader and add conversion pass based on desired pixel format
 			switch (SamplePtr->GetInputFormat())
 			{
-			case ERivermaxMediaSourcePixelFormat::YUV422_8bit:
+			case ERivermaxPixelFormat::YUV422_8bit:
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(RivermaxSampleConverter::YUV8ShaderSetup);
 
@@ -678,7 +752,7 @@ namespace UE::RivermaxMedia
 					, GroupCount);
 				break;
 			}
-			case ERivermaxMediaSourcePixelFormat::YUV422_10bit:
+			case ERivermaxPixelFormat::YUV422_10bit:
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(RivermaxSampleConverter::YUV10ShaderSetup);
 
@@ -695,7 +769,7 @@ namespace UE::RivermaxMedia
 					, GroupCount);
 				break;
 			}
-			case ERivermaxMediaSourcePixelFormat::RGB_8bit:
+			case ERivermaxPixelFormat::RGB_8bit:
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(RivermaxSampleConverter::RGB8ShaderSetup);
 
@@ -710,7 +784,7 @@ namespace UE::RivermaxMedia
 					, GroupCount);
 				break;
 			}
-			case ERivermaxMediaSourcePixelFormat::RGB_10bit:
+			case ERivermaxPixelFormat::RGB_10bit:
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(RivermaxSampleConverter::RGB10ShaderSetup);
 
@@ -725,7 +799,7 @@ namespace UE::RivermaxMedia
 					, GroupCount);
 				break;
 			}
-			case ERivermaxMediaSourcePixelFormat::RGB_12bit:
+			case ERivermaxPixelFormat::RGB_12bit:
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(RivermaxSampleConverter::RGB12ShaderSetup);
 
@@ -740,7 +814,7 @@ namespace UE::RivermaxMedia
 					, GroupCount);
 				break;
 			}
-			case ERivermaxMediaSourcePixelFormat::RGB_16bit_Float:
+			case ERivermaxPixelFormat::RGB_16bit_Float:
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(RivermaxSampleConverter::RGB16FloatShaderSetup);
 
@@ -757,7 +831,7 @@ namespace UE::RivermaxMedia
 			}
 			default:
 			{
-				ensureMsgf(false, TEXT("Unhandled pixel format (%d) given to Rivermax MediaSample converter"), SamplePtr->GetInputFormat());
+				ensureMsgf(false, TEXT("Unhandled pixel format (%d) given to Rivermax MediaSample converter"), EnumToUnderlyingType(SamplePtr->GetInputFormat()));
 				return false;
 			}
 			}
@@ -782,31 +856,21 @@ namespace UE::RivermaxMedia
 
 	TSharedPtr<FMediaIOCoreTextureSampleBase> FRivermaxMediaPlayer::PickSampleToRenderForTimeSynchronized_RenderThread(const FFrameInfo& InFrameInformation)
 	{
-		// Reference time based on evaluation type
+		// Determine the target reference time.
+		const bool bTimecodeTarget = (EvaluationType == EMediaIOSampleEvaluationType::Timecode && InFrameInformation.RequestedTimecode != FTimecode());
+
 		FTimespan TargetSampleTimespan;
-
-		// Get base uncorrected reference point
-
-		if (EvaluationType == EMediaIOSampleEvaluationType::Timecode && InFrameInformation.RequestedTimecode != FTimecode())
+		if (bTimecodeTarget)
 		{
-			// We'll use timecode data to find a proper sample
 			TargetSampleTimespan = InFrameInformation.RequestedTimecode.ToTimespan(VideoFrameRate);
 		}
 		else
 		{
-			// We'll use platform time to find a proper sample
 			TargetSampleTimespan = InFrameInformation.SampleTimespan;
 		}
 
-		// Apply time correction to the target time
-		const FTimespan RequestedOffsetTimespan = FTimespan::FromSeconds(InFrameInformation.EvaluationOffset);
-
-		// Latency adjusted VSync
-		const FTimespan TargetTimespanCorrected = TargetSampleTimespan - RequestedOffsetTimespan;
-
-		// Go over the sample pool and find a sample closest to the target time
-		int32 ClosestIndex = -1;
-		int64 SmallestInterval(TNumericLimits<int64>::Max());
+		// Apply latency / evaluation-offset correction (encodes FrameDelay and any user-configured offset).  Both target types go through this.
+		const FTimespan TargetTimespanCorrected = TargetSampleTimespan - FTimespan::FromSeconds(InFrameInformation.EvaluationOffset);
 
 		// Get all available video samples
 		const TArray<TSharedPtr<IMediaTextureSample>> TextureSamples = Samples->GetVideoSamples();
@@ -815,23 +879,53 @@ namespace UE::RivermaxMedia
 			return nullptr;
 		}
 
+		// One frame duration used to bound the exact-hit window for ANC-timecode matching.
+		const FTimespan OneFrameDuration = FTimespan::FromSeconds(1.0 / VideoFrameRate.AsDecimal());
+
+		int32 ClosestIndex    = -1;
+		int64 SmallestInterval = TNumericLimits<int64>::Max();
+
 		for (int32 Index = 0; Index < TextureSamples.Num(); ++Index)
 		{
-			TSharedPtr<FRivermaxMediaTextureSample> Sample = StaticCastSharedPtr<FRivermaxMediaTextureSample>(TextureSamples[Index]);
+			TSharedPtr<FRivermaxMediaTextureSample> Sample =
+			    StaticCastSharedPtr<FRivermaxMediaTextureSample>(TextureSamples[Index]);
 
-			// Either closest positive or closest negative
-			const int64 TestInterval = FMath::Abs((Sample->FrameReceptionStart - TargetTimespanCorrected).GetTicks());
+			// Select the sample's reference timespan:
+			//
+			//   ANC timecode path (preferred when available):
+			//     Converts the sender-stamped timecode to a midnight based timespan.
+			//
+			//   Reception time fallback:
+			//     PTP window recorded when the frame arrived.  Used when no ANC stream is configured / ANC hasn't arrived yet. In a PTP locked setup this is a good approximation of the timecode path.
+			FTimespan SampleRefTime;
+			FTimespan SampleWindowEnd;
 
-			// if VSync is within the time frame of sample's start and end of the reception it is the sample that is returned
-			// otherwise find the sample which began the reception closest to the required VSync.
-			if (TargetTimespanCorrected >= Sample->FrameReceptionStart && TargetTimespanCorrected < Sample->FrameReceptionEnd)
+			const TOptional<FTimecode> SampleTimecode = Sample->GetTimecode();
+			if (bTimecodeTarget && SampleTimecode.IsSet())
+			{
+				SampleRefTime   = SampleTimecode.GetValue().ToTimespan(VideoFrameRate);
+				SampleWindowEnd = SampleRefTime + OneFrameDuration;
+			}
+			else if (!bTimecodeTarget)
+			{
+				SampleRefTime   = Sample->FrameReceptionStart;
+				SampleWindowEnd = Sample->FrameReceptionEnd;
+			}
+			else
+			{
+				// Timecode mode but ANC hasn't arrived for this sample yet — skip rather
+				// than compare a timecode-based target against a PTP wall-clock timestamp.
+				continue;
+			}
+
+			// Exact window hit: the corrected target falls squarely within this frame.
+			if (TargetTimespanCorrected >= SampleRefTime && TargetTimespanCorrected < SampleWindowEnd)
 			{
 				ClosestIndex = Index;
 				break;
 			}
 
-			// '<=' instead of '<' is used here intentionally. Turns out we might have
-			// some samples with the same timecode. To avoid early termination of the search '<=' is used.
+			const int64 TestInterval = FMath::Abs((SampleRefTime - TargetTimespanCorrected).GetTicks());
 			if (TestInterval <= SmallestInterval)
 			{
 				ClosestIndex = Index;
@@ -845,9 +939,45 @@ namespace UE::RivermaxMedia
 			}
 		}
 
-		checkSlow(ClosestIndex >= 0 && ClosestIndex < TextureSamples.Num());
+		// When in timecode mode but none of the buffered samples had ANC timecode (e.g., no ANC stream
+		// configured or ANC stream stalled), fall back to a reception-time comparison so the caller still
+		// gets the closest available frame rather than nothing.
+		if (bTimecodeTarget && ClosestIndex < 0)
+		{
+			const FTimespan FallbackTargetCorrected = InFrameInformation.SampleTimespan - FTimespan::FromSeconds(InFrameInformation.EvaluationOffset);
+			SmallestInterval = TNumericLimits<int64>::Max();
 
-		// Finally, return the closest sample we found
+			for (int32 Index = 0; Index < TextureSamples.Num(); ++Index)
+			{
+				TSharedPtr<FRivermaxMediaTextureSample> FallbackSample =
+				    StaticCastSharedPtr<FRivermaxMediaTextureSample>(TextureSamples[Index]);
+
+				const FTimespan SampleRefTime   = FallbackSample->FrameReceptionStart;
+				const FTimespan SampleWindowEnd = FallbackSample->FrameReceptionEnd;
+
+				if (FallbackTargetCorrected >= SampleRefTime && FallbackTargetCorrected < SampleWindowEnd)
+				{
+					ClosestIndex = Index;
+					break;
+				}
+
+				const int64 TestInterval = FMath::Abs((SampleRefTime - FallbackTargetCorrected).GetTicks());
+				if (TestInterval <= SmallestInterval)
+				{
+					ClosestIndex = Index;
+					SmallestInterval = TestInterval;
+				}
+				else
+				{
+					break;
+				}
+			}
+		}
+
+		if (ClosestIndex < 0)
+		{
+			return nullptr;
+		}
 		return StaticCastSharedPtr<FMediaIOCoreTextureSampleBase, IMediaTextureSample, ESPMode::ThreadSafe>(TextureSamples[ClosestIndex]);
 	}
 
@@ -858,8 +988,8 @@ namespace UE::RivermaxMedia
 			[SamplePtr = Sample, this](FRHICommandList& RHICmdList)
 			{
 				RHI_BREADCRUMB_EVENT_STAT(RHICmdList, RivermaxMedia_SampleUsageFence, "RivermaxMedia_SampleUsageFence");
-				SCOPED_GPU_STAT(RHICmdList, RivermaxMedia_SampleUsageFence);
-				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::ReleasingSample %u"), (SamplePtr->GetFrameNumber())));
+
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::ReleasingSample %llu"), (SamplePtr->GetFrameNumber())));
 
 				// Write a fence in the post sample usage pass to be able to know when we can reuse it
 				RHICmdList.WriteGPUFence(SamplePtr->SampleConversionFence);
@@ -885,7 +1015,7 @@ namespace UE::RivermaxMedia
 								break;
 							}
 
-							FPlatformProcess::SleepNoStats(SleepTimeSeconds);
+							FPlatformProcess::SleepNoStats(static_cast<float>(SleepTimeSeconds));
 
 						} while (true);
 
@@ -903,7 +1033,7 @@ namespace UE::RivermaxMedia
 			return;
 		}
 
-		UE_LOG(LogRivermaxMedia, Warning, TEXT("Issue receiving frame number %u."), Sample->GetFrameNumber());
+		UE_LOGF(LogRivermaxMedia, Warning, "Issue receiving frame number %llu.", Sample->GetFrameNumber());
 		if (Sample->IsBeingRendered())
 		{
 			Sample->SetReceptionState(IRivermaxSample::ESampleState::ReceptionError);
@@ -917,18 +1047,78 @@ namespace UE::RivermaxMedia
 
 	void FRivermaxMediaPlayer::OnVideoFormatChanged(const FRivermaxInputVideoFormatChangedInfo& NewFormatInfo)
 	{
-		const ERivermaxMediaSourcePixelFormat NewFormat = UE::RivermaxMediaUtils::Private::RivermaxPixelFormatToMediaSourcePixelFormat(NewFormatInfo.PixelFormat);
+		const ERivermaxPixelFormat NewFormat = UE::RivermaxMediaUtils::Private::RivermaxSamplingTypeToPixelFormat(NewFormatInfo.PixelFormat);
 		const FIntPoint NewResolution = { (int32)NewFormatInfo.Width, (int32)NewFormatInfo.Height };
 		bool bNeedReinitializing = (NewFormatInfo.PixelFormat != StreamOptions.PixelFormat);
 		bNeedReinitializing |= (NewFormatInfo.Width != VideoTrackFormat.Dim.X || NewFormatInfo.Height != VideoTrackFormat.Dim.Y);
 
-		UE_LOG(LogRivermaxMedia, Log, TEXT("New video format detected: %dx%d with pixel format '%s'"), NewResolution.X, NewResolution.Y, *UEnum::GetValueAsString(NewFormat));
+		UE_LOGF(LogRivermaxMedia, Log, "New video format detected: %dx%d with pixel format '%ls'", NewResolution.X, NewResolution.Y, *UEnum::GetValueAsString(NewFormat));
 
 		if (bNeedReinitializing && bFollowsStreamResolution)
 		{
 			FScopeLock Lock(&StreamResolutionCriticalSection);
 			StreamResolution = NewResolution;
 		}
+	}
+
+	TSharedPtr<IRivermaxAncSample> FRivermaxMediaPlayer::HandleAncFrameRequested(const FRivermaxInputAncFrameDescriptor& FrameInfo)
+	{
+		TSharedPtr<FRivermaxAncSample> Sample = MakeShared<FRivermaxAncSample>();
+		Sample->RTPTimestamp = FrameInfo.Timestamp;
+		return Sample;
+	}
+
+	void FRivermaxMediaPlayer::HandleAncFrameReceived(TSharedPtr<IRivermaxAncSample> InReceivedAncFrame)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Rmax::AncFrameReceived);
+		if (!InReceivedAncFrame)
+		{
+			return;
+		}
+
+		TSharedPtr<FRivermaxAncSample> AncSample = StaticCastSharedPtr<FRivermaxAncSample>(InReceivedAncFrame);
+
+		using namespace UE::RivermaxMediaUtils::Private;
+		if ((AncSample->GetDID() & 0xFF) == AncTimecodeDID && (AncSample->GetSDID() & 0xFF) == AncTimecodeSDID)
+		{
+			const FTimecode DecodedTimecode = UE::RivermaxCore::AtcUDW10ToTimecode(AncSample->GetUserDataWords());
+
+			// Store the decoded timecode keyed by RTP timestamp so it can be matched to the video sample that shares the same timestamp (same 90 kHz PTP clock).
+			{
+				FScopeLock Lock(&PendingAncDataLock);
+				PendingAncData.FindOrAdd(AncSample->RTPTimestamp).Timecode = DecodedTimecode;
+
+				const int32 MaxPendingEntries = kMaxNumVideoFrameBuffer + 2;
+				if (PendingAncData.Num() > MaxPendingEntries)
+				{
+					// Evict by smallest key value as a proxy for "oldest entry". This is incorrect after
+					// the 32-bit RTP timestamp wraps (~13.3 hours at 90 kHz): wrapped (small) values are
+					// newest, so the wrong entry gets dropped. In practice the map rarely exceeds one or
+					// two entries (ANC is always received before the corresponding video frame completes),
+					// so the eviction path almost never fires. If it does fire across a wraparound, at most
+					// kMaxNumVideoFrameBuffer frames will lose their timecode before the map drains and
+					// resumes normal operation.
+					uint32 OldestKey = TNumericLimits<uint32>::Max();
+					for (const auto& Pair : PendingAncData)
+					{
+						if (Pair.Key < OldestKey)
+						{
+							OldestKey = Pair.Key;
+						}
+					}
+					PendingAncData.Remove(OldestKey);
+				}
+			}
+
+			UE_LOG(LogRivermaxMedia, VeryVerbose, TEXT("ANC Timecode ts=%u: %02d:%02d:%02d:%02d%s"), AncSample->RTPTimestamp,
+				DecodedTimecode.Hours, DecodedTimecode.Minutes, DecodedTimecode.Seconds, DecodedTimecode.Frames,
+				DecodedTimecode.bDropFrameFormat ? TEXT(";") : TEXT(":"));
+		}
+	}
+
+	void FRivermaxMediaPlayer::HandleAncFrameReceptionError()
+	{
+		UE_LOG(LogRivermaxMedia, Verbose, TEXT("ANC frame reception error."));
 	}
 
 	bool FRivermaxMediaPlayer::IsReadyToPlay() const
@@ -952,10 +1142,10 @@ namespace UE::RivermaxMedia
 		const double StartTimeSeconds = FPlatformTime::Seconds();
 		while (TasksInFlight > 0)
 		{
-			FPlatformProcess::SleepNoStats(SleepTimeSeconds);
+			FPlatformProcess::SleepNoStats(static_cast<float>(SleepTimeSeconds));
 			if ((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds)
 			{
-				UE_LOG(LogRivermaxMedia, Warning, TEXT("Timed out waiting for pendings tasks to finish."));
+				UE_LOGF(LogRivermaxMedia, Warning, "Timed out waiting for pendings tasks to finish.");
 				break;
 			}
 		}
@@ -973,12 +1163,12 @@ namespace UE::RivermaxMedia
 				return true;
 			}
 
-			FPlatformProcess::SleepNoStats(SleepTimeSeconds);
+			FPlatformProcess::SleepNoStats(static_cast<float>(SleepTimeSeconds));
 
 			{
 				if (((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds))
 				{
-					UE_LOG(LogRivermaxMedia, Error, TEXT("Timed out waiting for frame %u."), AwaitingFrameNumber);
+					UE_LOGF(LogRivermaxMedia, Error, "Timed out waiting for frame %llu.", AwaitingFrameNumber);
 					return false;
 				}
 			}
@@ -987,7 +1177,7 @@ namespace UE::RivermaxMedia
 
 	void FRivermaxMediaPlayer::SampleUploadSetupTaskThreadMode(TSharedPtr<FRivermaxMediaTextureSample> Sample, FSampleConverterOperationSetup& OutConverterSetup)
 	{
-		// We will always be providing a buffer already located on the GPU even when not using gpudirect
+		// We will always be providing a buffer already available to the GPU even when not using gpudirect
 		// Once a frame has arrived on system, we will upload it to the allocated gpu buffer.
 		OutConverterSetup.GetGPUBufferFunc = [SamplePtr = Sample]() { return SamplePtr->GetGPUBuffer(); };
 
@@ -995,7 +1185,7 @@ namespace UE::RivermaxMedia
 
 		OutConverterSetup.PreConvertFunc = [SamplePtr = Sample, NextFrameExpectations, this](const FRDGBuilder& GraphBuilder)
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::01_PreConvertFunction %u"), NextFrameExpectations));
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::01_PreConvertFunction %llu"), NextFrameExpectations));
 
 				SamplePtr->SetAwaitingForGPUTransfer(true);
 
@@ -1007,12 +1197,6 @@ namespace UE::RivermaxMedia
 					const uint32 Size = SamplePtr->GetGPUBuffer()->GetSize();
 
 
-					// Todo: Find a way to keep the buffer permanently locked.
-					if (SamplePtr->LockedMemory == nullptr)
-					{
-						SamplePtr->LockedMemory = GraphBuilder.RHICmdList.LockBuffer(SamplePtr->GetGPUBuffer()->GetRHI(), Offset, Size, EResourceLockMode::RLM_WriteOnly_NoOverwrite);
-					}
-
 					++TasksInFlight;
 					UE::Tasks::Launch(UE_SOURCE_LOCATION,
 						[Size, SamplePtr, NextFrameExpectations, this]()
@@ -1022,7 +1206,7 @@ namespace UE::RivermaxMedia
 								--TasksInFlight;
 							};
 							TRACE_CPUPROFILER_EVENT_SCOPE(RmaxWaitAndCopyPixels);
-							TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::WaitAndCopyPixels %u"), (NextFrameExpectations)));
+							TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::WaitAndCopyPixels %llu"), (NextFrameExpectations)));
 
 							// Indicates if we sample reception started on the input thread.
 							bool bStreamReceptionStarted = true;
@@ -1045,7 +1229,7 @@ namespace UE::RivermaxMedia
 								{
 									if ((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds)
 									{
-										UE_LOG(LogRivermaxMedia, Warning, TEXT("Timed out waiting for frame #%u to start being received."), NextFrameExpectations);
+										UE_LOGF(LogRivermaxMedia, Warning, "Timed out waiting for frame #%llu to start being received.", NextFrameExpectations);
 										bStreamReceptionStarted = false;
 										break;
 									}
@@ -1058,18 +1242,13 @@ namespace UE::RivermaxMedia
 
 							if (SamplePtr->GetFrameNumber() != NextFrameExpectations)
 							{
-								UE_LOG(LogRivermaxMedia, Warning, TEXT("Rendering unexpected frame %u, when frame %u was expected."), SamplePtr->GetFrameNumber(), NextFrameExpectations);
+								UE_LOGF(LogRivermaxMedia, Warning, "Rendering unexpected frame %llu, when frame %llu was expected.", SamplePtr->GetFrameNumber(), NextFrameExpectations);
 							}
 
 							// In case reception failed mid way.
-							if (bStreamReceptionStarted && SamplePtr->GetReceptionState() != IRivermaxSample::ESampleState::ReceptionError)
+							if (!bStreamReceptionStarted || SamplePtr->GetReceptionState() == IRivermaxSample::ESampleState::ReceptionError)
 							{
-								TRACE_CPUPROFILER_EVENT_SCOPE(CopyBufferToGPU);
-								FMemory::Memcpy(SamplePtr->LockedMemory, SamplePtr->GetOrRequestBuffer(Size), Size);
-							}
-							else
-							{
-								UE_LOG(LogRivermaxMedia, Warning, TEXT("Incomplete or failed pixels will be rendered for frame %u"), NextFrameExpectations);
+								UE_LOGF(LogRivermaxMedia, Warning, "Incomplete or failed pixels will be rendered for frame %llu", NextFrameExpectations);
 							}
 
 							// Set this for debugging purposes to know exactly when this sample is shifted to rendering state.
@@ -1094,7 +1273,7 @@ namespace UE::RivermaxMedia
 							};
 
 							TRACE_CPUPROFILER_EVENT_SCOPE(RmaxWaitSampleReceptionGPUDirect);
-							TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::02_WaitSampleReceivedGpuDirect %u"), (NextFrameExpectations)));
+							TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::02_WaitSampleReceivedGpuDirect %llu"), (NextFrameExpectations)));
 
 							double StartTime = FPlatformTime::Seconds();
 							// In frame locked mode the packets potentially haven't started being received yet. 
@@ -1113,7 +1292,7 @@ namespace UE::RivermaxMedia
 								{
 									if ((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds)
 									{
-										UE_LOG(LogRivermaxMedia, Warning, TEXT("Timed out waiting for frame #%u to start being received."), NextFrameExpectations);
+										UE_LOGF(LogRivermaxMedia, Warning, "Timed out waiting for frame #%llu to start being received.", NextFrameExpectations);
 										break;
 									}
 
@@ -1128,13 +1307,13 @@ namespace UE::RivermaxMedia
 								double Elapsed = FPlatformTime::Seconds() - StartTime;
 								const TCHAR*& SampleStateString = FRivermaxMediaTextureSample::SampleStateToStringRef(SamplePtr->GetReceptionState());
 
-								UE_LOG(LogRivermaxMedia, Warning, TEXT("1. Rendering unexpected frame %u, when frame %u was expected. Elapsed wait time %f. State: %s"), SamplePtr->GetFrameNumber(), NextFrameExpectations, Elapsed, SampleStateString);
+								UE_LOGF(LogRivermaxMedia, Warning, "1. Rendering unexpected frame %llu, when frame %llu was expected. Elapsed wait time %f. State: %ls", SamplePtr->GetFrameNumber(), NextFrameExpectations, Elapsed, SampleStateString);
 							}
 
 							// In case reception failed mid way.
 							if (SamplePtr->GetReceptionState() == IRivermaxSample::ESampleState::ReceptionError)
 							{
-								UE_LOG(LogRivermaxMedia, Warning, TEXT("Incomplete or failed pixels will be rendered for frame %u"), NextFrameExpectations);
+								UE_LOGF(LogRivermaxMedia, Warning, "Incomplete or failed pixels will be rendered for frame %llu", NextFrameExpectations);
 							}
 
 							// Set this for debugging purposes to know exactly when this sample is shifted to rendering state.
@@ -1149,7 +1328,7 @@ namespace UE::RivermaxMedia
 
 
 				RHI_BREADCRUMB_EVENT_STAT(GraphBuilder.RHICmdList, Rmax_WaitForPixels, "Rmax::WaitForPixels");
-				SCOPED_GPU_STAT(GraphBuilder.RHICmdList, Rmax_WaitForPixels);
+
 				// Since we are going to enqueue a lambda that can potentially sleep in the RHI thread if the pixels haven't arrived,
 				// we dispatch the existing commands (including the draw event start timing in the SCOPED_DRAW_EVENT above) before any potential sleep.
 				GraphBuilder.RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
@@ -1163,7 +1342,7 @@ namespace UE::RivermaxMedia
 								return Sample->IsAwaitingForGPUTransfer() == false;
 							};
 
-						TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::04_WaitForUploadToFinish %u"), (NextFrameExpectations)));
+						TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::04_WaitForUploadToFinish %llu"), (NextFrameExpectations)));
 
 						// Set timeout to 10 seconds which should be enough to make sure that the frame is received or errors out.
 						const double TimeoutSeconds = 10.;
@@ -1171,17 +1350,12 @@ namespace UE::RivermaxMedia
 
 						if (SamplePtr->GetFrameNumber() != NextFrameExpectations)
 						{
-							UE_LOG(LogRivermaxMedia, Warning, TEXT("2. Rendering unexpected frame %u, when frame %u was expected."), SamplePtr->GetFrameNumber(), NextFrameExpectations);
+							UE_LOGF(LogRivermaxMedia, Warning, "2. Rendering unexpected frame %llu, when frame %llu was expected.", SamplePtr->GetFrameNumber(), NextFrameExpectations);
 						}
 
 					}
 				);
 
-				// Final step, if the memory was locked (non gpu direct), enqueue unlock after the wait for sample in order to render it
-				if (SamplePtr->LockedMemory && ensure(!bStreamSupportsGPUDirect))
-				{
-					GraphBuilder.RHICmdList.UnlockBuffer(SamplePtr->GetGPUBuffer()->GetRHI());
-				}
 			};
 
 		// Setup post sample usage pass 

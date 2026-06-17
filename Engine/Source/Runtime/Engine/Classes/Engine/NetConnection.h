@@ -13,6 +13,7 @@
 #include "Serialization/CustomVersion.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/NetworkGuid.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "GameFramework/OnlineReplStructs.h"
 #include "GameFramework/UpdateLevelVisibilityLevelInfo.h"
 #include "Engine/NetDriver.h"
@@ -82,7 +83,7 @@ enum { RELIABLE_BUFFER = 512 }; // Power of 2 >= 1.
 enum { MAX_PACKETID = FNetPacketNotify::SequenceNumberT::SeqNumberCount };  // Power of 2 >= 1, covering guaranteed loss/misorder time.
 enum { MAX_CHSEQUENCE = 1024 }; // Power of 2 >RELIABLE_BUFFER, covering loss/misorder time.
 enum { MAX_BUNCH_HEADER_BITS = 256 };
-enum { MAX_PACKET_RELIABLE_SEQUENCE_HEADER_BITS = 32 /*PackedHeader*/ + FNetPacketNotify::SequenceHistoryT::MaxSizeInBits };
+enum { MAX_PACKET_RELIABLE_SEQUENCE_HEADER_BITS = 32 /*PackedHeader*/ + 16 /*HistorySequence*/ + FNetPacketNotify::SequenceHistoryT::MaxSizeInBits };
 enum { MAX_PACKET_INFO_HEADER_BITS = 1 /*bHasPacketInfo*/ + NetConnectionHelper::NumBitsForJitterClockTimeInHeader + 1 /*bHasServerFrameTime*/ + 8 /*ServerFrameTime*/};
 enum { MAX_PACKET_HEADER_BITS = MAX_PACKET_RELIABLE_SEQUENCE_HEADER_BITS + MAX_PACKET_INFO_HEADER_BITS  };
 enum { MAX_PACKET_TRAILER_BITS = 1 };
@@ -329,6 +330,15 @@ private:
 
 	UPROPERTY(transient)
 	TMap<int32, TObjectPtr<class UChildConnection>> ChildrenLookup;
+
+	/** 
+	 * Cache a pointer to an instance of ANoPawnPlayerController to avoid having to re-spawn it when changing this 
+	 * connection from a normal connection with a pawn and player controller to a no pawn connection.
+	 *
+	 * This is currently only used by APlayerController::PostMigrate() when migrating players between servers.
+	 */
+	UPROPERTY(transient)
+	TObjectPtr<class ANoPawnPlayerController> CachedNoPawnPlayerController;
 
 	int32 NextServerNetPlayerIndex = 1;
 
@@ -661,6 +671,11 @@ private:
 	FCustomVersionContainer NetworkCustomVersions;
 
 public:
+#if UE_SUPPORT_PARALLEL_IRIS
+	FTransactionallySafeCriticalSection& GetSharedNetTickMutex();
+#endif // UE_SUPPORT_PARALLEL_IRIS
+
+public:
 
 	// Log tracking
 	double			LogCallLastTime;
@@ -881,6 +896,9 @@ public:
 
 	/** Called by PlayerController to tell connection about client level visibility change */
 	ENGINE_API void UpdateLevelVisibility(const struct FUpdateLevelVisibilityLevelInfo& LevelVisibility);
+
+	/** Called by PlayerController to tell connection about client container visibility change */
+	ENGINE_API void UpdateContainerVisibility(UObject* Container, bool bVisible);
 
 	const TSet<FName>& GetClientMakingVisibleLevelNames() const { return ClientMakingVisibleLevelNames; }
 	
@@ -1457,8 +1475,14 @@ public:
 	/** Sets whether we handle opening channels with an index that already exists, used by replays to fast forward the packet stream */
 	void SetAllowExistingChannelIndex(bool bAllow);
 
+	/** Set to true if this connection's remote endpoint is a proxy. */
+	ENGINE_API virtual void SetProxyConnection(bool bEnabled);
+	ENGINE_API virtual bool IsProxyConnection() const;
+
 private:
 	void RestoreRemappedChannel(const int32 ChIndex);
+
+	bool bIsProxyConnection = false;
 
 public:
 
@@ -1714,6 +1738,9 @@ private:
 	/** Called by PlayerController to tell connection about client level visibility change */
 	void UpdateLevelVisibilityInternal(const struct FUpdateLevelVisibilityLevelInfo& LevelVisibility);
 
+	/** Called by PlayerController to tell connection about client container visibility change */
+	void UpdateContainerVisibilityInternal(UObject* Container, bool bVisible);
+
 	/** Called internally to update cached acceleration map */
 	bool UpdateCachedLevelVisibility(const FName& PackageName) const;
 
@@ -1870,6 +1897,11 @@ private:
 	ULevel* RepContextLevel;
 
 	friend struct FScopedRepContext;
+	
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// Required by APlayerController::PostMigrate() to read and update CachedNoPawnPlayerController.
+	friend class APlayerController;
+#endif
 
 	bool bAutoFlush;
 

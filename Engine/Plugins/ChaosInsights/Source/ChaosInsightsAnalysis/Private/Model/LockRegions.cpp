@@ -148,7 +148,7 @@ namespace ChaosInsightsAnalysis
 
 		if(OpenRegionsByThread.Num() > 0)
 		{
-			UE_LOG(LogChaosInsights, Warning, TEXT("A physics lock event was never closed."));
+			UE_LOGF(LogChaosInsights, Warning, "A physics lock event was never closed.");
 		}
 	}
 

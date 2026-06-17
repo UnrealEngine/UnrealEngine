@@ -33,10 +33,12 @@ public class MetaHumanCharacterPaletteEditor : ModuleRules
 			"PropertyEditor",
 			"ContentBrowser",
 			"MessageLog",
+			"ToolWidgets",
+			"Analytics",
+			"EngineSettings",
 
-			"MetaHumanCharacter",
 			"MetaHumanCharacterPalette",
-			"HairStrandsCore",
+			"MetaHumanSDKEditor",
 		});
 	}
 }

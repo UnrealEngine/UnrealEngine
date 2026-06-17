@@ -9,6 +9,7 @@
 #include "Channels/RemoteSessionChannel.h"
 #include "Engine/Texture2D.h"
 #include "SceneViewExtension.h"
+#include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MaterialDomain.h"
@@ -30,7 +31,14 @@
 
 #include "PostProcess/DrawRectangle.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
+#include "RHI.h"
 #include "RHIResourceUtils.h"
+#include "SceneView.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderPermutation.h"
+#include "Engine/BlendableInterface.h"
+#include "RenderGraph.h"
+#include "Templates/SharedPointer.h"
 
 #define CAMERA_MESSAGE_ADDRESS TEXT("/ARCamera")
 
@@ -77,7 +85,7 @@ public:
 		FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("POST_PROCESS_MATERIAL"), 1);
 		OutEnvironment.SetDefine(TEXT("POST_PROCESS_MATERIAL_BEFORE_TONEMAP"), (Parameters.MaterialParameters.BlendableLocation != BL_SceneColorAfterTonemapping) ? 1 : 0);
-		OutEnvironment.SetDefine(TEXT("POST_PROCESS_MATERIAL_SSRINPUT"), (Parameters.MaterialParameters.BlendableLocation == BL_SSRInput) ? 1 : 0);
+
 	}
 };
 
@@ -399,7 +407,7 @@ void FRemoteSessionARCameraChannel::QueueARCameraImage()
     }
     else
     {
-        UE_LOG(LogRemoteSession, Warning, TEXT("No AR Camera Image to send!"));
+        UE_LOGF(LogRemoteSession, Warning, "No AR Camera Image to send!");
     }
 }
 
@@ -524,7 +532,7 @@ void FRemoteSessionARCameraChannel::UpdateRenderingTexture()
 			delete TextureData;
 			delete InRegions;
 		});
-	} //-V773
+	}
 }
 
 
@@ -539,7 +547,7 @@ TSharedPtr<IRemoteSessionChannel> FRemoteSessionARCameraChannelFactoryWorker::Co
 	}
 	else
 	{
-		UE_LOG(LogRemoteSession, Warning, TEXT("FRemoteSessionARCameraChannel does not support sending on this platform/device"));
+		UE_LOGF(LogRemoteSession, Warning, "FRemoteSessionARCameraChannel does not support sending on this platform/device");
 	}
 	return TSharedPtr<IRemoteSessionChannel>();
 }

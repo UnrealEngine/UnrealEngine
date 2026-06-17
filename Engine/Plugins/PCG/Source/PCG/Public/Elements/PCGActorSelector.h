@@ -14,6 +14,7 @@
 #define UE_API PCG_API
 
 class AActor;
+class IPCGGraphExecutionSource;
 class UActorComponent;
 class UPCGComponent;
 class UWorld;
@@ -53,6 +54,17 @@ enum class EPCGActorFilter : uint8
 	Original,
 	/** Consider only the provided list of actors */
 	FromInput
+};
+
+UENUM()
+enum class EPCGIsolatedActorIncludeFlag : uint8
+{
+	/** Ignores isolated actors that stem from the selection. */
+	Ignore,
+	/** Includes isolated actors that were extracted from the selection. */
+	Include,
+	/** Returns only isolated actors extracted from the original selection. */
+	Only,
 };
 
 /**
@@ -126,7 +138,7 @@ struct TStructOpsTypeTraits<FPCGCustomSelectionKey> : public TStructOpsTypeTrait
 USTRUCT()
 struct FPCGSelectionKey
 {
-	friend class FPCGActorAndComponentMapping;
+	friend class FPCGTrackingManager;
 
 	GENERATED_BODY()
 
@@ -149,8 +161,8 @@ struct FPCGSelectionKey
 	// Friend functions need to be explicitly exported.
 	PCG_API friend uint32 GetTypeHash(const FPCGSelectionKey& In);
 
-	UE_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const UPCGComponent* InComponent) const;
-	UE_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
+	UE_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const IPCGGraphExecutionSource* InExecutionSource) const;
+	UE_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<IPCGGraphExecutionSource*>& InExecutionSources, TSet<IPCGGraphExecutionSource*>* OptionalExecutionSources = nullptr) const;
 
 	UE_API void SetExtraDependency(const UClass* InExtraDependency);
 	UE_API void UpdateAfterTagChange();
@@ -180,16 +192,18 @@ struct FPCGSelectionKey
 	UPROPERTY()
 	TInstancedStruct<FPCGCustomSelectionKey> CustomKey;
 
+	/** If both keys matching have optional bounds, then the IsMatching will test that there is an overlap between any pair of bounds. */
+	UPROPERTY()
+	TArray<FBox> OptionalBounds;
+
 	// Deprecated methods
+	UE_DEPRECATED(5.8, "Replaced by the version using IPCGGraphExecutionSource.")
+	UE_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
+	
 	UE_DEPRECATED(5.7, "Replaced by the version with a FPCGSelectionKey.")
 	UE_API bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const UPCGComponent* InComponent) const;
 	UE_DEPRECATED(5.7, "Replaced by the version with a FPCGSelectionKey.")
 	UE_API bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
-
-	UE_DEPRECATED(5.6, "Replaced by the version with a soft object path.")
-	UE_API bool IsMatching(const UObject* InObject, const UPCGComponent* InComponent) const;
-	UE_DEPRECATED(5.6, "Replaced by the version with a soft object path.")
-	UE_API bool IsMatching(const UObject* InObject, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
 
 protected:
 	FString CachedTagString;
@@ -216,6 +230,9 @@ struct FPCGActorSelectorSettings
 	/** Whether to consider child actors. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Actor Selector Settings", meta = (EditCondition = "bShowIncludeChildren && ActorFilter!=EPCGActorFilter::AllWorldActors", EditConditionHides))
 	bool bIncludeChildren = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Actor Selector Settings")
+	EPCGIsolatedActorIncludeFlag IncludeIsolatedActors = EPCGIsolatedActorIncludeFlag::Ignore;
 
 	/** Enables/disables fine-grained actor filtering options. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Actor Selector Settings", meta = (PCG_NotOverridable, EditCondition = "ActorFilter!=EPCGActorFilter::AllWorldActors && bIncludeChildren", EditConditionHides))
@@ -321,12 +338,11 @@ protected:
 namespace PCGActorSelector
 {
 	// Simple actor filtering
-	PCG_API TArray<AActor*> FindActors(const FPCGActorSelectorSettings& Settings, const UPCGComponent* InComponent, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors = TArrayView<AActor*>());
-	PCG_API AActor* FindActor(const FPCGActorSelectorSettings& InSettings, UPCGComponent* InComponent, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors = TArrayView<AActor*>());
+	PCG_API TArray<AActor*> FindActors(const FPCGActorSelectorSettings& Settings, const IPCGGraphExecutionSource* InExecutionSource, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors = TArrayView<AActor*>());
+	PCG_API AActor* FindActor(const FPCGActorSelectorSettings& InSettings, const IPCGGraphExecutionSource* InExecutionSource, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors = TArrayView<AActor*>());
 
 	// Actor + Component filtering
-	PCG_API TArray<AActor*> FindActors(const FPCGActorSelectorSettings* ActorSettings, const FPCGComponentSelectorSettings* ComponentSettings, const UPCGComponent* InComponent, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors = TArrayView<AActor*>());
-	PCG_API AActor* FindActor(const FPCGActorSelectorSettings* ActorSettings, const FPCGComponentSelectorSettings* ComponentSettings, const UPCGComponent* InComponent, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors = TArrayView<AActor*>());
+	PCG_API TArray<AActor*> FindActors(const FPCGActorSelectorSettings* ActorSettings, const FPCGComponentSelectorSettings* ComponentSettings, const IPCGGraphExecutionSource* InExecutionSource, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors = TArrayView<AActor*>());
 	
 	// Additional filter methods
 	PCG_API TArray<AActor*> FilterActors(const FPCGComponentSelectorSettings& ComponentSettings, TArrayView<AActor*> InActors);

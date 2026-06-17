@@ -10,14 +10,21 @@
 #include "EngineDefines.h"
 
 #if WITH_EDITOR
+	#include "Editor/UnrealEdTypes.h"
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR
 class AActor;
+class FPCGMetadataAttributeBase;
 class UPCGData;
 class UPCGSettingsInterface;
 struct FPCGContext;
 
 class FAdvancedPreviewScene;
 class FEditorViewportClient;
+class SWidget;
 struct FStreamableHandle;
+enum ELevelViewportType: int;
 
 struct FPCGSceneSetupParams
 {
@@ -33,8 +40,14 @@ struct FPCGSceneSetupParams
 	/** Used when focusing the data viewport to the visualization. */
 	FBoxSphereBounds FocusBounds = FBoxSphereBounds(EForceInit::ForceInit);
 
-	/** Used when focusing the data viewport to the visualization for orthographic views. */
-	float FocusOrthoZoom = DEFAULT_ORTHOZOOM;
+	/** Used when focusing the data viewport to the visualization for orthographic views. If not set then FocusBounds is used to determin zoom. */
+	TOptional<float> FocusOrthoZoom;
+
+	/** Preferred viewport type for this data (e.g. orthographic for 2D data). Applied on first inspection of a node. */
+	TOptional<ELevelViewportType> PreferredViewportType = ELevelViewportType::LVT_Perspective;
+
+	/** Optional widget placed in the viewport toolbar for the duration of this scene. The visualization owns any state the widget needs to update its scene resources. Cleared by the viewport on the next scene reset. */
+	TSharedPtr<SWidget> ViewportToolbarWidget;
 };
 
 using FPCGSetupSceneFunc = TFunction<void(FPCGSceneSetupParams& InOutParams)>;
@@ -63,6 +76,7 @@ struct FPCGTableVisualizerColumnInfo
 	EPCGTableVisualizerCellAlignment CellAlignment = EPCGTableVisualizerCellAlignment::Right;
 	TSharedPtr<const IPCGAttributeAccessor> Accessor;
 	TSharedPtr<const IPCGAttributeAccessorKeys> AccessorKeys;
+	const FPCGMetadataAttributeBase* UnderlyingAttribute = nullptr;
 };
 
 struct FPCGTableVisualizerInfo

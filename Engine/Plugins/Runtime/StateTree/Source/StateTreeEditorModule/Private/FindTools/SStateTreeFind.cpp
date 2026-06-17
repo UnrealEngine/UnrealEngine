@@ -375,7 +375,7 @@ void SFindInAsset::MakeQueryDelayed()
 							check(EditorNode);
 							const FSlateBrush* Brush = nullptr;
 							FSlateColor BrushColor = FSlateColor::UseForeground();
-							if (const FStateTreeNodeBase* BaseNode = EditorNode->Node.GetPtr<const FStateTreeNodeBase>())
+							if (const FStateTreeNodeBase* BaseNode = EditorNode->GetNode().GetPtr<const FStateTreeNodeBase>())
 							{
 								Brush = UE::StateTreeEditor::EditorNodeUtils::ParseIcon(BaseNode->GetIconName()).GetIcon();
 								BrushColor = FLinearColor(BaseNode->GetIconColor());

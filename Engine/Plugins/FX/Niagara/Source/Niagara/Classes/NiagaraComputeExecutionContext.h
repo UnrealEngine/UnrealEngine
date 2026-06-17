@@ -13,6 +13,7 @@ class FNiagaraGpuComputeDispatchInterface;
 class FNiagaraGPUSystemTick;
 struct FNiagaraComputeInstanceData;
 struct FNiagaraComputeExecutionContext;
+class FNiagaraScriptComputeRuntimeData;
 
 class FNiagaraRHIUniformBufferLayout : public FRHIUniformBufferLayout
 {
@@ -91,7 +92,7 @@ struct FNiagaraComputeExecutionContext : public INiagaraComputeDataBufferInterfa
 
 	void Reset(FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface);
 
-	void InitParams(UNiagaraScript* InGPUComputeScript, const FNiagaraSimStageExecutionDataPtr& InSimStageExecData, ENiagaraSimTarget InSimTarget);
+	void InitParams(UNiagaraScript* InGPUComputeScript, TSharedPtr<const FNiagaraScriptRuntimeData> InScriptRuntimeData, const FNiagaraSimStageExecutionDataPtr& InSimStageExecData);
 	void DirtyDataInterfaces();
 	bool Tick(FNiagaraSystemInstance* ParentSystemInstance);
 
@@ -107,6 +108,8 @@ struct FNiagaraComputeExecutionContext : public INiagaraComputeDataBufferInterfa
 
 	int32 GetConstantBufferSize() const;
 	uint8* WriteConstantBufferInstanceData(uint8* InTargetBuffer, FNiagaraComputeInstanceData& InstanceData) const;
+
+	const FNiagaraScriptRuntimeData* GetScriptRuntimeData() const { return ScriptRuntimeData.Get(); }
 
 	struct 
 	{
@@ -154,6 +157,10 @@ public:
 	UNiagaraScript* GPUScript;
 	class FNiagaraShaderScript*  GPUScript_RT;
 
+private:
+	TSharedPtr<const FNiagaraScriptRuntimeData> ScriptRuntimeData;
+
+public:
 	// persistent layouts used to create the constant buffers for the compute sim shader
 	uint32 ExternalCBufferLayoutSize = 0;
 	TRefCountPtr<FNiagaraRHIUniformBufferLayout> ExternalCBufferLayout;
@@ -186,9 +193,11 @@ public:
 	// Do we have a reset pending, controlled by the game thread and passed to instance data
 	bool bResetPending_GT = true;
 
-	// Particle count read fence, used to allow us to snoop the count written by the render thread but also avoid racing on a reset value
-	uint32 ParticleCountReadFence = 1;
-	uint32 ParticleCountWriteFence = 0;
+	// Particle count read / write fence used when to avoid racing with the render thread
+	// Read count is used on the game thread / game concurrent threads and allows us to read the particle count when <= the write fence
+	// When the fence has not been passed we fallback to the potentially spawned particles
+	std::atomic<uint32> ParticleCountReadFence = 1;
+	std::atomic<uint32> ParticleCountWriteFence = 0;
 
 	// Render thread data
 	FNiagaraDataBuffer* GetPrevDataBuffer() { check(IsInRenderingThread() && (BufferSwapsThisFrame_RT > 0)); return DataBuffers_RT[(BufferSwapsThisFrame_RT & 1) ^ 1]; }
@@ -210,13 +219,28 @@ public:
 	// The current number of instances on the RT
 	// Before ticks are processed on the RT this will be CurrentData's NumInstances
 	// As ticks are processed (or we generated the tick batches) this will change and won't be accurate until dispatches are executed
-	uint32 CurrentNumInstances_RT = 0;
+	UE_DEPRECATED(5.8, "Direct access of CurrentNumInstances_RT is deprecated please use the get / set methods")
+	std::atomic<uint32> CurrentNumInstances_RT = 0;
 	// The current maximum of instances on the RT
 	uint32 CurrentMaxInstances_RT = 0;
 	// The current maximum instances we should allocate on the RT
 	uint32 CurrentMaxAllocateInstances_RT = 0;
 
 	FNiagaraSimStageExecutionDataPtr SimStageExecData;
+
+	void SetCurrentNumInstances(uint32 NumInstances)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		CurrentNumInstances_RT.store(NumInstances, std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	uint32 GetCurrentNumInstances() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return CurrentNumInstances_RT.load(std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	bool IsOutputStage(FNiagaraDataInterfaceProxy* DIProxy, uint32 SimulationStageIndex) const;
 	bool IsInputStage(FNiagaraDataInterfaceProxy* DIProxy, uint32 SimulationStageIndex) const;

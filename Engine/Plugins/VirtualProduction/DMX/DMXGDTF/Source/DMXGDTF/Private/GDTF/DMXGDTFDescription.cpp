@@ -16,7 +16,7 @@ namespace UE::DMX::GDTF
 		FXmlNode* RootNode = DescriptionXml->GetRootNode();
 		if (!RootNode)
 		{
-			UE_LOG(LogDMXGDTF, Warning, TEXT("Cannot parse GDTF file. Description node is invalid."));
+			UE_LOGF(LogDMXGDTF, Warning, "Cannot parse GDTF file. Description node is invalid.");
 			return;
 		}
 
@@ -30,7 +30,7 @@ namespace UE::DMX::GDTF
 		if (!MajorAndMinorVerison.IsValidIndex(0) ||
 			!LexTryParseString<int32>(MajorVersion, *MajorAndMinorVerison[0]))
 		{
-			UE_LOG(LogDMXGDTF, Warning, TEXT("Invalid GDTF Description.xml. Major Version is not numerical or not set."));
+			UE_LOGF(LogDMXGDTF, Warning, "Invalid GDTF Description.xml. Major Version is not numerical or not set.");
 			return;
 		}
 
@@ -38,7 +38,7 @@ namespace UE::DMX::GDTF
 		if (!MajorAndMinorVerison.IsValidIndex(1) ||
 			!LexTryParseString<int32>(MinorVersion, *MajorAndMinorVerison[1]))
 		{
-			UE_LOG(LogDMXGDTF, Warning, TEXT("Invalid GDTF Description.xml. Minor Version is not numerical or not set."));
+			UE_LOGF(LogDMXGDTF, Warning, "Invalid GDTF Description.xml. Minor Version is not numerical or not set.");
 			return;
 		}
 

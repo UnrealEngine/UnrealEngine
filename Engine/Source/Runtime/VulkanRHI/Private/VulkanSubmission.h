@@ -50,7 +50,7 @@ using FVulkanSyncPointRef = TRefCountPtr<FVulkanSyncPoint>;
 // Sync points are one-shot, meaning they represent a single timeline point, and are released after use, via ref-counting.
 // Use FVulkanSyncPoint::Create() to make a new sync point and hold a reference to it via a FVulkanSyncPointRef object.
 //
-class FVulkanSyncPoint final : public FThreadSafeRefCountedObject
+class FVulkanSyncPoint final : public FRefCountedObject
 {
 	friend FVulkanDynamicRHI;
 	friend FVulkanQueue;
@@ -154,9 +154,7 @@ class FVulkanPayload
 public:
 	FVulkanPayload(FVulkanQueue& InQueue)
 		: Queue(InQueue)
-#if RHI_NEW_GPU_PROFILER
 		, EventStream(InQueue.GetProfilerQueue())
-#endif
 	{}
 
 	~FVulkanPayload();
@@ -170,9 +168,9 @@ protected:
 
 	FVulkanQueue& Queue;
 	TArray<VkPipelineStageFlags> WaitFlags;  // flags that match 1:1 with WaitSemaphores
-	TArray<FVulkanSemaphore*> WaitSemaphores; // wait before command buffers
+	TArray<TRefCountPtr<FVulkanSemaphore>> WaitSemaphores; // wait before command buffers
 	TArray<FVulkanCommandBuffer*> CommandBuffers;
-	TArray<FVulkanSemaphore*> SignalSemaphores; // signaled after command buffers
+	TArray<TRefCountPtr<FVulkanSemaphore>> SignalSemaphores; // signaled after command buffers
 
 	// Signaled when the payload has been submitted to the GPU queue
 	TArray<FGraphEventRef> SubmissionEvents;
@@ -198,14 +196,10 @@ protected:
 	TSharedPtr<FRHIBreadcrumbAllocatorArray> BreadcrumbAllocators{};
 #endif
 
-#if RHI_NEW_GPU_PROFILER
 	TOptional<FVulkanTiming*> Timing;
 	TOptional<uint64> ExternalGPUTime;
 	TOptional<UE::RHI::GPUProfiler::FEvent::FFrameBoundary> EndFrameEvent;
 	UE::RHI::GPUProfiler::FEventStream EventStream;
-#else
-	bool bEndFrame = false;
-#endif
 
 	// UpdateReservedResources
 	TArray<FVulkanCommitReservedResourceDesc> ReservedResourcesToCommit;

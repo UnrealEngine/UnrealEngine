@@ -18,11 +18,11 @@
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "Logging/LogMacros.h"
-#include "Misc/Crc.h"
-#include "Misc/SecureHash.h"
 #include "RHI.h"
 #include "RHIDefinitions.h"
 #include "Serialization/Archive.h"
+#include "ShaderMapAssetAssociation.h"
+#include "Templates/Function.h"
 #include "Templates/RefCounting.h"
 #include "UObject/NameTypes.h"
 
@@ -32,7 +32,6 @@ class FShaderMapResource;
 class FShaderMapResourceCode;
 class FShaderPipeline;
 
-using FShaderMapAssetPaths = TSet<FName>;
 class FIoBuffer;
 class FIoChunkId;
 class IPlugin;
@@ -41,19 +40,22 @@ class UObject;
 #if WITH_EDITOR
 class FCbFieldView;
 class FCbWriter;
-class ICookArtifactReader;
+namespace UE::Cook { class ICookArtifactReader; }
+namespace UE::Cook::Artifact { struct FUpdateOplogPackagesContext; }
 #endif
+
+struct FShaderHash;
 
 struct FShaderCodeLibraryPipeline
 {
-	FSHAHash Shaders[SF_NumGraphicsFrequencies];
+	FShaderHash Shaders[SF_NumGraphicsFrequencies];
 	mutable uint32 Hash;
-	
+
 	/** Fills the hashes from the pipeline stage shaders */
 	RENDERCORE_API void Initialize(const FShaderPipeline* Pipeline);
 
 	FShaderCodeLibraryPipeline() : Hash(0) {}
-	
+
 	friend bool operator ==(const FShaderCodeLibraryPipeline& A,const FShaderCodeLibraryPipeline& B)
 	{
 		for (uint32 Frequency = 0u; Frequency < SF_NumGraphicsFrequencies; ++Frequency)
@@ -65,22 +67,22 @@ struct FShaderCodeLibraryPipeline
 		}
 		return true;
 	}
-	
+
 	friend uint32 GetTypeHash(const FShaderCodeLibraryPipeline &Key)
 	{
 		if(!Key.Hash)
 		{
 			for (uint32 Frequency = 0u; Frequency < SF_NumGraphicsFrequencies; ++Frequency)
 			{
-				Key.Hash = FCrc::MemCrc32(Key.Shaders[Frequency].Hash, sizeof(FSHAHash), Key.Hash);
+				Key.Hash = HashCombine(Key.Hash, GetTypeHash(Key.Shaders[Frequency]));
 			}
 		}
 		return Key.Hash;
 	}
 
 	/** Computes a longer hash that uniquely identifies the whole pipeline, used in FStableShaderKeyAndValue */
-	RENDERCORE_API void GetPipelineHash(FSHAHash& Output);
-	
+	RENDERCORE_API void GetPipelineHash(FShaderHash& Output);
+
 	friend FArchive& operator<<( FArchive& Ar, FShaderCodeLibraryPipeline& Info )
 	{
 		for (uint32 Frequency = 0u; Frequency < SF_NumGraphicsFrequencies; ++Frequency)
@@ -110,6 +112,7 @@ struct FCompactFullName
 #if WITH_EDITOR
 	/** Used to set up some compact FName paths for the FCompactFullName */
 	RENDERCORE_API void SetCompactFullNameFromObject(UObject* InDepObject);
+	RENDERCORE_API FString GetPackageNameOnly() const;
 #endif
 };
 
@@ -126,11 +129,11 @@ struct FStableShaderKeyAndValue
 	FName TargetPlatform;
 	FName VFType;
 	FName PermutationId;
-	FSHAHash PipelineHash;
+	FShaderHash PipelineHash;
 
 	uint32 KeyHash;
 
-	FSHAHash OutputHash;
+	FShaderHash OutputHash;
 
 	FStableShaderKeyAndValue()
 		: KeyHash(0)
@@ -193,17 +196,17 @@ using FStableShaderSet = TSet<TUniquePtr<FStableShaderKeyAndValue>, FStableShade
 
 #if WITH_EDITOR
 RENDERCORE_API void WriteToCompactBinary(FCbWriter& Writer, const FStableShaderKeyAndValue& Key, 
-	const TMap<FSHAHash, int32>& HashToIndex);
+	const TMap<FShaderHash, int32>& HashToIndex);
 RENDERCORE_API bool LoadFromCompactBinary(FCbFieldView Field, FStableShaderKeyAndValue& Key,
-	const TArray<FSHAHash>& IndexToHash);
+	const TArray<FShaderHash>& IndexToHash);
 #endif
 
 
 DECLARE_DELEGATE_OneParam(FSharedShaderMapResourceExplicitRelease, const FShaderMapResource*);
 RENDERCORE_API extern FSharedShaderMapResourceExplicitRelease OnSharedShaderMapResourceExplicitRelease;
 
-using FSharedShaderCodeRequest = TTSMulticastDelegate<void(const FSHAHash&, FArchive*)>; // thread-safe because it's "broadcasted" concurrently
-using FSharedShaderCodeRelease = TMulticastDelegate<void(const FSHAHash&)>;
+using FSharedShaderCodeRequest = TTSMulticastDelegate<void(const FShaderHash&, FArchive*)>; // thread-safe because it's "broadcasted" concurrently
+using FSharedShaderCodeRelease = TMulticastDelegate<void(const FShaderHash&)>;
 
 // Collection of unique shader code
 // Populated at cook time
@@ -248,21 +251,21 @@ struct FShaderCodeLibrary
 	 */
 	static RENDERCORE_API void CloseLibrary(FString const& Name);
 
-	static RENDERCORE_API bool ContainsShaderCode(const FSHAHash& Hash);
-    static RENDERCORE_API bool ContainsShaderCode(const FSHAHash& Hash, const FString& LogicalLibraryName);
+	static RENDERCORE_API bool ContainsShaderCode(const FShaderHash& Hash);
+    static RENDERCORE_API bool ContainsShaderCode(const FShaderHash& Hash, const FString& LogicalLibraryName);
 
-	static RENDERCORE_API TRefCountPtr<FShaderMapResource> LoadResource(const FSHAHash& Hash, FArchive* Ar);
+	static RENDERCORE_API TRefCountPtr<FShaderMapResource> LoadResource(const FShaderHash& Hash, FArchive* Ar);
 
-	static RENDERCORE_API bool PreloadShader(const FSHAHash& Hash, FArchive* Ar);
-	static RENDERCORE_API bool ReleasePreloadedShader(const FSHAHash& Hash);
+	static RENDERCORE_API bool PreloadShader(const FShaderHash& Hash, FArchive* Ar);
+	static RENDERCORE_API bool ReleasePreloadedShader(const FShaderHash& Hash);
 
-	static RENDERCORE_API FVertexShaderRHIRef CreateVertexShader(EShaderPlatform Platform, const FSHAHash& Hash);
-	static RENDERCORE_API FPixelShaderRHIRef CreatePixelShader(EShaderPlatform Platform, const FSHAHash& Hash);
-	static RENDERCORE_API FGeometryShaderRHIRef CreateGeometryShader(EShaderPlatform Platform, const FSHAHash& Hash);
-	static RENDERCORE_API FComputeShaderRHIRef CreateComputeShader(EShaderPlatform Platform, const FSHAHash& Hash);
-	static RENDERCORE_API FMeshShaderRHIRef CreateMeshShader(EShaderPlatform Platform, const FSHAHash& Hash);
-	static RENDERCORE_API FAmplificationShaderRHIRef CreateAmplificationShader(EShaderPlatform Platform, const FSHAHash& Hash);
-	static RENDERCORE_API FRayTracingShaderRHIRef CreateRayTracingShader(EShaderPlatform Platform, const FSHAHash& Hash, EShaderFrequency Frequency);
+	static RENDERCORE_API FVertexShaderRHIRef CreateVertexShader(EShaderPlatform Platform, const FShaderHash& Hash);
+	static RENDERCORE_API FPixelShaderRHIRef CreatePixelShader(EShaderPlatform Platform, const FShaderHash& Hash);
+	static RENDERCORE_API FGeometryShaderRHIRef CreateGeometryShader(EShaderPlatform Platform, const FShaderHash& Hash);
+	static RENDERCORE_API FComputeShaderRHIRef CreateComputeShader(EShaderPlatform Platform, const FShaderHash& Hash);
+	static RENDERCORE_API FMeshShaderRHIRef CreateMeshShader(EShaderPlatform Platform, const FShaderHash& Hash);
+	static RENDERCORE_API FAmplificationShaderRHIRef CreateAmplificationShader(EShaderPlatform Platform, const FShaderHash& Hash);
+	static RENDERCORE_API FRayTracingShaderRHIRef CreateRayTracingShader(EShaderPlatform Platform, const FShaderHash& Hash, EShaderFrequency Frequency);
 
 	// Total number of shader entries in the library
 	static RENDERCORE_API uint32 GetShaderCount(void);
@@ -271,7 +274,7 @@ struct FShaderCodeLibrary
 	static RENDERCORE_API EShaderPlatform GetRuntimeShaderPlatform(void);
 
 	// Safely assign the hash to a shader object
-	static RENDERCORE_API void SafeAssignHash(FRHIShader* InShader, const FSHAHash& Hash);
+	static RENDERCORE_API void SafeAssignHash(FRHIShader* InShader, const FShaderHash& Hash);
 
 	// Delegate called whenever shader code is requested.
 	static RENDERCORE_API FDelegateHandle RegisterSharedShaderCodeRequestDelegate_Handle(const FSharedShaderCodeRequest::FDelegate& Delegate);
@@ -288,10 +291,21 @@ struct FShaderCodeLibrary
 #if WITH_EDITOR
 class ITargetPlatform;
 
+namespace UE::Cook
+{
+
+enum class EPackagingSystem
+{
+	IoStore,
+	Loose,
+};
+
+} // namespace UE::Cook
+
 struct FShaderLibraryCooker
 {
 	// Initialize the library cooker
-	static RENDERCORE_API void InitForCooking(bool bNativeFormat, ICookArtifactReader* CookArtifactReader);
+	static RENDERCORE_API void InitForCooking(bool bNativeFormat, UE::Cook::ICookArtifactReader* CookArtifactReader);
 	// Shutdown the library cooker
 	static RENDERCORE_API void Shutdown();
 
@@ -331,13 +345,11 @@ struct FShaderLibraryCooker
 	// At cook time, add shader code to collection
 	static RENDERCORE_API bool AddShaderCode(EShaderPlatform ShaderPlatform, const FShaderMapResourceCode* Code, const FShaderMapAssetPaths& AssociatedAssets);
 
-#if WITH_EDITOR
 	/** Called from a CookWorker to send all contents of the ShaderLibrary to the CookDirector */
 	static RENDERCORE_API void CopyToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData, bool& bOutRanOutOfRoom, int64 MaxShaderSize);
 
 	/** Called On the CookDirector to receive ShaderLibrary contents from a CookWorker */
 	static RENDERCORE_API bool AppendFromCompactBinary(FCbFieldView Field);
-#endif
 
 	// We check this early in the callstack to avoid creating a bunch of FName and keys and things we will never save anyway. 
 	// Pass the shader platform to check or EShaderPlatform::SP_NumPlatforms to check if any of the registered types require
@@ -349,7 +361,16 @@ struct FShaderLibraryCooker
 
 	/** Finishes collection of data that should be in the named code library. This includes loading data from a previous iterative cook. */
 	static RENDERCORE_API void FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, FString const& Name, FString const& SandboxDestinationPath,
-		FString const& SandboxMetadataPath);
+		FString const& SandboxMetadataPath, bool bInitializeReferenceTracking = false);
+
+	/** Called by the cooker to report which assets are referenced in the current cook or in incrementalcook oplog. */
+	static RENDERCORE_API void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context);
+
+	/**
+	 * Called by the cooker to ask the library to prune the no-longer referenced shaders from its incremental cook library,
+	 * called only after UpdateOplogPackages has been called on every platform.
+	 */
+	static RENDERCORE_API void PruneShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name);
 
 	/**
 	 * Given multiple Cooked Metadata directories will attempt to merge the ShaderByteCode and the ShaderStableInfo into the given OutputDir.
@@ -370,13 +391,17 @@ struct FShaderLibraryCooker
 	 * @param Name shader library name
 	 * @param SandboxDestinationPath where to put the .ushaderbytecode file(s)
 	 * @param SandboxMetadataPath path for the metadata (not a part of the build itself, but produced together with the build)
-	 * @param PlatformSCLCSVPaths path where to put the information about the shader hashes
+	 * @param PlatformSCLCSVPaths path for where to put the information about the shader hashes
+	 * @param PackagingSystem Which packaging system is being used by the project's data build. This impacts
+	 *        some internal format storage decisions for ShaderLibraries due to runtime performance requirements.
 	 * @param OutErrorMessage used to return the details of the failure (if failed)
 	 * @param bOutHasData Reports whether any files were written to PlatformSCLCSVPaths
 	 * @return true if successful
 	 */
-	static RENDERCORE_API bool SaveShaderLibraryWithoutChunking(const ITargetPlatform* TargetPlatform, FString const& Name, FString const& SandboxDestinationPath,
-		FString const& SandboxMetadataPath, TArray<FString>& PlatformSCLCSVPaths, FString& OutErrorMessage, bool& bOutHasData);
+	static RENDERCORE_API bool SaveShaderLibraryWithoutChunking(const ITargetPlatform* TargetPlatform,
+		FString const& Name, FString const& SandboxDestinationPath, FString const& SandboxMetadataPath,
+		TArray<FString>& PlatformSCLCSVPaths, UE::Cook::EPackagingSystem PackagingSystem,
+		FString& OutErrorMessage, bool& bOutHasData);
 
 	/** 
 	 * Saves a single chunk of the collected shader code (per shader platform). Does not save SCL.CSV info.
@@ -387,20 +412,29 @@ struct FShaderLibraryCooker
 	 * @param InPackagesInChunk packages that belong to the chunk
 	 * @param TargetPlatform target platform
 	 * @param SandboxDestinationPath where to put the .ushaderbytecode file(s)
+	 * @param SandboxMetadataPath path for the metadata (not a part of the build itself, but produced together with the build)
+	 * @param PackagingSystem Which packaging system is being used by the project's data build. This impacts
+	 *        some internal format storage decisions for ShaderLibraries due to runtime performance requirements.
 	 * @param OutChunkFilenames array where the function will append the full paths of the written files
 	 * @param bOutHasData Reports whether any files were written to OutChunkFilenames
 	 * @return true if successful
 	 */
-	static RENDERCORE_API bool SaveShaderLibraryChunk(int32 ChunkId, const TSet<FName>& InPackagesInChunk, const ITargetPlatform* TargetPlatform,
-		const FString& SandboxDestinationPath, const FString& SandboxMetadataPath, TArray<FString>& OutChunkFilenames, bool& bOutHasData);
+	static RENDERCORE_API bool SaveShaderLibraryChunk(int32 ChunkId, const TSet<FName>& InPackagesInChunk,
+		const ITargetPlatform* TargetPlatform, const FString& SandboxDestinationPath,
+		const FString& SandboxMetadataPath, UE::Cook::EPackagingSystem PackagingSystem,
+		TArray<FString>& OutChunkFilenames, bool& bOutHasData);
 
-	// Dump collected stats for each shader platform
-	UE_DEPRECATED(5.6, "DumpShaderCodeStats is deprecated due to being incorrect w.r.t shader duplication due to chunking.")
-	static RENDERCORE_API void DumpShaderCodeStats();
+	/**
+	 * Delete the chunk-specific shaderlibrary files that are still present on disk from a previous incremental cook.
+	 * They will be rewritten by SaveShaderLibraryChunk calls.
+	 */
+	static RENDERCORE_API void DeleteShaderLibraryChunks(const ITargetPlatform* TargetPlatform,
+		const FString& SandboxDestinationPath, const FString& SandboxMetadataPath);
 
-	static RENDERCORE_API void DumpShaderTypeStats(const FString& DebugInfoPath, const FString& MetaDataPath);
+	static RENDERCORE_API void DumpShaderTypeStats(const FString& DebugInfoPath, const FString& MetaDataPath,
+		TFunctionRef<void(FName AssetName, bool& bImplemented, bool& bOutReferenced, bool& bOutRecooked)> GetCookStatus);
 
 	// Create a smaller 'patch' library that only contains data from 'NewMetaDataDir' not contained in any of 'OldMetaDataDirs'
 	static RENDERCORE_API bool CreatePatchLibrary(TArray<FString> const& OldMetaDataDirs, FString const& NewMetaDataDir, FString const& OutDir, bool bNativeFormat, bool bNeedsDeterministicOrder);
 };
-#endif
+#endif // WITH_EDITOR

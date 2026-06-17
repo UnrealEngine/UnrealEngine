@@ -11,10 +11,9 @@
 #include "MuT/ASTOpMeshApplyPose.h"
 #include "MuT/ASTOpMeshApplyLayout.h"
 #include "MuT/ASTOpMeshMerge.h"
-#include "MuT/ASTOpMeshSetSkeleton.h"
 #include "MuT/ASTOpMeshPrepareLayout.h"
 #include "MuT/ASTOpConstantResource.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "Misc/AssertionMacros.h"
@@ -72,30 +71,34 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshExtractLayoutBlocks::Hash() const
+	uint32 ASTOpMeshExtractLayoutBlocks::Hash() const
 	{
-		uint64 res = std::hash<size_t>()(size_t(Source.child().get()));
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+
+		return Result;
 	}
 
 
-	void ASTOpMeshExtractLayoutBlocks::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshExtractLayoutBlocks::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());	
+			
+			AppendCode(Program.ByteCode, GetOpType());
 
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_EXTRACTLAYOUTBLOCK);
-			OP::ADDRESS sourceAt = Source ? Source->linkedAddress : 0;
-			AppendCode(program.ByteCode, sourceAt);
-			AppendCode(program.ByteCode, (uint16)LayoutIndex);
-			AppendCode(program.ByteCode, (uint16)Blocks.Num());
+			FOperation::ADDRESS sourceAt = Source ? Source->LinkedAddress : 0;
+			AppendCode(Program.ByteCode, sourceAt);
+			AppendCode(Program.ByteCode, (uint16)LayoutIndex);
+			AppendCode(Program.ByteCode, (uint16)Blocks.Num());
 
 			for (uint64 Id : Blocks)
 			{
-				AppendCode(program.ByteCode, Id);
+				AppendCode(Program.ByteCode, Id);
 			}
 		}
 	}
@@ -205,14 +208,6 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::ME_SETSKELETON:
-		{
-			Ptr<ASTOpMeshSetSkeleton> NewOp = UE::Mutable::Private::Clone<ASTOpMeshSetSkeleton>(at);
-			NewOp->Source = Visit( NewOp->Source.child(), currentSinkOp);
-			newAt = NewOp;
-			break;
-		}
-
 		case EOpType::ME_ADDMETADATA:
 		{
 			Ptr<ASTOpMeshAddMetadata> NewOp = UE::Mutable::Private::Clone<ASTOpMeshAddMetadata>(at);
@@ -233,7 +228,6 @@ namespace UE::Mutable::Private
 		{
 			Ptr<ASTOpMeshMorph> NewOp = UE::Mutable::Private::Clone<ASTOpMeshMorph>(at);
 			NewOp->Base = Visit(NewOp->Base.child(), currentSinkOp);
-			NewOp->Target = Visit(NewOp->Target.child(), currentSinkOp);
 			newAt = NewOp;
 			break;
 		}

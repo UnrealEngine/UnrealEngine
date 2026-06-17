@@ -26,7 +26,7 @@ public:
 	UE_API virtual void PreReplication(IRepChangedPropertyTracker& ChangedPropertyTracker) override;
 	UE_API virtual bool IsNetRelevantFor(const AActor* RealViewer, const AActor* ViewTarget, const FVector& SrcLocation) const override;
 
-	APlayerController* GetPlayerController() const;
+	UE_API APlayerController* GetPlayerController() const;
 	bool IsLocallyControlled() const;
 
 	static UE_API ASlateIMInGameWidgetBase* GetInGameWidget(const APlayerController* Owner, const TSubclassOf<ASlateIMInGameWidgetBase>& InGameWidgetClass);
@@ -39,9 +39,12 @@ protected:
 
 	virtual void DrawWidget(const float DeltaTime) {}
 
-	UE_API virtual void StartWidget();
-	UE_API virtual void StopWidget();
+	UE_API void StartWidget();
+	UE_API void StopWidget();
 	void TickWidget(const float DeltaTime);
+
+	virtual void OnWidgetStarted() {}
+	virtual void OnWidgetStopped() {}
 
 	static ASlateIMInGameWidgetBase* GetOrOpenInGameWidget(APlayerController* Owner, const TSubclassOf<ASlateIMInGameWidgetBase>& InGameWidgetClass);
 	static void DestroyInGameWidget(const APlayerController* Owner, const TSubclassOf<ASlateIMInGameWidgetBase>& InGameWidgetClass);

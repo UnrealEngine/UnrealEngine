@@ -50,22 +50,18 @@ struct FTypedElementSlateWidgetReferenceDeletesRowTag final : public FEditorData
 
 /**
  * A localized display name for this row.
- * 
- * This can be used as a dynamic column to specify display names for multiple items in a row.
  */
 USTRUCT(meta = (DisplayName = "Display Name"))
 struct FDisplayNameColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
-	UPROPERTY(meta = (Searchable))
+	UPROPERTY(meta = (Searchable, Sortable))
 	FText DisplayName;
 };
 
 /**
  * A localized description for this row.
- * 
- * This can be used as a dynamic column to specify descriptions for multiple items in a row.
  */
 USTRUCT(meta = (DisplayName = "Description"))
 struct FDescriptionColumn final : public FEditorDataStorageColumn
@@ -74,6 +70,18 @@ struct FDescriptionColumn final : public FEditorDataStorageColumn
 
 	UPROPERTY(meta = (Searchable))
 	FText Description;
+};
+
+/**
+ * A highlight text for this row.  Can be used by widget rows to set the corresponding HighlightText on a widget (e.g. STextBlock)
+ */
+USTRUCT(meta = (DisplayName = "Highlight Text"))
+struct FHighlightTextColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FText HighlightText;
 };
 
 /**

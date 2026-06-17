@@ -126,6 +126,18 @@ UE::PropertyBinding::EPropertyCompatibility UE::PropertyBinding::GetPropertyComp
 				return EPropertyCompatibility::Promotable;
 			}
 		}
+		else
+		{
+			const FArrayProperty* FromArrayProperty = CastField<const FArrayProperty>(FromProperty);
+			const FArrayProperty* ToArrayProperty = CastField<const FArrayProperty>(ToProperty);
+			if (FromArrayProperty && ToArrayProperty)
+			{
+				if (UE::PropertyBinding::GetPropertyCompatibility(FromArrayProperty->Inner, ToArrayProperty->Inner) != EPropertyCompatibility::Incompatible)
+				{
+					return EPropertyCompatibility::Promotable;
+				}
+			}
+		}
 	}
 
 	return EPropertyCompatibility::Incompatible;

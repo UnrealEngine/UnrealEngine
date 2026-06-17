@@ -53,6 +53,8 @@ public:
 	UE_API virtual void Enter() override;
 	UE_API virtual void Exit() override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 private:
 	TObjectPtr<UAnimationEditModeContext> AnimationEditModeContext;
 };

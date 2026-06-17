@@ -8,6 +8,7 @@
 #include "Configuration/Configuration.h"
 #include "HAL/FileManagerGeneric.h"
 #include "Internationalization/Regex.h"
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PathViews.h"
 #include "Misc/Paths.h"
@@ -19,6 +20,18 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "Telemetry/TelemetryService.h"
+
+// Both "CustomValidator" and "Executable" will resolve to this same type, CustomValidator will eventually be deprecated
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::CustomValidator, FValidatorRunExecutable)
+REGISTER_VALIDATOR_TYPE_ALIAS(SubmitToolParseConstants::ExecutableValidator, FValidatorRunExecutable, ExecutableAlias) 
+
+
+int32 FValidatorRunExecutable::ProcessCounter = 0;
+FString FValidatorRunExecutable::GetProcessName(FStringView ExecutablePath)
+{
+	return FString::Format(TEXT("#{0}|{1}"), { ++ProcessCounter, FPathViews::GetCleanFilename(ExecutablePath) });
+}
 
 FValidatorRunExecutable::FValidatorRunExecutable(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition) :
 	FValidatorBase(InNameId, InParameters, InServiceProvider, InDefinition)
@@ -35,7 +48,7 @@ void FValidatorRunExecutable::ParseDefinition(const FString& InDefinition)
 
 	if(!Errors.IsEmpty())
 	{
-		UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+		UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 		FModelInterface::SetErrorState();
 	}
 }
@@ -46,7 +59,7 @@ void FValidatorRunExecutable::StartValidation()
 	FValidatorBase::StartValidation();
 }
 
-bool FValidatorRunExecutable::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
+bool FValidatorRunExecutable::Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
 	const FValidatorRunExecutableDefinition* TypedDefinition = GetTypedDefinition<FValidatorRunExecutableDefinition>();
 
@@ -56,7 +69,7 @@ bool FValidatorRunExecutable::Validate(const FString& InCLDescription, const TAr
 	TArray<FString> Files;
 
 	// aggregate all the valid files
-	for(const FSourceControlStateRef& File : InFilteredFilesInCL)
+	for(const FSCFileRef& File : InFilteredFilesInCL)
 	{
 		Files.Add(File.Get().GetFilename());
 	}
@@ -79,7 +92,6 @@ bool FValidatorRunExecutable::Validate(const FString& InCLDescription, const TAr
 
 		FinalArgs += FString::Printf(TEXT(" %s\"%s\""), *TypedDefinition->FileListArgument, *FileListPath);
 	}
-
 	// Legacy, pass down each file to the validator in the command line
 	else if(!TypedDefinition->FileInCLArgument.IsEmpty())
 	{
@@ -87,6 +99,12 @@ bool FValidatorRunExecutable::Validate(const FString& InCLDescription, const TAr
 		{
 			FinalArgs += " " + TypedDefinition->FileInCLArgument + File;
 		}
+	}
+
+	if (!TypedDefinition->FromEditorOnlyArguments.IsEmpty() && FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag))
+	{
+		FinalArgs.Append(TEXT(" "));
+		FinalArgs.Append(TypedDefinition->FromEditorOnlyArguments);
 	}
 
 	FString ExecutablePath;
@@ -99,7 +117,7 @@ bool FValidatorRunExecutable::Validate(const FString& InCLDescription, const TAr
 		ExecutablePath = TypedDefinition->ExecutablePath;
 	}
 
-	return QueueProcess(TEXT("Process #1"), ExecutablePath, FinalArgs);
+	return QueueProcess(GetProcessName(ExecutablePath), ExecutablePath, FinalArgs);
 }
 
 bool FValidatorRunExecutable::Activate()
@@ -110,7 +128,7 @@ bool FValidatorRunExecutable::Activate()
 	const FValidatorRunExecutableDefinition* TypedDefinition = GetTypedDefinition<FValidatorRunExecutableDefinition>();
 
 	FString SelectedOption = OptionsProvider.GetSelectedOptionKey(ExecutableOptions);
-	if(TypedDefinition->ExecutableCandidates.Num() > 0 && SelectedOption.IsEmpty())
+	if(TypedDefinition->bValidateExecutableExists && TypedDefinition->ExecutableCandidates.Num() > 0 && SelectedOption.IsEmpty())
 	{
 		TArray<FString> ExecutablePaths;
 		TypedDefinition->ExecutableCandidates.GenerateValueArray(ExecutablePaths);
@@ -123,6 +141,11 @@ bool FValidatorRunExecutable::Activate()
 	ModifiableDefinition->ExecutablePath = FConfiguration::SubstituteAndNormalizeFilename(TypedDefinition->ExecutablePath);
 	ModifiableDefinition->BuiltRegexError = MakeShared<FRegexPattern>(ModifiableDefinition->RegexErrorParsing, ERegexPatternFlags::CaseInsensitive);
 	ModifiableDefinition->BuiltRegexWarning = MakeShared<FRegexPattern>(ModifiableDefinition->RegexWarningParsing, ERegexPatternFlags::CaseInsensitive);
+
+	for (FRegexLockdownTrigger& LockdownTrigger : ModifiableDefinition->LogLockdownTriggers)
+	{
+		LockdownTrigger.BuiltRegex = MakeShared<FRegexPattern>(LockdownTrigger.RegexPath, ERegexPatternFlags::CaseInsensitive);
+	}
 
 	static TArray<FString> ValidExtensions =
 	{
@@ -202,11 +225,12 @@ bool FValidatorRunExecutable::QueueProcess(const FString& InId, const FString& L
 	
 	FProcessTrackingData ProcessData;
 	ProcessData.bIgnoringOutputError = !GetTypedDefinition<FValidatorRunExecutableDefinition>()->EnableOutputErrorsAnchor.IsEmpty();
+	ProcessData.bIgnoringWarningsAsErrors = !GetTypedDefinition<FValidatorRunExecutableDefinition>()->EnableWarningsAsErrorsAnchor.IsEmpty();
 	ProcessesData.FindOrAdd(InId) = ProcessData;
 
-	FOnOutputLine LineHandler = FOnOutputLine::CreateLambda([this, InId](const FString& InOutput, const EProcessOutputType& InType)
+	FOnOutputLine LineHandler = FOnOutputLine::CreateLambda([this, InId](FString InOutput, const EProcessOutputType& InType)
 	{
-		OnProcessOutputLine(InId, InOutput, InType);
+		OnProcessOutputLine(InId, MoveTemp(InOutput), InType);
 	});
 
 	FOnCompleted CompleteHandler = FOnCompleted::CreateLambda([this, InId](const int& InResult)
@@ -217,23 +241,64 @@ bool FValidatorRunExecutable::QueueProcess(const FString& InId, const FString& L
 	return true;
 }
 
-void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, const FString& Line, const EProcessOutputType& OutputType)
+void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, FString&& Line, const EProcessOutputType& OutputType)
 {
-	if(OutputType == EProcessOutputType::ProcessError || IsLineAnError(Line, ProcessesData[ProcessId].bIgnoringOutputError))
+
+	const FString& FormattedMessage = FString::Printf(TEXT("[%s] [%s] %s"), *GetValidatorName(), *ProcessId, *Line);
+	if (OutputType == EProcessOutputType::ProcessError)
 	{
-		const FString& FormattedMessage = FString::Printf(TEXT("[%s (%s)]: %s"), *GetValidatorName(), *ProcessId, *Line);
+		LogFailure(FormattedMessage);
+		ProcessesData[ProcessId].ErrorList.Add(FormattedMessage);
+		return;
+	}
+
+	for (const FRegexLockdownTrigger& LockdownTrigger : GetTypedDefinition<FValidatorRunExecutableDefinition>()->LogLockdownTriggers)
+	{
+		FRegexMatcher Regex = FRegexMatcher(*LockdownTrigger.BuiltRegex, Line);
+		if (Regex.FindNext() && !LockdownIds.Contains(LockdownTrigger.LockdownId))
+		{
+			LockdownIds.Add(LockdownTrigger.LockdownId);
+			OnLockdownIdsChanged.Broadcast(*this);
+		}
+	}
+
+	bool bIsWarning = false;
+	bool bIsError = IsLineAnError(Line, OutputType, bIsWarning, ProcessesData[ProcessId].bIgnoringOutputError, ProcessesData[ProcessId].bIgnoringWarningsAsErrors);
+
+	if(bIsError)
+	{
+		// LogFailure already handles telemetry
 		LogFailure(FormattedMessage);
 		ProcessesData[ProcessId].ErrorList.Add(FormattedMessage);
 	}
+	else if (bIsWarning)
+	{
+		FScopeLock Lock(&ErrorLogsMutex);
+		ProcessesData[ProcessId].WarningList.Add(FormattedMessage);
+		WarningListCache.Add(FormattedMessage);
+
+		UE_LOGF(LogValidatorsResult, Warning, "%ls", *FormattedMessage);
+		UE_LOGF(LogValidators, Warning, "%ls", *FormattedMessage);
+
+		// Handle telemetry message in the game thread for this warning
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FormattedMessage]() mutable
+		{
+			FString TelemetryMsg = FormattedMessage;
+			ProcessSingleMessageForTelemetry(TelemetryMsg);
+
+			FTelemetryService::Get()->CustomEvent(TEXT("SubmitTool.Task.Warning"), GetSingleMessageTelemetryAttributes(TelemetryMsg));
+		}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+	}
 	else
 	{
-		UE_LOG(LogValidators, Log, TEXT("[%s (%s)]: %s"), *GetValidatorName(), *ProcessId, *Line);
+		UE_LOGF(LogValidators, Log, "%ls", *FormattedMessage);
 	}
 }
 
-bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, bool& InOutbIgnoringOutputErrors)
+bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, const EProcessOutputType InOutputType, bool& OutbIsWarning, bool& InOutbIgnoringOutputErrors, bool& InOutbIgnoringWarningsAsErrors)
 {
 	const FValidatorRunExecutableDefinition* TypedDefinition = GetTypedDefinition<FValidatorRunExecutableDefinition>();
+
 
 	if(!TypedDefinition->EnableOutputErrorsAnchor.IsEmpty() && InLine.Find(TypedDefinition->EnableOutputErrorsAnchor, ESearchCase::IgnoreCase) != INDEX_NONE)
 	{
@@ -244,6 +309,18 @@ bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, bool& InOutbI
 	if(!TypedDefinition->DisableOutputErrorsAnchor.IsEmpty() && InLine.Find(TypedDefinition->DisableOutputErrorsAnchor, ESearchCase::IgnoreCase) != INDEX_NONE)
 	{
 		InOutbIgnoringOutputErrors = true;
+		return false;
+	}
+
+	if (!TypedDefinition->EnableWarningsAsErrorsAnchor.IsEmpty() && InLine.Find(TypedDefinition->EnableWarningsAsErrorsAnchor, ESearchCase::IgnoreCase) != INDEX_NONE)
+	{
+		InOutbIgnoringWarningsAsErrors = false;
+		return false;
+	}
+
+	if (!TypedDefinition->DisableWarningsAsErrorsAnchor.IsEmpty() && InLine.Find(TypedDefinition->DisableWarningsAsErrorsAnchor, ESearchCase::IgnoreCase) != INDEX_NONE)
+	{
+		InOutbIgnoringWarningsAsErrors = true;
 		return false;
 	}
 
@@ -268,8 +345,12 @@ bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, bool& InOutbI
 		}
 	}
 
+	if (InOutputType == EProcessOutputType::STDErr)
 	{
+		return true;
+	}
 
+	{
 		FRegexMatcher Regex = FRegexMatcher(*TypedDefinition->BuiltRegexError, InLine);
 		if(Regex.FindNext())
 		{
@@ -277,10 +358,12 @@ bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, bool& InOutbI
 		}
 	}
 
-	if(Definition->bTreatWarningsAsErrors)
+	FRegexMatcher Regex = FRegexMatcher(*TypedDefinition->BuiltRegexWarning, InLine);
+	if (Regex.FindNext())
 	{
-		FRegexMatcher Regex = FRegexMatcher(*TypedDefinition->BuiltRegexWarning, InLine);
-		if(Regex.FindNext())
+		OutbIsWarning = true;
+
+		if(Definition->bTreatWarningsAsErrors && !InOutbIgnoringWarningsAsErrors)
 		{
 			return true;
 		}
@@ -294,13 +377,21 @@ void FValidatorRunExecutable::OnProcessComplete(const FString& ProcessId, int32 
 	const FValidatorRunExecutableDefinition* Def = GetTypedDefinition<FValidatorRunExecutableDefinition>();
 	const bool Success = Def->AllowedExitCodes.Contains(ReturnCode) && (Def->bOnlyLookAtExitCode || ProcessesData[ProcessId].ErrorList.IsEmpty());
 
+	if (!Def->AllowedExitCodes.Contains(ReturnCode))
+	{
+		for (const FString& ErrorMsg : Def->NonZeroExitCodeErrorMessages)
+		{
+			LogFailure(FString::Printf(TEXT("[%s]: %s"), *GetValidatorName(), *ErrorMsg));
+		}
+	}
+
 	if(Success)
 	{
-		UE_LOG(LogValidators, Log, TEXT("[%s (%s)]: Task process succeded (Exit code %d)"), *GetValidatorName(), *ProcessId, ReturnCode);
+		UE_LOGF(LogValidators, Log, "[%ls] [%ls] Task process succeded (Exit code %d)", *GetValidatorName(), *ProcessId, ReturnCode);
 	}
 	else
 	{
-		LogFailure(FString::Printf(TEXT("[%s (%s)]: Task process failed with exit code %d and %d log errors."), *GetValidatorName(), *ProcessId, ReturnCode, ProcessesData[ProcessId].ErrorList.Num()));
+		LogFailure(FString::Printf(TEXT("[%s] [%s] Task process failed with exit code %d and %d log errors."), *GetValidatorName(), *ProcessId, ReturnCode, ProcessesData[ProcessId].ErrorList.Num()));
 	}
 }
 
@@ -323,8 +414,23 @@ void FValidatorRunExecutable::Tick(float DeltaTime)
 
 			if (Process.bIsComplete)
 			{
-				const bool Success = Def->AllowedExitCodes.Contains(Process.ExitCode) && (Def->bOnlyLookAtExitCode || ProcessesData[Process.GetProcessName()].ErrorList.IsEmpty());
-				bAllSucceeded &= Success;
+				FProcessTrackingData& Data = ProcessesData.FindChecked(Process.GetProcessName());
+				if (!Data.bSuccess.IsSet())
+				{
+					bool bSuccess = Def->AllowedExitCodes.Contains(Process.ExitCode) && (Def->bOnlyLookAtExitCode || Data.ErrorList.IsEmpty());
+					if (!Def->AllowedExitCodes.Contains(Process.ExitCode))
+					{
+						FailureReason = EFailureReason::InvalidExitCode;
+					}
+					else
+					{
+						FailureReason = EFailureReason::Errors;
+					}
+
+					Data.bSuccess.Emplace(bSuccess);
+					TRACE_END_REGION(*Process.GetProcessName());
+				}
+				bAllSucceeded &= Data.bSuccess.GetValue();
 			}
 		}
 
@@ -344,7 +450,8 @@ void FValidatorRunExecutable::Tick(float DeltaTime)
 						bAnyProcessRunning = true;
 						if (ProcessStarted)
 						{
-							UE_LOG(LogValidators, Log, TEXT("[%s (%s)]: %s"), *GetValidatorName(), *Process.GetProcessName(), TEXT("Task process started."));
+							TRACE_BEGIN_REGION(*Process.GetProcessName(), TEXT("Processes"));
+							UE_LOGF(LogValidators, Log, "[%ls] [%ls] %ls", *GetValidatorName(), *Process.GetProcessName(), TEXT("Task process started."));
 						}
 						else
 						{
@@ -354,7 +461,7 @@ void FValidatorRunExecutable::Tick(float DeltaTime)
 									*Process.GetArgs()
 								});
 
-							LogFailure(FString::Printf(TEXT("[%s (%s)]: %s"), *GetValidatorName(), *Process.GetProcessName(),  *ErrorMessage));
+							LogFailure(FString::Printf(TEXT("[%s] [%s] %s"), *GetValidatorName(), *Process.GetProcessName(),  *ErrorMessage));
 						}
 					}
 				}
@@ -416,24 +523,24 @@ bool FValidatorRunExecutable::DoesExecutableNeedBuilding() const
 		{
 			if (!VersionInfo.BuildUrl.IsEmpty())
 			{
-				UE_LOG(LogValidators, Log, TEXT("[%s] BuildVersion info for '%s' indicates that it is a precompiled binary"), *ValidatorName, *ExeDefinition->ExecutablePath);
+				UE_LOGF(LogValidators, Log, "[%ls] BuildVersion info for '%ls' indicates that it is a precompiled binary", *ValidatorName, *ExeDefinition->ExecutablePath);
 				return false;
 			}
 			else
 			{
-				UE_LOG(LogValidators, Log, TEXT("[%s] BuildVersion info for '%s' indicates that it was built locally"), *ValidatorName, *ExeDefinition->ExecutablePath);
+				UE_LOGF(LogValidators, Log, "[%ls] BuildVersion info for '%ls' indicates that it was built locally", *ValidatorName, *ExeDefinition->ExecutablePath);
 				return true;
 			}
 		}
 		else
 		{
-			UE_LOG(LogValidators, Warning, TEXT("[%s] Failed to retrieve BuildVersion info for '%s', assuming that it was locally built"), *ValidatorName, *ExeDefinition->ExecutablePath);
+			UE_LOGF(LogValidators, Warning, "[%ls] Failed to retrieve BuildVersion info for '%ls', assuming that it was locally built", *ValidatorName, *ExeDefinition->ExecutablePath);
 			return true;
 		}
 	}
 	else
 	{
-		UE_LOG(LogValidators, Log, TEXT("[%s] Failed to find '%s', so it will need to be built locally"), *ValidatorName, *ExeDefinition->ExecutablePath);
+		UE_LOGF(LogValidators, Log, "[%ls] Failed to find '%ls', so it will need to be built locally", *ValidatorName, *ExeDefinition->ExecutablePath);
 		return true;
 	}
 }

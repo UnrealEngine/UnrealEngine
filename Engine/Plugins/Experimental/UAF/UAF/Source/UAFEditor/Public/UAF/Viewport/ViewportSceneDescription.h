@@ -16,7 +16,7 @@ namespace UE::Workspace
 	class IWorkspaceEditor;
 }
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UUAFViewportSceneDescription : public UWorkspaceViewportSceneDescription
 {
 	GENERATED_BODY()

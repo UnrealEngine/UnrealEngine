@@ -164,23 +164,56 @@ enum class EToolContextTransformGizmoMode : uint8
  */
 struct FToolContextSnappingConfiguration
 {
+	/** Whether to perform any kind of snapping */
+	bool bIsSnappingActive = true;
+
 	/** Specify whether position snapping should be applied */
 	bool bEnablePositionGridSnapping = false;
 	/** Specify position grid spacing or cell dimensions */
 	FVector PositionGridDimensions = FVector::Zero();
+
+	/** 
+	 * @return true if position grid snapping is active (snapping enabled AND position grid snapping enabled)
+	 */
+	bool IsPositionGridSnappingActive() const { return bIsSnappingActive && bEnablePositionGridSnapping; }
 
 	/** Specify whether rotation snapping should be applied */
 	bool bEnableRotationGridSnapping = false;
 	/** Specify rotation snapping step size */
 	FRotator RotationGridAngles = FRotator::ZeroRotator;
 
+	/** 
+	 * @return true if rotation grid/angular snapping is active (snapping enabled AND rotation grid snapping enabled)
+	 */
+	bool IsRotationGridSnappingActive() const { return bIsSnappingActive && bEnableRotationGridSnapping; }
+
 	/** Specify whether scale snapping should be applied */
 	bool bEnableScaleGridSnapping = false;
 	/** Specify scale factor */
 	float ScaleGridSize = 1.0f;
 
+	/** 
+	 * @return true if scale grid snapping is active (snapping enabled AND scale grid snapping enabled)
+	 */
+	bool IsScaleGridSnappingActive() const { return bIsSnappingActive && bEnableScaleGridSnapping; }
+
 	/** Specify whether Position snapping in World Coordinate System should be Absolute or Relative */
 	bool bEnableAbsoluteWorldSnapping = false;
+
+	/** Stores parameters applicable to actor/object transform snapping, corresponds with ESceneSnapQueryTargetType::ObjectTransform */
+	struct FObjectTransformSnapping
+	{
+		/** Specify whether this snapping type is enabled */
+		bool bEnable = false;
+
+		/** The distance/radius around a candidate transform to automatically snap to. 0.0 requires precise placement. */
+		float SnapDistance = 0.0f;
+	} ObjectTransform;
+	
+	/** 
+	 * @return true if object transform snapping is active (snapping enabled AND object transform snapping enabled)
+	 */
+	bool IsObjectTransformSnappingActive() const { return bIsSnappingActive && ObjectTransform.bEnable; }
 };
 
 
@@ -197,6 +230,8 @@ private:
 	EMouseCursor::Type CursorOverrideShape;
 	TSharedPtr<SWidget> CursorOverrideWidget;
 	bool bIsCursorOverridden;
+	
+	TOptional<bool> UseSoftwareCursorOverride;
 
 public:
 
@@ -236,6 +271,16 @@ public:
 		CursorOverrideShape = EMouseCursor::Custom;
 		CursorOverrideWidget = InCursorOverrideWidget;
 	}
+	
+	void SetUseSoftwareCursor(const TOptional<bool>& InUseSoftwareCursorOverride)
+	{
+		UseSoftwareCursorOverride = InUseSoftwareCursorOverride;
+	}
+	
+	TOptional<bool> GetUseSoftwareCursorOverride() const
+	{
+		return UseSoftwareCursorOverride;
+	}
 
 	/** Clears the custom widget, if any, resets the shape to Default and resets the overridden flag. */
 	virtual void ClearCursorOverride() 
@@ -243,6 +288,7 @@ public:
 		bIsCursorOverridden = false;
 		CursorOverrideShape = EMouseCursor::Default;
 		CursorOverrideWidget = nullptr;
+		UseSoftwareCursorOverride.Reset();
 	}
 };
 
@@ -253,7 +299,7 @@ public:
 class IToolsContextQueriesAPI
 {
 public:
-	virtual ~IToolsContextQueriesAPI() {}
+	virtual ~IToolsContextQueriesAPI() = default;
 
 	/**
 	 * @return the UWorld currently being targetted by the ToolsContext, default location for new Actors/etc
@@ -359,7 +405,7 @@ typedef FSelectedObjectsChangeList FSelectedOjectsChangeList;
 class IToolsContextTransactionsAPI
 {
 public:
-	virtual ~IToolsContextTransactionsAPI() {}
+	virtual ~IToolsContextTransactionsAPI() = default;
 
 	/**
 	 * Request that context display message information.
@@ -389,6 +435,11 @@ public:
 	virtual void EndUndoTransaction() = 0;
 
 	/**
+	 * Cancel and revert a started Transaction.
+	 */
+	virtual void CancelUndoTransaction() = 0;
+
+	/**
 	 * Insert an FChange into the transaction history in the current Context. 
 	 * It is safe but not necessary to call this between Begin/EndUndoTransaction;
 	 * the FChange will be automatically inserted into a Transaction.
@@ -413,7 +464,9 @@ UENUM()
 enum class EViewInteractionState {
 	None = 0,
 	Hovered = 1,
-	Focused = 2
+	Focused = 2,
+
+	All = Hovered | Focused
 };
 ENUM_CLASS_FLAGS(EViewInteractionState);
 
@@ -426,7 +479,7 @@ ENUM_CLASS_FLAGS(EViewInteractionState);
 class IToolsContextRenderAPI
 {
 public:
-	virtual ~IToolsContextRenderAPI() {}
+	virtual ~IToolsContextRenderAPI() = default;
 
 	/** @return Current PDI */
 	virtual FPrimitiveDrawInterface* GetPrimitiveDrawInterface() = 0;

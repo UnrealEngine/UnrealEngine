@@ -24,10 +24,9 @@ AActor* AVPGameMode::ChoosePlayerStart_Implementation(AController* Player)
 
 	if (RootActor == nullptr)
 	{
-		for (TActorIterator<AVPRootActor> It(GetWorld()); It; ++It)
+		if (TActorIterator<AVPRootActor> It(GetWorld()); It)
 		{
 			RootActor = *It;
-			break;
 		}
 	}
 

@@ -10,6 +10,8 @@
 /**
  * A UObject wrapper for FMetaHumanCharacterPaletteItem, so that it can be edited in a 
  * Details panel.
+ *
+ * Layout for this object is provided by FMetaHumanCharacterPaletteItemWrapperCustomization.
  */
 UCLASS()
 class UMetaHumanCharacterPaletteItemWrapper : public UObject

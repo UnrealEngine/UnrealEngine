@@ -68,6 +68,8 @@ public:
 		return AddLine(FRenderableLine(InStart, InEnd, InColor, InThickness, InDepthBias));
 	}
 
+	UE_API int32 AddLines(const TArray<FRenderableLine>& InLines);
+
 	/** Add lines to be rendered using the component. */
 	UFUNCTION(BlueprintCallable, Category="Line Set", meta = (AutoCreateRefTerm = "InColor"))
 	UE_API int32 AddLines(

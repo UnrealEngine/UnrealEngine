@@ -97,6 +97,13 @@ struct FTickRecordMessage
 	uint16 FrameCounter = 0;
 	bool bLooping = false;
 	bool bIsBlendSpace = false;
+	uint32 bSyncGroupNameId = 0;
+	bool bIsSyncGroupLeader = false;
+	float SyncLeaderScore = 0.0f;
+	float TimeToPrevMarker = 0.0f;
+	float TimeToNextMarker = 0.0f;
+	int32 PrevMarkerIndex = -1;
+	int32 NextMarkerIndex = -1;
 };
 
 enum class EAnimGraphPhase : uint8

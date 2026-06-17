@@ -45,9 +45,12 @@ public:
 	ENGINE_API void DeleteStandaloneHLODActorsRecursive(const FLevelInstanceActorDesc& InLevelInstanceActorDesc);
 
 	ENGINE_API void ForEachStandaloneHLODActor(TFunctionRef<void(AWorldPartitionStandaloneHLOD*)> Func) const;
+	ENGINE_API void ForEachStandaloneHLODActorWithLevelInstanceGuid(TFunctionRef<void(AWorldPartitionStandaloneHLOD*, const FGuid& LevelInstanceGuid)> Func) const;
 	ENGINE_API void ForEachStandaloneHLODActorFiltered(FGuid InGuid, TFunctionRef<void(AWorldPartitionStandaloneHLOD*)> Func) const;
 
 	static ENGINE_API bool GetStandaloneHLODFolderPathAndPackagePrefix(const FString& InWorldPackageName, FString& OutFolderPath, FString& OutPackagePrefix);
+
+	ENGINE_API bool GetChildHLODActorsContainer(const FActorContainerID& InContainerID, FActorContainerID& OutChildContainerID) const;
 
 private:
 	void OnWorldPartitionInitialized(UWorldPartition* InWorldPartition);
@@ -63,6 +66,7 @@ private:
 	void OnLevelAddedToWorld(ULevel* Level, UWorld* World);
 
 	TMap<FGuid, TArray<AWorldPartitionStandaloneHLOD*>> StandaloneHLODActors;
+	TMap<FActorContainerID, FActorContainerID> HLODContainerToChildHLODActorsContainer;
 
 	TMap<FName, TMap<int32, FName>> CachedHLODSetups;
 	bool bRefreshCachedHLODSetups;

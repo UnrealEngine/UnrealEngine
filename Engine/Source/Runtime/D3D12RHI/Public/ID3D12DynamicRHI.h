@@ -25,6 +25,9 @@ struct ID3D12DynamicRHI : public FDynamicRHI
 	virtual TArray<FD3D12MinimalAdapterDesc> RHIGetAdapterDescs() const = 0;
 	virtual bool                             RHIIsPixEnabled() const = 0;
 
+	// Provided for backwards compatibility. Returns the 0th device, equivalent to RHIGetDevice(0), but also triggers an ensure if MGPU is enabled.
+	virtual ID3D12Device*              RHIGetDevice_NoMGPU() const = 0;
+
 	virtual ID3D12CommandQueue*        RHIGetCommandQueue() const = 0;
 	virtual ID3D12Device*              RHIGetDevice(uint32 InIndex) const = 0;
 	virtual uint32                     RHIGetDeviceNodeMask(uint32 InIndex) const = 0;
@@ -52,7 +55,7 @@ struct ID3D12DynamicRHI : public FDynamicRHI
 	virtual void                  RHITransitionResource(FRHICommandList& RHICmdList, FRHITexture* InTexture, D3D12_RESOURCE_STATES InState, uint32 InSubResource) = 0;
 
 	virtual void                  RHISignalManualFence(FRHICommandList& RHICmdList, ID3D12Fence* Fence, uint64 Value) = 0;
-	virtual void                  RHIWaitManualFence(FRHICommandList& RHICmdList, ID3D12Fence* Fence, uint64 Value) = 0;
+	virtual void                  RHIWaitManualFence(FRHICommandList& RHICmdList, ID3D12Fence* Fence, uint64 Value, const TSharedPtr<std::atomic<bool>>& bHasSignalled) = 0;
 
 	virtual void                  RHIVerifyResult(ID3D12Device* Device, HRESULT Result, const ANSICHAR* Code, const ANSICHAR* Filename, uint32 Line, FString Message = FString()) const = 0;
 
@@ -60,6 +63,9 @@ struct ID3D12DynamicRHI : public FDynamicRHI
 
 	virtual void				  RHIFlushResourceBarriers(FRHICommandListBase& RHICmdList, uint32 InGPUIndex) = 0;
 	virtual void				  RHIUpdateResourceResidency(FRHICommandListBase& RHICmdList, uint32 InGPUIndex, FRHIResource* InResource) = 0;
+
+	// Returns the RHI viewport, assuming only a single FRHIViewport instance exists. Otherwise, returns nullptr.
+	virtual FRHIViewport* RHIGetSingletonViewport() const = 0;
 };
 
 inline bool IsRHID3D12()

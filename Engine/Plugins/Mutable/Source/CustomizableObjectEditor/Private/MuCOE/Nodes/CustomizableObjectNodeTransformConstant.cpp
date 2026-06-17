@@ -212,7 +212,7 @@ void SGraphNodeTransformConstant::OnScaleChanged(double Value, ETextCommit::Type
 
 FText UCustomizableObjectNodeTransformConstant::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Transform_Constant", "Transform Constant");
+	return LOCTEXT("Transform_Constant", "Transform");
 }
 
 
@@ -230,13 +230,7 @@ FText UCustomizableObjectNodeTransformConstant::GetTooltipText() const
 
 void UCustomizableObjectNodeTransformConstant::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const FName Type = UEdGraphSchema_CustomizableObject::PC_Transform;
-	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
-	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Type);
-	
-	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName);
-	ValuePin->PinFriendlyName = PinFriendlyName;
-	ValuePin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Transform);
 }
 
 

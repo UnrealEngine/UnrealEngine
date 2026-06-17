@@ -9,6 +9,8 @@ class FIoBuffer;
 class FRHICommandListBase;
 class FRHIResourceReplaceBatcher;
 
+enum EAsyncIOPriorityAndFlags : int32;
+
 class FRayTracingStreamableAsset
 {
 public:
@@ -19,9 +21,12 @@ public:
 	virtual bool AreBuffersStreamedIn() const = 0;
 	virtual bool IsBVHStreamedIn() const = 0;
 
-	virtual void IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer, bool bBuffersOnly = false) = 0;
+	virtual void IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer, EAsyncIOPriorityAndFlags Priority, bool bBuffersOnly = false) = 0;
 	virtual void InitWithStreamedData(FRHICommandListBase& RHICmdList, FMemoryView StreamedData, bool bBuffersOnly = false) = 0;
 	virtual void ReleaseForStreaming(FRHIResourceReplaceBatcher& Batcher) = 0;
 	virtual void ReleaseBVHForStreaming(FRHIResourceReplaceBatcher& Batcher) = 0;
 	virtual void ReleaseBuffersForStreaming(FRHIResourceReplaceBatcher& Batcher) = 0;
+
+	UE_DEPRECATED(5.8, "Please specify EAsyncIOPriorityAndFlags")
+	virtual void IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer, bool bBuffersOnly = false) = 0;
 };

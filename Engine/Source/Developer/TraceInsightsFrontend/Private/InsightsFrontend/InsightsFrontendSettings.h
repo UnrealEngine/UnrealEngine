@@ -26,9 +26,7 @@ public:
 		}
 	}
 
-	~FInsightsFrontendSettings()
-	{
-	}
+	~FInsightsFrontendSettings() = default;
 
 	void LoadFromConfig()
 	{

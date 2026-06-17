@@ -3,6 +3,7 @@
 #include "Mac/CocoaTextView.h"
 #include "Mac/CocoaWindow.h"
 #include "Mac/CocoaThread.h"
+#include "Apple/ScopeAutoreleasePool.h"
 
 @implementation FCocoaTextView
 

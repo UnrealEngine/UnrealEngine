@@ -102,13 +102,13 @@ static FAutoConsoleCommand CmdDumpLiveTable(
 			!ParseOptionalStringArg(*Arguments, TEXT("DisplayString="), DisplayStringFilter) && 
 			!ParseOptionalStringArg(*Arguments, TEXT("DumpFile="), DumpFile))
 		{
-			UE_LOG(LogLocalization, Warning, TEXT("Unknown argument passed to Localization.DumpLiveTable!"));
+			UE_LOGF(LogLocalization, Warning, "Unknown argument passed to Localization.DumpLiveTable!");
 		}
 
 		// Block dumping all 500k strings which may crash the editor
 		if (!NamespaceFilter.IsSet() && !KeyFilter.IsSet() && !DisplayStringFilter.IsSet() && !DumpFile.IsSet())
 		{
-			UE_LOG(LogLocalization, Display, TEXT("No arguments provided, this would dump every string. Consider dumping to a file instead, or providing filter(s) for Namespace, Key, or DisplayString"));
+			UE_LOGF(LogLocalization, Display, "No arguments provided, this would dump every string. Consider dumping to a file instead, or providing filter(s) for Namespace, Key, or DisplayString");
 			return;
 		}
 
@@ -161,13 +161,13 @@ static FAutoConsoleCommand SetDisplayString(
 		// Namespace is optional, assumed to be empty if not provided
 		if (!Key.IsSet() || !DisplayString.IsSet())
 		{
-			UE_LOG(LogLocalization, Display, TEXT("Missing argument(s): Key and/or DisplayString"));
+			UE_LOGF(LogLocalization, Display, "Missing argument(s): Key and/or DisplayString");
 			return;
 		}
 		// An empty DisplayString is allowed, but the argument for it must be provided: -DisplayString=""
 		if (Key.GetValue().IsEmpty())
 		{
-			UE_LOG(LogLocalization, Display, TEXT("Empty argument: Key"));
+			UE_LOGF(LogLocalization, Display, "Empty argument: Key");
 			return;
 		}
 
@@ -187,6 +187,13 @@ FString KeyifyTextId(const FTextId& TextId)
 	// If the key/namespace pair is too long, the Slate.LogPaintedText cvar can be used to see the entire thing.
 	return FString::Printf(TEXT("%s, %s"), *TextId.GetKey().ToString(), *TextId.GetNamespace().ToString());
 }
+
+FString ConditionDisplayStringForLog(const FString& DisplayString)
+{
+	static const TArray<TCHAR> CharsToReplace = { TEXT('\n'), TEXT('\r'), TEXT('\t'), TEXT('"'), TEXT('\\') };
+	return DisplayString.ReplaceCharWithEscapedChar(&CharsToReplace);
+}
+
 }
 
 enum class ERequestedCultureOverrideLevel : uint8
@@ -360,22 +367,22 @@ void ApplyDefaultCultureSettings(const ELocalizationLoadFlags LocLoadFlags)
 		switch (InOverrideLevel)
 		{
 		case ERequestedCultureOverrideLevel::CommandLine:
-			UE_LOG(LogInit, Log, TEXT("Overriding %s with command-line option (%s)."), InOptionDisplayName, InResult);
+			UE_LOGF(LogInit, Log, "Overriding %ls with command-line option (%ls).", InOptionDisplayName, InResult);
 			break;
 		case ERequestedCultureOverrideLevel::EditorSettings:
-			UE_LOG(LogInit, Log, TEXT("Overriding language with editor %s configuration option (%s)."), InOptionDisplayName, InResult);
+			UE_LOGF(LogInit, Log, "Overriding language with editor %ls configuration option (%ls).", InOptionDisplayName, InResult);
 			break;
 		case ERequestedCultureOverrideLevel::GameUserSettings:
-			UE_LOG(LogInit, Log, TEXT("Overriding language with game user settings %s configuration option (%s)."), InOptionDisplayName, InResult);
+			UE_LOGF(LogInit, Log, "Overriding language with game user settings %ls configuration option (%ls).", InOptionDisplayName, InResult);
 			break;
 		case ERequestedCultureOverrideLevel::GameSettings:
-			UE_LOG(LogInit, Log, TEXT("Overriding language with game %s configuration option (%s)."), InOptionDisplayName, InResult);
+			UE_LOGF(LogInit, Log, "Overriding language with game %ls configuration option (%ls).", InOptionDisplayName, InResult);
 			break;
 		case ERequestedCultureOverrideLevel::EngineSettings:
-			UE_LOG(LogInit, Log, TEXT("Overriding language with engine %s configuration option (%s)."), InOptionDisplayName, InResult);
+			UE_LOGF(LogInit, Log, "Overriding language with engine %ls configuration option (%ls).", InOptionDisplayName, InResult);
 			break;
 		case ERequestedCultureOverrideLevel::Defaults:
-			UE_LOG(LogInit, Log, TEXT("Using OS detected %s (%s)."), InOptionDisplayName, InResult);
+			UE_LOGF(LogInit, Log, "Using OS detected %ls (%ls).", InOptionDisplayName, InResult);
 			break;
 		}
 	};
@@ -412,25 +419,25 @@ void ApplyDefaultCultureSettings(const ELocalizationLoadFlags LocLoadFlags)
 				if (bRequireExactMatch && InRequestedCulture != ValidCultureName)
 				{
 					TargetCultureName = ValidCultureName;
-					UE_LOG(LogTextLocalizationManager, Log, TEXT("No specific localization for '%s' exists, so '%s' will be used for the %s."), *InRequestedCulture, *TargetCultureName, InLogDesc);
+					UE_LOGF(LogTextLocalizationManager, Log, "No specific localization for '%ls' exists, so '%ls' will be used for the %ls.", *InRequestedCulture, *TargetCultureName, InLogDesc);
 				}
 			}
 			else if (!ValidFallbackCultureName.IsEmpty())
 			{
 				TargetCultureName = ValidFallbackCultureName;
-				UE_LOG(LogTextLocalizationManager, Log, TEXT("No localization for '%s' exists, so '%s' will be used for the %s."), *InRequestedCulture, *TargetCultureName, InLogDesc);
+				UE_LOGF(LogTextLocalizationManager, Log, "No localization for '%ls' exists, so '%ls' will be used for the %ls.", *InRequestedCulture, *TargetCultureName, InLogDesc);
 			}
 			else
 			{
 				TargetCultureName = AvailableCultureNames.Num() > 0 ? AvailableCultureNames[0] : InFallbackCulture;
-				UE_LOG(LogTextLocalizationManager, Log, TEXT("No localization for '%s' exists, so '%s' will be used for the %s."), *InRequestedCulture, *TargetCultureName, InLogDesc);
+				UE_LOGF(LogTextLocalizationManager, Log, "No localization for '%ls' exists, so '%ls' will be used for the %ls.", *InRequestedCulture, *TargetCultureName, InLogDesc);
 			}
 		}
 
 		return TargetCultureName;
 	};
 
-	FString FallbackLanguage = TEXT("en");
+	FString FallbackLanguage = "en";
 	if (EnumHasAnyFlags(LocLoadFlags, ELocalizationLoadFlags::Game))
 	{
 		// If this is a game, use the native culture of the game as the fallback
@@ -551,6 +558,8 @@ void InitEngineTextLocalization()
 	TextLocalizationResourceUtil::ClearNativeEditorCultureName();
 #endif
 
+	FTextLocalizationManager::Get().CacheLocalizedLanguageName(LocLoadFlags);
+
 	FTextLocalizationManager::Get().QueueAsyncTask([LocLoadFlags, AvailableTextSources = FTextLocalizationManager::Get().LocalizedTextSources]()
 	{
 		FTextLocalizationManager::Get().LoadLocalizationResourcesForCulture_Sync(AvailableTextSources, FInternationalization::Get().GetCurrentLanguage()->GetName(), LocLoadFlags);
@@ -598,6 +607,8 @@ void InitGameTextLocalization()
 		LocLoadFlags |= ELocalizationLoadFlags::Engine;
 		LocLoadFlags |= ELocalizationLoadFlags::Additional;
 	}
+
+	FTextLocalizationManager::Get().CacheLocalizedLanguageName(LocLoadFlags);
 
 	FTextLocalizationManager::Get().QueueAsyncTask([LocLoadFlags, AvailableTextSources = FTextLocalizationManager::Get().LocalizedTextSources]()
 	{
@@ -740,7 +751,7 @@ void FTextLocalizationManager::CompactDataStructures()
 		LocalTextRevisions.Shrink();
 	}
 	FTextKey::CompactDataStructures();
-	UE_LOG(LogTextLocalizationManager, Log, TEXT("Compacting localization data took %6.2fms"), 1000.0 * (FPlatformTime::Seconds() - StartTime));
+	UE_LOGF(LogTextLocalizationManager, Log, "Compacting localization data took %6.2fms", 1000.0 * (FPlatformTime::Seconds() - StartTime));
 }
 
 #if ENABLE_LOC_TESTING
@@ -793,7 +804,7 @@ void FTextLocalizationManager::DumpLiveTable(const FString* NamespaceFilter, con
 
 	DumpLiveTableImpl(NamespaceFilter, KeyFilter, DisplayStringFilter, [&Category](const FTextId& Id, const FTextConstDisplayStringRef& DisplayString)
 	{
-		UE_LOG_REF(Category, Display, TEXT("LiveTableEntry: Namespace: '%s', Key: '%s', DisplayString: '%s'"), *Id.GetNamespace().ToString(), *Id.GetKey().ToString(), **DisplayString); //-V510
+		UE_LOG_REF(Category, Display, TEXT("LiveTableEntry: Namespace: '%s', Key: '%s', DisplayString: '%s'"), *Id.GetNamespace().ToString(), *Id.GetKey().ToString(), *TextLocalizationManager::ConditionDisplayStringForLog(*DisplayString));
 	});
 
 	UE_LOG_REF(Category, Display, TEXT("----------------------------------------------------------------------"));
@@ -806,7 +817,7 @@ void FTextLocalizationManager::DumpLiveTable(const FString& OutputFilename, cons
 
 	DumpLiveTableImpl(NamespaceFilter, KeyFilter, DisplayStringFilter, [&DumpString](const FTextId& Id, const FTextConstDisplayStringRef& DisplayString)
 	{
-		DumpString += FString::Printf(TEXT("LiveTableEntry: Namespace: '%s', Key: '%s', DisplayString: '%s'"), *Id.GetNamespace().ToString(), *Id.GetKey().ToString(), **DisplayString);
+		DumpString += FString::Printf(TEXT("LiveTableEntry: Namespace: '%s', Key: '%s', DisplayString: '%s'"), *Id.GetNamespace().ToString(), *Id.GetKey().ToString(), *TextLocalizationManager::ConditionDisplayStringForLog(*DisplayString));
 		DumpString += LINE_TERMINATOR;
 	});
 
@@ -822,10 +833,14 @@ void FTextLocalizationManager::AddOrUpdateDisplayStringInLiveTable(const FString
 
 	if (FDisplayStringEntry* LiveEntry = DisplayStringLookupTable.Find(TextId))
 	{
+		if (SourceStringPtr)
+		{
+			LiveEntry->SourceStringHash = FTextLocalizationResource::HashString(*SourceStringPtr);
+		}
 		LiveEntry->DisplayString = MakeTextDisplayString(CopyTemp(DisplayString));
 		DirtyLocalRevisionForTextId(TextId);
 
-		UE_LOG(LogConsoleResponse, Display, TEXT("Updated string for Namespace='%s', Key='%s' to DisplayString='%s'"), *Namespace, *Key, *DisplayString);
+		UE_LOGF(LogConsoleResponse, Display, "Updated string for Namespace='%ls', Key='%ls' to DisplayString='%ls'", *Namespace, *Key, *TextLocalizationManager::ConditionDisplayStringForLog(DisplayString));
 	}
 	else if (SourceStringPtr)
 	{
@@ -841,11 +856,11 @@ void FTextLocalizationManager::AddOrUpdateDisplayStringInLiveTable(const FString
 			DisplayStringLookupTable.Add(TextId, MoveTemp(NewLiveEntry));
 		}
 
-		UE_LOG(LogConsoleResponse, Display, TEXT("Added string for Namespace='%s', Key='%s' to DisplayString='%s'"), *Namespace, *Key, *DisplayString);
+		UE_LOGF(LogConsoleResponse, Display, "Added string for Namespace='%ls', Key='%ls' to DisplayString='%ls'", *Namespace, *Key, *TextLocalizationManager::ConditionDisplayStringForLog(DisplayString));
 	}
 	else
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("String not found for Namespace='%s', Key='%s'"), *Namespace, *Key);
+		UE_LOGF(LogConsoleResponse, Display, "String not found for Namespace='%ls', Key='%ls'", *Namespace, *Key);
 	}
 }
 
@@ -895,6 +910,11 @@ TArray<FString> FTextLocalizationManager::GetLocalizedCultureNames(const ELocali
 	});
 	
 	return LocalizedCultureNames;
+}
+
+FString FTextLocalizationManager::GetLocalizedLanguageName() const
+{
+	return LocalizedLanguageName;
 }
 
 int32 FTextLocalizationManager::GetLocalizationTargetPathId(FStringView InLocalizationTargetPath)
@@ -1229,6 +1249,8 @@ void FTextLocalizationManager::RefreshResources(TUniqueFunction<void()>&& Notifi
 	LocLoadFlags |= ELocalizationLoadFlags::Native;
 	LocLoadFlags |= ELocalizationLoadFlags::Additional;
 
+	CacheLocalizedLanguageName(LocLoadFlags);
+
 	LoadLocalizationResourcesForCulture_Async(FInternationalization::Get().GetCurrentLanguage()->GetName(), LocLoadFlags, MoveTemp(Notification));
 }
 
@@ -1470,11 +1492,15 @@ void FTextLocalizationManager::LoadLocalizationResourcesForPrioritizedCultures_S
 	}
 }
 
-void FTextLocalizationManager::LoadLocalizationResourcesForPrioritizedCultures_Async(TArrayView<const FString> PrioritizedCultureNames, const ELocalizationLoadFlags LocLoadFlags)
+void FTextLocalizationManager::LoadLocalizationResourcesForPrioritizedCultures_Async(TArrayView<const FString> PrioritizedCultureNames, const ELocalizationLoadFlags LocLoadFlags, TUniqueFunction<void()>&& Notification)
 {
-	QueueAsyncTask([AvailableTextSources = LocalizedTextSources, PrioritizedCultureNames = TArray<FString>(PrioritizedCultureNames), LocLoadFlags]()
+	QueueAsyncTask([AvailableTextSources = LocalizedTextSources, PrioritizedCultureNames = TArray<FString>(PrioritizedCultureNames), LocLoadFlags, Notification = MoveTemp(Notification)]()
 	{
 		FTextLocalizationManager::Get().LoadLocalizationResourcesForPrioritizedCultures_Sync(AvailableTextSources, PrioritizedCultureNames, LocLoadFlags);
+		if (Notification)
+		{
+			Notification();
+		}
 	});
 }
 
@@ -1493,7 +1519,7 @@ void FTextLocalizationManager::LoadLocalizationTargetsForPrioritizedCultures_Syn
 	FTextLocalizationResource TextLocalizationResource;
 	for (const FString& LocalizationTargetPath : LocalizationTargetPaths)
 	{
-		UE_LOG(LogTextLocalizationManager, Verbose, TEXT("Loading LocRes data from '%s'"), *LocalizationTargetPath);
+		UE_LOGF(LogTextLocalizationManager, Verbose, "Loading LocRes data from '%ls'", *LocalizationTargetPath);
 	}
 	{
 		LLM_SCOPE_BYNAME(TEXT("Localization/DisplayStrings"));
@@ -1535,7 +1561,7 @@ void FTextLocalizationManager::LoadLocalizationTargetsForPrioritizedCultures_Syn
 	// Apply the new data
 	if (bNeedsFullRefresh)
 	{
-		UE_LOG(LogTextLocalizationManager, Verbose, TEXT("Patching LocRes data failed, performing full refresh"));
+		UE_LOGF(LogTextLocalizationManager, Verbose, "Patching LocRes data failed, performing full refresh");
 		LoadLocalizationResourcesForPrioritizedCultures_Sync(AvailableTextSources, PrioritizedCultureNames, LocLoadFlags);
 	}
 	else
@@ -1543,7 +1569,7 @@ void FTextLocalizationManager::LoadLocalizationTargetsForPrioritizedCultures_Syn
 		FUpdateLiveTableOptions UpdateOptions;
 		UpdateOptions.bReplaceExisting = !EnumHasAnyFlags(LocLoadFlags, ELocalizationLoadFlags::SkipExisting);
 
-		UE_LOG(LogTextLocalizationManager, Verbose, TEXT("Patching LocRes data for %d entries"), TextLocalizationResource.Entries.Num());
+		UE_LOGF(LogTextLocalizationManager, Verbose, "Patching LocRes data for %d entries", TextLocalizationResource.Entries.Num());
 		UpdateLiveTable(MoveTemp(TextLocalizationResource), UpdateOptions);
 	}
 }
@@ -1567,12 +1593,12 @@ void FTextLocalizationManager::LoadChunkedLocalizationResources_Sync(TArrayView<
 
 	check(ChunkId != INDEX_NONE);
 
-	UE_LOG(LogTextLocalizationManager, Verbose, TEXT("Request to load localization data for chunk %d (from PAK '%s')"), ChunkId, *PakFilename);
+	UE_LOGF(LogTextLocalizationManager, Verbose, "Request to load localization data for chunk %d (from PAK '%ls')", ChunkId, *PakFilename);
 
 	// Skip this request if we've already loaded the data for this chunk via the request for a previous PAK sub-file load notification
 	if (LocResTextSource->HasRegisteredChunkId(ChunkId))
 	{
-		UE_LOG(LogTextLocalizationManager, Verbose, TEXT("Skipped loading localization data for chunk %d (from PAK '%s') as this chunk has already been processed"), ChunkId, *PakFilename);
+		UE_LOGF(LogTextLocalizationManager, Verbose, "Skipped loading localization data for chunk %d (from PAK '%ls') as this chunk has already been processed", ChunkId, *PakFilename);
 		return;
 	}
 
@@ -1581,7 +1607,7 @@ void FTextLocalizationManager::LoadChunkedLocalizationResources_Sync(TArrayView<
 	{
 		LocResTextSource->RegisterChunkId(ChunkId);
 
-		UE_LOG(LogTextLocalizationManager, Verbose, TEXT("Skipped loading localization data for chunk %d (from PAK '%s') as display strings are disabled"), ChunkId, *PakFilename);
+		UE_LOGF(LogTextLocalizationManager, Verbose, "Skipped loading localization data for chunk %d (from PAK '%ls') as display strings are disabled", ChunkId, *PakFilename);
 		return;
 	}
 
@@ -1591,7 +1617,7 @@ void FTextLocalizationManager::LoadChunkedLocalizationResources_Sync(TArrayView<
 		// Track this so that full resource refreshes (eg, changing culture) work as expected
 		LocResTextSource->RegisterChunkId(ChunkId);
 
-		UE_LOG(LogTextLocalizationManager, Verbose, TEXT("Skipped loading localization data for chunk %d (from PAK '%s') as the localization manager isn't ready"), ChunkId, *PakFilename);
+		UE_LOGF(LogTextLocalizationManager, Verbose, "Skipped loading localization data for chunk %d (from PAK '%ls') as the localization manager isn't ready", ChunkId, *PakFilename);
 		return;
 	}
 
@@ -1615,7 +1641,7 @@ void FTextLocalizationManager::LoadChunkedLocalizationResources_Sync(TArrayView<
 		FString ChunkedLocalizationTargetPath = FPaths::ProjectContentDir() / TEXT("Localization") / ChunkedLocalizationTargetName;
 		if (!IFileManager::Get().DirectoryExists(*ChunkedLocalizationTargetPath))
 		{
-			UE_LOG(LogTextLocalizationManager, Verbose, TEXT("Skipped loading localization data for chunk %d (from PAK '%s') as the localization directory for '%s' was not yet available"), ChunkId, *PakFilename, *ChunkedLocalizationTargetName);
+			UE_LOGF(LogTextLocalizationManager, Verbose, "Skipped loading localization data for chunk %d (from PAK '%ls') as the localization directory for '%ls' was not yet available", ChunkId, *PakFilename, *ChunkedLocalizationTargetName);
 			return;
 		}
 
@@ -1624,12 +1650,12 @@ void FTextLocalizationManager::LoadChunkedLocalizationResources_Sync(TArrayView<
 			const FString LocMetaFilename = ChunkedLocalizationTargetPath / FString::Printf(TEXT("%s.locmeta"), *ChunkedLocalizationTargetName);
 			if (!IFileManager::Get().FileExists(*LocMetaFilename))
 			{
-				UE_LOG(LogTextLocalizationManager, Verbose, TEXT("Skipped loading localization data for chunk %d (from PAK '%s') as the LocMeta file for '%s' was not yet available"), ChunkId, *PakFilename, *ChunkedLocalizationTargetName);
+				UE_LOGF(LogTextLocalizationManager, Verbose, "Skipped loading localization data for chunk %d (from PAK '%ls') as the LocMeta file for '%ls' was not yet available", ChunkId, *PakFilename, *ChunkedLocalizationTargetName);
 				return;
 			}
 			if (!LocMetaResource.LoadFromFile(LocMetaFilename))
 			{
-				UE_LOG(LogTextLocalizationManager, Verbose, TEXT("Skipped loading localization data for chunk %d (from PAK '%s') as the LocMeta file for '%s' failed to load"), ChunkId, *PakFilename, *ChunkedLocalizationTargetName);
+				UE_LOGF(LogTextLocalizationManager, Verbose, "Skipped loading localization data for chunk %d (from PAK '%ls') as the LocMeta file for '%ls' failed to load", ChunkId, *PakFilename, *ChunkedLocalizationTargetName);
 				return;
 			}
 		}
@@ -1639,7 +1665,7 @@ void FTextLocalizationManager::LoadChunkedLocalizationResources_Sync(TArrayView<
 			const FString LocResFilename = ChunkedLocalizationTargetPath / CompiledCulture / FString::Printf(TEXT("%s.locres"), *ChunkedLocalizationTargetName);
 			if (!IFileManager::Get().FileExists(*LocResFilename))
 			{
-				UE_LOG(LogTextLocalizationManager, Verbose, TEXT("Skipped loading localization data for chunk %d (from PAK '%s') as the '%s' LocRes file for '%s' was not yet available"), ChunkId, *PakFilename, *CompiledCulture, *ChunkedLocalizationTargetName);
+				UE_LOGF(LogTextLocalizationManager, Verbose, "Skipped loading localization data for chunk %d (from PAK '%ls') as the '%ls' LocRes file for '%ls' was not yet available", ChunkId, *PakFilename, *CompiledCulture, *ChunkedLocalizationTargetName);
 				return;
 			}
 		}
@@ -1791,6 +1817,36 @@ void FTextLocalizationManager::DirtyTextRevision()
 	}
 }
 
+void FTextLocalizationManager::CacheLocalizedLanguageName(const ELocalizationLoadFlags InLoadFlags)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTextLocalizationManager::CacheLocalizedLanguageName);
+
+	{
+		const TArray<FString> AvailableCultures = GetLocalizedCultureNames(InLoadFlags);
+		const TArray<FString> PrioritizedCulturesToMatch = FInternationalization::Get().GetPrioritizedCultureNames(FInternationalization::Get().GetCurrentLanguage()->GetName());
+		for (const FString& PrioritizedCulture : PrioritizedCulturesToMatch)
+		{
+			if (AvailableCultures.Contains(PrioritizedCulture))
+			{
+				LocalizedLanguageName = PrioritizedCulture;
+				return;
+			}
+		}
+	}
+
+	if (EnumHasAnyFlags(InLoadFlags, ELocalizationLoadFlags::Game))
+	{
+		// If this is a game, use the native culture of the game as the fallback
+		LocalizedLanguageName = GetNativeCultureName(ELocalizedTextSourceCategory::Game);
+		if (!LocalizedLanguageName.IsEmpty())
+		{
+			return;
+		}
+	}
+	
+	LocalizedLanguageName = TEXT("en");
+}
+
 #if WITH_EDITOR
 void FTextLocalizationManager::EnableGameLocalizationPreview()
 {
@@ -1813,11 +1869,14 @@ void FTextLocalizationManager::EnableGameLocalizationPreview(const FString& Cult
 	}
 
 	const FString PreviewCulture = CultureName.IsEmpty() ? NativeGameCulture : CultureName;
-	bIsGameLocalizationPreviewEnabled = PreviewCulture != NativeGameCulture;
-	bIsLocalizationLocked = IsLocalizationLockedByConfig() || bIsGameLocalizationPreviewEnabled;
+	const bool bWillGameLocalizationPreviewBeEnabled = PreviewCulture != NativeGameCulture;
+	// We always need to enable this, even when disabling, so that the native language data reloads correctly for plugins (see ShouldForceLoadGameLocalization in FLocalizationTargetDescriptor::ShouldLoadLocalizationTarget)
+	// The correct value is set once the loc data has loaded, via the async notification below
+	bIsGameLocalizationPreviewEnabled = true;
+	bIsLocalizationLocked = IsLocalizationLockedByConfig() || bWillGameLocalizationPreviewBeEnabled;
 
 	TArray<FString> PrioritizedCultureNames;
-	if (bIsGameLocalizationPreviewEnabled)
+	if (bWillGameLocalizationPreviewBeEnabled)
 	{
 		PrioritizedCultureNames = FInternationalization::Get().GetPrioritizedCultureNames(PreviewCulture);
 	}
@@ -1827,9 +1886,13 @@ void FTextLocalizationManager::EnableGameLocalizationPreview(const FString& Cult
 	}
 
 	ELocalizationLoadFlags LocLoadFlags = ELocalizationLoadFlags::Game | ELocalizationLoadFlags::Additional;
-	LocLoadFlags |= (bIsGameLocalizationPreviewEnabled ? ELocalizationLoadFlags::Native : ELocalizationLoadFlags::None);
+	LocLoadFlags |= (bWillGameLocalizationPreviewBeEnabled ? ELocalizationLoadFlags::Native : ELocalizationLoadFlags::None);
 
-	LoadLocalizationResourcesForPrioritizedCultures_Async(PrioritizedCultureNames, LocLoadFlags);
+	LoadLocalizationResourcesForPrioritizedCultures_Async(PrioritizedCultureNames, LocLoadFlags, 
+		[bWillGameLocalizationPreviewBeEnabled]()
+		{
+			FTextLocalizationManager::Get().bIsGameLocalizationPreviewEnabled = bWillGameLocalizationPreviewBeEnabled;
+		});
 }
 
 void FTextLocalizationManager::DisableGameLocalizationPreview()

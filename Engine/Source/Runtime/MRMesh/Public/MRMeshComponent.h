@@ -31,7 +31,7 @@ public:
 	struct FBrickDataReceipt
 	{
 		// Optionally subclass and use receipt.  For example: to release the buffers FSendBrickDataArgs has references to.
-		virtual ~FBrickDataReceipt() {}
+		virtual ~FBrickDataReceipt() = default;
 	};
 
 	typedef uint64 FBrickId;

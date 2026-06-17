@@ -246,7 +246,7 @@ class UNavigationSystemBase : public UObject
 	GENERATED_BODY()
 
 public:
-	virtual ~UNavigationSystemBase(){}
+	virtual ~UNavigationSystemBase()= default;
 
 	virtual void Tick(float DeltaSeconds) PURE_VIRTUAL(UNavigationSystemBase::Tick, );
 	virtual void CleanUp(const FNavigationSystem::ECleanupMode Mode) PURE_VIRTUAL(UNavigationSystemBase::CleanUp, );

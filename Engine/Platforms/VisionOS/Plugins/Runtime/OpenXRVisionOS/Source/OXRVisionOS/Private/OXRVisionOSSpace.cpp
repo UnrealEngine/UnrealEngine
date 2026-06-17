@@ -90,7 +90,7 @@ FOXRVisionOSSpace::~FOXRVisionOSSpace()
 {
 	if (bCreateFailed)
 	{
-		UE_LOG(LogOXRVisionOS, Warning, TEXT("Destructing FOXRVisionOSSpace because create failed."));
+		UE_LOGF(LogOXRVisionOS, Warning, "Destructing FOXRVisionOSSpace because create failed.");
 	}
 }
 

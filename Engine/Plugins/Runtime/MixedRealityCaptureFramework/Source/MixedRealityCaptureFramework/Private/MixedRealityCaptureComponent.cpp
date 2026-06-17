@@ -1009,11 +1009,11 @@ bool UMixedRealityCaptureComponent::SaveConfiguration(const FString& SlotName, i
 	const bool bSuccess = UGameplayStatics::SaveGameToSlot(SaveGameInstance, LocalSlotName, LocalUserIndex);
 	if (bSuccess)
 	{
-		UE_LOG(LogMixedRealityCapture, Log, TEXT("UMixedRealityCaptureComponent::SaveConfiguration to slot %s user %i Succeeded."), *LocalSlotName, LocalUserIndex);
+		UE_LOGF(LogMixedRealityCapture, Log, "UMixedRealityCaptureComponent::SaveConfiguration to slot %ls user %i Succeeded.", *LocalSlotName, LocalUserIndex);
 	} 
 	else
 	{
-		UE_LOG(LogMixedRealityCapture, Warning, TEXT("UMixedRealityCaptureComponent::SaveConfiguration to slot %s user %i Failed!"), *LocalSlotName, LocalUserIndex);
+		UE_LOGF(LogMixedRealityCapture, Warning, "UMixedRealityCaptureComponent::SaveConfiguration to slot %ls user %i Failed!", *LocalSlotName, LocalUserIndex);
 	}
 	return bSuccess;
 }
@@ -1036,13 +1036,13 @@ bool UMixedRealityCaptureComponent::LoadConfiguration(const FString& SlotName, i
 	UMrcCalibrationData* SaveGameInstance = MRCaptureComponent_Impl::LoadCalibrationData<UMrcCalibrationData>(LocalSlotName, LocalUserIndex);
 	if (SaveGameInstance == nullptr)
 	{
-		UE_LOG(LogMixedRealityCapture, Warning, TEXT("UMixedRealityCaptureComponent::LoadConfiguration from slot %s user %i Failed!"), *LocalSlotName, LocalUserIndex);
+		UE_LOGF(LogMixedRealityCapture, Warning, "UMixedRealityCaptureComponent::LoadConfiguration from slot %ls user %i Failed!", *LocalSlotName, LocalUserIndex);
 		return false;
 	}
 
 	ApplyCalibrationData(SaveGameInstance);
 
-	UE_LOG(LogMixedRealityCapture, Log, TEXT("UMixedRealityCaptureComponent::LoadConfiguration from slot %s user %i Succeeded."), *LocalSlotName, LocalUserIndex);
+	UE_LOGF(LogMixedRealityCapture, Log, "UMixedRealityCaptureComponent::LoadConfiguration from slot %ls user %i Succeeded.", *LocalSlotName, LocalUserIndex);
 	return true;
 }
 

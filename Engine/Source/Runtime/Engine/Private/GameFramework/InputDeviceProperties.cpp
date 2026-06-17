@@ -218,7 +218,7 @@ void UInputDeviceTriggerEffect::ApplyDeviceProperty(const FPlatformUserId UserId
 	}
 	else
 	{
-		UE_LOG(LogInputDevices, Warning, TEXT("The Affected Triggers is set to none on '%s', nothing will happen!"), *GetFName().ToString());
+		UE_LOGF(LogInputDevices, Warning, "The Affected Triggers is set to none on '%ls', nothing will happen!", *GetFName().ToString());
 	}
 }
 

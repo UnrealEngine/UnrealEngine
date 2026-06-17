@@ -16,7 +16,7 @@ class FMeshVertexCurvatureCache;
 class FMeshCurvatureMapBaker : public FMeshImageBaker
 {
 public:
-	virtual ~FMeshCurvatureMapBaker() {}
+	virtual ~FMeshCurvatureMapBaker() = default;
 
 	//
 	// Options

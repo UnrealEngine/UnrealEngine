@@ -20,7 +20,7 @@ struct FHairGroupDesc
 
 	/** Hair width (in centimeters) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Groom", meta = (editcondition = "HairWidth_Override", ClampMin = "0.0001", UIMin = "0.001", UIMax = "1.0", SliderExponent = 6))
-	float HairWidth = 0.1;
+	float HairWidth = 0.1f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	bool HairWidth_Override = false;
 

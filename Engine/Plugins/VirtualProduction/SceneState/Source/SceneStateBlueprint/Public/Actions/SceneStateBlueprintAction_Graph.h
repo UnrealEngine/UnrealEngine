@@ -10,7 +10,7 @@
 namespace UE::SceneState::Graph
 {
 
-struct FBlueprintAction_Graph : public FEdGraphSchemaAction_K2Graph
+struct UE_INTERNAL FBlueprintAction_Graph : public FEdGraphSchemaAction_K2Graph
 {
 	FBlueprintAction_Graph() = default;
 
@@ -39,6 +39,6 @@ private:
 	FSlateIcon Icon;
 };
 
-} // UE::SceneState::Editor
+} // UE::SceneState::Graph
 
 #undef UE_API

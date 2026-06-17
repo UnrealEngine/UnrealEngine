@@ -29,7 +29,7 @@ protected:
 
 public:
 	explicit						IdleService(const FString& InName) : Name(InName) {}
-	virtual							~IdleService() { }
+	virtual							~IdleService() = default;
 	virtual AsyncJobResultPtr		Tick() = 0;
 	virtual void					Stop() = 0;
 	virtual bool					ShouldRunDuringBusyUpdate() const { return false; }

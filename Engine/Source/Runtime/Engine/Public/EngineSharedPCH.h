@@ -240,9 +240,3 @@
 // Chaos
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/Framework/PhysicsProxy.h"
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Engine/MeshMerging.h"
-#endif
-

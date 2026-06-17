@@ -11,6 +11,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Framework/Commands/InputChord.h"
 #include "Kismet2/EnumEditorUtils.h"
+#include "Misc/NamePermissionList.h"
 #include "UObject/StrongObjectPtr.h"
 #include "PythonScriptPluginSettings.h"
 
@@ -81,7 +82,7 @@ private:
  */
 struct IPythonCommandMenu
 {
-	virtual ~IPythonCommandMenu() {}
+	virtual ~IPythonCommandMenu() = default;
 
 	virtual void OnStartupMenu() = 0;
 	virtual void OnShutdownMenu() = 0;
@@ -109,13 +110,15 @@ public:
 	virtual bool IsPythonConfigured() const override;
 	virtual bool IsPythonInitialized() const override;
 	virtual bool ForceEnablePythonAtRuntime(UE::FSourceLocation Location = UE::FSourceLocation::Current()) override;
-	bool ForceEnablePythonAtRuntime(const FString& Location);
+	virtual void ForceDisablePythonAtRuntime(UE::FSourceLocation Location = UE::FSourceLocation::Current()) override;
 	virtual bool ExecPythonCommand(const TCHAR* InPythonCommand) override;
 	virtual bool ExecPythonCommandEx(FPythonCommandEx& InOutPythonCommand) override;
 	virtual FString GetInterpreterExecutablePath() const override;
 	virtual FSimpleMulticastDelegate& OnPythonConfigured() override;
 	virtual FSimpleMulticastDelegate& OnPythonInitialized() override;
 	virtual FSimpleMulticastDelegate& OnPythonShutdown() override;
+
+	bool ForceEnablePythonAtRuntime(const FString& Location);
 
 	//~ IModuleInterface interface
 	virtual void StartupModule() override;
@@ -124,6 +127,9 @@ public:
 	//~ FEnumEditorUtils::INotifyOnEnumChanged interface
 	virtual void PreChange(const UUserDefinedEnum* Enum, FEnumEditorUtils::EEnumEditorChangeInfo Info) override;
 	virtual void PostChange(const UUserDefinedEnum* Enum, FEnumEditorUtils::EEnumEditorChangeInfo Info) override;
+
+	virtual void AddStartupScriptAllowPath(FName Owner, const FString& Path) override;
+	virtual void RemoveStartupScriptAllowPath(FName Owner) override;
 
 #if WITH_PYTHON
 	void RunStartupScripts();
@@ -166,10 +172,6 @@ private:
 	bool InitializePython();
 
 	void ShutdownPython();
-
-	void InitPipInstaller();
-
-	void RunPipInstaller();
 
 	void RequestStubCodeGeneration();
 
@@ -214,7 +216,7 @@ private:
 	TUniquePtr<FPythonScriptRemoteExecution> RemoteExecution;
 	FPythonCommandExecutor CmdExec;
 	FPythonREPLCommandExecutor CmdREPLExec;
-	IPythonCommandMenu* CmdMenu = nullptr;
+	TUniquePtr<IPythonCommandMenu> CmdMenu = nullptr;
 	FTSTicker::FDelegateHandle TickHandle;
 	FTSTicker::FDelegateHandle TickOnceHandle;
 	FTSTicker::FDelegateHandle ModuleDelayedHandle;
@@ -244,4 +246,6 @@ private:
 	FSimpleMulticastDelegate OnPythonConfiguredDelegate;
 	FSimpleMulticastDelegate OnPythonInitializedDelegate;
 	FSimpleMulticastDelegate OnPythonShutdownDelegate;
+
+	FPathPermissionList StartupScriptAllowedPaths;
 };

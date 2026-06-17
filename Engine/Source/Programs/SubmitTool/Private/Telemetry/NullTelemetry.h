@@ -11,4 +11,6 @@ public:
 	virtual void BlockFlush(float InTimeout) const {}
 	virtual void SubmitSucceeded(TArray<FAnalyticsEventAttribute>&& InAttribs) const override {}
 	virtual void CustomEvent(const FString& InEventId, const TArray<FAnalyticsEventAttribute>& InAttribs) const override {}
+	virtual void Exit() {}
+
 };

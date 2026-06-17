@@ -386,9 +386,9 @@ struct FSceneUpdateStats
 	int64 UpdateTexturesBakedPixels = 0;
 };
 
-#define SCENE_UPDATE_STAT_INC(Category, Name) {Stats.##Category##Name++;}
-#define SCENE_UPDATE_STAT_SET(Category, Name, Value) Stats.##Category##Name = Value
-#define SCENE_UPDATE_STAT_GET(Category, Name) Stats.##Category##Name
+#define SCENE_UPDATE_STAT_INC(Category, Name) {Stats.Category##Name++;}
+#define SCENE_UPDATE_STAT_SET(Category, Name, Value) Stats.Category##Name = Value
+#define SCENE_UPDATE_STAT_GET(Category, Name) Stats.Category##Name
 
 
 /**

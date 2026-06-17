@@ -6,9 +6,12 @@
 #include "dna/TypeDefs.h"
 #include "dna/filters/JointFilter.h"
 #include "dna/filters/Remap.h"
+#include "dna/layers/MachineLearnedBehaviorExt.h"
 #include "dna/types/Limits.h"
 #include "dna/utils/Extd.h"
 #include "dna/utils/ScopedEnumEx.h"
+
+#include <status/Provider.h>
 
 #ifdef _MSC_VER
     #pragma warning(push)
@@ -26,18 +29,6 @@ namespace dna {
 
 static constexpr std::uint16_t jointAttributeCount = 9u;
 
-template<typename T, typename U>
-static UnorderedMap<U, U> remappedPositions(const Vector<T>& target, const UnorderedSet<U>& indices, MemoryResource* memRes) {
-    UnorderedMap<U, U> mapping{memRes};
-    for (U oldIndex{}, newIndex{}; oldIndex < static_cast<U>(target.size()); ++oldIndex) {
-        if (indices.find(oldIndex) != indices.end()) {
-            mapping.insert({oldIndex, newIndex});
-            ++newIndex;
-        }
-    }
-    return mapping;
-}
-
 template<typename TContainer>
 static void removeByIndex(TContainer& container, std::size_t index) {
     assert(index < container.size());
@@ -49,8 +40,7 @@ static void removeByIndex(TContainer& container, std::size_t index) {
 
 FilteredBinaryInputArchive::FilteredBinaryInputArchive(BoundedIOStream* stream_,
                                                        DataLayer layer_,
-                                                       std::uint16_t maxLOD_,
-                                                       std::uint16_t minLOD_,
+                                                       LODConstraint&& lodConstraint_,
                                                        MemoryResource* memRes_) :
     AnimatedMapFilter{memRes_},
     BlendShapeFilter{memRes_},
@@ -60,32 +50,29 @@ FilteredBinaryInputArchive::FilteredBinaryInputArchive(BoundedIOStream* stream_,
     stream{stream_},
     memRes{memRes_},
     layerBitmask{computeDataLayerBitmask(layer_)},
-    lodConstraint{maxLOD_, minLOD_, memRes},
-    loadedControls(memRes),
-    unconstrainedLODCount{},
-    malformed{false} {
-}
-
-FilteredBinaryInputArchive::FilteredBinaryInputArchive(BoundedIOStream* stream_,
-                                                       DataLayer layer_,
-                                                       ConstArrayView<std::uint16_t> lods_,
-                                                       MemoryResource* memRes_) :
-    AnimatedMapFilter{memRes_},
-    BlendShapeFilter{memRes_},
-    JointFilter{memRes_},
-    MeshFilter{memRes_},
-    BaseArchive{this, stream_},
-    stream{stream_},
-    memRes{memRes_},
-    layerBitmask{computeDataLayerBitmask(layer_)},
-    lodConstraint{lods_, memRes},
+    lodConstraint{std::move(lodConstraint_)},
     loadedControls(memRes),
     unconstrainedLODCount{},
     malformed{false} {
 }
 
 bool FilteredBinaryInputArchive::isOk() {
-    return !malformed;
+    return !malformed && sc::Status::isOk();
+}
+
+std::size_t FilteredBinaryInputArchive::boundSize(std::size_t size) {
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wuseless-cast"
+#endif
+    if (static_cast<std::uint64_t>(size) > stream->size()) {
+        malformed = true;
+        return 0ul;
+    }
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic pop
+#endif
+    return size;
 }
 
 template<class TContainer>
@@ -104,7 +91,7 @@ void FilteredBinaryInputArchive::processSubset(TContainer& dest, std::size_t off
 
 void FilteredBinaryInputArchive::process(RawDescriptor& dest) {
     BaseArchive::process(dest);
-    malformed = (dest.lodCount > LODLimits::count());
+    malformed = malformed || (dest.lodCount > LODLimits::count());
     if (malformed) {
         return;
     }
@@ -204,9 +191,8 @@ void FilteredBinaryInputArchive::process(RawJoints& dest) {
         processSubset(jointGroup.values, 0ul, jointGroupRowCount * jointGroupColumnCount);
         // Load and remap joint indices (according to the remapping created while loading the Definition layer)
         process(jointGroup.jointIndices);
-        extd::filter(jointGroup.jointIndices, [this](std::uint16_t jntIdx, std::size_t  /*unused*/) {
-                return JointFilter::passes(jntIdx);
-            });
+        extd::filter(jointGroup.jointIndices,
+                     [this](std::uint16_t jntIdx, std::size_t /*unused*/) { return JointFilter::passes(jntIdx); });
         for (auto& jntIdx : jointGroup.jointIndices) {
             jntIdx = JointFilter::remapped(jntIdx);
         }
@@ -247,11 +233,11 @@ void FilteredBinaryInputArchive::process(RawAnimatedMaps& dest) {
     processSubset(dest.conditionals.cutValues, 0ul, rowCount);
 }
 
-void FilteredBinaryInputArchive::process(terse::Versioned<RawGeometry, terse::Version<FileVersion::v21> >&& dest) {
+void FilteredBinaryInputArchive::process(terse::Versioned<RawGeometry, terse::Version<FileVersion::v21>>&& dest) {
     process(dest);
 }
 
-void FilteredBinaryInputArchive::process(terse::Versioned<RawGeometry, terse::Version<FileVersion::v21> >& dest) {
+void FilteredBinaryInputArchive::process(terse::Versioned<RawGeometry, terse::Version<FileVersion::v21>>& dest) {
     if (malformed) {
         return;
     }
@@ -295,11 +281,11 @@ void FilteredBinaryInputArchive::process(terse::Versioned<RawGeometry, terse::Ve
     }
 }
 
-void FilteredBinaryInputArchive::process(terse::Versioned<RawGeometry, terse::Version<FileVersion::v22> >&& dest) {
+void FilteredBinaryInputArchive::process(terse::Versioned<RawGeometry, terse::Version<FileVersion::v22>>&& dest) {
     process(dest);
 }
 
-void FilteredBinaryInputArchive::process(terse::Versioned<RawGeometry, terse::Version<FileVersion::v22> >& dest) {
+void FilteredBinaryInputArchive::process(terse::Versioned<RawGeometry, terse::Version<FileVersion::v22>>& dest) {
     if (malformed) {
         return;
     }
@@ -337,9 +323,9 @@ void FilteredBinaryInputArchive::process(Vector<RawBlendShapeTarget>& dest) {
     if (contains(layerBitmask, DataLayerBitmask::GeometryBlendShapesOnly)) {
         BaseArchive::process(dest);
         if (lodConstraint.hasImpactOn(unconstrainedLODCount)) {
-            extd::filter(dest, [this](const RawBlendShapeTarget& bst, std::size_t  /*unused*/) {
-                    return BlendShapeFilter::passes(bst.blendShapeChannelIndex);
-                });
+            extd::filter(dest, [this](const RawBlendShapeTarget& bst, std::size_t /*unused*/) {
+                return BlendShapeFilter::passes(bst.blendShapeChannelIndex);
+            });
         }
     }
 }
@@ -378,28 +364,27 @@ void FilteredBinaryInputArchive::process(RawMachineLearnedBehavior& dest) {
         const auto neuralNetCount = static_cast<std::uint16_t>(processSize());
 
         dest.lodNeuralNetworkMapping.discardLODs(lodConstraint);
-        const auto passingIndices2 = dest.lodNeuralNetworkMapping.getCombinedDistinctIndices(memRes);
-        UnorderedMap<std::uint16_t, std::uint16_t> remappedIndices2{memRes};
-        remap(neuralNetCount, passingIndices2, remappedIndices2);
-        dest.lodNeuralNetworkMapping.mapIndices([&remappedIndices2](std::uint16_t value) {
-                return remappedIndices2.at(value);
-            });
+        const auto passingNetIndices = dest.lodNeuralNetworkMapping.getCombinedDistinctIndices(memRes);
+        UnorderedMap<std::uint16_t, std::uint16_t> remappedIndicesLocal{memRes};
+        remap(neuralNetCount, passingNetIndices, remappedIndicesLocal);
+        dest.lodNeuralNetworkMapping.mapIndices(
+            [&remappedIndicesLocal](std::uint16_t value) { return remappedIndicesLocal.at(value); });
 
         // Delete and remap neural network indices in neuralNetworkToMeshRegion mapping
         for (auto& mesh : dest.neuralNetworkToMeshRegion.indices) {
             for (auto& region : mesh) {
-                extd::filter(region, extd::byValue(passingIndices2));
+                extd::filter(region, extd::byValue(passingNetIndices));
                 for (auto& netIndex : region) {
-                    netIndex = remappedIndices2.at(netIndex);
+                    netIndex = remappedIndicesLocal.at(netIndex);
                 }
             }
         }
 
-        dest.neuralNetworks.reserve(passingIndices2.size());
+        dest.neuralNetworks.reserve(passingNetIndices.size());
         for (std::uint16_t i = {}; i < neuralNetCount; ++i) {
             // Check if the neural net indices filtered for the current maxLOD permit loading
             // this neural network
-            if (extd::contains(passingIndices2, i)) {
+            if (extd::contains(passingNetIndices, i)) {
                 RawNeuralNetwork neuralNetwork{memRes};
                 process(neuralNetwork);
                 dest.neuralNetworks.push_back(std::move(neuralNetwork));
@@ -416,6 +401,63 @@ void FilteredBinaryInputArchive::process(RawMachineLearnedBehavior& dest) {
     } else {
         const auto mlControlCount = processSize();
         loadedControls.resize(loadedControls.size() + mlControlCount, false);
+    }
+}
+
+void FilteredBinaryInputArchive::process(RawMachineLearnedBehaviorExt& dest) {
+    if (malformed) {
+        return;
+    }
+
+    if (contains(layerBitmask, DataLayerBitmask::MachineLearnedBehavior)) {
+        process(dest.mlbTypeData);
+        process(dest.mlbJoints);
+
+        if (!lodConstraint.hasImpactOn(unconstrainedLODCount)) {
+            return;
+        }
+
+        for (auto& mlbType : dest.mlbTypeData) {
+            assert(mlbType.operations.size() == mlbType.lodMLOperationMappings.size());
+            for (std::size_t mlOperationSetIndex = {}; mlOperationSetIndex < mlbType.operations.size(); ++mlOperationSetIndex) {
+                auto& lodMapping = mlbType.lodMLOperationMappings[mlOperationSetIndex];
+                auto& mlOperations = mlbType.operations[mlOperationSetIndex];
+
+                const auto mlOperationCount = static_cast<std::uint16_t>(mlOperations.size());
+                lodMapping.discardLODs(lodConstraint);
+                const auto distinctIndices = lodMapping.getCombinedDistinctIndices(memRes);
+                UnorderedMap<std::uint16_t, std::uint16_t> remappedIndicesLocal{memRes};
+                remap(mlOperationCount, distinctIndices, remappedIndicesLocal);
+                lodMapping.mapIndices([&remappedIndicesLocal](std::uint16_t value) { return remappedIndicesLocal.at(value); });
+
+                extd::filter(mlOperations, [&distinctIndices](const RawMLOperation& operation, std::size_t index) {
+                    if (!extd::contains(distinctIndices, index)) {
+                        if (operation.operationType == static_cast<std::uint16_t>(MachineLearnedBehaviorOperationType::MLP)) {
+                            assert(operation.parameters.size() == 1ul);
+                        }
+                        return false;
+                    }
+                    return true;
+                });
+
+                for (std::size_t mlNextOperationSetIndex = mlOperationSetIndex + 1;
+                     mlNextOperationSetIndex < mlbType.operations.size();
+                     ++mlNextOperationSetIndex) {
+                    for (auto& operation : mlbType.operations[mlNextOperationSetIndex]) {
+                        for (std::size_t i = {}; i < operation.mlOperationDependencyIndices.size(); ++i) {
+                            if (operation.mlOperationSetDependencyIndices[i] == mlOperationSetIndex) {
+                                auto it = remappedIndicesLocal.find(operation.mlOperationDependencyIndices[i]);
+                                if (it != remappedIndicesLocal.end()) {
+                                    operation.mlOperationDependencyIndices[i] = it->second;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        JointFilter::apply(dest.mlbJoints);
     }
 }
 
@@ -449,9 +491,8 @@ void FilteredBinaryInputArchive::removeUnreferencedBlendShapes(DNA& dest) {
     }
 
     // Remove channel from definition
-    dest.definition.lodBlendShapeMapping.filterIndices([&unreferencedChannels](std::uint16_t index) {
-            return !extd::contains(unreferencedChannels, index);
-        });
+    dest.definition.lodBlendShapeMapping.filterIndices(
+        [&unreferencedChannels](std::uint16_t index) { return !extd::contains(unreferencedChannels, index); });
 
     BlendShapeFilter::configure(static_cast<std::uint16_t>(dest.definition.blendShapeChannelNames.size()),
                                 dest.definition.lodBlendShapeMapping.getCombinedDistinctIndices(memRes));
@@ -488,18 +529,16 @@ void FilteredBinaryInputArchive::process(RawRBFBehavior& dest) {
     const auto solverCount = static_cast<std::uint16_t>(processSize());
     dest.lodSolverMapping.discardLODs(lodConstraint);
 
-    const auto passingIndices2 = dest.lodSolverMapping.getCombinedDistinctIndices(memRes);
-    UnorderedMap<std::uint16_t, std::uint16_t> remappedIndices2{memRes};
-    remap(solverCount, passingIndices2, remappedIndices2);
-    dest.lodSolverMapping.mapIndices([&remappedIndices2](std::uint16_t value) {
-            return remappedIndices2.at(value);
-        });
+    const auto passingSolverIndices = dest.lodSolverMapping.getCombinedDistinctIndices(memRes);
+    UnorderedMap<std::uint16_t, std::uint16_t> remappedIndicesLocal{memRes};
+    remap(solverCount, passingSolverIndices, remappedIndicesLocal);
+    dest.lodSolverMapping.mapIndices([&remappedIndicesLocal](std::uint16_t value) { return remappedIndicesLocal.at(value); });
 
-    dest.solvers.reserve(passingIndices2.size());
+    dest.solvers.reserve(passingSolverIndices.size());
     for (std::uint16_t i = {}; i < solverCount; ++i) {
         // Check if the solver indices filtered for the current maxLOD permit loading
         // this solver
-        if (extd::contains(passingIndices2, i)) {
+        if (extd::contains(passingSolverIndices, i)) {
             RawRBFSolver solver{memRes};
             process(solver);
             dest.solvers.push_back(std::move(solver));

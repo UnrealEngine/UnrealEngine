@@ -252,11 +252,13 @@ void FStructSchemaBuilder::NoteMembersRecursively(const FBuiltStruct& Struct)
 	int32 NoteIdx = 0;
 	for (const FBuiltMember& Member : MakeArrayView(Struct.Members, Struct.NumMembers))
 	{
-		while (MemberOrder[NoteIdx] != Member.Name)
+		while (NoteIdx < NumNoted && MemberOrder[NoteIdx] != Member.Name)
 		{
 			++NoteIdx;
-			check(NoteIdx < NumNoted);
 		}
+		checkf(NoteIdx < NumNoted, TEXT("Member '%s' has not been declared in '%s'"),
+			*AllSchemas.GetDebug().Print(Member.Name),
+			*AllSchemas.GetDebug().Print(Declaration.Id));
 
 		if (NotedMembers[NoteIdx])
 		{
@@ -431,7 +433,13 @@ FBuiltEnumSchema FEnumSchemaBuilder::Build() const
 
 void FEnumSchemaBuilder::NoteValue(ELeafWidth Width, uint64 Value, FStructId Struct, FMemberId Member)
 {
-	check(NotedWidth == NullOpt || NotedWidth == Width);
+	checkf(NotedWidth == NullOpt || NotedWidth == Width,
+		TEXT("Enum '%s' in '%s' first added as '%.*hs' and later as '%.*hs' for value '%llx'."),
+		*Debug.Print(Member), *Debug.Print(Struct),
+		ToString(*NotedWidth).Len(), ToString(*NotedWidth).GetData(),
+		ToString(Width).Len(), ToString(Width).GetData(),
+		Value);
+
 	NotedWidth = Width;
 
 	if (Declaration.Mode == EEnumMode::Flag)
@@ -454,7 +462,9 @@ void FEnumSchemaBuilder::NoteValue(ELeafWidth Width, uint64 Value, FStructId Str
 			for (int32 Idx = NumValidated, Num = NotedConstants.Num(); Idx < Num; ++Idx)
 			{
 				uint64 Flag = NotedConstants.Get(FSetElementId::FromInteger(Idx));
-				checkf(Algo::FindBy(Declaration.GetEnumerators(), Flag, &FEnumerator::Constant), TEXT("Enum flag %d is undeclared in %s, illegal value detected in %s::%s"), Flag, *Debug.Print(Id), *Debug.Print(Struct), *Debug.Print(Member));
+				checkf(Algo::FindBy(Declaration.GetEnumerators(), Flag, &FEnumerator::Constant),
+					TEXT("Enum flag %llx is undeclared in %s, illegal value detected in %s::%s"),
+					Flag, *Debug.Print(Id), *Debug.Print(Struct), *Debug.Print(Member));
 			}
 		}
 	}
@@ -464,7 +474,9 @@ void FEnumSchemaBuilder::NoteValue(ELeafWidth Width, uint64 Value, FStructId Str
 		NotedConstants.FindOrAdd(Value, /* out */ &bValidated);
 		if (!bValidated)
 		{
-			checkf(Algo::FindBy(Declaration.GetEnumerators(), Value, &FEnumerator::Constant), TEXT("Enum value %d is undeclared in %s, illegal value detected in %s::%s"), Value, *Debug.Print(Id), *Debug.Print(Struct), *Debug.Print(Member));
+			checkf(Algo::FindBy(Declaration.GetEnumerators(), Value, &FEnumerator::Constant),
+				TEXT("Enum value %llu is undeclared in %s, illegal value detected in %s::%s"),
+				Value, *Debug.Print(Id), *Debug.Print(Struct), *Debug.Print(Member));
 		}
 	}
 }

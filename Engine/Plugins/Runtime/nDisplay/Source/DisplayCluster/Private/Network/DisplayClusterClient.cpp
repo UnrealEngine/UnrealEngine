@@ -16,7 +16,7 @@ bool FDisplayClusterClientBase::Connect(const FString& InAddr, const uint16 InPo
 	FIPv4Address IPAddr;
 	if (!FIPv4Address::Parse(InAddr, IPAddr))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s couldn't parse the address: %s"), *GetName(), *InAddr);
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls couldn't parse the address: %ls", *GetName(), *InAddr);
 		return false;
 	}
 
@@ -29,10 +29,10 @@ bool FDisplayClusterClientBase::Connect(const FString& InAddr, const uint16 InPo
 	uint32 TryIdx = 0;
 	while(ConnectSocket(*InternetAddr) == false)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Log, TEXT("%s couldn't connect to the server %s [%d]"), *GetName(), *(InternetAddr->ToString(true)), TryIdx);
+		UE_LOGF(LogDisplayClusterNetwork, Log, "%ls couldn't connect to the server %ls [%d]", *GetName(), *(InternetAddr->ToString(true)), TryIdx);
 		if (ConnectRetriesAmount > 0 && ++TryIdx >= ConnectRetriesAmount)
 		{
-			UE_LOG(LogDisplayClusterNetwork, Log, TEXT("%s connection attempts limit reached"), *GetName());
+			UE_LOGF(LogDisplayClusterNetwork, Log, "%ls connection attempts limit reached", *GetName());
 			return false;
 		}
 
@@ -45,7 +45,7 @@ bool FDisplayClusterClientBase::Connect(const FString& InAddr, const uint16 InPo
 
 void FDisplayClusterClientBase::Disconnect()
 {
-	UE_LOG(LogDisplayClusterNetwork, Log, TEXT("%s disconnecting..."), *GetName());
+	UE_LOGF(LogDisplayClusterNetwork, Log, "%ls disconnecting...", *GetName());
 
 	CloseSocket();
 }

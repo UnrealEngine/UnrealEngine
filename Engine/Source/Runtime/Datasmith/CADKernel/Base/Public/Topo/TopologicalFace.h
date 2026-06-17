@@ -19,10 +19,6 @@
 #include "Mesh/Structure/EdgeSegment.h"
 #include "Mesh/Structure/ThinZone2D.h"
 
-#ifdef CADKERNEL_DEV
-#include "UI/DefineForDebug.h"
-#endif
-
 namespace UE::CADKernel
 {
 
@@ -31,6 +27,7 @@ class FCriteriaGrid;
 class FCriterion;
 class FCurve;
 class FDatabase;
+class FFaceMesh;
 class FModelMesh;
 class FTopologicalVertex;
 struct FSurfacicSampling;

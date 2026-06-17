@@ -125,7 +125,7 @@
 #include "IMeshReductionManagerModule.h"
 #include "MeshMergeModule.h"
 
-#include "Animation/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfile.h"
 #include "PersonaToolMenuContext.h"
 
 DEFINE_LOG_CATEGORY(LogMeshUtilities);
@@ -731,9 +731,9 @@ UStaticMesh* FMeshUtilities::ConvertMeshesToStaticMesh(const TArray<UMeshCompone
 				int32 SectionIndex = 0;
 				for (int32 UniqueMaterialIndex : UniqueMaterialIndices)
 				{
-					if (RawMesh.MaterialIndexToImportIndex.IsValidIndex(SectionIndex))
+					if (RawMesh.MaterialIndexToImportIndex.IsValidIndex(UniqueMaterialIndex))
 					{
-						StaticMesh->GetSectionInfoMap().Set(RawMeshLODIndex, SectionIndex, FMeshSectionInfo(RawMesh.MaterialIndexToImportIndex[SectionIndex]));
+						StaticMesh->GetSectionInfoMap().Set(RawMeshLODIndex, SectionIndex, FMeshSectionInfo(RawMesh.MaterialIndexToImportIndex[UniqueMaterialIndex]));
 					}
 					else
 					{
@@ -955,7 +955,7 @@ void FMeshUtilities::BuildSkeletalModelFromChunks(
 		Section.CalcUse16BitBoneIndex();
 
 		// Log info about the chunk.
-		UE_LOG(LogSkeletalMesh, Verbose, TEXT("Section %u: %u vertices, %u active bones"),
+		UE_LOGF(LogSkeletalMesh, Verbose, "Section %u: %u vertices, %u active bones",
 			SectionIndex,
 			Section.GetNumVertices(),
 			Section.BoneMap.Num()
@@ -2554,7 +2554,7 @@ public:
 				// Make sure the raw mesh is not irreparably malformed.
 				if (!RawMesh.IsValidOrFixable())
 				{
-					UE_LOG(LogMeshUtilities, Error, TEXT("Raw mesh is corrupt for LOD%d."), LODIndex);
+					UE_LOGF(LogMeshUtilities, Error, "Raw mesh is corrupt for LOD%d.", LODIndex);
 					return false;
 				}
 				LODBuildSettings[LODIndex] = SrcModel.BuildSettings;
@@ -2665,12 +2665,12 @@ public:
 		// Bail if there is no raw mesh data from which to build a renderable mesh.
 		if (LODMeshes.Num() == 0)
 		{
-			UE_LOG(LogMeshUtilities, Error, TEXT("Raw Mesh data contains no mesh data to build a mesh that can be rendered."));
+			UE_LOGF(LogMeshUtilities, Error, "Raw Mesh data contains no mesh data to build a mesh that can be rendered.");
 			return false;
 		}
 		else if (LODMeshes[0].WedgeIndices.Num() == 0)
 		{
-			UE_LOG(LogMeshUtilities, Error, TEXT("Raw Mesh data contains no wedge index data to build a mesh that can be rendered."));
+			UE_LOGF(LogMeshUtilities, Error, "Raw Mesh data contains no wedge index data to build a mesh that can be rendered.");
 			return false;
 		}
 
@@ -2685,7 +2685,7 @@ public:
 		int32 NumSourceModels = StaticMesh->GetNumSourceModels();
 		if (NumSourceModels == 0)
 		{
-			UE_LOG(LogMeshUtilities, Error, TEXT("Mesh contains zero source models."));
+			UE_LOGF(LogMeshUtilities, Error, "Mesh contains zero source models.");
 			return false;
 		}
 
@@ -2724,7 +2724,7 @@ public:
 
 				if (DestMesh.WedgeIndices.Num() > 0 && !DestMesh.IsValid())
 				{
-					UE_LOG(LogMeshUtilities, Error, TEXT("Mesh reduction produced a corrupt mesh for LOD%d"), LODIndex);
+					UE_LOGF(LogMeshUtilities, Error, "Mesh reduction produced a corrupt mesh for LOD%d", LODIndex);
 					return false;
 				}
 				OutWasReduced[LODIndex] = true;
@@ -2784,7 +2784,7 @@ public:
 
 		if (NumValidLODs < 1)
 		{
-			UE_LOG(LogMeshUtilities, Error, TEXT("Mesh reduction produced zero LODs."));
+			UE_LOGF(LogMeshUtilities, Error, "Mesh reduction produced zero LODs.");
 			return false;
 		}
 		Stage = EStage::Reduce;
@@ -3922,7 +3922,7 @@ public:
 						}
 						else
 						{
-							UE_LOG(LogSkeletalMesh, Display, TEXT("%s"), *(TextMessage.ToString()));
+							UE_LOGF(LogSkeletalMesh, Display, "%ls", *(TextMessage.ToString()));
 						}
 					}
 				}
@@ -4193,7 +4193,8 @@ public:
 				// Add an efficient way to find dupes of this vertex later for fast combining of vertices
 				FSkeletalMeshVertIndexAndZ IAndZ;
 				IAndZ.Index = RawIndex;
-				IAndZ.Z = Vertex.Position.Z;
+				const FVector3f& V = Vertex.Position;
+				IAndZ.Z = 0.30f * V.X + 0.33f * V.Y + 0.37f * V.Z;
 
 				VertIndexAndZ.Add(IAndZ);
 			}
@@ -4222,10 +4223,7 @@ public:
 			}
 		}
 
-		// Chunk vertices to satisfy the requested limit.
-		const uint32 MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones(BuildData.BuildOptions.TargetPlatform);
-		check(MaxGPUSkinBones <= FGPUBaseSkinVertexFactory::GHardwareMaxGPUSkinBones);
-		SkeletalMeshTools::ChunkSkinnedVertices(BuildData.Chunks, AlternateBoneIDs, MaxGPUSkinBones);
+		SkeletalMeshTools::ChunkSkinnedVertices(BuildData.Chunks, AlternateBoneIDs, FGPUBaseSkinVertexFactory::GHardwareMaxGPUSkinBones);
 
 		EndSlowTask();
 
@@ -4384,7 +4382,7 @@ bool FMeshUtilities::BuildSkeletalMesh(
 			bHasBadSections |= (Section.NumTriangles == 0);
 
 			// Log info about the section.
-			UE_LOG(LogSkeletalMesh, Log, TEXT("Section %u: Material=%u, %u triangles"),
+			UE_LOGF(LogSkeletalMesh, Log, "Section %u: Material=%u, %u triangles",
 				SectionIndex,
 				Section.MaterialIndex,
 				Section.NumTriangles
@@ -4434,7 +4432,7 @@ bool FMeshUtilities::BuildSkeletalMesh(
 	}
 	else
 	{
-		UE_LOG(LogSkeletalMesh, Fatal, TEXT("Cannot call FMeshUtilities::BuildSkeletalMesh on a console!"));
+		UE_LOGF(LogSkeletalMesh, Fatal, "Cannot call FMeshUtilities::BuildSkeletalMesh on a console!");
 	}
 	return false;
 #endif
@@ -4741,6 +4739,14 @@ bool FMeshUtilities::RemoveBonesFromMesh(USkeletalMesh* SkeletalMesh, int32 LODI
 	IMeshBoneReduction * MeshBoneReductionInterface = MeshBoneReductionModule.GetMeshBoneReductionInterface();
 
 	return MeshBoneReductionInterface->ReduceBoneCounts(SkeletalMesh, LODIndex, BoneNamesToRemove);
+}
+
+bool FMeshUtilities::GetBoneReductionData(const USkeletalMesh* SkeletalMesh, int32 LODIndex, TMap<uint16, uint16>& OutBonesToReplace) const
+{
+	IMeshBoneReductionModule& MeshBoneReductionModule = FModuleManager::Get().LoadModuleChecked<IMeshBoneReductionModule>("MeshBoneReduction");
+	IMeshBoneReduction* MeshBoneReductionInterface = MeshBoneReductionModule.GetMeshBoneReductionInterface();
+
+	return MeshBoneReductionInterface ? MeshBoneReductionInterface->GetBoneReductionData(SkeletalMesh, LODIndex, OutBonesToReplace) : false;
 }
 
 class FMeshSimplifcationSettingsCustomization : public IDetailCustomization
@@ -5343,7 +5349,8 @@ void FMeshUtilities::GenerateRuntimeSkinWeightData(
 	const FSkeletalMeshLODModel* ImportedModel,
 	const TArray<FRawSkinWeight>& InRawSkinWeights,
 	bool bInUseHighPrecisionWeights,
-	FRuntimeSkinWeightProfileData& InOutSkinWeightOverrideData) const
+	FRuntimeSkinWeightProfileData& InOutSkinWeightOverrideData,
+	const FSkeletalMeshUnifiedBoneIndices* UnifiedBoneIndices) const
 {
 	const FSkeletalMeshLODModel& TargetLODModel = *ImportedModel;
 
@@ -5352,13 +5359,13 @@ void FMeshUtilities::GenerateRuntimeSkinWeightData(
 	{
 		// Retrieve all vertices for this LOD
 		TArray<FSoftSkinVertex> TargetVertices;
-		TargetLODModel.GetVertices(TargetVertices);
+		TargetLODModel.GetVertices(TargetVertices, UnifiedBoneIndices);
 
 		// Determine how many influences each skinweight can contain
 		const int32 NumInfluences = TargetLODModel.GetMaxBoneInfluences();
 		InOutSkinWeightOverrideData.NumWeightsPerVertex = NumInfluences;
 
-		const bool b16BitBoneIndices = TargetLODModel.DoSectionsUse16BitBoneIndex();
+		const bool b16BitBoneIndices = (UnifiedBoneIndices && UnifiedBoneIndices->GetNumUnifiedBones() > 256) || TargetLODModel.DoSectionsUse16BitBoneIndex();
 		InOutSkinWeightOverrideData.b16BitBoneIndices = b16BitBoneIndices;
 
 		TMap<FHashableSkinWeight, int32, FDefaultSetAllocator, FHashableSkinWeightKeyFuncs> UniqueWeights;
@@ -5371,13 +5378,48 @@ void FMeshUtilities::GenerateRuntimeSkinWeightData(
 			const FSoftSkinVertex& TargetVertex = TargetVertices[VertexIndex];
 
 			bool bIsDifferent = false;
-			for (int32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
+			// Weights are generally sorted from high to low, but they are not guaranteed to be sorted by bone index.
+			// Since we want to know if two list of weights are the same, we have to sort them again by both index and weight
 			{
-				if (SourceSkinWeight.InfluenceBones[InfluenceIndex] != TargetVertex.InfluenceBones[InfluenceIndex]
-					|| SourceSkinWeight.InfluenceWeights[InfluenceIndex] != TargetVertex.InfluenceWeights[InfluenceIndex])
+				struct FInfluence
 				{
-					bIsDifferent = true;
-					break;
+					uint16 BoneIndex = 0;
+					uint16 Weight = 0;
+
+					bool operator < (const FInfluence& Other) const
+					{
+						if (Weight == Other.Weight)
+						{
+							return BoneIndex < Other.BoneIndex;
+						}
+						
+						return Weight > Other.Weight;
+					}
+
+					bool operator == (const FInfluence& Other) const = default;
+				};
+
+
+				TArray<FInfluence, TInlineAllocator<MAX_TOTAL_INFLUENCES>> SourceWeightArray;
+				TArray<FInfluence, TInlineAllocator<MAX_TOTAL_INFLUENCES>> TargetWeightArray;
+			
+				for (int32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
+				{
+					SourceWeightArray.Add({SourceSkinWeight.InfluenceBones[InfluenceIndex], SourceSkinWeight.InfluenceWeights[InfluenceIndex]});
+					TargetWeightArray.Add({TargetVertex.InfluenceBones[InfluenceIndex], TargetVertex.InfluenceWeights[InfluenceIndex]});
+				}
+
+				Algo::Sort(SourceWeightArray);
+				Algo::Sort(TargetWeightArray);
+			
+			
+				for (int32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
+				{
+					if (SourceWeightArray[InfluenceIndex] != TargetWeightArray[InfluenceIndex])
+					{
+						bIsDifferent = true;
+						break;
+					}
 				}
 			}
 

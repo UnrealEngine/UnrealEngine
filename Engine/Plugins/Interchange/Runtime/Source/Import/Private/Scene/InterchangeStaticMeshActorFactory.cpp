@@ -191,7 +191,7 @@ void UInterchangeStaticMeshActorFactory::ApplyStaticMeshToComponent(const UInter
 		// Apply the materials from the mesh node to the static mesh component
 		if (MeshFactoryNode)
 		{
-			UE::Interchange::ActorHelper::ApplySlotMaterialDependencies(NodeContainer, *MeshFactoryNode, *StaticMeshComponent);
+			UE::Interchange::ActorHelper::ApplySlotMaterialDependencies(NodeContainer, *MeshFactoryNode, *StaticMeshComponent, Cast<UInterchangeMeshActorFactoryNode>(PreviousFactoryNode));
 		}
 	}
 }

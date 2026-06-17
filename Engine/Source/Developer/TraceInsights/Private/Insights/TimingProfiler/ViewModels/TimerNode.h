@@ -69,9 +69,14 @@ public:
 	FTimerNode(uint32 InTimerId, const TCHAR* InName, ETimerNodeType InType, bool bInIsGroup);
 
 	/** Initialization constructor for the group node. */
-	explicit FTimerNode(const FName InGroupName);
+	explicit FTimerNode(const FText& InDisplayName);
 
 	virtual ~FTimerNode();
+
+	virtual const FText GetDisplayName() const override
+	{
+		return DisplayName;
+	}
 
 	/**
 	 * @return the timer id as provided by analyzer. It can be used as an index.
@@ -91,12 +96,20 @@ public:
 	/**
 	 * @return color of the node. Used when showing a graph series for a stats counter.
 	 */
-	FLinearColor GetColor() const
+	virtual FLinearColor GetColor() const override
 	{
 		return Color;
 	}
 
-	void SetColor(const FLinearColor& InColor);
+	void SetColor(const FLinearColor& InColor)
+	{
+		Color = InColor;
+	}
+
+	virtual uint32 GetDefaultSortOrder() const override
+	{
+		return TimerId;
+	}
 
 	bool IsAddedToGraph() const
 	{
@@ -123,6 +136,9 @@ public:
 	bool GetSourceFileAndLine(FString& OutFile, uint32& OutLine) const;
 
 private:
+	/** The display name of the node. */
+	FText DisplayName;
+
 	/** The timer id provided by analyzer. It can also be used as an index. */
 	const uint32 TimerId;
 

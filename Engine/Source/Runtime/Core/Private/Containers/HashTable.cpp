@@ -28,7 +28,31 @@ CORE_API void FHashTable::Resize( uint32 NewIndexSize )
 
 	if( NextIndex )
 	{
-		FMemory::Memcpy( NewNextIndex, NextIndex, IndexSize * 4 );
+		if(NewIndexSize < IndexSize)
+		{
+			// If the new size is less than the old size then the linked list of indices could have been invalidated
+			// Collapse gaps in the resulting lists for each hash
+			for(uint32 ListIndex = 0; ListIndex < HashSize; ++ListIndex)
+			{
+				uint32* Node = &Hash[ListIndex];
+
+				while(IsValid(*Node))
+				{
+					// For any list node >= NewIndex size: Next = Next->Next
+					if(*Node >= NewIndexSize)
+					{
+						*Node = NextIndex[*Node];
+
+						continue;
+					}
+
+					Node = &NextIndex[*Node];
+				}
+			}
+		}
+
+		FMemory::Memcpy( NewNextIndex, NextIndex, FMath::Min(IndexSize, NewIndexSize) * 4 );
+
 		delete[] NextIndex;
 	}
 	

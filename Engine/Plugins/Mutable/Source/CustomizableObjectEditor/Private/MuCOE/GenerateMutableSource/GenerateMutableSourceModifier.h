@@ -3,8 +3,14 @@
 #pragma once
 
 #include "MuT/NodeModifier.h"
+#include "MuR/Ptr.h"
+#include "Containers/Array.h"
 
 class UEdGraphPin;
 struct FMutableGraphGenerationContext;
 
-UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
+
+namespace UE::Mutable::Private
+{
+	TArray<Ptr<NodeModifier>> GenerateMutableSourceModifier(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
+}

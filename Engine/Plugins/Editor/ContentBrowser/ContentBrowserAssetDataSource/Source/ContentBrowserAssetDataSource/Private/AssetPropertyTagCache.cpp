@@ -87,7 +87,7 @@ void FAssetPropertyTagCache::TryCacheClass(FTopLevelAssetPath InClassName)
 	if (UClass* AssetClass = GetAssetClass())
 	{
 		// On a miss, race with other potential creations rather than hold the lock against queries for another class
-		UE_LOG(LogContentBrowserAssetDataSource, Verbose, TEXT("Creating asset property tag cache for %s"), *WriteToString<256>(InClassName));
+		UE_LOGF(LogContentBrowserAssetDataSource, Verbose, "Creating asset property tag cache for %ls", *WriteToString<256>(InClassName));
 
 		ClassCache = MakeShared<FClassPropertyTagCache>();
 		FTopLevelAssetPath ActualClassPath(AssetClass);

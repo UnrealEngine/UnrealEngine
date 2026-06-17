@@ -5,11 +5,13 @@
 /**
  * Facilities to allow types to have an intrusive invalid state which can act as
  * TOptional's 'unset' state, saving space.  A class in such a state will only ever be
- * compared against FIntrusiveUnsetOptionalState or destructed.
+ * compared against FIntrusiveUnsetOptionalState or destructed.  It will be trivially
+ * copied if it's trivially copyable, otherwise its copy constructor and assignment operator
+ * won't be called in this state.
  *
  * A class should implement a constructor taking FIntrusiveUnsetOptionalState, and an 
  * equality comparison operator against FIntrusiveUnsetOptionalState, which will put a
-  class instance into the 'unset' state (in the case of the constructor) and allow testing
+ * class instance into the 'unset' state (in the case of the constructor) and allow testing
  * of its unset state.
  *
  * A public constexpr static data member of type bool called bHasIntrusiveUnsetOptionalState
@@ -26,6 +28,9 @@
  * {
  *     // This static member should be constexpr, public and equal to true.
  *     static constexpr bool bHasIntrusiveUnsetOptionalState = true;
+ *
+ *     // This alias should be set to the class type itself.
+ *     using IntrusiveUnsetOptionalStateType = FMyType;
  *
  *     explicit FMyType(int32 InIndex)
  *     {

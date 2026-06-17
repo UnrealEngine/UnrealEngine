@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RendererPrivate.h"
 #include "GlobalShader.h"
 #include "DeferredShadingRenderer.h"
 #include "SceneTextureParameters.h"
@@ -119,7 +118,7 @@ static FAutoConsoleVariableRef CVarRayTracingTranslucencyRefraction(
 	GRayTracingTranslucencyRefraction,
 	TEXT("Enables refraction in ray traced Translucency (default = 1)"));
 
-static float GRayTracingTranslucencyPrimaryRayBias = 1e-5;
+static float GRayTracingTranslucencyPrimaryRayBias = 1e-5f;
 static FAutoConsoleVariableRef CVarRayTracingTranslucencyPrimaryRayBias(
 	TEXT("r.RayTracing.Translucency.PrimaryRayBias"),
 	GRayTracingTranslucencyPrimaryRayBias,
@@ -170,7 +169,7 @@ bool ShouldRenderRayTracingTranslucency(const FViewInfo& View)
 extern void RenderRayTracingPrimaryRaysView(
 	FRDGBuilder& GraphBuilder, const FViewInfo& View, const FSceneTextures& SceneTextures,
 	FRDGTextureRef* InOutColorTexture, FRDGTextureRef* InOutRayHitDistanceTexture,
-	int32 SamplePerPixel, int32 HeightFog, float ResolutionFraction, ERayTracingPrimaryRaysFlag Flags);
+	ERayTracingSceneLayer LayerToTrace, int32 SamplePerPixel, int32 HeightFog, float ResolutionFraction, ERayTracingPrimaryRaysFlag Flags);
 
 void FDeferredShadingSceneRenderer::RenderRayTracingTranslucency(FRDGBuilder& GraphBuilder, FRDGTextureMSAA SceneColorTexture)
 {
@@ -189,7 +188,6 @@ void FDeferredShadingSceneRenderer::RenderRayTracingTranslucency(FRDGBuilder& Gr
 
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingTranslucency, "RayTracingTranslucency");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, RayTracingTranslucency)
 
 		for (int32 ViewIndex = 0, Num = Views.Num(); ViewIndex < Num; ViewIndex++)
 		{
@@ -210,7 +208,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingTranslucency(FRDGBuilder& Gr
 			RenderRayTracingPrimaryRaysView(
 				GraphBuilder, View, GetActiveSceneTextures(),
 				&DenoiserInputs.Color, &DenoiserInputs.RayHitDistance,
-				TranslucencySPP, GRayTracingTranslucencyHeightFog, ResolutionFraction, 
+				ERayTracingSceneLayer::Base, TranslucencySPP, GRayTracingTranslucencyHeightFog, ResolutionFraction,
 				ERayTracingPrimaryRaysFlag::AllowSkipSkySample | ERayTracingPrimaryRaysFlag::UseGBufferForMaxDistance);
 
 			const FScreenPassTexture SceneColor(DenoiserInputs.Color, View.ViewRect);

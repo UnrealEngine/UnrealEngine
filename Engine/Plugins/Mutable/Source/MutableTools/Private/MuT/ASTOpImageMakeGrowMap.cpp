@@ -7,7 +7,7 @@
 #include "Math/UnrealMathSSE.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/ImagePrivate.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/MutableMath.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
@@ -46,11 +46,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageMakeGrowMap::Hash() const
+	uint32 ASTOpImageMakeGrowMap::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Mask.child().get());
-		hash_combine(res, Border);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());		
+
+		Result = HashCombineFast(Result, GetTypeHash(Mask));
+		Result = HashCombineFast(Result, GetTypeHash(Border));
+		
+		return Result;
 	}
 
 
@@ -69,22 +72,25 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpImageMakeGrowMap::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImageMakeGrowMap::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageMakeGrowMapArgs Args;
+			FOperation::ImageMakeGrowMapArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.border = Border;
-			if (Mask) Args.mask = Mask->linkedAddress;
+			if (Mask) 
+			{
+				Args.mask = Mask->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			//program.m_code.push_back(op);
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 
@@ -192,12 +198,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageMakeGrowMap::IsImagePlainConstant(FVector4f& colour) const
+	bool ASTOpImageMakeGrowMap::IsImagePlainConstant(FVector4f& color) const
 	{
 		bool res = false;
 		if (Mask.child())
 		{
-			Mask.child()->IsImagePlainConstant(colour);
+			Mask.child()->IsImagePlainConstant(color);
 		}
 		return res;
 	}

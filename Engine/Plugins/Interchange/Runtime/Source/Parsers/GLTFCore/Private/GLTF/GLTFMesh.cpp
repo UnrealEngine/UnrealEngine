@@ -153,6 +153,11 @@ namespace GLTF
 	{
 		const FAccessor& Tangent = GetAttributeAccessor(EMeshAttributeType::TANGENT);
 		
+		if (!Tangent.IsValid())
+		{
+			return;
+		}
+
 		const int32 N = Tangent.Count;
 		Buffer.Reserve(N);
 		for (int32 Index = 0; Index < N; ++Index)
@@ -198,6 +203,11 @@ namespace GLTF
 	void FMorphTarget::GetColorDeltas(TArray<FVector4f>& Buffer) const
 	{
 		const FAccessor& Color0Deltas = GetAttributeAccessor(EMeshAttributeType::COLOR_0);
+
+		if (!Color0Deltas.IsValid())
+		{
+			return;
+		}
 
 		if (Color0Deltas.Type == FAccessor::EType::Vec4)
 		{
@@ -378,6 +388,11 @@ namespace GLTF
 	{
 		const FAccessor& Accessor = GetAttributeAccessor(EMeshAttributeType::TANGENT);
 
+		if (!Accessor.IsValid())
+		{
+			return;
+		}
+
 		Buffer.Reserve(Accessor.Count);
 		for (uint32 Index = 0; Index < Accessor.Count; ++Index)
 		{
@@ -397,6 +412,11 @@ namespace GLTF
 	void FPrimitive::GetColors(TArray<FVector4f>& Buffer) const
 	{
 		const FAccessor& Accessor = GetAttributeAccessor(EMeshAttributeType::COLOR_0);
+
+		if (!Accessor.IsValid())
+		{
+			return;
+		}
 
 		if (Accessor.Type == FAccessor::EType::Vec4)
 		{

@@ -5,10 +5,22 @@
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Columns/TedsActorMobilityColumns.h"
 
 #include "OutlinerMobilityWidget.generated.h"
 
 #define UE_API TEDSOUTLINER_API
+
+struct FTedsActorMobilityColumn;
+
+namespace UE::Editor::DataStorage
+{
+	class FMobilityWidgetSearcher final : public TColumnSearcherInterface<FTedsActorMobilityColumn>
+	{
+	protected:
+		virtual void GetSearchableString(FString& SearchableString, const ICoreProvider& Storage, const FTedsActorMobilityColumn& Column) const override;
+	};
+}
 
 UCLASS()
 class UOutlinerMobilityWidgetFactory : public UEditorDataStorageFactory
@@ -36,6 +48,10 @@ public:
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+
+	UE_API virtual TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>> ConstructColumnSearchers(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 
 };

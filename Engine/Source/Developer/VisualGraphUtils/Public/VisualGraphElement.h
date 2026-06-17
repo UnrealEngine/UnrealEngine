@@ -56,7 +56,7 @@ public:
 	, Style()
 	{}
 
-	virtual ~FVisualGraphElement() {}
+	virtual ~FVisualGraphElement() = default;
 
 	FName GetName() const { return Name; }
 	FName GetDisplayName() const { return DisplayName.IsSet() ? DisplayName.GetValue() : Name; }

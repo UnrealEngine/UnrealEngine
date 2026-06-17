@@ -150,20 +150,20 @@ void UDMXPixelMappingMatrixComponent::LogInvalidProperties()
 		const FDMXFixtureMode* ModePtr = FixturePatch->GetActiveMode();
 		if (!ModePtr)
 		{
-			UE_LOG(LogDMXPixelMappingRuntime, Warning, TEXT("%s has no valid Active Mode set. %s will not receive DMX."), *FixturePatch->GetDisplayName(), *GetName());
+			UE_LOGF(LogDMXPixelMappingRuntime, Warning, "%ls has no valid Active Mode set. %ls will not receive DMX.", *FixturePatch->GetDisplayName(), *GetName());
 		}
 		else if (!FixturePatch->GetFixtureType())
 		{
-			UE_LOG(LogDMXPixelMappingRuntime, Warning, TEXT("%s has no valid Fixture Type set. %s will not receive DMX."), *FixturePatch->GetDisplayName(), *GetName());
+			UE_LOGF(LogDMXPixelMappingRuntime, Warning, "%ls has no valid Fixture Type set. %ls will not receive DMX.", *FixturePatch->GetDisplayName(), *GetName());
 		}
 		else if(Children.Num() != ModePtr->FixtureMatrixConfig.XCells * ModePtr->FixtureMatrixConfig.YCells)
 			{
-				UE_LOG(LogDMXPixelMappingRuntime, Warning, TEXT("Number of cells in %s no longer matches %s. %s will not function properly."), *GetName(), *FixturePatch->GetFixtureType()->Name, *GetName());
+				UE_LOGF(LogDMXPixelMappingRuntime, Warning, "Number of cells in %ls no longer matches %ls. %ls will not function properly.", *GetName(), *FixturePatch->GetFixtureType()->Name, *GetName());
 			}
 		}
 	else
 	{
-		UE_LOG(LogDMXPixelMappingRuntime, Warning, TEXT("%s has no valid Fixture Patch set."), *GetName());
+		UE_LOGF(LogDMXPixelMappingRuntime, Warning, "%ls has no valid Fixture Patch set.", *GetName());
 	}
 }
 

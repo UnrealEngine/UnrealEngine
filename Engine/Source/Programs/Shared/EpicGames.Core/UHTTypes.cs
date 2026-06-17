@@ -127,8 +127,8 @@ namespace EpicGames.Core
 		/// Default setting to use
 		/// </summary>
 		Default = Params,
-	
-	 	/// <summary>
+
+		/// <summary>
 		/// Generate all possible types at once for comparison
 		/// </summary>
 		All = Params | ConstInit,
@@ -147,11 +147,22 @@ namespace EpicGames.Core
 		public UHTTargetSettings(BinaryArchiveReader reader) : this()
 		{
 			CompiledInObjectFormat = Enum.Parse<UhtCompiledInObjectFormat>(reader.ReadString()!);
+			GenerateEnumMaxValues = reader.ReadBool();
+			ValidateModuleDependencies = reader.ReadBool();
 		}
 
-		public void Write(BinaryArchiveWriter writer)
+		public readonly void Write(BinaryArchiveWriter writer)
 		{
 			writer.WriteString(CompiledInObjectFormat.ToString());
+			writer.WriteBool(GenerateEnumMaxValues);
+			writer.WriteBool(ValidateModuleDependencies);
+		}
+
+		public readonly void Write(IMemoryWriter writer)
+		{
+			writer.WriteString(CompiledInObjectFormat.ToString());
+			writer.WriteBoolean(GenerateEnumMaxValues);
+			writer.WriteBoolean(ValidateModuleDependencies);
 		}
 
 		/// <summary>
@@ -165,6 +176,22 @@ namespace EpicGames.Core
 		/// If this is false, the UEnum code will generate it at runtime if it can do so without creating a collision. 
 		/// </summary>
 		public bool GenerateEnumMaxValues { get; set; } = false;
+
+		/// <summary>
+		/// Placeholder value to control whether or not UHT validates module dependencies from UBT to find missing 
+		/// dependencies which are needed because of generated code (e.g. FStructBaseChain references)
+		/// </summary>
+		public bool ValidateModuleDependencies { get; set; } = false;
+
+		/// <summary>
+		/// If true, enable the input cache read
+		/// </summary>
+		public bool EnableInputCacheRead { get; set; } = false;
+
+		/// <summary>
+		/// If true, enable the input cache write
+		/// </summary>
+		public bool EnableInputCacheWrite { get; set; } = false;
 	}
 
 	public class UHTManifest
@@ -184,6 +211,9 @@ namespace EpicGames.Core
 			public List<string> InternalHeaders { get; set; } = [];
 			public List<string> PrivateHeaders { get; set; } = [];
 			public List<string> PublicDefines { get; set; } = [];
+			// Other modules in the manifest which this module has a link dependency on in UBT
+			// Can be used to validate dependencies which are required because of generated code
+			public List<string> ModuleDependencies { get; set; } = [];
 			public string? GeneratedCPPFilenameBase { get; set; } = null;
 			public bool SaveExportedHeaders { get; set; } = false;
 			[JsonConverter(typeof(JsonStringEnumConverter))]
@@ -213,7 +243,7 @@ namespace EpicGames.Core
 				int length = name.Length;
 				foreach (string define in PublicDefines)
 				{
-					if (!define.StartsWith(name, System.StringComparison.Ordinal))
+					if (!define.StartsWith(name, StringComparison.Ordinal))
 					{
 						continue;
 					}

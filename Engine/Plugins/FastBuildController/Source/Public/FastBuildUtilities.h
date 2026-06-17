@@ -81,10 +81,8 @@ public:
 	static FString GetFastBuildCache();
 
 protected:
-	static FString GetShaderFullPathOfShaderDependency(const FString& InVirtualPath);
 	static void WriteShaderWorkerDependenciesToFile(FArchive& ScriptFile);
 	static FString ReplaceEnvironmentVariablesInPath(const FString& ExtraFilePartialPath);
 	static void WriteDependenciesToFileUsingWildcardPath(FArchive& ScriptFile, FString ParsedPath);
 	static void WritePlatformCompilerDependenciesToFile(FArchive& ScriptFile);
-	static void WriteDependenciesForShaderToScript(const TArray<FDistributedBuildTask*>& InCompilationTasks, FArchive& ScriptFile);
 };

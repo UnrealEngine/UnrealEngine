@@ -75,6 +75,7 @@ DECLARE_DELEGATE_OneParam(
 	FOnTableViewScrolled,
 	double );	/** Scroll offset from the beginning of the list in items */
 
+
 /** Abstracts away the need to distinguish between X or Y when calculating table layout elements */
 struct FTableViewDimensions
 {
@@ -101,6 +102,13 @@ struct FTableViewDimensions
 	float LineAxis = 0.f;
 };
 
+
+template <>
+struct TWidgetTypeTraits<class STableViewBase>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Contains ListView functionality that does not depend on the type of data being observed by the ListView.
  */
@@ -108,7 +116,10 @@ class STableViewBase
 	: public SCompoundWidget
 	, public IScrollableWidget
 {
+	SLATE_DECLARE_WIDGET_API(STableViewBase, SCompoundWidget, SLATE_API)
 public:
+
+	virtual bool IsTableView() const { return true; }
 
 	/** Create the child widgets that comprise the list */
 	SLATE_API void ConstructChildren( const TAttribute<float>& InItemWidth, const TAttribute<float>& InItemHeight, const TAttribute<EListItemAlignment>& InItemAlignment, const TSharedPtr<SHeaderRow>& InHeaderRow, const TSharedPtr<SScrollBar>& InScrollBar, EOrientation InScrollOrientation, const FOnTableViewScrolled& InOnTableViewScrolled, const FScrollBarStyle* InScrollBarStyle = nullptr, const bool bInPreventThrottling = false );
@@ -222,7 +233,7 @@ public:
 	SLATE_API void SetIsGamepadScrollingEnabled(bool bInIsGamepadScrollingEnabled);
 
 	/** Sets the Background Brush */
-	SLATE_API void SetBackgroundBrush(const TAttribute<const FSlateBrush*>& InBackgroundBrush);
+	SLATE_API void SetBackgroundBrush(TAttribute<const FSlateBrush*> InBackgroundBrush);
 
 public:
 
@@ -243,7 +254,6 @@ public:
 	SLATE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 	SLATE_API virtual FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override;
 	SLATE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	SLATE_API virtual bool ComputeVolatility() const override;
 	SLATE_API virtual FReply OnTouchStarted( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent ) override;
 	SLATE_API virtual FReply OnTouchMoved( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent ) override;
 	SLATE_API virtual FReply OnTouchEnded( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent ) override;
@@ -255,6 +265,12 @@ public:
 	SLATE_API virtual FVector2D GetScrollDistance() override;
 	SLATE_API virtual FVector2D GetScrollDistanceRemaining() override;
 	SLATE_API virtual TSharedRef<class SWidget> GetScrollWidget() override;
+
+	SLATE_API void SetShadowBoxStyle(const FScrollBoxStyle* InShadowBoxStyle);
+	const FScrollBoxStyle* GetShadowBoxStyle() const 
+	{
+		return ShadowBoxStyle;
+	}
 
 protected:
 
@@ -357,6 +373,11 @@ protected:
 	 */
 	virtual void UpdateSelectionSet() = 0;
 
+	/**
+	 * Automatically called when the Selection Mode has changed
+	 */
+	virtual void OnSelectionModeChanged(ESelectionMode::Type OldSelectionMode, ESelectionMode::Type NewSelectionMode) {}
+
 	/** Internal request for a layout update on the next tick (i.e. a refresh without implication that the source items have changed) */
 	SLATE_API void RequestLayoutRefresh();
 
@@ -427,12 +448,45 @@ protected:
 	 */
 	virtual void NotifyFinishedScrolling() = 0;
 
+	/** Called when the user has started to touch. */
+	virtual void NotifyTouchStart() = 0;
+
+	/** Called when the user has scrolled the list some amount. */
+	virtual void NotifyTouchMove() = 0;
+
+	/** Called when the user has lifted its finger after scrolling. */
+	virtual void NotifyTouchEnd() = 0;
+
 	/** Util Function so templates classes don't need to include SlateApplication */
 	SLATE_API void NavigateToWidget(const uint32 UserIndex, const TSharedPtr<SWidget>& NavigationDestination, ENavigationSource NavigationSource = ENavigationSource::FocusedWidget, EUINavigation NavigationType = EUINavigation::Invalid) const;
 
 	/** Util function to find the child index under the given position. */
 	SLATE_API int32 FindChildUnderPosition(FArrangedChildren& ArrangedChildren, const FVector2D& ArrangedSpacePosition) const;
 
+protected:
+	ESelectionMode::Type GetSelectionMode() const
+	{
+		return SelectionModeAttribute.Get();
+	}
+	void Private_SetSelectionMode(TAttribute<ESelectionMode::Type> InSelectionMode)
+	{
+		SelectionModeAttribute.Assign(*this, MoveTemp(InSelectionMode));
+	}
+	TSlateAttributeRef<ESelectionMode::Type> GetSelectionModeAttribute() const
+	{
+		return TSlateAttributeRef<ESelectionMode::Type>{SharedThis(this), SelectionModeAttribute};
+	}
+
+	const FSlateBrush* GetBackgroundBrush() const
+	{
+		return BackgroundBrushAttribute.Get().GetImage();
+	}
+	TSlateAttributeRef<FSlateBrushCached> GetBackgroundBrushAttribute() const
+	{
+		return TSlateAttributeRef<FSlateBrushCached>{SharedThis(this), BackgroundBrushAttribute};
+	}
+
+protected:
 	/** The panel which holds the visible widgets in this list */
 	TSharedPtr< SListPanel > ItemsPanel;
 
@@ -441,6 +495,11 @@ protected:
 
 	/** The scroll bar widget */
 	TSharedPtr< SScrollBar > ScrollBar;
+
+	/** The ShadowImage widget for either the Top or the Left shadow depending on the Orientation */
+	TSharedPtr< class SImage > TopLeftShadowImage;
+	/** The ShadowImage widget for either the Bottom or the Right shadow depending on the Orientation */
+	TSharedPtr< class SImage > BottomRightShadowImage;
 
 	/** Padding to the scrollbox */
 	FMargin ScrollBarSlotPadding;
@@ -522,8 +581,11 @@ protected:
 	/** Delegate to invoke after the children have been regenerated. */
 	FSimpleDelegate OnItemsRebuilt;
 
+#if WITH_EDITORONLY_DATA
 	/** The selection mode that this tree/list is in. Note that it is up to the generated ITableRows to respect this setting. */
-	TAttribute<ESelectionMode::Type> SelectionMode;
+	UE_DEPRECATED(5.8, "Use Private_SetSelectionMode / GetSelectionMode / GetSelectionModeAttribute")
+	TSlateDeprecatedTAttribute<ESelectionMode::Type> SelectionMode;
+#endif
 
 	/** Column headers that describe which columns this list shows */
 	TSharedPtr< SHeaderRow > HeaderRow;
@@ -555,12 +617,12 @@ protected:
 	/** Should Use ShdadowBox Styling */
 	bool bShouldUseShadowBoxStyle = false;
 
-	/** Style resource for the Shadow Box when scrolling */
-	const FScrollBoxStyle* ShadowBoxStyle;
-
+#if WITH_EDITORONLY_DATA
 	/** Brush resource representing the background area of the view */
-	FInvalidatableBrushAttribute BackgroundBrush;
-	
+	UE_DEPRECATED(5.8, "Use SetBackgroundBrush / GetBackgroundBrush / GetBackgroundBrushAttribute")
+	FDeprecatedInvalidatableBrushAttribute BackgroundBrush;
+#endif
+
 	/** Does the user need a hint that they can scroll to the start of the list? */
 	FSlateColor GetStartShadowOpacity() const;
 	
@@ -574,9 +636,6 @@ protected:
 
 	/** Active timer to update the inertial scroll */
 	SLATE_API EActiveTimerReturnType UpdateInertialScroll(double InCurrentTime, float InDeltaTime);
-
-	/** One-off active timer to refresh the contents of the table as needed */
-	SLATE_API EActiveTimerReturnType EnsureTickToRefresh(double InCurrentTime, float InDeltaTime);
 
 	/** Whether the active timer to update the inertial scrolling is currently registered */
 	bool bIsScrollingActiveTimerRegistered;
@@ -593,6 +652,10 @@ protected:
 
 	float GetSmoothDeltaTime(float InDeltaTime);
 	void UpdateSmoothDeltaTime(float InDeltaTime);
+
+public:
+
+	float GetOverscroll() const { return Overscroll.GetOverscroll(GetTickSpaceGeometry()); }
 
 private:
 	/** When true, a refresh should occur the next tick */
@@ -612,12 +675,20 @@ private:
 
 	const float ShadowFadeDistance = 32.0f;
 
+	/** Style resource for the Shadow Box when scrolling */
+	const FScrollBoxStyle* ShadowBoxStyle;
+
 	TArray<float> DeltaTimeQueue;
 	int32 DeltaTimeCircularIndex = 0;
 	TArray<float> SortedDeltaTimes;
 
 	// Initialized at -1.0f to detect if the variable has been set and is usable since DeltaTimes cannot be negative.
 	float SmoothDeltaTime = -1.0f;
+
+	TSlateAttribute<ESelectionMode::Type> SelectionModeAttribute;
+	ESelectionMode::Type PreviousSelectionMode;
+
+	TSlateAttribute<FSlateBrushCached> BackgroundBrushAttribute;
 
 	union
 	{

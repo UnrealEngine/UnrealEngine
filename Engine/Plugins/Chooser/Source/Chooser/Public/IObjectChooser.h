@@ -48,6 +48,22 @@ struct FChooserEvaluationInputObject
 	TObjectPtr<UObject> Object;
 };
 
+
+// special context entry for mult-struct output keeps copies of a context struct for each returned result object
+USTRUCT()
+struct FChooserEvaluationOutputArray
+{
+	GENERATED_BODY()
+	FChooserEvaluationOutputArray() {}
+	FChooserEvaluationOutputArray(uint32 InSourceParamIndex)
+	{
+		SourceParamIndex = InSourceParamIndex;	
+	}
+
+	TArray<FInstancedStruct> OutputValues;
+	uint32 SourceParamIndex = 0;
+};
+
 USTRUCT(BlueprintType)
 struct FChooserEvaluationContext
 {
@@ -99,7 +115,12 @@ struct FChooserEvaluationContext
 	TArray<FStructView, TInlineAllocator<4>> Params;
 
 	// storage for Object Params, call AddObjectParam to allocate one FChooserEvaluationInputObject in this array and then add a StructView of it to the Params array
-	TArray<FChooserEvaluationInputObject, TFixedAllocator<4>> ObjectParams;
+	TArray<FChooserEvaluationInputObject, TInlineAllocator<4>> ObjectParams;
+	
+	// storage for output struct data in multi-output mode
+	TArray<FChooserEvaluationOutputArray, TInlineAllocator<2>> OutputArrays;
+
+	FRandomStream* RandomStream = nullptr;
 };
 
 USTRUCT()
@@ -108,9 +129,15 @@ struct FObjectChooserBase
 	GENERATED_BODY()
 
 public:
-	virtual ~FObjectChooserBase() {}
+	virtual ~FObjectChooserBase() = default;
 
-	enum class EIteratorStatus { Continue, ContinueWithOutputs, Stop };
+	enum class EIteratorStatus
+	{
+		Continue, // Succeeded, but continue on to the next entry (for getting multiple results from choosers)
+		ContinueWithOutputs = Continue, // Backwards compatibility from when only single outputs were supported
+		Stop,     // Succeeded, and stop iterating now  (for getting first result from choosers)
+		Failed,   // Failed, continue iterating to the next entry  (will trigger chooser to continue evaluating to find a valid result, including evaluating the fallback row)
+	};
 
 	DECLARE_DELEGATE_RetVal_OneParam( EIteratorStatus, FObjectChooserIteratorCallback, UObject*);
 	DECLARE_DELEGATE_RetVal_OneParam( EIteratorStatus, FObjectChooserSoftObjectIteratorCallback, const TSoftObjectPtr<UObject>&);
@@ -132,7 +159,7 @@ public:
 		{
 			return Callback.Execute(Result);
 		}
-		return EIteratorStatus::Continue;
+		return EIteratorStatus::Failed;
 	}
 	
 	virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext& ContextData, FObjectChooserSoftObjectIteratorCallback Callback) const
@@ -145,7 +172,7 @@ public:
 			return Callback.Execute(Result);
 		}
 	
-		return EIteratorStatus::Continue;
+		return EIteratorStatus::Failed;
 	}
 
 

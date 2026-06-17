@@ -6,12 +6,14 @@
 #include "MoviePipeline.h"
 #include "MoviePipelineGameOverrideSetting.h"
 #include "MoviePipelineOutputSetting.h"
+#include "MoviePipelinePostRenderFileDisplayProcessor.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "MovieRenderPipelineDataTypes.h"
 #include "MovieRenderPipelineSettings.h"
 #include "Editor/EditorEngine.h"
 #include "Editor.h"
+#include "HAL/FileManager.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "MoviePipelineQueue.h"
 #include "MoviePipelineBlueprintLibrary.h"
@@ -23,6 +25,7 @@
 #include "Logging/MessageLog.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphPipeline.h"
+#include "Graph/MovieRenderGraphEditorSettings.h"
 #include "Graph/Nodes/MovieGraphGlobalGameOverrides.h"
 #include "LevelSequence.h"
 
@@ -86,7 +89,7 @@ UMoviePipelinePIEExecutor::UMoviePipelinePIEExecutor()
 
 void UMoviePipelinePIEExecutor::SetAllowUsingUnsavedLevels(const bool bShouldAllow)
 {
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Updating the PIE Executor to allow using unsaved levels."));
+	UE_LOGF(LogMovieRenderPipeline, Log, "Updating the PIE Executor to allow using unsaved levels.");
 	
 	bAllowUnsavedLevels = bShouldAllow;
 }
@@ -150,7 +153,17 @@ void UMoviePipelinePIEExecutor::Start(const UMoviePipelineExecutorJob* InJob)
 			}
 			else
 			{
-				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to evaluate graph to determine output resolution. Traversal error: %s"), *OutTraversalError);
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to evaluate graph to determine output resolution. Traversal error: %ls", *OutTraversalError);
+			}
+		}
+		else if (InJob->IsUsingBasicConfiguration())
+		{
+			// Basic-mode jobs generate their graph later in DuplicateJobAndConfiguration().
+			// Use the BasicConfig's output resolution directly for the PIE window size.
+			if (const UMoviePipelineBasicConfig* BasicCfg = InJob->GetBasicConfig())
+			{
+				const FMovieGraphNamedResolution& Resolution = BasicCfg->OutputResolution;
+				WindowSize = FVector2D(Resolution.Resolution.X, Resolution.Resolution.Y);
 			}
 		}
 		else
@@ -237,7 +250,7 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 	if(!ExecutingWorld)
 	{
 		// This only happens if PIE startup fails and they've usually gotten a pop-up dialog already.
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to find a PIE UWorld after OnPIEStartupFinished!"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to find a PIE UWorld after OnPIEStartupFinished!");
 		OnExecutorFinishedImpl();
 		return;
 	}
@@ -252,22 +265,35 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 	TSubclassOf<UMoviePipelineBase> PipelineClass = ProjectSettings->DefaultPipeline.TryLoadClass<UMoviePipelineBase>();
 	if (!PipelineClass)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to load project specified MoviePipeline class type!"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to load project specified MoviePipeline class type!");
 		OnExecutorFinishedImpl();
 		return;
 	}
 
-	// Ensure the pipeline class we're using is compatible with the job's configuration type
-	const UMoviePipelineExecutorJob* CurrentJob = Queue->GetJobs()[CurrentPipelineIndex];
-	const bool bIsUsingGraph = CurrentJob->IsUsingGraphConfiguration();
-	if (bIsUsingGraph && !PipelineClass->IsChildOf(UMovieGraphPipeline::StaticClass()))
+	if (!Queue || !Queue->GetJobs().IsValidIndex(CurrentPipelineIndex))
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Using the default MovieGraphPipeline; the pipeline specified in Project Settings (%s) is not compatible with graphs."), *PipelineClass->GetName());
+		const FText FailureReason = FText::Format(LOCTEXT("OutOfBoundsStartupFailure", "The job index is out of bounds while starting PIE render, did you modify the Queue while rendering was happening? Index: {0}, Length: {1}."),
+			FText::AsNumber(CurrentPipelineIndex), FText::AsNumber(Queue ? Queue->GetJobs().Num() : 0));
+		UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *FailureReason.ToString());
+		OnPipelineErrored(nullptr, true, FailureReason);
+
+		// Route through OnPIEEnded so fixed timestep/log gathering/editor state are restored.
+		FEditorDelegates::EndPIE.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEEnded);
+		GEditor->RequestEndPlayMap();
+		return;
+	}
+
+	// Ensure the pipeline class we're using is compatible with the job's configuration type
+	UMoviePipelineExecutorJob* CurrentJob = Queue->GetJobs()[CurrentPipelineIndex];
+	const bool bNeedsGraphPipeline = CurrentJob->IsUsingGraphConfiguration() || CurrentJob->IsUsingBasicConfiguration();
+	if (bNeedsGraphPipeline && !PipelineClass->IsChildOf(UMovieGraphPipeline::StaticClass()))
+	{
+		UE_LOGF(LogMovieRenderPipeline, Log, "Using the default MovieGraphPipeline; the pipeline specified in Project Settings (%ls) is not compatible with graphs.", *PipelineClass->GetName());
 		PipelineClass = UMovieGraphPipeline::StaticClass();
 	}
-	else if (!bIsUsingGraph && !PipelineClass->IsChildOf(UMoviePipeline::StaticClass()))
+	else if (!bNeedsGraphPipeline && !PipelineClass->IsChildOf(UMoviePipeline::StaticClass()))
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Using the default MoviePipeline; the pipeline specified in Project Settings (%s) is not compatible with normal (non-graph) presets."), *PipelineClass->GetName());
+		UE_LOGF(LogMovieRenderPipeline, Log, "Using the default MoviePipeline; the pipeline specified in Project Settings (%ls) is not compatible with normal (non-graph) presets.", *PipelineClass->GetName());
 		PipelineClass = UMoviePipeline::StaticClass();
 	}
 
@@ -295,10 +321,10 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 	
 	if (ExecutorSettings->InitialDelayFrameCount == 0)
 	{
-		OnIndividualJobStartedImpl(Queue->GetJobs()[CurrentPipelineIndex]);
+		OnIndividualJobStartedImpl(CurrentJob);
 		if (PipelineAsLegacy)
 		{
-			PipelineAsLegacy->Initialize(Queue->GetJobs()[CurrentPipelineIndex]);
+			PipelineAsLegacy->Initialize(CurrentJob);
 			if (CustomInitializationTime.IsSet())
 			{
 				PipelineAsLegacy->SetInitializationTime(CustomInitializationTime.GetValue());
@@ -306,7 +332,7 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 		}
 		else if (UMovieGraphPipeline* PipelineAsGraph = Cast<UMovieGraphPipeline>(ActiveMoviePipeline))
 		{
-			PipelineAsGraph->Initialize(Queue->GetJobs()[CurrentPipelineIndex], FMovieGraphInitConfig());
+			PipelineAsGraph->Initialize(CurrentJob, FMovieGraphInitConfig());
 			if (CustomInitializationTime.IsSet())
 			{
 				PipelineAsGraph->SetInitializationTime(CustomInitializationTime.GetValue());
@@ -325,16 +351,31 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 
 void UMoviePipelinePIEExecutor::OnTick()
 {
+	// Defensive: a misbehaving delegate listener (BP/Python) could in principle have cleared the
+	// queue's jobs out from under us, so abort safely rather than crash on bad indexing.
+	if (!Queue || !Queue->GetJobs().IsValidIndex(CurrentPipelineIndex))
+	{
+		const FText FailureReason = FText::Format(LOCTEXT("OutOfBoundsTickFailure", "The job index is out of bounds while ticking PIE render, did you modify the Queue while rendering was happening? Index: {0}, Length: {1}."),
+			FText::AsNumber(CurrentPipelineIndex), FText::AsNumber(Queue ? Queue->GetJobs().Num() : 0));
+		UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *FailureReason.ToString());
+		FCoreDelegates::OnBeginFrame.RemoveAll(this);
+		OnPipelineErrored(nullptr, true, FailureReason);
+		GEditor->RequestEndPlayMap();
+		return;
+	}
+
+	UMoviePipelineExecutorJob* CurrentJob = Queue->GetJobs()[CurrentPipelineIndex];
+
 	if (RemainingInitializationFrames >= 0)
 	{
 		if (RemainingInitializationFrames == 0)
 		{
-			OnIndividualJobStartedImpl(Queue->GetJobs()[CurrentPipelineIndex]);
+			OnIndividualJobStartedImpl(CurrentJob);
 			
 			UMoviePipeline* PipelineAsLegacy = Cast<UMoviePipeline>(ActiveMoviePipeline);
 			if (PipelineAsLegacy)
 			{
-				PipelineAsLegacy->Initialize(Queue->GetJobs()[CurrentPipelineIndex]);
+				PipelineAsLegacy->Initialize(CurrentJob);
 				if (CustomInitializationTime.IsSet())
 				{
 					PipelineAsLegacy->SetInitializationTime(CustomInitializationTime.GetValue());
@@ -342,7 +383,7 @@ void UMoviePipelinePIEExecutor::OnTick()
 			}
 			else if (UMovieGraphPipeline* PipelineAsGraph = Cast<UMovieGraphPipeline>(ActiveMoviePipeline))
 			{
-				PipelineAsGraph->Initialize(Queue->GetJobs()[CurrentPipelineIndex], FMovieGraphInitConfig());
+				PipelineAsGraph->Initialize(CurrentJob, FMovieGraphInitConfig());
 				if (CustomInitializationTime.IsSet())
 				{
 					PipelineAsGraph->SetInitializationTime(CustomInitializationTime.GetValue());
@@ -355,7 +396,7 @@ void UMoviePipelinePIEExecutor::OnTick()
 	
 	if (RemainingInitializationFrames <= 0)
 	{
-		Queue->GetJobs()[CurrentPipelineIndex]->SetStatusProgress(GetCompletionPercentageFromActivePipeline());
+		CurrentJob->SetStatusProgress(GetCompletionPercentageFromActivePipeline());
 	}
 	
 	FText WindowTitle = GetWindowTitle();
@@ -379,8 +420,12 @@ void UMoviePipelinePIEExecutor::OnPIEMoviePipelineFinished(FMoviePipelineOutputD
 	// Unsubscribe to the EndPIE event so we don't think the user canceled it.
 	FCoreDelegates::OnBeginFrame.RemoveAll(this);
 
-	// Reset progress for UI (regardless of success)
-	Queue->GetJobs()[CurrentPipelineIndex]->SetStatusProgress(0.0f);
+	// Reset progress for UI (regardless of success). Guard against the queue having been mutated
+	// by listeners notified above (e.g., via OnPipelineErrored) before indexing back into it.
+	if (Queue && Queue->GetJobs().IsValidIndex(CurrentPipelineIndex))
+	{
+		Queue->GetJobs()[CurrentPipelineIndex]->SetStatusProgress(0.0f);
+	}
 
 	if (ActiveMoviePipeline)
 	{
@@ -407,6 +452,58 @@ void UMoviePipelinePIEExecutor::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+void UMoviePipelinePIEExecutor::OnExecutorFinishedImpl()
+{
+	Super::OnExecutorFinishedImpl();
+
+	const UMovieRenderGraphEditorSettings* EditorSettings = GetDefault<UMovieRenderGraphEditorSettings>();
+
+	// Now that the queue has finished, play the rendered frames in an external application, open the output directory,
+	// or do nothing.
+	if (GetPostRenderAction() == EMoviePipelinePostRenderActionType::PlayRenderOutput)
+	{
+		FMoviePipelinePostRenderFileDisplayProcessor PostRenderFileDisplayProcessor(EditorSettings->PostRenderSettings);
+
+		for (const FMoviePipelineOutputData& OutputData : AllJobOutputData)
+		{
+			PostRenderFileDisplayProcessor.AddFiles(OutputData);
+		}
+		
+		PostRenderFileDisplayProcessor.OpenFiles();
+	}
+	else if (GetPostRenderAction() == EMoviePipelinePostRenderActionType::OpenOutputDirectory)
+	{
+		while (!ResolvedOutputDirectories.IsEmpty())
+		{
+			const FString ResolvedOutputDirectory = ResolvedOutputDirectories[0];
+			ResolvedOutputDirectories.RemoveAt(0);
+
+			if (!ResolvedOutputDirectory.IsEmpty())
+			{
+				// The directory might not exist yet. Create it (if needed) so ExploreFolder() can open it.
+				IFileManager::Get().MakeDirectory(*ResolvedOutputDirectory, true);
+
+				FPlatformProcess::ExploreFolder(*ResolvedOutputDirectory);
+			}
+
+			// Depending on the settings, we might only need to open one directory.
+			if (EditorSettings->PostRenderSettings.DirectoryOpenBehavior == EMovieGraphDirectoryOpenBehavior::OpenDirectoryForFirstJob)
+			{
+				break;
+			}
+		}
+	}
+
+	// Reset all cached data tracking rendered output
+	ResolvedOutputDirectories.Empty();
+	AllJobOutputData.Empty();
+}
+
+bool UMoviePipelinePIEExecutor::GetSupportsPostRenderActions_Implementation()
+{
+	return true;
+}
+
 void UMoviePipelinePIEExecutor::OnPIEEnded(bool)
 {
 	FEditorDelegates::EndPIE.RemoveAll(this);
@@ -416,11 +513,11 @@ void UMoviePipelinePIEExecutor::OnPIEEnded(bool)
 	// Only call Shutdown if the pipeline hasn't been finished.
 	if (ActiveMoviePipeline && ActiveMoviePipeline->GetPipelineState() != EMovieRenderPipelineState::Finished)
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("PIE Ended while Movie Pipeline was still active. Stalling to do full shutdown."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "PIE Ended while Movie Pipeline was still active. Stalling to do full shutdown.");
 
 		// This will flush any outstanding work on the movie pipeline (file writes) immediately
 		ActiveMoviePipeline->Shutdown(true);
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("MoviePipelinePIEExecutor: Stalling finished, pipeline has shut down."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "MoviePipelinePIEExecutor: Stalling finished, pipeline has shut down.");
 	}
 
 	// Cache off the output data so we can use it in DelayedFinishNotification, at which point ActiveMoviePipeline is null.	
@@ -458,11 +555,16 @@ void UMoviePipelinePIEExecutor::DelayedFinishNotification()
 	// Now that another frame has passed and we should be OK to start another PIE session, notify our owner.
 	OnIndividualPipelineFinished(nullptr);
 }
+
 void UMoviePipelinePIEExecutor::OnIndividualJobStartedImpl(UMoviePipelineExecutorJob* InJob)
 {
 	// Broadcast to both Native and Python/BP
 	OnIndividualJobStartedDelegateNative.Broadcast(InJob);
 	OnIndividualJobStartedDelegate.Broadcast(InJob);
+
+	// By the time the job finishes, it will have most likely been garbage collected (at least when using the graph, since jobs that use the graph
+	// are duplicated). Instead of caching the resolved output directories when the job finishes, cache it when starting while the job is still valid.
+	ResolvedOutputDirectories.AddUnique(UMoviePipelineEditorBlueprintLibrary::ResolveOutputDirectoryFromJob(InJob));
 }
 
 void UMoviePipelinePIEExecutor::OnIndividualJobFinishedImpl(FMoviePipelineOutputData InOutputData)
@@ -475,6 +577,11 @@ void UMoviePipelinePIEExecutor::OnIndividualJobFinishedImpl(FMoviePipelineOutput
 
 	OnIndividualJobWorkFinishedDelegateNative.Broadcast(InOutputData);
 	OnIndividualJobWorkFinishedDelegate.Broadcast(InOutputData);
+
+	// Null out the pipeline and job pointers in the output data before caching (so they are GC'd correctly after the pipeline finishes)
+	InOutputData.Pipeline = nullptr;
+	InOutputData.Job = nullptr;
+	AllJobOutputData.Add(InOutputData);
 }
 
 #undef LOCTEXT_NAMESPACE // "MoviePipelinePIEExecutor"

@@ -57,7 +57,7 @@ void HandleStructIdChanged(UObject& InObject, const FGuid& InOldStructId, const 
 		});
 
 	FStructIdChange Change;
-	Change.BindingOwner = BindingCollectionOwner->_getUObject();
+	Change.BindingOwner = Cast<UObject>(BindingCollectionOwner);
 	Change.OldToNewStructIdMap.Add(InOldStructId, InNewStructId);
 	OnStructIdChanged.Broadcast(Change);
 }

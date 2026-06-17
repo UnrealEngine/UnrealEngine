@@ -15,6 +15,12 @@ namespace Chaos
 	static int32 GShallowCopyClusterUnionGeometryOnUpdate = 1;
 	FAutoConsoleVariableRef CVar_ShallowCopyClusterUnionGeometryOnUpdate(TEXT("p.ShallowCopyOnClusterUnionUpdate"), GShallowCopyClusterUnionGeometryOnUpdate, TEXT("If 1, shallow copy the root union geometry of a cluster union when its geometry updates, otherwise deep copy the geometry hierarchy"));
 
+	static int32 GFixLockedChildXROnClusterUnionPush = 0;
+	FAutoConsoleVariableRef CVar_FixLockedChildXROnClusterUnionPush(
+		TEXT("p.Chaos.ClusterUnion.FixLockedChildXROnPush"),
+		GFixLockedChildXROnClusterUnionPush,
+		TEXT("If 1, after a cluster union receives a parent XR push, re-align locked children's cached X/R to ChildToParent * NewParentTM. Fixes a wrong-CoM bug when a child Remove lands on the same tick as a parent XR replication."));
+
 	namespace CVars
 	{
 		extern bool bChaosEnableOverrideSingleParticleTypeToCluster;
@@ -58,14 +64,14 @@ namespace Chaos
 
 			const FShapesArray& ShapeArray = Particle->ShapesArray();
 			BufferData.CollisionData.Empty(ShapeArray.Num());
-			BufferData.QueryData.Empty(ShapeArray.Num());
-			BufferData.SimData.Empty(ShapeArray.Num());
+			BufferData.ShapeFilterData.Empty(ShapeArray.Num());
+			BufferData.ShapeInstanceData.Empty(ShapeArray.Num());
 
 			for (const TUniquePtr<Chaos::FPerShapeData>& ShapeData : ShapeArray)
 			{
 				BufferData.CollisionData.Add(ShapeData->GetCollisionData());
-				BufferData.QueryData.Add(ShapeData->GetQueryData());
-				BufferData.SimData.Add(ShapeData->GetSimData());
+				BufferData.ShapeFilterData.Add(ShapeData->GetShapeFilterData());
+				BufferData.ShapeInstanceData.Add(ShapeData->GetFilterInstanceData());
 			}
 
 			if constexpr (std::is_base_of_v<FClusterUnionPhysicsProxy::FInternalParticle, TParticle>)
@@ -286,6 +292,109 @@ namespace Chaos
 		);
 	}
 
+	ESleepType FClusterUnionPhysicsProxy::GetSleepType_External() const
+	{
+		if (!ensure(Particle_External))
+		{
+			return ESleepType::MaterialSleep;
+		}
+
+		return Particle_External->SleepType();
+	}
+
+	void FClusterUnionPhysicsProxy::SetSleepType_External(const ESleepType SleepType)
+	{
+		if (!Solver || !ensure(Particle_External))
+		{
+			return;
+		}
+
+		Solver->EnqueueCommandImmediate(
+			[this, SleepType]() mutable
+			{
+				if (Particle_Internal)
+				{
+					if (Particle_Internal->SleepType() != SleepType)
+					{
+						if (FPBDRigidsEvolutionGBF* Evolution = GetEvolution(this))
+						{
+							Evolution->SetParticleSleepType(Particle_Internal, SleepType);
+						}
+					}
+				}
+			}
+		);
+	}
+
+	bool FClusterUnionPhysicsProxy::GetDisabled_External() const
+	{
+		if (!ensure(Particle_External))
+		{
+			return false;
+		}
+				
+		return Particle_External->Disabled();
+	}
+
+	void FClusterUnionPhysicsProxy::SetDisabled_External(const bool Disabled)
+	{
+		if (!Solver || !ensure(Particle_External))
+		{
+			return;
+		}
+
+		Solver->EnqueueCommandImmediate(
+			[this, Disabled]() mutable
+			{
+				if (Particle_Internal)
+				{
+					if (Particle_Internal->Disabled() != Disabled)
+					{
+						if (FPBDRigidsEvolutionGBF* Evolution = GetEvolution(this))
+						{
+							if (Disabled)
+							{
+								Evolution->DisableParticle(Particle_Internal);
+							}
+							else
+							{
+								Evolution->EnableParticle(Particle_Internal);
+							}
+						}
+					}
+				}
+			}
+		);
+	}
+
+	bool FClusterUnionPhysicsProxy::GetGravityEnabled_External() const
+	{
+		if (!ensure(Particle_External))
+		{
+			return false;
+		}
+
+		return Particle_External->GravityEnabled();
+	}
+
+	void FClusterUnionPhysicsProxy::SetGravityEnabled_External(const bool Enabled)
+	{
+		if (!Solver || !ensure(Particle_External))
+		{
+			return;
+		}
+
+		Solver->EnqueueCommandImmediate(
+			[this, Enabled]() mutable
+			{
+				if (Particle_Internal)
+				{
+					Particle_Internal->SetGravityEnabled(Enabled);
+				}
+			}
+		);
+	}
+	
 	void FClusterUnionPhysicsProxy::Wake_External()
 	{
 		if (!Solver || !ensure(Particle_External))
@@ -449,6 +558,34 @@ namespace Chaos
 
 			Evolution.SetParticleTransform(Particle_Internal, NewXR->GetX(), NewXR->R(), true);
 
+			// Re-align LOCKED children's cached X/R to the new parent transform.
+			// Their ChildToParent is authoritative; their cached world X/R must follow the
+			// parent so that UpdateClusterMassProperties (which derives ChildToParent from
+			// current X/R) doesn't read a stale value relative to the just-updated parent
+			// and bake a wrong CoM offset on a same-tick Remove.
+			if (GFixLockedChildXROnClusterUnionPush)
+			{
+				if (FClusterUnion* LockedUnion = ClusterUnionManager.FindClusterUnion(ClusterUnionIndex); LockedUnion && !LockedUnion->bNeedsXRInitialization)
+				{
+					for (FPBDRigidParticleHandle* Particle : LockedUnion->ChildParticles)
+					{
+						FPBDRigidClusteredParticleHandle* ClusterParticle = Particle ? Particle->CastToClustered() : nullptr;
+						if (!ClusterParticle || !ClusterParticle->IsChildToParentLocked())
+						{
+							continue;
+						}
+
+						const FRigidTransform3 NewChildWorldTM = ClusterParticle->ChildToParent() * NewTransform;
+						ClusterParticle->SetX(NewChildWorldTM.GetTranslation());
+						ClusterParticle->SetP(NewChildWorldTM.GetTranslation());
+						ClusterParticle->SetR(NewChildWorldTM.GetRotation());
+						ClusterParticle->SetQ(NewChildWorldTM.GetRotation());
+
+						Evolution.GetParticles().MarkTransientDirtyParticle(ClusterParticle);
+					}
+				}
+			}
+
 			if (!ParticlesToUpdate.IsEmpty() && !NewChildToParent.IsEmpty())
 			{
 				// Do not lock this child to parent as it's not coming from the server. It's just to smooth out the XR replication on the client
@@ -515,14 +652,13 @@ namespace Chaos
 					return ErrorDistanceSqr < (Velocity * MaxErrorDesyncTime).SizeSquared();
 				};
 
-			// If error is within interpolation limit, set the number of physics frames to interpolate over, else leave at 0 frames to instantly correct the error.
-			int32 RenderInterpErrorCorrectionDurationTicks = 0;
+			// Accumulate error if within interpolation limits
 			if (ErrorDistanceSqr < MaxErrorCorrection || VelocitySnapLimitHelper(Particle_External->V()) || VelocitySnapLimitHelper(PullData.V) || (NextPullData && VelocitySnapLimitHelper(NextPullData->V)))
 			{
-				RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
-			}
+				const int32 RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
 
-			InterpData->AccumlateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
+				InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
+			}
 		}
 		const bool bHasInterpolationData = InterpData != nullptr;
 
@@ -569,21 +705,22 @@ namespace Chaos
 				{
 					ShapeData->SetCollisionData(CurrentPullData.CollisionData[ShapeIndex]);
 				}
-
-				if (CurrentPullData.QueryData.IsValidIndex(ShapeIndex))
+				if (CurrentPullData.ShapeFilterData.IsValidIndex(ShapeIndex))
 				{
-					ShapeData->SetQueryData(CurrentPullData.QueryData[ShapeIndex]);
+					ShapeData->SetShapeFilterData(CurrentPullData.ShapeFilterData[ShapeIndex]);
 				}
 
-				if (CurrentPullData.SimData.IsValidIndex(ShapeIndex))
+				if (CurrentPullData.ShapeInstanceData.IsValidIndex(ShapeIndex))
 				{
-					ShapeData->SetSimData(CurrentPullData.SimData[ShapeIndex]);
+					ShapeData->SetFilterInstanceData(CurrentPullData.ShapeInstanceData[ShapeIndex]);
 				}
 			}
 		}
 
 		if (NextPullData)
 		{
+			const Chaos::FRealSingle LerpAlpha = RenderInterpolationCVars::bSnapToLatest ? 1.0f : *Alpha;
+
 			// This is the same as in the SingleParticlePhysicsProxy.
 			auto LerpHelper = [SolverSyncTimestamp](const auto& Prev, const auto& OverwriteProperty) -> const auto*
 			{
@@ -610,8 +747,8 @@ namespace Chaos
 				}
 
 				const FVec3 NewX = bIsReplicationErrorSmoothing ?
-					FMath::Lerp(*Prev, NextPullData->X, *Alpha) + InterpData->GetErrorX(*Alpha) :
-					FMath::Lerp(*Prev, NextPullData->X, *Alpha);
+					FMath::Lerp(*Prev, NextPullData->X, LerpAlpha) + InterpData->GetErrorX(LerpAlpha) :
+					FMath::Lerp(*Prev, NextPullData->X, LerpAlpha);
 
 				Particle_External->SetX(NewX, false);
 			}
@@ -619,21 +756,21 @@ namespace Chaos
 			if (const FQuat* Prev = LerpHelper(PullData.R, ProxyTimestamp->OverWriteR))
 			{
 				const FQuat NewR = bIsReplicationErrorSmoothing ? 
-					FMath::Lerp(*Prev, NextPullData->R, *Alpha) * InterpData->GetErrorR(*Alpha) :
-					FMath::Lerp(*Prev, NextPullData->R, *Alpha); // Add rotational error offset in local space
+					FMath::Lerp(*Prev, NextPullData->R, LerpAlpha) * InterpData->GetErrorR(LerpAlpha) :
+					FMath::Lerp(*Prev, NextPullData->R, LerpAlpha); // Add rotational error offset in local space
 
 				Particle_External->SetR(NewR, false);
 			}
 
 			if (const FVec3* Prev = LerpHelper(PullData.V, ProxyTimestamp->OverWriteV))
 			{
-				const FVec3 NewV = FMath::Lerp(*Prev, NextPullData->V, *Alpha);
+				const FVec3 NewV = FMath::Lerp(*Prev, NextPullData->V, LerpAlpha);
 				Particle_External->SetV(NewV, false);
 			}
 
 			if (const FVec3* Prev = LerpHelper(PullData.W, ProxyTimestamp->OverWriteW))
 			{
-				const FVec3 NewW = FMath::Lerp(*Prev, NextPullData->W, *Alpha);
+				const FVec3 NewW = FMath::Lerp(*Prev, NextPullData->W, LerpAlpha);
 				Particle_External->SetW(NewW, false);
 			}
 
@@ -653,7 +790,7 @@ namespace Chaos
 						Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + (PullData.X + Error->ErrorX), ZOffset + PullData.X, 1, FColor::Red, false, 5.0f, 0, 0.5f);
 					}
 
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + (Particle_External->GetX() - InterpData->GetErrorX(*Alpha)), ZOffset + Particle_External->GetX(), 1, FColor::Blue, false, 5.0f, 0, 0.5f);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + (Particle_External->GetX() - InterpData->GetErrorX(LerpAlpha)), ZOffset + Particle_External->GetX(), 1, FColor::Blue, false, 5.0f, 0, 0.5f);
 				}
 			}
 #endif // CHAOS_DEBUG_DRAW

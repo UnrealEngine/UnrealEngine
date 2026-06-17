@@ -10,6 +10,13 @@ Texture2DStreamIn.cpp: Stream in helper for 2D textures.
 #include "Rendering/Texture2DResource.h"
 #include "Streaming/Texture2DUpdate.h"
 
+static int32 GStreamingForceUnlockMipsOnIOCancel = 1;
+static FAutoConsoleVariableRef CVarStreamingForceUnlockMipsOnIOCancel(
+	TEXT("r.Streaming.ForceUnlockMipsOnIOCancel"),
+	GStreamingForceUnlockMipsOnIOCancel,
+	TEXT("Whether to force unlock mips on IO Cancel."),
+	ECVF_Default);
+
 FTexture2DStreamIn::FTexture2DStreamIn(UTexture2D* InTexture)
 	: FTexture2DUpdate(InTexture)
 {
@@ -38,8 +45,7 @@ void FTexture2DStreamIn::DoAllocateNewMips(const FContext& Context)
 
 			check(MipData[MipIndex].Data == nullptr);
 			MipData[MipIndex].Data = FMemory::Malloc(MipSize);
-			// would be nice to store Size here !
-			//MipData[MipIndex].Size = MipSize;
+			MipData[MipIndex].Size = MipSize;
 			MipData[MipIndex].Pitch = 0; // 0 means tight packed
 		}
 	}
@@ -53,13 +59,13 @@ void FTexture2DStreamIn::DoFreeNewMips(const FContext& Context)
 		{
 			FMemory::Free(MipData[MipIndex].Data);
 			MipData[MipIndex].Data = nullptr;
+			MipData[MipIndex].Size = 0;
 			MipData[MipIndex].Pitch = -1;
-			//MipData[MipIndex].Size
 		}
 	}
 }
 
-void FTexture2DStreamIn::DoLockNewMips(const FContext& Context)
+void FTexture2DStreamIn::DoLockNewMips(FRHICommandListImmediate& RHICmdList, const FContext& Context)
 {
 	check(Context.CurrentThread == TT_Render);
 
@@ -72,22 +78,22 @@ void FTexture2DStreamIn::DoLockNewMips(const FContext& Context)
 		{
 			check(MipData[MipIndex].Data == nullptr);
 			uint32 DestPitch = -1;
-			MipData[MipIndex].Data = RHILockTexture2D(IntermediateTextureRHI, MipIndex - MipOffset, RLM_WriteOnly, DestPitch, false, CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0);
+			uint64 Size = ~0ULL;
+			MipData[MipIndex].Data = RHICmdList.LockTexture2D(IntermediateTextureRHI, MipIndex - MipOffset, RLM_WriteOnly, DestPitch, false, CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0, &Size);
+			MipData[MipIndex].Size = Size;
 			MipData[MipIndex].Pitch = DestPitch;
-			// note: should store Size but RHILockTexture2D doesn't tell us size
-			//MipData[MipIndex].Size
 
-			UE_LOG(LogTextureUpload,Verbose,TEXT("FTexture2DStreamIn::DoLockNewMips( : Lock Mip %d Pitch=%d"),MipIndex,DestPitch);
+			UE_LOGF(LogTextureUpload,Verbose,"FTexture2DStreamIn::DoLockNewMips( : Lock Mip %d Pitch=%d",MipIndex,DestPitch);
 		}
 	}
 }
 
 
-void FTexture2DStreamIn::DoUnlockNewMips(const FContext& Context)
+void FTexture2DStreamIn::DoUnlockNewMips(FRHICommandListImmediate& RHICmdList, const FContext& Context)
 {
 	check(Context.CurrentThread == TT_Render);
 
-	if (IntermediateTextureRHI && Context.Resource)
+	if (IntermediateTextureRHI && (Context.Resource || (IsCancelled() && GStreamingForceUnlockMipsOnIOCancel)))
 	{
 		// With virtual textures, all mips exist although they might not be allocated.
 		const int32 MipOffset = !!(IntermediateTextureRHI->GetFlags() & TexCreate_Virtual) ? 0 : PendingFirstLODIdx;
@@ -96,22 +102,23 @@ void FTexture2DStreamIn::DoUnlockNewMips(const FContext& Context)
 		{
 			if (MipData[MipIndex].Data != nullptr)
 			{
-				RHIUnlockTexture2D(IntermediateTextureRHI, MipIndex - MipOffset, false, CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0 );
+				RHICmdList.UnlockTexture2D(IntermediateTextureRHI, MipIndex - MipOffset, false, CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0 );
 				MipData[MipIndex].Data = nullptr;
+				MipData[MipIndex].Size = 0;
 				MipData[MipIndex].Pitch = -1;
 			}
 		}
 	}
 }
 
-void FTexture2DStreamIn::DoCopySharedMips(const FContext& Context)
+void FTexture2DStreamIn::DoCopySharedMips(FRHICommandListImmediate& RHICmdList, const FContext& Context)
 {
 	check(Context.CurrentThread == TT_Render);
 
 	if (!IsCancelled() && IntermediateTextureRHI && Context.Resource)
 	{
 		UE::RHI::CopySharedMips_AssumeSRVMaskState(
-			FRHICommandListExecutor::GetImmediateCommandList(),
+			RHICmdList,
 			Context.Resource->GetTexture2DRHI(),
 			IntermediateTextureRHI);
 	}
@@ -171,5 +178,18 @@ void FTexture2DStreamIn::DoAsyncCreateWithNewMips(const FContext& Context)
 				TStatId{},
 				CompletionEvent);
 		}
+	}
+}
+
+void FTexture2DStreamIn::ValidateMipBulkDataSize(const UTexture2D& Texture, int32 MipSizeX, int32 MipSizeY, int32 MipIndex, int64 ActualMipSize, int64& BulkDataSize)
+{
+	if (BulkDataSize != ActualMipSize)
+	{
+#if !UE_BUILD_SHIPPING
+		UE_LOGF(LogTexture, Warning, "Mip (%d) %dx%d has an unexpected size %lld, expected size %lld. %ls, Pixel format %ls",
+			MipIndex, MipSizeX, MipSizeY, BulkDataSize, ActualMipSize, *Texture.GetFullName(), GPixelFormats[Texture.GetPixelFormat()].Name);
+#endif
+		// Make sure we don't overrun buffer allocated for this mip
+		BulkDataSize = FMath::Min(BulkDataSize, ActualMipSize);
 	}
 }

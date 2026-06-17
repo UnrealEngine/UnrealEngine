@@ -9,6 +9,7 @@
 #include "UbaNetworkBackendTcp.h"
 #include "UbaNetworkMessage.h"
 #include "UbaNetworkServer.h"
+#include "UbaProcessStartInfo.h"
 #include "UbaSessionClient.h"
 #include "UbaStorageClient.h"
 #include "UbaStorageProxy.h"
@@ -117,9 +118,9 @@ namespace uba
 		logger.Info(TC("  -resendcas              Will try to send same cas multiple times (set this to true if server is allowed to remove cas files)"));
 		logger.Info(TC("  -populateCas=<dir>      Prepopulate cas database with files in dir. If files needed exists on machine this can be an optimization"));
 		logger.Info(TC("  -description            Add more info about the agent that will show in the trace log when hovering over session"));
-		logger.Info(TC("  -usecrawler             Enables include crawler for known process types (clang/msvc)"));
-		#if PLATFORM_MAC
+		logger.Info(TC("  -disablecrawler         Disables file crawler for known process types (clang/msvc)"));
 		logger.Info(TC("  -killtcphogs            If failing to bind listen socket UbaAgent will attempt to kill processes holding it and then retry"));
+		#if PLATFORM_MAC
 		logger.Info(TC("  -populateCasFromXcodeVersion=<version>   Prepopulate cas database with files from local xcode installation that matches the version."));
 		logger.Info(TC("  -populateCasFromAllXcodes   Prepopulate cas database with files from local xcode installation that matches the version."));
 		#elif PLATFORM_WINDOWS
@@ -130,11 +131,13 @@ namespace uba
 		return false;
 	}
 
+	bool UsingNativeSockets();
+
 	ReaderWriterLock* g_exitLock = new ReaderWriterLock();
 	LoggerWithWriter* g_logger;
 	SessionClient* g_sessionClient;
-	Atomic<bool> g_shouldExit;
-	Atomic<bool> g_ctrlPressed;
+	Atomic<bool> g_shouldExit = false;
+	Atomic<bool> g_ctrlPressed = false;
 
 	bool ShouldExit()
 	{
@@ -184,7 +187,7 @@ namespace uba
 		for (auto file : g_ubaAgentBinaries)
 		{
 			Storage::RetrieveResult result;
-			if (!storageClient.RetrieveCasFile(result, keys[index++], file))
+			if (!storageClient.RetrieveCasFile(result, keys[index++], {}, file))
 				return false;
 			StringBuffer<256> fullFile(binDir);
 			fullFile.Append(file);
@@ -377,7 +380,7 @@ namespace uba
 		bool verbose = false;
 		bool printSummary = false;
 		bool killRandom = false;
-		bool useCrawler = false;
+		bool useCrawler = true;
 		bool useOverlappedSend = true;
 		u32 iocpWorkerCount = 0;
 		bool downloadDetoursLib = true;
@@ -399,8 +402,8 @@ namespace uba
 		#if PLATFORM_MAC
 		StringBuffer<32> populateCasFromXcodeVersion;
 		bool populateCasFromAllXcodes = false;
-		bool killTcpHogs = false;
 		#endif
+		bool killTcpHogs = false;
 
 		for (int i=1; i!=argc; ++i)
 		{
@@ -579,8 +582,9 @@ namespace uba
 			{
 				#if !UBA_USE_QUIC
 				return PrintHelp(TC("-quic not supported. Quic is not compiled into this binary"));
-				#endif
+				#else
 				useQuic = true;
+				#endif
 			}
 			else if (name.Equals(TCV("-maxidle")))
 			{
@@ -614,7 +618,11 @@ namespace uba
 			{
 				killRandom = true;
 			}
-			else if (name.Equals(TCV("-usecrawler")))
+			else if (name.Equals(TCV("-disablecrawler")))
+			{
+				useCrawler = false;
+			}
+			else if (name.Equals(TCV("-usecrawler"))) // Ignored, flag has been inverted
 			{
 				useCrawler = true;
 			}
@@ -676,11 +684,11 @@ namespace uba
 			{
 				populateCasFromAllXcodes = true;
 			}
+			#endif
 			else if (name.Equals(TCV("-killtcphogs")))
 			{
 				killTcpHogs = true;
 			}
-			#endif
 			else if (name.Equals(TCV("-sentry")))
 			{
 				if (!parseValue(sentryUrl))
@@ -744,6 +752,7 @@ namespace uba
 		}
 
 		InitMemory();
+		SetMemoryWorkingSet(DefaultMemoryWorkingSet);
 
 		if (useExceptionHandler)
 			AddExceptionHandler();
@@ -835,6 +844,10 @@ namespace uba
 			extraInfo.Append(TCV(", MsQuic"));
 		if (hasCrypto)
 			extraInfo.Append(TCV(", Encrypted"));
+		#if PLATFORM_WINDOWS
+		if (IsRunningWine() && UsingNativeSockets())
+			extraInfo.Append(TCV(", NativeSock"));
+		#endif
 
 		if (!description.empty())
 			extraInfo.Append(TCV(", ")).Append(description);
@@ -997,7 +1010,7 @@ namespace uba
 		Vector<ProcessLogLine> logLines[2];
 		u32 logLinesIndex = 0;
 		Futex logLinesLock;
-		Event logLinesAvailable(false);
+		Event logLinesAvailable(EventResetType_Auto);
 
 		auto processFinished = [&](const ProcessHandle& process)
 		{
@@ -1094,33 +1107,14 @@ namespace uba
 				{
 					if (client->StartListen(*networkBackend, port))
 						break;
-#if PLATFORM_MAC
 					if (killTcpHogs)
 					{
 						killTcpHogs = false;
-
-						StringBuffer<> lsofCommand;
-						lsofCommand.Appendf("lsof -i :%u -sTCP:LISTEN -Pn -t", u32(port));
-						
-						FILE* lsof = popen(lsofCommand.data, "r");
-						if (!lsof)
-							return logger.Error(TC("Failed run lsof while trying to kill processes holding port %u"), u32(port));
-
-						char pidStr[16];
-						while (fgets(pidStr, sizeof(pidStr), lsof))
-						{
-							pid_t pid = (pid_t)atoi(pidStr);
-							if (pid <= 0)
-								continue;
-							if (kill(pid, SIGKILL) != 0)
-								return logger.Error("Failed to kill process %d", pid);
-							logger.Info("Process %d killed successfully", pid);
-						}
-						pclose(lsof);
+						if (!NetworkBackendTcp::KillTcpHogs(logger, port))
+							return false;
 						Sleep(2000);
 						continue;
 					}
-	#endif
 					return logger.Error(TC("Failed to get start listening on port %u"), u32(port));
 				}
 
@@ -1201,13 +1195,15 @@ namespace uba
 			if (!client->FetchConfig(config))
 				continue;
 
-			Event wakeupSessionWait(false);
+			SessionClient* sessionClient = nullptr;
+
+			Event wakeupSessionWait(EventResetType_Auto);
 			Atomic<u32> targetConnectionCount = minConnectionCount;
 			StorageClient* storageClient = nullptr;
 
 
 			StorageProxy* storageProxy = nullptr;
-			Atomic<NetworkServer*> proxyNetworkServer;
+			Atomic<NetworkServer*> proxyNetworkServer = nullptr;
 			auto psg = MakeGuard([&]() { delete proxyNetworkServer; });
 			auto pg = MakeGuard([&]() { delete storageProxy; });
 			TString proxyNetworkServerPrefix;
@@ -1229,13 +1225,22 @@ namespace uba
 
 					StorageProxyCreateInfo proxyInfo { *proxyServer, *client, storageServerUid, TC("Wooohoo"), storageClient };
 					proxyInfo.useLocalStorage = proxyUseLocalStorage;
+					proxyInfo.Apply(config);
 
 					storageProxy = new StorageProxy(proxyInfo);
 
 					proxyServer->RegisterOnClientConnected(0, [&wakeupSessionWait](const Guid& clientUid, u32 clientId) { wakeupSessionWait.Set(); });
 					proxyServer->SetWorkTracker(client->GetWorkTracker());
 					proxyServer->StartListen(networkBackendMem, proxyPort);
-					proxyServer->StartListen(*networkBackend, proxyPort);
+					
+
+					if (!proxyServer->StartListen(*networkBackend, proxyPort))
+					{
+						if (sessionClient)
+							sessionClient->SendNotification(TCV("Failed to create proxy server"));
+						//NetworkBackendTcp::KillTcpHogs(logger, proxyPort)
+						return false;
+					}
 
 					proxyNetworkServer = proxyServer;
 					wakeupSessionWait.Set();
@@ -1243,7 +1248,7 @@ namespace uba
 					return true;
 				};
 
-			Atomic<bool> isDisconnected;
+			Atomic<bool> isDisconnected = false;
 			client->RegisterOnDisconnected([&]() { isDisconnected = true; networkBackend->StopListen(); if (auto proxyServer = proxyNetworkServer.load()) proxyServer->DisconnectClients(); });
 
 			struct NetworkBackends
@@ -1281,8 +1286,6 @@ namespace uba
 			if (!storageClient->LoadCasTable(true))
 				return false;
 
-			SessionClient* sessionClient = nullptr;
-
 			CasKey keys[2];
 			client->RegisterOnVersionMismatch([&](const CasKey& exeKey, const CasKey& dllKey)
 				{
@@ -1291,7 +1294,6 @@ namespace uba
 				});
 
 			SessionClientCreateInfo info(*storageClient, *client, logWriter);
-			info.Apply(config);
 			info.maxProcessCount = maxProcessCount;
 			info.dedicated = poll;
 			info.maxIdleSeconds = maxIdleSeconds;
@@ -1311,12 +1313,13 @@ namespace uba
 			info.memKillLoadPercent = u8(memKillLoadPercent);
 			info.useDependencyCrawler = useCrawler;
 			info.osVersion = osVersion;
+			info.Apply(config);
 
 			if (!quiet)
 				info.processFinished = processFinished;
 
 			sessionClient = new SessionClient(info);
-			auto secsg = MakeGuard([&]() { delete sessionClient; });
+			auto secsg = MakeGuard([&]() { delete sessionClient; sessionClient = nullptr; });
 
 			Atomic<bool> loopLogging = true;
 			Thread loggingThread([&]()
@@ -1469,6 +1472,9 @@ namespace uba
 					u32 clientCount = proxyServer->GetClientCount();
 					if (clientCount > 1) // when having a proxy the agent itself is always connected to it
 					{
+						if (maxIdleSeconds < 30) // A bit hacky solution.. but we really want to try preventing idling out the proxy if possible when other agents are connected
+							sessionClient->SetMaxIdleTime(maxIdleSeconds*2);
+
 						u32 processToFree = (clientCount - 1)/3 + 1; // Always free one, and then one per three helpers.. (so 16 helpers connected will remove 6 process count)
 						u32 newProcessCount;
 						if (processToFree < maxProcessCount)
@@ -1482,12 +1488,25 @@ namespace uba
 							sessionClient->SetMaxProcessCount(newProcessCount);
 						}
 					}
+					else
+					{
+						// Restore idle time if reaching 0 connections.
+						sessionClient->SetMaxIdleTime(maxIdleSeconds);
+					}
 				}
-				// This is an estimation based on tcp limitations (ack and sliding windows).
-				// For every 15ms latency on "best ping") we increase targetConnectionCount up to maxConnectionCount
-				if (!storageClient->IsUsingProxy())
-					if (u64 bestPing = sessionClient->GetBestPing())
-						targetConnectionCount = Max(minConnectionCount, Min(u32(TimeToMs(bestPing) / 15), maxConnectionCount));
+
+				if (u32 desiredConnectionCount = sessionClient->GetDesiredConnectionCount())
+				{
+					targetConnectionCount = desiredConnectionCount;
+				}
+				else
+				{
+					// This is an estimation based on tcp limitations (ack and sliding windows).
+					// For every 15ms latency on "best ping") we increase targetConnectionCount up to maxConnectionCount
+					if (!storageClient->IsUsingProxy())
+						if (u64 bestPing = sessionClient->GetBestPing())
+							targetConnectionCount = Max(minConnectionCount, Min(u32(TimeToMs(bestPing) / 15), maxConnectionCount));
+				}
 
 				if (!isTerminating)
 				{

@@ -178,13 +178,19 @@ void SStateMachineTaskNode::GetNodeInfoPopups(FNodeInfoContext* InContext, TArra
 {
 	TaskStatus = EExecutionStatus::NotStarted;
 
-	UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForNode(GraphNode);
+	const USceneStateMachineTaskNode* const Node = Cast<USceneStateMachineTaskNode>(GraphNode);
+	if (!Node || !Node->GetCompiledIndex().IsSet())
+	{
+		return;
+	}
+
+	const UBlueprint* const Blueprint = FBlueprintEditorUtils::FindBlueprintForNode(GraphNode);
 	if (!Blueprint)
 	{
 		return;
 	}
 
-	USceneStateObject* RootState = Cast<USceneStateObject>(Blueprint->GetObjectBeingDebugged());
+	const USceneStateObject* const RootState = Cast<USceneStateObject>(Blueprint->GetObjectBeingDebugged());
 	if (!RootState)
 	{
 		return;
@@ -198,17 +204,17 @@ void SStateMachineTaskNode::GetNodeInfoPopups(FNodeInfoContext* InContext, TArra
 
 	TOptional<EExecutionStatus> ResultStatus;
 
-	TemplateData->ForEachTaskInstance(RootState->GetContextRegistry(), GraphNode,
-		[&OutPopups, &ResultStatus, &StatusColors = StatusColors](const FSceneStateTaskInstance& InTaskInstance)
+	TemplateData->ForEachTaskStatus(RootState->GetContextRegistry(), *Node->GetCompiledIndex(),
+		[&OutPopups, &ResultStatus, &StatusColors = StatusColors](UE::SceneState::EExecutionStatus InTaskStatus)
 		{
 			// Get the lowest status to show
-			if (InTaskInstance.GetStatus() <= ResultStatus.Get(EExecutionStatus::Finished))
+			if (InTaskStatus <= ResultStatus.Get(EExecutionStatus::Finished))
 			{
-				ResultStatus = InTaskInstance.GetStatus();
+				ResultStatus = InTaskStatus;
 			}
 
 			FText Message;
-			switch (InTaskInstance.GetStatus())
+			switch (InTaskStatus)
 			{
 			case EExecutionStatus::Running:
 				Message = LOCTEXT("RunningStatusFormat", "Running");
@@ -222,7 +228,7 @@ void SStateMachineTaskNode::GetNodeInfoPopups(FNodeInfoContext* InContext, TArra
 				return;
 			}
 
-			OutPopups.Emplace(nullptr, StatusColors[InTaskInstance.GetStatus()], Message.ToString());
+			OutPopups.Emplace(nullptr, StatusColors[InTaskStatus], Message.ToString());
 		});
 
 	// If the result status was never gotten (i.e. no Task Instances), set to Not-Started

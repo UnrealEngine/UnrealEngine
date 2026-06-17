@@ -50,7 +50,7 @@ public:
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override
 	{
-		OutCaptions.Add(FString(TEXT("Fresnel")));
+		OutCaptions.Add(FString("Fresnel"));
 	}
 #endif
 	//~ End UMaterialExpression Interface

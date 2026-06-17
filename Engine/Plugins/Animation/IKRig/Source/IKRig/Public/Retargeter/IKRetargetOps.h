@@ -15,18 +15,46 @@ struct FIKRigLogger;
 class UIKRetargeter;
 struct FInstancedStruct;
 class USkeleton;
+class UAnimSequence;
 struct FPoseContext;
 struct FRetargetChainMapping;
 enum class ERetargetSourceOrTarget : uint8;
+struct FRetargetPropertyOverrideNode;
 
 #if WITH_EDITOR
 class FPrimitiveDrawInterface;
 class FIKRetargetEditorController;
 struct FIKRetargetDebugDrawState;
+class IPropertyHandle;
 #endif
 
-/** This is the base class for defining editable settings for your custom retargeting operation.
- * All user-configurable properties for your "op" should be stored in a subclass of this.
+/*
+ * Because the settings structs in the retarget op stack are not UObjects, we cannot use the IBoneReferenceSkeletonProvider interface
+ * Instead, if Op settings require a FBoneReference with a bone selector widget then the settings must inherit either directly from this
+ * (in the case of sub structs), or indirectly from the FIKRetargetOpSettingBase for the op's main settings struct.
+ **/
+USTRUCT(BlueprintType)
+struct FIKRetargetOpSkeletonProvider
+{
+	GENERATED_BODY()
+	
+	virtual ~FIKRetargetOpSkeletonProvider() {};
+
+#if WITH_EDITORONLY_DATA
+public:
+	/** a reference to the skeletons for bone selector widgets (can return these from GetSkeleton) */
+	mutable const USkeleton* SourceSkeletonAsset;
+	mutable const USkeleton* TargetSkeletonAsset;
+	/** allow settings to provide a skeleton for any given FBoneReference widget. Defaults to the target skeleton. */
+	virtual USkeleton* GetSkeleton(const FName InPropertyName) { return const_cast<USkeleton*>(TargetSkeletonAsset); };
+	/** optional alternative to GetSkeleton that provides the full PropertyHandle. This is used if GetSkeleton(const FName) returns null
+	 * NOTE: the property handle is necessary to help differentiate properties in copies of the same struct type */ 
+	virtual USkeleton* GetSkeleton(const IPropertyHandle* InPropertyHandle) { return const_cast<USkeleton*>(TargetSkeletonAsset); };
+#endif
+};
+
+/** This is the base class for defining editable settings for a custom retargeting operation.
+ * All user-configurable properties for an "op" should be stored within a single instance of a subclass of this type.
  * These settings will automatically be:
  * 1. Displayed in the details panel when the op is selected
  * 2. Saved/loaded with the op in the retarget asset
@@ -39,16 +67,20 @@ struct FIKRetargetDebugDrawState;
  * the runtime Op will get the latest values automatically.
  */
 USTRUCT(BlueprintType)
-struct FIKRetargetOpSettingsBase
+struct FIKRetargetOpSettingsBase : public FIKRetargetOpSkeletonProvider
 {
 	GENERATED_BODY()
 	
-	virtual ~FIKRetargetOpSettingsBase() {};
+	virtual ~FIKRetargetOpSettingsBase() = default;
+
+	/** Enable/disable the entire operation. Disabled ops are skipped entirely and do not run at all.*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enable Op")
+	bool bEnabled = true;
 
 	/** The maximum LOD that this Op is allowed to run at.
 	 * For example if you have LODThreshold of 2, the Op will run until LOD 2 (based on 0 index). When the component LOD becomes 3, it will stop running.
 	 * A value of -1 forces the Op to execute at all LOD levels. Default is -1. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Retarget Op")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Level of Detail")
 	int32 LODThreshold = INDEX_NONE;
 
 	/** toggle on/off all debug drawing on the op. */
@@ -118,13 +150,35 @@ public:
 	FName OwningOpName;
 	/** the instance of this op currently running in the editor viewport */
 	mutable FIKRetargetOpSettingsBase* EditorInstance;
-	/** a reference to the skeletons for bone selector widgets (can return these from GetSkeleton) */
-	mutable const USkeleton* SourceSkeletonAsset;
-	mutable const USkeleton* TargetSkeletonAsset;
-	/** allow settings to provide a skeleton for any given FBoneReference widget. Defaults to the target skeleton. */
-	virtual USkeleton* GetSkeleton(const FName InPropertyName) { return const_cast<USkeleton*>(TargetSkeletonAsset); };
+	/** assigned by the processor when an editor instance is initialized, used for UI reflection for bone selectors
+	 * NOTE: if your op has sub-settings structs that inherit from FIKRetargetOpSkeletonProvider, override this to give them pointers to the skeletons */
+	UE_API virtual void AssignSkeletonAssets(const USkeleton* InSourceSkeleton, const USkeleton* InTargetSkeleton);
 #endif
 };
+
+#if WITH_EDITOR
+struct FOpExecutionTimer
+{
+	/** reset the running average execution time */
+	void Reset();
+
+	/** reset the per-frame time and update the running average*/
+	void StartNewFrame();
+	
+	/** call this to add some execution time for this frame
+	 * NOTE: this may be called multiple times per frame */
+	void AddTimeThisFrame(const double InSeconds);
+
+	/** returns the current running average execution time using a 30 frame exponential moving average */
+	UE_API double GetRunningAverage() const;
+
+private:
+	/** running average of past n frames */
+	double RunningAverageTime = 0.0f;
+	/** profiling data; time in seconds of last execution */
+	double TimeThisFrame = 0.0f;
+};
+#endif
 
 /**
  * This is the base class for defining operations that live in the retargeter "op" stack.
@@ -140,7 +194,7 @@ struct FIKRetargetOpBase
 	
 public:
 
-	virtual ~FIKRetargetOpBase() {};
+	virtual ~FIKRetargetOpBase() = default;
 
 	/** (optional) override to cache internal data when initializing the processor
 	 * NOTE: you must set bIsInitialized to true to inform the retargeter that this op is ok to execute. */
@@ -167,41 +221,6 @@ public:
 
 	/** (optional) called during the PostLoad of the owning asset. Can be used to apply patches to the data for backwards compatibility. */
 	UE_API virtual void PostLoad(const FIKRigObjectVersion::Type InVersion);
-
-	using FFrameValues = TArray<TArray<TOptional<float>>>;
-
-	struct FCurveData
-	{
-		TArray<FName> Names;
-		TArray<int32> Flags;
-		TArray<FLinearColor> Colors;
-	};
-
-	/** (optional) a function which can be used during batch processing to apply any operations to curve data for each frame of an anim sequence. By default, this just moves the input data to the output data*/
-	virtual void ProcessAnimSequenceCurves(FIKRetargetOpBase::FCurveData InCurveMetaData, FIKRetargetOpBase::FFrameValues InCurveFrameValues,
-		FIKRetargetOpBase::FCurveData& OutCurveMetaData, FIKRetargetOpBase::FFrameValues& OutCurveFrameValues) const
-	{
-		OutCurveMetaData = MoveTemp(InCurveMetaData);
-		OutCurveFrameValues = MoveTemp(InCurveFrameValues);
-	}
-
-	/** (optional) a function which returns true if the operation performs curve processing, false otherwise (default is false) */
-	virtual bool HasCurveProcessing() const 
-	{
-		return false; 
-	}
-
-	/** a function which allows the user to manually indicate whether to take source curves from the source anim instance, or from the current pose context, since only the first enabled curve processing node must take inputs from the source anim instance*/
-	void SetTakeInputCurvesFromSourceAnimInstance(bool bInTakeInputCurvesFromSourceAnimInstance)
-	{
-		bTakeInputCurvesFromSourceAnimInstance = bInTakeInputCurvesFromSourceAnimInstance;
-	}
-
-	/** a function which allows the user to manually indicate whether to take source curves from the source anim instance, or from the current pose context, since only the first enabled curve processing node must take inputs from the source anim instance */
-	bool GetTakeInputCurvesFromSourceAnimInstance() const
-	{
-		return bTakeInputCurvesFromSourceAnimInstance;
-	}
 	
 	/** (optional) override to automate initial setup after being added to the stack */
 	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) {};
@@ -213,10 +232,10 @@ public:
 	virtual void OnAssignIKRig(const ERetargetSourceOrTarget SourceOrTarget, const UIKRigDefinition* InIKRig, const FIKRetargetOpBase* InParentOp) {};
 	
 	/** get if this op is enabled */
-	bool IsEnabled() const { return bIsEnabled; };
+	bool IsEnabled() const { return GetSettingsConst()->bEnabled; };
 
 	/** turn this operation on/off (will be skipped during execution if disabled) */
-	void SetEnabled(const bool bEnabled){ bIsEnabled = bEnabled; };
+	void SetEnabled(const bool bEnabled){ GetSettings()->bEnabled = bEnabled; };
 
 	/** return true if this op is initialized and ready to run */
 	bool IsInitialized() const { return bIsInitialized; };
@@ -228,12 +247,9 @@ public:
 	/** const access to the settings */
 	const FIKRetargetOpSettingsBase* GetSettingsConst() const { return const_cast<FIKRetargetOpBase*>(this)->GetSettings(); }
 	
-	/** (optional) override to react when settings are applied at runtime
-	 * NOTE:
-	 * This is called while the Op is running AFTER Initialize() so it up to the Op author
-	 * to copy only those settings which are safe to be updated while the op is running.
-	 * The default implementation uses CopySettingsAtRuntime() which must be implemented on the settings type.
-	 * @param InSettings - pointer to the settings to copy, can be safely cast to the type returned by GetSettingsType() */ 
+	// Old API (deprecated):
+	UE_DEPRECATED(5.7, "SetSettings(const FIKRetargetOpSettingsBase*) is deprecated. "
+					"Use GetSettings()->CopySettingsAtRuntime(const FIKRetargetOpSettingsBase*) instead")
 	UE_API virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings);
 	
 	/** (required) override and return the type used to house the settings for this operation */
@@ -281,8 +297,20 @@ public:
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose){};
 
+	/** (optional) override to give this op a chance to do work after it's parent is run
+	* This is executed right after the parent op in the stack and right before the next op after parent
+	* NOTE: unless this is a child op, this will have no effect */
+	virtual void RunAfterParent(
+		FIKRetargetProcessor& InProcessor,
+		const double InDeltaTime,
+		const TArray<FTransform>& InSourceGlobalPose,
+		TArray<FTransform>& OutTargetGlobalPose){};
+
 	/** (optional) return true to disallow multiple copies of this op in the stack */
 	virtual bool IsSingleton() const { return false; };
+
+	/** (optional) return true to disallow adding this op to the stack */
+	virtual bool IsAbstract() const { return false; };
 
 	/** (optional) override and supply the target IK Rig this op references
 	 * NOTE: The retarget processor will resolve the bone chains in the rig so that they can be queried by the op. */
@@ -322,7 +350,7 @@ public:
 	virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InSourceTransform,
-		const FTransform& InComponentTransform,
+		const FTransform& InTargetTransform,
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const {};
 
@@ -335,17 +363,34 @@ public:
 	/** (optional) override to support "Reset to Default" UI for chains */
 	virtual bool AreChainSettingsAtDefault(const FName& InChainName) { return true; };
 
+	/** (required for any op that stores settings per-chain) return the memory for the settings struct associated with a particular chain
+	 * NOTE: implementing this can automate some boilerplate UI setup, allows systems to display chain settings and get/set them. */
+	virtual uint8* GetChainSettingsMemory(const FName InChainName) { checkNoEntry(); return NULL; };
+	
+	/** (optional) override to update op with anim sequence information when batch retargeting anim sequences
+	* NOTE: this should only be called for batch (offline) retargeting where there is no anim-instance running */
+	virtual void UpdateFromAnimSequence(UAnimSequence* Sequence, float FrameTime) {};
+
+	/** (optional) override this to customize which properties are available to be overridden in a profile.
+	 * NOTE: the default implementation returns all overrideable properties */
+	UE_API virtual void GetOverrideableProperties(TSharedPtr<FRetargetPropertyOverrideNode>& OutRootNode) const;
+
 	/** the instance of this op currently running in the editor viewport */
 	mutable FIKRetargetOpBase* EditorInstance;
 
-	/** reset the running average execution time */
-	UE_API void ResetExecutionTime();
-	
-	/** set the latest execution time for profiling */
-	UE_API void SetLatestExecutionTime(const double InSeconds);
+	/** a timer for the op profiler */
+	FOpExecutionTimer Timer;
 
-	/** returns the current average execution time using a 30 frame exponential moving average */
-	UE_API double GetAverageExecutionTime() const;
+	/** Called during PostLoad to allow ops to be split into multiple ops during version upgrade.
+     * Return an array of new op instances that replace this op.
+     * If empty, no splitting occurred and the original op is preserved.
+     * @param OutNewOps - Out array which will hold new op instances (if splitting occurred)
+     * @return true if this op is being replaced by OutNewOps, false to keep original op
+	 */
+	virtual bool PostLoadSplitOp(TArray<FInstancedStruct>& OutNewOps)
+	{
+		return false; // No split by default.
+	}
 #endif
 
 	/** Get the name of this op (may be customized by user) */
@@ -375,19 +420,19 @@ public:
 		void* InOutDestStruct,
 		const TArray<FName>& InPropertiesToIgnore);
 
+	using FFrameValues = TArray<TArray<TOptional<float>>>;
+
+	struct FCurveData
+	{
+		TArray<FName> Names;
+		TArray<int32> Flags;
+		TArray<FLinearColor> Colors;
+	};
+
+	bool GetDeprecatedEnabledState() const {return bIsEnabled_DEPRECATED; }
+
 private:
-
-#if WITH_EDITOR
-	/** profiling data; time in seconds of last execution */
-	double AverageExecutionTime = 0.0f;
-
 	
-#endif
-	
-	/** when false, execution of this op is skipped */
-	UPROPERTY()
-	bool bIsEnabled = true;
-
 	/** the text label given to the op, used to refer to it from script */
 	UPROPERTY()
 	FName Name;
@@ -396,9 +441,9 @@ private:
 	UPROPERTY()
 	FName ParentOpName;
 
-	/** (optional) determines whether input curves are taken from the source anim instance or from the current pose context (for example when we have multiple nodes which process curves). Can be set on the fly */
-	UPROPERTY(Transient)
-	bool bTakeInputCurvesFromSourceAnimInstance = true;
+	/** DEPRECATED enabled flag, moved to base op settings */
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "bIsEnabled is deprecated. Please use FIKRetargetOpSettingsBase::bEnabled instead."))
+	bool bIsEnabled_DEPRECATED = true;
 
 protected:
 	

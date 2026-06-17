@@ -18,8 +18,7 @@
 namespace gs4 {
 
 template<CalculationType CT>
-struct GetTF128 {
-};
+struct GetTF128 {};
 
 template<>
 struct GetTF128<CalculationType::Scalar> {
@@ -37,8 +36,7 @@ struct GetTF128<CalculationType::AVX> {
 };
 
 template<CalculationType CT>
-struct GetTF256 {
-};
+struct GetTF256 {};
 
 template<>
 struct GetTF256<CalculationType::Scalar> {

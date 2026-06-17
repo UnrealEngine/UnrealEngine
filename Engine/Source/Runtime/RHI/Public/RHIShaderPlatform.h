@@ -11,9 +11,7 @@ enum EShaderPlatform : uint16
 {
 	SP_PCD3D_SM5 = 0,
 	SP_METAL_ES3_1_IOS = 11,
-	SP_METAL UE_DEPRECATED(5.6, "Use SP_METAL_ES3_1_IOS enumeration value instead.") = SP_METAL_ES3_1_IOS,
 	SP_METAL_SM5_IOS = 12,
-	SP_METAL_MRT UE_DEPRECATED(5.6, "Use SP_METAL_SM5_IOS enumeration value instead.") = SP_METAL_SM5_IOS,
 	SP_PCD3D_ES3_1 = 14,
 	SP_OPENGL_PCES3_1 = 15,
 	SP_METAL_SM5 = 16,
@@ -21,12 +19,9 @@ enum EShaderPlatform : uint16
 	SP_VULKAN_SM5 = 20,
 	SP_VULKAN_ES3_1_ANDROID = 21,
 	SP_METAL_ES3_1 = 22,
-	SP_METAL_MACES3_1 UE_DEPRECATED(5.6, "Use SP_METAL_ES3_1 enumeration value instead.") = SP_METAL_ES3_1,
 	SP_OPENGL_ES3_1_ANDROID = 24,
 	SP_METAL_ES3_1_TVOS = 30,
-	SP_METAL_TVOS UE_DEPRECATED(5.6, "Use SP_METAL_ES3_1_TVOS enumeration value instead.") = SP_METAL_ES3_1_TVOS,
 	SP_METAL_SM5_TVOS = 31,
-	SP_METAL_MRT_TVOS UE_DEPRECATED(5.6, "Use SP_METAL_SM5_TVOS enumeration value instead.") = SP_METAL_SM5_TVOS,
 	/**********************************************************************************/
 	/* !! Do not add any new platforms here. Add them below SP_StaticPlatform_Last !! */
 	/**********************************************************************************/
@@ -48,6 +43,7 @@ enum EShaderPlatform : uint16
 	SP_VULKAN_SM6         = SP_StaticPlatform_Last + 4,
     SP_METAL_SM6          = SP_StaticPlatform_Last + 5,
     SP_METAL_SIM          = SP_StaticPlatform_Last + 6,
+	SP_METAL_SM6_IOS 	  = SP_StaticPlatform_Last + 7,
 
 	SP_CUSTOM_PLATFORM_FIRST,
 	SP_CUSTOM_PLATFORM_LAST = (SP_CUSTOM_PLATFORM_FIRST + 100),

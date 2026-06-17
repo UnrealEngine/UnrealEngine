@@ -9,11 +9,11 @@ FThreadSafeCounter FPrimitiveSceneInfoData::NextPrimitiveId;
 
 void FPrimitiveSceneInfoData::SetLastRenderTime(float InLastRenderTime, bool bUpdateLastRenderTimeOnScreen) const
 {
-	LastRenderTime = InLastRenderTime;
+	SetLastRenderTime(InLastRenderTime);
 
 	if (bUpdateLastRenderTimeOnScreen)
 	{
-		LastRenderTimeOnScreen = InLastRenderTime;
+		SetLastRenderTimeOnScreen(InLastRenderTime);
 	}
 
 	if (OwnerLastRenderTimePtr)

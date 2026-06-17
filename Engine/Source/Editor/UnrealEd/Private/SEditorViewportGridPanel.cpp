@@ -22,7 +22,9 @@ void SEditorViewportGridPanel::Construct(const FArguments& InArgs)
 	SuperArgs + SGridPanel::Slot(1, 1)[InArgs._ViewportWidget.Get().ToSharedRef()];
 	SGridPanel::Construct(SuperArgs);
 
-	DebugAspectRatio = 0.f;
+	PlatformAspectRatio = 0.f;
+	ForcedAspectRatio = 0.f;
+	AspectRatioMode = EAspectRatioMode::Platform;	
 	FSlateApplication::Get().OnConstrainedAspectRatioChanged.AddSP(this, &SEditorViewportGridPanel::UpdateAspectRatio);
 }
 
@@ -39,12 +41,17 @@ void SEditorViewportGridPanel::OnArrangeChildren(const FGeometry& AllottedGeomet
 		RowFillCoefficients[1].Set(1.f);
 		RowFillCoefficients[2].Set(0.f);
 
-		if (DebugAspectRatio != 0.f)
+		const float AspectRatio = 
+			AspectRatioMode == EAspectRatioMode::Platform ? PlatformAspectRatio : 
+			AspectRatioMode == EAspectRatioMode::Constrained ? ForcedAspectRatio :
+			0.0;		
+
+		if (AspectRatio != 0.f)
 		{
 			const float ContainerX = AllottedGeometry.GetLocalSize().X;
 			const float ContainerY = AllottedGeometry.GetLocalSize().Y;
-			const float NewX = ContainerY * DebugAspectRatio;
-			const float NewY = ContainerX / DebugAspectRatio;
+			const float NewX = ContainerY * AspectRatio;
+			const float NewY = ContainerX / AspectRatio;
 
 			if (NewX < ContainerX)
 			{
@@ -70,5 +77,20 @@ void SEditorViewportGridPanel::OnArrangeChildren(const FGeometry& AllottedGeomet
 
 void SEditorViewportGridPanel::UpdateAspectRatio(const float& AspectRatio)
 {
-	DebugAspectRatio = AspectRatio;
+	PlatformAspectRatio = AspectRatio;
+}
+
+void SEditorViewportGridPanel::SetAspectRatioMode(EAspectRatioMode ModeIn)
+{
+	AspectRatioMode = ModeIn;
+}
+
+SEditorViewportGridPanel::EAspectRatioMode SEditorViewportGridPanel::GetAspectRatioMode() const
+{
+	return AspectRatioMode;
+}
+
+void SEditorViewportGridPanel::SetAspectRatioConstraint(const float& AspectRatio)
+{
+	ForcedAspectRatio = AspectRatio;
 }

@@ -49,7 +49,7 @@ protected:
 	FNetTokenStoreKey GetOrCreatePersistentString(const TCHAR* Name, uint32 Length);
 
 private:
-	inline static FName StringTokenStoreName = TEXT("StringTokenStore");
+	inline static FName StringTokenStoreName = "StringTokenStore";
 
 	TMap<uint64, FNetTokenStoreKey> HashToKey;
 	TArray<const TCHAR*> StoredStrings;

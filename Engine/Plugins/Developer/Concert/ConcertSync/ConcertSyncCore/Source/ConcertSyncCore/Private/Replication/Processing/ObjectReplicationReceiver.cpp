@@ -76,7 +76,7 @@ namespace UE::ConcertSyncCore
 
 		if (CVarLogReceivedObjects.GetValueOnGameThread())
 		{
-			UE_LOG(LogConcert, Log, TEXT("Received %u streams with %u object changes from endpoint %s. Cached %u object changes with a total of new %u cache insertions and %u cache updates."),
+			UE_LOGF(LogConcert, Log, "Received %u streams with %u object changes from endpoint %ls. Cached %u object changes with a total of new %u cache insertions and %u cache updates.",
 				Event.Streams.Num(),
 				NumObjects,
 				*SessionContext.SourceEndpointId.ToString(),
@@ -84,7 +84,7 @@ namespace UE::ConcertSyncCore
 				NumCacheInsertions,
 				NumCacheUpdates
 			);
-			UE_CLOG(NumRejectedObjectChanges > 0, LogConcert, Warning, TEXT("Rejected %d object changes."), NumRejectedObjectChanges);
+			UE_CLOGF(NumRejectedObjectChanges > 0, LogConcert, Warning, "Rejected %d object changes.", NumRejectedObjectChanges);
 		}
 	}
 }

@@ -53,6 +53,12 @@ private:
 	/** Non-virtual shutdown implementation */
 	void ShutdownImpl();
 
+private:
+
+	/** Handles states synchronization. Generates and propagates data according to the propagation strategy. */
+	void OnStatesSync(FDisplayClusterBarrierPreSyncEndDelegateData& SyncData);
+
+
 protected:
 
 	//~ Begin IDisplayClusterSessionPacketHandler
@@ -66,9 +72,10 @@ protected:
 	virtual EDisplayClusterCommResult WaitForFrameStart() override;
 	virtual EDisplayClusterCommResult WaitForFrameEnd() override;
 	virtual EDisplayClusterCommResult GetTimeData(double& OutDeltaTime, double& OutGameTime, TOptional<FQualifiedFrameTime>& OutFrameTime) override;
-	virtual EDisplayClusterCommResult GetObjectsData(EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)  override;
+	virtual EDisplayClusterCommResult GetObjectsData(EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData) override;
 	virtual EDisplayClusterCommResult GetEventsData(TArray<TSharedPtr<FDisplayClusterClusterEventJson, ESPMode::ThreadSafe>>& OutJsonEvents, TArray<TSharedPtr<FDisplayClusterClusterEventBinary, ESPMode::ThreadSafe>>& OutBinaryEvents) override;
-	virtual EDisplayClusterCommResult GetNativeInputData(TMap<FString, FString>& OutNativeInputData) override;
+	virtual EDisplayClusterCommResult GetNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData) override;
+	virtual EDisplayClusterCommResult PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData) override;
 	//~ End IDisplayClusterProtocolClusterSync
 
 private:
@@ -81,6 +88,9 @@ private:
 
 	/** Frame end barrier */
 	TUniquePtr<IDisplayClusterBarrier> BarrierFrameEnd;
+
+	/** Custom states sync barrier  */
+	TUniquePtr<IDisplayClusterBarrier> BarrierStatesSync;
 
 	/** Auxiliary container that keeps all the barriers */
 	TMap<FString, TUniquePtr<IDisplayClusterBarrier>*> ServiceBarriers;

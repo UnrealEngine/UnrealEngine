@@ -9,6 +9,8 @@
 #include "WorldPartition/WorldPartitionLevelStreamingDynamic.h"
 
 #include "Editor/UnrealEd/Public/EditorLevelUtils.h" // MoveActorsToLevel
+#include "EngineUtils.h"
+#include "UObject/Linker.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
 
@@ -28,6 +30,7 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 	UPackage::WaitForAsyncFileWrites();
 
 	bOutDirty = false;
+	DirtyDuplicateActorsToOriginalGuids.Reset();
 	AWorldPartitionHLOD* HLODActor = CastChecked<AWorldPartitionHLOD>(GetOuter());
 	UWorld* SourceWorld = HLODActor->GetWorld();
 
@@ -61,6 +64,75 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 
 	TArray<FWorldPartitionRuntimeCellObjectMapping> ActorsCopy = Actors;
 
+	// Find dirty source HLOD actors and duplicate them instead of loading them from disk
+	TArray<AActor*> DirtySourceActors;
+	for (TActorIterator<AWorldPartitionHLOD> It(SourceWorld); It; ++It)
+	{
+		AActor* SourceActor = *It;
+		if (UPackage* SourceActorPackage = SourceActor->GetPackage())
+		{
+			if (SourceActorPackage->IsDirty())
+			{
+				int32 Index = ActorsCopy.IndexOfByPredicate([UnsavedActorGuid = SourceActor->GetActorInstanceGuid()](FWorldPartitionRuntimeCellObjectMapping Actor)
+				{
+					return UnsavedActorGuid == Actor.ActorInstanceGuid;
+				});
+
+				if (Index != INDEX_NONE)
+				{
+					DirtySourceActors.Add(SourceActor);
+					ActorsCopy.RemoveAtSwap(Index);
+				}
+			}
+		}
+	}
+
+	if (DirtySourceActors.Num())
+	{
+		UActorContainer* ActorContainer = NewObject<UActorContainer>(SourceWorld->PersistentLevel);
+
+		for (AActor* DirtySourceActor : DirtySourceActors)
+		{
+			DirtySourceActor->UObject::Rename(nullptr, ActorContainer, REN_DoNotDirty);
+			ActorContainer->Actors.Add(DirtySourceActor->GetFName(), DirtySourceActor);
+		}
+
+		FObjectDuplicationParameters Parameters(ActorContainer, TargetWorld->PersistentLevel);
+		Parameters.DestClass = ActorContainer->GetClass();
+		Parameters.FlagMask = RF_AllFlags & ~(RF_MarkAsRootSet | RF_MarkAsNative | RF_HasExternalPackage);
+		Parameters.InternalFlagMask = EInternalObjectFlags_AllFlags;
+		Parameters.DuplicationSeed.Add(SourceWorld->PersistentLevel, TargetWorld->PersistentLevel);
+
+		UActorContainer* ActorContainerDup = (UActorContainer*)StaticDuplicateObjectEx(Parameters);
+		check(ActorContainerDup);
+
+		for (AActor* OriginalActor : DirtySourceActors)
+		{
+			if (TObjectPtr<AActor>* DuplicateActorPtr = ActorContainerDup->Actors.Find(OriginalActor->GetFName()))
+			{
+				DirtyDuplicateActorsToOriginalGuids.Add(*DuplicateActorPtr, OriginalActor->GetActorInstanceGuid());
+				if (AWorldPartitionHLOD* DuplicatedHLODActor = Cast<AWorldPartitionHLOD>(DuplicateActorPtr->Get()))
+				{
+					DuplicatedHLODActor->SetVisibility(true);
+				}
+			}
+		}
+		
+		for (TPair<FName, AActor*> Pair : ActorContainerDup->Actors)
+		{
+			AActor* DuplicatedActor = Pair.Value;
+			DuplicatedActor->Rename(nullptr, TargetWorld->PersistentLevel, REN_DoNotDirty);
+		}
+
+		for (AActor* DirtySourceActor : DirtySourceActors)
+		{
+			DirtySourceActor->UObject::Rename(nullptr, SourceWorld->PersistentLevel, REN_DoNotDirty);
+		}
+
+		ActorContainer->MarkAsGarbage();
+		ActorContainerDup->MarkAsGarbage();
+	}
+
 	FWorldPartitionLevelHelper::FPackageReferencer PackageReferencer;
 	FWorldPartitionLevelHelper::FLoadActorsParams Params = FWorldPartitionLevelHelper::FLoadActorsParams()
 		.SetOuterWorld(TargetWorld)
@@ -74,8 +146,40 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 
 	if (FWorldPartitionLevelHelper::LoadActors(MoveTemp(Params)))
 	{
+		TSet<UPackage*> LevelPackagesMadeTransient;
+		TArray<UObject*> ActorsToResetLoaders;
+		ActorsToResetLoaders.Reserve(ActorsCopy.Num());
+		for (const FWorldPartitionRuntimeCellObjectMapping& ActorMapping : ActorsCopy)
+		{
+			AActor* Actor = FindObject<AActor>(nullptr, *ActorMapping.LoadedPath.ToString());
+			if (Actor)
+			{
+				ActorsToResetLoaders.Add(Actor);
+
+				// Mark levels' packages as transient, so that they don't get dirtied during MoveExternalActorsToLevel
+				if (ULevel* ActorLevel = Actor->GetLevel())
+				{
+					if (UPackage* ActorLevelPackage = ActorLevel->GetPackage())
+					{
+						if (IsValid(ActorLevelPackage) && !ActorLevelPackage->HasAnyFlags(RF_Transient))
+						{
+							ActorLevelPackage->SetFlags(RF_Transient);
+							LevelPackagesMadeTransient.Add(ActorLevelPackage);
+						}
+					}
+				}
+			}
+		}
+		ResetLoaders(ActorsToResetLoaders);
+	
 		TArray<UPackage*> ModifiedPackages;
 		FWorldPartitionLevelHelper::MoveExternalActorsToLevel(ActorsCopy, TargetWorld->PersistentLevel, ModifiedPackages);
+
+		for (UPackage* Package : LevelPackagesMadeTransient)
+		{
+			Package->ClearFlags(RF_Transient);
+		}
+
 		return true;
 	}
 
@@ -93,6 +197,17 @@ uint32 UWorldPartitionHLODSourceActorsFromCell::GetSourceActorsHash(const TArray
 	}
 	
 	return Ar.GetCrc();
+}
+
+bool UWorldPartitionHLODSourceActorsFromCell::IsHLODRelevant(AActor* InActor) const
+{
+	check(InActor);
+	const FGuid* OverrideGuid = DirtyDuplicateActorsToOriginalGuids.Find(InActor);
+	const FGuid& ActorInstanceGuid = OverrideGuid ? *OverrideGuid : InActor->GetActorInstanceGuid();
+	return !!Actors.FindByPredicate([&ActorInstanceGuid](const FWorldPartitionRuntimeCellObjectMapping& Actor)
+	{
+		return Actor.ActorInstanceGuid == ActorInstanceGuid;
+	});
 }
 
 void UWorldPartitionHLODSourceActorsFromCell::ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const

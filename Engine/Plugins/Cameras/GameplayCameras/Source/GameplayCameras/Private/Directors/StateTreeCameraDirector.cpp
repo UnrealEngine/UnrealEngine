@@ -2,15 +2,17 @@
 
 #include "Directors/StateTreeCameraDirector.h"
 
-#include "Build/CameraBuildLog.h"
+#include "Build/CameraBuildContext.h"
 #include "Core/CameraAsset.h"
 #include "Core/CameraEvaluationContext.h"
 #include "Core/CameraRigAsset.h"
 #include "Core/CameraRigProxyAsset.h"
 #include "Directors/CameraDirectorStateTreeSchema.h"
 #include "GameplayCameras.h"
+#include "GameplayCamerasSettings.h"
 #include "Helpers/OutgoingReferenceFinder.h"
 #include "Logging/TokenizedMessage.h"
+#include "Misc/EngineVersionComparison.h"
 #include "StateTree.h"
 #include "StateTreeExecutionContext.h"
 #include "StateTreeInstanceData.h"
@@ -57,8 +59,8 @@ void FStateTreeCameraDirectorEvaluator::OnActivate(const FCameraDirectorActivate
 
 	if (!StateTree)
 	{
-		UE_LOG(LogCameraSystem, Error,
-			TEXT("Can't activate camera director '%s': it doesn't have a valid StateTree asset specified."),
+		UE_LOGF(LogCameraSystem, Error,
+			"Can't activate camera director '%ls': it doesn't have a valid StateTree asset specified.",
 			*GetNameSafe(StateTreeDirector));
 		return;
 	}
@@ -66,8 +68,8 @@ void FStateTreeCameraDirectorEvaluator::OnActivate(const FCameraDirectorActivate
 	UObject* ContextOwner = GetEvaluationContext()->GetOwner();
 	if (!ContextOwner)
 	{
-		UE_LOG(LogCameraSystem, Error,
-			TEXT("Can't activate camera director '%s': the evaluation context doesn't have a valid owner."),
+		UE_LOGF(LogCameraSystem, Error,
+			"Can't activate camera director '%ls': the evaluation context doesn't have a valid owner.",
 			*GetNameSafe(StateTreeDirector));
 		return;
 	}
@@ -76,9 +78,9 @@ void FStateTreeCameraDirectorEvaluator::OnActivate(const FCameraDirectorActivate
 
 	if (!StateTreeContext.IsValid())
 	{
-		UE_LOG(LogCameraSystem, Error,
-			TEXT("Can't activate camera director '%s': initialization of execution context for StateTree asset '%s' "
-				"and context owner '%s' failed."),
+		UE_LOGF(LogCameraSystem, Error,
+			"Can't activate camera director '%ls': initialization of execution context for StateTree asset '%ls' "
+				"and context owner '%ls' failed.",
 			*GetNameSafe(StateTreeDirector), *GetNameSafe(StateTree), *GetNameSafe(ContextOwner));
 		return;
 	}
@@ -87,13 +89,17 @@ void FStateTreeCameraDirectorEvaluator::OnActivate(const FCameraDirectorActivate
 	
 	if (!SetContextRequirements(GetEvaluationContext(), StateTreeContext))
 	{
-		UE_LOG(LogCameraSystem, Error,
-			TEXT("Can't activate camera director '%s': failed to setup external data views for StateTree asset '%s'."),
+		UE_LOGF(LogCameraSystem, Error,
+			"Can't activate camera director '%ls': failed to setup external data views for StateTree asset '%ls'.",
 			*GetNameSafe(StateTreeDirector), *GetNameSafe(StateTree));
 		return;
 	}
 
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(5,8,0)
+	StateTreeContext.Start(StateTreeReference.GetGlobalParameters());
+#else
 	StateTreeContext.Start(&StateTreeReference.GetParameters());
+#endif
 }
 
 void FStateTreeCameraDirectorEvaluator::OnDeactivate(const FCameraDirectorDeactivateParams& Params, FCameraDirectorEvaluationResult& OutResult)
@@ -105,16 +111,16 @@ void FStateTreeCameraDirectorEvaluator::OnDeactivate(const FCameraDirectorDeacti
 	UObject* ContextOwner = GetEvaluationContext()->GetOwner();
 	if (!ContextOwner)
 	{
-		UE_LOG(LogCameraSystem, Error,
-			TEXT("Can't deactivate camera director '%s': the evaluation context doesn't have a valid owner."),
+		UE_LOGF(LogCameraSystem, Error,
+			"Can't deactivate camera director '%ls': the evaluation context doesn't have a valid owner.",
 			*GetNameSafe(StateTreeDirector));
 		return;
 	}
 
 	if (!StateTree)
 	{
-		UE_LOG(LogCameraSystem, Error,
-			TEXT("Can't deactivate camera director '%s': it doesn't have a valid StateTree asset specified."),
+		UE_LOGF(LogCameraSystem, Error,
+			"Can't deactivate camera director '%ls': it doesn't have a valid StateTree asset specified.",
 			*GetNameSafe(StateTreeDirector));
 		return;
 	}
@@ -155,7 +161,7 @@ void FStateTreeCameraDirectorEvaluator::OnRun(const FCameraDirectorEvaluationPar
 			}
 			else
 			{
-				UE_LOG(LogCameraSystem, Error, TEXT("Null camera rig specified in camera director '%s'."), 
+				UE_LOGF(LogCameraSystem, Error, "Null camera rig specified in camera director '%ls'.", 
 						*StateTree->GetPathName());
 			}
 		}
@@ -168,7 +174,7 @@ void FStateTreeCameraDirectorEvaluator::OnRun(const FCameraDirectorEvaluationPar
 			}
 			else
 			{
-				UE_LOG(LogCameraSystem, Error, TEXT("Null camera rig proxy specified in camera director '%s'."),
+				UE_LOGF(LogCameraSystem, Error, "Null camera rig proxy specified in camera director '%ls'.",
 						*StateTree->GetPathName());
 			}
 		}
@@ -221,14 +227,14 @@ FCameraDirectorEvaluatorPtr UStateTreeCameraDirector::OnBuildEvaluator(FCameraDi
 	return Builder.BuildEvaluator<FStateTreeCameraDirectorEvaluator>();
 }
 
-void UStateTreeCameraDirector::OnBuildCameraDirector(UE::Cameras::FCameraBuildLog& BuildLog)
+void UStateTreeCameraDirector::OnBuildCameraDirector(UE::Cameras::FCameraBuildContext& BuildContext)
 {
 	using namespace UE::Cameras;
 
 	// Check that a state tree was specified.
 	if (!StateTreeReference.IsValid())
 	{
-		BuildLog.AddMessage(EMessageSeverity::Error, LOCTEXT("MissingStateTree", "No state tree reference is set."));
+		BuildContext.BuildLog.AddMessage(EMessageSeverity::Error, LOCTEXT("MissingStateTree", "No state tree reference is set."));
 		return;
 	}
 }
@@ -245,6 +251,10 @@ void UStateTreeCameraDirector::OnGatherRigUsageInfo(FCameraDirectorRigUsageInfo&
 
 	TArray<UClass*> RefClasses { UCameraRigAsset::StaticClass(), UCameraRigProxyAsset::StaticClass() };
 	FOutgoingReferenceFinder ReferenceFinder(const_cast<UStateTree*>(StateTree), RefClasses);
+	ReferenceFinder.MaxDistance = GetDefault<UGameplayCamerasSettings>()->MaxUsageSearchDistance;
+	// Find camera rigs and proxies, but don't look at *their* outgoing references, otherwise we might pick rig prefabs,
+	// or rigs referenced in transition conditions.
+	ReferenceFinder.ExcludeClasses = RefClasses;
 	ReferenceFinder.CollectReferences();
 	ReferenceFinder.GetReferencesOfClass<UCameraRigAsset>(UsageInfo.CameraRigs);
 	ReferenceFinder.GetReferencesOfClass<UCameraRigProxyAsset>(UsageInfo.CameraRigProxies);

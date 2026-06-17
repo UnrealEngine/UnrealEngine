@@ -16,13 +16,6 @@ public class OnlineSubsystemEOS : ModuleRules
 			}
 		);
 
-		PrivateIncludePathModuleNames.AddRange(
-			new string[]
-			{
-				"VoiceChat",
-			}
-		);
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
@@ -31,12 +24,13 @@ public class OnlineSubsystemEOS : ModuleRules
 				"Engine",
 				"EOSVoiceChat",
 				"Json",
+				"NetCore",
 				"OnlineBase",
 				"OnlineSubsystem",
 				"OnlineSubsystemUtils",
 				"Sockets",
 				"SocketSubsystemEOS",
-				"NetCore"
+				"VoiceChat"
 			}
 		);
 

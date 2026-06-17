@@ -6,11 +6,15 @@
 #include "Misc/Paths.h"
 #include "Configuration/Configuration.h"
 #include "Logging/SubmitToolLog.h"
+#include "Logic/Services/Interfaces/ISTSourceControlService.h"
+#include "Logic/Validators/ValidatorFactory.h"
 
-void FCoreRedirectsValidator::StartAsyncWork(const FString& CLDescription, const TArray<FSourceControlStateRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) 
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::CoreRedirectsValidator, FCoreRedirectsValidator)
+
+void FCoreRedirectsValidator::StartAsyncWork(const FString& CLDescription, const TArray<FSCFileRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) 
 {
 	FilesToValidate.Reset();
-	for (const FSourceControlStateRef& FileInCl : FilteredFilesInCL)
+	for (const FSCFileRef& FileInCl : FilteredFilesInCL)
 	{
 		if (FileInCl->IsDeleted())
 		{
@@ -40,6 +44,8 @@ void FCoreRedirectsValidator::StartAsyncWork(const FString& CLDescription, const
 
 bool FCoreRedirectsValidator::DoWork(const UE::Tasks::FCancellationToken& InCancellationToken)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCoreRedirectsValidator::DoWork);
+
 	// First check the tags to avoid doing unnecessary work if the user has already promised it's safe
 	FString DocumentationURL;
 	for (const FTag* Tag : TagStatus)
@@ -60,10 +66,11 @@ bool FCoreRedirectsValidator::DoWork(const UE::Tasks::FCancellationToken& InCanc
 		}
 	}
 
-	TArray<FSharedBuffer> FileBuffers;
+	TArray<FString> FilePaths;
 
+	// validate added files
 	bool bAnyFilesContainRelevantModifications = false;
-	for (const FSourceControlStateRef& File : FilesToValidate)
+	for (const FSCFileRef& File : FilesToValidate)
 	{
 		if (InCancellationToken.IsCanceled())
 		{
@@ -90,44 +97,75 @@ bool FCoreRedirectsValidator::DoWork(const UE::Tasks::FCancellationToken& InCanc
 				}
 			}
 		}
-		else if (ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(File->GetFilename(), FileBuffers).GetResult().bRequestSucceed)
-		{
-			if (InCancellationToken.IsCanceled())
-			{
-				return false;
-			}
-
-			if (FileBuffers.Num() != 1 || FileBuffers[0].GetSize() == 0)
-			{
-				LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because we received bad data from version control."), *GetValidatorName()));
-				return false;
-			}
-
-			const FAnsiStringView DataView(reinterpret_cast<const char*>(FileBuffers[0].GetData()));
-			TSet<FAnsiStringView> DepotContents;
-			PopulateSetFromStringViewOfFile(DataView, DepotContents);
-
-			TArray<FString> WorkspaceContents;
-			if (!FFileHelper::LoadFileToStringArray(WorkspaceContents, *File->GetFilename()))
-			{
-				LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because we failed to load '%s'."), *GetValidatorName(), *File->GetFilename()));
-				return false;
-			}
-
-			if (ContainsModifiedRedirects(DepotContents, WorkspaceContents))
-			{
-				LogFailure(FString::Printf(TEXT("[%s]: Your changelist includes changes to PackageRedirectors via ini file. Please read the linked documentation"), *GetValidatorName()));
-				LogFailure(FString::Printf(TEXT("[%s]: %s"), *GetValidatorName(), *DocumentationURL));
-				LogFailure(FString::Printf(TEXT("[%s]: If your changes are safe, add #redirectsaresafe"), *GetValidatorName()));
-				return false;
-			}
-		}
 		else
 		{
-			LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because we could not download the unedited file ('%s') from version control."), *GetValidatorName(), *File->GetFilename()));
+			FilePaths.Add(File->GetFilename());
+		}
+	}
+
+	if (FilePaths.IsEmpty())
+	{
+		return true;
+	}
+
+	// download remaining files
+	TMap<FString, FSharedBuffer> FileBuffers;
+	if (!ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(CopyTemp(FilePaths), FileBuffers).GetResult() || FileBuffers.Num() != FilePaths.Num())
+	{
+		LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because we could not download %d unedited file(s) from version control."), *GetValidatorName(), FilePaths.Num()));
+		return false;
+	}
+
+	// validate downloaded files
+	TRACE_CPUPROFILER_EVENT_SCOPE(ValidateDownloadedFiles);
+	for (const TPair<FString, FSharedBuffer>& DownloadedFile : FileBuffers)
+	{
+		if (InCancellationToken.IsCanceled())
+		{
+			return false;
 		}
 
-		FileBuffers.Reset();
+		FString Filename;
+		for (int32 i = 0; i < FilePaths.Num(); ++i)
+		{
+			if (FPaths::GetCleanFilename(FilePaths[i]).Equals(FPaths::GetCleanFilename(DownloadedFile.Key), ESearchCase::IgnoreCase))
+			{
+				Filename = FilePaths[i];
+				break;
+			}
+		}
+
+		if (Filename.IsEmpty())
+		{
+			continue;
+		}
+
+		const FSharedBuffer& FileBuffer = DownloadedFile.Value;
+
+		if (FileBuffer.GetSize() == 0)
+		{
+			LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because we received bad data for file ('%s') from version control."), *GetValidatorName(), *Filename));
+			return false;
+		}
+
+		const FAnsiStringView DataView(reinterpret_cast<const char*>(FileBuffer.GetData()), FileBuffer.GetSize());
+		TSet<FAnsiStringView> DepotContents;
+		PopulateSetFromStringViewOfFile(DataView, DepotContents);
+
+		TArray<FString> WorkspaceContents;
+		if (!FFileHelper::LoadFileToStringArray(WorkspaceContents, *Filename))
+		{
+			LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because we failed to load '%s'."), *GetValidatorName(), *Filename));
+			return false;
+		}
+
+		if (ContainsModifiedRedirects(DepotContents, WorkspaceContents))
+		{
+			LogFailure(FString::Printf(TEXT("[%s]: Your changelist includes changes to PackageRedirectors via ini file. Please read the linked documentation"), *GetValidatorName()));
+			LogFailure(FString::Printf(TEXT("[%s]: %s"), *GetValidatorName(), *DocumentationURL));
+			LogFailure(FString::Printf(TEXT("[%s]: If your changes are safe, add #redirectsaresafe"), *GetValidatorName()));
+			return false;
+		}
 	}
 
 	return true;

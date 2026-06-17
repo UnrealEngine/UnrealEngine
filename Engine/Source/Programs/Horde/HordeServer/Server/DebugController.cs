@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
 using EpicGames.Core;
+using HordeServer.Agents;
 using HordeServer.Configuration;
 using HordeServer.Utilities;
 using JetBrains.Profiler.SelfApi;
@@ -37,6 +38,7 @@ namespace HordeServer.Server
 
 		private readonly IMongoService _mongoService;
 		private readonly ConfigService _configService;
+		private readonly IAgentScheduler _agentScheduler;
 		private readonly IOptionsSnapshot<GlobalConfig> _globalConfig;
 		private readonly ILogger<DebugController> _logger;
 
@@ -46,11 +48,13 @@ namespace HordeServer.Server
 		public DebugController(
 			IMongoService mongoService,
 			ConfigService configService,
+			IAgentScheduler agentScheduler,
 			IOptionsSnapshot<GlobalConfig> globalConfig,
 			ILogger<DebugController> logger)
 		{
 			_mongoService = mongoService;
 			_configService = configService;
+			_agentScheduler = agentScheduler;
 			_globalConfig = globalConfig;
 			_logger = logger;
 		}
@@ -380,6 +384,25 @@ namespace HordeServer.Server
 			int numberArg = 42;
 			string stringArg = "hello";
 			throw new Exception($"Message: numberArg:{numberArg}, stringArg:{stringArg}");
+		}
+
+		/// <summary>
+		/// Clean up orphaned agent sessions
+		/// </summary>
+		/// <returns></returns>
+		[HttpGet]
+		[Route("/api/v1/debug/agent-orphaned-session-cleanup")]
+		public async Task<ActionResult<object>> AgentSessionCleanupAsync(CancellationToken cancellationToken = default)
+		{
+			if (!_globalConfig.Value.Authorize(ServerAclAction.Debug, User))
+			{
+				return Forbid(ServerAclAction.Debug);
+			}
+
+			return Ok(new 
+			{ 
+				SessionsRemoved = await _agentScheduler.RemoveOrphanedSessionsAsync(cancellationToken),
+			});
 		}
 	}
 }

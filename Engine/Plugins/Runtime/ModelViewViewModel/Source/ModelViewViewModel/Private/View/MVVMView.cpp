@@ -189,6 +189,8 @@ void UMVVMView::InitializeSources()
 			//note: Run the bindings. The binding from Source A can influence how the Source B is initialized/evaluated.
 			InitializeSourceBindings(FMVVMView_SourceKey(Index), false);
 		}
+
+		InitializeSourceParentBinding(FMVVMView_SourceKey(Index));
 	}
 
 	if (GeneratedViewClass->DoesInitializeBindingsOnConstruct())
@@ -250,6 +252,7 @@ void UMVVMView::UninitializeSources()
 	for (int32 Index = 0; Index < NumberOfSources; ++Index)
 	{
 		UninitializeSource(FMVVMView_SourceKey(Index));
+		UninitializeSourceParentBinding(FMVVMView_SourceKey(Index));
 	}
 }
 
@@ -303,6 +306,9 @@ void UMVVMView::InitializeSourceInternal(UObject* NewSource, FMVVMViewClass_Sour
 	}
 
 	ViewSource.Source = NewSource;
+
+	// See comment in UMVVMView::InitializeSourceParentBinding for why we do this
+	GetUserWidget()->BroadcastFieldValueChanged(UE::FieldNotification::FFieldId(ClassSource.GetName(), 0));
 }
 
 
@@ -340,6 +346,58 @@ void UMVVMView::UninitializeSource(FMVVMView_SourceKey SourceKey)
 	}
 }
 
+void UMVVMView::InitializeSourceParentBinding(FMVVMView_SourceKey SourceKey)
+{
+	FMVVMView_Source& ViewSource = Sources[SourceKey.GetIndex()];
+	const FMVVMViewClass_Source& ClassSource = GeneratedViewClass->GetSource(ViewSource.ClassKey);
+
+	if (ClassSource.IsParentContextReference())
+	{
+		FMVVMViewClass_Source::FParentSourceInfo ParentInfo = ClassSource.GetParentSupplyingSourceClass(GetUserWidget());
+		if (ParentInfo.ParentView && ParentInfo.ParentUserWidget)
+		{
+			const FMVVMView_SourceKey ParentSourceKey = ParentInfo.ParentSourceKey;
+			const FMVVMViewClass_Source& ParentClassSource = ParentInfo.ParentView->GetViewClass()->GetSource(ParentInfo.ParentSourceKey.GetIndex());
+
+			TWeakObjectPtr<const UMVVMView> WeakView = ParentInfo.ParentView;
+			UE::FieldNotification::FFieldMulticastDelegate::FDelegate Delegate = UE::FieldNotification::FFieldMulticastDelegate::FDelegate::CreateWeakLambda(this, [this, SourceKey, ParentSourceKey, WeakView](UObject*, UE::FieldNotification::FFieldId)
+				{
+					if (const UMVVMView* ParentView = WeakView.Get())
+					{
+						SetSourceInternal(FMVVMViewClass_SourceKey(SourceKey.GetIndex()), ParentView->GetSource(ParentSourceKey).Source, true);
+					}
+				});
+
+			ParentInfo.ParentUserWidget->GetFieldNotificationDescriptor();
+
+			// This is a big of a hack. The VM variable is not marked as field notify and we don't want it to be, but we also don't want to add bespoke
+			// notification logic. We always know that there will be at least one field notify in a user widget (UWidget has a few) and field notifies
+			// use the index to enable callbacks then the names to filter them. Adding this will enable all calbacks bound to index 0 (which may be multiple)
+			// and get called for any callbacks that share the name, regardless of index. If there happens to be a duplicate name in the delegates, then
+			// it likely just means that some callbacks are firing off more than they should, i.e. being notified of a change when there wasn't any,
+			// so there should be very low risk to this.
+			//
+			// If any of this changes make sure to also update UMVVMView::InitializeSourceInternal and UMVVMView::UninitializeSourceParentBinding
+			ParentInfo.ParentUserWidget->AddFieldValueChangedDelegate(UE::FieldNotification::FFieldId(ParentClassSource.GetName(), 0), MoveTemp(Delegate));
+		}
+	}
+}
+
+void UMVVMView::UninitializeSourceParentBinding(FMVVMView_SourceKey SourceKey)
+{
+	FMVVMView_Source& ViewSource = Sources[SourceKey.GetIndex()];
+	const FMVVMViewClass_Source& ClassSource = GeneratedViewClass->GetSource(ViewSource.ClassKey);
+
+	if (ClassSource.IsParentContextReference())
+	{
+		// See comment in UMVVMView::InitializeSourceParentBinding for why we do this
+		FMVVMViewClass_Source::FParentSourceInfo ParentInfo = ClassSource.GetParentSupplyingSourceClass(GetUserWidget());
+		if (ParentInfo.ParentView && ParentInfo.ParentUserWidget)
+		{
+			ParentInfo.ParentUserWidget->RemoveAllFieldValueChangedDelegates(this);
+		}
+	}
+}
 
 void UMVVMView::InitializeBindings()
 {
@@ -449,14 +507,18 @@ void UMVVMView::InitializeSourceBindings(FMVVMView_SourceKey SourceKey, bool bRu
 			TScriptInterface<INotifyFieldValueChanged> NotifyFieldValueChanged = ViewSource.Source->Implements<UNotifyFieldValueChanged>() ? TScriptInterface<INotifyFieldValueChanged>(ViewSource.Source) : TScriptInterface<INotifyFieldValueChanged>();
 			if (NotifyFieldValueChanged.GetInterface() != nullptr)
 			{
+				int32 HandleIndex = 0;
 				for (const FMVVMViewClass_FieldId& FieldId : ClassSource.GetFieldIds())
 				{
 					if (ensureMsgf(FieldId.IsValid(), TEXT("Invalid field. It failed somewhere in the compiler.")))
 					{
 						UE::FieldNotification::FFieldMulticastDelegate::FDelegate Delegate = UE::FieldNotification::FFieldMulticastDelegate::FDelegate::CreateUObject(this, &UMVVMView::HandledLibraryBindingValueChanged, SourceKey);
-						NotifyFieldValueChanged->AddFieldValueChangedDelegate(FieldId.GetFieldId(), MoveTemp(Delegate));
+						FDelegateHandle Handle = NotifyFieldValueChanged->AddFieldValueChangedDelegate(FieldId.GetFieldId(), MoveTemp(Delegate));
+						ensure(Handle.IsValid());
+						RegisteredBindings.Add( { SourceKey.GetIndex(), HandleIndex }, Handle);
 						++ViewSource.RegisteredCount;
 					}
+					++HandleIndex;
 				}
 			}
 		}
@@ -537,7 +599,22 @@ void UMVVMView::UninitializeSourceBindings(FMVVMViewClass_SourceKey SourceKey, c
 		{
 			TScriptInterface<INotifyFieldValueChanged> SourceAsInterface = ViewSource.Source;
 			checkf(SourceAsInterface.GetInterface(), TEXT("It was added as a INotifyFieldValueChanged. It should still be."));
-			SourceAsInterface->RemoveAllFieldValueChangedDelegates(this);
+
+			int32 HandleIndex = 0;
+			int32 HandlesRemoved = 0;
+			for (const FMVVMViewClass_FieldId& FieldId : ClassSource.GetFieldIds())
+			{
+				if (FieldId.IsValid())
+				{
+					FDelegateHandle Handle;
+					ensure(RegisteredBindings.RemoveAndCopyValue({ SourceKey.GetIndex(), HandleIndex }, Handle));
+					ensure(SourceAsInterface->RemoveFieldValueChangedDelegate(FieldId.GetFieldId(), Handle));
+					++HandlesRemoved;
+				}
+
+				++HandleIndex;
+			}
+			ensure(HandlesRemoved == ViewSource.RegisteredCount);
 			ViewSource.RegisteredCount = 0;
 		}
 		else
@@ -941,7 +1018,7 @@ bool UMVVMView::SetSourceInternal(FMVVMViewClass_SourceKey ClassSourceKey, TScri
 	{
 		UE::MVVM::FMessageLog Log(GetUserWidget());
 		Log.Error(LOCTEXT("SetViewModelInvalidValueType", "The new viewmodel is not of the expected type."));
-		UE_LOG(LogMVVM, Error, TEXT("The viewmodel name '%s' is invalid for the view '%s'"), *ClassSource.GetName().ToString(), *GetFullName());
+		UE_LOGF(LogMVVM, Error, "The viewmodel name '%ls' is invalid for the view '%ls'", *ClassSource.GetName().ToString(), *GetFullName());
 		return false;
 	}
 

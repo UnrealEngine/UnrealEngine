@@ -23,48 +23,47 @@ namespace UE::Editor::DataStorage::QueryStack
 	{
 	public:
 		FRowFilterNode(ICoreProvider* Storage, const TSharedPtr<IRowNode>& ParentRowNode, ICoreProvider::EFilterOptions Options, 
-			const Queries::TQueryFunction<bool>& Filter)
+			const Queries::TConstQueryFunction<bool>& Filter)
 			: Storage(Storage)
 			, Filter(Filter)
 			, ParentRowNode(ParentRowNode)
-			, CachedParentRevisionID(ParentRowNode->GetRevision())
 			, Options(Options)
 		{
 		}
     
-		FRowFilterNode(ICoreProvider* Storage, const TSharedPtr<IRowNode>& ParentRowNode, const Queries::TQueryFunction<bool>& Filter)
+		FRowFilterNode(ICoreProvider* Storage, const TSharedPtr<IRowNode>& ParentRowNode, const Queries::TConstQueryFunction<bool>& Filter)
 			: FRowFilterNode(
 				Storage, 
 				ParentRowNode, 
-				ICoreProvider::EFilterOptions::Inclusive, 
+				ICoreProvider::EFilterOptions::Default, 
 				Filter)
 		{}
             
 		/*
-		 * Require that the template type cannot already be a TQueryFunction so it will pass to the defined constructor instead of this one.
+		 * Require that the template type cannot already be a TConstQueryFunction so it will pass to the defined constructor instead of this one.
 		 */
 		template< typename FilterFunction UE_REQUIRES(
-			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TQueryFunction<bool>>) >
+			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TConstQueryFunction<bool>>) >
 		FRowFilterNode(ICoreProvider* Storage, const TSharedPtr<IRowNode>& ParentRowNode, ICoreProvider::EFilterOptions Options, 
 			FilterFunction&& Filter)
 			: FRowFilterNode(
 				Storage, 
 				ParentRowNode, 
 				Options, 
-				Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(Filter)))
+				Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(Filter)))
 		{}
 
 		/*
-		 * Require that the template type cannot already be a TQueryFunction so it will pass to the defined constructor instead of this one.
+		 * Require that the template type cannot already be a TConstQueryFunction so it will pass to the defined constructor instead of this one.
 		 */
 		template< typename FilterFunction UE_REQUIRES(
-			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TQueryFunction<bool>>) >
+			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TConstQueryFunction<bool>>) >
 		FRowFilterNode(ICoreProvider* Storage, const TSharedPtr<IRowNode>& ParentRowNode, FilterFunction&& Filter)
 			: FRowFilterNode(
 				Storage, 
 				ParentRowNode, 
-				ICoreProvider::EFilterOptions::Inclusive, 
-				Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(Filter)))
+				ICoreProvider::EFilterOptions::Default, 
+				Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(Filter)))
 		{}
 
 		virtual ~FRowFilterNode() override = default;
@@ -72,17 +71,21 @@ namespace UE::Editor::DataStorage::QueryStack
 		TEDSQUERYSTACK_API virtual FRowHandleArrayView GetRows() const override;
 		TEDSQUERYSTACK_API virtual FRowHandleArray& GetMutableRows() override;
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
-		TEDSQUERYSTACK_API virtual void Update() override;
-		
+		TEDSQUERYSTACK_API virtual void VisitParents(ParentListCallback Callback) override;
+
 		/** Call this when external inputs into the filter, such as search strings or filtering groups, have been updated. */
 		TEDSQUERYSTACK_API void ForceRefresh();
 
+	protected:
+		TEDSQUERYSTACK_API virtual void Update(FTimespan AllottedTime) override;
+	
 	private:
 		ICoreProvider* Storage;
-		Queries::TQueryFunction<bool> Filter;
+		Queries::TConstQueryFunction<bool> Filter;
 		FRowHandleArray Rows;
 		TSharedPtr<IRowNode> ParentRowNode;
-		RevisionId CachedParentRevisionID;
+		RevisionId CachedParentRevisionID = UninitializedRevisionId;
+		RevisionId Revision = UninitializedRevisionId;
 		ICoreProvider::EFilterOptions Options;
 	};
 }

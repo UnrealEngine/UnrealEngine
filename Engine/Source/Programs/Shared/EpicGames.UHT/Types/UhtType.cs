@@ -7,6 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading;
+using EpicGames.Core;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
@@ -532,23 +533,6 @@ namespace EpicGames.UHT.Types
 	}
 
 	/// <summary>
-	/// Defines which set of names will be used for each scope
-	/// </summary>
-	public enum UhtDefineScopeNames
-	{
-
-		/// <summary>
-		/// Names match the define
-		/// </summary>
-		Standard,
-
-		/// <summary>
-		/// Use WITH_EDITOR in place of WITH_EDITORONLY_DATA
-		/// </summary>
-		WithEditor,
-	}
-
-	/// <summary>
 	/// #define scope where the type was defined.  This only includes macros such as WITH_EDITOR, WITH_EDITORONLY_DATA, and WITH_VERSE_VM.
 	/// Not all types support the given options.
 	/// </summary>
@@ -588,9 +572,14 @@ namespace EpicGames.UHT.Types
 		VerseBPVM = 1 << 3,
 
 		/// <summary>
+		/// Exists inside of a WITH_EDITOR block
+		/// </summary>
+		Editor = 1 << 4,
+
+		/// <summary>
 		/// Number of unique scope combinations
 		/// </summary>
-		ScopeCount = 1 << 4,
+		ScopeCount = 1 << 5,
 	}
 
 	/// <summary>
@@ -638,14 +627,15 @@ namespace EpicGames.UHT.Types
 		/// Return the compiler directive the matches the given scope
 		/// </summary>
 		/// <param name="defineScope">Scope to return compiler directive</param>
-		/// <param name="defineScopeNames">Used to optionally select WITH_EDITOR instead of WITH_EDITORONLYDATA</param>
 		/// <returns></returns>
-		public static UhtCompilerDirective GetCompilerDirective(this UhtDefineScope defineScope, UhtDefineScopeNames defineScopeNames)
+		public static UhtCompilerDirective GetCompilerDirective(this UhtDefineScope defineScope)
 		{
 			switch (defineScope)
 			{
 				case UhtDefineScope.EditorOnlyData:
-					return defineScopeNames == UhtDefineScopeNames.WithEditor ? UhtCompilerDirective.WithEditor : UhtCompilerDirective.WithEditorOnlyData;
+					return UhtCompilerDirective.WithEditorOnlyData;
+				case UhtDefineScope.Editor:
+					return UhtCompilerDirective.WithEditor;
 				case UhtDefineScope.VerseVM:
 					return UhtCompilerDirective.WithVerseVM;
 				case UhtDefineScope.VerseBPVM:
@@ -769,6 +759,19 @@ namespace EpicGames.UHT.Types
 		/// Float properties must have a range specified
 		/// </summary>
 		public bool FloatRangesRequired { get; set; }
+
+		/// <summary>
+		/// Write the structure contents
+		/// </summary>
+		/// <param name="writer">Destination writer</param>
+		public void Write(IMemoryWriter writer)
+		{
+			writer.WriteBoolean(ClassOrStructCommentRequired);
+			writer.WriteBoolean(FunctionToolTipsRequired);
+			writer.WriteBoolean(MemberToolTipsRequired);
+			writer.WriteBoolean(ParameterToolTipsRequired);
+			writer.WriteBoolean(FloatRangesRequired);
+		}
 	};
 
 	/// <summary>
@@ -781,7 +784,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Empty list of type used when children are requested but no children have been added.
 		/// </summary>
-		private static readonly List<UhtType> s_emptyTypeList = new();
+		private static readonly List<UhtType> s_emptyTypeList = [];
 
 		/// <summary>
 		/// All UHT runs are associated with a given session.  The session holds all the global information for a run.
@@ -875,7 +878,7 @@ namespace EpicGames.UHT.Types
 		public int LineNumber { get; set; }
 
 		/// <summary>
-		/// #define scope where the type was defined
+		/// #define scope where the type was defined. None means defined regardless of preprocessor definitions.
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
 		public UhtDefineScope DefineScope { get; set; } = UhtDefineScope.None;
@@ -937,7 +940,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonConverter(typeof(UhtNullableTypeListJsonConverter<UhtType>))]
 		//TODO - this should return a IReadOnlyList
-		public List<UhtType> Children => _children ?? UhtType.s_emptyTypeList;
+		public List<UhtType> Children => _children ?? s_emptyTypeList;
 
 		/// <summary>
 		/// Helper to string method
@@ -992,8 +995,8 @@ namespace EpicGames.UHT.Types
 		/// <param name="metaData">Optional meta data to be associated with the type.</param>
 		protected UhtType(UhtHeaderFile headerFile, UhtType outer, int lineNumber, UhtMetaData? metaData = null)
 		{
-			Module = headerFile.Module;
 			_headerFile = headerFile;
+			Module = _headerFile.Module;
 			Outer = outer;
 			SourceName = String.Empty;
 			LineNumber = lineNumber;
@@ -1001,6 +1004,44 @@ namespace EpicGames.UHT.Types
 			MetaData = metaData ?? new UhtMetaData(this, Session.Config);
 			MetaData.MessageSite = this; // Make sure the site is correct
 			MetaData.Config = Session.Config;
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		protected UhtType(UhtInputCacheReader reader, UhtType outer)
+		{
+			reader.AddType(this);
+			_headerFile = reader.Header;
+			Module = _headerFile.Module;
+			Outer = outer;
+			TypeIndex = Session.GetNextTypeIndex();
+			MetaData = new UhtMetaData(this, Session.Config);
+			MetaData.MessageSite = this; // Make sure the site is correct
+			MetaData.Config = Session.Config;
+
+			LineNumber = reader.ReadInt32();
+			MetaData.Read(reader);
+			SourceName = reader.ReadString();
+			_engineName = reader.ReadOptionalString();
+			DefineScope = (UhtDefineScope)reader.ReadUInt64();
+			IsValid = reader.ReadBoolean();
+		}
+
+		/// <summary>
+		/// Write the type to the archive writer
+		/// </summary>
+		/// <param name="writer">Destination cache writer</param>
+		public virtual void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteInt32(LineNumber);
+			MetaData.Write(writer);
+			writer.WriteString(SourceName);
+			writer.WriteOptionalString(_engineName);
+			writer.WriteUInt64((ulong)DefineScope);
+			writer.WriteBoolean(IsValid);
 		}
 
 		/// <summary>
@@ -1018,7 +1059,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="child">Child to be added</param>
 		public void AddChildDirectly(UhtType child)
 		{
-			_children ??= new();
+			_children ??= [];
 			_children.Add(child);
 		}
 
@@ -1034,7 +1075,7 @@ namespace EpicGames.UHT.Types
 			}
 			if (source._children != null)
 			{
-				_children ??= new();
+				_children ??= [];
 				foreach (UhtType child in source._children)
 				{
 					child.Outer = this;
@@ -1290,6 +1331,13 @@ namespace EpicGames.UHT.Types
 		private void ValidateDocumentationPolicy()
 		{
 			if (Session.Config == null)
+			{
+				return;
+			}
+
+			// deprecated structs don't require the documentation policy.
+			string deprecatedValue = MetaData.GetValueOrDefaultHierarchical(UhtNames.Deprecated);
+			if (!String.IsNullOrEmpty(deprecatedValue))
 			{
 				return;
 			}

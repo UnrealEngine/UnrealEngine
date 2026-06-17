@@ -23,8 +23,6 @@ class UCustomizableObjectNodeTextureSample : public UCustomizableObjectNode
 public:
 	GENERATED_BODY()
 
-	UE_API UCustomizableObjectNodeTextureSample();
-
 	// Begin EdGraphNode interface
 	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;

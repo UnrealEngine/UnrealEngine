@@ -22,7 +22,7 @@ OSCPacketType FBackChannelOSCPacket::GetType(const void* Data, int32 DataLength)
 
 	if (DataLength >= FCStringAnsi::Strlen(BundleIdentifier))
 	{
-		if (FCStringAnsi::Stricmp(CharData, BundleIdentifier) == 0) //-V575
+		if (FCStringAnsi::Stricmp(CharData, BundleIdentifier) == 0)
 		{
 			return OSCPacketType::Bundle;
 		}
@@ -30,7 +30,7 @@ OSCPacketType FBackChannelOSCPacket::GetType(const void* Data, int32 DataLength)
 
 	if (DataLength >= MessageIdentifierLen)
 	{
-		if (FCStringAnsi::Strnicmp(CharData, MessageIdentifier, MessageIdentifierLen) == 0) //-V575
+		if (FCStringAnsi::Strnicmp(CharData, MessageIdentifier, MessageIdentifierLen) == 0)
 		{
 			return OSCPacketType::Message;
 		}

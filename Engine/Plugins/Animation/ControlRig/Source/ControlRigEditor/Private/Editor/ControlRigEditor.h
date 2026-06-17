@@ -120,10 +120,10 @@ public:
 	
 protected:
 
-	virtual void InitRigVMEditorSuper(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, FRigVMAssetInterfacePtr InRigVMBlueprint) = 0;
+	virtual void InitRigVMEditorSuper(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, FRigVMEditorAssetInterfacePtr InRigVMBlueprint) = 0;
 
 	virtual bool IsControlRigLegacyEditor() const = 0;
-	virtual FRigVMAssetInterfacePtr GetRigVMAssetInterface() const = 0;
+	virtual FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() const = 0;
 	virtual URigVMHost* GetRigVMHost() const = 0;
 	virtual bool IsEditorInitialized() const = 0;
 	
@@ -176,7 +176,7 @@ protected:
 	virtual FMenuBuilder GenerateBulkEditMenuSuper() = 0;
 	virtual TWeakPtr<class SGraphEditor> GetFocusedGraphEd() const = 0;
 	virtual void OnGraphNodeDropToPerformSuper(TSharedPtr<FDragDropOperation> InDragDropOp, UEdGraph* InGraph, const FVector2f& InNodePosition, const FVector2f& InScreenPosition) = 0;
-	virtual void HandleRefreshEditorFromBlueprintSuper(FRigVMAssetInterfacePtr InBlueprint) = 0;
+	virtual void HandleRefreshEditorFromBlueprintSuper(FRigVMEditorAssetInterfacePtr InBlueprint) = 0;
 	virtual void OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> InDragDropOp, UEdGraph* InGraph, const FVector2f& InNodePosition, const FVector2f& InScreenPosition) = 0;
 	
 	virtual void OnCloseSuper() = 0;
@@ -196,7 +196,7 @@ public:
 	virtual FControlRigAssetInterfacePtr GetControlRigAssetInterface() const override;
 
 protected:
-	void InitRigVMEditorImpl(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, FRigVMAssetInterfacePtr InRigVMBlueprint);
+	void InitRigVMEditorImpl(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, FRigVMEditorAssetInterfacePtr InRigVMBlueprint);
 
 	virtual const FName GetEditorAppNameImpl() const;
 	virtual const FName GetEditorModeNameImpl() const;
@@ -204,7 +204,7 @@ protected:
 
 
 	FControlRigBaseEditor();
-	virtual ~FControlRigBaseEditor() {}
+	virtual ~FControlRigBaseEditor() = default;
 
 	virtual UObject* GetOuterForHostImpl() const;
 
@@ -292,7 +292,7 @@ protected:
 	void HandleRigTypeChanged(FControlRigAssetInterfacePtr InBlueprint);
 
 	void HandleModularRigModified(EModularRigNotification InNotification, const FRigModuleReference* InModule);
-	void HandlePostCompileModularRigs(FRigVMAssetInterfacePtr InBlueprint);
+	void HandlePostCompileModularRigs(FRigVMEditorAssetInterfacePtr InBlueprint);
 	void SwapModuleWithinAsset();
 	void SwapModuleAcrossProject();
 
@@ -377,7 +377,17 @@ public:
 	void HandleViewportCreated(const TSharedRef<class IPersonaViewport>& InViewport);
 protected:
 	/** Sets the next solve mode, for example Backwards Solve if the last entry in the Queue is ForwardsSolve */
+	UE_DEPRECATED(5.8, "Instead use SetNextEventQueue")
 	void SetNextSolveMode();
+	
+	/** Sets the next Event Queue, for example Backwards Solve if the last entry in the Queue is ForwardsSolve */
+	void SetNextEventQueue();
+
+	/** Sets the Event Queue that was set prior to the current one */
+	void SetPriorEventQueue();
+
+	/** Toggles between forwards solve and construction */
+	void ToggleForwardsSolveAndConstruction();
 
 	void HandleToggleControlVisibility();
 	bool AreControlsVisible() const;
@@ -393,9 +403,16 @@ protected:
 	void HandleToggleToolbarDrawAxesOnSelection();
 	void HandleToggleSchematicViewport();
 	bool IsSchematicViewportActive() const;
+	void HandleToggleSchematicViewportShowEmptySocketsOnly();
+	bool IsSchematicViewportShowEmptySocketsOnlyActive() const;
+	void HandleToggleCompileResetsEventQueue();
+	bool IsToggleCompileResetsEventQueueActive() const;
 	EVisibility GetSchematicOverlayVisibility() const;
 
-		/** Handle switching skeletal meshes */
+	bool IsRunningForwardSolve() const;
+	void OnRunGraphOnceToggledImpl(bool bRunGraphOnceEnabled);
+
+	/** Handle switching skeletal meshes */
 	void HandlePreviewMeshChanged(USkeletalMesh* InOldSkeletalMesh, USkeletalMesh* InNewSkeletalMesh);
 
 	/** Push a newly compiled/opened control rig to the edit mode */
@@ -428,7 +445,7 @@ protected:
 
 	void HandleOnControlModified(UControlRig* Subject, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context);
 
-	virtual void HandleRefreshEditorFromBlueprintImpl(FRigVMAssetInterfacePtr InBlueprint);
+	virtual void HandleRefreshEditorFromBlueprintImpl(FRigVMEditorAssetInterfacePtr InBlueprint);
 
 	FText GetReplayAssetName() const;
 	FText GetReplayAssetTooltip() const;
@@ -482,6 +499,16 @@ protected:
 	/** Currently executing ControlRig or not - later maybe this will change to enum for whatever different mode*/
 	bool bExecutionControlRig;
 
+	/**
+	 * When true, the editor will try to frame the rig's visible controls in the preview viewport on the next
+	 * tick. Set during init when no preview mesh is assigned (e.g. Face_ControlBoard_CtrlRig) so the camera
+	 * doesn't sit somewhere with no rig content visible. Cleared once the framing has been requested or after
+	 * a small number of attempts (in case the rig hierarchy never populates).
+	 * See: MH issue "Control Rigs displaced out of their Blueprint Viewports".
+	 */
+	bool bPendingInitialViewportFocus = false;
+	int32 PendingInitialViewportFocusTickCount = 0;
+
 	void OnAnimInitialized();
 
 	bool IsConstructionModeEnabled() const;
@@ -493,9 +520,11 @@ protected:
 	TWeakObjectPtr<AStaticMeshActor> WeakGroundActorPtr;
 
 	void OnPreForwardsSolve_AnyThread(UControlRig* InRig, const FName& InEventName);
+	void OnPostForwardsSolve_AnyThread(UControlRig* InRig, const FName& InEventName);
 	void OnPreConstructionForUI_AnyThread(UControlRig* InRig, const FName& InEventName);
 	void OnPreConstruction_AnyThread(UControlRig* InRig, const FName& InEventName);
 	void OnPostConstruction_AnyThread(UControlRig* InRig, const FName& InEventName);
+	void OnEarlyExit_AnyThread(URigVMHost* InHost, URigVMHost::EEarlyExitReason InReason);
 	FRigPose PreConstructionPose;
 	TArray<FRigSocketState> SocketStates;
 	TArray<FRigConnectorState> ConnectorStates;
@@ -512,6 +541,7 @@ protected:
 	FSimpleMulticastDelegate RequestNavigateToConnectorWarningDelegate;
 	TSharedPtr<SSchematicGraphPanel> SchematicViewport;
 	FTimerHandle RecordReplayTimerHandle;
+	FRigPose BonePoseFromLastEvaluation;
 
 public:
 	void SetupTimelineDelegates(FAnimationScrubPanelDelegates& InOutDelegates);
@@ -549,7 +579,7 @@ protected:
 	friend class FModularRigEditorMode;
 	friend class SControlRigStackView;
 	friend class SRigHierarchy;
-	friend class SModularRigModel;
+	friend class SModularRigHierarchy;
 	friend struct FRigHierarchyTabSummoner;
 	friend struct FModularRigModelTabSummoner;
 };

@@ -75,7 +75,7 @@ void ReloadConfigs(FConfigFile& PluginConfig)
 			else
 			{
 				PLATFORM_BREAK();
-				//	UE_LOG(LogGameFeatures, Warning, TEXT("[GameFeatureData %s]: Couldn't find PerObjectConfig class %s for %s while processing %s, config changes won't be reloaded."), *GetPathNameSafe(this), *ClassName, *ObjectName, *PluginConfig.Name.ToString());
+				//	UE_LOGF(LogGameFeatures, Warning, "[GameFeatureData %ls]: Couldn't find PerObjectConfig class %ls for %ls while processing %ls, config changes won't be reloaded.", *GetPathNameSafe(this), *ClassName, *ObjectName, *PluginConfig.Name.ToString());
 			}
 		}
 		// Standard INI section case
@@ -126,7 +126,7 @@ bool TryFindProjectInPathHierarchy(FString DirectoryOrPath, const FString& Proje
 		}
 		else if (!ProjectFile.IsEmpty())
 		{
-			UE_LOG(LogVirtualization, Warning, TEXT("Found multiple .uproject files for '%s' at '%s'"), *ProjectExtension, *DirectoryOrPath);
+			UE_LOGF(LogVirtualization, Warning, "Found multiple .uproject files for '%ls' at '%ls'", *ProjectExtension, *DirectoryOrPath);
 			return false;
 		}
 

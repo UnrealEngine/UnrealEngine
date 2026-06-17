@@ -5,6 +5,10 @@
 FViewportClientNavigationHelper::FViewportClientNavigationHelper()
 	: bIsMouseLooking(false)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	bCameraFollowsGizmo = false;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	ResetTransformDelta();
 	ResetImpulseData();
 }
@@ -14,19 +18,22 @@ bool FViewportClientNavigationHelper::HasTransformDelta() const
 	return !RotationDelta.IsNearlyZero() || !LocationDelta.IsNearlyZero() || !OrbitDelta.IsNearlyZero();
 }
 
-void FViewportClientNavigationHelper::ConsumeTransformDelta(FVector& OutLocationDelta, FRotator& OutRotationDelta)
+void FViewportClientNavigationHelper::ConsumeTransformDelta(FVector& OutLocationDelta, FRotator& OutRotationDelta, FVector& OutOrbitDelta)
 {
 	OutLocationDelta = LocationDelta;
 	OutRotationDelta = RotationDelta;
+	OutOrbitDelta = OrbitDelta;
 
 	// Reset after use
 	ResetTransformDelta();
+	OrbitDelta = FVector::ZeroVector;
 }
 
 void FViewportClientNavigationHelper::ResetTransformDelta()
 {
 	LocationDelta = FVector::ZeroVector;
 	RotationDelta = FRotator::ZeroRotator;
+	OrbitDelta = FVector::ZeroVector;
 }
 
 void FViewportClientNavigationHelper::ConsumeImpulseData(FCameraControllerUserImpulseData& OutImpulseData)

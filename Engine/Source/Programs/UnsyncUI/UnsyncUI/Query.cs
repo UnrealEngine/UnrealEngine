@@ -57,6 +57,18 @@ namespace UnsyncUI
 		public List<SearchQueryResultEntry> entries { get; set; }
 	}
 
+	public class HelloAnnouncement
+	{
+		public string id { get; set; }
+		public string level { get; set; }
+		public string message { get; set; }
+	}
+
+	class HelloResponse
+	{
+		public List<HelloAnnouncement> announcements { get; set; }
+	}
+
 	// Subset of decoded JWT claims
 	public class LoginQueryResult
 	{
@@ -144,6 +156,26 @@ namespace UnsyncUI
 		{
 			string responseJson = RunCommand($"login --decode {Config.server.GetCommandLineArgs()}");
 			return JsonSerializer.Deserialize<LoginQueryResult>(responseJson);
+		}
+
+		public List<HelloAnnouncement> Hello()
+		{
+			string serverAddress = Config.server?.address;
+			if (string.IsNullOrWhiteSpace(serverAddress))
+			{
+				return new List<HelloAnnouncement>();
+			}
+
+			string scheme = serverAddress.EndsWith(":443") || serverAddress.Contains(":443/") ? "https" : "http";
+			string uriString = serverAddress.Contains("://") ? serverAddress : $"{scheme}://{serverAddress}";
+			if (!Uri.TryCreate(uriString, UriKind.Absolute, out Uri baseUri))
+			{
+				return new List<HelloAnnouncement>();
+			}
+			string url = new Uri(baseUri, "/api/v1/hello").ToString();
+			string responseJson = RunCommand($"query http-get {url}");
+			HelloResponse response = JsonSerializer.Deserialize<HelloResponse>(responseJson);
+			return response?.announcements ?? new List<HelloAnnouncement>();
 		}
 	}
 
@@ -377,16 +409,16 @@ namespace UnsyncUI
 			}
 		}
 
-		private Task<IEnumerable<string>> EnumerateEntries(string path, CancellationToken token, EntryFilter filter)
+		private Task<IEnumerable<DirectoryEntry>> EnumerateEntries(string path, CancellationToken token, EntryFilter filter)
 		{
-			var tcs = new TaskCompletionSource<IEnumerable<string>>();
+			var tcs = new TaskCompletionSource<IEnumerable<DirectoryEntry>>();
 			Task.Run(async () =>
 			{
 				using var cancel = token.Register(() => tcs.TrySetCanceled());
 				try
 				{
 					await LazyInit(token);
-					var dirs = new List<string>();
+					var dirs = new List<DirectoryEntry>();
 
 					int pathDepth = GetDirectoryDepth(path);
 
@@ -406,7 +438,13 @@ namespace UnsyncUI
 							&& entry.FullPath.StartsWith(requiredPrefix))
 						{
 							//String relativePath = Path.GetRelativePath(path, entry.FullPath);
-							dirs.Add(entry.FullPath);
+							DateTime mtime = DateTime.FromFileTime((long)Math.Min(entry.MTime, (UInt64)DateTime.MaxValue.ToFileTime()));
+							DirectoryEntry dirEntry = new DirectoryEntry 
+							{ 
+								Path = entry.FullPath,
+								MTime = mtime,
+							};
+							dirs.Add(dirEntry);
 						}
 					}
 
@@ -420,14 +458,14 @@ namespace UnsyncUI
 			return tcs.Task;
 		}
 
-		public Task<IEnumerable<string>> EnumerateDirectories(string path, CancellationToken token)
+		public Task<IEnumerable<DirectoryEntry>> EnumerateDirectories(string path, CancellationToken token)
 		{
 			EntryFilter filter;
 			filter.IncludeDirectories = true;
 			filter.IncludeFiles = false;
 			return EnumerateEntries(path, token, filter);
 		}
-		public Task<IEnumerable<string>> EnumerateFiles(string path, CancellationToken token)
+		public Task<IEnumerable<DirectoryEntry>> EnumerateFiles(string path, CancellationToken token)
 		{
 			EntryFilter filter;
 			filter.IncludeDirectories = false;

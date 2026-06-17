@@ -3,9 +3,12 @@
 #pragma once
 
 #include "UbaApplicationRules.h"
-#include "UbaFileAccessor.h"
+#include "UbaBottleneck.h"
+#include "UbaHash.h"
+#include "UbaLogger.h"
 #include "UbaPathUtils.h"
 #include "UbaProcessUtils.h"
+#include "UbaUnorderedMap.h"
 #include "UbaWorkManager.h"
 
 #if UBA_DEBUG
@@ -26,7 +29,7 @@ namespace uba
 	class DependencyCrawler
 	{
 	public:
-		inline DependencyCrawler(Logger& logger, WorkManager& workManager);
+		inline DependencyCrawler(Logger& logger, WorkManager& workManager, u32 bottleneckMax = ~0u);
 
 		using FileExistsFunc = Function<bool(const StringView& fileName, u32& outAttr)>;
 		using FileFunc = Function<void(const StringView& file, bool isDirectory)>;
@@ -34,10 +37,11 @@ namespace uba
 
 		using AccessFileFunc = Function<bool(const void* data, u64 dataSize)>;
 		using DevirtualizePathFunc = Function<bool(StringBufferBase& inOut)>;
-		using CreateFileFunc = Function<bool(TrackWorkScope& tracker, const StringView& fileName, const AccessFileFunc& func)>;
+		using CreateFileFunc = Function<bool(TrackWorkScope& tracker, const StringView& fileName, const AccessFileFunc& func, bool& stopCrawling)>;
 
 		inline void Init(FileExistsFunc&& fileExistsFunc, TraverseFilesFunc&& traverseFilesFunc, bool useBloomFilter = true);
-		inline bool Add(const tchar* rsp, const tchar* workDir, CreateFileFunc&& func, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, DependencyCrawlerType type, u32 ruleIndex);
+		inline bool AddRsp(const tchar* rsp, const tchar* workDir, CreateFileFunc&& createFileFunc, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, DependencyCrawlerType type, u32 ruleIndex);
+		inline bool AddCommandLine(const tchar* commandLine, const tchar* workDir, CreateFileFunc&& createFileFunc, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, DependencyCrawlerType type, u32 ruleIndex);
 
 		Logger& m_logger;
 		WorkManager& m_workManager;
@@ -79,7 +83,7 @@ namespace uba
 			Vector<IncludeRoot> includeRoots;
 			Pch* pch = nullptr;
 
-			Atomic<u32> refCount;
+			Atomic<u32> refCount = 0;
 		};
 
 		struct InstanceRef
@@ -95,33 +99,46 @@ namespace uba
 		FileExistsFunc m_fileExistsFunc;
 		TraverseFilesFunc m_traverseFilesFunc;
 
+		Bottleneck m_bottleneck;
+
 		struct CodeFile { TString path; bool hasPch = false; };
 		using CodeFiles = List<CodeFile>;
 
 		inline bool ParseRsp(TrackWorkScope& tracker, Instance& instance, const StringView& rsp, CodeFiles& outCodeFiles);
-		inline bool ParseRsp2(TrackWorkScope& tracker, Instance& instance, const void* data, u64 dataSize, const tchar* rsp, CodeFiles& outCodeFiles);
+		template<typename CharType> inline bool ParseRsp2(TrackWorkScope& tracker, Instance& instance, const void* data, u64 dataSize, const tchar* rsp, CodeFiles& outCodeFiles);
 		inline bool ParsePch(Pch& pch, Instance& instance, const void* data, u64 dataSize);
 		inline bool ParseCodeFile(TrackWorkScope& tracker, Instance& instance, HandledFiles& handledFiles, const StringView& codeFile, bool parseDefines, const StringView& caller);
 		inline bool ParseCodeFile2(TrackWorkScope& tracker, Instance& instance, HandledFiles& handledFiles, const void* data, u64 dataSize, const StringView& codeFile, bool parseDefines);
 		inline bool HandleInclude(TrackWorkScope& tracker, Instance& instance, HandledFiles& handledFiles, const StringView& rootPath, const StringView& include, const StringView& codeFile, bool parseDefines);
 		inline bool TraverseInclude(TrackWorkScope& tracker, Instance& instance, const StringView& rootPathWithSlash);
+		inline bool TraverseCodeFiles(const WorkContext& context, Instance& instance, const CodeFiles& codeFiles, u32 ruleIndex);
+
+		inline u32 GetBottleneckMax(WorkManager& workManager, u32 bottleneckMax)
+		{
+			// We never allow the crawler to use all workers since there could be jobs that do garbage collecting of cas entries 
+			u32 max = workManager.GetWorkerCount();
+			if (max <= 2)
+				return 0;
+			return Min(max - 2u, bottleneckMax);
+		}
 	};
 
-
-	DependencyCrawler::DependencyCrawler(Logger& logger, WorkManager& workManager)
+	DependencyCrawler::DependencyCrawler(Logger& logger, WorkManager& workManager, u32 bottleneckMax)
 	:	m_logger(logger)
 	,	m_workManager(workManager)
+	,	m_bottleneck(GetBottleneckMax(workManager, bottleneckMax))
 	{
 	}
 
 	void DependencyCrawler::Init(FileExistsFunc&& fileExistsFunc, TraverseFilesFunc&& traverseFilesFunc, bool useBloomFilter)
 	{
+		UBA_ASSERT(m_bottleneck.GetMaxCount() > 0);
 		m_fileExistsFunc = std::move(fileExistsFunc);
 		m_traverseFilesFunc = std::move(traverseFilesFunc);
 		m_useBloomFilter = useBloomFilter;
 	}
 
-	bool DependencyCrawler::Add(const tchar* rsp, const tchar* workDir, CreateFileFunc&& createFileFunc, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, DependencyCrawlerType type, u32 ruleIndex)
+	bool DependencyCrawler::AddRsp(const tchar* rsp, const tchar* workDir, CreateFileFunc&& createFileFunc, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, DependencyCrawlerType type, u32 ruleIndex)
 	{
 		auto& instance = *new Instance();
 
@@ -141,80 +158,36 @@ namespace uba
 			{
 				auto& instance = ref.instance;
 				CodeFiles codeFiles;
-				if (!ParseRsp(context.tracker, instance, instance.rsp, codeFiles))
-					return;
+				if (ParseRsp(context.tracker, instance, instance.rsp, codeFiles))
+					TraverseCodeFiles(context, instance, codeFiles, ruleIndex);
+			}, 1, TC("CrawlRsp"), ColorWork, WorkPriority_Low, &m_bottleneck);
+		return true;
+	}
 
-				for (auto& cf : codeFiles)
-				{
-					if (instance.usePch && cf.hasPch)
-					{
-						// Note, clang is always reading all the individual files that has been stored in the pch to validate content..
-						// So this code path is not implemented for clang.. if -fno-validate-ast-input-files-content is added we can implement this path
-						StringBuffer<> fixedFile;
-						FixPath(cf.path.c_str(), instance.workDir.data(), instance.workDir.size(), fixedFile);
-						if (CaseInsensitiveFs)
-							fixedFile.MakeLower();
-						StringKey pchKey = ToStringKey(fixedFile);
+	bool DependencyCrawler::AddCommandLine(const tchar* commandLine, const tchar* workDir, CreateFileFunc&& createFileFunc, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, DependencyCrawlerType type, u32 ruleIndex)
+	{
+		auto& instance = *new Instance();
 
-						SCOPED_FUTEX(m_pchLookupLock, lock);
-						Pch& pch = m_pchLookup[pchKey];
-						lock.Leave();
+		instance.type = type;
+		instance.application = app;
+		//instance.rsp = rsp;
+		instance.platform = TC("Win64"); // Hard coded platform for now
+		instance.workDir = workDir;
+		UBA_ASSERT(*workDir);
+		if (CaseInsensitiveFs)
+			ToLower(instance.workDir.data());
+		if (instance.workDir.back() != PathSeparator)
+			instance.workDir += PathSeparator;
+		instance.createFileFunc = std::move(createFileFunc);
+		instance.devirtualizePathFunc = std::move(devirtualizePathFunc);
 
-						SCOPED_FUTEX(pch.lock, lock2);
-						if (!pch.handled)
-						{
-							fixedFile.Append(TCV(".dep.json"));
-							instance.createFileFunc(context.tracker, fixedFile, [&](const void* data, u64 dataSize)
-							{
-								return ParsePch(pch, instance, data, dataSize);
-							});
-							pch.handled = true;
-						}
-						instance.pch = &pch;
-					}
-					else if (instance.type == DependencyCrawlerType_MsvcLinker)
-					{
-						// If we end up here it means that we have compressed obj files enabled and want to decompress them in parallel
-						m_workManager.AddWork([this, ref, codeFile = cf.path](const WorkContext& context)
-							{
-								ref.instance.createFileFunc(context.tracker, codeFile, {});
-							}, 1, TC("CrawlForDecomp"), ColorWork);
-					}
-					else
-					{
-						bool parseDefines = instance.platform.empty();
-						HandledFiles handledFiles;
-						ParseCodeFile(context.tracker, instance, parseDefines ? handledFiles : m_handledFiles, cf.path, parseDefines, instance.rsp);
-						if (instance.platform.empty())
-						{
-							if (!instance.overriddenPlatformName.empty())
-								instance.platform = instance.overriddenPlatformName;
-							else
-								instance.platform = instance.compiledPlatform;
-						}
-					}
-				}
-
-				if (!instance.builtinIncludesDir.empty())
-				{
-					SCOPED_FUTEX(m_builtIncludesHandledLock, lock);
-					bool shouldHandle = m_builtIncludesHandled.insert(ruleIndex).second;
-					lock.Leave();
-					if (shouldHandle)
-					{
-						StringBuffer<> fixedPath;
-						FixPath(instance.builtinIncludesDir.c_str(), instance.workDir.data(), instance.workDir.size(), fixedPath);
-						if (!instance.devirtualizePathFunc(fixedPath))
-							UBA_LOG_DEVIRTUALIZATION_ERROR("Failed to devirtualize path %s found in builtin includes", fixedPath.data);
-						if (CaseInsensitiveFs)
-							fixedPath.MakeLower();
-						fixedPath.Append(PathSeparator);
-
-						TraverseInclude(context.tracker, instance, fixedPath);
-					}
-				}
-
-			}, 1, TC("CrawlRsp"), ColorWork);
+		m_workManager.AddWork([this, ref = InstanceRef(instance), ruleIndex, cmdLine = TString(commandLine)](const WorkContext& context)
+			{
+				auto& instance = ref.instance;
+				CodeFiles codeFiles;
+				if (ParseRsp2<tchar>(context.tracker, instance, cmdLine.data(), cmdLine.size(), TC(""), codeFiles))
+					TraverseCodeFiles(context, instance, codeFiles, ruleIndex);
+			}, 1, TC("CrawlCmd"), ColorWork, WorkPriority_Low, &m_bottleneck);
 		return true;
 	}
 
@@ -226,11 +199,13 @@ namespace uba
 			UBA_LOG_DEVIRTUALIZATION_ERROR("Failed to devirtualize path %s in %s", fixedPath.data, rsp.data);
 		if (CaseInsensitiveFs)
 			fixedPath.MakeLower();
-		if (!instance.createFileFunc(tracker, fixedPath, [&](const void* data, u64 dataSize) { return ParseRsp2(tracker, instance, data, dataSize, rsp.data, outCodeFiles); }))
-			return m_logger.Warning(TC("Failed to parse rsp %s"), rsp.data);
+		bool stopCrawling = false;
+		if (!instance.createFileFunc(tracker, fixedPath, [&](const void* data, u64 dataSize) { return ParseRsp2<char>(tracker, instance, data, dataSize, rsp.data, outCodeFiles); }, stopCrawling))
+			return stopCrawling ? false : m_logger.Warning(TC("Failed to parse rsp %s"), rsp.data);
 		return true;
 	}
 
+	template<typename CharType>
 	bool DependencyCrawler::ParseRsp2(TrackWorkScope& tracker, Instance& instance, const void* data, u64 dataSize, const tchar* rsp, CodeFiles& outCodeFiles)
 	{
 		auto AddCodeFile = [&](StringView file, bool pushFront, bool hasPch, bool fixPath = true)
@@ -309,7 +284,7 @@ namespace uba
 			StringBuffer<> prevArg;
 			bool addRoot = false;
 			bool handled = false;
-			ParseArguments((const char*)data, dataSize, [&](const char* arg, u32 argLen)
+			ParseArguments((const CharType*)data, dataSize, [&](const CharType* arg, u32 argLen)
 				{
 					StringBuffer<> sb;
 					sb.Append(arg, argLen);
@@ -396,6 +371,10 @@ namespace uba
 							instance.builtinIncludesDir = sb.data + 14;
 							instance.builtinIncludesDir += TC("/include");
 							UBA_CRAWLER_DEBUG_PRINT("RESOURCEDIR", sb.data + 14);
+						}
+						else if (sb.StartsWith(TCV("-I"), false)) // clang-cl.exe allows this
+						{
+							AddRoot(StringView(sb).Skip(2));
 						}
 						else
 							IgnoreOption(sb);
@@ -548,6 +527,8 @@ namespace uba
 					{
 						if (sb.EndsWith(TCV(".obj")))
 							AddCodeFile(sb, false, false);
+						if (sb.Contains('/') && sb.EndsWith(TCV(".lib")))
+							AddCodeFile(sb, false, false);
 					}
 				});
 		}
@@ -605,13 +586,16 @@ namespace uba
 
 	bool DependencyCrawler::ParseCodeFile(TrackWorkScope& tracker, Instance& instance, HandledFiles& handledFiles, const StringView& codeFile, bool parseDefines, const StringView& caller)
 	{
-		if (!instance.createFileFunc(tracker, codeFile, [&](const void* data, u64 dataSize) { return ParseCodeFile2(tracker, instance, handledFiles, data, dataSize, codeFile, parseDefines); }))
-			return m_logger.Warning(TC("Failed to parse code file %s found in %s"), codeFile.data, caller.data);
+		bool stopCrawling = false;
+		if (!instance.createFileFunc(tracker, codeFile, [&](const void* data, u64 dataSize) { return ParseCodeFile2(tracker, instance, handledFiles, data, dataSize, codeFile, parseDefines); }, stopCrawling))
+			return stopCrawling ? false : m_logger.Warning(TC("Failed to parse code file %s found in %s"), codeFile.data, caller.data);
 		return true;
 	}
 
 	bool DependencyCrawler::ParseCodeFile2(TrackWorkScope& tracker, Instance& instance, HandledFiles& handledFiles, const void* data, u64 dataSize, const StringView& codeFile, bool parseDefines)
 	{
+		UBA_CRAWLER_DEBUG_PRINT("PARSE", codeFile.data);
+
 		const char* it = (const char*)data;
 		const char* end = it + dataSize;
 		bool hasNonSpace = false;
@@ -641,22 +625,20 @@ namespace uba
 					StringBuffer<> include;
 					bool isQuote = false;
 
-					if (*it == '\"')
+					if (*it == '\"' || *it == '<')
 					{
+						isQuote = *it == '\"';
+						char endChar = isQuote ? '\"' : '>';
 						++it;
 						const char* includeStart = it;
-						const char* includeEnd = strchr(it, '\"');
+						const char* includeEnd = strchr(it, endChar);
+						if (!includeEnd)
+							break;
+						u64 includeLen = includeEnd - includeStart;
+						if (includeLen >= include.capacity)
+							break;
 						it = includeEnd + 1;
-						include.Append(includeStart, u32(includeEnd - includeStart));
-						isQuote =true;
-					}
-					else if (*it == '<')
-					{
-						++it;
-						const char* includeStart = it;
-						const char* includeEnd = strchr(it, '>');
-						it = includeEnd + 1;
-						include.Append(includeStart, u32(includeEnd - includeStart));
+						include.Append(includeStart, u32(includeLen));
 					}
 					else
 					{
@@ -696,17 +678,21 @@ namespace uba
 						u32 defineLen = u32(defineEnd - defineBegin);
 						if (argBegin)
 						{
-							if (strncmp(defineBegin, "UE_INLINE_GENERATED_CPP_BY_NAME", defineLen) == 0)
+							u64 argLen = argEnd - argBegin;
+							if (argLen < include.capacity - 32)
 							{
-								include.Append(argBegin, u32(argEnd - argBegin)).Append(TCV(".gen.cpp"));
-							}
-							else if (strncmp(defineBegin, "COMPILED_PLATFORM_HEADER", defineLen) == 0)
-							{
-								if (!instance.platform.empty())
+								if (strncmp(defineBegin, "UE_INLINE_GENERATED_CPP_BY_NAME", defineLen) == 0)
 								{
-									if (!instance.platformIsExtension)
-										include.Append(instance.platform).Append(PathSeparator);
-									include.Append(instance.platform).Append(argBegin, u32(argEnd - argBegin));
+									include.Append(argBegin, u32(argLen)).Append(TCV(".gen.cpp"));
+								}
+								else if (strncmp(defineBegin, "COMPILED_PLATFORM_HEADER", defineLen) == 0)
+								{
+									if (!instance.platform.empty())
+									{
+										if (!instance.platformIsExtension)
+											include.Append(instance.platform).Append(PathSeparator);
+										include.Append(instance.platform).Append(argBegin, u32(argLen));
+									}
 								}
 							}
 						}
@@ -781,7 +767,8 @@ namespace uba
 											if (!handledFiles.lookup.try_emplace(moduleKey).second)
 												return;
 											lock.Leave();
-											instance.createFileFunc(context.tracker, tmp, {});
+											bool stopCrawling = false;
+											instance.createFileFunc(context.tracker, tmp, {}, stopCrawling);
 											return;
 										}
 									}
@@ -791,7 +778,7 @@ namespace uba
 						if (parseDefines)
 							work({tracker});
 						else
-							m_workManager.AddWork(work, 1, TC("CrawlIncludes"), ColorWork);
+							m_workManager.AddWork(std::move(work), 1, TC("CrawlIncludes"), ColorWork, WorkPriority_Low, &m_bottleneck);
 					}
 				}
 				else if (parseDefines && strncmp(it, "define", 6) == 0)
@@ -887,7 +874,7 @@ namespace uba
 					m_workManager.AddWork([this, ref = InstanceRef(instance), codeFile = codeFilePath.ToString()](const WorkContext& context)
 						{
 							TraverseInclude(context.tracker, ref.instance, codeFile);
-						}, 1, TC("CrawlBiDir"), ColorWork);
+						}, 1, TC("CrawlBiDir"), ColorWork, WorkPriority_Low, &m_bottleneck);
 				}
 				else
 				{
@@ -898,11 +885,91 @@ namespace uba
 
 					m_workManager.AddWork([this, ref = InstanceRef(instance), codeFile = codeFilePath.ToString()](const WorkContext& context)
 						{
-							if (!ref.instance.createFileFunc(context.tracker, codeFile, {}))
-								m_logger.Warning(TC("Failed to open file %s from builtindir"), codeFile.c_str());
-						}, 1, TC("CrawlBiFile"), ColorWork);
+							bool stopCrawling = false;
+							if (!ref.instance.createFileFunc(context.tracker, codeFile, {}, stopCrawling))
+								if (!stopCrawling)
+									m_logger.Warning(TC("Failed to open file %s from builtindir"), codeFile.c_str());
+						}, 1, TC("CrawlBiFile"), ColorWork, WorkPriority_Low, &m_bottleneck);
 				}
 			});
+		return true;
+	}
+
+	inline bool DependencyCrawler::TraverseCodeFiles(const WorkContext& context, Instance& instance, const CodeFiles& codeFiles, u32 ruleIndex)
+	{
+		for (auto& cf : codeFiles)
+		{
+			if (instance.usePch && cf.hasPch)
+			{
+				// Note, clang is always reading all the individual files that has been stored in the pch to validate content..
+				// So this code path is not implemented for clang.. if -fno-validate-ast-input-files-content is added we can implement this path
+				StringBuffer<> fixedFile;
+				FixPath(cf.path.c_str(), instance.workDir.data(), instance.workDir.size(), fixedFile);
+				if (CaseInsensitiveFs)
+					fixedFile.MakeLower();
+				StringKey pchKey = ToStringKey(fixedFile);
+
+				SCOPED_FUTEX(m_pchLookupLock, lock);
+				Pch& pch = m_pchLookup[pchKey];
+				lock.Leave();
+
+				SCOPED_FUTEX(pch.lock, lock2);
+				if (!pch.handled)
+				{
+					fixedFile.Append(TCV(".dep.json"));
+					bool stopCrawling = false;
+					instance.createFileFunc(context.tracker, fixedFile, [&](const void* data, u64 dataSize)
+						{
+							return ParsePch(pch, instance, data, dataSize);
+						}, stopCrawling);
+					if (stopCrawling)
+						return true;
+					pch.handled = true;
+				}
+				instance.pch = &pch;
+			}
+			else if (instance.type == DependencyCrawlerType_MsvcLinker)
+			{
+				// If we end up here it means that we have compressed obj files enabled and want to decompress them in parallel
+				m_workManager.AddWork([this, ref = InstanceRef(instance), codeFile = cf.path](const WorkContext& context)
+					{
+						bool stopCrawling = false;
+						ref.instance.createFileFunc(context.tracker, codeFile, {}, stopCrawling);
+					}, 1, TC("CrawlForDecomp"), ColorWork, WorkPriority_Low, &m_bottleneck);
+			}
+			else
+			{
+				bool parseDefines = instance.platform.empty();
+				HandledFiles handledFiles;
+				ParseCodeFile(context.tracker, instance, parseDefines ? handledFiles : m_handledFiles, cf.path, parseDefines, instance.rsp);
+				if (instance.platform.empty())
+				{
+					if (!instance.overriddenPlatformName.empty())
+						instance.platform = instance.overriddenPlatformName;
+					else
+						instance.platform = instance.compiledPlatform;
+				}
+			}
+		}
+
+		if (!instance.builtinIncludesDir.empty())
+		{
+			SCOPED_FUTEX(m_builtIncludesHandledLock, lock);
+			bool shouldHandle = m_builtIncludesHandled.insert(ruleIndex).second;
+			lock.Leave();
+			if (shouldHandle)
+			{
+				StringBuffer<> fixedPath;
+				FixPath(instance.builtinIncludesDir.c_str(), instance.workDir.data(), instance.workDir.size(), fixedPath);
+				if (!instance.devirtualizePathFunc(fixedPath))
+					UBA_LOG_DEVIRTUALIZATION_ERROR("Failed to devirtualize path %s found in builtin includes", fixedPath.data);
+				if (CaseInsensitiveFs)
+					fixedPath.MakeLower();
+				fixedPath.Append(PathSeparator);
+
+				TraverseInclude(context.tracker, instance, fixedPath);
+			}
+		}
 		return true;
 	}
 }

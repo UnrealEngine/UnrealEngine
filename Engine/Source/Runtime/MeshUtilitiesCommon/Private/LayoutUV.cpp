@@ -670,7 +670,7 @@ int32 FLayoutUV::FChartFinder::FindCharts( const FOverlappingCorners& Overlappin
 
 	double End = FPlatformTime::Seconds();
 
-	UE_LOG(LogLayoutUV, VeryVerbose, TEXT("FindCharts: %s"), *FPlatformTime::PrettyTime(End - Begin) );
+	UE_LOGF(LogLayoutUV, VeryVerbose, "FindCharts: %ls", *FPlatformTime::PrettyTime(End - Begin) );
 
 	return Charts.Num();
 }
@@ -788,7 +788,7 @@ bool FLayoutUV::FChartPacker::FindBestPacking(const TArray< FVector2f >& TexCoor
 
 			if (bTrace)
 			{
-				UE_LOG(LogLayoutUV, Log, TEXT("[LAYOUTUV_TRACE] Scale %f"), UVScalePass);
+				UE_LOGF(LogLayoutUV, Log, "[LAYOUTUV_TRACE] Scale %f", UVScalePass);
 			}
 
 			// Process the first iteration in this thread
@@ -839,7 +839,7 @@ bool FLayoutUV::FChartPacker::FindBestPacking(const TArray< FVector2f >& TexCoor
 
 			if (bTrace)
 			{
-				UE_LOG(LogLayoutUV, Log, TEXT("[LAYOUTUV_TRACE] Scale %f"), UVScale);
+				UE_LOGF(LogLayoutUV, Log, "[LAYOUTUV_TRACE] Scale %f", UVScale);
 			}
 
 			float Efficiency = 0.0f;
@@ -884,7 +884,7 @@ bool FLayoutUV::FChartPacker::FindBestPacking(const TArray< FVector2f >& TexCoor
 	FString OutputHash = FMD5::HashBytes((uint8*)Charts.GetData(), Charts.Num() * Charts.GetTypeSize());
 
 	// Increase verbosity level to use this for packing results validation when modifying code
-	UE_LOG(LogLayoutUV, Verbose, TEXT("FindBestPacking (Input Data MD5: %s, Output Data MD5: %s, LayoutVersion: %d, Efficiency: %0.2f %%)"), *InputHash, *OutputHash, int(LayoutVersion), LastEfficiency*100);
+	UE_LOGF(LogLayoutUV, Verbose, "FindBestPacking (Input Data MD5: %ls, Output Data MD5: %ls, LayoutVersion: %d, Efficiency: %0.2f %%)", *InputHash, *OutputHash, int(LayoutVersion), LastEfficiency*100);
 
 	static TAtomic<uint64> Count(0);
 	static TAtomic<uint64> TotalCycles(0);
@@ -906,7 +906,7 @@ void FLayoutUV::ResetStats()
 
 void FLayoutUV::LogStats()
 {
-	UE_LOG(LogLayoutUV, Log, TEXT("FindBestPacking (Total Time: %s, Avg Efficiency: %f)"), *FPlatformTime::PrettyTime(FPlatformTime::ToSeconds64(FindBestPackingCycles.Load())), double(FindBestPackingEfficiency.Load()) / (FindBestPackingCount.Load()*1000));
+	UE_LOGF(LogLayoutUV, Log, "FindBestPacking (Total Time: %ls, Avg Efficiency: %f)", *FPlatformTime::PrettyTime(FPlatformTime::ToSeconds64(FindBestPackingCycles.Load())), double(FindBestPackingEfficiency.Load()) / (FindBestPackingCount.Load()*1000));
 }
 
 void FLayoutUV::FChartPacker::ScaleCharts( TArray< FMeshChart >& Charts, float UVScale )
@@ -1246,7 +1246,7 @@ bool FLayoutUV::FChartPacker::PackCharts(TArray< FMeshChart >& Charts, float UVS
 
 					if (bTrace)
 					{
-						UE_LOG(LogLayoutUV, Log, TEXT("[LAYOUTUV_TRACE] Chart %d Orientation %d Found = %d Rect = %d,%d,%d,%d\n"), ChartIndex, Orientation, bFound ? 1 : 0, Rect.X, Rect.Y, Rect.W, Rect.H);
+						UE_LOGF(LogLayoutUV, Log, "[LAYOUTUV_TRACE] Chart %d Orientation %d Found = %d Rect = %d,%d,%d,%d\n", ChartIndex, Orientation, bFound ? 1 : 0, Rect.X, Rect.Y, Rect.W, Rect.H);
 					}
 
 					if( bFound )
@@ -1286,7 +1286,7 @@ bool FLayoutUV::FChartPacker::PackCharts(TArray< FMeshChart >& Charts, float UVS
 			{
 				if (bTrace)
 				{
-					UE_LOG(LogLayoutUV, Log, TEXT("[LAYOUTUV_TRACE] Chart %d Found no orientation that fit\n"), ChartIndex);
+					UE_LOGF(LogLayoutUV, Log, "[LAYOUTUV_TRACE] Chart %d Found no orientation that fit\n", ChartIndex);
 				}
 				// Found no orientation that fit
 				return false;
@@ -1305,9 +1305,9 @@ bool FLayoutUV::FChartPacker::PackCharts(TArray< FMeshChart >& Charts, float UVS
 	OutEfficiency = float( UsedTexels ) / TotalTexels;
 	double EndPackCharts = FPlatformTime::Seconds();
 
-	UE_LOG(LogLayoutUV, VeryVerbose, TEXT("PackCharts: %s"),	*FPlatformTime::PrettyTime(EndPackCharts - BeginPackCharts));
-	UE_LOG(LogLayoutUV, VeryVerbose, TEXT("  Rasterize: %llu"),	RasterizeCycles);
-	UE_LOG(LogLayoutUV, VeryVerbose, TEXT("  Find: %llu"),		FindCycles);
+	UE_LOGF(LogLayoutUV, VeryVerbose, "PackCharts: %ls",	*FPlatformTime::PrettyTime(EndPackCharts - BeginPackCharts));
+	UE_LOGF(LogLayoutUV, VeryVerbose, "  Rasterize: %llu",	RasterizeCycles);
+	UE_LOGF(LogLayoutUV, VeryVerbose, "  Find: %llu",		FindCycles);
 
 	return true;
 }

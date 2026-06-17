@@ -16,7 +16,6 @@
 
 class IStereoLayers
 {
-
 	// The pointer to the shape of a stereo layer is wrapped in this simple class that clones and destroys the shape.
 	// This is to avoid having to implement non-default copy and assignment operations for the entire FLayerDesc struct.
 	struct FShapeWrapper
@@ -90,7 +89,6 @@ public:
 	 */
 	struct FLayerDesc
 	{
-
 		FLayerDesc()
 			: Shape(new FQuadLayer())
 		{
@@ -101,21 +99,12 @@ public:
 		{
 		}
 
-		// silence warnings from uses of Texture and LeftTexture in generated constructors in Android builds
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FLayerDesc(const FLayerDesc&) = default;
 		FLayerDesc(FLayerDesc&&) = default;
 		FLayerDesc& operator=(const FLayerDesc&) = default;
 		FLayerDesc& operator=(FLayerDesc&&) = default;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-		UE_DEPRECATED(5.6, "Reference the Id field directly")
-		void SetLayerId(uint32 InId) { Id = InId; }
-		UE_DEPRECATED(5.6, "Reference the Id field directly")
-		uint32 GetLayerId() const { return Id; }
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		bool HasValidTexture() const { return (TextureObj.IsValid() && TextureObj->GetResource() != nullptr) || Texture.IsValid(); }
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		bool HasValidTexture() const { return (TextureObj.IsValid() && TextureObj->GetResource() != nullptr); }
 		bool IsVisible() const { return !(Flags & LAYER_FLAG_HIDDEN) && HasValidTexture(); }
 
 		// Layer IDs must be larger than 0
@@ -137,7 +126,9 @@ public:
 		ELayerType			PositionType = ELayerType::FaceLocked;
 		// which shape of layer it is. FQuadLayer is the only shape supported by all VR platforms.
 		// queries the shape of the layer at run time
-		template <typename T> bool HasShape() const { check(Shape.IsValid()); return Shape.Wrapped->GetShapeName() == T::ShapeName; }
+		template <typename T> 
+		[[nodiscard]] bool HasShape() const { return ensure(Shape.IsValid()) && Shape.Wrapped->GetShapeName() == T::ShapeName; }
+		
 		// returns Shape cast to the supplied type. It's up to the caller to have ensured the cast is valid before calling this method.
 		template <typename T> T& GetShape() { check(HasShape<T>()); return *static_cast<T*>(Shape.Wrapped.Get()); }
 		template <typename T> const T& GetShape() const { check(HasShape<T>()); return *static_cast<const T*>(Shape.Wrapped.Get()); }
@@ -147,22 +138,21 @@ public:
 		// Texture mapped for right eye (if one texture provided, mono assumed)
 		// Layers known to the IStereoLayers will pin this texture in memory, preventing GC
 		TWeakObjectPtr<class UTexture>		TextureObj	 = nullptr;
-		UE_DEPRECATED(5.6, "Use TextureObj instead")
-		FTextureRHIRef						Texture		 = nullptr;
 		// Texture mapped for left eye (if one texture provided, mono assumed)
 		// Layers known to the IStereoLayers will pin this texture in memory, preventing GC
 		TWeakObjectPtr<class UTexture>		LeftTextureObj = nullptr;
-		UE_DEPRECATED(5.6, "Use LeftTextureObj instead")
-		FTextureRHIRef						LeftTexture	 = nullptr;
 		// Uses LAYER_FLAG_... -- See: ELayerFlags
 		uint32				Flags		 = 0;
-	private: 
+
+#if WITH_EDITOR
+		FString Name;
+#endif
+		
+	private:
 		FShapeWrapper		Shape;
 	};
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS // for deprecated fields
-	virtual ~IStereoLayers() {}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	virtual ~IStereoLayers() = default;
 
 	/**
 	 * Creates a new layer from a given texture resource, which is projected on top of the world as a quad.
@@ -276,12 +266,6 @@ public:
 	virtual void UpdateSplashScreen() final {}
 
 	/**
-	* If true the debug layers are copied to the spectator screen, because they do not naturally end up on the spectator screen as part of the 3d view.
-	*/
-	UE_DEPRECATED(5.6, "Implement GetDebugLayerTextures_RenderThread instead.")
-	virtual bool ShouldCopyDebugLayersToSpectatorScreen() const final { return false; }
-
-	/**
 	 * Returns a list of debug textures to be rendered onto the default spectator screen.
 	 * This is intended to be the textures for layers which have LAYER_FLAG_DEBUG set.
 	 * All textures in this array should be nonnull and 2D in dimension.
@@ -289,48 +273,6 @@ public:
 	virtual TArray<FTextureRHIRef, TInlineAllocator<2>> GetDebugLayerTextures_RenderThread() { return {}; }
 
 public:
-	UE_DEPRECATED(5.6, "Use the UTextureRenderTarget2D overload instead.")
-	virtual FLayerDesc GetDebugCanvasLayerDesc(FTextureRHIRef Texture) final
-	{
-		// Default debug layer desc
-		IStereoLayers::FLayerDesc StereoLayerDesc;
-		StereoLayerDesc.Transform = FTransform(FVector(100.f, 0, 0));
-		StereoLayerDesc.QuadSize = FVector2D(120.f, 120.f);
-		StereoLayerDesc.PositionType = IStereoLayers::ELayerType::FaceLocked;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		StereoLayerDesc.Texture = Texture;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		StereoLayerDesc.Flags = IStereoLayers::ELayerFlags::LAYER_FLAG_TEX_CONTINUOUS_UPDATE;
-		StereoLayerDesc.Flags |= IStereoLayers::ELayerFlags::LAYER_FLAG_QUAD_PRESERVE_TEX_RATIO;
-		return StereoLayerDesc;
-	}
+
 	virtual ENGINE_API FLayerDesc GetDebugCanvasLayerDesc(class UTextureRenderTarget2D* Texture);
-
-	/**
-	* Get texture reference to HMD swapchain to avoid the copy path, useful for continuous update layers
-	*/
-	UE_DEPRECATED(5.6, "Implement GetDebugLayerTextures_RenderThread instead.")
-	virtual void GetAllocatedTexture(uint32 LayerId, FTextureRHIRef &Texture, FTextureRHIRef &LeftTexture)
-	{
-		Texture = nullptr;
-		LeftTexture = nullptr;
-	}
-
-protected:
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
-	bool			bSplashIsShown = false;
-	// UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
-	bool			bSplashShowMovie = false;
-	// UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
-	FTextureRHIRef	SplashTexture;
-	// UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
-	FTextureRHIRef	SplashMovie;
-	// UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
-	FVector			SplashOffset = FVector::ZeroVector;
-	// UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
-	FVector2D		SplashScale = FVector2D(1.0f, 1.0f);
-	// UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
-	uint32			SplashLayerHandle = 0;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };

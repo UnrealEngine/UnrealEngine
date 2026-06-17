@@ -30,6 +30,8 @@ struct FCurveBounds
 	double Min;
 	/** All keys are below this */
 	double Max;
+	
+	double Delta() const { return Max - Min; }
 };
 /** @return Find the min and max height values. */
 CURVEEDITOR_API FCurveBounds FindMinMaxHeight(

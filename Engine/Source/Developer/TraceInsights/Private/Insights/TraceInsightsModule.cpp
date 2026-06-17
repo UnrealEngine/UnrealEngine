@@ -2,6 +2,7 @@
 
 #include "TraceInsightsModule.h"
 
+#include "Features/IModularFeatures.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/LayoutService.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -20,6 +21,7 @@
 
 // TraceServices
 #include "TraceServices/ITraceServicesModule.h"
+#include "TraceServices/Model/AnalysisSession.h"
 
 // TraceInsightsCore
 #include "InsightsCore/ITraceInsightsCoreModule.h"
@@ -33,10 +35,18 @@
 #include "Insights/LoadingProfiler/LoadingProfilerManager.h"
 #include "Insights/Log.h"
 #include "Insights/MemoryProfiler/MemoryProfilerManager.h"
+#include "Insights/MemoryProfiler/ViewModels/MemorySharedState.h"
+#include "Insights/MemoryProfiler/Widgets/SMemAllocTableTreeView.h"
+#include "Insights/MemoryProfiler/Widgets/SMemoryProfilerWindow.h"
 #include "Insights/NetworkingProfiler/NetworkingProfilerManager.h"
+#include "Insights/ObjectProfiler/ObjectProfilerManager.h"
+#include "Insights/ObjectProfiler/Widgets/SObjectProfilerWindow.h"
+#include "Insights/SpatialProfiler/SpatialProfilerManager.h"
+#include "Insights/SpatialProfiler/Widgets/SSpatialInsightsWindow.h"
 #include "Insights/TaskGraphProfiler/TaskGraphProfilerManager.h"
 #include "Insights/Tests/InsightsTestRunner.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
+#include "Insights/TimingProfiler/UserAnnotationsTimingViewExtender.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -79,7 +89,14 @@ void FTraceInsightsModule::StartupModule()
 	RegisterComponent(UE::Insights::TaskGraphProfiler::FTaskGraphProfilerManager::CreateInstance());
 	RegisterComponent(UE::Insights::ContextSwitches::FContextSwitchesProfilerManager::CreateInstance());
 	RegisterComponent(UE::Insights::CookProfiler::FCookProfilerManager::CreateInstance());
+	RegisterComponent(UE::Insights::ObjectProfiler::FObjectProfilerManager::CreateInstance());
+	RegisterComponent(UE::Insights::SpatialProfiler::FSpatialProfilerManager::CreateInstance());
 	RegisterComponent(Insights::FTableImportTool::CreateInstance());
+
+	// Register User Annotations extender as a modular feature
+	IModularFeatures::Get().RegisterModularFeature(
+		UE::Insights::Timing::TimingViewExtenderFeatureName,
+		&UserAnnotationsExtender);
 
 #if !WITH_EDITOR
 	ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
@@ -102,6 +119,11 @@ void FTraceInsightsModule::ShutdownModule()
 		SourceCodeAccessModule.OnOpenFileFailed().RemoveAll(this);
 	}
 #endif
+
+	// Unregister User Annotations extender
+	IModularFeatures::Get().UnregisterModularFeature(
+		UE::Insights::Timing::TimingViewExtenderFeatureName,
+		&UserAnnotationsExtender);
 
 	if (PersistentLayout.IsValid())
 	{
@@ -147,7 +169,7 @@ void FTraceInsightsModule::ShutdownModule()
 	}
 	else // Some component(s) failed to release the references to Session shared ptr!
 	{
-		UE_LOG(TraceInsights, Warning, TEXT("The analysis Session is still referenced! Force delete!"));
+		UE_LOGF(TraceInsights, Warning, "The analysis Session is still referenced! Force delete!");
 		const TraceServices::IAnalysisSession* SessionPtr = Session.Get();
 		Session.Reset();
 		delete SessionPtr;
@@ -202,18 +224,18 @@ FString FTraceInsightsModule::GetDefaultStoreDir()
 {
 	using UE::Trace::FStoreClient;
 
-	TUniquePtr<FStoreClient> StoreClient(FStoreClient::Connect(TEXT("localhost")));
+	TUniquePtr<FStoreClient> StoreClient(FStoreClient::Create(TEXT("localhost")));
 
 	if (!StoreClient)
 	{
-		UE_LOG(TraceInsights, Error, TEXT("Failed to connect to the store client."));
+		UE_LOGF(TraceInsights, Error, "Failed to connect to the store client.");
 		return FString("");
 	}
 
 	const FStoreClient::FStatus* Status = StoreClient->GetStatus();
 	if (!Status)
 	{
-		UE_LOG(TraceInsights, Error, TEXT("Failed to get the status of the store client."));
+		UE_LOGF(TraceInsights, Error, "Failed to get the status of the store client.");
 		return FString("");
 	}
 
@@ -305,7 +327,7 @@ void FTraceInsightsModule::CreateSessionViewer(bool bAllowDebugTools)
 	//////////////////////////////////////////////////
 	// Setup the window's content.
 
-	TSharedRef<FTabManager::FLayout> DefaultLayout = FTabManager::NewLayout("UnrealInsightsLayout_v1.1");
+	TSharedRef<FTabManager::FLayout> DefaultLayout = FTabManager::NewLayout("UnrealInsightsLayout_v1.2");
 
 	AddAreaForSessionViewer(DefaultLayout);
 
@@ -361,6 +383,8 @@ void FTraceInsightsModule::AddAreaForSessionViewer(TSharedRef<FTabManager::FLayo
 	Stack->AddTab(FInsightsManagerTabs::LoadingProfilerTabId, ETabState::ClosedTab);
 	Stack->AddTab(FInsightsManagerTabs::NetworkingProfilerTabId, ETabState::ClosedTab);
 	Stack->AddTab(FInsightsManagerTabs::MemoryProfilerTabId, ETabState::ClosedTab);
+	Stack->AddTab(UE::Insights::ObjectProfiler::ObjectProfilerTabId, ETabState::ClosedTab);
+	Stack->AddTab(UE::Insights::SpatialProfiler::SpatialProfilerTabId, ETabState::ClosedTab);
 	//Stack->SetForegroundTab(FTabId(FInsightsManagerTabs::TimingProfilerTabId));
 
 	// Create area for the main window.
@@ -377,6 +401,8 @@ void FTraceInsightsModule::AddAreaForSessionViewer(TSharedRef<FTabManager::FLayo
 	Stack->AddTab(FInsightsManagerTabs::NetworkingProfilerTabId, ETabState::ClosedTab);
 	Stack->AddTab(FInsightsManagerTabs::MemoryProfilerTabId, ETabState::ClosedTab);
 	Stack->AddTab(FInsightsManagerTabs::MessageLogTabId, ETabState::ClosedTab);
+	Stack->AddTab(UE::Insights::ObjectProfiler::ObjectProfilerTabId, ETabState::ClosedTab);
+	Stack->AddTab(UE::Insights::SpatialProfiler::SpatialProfilerTabId, ETabState::ClosedTab);
 	Stack->SetForegroundTab(FTabId(FInsightsManagerTabs::TimingProfilerTabId));
 
 	Layout->AddArea
@@ -527,6 +553,13 @@ uint16 FTraceInsightsModule::StartAnalysisWithDirectTrace(const TCHAR* InStreamN
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+void FTraceInsightsModule::StartAnalysisWithSecureTrace(FStringView Host, uint16 Port, TConstArrayView<uint8> AuthorizationToken, FStringView CertificateFile, TConstArrayView<uint8> CertificateAuthority, FAnsiStringView Identity)
+{
+	FInsightsManager::Get()->ConnectToSecureTrace(Host, Port, AuthorizationToken, CertificateFile, CertificateAuthority, Identity);
+	UpdateAppTitle();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FTraceInsightsModule::StartAnalysisWithStream(TUniquePtr<UE::Trace::IInDataStream>&& InStream, const TCHAR* InStreamName)
 {
@@ -610,6 +643,85 @@ void FTraceInsightsModule::HandleCodeAccessorOpenFileFailed(const FString& Filen
 	TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Warning, Text);
 	ReportMessageLog.AddMessage(Message);
 	ReportMessageLog.Notify();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceInsightsModule::SetAssetInfoProvider(
+	TSharedPtr<UE::Insights::ObjectProfiler::IAssetInfoProvider> InProvider)
+{
+	AssetInfoProvider = InProvider;
+
+	// Apply immediately if the window is already open.
+	if (TSharedPtr<UE::Insights::ObjectProfiler::FObjectProfilerManager> Manager =
+		UE::Insights::ObjectProfiler::FObjectProfilerManager::Get())
+	{
+		if (TSharedPtr<UE::Insights::ObjectProfiler::SObjectProfilerWindow> Window =
+			Manager->GetProfilerWindow())
+		{
+			Window->SetAssetInfoProvider(InProvider);
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedPtr<UE::Insights::ObjectProfiler::IAssetInfoProvider>
+FTraceInsightsModule::GetAssetInfoProvider() const
+{
+	return AssetInfoProvider;
+}
+
+void FTraceInsightsModule::OpenMemoryAllocationsView(double InTimeA, const FText& InTabDisplayName, const TSet<FString>& InPackageFilter)
+{
+	using namespace UE::Insights::MemoryProfiler;
+
+	check(IsInGameThread());
+
+	TSharedPtr<FMemoryProfilerManager> Manager = FMemoryProfilerManager::Get();
+	if (!Manager.IsValid())
+	{
+		UE_LOGF(TraceInsights, Warning, "Cannot open Memory allocations view: Memory Profiler is not loaded.");
+		return;
+	}
+
+	TSharedPtr<SMemoryProfilerWindow> Window = Manager->GetProfilerWindow();
+	if (!Window.IsValid())
+	{
+		UE_LOGF(TraceInsights, Warning, "Cannot open Memory allocations view: Memory Profiler window is not open.");
+		return;
+	}
+
+	FMemorySharedState& SharedState = Window->GetSharedState();
+
+	TSharedPtr<FMemoryRuleSpec> ActiveAllocsRule;
+	for (const TSharedPtr<FMemoryRuleSpec>& Rule : SharedState.GetMemoryRules())
+	{
+		if (Rule.IsValid() && Rule->GetValue() == TraceServices::IAllocationsProvider::EQueryRule::aAf)
+		{
+			ActiveAllocsRule = Rule;
+			break;
+		}
+	}
+
+	if (!ActiveAllocsRule.IsValid())
+	{
+		UE_LOGF(TraceInsights, Warning, "Cannot open Memory allocations view: 'aAf' rule not registered.");
+		return;
+	}
+
+	TSharedPtr<SMemAllocTableTreeView> MemAllocTableTreeView = Window->OpenNewMemAllocTableTreeViewTab(InTabDisplayName);
+	if (!MemAllocTableTreeView.IsValid())
+	{
+		UE_LOGF(TraceInsights, Warning, "Cannot open Memory allocations view: failed to create allocations tab.");
+		return;
+	}
+
+	SMemAllocTableTreeView::FQueryParams QueryParams;
+	QueryParams.Rule = ActiveAllocsRule;
+	QueryParams.TimeMarkers[0] = InTimeA;
+	QueryParams.PackageFilter = InPackageFilter;
+	MemAllocTableTreeView->SetQueryParams(QueryParams);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

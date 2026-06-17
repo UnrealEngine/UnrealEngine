@@ -93,7 +93,7 @@ void FBlendStackCameraNodeEvaluator::InitializeEntry(
 		const UCameraRigAsset* CameraRig,
 		TSharedPtr<const FCameraEvaluationContext> EvaluationContext,
 		UBlendStackRootCameraNode* EntryRootNode,
-		bool bSetActiveResult)
+		bool bIsActiveEntry)
 {
 	// Clear the evaluator hierarchy in case we are hot-reloading an entry.
 	NewEntry.EvaluatorHierarchy.Reset();
@@ -116,7 +116,7 @@ void FBlendStackCameraNodeEvaluator::InitializeEntry(
 	NewEntry.ContextResult.ContextDataTable.OverrideAll(ContextResult.ContextDataTable);
 
 	// Add some conditional result if necessary.
-	if (bSetActiveResult && EvaluationContext)
+	if (bIsActiveEntry && EvaluationContext)
 	{
 		const FCameraNodeEvaluationResult* ActiveOnlyResult = EvaluationContext->GetConditionalResult(ECameraEvaluationDataCondition::ActiveCameraRig);
 		if (ActiveOnlyResult)
@@ -126,13 +126,17 @@ void FBlendStackCameraNodeEvaluator::InitializeEntry(
 		}
 	}
 
+	// Set default values for unset entries in the variable and context data tables.
+	FCameraObjectInterfaceParameterOverrideHelper Helper(NewEntry.ContextResult);
+	Helper.ApplyParameterDefaults(CameraRig);
+
 	// Initialize the node evaluators.
 	if (RootEvaluator)
 	{
 		FCameraNodeEvaluatorInitializeParams InitParams(&NewEntry.EvaluatorHierarchy);
 		InitParams.Evaluator = OwningEvaluator;
 		InitParams.EvaluationContext = EvaluationContext;
-		if (!bSetActiveResult)
+		if (!bIsActiveEntry)
 		{
 			InitParams.LastActiveCameraRigInfo = GetActiveCameraRigEvaluationInfo();
 		}
@@ -140,10 +144,7 @@ void FBlendStackCameraNodeEvaluator::InitializeEntry(
 		RootEvaluator->Initialize(InitParams, NewEntry.ContextResult);  // Initializing with the context result here.
 	}
 
-	// Set default values for unset entries in the variable table, so that pre-blending from default 
-	// values works.
-	FCameraObjectInterfaceParameterOverrideHelper::ApplyDefaultBlendableParameters(CameraRig, NewEntry.ContextResult.VariableTable);
-
+	// Apply the initialized result.
 	NewEntry.Result.OverrideAll(NewEntry.ContextResult, true);
 
 	// Wrap up!
@@ -324,8 +325,8 @@ void FBlendStackCameraNodeEvaluator::ResolveEntries(const FCameraNodeEvaluationP
 #if UE_GAMEPLAY_CAMERAS_TRACE
 					if (Entry.Flags.bLogWarnings)
 					{
-						UE_LOG(LogCameraSystem, Warning,
-							TEXT("Freezing camera rig '%s' because its evaluation context isn't valid anymore."),
+						UE_LOGF(LogCameraSystem, Warning,
+							"Freezing camera rig '%ls' because its evaluation context isn't valid anymore.",
 							*GetNameSafe(Entry.CameraRig));
 						Entry.Flags.bLogWarnings = false;
 					}
@@ -342,8 +343,8 @@ void FBlendStackCameraNodeEvaluator::ResolveEntries(const FCameraNodeEvaluationP
 #if UE_GAMEPLAY_CAMERAS_TRACE
 				if (Entry.Flags.bLogWarnings)
 				{
-					UE_LOG(LogCameraSystem, Warning,
-							TEXT("Camera rig '%s' may experience a hitch because its initial result isn't valid."),
+					UE_LOGF(LogCameraSystem, Warning,
+							"Camera rig '%ls' may experience a hitch because its initial result isn't valid.",
 							*GetNameSafe(Entry.CameraRig));
 					Entry.Flags.bLogWarnings = false;
 				}

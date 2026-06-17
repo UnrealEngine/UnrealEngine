@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MoverTypes.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Engine/EngineBaseTypes.h"
 #include "BasedMovementUtils.generated.h"
@@ -38,6 +39,11 @@ struct FRelativeBaseInfo
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category = "Mover")
 	FVector ContactLocalPosition = FVector::ZeroVector;
 
+	/** Last captured offset of the Mover actor from contact location, in world space. */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category = "Mover")
+	FVector WorldspaceOffsetFromContactPos = FVector::ZeroVector;
+
+
 public:
 
 	UE_API void Clear();
@@ -46,11 +52,13 @@ public:
 	UE_API bool UsesSameBase(const FRelativeBaseInfo& Other) const;
 	UE_API bool UsesSameBase(const UPrimitiveComponent* OtherComp, FName OtherBoneName=NAME_None) const;
 
-	UE_API void SetFromFloorResult(const FFloorCheckResult& FloorTestResult);
-	UE_API void SetFromComponent(UPrimitiveComponent* InRelativeComp, FName InBoneName=NAME_None);
+	UE_API void SetFromFloorResult(const FFloorCheckResult& FloorTestResult, const FVector ObjectWorldLocation, const FVector UpDir);
+
+	UE_API void UpdateToLatestBaseTransform();
 
 	UE_API FString ToString() const;
 };
+
 
 /**
  * MovementBaseUtils: a collection of stateless static BP-accessible functions for based movement
@@ -72,6 +80,14 @@ public:
 	/** Get the transform (local-to-world) for the given MovementBase, optionally at the location of a bone. Returns false if MovementBase is nullptr, or if BoneName is not a valid bone. */
 	UFUNCTION(BlueprintCallable, Category="Mover/MovementBases")
 	static UE_API bool GetMovementBaseTransform(const UPrimitiveComponent* MovementBase, const FName BoneName, FVector& OutLocation, FQuat& OutQuat);
+
+	/** Get the velocity (world space) for the given MovementBase. Returns false and sets OutWorldVelocity to zero if MovementBase/Bone isn't valid. */
+	UFUNCTION(BlueprintCallable, Category = "Mover/MovementBases", meta=(ReturnDisplayName = "Did Get Velocity"))
+	static UE_API bool GetMovementBaseVelocity(const UPrimitiveComponent* MovementBase, FVector& OutWorldVelocity);
+
+	/** Get the velocity (world space) for the given MovementBase at a given point, taking its translation and angular velocity into account. Returns false and sets OutWorldVelocity to zero if MovementBase/Bone isn't valid. */
+	UFUNCTION(BlueprintCallable, Category = "Mover/MovementBases", meta=(ReturnDisplayName = "Did Get Velocity"))
+	static UE_API bool GetMovementBaseVelocityAtPoint(const UPrimitiveComponent* MovementBase, const FVector& WorldPoint, FVector& OutWorldVelocity);
 
 	/** Convert a local location to a world location for a given MovementBase. Returns false if MovementBase is nullptr, or if BoneName is not a valid bone. Scaling is ignored. */
 	UFUNCTION(BlueprintCallable, Category = "Mover/MovementBases")
@@ -121,6 +137,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mover/MovementBases")
 	static UE_API void TransformRotatorToLocal(FQuat BaseQuat, FRotator WorldSpaceRotator, FRotator& OutLocalRotator);
 
+	/** Apply a sweeping movement to attempt to follow a movement base that we're moving relative to. This is typically called during movement simulation. */
+	static UE_API FRelativeBaseInfo ApplyMovementBaseChange(UMoverComponent* TargetMoverComp, const FRelativeBaseInfo& RelativeBaseInfo, bool bIgnoreBaseRotation);
 
 	/** Makes it so BasedObjectTick ticks after NewBase's actor ticking */
 	static UE_API void AddTickDependency(FTickFunction& BasedObjectTick, UPrimitiveComponent* NewBase);

@@ -11,7 +11,6 @@
 #include "NiagaraShared.h"
 #include "NiagaraParameters.h"
 #include "NiagaraDataSet.h"
-#include "NiagaraScriptExecutionParameterStore.h"
 #include "NiagaraStackSection.h"
 #include "NiagaraParameterDefinitionsSubscriber.h"
 #include "NiagaraValidationRule.h"
@@ -19,8 +18,11 @@
 #include "HAL/CriticalSection.h"
 #include "VectorVM.h"
 
+#include "NiagaraParameterStore.h"
+
 #include "NiagaraScript.generated.h"
 
+class UNiagaraVersionUpgradeBase;
 struct FAppendToClassSchemaContext;
 class UNiagaraDataInterface;
 class FNiagaraCompileRequestDataBase;
@@ -309,8 +311,7 @@ public:
 	{ }
 
 
-	~FNiagaraVMExecutableDataId()
-	{ }
+	~FNiagaraVMExecutableDataId() = default;
 
 	NIAGARA_API bool IsValid() const;
 	NIAGARA_API void Invalidate();
@@ -461,15 +462,15 @@ public:
 	UPROPERTY()
 	TArray<FNiagaraScriptUObjectCompileInfo> UObjectInfos;
 
+#if WITH_EDITORONLY_DATA
 	/** Information about all data interfaces used by this script. */
 	UPROPERTY()
 	TArray<FNiagaraScriptDataInterfaceCompileInfo> DataInterfaceInfo;
+#endif
 
 	/** Array of ordered vm external functions to place in the function table. */
 	UPROPERTY()
 	TArray<FVMExternalFunctionBindingInfo> CalledVMExternalFunctions;
-
-	TArray<FVMExternalFunction> CalledVMExternalFunctionBindings;
 
 	UPROPERTY()
 	TArray<FNiagaraDataSetID> ReadDataSets;
@@ -667,7 +668,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = Script)
 	TObjectPtr<UNiagaraScript> DeprecationRecommendation;
 
-	/* If true then a python script will be executed when changing from this script to the selected deprectation recommendation. This allows the current script to transfer its inputs to the new script. */
+	/* If true then a python script will be executed when changing from this script to the selected deprecation recommendation. This allows the current script to transfer its inputs to the new script. */
 	UPROPERTY(EditAnywhere, Category = Script)
 	bool bUsePythonScriptConversion = false;
 
@@ -683,8 +684,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = Script, meta=(EditCondition="bUsePythonScriptConversion && ConversionScriptExecution == ENiagaraPythonUpdateScriptReference::ScriptAsset", EditConditionHides))
 	FFilePath ConversionScriptAsset;
 
-	/* Custom logic to convert the contents of an existing script assignment to this script.*/
-	UPROPERTY(EditAnywhere, Category = Script, meta=(EditCondition="!bUsePythonScriptConversion", EditConditionHides))
+	/* Custom logic to convert the contents of an existing script assignment to this script. Will also be used as a fallback if a python script is configured but the environment doesn't allow executing python scripts. */
+	UPROPERTY(EditAnywhere, Category = Script)
 	TSubclassOf<UNiagaraConvertInPlaceUtilityBase> ConversionUtility;
 
 	/** Is this script experimental and less supported? */
@@ -752,6 +753,10 @@ public:
 	/** Asset reference to a python script to run when updating to this script version. */
 	UPROPERTY()
 	FFilePath ScriptAsset;
+
+	/* Custom logic to convert the contents of an existing script assignment to this script.*/
+	UPROPERTY()
+	TSubclassOf<UNiagaraVersionUpgradeBase> UpdateUtilityClass;
 
 	/** Subscriptions to parameter definitions for this script version */
 	UPROPERTY()
@@ -828,10 +833,6 @@ public:
 
 	/** Creates a shallow transient copy of this script for compilation purposes. */
 	NIAGARA_API UNiagaraScript* CreateCompilationCopy();
-
-	/** Clears out resolved runtime data.  For scripts belonging to standalone emitters the resolved data could be references to the transient
-		NiagaraSystem used for editing.  In the future all this data will be moved to live on the System itself so this will no longer be required. */
-	NIAGARA_API void ClearResolvedData();
 
 	/** A set of rules to apply when this script is used in the stack. To create your own rules, write a custom class that extends UNiagaraValidationRule. */
 	UPROPERTY(EditAnywhere, Category = "Validation", Instanced)
@@ -1079,7 +1080,9 @@ public:
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	virtual void Serialize(FArchive& Ar)override;
 	virtual void PostLoad() override;
-	
+#if WITH_EDITORONLY_DATA
+	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+#endif
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -1289,18 +1292,10 @@ public:
 #if WITH_EDITORONLY_DATA
 	TArray<FNiagaraScriptDataInterfaceInfo>& GetCachedDefaultDataInterfaces() { return CachedDefaultDataInterfaces; }
 	TConstArrayView<FNiagaraScriptDataInterfaceInfo> GetCachedDefaultDataInterfaces() const { return MakeArrayView(CachedDefaultDataInterfaces); }
-	void SetResolvedDataInterfaces(const TArray<FNiagaraScriptResolvedDataInterfaceInfo>& InResolvedDataInterfaces) { ResolvedDataInterfaces = InResolvedDataInterfaces; }
-	void SetResolvedUserDataInterfaceBindings(const TArray<FNiagaraResolvedUserDataInterfaceBinding>& InResolvedUserDataInterfaceBindings) { ResolvedUserDataInterfaceBindings = InResolvedUserDataInterfaceBindings; }
-#endif
-	TConstArrayView<FNiagaraScriptResolvedDataInterfaceInfo> GetResolvedDataInterfaces() const { return MakeArrayView(ResolvedDataInterfaces); }
-	TConstArrayView<FNiagaraResolvedUserDataInterfaceBinding> GetResolvedUserDataInterfaceBindings() const { return MakeArrayView(ResolvedUserDataInterfaceBindings); }
 
-#if WITH_EDITORONLY_DATA
 	TArrayView<FNiagaraScriptUObjectCompileInfo> GetCachedDefaultUObjects() { return CachedDefaultUObjects; }
 	TConstArrayView<FNiagaraScriptUObjectCompileInfo> GetCachedDefaultUObjects() const { return CachedDefaultUObjects; }
-	void SetResolvedUObjects(TConstArrayView<FNiagaraResolvedUObjectInfo> InResolvedUObjectInfos) { ResolvedUObjectInfos = InResolvedUObjectInfos; }
 #endif
-	TConstArrayView<FNiagaraResolvedUObjectInfo> GetResolvedUObjects() const { return MakeArrayView(ResolvedUObjectInfos); }
 
 #if STATS
 	TArrayView<const TStatId> GetStatScopeIDs() const { return MakeArrayView(StatScopesIDs); }
@@ -1309,9 +1304,6 @@ public:
 #endif
 
 	bool UsesCollection(const class UNiagaraParameterCollection* Collection)const;
-	
-	NIAGARA_API const FNiagaraScriptExecutionParameterStore* GetExecutionReadyParameterStore(ENiagaraSimTarget SimTarget);
-	void InvalidateExecutionReadyParameterStores();
 
 	bool IsScriptCooked() const
 	{
@@ -1337,30 +1329,11 @@ private:
 public:
 	static int32 NIAGARA_API LogCompileStaticVars;
 
-private:
-	/** Generates all of the function bindings for DI that don't require user data */
-	void GenerateDefaultFunctionBindings();
-
-	/** Returns whether the parameter store bindings are valid */
-	bool HasValidParameterBindings() const;
-
 #if WITH_EDITORONLY_DATA
 	/* Safely resolves soft object parameter collection references into hard references. */
 	void ResolveParameterCollectionReferences();
 
-	UPROPERTY(Transient)
-	FNiagaraScriptExecutionParameterStore ScriptExecutionParamStoreCPU;
-
-	UPROPERTY(Transient)
-	FNiagaraScriptExecutionParameterStore ScriptExecutionParamStoreGPU;
 #endif // WITH_EDITORONLY_DATA
-
-	/** The equivalent of ScriptExecutionParamStoreCPU (or GPU) cooked for the given platform.*/
-	UPROPERTY()
-	FNiagaraScriptExecutionParameterStore ScriptExecutionParamStore;
-	/** The cooked binding data between ScriptExecutionParamStore and RapidIterationParameters.*/
-	UPROPERTY()
-	TArray<FNiagaraBoundParameter> ScriptExecutionBoundParameters;
 
 #if WITH_EDITORONLY_DATA
 	class UNiagaraSystem* FindRootSystem();
@@ -1427,21 +1400,11 @@ private:
 	TArray<FNiagaraScriptDataInterfaceInfo> CachedDefaultDataInterfaces;
 #endif
 
-	UPROPERTY()
-	TArray<FNiagaraScriptResolvedDataInterfaceInfo> ResolvedDataInterfaces;
-
-	UPROPERTY()
-	TArray<FNiagaraResolvedUserDataInterfaceBinding> ResolvedUserDataInterfaceBindings;
-
 #if WITH_EDITORONLY_DATA
 	// Populated from compilation process, used to generate resolved list
 	UPROPERTY()
 	TArray<FNiagaraScriptUObjectCompileInfo> CachedDefaultUObjects;
 #endif
-
-	// Resolved objects are used to populate the script parameter stores, they are 1:1 mapping from variable -> object
-	UPROPERTY()
-	TArray<FNiagaraResolvedUObjectInfo> ResolvedUObjectInfos;
 
 	static UNiagaraDataInterface* CopyDataInterface(UNiagaraDataInterface* Src, UObject* Owner);
 

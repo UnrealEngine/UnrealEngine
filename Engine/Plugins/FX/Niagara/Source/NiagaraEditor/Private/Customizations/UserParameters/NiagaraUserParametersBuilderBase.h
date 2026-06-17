@@ -27,6 +27,11 @@ public:
 		OnRebuildChildren.ExecuteIfBound();
 	}
 	
+	void RebuildOnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload) const
+	{
+		Rebuild();
+	}
+	
 	virtual void SetOnRebuildChildren(FSimpleDelegate InOnRegenerateChildren) override
 	{
 		OnRebuildChildren = InOnRegenerateChildren;

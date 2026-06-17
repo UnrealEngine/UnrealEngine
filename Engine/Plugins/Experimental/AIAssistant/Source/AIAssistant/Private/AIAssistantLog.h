@@ -3,4 +3,4 @@
 
 #include "Logging/LogMacros.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogAIAssistant, Log, Log);
+DECLARE_LOG_CATEGORY_EXTERN(LogAIAssistant, Log, Verbose);

@@ -385,8 +385,8 @@ private:
 	/* Holds the Name of this TagContainer used for saving out expansion settings */
 	FString SettingsName;
 
-	/* Filter string used during search box */
-	FString FilterString;
+	/* Filter string tokens used during search box */
+	TArray<FString> FilterStringTokens;
 
 	/** root filter (passed in on creation) */
 	FString RootFilterString;

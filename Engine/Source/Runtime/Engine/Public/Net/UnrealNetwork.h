@@ -222,7 +222,7 @@ inline FProperty* GetReplicatedProperty(const UClass* CallingClass, const UClass
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (!(TheProperty->PropertyFlags & CPF_Net))
 	{
-		UE_LOG(LogNet, Fatal,TEXT("Attempt to replicate property '%s' that was not tagged to replicate! Please use 'Replicated' or 'ReplicatedUsing' keyword in the UPROPERTY() declaration."), *TheProperty->GetFullName());
+		UE_LOGF(LogNet, Fatal,"Attempt to replicate property '%ls' that was not tagged to replicate! Please use 'Replicated' or 'ReplicatedUsing' keyword in the UPROPERTY() declaration.", *TheProperty->GetFullName());
 	}
 #endif
 	return TheProperty;
@@ -516,15 +516,15 @@ ENGINE_API void ResetReplicatedLifetimeProperty(
 
 // This macro is for RPC parameter validation.
 // It handles the details of what should happen if a validation expression fails
-#define RPC_VALIDATE( expression )						\
-	if ( !( expression ) )								\
-	{													\
-		UE_LOG( LogNet, Warning,						\
-		TEXT("RPC_VALIDATE Failed: ")					\
-		TEXT( PREPROCESSOR_TO_STRING( expression ) )	\
-		TEXT(" File: ")									\
-		TEXT( PREPROCESSOR_TO_STRING( __FILE__ ) )		\
-		TEXT(" Line: ")									\
-		TEXT( PREPROCESSOR_TO_STRING( __LINE__ ) ) );	\
-		return false;									\
+#define RPC_VALIDATE( expression )			\
+	if ( !( expression ) )					\
+	{										\
+		UE_LOG( LogNet, Warning,			\
+		TEXT("RPC_VALIDATE Failed: ")		\
+		TEXT( UE_STRINGIZE( expression ) )	\
+		TEXT(" File: ")						\
+		TEXT( UE_STRINGIZE( __FILE__ ) )	\
+		TEXT(" Line: ")						\
+		TEXT( UE_STRINGIZE( __LINE__ ) ) );	\
+		return false;						\
 	}

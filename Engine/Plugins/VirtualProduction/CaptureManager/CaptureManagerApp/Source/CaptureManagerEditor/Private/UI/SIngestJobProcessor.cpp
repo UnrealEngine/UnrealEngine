@@ -4,6 +4,11 @@
 
 #include "IngestManagement/IngestJobProcessor.h"
 
+#include "ISettingsModule.h"
+#include "Modules/ModuleManager.h"
+#include "SWarningOrErrorBox.h"
+#include "Settings/CaptureManagerSettings.h"
+#include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScaleBox.h"
@@ -72,7 +77,7 @@ void ResetJobs(TArray<TSharedRef<FIngestJob>> InIngestJobs, TSharedPtr<FIngestJo
 
 	if (!InIngestJobProcessor->RemoveJobs(AbortedJobs))
 	{
-		UE_LOG(LogSIngestJobProcessor, Warning, TEXT("Failed to remove some jobs from the queue"));
+		UE_LOGF(LogSIngestJobProcessor, Warning, "Failed to remove some jobs from the queue");
 	}
 
 	TArray<TSharedRef<FIngestJob>> FilteredJobs = GetFilteredJobs(InIngestJobs, AbortedJobs);
@@ -81,7 +86,7 @@ void ResetJobs(TArray<TSharedRef<FIngestJob>> InIngestJobs, TSharedPtr<FIngestJo
 
 	if (!InIngestJobProcessor->AddJobs(MoveTemp(FilteredJobs)))
 	{
-		UE_LOG(LogSIngestJobProcessor, Warning, TEXT("Failed to add some jobs to the queue"));
+		UE_LOGF(LogSIngestJobProcessor, Warning, "Failed to add some jobs to the queue");
 	}
 }
 }
@@ -203,6 +208,17 @@ void SIngestJobProcessor::Construct(const FArguments& Args)
 									SNew(SButton)
 										.IsEnabled_Raw(this, &SIngestJobProcessor::StartButtonIsEnabled)
 										.Text(StartText)
+										.ToolTipText_Lambda([]
+										{
+#if !PLATFORM_WINDOWS
+											if (!SIngestJobProcessor::IsThirdPartyEncoderConfigured())
+											{
+												return LOCTEXT("StartButton_DisabledTooltip",
+													"Cannot start until Third Party Encoder is configured");
+											}
+#endif
+											return LOCTEXT("StartButton_Tooltip", "Start ingest of the queued jobs.");
+										})
 										.OnClicked_Raw(this, &SIngestJobProcessor::OnStartButtonClicked)
 								]
 								+ SHorizontalBox::Slot()
@@ -217,6 +233,26 @@ void SIngestJobProcessor::Construct(const FArguments& Args)
 								]
 						]
 
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(2.0f, 4.0f)
+				[
+					SNew(SWarningOrErrorBox)
+						.Visibility(this, &SIngestJobProcessor::GetThirdPartyEncoderWarningVisibility)
+						.MessageStyle(EMessageStyle::Warning)
+						.Message(LOCTEXT("ThirdPartyEncoderNotConfigured", "Third Party Encoder is required to start processing"))
+						[
+							SNew(SButton)
+								.TextStyle(FAppStyle::Get(), "DialogButtonText")
+								.Text(LOCTEXT("ConfigureThirdPartyEncoderButton", "Configure"))
+								.OnClicked_Lambda([]
+								{
+									FModuleManager::LoadModuleChecked<ISettingsModule>("Settings")
+										.ShowViewer("Project", "Plugins", "Capture Manager");
+									return FReply::Handled();
+								})
+						]
 				]
 		];
 }
@@ -333,7 +369,32 @@ FReply SIngestJobProcessor::OnClearButtonClicked()
 
 bool SIngestJobProcessor::StartButtonIsEnabled() const
 {
-	return !IngestJobProcessor->IsProcessing();
+	if (IngestJobProcessor->IsProcessing())
+	{
+		return false;
+	}
+#if !PLATFORM_WINDOWS
+	if (!IsThirdPartyEncoderConfigured())
+	{
+		return false;
+	}
+#endif
+	return true;
+}
+
+bool SIngestJobProcessor::IsThirdPartyEncoderConfigured()
+{
+	const UCaptureManagerSettings* Settings = GetDefault<UCaptureManagerSettings>();
+	return Settings->bEnableThirdPartyEncoder && !Settings->ThirdPartyEncoder.FilePath.IsEmpty();
+}
+
+EVisibility SIngestJobProcessor::GetThirdPartyEncoderWarningVisibility() const
+{
+#if PLATFORM_WINDOWS
+	return EVisibility::Collapsed;
+#else
+	return IsThirdPartyEncoderConfigured() ? EVisibility::Collapsed : EVisibility::Visible;
+#endif
 }
 
 FReply SIngestJobProcessor::OnStartButtonClicked()

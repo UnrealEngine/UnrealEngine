@@ -17,6 +17,7 @@
 #include "Templates/RefCounting.h"
 #include "Templates/TypeHash.h"
 #include "UObject/NameTypes.h"
+#include "VirtualTexturingFwd.h"
 
 class FRDGBuilder;
 class FRHICommandListBase;
@@ -50,16 +51,7 @@ union FVirtualTextureProducerHandle
 };
 static_assert(sizeof(FVirtualTextureProducerHandle) == sizeof(uint32), "Bad packing");
 
-/** Maximum number of virtual texture spaces that can support feedback */
-#define VIRTUALTEXTURE_MAX_FEEDBACK_SPACES 16
-
-/** Maximum number of layers that can be allocated in a single VT page table */
-#define VIRTUALTEXTURE_SPACE_MAXLAYERS 8
-
-/** Maximum dimension of VT page table texture */
-#define VIRTUALTEXTURE_LOG2_MAX_PAGETABLE_SIZE 12u
-#define VIRTUALTEXTURE_MAX_PAGETABLE_SIZE (1u << VIRTUALTEXTURE_LOG2_MAX_PAGETABLE_SIZE)
-#define VIRTUALTEXTURE_MIN_PAGETABLE_SIZE 32u
+#define VIRTUALTEXTURE_INVALID_FORCE_SPACEID 0xFF
 
 /**
  * Parameters needed to create an IAllocatedVirtualTexture
@@ -75,8 +67,9 @@ struct FAllocatedVTDescription
 	uint32 IndirectionTextureSize = 0u;
 	uint8 Dimensions = 0u;
 	uint8 NumTextureLayers = 0u;
-	uint8 ForceSpaceID = 0xff;
+	uint8 ForceSpaceID = VIRTUALTEXTURE_INVALID_FORCE_SPACEID;
 	uint8 AdaptiveLevelBias = 0u;
+	uint8 AllocatedAdaptiveBias = 0u;
 
 	/** Producer for each texture layer. */
 	FVirtualTextureProducerHandle ProducerHandle[VIRTUALTEXTURE_SPACE_MAXLAYERS];
@@ -109,6 +102,7 @@ struct FAllocatedVTDescription
 			Lhs.TileBorderSize != Rhs.TileBorderSize ||
 			Lhs.Dimensions != Rhs.Dimensions ||
 			Lhs.NumTextureLayers != Rhs.NumTextureLayers ||
+			Lhs.AllocatedAdaptiveBias != Rhs.AllocatedAdaptiveBias ||
 			Lhs.PackedFlags != Rhs.PackedFlags)
 		{
 			return false;
@@ -133,6 +127,7 @@ struct FAllocatedVTDescription
 		uint32 Hash = GetTypeHash(Description.TileSize);
 		Hash = HashCombine(Hash, GetTypeHash(Description.TileBorderSize));
 		Hash = HashCombine(Hash, GetTypeHash(Description.Dimensions));
+		Hash = HashCombine(Hash, GetTypeHash(Description.AllocatedAdaptiveBias));
 		Hash = HashCombine(Hash, GetTypeHash(Description.NumTextureLayers));
 		Hash = HashCombine(Hash, GetTypeHash(Description.PackedFlags));
 		for (uint32 LayerIndex = 0u; LayerIndex < Description.NumTextureLayers; ++LayerIndex)
@@ -146,7 +141,12 @@ struct FAllocatedVTDescription
 
 struct FVTProducerDescription
 {
+	// Disable bNotifyCompleted deprecation warnings here.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RENDERCORE_API FVTProducerDescription();
+	FVTProducerDescription(const FVTProducerDescription&) = default;
+	FVTProducerDescription& operator=(const FVTProducerDescription&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FName Name; /** Will be name of UTexture for streaming VTs, mostly here for debugging */
 	uint32 FullNameHash;
@@ -154,7 +154,10 @@ struct FVTProducerDescription
 	bool bPersistentHighestMip = true;
 	bool bContinuousUpdate = false;
 	bool bRequiresSinglePhysicalPool = false;
-	bool bNotifyCompleted = false; /** Producer will receive OnRequestsCompleted() callbacks every frame when enabled. */
+	bool bTrackSamplingHistory = false;
+	
+	UE_DEPRECATED(5.8, "OnRequestsCompleted() callbacks are deprecated for future removal. They are currently disabled by default with r.VT.EnableNotifyCompleted.")
+	bool bNotifyCompleted = false;
 	
 	uint32 TileSize = 0u;
 	uint32 TileBorderSize = 0u;
@@ -191,7 +194,7 @@ struct FVTProducerDescription
 	EVTProducerPriority Priority;
 };
 
-typedef void (FVTProducerDestroyedFunction)(const FVirtualTextureProducerHandle& InHandle, void* Baton);
+
 
 /** 
  * A Finalizer is an object that does the final work of filling the physical textures. 
@@ -289,7 +292,7 @@ class IVirtualTexture
 {
 public:
 	inline IVirtualTexture() {}
-	virtual	~IVirtualTexture() {}
+	virtual	~IVirtualTexture() = default;
 
 	/**
 	 * Gives a localized mip bias for the given local vAddress.
@@ -352,7 +355,8 @@ public:
 	/** Dump any type specific debug info. */
 	virtual void DumpToConsole(bool verbose) {}
 
-	/** Called on every virtual texture system update once all requests are completed, if bNotifyCompleted is enabled. */
+	/** Called on every virtual texture system update once all requests are completed, if bNotifyCompleted is enabled and r.VT.EnableNotifyCompleted=1. */
+	UE_DEPRECATED(5.8, "OnRequestsCompleted() callbacks are deprecated for future removal.")
 	virtual void OnRequestsCompleted() {}
 };
 
@@ -436,13 +440,14 @@ public:
 	inline uint32 GetVirtualPageX() const { return VirtualPageX; }
 	inline uint32 GetVirtualPageY() const { return VirtualPageY; }
 	inline uint32 GetMaxLevel() const { return MaxLevel; }
+	inline uint32 GetAllocatedAdaptiveBias() const { return Description.AllocatedAdaptiveBias; }
 	inline EVTPageTableFormat GetPageTableFormat() const { return PageTableFormat; }
 
 protected:
 	friend class FVirtualTextureSystem;
 	virtual void Destroy(class FVirtualTextureSystem* InSystem) = 0;
 	virtual bool TryMapLockedTiles(class FVirtualTextureSystem* InSystem) const = 0;
-	virtual ~IAllocatedVirtualTexture() {}
+	virtual ~IAllocatedVirtualTexture() = default;
 
 	FAllocatedVTDescription Description;
 	uint32 BlockWidthInTiles;
@@ -475,7 +480,7 @@ public:
 
 protected:
 	friend class FVirtualTextureSystem;
-	virtual ~IAdaptiveVirtualTexture() {}
+	virtual ~IAdaptiveVirtualTexture() = default;
 	virtual int32 GetSpaceID() const = 0;
 	virtual void Destroy(class FVirtualTextureSystem* InSystem) = 0;
 };

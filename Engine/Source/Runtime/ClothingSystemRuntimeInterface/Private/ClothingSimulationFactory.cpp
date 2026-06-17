@@ -11,6 +11,7 @@ const FName IClothingSimulationFactoryClassProvider::FeatureName = TEXT("Clothin
 
 namespace ClothingSimulationFactoryConsoleVariables
 {
+	// UE_DEPRECATED(5.7, "Use GetClothingSimulationFactory() instead.")
 	TAutoConsoleVariable<FString> CVarDefaultClothingSimulationFactoryClass(
 		TEXT("p.Cloth.DefaultClothingSimulationFactoryClass"),
 		TEXT("ChaosClothingSimulationFactory"),  // Chaos is the default provider when Chaos Cloth is enabled
@@ -20,6 +21,7 @@ namespace ClothingSimulationFactoryConsoleVariables
 		, ECVF_Cheat);
 }
 
+// UE_DEPRECATED(5.7, "Use GetClothingSimulationFactory() instead.")
 UE_AUTORTFM_ALWAYS_OPEN
 TSubclassOf<class UClothingSimulationFactory> UClothingSimulationFactory::GetDefaultClothingSimulationFactoryClass()
 {

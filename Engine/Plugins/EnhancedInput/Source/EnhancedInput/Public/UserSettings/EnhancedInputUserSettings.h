@@ -711,6 +711,12 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta=(ReturnDisplayName = "Was Successful"))
 	UE_API virtual bool SetActiveKeyProfile(const FString& InProfileId);
+
+	/**
+	 * Changes the currently active key profile the default profile. Returns true if the operation was successful.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta=(ReturnDisplayName = "Was Successful"))
+	UE_API bool SetKeyProfileToDefault();
 	
 	/** Gets the currently selected key profile */
 	UE_DEPRECATED(5.6, "Use GetActiveKeyProfileId instead ")

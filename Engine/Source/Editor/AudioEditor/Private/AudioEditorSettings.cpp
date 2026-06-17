@@ -11,7 +11,7 @@
 #include "Editor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/ConfigCacheIni.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "SSimpleComboButton.h"
 #include "ToolMenus.h"
 #include "Widgets/Input/SCheckBox.h"

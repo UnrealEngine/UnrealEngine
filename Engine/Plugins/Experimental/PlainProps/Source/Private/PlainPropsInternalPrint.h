@@ -11,7 +11,7 @@
 namespace PlainProps
 {
 
-class FYamlBuilder;
+class FMarkupBuilder;
 struct FSchemaBatch;
 struct FEnumSchema;
 struct FStructSchema;
@@ -23,20 +23,22 @@ inline TStringBuilderWithBuffer<TCHAR, 128> Print(FUtf8StringView View)
 
 ///////////////////////////////////////////////////////////////////////////////
 
-struct FYamlBuilderDeleter
+struct FMarkupBuilderDeleter
 {
-	PLAINPROPS_API void operator()(FYamlBuilder* Ptr) const;
+	PLAINPROPS_API void operator()(FMarkupBuilder* Ptr) const;
 };
-using FYamlBuilderPtr = TUniquePtr<FYamlBuilder, FYamlBuilderDeleter>;
+using FYamlBuilderPtr = TUniquePtr<FMarkupBuilder, FMarkupBuilderDeleter>;
+using FJsonBuilderPtr = TUniquePtr<FMarkupBuilder, FMarkupBuilderDeleter>;
 
 [[nodiscard]] FYamlBuilderPtr MakeYamlBuilder(FUtf8StringBuilderBase& StringBuilder);
+[[nodiscard]] FJsonBuilderPtr MakeJsonBuilder(FUtf8StringBuilderBase& StringBuilder);
 
 ///////////////////////////////////////////////////////////////////////////////
 
 class FBatchPrinter
 {
 public:
-	FBatchPrinter(FYamlBuilder& InTextBuilder, const FBatchIds& InIds);
+	FBatchPrinter(FMarkupBuilder& InMarkupBuilder, const FBatchIds& InIds);
 	~FBatchPrinter();
 
 	void PrintSchemas();
@@ -49,7 +51,7 @@ private:
 	template<typename IntType>
 	void PrintEnumConstants(TConstArrayView<FNameId> EnumNames, TConstArrayView<IntType> Constants, bool bFlagMode);
 
-	FYamlBuilder& TextBuilder;
+	FMarkupBuilder& MarkupBuilder;
 	const FBatchIds& Ids;
 };
 

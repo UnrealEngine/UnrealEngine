@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SCalibrationDiagnosticsImageViewer.h"
+
 #include "Utils/MetaHumanCalibrationUtils.h"
+#include "Utils/MetaHumanCalibrationFrameResolver.h"
+#include "Utils/MetaHumanCalibrationErrorAnalysis.h"
 
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -61,13 +64,18 @@ void SCalibrationDiagnosticsImageViewer::Construct(const FArguments& InArgs)
 	{
 		FMetaHumanCalibrationDiagnosticsCommands::Register();
 
+		TOptional<FMetaHumanCalibrationFrameResolver> ResolverOpt = FMetaHumanCalibrationFrameResolver::CreateFromCaptureData(CaptureData.Get());
+		check(ResolverOpt.IsSet());
+
+		FMetaHumanCalibrationFrameResolver Resolver = MoveTemp(ResolverOpt.GetValue());
 		for (int32 Index = 0; Index < UE::MetaHuman::Private::ExpectedNumberOfCameras; ++Index)
 		{
-			TArray<FString> ImagePaths = UE::MetaHuman::Image::GetImagePaths(CaptureData->ImageSequences[Index]);
+			TArray<FString> CameraImagePaths;
+			Resolver.GetFramePathsForCameraIndex(Index, CameraImagePaths);
 
 			TSharedPtr<SMetaHumanCalibrationSingleImageViewer> CameraImageViewer =
 				SNew(SMetaHumanCalibrationSingleImageViewer)
-				.Images(MoveTemp(ImagePaths))
+				.Images(MoveTemp(CameraImagePaths))
 				.OnAddOverlays(this, &SCalibrationDiagnosticsImageViewer::OnAddOverlays, Index)
 				.OnImageClick(this, &SCalibrationDiagnosticsImageViewer::OnImageClicked, Index);
 
@@ -255,14 +263,21 @@ void SCalibrationDiagnosticsImageViewer::SetImages(int32 InFrameId)
 
 void SCalibrationDiagnosticsImageViewer::UpdateState()
 {
-	Calculator->Invalidate();
+	if (Calculator)
+	{
+		Calculator->Invalidate();
+	}
 }
 
 void SCalibrationDiagnosticsImageViewer::ResetState()
 {
 	DetectedFrames.Empty();
+	ScrubberSlider->RemoveFrameStates();
 	ScrubberSlider->SetValue(0);
-	Calculator->Invalidate();
+	if (Calculator)
+	{
+		Calculator->Invalidate();
+	}
 	PendingValueChange = 0;
 }
 
@@ -392,9 +407,8 @@ void SCalibrationDiagnosticsImageViewer::ShowDetectedFeatures(FBox2d InUVRegion,
 		static constexpr float BaselineThickness = 1.0;
 		float Thickness = FMath::Clamp(BaselineThickness / InUVRegion.GetSize().X, MinThickness, MaxThickness);
 
-		float Normalized = FMath::Clamp(FMath::GetRangePct(0.0, Options->ReprojectionErrorThreshold, Error), 0.0, 1.0);
-
-		FLinearColor HeatColor = FLinearColor::LerpUsingHSV(FLinearColor::Green, FLinearColor::Red, Normalized);
+		static constexpr float MinReprojectionError = FMetaHumanCalibrationErrorAnalysis::MinRMS;
+		FLinearColor HeatColor = HandleErrorColor(Error, MinReprojectionError, Options->ReprojectionErrorThreshold).GetSpecifiedColor();
 
 		TArray<FVector2D> LinePoints = { ScaledCameraPoint, ScaledReprojectedPoint };
 		FSlateDrawElement::MakeLines(
@@ -481,7 +495,7 @@ void SCalibrationDiagnosticsImageViewer::ShowGridMap(FBox2d InUVRegion, const FG
 			continue;
 		}
 
-		FLinearColor Color = HandleErrorColor(Errors.RMSError, Options->RMSErrorThreshold).GetSpecifiedColor();
+		FLinearColor Color = HandleErrorColor(Errors.RMSError, FMetaHumanCalibrationErrorAnalysis::MinRMS, Options->RMSErrorThreshold).GetSpecifiedColor();
 		Color.A = 0.2f;
 
 		FVector2D ActualCellSize =
@@ -627,7 +641,7 @@ FSlateColor SCalibrationDiagnosticsImageViewer::HandleRMSErrorColor() const
 		TotalRMSError = CurrentFrameRMS.GetValue();
 	}
 
-	return HandleErrorColor(TotalRMSError, Options->RMSErrorThreshold);
+	return HandleErrorColor(TotalRMSError, FMetaHumanCalibrationErrorAnalysis::MinRMS, Options->RMSErrorThreshold);
 }
 
 FText SCalibrationDiagnosticsImageViewer::HandleErrorTextBlock(double InError) const
@@ -639,9 +653,9 @@ FText SCalibrationDiagnosticsImageViewer::HandleErrorTextBlock(double InError) c
 	return FText::AsNumber(InError, &FormattingOptions);
 }
 
-FSlateColor SCalibrationDiagnosticsImageViewer::HandleErrorColor(double InError, double InThreshold) const
+FSlateColor SCalibrationDiagnosticsImageViewer::HandleErrorColor(double InError, double InMinValue, double InThreshold) const
 {
-	float Normalized = FMath::Clamp(FMath::GetRangePct(0.0, InThreshold, InError), 0.0, 1.0);
+	float Normalized = FMath::Clamp(FMath::GetRangePct(InMinValue, InThreshold, InError), 0.0, 1.0);
 
 	FLinearColor HeatColor = FLinearColor::LerpUsingHSV(FLinearColor::Green, FLinearColor::Red, Normalized);
 
@@ -665,12 +679,15 @@ void SCalibrationDiagnosticsImageViewer::CalculateErrors(int32 InFrameIndex, boo
 		return;
 	}
 
-	Calculator->Update(Features);
-
-	if (bInUpdateUI)
+	if (Calculator)
 	{
-		CurrentFrameRMS = Calculator->GetRMSErrorForFrame(InFrameIndex);
-		CurrentFrameMean = Calculator->GetMeanErrorForFrame(InFrameIndex);
+		Calculator->Update(Features);
+
+		if (bInUpdateUI)
+		{
+			CurrentFrameRMS = Calculator->GetRMSErrorForFrame(InFrameIndex);
+			CurrentFrameMean = Calculator->GetMeanErrorForFrame(InFrameIndex);
+		}
 	}
 }
 

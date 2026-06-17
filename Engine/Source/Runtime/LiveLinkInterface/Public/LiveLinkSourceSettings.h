@@ -28,7 +28,7 @@ class ULiveLinkDefaultSourceSettings : public UObject
 public:
 	/** Default number of frames that should be buffered by a LiveLink source. */
 	UPROPERTY(config)
-	int32 DefaultSourceFrameBufferSize = 10;
+	int32 DefaultSourceFrameBufferSize = 64;
 };
 
 
@@ -201,6 +201,9 @@ public:
 	UPROPERTY()
 	TArray<FLiveLinkSourceDebugInfo> SourceDebugInfos_DEPRECATED;
 #endif
+
+	/** Get the source name that should be displayed in the UI, based on the subject's source name override and the source type. */
+	LIVELINKINTERFACE_API virtual FText GetSourceNameOverride(class ULiveLinkSubjectSettings* SubjectSettings, FText SourceType);
 
 	LIVELINKINTERFACE_API virtual void Serialize(FArchive& Ar) override;
 

@@ -86,16 +86,21 @@ private:
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 /**
+* Returns true if the "FrankenGC" is enabled.
+*/
+COREUOBJECT_API bool IsFrankenGCEnabled();
+
+/**
 * Enable/Disable merger of UE and Verse GC
 *
 * @parm bEnable If true, enable franken GC
 */
-COREUOBJECT_API void EnableFrankenGCMode(bool bEnable);
+AUTORTFM_DISABLE COREUOBJECT_API void EnableFrankenGCMode(bool bEnable);
 
 /**
 * Test to see if franken GC needs to run
 */
-COREUOBJECT_API bool ShouldFrankenGCRun();
+AUTORTFM_DISABLE COREUOBJECT_API bool ShouldFrankenGCRun();
 
 /** True during the whole time that Franken GC is collecting from both Verse and UE */
 extern COREUOBJECT_API bool GIsFrankenGCCollecting;
@@ -209,4 +214,5 @@ COREUOBJECT_API bool IsGarbageCollectingAndLockingUObjectHashTables();
 namespace UE::GC::Private
 {
 	COREUOBJECT_API void SetSkipDestroy(bool bSkip);
+	COREUOBJECT_API void RemoveFromRootForUnload(TSet<const UObject*> ObjectsToRemove);
 }

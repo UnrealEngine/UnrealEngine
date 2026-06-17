@@ -20,7 +20,7 @@ TSharedPtr<FPixelCaptureCapturer> FPixelStreamingVideoInputI420::CreateCapturer(
 			return FPixelCaptureCapturerI420::Create();
 		}
 		default:
-			UE_LOG(LogPixelStreaming, Error, TEXT("Unsupported final format %d"), FinalFormat);
+			UE_LOGF(LogPixelStreaming, Error, "Unsupported final format %d", FinalFormat);
 			return nullptr;
 	}
 }

@@ -42,6 +42,8 @@ protected:
     UE_API virtual void OnMakeNewRootDropAction(FSubobjectEditorTreeNodePtrType DroppedNodePtr) override;
     UE_API virtual void PostDragDropAction(bool bRegenerateTreeNodes) override;
 
+	UE_API virtual void UpdateTree(bool bRegenerateTreeNodes = true) override;
+
     /** Builds a context menu popup for dropping a child node onto the scene root node */
     UE_API virtual TSharedPtr<SWidget> BuildSceneRootDropActionMenu(FSubobjectEditorTreeNodePtrType DroppedOntoNodePtr, FSubobjectEditorTreeNodePtrType DroppedNodePtr) override;
 	UE_API virtual FSubobjectDataHandle AddNewSubobject(const FSubobjectDataHandle& ParentHandle, UClass* NewClass, UObject* AssetOverride, FText& OutFailReason, TUniquePtr<FScopedTransaction> InOngoingTransaction) override;
@@ -63,6 +65,8 @@ private:
 
 	/** @return the tooltip describing how many properties will be reset to the blueprint default*/
 	UE_API FText OnGetResetToBlueprintDefaultsTooltip() const;
+
+	TSharedPtr<class SBox> TreeViewOverlay;
 
 };
 

@@ -39,7 +39,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if (!ShapeTensor.HasPreparedData())
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Reshape: Input 'Shape' (name: %s) should be constant for shape inference to succeed, however it is not."), *ShapeTensor.GetName());
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Reshape: Input 'Shape' (name: %ls) should be constant for shape inference to succeed, however it is not.", *ShapeTensor.GetName());
 				return -1;
 			}
 
@@ -80,7 +80,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			const FTensorRDG& Output = *OutputTensors[0];
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorReshape, "NNE.Operator.Hlsl.Reshape");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorReshape);
 
 			AddCopyBufferPass(GraphBuilder, Output.GetBuffer(), Data.GetBuffer());
 		}

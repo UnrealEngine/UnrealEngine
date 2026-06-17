@@ -49,17 +49,17 @@ FAutoConsoleCommandWithArgsAndOutputDevice GListShaderCmd(
 #if !UE_BUILD_SHIPPING
 			if (!CVarEnableShaderMapTracking.GetValueOnGameThread())
 			{
-				UE_LOG(LogShaders, Warning, TEXT("Enable r.TrackShaderMaps in ini config to enable the functionality"));
+				UE_LOGF(LogShaders, Warning, "Enable r.TrackShaderMaps in ini config to enable the functionality");
 				return;
 			}
 			Out.Logf(TEXT("FriendlyName,OwnerName,ShaderMapHash,VertexFactoryName,ShaderTypeName,ShaderPermutation,UncompressedSizeKb,Hash,UsedForRenderingRHIPtr"));
 			FScopeLock SMAccess(&GAllShaderMapsGuard);
 			for (FShaderMapBase* ShaderMap : GAllShaderMaps)
 			{
-				TCHAR ShaderMapHash[FSHAHash::GetStringLen()+1] = {0};
+				TStringBuilder<FShaderHash::GetStringLen()+1> ShaderMapHash; // +1 for null terminator (appended when calling ToString)
 				if (ShaderMap->GetResource())
 				{
-					ShaderMap->GetResource()->GetShaderMapHash().ToString(ShaderMapHash, true);
+					ShaderMapHash << ShaderMap->GetResource()->GetShaderMapHash();
 				}
 
 				FShaderListReport Report;
@@ -74,7 +74,7 @@ FAutoConsoleCommandWithArgsAndOutputDevice GListShaderCmd(
 						const TCHAR* Hash,
 						void* Ptr)
 					{
-						Out.Logf(TEXT("%s,%s,%s,%s,%s,%d,%.2f,%s,%p"), FriendlyName, OwnerName, ShaderMapHash, VertexFactory, ShaderType, Permutation, Bytes / 1024.f, Hash, Ptr);
+						Out.Logf(TEXT("%s,%s,%s,%s,%s,%d,%.2f,%s,%p"), FriendlyName, OwnerName, ShaderMapHash.ToString(), VertexFactory, ShaderType, Permutation, Bytes / 1024.f, Hash, Ptr);
 					}
 				);
 				ShaderMap->DumpShaderList(Report);
@@ -90,15 +90,15 @@ FAutoConsoleCommandWithArgsAndOutputDevice GListShaderMapsCmd(
 		{
 			if (!CVarEnableShaderMapTracking.GetValueOnGameThread())
 			{
-				UE_LOG(LogShaders, Warning, TEXT("Enable r.TrackShaderMaps in ini config to enable the functionality"));
+				UE_LOGF(LogShaders, Warning, "Enable r.TrackShaderMaps in ini config to enable the functionality");
 				return;
 			}
 			Out.Logf(TEXT("ShaderMapName,OwnerName,NumShaders,NumPipelines,SizeKb,bUsedForRendering"));
 			FScopeLock SMAccess(&GAllShaderMapsGuard);
 			for (FShaderMapBase* ShaderMap : GAllShaderMaps)
 			{
-				FString FriendlyName = TEXT("Unknown");
-				FString OwnerName = TEXT("Unknown");
+				FString FriendlyName = "Unknown";
+				FString OwnerName = "Unknown";
 				uint32 CodeSize = ShaderMap->GetFrozenContentSize();
 				bool bUseForRendering = false;
 
@@ -322,7 +322,7 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 
 		if (bShareCode)
 		{
-			FSHAHash ResourceHash = Code->ResourceHash;
+			FShaderHash ResourceHash = Code->ResourceHash;
 			Ar << ResourceHash;
 			FShaderLibraryCooker::AddShaderCode(ShaderPlatform, Code, GetAssociatedAssets());
 		}
@@ -351,7 +351,7 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 
 		if (bShareCode)
 		{
-			FSHAHash ResourceHash;
+			FShaderHash ResourceHash;
 			Ar << ResourceHash;
 			Resource = FShaderCodeLibrary::LoadResource(ResourceHash, &Ar);
 			if (!Resource)
@@ -360,7 +360,7 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 				// also do not warn for shader platforms other than current (if the game targets more than one RHI)
 				if (FApp::CanEverRender() && ShaderPlatform == GMaxRHIShaderPlatform)
 				{
-					UE_LOG(LogShaders, Error, TEXT("Missing shader resource for hash '%s' for shader platform '%s' in the shader library while serializing asset %s"), *ResourceHash.ToString(),
+					UE_LOGF(LogShaders, Error, "Missing shader resource for hash '%ls' for shader platform '%ls' in the shader library while serializing asset %ls", *ResourceHash.ToString(),
 						*LexToString(ShaderPlatform),
 						*Ctx.SerializingAsset.ToString());
 				}
@@ -728,7 +728,7 @@ void FShaderMapContent::DumpShaderList(const FShaderMapBase& InShaderMap, FShade
 }
 #endif // !UE_BUILD_SHIPPING
 
-void FShaderMapContent::GetShaderList(const FShaderMapBase& InShaderMap, const FSHAHash& InMaterialShaderMapHash, TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
+void FShaderMapContent::GetShaderList(const FShaderMapBase& InShaderMap, uint64 InMaterialShaderMapHash, TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
 {
 	for (int32 ShaderIndex = 0; ShaderIndex < Shaders.Num(); ++ShaderIndex)
 	{
@@ -1012,23 +1012,6 @@ void FShaderMapContent::Finalize(const FShaderMapResourceCode* Code)
 
 	Shaders = MoveTemp(NewShaders);
 	ShaderHash = MoveTemp(NewShaderHash);
-}
-
-void FShaderMapContent::UpdateHash(FSHA1& Hasher) const
-{
-	for (int32 ShaderIndex = 0; ShaderIndex < Shaders.Num(); ++ShaderIndex)
-	{
-		const uint64 TypeNameHash = ShaderTypes[ShaderIndex].GetHash();
-		const int32 PermutationId = ShaderPermutations[ShaderIndex];
-		Hasher.Update((uint8*)&TypeNameHash, sizeof(TypeNameHash));
-		Hasher.Update((uint8*)&PermutationId, sizeof(PermutationId));
-	}
-
-	for (const FShaderPipeline* Pipeline : GetShaderPipelines())
-	{
-		const uint64 TypeNameHash = Pipeline->TypeName.GetHash();
-		Hasher.Update((uint8*)&TypeNameHash, sizeof(TypeNameHash));
-	}
 }
 
 void FShaderMapContent::Empty()

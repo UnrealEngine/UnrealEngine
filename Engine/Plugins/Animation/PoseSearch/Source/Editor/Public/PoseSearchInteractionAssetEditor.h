@@ -56,7 +56,6 @@ public:
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override { return TEXT("FInteractionAssetViewModel"); }
 	void Initialize(UPoseSearchInteractionAsset* InteractionAsset, const TSharedRef<FInteractionAssetPreviewScene>& PreviewScene);
-	void RemovePreviewActors();
 	void PreviewBackwardEnd();
 	void PreviewBackwardStep();
 	void PreviewBackward();
@@ -98,6 +97,7 @@ public:
 	virtual bool AllowWidgetMove() override;
 	virtual bool ShouldDrawWidget() const override;
 	virtual bool GetCustomInputCoordinateSystem(FMatrix& InMatrix, void* InData) override;
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 
 private:
 	FInteractionAssetViewModel* ViewModel = nullptr;

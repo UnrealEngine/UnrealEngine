@@ -607,7 +607,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::GetMeshPerVertexNorma
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("GetMeshPerVertexNormals: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "GetMeshPerVertexNormals: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -621,48 +621,9 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::GetMeshPerVertexNorma
 
 		if (ReadMesh.HasAttributes() && ReadMesh.Attributes()->NumNormalLayers() > 0 )
 		{
-			const FDynamicMeshNormalOverlay* NormalOverlay = ReadMesh.Attributes()->PrimaryNormals();
-
-			if (bAverageSplitVertexValues)
-			{
-				Normals.Init(FVector::Zero(), ReadMesh.MaxVertexID());
-				for (int32 tid : ReadMesh.TriangleIndicesItr())
-				{
-					if (NormalOverlay->IsSetTriangle(tid))
-					{
-						FIndex3i TriV = ReadMesh.GetTriangle(tid);
-						FVector3f A, B, C;
-						NormalOverlay->GetTriElements(tid, A, B, C);
-						Normals[TriV.A] += (FVector)A;
-						Normals[TriV.B] += (FVector)B;
-						Normals[TriV.C] += (FVector)C;
-					}
-				}
-
-				for (int32 k = 0; k < Normals.Num(); ++k)
-				{
-					if (Normals[k].SquaredLength() > 0)
-					{
-						Normalize(Normals[k]);
-					}
-				}
-			}
-			else
-			{
-				Normals.Init(FVector::UnitZ(), ReadMesh.MaxVertexID());
-				for (int32 tid : ReadMesh.TriangleIndicesItr())
-				{
-					if (NormalOverlay->IsSetTriangle(tid))
-					{
-						FIndex3i TriV = ReadMesh.GetTriangle(tid);
-						FVector3f A, B, C;
-						NormalOverlay->GetTriElements(tid, A, B, C);
-						Normals[TriV.A] = (FVector)A;
-						Normals[TriV.B] = (FVector)B;
-						Normals[TriV.C] = (FVector)C;
-					}
-				}
-			}
+			FMeshNormals MeshNormals(&ReadMesh);
+			MeshNormals.GetVertexNormalsFromOverlayNormals(bAverageSplitVertexValues ? FMeshNormals::ECombineSplitNormalsMethod::Average : FMeshNormals::ECombineSplitNormalsMethod::CopyAny);
+			Normals = MeshNormals.MoveNormals();
 
 			bIsValidNormalSet = true;
 		}
@@ -758,7 +719,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::GetMeshPerVertexTange
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("GetMeshPerVertexTangents: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "GetMeshPerVertexTangents: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -856,7 +817,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::UpdateVertexNormal(
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("UpdateVertexNormal: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "UpdateVertexNormal: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -896,11 +857,11 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::UpdateVertexNormal(
 		else   // bMergeSplitNormals == true && UniqueElementIDs.Num() > 1
 		{
 			// Note the UniqueElementIDs array must not be empty, since TriVtxElements was not empty
-			Overlay->SetElement(UniqueElementIDs[0], (FVector3f)NewValue); //-V557
+			Overlay->SetElement(UniqueElementIDs[0], (FVector3f)NewValue);
 			for (FIndex3i TriInfo : TriVtxElements)
 			{
 				FIndex3i OverlayTri = Overlay->GetTriangle(TriInfo.A);
-				OverlayTri[TriInfo.B] = UniqueElementIDs[0]; //-V557
+				OverlayTri[TriInfo.B] = UniqueElementIDs[0];
 				Overlay->SetTriangle(TriInfo.A, OverlayTri);
 			}
 		}
@@ -914,17 +875,17 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::UpdateVertexNormal(
 			|| (EditMesh.HasAttributes() && EditMesh.Attributes()->PrimaryNormals() == nullptr) 
 			|| (EditMesh.HasAttributes() && EditMesh.Attributes()->PrimaryNormals()->ElementCount() == 0) )
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("UpdateVertexNormal: TargetMesh does not have valid Normals attributes. Try computing Vertex Normals before using UpdateVertexNormal."));
+			UE_LOGF(LogGeometry, Warning, "UpdateVertexNormal: TargetMesh does not have valid Normals attributes. Try computing Vertex Normals before using UpdateVertexNormal.");
 			return;
 		}
 		if (bUpdateTangents && EditMesh.Attributes()->HasTangentSpace() == false)
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("UpdateVertexNormal: TargetMesh does not have valid Tangents attributes. Try computing Tangents before using UpdateVertexNormal."));
+			UE_LOGF(LogGeometry, Warning, "UpdateVertexNormal: TargetMesh does not have valid Tangents attributes. Try computing Tangents before using UpdateVertexNormal.");
 			return;
 		}
 		if (EditMesh.IsVertex(VertexID) == false)
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("UpdateVertexNormal: VertexID %d is not a valid vertex in TargetMesh"), VertexID);
+			UE_LOGF(LogGeometry, Warning, "UpdateVertexNormal: VertexID %d is not a valid vertex in TargetMesh", VertexID);
 			return;
 		}
 		bIsValidVertex = true;
@@ -934,7 +895,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::UpdateVertexNormal(
 			FDynamicMeshNormalOverlay* Normals = EditMesh.Attributes()->PrimaryNormals();
 			if (UpdateOverlay(EditMesh, Normals, NewNormal) == false)
 			{
-				UE_LOG(LogGeometry, Warning, TEXT("UpdateVertexNormal: VertexID %d has no existing normals in Normal Overlay. Try computing Vertex Normals before using UpdateVertexNormal."), VertexID);
+				UE_LOGF(LogGeometry, Warning, "UpdateVertexNormal: VertexID %d has no existing normals in Normal Overlay. Try computing Vertex Normals before using UpdateVertexNormal.", VertexID);
 				bIsValidVertex = false;
 			}
 		}
@@ -946,7 +907,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::UpdateVertexNormal(
 			bool bTangentYOK = UpdateOverlay(EditMesh, TangentY, NewTangentY);
 			if (bTangentXOK == false || bTangentYOK == false)
 			{
-				UE_LOG(LogGeometry, Warning, TEXT("UpdateVertexNormal: VertexID %d has no existing tangents in Tangent Overlay. Try computing Tangents before using UpdateVertexNormal."), VertexID);
+				UE_LOGF(LogGeometry, Warning, "UpdateVertexNormal: VertexID %d has no existing tangents in Tangent Overlay. Try computing Tangents before using UpdateVertexNormal.", VertexID);
 				bIsValidVertex = false;
 			}
 		}

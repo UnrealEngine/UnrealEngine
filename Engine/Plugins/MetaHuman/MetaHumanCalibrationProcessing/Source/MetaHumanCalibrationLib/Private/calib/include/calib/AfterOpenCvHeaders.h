@@ -19,6 +19,10 @@
 
 #include <calib/Defs.h>
 
+#ifdef WITH_EDITOR
+#include "PostOpenCVHeaders.h"
+#else
 CALIB_POP_MACRO("check")
+#endif
 
 #endif

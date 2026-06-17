@@ -576,7 +576,7 @@ bool FPatchBasedMeshUVGenerator::ComputeIslandsByRegionMerging(
 			return false;
 		}
 
-		//UE_LOG(LogGeometry, Warning, TEXT("ParamStep %d - PASS %d - Merged %d - Remaining %d"), CurFilterIndex, PassCount, MergedInPass, RemainingRegions.Num());
+		//UE_LOGF(LogGeometry, Warning, "ParamStep %d - PASS %d - Merged %d - Remaining %d", CurFilterIndex, PassCount, MergedInPass, RemainingRegions.Num());
 
 		PassCount++;
 		if (bDone && CurFilterIndex < (ParameterIncrements.Num()-1) )

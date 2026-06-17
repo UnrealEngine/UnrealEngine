@@ -30,6 +30,12 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.EngineClass;
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FUtf8StrPropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::Utf8Str";
+
 		/// <summary>
 		/// Construct a new property
 		/// </summary>
@@ -38,7 +44,25 @@ namespace EpicGames.UHT.Types
 		{
 			// Other caps not supported until engine support catches up
 			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef; // | UhtPropertyCaps.CanExposeOnSpawn | UhtPropertyCaps.IsParameterSupportedByBlueprint |
-				//UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.SupportsRigVM;
+															  //UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.SupportsRigVM;
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtUtf8StrProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
 		}
 
 		/// <inheritdoc/>
@@ -49,42 +73,10 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
-		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FUtf8StrPropertyParams");
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
-		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FUtf8StrPropertyParams", "UECodeGen_Private::EPropertyGenFlags::Utf8Str");
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
-		{
-			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			AppendConstInitMemberDefEnd(builder, context);
-			return builder;
-		}
-
-		/// <inheritdoc/>
 		public override bool SanitizeDefaultValue(IUhtTokenReader defaultValueReader, StringBuilder innerDefaultValue)
 		{
-			if (defaultValueReader.TryOptional("FUtf8String"))
-			{
-				defaultValueReader.Require('(');
-				StringView value = defaultValueReader.GetWrappedConstString();
-				defaultValueReader.Require(')');
-				innerDefaultValue.Append(value);
-			}
-			else
-			{
-				StringView value = defaultValueReader.GetWrappedConstString();
-				innerDefaultValue.Append(value);
-			}
+			StringView value = defaultValueReader.GetTypedConstString("FUtf8String");
+			innerDefaultValue.Append(value);
 			return true;
 		}
 
@@ -114,7 +106,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "FUtf8String")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? Utf8StrProperty(UhtPropertyResolveArgs args)
+		private static UhtUtf8StrProperty? Utf8StrProperty(UhtPropertyResolveArgs args)
 		{
 			UhtPropertySettings propertySettings = args.PropertySettings;
 			IUhtTokenReader tokenReader = args.TokenReader;

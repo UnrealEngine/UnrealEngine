@@ -3,6 +3,7 @@
 #pragma once
 
 #include "NamingTokenData.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "Utils/NamingTokenUtils.h"
 
 #include "Widgets/Views/STreeView.h"
@@ -171,6 +172,10 @@ public:
 		SLATE_EVENT(FOnItemSelected, OnItemSelected)
 		/** Event if this widget or its children receives focus. */
 		SLATE_EVENT(FSimpleDelegate, OnFocused)
+		/** Additional filter args to apply. */
+		SLATE_ARGUMENT(FNamingTokenFilterArgs, FilterArgs)
+		/** Display priority of namespaces. */
+		SLATE_ARGUMENT(TArray<FString>, NamespacePriority)
 	SLATE_END_ARGS()
 
 	virtual ~SNamingTokenDataTreeViewWidget() override;
@@ -178,7 +183,7 @@ public:
 	void Construct(const FArguments& InArgs);
 
 	/** Populate all possible tree items */
-	void PopulateTreeItems();
+	void PopulateTreeItems(const FNamingTokenFilterArgs& InFilterArgs);
 
 	/** Filter down to specific tokens and namespaces. */
 	void FilterTreeItems(const FString& InFilterText);
@@ -249,6 +254,9 @@ private:
 
 	/** Items filtered in a search. */
 	TArray<FNamingTokenDataTreeItemPtr> FilteredRootTreeItems;
+
+	/** Order to display namespaces. */
+	TArray<FString> NamespacePriority;
 
 	/** The last filter applied. */
 	FString LastFilterText;

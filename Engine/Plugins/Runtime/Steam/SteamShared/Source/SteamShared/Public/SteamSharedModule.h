@@ -10,9 +10,11 @@
 
 #define UE_API STEAMSHARED_API
 
-#define LOADING_STEAM_CLIENT_LIBRARY_DYNAMICALLY		(PLATFORM_WINDOWS || PLATFORM_MAC || (PLATFORM_LINUX && !IS_MONOLITHIC))
+#define LOADING_STEAM_CLIENT_LIBRARY_DYNAMICALLY		(PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_ANDROID || (PLATFORM_LINUX && !IS_MONOLITHIC))
 #define LOADING_STEAM_SERVER_LIBRARY_DYNAMICALLY		(PLATFORM_WINDOWS || (PLATFORM_LINUX && !IS_MONOLITHIC) || PLATFORM_MAC)
 #define LOADING_STEAM_LIBRARIES_DYNAMICALLY				(LOADING_STEAM_CLIENT_LIBRARY_DYNAMICALLY || LOADING_STEAM_SERVER_LIBRARY_DYNAMICALLY)
+
+#define STEAM_UNSUPPORTED_ANDROID_PLATFORMS				(PLATFORM_ANDROID_X64 || PLATFORM_ANDROID_X86)
 
 class FSteamSharedModule : public ISteamSharedModule
 {
@@ -27,7 +29,7 @@ public:
 	{
 	}
 
-	virtual ~FSteamSharedModule() {}
+	virtual ~FSteamSharedModule() = default;
 
 	// IModuleInterface
 	UE_API virtual void StartupModule() override;
@@ -131,7 +133,7 @@ private:
 class FSteamInstanceHandlerBase
 {
 public:
-	virtual ~FSteamInstanceHandlerBase() {}
+	virtual ~FSteamInstanceHandlerBase() = default;
 	virtual bool IsInitialized() const { return bInitialized; }
 	int32 GetGamePort() const { return GamePort; }
 

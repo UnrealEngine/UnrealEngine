@@ -83,7 +83,7 @@ class ILauncherPlatform
 {
 public:
 	/** Virtual destructor */
-	virtual ~ILauncherPlatform() {}
+	virtual ~ILauncherPlatform() = default;
 
 	/**
 	 * Determines whether the launcher can be opened.

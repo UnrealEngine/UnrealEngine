@@ -5,7 +5,7 @@ from pathlib import Path
 
 #-------------------------------------------------------------------------------
 class Insights(unrealcmd.Cmd):
-    """ Conveninent access to UnrealInsights """
+    """ Convenient access to UnrealInsights """
     trace       = unrealcmd.Arg("", "Trace ident to open from server or .utrace file")
     uiargs      = unrealcmd.Arg([str], "Additional arguments to pass to UnrealInsights")
     build       = unrealcmd.Opt(False, "Build UnrealInsights before launching")

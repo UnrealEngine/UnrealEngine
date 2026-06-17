@@ -29,15 +29,25 @@ public:
 	/** called while scrubbing, playing back, or paused */
 	virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger)
 	{
-	};
+	}
 
-	/** called when recording has started */
-	virtual void RecordingStarted(IRewindDebugger* RewindDebugger)
+	/** called when opening an analysis session */
+	virtual void AnalysisSessionOpened(IRewindDebugger* RewindDebugger)
+	{
+	}
+
+	/** called when closing an analysis session */
+	virtual void AnalysisSessionClosed(IRewindDebugger* RewindDebugger)
+	{
+	}
+
+	UE_DEPRECATED(5.8, "Use AnalysisSessionOpened instead or implement an extension inheriting from IRewindDebuggerRuntimeExtension")
+	virtual void RecordingStarted(IRewindDebugger* RewindDebugger) final
 	{
 	};
 
-	/** called when recording has ended */
-	virtual void RecordingStopped(IRewindDebugger* RewindDebugger)
+	UE_DEPRECATED(5.8, "Use AnalysisSessionClosed instead or implement an extension inheriting from IRewindDebuggerRuntimeExtension")
+	virtual void RecordingStopped(IRewindDebugger* RewindDebugger) final
 	{
 	};
 

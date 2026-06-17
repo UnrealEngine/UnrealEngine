@@ -273,6 +273,14 @@ FText::FText( FString&& InSourceString, const FTextKey& InNamespace, const FText
 {
 }
 
+#if WITH_EDITORONLY_DATA
+FText::FText( FString&& InSourceString, const FTextKey& InNamespace, const FTextKey& InKey, FString InDevNotes, uint32 InFlags )
+	: TextData(MakeRefCount<FTextHistory_Base>(FTextId(InNamespace, InKey), MoveTemp(InSourceString), MoveTemp(InDevNotes)))
+	, Flags(InFlags)
+{
+}
+#endif
+
 FText::FText(FText&& Other)
 	: TextData(MoveTemp(Other.TextData))
 	, Flags(Other.Flags)
@@ -294,17 +302,6 @@ FText& FText::operator=(FText&& Other)
 		Other.Flags = 0;
 	}
 	return *this;
-}
-
-void FText::AutoRTFMAssignFromOpenToClosed(FText& Closed, const FText& Open)
-{
-	// Copy (instead of move) in a closed transaction to ensure the ref-counts
-	// are correctly tracked in the transaction.
-	const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
-	{
-		Closed = Open; 
-	});
-	ensure(AutoRTFM::EContextStatus::OnTrack == Status);
 }
 
 const ITextData& FText::GetTextData() const
@@ -804,7 +801,7 @@ FText FText::AsMemory(uint64 NumBytes, const FNumberFormattingOptions* const Opt
 
 	static const TCHAR* Prefixes = TEXT("KMGTPEZYkMGTPEZY");
 	int32 Prefix = 0;
-	FString Suffix = TEXT("iB");
+	FString Suffix = "iB";
 	uint64 Unit = 1024;
 	if (UnitStandard == EMemoryUnitStandard::SI)
 	{
@@ -817,7 +814,7 @@ FText FText::AsMemory(uint64 NumBytes, const FNumberFormattingOptions* const Opt
 	if (NumBytes < 1000)
 	{
 		Args.Add( TEXT("Number"), FText::AsNumber( NumBytes, Options, TargetCulture) );
-		Args.Add( TEXT("Unit"), FText::FromString( FString( TEXT("B") ) ) );
+		Args.Add( TEXT("Unit"), FText::FromString( FString( "B" ) ) );
 		return FText::Format( NSLOCTEXT("Internationalization", "ComputerMemoryFormatting", "{Number} {Unit}"), Args );
 	}
 	while (NumBytes >= (1000000))
@@ -835,6 +832,52 @@ FText FText::AsMemory(uint64 NumBytes, const FNumberFormattingOptions* const Opt
 FText FText::AsMemory(uint64 NumBytes, EMemoryUnitStandard UnitStandard)
 {
 	return FText::AsMemory(NumBytes, nullptr, nullptr, UnitStandard);
+}
+
+FText FText::AsMemory(uint64 NumBytes, EMemoryUnit Unit, const FNumberFormattingOptions* const Options, const FCulturePtr& TargetCulture)
+{
+	if (Unit == EMemoryUnit::Auto_IEC || Unit == EMemoryUnit::Auto_SI)
+	{
+		return FText::AsMemory(NumBytes, Options, TargetCulture, Unit == EMemoryUnit::Auto_IEC ? EMemoryUnitStandard::IEC : EMemoryUnitStandard::SI);
+	}
+
+	checkf(FInternationalization::Get().IsInitialized() == true, TEXT("FInternationalization is not initialized. An FText formatting method was likely used in static object initialization - this is not supported."));
+
+	if (Unit == EMemoryUnit::Unit_Bytes)
+	{
+		FFormatNamedArguments Args;
+		Args.Add(TEXT("Number"), FText::AsNumber(NumBytes, Options, TargetCulture));
+		Args.Add(TEXT("Unit"), FText::FromString(TEXT("B")));
+		return FText::Format(NSLOCTEXT("Internationalization", "ComputerMemoryFormatting", "{Number} {Unit}"), Args);
+	}
+
+	static_assert((int32)EMemoryUnit::Unit_EiB - (int32)EMemoryUnit::Unit_KiB == 5, "IEC units must be contiguous in ascending order from Unit_KiB to Unit_EiB");
+	static_assert((int32)EMemoryUnit::Unit_EB - (int32)EMemoryUnit::Unit_KB == 5, "SI units must be contiguous in ascending order from Unit_KB to Unit_EB");
+	static_assert((int32)EMemoryUnit::Auto_SI > (int32)EMemoryUnit::Unit_EiB, "Auto_SI must be ordered after all IEC units for the bIEC range check to be correct");
+	static_assert((int32)EMemoryUnit::Unit_KB > (int32)EMemoryUnit::Auto_SI, "SI units must be ordered after Auto_SI for the offset calculation to be correct");
+
+	static const TCHAR* IECPrefixes = TEXT("KMGTPE");
+	static const TCHAR* SIPrefixes = TEXT("kMGTPE");
+
+	const bool bIEC = (Unit >= EMemoryUnit::Unit_KiB && Unit <= EMemoryUnit::Unit_EiB);
+	const int32 PrefixIndex = bIEC
+		? (int32)Unit - (int32)EMemoryUnit::Unit_KiB
+		: (int32)Unit - (int32)EMemoryUnit::Unit_KB;
+	const uint64 UnitDivisor = bIEC ? 1024ull : 1000ull;
+	const TCHAR* Prefixes = bIEC ? IECPrefixes : SIPrefixes;
+	const TCHAR* Suffix = bIEC ? TEXT("iB") : TEXT("B");
+
+	uint64 Divisor = 1;
+	for (int32 i = 0; i <= PrefixIndex; ++i)
+	{
+		Divisor *= UnitDivisor;
+	}
+
+	const double Value = (double)NumBytes / (double)Divisor;
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("Number"), FText::AsNumber(Value, Options, TargetCulture));
+	Args.Add(TEXT("Unit"), FText::FromString(FString::ConstructFromPtrSize(&Prefixes[PrefixIndex], 1) + Suffix));
+	return FText::Format(NSLOCTEXT("Internationalization", "ComputerMemoryFormatting", "{Number} {Unit}"), Args);
 }
 
 FString FText::GetInvariantTimeZone()
@@ -886,11 +929,11 @@ void FText::SerializeText(FStructuredArchive::FSlot Slot, FText& Value)
 	{
 		if (!!(Value.Flags & ETextFlag::ConvertedProperty))
 		{
-			UE_LOG(LogText, Warning, TEXT("Saving FText \"%s\" which has been converted at load time please resave source package %s to avoid determinisitic cook and localization issues."), *Value.ToString(), *UnderlyingArchive.GetArchiveName());
+			UE_LOGF(LogText, Warning, "Saving FText \"%ls\" which has been converted at load time please resave source package %ls to avoid determinisitic cook and localization issues.", *Value.ToString(), *UnderlyingArchive.GetArchiveName());
 		}
 		else if (!!(Value.Flags & ETextFlag::InitializedFromString))
 		{
-			UE_LOG(LogText, Warning, TEXT("Saving FText \"%s\" which has been initialized from FString at cook time resave of source package %s may fix issue."), *Value.ToString(), *UnderlyingArchive.GetArchiveName())
+			UE_LOGF(LogText, Warning, "Saving FText \"%ls\" which has been initialized from FString at cook time resave of source package %ls may fix issue.", *Value.ToString(), *UnderlyingArchive.GetArchiveName())
 		}
 	}
 #endif
@@ -1052,7 +1095,7 @@ void FText::SerializeText(FStructuredArchive::FSlot Slot, FText& Value)
 	// Validate
 	//if( Ar.IsLoading() && Ar.IsPersistent() && !Value.Key.IsValid() )
 	//{
-	//	UE_LOG( LogText, Error, TEXT("Loaded an FText from a persistent archive but lacking a key (Namespace:%s, Source:%s)."), Value.Namespace.Get() ? **Value.Namespace : TEXT(""), Value.SourceString.Get() ? **Value.SourceString : TEXT("") );
+	//	UE_LOGF( LogText, Error, "Loaded an FText from a persistent archive but lacking a key (Namespace:%ls, Source:%ls).", Value.Namespace.Get() ? **Value.Namespace : TEXT(""), Value.SourceString.Get() ? **Value.SourceString : TEXT("") );
 	//}
 
 	if( Value.ShouldGatherForLocalization() )
@@ -1065,6 +1108,16 @@ void FText::SerializeText(FStructuredArchive::FSlot Slot, FText& Value)
 FText FText::ChangeKey( const FTextKey& Namespace, const FTextKey& Key, const FText& Text )
 {
 	return FText(FString(*Text.GetTextData().GetSourceString()), Namespace, Key, 0);
+}
+
+FText FText::ChangeKey( const FTextKey& Namespace, const FTextKey& Key, const FText& Text, const FString& Notes )
+{
+	return FText(FString(*Text.GetTextData().GetSourceString()), Namespace, Key, Notes, 0);
+}
+
+const FString& FText::GetDevNotes() const
+{
+	return GetTextData().GetTextHistory().GetDevNotes();
 }
 #endif
 
@@ -1223,6 +1276,31 @@ FText FText::AsCultureInvariant( FText Text )
 	return NewText;
 }
 
+#if WITH_EDITORONLY_DATA
+FText FText::AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, const TCHAR* String, FStringView InDevNotes)
+{
+	return FText::AsLocalizable_Advanced(Namespace, Key, FStringView(String), InDevNotes);
+}
+
+FText FText::AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FStringView String, FStringView InDevNotes)
+{
+	return String.IsEmpty() 
+		? FText::GetEmpty() 
+		: FTextCache::Get().FindOrCache(String, FTextId(Namespace, Key), InDevNotes);
+}
+
+FText FText::AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FString&& String, FStringView InDevNotes)
+{
+	return String.IsEmpty() 
+		? FText::GetEmpty() 
+		: FTextCache::Get().FindOrCache(MoveTemp(String), FTextId(Namespace, Key), InDevNotes);
+}
+
+FText FText::AsLocalizable_Advanced_LocText(const TCHAR* Namespace, const TCHAR* Key, const TCHAR* String, FStringView InDevNotes)
+{
+	return FText::AsLocalizable_Advanced(Namespace, Key, FStringView(String), InDevNotes);
+}
+#else
 FText FText::AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, const TCHAR* String)
 {
 	return FText::AsLocalizable_Advanced(Namespace, Key, FStringView(String));
@@ -1246,6 +1324,7 @@ FText FText::AsLocalizable_Advanced_LocText(const TCHAR* Namespace, const TCHAR*
 {
 	return FText::AsLocalizable_Advanced(Namespace, Key, FStringView(String));
 }
+#endif
 
 bool FText::FindTextInLiveTable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FText& OutText, const FString* const SourceString)
 {
@@ -1331,21 +1410,28 @@ bool FText::ShouldGatherForLocalization() const
 		return false;
 	}
 
-	const FString& SourceString = GetTextData().GetSourceString();
+	return !(Flags & (ETextFlag::CultureInvariant | ETextFlag::Transient))
+		&& !IsFromStringTable() 
+		&& FText::ShouldGatherForLocalization(GetTextData().GetSourceString());
+}
 
-	auto IsAllWhitespace = [](const FString& String) -> bool
+bool FText::ShouldGatherForLocalization(FStringView SourceString)
+{
+	// Don't gather empty strings
+	if (SourceString.IsEmpty())
 	{
-		for(int32 i = 0; i < String.Len(); ++i)
-		{
-			if( !FTextChar::IsWhitespace( String[i] ) )
-			{
-				return false;
-			}
-		}
-		return true;
-	};
+		return false;
+	}
 
-	return !((Flags & ETextFlag::CultureInvariant) || (Flags & ETextFlag::Transient)) && !IsFromStringTable() && !SourceString.IsEmpty() && !IsAllWhitespace(SourceString);
+	// Don't gather strings that are whitespace only
+	for (const TCHAR Char : SourceString)
+	{
+		if (!FTextChar::IsWhitespace(Char))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void FText::PreloadStringTable( FName InTableId, const FTextKey& InKey )
@@ -1611,7 +1697,7 @@ const TCHAR* FFormatArgumentValue::FromExportedString(const TCHAR* Buffer)
 {
 	// Is this a text gender?
 	{
-		static const FString TextGenderMarker = TEXT("ETextGender::");
+		static const FString TextGenderMarker = "ETextGender::";
 
 		ETextGender LocalGender = ETextGender::Masculine;
 		const TCHAR* Result = TextStringificationUtil::ReadScopedEnumFromBuffer(Buffer, TextGenderMarker, LocalGender);
@@ -1960,21 +2046,6 @@ const TCHAR* FTextStringHelper::ReadFromBuffer(const TCHAR* Buffer, FText& OutVa
 	}
 }
 
-bool FTextStringHelper::ReadFromString(const TCHAR* Buffer, FText& OutValue, const TCHAR* TextNamespace, const TCHAR* PackageNamespace, int32* OutNumCharsRead, const bool bRequiresQuotes, const EStringTableLoadingPolicy InLoadingPolicy)
-{
-	const TCHAR* const Start = Buffer;
-	Buffer = ReadFromBuffer(Buffer, OutValue, TextNamespace, PackageNamespace, bRequiresQuotes);
-	if (Buffer)
-	{
-		if (OutNumCharsRead)
-		{
-			*OutNumCharsRead = UE_PTRDIFF_TO_INT32(Buffer - Start);
-		}
-		return true;
-	}
-	return false;
-}
-
 void FTextStringHelper::WriteToBuffer(FString& Buffer, const FText& Value, const bool bRequiresQuotes, const bool bStripPackageNamespace)
 {
 	// Culture invariant text?
@@ -2002,12 +2073,6 @@ void FTextStringHelper::WriteToBuffer(FString& Buffer, const FText& Value, const
 	{
 		Buffer += Value.ToString();
 	}
-}
-
-bool FTextStringHelper::WriteToString(FString& Buffer, const FText& Value, const bool bRequiresQuotes)
-{
-	WriteToBuffer(Buffer, Value, bRequiresQuotes);
-	return true;
 }
 
 bool FTextStringHelper::IsComplexText(const TCHAR* Buffer)
@@ -2136,29 +2201,27 @@ UTF32CHAR FTextChar::GetCodepoint(const TCHAR* Buffer, int32* OutNumTCHARInCodep
 		return 0;
 	}
 
-    UTF32CHAR Codepoint = 0;
+	UTF32CHAR Codepoint = 0;
 
-#if !PLATFORM_TCHAR_IS_4_BYTES
 	const TCHAR NextChar = *(Buffer + 1);
-    if (NextChar && StringConv::IsHighSurrogate(*Buffer) && StringConv::IsLowSurrogate(NextChar))
-    {
-        Codepoint = StringConv::EncodeSurrogate(*Buffer, NextChar);
-        if (OutNumTCHARInCodepoint)
-        {
-            *OutNumTCHARInCodepoint = 2;
-        }
-    }
-    else
-#endif  // !PLATFORM_TCHAR_IS_4_BYTES
-    {
-        Codepoint = *Buffer;
-        if (OutNumTCHARInCodepoint)
-        {
-            *OutNumTCHARInCodepoint = 1;
-        }
-    }
+	if (NextChar && StringConv::IsHighSurrogate(*Buffer) && StringConv::IsLowSurrogate(NextChar))
+	{
+		Codepoint = StringConv::EncodeSurrogate(*Buffer, NextChar);
+		if (OutNumTCHARInCodepoint)
+		{
+			*OutNumTCHARInCodepoint = 2;
+		}
+	}
+	else
+	{
+		Codepoint = *Buffer;
+		if (OutNumTCHARInCodepoint)
+		{
+			*OutNumTCHARInCodepoint = 1;
+		}
+	}
 
-    return Codepoint;
+	return Codepoint;
 }
 
 bool FTextChar::ConvertCodepointToString(const UTF32CHAR Codepoint, FString& OutString)
@@ -2181,7 +2244,6 @@ bool FTextChar::AppendCodepointToString(const UTF32CHAR Codepoint, FString& OutS
 		return false;
 	}
 
-#if !PLATFORM_TCHAR_IS_4_BYTES
 	if (StringConv::IsEncodedSurrogate(Codepoint))
 	{
 		uint16 HighSurrogate = 0;
@@ -2197,7 +2259,6 @@ bool FTextChar::AppendCodepointToString(const UTF32CHAR Codepoint, FString& OutS
 		return false;
 	}
 	else
-#endif	// !PLATFORM_TCHAR_IS_4_BYTES
 	{
 		OutString.AppendChar((TCHAR)Codepoint);
 	}

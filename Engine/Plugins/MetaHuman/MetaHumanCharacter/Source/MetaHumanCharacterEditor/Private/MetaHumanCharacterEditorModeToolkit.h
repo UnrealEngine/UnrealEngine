@@ -7,6 +7,8 @@
 #include "UI/Widgets/SMetaHumanCharacterEditorAssetViewsPanel.h"
 
 enum class EToolShutdownType : uint8;
+class FMetaHumanCurveDataController;
+class SEditorViewport;
 
 /**
  * The Mode toolkit is responsible for the panel on the side in the asset editor
@@ -37,13 +39,19 @@ public:
 	virtual void PostWarning(const FText& InMessage);
 	virtual void ClearWarning();
 
+	/** Updates warning text dependent on rigging state and if downloading textures*/
+	void UpdateWarningText();
+
 private:
 
+	/* Getters */
+	TSharedPtr<SEditorViewport> GetEditorViewport() const;
 	EVisibility GetCustomWarningVisibility() const;
+	bool IsViewportModeVisible() const;
 	FText GetCustomWarning() const;
 
 	/** Creates the toolbar widget used to display the subtools of the given tool. */
-	TSharedRef<SWidget> CreateSubToolsToolbar(TNotNull<UInteractiveTool*> Tool) const;
+	TSharedRef<SWidget> CreateSubToolsToolbar(TNotNull<UInteractiveTool*> Tool, bool bUseLabel = true) const;
 
 	/** Creates the view used to display the current active tool. */
 	TSharedRef<SWidget> CreateToolView(UInteractiveTool* Tool);
@@ -59,6 +67,12 @@ private:
 
 	/** Creates the tool palettes and register them in the FToolkitBuilder.  */
 	void RegisterPalettes();
+	
+	/** Initializes the viewport widget. */
+	void InitializeViewport();
+
+	/** Updates the viewport according to the active tool. */
+	void UpdateViewport(UInteractiveTool* Tool, bool bOnToolEnded = false);
 
 	/** Updates the active tool view widget according to the active tool. */
 	void UpdateActiveToolViewWidget();
@@ -69,6 +83,9 @@ private:
 	/** Updates the active tool view status according to the active tool. */
 	void UpdateActiveToolViewStatus();
 
+	/** Updates the tracker image viewer in the viewport overlay. */
+	void UpdateTrackerImageViewer();
+
 	/** Handles the activation of auto-activating tools. */
 	void HandleAutoActivatingTools();
 
@@ -78,11 +95,26 @@ private:
 	/** Handles the shutdown of a tool. */
 	void HandleToolShutdown();
 
+	/** Checks if a tool can be activated after checking the body state. */
+	bool CanActivateToolAfterBodyStateCheck();
+
 	/** Called when the active palette has been changed. */
 	void OnActivePaletteChanged();
 
 	/** Called when the property set of a tool with subtools gets modified. */
 	void OnSubToolPropertySetsModified(UInteractiveTool* Tool, const FName ToolName);
+
+	/** Called when the editor viewport widget is resized */
+	void OnViewportResized(FVector2D InSize);
+
+	/** Called when the visibility of the tracker image viewer changes. */
+	void OnTrackerImageVisibilityChanged(bool bIsVisible);
+
+	/** Returns the size of the tracker image viewer in the viewport overlay. */
+	FVector2D GetTrackerViewerImageSize() const;
+
+	/** Returns true if the viewport should display the tracking points of the active tool. */
+	bool ShouldDrawTrackingPointsOnViewport() const;
 
 private:
 	/** Widget used to display warning messages raised by tools */
@@ -105,6 +137,9 @@ private:
 
 	/** Contains the Active Tool view */
 	TSharedPtr<SWidget> ActiveToolView;
+
+	/** Contains the overlay for the viewport */
+	TSharedPtr<SWidget> ViewportOverlayWidget;
 
 	/** The map used for remembering the last active tool of a mode */
 	TMap<FName, FName> ModeNameToLastActiveToolNameMap;

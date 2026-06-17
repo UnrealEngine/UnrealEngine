@@ -31,11 +31,11 @@ FConditionalScopeLogTime::~FConditionalScopeLogTime()
 			Cumulative->Value++;
 
 			const double Average = Cumulative->Key / (double)Cumulative->Value;
-			UE_LOG( LogStats, Log, TEXT( "%32s - %6.3f %s - Total %6.2f s / %5u / %6.3f %s" ), *Name, GetDisplayScopedTime(ScopedTime), *DisplayUnitsString, Cumulative->Key, Cumulative->Value, GetDisplayScopedTime(Average), *DisplayUnitsString );
+			UE_LOGF( LogStats, Log, "%32ls - %6.3f %ls - Total %6.2f s / %5u / %6.3f %ls", *Name, GetDisplayScopedTime(ScopedTime), *DisplayUnitsString, Cumulative->Key, Cumulative->Value, GetDisplayScopedTime(Average), *DisplayUnitsString );
 		}
 		else
 		{
-			UE_LOG( LogStats, Log, TEXT( "%32s - %6.3f %s" ), *Name, GetDisplayScopedTime(ScopedTime), *DisplayUnitsString );
+			UE_LOGF( LogStats, Log, "%32ls - %6.3f %ls", *Name, GetDisplayScopedTime(ScopedTime), *DisplayUnitsString );
 		}
 	}
 }

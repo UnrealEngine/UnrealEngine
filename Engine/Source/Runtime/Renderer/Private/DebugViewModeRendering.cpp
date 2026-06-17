@@ -5,22 +5,60 @@ DebugViewModeRendering.cpp: Contains definitions for rendering debug viewmodes.
 =============================================================================*/
 
 #include "DebugViewModeRendering.h"
-#include "Materials/Material.h"
-#include "MobileBasePassRendering.h"
-#include "PrimitiveSceneInfo.h"
-#include "ScenePrivate.h"
-#include "PostProcess/PostProcessing.h"
-#include "PostProcess/PostProcessVisualizeComplexity.h"
-#include "PostProcess/PostProcessStreamingAccuracyLegend.h"
-#include "PostProcess/PostProcessSelectionOutline.h"
-#include "PostProcess/PostProcessCompositeEditorPrimitives.h"
-#include "PostProcess/PostProcessUpscale.h"
-#include "PostProcess/TemporalAA.h"
-#include "SceneRendering.h"
-#include "DeferredShadingRenderer.h"
+#include "CoreMinimal.h"
+#include "BasePassRendering.h"
+#include "CanvasTypes.h"
+#include "Containers/ArrayView.h"
+#include "Containers/StaticArray.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "DebugViewModeHelpers.h"
+#include "DebugViewModeInterface.h"
+#include "DecalRenderingShared.h"
+#include "DepthRendering.h"
+#include "Engine/Engine.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/StreamableRenderAsset.h"
+#include "Engine/Texture.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
+#include "GBufferInfo.h"
+#include "HAL/IConsoleManager.h"
+#include "InstanceCulling/InstanceCullingContext.h"
+#include "LightMapRendering.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "MaterialShader.h"
+#include "MaterialShaderType.h"
+#include "MaterialShared.h"
+#include "Math/Color.h"
+#include "MeshBatch.h"
+#include "MeshDrawCommands.h"
+#include "MeshDrawShaderBindings.h"
+#include "MeshMaterialShader.h"
+#include "MeshMaterialShaderType.h"
+#include "MeshPassProcessor.h"
 #include "MeshPassProcessor.inl"
-#include "TextureResource.h"
 #include "MeshUVChannelInfo.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "MobileBasePassRendering.h"
+#include "MultiGPU.h"
+#include "PostProcess/PostProcessVisualizeComplexity.h"
+#include "PrimitiveSceneProxy.h"
+#include "RenderGraphBuilder.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIResources.h"
+#include "SceneInterface.h"
+#include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneRenderTargetParameters.h"
+#include "SceneTextures.h"
+#include "SceneUtils.h"
+#include "SceneView.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShowFlags.h"
+#include "TextureResource.h"
+#include "VelocityRendering.h"
+#include "VertexFactory.h"
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FDebugViewModeUniformParameters, "DebugViewModeStruct");
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FDebugViewModePassUniformParameters, "DebugViewModePass", SceneTextures);
@@ -123,6 +161,13 @@ void SetupDebugViewModePassUniformBufferConstants(const FViewInfo& ViewInfo, FDe
 		{
 			Colors = &GEngine->HLODColorationColors;
 		}
+		else if (ViewInfo.Family->EngineShowFlags.StreamingTextureDeficit
+		      || ViewInfo.Family->EngineShowFlags.StreamingTextureResidency
+		      || ViewInfo.Family->EngineShowFlags.StreamingMeshLODDeficit
+		      || ViewInfo.Family->EngineShowFlags.StreamingMeshLODResidency)
+		{
+			Colors = &GEngine->StreamingDeficitColors;
+		}
 
 		const int32 NumColors = Colors ? FMath::Min<int32>(NumLODColorationColors, Colors->Num()) : 0;
 		int32 ColorIndex = 0;
@@ -162,7 +207,17 @@ TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePas
 
 static bool ShouldCompileDebugViewModeShaders(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
-	if (!SupportDebugViewModes())
+	if (ForceEnableDebugViewSupport(Parameters.Platform))
+	{
+		return true;
+	}
+
+	if (ForceDisableDebugViewSupport(Parameters.Platform))
+	{
+		return false;
+	}
+
+	if (Parameters.VertexFactoryType && Parameters.VertexFactoryType->SupportsNaniteRendering())
 	{
 		return false;
 	}
@@ -356,6 +411,8 @@ void FDebugViewModePS::ModifyCompilationEnvironment(const FMaterialShaderPermuta
 		OutEnvironment.SetDefine(DebugViewShaderModeToString(static_cast<EDebugViewShaderMode>(i)), i);
 	}
 
+	OutEnvironment.SetDefine(TEXT("NUM_LOD_COLORATION_COLORS"), (uint32)NumLODColorationColors);
+
 	FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 }
 
@@ -426,6 +483,99 @@ FDebugViewModeMeshProcessor::FDebugViewModeMeshProcessor(
 	}
 }
 
+/** Compute the worst-case texture streaming deficit across all textures in a material (uncached). */
+int32 ComputeTextureStreamingDeficitForMaterial(const FMaterialRenderProxy& MaterialRenderProxy, const FMaterial& Material, bool bUseWantedMips)
+{
+#if !UE_BUILD_SHIPPING
+	int32 MaxDeficit = 0;
+	FMaterialRenderContext MaterialContext(&MaterialRenderProxy, Material, nullptr);
+	const FUniformExpressionSet& UniformExpressions = Material.GetUniformExpressions();
+	EMaterialTextureParameterType TextureTypes[] = { EMaterialTextureParameterType::Standard2D, EMaterialTextureParameterType::Virtual };
+
+	for (EMaterialTextureParameterType TextureType : TextureTypes)
+	{
+		for (int32 ParameterIndex = 0; ParameterIndex < UniformExpressions.GetNumTextures(TextureType); ++ParameterIndex)
+		{
+			const UTexture* Texture = nullptr;
+			UniformExpressions.GetTextureValue(TextureType, ParameterIndex, MaterialContext, Material, Texture);
+			if (!Texture || !Texture->IsStreamable())
+			{
+				continue;
+			}
+
+			const FStreamableRenderResourceState State = Texture->GetStreamableResourceState();
+			if (!State.bSupportsStreaming || State.MaxNumLODs == 0)
+			{
+				continue;
+			}
+
+			int32 Deficit;
+			if (bUseWantedMips)
+			{
+				const uint8 WantedLODs = Texture->GetCachedNumWantedLODs();
+				Deficit = (WantedLODs > 0) ? FMath::Max(0, (int32)WantedLODs - (int32)State.NumResidentLODs) : 0;
+			}
+			else
+			{
+				Deficit = FMath::Max(0, (int32)State.MaxNumLODs - (int32)State.NumResidentLODs);
+			}
+
+			MaxDeficit = FMath::Max(MaxDeficit, Deficit);
+		}
+	}
+	return FMath::Clamp(MaxDeficit, 0, NumLODColorationColors - 1);
+#else
+	return 0;
+#endif
+}
+
+/** Cached lookup: returns per-proxy texture streaming deficit, computing only on first access. */
+static int32 ComputeTextureStreamingDeficit(const FMaterialRenderProxy& MaterialRenderProxy, const FMaterial& Material, bool bUseWantedMips, TMap<const FMaterialRenderProxy*, int32>& Cache)
+{
+#if !UE_BUILD_SHIPPING
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeTextureStreamingDeficit);
+
+	// Cache by FMaterialRenderProxy
+	const FMaterialRenderProxy* CacheKey = &MaterialRenderProxy;
+	if (int32* Cached = Cache.Find(CacheKey))
+	{
+		return *Cached;
+	}
+
+	int32 Result = ComputeTextureStreamingDeficitForMaterial(MaterialRenderProxy, Material, bUseWantedMips);
+	Cache.Add(CacheKey, Result);
+	return Result;
+#else
+	return 0;
+#endif
+}
+
+/** Compute mesh LOD streaming deficit from the scene proxy. */
+static int32 ComputeMeshStreamingDeficit(const FPrimitiveSceneProxy* PrimitiveSceneProxy, bool bUseWantedMips)
+{
+#if !UE_BUILD_SHIPPING
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeMeshStreamingDeficit);
+	if (!PrimitiveSceneProxy)
+	{
+		return 0;
+	}
+
+	if (bUseWantedMips)
+	{
+		uint8 Deficit = PrimitiveSceneProxy->GetStreamingLODWantedDeficit();
+		return FMath::Clamp((int32)Deficit, 0, NumLODColorationColors - 1);
+	}
+	else
+	{
+		// Absolute residency: FirstLODIdx == number of missing LODs from the top
+		uint8 FirstAvailableLOD = PrimitiveSceneProxy->GetCurrentFirstLODIdx_RenderThread();
+		return FMath::Clamp((int32)FirstAvailableLOD, 0, NumLODColorationColors - 1);
+	}
+#else
+	return 0;
+#endif
+}
+
 void FDebugViewModeMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId)
 {
 	if (!DebugViewModeInterface)
@@ -464,22 +614,48 @@ void FDebugViewModeMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBa
 	const FMeshDrawingPolicyOverrideSettings OverrideSettings = ComputeMeshOverrideSettings(MeshBatch);
 	const ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(*BatchMaterial, OverrideSettings);
 	const ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(*BatchMaterial, OverrideSettings);
+	const bool bDitheredLODTransition = MeshBatch.bDitheredLODTransition && MeshBatch.CachedLODDither != FMeshBatch::EDitherState::None;
 
 	FMeshPassProcessorRenderState DrawRenderState;
-
 	FDebugViewModeInterface::FRenderState InterfaceRenderState;
-	DebugViewModeInterface->SetDrawRenderState(DebugViewMode, BatchMaterial->GetBlendMode(), InterfaceRenderState, Scene ? (Scene->GetShadingPath() == EShadingPath::Deferred && Scene->EarlyZPassMode != DDM_NonMaskedOnly) : false);
+	DebugViewModeInterface->SetDrawRenderState(DebugViewMode, BatchMaterial->GetBlendMode(), InterfaceRenderState, Scene ? (Scene->GetShadingPath() == EShadingPath::Deferred && Scene->EarlyZPassMode != DDM_NonMaskedOnly) : false, bDitheredLODTransition);
 	DrawRenderState.SetBlendState(InterfaceRenderState.BlendState);
 	DrawRenderState.SetDepthStencilState(InterfaceRenderState.DepthStencilState);
+
+	int32 DebugLODIndex = MeshBatch.VisualizeLODIndex;
+	if (ViewIfDynamicMeshCommand)
+	{
+		const FEngineShowFlags& ViewFlags = ViewIfDynamicMeshCommand->Family->EngineShowFlags;
+		if (ViewFlags.StreamingTextureDeficit)
+		{
+			DebugLODIndex = ComputeTextureStreamingDeficit(*MaterialRenderProxy, *Material, /*bUseWantedMips=*/ true, TextureStreamingDeficitCache);
+		}
+		else if (ViewFlags.StreamingTextureResidency)
+		{
+			DebugLODIndex = ComputeTextureStreamingDeficit(*MaterialRenderProxy, *Material, /*bUseWantedMips=*/ false, TextureStreamingDeficitCache);
+		}
+		else if (ViewFlags.StreamingMeshLODDeficit)
+		{
+			DebugLODIndex = ComputeMeshStreamingDeficit(PrimitiveSceneProxy, /*bUseWantedMips=*/ true);
+		}
+		else if (ViewFlags.StreamingMeshLODResidency)
+		{
+			DebugLODIndex = ComputeMeshStreamingDeficit(PrimitiveSceneProxy, /*bUseWantedMips=*/ false);
+		}
+		else if (ViewFlags.HLODColoration)
+		{
+			DebugLODIndex = MeshBatch.VisualizeHLODIndex;
+		}
+	}
 
 	FDebugViewModeShaderElementData ShaderElementData(
 		*MaterialRenderProxy,
 		*Material,
-		DebugViewMode, 
-		ViewIfDynamicMeshCommand ? ViewIfDynamicMeshCommand->ViewMatrices.GetViewOrigin() : FVector::ZeroVector, 
-		(ViewIfDynamicMeshCommand && ViewIfDynamicMeshCommand->Family->EngineShowFlags.HLODColoration) ? MeshBatch.VisualizeHLODIndex : MeshBatch.VisualizeLODIndex,
+		DebugViewMode,
+		ViewIfDynamicMeshCommand ? ViewIfDynamicMeshCommand->ViewMatrices.GetViewOrigin() : FVector::ZeroVector,
+		DebugLODIndex,
 		(ViewIfDynamicMeshCommand && ViewIfDynamicMeshCommand->Family->EngineShowFlags.VisualizeGPUSkinCache) ? MeshBatch.Elements[0].SkinCacheDebugColor : FColor::White,
-		ViewModeParam, 
+		ViewModeParam,
 		ViewModeParamName);
 
 	// Shadermap can be null while shaders are compiling.
@@ -516,7 +692,8 @@ void FDebugViewModeMeshProcessor::UpdateInstructionCount(FDebugViewModeShaderEle
 
 			FMaterialShaderTypes ShaderTypes;
 			ShaderTypes.AddShaderType<TBasePassVS<TUniformLightMapPolicy<LMP_NO_LIGHTMAP>>>();
-			ShaderTypes.AddShaderType<TBasePassPS<TUniformLightMapPolicy<LMP_NO_LIGHTMAP>, false, GBL_Default>>();
+
+			ShaderTypes.AddShaderType<TBasePassPS<TUniformLightMapPolicy<LMP_NO_LIGHTMAP>, GBL_Default>>();
 
 			FMaterialShaders Shaders;
 			if (InBatchMaterial->TryGetShaders(ShaderTypes, InVertexFactoryType, Shaders))
@@ -542,7 +719,7 @@ void FDebugViewModeMeshProcessor::UpdateInstructionCount(FDebugViewModeShaderEle
 		{
 			TShaderRef<TMobileBasePassVSPolicyParamType<FUniformLightMapPolicy>> MobileVS;
 			TShaderRef<TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>> MobilePS;
-			if (MobileBasePass::GetShaders(LMP_NO_LIGHTMAP, EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED, *InBatchMaterial, InVertexFactoryType, MobileVS, MobilePS))
+			if (MobileBasePass::GetShaders(FUniformLightMapPolicy(LMP_NO_LIGHTMAP), EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED, *InBatchMaterial, InVertexFactoryType, MobileVS, MobilePS))
 			{
 				OutShaderElementData.NumVSInstructions = MobileVS.IsValid() ? MobileVS->GetNumInstructions() : 0;
 				OutShaderElementData.NumPSInstructions = MobilePS.IsValid() ? MobilePS->GetNumInstructions() : 0;

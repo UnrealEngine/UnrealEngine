@@ -9,10 +9,12 @@
 #include "CommandLine/CmdLineParameters.h"
 
 #include "Configuration/Configuration.h"
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Logging/SubmitToolLog.h"
 #include "Models/ModelInterface.h"
 #include "Models/SubmitToolUserPrefs.h"
 
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::UBTValidator, FUBTValidator)
 
 FUBTValidator::FUBTValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition) :
 	FValidatorRunExecutable(InNameId, InParameters, InServiceProvider, InDefinition)
@@ -28,19 +30,19 @@ void FUBTValidator::ParseDefinition(const FString& InDefinition)
 
 	if(!Errors.IsEmpty())
 	{
-		UE_LOG(LogSubmitTool, Error, TEXT("[%s] Error loading parameter file %s"), *GetValidatorName(), *Errors);
+		UE_LOGF(LogSubmitTool, Error, "[%ls] Error loading parameter file %ls", *GetValidatorName(), *Errors);
 		FModelInterface::SetErrorState();
 	}
 }
 
-bool FUBTValidator::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
+bool FUBTValidator::Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
 	const FUBTValidatorDefinition* TypedDefinition = GetTypedDefinition<FUBTValidatorDefinition>();
 
 	// get the list of files to validate
 	TArray<FString> Files;
 
-	for(const FSourceControlStateRef& File : InFilteredFilesInCL)
+	for(const FSCFileRef& File : InFilteredFilesInCL)
 	{
 		Files.Add(File->GetFilename());
 	}
@@ -61,7 +63,7 @@ bool FUBTValidator::Validate(const FString& InCLDescription, const TArray<FSourc
 		FString SelectedOption = OptionsProvider.GetSelectedOptionKey(PlatformOptions);
 		if(!TypedDefinition->Platforms.Contains(SelectedOption))
 		{
-			UE_LOG(LogValidators, Error, TEXT("[%s] Selected option %s is not contained in the Platforms:\n%s"), *GetValidatorName(), *SelectedOption, *FString::Join(TypedDefinition->Platforms, TEXT("\n")));
+			UE_LOGF(LogValidators, Error, "[%ls] Selected option %ls is not contained in the Platforms:\n%ls", *GetValidatorName(), *SelectedOption, *FString::Join(TypedDefinition->Platforms, TEXT("\n")));
 			return false;
 		}
 
@@ -74,7 +76,7 @@ bool FUBTValidator::Validate(const FString& InCLDescription, const TArray<FSourc
 		FString SelectedOption = OptionsProvider.GetSelectedOptionKey(ConfigurationOptions);
 		if(!TypedDefinition->Configurations.Contains(SelectedOption))
 		{
-			UE_LOG(LogValidators, Error, TEXT("[%s] Selected option %s is not contained in the Configurations:\n%s"), *GetValidatorName(), *SelectedOption, *FString::Join(TypedDefinition->Configurations, TEXT("\n")));
+			UE_LOGF(LogValidators, Error, "[%ls] Selected option %ls is not contained in the Configurations:\n%ls", *GetValidatorName(), *SelectedOption, *FString::Join(TypedDefinition->Configurations, TEXT("\n")));
 			return false;
 		}
 
@@ -87,7 +89,7 @@ bool FUBTValidator::Validate(const FString& InCLDescription, const TArray<FSourc
 		FString SelectedOption = OptionsProvider.GetSelectedOptionKey(TargetOptions);
 		if(!TypedDefinition->Targets.Contains(SelectedOption))
 		{
-			UE_LOG(LogValidators, Error, TEXT("[%s] Selected option %s is not contained in the Targets:\n%s"), *GetValidatorName(), *SelectedOption, *FString::Join(TypedDefinition->Targets, TEXT("\n")));
+			UE_LOGF(LogValidators, Error, "[%ls] Selected option %ls is not contained in the Targets:\n%ls", *GetValidatorName(), *SelectedOption, *FString::Join(TypedDefinition->Targets, TEXT("\n")));
 			return false;
 		}
 
@@ -103,7 +105,7 @@ bool FUBTValidator::Validate(const FString& InCLDescription, const TArray<FSourc
 			FString SelectedOption = OptionsProvider.GetSelectedOptionKey(StaticAnalyserOptions);
 			if(!TypedDefinition->StaticAnalysers.Contains(SelectedOption))
 			{
-				UE_LOG(LogValidators, Error, TEXT("[%s] Selected option %s is not contained in the StaticAnalysers:\n%s"), *GetValidatorName(), *SelectedOption, *FString::Join(TypedDefinition->StaticAnalysers, TEXT("\n")));
+				UE_LOGF(LogValidators, Error, "[%ls] Selected option %ls is not contained in the StaticAnalysers:\n%ls", *GetValidatorName(), *SelectedOption, *FString::Join(TypedDefinition->StaticAnalysers, TEXT("\n")));
 				return false;
 			}
 
@@ -132,7 +134,7 @@ bool FUBTValidator::Validate(const FString& InCLDescription, const TArray<FSourc
 			{
 				if (ProgramProjectFiles.Num() > 1)
 				{
-					UE_LOG(LogSubmitTool, Warning, TEXT("More than one uprojects found for Program %s, using the first one of:\n%s"), *ProgramFileList.Key, *FString::Join(ProgramProjectFiles, TEXT("\n")));
+					UE_LOGF(LogSubmitTool, Warning, "More than one uprojects found for Program %ls, using the first one of:\n%ls", *ProgramFileList.Key, *FString::Join(ProgramProjectFiles, TEXT("\n")));
 				}
 
 				for (const FString& Project : ProgramProjectFiles)
@@ -151,7 +153,7 @@ bool FUBTValidator::Validate(const FString& InCLDescription, const TArray<FSourc
 				*TypedDefinition->FileListArgument,
 				*ProgramFileListPath);
 
-			UE_LOG(LogValidators, Log, TEXT("[%s] Using Target: %s"), *GetValidatorName(), *TargetStr);
+			UE_LOGF(LogValidators, Log, "[%ls] Using Target: %ls", *GetValidatorName(), *TargetStr);
 			Targets.Add(TargetStr);
 		}
 	}
@@ -179,7 +181,7 @@ bool FUBTValidator::Validate(const FString& InCLDescription, const TArray<FSourc
 				*ProjectFile,
 				*TypedDefinition->FileListArgument,
 				*ProjectFileListPath);
-			UE_LOG(LogValidators, Log, TEXT("[%s] Using Target: %s"), *GetValidatorName(), *TargetStr);
+			UE_LOGF(LogValidators, Log, "[%ls] Using Target: %ls", *GetValidatorName(), *TargetStr);
 			Targets.Add(TargetStr);
 		}
 	}
@@ -196,7 +198,7 @@ bool FUBTValidator::Validate(const FString& InCLDescription, const TArray<FSourc
 			*Arguments,
 			*TypedDefinition->FileListArgument,
 			*EngineFileListPath);
-		UE_LOG(LogValidators, Log, TEXT("[%s] Using Target: %s"), *GetValidatorName(), *TargetStr);
+		UE_LOGF(LogValidators, Log, "[%ls] Using Target: %ls", *GetValidatorName(), *TargetStr);
 		Targets.Add(TargetStr);
 	}
 
@@ -213,7 +215,7 @@ bool FUBTValidator::Validate(const FString& InCLDescription, const TArray<FSourc
 
 	const FString AbsoluteExecutablePath = FConfiguration::SubstituteAndNormalizeFilename(ExecutablePath);
 
-	return QueueProcess(TEXT("#1"), AbsoluteExecutablePath, FinalArgs);
+	return QueueProcess(GetProcessName(AbsoluteExecutablePath), AbsoluteExecutablePath, FinalArgs);
 }
 
 bool FUBTValidator::Activate()

@@ -54,6 +54,7 @@
 #include "DetailWidgetRow.h"
 #include "Misc/GameVisibilityColumnToggler.h"
 #include "Replication/Misc/DetailRowExtensionHandler.h"
+#include "Sandbox/MultiUserSandboxIntegration.h"
 
 
 #include "Widgets/SConcertBrowser.h"
@@ -628,9 +629,6 @@ public:
 		MultiUserClient->Startup(ClientConfig, EConcertSyncSessionFlags::Default_MultiUserSession);
 		ReplicationManager = MakeShared<UE::MultiUserClient::Replication::FMultiUserReplicationManager>(MultiUserClient.ToSharedRef());
 
-		// Hook UI elements in the tool bar (and setup commands).
-		RegisterUI();
-		RegisterLogging();
 #if WITH_EDITOR
 		if (GIsEditor)
 		{
@@ -639,8 +637,13 @@ public:
 				MultiUserClient.ToSharedRef(), ReplicationManager.ToSharedRef(),
 				UE::MultiUserClient::FGetConcertBrowserWidget::CreateRaw(this, &FMultiUserClientModule::GetOrOpenBrowserTabContent)
 				);
+			SandboxIntegration = MakeUnique<UE::MultiUserClient::FMultiUserSandboxIntegration>(MultiUserClient.ToSharedRef());
 		}
 #endif
+		
+		// Hook UI elements in the tool bar (and setup commands).
+		RegisterUI();
+		RegisterLogging();
 	}
 
 	virtual void ShutdownModule() override
@@ -779,6 +782,16 @@ public:
 		{
 			BrowserSpawnerEntry.SetGroup(WorkspaceGroup.ToSharedRef());
 		}
+		
+#if WITH_EDITOR
+		if (SandboxIntegration)
+		{
+			SandboxIntegration->GetEntryPoint()->OnSummonProviderUI().AddLambda([]
+			{
+				FGlobalTabmanager::Get()->TryInvokeTab(ConcertBrowserTabName);
+			});
+		}
+#endif
 	}
 
 	void UnregisterTabSpawner()
@@ -802,19 +815,19 @@ private:
 	{
 		if (PackageInfo.PackageUpdateType == EConcertPackageUpdateType::Added)
 		{
-			UE_LOG(LogConcert, Warning, TEXT("The newly added package '%s' was too large (%s) to be synchronized on other Multi-User clients. It is recommended to save the package, leave and persist the session, submit the file to the revision control, sync all clients to this submit and create a new session."), *PackageInfo.PackageName.ToString(), *FText::AsMemory(PackageSize).ToString());
+			UE_LOGF(LogConcert, Warning, "The newly added package '%ls' was too large (%ls) to be synchronized on other Multi-User clients. It is recommended to save the package, leave and persist the session, submit the file to the revision control, sync all clients to this submit and create a new session.", *PackageInfo.PackageName.ToString(), *FText::AsMemory(PackageSize).ToString());
 		}
 		else if (PackageInfo.PackageUpdateType == EConcertPackageUpdateType::Saved)
 		{
-			UE_LOG(LogConcert, Warning, TEXT("The saved package '%s' was too large (%s) to be synchronized on other Multi-User clients. It is recommended to leave and persist the session, submit the file to the revision control, sync all clients to this submit and create a new session."), *PackageInfo.PackageName.ToString(), *FText::AsMemory(PackageSize).ToString());
+			UE_LOGF(LogConcert, Warning, "The saved package '%ls' was too large (%ls) to be synchronized on other Multi-User clients. It is recommended to leave and persist the session, submit the file to the revision control, sync all clients to this submit and create a new session.", *PackageInfo.PackageName.ToString(), *FText::AsMemory(PackageSize).ToString());
 		}
 		else if (PackageInfo.PackageUpdateType == EConcertPackageUpdateType::Renamed)
 		{
-			UE_LOG(LogConcert, Warning, TEXT("The renamed package '%s' was too large (%s) to be synchronized on other Multi-User clients. It is recommended to leave and persist the session, submit the file to the revision control, sync all clients to this submit and create a new session."), *PackageInfo.NewPackageName.ToString(), *FText::AsMemory(PackageSize).ToString());
+			UE_LOGF(LogConcert, Warning, "The renamed package '%ls' was too large (%ls) to be synchronized on other Multi-User clients. It is recommended to leave and persist the session, submit the file to the revision control, sync all clients to this submit and create a new session.", *PackageInfo.NewPackageName.ToString(), *FText::AsMemory(PackageSize).ToString());
 		}
 		else // Other events are not expected to trigger a 'too large' error, but log it if something unexpected slips in.
 		{
-			UE_LOG(LogConcert, Error, TEXT("A package event on package '%s' was unexpectedly ignored because the package was too large (%s)."), *PackageInfo.PackageName.ToString(), *FText::AsMemory(PackageSize).ToString());
+			UE_LOGF(LogConcert, Error, "A package event on package '%ls' was unexpectedly ignored because the package was too large (%ls).", *PackageInfo.PackageName.ToString(), *FText::AsMemory(PackageSize).ToString());
 		}
 	}
 
@@ -946,7 +959,7 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogConcert, Display, TEXT("Source control validation task was bypassed."));
+			UE_LOGF(LogConcert, Display, "Source control validation task was bypassed.");
 		}
 		OutTasks.Emplace(MakeUnique<FConcertClientConnectionDirtyPackagesValidationTask>(InClient.GetConfiguration()));
 	}
@@ -1093,10 +1106,17 @@ private:
 	 */
 	TSharedRef<SDockTab> SpawnConcertBrowserTab(const FSpawnTabArgs& SpawnTabArgs)
 	{
+		TSharedPtr<UE::FileSandboxUI::IExternalSandboxActiveViewModel> ExternalSandboxViewModel;
+#if WITH_EDITOR
+		ExternalSandboxViewModel = SandboxIntegration ? SandboxIntegration->GetExternalSandboxViewModel().ToSharedPtr() : nullptr;
+#endif
+		
 		return SNew(SDockTab)
 			.TabRole(NomadTab)
 			[
-				SAssignNew(BrowserTab, SConcertBrowser, MultiUserClient.ToSharedRef(), ReplicationManager.ToSharedRef())
+				SAssignNew(BrowserTab, SConcertBrowser, 
+					MultiUserClient.ToSharedRef(), ReplicationManager.ToSharedRef(), ExternalSandboxViewModel
+					)
 			];
 	}
 
@@ -1465,6 +1485,9 @@ private:
 
 	/** Adds UI to Details panel rows for quickly adding properties to replication. */
 	TUniquePtr<UE::MultiUserClient::Replication::FDetailRowExtensionHandler> DetailReplicationRowExtensionHandler;
+	
+	/** Responsible for registering Multi User with the sandbox system. */
+	TUniquePtr<UE::MultiUserClient::FMultiUserSandboxIntegration> SandboxIntegration;
 #endif
 
 	/** True if the tab spawners have been registered for this module */

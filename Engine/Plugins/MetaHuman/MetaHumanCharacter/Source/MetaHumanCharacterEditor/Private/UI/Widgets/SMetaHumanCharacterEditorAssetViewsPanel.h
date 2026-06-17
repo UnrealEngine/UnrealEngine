@@ -3,12 +3,15 @@
 #pragma once
 
 #include "EditorUndoClient.h"
+#include "Engine/TimerHandle.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "MetaHumanCharacter.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STileView.h"
-#include "Engine/TimerHandle.h"
+#include "ToolMenuDelegates.h"
 
+enum class ECheckBoxState : uint8;
+enum class EMetaHumanCharacterThumbnailCameraPosition : uint8;
 struct FAssetData;
 class FAssetThumbnailPool;
 struct FContentBrowserItem;
@@ -18,6 +21,7 @@ struct FSlateBrush;
 class SSearchBox;
 class SVerticalBox;
 class UMetaHumanCharacter;
+class UTexture2D;
 
 /** Struct used to store the asset views panel status parameters. */
 struct FMetaHumanCharacterAssetViewsPanelStatus
@@ -55,6 +59,7 @@ struct FMetaHumanCharacterAssetViewItem
 	FMetaHumanPaletteItemKey PaletteItemKey;
 	TSharedPtr<FAssetThumbnail> Thumbnail;
 	TSharedPtr<FDeferredCleanupSlateBrush> ThumbnailImageOverride;
+	EMetaHumanCharacterThumbnailCameraPosition ThumbnailType = EMetaHumanCharacterThumbnailCameraPosition::Face;
 	bool bIsValid = true;
 };
 
@@ -92,7 +97,12 @@ DECLARE_DELEGATE_RetVal_TwoParams(bool, FMetaHumanCharacterEditorOnGetSectionSta
 class SMetaHumanCharacterAssetViewItem : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SMetaHumanCharacterAssetViewItem) {}
+	SLATE_BEGIN_ARGS(SMetaHumanCharacterAssetViewItem) 
+		: _ShowThumbnailType(false)
+		{}
+
+		/** True if the thumbnail type toggle should be shown in the item. */
+		SLATE_ARGUMENT(bool, ShowThumbnailType)
 
 		/** Data for the asset this item represents. */
 		SLATE_ARGUMENT(TSharedPtr<FMetaHumanCharacterAssetViewItem>, AssetItem)
@@ -130,6 +140,12 @@ public:
 		/** Called to get wheter the owner folder of this item can be deleted. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnGetItemState, CanDeleteFolder)
 
+		/** Called when "Apply Head Only" is selected from the context menu. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnApplyHeadOnly)
+
+		/** Called when "Apply Body Only" is selected from the context menu. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnApplyBodyOnly)
+
 	SLATE_END_ARGS()
 
 	/** Constructs the widget. */
@@ -151,6 +167,12 @@ private:
 	/** Generates the context menu for this item. */
 	TSharedRef<SWidget> GenerateAssetItemContextMenu();
 
+	/** Executes the OnApplyHeadOnly delegate for this item. */
+	void OnApplyHeadOnlyClicked();
+
+	/** Executes the OnApplyBodyOnly delegate for this item. */
+	void OnApplyBodyOnlyClicked();
+
 	/** Gets the context menu unique name. */
 	FName GetContextMenuName() const { return FName(TEXT("MetaHumanCharacter.AssetViewItem.ContextMenu")); }
 
@@ -159,6 +181,9 @@ private:
 
 	/** Gets the name area background brush. */
 	const FSlateBrush* GetNameAreaBackgroundImage() const;
+
+	/** Gets the thumbnail image brush. */
+	const FSlateBrush* GetThumbnailImageOverrideBrush() const;
 
 	/** Gets the color for the name area text. */
 	FSlateColor GetNameAreaTextColor() const;
@@ -178,6 +203,12 @@ private:
 	/** True is the item asset is active. */
 	bool IsItemActive() const;
 
+	/** Gets the thumbnail type check state. */
+	ECheckBoxState GetThumbnailTypeCheckState() const;
+	
+	/** Called when the thumbnail type check state is changed. */
+	void OnThumbnailTypeCheckStateChanged(ECheckBoxState NewState);
+
 	/** Gets the visibility of the thumbnail chip border image. */
 	EVisibility GetAssetColorVisibility() const;
 
@@ -195,6 +226,9 @@ private:
 
 	/** Gets the visibility of the states overlay border. */
 	EVisibility GetStatesOverlayBorderVisibility() const;
+
+	/** Gets the visibility of the thumbnail type check box. */
+	EVisibility GetThumbnailTypeCheckBoxVisibility() const;
 
 	/** The delegate to execute to get wether the item is selected in the view. */
 	FIsSelected IsSelected;
@@ -226,6 +260,12 @@ private:
 	/** The delegate to execute to get wheter the owner folder of this item can be deleted. */
 	FMetaHumanCharacterEditorOnGetItemState CanDeleteFolderDelegate;
 
+	/** The delegate to execute when "Apply Head Only" is selected from the context menu. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnApplyHeadOnlyDelegate;
+
+	/** The delegate to execute when "Apply Body Only" is selected from the context menu. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnApplyBodyOnlyDelegate;
+
 	/** Reference to the thumbnail widget. */
 	TSharedPtr<SWidget> Thumbnail;
 
@@ -237,6 +277,9 @@ private:
 
 	/** True when a drag is over this item with a drag operation that we know how to handle. The operation itself may not be valid to drop. */
 	bool bDraggedOver = false;
+
+	/** True if the thumbnail type toggle should be shown in the item. */
+	bool bShowThumbnailType = false;
 };
 
 /** Displays assets in the observed asset section as tile view. */
@@ -250,6 +293,7 @@ public:
 		, _AutoHeight(false)
 		, _AllowDragging(true)
 		, _AllowDropping(false)
+		, _ShowThumbnailType(false)
 		, _HasVirtualFolder(false)
 		{}
 
@@ -279,6 +323,9 @@ public:
 
 		/** True if asset dropping is allowed. */
 		SLATE_ARGUMENT(bool, AllowDropping)
+
+		/** True if the thumbnail type toggle should be shown in the asset view items. */
+		SLATE_ARGUMENT(bool, ShowThumbnailType)
 
 		/** True if this view should be treated as a virtual folder. */
 		SLATE_ARGUMENT(bool, HasVirtualFolder)
@@ -336,6 +383,12 @@ public:
 
 		/** Called to get the item active state. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnGetItemState, IsItemActive)
+
+		/** Called when "Apply Head Only" is selected from an item's context menu. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemApplyHeadOnly)
+
+		/** Called when "Apply Body Only" is selected from an item's context menu. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemApplyBodyOnly)
 
 	SLATE_END_ARGS()
 
@@ -476,6 +529,12 @@ private:
 	/** The delegate to execute to get the item active state. */
 	FMetaHumanCharacterEditorOnGetItemState IsItemActive;
 
+	/** The delegate to execute when "Apply Head Only" is selected from an item's context menu. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemApplyHeadOnlyDelegate;
+
+	/** The delegate to execute when "Apply Body Only" is selected from an item's context menu. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemApplyBodyOnlyDelegate;
+
 	/** Keeps track of the subscriber handle to the directory observer. */
 	FDelegateHandle SubscriberHandle;
 
@@ -510,6 +569,7 @@ private:
 	bool bAutoHeight;
 	bool bAllowDragging;
 	bool bAllowDropping;
+	bool bShowThumbnailType;
 	bool bHasVirtualFolder;
 };
 
@@ -525,6 +585,7 @@ public:
 		, _AllowSlots(true)
 		, _AllowMultiSelection(false)
 		, _AllowSlotMultiSelection(true)
+		, _ShowThumbnailType(false)
 		{}
 
 		/** The array of sections used for creating asset views. */
@@ -550,6 +611,12 @@ public:
 
 		/** True if multiselection is allowed in the different views of the same slot. */
 		SLATE_ARGUMENT(bool, AllowSlotMultiSelection)
+
+		/** True if the thumbnail type toggle should be shown in the asset view items. */
+		SLATE_ARGUMENT(bool, ShowThumbnailType)
+
+		/** Called to add custom menu options. */
+		SLATE_EVENT(FNewToolMenuSectionDelegate, OnGetCustomMenuOptions)
 
 		/** Called to get slot names overrides. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnOverrideName, OnOverrideSlotName)
@@ -602,6 +669,12 @@ public:
 		/** Called to get the item active state. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnGetItemState, IsItemActive)
 
+		/** Called when "Apply Head Only" is selected from an item's context menu. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemApplyHeadOnly)
+
+		/** Called when "Apply Body Only" is selected from an item's context menu. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemApplyBodyOnly)
+
 	SLATE_END_ARGS()
 
 	/** Destructor. */
@@ -609,6 +682,9 @@ public:
 
 	/** Constructs the widget. */
 	void Construct(const FArguments& InArgs);
+
+	/** Gets the array of all asset view items of this panel. */
+	TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> GetAllItems() const;
 
 	/** Gets the array of selected asset view items of this panel. */
 	TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> GetSelectedItems() const;
@@ -634,6 +710,9 @@ public:
 	//~ Begin SWidget interface
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	//~ End SWidget interface
+
+	/** Loads the thumbnail of an asset as a texture, using the given camera position. */
+	static UTexture2D* LoadThumbnailAsTextureFromAssetData(const FAssetData& InAssetData, EMetaHumanCharacterThumbnailCameraPosition InCameraPosition);
 
 protected:
 	//~ Begin FSelfRegisteringEditorUndoClient interface
@@ -675,6 +754,15 @@ private:
 	/** Called when the item selection of and asset view has changed. */
 	void OnItemSelectionChanged(TSharedPtr<FMetaHumanCharacterAssetViewItem> InSelectedItem, ESelectInfo::Type InSelectInfo);
 
+	/** Called when the thumbnail type has changed. */
+	void OnThumbnailTypeChanged();
+
+	/** Called when the user changes the thumbnail type to be displayed for the character. */
+	void OnSetCharacterThumbnailType(EMetaHumanCharacterThumbnailCameraPosition NewThumbnailType);
+
+	/** Gets the check state of the given thumbnail type. */
+	ECheckBoxState IsCharacterThumbnailTypeChecked(EMetaHumanCharacterThumbnailCameraPosition ThumbnailType) const;
+
 	/** Opens the project settings menu. */
 	void OpenProjectSettings();
 
@@ -683,6 +771,12 @@ private:
 
 	/** Refreshes the panel asset views widgets. */
 	void Refresh();
+
+	/** Gets the thumbnail texture from a given thumbnail object. */
+	static UTexture2D* ThumbnailToTexture(const class FObjectThumbnail* InThumbnailObject);
+
+	/** The delegate to execute to add custom menu options. */
+	FNewToolMenuSectionDelegate OnGetCustomMenuOptionsDelegate;
 
 	/** The delegate to execute to get slot names overrides. */
 	FMetaHumanCharacterEditorOnOverrideName OnOverrideSlotNameDelegate;
@@ -735,6 +829,12 @@ private:
 	/** The delegate to execute to get the item active state. */
 	FMetaHumanCharacterEditorOnGetItemState IsItemActive;
 
+	/** The delegate to execute when "Apply Head Only" is selected from an item's context menu. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemApplyHeadOnlyDelegate;
+
+	/** The delegate to execute when "Apply Body Only" is selected from an item's context menu. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemApplyBodyOnlyDelegate;
+
 	/** Timer handle used when asset views refresh is requested. */
 	FTimerHandle RefreshAssetViewsTimerHandle;
 
@@ -762,4 +862,5 @@ private:
 	bool bAllowSlots;
 	bool bAllowMultiSelection;
 	bool bAllowSlotMultiSelection;
+	bool bShowThumbnailType;
 };

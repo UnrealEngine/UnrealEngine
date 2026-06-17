@@ -7,12 +7,16 @@
 #include "Filters/SAssetFilterBar.h"
 #include "Widgets/SCompoundWidget.h"
 
-class USERASSETTAGSEDITOR_API STaggedAssetBrowserContent : public SCompoundWidget
+#define UE_API USERASSETTAGSEDITOR_API
+
+class SAssetPicker;
+
+class STaggedAssetBrowserContent : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnShouldFilterAsset, const FAssetData&)
 	DECLARE_DELEGATE_RetVal(TArray<TSharedRef<FFrontendFilter>>, FOnGetExtraFrontendFilters)
-	
+
 	SLATE_BEGIN_ARGS(STaggedAssetBrowserContent)
 		{
 		}
@@ -20,16 +24,24 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	void SetARFilter(FARFilter InFilter);
+	UE_API void SetARFilter(FARFilter InFilter);
 
-	TArray<FAssetData> GetCurrentSelection() const;
-private:	
+	UE_API TArray<FAssetData> GetCurrentSelection() const;
+
+	/** Returns the asset picker widget created during construction, if it exists. */
+	UE_API TSharedPtr<SAssetPicker> GetAssetPicker() const;
+
+private:
 	FRefreshAssetViewDelegate RefreshAssetViewDelegate;
 	FSyncToAssetsDelegate SyncToAssetsDelegate;
 	FSetARFilterDelegate SetNewFilterDelegate;
 	FGetCurrentSelectionDelegate GetCurrentSelectionDelegate;
 
 	FAssetPickerConfig InitialAssetPickerConfig;
+
+	TSharedPtr<SAssetPicker> AssetPickerPtr;
 };
+
+#undef UE_API

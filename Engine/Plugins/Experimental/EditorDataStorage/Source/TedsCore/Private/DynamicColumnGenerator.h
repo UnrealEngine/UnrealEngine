@@ -14,7 +14,7 @@
 
 class FName;
 class UScriptStruct;
-
+struct FMassEntityManager;
 // The template struct that is used to generate the ValueTag column
 USTRUCT(meta=(EditorDataStorage_DynamicColumnTemplate))
 struct FTedsValueTagColumn : public FTedsSharedColumn
@@ -111,15 +111,14 @@ namespace UE::Editor::DataStorage
 	class FValueTagManager
 	{
 	public:
-		explicit FValueTagManager(FDynamicColumnGenerator& InColumnGenerator);
+		explicit FValueTagManager(FMassEntityManager& InEntityManager, FDynamicColumnGenerator& InColumnGenerator);
 		FConstSharedStruct GenerateValueTag(const FValueTag& InTag, const FName& InValue);
 		const UScriptStruct* GenerateColumnType(const FValueTag& InTag);
 	private:
 
 		UE_MT_DECLARE_RW_ACCESS_DETECTOR(AccessDetector);
 
-		TMap<TPair<FValueTag, FName>, FConstSharedStruct> ValueTagLookup;
-
+		FMassEntityManager& EntityManager;
 		FDynamicColumnGenerator& ColumnGenerator;
 	};
 } // namespace UE::Editor::DataStorage

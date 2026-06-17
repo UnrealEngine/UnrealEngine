@@ -18,7 +18,7 @@ namespace UE::Editor::DataStorage
 	class ITableViewer;
 	class STedsTableViewer;
 	class FTedsTableViewerColumn;
-	class SRowDetails;
+	class SRowDetailsNavigator;
 	class IUiProvider;
 
 	namespace QueryStack
@@ -48,13 +48,14 @@ namespace UE::Editor::DataStorage
 		private:
 
 			void OnModelChanged();
-			void OnHierarchyChanged();
+			void OnTableViewerRefreshRequired();
 			void CreateRowHandleColumn();
 			TSharedRef<SWidget> CreateTableViewer();
+			TSharedRef<SWidget> CreateSearchBox();
 		
 			FTedsQueryEditorModel* Model = nullptr;
 			FDelegateHandle ModelChangedDelegateHandle;
-			FDelegateHandle HierarchyChangedDelegateHandle;
+			FDelegateHandle TableViewerRefreshRequiredDelegateHandle;
 			bool bModelDirty = true;
 
 
@@ -65,21 +66,25 @@ namespace UE::Editor::DataStorage
 			TSharedPtr<QueryStack::FQueryNode> QueryNode;
 			TSharedPtr<QueryStack::IRowNode> RowQueryStack;
 
-			// Hierarchy Data used by SHierarchyView to resolve parenting
-			TSharedPtr<FHierarchyViewerData> HierarchyData;
-			// The current hierarchy the widget is viewing
+			// Hierarchy Data used by SHierarchyView to resolve parenting.
+			// May be FHierarchyViewerData (named hierarchy) or FRelationTypeHierarchyViewerData (raw hierarchical relation).
+			TSharedPtr<IHierarchyViewerDataInterface> HierarchyData;
+			// The current named hierarchy the widget is viewing (only valid when a named hierarchy is selected)
 			FHierarchyHandle HierarchyHandle;
 			
 			// Custom column for the table viewer to display row handles
 			TSharedPtr<FTedsTableViewerColumn> RowHandleColumn;
 
-			// Widget that displays details of a row
-			TSharedPtr<SRowDetails> RowDetailsWidget;
+			// Breadcrumb-navigable stack of row detail panels
+			TSharedPtr<SRowDetailsNavigator> RowDetailsNavigator;
 			
 			IUiProvider* UiProvider = nullptr;
 
 			// Border inside which the table viewer is stored so we can re-create it when needed
 			TSharedPtr<SBorder> TableViewerSlot;
+
+			// Border inside which the search box is stored so we can re-create it when needed
+			TSharedPtr<SBorder> SearchBoxSlot;
 
 			ETableViewMode::Type ResultsViewMode = ETableViewMode::List;
 		};

@@ -34,6 +34,9 @@ public:
 	// A flag controlling whether we allow to select the BaseStruct
 	bool bAllowBaseStruct = true;
 
+	// A flag controlling whether we allow child structs of AllowedStructs / DisallowedStructs
+	bool bAllowChildStructs = true;
+
 	UE_API virtual bool IsStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const UScriptStruct* InStruct, TSharedRef<FStructViewerFilterFuncs> InFilterFuncs) override;
 	UE_API virtual bool IsUnloadedStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const FSoftObjectPath& InStructPath, TSharedRef<FStructViewerFilterFuncs> InFilterFuncs) override;
 

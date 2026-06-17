@@ -2,7 +2,10 @@
 
 #pragma once
 
+#include "UbaMap.h"
+#include "UbaVector.h"
 #include "UbaStringBuffer.h"
+#include "UbaUnorderedMap.h"
 
 namespace uba
 {

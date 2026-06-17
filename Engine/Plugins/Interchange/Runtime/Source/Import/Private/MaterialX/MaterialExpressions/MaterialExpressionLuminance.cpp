@@ -9,7 +9,7 @@
 
 UMaterialExpressionMaterialXLuminance::UMaterialExpressionMaterialXLuminance(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer),
-	LuminanceFactors(0.2722287, 0.6740818, 0.0536895),
+	LuminanceFactors(0.2722287f, 0.6740818f, 0.0536895f),
 	LuminanceMode(EMaterialXLuminanceMode::ACEScg)
 {
 	// Structure to hold one-time initialization
@@ -60,15 +60,15 @@ void UMaterialExpressionMaterialXLuminance::PostEditChangeProperty(FPropertyChan
 		switch(LuminanceMode)
 		{
 		case EMaterialXLuminanceMode::ACEScg:
-			LuminanceFactors = FLinearColor(0.2722287, 0.6740818, 0.0536895);
+			LuminanceFactors = FLinearColor(0.2722287f, 0.6740818f, 0.0536895f);
 			break;
 
 		case EMaterialXLuminanceMode::Rec709:
-			LuminanceFactors = FLinearColor(0.2126, 0.7152, 0.0722);
+			LuminanceFactors = FLinearColor(0.2126f, 0.7152f, 0.0722f);
 			break;
 
 		case EMaterialXLuminanceMode::Rec2020:
-			LuminanceFactors = FLinearColor(0.2627, 0.6780, 0.0593);
+			LuminanceFactors = FLinearColor(0.2627f, 0.6780f, 0.0593f);
 			break;
 		}
 	}

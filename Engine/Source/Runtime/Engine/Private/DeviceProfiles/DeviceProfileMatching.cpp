@@ -14,31 +14,31 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DeviceProfileMatching)
 
 // Platform independent source types
-static FName SRC_Chipset(TEXT("SRC_Chipset"));
-static FName SRC_MakeAndModel(TEXT("SRC_MakeAndModel"));
-static FName SRC_OSVersion(TEXT("SRC_OSVersion"));
-static FName SRC_CommandLine(TEXT("SRC_CommandLine"));
-static FName SRC_PrimaryGPUDesc(TEXT("SRC_PrimaryGPUDesc"));
-static FName SRC_PreviousRegexMatch(TEXT("SRC_PreviousRegexMatch"));
-static FName SRC_PreviousRegexMatch1(TEXT("SRC_PreviousRegexMatch1"));
+static FName SRC_Chipset("SRC_Chipset");
+static FName SRC_MakeAndModel("SRC_MakeAndModel");
+static FName SRC_OSVersion("SRC_OSVersion");
+static FName SRC_CommandLine("SRC_CommandLine");
+static FName SRC_PrimaryGPUDesc("SRC_PrimaryGPUDesc");
+static FName SRC_PreviousRegexMatch("SRC_PreviousRegexMatch");
+static FName SRC_PreviousRegexMatch1("SRC_PreviousRegexMatch1");
 
 // comparison operators:
-static FName CMP_Equal(TEXT("=="));
-static FName CMP_Less(TEXT("<"));
-static FName CMP_LessEqual(TEXT("<="));
-static FName CMP_Greater(TEXT(">"));
-static FName CMP_GreaterEqual(TEXT(">="));
-static FName CMP_NotEqual(TEXT("!="));
-static FName CMP_Regex(TEXT("CMP_Regex"));
-static FName CMP_EqualIgnore(TEXT("CMP_EqualIgnore"));
-static FName CMP_LessIgnore(TEXT("CMP_LessIgnore"));
-static FName CMP_LessEqualIgnore(TEXT("CMP_LessEqualIgnore"));
-static FName CMP_GreaterIgnore(TEXT("CMP_GreaterIgnore"));
-static FName CMP_GreaterEqualIgnore(TEXT("CMP_GreaterEqualIgnore"));
-static FName CMP_NotEqualIgnore(TEXT("CMP_NotEqualIgnore"));
-static FName CMP_Hash(TEXT("CMP_Hash"));
-static FName CMP_Or(TEXT("OR"));
-static FName CMP_And(TEXT("AND"));
+static FName CMP_Equal("==");
+static FName CMP_Less("<");
+static FName CMP_LessEqual("<=");
+static FName CMP_Greater(">");
+static FName CMP_GreaterEqual(">=");
+static FName CMP_NotEqual("!=");
+static FName CMP_Regex("CMP_Regex");
+static FName CMP_EqualIgnore("CMP_EqualIgnore");
+static FName CMP_LessIgnore("CMP_LessIgnore");
+static FName CMP_LessEqualIgnore("CMP_LessEqualIgnore");
+static FName CMP_GreaterIgnore("CMP_GreaterIgnore");
+static FName CMP_GreaterEqualIgnore("CMP_GreaterEqualIgnore");
+static FName CMP_NotEqualIgnore("CMP_NotEqualIgnore");
+static FName CMP_Hash("CMP_Hash");
+static FName CMP_Or("OR");
+static FName CMP_And("AND");
 
 class FRulePropertiesContainer
 {
@@ -338,7 +338,7 @@ static bool EvaluateMatch(IDeviceProfileSelectorModule* DPSelectorModule, const 
 				else
 				{
 					RuleProperties.SetUserDefinedValue(FName(CSRCType), ExpandedValue);
-					UE_LOG(LogInit, Verbose, TEXT("MatchesRules: Adding source %s : %s"), *CSRCType, *ExpandedValue);
+					UE_LOGF(LogInit, Verbose, "MatchesRules: Adding source %ls : %ls", *CSRCType, *ExpandedValue);
 				}
 			}
 		}
@@ -347,7 +347,7 @@ static bool EvaluateMatch(IDeviceProfileSelectorModule* DPSelectorModule, const 
 	TArray<FDPMatchingIfCondition> Expression = rule.IfConditions;
 	if (Expression.Num() == 0)
 	{
-		UE_LOG(LogInit, Verbose, TEXT("MatchesRules: %s = true (no rules specified)"), *RuleName);
+		UE_LOGF(LogInit, Verbose, "MatchesRules: %ls = true (no rules specified)", *RuleName);
 		return true;
 	}
 
@@ -379,7 +379,7 @@ static bool EvaluateMatch(IDeviceProfileSelectorModule* DPSelectorModule, const 
 			Line += FString::Printf(TEXT(" %s "), *Expression[i].Operator.ToString());
 		}
 	}
-	UE_LOG(LogInit, Verbose, TEXT("MatchesRules: rule %s : %s"), *RuleName, *Line);
+	UE_LOGF(LogInit, Verbose, "MatchesRules: rule %ls : %ls", *RuleName, *Line);
 
 	struct FExpressionItem
 	{
@@ -411,12 +411,12 @@ static bool EvaluateMatch(IDeviceProfileSelectorModule* DPSelectorModule, const 
 		}
 		else if (!element.Operator.IsNone())
 		{
-			if (element.Operator == FName(TEXT(")")))
+			if (element.Operator == FName(")"))
 			{
 				while (Operators.Num())
 				{
 					FString PoppedOperator = Operators.Pop();
-					if (PoppedOperator != FString(TEXT("(")))
+					if (PoppedOperator != FString("("))
 					{
 						PushOperator(PoppedOperator);
 					}
@@ -435,7 +435,7 @@ static bool EvaluateMatch(IDeviceProfileSelectorModule* DPSelectorModule, const 
 	while (Operators.Num())
 	{
 		FString PoppedOperator = Operators.Pop();
-		if (PoppedOperator == FString(TEXT("(")) || PoppedOperator == FString(TEXT(")")))
+		if (PoppedOperator == FString("(") || PoppedOperator == FString(")"))
 		{
 			Errors->Logf(TEXT("MatchesRules: rule %s failed due to mismatching parenthesis! %s"), *RuleName, *PoppedOperator);
 			return false;
@@ -475,11 +475,11 @@ static bool EvaluateMatch(IDeviceProfileSelectorModule* DPSelectorModule, const 
 			FExpressionItem C(bResult ? TEXT("true") : TEXT("false"), false);
 			ExpressionStack.Push(C);
 
-			UE_LOG(LogInit, Verbose, TEXT("MatchesRules: rule %s evaluating {%s %s %s} = {%s %s %s} = %s"), *RuleName, *A.Value, *RPNOutput[i].Value, *B.Value, *crit.Arg1, *RPNOutput[i].Value, *crit.Arg2, *C.Value);
+			UE_LOGF(LogInit, Verbose, "MatchesRules: rule %ls evaluating {%ls %ls %ls} = {%ls %ls %ls} = %ls", *RuleName, *A.Value, *RPNOutput[i].Value, *B.Value, *crit.Arg1, *RPNOutput[i].Value, *crit.Arg2, *C.Value);
 		}
 	}
 	FExpressionItem Result = ExpressionStack.Pop();
-	UE_LOG(LogInit, Log, TEXT("MatchesRules: rule %s = %s"), *RuleName, *Result.Value);
+	UE_LOGF(LogInit, Log, "MatchesRules: rule %ls = %ls", *RuleName, *Result.Value);
 
 	const bool bMatched = Result.Value == TEXT("true");
 	const FDPMatchingRulestructBase* Next = bMatched ? rule.GetOnTrue() : rule.GetOnFalse();
@@ -574,7 +574,7 @@ public:
 
 	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
 	{
-		UE_LOG(LogInit, Error, TEXT("DeviceProfileMatching: Error while parsing Matching Rules (%s) : %s"), *Stage, V);
+		UE_LOGF(LogInit, Error, "DeviceProfileMatching: Error while parsing Matching Rules (%ls) : %ls", *Stage, V);
 		NumErrors++;
 	}
 };
@@ -584,7 +584,7 @@ static TArray<FString> GetMatchedRulesArray(const FString& ParentDP, FConfigCach
 {
 	FString SectionSuffix = *FString::Printf(TEXT(" %s"), *UDeviceProfile::StaticClass()->GetName());
 	FString CurrentSectionName = ParentDP + SectionSuffix;
-	FString ArrayName(TEXT("MatchingRules"));
+	FString ArrayName("MatchingRules");
 	TArray<FString> MatchingRulesArray;
 	ConfigSystem->GetArray(*CurrentSectionName, *ArrayName, MatchingRulesArray, GDeviceProfilesIni);
 
@@ -622,11 +622,11 @@ static FString LoadAndProcessMatchingRulesFromConfig(const FString& ParentDP, ID
 	}
 	if (IsRunningCookCommandlet())
 	{
-		UE_CLOG(DPMatchingErrorOutput.NumErrors > 0, LogInit, Warning, TEXT("DeviceProfileMatching: %d Warnings(s) encountered while processing MatchedRules for %s"), DPMatchingErrorOutput.NumErrors, *ParentDP);
+		UE_CLOGF(DPMatchingErrorOutput.NumErrors > 0, LogInit, Warning, "DeviceProfileMatching: %d Warnings(s) encountered while processing MatchedRules for %ls", DPMatchingErrorOutput.NumErrors, *ParentDP);
 	}
 	else
 	{
-		UE_CLOG(DPMatchingErrorOutput.NumErrors > 0, LogInit, Error, TEXT("DeviceProfileMatching: %d Error(s) encountered while processing MatchedRules for %s"), DPMatchingErrorOutput.NumErrors, *ParentDP);
+		UE_CLOGF(DPMatchingErrorOutput.NumErrors > 0, LogInit, Error, "DeviceProfileMatching: %d Error(s) encountered while processing MatchedRules for %ls", DPMatchingErrorOutput.NumErrors, *ParentDP);
 	}
 
 	FGenericCrashContext::SetEngineData(TEXT("MatchingDPStatus"), ParentDP + (DPMatchingErrorOutput.NumErrors > 0 ? TEXT("Error") : TEXT("No errors")));
@@ -677,7 +677,7 @@ TArray<FString> UDeviceProfileManager::FindAllReferencedFragmentsFromMatchedRule
 		static const FString NoName("<unnamed>");
 		FindAllReferencedMatchedFragments(AllAppendableFragments, &RuleStruct, DPMatchingErrorOutput);
 	}
-	UE_CLOG(DPMatchingErrorOutput.NumErrors > 0, LogInit, Error, TEXT("DeviceProfileMatching: %d Error(s) encountered while processing FindAllReferencedFragments for %s"), DPMatchingErrorOutput.NumErrors, *ParentDP);
+	UE_CLOGF(DPMatchingErrorOutput.NumErrors > 0, LogInit, Error, "DeviceProfileMatching: %d Error(s) encountered while processing FindAllReferencedFragments for %ls", DPMatchingErrorOutput.NumErrors, *ParentDP);
 
 	AllAppendableFragments = RemoveAllWhiteSpace(AllAppendableFragments);
 	TArray<FSelectedFragmentProperties> AllFragmentsSeen = FragmentStringToFragmentProperties(AllAppendableFragments);
@@ -711,7 +711,7 @@ TArray<FSelectedFragmentProperties> UDeviceProfileManager::FindMatchingFragments
 		{
 			PreviewDPSelector = GetPreviewDeviceProfileSelectorModule(ConfigSystem);
 			// previewing a DP with matching rules will run if conditions with the host device's data sources. It will likely not match the preview device's behavior.
-			UE_CLOG(!PreviewDPSelector && DPHasMatchingRules(ParentDP, ConfigSystem), LogInit, Warning, TEXT("Preview DP %s contains fragment matching rules, but no preview profile selector was found. The selected fragments for %s will likely not match the behavior of the intended preview device."), *ParentDP, *ParentDP);
+			UE_CLOGF(!PreviewDPSelector && DPHasMatchingRules(ParentDP, ConfigSystem), LogInit, Warning, "Preview DP %ls contains fragment matching rules, but no preview profile selector was found. The selected fragments for %ls will likely not match the behavior of the intended preview device.", *ParentDP, *ParentDP);
 		}
 #endif
 		IDeviceProfileSelectorModule* DPSelector = PreviewDPSelector ? PreviewDPSelector : GetDeviceProfileSelectorModule();
@@ -720,14 +720,14 @@ TArray<FSelectedFragmentProperties> UDeviceProfileManager::FindMatchingFragments
 	}
 	SelectedFragments = RemoveAllWhiteSpace(SelectedFragments);
 
-	UE_CLOG(!SelectedFragments.IsEmpty(), LogInit, Log, TEXT("MatchesRules:Fragment string %s"), *SelectedFragments);
+	UE_CLOGF(!SelectedFragments.IsEmpty(), LogInit, Log, "MatchesRules:Fragment string %ls", *SelectedFragments);
 	TArray<FSelectedFragmentProperties> MatchedFragments = FragmentStringToFragmentProperties(SelectedFragments);
 
-	UE_CLOG(MatchedFragments.Num()>0, LogInit, Log, TEXT("MatchesRules: MatchedFragments:"));
+	UE_CLOGF(MatchedFragments.Num()>0, LogInit, Log, "MatchesRules: MatchedFragments:");
 	for (FSelectedFragmentProperties& MatchedFrag : MatchedFragments)
 	{
-		UE_CLOG(MatchedFrag.Tag == NAME_None, LogInit, Log, TEXT("MatchesRules: %s, enabled %d"), *MatchedFrag.Fragment, MatchedFrag.bEnabled);
-		UE_CLOG(MatchedFrag.Tag != NAME_None, LogInit, Log, TEXT("MatchesRules: %s=%s, enabled %d"), *MatchedFrag.Tag.ToString(), *MatchedFrag.Fragment, MatchedFrag.bEnabled);
+		UE_CLOGF(MatchedFrag.Tag == NAME_None, LogInit, Log, "MatchesRules: %ls, enabled %d", *MatchedFrag.Fragment, MatchedFrag.bEnabled);
+		UE_CLOGF(MatchedFrag.Tag != NAME_None, LogInit, Log, "MatchesRules: %ls=%ls, enabled %d", *MatchedFrag.Tag.ToString(), *MatchedFrag.Fragment, MatchedFrag.bEnabled);
 	}
 
 	return MatchedFragments;

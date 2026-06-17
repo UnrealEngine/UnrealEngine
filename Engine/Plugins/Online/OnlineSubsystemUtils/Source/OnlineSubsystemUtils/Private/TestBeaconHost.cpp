@@ -15,7 +15,7 @@ ATestBeaconHost::ATestBeaconHost(const FObjectInitializer& ObjectInitializer) :
 bool ATestBeaconHost::Init()
 {
 #if !UE_BUILD_SHIPPING
-	UE_LOG(LogBeacon, Verbose, TEXT("Init"));
+	UE_LOGF(LogBeacon, Verbose, "Init");
 #endif
 	return true;
 }

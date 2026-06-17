@@ -39,7 +39,7 @@ namespace UE::AssetTools
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FCanMigrateAsset, FName);
 
-	DECLARE_DELEGATE_RetVal_OneParam(bool, FCanAssetBePublic, FStringView /*AssetPath*/);
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FCanAssetBePublic, FStringView /*AssetPath*/, FText* /*DisallowReason*/);
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FShouldCreateAssetsAsExternallyReferenceableForPath, FStringView /*AssetPath*/, TOptional<bool>& /*ExternallyReferenceable*/);
 
@@ -342,10 +342,11 @@ public:
 	 * @param AssetClass the class of the new asset
 	 * @param Factory the factory that will build the new asset
 	 * @param CallingContext optional name of the module or method calling CreateAsset() - this is passed to the factory
+	 * @param bOverwriteExisting if set to true, this will overwrite an existing object without prompting
 	 * @return the new asset or NULL if it fails
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset Tools")
-	virtual UObject* CreateAsset(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FName CallingContext = NAME_None) = 0;
+	virtual UObject* CreateAsset(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FName CallingContext = NAME_None, bool bOverwriteExisting = false) = 0;
 
 	/**
 	 * Creates an asset with the specified name, path, and factory asynchronously
@@ -357,10 +358,11 @@ public:
 	 * @param OnComplete called when the factory has successfully created the asset
 	 * @param OnCancelled called if the asynchronous method is cancelled
 	 * @param CallingContext optional name of the module or method calling CreateAsset() - this is passed to the factory
+	 * @param bOverwriteExisting if set to true, this will overwrite an existing object without prompting
 	 * @return the new asset or NULL if it fails
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset Tools")
-	virtual bool CreateAssetAsync(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FAssetCreateCompleteDynamic OnComplete, FAssetCreateCancelledDynamic OnCancelled, FName CallingContext = NAME_None)
+	virtual bool CreateAssetAsync(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FAssetCreateCompleteDynamic OnComplete, FAssetCreateCancelledDynamic OnCancelled, FName CallingContext = NAME_None, bool bOverwriteExisting = false)
 	{
 		return CreateAssetAsync(
 			AssetName, 
@@ -369,11 +371,12 @@ public:
 			Factory,
 			FAssetCreateComplete::CreateLambda([OnComplete](UFactory* Factory, UObject* NewObject) { OnComplete.ExecuteIfBound(Factory, NewObject); }),
 			FAssetCreateCancelled::CreateLambda([OnCancelled](UFactory* Factory) { OnCancelled.ExecuteIfBound(Factory); }),
-			CallingContext
+			CallingContext,
+			bOverwriteExisting
 		);
 	}
 
-	virtual bool CreateAssetAsync(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FAssetCreateComplete OnComplete = FAssetCreateComplete(), FAssetCreateCancelled OnCancelled = FAssetCreateCancelled(), FName CallingContext = NAME_None) = 0;
+	virtual bool CreateAssetAsync(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FAssetCreateComplete OnComplete = FAssetCreateComplete(), FAssetCreateCancelled OnCancelled = FAssetCreateCancelled(), FName CallingContext = NAME_None, bool bOverwriteExisting = false) = 0;
 
 	/**
 	 * Creates one or more assets using the source objects as the basis for the next type.  This is a common enough operation
@@ -629,7 +632,13 @@ public:
 	/* Migrate packages and dependencies to another folder */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset Tools", BlueprintPure = false)
 	virtual void MigratePackages(const TArray<FName>& PackageNamesToMigrate, const FString& DestinationPath, const struct FMigrationOptions& Options = FMigrationOptions()) const = 0;
+	
+	/* Migrate packages and dependencies to another folder */
+	virtual void MigratePackages(const TArray<FName>& PackageNamesToMigrate, const FString& DestinationPath, TSet<FName> AllDependenciesToMigrate, TSet<FName> ExcludedDependencies, const struct FMigrationOptions& Options = FMigrationOptions()) const = 0;
 
+	/* Build dependency packages and excluded dependencies from a list of packages to migrate */
+	virtual void BuildMigrateDependencies(const TArray<FName>& PackageNamesToMigrate, TSet<FName>& OutAllDependenciesToMigrate, TSet<FName>& OutExcludedDependencies) const = 0;
+	
 	/**
 	 * Event called when some packages are migrated
 	 * Note this is only true when AssetTools.UseNewPackageMigration is true
@@ -843,7 +852,14 @@ public:
 	virtual void UnregisterSanitizeNameDelegate(const FName OwnerName) = 0;
 
 	/** Get the default name for the supplied class (if one is registered) to use when creating new assets of that type */
-	virtual TOptional<FString> GetDefaultAssetNameForClass(const UClass* Class) = 0;
+	virtual TOptional<FString> GetDefaultAssetNameForClass(const UClass* Class, const UFactory* Factory = nullptr, const UObject* SourceObject = nullptr) = 0;
+
+	/** Get the default name for the supplied class (if one is registered) to use when creating a new asset of that type from the input source object */
+	UE_DEPRECATED(5.8, "Use GetDefaultAssetNameForClass and pass a source object")
+	virtual TOptional<FString> GetDefaultAssetNameForClassFromSource(const UClass* Class, const UObject* SourceObject, const UFactory* Factory = nullptr) final
+	{
+		return GetDefaultAssetNameForClass(Class, Factory, SourceObject);
+	}
 	/** Register a default name for the supplied class to use when creating new assets of that type */
 	virtual void RegisterDefaultAssetNameForClass(const UClass* Class, const FString& DefaultName) = 0;
 	/** Remove any previously registered name for the supplied class */
@@ -857,7 +873,7 @@ public:
 	virtual void UnregisterCanMigrateAsset(const FName OwnerName) = 0;
 
 	/** Returns whether the specified asset can be public (referenceable from another mount point / plugin) */
-	virtual bool CanAssetBePublic(FStringView AssetPath) const = 0;
+	virtual bool CanAssetBePublic(FStringView AssetPath, FText* DisallowReason = nullptr) const = 0;
 
 	/**
 	 * Register/unregister delegates to specify whether an asset can be made public (referenceable from another mount point / plugin)

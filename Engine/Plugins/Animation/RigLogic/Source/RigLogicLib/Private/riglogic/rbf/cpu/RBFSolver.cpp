@@ -10,10 +10,10 @@
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
 #endif
-#include <cstdint>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <numeric>
 #ifdef _MSC_VER
     #pragma warning(pop)
@@ -106,7 +106,7 @@ struct DistanceMethodFunctor;
 
 template<>
 struct DistanceMethodFunctor<RBFDistanceMethod::Euclidean> {
-    static inline void getDistance(ConstArrayView<AlignedVector<float> > targets,
+    static inline void getDistance(ConstArrayView<AlignedVector<float>> targets,
                                    ConstArrayView<float> rawControlValues,
                                    ArrayView<float> intermediateWeights) {
         for (std::size_t ti = 0u; ti < targets.size(); ++ti) {
@@ -118,12 +118,11 @@ struct DistanceMethodFunctor<RBFDistanceMethod::Euclidean> {
             intermediateWeights[ti] = std::sqrt(sumSquaredDiff);
         }
     }
-
 };
 
 template<>
 struct DistanceMethodFunctor<RBFDistanceMethod::Quaternion> {
-    static inline void getDistance(ConstArrayView<AlignedVector<float> > targets,
+    static inline void getDistance(ConstArrayView<AlignedVector<float>> targets,
                                    ConstArrayView<float> rawControlValues,
                                    ArrayView<float> intermediateWeights) {
 
@@ -142,7 +141,6 @@ struct DistanceMethodFunctor<RBFDistanceMethod::Quaternion> {
             intermediateWeights[ti] = std::sqrt(distance);
         }
     }
-
 };
 
 template<RBFFunctionType TFunctionType>
@@ -154,7 +152,6 @@ struct WeightMethodFunctor<RBFFunctionType::Linear> {
         value = 1.0f - (value / kernelWidth);
         return value > 0.0f ? value : 0.0f;
     }
-
 };
 
 template<>
@@ -163,7 +160,6 @@ struct WeightMethodFunctor<RBFFunctionType::Cubic> {
         value = 1.0f - pow<3>(value / kernelWidth);
         return value > 0.0f ? value : 0.0f;
     }
-
 };
 
 template<>
@@ -172,7 +168,6 @@ struct WeightMethodFunctor<RBFFunctionType::Quintic> {
         value = 1.0f - pow<5>(value / kernelWidth);
         return value > 0.0f ? value : 0.0f;
     }
-
 };
 
 template<>
@@ -180,7 +175,6 @@ struct WeightMethodFunctor<RBFFunctionType::Gaussian> {
     static inline float getWeight(float value, float kernelWidth) {
         return std::exp(-value / pow<2>(kernelWidth));
     }
-
 };
 
 template<>
@@ -188,7 +182,6 @@ struct WeightMethodFunctor<RBFFunctionType::Exponential> {
     static inline float getWeight(float value, float kernelWidth) {
         return std::exp(-2.0f * value / kernelWidth);
     }
-
 };
 
 template<RBFDistanceMethod TDistanceMethod>
@@ -210,7 +203,7 @@ DistanceFun getDistanceFun(RBFDistanceMethod distanceMethod) {
 
 template<typename TDistanceFunctionProvider, typename TWeightFunctionProvider>
 struct DistanceWeightFunctor {
-    void inline operator()(ConstArrayView<AlignedVector<float> > targets,
+    void inline operator()(ConstArrayView<AlignedVector<float>> targets,
                            ConstArrayView<float> input,
                            ArrayView<float> intermediateWeights,
                            float kernelWidth) {
@@ -219,7 +212,6 @@ struct DistanceWeightFunctor {
             intermediateWeights[ti] = TWeightFunctionProvider::getWeight(intermediateWeights[ti], kernelWidth);
         }
     }
-
 };
 
 DistanceWeightFun getDistanceWeightFun(RBFFunctionType weightMethod, RBFDistanceMethod distanceMethod) {
@@ -234,30 +226,30 @@ DistanceWeightFun getDistanceWeightFun(RBFFunctionType weightMethod, RBFDistance
 
     if (distanceMethod == Euclidean) {
         switch (weightMethod) {
-            case Gaussian:
-                return DistanceWeightFunctor<D<Euclidean>, W<Gaussian> >();
-            case Cubic:
-                return DistanceWeightFunctor<D<Euclidean>, W<Cubic> >();
-            case Exponential:
-                return DistanceWeightFunctor<D<Euclidean>, W<Exponential> >();
-            case Linear:
-                return DistanceWeightFunctor<D<Euclidean>, W<Linear> >();
-            case Quintic:
-                return DistanceWeightFunctor<D<Euclidean>, W<Quintic> >();
+        case Gaussian:
+            return DistanceWeightFunctor<D<Euclidean>, W<Gaussian>>();
+        case Cubic:
+            return DistanceWeightFunctor<D<Euclidean>, W<Cubic>>();
+        case Exponential:
+            return DistanceWeightFunctor<D<Euclidean>, W<Exponential>>();
+        case Linear:
+            return DistanceWeightFunctor<D<Euclidean>, W<Linear>>();
+        case Quintic:
+            return DistanceWeightFunctor<D<Euclidean>, W<Quintic>>();
         }
     }
 
     switch (weightMethod) {
-        case Gaussian:
-            return DistanceWeightFunctor<D<Quaternion>, W<Gaussian> >();
-        case Cubic:
-            return DistanceWeightFunctor<D<Quaternion>, W<Cubic> >();
-        case Exponential:
-            return DistanceWeightFunctor<D<Quaternion>, W<Exponential> >();
-        case Linear:
-            return DistanceWeightFunctor<D<Quaternion>, W<Linear> >();
-        case Quintic:
-            return DistanceWeightFunctor<D<Quaternion>, W<Quintic> >();
+    case Gaussian:
+        return DistanceWeightFunctor<D<Quaternion>, W<Gaussian>>();
+    case Cubic:
+        return DistanceWeightFunctor<D<Quaternion>, W<Cubic>>();
+    case Exponential:
+        return DistanceWeightFunctor<D<Quaternion>, W<Exponential>>();
+    case Linear:
+        return DistanceWeightFunctor<D<Quaternion>, W<Linear>>();
+    case Quintic:
+        return DistanceWeightFunctor<D<Quaternion>, W<Quintic>>();
     }
 
     assert(false);  // Should not reach this
@@ -267,39 +259,36 @@ DistanceWeightFun getDistanceWeightFun(RBFFunctionType weightMethod, RBFDistance
 template<TwistAxis TTwistAxis>
 InputConvertFun getInputConvertFun(RBFDistanceMethod distanceMethod) {
     switch (distanceMethod) {
-        case RBFDistanceMethod::Quaternion:
-        case RBFDistanceMethod::Euclidean:
-            return [](ArrayView<float> input) {
-                       return input;
-            };
-        case RBFDistanceMethod::TwistAngle:
-            return [](ArrayView<float> input) {
-                       assert(input.size() % 4 == 0);
-                       for (std::size_t qi = {}; qi < input.size(); qi += 4ul) {
-                           getTwist<TTwistAxis>(input.subview(qi, 4ul));
-                       }
-
-            };
-        default:
-        case RBFDistanceMethod::SwingAngle:
-            return [](ArrayView<float> input) {
-                       assert(input.size() % 4 == 0);
-                       for (std::size_t qi = {}; qi < input.size(); qi += 4ul) {
-                           getSwing<TTwistAxis>(input.subview(qi, 4ul));
-                       }
-            };
+    case RBFDistanceMethod::Quaternion:
+    case RBFDistanceMethod::Euclidean:
+        return [](ArrayView<float> input) { return input; };
+    case RBFDistanceMethod::TwistAngle:
+        return [](ArrayView<float> input) {
+            assert(input.size() % 4 == 0);
+            for (std::size_t qi = {}; qi < input.size(); qi += 4ul) {
+                getTwist<TTwistAxis>(input.subview(qi, 4ul));
+            }
+        };
+    default:
+    case RBFDistanceMethod::SwingAngle:
+        return [](ArrayView<float> input) {
+            assert(input.size() % 4 == 0);
+            for (std::size_t qi = {}; qi < input.size(); qi += 4ul) {
+                getSwing<TTwistAxis>(input.subview(qi, 4ul));
+            }
+        };
     }
 }
 
 InputConvertFun getInputConvertFun(RBFDistanceMethod distanceMethod, TwistAxis axis) {
     switch (axis) {
-        default:
-        case TwistAxis::X:
-            return getInputConvertFun<TwistAxis::X>(distanceMethod);
-        case TwistAxis::Y:
-            return getInputConvertFun<TwistAxis::Y>(distanceMethod);
-        case TwistAxis::Z:
-            return getInputConvertFun<TwistAxis::Z>(distanceMethod);
+    default:
+    case TwistAxis::X:
+        return getInputConvertFun<TwistAxis::X>(distanceMethod);
+    case TwistAxis::Y:
+        return getInputConvertFun<TwistAxis::Y>(distanceMethod);
+    case TwistAxis::Z:
+        return getInputConvertFun<TwistAxis::Z>(distanceMethod);
     }
 }
 
@@ -343,8 +332,8 @@ RBFSolver::RBFSolver(const RBFSolverRecipe& recipe, MemoryResource* memRes) :
 
     if (recipe.isAutomaticRadius) {
         auto getDistance = getDistanceFun(recipe.distanceMethod);
-        ConstArrayView<AlignedVector<float> > targetsView{targets};
-        Vector<float> bufferVec {targets.size(), 0.0f, memRes};
+        ConstArrayView<AlignedVector<float>> targetsView{targets};
+        Vector<float> bufferVec{targets.size(), 0.0f, memRes};
 
         float sumDistance = 0.0f;
         for (std::size_t i = {}; i < targetCount; ++i) {
@@ -403,7 +392,7 @@ void RBFSolver::normalizeAndCutOff(ArrayView<float> outputWeights) const {
     }
 }
 
-ConstArrayView<AlignedVector<float> > RBFSolver::getTargets() const {
+ConstArrayView<AlignedVector<float>> RBFSolver::getTargets() const {
     return targets;
 }
 

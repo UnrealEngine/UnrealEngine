@@ -25,6 +25,10 @@
 #define VULKAN_SUPPORTS_DESCRIPTOR_INDEXING			1
 #define VULKAN_SUPPORTS_RAY_TRACING_POSITION_FETCH	0
 
+// Enabling debugging gives access to features that have little cost unless enabled (Validation Layer, Renderdoc detection, etc.)
+// Because Development is slower on Android, more testing using validation layer occurs on Test builds.
+#define VULKAN_HAS_DEBUGGING_ENABLED				(UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || UE_BUILD_TEST)
+
 #define UE_VK_API_VERSION							VK_API_VERSION_1_1
 
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
@@ -177,11 +181,12 @@ public:
 		#endif
 	}
 
-	static bool HasCustomFrameTiming();
-
 	static bool SupportsVolumeTextureRendering() { return false; }
 
 	static void OverridePlatformHandlers(bool bInit);
+#if USE_ANDROID_STANDALONE
+	static bool IsWaitingForWindowCreated();
+#endif
 
 	//#todo-rco: Detect Mali?
 	static bool RequiresPresentLayoutFix() { return true; }
@@ -191,8 +196,6 @@ public:
 #else
 	static bool HasUnifiedMemory() { return true; }
 #endif
-
-	static bool RegisterGPUWork() { return false; }
 
 	// Assume most devices can't use the extra cores for running parallel tasks
 	static bool SupportParallelRenderingTasks() { return false; }
@@ -222,7 +225,7 @@ public:
 	static void DestroySwapchainKHR(VkDevice Device, VkSwapchainKHR Swapchain, const VkAllocationCallbacks* Allocator);
 
 	// handle precompile of PSOs, send to an android specific precompile external process.
-	static VkPipelineCache PrecompilePSO(FVulkanDevice* Device, const TArrayView<uint8> OptionalPSOCacheData, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType, const VkGraphicsPipelineCreateInfo* PipelineInfo, const FGfxPipelineDesc* GfxEntry, const FVulkanRenderTargetLayout* RTLayout, TArrayView<uint32_t> VS, TArrayView<uint32_t> PS, size_t& AfterSize, FString* FailureMessageOUT = nullptr);
+	static VkPipelineCache PrecompilePSO(FVulkanDevice* Device, const TArrayView<const uint8> ContextData, const TArrayView<const uint8> OptionalPSOCacheData, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType, const VkGraphicsPipelineCreateInfo* PipelineInfo, const FGfxPipelineDesc* GfxEntry, const FVulkanRenderTargetLayout* RTLayout, TArrayView<const uint32_t> VS, TArrayView<const uint32_t> PS, size_t& AfterSize, FString* FailureMessageOUT = nullptr);
 
 	static FString GetCompiledPSOCacheTopFolderPath();
 
@@ -261,6 +264,10 @@ public:
 	static void OnGPUCrash(const TCHAR* Message);
 
 	static VkTimeDomainKHR GetTimeDomain() { return VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR; }
+
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+	static void OnCreatePipelineCrash(struct FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, TStringView<TCHAR> ExtraInfo, bool bIsPrecache);
+#endif
 
 #if USE_ANDROID_VULKAN_SWAPPY
 	static bool bSwappyEnabledAtRHIInit;

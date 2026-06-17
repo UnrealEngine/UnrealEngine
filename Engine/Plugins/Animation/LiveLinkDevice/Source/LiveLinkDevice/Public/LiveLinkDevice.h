@@ -27,6 +27,12 @@ UCLASS(Abstract)
 class LIVELINKDEVICE_API ULiveLinkDeviceSettings : public UObject
 {
 	GENERATED_BODY()
+
+public:
+
+	/** Unique display name for this device */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LiveLink Device")
+	FString DisplayName;
 };
 
 
@@ -44,7 +50,7 @@ public:
 
 	/** Human-readable display name for this device. */
 	UFUNCTION(BlueprintCallable, Category="Live Link Device")
-	virtual FText GetDisplayName() const PURE_VIRTUAL(ULiveLinkDevice::GetDisplayName, return FText(););
+	virtual FText GetDisplayName() const;
 
 	/** At-a-glance health/"severity" of the device. */
 	UFUNCTION(BlueprintCallable, Category="Live Link Device")
@@ -73,6 +79,12 @@ public:
 	/** Called when a setting value has changed via the UI. */
 	virtual void OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent) { }
 
+	/** Called when the device is being saved to the settings */
+	virtual TMap<TSubclassOf<class ULiveLinkDeviceCapability>, TObjectPtr<UObject>> OnSaveDeviceCapabilityData() const { return {}; }
+
+	/** Called when the device is being loaded from the settings */
+	virtual void OnLoadDeviceCapabilityData(TMap<TSubclassOf<class ULiveLinkDeviceCapability>, TObjectPtr<UObject>> InCapabilityDataMap) { }
+
 	/** This device's settings UObject. */
 	template<typename T = ULiveLinkDeviceSettings>
 	const T* GetDeviceSettings() const { return CastChecked<T>(Settings); }
@@ -87,6 +99,8 @@ public:
 private:
 	friend ULiveLinkDeviceSubsystem;
 	virtual void InternalDeviceAdded(const FGuid InDeviceGuid, ULiveLinkDeviceSettings* InSettings);
+	/** Provides an image for the status column in the combined list view. */
+	const struct FSlateBrush* GetHealthImage() const;
 
 	FGuid DeviceGuid;
 

@@ -257,7 +257,7 @@ void FNiagaraSystemCompilingManager::CheckStalledTask(double CurrentTime, FNiaga
 
 		if (bWarn)
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("NiagaraSystemCompilingManager - compilation task [%s] stalled for %f seconds.  Status - %s"),
+			UE_LOGF(LogNiagaraEditor, Log, "NiagaraSystemCompilingManager - compilation task [%ls] stalled for %f seconds.  Status - %ls",
 				*Task->GetDescription(), (float)ElapsedTime, *Task->GetStatusString());
 
 			Task->LastStallWarningTime = CurrentTime;
@@ -635,7 +635,7 @@ bool FNiagaraSystemCompilingManager::ConditionalLaunchTask()
 					PeakReportedPendingTaskCount = PeakPendingTaskCount;
 					LastTaskCountReportTime = CurrentTime;
 
-					UE_LOG(LogNiagaraEditor, Display, TEXT("Wanted to launch a task, but there's already %d active tasks - keeping %d requests queued. Consider increasing fx.Niagara.Compilation.MaxActiveTaskCount which is currently %d"),
+					UE_LOGF(LogNiagaraEditor, Display, "Wanted to launch a task, but there's already %d active tasks - keeping %d requests queued. Consider increasing fx.Niagara.Compilation.MaxActiveTaskCount which is currently %d",
 						ActiveRequestCount, PeakPendingTaskCount, GNiagaraCompilationMaxActiveTaskCount);
 				}
 			}

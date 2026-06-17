@@ -82,7 +82,7 @@ namespace uba
 
 	ReaderWriterLock* g_exitLock = new ReaderWriterLock();
 	LoggerWithWriter* g_logger;
-	Atomic<bool> g_shouldExit;
+	Atomic<bool> g_shouldExit = false;
 
 	bool ShouldExit()
 	{
@@ -513,6 +513,7 @@ namespace uba
 		storageInfo.allowHintAsFallback = false;
 		storageInfo.writeReceivedCasFilesToDisk = true;
 		storageInfo.allowDeleteVerified = true;
+		storageInfo.allowDeferredDeletes = false;
 		StorageServer storageServer(storageInfo);
 
 		Trace trace(logger.m_writer);
@@ -526,7 +527,7 @@ namespace uba
 			trace.SessionAdded(0, 0, TCV("CacheServer"), {});
 			trace.ProcessAdded(0, 0, TCV("Running"), {});
 			networkServer.SetWorkTracker(&trace);
-			traceLoop.Create(true);
+			traceLoop.Create(EventResetType_Manual);
 			traceThread.Start([&]()
 				{
 					while (!traceLoop.IsSet(500))

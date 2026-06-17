@@ -55,7 +55,7 @@ bool FSaveContext::IsUnsaveable(TObjectPtr<UObject> InObject, UE::SavePackageUti
 			&& InObject.GetPackage() == GetPackage())
 		{
 			check(ObjectStatus.SaveableStatusCulprit);
-			UE_LOG(LogSavePackage, Warning, TEXT("%s has unsaveable outer %s (outer is %s), so it will not be saved."),
+			UE_LOGF(LogSavePackage, Warning, "%ls has unsaveable outer %ls (outer is %ls), so it will not be saved.",
 				*InObject.GetFullName(), *ObjectStatus.SaveableStatusCulprit->GetFullName(),
 				LexToString(ObjectStatus.SaveableStatusCulpritStatus));
 		}
@@ -337,7 +337,7 @@ void FSaveContext::SetupHarvestingRealms()
 				}
 				else
 				{
-					UE_LOG(LogSavePackage, Warning, TEXT("The asset type '%s' found while building the allowlist for automatic optional data inclusion list is not a valid class path."), *AssetType);
+					UE_LOGF(LogSavePackage, Warning, "The asset type '%ls' found while building the allowlist for automatic optional data inclusion list is not a valid class path.", *AssetType);
 				}
 			}
 			return true;

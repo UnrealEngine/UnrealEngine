@@ -11,12 +11,18 @@
 #include "Internationalization/Text.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
-#include "Trace/DataStream.h"
 #include "UObject/NameTypes.h"
+
+// TraceAnalysis
+#include "Trace/DataStream.h"
+
+// TraceInsights
+#include "Insights/Widgets/IObjectProfilerMemoryView.h"
 
 #define UE_API TRACEINSIGHTS_API
 
 class FExtender;
+class SWidget;
 class FWorkspaceItem;
 
 namespace UE::Trace { class FStoreClient; }
@@ -28,11 +34,6 @@ namespace Insights { class IInsightsManager; }
 /** Major tab IDs for Insights tools */
 struct FInsightsManagerTabs
 {
-	static UE_API const FName StartPageTabId; // DEPRECATED
-	static UE_API const FName TraceStoreTabId; // DEPRECATED: see FInsightsFrontendTabs::TraceStoreTabId
-	static UE_API const FName ConnectionTabId; // DEPRECATED: see FInsightsFrontendTabs::ConnectionTabId
-	static UE_API const FName LauncherTabId; // DEPRECATED
-
 	static UE_API const FName SessionInfoTabId;
 	static UE_API const FName TimingProfilerTabId;
 	static UE_API const FName LoadingProfilerTabId;
@@ -59,6 +60,7 @@ struct FTimingProfilerTabs
 	static UE_API const FName StatsCountersID;
 	static UE_API const FName LogViewID;
 	static UE_API const FName ModulesViewID;
+	static UE_API const FName UserAnnotationsID;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -71,6 +73,7 @@ struct FMemoryProfilerTabs
 	static UE_API const FName MemTagTreeViewID;
 	static UE_API const FName MemAllocTableTreeViewID; // base id
 	static UE_API const FName ModulesViewID;
+	static UE_API const FName UserAnnotationsID;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -84,6 +87,7 @@ struct FLoadingProfilerTabs
 	static UE_API const FName PackageDetailsTreeViewID;
 	static UE_API const FName ExportDetailsTreeViewID;
 	static UE_API const FName RequestsTreeViewID;
+	static UE_API const FName UserAnnotationsID;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -145,6 +149,9 @@ struct FInsightsMajorTabConfig
 	/** A denylist that can be used to suppress default minor tabs. */
 	TSet<FName> DisabledMinorTabIds;
 
+	/** If true, show the tab spawner entries in a submenu. Otherwise show them as individual buttons in the toolbar. */
+	bool bUseCompactTabSpawners = false;
+
 	/** Whether the tab is available for selection (i.e. registered with the tab manager) */
 	bool bIsAvailable;
 };
@@ -199,9 +206,7 @@ class IInsightsComponent;
 class IUnrealInsightsModule : public IModuleInterface
 {
 public:
-	virtual ~IUnrealInsightsModule()
-	{
-	}
+	virtual ~IUnrealInsightsModule() = default;
 
 	/**
 	 * Registers an IInsightsComponent. The component will Initialize().
@@ -308,6 +313,18 @@ public:
 	virtual uint16 StartAnalysisWithDirectTrace(const TCHAR* InStreamName = nullptr, uint16 InPort = 0) = 0;
 
 	/**
+	 * Starts analysis for a secure trace trace connection.
+	 * @param Host Host to connect to.
+	 * @param Port Port to connect to.
+	 * @param AuthorizationToken Optional authorization token to use when connecting.
+	 * @param CertificateFile Optional certificate to use when connecting. Excludes usage of CertificateAuthority.
+	 * @param CertificateAuthority Optional certificate to use as trusted. CertificateFile should be unset to use.
+	 * @param Identity Identity string used to connect when using pre-shared keys.
+	 * @note All view-type parameters are copied and does not have to outlive this function call.
+	 */
+	virtual void StartAnalysisWithSecureTrace(FStringView Host, uint16 Port, TConstArrayView<uint8> AuthorizationToken, FStringView CertificateFile = FStringView(), TConstArrayView<uint8> CertificateAuthority = TConstArrayView<uint8>(), FAnsiStringView Identity = FAnsiStringView()) = 0;
+
+	/**
 	 * Start analysis given a data stream.
 	 *
 	 * @param InStream Stream to read from
@@ -372,6 +389,25 @@ public:
 
 	/** Execute command. */
 	virtual bool Exec(const TCHAR* Cmd, FOutputDevice& Ar) = 0;
+
+	/**
+	 * Sets an IAssetInfoProvider to be applied to the ObjectProfiler window.
+	 * If the window is already open, the provider is applied immediately.
+	 * Otherwise it is stored and applied when the window next opens.
+	 */
+	virtual void SetAssetInfoProvider(TSharedPtr<UE::Insights::ObjectProfiler::IAssetInfoProvider> InProvider) = 0;
+
+	/** Returns the currently registered ObjectProfiler IAssetInfoProvider, or nullptr. */
+	virtual TSharedPtr<UE::Insights::ObjectProfiler::IAssetInfoProvider> GetAssetInfoProvider() const = 0;
+
+	/**
+	 * Opens the Memory Profiler's allocations view at the specified time with optional package filtering.
+	 * @param InTimeA Query time for live allocations (aAf rule).
+	 * @param InTabDisplayName The new tab's title.
+	 * @param InPackageFilter If non-empty, restricts displayed allocations to these package names.
+	 */
+	UE_EXPERIMENTAL(5.8, "OpenMemoryAllocationsView may change or be removed in future releases.")
+	virtual void OpenMemoryAllocationsView(double InTimeA, const FText& InTabDisplayName, const TSet<FString>& InPackageFilter = {}) { }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

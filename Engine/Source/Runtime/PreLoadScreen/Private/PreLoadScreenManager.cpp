@@ -5,6 +5,7 @@
 #include "Engine/GameEngine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GlobalShader.h"
+#include "RenderingThread.h"
 #include "ShaderCompiler.h"
 
 #include "PreLoadScreen.h"
@@ -23,6 +24,10 @@
 #if USE_ANDROID_EVENTS
 #include "Android/AndroidEventManager.h"
 #endif
+#endif
+
+#if PLATFORM_IOS
+#include "IOS/IOSAsyncTask.h"
 #endif
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, PreLoadScreen);
@@ -210,7 +215,7 @@ void FPreLoadScreenManager::PlayPreLoadScreenAtIndex(int32 Index)
 				}
 				else
 				{
-					UE_LOG(LogPreLoadScreenManager, Fatal, TEXT("Attempting to play an Active PreLoadScreen type that hasn't been implemented inside of PreLoadScreenmanager!"));
+					UE_LOGF(LogPreLoadScreenManager, Fatal, "Attempting to play an Active PreLoadScreen type that hasn't been implemented inside of PreLoadScreenmanager!");
 				}
 			}
 			else
@@ -270,7 +275,7 @@ void FPreLoadScreenManager::HandleEarlyStartupPlay()
 				SCOPED_BOOT_TIMING("FPreLoadScreenManager::EarlyPlayFrameTick()");
 
 				//We run this PreLoadScreen until its finished or we lose the MainWindow as EarlyPreLoadPlay is synchronous
-				while (!PreLoadScreen->IsDone())
+				while (!PreLoadScreen->IsDone() && !IsEngineExitRequested())
 				{
 					EarlyPlayFrameTick();
 				}
@@ -643,7 +648,7 @@ void FPreLoadScreenManager::PassPreLoadScreenWindowBackToGame() const
 		}
 		else
 		{
-			UE_LOG(LogPreLoadScreenManager, Warning, TEXT("FPreLoadScreenManager::PassLoadingScreenWindowBackToGame failed.  No Window"));
+			UE_LOGF(LogPreLoadScreenManager, Warning, "FPreLoadScreenManager::PassLoadingScreenWindowBackToGame failed.  No Window");
 		}
 	}
 }

@@ -47,15 +47,6 @@ struct AVALANCHESEQUENCE_API FAvaTransitionSequenceTaskBase : public FAvaTransit
 {
 	GENERATED_BODY()
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FAvaTransitionSequenceTaskBase() = default;
-	virtual ~FAvaTransitionSequenceTaskBase() override = default;
-	FAvaTransitionSequenceTaskBase(const FAvaTransitionSequenceTaskBase&) = default;
-	FAvaTransitionSequenceTaskBase(FAvaTransitionSequenceTaskBase&&) = default;
-	FAvaTransitionSequenceTaskBase& operator=(const FAvaTransitionSequenceTaskBase&) = default;
-	FAvaTransitionSequenceTaskBase& operator=(FAvaTransitionSequenceTaskBase&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	using FInstanceDataType = FAvaTransitionSequenceTaskBaseInstanceData;
 
 	/**
@@ -103,21 +94,8 @@ struct AVALANCHESEQUENCE_API FAvaTransitionSequenceTaskBase : public FAvaTransit
 
 	//~ Begin FStateTreeNodeBase
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual void PostLoad(FStateTreeDataView InInstanceDataView) override;
 	virtual bool Link(FStateTreeLinker& InLinker) override;
 	//~ End FStateTreeNodeBase
-
-	UE_DEPRECATED(5.5, "QueryType has been moved to Instance Data")
-    UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the Instance Data QueryType instead"))
-	EAvaTransitionSequenceQueryType QueryType_DEPRECATED = EAvaTransitionSequenceQueryType::None;
-
-	UE_DEPRECATED(5.5, "SequenceName has been moved to Instance Data")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the Instance Data SequenceName instead"))
-	FName SequenceName_DEPRECATED;
-
-	UE_DEPRECATED(5.5, "SequenceTag has been moved to Instance Data")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the Instance Data SequenceTag instead"))
-	FAvaTagHandle SequenceTag_DEPRECATED;
 
 	TStateTreeExternalDataHandle<UAvaSequenceSubsystem> SequenceSubsystemHandle;
 };

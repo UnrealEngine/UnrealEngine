@@ -7,132 +7,150 @@
 #include <type_traits>
 #include "Filters/FilterBase.h"
 #include "SceneOutlinerPublicTypes.h"
-#include "DataStorage/Queries/Description.h"
+#include "TedsFilter.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
 namespace UE::Editor::Outliner
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	class FTedsOutlinerImpl;
-
-	struct TEDSOUTLINER_API FTedsFilterData
-	{
-		FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
-			const TSharedPtr<FFilterCategory>& InCategory, const QueryHandle& InFilterQuery);
-
-		FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const QueryHandle& InFilterQuery);
 		
-		FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
-			const TSharedPtr<FFilterCategory>& InCategory, const TQueryFunction<bool>& InFilterQuery);
+	class FTedsOutlinerFilter : public FTedsFilterBase<SceneOutliner::FilterBarType>
+	{
+		friend class FTedsOutlinerImpl;
+		friend class FTedsOutlinerMode;
+		
+	public:
+		/**
+		 * Constructor for a TEDS Outliner Filter
+		 * @param InFilterName FName Identifier of the Filter
+		 * @param InFilterDisplayName Display Name to show on the Add Filter Menu and toggle button
+		 * @param InFilterToolTip Tooltip to describe the function of the Filter
+		 * @param InFilterIconName Name of an icon in the App Style Set to display in the Add Filter Menu
+		 * @param InCategory Group to place the filter in the Add Filter Menu
+		 * @param InFilterQuery QueryHandle of a registered query to filter for (must be the same syntax as the Outliner Query)
+		 * @param bInteractiveFilter Whether this filter is visible in the Add Filter Menu and toggleable or is hidden and enabled by default
+		 * @param bActiveByDefault Whether this filter should be active by default and turned on when the SceneOutliner is Init
+		 */
+		TEDSOUTLINER_API FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName, 
+			const TSharedPtr<FFilterCategory>& InCategory, const QueryHandle& InFilterQuery, const bool bInteractiveFilter = true, const bool bActiveByDefault = false);
 
-		FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const TQueryFunction<bool>& InFilterQuery);
+		/**
+		 * Constructor for a TEDS Outliner Filter
+		 * @param InFilterName FName Identifier of the Filter
+		 * @param InFilterDisplayName Display Name to show on the Add Filter Menu and toggle button
+		 * @param InFilterQuery QueryHandle of a registered query to filter for (must be the same syntax as the Outliner Query)
+		 * @param bInteractiveFilter Whether this filter is visible in the Add Filter Menu and toggleable or is hidden and enabled by default
+		 * @param bActiveByDefault Whether this filter should be active by default and turned on when the SceneOutliner is Init
+		 */
+		TEDSOUTLINER_API FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const QueryHandle& InFilterQuery,
+			const bool bInteractiveFilter = true, const bool bActiveByDefault = false);
 
-		/*
+		/**
+		 * Constructor for a TEDS Outliner Filter
+		 * @param InFilterName FName Identifier of the Filter
+		 * @param InFilterDisplayName Display Name to show on the Add Filter Menu and toggle button
+		 * @param InFilterToolTip Tooltip to describe the function of the Filter
+		 * @param InFilterIconName Name of an icon in the App Style Set to display in the Add Filter Menu
+		 * @param InCategory Group to place the filter in the Add Filter Menu
+		 * @param InFilterQuery QueryFunction to filter for, Batching should be used for improved performance if possible
+		 * @param bInteractiveFilter Whether this filter is visible in the Add Filter Menu and toggleable or is hidden and enabled by default
+		 * @param bActiveByDefault Whether this filter should be active by default and turned on when the SceneOutliner is Init
+		 */
+		TEDSOUTLINER_API FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
+			const TSharedPtr<FFilterCategory>& InCategory, const TConstQueryFunction<bool>& InFilterQuery, const bool bInteractiveFilter = true, const bool bActiveByDefault = false);
+
+		/**
+		 * Constructor for a TEDS Outliner Filter
+		 * @param InFilterName FName Identifier of the Filter
+		 * @param InFilterDisplayName Display Name to show on the Add Filter Menu and toggle button
+		 * @param InFilterQuery QueryFunction to filter for, Batching should be used for improved performance if possible
+		 * @param bInteractiveFilter Whether this filter is visible in the Add Filter Menu and toggleable or is hidden and enabled by default
+		 * @param bActiveByDefault Whether this filter should be active by default and turned on when the SceneOutliner is Init
+		 */
+		TEDSOUTLINER_API FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const TConstQueryFunction<bool>& InFilterQuery,
+			const bool bInteractiveFilter = true, const bool bActiveByDefault = false);
+		
+		/**
+		 * Constructor for a TEDS Outliner Filter
 		 * Require that the template type cannot be one of the pre-defined FilterQuery types so it will pass to the defined
 		 * constructor instead of this one.
+		 * @param InFilterName FName Identifier of the Filter
+		 * @param InFilterDisplayName Display Name to show on the Add Filter Menu and toggle button
+		 * @param InFilterToolTip Tooltip to describe the function of the Filter
+		 * @param InFilterIconName Name of an icon in the App Style Set to display in the Add Filter Menu
+		 * @param InCategory Group to place the filter in the Add Filter Menu
+		 * @param InFilterQuery Function callback that checks the value of a column(s) and returns a bool of whether that row passes the filter
+		 * @param bInteractiveFilter Whether this filter is visible in the Add Filter Menu and toggleable or is hidden and enabled by default
+		 * @param bActiveByDefault Whether this filter should be active by default and turned on when the SceneOutliner is Init
 		 */
 		template< typename FilterFunction UE_REQUIRES(
 			!std::is_same_v<std::remove_cvref_t<FilterFunction>, QueryHandle> &&
-			!std::is_same_v<std::remove_cvref_t<FilterFunction>, TQueryFunction<bool>>) >
-		FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
-			const TSharedPtr<FFilterCategory>& InCategory, FilterFunction&& InFilterQuery)
-			: FTedsFilterData(
+			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TConstQueryFunction<bool>>) >
+		FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
+			const TSharedPtr<FFilterCategory>& InCategory, FilterFunction&& InFilterQuery, const bool bInteractiveFilter = true, const bool bActiveByDefault = false)
+			: FTedsOutlinerFilter(
 				InFilterName, 
 				InFilterDisplayName, 
 				InFilterToolTip, 
 				InFilterIconName, 
 				InCategory,
-				Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)))
+				Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)),
+				bInteractiveFilter,
+				bActiveByDefault)
 		{}
 
-		/*
+		/**
+		 * Constructor for a TEDS Outliner Filter
 		 * Require that the template type cannot be one of the pre-defined FilterQuery types so it will pass to the defined
 		 * constructor instead of this one.
+		 * @param InFilterName FName Identifier of the Filter
+		 * @param InFilterDisplayName Display Name to show on the Add Filter Menu and toggle button
+		 * @param InFilterQuery Function callback that checks the value of a column(s) and returns a bool of whether that row passes the filter
+		 * @param bInteractiveFilter Whether this filter is visible in the Add Filter Menu and toggleable or is hidden and enabled by default
+		 * @param bActiveByDefault Whether this filter should be active by default and turned on when the SceneOutliner is Init
 		 */
 		template< typename FilterFunction UE_REQUIRES(
 			!std::is_same_v<std::remove_cvref_t<FilterFunction>, QueryHandle> &&
-			!std::is_same_v<std::remove_cvref_t<FilterFunction>, TQueryFunction<bool>>) >
-	    FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, FilterFunction&& InFilterQuery)
-			: FTedsFilterData(
+			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TConstQueryFunction<bool>>) >
+		FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, FilterFunction&& InFilterQuery,
+			const bool bInteractiveFilter = true, const bool bActiveByDefault = false)
+			: FTedsOutlinerFilter(
 				InFilterName, 
 				InFilterDisplayName, 
 				FText::FromString(InFilterName.ToString()), 
 				FName(), 
-				nullptr, 
-				Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)))
+				nullptr,
+				Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)),
+				bInteractiveFilter,
+				bActiveByDefault)
 		{}
 
-		FTedsFilterData(const FTedsFilterData&);
-		~FTedsFilterData(); 
-		
-		FName FilterName;
-		FText FilterDisplayName;
-		FText FilterToolTip;
-		FName FilterIconName;
-		
-		// The Category can be set as a nullptr in FTedsFilterData to go to the default 'Other Filters' category when adding via the 
-		// FTedsOutlinerParams.Filters list, otherwise the filter will not display if it's not given a category
-		TSharedPtr<FFilterCategory> FilterCategory;
-		TVariant<QueryHandle, TQueryFunction<bool>> FilterQuery;
-	};
-		
-	class FTedsOutlinerFilter : public FFilterBase<SceneOutliner::FilterBarType>
-	{
-	public:
-		FTedsOutlinerFilter(const FTedsFilterData& InTedsFilterData, const TSharedPtr<FTedsOutlinerImpl>& InTedsOutlinerImpl);
+		/**
+		 * Constructor for a TEDS Outliner Class Filter
+		 * @param InClass UClass to filter for on the TypeInfo Column
+		 * @param InCategory Group to place the filter in the Add Filter Menu
+		 * @param bInteractiveFilter Whether this filter is visible in the Add Filter Menu and toggleable or is hidden and enabled by default
+		 * @param bActiveByDefault Whether this filter should be active by default and turned on when the SceneOutliner is Init
+		 */
+		TEDSOUTLINER_API FTedsOutlinerFilter(const UClass* InClass, const TSharedPtr<FFilterCategory>& InCategory = nullptr,
+			const bool bInteractiveFilter = true, const bool bActiveByDefault = false);
 
-		FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName, 
-			const TSharedPtr<FFilterCategory>& InCategory, const TSharedPtr<FTedsOutlinerImpl>& InTedsOutlinerImpl, const QueryHandle& InFilterQuery);
-		
-		FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
-			const TSharedPtr<FFilterCategory>& InCategory, const TSharedPtr<FTedsOutlinerImpl>& InTedsOutlinerImpl, const TQueryFunction<bool>& InFilterQuery);
-
-		FTedsOutlinerFilter(const UClass* InClass, const TSharedPtr<FFilterCategory>& InCategory, const TSharedPtr<FTedsOutlinerImpl>& InTedsOutlinerImpl);
-
-		/** Returns the system name for this filter */
-		virtual FString GetName() const override;
-
-		/** Returns the human-readable name for this filter */
-		virtual FText GetDisplayName() const override;
-
-		/** Returns the tooltip for this filter, shown in the filters menu */
-		virtual FText GetToolTipText() const override;
-
-		/** Returns the color this filter button will be when displayed as a button */
-		virtual FLinearColor GetColor() const override;
-
-		/** Returns the name of the icon to use in menu entries */
-		virtual FName GetIconName() const override;
-
-		/** If true, the filter will be active in the FilterBar when it is inactive in the UI (i.e the filter pill is grayed out) */
-		virtual bool IsInverseFilter() const override;
+		bool IsInteractiveFilter() const { return bInteractiveFilter; }
 
 		/** Notification that the filter became active or inactive */
-		virtual void ActiveStateChanged(bool bActive) override;
-
-		/** Called when the right-click context menu is being built for this filter */
-		virtual void ModifyContextMenu(FMenuBuilder& MenuBuilder) override;
-		
-		/** Can be overriden for custom FilterBar subclasses to save settings, currently not implemented in any generic Filter Bar */
-		virtual void SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const override;
-
-		/** Can be overridden for custom FilterBar subclasses to load settings, currently not implemented in any generic Filter Bar */
-		virtual void LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) override;
+		virtual TEDSOUTLINER_API void ActiveStateChanged(bool bActive) override;
 		
 		/** Returns whether the specified Item passes the Filter's restrictions */
-		virtual bool PassesFilter(SceneOutliner::FilterBarType InItem ) const override;
+		virtual TEDSOUTLINER_API bool PassesFilter(SceneOutliner::FilterBarType InItem ) const override;
 
 	protected:
-
-		FName FilterName;
-		FText FilterDisplayName;
-		FText FilterToolTip;
-		FName FilterIconName;
-
-		const bool bIsClassFilter;
-
+		/** Sets a SceneOutlinerImpl to be used by this Filter */
+		void SetSceneOutlinerImpl(const TSharedPtr<FTedsOutlinerImpl>& InTedsOutlinerImpl);
+		
+		const bool bInteractiveFilter;
+		
 		TWeakPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
-		TVariant<QueryHandle, TQueryFunction<bool>> FilterQuery;
 	};
 } // namespace UE::Editor::Outliner
 

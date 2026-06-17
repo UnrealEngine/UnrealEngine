@@ -249,7 +249,7 @@ const UPCGBasePointData* UPCGDifferenceData::CreateBasePointData(FPCGContext* Co
 {
 	if (!SourcePointData)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Difference unable to get source points"));
+		UE_LOGF(LogPCG, Error, "Difference unable to get source points");
 		return SourcePointData;
 	}
 
@@ -257,7 +257,7 @@ const UPCGBasePointData* UPCGDifferenceData::CreateBasePointData(FPCGContext* Co
 
 	if (!DifferenceData)
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("Difference is trivial"));
+		UE_LOGF(LogPCG, Verbose, "Difference is trivial");
 		return SourcePointData;
 	}
 		
@@ -367,7 +367,7 @@ const UPCGBasePointData* UPCGDifferenceData::CreateBasePointData(FPCGContext* Co
 
 	FPCGSpatialDataProcessing::SampleBasedRangeProcessing<ChunkSize>(Context ? &Context->AsyncState : nullptr, ChunkSamplePoints, SourcePointData, TargetPointData, PropertiesToAllocate);
 
-	UE_LOG(LogPCG, Verbose, TEXT("Difference generated %d points from %d source points"), TargetPointData->GetNumPoints(), SourcePointData->GetNumPoints());
+	UE_LOGF(LogPCG, Verbose, "Difference generated %d points from %d source points", TargetPointData->GetNumPoints(), SourcePointData->GetNumPoints());
 	return TargetPointData;
 }
 

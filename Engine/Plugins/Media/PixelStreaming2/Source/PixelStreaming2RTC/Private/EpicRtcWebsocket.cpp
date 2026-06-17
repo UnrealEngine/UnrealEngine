@@ -74,7 +74,7 @@ namespace UE::PixelStreaming2
 				Reason = IsEngineExitRequested() ? TEXT("Pixel Streaming shutting down") : TEXT("Pixel Streaming closed WS under normal conditions.");
 			}
 
-			UE_LOG(LogEpicRtcWebsocket, Log, TEXT("Closing websocket to %s"), *Url);
+			UE_LOGF(LogEpicRtcWebsocket, Log, "Closing websocket to %ls", *Url);
 			WebSocket->Close(1000, Reason);
 
 			// Because we've onbound ourselves from the existing WS message, we need to manually trigger OnClosed
@@ -116,7 +116,7 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcWebsocket::OnConnected()
 	{
-		UE_LOG(LogEpicRtcWebsocket, Log, TEXT("Websocket connection made to: %s"), *Url);
+		UE_LOGF(LogEpicRtcWebsocket, Log, "Websocket connection made to: %ls", *Url);
 		bCloseRequested = false;
 		LastKeepAliveCycles = FPlatformTime::Cycles64();
 		Observer->OnOpen();
@@ -125,13 +125,13 @@ namespace UE::PixelStreaming2
 	void FEpicRtcWebsocket::OnConnectionError(const FString& Error)
 	{
 		// In this case with we were already connected and got an error OR we have disabled reconnection
-		UE_LOG(LogEpicRtcWebsocket, Log, TEXT("Failed to connect to %s - signalling server may not be up yet. Message: \"%s\""), *Url, *Error);
+		UE_LOGF(LogEpicRtcWebsocket, Log, "Failed to connect to %ls - signalling server may not be up yet. Message: \"%ls\"", *Url, *Error);
 		Observer->OnClosed();
 	}
 
 	void FEpicRtcWebsocket::OnClosed(int32 StatusCode, const FString& Reason, bool bWasClean)
 	{
-		UE_LOG(LogEpicRtcWebsocket, Log, TEXT("Closed connection to %s - \n\tstatus %d\n\treason: %s\n\twas clean: %s"), *Url, StatusCode, *Reason, bWasClean ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogEpicRtcWebsocket, Log, "Closed connection to %ls - \n\tstatus %d\n\treason: %ls\n\twas clean: %ls", *Url, StatusCode, *Reason, bWasClean ? TEXT("true") : TEXT("false"));
 		Observer->OnClosed();
 	}
 

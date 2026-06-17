@@ -11,7 +11,7 @@ namespace EpicGames.Horde.Agents
 		/// Number of logical cores including SMT cores (hyper-threading)
 		/// </summary>
 		public const string LogicalCores = "LogicalCores";
-		
+
 		/// <summary>
 		/// Number of physical cores
 		/// </summary>

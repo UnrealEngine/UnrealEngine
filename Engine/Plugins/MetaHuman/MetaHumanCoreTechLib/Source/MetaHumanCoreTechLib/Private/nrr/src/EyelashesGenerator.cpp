@@ -190,5 +190,86 @@ template bool ToBinaryFile(FILE* pFile, const EyelashesGenerator<double>& eyelas
 template bool FromBinaryFile(FILE* pFile, EyelashesGenerator<float>& eyelashesGenerator);
 template bool FromBinaryFile(FILE* pFile, EyelashesGenerator<double>& eyelashesGenerator);
 
+template <class T>
+bool FromBinaryFile(trio::BoundedIOStream* stream, EyelashesGeneratorParams<T>& params)
+{
+    if (!stream)
+    {
+        return false;
+    }
+
+    bool success = true;
+    int32_t version;
+
+    success &= io::FromBinaryFile(stream, version);
+
+    if (success && version == 1)
+    {
+        size_t numEyelashesRoots;
+        success &= io::FromBinaryFile(stream, numEyelashesRoots);
+        if (success)
+        {
+            params.eyelashesRoots.resize(numEyelashesRoots);
+            for (size_t i = 0; i < params.eyelashesRoots.size(); ++i)
+            {
+                success &= io::FromBinaryFile(stream, params.eyelashesRoots[i]);
+            }
+        }
+    }
+    else
+    {
+        success = false;
+    }
+
+    return success;
+}
+
+template <class T>
+bool FromBinaryFile(trio::BoundedIOStream* stream, EyelashesGenerator<T>& eyelashesGenerator)
+{
+    if (!stream)
+    {
+        return false;
+    }
+
+    bool success = true;
+    int32_t version;
+
+    success &= io::FromBinaryFile(stream, version);
+
+    if (success && version == 1)
+    {
+        std::shared_ptr<Mesh<T>> driverMesh, eyelashesMesh;
+        success &= io::FromBinaryFile(stream, driverMesh);
+        eyelashesGenerator.m_driverMesh = driverMesh;
+        success &= io::FromBinaryFile(stream, eyelashesMesh);
+        eyelashesGenerator.m_eyelashesMesh = eyelashesMesh;
+
+        size_t numEyelashConnectedVertices;
+        success &= io::FromBinaryFile(stream, numEyelashConnectedVertices);
+        if (success)
+        {
+            eyelashesGenerator.m_eyelashesConnectedVertices.resize(numEyelashConnectedVertices);
+            for (size_t i = 0; i < eyelashesGenerator.m_eyelashesConnectedVertices.size(); ++i)
+            {
+                eyelashesGenerator.m_eyelashesConnectedVertices[i] = std::make_shared<EyelashConnectedVertices<T>>();
+                success &= FromBinaryFile(stream, *eyelashesGenerator.m_eyelashesConnectedVertices[i]);
+            }
+        }
+
+        EyelashConnectedVertices<T>::Reduce(eyelashesGenerator.m_eyelashesConnectedVertices);
+    }
+    else
+    {
+        success = false;
+    }
+
+    return success;
+}
+
+template bool FromBinaryFile(trio::BoundedIOStream* stream, EyelashesGeneratorParams<float>& params);
+template bool FromBinaryFile(trio::BoundedIOStream* stream, EyelashesGeneratorParams<double>& params);
+template bool FromBinaryFile(trio::BoundedIOStream* stream, EyelashesGenerator<float>& eyelashesGenerator);
+template bool FromBinaryFile(trio::BoundedIOStream* stream, EyelashesGenerator<double>& eyelashesGenerator);
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

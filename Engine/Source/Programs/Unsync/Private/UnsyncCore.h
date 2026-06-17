@@ -28,6 +28,7 @@ class FProxy;
 class FProxyPool;
 class FBlockCache;
 class FScavengeDatabase;
+struct FBuildTargetResult;
 struct FRemoteDesc;
 struct FIOReader;
 struct FIOWriter;
@@ -203,8 +204,11 @@ struct FFileSyncResult
 
 	bool Succeeded() const { return (uint32)Status < (uint32)EFileSyncStatus::ErrorUnknown; }
 
+	FFileSyncResult& operator+=(const FBuildTargetResult& BuildTargetResult);
+
 	uint64 SourceBytes = 0;
 	uint64 BaseBytes   = 0;
+	uint64 InSituBytes = 0;
 };
 
 struct FSyncFileOptions

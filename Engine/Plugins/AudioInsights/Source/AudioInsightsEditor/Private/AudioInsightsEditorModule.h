@@ -2,7 +2,7 @@
 #pragma once 
 
 #include "AudioInsightsEditorDashboardFactory.h"
-#include "AudioInsightsTraceModule.h"
+#include "Features/IPluginsEditorFeature.h"
 #include "Framework/Docking/TabManager.h"
 #include "IAudioInsightsEditorModule.h"
 #include "Templates/SharedPointer.h"
@@ -12,6 +12,8 @@
 
 namespace UE::Audio::Insights
 {
+	class FAudioEventLogDashboardViewFactory;
+
 	class FAudioInsightsEditorModule final : public IAudioInsightsEditorModule
 	{
 	public:
@@ -27,6 +29,9 @@ namespace UE::Audio::Insights
 		virtual void ShutdownModule() override;
 		virtual void RegisterDashboardViewFactory(TSharedRef<IDashboardViewFactory> InDashboardFactory) override;
 		virtual void UnregisterDashboardViewFactory(FName InName) override;
+		virtual void RegisterEventLogCategories(const TMap<FString, TSet<FString>>& InCategoriesToEvents) override;
+		virtual void RegisterEventLogDisplayNames(const TMap<FString, FText>& InDisplayNames) override;
+
 		virtual ::Audio::FDeviceId GetDeviceId() const override;
 
 		TSharedPtr<FEditorDashboardFactory> GetDashboardFactory();
@@ -35,19 +40,25 @@ namespace UE::Audio::Insights
 		static bool IsModuleLoaded();
 		static FAudioInsightsEditorModule& GetChecked();
 		virtual IAudioInsightsTraceModule& GetTraceModule() override;
-
-#if WITH_EDITOR
 		virtual class FAudioInsightsCacheManager& GetCacheManager() override;
-#endif // WITH_EDITOR
+		virtual class FAudioInsightsTimingViewExtender& GetTimingViewExtender() override;
+		virtual class FAudioInsightsDetailsSelectionManager& GetDetailsSelectionManager() override;
 
 	private:
 		void RegisterMenus();
+
 		TSharedRef<SDockTab> CreateDashboardTabWidget(const FSpawnTabArgs& Args);
+
+		void OnModularFeatureRegistered(const FName& Name, IModularFeature* ModularFeature);
+		void OnModularFeatureUnregistered(const FName& Name, IModularFeature* ModularFeature);
 		
 		inline static const FName AudioInsightsEditorModuleName = "AudioInsightsEditor";
 
 		TSharedPtr<FEditorDashboardFactory> DashboardFactory;
-		
+		TSharedPtr<FAudioEventLogDashboardViewFactory> EventLogViewFactory;
+
 		FVirtualLoopsDebugDraw VirtualLoopsDebugDraw;
+
+		TSharedPtr<FPluginTemplateDescription> AudioInsightsPluginTemplateDescription;
 	};
 } // namespace UE::Audio::Insights

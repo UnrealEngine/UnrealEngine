@@ -23,7 +23,7 @@ namespace UE::Sequencer
 class ISectionLayoutBuilder
 {
 public:
-	virtual ~ISectionLayoutBuilder() { }
+	virtual ~ISectionLayoutBuilder() = default;
 
 	/** 
 	 * Pushes a new category onto the layout.  If there is a current category, this category will appear as a child of the current category

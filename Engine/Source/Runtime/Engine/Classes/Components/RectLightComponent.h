@@ -6,6 +6,7 @@
 #include "UObject/ObjectMacros.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/Scene.h"
+#include "RectLightSceneProxyDesc.h"
 #include "Components/LocalLightComponent.h"
 #include "RectLightComponent.generated.h"
 
@@ -112,7 +113,17 @@ public:
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual void PostLoad() override;
 
+	inline static FRectLightSceneProxyDesc BuildSceneProxyDesc(const URectLightComponent& InLightComponent)
+	{
+		FRectLightSceneProxyDesc ProxyDesc;
+		BuildSceneProxyDesc(InLightComponent, ProxyDesc);
+		return ProxyDesc;
+	}
+
 protected:
+
+	ENGINE_API static void BuildSceneProxyDesc(const URectLightComponent& InLightComponent, FRectLightSceneProxyDesc& OutProxyDesc);
+
 #if WITH_EDITOR
 	/** Validate source texture is of a valid type. */
 	void ValidateTexture() const;

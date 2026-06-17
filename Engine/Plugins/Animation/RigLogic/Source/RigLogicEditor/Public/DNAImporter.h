@@ -3,76 +3,48 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/WeakObjectPtr.h"
-#include "Misc/SecureHash.h"
-#include "DNAAssetImportUI.h"
-#include "Logging/TokenizedMessage.h"
-#include "MeshBuild.h"
+#include "UObject/Object.h"
+#include "DNAImporter.generated.h"
 
 class USkeletalMesh;
+class UDNA;
 
-struct FDNAAssetImportOptions
+UCLASS(BlueprintType)
+class UDNAImporter : public UObject
 {
-	// General options
-	bool bCanShowDialog;	
-	// Skeletal Mesh options
-	USkeletalMesh* SkeletalMesh;
+	GENERATED_BODY()
 
-	static void ResetOptions(FDNAAssetImportOptions *OptionsToReset)
-	{
-		check(OptionsToReset != nullptr);
-		*OptionsToReset = FDNAAssetImportOptions();
-	}
-};
-
-FDNAAssetImportOptions* GetImportOptions(class FDNAImporter* DNAImporter, UDNAAssetImportUI* ImportUI, bool bShowOptionDialog, bool bIsAutomated, const FString& FullPath, bool& OutOperationCanceled, const FString& InFilename);
-void ApplyImportUIToImportOptions(UDNAAssetImportUI* ImportUI, FDNAAssetImportOptions& InOutImportOptions);
-
-class FDNAImporter
-{
 public:
-	~FDNAImporter();
-	/**
-	 * Returns the importer singleton. It will be created on the first request.
-	 */
-	static FDNAImporter* GetInstance();
-	static void DeleteInstance();
+	
+	/** 
+	* Importing DNA asset with prompt for choosing a DNA file from disk 
+	*/
+	UDNA* ImportDNAWithPrompt(TArray<USkeletalMesh*> SkeletalMeshes);
 
-	FDNAAssetImportOptions* ImportOptions;
 	/**
-	 * Get the object of import options
-	 *
-	 * @return FDNAAssetImportOptions
-	 */
-	FDNAAssetImportOptions* GetImportOptions() const;
-	void PartialCleanUp();
+	* Importing DNA asset automatically from sent file and SkeletalMesh provided
+	*/
+	bool ImportDNAAutomated(const FString FileName, USkeletalMesh* SkeletalMesh, bool bReplaceExisting = true);
+
+	/**
+	* Creating a DNA Asset from legacy DNA Asset User Data that should exist on Skeletal Mesh
+	*/
+	bool ConvertFromLegacyAssetUserData(USkeletalMesh* SkeletalMesh);
+
+	/**
+	* Reimporting DNA asset provided
+	*/
+	void ReimportDNA(UDNA* ReimportDNA);
+
+	/**
+	* Export DNA asset to choosen folder
+	*/
+	void ExportDNAWithPrompt(UDNA* DNAToExport);
+
+	void ExportDNA(UDNA* DNAToExport, const FString FolderToExportTo);
+
+private:
+
 	FString PromptForDNAImportFile();
-	FString GetDNAFileName() { return DNAFileName; }
-	void SetDNAFileName(FString DNAName) { this->DNAFileName = DNAName; };
-protected:
-	enum IMPORTPHASE
-	{
-		NOTSTARTED,
-		FILEOPENED,
-		IMPORTED,
-		FIXEDANDCONVERTED,
-	};
-
-	static TSharedPtr<FDNAImporter> StaticInstance;
-	static TSharedPtr<FDNAImporter> StaticPreviewInstance;
-
-	// scene management
-	IMPORTPHASE CurPhase;
-	FString ErrorMessage;
-	// base path of DNA file
-	FString FileBasePath;
-	TWeakObjectPtr<UObject> Parent;
-	FString DNAFileName;
-
-	FDNAImporter();
-
-	/**
-	 * Clean up to reset the import.
-	 */
-	void CleanUp();
+	UDNA* ImportDNA(const FString Filename, USkeletalMesh* SkeletalMesh, bool bReplaceExisting = true);
 };

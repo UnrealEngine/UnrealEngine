@@ -40,7 +40,7 @@ public:
 	/**
 	 * Virtual destruction
 	 */
-	virtual ~FMovieSceneEvalTemplateBase() {}
+	virtual ~FMovieSceneEvalTemplateBase() = default;
 
 	/**
 	 * Access the most derived script struct type of this instance for serialization purposes

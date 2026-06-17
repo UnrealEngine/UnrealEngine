@@ -12,6 +12,7 @@ class UStaticMeshComponent;
 
 class IPrimitiveComponent;
 class IStaticMeshComponent;
+class ISkinnedMeshComponent;
 class UTexture;
 
 struct  FObjectCacheEventSink
@@ -32,6 +33,7 @@ struct  FObjectCacheEventSink
 		NotifyMaterialChanged_Concurrent(InMaterial);
 	}
 	static ENGINE_API void NotifyStaticMeshChanged_Concurrent(IStaticMeshComponent*);
+	static ENGINE_API void NotifySkinnedMeshChanged_Concurrent(ISkinnedMeshComponent*);
 	static ENGINE_API void NotifyMaterialDestroyed_Concurrent(UMaterialInterface*);
 	static ENGINE_API void NotifyCompositeTextureChanged_Concurrent(UTexture*);
 };

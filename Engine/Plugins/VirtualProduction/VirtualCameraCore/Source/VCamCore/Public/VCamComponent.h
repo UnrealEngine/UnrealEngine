@@ -384,6 +384,10 @@ public:
 	bool IsInitialized() const { return bIsInitialized; }
 	const FVCamViewportLocker& GetViewportLockState() const { return ViewportLocker; }
 	void SetViewportLockState(const FVCamViewportLocker& NewLockState);
+
+	/** Gets UWorld object from the vcam component */
+	UFUNCTION(BlueprintPure, Category = "VirtualCamera")
+	UWorld* GetVCamWorld() const { return GetWorld(); }
 	
 private:
 	

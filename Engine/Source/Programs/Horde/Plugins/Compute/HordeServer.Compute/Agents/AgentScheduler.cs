@@ -17,7 +17,7 @@ using StackExchange.Redis;
 
 namespace HordeServer.Agents
 {
-	class AgentScheduler : IAgentScheduler, IHostedService, IAsyncDisposable
+	internal class AgentScheduler : IAgentScheduler, IHostedService, IAsyncDisposable
 	{
 		/// <summary>
 		/// Time after which we expire filters
@@ -77,6 +77,14 @@ namespace HordeServer.Agents
 
 			public RedisStringKey<RpcSession> State
 				=> new($"compute:sessions:{SessionId}:state");
+		}
+
+		internal static string SessionStateKey(string sessionId) => $"compute:sessions:{sessionId}:state";
+
+		SessionId FromSessionStateKey(string sessionStateKey)
+		{
+			string[] parts = sessionStateKey.Split(":");
+			return parts.Length == 4 ? SessionId.Parse(parts[2]) : throw new ArgumentException($"Unable to extract session ID from key: {sessionStateKey}");
 		}
 
 		record struct LeaseCollectionKeys
@@ -289,6 +297,37 @@ namespace HordeServer.Agents
 		}
 
 		/// <inheritdoc/>
+		public async Task<Dictionary<SessionId, RpcSession>> TryGetSessionsAsync(IReadOnlyList<SessionId> sessionIds, CancellationToken cancellationToken = default)
+		{
+			Dictionary<SessionId, RpcSession> result = new (sessionIds.Count);
+			if (sessionIds.Count == 0)
+			{
+				return result;
+			}
+
+			IDatabase database = _redisService.GetDatabase();
+
+			// Use .State.Inner to get the raw RedisKey; the multi-key StringGetAsync overload requires RedisKey[]
+			// rather than the typed key wrapper used by the single-key overload in TryGetSessionAsync.
+			RedisKey[] keys = new RedisKey[sessionIds.Count];
+			for (int idx = 0; idx < sessionIds.Count; idx++)
+			{
+				keys[idx] = Keys.Sessions[sessionIds[idx]].State.Inner;
+			}
+
+			RedisValue[] values = await database.StringGetAsync(keys).WaitAsync(cancellationToken);
+			for (int idx = 0; idx < sessionIds.Count; idx++)
+			{
+				if (!values[idx].IsNull)
+				{
+					result[sessionIds[idx]] = RedisSerializer.Deserialize<RpcSession>(values[idx]);
+				}
+			}
+
+			return result;
+		}
+
+		/// <inheritdoc/>
 		public async Task<RpcAgentCapabilities?> TryGetCapabilitiesAsync(RpcSession session, CancellationToken cancellationToken = default)
 		{
 			LocalSession? localSession = await TryGetLocalSessionAsync(session, cancellationToken);
@@ -392,7 +431,7 @@ namespace HordeServer.Agents
 			// Execute the transaction
 			if (!await transaction.ExecuteAsync().WaitAsync(cancellationToken))
 			{
-				_logger.LogDebug("Transaction failed for update of session {SessionId}", sessionId);
+				_logger.LogDebug("Redis transaction failed for update of session {SessionId}", sessionId);
 				return null;
 			}
 
@@ -428,6 +467,32 @@ namespace HordeServer.Agents
 					}
 				}
 			}
+		}
+
+		/// <inheritdoc/>
+		public async Task<List<SessionId>> RemoveOrphanedSessionsAsync(CancellationToken cancellationToken = default)
+		{
+			IServer server = _redisService.GetConnection().GetServers().First();
+			IDatabase database = _redisService.GetDatabase();
+
+			// Sessions with a state key
+			HashSet<SessionId> sessionStates = await server
+				.KeysAsync(database: database.Database, pattern: SessionStateKey("*"))
+				.Select(key => FromSessionStateKey(key.ToString()))
+				.ToHashSetAsync(cancellationToken: cancellationToken);
+			
+			// Sessions registered in the "compute:sessions:current" hash key
+			HashSet<SessionId> registeredSessions = (await database.HashGetAllAsync(Keys.Sessions.Current))
+				.Select(x => x.Name).ToHashSet();
+
+			List<SessionId> sessionIds = sessionStates.Except(registeredSessions).ToList();
+			foreach (SessionId sid in sessionIds)
+			{
+				_logger.LogInformation("Deleting orphaned session ID {SessionId}", sid);
+				await database.KeyDeleteAsync(sid.ToString());
+			}
+
+			return sessionIds;
 		}
 
 		#endregion

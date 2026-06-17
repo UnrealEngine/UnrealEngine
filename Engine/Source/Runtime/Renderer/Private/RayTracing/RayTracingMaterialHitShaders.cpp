@@ -20,7 +20,7 @@
 #include "RayTracingDecals.h"
 #include "PathTracing.h"
 #include "RayTracing.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "ShaderPlatformCachedIniValue.h"
 
 int32 GEnableRayTracingMaterials = 1;
@@ -59,9 +59,6 @@ static FAutoConsoleVariableRef CVarRayTracingNonBlockingPipelineCreation(
 	TEXT(" 0: off (rendering will always use correct requested material)\n")
 	TEXT(" 1: on (default, non-blocking mode may sometimes use the fallback opaque black material outside of offline rendering scenarios)\n"),
 	ECVF_RenderThreadSafe);
-
-// CVar defined in DeferredShadingRenderer.cpp
-extern int32 GRayTracingUseTextureLod;
 
 static bool IsSupportedVertexFactoryType(const FVertexFactoryType* VertexFactoryType)
 {
@@ -169,11 +166,14 @@ public:
 		const bool bWantAnyHitShader = CVarCompileMaterialAHS.Get(Parameters.Platform) != 0 && RTNeedsAnyHitShader(Parameters.MaterialParameters.BlendMode);
 		const bool bSupportProceduralPrimitive = Parameters.VertexFactoryType->SupportsRayTracingProceduralPrimitive() && FDataDrivenShaderPlatformInfo::GetSupportsRayTracingProceduralPrimitive(Parameters.Platform);
 
+		static const auto CVarRayTracingUseTextureLod = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.UseTextureLod"));
+		const bool bRayTracingUseTextureLod = CVarRayTracingUseTextureLod && CVarRayTracingUseTextureLod->GetValueOnAnyThread() != 0;
+
 		return IsSupportedVertexFactoryType(Parameters.VertexFactoryType)
 			&& (bWantAnyHitShader == UseAnyHitShader)
 			&& LightMapPolicyType::ShouldCompilePermutation(Parameters)
 			&& ShouldCompileRayTracingShadersForProject(Parameters.Platform)
-			&& (bool)GRayTracingUseTextureLod == UseRayConeTextureLod
+			&& bRayTracingUseTextureLod == UseRayConeTextureLod
 			&& (UseIntersectionShader == bSupportProceduralPrimitive);
 	}
 
@@ -187,6 +187,7 @@ public:
 		OutEnvironment.SetDefine(TEXT("USE_MATERIAL_INTERSECTION_SHADER"), UseIntersectionShader ? 1 : 0);
 		OutEnvironment.SetDefine(TEXT("USE_RAYTRACED_TEXTURE_RAYCONE_LOD"), UseRayConeTextureLod ? 1 : 0);
 		OutEnvironment.SetDefine(TEXT("SCENE_TEXTURES_DISABLED"), 1);
+		OutEnvironment.SetDefine(TEXT("HAIRSTRANDS_HAS_NORMAL_CONNECTED"), Parameters.MaterialParameters.bHasNormalConnected ? 1 : 0);
 		LightMapPolicyType::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		const bool VirtualTextureLightmaps = UseVirtualTextureLightmap(Parameters.Platform);
@@ -376,7 +377,8 @@ static bool GetRayTracingMeshProcessorShaders(
 
 	if (bMaterialsCompiled)
 	{
-		const bool bUseTextureLOD = bool(GRayTracingUseTextureLod);
+		static const auto CVarRayTracingUseTextureLod = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.UseTextureLod"));
+		const bool bUseTextureLOD = CVarRayTracingUseTextureLod && CVarRayTracingUseTextureLod->GetValueOnAnyThread() != 0;
 
 		switch (LightMapPolicy.GetIndirectPolicy())
 		{
@@ -788,6 +790,7 @@ void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 	{
 		// Save the current pipeline to be used as fallback in future frames
 		Scene->LastRayTracingMaterialPipelineSignature = static_cast<FRayTracingPipelineStateSignature&>(Initializer);
+        Scene->bLastFrameUsedFallback = false;
 	}
 	else
 	{
@@ -795,7 +798,18 @@ void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 		check(FallbackPipelineState);
 		PipelineState = FallbackPipelineState;
 		bOutIsUsingFallbackRTPSO = true;
-		UE_LOG(LogRenderer, Log, TEXT("Using fallback RTPSO"));
+#if WITH_EDITOR
+        static const FText Message = NSLOCTEXT("Renderer", "RayTracingPSONotReady", "Ray Tracing PSO is not ready yet, using fallback.");
+		OnGetOnScreenMessages.AddLambda([](FScreenMessageWriter& ScreenMessageWriter) -> void
+        {
+            ScreenMessageWriter.DrawLine(Message);
+        });
+        if (!Scene->bLastFrameUsedFallback)
+        {
+            UE_LOGF(LogRenderer, Log, "%ls", *Message.ToString());
+            Scene->bLastFrameUsedFallback = true;
+        }
+#endif
 	}
 
 	// Retrieve the binding data size from the actual used RTPSO because the requested RTPSO could still be non blocking async compiling
@@ -848,7 +862,9 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 
 	// Scene UB is only needed when shader binding layout is not used because then it's bound via the global bindings
 	// Should ideally be lazy fetched during binding if needed
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FRHIUniformBuffer* SceneUB = GetSceneUniforms().GetBufferRHI(GraphBuilder);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FRHIUniformBuffer* NaniteRayTracingUB = Nanite::GRayTracingManager.GetUniformBufferRHI(GraphBuilder);
 
 	// material hit groups
@@ -918,7 +934,7 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 			Binding.RecordIndex = BaseRecordIndex + RAY_TRACING_SHADER_SLOT_SHADOW;
 			Binding.Geometry = DirtyShaderBinding.RayTracingGeometry;
 			Binding.SegmentIndex = MeshCommand.GeometrySegmentIndex;
-			Binding.ShaderIndexInPipeline = OpaqueMeshDecalHitGroupIndex;
+			Binding.ShaderIndexInPipeline = HiddenMeshDecalHitGroupIndex;
 			Binding.BindingType = DirtyShaderBinding.BindingType;
 	
 		}

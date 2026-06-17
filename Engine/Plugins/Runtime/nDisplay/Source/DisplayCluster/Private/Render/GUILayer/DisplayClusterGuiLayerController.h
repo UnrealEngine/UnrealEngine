@@ -2,50 +2,65 @@
 
 #pragma once
 
+#include "Render/GUILayer/IDisplayClusterGUILayerController.h"
+
+#include "Templates/RefCounting.h"
+
 #include "PixelFormat.h"
 #include "RHIResources.h"
 #include "UnrealClient.h"
 
-
 class FRDGBuilder;
 class FSceneViewFamily;
 class IDisplayClusterViewportProxy;
+struct IPooledRenderTarget;
 
 
 /**
  * GUI layer controller singleton
  * 
- * This class is responsible for propagation of the GUI layer (includes canvases + UMG) across
- * all nDisplay viewports.
+ * This class is responsible for propagation of the GUI layer
+ * (includes canvases + UMG) across all nDisplay viewports.
+ * It also exposes the GUI layer texture to external users.
  */
 class FDisplayClusterGuiLayerController
+	: public IDisplayClusterGUILayerController
 {
 protected:
+
 	FDisplayClusterGuiLayerController();
 	~FDisplayClusterGuiLayerController() = default;
 
 public:
+
+	/** Singleton access */
 	static FDisplayClusterGuiLayerController& Get();
+
+	/** Converts output mode index to the enum value */
+	static IDisplayClusterGUILayerController::EGuiOutputMode GetOutputModeFromInt(int32 InOutputMode);
 
 public:
 
-	/**
-	 * Returns true if this controller is enabled
-	 */
-	bool IsEnabled() const
+	//~ Begin IDisplayClusterGUILayerController interface
+
+	/** Return current operation mode */
+	virtual EGuiOutputMode GetOutputMode() const override;
+
+	/** Returns true if GUI controller is currently enabled */
+	virtual bool IsEnabled() const override;
+
+	/** Returns current GUI layer texture size or {0, 0} if disabled */
+	virtual FIntPoint GetGuiLayerTextureSize() const override;
+
+	/** Returns current GUI layer texture if available, otherwise invalid reference */
+	virtual FTextureRHIRef GetGuiLayerTexture_RenderThread() override
 	{
-		return bEnabled;
+		return TextureGUI;
 	}
 
-	/**
-	 * Returns true if this controller is active this frame
-	 */
-	bool IsActiveThisFrame() const
-	{
-		checkSlow(IsInGameThread() || IsInRenderingThread());
-		const bool bActive = (IsInRenderingThread() ? bActiveThisFrameRT : bActiveThisFrame);
-		return IsEnabled() && bActive;
-	}
+	//~ End IDisplayClusterGUILayerController interface
+
+public:
 
 	/**
 	 * Called before copying the final output to the backbuffer. It's used to substitute the current
@@ -66,15 +81,21 @@ public:
 
 private:
 
+	/** Extracts operation mode from the cvar */
+	EGuiOutputMode ExtractOutputModeFromCvar() const;
+
 	/**
 	 * Slate pre-Tick callback, used to substitute original game viewport buffer with our custom texture
 	 * to store whole Slate rendering output separately, and with high-precision alpha.
 	 */
 	void HandleSlatePreTick(float InDeltaTime);
 
+	/** Computes the size of the UI layer texture */
+	FIntPoint ComputeGuiTextureSize() const;
+
 private:
 
-	/** Returns current game vieport buffer */
+	/** Returns current game viewport buffer */
 	FTextureRHIRef GetViewportRTT_RenderThread();
 
 	/** Sets up new game viewport bufer (stays there until end of the frame) */
@@ -88,12 +109,11 @@ private:
 	 * @param FromTexture    - The referenced texture
 	 * @param Name           - Name of the new texture
 	 * @param PixelFormat    - Pixel format of the new texture
-	 *
-	*/
-	void UpdateTempTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& StorageTexture, FTextureRHIRef& FromTexture, const TCHAR* Name, EPixelFormat PixelFormat = PF_Unknown);
+	 */
+	void UpdateTempTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& StorageTexture, FTextureRHIRef& FromTexture, const TCHAR* Name, EPixelFormat PixelFormat);
 
-	/** Auxiliary function to create an RHI texture using another RHI texture as a template, overriding some of the reference parameters. */
-	FTextureRHIRef CreateTextureFrom_RenderThread(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& FromTexture, const TCHAR* Name, EPixelFormat PixelFormat = PF_Unknown);
+	/** Auxiliary function to create an RHI texture. */
+	FTextureRHIRef CreateTextureFrom_RenderThread(FRHICommandListImmediate& RHICmdList, const TCHAR* Name, EPixelFormat PixelFormat, const FIntPoint& InSize);
 
 	/** Auxiliary function to create an RDG texture. */
 	FRDGTextureRef CreateTextureFrom_RenderThread(FRDGBuilder& GraphBuilder, const TCHAR* Name, const FIntPoint& Size, EPixelFormat PixelFormat, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding);
@@ -106,18 +126,27 @@ private:
 
 private:
 
-	/** Whether GUI layer propagation is active within current session */
+	/** Whether GUI layer operation is allowed */
 	const bool bEnabled;
 
-	/** Whether GUI layer propagation is active within current frame (game thread) */
-	bool bActiveThisFrame = false;
+	/** Current GUI output mode (game thread) */
+	EGuiOutputMode OutputMode = EGuiOutputMode::Whole;
 
-	/** Whether GUI layer propagation is active within current frame (render thread) */
-	bool bActiveThisFrameRT = false;
+	/** Current GUI output mode (render thread) */
+	EGuiOutputMode OutputModeRT = EGuiOutputMode::Whole;
 
-	/** The RHI texture reference to the original game viewport buffer  */
-	FTextureRHIRef TexViewportOriginalRHI;
+	/** Current GUI texture resolution (game thread) */
+	FIntPoint TextureResolution = FIntPoint::ZeroValue;
 
-	/** Internal RHI texture used by Slate to draw UI. */
-	FTextureRHIRef TexViewportGUILayerRHI;
+	/** Current GUI texture resolution (render thread) */
+	FIntPoint TextureResolutionRT = FIntPoint::ZeroValue;
+
+	/** The RHI texture reference to the original game viewport buffer */
+	FTextureRHIRef TextureViewport;
+
+	/** Internal RHI texture used to redirect GUI rendering to */
+	FTextureRHIRef TextureGUI;
+
+	/** Internal RDG texture used to share the rotated GUI among different graph builders (post-render callbacks) */
+	TRefCountPtr<IPooledRenderTarget> TextureRotatedGUI;
 };

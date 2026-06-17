@@ -78,7 +78,7 @@ void FExportClient::AbortExport(const FTaskId InTaskId)
 	{
 		TUniquePtr<FExportTakeTask> RemovedTask = RemovedTaskResult.StealValue();
 
-		RemovedTask->Stream->Finalize(FCaptureProtocolError(TEXT("Take aborted")));
+		RemovedTask->Stream->Finalize(FCaptureProtocolError(TEXT("Take aborted"), FExportClient::AbortedError));
 	}
 	else
 	{
@@ -92,7 +92,7 @@ void FExportClient::AbortAllExports()
 
 	for (const TUniquePtr<FExportTakeTask>& Task : Tasks)
 	{
-		Task->Stream->Finalize(FCaptureProtocolError(TEXT("Take aborted")));
+		Task->Stream->Finalize(FCaptureProtocolError(TEXT("Take aborted"), FExportClient::AbortedError));
 	}
 
 	CurrentTaskStopToken.IsValid() ? CurrentTaskStopToken->Cancel() : void();
@@ -194,7 +194,7 @@ TProtocolResult<TMap<uint32, TPair<FString, FTakeFile>>> FExportClient::SendRequ
 	{
 		if (CurrentTaskStopToken->IsCanceled())
 		{
-			return FCaptureProtocolError(TEXT("Take aborted"));
+			return FCaptureProtocolError(TEXT("Take aborted"), FExportClient::AbortedError);
 		}
 
 		uint32 TransactionId = TransactionIdCounter++;
@@ -222,7 +222,7 @@ TProtocolResult<void> FExportClient::ReceiveResponses(TMap<uint32, TPair<FString
 	{
 		if (CurrentTaskStopToken->IsCanceled())
 		{
-			return FCaptureProtocolError(TEXT("Take aborted"));
+			return FCaptureProtocolError(TEXT("Take aborted"), FExportClient::AbortedError);
 		}
 
 		TProtocolResult<FExportResponseHeader> ResponseHeaderResult = Communication->ReceiveResponseHeader();
@@ -259,7 +259,7 @@ TProtocolResult<void> FExportClient::ReceiveResponses(TMap<uint32, TPair<FString
 		{
 			if (CurrentTaskStopToken->IsCanceled())
 			{
-				return FCaptureProtocolError(TEXT("Take aborted"));
+				return FCaptureProtocolError(TEXT("Take aborted"), FExportClient::AbortedError);
 			}
 
 			uint32 ChunkSize = BytesLeft > MaxChunkSize ? MaxChunkSize : BytesLeft;

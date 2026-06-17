@@ -3,7 +3,6 @@
 
 #include "AudioDeviceManager.h"
 #include "IAudioModulation.h"
-#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "SoundControlBus.h"
 #include "SoundModulationParameter.h"
 #include "SoundModulationProxy.h"
@@ -67,8 +66,6 @@ namespace AudioModulation
 	public:
 		FControlBusProxy();
 		FControlBusProxy(FControlBusSettings&& InSettings, FAudioModulationSystem& InModSystem);
-		
-		~FControlBusProxy();
 
 		FControlBusProxy& operator =(FControlBusSettings&& InSettings);
 
@@ -83,21 +80,20 @@ namespace AudioModulation
 		void MixGenerators();
 		void Reset();
 
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-		void OnTraceStarted(FAudioModulationSystem& InModSystem) const;
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
-
 	private:
 		void Init(FControlBusSettings&& InSettings);
 		float Mix(float ValueA) const;
-
-		float DefaultValue;
-
+		bool IsParameterClamped() const;
+		
+		float DefaultValue = 0.0f;
+		
 		// Cached values
-		float GeneratorValue;
-		float MixValue;
+		float GeneratorValue = 1.0f;
+		float MixValue = NAN;
 
-		bool bBypass;
+		bool bBypass = false;
+
+		bool bClampToNormalizedRange = true;
 
 		Audio::FModulationMixFunction MixFunction;
 		TArray<FGeneratorHandle> GeneratorHandles;

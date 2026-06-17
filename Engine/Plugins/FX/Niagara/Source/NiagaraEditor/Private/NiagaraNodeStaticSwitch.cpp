@@ -379,6 +379,17 @@ FName UNiagaraNodeStaticSwitch::GetOptionPinName(const FNiagaraVariable& Variabl
 	return FName(Variable.GetName().ToString() + FString::Printf(TEXT(" if %s"), *Suffix));
 }
 
+void UNiagaraNodeStaticSwitch::UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const
+{
+	if (IsSetByCompiler())
+	{
+		if (const FNiagaraVariable* Found = FNiagaraConstants::FindStaticSwitchConstant(SwitchTypeData.SwitchConstant))
+		{
+			InOutFunctionAliasContext.AddPendingStaticSwitchVariable(*Found, static_cast<uint8>(SwitchTypeData.SwitchType));
+		}
+	}
+}
+
 void UNiagaraNodeStaticSwitch::ChangeSwitchParameterName(const FName& NewName)
 {
 	GetNiagaraGraph()->RenameStaticSwitch(this, NewName);
@@ -601,7 +612,7 @@ void UNiagaraNodeStaticSwitch::UpdateCompilerConstantValue(FTranslator* Translat
 
 			if (UNiagaraScript::LogCompileStaticVars != 0)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Static Switch Value: %d  Name: \"%s\""), SwitchValue, *GetPathName());
+				UE_LOGF(LogNiagaraEditor, Log, "Static Switch Value: %d  Name: \"%ls\"", SwitchValue, *GetPathName());
 			}
 			return;
 		}
@@ -868,7 +879,7 @@ void UNiagaraNodeStaticSwitch::ResolveNumerics(const UEdGraphSchema_Niagara* Sch
 			}
 			else
 			{
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("Invalid index on UNiagaraNodeStaticSwitch::ResolveNumerics %s, OptionIdx: %d VarIdx: %d MaxIndex: %d"), *GetPathName(), j, VarIdx, MainInputPins.Num())
+				UE_LOGF(LogNiagaraEditor, Warning, "Invalid index on UNiagaraNodeStaticSwitch::ResolveNumerics %ls, OptionIdx: %d VarIdx: %d MaxIndex: %d", *GetPathName(), j, VarIdx, MainInputPins.Num())
 			}
 		}
 
@@ -1023,7 +1034,7 @@ void UNiagaraNodeStaticSwitch::PostLoad()
 
 			if (IsStaticSwitch.IsSet() && *IsStaticSwitch == false)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Static switch constant \"%s\" in \"%s\" didn't have static switch meta-data conversion set properly. Fixing now."), *InputParameterName.ToString(), *GetPathName())
+				UE_LOGF(LogNiagaraEditor, Log, "Static switch constant \"%ls\" in \"%ls\" didn't have static switch meta-data conversion set properly. Fixing now.", *InputParameterName.ToString(), *GetPathName())
 				NiagaraGraph->SetIsStaticSwitch(Variable, true);
 				MarkNodeRequiresSynchronization(TEXT("Static switch metadata updated"), true);
 			}
@@ -1112,7 +1123,7 @@ void UNiagaraNodeStaticSwitch::BuildParameterMapHistory(FNiagaraParameterMapHist
 
 			if (UNiagaraScript::LogCompileStaticVars != 0)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Static Switch Value: %d  Name: \"%s\"  SwitchInputParameterName:\"%s\""), SelectorValue, *GetPathName(), *InputParameterName.ToString());
+				UE_LOGF(LogNiagaraEditor, Log, "Static Switch Value: %d  Name: \"%ls\"  SwitchInputParameterName:\"%ls\"", SelectorValue, *GetPathName(), *InputParameterName.ToString());
 			}
 		}
 	}
@@ -1218,7 +1229,7 @@ void UNiagaraNodeStaticSwitch::GetNodeContextMenuActions(UToolMenu* Menu, UGraph
 			"BrowseToEnum",
 			FText::Format(LOCTEXT("BrowseToEnumLabel", "Browse to {0}"), FText::FromString(SwitchTypeData.Enum->GetName())),
 			LOCTEXT("BrowseToEnumTooltip", "Browses to the enum in the content browser."),
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "SystemWideCommands.FindInContentBrowser.Small"),
 			FUIAction(FExecuteAction::CreateLambda([this]()
 			{
 				FContentBrowserModule& Module = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
@@ -1233,7 +1244,7 @@ void UNiagaraNodeStaticSwitch::GetNodeContextMenuActions(UToolMenu* Menu, UGraph
 			"OpenEnum",
 			FText::Format(LOCTEXT("OpenEnumLabel", "Open {0}"), FText::FromString(SwitchTypeData.Enum->GetName())),
 			LOCTEXT("OpenEnumTooltip", "Opens up the enum asset."),
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
 			FUIAction(FExecuteAction::CreateLambda([this]()
 			{
 				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(SwitchTypeData.Enum);
@@ -1241,12 +1252,12 @@ void UNiagaraNodeStaticSwitch::GetNodeContextMenuActions(UToolMenu* Menu, UGraph
 			{
 				return Cast<UUserDefinedEnum>(SwitchTypeData.Enum) != nullptr;
 			})));
-			
+
 		Section.AddMenuEntry(
 			"AddEnumAsNiagaraType",
 			FText::Format(LOCTEXT("AddEnumToTypesLabel", "Add enum {0} to user added enums"), FText::FromString(SwitchTypeData.Enum->GetName())),
-			LOCTEXT("AddEnumToTypesTooltip", "Adds the enum to the list of user added enums so it can be used as a parameter."), 
-			FSlateIcon(), 
+			LOCTEXT("AddEnumToTypesTooltip", "Adds the enum to the list of user added enums so it can be used as a parameter."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
 			FUIAction(FExecuteAction::CreateLambda([this]()
 			{
 				GetMutableDefault<UNiagaraSettings>()->AddEnumParameterType(SwitchTypeData.Enum);

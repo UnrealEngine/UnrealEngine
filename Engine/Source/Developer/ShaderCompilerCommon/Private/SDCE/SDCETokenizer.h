@@ -154,6 +154,19 @@ namespace UE::ShaderMinifier::SDCE
 			// If there's a valid op head, this is a branch that hasn't been accepted/rejected
 			check(OpHead == TokenizerInvalidOpHead);
 		}
+		
+		FShallowTokenizer& operator=(FShallowTokenizer&& rhs)
+		{
+			checkf(OpHead == TokenizerInvalidOpHead, TEXT("Assignment to a pending tokenizer"));
+			Token = rhs.Token;
+			OpHead = rhs.OpHead;
+			Begin = rhs.Begin;
+			End = rhs.End;
+			
+			// Invalidate RHS op-head
+			rhs.OpHead = TokenizerInvalidOpHead;
+			return *this;
+		}
 
 		/** Branch this tokenizer */
 		FShallowTokenizer Branch() const

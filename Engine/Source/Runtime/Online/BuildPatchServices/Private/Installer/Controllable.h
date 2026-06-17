@@ -9,7 +9,7 @@ namespace BuildPatchServices
 	class IControllable
 	{
 	public:
-		virtual ~IControllable() {}
+		virtual ~IControllable() = default;
 
 		/**
 		 * Sets whether the class should pause current activities and wait.
@@ -21,5 +21,10 @@ namespace BuildPatchServices
 		 * Called to instruct the class to cease all activity, and perform any shutdown.
 		 */
 		virtual void Abort() = 0;
+
+		/**
+		 * Return to default state without destructing the object.
+		 */
+		virtual void Reset() = 0;
 	};
 }

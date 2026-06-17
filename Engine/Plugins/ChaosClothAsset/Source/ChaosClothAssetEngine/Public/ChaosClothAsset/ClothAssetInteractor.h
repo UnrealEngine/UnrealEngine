@@ -10,6 +10,7 @@ namespace Chaos::Softs
 {
 class FCollectionPropertyFacade;
 }
+struct FClothAssetInteractorPropertyBag;
 
 UCLASS(BlueprintType, MinimalAPI)
 class UChaosClothAssetInteractor : public UClothingInteractor
@@ -54,6 +55,10 @@ public:
 	/** Get the string value for a property (typically the associated map name for weighted values). DefaultValue will be returned if the property is not found.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
 	CHAOSCLOTHASSETENGINE_API FString GetStringPropertyValue(const FName PropertyName, int32 LODIndex = 0, const FString& DefaultValue = "") const;
+
+	/** Set properties from an interactor data set */
+	UFUNCTION(BlueprintCallable, Category = ClothProperty)
+	CHAOSCLOTHASSETENGINE_API void SetPropertySet(const FClothAssetInteractorPropertyBag& PropertySet, int32 LODIndex = -1);
 
 	/**Set the value for a property (if it exists). This sets the Low and High values for weighted values. All LODs will be set when LODIndex = -1.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)

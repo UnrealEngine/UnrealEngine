@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class SkeletalMeshEditor : ModuleRules
 {
 	public SkeletalMeshEditor(ReadOnlyTargetRules Target) : base(Target)
@@ -21,6 +22,7 @@ public class SkeletalMeshEditor : ModuleRules
 				"Slate",
 				"SlateCore",
 				"EditorFramework",
+				"EditorInteractiveToolsFramework",
                 "UnrealEd",
                 "SkeletonEditor",
                 "Kismet",
@@ -41,7 +43,8 @@ public class SkeletalMeshEditor : ModuleRules
 				"PhysicsUtilities",
 				"InterchangeCore",
 				"InterchangeEngine",
-				"WorkspaceMenuStructure"
+				"WorkspaceMenuStructure",
+				"TypedElementRuntime"
 			}
 		);
 	}

@@ -2,14 +2,17 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
 
 #include "Containers/Ticker.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Logging/LogMacros.h"
+#include "Templates/SharedPointer.h"
+
+// TraceInsightsCore
+#include "InsightsCore/Common/AvailabilityCheck.h"
 
 // TraceInsights
-#include "Insights/InsightsManager.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "Insights/NetworkingProfiler/NetworkingProfilerCommands.h"
 
@@ -46,6 +49,8 @@ public:
 	 *     Module.GetNetworkingProfilerManager();
 	 */
 	static TSharedPtr<FNetworkingProfilerManager> Get();
+
+	bool IsAvailable() const { return bIsAvailable; }
 
 	//////////////////////////////////////////////////
 	// IInsightsComponent
@@ -85,9 +90,10 @@ public:
 		return ProfilerWindows[Index].Pin();
 	}
 
-	void OnSessionChanged();
-
+	const FName& GetMajorTabId() const { return MajorTabId; }
 	const FName& GetLogListingName() const { return LogListingName; }
+
+	void OnSessionChanged();
 
 private:
 	/** Binds our UI commands to delegates. */
@@ -115,8 +121,12 @@ private:
 	}
 
 private:
-	bool bIsInitialized;
-	bool bIsAvailable;
+	bool bIsInitialized = false;
+	bool bIsAvailable = false;
+
+	/** If the tab is registered in the tab manager. */
+	bool bIsTabRegistered = false;
+
 	FAvailabilityCheck AvailabilityCheck;
 
 	/** The delegate to be invoked when this manager ticks. */
@@ -134,11 +144,14 @@ private:
 	/** A list of weak pointers to the Networking Profiler windows. */
 	TArray<TWeakPtr<class SNetworkingProfilerWindow>> ProfilerWindows;
 
-	/** A shared pointer to the global instance of the NetworkingProfiler manager. */
-	static TSharedPtr<FNetworkingProfilerManager> Instance;
+	/** The id of the Networking Insights major tab. */
+	FName MajorTabId;
 
 	/** The name of the Networking Profiler log listing. */
 	FName LogListingName;
+
+	/** A shared pointer to the global instance of the Networking Profiler manager. */
+	static TSharedPtr<FNetworkingProfilerManager> Instance;
 };
 
 } // namespace UE::Insights::NetworkingProfiler

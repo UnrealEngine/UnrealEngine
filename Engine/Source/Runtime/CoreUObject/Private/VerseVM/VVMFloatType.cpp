@@ -16,20 +16,32 @@ DEFINE_DERIVED_VCPPCLASSINFO(VFloatType);
 DEFINE_TRIVIAL_VISIT_REFERENCES(VFloatType);
 TGlobalTrivialEmergentTypePtr<&VFloatType::StaticCppClassInfo> VFloatType::GlobalTrivialEmergentType;
 
+static bool HasUnconstrainedMin(const VFloatType& Type)
+{
+	return Type.GetMin() == -VFloat::Infinity();
+}
+
+static bool Subsumes(const VFloatType& Type, VFloat Value)
+{
+	if (Value.IsNaN())
+	{
+		return HasUnconstrainedMin(Type) && Type.GetMax().IsNaN();
+	}
+	return Type.GetMin() <= Value && (Type.GetMax().IsNaN() || Type.GetMax() >= Value);
+}
+
 bool VFloatType::SubsumesImpl(FAllocationContext Context, VValue Value)
 {
 	if (!Value.IsFloat())
 	{
 		return false;
 	}
-
-	VFloat Float = Value.AsFloat();
-	return GetMin() <= Float && (GetMax().IsNaN() || GetMax() >= Float);
+	return Verse::Subsumes(*this, Value.AsFloat());
 }
 
 void VFloatType::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
-	const bool bUnconstrainedMin = GetMin() == -VFloat::Infinity();
+	const bool bUnconstrainedMin = HasUnconstrainedMin(*this);
 	// If there is a lower bound, then NaN is already excluded, and we can treat NaN and +Infinity as equivalently unconstrained upper bounds.
 	const bool bUnconstrainedMax = GetMax().IsNaN() || (GetMax().IsInfinite() && !bUnconstrainedMin);
 	if (bUnconstrainedMin && bUnconstrainedMax)
@@ -64,38 +76,37 @@ void VFloatType::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuild
 	}
 }
 
-TSharedPtr<FJsonValue> VFloatType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VFloatType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	const bool bUnconstrainedMin = GetMin() == -VFloat::Infinity();
 	// If there is a lower bound, then NaN is already excluded, and we can treat NaN and +Infinity as equivalently unconstrained upper bounds.
 	const bool bUnconstrainedMax = GetMax().IsNaN() || (GetMax().IsInfinite() && !bUnconstrainedMin);
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
-	Object->SetStringField(PERSONA_FIELD(Type), Persona::NumberString);
+	Object->SetStringField(JSON_FIELD(Type), Persona::NumberString);
 	if (!bUnconstrainedMin)
 	{
-		Object->SetField(PERSONA_FIELD(Minimum), MakeShared<FJsonValueNumber>(GetMin().AsDouble()));
+		Object->SetField(JSON_FIELD(Minimum), MakeShared<FJsonValueNumber>(GetMin().AsDouble()));
 	}
 	if (!bUnconstrainedMax)
 	{
-		Object->SetField(PERSONA_FIELD(Maximum), MakeShared<FJsonValueNumber>(GetMax().AsDouble()));
+		Object->SetField(JSON_FIELD(Maximum), MakeShared<FJsonValueNumber>(GetMax().AsDouble()));
 	}
 	return MakeShared<FJsonValueObject>(Object);
 }
 
-VValue VFloatType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VFloatType::FromJSONImpl(FRunningContext, const FJsonValue& JsonValue, EValueJSONFormat, FFromJsonCallback)
 {
 	double DoubleValue;
 	if (!JsonValue.TryGetNumber(DoubleValue))
 	{
-		return VValue();
+		return {};
 	}
-	VFloat Result = VFloat(DoubleValue);
-	if (Result < GetMin() || Result > GetMax())
+	VFloat Result{DoubleValue};
+	if (!Verse::Subsumes(*this, Result))
 	{
-		return VValue();
+		return {};
 	}
 	return Result;
-	return VValue();
 }
 
 void VFloatType::SerializeLayout(FAllocationContext Context, VFloatType*& This, FStructuredArchiveVisitor& Visitor)

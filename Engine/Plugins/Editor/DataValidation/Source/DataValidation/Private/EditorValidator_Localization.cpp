@@ -37,8 +37,9 @@ EDataValidationResult UEditorValidator_Localization::ValidateLoadedAsset_Impleme
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(NAME_AssetRegistry).Get();
 
 	const FString AssetPathName = InAsset->GetPathName();
-
-	if (InAsset->IsLocalizedResource())
+	
+	const UPackage* AssetPackage = InAsset->GetOutermost();
+	if (AssetPackage && FPackageName::IsLocalizedPackage(AssetPackage->GetPathName()))
 	{
 		// Get the source path for this asset
 		FString SourceObjectPath;
@@ -68,7 +69,9 @@ EDataValidationResult UEditorValidator_Localization::ValidateLoadedAsset_Impleme
 						if (UObject* ThisDestinationObject = ThisRedirector->DestinationObject)
 						{
 							FString ThisDestinationSourceObjectPath;
-							if (ThisDestinationObject->IsLocalizedResource() && FPackageLocalizationUtil::ConvertLocalizedToSource(ThisDestinationObject->GetPathName(), ThisDestinationSourceObjectPath))
+							const UPackage* DestinationObjectPackage = ThisDestinationObject->GetOutermost();
+							if (DestinationObjectPackage && FPackageName::IsLocalizedPackage(DestinationObjectPackage->GetPathName()) 
+								&& FPackageLocalizationUtil::ConvertLocalizedToSource(ThisDestinationObject->GetPathName(), ThisDestinationSourceObjectPath))
 							{
 								FString SourceRedirectorDest;
 								if (SourceAssetData.GetTagValue(TEXT("DestinationObject"), SourceRedirectorDest))

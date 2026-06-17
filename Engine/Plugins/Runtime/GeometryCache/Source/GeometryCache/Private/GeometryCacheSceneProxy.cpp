@@ -100,6 +100,7 @@ FGeometryCacheSceneProxy::FGeometryCacheSceneProxy(UGeometryCacheComponent* Comp
 	Time = Component->GetAnimationTime();
 	bLooping = Component->IsLooping();
 	bExtrapolateFrames = Component->IsExtrapolatingFrames();
+	bInterpolateFrames = Component->IsInterpolatingFrames();
 	bAlwaysHasVelocity = true;
 	PlaybackSpeed = (Component->IsPlaying()) ? Component->GetPlaybackSpeed() : 0.0f;
 	MotionVectorScale = Component->GetMotionVectorScale();
@@ -110,8 +111,9 @@ FGeometryCacheSceneProxy::FGeometryCacheSceneProxy(UGeometryCacheComponent* Comp
 
 	EnableGPUSceneSupportFlags();
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bCanSkipRedundantTransformUpdates = false;
-
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// All tracks use the same array of materials since the MaterialIndex in FGeometryCacheMeshBatchInfo 
 	// is an index into the global material array UGeometryCache::Materials
 	TArray<UMaterialInterface*> Materials;
@@ -456,10 +458,9 @@ void FGeometryCacheSceneProxy::GetDynamicMeshElements(const TArray<const FSceneV
 #endif
 
 						// Apply view mode material overrides
-						const int32 MaterialIndex = TrackProxy->Materials.IsValidIndex(BatchInfo.MaterialIndex) ? BatchInfo.MaterialIndex :
-													TrackProxy->Materials.IsValidIndex(BatchIndex) ? BatchIndex : 0; // extra precaution in case of bad data
+						const int32 MaterialIndex = TrackProxy->Materials.IsValidIndex(BatchInfo.MaterialIndex) ? BatchInfo.MaterialIndex : BatchIndex;
 						FMaterialRenderProxy* MaterialProxy = bWireframe ? WireframeMaterialInstance :
-															  TrackProxy->Materials[MaterialIndex] != nullptr ?
+															  TrackProxy->Materials.IsValidIndex(MaterialIndex) && TrackProxy->Materials[MaterialIndex] != nullptr ? // extra precaution in case of bad data
 															  TrackProxy->Materials[MaterialIndex]->GetRenderProxy() : nullptr;
 						MeshBatch.bWireframe = bWireframe;
 						MeshBatch.MaterialRenderProxy = MaterialProxy;
@@ -579,14 +580,29 @@ uint32 FGeometryCacheSceneProxy::GetAllocatedSize(void) const
 	return static_cast<uint32>(FPrimitiveSceneProxy::GetAllocatedSize());
 }
 
-void FGeometryCacheSceneProxy::UpdateAnimation(FRHICommandListBase& RHICmdList, float NewTime, bool bNewLooping, bool bNewIsPlayingBackwards, float NewPlaybackSpeed, float NewMotionVectorScale)
+void FGeometryCacheSceneProxy::UpdateAnimation(FRHICommandListBase& RHICmdList, float NewTime, bool bNewLooping, bool bNewIsPlayingBackwards, float NewPlaybackSpeed, float NewMotionVectorScale, bool bNewInterpolateFrames)
 {
-	Time = NewTime;
-	bLooping = bNewLooping;
-	bIsPlayingBackwards = bNewIsPlayingBackwards;
-	PlaybackSpeed = NewPlaybackSpeed;
-	MotionVectorScale = NewMotionVectorScale;
+	FAnimationUpdateParameters UpdatedValues = 
+		{
+			NewTime,
+			bNewLooping,
+			bNewIsPlayingBackwards,
+			NewPlaybackSpeed,
+			NewMotionVectorScale,
+			bNewInterpolateFrames
+		};
+		UpdateAnimation(RHICmdList, UpdatedValues);
+}
+
+void FGeometryCacheSceneProxy::UpdateAnimation(FRHICommandListBase& RHICmdList, const FAnimationUpdateParameters& UpdatedValues)
+{
+	Time = UpdatedValues.Time;
+	bLooping = UpdatedValues.bLooping;
+	bIsPlayingBackwards = UpdatedValues.bIsPlayingBackwards;
+	PlaybackSpeed = UpdatedValues.PlaybackSpeed;
+	MotionVectorScale = UpdatedValues.MotionVectorScale;
 	UpdatedFrameNum = GFrameNumber + 1;
+	bInterpolateFrames = UpdatedValues.bInterpolateFrames;
 
 	// Always update in render thread regardless of visibility, ray tracing or not
 	FrameUpdate(RHICmdList);
@@ -613,14 +629,15 @@ void FGeometryCacheSceneProxy::UpdateAnimation(FRHICommandListBase& RHICmdList, 
 				const FGeometryCacheMeshData* MeshData = Section->bNextFrameMeshDataSelected ? Section->NextFrameMeshData : Section->MeshData;
 				const uint32 IndexBufferNumTriangles = Section->IndexBuffer.NumValidIndices / 3;
 
+				const FRayTracingGeometryInitializer& RayTracingGeometryInitializer = Section->RayTracingGeometry.GetInitializer();
 				// Check if a full RaytracingGeometry object needs to be recreated. 
 				// Recreate when:
 				// - index buffer changes (grew in size)
 				// - total primitive count changes
 				// - segment count or vertex count changed (change BLAS size)
 				bool bRequireRecreate = false;
-				bRequireRecreate = bRequireRecreate || Section->RayTracingGeometry.Initializer.IndexBuffer != Section->IndexBuffer.IndexBufferRHI;
-				bRequireRecreate = bRequireRecreate || Section->RayTracingGeometry.Initializer.Segments.Num() != MeshData->BatchesInfo.Num();
+				bRequireRecreate = bRequireRecreate || RayTracingGeometryInitializer.IndexBuffer != Section->IndexBuffer.IndexBufferRHI;
+				bRequireRecreate = bRequireRecreate || RayTracingGeometryInitializer.Segments.Num() != MeshData->BatchesInfo.Num();
 
 				// Validate the max vertex count on all segments 
 				if (!bRequireRecreate)
@@ -628,7 +645,7 @@ void FGeometryCacheSceneProxy::UpdateAnimation(FRHICommandListBase& RHICmdList, 
 					for (int32 SegmentIndex = 0; SegmentIndex < MeshData->BatchesInfo.Num(); ++SegmentIndex)
 					{
 						const FGeometryCacheMeshBatchInfo& BatchInfo = MeshData->BatchesInfo[SegmentIndex];
-						const FRayTracingGeometrySegment& Segment = Section->RayTracingGeometry.Initializer.Segments[SegmentIndex];
+						const FRayTracingGeometrySegment& Segment = RayTracingGeometryInitializer.Segments[SegmentIndex];
 
 						int32 MaxSegmentVertices = Section->PositionBuffers[PositionBufferIndex].GetSizeInBytes() / Segment.VertexBufferStride; // conservative estimate
 						bRequireRecreate = bRequireRecreate || Segment.MaxVertices != MaxSegmentVertices;
@@ -661,20 +678,27 @@ void FGeometryCacheSceneProxy::UpdateAnimation(FRHICommandListBase& RHICmdList, 
 					TotalPrimitiveCount += Segment.NumPrimitives;
 				}
 
-				bRequireRecreate = bRequireRecreate || Section->RayTracingGeometry.Initializer.TotalPrimitiveCount != TotalPrimitiveCount;
+				bRequireRecreate = bRequireRecreate || RayTracingGeometryInitializer.TotalPrimitiveCount != TotalPrimitiveCount;
 
 				if (bRequireRecreate)
 				{
 					Section->RayTracingGeometry.ReleaseRHI();
 
-					Section->RayTracingGeometry.Initializer.IndexBuffer = Section->IndexBuffer.IndexBufferRHI;
-					Section->RayTracingGeometry.Initializer.TotalPrimitiveCount = TotalPrimitiveCount;
-					Section->RayTracingGeometry.Initializer.Segments = MoveTemp(Segments);
+					{
+						FRayTracingGeometryInitializer NewRayTracingGeometryInitializer = RayTracingGeometryInitializer;
+						NewRayTracingGeometryInitializer.IndexBuffer = Section->IndexBuffer.IndexBufferRHI;
+						NewRayTracingGeometryInitializer.TotalPrimitiveCount = TotalPrimitiveCount;
+						NewRayTracingGeometryInitializer.Segments = MoveTemp(Segments);
+
+						Section->RayTracingGeometry.SetInitializer(MoveTemp(NewRayTracingGeometryInitializer));
+					}
 
 					Section->RayTracingGeometry.InitRHI(RHICmdList);
 				}
 				else if(Section->RayTracingGeometry.IsValid() && !Section->RayTracingGeometry.IsEvicted())
 				{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					// TODO: Shouldn't directly modify FRayTracingGeometry initializer
 					Section->RayTracingGeometry.Initializer.Segments = MoveTemp(Segments);
 
 					// Request full build on same geometry because data might have changed to much for update call?
@@ -683,6 +707,7 @@ void FGeometryCacheSceneProxy::UpdateAnimation(FRHICommandListBase& RHICmdList, 
 					BuildParams.BuildMode = EAccelerationStructureBuildMode::Build;
 					BuildParams.Segments = Section->RayTracingGeometry.Initializer.Segments;
 					FRHIComputeCommandList::Get(RHICmdList).BuildAccelerationStructures(MakeArrayView(&BuildParams, 1));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 		}
@@ -786,7 +811,7 @@ void FGeometryCacheSceneProxy::FrameUpdate(FRHICommandListBase& RHICmdList) cons
 			}
 
 			// Check if we can interpolate between the two frames we have available
-			const bool bCanInterpolate = TrackProxy->IsTopologyCompatible(TrackProxy->FrameIndex, TrackProxy->NextFrameIndex);
+			const bool bCanInterpolate = TrackProxy->IsTopologyCompatible(TrackProxy->FrameIndex, TrackProxy->NextFrameIndex) && bInterpolateFrames;
 
 			// Check if we have explicit motion vectors
 			const bool bHasMotionVectors = (

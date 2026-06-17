@@ -22,13 +22,6 @@ class FTopologicalLoop;
 namespace Topo
 {
 
-struct FFaceAnalyzerChronos
-{
-	FDuration BuildLoopSegmentsTime;
-	FDuration FindClosedSegmentTime;
-	FDuration AnalyzeClosedSegmentTime;
-};
-
 class FEdgeSegment : public FHaveStates
 {
 private:
@@ -181,9 +174,6 @@ struct FThinFaceContext
 
 class FFaceAnalyzer
 {
-
-public:
-	Topo::FFaceAnalyzerChronos Chronos;
 
 protected:
 	const double Tolerance;

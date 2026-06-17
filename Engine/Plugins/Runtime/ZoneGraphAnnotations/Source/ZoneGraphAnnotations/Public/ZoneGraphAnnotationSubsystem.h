@@ -8,7 +8,7 @@
 #include "Misc/MTAccessDetector.h"
 #include "Misc/SpinLock.h"
 #include "Subsystems/WorldSubsystem.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #include "ZoneGraphAnnotationSubsystem.generated.h"
 
 #define UE_API ZONEGRAPHANNOTATIONS_API

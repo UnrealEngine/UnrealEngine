@@ -13,15 +13,6 @@ namespace UE::SceneState
 namespace Private
 {
 
-FExecutionContextHandle GetContextHandle(const FSceneStateExecutionContext& InContext)
-{
-	if (TSharedPtr<const FExecutionContextRegistry> ContextRegistry = InContext.GetContextRegistry())
-	{
-		return ContextRegistry->FindHandle(InContext);
-	}
-	return FExecutionContextHandle();
-}
-
 uint16 GetStateInstanceId(const FSceneStateTask& InTask, const FSceneStateExecutionContext& InContext)
 {
 	if (FSceneStateInstance* StateInstance = InContext.FindStateInstance(InTask.GetParentStateIndex()))
@@ -50,7 +41,7 @@ FTaskExecutionContext::FTaskExecutionContext()
 }
 
 FTaskExecutionContext::FTaskExecutionContext(const FSceneStateTask& InTask, const FSceneStateExecutionContext& InContext)
-	: ContextHandle(Private::GetContextHandle(InContext))
+	: ContextHandle(InContext.GetContextHandle())
 	, ContextRegistryWeak(InContext.GetContextRegistry())
 	, TaskIndex(InTask.GetTaskIndex())
 	, StateIndex(InTask.GetParentStateIndex())
@@ -102,7 +93,7 @@ void FTaskExecutionContext::FinishTask() const
 	const FSceneStateExecutionContext* ExecutionContext = GetExecutionContext();
 	if (!ExecutionContext)
 	{
-		UE_LOG(LogSceneState, Error, TEXT("[%s] %s Invalid Execution Context !")
+		UE_LOGF(LogSceneState, Error, "[%ls] %ls Invalid Execution Context !"
 			, *GetDebugString()
 			, BaseErrorMessage)
 		return;
@@ -111,7 +102,7 @@ void FTaskExecutionContext::FinishTask() const
 	const FSceneStateTask* Task = ExecutionContext->FindTask(TaskIndex).GetPtr<const FSceneStateTask>();
 	if (!Task)
 	{
-		UE_LOG(LogSceneState, Error, TEXT("[%s in Context '%s'] %s Task not found!")
+		UE_LOGF(LogSceneState, Error, "[%ls in Context '%ls'] %ls Task not found!"
 			, *GetDebugString()
 			, BaseErrorMessage
 			, *ExecutionContext->GetExecutionContextName())
@@ -121,7 +112,7 @@ void FTaskExecutionContext::FinishTask() const
 	const FStructView TaskInstance = ExecutionContext->FindTaskInstance(TaskIndex);
 	if (!TaskInstance.IsValid())
 	{
-		UE_LOG(LogSceneState, Error, TEXT("[%s in Context '%s'] %s Task Instance not found!")
+		UE_LOGF(LogSceneState, Error, "[%ls in Context '%ls'] %ls Task Instance not found!"
 			, *GetDebugString()
 			, *ExecutionContext->GetExecutionContextName()
 			, BaseErrorMessage)
@@ -130,7 +121,7 @@ void FTaskExecutionContext::FinishTask() const
 
 	if (!Private::IsMatchingInstanceId(*ExecutionContext, StateIndex, StateInstanceId))
 	{
-		UE_LOG(LogSceneState, Error, TEXT("[%s in Context '%s'] %s Task Context outdated!")
+		UE_LOGF(LogSceneState, Error, "[%ls in Context '%ls'] %ls Task Context outdated!"
 			, *GetDebugString()
 			, *ExecutionContext->GetExecutionContextName()
 			, BaseErrorMessage)

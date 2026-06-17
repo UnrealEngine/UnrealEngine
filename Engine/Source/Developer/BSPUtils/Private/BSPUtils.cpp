@@ -316,7 +316,7 @@ void FBSPUtils::bspMergeCoplanars( UModel* Model, bool RemapLinks, bool MergeDis
 			}
 		}
 	}
-//	UE_LOG(LogEditorBsp, Log,  TEXT("Found %i coplanar sets in %i"), n, Model->Polys->Element.Num() );
+//	UE_LOGF(LogEditorBsp, Log,  "Found %i coplanar sets in %i", n, Model->Polys->Element.Num() );
 	Mark.Pop();
 
 	// Get rid of empty EdPolys while remapping iLinks.
@@ -344,7 +344,7 @@ void FBSPUtils::bspMergeCoplanars( UModel* Model, bool RemapLinks, bool MergeDis
 			}
 		}
 	}
-// 	UE_LOG(LogEditorBsp, Log,  TEXT("BspMergeCoplanars reduced %i->%i"), OriginalNum, Model->Polys->Element.Num() );
+// 	UE_LOGF(LogEditorBsp, Log,  "BspMergeCoplanars reduced %i->%i", OriginalNum, Model->Polys->Element.Num() );
 	Mark2.Pop();
 }
 
@@ -401,7 +401,7 @@ void CleanupNodes( UModel *Model, int32 iNode, int32 iParent )
 			if      ( ParentNode->iFront == iNode ) ParentNode->iFront = Node->iPlane;
 			else if ( ParentNode->iBack  == iNode ) ParentNode->iBack  = Node->iPlane;
 			else if ( ParentNode->iPlane == iNode ) ParentNode->iPlane = Node->iPlane;
-			else UE_LOG(LogBspUtils, Fatal, TEXT("CleanupNodes: Parent and child are unlinked"));
+			else UE_LOGF(LogBspUtils, Fatal, "CleanupNodes: Parent and child are unlinked");
 		}
 	}
 	else if( Node->NumVertices == 0 && ( Node->iFront==INDEX_NONE || Node->iBack==INDEX_NONE ) )
@@ -434,7 +434,7 @@ void CleanupNodes( UModel *Model, int32 iNode, int32 iParent )
 			if     ( ParentNode->iFront == iNode ) ParentNode->iFront = iReplacementNode;
 			else if( ParentNode->iBack  == iNode ) ParentNode->iBack  = iReplacementNode;
 			else if( ParentNode->iPlane == iNode ) ParentNode->iPlane = iReplacementNode;
-			else UE_LOG(LogBspUtils, Fatal, TEXT("CleanupNodes: Parent and child are unlinked"));
+			else UE_LOGF(LogBspUtils, Fatal, "CleanupNodes: Parent and child are unlinked");
 		}
 	}
 }
@@ -655,7 +655,7 @@ void FilterLeaf
 		else if (( LeafOutside) && (!CoplanarInfo.FrontLeafOutside)) FilterType = F_COSPATIAL_FACING_IN;
 		else
 		{
-			UE_LOG(LogBspUtils, Fatal, TEXT("FilterLeaf: Bad Locs"));
+			UE_LOGF(LogBspUtils, Fatal, "FilterLeaf: Bad Locs");
 			return;
 		}
 		FilterFunc( Model, CoplanarInfo.iOriginalNode, EdPoly, FilterType, FBSPOps::NODE_Plane );
@@ -756,7 +756,7 @@ void FilterEdPoly
 			// is barely inside the coplanar threshold.  To handle this, just classify
 			// it as front and it will be handled properly.
 			FBSPOps::GErrors++;
-// 			UE_LOG(LogEditorBsp, Warning, TEXT("FilterEdPoly: Encountered out-of-place coplanar") );
+// 			UE_LOGF(LogEditorBsp, Warning, "FilterEdPoly: Encountered out-of-place coplanar" );
 			goto Front;
 		}
 		CoplanarInfo.iOriginalNode        = iNode;
@@ -1532,7 +1532,7 @@ void AddPointToNode
 	if( Node.NumVertices >= FBspNode::MAX_NODE_VERTICES - 1 )
 	{
 		// Just refuse to add point: This is a non-fatal problem.
-//		UE_LOG(LogEditorBsp, Warning, TEXT("Node side limit reached") );
+//		UE_LOGF(LogEditorBsp, Warning, "Node side limit reached" );
 		return;
 	}
 
@@ -1669,7 +1669,7 @@ int DistributePoint
 				else
 				{
 					FBSPOps::GErrors++;
-					//UE_LOG(LogEditorBsp, Warning, "Found tiny side" );
+					//UE_LOGF(LogEditorBsp, Warning, "Found tiny side" );
 					//Poly.PolyFlags |= PF_Selected;
 				}
 			}
@@ -1687,14 +1687,14 @@ int DistributePoint
 				// with one of this polygon's sides, but slightly outside of this polygon.
 
 				FBSPOps::GErrors++;
-				//UE_LOG(LogEditorBsp, Warning, "Skipped colinear" );
+				//UE_LOGF(LogEditorBsp, Warning, "Skipped colinear" );
 				//Poly.PolyFlags |= PF_Selected;
 			}
 			else if( SkippedInside )
 			{
 				// Point is on interior of polygon.
 				FBSPOps::GErrors++;
-				//UE_LOG(LogEditorBsp, Warning, "Skipped interior" );
+				//UE_LOGF(LogEditorBsp, Warning, "Skipped interior" );
 				//Poly.PolyFlags |= PF_Selected;
 			}
 		}
@@ -1769,7 +1769,7 @@ void MergeNearPoints( UModel *Model, float Dist )
 	}
 
 	// Success.
-// 	UE_LOG(LogEditorBsp, Log,  TEXT("MergeNearPoints merged %i/%i, collapsed %i"), Merged, Model->Points.Num(), Collapsed );
+// 	UE_LOGF(LogEditorBsp, Log,  "MergeNearPoints merged %i/%i, collapsed %i", Merged, Model->Points.Num(), Collapsed );
 	Mark.Pop();
 }
 
@@ -1778,7 +1778,7 @@ void FBSPUtils::bspOptGeom( UModel *Model )
 {
 	FPointVertList PointVerts;
 
-	//UE_LOG(LogEditorBsp, Log,  TEXT("BspOptGeom begin") );
+	//UE_LOGF(LogEditorBsp, Log,  "BspOptGeom begin" );
 
 	MergeNearPoints			(Model,0.25);
 	FBSPOps::bspRefresh		(Model,0);
@@ -1827,7 +1827,7 @@ void FBSPUtils::bspOptGeom( UModel *Model )
 	}
 	// Build side links
 	// Definition of side: Side (i) links node vertex (i) to vertex ((i+1)%n)
-	//UE_LOG(LogEditorBsp, Log,  TEXT("BspOptGeom building sidelinks") );
+	//UE_LOGF(LogEditorBsp, Log,  "BspOptGeom building sidelinks" );
 
 	PointVerts.Free			();
 	PointVerts.Alloc		(Model);
@@ -1880,7 +1880,7 @@ void FBSPUtils::bspOptGeom( UModel *Model )
 				// This node doesn't have correct side linking
 				//Model->Surfs(Node.iSurf).PolyFlags |= PF_Selected;
 				FBSPOps::GErrors++;
-				//UE_LOG(LogEditorBsp, Warning, "Failed to link side" );
+				//UE_LOGF(LogEditorBsp, Warning, "Failed to link side" );
 			}
 
 			// Go to next side.
@@ -1900,8 +1900,8 @@ void FBSPUtils::bspOptGeom( UModel *Model )
 				j++;
 	}
 	// Done.
-	//UE_LOG(LogEditorBsp, Log,  TEXT("BspOptGeom end") );
-// 	UE_LOG(LogEditorBsp, Log,  TEXT("Processed %i T-points, linked: %i/%i sides"), TeesFound, j, i );
+	//UE_LOGF(LogEditorBsp, Log,  "BspOptGeom end" );
+// 	UE_LOGF(LogEditorBsp, Log,  "Processed %i T-points, linked: %i/%i sides", TeesFound, j, i );
 
 	PointVerts.Free();
 

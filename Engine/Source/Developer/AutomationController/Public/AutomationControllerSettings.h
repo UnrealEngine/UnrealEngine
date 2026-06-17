@@ -35,7 +35,7 @@ public:
 
 	FAutomatedTestFilterBase() : FAutomatedTestFilterBase(TEXT("")) {}
 
-	virtual ~FAutomatedTestFilterBase() {}
+	virtual ~FAutomatedTestFilterBase() = default;
 
 	/** String that the test must contain */
 	UPROPERTY(Config)
@@ -103,7 +103,7 @@ public:
 		}
 	}
 
-	virtual ~FAutomatedTestTagFilter() {}
+	virtual ~FAutomatedTestTagFilter() = default;
 
 	FAutomatedTestTagFilter() : FAutomatedTestTagFilter(TEXT("")) {}
 

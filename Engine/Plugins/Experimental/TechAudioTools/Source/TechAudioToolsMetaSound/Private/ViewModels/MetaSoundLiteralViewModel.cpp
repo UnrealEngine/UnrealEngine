@@ -6,6 +6,12 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaSoundLiteralViewModel)
 
+void UMetaSoundLiteralViewModel_Boolean::PostInitProperties()
+{
+	Super::PostInitProperties();
+	SetFlags(RF_Transactional);
+}
+
 void UMetaSoundLiteralViewModel_Boolean::SetLiteral(const FMetasoundFrontendLiteral& InLiteral)
 {
 	if (UE_MVVM_SET_PROPERTY_VALUE(Literal, InLiteral))
@@ -25,6 +31,20 @@ void UMetaSoundLiteralViewModel_Boolean::SetSourceValue(const bool InSourceValue
 	}
 }
 
+#if WITH_EDITOR
+void UMetaSoundLiteralViewModel_Boolean::PostEditUndo()
+{
+	Super::PostEditUndo();
+	SetSourceValue(SourceValue);
+}
+#endif
+
+void UMetaSoundLiteralViewModel_BooleanArray::PostInitProperties()
+{
+	Super::PostInitProperties();
+	SetFlags(RF_Transactional);
+}
+
 void UMetaSoundLiteralViewModel_BooleanArray::SetLiteral(const FMetasoundFrontendLiteral& InLiteral)
 {
 	if (UE_MVVM_SET_PROPERTY_VALUE(Literal, InLiteral))
@@ -42,6 +62,20 @@ void UMetaSoundLiteralViewModel_BooleanArray::SetSourceValue(const TArray<bool>&
 		Literal.Set(InSourceValue);
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Literal);
 	}
+}
+
+#if WITH_EDITOR
+void UMetaSoundLiteralViewModel_BooleanArray::PostEditUndo()
+{
+	Super::PostEditUndo();
+	SetSourceValue(SourceValue);
+}
+#endif
+
+void UMetaSoundLiteralViewModel_Integer::PostInitProperties()
+{
+	Super::PostInitProperties();
+	SetFlags(RF_Transactional);
 }
 
 float UMetaSoundLiteralViewModel_Integer::GetStepSize() const
@@ -173,6 +207,20 @@ void UMetaSoundLiteralViewModel_Integer::SetNormalizedValue(const float InNormal
 	}
 }
 
+#if WITH_EDITOR
+void UMetaSoundLiteralViewModel_Integer::PostEditUndo()
+{
+	Super::PostEditUndo();
+	SetSourceValue(SourceValue);
+}
+#endif
+
+void UMetaSoundLiteralViewModel_IntegerArray::PostInitProperties()
+{
+	Super::PostInitProperties();
+	SetFlags(RF_Transactional);
+}
+
 void UMetaSoundLiteralViewModel_IntegerArray::SetLiteral(const FMetasoundFrontendLiteral& InLiteral)
 {
 	if (UE_MVVM_SET_PROPERTY_VALUE(Literal, InLiteral))
@@ -191,6 +239,14 @@ void UMetaSoundLiteralViewModel_IntegerArray::SetSourceValue(const TArray<int32>
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Literal);
 	}
 }
+
+#if WITH_EDITOR
+void UMetaSoundLiteralViewModel_IntegerArray::PostEditUndo()
+{
+	Super::PostEditUndo();
+	SetSourceValue(SourceValue);
+}
+#endif
 
 float UMetaSoundLiteralViewModel_Float::GetSourceRangeMin() const
 {
@@ -225,6 +281,12 @@ ETechAudioToolsFloatUnit UMetaSoundLiteralViewModel_Float::GetDisplayUnits() con
 UMetaSoundLiteralViewModel_Float::UMetaSoundLiteralViewModel_Float(const FObjectInitializer& ObjectInitializer)
 {
 	RangeValues = ObjectInitializer.CreateDefaultSubobject<UTechAudioToolsFloatMapping>(this, TEXT("RangeValues"));
+}
+
+void UMetaSoundLiteralViewModel_Float::PostInitProperties()
+{
+	Super::PostInitProperties();
+	SetFlags(RF_Transactional);
 }
 
 void UMetaSoundLiteralViewModel_Float::SetShowDisplayValues(const bool bInIsShowingDisplayValues)
@@ -329,6 +391,20 @@ void UMetaSoundLiteralViewModel_Float::SetDisplayValue(const float InDisplayValu
 	}
 }
 
+#if WITH_EDITOR
+void UMetaSoundLiteralViewModel_Float::PostEditUndo()
+{
+	Super::PostEditUndo();
+	SetSourceValue(SourceValue);
+}
+#endif
+
+void UMetaSoundLiteralViewModel_FloatArray::PostInitProperties()
+{
+	Super::PostInitProperties();
+	SetFlags(RF_Transactional);
+}
+
 void UMetaSoundLiteralViewModel_FloatArray::SetLiteral(const FMetasoundFrontendLiteral& InLiteral)
 {
 	if (UE_MVVM_SET_PROPERTY_VALUE(Literal, InLiteral))
@@ -346,6 +422,20 @@ void UMetaSoundLiteralViewModel_FloatArray::SetSourceValue(const TArray<float>& 
 		Literal.Set(InSourceValue);
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Literal);
 	}
+}
+
+#if WITH_EDITOR
+void UMetaSoundLiteralViewModel_FloatArray::PostEditUndo()
+{
+	Super::PostEditUndo();
+	SetSourceValue(SourceValue);
+}
+#endif
+
+void UMetaSoundLiteralViewModel_String::PostInitProperties()
+{
+	Super::PostInitProperties();
+	SetFlags(RF_Transactional);
 }
 
 void UMetaSoundLiteralViewModel_String::SetLiteral(const FMetasoundFrontendLiteral& InLiteral)
@@ -367,6 +457,20 @@ void UMetaSoundLiteralViewModel_String::SetSourceValue(const FString& InSourceVa
 	}
 }
 
+#if WITH_EDITOR
+void UMetaSoundLiteralViewModel_String::PostEditUndo()
+{
+	Super::PostEditUndo();
+	SetSourceValue(SourceValue);
+}
+#endif
+
+void UMetaSoundLiteralViewModel_StringArray::PostInitProperties()
+{
+	Super::PostInitProperties();
+	SetFlags(RF_Transactional);
+}
+
 void UMetaSoundLiteralViewModel_StringArray::SetLiteral(const FMetasoundFrontendLiteral& InLiteral)
 {
 	if (UE_MVVM_SET_PROPERTY_VALUE(Literal, InLiteral))
@@ -384,6 +488,20 @@ void UMetaSoundLiteralViewModel_StringArray::SetSourceValue(const TArray<FString
 		Literal.Set(InSourceValue);
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Literal);
 	}
+}
+
+#if WITH_EDITOR
+void UMetaSoundLiteralViewModel_StringArray::PostEditUndo()
+{
+	Super::PostEditUndo();
+	SetSourceValue(SourceValue);
+}
+#endif
+
+void UMetaSoundLiteralViewModel_Object::PostInitProperties()
+{
+	Super::PostInitProperties();
+	SetFlags(RF_Transactional);
 }
 
 void UMetaSoundLiteralViewModel_Object::SetLiteral(const FMetasoundFrontendLiteral& InLiteral)
@@ -407,6 +525,20 @@ void UMetaSoundLiteralViewModel_Object::SetSourceValue(UObject* InSourceValue)
 	}
 }
 
+#if WITH_EDITOR
+void UMetaSoundLiteralViewModel_Object::PostEditUndo()
+{
+	Super::PostEditUndo();
+	SetSourceValue(SourceValue);
+}
+#endif
+
+void UMetaSoundLiteralViewModel_ObjectArray::PostInitProperties()
+{
+	Super::PostInitProperties();
+	SetFlags(RF_Transactional);
+}
+
 void UMetaSoundLiteralViewModel_ObjectArray::SetLiteral(const FMetasoundFrontendLiteral& InLiteral)
 {
 	if (UE_MVVM_SET_PROPERTY_VALUE(Literal, InLiteral))
@@ -427,3 +559,11 @@ void UMetaSoundLiteralViewModel_ObjectArray::SetSourceValue(const TArray<TObject
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Literal);
 	}
 }
+
+#if WITH_EDITOR
+void UMetaSoundLiteralViewModel_ObjectArray::PostEditUndo()
+{
+	Super::PostEditUndo();
+	SetSourceValue(SourceValue);
+}
+#endif

@@ -10,7 +10,7 @@
 class IOnlineFulfillment
 {
 public:
-	virtual ~IOnlineFulfillment() {}
+	virtual ~IOnlineFulfillment() = default;
 
 	/**
 	 * Initiate the checkout process for obtaining offers via code redemption

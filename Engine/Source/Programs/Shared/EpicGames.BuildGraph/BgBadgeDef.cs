@@ -27,7 +27,7 @@ namespace EpicGames.BuildGraph
 		/// <summary>
 		/// Set of nodes that this badge reports the status of
 		/// </summary>
-		public HashSet<BgNodeDef> Nodes { get; } = new HashSet<BgNodeDef>();
+		public HashSet<BgNodeDef> Nodes { get; } = [];
 
 		/// <summary>
 		/// Constructor

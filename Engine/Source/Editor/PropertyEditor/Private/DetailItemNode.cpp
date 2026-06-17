@@ -177,6 +177,27 @@ void FDetailItemNode::InitPropertyEditor()
 		const bool bSaveState = false;
 		SetExpansionState(ParentCategory.Pin()->GetSavedExpansionState(*this), bSaveState);
 	}
+	else if (CastField<FStructProperty>(NodeProperty))
+	{
+		const bool bSaveState = false;
+
+		// Prefer the property node's own Expanded flag, which is restored per-element
+		// (with array indices) by RestoreAllExpandedItems() and avoids key collisions.
+		bool bExpanded = Customization.GetPropertyNode()->HasNodeFlags(EPropertyNodeFlags::Expanded);
+
+		// For non-array-element struct properties, fall back to ExpandedDetailNodes if the
+		// property node flag is not set. This is needed because some editor contexts (e.g. the
+		// Workspace Editor) may not have fully restored property node flags at this point.
+		// We skip this fallback for array elements because ExpandedDetailNodes uses
+		// Property->GetFName() as key, which is shared across all elements of a struct array,
+		// causing a key collision that corrupts individual element expansion states.
+		if (!bExpanded && Customization.GetPropertyNode()->GetArrayIndex() == INDEX_NONE)
+		{
+			bExpanded = ParentCategory.Pin()->GetSavedExpansionState(*this);
+		}
+
+		SetExpansionState(bExpanded, bSaveState);
+	}
 }
 
 void FDetailItemNode::InitCustomBuilder()
@@ -497,7 +518,8 @@ void FDetailItemNode::OnItemExpansionChanged( bool bInIsExpanded, bool bShouldSa
 	if (ParentCategory.IsValid() && bShouldSaveState &&
 			(  (Customization.HasCustomBuilder() && Customization.CustomBuilderRow->GetCustomBuilderName() != NAME_None)
 			|| (Customization.HasGroup() && Customization.DetailGroup->GetGroupName() != NAME_None)
-			|| (Customization.HasExternalPropertyRow())))
+			|| (Customization.HasExternalPropertyRow())
+			|| (Customization.HasPropertyNode() && CastField<FStructProperty>(Customization.GetPropertyNode()->GetProperty()))))
 	{
 		ParentCategory.Pin()->SaveExpansionState(*this);
 	}
@@ -1014,21 +1036,38 @@ void FDetailItemNode::FilterNode(const FDetailFilter& InFilter)
 
 		if (!bForceHidden && InFilter.ShouldForceHideProperty.IsBound())
 		{
-			if (InFilter.ShouldForceHideProperty.Execute(PropertyNodePin.ToSharedRef()))
+			if (Customization.PropertyRow.IsValid())
 			{
-				bForceHidden = true;
+				TSharedPtr<IPropertyHandle> PropertyHandle = Customization.PropertyRow->GetPropertyHandle();
+				if (PropertyHandle.IsValid() && InFilter.ShouldForceHideProperty.Execute(PropertyHandle.ToSharedRef()))
+				{
+					bForceHidden = true;
+				}
 			}
+			
 		}
 
 		if (!bForceHidden)
 		{
 			if (FProperty* Property = PropertyNodePin->GetProperty())
 			{
-				if (Property->GetBoolMetaData(PropertyNames::PropertyVisibilityOverrideName))
+				if (UPropertyVisibilityOverrideSubsystem* PropertyVisibilityOverrideSubsystem = UPropertyVisibilityOverrideSubsystem::Get())
 				{
-					if (UPropertyVisibilityOverrideSubsystem* PropertyVisibilityOverrideSubsystem = UPropertyVisibilityOverrideSubsystem::Get())
+					if (Customization.PropertyRow.IsValid())
 					{
-						bForceHidden = PropertyVisibilityOverrideSubsystem->ShouldHideProperty(Property);
+						if (TSharedPtr<IPropertyHandle> PropertyHandle = Customization.PropertyRow->GetPropertyHandle())
+						{
+							bForceHidden = PropertyVisibilityOverrideSubsystem->ShouldHidePropertyForDetailsPanel(*PropertyHandle);
+						}
+					}
+					
+					if (Property->GetBoolMetaData(PropertyNames::PropertyVisibilityOverrideName))
+					{
+						// legacy path
+						if (!bForceHidden)
+						{
+							bForceHidden = PropertyVisibilityOverrideSubsystem->ShouldHideProperty(Property);
+						}
 					}
 				}
 			}

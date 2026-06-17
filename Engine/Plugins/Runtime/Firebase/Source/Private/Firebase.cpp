@@ -1,15 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Firebase.h"
+#include "Misc/CoreDelegates.h"
 
 DEFINE_LOG_CATEGORY(LogFirebase);
 
+#if PLATFORM_IOS
+#include "IOS/notifications/EpicFirebaseIOSNotifications.h"
+#endif
+
 void IFirebaseModuleInterface::StartupModule()
 {
+#if PLATFORM_IOS && WITH_IOS_FIREBASE_INTEGRATION
+	ApplicationRegisteredForRemoteNotificationsHandle = FCoreDelegates::ApplicationRegisteredForRemoteNotificationsDelegate.AddLambda([](TArray<uint8> Token){
+		FFirebaseIOSNotifications::OnAPNSTokenReceived(Token);
+	});
+#endif
 }
 
 void IFirebaseModuleInterface::ShutdownModule()
 {
+#if PLATFORM_IOS && WITH_IOS_FIREBASE_INTEGRATION
+	FCoreDelegates::ApplicationRegisteredForRemoteNotificationsDelegate.Remove(ApplicationRegisteredForRemoteNotificationsHandle);
+	ApplicationRegisteredForRemoteNotificationsHandle = {};
+#endif
 }
 
 class FFirebaseModule : public IFirebaseModuleInterface

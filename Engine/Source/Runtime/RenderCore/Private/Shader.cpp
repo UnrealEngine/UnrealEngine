@@ -13,12 +13,14 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Internationalization/Regex.h"
+#include "IOS/IOSPlatformProperties.h"
 #include "Serialization/ShaderKeyGenerator.h"
 #include "ShaderCodeLibrary.h"
 #include "ShaderCore.h"
 #include "ShaderCompilerCore.h"
 #include "RenderUtils.h"
 #include "StereoRenderUtils.h"
+#include "Mac/MacPlatformProperties.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopeLock.h"
 #include "UObject/RenderingObjectVersion.h"
@@ -26,6 +28,7 @@
 #include "Misc/LargeWorldRenderPosition.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ShaderPlatformCachedIniValue.h"
+#include "ShaderPlatformConfig.h"
 #include "ColorManagement/ColorSpace.h"
 
 #if WITH_EDITORONLY_DATA
@@ -172,7 +175,7 @@ void FShaderParameterMap::VerifyBindingsAreComplete(const TCHAR* ShaderTypeName,
 		const TCHAR* VertexFactoryName = InVertexFactoryType ? InVertexFactoryType->GetName() : TEXT("?");
 
 		bool bBindingsComplete = true;
-		FString UnBoundParameters = TEXT("");
+		FString UnBoundParameters;
 		for (TMap<FString,FParameterAllocation>::TConstIterator ParameterIt(ParameterMap);ParameterIt;++ParameterIt)
 		{
 			const FString& ParamName = ParameterIt.Key();
@@ -188,7 +191,7 @@ void FShaderParameterMap::VerifyBindingsAreComplete(const TCHAR* ShaderTypeName,
 		
 		if (!bBindingsComplete)
 		{
-			FString ErrorMessage = FString(TEXT("Found unbound parameters being used in shadertype ")) + ShaderTypeName + TEXT(" (VertexFactory: ") + VertexFactoryName + TEXT(")\n") + UnBoundParameters;
+			FString ErrorMessage = FString("Found unbound parameters being used in shadertype ") + ShaderTypeName + TEXT(" (VertexFactory: ") + VertexFactoryName + TEXT(")\n") + UnBoundParameters;
 
 			// We use a non-Slate message box to avoid problem where we haven't compiled the shaders for Slate.
 			FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *ErrorMessage, TEXT("Error"));
@@ -197,27 +200,11 @@ void FShaderParameterMap::VerifyBindingsAreComplete(const TCHAR* ShaderTypeName,
 #endif // WITH_EDITORONLY_DATA
 }
 
-
-void FShaderParameterMap::UpdateHash(FSHA1& HashState) const
-{
-	for(TMap<FString,FParameterAllocation>::TConstIterator ParameterIt(ParameterMap);ParameterIt;++ParameterIt)
-	{
-		const FString& ParamName = ParameterIt.Key();
-		const FParameterAllocation& ParamValue = ParameterIt.Value();
-		HashState.Update((const uint8*)*ParamName, ParamName.Len() * sizeof(TCHAR));
-		HashState.Update((const uint8*)&ParamValue.BufferIndex, sizeof(ParamValue.BufferIndex));
-		HashState.Update((const uint8*)&ParamValue.BaseIndex, sizeof(ParamValue.BaseIndex));
-		HashState.Update((const uint8*)&ParamValue.Size, sizeof(ParamValue.Size));
-	}
-}
-
-
 static TArray<FShaderType*>& GetSortedShaderTypes(FShaderType::EShaderTypeForDynamicCast Type)
 {
 	static TArray<FShaderType*>* SortedTypesArray = new TArray<FShaderType*>[(uint32)FShaderType::EShaderTypeForDynamicCast::NumShaderTypes];
 	return SortedTypesArray[(uint32)Type];
 }
-
 
 namespace {
 
@@ -242,10 +229,13 @@ FShaderType::FShaderType(
 	const TCHAR* InFunctionName,
 	uint32 InFrequency,
 	int32 InTotalPermutationCount,
+	int32 InTotalSpecializationCount,
 	ConstructSerializedType InConstructSerializedRef,
 	ConstructCompiledType InConstructCompiledRef,
 	ShouldCompilePermutationType InShouldCompilePermutationRef,
 	ShouldPrecachePermutationType InShouldPrecachePermutationRef,
+	GetUnspecializedIdType InGetUnspecializedIdRef,
+	GetSpecializationValuesType InGetSpecializationValuesRef,
 	GetRayTracingPayloadTypeType InGetRayTracingPayloadTypeRef,
 	GetShaderBindingLayoutType InGetShaderBindingLayoutTypeRef,
 #if WITH_EDITOR
@@ -270,10 +260,13 @@ FShaderType::FShaderType(
 	, Frequency(InFrequency)
 	, TypeSize(InTypeSize)
 	, TotalPermutationCount(InTotalPermutationCount)
+	, TotalSpecializationCount(InTotalSpecializationCount)
 	, ConstructSerializedRef(InConstructSerializedRef)
 	, ConstructCompiledRef(InConstructCompiledRef)
 	, ShouldCompilePermutationRef(InShouldCompilePermutationRef)
 	, ShouldPrecachePermutationRef(InShouldPrecachePermutationRef)
+	, GetUnspecializedIdRef(InGetUnspecializedIdRef)
+	, GetSpecializationValuesRef(InGetSpecializationValuesRef)
 	, GetRayTracingPayloadTypeRef(InGetRayTracingPayloadTypeRef)
 	, GetShaderBindingLayoutTypeRef(InGetShaderBindingLayoutTypeRef)
 #if WITH_EDITOR
@@ -315,6 +308,14 @@ FShaderType::~FShaderType()
 
 bool FShaderTypeRegistration::bShaderTypesInitialized = false;
 static TArray<const FShaderTypeRegistration*>* GShaderTypeRegistrationInstances = nullptr;
+
+FShaderTypeRegistration::FShaderTypeRegistration(TFunctionRef<FShaderType& ()> LazyShaderTypeAccessor)
+	: LazyShaderTypeAccessor(LazyShaderTypeAccessor)
+{
+	checkf(!AreShaderTypesInitialized(), TEXT("Shader type was loaded too late, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier. This shader will not be compiled or function.  The module and shader will appear in the callstack of this assert."));
+	GetInstances().Add(this);
+}
+
 TArray<const FShaderTypeRegistration*>& FShaderTypeRegistration::GetInstances()
 {
 	if (GShaderTypeRegistrationInstances == nullptr)
@@ -432,7 +433,7 @@ FArchive& operator<<(FArchive& Ar,FShaderType*& Ref)
 			}
 			else
 			{
-				UE_LOG(LogShaders, Verbose, TEXT("ShaderType '%s' dependency was not found."), *ShaderTypeName.ToString());
+				UE_LOGF(LogShaders, Verbose, "ShaderType '%ls' dependency was not found.", *ShaderTypeName.ToString());
 			}
 		}
 	}
@@ -467,6 +468,21 @@ bool FShaderType::ShouldCompilePermutation(const FShaderPermutationParameters& P
 EShaderPermutationPrecacheRequest FShaderType::ShouldPrecachePermutation(const FShaderPermutationParameters& Parameters) const
 {
 	return ShouldCompileShaderFrequency((EShaderFrequency)Frequency, Parameters.Platform) ? (*ShouldPrecachePermutationRef)(Parameters) : EShaderPermutationPrecacheRequest::NotUsed;
+}
+
+bool FShaderType::IsSpecialization(const int32 PermutationId) const
+{
+	return PermutationId != (*GetUnspecializedIdRef)(PermutationId);
+}
+
+int32 FShaderType::GetUnspecializedId(const int32 PermutationId) const
+{
+	return (TotalSpecializationCount > 0) ? (*GetUnspecializedIdRef)(PermutationId) : PermutationId;
+}
+
+FSpecializationContainerType FShaderType::GetSpecializationValues(const int32 PermutationId) const
+{
+	return (*GetSpecializationValuesRef)(PermutationId);
 }
 
 const FShaderBindingLayout* FShaderType::GetShaderBindingLayout(const FShaderPermutationParameters& Parameters) const
@@ -527,7 +543,7 @@ void FShaderType::ModifyCompilationEnvironment(const FShaderPermutationParameter
 	}
 	if (RayTracingPayloadType != ERayTracingPayloadType::None)
 	{
-		checkf(IsRayTracingPayloadRegistered(RayTracingPayloadType), TEXT("Raytracing shader %s is using a payload type (%u) which was never registered"), Name, RayTracingPayloadType);
+		checkf(IsRayTracingPayloadRegistered(RayTracingPayloadType), TEXT("Raytracing shader %s is using a payload type (%u) which was never registered"), Name, EnumToUnderlyingType(RayTracingPayloadType));
 
 		OutEnvironment.SetDefineAndCompileArgument(TEXT("RT_PAYLOAD_TYPE"), static_cast<uint32>(RayTracingPayloadType));
 		OutEnvironment.SetDefineAndCompileArgument(TEXT("RT_PAYLOAD_MAX_SIZE"), GetRayTracingPayloadTypeMaxSize(RayTracingPayloadType));
@@ -590,6 +606,8 @@ const FSHAHash& FShaderType::GetSourceHash(EShaderPlatform ShaderPlatform) const
 
 void FShaderType::Initialize(const TMap<FString, TArray<const TCHAR*> >& ShaderFileToUniformBufferVariables)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderType::Initialize);
+
 #if WITH_EDITOR
 	//#todo-rco: Need to call this only when Initializing from a Pipeline once it's removed from the global linked list
 	if (!FPlatformProperties::RequiresCookedData())
@@ -709,7 +727,7 @@ FShaderCompiledShaderInitializerType::FShaderCompiledShaderInitializerType(
 	const FShaderType::FParameters* InParameters,
 	int32 InPermutationId,
 	const FShaderCompilerOutput& CompilerOutput,
-	const FSHAHash& InMaterialShaderMapHash,
+	uint64 InMaterialShaderMapHash,
 	const FShaderPipelineType* InShaderPipeline,
 	const FVertexFactoryType* InVertexFactoryType
 	) 
@@ -760,11 +778,11 @@ FShader::FShader(const CompiledShaderInitializerType& Initializer)
 	, CodeSize(Initializer.CodeSize)
 #endif // WITH_EDITORONLY_DATA
 {
-	checkSlow(Initializer.OutputHash != FSHAHash());
+	checkSlow(Initializer.OutputHash != FShaderHash());
 
 	// Only store a truncated hash to minimize memory overhead
 	static_assert(sizeof(SortKey) <= sizeof(Initializer.OutputHash.Hash));
-	FMemory::Memcpy(&SortKey, Initializer.OutputHash.Hash, sizeof(SortKey));
+	FMemory::Memcpy(&SortKey, &Initializer.OutputHash.Hash, sizeof(SortKey));
 
 #if WITH_EDITORONLY_DATA
 	OutputHash = Initializer.OutputHash;
@@ -803,7 +821,7 @@ FShader::~FShader()
 
 void FShader::Finalize(const FShaderMapResourceCode* Code)
 {
-	const FSHAHash& Hash = GetOutputHash();
+	const FShaderHash& Hash = GetOutputHash();
 	const int32 NewResourceIndex = Code->FindShaderIndex(Hash);
 	checkf(NewResourceIndex != INDEX_NONE, TEXT("Missing shader code %s"), *Hash.ToString());
 	ResourceIndex = NewResourceIndex;
@@ -934,12 +952,13 @@ void FShader::BuildParameterMapInfo(const TMap<FString, FParameterAllocation>& P
 	ParameterMapInfo.Hash = Hash;
 }
 
-const FSHAHash& FShader::GetOutputHash() const
+const FShaderHash& FShader::GetOutputHash() const
 {
 #if WITH_EDITORONLY_DATA
 	return OutputHash;
 #else
-	return ShaderSourceDefaultHash;
+	static const FShaderHash DefaultOutputHash;
+	return DefaultOutputHash;
 #endif
 }
 
@@ -986,13 +1005,13 @@ void FShader::DumpDebugInfo(const FShaderMapPointerTable& InPtrTable)
 {
 	FVertexFactoryType* VertexFactoryType = GetVertexFactoryType(InPtrTable);
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("      FShader  :Frequency %s"), GetShaderFrequencyString(GetFrequency()));
-	UE_LOG(LogConsoleResponse, Display, TEXT("               :Target %s"), *LegacyShaderPlatformToShaderFormat(GetShaderPlatform()).ToString());
-	UE_LOG(LogConsoleResponse, Display, TEXT("               :VFType %s"), VertexFactoryType ? VertexFactoryType->GetName() : TEXT("null"));
-	UE_LOG(LogConsoleResponse, Display, TEXT("               :Type %s"), GetType(InPtrTable)->GetName());
-	UE_LOG(LogConsoleResponse, Display, TEXT("               :SourceHash %s"), *GetHash().ToString());
-	UE_LOG(LogConsoleResponse, Display, TEXT("               :VFSourceHash %s"), *GetVertexFactoryHash().ToString());
-	UE_LOG(LogConsoleResponse, Display, TEXT("               :OutputHash %s"), *GetOutputHash().ToString());
+	UE_LOGF(LogConsoleResponse, Display, "      FShader  :Frequency %ls", GetShaderFrequencyString(GetFrequency()));
+	UE_LOGF(LogConsoleResponse, Display, "               :Target %ls", *LegacyShaderPlatformToShaderFormat(GetShaderPlatform()).ToString());
+	UE_LOGF(LogConsoleResponse, Display, "               :VFType %ls", VertexFactoryType ? VertexFactoryType->GetName() : TEXT("null"));
+	UE_LOGF(LogConsoleResponse, Display, "               :Type %ls", GetType(InPtrTable)->GetName());
+	UE_LOGF(LogConsoleResponse, Display, "               :SourceHash %ls", *GetHash().ToString());
+	UE_LOGF(LogConsoleResponse, Display, "               :VFSourceHash %ls", *GetVertexFactoryHash().ToString());
+	UE_LOGF(LogConsoleResponse, Display, "               :OutputHash %ls", *GetOutputHash().ToString());
 }
 
 #if WITH_EDITOR
@@ -1736,7 +1755,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 	{
 		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ClearCoatNormal"));
 		KeyGen.AppendSeparator();
-		KeyGen.Append((CVar && CVar->GetValueOnAnyThread() != 0 && (!IsMobilePlatform(Platform) || MobileSupportsSM5MaterialNodes(Platform))) ? TEXT("CCBN") : TEXT("NoCCBN"));
+		KeyGen.Append((CVar && CVar->GetValueOnAnyThread() != 0 && (!IsMobilePlatform(Platform) || !IsMobileDeferredShadingEnabled(Platform) || MobileUsesExtendedGBuffer(Platform))) ? TEXT("CCBN") : TEXT("NoCCBN"));
 	}
 
 	{
@@ -1752,10 +1771,17 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 	}
 
 	{
+		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.UseShaderCompilationParameters"));
+		KeyGen.AppendSeparator();
+		KeyGen.Append((CVar && CVar->GetValueOnAnyThread() != 0) ? TEXT("CSP") : TEXT("NoCSP"));
+	}
+
+	{
 		const bool bValue = IsStaticLightingAllowed();
 		KeyGen.AppendSeparator();
 		KeyGen.Append(bValue ? TEXT("SL") : TEXT("NoSL"));
 	}
+
 
 	{
 		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MaterialEditor.LWCTruncateMode"));
@@ -1796,12 +1822,6 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		{
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("VRIS"));
-
-			if (Aspects.IsInstancedMultiViewportEnabled())
-			{
-				KeyGen.AppendSeparator();
-				KeyGen.Append(TEXT("MVIEW"));
-			}
 		}
 
 		if (Aspects.IsMobileMultiViewEnabled())
@@ -1947,6 +1967,12 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		KeyGen.Append(TEXT("FwdSkyBlnd"));
 	}
 
+	if (SupportsSkyLightCaptureAffectsHeightFogInScattering(Platform))
+	{
+		KeyGen.AppendSeparator();
+		KeyGen.Append(TEXT("SkyCapFog"));
+	}
+
 	if (IsMobilePlatform(Platform))
 	{
 		{
@@ -1960,6 +1986,16 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			{
 				KeyGen.AppendSeparator();
 				KeyGen.Append(TEXT("NoVFog"));
+			}
+		}
+
+		{
+			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.EnableClusteredDeferredShadingPermutations"));
+			if (CVar)
+			{
+				KeyGen.AppendSeparator();
+				KeyGen.Append(TEXT("Clust"));
+				KeyGen.Append(CVar->GetInt());
 			}
 		}
 		
@@ -2020,7 +2056,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			if (bIsMobileDeferredShading)
 			{
 				KeyGen.AppendSeparator();
-				KeyGen.Append(MobileUsesExtenedGBuffer(Platform) ? TEXT("MobDShEx") : TEXT("MobDSh"));
+				KeyGen.Append(MobileUsesExtendedGBuffer(Platform) ? TEXT("MobDShEx") : TEXT("MobDSh"));
 			}
 			else
 			{
@@ -2168,22 +2204,24 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		bool bAllowFastIntrinsics = false;
 		bool bEnableMathOptimisations = true;
 		bool bForceFloats = false;
-        bool bSupportAppleA8 = false;
 		bool bMetalOptimizeBySize = false;
+		bool bAllowsRuntimeShaderCompiling = false;
+		bool bStripIndividualMetalLibs = false;
+		
+		const bool bIsMac = IsPCPlatform(Platform);
+		const TCHAR* RuntimeSettingsClassName = bIsMac ? FMacPlatformProperties<false, false, false>::GetRuntimeSettingsClassName() : FIOSPlatformProperties::GetRuntimeSettingsClassName();
 
-		if (IsPCPlatform(Platform))
+		GConfig->GetBool(RuntimeSettingsClassName, TEXT("UseFastIntrinsics"), bAllowFastIntrinsics, GEngineIni);
+		GConfig->GetBool(RuntimeSettingsClassName, TEXT("EnableMathOptimisations"), bEnableMathOptimisations, GEngineIni);
+		GConfig->GetBool(RuntimeSettingsClassName, TEXT("ForceFloats"), bForceFloats, GEngineIni);
+		GConfig->GetBool(RuntimeSettingsClassName, TEXT("MetalOptimizeBySize"), bMetalOptimizeBySize, GEngineIni);
+		GConfig->GetBool(RuntimeSettingsClassName, TEXT("AllowsRuntimeShaderCompiling"), bAllowsRuntimeShaderCompiling, GEngineIni);
+		GConfig->GetBool(RuntimeSettingsClassName, TEXT("StripIndividualMetalLibs"), bStripIndividualMetalLibs, GEngineIni);
+		
+		if (bIsMac)
 		{
-			GConfig->GetBool(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("UseFastIntrinsics"), bAllowFastIntrinsics, GEngineIni);
-			GConfig->GetBool(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("EnableMathOptimisations"), bEnableMathOptimisations, GEngineIni);
-			GConfig->GetBool(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("MetalOptimizeBySize"), bMetalOptimizeBySize, GEngineIni);
-		}
-		else
-		{
-			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("UseFastIntrinsics"), bAllowFastIntrinsics, GEngineIni);
-			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("EnableMathOptimisations"), bEnableMathOptimisations, GEngineIni);
-			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("ForceFloats"), bForceFloats, GEngineIni);
-            GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportAppleA8"), bSupportAppleA8, GEngineIni);
-			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("MetalOptimizeBySize"), bMetalOptimizeBySize, GEngineIni);
+			// No half precision support on MacOS at the moment
+			bForceFloats = true;
 		}
 		
 		if (bAllowFastIntrinsics)
@@ -2205,17 +2243,23 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			KeyGen.Append(TEXT("FP32"));
 		}
 		
-        if(bSupportAppleA8)
-        {
-			KeyGen.AppendSeparator();
-			KeyGen.Append(TEXT("A8GPU"));
-        }
-		
 		if(bMetalOptimizeBySize)
         {
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("Os"));
         }
+		
+		if(bAllowsRuntimeShaderCompiling)
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("AllowsRuntimeShaderCompiling"));
+		}
+		
+		if(bStripIndividualMetalLibs)
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("StripIndividualMetalLibs"));
+		}
         
 		KeyGen.AppendSeparator();
 		KeyGen.Append(TEXT("IAB"));
@@ -2348,7 +2392,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("SKYATM"));
 
-			static const auto CVarHeightFog = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportSkyAtmosphereAffectsHeightFog"));
+			static const auto CVarHeightFog = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportsSkyAtmosphereAffectsHeightFog"));
 			if (CVarHeightFog && CVarHeightFog->GetValueOnAnyThread() > 0)
 			{
 				KeyGen.AppendSeparator();
@@ -2463,7 +2507,11 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		{
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("CLOSURE"));
-			KeyGen.Append(Substrate::GetClosurePerPixel(Platform));
+			// We append all closure count to the key from low to epic material quality levels for the current platfom.
+			KeyGen.Append(Substrate::GetClosurePerPixel(Platform, 0));
+			KeyGen.Append(Substrate::GetClosurePerPixel(Platform, 1));
+			KeyGen.Append(Substrate::GetClosurePerPixel(Platform, 2));
+			KeyGen.Append(Substrate::GetClosurePerPixel(Platform, 3));
 		}
 
 		if (Substrate::IsDBufferPassEnabled(Platform))
@@ -2502,12 +2550,6 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			KeyGen.Append(Substrate::GetShadingQuality(Platform));
 		}
 
-		{
-			KeyGen.AppendSeparator();
-			KeyGen.Append(TEXT("SSHEEN"));
-			KeyGen.Append(Substrate::GetSheenQuality(Platform));
-		}
-
 		if (Substrate::IsGlintEnabled(Platform))
 		{
 			KeyGen.AppendSeparator();
@@ -2518,6 +2560,24 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		{
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("STRTSP"));
+		}
+
+		{
+			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonReflectionQuantizationEnabled"));
+			if (CVar && CVar->GetInt() > 0)
+			{
+				KeyGen.AppendSeparator();
+				KeyGen.Append(TEXT("EXPTOONRQ"));
+			}
+		}
+
+		{
+			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonUnifiedDiffuse"));
+			if (CVar && CVar->GetInt() > 0)
+			{
+				KeyGen.AppendSeparator();
+				KeyGen.Append(TEXT("EXPTOONUD"));
+			}
 		}
 	}
 
@@ -2585,10 +2645,10 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			}
 		}
 
-		if (MobileSupportsSM5MaterialNodes(Platform))
+		if (GetMaterialSimulateMobileForLowQuality(Platform))
 		{
 			KeyGen.AppendSeparator();
-			KeyGen.Append(TEXT("MATMOBSM5"));
+			KeyGen.Append(TEXT("MATSIMMOB"));
 		}
 	}
 
@@ -2609,7 +2669,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		}
 	}
 	{
-		if(UseGPUScene(Platform, GetMaxSupportedFeatureLevel(Platform)))
+		if(UseGPUScene(Platform))
 		{
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("gs1"));
@@ -2637,28 +2697,17 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 	}
 
 	{
-		static const auto CVarVirtualTextureLightmaps = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VirtualTexturedLightmaps"));
-		const bool VTLightmaps = CVarVirtualTextureLightmaps && CVarVirtualTextureLightmaps->GetValueOnAnyThread() != 0;
-
-		static const auto CVarVirtualTexture = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VirtualTextures"));
-		bool VTTextures = CVarVirtualTexture && CVarVirtualTexture->GetValueOnAnyThread() != 0;
+		const bool VTLightmaps = UseVirtualTextureLightmap(Platform, TargetPlatform);
+		const bool VTTextures = UseVirtualTexturing(TargetPlatform);
 
 		static const auto CVarVTAnisotropic = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VT.AnisotropicFiltering"));
 		int32 VTFiltering = CVarVTAnisotropic && CVarVTAnisotropic->GetValueOnAnyThread() != 0 ? 1 : 0;
 
 		if (IsMobilePlatform(Platform) && VTTextures)
 		{
-			static FShaderPlatformCachedIniValue<bool> MobileVirtualTexturesIniValue(TEXT("r.Mobile.VirtualTextures"));
-			VTTextures = (MobileVirtualTexturesIniValue.Get(Platform) != false);
-
-			if (VTTextures)
-			{
-				static FShaderPlatformCachedIniValue<bool> CVarVTMobileManualTrilinearFiltering(TEXT("r.VT.Mobile.ManualTrilinearFiltering"));
-				VTFiltering += (CVarVTMobileManualTrilinearFiltering.Get(Platform) ? 2 : 0);
-			}
+			static FShaderPlatformCachedIniValue<bool> CVarVTMobileManualTrilinearFiltering(TEXT("r.VT.Mobile.ManualTrilinearFiltering"));
+			VTFiltering += (CVarVTMobileManualTrilinearFiltering.Get(Platform) ? 2 : 0);
 		}
-
-		const bool VTSupported = UseVirtualTexturing(Platform, TargetPlatform);
 
 		KeyGen.AppendSeparator();
 		KeyGen.Append(TEXT("VT"));
@@ -2667,7 +2716,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		KeyGen.AppendDebugText(TEXT("-"));
 		KeyGen.Append(VTTextures);
 		KeyGen.AppendDebugText(TEXT("-"));
-		KeyGen.Append(VTSupported);
+		KeyGen.Append(VTTextures); // Field repeated to maintain KeyGen layout and avoid unwanted global invalidation.
 		KeyGen.AppendDebugText(TEXT("-"));
 		KeyGen.Append(VTFiltering);
 	}
@@ -2758,7 +2807,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 
 	if (FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform))
 	{
-		const ERHIBindlessConfiguration BindlessConfig = UE::ShaderCompiler::GetBindlessConfiguration(Platform);
+		const ERHIBindlessConfiguration BindlessConfig = FShaderPlatformConfig::GetBindlessConfiguration(Platform);
 		if (BindlessConfig != ERHIBindlessConfiguration::Disabled)
 		{
 			KeyGen.AppendSeparator();
@@ -2907,19 +2956,20 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 
 	if (DoesRuntimeSupportNanite(Platform, false, true))
 	{
-		static const auto CVarAllowSpline = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.AllowSplineMeshes"));
-		static const auto CVarAllowSkinned = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.AllowSkinnedMeshes"));
-
 		KeyGen.AppendSeparator();
 		KeyGen.Append(TEXT("Nanite-"));
 		KeyGen.AppendDebugText(TEXT("Spline"));
-		KeyGen.Append(CVarAllowSpline ? CVarAllowSpline->GetInt() : 0);
+		KeyGen.Append(NaniteSplineMeshesSupported() ? 1 : 0);
 		KeyGen.AppendDebugText(TEXT("Skinned"));
-		KeyGen.Append(CVarAllowSkinned ? CVarAllowSkinned->GetInt() : 0);
+		KeyGen.Append(NaniteSkinnedMeshesSupported() ? 1 : 0);
 		KeyGen.AppendDebugText(TEXT("Assemblies"));
 		KeyGen.Append(NaniteAssembliesSupported() ? 1 : 0);
 		KeyGen.AppendDebugText(TEXT("Voxels"));
 		KeyGen.Append(NaniteVoxelsSupported() ? 1 : 0);
+		KeyGen.AppendDebugText(TEXT("Curves"));
+		KeyGen.Append(NaniteCurvesSupported() ? 1 : 0);
+		KeyGen.AppendDebugText(TEXT("Translucency"));
+		KeyGen.Append(NaniteTranslucencySupported() ? 1 : 0);
 	}
 }
 
@@ -2957,7 +3007,7 @@ uint32 GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType PayloadType)
 {
 	// Compute the largest payload size among all set bits
 	uint32 Result = 0;
-	checkf(IsRayTracingPayloadRegistered(PayloadType), TEXT("Payload type %u has not been registered"), PayloadType);
+	checkf(IsRayTracingPayloadRegistered(PayloadType), TEXT("Payload type %u has not been registered"), uint32{EnumToUnderlyingType(PayloadType)});
 	for (uint32 PayloadTypeInt = static_cast<uint32>(PayloadType); PayloadTypeInt;)
 	{
 		const int32 PayloadIndex = FPlatformMath::CountTrailingZeros(PayloadTypeInt);

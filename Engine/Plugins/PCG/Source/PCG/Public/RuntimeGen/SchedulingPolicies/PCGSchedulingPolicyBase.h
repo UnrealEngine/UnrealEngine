@@ -6,8 +6,6 @@
 
 #include "PCGSchedulingPolicyBase.generated.h"
 
-#define UE_API PCG_API
-
 class IPCGGenSourceBase;
 
 /** Determines grid dependencies for world streaming. */
@@ -33,6 +31,13 @@ class UPCGSchedulingPolicyBase : public UObject
 	GENERATED_BODY()
 
 public:
+	//~ Begin UObject interface
+	PCG_API virtual void PostLoad() override;
+#if WITH_EDITOR
+	PCG_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+	//~ End UObject interface
+
 	/** Calculate the runtime scheduling priority with respect to a Generation Source. Should return a value in the range [0, 1], where higher values will be scheduled sooner. */
 	virtual double CalculatePriority(const IPCGGenSourceBase* InGenSource, const FBox& GenerationBounds, bool bUse2DGrid) const 
 		PURE_VIRTUAL(UPCGSchedulingPolicyBase::CalculatePriority, return 0.0;);
@@ -47,7 +52,7 @@ public:
 	virtual bool CullsBasedOnDirection() const { return true; }
 
 	/** A SchedulingPolicy is equivalent to another SchedulingPolicy if they are the same (same ptr), or if they have the same type and parameter values. */
-	virtual bool IsEquivalent(const UPCGSchedulingPolicyBase* OtherSchedulingPolicy) const PURE_VIRTUAL(UPCGSchedulingPolicyBase::IsEquivalent, return false;);
+	PCG_API virtual bool IsEquivalent(const UPCGSchedulingPolicyBase* OtherSchedulingPolicy) const;
 
 #if WITH_EDITOR
 	/** Sets whether or not properties should be displayed in the editor.Used to hide instanced SchedulingPolicy properties when runtime generation is not enabled. */
@@ -73,24 +78,39 @@ public:
 			|| (GridStreamingDependencyMode == EPCGGridStreamingDependencyMode::SpecificGrids && GridsDependentOnWorldStreaming.Contains(Grid));
 	}
 
+	const TSet<FName>& GetWorldPartitionTargetGrids() const { return WorldPartitionTargetGrids; }
+
+	/** 64-bit XXHash of WorldPartitionTargetGrids, cached on load/edit and used as a streaming-query cache key. */
+	uint64 GetWorldPartitionTargetGridsHash() const { return WorldPartitionTargetGridsHash; }
+
 public:
 	/**
-	 * Grids with a streaming dependency will only generate if the world within the generation volume is fully streamed. Enable this
+	 * Hi-Gen grids with a streaming dependency will only generate if the world within the generation volume is fully streamed. Enable this
 	 * if the graph depends on actors in the world such as a landscape or a set of streamable actors.
 	 */
 	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (EditCondition = "bShouldDisplayProperties", EditConditionHides, HideEditConditionToggle))
 	EPCGGridStreamingDependencyMode GridStreamingDependencyMode = EPCGGridStreamingDependencyMode::AllGridsExceptUnbounded;
 
-	/** Grids that depend on world streaming. */
+	/** Hi-Gen grids that depend on world streaming. */
 	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (EditCondition = "bShouldDisplayProperties && GridStreamingDependencyMode == EPCGGridStreamingDependencyMode::SpecificGrids", EditConditionHides, HideEditConditionToggle))
 	TArray<EPCGHiGenGrid> GridsDependentOnWorldStreaming;
 
-#if WITH_EDITORONLY_DATA
+	/**
+	 * Optional World Partition grid names to scope streaming queries. If empty, all WP grids are considered.
+	 * When set, only the listed grids participate in the streaming-complete check that gates runtime generation.
+	 */
+	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (EditCondition = "bShouldDisplayProperties && GridStreamingDependencyMode != EPCGGridStreamingDependencyMode::NoGrids", EditConditionHides, HideEditConditionToggle))
+	TSet<FName> WorldPartitionTargetGrids;
+
 private:
+	void UpdateWorldPartitionTargetGridsHash();
+
+	/** Cached 64-bit hash of WorldPartitionTargetGrids. */
+	uint64 WorldPartitionTargetGridsHash = 0;
+
+#if WITH_EDITORONLY_DATA
 	/** Hidden property to control display of SchedulingPolicy properties. */
 	UPROPERTY(Transient, meta = (EditCondition = false, EditConditionHides))
 	bool bShouldDisplayProperties = true;
-#endif // WITH_EDITORONLY_DATA 
+#endif // WITH_EDITORONLY_DATA
 };
-
-#undef UE_API

@@ -73,6 +73,8 @@ struct FDataDrivenConsoleVariable
 	ENGINE_API void Register();
 	ENGINE_API void UnRegister(bool bUseShadowName = false);
 
+	bool bIsRegistered = false;
+
 	FString ShadowName;
 	FString ShadowToolTip;
 	FDataDrivenCVarType ShadowType;
@@ -98,6 +100,7 @@ public:
 
 	//~ Begin UObject Interface
 	ENGINE_API virtual void PostInitProperties() override;
+	ENGINE_API virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
 
 #if WITH_EDITOR
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

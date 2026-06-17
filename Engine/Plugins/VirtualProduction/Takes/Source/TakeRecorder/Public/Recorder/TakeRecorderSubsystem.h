@@ -22,6 +22,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTakeRecorderStopped);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTakeRecorderFinished, ULevelSequence*, SequenceAsset);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTakeRecorderCancelled);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTakeRecorderMarkedFrameAdded, const FMovieSceneMarkedFrame&, MarkedFrame);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FPendingTakeCleared);
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTakeRecorderSlateChanged, const FString&, Slate, UTakeMetaData*, TakeMetaData);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTakeRecorderTakeNumberChanged, int32, TakeNumber, UTakeMetaData*, TakeMetaData);
@@ -33,6 +34,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTakeRecorderTakeNumberChanged, int
  */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTakeRecorderSourceAddedDynamic, UTakeRecorderSource*, Source);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTakeRecorderSourceRemovedDynamic, UTakeRecorderSource*, Source);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTakeRecorderSourceModifiedDynamic, UTakeRecorderSource*, Source);
 
 /**
 * UTakeRecorderSubsystem Subsystem for Take Recorder.
@@ -115,6 +117,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
 	UE_API virtual void RevertChanges() override;
 	
+	/** If we are using an existing sequence as a base or recording into an existing one. */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
+	UE_API virtual bool IsRecordingUsingExistingSequence() const override;
+	
 	// ~Begin Sources
 	/** Add a source by a source class. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder, meta = (DeterminesOutputType = "InSourceClass"))
@@ -188,6 +194,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
 	UE_API virtual void GetNumberOfTakes(const FString& InSlate, int32& OutMaxTake, int32& OutNumTakes) const override;
 
+	/** Calculate and apply the next take number. */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
+	UE_API virtual void IncrementTakeNumber() override;
+	
 	/**
 	 * Retrieve all slates.
 	 * @param InPackagePath [Optional] Scope the search to a specific folder, recursively.
@@ -297,6 +307,21 @@ public:
 	/** @return Whether there are any pending changes, which ClearPendingTake would discard. */
 	UE_API virtual bool HasPendingChanges() const override;
 	
+	/** Retrieve the target record class of the Take Preset. */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
+	UE_API virtual UClass* GetPresetTargetRecordClass() const override;
+	
+	/** Set the target record class of the Take Preset. */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
+	UE_API virtual void SetPresetTargetRecordClass(const TSubclassOf<ULevelSequence> InClass) override;
+	// ~End ITakeRecorderSubsystem interface
+
+	/**
+	 * Retrieve Additional Settings Objects - eg. The Audio Input Device to access Microphone Recorder settings.
+	 */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder, meta = (DeterminesOutputType="SettingsType"))
+	UE_API UObject* GetAdditionalSettings(TSubclassOf<UObject> SettingsType);
+	
 	/**
 	 * Retrieve a multi-cast delegate that is triggered when a recording pre-initializes
 	 */
@@ -329,9 +354,16 @@ public:
 	 * Retrieve a multi-cast delegate that is triggered when a source is removed.
 	 */
 	UE_API UTakeRecorderSources::FOnSourceRemoved& GetOnRecordingSourceRemovedEvent();
+	/**
+	 * Retrieve a multi-cast delegate that is triggered when a source is modified.
+	 */
+	UE_API UTakeRecorderSources::FOnSourceModified& GetOnRecordingSourceModifiedEvent();
 
-	// ~End ITakeRecorderSubsystem interface
-	
+	/**
+	 * Retrieve a multi-cast delegate that is triggered when the pending take is cleared.
+	 */
+	UE_API FOnPendingTakeCleared& GetOnPendingTakeClearedEvent();
+
 private:
 	// Friend class declared as a precaution in case the implementation needs to access private members.
 	friend class UTakeRecorderSubsystemImplementation;
@@ -362,6 +394,10 @@ private:
 	UTakeRecorderSources::FOnSourceAdded OnRecordingSourceAddedEvent;
 	/** Multicast delegate when any source has been added. For native binding. */
 	UTakeRecorderSources::FOnSourceRemoved OnRecordingSourceRemovedEvent;
+	/** Multicast delegate when any source has been modified. For native binding. */
+	UTakeRecorderSources::FOnSourceModified OnRecordingSourceModifiedEvent;
+	/** Multi-cast delegate when the pending take is cleared. For native binding. */
+	FOnPendingTakeCleared OnPendingTakeClearedEvent;
 
 public:
 	/** Called before initialization occurs (ie. when the recording button is pressed and before the countdown starts) */
@@ -407,6 +443,14 @@ public:
 	/** Multicast delegate when any source has been removed. */
 	UPROPERTY(BlueprintAssignable, Category=TakeRecorder)
 	FOnTakeRecorderSourceRemovedDynamic TakeRecorderSourceRemoved;
+	
+	/** Multicast delegate when any source has been modified. */
+	UPROPERTY(BlueprintAssignable, Category=TakeRecorder)
+	FOnTakeRecorderSourceModifiedDynamic TakeRecorderSourceModified;
+
+	/** Multicast delegate when the pending take is cleared. */
+	UPROPERTY(BlueprintAssignable, Category=TakeRecorder)
+	FPendingTakeCleared PendingTakeCleared;
 };
 
 #undef UE_API

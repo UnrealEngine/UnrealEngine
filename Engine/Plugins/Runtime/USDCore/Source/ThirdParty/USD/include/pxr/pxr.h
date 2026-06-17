@@ -10,17 +10,17 @@
 /// \file pxr/pxr.h
 
 #define PXR_MAJOR_VERSION 0
-#define PXR_MINOR_VERSION 25
-#define PXR_PATCH_VERSION 8
+#define PXR_MINOR_VERSION 26
+#define PXR_PATCH_VERSION 3
 
-#define PXR_VERSION 2508
+#define PXR_VERSION 2603
 
 #define PXR_USE_NAMESPACES 1
 
 #if PXR_USE_NAMESPACES
 
 #define PXR_NS pxr
-#define PXR_INTERNAL_NS pxrInternal_v0_25_8__pxrReserved__
+#define PXR_INTERNAL_NS pxrInternal_v0_26_3__pxrReserved__
 #define PXR_NS_GLOBAL ::PXR_NS
 
 namespace PXR_INTERNAL_NS { }
@@ -53,6 +53,14 @@ namespace PXR_NS {
 #endif
 
 #if 0
+#define PXR_ARCH_PREFER_TSC_TIMING
+#endif
+
+// XXX(Epic Games):
+// The machinery is in the OpenUSD CMake build to allow enabling or disabling
+// memory overloads at OpenUSD build time, but for now they are currently
+// only enabled in UE for Windows.
+#if PLATFORM_WINDOWS
 #define PXR_RUNTIME_MEMORY_OVERLOADS_ENABLED
 #endif
 

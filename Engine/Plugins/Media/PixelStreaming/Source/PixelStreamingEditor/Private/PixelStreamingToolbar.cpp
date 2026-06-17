@@ -34,6 +34,7 @@
 #include "PixelStreamingEditorUtils.h"
 #include "SlateFwd.h"
 #include "Widgets/Input/SNumericEntryBox.h"
+#include "EditorPixelStreamingSettings.h"
 
 #include "PixelStreamingCoderUtils.h"
 #include "Video/Encoders/Configs/VideoEncoderConfigAV1.h"
@@ -204,6 +205,11 @@ namespace UE::EditorPixelStreaming
 
 	void FPixelStreamingToolbar::RegisterMenus()
 	{
+		if (!GetDefault<UPixelStreamingSettings>()->EnablePixelStreamingToolbar)
+		{
+			return;
+		}
+
 		FToolMenuOwnerScoped OwnerScoped(this);
 		{
 			UToolMenu* CustomToolBar = UToolMenus::Get()->ExtendMenu("LevelEditor.LevelEditorToolBar.User");

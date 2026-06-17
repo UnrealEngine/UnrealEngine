@@ -5,6 +5,7 @@
 #include "Engine/Engine.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "MediaIOCoreModule.h"
+#include "MediaTexture.h"
 #include "RenderTargetMediaOutput.h"
 #include "Slate/SceneViewport.h"
 #include "TextureResource.h"
@@ -56,7 +57,7 @@ bool URenderTargetMediaCapture::PostInitializeCaptureViewport(TSharedPtr<FSceneV
 
 	if (!BackBuffer.IsValid())
 	{
-		UE_LOG(LogMediaIOCore, Error, TEXT("RenderTargetMediaCapture: Scene viewport had no backbuffer."));
+		UE_LOGF(LogMediaIOCore, Error, "RenderTargetMediaCapture: Scene viewport had no backbuffer.");
 		return false;
 	}
 
@@ -72,6 +73,11 @@ bool URenderTargetMediaCapture::PostInitializeCaptureRenderTarget(UTextureRender
 bool URenderTargetMediaCapture::PostInitializeCaptureRHIResource(const FRHICaptureResourceDescription& InResourceDescription)
 {
 	return StartNewCapture(InResourceDescription.ResourceSize, InResourceDescription.PixelFormat);
+}
+
+bool URenderTargetMediaCapture::PostInitializeCaptureMediaTexture(UMediaTexture* InMediaTexture)
+{
+	return StartNewCapture(FIntPoint(InMediaTexture->GetWidth(), InMediaTexture->GetHeight()), EPixelFormat::PF_B8G8R8A8);
 }
 
 void URenderTargetMediaCapture::StopCaptureImpl(bool /*bAllowPendingFrameToBeProcess*/)
@@ -100,12 +106,12 @@ bool URenderTargetMediaCapture::StartNewCapture(const FIntPoint& InSourceTargetS
 			}
 			else
 			{
-				UE_LOG(LogMediaIOCore, Error, TEXT("RenderTargetMediaCapture: Missing render target object: '%s'."), *RenderTargetMediaOutput->RenderTarget.ToString());
+				UE_LOGF(LogMediaIOCore, Error, "RenderTargetMediaCapture: Missing render target object: '%ls'.", *RenderTargetMediaOutput->RenderTarget.ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogMediaIOCore, Error, TEXT("RenderTargetMediaCapture: Media Output not found or of unexpected type."));
+			UE_LOGF(LogMediaIOCore, Error, "RenderTargetMediaCapture: Media Output not found or of unexpected type.");
 		}
 	}
 

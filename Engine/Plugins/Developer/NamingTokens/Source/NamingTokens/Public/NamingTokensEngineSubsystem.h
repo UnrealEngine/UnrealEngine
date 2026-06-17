@@ -35,8 +35,15 @@ struct FNamingTokenFilterArgs
 	bool bForceCaseSensitive = false;
 
 	/** When false, we additionally look for blueprint naming tokens. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NamingTokens)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=NamingTokens)
 	bool bNativeOnly = false;
+	
+	/**
+	 * If input data should be normalized first, such as removing white spaces in tokens.
+	 * A better user experience typing in tokens, but may impact localization data.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=NamingTokens)
+	bool bNormalizeInput = true;
 };
 
 /**
@@ -144,7 +151,7 @@ public:
 
 	/** Retrieve all discovered namespaces. */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
-	UE_API TArray<FString> GetAllNamespaces() const;
+	UE_API TArray<FString> GetAllNamespaces(bool bIncludePrivateNamespaces = false) const;
 
 	/** Register a delegate to filter the list of namespaces that can be used to evaluate tokens */
 	UE_API void RegisterNamespaceFilter(const FName OwnerName, FFilterNamespace Delegate);

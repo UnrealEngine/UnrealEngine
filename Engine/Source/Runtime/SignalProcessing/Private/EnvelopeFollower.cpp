@@ -12,7 +12,7 @@ namespace Audio
 			float Value = InPriorSmoothedSample;
 			float Diff = Value - InSample;
 
-			if (Diff <= 0.f)
+			if (Value <= InSample)
 			{
 				Value = (InAttackSamples * Diff) + InSample;
 			}
@@ -23,6 +23,64 @@ namespace Audio
 
 			return Value;
 		}
+
+		template<int32 NumChannels>
+		void ProcessSmoothingFixedChannels(const float* InBuffer, const int32 InNumFrames, const float AttackSamples, const float ReleaseSamples, float* PriorEnvelopeValues)
+		{
+			check(InNumFrames > 0);
+			float EnvelopeValues[NumChannels];
+			for (int32 Channel = 0; Channel < NumChannels; ++Channel)
+			{
+				EnvelopeValues[Channel] = PriorEnvelopeValues[Channel];
+			}
+
+			const int32 NumSamples = InNumFrames * NumChannels;
+
+			for (int32 Pos = 0; Pos < NumSamples; Pos += NumChannels)
+			{
+				for (int32 Channel = 0; Channel < NumChannels; ++Channel)
+				{
+					EnvelopeValues[Channel] = EnvelopeFollowerPrivate::SmoothSample(InBuffer[Pos + Channel], EnvelopeValues[Channel], AttackSamples, ReleaseSamples);
+				}
+			}
+
+			for (int32 Channel = 0; Channel < NumChannels; ++Channel)
+			{
+				PriorEnvelopeValues[Channel] = EnvelopeValues[Channel];
+			}
+		}
+
+		/**
+		 * Returns the maximum of the elements in the given vector
+		 */
+		FORCEINLINE float VectorReduceMax(const VectorRegister4Float& ABCD)
+		{
+			const VectorRegister4Float BADC = VectorSwizzle(ABCD, 1, 0, 3, 2);
+			const VectorRegister4Float MaxAB_MaxCD = VectorMax(ABCD, BADC);
+			const VectorRegister4Float MaxCD_MaxAB = VectorSwizzle(MaxAB_MaxCD, 2, 3, 0, 1);
+			const VectorRegister4Float MaxABCD = VectorMax(MaxAB_MaxCD, MaxCD_MaxAB);
+			return VectorGetComponent(MaxABCD, 0);
+		}
+
+		alignas(AUDIO_SIMD_BYTE_ALIGNMENT) static const float TruePeakPolyphaseCoefficients[] =
+		{
+			+0.0017089843750f, -0.0291748046875f, -0.0189208984375f, -0.0083007812500f,
+			+0.0109863281250f, +0.0292968750000f, +0.0330810546875f, +0.0148925781250f,
+			-0.0196533203125f, -0.0517578125000f, -0.0582275390625f, -0.0266113281250f,
+			+0.0332031250000f, +0.0891113281250f, +0.1015625000000f, +0.0476074218750f,
+			-0.0594482421875f, -0.1665039062500f, -0.2003173828125f, -0.1022949218750f,
+			+0.1373291015625f, +0.4650878906250f, +0.7797851562500f, +0.9721679687500f,
+			+0.9721679687500f, +0.7797851562500f, +0.4650878906250f, +0.1373291015625f,
+			-0.1022949218750f, -0.2003173828125f, -0.1665039062500f, -0.0594482421875f,
+			+0.0476074218750f, +0.1015625000000f, +0.0891113281250f, +0.0332031250000f,
+			-0.0266113281250f, -0.0582275390625f, -0.0517578125000f, -0.0196533203125f,
+			+0.0148925781250f, +0.0330810546875f, +0.0292968750000f, +0.0109863281250f,
+			-0.0083007812500f, -0.0189208984375f, -0.0291748046875f, +0.0017089843750f,
+		};
+
+		constexpr uint32 TruePeakPhaseCount = 4; // == Over-sampling ratio
+		constexpr uint32 TruePeakNumCoefficientsPerPhase = UE_ARRAY_COUNT(TruePeakPolyphaseCoefficients) / TruePeakPhaseCount;
+		constexpr uint32 TruePeakFilterHistorySize = 1 << FMath::CeilLogTwo(TruePeakNumCoefficientsPerPhase - 1);
 	}
 
 	FAttackRelease::FAttackRelease(float InSampleRate, float InAttackTimeMsec, float InReleaseTimeMsec, bool bInIsAnalog)
@@ -100,18 +158,39 @@ namespace Audio
 			const float AttackSamples = GetAttackTimeSamples();
 			const float ReleaseSamples = GetReleaseTimeSamples();
 
-			for (int32 Channel = 0; Channel < NumChannels; Channel++)
+#define SMOOTHER_SWITCH_CASE(NumChannels)                                                                                                                                 \
+			case NumChannels:                                                                                                                                             \
+				EnvelopeFollowerPrivate::ProcessSmoothingFixedChannels<NumChannels>(InBuffer, InNumFrames, AttackSamples, ReleaseSamples, PriorEnvelopeValues.GetData()); \
+				break
+
+			// Call out to a function compiled with a fixed number of channels, so compiler and CPU can parallelize the work better.
+			switch (NumChannels)
 			{
-				float EnvelopeValue = PriorEnvelopeValues[Channel];
-
-				for (int32 Pos = Channel; Pos < NumSamples; Pos += NumChannels)
+				SMOOTHER_SWITCH_CASE(1);
+				SMOOTHER_SWITCH_CASE(2);
+				SMOOTHER_SWITCH_CASE(3);
+				SMOOTHER_SWITCH_CASE(4);
+				SMOOTHER_SWITCH_CASE(5);
+				SMOOTHER_SWITCH_CASE(6);
+				SMOOTHER_SWITCH_CASE(7);
+				SMOOTHER_SWITCH_CASE(8);
+			default:
+				for (int32 Channel = 0; Channel < NumChannels; Channel++)
 				{
-					EnvelopeValue = EnvelopeFollowerPrivate::SmoothSample(InBuffer[Pos], EnvelopeValue, AttackSamples, ReleaseSamples);
-				}
+					float EnvelopeValue = PriorEnvelopeValues[Channel];
 
-				PriorEnvelopeValues[Channel] = EnvelopeValue;
+					for (int32 Pos = Channel; Pos < NumSamples; Pos += NumChannels)
+					{
+						EnvelopeValue = EnvelopeFollowerPrivate::SmoothSample(InBuffer[Pos], EnvelopeValue, AttackSamples, ReleaseSamples);
+					}
+
+					PriorEnvelopeValues[Channel] = EnvelopeValue;
+				}
+				break;
 			}
 		}
+
+#undef SMOOTHER_SWITCH_CASE
 	}
 
 	void FAttackReleaseSmoother::ProcessAudio(const float* InBuffer, int32 InNumFrames, float* OutBuffer)
@@ -141,6 +220,7 @@ namespace Audio
 	{
 		return PriorEnvelopeValues;
 	}
+
 	void FAttackReleaseSmoother::SetNumChannels(int32 InNumChannels)
 	{
 		if (InNumChannels != NumChannels)
@@ -335,6 +415,60 @@ namespace Audio
 		}
 	}
 
+	void FTruePeak::Reset()
+	{
+		AllChannelSignalHistories.Reset();
+		AllChannelSignalHistories.SetNumZeroed(NumChannels * EnvelopeFollowerPrivate::TruePeakFilterHistorySize);
+		HistoryPosition = 0;
+	}
+
+	void FTruePeak::ProcessAudio(const float* InBuffer, int32 InNumFrames, float* OutBuffer)
+	{
+		using namespace EnvelopeFollowerPrivate;
+
+		constexpr uint32 HistoryIndexMask = TruePeakFilterHistorySize - 1;
+
+		const int32 NumSamples = InNumFrames * NumChannels;
+
+		uint32 PrevHistoryWriteIndex = HistoryPosition;
+
+		for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
+		{
+			const TArrayView ChannelSignalHistory = MakeArrayView(AllChannelSignalHistories).Slice(ChannelIndex * TruePeakFilterHistorySize, TruePeakFilterHistorySize);
+			
+			// Reset PrevHistoryWriteIndex for each channel:
+			PrevHistoryWriteIndex = HistoryPosition;
+
+			for (int32 SampleIndex = ChannelIndex; SampleIndex < NumSamples; SampleIndex += NumChannels)
+			{
+				const float InputSample = InBuffer[SampleIndex];
+
+				static_assert(TruePeakPhaseCount == sizeof(VectorRegister4Float) / sizeof(float)); // TruePeakPhaseCount matches SIMD size.
+				const VectorRegister4Float PolyphaseCoefficients0 = VectorLoad(&TruePeakPolyphaseCoefficients[0]);
+
+				VectorRegister4Float Accumulators = VectorMultiply(VectorSetFloat1(InputSample), PolyphaseCoefficients0);
+
+				uint32 HistoryReadIndex = PrevHistoryWriteIndex;
+				for (uint32 CoefficientReadIndex = TruePeakPhaseCount; CoefficientReadIndex < UE_ARRAY_COUNT(TruePeakPolyphaseCoefficients); CoefficientReadIndex += TruePeakPhaseCount)
+				{
+					const VectorRegister4Float PolyphaseCoefficients = VectorLoad(&TruePeakPolyphaseCoefficients[CoefficientReadIndex]);
+					const VectorRegister4Float HistorySample = VectorLoadFloat1(&ChannelSignalHistory[HistoryReadIndex]);
+					Accumulators = VectorMultiplyAdd(HistorySample, PolyphaseCoefficients, Accumulators);
+					HistoryReadIndex = (HistoryReadIndex - 1) & HistoryIndexMask; // uint32 wraparound is fine here as a bitmask is applied.
+				}
+
+				const float MaxAbsValue = VectorReduceMax(VectorAbs(Accumulators));
+				OutBuffer[SampleIndex] = FMath::Max(FMath::Abs(InputSample), MaxAbsValue);
+
+				const uint32 HistoryWriteIndex = (PrevHistoryWriteIndex + 1) & HistoryIndexMask;
+				ChannelSignalHistory[HistoryWriteIndex] = InputSample;
+				PrevHistoryWriteIndex = HistoryWriteIndex;
+			}
+		}
+
+		HistoryPosition = PrevHistoryWriteIndex;
+	}
+
 
 	// A simple utility that returns a smoothed value given audio input using an RC circuit.
 	// Used for following the envelope of an audio stream.
@@ -345,6 +479,7 @@ namespace Audio
 
 	FEnvelopeFollower::FEnvelopeFollower(const FEnvelopeFollowerInitParams& InParams)
 	: MeanSquaredProcessor(InParams.SampleRate, InParams.NumChannels, InParams.AnalysisWindowMsec)
+	, TruePeakProcessor((InParams.Mode == EPeakMode::TruePeak) ? InParams.NumChannels : 0)
 	, Smoother(InParams.SampleRate, InParams.NumChannels, InParams.AttackTimeMsec, InParams.ReleaseTimeMsec, InParams.bIsAnalog)
 	, NumChannels(InParams.NumChannels)
 	, EnvMode(InParams.Mode)
@@ -356,6 +491,7 @@ namespace Audio
 	{
 		Smoother = FAttackReleaseSmoother(InParams.SampleRate, InParams.NumChannels, InParams.AttackTimeMsec, InParams.ReleaseTimeMsec, InParams.bIsAnalog);
 		MeanSquaredProcessor = FMeanSquaredIIR(InParams.SampleRate, InParams.NumChannels, InParams.AnalysisWindowMsec);
+		TruePeakProcessor = FTruePeak((InParams.Mode == EPeakMode::TruePeak) ? InParams.NumChannels : 0);
 		NumChannels = InParams.NumChannels;
 		EnvMode = InParams.Mode;
 	}
@@ -395,7 +531,8 @@ namespace Audio
 		if (InNumChannels != NumChannels)
 		{
 			Smoother.SetNumChannels(InNumChannels);
-			MeanSquaredProcessor.SetNumChannels(NumChannels);
+			MeanSquaredProcessor.SetNumChannels(InNumChannels);
+			TruePeakProcessor.SetNumChannels((EnvMode == EPeakMode::TruePeak) ? InNumChannels : 0);
 			NumChannels = InNumChannels;
 		}
 	}
@@ -404,6 +541,7 @@ namespace Audio
 	void FEnvelopeFollower::Reset()
 	{
 		MeanSquaredProcessor.Reset();
+		TruePeakProcessor.Reset();
 		Smoother.Reset();
 	}
 
@@ -429,6 +567,8 @@ namespace Audio
 	void FEnvelopeFollower::SetMode(EPeakMode::Type InMode)
 	{
 		EnvMode = InMode;
+
+		TruePeakProcessor.SetNumChannels((InMode == EPeakMode::TruePeak) ? NumChannels : 0);
 	}
 
 	// Process the input audio buffer and returns the last envelope value
@@ -444,6 +584,7 @@ namespace Audio
 
 	void FEnvelopeFollower::ProcessAudio(const float* InBuffer, int32 InNumFrames)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(EnvelopeFollower::ProcessAudio);
 		const int32 NumSamples = InNumFrames * NumChannels;
 		if (NumSamples > 0)
 		{
@@ -472,6 +613,10 @@ namespace Audio
 			else if (EPeakMode::Peak == EnvMode)
 			{
 				Audio::ArrayAbs(MakeArrayView(InBuffer, NumSamples), WorkBuffer);
+			}
+			else if (EPeakMode::TruePeak == EnvMode)
+			{
+				TruePeakProcessor.ProcessAudio(InBuffer, InNumFrames, WorkBuffer.GetData());
 			}
 			else
 			{

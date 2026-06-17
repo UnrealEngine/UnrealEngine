@@ -49,18 +49,6 @@ namespace Metasound
 		class FGraphBuilder
 		{
 		public:
-			static const FName PinCategoryAudio;
-			static const FName PinCategoryBoolean;
-			static const FName PinCategoryFloat;
-			static const FName PinCategoryInt32;
-			static const FName PinCategoryObject;
-			static const FName PinCategoryString;
-			static const FName PinCategoryTime;
-			static const FName PinCategoryTimeArray;
-			static const FName PinCategoryTrigger;
-			static const FName PinCategoryWaveTable;
-
-
 			static const FText FunctionMenuName;
 			static const FText GraphMenuName;
 
@@ -90,9 +78,6 @@ namespace Metasound
 			// @param InMetaSound - MetaSound to register
 			// @param RegOptions - Registration options utilized
 			static void RegisterGraphWithFrontend(UObject& InMetaSound, Frontend::FMetaSoundAssetRegistrationOptions RegOptions = GetDefaultRegistrationOptions());
-
-			// Returns whether pin category is a custom MetaSound DataType
-			static bool IsPinCategoryMetaSoundCustomDataType(FName InPinCategoryName);
 
 			// Determines if pin supports inspection/probe view.
 			static bool CanInspectPin(const UEdGraphPin* InPin);
@@ -143,9 +128,6 @@ namespace Metasound
 			// Adds an output node to the editor graph that corresponds to the provided output node ID.
 			static UMetasoundEditorGraphOutputNode* AddOutputNode(UObject& InMetaSound, const FGuid& InNodeID, bool bInSelectNewNode = true);
 
-			// Create a unique name for the variable.
-			static FName GenerateUniqueVariableName(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FString& InBaseName);
-
 			// Convenience method for walking to the outermost object and transforming to a base MetaSound
 			static FMetasoundAssetBase& GetOutermostMetaSoundChecked(UObject& InSubObject);
 			static const FMetasoundAssetBase& GetOutermostConstMetaSoundChecked(const UObject& InSubObject);
@@ -162,7 +144,7 @@ namespace Metasound
 				const TArray<FMetasoundFrontendClassInputDefault>& InDefaultLiterals = { },
 				const FName* InNameBase = nullptr);
 
-			// Creates a unique class output with the given default data. Output is not assigned a NodeID.
+			// Creates a unique class output with the given default data.
 			static FMetasoundFrontendClassOutput CreateUniqueClassOutput(
 				UObject& InMetaSound,
 				const FCreateNodeVertexParams& InVertexParams,
@@ -172,9 +154,6 @@ namespace Metasound
 			// or output nodes, and reflects change in the Frontend graph. Does *not*
 			// disconnect the EdGraph pins.
 			static void DisconnectPinVertex(UEdGraphPin& InPin);
-
-			// Generates a unique output name for the given MetaSound object
-			static FName GenerateUniqueNameByClassType(UObject& InMetaSound, EMetasoundFrontendClassType InClassType, const FString& InBaseName);
 
 			static UMetaSoundBuilderBase& GetBuilderFromPinChecked(const UEdGraphPin& InPin);
 
@@ -209,9 +188,6 @@ namespace Metasound
 
 			// Returns the default literal stored on the respective Frontend Node's Input.
 			static bool GetPinLiteral(const UEdGraphPin& InInputPin, FMetasoundFrontendLiteral& OutLiteralDefault);
-
-			// Retrieves the proper pin color for the given PinType
-			static FLinearColor GetPinCategoryColor(const FEdGraphPinType& PinType);
 
 			// Deletes both the editor graph & frontend nodes from respective graphs
 			static bool DeleteNode(UEdGraphNode& InNode, bool bRemoveUnusedDependencies = true);

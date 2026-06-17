@@ -37,7 +37,6 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// The state of a downloaded platform
 	/// </summary>
-	[Flags]
 	public enum InstalledPlatformState
 	{
 		/// <summary>
@@ -54,8 +53,9 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Contains methods to allow querying the available installed platforms
 	/// </summary>
-	public class InstalledPlatformInfo
+	public static class InstalledPlatformInfo
 	{
+#pragma warning disable CA1034 // Nested types should not be visible - preserve API of APIs exposed to UAT
 		/// <summary>
 		/// Information about a single installed platform configuration
 		/// </summary>
@@ -117,9 +117,11 @@ namespace UnrealBuildTool
 				bCanBeDisplayed = bInCanBeDisplayed;
 			}
 		}
+#pragma warning restore CA1034
 
-		private static List<InstalledPlatformConfiguration>? InstalledPlatformConfigurations;
+		private static readonly List<InstalledPlatformConfiguration>? InstalledPlatformConfigurations;
 
+#pragma warning disable CA1810 // Initialize reference type static fields inline
 		static InstalledPlatformInfo()
 		{
 			List<string>? InstalledPlatforms;
@@ -138,6 +140,7 @@ namespace UnrealBuildTool
 				}
 			}
 		}
+#pragma warning restore CA1810
 
 		/// <summary>
 		/// Initializes the InstalledPlatformInfo. While this is not necessary to be called, it allows timing the static constructor call.
@@ -161,7 +164,7 @@ namespace UnrealBuildTool
 			UnrealTargetConfiguration Configuration = UnrealTargetConfiguration.Unknown;
 			if (ParseSubValue(PlatformConfiguration, "Configuration=", out ConfigurationName))
 			{
-				Enum.TryParse(ConfigurationName, out Configuration);
+				_ = Enum.TryParse(ConfigurationName, out Configuration);
 			}
 			if (Configuration == UnrealTargetConfiguration.Unknown)
 			{
@@ -202,14 +205,14 @@ namespace UnrealBuildTool
 			string RequiredFile;
 			if (ParseSubValue(PlatformConfiguration, "RequiredFile=", out RequiredFile))
 			{
-				RequiredFile = FileReference.Combine(Unreal.RootDirectory, RequiredFile).ToString();
+				RequiredFile = FileReference.Combine(Unreal.RootDirectory, RequiredFile).ToNormalizedPath();
 			}
 
 			string ProjectTypeName;
 			EProjectType ProjectType = EProjectType.Any;
 			if (ParseSubValue(PlatformConfiguration, "ProjectType=", out ProjectTypeName))
 			{
-				Enum.TryParse(ProjectTypeName, out ProjectType);
+				_ = Enum.TryParse(ProjectTypeName, out ProjectType);
 			}
 			if (ProjectType == EProjectType.Unknown)
 			{
@@ -233,7 +236,7 @@ namespace UnrealBuildTool
 		private static bool ParseSubValue(string TrimmedLine, string Match, out string Result)
 		{
 			Result = String.Empty;
-			int MatchIndex = TrimmedLine.IndexOf(Match);
+			int MatchIndex = TrimmedLine.IndexOf(Match, StringComparison.Ordinal);
 			if (MatchIndex < 0)
 			{
 				return false;
@@ -248,7 +251,7 @@ namespace UnrealBuildTool
 			// get everything up to the first comma and trim any new whitespace
 			Result = TrimmedLine.Split(',')[0];
 			Result = Result.Trim();
-			if (Result.StartsWith("\""))
+			if (Result.StartsWith('\"'))
 			{
 				// Remove quotes
 				int QuoteEnd = Result.LastIndexOf('\"');
@@ -393,7 +396,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="Configs"></param>
 		/// <param name="OutEntries"></param>
-		public static void WriteConfigFileEntries(List<InstalledPlatformConfiguration> Configs, ref List<string> OutEntries)
+		public static void WriteConfigFileEntries(List<InstalledPlatformConfiguration> Configs, List<string> OutEntries)
 		{
 			// Write config section header
 			OutEntries.Add("[InstalledPlatforms]");
@@ -401,11 +404,11 @@ namespace UnrealBuildTool
 
 			foreach (InstalledPlatformConfiguration Config in Configs)
 			{
-				WriteConfigFileEntry(Config, ref OutEntries);
+				WriteConfigFileEntry(Config, OutEntries);
 			}
 		}
 
-		private static void WriteConfigFileEntry(InstalledPlatformConfiguration Config, ref List<string> OutEntries)
+		private static void WriteConfigFileEntry(InstalledPlatformConfiguration Config, List<string> OutEntries)
 		{
 			string ConfigDescription = "+InstalledPlatformConfigurations=(";
 			ConfigDescription += String.Format("PlatformName=\"{0}\", ", Config.Platform.ToString());

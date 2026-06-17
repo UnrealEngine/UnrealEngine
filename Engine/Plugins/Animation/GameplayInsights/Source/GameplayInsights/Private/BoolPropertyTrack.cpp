@@ -2,6 +2,7 @@
 
 #include "BoolPropertyTrack.h"
 
+#include "Common/ProviderLock.h"
 #include "GameplayProvider.h"
 #include "PropertyHelpers.h"
 
@@ -23,10 +24,9 @@ namespace RewindDebugger
 
 		if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-		
 			if (const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName))
 			{
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 				return FObjectPropertyHelpers::IsBoolProperty(InObjectProperty.Property.Value, GameplayProvider->GetPropertyName(InObjectProperty.Property.TypeStringId));
 			}
 		}

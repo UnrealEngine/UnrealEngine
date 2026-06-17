@@ -21,7 +21,6 @@
 #include "Sections/MovieSceneStringSection.h"
 #include "Tracks/MovieSceneStringTrack.h"
 #include "Channels/MovieSceneChannelProxy.h"
-#include "SequenceRecorderUtils.h"
 
 // current set of compiled-in property types
 
@@ -142,7 +141,7 @@ bool FMovieSceneTrackPropertyRecorder<bool>::OpenSerializer(const FString& InObj
 
 	if (!Serializer.OpenForWrite(FileName, Header, Error))
 	{
-		UE_LOG(PropertySerialization, Warning, TEXT("Error Opening Property File: Object '%s' Property '%s' Error: '%s'"), *InObjectName, *InPropertyName.ToString(), *Error.ToString());
+		UE_LOGF(PropertySerialization, Warning, "Error Opening Property File: Object '%ls' Property '%ls' Error: '%ls'", *InObjectName, *InPropertyName.ToString(), *Error.ToString());
 		return false;
 	}
 	return true;
@@ -331,7 +330,7 @@ bool FMovieSceneTrackPropertyRecorder<uint8>::OpenSerializer(const FString& InOb
 
 	if (!Serializer.OpenForWrite(FileName, Header, Error))
 	{
-		UE_LOG(PropertySerialization, Warning, TEXT("Error Opening Property File: Object '%s' Property '%s' Error: '%s'"), *InObjectName, *InPropertyName.ToString(), *Error.ToString());
+		UE_LOGF(PropertySerialization, Warning, "Error Opening Property File: Object '%ls' Property '%ls' Error: '%ls'", *InObjectName, *InPropertyName.ToString(), *Error.ToString());
 		return false;
 	}
 	return true;
@@ -500,7 +499,7 @@ bool FMovieSceneTrackPropertyRecorder<double>::OpenSerializer(const FString& InO
 
 	if (!Serializer.OpenForWrite(FileName, Header, Error))
 	{
-		UE_LOG(PropertySerialization, Warning, TEXT("Error Opening Property File: Object '%s' Property '%s' Error: '%s'"), *InObjectName, *InPropertyName.ToString(), *Error.ToString());
+		UE_LOGF(PropertySerialization, Warning, "Error Opening Property File: Object '%ls' Property '%ls' Error: '%ls'", *InObjectName, *InPropertyName.ToString(), *Error.ToString());
 		return false;
 	}
 	return true;
@@ -669,7 +668,7 @@ bool FMovieSceneTrackPropertyRecorder<float>::OpenSerializer(const FString& InOb
 
 	if (!Serializer.OpenForWrite(FileName, Header, Error))
 	{
-		UE_LOG(PropertySerialization, Warning, TEXT("Error Opening Property File: Object '%s' Property '%s' Error: '%s'"), *InObjectName, *InPropertyName.ToString(), *Error.ToString());
+		UE_LOGF(PropertySerialization, Warning, "Error Opening Property File: Object '%ls' Property '%ls' Error: '%ls'", *InObjectName, *InPropertyName.ToString(), *Error.ToString());
 		return false;
 	}
 	return true;
@@ -891,7 +890,7 @@ bool FMovieSceneTrackPropertyRecorder<FColor>::OpenSerializer(const FString& InO
 
 	if (!Serializer.OpenForWrite(FileName, Header, Error))
 	{
-		UE_LOG(PropertySerialization, Warning, TEXT("Error Opening Property File: Object '%s' Property '%s' Error: '%s'"), *InObjectName, *InPropertyName.ToString(), *Error.ToString());
+		UE_LOGF(PropertySerialization, Warning, "Error Opening Property File: Object '%ls' Property '%ls' Error: '%ls'", *InObjectName, *InPropertyName.ToString(), *Error.ToString());
 		return false;
 	}
 	return true;
@@ -1112,7 +1111,7 @@ bool FMovieSceneTrackPropertyRecorder<FLinearColor>::OpenSerializer(const FStrin
 
 	if (!Serializer.OpenForWrite(FileName, Header, Error))
 	{
-		UE_LOG(PropertySerialization, Warning, TEXT("Error Opening Property File: Object '%s' Property '%s' Error: '%s'"), *InObjectName, *InPropertyName.ToString(), *Error.ToString());
+		UE_LOGF(PropertySerialization, Warning, "Error Opening Property File: Object '%ls' Property '%ls' Error: '%ls'", *InObjectName, *InPropertyName.ToString(), *Error.ToString());
 		return false;
 	}
 	*/
@@ -1305,7 +1304,7 @@ bool FMovieSceneTrackPropertyRecorder<FVector3f>::OpenSerializer(const FString& 
 
 	if (!Serializer.OpenForWrite(FileName, Header, Error))
 	{
-		UE_LOG(PropertySerialization, Warning, TEXT("Error Opening Property File: Object: '%s' Property '%s' Error: '%s'"), *InObjectName, *InPropertyName.ToString(), *Error.ToString());
+		UE_LOGF(PropertySerialization, Warning, "Error Opening Property File: Object: '%ls' Property '%ls' Error: '%ls'", *InObjectName, *InPropertyName.ToString(), *Error.ToString());
 		return false;
 	}
 	return true;
@@ -1495,7 +1494,7 @@ bool FMovieSceneTrackPropertyRecorder<FVector3d>::OpenSerializer(const FString& 
 
 	if (!Serializer.OpenForWrite(FileName, Header, Error))
 	{
-		UE_LOG(PropertySerialization, Warning, TEXT("Error Opening Property File: Object: '%s' Property '%s' Error: '%s'"), *InObjectName, *InPropertyName.ToString(), *Error.ToString());
+		UE_LOGF(PropertySerialization, Warning, "Error Opening Property File: Object: '%ls' Property '%ls' Error: '%ls'", *InObjectName, *InPropertyName.ToString(), *Error.ToString());
 		return false;
 	}
 	return true;
@@ -1669,7 +1668,7 @@ bool FMovieSceneTrackPropertyRecorder<int32>::OpenSerializer(const FString& InOb
 
 	if (!Serializer.OpenForWrite(FileName, Header, Error))
 	{
-		UE_LOG(PropertySerialization, Warning, TEXT("Error Opening Property File: Object '%s' Property '%s' Error: '%s'"), *InObjectName, *InPropertyName.ToString(), *Error.ToString());
+		UE_LOGF(PropertySerialization, Warning, "Error Opening Property File: Object '%ls' Property '%ls' Error: '%ls'", *InObjectName, *InPropertyName.ToString(), *Error.ToString());
 		return false;
 	}
 	return true;
@@ -1848,7 +1847,7 @@ bool FMovieSceneTrackPropertyRecorder<FString>::OpenSerializer(const FString& In
 
 	if (!Serializer.OpenForWrite(FileName, Header, Error))
 	{
-		UE_LOG(PropertySerialization, Warning, TEXT("Error Opening Property File: Object '%s' Property '%s' Error: '%s'"), *InObjectName, *InPropertyName.ToString(), *Error.ToString());
+		UE_LOGF(PropertySerialization, Warning, "Error Opening Property File: Object '%ls' Property '%ls' Error: '%ls'", *InObjectName, *InPropertyName.ToString(), *Error.ToString());
 		return false;
 	}
 	return true;

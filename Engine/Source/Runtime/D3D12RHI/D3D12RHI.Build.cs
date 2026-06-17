@@ -8,7 +8,9 @@ public class D3D12RHI : ModuleRules
 {
 	public D3D12RHI(ReadOnlyTargetRules Target) : base(Target)
 	{
-		bAllowConfidentialPlatformDefines = true;
+		PrivateIncludePathModuleNames.AddAll(
+			"Shaders"
+		);
 
 		PrivateDependencyModuleNames.AddAll(
 			"CoreUObject",
@@ -17,9 +19,9 @@ public class D3D12RHI : ModuleRules
 			"RenderCore",
 			"TraceLog"
 		);
-
-		PrivateIncludePathModuleNames.AddAll(
-			"Shaders"
+		
+		PublicIncludePathModuleNames.AddAll(
+			"DX12"
 		);
 
 		PublicDependencyModuleNames.AddAll(
@@ -35,6 +37,7 @@ public class D3D12RHI : ModuleRules
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
+			PublicDependencyModuleNames.Add("WindowsD3D");
 			PrivateDependencyModuleNames.Add("HeadMountedDisplay");
 
 			PublicDefinitions.Add("D3D12RHI_PLATFORM_HAS_CUSTOM_INTERFACE=0");

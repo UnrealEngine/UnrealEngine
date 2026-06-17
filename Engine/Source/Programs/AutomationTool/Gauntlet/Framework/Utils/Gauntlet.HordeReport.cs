@@ -13,6 +13,8 @@ using EpicGames.Core;
 using Logging = Microsoft.Extensions.Logging;
 using System.Globalization;
 using static Gauntlet.HordeReport.TestDataCollection;
+using Gauntlet.Report;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Gauntlet
 {
@@ -1174,6 +1176,8 @@ namespace Gauntlet
 		}
 		#endregion
 
+#nullable enable
+
 		/// <summary>
 		/// Contains information about a test session (v2)
 		/// </summary>
@@ -1181,14 +1185,15 @@ namespace Gauntlet
 		{
 			public override string Type => "Automated Test Session";
 
-			public override int Version => 2;
+			public const int DEFAULT_VERSION = 2;
+			public override int Version => DEFAULT_VERSION;
 
 			/// <summary>
 			/// Unique key that identify the test and group the different sessions
 			/// </summary>
 			public string Key { get; set; }
 
-			public override string GetTestDataKey(string BaseKey = null)
+			public override string GetTestDataKey(string? BaseKey = null)
 			{
 				return Key; // Ignore BaseKey
 			}
@@ -1216,7 +1221,7 @@ namespace Gauntlet
 			/// <summary>
 			/// Cursor to the current phase
 			/// </summary>
-			private TestPhase CurrentPhase { get; set; }
+			private TestPhase? CurrentPhase { get; set; }
 
 			/// <summary>
 			/// Static constructor
@@ -1227,11 +1232,31 @@ namespace Gauntlet
 				LogValueFormatter.RegisterFormatter(typeof(TestLogValue), new TestLogValueFormatter());
 			}
 
-			public AutomatedTestSessionData(string InKey, string InName = null) : base()
+			public AutomatedTestSessionData(string InKey, string? InName = null) : base()
 			{
 				Key = InKey;
 				Data = new TestSession(string.IsNullOrEmpty(InName) ? InKey : InName, this);
-				CurrentPhase = null;
+			}
+
+			public AutomatedTestSessionData(ITestAuditMetadata InAudit) : this(InAudit.TestKey, InAudit.TestName)
+			{
+				Data.summary.commandline = InAudit.TestCommandLine;
+
+				AddTestRecipe(InAudit.TestNodeClass, InAudit.TestVersion.ToString(), InAudit.TestTimeoutMinutes, InAudit.TestParams);
+
+				if (InAudit.TestIntent != null
+					|| InAudit.TestHarness != null
+					|| InAudit.TestProfile != null
+					|| InAudit.TestTeam != null)
+				{
+					AddTestDescription(InAudit.TestTeam?.ToString(), InAudit.TestIntent, InAudit.TestHarness?.ToString(), InAudit.TestProfile?.ToString());
+				}
+
+				string[]? InTags = InAudit.TestTags?.Select(Tag => Tag.ToString()).ToArray();
+				if (InTags != null)
+				{
+					AddTestTags(InTags);
+				}
 			}
 
 			/// <summary>
@@ -1242,7 +1267,7 @@ namespace Gauntlet
 				public string name { get; set; }
 				[JsonIgnore]
 				public string key { get; private set; }
-				public string appInstanceLogPath { get; set; }
+				public string? appInstanceLogPath { get; set; }
 				public Dictionary<string, string> metadata { get; set; }
 
 				public TestDevice(string InName, string InKey)
@@ -1259,8 +1284,9 @@ namespace Gauntlet
 			public class TestSessionSummary
 			{
 				public string testName { get; set; }
-				public string dateTime { get; set; }
+				public string? dateTime { get; set; }
 				public float timeElapseSec { get; set; }
+				public string? commandline {  get; set; }
 				public int phasesTotalCount { get; set; }
 				public int phasesSucceededCount { get; set; }
 				public int phasesUndefinedCount { get; set; }
@@ -1269,6 +1295,43 @@ namespace Gauntlet
 				public TestSessionSummary(string InName)
 				{
 					testName = InName;
+				}
+			}
+
+			/// <summary>
+			/// Description of the test
+			/// </summary>
+			public class TestDescription
+			{
+				public string? team { get; set; }
+				public string? profile { get; set; }
+				public string? harness { get; set; }
+				public string? intent { get; set; }
+
+				public TestDescription(string? InTeam = null, string? InProfile = null, string? InHarness = null, string? InIntent = null)
+				{
+					team = InTeam;
+					profile = InProfile;
+					harness = InHarness;
+					intent = InIntent;
+				}
+			}
+
+			/// <summary>
+			/// Recipe to run the test
+			/// </summary>
+			public class TestRecipe
+			{
+				public string nodeClass { get; set; }
+				public string version { get; set; }
+				public float timeoutMinutes { get; set; }
+				[JsonPropertyName("params")]
+				public Dictionary<string, object>? @params { get; set; }
+				public TestRecipe(string InNodeClass, string InVersion, float InTimeoutMinutes = 0)
+				{
+					nodeClass = InNodeClass;
+					version = InVersion;
+					timeoutMinutes = InTimeoutMinutes;
 				}
 			}
 
@@ -1290,27 +1353,25 @@ namespace Gauntlet
 			{
 				public string key { get; set; }
 				public string name { get; set; }
-				public string dateTime { get; set; }
+				public string? dateTime { get; set; }
 				public float timeElapseSec { get; set; }
 				public TestPhaseOutcome outcome { get; set; }
-				public string errorFingerprint { get; set; }
+				public string? errorFingerprint { get; set; }
 				public bool? hasWarning { get; set; }
-				public HashSet<string> tags { get; set; }
+				public HashSet<string>? tags { get; set; }
 				public HashSet<string> deviceKeys { get; set; }
-				public string eventStreamPath { get; set; }
+				public string? eventStreamPath { get; set; }
 
-				private TestSession session { get; set; }
+				private TestSession? session { get; set; }
 
 				private TestEventStream eventStream { get; set; }
 
-				public TestPhase(string InName, string InKey = null, TestSession InSession = null)
+				public TestPhase(string InName, string? InKey = null, TestSession? InSession = null)
 				{
 					key = string.IsNullOrEmpty(InKey) ? GenerateKey(InName) : ValidateKey(InKey);
 					name = InName;
 					deviceKeys = new HashSet<string>();
 					outcome = TestPhaseOutcome.Unknown;
-					tags = null;
-					errorFingerprint = null;
 					eventStream = new TestEventStream(session?.report, this);
 					if (InSession != null)
 					{
@@ -1330,7 +1391,7 @@ namespace Gauntlet
 				}
 
 				/// <summary>
-				/// Set the outcome of the phase, it will udpate the test session phase counts
+				/// Set the outcome of the phase, it will update the test session phase counts
 				/// </summary>
 				/// <param name="OutCome"></param>
 				public void SetOutcome(TestPhaseOutcome OutCome)
@@ -1369,7 +1430,10 @@ namespace Gauntlet
 				public void AttachToSession(TestSession InSession)
 				{
 					session = InSession;
-					eventStream.AttachToReport(session.report);
+					if (session.report != null)
+					{
+						eventStream.AttachToReport(session.report);
+					}
 					session.phases.Add(this);
 					session.summary.phasesTotalCount += 1;
 					UpdatePhasesCount();
@@ -1431,9 +1495,18 @@ namespace Gauntlet
 				{
 					if (tags == null)
 					{
-						tags = new();
+						tags = new(new TagComparer());
 					}
 					tags.UnionWith(NewTags);
+				}
+
+				/// <summary>
+				/// Add tags to the phase
+				/// </summary>
+				/// <param name="NewTags"></param>
+				public void AddTags(IEnumerable<TestTag> NewTags)
+				{
+					AddTags(NewTags.Select(Tag => Tag.ToString()));
 				}
 
 				/// <summary>
@@ -1447,6 +1520,27 @@ namespace Gauntlet
 				}
 			}
 
+			internal class TagComparer : IEqualityComparer<string>
+			{
+				public bool Equals(string? TagA, string? TagB)
+				{
+					if (TagA == null && TagB == null)
+					{
+						return true;
+					}
+					else if (TagA == null || TagB == null)
+					{
+						return false;
+					}
+					return TagA.Equals(TagB, StringComparison.CurrentCultureIgnoreCase);
+				}
+
+				public int GetHashCode([DisallowNull] string Tag)
+				{
+					return Tag.ToLower().GetHashCode();
+				}
+			}
+
 			/// <summary>
 			/// fork of the test session data (summary, phases, devices, eventStreams)
 			/// </summary>
@@ -1455,21 +1549,22 @@ namespace Gauntlet
 				public TestSessionSummary summary { get; set; }
 				public List<TestPhase> phases { get; set; }
 				public Dictionary<string, TestDevice> devices { get; set; }
-				public int version { get { return report.Version; } }
-				public Dictionary<string, string> metadata { get { return report.Metadata; } }
-				public HashSet<string> tags { get; set; }
+				public int version { get { return report?.Version ?? DEFAULT_VERSION /* default to test data v2 report version */; } }
+				public Dictionary<string, string> metadata { get { return report?.Metadata ?? new(); } }
+				public HashSet<string>? tags { get; set; }
+				public TestDescription? description { get; set; }
+				public TestRecipe? recipe { get; set; }
 
 				[JsonIgnore]
 				// back pointer
-				public AutomatedTestSessionData report { get; protected set; }
+				public AutomatedTestSessionData? report { get; protected set; }
 
-				public TestSession(string InName, AutomatedTestSessionData InReport = null)
+				public TestSession(string InName, AutomatedTestSessionData? InReport = null)
 				{
 					summary = new TestSessionSummary(InName);
 					phases = new List<TestPhase>();
 					devices = new Dictionary<string, TestDevice>();
 					report = InReport;
-					tags = null;
 				}
 			}
 
@@ -1490,7 +1585,7 @@ namespace Gauntlet
 			/// <param name="InName"></param>
 			/// <param name="InKey"></param>
 			/// <returns></returns>
-			public virtual TestDevice AddDevice(string InName, string InKey = null)
+			public virtual TestDevice AddDevice(string InName, string? InKey = null)
 			{
 				string Key = ValidateKey(InKey ?? InName);
 				if (Data.devices.ContainsKey(Key))
@@ -1509,7 +1604,7 @@ namespace Gauntlet
 			/// </summary>
 			/// <param name="Key"></param>
 			/// <returns></returns>
-			public virtual TestDevice GetDevice(string Key)
+			public virtual TestDevice? GetDevice(string Key)
 			{
 				return Data.devices.GetValueOrDefault(Key);
 			}
@@ -1545,7 +1640,7 @@ namespace Gauntlet
 			/// <param name="InName"></param>
 			/// <param name="InKey"></param>
 			/// <returns></returns>
-			public virtual TestPhase AddPhase(string InName, string InKey = null)
+			public virtual TestPhase AddPhase(string InName, string? InKey = null)
 			{
 				TestPhase Phase = new TestPhase(InName, InKey, Data);
 				CurrentPhase = Phase;
@@ -1557,7 +1652,7 @@ namespace Gauntlet
 			/// </summary>
 			/// <param name="Key"></param>
 			/// <returns></returns>
-			public virtual TestPhase GetPhase(string Key)
+			public virtual TestPhase? GetPhase(string Key)
 			{
 				return Data.phases.FirstOrDefault(P => P.key == Key);
 			}
@@ -1569,7 +1664,7 @@ namespace Gauntlet
 			/// <exception cref="AutomationException"></exception>
 			public virtual void SetCurrentPhase(string Key)
 			{
-				TestPhase Phase = GetPhase(Key);
+				TestPhase? Phase = GetPhase(Key);
 				if (Phase == null)
 				{
 					throw new AutomationException("Could not find Phase '{0}'", Key);
@@ -1600,7 +1695,7 @@ namespace Gauntlet
 			/// Get the current session phase 
 			/// </summary>
 			/// <returns></returns>
-			public virtual TestPhase GetCurrentPhase()
+			public virtual TestPhase? GetCurrentPhase()
 			{
 				return CurrentPhase;
 			}
@@ -1613,9 +1708,34 @@ namespace Gauntlet
 			{
 				if (Data.tags == null)
 				{
-					Data.tags = new();
+					Data.tags = new(new TagComparer());
 				}
 				Data.tags.UnionWith(NewTags);
+			}
+
+			/// <summary>
+			/// Add test description
+			/// </summary>
+			/// <param name="Team"></param>
+			/// <param name="Intent"></param>
+			/// <param name="Harness"></param>
+			/// <param name="Profile"></param>
+			public virtual void AddTestDescription(string? Team, string? Intent, string? Harness, string? Profile)
+			{
+				Data.description = new TestDescription(Team, Profile, Harness, Intent);
+			}
+
+			/// <summary>
+			/// Add recipe to run the same test
+			/// </summary>
+			/// <param name="NodeClass"></param>
+			/// <param name="Version"></param>
+			/// <param name="TimeoutMinutes"></param>
+			/// <param name="Params"></param>
+			public virtual void AddTestRecipe(string NodeClass, string Version, float TimeoutMinutes = 0, Dictionary<string, object>? Params = null)
+			{
+				Data.recipe = new TestRecipe(NodeClass, Version, TimeoutMinutes);
+				Data.recipe.@params = Params;
 			}
 
 			/// <summary>
@@ -1630,11 +1750,11 @@ namespace Gauntlet
 				// Redact hex strings
 				static Regex Regex_hexstring = new Regex(@"(?:0X|#)[0-9A-F]+", RegexOptions.Compiled);
 
-				private AutomatedTestSessionData report { get; set; }
+				private AutomatedTestSessionData? report { get; set; }
 				private TestPhase phase { get; set; }
 				private List<LogEvent> stream { get; set; }
 
-				public TestEventStream(AutomatedTestSessionData InReport, TestPhase InPhase)
+				public TestEventStream(AutomatedTestSessionData? InReport, TestPhase InPhase)
 				{
 					report = InReport;
 					phase = InPhase;
@@ -1711,14 +1831,14 @@ namespace Gauntlet
 				/// <param name="Args"></param>
 				public virtual void AddEvent(DateTime Time, Logging.LogLevel Level, string Message, params object[] Args)
 				{
-					string Format = null;
-					Dictionary<string, object> Properties = null;
+					string? Format = null;
+					Dictionary<string, object?>? Properties = null;
 					if (Args.Any())
 					{
 						Format = Message;
-						Properties = new Dictionary<string, object>();
-						MessageTemplate.ParsePropertyValues(Format, Args, Properties);
-						Message = MessageTemplate.Render(Format, Properties);
+						Properties = new Dictionary<string, object?>();
+						MessageTemplate.ParsePropertyValues(Format, Args, Properties!);
+						Message = MessageTemplate.Render(Format, Properties!);
 					}
 					Logging.EventId EventId = Level == Logging.LogLevel.Critical ? KnownLogEvents.Gauntlet_FatalEvent : KnownLogEvents.Gauntlet_TestEvent;
 					LogEvent Event = new LogEvent(Time, Level, EventId, Message, Format, Properties, null);
@@ -1798,7 +1918,7 @@ namespace Gauntlet
 				public virtual void AddURLLink(DateTime Time, Logging.LogLevel Level, string Name, string URL)
 				{
 					string Token = TestLogValueTypes.url.ToLower();
-					var Properties = new Dictionary<string, object>() { { Token, TestLogValue.CreateURLLink(Name, URL) } };
+					var Properties = new Dictionary<string, object?>() { { Token, TestLogValue.CreateURLLink(Name, URL) } };
 					string Format = $"{{{Token}}}";
 					string LogMessage = MessageTemplate.Render(Format, Properties);
 					LogEvent Event = new LogEvent(Time, Level, KnownLogEvents.Gauntlet_TestEvent, LogMessage, Format, Properties, null);
@@ -1817,7 +1937,7 @@ namespace Gauntlet
 				{
 					if (report == null)
 					{
-						AddWarning("Phase not attached to a report. Failed to attached Artifact {Name}.", Artifact.ToString());
+						AddWarning("Phase not attached to a report. Failed to attached Artifact {Name}.", Artifact.ToString()!);
 					}
 					else
 					{
@@ -1894,7 +2014,7 @@ namespace Gauntlet
 			/// <param name="FilePath"></param>
 			/// <param name="Name"></param>
 			/// <returns></returns>
-			protected virtual bool AttachArtifact(ref string FilePath, string Name = null)
+			protected virtual bool AttachArtifact(ref string FilePath, string? Name = null)
 			{
 				if (AttachArtifact(FilePath, Name))
 				{
@@ -1911,9 +2031,9 @@ namespace Gauntlet
 			/// <param name="FilePath"></param>
 			/// <param name="Name"></param>
 			/// <returns></returns>
-			protected virtual bool AttachArtifactOrWarn(ref string FilePath, string Name = null)
+			protected virtual bool AttachArtifactOrWarn(ref string? FilePath, string? Name = null)
 			{
-				if (!AttachArtifact(ref FilePath, Name))
+				if (FilePath != null && !AttachArtifact(ref FilePath, Name))
 				{
 					AddWarning("Failed to attached Artifact {FilePath}.", Path.GetRelativePath(Globals.UnrealRootDir, FilePath));
 					FilePath = null;
@@ -1951,9 +2071,9 @@ namespace Gauntlet
 			{
 				public Utf8String Type { get; protected set; }
 				public string Text { get; protected set; }
-				public Dictionary<Utf8String, object> Properties { get; protected set; }
+				public Dictionary<Utf8String, object?> Properties { get; protected set; }
 
-				public TestLogValue(string InType, string InText, Dictionary<Utf8String, object> InProperties)
+				public TestLogValue(string InType, string InText, Dictionary<Utf8String, object?> InProperties)
 				{
 					Type = new Utf8String(InType);
 					Text = InText;
@@ -1970,7 +2090,7 @@ namespace Gauntlet
 				/// </summary>
 				public static TestLogValue CreateURLLink(string Text, string URL)
 				{
-					return new TestLogValue(TestLogValueTypes.url, Text, new Dictionary<Utf8String, object>() { { new Utf8String("href"), URL } });
+					return new TestLogValue(TestLogValueTypes.url, Text, new Dictionary<Utf8String, object?>() { { new Utf8String("href"), URL } });
 				}
 			}
 
@@ -1987,10 +2107,10 @@ namespace Gauntlet
 					writer.WriteString(TestLogValueTypes.Text, entry.ToString());
 					if (entry.Properties != null)
 					{
-						foreach (KeyValuePair<Utf8String, object> pair in entry.Properties)
+						foreach (KeyValuePair<Utf8String, object?> pair in entry.Properties)
 						{
 							writer.WritePropertyName(pair.Key);
-							writer.WriteStringValue(pair.Value.ToString());
+							writer.WriteStringValue(pair.Value?.ToString());
 						}
 					}
 					writer.WriteEndObject();
@@ -2003,7 +2123,7 @@ namespace Gauntlet
 			public interface ILogArtifact
 			{
 				public bool AttachTo(AutomatedTestSessionData Report);
-				Dictionary<string, object> ToProperties();
+				Dictionary<string, object?> ToProperties();
 			}
 
 			/// <summary>
@@ -2014,10 +2134,10 @@ namespace Gauntlet
 				public string Type { get; protected set; }
 				public string Token { get; protected set; }
 				public string Name { get; protected set; }
-				public Dictionary<string, string> Files { get; protected set; }
+				public Dictionary<string, string?> Files { get; protected set; }
 				public string RootPath { get; protected set; }
 
-				public ArtifactFiles(string InType, string InName, Dictionary<string, string> InFiles, string InRootPath)
+				public ArtifactFiles(string InType, string InName, Dictionary<string, string?> InFiles, string InRootPath)
 				{
 					Type = InType;
 					Token = Type.ToLower().Replace(" ", "_");
@@ -2026,17 +2146,17 @@ namespace Gauntlet
 					RootPath = InRootPath;
 				}
 
-				public ArtifactFiles(string InName, Dictionary<string, string> InFiles, string InRootPath)
+				public ArtifactFiles(string InName, Dictionary<string, string?> InFiles, string InRootPath)
 					: this(TestLogValueTypes.artifacts, InName, InFiles, InRootPath) { }
 
-				private bool AttachFileTo(ref string FilePath, AutomatedTestSessionData Report)
+				private bool AttachFileTo(ref string? FilePath, AutomatedTestSessionData Report)
 				{
 					if (string.IsNullOrEmpty(FilePath))
 					{
 						// Ignore this file
 						return true;
 					}
-					string Name = null;
+					string? Name = null;
 					if (!Path.IsPathFullyQualified(FilePath))
 					{
 						Name = FilePath;
@@ -2051,7 +2171,7 @@ namespace Gauntlet
 					bool AllAttached = true;
 					foreach (string Key in Files.Keys.ToList())
 					{
-						string FilePath = Files[Key];
+						string? FilePath = Files[Key];
 						if (!AttachFileTo(ref FilePath, Report))
 						{
 							AllAttached = AllAttached && false;
@@ -2062,9 +2182,9 @@ namespace Gauntlet
 					return AllAttached;
 				}
 
-				public Dictionary<string, object> ToProperties()
+				public Dictionary<string, object?> ToProperties()
 				{
-					Dictionary<Utf8String, object> Prop = new Dictionary<Utf8String, object>();
+					Dictionary<Utf8String, object?> Prop = new Dictionary<Utf8String, object?>();
 					foreach(var Item in Files)
 					{
 						if (!string.IsNullOrEmpty(Item.Value))
@@ -2073,7 +2193,7 @@ namespace Gauntlet
 						}
 					}
 					TestLogValue Value = new TestLogValue(Type, Name, Prop);
-					Dictionary<string, object> EventProperties = new Dictionary<string, object> { { Token, Value } };
+					Dictionary<string, object?> EventProperties = new Dictionary<string, object?> { { Token, Value } };
 
 					return EventProperties;
 				}
@@ -2084,9 +2204,9 @@ namespace Gauntlet
 			/// </summary>
 			public class ImageComparisonFiles : ArtifactFiles, ILogArtifact
 			{
-				public ImageComparisonFiles(string InName, Dictionary<string, string> InFiles, string InRootPath, bool AddMetadataFiles = false) : base(TestLogValueTypes.imageCompare, InName, InFiles, InRootPath)
+				public ImageComparisonFiles(string InName, Dictionary<string, string?> InFiles, string InRootPath, bool AddMetadataFiles = false) : base(TestLogValueTypes.imageCompare, InName, InFiles, InRootPath)
 				{
-					string FilePath = Files.GetValueOrDefault(TestLogValueTypes.unapproved);
+					string? FilePath = Files.GetValueOrDefault(TestLogValueTypes.unapproved);
 					if (AddMetadataFiles && !string.IsNullOrEmpty(FilePath))
 					{
 						Files.Add(TestLogValueTypes.unapprovedMetadata, Path.ChangeExtension(FilePath, ".json"));
@@ -2099,7 +2219,7 @@ namespace Gauntlet
 					FilePath = Files.GetValueOrDefault(TestLogValueTypes.difference);
 					if (AddMetadataFiles && !string.IsNullOrEmpty(FilePath))
 					{
-						Files.Add(TestLogValueTypes.differenceReport, Path.Combine(Path.GetDirectoryName(FilePath), "Report.json"));
+						Files.Add(TestLogValueTypes.differenceReport, Path.Combine(Path.GetDirectoryName(FilePath)!, "Report.json"));
 					}
 				}
 			}
@@ -2110,7 +2230,7 @@ namespace Gauntlet
 			public class EmbeddedHTMLFile : ArtifactFiles, ILogArtifact
 			{
 				public EmbeddedHTMLFile(string InName, string InFile, string InRootPath)
-					: base(TestLogValueTypes.embeddedHtml, InName, new Dictionary<string, string>() { { "path", InFile } }, InRootPath) { }
+					: base(TestLogValueTypes.embeddedHtml, InName, new Dictionary<string, string?>() { { "path", InFile } }, InRootPath) { }
 			}
 
 			private static Logging.LogLevel EventTypeToLogLevel(EventType Type)
@@ -2169,10 +2289,12 @@ namespace Gauntlet
 						break;
 
 					case TestStateType.InProcess:
+					case TestStateType.Interrupted:
 						Outcome = TestPhaseOutcome.Interrupted;
 						break;
 
 					case TestStateType.NotRun:
+					case TestStateType.Unknown:
 						Outcome = TestPhaseOutcome.NotRun;
 						break;
 
@@ -2198,6 +2320,8 @@ namespace Gauntlet
 
 					case Gauntlet.TestResult.TimedOut:
 					case Gauntlet.TestResult.Cancelled:
+					case Gauntlet.TestResult.WantRetry:
+					case Gauntlet.TestResult.OperationalException:
 						Outcome = TestPhaseOutcome.Interrupted;
 						break;
 
@@ -2222,14 +2346,14 @@ namespace Gauntlet
 			/// <param name="InPhaseKey"></param>
 			/// <returns></returns>
 			/// <exception cref="AutomationException"></exception>
-			public virtual TestEventStream GetEventStream(string InPhaseKey = null)
+			public virtual TestEventStream GetEventStream(string? InPhaseKey = null)
 			{
 				if (InPhaseKey == null && CurrentPhase == null)
 				{
 					AddPhase("Main");
 				}
-				string PhaseKey = string.IsNullOrEmpty(InPhaseKey) ? CurrentPhase.key : InPhaseKey;
-				TestPhase Phase = GetPhase(PhaseKey);
+				string PhaseKey = string.IsNullOrEmpty(InPhaseKey) ? CurrentPhase!.key : InPhaseKey;
+				TestPhase? Phase = GetPhase(PhaseKey);
 				if (Phase == null)
 				{
 					throw new AutomationException("No Phase '{0}' set in Test '{1}'", PhaseKey, Key);
@@ -2249,7 +2373,7 @@ namespace Gauntlet
 				Log.Verbose("Writing Phase Event Streams at {0}", OutputDir);
 				foreach (TestPhase Phase in Data.phases)
 				{
-					string OutputFilePath = null;
+					string? OutputFilePath = null;
 					TestEventStream Stream = Phase.GetStream();
 					// skip if the event stream is empty
 					if (Stream.HasAnyEvent())
@@ -2343,7 +2467,7 @@ namespace Gauntlet
 							// If Artifact values is not null nor a bunch on 0, then we have a file attachment.
 							if (!string.IsNullOrEmpty(Artifact) && Artifact.Substring(0, 4) != "0000")
 							{
-								UnrealAutomationArtifact ArtifactEntry = InTestResult.Artifacts.Find(A => A.Id == Artifact);
+								UnrealAutomationArtifact? ArtifactEntry = InTestResult.Artifacts.Find(A => A.Id == Artifact);
 								if (ArtifactEntry != null)
 								{
 									DateTime EventTime = ConvertUETimeStringToDateTime(InTestEntry.Timestamp);
@@ -2389,17 +2513,17 @@ namespace Gauntlet
 			}
 			public class DataItem
 			{
-				public string key { get; set; }
-				public object data { get; set; }
+				public string? key { get; set; }
+				public object? data { get; set; }
 			}
 			public TestDataCollection()
 			{
 				items = new List<DataItem>();
 			}
 
-			public DataItem AddNewTestReport(object InData, string InKey = null)
+			public DataItem AddNewTestReport(object InData, string? InKey = null)
 			{
-				Dictionary<string, object> ExtraItems = null;
+				Dictionary<string, object>? ExtraItems = null;
 				if (InData is BaseHordeReport InHordeReport)
 				{
 					InHordeReport.FinalizeReport();
@@ -2448,7 +2572,7 @@ namespace Gauntlet
 			/// <param name="bIncrementNameIfFileExists"></param>
 			public void WriteToJson(string OutputTestDataFilePath, bool bIncrementNameIfFileExists = false)
 			{
-				string OutputTestDataDir = Path.GetDirectoryName(OutputTestDataFilePath);
+				string OutputTestDataDir = Path.GetDirectoryName(OutputTestDataFilePath)!;
 				if (!Directory.Exists(OutputTestDataDir))
 				{
 					Directory.CreateDirectory(OutputTestDataDir);

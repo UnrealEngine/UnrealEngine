@@ -71,13 +71,12 @@ public:
 			const FVector PreviousMin = Segment.Min;
 			Segment.Min = Segment.Min * InOutParameters.PerpendicularSubdivisionDirection + Segment.Max * InOutParameters.SubdivisionDirection;
 			Segment.Max = Segment.Max * InOutParameters.PerpendicularSubdivisionDirection + PreviousMin * InOutParameters.SubdivisionDirection;
-			PointScaledSize *= (InOutParameters.PerpendicularSubdivisionDirection - InOutParameters.SubdivisionDirection);
 		}
 
-		const FVector Direction = TransformNoTranslation.TransformVectorNoScale(InOutParameters.SubdivisionDirection).GetSafeNormal();
+		const FVector Direction = TransformNoTranslation.TransformVectorNoScale(bFlipAxis ? -InOutParameters.SubdivisionDirection : InOutParameters.SubdivisionDirection).GetSafeNormal();
 		const FVector OtherDirection = TransformNoTranslation.TransformVectorNoScale(PointScaledSize * InOutParameters.PerpendicularSubdivisionDirection) * 0.5;
 		const FVector HalfExtents2D = PointScaledSize * InOutParameters.PerpendicularSubdivisionDirection * 0.5;
-		const double Size = PointScaledSize.Dot(InOutParameters.SubdivisionDirection);
+		const double Size = FMath::Abs(PointScaledSize.Dot(InOutParameters.SubdivisionDirection));
 
 		TArray<PCGSubdivisionBase::TModuleInstance<PCGGrammar::FTokenizedModule>> ModulesInstances;
 		double RemainingSubdivide;
@@ -85,12 +84,17 @@ public:
 
 		if (!bSubdivideSuccess)
 		{
+			if (!InOutParameters.Settings->bSilenceGrammarDoesNotFitErrors)
+			{
+				PCGLog::LogErrorOnGraph(LOCTEXT("GrammarDoesNotFit", "Grammar does not fit for this segment."), InOutParameters.Context);
+			}
+
 			return;
 		}
 
 		if (!InOutParameters.Settings->bAcceptIncompleteSubdivision && !FMath::IsNearlyZero(RemainingSubdivide))
 		{
-			PCGLog::LogWarningOnGraph(LOCTEXT("FailSubdivisionFullLength", "One segment has an incomplete subdivision (grammar doesn't fit the whole segment)."), InOutParameters.Context);
+			PCGLog::LogWarningOnGraph(LOCTEXT("FailSubdivisionFullLength", "One segment has an incomplete subdivision (grammar does not fit the whole segment)."), InOutParameters.Context);
 			return;
 		}
 

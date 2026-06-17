@@ -25,7 +25,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ICurveEditorTreeItemExtension)
 
-	virtual ~ICurveEditorTreeItemExtension(){}
+	virtual ~ICurveEditorTreeItemExtension()= default;
 
 	/** Gets the curve editor item for this view-model */
 	virtual TSharedPtr<ICurveEditorTreeItem> GetCurveEditorTreeItem() const = 0;

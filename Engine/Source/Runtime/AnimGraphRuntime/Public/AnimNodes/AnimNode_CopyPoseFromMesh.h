@@ -70,6 +70,9 @@ private:
 	// Cached transforms, copied on the game thread
 	TArray<FTransform> SourceMeshTransformArray;
 
+	// Cached transforms, copied on the game thread
+	TBitArray<> SourceMeshValidMeshPoseTransforms;
+
 	// Cached curves, copied on the game thread
 	FBlendedHeapCurve SourceCurves;
 

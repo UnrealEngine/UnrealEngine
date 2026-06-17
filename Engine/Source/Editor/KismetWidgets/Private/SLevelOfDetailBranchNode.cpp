@@ -25,16 +25,7 @@ void SLevelOfDetailBranchNode::Construct(const FArguments& InArgs)
 	ChildSlotLowDetail = InArgs._LowDetail.Widget;
 	ChildSlotHighDetail = InArgs._HighDetail.Widget;
 
-	const int32 CurrentValue = ShowLowDetailAttr.Get() ? 1 : 0;
-	if (OnGetActiveDetailSlotContent.IsBound())
-	{
-		ChildSlot[OnGetActiveDetailSlotContent.Execute((CurrentValue != 0) ? false : true)];
-	}
-	else
-	{
-		ChildSlot[(CurrentValue != 0) ? ChildSlotLowDetail : ChildSlotHighDetail];
-	}
-
+	RefreshLODSlotContent();
 }
 
 void SLevelOfDetailBranchNode::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )

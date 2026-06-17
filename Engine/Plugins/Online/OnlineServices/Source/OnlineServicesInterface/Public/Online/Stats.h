@@ -137,31 +137,33 @@ using FStatsUpdated = FUpdateStats::Params;
 class IStats
 {
 public:
+	virtual ~IStats() = default;
+
 	/**
 	 * Upload/send stats to the backend/platform.
 	 *
-	 * @param Parameters for the UpdateStats call
+	 * @param Params for the UpdateStats call
 	 * @return
 	 */
 	virtual TOnlineAsyncOpHandle<FUpdateStats> UpdateStats(FUpdateStats::Params&& Params) = 0;
 	/**
 	 * Get stats of the specified user.
 	 *
-	 * @param Parameters for the QueryStats call
+	 * @param Params for the QueryStats call
 	 * @return
 	 */
 	virtual TOnlineAsyncOpHandle<FQueryStats> QueryStats(FQueryStats::Params&& Params) = 0;
 	/**
 	 * Get stats of the specified users.
 	 *
-	 * @param Parameters for the BatchQueryStats call
+	 * @param Params for the BatchQueryStats call
 	 * @return
 	 */
 	virtual TOnlineAsyncOpHandle<FBatchQueryStats> BatchQueryStats(FBatchQueryStats::Params&& Params) = 0;
 	/**
 	 * Trigger a stat modifying event
 	 *
-	 * @param Parameters for the TriggerEvent call
+	 * @param Params for the TriggerEvent call
 	 * @return
 	 */
 	virtual TOnlineAsyncOpHandle<FTriggerEvent> TriggerEvent(FTriggerEvent::Params&& Params) = 0;
@@ -170,7 +172,7 @@ public:
 	/**
 	 * Reset stats of the local user.
 	 *
-	 * @param Parameters for the ResetStats call
+	 * @param Params for the ResetStats call
 	 * @return
 	 */
 	virtual TOnlineAsyncOpHandle<FResetStats> ResetStats(FResetStats::Params&& Params) = 0;

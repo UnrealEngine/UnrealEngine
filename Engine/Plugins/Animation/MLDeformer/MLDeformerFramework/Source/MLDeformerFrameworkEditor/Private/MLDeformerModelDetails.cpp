@@ -215,7 +215,7 @@ namespace UE::MLDeformer
 
 	void FMLDeformerModelDetails::AddTrainingInputAnims()
 	{
-		UE_LOG(LogMLDeformer, Warning, TEXT("Please implement the AddTrainingInputAnims method in your model details class."));
+		UE_LOGF(LogMLDeformer, Warning, "Please implement the AddTrainingInputAnims method in your model details class.");
 	}
 }	// namespace UE::MLDeformer
 

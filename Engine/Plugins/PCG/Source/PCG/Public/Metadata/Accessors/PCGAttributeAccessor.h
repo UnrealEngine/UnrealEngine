@@ -5,51 +5,70 @@
 #include "IPCGAttributeAccessorTpl.h"
 
 #include "Metadata/PCGMetadata.h"
+#include "Metadata/PCGMetadataAttribute.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/PCGMetadataDomain.h"
 
+#define LOCTEXT_NAMESPACE "PCGAttributeAccessor"
+
 /**
-* Templated accessor class for attributes. Will wrap around a typed attribute.
+* Templated accessor class for attributes. Will wrap around a generic attribute.
 * Key supported: MetadataEntryKey and Points
 */
-template <typename T>
-class FPCGAttributeAccessor : public IPCGAttributeAccessorT<FPCGAttributeAccessor<T>>
+class FPCGAttributeGenericAccessor : public IPCGAttributeAccessor
 {
 public:
-	using Type = T;
-	using Super = IPCGAttributeAccessorT<FPCGAttributeAccessor<T>>;
+	using Super = IPCGAttributeAccessor;
 
 	// Can't write if metadata is null
-	FPCGAttributeAccessor(FPCGMetadataAttribute<T>* InAttribute, FPCGMetadataDomain* InMetadataDomain, bool bForceReadOnly = false)
-		: Super(/*bInReadOnly=*/ InMetadataDomain == nullptr || bForceReadOnly)
+	FPCGAttributeGenericAccessor(FPCGMetadataAttributeBase* InAttribute, FPCGMetadataDomain* InMetadataDomain, bool bForceReadOnly = false)
+		: Super(/*bInReadOnly=*/ InMetadataDomain == nullptr || bForceReadOnly, static_cast<int16>(InAttribute->GetAttributeDesc().ValueType))
 		, Attribute(InAttribute)
 		, MetadataDomain(InMetadataDomain)
 	{
 		check(InAttribute && (!InMetadataDomain || InAttribute->GetMetadataDomain() == InMetadataDomain));
+		UnderlyingDesc = InAttribute->GetAttributeDesc();
 	}
 
-	FPCGAttributeAccessor(const FPCGMetadataAttribute<T>* InAttribute, const FPCGMetadataDomain* InMetadataDomain, bool bForceReadOnly = false)
-		: Super(/*bInReadOnly=*/ true)
-		, Attribute(const_cast<FPCGMetadataAttribute<T>*>(InAttribute))
+	FPCGAttributeGenericAccessor(const FPCGMetadataAttributeBase* InAttribute, const FPCGMetadataDomain* InMetadataDomain, bool bForceReadOnly = false)
+		: Super(/*bInReadOnly=*/ true, static_cast<int16>(InAttribute->GetAttributeDesc().ValueType))
+		, Attribute(const_cast<FPCGMetadataAttributeBase*>(InAttribute))
 		, MetadataDomain(const_cast<FPCGMetadataDomain*>(InMetadataDomain))
 	{
 		check(InAttribute && (!InMetadataDomain || InAttribute->GetMetadataDomain() == InMetadataDomain));
+		UnderlyingDesc = InAttribute->GetAttributeDesc();
+	}
+	
+	virtual bool SupportsGet(const PCG::Private::FOutValues& OutValues) const override
+	{
+		using namespace PCG::Private;
+		if (OutValues.IsType<FOutValuesByPtr>())
+		{
+			return UnderlyingDesc.IsValid() && UnderlyingDesc.IsSingleValue();
+		}
+		else
+		{
+			return Super::SupportsGet(OutValues);
+		}
+	}
+	
+	virtual bool SupportsSet(const PCG::Private::FInValues& InValues) const override
+	{
+		using namespace PCG::Private;
+		if (InValues.IsType<FInValuesByPtr>())
+		{
+			return UnderlyingDesc.IsValid() && UnderlyingDesc.IsSingleValue();
+		}
+		else
+		{
+			return Super::SupportsSet(InValues);
+		}
 	}
 
-	UE_DEPRECATED(5.6, "Use the FPCGMetadataDomain version")
-	FPCGAttributeAccessor(FPCGMetadataAttribute<T>* InAttribute, UPCGMetadata* InMetadata, bool bForceReadOnly = false)
-		: FPCGAttributeAccessor(InAttribute, InMetadata->GetDefaultMetadataDomain(), bForceReadOnly)
-	{}
-
-	UE_DEPRECATED(5.6, "Use the FPCGMetadataDomain version")
-	FPCGAttributeAccessor(FPCGMetadataAttribute<T>* InAttribute, const UPCGMetadata* InMetadata, bool bForceReadOnly = false)
-		: FPCGAttributeAccessor(InAttribute, InMetadata->GetConstDefaultMetadataDomain(), bForceReadOnly)
-	{}
-
-	bool GetRangeImpl(TArrayView<T> OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys) const
+	virtual bool GetRangeVirtual(PCG::Private::FOutValues OutValues, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys) const override
 	{
 		TArray<const PCGMetadataEntryKey*, TInlineAllocator<256>> EntryKeyPtrs;
-		EntryKeyPtrs.SetNumUninitialized(OutValues.Num());
+		EntryKeyPtrs.SetNumUninitialized(Count);
 
 		TArrayView<const PCGMetadataEntryKey*> EntryKeysView(EntryKeyPtrs);
 		if (!Keys.GetKeys<PCGMetadataEntryKey>(Index, EntryKeysView))
@@ -60,13 +79,15 @@ public:
 		TArray<PCGMetadataEntryKey, TInlineAllocator<256>> EntryKeys;
 		EntryKeys.Reserve(EntryKeyPtrs.Num());
 		Algo::Transform(EntryKeyPtrs, EntryKeys, [](const PCGMetadataEntryKey* KeyPtr) { return *KeyPtr; });
-
-		Attribute->GetValuesFromItemKeys(TArrayView<PCGMetadataEntryKey>(EntryKeys), OutValues);
+		
+		TArray<PCGMetadataValueKey> ValueKeys;
+		Attribute->GetValueKeys(PCGValueRangeHelpers::MakeConstValueRange<PCGMetadataEntryKey>(EntryKeys), ValueKeys);
+		Attribute->GetValues_Internal(ValueKeys, MoveTemp(OutValues));
 
 		return true;
 	}
-
-	bool SetRangeImpl(TArrayView<const T> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
+	
+	virtual bool SetRangeVirtual(PCG::Private::FInValues InValues, int32 Count, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) override
 	{
 		if (EnumHasAnyFlags(Flags, EPCGAttributeAccessorFlags::AllowSetDefaultValue) && Keys.GetNum() == 1)
 		{
@@ -75,34 +96,30 @@ public:
 
 			if (EntryKey && *EntryKey == PCGInvalidEntryKey)
 			{
-				check(!InValues.IsEmpty())
-				Attribute->SetDefaultValue(InValues[0]);
+				check(Count > 0);
+				Attribute->AddValues_Internal(InValues, 1, /*bExistingIndex=*/PCG::Private::ExistingIndexForDefaultValue);
 				return true;
 			}
 		}
 
 		TArray<PCGMetadataEntryKey*, TInlineAllocator<512>> EntryKeys;
-		EntryKeys.SetNumUninitialized(InValues.Num());
+		EntryKeys.SetNumUninitialized(Count);
 		TArrayView<PCGMetadataEntryKey*> EntryKeysView(EntryKeys);
-
-		int32 Start = Index;
-
-		if (!bWasPrepared || PCG::Private::MetadataTraits<T>::CompressData)
+		
+		if (!bWasPrepared || Attribute->DoesCompressData())
 		{
-			if (!Prepare(Keys, InValues.Num(), /*bCanReuseEntryKeys=*/EnumHasAnyFlags(Flags, EPCGAttributeAccessorFlags::AllowReuseMetadataEntryKey), Index, /*bPreallocateValues=*/false, &EntryKeysView, &Start))
+			if (!Prepare(Keys, Count, /*bCanReuseEntryKeys=*/EnumHasAnyFlags(Flags, EPCGAttributeAccessorFlags::AllowReuseMetadataEntryKey), Index, /*bPreallocateValues=*/false, &EntryKeysView))
 			{
 				return false;
 			}
 
-			{
-				//TRACE_CPUPROFILER_EVENT_SCOPE(FPCGAttributeAccessor::SetRangeImpl::SetValues);
-				Attribute->SetValues(EntryKeys, InValues);
-			}
+			TArray<PCGMetadataValueKey> ValueKeys = Attribute->DoesCompressData() ? Attribute->AddCompressedValues(InValues, Count) : Attribute->AddValues_Internal(InValues, Count);
+			Attribute->SetValuesFromValueKeys(EntryKeys, ValueKeys);
 		}
 		else
 		{
-			//TRACE_CPUPROFILER_EVENT_SCOPE(FPCGAttributeAccessor::SetRangeImpl::SetValues);
-			Attribute->SetValues_TryLockless(EntryKeysView, InValues, Start);
+			check(StartIndex != INDEX_NONE);
+			Attribute->AddValues_Internal(InValues, Count, /*bExistingIndex=*/StartIndex + Index, /*bLockless=*/true);
 		}
 
 		return true;
@@ -110,14 +127,18 @@ public:
 
 	virtual bool IsAttribute() const override { return true; }
 
-	bool Prepare(IPCGAttributeAccessorKeys& Keys, int32 Count, const bool bCanReuseEntryKeys, int32 Index, bool bPreallocateValues, TArrayView<PCGMetadataEntryKey*>* OutEntryKeys = nullptr, int32* OutStartIndex = nullptr)
+	bool Prepare(IPCGAttributeAccessorKeys& Keys, int32 Count, const bool bCanReuseEntryKeys, int32 Index, bool bPreallocateValues, TArrayView<PCGMetadataEntryKey*>* OutEntryKeys = nullptr)
 	{
-		//TRACE_CPUPROFILER_EVENT_SCOPE(FPCGAttributeAccessor::Prepare);
+		if (!MetadataDomain || IsReadOnly())
+		{
+			PCGLog::LogWarningOnGraph(LOCTEXT("ReadOnlyInvalidPrepare", "Try to prepare an attribute accessor with a read only accessor. This is invalid."));
+			return false;		
+		}
 
 		const bool bSupportsMultiEntries = MetadataDomain->SupportsMultiEntries();
 		if (!bSupportsMultiEntries && Count > 1)
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Try to prepare multiple values to set in an attribute from a domain that doesn't support multi entries (%ls)"), *MetadataDomain->GetDomainID().DebugName.ToString());
+			PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("InvalidDomain", "Try to prepare multiple values to set in an attribute from a domain that doesn't support multi entries ({0})"), FText::FromString(MetadataDomain->GetDomainID().DebugName.ToString())));
 			return false;
 		}
 
@@ -155,7 +176,6 @@ public:
 
 		if (!EntriesToSet.IsEmpty())
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGAttributeAccessor::Prepare::AddEntriesInPlace);
 			if (bSupportsMultiEntries || (MetadataDomain->GetItemCountForChild() == 0 && ensure(EntriesToSet.Num() == 1)))
 			{
 				MetadataDomain->AddEntriesInPlace(EntriesToSet);
@@ -168,11 +188,7 @@ public:
 
 		if (bPreallocateValues && ensure(!bWasPrepared))
 		{
-			const int32 StartIndex = Attribute->PreallocateValues(EntryKeysView, /*bLockless=*/false);
-			if (OutStartIndex)
-			{
-				*OutStartIndex = StartIndex;
-			}
+			StartIndex = Attribute->PreallocateValues(EntryKeysView, /*bLockless=*/false);
 		}
 
 		return true;
@@ -186,11 +202,21 @@ public:
 		}
 
 		Attribute->Prepare(Count);
-		bWasPrepared = Prepare(Keys, Count, bCanReuseEntryKeys, /*Index=*/0, /*bPreallocateValues=*/true);
+		bWasPrepared = Prepare(Keys, Count, bCanReuseEntryKeys, /*Index=*/0, /*bPreallocateValues=*/true, /*OutEntryKeys=*/nullptr);
 	}
 
-private:
-	FPCGMetadataAttribute<T>* Attribute = nullptr;
+protected:
+	FPCGMetadataAttributeBase* Attribute = nullptr;
 	FPCGMetadataDomain* MetadataDomain = nullptr;
 	bool bWasPrepared = false;
+	int32 StartIndex = INDEX_NONE;
 };
+
+/** Deprecated accessor, use the generic one.*/
+template <typename T>
+class UE_DEPRECATED(5.8, "Use the Generic Accessor.") FPCGAttributeAccessor : public FPCGAttributeGenericAccessor
+{
+	using FPCGAttributeGenericAccessor::FPCGAttributeGenericAccessor;
+};
+
+#undef LOCTEXT_NAMESPACE

@@ -104,7 +104,7 @@ struct FFoo
 // of TSplineValueTypeTraits with a Name field
 template<> struct TSplineValueTypeTraits<FFoo> 
 { 
-    static inline const FString Name = TEXT("Foo");
+    static inline const FString Name = "Foo";
 };
 
 // Define a specialization of TSplineInterpolationPolicy to handle
@@ -199,10 +199,11 @@ void CreatePolyBezierWithFooAttributes()
     }
 
     // Add another segment to the main spline
-    Spline.GetSpline().AppendBezierSegment(
-		FVector(150, 50, 0),   // First control point
-		FVector(150, -50, 0),  // Second control point 
-		FVector(200, 0, 0)     // End point
+
+	Spline.GetSpline().AppendAnchor( FPolyBezierSpline3d::FAnchor(
+		FVector(150, -50, 0),  // In Handle
+		FVector(200, 0, 0),    // Anchor Point
+		FVector(200, 100, 0))  // Out Handle
 	);
 
     // Add another value directly to the BSpline
@@ -212,7 +213,7 @@ void CreatePolyBezierWithFooAttributes()
         
         // We can use any BSpline-specific methods
         int32 NumFooValues = FooSpline->NumKeys();
-        UE_LOG(LogTemp, Display, TEXT("Attribute channel has %d values"), NumFooValues);
+        UE_LOGF(LogTemp, Display, "Attribute channel has %d values", NumFooValues);
         
         // Or access internal methods like reparameterization
         FooSpline->Reparameterize(EParameterizationPolicy::Uniform);
@@ -224,7 +225,7 @@ void CreatePolyBezierWithFooAttributes()
         FVector Position = Spline.GetSpline().Evaluate(t);
 		FFoo Foo = Spline.EvaluateAttribute<FFoo>("FooValues", t);
     
-		UE_LOG(LogTemp, Display, TEXT("At t=%.1f: Position=(%.1f, %.1f, %.1f), Foo=%.2f"),
+		UE_LOGF(LogTemp, Display, "At t=%.1f: Position=(%.1f, %.1f, %.1f), Foo=%.2f",
 			t, Position.X, Position.Y, Position.Z, Foo.Value);
 	}
 }

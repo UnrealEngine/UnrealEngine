@@ -31,14 +31,41 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	#if UBA_USE_PARKINGLOT
+	class CriticalSection
+	{
+	public:
+		CriticalSection() = default;
+
+		[[nodiscard]] bool TryEnter();
+		void Enter();
+		void Leave();
+
+	private:
+		void EnterSlow(u32 currentState, u32 currentThreadId);
+		void WakeWaitingThread();
+
+		static constexpr u32 mayHaveWaitingLockFlag = 1 << 0;
+		static constexpr u32 lockCountShift = 1;
+		static constexpr u32 lockCountMask = 0xffff'fffe;
+
+		Atomic<u32> state = 0;
+		Atomic<u32> threadId = 0;
+
+		CriticalSection(const CriticalSection&) = delete;
+		CriticalSection& operator=(const CriticalSection&) = delete;
+	};
+	#else
 	class CriticalSection
 	{
 	public:
 		CriticalSection(bool recursive = true);
 		~CriticalSection();
 
-		void Enter() const;
-		void Leave() const;
+		void Enter();
+		void Leave();
+
+		bool TryEnter() const;
 
 	private:
 		#if PLATFORM_WINDOWS
@@ -50,9 +77,90 @@ namespace uba
 		CriticalSection(const CriticalSection&) = delete;
 		CriticalSection& operator=(const CriticalSection&) = delete;
 	};
+	#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	#if UBA_USE_PARKINGLOT
+	class ReaderWriterLock
+	{
+	public:
+		ReaderWriterLock() = default;
+
+		inline bool TryEnter()
+		{
+			u32 expected = state.load(std::memory_order_relaxed);
+			return !(expected & (isLockedFlag | readLockCountMask)) &&
+				state.compare_exchange_strong(expected, expected | isLockedFlag,
+					std::memory_order_acquire, std::memory_order_relaxed);
+		}
+
+		inline void Enter()
+		{
+			u32 expected = 0;
+			if (state.compare_exchange_weak(expected, isLockedFlag, std::memory_order_acquire, std::memory_order_relaxed))
+			{
+				return;
+			}
+			EnterSlow();
+		}
+
+		inline void Leave()
+		{
+			// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
+			u32 lastState = state.fetch_sub(isLockedFlag, std::memory_order_release);
+			if (!(lastState & (mayHaveWaitingLockFlag | mayHaveWaitingReadLockFlag)))
+			{
+				return;
+			}
+			WakeWaitingThreads(lastState);
+		}
+
+		inline void EnterRead() const
+		{
+			u32 expected = state.load(std::memory_order_relaxed);
+			if (!(expected & (isLockedFlag | mayHaveWaitingLockFlag)) &&
+				state.compare_exchange_weak(expected, expected + (1 << readLockCountShift),
+					std::memory_order_acquire, std::memory_order_relaxed))
+			{
+				return;
+			}
+			EnterReadSlow();
+		}
+
+		inline void LeaveRead() const
+		{
+			// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
+			const u32 lastState = state.fetch_sub(1 << readLockCountShift, std::memory_order_release);
+			constexpr u32 wakeState = mayHaveWaitingLockFlag | (1 << readLockCountShift);
+			if ((lastState & ~mayHaveWaitingReadLockFlag) != wakeState)
+			{
+				return;
+			}
+			WakeWaitingThread();
+		}
+
+	private:
+		void EnterSlow();
+		void EnterReadSlow() const;
+		void WakeWaitingThread() const;
+		void WakeWaitingThreads(u32 lastState);
+
+		const void* GetLockAddress() const;
+		const void* GetReadLockAddress() const;
+
+		static constexpr u32 isLockedFlag = 1 << 0;
+		static constexpr u32 mayHaveWaitingLockFlag = 1 << 1;
+		static constexpr u32 mayHaveWaitingReadLockFlag = 1 << 2;
+		static constexpr u32 readLockCountShift = 3;
+		static constexpr u32 readLockCountMask = 0xffff'fff8;
+
+		mutable Atomic<u32> state = 0;
+
+		ReaderWriterLock(const ReaderWriterLock&) = delete;
+		ReaderWriterLock& operator=(const ReaderWriterLock&) = delete;
+	};
+	#else
 	class ReaderWriterLock
 	{
 	public:
@@ -80,6 +188,7 @@ namespace uba
 		ReaderWriterLock(const ReaderWriterLock&) = delete;
 		ReaderWriterLock& operator=(const ReaderWriterLock&) = delete;
 	};
+	#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -109,15 +218,16 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	template <typename MutexType>
 	class ScopedCriticalSection 
 	{
 	public:
-		ScopedCriticalSection(const CriticalSection& cs) : m_cs(cs), m_active(true) { cs.Enter(); }
+		ScopedCriticalSection(MutexType& mutex) : m_mutex(mutex), m_active(true) { mutex.Enter(); }
 		~ScopedCriticalSection() { Leave(); }
-		void Enter() { if (m_active) return; m_cs.Enter(); m_active = true; }
-		void Leave() { if (!m_active) return; m_cs.Leave(); m_active = false; }
+		void Enter() { if (m_active) return; m_mutex.Enter(); m_active = true; }
+		void Leave() { if (!m_active) return; m_mutex.Leave(); m_active = false; }
 	private:
-		const CriticalSection& m_cs;
+		MutexType& m_mutex;
 		bool m_active;
 	};
 
@@ -151,14 +261,14 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	#if PLATFORM_WINDOWS
+	#if UBA_USE_PARKINGLOT || PLATFORM_WINDOWS
 	using Futex = ReaderWriterLock;
 	using ScopedFutex = ScopedWriteLock;
 	using ScopedFutexRead = ScopedReadLock;
 	#else
 	class Futex : public CriticalSection { public: Futex() : CriticalSection(false) {} };
-	using ScopedFutex = ScopedCriticalSection;
-	using ScopedFutexRead = ScopedCriticalSection;
+	using ScopedFutex = ScopedCriticalSection<Futex>;
+	using ScopedFutexRead = ScopedCriticalSection<Futex>;
 	#endif
 
 

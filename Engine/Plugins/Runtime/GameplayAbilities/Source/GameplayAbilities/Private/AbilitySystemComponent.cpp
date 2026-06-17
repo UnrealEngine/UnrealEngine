@@ -3,6 +3,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemLog.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/UObjectMigrationContext.h"
 #include "Engine/Canvas.h"
 #include "DisplayDebugHelpers.h"
 #include "Engine/Engine.h"
@@ -19,6 +20,7 @@
 #include "Net/Core/PushModel/PushModel.h"
 #include "HAL/IConsoleManager.h"
 #include "Iris/IrisConfig.h"
+#include "Serialization/Archive.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbilitySystemComponent)
 
@@ -26,7 +28,6 @@ DEFINE_LOG_CATEGORY(LogAbilitySystemComponent);
 
 DECLARE_CYCLE_STAT(TEXT("AbilitySystemComp ApplyGameplayEffectSpecToTarget"), STAT_AbilitySystemComp_ApplyGameplayEffectSpecToTarget, STATGROUP_AbilitySystem);
 DECLARE_CYCLE_STAT(TEXT("AbilitySystemComp ApplyGameplayEffectSpecToSelf"), STAT_AbilitySystemComp_ApplyGameplayEffectSpecToSelf, STATGROUP_AbilitySystem);
-DECLARE_CYCLE_STAT(TEXT("AbilitySystemComp OnImmunityBlockGameplayEffect"), STAT_AbilitySystemComp_OnImmunityBlockGameplayEffect, STATGROUP_AbilitySystem);
 DECLARE_CYCLE_STAT(TEXT("AbilitySystemComp InvokeGameplayCueEvent"), STAT_AbilitySystemComp_InvokeGameplayCueEvent, STATGROUP_AbilitySystem);
 DECLARE_CYCLE_STAT(TEXT("AbilitySystemComp OnGameplayEffectAppliedToSelf"), STAT_AbilitySystemComp_OnGameplayEffectAppliedToSelf, STATGROUP_AbilitySystem);
 DECLARE_CYCLE_STAT(TEXT("AbilitySystemComp OnGameplayEffectAppliedToTarget"), STAT_AbilitySystemComp_OnGameplayEffectAppliedToTarget, STATGROUP_AbilitySystem);
@@ -192,6 +193,12 @@ void UAbilitySystemComponent::OnRegister()
 {
 	Super::OnRegister();
 
+	/** Allocate an AbilityActorInfo. Note: this goes through a global function and is a SharedPtr so projects can make their own AbilityActorInfo */
+	if (!AbilityActorInfo.IsValid())
+	{
+		AbilityActorInfo = TSharedPtr<FGameplayAbilityActorInfo>(UAbilitySystemGlobals::Get().AllocAbilityActorInfo());
+	}
+
 	// Cached off netrole to avoid constant checking on owning actor
 	CacheIsNetSimulated();
 
@@ -222,12 +229,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ReplicatedLooseTags.Owner = this;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	/** Allocate an AbilityActorInfo. Note: this goes through a global function and is a SharedPtr so projects can make their own AbilityActorInfo */
-	if(!AbilityActorInfo.IsValid())
-	{
-		AbilityActorInfo = TSharedPtr<FGameplayAbilityActorInfo>(UAbilitySystemGlobals::Get().AllocAbilityActorInfo());
-	}
-
 	// Ensure bDestroyActiveStateInitiated is clear in case component is re-entering play 
 	bDestroyActiveStateInitiated = false;
 }
@@ -235,6 +236,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void UAbilitySystemComponent::OnUnregister()
 {
 	Super::OnUnregister();
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (const FUObjectMigrationContext* MigrationContext = FUObjectMigrationContext::GetCurrentMigrationContext())
+	{
+		// Do not DestroyActiveState when migrating-out.  There's too many side effects which we should instead handle in PostMigrate.
+		if (MigrationContext->MigrationSide == EObjectMigrationSide::Send)
+		{
+			return;
+		}
+	}
+#endif
 
 	DestroyActiveState();
 }
@@ -247,6 +259,73 @@ void UAbilitySystemComponent::BeginPlay()
 	CacheIsNetSimulated();
 }
 
+void UAbilitySystemComponent::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	if (Ar.IsMigratingRemoteObjects())
+	{
+		bool bHasAbilityActorInfo = AbilityActorInfo.IsValid();
+		Ar << bHasAbilityActorInfo;
+		if (bHasAbilityActorInfo)
+		{
+			// Can happen when loading (the sending side had an ability info we didn't yet allocate)
+			if (!AbilityActorInfo.IsValid())
+			{
+				AbilityActorInfo = TSharedPtr<FGameplayAbilityActorInfo>( UAbilitySystemGlobals::Get().AllocAbilityActorInfo() );
+			}
+
+			// TODO: This just uses the default serializer but does not account for polymorphic structs
+			ensureMsgf(sizeof(*AbilityActorInfo.Get()) == sizeof(FGameplayAbilityActorInfo), TEXT("We do not handle polymorphic AbilityActorInfo properly"));
+			FGameplayAbilityActorInfo DefaultStruct;
+			FGameplayAbilityActorInfo::StaticStruct()->SerializeItem(Ar, AbilityActorInfo.Get(), &DefaultStruct);
+		}
+
+		if (Ar.IsSaving())
+		{
+			auto SaveTagToGASpecMap = [&Ar](TMap<FGameplayTag, TArray<FGameplayAbilitySpecHandle>>& Map)
+			{
+				int32 NumEntries = Map.Num();
+				Ar << NumEntries;
+				for (TPair<FGameplayTag, TArray<FGameplayAbilitySpecHandle>>& Pair : Map)
+				{
+					FGameplayTag& GameplayTag = Pair.Key;
+					TArray<FGameplayAbilitySpecHandle>& GASpecs = Pair.Value;
+
+					Ar << GameplayTag;
+					Ar << GASpecs;
+				}
+			};
+
+			SaveTagToGASpecMap(GameplayEventTriggeredAbilities);
+			SaveTagToGASpecMap(OwnedTagTriggeredAbilities);
+		}
+		else if (Ar.IsLoading())
+		{
+			auto LoadTagToGASpecMap = [&Ar](TMap<FGameplayTag, TArray<FGameplayAbilitySpecHandle>>& Map)
+			{
+				int32 NumEntries = Map.Num();
+				Ar << NumEntries;
+
+				Map.Reset();
+
+				FGameplayTag GameplayTag;
+				TArray<FGameplayAbilitySpecHandle> GASpecs;
+
+				for (int Idx = 0; Idx < NumEntries; ++Idx)
+				{
+					Ar << GameplayTag;
+					Ar << GASpecs;
+					Map.Emplace(GameplayTag, GASpecs);
+				}
+			};
+
+			LoadTagToGASpecMap(GameplayEventTriggeredAbilities);
+			LoadTagToGASpecMap(OwnedTagTriggeredAbilities);
+		}
+	}
+}
+
 void UAbilitySystemComponent::ReadyForReplication()
 {
 	Super::ReadyForReplication();
@@ -254,7 +333,7 @@ void UAbilitySystemComponent::ReadyForReplication()
 	// Register the spawned attributes to the replicated sub object list.
 	if (IsUsingRegisteredSubObjectList())
 	{
-		for (UGameplayAbility* ReplicatedAbility : GetReplicatedInstancedAbilities_Mutable())
+		for (UGameplayAbility* ReplicatedAbility : AllReplicatedInstancedAbilities)
 		{
 			if (ReplicatedAbility)
 			{
@@ -280,13 +359,7 @@ void UAbilitySystemComponent::CacheIsNetSimulated()
 	UpdateActiveGameplayEffectsReplicationCondition();
 }
 
-void UAbilitySystemComponent::InhibitActiveGameplayEffect(FActiveGameplayEffectHandle ActiveGEHandle, bool bInhibit, bool bInvokeGameplayCueEvents)
-{
-	FActiveGameplayEffectHandle ContinuationHandle = SetActiveGameplayEffectInhibit(MoveTemp(ActiveGEHandle), bInhibit, bInvokeGameplayCueEvents);
-	ensureMsgf(ContinuationHandle.IsValid(), TEXT("InhibitActiveGameplayEffect invalidated the incoming ActiveGEHandle. Update your code to SetActiveGameplayEffectInhibit so it's clear the incoming handle can be invalidated."));
-}
-
-FActiveGameplayEffectHandle UAbilitySystemComponent::SetActiveGameplayEffectInhibit(FActiveGameplayEffectHandle&& ActiveGEHandle, bool bInhibit, bool bInvokeGameplayCueEvents)
+FActiveGameplayEffectHandle UAbilitySystemComponent::SetActiveGameplayEffectInhibit(FActiveGameplayEffectHandle&& ActiveGEHandle, bool bInhibit, bool bInvokePredictedEffects)
 {
 	FActiveGameplayEffect* ActiveGE = ActiveGameplayEffects.GetActiveGameplayEffect(ActiveGEHandle);
 	if (!ActiveGE)
@@ -308,11 +381,11 @@ FActiveGameplayEffectHandle UAbilitySystemComponent::SetActiveGameplayEffectInhi
 		if (bInhibit)
 		{
 			// Remove our ActiveGameplayEffects modifiers with our Attribute Aggregators
-			ActiveGameplayEffects.RemoveActiveGameplayEffectGrantedTagsAndModifiers(*ActiveGE, bInvokeGameplayCueEvents);
+			ActiveGameplayEffects.RemoveActiveGameplayEffectGrantedTagsAndModifiers(*ActiveGE, bInvokePredictedEffects);
 		}
 		else
 		{
-			ActiveGameplayEffects.AddActiveGameplayEffectGrantedTagsAndModifiers(*ActiveGE, bInvokeGameplayCueEvents);
+			ActiveGameplayEffects.AddActiveGameplayEffectGrantedTagsAndModifiers(*ActiveGE, bInvokePredictedEffects);
 		}
 
 		// The act of executing anything on the ActiveGE can invalidate it.  So we need to recheck if we can continue to execute the callbacks.
@@ -648,15 +721,15 @@ void UAbilitySystemComponent::UpdateTagMapSingle_Internal(const FGameplayTag& Ta
 		ENetMode NetMode = World ? World->GetNetMode() : NM_Standalone;
 		if (NetMode == NM_DedicatedServer || NetMode == NM_ListenServer)
 		{
-			if (TagRepState == EGameplayTagReplicationState::TagOnly)
-			{
-				int32& TagCount = GetMinimalReplicationTags_Mutable().TagMap.FindOrAdd(Tag);
-				GetMinimalReplicationTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
-			}
-			else if (TagRepState > EGameplayTagReplicationState::TagOnly)
+			if (TagRepState > EGameplayTagReplicationState::TagOnly)
 			{
 				int32& TagCount = GetReplicatedLooseTags_Mutable().TagMap.FindOrAdd(Tag);
 				GetReplicatedLooseTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
+			}
+			else if (TagRepState > EGameplayTagReplicationState::None)
+			{
+				int32& TagCount = GetMinimalReplicationTags_Mutable().TagMap.FindOrAdd(Tag);
+				GetMinimalReplicationTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
 			}
 		}
 	}
@@ -719,22 +792,22 @@ void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer&
 		ENetMode NetMode = World ? World->GetNetMode() : NM_Standalone;
 		if (NetMode == NM_DedicatedServer || NetMode == NM_ListenServer)
 		{
-			if (TagRepState == EGameplayTagReplicationState::TagOnly)
-			{
-				for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
-				{
-					const FGameplayTag& Tag = *TagIt;
-					int32& TagCount = GetMinimalReplicationTags_Mutable().TagMap.FindOrAdd(Tag);
-					GetMinimalReplicationTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
-				}
-			}
-			else if (TagRepState > EGameplayTagReplicationState::TagOnly)
+			if (TagRepState > EGameplayTagReplicationState::TagOnly)
 			{
 				for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
 				{
 					const FGameplayTag& Tag = *TagIt;
 					int32& TagCount = GetReplicatedLooseTags_Mutable().TagMap.FindOrAdd(Tag);
 					GetReplicatedLooseTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
+				}
+			}
+			else if (TagRepState > EGameplayTagReplicationState::None)
+			{
+				for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
+				{
+					const FGameplayTag& Tag = *TagIt;
+					int32& TagCount = GetMinimalReplicationTags_Mutable().TagMap.FindOrAdd(Tag);
+					GetMinimalReplicationTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
 				}
 			}
 		}
@@ -775,13 +848,13 @@ void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer&
 						FMinimalReplicationTagCountMap& MTagMap = GetMinimalReplicationTags_Mutable();
 						if (MTagMap.TagMap.Contains(Tag))
 						{
-							MTagMap.RemoveTag(Tag);
+							MTagMap.SetTagCount(Tag, 0);
 						}
 
 						FMinimalReplicationTagCountMap& RLTagMap = GetReplicatedLooseTags_Mutable();
 						if (RLTagMap.TagMap.Contains(Tag))
 						{
-							RLTagMap.RemoveTag(Tag);
+							RLTagMap.SetTagCount(Tag, 0);
 						}
 					}
 				}
@@ -932,7 +1005,12 @@ FActiveGameplayEffectHandle UAbilitySystemComponent::ApplyGameplayEffectSpecToSe
 
 	FScopeCurrentGameplayEffectBeingApplied ScopedGEApplication(&Spec, this);
 
-	const bool bIsNetAuthority = IsOwnerActorAuthoritative();
+	// Check if the Spec definition is valid
+	if (Spec.Def == nullptr)
+	{
+		ABILITY_LOG(Verbose, TEXT("UAbilitySystemComponent::ApplyGameplayEffectSpecToSelf called with a Null effect definition"));
+		return FActiveGameplayEffectHandle();
+	}
 
 	// Check Network Authority
 	if (!HasNetworkAuthorityToApplyGameplayEffect(PredictionKey))
@@ -988,9 +1066,8 @@ FActiveGameplayEffectHandle UAbilitySystemComponent::ApplyGameplayEffectSpecToSe
 	bool bTreatAsInfiniteDuration = GetOwnerRole() != ROLE_Authority && PredictionKey.IsLocalClientKey() && Spec.Def->DurationPolicy == EGameplayEffectDurationType::Instant;
 
 	// Make sure we create our copy of the spec in the right place
-	// We initialize the FActiveGameplayEffectHandle here with INDEX_NONE to handle the case of instant GE
-	// Initializing it like this will set the bPassedFiltersAndWasExecuted on the FActiveGameplayEffectHandle to true so we can know that we applied a GE
-	FActiveGameplayEffectHandle	MyHandle(INDEX_NONE);
+	// We default to returning an FActiveGameplayEffectHandle that denotes the GE was successfully executed instantly
+	FActiveGameplayEffectHandle MyHandle = FActiveGameplayEffectHandle::GetInstantExecutedHandle();
 	bool bInvokeGameplayCueApplied = Spec.Def->DurationPolicy != EGameplayEffectDurationType::Instant; // Cache this now before possibly modifying predictive instant effect to infinite duration effect.
 	bool bFoundExistingStackableGE = false;
 
@@ -1177,7 +1254,7 @@ bool UAbilitySystemComponent::RemoveActiveGameplayEffect(FActiveGameplayEffectHa
 		if (!IsOwnerActorAuthoritative())
 		{
 			const UGameplayEffect* GEDef = GetGameplayEffectDefForHandle(Handle);
-			UE_LOG(LogAbilitySystem, Warning, TEXT("%hs called without Authority when attempting to remove %s. Fix-up code, or temporarily patch using AbilitySystem.Fix.AllowPredictiveGEFlags"), __func__, *GetNameSafe(GEDef));
+			UE_LOGF(LogAbilitySystem, Warning, "%s called without Authority when attempting to remove %ls. Fix-up code, or temporarily patch using AbilitySystem.Fix.AllowPredictiveGEFlags", __func__, *GetNameSafe(GEDef));
 			return false;
 		}
 	}
@@ -1343,14 +1420,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 	return FActiveGameplayEffectHandle();
-}
-
-void UAbilitySystemComponent::OnImmunityBlockGameplayEffect(const FGameplayEffectSpec& Spec, const FActiveGameplayEffect* ImmunityGE)
-{
-#if WITH_SERVER_CODE
-	SCOPE_CYCLE_COUNTER(STAT_AbilitySystemComp_OnImmunityBlockGameplayEffect);
-#endif
-	OnImmunityBlockGameplayEffectDelegate.Broadcast(Spec, ImmunityGE);
 }
 
 void UAbilitySystemComponent::InitDefaultGameplayCueParameters(FGameplayCueParameters& Parameters)
@@ -1943,17 +2012,6 @@ void UAbilitySystemComponent::OnPredictiveGameplayCueCatchup(FGameplayTag Tag)
 	}
 }
 
-void UAbilitySystemComponent::ReinvokeActiveGameplayCues()
-{
-	for (const FActiveGameplayEffect& Effect : &ActiveGameplayEffects)
-	{
-		if (Effect.bIsInhibited == false && Effect.Spec.Def && Effect.Spec.Def->DurationPolicy != EGameplayEffectDurationType::Instant)
-		{
-			InvokeGameplayCueEvent(Effect.Spec, EGameplayCueEvent::WhileActive);
-		}
-	}
-}
-
 void UAbilitySystemComponent::PrintAllGameplayEffects() const
 {
 	ABILITY_LOG(Log, TEXT("Owner: %s. Avatar: %s"), *GetOwner()->GetName(), *AbilityActorInfo->AvatarActor->GetName());
@@ -2182,8 +2240,8 @@ float UAbilitySystemComponent::GetFilteredAttributeValue(const FGameplayAttribut
 {
 	float AttributeValue = 0.f;
 
-	UE_CLOG(!SourceTags.TagQuery.IsEmpty(), LogAbilitySystem, Error, TEXT("GetFilteredAttributeValue: SourceTags cannot contain a TagQuery (it is ignored)"));
-	UE_CLOG(!SourceTags.IgnoreTags.IsEmpty(), LogAbilitySystem, Error, TEXT("GetFilteredAttributeValue: SourceTags cannot contain IgnoreTags (they are not used)"));
+	UE_CLOGF(!SourceTags.TagQuery.IsEmpty(), LogAbilitySystem, Error, "GetFilteredAttributeValue: SourceTags cannot contain a TagQuery (it is ignored)");
+	UE_CLOGF(!SourceTags.IgnoreTags.IsEmpty(), LogAbilitySystem, Error, "GetFilteredAttributeValue: SourceTags cannot contain IgnoreTags (they are not used)");
 
 	if (SourceTags.RequireTags.Num() == 0 && SourceTags.IgnoreTags.Num() == 0 && HandlesToIgnore.Num() == 0)
 	{
@@ -2219,7 +2277,7 @@ float UAbilitySystemComponent::GetFilteredAttributeValue(const FGameplayAttribut
 
 		if (CaptureSpec.AttemptCalculateAttributeMagnitude(Params, AttributeValue) == false)
 		{
-			UE_LOG(LogAbilitySystemComponent, Warning, TEXT("Failed to calculate Attribute %s. On: %s"), *Attribute.GetName(), *GetFullName());
+			UE_LOGF(LogAbilitySystemComponent, Warning, "Failed to calculate Attribute %ls. On: %ls", *Attribute.GetName(), *GetFullName());
 		}
 	}
 
@@ -3298,10 +3356,9 @@ void UAbilitySystemComponent::OnRep_SpawnedAttributes(const TArray<UAttributeSet
 
 void UAbilitySystemComponent::AddReplicatedInstancedAbility(UGameplayAbility* GameplayAbility)
 {
-	TArray<TObjectPtr<UGameplayAbility>>& ReplicatedAbilities = GetReplicatedInstancedAbilities_Mutable();
-	if (ReplicatedAbilities.Find(GameplayAbility) == INDEX_NONE)
+	if (AllReplicatedInstancedAbilities.Find(GameplayAbility) == INDEX_NONE)
 	{
-		ReplicatedAbilities.Add(GameplayAbility);
+		AllReplicatedInstancedAbilities.Add(GameplayAbility);
 		
 		if (IsUsingRegisteredSubObjectList() && IsReadyForReplication())
 		{
@@ -3313,7 +3370,7 @@ void UAbilitySystemComponent::AddReplicatedInstancedAbility(UGameplayAbility* Ga
 
 void UAbilitySystemComponent::RemoveReplicatedInstancedAbility(UGameplayAbility* GameplayAbility)
 {
-	const bool bWasRemoved = GetReplicatedInstancedAbilities_Mutable().RemoveSingle(GameplayAbility) > 0;
+	const bool bWasRemoved = AllReplicatedInstancedAbilities.RemoveSingle(GameplayAbility) > 0;
 	if (bWasRemoved && IsUsingRegisteredSubObjectList() && IsReadyForReplication())
 	{
 		RemoveReplicatedSubObject(GameplayAbility);
@@ -3322,17 +3379,15 @@ void UAbilitySystemComponent::RemoveReplicatedInstancedAbility(UGameplayAbility*
 
 void UAbilitySystemComponent::RemoveAllReplicatedInstancedAbilities()
 {
-	TArray<TObjectPtr<UGameplayAbility>>& ReplicatedAbilities = GetReplicatedInstancedAbilities_Mutable();
-
 	if (IsUsingRegisteredSubObjectList() && IsReadyForReplication())
 	{
-		for (UGameplayAbility* ReplicatedAbility : ReplicatedAbilities)
+		for (UGameplayAbility* ReplicatedAbility : AllReplicatedInstancedAbilities)
 		{
 			RemoveReplicatedSubObject(ReplicatedAbility);
 		}
 	}
 
-	ReplicatedAbilities.Empty();
+	AllReplicatedInstancedAbilities.Empty();
 }
 
 void UAbilitySystemComponent::OnSpawnedAttributesEndPlayed(AActor* InActor, EEndPlayReason::Type EndPlayReason)
@@ -3359,7 +3414,7 @@ void UAbilitySystemComponent::SetClientDebugStrings(TArray<FString>&& NewClientD
 	GetClientDebugStrings_Mutable() = NewClientDebugStrings;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 TArray<FString>& UAbilitySystemComponent::GetClientDebugStrings_Mutable()
 {
 	MARK_PROPERTY_DIRTY_FROM_NAME(UAbilitySystemComponent, ClientDebugStrings, this);
@@ -3388,6 +3443,7 @@ const TArray<FString>& UAbilitySystemComponent::GetServerDebugStrings() const
 	return ServerDebugStrings;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UAbilitySystemComponent::SetRepAnimMontageInfo(const FGameplayAbilityRepAnimMontage& NewRepAnimMontageInfo)
 {
 	GetRepAnimMontageInfo_Mutable() = NewRepAnimMontageInfo;

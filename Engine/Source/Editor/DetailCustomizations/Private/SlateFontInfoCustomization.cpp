@@ -219,19 +219,24 @@ FText FSlateFontInfoStructCustomization::GetFontSizeTooltipText() const
 
 float FSlateFontInfoStructCustomization::ConvertFontSizeFromNativeToDisplay(float NativeFontSize)
 {
+	float DisplaySize = 0.0f;
 	const UUserInterfaceSettings* UISettings = GetDefault<UUserInterfaceSettings>();
-	const float FontDisplayDPI = static_cast<float>(UISettings->GetFontDisplayDPI());
-	const float DisplayedSize = NativeFontSize * static_cast<float>(FontConstants::RenderDPI) / FontDisplayDPI;
-	return DisplayedSize;
+	if (UISettings)
+	{
+		DisplaySize = UISettings->ConvertFontSizeFromNativeToDisplay(NativeFontSize);
+	}
+	return DisplaySize;
 }
 
 float FSlateFontInfoStructCustomization::ConvertFontSizeFromDisplayToNative(float DisplayFontSize)
 {
+	float NativeSize = 0.0f;
 	const UUserInterfaceSettings* UISettings = GetDefault<UUserInterfaceSettings>();
-	const float FontDisplayDPI = static_cast<float>(UISettings->GetFontDisplayDPI());
-	const float NativeSize = DisplayFontSize * FontDisplayDPI / static_cast<float>(FontConstants::RenderDPI);
-	const float RoundedSize = FMath::GridSnap(NativeSize, 0.01f);
-	return RoundedSize;
+	if (UISettings)
+	{
+		NativeSize = UISettings->ConvertFontSizeFromDisplayToNative(DisplayFontSize);
+	}
+	return NativeSize;
 }
 
 TOptional<float> FSlateFontInfoStructCustomization::OnFontSizeGetValue() const
@@ -343,7 +348,7 @@ void FSlateFontInfoStructCustomization::OnFontChanged(const FAssetData& InAssetD
 		FontObjectProperty->GetOuterObjects(PropertyOuterObjects);
 		for(const UObject* OuterObject : PropertyOuterObjects)
 		{
-			UE_LOG(LogSlate, Warning, TEXT("FSlateFontInfo property '%s' on object '%s' was set to use a null UFont. Slate will be forced to use the fallback font path which may be slower."), *PropertyPath, *OuterObject->GetPathName());
+			UE_LOGF(LogSlate, Warning, "FSlateFontInfo property '%ls' on object '%ls' was set to use a null UFont. Slate will be forced to use the fallback font path which may be slower.", *PropertyPath, *OuterObject->GetPathName());
 		}
 	}
 }

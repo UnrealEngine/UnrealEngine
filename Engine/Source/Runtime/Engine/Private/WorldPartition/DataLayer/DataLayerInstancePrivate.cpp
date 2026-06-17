@@ -31,8 +31,6 @@ FName UDataLayerInstancePrivate::MakeName()
 
 void UDataLayerInstancePrivate::OnCreated()
 {
-	check(!GetDirectOuterWorldDataLayers()->HasDeprecatedDataLayers() || IsRunningCommandlet());
-
 	Modify(/*bAlwaysMarkDirty*/false);
 	FDataLayerUtils::SetDataLayerShortName(this, TEXT("DataLayer"));
 		

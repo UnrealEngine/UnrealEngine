@@ -48,6 +48,7 @@ float2 SSAO_DownsampledAOInverseSize;
 float2 SSAO_DownsampledAOUVViewportMin;
 float2 SSAO_DownsampledAOUVViewportMax;
 float2 SSAO_SvPositionScaleBias;
+uint SSAO_ShadingModelsExcludeMask;
 
 // could be moved to a more central spot
 // @param ScreenPos -1 .. 1
@@ -103,8 +104,9 @@ float3 GetWorldSpaceNormalFromAOInput(float2 UV, float4 SvPosition)
 	#if USE_AO_SETUP_AS_INPUT
 		// Low resolution normal computed in the setup (downscaled) pass.
 		WorldNormal = Texture2DSample(SSAO_SetupTexture, SSAO_Sampler, frac(UV)).xyz * 2 - 1;
-	#elif COMPUTE_SHADER || FORWARD_SHADING || SHADING_PATH_MOBILE
+	#elif COMPUTE_SHADER || FORWARD_SHADING || (SHADING_PATH_MOBILE && (!MOBILE_DEFERRED_SHADING || ALLOW_FRAMEBUFFER_FETCH))
 		// Async compute and forward shading don't have access to the gbuffer.
+		// for mobile case only multi-pass defferred can access gbuffer
 		WorldNormal = ReconstructNormalFromDepthBuffer(SvPosition);
 	#else
 #if SUBSTRATE_GBUFFER_FORMAT==1
@@ -118,9 +120,13 @@ float3 GetWorldSpaceNormalFromAOInput(float2 UV, float4 SvPosition)
 #else
 		// Otherwise sample Gbuffer normals if the shader model has normals.
 		FGBufferData GBuffer = GetGBufferData(UV, false);
-		if( GBuffer.ShadingModelID != SHADINGMODELID_HAIR )
+		bool bUseNormal = (GBuffer.ShadingModelID != SHADINGMODELID_HAIR);
+		#if	USE_SM_EXCLUDE_MASK
+			bUseNormal = bUseNormal & (((1u << GBuffer.ShadingModelID) & SSAO_ShadingModelsExcludeMask) == 0u);
+		#endif
+		if (bUseNormal)
 		{
-			WorldNormal = GetGBufferData(UV, false).WorldNormal;
+			WorldNormal = GBuffer.WorldNormal;
 		}
 #endif
 	#endif
@@ -387,4 +393,9 @@ float GetDepthFromAOInput(float2 UV)
 	// full resolution 
 	return CalcSceneDepth(UV);
 #endif
+}
+
+float2 UVToScreenPos(float2 UV, float2 Extent)
+{
+	return (UV * Extent - AOViewport_ScreenPosToViewportBias) / AOViewport_ScreenPosToViewportScale;
 }

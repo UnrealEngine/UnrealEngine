@@ -23,7 +23,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassStateTreeProcessors)
 
-CSV_DEFINE_CATEGORY(StateTreeProcessor, true);
+CSV_DEFINE_CATEGORY(MassStateTreeProcessor, false);
 
 namespace UE::MassBehavior
 {
@@ -52,7 +52,7 @@ void ForEachEntityInChunk(
 		{
 			const UObject* TraceOwner = Context.GetEntityManagerChecked().GetOwner();
 			TRACE_OBJECT(TraceOwner);
-			TRACE_INSTANCE(TraceOwner, Entity.AsNumber(), FObjectTrace::GetObjectId(TraceOwner), FMassEntityHandle::StaticStruct(), LexToString(Entity));
+			TRACE_INSTANCE(TraceOwner, Entity.AsNumber(), FObjectTrace::GetObjectId(TraceOwner), FMassEntityHandle::StaticStruct(), FString::Printf(TEXT("Entity[%d:%d]"), Entity.Index, Entity.SerialNumber));
 
 			FMassStateTreeExecutionContext StateTreeContext(MassStateTreeSubsystem, *StateTree, *InstanceData, Context);
 			StateTreeContext.SetEntity(Entity);
@@ -60,7 +60,7 @@ void ForEachEntityInChunk(
 
 			// Make sure all required external data are set.
 			{
-				CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTreeProcessorExternalDataValidation);
+				CSV_SCOPED_TIMING_STAT(MassStateTreeProcessor, ExternalDataValidation);
 				// TODO: disable this when not in debug.
 				if (!ensureMsgf(StateTreeContext.AreContextDataViewsValid(), TEXT("StateTree will not execute due to missing external data.")))
 				{
@@ -104,7 +104,7 @@ UMassStateTreeFragmentDestructor::UMassStateTreeFragmentDestructor()
 	: EntityQuery(*this)
 {
 	ExecutionFlags = static_cast<uint8>(UE::MassStateTree::ExecutionFlags);
-	ObservedType = FMassStateTreeInstanceFragment::StaticStruct();
+	ObservedTypes.Add(FMassStateTreeInstanceFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Remove;
 	bRequiresGameThreadExecution = true;
 }
@@ -197,8 +197,10 @@ void UMassStateTreeActivationProcessor::Execute(FMassEntityManager& EntityManage
 		{
 			UMassStateTreeSubsystem& MassStateTreeSubsystem = Context.GetMutableSubsystemChecked<UMassStateTreeSubsystem>();
 			const int32 NumEntities = Context.GetNumEntities();
-			// Check if we already reached the maximum for this frame
 			const EMassLOD::Type ChunkLOD = FMassSimulationVariableTickChunkFragment::GetChunkLOD(Context);
+			checkf(ChunkLOD != EMassLOD::Type::Max, TEXT("Attempting to activate a state tree with an uninitialized LOD"));
+
+			// Check if we already reached the maximum for this frame
 			if (ActivationCounts[ChunkLOD] > MaxActivationsPerLOD[ChunkLOD])
 			{
 				return;
@@ -313,14 +315,14 @@ void UMassStateTreeProcessor::SignalEntities(FMassEntityManager& EntityManager, 
 	UMassSignalSubsystem& SignalSubsystem = Context.GetMutableSubsystemChecked<UMassSignalSubsystem>();
 	
 	QUICK_SCOPE_CYCLE_COUNTER(StateTreeProcessor_Run);
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTreeProcessorExecute);
+	CSV_SCOPED_TIMING_STAT(MassStateTreeProcessor, Execute);
 
 	const double TimeInSeconds = EntityManager.GetWorld()->GetTimeSeconds();
 
 	auto TickFunc = [TimeInSeconds, &EntitySignals](FMassExecutionContext& ExecutionContext, TFunctionRef<void(FMassEntityHandle)> AddEntityToSignalFunc)
 		{
 			// Keep stats regarding the amount of tree instances ticked per frame
-			CSV_CUSTOM_STAT(StateTreeProcessor, NumTickedStateTree, ExecutionContext.GetNumEntities(), ECsvCustomStatOp::Accumulate);
+			CSV_CUSTOM_STAT(MassStateTreeProcessor, NumTickedStateTree, ExecutionContext.GetNumEntities(), ECsvCustomStatOp::Accumulate);
 
 			UMassStateTreeSubsystem& MassStateTreeSubsystem = ExecutionContext.GetMutableSubsystemChecked<UMassStateTreeSubsystem>();
 

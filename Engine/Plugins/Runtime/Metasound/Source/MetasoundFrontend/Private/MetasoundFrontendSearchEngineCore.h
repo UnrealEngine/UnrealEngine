@@ -37,7 +37,7 @@ namespace Metasound
 				TUniquePtr<FInterfaceTransactionStream> TransactionStream;
 			};
 
-			class FMapInterfaceRegistryTransactionsToInterfaceRegistryKeys : public IFrontendQueryMapStep
+			class FMapInterfaceRegistryTransactionsToInterfaceRegistryVersions : public IFrontendQueryMapStep
 			{
 			public:
 				virtual FFrontendQueryKey Map(const FFrontendQueryEntry& InEntry) const override;
@@ -64,35 +64,14 @@ namespace Metasound
 				virtual TArray<FFrontendQueryKey> Map(const FFrontendQueryEntry& InEntry) const override;
 			};
 
-			class FReduceInterfaceRegistryTransactionsToDefault : public IFrontendQueryReduceStep
-			{
-			public:
-				virtual void Reduce(const FFrontendQueryKey& InKey, FFrontendQueryPartition& InOutEntries) const override;
-			private:
-				static FInterfaceRegistryTransaction::FTimeType GetTransactionTimestamp(const FFrontendQueryEntry& InEntry);
-				static bool IsValidTransactionOfType(FInterfaceRegistryTransaction::ETransactionType InType, const FFrontendQueryEntry* InEntry);
-			};
-
-			class FTransformInterfaceRegistryTransactionToInterface : public IFrontendQueryTransformStep
-			{
-			public:
-				virtual void Transform(FFrontendQueryEntry::FValue& InValue) const override;
-			};
-
-			class FTransformInterfaceToInterfaceVersion : public IFrontendQueryTransformStep
-			{
-			public:
-				virtual void Transform(FFrontendQueryEntry::FValue& InValue) const override;
-			};
-
-			class FMapInterfaceToInterfaceNameAndMajorVersion : public IFrontendQueryMapStep
+			class FMapVersionToNameAndMajorVersion : public IFrontendQueryMapStep
 			{
 			public:
 				static FFrontendQueryKey GetKey(const FString& InName, int32 InMajorVersion);
 				virtual FFrontendQueryKey Map(const FFrontendQueryEntry& InEntry) const override;
 			};
 
-			class FReduceInterfacesToHighestVersion : public IFrontendQueryReduceStep
+			class FReduceToHighestVersion : public IFrontendQueryReduceStep
 			{
 			public:
 				virtual void Reduce(const FFrontendQueryKey& InKey, FFrontendQueryPartition& InOutEntries) const override;
@@ -106,7 +85,7 @@ namespace Metasound
 				virtual bool Filter(const FFrontendQueryEntry& InEntry) const override;
 			};
 
-			class FMapInterfaceToInterfaceName : public IFrontendQueryMapStep
+			class FMapVersionToName : public IFrontendQueryMapStep
 			{
 			public:
 				virtual FFrontendQueryKey Map(const FFrontendQueryEntry& InEntry) const override;
@@ -119,14 +98,11 @@ namespace Metasound
 			};
 
 			// Convert an array of partitions into an array of metasound frontend classes.
-			TArray<FMetasoundFrontendClass> BuildArrayOfClassesFromPartition(const FFrontendQueryPartition& InPartition);
+			TArray<FMetaSoundClassInfo> BuildArrayOfClassesFromPartition(const FFrontendQueryPartition& InPartition);
 
-			FMetasoundFrontendClass BuildSingleClassFromPartition(const FFrontendQueryPartition& InPartition);
+			FMetaSoundClassInfo BuildSingleClassFromPartition(const FFrontendQueryPartition& InPartition);
 
-			// Convert an array of partitions into an array of metasound frontend interfaces.
-			TArray<FMetasoundFrontendInterface> BuildArrayOfInterfacesFromPartition(const FFrontendQueryPartition& InPartition);
-
-			FMetasoundFrontendInterface BuildSingleInterfaceFromPartition(const FFrontendQueryPartition& InPartition);
+			FMetasoundFrontendVersion BuildSingleVersionFromPartition(const FFrontendQueryPartition& InPartition);
 
 			// Convert an array of partitions into an array of metasound frontend versions.
 			TArray<FMetasoundFrontendVersion> BuildArrayOfVersionsFromPartition(const FFrontendQueryPartition& InPartition);
@@ -153,25 +129,25 @@ namespace Metasound
 		//
 		// struct FQueryPolicyExample
 		// {
-		//		using ResultType = FMetasoundFrontendClass;
+		//		using ResultType = FMetaSoundClassInfo;
 		//
 		//		static FFrontendQuery CreateQuery()
 		//		{
 		//			using namespace SearchEngineQuerySteps;
 		//			FFrontendQuery Query;
 		//			Query.AddStep<FNodeClassRegistrationEvents>()
-		//				.AddStep<FMapRegistrationEventsToNodeRegistryKeys>()
+		//				.AddStep<FMapClassRegistrationEventsToNodeRegistryKeys>()
 		//				.AddStep<FReduceRegistrationEventsToCurrentStatus>()
-		//				.AddStep<FTransformRegistrationEventsToClasses>();
+		//				.AddStep<FTransformNodeClassRegistrationEventsToClassInfo>();
 		//			return Query;
 		//		}
 		//
 		//		static ResultType BuildResult(const FFrontendQueryPartition& InPartition)
 		//		{
-		//			FMetasoundFrontendClass MetaSoundClass;
+		//			FMetaSoundClassInfo MetaSoundClass;
 		//			if (ensureMsgf(InPartition.Num() > 0, TEXT("Cannot retrieve class from empty partition")))
 		//			{
-		//				MetaSoundClass = InPartition.CreateConstIterator()->Value.Get<FMetasoundFrontendClass>();
+		//				MetaSoundClass = InPartition.CreateConstIterator()->Value.Get<FMetaSoundClassInfo>();
 		//			}
 		//			return MetaSoundClass;
 		//		}
@@ -277,18 +253,18 @@ namespace Metasound
 		};
 
 		// Policy for finding the highest version registered interfaces by name.
-		struct FFindInterfaceWithHighestVersionQueryPolicy
+		struct FFindHighestVersionOfInterfaceQueryPolicy
 		{
-			using ResultType = FMetasoundFrontendInterface;
+			using ResultType = FMetasoundFrontendVersion;
 
 			static FFrontendQuery CreateQuery();
-			static FMetasoundFrontendInterface BuildResult(const FFrontendQueryPartition& InPartition);
+			static FMetasoundFrontendVersion BuildResult(const FFrontendQueryPartition& InPartition);
 		};
 
 		// Policy for finding all registered interfaces. 
 		struct FFindAllInterfacesQueryPolicy
 		{
-			using ResultType = TArray<FMetasoundFrontendInterface>;
+			using ResultType = TArray<FMetasoundFrontendVersion>;
 
 			static FFrontendQuery CreateQuery();
 			static ResultType BuildResult(const FFrontendQueryPartition& InPartition);
@@ -297,10 +273,10 @@ namespace Metasound
 		// Policy for finding all registered interfaces (including deprecated). 
 		struct FFindAllInterfacesIncludingAllVersionsQueryPolicy
 		{
-			using ResultType = TArray<FMetasoundFrontendInterface>;
+			using ResultType = TArray<FMetasoundFrontendVersion>;
 
 			static FFrontendQuery CreateQuery();
-			static TArray<FMetasoundFrontendInterface> BuildResult(const FFrontendQueryPartition& InPartition);
+			static TArray<FMetasoundFrontendVersion> BuildResult(const FFrontendQueryPartition& InPartition);
 		};
 
 		// Policy for finding all default interface versions for a given UClass
@@ -325,18 +301,20 @@ namespace Metasound
 			virtual ~FSearchEngineCore() = default;
 
 			virtual void Prime() override;
-			virtual bool FindClassWithHighestMinorVersion(const FMetasoundFrontendClassName& InName, int32 InMajorVersion, FMetasoundFrontendClass& OutClass) override;
 
-			virtual TArray<FMetasoundFrontendInterface> FindUClassDefaultInterfaces(FName InUClassName) override;
+			virtual bool FindRegisteredClass(const FMetasoundFrontendClassName& InName, int32 InMajorVersion, FMetaSoundClassInfo& OutClass) override;
+
 			virtual TArray<FMetasoundFrontendVersion> FindUClassDefaultInterfaceVersions(const FTopLevelAssetPath& InUClassPath) override;
 			virtual TArray<FMetasoundFrontendVersion> FindAllRegisteredInterfacesWithName(FName InInterfaceName) override;
+
+			virtual bool FindHighestInterfaceVersion(FName InInterfaceName, FMetasoundFrontendVersion& OutVersion) override;
 			virtual bool FindInterfaceWithHighestVersion(FName InInterfaceName, FMetasoundFrontendInterface& OutInterface) override;
 
 		private:
 			TSearchEngineQuery<FFindClassWithHighestMinorVersionQueryPolicy> FindClassWithHighestMinorVersionQuery;
 			TSearchEngineQuery<FFindAllRegisteredInterfacesWithNameQueryPolicy> FindAllRegisteredInterfacesWithNameQuery;
 			TSearchEngineQuery<FFindAllDefaultInterfaceVersionsForUClassQueryPolicy> FindAllDefaultInterfaceVersionsForUClassQuery;
-			TSearchEngineQuery<FFindInterfaceWithHighestVersionQueryPolicy> FindInterfaceWithHighestVersionQuery;
+			TSearchEngineQuery<FFindHighestVersionOfInterfaceQueryPolicy> FindHighestVersionOfInterfaceQueryPolicy;
 		};
 	}
 }

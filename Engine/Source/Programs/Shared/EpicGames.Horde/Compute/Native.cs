@@ -54,7 +54,7 @@ namespace EpicGames.Horde.Compute
 
 			public static EventHandle CreateNew(string? name, EventResetMode resetMode, bool initialState, HandleInheritability handleInheritability)
 			{
-				Native.SECURITY_ATTRIBUTES securityAttributes = new Native.SECURITY_ATTRIBUTES();
+				Native.SECURITY_ATTRIBUTES securityAttributes = new();
 				securityAttributes.nLength = Marshal.SizeOf(securityAttributes);
 				securityAttributes.bInheritHandle = (handleInheritability == HandleInheritability.Inheritable) ? 1 : 0;
 

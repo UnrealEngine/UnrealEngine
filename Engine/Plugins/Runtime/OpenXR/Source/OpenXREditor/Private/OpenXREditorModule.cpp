@@ -18,10 +18,10 @@ void FOpenXREditorModule::StartupModule()
 	UEditorPerformanceSettings* EditorPerformanceSettings = GetMutableDefault<UEditorPerformanceSettings>();
 	if (EditorPerformanceSettings->bOverrideMaxViewportRenderingResolution)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Existing value for UEditorPerformanceSettings::MaxViewportRenderingResolution will be overriden for OpenXR."));
+		UE_LOGF(LogTemp, Warning, "Existing value for UEditorPerformanceSettings::MaxViewportRenderingResolution will be overriden for OpenXR.");
 	}
 
-	UE_LOG(LogTemp, Log, TEXT("OpenXR ignores max viewport resolution in editor to support full HMD resolutions."));
+	UE_LOGF(LogTemp, Log, "OpenXR ignores max viewport resolution in editor to support full HMD resolutions.");
 	EditorPerformanceSettings->bOverrideMaxViewportRenderingResolution = true;
 	EditorPerformanceSettings->MaxViewportRenderingResolution = 0;
 

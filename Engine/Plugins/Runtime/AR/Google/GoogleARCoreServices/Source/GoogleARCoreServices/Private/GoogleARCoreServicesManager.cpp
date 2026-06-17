@@ -111,7 +111,7 @@ bool FGoogleARCoreServicesManager::InitARSystem()
 	}
 	else
 	{
-		UE_LOG(LogGoogleARCoreServices, Log, TEXT("No valid ARSystem is found. GoogleARCoreServices will be disabled."));
+		UE_LOGF(LogGoogleARCoreServices, Log, "No valid ARSystem is found. GoogleARCoreServices will be disabled.");
 		return false;
 	}
 }

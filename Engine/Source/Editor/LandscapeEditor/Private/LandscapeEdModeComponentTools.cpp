@@ -155,7 +155,7 @@ public:
 	virtual FText GetDisplayMessage() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_Selection_Message", "Paint a mask on the Landscape to protect areas from editing."); };
 
 	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::SelectComponent | (GLandscapeEditRenderMode & ELandscapeEditRenderMode::BitMaskForMask); }
-	virtual bool SupportsMask() override { return false; }
+	virtual bool SupportsMask() const override { return false; }
 };
 
 //
@@ -168,7 +168,7 @@ class FLandscapeToolStrokeMask : public FLandscapeToolStrokeBase
 public:
 	FLandscapeToolStrokeMask(FEdModeLandscape* InEdMode, FEditorViewportClient* InViewportClient, const FLandscapeToolTarget& InTarget)
 		: Super(InEdMode, InViewportClient, InTarget)
-		, Cache(InTarget)
+		, Cache(InTarget.LandscapeInfo.Get())
 	{
 	}
 
@@ -266,9 +266,9 @@ public:
 	virtual FText GetDisplayMessage() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_Mask_Message", "Region Selection"); };
 
 	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::SelectRegion | (GLandscapeEditRenderMode & ELandscapeEditRenderMode::BitMaskForMask); }
-	virtual bool SupportsMask() override { return true; }
+	virtual bool SupportsMask() const override { return true; }
 
-	virtual ELandscapeToolType GetToolType() override { return ELandscapeToolType::Mask; }
+	virtual ELandscapeToolType GetToolType() const override { return ELandscapeToolType::Mask; }
 };
 
 //
@@ -281,7 +281,7 @@ class FLandscapeToolStrokeVisibility : public FLandscapeToolStrokeBase
 public:
 	FLandscapeToolStrokeVisibility(FEdModeLandscape* InEdMode, FEditorViewportClient* InViewportClient, const FLandscapeToolTarget& InTarget)
 		: Super(InEdMode, InViewportClient, InTarget)
-		, Cache(InTarget)
+		, Cache(InTarget.LandscapeInfo.Get())
 	{
 	}
 
@@ -303,7 +303,7 @@ public:
 			BrushInfo.GetInclusiveBounds(X1, Y1, X2, Y2);
 
 			// Invert when holding Shift
-			bool bInvert = InteractorPositions[InteractorPositions.Num() - 1].bModifierPressed;
+			bool bInvert = InteractorPositions.Last().bModifierPressed;
 
 			// Tablet pressure
 			float Pressure = ViewportClient->Viewport->IsPenActive() ? ViewportClient->Viewport->GetTabletPressure() : 1.0f;
@@ -361,11 +361,22 @@ public:
 	virtual FText GetDisplayMessage() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_Visibility_Message", "This tool will allow you to mask out the visibility and collision of areas of your Landscape when used in conjunction with the Landscape Hole Material."); };
 
 	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::None | (GLandscapeEditRenderMode & ELandscapeEditRenderMode::BitMaskForMask); }
-	virtual bool SupportsMask() override { return false; }
+	virtual bool SupportsMask() const override { return false; }
 
-	virtual ELandscapeToolTargetTypeFlags GetSupportedTargetTypes() override
+	virtual ELandscapeToolTargetType GetSupportedTargetType() const override
 	{
-		return ELandscapeToolTargetTypeFlags::Visibility;
+		return ELandscapeToolTargetType::Visibility;
+	}
+
+	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const ULandscapeLayerInfoObject* InLayerInfo, bool bInIsModifierPressed, bool bInIsAlternateModifierPressed) const override
+	{
+		if (InLayerInfo != ALandscapeProxy::VisibilityLayer)
+		{
+			return ELandscapeTargetLayerActionType::None;
+		}
+
+		const bool bInvert = bInIsModifierPressed;
+		return bInvert ? ELandscapeTargetLayerActionType::Inverted : ELandscapeTargetLayerActionType::Normal;
 	}
 };
 
@@ -529,7 +540,7 @@ public:
 	virtual FText GetDisplayMessage() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_MoveToLevel_Message", "Move the selected components, via using the Selection tool, to the current streaming level.  This makes it possible to move sections of a Landscape into a streaming level so that they will be streamed in and out with that level, optimizing the performance of the Landscape."); };
 
 	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::SelectComponent | (GLandscapeEditRenderMode & ELandscapeEditRenderMode::BitMaskForMask); }
-	virtual bool SupportsMask() override { return false; }
+	virtual bool SupportsMask() const override { return false; }
 };
 
 //
@@ -723,10 +734,10 @@ public:
 	virtual FText GetDisplayMessage() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_AddComponent_Message", "Create new components for the current Landscape, one at a time.  The cursor shows a green wireframe where new components can be added."); };
 
 	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::None | (GLandscapeEditRenderMode & ELandscapeEditRenderMode::BitMaskForMask); }
-	virtual bool SupportsMask() override { return false; }
+	virtual bool SupportsMask() const override { return false; }
 
 	// Sphere traces can result in components being added at a good distance from any neighboring components, because it intersects against a virtual plane
-	virtual bool UseSphereTrace() override { return false; }
+	virtual bool UseSphereTrace() const override { return false; }
 
 	virtual bool CanToolBeActivated() const override
 	{ 
@@ -942,7 +953,7 @@ public:
 	virtual FText GetDisplayMessage() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_DeleteComponent_Message", "Delete selected components . If no components are currently selected, deletes the component highlighted under the mouse cursor. "); };
 
 	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::SelectComponent | (GLandscapeEditRenderMode & ELandscapeEditRenderMode::BitMaskForMask); }
-	virtual bool SupportsMask() override { return false; }
+	virtual bool SupportsMask() const override { return false; }
 };
 
 //
@@ -953,12 +964,16 @@ class FLandscapeToolStrokeCopy : public FLandscapeToolStrokeBase
 {
 	using Super = FLandscapeToolStrokeBase;
 
+protected:
+	using CacheType = ToolTarget::CacheClass;
+	using ValueType = CacheType::DataType;
+
 public:
 	FLandscapeToolStrokeCopy(FEdModeLandscape* InEdMode, FEditorViewportClient* InViewportClient, const FLandscapeToolTarget& InTarget)
 		: Super(InEdMode, InViewportClient, InTarget)
-		, Cache(InTarget)
-		, HeightCache(InTarget)
-		, WeightCache(InTarget)
+		, Cache(InTarget.LandscapeInfo.Get(), nullptr) // TODO [jonathan.bard] : this won't work for weightmaps
+		, HeightCache(InTarget.LandscapeInfo.Get())
+		, WeightCache(InTarget.LandscapeInfo.Get())
 	{
 	}
 
@@ -1001,7 +1016,7 @@ public:
 
 			TArray<uint16> HeightData;
 			TArray<uint8> WeightDatas; // Weight*Layers...
-			TArray<typename ToolTarget::CacheClass::DataType> Data;
+			TArray<ValueType> Data;
 
 			TSet<ULandscapeLayerInfoObject*> LayerInfoSet;
 
@@ -1088,7 +1103,7 @@ public:
 									}
 									else
 									{
-										typename ToolTarget::CacheClass::DataType OriginalValue = Data[index];
+										ValueType OriginalValue = Data[index];
 										if (EdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Heightmap)
 										{
 											GizmoPreData[LocalX + LocalY * 2].Data = Gizmo->GetNormalizedHeight(OriginalValue);
@@ -1252,7 +1267,7 @@ public:
 	}
 
 protected:
-	typename ToolTarget::CacheClass Cache;
+	CacheType Cache;
 	FLandscapeHeightCache HeightCache;
 	FLandscapeFullWeightCache WeightCache;
 };
@@ -1280,9 +1295,9 @@ public:
 		GLandscapeEditRenderMode |= (this->EdMode && this->EdMode->CurrentToolTarget.LandscapeInfo.IsValid() && this->EdMode->CurrentToolTarget.LandscapeInfo->SelectedRegion.Num()) ? ELandscapeEditRenderMode::SelectRegion : ELandscapeEditRenderMode::SelectComponent;
 	}
 
-	virtual ELandscapeToolTargetTypeFlags GetSupportedTargetTypes() override
+	virtual ELandscapeToolTargetType GetSupportedTargetType() const override
 	{
-		return UE::Landscape::GetLandscapeToolTargetTypeAsFlags(ToolTarget::TargetType);
+		return ToolTarget::TargetType;
 	}
 
 	virtual bool BeginTool(FEditorViewportClient* ViewportClient, const FLandscapeToolTarget& InTarget, const FVector& InHitLocation) override
@@ -1316,13 +1331,18 @@ class FLandscapeToolStrokePaste : public FLandscapeToolStrokeBase
 {
 	using Super = FLandscapeToolStrokeBase;
 
+protected:
+	using CacheType = ToolTarget::CacheClass;
+	using ValueType = CacheType::DataType;
+
 public:
 	FLandscapeToolStrokePaste(FEdModeLandscape* InEdMode, FEditorViewportClient* InViewportClient, const FLandscapeToolTarget& InTarget)
 		: Super(InEdMode, InViewportClient, InTarget)
-		, Cache(InTarget)
-		, HeightCache(InTarget)
-		, WeightCache(InTarget)
+		, Cache(InTarget.LandscapeInfo.Get(), nullptr) // this won't work for weightmaps (we need to pass the targeted target layers), but this tool is currently not implemented for that case
+		, HeightCache(InTarget.LandscapeInfo.Get())
+		, WeightCache(InTarget.LandscapeInfo.Get())
 	{
+		static_assert(ToolTarget::TargetType == ELandscapeToolTargetType::Heightmap, "This tool is currently only implemented for FHeightmapToolTarget as of now");
 	}
 
 	void Apply(FEditorViewportClient* ViewportClient, FLandscapeBrush* Brush, const ULandscapeEditorObject* UISettings, const TArray<FLandscapeToolInteractorPosition>& InteractorPositions)
@@ -1389,7 +1409,7 @@ public:
 
 			TArray<uint16> HeightData;
 			TArray<uint8> WeightDatas; // Weight*Layers...
-			TArray<typename ToolTarget::CacheClass::DataType> Data;
+			TArray<ValueType> Data;
 
 			if (bApplyToAll)
 			{
@@ -1537,7 +1557,7 @@ public:
 								}
 								else
 								{
-									Data[index] = static_cast<typename ToolTarget::CacheClass::DataType>(FMath::Lerp(OriginalValue, DestValue, PaintAmount));
+									Data[index] = static_cast<ValueType>(FMath::Lerp(OriginalValue, DestValue, PaintAmount));
 								}
 							}
 						}
@@ -1578,7 +1598,7 @@ public:
 	}
 
 protected:
-	typename ToolTarget::CacheClass Cache;
+	CacheType Cache;
 	FLandscapeHeightCache HeightCache;
 	FLandscapeFullWeightCache WeightCache;
 };
@@ -1611,9 +1631,9 @@ public:
 		bUseGizmoRegion = InbUseGizmoRegion;
 	}
 
-	virtual ELandscapeToolTargetTypeFlags GetSupportedTargetTypes() override
+	virtual ELandscapeToolTargetType GetSupportedTargetType() const override
 	{
-		return UE::Landscape::GetLandscapeToolTargetTypeAsFlags(ToolTarget::TargetType);
+		return ToolTarget::TargetType;
 	}
 
 	virtual ELandscapeLayerUpdateMode GetBeginToolContentUpdateFlag() const override { return ELandscapeLayerUpdateMode::Update_All_Editing; }
@@ -1656,6 +1676,35 @@ public:
 		}
 
 		return FLandscapeToolBase<FLandscapeToolStrokePaste<ToolTarget>>::MouseMove(ViewportClient, Viewport, x, y);
+	}
+
+	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const ULandscapeLayerInfoObject* InLayerInfo, bool bInIsModifierPressed, bool bInIsAlternateModifierPressed) const override
+	{
+		ALandscapeGizmoActiveActor* Gizmo = this->EdMode->UISettings->CurrentGizmoActor.Get();
+		// Cache and copy in Gizmo's region...
+		if (this->EdMode->CurrentToolTarget.LandscapeInfo.IsValid() && Gizmo && Gizmo->GetRootComponent())
+		{
+			if (Gizmo->SelectedData.Num() == 0)
+			{
+				const bool bApplyToAll = this->EdMode->UISettings->bApplyToAllTargets;
+				if (this->EdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Heightmap)
+				{
+					return ELandscapeTargetLayerActionType::Normal;
+				}
+				else if (bApplyToAll)
+				{
+					// This tool will only change values on a layer if it is part of the copied data :
+					return Gizmo->LayerInfos.Contains(InLayerInfo) ? ELandscapeTargetLayerActionType::Normal : ELandscapeTargetLayerActionType::None;
+				}
+				else
+				{
+					// This is not handled ATM (see comment in ctor) and will need to be addressed if the copy paste tool becomes available in paint mode 
+					checkNoEntry();
+				}
+			}
+		}
+
+		return ELandscapeTargetLayerActionType::None;
 	}
 
 protected:
@@ -1829,7 +1878,7 @@ public:
 	virtual FText GetDisplayMessage() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_NewLandscape_Message", "Create or import a new heightmap.  Assign a material and configure the components.  When you are ready to create your new Landscape, press the Create button in the lower-right corner of this panel. "); };
 
 	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::None | (GLandscapeEditRenderMode & ELandscapeEditRenderMode::BitMaskForMask); }
-	virtual bool SupportsMask() override { return false; }
+	virtual bool SupportsMask() const override { return false; }
 
 	virtual void EnterTool() override
 	{
@@ -2287,7 +2336,7 @@ public:
 	virtual FText GetDisplayMessage() const override { return LOCTEXT("LandscapeMode_ResizeLandscape_Message", "Change Landscape Component Size"); };
 
 	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::None | (GLandscapeEditRenderMode & ELandscapeEditRenderMode::BitMaskForMask); }
-	virtual bool SupportsMask() override { return false; }
+	virtual bool SupportsMask() const override { return false; }
 
 	virtual void EnterTool() override
 	{
@@ -2354,7 +2403,7 @@ public:
 
 	virtual bool UsesTransformWidget() const { return true; }
 	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::SelectComponent | (GLandscapeEditRenderMode & ELandscapeEditRenderMode::BitMaskForMask); }
-	virtual bool SupportsMask() override { return false; }
+	virtual bool SupportsMask() const override { return false; }
 
 	virtual FVector GetWidgetLocation() const override
 	{

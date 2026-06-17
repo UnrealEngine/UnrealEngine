@@ -4,10 +4,6 @@
 #include "Core/Types.h"
 #include "Math/SlopeUtils.h"
 #include "Mesh/Meshers/IsoTriangulator/IsoCell.h"
-#include "UI/Display.h"
-#ifdef CADKERNEL_DEV
-#include "UI/DefineForDebug.h"
-#endif
 
 namespace UE::CADKernel
 {
@@ -54,35 +50,11 @@ public:
 
 	void Triangulate()
 	{
-		FTimePoint StartTime = FChrono::Now();
-#ifdef DEBUG_BOWYERWATSON
-		F3DDebugSession DelaunayDebugSession(bDisplay, TEXT("Delaunay Algo"));
-#endif // DEBUG_DELAUNAY
-
 		Vertices.Sort([](const TPair<int32, FVector2d>& Vertex1, const TPair<int32, FVector2d>& Vertex2) {return (Vertex1.Value.X + Vertex1.Value.Y) > (Vertex2.Value.X + Vertex2.Value.Y); });
 
-#ifdef DEBUG_BOWYERWATSON
-		if (bDisplay)
-		{
-			F3DDebugSession _(TEXT("Vertices"));
-			for (const TPair<int32, FVector2d>& Vertex : Vertices)
-			{
-				//F3DDebugSession _(TEXT("Vertex"));
-				DisplayPoint2DWithScale(Vertex.Value , EVisuProperty::YellowPoint, Vertex.Key);
-			}
-			//Wait();
-		}
-#endif
 		// initialization of Bowyer & Watson algorithm with a bounding mesh of the vertex cloud 
 		// i.e. 2 triangles defined by the corners of the offset vertices bounding box
 		MakeBoundingMesh();
-
-#ifdef DEBUG_BOWYERWATSON_STEP
-		DisplayTriangles();
-		Wait(bDisplay);
-
-		static int32 StopIndex = 206;
-#endif
 
 		EdgeVertexIndices.Reserve(TriangleSet.Num() * 6);
 
@@ -104,16 +76,6 @@ public:
 			AdditionalTriangleIndices.Reset(VerticesCount);
 
 			const FVector2d& NewVertex = Vertices[VertexIndex].Value;
-
-#ifdef DEBUG_BOWYERWATSON_STEP
-			F3DDebugSession _(bDisplay, FString::Printf(TEXT("Step %d"), VIndex));
-			if (bDisplay)
-			{
-				F3DDebugSession _(TEXT("New Point"));
-				DisplayPoint(NewVertex * DisplayScale, EVisuProperty::YellowPoint, Vertices[VertexIndex].Key);
-				Wait(VIndex >= StopIndex);
-			}
-#endif
 
 			bool bHaveDoubt = false;
 			
@@ -165,13 +127,6 @@ public:
 				}
 			}
 
-#ifdef DEBUG_BOWYERWATSON_STEP
-			if (bHaveDoubt && (VIndex >= StopIndex))
-			{
-				F3DDebugSession A(bDisplay, TEXT("HaveDoubt"));
-				DisplaySelectedTrianglesAndComplements();
-			}
-#endif
 			if (!bHaveDoubt)
 			{
 				bHaveDoubt = !DoSelectedTrianglesFormSinglePartition();
@@ -206,14 +161,6 @@ public:
 					}
 				}
 			}
-
-#ifdef DEBUG_BOWYERWATSON_STEP
-			if (VIndex == StopIndex)
-			{
-				DisplaySelectedTrianglesAndComplements(); 
-				Wait();
-			}
-#endif
 
 			if (AdditionalTriangleIndices.Num() > 0)
 			{
@@ -279,22 +226,6 @@ public:
 
 						FVector2d CandidateVertex = Vertices[CandidateVertexIndex].Value;
 
-#ifdef DEBUG_BOWYERWATSON_STEP_2
-						if (VIndex == StopIndex)
-						{
-							DisplaySelectedTrianglesBoundary(BoundaryVertexToSlope);
-							{
-								F3DDebugSession A(TEXT("New Sel triangle"));
-								DisplayTriangle(TriangleIndex, EVisuProperty::YellowCurve);
-							}
-							{
-								F3DDebugSession A(TEXT("Candidate Point"));
-								DisplayPoint(Vertices[CandidateVertexIndex].Value * DisplayScale, EVisuProperty::BluePoint);
-							}
-							Wait();
-						}
-#endif
-
 						double NewVertexSlope = ComputeSlope(NewVertex, CandidateVertex);
 
 						int32 StartIndex = -1;
@@ -318,14 +249,6 @@ public:
 						double SlopeNewEndMinusPi = ComputeSlope(NewVertex, EndPoint) - Slope::RightSlope;
 						double SlopeEndCandidate = ComputePositiveSlope(EndPoint, CandidateVertex, SlopeNewEndMinusPi);
 
-#ifdef DEBUG_BOWYERWATSON_STEP_2
-						if (VIndex == StopIndex)
-						{
-							DisplayLocalVoronoiDiagram(CandidateVertex, NewVertex, StartPoint, EndPoint);
-							Wait();
-						}
-#endif
-
 						if (SlopeStartCandidate > 0 && SlopeStartCandidate < Slope::RightSlope && SlopeEndCandidate > Slope::ThreeRightSlope && SlopeEndCandidate < Slope::TwoPiSlope)
 						{
 							bTriangleHasBeenAdded = true;
@@ -339,52 +262,17 @@ public:
 							}
 							BoundaryVertex.Add(CandidateVertexIndex);
 							SelectedTriangleIndices.Add(TriangleIndex);
-
-#ifdef DEBUG_BOWYERWATSON_STEP_2
-							if (VIndex == StopIndex)
-							{
-								DisplaySelectedTriangles();
-								Wait();
-							}
-#endif
 						}
 						TriangleIndex = -1;
 					}
 				}
 			}
 
-#ifdef DEBUG_BOWYERWATSON_STEP
-			if (VIndex >= StopIndex)
-			{
-				DisplaySelectedTriangles();
-				Wait();
-			}
-#endif
-
 			EdgeVertexIndices.Reset(VerticesCount);
  			FindBoundaryEdgesOfSelectedTriangles(EdgeVertexIndices);
 
 			// make the new triangles : Each new triangle is defined by an edge of the boundary and the new vertex 
-#ifdef DEBUG_BOWYERWATSON_STEP
-			if (bDisplay && VIndex >= StopIndex)
 			{
-				F3DDebugSession _(TEXT("To remesh"));
-				for (int32 EdgeIndex = 0; EdgeIndex < EdgeVertexIndices.Num(); EdgeIndex += 2)
-				{
-					if (EdgeVertexIndices[EdgeIndex] < 0)
-					{
-						continue;
-					}
-					DisplaySegment(Vertices[EdgeVertexIndices[EdgeIndex]].Value * DisplayScale, Vertices[EdgeVertexIndices[EdgeIndex + 1]].Value * DisplayScale, 0, EVisuProperty::YellowCurve);
-				}
-				Wait();
-			}
-#endif
-			{
-#ifdef DEBUG_BOWYERWATSON_STEP
-				F3DDebugSession _(bDisplay && VIndex >= StopIndex, TEXT("New Triangles"));
-#endif
-
 				// The deleted triangles are replaced by the new ones
 				int32 EdgeIndex = 0;
 				for (int32 TriangleIndex : SelectedTriangleIndices)
@@ -394,14 +282,6 @@ public:
 						EdgeIndex += 2;
 					}
 					TriangleSet[TriangleIndex].Set(EdgeVertexIndices[EdgeIndex + 1], EdgeVertexIndices[EdgeIndex], VertexIndex, Vertices);
-#ifdef DEBUG_BOWYERWATSON_STEP
-					if (bDisplay && VIndex >= StopIndex)
-					{
-						//F3DDebugSession A(TEXT("Triangle"));
-						DisplayTriangle(TriangleIndex, EVisuProperty::BlueCurve);
-						//Wait();
-					}
-#endif
 
 					EdgeIndex += 2;
 				}
@@ -413,34 +293,9 @@ public:
 						continue;
 					}
 					TriangleSet.Emplace(EdgeVertexIndices[EdgeIndex + 1], EdgeVertexIndices[EdgeIndex], VertexIndex, Vertices);
-#ifdef DEBUG_BOWYERWATSON_STEP
-					if (bDisplay && VIndex >= StopIndex)
-					{
-						//F3DDebugSession A(TEXT("Triangle"));
-						DisplayTriangle(TriangleSet.Num() - 1, EVisuProperty::BlueCurve);
-						//Wait();
-					}
-#endif
 				}
 			}
-
-#ifdef DEBUG_BOWYERWATSON_STEP
-			if (bDisplay)
-			{
-				DisplayTriangles();
-				Wait(VIndex >= StopIndex);
-			}
-#endif
 		}
-
-#ifdef DEBUG_BOWYERWATSON
-		if (bDisplay)
-		{
-			// The final mesh
-			DisplayTriangles();
-			Wait(bDisplay);
-		}
-#endif
 
 		// Find all Edges and their type (inner edge or boundary edge)
 		EdgeVertexIndices.Reset(TriangleSet.Num() * 6);
@@ -490,10 +345,6 @@ public:
 				EndVertex = StartVertex;
 			}
 		}
-#ifdef DEBUG_BOWYERWATSON
-		DisplayEdges();
-		//Wait();
-#endif
 
 		// the bounding mesh vertices are removed
 		Vertices.SetNum(VerticesCount);
@@ -806,162 +657,6 @@ private:
 			}
 		}
 	}
-
-#ifdef DEBUG_BOWYERWATSON
-	void DisplayEdges()
-	{
-		if (!bDisplay)
-		{
-			return;
-		}
-
-		F3DDebugSession _(TEXT("Edges"));
-		for (int32 Index = 0; Index < EdgeVertexIndices.Num(); Index += 2)
-		{
-			if (EdgeInstanceCount[Index / 2] < 2)
-			{
-				DisplaySegment(Vertices[EdgeVertexIndices[Index]].Value * DisplayScale, Vertices[EdgeVertexIndices[Index + 1]].Value * DisplayScale, 0, EVisuProperty::YellowCurve);
-			}
-			else
-			{
-				DisplaySegment(Vertices[EdgeVertexIndices[Index]].Value * DisplayScale, Vertices[EdgeVertexIndices[Index + 1]].Value * DisplayScale, 0, EVisuProperty::PurpleCurve);
-			}
-		}
-	};
-
-	void DisplayTriangles()
-	{
-		if (!bDisplay)
-		{
-			return;
-		}
-
-		F3DDebugSession _(TEXT("Triangles"));
-		for (int32 Index = 0; Index < TriangleSet.Num(); Index++)
-		{
-			DisplayTriangle(Index, EVisuProperty::BlueCurve);
-		}
-		//Wait();
-	};
-
-	void DisplaySelectedTriangles()
-	{
-		if (!bDisplay)
-		{
-			return;
-		}
-
-		F3DDebugSession _(TEXT("Selected Triangles"));
-		for (int32 Index : SelectedTriangleIndices)
-		{
-			//F3DDebugSession _(TEXT("Triangle"));
-			DisplayTriangle(Index, EVisuProperty::BlueCurve);
-		}
-		//Wait();
-	};
-
-	void DisplaySelectedTrianglesAndComplements()
-	{
-		if (!bDisplay)
-		{
-			return;
-		}
-
-		DisplaySelectedTriangles(); 
-
-		{
-			F3DDebugSession A(bDisplay, TEXT("Select Triangles Add"));
-			for (int32 TriangleIndex : AdditionalTriangleIndices)
-			{
-				if (TriangleIndex < 0)
-				{
-					continue;
-				}
-				DisplayTriangle(TriangleIndex, EVisuProperty::YellowCurve);
-			}
-		}
-	}
-
-
-	void DisplayTriangle(int32 Index, EVisuProperty Property)
-	{
-		if (!bDisplay)
-		{
-			return;
-		}
-
-		DisplaySegment(Vertices[TriangleSet[Index].VertexIndices[0]].Value * DisplayScale, Vertices[TriangleSet[Index].VertexIndices[1]].Value * DisplayScale, 0, Property);
-		DisplaySegment(Vertices[TriangleSet[Index].VertexIndices[1]].Value * DisplayScale, Vertices[TriangleSet[Index].VertexIndices[2]].Value * DisplayScale, 0, Property);
-		DisplaySegment(Vertices[TriangleSet[Index].VertexIndices[2]].Value * DisplayScale, Vertices[TriangleSet[Index].VertexIndices[0]].Value * DisplayScale, 0, Property);
-		//Wait();
-	};
-
-	void DisplaySelectedTrianglesBoundary(TArray<TPair<int32, double>> VertexToSlop)
-	{
-		F3DDebugSession A(TEXT("Selected Triangles Boundary"));
-
-		FVector2d Previous = Vertices[VertexToSlop[VertexToSlop.Num() - 1].Key].Value;
-		for (int Index = 0; Index < VertexToSlop.Num(); ++Index)
-		{
-			FVector2d VertexPoint = Vertices[VertexToSlop[Index].Key].Value;
-			DisplayPoint(VertexPoint * DisplayScale, EVisuProperty::GreenPoint);
-			DisplaySegment(VertexPoint * DisplayScale, Previous * DisplayScale, 0, EVisuProperty::GreenCurve);
-			Previous = VertexPoint;
-		}
-	}
-
-	void DisplayLocalVoronoiDiagram(const FVector2d& CandidateVertex, const FVector2d& NewVertex, const FVector2d& StartPoint, const FVector2d& EndPoint)
-	{
-		F3DDebugSession B(TEXT("Voronoi Diagram"));
-		{
-			F3DDebugSession A(TEXT("New	Vertex"));
-			DisplayPoint(NewVertex * DisplayScale, EVisuProperty::RedPoint);
-		}
-		{
-			F3DDebugSession A(TEXT("Candidate"));
-			DisplayPoint(CandidateVertex * DisplayScale, EVisuProperty::BluePoint);
-		}
-		{
-			F3DDebugSession A(TEXT("Start"));
-			DisplayPoint(StartPoint * DisplayScale, EVisuProperty::YellowPoint);
-
-			FVector2d Normal = NewVertex - StartPoint;
-			constexpr double HalfPi = -DOUBLE_PI / 2.;
-			Normal.Normalize();
-			FVector2d Tangent = Normal.Rotate(HalfPi) * 1000.;
-			FVector2d TangentPoint = StartPoint + Tangent;
-
-			DisplaySegment(StartPoint * DisplayScale, TangentPoint * DisplayScale, 1, EVisuProperty::YellowCurve);
-			DisplaySegment(NewVertex * DisplayScale, StartPoint * DisplayScale, 1, EVisuProperty::YellowCurve);
-		}
-
-		{
-			F3DDebugSession A(TEXT("Start - Candidate"));
-			DisplaySegment(StartPoint * DisplayScale, CandidateVertex * DisplayScale, 1, EVisuProperty::YellowCurve);
-		}
-
-		{
-			F3DDebugSession A(TEXT("End"));
-			DisplayPoint(EndPoint * DisplayScale, EVisuProperty::OrangePoint);
-
-			FVector2d Normal = NewVertex - EndPoint;
-			constexpr double HalfPi = DOUBLE_PI / 2.;
-			Normal.Normalize();
-			FVector2d Tangent = Normal.Rotate(HalfPi) * 1000.;
-			FVector2d TangentPoint = EndPoint + Tangent;
-
-			DisplaySegment(EndPoint * DisplayScale, TangentPoint * DisplayScale, 1, EVisuProperty::OrangeCurve);
-			DisplaySegment(NewVertex * DisplayScale, EndPoint * DisplayScale, 1, EVisuProperty::OrangeCurve);
-		}
-
-		{
-			F3DDebugSession A(TEXT("End - Candidate"));
-			DisplaySegment(EndPoint * DisplayScale, CandidateVertex * DisplayScale, 1, EVisuProperty::OrangeCurve);
-		}
-	}
-
-#endif
-
 };
 
 }

@@ -192,5 +192,26 @@ UE5_RELEASE_VERSION(SplineComponentReparameterizeOnLoad, 60)
 // Add solver and fabric property support to the schema based Cloth USD importer
 UE5_RELEASE_VERSION(AddSimulationPropertySupportToClothUSDImportNodeV2, 61)
 
+// Audio section: add bRepeating property alongside legacy bLooping
+UE5_RELEASE_VERSION(AudioSectionRepeating, 62)
+
+// mesh_part: Serialize body/shape associations separately, new Verse interface serialization, enforce unique shape names
+UE5_RELEASE_VERSION(MeshPartAssetUserDataBodyShapeSeparateAndInterfaceFNameAndUniqueShapeNames, 63)
+
+// USkeleton no longer serializes the FSmartNameContainer legacy payload; drained only for assets older than this version
+UE5_RELEASE_VERSION(RemovedSmartNameContainerPayload, 64)
+
+// Composite plugin: UCompositeDepthMeshComponent's default StaticMesh is no longer set on the CDO
+UE5_RELEASE_VERSION(CompositeDepthMeshDefaultRemovedFromCDO, 65)
+
+// Add RotationBlendSpace enum to FAnimNode_BlendProfileLayeredBlend, replacing bMeshSpaceRotationBlend
+UE5_RELEASE_VERSION(BlendProfileLayeredBlendRotationSpace, 66)
+
+// Add guarding against negative blend times in AlphaBlends
+UE5_RELEASE_VERSION(AlphaBlendNegativeBlendTimeGuard, 67)
+
+// Audio section: add bPlayUntilFinished property and stop using CompletionMode for play/stop decisions
+UE5_RELEASE_VERSION(AudioSectionPlayUntilFinished, 68)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_RELEASE_VERSION

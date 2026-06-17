@@ -6,6 +6,7 @@
 
 #include "PhysicsReplication.h"
 #include "PhysicsReplicationLOD.h"
+#include "Physics/PhysicsReplicationQuantization.h"
 #include "Engine/World.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
@@ -19,6 +20,7 @@
 #include "Chaos/DebugDrawQueue.h"
 #include "Chaos/Particles.h"
 #include "Chaos/Island/IslandManager.h"
+#include "RewindData.h"
 
 
 namespace CharacterMovementCVars
@@ -86,6 +88,15 @@ namespace RenderInterpolationCVars
 	static FAutoConsoleVariableRef CVarRenderInterpDebugDrawResimBoxScale(TEXT("p.RenderInterp.DebugDraw.ResimBoxScale"), RenderInterpDebugDrawResimBoxScale, TEXT("Draw debug lines for physics render interpolation, also needs p.Chaos.DebugDraw.Enabled set"));
 }
 
+namespace PhysicsReplicationLODCVars
+{
+	// Defined in PhysicsReplicationLOD.cpp.
+
+	extern int32 TransitionExtrapFrameMin;
+	extern float TransitionExtrapFraction;
+	extern bool bTransitionModeDebugLog;
+}
+
 namespace PhysicsReplicationCVars
 {
 	int32 SkipSkeletalRepOptimization = 1;
@@ -120,6 +131,9 @@ namespace PhysicsReplicationCVars
 	{
 		extern bool bApplyPredictiveInterpolationWhenBehindServer;
 
+		bool bResimulateSleepDesync = true;
+		static FAutoConsoleVariableRef CVarResimulateSleepDesync(TEXT("np2.Resim.ResimulateSleepDesync"), bResimulateSleepDesync, TEXT("Set if sleeping discrepancy between client and server should trigger a resimulation. Not enabling this can lead to client desyncing continuously if the server is sleeping and not sending data to client while the client object is still dynamic."));
+
 		bool bRuntimeCorrectionEnabled = false;
 		static FAutoConsoleVariableRef CVarResimRuntimeCorrectionEnabled(TEXT("np2.Resim.RuntimeCorrectionEnabled"), bRuntimeCorrectionEnabled, TEXT("Apply positional and rotational runtime corrections while within resim trigger distance."));
 
@@ -129,8 +143,11 @@ namespace PhysicsReplicationCVars
 		bool bRuntimeCorrectConnectedBodies = true;
 		static FAutoConsoleVariableRef CVarResimRuntimeCorrectConnectedBodies(TEXT("np2.Resim.RuntimeCorrectConnectedBodies"), bRuntimeCorrectConnectedBodies, TEXT("If true runtime position and rotation correction will also shift transform of any connected physics objects. Used if RuntimeCorrectionEnabled is true."));
 
-		bool bDisableReplicationOnInteraction = true;
+		bool bDisableReplicationOnInteraction = false;
 		static FAutoConsoleVariableRef CVarResimDisableReplicationOnInteraction(TEXT("np2.Resim.DisableReplicationOnInteraction"), bDisableReplicationOnInteraction, TEXT("If a resim object interacts with another object not running resimulation, deactivate that objects replication until interaction stops."));
+
+		bool bKeepResimStateForNonResimReplicatedObjects = false;
+		static FAutoConsoleVariableRef CVarResimKeepResimStateForNonResimReplicatedObjects(TEXT("np2.Resim.KeepResimStateForNonResimReplicatedObjects"), bKeepResimStateForNonResimReplicatedObjects, TEXT("When false, move objects back to their pre-resim state at the end of a resimulation if they are not set to use resimulation as replication mode."));
 
 		float PosStabilityMultiplier = 0.5f;
 		static FAutoConsoleVariableRef CVarResimPosStabilityMultiplier(TEXT("np2.Resim.PosStabilityMultiplier"), PosStabilityMultiplier, TEXT("Recommended range between 0.0-1.0. Lower value means more stable positional corrections."));
@@ -229,7 +246,7 @@ namespace PhysicsReplicationCVars
 		static FAutoConsoleVariableRef CVarPostResimWaitForUpdate(TEXT("np2.PredictiveInterpolation.PostResimWaitForUpdate"), bPostResimWaitForUpdate, TEXT("After a resimulation, wait for replicated states that correspond to post-resim state before processing replication again."));
 		
 		bool bVelocityBased = true;
-		static FAutoConsoleVariableRef CVarVelocityBased(TEXT("np2.PredictiveInterpolation.VelocityBased"), bVelocityBased, TEXT("When true, predictive interpolation replication mode will only apply linear velocity and angular velocity"));
+		static FAutoConsoleVariableRef CVarVelocityBased(TEXT("np2.PredictiveInterpolation.VelocityBased"), bVelocityBased, TEXT("When true, predictive interpolation replication mode will move objects replicate by applying linear velocity and angular velocity. When false, objects will move by transform shifting towards the target state."));
 		
 		bool bCorrectionAsVelocity = false;
 		static FAutoConsoleVariableRef CVarCorrectionAsVelocity(TEXT("np2.PredictiveInterpolation.CorrectionAsVelocity"), bCorrectionAsVelocity, TEXT("When true, predictive interpolation will apply positional and rotational offset correction as a velocity instead of as a transform shift."));
@@ -286,6 +303,11 @@ namespace PhysicsReplicationCVars
 		static FAutoConsoleVariableRef CVarTeleportDetectionVelocityMultiplier(TEXT("np2.PredictiveInterpolation.TeleportDetection.VelocityMultiplier"), TeleportDetectionVelocityMultiplier, TEXT("Multiplier to add leniency when checking if the previous or current velocity could cover the positional offset between previous and current target state. Higher value results in more lenient velocity comparison, i.e. less risk of triggering a hard snap when a teleport has not happened but also less likely to catch a teleport for objects that move while being teleported. Values under 1.0 are not recommended."));
 	}
 
+}
+
+namespace Chaos
+{
+	extern CHAOS_API int32 RewindBeforeAdvance;
 }
 
 
@@ -397,6 +419,16 @@ void FPhysicsReplication::RemoveReplicatedTarget(UPrimitiveComponent* Component)
 	
 	// Remove from FPhysicsObject flow
 	Chaos::FConstPhysicsObjectHandle PhysicsObject = Component->GetPhysicsObjectByName(NAME_None);
+	RemoveReplicatedTarget(PhysicsObject);
+}
+void FPhysicsReplication::RemoveReplicatedTarget(Chaos::FConstPhysicsObjectHandle PhysicsObject)
+{
+	// Remove from FPhysicsObject flow
+	if (!PhysicsObject)
+	{
+		return;
+	}
+
 	FReplicatedPhysicsTarget Target(PhysicsObject); // This creates a new but empty target and when it tries to update the current target in the async flow it will remove it from replication since it's empty.
 	ReplicatedTargetsQueue.Add(Target);
 }
@@ -422,20 +454,17 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 		return;
 	}
 
-	int32 LocalFrameOffset = 0; // LocalFrame = ServerFrame + LocalFrameOffset;
-	bool LocalFrameOffsetAssigned = false;
+	NetworkPhysicsTickOffsetAssigned = false;
+	NetworkPhysicsTickOffset = 0; // LocalFrame = ServerFrame - NetworkPhysicsTickOffset;
 
 	if (UPhysicsSettings::Get()->PhysicsPrediction.bEnablePhysicsPrediction)
 	{
 		if (UWorld* World = GetOwningWorld())
 		{
-			if (World->GetNetMode() == NM_Client)
+			if (APlayerController* PlayerController = World->GetFirstPlayerController())
 			{
-				if (APlayerController* PlayerController = World->GetFirstPlayerController())
-				{
-					LocalFrameOffsetAssigned = PlayerController->GetNetworkPhysicsTickOffsetAssigned();
-					LocalFrameOffset = PlayerController->GetNetworkPhysicsTickOffset();
-				}
+				NetworkPhysicsTickOffsetAssigned = PlayerController->GetNetworkPhysicsTickOffsetAssigned();
+				NetworkPhysicsTickOffset = PlayerController->GetNetworkPhysicsTickOffset();
 			}
 		}
 	}
@@ -444,6 +473,11 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 	if (PhysicsReplicationAsync)
 	{
 		PrepareAsyncData_External(PhysicErrorCorrection);
+		if (ensure(AsyncInput))
+		{
+			AsyncInput->NetworkPhysicsTickOffsetAssigned = NetworkPhysicsTickOffsetAssigned;
+			AsyncInput->NetworkPhysicsTickOffset = NetworkPhysicsTickOffset;
+		}
 	}
 
 	// Get the ping between this PC & the server
@@ -483,7 +517,7 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 
 							if (UpdatedState.Flags & ERigidBodyFlags::NeedsUpdate)
 							{
-								const int32 LocalFrame = PhysicsTarget.ServerFrame - LocalFrameOffset;
+								const int32 LocalFrame = PhysicsTarget.ServerFrame - NetworkPhysicsTickOffset;
 								const bool bRestoredState = ApplyRigidBodyState(DeltaSeconds, BI, PhysicsTarget, PhysicErrorCorrection, PingSecondsOneWay, LocalFrame, 0);
 
 								// Need to update the component to match new position.
@@ -505,29 +539,33 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 		if (bRemoveItr)
 		{
 			OnTargetRestored(Itr.Key().Get(), Itr.Value());
-			Itr.RemoveCurrent();
+			PendingDeleteFromComponentsToTargets.Add(Itr.Key());
 		}
 	}
 
-	// PhysicsObject replication flow
-	for (FReplicatedPhysicsTarget& PhysicsTarget : ReplicatedTargetsQueue)
+	for (TWeakObjectPtr<UPrimitiveComponent>& PrimitiveComponent : PendingDeleteFromComponentsToTargets)
 	{
-		const float PingSecondsOneWay = LocalPing * 0.5f * 0.001f;
+		ComponentsToTargets.Remove(PrimitiveComponent);
+	}
+	PendingDeleteFromComponentsToTargets.Reset();
 
-		// Queue up the target state for async replication
-		FPhysicsRepAsyncInputData AsyncInputData(PhysicsTarget.PhysicsObject);
-		AsyncInputData.TargetState = PhysicsTarget.TargetState;
-		AsyncInputData.Proxy = nullptr;
-		AsyncInputData.RepMode = PhysicsTarget.ReplicationMode;
-		AsyncInputData.ServerFrame = PhysicsTarget.ServerFrame;
-		AsyncInputData.LatencyOneWay = PingSecondsOneWay;
-		
-		if (LocalFrameOffsetAssigned)
+	if (AsyncInput)
+	{
+		// PhysicsObject replication flow
+		for (FReplicatedPhysicsTarget& PhysicsTarget : ReplicatedTargetsQueue)
 		{
-			AsyncInputData.FrameOffset = LocalFrameOffset;
-		}
+			const float PingSecondsOneWay = LocalPing * 0.5f * 0.001f;
 
-		AsyncInput->InputData.Add(AsyncInputData);
+			// Queue up the target state for async replication
+			FPhysicsRepAsyncInputData AsyncInputData(PhysicsTarget.PhysicsObject);
+			AsyncInputData.TargetState = PhysicsTarget.TargetState;
+			AsyncInputData.Proxy = nullptr;
+			AsyncInputData.RepMode = PhysicsTarget.ReplicationMode;
+			AsyncInputData.ServerFrame = PhysicsTarget.ServerFrame;
+			AsyncInputData.LatencyOneWay = PingSecondsOneWay;
+		
+			AsyncInput->InputData.Add(AsyncInputData);
+		}
 	}
 	ReplicatedTargetsQueue.Reset();
 
@@ -603,17 +641,17 @@ bool FPhysicsReplication::ApplyRigidBodyState(float DeltaSeconds, FBodyInstance*
 	// failure cases
 	if (!BI->IsInstanceSimulatingPhysics())
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Physics replicating on non-simulated body. (%s)"), *BI->GetBodyDebugName());
+		UE_LOGF(LogPhysics, Warning, "Physics replicating on non-simulated body. (%ls)", *BI->GetBodyDebugName());
 		return bRestoredState;
 	}
 	else if (NewQuatSizeSqr < UE_KINDA_SMALL_NUMBER)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Invalid zero quaternion set for body. (%s)"), *BI->GetBodyDebugName());
+		UE_LOGF(LogPhysics, Warning, "Invalid zero quaternion set for body. (%ls)", *BI->GetBodyDebugName());
 		return bRestoredState;
 	}
 	else if (FMath::Abs(NewQuatSizeSqr - 1.f) > UE_KINDA_SMALL_NUMBER)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Quaternion (%f %f %f %f) with non-unit magnitude detected. (%s)"),
+		UE_LOGF(LogPhysics, Warning, "Quaternion (%f %f %f %f) with non-unit magnitude detected. (%ls)",
 			NewState.Quaternion.X, NewState.Quaternion.Y, NewState.Quaternion.Z, NewState.Quaternion.W, *BI->GetBodyDebugName());
 		return bRestoredState;
 	}
@@ -746,7 +784,7 @@ bool FPhysicsReplication::ApplyRigidBodyState(float DeltaSeconds, FBodyInstance*
 #if !UE_BUILD_SHIPPING
 			if (PhysicsReplicationCVars::LogPhysicsReplicationHardSnaps && GetOwningWorld())
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Simulated HARD SNAP - \nCurrent Pos - %s, Target Pos - %s\n CurrentState.LinVel - %s, New Lin Vel - %s\nTarget Extrapolation Delta - %s, Is Replay? - %d, Is Asleep - %d, Prev Progress - %f, Prev Similarity - %f"),
+				UE_LOGF(LogTemp, Warning, "Simulated HARD SNAP - \nCurrent Pos - %ls, Target Pos - %ls\n CurrentState.LinVel - %ls, New Lin Vel - %ls\nTarget Extrapolation Delta - %ls, Is Replay? - %d, Is Asleep - %d, Prev Progress - %f, Prev Similarity - %f",
 					*CurrentState.Position.ToString(), *TargetPos.ToString(), *CurrentState.LinVel.ToString(), *NewState.LinVel.ToString(),
 					*ExtrapolationDeltaPos.ToString(), GetOwningWorld()->IsPlayingReplay(), !BI->IsInstanceAwake(), PrevProgress, PrevSimilarity);
 				if (bDidHardSnap)
@@ -755,11 +793,11 @@ bool FPhysicsReplication::ApplyRigidBodyState(float DeltaSeconds, FBodyInstance*
 				}
 				if (LinDiffSize > MaxLinearHardSnapDistance)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("Hard snap due to linear difference error"));
+					UE_LOGF(LogTemp, Warning, "Hard snap due to linear difference error");
 				}
 				else
 				{
-					UE_LOG(LogTemp, Warning, TEXT("Hard snap due to accumulated error"))
+					UE_LOGF(LogTemp, Warning, "Hard snap due to accumulated error")
 				}
 			}
 #endif
@@ -890,6 +928,20 @@ void FPhysicsReplicationAsync::OnPhysicsObjectUnregistered_Internal(Chaos::FCons
 
 	// Only clear Settings when PhysicsObject unregister (not when it stops replicating, hence why it's not baked into RemoveObjectFromReplication())
 	ObjectToSettings.Remove(PhysicsObject);
+	RemoveParticleSimDecaySettings(PhysicsObject);
+
+	Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+	if (Chaos::FGeometryParticleHandle* Handle = Interface.GetParticle(PhysicsObject))
+	{
+		if (Chaos::FPhysicsSolverBase* SolverBase = GetSolver())
+		{
+			if (Chaos::FRewindData* RewindData = SolverBase->GetRewindData())
+			{
+				// Stop forcing resim as follower 
+				RewindData->ForceResimAsFollower(Handle, false);
+			}
+		}
+	}
 }
 
 void FPhysicsReplicationAsync::RegisterSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject, TWeakPtr<const FNetworkPhysicsSettingsData> InSettings)
@@ -901,6 +953,27 @@ void FPhysicsReplicationAsync::RegisterSettings(Chaos::FConstPhysicsObjectHandle
 	}
 }
 
+TWeakPtr<FParticleSimDecaySettings> FPhysicsReplicationAsync::FindOrAddParticleSimDecaySettings(Chaos::FConstPhysicsObjectHandle PhysicsObject)
+{
+	if (PhysicsObject == nullptr)
+	{
+		return nullptr;
+	}
+
+	// Caller writes directly into the returned element
+	TSharedPtr<FParticleSimDecaySettings>& Entry = ParticleSimDecaySettings.FindOrAdd(PhysicsObject);
+	if (!Entry.IsValid())
+	{
+		Entry = MakeShared<FParticleSimDecaySettings>();
+	}
+	return Entry.ToWeakPtr();
+}
+
+void FPhysicsReplicationAsync::RemoveParticleSimDecaySettings(Chaos::FConstPhysicsObjectHandle PhysicsObject)
+{
+	ParticleSimDecaySettings.Remove(PhysicsObject);
+}
+
 void FPhysicsReplicationAsync::FetchObjectSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject)
 {
 	TWeakPtr<const FNetworkPhysicsSettingsData>* CustomSettings = ObjectToSettings.Find(PhysicsObject);
@@ -909,13 +982,117 @@ void FPhysicsReplicationAsync::FetchObjectSettings(Chaos::FConstPhysicsObjectHan
 
 void FPhysicsReplicationAsync::OnPostInitialize_Internal()
 {
-	Chaos::FPBDRigidsSolver& RigidsSolver = GetSolver()->CastChecked();
+	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	if (RigidsSolver == nullptr)
+	{
+		return;
+	}
 
-	RigidsSolver.SetPhysicsReplication_Internal(this);
+	RigidsSolver->SetPhysicsReplication_Internal(this);
+}
+
+void FPhysicsReplicationAsync::AddResimulationRequest_Internal(const float DeltaSeconds)
+{
+	//NOTE: This gets called if Chaos::RewindBeforeAdvance != 0 before the current physics frame execute any logic or callbacks
+
+	if (FPhysicsReplication::ShouldSkipPhysicsReplication())
+	{
+		return;
+	}
+
+	const FPhysicsReplicationAsyncInput* AsyncInput = GetConsumerInput_Internal();
+	if (!AsyncInput)
+	{
+		return;
+	}
+
+	NetworkPhysicsTickOffsetAssigned = AsyncInput->NetworkPhysicsTickOffsetAssigned;
+	NetworkPhysicsTickOffset = AsyncInput->NetworkPhysicsTickOffset;
+
+	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	check(RigidsSolver);
+	Chaos::FRewindData* RewindData = RigidsSolver->GetRewindData();
+
+	Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+	const int32 CurrentSolverFrame = RigidsSolver->GetCurrentFrame();
+
+	// Pass 1: per-asyncinput ingestion of received target states.
+	for (const FPhysicsRepAsyncInputData& InputData : AsyncInput->InputData)
+	{
+		if (InputData.TargetState.Flags == ERigidBodyFlags::None)
+		{
+			RemoveObjectFromReplication(InputData.PhysicsObject);
+			continue;
+		}
+
+		UpdateRewindDataTarget(InputData);
+		UpdateAsyncTarget(InputData, RigidsSolver);
+	}
+
+	// Pass 2: per-particle LOD + resim trigger
+	for (const FPhysicsRepAsyncInputData& InputData : AsyncInput->InputData)
+	{
+		if (InputData.TargetState.Flags == ERigidBodyFlags::None)
+		{
+			continue;
+		}
+
+		FReplicatedPhysicsTargetAsync* Target = ObjectToTarget.Find(InputData.PhysicsObject);
+		if (!Target)
+		{
+			continue;
+		}
+
+		if (Target->LastLODFrame == CurrentSolverFrame)
+		{
+			// Already processed this particle this frame, can happen if AsyncInput holds multiple InputData for the same particle
+			continue;
+		}
+
+		Target->SimDecayTimeScale = 1.0f;
+		ApplyPhysicsReplicationLOD(InputData.PhysicsObject, *Target, EPhysicsReplicationLODFlags::LODFlag_All);
+
+		if (Target->RepMode != EPhysicsReplicationMode::Resimulation)
+		{
+			continue;
+		}
+
+		// Enable rewind capture lazily on first sight of a resim-mode particle.
+		if (!RewindData)
+		{
+			RewindData = GetOrEnableRewindData(RigidsSolver);
+		}
+
+		if (!RewindData || !IsTargetValidForResim(*Target))
+		{
+			continue;
+		}
+
+		Chaos::FPBDRigidParticleHandle* RigidHandle = Interface.GetRigidParticle(InputData.PhysicsObject);
+		if (!RigidHandle)
+		{
+			continue;
+		}
+
+		// Target->ServerFrame is the latest after pass 1.
+		const int32 LocalFrame = Target->ServerFrame - Target->FrameOffset;
+		if (ShouldResimulateParticle(RigidHandle, *Target, DeltaSeconds) && LocalFrame > RewindData->GetBlockedResimFrame())
+		{
+			RewindData->RequestResimulation(LocalFrame, RigidHandle);
+		}
+	}
 }
 
 void FPhysicsReplicationAsync::OnPreSimulate_Internal()
 {
+	const FPhysicsReplicationAsyncInput* AsyncInput = GetConsumerInput_Internal();
+
+	if (AsyncInput)
+	{
+		NetworkPhysicsTickOffsetAssigned = AsyncInput->NetworkPhysicsTickOffsetAssigned;
+		NetworkPhysicsTickOffset = AsyncInput->NetworkPhysicsTickOffset;
+	}
+
 	if (FPhysicsReplication::ShouldSkipPhysicsReplication())
 	{
 		return;
@@ -928,7 +1105,7 @@ void FPhysicsReplicationAsync::OnPreSimulate_Internal()
 
 	// Early out if this is a resim frame
 	Chaos::FRewindData* RewindData = RigidsSolver->GetRewindData();
-	const bool bRewindDataExist = RewindData != nullptr;
+	bool bRewindDataExist = RewindData != nullptr;
 	if (bRewindDataExist && RewindData->IsResim())
 	{
 		// TODO, Handle the transition from post-resim to interpolation better (disabled by default, resim vs replication interaction is handled via FPhysicsReplicationAsync::CacheResimInteractions)
@@ -948,31 +1125,31 @@ void FPhysicsReplicationAsync::OnPreSimulate_Internal()
 		return;
 	}
 
-	if (const FPhysicsReplicationAsyncInput* AsyncInput = GetConsumerInput_Internal())
+	if (AsyncInput)
 	{
-		// Update async targets with target input
 		for (const FPhysicsRepAsyncInputData& Input : AsyncInput->InputData)
 		{
 			if (Input.TargetState.Flags == ERigidBodyFlags::None)
 			{
-				// Remove replication target
 				RemoveObjectFromReplication(Input.PhysicsObject);
 				continue;
 			}
 
-			if (!bRewindDataExist && Input.RepMode == EPhysicsReplicationMode::Resimulation)
+			// Verify the received target is on the same quantization grid as used for per-frame physics quantization
+			if (Input.ServerFrame > 0)
 			{
-				// We don't have rewind data but an actor is set to replicate using resimulation; we need to enable rewind capture.
-				if (ensure(Chaos::FPBDRigidsSolver::IsNetworkPhysicsPredictionEnabled() && RigidsSolver->IsUsingFixedDt()))
-				{
-					RigidsSolver->EnableRewindCapture();
-				}
+				UE::PhysicsReplicationQuantization::VerifyTargetOnGrid_Internal(
+					GetSolver(), Input.PhysicsObject, Input.ServerFrame,
+					Input.TargetState.Position, Input.TargetState.Quaternion,
+					Input.TargetState.LinVel, Input.TargetState.AngVel);
 			}
 
-			UpdateRewindDataTarget(Input);
-			UpdateAsyncTarget(Input, RigidsSolver);
-			
-			DebugDrawReplicationMode(Input);
+			// When Chaos::RewindBeforeAdvance != 0 these writes are done inside AddResimulationRequest_Internal()'s Pass 1 instead. Running them again here would clobber Target state established by Pass 2's LOD (TickCount, SimDecayTimeScale, the cached helpers). RewindCapture is lazy-enabled at the RequestResimulation call sites, so UpdateRewindDataTarget may no-op until the first resim trigger forces it on.
+			if (Chaos::RewindBeforeAdvance == 0)
+			{
+				UpdateRewindDataTarget(Input);
+				UpdateAsyncTarget(Input, RigidsSolver);
+			}
 
 			// Deprecated, legacy BodyInstance flow for Default Replication
 			if (Input.Proxy != nullptr)
@@ -982,6 +1159,13 @@ void FPhysicsReplicationAsync::OnPreSimulate_Internal()
 
 				const FPhysicsRepErrorCorrectionData& UsedErrorCorrection = Input.ErrorCorrection.IsSet() ? Input.ErrorCorrection.GetValue() : AsyncInput->ErrorCorrection;
 				DefaultReplication_DEPRECATED(Handle, Input, GetDeltaTime_Internal(), UsedErrorCorrection);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+				if (PhysicsReplicationCVars::DebugDrawShowRepMode)
+				{
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Input.TargetState.Position, FVector(10.0f, 10.0f, 10.0f), Input.TargetState.Quaternion, FColor::Green, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, 1.0f);
+				}
+#endif
 			}
 		}
 	}
@@ -992,6 +1176,177 @@ void FPhysicsReplicationAsync::OnPreSimulate_Internal()
 	}
 
 	ApplyTargetStatesAsync(GetDeltaTime_Internal());
+}
+
+void FPhysicsReplicationAsync::OnPostIntegrate_Internal()
+{
+	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	if (!RigidsSolver)
+	{
+		return;
+	}
+
+	Chaos::FRewindData* RewindData = RigidsSolver->GetRewindData();
+	const bool bIsResim = RewindData && RewindData->IsResim();
+
+	Chaos::FWritePhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
+
+	// Scale back the integration delta between Pre- and Post-integrate by TimeScale
+	auto ApplyDecay = [&](Chaos::FConstPhysicsObjectHandle Handle, float TimeScale)
+	{
+		if (TimeScale >= 1.0f)
+		{
+			return;
+		}
+
+		Chaos::FPBDRigidParticleHandle* Particle = Interface.GetRigidParticle(Handle);
+		if (!Particle || !Particle->IsDynamic())
+		{
+			return;
+		}
+
+		const Chaos::FVec3 PrePos = Particle->GetTransformXRCom().GetLocation();
+		const Chaos::FRotation3 PreRot = Particle->GetTransformXRCom().GetRotation();
+		const Chaos::FVec3 PreVel = Particle->GetPreV();
+		const Chaos::FVec3 PreAngVel = Particle->GetPreW();
+
+		const Chaos::FVec3 PostPos = Particle->GetTransformPQCom().GetLocation();
+		const Chaos::FRotation3 PostRot = Particle->GetTransformPQCom().GetRotation();
+		const Chaos::FVec3 PostVel = Particle->GetV();
+		const Chaos::FVec3 PostAngVel = Particle->GetW();
+
+		Particle->SetTransformPQCom(
+			PrePos + TimeScale * (PostPos - PrePos),
+			Chaos::FRotation3::Slerp(PreRot, PostRot, TimeScale).GetNormalized());
+		Particle->SetV(PreVel + TimeScale * (PostVel - PreVel));
+		Particle->SetW(PreAngVel + TimeScale * (PostAngVel - PreAngVel));
+
+		if (PhysicsReplicationLODCVars::bTransitionModeDebugLog)
+		{
+			const double DeltaLen = (PostPos - PrePos).Size();
+			const double ScaledLen = DeltaLen * TimeScale;
+			UE_LOGF(LogPhysics, Log, "[ReplicationLOD] Decay | Frame=%d Resim=%d TimeScale=%.3f | DeltaLen=%.3f ScaledLen=%.3f | PrePos=%.2f PostPos=%.2f ResultPos=%.2f"
+				, RigidsSolver->GetCurrentFrame(), bIsResim ? 1 : 0, TimeScale, DeltaLen, ScaledLen, PrePos.Size(), PostPos.Size(), (PrePos + TimeScale * (PostPos - PrePos)).Size());
+		}
+	};
+
+
+	if (bIsResim)
+	{
+		// On first resim step, min-merge per-particle FParticleSimDecaySettings into Target.SimDecayTimeScale
+		if (RigidsSolver->GetCurrentFrame() == RewindData->GetResimFrame())
+		{
+			const float ResimFrames = static_cast<float>(RewindData->GetLatestFrame() - RewindData->GetResimFrame());
+
+			for (const TPair<Chaos::FConstPhysicsObjectHandle, TSharedPtr<FParticleSimDecaySettings>>& Pair : ParticleSimDecaySettings)
+			{
+				FReplicatedPhysicsTargetAsync* ClampTarget = ObjectToTarget.Find(Pair.Key);
+				if (!ClampTarget)
+				{
+					continue;
+				}
+
+				const TSharedPtr<FParticleSimDecaySettings>& Settings = Pair.Value;
+
+				float TimeScale = Settings->StaticTimeScale;
+				if (Settings->bUseDynamicTimeScale && ResimFrames > 0.0f)
+				{
+					TimeScale = FMath::Clamp(
+						Settings->DynamicBase + (ResimFrames - Settings->InputPredictionFramesAverage) / ResimFrames,
+						Settings->DynamicMin, Settings->DynamicMax);
+				}
+
+				ClampTarget->SimDecayTimeScale = FMath::Min(ClampTarget->SimDecayTimeScale, TimeScale);
+
+				if (PhysicsReplicationLODCVars::bTransitionModeDebugLog)
+				{
+					UE_LOGF(LogPhysics, Log, "[ReplicationLOD] Clamp | ActualResimFrames=%.0f InputPredAvg=%.2f UseDynamic=%d | TimeScale=%.3f SimDecayTimeScale=%.3f (post min-merge)"
+						, ResimFrames, Settings->InputPredictionFramesAverage, Settings->bUseDynamicTimeScale ? 1 : 0
+						, TimeScale, ClampTarget->SimDecayTimeScale);
+				}
+			}
+		}
+
+		// Per-step decay during resim, applied to every replicated Target whose SimDecayTimeScale was reduced
+		for (const TPair<Chaos::FConstPhysicsObjectHandle, FReplicatedPhysicsTargetAsync>& Pair : ObjectToTarget)
+		{
+			ApplyDecay(Pair.Key, Pair.Value.SimDecayTimeScale);
+		}
+	}
+	else
+	{
+		// Runtime decay path: opt-in via Settings.bApplyDecayAtRuntime, suppressed when LOD has forced PI on the particle
+		for (const TPair<Chaos::FConstPhysicsObjectHandle, TSharedPtr<FParticleSimDecaySettings>>& Pair : ParticleSimDecaySettings)
+		{
+			if (!Pair.Value->bApplyDecayAtRuntime)
+			{
+				continue;
+			}
+
+			// Apply if we either don't have a target or if the target uses EPhysicsReplicationMode::Resimulation
+			// TODO: Use persistent particle replication mode API when implemented
+			const FReplicatedPhysicsTargetAsync* Target = ObjectToTarget.Find(Pair.Key);
+			if (Target && Target->RepMode != EPhysicsReplicationMode::Resimulation)
+			{
+				continue;
+			}
+
+			ApplyDecay(Pair.Key, Pair.Value->StaticTimeScale);
+		}
+	}
+}
+
+void FPhysicsReplicationAsync::OnPostSolve_Internal()
+{
+	if (FPhysicsReplication::ShouldSkipPhysicsReplication() || PhysicsReplicationCVars::ResimulationCVars::bKeepResimStateForNonResimReplicatedObjects)
+	{
+		return;
+	}
+
+	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	check(RigidsSolver);
+
+	// On final resimulation frame, revert non-resim replicated objects to their pre-resim state
+	Chaos::FRewindData* RewindData = RigidsSolver->GetRewindData();
+	if (RewindData && RewindData->IsFinalResim())
+	{
+		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+		for (auto Itr = ObjectToTarget.CreateIterator(); Itr; ++Itr)
+		{
+			FReplicatedPhysicsTargetAsync& Target = Itr.Value();
+			if (Target.RepMode == EPhysicsReplicationMode::Default || Target.RepMode == EPhysicsReplicationMode::PredictiveInterpolation)
+			{
+				Chaos::FConstPhysicsObjectHandle& PhysicsObject = Itr.Key();
+				if (Chaos::FGeometryParticleHandle* GeometryParticle = Interface.GetParticle(PhysicsObject))
+				{
+					Chaos::FParticleSimpleState* PreResimState = nullptr;
+					RewindData->GetPreResimState(GeometryParticle, PreResimState);
+					if (PreResimState)
+					{
+						if (Chaos::FPBDRigidParticleHandle* RigidParticle = GeometryParticle->CastToRigidParticle())
+						{
+							// Note, PostSolve happens before rigids update XR from PQ
+							RigidParticle->SetP(PreResimState->GetX());
+							RigidParticle->SetQ(PreResimState->GetR());
+							RigidParticle->SetV(PreResimState->GetV());
+							RigidParticle->SetW(PreResimState->GetW());
+						}
+						else if (Chaos::FKinematicGeometryParticleHandle* KinematicParticle = GeometryParticle->CastToKinematicParticle())
+						{
+							// Kinematic particles doesn't have PR so set XR directly
+							KinematicParticle->SetX(PreResimState->GetX());
+							KinematicParticle->SetR(PreResimState->GetR());
+							KinematicParticle->SetV(PreResimState->GetV());
+							KinematicParticle->SetW(PreResimState->GetW());
+						}
+
+						// Remove pre resim state
+						RewindData->RemovePreResimState(GeometryParticle);
+					}
+				}
+			}
+		}
+	}
 }
 
 FReplicatedPhysicsTargetAsync* FPhysicsReplicationAsync::AddObjectToReplication(Chaos::FConstPhysicsObjectHandle PhysicsObject)
@@ -1037,7 +1392,7 @@ void FPhysicsReplicationAsync::UpdateRewindDataTarget(const FPhysicsRepAsyncInpu
 	}
 
 	// If there is no FrameOffset set then we have not synced up physics ticks with the server yet so don't cache this data
-	if (Input.FrameOffset.IsSet() == false)
+	if (NetworkPhysicsTickOffsetAssigned == false)
 	{
 		return;
 	}
@@ -1058,10 +1413,12 @@ void FPhysicsReplicationAsync::UpdateRewindDataTarget(const FPhysicsRepAsyncInpu
 	if (Chaos::FGeometryParticleHandle* Handle = Interface.GetParticle(Input.PhysicsObject))
 	{
 		// Cache all target states inside RewindData
-		const int32 LocalFrame = Input.ServerFrame - *Input.FrameOffset;
+		const int32 LocalFrame = Input.ServerFrame - NetworkPhysicsTickOffset;
 		RewindData->SetTargetStateAtFrame(*Handle, LocalFrame, Chaos::FFrameAndPhase::EParticleHistoryPhase::PrePushData,
 			Input.TargetState.Position, Input.TargetState.Quaternion,
 			Input.TargetState.LinVel, FMath::DegreesToRadians(Input.TargetState.AngVel), (Input.TargetState.Flags & ERigidBodyFlags::Sleeping));
+
+		RewindData->ForceResimAsFollower(Handle, /*bForceResim*/ Input.RepMode == EPhysicsReplicationMode::None);
 	}
 }
 
@@ -1127,7 +1484,7 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 		const bool bPrevAllowTargetAltering = Target->bAllowTargetAltering;
 
 		// Cache if the physics frame offset has changed since last target
-		const bool bFrameOffsetCorrected = Target->FrameOffset != Input.FrameOffset;
+		const bool bFrameOffsetCorrected = Target->FrameOffset != NetworkPhysicsTickOffset;
 
 		// Set if the target is allowed to be altered after this update
 		Target->bAllowTargetAltering = !(Target->TargetState.Flags & ERigidBodyFlags::Sleeping) && !(Input.TargetState.Flags & ERigidBodyFlags::Sleeping);
@@ -1151,91 +1508,41 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 		Target->ReceiveFrame = CurrentFrame;
 		Target->TargetState = Input.TargetState;
 		Target->RepMode = Input.RepMode;
-		Target->FrameOffset = Input.FrameOffset.IsSet() ? *Input.FrameOffset : 0;
+		Target->FrameOffset = NetworkPhysicsTickOffset;
 		Target->TickCount = 0;
 		Target->AccumulatedSleepSeconds = 0.0f;
+		Target->SimDecayTimeScale = 1.0f;
 
 		// Update waiting state
 		Target->UpdateWaiting(Input.ServerFrame);
 
-		// Apply full Replication LOD on received target
-		ApplyPhysicsReplicationLOD(Input.PhysicsObject, *Target, EPhysicsReplicationLODFlags::LODFlag_All);
+		// Per-frame transient helper properties to continue Target update later in the frame
+		Target->bFrameOffsetCorrectedCached = bFrameOffsetCorrected;
+		Target->PrevTickCountCached = PrevTickCount;
+		Target->bPrevAllowTargetAlteringCached = bPrevAllowTargetAltering;
 
-		// Check if target is valid to use for resimulation and perform actions if not
-		CheckTargetResimValidity(*Target);
-
-		if (Target->RepMode == EPhysicsReplicationMode::PredictiveInterpolation)
+		// Teleport detection, we don't have specific data that tells us a teleport has happened on the server, so try to detect it by examining the previous and next state
+		if (PhysicsReplicationCVars::PredictiveInterpolationCVars::TeleportDetectionEnabled == 1 && !bFirstTarget && SendInterval > 0 && RigidsSolver->IsUsingFixedDt())
 		{
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			if (PhysicsReplicationCVars::PredictiveInterpolationCVars::bDrawDebugTargets)
+			const FVector PosOffset = (Input.TargetState.Position - Target->PrevPosTarget);
+			if (PosOffset.SizeSquared() > (PhysicsReplicationCVars::PredictiveInterpolationCVars::TeleportDetectionMinDistance * PhysicsReplicationCVars::PredictiveInterpolationCVars::TeleportDetectionMinDistance))
 			{
-				const FVector Offset = FVector(0.0f, 0.0f, PhysicsReplicationCVars::PredictiveInterpolationCVars::DrawDebugZOffset);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Input.TargetState.Position + Offset, FVector(15.0f, 15.0f, 15.0f), Input.TargetState.Quaternion, FColor::MakeRandomSeededColor(Input.ServerFrame), false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, 1.0f);
-			}
-#endif
+				const FVector Velocity = Input.TargetState.LinVel.SizeSquared() > PrevLinVel.SizeSquared() ? Input.TargetState.LinVel : PrevLinVel;
+				const float DeltaSeconds = (SendInterval * RigidsSolver->GetAsyncDeltaTime());
+				const float PossibleDistanceSquared = (Velocity * (DeltaSeconds * PhysicsReplicationCVars::PredictiveInterpolationCVars::TeleportDetectionVelocityMultiplier)).SizeSquared();
 
-			// TickCount is 0 by default at this point and when LOD is used, TickCount will be 0 if no LOD alignment was performed, in this case perform the normal target alignment
-			if (Target->TickCount == 0)
-			{
-				/** Target Alignment Feature
-				* With variable network conditions state inputs from the server can arrive both later or earlier than expected.
-				* Target Alignment can adjust for this to make replication act on a target in the timeline that the client is currently replicating in.
-				* 
-				* If SendInterval is 4 we expect TickCount to be 4. TickCount - SendInterval = 0, meaning the client and server has ticked physics the same amount between the target states.
-				* 
-				* If SendInterval is 4 and TickCount is 2 we have only simulated physics for 2 ticks with the previous target while the server had simulated physics 4 ticks between previous target and new target
-				*	TickCount - SendInterval = -2
-				*	To align this we need to adjust the new target by predicting backwards by 2 ticks, else the replication will start replicating towards a state that is 2 ticks further ahead than expected, making replication speed up.
-				* 
-				* Same goes for vice-versa:
-				* If SendInterval is 4 and TickCount is 6 we have simulated physics for 6 ticks with the previous target while the server had simulated physics 4 ticks between previous target and new target
-				*	TickCount - SendInterval = 2
-				*	To align this we need to adjust the new target by predicting forwards by 2 ticks, else the replication will start replicating towards a state that is 2 ticks behind than expected, making replication slow down.
-				* 
-				* Note that state inputs from the server can arrive fluctuating between above examples, but over time the alignment is evened out to 0.
-				* If the clients latency is raised or lowered since replication started there might be a consistent offset in the TickCount which is handled by TimeDilation of client physics through APlayerController::UpdateServerAsyncPhysicsTickOffset()
-				*/
-
-				// Run target alignment if we have been allowed to alter the target during the last two target updates
-				if (!bFirstTarget && bPrevAllowTargetAltering && Target->bAllowTargetAltering && !bFrameOffsetCorrected)
+				if (PossibleDistanceSquared < PosOffset.SizeSquared())
 				{
-					const int32 AdjustedAverageReceiveInterval = FMath::CeilToInt(Target->AverageReceiveInterval) * PhysicsReplicationCVars::PredictiveInterpolationCVars::TargetTickAlignmentClampMultiplier;
-
-					// Set the TickCount to the physics tick offset value from where we expected this target to arrive.
-					// If the client has ticked 2 times ahead from the last target and this target is 3 ticks in front of the previous target then the TickOffset should be -1
-					Target->TickCount = FMath::Clamp(PrevTickCount - Target->ReceiveInterval, -AdjustedAverageReceiveInterval, AdjustedAverageReceiveInterval);
-
-					// Apply target alignment if we aren't waiting for a newer state from the server
-					if (!Target->IsWaiting())
-					{
-						FPhysicsReplicationAsync::ExtrapolateTarget(*Target, Target->TickCount, GetDeltaTime_Internal());
-					}
+					// A teleport has most likely happened, set accumulated error seconds to above limit for hard snapping
+					// TODO: Don't piggyback on AccumulatedErrorSeconds (potentially implement ERigidBodyFlags::Teleported)
+					Target->AccumulatedErrorSeconds = PhysicsReplicationCVars::PredictiveInterpolationCVars::ErrorAccumulationSeconds + 1.0f;
 				}
 			}
-
-			// Teleport detection, we don't have specific data that tells us a teleport has happened on the server, so try to detect it by examining the previous and next state
-			if (PhysicsReplicationCVars::PredictiveInterpolationCVars::TeleportDetectionEnabled == 1 && !bFirstTarget && SendInterval > 0 && RigidsSolver->IsUsingFixedDt())
-			{
-				const FVector PosOffset = (Input.TargetState.Position - Target->PrevPosTarget);
-				if (PosOffset.SizeSquared() > (PhysicsReplicationCVars::PredictiveInterpolationCVars::TeleportDetectionMinDistance * PhysicsReplicationCVars::PredictiveInterpolationCVars::TeleportDetectionMinDistance))
-				{
-					const FVector Velocity = Input.TargetState.LinVel.SizeSquared() > PrevLinVel.SizeSquared() ? Input.TargetState.LinVel : PrevLinVel;
-					const float DeltaSeconds = (SendInterval * RigidsSolver->GetAsyncDeltaTime());
-					const float PossibleDistanceSquared = (Velocity * (DeltaSeconds * PhysicsReplicationCVars::PredictiveInterpolationCVars::TeleportDetectionVelocityMultiplier)).SizeSquared();
-
-					if (PossibleDistanceSquared < PosOffset.SizeSquared())
-					{
-						// A teleport has most likely happened, set accumulated error seconds to above limit for hard snapping
-						// TODO: Don't piggyback on AccumulatedErrorSeconds (potentially implement ERigidBodyFlags::Teleported)
-						Target->AccumulatedErrorSeconds = PhysicsReplicationCVars::PredictiveInterpolationCVars::ErrorAccumulationSeconds + 1.0f;
-					}
-				}
-			}
-
-			// Cache the position we received this target at, Predictive Interpolation will alter the target state but use this as the source position for reconciliation.
-			Target->PrevPosTarget = Input.TargetState.Position;
-			Target->PrevRotTarget = Input.TargetState.Quaternion;
 		}
+
+		// Cache the position we received this target at, Predictive Interpolation will alter the target state but use this as the source position for reconciliation.
+		Target->PrevPosTarget = Input.TargetState.Position;
+		Target->PrevRotTarget = Input.TargetState.Quaternion;
 	}
 
 	/** Cache the latest ping time */
@@ -1293,6 +1600,12 @@ void FPhysicsReplicationAsync::CacheResimInteractions()
 void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds)
 {
 	using namespace Chaos;
+	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	if (!RigidsSolver)
+	{
+		return;
+	}
+	const int32 CurrentSolverFrame = RigidsSolver->GetCurrentFrame();
 
 	/** Helper function to remove replicated target*/
 	auto RemoveTargetHelper = [this](TMap<Chaos::FConstPhysicsObjectHandle, FReplicatedPhysicsTargetAsync>::TIterator Itr, FGeometryParticleHandle* Handle)
@@ -1301,7 +1614,7 @@ void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds)
 		{
 			ReplicatedParticleIDs.Remove(Handle->ParticleID());
 		}
-		Itr.RemoveCurrent();
+		PendingDeleteFromObjectToTarget.Add(Itr.Key());
 	};
 
 	// PhysicsObject flow
@@ -1330,8 +1643,50 @@ void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds)
 		// Cache custom settings for this object if there are any
 		FetchObjectSettings(POHandle);
 
-		// Apply limited Replication LOD
-		ApplyPhysicsReplicationLOD(POHandle, Target, EPhysicsReplicationLODFlags::LODFlag_IslandCheck);
+		const bool bFreshInputThisFrame = (Target.ReceiveFrame == CurrentSolverFrame);
+
+		// Run LOD if not already done this frame
+		if (Target.LastLODFrame != CurrentSolverFrame)
+		{
+			Target.SimDecayTimeScale = 1.0f;
+			ApplyPhysicsReplicationLOD(POHandle, Target, EPhysicsReplicationLODFlags::LODFlag_All);
+		}
+
+		// Check new targets for resim validity
+		if (bFreshInputThisFrame)
+		{
+			CheckTargetResimValidity(Target);
+		}
+
+		// Predictive Interpolation prep
+		if (Target.RepMode == EPhysicsReplicationMode::PredictiveInterpolation)
+		{
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			if (PhysicsReplicationCVars::PredictiveInterpolationCVars::bDrawDebugTargets)
+			{
+				const FVector Offset = FVector(0.0f, 0.0f, PhysicsReplicationCVars::PredictiveInterpolationCVars::DrawDebugZOffset);
+				Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(
+					Target.PrevPosTarget + Offset, FVector(15.0f, 15.0f, 15.0f),
+					Target.PrevRotTarget,
+					FColor::MakeRandomSeededColor(Target.ServerFrame),
+					false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, 1.0f);
+			}
+#endif
+
+			// Align target state if new target, TickCount will be 0 if no LOD alignment was performed which means it's okay to perform the normal target alignment.
+			if (bFreshInputThisFrame && Target.TickCount == 0 && !Target.bFrameOffsetCorrectedCached)
+			{
+				if (Target.bPrevAllowTargetAlteringCached && Target.bAllowTargetAltering && !Target.IsWaiting())
+				{
+					Target.TickCount = Target.PrevTickCountCached - Target.ReceiveInterval;
+					const int32 AdjustedAverageReceiveInterval = FMath::CeilToInt(Target.AverageReceiveInterval) * PhysicsReplicationCVars::PredictiveInterpolationCVars::TargetTickAlignmentClampMultiplier;
+					const int32 TickAlignment = FMath::Clamp(Target.TickCount, -AdjustedAverageReceiveInterval, AdjustedAverageReceiveInterval);
+					FPhysicsReplicationAsync::ExtrapolateTarget(Target, TickAlignment, GetDeltaTime_Internal());
+				}
+			}
+		}
+
+		DebugDrawReplicationMode(POHandle, Target);
 
 		const EPhysicsReplicationMode RepMode = Target.IsWaiting() ? Target.RepModeOverride : Target.RepMode;
 		switch (RepMode)
@@ -1347,14 +1702,24 @@ void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds)
 			case EPhysicsReplicationMode::Resimulation:
 				bRemoveItr = ResimulationReplication(RigidHandle, Target, DeltaSeconds);
 				break;
+
+			case EPhysicsReplicationMode::None:
+				bRemoveItr = true;
+				break;
 		}
 		Target.TickCount++;
-			
+
 		if (bRemoveItr)
 		{
 			RemoveTargetHelper(Itr, RigidHandle);
 		}
 	}
+
+	for (Chaos::FConstPhysicsObjectHandle& PhysicsObject : PendingDeleteFromObjectToTarget)
+	{
+		ObjectToTarget.Remove(PhysicsObject);
+	}
+	PendingDeleteFromObjectToTarget.Reset();
 }
 
 void FPhysicsReplicationAsync::CheckTargetResimValidity(FReplicatedPhysicsTargetAsync& Target)
@@ -1370,13 +1735,15 @@ void FPhysicsReplicationAsync::CheckTargetResimValidity(FReplicatedPhysicsTarget
 		return;
 	}
 
-	Chaos::FRewindData* RewindData = RigidsSolver->GetRewindData();
+	Chaos::FRewindData* RewindData = GetOrEnableRewindData(RigidsSolver);
 	if (RewindData == nullptr)
 	{
+		// Can't perform resimulation without RewindData, revert to PredictiveInterpolation
+		Target.RepMode = EPhysicsReplicationMode::PredictiveInterpolation;
 		return;
 	}
 
-	const int32 LocalFrame = Target.ServerFrame - Target.FrameOffset;
+	const int32 LocalFrame = Target.ServerFrame - NetworkPhysicsTickOffset;
 	if (!RewindData->IsFrameWithinRewindHistory(LocalFrame))
 	{
 		if (LocalFrame < RewindData->GetEarliestFrame_Internal())
@@ -1394,63 +1761,212 @@ void FPhysicsReplicationAsync::CheckTargetResimValidity(FReplicatedPhysicsTarget
 			Target.RepMode = EPhysicsReplicationMode::PredictiveInterpolation;
 		}
 		
-		if (ResimOutOfBoundsCounter == 0)
+		if (NetworkPhysicsTickOffsetAssigned)
 		{
-			UE_LOG(LogPhysics, Warning, TEXT("FPhysicsReplication DESYNCED - received target frame (%d) out of rewind data bounds (%d, %d) - %s - Target will use %s")
-				, LocalFrame, RewindData->GetEarliestFrame_Internal(), RewindData->CurrentFrame()
-					, (LocalFrame < RewindData->GetEarliestFrame_Internal()) 
-					? TEXT("Client is far ahead of the server, server might be dropping frames.") 
+			if (ResimOutOfBoundsCounter == 0)
+			{
+				UE_LOGF(LogPhysics, Log, "FPhysicsReplication DESYNCED - received target ClientFrame: %d (ServerFrame: %d - FrameOffset: %d) out of rewind data bounds (%d, %d) - %ls - Target will use %ls"
+					, LocalFrame, Target.ServerFrame, NetworkPhysicsTickOffset, RewindData->GetEarliestFrame_Internal(), RewindData->CurrentFrame()
+					, (LocalFrame < RewindData->GetEarliestFrame_Internal())
+					? TEXT("Client is far ahead of the server, server might be dropping frames.")
 					: TEXT("Client is behind the server, client might be dropping frames."), *UEnum::GetValueAsString(Target.RepMode));
-		}
+			}
 
-		ResimOutOfBoundsCounter++;
-		ResimErrorLogTimer = 0;
+			ResimOutOfBoundsCounter++;
+			ResimErrorLogTimer = 0;
+		}
 	}
 	else
 	{
 		if (ResimOutOfBoundsCounter > 0 && ResimErrorLogTimer > PhysicsReplicationCVars::ResimulationCVars::LogOutOfBoundsTimeLimit)
 		{
-			UE_LOG(LogPhysics, Log, TEXT("FPhysicsReplication IN-SYNC - Received targets have now been within rewind data bounds again for at least %f seconds"), ResimErrorLogTimer);
+			UE_LOGF(LogPhysics, Log, "FPhysicsReplication IN-SYNC - Received targets have now been within rewind data bounds again for at least %f seconds", ResimErrorLogTimer);
 
 			ResimOutOfBoundsCounter = 0;
 		}
 	}
 }
 
-void FPhysicsReplicationAsync::ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsObjectHandle PhysicsObjectHandle, FReplicatedPhysicsTargetAsync& Target, const uint32 LODFLags)
+Chaos::FRewindData* FPhysicsReplicationAsync::GetOrEnableRewindData(Chaos::FPBDRigidsSolver* RigidsSolver)
 {
-	Chaos::FPBDRigidsSolver& RigidsSolver = GetSolver()->CastChecked();
+	if (RigidsSolver == nullptr)
+	{
+		return nullptr;
+	}
 
-	IPhysicsReplicationLODAsync* PhysRepLod = RigidsSolver.GetPhysicsReplicationLOD_Internal();
+	Chaos::FRewindData* RewindData = RigidsSolver->GetRewindData();
+	if (!RewindData)
+	{
+		if (Chaos::FPBDRigidsSolver::IsNetworkPhysicsPredictionEnabled() && RigidsSolver->IsUsingFixedDt())
+		{
+			RigidsSolver->EnableRewindCapture();
+			RewindData = RigidsSolver->GetRewindData();
+		}
+	}
+	return RewindData;
+}
+
+void FPhysicsReplicationAsync::ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsObjectHandle PhysicsObjectHandle, FReplicatedPhysicsTargetAsync& Target, const uint32 LODFlags)
+{
+	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	if (RigidsSolver == nullptr)
+	{
+		return;
+	}
+	const int32 CurrentFrame = RigidsSolver->GetCurrentFrame();
+
+	// Temporary target, don't apply LOD until we receive targets for specified server physics frames
+	if (Target.ServerFrame <= 0)
+	{
+		Target.RepMode = EPhysicsReplicationMode::PredictiveInterpolation;
+		Target.SimDecayTimeScale = 1.0f;
+
+		if (PhysicsReplicationLODCVars::bTransitionModeDebugLog)
+		{
+			Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+			const Chaos::FGeometryParticleHandle* DebugHandle = ReadInterface.GetParticle(PhysicsObjectHandle);
+			const FVector ParticlePos = DebugHandle ? DebugHandle->GetX() : FVector::ZeroVector;
+			const FVector TargetPos = Target.TargetState.Position;
+			UE_LOGF(LogPhysics, Log, "[ReplicationLOD] PreServer | CurrentFrame=%d ServerFrame=%d | ParticlePos=(%.2f,%.2f,%.2f) TargetStatePos=(%.2f,%.2f,%.2f) | RepMode=PredictiveInterpolation"
+				, RigidsSolver->GetCurrentFrame(), Target.ServerFrame
+				, ParticlePos.X, ParticlePos.Y, ParticlePos.Z
+				, TargetPos.X, TargetPos.Y, TargetPos.Z);
+		}
+		return;
+	}
+
+	IPhysicsReplicationLODAsync* PhysRepLod = RigidsSolver->GetPhysicsReplicationLOD_Internal();
 	if (!PhysRepLod || !PhysRepLod->IsEnabled())
 	{
 		return;
 	}
 
-	FPhysicsRepLodData* LodData = PhysRepLod->GetLODData_Internal(PhysicsObjectHandle, LODFLags);
-	if (LodData && LodData->DataAssigned)
+	FPhysicsRepLodData* LodData = PhysRepLod->GetLODData_Internal(PhysicsObjectHandle, LODFlags);
+	if (!LodData || !LodData->DataAssigned)
 	{
-		// Apply recommended replication mode
-		Target.RepMode = LodData->ReplicationMode;
+		return;
+	}
 
-		if (Target.RepMode == EPhysicsReplicationMode::PredictiveInterpolation)
+	const int32 LocalFrame = Target.ServerFrame - NetworkPhysicsTickOffset;
+	const int32 FullPredictionFrames = CurrentFrame - LocalFrame;
+	const float DeltaTime = static_cast<float>(RigidsSolver->GetAsyncDeltaTime());
+	const float FullPredictionTime = FullPredictionFrames * DeltaTime;
+
+	// Number of frames behind current frame that the LOD wants this particle to replicate at
+	const int32 AlignDistance = CurrentFrame - LodData->AlignedFrame;
+
+	/** Outer zone (Predictive Interpolation)
+	* - AlignedTime >= FullPredictionTime - LOD wants align the particle further back in time than the full prediction time, meaning the particle is outside of the transition zone.
+	* - AlignedFrame == 0 (no focal particle registered) - If we don't get recommended frame to align to we don't have a focal particle in LOD
+	* - FullPredictionFrames <= 0 - Server is ahead of client */
+	if (LodData->AlignedTime >= FullPredictionTime || LodData->AlignedFrame == 0 || FullPredictionFrames <= 0)
+	{
+		Target.RepMode = EPhysicsReplicationMode::PredictiveInterpolation;
+		Target.SimDecayTimeScale = 1.0f;
+		Target.LastLODFrame = CurrentFrame;
+
+		if (PhysicsReplicationLODCVars::bTransitionModeDebugLog)
 		{
-			const bool bShouldSleep = (Target.TargetState.Flags & ERigidBodyFlags::Sleeping) != 0;
-			int32 TargetClientFrame = (Target.ServerFrame - Target.FrameOffset);
-
-			// If we use Predicitve Interpolation and we should not sleep and the aligned frame from LOD is ahead of the target, perform LOD aligment extrapolation
-			if (!bShouldSleep && LodData->AlignedFrame > TargetClientFrame)
-			{
-				// Calculate how far to forward predict and extrapolate target by that amount
-				const int32 FullPredictionFrames = RigidsSolver.GetCurrentFrame() - TargetClientFrame;
-				const float FullPredictionTime = (FullPredictionFrames * GetDeltaTime_Internal());
-				const float AlignedPredictionTime = FullPredictionTime - LodData->AlignedTime;
-				FPhysicsReplicationAsync::ExtrapolateTarget(Target, AlignedPredictionTime);
-
-				// Update tick count based on LOD alignment
-				Target.TickCount = LodData->AlignedFrame - TargetClientFrame;
-			}
+			Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+			const Chaos::FGeometryParticleHandle* DebugHandle = ReadInterface.GetParticle(PhysicsObjectHandle);
+			const FVector ParticlePos = DebugHandle ? DebugHandle->GetX() : FVector::ZeroVector;
+			const FVector TargetPos = Target.TargetState.Position;
+			UE_LOGF(LogPhysics, Log, "[ReplicationLOD] OuterZone | CurrentFrame=%d LocalFrame=%d AlignedFrame=%d | FullPredictionFrames=%d FullPredictionTime=%.4f AlignedTime=%.4f | No extrapolation | ParticlePos=(%.2f,%.2f,%.2f) TargetStatePos=(%.2f,%.2f,%.2f) | RepMode=PredictiveInterpolation"
+				, CurrentFrame, LocalFrame, LodData->AlignedFrame
+				, FullPredictionFrames, FullPredictionTime, LodData->AlignedTime
+				, ParticlePos.X, ParticlePos.Y, ParticlePos.Z
+				, TargetPos.X, TargetPos.Y, TargetPos.Z);
 		}
+		return;
+	}
+
+	/** Inner zone(Resimulation with full forward prediction)
+	* - AlignedTime <= 0 - LOD wants to align this particle 0ms behind the current (forward predicted) timeline */
+	if (LodData->AlignedTime <= 0.0f)
+	{
+		Target.RepMode = EPhysicsReplicationMode::Resimulation;
+		Target.SimDecayTimeScale = 1.0f;
+		Target.LastLODFrame = CurrentFrame;
+
+		if (PhysicsReplicationLODCVars::bTransitionModeDebugLog)
+		{
+			UE_LOGF(LogPhysics, Log, "[ReplicationLOD] InnerZone | CurrentFrame=%d AlignedFrame=%d AlignedTime=%.4f | RepMode=Resimulation"
+				, CurrentFrame, LodData->AlignedFrame, LodData->AlignedTime);
+		}
+		return;
+	}
+
+	// Transition zone, choose between Extrapolation (PI + extrapolated target) and ResimDecay (Resimulation + SimulationDecay) based on a fraction-of-prediction threshold
+
+	// Number of frames closest to the latest received server state that use Extrapolation; the remainder of the transition zone uses ResimDecay
+	const int32 ExtrapFramesThreshold = FMath::Max(
+		PhysicsReplicationLODCVars::TransitionExtrapFrameMin,
+		FMath::CeilToInt(PhysicsReplicationLODCVars::TransitionExtrapFraction * FullPredictionFrames));
+	const int32 ExtrapolationFrameBoundary = LocalFrame + ExtrapFramesThreshold;
+
+	Target.LastLODFrame = CurrentFrame;
+
+	// Apply Extrapolation
+	if (LodData->AlignedFrame <= ExtrapolationFrameBoundary)
+	{
+		Target.RepMode = EPhysicsReplicationMode::PredictiveInterpolation;
+		Target.SimDecayTimeScale = 1.0f;
+
+		// Run target extrapolation for non-sleeping particle
+		const bool bShouldSleep = (Target.TargetState.Flags & ERigidBodyFlags::Sleeping) != 0;
+		const FVector ServerTargetPos = Target.TargetState.Position; // Pre-extrapolation snapshot for logs.
+		if (!bShouldSleep)
+		{
+			const float AlignedPredictionTime = FullPredictionTime - LodData->AlignedTime;
+			FPhysicsReplicationAsync::ExtrapolateTarget(Target, AlignedPredictionTime);
+			Target.TickCount = LodData->AlignedFrame - LocalFrame;
+		}
+
+		if (PhysicsReplicationLODCVars::bTransitionModeDebugLog)
+		{
+			Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+			const Chaos::FGeometryParticleHandle* DebugHandle = ReadInterface.GetParticle(PhysicsObjectHandle);
+			const FVector ParticlePos = DebugHandle ? DebugHandle->GetX() : FVector::ZeroVector;
+			const FVector ExtrapolatedTargetPos = Target.TargetState.Position;
+			const TCHAR* Tag = bShouldSleep ? TEXT("TransitionExtrapolationSleep") : TEXT("TransitionExtrapolation");
+			UE_LOGF(LogPhysics, Log, "[ReplicationLOD] %ls | CurrentFrame=%d LocalFrame=%d AlignedFrame=%d | FullPredictionFrames=%d FullPredictionTime=%.4f AlignedTime=%.4f | AlignDistance=%d ExtrapFramesThreshold=%d | ParticlePos=(%.2f,%.2f,%.2f) ServerTargetPos=(%.2f,%.2f,%.2f) ExtrapolatedTargetPos=(%.2f,%.2f,%.2f) | RepMode=PredictiveInterpolation"
+				, Tag
+				, CurrentFrame, LocalFrame, LodData->AlignedFrame
+				, FullPredictionFrames, FullPredictionTime, LodData->AlignedTime
+				, AlignDistance, ExtrapFramesThreshold
+				, ParticlePos.X, ParticlePos.Y, ParticlePos.Z
+				, ServerTargetPos.X, ServerTargetPos.Y, ServerTargetPos.Z
+				, ExtrapolatedTargetPos.X, ExtrapolatedTargetPos.Y, ExtrapolatedTargetPos.Z);
+		}
+		return;
+	}
+
+	// Apply ResimDecay
+	Target.RepMode = EPhysicsReplicationMode::Resimulation;
+
+	// Calculate TimeScale to decay the simulation with during resim to make the particle end up at AlignedTime at the end of a resim
+	Target.SimDecayTimeScale = FMath::Clamp(1.0f - (LodData->AlignedTime / FullPredictionTime), 0.0f, 1.0f);
+	
+	if (Chaos::FRewindData* RewindData = GetOrEnableRewindData(RigidsSolver))
+	{
+		// Request a resimulation for particles while inside the transition ZoneResim
+		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+		Chaos::FPBDRigidParticleHandle* RigidParticle = Interface.GetRigidParticle(PhysicsObjectHandle);
+		RewindData->RequestResimulation(LocalFrame, RigidParticle);
+	}
+
+	if (PhysicsReplicationLODCVars::bTransitionModeDebugLog)
+	{
+		Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+		const Chaos::FGeometryParticleHandle* DebugHandle = ReadInterface.GetParticle(PhysicsObjectHandle);
+		const FVector ParticlePos = DebugHandle ? DebugHandle->GetX() : FVector::ZeroVector;
+		const FVector ServerTargetPos = Target.TargetState.Position;
+		UE_LOGF(LogPhysics, Log, "[ReplicationLOD] TransitionResim | CurrentFrame=%d LocalFrame=%d AlignedFrame=%d | FullPredictionFrames=%d FullPredictionTime=%.4f AlignedTime=%.4f | AlignDistance=%d ExtrapFramesThreshold=%d | SimDecayTimeScale=%.4f | ParticlePos=(%.2f,%.2f,%.2f) ServerTargetPos=(%.2f,%.2f,%.2f) | RepMode=Resimulation"
+			, CurrentFrame, LocalFrame, LodData->AlignedFrame
+			, FullPredictionFrames, FullPredictionTime, LodData->AlignedTime
+			, AlignDistance, ExtrapFramesThreshold, Target.SimDecayTimeScale
+			, ParticlePos.X, ParticlePos.Y, ParticlePos.Z
+			, ServerTargetPos.X, ServerTargetPos.Y, ServerTargetPos.Z);
 	}
 }
 
@@ -1560,25 +2076,25 @@ bool FPhysicsReplicationAsync::DefaultReplication(Chaos::FPBDRigidParticleHandle
 
 	const FString ObjectName
 #if CHAOS_DEBUG_NAME
-		= Handle && Handle->DebugName() ? *Handle->DebugName() : FString(TEXT(""));
+		= Handle && Handle->DebugName() ? *Handle->DebugName() : FString();
 #else
-		= FString(TEXT(""));
+		= FString();
 #endif
 
 	// failure cases
 	if (Handle == nullptr)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Trying to replicate rigid state for non-rigid particle. (%s)"), *ObjectName);
+		UE_LOGF(LogPhysics, Warning, "Trying to replicate rigid state for non-rigid particle. (%ls)", *ObjectName);
 		return bRestoredState;
 	}
 	else if (NewQuatSizeSqr < UE_KINDA_SMALL_NUMBER)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Invalid zero quaternion set for body. (%s)"), *ObjectName);
+		UE_LOGF(LogPhysics, Warning, "Invalid zero quaternion set for body. (%ls)", *ObjectName);
 		return bRestoredState;
 	}
 	else if (FMath::Abs(NewQuatSizeSqr - 1.f) > UE_KINDA_SMALL_NUMBER)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Quaternion (%f %f %f %f) with non-unit magnitude detected. (%s)"),
+		UE_LOGF(LogPhysics, Warning, "Quaternion (%f %f %f %f) with non-unit magnitude detected. (%ls)",
 			NewState.Quaternion.X, NewState.Quaternion.Y, NewState.Quaternion.Z, NewState.Quaternion.W, *ObjectName);
 		return bRestoredState;
 	}
@@ -1699,17 +2215,17 @@ bool FPhysicsReplicationAsync::DefaultReplication(Chaos::FPBDRigidParticleHandle
 #if !UE_BUILD_SHIPPING
 			if (PhysicsReplicationCVars::LogPhysicsReplicationHardSnaps)
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Simulated HARD SNAP - \nCurrent Pos - %s, Target Pos - %s\n CurrentState.LinVel - %s, New Lin Vel - %s\nTarget Extrapolation Delta - %s, Is Asleep - %d, Prev Progress - %f, Prev Similarity - %f"),
+				UE_LOGF(LogTemp, Warning, "Simulated HARD SNAP - \nCurrent Pos - %ls, Target Pos - %ls\n CurrentState.LinVel - %ls, New Lin Vel - %ls\nTarget Extrapolation Delta - %ls, Is Asleep - %d, Prev Progress - %f, Prev Similarity - %f",
 					*CurrentState.Position.ToString(), *TargetPos.ToString(), *CurrentState.LinVel.ToString(), *NewState.LinVel.ToString(),
 					*ExtrapolationDeltaPos.ToString(), Handle->Sleeping(), PrevProgress, PrevSimilarity);
 
 				if (LinDiffSize > MaxLinearHardSnapDistance)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("Hard snap due to linear difference error"));
+					UE_LOGF(LogTemp, Warning, "Hard snap due to linear difference error");
 				}
 				else
 				{
-					UE_LOG(LogTemp, Warning, TEXT("Hard snap due to accumulated error"))
+					UE_LOGF(LogTemp, Warning, "Hard snap due to accumulated error")
 				}
 			}
 #endif
@@ -1773,7 +2289,7 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 	if (PhysicsReplicationCVars::ResimulationCVars::bDisableReplicationOnInteraction && ParticlesInResimIslands.Contains(Handle->GetHandleIdx()))
 	{
 		// If particle is in an island with a resim object, don't run replication and wait for an up to date target (after leaving the island)
-		Target.SetWaiting(RigidsSolver->GetCurrentFrame() + Target.FrameOffset, EPhysicsReplicationMode::Resimulation);
+		Target.SetWaiting(RigidsSolver->GetCurrentFrame() + NetworkPhysicsTickOffset, EPhysicsReplicationMode::Resimulation);
 		return false;
 	}
 
@@ -1917,7 +2433,7 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 	/** If target velocities are low enough, check the traveled direction and distance from previous frame and compare with replicated linear velocity.
 	* If the object isn't moving enough along the replicated velocity it's considered stuck and needs reconciliation.
 	* SoftSnap is performed each tick while there is a registered error, if enough time pass HardSnap forces the object into the correct state. */
-	bool bSoftSnap = !PhysicsReplicationCVars::PredictiveInterpolationCVars::bVelocityBased;
+	bool bSoftSnap = false;
 
 	if (PhysicsReplicationCVars::PredictiveInterpolationCVars::bDisableErrorVelocityLimits ||
 		(TargetLinVel.Size() < PhysicsReplicationCVars::PredictiveInterpolationCVars::ErrorAccLinVelMaxLimit && TargetAngVel.Size() < PhysicsReplicationCVars::PredictiveInterpolationCVars::ErrorAccAngVelMaxLimit))
@@ -1945,7 +2461,7 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 		Target.AccumulatedErrorSeconds = 0;
 	}
 
-	if (SettingsCurrent.PredictiveInterpolationSettings.GetDisableSoftSnap() && PhysicsReplicationCVars::PredictiveInterpolationCVars::bVelocityBased)
+	if (SettingsCurrent.PredictiveInterpolationSettings.GetDisableSoftSnap())
 	{
 		bSoftSnap = false;
 	}
@@ -2003,7 +2519,7 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 			return EndReplicationHelper(Target, true);
 		}
 	}
-	else // Velocity-based Replication
+	else // Dynamic Replication
 	{
 		// Wake up if sleeping
 		if (bIsSleeping)
@@ -2011,137 +2527,142 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 			RigidsSolver->GetEvolution()->SetParticleObjectState(Handle, Chaos::EObjectStateType::Dynamic);
 		}
 
-		// Calculate interpolation time based on current average receive rate
-		const float AverageReceiveIntervalSeconds = Target.AverageReceiveInterval * DeltaSeconds;
-		const float InterpolationTime = AverageReceiveIntervalSeconds * SettingsCurrent.PredictiveInterpolationSettings.GetPosInterpolationTimeMultiplier();
+		// Velocity-based Replication
+		if (SettingsCurrent.PredictiveInterpolationSettings.GetVelocityBased())
+		{
+			// Calculate interpolation time based on current average receive rate
+			const float AverageReceiveIntervalSeconds = Target.AverageReceiveInterval * DeltaSeconds;
+			const float InterpolationTime = AverageReceiveIntervalSeconds * SettingsCurrent.PredictiveInterpolationSettings.GetPosInterpolationTimeMultiplier();
 
-		// Calculate position correction time based on current Round Trip Time
-		const float RTT = LatencyOneWay * 2.f;
-		const float PosCorrectionTime = FMath::Max(SettingsCurrent.PredictiveInterpolationSettings.GetPosCorrectionTimeBase() + AverageReceiveIntervalSeconds + RTT * SettingsCurrent.PredictiveInterpolationSettings.GetPosCorrectionTimeMultiplier(),
-			DeltaSeconds + SettingsCurrent.PredictiveInterpolationSettings.GetPosCorrectionTimeMin());
-		const float RotCorrectionTime = FMath::Max(SettingsCurrent.PredictiveInterpolationSettings.GetRotCorrectionTimeBase() + AverageReceiveIntervalSeconds + RTT * SettingsCurrent.PredictiveInterpolationSettings.GetRotCorrectionTimeMultiplier(),
-			DeltaSeconds + SettingsCurrent.PredictiveInterpolationSettings.GetRotCorrectionTimeMin());
+			// Calculate position correction time based on current Round Trip Time
+			const float RTT = LatencyOneWay * 2.f;
+			const float PosCorrectionTime = FMath::Max(SettingsCurrent.PredictiveInterpolationSettings.GetPosCorrectionTimeBase() + AverageReceiveIntervalSeconds + RTT * SettingsCurrent.PredictiveInterpolationSettings.GetPosCorrectionTimeMultiplier(),
+				DeltaSeconds + SettingsCurrent.PredictiveInterpolationSettings.GetPosCorrectionTimeMin());
+			const float RotCorrectionTime = FMath::Max(SettingsCurrent.PredictiveInterpolationSettings.GetRotCorrectionTimeBase() + AverageReceiveIntervalSeconds + RTT * SettingsCurrent.PredictiveInterpolationSettings.GetRotCorrectionTimeMultiplier(),
+				DeltaSeconds + SettingsCurrent.PredictiveInterpolationSettings.GetRotCorrectionTimeMin());
 
-		FVector CorrectionX = CurrentState.Position;
-		if ((bXCanEarlyOut && SettingsCurrent.PredictiveInterpolationSettings.GetSkipVelocityRepOnPosEarlyOut()) == false)
-		{	// --- Velocity Replication ---
+			FVector CorrectionX = CurrentState.Position;
+			if ((bXCanEarlyOut && SettingsCurrent.PredictiveInterpolationSettings.GetSkipVelocityRepOnPosEarlyOut()) == false)
+			{	// --- Velocity Replication ---
 
-			// Get PosDiff
-			const FVector PosDiff = TargetPos - CurrentState.Position;
+				// Get PosDiff
+				const FVector PosDiff = TargetPos - CurrentState.Position;
 
-			// Get LinVelDiff by adding inverted CurrentState.LinVel to TargetLinVel
-			const FVector LinVelDiff = -CurrentState.LinVel + TargetLinVel;
+				// Get LinVelDiff by adding inverted CurrentState.LinVel to TargetLinVel
+				const FVector LinVelDiff = -CurrentState.LinVel + TargetLinVel;
 
-			// Calculate velocity blend amount for this tick as an alpha value
-			const float VelocityAlpha = FMath::Clamp(DeltaSeconds / InterpolationTime, 0.0f, 1.0f);
+				// Calculate velocity blend amount for this tick as an alpha value
+				const float VelocityAlpha = FMath::Clamp(DeltaSeconds / InterpolationTime, 0.0f, 1.0f);
 
-			FVector RepLinVel;
-			if (PhysicsReplicationCVars::PredictiveInterpolationCVars::bCorrectionAsVelocity)
-			{
-				// Convert PosDiff to a velocity
-				const FVector PosDiffVelocity = PosDiff / PosCorrectionTime;
+				FVector RepLinVel;
+				if (SettingsCurrent.PredictiveInterpolationSettings.GetCorrectionAsVelocity())
+				{
+					// Convert PosDiff to a velocity
+					const FVector PosDiffVelocity = PosDiff / PosCorrectionTime;
 
-				// Add PosDiffVelocity to LinVelDiff to get BlendedTargetVelocity
-				const FVector BlendedTargetVelocity = LinVelDiff + PosDiffVelocity;
+					// Add PosDiffVelocity to LinVelDiff to get BlendedTargetVelocity
+					const FVector BlendedTargetVelocity = LinVelDiff + PosDiffVelocity;
 
-				// Add BlendedTargetVelocity onto current velocity
-				RepLinVel = CurrentState.LinVel + (BlendedTargetVelocity * VelocityAlpha); // Same as (BlendedTargetVelocity / InterpolationTime) * DeltaSeconds
+					// Add BlendedTargetVelocity onto current velocity
+					RepLinVel = CurrentState.LinVel + (BlendedTargetVelocity * VelocityAlpha); // Same as (BlendedTargetVelocity / InterpolationTime) * DeltaSeconds
+				}
+				else // Positional correction as transform shift
+				{
+					// Add velocity diff onto current velocity
+					RepLinVel = CurrentState.LinVel + (LinVelDiff * VelocityAlpha); // Same as (LinVelDiff / InterpolationTime) * DeltaSeconds
+
+					// Calculate correction blend amount for this tick as an alpha value
+					const float CorrectionAlpha = FMath::Clamp(DeltaSeconds / PosCorrectionTime, 0.0f, 1.0f);
+
+					// Calculate the PosDiff amount to correct this tick
+					const FVector PosDiffVelocityDelta = PosDiff * CorrectionAlpha; // Same as (PosDiff / PosCorrectionTime) * DeltaSeconds
+
+					// The new position after correction
+					CorrectionX = Handle->GetX() + PosDiffVelocityDelta;
+				}
+
+				// Apply velocity replication
+				Handle->SetV(RepLinVel);
+
+	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+				if (PhysicsReplicationCVars::PredictiveInterpolationCVars::bDrawDebugVectors)
+				{
+					const FVector Offset = FVector(0.0f, 0.0f, PhysicsReplicationCVars::PredictiveInterpolationCVars::DrawDebugZOffset);
+					const FVector OffsetAdd = FVector(0.0f, 0.0f, 10.0f);
+					const FVector StartPos = TargetPos + Offset;
+					FVector Direction = TargetLinVel;
+					Direction.Normalize();
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 0), (StartPos + OffsetAdd * 0) + TargetLinVel * 0.5f, 5.0f, FColor::Green, false, -1.0f, 0, 2.0f);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 1), (StartPos + OffsetAdd * 1) + CurrentState.LinVel * 0.5f, 5.0f, FColor::Blue, false, -1.0f, 0, 2.0f);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 2), (StartPos + OffsetAdd * 2) + (Target.PrevLinVel - CurrentState.LinVel) * 0.5f, 5.0f, FColor::Red, false, -1.0f, 0, 2.0f);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 3), (StartPos + OffsetAdd * 3) + RepLinVel * 0.5f, 5.0f, FColor::Magenta, false, -1.0f, 0, 2.0f);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 4), (StartPos + OffsetAdd * 4) + (Target.PrevLinVel - RepLinVel) * 0.5f, 5.0f, FColor::Orange, false, -1.0f, 0, 2.0f);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 5), (StartPos + OffsetAdd * 5) + Direction * RTT, 5.0f, FColor::White, false, -1.0f, 0, 2.0f);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 6), (StartPos + OffsetAdd * 6) + Direction * InterpolationTime, 5.0f, FColor::Yellow, false, -1.0f, 0, 2.0f);
+				}
+	#endif
+				// Cache data for next replication
+				Target.PrevLinVel = FVector(RepLinVel);
 			}
-			else // Positional correction as transform shift
-			{
-				// Add velocity diff onto current velocity
-				RepLinVel = CurrentState.LinVel + (LinVelDiff * VelocityAlpha); // Same as (LinVelDiff / InterpolationTime) * DeltaSeconds
 
-				// Calculate correction blend amount for this tick as an alpha value
-				const float CorrectionAlpha = FMath::Clamp(DeltaSeconds / PosCorrectionTime, 0.0f, 1.0f);
+			FQuat CorrectionR = CurrentState.Quaternion;
+			{	// --- Angular Velocity Replication ---
 
-				// Calculate the PosDiff amount to correct this tick
-				const FVector PosDiffVelocityDelta = PosDiff * CorrectionAlpha; // Same as (PosDiff / PosCorrectionTime) * DeltaSeconds
+				// Get AngVelDiff by adding inverted CurrentState.AngVel to TargetAngVel
+				const FVector AngVelDiff = -CurrentState.AngVel + TargetAngVel;
 
-				// The new position after correction
-				CorrectionX = Handle->GetX() + PosDiffVelocityDelta;
+				// Calculate velocity blend amount for this tick as an alpha value
+				const float VelocityAlpha = FMath::Clamp(DeltaSeconds / InterpolationTime, 0.0f, 1.0f);
+
+				FVector RepAngVel;
+				if (SettingsCurrent.PredictiveInterpolationSettings.GetCorrectionAsVelocity())
+				{
+					// Get RotDiff
+					const FQuat RotDiff = TargetRot * CurrentState.Quaternion.Inverse();
+
+					// Convert RotDiff to a velocity
+					float WAngle;
+					FVector WAxis;
+					RotDiff.ToAxisAndAngle(WAxis, WAngle);
+					WAngle = FMath::UnwindRadians(WAngle);
+					const FVector RotDiffVelocity = FVector(WAxis * (WAngle / RotCorrectionTime));
+
+					// Add RotDiffVelocity to AngVelDiff to get BlendedTargetVelocity
+					const FVector BlendedTargetVelocity = AngVelDiff + RotDiffVelocity;
+
+					// Add BlendedTargetVelocity to CurrentState.AngVel
+					RepAngVel = CurrentState.AngVel + (BlendedTargetVelocity * VelocityAlpha); // Same as (BlendedTargetVelocity / InterpolationTime) * DeltaSeconds
+				}
+				else // Rotational correction as transform shift
+				{
+					// Add velocity diff onto current velocity
+					RepAngVel = CurrentState.AngVel + (AngVelDiff * VelocityAlpha); // Same as (AngVelDiff / InterpolationTime) * DeltaSeconds
+
+					// Calculate correction blend amount for this tick as an alpha value
+					const float CorrectionAlpha = FMath::Clamp(DeltaSeconds / RotCorrectionTime, 0.0f, 1.0f);
+
+					// The new position after correction
+					CorrectionR = FQuat::Slerp(Handle->GetR(), TargetRot, CorrectionAlpha);
+				}
+
+				// Apply velocity replication
+				Handle->SetW(RepAngVel);
 			}
 
-			// Apply velocity replication
-			Handle->SetV(RepLinVel);
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			if (PhysicsReplicationCVars::PredictiveInterpolationCVars::bDrawDebugVectors)
-			{
-				const FVector Offset = FVector(0.0f, 0.0f, PhysicsReplicationCVars::PredictiveInterpolationCVars::DrawDebugZOffset);
-				const FVector OffsetAdd = FVector(0.0f, 0.0f, 10.0f);
-				const FVector StartPos = TargetPos + Offset;
-				FVector Direction = TargetLinVel;
-				Direction.Normalize();
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 0), (StartPos + OffsetAdd * 0) + TargetLinVel * 0.5f, 5.0f, FColor::Green, false, -1.0f, 0, 2.0f);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 1), (StartPos + OffsetAdd * 1) + CurrentState.LinVel * 0.5f, 5.0f, FColor::Blue, false, -1.0f, 0, 2.0f);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 2), (StartPos + OffsetAdd * 2) + (Target.PrevLinVel - CurrentState.LinVel) * 0.5f, 5.0f, FColor::Red, false, -1.0f, 0, 2.0f);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 3), (StartPos + OffsetAdd * 3) + RepLinVel * 0.5f, 5.0f, FColor::Magenta, false, -1.0f, 0, 2.0f);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 4), (StartPos + OffsetAdd * 4) + (Target.PrevLinVel - RepLinVel) * 0.5f, 5.0f, FColor::Orange, false, -1.0f, 0, 2.0f);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 5), (StartPos + OffsetAdd * 5) + Direction * RTT, 5.0f, FColor::White, false, -1.0f, 0, 2.0f);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 6), (StartPos + OffsetAdd * 6) + Direction * InterpolationTime, 5.0f, FColor::Yellow, false, -1.0f, 0, 2.0f);
-			}
-#endif
 			// Cache data for next replication
-			Target.PrevLinVel = FVector(RepLinVel);
-		}
+			Target.PrevPos = FVector(CurrentState.Position);
 
-		FQuat CorrectionR = CurrentState.Quaternion;
-		{	// --- Angular Velocity Replication ---
-
-			// Get AngVelDiff by adding inverted CurrentState.AngVel to TargetAngVel
-			const FVector AngVelDiff = -CurrentState.AngVel + TargetAngVel;
-
-			// Calculate velocity blend amount for this tick as an alpha value
-			const float VelocityAlpha = FMath::Clamp(DeltaSeconds / InterpolationTime, 0.0f, 1.0f);
-
-			FVector RepAngVel;
-			if (PhysicsReplicationCVars::PredictiveInterpolationCVars::bCorrectionAsVelocity)
-			{
-				// Get RotDiff
-				const FQuat RotDiff = TargetRot * CurrentState.Quaternion.Inverse();
-
-				// Convert RotDiff to a velocity
-				float WAngle;
-				FVector WAxis;
-				RotDiff.ToAxisAndAngle(WAxis, WAngle);
-				WAngle = FMath::UnwindRadians(WAngle);
-				const FVector RotDiffVelocity = FVector(WAxis * (WAngle / RotCorrectionTime));
-
-				// Add RotDiffVelocity to AngVelDiff to get BlendedTargetVelocity
-				const FVector BlendedTargetVelocity = AngVelDiff + RotDiffVelocity;
-
-				// Add BlendedTargetVelocity to CurrentState.AngVel
-				RepAngVel = CurrentState.AngVel + (BlendedTargetVelocity * VelocityAlpha); // Same as (BlendedTargetVelocity / InterpolationTime) * DeltaSeconds
+			// Apply correction as a transform shift
+			if (SettingsCurrent.PredictiveInterpolationSettings.GetCorrectionAsVelocity() == false)
+			{	
+				const bool bCorrectConnectedBodies = SettingsCurrent.PredictiveInterpolationSettings.GetCorrectConnectedBodies();
+				const bool bCorrectConnectedBodiesFriction = SettingsCurrent.PredictiveInterpolationSettings.GetCorrectConnectedBodiesFriction();
+				RigidsSolver->GetEvolution()->ApplyParticleTransformCorrection(Handle, CorrectionX, CorrectionR, bCorrectConnectedBodies, bCorrectConnectedBodiesFriction, ReplicatedParticleIDs);
 			}
-			else // Positional correction as transform shift
-			{
-				// Add velocity diff onto current velocity
-				RepAngVel = CurrentState.AngVel + (AngVelDiff * VelocityAlpha); // Same as (AngVelDiff / InterpolationTime) * DeltaSeconds
-
-				// Calculate correction blend amount for this tick as an alpha value
-				const float CorrectionAlpha = FMath::Clamp(DeltaSeconds / RotCorrectionTime, 0.0f, 1.0f);
-
-				// The new position after correction
-				CorrectionR = FQuat::Slerp(Handle->GetR(), TargetRot, CorrectionAlpha);
-			}
-
-			// Apply velocity replication
-			Handle->SetW(RepAngVel);
 		}
 
-		// Cache data for next replication
-		Target.PrevPos = FVector(CurrentState.Position);
-
-		// Apply correction as a transform shift
-		if (!PhysicsReplicationCVars::PredictiveInterpolationCVars::bCorrectionAsVelocity)
-		{	
-			const bool bCorrectConnectedBodies = SettingsCurrent.PredictiveInterpolationSettings.GetCorrectConnectedBodies();
-			const bool bCorrectConnectedBodiesFriction = SettingsCurrent.PredictiveInterpolationSettings.GetCorrectConnectedBodiesFriction();
-			RigidsSolver->GetEvolution()->ApplyParticleTransformCorrection(Handle, CorrectionX, CorrectionR, bCorrectConnectedBodies, bCorrectConnectedBodiesFriction, ReplicatedParticleIDs);
-		}
-
-		if (bSoftSnap)
+		// Transform shift replication, if either soft-snap is needed or velocity-based replication is false
+		if (bSoftSnap || SettingsCurrent.PredictiveInterpolationSettings.GetVelocityBased() == false)
 		{
 			const FVector SoftSnapPos = FMath::Lerp(FVector(CurrentState.Position),
 				SettingsCurrent.PredictiveInterpolationSettings.GetSoftSnapToSource() ? Target.PrevPosTarget : Target.TargetState.Position,
@@ -2183,251 +2704,288 @@ void FPhysicsReplicationAsync::ExtrapolateTarget(FReplicatedPhysicsTargetAsync& 
 	Target.TargetState.Quaternion = TargetRotExtrapDelta * Target.TargetState.Quaternion;
 }
 
-/** Compare states and trigger resimulation if needed */
-bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleHandle* Handle, FReplicatedPhysicsTargetAsync& Target, const float DeltaSeconds)
+bool FPhysicsReplicationAsync::IsTargetValidForResim(const FReplicatedPhysicsTargetAsync& Target) const
 {
-	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	const Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<const Chaos::FPBDRigidsSolver*>(GetSolver());
 	if (RigidsSolver == nullptr)
 	{
-		return true;
+		return false;
 	}
 
-	Chaos::FRewindData* RewindData = RigidsSolver->GetRewindData();
+	const Chaos::FRewindData* RewindData = RigidsSolver->GetRewindData();
 	if (RewindData == nullptr)
 	{
-		return true;
+		return false;
 	}
 
 	if (Target.ServerFrame <= 0)
 	{
-		return true;
+		return false;
 	}
 
-	const int32 LocalFrame = Target.ServerFrame - Target.FrameOffset;
+	const int32 LocalFrame = Target.ServerFrame - NetworkPhysicsTickOffset;
 
 	if (!RewindData->IsFrameWithinRewindHistory(LocalFrame))
 	{
+		return false;
+	}
+	return true;
+}
+
+bool FPhysicsReplicationAsync::ShouldResimulateParticle(const Chaos::FPBDRigidParticleHandle* Handle, const FReplicatedPhysicsTargetAsync& Target, const float DeltaSeconds) const
+{
+	bool bShouldTriggerResim = false;
+	if (IsTargetValidForResim(Target))
+	{
+		const Chaos::FRewindData* RewindData = static_cast<const Chaos::FPBDRigidsSolver*>(GetSolver())->GetRewindData();
+		const int32 LocalFrame = Target.ServerFrame - NetworkPhysicsTickOffset;
+		static constexpr Chaos::FFrameAndPhase::EParticleHistoryPhase RewindPhase = Chaos::FFrameAndPhase::EParticleHistoryPhase::PrePushData;
+
+		// Get state from locally cached history for frame corresponding to received data
+		const Chaos::FGeometryParticleState PastState = RewindData->GetPastStateAtFrame(*Handle, LocalFrame, RewindPhase);
+
+		// Check which comparisons to perform to trigger resimulation from
+		const bool bCompareX = Chaos::FPhysicsSolverBase::GetResimulationErrorPositionThresholdEnabled() || SettingsCurrent.ResimulationSettings.bOverrideResimulationErrorPositionThreshold;
+		const bool bCompareR = Chaos::FPhysicsSolverBase::GetResimulationErrorRotationThresholdEnabled() || SettingsCurrent.ResimulationSettings.bOverrideResimulationErrorRotationThreshold;
+		const bool bCompareV = Chaos::FPhysicsSolverBase::GetResimulationErrorLinearVelocityThresholdEnabled() || SettingsCurrent.ResimulationSettings.bOverrideResimulationErrorLinearVelocityThreshold;
+		const bool bCompareW = Chaos::FPhysicsSolverBase::GetResimulationErrorAngularVelocityThresholdEnabled() || SettingsCurrent.ResimulationSettings.bOverrideResimulationErrorAngularVelocityThreshold;
+		const bool bCompareSleep = PhysicsReplicationCVars::ResimulationCVars::bResimulateSleepDesync;
+
+	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		// Debugging
+		FColor DebugColor = FColor::Black;
+		bool bResimV = false;
+		bool bResimW = false;
+	#endif
+
+		// Check for positional discrepancy in Distance between client and server
+		if (bCompareX)
+		{
+			const float ResimPositionErrorThreshold = SettingsCurrent.ResimulationSettings.GetResimulationErrorPositionThreshold(Chaos::FPhysicsSolverBase::GetResimulationErrorPositionThreshold());
+			bShouldTriggerResim = Chaos::FRewindData::CheckVectorThreshold(Target.TargetState.Position, PastState.GetX(), ResimPositionErrorThreshold);
+	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			if (bShouldTriggerResim)
+			{
+				DebugColor = FColor::Orange;
+			}
+	#endif
+		}
+
+		// Check for linear velocity discrepancy in Distance / s between client and server
+		if (!bShouldTriggerResim && bCompareV)
+		{
+			const float ResimLinVelocityErrorThreshold = SettingsCurrent.ResimulationSettings.GetResimulationErrorLinearVelocityThreshold(Chaos::FPhysicsSolverBase::GetResimulationErrorLinearVelocityThreshold());
+			bShouldTriggerResim = Chaos::FRewindData::CheckVectorThreshold(Target.TargetState.LinVel, PastState.GetV(), ResimLinVelocityErrorThreshold);
+	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			if (bShouldTriggerResim)
+			{
+				bResimV = true;
+			}
+	#endif
+		}
+
+		// Check for angular velocity discrepancy in Degrees / s between client and server
+		if (!bShouldTriggerResim && bCompareW)
+		{
+			const float ResimAngVelocityErrorThreshold = SettingsCurrent.ResimulationSettings.GetResimulationErrorAngularVelocityThreshold(Chaos::FPhysicsSolverBase::GetResimulationErrorAngularVelocityThreshold());
+			bShouldTriggerResim = Chaos::FRewindData::CheckVectorThreshold(Target.TargetState.AngVel, FMath::RadiansToDegrees(PastState.GetW()), ResimAngVelocityErrorThreshold);
+	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			if (bShouldTriggerResim)
+			{
+				bResimW = true;
+			}
+	#endif
+		}
+
+		// Check for rotational discrepancy in Degrees between client and server
+		if (!bShouldTriggerResim && bCompareR)
+		{
+			const float ResimRotationErrorThreshold = SettingsCurrent.ResimulationSettings.GetResimulationErrorRotationThreshold(Chaos::FPhysicsSolverBase::GetResimulationErrorRotationThreshold());
+			bShouldTriggerResim = Chaos::FRewindData::CheckQuaternionThreshold(Target.TargetState.Quaternion, PastState.GetR(), ResimRotationErrorThreshold);
+	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			if (bShouldTriggerResim)
+			{
+				DebugColor = FColor::Magenta;
+			}
+	#endif
+		}
+
+		// Check for sleeping discrepancy between client and server
+		if (!bShouldTriggerResim && bCompareSleep)
+		{
+			const bool bShouldSleep = (Target.TargetState.Flags & ERigidBodyFlags::Sleeping) != 0;
+			const bool bIsSleep = PastState.ObjectState() == Chaos::EObjectStateType::Sleeping;
+			bShouldTriggerResim = bIsSleep != bShouldSleep;
+	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			if (bShouldTriggerResim)
+			{
+				DebugColor = FColor::White;
+			}
+	#endif
+		}
+
+	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+
+		if (Chaos::FPhysicsSolverBase::CanDebugNetworkPhysicsPrediction())
+		{
+			UE_LOGF(LogPhysics, Log, "Apply Rigid body state at local frame %d with offset = %d", LocalFrame, NetworkPhysicsTickOffset);
+			UE_LOGF(LogPhysics, Log, "Should Trigger Resim = %ls | Server Frame = %d | Client Frame = %d", (bShouldTriggerResim ? TEXT("True") : TEXT("False")), Target.ServerFrame, LocalFrame);
+			UE_LOGF(LogPhysics, Log, "Particle Target Position = %ls | Current Position = %ls", *Target.TargetState.Position.ToString(), *PastState.GetX().ToString());
+			UE_LOGF(LogPhysics, Log, "Particle Target Velocity = %ls | Current Velocity = %ls", *Target.TargetState.LinVel.ToString(), *PastState.GetV().ToString());
+			UE_LOGF(LogPhysics, Log, "Particle Target Quaternion = %ls | Current Quaternion = %ls", *Target.TargetState.Quaternion.ToString(), *PastState.GetR().ToString());
+			UE_LOGF(LogPhysics, Log, "Particle Target Omega = %ls | Current Omega= %ls", *Target.TargetState.AngVel.ToString(), *PastState.GetW().ToString());
+		}
+
+		if (PhysicsReplicationCVars::ResimulationCVars::bDrawDebug || RenderInterpolationCVars::bRenderInterpDebugDrawResimTrigger)
+		{
+			if (bShouldTriggerResim)
+			{
+				FVector Box = RenderInterpolationCVars::bRenderInterpDebugDrawResimTrigger ? FVector(6, 3, 2) : FVector(40, 20, 10);
+				Box *= RenderInterpolationCVars::RenderInterpDebugDrawResimBoxScale;
+				const float DrawThickness = (RenderInterpolationCVars::bRenderInterpDebugDrawResimTrigger ? 0.5f : 1.5f) * RenderInterpolationCVars::RenderInterpDebugDrawResimBoxScale;
+
+				if (RenderInterpolationCVars::bRenderInterpDebugDrawResimTrigger) // Resim debug draw extension for render interpolation 
+				{
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(PastState.GetX(), Box, PastState.GetR(), FColor::White, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Target.TargetState.Position, Box, Target.TargetState.Quaternion, DebugColor, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
+
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(Handle->GetX(), PastState.GetX(), 5.0f, FColor::White, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(PastState.GetX(), Target.TargetState.Position, 5.0f, FColor::Black, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
+
+					if (bResimV)
+					{
+						const FVector DiffV = Target.TargetState.LinVel - PastState.GetV();
+						Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(Target.TargetState.Position, Target.TargetState.Position + DiffV, 5.0f, FColor::Orange, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
+					}
+					if (bResimW)
+					{
+						const FVector DiffW = Target.TargetState.AngVel - FMath::RadiansToDegrees(PastState.GetW());
+						Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(Target.TargetState.Position + DiffW, Target.TargetState.Position, 5.0f, FColor::Magenta, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
+					}
+				}
+				else // Resim trigger debug draw
+				{
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Handle->GetX(), Box, PastState.GetR(), FColor::White, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Handle->GetX() + (Target.TargetState.Position - PastState.GetX()), Box, Target.TargetState.Quaternion, DebugColor, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
+
+					if (bResimV)
+					{
+						const FVector DiffV = Target.TargetState.LinVel - PastState.GetV();
+						Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(Handle->GetX(), Handle->GetX() + DiffV, 5.0f, FColor::Orange, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
+					}
+					if (bResimW)
+					{
+						const FVector DiffW = Target.TargetState.AngVel - FMath::RadiansToDegrees(PastState.GetW());
+						Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(Handle->GetX() + DiffW, Handle->GetX(), 5.0f, FColor::Magenta, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
+					}
+				}
+			}
+		}
+	#endif
+	}
+
+	return bShouldTriggerResim;
+}
+
+/** Compare states and trigger resimulation if needed */
+bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleHandle* Handle, FReplicatedPhysicsTargetAsync& Target, const float DeltaSeconds)
+{
+	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	if (!RigidsSolver)
+	{
 		return true;
 	}
 
-	const bool bShouldSleep = (Target.TargetState.Flags & ERigidBodyFlags::Sleeping) != 0;
+	Chaos::FRewindData* RewindData = GetOrEnableRewindData(RigidsSolver);
+
+	if (!IsTargetValidForResim(Target) || !Handle)
+	{
+		return true;
+	}
+
 	bool bClearTarget = true;
+	if (RewindData)
+	{ 
+		if(RigidsSolver->GetEvolution())
+		{ 
+			const int32 LocalFrame = Target.ServerFrame - NetworkPhysicsTickOffset;
+			static constexpr Chaos::FFrameAndPhase::EParticleHistoryPhase RewindPhase = Chaos::FFrameAndPhase::EParticleHistoryPhase::PrePushData;
 
-	static constexpr Chaos::FFrameAndPhase::EParticleHistoryPhase RewindPhase = Chaos::FFrameAndPhase::EParticleHistoryPhase::PrePushData;
-	
-	// Get state from locally cached history for frame corresponding to received data
-	const Chaos::FGeometryParticleState PastState = RewindData->GetPastStateAtFrame(*Handle, LocalFrame, RewindPhase);
+			// Get state from locally cached history for frame corresponding to received data
+			const Chaos::FGeometryParticleState PastState = RewindData->GetPastStateAtFrame(*Handle, LocalFrame, RewindPhase);
 
-	// Check which comparisons to perform to trigger resimulation from
-	const bool bCompareX = Chaos::FPhysicsSolverBase::GetResimulationErrorPositionThresholdEnabled() || SettingsCurrent.ResimulationSettings.bOverrideResimulationErrorPositionThreshold;
-	const bool bCompareR = Chaos::FPhysicsSolverBase::GetResimulationErrorRotationThresholdEnabled() || SettingsCurrent.ResimulationSettings.bOverrideResimulationErrorRotationThreshold;
-	const bool bCompareV = Chaos::FPhysicsSolverBase::GetResimulationErrorLinearVelocityThresholdEnabled() || SettingsCurrent.ResimulationSettings.bOverrideResimulationErrorLinearVelocityThreshold;
-	const bool bCompareW = Chaos::FPhysicsSolverBase::GetResimulationErrorAngularVelocityThresholdEnabled() || SettingsCurrent.ResimulationSettings.bOverrideResimulationErrorAngularVelocityThreshold;
-	bool bShouldTriggerResim = false;
+			const bool bShouldTriggerResim = (Chaos::RewindBeforeAdvance == 0) ? ShouldResimulateParticle(Handle, Target, DeltaSeconds) : false;
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	// Debugging
-	FColor DebugColor = FColor::Black;
-	bool bResimV = false;
-	bool bResimW = false;
-#endif
-
-	// Check for positional discrepancy in Distance between client and server
-	if (bCompareX)
-	{
-		const float ResimPositionErrorThreshold = SettingsCurrent.ResimulationSettings.GetResimulationErrorPositionThreshold(Chaos::FPhysicsSolverBase::GetResimulationErrorPositionThreshold());
-		bShouldTriggerResim = Chaos::FRewindData::CheckVectorThreshold(Target.TargetState.Position, PastState.GetX(), ResimPositionErrorThreshold);
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		if (bShouldTriggerResim)
-		{
-			DebugColor = FColor::Orange;
-		}
-#endif
-	}
-
-	// Check for linear velocity discrepancy in Distance / s between client and server
-	if (!bShouldTriggerResim && bCompareV)
-	{
-		const float ResimLinVelocityErrorThreshold = SettingsCurrent.ResimulationSettings.GetResimulationErrorLinearVelocityThreshold(Chaos::FPhysicsSolverBase::GetResimulationErrorLinearVelocityThreshold());
-		bShouldTriggerResim = Chaos::FRewindData::CheckVectorThreshold(Target.TargetState.LinVel, PastState.GetV(), ResimLinVelocityErrorThreshold);
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		if (bShouldTriggerResim)
-		{
-			bResimV = true;
-		}
-#endif
-	}
-
-	// Check for angular velocity discrepancy in Degrees / s between client and server
-	if (!bShouldTriggerResim && bCompareW)
-	{
-		const float ResimAngVelocityErrorThreshold = SettingsCurrent.ResimulationSettings.GetResimulationErrorAngularVelocityThreshold(Chaos::FPhysicsSolverBase::GetResimulationErrorAngularVelocityThreshold());
-		bShouldTriggerResim = Chaos::FRewindData::CheckVectorThreshold(Target.TargetState.AngVel, FMath::RadiansToDegrees(PastState.GetW()), ResimAngVelocityErrorThreshold);
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		 if (bShouldTriggerResim)
-		 {
-			 bResimW = true;
-		 }
-#endif
-	}
-
-	// Check for rotational discrepancy in Degrees between client and server
-	if (!bShouldTriggerResim && bCompareR)
-	{
-		const float ResimRotationErrorThreshold = SettingsCurrent.ResimulationSettings.GetResimulationErrorRotationThreshold(Chaos::FPhysicsSolverBase::GetResimulationErrorRotationThreshold());
-		bShouldTriggerResim = Chaos::FRewindData::CheckQuaternionThreshold(Target.TargetState.Quaternion, PastState.GetR(), ResimRotationErrorThreshold);
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		if (bShouldTriggerResim)
-		{
-			DebugColor = FColor::Magenta;
-		}
-#endif
-	}
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-
-	if (Chaos::FPhysicsSolverBase::CanDebugNetworkPhysicsPrediction())
-	{
-		UE_LOG(LogTemp, Log, TEXT("Apply Rigid body state at local frame %d with offset = %d"), LocalFrame, Target.FrameOffset);
-		UE_LOG(LogTemp, Log, TEXT("Should Trigger Resim = %s | Server Frame = %d | Client Frame = %d"), (bShouldTriggerResim ? TEXT("True") : TEXT("False")), Target.ServerFrame, LocalFrame);
-		UE_LOG(LogTemp, Log, TEXT("Particle Target Position = %s | Current Position = %s"), *Target.TargetState.Position.ToString(), *PastState.GetX().ToString());
-		UE_LOG(LogTemp, Log, TEXT("Particle Target Velocity = %s | Current Velocity = %s"), *Target.TargetState.LinVel.ToString(), *PastState.GetV().ToString());
-		UE_LOG(LogTemp, Log, TEXT("Particle Target Quaternion = %s | Current Quaternion = %s"), *Target.TargetState.Quaternion.ToString(), *PastState.GetR().ToString());
-		UE_LOG(LogTemp, Log, TEXT("Particle Target Omega = %s | Current Omega= %s"), *Target.TargetState.AngVel.ToString(), *PastState.GetW().ToString());
-	}
-
-	if (PhysicsReplicationCVars::ResimulationCVars::bDrawDebug || RenderInterpolationCVars::bRenderInterpDebugDrawResimTrigger)
-	{
-		if (bShouldTriggerResim)
-		{
-			FVector Box = RenderInterpolationCVars::bRenderInterpDebugDrawResimTrigger ? FVector(6, 3, 2) : FVector(40, 20, 10);
-			Box *= RenderInterpolationCVars::RenderInterpDebugDrawResimBoxScale;
-			const float DrawThickness = (RenderInterpolationCVars::bRenderInterpDebugDrawResimTrigger ? 0.5f : 1.5f) * RenderInterpolationCVars::RenderInterpDebugDrawResimBoxScale;
-
-			if (RenderInterpolationCVars::bRenderInterpDebugDrawResimTrigger) // Resim debug draw extension for render interpolation 
+			if (bShouldTriggerResim && Target.TickCount == 0 && LocalFrame > RewindData->GetBlockedResimFrame())
 			{
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(PastState.GetX(), Box, PastState.GetR(), FColor::White, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Target.TargetState.Position, Box, Target.TargetState.Quaternion, DebugColor, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
-
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(Handle->GetX(), PastState.GetX(), 5.0f, FColor::White, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(PastState.GetX(), Target.TargetState.Position, 5.0f, FColor::Black, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
-
-				if (bResimV)
-				{
-					const FVector DiffV = Target.TargetState.LinVel - PastState.GetV();
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(Target.TargetState.Position, Target.TargetState.Position + DiffV, 5.0f, FColor::Orange, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
-				}
-				if (bResimW)
-				{
-					const FVector DiffW = Target.TargetState.AngVel - FMath::RadiansToDegrees(PastState.GetW());
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(Target.TargetState.Position + DiffW, Target.TargetState.Position, 5.0f, FColor::Magenta, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
-				}
+				// Request resimulation
+				RewindData->RequestResimulation(LocalFrame, Handle);
 			}
-			else // Resim trigger debug draw
+			else if (SettingsCurrent.ResimulationSettings.GetRuntimeCorrectionEnabled())
 			{
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Handle->GetX(), Box, PastState.GetR(), FColor::White, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Handle->GetX() + (Target.TargetState.Position - PastState.GetX()), Box, Target.TargetState.Quaternion, DebugColor, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
+				const int32 NumPredictedFrames = RigidsSolver->GetCurrentFrame() - LocalFrame - Target.TickCount;
 
-				if (bResimV)
+				if (Target.TickCount <= NumPredictedFrames && NumPredictedFrames > 0)
 				{
-					const FVector DiffV = Target.TargetState.LinVel - PastState.GetV();
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(Handle->GetX(), Handle->GetX() + DiffV, 5.0f, FColor::Orange, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
-				}
-				if (bResimW)
-				{
-					const FVector DiffW = Target.TargetState.AngVel - FMath::RadiansToDegrees(PastState.GetW());
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(Handle->GetX() + DiffW, Handle->GetX(), 5.0f, FColor::Magenta, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, DrawThickness);
-				}
-			}
-		}
-	}
-#endif
+					const FVector ErrorOffset = (Target.TargetState.Position - PastState.GetX());
 
-	// Wake up if is sleeping and should not sleep
-	if (Handle->IsSleeping() && !bShouldSleep)
-	{
-		RigidsSolver->GetEvolution()->SetParticleObjectState(Handle, Chaos::EObjectStateType::Dynamic);
-	}
+					// Positional Correction
+					const float CorrectionAmountX = SettingsCurrent.ResimulationSettings.GetPosStabilityMultiplier() / NumPredictedFrames;
+					const FVector PosDiffCorrection = ErrorOffset * CorrectionAmountX; // Same result as (ErrorOffset / NumPredictedFrames) * PosStabilityMultiplier
+					const FVector CorrectedX = Handle->GetX() + PosDiffCorrection;
 
-	if (bShouldTriggerResim && Target.TickCount == 0 && LocalFrame > RewindData->GetBlockedResimFrame())
-	{
-		// Request resimulation
-		RewindData->RequestResimulation(LocalFrame, Handle);
-	}
-	else if (SettingsCurrent.ResimulationSettings.GetRuntimeCorrectionEnabled())
-	{
-		const int32 NumPredictedFrames = RigidsSolver->GetCurrentFrame() - LocalFrame - Target.TickCount;
+					// Rotational Correction
+					const float CorrectionAmountR = SettingsCurrent.ResimulationSettings.GetRotStabilityMultiplier() / NumPredictedFrames;
+					const FQuat DeltaQuat = PastState.GetR().Inverse() * Target.TargetState.Quaternion;
+					const FQuat TargetCorrectionR = Handle->GetR() * DeltaQuat;
+					const FQuat CorrectedR = FQuat::Slerp(Handle->GetR(), TargetCorrectionR, CorrectionAmountR);
 
-		if (Target.TickCount <= NumPredictedFrames && NumPredictedFrames > 0)
-		{
-			const FVector ErrorOffset = (Target.TargetState.Position - PastState.GetX());
+					if (SettingsCurrent.ResimulationSettings.GetRuntimeVelocityCorrectionEnabled())
+					{
+						// Linear Velocity Correction
+						const FVector LinVelDiff = Target.TargetState.LinVel - PastState.GetV(); // Velocity vector that the server covers but the client doesn't
+						const float CorrectionAmountV = SettingsCurrent.ResimulationSettings.GetVelStabilityMultiplier() / NumPredictedFrames;
+						const FVector VelCorrection = LinVelDiff * CorrectionAmountV; // Same result as (LinVelDiff / NumPredictedFrames) * VelStabilityMultiplier
+						const FVector CorrectedV = Handle->GetV() + VelCorrection;
 
-			// Positional Correction
-			const float CorrectionAmountX = SettingsCurrent.ResimulationSettings.GetPosStabilityMultiplier() / NumPredictedFrames;
-			const FVector PosDiffCorrection = ErrorOffset * CorrectionAmountX; // Same result as (ErrorOffset / NumPredictedFrames) * PosStabilityMultiplier
-			const FVector CorrectedX = Handle->GetX() + PosDiffCorrection;
-
-			// Rotational Correction
-			const float CorrectionAmountR = SettingsCurrent.ResimulationSettings.GetRotStabilityMultiplier() / NumPredictedFrames;
-			const FQuat DeltaQuat = PastState.GetR().Inverse() * Target.TargetState.Quaternion;
-			const FQuat TargetCorrectionR = Handle->GetR() * DeltaQuat;
-			const FQuat CorrectedR = FQuat::Slerp(Handle->GetR(), TargetCorrectionR, CorrectionAmountR);
-
-			if (SettingsCurrent.ResimulationSettings.GetRuntimeVelocityCorrectionEnabled())
-			{
-				// Linear Velocity Correction
-				const FVector LinVelDiff = Target.TargetState.LinVel - PastState.GetV(); // Velocity vector that the server covers but the client doesn't
-				const float CorrectionAmountV = SettingsCurrent.ResimulationSettings.GetVelStabilityMultiplier() / NumPredictedFrames;
-				const FVector VelCorrection = LinVelDiff * CorrectionAmountV; // Same result as (LinVelDiff / NumPredictedFrames) * VelStabilityMultiplier
-				const FVector CorrectedV = Handle->GetV() + VelCorrection;
-
-				// Angular Velocity Correction
-				const FVector AngVelDiff = FMath::DegreesToRadians(Target.TargetState.AngVel) - PastState.GetW(); // Angular velocity vector that the server covers but the client doesn't
-				const float CorrectionAmountW = SettingsCurrent.ResimulationSettings.GetAngVelStabilityMultiplier() / NumPredictedFrames;
-				const FVector AngVelCorrection = AngVelDiff * CorrectionAmountW; // Same result as (AngVelDiff / NumPredictedFrames) * VelStabilityMultiplier
-				const FVector CorrectedW = Handle->GetW() + AngVelCorrection;
+						// Angular Velocity Correction
+						const FVector AngVelDiff = FMath::DegreesToRadians(Target.TargetState.AngVel) - PastState.GetW(); // Angular velocity vector that the server covers but the client doesn't
+						const float CorrectionAmountW = SettingsCurrent.ResimulationSettings.GetAngVelStabilityMultiplier() / NumPredictedFrames;
+						const FVector AngVelCorrection = AngVelDiff * CorrectionAmountW; // Same result as (AngVelDiff / NumPredictedFrames) * VelStabilityMultiplier
+						const FVector CorrectedW = Handle->GetW() + AngVelCorrection;
 					
-				// Apply correction to velocities
-				Handle->SetV(CorrectedV);
-				Handle->SetW(CorrectedW);
+						// Apply correction to velocities
+						Handle->SetV(CorrectedV);
+						Handle->SetW(CorrectedW);
+					}
+
+		#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+					if (PhysicsReplicationCVars::ResimulationCVars::bDrawDebug)
+					{
+						Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(Handle->GetX(), CorrectedX, 5.0f, FColor::MakeRandomSeededColor(LocalFrame), false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, 0.5f);
+					}
+		#endif
+					// Apply correction to position and rotation
+					RigidsSolver->GetEvolution()->ApplyParticleTransformCorrection(Handle, CorrectedX, CorrectedR, SettingsCurrent.ResimulationSettings.GetRuntimeCorrectConnectedBodies(), /*bInRecalculateFrictionOnConnectedBodies*/true, ReplicatedParticleIDs);
+				}
+
+				// Keep target for NumPredictedFrames time to perform runtime corrections with until a new target is received
+				bClearTarget = Target.TickCount >= NumPredictedFrames;
 			}
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			if (PhysicsReplicationCVars::ResimulationCVars::bDrawDebug)
+			const bool bShouldSleep = (Target.TargetState.Flags & ERigidBodyFlags::Sleeping) != 0;
+			if (Target.IsWaiting() && !bShouldSleep)
 			{
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(Handle->GetX(), CorrectedX, 5.0f, FColor::MakeRandomSeededColor(LocalFrame), false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, 0.5f);
+				// Don't clear the target if we are waiting for a specific target frame and not sleeping
+				bClearTarget = false;
 			}
-#endif
-			// Apply correction to position and rotation
-			RigidsSolver->GetEvolution()->ApplyParticleTransformCorrection(Handle, CorrectedX, CorrectedR, SettingsCurrent.ResimulationSettings.GetRuntimeCorrectConnectedBodies(), /*bInRecalculateFrictionOnConnectedBodies*/true, ReplicatedParticleIDs);
 		}
-
-		// Keep target for NumPredictedFrames time to perform runtime corrections with until a new target is received
-		bClearTarget = Target.TickCount >= NumPredictedFrames;
-	}
-
-	// Set sleep state if we are about to clear the target from memory and the target is set to sleep
-	if (bClearTarget && bShouldSleep)
-	{
-		// Snap object into correct state, it should already be at that state or very close to it
-		RigidsSolver->GetEvolution()->ApplyParticleTransformCorrection(Handle, Target.TargetState.Position, Target.TargetState.Quaternion, /*bApplyToConnectedBodies*/true, /*bInRecalculateFrictionOnConnectedBodies*/true, ReplicatedParticleIDs);
-
-		RigidsSolver->GetEvolution()->SetParticleObjectState(Handle, Chaos::EObjectStateType::Sleeping);
-		if (PhysicsReplicationCVars::PredictiveInterpolationCVars::bSleepConnectedBodies)
-		{
-			RigidsSolver->GetEvolution()->ApplySleepOnConnectedParticles(Handle);
-		}
-	}
-	else if (Target.IsWaiting()) 
-	{
-		// Don't clear the target if we are waiting for a specific target frame and not sleeping
-		bClearTarget = false;
 	}
 
 	return bClearTarget;
 }
 
-void FPhysicsReplicationAsync::DebugDrawReplicationMode(const FPhysicsRepAsyncInputData& Input)
+void FPhysicsReplicationAsync::DebugDrawReplicationMode(Chaos::FConstPhysicsObjectHandle PhysicsObjectHandle, const FReplicatedPhysicsTargetAsync& Target)
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
@@ -2436,54 +2994,38 @@ void FPhysicsReplicationAsync::DebugDrawReplicationMode(const FPhysicsRepAsyncIn
 		return;
 	}
 
-	if (Input.PhysicsObject == nullptr && Input.Proxy == nullptr)
+	if (PhysicsObjectHandle == nullptr)
 	{
 		return;
 	}
 
-	FColor DebugColor = FColor::White;
 	FVector BoxExtent = FVector(10.0f, 10.0f, 10.0f);
-	FQuat Rotation = FQuat::Identity;
-
-	if (Input.PhysicsObject)
+	Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+	if (Chaos::FGeometryParticleHandle* Handle = Interface.GetParticle(PhysicsObjectHandle))
 	{
-		if (FReplicatedPhysicsTargetAsync* Target = ObjectToTarget.Find(Input.PhysicsObject))
-		{
-			Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-			if (Chaos::FGeometryParticleHandle* Handle = Interface.GetParticle(Input.PhysicsObject))
-			{
-				BoxExtent = Handle->LocalBounds().Extents() * 0.5f;
-				Rotation = Handle->GetR();
-			}
-
-			const EPhysicsReplicationMode RepMode = Target->IsWaiting() ? Target->RepModeOverride : Target->RepMode;
-			switch (RepMode)
-			{
-			case EPhysicsReplicationMode::PredictiveInterpolation:
-				DebugColor = FColor::Yellow;
-				break;
-			case EPhysicsReplicationMode::Resimulation:
-				DebugColor = FColor::Red;
-				break;
-			case EPhysicsReplicationMode::Default:
-			default:
-				DebugColor = FColor::Cyan;
-				break;
-			}
-		}
-	}
-	else if (Input.Proxy != nullptr)
-	{
-		// Legacy Default physics replication
-
-		Chaos::FSingleParticlePhysicsProxy* Proxy = Input.Proxy;
-		Chaos::FRigidBodyHandle_Internal* Handle = Proxy->GetPhysicsThreadAPI();
-
-		Rotation = Handle->GetR();
-		DebugColor = FColor::Green;
+		BoxExtent = Handle->LocalBounds().Extents() * 0.5f;
 	}
 
-	Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Input.TargetState.Position, BoxExtent, Rotation, DebugColor, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, 1.0f);
+	FColor DebugColor = FColor::White;
+	const EPhysicsReplicationMode RepMode = Target.IsWaiting() ? Target.RepModeOverride : Target.RepMode;
+	switch (RepMode)
+	{
+	case EPhysicsReplicationMode::PredictiveInterpolation:
+		DebugColor = FColor::Yellow;
+		break;
+	case EPhysicsReplicationMode::Resimulation:
+		DebugColor = FColor::Red;
+		break;
+	case EPhysicsReplicationMode::Default:
+		DebugColor = FColor::Cyan;
+		break;
+	case EPhysicsReplicationMode::None:
+	default:
+		DebugColor = FColor::Black;
+		break;
+	}
+
+	Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Target.TargetState.Position, BoxExtent, Target.TargetState.Quaternion, DebugColor, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, 1.0f);
 #endif
 }
 
@@ -2495,9 +3037,13 @@ FName FPhysicsReplicationAsync::GetFNameForStatId() const
 
 bool FPhysicsReplicationAsync::UsePhysicsReplicationLOD()
 {
-	Chaos::FPBDRigidsSolver& RigidsSolver = GetSolver()->CastChecked();
+	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	if (RigidsSolver == nullptr)
+	{
+		return false;
+	}
 
-	IPhysicsReplicationLODAsync* PhysRepLod = RigidsSolver.GetPhysicsReplicationLOD_Internal();
+	IPhysicsReplicationLODAsync* PhysRepLod = RigidsSolver->GetPhysicsReplicationLOD_Internal();
 	return PhysRepLod && PhysRepLod->IsEnabled();
 }
 
@@ -2529,7 +3075,7 @@ float FPhysicsReplication::GetLocalPing() const
 		{
 			if (const TObjectPtr<APlayerState>& PlayerState = PlayerController->PlayerState)
 			{
-				if (!PlayerState.IsRemote())
+				if (PlayerState.GetResidence() != EResidence::Remote)
 				{
 					return PlayerState->ExactPing;
 				}

@@ -18,7 +18,7 @@ typedef SListView<TSharedPtr<FWidgetLayerListItem> > SWidgetLayerListView;
 class SLandscapeLayerListDialog : public SCustomDialog
 {
 public:
-	virtual ~SLandscapeLayerListDialog() {}
+	virtual ~SLandscapeLayerListDialog() = default;
 	
 	SLATE_BEGIN_ARGS( SLandscapeLayerListDialog	){}
 	SLATE_END_ARGS()

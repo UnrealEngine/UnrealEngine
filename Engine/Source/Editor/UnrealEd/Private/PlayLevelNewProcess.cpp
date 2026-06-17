@@ -137,16 +137,7 @@ void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 
 	if (InParams.SessionPreviewTypeOverride.Get(EPlaySessionPreviewType::NoPreview) == EPlaySessionPreviewType::MobilePreview)
 	{
-		// Allow targeting a specific Mobile Device.
-		if (InParams.MobilePreviewTargetDevice.IsSet())
-		{
-			CommandLine += FString::Printf(TEXT(" -MobileTargetDevice=\"%s\""), *InParams.MobilePreviewTargetDevice.GetValue());
-		}
-		else
-		{
-			// Otherwise, we'll fall back to ES31 emulation.
-			CommandLine += TEXT(" -featureleveles31");
-		}
+		CommandLine += TEXT(" -featureleveles31");
 
 		// If we're currently running in OpenGL mode, pass that onto our newly spawned processes.
 		if (IsOpenGLPlatform(GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel]))
@@ -160,6 +151,17 @@ void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 		// Ensure the executable writes out a differently named config file to avoid multiple instances overwriting each other.
 		// ToDo: Should this be on all multi-client launches?
 		CommandLine += TEXT(" -MultiprocessSaveConfig");
+
+		if(FDataDrivenShaderPlatformInfo::IsValid(PreviewPlatform.GetShaderPlatform()))
+		{
+			// Override the ShaderPlatform if the PreviewPlatform is set in the main editor viewport.
+			CommandLine += FString::Printf(TEXT(" OVERRIDESP=%s"), *PreviewPlatform.PreviewShaderPlatformName.ToString());
+			if (PreviewPlatform.DeviceProfileName != NAME_None)
+			{
+				// Override the DeviceProfile if the DeviceProfile is set in the main editor viewport for preview.
+				CommandLine += FString::Printf(TEXT(" dp.Override=%s"), *PreviewPlatform.DeviceProfileName.ToString());
+			}
+		}
 	}
 	// If we are not launching a mobile preview, them we need to check the editor/project settings for using mouse touch as well.
 	else
@@ -197,12 +199,12 @@ void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 			// If they're trying to launch a new process (from the editor) in VR, this will fail because the editor
 			// owns the HMD resource, so we warn, and then fall back. They will need to use single-process for VR preview.
 			CommandLine += TEXT(" -nohmd");
-			UE_LOG(LogPlayLevel, Warning, TEXT("Standalone Game VR not supported, please use VR Preview. Launching separate process PIE with -nohmd."));
+			UE_LOGF(LogPlayLevel, Warning, "Standalone Game VR not supported, please use VR Preview. Launching separate process PIE with -nohmd.");
 		}
 		else if (InInstanceNum != 0) // PIE instance 0 is normally run in the editor process, so we may not see it here. That instance get the real HMD, so no simulator argument is passed.
 		{
 			CommandLine += TEXT(" -HMDSimulator");
-			UE_LOG(LogPlayLevel, Log, TEXT("Launching separate process PIE with -HMDSimulator. See bOneHeadsetEachProcess editor preference tooltip for more information about this."));
+			UE_LOGF(LogPlayLevel, Log, "Launching separate process PIE with -HMDSimulator. See bOneHeadsetEachProcess editor preference tooltip for more information about this.");
 		}
 	}
 
@@ -300,6 +302,32 @@ void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 			WindowSize.Y = DisplayMetrics.PrimaryDisplayHeight;
 		}
 
+		// Update the WindowSize to the Constrained Aspect Ratio if its set in the main editor viewport for preview.
+		if (InParams.SessionPreviewTypeOverride.Get(EPlaySessionPreviewType::NoPreview) == EPlaySessionPreviewType::MobilePreview)
+		{
+			if (FDataDrivenShaderPlatformInfo::IsValid(PreviewPlatform.GetShaderPlatform()))
+			{
+				float PreviewConstrainedAspectRatio = PreviewPlatform.GetConstrainedAspectRatio();
+				if (PreviewConstrainedAspectRatio != 0.f)
+				{
+					if (GEditor->GetFlipConstrainedAspectRatioInPreview())
+					{
+						PreviewConstrainedAspectRatio = 1/ PreviewConstrainedAspectRatio;
+					}
+					float CurrentAspectRatio = float(WindowSize.X) / float(WindowSize.Y);
+
+					if (CurrentAspectRatio > PreviewConstrainedAspectRatio)
+					{
+						WindowSize.X = WindowSize.Y * PreviewConstrainedAspectRatio;
+					}
+					else
+					{
+						WindowSize.Y = WindowSize.X / PreviewConstrainedAspectRatio;
+					}
+				}
+			}
+		}
+
 		CommandLine += FString::Printf(TEXT(" -ResX=%d -ResY=%d"), WindowSize.X, WindowSize.Y);
 
 		// If they request a size larger than their display, add -ForceRes to prevent the engine
@@ -345,7 +373,7 @@ void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 			// Allow the user to override which map the server should load.
 			if (ServerMapNameOverride.Len() > 0)
 			{
-				UE_LOG(LogPlayLevel, Log, TEXT("Map Override specified in configuration, using %s instead of current map (%s)"), *ServerMapNameOverride, *MapName);
+				UE_LOGF(LogPlayLevel, Log, "Map Override specified in configuration, using %ls instead of current map (%ls)", *ServerMapNameOverride, *MapName);
 				MapName = ServerMapNameOverride;
 			}
 		}
@@ -385,7 +413,7 @@ void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 
 	if (!NewSession.ProcessHandle.IsValid())
 	{
-		UE_LOG(LogPlayLevel, Error, TEXT("Failed to run a copy of the game on this PC."));
+		UE_LOGF(LogPlayLevel, Error, "Failed to run a copy of the game on this PC.");
 	}
 
 	// Notify anyone listening that we started a new Standalone Process.

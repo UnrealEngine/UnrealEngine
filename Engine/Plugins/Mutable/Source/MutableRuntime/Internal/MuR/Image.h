@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MuR/PassthroughObject.h"
 #include "MuR/ImageTypes.h"
 
 #include "MuR/MutableMath.h"
@@ -17,6 +18,8 @@
 #include "Engine/Texture.h"
 
 #include "MuR/ImageDataStorage.h"
+
+#include "MuR/ManagedPointer.h"
 
 #define UE_API MUTABLERUNTIME_API
 
@@ -45,11 +48,11 @@ namespace UE::Mutable::Private
 		UE_API FImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType InitType);
 
 		/** Create a new empty image that repreents an external resource image. */
-		static UE_API TSharedPtr<FImage> CreateAsReference(uint32 ID, const FImageDesc& Desc, bool bForceLoad);
+		static UE_API TManagedRef<FImage> CreateAsReference(const TPassthroughObjectPtr<UTexture>& ExternalObject, const FImageDesc& Desc, bool bForceLoad);
 
 		//! Serialisation
 		static UE_API void Serialise( const FImage*, FOutputArchive& );
-		static UE_API TSharedPtr<FImage> StaticUnserialise( FInputArchive& );
+		static UE_API TManagedRef<FImage> StaticUnserialise( FInputArchive& );
 
 		// Resource interface
 		UE_API int32 GetDataSize() const override;
@@ -61,7 +64,7 @@ namespace UE::Mutable::Private
 		/** */
 		UE_API void Init(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType InitType);
 
-		/** Clear the image to black colour. */
+		/** Clear the image to black color. */
 		UE_API void InitToBlack();
 
 		/** Return true if this is a reference to an engine image. */
@@ -69,10 +72,7 @@ namespace UE::Mutable::Private
 
 		/** If true, this is a reference that must be resolved at compile time. */
 		UE_API bool IsForceLoad() const;
-
-		/** Return the id of the engine referenced texture. Only valid if IsReference. */
-		UE_API uint32 GetReferencedTexture() const;
-
+    	
 		//! Return the width of the image.
         UE_API uint16 GetSizeX() const;
 
@@ -103,20 +103,17 @@ namespace UE::Mutable::Private
 		typedef enum
 		{
 			// Set if the next flag has been calculated and its value is valid.
-			IF_IS_PLAIN_COLOUR_VALID = 1 << 0,
+			IF_IS_PLAIN_COLOR_VALID = 1 << 0,
 
-			// If the previous flag is set and this one too, the image is single colour.
-			IF_IS_PLAIN_COLOUR = 1 << 1,
+			// If the previous flag is set and this one too, the image is single color.
+			IF_IS_PLAIN_COLOR = 1 << 1,
 
-			// If this is set, the image shouldn't be scaled: it's contents is resoultion-dependent.
+			// If this is set, the image shouldn't be scaled: it's contents is resolution-dependent.
 			IF_CANNOT_BE_SCALED = 1 << 2,
 
-			// If this is set, the image has an updated relevancy map. This flag is not persisent.
+			// If this is set, the image has an updated relevancy map. This flag is not persistent.
 			IF_HAS_RELEVANCY_MAP = 1 << 3,
-
-			/** If this is set, this is a reference to an external image, and the ReferenceID is valid. */
-			IF_IS_REFERENCE = 1 << 4,
-
+			
 			/** For reference images, this indicates that they should be loaded into full images as soon as they are generated. */
 			IF_IS_FORCELOAD = 1 << 5
 		} EImageFlags;
@@ -128,10 +125,9 @@ namespace UE::Mutable::Private
 		uint16 RelevancyMinY = 0;
 		uint16 RelevancyMaxY = 0;
 
-		TStrongObjectPtr<UTexture> Texture;
+		/** Passthrough Id or TStrongObjectPtr. */
+    	TPassthroughObjectPtr<UTexture> PassthroughObject;
 
-		/** Only valid if the right flags are set, this identifies a referenced image. */
-		uint32 ReferenceID = 0;
     	
 		/** Pixel data for all lods. */
 		FImageDataStorage DataStorage;
@@ -140,18 +136,18 @@ namespace UE::Mutable::Private
 		//-----------------------------------------------------------------------------------------
 
 		//! Deep clone.
-		TSharedPtr<FImage> Clone() const
+		TManagedPtr<FImage> Clone() const
 		{
 			LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 			MUTABLE_CPUPROFILER_SCOPE(ImageClone)
 
-			TSharedPtr<FImage> Result = MakeShared<FImage>();
+			TManagedPtr<FImage> Result = MakeManaged<FImage>();
 
 			Result->Flags = Flags;
 			Result->RelevancyMinY = RelevancyMinY;
 			Result->RelevancyMaxY = RelevancyMaxY;
 			Result->DataStorage = DataStorage;
-			Result->ReferenceID = ReferenceID;
+			Result->PassthroughObject = PassthroughObject;
 
 			return Result;
 		}
@@ -171,7 +167,7 @@ namespace UE::Mutable::Private
 			RelevancyMinY = Other->RelevancyMinY;
 			RelevancyMaxY = Other->RelevancyMaxY;
 			DataStorage = Other->DataStorage;
-			ReferenceID = Other->ReferenceID;
+			PassthroughObject = Other->PassthroughObject;
 		}
 
 		void CopyMove(FImage* Other)
@@ -187,7 +183,7 @@ namespace UE::Mutable::Private
 			Flags = Other->Flags;
 			RelevancyMinY = Other->RelevancyMinY;
 			RelevancyMaxY = Other->RelevancyMaxY;
-			ReferenceID = Other->ReferenceID;
+			PassthroughObject = Other->PassthroughObject;
 
 			DataStorage = MoveTemp(Other->DataStorage);
 		}
@@ -203,13 +199,13 @@ namespace UE::Mutable::Private
 		inline bool operator==(const FImage& Other) const
 		{
 			return 
-				(DataStorage == Other.DataStorage) &&
-				(ReferenceID == Other.ReferenceID);
+				DataStorage == Other.DataStorage &&
+				PassthroughObject == Other.PassthroughObject;
 		}
 
 		//-----------------------------------------------------------------------------------------
 
-		//! Sample the image and return an RGB colour.
+		//! Sample the image and return an RGB color.
 		UE_API FVector4f Sample(FVector2f Coords) const;
 
 		//! Calculate the size of the image data in bytes, regardless of what is allocated in
@@ -229,8 +225,8 @@ namespace UE::Mutable::Private
 		//! for non-block-compressed images, the sizes encoded in the image data is used to compute the final size.
 		UE_API int32 GetMipsDataSize() const;
 
-		//! See if all the pixels in the image are equal and return the colour.
-		UE_API bool IsPlainColour(FVector4f& Colour) const;
+		//! See if all the pixels in the image are equal and return the color.
+		UE_API bool IsPlainColor(FVector4f& Color) const;
 
 		//! See if all the pixels in the alpha channel are the max value of the pixel format
 		//! (white).
@@ -255,12 +251,10 @@ namespace UE::Mutable::Private
 	struct FImageOperator
 	{
 		/** Common callback used for functions that can create temporary images. */
-		typedef TFunction<TSharedPtr<FImage>(int32, int32, int32, EImageFormat, EInitializationType)> FImageCreateFunc;
-		typedef TFunction<void(TSharedPtr<FImage>&)> FImageReleaseFunc;
-		typedef TFunction<TSharedPtr<FImage>(const FImage*)> FImageCloneFunc;
+		typedef TFunction<TManagedPtr<FImage>(int32, int32, int32, EImageFormat, EInitializationType)> FImageCreateFunc;
+		typedef TFunction<TManagedPtr<FImage>(const FImage*)> FImageCloneFunc;
 
 		FImageCreateFunc CreateImage;
-		FImageReleaseFunc ReleaseImage;
 		FImageCloneFunc CloneImage;
 
 		/** Interface to override the internal mutable image pixel format conversion functions.
@@ -269,14 +263,18 @@ namespace UE::Mutable::Private
 		typedef TFunction<void(bool&, int32, FImage*, const FImage*, int32)> FImagePixelFormatFunc;
 		FImagePixelFormatFunc FormatImageOverride;
 
-		FImageOperator(FImageCreateFunc Create, FImageReleaseFunc Release, FImageCloneFunc Clone, FImagePixelFormatFunc FormatOverride) : CreateImage(Create), ReleaseImage(Release), CloneImage(Clone), FormatImageOverride(FormatOverride) {};
+		FImageOperator(FImageCreateFunc Create, FImageCloneFunc Clone, FImagePixelFormatFunc FormatOverride) 
+			: CreateImage(Create)
+			, CloneImage(Clone)
+			, FormatImageOverride(FormatOverride) 
+		{
+		};
 
 		/** Create an default version for untracked resources. */
 		static FImageOperator GetDefault( const FImagePixelFormatFunc& InFormatOverride )
 		{
 			return FImageOperator(
-				[](int32 x, int32 y, int32 m, EImageFormat f, EInitializationType i) { return MakeShared<FImage>(x, y, m, f, i); },
-				[](TSharedPtr<FImage>& In) {In = nullptr; },
+				[](int32 SizeX, int32 SizeY, int32 NumLODs, EImageFormat Format, EInitializationType InitType) { return MakeManaged<FImage>(SizeX, SizeY, NumLODs, Format, InitType); },
 				[](const FImage* In) { return In->Clone(); },
 				InFormatOverride
 			);
@@ -288,7 +286,7 @@ namespace UE::Mutable::Private
 		* \param onlyLOD If different than -1, only the specified lod level will be converted in the returned image.
 		* \return nullptr if the conversion failed, usually because not enough memory was allocated in the result. This is only checked for RLE compression.
 		*/
-		MUTABLERUNTIME_API TSharedPtr<FImage> ImagePixelFormat(int32 Quality, const FImage* Base, EImageFormat TargetFormat, int32 OnlyLOD = -1);
+		MUTABLERUNTIME_API TManagedPtr<FImage> ImagePixelFormat(int32 Quality, const FImage* Base, EImageFormat TargetFormat, int32 OnlyLOD = -1);
 
 		/** Convert an image to another pixel format.
 		* \warning Not all format conversions are implemented.
@@ -298,23 +296,23 @@ namespace UE::Mutable::Private
 		MUTABLERUNTIME_API void ImagePixelFormat(bool& bOutSuccess, int32 Quality, FImage* Result, const FImage* Base, int32 OnlyLOD = -1);
 		MUTABLERUNTIME_API void ImagePixelFormat(bool& bOutSuccess, int32 Quality, FImage* Result, const FImage* Base, int32 BeginResultLOD, int32 BeginBaseLOD, int32 NumLODs);
 
-		MUTABLERUNTIME_API TSharedPtr<FImage> ImageSwizzle(EImageFormat Format, const TSharedPtr<const FImage> Sources[], const uint8 Channels[]);
+		MUTABLERUNTIME_API TManagedPtr<FImage> ImageSwizzle(EImageFormat Format, const TManagedPtr<const FImage> Sources[], const uint8 Channels[]);
 
 		/** */
-		MUTABLERUNTIME_API TSharedPtr<FImage> ExtractMip(const FImage* From, int32 Mip);
+		MUTABLERUNTIME_API TManagedPtr<FImage> ExtractMip(const FImage* From, int32 Mip);
 
 		/** Bilinear filter image resize. */
 		MUTABLERUNTIME_API void ImageResizeLinear(FImage* Dest, int32 ImageCompressionQuality, const FImage* Base);
 
-		/** Fill the image with a plain colour. */
+		/** Fill the image with a plain color. */
 		void FillColor(FImage* Image, FVector4f Color);
 
 		/** Support struct to keep preallocated data required for some mipmap operations. */
 		struct FScratchImageMipmap
 		{
-			TSharedPtr<FImage> Uncompressed;
-			TSharedPtr<FImage> UncompressedMips;
-			TSharedPtr<FImage> CompressedMips;
+			TManagedPtr<FImage> Uncompressed;
+			TManagedPtr<FImage> UncompressedMips;
+			TManagedPtr<FImage> CompressedMips;
 		};
 
 		/** Generate the mipmaps for images.
@@ -331,10 +329,9 @@ namespace UE::Mutable::Private
 		void ImageMipmap(FImageOperator::FScratchImageMipmap&, int32 CompressionQuality, FImage* Dest, const FImage* Base,
 			int32 LevelStart, int32 LevelCount,
 			const FMipmapGenerationSettings&, bool bGenerateOnlyTail = false);
-		void ImageMipmap_ReleaseScratch(FScratchImageMipmap&);
 
 		/** */
-		MUTABLERUNTIME_API bool ImageCrop(TSharedPtr<FImage>& OutCropped, int32 CompressionQuality, const FImage* Base, const box<FIntVector2>& Rect);
+		MUTABLERUNTIME_API bool ImageCrop(TManagedPtr<FImage>& OutCropped, int32 CompressionQuality, const FImage* Base, const box<FIntVector2>& Rect);
 
 		/** */
 		void ImageCompose(FImage* Base, const FImage* Block, const box<FIntVector2>& Rect);
@@ -347,7 +344,7 @@ namespace UE::Mutable::Private
 	MUTABLERUNTIME_API void ImageMipmapInPlace(int32 CompressionQuality, FImage* Base, const FMipmapGenerationSettings&);
 
 	/** */
-	MUTABLERUNTIME_API void ImageSwizzle(FImage* Result, const TSharedPtr<const FImage> Sources[], const uint8 Channels[]);
+	MUTABLERUNTIME_API void ImageSwizzle(FImage* Result, const TManagedPtr<const FImage> Sources[], const uint8 Channels[]);
 
 	MUTABLERUNTIME_API inline EImageFormat GetUncompressedFormat(EImageFormat Format)
 	{
@@ -389,35 +386,43 @@ namespace UE::Mutable::Private
 
 	/** */
 	template<class T>
-	TSharedPtr<T> CloneOrTakeOver(const TSharedPtr<T>& Source)
+	TManagedPtr<T> CloneOrTakeOver(TManagedPtr<T>&& Source)
 	{
-		TSharedPtr<T> Result;
-		if (Source.IsUnique())
+		TManagedPtr<T> Result;
+		if (Source.IsUniqueReference())
 		{
-			Result = ConstCastSharedPtr<T>(Source);
+			Result = ConstCastManagedPtr<T>(Source);
 		}
 		else
 		{
-			Result = Source->Clone();
+			if (Source)
+			{
+				Result = Source->Clone();
+			}
 		}
 
+		Source = nullptr;
 		return Result;
 	}
 
 	/** */
 	template<class T>
-	TSharedPtr<T> CloneOrTakeOver(const TSharedPtr<const T>& Source)
+	TManagedPtr<T> CloneOrTakeOver(TManagedPtr<const T>&& Source)
 	{
-		TSharedPtr<T> Result;
-		if (Source.IsUnique())
+		TManagedPtr<T> Result;
+		if (Source.IsUniqueReference())
 		{
-			Result = ConstCastSharedPtr<T>(Source);
+			Result = ConstCastManagedPtr<T>(Source);
 		}
 		else
 		{
-			Result = Source->Clone();
+			if (Source)
+			{
+				Result = Source->Clone();
+			}
 		}
 
+		Source = nullptr;
 		return Result;
 	}
 

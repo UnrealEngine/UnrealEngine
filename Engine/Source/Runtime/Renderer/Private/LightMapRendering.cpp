@@ -6,10 +6,13 @@ LightMapRendering.cpp: Light map rendering implementations.
 
 #include "LightMapRendering.h"
 #include "LightMap.h"
-#include "ScenePrivate.h"
 #include "PrecomputedVolumetricLightmap.h"
 #include "RenderCore.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "MaterialShader.h"
+#include "MeshMaterialShader.h"
+#include "MeshDrawShaderBindings.h"
+#include "ScenePrivate.h"
 
 IMPLEMENT_TYPE_LAYOUT(FUniformLightMapPolicyShaderParametersType);
 
@@ -254,6 +257,42 @@ void FMobileDirectionalLightCSMAndSHIndirectPolicy::ModifyCompilationEnvironment
 	OutEnvironment.SetDefine(TEXT("DIRECTIONAL_LIGHT_CSM"), TEXT("1"));
 
 	Super::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+}
+
+FMobileSingleLayerWaterPolicy::FMobileSingleLayerWaterPolicy()
+{
+}
+
+bool FMobileSingleLayerWaterPolicy::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
+{
+	return IsMobilePlatform(Parameters.Platform) 
+		&& !IsOpenGLPlatform(Parameters.Platform) // not enough samplers
+		&& IsMobileDeferredShadingEnabled(Parameters.Platform)
+		&& !FReadOnlyCVARCache::MobileAllowFramebufferFetch(Parameters.Platform)
+		&& Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater);
+}
+
+void FMobileSingleLayerWaterPolicy::ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	OutEnvironment.SetDefine(TEXT("DIRECTIONAL_LIGHT_CSM"), TEXT("1"));
+	OutEnvironment.SetDefine(TEXT("MOBILE_SINGLELAYERWATER_FALLBACK"), 0u);
+	OutEnvironment.SetDefine(TEXT("MOBILE_SSR_ENABLED"), 1u); // should it be optional?
+}
+
+void FMobileSingleLayerWaterPolicy::GetVertexShaderBindings(
+	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
+	const ElementDataType& ShaderElementData,
+	const VertexParametersType* VertexShaderParameters,
+	FMeshDrawSingleShaderBindings& ShaderBindings)
+{
+}
+
+void FMobileSingleLayerWaterPolicy::GetPixelShaderBindings(
+	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
+	const ElementDataType& ShaderElementData,
+	const PixelParametersType* PixelShaderParameters,
+	FMeshDrawSingleShaderBindings& ShaderBindings)
+{
 }
 
 bool FSelfShadowedCachedPointIndirectLightingPolicy::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)

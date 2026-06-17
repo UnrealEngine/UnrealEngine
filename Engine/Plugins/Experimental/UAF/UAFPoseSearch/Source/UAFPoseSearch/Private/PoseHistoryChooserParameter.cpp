@@ -8,12 +8,29 @@
 namespace 
 {
 
+template <typename ValueType>
+EPropertyBagResult GetVariableValue(const FUAFAssetInstance* Instance, const FAnimNextVariableReference& Variable, ValueType& OutValue)
+{
+	while(Instance)
+	{
+		if (Instance->GetVariable(Variable, OutValue) == EPropertyBagResult::Success)
+		{
+			return EPropertyBagResult::Success;
+		}
+	
+		Instance = Instance->GetHost();
+	}
+
+	return EPropertyBagResult::PropertyNotFound;
+}
+	
+	
 // Helper function to find the first data interface instance in the context 
-FUAFAssetInstance* GetFirstAnimNextDataInterfaceInstance(FChooserEvaluationContext& Context)
+FUAFAssetInstance* GetFirstUAFAssetInstance(FChooserEvaluationContext& Context)
 {
 	for(const FStructView& Param : Context.Params)
 	{
-		if(Param.GetScriptStruct() == FUAFAssetInstance::StaticStruct())
+		if(Param.GetScriptStruct()->IsChildOf(FUAFAssetInstance::StaticStruct()))
 		{
 			return Param.GetPtr<FUAFAssetInstance>();
 		}
@@ -22,13 +39,23 @@ FUAFAssetInstance* GetFirstAnimNextDataInterfaceInstance(FChooserEvaluationConte
 	return nullptr;
 }
 
+
 }
 
 bool FPoseHistoryAnimProperty::GetValue(FChooserEvaluationContext& Context, FPoseHistoryReference& OutResult) const
 {
-	if(FUAFAssetInstance* Instance = GetFirstAnimNextDataInterfaceInstance(Context))
+	if(FUAFAssetInstance* Instance = GetFirstUAFAssetInstance(Context))
 	{
-		return Instance->GetVariable(Variable, OutResult) == EPropertyBagResult::Success;
+		return GetVariableValue(Instance, Variable, OutResult) == EPropertyBagResult::Success;
+	}
+	return false;
+}
+
+bool FPoseHistoryAnimProperty::GetValue(FChooserEvaluationContext& Context, FPoseSearchHistory& OutResult) const
+{
+	if(FUAFAssetInstance* Instance = GetFirstUAFAssetInstance(Context))
+	{
+		return GetVariableValue(Instance, Variable, OutResult) == EPropertyBagResult::Success;
 	}
 	return false;
 }

@@ -72,7 +72,7 @@ namespace StageAppRouteHandlerUtils
 			break;
 
 		default:
-			checkf(false, TEXT("Unknown projection type %d"), InProjectionType);
+			checkf(false, TEXT("Unknown projection type %d"), EnumToUnderlyingType(InProjectionType));
 		}
 	}
 
@@ -90,7 +90,7 @@ namespace StageAppRouteHandlerUtils
 			return EDisplayClusterMeshProjectionOutput::Normals;
 
 		default:
-			checkf(false, TEXT("Unknown projection type %d"), InRenderType);
+			checkf(false, TEXT("Unknown projection type %d"), EnumToUnderlyingType(InRenderType));
 			return EDisplayClusterMeshProjectionOutput::Color;
 		}
 	}
@@ -268,7 +268,7 @@ void FStageAppRouteHandler::RegisterRoutes(IWebRemoteControlModule& WebRemoteCon
 	}
 	else
 	{
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FStageAppRouteHandler::RegisterEngineEvents);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FStageAppRouteHandler::RegisterEngineEvents);
 	}
 
 	RegisterRoute(MakeUnique<FRemoteControlWebsocketRoute>(

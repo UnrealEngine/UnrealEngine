@@ -54,7 +54,12 @@ public class AssetManagerEditor : ModuleRules
 				"SourceControlWindows",
 				"UncontrolledChangelists",
 				"Projects",
+				"StatusBar",
 			}
 		);
+
+		// This module needs AutoRTFM so disable the auto disable since its in a plugin.
+		// The delegate `PackageMarkedDirtyEvent` on `UPackage` is being used.
+		bDisableAutoRTFMInstrumentation = false;
 	}
 }

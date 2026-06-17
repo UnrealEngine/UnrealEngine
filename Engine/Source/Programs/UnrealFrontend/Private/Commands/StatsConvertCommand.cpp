@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StatsConvertCommand.h"
+
+#if STATS && UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
+
 #include "Misc/CommandLine.h"
 #include "HAL/FileManager.h"
 #include "Templates/UniquePtr.h"
@@ -72,7 +75,7 @@ void FCSVStatsProfiler::ReadStatsFrame( const TArray<FStatMessage>& CondensedMes
 	for (int32 Index = 0; Index < Stats.Num(); ++Index)
 	{
 		const FStatMessage& StatMessage = Stats[Index];
-		//UE_LOG(LogTemp, Display, TEXT("Stat: %s"), *Meta.NameAndInfo.GetShortName().ToString());
+		//UE_LOGF(LogTemp, Display, "Stat: %ls", *Meta.NameAndInfo.GetShortName().ToString());
 
 		if (StatMessage.NameAndInfo.GetRawName() == FStatConstants::RAW_SecondsPerCycle)
 		{
@@ -142,7 +145,7 @@ void FStatsConvertCommand::InternalRun()
 	TUniquePtr<FArchive> FileWriter( IFileManager::Get().CreateFileWriter( *OutFile ) );
 	if (!FileWriter)
 	{
-		UE_LOG( LogStats, Error, TEXT( "Could not open output file: %s" ), *OutFile );
+		UE_LOGF( LogStats, Error, "Could not open output file: %ls", *OutFile );
 		return;
 	}
 
@@ -164,7 +167,9 @@ void FStatsConvertCommand::InternalRun()
 		while (Instance->IsBusy())
 		{
 			FPlatformProcess::Sleep( 2.0f );
-			UE_LOG( LogStats, Log, TEXT( "FStatsConvertCommand: Stage: %s / %3i%%" ), *Instance->GetProcessingStageAsString(), Instance->GetStageProgress() );
+			UE_LOGF( LogStats, Log, "FStatsConvertCommand: Stage: %ls / %3i%%", *Instance->GetProcessingStageAsString(), Instance->GetStageProgress() );
 		}
 	}
 }
+
+#endif // STATS && UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8

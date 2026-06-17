@@ -126,6 +126,14 @@ TArrayView<const TWeakViewModelPtr<FCategoryModel>> FCategoryGroupModel::GetCate
 	return Categories;
 }
 
+TSharedPtr<FCategoryModel> FCategoryGroupModel::CreateTrackAreaCategory()
+{
+	TSharedPtr<FCategoryModel> Category = MakeShared<FCategoryModel>(CategoryName);
+	AddCategory(Category);
+	Category->SetLinkedOutlinerItem(SharedThis(this));
+	return Category;
+}
+
 FOutlinerSizing FCategoryGroupModel::RecomputeSizing()
 {
 	FOutlinerSizing MaxSizing;
@@ -310,10 +318,10 @@ void FCategoryGroupModel::BuildSidebarMenu(FMenuBuilder& MenuBuilder)
 		return;
 	}
 
-	if (const TViewModelPtr<FTrackModel> ParentTrack = FindAncestorOfType<FTrackModel>())
+	if (const TViewModelPtr<ISectionOwnerExtension> SectionOwner = FindAncestorOfType<ISectionOwnerExtension>())
 	{
 		TArray<TWeakObjectPtr<>> WeakSectionObjects;
-		Algo::Transform(ParentTrack->GetSections(), WeakSectionObjects, [](UMovieSceneSection* const InSection)
+		Algo::Transform(SectionOwner->GetSections(), WeakSectionObjects, [](UMovieSceneSection* const InSection)
 			{
 				return InSection;
 			});

@@ -599,30 +599,6 @@ struct FGenericPlatformMath
 		return BitCast<uint64>(A) >= (uint64)0x8000000000000000; // Detects sign bit.
 	}
 
-	UE_DEPRECATED(5.1, "IsNegativeFloat has been deprecated in favor of IsNegativeOrNegativeZero or simply A < 0.")
-	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsNegativeFloat(float A)
-	{
-		return IsNegativeOrNegativeZero(A);
-	}
-
-	UE_DEPRECATED(5.1, "IsNegativeDouble has been deprecated in favor of IsNegativeOrNegativeZero or simply A < 0.")
-	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsNegativeDouble(double A)
-	{
-		return IsNegativeOrNegativeZero(A);
-	}
-
-	UE_DEPRECATED(5.1, "IsNegative has been deprecated in favor of IsNegativeOrNegativeZero or simply A < 0.")
-	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsNegative(float A)
-	{
-		return IsNegativeOrNegativeZero(A);
-	}
-
-	UE_DEPRECATED(5.1, "IsNegative has been deprecated in favor of IsNegativeOrNegativeZero or simply A < 0.")
-	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsNegative(double A)
-	{
-		return IsNegativeOrNegativeZero(A);
-	}
-
 	/** Returns a random integer between 0 and RAND_MAX, inclusive */
 	[[nodiscard]] static UE_FORCEINLINE_HINT int32 Rand() { return rand(); }
 
@@ -838,6 +814,11 @@ struct FGenericPlatformMath
 	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT uint64 RoundUpToPowerOfTwo64(uint64 V)
 	{
 		return uint64(1) << CeilLogTwo64(V);
+	}
+
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT uint64 RoundDownToPowerOfTwo64(uint64 V)
+	{
+		return (V == 0) ? 0u : (uint64(1) << FloorLog2_64(V));
 	}
 
 	/** Spreads bits to every other. */
@@ -1165,13 +1146,30 @@ struct FGenericPlatformMath
 		}
 	}
 
-	[[nodiscard]] static constexpr inline int32 CountBits(uint64 Bits)
+	[[nodiscard]] static constexpr inline int32 CountBits(uint32 Bits)
+	{
+		// https://en.wikipedia.org/wiki/Hamming_weight
+		Bits -= (Bits >> 1) & 0x55555555u;
+		Bits = (Bits & 0x33333333u) + ((Bits >> 2) & 0x33333333u);
+		Bits = (Bits + (Bits >> 4)) & 0x0f0f0f0fu;
+		return (Bits * 0x01010101u) >> 24;
+	}
+
+	[[nodiscard]] static constexpr inline int32 CountBits64(uint64 Bits)
 	{
 		// https://en.wikipedia.org/wiki/Hamming_weight
 		Bits -= (Bits >> 1) & 0x5555555555555555ull;
 		Bits = (Bits & 0x3333333333333333ull) + ((Bits >> 2) & 0x3333333333333333ull);
 		Bits = (Bits + (Bits >> 4)) & 0x0f0f0f0f0f0f0f0full;
 		return (Bits * 0x0101010101010101) >> 56;
+	}
+
+	template <UE::CIntegral T>
+		requires (sizeof(T) > 4)
+	[[nodiscard]] UE_REWRITE static constexpr int32 CountBits(T Bits)
+	{
+		UE_STATIC_DEPRECATE(5.8, sizeof(T) > 4, "CountBits for 64-bit values has been deprecated, please use CountBits64 instead.");
+		return CountBits64(Bits);
 	}
 
 #if WITH_DEV_AUTOMATION_TESTS

@@ -7,6 +7,7 @@
 #include "UObject/ObjectMacros.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionDepthOfFieldFunction.generated.h"
 
 // Note: The index is used to map the enum to different code in the shader
@@ -25,7 +26,7 @@ enum EDepthOfFieldFunctionValue : int
 };
 
 UCLASS()
-class UMaterialExpressionDepthOfFieldFunction : public UMaterialExpression
+class UMaterialExpressionDepthOfFieldFunction : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_UCLASS_BODY()
 
@@ -40,6 +41,7 @@ class UMaterialExpressionDepthOfFieldFunction : public UMaterialExpression
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
+	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 #endif

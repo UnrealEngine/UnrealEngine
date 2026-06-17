@@ -75,7 +75,7 @@ public:
 
 	/** Relative distance the lattice extends from the mesh */
 	UPROPERTY(EditAnywhere, Category = Resolution, meta = (UIMin = "0.01", ClampMin = "0.01", UIMax = "2", ClampMax = "5", EditCondition = "bCanChangeResolution", HideEditConditionToggle))
-	float Padding = 0.01;
+	float Padding = 0.01f;
 
 	/** Whether to use linear or cubic interpolation to get new mesh vertex positions from the lattice */
 	UPROPERTY(EditAnywhere, Category = Interpolation )

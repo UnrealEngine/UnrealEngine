@@ -4,6 +4,7 @@
 
 #include "AssetThumbnail.h"
 #include "Editor.h"
+#include "Engine/Blueprint.h"
 #include "PropertyCustomizationHelpers.h"
 
 #include "Widgets/SBoxPanel.h"
@@ -144,6 +145,16 @@ bool UVCamObjectWithInputFactory::ConfigureProperties()
 	InputMappingSelector->OpenMappingSelector(this);
 	
 	return !InputMappingSelector->WasCanceled();
+}
+
+TArray<FAssetCategoryPath> UVCamObjectWithInputFactory::GetAssetMenuPathsForCategory(FName InCategory) const
+{
+	if (SupportedClass == UBlueprint::StaticClass() && ParentClass)
+	{
+		return GetAssetMenuPaths(ParentClass, InCategory);
+	}
+	
+	return Super::GetAssetMenuPathsForCategory(InCategory);
 }
 
 #undef LOCTEXT_NAMESPACE

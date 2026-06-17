@@ -43,11 +43,17 @@ struct FRigUnit_EndProfilingTimer : public FRigVMFunction_DebugBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The number of measurements to take for profiling
 	UPROPERTY(meta = (Input, Constant))
 	int32 NumberOfMeasurements;
 
+	// The prefix to use when printing to the log
 	UPROPERTY(meta = (Input, Constant))
 	FString Prefix;
+
+	// The average time - this will be zero and then set once profiling is complete 
+	UPROPERTY(meta = (Output))
+	float AverageTime = 0.0f;
 
 	UPROPERTY()
 	float AccumulatedTime;

@@ -151,11 +151,11 @@ namespace UE::Mutable::Private
 	{
 	public:
 		
-		UE_API TSharedPtr<FPhysicsBody> Clone() const;
+		UE_API TManagedPtr<FPhysicsBody> Clone() const;
 
 		//! Serialisation
         static UE_API void Serialise( const FPhysicsBody*, FOutputArchive& );
-		static UE_API TSharedPtr<FPhysicsBody> StaticUnserialise( FInputArchive& );
+		static UE_API TManagedPtr<FPhysicsBody> StaticUnserialise( FInputArchive& );
 
         //bool operator==( const PhysicsBody& Other ) const;
 
@@ -165,12 +165,10 @@ namespace UE::Mutable::Private
 		UE_API void SetBodyCount(int32 B);
 		UE_API int32 GetBodyCount() const;
 	
-		UE_API void SetBodyBoneId(int32 B, const FBoneName& BoneId);
-		UE_API const FBoneName& GetBodyBoneId(int32 B) const;
-		
-		UE_API void SetBodyCustomId(int32 B, int32 BodyCustomId);
-		UE_API int32 GetBodyCustomId(int32 B) const;
-		
+		UE_API void SetBody(int32 BodyIndex, FName BoneName);
+
+		UE_API FName GetBodyBoneName(int32 Index) const;
+
 		UE_API int32 GetSphereCount(int32 B) const;
 		UE_API int32 GetBoxCount(int32 B) const;
 		UE_API int32 GetConvexCount(int32 B) const;
@@ -263,13 +261,15 @@ namespace UE::Mutable::Private
 		UE_API const FString& GetSphylName(int32 B, int32 I) const;
 		UE_API const FString& GetTaperedCapsuleName(int32 B, int32 I) const;
 
+		UE_API void ConvertBoneIdsToNames(const TMap<uint32, FName>& ConstantNames);
+
 	public:
 		int32 CustomId = -1;
 
 		// Bone name the physics volume aggregate is bound to. 
-		TArray<FBoneName> BoneIds;
+		TArray<FName> BodiesBoneNames; // Runtime
+		TArray<uint32> BoneIds; // Serialized
 		TArray<FPhysicsBodyAggregate> Bodies;
-		TArray<int32> BodiesCustomIds;
 
 		bool bBodiesModified = false;
 
@@ -282,7 +282,6 @@ namespace UE::Mutable::Private
         	return CustomId        == Other.CustomId        &&
 				   BoneIds		   == Other.BoneIds			&&
         		   Bodies          == Other.Bodies          &&
-        	       BodiesCustomIds == Other.BodiesCustomIds &&
 				   bBodiesModified == Other.bBodiesModified;
         }
 	};

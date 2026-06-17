@@ -21,7 +21,7 @@ FString PGO_GetOutputDirectory()
 	}
 
 	FString DefaultPGODir = AndroidRelativeToAbsolutePath(false, FPaths::ProjectSavedDir());
-	UE_LOG(LogAndroid, Warning, TEXT("No PGO output destination path specifed, defaulting to %s"), *DefaultPGODir);
+	UE_LOGF(LogAndroid, Warning, "No PGO output destination path specifed, defaulting to %ls", *DefaultPGODir);
 	return DefaultPGODir;
 }
 
@@ -29,7 +29,7 @@ static void PGO_ResetCounters()
 {
 	// Reset all counters, essentially restarting the profile run.
 
-	UE_LOG(LogAndroid, Log, TEXT("Resetting PGO counters."));
+	UE_LOGF(LogAndroid, Log, "Resetting PGO counters.");
 	__llvm_profile_reset_counters();
 }
 
@@ -38,16 +38,16 @@ void PGO_WriteFile()
 	static const FString OutputDirectory = PGO_GetOutputDirectory();
 	FString OutputFileName = OutputDirectory + FString::Printf(TEXT("/%d.profraw"), ++PGOFileCounter);
 
-	UE_LOG(LogAndroid, Log, TEXT("Writing out PGO results file: \"%s\"."), *OutputFileName);
+	UE_LOGF(LogAndroid, Log, "Writing out PGO results file: \"%ls\".", *OutputFileName);
 	__llvm_profile_set_filename(TCHAR_TO_ANSI(*OutputFileName));
 
 	if (__llvm_profile_write_file() != 0)
 	{
-		UE_LOG(LogAndroid, Error, TEXT("Failed to write PGO output file."));
+		UE_LOGF(LogAndroid, Error, "Failed to write PGO output file.");
 	}
 	else
 	{
-		UE_LOG(LogAndroid, Log, TEXT("PGO results file written successfully."));
+		UE_LOGF(LogAndroid, Log, "PGO results file written successfully.");
 	}
 
 	// Reset counters after writing a file so we don't count the

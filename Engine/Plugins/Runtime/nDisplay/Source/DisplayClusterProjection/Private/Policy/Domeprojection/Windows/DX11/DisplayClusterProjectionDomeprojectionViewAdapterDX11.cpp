@@ -165,7 +165,7 @@ bool FDisplayClusterProjectionDomeprojectionViewAdapterDX11::ImplApplyWarpBlend_
 
 			if (Result != dpNoError)
 			{
-				UE_LOG(LogDisplayClusterProjectionDomeprojection, Error, TEXT("Domeprojection couldn't perform rendering operation"));
+				UE_LOGF(LogDisplayClusterProjectionDomeprojection, Error, "Domeprojection couldn't perform rendering operation");
 				return false;
 			}
 
@@ -173,7 +173,7 @@ bool FDisplayClusterProjectionDomeprojectionViewAdapterDX11::ImplApplyWarpBlend_
 		}
 	}
 
-	UE_LOG(LogDisplayClusterProjectionDomeprojection, Error, TEXT("UE couldn't perform domeprojection rendering on current render device"));
+	UE_LOGF(LogDisplayClusterProjectionDomeprojection, Error, "UE couldn't perform domeprojection rendering on current render device");
 	return false;
 }
 
@@ -240,7 +240,7 @@ bool FDisplayClusterProjectionDomeprojectionViewAdapterDX11::FViewData::Initiali
 	{
 		if (!FDisplayClusterProjectionPolicyBase::IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionDomeprojection, Error, TEXT("Couldn't link to the Domeprojection DLL"));
+			UE_LOGF(LogDisplayClusterProjectionDomeprojection, Error, "Couldn't link to the Domeprojection DLL");
 		}
 
 		return false;
@@ -250,7 +250,7 @@ bool FDisplayClusterProjectionDomeprojectionViewAdapterDX11::FViewData::Initiali
 	{
 		if (!FDisplayClusterProjectionPolicyBase::IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionDomeprojection, Error, TEXT("File name is empty"));
+			UE_LOGF(LogDisplayClusterProjectionDomeprojection, Error, "File name is empty");
 		}
 
 		return false;
@@ -261,14 +261,14 @@ bool FDisplayClusterProjectionDomeprojectionViewAdapterDX11::FViewData::Initiali
 	dpResult Result = DisplayClusterProjectionDomeprojectionLibraryDX11::dpCreateContextFunc(&Context, GetID3D11DynamicRHI()->RHIGetDevice(), DP_PLUGIN_ID);
 	if (Result != dpNoError)
 	{
-		UE_LOG(LogDisplayClusterProjectionDomeprojection, Error, TEXT("Couldn't initialize Domeprojection context"));
+		UE_LOGF(LogDisplayClusterProjectionDomeprojection, Error, "Couldn't initialize Domeprojection context");
 		return false;
 	}
 
 	// Check if configuration file exists
 	if (!FPaths::FileExists(InFile))
 	{
-		UE_LOG(LogDisplayClusterProjectionDomeprojection, Error, TEXT("File '%s' not found"), *InFile);
+		UE_LOGF(LogDisplayClusterProjectionDomeprojection, Error, "File '%ls' not found", *InFile);
 		return false;
 	}
 
@@ -276,7 +276,7 @@ bool FDisplayClusterProjectionDomeprojectionViewAdapterDX11::FViewData::Initiali
 	Result = DisplayClusterProjectionDomeprojectionLibraryDX11::dpLoadConfigurationFromFileFunc(Context, TCHAR_TO_ANSI(*InFile));
 	if (Result != dpNoError)
 	{
-		UE_LOG(LogDisplayClusterProjectionDomeprojection, Error, TEXT("Loading configuration from %s failed with %d"), *InFile, Result);
+		UE_LOGF(LogDisplayClusterProjectionDomeprojection, Error, "Loading configuration from %ls failed with %d", *InFile, Result);
 		return false;
 	}
 

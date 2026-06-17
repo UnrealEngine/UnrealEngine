@@ -39,12 +39,17 @@ struct FMassTargetLocation
 	void Reset()
 	{
 		EndOfPathPosition.Reset();
+		EndOfPathRotation.Reset();
 		EndOfPathIntent = EMassMovementAction::Move;
 	}
-	
+
 	/** Optional end of path location. */
 	UPROPERTY(VisibleAnywhere, Category = Navigation, transient)
 	TOptional<FVector> EndOfPathPosition;
+
+	/** Optional end of path rotation. */
+	UPROPERTY(VisibleAnywhere, Category = Navigation, transient)
+	TOptional<FQuat> EndOfPathRotation;
 
 	/** Movement intent at the end of the path */
 	UPROPERTY(VisibleAnywhere, Category = Navigation, transient)

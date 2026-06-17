@@ -4,7 +4,6 @@
 
 #include "IPropertyTypeCustomization.h"
 
-class UCustomizableObjectNodeComponentMesh;
 class IPropertyHandle;
 class IPropertyHandleArray;
 class SBoneSelectionWidget;

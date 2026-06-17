@@ -597,19 +597,18 @@ void FRCPropertyIdActionType::RefreshValueWidget()
 					{
 						TArray<TSharedRef<IDetailTreeNode>> Children;
 						CategoryNode->GetChildren(Children);
-						for (const TSharedRef<IDetailTreeNode>& Child : Children)
+						if (Children.Num() > 0)
 						{
+							const TSharedRef<IDetailTreeNode>& Child = Children[0];
 							// For regular properties (non-container)
 							if (const TWeakPtr<IDetailTreeNode>* ValueTreeNode = CachedValueTreeNodeWeakPtr.Find(PropertyContainer.Key))
 							{
 								ValueTreeNodeWeakPtr.Add(PropertyContainer.Key, (*ValueTreeNode));
-								break;
 							}
 							else
 							{
 								CachedValueTreeNodeWeakPtr.Add(PropertyContainer.Key, Child);
 								ValueTreeNodeWeakPtr.Add(PropertyContainer.Key, CachedValueTreeNodeWeakPtr[PropertyContainer.Key]);
-								break;
 							}
 						}
 					}

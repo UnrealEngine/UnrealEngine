@@ -41,6 +41,7 @@ public:
 	UE_API FString GetUniqueVariantName(const FString& InPrefix) const;
 
 	UE_API void AddVariants(const TArray<UVariant*>& NewVariants, int32 Index = INDEX_NONE);
+	UFUNCTION(BlueprintPure, Category="VariantSet")
 	UE_API int32 GetVariantIndex(UVariant* Var) const;
 	UE_API const TArray<UVariant*>& GetVariants() const;
 	UE_API void RemoveVariants(const TArray<UVariant*>& InVariants);
@@ -54,7 +55,13 @@ public:
 	UFUNCTION(BlueprintPure, Category="VariantSet")
 	UE_API UVariant* GetVariantByName(FString VariantName);
 
+	UFUNCTION(BlueprintPure, Category="VariantSet")
+	UE_API int32 GetVariantIndexByName(FString VariantName) const;
+
 	// Sets the thumbnail to use for this variant set. Can receive nullptr to clear it
+	UFUNCTION(BlueprintCallable, Category = "VariantSet|Thumbnail")
+	UE_API void SetThumbnailFromObject(UObject* ObjectThumbnail);
+
 	UFUNCTION(BlueprintCallable, Category = "VariantSet|Thumbnail")
 	UE_API void SetThumbnailFromTexture(UTexture2D* NewThumbnail);
 

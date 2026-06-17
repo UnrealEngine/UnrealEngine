@@ -1,10 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "CoreMinimal.h"
-// #include "SubobjectDataHandle.h"
 #include "DataStorage/Handles.h"
+#include "DataStorage/ScopedRowHandle.h"
 #include "StructUtils/InstancedStruct.h"
 
 #include "SubobjectDataAdapterBase.generated.h"
@@ -15,8 +15,12 @@ class UBlueprint;
 class UObject;
 struct FSubobjectData;
 struct FSubobjectDataHandle;
-
 struct FTedsRowHandle;
+
+namespace UE::Editor
+{
+	struct FSubobjectEditorContext;
+}
 
 #define UE_API SUBOBJECTDATAINTERFACE_API
 
@@ -43,6 +47,23 @@ FSubobjectDataSubsystemContextDataBase
 	GENERATED_BODY()
 };
 
+USTRUCT()
+struct FSubobjectDataTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+// TEDS column to store a collection of rows that are being displayed under a node in the subobject editor component tree
+// Used when SubobjectEditor::UseTedsHierarchies() is false
+USTRUCT()
+struct FSubobjectDataSubsystemRowReferenceCollection : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+	
+	UPROPERTY()
+	TArray<FTedsRowHandle> Rows;
+};
+
 // An implementation of the ContextData that supports containing a single UObject
 // This is to provide interoperability with the existing ContextObject used in APIs of the SubobjectDataSubsystem
 USTRUCT()
@@ -66,18 +87,61 @@ FSubobjectDataSubsystemContextData_TedsRow : public FSubobjectDataSubsystemConte
 
 	UE_API FSubobjectDataSubsystemContextData_TedsRow();
 	UE_API explicit FSubobjectDataSubsystemContextData_TedsRow(UE::Editor::DataStorage::RowHandle InRowHandle);
-	UE_API explicit FSubobjectDataSubsystemContextData_TedsRow(const FTedsRowHandle& InRowHandle);
 
-	UPROPERTY()
-	FTedsRowHandle RowHandle;
+	UE::Editor::DataStorage::RowHandle GetRow() const
+	{
+		return Row ? Row->GetRow() : UE::Editor::DataStorage::InvalidRowHandle;
+	}
+
+	UE_API static UE::Editor::DataStorage::TableHandle GetSubobjectItemTable(const UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	
+private:
+
+	TSharedPtr<UE::Editor::DataStorage::FScopedRow> Row;
 };
 
+/**
+ * The base of an adapter/plugin that extends the SubobjectDataSubsystem by intercepting
+ * calls to the public API.
+ * To handle other types of subobjects (even non-UObject based), implement this base class and register it with
+ * the SubobjectDataSubsystem instance.
+ * Interception is expected to inspect the input data passed to the CanIntercept_* functions and, if they return true, calls the
+ * appropriate override.  Multiple adapters follow FIFO priority - first registered is first given a chance to intercept.
+ */
 class FSubobjectDataSubsystemAdapterBase
 {
 public:
 	UE_API virtual ~FSubobjectDataSubsystemAdapterBase();
-	UE_API virtual void GatherSubobjectData(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData, TArray<FSubobjectDataHandle>& OutArray, TFunctionRef<FSubobjectDataHandle()> CreateSubobjectData) const;
+	UE_API virtual bool CanIntercept_GatherSubobjectData(const UE::Editor::FSubobjectEditorContext& Context) const;
+	UE_API virtual void GatherSubobjectData(const UE::Editor::FSubobjectEditorContext& Context, TArray<FSubobjectDataHandle>& OutArray, TFunctionRef<FSubobjectDataHandle()> CreateSubobjectData) const;
+
+	// Call this implementation of FindSceneRootForSubobject if returning true
+	UE_API virtual bool CanIntercept_FindSceneRootForSubobject(const FSubobjectDataHandle& InHandle) const;
+	
+	// Returns the subobject handle of the "scene root" object - the definition dependent on the implementation.
+	// In legacy implementation - returns the actor that owns the provided component ~or~ returns the root SceneComponent of the provided Actor
+	UE_API virtual FSubobjectDataHandle FindSceneRootForSubobject(const FSubobjectDataHandle& InHandle) const;
+	
+	UE_API virtual bool CanIntercept_DeleteSubobjects(const FSubobjectDataHandle& ContextHandle, const TArray<FSubobjectDataHandle>& SubobjectsToDelete, UBlueprint* BPContext = nullptr, bool bForce = false) const;
 	UE_API virtual int32 DeleteSubobjects(const FSubobjectDataHandle& ContextHandle, const TArray<FSubobjectDataHandle>& SubobjectsToDelete) const;
+
+	UE_API virtual bool CanIntercept_CanCopySubobjects(const TArray<FSubobjectDataHandle>& Handles) const;
+	UE_API virtual bool CanCopySubobjects(const TArray<FSubobjectDataHandle>& Handles) const;
+
+	UE_API virtual bool CanIntercept_CopySubobjects(const TArray<FSubobjectDataHandle>& Handles, UBlueprint* BpContext) const;
+	UE_API virtual void CopySubobjects(const TArray<FSubobjectDataHandle>& Handles, UBlueprint* BpContext) const;
+
+	UE_API virtual bool CanIntercept_CanPasteSubobjects(const FSubobjectDataHandle& RootHandle, UBlueprint* BPContext) const;
+	UE_API virtual bool CanPasteSubobjects(const FSubobjectDataHandle& RootHandle,UBlueprint* Blueprint) const;
+
+	UE_API virtual bool CanIntercept_PasteSubobjects(const FSubobjectDataHandle& RootHandle, const TArray<FSubobjectDataHandle>& NewParentHandles, UBlueprint* BPContext) const;
+	UE_API virtual void PasteSubobjects(const FSubobjectDataHandle& RootHandle, const TArray<FSubobjectDataHandle>& NewParentHandles, UBlueprint* Blueprint, TArray<FSubobjectDataHandle>& OutPastedHandles) const;
+	
+	UE_API virtual bool CanIntercept_CanDuplicateSubobjects(const FSubobjectDataHandle& Context, const TArray<FSubobjectDataHandle>& SubobjectsToDup) const;
+	UE_API virtual bool CanDuplicateSubobjects(const FSubobjectDataHandle& Context, const TArray<FSubobjectDataHandle>& SubobjectsToDup) const;
+
+	UE_API virtual bool CanIntercept_DuplicateSubobjects(const FSubobjectDataHandle& Context, const TArray<FSubobjectDataHandle>& SubobjectsToDup, UBlueprint* BpContext) const;
+	UE_API virtual void DuplicateSubobjects(const FSubobjectDataHandle& Context, const TArray<FSubobjectDataHandle>& SubobjectsToDup, UBlueprint* BpContext, TArray<FSubobjectDataHandle>& OutNewSubobjects) const;
 };
 
 
@@ -138,6 +202,7 @@ public:
 	UE_API virtual FText GetAssetName(const FSubobjectData& Data) const;
 	UE_API virtual FText GetAssetPath(const FSubobjectData& Data) const;
 	UE_API virtual bool IsAssetVisible(const FSubobjectData& Data) const;
+	UE_API virtual FText GetToolTipText(const FSubobjectData& Data) const;
 	UE_API virtual FText GetMobilityToolTipText(const FSubobjectData& Data) const;
 	UE_API virtual FText GetComponentEditorOnlyTooltipText(const FSubobjectData& Data) const;
 	UE_API virtual FText GetIntroducedInToolTipText(const FSubobjectData& Data) const;

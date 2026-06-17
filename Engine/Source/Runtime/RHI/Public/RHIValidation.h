@@ -7,6 +7,7 @@
 #pragma once 
 
 #include "RHI.h"
+#include "RHIDescriptorRange.h"
 #include "RHIValidationCommon.h"
 #include "RHIValidationUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -26,6 +27,18 @@ extern RHI_API bool GRHIValidateBufferSourceCopy;
 			FValidationRHI::ReportValidationFailure(InMessage); \
 		} \
 	}while(0)
+
+#define RHI_VALIDATION_CONTEXT_CHECK(InExpression, Context, InMessage) \
+	do \
+	{ \
+		if(UNLIKELY(!(InExpression))) \
+		{ \
+			FValidationRHI::ReportValidationFailure(InMessage, Context); \
+		} \
+	}while(0)
+
+class FValidationComputeContext;
+class FValidationContext;
 
 class FValidationRHI : public FDynamicRHI
 {
@@ -181,36 +194,36 @@ public:
 	}
 
 	// FlushType: Wait RHI Thread
-	virtual FPixelShaderRHIRef RHICreatePixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash) override final
+	virtual FPixelShaderRHIRef RHICreatePixelShader(const FRHICreateShaderDesc& CreateShaderDesc) override final
 	{
-		return RHI->RHICreatePixelShader(Code, Hash);
+		return RHI->RHICreatePixelShader(CreateShaderDesc);
 	}
 
 	// FlushType: Wait RHI Thread
-	virtual FVertexShaderRHIRef RHICreateVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash) override final
+	virtual FVertexShaderRHIRef RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc) override final
 	{
-		return RHI->RHICreateVertexShader(Code, Hash);
+		return RHI->RHICreateVertexShader(CreateShaderDesc);
 	}
 
 	// FlushType: Wait RHI Thread
-	virtual FGeometryShaderRHIRef RHICreateGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash) override final
+	virtual FGeometryShaderRHIRef RHICreateGeometryShader(const FRHICreateShaderDesc& CreateShaderDesc) override final
 	{
 		check(RHISupportsGeometryShaders(GMaxRHIShaderPlatform));
-		return RHI->RHICreateGeometryShader(Code, Hash);
+		return RHI->RHICreateGeometryShader(CreateShaderDesc);
 	}
 
 	// FlushType: Wait RHI Thread
-	virtual FMeshShaderRHIRef RHICreateMeshShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+	virtual FMeshShaderRHIRef RHICreateMeshShader(const FRHICreateShaderDesc& CreateShaderDesc)
 	{
 		check(RHISupportsMeshShadersTier0(GMaxRHIShaderPlatform));
-		return RHI->RHICreateMeshShader(Code, Hash);
+		return RHI->RHICreateMeshShader(CreateShaderDesc);
 	}
 
 	// FlushType: Wait RHI Thread
-	virtual FAmplificationShaderRHIRef RHICreateAmplificationShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+	virtual FAmplificationShaderRHIRef RHICreateAmplificationShader(const FRHICreateShaderDesc& CreateShaderDesc)
 	{
 		check(RHISupportsMeshShadersTier0(GMaxRHIShaderPlatform));
-		return RHI->RHICreateAmplificationShader(Code, Hash);
+		return RHI->RHICreateAmplificationShader(CreateShaderDesc);
 	}
 
 	// Some RHIs can have pending messages/logs for error tracking, or debug modes
@@ -220,9 +233,9 @@ public:
 	}
 
 	// FlushType: Wait RHI Thread
-	virtual FComputeShaderRHIRef RHICreateComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash) override final
+	virtual FComputeShaderRHIRef RHICreateComputeShader(const FRHICreateShaderDesc& CreateShaderDesc) override final
 	{
-		return RHI->RHICreateComputeShader(Code, Hash);
+		return RHI->RHICreateComputeShader(CreateShaderDesc);
 	}
 
 	/**
@@ -325,48 +338,18 @@ public:
 		RHI->RHIUnmapStagingSurface_RenderThread(RHICmdList, Texture, GPUIndex);
 	}
 
-	/**
-	* Creates a bound shader state instance which encapsulates a decl, vertex shader and pixel shader
-	* CAUTION: Even though this is marked as threadsafe, it is only valid to call from the render thread or the RHI thread. It need not be threadsafe unless the RHI support parallel translation.
-	* CAUTION: Platforms that support RHIThread but don't actually have a threadsafe implementation must flush internally with FScopedRHIThreadStaller StallRHIThread(FRHICommandListExecutor::GetImmediateCommandList()); when the call is from the render thread
-	* @param VertexDeclaration - existing vertex decl
-	* @param VertexShader - existing vertex shader
-	* @param GeometryShader - existing geometry shader
-	* @param PixelShader - existing pixel shader
-	*/
-	// FlushType: Thread safe, but varies depending on the RHI
 	virtual FBoundShaderStateRHIRef RHICreateBoundShaderState(FRHIVertexDeclaration* VertexDeclaration, FRHIVertexShader* VertexShader, FRHIPixelShader* PixelShader, FRHIGeometryShader* GeometryShader) override final
 	{
 		return RHI->RHICreateBoundShaderState(VertexDeclaration, VertexShader, PixelShader, GeometryShader);
 	}
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS && PLATFORM_USE_FALLBACK_PSO
-	/**
-	* Creates a bound shader state instance which encapsulates an amplification shader, a mesh shader, and pixel shader
-	* CAUTION: Even though this is marked as threadsafe, it is only valid to call from the render thread or the RHI thread. It need not be threadsafe unless the RHI support parallel translation.
-	* CAUTION: Platforms that support RHIThread but don't actually have a threadsafe implementation must flush internally with FScopedRHIThreadStaller StallRHIThread(FRHICommandListExecutor::GetImmediateCommandList()); when the call is from the render thread
-	* @param AmplificationShader - existing amplification shader
-	* @param MeshShader - existing mesh shader
-	* @param PixelShader - existing pixel shader
-	*/
-	// FlushType: Thread safe, but varies depending on the RHI
 	virtual FBoundShaderStateRHIRef RHICreateBoundShaderState(FRHIAmplificationShader* AmplificationShader, FRHIMeshShader* MeshShader, FRHIPixelShader* PixelShader) override final
 	{
 		return RHI->RHICreateBoundShaderState(AmplificationShader, MeshShader, PixelShader);
 	}
 #endif
 
-	/**
-	* Creates a graphics pipeline state object (PSO) that represents a complete gpu pipeline for rendering.
-	* This function should be considered expensive to call at runtime and may cause hitches as pipelines are compiled.
-	* @param Initializer - Descriptor object defining all the information needed to create the PSO, as well as behavior hints to the RHI.
-	* @return FGraphicsPipelineStateRHIRef that can be bound for rendering; nullptr if the compilation fails.
-	* CAUTION: On certain RHI implementations (eg, ones that do not support runtime compilation) a compilation failure is a Fatal error and this function will not return.
-	* CAUTION: Even though this is marked as threadsafe, it is only valid to call from the render thread or the RHI thread. It need not be threadsafe unless the RHI support parallel translation.
-	* CAUTION: Platforms that support RHIThread but don't actually have a threadsafe implementation must flush internally with FScopedRHIThreadStaller StallRHIThread(FRHICommandListExecutor::GetImmediateCommandList()); when the call is from the render thread
-	*/
-	// FlushType: Thread safe
-	// TODO: [PSO API] Make pure virtual
 	virtual FGraphicsPipelineStateRHIRef RHICreateGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer) override final
 	{
 		ValidatePipeline(Initializer);
@@ -570,33 +553,6 @@ public:
 		return RHI->RHIComputeMemorySize(TextureRHI);
 	}
 
-	/**
-	* Starts an asynchronous texture reallocation. It may complete immediately if the reallocation
-	* could be performed without any reshuffling of texture memory, or if there isn't enough memory.
-	* The specified status counter will be decremented by 1 when the reallocation is complete (success or failure).
-	*
-	* Returns a new reference to the texture, which will represent the new mip count when the reallocation is complete.
-	* RHIFinalizeAsyncReallocateTexture2D() must be called to complete the reallocation.
-	*
-	* @param Texture2D		- Texture to reallocate
-	* @param NewMipCount	- New number of mip-levels
-	* @param NewSizeX		- New width, in pixels
-	* @param NewSizeY		- New height, in pixels
-	* @param RequestStatus	- Will be decremented by 1 when the reallocation is complete (success or failure).
-	* @return				- New reference to the texture, or an invalid reference upon failure
-	*/
-	// FlushType: Flush RHI Thread
-	// NP: Note that no RHI currently implements this as an async call, we should simplify the API.
-	virtual FTextureRHIRef RHIAsyncReallocateTexture2D(FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus) override final
-	{
-		// TODO: find proper state for new texture
-		ERHIAccess ResourceState = ERHIAccess::SRVMask;
-
-		FTextureRHIRef NewTexture2D = RHI->RHIAsyncReallocateTexture2D(Texture2D, NewMipCount, NewSizeX, NewSizeY, RequestStatus);
-		NewTexture2D->InitBarrierTracking(NewMipCount, 1, NewTexture2D->GetFormat(), NewTexture2D->GetFlags(), ResourceState, NewTexture2D->GetTrackerResource()->GetDebugName()); // @todo the threading of GetDebugName() is wrong.
-		return NewTexture2D;
-	}
-
 	virtual FRHILockTextureResult RHILockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) final override;
 	virtual void RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) final override;
 
@@ -740,11 +696,6 @@ public:
 		return Texture;
 	}
 
-	virtual FUnorderedAccessViewRHIRef RHIGetViewportBackBufferUAV(FRHIViewport* ViewportRHI) override final
-	{
-		return RHI->RHIGetViewportBackBufferUAV(ViewportRHI);
-	}
-
 	virtual uint32 RHIGetHTilePlatformConfig(uint32 DepthWidth, uint32 DepthHeight) const override final
 	{
 		return RHI->RHIGetHTilePlatformConfig(DepthWidth, DepthHeight);
@@ -775,13 +726,6 @@ public:
 		RHI->RHIGetDisplaysInformation(OutDisplayInformation);
 	}
 
-	// Only relevant with an RHI thread, this advances the backbuffer for the purpose of GetViewportBackBuffer
-	// FlushType: Thread safe
-	virtual void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport, bool bPresent) override final
-	{
-		RHI->RHIAdvanceFrameForGetViewportBackBuffer(Viewport, bPresent);
-	}
-
 	virtual void RHIAcquireThreadOwnership() override final
 	{
 		RHI->RHIAcquireThreadOwnership();
@@ -792,41 +736,21 @@ public:
 		RHI->RHIReleaseThreadOwnership();
 	}
 
-	// Flush driver resources. Typically called when switching contexts/threads
-	// FlushType: Flush RHI Thread
-	virtual void RHIFlushResources() override final
+	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) override final
 	{
-		RHI->RHIFlushResources();
+		check(PixelFormat != PF_Unknown);
+		return RHI->RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
 	}
 
-	//  must be called from the main thread.
-	// FlushType: Thread safe
-	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat) override final
+	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) override final
 	{
-		return RHI->RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PreferredPixelFormat);
+		check(PixelFormat != PF_Unknown);
+		RHI->RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PixelFormat);
 	}
 
-	//  must be called from the main thread.
-	// FlushType: Thread safe
-	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen) override final
+	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, const FRHIPresentArgs& PresentArgs) override final
 	{
-		RHI->RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen);
-	}
-
-	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat) override final
-	{
-		// Default implementation for RHIs that cannot change formats on the fly
-		RHI->RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PreferredPixelFormat);
-	}
-
-	virtual EPixelFormat RHIPreferredPixelFormatHint(EPixelFormat PreferredPixelFormat) override final
-	{
-		return RHI->RHIPreferredPixelFormatHint(PreferredPixelFormat);
-	}
-
-	virtual void RHICheckViewportHDRStatus(FRHIViewport* Viewport) override final
-	{
-		RHI->RHICheckViewportHDRStatus(Viewport);
+		RHI->RHIEndDrawingViewport(RHICmdList, Viewport, PresentArgs);
 	}
 
 	virtual void RHIHandleDisplayChange() override final
@@ -957,38 +881,19 @@ public:
 		return RHI->RHIGetNativeComputeQueue();
 	}
 
-	/**
-	* Provides access to the native instance. Generally this should be avoided but is useful for third party plugins.
-	*/
-	// FlushType: Flush RHI Thread
-	virtual void* RHIGetNativeInstance() override final
-	{
-		return RHI->RHIGetNativeInstance();
-	}
-
-	/**
-	* Provides access to the native device's command buffer. Generally this should be avoided but is useful for third party plugins.
-	*/
-	// FlushType: Not Thread Safe!!
-	virtual void* RHIGetNativeCommandBuffer() override final
-	{
-		return RHI->RHIGetNativeCommandBuffer();
-	}
-
 	virtual IRHICommandContext* RHIGetDefaultContext() override final;
-	virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask) override final;
+	virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline) override final;
 	virtual IRHIUploadContext* RHIGetUploadContext() final override
 	{
 		return RHI->RHIGetUploadContext();
 	}
-	
-	virtual void RHICloseTranslateChain(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output, bool bShouldFinalize) override final;
-	
-	virtual void RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output) override final;
+
+	virtual FRHIFinalizeContextsResult RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args) override final;
+	virtual FRHICloseTranslateChainResult RHICloseTranslateChain(FRHICloseTranslateChainArgs&& Args) override final;
+
 	virtual void RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args) override final;
 	
-	virtual IRHIComputeContext* RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass, FRHIGPUMask GPUMask) override final;
-	virtual IRHIPlatformCommandList* RHIFinalizeParallelContext(IRHIComputeContext* Context) override final;
+	virtual IRHICommandContext* RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass) override final;
 
 	virtual void RHIProcessDeleteQueue() override final
 	{
@@ -998,16 +903,6 @@ public:
 	virtual uint64 RHIGetMinimumAlignmentForBufferBackedSRV(EPixelFormat Format) override final
 	{
 		return RHI->RHIGetMinimumAlignmentForBufferBackedSRV(Format);
-	}
-
-	virtual FTextureRHIRef AsyncReallocateTexture2D_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus) override final
-	{
-		// TODO: find proper state for new texture
-		ERHIAccess ResourceState = ERHIAccess::SRVMask;
-
-		FTextureRHIRef NewTexture2D = RHI->AsyncReallocateTexture2D_RenderThread(RHICmdList, Texture2D, NewMipCount, NewSizeX, NewSizeY, RequestStatus);
-		NewTexture2D->InitBarrierTracking(NewMipCount, 1, NewTexture2D->GetFormat(), NewTexture2D->GetFlags(), ResourceState, NewTexture2D->GetTrackerResource()->GetDebugName()); // @todo the threading of GetDebugName() is wrong.
-		return NewTexture2D;
 	}
 
 	virtual void* LockBuffer_BottomOfPipe(class FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer, uint32 Offset, uint32 SizeRHI, EResourceLockMode LockMode) override final
@@ -1034,11 +929,6 @@ public:
 	virtual void RHIEndMultiUpdateTexture3D(FRHICommandListBase& RHICmdList, TArray<FUpdateTexture3DData>& UpdateDataArray) override final
 	{
 		RHI->RHIEndMultiUpdateTexture3D(RHICmdList, UpdateDataArray);
-	}
-
-	virtual FRHIShaderLibraryRef RHICreateShaderLibrary_RenderThread(class FRHICommandListImmediate& RHICmdList, EShaderPlatform Platform, FString FilePath, FString Name) override final
-	{
-		return RHI->RHICreateShaderLibrary_RenderThread(RHICmdList, Platform, FilePath, Name);
 	}
 
 	virtual void RHIReadSurfaceFloatData_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, FIntRect Rect, TArray<FFloat16Color>& OutData, ECubeFace CubeFace, int32 ArrayIndex, int32 MipIndex) override final
@@ -1077,9 +967,9 @@ public:
 		return Result;
 	}
 
-	virtual FRayTracingShaderRHIRef RHICreateRayTracingShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency) override final
+	virtual FRayTracingShaderRHIRef RHICreateRayTracingShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency) override final
 	{
-		return RHI->RHICreateRayTracingShader(Code, Hash, ShaderFrequency);
+		return RHI->RHICreateRayTracingShader(CreateShaderDesc, ShaderFrequency);
 	}
 
 	virtual FRayTracingPipelineStateRHIRef RHICreateRayTracingPipelineState(const FRayTracingPipelineStateInitializer& Initializer) override final
@@ -1125,8 +1015,34 @@ public:
 		return RHI->RHICreateShaderBundle(CreateInfo);
 	}
 
+	virtual void RHIWriteResourceGPUAddresses(FRHICommandListBase& RHICmdList, uint32 GPUIndex, TConstArrayView<FRHIResource*> Resources, uint64* AddressesPtr)
+	{
+		return RHI->RHIWriteResourceGPUAddresses(RHICmdList, GPUIndex, Resources, AddressesPtr);
+	}
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	RHI_API static void ValidateDescriptorRangeResources(const FRHIDescriptorRangeDesc& RangeDesc, TConstArrayView<FRHIDescriptorResource> Resources);
+
+	virtual FDescriptorRangeRHIRef RHICreateDescriptorRange(FRHICommandListBase& RHICmdList, const FRHIDescriptorRangeDesc& Desc, TConstArrayView<FRHIDescriptorResource> InitialResources) override final
+	{
+		ValidateDescriptorRangeResources(Desc, InitialResources);
+		return RHI->RHICreateDescriptorRange(RHICmdList, Desc, InitialResources);
+	}
+	virtual void RHIUpdateDescriptorRange(FRHICommandListBase& RHICmdList, FRHIDescriptorRange* Range, uint32 StartIndex, TConstArrayView<FRHIDescriptorResource> Resources) override final
+	{
+		RHI_VALIDATION_CHECK((uint64)StartIndex + Resources.Num() <= Range->GetDesc().Count,
+			*FString::Printf(TEXT("UpdateDescriptorRange would write past end of range. StartIndex=%u, ResourceCount=%d, RangeCapacity=%u."),
+				StartIndex, Resources.Num(), Range->GetDesc().Count));
+		ValidateDescriptorRangeResources(Range->GetDesc(), Resources);
+		RHI->RHIUpdateDescriptorRange(RHICmdList, Range, StartIndex, Resources);
+	}
+#endif
+
 //protected:
-	static void ReportValidationFailure(const TCHAR* InMessage);
+	static void ReportValidationFailure(const TCHAR* InMessage, RHIValidation::FTracker* Tracker);
+	static void ReportValidationFailure(const TCHAR* InMessage, FValidationComputeContext* Context);
+	static void ReportValidationFailure(const TCHAR* InMessage, FValidationContext* Context);
+	static void ReportValidationFailure(const TCHAR* InMessage, FRHICommandListBase* CmdList = nullptr);
 
 	FDynamicRHI*				RHI;
 	TMap<FRHIDepthStencilState*, FDepthStencilStateInitializerRHI> DepthStencilStates;

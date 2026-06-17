@@ -6,6 +6,13 @@
 #include "Globals/GlobalsLaunchExtension.h"
 #include "Insights/InsightsLaunchExtension.h"
 #include "BootTest/BootTestLaunchExtension.h"
+#include "AdvancedCook/AdvancedCookLaunchExtension.h"
+#include "ProfileWizard/ProfileWizardLaunchExtension.h"
+#include "DeprecatedProperties/DeprecatedPropertiesLaunchExtension.h"
+#include "BuildSync/BuildSyncLaunchExtension.h"
+#include "UgsSync/UgsSyncLaunchExtension.h"
+#include "UserUATArgs/UserUATArgsLaunchExtension.h"
+#include "UserUATCommand/UserUATCommandLaunchExtension.h"
 
 class FCommonLaunchExtensionsModule : public IModuleInterface
 {
@@ -13,34 +20,38 @@ public:
 
 	virtual void StartupModule() override
 	{
-		Globals = MakeShared<FGlobalsLaunchExtension>();
-		Insights = MakeShared<FInsightsLaunchExtension>();
-		BootTest = MakeShared<FBootTestLaunchExtension>();
+		Extensions.Add( MakeShared<FGlobalsLaunchExtension>() );
+		Extensions.Add( MakeShared<FInsightsLaunchExtension>() );
+		Extensions.Add( MakeShared<FBootTestLaunchExtension>() );
+		Extensions.Add( MakeShared<FAdvancedCookLaunchExtension>() );
+		Extensions.Add( MakeShared<FProfileWizardLaunchExtension>() );
+		Extensions.Add( MakeShared<FDeprecatedPropertiesLaunchExtension>() );
+		Extensions.Add( MakeShared<FBuildSyncLaunchExtension>() );
+		Extensions.Add( MakeShared<FUGSSyncLaunchExtension>() );
+		Extensions.Add( MakeShared<FUserUATArgsLaunchExtension>() );
+		Extensions.Add( MakeShared<FUserUATCommandLaunchExtension>() );
 
-		IProjectLauncherModule::Get().RegisterExtension(Globals.ToSharedRef());
-		IProjectLauncherModule::Get().RegisterExtension(Insights.ToSharedRef());
-		IProjectLauncherModule::Get().RegisterExtension(BootTest.ToSharedRef());
+		for (TSharedRef<ProjectLauncher::FLaunchExtension> Extension : Extensions)
+		{
+			IProjectLauncherModule::Get().RegisterExtension(Extension);
+		}
 	}
 
 	virtual void ShutdownModule() override
 	{
 		if (IProjectLauncherModule* ProjectLauncher = IProjectLauncherModule::TryGet())
 		{
-			ProjectLauncher->UnregisterExtension(Globals.ToSharedRef());
-			ProjectLauncher->UnregisterExtension(Insights.ToSharedRef());
-			ProjectLauncher->UnregisterExtension(BootTest.ToSharedRef());
+			for (TSharedRef<ProjectLauncher::FLaunchExtension> Extension : Extensions)
+			{
+				ProjectLauncher->UnregisterExtension(Extension);
+			}
 		}
 
-		Globals.Reset();
-		Insights.Reset();
-		BootTest.Reset();
+		Extensions.Reset();
 	}
 
 private:
-	TSharedPtr<FGlobalsLaunchExtension> Globals;
-	TSharedPtr<FInsightsLaunchExtension> Insights;
-	TSharedPtr<FBootTestLaunchExtension> BootTest;
-
+	TArray<TSharedRef<ProjectLauncher::FLaunchExtension>> Extensions;
 };
 
 

@@ -2,24 +2,28 @@
 
 #ifdef DNA_BUILD_WITH_JSON_SUPPORT
 
-#include "dna/stream/JSONStreamWriterImpl.h"
+    #ifdef _MSC_VER
+        #pragma warning(disable : 4503)
+    #endif
 
-#include "dna/TypeDefs.h"
-#include "dna/stream/BinaryStreamReaderImpl.h"
-#include "dna/stream/JSONStreamReaderImpl.h"
+    #include "dna/stream/JSONStreamWriterImpl.h"
 
-#ifdef _MSC_VER
-    #pragma warning(push)
-    #pragma warning(disable : 4365 4987)
-#endif
-#include <cassert>
-#include <cstddef>
-#include <cstring>
-#include <tuple>
-#include <utility>
-#ifdef _MSC_VER
-    #pragma warning(pop)
-#endif
+    #include "dna/TypeDefs.h"
+    #include "dna/stream/BinaryStreamReaderImpl.h"
+    #include "dna/stream/JSONStreamReaderImpl.h"
+
+    #ifdef _MSC_VER
+        #pragma warning(push)
+        #pragma warning(disable : 4365 4987)
+    #endif
+    #include <cassert>
+    #include <cstddef>
+    #include <cstring>
+    #include <tuple>
+    #include <utility>
+    #ifdef _MSC_VER
+        #pragma warning(pop)
+    #endif
 
 namespace dna {
 

@@ -5,32 +5,18 @@
 #include "RigVMFunction_MathBase.h"
 #include "RigVMFunction_MathColor.generated.h"
 
+/*
+ * The base class for all pure color math nodes
+ */
 USTRUCT(meta=(Abstract, Category="Math|Color", MenuDescSuffix="(Color)"))
 struct FRigVMFunction_MathColorBase : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
 
-USTRUCT(meta=(Abstract))
-struct FRigVMFunction_MathColorBinaryOp : public FRigVMFunction_MathColorBase
-{
-	GENERATED_BODY()
-
-	FRigVMFunction_MathColorBinaryOp()
-	{
-		A = B = Result = FLinearColor::Black;
-	}
-
-	UPROPERTY(meta=(Input))
-	FLinearColor A;
-
-	UPROPERTY(meta=(Input))
-	FLinearColor B;
-
-	UPROPERTY(meta=(Output))
-	FLinearColor Result;
-};
-
+/*
+ * The base class for all aggregational color math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathColorBinaryAggregateOp : public FRigVMFunction_MathColorBase
 {
@@ -41,12 +27,15 @@ struct FRigVMFunction_MathColorBinaryAggregateOp : public FRigVMFunction_MathCol
 		A = B = Result = FLinearColor::Black;
 	}
 
+	// The first value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	FLinearColor A;
 
+	// The second value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	FLinearColor B;
 
+	// The resulting value
 	UPROPERTY(meta=(Output, Aggregate))
 	FLinearColor Result;
 };
@@ -88,7 +77,7 @@ struct FRigVMFunction_MathColorMake : public FRigVMFunction_MathColorBase
 };
 
 /**
- * Makes a vector from a single float
+ * Makes a color from a single float
  */
 USTRUCT(meta=(DisplayName="From Float", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext", Keywords="Make,Construct"))
 struct FRigVMFunction_MathColorFromFloat : public FRigVMFunction_MathColorBase
@@ -103,15 +92,17 @@ struct FRigVMFunction_MathColorFromFloat : public FRigVMFunction_MathColorBase
 		Result = FLinearColor::Black;
 	}
 
+	// The float value to convert to a color
 	UPROPERTY(meta=(Input))
 	float Value;
 
+	// The resulting color
 	UPROPERTY(meta=(Output))
 	FLinearColor Result;
 };
 
 /**
- * Makes a vector from a single double
+ * Makes a color from a single double
  */
 USTRUCT(meta=(DisplayName="From Double", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext", Keywords="Make,Construct"))
 struct FRigVMFunction_MathColorFromDouble : public FRigVMFunction_MathColorBase
@@ -126,9 +117,11 @@ struct FRigVMFunction_MathColorFromDouble : public FRigVMFunction_MathColorBase
 		Result = FLinearColor::Black;
 	}
 
+	// The double value to convert to a color
 	UPROPERTY(meta=(Input))
 	double Value;
-
+	
+	// The resulting color
 	UPROPERTY(meta=(Output))
 	FLinearColor Result;
 };
@@ -149,7 +142,7 @@ struct FRigVMFunction_MathColorAdd : public FRigVMFunction_MathColorBinaryAggreg
  * Returns the difference of the two values
  */
 USTRUCT(meta=(DisplayName="Subtract", TemplateName="Subtract", Keywords="-"))
-struct FRigVMFunction_MathColorSub : public FRigVMFunction_MathColorBinaryOp
+struct FRigVMFunction_MathColorSub : public FRigVMFunction_MathColorBinaryAggregateOp
 {
 	GENERATED_BODY()
 
@@ -192,15 +185,19 @@ struct FRigVMFunction_MathColorLerp : public FRigVMFunction_MathColorBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first color to interpolate from
 	UPROPERTY(meta=(Input))
 	FLinearColor A;
 
+	// The second color to interpolate to
 	UPROPERTY(meta=(Input))
 	FLinearColor B;
 
-	UPROPERTY(meta=(Input))
+	// The blend value for the interpolation
+	UPROPERTY(meta=(Input, UIMin = "0", UIMax = "1"))
 	float T;
 
+	// The resulting interpolated color
 	UPROPERTY(meta=(Output))
 	FLinearColor Result;
 };

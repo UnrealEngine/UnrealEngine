@@ -7,6 +7,7 @@
 #include "PropertyBindingPath.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "Serialization/CustomVersion.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/UObjectThreadContext.h"
 #include "WorldConditionContext.h"
 
@@ -54,8 +55,8 @@ void FWorldConditionResultInvalidationHandle::InvalidateResult() const
 	}
 	else
 	{
-		UE_LOG(LogWorldCondition, Warning, TEXT("World Condition: Trying to access freed state memory while calling InvalidateResult(). "
-			"Make sure you are calling Deactivate() on your world condition query, and that you unregister any delegates on world conditions."));
+		UE_LOGF(LogWorldCondition, Warning, "World Condition: Trying to access freed state memory while calling InvalidateResult(). "
+			"Make sure you are calling Deactivate() on your world condition query, and that you unregister any delegates on world conditions.");
 	}
 }
 
@@ -73,11 +74,15 @@ FWorldConditionQueryState::~FWorldConditionQueryState()
 	{
 		if (AreConditionsActivated())
 		{
-			if (IsValid(Owner))
+			// During GC the Owner may already have been destroyed in the same purge pass,
+			// leaving a dangling pointer. IsValid() would dereference it and crash, so we
+			// can only inspect the Owner when we are not running inside garbage collection.
+			const bool bCanInspectOwner = !IsGarbageCollecting();
+			if (bCanInspectOwner && IsValid(Owner))
 			{
 				// We can call Deactivate(), but we don't know the context data, so some uninitialization can potentially be incomplete.
-				UE_LOG(LogWorldCondition, Warning, TEXT("World Condition: State %p owned by %s is still active on destructor, "
-					"calling Deactivate() without context data, might leak memory or resources."),
+				UE_LOGF(LogWorldCondition, Warning, "World Condition: State %p owned by %ls is still active on destructor, "
+					"calling Deactivate() without context data, might leak memory or resources.",
 					this,
 					*GetFullNameSafe(Owner));
 
@@ -87,18 +92,19 @@ FWorldConditionQueryState::~FWorldConditionQueryState()
 			}
 			else
 			{
-				// The owner is not valid, so we cannot call Deactivate(), the best we can do is to clean up the memory properly, as the shared definition is valid. 
-				UE_LOG(LogWorldCondition, Warning, TEXT("World Condition: State %p owned by %s is still active on destructor, "
-					"failed to call Deactivate() due to invalid owner, calling Free(), might leak memory or resources."),
+				// Either the owner is not valid or we are inside GC and cannot safely inspect it.
+				// Fall back to Free() which only releases our own heap memory and is GC-safe.
+				UE_LOGF(LogWorldCondition, Warning, "World Condition: State %p is still active on destructor (%ls), "
+					"calling Free() without Deactivate(), might leak memory or resources.",
 					this,
-					*GetFullNameSafe(Owner));
+					bCanInspectOwner ? TEXT("invalid Owner") : TEXT("inside garbage collection"));
 
 				Free();
 			}
 		}
 		else
 		{
-			// Activate() was never (e.g. Lazy activated conditions) called so only need to call Free() 
+			// Activate() was never (e.g. Lazy activated conditions) called so only need to call Free()
 			Free();
 		}
 	}
@@ -106,7 +112,7 @@ FWorldConditionQueryState::~FWorldConditionQueryState()
 	if (Memory.IsValid())
 	{
 		// Something went very wrong, this should never happen.
-		UE_LOG(LogWorldCondition, Error, TEXT("World Condition: State %p has still allocated memory in destructor, might leak memory."), Memory.Get());
+		UE_LOGF(LogWorldCondition, Error, "World Condition: State %p has still allocated memory in destructor, might leak memory.", Memory.Get());
 		Memory = nullptr;
 	}
 }
@@ -138,7 +144,7 @@ void FWorldConditionQueryState::InitializeInternal(const UObject* InOwner, const
 
 	if (!Definition->IsLinked())
 	{
-		UE_LOG(LogWorldCondition, Error, TEXT("World Condition: Trying to initialize query state with invalid definition for %s."), *GetNameSafe(Owner));
+		UE_LOGF(LogWorldCondition, Error, "World Condition: Trying to initialize query state with invalid definition for %ls.", *GetNameSafe(Owner));
 		return;
 	}
 	
@@ -313,17 +319,17 @@ void FWorldConditionQuerySharedDefinition::Set(const TSubclassOf<UWorldCondition
 
 void FWorldConditionQuerySharedDefinition::PostSerialize(const FArchive& Ar)
 {
-	const FUObjectSerializeContext* LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-	const UObject* SerializedObject = LoadContext ? LoadContext->SerializedObject : nullptr;
-
 	// We need to link when loading persistent data and when loading during duplication (DuplicateObject or BP re-instancing)
-	if (Ar.IsLoading() && SerializedObject != nullptr)
+	if (Ar.IsLoading())
 	{
+		const FUObjectSerializeContext* LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
+		const UObject* SerializedObject = LoadContext ? LoadContext->SerializedObject : nullptr;
+
 		if (!Link(SerializedObject))
 		{
 			UE_SUPPRESS(LogWorldCondition, Error,
 			{
-				FStringBuilderBase PropertyPath;
+				TStringBuilder<256> PropertyPath;
 				if (const FArchiveSerializedPropertyChain* PropertyChain = Ar.GetSerializedPropertyChain())
 				{
 					const int32 MaxProperties = PropertyChain->GetNumProperties();
@@ -340,7 +346,7 @@ void FWorldConditionQuerySharedDefinition::PostSerialize(const FArchive& Ar)
 					}
 				}
 
-				UE_LOG(LogWorldCondition, Error, TEXT("World Condition: Failed to link query for property '%s' in '%s'")
+				UE_LOGF(LogWorldCondition, Error, "World Condition: Failed to link query for property '%ls' in '%ls'"
 					, *PropertyPath
 					, *GetPathNameSafe(SerializedObject));
 			});
@@ -378,7 +384,7 @@ bool FWorldConditionQuerySharedDefinition::Link(const UObject* Outer)
 	const UWorldConditionSchema* Schema = SchemaClass.GetDefaultObject();
 	if (!Schema)
 	{
-		UE_LOG(LogWorldCondition, Error, TEXT("World Condition: invalid schema class %s in a query definition for %s.")
+		UE_LOGF(LogWorldCondition, Error, "World Condition: invalid schema class %ls in a query definition for %ls."
 			, *GetPathNameSafe(*SchemaClass)
 			, *GetPathNameSafe(Outer));
 		return false;
@@ -402,7 +408,7 @@ bool FWorldConditionQuerySharedDefinition::Link(const UObject* Outer)
 		FWorldConditionBase* Condition = Conditions[Index].GetPtr<FWorldConditionBase>();
 		if (!Condition)
 		{
-			UE_LOG(LogWorldCondition, Error, TEXT("World Condition: Encountered empty condition in a query definition for %s. This may be caused by the query using a struct from a plugin that is not loaded, or the condition type is removed."),
+			UE_LOGF(LogWorldCondition, Error, "World Condition: Encountered empty condition in a query definition for %ls. This may be caused by the query using a struct from a plugin that is not loaded, or the condition type is removed.",
 				*GetNameSafe(Outer));
 			return false;
 		}
@@ -478,7 +484,6 @@ bool FWorldConditionQueryDefinition::Initialize(const UObject* Outer, const TSub
 }
 #endif
 
-#if WITH_EDITOR
 FText FWorldConditionQueryDefinition::GetDescription() const
 {
 	const FWorldConditionQuerySharedDefinition* Definition = SharedDefinition.GetPtr<FWorldConditionQuerySharedDefinition>();
@@ -555,7 +560,6 @@ FText FWorldConditionQueryDefinition::GetDescription() const
 
 	return FText::FromString(Builder.ToString());
 }
-#endif // WITH_EDITOR
 
 bool FWorldConditionQueryDefinition::Initialize(const UObject* Outer, const EInitializationMode InitializationMode)
 {
@@ -570,7 +574,7 @@ bool FWorldConditionQueryDefinition::Initialize(const UObject* Outer, const EIni
 
 	if (!::IsValid(SchemaClass))
 	{
-		UE_LOG(LogWorldCondition, Warning, TEXT("World Condition: Failed to initialize query for %s due to missing schema."), *GetFullNameSafe(Outer));
+		UE_LOGF(LogWorldCondition, Warning, "World Condition: Failed to initialize query for %ls due to missing schema.", *GetFullNameSafe(Outer));
 		return false;
 	}
 
@@ -595,7 +599,7 @@ bool FWorldConditionQueryDefinition::Initialize(const UObject* Outer, const EIni
 			}
 			else
 			{
-				UE_LOG(LogWorldCondition, Warning, TEXT("World Condition: Query for %s contains condition of type %s that is not allowed by schema %s."),
+				UE_LOGF(LogWorldCondition, Warning, "World Condition: Query for %ls contains condition of type %ls that is not allowed by schema %ls.",
 					*GetFullNameSafe(Outer), *GetNameSafe(EditableCondition.Condition.GetScriptStruct()), *GetNameSafe(Schema));
 			}
 		}
@@ -661,10 +665,28 @@ bool FWorldConditionQueryDefinition::Serialize(FArchive& Ar)
 			EditableConditions = MoveTemp(ConditionsToRestore);
 		}
 	};
+
+	// Lazy-build SharedDefinition BEFORE the property serialization runs.
+	// Save runs Serialize twice - once for the name harvest pass and once for the actual
+	// write - and both must reference the same set of FNames. If we built SharedDefinition
+	// AFTER serialize, the harvest pass would see SharedDefinition.IsValid() == false and
+	// skip the inner SerializeTaggedProperties; the write pass would then see it valid (we
+	// just built it) and reference names like "Conditions" and "Index" that harvest never
+	// recorded, tripping LinkerSave's "Name X is not mapped" critical-error ensure and
+	// flipping save_assets to False.
+	if (Ar.IsSaving()
+		&& Ar.IsPersistent()
+		&& !SharedDefinition.IsValid()
+		&& EditableConditions.Num() > 0)
+	{
+		const FUObjectSerializeContext* LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
+		const UObject* Outer = LoadContext ? LoadContext->SerializedObject : nullptr;
+		Initialize(Outer);
+	}
 #endif // WITH_EDITORONLY_DATA
 
 	// Use default serialization for most properties for
-	// archive configurations supported by UStruct::SerializeVersionedTaggedProperties 
+	// archive configurations supported by UStruct::SerializeVersionedTaggedProperties
 	if (Ar.IsLoading() || Ar.IsSaving() || Ar.IsCountingMemory() || Ar.IsObjectReferenceCollector())
 	{
 		if (Ar.WantBinaryPropertySerialization())
@@ -682,7 +704,7 @@ bool FWorldConditionQueryDefinition::Serialize(FArchive& Ar)
 		// Serialize shared definition
 		bool bHasSharedDefinition = SharedDefinition.IsValid();
 		Ar << bHasSharedDefinition;
-		
+
 		if (Ar.IsLoading())
 		{
 			if (bHasSharedDefinition)
@@ -716,16 +738,15 @@ bool FWorldConditionQueryDefinition::Serialize(FArchive& Ar)
 	}
 
 #if WITH_EDITORONLY_DATA
+	// Loading-side lazy build. The save-side equivalent moved to before the property
+	// serialization above to keep the harvest and write passes deterministic.
 	if (Ar.IsLoading()
-		|| (Ar.IsSaving() && Ar.IsPersistent()))
+		&& !SharedDefinition.IsValid()
+		&& EditableConditions.Num() > 0)
 	{
-		// If not initialized yet, but has data, initialize on load in editor.
-		if (!SharedDefinition.IsValid() && EditableConditions.Num() > 0)
-		{
-			const FUObjectSerializeContext* LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-			const UObject* Outer = LoadContext ? LoadContext->SerializedObject : nullptr;
-			Initialize(Outer);
-		}
+		const FUObjectSerializeContext* LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
+		const UObject* Outer = LoadContext ? LoadContext->SerializedObject : nullptr;
+		Initialize(Outer);
 	}
 #endif // WITH_EDITORONLY_DATA
 

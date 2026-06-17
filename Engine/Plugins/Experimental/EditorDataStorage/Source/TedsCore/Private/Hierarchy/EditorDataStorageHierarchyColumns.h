@@ -44,6 +44,13 @@ struct FEditorDataHierarchyUnresolvedParent_Template final : public FEditorDataS
 	
 };
 
+USTRUCT(meta = (DisplayName = "Parent Changed Column (Template)", EditorDataStorage_DynamicColumnTemplate))
+struct FEditorDataHierarchyParentChangedTag_Template final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+
 namespace UE::Editor::DataStorage
 {
 	using FHierarchyData_Template = FEditorDataHierarchyData_Template;

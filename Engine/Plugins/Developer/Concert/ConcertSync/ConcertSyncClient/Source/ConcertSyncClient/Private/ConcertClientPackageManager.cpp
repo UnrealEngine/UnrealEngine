@@ -10,7 +10,6 @@
 #include "ConcertLogGlobal.h"
 #include "ConcertWorkspaceData.h"
 #include "ConcertWorkspaceMessages.h"
-#include "ConcertSandboxPlatformFile.h"
 #include "ConcertSyncClientUtil.h"
 #include "ConcertSyncSettings.h"
 #include "ConcertUtil.h"
@@ -27,6 +26,8 @@
 #include "HAL/PlatformFileManager.h"
 
 #include "ISourceControlModule.h"
+#include "Sandbox/ConcertPackageSandbox.h"
+#include "Sandbox/IConcertSandbox.h"
 #include "UObject/UObjectHash.h"
 
 #if WITH_EDITOR
@@ -64,12 +65,20 @@ bool RunPackageFilters(const TArray<FPackageClassFilter>& InFilters, const FConc
 }
 } // end namespace ConcertClientPackageManagerUtil
 
-FConcertClientPackageManager::FConcertClientPackageManager(TSharedRef<FConcertSyncClientLiveSession> InLiveSession, IConcertClientPackageBridge* InPackageBridge, TSharedPtr<IConcertFileSharingService> InFileSharingService)
-	: LiveSession(MoveTemp(InLiveSession))
+FConcertClientPackageManager::FConcertClientPackageManager(
+	const TSharedRef<FConcertSyncClientLiveSession>& InLiveSession,
+	IConcertClientPackageBridge* InPackageBridge, 
+	TSharedPtr<IConcertFileSharingService> InFileSharingService,
+	const FString& InClientRole
+	)
+	: LiveSession(InLiveSession)
 	, PackageBridge(InPackageBridge)
 	, bIgnorePackageDirtyEvent(false)
 	, FileSharingService(MoveTemp(InFileSharingService))
+
 {
+	using namespace UE::ConcertSyncClient;
+	
 	check(LiveSession->IsValidSession());
 	check(EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::EnablePackages));
 	check(PackageBridge);
@@ -78,8 +87,7 @@ FConcertClientPackageManager::FConcertClientPackageManager(TSharedRef<FConcertSy
 	if (EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::ShouldUsePackageSandbox))
 	{
 		// Create Sandbox
-		SandboxPlatformFile = MakeUnique<FConcertSandboxPlatformFile>(LiveSession->GetSession().GetSessionWorkingDirectory() / TEXT("Sandbox"));
-		SandboxPlatformFile->Initialize(&FPlatformFileManager::Get().GetPlatformFile(), TEXT(""));
+		SandboxManager = FConcertPackageSandbox::CreateOrLoad(*this, LiveSession.ToSharedRef(), InClientRole);
 	}
 
 	// Previously these event handlers were wrapped in the GIsEditor below.  We moved them out to support take recording
@@ -104,11 +112,10 @@ FConcertClientPackageManager::~FConcertClientPackageManager()
 	UPackage::PackageDirtyStateChangedEvent.RemoveAll(this);
 	PackageBridge->OnLocalPackageEvent().RemoveAll(this);
 
-	if (SandboxPlatformFile)
+	if (SandboxManager)
 	{
-		// Discard Sandbox and gather packages to be reloaded/purged
-		SandboxPlatformFile->DiscardSandbox(PackagesPendingHotReload, PackagesPendingPurge);
-		SandboxPlatformFile.Reset();
+		// Shutdown will cause FConcertPackageReloadHandler to call EnqueueHotReload and EnqueuePurge.
+		SandboxManager.Reset();
 	}
 	FEditorDelegates::OnDuplicateActorsBegin.RemoveAll(this);
 	FEditorDelegates::OnDuplicateActorsEnd.RemoveAll(this);
@@ -172,67 +179,6 @@ bool FConcertClientPackageManager::ShouldIgnorePackageDirtyEvent(class UPackage*
 		|| InPackage->HasAnyPackageFlags(PKG_PlayInEditor | PKG_CompiledIn) // CompiledIn packages are not considered content for MU. (ex when changing some plugin settings like /Script/DisasterRecoveryClient)
 		|| bIgnorePackageDirtyEvent
 		|| (!PassesPackageFilters(InPackage));
-}
-
-TMap<FString, int64> FConcertClientPackageManager::GetPersistedFiles() const
-{
-	TMap<FString, int64> PersistedFiles;
-#if WITH_EDITOR
-	if (SandboxPlatformFile)
-	{
-		FString PackagePath;
-		for (const auto& PersistedFilePair : SandboxPlatformFile->GetPersistedFiles())
-		{
-			if (FPackageName::TryConvertFilenameToLongPackageName(PersistedFilePair.Key, PackagePath))
-			{
-				int64 PackageRevision = 0;
-				if (LiveSession->GetSessionDatabase().GetPackageHeadRevision(*PackagePath, PackageRevision))
-				{
-					PersistedFiles.Add(PackagePath, PackageRevision);
-				}
-			}
-		}
-	}
-#endif
-	return PersistedFiles;
-}
-
-void FConcertClientPackageManager::SynchronizePersistedFiles(const TMap<FString, int64>& PersistedFiles)
-{
-#if WITH_EDITOR
-	if (SandboxPlatformFile)
-	{
-		auto GetPackageFilenameForRevision = [this](const FString& PackageName, const int64 PackageRevision, FString& OutPackageFilename) -> bool
-		{
-			FConcertPackageInfo PackageInfo;
-			if (LiveSession->GetSessionDatabase().GetPackageInfoForRevision(*PackageName, PackageInfo, &PackageRevision))
-			{
-				if (FPackageName::TryConvertLongPackageNameToFilename(PackageName, OutPackageFilename, PackageInfo.PackageFileExtension))
-				{
-					OutPackageFilename = FPaths::ConvertRelativePathToFull(MoveTemp(OutPackageFilename));
-					return true;
-				}
-			}
-			return false;
-		};
-
-		FString PackageFilename;
-		TArray<FString> PersistedFilePaths;
-		for (const auto& PersistedFilePair : PersistedFiles)
-		{
-			int64 PackageRevision = 0;
-			if (LiveSession->GetSessionDatabase().GetPackageHeadRevision(*PersistedFilePair.Key, PackageRevision))
-			{
-				// If the current package ledger head revision match the persisted file revision, add the file as persisted
-				if (PackageRevision == PersistedFilePair.Value && GetPackageFilenameForRevision(PersistedFilePair.Key, PackageRevision, PackageFilename))
-				{
-					PersistedFilePaths.Add(PackageFilename);
-				}
-			}
-		}
-		SandboxPlatformFile->AddFilesAsPersisted(PersistedFilePaths);
-	}
-#endif
 }
 
 void FConcertClientPackageManager::QueueDirtyPackagesForReload()
@@ -364,14 +310,14 @@ TOptional<FString> FConcertClientPackageManager::GetValidPackageSessionPath(FNam
 TOptional<FString> FConcertClientPackageManager::GetDeletedPackagePath(FName PackageName) const
 {
 #if WITH_EDITOR
-	check(SandboxPlatformFile.IsValid());
-	FConcertSandboxPlatformFile* PlatformFile = SandboxPlatformFile.Get();
-	auto ShouldPersistPackageWithExtension = [PlatformFile](const FString& PackageName, const FString& Extension) -> TOptional<FString>
+	check(SandboxManager.IsValid());
+	UE::ConcertSyncClient::IConcertSandbox* Sandbox = SandboxManager.Get();
+	auto ShouldPersistPackageWithExtension = [Sandbox](const FString& PackageName, const FString& Extension) -> TOptional<FString>
 	{
 		FString FullPath;
 		if (FPackageName::TryConvertLongPackageNameToFilename(PackageName, FullPath, Extension))
 		{
-			if (PlatformFile->DeletedPackageExistsInNonSandbox(FullPath))
+			if (Sandbox->DeletedPackageExistsInNonSandbox(FullPath))
 			{
 				return MoveTemp(FullPath);
 			}
@@ -394,7 +340,7 @@ TOptional<FString> FConcertClientPackageManager::GetDeletedPackagePath(FName Pac
 FPersistResult FConcertClientPackageManager::PersistSessionChanges(FPersistParameters InParam)
 {
 #if WITH_EDITOR
-	if (SandboxPlatformFile)
+	if (SandboxManager)
 	{
 		// Transform all the package names into actual filenames
 		TArray<FString, TInlineAllocator<8>> FilesToPersist;
@@ -405,7 +351,7 @@ FPersistResult FConcertClientPackageManager::PersistSessionChanges(FPersistParam
 				FilesToPersist.Add(MoveTemp(ValidPath.GetValue()));
 			}
 		}
-		return SandboxPlatformFile->PersistSandbox(FilesToPersist, MoveTemp(InParam));
+		return SandboxManager->PersistSandbox(FilesToPersist, MoveTemp(InParam));
 	}
 #endif
 	return {};
@@ -499,7 +445,7 @@ void FConcertClientPackageManager::AddPendingReloadForNewExternalMaps(const FCon
 			&& !PackagesPendingPurge.Contains(PackageName)
 			&& !PackagesPendingHotReload.Contains(PackageName))
 		{
-			UE_LOG(LogConcert, Display, TEXT("Scheduling reloading for world partition persistent level %s."), *PackagePathname);
+			UE_LOGF(LogConcert, Display, "Scheduling reloading for world partition persistent level %ls.", *PackagePathname);
 
 			PackagesPendingHotReload.Add(PackageName);
 		}
@@ -545,7 +491,7 @@ void FConcertClientPackageManager::HandleLocalPackageEvent(const FConcertPackage
 		{
 			if (IFileManager::Get().Copy(*DstPackagePathname, *PackagePathname) != ECopyResult::COPY_OK)
 			{
-				UE_LOG(LogConcert, Error, TEXT("Failed to copy package file '%s' to the sandbox"), *PackagePathname);
+				UE_LOGF(LogConcert, Error, "Failed to copy package file '%ls' to the sandbox", *PackagePathname);
 			}
 		}
 	}
@@ -571,23 +517,23 @@ void FConcertClientPackageManager::HandleLocalPackageEvent(const FConcertPackage
 				// Embed the package data directly in the event.
 				if (!FFileHelper::LoadFileToArray(PackageEvent.Package.PackageData.Bytes, *PackagePathname))
 				{
-					UE_LOG(LogConcert, Error, TEXT("Failed to load file data '%s' in memory"), *PackagePathname);
+					UE_LOGF(LogConcert, Error, "Failed to load file data '%ls' in memory", *PackagePathname);
 					return;
 				}
 			}
-			else if (FileSharingService && EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::EnableFileSharing))
+			else if (IsFileSharingEnabled())
 			{
 				// Publish a copy of the package data in the sharing service and set the corresponding file ID in the event.
 				if (!FileSharingService->Publish(PackagePathname, PackageEvent.Package.FileId))
 				{
-					UE_LOG(LogConcert, Error, TEXT("Failed to share a copy of package file '%s'"), *PackagePathname);
+					UE_LOGF(LogConcert, Error, "Failed to share a copy of package file '%ls'", *PackagePathname);
 					return;
 				}
 			}
 			else
 			{
 				// Notify the client about the file being too large to be emitted.
-				UE_LOG(LogConcert, Error, TEXT("Failed to handle local package file '%s'. The file is too big to be sent over the network."), *PackagePathname);
+				UE_LOGF(LogConcert, Error, "Failed to handle local package file '%ls'. The file is too big to be sent over the network.", *PackagePathname);
 				OnConcertClientPackageTooLargeError().Broadcast(PackageEvent.Package.Info, PackageFileSize, FConcertPackage::GetMaxPackageDataSizeEmbeddableAsByteArray());
 			}
 		}
@@ -603,7 +549,7 @@ void FConcertClientPackageManager::HandleLocalPackageEvent(const FConcertPackage
 	// if the package data has been filtered out of the session persist it immediately from the sandbox
 	else
 	{
-		PersistSessionChanges({MakeArrayView(&PackageInfo.PackageName, 1), &ISourceControlModule::Get().GetProvider()});
+		PersistSessionChanges({MakeArrayView(&PackageInfo.PackageName, 1) });
 	}
 }
 
@@ -715,9 +661,14 @@ void FConcertClientPackageManager::PurgePendingPackages()
 	}
 }
 
+bool FConcertClientPackageManager::IsFileSharingEnabled() const
+{
+	return FileSharingService && FileSharingService->IsEnabled() && EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::EnableFileSharing);
+}
+
 bool FConcertClientPackageManager::CanExchangePackageDataAsByteArray(int64 PackageDataSize) const
 {
-	if (FileSharingService && EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::EnableFileSharing))
+	if (IsFileSharingEnabled())
 	{
 		return FConcertPackage::ShouldEmbedPackageDataAsByteArray(PackageDataSize); // Test the package data size against a preferred limit.
 	}

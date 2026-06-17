@@ -60,7 +60,7 @@ static void WriteTexel(UTexture2D* Texture, int32 X, int32 Y, FColor NewColor)
 		}
 		else
 		{
-			UE_LOG(LogStaticLightingSystem, Log, TEXT("Texel selection coloring failed because the lightmap is not PF_B8G8R8A8!"));
+			UE_LOGF(LogStaticLightingSystem, Log, "Texel selection coloring failed because the lightmap is not PF_B8G8R8A8!");
 		}
 	}
 }
@@ -118,7 +118,7 @@ static bool UpdateSelectedTexel(
 		}
 		else
 		{
-			UE_LOG(LogStaticLightingSystem, Log, TEXT("Texel selection failed because the lightmap is an invalid reference!"));
+			UE_LOGF(LogStaticLightingSystem, Log, "Texel selection failed because the lightmap is an invalid reference!");
 			return false;
 		}
 	}
@@ -275,7 +275,7 @@ void SetDebugLightmapSample(TArray<UActorComponent*>* Components, UModel* Model,
 						if (LocalX < 0 || LocalX >= PaddedSizeX
 							|| LocalY < 0 || LocalY >= PaddedSizeY)
 						{
-							UE_LOG(LogStaticLightingSystem, Log, TEXT("Texel selection failed because the lightmap UV's wrap!"));
+							UE_LOGF(LogStaticLightingSystem, Log, "Texel selection failed because the lightmap UV's wrap!");
 						}
 						else
 						{
@@ -315,7 +315,7 @@ void SetDebugLightmapSample(TArray<UActorComponent*>* Components, UModel* Model,
 
 					FVector2D InterpolatedUV = LightmapUV0 * BaryCentricWeights.X + LightmapUV1 * BaryCentricWeights.Y + LightmapUV2 * BaryCentricWeights.Z;
 
-					UE_LOG(LogStaticLightingSystem, Log, TEXT("Failed to intersect any triangles, picking random texel"));
+					UE_LOGF(LogStaticLightingSystem, Log, "Failed to intersect any triangles, picking random texel");
 
 					int32 PaddedSizeX = LightmapSizeX;
 					int32 PaddedSizeY = LightmapSizeY;
@@ -330,7 +330,7 @@ void SetDebugLightmapSample(TArray<UActorComponent*>* Components, UModel* Model,
 					if (LocalX < 0 || LocalX >= PaddedSizeX
 						|| LocalY < 0 || LocalY >= PaddedSizeY)
 					{
-						UE_LOG(LogStaticLightingSystem, Log, TEXT("Texel selection failed because the lightmap UV's wrap!"));
+						UE_LOGF(LogStaticLightingSystem, Log, "Texel selection failed because the lightmap UV's wrap!");
 					}
 					else
 					{

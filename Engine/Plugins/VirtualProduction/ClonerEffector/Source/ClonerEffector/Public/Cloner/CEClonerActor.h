@@ -36,6 +36,11 @@ public:
 		return ClonerComponent;
 	}
 
+#if WITH_EDITOR
+	/** Sets whether to spawn and attach a default actor on creation. Only available in editor engine */
+	CLONEREFFECTOR_API void SpawnDefaultActorAttached();
+#endif
+
 protected:
 	//~ Begin UObject
 	virtual void Serialize(FArchive& InArchive) override;
@@ -43,7 +48,6 @@ protected:
 	//~ End UObject
 
 	//~ Begin AActor
-	virtual void PostActorCreated() override;
 #if WITH_EDITOR
 	virtual FString GetDefaultActorLabel() const override;
 #endif
@@ -53,8 +57,6 @@ private:
 	void MigrateDeprecatedProperties();
 
 #if WITH_EDITOR
-	void SpawnDefaultActorAttached(UCEClonerComponent* InComponent);
-
 	/** Hide outline selection when this cloner only is selected in viewport */
 	void OnEditorSelectionChanged(UObject* InSelection);
 
@@ -266,7 +268,5 @@ private:
 	UE_DEPRECATED(5.5, "Moved to component and extensions")
 	UPROPERTY()
 	bool bVisualizerSpriteVisible = true;
-
-	bool bSpawnDefaultActorAttached = false;
 #endif
 };

@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Text;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -33,6 +32,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/MacTargetPlatform.MacTargetSettings", "bEnableRayTracing")]
 		public bool bEnableRayTracing = false;
+
+		/// <summary>
+		/// When generating a project file for an editor target, forces the exe name to match the target name instead of being overridden to 'UnrealEditor'. 
+		/// </summary>
+		public bool bForceTargetNameAsExeName { get; set; } = false;
 
 		/// <summary>
 		/// Constructor
@@ -89,6 +93,8 @@ namespace UnrealBuildTool
 
 		public bool bEnableRayTracing => Inner.bEnableRayTracing;
 
+		public bool bForceTargetNameAsExeName => Inner.bForceTargetNameAsExeName;
+
 #pragma warning restore CS1591
 		#endregion
 	}
@@ -133,8 +139,8 @@ namespace UnrealBuildTool
 			return GetProjectArchitectures(ProjectFile, TargetName, true, false);
 		}
 
-		private static Dictionary<string, UnrealArchitectures> ProjectArchitectureCache = new();
-		private UnrealArchitectures GetProjectArchitectures(FileReference? ProjectFile, string? TargetName, bool bGetAllSupported, bool bIsDistributionMode)
+		private static readonly Dictionary<string, UnrealArchitectures> ProjectArchitectureCache = new();
+		private static UnrealArchitectures GetProjectArchitectures(FileReference? ProjectFile, string? TargetName, bool bGetAllSupported, bool bIsDistributionMode)
 		{
 			string Key = $"{ProjectFile}{TargetName}{bGetAllSupported}{bIsDistributionMode}";
 			lock (ProjectArchitectureCache)
@@ -194,11 +200,9 @@ namespace UnrealBuildTool
 			EngineIni.GetString("/Script/MacTargetPlatform.MacTargetSettings", SupportKey, out SupportedArchitecture);
 			EngineIni.GetString("/Script/MacTargetPlatform.MacTargetSettings", DefaultKey, out DefaultArchitecture);
 			EngineIni.GetBool("/Script/MacTargetPlatform.MacTargetSettings", "bBuildAllSupportedOnBuildMachine", out bBuildAllSupportedOnBuildMachine);
-			SupportedArchitecture = SupportedArchitecture.ToLower();
-			DefaultArchitecture = DefaultArchitecture.ToLower();
 
-			bool bSupportsArm64 = SupportedArchitecture.Contains("universal") || SupportedArchitecture.Contains("apple");
-			bool bSupportsX86 = SupportedArchitecture.Contains("universal") || SupportedArchitecture.Contains("intel");
+			bool bSupportsArm64 = SupportedArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) || SupportedArchitecture.Contains("apple", StringComparison.OrdinalIgnoreCase);
+			bool bSupportsX86 = SupportedArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) || SupportedArchitecture.Contains("intel", StringComparison.OrdinalIgnoreCase);
 
 			// make sure we found a good value
 			if (!bSupportsArm64 && !bSupportsX86)
@@ -209,8 +213,8 @@ namespace UnrealBuildTool
 			// choose a supported architecture(s) based on desired type
 			List<UnrealArch> Architectures = new();
 
-			// return all supported if getting supported, compiling for distribution, or we want active, and "all" is selected
-			if (bGetAllSupported || bIsDistributionMode || DefaultArchitecture.Equals("all", StringComparison.InvariantCultureIgnoreCase) ||
+			// return all supported if getting supported, compiling for distribution, or we want active, and "universal" is selected
+			if (bGetAllSupported || bIsDistributionMode || DefaultArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) ||
 				(bIsBuildMachine && bBuildAllSupportedOnBuildMachine))
 			{
 				if (bSupportsArm64)
@@ -222,12 +226,12 @@ namespace UnrealBuildTool
 					Architectures.Add(UnrealArch.X64);
 				}
 			}
-			else if (DefaultArchitecture.Contains("host"))
+			else if (DefaultArchitecture.Contains("host", StringComparison.OrdinalIgnoreCase))
 			{
 				// if we don't support Arm, then always use X64, otherwise use whatever the host arch is
 				Architectures.Add(bSupportsArm64 ? UnrealArch.Host.Value : UnrealArch.X64);
 			}
-			else if (DefaultArchitecture.Contains("apple"))
+			else if (DefaultArchitecture.Contains("apple", StringComparison.OrdinalIgnoreCase))
 			{
 				if (!bSupportsArm64)
 				{
@@ -235,7 +239,7 @@ namespace UnrealBuildTool
 				}
 				Architectures.Add(UnrealArch.Arm64);
 			}
-			else if (DefaultArchitecture.Contains("intel"))
+			else if (DefaultArchitecture.Contains("intel", StringComparison.OrdinalIgnoreCase))
 			{
 				if (!bSupportsX86)
 				{
@@ -396,17 +400,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		public override List<FileReference> FinalizeBinaryPaths(FileReference BinaryName, FileReference? ProjectFile, ReadOnlyTargetRules Target)
 		{
-			List<FileReference> BinaryPaths = new List<FileReference>();
-			// ModernXcode now builds binary outside of .app, instead Xcode will be responsible of generating .app
-			if (AppleExports.UseModernXcode(ProjectFile) ||
-				(Target.bIsBuildingConsoleApplication || !String.IsNullOrEmpty(BinaryName.GetExtension())))
-			{
-				BinaryPaths.Add(BinaryName);
-			}
-			else
-			{
-				BinaryPaths.Add(new FileReference(BinaryName.FullName + ".app/Contents/MacOS/" + BinaryName.GetFileName()));
-			}
+			// Xcode now builds binary outside of .app, instead Xcode will be responsible of generating .app
+			List<FileReference> BinaryPaths =
+			[
+				BinaryName
+			];
+			
 			return BinaryPaths;
 		}
 
@@ -463,6 +462,7 @@ namespace UnrealBuildTool
 			base.SetUpEnvironment(Target, CompileEnvironment, LinkEnvironment);
 
 			CompileEnvironment.Definitions.Add("PLATFORM_MAC=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_MAC=1");
 
 			if (Target.MacPlatform.bEnableRayTracing && Target.Type != TargetType.Server)
 			{

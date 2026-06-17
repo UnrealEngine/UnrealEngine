@@ -4,12 +4,16 @@
 
 #include "CoreTypes.h"
 
-#import <Foundation/Foundation.h>
-#import <AVFoundation/AVFoundation.h>
-
 #if PLATFORM_MAC
-	#import <Appkit/Appkit.h>
+#include "Mac/MacSystemIncludes.h"
 #endif
+
+#include "Apple/PreAppleSystemHeaders.h"
+#include <AVFoundation/AVFoundation.h>
+#if PLATFORM_MAC
+	#include <AppKit/AppKit.h>
+#endif
+#include "Apple/PostAppleSystemHeaders.h"
 
 enum class EAvfMediaCaptureAuthStatus : uint32
 {

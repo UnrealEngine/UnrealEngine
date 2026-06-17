@@ -49,7 +49,7 @@ public:
 	FStorageServerConnection() = default;
 	~FStorageServerConnection() = default;
 
-	bool Initialize(TArrayView<const FString> HostAddresses, const int32 Port, const FAnsiStringView& InBaseURI);
+	bool Initialize(TArrayView<const FString> HostAddresses, const int32 Port, const FAnsiStringView& InBaseURI, TArrayView<const FAnsiString> InPersistentHeaders = {});
 
 	struct Workspaces
 	{
@@ -138,6 +138,7 @@ private:
 	TUniquePtr<StorageServer::ICacheStrategy> CacheStrategy;
 	FAnsiString BaseURI;
 	FString CurrentHostAddr;
+	TArray<FAnsiString> PersistentHeaders;
 	bool bIsUsingZenWorkspace = false;		    // is the connection to the /ws/ endpoint
 
 	// Stats
@@ -147,7 +148,8 @@ private:
 	std::atomic<double> MaxRequestThroughput = -DBL_MAX;
 
 	TArray<FString> SortHostAddressesByLocalSubnet(TArrayView<const FString> HostAddresses, const int32 Port);
-	static bool IsPlatformSocketAddress(const FString Address); 
+	static bool IsPlatformSocketAddress(const FString Address);
+	static bool IsUDSSocketAddress(const FString Address);
 	static bool IsHostnameAddress(const FString Address); 
 	TUniquePtr<IStorageServerHttpClient> CreateHttpClient(const FString Address, const int32 Port);
 	TSharedPtr<FInternetAddr> StringToInternetAddr(const FString Address, const int32 Port);
@@ -164,6 +166,12 @@ private:
 		bool bUseSectionedJournal = false;		// use the sectioned journal instead of the simple TMap variant
 		bool bUseMemoryMappedStorage = false;	// use mmapped cache storage backend
 	};
+	// Returns true if the given request result represents a transient failure that is
+	// worth retrying. The intent is to retry transport-level failures and 5xx server
+	// responses while leaving 4xx alone (they encode deterministic client-side errors
+	// like "Not Found" or "Bad Request" that an identical retry would only repeat).
+	static bool ShouldRetryRequest(const IStorageServerHttpClient::FResult& Result);
+
 	void GetDefaultCacheConfiguration(FCacheConfiguration& OutConfiguration);
 	void SetupCacheStrategy();
 	bool FinalizeSetupCacheStrategy();

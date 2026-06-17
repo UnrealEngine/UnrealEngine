@@ -151,12 +151,12 @@ struct FDelaunay2Connectivity
 				int32* NbrTriIdx = EdgeToTri.Find(RevEdge);
 				if (NbrTriIdx)
 				{
-					EdgeToTri.Remove(RevEdge); // only need the match once
-
 					const FIndex3i& AdjTri = Triangles[*NbrTriIdx];
 					int32 AdjSub = AdjTri.IndexOf(RevEdge.A);
 					Adjacency[*NbrTriIdx][AdjSub] = TriIdx;
 					Adjacency[TriIdx][Sub0] = *NbrTriIdx;
+
+					EdgeToTri.Remove(RevEdge); // only need the match once
 				}
 				else
 				{
@@ -342,7 +342,7 @@ struct FDelaunay2Connectivity
 	{
 		if (FillMode == FDelaunay2::EFillMode::Solid)
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("Generalized Winding-based fill does not support the Solid fill mode -- instead using the exact fill path."));
+			UE_LOGF(LogGeometry, Warning, "Generalized Winding-based fill does not support the Solid fill mode -- instead using the exact fill path.");
 			GetFilledTriangles(TrianglesOut, BoundaryEdges, FillMode);
 			return false;
 		}

@@ -149,6 +149,10 @@ This is required because by default ushell.bat detects if it was launched
 explicitly through Explorer (or a shortcut) and if not the assumption is it is
 running in a non-interactive scripting context (see `Scripting`)
 
+Should one find one's self faced with a choice between `Current/ushell.bat` and
+an `Active/ushell.bat`, prefer the `Current/` one. This will always exist and is
+automatically updated.
+
 # Alternative Host Shells
 
 A lot of the above assumes that cmd.exe is the host shell. Other shells are also

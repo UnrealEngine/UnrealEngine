@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/EnumClassFlags.h"
+#include "WorldPartition/HLOD/HLODRebuildPolicy.h"
 #include "WorldPartition/WorldPartitionBuilder.h"
 #include "WorldPartition/WorldPartitionBuilderHelpers.h"
 #include "WorldPartitionHLODsBuilder.generated.h"
@@ -25,6 +26,16 @@ class UWorldPartitionHLODsBuilder : public UWorldPartitionBuilder
 {
 	GENERATED_UCLASS_BODY()
 public:
+	virtual void SetUseSlowTask(bool bInUseSlowTask) { bUseSlowTask = bInUseSlowTask; }
+	virtual void SetSaveActors(bool bInSaveActors) { bSaveActors = bInSaveActors; }
+	virtual void SetConsiderUnsavedHLODActors(bool bInConsiderUnsavedHLODActors) { bConsiderUnsavedHLODActors = bInConsiderUnsavedHLODActors; }
+	virtual void SetFilters(const TArray<TSharedPtr<IHLODCreationFilter>> InFilters) { Filters = InFilters; }
+
+	UNREALED_API static bool BuildWithFilters(UWorld* InWorld, const TArray<TSharedPtr<IHLODCreationFilter>>& InFilters);
+
+	DECLARE_MULTICAST_DELEGATE(FOnWorldPartitionHLODBuildWithFiltersCompleted);
+	static FOnWorldPartitionHLODBuildWithFiltersCompleted& GetOnWorldPartitionHLODBuildWithFiltersCompleted() { return OnWorldPartitionHLODBuildWithFiltersCompleted; }
+
 	// UWorldPartitionBuilder interface begin
 	UNREALED_API virtual bool RequiresCommandletRendering() const override;
 	virtual ELoadingMode GetLoadingMode() const override { return ELoadingMode::Custom; }
@@ -67,7 +78,7 @@ protected:
 
 	void AllowExternalDataLayerInjection(const UWorld* InWorld, const UExternalDataLayerAsset* InExternalDataLayerAsset, bool& bOutAllowInjection);
 
-	bool EvaluateHLODBuildConditions(class AWorldPartitionHLOD* HLODActor, uint32 OldHash, uint32 NewHash);
+	EHLODRebuildPolicyDecision EvaluateHLODBuildConditions(class AWorldPartitionHLOD* HLODActor, const FHLODRebuildPolicyDataSet& InOldData, const FHLODRebuildPolicyDataSet& InNewData);
 	void CopyParentBranchHLODFile(UPackage* HLODActorPackage);
 
 private:
@@ -101,4 +112,10 @@ private:
 	bool bBuildingStandaloneHLOD;
 	TArray<TObjectPtr<UWorldPartition>> AdditionalWorldPartitionsForStandaloneHLOD;
 	TArray<FString> StandaloneHLODWorkingDirs;
+	bool bUseSlowTask;
+	bool bSaveActors;
+	bool bConsiderUnsavedHLODActors;
+	TArray<TSharedPtr<IHLODCreationFilter>> Filters;
+
+	static UNREALED_API FOnWorldPartitionHLODBuildWithFiltersCompleted OnWorldPartitionHLODBuildWithFiltersCompleted;
 };

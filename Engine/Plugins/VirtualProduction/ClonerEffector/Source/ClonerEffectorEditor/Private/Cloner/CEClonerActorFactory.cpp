@@ -22,8 +22,10 @@ void UCEClonerActorFactory::PostSpawnActor(UObject* InAsset, AActor* InNewActor)
 
 	if (!ClonerLayoutName.IsNone())
 	{
-		if (const ACEClonerActor* ClonerActor = Cast<ACEClonerActor>(InNewActor))
+		if (ACEClonerActor* ClonerActor = Cast<ACEClonerActor>(InNewActor))
 		{
+			ClonerActor->SpawnDefaultActorAttached();
+
 			if (UCEClonerComponent* ClonerComponent = ClonerActor->GetClonerComponent())
 			{
 				ClonerComponent->SetLayoutName(ClonerLayoutName);

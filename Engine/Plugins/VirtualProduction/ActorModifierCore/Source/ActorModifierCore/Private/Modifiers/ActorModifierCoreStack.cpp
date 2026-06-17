@@ -2,10 +2,12 @@
 
 #include "Modifiers/ActorModifierCoreStack.h"
 
+#include "ActorModifierCoreLog.h"
 #include "Algo/RemoveIf.h"
 #include "Components/SceneComponent.h"
 #include "Modifiers/ActorModifierCoreComponent.h"
 #include "Modifiers/Blueprints/ActorModifierCoreBlueprintBase.h"
+#include "Modifiers/Utilities/ActorModifierCoreUtilities.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "ActorModifierCoreStack"
@@ -36,6 +38,22 @@ UActorModifierCoreStack* UActorModifierCoreStack::Create(UActorModifierCoreCompo
 		return NewStack;
 	}
 	return nullptr;
+}
+
+bool UActorModifierCoreStack::IsModifierStackFrozen() const
+{
+	return bModifierStackFrozen;
+}
+
+void UActorModifierCoreStack::SetModifierStackFrozen(bool bInFrozen)
+{
+	if (bModifierStackFrozen == bInFrozen)
+	{
+		return;
+	}
+
+	bModifierStackFrozen = bInFrozen;
+	OnModifierStackFrozenChanged();
 }
 
 bool UActorModifierCoreStack::IsModifierReady() const
@@ -85,7 +103,12 @@ bool UActorModifierCoreStack::IsModifierStackInitialized() const
 void UActorModifierCoreStack::SetModifierProfiling(bool bInProfiling)
 {
 	bModifierProfiling = bInProfiling;
-	LogModifier(FString::Printf(TEXT("Profiling %s"), bInProfiling ? TEXT("enabled") : TEXT("disabled")), true);
+
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Profiling %ls"
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString()
+		, bInProfiling ? TEXT("enabled") : TEXT("disabled"));
 }
 
 void UActorModifierCoreStack::PostLoad()
@@ -98,6 +121,18 @@ void UActorModifierCoreStack::PostLoad()
 
 	Super::PostLoad();
 }
+
+#if WITH_EDITOR
+void UActorModifierCoreStack::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(InPropertyChangedEvent);
+
+	if (InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UActorModifierCoreStack, bModifierStackFrozen))
+	{
+		OnModifierStackFrozenChanged();
+	}
+}
+#endif
 
 void UActorModifierCoreStack::OnModifierAdded(EActorModifierCoreEnableReason InReason)
 {
@@ -114,8 +149,6 @@ void UActorModifierCoreStack::OnModifierAdded(EActorModifierCoreEnableReason InR
 				// initialize events when actor changes
 				if (AActor* Actor = GetModifiedActor())
 				{
-					Actor->OnDestroyed.AddUniqueDynamic(this, &UActorModifierCoreStack::OnActorDestroyed);
-
 					if (USceneComponent* RootComponent = ModifiedActor->GetRootComponent())
 					{
 						if (!RootComponent->TransformUpdated.IsBoundToObject(this))
@@ -481,6 +514,15 @@ bool UActorModifierCoreStack::ContainsModifierAfter(const UActorModifierCoreBase
 
 UActorModifierCoreBase* UActorModifierCoreStack::CloneModifier(FActorModifierCoreStackCloneOp& InCloneOp)
 {
+	if (IsModifierStackFrozen())
+	{
+		if (InCloneOp.FailReason)
+		{
+			*InCloneOp.FailReason = LOCTEXT("CloneFailed_FrozenStack", "Modifier Stack is Frozen");
+		}
+		return nullptr;
+	}
+
 	UActorModifierCoreBase* NewInsertedModifier = nullptr;
 
 	if (!IsValid(InCloneOp.CloneModifier) || InCloneOp.CloneModifier->GetModifiedActor() == GetModifiedActor())
@@ -659,7 +701,11 @@ UActorModifierCoreBase* UActorModifierCoreStack::CloneModifier(FActorModifierCor
 		}
 	}
 
-	LogModifier(FString::Printf(TEXT("Clone modifier %s"), *InCloneOp.CloneModifier->GetModifierName().ToString()), true);
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Clone modifier %ls"
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString()
+		, *InCloneOp.CloneModifier->GetModifierName().ToString());
 
 	// Refresh the stack
 	MarkModifierDirty();
@@ -672,6 +718,15 @@ UActorModifierCoreBase* UActorModifierCoreStack::CloneModifier(FActorModifierCor
 
 UActorModifierCoreBase* UActorModifierCoreStack::InsertModifier(FActorModifierCoreStackInsertOp& InInsertOp)
 {
+	if (IsModifierStackFrozen())
+	{
+		if (InInsertOp.FailReason)
+		{
+			*InInsertOp.FailReason = LOCTEXT("InsertFailed_FrozenStack", "Modifier Stack is Frozen");
+		}
+		return nullptr;
+	}
+
 	UActorModifierCoreBase* NewInsertedModifier = nullptr;
 
 	if (InInsertOp.NewModifierName.IsNone())
@@ -838,7 +893,11 @@ UActorModifierCoreBase* UActorModifierCoreStack::InsertModifier(FActorModifierCo
 		}
 	}
 
-	LogModifier(FString::Printf(TEXT("Insert modifier %s"), *InInsertOp.NewModifierName.ToString()), true);
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Insert modifier %ls"
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString()
+		, *InInsertOp.NewModifierName.ToString());
 
 	// Refresh the stack
 	MarkModifierDirty();
@@ -851,6 +910,15 @@ UActorModifierCoreBase* UActorModifierCoreStack::InsertModifier(FActorModifierCo
 
 bool UActorModifierCoreStack::MoveModifier(FActorModifierCoreStackMoveOp& InMoveOp)
 {
+	if (IsModifierStackFrozen())
+	{
+		if (InMoveOp.FailReason)
+		{
+			*InMoveOp.FailReason = LOCTEXT("MoveFailed_FrozenStack", "Modifier Stack is Frozen");
+		}
+		return false;
+	}
+
 	if (!IsValid(InMoveOp.MoveModifier))
 	{
 		return false;
@@ -1097,7 +1165,11 @@ bool UActorModifierCoreStack::MoveModifier(FActorModifierCoreStackMoveOp& InMove
 
 	Modifiers.Insert(InMoveOp.MoveModifier, MoveIdx);
 
-	LogModifier(FString::Printf(TEXT("Move modifier %s"), *InMoveOp.MoveModifier->GetModifierName().ToString()), true);
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Move modifier %ls"
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString()
+		, *InMoveOp.MoveModifier->GetModifierName().ToString());
 
 	OnModifierMovedDelegate.Broadcast(InMoveOp.MoveModifier);
 
@@ -1112,6 +1184,15 @@ bool UActorModifierCoreStack::MoveModifier(FActorModifierCoreStackMoveOp& InMove
 
 bool UActorModifierCoreStack::RemoveModifier(FActorModifierCoreStackRemoveOp& InRemoveOp)
 {
+	if (IsModifierStackFrozen())
+	{
+		if (InRemoveOp.FailReason)
+		{
+			*InRemoveOp.FailReason = LOCTEXT("RemoveFailed_FrozenStack", "Modifier Stack is Frozen");
+		}
+		return false;
+	}
+
 	if (!IsValid(InRemoveOp.RemoveModifier))
 	{
 		if (InRemoveOp.FailReason)
@@ -1211,7 +1292,11 @@ bool UActorModifierCoreStack::RemoveModifier(FActorModifierCoreStackRemoveOp& In
 		}
 	}
 
-	LogModifier(FString::Printf(TEXT("Remove modifier %s"), *InRemoveOp.RemoveModifier->GetModifierName().ToString()), true);
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Remove modifier %ls"
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString()
+		, *InRemoveOp.RemoveModifier->GetModifierName().ToString());
 
 	// update the stack to restore to initial state
 	MarkModifierDirty();
@@ -1235,7 +1320,15 @@ bool UActorModifierCoreStack::RemoveModifier(FActorModifierCoreStackRemoveOp& In
 
 			if (This && RemoveModifier)
 			{
-				RemoveModifier->UninitializeModifier(EActorModifierCoreDisableReason::User);
+				if (This->IsModifierStackFrozen())
+				{
+					// Broadcast the removal directly without going through uninit process
+					UActorModifierCoreStack::OnModifierRemovedDelegate.Broadcast(RemoveModifier, EActorModifierCoreDisableReason::User);
+				}
+				else
+				{
+					RemoveModifier->UninitializeModifier(EActorModifierCoreDisableReason::User);
+				}
 
 				This->ExecutionTask.RemoveModifier(*RemoveModifier);
 
@@ -1337,12 +1430,20 @@ bool UActorModifierCoreStack::GetRequiredModifiers(UActorModifierCoreBase* InMod
 bool UActorModifierCoreStack::RemoveAllModifiers()
 {
 	LockModifierExecution();
+
+	// Temporarily unfreeze modifier stack to allow removing all modifiers
+	// ProcessIdleFunction checks for IsModifierStackFrozen when this goes out of scope. And it's ok.
+	// This is only here to overcome the first check blocking removal when stack is frozen
+	TGuardValue<bool> StackUnfrozenScope(bModifierStackFrozen, false);
+
 	for (int32 ModifierIdx = Modifiers.Num() - 1; ModifierIdx >= 0; ModifierIdx--)
 	{
 		FActorModifierCoreStackRemoveOp RemoveOp;
 		RemoveOp.RemoveModifier = Modifiers[ModifierIdx];
+
 		RemoveModifier(RemoveOp);
 	}
+
 	UnlockModifierExecution();
 
 	return Modifiers.IsEmpty();
@@ -1350,6 +1451,11 @@ bool UActorModifierCoreStack::RemoveAllModifiers()
 
 void UActorModifierCoreStack::OnModifierDisabled(EActorModifierCoreDisableReason InReason)
 {
+	if (IsModifierStackFrozen())
+	{
+		return;
+	}
+
 	// Restore in reverse order
 	for (int32 ModifierIdx = Modifiers.Num() - 1; ModifierIdx >= 0; ModifierIdx--)
 	{
@@ -1382,10 +1488,19 @@ void UActorModifierCoreStack::OnModifierEnabled(EActorModifierCoreEnableReason I
 	}
 }
 
-void UActorModifierCoreStack::OnActorDestroyed(AActor*)
+void UActorModifierCoreStack::OnModifierStackFrozenChanged()
 {
-	// un-initialize this modifier stack
-	UninitializeModifier(EActorModifierCoreDisableReason::Destroyed);
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Modifier stack %ls"
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString()
+		, IsModifierStackFrozen() ? TEXT("frozen") : TEXT("unfrozen"));
+
+	// Re-execute stack if modifier is no longer frozen
+	if (!IsModifierStackFrozen())
+	{
+		MarkModifierDirty();
+	}
 }
 
 void UActorModifierCoreStack::OnActorTransformUpdated(USceneComponent*, EUpdateTransformFlags, ETeleportType)
@@ -1517,7 +1632,12 @@ void UActorModifierCoreStack::CheckModifierOptimization(bool bInInvalidateAll)
 					// Only log when we invalidate all and recheck optimization
 					if (bInInvalidateAll)
 					{
-						LogModifier(FString::Printf(TEXT("Optimisation possible for modifier %s : %s"), *Modifier->GetModifierName().ToString(), *Message.ToString()), true);
+						UE_LOGF(LogActorModifierCore, Log, "[%ls][%ls][%ls] Optimization possible for modifier %ls : %ls"
+							, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+							, *GetNameSafe(GetClass())
+							, *GetModifierName().ToString()
+							, *Modifier->GetModifierName().ToString()
+							, *Message.ToString());
 					}
 
 					break;
@@ -1547,7 +1667,12 @@ void UActorModifierCoreStack::CheckModifierOptimization(bool bInInvalidateAll)
 					// Only log when we invalidate all and recheck optimization
 					if (bInInvalidateAll)
 					{
-						LogModifier(FString::Printf(TEXT("Optimisation possible for modifier %s : %s"), *Modifier->GetModifierName().ToString(), *Message.ToString()), true);
+						UE_LOGF(LogActorModifierCore, Log, "[%ls][%ls][%ls] Optimization possible for modifier %ls : %ls"
+							, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+							, *GetNameSafe(GetClass())
+							, *GetModifierName().ToString()
+							, *Modifier->GetModifierName().ToString()
+							, *Message.ToString());
 					}
 
 					break;
@@ -1606,6 +1731,11 @@ void UActorModifierCoreStack::OnBlueprintModifierReplaced(UActorModifierCoreBlue
 
 void UActorModifierCoreStack::RestorePreState()
 {
+	if (IsModifierStackFrozen())
+	{
+		return;
+	}
+
 	// Restore previously applied modifiers
 	ExecutionTask.Restore();
 
@@ -1619,6 +1749,11 @@ void UActorModifierCoreStack::RestorePreState()
 
 void UActorModifierCoreStack::Apply()
 {
+	if (IsModifierStackFrozen())
+	{
+		return;
+	}
+
 	// restore original state before dirty modifiers
 	RestorePreState();
 
@@ -1639,9 +1774,6 @@ void UActorModifierCoreStack::OnModifierRemoved(EActorModifierCoreDisableReason 
 				// unregister stack from actor in subsystem
 				Subsystem->UnregisterActorModifierStack(TargetActor);
 
-				// unbind actor event
-				TargetActor->OnDestroyed.RemoveAll(this);
-
 				if (USceneComponent* RootComponent = TargetActor->GetRootComponent())
 				{
 					RootComponent->TransformUpdated.RemoveAll(this);
@@ -1652,18 +1784,38 @@ void UActorModifierCoreStack::OnModifierRemoved(EActorModifierCoreDisableReason 
 		Subsystem->OnModifierReplaced().RemoveAll(this);
 	}
 
-	// un-initialize inner modifiers if they are not un-initialized
-	for (const TObjectPtr<UActorModifierCoreBase>& Modifier : Modifiers)
+	if (IsModifierStackFrozen())
 	{
-		if (Modifier)
+		for (const TObjectPtr<UActorModifierCoreBase>& Modifier : Modifiers)
 		{
-			Modifier->UninitializeModifier(InReason);
+			if (Modifier)
+			{
+				// Broadcast the removal directly without going through uninit process
+				UActorModifierCoreStack::OnModifierRemovedDelegate.Broadcast(Modifier, InReason);
+			}
 		}
 	}
+	else
+	{
+		// un-initialize inner modifiers if they are not un-initialized
+		for (const TObjectPtr<UActorModifierCoreBase>& Modifier : Modifiers)
+		{
+			if (Modifier)
+			{
+				Modifier->UninitializeModifier(InReason);
+			}
+		}
+	}
+
 }
 
 void UActorModifierCoreStack::OnModifiedActorTransformed()
 {
+	if (IsModifierStackFrozen())
+	{
+		return;
+	}
+
 	for (const TObjectPtr<UActorModifierCoreBase>& Modifier : Modifiers)
 	{
 		// only tell enable modifier that our actor has moved
@@ -1704,9 +1856,14 @@ void UActorModifierCoreStack::OnModifierDirty(UActorModifierCoreBase* DirtyModif
 		return;
 	}
 
-	LogModifier(FString::Printf(TEXT("Modifier %s marked dirty"), *DirtyModifier->GetModifierName().ToString()));
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Modifier %ls marked dirty"
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString()
+		, *DirtyModifier->GetModifierName().ToString());
 
 	if (!bExecute
+		|| IsModifierStackFrozen()
 		|| DirtyModifier->IsModifierExecutionLocked()
 		|| !IsModifierStackInitialized()
 		|| !IsModifierDirty()
@@ -1717,7 +1874,10 @@ void UActorModifierCoreStack::OnModifierDirty(UActorModifierCoreBase* DirtyModif
 		return;
 	}
 
-	LogModifier(TEXT("Executing modifier root stack"));
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Executing modifier root stack"
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString());
 
 	// Execute root stack as standalone modifier
 	RootExecutionTask = FActorModifierCoreExecutionTask();
@@ -1734,7 +1894,8 @@ void UActorModifierCoreStack::OnModifierCDOSetup(FActorModifierCoreMetadata& InM
 
 void UActorModifierCoreStack::TickModifier(float InDelta) const
 {
-	if (!IsRootStack()
+	if (IsModifierStackFrozen() 
+		|| !IsRootStack()
 		|| !IsModifierEnabled()
 		|| !IsModifierInitialized()
 		|| !IsModifierIdle()

@@ -42,7 +42,7 @@ private:
 	FPoseLink SourceLink;
 
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
-	TObjectPtr<UAnimNextAnimationGraph> AnimationGraph;
+	TObjectPtr<UUAFAnimGraph> AnimationGraph;
 
 	// Our graph instance, we own it
 	TSharedPtr<FAnimNextGraphInstance> GraphInstance;

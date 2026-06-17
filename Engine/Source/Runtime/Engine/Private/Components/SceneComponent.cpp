@@ -51,10 +51,10 @@
 
 namespace SceneComponentStatics
 {
-	static const FName DefaultSceneRootVariableName(TEXT("DefaultSceneRoot"));
-	static const FName MobilityName(TEXT("Mobility"));
+	static const FName DefaultSceneRootVariableName("DefaultSceneRoot");
+	static const FName MobilityName("Mobility");
 	static const FText MobilityWarnText = LOCTEXT("InvalidMove", "move");
-	static const FName PhysicsVolumeTraceName(TEXT("PhysicsVolumeTrace"));
+	static const FName PhysicsVolumeTraceName("PhysicsVolumeTrace");
 }
 
 namespace SceneComponentCVars
@@ -75,6 +75,16 @@ namespace SceneComponentCVars
 		TEXT("Scene Component OnRep_AttachedChildren:\n")
 		TEXT("false: fix up any children that are missing the parent, true: fixes up all children except non-replicated root components (default)"),
 		ECVF_Default);
+
+#if DO_ENSURE
+	bool bCheckGarbageAttachments = false;
+	static FAutoConsoleVariableRef CVarCheckGarbageAttachments(
+		TEXT("s.CheckGarbageAttachments"),
+		bCheckGarbageAttachments,
+		TEXT("Whether or not to have ensures/assertions regarding attaching child components that are marked garbage to parents that aren't and vice versa"),
+		ECVF_Default
+	);
+#endif
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	bool bAllowRemoteAttachedChildren = true;
@@ -597,7 +607,9 @@ EDataValidationResult USceneComponent::IsDataValid(FDataValidationContext& Conte
 	{
 		for (USceneComponent* ChildSceneComponent : GetAttachChildren())
 		{
-			if (ChildSceneComponent && !ChildSceneComponent->IsEditorOnly())
+			if (	ChildSceneComponent 
+				&& !ChildSceneComponent->IsEditorOnly() 
+				&& !(ChildSceneComponent->GetOwner() && ChildSceneComponent->GetOwner()->IsEditorOnly()))
 			{
 				Context.AddError(FText::Format(LOCTEXT("SceneComponent_AttachmentEditorOnlyMismatch",
 					"Component {0} is editor-only but it has an attached child {1} that is not"),
@@ -821,6 +833,9 @@ void USceneComponent::AttachToParent()
 	// so this call will just add this component to an AttachChildren array of a the Parent component
 	if (GetAttachParent())
 	{
+#if DO_ENSURE
+		ensureMsgf(!SceneComponentCVars::bCheckGarbageAttachments || IsValid(GetAttachParent()), TEXT("Trying to attach a scene component to a parent which is garbage"));
+#endif // DO_ENSURE
 		if (AttachToComponent(GetAttachParent(), FAttachmentTransformRules::KeepRelativeTransform, GetAttachSocketName()) == false)
 		{
 			// Failed to attach, we need to clear AttachParent so we don't think we're actually attached when we're not.
@@ -1535,7 +1550,7 @@ void USceneComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 							{
 								// We've gotten in to a bad state where the Child's AttachParent doesn't jive with the AttachChildren array
 								// so instead of crashing, output an error and gracefully handle
-								UE_LOG(LogSceneComponent, Error, TEXT("Component '%s' has '%s' in its AttachChildren array, however, '%s' believes it is attached to '%s'"), *GetFullName(), *Child->GetFullName(), *Child->GetFullName(), *Child->GetAttachParent()->GetFullName());
+								UE_LOGF(LogSceneComponent, Error, "Component '%ls' has '%ls' in its AttachChildren array, however, '%ls' believes it is attached to '%ls'", *GetFullName(), *Child->GetFullName(), *Child->GetFullName(), *Child->GetAttachParent()->GetFullName());
 							}
 							AttachChildren.Pop(EAllowShrinking::No);
 						}
@@ -1547,7 +1562,7 @@ void USceneComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 						// We skip outputting the error if something is pending kill because this is likely a undo/redo situation that is not concerning.
 						if (IsValidChecked(this) && IsValid(Child))
 						{
-							UE_LOG(LogSceneComponent, Error, TEXT("Component '%s' has '%s' in its AttachChildren array, however, '%s' believes it is not attached to anything"), *GetFullName(), *Child->GetFullName(), *Child->GetFullName());
+							UE_LOGF(LogSceneComponent, Error, "Component '%ls' has '%ls' in its AttachChildren array, however, '%ls' believes it is not attached to anything", *GetFullName(), *Child->GetFullName(), *Child->GetFullName());
 						}
 						AttachChildren.Pop(EAllowShrinking::No);
 					}
@@ -1612,12 +1627,12 @@ void USceneComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 						{
 #if WITH_EDITORONLY_DATA
 							// If we are in the middle of a transaction it isn't entirely unexpected that an AttachParent/AttachChildren pairing is wrong
-							if (!ensureAlwaysMsgf(GIsTransacting, TEXT("Component '%s' has '%s' in its AttachChildren array, however, '%s' believes it is attached to '%s'"), *GetFullName(), *Child->GetFullName(), *Child->GetFullName(), *Child->GetAttachParent()->GetFullName()))
+							if (!ensureAlwaysMsgf(GIsTransacting || !bRegistered, TEXT("Component '%s' has '%s' in its AttachChildren array, however, '%s' believes it is attached to '%s'"), *GetFullName(), *Child->GetFullName(), *Child->GetFullName(), *Child->GetAttachParent()->GetFullName()))
 #endif
 							{
 								// We've gotten in to a bad state where the Child's AttachParent doesn't jive with the AttachChildren array
 								// so instead of crashing, output an error and gracefully handle
-								UE_LOG(LogSceneComponent, Error, TEXT("Component '%s' has '%s' in its AttachChildren array, however, '%s' believes it is attached to '%s'"), *GetFullName(), *Child->GetFullName(), *Child->GetFullName(), *Child->GetAttachParent()->GetFullName());
+								UE_LOGF(LogSceneComponent, Error, "Component '%ls' has '%ls' in its AttachChildren array, however, '%ls' believes it is attached to '%ls'", *GetFullName(), *Child->GetFullName(), *Child->GetFullName(), *Child->GetAttachParent()->GetFullName());
 							}
 							AttachChildren.Pop(EAllowShrinking::No);
 						}
@@ -1629,7 +1644,7 @@ void USceneComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 						// We skip outputting the error if something is pending kill because this is likely a undo/redo situation that is not concerning.
 						if (IsValidChecked(this) && IsValid(Child))
 						{
-							UE_LOG(LogSceneComponent, Error, TEXT("Component '%s' has '%s' in its AttachChildren array, however, '%s' believes it is not attached to anything"), *GetFullName(), *Child->GetFullName(), *Child->GetFullName());
+							UE_LOGF(LogSceneComponent, Error, "Component '%ls' has '%ls' in its AttachChildren array, however, '%ls' believes it is not attached to anything", *GetFullName(), *Child->GetFullName(), *Child->GetFullName());
 						}
 						AttachChildren.Pop(EAllowShrinking::No);
 					}
@@ -1727,7 +1742,7 @@ void USceneComponent::SetRelativeLocationAndRotation(FVector NewLocation, const 
 		const bool bIsNormalized = NewRotation.IsNormalized();
 		if (!bIsNormalized)
 		{
-			UE_LOG(LogSceneComponent, Warning, TEXT("USceneComponent::SetRelativeLocationAndRotation has unnormalized NewRotation (%s). %s"), *NewRotation.ToString(), *GetNameSafe(GetOwner()));
+			UE_LOGF(LogSceneComponent, Warning, "USceneComponent::SetRelativeLocationAndRotation has unnormalized NewRotation (%ls). %ls", *NewRotation.ToString(), *GetNameSafe(GetOwner()));
 		}
 	}
 #else
@@ -1853,7 +1868,7 @@ void USceneComponent::SetRelativeScale3D(FVector NewScale3D)
 	{
 		if (NewScale3D.ContainsNaN())
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("SetRelativeScale3D : Invalid Scale (%s) set for '%s'. Resetting to 1.f."), *NewScale3D.ToString(), *GetFullName());
+			UE_LOGF(LogBlueprint, Warning, "SetRelativeScale3D : Invalid Scale (%ls) set for '%ls'. Resetting to 1.f.", *NewScale3D.ToString(), *GetFullName());
 			NewScale3D = FVector(1.f);
 		}
 
@@ -2148,14 +2163,14 @@ USceneComponent* USceneComponent::GetChildComponent(int32 ChildIndex) const
 {
 	if (ChildIndex < 0)
 	{
-		UE_LOG(LogBlueprint, Log, TEXT("SceneComponent::GetChild called with a negative ChildIndex: %d"), ChildIndex);
+		UE_LOGF(LogBlueprint, Log, "SceneComponent::GetChild called with a negative ChildIndex: %d", ChildIndex);
 		return nullptr;
 	}
 
 	const TArray<TObjectPtr<USceneComponent>>& AttachedChildren = GetAttachChildren();
 	if (ChildIndex >= AttachedChildren.Num())
 	{
-		UE_LOG(LogBlueprint, Log, TEXT("SceneComponent::GetChild called with an out of range ChildIndex: %d; Number of children is %d."), ChildIndex, AttachedChildren.Num());
+		UE_LOGF(LogBlueprint, Log, "SceneComponent::GetChild called with an out of range ChildIndex: %d; Number of children is %d.", ChildIndex, AttachedChildren.Num());
 		return nullptr;
 	}
 
@@ -2327,6 +2342,17 @@ bool USceneComponent::AttachToComponent(USceneComponent* Parent, const FAttachme
 			return false;
 		}
 
+#if DO_ENSURE
+		if (SceneComponentCVars::bCheckGarbageAttachments)
+		{
+			bool ThisValid = IsValid(this);
+			bool ParentValid = IsValid(Parent);
+			// Allow attaching two garbage things to each other in case that's spammy with e.g. undo buffer stuff?
+			ensureMsgf(ThisValid == ParentValid, TEXT("Attempting to create attachment between garbage and non-garbage objects. Parent: %s Attachment: %s ParentValid: %d, AttachmentValid: %d"),
+				*Parent->GetPathName(), *GetPathName(), ParentValid, ThisValid);
+		}
+#endif // DO_ENSURE
+
 		AActor* MyActor = GetOwner();
 		AActor* TheirActor = Parent->GetOwner();
 
@@ -2347,7 +2373,7 @@ bool USceneComponent::AttachToComponent(USceneComponent* Parent, const FAttachme
 
 		if(!Parent->CanAttachAsChild(this, SocketName))
 		{
-			UE_LOG(LogSceneComponent, Warning, TEXT("AttachTo: '%s' will not allow '%s' to be attached as a child."), *Parent->GetPathName(), *GetPathName());
+			UE_LOGF(LogSceneComponent, Warning, "AttachTo: '%ls' will not allow '%ls' to be attached as a child.", *Parent->GetPathName(), *GetPathName());
 			return false;
 		}
 
@@ -2399,7 +2425,7 @@ bool USceneComponent::AttachToComponent(USceneComponent* Parent, const FAttachme
 		if (bSameAttachParentAndSocket && !IsRegistered() && AttachmentRules.LocationRule == EAttachmentRule::KeepRelative && AttachmentRules.RotationRule == EAttachmentRule::KeepRelative && AttachmentRules.ScaleRule == EAttachmentRule::KeepRelative && LastAttachIndex == INDEX_NONE)
 		{
 			// No sense detaching from what we are about to attach to during registration, as long as relative position is being maintained.
-			//UE_LOG(LogSceneComponent, Verbose, TEXT("[%s] skipping DetachFromParent() for same pending parent [%s] during registration."),
+			//UE_LOGF(LogSceneComponent, Verbose, "[%ls] skipping DetachFromParent() for same pending parent [%ls] during registration.",
 			//	   *GetPathName(GetOwner() ? GetOwner()->GetOuter() : nullptr),
 			//	   *GetAttachParent()->GetPathName(GetAttachParent()->GetOwner() ? GetAttachParent()->GetOwner()->GetOuter() : nullptr));
 		}
@@ -2725,6 +2751,7 @@ void USceneComponent::DetachFromComponent(const FDetachmentTransformRules& Detac
 		case EDetachmentRule::KeepWorld:
 			SetRelativeScale3D_Direct(GetComponentScale());
 			break;
+
 		}
 
 		// calculate transform with new attachment condition
@@ -3935,11 +3962,11 @@ void USceneComponent::Serialize(FArchive& Ar)
 		{
 			TObjectPtr<USceneComponent>& Child = AttachChildren[Index];
 
-			if (ensureMsgf(!Child.IsRemote(), TEXT("About to save a Remote Attached Child in %s"), *GetFullNameSafe(this)))
+			if (ensureMsgf(Child.GetResidence() != EResidence::Remote, TEXT("About to save a Remote Attached Child in %s"), *GetFullNameSafe(this)))
 			{
 				if (Child->GetOwner() != GetOwner())
 				{
-					UE_LOG(LogSceneComponent, Warning, TEXT("Saving a Child %s which is not within the same hierarchy as %s (would become a RemoteReference - not sending it)"), *Child->GetName(), *GetName());
+					UE_LOGF(LogSceneComponent, Warning, "Saving a Child %ls which is not within the same hierarchy as %ls (would become a RemoteReference - not sending it)", *Child->GetName(), *GetName());
 
 					RestoreChildren.Add(Child);
 					AttachChildren.RemoveAtSwap(Index);
@@ -3982,7 +4009,7 @@ void USceneComponent::Serialize(FArchive& Ar)
 		{
 			for (TObjectPtr<USceneComponent>& Child : AttachChildren)
 			{
-				ensureMsgf(!Child.IsRemote(), TEXT("Loaded a Remote Attached Child in %s"), *GetFullNameSafe(this));
+				ensureMsgf(Child.GetResidence() != EResidence::Remote, TEXT("Loaded a Remote Attached Child in %s"), *GetFullNameSafe(this));
 			}
 		}
 	}
@@ -4081,6 +4108,19 @@ bool USceneComponent::CanEditChange( const FProperty* Property ) const
 }
 #endif
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void USceneComponent::PostMigrate(const FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+
+	if (MigrationContext.MigrationSide == EObjectMigrationSide::Send)
+	{
+		// Clear references to attachments so they don't get cleared on the other objects when this instance is destroyed.
+		AttachParent = nullptr;
+		AttachChildren.Reset();
+	}
+}
+#endif
 
 /**
  * FScopedPreventAttachedComponentMove implementation

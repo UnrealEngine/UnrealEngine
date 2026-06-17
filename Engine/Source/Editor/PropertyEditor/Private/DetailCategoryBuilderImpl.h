@@ -159,6 +159,12 @@ private:
 class FDetailCategoryImpl : public IDetailCategoryBuilder, public FDetailTreeNode, public TSharedFromThis<FDetailCategoryImpl>
 {
 public:
+
+	static FString DetailCategories;
+	static FString TransientPerViewDetailCategories;
+	static FString PersistentPerViewDetailCategories;
+
+public:
 	FDetailCategoryImpl(FName InCategoryName, TSharedRef<FDetailLayoutBuilderImpl> InDetailLayout);
 	~FDetailCategoryImpl();
 
@@ -331,9 +337,9 @@ public:
 	FDetailLayoutCustomization* GetDefaultCustomization(TSharedRef<FPropertyNode> PropertyNode);
 	
 	/**
-    * If true, this Category should have no UProperty data associated with it, and will be shown as an empty stub
-    * with no expansion arrow
-    */
+	 * If true, this Category should have no UProperty data associated with it, and will be shown as an empty stub
+	 * with no expansion arrow
+	 */
 	virtual bool IsEmpty() const override;
 	
 	/**
@@ -342,8 +348,21 @@ public:
 	 */
 	virtual void SetIsEmpty(bool bInIsEmpty) override;
 
+	virtual TOptional<FLinearColor> GetColor() const override;
+
+	virtual void SetColor(FLinearColor InColor) override;
+
+	virtual void ClearColor() override;
+
+
 private:
 	virtual void OnItemExpansionChanged(bool bIsExpanded, bool bShouldSaveState) override;
+
+	/** Return string key for the given struct in config .ini for this details view's categories */
+	const FString& GetDetailCategoriesExpansionSection() const;
+
+	/** Return string key for the given struct in config .ini for this details view */
+	FString GetCategoryPathConfigKey(const FString& InPath) const;
 
 	/**
 	 * Generates children for all layouts.
@@ -452,6 +471,8 @@ private:
 	FName CategoryName;
 	/** The sort order of this category (amongst all categories) */
 	int32 SortOrder;
+	/** The color that represents the category. */
+	TOptional<FLinearColor> Color;
 	/** Whether or not to restore the expansion state between sessions */
 	bool bRestoreExpansionState : 1;
 	/** Whether or not the category should be initially collapsed */

@@ -4,6 +4,8 @@ uint4	ShapeLocation_Mode;
 float4	ShapeLocation_Parameters0;
 float4	ShapeLocation_Parameters1;
 float4	ShapeLocation_Parameters2;
+FNiagaraStatelessBuiltDistributionType	ShapeLocation_TransformOffset;
+float3	ShapeLocation_TransformOffsetScale;
 
 float3 ShapeLocation_GetLocation()
 {
@@ -108,7 +110,8 @@ float3 ShapeLocation_GetLocation()
 
 void ShapeLocation_Simulate(inout FStatelessParticle Particle)
 {
-	float3 Location = ShapeLocation_GetLocation();
-	Particle.Position += Location;
-	Particle.PreviousPosition += Location;
+	const float3 Location = ShapeLocation_GetLocation();
+	const float2x3 PositionOffsets = SampleDistributionValuesFloat3(ShapeLocation_TransformOffset, 1, Particle.NormalizedAge, Particle.PreviousNormalizedAge);
+	Particle.Position += (PositionOffsets[0] * ShapeLocation_TransformOffsetScale) + Location;
+	Particle.PreviousPosition += (PositionOffsets[1] * ShapeLocation_TransformOffsetScale) + Location;
 }

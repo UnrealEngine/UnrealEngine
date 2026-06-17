@@ -5,22 +5,22 @@
 #include "CompositeActor.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/CompositeShadowReflectionCatcherComponent.h"
+#include "CompositeCVarOverrideManager.h"
+#include "CompositeModule.h"
 #include "CompositeRenderTargetPool.h"
 #include "Containers/StaticArray.h"
+#include "Misc/TransactionObjectEvent.h"
 
 UCompositeLayerShadowReflection::UCompositeLayerShadowReflection(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, RenderTargetResolution{ 960, 540 } // Lower resolution for better performance by default
 {
 	Operation = ECompositeCoreMergeOp::Multiply;
-	AutoConfigureActors = ECompositeHiddenInSceneCaptureConfiguration::None;
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		// 5.7 hotfix: We must use delegates since adding virtual function overrides is not permitted
-		FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.AddUObject(this, &UCompositeLayerShadowReflection::OnEndOfFrameUpdate);
-#if WITH_EDITOR
-		FCoreUObjectDelegates::OnPreObjectPropertyChanged.AddUObject(this, &UCompositeLayerShadowReflection::OnObjectPreEditChange);
-#endif
+		constexpr bool bEnabled = true;
+		RegisterEndOfFrameUpdate(bEnabled);
 	}
 }
 
@@ -28,18 +28,24 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UCompositeLayerShadowReflection::~UCompositeLayerShadowReflection() = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-void UCompositeLayerShadowReflection::OnRemoved(const UWorld* World)
+void UCompositeLayerShadowReflection::OnRemoved(ACompositeActor* LastOwner)
 {
-	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
-	if (CompositeActor != nullptr)
+	if (LastOwner != nullptr)
 	{
-		CompositeActor->DestroySceneCaptures(this);
+		LastOwner->DestroySceneCaptures(this);
 	}
 
-	if (AutoConfigureActors != ECompositeHiddenInSceneCaptureConfiguration::None)
+	SetHiddenPrimitiveState(false);
+}
+
+void UCompositeLayerShadowReflection::PostLoad()
+{
+	Super::PostLoad();
+
+	if (GetIsEnabled() && !Actors.IsEmpty())
 	{
-		RestorePrimitiveVisibilityState();
+		SetHiddenPrimitiveState(true);
 	}
 }
 
@@ -47,15 +53,29 @@ void UCompositeLayerShadowReflection::BeginDestroy()
 {
 	Super::BeginDestroy();
 
-	OnRemoved(GetWorld()); // Redundant remove call for safety
-
-	FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.RemoveAll(this);
-#if WITH_EDITOR
-	FCoreUObjectDelegates::OnPreObjectPropertyChanged.RemoveAll(this);
-#endif
+	OnRemoved(GetTypedOuter<ACompositeActor>()); // Redundant remove call for safety
 }
 
 #if WITH_EDITOR
+void UCompositeLayerShadowReflection::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+	if (!PropertyAboutToChange)
+	{
+		return;
+	}
+
+	const FName PropertyName = PropertyAboutToChange->GetFName();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
+	{
+		// Pre-actively remove hidden state in case actors are removed
+		SetHiddenPrimitiveState(false);
+		SpawnableBindings.CachePreEditState(Actors);
+	}
+}
+
 void UCompositeLayerShadowReflection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -64,18 +84,12 @@ void UCompositeLayerShadowReflection::PostEditChangeProperty(FPropertyChangedEve
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
 	{
-		SetActors(MoveTemp(Actors));
+		SetActorsInternal(MoveTemp(Actors));
+		SpawnableBindings.SyncOnPropertyChange(Actors, GetWorld());
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, AutoConfigureActors))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, RenderTargetResolution))
 	{
-		if (AutoConfigureActors != ECompositeHiddenInSceneCaptureConfiguration::None)
-		{
-			const bool bHiddenInSceneCapture = (AutoConfigureActors == ECompositeHiddenInSceneCaptureConfiguration::Hidden);
-			const bool bAffectIndirectLightingWhileHidden = bHiddenInSceneCapture;
-			const bool bCastHiddenShadow = bHiddenInSceneCapture;
-
-			UpdatePrimitiveVisibilityState(bHiddenInSceneCapture, bAffectIndirectLightingWhileHidden, bCastHiddenShadow);
-		}
+		SetRenderTargetResolution(RenderTargetResolution);
 	}
 }
 
@@ -83,36 +97,96 @@ void UCompositeLayerShadowReflection::PreEditUndo()
 {
 	Super::PreEditUndo();
 
-	if (AutoConfigureActors != ECompositeHiddenInSceneCaptureConfiguration::None)
-	{
-		RestorePrimitiveVisibilityState();
-	}
+	// Pre-actively remove hidden state in case undo empties actors
+	SetHiddenPrimitiveState(false);
 }
 
 void UCompositeLayerShadowReflection::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	SetActors(MoveTemp(Actors));
+	// Actors and SpawnableBindings.Bindings are both UPROPERTY on this object, so the transaction
+	// system restores them atomically — the parallel-array invariant is preserved without an
+	// explicit SyncOnPropertyChange. SetActorsInternal is re-run to refresh non-transactional
+	// state (primitive hidden flags) that the transaction does not capture.
+	SetActorsInternal(MoveTemp(Actors));
+}
+
+void UCompositeLayerShadowReflection::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo &&
+		TransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(ThisClass, RenderTargetResolution)))
+	{
+		/**
+		* When a resolution change is undone, the previous render targets are deserialized & replaced.
+		* This leaves previous assignments invalid so we make sure to return them to the pool.
+		*/
+		for (const TWeakObjectPtr<UCompositeShadowReflectionCatcherComponent>& CaptureWeak : CachedSceneCaptures)
+		{
+			if (UCompositeShadowReflectionCatcherComponent* Capture = CaptureWeak.Get())
+			{
+				FCompositeRenderTargetPool::Get().ReleaseAssigneeTargets(Capture);
+			}
+		}
+	}
 }
 #endif
 
-bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+void UCompositeLayerShadowReflection::OnEndOfFrameUpdate(UWorld* InWorld)
+{
+	// Note: OnEndOfFrameUpdate is only called from the base layer if GetIsEnabled() is true.
+
+	if (SpawnableBindings.TickResolveStale(Actors, InWorld, GetUniqueID()))
+	{
+		SetHiddenPrimitiveState(true);
+	}
+
+	/**
+	* In order to retain the ability to reference actors in sublevels, we prefer using weak pointer components on scene captures. However,
+	* primitive components may often be recreated (see RerunConstructionScripts(), FStaticMeshComponentRecreateRenderStateContext, dynamic
+	* text primitives, etc). To prevent issues with destroyed primitives disappearing in our scene captures, we re-register them every frame.
+	*/
+	if (CachedSceneCaptures[1].IsValid())
+	{
+		UpdateSceneCaptureComponents(*CachedSceneCaptures[1], Actors);
+	}
+
+	/** 
+	 * We also re-evaluate visibility-dependent flags each frame so that runtime
+	 * visibility changes are present in the shadow/reflection catcher.
+	 */
+	if (!Actors.IsEmpty())
+	{
+		constexpr bool bSceneCaptureHidden = true;
+		constexpr bool bConditionOnVisibility = true;
+
+		UpdatePrimitiveVisibilityState(bSceneCaptureHidden, bSceneCaptureHidden, bSceneCaptureHidden, bConditionOnVisibility);
+	}
+}
+
+bool UCompositeLayerShadowReflection::GetIsActive() const
+{
+	return Super::GetIsActive()
+		&& IsValid(GetTypedOuter<ACompositeActor>())
+		&& !Actors.IsEmpty();
+}
+
+FCompositeCorePassProxy* UCompositeLayerShadowReflection::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-	if (!IsValid(CompositeActor))
+	if (IsValid(CompositeActor))
 	{
-		return false;
+		CachedSceneCaptures = FindOrCreateSceneCapturePair(*CompositeActor);
 	}
-
-	CachedSceneCaptures = FindOrCreateSceneCapturePair(*CompositeActor);
 
 	// Cached scene captures are now expected to be valid, early out if not.
 	if (!ensure(CachedSceneCaptures[0].IsValid() && CachedSceneCaptures[1].IsValid()))
 	{
-		return false;
+		return nullptr;
 	}
 
 	FMergePassProxy* DivisionProxy = nullptr;
@@ -121,29 +195,41 @@ bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSc
 		FPassInputDeclArray Inputs;
 		Inputs.SetNum(2);
 
+		static const TCHAR* DebugNames[] =
+		{
+			TEXT("CompositeShadowReflectionCGTex"),
+			TEXT("CompositeShadowReflectionNoCGTex"),
+		};
+
 		for (int32 Index = 0; Index < 2; ++Index)
 		{
 			UCompositeShadowReflectionCatcherComponent* Component = CachedSceneCaptures[Index].Get();
-			FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(Component, Component->TextureTarget, GetRenderResolution());
+			FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(Component, Component->TextureTarget, RenderTargetResolution);
 
 			FResourceMetadata Metadata = {};
 			Metadata.bInvertedAlpha = true;
 			Metadata.bDistorted = Component->ShowFlags.LensDistortion;
+			Metadata.DebugName = DebugNames[Index];
 			const ResourceId TexId = InContext.FindOrCreateExternalTexture(Component->TextureTarget, Metadata);
 
 			Inputs[Index].Set<FPassExternalResourceDesc>({ TexId });
 		}
 
 		DivisionProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), ECompositeCoreMergeOp::Divide, TEXT("ShadowRefl Div"), ELensDistortionHandling::Disabled);
+		DivisionProxy->bLuminanceOnly = bLuminanceOnly;
 	}
+
+	FPassInputDecl PassInput;
+	PassInput.Set<const FCompositeCorePassProxy*>(DivisionProxy);
+
+	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
-	Inputs[0].Set<const FCompositeCorePassProxy*>(DivisionProxy);
+	Inputs[0] = PassInput;
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
-	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("ShadowRefl Mul"));
-	return true;
+	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("ShadowRefl Mul"));
 }
 
 const TArray<TSoftObjectPtr<AActor>> UCompositeLayerShadowReflection::GetActors() const
@@ -153,20 +239,21 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerShadowReflection::GetActors(
 
 void UCompositeLayerShadowReflection::SetActors(TArray<TSoftObjectPtr<AActor>> InActors)
 {
-	if (AutoConfigureActors != ECompositeHiddenInSceneCaptureConfiguration::None)
-	{
-		RestorePrimitiveVisibilityState();
-	}
+	SpawnableBindings.CachePreEditState(Actors);
+	SetActorsInternal(MoveTemp(InActors));
+	SpawnableBindings.SyncOnPropertyChange(Actors, GetWorld());
+}
+
+void UCompositeLayerShadowReflection::SetActorsInternal(TArray<TSoftObjectPtr<AActor>> InActors)
+{
+	// First, we make sure primitive hidden state is removed
+	SetHiddenPrimitiveState(false);
 
 	Actors = MoveTemp(InActors);
 
-	if (AutoConfigureActors != ECompositeHiddenInSceneCaptureConfiguration::None)
+	if (GetIsEnabled() && !Actors.IsEmpty())
 	{
-		const bool bHiddenInSceneCapture = (AutoConfigureActors == ECompositeHiddenInSceneCaptureConfiguration::Hidden);
-		const bool bAffectIndirectLightingWhileHidden = bHiddenInSceneCapture;
-		const bool bCastHiddenShadow = bHiddenInSceneCapture;
-
-		UpdatePrimitiveVisibilityState(bHiddenInSceneCapture, bAffectIndirectLightingWhileHidden, bCastHiddenShadow);
+		SetHiddenPrimitiveState(true);
 	}
 
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
@@ -189,123 +276,123 @@ void UCompositeLayerShadowReflection::SetActors(TArray<TSoftObjectPtr<AActor>> I
 	// First, we empty hidden actors since our previous logic used them
 	CachedSceneCaptures[1]->HiddenActors.Empty();
 
-	UpdateSceneCaptureComponents(*CachedSceneCaptures[1]);
+	UpdateSceneCaptureComponents(*CachedSceneCaptures[1], Actors);
+}
+
+void UCompositeLayerShadowReflection::SetRenderTargetResolution(FIntPoint InRenderTargetResolution)
+{
+	RenderTargetResolution.X = FMath::Max(InRenderTargetResolution.X, 1);
+	RenderTargetResolution.Y = FMath::Max(InRenderTargetResolution.Y, 1);
+}
+
+void UCompositeLayerShadowReflection::SetIsEnabled(bool bInEnabled)
+{
+	Super::SetIsEnabled(bInEnabled);
+
+	SetHiddenPrimitiveState(bInEnabled && !Actors.IsEmpty());
 }
 
 void UCompositeLayerShadowReflection::UpdatePrimitiveVisibilityState(
 	bool bInHiddenInSceneCapture,
 	bool bInAffectIndirectLightingWhileHidden,
-	bool bInCastHiddenShadow) const
+	bool bInCastHiddenShadow,
+	bool bConditionOnVisibility) const
 {
 	for (const TSoftObjectPtr<AActor>& Actor : Actors)
 	{
-		if (Actor.IsValid())
+		if (!Actor.IsValid())
 		{
-			for (UActorComponent* Component : Actor->GetComponents())
+			continue;
+		}
+
+		for (UActorComponent* Component : Actor->GetComponents())
+		{
+			UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
+
+			if (!PrimitiveComponent)
 			{
-				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
-				{
-					bool bUpdatedComponent = false;
+				continue;
+			}
 
-					if (PrimitiveComponent->bHiddenInSceneCapture != bInHiddenInSceneCapture)
-					{
-						PrimitiveComponent->SetHiddenInSceneCapture(bInHiddenInSceneCapture);
-						bUpdatedComponent = true;
-					}
+			bool bUpdatedComponent = false;
+			bool bEffectiveIndirectLighting = bInAffectIndirectLightingWhileHidden;
+			bool bEffectiveCastHiddenShadow = bInCastHiddenShadow;
 
-					if (PrimitiveComponent->bAffectIndirectLightingWhileHidden != bInAffectIndirectLightingWhileHidden)
-					{
-						PrimitiveComponent->SetAffectIndirectLightingWhileHidden(bInAffectIndirectLightingWhileHidden);
-						bUpdatedComponent = true;
-					}
+			// Respect primitive visibility: invisible meshes should not cast hidden shadows or affect indirect lighting.
+			if (bConditionOnVisibility)
+			{
+				const bool bShouldRender = PrimitiveComponent->ShouldRender();
 
-					if (PrimitiveComponent->bCastHiddenShadow != bInCastHiddenShadow)
-					{
-						PrimitiveComponent->SetCastHiddenShadow(bInCastHiddenShadow);
-						bUpdatedComponent = true;
-					}
+				bEffectiveIndirectLighting &= bShouldRender;
+				bEffectiveCastHiddenShadow &= bShouldRender;
+			}
 
-					if (bUpdatedComponent)
-					{
-						PrimitiveComponent->Modify();
-					}
-				}
+			if (PrimitiveComponent->bHiddenInSceneCapture != bInHiddenInSceneCapture)
+			{
+				PrimitiveComponent->SetHiddenInSceneCapture(bInHiddenInSceneCapture);
+				bUpdatedComponent = true;
+			}
+
+			if (PrimitiveComponent->bAffectIndirectLightingWhileHidden != bEffectiveIndirectLighting)
+			{
+				PrimitiveComponent->SetAffectIndirectLightingWhileHidden(bEffectiveIndirectLighting);
+				bUpdatedComponent = true;
+			}
+
+			if (PrimitiveComponent->bCastHiddenShadow != bEffectiveCastHiddenShadow)
+			{
+				PrimitiveComponent->SetCastHiddenShadow(bEffectiveCastHiddenShadow);
+				bUpdatedComponent = true;
+			}
+
+			if (bUpdatedComponent)
+			{
+				PrimitiveComponent->Modify();
 			}
 		}
 	}
 }
 
-void UCompositeLayerShadowReflection::RestorePrimitiveVisibilityState() const
+void UCompositeLayerShadowReflection::SetHiddenPrimitiveState(bool bInHiddenInSceneCapture) const
 {
-	// Restore to class default
-	UPrimitiveComponent* CDO = UPrimitiveComponent::StaticClass()->GetDefaultObject<UPrimitiveComponent>();
+	//* Note: We aim to expose megalights screen traces as an PPV setting, in which case the cvar could be removed. */
+	const TCHAR* MegaLightsSceenTracesName = TEXT("r.MegaLights.ScreenTraces");
+	const TCHAR* LumenShortRangeAOHWRTName = TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.HardwareRayTracing");
 
-	UpdatePrimitiveVisibilityState(CDO->bHiddenInSceneCapture, CDO->bAffectIndirectLightingWhileHidden, CDO->bCastHiddenShadow);
-}
+	static TSet<const UCompositeLayerShadowReflection*> ActiveHiddenStateLayers;
 
-void UCompositeLayerShadowReflection::UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent) const
-{
-	SceneCaptureComponent.HiddenComponents.Reset(Actors.Num());
-
-	for (const TSoftObjectPtr<AActor>& SoftActor : Actors)
+	if (bInHiddenInSceneCapture)
 	{
-		if (const AActor* Actor = SoftActor.Get())
-		{
-			for (UActorComponent* Component : Actor->GetComponents())
-			{
-				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
-				{
-					SceneCaptureComponent.HiddenComponents.Add(PrimitiveComponent);
-				}
-			}
-		}
-	}
-}
+		constexpr bool bSceneCaptureHidden = true;
+		constexpr bool bConditionOnVisibility = true;
 
-void UCompositeLayerShadowReflection::OnEndOfFrameUpdate(UWorld* InWorld)
-{
-	/**
-	* In order to retain the ability to reference actors in sublevels, we prefer using weak pointer components on scene captures. However,
-	* primitive components may often be recreated (see RerunConstructionScripts(), FStaticMeshComponentRecreateRenderStateContext, dynamic
-	* text primitives, etc). To prevent issues with destroyed primitives disappearing in our scene captures, we re-register them every frame.
-	*/
-	if (IsEnabled())
+		UpdatePrimitiveVisibilityState(bSceneCaptureHidden, bSceneCaptureHidden, bSceneCaptureHidden, bConditionOnVisibility);
+
+		if (ActiveHiddenStateLayers.IsEmpty())
+		{
+			FCompositeCVarOverrideManager::Get().Override(MegaLightsSceenTracesName, 0);
+			FCompositeCVarOverrideManager::Get().Override(LumenShortRangeAOHWRTName, 1);
+		}
+
+		ActiveHiddenStateLayers.Add(this);
+	}
+	else
 	{
-		ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+		// Restore to class default
+		UPrimitiveComponent* CDO = UPrimitiveComponent::StaticClass()->GetDefaultObject<UPrimitiveComponent>();
+		constexpr bool bConditionOnVisibility = false;
 
-		if (IsValid(CompositeActor) && CompositeActor->GetCompositeLayers().Contains(this))
+		UpdatePrimitiveVisibilityState(CDO->bHiddenInSceneCapture, CDO->bAffectIndirectLightingWhileHidden, CDO->bCastHiddenShadow, bConditionOnVisibility);
+
+		const int32 NumRemoved = ActiveHiddenStateLayers.Remove(this);
+
+		if (NumRemoved > 0 && ActiveHiddenStateLayers.IsEmpty())
 		{
-			if (CachedSceneCaptures[1].IsValid())
-			{
-				UpdateSceneCaptureComponents(*CachedSceneCaptures[1]);
-			}
+			FCompositeCVarOverrideManager::Get().Restore(MegaLightsSceenTracesName);
+			FCompositeCVarOverrideManager::Get().Restore(LumenShortRangeAOHWRTName);
 		}
 	}
 }
-
-#if WITH_EDITOR
-void UCompositeLayerShadowReflection::OnObjectPreEditChange(UObject* Object, const FEditPropertyChain& EditPropertyChain)
-{
-	if (Object == this)
-	{
-		if (EditPropertyChain.GetActiveMemberNode())
-		{
-			const FProperty* Property = EditPropertyChain.GetActiveMemberNode()->GetValue();
-
-			if (Property)
-			{
-				if (Property->GetName() == GET_MEMBER_NAME_CHECKED(UCompositeLayerShadowReflection, Actors))
-				{
-					if (AutoConfigureActors != ECompositeHiddenInSceneCaptureConfiguration::None)
-					{
-						RestorePrimitiveVisibilityState();
-					}
-				}
-			}
-		}
-	}
-}
-#endif
 
 TStaticArray<TWeakObjectPtr<UCompositeShadowReflectionCatcherComponent>, 2> UCompositeLayerShadowReflection::FindOrCreateSceneCapturePair(ACompositeActor& InOuter) const
 {

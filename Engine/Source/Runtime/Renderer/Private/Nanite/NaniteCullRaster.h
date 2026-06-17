@@ -46,20 +46,11 @@ enum class EOutputBufferMode : uint8
 	DepthOnly,
 };
 
-enum class EPipeline : uint8
-{
-	Primary,
-	Shadows,
-	Lumen,
-	HitProxy,
-	MaterialCache
-};
-
 struct FSharedContext
 {
 	FGlobalShaderMap* ShaderMap;
 	ERHIFeatureLevel::Type FeatureLevel;
-	EPipeline Pipeline;
+	ERasterPipeline Pipeline;
 };
 
 struct FRasterContext
@@ -76,10 +67,11 @@ struct FRasterContext
 	FRDGTextureRef		DbgBuffer64;
 	FRDGTextureRef		DbgBuffer32;
 
-	bool				VisualizeActive;
-	bool				VisualizeModeOverdraw;
-	bool				bCustomPass;
-	bool				bEnableAssemblyMeta;
+	bool				VisualizeActive : 1;
+	bool				VisualizeModeOverdraw : 1;
+	bool				bCustomPass : 1;
+	bool				bEnableAssemblyMeta : 1;
+	bool 				bAllowTessellation : 1;
 };
 
 struct FRasterResults
@@ -99,6 +91,9 @@ struct FRasterResults
 	FRDGBufferRef	AssemblyTransforms	= nullptr;
 	FRDGBufferRef	AssemblyMeta		= nullptr;
 	FRDGBufferRef	RasterBinMeta		= nullptr;
+	FRDGBufferRef	RasterBinData		= nullptr;
+	FRDGBufferRef	RasterBinArgs		= nullptr;
+	FRDGBufferRef	RasterGroupMeta		= nullptr;
 
 	FRDGTextureRef	VisBuffer64			= nullptr;
 	FRDGTextureRef	DbgBuffer64			= nullptr;
@@ -108,6 +103,8 @@ struct FRasterResults
 
 	FRDGBufferRef	ClearTileArgs		= nullptr;
 	FRDGBufferRef	ClearTileBuffer		= nullptr;
+
+	FNaniteTranslucencyContext TranslucencyContext;
 
 	FNaniteVisibilityQuery* VisibilityQuery = nullptr;
 
@@ -122,22 +119,33 @@ void CollectRasterPSOInitializers(
 	int32 PSOCollectorIndex,
 	TArray<FPSOPrecacheData>& PSOInitializers);
 
+void CollectRasterPSOInitializersForRasterPipeline(
+	const FNaniteRasterPipeline& RasterPipeline,
+	ERHIFeatureLevel::Type FeatureLevel,
+	TArray<FPSOPrecacheData>& OutPSOPrecacheData);
+
+struct FRasterContextInitParams
+{
+	FIntPoint TextureSize;
+	FIntRect TextureRect;
+	EOutputBufferMode RasterMode = EOutputBufferMode::VisBuffer;
+	FRDGBufferSRVRef RectMinMaxBufferSRV = nullptr;
+	FRDGTextureRef ExternalDepthBuffer = nullptr;
+	uint32 NumRects = 0;
+	bool bClearTarget : 1 = true;
+	bool bAsyncCompute : 1 = true;
+	bool bCustomPass : 1 = false;
+	bool bVisualize : 1 = false;
+	bool bVisualizeOverdraw : 1 = false;
+	bool bEnableAssemblyMeta : 1 = false;
+	bool bAllowTessellation : 1 = true;
+};
+
 FRasterContext InitRasterContext(
 	FRDGBuilder& GraphBuilder,
 	const FSharedContext& SharedContext,
 	const FViewFamilyInfo& ViewFamily,
-	FIntPoint TextureSize,
-	FIntRect TextureRect,
-	EOutputBufferMode RasterMode = EOutputBufferMode::VisBuffer,
-	bool bClearTarget = true,
-	bool bAsyncCompute = true,
-	FRDGBufferSRVRef RectMinMaxBufferSRV = nullptr,
-	uint32 NumRects = 0,
-	FRDGTextureRef ExternalDepthBuffer = nullptr,
-	bool bCustomPass = false,
-	bool bVisualize = false,
-	bool bVisualizeOverdraw = false,
-	bool bEnableAssemblyMeta = false
+	const FRasterContextInitParams& InitParams
 );
 
 struct FConfiguration

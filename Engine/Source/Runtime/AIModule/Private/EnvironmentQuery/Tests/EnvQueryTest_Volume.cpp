@@ -112,7 +112,7 @@ void UEnvQueryTest_Volume::RunTest(FEnvQueryInstance& QueryInstance) const
 
 FText UEnvQueryTest_Volume::GetDescriptionTitle() const
 {	
-	FString VolumeDesc(TEXT("No Source Volume Context/Class set"));
+	FString VolumeDesc("No Source Volume Context/Class set");
 	if (VolumeContext)
 	{
 		VolumeDesc = UEnvQueryTypes::DescribeContext(VolumeContext).ToString();

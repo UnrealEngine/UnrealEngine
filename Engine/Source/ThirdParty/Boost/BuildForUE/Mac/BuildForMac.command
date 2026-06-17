@@ -6,7 +6,7 @@ LIBRARY_NAME="Boost"
 REPOSITORY_NAME="boost"
 
 # Informational, for the usage message.
-CURRENT_LIBRARY_VERSION=1.85.0
+CURRENT_LIBRARY_VERSION=1.88.0
 
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
@@ -133,7 +133,7 @@ else
     # Provide user config to specify Python configuration.
     BOOST_USER_CONFIG="$BUILD_SCRIPT_DIR/user-config.jam"
 
-    MACOS_DEPLOYMENT_TARGET=13.0
+    MACOS_DEPLOYMENT_TARGET=14.0
 
     ARCH_FLAGS="-arch x86_64 -arch arm64"
 
@@ -152,7 +152,7 @@ else
 
     echo [`date +"%r"`] Building $LIBRARY_NAME $LIBRARY_VERSION for architectures x86_64 and arm64...
 
-    NUM_CPU=8
+    NUM_CPU=`sysctl -n hw.ncpu`
 
     # Depending on the system installation, the version of liblzma.dylib found
     # and used by iostreams may or may not be a universal binary, so disable

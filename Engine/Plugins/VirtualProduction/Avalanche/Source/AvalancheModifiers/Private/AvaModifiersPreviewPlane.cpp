@@ -40,7 +40,7 @@ void FAvaModifierPreviewPlane::Create(USceneComponent* InActorComponent)
 	PreviewComponent->SetIsVisualizationComponent(true);
 #endif
 
-	PreviewDynMaterial.MaskColor = FLinearColor(0, 1, 0, 0.2);
+	PreviewDynMaterial.MaskColor = FLinearColor(0, 1, 0, 0.2f);
 	PreviewDynMaterial.ApplyChanges();
 	PreviewComponent->SetMaterial(0, PreviewDynMaterial.GetMaterial());
 }

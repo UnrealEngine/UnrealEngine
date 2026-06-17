@@ -50,14 +50,14 @@ public:
 
 		FCultureRef Culture = FCulture::Create(MakeUnique<FLegacyCultureImplementation>(
 			LOCTEXT("InvariantCultureDisplayName", "Invariant Language (Invariant Country)"),	//const FText DisplayName
-			FString(TEXT("Invariant Language (Invariant Country)")),							//const FString EnglishName
+			FString("Invariant Language (Invariant Country)"),									//const FString EnglishName
 			1033,																				//const int KeyboardLayoutId
 			1033,																				//const int LCID
-			FString(TEXT("")),																	//const FString Name
-			FString(TEXT("Invariant Language (Invariant Country)")),							//const FString NativeName
-			FString(TEXT("INT")),																//const FString UnrealLegacyThreeLetterISOLanguageName
-			FString(TEXT("ivl")),																//const FString ThreeLetterISOLanguageName
-			FString(TEXT("iv")),																//const FString TwoLetterISOLanguageName
+			FString{},																			//const FString Name
+			FString("Invariant Language (Invariant Country)"),									//const FString NativeName
+			FString("INT"),																		//const FString UnrealLegacyThreeLetterISOLanguageName
+			FString("ivl"),																		//const FString ThreeLetterISOLanguageName
+			FString("iv"),																		//const FString TwoLetterISOLanguageName
 			DecimalNumberFormattingRules,														//const FDecimalNumberFormattingRules InDecimalNumberFormattingRules
 			PercentFormattingRules,																//const FDecimalNumberFormattingRules InPercentFormattingRules
 			BaseCurrencyFormattingRules,														//const FDecimalNumberFormattingRules InBaseCurrencyFormattingRules

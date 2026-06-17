@@ -11,7 +11,7 @@ void UClientPilotBlackboard::InitializeFromProfile(FString ProfileCategoryAndNam
 
 FString UClientPilotBlackboard::GetStringValue(FString KeyName)
 {
-	FString RetVal = TEXT("");
+	FString RetVal;
 	if (Blackboard.Contains(KeyName))
 	{
 		RetVal = Blackboard[KeyName];

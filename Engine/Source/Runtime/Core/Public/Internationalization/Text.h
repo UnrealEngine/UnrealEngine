@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "CoreTypes.h"
 #include "HAL/PlatformAtomics.h"
 #include "Misc/AssertionMacros.h"
@@ -193,6 +194,27 @@ enum EMemoryUnitStandard : int
 	IEC,
 	/* International System of Units 1000-based */
 	SI
+};
+
+/** 
+ * Specific memory unit to use when formatting memory sizes. IEC units are 1024-based (KiB, MiB, ...), SI units are 1000-based (KB, MB, ...).
+ * @note Redeclared in KismetTextLibrary for meta-data extraction purposes, be sure to update there as well.
+ */
+enum class EMemoryUnit : uint8
+{
+	Unit_Bytes,
+
+	/* Auto-select based on magnitude using IEC */
+	Auto_IEC,
+
+	/* IEC (1024-based) */
+	Unit_KiB, Unit_MiB, Unit_GiB, Unit_TiB, Unit_PiB, Unit_EiB,
+
+	/* Auto-select based on magnitude using SI */
+	Auto_SI,
+
+	/* SI (1000-based) */
+	Unit_KB, Unit_MB, Unit_GB, Unit_TB, Unit_PB, Unit_EB
 };
 
 struct FNumberFormattingOptions
@@ -397,9 +419,8 @@ public:
 	CORE_API FText(FText&& Other);
 	CORE_API FText& operator=(FText&& Other);
 
-	// Safely copies an FText from the open to a closed transaction.
-	// See AutoRTFM::Open().
-	static CORE_API void AutoRTFMAssignFromOpenToClosed(FText& Closed, const FText& Open);
+	// FText can be returned from AutoRTFM::Open() via a copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
 
 	/**
 	 * Generate an FText that represents the passed number in the current culture
@@ -477,6 +498,12 @@ public:
 	[[nodiscard]] static CORE_API FText AsMemory(uint64 NumBytes, EMemoryUnitStandard UnitStandard);
 
 	/**
+	 * Generate an FText that represents the passed number as a memory size in the current culture, expressed in a specific unit.
+	 * Use EMemoryUnit::Auto_IEC or EMemoryUnit::Auto_SI to preserve the default magnitude-based selection behavior.
+	 */
+	[[nodiscard]] static CORE_API FText AsMemory(uint64 NumBytes, EMemoryUnit Unit, const FNumberFormattingOptions* const Options = nullptr, const FCulturePtr& TargetCulture = nullptr);
+
+	/**
 	 * Attempts to create an FText instance from a string table ID and key (this is the same as the LOCTABLE macro, except this can also work with non-literal string values).
 	 * @return The found text, or a dummy FText if not found.
 	 */
@@ -532,10 +559,17 @@ public:
 	 * When using it to dynamically reference an EXISTING FText (such as known LOCTEXT in code) it can be thought of as an alternative to FText::FindTextInLiveTable_Advanced that also handles untranslated text.
 	 * Note: Direct dynamic references to FText are EXTREMELY FRAGILE, and you may want to use a string table instead!
 	 */
+#if WITH_EDITORONLY_DATA
+	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, const TCHAR* String, FStringView InDevNotes = TEXTVIEW(""));
+	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FStringView String, FStringView InDevNotes = TEXTVIEW(""));
+	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FString&& String, FStringView InDevNotes = TEXTVIEW(""));
+	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced_LocText(const TCHAR* Namespace, const TCHAR* Key, const TCHAR* String, FStringView InDevNotes = TEXTVIEW("")); // For use by LOCTEXT to avoid constructing temp FTextKeys in every caller
+#else
 	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, const TCHAR* String);
 	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FStringView String);
 	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FString&& String);
 	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced_LocText(const TCHAR* Namespace, const TCHAR* Key, const TCHAR* String); // For use by LOCTEXT to avoid constructing temp FTextKeys in every caller
+#endif
 
 	/**
 	 * === !! This is an ADVANCED function. USE WITH CAUTION !! ===
@@ -551,12 +585,6 @@ public:
 	 * @return true if OutText was set; otherwise false and OutText will be unmodified
 	 */
 	static CORE_API bool FindTextInLiveTable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FText& OutText, const FString* const SourceString = nullptr);
-
-	UE_DEPRECATED(5.5, "FText::FindText is deprecated as it can no longer find untranslated text. Consider FText::FindTextInLiveTable_Advanced or FText::AsLocalizable_Advanced as a replacement, depending on your use-case.")
-	static UE_FORCEINLINE_HINT bool FindText(const FTextKey& Namespace, const FTextKey& Key, FText& OutText, const FString* const SourceString = nullptr)
-	{
-		return FText::FindTextInLiveTable_Advanced(Namespace, Key, OutText, SourceString);
-	}
 
 	[[nodiscard]] CORE_API const FString& ToString() const;
 
@@ -821,6 +849,7 @@ public:
 	[[nodiscard]] CORE_API bool IsFromStringTable() const;
 
 	[[nodiscard]] CORE_API bool ShouldGatherForLocalization() const;
+	[[nodiscard]] static CORE_API bool ShouldGatherForLocalization(FStringView SourceString);
 	
 	static CORE_API void PreloadStringTable( FName InTableId, const FTextKey& InKey );
 
@@ -829,6 +858,13 @@ public:
 	 * Constructs a new FText with the SourceString of the specified text but with the specified namespace and key
 	 */
 	[[nodiscard]] static CORE_API FText ChangeKey( const FTextKey& Namespace, const FTextKey& Key, const FText& Text );
+
+	/**
+	 * Constructs a new FText with the SourceString of the specified text but with the specified namespace, key, and developer translation context notes
+	 */
+	[[nodiscard]] static CORE_API FText ChangeKey( const FTextKey& Namespace, const FTextKey& Key, const FText& Text, const FString& DevNotes );
+
+	CORE_API const FString& GetDevNotes() const;
 #endif
 
 	/////////////////////////////////////////////////////
@@ -865,6 +901,10 @@ private:
 	CORE_API FText( FName InTableId, const FTextKey& InKey, const EStringTableLoadingPolicy InLoadingPolicy );
 
 	CORE_API FText( FString&& InSourceString, const FTextKey& InNamespace, const FTextKey& InKey, uint32 InFlags=0 );
+	
+#if WITH_EDITORONLY_DATA
+	CORE_API FText( FString&& InSourceString, const FTextKey& InNamespace, const FTextKey& InKey, FString InDevNotes, uint32 InFlags=0 );
+#endif
 
 	static CORE_API void SerializeText( FArchive& Ar, FText& Value );
 	static CORE_API void SerializeText(FStructuredArchive::FSlot Slot, FText& Value);
@@ -1239,7 +1279,7 @@ class FTextInspector
 {
 private:
 	FTextInspector() {}
-	~FTextInspector() {}
+	~FTextInspector() = default;
 
 public:
 	static CORE_API bool ShouldGatherForLocalization(const FText& Text);
@@ -1284,9 +1324,6 @@ public:
 	 * @return The updated buffer after we parsed this text, or nullptr on failure
 	 */
 	static CORE_API const TCHAR* ReadFromBuffer(const TCHAR* Buffer, FText& OutValue, const TCHAR* TextNamespace = nullptr, const TCHAR* PackageNamespace = nullptr, const bool bRequiresQuotes = false);
-	
-	UE_DEPRECATED(4.22, "FTextStringHelper::ReadFromString is deprecated. Use FTextStringHelper::ReadFromBuffer instead.")
-	static CORE_API bool ReadFromString(const TCHAR* Buffer, FText& OutValue, const TCHAR* TextNamespace = nullptr, const TCHAR* PackageNamespace = nullptr, int32* OutNumCharsRead = nullptr, const bool bRequiresQuotes = false, const EStringTableLoadingPolicy InLoadingPolicy = EStringTableLoadingPolicy::FindOrLoad);
 
 	/**
 	 * Write the given FText instance to a stream of text
@@ -1297,9 +1334,6 @@ public:
 	 * @param bStripPackageNamespace True to strip the package namespace from the written NSLOCTEXT value (eg, when saving cooked data)
 	 */
 	static CORE_API void WriteToBuffer(FString& Buffer, const FText& Value, const bool bRequiresQuotes = false, const bool bStripPackageNamespace = false);
-	
-	UE_DEPRECATED(4.22, "FTextStringHelper::WriteToString is deprecated. Use FTextStringHelper::WriteToBuffer instead.")
-	static CORE_API bool WriteToString(FString& Buffer, const FText& Value, const bool bRequiresQuotes = false);
 
 	/**
 	 * Test to see whether a given buffer contains complex text.
@@ -1431,7 +1465,7 @@ namespace TextBiDi
 	class ITextBiDi
 	{
 	public:
-		virtual ~ITextBiDi() {}
+		virtual ~ITextBiDi() = default;
 
 		/** See TextBiDi::ComputeTextDirection */
 		virtual ETextDirection ComputeTextDirection(const FText& InText) = 0;

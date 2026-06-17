@@ -121,7 +121,8 @@ int32 UnrealInsightsMain(const TCHAR* CommandLine)
 	FString TraceFileToOpen;
 
 	if (FCString::Strifind(CommandLine, TEXT("-OpenTraceId=")) ||
-		FCString::Strifind(CommandLine, TEXT("-ListenForDirectTrace")))
+		FCString::Strifind(CommandLine, TEXT("-ListenForDirectTrace")) ||
+		FCString::Strifind(CommandLine, TEXT("-TraceSecurePort=")))
 	{
 		bFrontendMode = false;
 	}

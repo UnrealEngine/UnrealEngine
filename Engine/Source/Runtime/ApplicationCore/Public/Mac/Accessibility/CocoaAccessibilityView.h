@@ -3,7 +3,7 @@
 #pragma once
 #if WITH_ACCESSIBILITY
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
-#
+#include "Mac/MacSystemIncludes.h"
 #import <AppKit/AppKit.h>
 
 /**

@@ -407,7 +407,7 @@ void FMaterialEditorUtilities::InitExpressions(UMaterial* Material)
 	Material->GetExpressionCollection().Empty();
 
 	TArray<UObject*> ChildObjects;
-	GetObjectsWithOuter(Material, ChildObjects, /*bIncludeNestedObjects=*/false);
+	GetObjectsWithOuter(Material, ChildObjects, EGetObjectsFlags::None);
 
 	for ( int32 ChildIdx = 0; ChildIdx < ChildObjects.Num(); ++ChildIdx )
 	{
@@ -816,13 +816,12 @@ bool FMaterialEditorUtilities::HasCompatibleConnection(UClass* ExpressionClass, 
 
 void FMaterialEditorUtilities::BuildTextureStreamingData(UMaterialInterface* UpdatedMaterial)
 {
-	const EMaterialQualityLevel::Type QualityLevel = EMaterialQualityLevel::High;
+	const EMaterialQualityLevel::Type QualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
 	const ERHIFeatureLevel::Type FeatureLevel = GMaxRHIFeatureLevel;
 	const EShaderPlatform ShaderPlatform = GMaxRHIShaderPlatform;
 
 	if (UpdatedMaterial)
 	{
-
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
 		FScopedSlowTask SlowTask(2.f, (LOCTEXT("MaterialEditorUtilities_UpdatingTextureStreamingData", "Updating Texture Streaming Data")));

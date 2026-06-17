@@ -17,6 +17,8 @@
 class FPropertyPath;
 #endif
 
+class UControlRig;
+
 extern CONTROLRIG_API TAutoConsoleVariable<bool> CVarControlRigEnableOverrides;
 
 class FControlRigOverrideValueErrorPipe : public FOutputDevice
@@ -76,9 +78,6 @@ public:
 	FControlRigOverrideValue()
 	{}
 
-	// constructor given the path and the subject (the instance representing the memory)
-	UE_API FControlRigOverrideValue(const FString& InPath, const UObject* InSubject);
-
 	// constructor given the path, the owning structure as well as the container
 	UE_API FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const void* InSubjectPtr, const FName& InSubjectKey = NAME_None);
 
@@ -112,6 +111,9 @@ public:
 	// returns the path this value represents
 	UE_API const FString& GetPath() const;
 
+	// returns the path this value was serialized with
+	UE_API const FString& GetSerializedPath() const;
+	
 	// returns the raw data of this value
 	UE_API void* GetData();
 	
@@ -144,12 +146,6 @@ public:
 	// copies the value from a container into this override value
 	[[nodiscard]] UE_API bool SetFromSubject(const void* InSubjectPtr, const UStruct* InSubjectStruct = nullptr);
 
-	// copies the override value onto a container
-	UE_API void CopyToUObject(UObject* InSubjectPtr) const;
-
-	// copies the value from a container into this override value
-	UE_API void SetFromUObject(const UObject* InSubjectPtr);
-
 	UE_API bool operator==(const FControlRigOverrideValue& InOtherValue) const;
 
 	// returns true if the stored value matches the provided value
@@ -171,6 +167,7 @@ public:
 	
 	// returns the leaf property represented by this value (potentially leaf == root property)
 	UE_API const FProperty* GetLeafProperty() const;
+	UE_API FProperty* GetLeafProperty();
 
 	// number of properties in the override
 	int32 GetNumProperties() const;
@@ -196,9 +193,14 @@ public:
 
 	void AddStructReferencedObjects(FReferenceCollector& Collector) const;
 
+	UE_API void GetPreloadDependencies(TArray<UObject*>& OutDeps);
+
 private:
 
+	static UE_API FProperty* FindProperty(const UStruct* InStruct, const FString& InNameOrDisplayName, bool& bWasRedirected);
+
 	UE_API bool SetPropertiesFromPath(const FString& InPath, const UStruct* InOwnerStruct);
+	UE_API FString GetPathFromProperties() const;
 	UE_API void* AllocateDataIfRequired();
 	UE_API void FreeDataIfRequired();
 	UE_API void* AllocateDataIfRequired(TArray<uint8, TAlignedHeapAllocator<16>>& InOutDataArray, uint32& InOutPropertyHash) const;
@@ -208,7 +210,7 @@ private:
 	UE_API bool IsDataValid() const;
 	UE_API bool IsDataValid(const TArray<uint8, TAlignedHeapAllocator<16>>& InDataArray, const uint32& InOutPropertyHash) const;
 	UE_API uint32 GetPropertyHash() const;
-	UE_API static uint32 GetPropertyHash(const FProperty* InProperty);
+	UE_API uint32 GetPropertyHash(const FProperty* InProperty) const;
 
 	template<typename T>
 	bool InitFromLegacyString(const FString& InLegacyString, const T& InDefault)
@@ -226,6 +228,7 @@ private:
 	}
 
 	TOptional<FString> Path;
+	TOptional<FString> SerializedPath;
 	TOptional<FString> CachedStringValue;
 	TOptional<FName> SubjectKey;
 	uint32 Hash;
@@ -236,6 +239,8 @@ private:
 		int32 ArrayIndex = INDEX_NONE;
 	};
 
+	UE_API static FString GetPathFromProperties(const TArray<FPropertyInfo>& InProperties);
+	
 	TArray<FPropertyInfo> Properties;
 	TArray<uint8, TAlignedHeapAllocator<16>> DataArray;
 	uint32 DataPropertyHash;
@@ -249,8 +254,10 @@ struct TStructOpsTypeTraits<FControlRigOverrideValue> : public TStructOpsTypeTra
 	enum 
 	{
 		WithSerializer = true,
+		WithAddStructReferencedObjects = true,
+		WithGetPreloadDependencies = true,
 	};
-	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Soft;
 };
 
 /**
@@ -297,12 +304,6 @@ public:
 		const FControlRigOverrideValue Value(InPath, InOwnerStruct, InSubjectPtr, InSubjectKey);
 		return Add(Value);
 	}
-
-	int32 Emplace(const FString& InPath, const UObject* InSubject)
-	{
-		const FControlRigOverrideValue Value(InPath, InSubject->GetClass(), InSubject, InSubject->GetFName());
-		return Add(Value);
-	}
 	
 	int32 Emplace(const FString& InPath, const UStruct* InOwnerStruct, const FString& InValueAsString, const FName& InSubjectKey = NAME_None)
 	{
@@ -335,12 +336,6 @@ public:
 	// copies the value from the subject into this container
 	UE_API void SetFromSubject(const void* InSubjectPtr, const UStruct* InSubjectStruct = nullptr, const FName& InSubjectKey = NAME_None);
 
-	// copies the override values onto a subject.
-	UE_API void CopyToUObject(UObject* InSubjectPtr) const;
-
-	// copies the value from the subject into this container
-	UE_API void SetFromUObject(const UObject* InSubjectPtr);
-
 	UE_API bool Serialize(FArchive& Ar);
 
 	friend FArchive& operator<<(FArchive& Ar, FControlRigOverrideContainer& P)
@@ -350,6 +345,8 @@ public:
 	}
 
 	void AddStructReferencedObjects(FReferenceCollector& Collector);
+
+	UE_API void GetPreloadDependencies(TArray<UObject*>& OutDeps);
 
 	bool Identical(const FControlRigOverrideContainer* Other, uint32 PortFlags) const;
 
@@ -393,8 +390,9 @@ struct TStructOpsTypeTraits<FControlRigOverrideContainer> : public TStructOpsTyp
 		WithSerializer = true,
 		WithIdentical = true,
 		WithAddStructReferencedObjects = true,
+		WithGetPreloadDependencies = true,
 	};
-	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Soft;
 };
 
 class UControlRigOverrideAsset;
@@ -414,7 +412,7 @@ public:
 #endif
 
 	UE_API static UControlRigOverrideAsset* CreateOverrideAsset(const FString& InLongName);
-	UE_API static UControlRigOverrideAsset* CreateOverrideAssetInDeveloperFolder(const UObject* InSubject);
+	UE_API static UControlRigOverrideAsset* CreateOverrideAssetInDeveloperFolder(const UControlRig* InSubject);
 
 	FControlRigOverrideChanged& OnChanged() { return OverrideChangedDelegate; }
 	UE_API void BroadcastChanged();

@@ -130,7 +130,7 @@ bool UEaseCurveLibrary::AddPreset(const FEaseCurvePreset& InPreset)
 {
 	if (DoesPresetExist(InPreset.GetHandle()))
 	{
-		UE_LOG(LogEaseCurveLibrary, Warning, TEXT("UEaseCurveLibrary::AddPreset() - Preset already exists: %s")
+		UE_LOGF(LogEaseCurveLibrary, Warning, "UEaseCurveLibrary::AddPreset() - Preset already exists: %ls"
 			, *InPreset.Name.ToString());
 		return false;
 	}

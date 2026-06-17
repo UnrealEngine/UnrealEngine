@@ -121,6 +121,7 @@ FEdModeLandscape::FEdModeLandscape()
 	, bUpdatingLandscapeInfo(false)
 	, bNeedsUpdateTargetLayerList(false)
 	, bHasMapChanged(false)
+	, InputProcessor(MakeShared<FInputProcessor>())
 {
 	using namespace UE::Landscape::Editor;
 	
@@ -407,6 +408,16 @@ void FEdModeLandscape::SetInspectedObjects(const TArray<TWeakObjectPtr<UObject>>
 	RefreshInspectedObjectsDetailPanel();
 }
 
+bool FEdModeLandscape::IsGlobalModifierPressed() const
+{
+	return InputProcessor->bIsShiftDown;
+}
+
+bool FEdModeLandscape::IsGlobalAlternateModifierPressed() const
+{
+	return InputProcessor->bIsCtrlDown;
+}
+
 /** FEdMode: Called when the mode is entered */
 void FEdModeLandscape::Enter()
 {
@@ -431,6 +442,8 @@ void FEdModeLandscape::Enter()
 				}
 			}
 		}
+
+		OnLevelsChangedDelegateHandle = GetWorld()->OnLevelsChanged().AddRaw(this, &FEdModeLandscape::HandleLevelsChanged);
 	}
 
 	OnLevelActorDeletedDelegateHandle = GEngine->OnLevelActorDeleted().AddSP(this, &FEdModeLandscape::OnLevelActorRemoved);
@@ -481,8 +494,6 @@ void FEdModeLandscape::Enter()
 	UpdateBrushList();
 
 	OnWorldChangeDelegateHandle                 = FEditorSupportDelegates::WorldChange.AddRaw(this, &FEdModeLandscape::HandleLevelsChanged);
-	OnLevelsChangedDelegateHandle				= GetWorld()->OnLevelsChanged().AddRaw(this, &FEdModeLandscape::HandleLevelsChanged);
-	OnMaterialCompilationFinishedDelegateHandle = UMaterial::OnMaterialCompilationFinished().AddRaw(this, &FEdModeLandscape::OnMaterialCompilationFinished);
 
 	if (CurrentToolTarget.LandscapeInfo.IsValid() && World != nullptr)
 	{
@@ -644,12 +655,16 @@ void FEdModeLandscape::Enter()
 
 	// Make sure HasMapChanged is reset when entering edit mode
 	bHasMapChanged = false;
+
+	InputProcessor->StartTrackingInput();
 }
 
 /** FEdMode: Called when the mode is exited */
 void FEdModeLandscape::Exit()
 {
 	using namespace UE::Landscape::Editor::Private;
+
+	InputProcessor->StopTrackingInput();
 
 	// Reset mouse tracking info : 
 	GIsGizmoDragging = false;
@@ -672,6 +687,8 @@ void FEdModeLandscape::Exit()
 				}
 			}
 		}
+
+		World->OnLevelsChanged().Remove(OnLevelsChangedDelegateHandle);
 	}
 
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
@@ -684,8 +701,6 @@ void FEdModeLandscape::Exit()
 	GEngine->OnLevelActorAdded().Remove(OnLevelActorAddedDelegateHandle);
 	
 	FEditorSupportDelegates::WorldChange.Remove(OnWorldChangeDelegateHandle);
-	GetWorld()->OnLevelsChanged().Remove(OnLevelsChangedDelegateHandle);
-	UMaterial::OnMaterialCompilationFinished().Remove(OnMaterialCompilationFinishedDelegateHandle);
 
 	if (CurrentToolTarget.LandscapeInfo.IsValid() && World != nullptr)
 	{
@@ -878,6 +893,24 @@ void FEdModeLandscape::Tick(FEditorViewportClient* ViewportClient, float DeltaTi
 		UpdateTargetList(/*bRegenerateThumbnails =*/ true);
 		bNeedsUpdateTargetLayerList = false;
 	}
+}
+
+ELandscapeTargetLayerActionType FEdModeLandscape::GetEstimatedTargetLayerActionType(const TSharedRef<FLandscapeTargetListInfo> Target)
+{
+	const bool bIsGlobalModifierPressed = IsGlobalModifierPressed();
+	const bool bIsGlobalAlternateModifierPressed = IsGlobalAlternateModifierPressed();
+
+	// Bail out if one of the LandscapeEditorControlType's "Hold/Don't Hold Ctrl" condition is not met, so that the tools don't mistakenly let the user know that they will do anything :
+	const ELandscapeFoliageEditorControlType LandscapeEditorControlType = GetDefault<ULevelEditorViewportSettings>()->LandscapeEditorControlType;
+	if ((LandscapeEditorControlType == ELandscapeFoliageEditorControlType::RequireCtrl && !bIsGlobalAlternateModifierPressed)
+		|| (LandscapeEditorControlType == ELandscapeFoliageEditorControlType::RequireNoCtrl && bIsGlobalAlternateModifierPressed))
+	{
+		return ELandscapeTargetLayerActionType::None;
+	}
+
+	return CurrentTool 
+		? CurrentTool->GetTargetLayerActionType(Target->LayerInfoObj.Get(), bIsGlobalModifierPressed, bIsGlobalAlternateModifierPressed)
+		: ELandscapeTargetLayerActionType::None;
 }
 
 /** FEdMode: Called when the mouse enters the viewport area */
@@ -1142,6 +1175,36 @@ bool FEdModeLandscape::EndTracking(FEditorViewportClient* InViewportClient, FVie
 		GIsAdjustingBrush = false;
 		return true;
 	}
+	return false;
+}
+
+bool FEdModeLandscape::BeginTransform(const FGizmoState& InState)
+{
+	if (!IsEditingEnabled())
+	{
+		return false;
+	}
+
+	if (CurrentTool && CurrentTool->BeginTransform(InState))
+	{
+		return true;
+	}
+
+	return false;
+}
+
+bool FEdModeLandscape::EndTransform(const FGizmoState& InState)
+{
+	if (!IsEditingEnabled())
+	{
+		return false;
+	}
+
+	if (CurrentTool && CurrentTool->EndTransform(InState))
+	{
+		return true;
+	}
+
 	return false;
 }
 
@@ -1976,7 +2039,7 @@ bool FEdModeLandscape::InputKey(FEditorViewportClient* ViewportClient, FViewport
 					 (LandscapeEditorControlType == ELandscapeFoliageEditorControlType::RequireCtrl   && IsCtrlDown(Viewport)) ||
 					 (LandscapeEditorControlType == ELandscapeFoliageEditorControlType::RequireNoCtrl && !IsCtrlDown(Viewport)))))
 			{
-				if (CurrentTool && (CurrentTool->GetSupportedTargetTypes() == ELandscapeToolTargetTypeFlags::None || CurrentToolTarget.TargetType != ELandscapeToolTargetType::Invalid))
+				if (CurrentTool && (CurrentTool->GetSupportedTargetType() == ELandscapeToolTargetType::Invalid || CurrentToolTarget.TargetType != ELandscapeToolTargetType::Invalid))
 				{
 					FVector HitLocation;
 					if (LandscapeMouseTrace(ViewportClient, HitLocation))
@@ -2138,7 +2201,7 @@ void FEdModeLandscape::SetCurrentTool(FName ToolName, FName TargetLayerName)
 		FLandscapeTool* Tool = LandscapeTools[i].Get();
 		if (ToolName == Tool->GetToolName())
 		{
-			if (EnumHasAnyFlags(Tool->GetSupportedTargetTypes(), CurrentToolMode->SupportedTargetTypes))
+			if (EnumHasAnyFlags(UE::Landscape::GetLandscapeToolTargetTypeAsFlags(Tool->GetSupportedTargetType()), CurrentToolMode->SupportedTargetTypes))
 			{
 				ToolIndex = i;
 				break;
@@ -2209,20 +2272,18 @@ void FEdModeLandscape::SetCurrentTool(int32 ToolIndex, FName TargetLayerName)
 	CurrentTool = NewTool;
 
 	// Set target type appropriate for tool
-	if (CurrentTool->GetSupportedTargetTypes() == ELandscapeToolTargetTypeFlags::None)
+	if (CurrentTool->GetSupportedTargetType() == ELandscapeToolTargetType::Invalid)
 	{
 		CurrentToolTarget.TargetType = ELandscapeToolTargetType::Invalid;
 		SetCurrentTargetLayer(NAME_None, nullptr);
 	}
 	else
 	{
-		const ELandscapeToolTargetTypeFlags TargetTypeMask = CurrentTool->GetSupportedTargetTypes();
-		checkSlow(TargetTypeMask != ELandscapeToolTargetTypeFlags::None);
-		// GetLandscapeToolTargetTypeAsFlags does not support ELandscapeToolTargetType::Invalid so explicitly check this first 
-		if (CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid || !EnumHasAnyFlags(UE::Landscape::GetLandscapeToolTargetTypeAsFlags(CurrentToolTarget.TargetType), TargetTypeMask))
+		if (CurrentTool->GetSupportedTargetType() != CurrentToolTarget.TargetType)
 		{
-			auto filter = [TargetTypeMask, TargetLayerName](const TSharedRef<FLandscapeTargetListInfo>& Target) { return (EnumHasAnyFlags(UE::Landscape::GetLandscapeToolTargetTypeAsFlags(Target->TargetType), TargetTypeMask)) && (TargetLayerName == NAME_None || TargetLayerName == Target->LayerName); };
-			const TSharedRef<FLandscapeTargetListInfo>* Target = LandscapeTargetList.FindByPredicate(filter);
+			const ELandscapeToolTargetType TargetType = CurrentTool->GetSupportedTargetType();
+			auto Filter = [TargetType, TargetLayerName](const TSharedRef<FLandscapeTargetListInfo>& Target) { return (Target->TargetType == TargetType) && (TargetLayerName == NAME_None || TargetLayerName == Target->LayerName); };
+			const TSharedRef<FLandscapeTargetListInfo>* Target = LandscapeTargetList.FindByPredicate(Filter);
 			if (Target != nullptr)
 			{
 				check(CurrentToolTarget.LandscapeInfo == (*Target)->LandscapeInfo);
@@ -2626,7 +2687,7 @@ void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 			TSet<FName> LayerNames;
 			CurrentToolTarget.LandscapeInfo->ForEachLandscapeProxy([&](ALandscapeProxy* Proxy)
 				{
-					LayerNames.Append(Proxy->RetrieveTargetLayerNamesFromMaterials());
+					LayerNames.Append(Proxy->RetrieveTargetLayerNamesFromMaterials(/*bIncludeVisibilityLayer =*/false));
 					return true;
 				});
 
@@ -3044,19 +3105,6 @@ void FEdModeLandscape::HandleLevelsChanged()
 	}
 }
 
-void FEdModeLandscape::OnMaterialCompilationFinished(UMaterialInterface* MaterialInterface)
-{
-	// TODO [jonathan.bard] : we should remove this now that the target layer list is not automatically filled anymore
-	if (CurrentToolTarget.LandscapeInfo.IsValid() &&
-		CurrentToolTarget.LandscapeInfo->GetLandscapeProxy() != nullptr &&
-		CurrentToolTarget.LandscapeInfo->GetLandscapeProxy()->GetLandscapeMaterial() != nullptr &&
-		CurrentToolTarget.LandscapeInfo->GetLandscapeProxy()->GetLandscapeMaterial()->IsDependent(MaterialInterface))
-	{
-		CurrentToolTarget.LandscapeInfo->UpdateLayerInfoMap();
-		UpdateTargetList();
-	}
-}
-
 /** FEdMode: Render the mesh paint tool */
 void FEdModeLandscape::Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI)
 {
@@ -3457,11 +3505,16 @@ void FEdModeLandscape::ImportData(const FLandscapeTargetListInfo& TargetInfo, co
 void FEdModeLandscape::DeleteLandscapeComponents(ULandscapeInfo* LandscapeInfo, TSet<ULandscapeComponent*> ComponentsToDelete)
 {
 	LandscapeInfo->Modify();
-	ALandscapeProxy* Proxy = LandscapeInfo->GetLandscapeProxy();
-	Proxy->Modify();
+	ALandscapeProxy* MainLandscapeProxy = LandscapeInfo->GetLandscapeProxy();
+	check(MainLandscapeProxy != nullptr);
 
+	TSet<ALandscapeProxy*> AffectedProxies;
 	for (ULandscapeComponent* Component : ComponentsToDelete)
 	{
+		if (ALandscapeProxy* Proxy = Component->GetLandscapeProxy())
+		{
+			AffectedProxies.Add(Proxy);
+		}
 		Component->Modify();
 		ULandscapeHeightfieldCollisionComponent* CollisionComp = Component->GetCollisionComponent();
 		if (CollisionComp)
@@ -3525,7 +3578,7 @@ void FEdModeLandscape::DeleteLandscapeComponents(ULandscapeInfo* LandscapeInfo, 
 		ULandscapeHeightfieldCollisionComponent* CollisionComp = Component->GetCollisionComponent();
 		if (CollisionComp)
 		{
-			AInstancedFoliageActor::DeleteInstancesForComponent(Proxy->GetWorld(), CollisionComp);
+			AInstancedFoliageActor::DeleteInstancesForComponent(MainLandscapeProxy->GetWorld(), CollisionComp);
 		}
 	}
 
@@ -3628,6 +3681,12 @@ void FEdModeLandscape::DeleteLandscapeComponents(ULandscapeInfo* LandscapeInfo, 
 			CollisionComp->DestroyComponent();
 		}
 		Component->DestroyComponent();
+
+		// The deletion of components will affect the Nanite landscape components, which therefore need to be ticked so that they can appropriately update if needed 
+		for (ALandscapeProxy* AffectedProxy : AffectedProxies)
+		{
+			AffectedProxy->UpdateRenderingMethod();
+		}
 	}
 
 	{
@@ -3883,7 +3942,10 @@ ALandscape* FEdModeLandscape::ChangeComponentSetting(int32 NumComponentsX, int32
 						if (OldCollisionComponent && NewCollisionComponent)
 						{
 							AInstancedFoliageActor::MoveInstancesToNewComponent(OldCollisionComponent->GetWorld(), OldCollisionComponent, NewCollisionComponent);
-							NewCollisionComponent->SnapFoliageInstances(FBox(FVector(-WORLD_MAX), FVector(WORLD_MAX)));
+							if (GetDefault<ULandscapeSettings>()->GetFoliageLandscapeSnappingMode() != EFoliageLandscapeSnappingMode::DontSnap)
+							{
+								NewCollisionComponent->SnapFoliageInstances(ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::ForceAll);
+							}
 						}
 					}
 				}
@@ -3940,14 +4002,9 @@ ALandscape* FEdModeLandscape::ChangeComponentSetting(int32 NumComponentsX, int32
 				for (const TPair<FIntPoint, ULandscapeComponent*>& NewEntry : NewLandscapeInfo->XYtoComponentMap)
 				{
 					ULandscapeHeightfieldCollisionComponent* NewCollisionComponent = NewEntry.Value->GetCollisionComponent();
-
-					if (NewCollisionComponent)
+					if (NewCollisionComponent && (GetDefault<ULandscapeSettings>()->GetFoliageLandscapeSnappingMode() != EFoliageLandscapeSnappingMode::DontSnap))
 					{
-						FBox Box = NewCollisionComponent->Bounds.GetBox();
-						Box.Min.Z = -WORLD_MAX;
-						Box.Max.Z = WORLD_MAX;
-
-						NewCollisionComponent->SnapFoliageInstances(Box);
+						NewCollisionComponent->SnapFoliageInstances(ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::ForceAll);
 					}
 				}
 
@@ -4371,6 +4428,32 @@ bool LandscapeEditorUtils::SetWeightmapData(ALandscapeProxy* Landscape, ULandsca
 FName FLandscapeTargetListInfo::GetLayerName() const
 {
 	return LayerInfoObj.IsValid() ? LayerInfoObj->GetLayerName() : LayerName;
+}
+
+void FEdModeLandscape::FInputProcessor::StartTrackingInput()
+{
+	FSlateApplication::Get().RegisterInputPreProcessor(AsShared());
+}
+
+void FEdModeLandscape::FInputProcessor::StopTrackingInput()
+{
+	FSlateApplication::Get().UnregisterInputPreProcessor(AsShared());
+}
+
+bool FEdModeLandscape::FInputProcessor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
+{
+	bIsShiftDown = SlateApp.GetModifierKeys().IsShiftDown();
+	bIsCtrlDown = SlateApp.GetModifierKeys().IsControlDown();
+	// return false, as we don't want to disturb the input handling, we just want to track whether the modifier keys are pressed at the application level
+	return false;
+}
+
+bool FEdModeLandscape::FInputProcessor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
+{
+	bIsShiftDown = SlateApp.GetModifierKeys().IsShiftDown();
+	bIsCtrlDown = SlateApp.GetModifierKeys().IsControlDown();
+	// return false, as we don't want to disturb the input handling, we just want to track whether the modifier keys are pressed at the application level
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

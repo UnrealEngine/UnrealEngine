@@ -5,6 +5,8 @@
 #include "TaggedAssetBrowserFilters/TaggedAssetBrowser_CommonFilters.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API USERASSETTAGSEDITOR_API
+
 class UTaggedAssetBrowserSection;
 class UTaggedAssetBrowserFilterRoot;
 /**
@@ -40,7 +42,7 @@ private:
 	FOnGetContent OnGetMenuContentDelegate;
 };
 
-class USERASSETTAGSEDITOR_API STaggedAssetBrowserSections : public SCompoundWidget
+class STaggedAssetBrowserSections : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_OneParam(FOnSectionSelected, const UTaggedAssetBrowserSection* Section)
@@ -53,15 +55,15 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs, const UTaggedAssetBrowserFilterRoot& InFilterRoot);
+	UE_API void Construct(const FArguments& InArgs, const UTaggedAssetBrowserFilterRoot& InFilterRoot);
 
-	void RebuildWidget();
+	UE_API void RebuildWidget();
 
 	const UTaggedAssetBrowserSection* GetActiveSection() const { return ActiveSection.Get(); }
 
 private:
-	void OnSectionSelected(ECheckBoxState CheckBoxState, const UTaggedAssetBrowserSection* InSection);
-	ECheckBoxState IsSectionActive(const UTaggedAssetBrowserSection* InSection) const;
+	UE_API void OnSectionSelected(ECheckBoxState CheckBoxState, const UTaggedAssetBrowserSection* InSection);
+	UE_API ECheckBoxState IsSectionActive(const UTaggedAssetBrowserSection* InSection) const;
 
 private:
 	TWeakObjectPtr<const UTaggedAssetBrowserFilterRoot> FilterRoot;
@@ -72,3 +74,5 @@ private:
 	TSharedPtr<SScrollBox> ScrollBox;
 
 };
+
+#undef UE_API

@@ -23,6 +23,12 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override string CppTypeText => "double";
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FDoublePropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::Double";
+
 		/// <summary>
 		/// Create new property
 		/// </summary>
@@ -30,6 +36,24 @@ namespace EpicGames.UHT.Types
 		public UhtDoubleProperty(UhtPropertySettings propertySettings) : base(propertySettings)
 		{
 			PropertyCaps |= UhtPropertyCaps.IsParameterSupportedByBlueprint | UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtDoubleProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
 		}
 
 		/// <inheritdoc/>
@@ -44,20 +68,6 @@ namespace EpicGames.UHT.Types
 				default:
 					return base.AppendText(builder, textType, isTemplateArgument);
 			}
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
-		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FDoublePropertyParams");
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
-		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FDoublePropertyParams", "UECodeGen_Private::EPropertyGenFlags::Double");
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
-			return builder;
 		}
 
 		/// <inheritdoc/>
@@ -77,7 +87,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "double", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? DoubleProperty(UhtPropertyResolveArgs args)
+		private static UhtDoubleProperty? DoubleProperty(UhtPropertyResolveArgs args)
 		{
 			return new UhtDoubleProperty(args.PropertySettings);
 		}

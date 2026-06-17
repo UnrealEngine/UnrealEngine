@@ -448,9 +448,6 @@ CORE_API bool ShouldTracePackageInfo();
 
 #if UE_INSIGHTS_COOK_PROFILER_VERSION == 2
 
-UE_DEPRECATED(5.5, "TracePackageStat is deprecated, please use TracePackageStatBeginScope and TracePackageStatEndScope instead.")
-CORE_API void TracePackageStat(uint64 InId, uint64 Duration, EPackageEventStatType StatType);
-
 CORE_API void TracePackageStatBeginScope(uint64 InId, uint64 Time, EPackageEventStatType StatType);
 CORE_API void TracePackageStatEndScope(uint64 InId, uint64 Time, EPackageEventStatType StatType);
 
@@ -480,9 +477,6 @@ private:
 
 #if UE_INSIGHTS_COOK_PROFILER_VERSION == 1
 
-UE_DEPRECATED(5.5, "TracePackageStat is deprecated, please use TracePackageStatBeginScope and TracePackageStatEndScope instead.")
-CORE_API void TracePackageStat(uint64 InId, uint64 Duration, EPackageEventStatType StatType);
-
 struct FScopedCookStat
 {
 	FScopedCookStat(const FScopedCookStat&) = delete;
@@ -510,7 +504,7 @@ private:
 #endif
 
 #define UE_SCOPED_COOK_STAT(Name, StatType) \
-	FScopedCookStat  PREPROCESSOR_JOIN(__CookTimerScope, __LINE__)(Name.ToUnstableInt(), StatType);
+	FScopedCookStat  UE_JOIN(__CookTimerScope, __LINE__)(Name.ToUnstableInt(), StatType);
 
 #define UE_MULTI_SCOPED_COOK_STAT_INIT() \
 	TOptional<FScopedCookStat> __CookStatScope; \

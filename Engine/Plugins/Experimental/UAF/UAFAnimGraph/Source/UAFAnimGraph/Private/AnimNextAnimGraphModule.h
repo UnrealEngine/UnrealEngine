@@ -9,7 +9,7 @@
 // Enable console commands only in development builds when logging is enabled
 #define WITH_ANIMNEXT_CONSOLE_COMMANDS (!UE_BUILD_SHIPPING && !NO_LOGGING)
 
-class UAnimNextAnimationGraph;
+class UUAFAnimGraph;
 class UAnimNextAnimGraphSettings;
 
 namespace UE::UAF::AnimGraph
@@ -25,11 +25,20 @@ class FAnimNextAnimGraphModule : public IModuleInterface, public FGCObject
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override;
 
+	// Register asset class -> graph factory mappings
+	void RegisterGraphFactories();
+
+	// Register asset class -> system factory mappings
+	void RegisterSystemFactories();
+
+	void RegisterAssetData();
+	void UnregisterAssetData();
+
 	friend UAnimNextAnimGraphSettings;
 	
 	// References to loaded default graphs to prevent GC.
 	// They must exist here rather than on the UAnimNextAnimGraphSettings CDO to avoid breaking DisregardForGC assumptions
-	TArray<TObjectPtr<const UAnimNextAnimationGraph>> LoadedGraphs;
+	TArray<TObjectPtr<const UUAFAnimGraph>> LoadedGraphs;
 
 #if WITH_ANIMNEXT_CONSOLE_COMMANDS
 	void ListNodeTemplates(const TArray<FString>& Args);
@@ -37,6 +46,10 @@ class FAnimNextAnimGraphModule : public IModuleInterface, public FGCObject
 
 	TArray<IConsoleObject*> ConsoleCommands;
 #endif
+
+	FTopLevelAssetPath UAFAnimGraphClassPath;
+	FTopLevelAssetPath AnimSequenceClassPath;
+	FTopLevelAssetPath BlendSpaceClassPath;
 };
 
 }

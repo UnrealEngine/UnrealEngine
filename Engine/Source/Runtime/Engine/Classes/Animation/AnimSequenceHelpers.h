@@ -30,19 +30,6 @@ namespace Anim {
 
 #if WITH_EDITOR
 	/**
-	* Populates a FCompactPose according to the data stored within a IAnimationDataModel provided a time to sample.
-	*
-	* @param	Model				Model to sample from
-	* @param	OutPose				[out] Pose to be populated using the model
-	* @param	Time				Time value to sample at
-	* @param	InterpolationType	Method to be used to interpolate between different sample points
-	* @param	RetargetSource		Name of the retarget source to retrieve from the skeleton
-	* @param	RetargetTransforms	Base transforms to use when retargetting the pose
-	*/
-	UE_DEPRECATED(5.1, "Use BuildPoseFromModel with different signature instead")
-	ENGINE_API void BuildPoseFromModel(const IAnimationDataModel* Model, FCompactPose& OutPose, const float Time, const EAnimInterpolationType& InterpolationType, const FName& RetargetSource, const TArray<FTransform>& RetargetTransforms);
-
-	/**
 	* Populates a FAnimationPoseData according to the data stored within a IAnimationDataModel provided a time to sample.
 	*
 	* @param	Model				Model to sample from
@@ -72,29 +59,6 @@ namespace Anim {
 	* @param	BlendWeight			Blending weight to apply when sampling
 	*/
 	ENGINE_API void EvaluateTransformCurvesFromModel(const IAnimationDataModel* Model, TMap<FName, FTransform>& OutCurves, double Time, float BlendWeight);
-
-	/**
-	* Retrieves a single bone transform according to the data stored within a IAnimationDataModel provided a time and track to sample.
-	*
-	* @param	Model				Model to sample from
-	* @param	OutTransform		[out] Transform which was sampled from the model
-	* @param	TrackIndex			Track / bone index which should be sampld
-	* @param	Time				Time value to sample at
-	* @param	InterpolationType	Method to be used to interpolate between different sample points
-	*/
-	UE_DEPRECATED(5.2, "GetBoneTransformFromModel with TrackIndex has been deprecated, use IAnimationDataModel::GetBoneTrackTransform instead")
-	ENGINE_API void GetBoneTransformFromModel(const IAnimationDataModel* Model, FTransform& OutTransform, int32 TrackIndex, double Time, const EAnimInterpolationType& Interpolation);
-	
-	/**
-	* Retrieves a single bone transform according to the data stored within a IAnimationDataModel provided a key and track to sample.
-	*
-	* @param	Model				Model to sample from
-	* @param	OutTransform		[out] Transform which was sampled from the model
-	* @param	TrackIndex			Track / bone index which should be sampld
-	* @param	KeyIndex			Specific key index to sample
-	*/
-	UE_DEPRECATED(5.2, "GetBoneTransformFromModel with TrackIndex has been deprecated, use IAnimationDataModel::GetBoneTrackTransform instead")
-	ENGINE_API void GetBoneTransformFromModel(const IAnimationDataModel* Model, FTransform& OutTransform, int32 TrackIndex, int32 KeyIndex);
 
 	/**
 	* Copies over any individual curve from FRawCurveTracks to a IAnimationDataModel instance targeted by the provided controller.
@@ -138,9 +102,6 @@ namespace Anim {
 		*/
 		ENGINE_API bool Trim(UAnimSequence* InSequence, TRange<FFrameNumber> TrimRange);
 
-		UE_DEPRECATED(5.6, "Trimming operation using time values has been deprecated use Trim with FFrameNumbers instead")
-		ENGINE_API bool Trim(UAnimSequence* InSequence, float TrimStart, float TrimEnd, bool bInclusiveEnd=false);
-				
 		/**
 		* Insert duplicate key(s) for all tracks for the provided Animation Sequence
 		*
@@ -171,8 +132,6 @@ namespace Anim {
 		*/
 		ENGINE_API FName FindFirstChildTrackName(const UAnimSequence* InSequence, const USkeleton* Skeleton, const FName& BoneName);
 
-		UE_DEPRECATED(5.2, "FindFirstChildTrackIndex has been deprecated, use FindFirstChildTrackName instead")
-		static int32 FindFirstChildTrackIndex(const UAnimSequence* InSequence, const USkeleton* Skeleton, const FName& BoneName) { return INDEX_NONE; }
 	}
 #endif // WITH_EDITOR
 
@@ -231,22 +190,6 @@ namespace Anim {
 		/**
 		* Compress the provided tracks using two methods.
 		* 1. Checking for uniform key data according to the provided error metrics
-		* 2. Setting number of scale keys to 0 if it is uniform and equal to FVector::OneVector
-		*
-		* @param	RawAnimationData	Set of tracks to apply the reduction to
-		* @param	NumberOfKeys		Expected number of keys for each component within the tracks
-		* @param	ErrorName			Identifier for outer callsite when failing to reduce the data
-		* @param	MaxPosDiff			Maximum positional delta when determining whether or not two positional keys are identical
-		* @param	MaxAngleDiff		Maximum rotational delta when determining whether or not two rotational keys are identical
-		*
-		* @return Whether or not the operation was succesful
-		*/
-		UE_DEPRECATED(5.4, "CompressAnimationDataTracks has been deprecated use other signature with skeleton and bone mappings")
-		ENGINE_API bool CompressAnimationDataTracks(TArray<FRawAnimSequenceTrack>& RawAnimationData, int32 NumberOfKeys, FName ErrorName, float MaxPosDiff = 0.0001f, float MaxAngleDiff = 0.0003f, float MaxScaleDiff = 0.0001f);
-
-		/**
-		* Compress the provided tracks using two methods.
-		* 1. Checking for uniform key data according to the provided error metrics
 		* 2. Setting number of scale keys to 0 if it is uniform, equal to FVector::OneVector and matches the Skeleton reference bone pose(s)
 		*
 		* @param	RawAnimationData	Set of tracks to apply the reduction to
@@ -258,20 +201,6 @@ namespace Anim {
 		* @return Whether or not the operation was succesful
 		*/
 		ENGINE_API bool CompressAnimationDataTracks(const USkeleton* Skeleton, const TArray<FTrackToSkeletonMap>& TrackToSkeleton,TArray<FRawAnimSequenceTrack>& RawAnimationData, int32 NumberOfKeys, FName ErrorName, float MaxPosDiff = 0.0001f, float MaxAngleDiff = 0.0003f, float MaxScaleDiff = 0.0001f);
-
-		/**
-		* Compress the provided track by checking for uniform key data according to the provided error metrics
-		*
-		* @param	RawTrack			Individual track to apply the reduction to
-		* @param	NumberOfKeys		Expected number of keys for each component within the tracks
-		* @param	ErrorName			Identifier for outer callsite when failing to reduce the data
-		* @param	MaxPosDiff			Maximum positional delta when determining whether or not two positional keys are identical
-		* @param	MaxAngleDiff		Maximum rotational delta when determining whether or not two rotational keys are identical
-		*
-		* @return Whether or not the operation was succesful
-		*/
-		UE_DEPRECATED(5.5, "CompressRawAnimSequenceTrack requires the MaxScaleDiff argument")
-		ENGINE_API bool CompressRawAnimSequenceTrack(FRawAnimSequenceTrack& RawTrack, int32 NumberOfKeys, FName ErrorName, float MaxPosDiff, float MaxAngleDiff);
 
 		/**
 		* Compress the provided track by checking for uniform key data according to the provided error metrics
@@ -331,16 +260,6 @@ namespace Anim {
 			TArray<FRetargetTracking>& RetargetTracking;
 			bool bShouldRetarget;
 		};
-		
-		/**
-		* Retargeting the provided pose using the retarget source or transforms
-		*
-		* @param	InOutPose			[out] Individual track to apply the reduction to
-		* @param	RetargetSource		Name of the retarget source to retrieve data for
-		* @param	RetargetTransforms	Set of transforms to use as the ref skeleton bone transforms
-		*/
-		UE_DEPRECATED(5.1, "UE::Anim::Retargeting::RetargetPose has been deprecated as retargeting while evaluating pose data from a DataModel is now handled/performed implicitly")
-		ENGINE_API void RetargetPose(FCompactPose& InOutPose, const FName& RetargetSource, const TArray<FTransform>& RetargetTransforms);
 	}
 
 	struct FBuildRawPoseScratchArea : public TThreadSingleton<FBuildRawPoseScratchArea>

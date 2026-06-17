@@ -135,8 +135,8 @@ namespace UE::AvaMRQEditor::Private
 		RundownPageSetting->RundownPage.Rundown = const_cast<UAvaRundown*>(&InRundown);
 		RundownPageSetting->RundownPage.PageId  = InPage.GetPageId();
 
-		UE_LOG(LogAvaMRQEditorRundown, Log
-			, TEXT("New MRQ Job '%s' created for World '%s' and LevelSequence '%s'")
+		UE_LOGF(LogAvaMRQEditorRundown, Log
+			, "New MRQ Job '%ls' created for World '%ls' and LevelSequence '%ls'"
 			, *Job->GetFullName()
 			, *InWorld->GetFullName()
 			, *InSequence->GetFullName());
@@ -147,8 +147,8 @@ namespace UE::AvaMRQEditor::Private
 		FSoftObjectPath PageAssetPath = InPage.GetAssetPath(&InRundown);
 		if (!FAvaPlaybackUtils::IsMapAsset(PageAssetPath.GetLongPackageName()))
 		{
-			UE_LOG(LogAvaMRQEditorRundown, Error
-				, TEXT("Page asset path '%s' (Page Id: '%d', Rundown '%s) is not a map asset and will not be processed")
+			UE_LOGF(LogAvaMRQEditorRundown, Error
+				, "Page asset path '%ls' (Page Id: '%d', Rundown '%ls) is not a map asset and will not be processed"
 				, *PageAssetPath.ToString()
 				, InPage.GetPageId()
 				, *InRundown.GetName());
@@ -158,8 +158,8 @@ namespace UE::AvaMRQEditor::Private
 		UWorld* const World = Cast<UWorld>(PageAssetPath.TryLoad());
 		if (!World)
 		{
-			UE_LOG(LogAvaMRQEditorRundown, Error
-				, TEXT("World path '%s' (Page Id: '%d', Rundown '%s) did not load a valid world and will not be processed")
+			UE_LOGF(LogAvaMRQEditorRundown, Error
+				, "World path '%ls' (Page Id: '%d', Rundown '%ls) did not load a valid world and will not be processed"
 				, *PageAssetPath.ToString()
 				, InPage.GetPageId()
 				, *InRundown.GetName());
@@ -170,8 +170,8 @@ namespace UE::AvaMRQEditor::Private
 		IAvaSceneInterface* SceneInterface = UAvaSceneSubsystem::FindSceneInterface(World->PersistentLevel);
 		if (!SceneInterface || !SceneInterface->GetSequenceProvider())
 		{
-			UE_LOG(LogAvaMRQEditorRundown, Error
-				, TEXT("World '%s' (Page Id: '%d', Rundown '%s) did not have a valid Scene Interface to retrieve the Sequences so will not be processed")
+			UE_LOGF(LogAvaMRQEditorRundown, Error
+				, "World '%ls' (Page Id: '%d', Rundown '%ls) did not have a valid Scene Interface to retrieve the Sequences so will not be processed"
 				, *PageAssetPath.ToString()
 				, InPage.GetPageId()
 				, *InRundown.GetName());
@@ -197,8 +197,8 @@ namespace UE::AvaMRQEditor::Private
 
 			if (bIsAlreadyInSet)
 			{
-				UE_LOG(LogAvaMRQEditorRundown, Warning
-					, TEXT("Page Id '%d' is repeated in the page ids to export for Rundown '%s' and will not be processed multiple times")
+				UE_LOGF(LogAvaMRQEditorRundown, Warning
+					, "Page Id '%d' is repeated in the page ids to export for Rundown '%ls' and will not be processed multiple times"
 					, PageId
 					, *InRundown.GetName());
 				continue;
@@ -207,8 +207,8 @@ namespace UE::AvaMRQEditor::Private
 			const FAvaRundownPage& Page = InRundown.GetPage(PageId);
 			if (!Page.IsValidPage())
 			{
-				UE_LOG(LogAvaMRQEditorRundown, Warning
-					, TEXT("Page Id '%d' is invalid for Rundown '%s' and will not be processed")
+				UE_LOGF(LogAvaMRQEditorRundown, Warning
+					, "Page Id '%d' is invalid for Rundown '%ls' and will not be processed"
 					, PageId
 					, *InRundown.GetName());
 				continue;
@@ -252,8 +252,8 @@ void FAvaMRQEditorRundownUtils::RenderSelectedPages(TConstArrayView<TWeakPtr<con
 
 		if (bIsAlreadyInSet)
 		{
-			UE_LOG(LogAvaMRQEditorRundown, Warning
-				, TEXT("Rundown Editor '%s' is repeated in the editors to export and will not be processed again")
+			UE_LOGF(LogAvaMRQEditorRundown, Warning
+				, "Rundown Editor '%ls' is repeated in the editors to export and will not be processed again"
 				, *Rundown->GetName());
 			continue;
 		}

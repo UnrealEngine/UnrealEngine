@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Modules/ModuleInterface.h"
 
 
@@ -14,4 +15,5 @@ public:
 	//~ End IModuleInterface API
 
 private:
+	TArray<FName> RegisteredDataSchemas;
 };

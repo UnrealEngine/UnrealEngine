@@ -255,7 +255,7 @@ IMAGECORE_API void FImageCore::CopyImageTo2U16(const FImageView & SrcImage,const
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Texture.CopyImageTo2U16);
 			
-	UE_LOG(LogImageCore,Verbose,TEXT("CopyImageTo2U16: %s %s -> %s %s %dx%d"),
+	UE_LOGF(LogImageCore,Verbose,"CopyImageTo2U16: %ls %ls -> %ls %ls %dx%d",
 		ERawImageFormat::GetName(SrcImage.Format),
 		GammaSpaceGetName(SrcImage.GammaSpace),
 		ERawImageFormat::GetName(DestImage.Format),
@@ -373,7 +373,7 @@ IMAGECORE_API void FImageCore::CopyImage(const FImageView & SrcImage,const FImag
 	//	they are a temporary patch in case bad calling code lingers
 	if ( SrcImage.IsGammaCorrected() && ! GetFormatNeedsGammaSpace(SrcImage.Format) )
 	{
-		UE_LOG(LogImageCore,Warning,TEXT("CopyImage: SrcImage has invalid gamma settings %s %s"),
+		UE_LOGF(LogImageCore,Warning,"CopyImage: SrcImage has invalid gamma settings %ls %ls",
 			ERawImageFormat::GetName(SrcImage.Format),
 			GammaSpaceGetName(SrcImage.GammaSpace));
 
@@ -385,7 +385,7 @@ IMAGECORE_API void FImageCore::CopyImage(const FImageView & SrcImage,const FImag
 	}
 	else if ( DestImage.IsGammaCorrected() && ! GetFormatNeedsGammaSpace(DestImage.Format) )
 	{
-		UE_LOG(LogImageCore,Warning,TEXT("CopyImage: DestImage has invalid gamma settings %s %s"),
+		UE_LOGF(LogImageCore,Warning,"CopyImage: DestImage has invalid gamma settings %ls %ls",
 			ERawImageFormat::GetName(DestImage.Format),
 			GammaSpaceGetName(DestImage.GammaSpace));
 			
@@ -415,7 +415,7 @@ IMAGECORE_API void FImageCore::CopyImage(const FImageView & SrcImage,const FImag
 		return;
 	}
 	
-	UE_LOG(LogImageCore,Verbose,TEXT("CopyImage: %s %s -> %s %s %dx%d"),
+	UE_LOGF(LogImageCore,Verbose,"CopyImage: %ls %ls -> %ls %ls %dx%d",
 		ERawImageFormat::GetName(SrcImage.Format),
 		GammaSpaceGetName(SrcImage.GammaSpace),
 		ERawImageFormat::GetName(DestImage.Format),
@@ -438,7 +438,7 @@ IMAGECORE_API void FImageCore::CopyImage(const FImageView & SrcImage,const FImag
 		// bDestIsGammaCorrected always outputs sRGB
 		if ( DestImage.GammaSpace == EGammaSpace::Pow22 )
 		{
-			UE_LOG(LogImageCore, Warning, TEXT("Pow22 should not be used as a Dest GammaSpace.  Pow22 Source should encode to sRGB Dest."));
+			UE_LOGF(LogImageCore, Warning, "Pow22 should not be used as a Dest GammaSpace.  Pow22 Source should encode to sRGB Dest.");
 		}
 		
 		switch (DestImage.Format)
@@ -1021,7 +1021,7 @@ void FImage::CopyTo(FImage& DestImage, ERawImageFormat::Type DestFormat, EGammaS
 	if ( DestGammaSpace == EGammaSpace::Pow22 && GammaSpace != EGammaSpace::Pow22 )
 	{
 		// fix call sites that hit this
-		UE_LOG(LogImageCore, Warning, TEXT("Pow22 should not be used as a Dest GammaSpace.  Pow22 Source should encode to sRGB Dest."));
+		UE_LOGF(LogImageCore, Warning, "Pow22 should not be used as a Dest GammaSpace.  Pow22 Source should encode to sRGB Dest.");
 		DestGammaSpace = EGammaSpace::sRGB;
 	}
 
@@ -1038,7 +1038,7 @@ void FImageView::CopyTo(FImage& DestImage, ERawImageFormat::Type DestFormat, EGa
 	if ( DestGammaSpace == EGammaSpace::Pow22 && GammaSpace != EGammaSpace::Pow22 )
 	{
 		// fix call sites that hit this
-		UE_LOG(LogImageCore, Warning, TEXT("Pow22 should not be used as a Dest GammaSpace.  Pow22 Source should encode to sRGB Dest."));
+		UE_LOGF(LogImageCore, Warning, "Pow22 should not be used as a Dest GammaSpace.  Pow22 Source should encode to sRGB Dest.");
 		DestGammaSpace = EGammaSpace::sRGB;
 	}
 
@@ -1111,7 +1111,7 @@ void FImage::Linearize(uint8 SourceEncoding, FImage& DestImage) const
 	}
 	else if (SourceEncodingType >= UE::Color::EEncoding::Max)
 	{
-		UE_LOG(LogImageCore, Warning, TEXT("Invalid encoding %d, falling back to linearization using CopyImage."), SourceEncoding);
+		UE_LOGF(LogImageCore, Warning, "Invalid encoding %d, falling back to linearization using CopyImage.", SourceEncoding);
 		FImageCore::CopyImage(SrcImage, DestImage);
 		return;
 	}
@@ -1321,7 +1321,7 @@ void FMipMapImage::CopyTo(FMipMapImage& DestImage, ERawImageFormat::Type DestFor
 	if (DestGammaSpace == EGammaSpace::Pow22 && GammaSpace != EGammaSpace::Pow22)
 	{
 		// fix call sites that hit this
-		UE_LOG(LogImageCore, Warning, TEXT("Pow22 should not be used as a Dest GammaSpace.  Pow22 Source should encode to sRGB Dest."));
+		UE_LOGF(LogImageCore, Warning, "Pow22 should not be used as a Dest GammaSpace.  Pow22 Source should encode to sRGB Dest.");
 		DestGammaSpace = EGammaSpace::sRGB;
 	}
 
@@ -1753,7 +1753,7 @@ void FImageCore::TransformToWorkingColorSpace(const FImageView& InLinearImage, c
 
 	if (Source.Equals(Target, EqualityTolerance))
 	{
-		UE_LOG(LogImageCore, VeryVerbose, TEXT("Source and working color spaces are equal within tolerance, bypass color space transformation."));
+		UE_LOGF(LogImageCore, VeryVerbose, "Source and working color spaces are equal within tolerance, bypass color space transformation.");
 		return;
 	}
 
@@ -2132,7 +2132,7 @@ IMAGECORE_API void FImageCore::ResizeImage(const FImageView & SourceImage,const 
 		{
 			// different slice counts
 
-			UE_LOG(LogImageCore,Error,TEXT("ResizeImage: different slice count : %d -> %d"),
+			UE_LOGF(LogImageCore,Error,"ResizeImage: different slice count : %d -> %d",
 				SourceImage.NumSlices,DestImage.NumSlices);
 
 			// zero out DestImage bytes?

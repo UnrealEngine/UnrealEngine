@@ -71,7 +71,7 @@ void FTimeGuard::ReportHitch(const TCHAR* VolatileInName, const float TimeMS, bo
 	Data.Max = FMath::Max(Data.Max, TimeMS);
 	Data.LastTime = FDateTime::UtcNow();
 
-	UE_LOG(LogTimeGuard, Warning, TEXT("Detected Hitch of %0.2fms in %s"), TimeMS, InName);
+	UE_LOGF(LogTimeGuard, Warning, "Detected Hitch of %0.2fms in %ls", TimeMS, InName);
 }
 
 #endif // DO_TIMEGUARD

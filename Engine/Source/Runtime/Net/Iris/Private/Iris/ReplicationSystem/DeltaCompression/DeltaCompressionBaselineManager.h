@@ -4,13 +4,17 @@
 
 #include "Containers/Array.h"
 #include "Net/Core/NetBitArray.h"
+#include "Iris/IrisConfig.h"
+#include "Iris/ReplicationSystem/InternalNetRefIndexManager.h"
 #include "Iris/ReplicationSystem/DeltaCompression/DeltaCompressionBaseline.h"
 #include "Iris/ReplicationSystem/DeltaCompression/DeltaCompressionBaselineStorage.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 class UReplicationSystem;
 
 namespace UE::Net
 {
+	enum class ENetConnectionTraits : uint32;
 	enum class ENetObjectDeltaCompressionStatus : unsigned;
 }
 
@@ -18,9 +22,9 @@ namespace UE::Net::Private
 {
 	struct FChangeMaskCache;
 	class FDeltaCompressionBaselineInvalidationTracker;
-	typedef uint32 FInternalNetRefIndex;
 	class FNetRefHandleManager;
 	class FReplicationConnections;
+	class FScopedBaselineAccess;
 }
 
 namespace UE::Net::Private
@@ -64,12 +68,12 @@ public:
 	void Deinit();
 
 	/** Called when the maximum InternalNetRefIndex increased and we need to realloc our lists */
-	void OnMaxInternalNetRefIndexIncreased(UE::Net::Private::FInternalNetRefIndex NewMaxInternalIndex);
+	void OnMaxInternalNetRefIndexIncreased(FInternalNetRefIndex NewMaxInternalIndex);
 
 	void PreSendUpdate(FDeltaCompressionBaselineManagerPreSendUpdateParams& UpdateParams);
 	void PostSendUpdate(FDeltaCompressionBaselineManagerPostSendUpdateParams& UpdateParams);
 
-	void AddConnection(uint32 ConnectionId);
+	void AddConnection(uint32 ConnectionId, ENetConnectionTraits NetConnectionTraits);
 	void RemoveConnection(uint32 ConnectionId);
 
 	void SetDeltaCompressionStatus(FInternalNetRefIndex Index, ENetObjectDeltaCompressionStatus Status);
@@ -109,9 +113,6 @@ private:
 	{
 		InvalidObjectInfoIndex = 0,
 		InvalidBaselineStateInfoIndex = 0,
-
-		// Must match NetRefHandleManager::InvalidInternalIndex
-		InvalidInternalIndex = 0,
 
 		ObjectInfoGrowCount = 128,
 	};
@@ -170,6 +171,17 @@ private:
 		TArray<DeltaCompressionBaselineStateInfoIndexType> ObjectInfoIndexToBaselineInfoIndex;
 		uint32 CreatedBaselineCount = 0;
 	};
+
+#if UE_SUPPORT_PARALLEL_IRIS
+	friend FScopedBaselineAccess;
+
+	// For internal use by the FScopedBaselineAccess to lock DeltaCompressionBaselineManagerMutex
+	void AcquireBaselineManager(const bool bWriteLock);
+	// For internal use by the FScopedBaselineAccess to unlock DeltaCompressionBaselineManagerMutex
+	void ReleaseBaselineManager(const bool bWriteLock);
+
+	FTransactionallySafeRWLock DeltaCompressionBaselineManagerMutex;
+#endif // UE_SUPPORT_PARALLEL_IRIS
 
 private:
 
@@ -246,6 +258,23 @@ private:
 	FBaselineSharingContext BaselineSharingContext;
 };
 
+/**
+* A helper RAII class to allow thread-safe access to Baselines
+* When making calls to the FDeltaCompressionBaselineManager in a parallel phase, first create FScopedBaselineAccess to
+* ensure that the access is threadsafe during the lifetime of the FScopedBaselineAccess object.
+*/
+class FScopedBaselineAccess
+{
+public:
+	
+	explicit FScopedBaselineAccess(FDeltaCompressionBaselineManager* InBaselineManager, const bool bWriteLock);
+
+	~FScopedBaselineAccess();
+
+private:
+	FDeltaCompressionBaselineManager* StoredBaselineManager = nullptr;
+	bool bStoredWriteLockType = false;
+};
 
 inline uint32 FDeltaCompressionBaselineManager::GetMaxDeltaCompressedObjectCount() const
 {
@@ -274,7 +303,7 @@ inline const FDeltaCompressionBaselineManager::FPerObjectInfo* FDeltaCompression
 
 inline FDeltaCompressionBaselineManager::FPerObjectInfo* FDeltaCompressionBaselineManager::GetPerObjectInfoForObject(uint32 ObjectIndex)
 {
-	checkSlow(ObjectIndex != InvalidInternalIndex);
+	checkSlow(ObjectIndex != InvalidInternalNetRefIndex);
 	checkSlow(ObjectIndex < (uint32)ObjectIndexToObjectInfoIndex.Num());
 
 	const ObjectInfoIndexType InfoIndex = ObjectIndexToObjectInfoIndex[ObjectIndex];
@@ -288,7 +317,7 @@ inline FDeltaCompressionBaselineManager::FPerObjectInfo* FDeltaCompressionBaseli
 
 inline const FDeltaCompressionBaselineManager::FPerObjectInfo* FDeltaCompressionBaselineManager::GetPerObjectInfoForObject(uint32 ObjectIndex) const
 {
-	checkSlow(ObjectIndex != InvalidInternalIndex);
+	checkSlow(ObjectIndex != InvalidInternalNetRefIndex);
 	checkSlow(ObjectIndex < (uint32)ObjectIndexToObjectInfoIndex.Num());
 
 	const ObjectInfoIndexType InfoIndex = ObjectIndexToObjectInfoIndex[ObjectIndex];

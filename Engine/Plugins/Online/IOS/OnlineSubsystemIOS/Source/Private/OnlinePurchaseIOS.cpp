@@ -7,12 +7,19 @@
 #include "OnlineSubsystemIOS.h"
 #include "Misc/CommandLine.h"
 #include "Stats/Stats.h"
+#include "Async/Async.h"
 
 #import <StoreKit/SKError.h>
 #import <StoreKit/SKReceiptRefreshRequest.h>
 #import <StoreKit/SKPaymentTransaction.h>
 #import <StoreKit/SKPayment.h>
 #import <StoreKit/SKPaymentQueue.h>
+
+#include "IOS/IOSAsyncTask.h"
+
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+#include "MarketplaceKit.h"
+#endif // !PLATFORM_TVOS && !PLATFORM_VISIONOS
 
 #define LOCTEXT_NAMESPACE "OnlineSubsystemIOS"
 
@@ -375,7 +382,7 @@ struct FOnlinePurchaseInProgressTransactionIOS
         TranslatedState = EPurchaseTransactionState::Deferred;
         break;
     default:
-        UE_LOG_ONLINE_PURCHASE(Warning, TEXT("FStoreKitPurchaseProxy::TryTranslateTransaction unknown transaction state: %d"), [Transaction transactionState]);
+        UE_LOG_ONLINE_PURCHASE(Warning, TEXT("FStoreKitPurchaseProxy::TryTranslateTransaction unknown transaction state: %lld"), [Transaction transactionState]);
         break;
     }
 
@@ -456,11 +463,31 @@ void FOnlinePurchaseIOS::DumpAppReceipt()
 	UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("%s"), *receiptData);
 }
 
+void FOnlinePurchaseIOS::GetAppReceipt(TFunction<void(const FString&)> OnComplete)
+{
+	AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, [OnComplete]()
+	{
+		FString ReceiptData = OnlinePurchaseIOSPrivate::ConvertReceiptToString();
+
+		AsyncTask(ENamedThreads::GameThread, [OnComplete, ReceiptData]()
+		{
+			OnComplete(ReceiptData);
+		});
+	});
+}
+
 bool FOnlinePurchaseIOS::IsAllowedToPurchase(const FUniqueNetId& /*UserId*/)
 {
 	bool bCanMakePurchases = [StoreKitProxy CanMakePayments];
 	UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("FOnlinePurchaseIOS::IsAllowedToPurchase %s"), *LexToString(bCanMakePurchases));
 	return bCanMakePurchases;
+}
+
+bool FOnlinePurchaseIOS::IsAllowedToPurchase(const FUniqueNetId& UserId, FOnlineError& Error)
+{
+	bool bResult = IsAllowedToPurchase(UserId);
+	Error = FOnlineError(bResult ? EOnlineErrorResult::Success : EOnlineErrorResult::Unknown);
+	return bResult;
 }
 
 void FOnlinePurchaseIOS::Checkout(const FUniqueNetId& UserId, const FPurchaseCheckoutRequest& CheckoutRequest, const FOnPurchaseCheckoutComplete& Delegate)
@@ -851,6 +878,13 @@ TSharedRef<FPurchaseReceipt> FOnlinePurchaseIOS::GenerateReceipt(const FPurchase
 	
 	return Receipt;
 }
+
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+void FOnlinePurchaseIOS::RequestExternalPurchaseToken(const FOnRequestExternalPurchaseTokenComplete& Delegate) const
+{
+	FMarketplaceKitModule::RequestCTTokenAsync(Delegate);
+}
+#endif // !PLATFORM_TVOS && !PLATFORM_VISIONOS
 
 #undef LOCTEXT_NAMESPACE
 

@@ -10,7 +10,7 @@ enum class ENetworkPredictionTickingPolicy : uint8
 {
 	// Client ticks at local frame rate. Server ticks clients independently at client input cmd rate.
 	Independent	= 1 << 0,
-	// Everyone ticks at same fixed rate. Supports group rollback and physics.
+	// Everyone ticks at same fixed rate. Supports group rollback.
 	Fixed		= 1 << 1,
 
 	All = Independent | Fixed UMETA(Hidden),

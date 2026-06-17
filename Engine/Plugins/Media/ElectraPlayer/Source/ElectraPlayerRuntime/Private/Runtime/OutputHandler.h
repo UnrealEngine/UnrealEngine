@@ -6,12 +6,15 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/PimplPtr.h"
 #include "IMediaTimeSource.h"
+#include "MediaSamples.h"
 
 #include "ElectraTextureSample.h"
 #include "IElectraAudioSample.h"
 
 #include "PlayerClock.h"
 #include "ParameterDictionary.h"
+
+#include <atomic>
 
 namespace Electra
 {
@@ -20,6 +23,11 @@ namespace Electra
 	{
 	public:
 		virtual ~IOutputHandlerBase() = default;
+
+		virtual void SetMediaSamples(TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> InMediaSamples)
+		{
+			CurrentMediaSamples = MoveTemp(InMediaSamples);
+		}
 
 		virtual bool PreparePool(const FParamDict& InParameters) = 0;
 		virtual void ClosePool() = 0;
@@ -47,6 +55,9 @@ namespace Electra
 
 		virtual FTimespan GetEnqueuedSampleDuration() = 0;
 		virtual void GetEnqueuedSampleInfo(TArray<FEnqueuedSampleInfo>& OutOptionalSampleInfos) = 0;
+
+	protected:
+		TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> CurrentMediaSamples;
 	};
 
 
@@ -56,19 +67,8 @@ namespace Electra
 		FOutputHandlerVideo();
 		virtual ~FOutputHandlerVideo();
 
-		DECLARE_DELEGATE_TwoParams(FCanOutputQueueReceive, bool&, int32);
-		FCanOutputQueueReceive& CanOutputQueueReceiveDelegate();
-
-		DECLARE_DELEGATE_OneParam(FOutputQueueReceiveSample, FElectraTextureSamplePtr);
-		FOutputQueueReceiveSample& OutputQueueReceiveSampleDelegate();
-
-		DECLARE_DELEGATE(FOutputQueueFlushSamples);
-		FOutputQueueFlushSamples& OutputQueueFlushSamplesDelegate();
-
 		/** Sets the texture pool from where ObtainBuffer() will get an output sample. */
 		void SetOutputTexturePool(TSharedPtr<FElectraTextureSamplePool, ESPMode::ThreadSafe> InOutputTexturePool);
-
-		void DetachPlayer();
 
 		bool PreparePool(const FParamDict& InParameters) override;
 		void ClosePool() override;
@@ -93,13 +93,16 @@ namespace Electra
 
 		void ReturnOutputSample(FElectraTextureSamplePtr InTextureSampleToReturn, EReturnSampleType InSendToOutputQueueType);
 
+		/** Returns the total number of video samples added to the queue. */
+		uint64 GetTotalAddedSamples();
+		/** Returns the total number of samples that were dropped from the queue. */
+		uint64 GetTotalNumDroppedSamples();
+		/** Returns the number of dropped samples since the last time this methods was called. */
+		uint64 GetNewlyNumDroppedSamples(bool bInClear);
+
 	private:
 		void ReleaseSampleToPool(IElectraTextureSampleBase* InTextureSampleToReturn, uint64 InSampleID);
 		void SendAllPendingSamples();
-
-		FCanOutputQueueReceive CanOutputQueueReceiveDlg;
-		FOutputQueueReceiveSample OutputQueueReceiveSampleDlg;
-		FOutputQueueFlushSamples OutputQueueFlushSamplesDlg;
 
 		TSharedPtr<FElectraTextureSamplePool, ESPMode::ThreadSafe> OutputTexturePool;
 		TSharedPtr<IMediaRenderClock, ESPMode::ThreadSafe> Clock;
@@ -112,10 +115,12 @@ namespace Electra
 		FCriticalSection PendingOutputSamplesLock;
 		TArray<FPendingSample> PendingOutputSamples;
 		FParamDict PoolProperties;
+		std::atomic<uint64> NumTotalSamplesAdded { 0 };
+		std::atomic<uint64> NumTotalSamplesDropped { 0 };
+		std::atomic<uint64> TotalSamplesDroppedAtLastCall { 0 };
 		int32 NumOutputSamples = 0;
 		bool bSendOutput = false;
 		bool bDidSendFirst = false;
-		bool bIsDetached = false;
 
 		FCriticalSection EnqueuedSampleInfosLock;
 		TArray<FEnqueuedSampleInfo> EnqueuedSampleInfos;
@@ -130,19 +135,8 @@ namespace Electra
 		FOutputHandlerAudio();
 		virtual ~FOutputHandlerAudio();
 
-		DECLARE_DELEGATE_TwoParams(FCanOutputQueueReceive, bool&, int32);
-		FCanOutputQueueReceive& CanOutputQueueReceiveDelegate();
-
-		DECLARE_DELEGATE_OneParam(FOutputQueueReceiveSample, FElectraAudioSamplePtr);
-		FOutputQueueReceiveSample& OutputQueueReceiveSampleDelegate();
-
-		DECLARE_DELEGATE(FOutputQueueFlushSamples);
-		FOutputQueueFlushSamples& OutputQueueFlushSamplesDelegate();
-
 		/** Sets the sample pool from where ObtainBuffer() will get an output sample. */
 		void SetOutputAudioSamplePool(TSharedPtr<FElectraAudioSamplePool, ESPMode::ThreadSafe> InOutputAudioSamplePool);
-
-		void DetachPlayer();
 
 		bool PreparePool(const FParamDict& InParameters) override;
 		void ClosePool() override;
@@ -184,10 +178,6 @@ namespace Electra
 		void ReleaseSampleToPool(FElectraAudioSample* InTextureSampleToReturn, uint64 InSampleID);
 		void SendPendingSamples();
 
-		FCanOutputQueueReceive CanOutputQueueReceiveDlg;
-		FOutputQueueReceiveSample OutputQueueReceiveSampleDlg;
-		FOutputQueueFlushSamples OutputQueueFlushSamplesDlg;
-
 		TSharedPtr<FElectraAudioSamplePool, ESPMode::ThreadSafe> OutputAudioSamplePool;
 		TSharedPtr<IMediaRenderClock, ESPMode::ThreadSafe> Clock;
 
@@ -201,7 +191,6 @@ namespace Electra
 		FParamDict PoolProperties;
 		int32 NumOutputSamples = 0;
 		bool bSendOutput = false;
-		bool bIsDetached = false;
 
 		double CurrentPlaybackRate = 0.0;
 		double IntendedPlaybackRate = 0.0;

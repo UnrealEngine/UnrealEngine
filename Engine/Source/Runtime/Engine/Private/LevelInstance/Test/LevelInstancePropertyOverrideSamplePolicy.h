@@ -14,7 +14,7 @@ class ULevelInstancePropertyOverrideSamplePolicy : public ULevelInstanceProperty
 	GENERATED_BODY()
 public:
 	ULevelInstancePropertyOverrideSamplePolicy() {}
-	virtual ~ULevelInstancePropertyOverrideSamplePolicy() {}
+	virtual ~ULevelInstancePropertyOverrideSamplePolicy() = default;
 
 #if WITH_EDITOR
 	virtual bool CanOverridePropertyImpl(const FProperty* InProperty) const override;

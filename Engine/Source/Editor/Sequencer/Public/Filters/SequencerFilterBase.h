@@ -4,10 +4,15 @@
 
 #include "Filters/FilterBase.h"
 #include "Filters/ISequencerFilterBar.h"
+#include "Framework/Commands/UIAction.h"
+#include "Framework/Commands/UICommandInfo.h"
+#include "Framework/Commands/InputChord.h"
 #include "Templates/SharedPointer.h"
 #include "MovieSceneSequence.h"
 
-/** Sequencer base filter for all Sequencer filters (Sequencer, Navigation Tool, etc.) */
+class ISequencer;
+
+/** Sequencer base filter for all Sequencer filters (Sequencer and Sequence Navigator) */
 template<typename InFilterType>
 class FSequencerFilterBase
 	: public FFilterBase<InFilterType>
@@ -100,6 +105,12 @@ public:
 		}
 	}
 
+	virtual void SetActive(const bool bInActive)
+	{
+		FFilterBase<InFilterType>::SetActive(bInActive);
+		ActiveStateChanged(bInActive);
+	}
+
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const { return nullptr; }
 
 	bool CanToggleFilter() const
@@ -116,6 +127,9 @@ public:
 	}
 
 	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const { return true; }
+
+	/** Event called before nodes are filtered to give the filter a chance to pre-process */
+	virtual void OnPreFilter() {}
 
 protected:
 	void MapToggleAction(const TSharedPtr<FUICommandInfo>& InCommand)

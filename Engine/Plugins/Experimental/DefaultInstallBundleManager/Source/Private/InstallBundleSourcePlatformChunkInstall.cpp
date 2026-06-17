@@ -5,6 +5,7 @@
 #include "DefaultInstallBundleManagerPrivate.h"
 
 #include "InstallBundleManagerUtil.h"
+#include "InstallBundleManagerInterface.h"
 
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -151,23 +152,27 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 		LOG_SOURCE_CHUNKINSTALL(Warning, TEXT("Retrying initialization"));
 		InitState = EInstallBundleManagerInitState::NotInitialized;
 	}
-	
+
 	struct AsyncInitContext
 	{
 		EInstallBundleManagerInitResult InitResult = EInstallBundleManagerInitResult::OK;
 
 		TSet<FName> NamedChunks;
 		TMap<FName, FBundleInfo> BundleInfoMap;
+		TMap<FName, TArray<FString>> BundleToSubsetMap;
 		TArray<TPair<FString, TArray<FRegexPattern>>> BundleRegexList;
+		TArray<TPair<FString, TArray<FRegexPattern>>> BundleSubsetRegexList;
 		IPlatformChunkInstall* PlatformChunkInstall;
+		TSharedPtr<IInstallBundleManager> BundleManager;
 	};
 
 
 	// create and initialize the async init context
 	TSharedPtr<AsyncInitContext, ESPMode::ThreadSafe> Context = MakeShared<AsyncInitContext, ESPMode::ThreadSafe>();
 	Context->BundleRegexList = MoveTemp(BundleRegexList);
+	Context->BundleSubsetRegexList = MoveTemp(BundleSubsetRegexList);
 	Context->PlatformChunkInstall = PlatformChunkInstall;
-
+	Context->BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
 	
 
 	auto AsyncInit = [Context]() mutable
@@ -232,6 +237,13 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 			InstallBundleConfig->GetString(*Section, TEXT("Priority"), PriorityString);
 			LexTryParseString(BundleInfo.Priority, *PriorityString);
 
+			TArray<FString> BundleSubsets;
+			InstallBundleConfig->GetArray(*Section, TEXT("Subsets"), BundleSubsets);
+			if (!BundleSubsets.IsEmpty())
+			{
+				Context->BundleToSubsetMap.Add(BundleName, MoveTemp(BundleSubsets));
+			}
+
 			if (KnownNamedChunks.Contains(BundleInfo.NamedChunk))
 			{
 				continue;
@@ -293,8 +305,17 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 				FString BundleName;
 				if (InstallBundleUtil::MatchBundleRegex(Context->BundleRegexList, Path, BundleName))
 				{
-					FBundleInfo& BundleInfo = Context->BundleInfoMap.FindChecked(*BundleName);
-					BundleInfo.FilePaths.AddUnique(MoveTemp(Path));
+					FName BundleFName(*BundleName);
+					FBundleInfo& BundleInfo = Context->BundleInfoMap.FindChecked(BundleFName);
+					TArray<FString>* BundleSubsets = Context->BundleToSubsetMap.Find(BundleFName);
+
+					const int32 iSubset = (!BundleSubsets) ? INDEX_NONE : Context->BundleManager->SelectBundleSubset(BundleName, *BundleSubsets);
+
+					if (!BundleSubsets || !BundleSubsets->IsValidIndex(iSubset) ||
+						InstallBundleUtil::MatchBundleSubsetRegex((*BundleSubsets)[iSubset], Context->BundleSubsetRegexList, Path))
+					{
+						BundleInfo.FilePaths.AddUnique(MoveTemp(Path));
+					}
 				}
 				else
 				{
@@ -388,7 +409,7 @@ bool FInstallBundleSourcePlatformChunkInstall::QueryPersistentBundleInfo(FInstal
 		return true;
 	}
 
-	return false;
+	return true;
 }
 
 
@@ -400,7 +421,6 @@ void FInstallBundleSourcePlatformChunkInstall::GetContentState(TArrayView<const 
 	State.CurrentVersion.Add(GetSourceType(), InstallBundleUtil::GetAppVersion());
 
 	// capture the install state and version for all bundles, and record the remaining download size
-	uint64 TotalRemainingDownloadSize = 0;
 	TMap<FName,uint64> BundleToRemaingDownloadSize;
 	for (const FName& BundleName : BundleNames)
 	{
@@ -429,7 +449,10 @@ void FInstallBundleSourcePlatformChunkInstall::GetContentState(TArrayView<const 
 			{
 				check( ChunkStatusDetail.CurrentInstallSize <= ChunkStatusDetail.FullInstallSize);
 				RemainingDownloadSize = (ChunkStatusDetail.FullInstallSize - ChunkStatusDetail.CurrentInstallSize);
-				TotalRemainingDownloadSize += RemainingDownloadSize;
+
+				State.ContentSize.DownloadSize += RemainingDownloadSize;
+				State.ContentSize.CurrentSizeOnDiskOtherDirs += ChunkStatusDetail.CurrentInstallSize;
+				State.ContentSize.SpaceRequiredForInstallOtherDirs += RemainingDownloadSize;
 			}
 			BundleToRemaingDownloadSize.Add(BundleName, RemainingDownloadSize);
 		}
@@ -438,17 +461,16 @@ void FInstallBundleSourcePlatformChunkInstall::GetContentState(TArrayView<const 
 	// compute the download weight for all of the known bundles - higher weight is a bigger download
 	for (TTuple<FName,FInstallBundleContentState>& BundleStatePair : State.IndividualBundleStates)
 	{
-		if (TotalRemainingDownloadSize == 0)
+		if (State.ContentSize.DownloadSize == 0)
 		{
 			BundleStatePair.Value.Weight = 1.0f / BundleNames.Num();
 			continue;
 		}
 
-		double Weight = (double)BundleToRemaingDownloadSize[BundleStatePair.Key] / (double)TotalRemainingDownloadSize;
+		double Weight = (double)BundleToRemaingDownloadSize[BundleStatePair.Key] / (double)State.ContentSize.DownloadSize;
 		BundleStatePair.Value.Weight = FMath::Max(Weight, InstallBundleUtil::MinimumBundleWeight); // this Max() does mean the total weight will be > 1.0 but all other bundle sources do it this way too
 	}
 
-	// Don't return any size info since all the size should be reserved by the system	
 	Callback.ExecuteIfBound(MoveTemp(State));
 }
 
@@ -460,7 +482,7 @@ EInstallBundleSourceBundleSkipReason FInstallBundleSourcePlatformChunkInstall::G
 	const FBundleInfo* BundleInfo = BundleInfoMap.Find(BundleName);
 	if (BundleInfo == nullptr)
 	{
-		LOG_SOURCE_CHUNKINSTALL(Warning, TEXT("Skipping Bundle %s - no equivalent platform named chunk - allowing anyway"), *BundleName.ToString());
+		LOG_SOURCE_CHUNKINSTALL(Verbose, TEXT("Skipping Bundle %s - no equivalent platform named chunk - allowing anyway"), *BundleName.ToString());
 		return SkipReason;
 	}
 
@@ -511,6 +533,15 @@ void FInstallBundleSourcePlatformChunkInstall::RequestUpdateContent(FRequestUpda
 		ResultInfo.Result = EInstallBundleResult::OK;
 		ResultInfo.ContentPaths = BundleInfo->FilePaths;
 		ResultInfo.bContentWasInstalled = false;
+
+		InstallBundleUtil::FConfigMountOptions ConfigMountOptions;
+		InstallBundleUtil::GetMountOptionsFromConfig(FNameBuilder(Context.BundleName), ConfigMountOptions);
+
+		if (ConfigMountOptions.bWithSoftReferences)
+		{
+			ResultInfo.MountOptions.MountFlags |= FPakMountOptions::EMountFlags::WithSoftReferences;
+		}
+
 		Context.CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
 	}
 	else
@@ -620,6 +651,13 @@ void FInstallBundleSourcePlatformChunkInstall::CancelBundles(TArrayView<const FN
 		{
 			FContentRequestRef ContentRequest = (*ContentRequestPtr);
 			ContentRequest->bCancelled = true;
+
+			const FBundleInfo* BundleInfo = BundleInfoMap.Find(BundleName);
+			if (BundleInfo != nullptr)
+			{
+				bool bCancelled = PlatformChunkInstall->CancelNamedChunkInstall(BundleInfo->NamedChunk);
+				LOG_SOURCE_CHUNKINSTALL(Display, TEXT("Named chunk %s cancellation for bundle %s returned %s"), *BundleInfo->NamedChunk.ToString(), *BundleName.ToString(), *LexToString(bCancelled) );
+			}
 		}
 	}
 }
@@ -674,6 +712,14 @@ void FInstallBundleSourcePlatformChunkInstall::OnNamedChunkInstall( const FNamed
 			{
 				ResultInfo.ContentPaths = Request->ContentPaths;
 				ResultInfo.bContentWasInstalled = true;
+			}
+
+			InstallBundleUtil::FConfigMountOptions ConfigMountOptions;
+			InstallBundleUtil::GetMountOptionsFromConfig(FNameBuilder(Request->BundleName), ConfigMountOptions);
+
+			if (ConfigMountOptions.bWithSoftReferences)
+			{
+				ResultInfo.MountOptions.MountFlags |= FPakMountOptions::EMountFlags::WithSoftReferences;
 			}
 
 			Request->CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));

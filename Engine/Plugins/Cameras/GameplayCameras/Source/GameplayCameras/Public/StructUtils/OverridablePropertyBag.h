@@ -40,6 +40,16 @@ public:
 	 */
 	GAMEPLAYCAMERAS_API void SetPropertyOverriden(const FGuid& InPropertyID, bool bIsOverriden);
 
+	/**
+	 * Returns whether the given property is overriden.
+	 */
+	GAMEPLAYCAMERAS_API bool IsPropertyOverriden(const FName InPropertyName) const;
+
+	/**
+	 * Sets whether the given property is overriden by setting the matching override property's value.
+	 */
+	GAMEPLAYCAMERAS_API void SetPropertyOverriden(const FName InPropertyName, bool bIsOverriden);
+
 public:
 
 	/**
@@ -82,4 +92,19 @@ struct TStructOpsTypeTraits<FInstancedOverridablePropertyBag> : public TStructOp
 		WithSerializer = true
 	};
 };
+
+namespace FOverridablePropertyBagCustomVersion
+{
+	enum Type
+	{
+		BeforeCustomVersionWasAdded = 0,
+		FixSerializer = 1,
+		MissingPropertyFlags = 2,
+
+		VersionPlusOne,
+		LatestVersion = VersionPlusOne - 1
+	};
+
+	const FGuid GUID(0x5426C227, 0x4B3145B2, 0x9B9BED1F, 0x327FB126);
+}
 

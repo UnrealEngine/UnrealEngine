@@ -212,7 +212,7 @@ public:
 		}
 	}
 
-private:
+protected:
 	const uint8*	Data = nullptr;
 	uint64			DataSize = 0;
 	uint64			BytePosition = 0;

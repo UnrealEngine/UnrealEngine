@@ -58,7 +58,7 @@ public:
 
 		if (bHasSameConfigs && (OnCustomFilterUser.IsBound() || OtherConfig.OnCustomFilterUser.IsBound() || GameSpecificStatusFilters.Num() > 0 || OtherConfig.GameSpecificStatusFilters.Num() > 0))
 		{
-			UE_LOG(LogParty, Verbose, TEXT("Userlist %s and Userlist %s has the exact same list config, but one (or both) have custom filters or game specific filters so we are treating them as separate lists."), *Name, *OtherConfig.Name);
+			UE_LOGF(LogParty, Verbose, "Userlist %ls and Userlist %ls has the exact same list config, but one (or both) have custom filters or game specific filters so we are treating them as separate lists.", *Name, *OtherConfig.Name);
 			return false;
 		}
 
@@ -80,7 +80,7 @@ private:
 class ISocialUserList
 {
 public:
-	virtual ~ISocialUserList() {}
+	virtual ~ISocialUserList() = default;
 	
 	DECLARE_EVENT_OneParam(ISocialUserList, FOnUserAdded, USocialUser&)
 	virtual FOnUserAdded& OnUserAdded() const = 0;
@@ -102,4 +102,6 @@ public:
 	virtual void SetAllowAutoUpdate(bool bIsEnabled) = 0;
 
 	virtual void SetAllowSortDuringUpdate(bool bIsEnabled) = 0;
+
+	virtual void MarkUserAsDirty(USocialUser& User) = 0;
 };

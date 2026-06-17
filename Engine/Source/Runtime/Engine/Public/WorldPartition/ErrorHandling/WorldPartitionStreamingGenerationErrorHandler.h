@@ -10,6 +10,7 @@ class UDataLayerAsset;
 class UDataLayerInstance;
 class UDataLayerInstanceWithAsset;
 class UHLODLayer;
+struct FActorDescViewMutator;
 
 // deprecated
 class FWorldPartitionActorDescView;
@@ -17,7 +18,7 @@ class FWorldPartitionActorDescView;
 class IStreamingGenerationErrorHandler
 {
 public:
-	virtual ~IStreamingGenerationErrorHandler() {}
+	virtual ~IStreamingGenerationErrorHandler() = default;
 
 	/**
 	 * Called when an actor has an invalid runtime grid.
@@ -140,63 +141,22 @@ public:
 	 */
 	virtual void OnUnsupportedHLODLayer(const IWorldPartitionActorDescInstanceView& ActorDescView, const UHLODLayer* HLODLayer, EHLODLayerUnsupportedReason Reason) = 0;
 
+	/**
+	 * Reason an actor descriptor mutator override was rejected.
+	 */
+	enum class EActorDescViewMutatorRejectedReason
+	{
+		DivergesClusterRuntimeGrid,
+		DivergesClusterIsSpatiallyLoaded
+	};
+
+	/**
+	 * Called when a mutator override was rejected because applying it would have split reference-connected actors.
+	 */
+	virtual void OnRejectedActorDescViewMutator(const IWorldPartitionActorDescInstanceView& ActorDescView, const FActorDescViewMutator& RejectedOverrides, EActorDescViewMutatorRejectedReason Reason) = 0;
+
 	// Helpers
 	static ENGINE_API FString GetActorName(const IWorldPartitionActorDescInstanceView& ActorDescView);
 	static ENGINE_API FString GetFullActorName(const IWorldPartitionActorDescInstanceView& ActorDescView);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	
-	UE_DEPRECATED(5.4, "Use OnInvalidReferenceDataLayers with EDataLayerInvalidReason instead.")
-	virtual void OnInvalidReferenceDataLayers(const IWorldPartitionActorDescInstanceView& ActorDescView, const IWorldPartitionActorDescInstanceView& ReferenceActorDescView) final {}
-
-	UE_DEPRECATED(5.2, "OnInvalidReference is deprecated, use the version which takes an optional actor descriptor view.")
-	virtual void OnInvalidReference(const FWorldPartitionActorDescView& ActorDescView, const FGuid& ReferenceGuid) {}
-
-	UE_DEPRECATED(5.4, "Use IWorldPartitionActorDescInstanceView version instead")
-	virtual void OnInvalidRuntimeGrid(const FWorldPartitionActorDescView& ActorDescView, FName GridName) {}
-
-	UE_DEPRECATED(5.4, "Use IWorldPartitionActorDescInstanceView version instead")
-	virtual void OnInvalidReference(const FWorldPartitionActorDescView& ActorDescView, const FGuid& ReferenceGuid, FWorldPartitionActorDescView* ReferenceActorDescView) {}
-
-	UE_DEPRECATED(5.4, "Use IWorldPartitionActorDescInstanceView version instead")
-	virtual void OnInvalidReferenceGridPlacement(const FWorldPartitionActorDescView& ActorDescView, const FWorldPartitionActorDescView& ReferenceActorDescView) {}
-
-	UE_DEPRECATED(5.4, "Use IWorldPartitionActorDescInstanceView version instead")
-	virtual void OnInvalidReferenceDataLayers(const FWorldPartitionActorDescView& ActorDescView, const FWorldPartitionActorDescView& ReferenceActorDescView) {}
-
-	UE_DEPRECATED(5.4, "Use IWorldPartitionActorDescInstanceView version instead")
-	virtual void OnInvalidReferenceRuntimeGrid(const FWorldPartitionActorDescView& ActorDescView, const FWorldPartitionActorDescView& ReferenceActorDescView) {}
-
-	UE_DEPRECATED(5.4, "Use IWorldPartitionActorDescInstanceView version instead")
-	virtual void OnInvalidReferenceLevelScriptStreamed(const FWorldPartitionActorDescView& ActorDescView) {}
-	
-	UE_DEPRECATED(5.4, "Use IWorldPartitionActorDescInstanceView version instead")
-	virtual void OnInvalidReferenceLevelScriptDataLayers(const FWorldPartitionActorDescView& ActorDescView) {}
-	
-	UE_DEPRECATED(5.4, "Use IWorldPartitionActorDescInstanceView version instead")
-	virtual void OnActorNeedsResave(const FWorldPartitionActorDescView& ActorDescView) {}
-
-	UE_DEPRECATED(5.4, "Use IWorldPartitionActorDescInstanceView version instead")
-	virtual void OnLevelInstanceInvalidWorldAsset(const FWorldPartitionActorDescView& ActorDescView, FName WorldAsset, ELevelInstanceInvalidReason Reason) {}
-
-	UE_DEPRECATED(5.4, "Use IWorldPartitionActorDescInstanceView version instead")
-	virtual void OnInvalidActorFilterReference(const FWorldPartitionActorDescView& ActorDescView, const FWorldPartitionActorDescView& ReferenceActorDescView) {}
-	
-	UE_DEPRECATED(5.4, "Use IWorldPartitionActorDescInstanceView version instead")
-	virtual void OnInvalidHLODLayer(const FWorldPartitionActorDescView& ActorDescView) {}
-
-	UE_DEPRECATED(5.4, "Use OnInvalidWorldReference instead")
-	void OnInvalidReferenceLevelScriptStreamed(const IWorldPartitionActorDescInstanceView& ActorDescView) { OnInvalidWorldReference(ActorDescView, EWorldReferenceInvalidReason::ReferencedActorIsSpatiallyLoaded); }
-
-	UE_DEPRECATED(5.4, "Use OnInvalidWorldReference instead")
-	void OnInvalidReferenceLevelScriptDataLayers(const IWorldPartitionActorDescInstanceView& ActorDescView) { OnInvalidWorldReference(ActorDescView, EWorldReferenceInvalidReason::ReferencedActorHasDataLayers); }
-
-	UE_DEPRECATED(5.4, "Use IWorldPartitionActorDescInstanceView version instead")
-	static FString GetActorName(const FWorldPartitionActorDescView& ActorDescView) { return FString(); }
-
-	UE_DEPRECATED(5.4, "Use IWorldPartitionActorDescInstanceView version instead")
-	static FString GetFullActorName(const FWorldPartitionActorDescView& ActorDescView) { return FString(); }
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 #endif

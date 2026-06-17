@@ -7,7 +7,6 @@
 #include "UObject/Object.h"
 
 #include "DelegateTest.generated.h"
-
 #if WITH_TESTS
 
 namespace UE::PixelStreaming2

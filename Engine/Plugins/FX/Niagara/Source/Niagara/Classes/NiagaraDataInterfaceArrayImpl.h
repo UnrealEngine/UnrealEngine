@@ -185,6 +185,7 @@ struct FNiagaraDataInterfaceArrayImplInternal
 
 	NIAGARA_API static const FName Function_ClearName;
 	NIAGARA_API static const FName Function_ResizeName;
+	NIAGARA_API static const FName Function_ResizeAndFillName;
 	NIAGARA_API static const FName Function_SetArrayElemName;
 	NIAGARA_API static const FName Function_AddName;
 	NIAGARA_API static const FName Function_RemoveLastElemName;
@@ -408,7 +409,7 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		{
 			if ( FNDIArrayInstanceData_RenderThread<TArrayType>* InstanceData_RT = PerInstanceData_RenderThread.Find(InstanceID) )
 			{
-				FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
+				FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 				InstanceData_RT->UpdateData(RHICmdList, GameToRenderInstanceData->ArrayData);
 			}
 		}
@@ -607,7 +608,7 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		FNDIArrayInstanceData_GameThread<TArrayType>* InstanceData = PerInstanceData_GameThread.IsEmpty() ? nullptr : PerInstanceData_GameThread.CreateConstIterator().Value();
 		FReadArrayRef ArrayRef(Owner, InstanceData);
 
-		if (!ArrayRef.GetArray().IsValidIndex(Index))
+		if (ArrayRef.GetArray().IsValidIndex(Index))
 		{
 			ValueOut = ArrayRef.GetArray()[Index];
 		}
@@ -648,17 +649,17 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_LengthName)
 		{
 			check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 1);
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMGetLength(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMGetLength);
 		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_IsValidIndexName)
 		{
 			check(BindingInfo.GetNumInputs() == 2 && BindingInfo.GetNumOutputs() == 1);
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMIsValidIndex(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMIsValidIndex);
 		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_LastIndexName)
 		{
 			check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 1);
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMGetLastIndex(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMGetLastIndex);
 		}
 	}
 
@@ -670,32 +671,36 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		{
 			// Note: Outputs is variable based upon type
 			//check(BindingInfo.GetNumInputs() == 2 && BindingInfo.GetNumOutputs() == 1);
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMGetValue(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMGetValue);
 		}
 		// Mutable functions
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_ClearName)
 		{
 			check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 0);
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMClear(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMClear);
 		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_ResizeName)
 		{
 			check(BindingInfo.GetNumInputs() == 2 && BindingInfo.GetNumOutputs() == 0);
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMResize(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMResize);
+		}
+		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_ResizeAndFillName)
+		{
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMResizeAndFill);
 		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_SetArrayElemName)
 		{
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMSetValue(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMSetValue);
 		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_AddName)
 		{
 			// Note: Inputs is variable based upon type
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMPushValue(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMPushValue);
 		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_RemoveLastElemName)
 		{
 			// Note: Outputs is variable based upon type
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMPopValue(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMPopValue);
 		}
 	}
 
@@ -709,15 +714,15 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 	{
 		if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_AtomicAddName)
 		{
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMAtomicAdd(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMAtomicAdd);
 		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_AtomicMinName)
 		{
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMAtomicMin(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMAtomicMin);
 		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_AtomicMaxName)
 		{
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMAtomicMax(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMAtomicMax);
 		}
 	}
 
@@ -794,6 +799,7 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 
 			if ((FunctionInfo.DefinitionName == FNiagaraDataInterfaceArrayImplInternal::Function_ClearName) ||
 				(FunctionInfo.DefinitionName == FNiagaraDataInterfaceArrayImplInternal::Function_ResizeName) ||
+				(FunctionInfo.DefinitionName == FNiagaraDataInterfaceArrayImplInternal::Function_ResizeAndFillName) ||
 				(FunctionInfo.DefinitionName == FNiagaraDataInterfaceArrayImplInternal::Function_SetArrayElemName) ||
 				(FunctionInfo.DefinitionName == FNiagaraDataInterfaceArrayImplInternal::Function_AddName) ||
 				(FunctionInfo.DefinitionName == FNiagaraDataInterfaceArrayImplInternal::Function_RemoveLastElemName))
@@ -1170,6 +1176,33 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		InstanceData->bIsRenderDirty |= bShouldSyncToGpu;
 	}
 
+	void VMResizeAndFill(FVectorVMExternalFunctionContext& Context)
+	{
+		ensureMsgf(Context.GetNumInstances() == 1, TEXT("Setting the number of values in an array with more than one instance, which doesn't make sense"));
+		VectorVM::FUserPtrHandler<FNDIArrayInstanceData_GameThread<TArrayType>> InstanceData(Context);
+		FNDIInputParam<int32>			InNewNum(Context);
+		FNDIInputParam<bool>			InFillNewOnly(Context);
+		FNDIInputParam<TVMArrayType>	InDefaultValue(Context);
+
+		FWriteArrayRef ArrayData(Owner, InstanceData);
+
+		const int32 OldNum = ArrayData.GetArray().Num();
+		const int32 NewNum = FMath::Min(InNewNum.GetAndAdvance(), kSafeMaxElements);
+		ArrayData.GetArray().SetNumUninitialized(NewNum);
+
+		const int32 FirstToFill	= InFillNewOnly.GetAndAdvance() ? OldNum : 0;
+		if (NewNum > FirstToFill)
+		{
+			const TArrayType DefaultValue = InDefaultValue.GetAndAdvance();
+			for (int32 i = FirstToFill; i < NewNum; ++i)
+			{
+				ArrayData.GetArray()[i] = DefaultValue;
+			}
+		}
+
+		InstanceData->bIsRenderDirty |= bShouldSyncToGpu;
+	}
+
 	void VMSetValue(FVectorVMExternalFunctionContext& Context)
 	{
 		VectorVM::FUserPtrHandler<FNDIArrayInstanceData_GameThread<TArrayType>> InstanceData(Context);
@@ -1307,7 +1340,7 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 			{
 				TVMArrayType PreviousValue = FNDIArrayImplHelper<TArrayType>::AtomicMin(&ArrayData.GetArray().GetData()[Index], Value);
 				OutPrevValue.SetAndAdvance(PreviousValue);
-				OutCurrValue.SetAndAdvance(PreviousValue + Value);
+				OutCurrValue.SetAndAdvance(FMath::Min(PreviousValue, Value));
 			}
 			else
 			{
@@ -1342,7 +1375,7 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 			{
 				TVMArrayType PreviousValue = FNDIArrayImplHelper<TArrayType>::AtomicMax(&ArrayData.GetArray().GetData()[Index], Value);
 				OutPrevValue.SetAndAdvance(PreviousValue);
-				OutCurrValue.SetAndAdvance(PreviousValue + Value);
+				OutCurrValue.SetAndAdvance(FMath::Max(PreviousValue, Value));
 			}
 			else
 			{

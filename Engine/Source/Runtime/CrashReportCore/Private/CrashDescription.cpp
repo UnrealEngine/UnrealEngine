@@ -235,7 +235,10 @@ void FPrimaryCrashProperties::ReadXML( const FString& CrashContextFilepath, cons
 	{
 		XmlFile->LoadFile(XmlFilepath);
 	}
+}
 
+void FPrimaryCrashProperties::UpdateDefaults()
+{
 	if (XmlFile->IsValid())
 	{
 		TimeOfCrash = FDateTime::UtcNow().GetTicks();
@@ -422,7 +425,7 @@ namespace CrashDescriptionInternal
 	};
 }
 
-void FPrimaryCrashProperties::MakeCrashEventAttributes(TArray<FAnalyticsEventAttribute>& OutCrashAttributes)
+void FPrimaryCrashProperties::MakeCrashEventAttributes(TArray<FAnalyticsEventAttribute>& OutCrashAttributes) const
 {
 	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("bHasPrimaryData"), bHasPrimaryData));
 	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("CrashVersion"), (int32)CrashVersion));
@@ -512,7 +515,7 @@ void FPrimaryCrashProperties::MakeCrashEventAttributes(TArray<FAnalyticsEventAtt
 	}
 	else
 	{
-		FString KeyName = FString(TEXT("EngineData.InvalidXML"));
+		FString KeyName = FString("EngineData.InvalidXML");
 		OutCrashAttributes.Add(FAnalyticsEventAttribute(*KeyName, true));
 	}
 }
@@ -529,19 +532,17 @@ void FPrimaryCrashProperties::Save()
 	FCrashContextReader
 -----------------------------------------------------------------------------*/
 
-FCrashContext::FCrashContext(const FString& CrashContextFilePath, const TCHAR* Buffer)
+FCrashContext::FCrashContext(const FString& CrashContextFilepath, const TCHAR* Buffer, bool bIsReadOnly)
 {
-	ReadXML(CrashContextFilePath, Buffer);
+	ReadXML(CrashContextFilepath, Buffer);
+	if (!bIsReadOnly)
+	{
+		UpdateDefaults();
+	}
 	SetupPrimaryCrashProperties();
 }
 
-FCrashContext::FCrashContext(const FString& CrashContextFilepath)
-{
-	ReadXML(CrashContextFilepath);
-	SetupPrimaryCrashProperties();
-}
-
-void FCrashContext::SetupPrimaryCrashProperties() 
+void FCrashContext::SetupPrimaryCrashProperties()
 {
 	const bool bIsValid = XmlFile->IsValid();
 	if (bIsValid)
@@ -590,7 +591,7 @@ void FCrashContext::SetupPrimaryCrashProperties()
 		GetCrashProperty( bIsOOM, FGenericCrashContext::RuntimePropertiesTag, TEXT("MemoryStats.bIsOOM"));
 		GetCrashProperty( bLowMemoryWarning, FGenericCrashContext::GameDataTag, TEXT("bLowMemoryCalled"));
 		GetCrashProperty( bInBackground, FGenericCrashContext::GameDataTag, TEXT("bInBackground"));
-		GetCrashProperty( bIsRequestingExit, FGenericCrashContext::GameDataTag, TEXT("IsRequestingExit"));
+		GetCrashProperty( bIsRequestingExit, FGenericCrashContext::RuntimePropertiesTag, TEXT("IsRequestingExit"));
 		GetCrashProperty( CrashScreenshotWidth, FGenericCrashContext::EngineDataTag, TEXT("CrashScreenshotWidth"));
 		GetCrashProperty( CrashScreenshotHeight, FGenericCrashContext::EngineDataTag, TEXT("CrashScreenshotHeight"));
 
@@ -616,10 +617,14 @@ void FCrashContext::SetupPrimaryCrashProperties()
 	FCrashDescription
 -----------------------------------------------------------------------------*/
 
-FCrashWERContext::FCrashWERContext( const FString& WERXMLFilepath )
+FCrashWERContext::FCrashWERContext( const FString& WERXMLFilepath, bool bIsReadOnly )
 	: FPrimaryCrashProperties()
 {
 	ReadXML( WERXMLFilepath );
+	if (!bIsReadOnly)
+	{
+		UpdateDefaults();
+	}
 	CrashGUID = FPaths::GetCleanFilename( FPaths::GetPath( WERXMLFilepath ) );
 
 	const bool bIsValid = XmlFile->IsValid();
@@ -670,7 +675,7 @@ FCrashWERContext::FCrashWERContext( const FString& WERXMLFilepath )
 			{
 				BranchName = ParsedParameters9[0].Replace( TEXT( "+" ), TEXT( "/" ), ESearchCase::CaseSensitive);
 
-				const FString DepotRoot = TEXT( "//depot/" );
+				const FString DepotRoot = "//depot/";
 				if (BranchName.StartsWith( DepotRoot ))
 				{
 					BranchName.MidInline( DepotRoot.Len(), MAX_int32, EAllowShrinking::No );

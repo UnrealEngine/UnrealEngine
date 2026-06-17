@@ -14,7 +14,7 @@ namespace UE::Mass::ObserverManager
 			static TSharedRef<FObserverLock> DummyObserverLock = MakeShareable(new FObserverLock());
 			return DummyObserverLock;
 		}
-	} // Private
+	} // namespace Private
 
 	//-----------------------------------------------------------------------------
 	// FObserverLock
@@ -79,6 +79,8 @@ namespace UE::Mass::ObserverManager
 		// if the creation handle isn't set there are no creation ops we know about
 		if (CreationHandle.IsSet())
 		{
+			UE::TScopeLock ScopeLock(Lock->GetNotificationLock());
+
 			const FBufferedNotification& Notification = Lock->GetCreationNotification(CreationHandle);
 
 			if (const UE::Mass::FEntityCollection* CreatedEntities = Notification.AffectedEntities.TryGet<FEntityCollection>())
@@ -113,4 +115,4 @@ namespace UE::Mass::ObserverManager
 
 		return true;
 	}
-} // UE::Mass::ObserverManager
+} // namespace UE::Mass::ObserverManager

@@ -113,7 +113,7 @@ struct FS3Response
 {
 public:
 
-	FS3Response();
+	FS3Response() = default;
 	
 	FS3Response(const FS3Response& Other);
 	FS3Response(FS3Response&& Other);

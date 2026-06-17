@@ -8,11 +8,13 @@
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
+#include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 #include "Compute/PCGComputeSource.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Compute/Packing/PCGDataCollectionPacking.h"
+#include "Data/PCGTexture2DArrayData.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Helpers/PCGSettingsHelpers.h"
 
@@ -52,6 +54,9 @@ void UPCGComputeKernel::Initialize(const FPCGComputeKernelParams& InParams)
 	ResolvedSettings = InParams.Settings;
 	SettingsPath = ResolvedSettings;
 
+	ResolvedNode = InParams.Node;
+	NodePath = ResolvedNode;
+
 	if (InParams.bLogDescriptions)
 	{
 		PCGKernelFlags |= EPCGComputeKernelFlags::LogDataDescriptions;
@@ -69,6 +74,7 @@ void UPCGComputeKernel::Initialize(const FPCGComputeKernelParams& InParams)
 				KernelOverridableParam.PropertiesNames = OverridableParam.PropertiesNames;
 				KernelOverridableParam.bRequiresGPUReadback = OverridableParam.bRequiresGPUReadback;
 				KernelOverridableParam.bIsPropertyOverriddenByPin = ResolvedSettings->IsPropertyOverriddenByPin(OverridableParam.PropertiesNames);
+				KernelOverridableParam.UnderlyingType = OverridableParam.UnderlyingType;
 			}
 		}
 	}
@@ -95,12 +101,29 @@ const UPCGSettings* UPCGComputeKernel::GetSettings() const
 	return ResolvedSettings;
 }
 
+const UPCGNode* UPCGComputeKernel::GetNode() const
+{
+	if (!ResolvedNode)
+	{
+		FGCScopeGuard Guard;
+		ResolvedNode = NodePath.Get();
+	}
+
+	return ResolvedNode;
+}
+
+bool UPCGComputeKernel::RequiresPostTLASBuildExecutionGroup() const
+{
+	return false;
+}
+
 void UPCGComputeKernel::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(InThis, Collector);
 
 	UPCGComputeKernel* This = CastChecked<UPCGComputeKernel>(InThis);
 	Collector.AddReferencedObject(This->ResolvedSettings);
+	Collector.AddReferencedObject(This->ResolvedNode);
 }
 
 bool UPCGComputeKernel::AreKernelSettingsValid(FPCGContext* InContext) const
@@ -132,23 +155,19 @@ bool UPCGComputeKernel::AreKernelSettingsValid(FPCGContext* InContext) const
 	return !HasStaticValidationErrors();
 }
 
-bool UPCGComputeKernel::IsKernelDataValid(FPCGContext* InContext) const
+bool UPCGComputeKernel::IsKernelDataValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGComputeKernel::IsKernelDataValid);
 
-	// The context can either be a compute graph element context (if the compute graph was successfully created), otherwise
-	// it will be the original CPU node context. We need the former to run the following validation.
-	if (!InContext || !InContext->IsComputeContext())
+	if (!InDataBinding)
 	{
 		return true;
 	}
 
 	const UPCGSettings* Settings = CastChecked<UPCGSettings>(GetSettings());
-	const UPCGNode* Node = Cast<UPCGNode>(Settings->GetOuter());
-	const FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
-	const UPCGDataBinding* DataBinding = Context->DataBinding.Get();
+	const UPCGNode* Node = GetNode();
 
-	if (DataBinding && Node)
+	if (InDataBinding && Node)
 	{
 		TArray<FPCGPinPropertiesGPU> OutputPins;
 		GetOutputPins(OutputPins);
@@ -169,7 +188,7 @@ bool UPCGComputeKernel::IsKernelDataValid(FPCGContext* InContext) const
 					// when looking up the pin data description, so only consider InitPins which actually exist.
 					if (Node->GetInputPin(InitPin))
 					{
-						if (const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = DataBinding->GetCachedKernelPinDataDesc(this, InitPin, /*bIsInputPin=*/true))
+						if (const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InDataBinding->GetCachedKernelPinDataDesc(this, InitPin, /*bIsInputPin=*/true))
 						{
 							const uint32 InputNumData = InputDesc->GetDataDescriptions().Num();
 
@@ -206,6 +225,18 @@ bool UPCGComputeKernel::IsKernelDataValid(FPCGContext* InContext) const
 	return true;
 }
 
+// Deprecated (5.8)
+bool UPCGComputeKernel::IsKernelDataValid(FPCGContext* InContext) const
+{
+	const UPCGDataBinding* DataBinding = nullptr;
+	if (InContext && InContext->IsComputeContext())
+	{
+		DataBinding = static_cast<FPCGComputeGraphContext*>(InContext)->DataBinding.Get();
+	}
+
+	return IsKernelDataValid(DataBinding, InContext);
+}
+
 #if WITH_EDITOR
 FString UPCGComputeKernel::GetCookedSource(FPCGGPUCompilationContext& InOutContext) const
 {
@@ -226,8 +257,29 @@ void UPCGComputeKernel::GatherAdditionalSources(TArray<TObjectPtr<UComputeSource
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Default additional compute source '%s' could not be resolved for kernel '%s'."), *AdditionalSourcePath.ToString(), *GetName());
+			UE_LOGF(LogPCG, Error, "Default additional compute source '%ls' could not be resolved for kernel '%ls'.", *AdditionalSourcePath.ToString(), *GetName());
 		}
+	}
+}
+
+void UPCGComputeKernel::CreateKernelParamsDataInterface(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& InOutDataInterfaces) const
+{
+	if (CachedOverridableParams.IsEmpty())
+	{
+		return;
+	}
+
+	// Check if a subclass already added a KernelParamsDataInterface (or a derived class).
+	const bool bAlreadyHasKernelParamsDI = InOutDataInterfaces.ContainsByPredicate([](const TObjectPtr<UComputeDataInterface>& DataInterface)
+	{
+		return DataInterface && DataInterface->IsA<UPCGKernelParamsDataInterface>();
+	});
+
+	if (!bAlreadyHasKernelParamsDI)
+	{
+		TObjectPtr<UPCGKernelParamsDataInterface> KernelParamsDI = InOutContext.NewObject_AnyThread<UPCGKernelParamsDataInterface>(InObjectOuter);
+		KernelParamsDI->SetProducerKernel(this);
+		InOutDataInterfaces.Add(KernelParamsDI);
 	}
 }
 
@@ -255,6 +307,8 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 	check(InBinding);
 
 	const FPCGPinPropertiesGPUStruct& Props = OutputPinProps.PropertiesGPU;
+
+	const int32 MaximumOutputDataCount = PCGComputeHelpers::GetMaxOutputDataCount(OutputPinProps.AllowedTypes);
 
 	if (Props.InitializationMode == EPCGPinInitMode::FromInputPins)
 	{
@@ -411,16 +465,23 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 
 					DataDesc.SetTagStringKeys(InputDataDesc.GetTagStringKeys());
 					DataDesc.AllocateProperties(InputDataDesc.GetAllocatedProperties());
+
+					if (OutPinDesc->GetDataDescriptions().Num() >= MaximumOutputDataCount)
+					{
+						break;
+					}
 				}
 			}
 			// Take pairs of datas, where the pairs are given by each data of each pin to each data of every other pin.
 			else if (Props.DataMultiplicity == EPCGDataMultiplicity::CartesianProduct)
 			{
-				for (int InputPinIndex = 0; InputPinIndex < NumInitPins; ++InputPinIndex)
+				bool bDone = false;
+
+				for (int InputPinIndex = 0; InputPinIndex < NumInitPins && !bDone; ++InputPinIndex)
 				{
 					const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InputDescs[InputPinIndex];
 
-					for (int OtherInputPinIndex = InputPinIndex + 1; OtherInputPinIndex < NumInitPins; ++OtherInputPinIndex)
+					for (int OtherInputPinIndex = InputPinIndex + 1; OtherInputPinIndex < NumInitPins && !bDone; ++OtherInputPinIndex)
 					{
 						const TSharedPtr<const FPCGDataCollectionDesc> OtherInputDesc = InputDescs[OtherInputPinIndex];
 
@@ -475,6 +536,17 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 								}
 
 								DataDesc.AllocateProperties(InputDataDesc.GetAllocatedProperties() | OtherInputDataDesc.GetAllocatedProperties());
+
+								bDone = OutPinDesc->GetDataDescriptions().Num() >= MaximumOutputDataCount;
+								if (bDone)
+								{
+									break;
+								}
+							}
+
+							if (bDone)
+							{
+								break;
 							}
 						}
 					}
@@ -500,7 +572,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 					MaxDataCount = FMath::Max(MaxDataCount, DataCount);
 				}
 
-				AddDataPairwise(MaxDataCount);
+				AddDataPairwise(FMath::Min(MaxDataCount, MaximumOutputDataCount));
 			}
 			else
 			{
@@ -509,7 +581,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 		}
 		else if (Props.DataCountMode == EPCGDataCountMode::Fixed)
 		{
-			AddDataPairwise(Props.DataCount);
+			AddDataPairwise(FMath::Min(Props.DataCount, MaximumOutputDataCount));
 		}
 		else
 		{
@@ -522,27 +594,107 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 		{
 			Desc.ScaleElementCount(Multiplier);
 		}
+
+		if (OutputPinProps.AllowedTypes.IsChildOf(EPCGDataType::BaseTexture) || OutputPinProps.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
+		{
+			// This code assumes texture output pins are single data.
+			ensure(MaximumOutputDataCount == 1);
+			const FPCGDataDesc* InputDesc = (!InputDescs.IsEmpty() && InputDescs[0] && !InputDescs[0]->GetDataDescriptions().IsEmpty()) ? &InputDescs[0]->GetDataDescriptions()[0] : nullptr;
+
+			if (OutputPinProps.PropertiesGPU.TextureFormatInheritanceMode == EPCGPropertyInheritanceMode::FromInput && InputDesc)
+			{
+				OutPinDesc->SetRenderTargetFormatForAllData(InputDesc->GetRenderTargetFormat());
+			}
+			else
+			{
+				OutPinDesc->SetRenderTargetFormatForAllData(OutputPinProps.PropertiesGPU.TextureFormat);
+			}
+
+			if (OutputPinProps.PropertiesGPU.TextureFilterInheritanceMode == EPCGPropertyInheritanceMode::FromInput && InputDesc)
+			{
+				OutPinDesc->SetTextureFilterForAllData(InputDesc->GetTextureFilter());
+			}
+			else
+			{
+				OutPinDesc->SetTextureFilterForAllData(OutputPinProps.PropertiesGPU.TextureFilter);
+			}
+
+			if (OutputPinProps.PropertiesGPU.TextureArraySizeInheritanceMode == EPCGPropertyInheritanceMode::FromInput && InputDesc)
+			{
+				OutPinDesc->SetTextureArraySizeForAllData(InputDesc->GetTextureArraySize());
+			}
+			else
+			{
+				OutPinDesc->SetTextureArraySizeForAllData(OutputPinProps.PropertiesGPU.TextureArraySize);
+			}
+
+			if (OutputPinProps.PropertiesGPU.TextureTransformInheritanceMode == EPCGPropertyInheritanceMode::FromInput && InputDesc)
+			{
+				OutPinDesc->SetTextureTransformForAllData(InputDesc->GetTextureTransform());
+			}
+			else if (!OutputPinProps.PropertiesGPU.bInitializeTextureTransformFromGenerationVolume && OutputPinProps.PropertiesGPU.TextureTransformInheritanceMode == EPCGPropertyInheritanceMode::Custom)
+			{
+				OutPinDesc->SetTextureTransformForAllData(OutputPinProps.PropertiesGPU.TextureTransform);
+			}
+			else
+			{
+				TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
+				if (FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr)
+				{
+					OutPinDesc->SetTextureTransformForAllData(UPCGTexture2DBaseData::ComputeTransform(Context->ExecutionSource.Get()));
+				}
+			}
+		}
 	}
 	else if (Props.InitializationMode == EPCGPinInitMode::Custom)
 	{
-		for (int I = 0; I < Props.DataCount; ++I)
+		TArray<FPCGDataDesc>& DataDescriptions = OutPinDesc->GetDataDescriptionsMutable();
+
+		const int32 DataCount = FMath::Min(Props.DataCount, MaximumOutputDataCount);
+
+		for (int I = 0; I < DataCount; ++I)
 		{
+			FPCGDataDesc* DataDesc = nullptr;
+
 			const EPCGElementDimension ElementDimension = PCGComputeHelpers::GetElementDimension(OutputPinProps.AllowedTypes);
 
 			if (ElementDimension == EPCGElementDimension::One)
 			{
-				OutPinDesc->GetDataDescriptionsMutable().Emplace(OutputPinProps.AllowedTypes, Props.ElementCount);
+				DataDesc = &OutPinDesc->GetDataDescriptionsMutable().Emplace_GetRef(OutputPinProps.AllowedTypes, Props.ElementCount);
 			}
 			else if (ElementDimension == EPCGElementDimension::Two)
 			{
-				OutPinDesc->GetDataDescriptionsMutable().Emplace(OutputPinProps.AllowedTypes, Props.NumElements2D);
+				DataDesc = &OutPinDesc->GetDataDescriptionsMutable().Emplace_GetRef(OutputPinProps.AllowedTypes, Props.NumElements2D);
+			}
+			else if (ElementDimension == EPCGElementDimension::Three && OutputPinProps.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
+			{
+				DataDesc = &OutPinDesc->GetDataDescriptionsMutable().Emplace_GetRef(OutputPinProps.AllowedTypes, FIntVector3(Props.NumElements2D.X, Props.NumElements2D.Y, Props.TextureArraySize));
 			}
 			else
 			{
 				// Not supported yet.
 				checkNoEntry();
 			}
+		}
 
+		if (OutputPinProps.AllowedTypes.IsChildOf(EPCGDataType::BaseTexture) || OutputPinProps.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
+		{
+			OutPinDesc->SetRenderTargetFormatForAllData(OutputPinProps.PropertiesGPU.TextureFormat);
+			OutPinDesc->SetTextureFilterForAllData(OutputPinProps.PropertiesGPU.TextureFilter);
+			OutPinDesc->SetTextureArraySizeForAllData(OutputPinProps.PropertiesGPU.TextureArraySize);
+
+			if (OutputPinProps.PropertiesGPU.bInitializeTextureTransformFromGenerationVolume)
+			{
+				TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
+				if (FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr)
+				{
+					OutPinDesc->SetTextureTransformForAllData(UPCGTexture2DBaseData::ComputeTransform(Context->ExecutionSource.Get()));
+				}
+			}
+			else
+			{
+				OutPinDesc->SetTextureTransformForAllData(OutputPinProps.PropertiesGPU.TextureTransform);
+			}
 		}
 	}
 	else
@@ -578,7 +730,7 @@ bool UPCGComputeKernel::ValidatePCGNode(TArray<FPCGKernelLogEntry>& OutLogEntrie
 		// They would require compiling two versions of the kernel graph and branching dynamically at execution time.
 		// Note, nothing currently validates that params of this nature are not overridden, so implement new overrides with caution.
 
-		const UPCGNode* Node = Cast<UPCGNode>(Settings->GetOuter());
+		const UPCGNode* Node = GetNode();
 		const UPCGPin* Pin = Node ? Node->GetInputPin(PCGPinConstants::DefaultParamsLabel) : nullptr;
 
 		if (Pin && Pin->IsConnected())
@@ -611,7 +763,7 @@ bool UPCGComputeKernel::AreInputEdgesValid(TArray<FPCGKernelLogEntry>& OutLogEnt
 {
 	bool bAllEdgesValid = true;
 
-	if (const UPCGNode* Node = Cast<UPCGNode>(GetOuter()))
+	if (const UPCGNode* Node = GetNode())
 	{
 		for (const UPCGPin* InputPin : Node->GetInputPins())
 		{
@@ -623,7 +775,7 @@ bool UPCGComputeKernel::AreInputEdgesValid(TArray<FPCGKernelLogEntry>& OutLogEnt
 			for (const UPCGEdge* InputEdge : InputPin->Edges)
 			{
 				const UPCGPin* UpstreamPin = InputEdge ? InputEdge->GetOtherPin(InputPin) : nullptr;
-				if (UpstreamPin && InputPin->GetCompatibilityWithOtherPin(UpstreamPin) != EPCGDataTypeCompatibilityResult::Compatible)
+				if (UpstreamPin && !InputPin->IsCompatible(UpstreamPin))
 				{
 #if PCG_KERNEL_LOGGING_ENABLED
 					OutLogEntries.Emplace(FText::Format(

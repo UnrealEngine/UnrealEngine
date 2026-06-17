@@ -4,10 +4,6 @@
 #include "ChaosCloth/ChaosWeightMapTarget.h"
 #include "ChaosCloth/ChaosClothPrivate.h"
 #include "ClothingSimulation.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Components/SkeletalMeshComponent.h"
-#include "ClothingAsset.h"
-#endif
 #include "Components/SkinnedMeshComponent.h"
 #include "Containers/ArrayView.h"
 #include "Async/ParallelFor.h"

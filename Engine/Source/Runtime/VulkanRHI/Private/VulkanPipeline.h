@@ -62,7 +62,7 @@ void GetVulkanGfxShaders(FVulkanDevice* Device, const FVulkanGraphicsPipelineSta
 struct FVulkanShaderHashes
 {
 	uint32 Hash;
-	FSHAHash Stages[ShaderStage::MaxNumStages];
+	FShaderHash Stages[ShaderStage::MaxNumStages];
 
 	FVulkanShaderHashes();
 	FVulkanShaderHashes(const FGraphicsPipelineStateInitializer& PSOInitializer);
@@ -275,6 +275,7 @@ struct FGfxPipelineDesc
 #else
 	FVulkanShaderHashes ShaderHashes;
 #endif
+	uint64 SpecializationKey;
 
 	struct FRenderTargets
 	{
@@ -456,6 +457,11 @@ struct FGfxPipelineDesc
 		}
 #endif
 
+		if (SpecializationKey != In.SpecializationKey)
+		{
+			return false;
+		}
+
 		if (!(RenderTargets == In.RenderTargets))
 		{
 			return false;
@@ -501,7 +507,7 @@ public:
 
 	void RebuildCache();
 
-	FVulkanComputePipeline* GetOrCreateComputePipeline(FVulkanComputeShader* ComputeShader);
+	FVulkanComputePipeline* GetOrCreateComputePipeline(const FComputePipelineStateInitializer& Initializer);
 	void NotifyDeletedComputePipeline(FVulkanComputePipeline* Pipeline);
 
 	VkResult CreateRayTracingPipeline(const VkRayTracingPipelineCreateInfoKHR& CreateInfo, bool bIsPartial, VkPipeline& OutPipeline);
@@ -519,7 +525,7 @@ private:
 	void DestroyCache();
 
 	FGraphicsPipelineStateRHIRef RHICreateGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer);
-	FVulkanComputePipeline* RHICreateComputePipelineState(FRHIComputeShader* ComputeShaderRHI);
+	FVulkanComputePipeline* RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer);
 	void NotifyDeletedGraphicsPSO(FRHIGraphicsPipelineState* PSO);
 	bool CreateGfxPipelineFromEntry(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
 	bool CreateGfxPipelineFromLibrary(FVulkanGraphicsPipelineState& GraphicsPipelineState, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
@@ -538,7 +544,7 @@ private:
 	VkResult CreateVKPipeline(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], const VkGraphicsPipelineCreateInfo& PipelineInfo, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
 
 	FVulkanLayout* FindOrAddLayout(const FVulkanDescriptorSetsLayoutInfo& DescriptorSetLayoutInfo, bool bGfxLayout, bool bUsesBindless);
-	FVulkanComputePipeline* CreateComputePipelineFromShader(FVulkanComputeShader* Shader);
+	FVulkanComputePipeline* CreateComputePipeline(const FComputePipelineStateInitializer& Initializer);
 
 	/** LRU Related functions */
 	void TickLRU();
@@ -637,6 +643,9 @@ private:
 		void Save(FArchive& Ar);
 		bool Load(FArchive& Ar);
 	};
+
+	static constexpr uint32 MaxNumSpecializationConstants = 32;
+	TStaticArray<VkSpecializationMapEntry, MaxNumSpecializationConstants> SpecializationMapEntries;
 };
 
 struct VulkanResourceFrameCounter
@@ -704,7 +713,7 @@ protected:
 class FVulkanComputePipeline : public FVulkanPipeline, public FRHIComputePipelineState
 {
 public:
-	FVulkanComputePipeline(FVulkanDevice* InDevice, FVulkanComputeShader* InShader);
+	FVulkanComputePipeline(FVulkanDevice* InDevice, const FComputePipelineStateInitializer& Initializer);
 	virtual ~FVulkanComputePipeline();
 
 	const FVulkanShaderHeader& GetShaderCodeHeader() const
@@ -717,18 +726,21 @@ public:
 		return *Layout;
 	}
 
-	void Bind(VkCommandBuffer CmdBuffer)
-	{
-		VulkanRHI::vkCmdBindPipeline(CmdBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, Pipeline);
-	}
+	void Bind(FVulkanCommandBuffer& CommandBuffer);
 
 	bool UsesBindless() const
 	{
 		return bUsesBindless;
 	}
 
+	const FSpecializationContainerType& GetSpecializationConstants() const
+	{
+		return SpecializationConstants;
+	}
+
 protected:
 	const bool bUsesBindless;
+	const FSpecializationContainerType SpecializationConstants;
 };
 
 class FVulkanGraphicsPipelineState : public FRHIGraphicsPipelineState
@@ -737,34 +749,31 @@ public:
 	FVulkanGraphicsPipelineState(FVulkanDevice* Device, const FGraphicsPipelineStateInitializer& PSOInitializer, const FGfxPipelineDesc& Desc, FVulkanPSOKey* Key);
 	~FVulkanGraphicsPipelineState();
 
-	inline const FVulkanVertexInputStateInfo& GetVertexInputState() const
+	const FVulkanVertexInputStateInfo& GetVertexInputState() const
 	{
 		return VertexInputState;
 	}
 
-	inline const FVulkanLayout& GetLayout() const
+	const FVulkanLayout& GetLayout() const
 	{
 		return *Layout;
 	}
 
-	inline void Bind(VkCommandBuffer CmdBuffer)
-	{
-		VulkanRHI::vkCmdBindPipeline(CmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, VulkanPipeline);
-	}
+	void Bind(FVulkanCommandBuffer& CommandBuffer);
 
-	inline const uint64 GetShaderKey(EShaderFrequency Frequency) const
+	const uint64 GetShaderKey(EShaderFrequency Frequency) const
 	{
 		ShaderStage::EStage Stage = ShaderStage::GetStageForFrequency(Frequency);
 		return ShaderKeys[Stage];
 	}
 
-	inline const FVulkanShader* GetVulkanShader(EShaderFrequency Frequency) const
+	const FVulkanShader* GetVulkanShader(EShaderFrequency Frequency) const
 	{
 		ShaderStage::EStage Stage = ShaderStage::GetStageForFrequency(Frequency);
 		return VulkanShaders[Stage];
 	}
 
-	inline VkPipeline GetVulkanPipeline() const
+	VkPipeline GetVulkanPipeline() const
 	{
 		return VulkanPipeline;
 	}
@@ -776,8 +785,8 @@ public:
 		case SF_Vertex: return static_cast<FVulkanVertexShader*>(VulkanShaders[ShaderStage::Vertex]);
 		case SF_Pixel: return static_cast<FVulkanPixelShader*>(VulkanShaders[ShaderStage::Pixel]);
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-		case SF_Mesh: return static_cast<FVulkanGeometryShader*>(VulkanShaders[ShaderStage::Mesh]);
-		case SF_Amplification: return static_cast<FVulkanGeometryShader*>(VulkanShaders[ShaderStage::Task]);
+		case SF_Mesh: return static_cast<FVulkanMeshShader*>(VulkanShaders[ShaderStage::Mesh]);
+		case SF_Amplification: return static_cast<FVulkanTaskShader*>(VulkanShaders[ShaderStage::Task]);
 #endif
 #if VULKAN_SUPPORTS_GEOMETRY_SHADERS
 		case SF_Geometry: return static_cast<FVulkanGeometryShader*>(VulkanShaders[ShaderStage::Geometry]);
@@ -811,6 +820,7 @@ public:
 	FVulkanDevice* Device;
 	const FGfxPipelineDesc Desc;
 	FVulkanShader* VulkanShaders[ShaderStage::NumGraphicsStages];
+	FSpecializationContainerType SpecializationConstants[ShaderStage::NumGraphicsStages];
 	const FVulkanRenderPass* RenderPass;
 
 
@@ -835,6 +845,36 @@ public:
 #endif
 
 };
+
+// Returns a structure with all input attachments pre-configured
+inline VkRenderingInputAttachmentIndexInfo GetDefaultRenderingInputAttachmentIndexInfo(uint32 NumColorAttachments)
+{
+	static uint32 InputAttachmentIndices[] = {
+		(uint32)FVulkanShaderHeader::EAttachmentType::Depth,
+		(uint32)FVulkanShaderHeader::EAttachmentType::Color0,
+		(uint32)FVulkanShaderHeader::EAttachmentType::Color1,
+		(uint32)FVulkanShaderHeader::EAttachmentType::Color2,
+		(uint32)FVulkanShaderHeader::EAttachmentType::Color3,
+		(uint32)FVulkanShaderHeader::EAttachmentType::Color4,
+		(uint32)FVulkanShaderHeader::EAttachmentType::Color5,
+		(uint32)FVulkanShaderHeader::EAttachmentType::Color6,
+		(uint32)FVulkanShaderHeader::EAttachmentType::Color7,
+	};
+
+	static_assert(UE_ARRAY_COUNT(InputAttachmentIndices) == (uint32)FVulkanShaderHeader::EAttachmentType::Count,
+		"Missing input attachment indices in static array!");
+
+	VkRenderingInputAttachmentIndexInfo RenderingInputAttachmentIndexInfo = {
+			.sType = VK_STRUCTURE_TYPE_RENDERING_INPUT_ATTACHMENT_INDEX_INFO,
+			.pNext = nullptr,
+			.colorAttachmentCount = NumColorAttachments,
+			.pColorAttachmentInputIndices = &InputAttachmentIndices[(uint32)FVulkanShaderHeader::EAttachmentType::Color0],
+			.pDepthInputAttachmentIndex = &InputAttachmentIndices[(uint32)FVulkanShaderHeader::EAttachmentType::Depth],
+			.pStencilInputAttachmentIndex = nullptr
+	};
+	return RenderingInputAttachmentIndexInfo;
+}
+
 
 template<>
 struct TVulkanResourceTraits<class FRHIComputePipelineState>

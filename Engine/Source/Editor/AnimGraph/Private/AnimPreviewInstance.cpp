@@ -417,6 +417,7 @@ void FAnimPreviewInstanceProxy::AddKeyToSequence(UAnimSequence* Sequence, float 
 void FAnimPreviewInstanceProxy::SetDebugSkeletalMeshComponent(USkeletalMeshComponent* InSkeletalMeshComponent)
 {
 	CopyPoseNode.SourceMeshComponent = InSkeletalMeshComponent;
+	CopyPoseNode.bCopyCurves = true;
 	CopyPoseNode.Initialize_AnyThread(FAnimationInitializeContext(this));
 }
 

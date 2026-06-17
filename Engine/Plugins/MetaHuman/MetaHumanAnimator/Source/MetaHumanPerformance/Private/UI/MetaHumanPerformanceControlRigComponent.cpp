@@ -147,7 +147,7 @@ void UMetaHumanPerformanceControlRigComponent::SpawnControlRigShapes()
 			if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlElement->Settings.ShapeName, ShapeLibraries, {}))
 			{
 				Param.MeshTransform = ShapeDef->Transform;
-				Param.StaticMesh = ShapeDef->StaticMesh;
+				Param.Proxy = ShapeDef->GetShapeProxy();
 				Param.Material = ShapeDef->Library->DefaultMaterial;
 				Param.ColorParameterName = ShapeDef->Library->MaterialColorParameter;
 			}

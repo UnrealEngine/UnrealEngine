@@ -28,7 +28,23 @@ namespace UE::Editor::ContentBrowser::Private
 {
 	class SContentBrowserSourceTree;
 	class SContentBrowserSourceTreeArea;
+}
 
+template<>
+struct TWidgetTypeTraits<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTree>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+template<>
+struct TWidgetTypeTraits<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTreeArea>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+
+namespace UE::Editor::ContentBrowser::Private
+{
 	/** The Content Browser Source Tree, containing "Favorites", etc. */
 	class SContentBrowserSourceTree : public SCompoundWidget
 	{
@@ -100,9 +116,16 @@ namespace UE::Editor::ContentBrowser::Private
 		/** Removes a slot from this panel which contains the specified SWidget
 		 *
 		 * @param InSlotWidget The widget to match when searching through the slots
-		 * @returns The index in the children array where the slot was removed and -1 if no slot was found matching the widget
+		 * @returns The index in the children array where the slot was removed and INDEX_NONE if no slot was found matching the widget
 		 */
 		int32 RemoveSlot(const TSharedRef<SWidget>& InSlotWidget);
+
+		/** Removes a slot from this panel at the specified slot index
+		 *
+		 * @param InIndex The index of the slot to remove
+		 * @returns The index in the children array where the slot was removed and INDEX_NONE if there was no slot at that index
+		 */
+		int32 RemoveSlotAt(int32 InIndex);
 
 		/** Removes all children from the panel. */
 		void ClearChildren();
@@ -185,6 +208,10 @@ namespace UE::Editor::ContentBrowser::Private
 		void LoadSettings(const FString& InIniFilename, const FString& InIniSection, const FString& InSettingsString);
 
 		bool HasSearch() const { return Search.IsValid(); }
+		
+		virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+		virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+		virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
 		TSharedPtr<SSearchToggleButton> GetSearchToggleButton() const;
 

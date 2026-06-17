@@ -67,6 +67,12 @@ public:
 		GetProxyOnGameThread<FPCapPropLiveLinkAnimInstanceProxy>().PoseNode.DynamicConstraintOffset = DynamicOffset;
 	}
 	
+	UFUNCTION(BlueprintCallable, Category = "Performance Capture|Prop")
+	void SetGlobalScale(float GlobalScale)
+	{
+		GetProxyOnGameThread<FPCapPropLiveLinkAnimInstanceProxy>().PoseNode.GlobalScale = GlobalScale;
+	}
+	
 	//Not exposed to Blueprint
 	bool GetEnableLiveLinkEvaluation()
 	{

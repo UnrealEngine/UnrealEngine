@@ -9,7 +9,8 @@
 
 #define UE_API COMMONUI_API
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FSimpleButtonBaseGroupDelegate, UCommonButtonBase*, AssociatedButton, int32, ButtonIndex);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FSimpleButtonBaseGroupDelegate, UCommonButtonBase*, AssociatedButton, int32, ButtonIndex );
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FButtonLostSelectionDelegate, UCommonButtonBase*, PreviouslySelectedButton);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE( FOnSelectionCleared );
 
 /** 
@@ -42,16 +43,18 @@ public:
 	/** 
 	 * Selects the next button in the group 
 	 * @param bAllowWrap Whether to wrap to the first button if the last one is currently selected
+	 * @param bAllowSound Whether the selected button should play its click sound
 	 */
 	UFUNCTION(BlueprintCallable, Category = BaseButtonGroup)
-	UE_API void SelectNextButton(bool bAllowWrap = true);
+	UE_API void SelectNextButton(bool bAllowWrap = true, const bool bAllowSound = true);
 
 	/** 
 	 * Selects the previous button in the group 
 	 * @param bAllowWrap Whether to wrap to the first button if the last one is currently selected
+	 * @param bAllowSound Whether the selected button should play its click sound
 	 */
 	UFUNCTION(BlueprintCallable, Category = BaseButtonGroup)
-	UE_API void SelectPreviousButton(bool bAllowWrap = true);
+	UE_API void SelectPreviousButton(bool bAllowWrap = true, const bool bAllowSound = true);
 
 	/**
 	 * Selects a button at a specific index in the group. Clears all selection if given an invalid index.
@@ -86,6 +89,9 @@ public:
 	UE_API void ForEach(TFunctionRef<void(UCommonButtonBase&, int32)> Functor);
 
 	DECLARE_EVENT_TwoParams(UCommonButtonGroupBase, FNativeSimpleButtonBaseGroupDelegate, UCommonButtonBase*, int32);
+
+	UPROPERTY(BlueprintAssignable)
+	FButtonLostSelectionDelegate OnSelectedButtonLostSelection;
 
 	UPROPERTY(BlueprintAssignable)
 	FSimpleButtonBaseGroupDelegate OnSelectedButtonBaseChanged;

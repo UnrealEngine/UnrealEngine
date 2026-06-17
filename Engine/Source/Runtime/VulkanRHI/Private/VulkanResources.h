@@ -7,6 +7,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RHICommandList.h"
 #include "VulkanPlatform.h"
 #include "VulkanConfiguration.h"
 #include "VulkanState.h"
@@ -90,7 +91,7 @@ public:
 
 struct FGfxPipelineDesc;
 
-class FVulkanShaderModule : public FThreadSafeRefCountedObject
+class FVulkanShaderModule : public FRefCountedObject
 {
 	static FVulkanDevice* Device;
 	VkShaderModule ActualShaderModule;
@@ -146,7 +147,7 @@ public:
 		return CreateHandle(Desc, Layout, LayoutHash);
 	}
 
-	inline const FString& GetDebugName() const
+	const FString& GetDebugName() const
 	{
 		return CodeHeader.DebugName;
 	}
@@ -162,7 +163,7 @@ public:
 		return CodeHeader;
 	}
 
-	inline uint64 GetShaderKey() const
+	uint64 GetShaderKey() const
 	{
 		return ShaderKey;
 	}
@@ -181,6 +182,7 @@ public:
 		TArray<uint32> UncompressedCode;
 	public:
 		TArrayView<uint32> GetCodeView() {return CodeView;}
+		int32 GetCodeSizeInBytes() {return CodeView.Num() * sizeof(uint32);}
 	};
 
 	inline FSpirvCode GetSpirvCode() const
@@ -202,6 +204,19 @@ public:
 		return bUsesBindless;
 	}
 
+	void WaitForAsyncCompile()
+	{
+		if (AsyncCompileTask.IsValid() && !AsyncCompileTask->IsComplete())
+		{
+			AsyncCompileTask->Wait();
+		}
+	}
+
+	VkShaderEXT GetShaderObject() const
+	{
+		return ShaderObject;
+	}
+
 protected:
 
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
@@ -216,6 +231,8 @@ protected:
 	bool							bUsesBindless = false;
 
 	VkPipeline						PipelineLibrary = VK_NULL_HANDLE;
+	VkShaderEXT						ShaderObject = VK_NULL_HANDLE;
+	FGraphEventRef					AsyncCompileTask;
 
 protected:
 	class FSpirvContainer
@@ -249,6 +266,8 @@ protected:
 	friend class FVulkanComputeShaderState;
 	friend class FVulkanComputePipeline;
 	friend class FVulkanShaderFactory;
+	friend class FVulkanShaderObjectManager;
+	friend class FVulkanGenericPlatform;
 };
 
 /** This represents a vertex shader that hasn't been combined with a specific declaration to create a bound shader. */
@@ -267,17 +286,17 @@ public:
 	enum { StaticFrequency = ShaderType };
 
 	// IRefCountedObject interface.
-	virtual FReturnedRefCountValue AddRef() const override final
+	virtual void AddRef() const override final
 	{
-		return FReturnedRefCountValue{FRHIResource::AddRef()};
+		FRHIResource::AddRef();
 	}
-	virtual uint32 Release() const override final
+	virtual FReturnedRefCountValue Release() const override final
 	{
-		return FRHIResource::Release();
+		return FReturnedRefCountValue{ FRHIResource::Release() };
 	}
-	virtual uint32 GetRefCount() const override final
+	virtual FReturnedRefCountValue GetRefCount() const override final
 	{
-		return FRHIResource::GetRefCount();
+		return FReturnedRefCountValue{ FRHIResource::GetRefCount() };
 	}
 };
 
@@ -312,17 +331,17 @@ public:
 	TRefCountPtr<FVulkanShaderModule> GetOrCreateHandle(uint32 ModuleIdentifier);
 
 	// IRefCountedObject interface.
-	virtual FReturnedRefCountValue AddRef() const override final
+	virtual void AddRef() const override final
 	{
-		return FReturnedRefCountValue{FRHIResource::AddRef()};
+		FRHIResource::AddRef();
 	}
-	virtual uint32 Release() const override final
+	virtual FReturnedRefCountValue Release() const override final
 	{
-		return FRHIResource::Release();
+		return FReturnedRefCountValue{ FRHIResource::Release() };
 	}
-	virtual uint32 GetRefCount() const override final
+	virtual FReturnedRefCountValue GetRefCount() const override final
 	{
-		return FRHIResource::GetRefCount();
+		return FReturnedRefCountValue{ FRHIResource::GetRefCount() };
 	}
 };
 
@@ -426,8 +445,6 @@ struct FVulkanTextureViewDesc
 	uint32 GetHash() const;
 };
 
-VkDescriptorType GetVkDescriptorTypeForViewDesc(const FRHIViewDesc& ViewDesc);
-
 class FVulkanView
 {
 public:
@@ -481,7 +498,7 @@ public:
 		AccelerationStructure = TStorage::IndexOfType<FAccelerationStructureView>(),
 	};
 
-	FVulkanView(FVulkanDevice& InDevice, VkDescriptorType InDescriptorType);
+	FVulkanView(FVulkanDevice& InDevice, ERHIDescriptorType InDescriptorType);
 
 	~FVulkanView();
 
@@ -523,25 +540,20 @@ public:
 		return BindlessHandle;
 	}
 
-	VkDescriptorType GetDescriptorType() const
-	{
-		return DescriptorType;
-	}
-
 protected:
 	void InitAsTextureView(const FVulkanContextArray& Contexts, VkImage InImage, const FVulkanTextureViewDesc& ViewDesc);
 
 private:
 	FVulkanDevice& Device;
 	FRHIDescriptorHandle BindlessHandle;
-	const VkDescriptorType DescriptorType;
+	const ERHIDescriptorType DescriptorType;
 	TStorage Storage;
 };
 
 class FVulkanLinkedView : public FVulkanView, public TIntrusiveLinkedList<FVulkanLinkedView>
 {
 protected:
-	FVulkanLinkedView(FVulkanDevice& Device, VkDescriptorType DescriptorType)
+	FVulkanLinkedView(FVulkanDevice& Device, ERHIDescriptorType DescriptorType)
 		: FVulkanView(Device, DescriptorType)
 	{}
 
@@ -768,20 +780,10 @@ public:
 			((ImageUsageFlags & VK_IMAGE_USAGE_SAMPLED_BIT) != 0);
 	}
 
-	VkImageLayout GetDefaultLayout() const
-	{
-		return DefaultLayout;
-	}
-
-	void SetDefaultLayout(VkImageLayout InDefaultLayout)
-	{
-		DefaultLayout = InDefaultLayout;
-	}
-
 	VULKANRHI_API VkDeviceMemory GetAllocationHandle() const;
 	VULKANRHI_API uint64 GetAllocationOffset() const;
 
-	static void InternalLockWrite(FVulkanContextCommon& Context, FVulkanTexture* Surface, const VkBufferImageCopy& Region, VulkanRHI::FStagingBuffer* StagingBuffer);
+	static void InternalLockWrite(FVulkanContextCommon& Context, FVulkanTexture* Surface, const VkBufferImageCopy& Region, VulkanRHI::FStagingBuffer* StagingBuffer, bool bNeedsTransitions);
 
 	const FVulkanCpuReadbackBuffer* GetCpuReadbackBuffer() const { return CpuReadbackBuffer; }
 
@@ -821,7 +823,6 @@ private:
 	VkImageAspectFlags FullAspectMask = 0;
 	VkImageAspectFlags PartialAspectMask = 0;
 	FVulkanCpuReadbackBuffer* CpuReadbackBuffer = nullptr;
-	VkImageLayout DefaultLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
 	// Views with lifetime tied to this image
 	TMap<uint32, FVulkanView*> InternalViews;
@@ -962,41 +963,49 @@ public:
 	const TArray<TRefCountPtr<FRHIResource>>& GetResourceTable() const { return ResourceTable; }
 
 	void UpdateResourceTable(const FRHIUniformBufferLayout& InLayout, const void* Contents, int32 ResourceNum);
-	void UpdateResourceTable(FRHIResource** Resources, int32 ResourceNum);
+	void UpdateResourceTable(TArrayView<FRHIResource*> Resources);
 
-	inline VkBuffer GetBufferHandle() const
+	VkBuffer GetBufferHandle() const
 	{
 		return Allocation.GetBufferHandle();
 	}
 
-	inline uint32 GetOffset() const
+	uint32 GetOffset() const
 	{
 		return Allocation.Offset;
 	}
 
-	inline void UpdateAllocation(VulkanRHI::FVulkanAllocation& NewAlloc)
+	const VulkanRHI::FVulkanAllocation& GetAllocation() const
 	{
-		NewAlloc.Swap(Allocation);
+		return Allocation;
 	}
 
-	inline bool IsUniformView() const
+	bool IsUniformView() const
 	{
 		return UniformViewSRV != nullptr;
 	}
+
+	FRHIDescriptorHandle GetBindlessHandle() const override
+	{
+		return BindlessHandle;
+	}
 	
-	FRHIDescriptorHandle GetBindlessHandle();
+	void UpdateBindlessHandle(const FVulkanContextArray& Contexts, bool bImmediate);
 	VkDeviceAddress GetDeviceAddress() const;
 
 	void SetupUniformBufferView();
 
-public:
-	FVulkanDevice* Device;
-	VulkanRHI::FVulkanAllocation Allocation;
-	EUniformBufferUsage Usage;
+	void AllocateMemory(const void* InitialData);
 
+public:
+	const EUniformBufferUsage Usage;
+
+protected:
+
+	FVulkanDevice& Device;
+	VulkanRHI::FVulkanAllocation Allocation;
 	FRHIDescriptorHandle BindlessHandle;
-	VkDeviceAddress CachedDeviceAddress = 0;
-	FRHIShaderResourceView* UniformViewSRV;
+	FRHIShaderResourceView* UniformViewSRV = nullptr;
 };
 
 class FVulkanUnorderedAccessView final : public FRHIUnorderedAccessView, public FVulkanLinkedView

@@ -83,7 +83,7 @@ bool FDisplayClusterClusterNodeCtrlBase::StartServerWithLogs(const TSharedPtr<ID
 {
 	if (!Server)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Invalid server instance (nullptr)"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Invalid server instance (nullptr)", *GetControllerName());
 		return false;
 	}
 
@@ -91,11 +91,11 @@ bool FDisplayClusterClusterNodeCtrlBase::StartServerWithLogs(const TSharedPtr<ID
 
 	if (bResult)
 	{
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Server '%s' started at [%s:%u]"), *GetControllerName(), *Server->GetName(), *Address, Port);
+		UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Server '%ls' started at [%ls:%u]", *GetControllerName(), *Server->GetName(), *Address, Port);
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Server '%s' failed to start at [%s:%u]"), *GetControllerName(), *Server->GetName(), *Address, Port);
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Server '%ls' failed to start at [%ls:%u]", *GetControllerName(), *Server->GetName(), *Address, Port);
 	}
 
 	return bResult;
@@ -105,7 +105,7 @@ bool FDisplayClusterClusterNodeCtrlBase::StartServerWithLogs(const TSharedPtr<ID
 {
 	if (!Server)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Invalid server instance (nullptr)"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Invalid server instance (nullptr)", *GetControllerName());
 		return false;
 	}
 
@@ -115,16 +115,16 @@ bool FDisplayClusterClusterNodeCtrlBase::StartServerWithLogs(const TSharedPtr<ID
 	{
 		if (TcpListener->IsListening())
 		{
-			UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Server '%s' started at [%s:%u]"), *GetControllerName(), *Server->GetName(), *TcpListener->GetListeningHost(), TcpListener->GetListeningPort());
+			UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Server '%ls' started at [%ls:%u]", *GetControllerName(), *Server->GetName(), *TcpListener->GetListeningHost(), TcpListener->GetListeningPort());
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Server '%s' is awaiting for the listener to start"), *GetControllerName(), *Server->GetName());
+			UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Server '%ls' is awaiting for the listener to start", *GetControllerName(), *Server->GetName());
 		}
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Server '%s' failed to start at [%s:%u]"), *GetControllerName(), *Server->GetName(), *TcpListener->GetListeningHost(), TcpListener->GetListeningPort());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Server '%ls' failed to start at [%ls:%u]", *GetControllerName(), *Server->GetName(), *TcpListener->GetListeningHost(), TcpListener->GetListeningPort());
 	}
 
 	return bResult;
@@ -134,7 +134,7 @@ bool FDisplayClusterClusterNodeCtrlBase::StartClientWithLogs(IDisplayClusterClie
 {
 	if (!Client)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Invalid client instance (nullptr)"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Invalid client instance (nullptr)", *GetControllerName());
 		return false;
 	}
 
@@ -142,11 +142,11 @@ bool FDisplayClusterClusterNodeCtrlBase::StartClientWithLogs(IDisplayClusterClie
 
 	if (bResult)
 	{
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - client '%s' connected to [%s:%u]"), *GetControllerName(), *Client->GetName(), *Address, Port);
+		UE_LOGF(LogDisplayClusterCluster, Log, "%ls - client '%ls' connected to [%ls:%u]", *GetControllerName(), *Client->GetName(), *Address, Port);
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - client '%s' couldn't connect to [%s:%u]"), *GetControllerName(), *Client->GetName(), *Address, Port);
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - client '%ls' couldn't connect to [%ls:%u]", *GetControllerName(), *Client->GetName(), *Address, Port);
 	}
 
 	return bResult;

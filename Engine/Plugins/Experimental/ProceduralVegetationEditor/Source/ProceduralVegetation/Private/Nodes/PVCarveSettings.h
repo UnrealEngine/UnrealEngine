@@ -19,7 +19,8 @@ public:
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationCarve")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
-	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Yellow; }
+	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual FText GetCategoryOverride() const override;
 
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{EPVRenderType::PointData}; }
 #endif
@@ -30,8 +31,8 @@ protected:
 
 	virtual FPCGElementPtr CreateElement() const override;
 
-private:
-	UPROPERTY(EditAnywhere, Category = "Carve", meta = (ShowOnlyInnerProperties))
+public:
+	UPROPERTY(EditAnywhere, Category = "Carve", meta = (ShowOnlyInnerProperties, PCG_Overridable))
 	FPVCarveParams CarveSettings;
 };
 

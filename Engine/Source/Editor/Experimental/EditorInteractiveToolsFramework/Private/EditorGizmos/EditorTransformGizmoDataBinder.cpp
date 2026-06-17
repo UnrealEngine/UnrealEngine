@@ -7,6 +7,8 @@
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorGizmos/TransformGizmo.h"
 #include "EditorViewportClient.h"
+#include "UnrealEdGlobals.h"
+#include "Editor/UnrealEdEngine.h"
 
 FEditorTransformGizmoDataBinder::~FEditorTransformGizmoDataBinder()
 {
@@ -89,6 +91,21 @@ void FEditorTransformGizmoDataBinder::BindToInitializedGizmo(UTransformGizmo* In
 		InProxy->OnEndTransformEdit.AddSP(this, &FEditorTransformGizmoDataBinder::OnProxyEndTransformEdit);
 	}
 	
+	if (!InProxy->OnBeginPivotEdit.IsBoundToObject(this))
+	{
+		InProxy->OnBeginPivotEdit.AddSP(this, &FEditorTransformGizmoDataBinder::OnProxyBeginPivotEdit);
+	}
+	
+	if (!InProxy->OnPivotChanged.IsBoundToObject(this))
+	{
+		InProxy->OnPivotChanged.AddSP(this, &FEditorTransformGizmoDataBinder::OnProxyPivotChanged);
+	}
+	
+	if (!InProxy->OnEndPivotEdit.IsBoundToObject(this))
+	{
+		InProxy->OnEndPivotEdit.AddSP(this, &FEditorTransformGizmoDataBinder::OnProxyEndPivotEdit);
+	}
+	
 	BoundGizmos.Add(InGizmo);
 }
 
@@ -108,6 +125,10 @@ void FEditorTransformGizmoDataBinder::UnbindFromGizmo(UTransformGizmo* InGizmo, 
 	// unbind InProxy OnBeginTransformEdit/OnTransformChanged/OnEndTransformEdit etc here if needed
 	InProxy->OnBeginTransformEdit.RemoveAll(this);
 	InProxy->OnEndTransformEdit.RemoveAll(this);
+	
+	InProxy->OnBeginPivotEdit.RemoveAll(this);
+	InProxy->OnPivotChanged.RemoveAll(this);
+	InProxy->OnEndPivotEdit.RemoveAll(this);
 	
 	BoundGizmos.Remove(InGizmo);
 }
@@ -135,4 +156,25 @@ void FEditorTransformGizmoDataBinder::OnProxyTransformChanged(UTransformProxy* I
 void FEditorTransformGizmoDataBinder::OnProxyEndTransformEdit(UTransformProxy* InTransformProxy)
 {
 	bHasTransformChanged = false;
+}
+
+void FEditorTransformGizmoDataBinder::OnProxyBeginPivotEdit(UTransformProxy* InTransformProxy)
+{
+	if (UEditorTransformGizmoContextObject* Context = WeakContext.Get())
+	{
+		Context->bIsManipulatingPivot = true;
+	}
+}
+
+void FEditorTransformGizmoDataBinder::OnProxyPivotChanged(UTransformProxy* InTransformProxy, FTransform InTransform)
+{
+	
+}
+
+void FEditorTransformGizmoDataBinder::OnProxyEndPivotEdit(UTransformProxy* InTransformProxy)
+{
+	if (UEditorTransformGizmoContextObject* Context = WeakContext.Get())
+	{
+		Context->bIsManipulatingPivot = false;
+	}
 }

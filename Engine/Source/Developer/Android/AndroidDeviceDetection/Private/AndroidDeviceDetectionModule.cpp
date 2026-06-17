@@ -5,6 +5,11 @@
 =============================================================================*/
 
 #include "CoreTypes.h"
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #include "Async/EventCount.h"
 #include "HAL/UnrealMemory.h"
 #include "Containers/Array.h"
@@ -35,7 +40,6 @@
 #include "Internationalization/Regex.h"
 
 #if WITH_EDITOR
-#include "PIEPreviewDeviceProfileSelectorModule.h"
 #include "IDesktopPlatform.h"
 #include "DesktopPlatformModule.h"
 #include "Framework/Application/SlateApplication.h"
@@ -64,8 +68,8 @@ public:
 		DeviceMap(InDeviceMap),
 		DeviceMapLock(InDeviceMapLock),
 		ADBPathCheckLock(InADBPathCheckLock),
-		HasADBPath(false),
-		ForceCheck(false)
+		bHasADBPath(false),
+		bForceCheck(false)
 	{
 		TcpMessagingModule = FModuleManager::LoadModulePtr<ITcpMessagingModule>("TcpMessaging");
 	}
@@ -98,17 +102,17 @@ public:
 		for (int32 LoopCount = 10;;)
 		{
 			// query when we have waited 'GAndroidDeviceDetectionPollInterval' seconds.
-			if (LoopCount++ >= GAndroidDeviceDetectionPollInterval || ForceCheck)
+			if (LoopCount++ >= GAndroidDeviceDetectionPollInterval || bForceCheck.load(std::memory_order_relaxed))
 			{
 				// Make sure we have an ADB path before checking
 				FScopeLock PathLock(ADBPathCheckLock);
-				if (HasADBPath)
+				if (bHasADBPath)
 				{
 					QueryConnectedDevices();
 				}
 
 				LoopCount = 0;
-				ForceCheck = false;
+				bForceCheck = false;
 			}
 
 			{
@@ -130,12 +134,12 @@ public:
 		GetPropCommand = MoveTemp(InGetPropCommand);
 		bGetExtensionsViaSurfaceFlinger = InbGetExtensionsViaSurfaceFlinger;
 
-		HasADBPath = !ADBPath.IsEmpty();
+		bHasADBPath = !ADBPath.IsEmpty();
 		// Force a check next time we go around otherwise it can take over 10sec to find devices
-		ForceCheck = HasADBPath;	
+		bForceCheck = bHasADBPath;
 
 		// If we have no path then clean the existing devices out
-		if (!HasADBPath && DeviceMap.Num() > 0)
+		if (!bHasADBPath && DeviceMap.Num() > 0)
 		{
 			DeviceMap.Reset();
 		}
@@ -285,6 +289,16 @@ private:
 				FString GPUVendorString = ExtractNextToken(StartIndex, SurfaceFlingerOutput, TEXT(","));
 				outGPUFamily = ExtractNextToken(StartIndex, SurfaceFlingerOutput, TEXT(","));
 				outGLVersion = ExtractNextToken(StartIndex, SurfaceFlingerOutput, TEXT("\n"));
+
+				// ANGLE-based devices report the GL version as "ANGLE (<GPU Name>)"
+				{
+					FRegexPattern AnglePattern(TEXT("ANGLE\\s*\\((.+)\\)"));
+					FRegexMatcher AngleMatcher(AnglePattern, outGLVersion);
+					if (AngleMatcher.FindNext())
+					{
+						outGPUFamily = AngleMatcher.GetCaptureGroup(1);
+					}
+				}
 			}
 		}
 	}
@@ -735,9 +749,7 @@ private:
 					{
 						41899,	// Network file server, DEFAULT_TCP_FILE_SERVING_PORT in NetworkMessage.h
 						1981,	// Unreal Insights data collection, TraceInsightsModule.cpp
-#if UE_WITH_ZEN
 						UE::Zen::IsDefaultServicePresent() ? UE::Zen::GetDefaultServiceInstance().GetEndpoint().GetPort() : uint16(0), // Zen Store, usually defaults to 8558
-#endif
 						0 // end of list
 					};
 
@@ -885,8 +897,8 @@ private:
 	FCriticalSection* DeviceMapLock;
 
 	FCriticalSection* ADBPathCheckLock;
-	bool HasADBPath;
-	bool ForceCheck;
+	bool bHasADBPath;
+	std::atomic_bool bForceCheck;
 
 	ITcpMessagingModule* TcpMessagingModule;
 };
@@ -902,30 +914,10 @@ public:
 		// create and fire off our device detection thread
 		DetectionThreadRunnable = new FAndroidDeviceDetectionRunnable(DeviceMap, &DeviceMapLock, &ADBPathCheckLock);
 		DetectionThread = FRunnableThread::Create(DetectionThreadRunnable, TEXT("FAndroidDeviceDetectionRunnable"));
-
-#if WITH_EDITOR
-		// add some menu options just for Android
-		FPIEPreviewDeviceModule* PIEPreviewDeviceModule = FModuleManager::LoadModulePtr<FPIEPreviewDeviceModule>(TEXT("PIEPreviewDeviceProfileSelector"));
-		PIEPreviewDeviceModule->AddToDevicePreviewMenuDelegates.AddLambda([this](const FText& CategoryName, class FMenuBuilder& MenuBuilder)
-			{
-				if (CategoryName.CompareToCaseIgnored(FText::FromString(TEXT("Android"))) == 0)
-				{
-					CreatePIEPreviewMenu(MenuBuilder);
-				}
-			});
-#endif
 	}
 
 	virtual ~FAndroidDeviceDetection()
 	{
-#if WITH_EDITOR
-		FPIEPreviewDeviceModule* PIEPreviewDeviceModule = FModuleManager::GetModulePtr<FPIEPreviewDeviceModule>(TEXT("PIEPreviewDeviceProfileSelector"));
-		if (PIEPreviewDeviceModule != nullptr)
-		{
-			PIEPreviewDeviceModule->AddToDevicePreviewMenuDelegates.Remove(DelegateHandle);
-		}
-#endif
-
 		if (DetectionThreadRunnable && DetectionThread)
 		{
 			DetectionThreadRunnable->Stop();
@@ -983,11 +975,11 @@ public:
 				if (!FileReader)
 				{
 					FileReader = IFileManager::Get().CreateFileReader(*FString([@"~/.bash_profile" stringByExpandingTildeInPath]));
-					UE_LOG(LogCore, Warning, TEXT(".zshrc is missing. Falling back to .bash_profile."));
+					UE_LOGF(LogCore, Warning, ".zshrc is missing. Falling back to .bash_profile.");
 				}
 				else
 				{
-					UE_LOG(LogCore, Warning, TEXT(".zshrc is missing. Falling back to .bashrc."));
+					UE_LOGF(LogCore, Warning, ".zshrc is missing. Falling back to .bashrc.");
 				}
 			}
 #endif
@@ -1106,6 +1098,7 @@ public:
 			DeviceSpecs.ScaleFactors = { 0.25f, 0.5f, 0.75f, 1.0f };
 
 			// Android specific values
+			DeviceSpecs.AndroidProperties.Version = ANDROID_DEVICE_PROPERTIES_VERSION;
 			DeviceSpecs.AndroidProperties.AndroidVersion = DeviceInfo->HumanAndroidVersion;
 			DeviceSpecs.AndroidProperties.DeviceModel = DeviceInfo->Model;
 			DeviceSpecs.AndroidProperties.DeviceMake = DeviceInfo->DeviceBrand;
@@ -1123,21 +1116,10 @@ public:
 
 			// OpenGL ES 3.x
 			bOpenGL3x = DeviceInfo->OpenGLVersionString.Contains(TEXT("OpenGL ES 3"));
-			if (bOpenGL3x)
-			{
-				DeviceSpecs.AndroidProperties.GLES31RHIState.MaxTextureDimensions = 4096;
-				DeviceSpecs.AndroidProperties.GLES31RHIState.MaxShadowDepthBufferSizeX = 2048;
-				DeviceSpecs.AndroidProperties.GLES31RHIState.MaxShadowDepthBufferSizeY = 2048;
-				DeviceSpecs.AndroidProperties.GLES31RHIState.MaxCubeTextureDimensions = 2048;
-				DeviceSpecs.AndroidProperties.GLES31RHIState.SupportsRenderTargetFormat_PF_G8 = true;
-				DeviceSpecs.AndroidProperties.GLES31RHIState.SupportsRenderTargetFormat_PF_FloatRGBA = DeviceInfo->GLESExtensions.Contains(TEXT("GL_EXT_color_buffer_half_float"));
-				DeviceSpecs.AndroidProperties.GLES31RHIState.SupportsMultipleRenderTargets = true;
-			}
-
 			// OpenGL ES 2.0 devices are no longer supported.
 			if (!bOpenGL3x)
 			{
-				UE_LOG(LogCore, Warning, TEXT("Cannot export device info, a minimum of OpenGL ES 3 is required."));
+				UE_LOGF(LogCore, Warning, "Cannot export device info, a minimum of OpenGL ES 3 is required.");
 				return;
 			}
 		} // FScopeLock ExportLock released

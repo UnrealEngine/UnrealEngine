@@ -139,11 +139,11 @@ void UProfileGo::Tick(float DeltaTime)
 bool UProfileGo::Run(UProfileGoSubsystem* InSubsystem, const TCHAR* InProfileName, const TCHAR* InProfileArgs)
 {
 	FString InName = InProfileName;
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("UProfileGo::ProfileGo(UWorld*, InProfileName = \"%s\", InProfileArgs = \"%s\")"), InProfileName, InProfileArgs);
+	UE_LOGF(LogAutomatedPerfTest, Log, "UProfileGo::ProfileGo(UWorld*, InProfileName = \"%ls\", InProfileArgs = \"%ls\")", InProfileName, InProfileArgs);
 
 	if (!InSubsystem)
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("InSubsystem is nullptr! Aborting ProfileGo."));
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "InSubsystem is nullptr! Aborting ProfileGo.");
 		return false;
 	}
 
@@ -153,13 +153,13 @@ bool UProfileGo::Run(UProfileGoSubsystem* InSubsystem, const TCHAR* InProfileNam
 		// Try to replace the scenario string with the contents of the given file
 		if (FFileHelper::LoadFileToString(InName, &FPlatformFileManager::Get().GetPlatformFile(), *InName))
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Read file at %s to set profilego scenario: %s"), InProfileName, *InName);
+			UE_LOGF(LogAutomatedPerfTest, Log, "Read file at %ls to set profilego scenario: %ls", InProfileName, *InName);
 			// Remove newline characters which are convenient to use when writing these files
 			InName.ReplaceInline(TEXT("\n"), TEXT(""));
 		}
 		else
 		{
-			UE_LOG(LogAutomatedPerfTest, Error, TEXT("Failed to read profilego scenario from file at %s"), InProfileName);
+			UE_LOGF(LogAutomatedPerfTest, Error, "Failed to read profilego scenario from file at %ls", InProfileName);
 			return false;
 		}
 	}
@@ -257,7 +257,7 @@ void UProfileGo::AddNewProfileGoCollection(FProfileGoCollectionAPT NewCollection
 {
 	if (GetCollectionTemplates().ContainsByPredicate([NewCollection](FProfileGoCollectionAPT Collection) { return Collection.Name.Equals(NewCollection.Name); }))
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Collection named %s already exists!"), *NewCollection.Name);
+		UE_LOGF(LogAutomatedPerfTest, Log, "Collection named %ls already exists!", *NewCollection.Name);
 		return;
 	}
 
@@ -267,25 +267,25 @@ void UProfileGo::AddNewProfileGoCollection(FProfileGoCollectionAPT NewCollection
 	{
 		if (!GetScenarioTemplates().ContainsByPredicate([ScenarioName](FProfileGoScenarioAPT Scenario) { return Scenario.Name.Equals(ScenarioName); }))
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Scenario named %s does not exist! Cannot add a Collection containing an undefined Scenario. Use AddNewProfileGoScenario first."), *ScenarioName);
+			UE_LOGF(LogAutomatedPerfTest, Log, "Scenario named %ls does not exist! Cannot add a Collection containing an undefined Scenario. Use AddNewProfileGoScenario first.", *ScenarioName);
 			return;
 		}
 	}
 
 	GetCollectionTemplates().Add(NewCollection);
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Added new collection named %s"), *NewCollection.Name);
+	UE_LOGF(LogAutomatedPerfTest, Log, "Added new collection named %ls", *NewCollection.Name);
 }
 
 void UProfileGo::AddNewProfileGoScenario(FProfileGoScenarioAPT NewScenario)
 {
 	if (GetScenarioTemplates().ContainsByPredicate([NewScenario](FProfileGoScenarioAPT Scenario) { return Scenario.Name.Equals(NewScenario.Name); }))
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Scenario named %s already exists!"), *NewScenario.Name);
+		UE_LOGF(LogAutomatedPerfTest, Log, "Scenario named %ls already exists!", *NewScenario.Name);
 		return;
 	}
 
 	GetScenarioTemplates().Add(NewScenario);
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Added new scenario named %s"), *NewScenario.Name);
+	UE_LOGF(LogAutomatedPerfTest, Log, "Added new scenario named %ls", *NewScenario.Name);
 }
 
 bool UProfileGo::AddScenariosToCurrentRequest(TArray<FProfileGoScenarioAPT> Scenarios, int InsertIndex /*= INDEX_NONE*/)
@@ -332,7 +332,8 @@ bool UProfileGo::AddScenariosToCurrentRequest(const TCHAR* ProfileName, bool bEr
 	}
 	else if (bErrorIfNotFound)
 	{
-		AbortWithError(TEXT("Could not find expected scenario or collection named %s. Aborting profilego!"));
+		FString AbortMessage = FString::Printf(TEXT("Could not find expected scenario or collection named %s. Aborting profilego!"), ProfileName);
+		AbortWithError(*AbortMessage);
 	}
 
 	return false;
@@ -371,7 +372,7 @@ bool UProfileGo::TryFindScenarios(const TCHAR* ProfileName, TArray<FProfileGoSce
 		}
 		else
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Scenario named %s does not exist! Skipping."), *TrimmedScenarioName);
+			UE_LOGF(LogAutomatedPerfTest, Log, "Scenario named %ls does not exist! Skipping.", *TrimmedScenarioName);
 		}
 	}
 
@@ -405,7 +406,7 @@ bool UProfileGo::WaitForLoadingAndStreaming(UWorld* InWorld, float DeltaTime, bo
 
 		if (NumUnfinishedRequests > 0)
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("TickSettling: Texture streaming did not finish %i requests within %s seconds. Retrying settle."), NumUnfinishedRequests, *FString::SanitizeFloat(StreamingBlockTimeLimit));
+			UE_LOGF(LogAutomatedPerfTest, Log, "TickSettling: Texture streaming did not finish %i requests within %ls seconds. Retrying settle.", NumUnfinishedRequests, *FString::SanitizeFloat(StreamingBlockTimeLimit));
 			return true;
 		}
 		// Only when we've completed the final full update of all resources can we consider resource streaming "done"
@@ -416,14 +417,14 @@ bool UProfileGo::WaitForLoadingAndStreaming(UWorld* InWorld, float DeltaTime, bo
 	if (IsAsyncLoading())
 	{
 		bLoadInProgress = true;
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("TickSettling: Waiting On AsyncLoading"));
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "TickSettling: Waiting On AsyncLoading");
 	}
 
-	static TWeakObjectPtr<UWorldPartitionSubsystem> WorldPartition = UWorld::GetSubsystem<UWorldPartitionSubsystem>(InWorld);
+	TWeakObjectPtr<UWorldPartitionSubsystem> WorldPartition = UWorld::GetSubsystem<UWorldPartitionSubsystem>(InWorld);
 	// Ensure world partition streaming completes. Should be redundant with above IsStreamingInLevels()
 	if (WorldPartition.Get() && !WorldPartition->IsAllStreamingCompleted())
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("TickSettling: Waiting On World Partition Level Streaming"));
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "TickSettling: Waiting On World Partition Level Streaming");
 		bLoadInProgress = true;
 	}
 
@@ -431,7 +432,7 @@ bool UProfileGo::WaitForLoadingAndStreaming(UWorld* InWorld, float DeltaTime, bo
 	if (GShaderCompilingManager && GShaderCompilingManager->GetNumOutstandingJobs())
 	{
 		GShaderCompilingManager->FinishAllCompilation();
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("TickSettling: Waiting On Shaders"));
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "TickSettling: Waiting On Shaders");
 		bLoadInProgress = true;
 	}
 
@@ -441,7 +442,7 @@ bool UProfileGo::WaitForLoadingAndStreaming(UWorld* InWorld, float DeltaTime, bo
 		ResourceStreamingIteration++;
 		if (!bResourceStreamingCompleted)
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("TickSettling: Waiting On Resource Streaming Final update"));
+			UE_LOGFMT(LogAutomatedPerfTest, Log, "TickSettling: Waiting On Resource Streaming Final update");
 			bLoadInProgress = true;
 		}
 	}
@@ -468,7 +469,7 @@ void UProfileGo::LoadFromJSON(const FString& Filename)
 {
 	if (!FPaths::FileExists(Filename))
 	{
-		UE_LOG(LogAutomatedPerfTest, Warning, TEXT("ProfileGo::LoadFromJSON: '%s' not found."), *Filename);
+		UE_LOGF(LogAutomatedPerfTest, Warning, "ProfileGo::LoadFromJSON: '%ls' not found.", *Filename);
 		return;
 	}
 
@@ -714,7 +715,7 @@ void UProfileGo::TickCompletedScenario(float DeltaTime)
 		//AdjustCVarsForScenarioEnd();
 
 		const int TotalScenarios = CurrentRequest->ScenarioResults.Num() + CurrentRequest->PendingScenarios.Num();
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Completed Scenario %s. (%d/%d)"), *CurrentResult.Scenario.Name, CurrentRequest->ScenarioResults.Num(), TotalScenarios);
+		UE_LOGF(LogAutomatedPerfTest, Log, "Completed Scenario %ls. (%d/%d)", *CurrentResult.Scenario.Name, CurrentRequest->ScenarioResults.Num(), TotalScenarios);
 		return;
 	}
 
@@ -937,7 +938,7 @@ void UProfileGo::ClientMessage(const TCHAR* InMsg)
 		Controller->ClientMessage(InMsg);
 	}
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("%s"), InMsg);
+	UE_LOGF(LogAutomatedPerfTest, Log, "%ls", InMsg);
 }
 
 void UProfileGo::StartCommandLog(const FProfileGoCommandAPT& ProfileGoCommand)
@@ -1067,7 +1068,7 @@ bool UProfileGo::TryGenerateScenariosForCurrentRequest(const TCHAR* InProfileNam
 		bOutCommandResult = false;
 		if (Found != nullptr)
 		{
-			UE_LOG(LogAutomatedPerfTest, Verbose, TEXT("ProfileGo: Using command handler '%s' to generate scenario '%s'"), *Found->Key, *ScenarioCommand);
+			UE_LOGF(LogAutomatedPerfTest, Verbose, "ProfileGo: Using command handler '%ls' to generate scenario '%ls'", *Found->Key, *ScenarioCommand);
 		    // ExecuteIfBound not supported for delegates with return type
 			bOutCommandResult = Found->Value.IsBound() ? Found->Value.Execute(ScenarioCommand, ProfileArgs) : false;
 			return true;
@@ -1101,7 +1102,7 @@ bool UProfileGo::TryParseValue(const TCHAR* Stream, const TCHAR* ParamName, FStr
 		}
 		else
 		{
-			UE_LOG(LogAutomatedPerfTest, Error, TEXT("Failed to read profilego param %s from file at %s"), ParamName, *OutValue);
+			UE_LOGF(LogAutomatedPerfTest, Error, "Failed to read profilego param %ls from file at %ls", ParamName, *OutValue);
 		}
 	}
 
@@ -1110,7 +1111,7 @@ bool UProfileGo::TryParseValue(const TCHAR* Stream, const TCHAR* ParamName, FStr
 
 void UProfileGo::ExecuteProfileGoCommand(const FProfileGoCommandAPT& ProfileGoCommand)
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Executing command: %s"), *ProfileGoCommand.Command);
+	UE_LOGF(LogAutomatedPerfTest, Log, "Executing command: %ls", *ProfileGoCommand.Command);
 	StartCommandLog(ProfileGoCommand);
 
 	// Block further commands until receiving a callback to signal the command has finished or timeout after a max wait
@@ -1128,24 +1129,18 @@ void UProfileGo::ExecuteProfileGoCommand(const FProfileGoCommandAPT& ProfileGoCo
 
 	if (TryHandleProfileGoCommandString(ProfileGoCommand) == false)
 	{
-		// TODO This name replacement should happen in just one place
-		FProfileGoScenarioResultAPT& CurrentResult = CurrentRequest->CurrentResult;
-		FString CommandString = ProfileGoCommand.Command;
-		FString ScenarioName = FPaths::MakeValidFileName(CurrentResult.Scenario.Name);
-		ScenarioName = ScenarioName.Replace(TEXT(" "), TEXT("_"));
-		CommandString.ReplaceInline(TEXT("{Location}"), *ScenarioName);
 		// regular console command
 #if PLATFORM_IOS
-		if (CommandString.Contains(TEXT("profilegpu")) == false && CommandString.Contains(TEXT("screenshot")) == false)
+		if (ProfileGoCommand.Command.Contains(TEXT("profilegpu")) == false && ProfileGoCommand.Command.Contains(TEXT("screenshot")) == false)
 #endif
 		{
 			if (!ProfileGoCommand.CopyOutputToGameLog && ResultsFile)
 			{
-				GEngine->Exec(GetWorld(), *CommandString, *ResultsFile);
+				GEngine->Exec(GetWorld(), *ProfileGoCommand.Command, *ResultsFile);
 			}
 			else
 			{
-				ConsoleCommand(*CommandString);
+				ConsoleCommand(*ProfileGoCommand.Command);
 			}
 		}
 	}
@@ -1191,6 +1186,8 @@ bool UProfileGo::TryHandleProfileGoCommandString(const FProfileGoCommandAPT& Pro
 	ScenarioName = ScenarioName.Replace(TEXT(" "), TEXT("_"));
 	CommandString.ReplaceInline(TEXT("{Location}"), *ScenarioName);
 
+	const_cast<FProfileGoCommandAPT&>(ProfileGoCommand).Command = CommandString;
+
 	const auto FindAndExecuteHandler = [&](bool& bOutCommandResult)
 	{
 		TPair<FString, CommandHandlerDelegate>* Found = Algo::FindByPredicate(CommandHandlers, 
@@ -1202,7 +1199,7 @@ bool UProfileGo::TryHandleProfileGoCommandString(const FProfileGoCommandAPT& Pro
 		bOutCommandResult = false;
 		if (Found != nullptr)
 		{
-			UE_LOG(LogAutomatedPerfTest, Verbose, TEXT("ProfileGo: Using command handler for '%s' to run '%s'"), *Found->Key, *CommandString);
+			UE_LOGF(LogAutomatedPerfTest, Verbose, "ProfileGo: Using command handler for '%ls' to run '%ls'", *Found->Key, *CommandString);
 		    // ExecuteIfBound not supported for delegates with return type
 			bOutCommandResult = Found->Value.IsBound() ? Found->Value.Execute(CommandString, ProfileGoCommand) : false;
 			return true;
@@ -1250,7 +1247,7 @@ void UProfileGo::RegisterInternalCommandDelegates()
 
 		if (CsvProfiler->IsCapturing())
 		{
-			UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Tried to begin csvprofile when csvprofiler was already capturing!"));
+			UE_LOGFMT(LogAutomatedPerfTest, Warning, "Tried to begin csvprofile when csvprofiler was already capturing!");
 		}
 		else
 		{
@@ -1285,7 +1282,7 @@ void UProfileGo::RegisterInternalCommandDelegates()
 
 			if (UAutomatedPerfTestControllerBase* const Controller = ProfileGoSubsystem->GetTestController())
 			{
-				FileName = Controller ? Controller->GetCSVFilename() + FileName : FileName;
+				FileName = Controller ? Controller->GetTestID() + FileName : FileName;
 				Controller->TryStartCSVProfiler(FileName, DestinationFolder, CaptureFrames);
 			}
 			else
@@ -1329,7 +1326,7 @@ void UProfileGo::RegisterInternalCommandDelegates()
 #if CSV_PROFILER
 		if (!FCsvProfiler::Get()->IsCapturing())
 		{
-			UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Tried to end csvprofile when csvprofiler was not capturing!"));
+			UE_LOGFMT(LogAutomatedPerfTest, Warning, "Tried to end csvprofile when csvprofiler was not capturing!");
 		}
 		else
 		{
@@ -1447,13 +1444,13 @@ void UProfileGo::RegisterInternalGeneratedScenarioDelegates()
 
 				if (!NewBounds.IsValid)
 				{
-					UE_LOG(LogAutomatedPerfTest, Error, TEXT("No valid bounds specified and world doesn't have one either! Skipping scenario %s"), *ProfileName);
+					UE_LOGF(LogAutomatedPerfTest, Error, "No valid bounds specified and world doesn't have one either! Skipping scenario %ls", *ProfileName);
 					return false;
 				}
 
 				if (!NewBounds.IsInside(GridOrigin))
 				{
-					UE_LOG(LogAutomatedPerfTest, Error, TEXT("Grid origin (%s) is not inside grid bounds (%s)! Skipping scenario %s"), *GridOrigin.ToCompactString(), *NewBounds.ToString(), *ProfileName);
+					UE_LOGF(LogAutomatedPerfTest, Error, "Grid origin (%ls) is not inside grid bounds (%ls)! Skipping scenario %ls", *GridOrigin.ToCompactString(), *NewBounds.ToString(), *ProfileName);
 					return false;
 				}
 
@@ -1509,7 +1506,7 @@ void UProfileGo::RegisterInternalGeneratedScenarioDelegates()
 								{
 									ScenarioName.Appendf(TEXT("x%i"), NumAngles);
 								}
-								ScenarioName.Appendf(TEXT("-%ix%i"), i, j);
+								ScenarioName.Appendf(TEXT("-%llix%lli"), i, j);
 								if (NumAngles > 1)
 								{
 									ScenarioName.Appendf(TEXT("x%i"), SavedRotations + 1);
@@ -1534,7 +1531,7 @@ void UProfileGo::RegisterInternalGeneratedScenarioDelegates()
 				}
 				else
 				{
-					UE_LOG(LogAutomatedPerfTest, Error, TEXT("Grid steps are not specified! Skipping scenario %s"), *ProfileName);
+					UE_LOGF(LogAutomatedPerfTest, Error, "Grid steps are not specified! Skipping scenario %ls", *ProfileName);
 					return false;
 				}
 			}
@@ -1849,11 +1846,11 @@ bool UProfileGo::FindBestStandingPoint(UWorld* InWorld, FVector StartXyHalfHeigh
 
 	if (!InWorld)
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("InWorld is nullptr! Cannot trace for best standing point."));
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "InWorld is nullptr! Cannot trace for best standing point.");
 		return false;
 	}
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Line casting from %s to %s"), *TraceStart.ToString(), *TraceEnd.ToString());
+	UE_LOGF(LogAutomatedPerfTest, Log, "Line casting from %ls to %ls", *TraceStart.ToString(), *TraceEnd.ToString());
 	bool bTracedHit = false;
 	FHitResult WaterHit;
 	// TODO: Allow customization of trace channels
@@ -1867,24 +1864,24 @@ bool UProfileGo::FindBestStandingPoint(UWorld* InWorld, FVector StartXyHalfHeigh
 		if (WaterHit.bBlockingHit && WaterHit.ImpactPoint.Z > OutPos.Z)
 		{
 			OutPos.Z = WaterHit.ImpactPoint.Z;
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Hit water object [%s]"), *WaterHit.GetActor()->GetName());
+			UE_LOGF(LogAutomatedPerfTest, Log, "Hit water object [%ls]", *WaterHit.GetActor()->GetName());
 		}
 		if (WorldHit.bBlockingHit && WorldHit.ImpactPoint.Z > OutPos.Z)
 		{
 			OutPos.Z = WorldHit.ImpactPoint.Z;
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Hit world object [%s]"), *WorldHit.GetActor()->GetName());
+			UE_LOGF(LogAutomatedPerfTest, Log, "Hit world object [%ls]", *WorldHit.GetActor()->GetName());
 		}
 		OutPos.Z += SafetySpace; // Set the location a bit higher so that we don't try to teleport into the world
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Rejecting location (%.02f,%.02f) due to failed trace. No blocking collision between %.02f and %.02f Z."),
+		UE_LOGF(LogAutomatedPerfTest, Log, "Rejecting location (%.02f,%.02f) due to failed trace. No blocking collision between %.02f and %.02f Z.",
 			TraceStart.X, TraceStart.Y, TraceStart.Z, TraceEnd.Z);
 		TArray<FHitResult> HitResults;
 		InWorld->LineTraceMultiByObjectType(HitResults, TraceStart, TraceEnd, FCollisionObjectQueryParams(FCollisionObjectQueryParams::InitType::AllObjects));
 		for (FHitResult HitResult : HitResults)
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Unhit object: %s at %s"),
+			UE_LOGF(LogAutomatedPerfTest, Log, "Unhit object: %ls at %ls",
 				*HitResult.GetActor()->GetName(), *HitResult.GetActor()->GetActorLocation().ToCompactString());
 		}
 		return false;
@@ -1896,7 +1893,7 @@ bool UProfileGo::FindBestStandingPoint(UWorld* InWorld, FVector StartXyHalfHeigh
 		{
 			if (It->EncompassesPoint(OutPos, SafetySpace))
 			{
-				UE_LOG(LogAutomatedPerfTest, Log, TEXT("Rejecting location (%.02f,%.02f,%.02f) due to encompassing KillZVolume %s"), OutPos.X, OutPos.Y, OutPos.Z, *It->GetFullName());
+				UE_LOGF(LogAutomatedPerfTest, Log, "Rejecting location (%.02f,%.02f,%.02f) due to encompassing KillZVolume %ls", OutPos.X, OutPos.Y, OutPos.Z, *It->GetFullName());
 				return false;
 			}
 		}
@@ -1908,7 +1905,7 @@ bool UProfileGo::FindBestStandingPoint(UWorld* InWorld, FVector StartXyHalfHeigh
 		{
 			if (It->EncompassesPoint(OutPos, SafetySpace))
 			{
-				UE_LOG(LogAutomatedPerfTest, Log, TEXT("Rejecting location (%.02f,%.02f,%.02f) due to encompassing BlockingVolume %s"), OutPos.X, OutPos.Y, OutPos.Z, *It->GetFullName());
+				UE_LOGF(LogAutomatedPerfTest, Log, "Rejecting location (%.02f,%.02f,%.02f) due to encompassing BlockingVolume %ls", OutPos.X, OutPos.Y, OutPos.Z, *It->GetFullName());
 				return false;
 			}
 		}
@@ -1926,7 +1923,7 @@ TArray<FProfileGoCommandAPT> UProfileGo::CreateCommandList(const FString& InComm
 
 	for (const FString& CommandString : CommandStrings)
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Looking for group %s"), *CommandString);
+		UE_LOGF(LogAutomatedPerfTest, Log, "Looking for group %ls", *CommandString);
 
 		bool bFound = false;
 
@@ -1936,7 +1933,7 @@ TArray<FProfileGoCommandAPT> UProfileGo::CreateCommandList(const FString& InComm
 			if (ProfileGoCommand.Group.Equals(CommandString, ESearchCase::IgnoreCase))
 			{
 				bFound = true;
-				UE_LOG(LogAutomatedPerfTest, Log, TEXT("Added command %s with wait %s from group %s"), *ProfileGoCommand.Command, *FString::SanitizeFloat(ProfileGoCommand.Wait), *ProfileGoCommand.Group);
+				UE_LOGF(LogAutomatedPerfTest, Log, "Added command %ls with wait %ls from group %ls", *ProfileGoCommand.Command, *FString::SanitizeFloat(ProfileGoCommand.Wait), *ProfileGoCommand.Group);
 				OutCommands.Add(ProfileGoCommand);
 			}
 		}
@@ -1978,7 +1975,7 @@ TArray<FProfileGoCommandAPT> UProfileGo::CreateCommandList(const FString& InComm
 			}
 
 			OutCommands.Add(NewCommand);
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("%s"), *DebugInfo);
+			UE_LOGF(LogAutomatedPerfTest, Log, "%ls", *DebugInfo);
 		}
 	}
 

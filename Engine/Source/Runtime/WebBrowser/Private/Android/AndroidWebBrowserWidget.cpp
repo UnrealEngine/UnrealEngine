@@ -29,8 +29,6 @@
 // For UrlDecode
 #include "Http.h"
 
-extern bool AndroidThunkCpp_IsOculusMobileApplication();
-
 FCriticalSection SAndroidWebBrowserWidget::WebControlsCS;
 TMap<int64, TWeakPtr<SAndroidWebBrowserWidget>> SAndroidWebBrowserWidget::AllWebControls;
 
@@ -119,7 +117,7 @@ void SAndroidWebBrowserWidget::Construct(const FArguments& Args)
 	WebBrowserWindowPtr = Args._WebBrowserWindow;
 	IsAndroid3DBrowser = true;
 
-	bShouldUseBitmapRender = false; //AndroidThunkCpp_IsOculusMobileApplication();
+	bShouldUseBitmapRender = false;
 	bMouseCapture = false;
 
 	HistorySize = 0;
@@ -136,7 +134,7 @@ void SAndroidWebBrowserWidget::Construct(const FArguments& Args)
 	GConfig->GetBool(TEXT("Browser"), TEXT("bEnableFloatingCloseButton"), bEnableFloatingCloseButton, GEngineIni);
 
 	JavaWebBrowser = MakeShared<FJavaAndroidWebBrowser, ESPMode::ThreadSafe>(false, FAndroidMisc::ShouldUseVulkan(), viewportSize.X, viewportSize.Y,
-		reinterpret_cast<jlong>(this), !(UE_BUILD_SHIPPING || UE_BUILD_TEST), Args._UseTransparency, bEnableDomStorage, bShouldUseBitmapRender, Args._UserAgentApplication, bEnableFloatingCloseButton);
+		reinterpret_cast<jlong>(this), !(UE_BUILD_SHIPPING || UE_BUILD_TEST), Args._UseTransparency, bEnableDomStorage, bShouldUseBitmapRender, Args._UserAgentApplication, bEnableFloatingCloseButton, Args._EnablePaymentRequest);
 
 	TextureSamplePool = new FWebBrowserTextureSamplePool();
 	WebBrowserTextureSamplesQueue = MakeShared<FWebBrowserTextureSampleQueue, ESPMode::ThreadSafe>();
@@ -382,7 +380,7 @@ void SAndroidWebBrowserWidget::Tick(const FGeometry& AllottedGeometry, const dou
 
 						if (VideoTexture == nullptr)
 						{
-							UE_LOG(LogAndroid, Warning, TEXT("CreateTexture failed!"));
+							UE_LOGF(LogAndroid, Warning, "CreateTexture failed!");
 							return;
 						}
 
@@ -711,7 +709,7 @@ jbyteArray SAndroidWebBrowserWidget::HandleShouldInterceptRequest(jstring JUrl)
 				TSharedPtr<FAndroidWebBrowserWindow> BrowserWindow = WebBrowserWindowPtr.Pin();
 				if (BrowserWindow.IsValid() && BrowserWindow->OnLoadUrl().IsBound())
 				{
-					FString Method = TEXT(""); // We don't support passing anything but the requested URL
+					FString Method; // We don't support passing anything but the requested URL
 					bOverrideResponse = BrowserWindow->OnLoadUrl().Execute(Method, Url, Response);
 				}
 			}

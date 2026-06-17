@@ -18,7 +18,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Span for the sequence of characters
 		/// </summary>
-		public ReadOnlySpan<char> Span => Memory.Span; 
+		public ReadOnlySpan<char> Span => Memory.Span;
 
 		/// <summary>
 		/// Length of the sequence of characters
@@ -177,7 +177,7 @@ namespace EpicGames.Core
 		/// Implicit conversion operator from a regular string
 		/// </summary>
 		/// <param name="text">The string to construct from</param>
-		public static implicit operator StringView(string text) => new StringView(text);
+		public static implicit operator StringView(string text) => new(text);
 	}
 
 	/// <summary>

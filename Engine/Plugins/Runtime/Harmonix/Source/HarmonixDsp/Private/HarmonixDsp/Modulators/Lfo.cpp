@@ -197,7 +197,7 @@ float FLfo::GetValue() const
 
 	if (!Settings)
 	{
-		UE_LOG(LogHarmonixDsp_Lfo, Log, TEXT("Setting is null!!"));
+		UE_LOGF(LogHarmonixDsp_Lfo, Log, "Setting is null!!");
 	}
 
 	if (Settings && Settings->IsEnabled)

@@ -24,6 +24,9 @@ namespace UE::StructUtils::Metadata
 	/// [Bag Property Metadata] AllowContainers: By default it is always allowed to create containers (Array, Set) for properties. Use AllowContainers=false to disable container support.
 	extern STRUCTUTILSEDITOR_API const FLazyName AllowContainersName;
 
+	/// [Bag Property Metadata] PropertyBagSchemaClass: Allow to specify the class for the PropertyBagSchema. Useful to specify which containers are available. If unset or invalid, fallback on UPropertyBagSchema.
+	extern STRUCTUTILSEDITOR_API const FLazyName PropertyBagSchemaClassName;
+
 	UE_DEPRECATED(5.6, "Remains for backwards compatibility. Please see 'AllowContainersName'.")
 	extern STRUCTUTILSEDITOR_API const FLazyName AllowArraysName;
 
@@ -35,6 +38,9 @@ namespace UE::StructUtils::Metadata
 
 	/// [Bag Property Metadata] ChildRowFeatures: A list of UI features available to the PropertyBag properties when displayed in the details view child rows.
 	extern STRUCTUTILSEDITOR_API const FLazyName ChildRowFeaturesName;
+
+	/// [Bag Property Metadata] ExtensionClass: Path of a class inheriting from UPropertyBagDetailsExtension
+	extern STRUCTUTILSEDITOR_API const FLazyName ExtensionClass;
 
 	/// Common property metadata specifiers
 	/// [Property Metadata] EnableCategoriesName: Required to enable the use of categories in general. Per property.
@@ -54,6 +60,9 @@ namespace UE::StructUtils::Metadata
 
 	/// [PropertyMetadata] StructTypeConst: Determine whether the type of the instanced struct can be changed
 	extern STRUCTUTILSEDITOR_API const FLazyName StructTypeConstName;
+
+	/// [PropertyMetadata] HideStructType: Determine whether the type of the instanced struct is visible
+	extern STRUCTUTILSEDITOR_API const FLazyName HideStructTypeName;
 
 	/** If organizing by category is enabled for this property. */
 	STRUCTUTILSEDITOR_API bool AreCategoriesEnabled(const FPropertyBagPropertyDesc& Desc);
@@ -76,6 +85,7 @@ namespace UE::StructUtils::Metadata
 		extern STRUCTUTILSEDITOR_API const FLazyName UIMinName;
 		extern STRUCTUTILSEDITOR_API const FLazyName UIMaxName;
 		extern STRUCTUTILSEDITOR_API const FLazyName UnitsName;
+		extern STRUCTUTILSEDITOR_API const FLazyName ForceUnitsName;
 
 		STRUCTUTILSEDITOR_API bool SupportsClamping(const FPropertyBagPropertyDesc& InDesc);
 		STRUCTUTILSEDITOR_API bool SupportsSettingUnits(const FPropertyBagPropertyDesc& InDesc);

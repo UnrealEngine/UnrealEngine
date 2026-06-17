@@ -10,6 +10,7 @@
 #include "Engine/LevelStreaming.h"
 #include "MovieSceneSequencePlayer.h"
 #include "Kismet/GameplayStatics.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
@@ -21,7 +22,6 @@
 
 UAutomatedSequencePerfTestProjectSettings::UAutomatedSequencePerfTestProjectSettings(const FObjectInitializer& Initializer)
 	: Super(Initializer)
-	, CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Separate)
 {
 }
 
@@ -64,17 +64,18 @@ void UAutomatedSequencePerfTest::SetupTest()
 				NumCameraCuts = -1;
 				
 				// load the sequence specified by the user
-				UE_LOG(LogAutomatedPerfTest, Log, TEXT("Loading sequence %s"), *CurrentMapSequenceCombo->Sequence.ToString());
+				UE_LOGF(LogAutomatedPerfTest, Log, "Loading sequence %ls", *CurrentMapSequenceCombo->Sequence.ToString());
 				ULevelSequence* TargetSequence = LoadObject<ULevelSequence>(NULL, *CurrentMapSequenceCombo->Sequence.ToString(), NULL, LOAD_None, NULL);
 				check(TargetSequence);
 		
-				UE_LOG(LogAutomatedPerfTest, Log, TEXT("World is valid, creating sequence player"));
+				UE_LOGFMT(LogAutomatedPerfTest, Log, "World is valid, creating sequence player");
 				SequencePlayer = ULevelSequencePlayer::CreateLevelSequencePlayer(World, TargetSequence, FMovieSceneSequencePlaybackSettings(), SequenceActor);
 
 				if (SequencePlayer == nullptr)
 				{
-					UE_LOG(LogAutomatedPerfTest, Error, TEXT("Unable to create sequence player when starting AutomatedSequencePerfTest, exiting..."));
-					EndAutomatedPerfTest(1);
+					UE_LOGFMT(LogAutomatedPerfTest, Error, "Unable to create sequence player when starting AutomatedSequencePerfTest, exiting...");
+					EndTestFailure();
+					return;
 				}
 
 				// set the sequence up at the beginning
@@ -84,68 +85,69 @@ void UAutomatedSequencePerfTest::SetupTest()
 				PlaybackParams.Time = 0.0;
 				PlaybackParams.UpdateMethod = EUpdatePositionMethod::Scrub;
 
-				UE_LOG(LogAutomatedPerfTest, Log, TEXT("SetupMapTest:: Scrubbing to start"));
+				UE_LOGFMT(LogAutomatedPerfTest, Log, "SetupMapTest:: Scrubbing to start");
 				SequencePlayer->PlayTo(PlaybackParams, PlayToParams);
 
 				// Setup profiling only when we are sure to run the sequence. 
 				SetupProfiling();
 
-				UE_LOG(LogAutomatedPerfTest, Verbose, TEXT("SetupMapTest:: Waiting for %f seconds before playing seqeuence"), Settings->SequenceStartDelay);
+				UE_LOGF(LogAutomatedPerfTest, Verbose, "SetupMapTest:: Waiting for %f seconds before playing seqeuence", Settings->SequenceStartDelay);
 				FTimerHandle UnusedHandle;
 				GetWorld()->GetTimerManager().SetTimer(UnusedHandle, this, &UAutomatedSequencePerfTest::RunTest, 1.0, false, Settings->SequenceStartDelay);
 			}
 			// if we have an invalid world, we can't run the test, so we should bail out
 			else
 			{
-				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Invalid World when starting AutomatedSequencePerfTest, exiting..."));
-				EndAutomatedPerfTest(1);
+				UE_LOGFMT(LogAutomatedPerfTest, Error, "Invalid World when starting AutomatedSequencePerfTest, exiting...");
+				EndTestFailure();
+				return;
 			}
 		}
 		else
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Current Map Name %s is not expected %s, calling NextMap."), *GetCurrentMap(), *CurrentMapSequenceCombo->Map.GetAssetName())
+			UE_LOGF(LogAutomatedPerfTest, Log, "Current Map Name %ls is not expected %ls, calling NextMap.", *GetCurrentMap(), *CurrentMapSequenceCombo->Map.GetAssetName())
 			NextMap();
 		}
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Current Map Sequence Combo has not been set, calling NextMap to trigger."))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "Current Map Sequence Combo has not been set, calling NextMap to trigger.");
 		NextMap();
 	}
 }
 
 void UAutomatedSequencePerfTest::NextMap()
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedSequencePerfTest::NextMap"))
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedSequencePerfTest::NextMap");
 
 	if(MapSequenceCombos.Num() > 0)
 	{
 		CurrentMapSequenceCombo = MapSequenceCombos.Pop();
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Setting up test for Map/Sequence combo %s"), *CurrentMapSequenceCombo->ComboName.ToString())
+		UE_LOGF(LogAutomatedPerfTest, Log, "Setting up test for Map/Sequence combo %ls", *CurrentMapSequenceCombo->ComboName.ToString())
 
 		// no need to prepend this with a ? since OpenLevel handles that part for us
 		FString OptionsString;
 		if(!CurrentMapSequenceCombo->GameModeOverride.IsEmpty())
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Game Mode overridden to %s"), *CurrentMapSequenceCombo->GameModeOverride)
+			UE_LOGF(LogAutomatedPerfTest, Log, "Game Mode overridden to %ls", *CurrentMapSequenceCombo->GameModeOverride)
 			OptionsString += "game=" + CurrentMapSequenceCombo->GameModeOverride;
 		}
 		
 		if (OptionsString.IsEmpty() && AutomatedPerfTest::IsWorldLoaded(CurrentMapSequenceCombo->Map.GetAssetName()))
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("%s is already loaded and does not have any options string, skipping map load and setting up the test"), *CurrentMapSequenceCombo->Map.GetAssetName());
+			UE_LOGF(LogAutomatedPerfTest, Log, "%ls is already loaded and does not have any options string, skipping map load and setting up the test", *CurrentMapSequenceCombo->Map.GetAssetName());
 			// TODO: Fix up SetupTest's logic to also correctly deal with MultiWorld
 			SetupTest();
 		}
 		else 
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Opening map %s%s"), *CurrentMapSequenceCombo->Map.GetAssetName(), *OptionsString);
+			UE_LOGF(LogAutomatedPerfTest, Log, "Opening map %ls%ls", *CurrentMapSequenceCombo->Map.GetAssetName(), *OptionsString);
 			UGameplayStatics::OpenLevel(AutomatedPerfTest::FindCurrentWorld(), *CurrentMapSequenceCombo->Map.GetAssetName(), true, OptionsString);
 		}
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedSequencePerfTest::NextMap, all maps complete, exiting after delay."))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedSequencePerfTest::NextMap, all maps complete, exiting after delay.");
 		TriggerExitAfterDelay();
 	}
 }
@@ -154,13 +156,29 @@ void UAutomatedSequencePerfTest::RunTest()
 {
 	Super::RunTest();
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("RunTest"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "RunTest");
 	
 	// make sure we have a valid sequence player
 	if(SequencePlayer)
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("RunTest::Valid Sequence Player, proceeding"));
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "RunTest::Valid Sequence Player, proceeding");
 		MarkProfilingStart(); // Mark profiler start region on sequence start. 
+
+		if (RequestsCSVProfiler())
+		{
+			FString CSVFilename;
+			if (CurrentMapSequenceCombo.IsSet() && !CurrentMapSequenceCombo->ComboName.ToString().IsEmpty())
+			{
+				CSVFilename = GetTestID() + "_" + CurrentMapSequenceCombo->ComboName.ToString();
+			}
+			else
+			{
+				CSVFilename = GetTestID();
+				UE_LOGFMT(LogAutomatedPerfTest, Error, "Current Map Sequence Combo Name not set");
+			}
+
+			TryStartCSVProfiler(CSVFilename);
+		}
 
 		// trigger a camera cut manually in order to start the region for the first camera cut
         SequencePlayer->Play();
@@ -175,8 +193,8 @@ void UAutomatedSequencePerfTest::RunTest()
 	// otherwise bail out of the test
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Invalid SequencePlayer when starting AutomatedSequencePerfTest, exiting..."));
-		EndAutomatedPerfTest(1);
+		UE_LOGFMT(LogAutomatedPerfTest, Error, "Invalid SequencePlayer when starting AutomatedSequencePerfTest, exiting...");
+		EndTestFailure();
 	}
 }
 
@@ -190,9 +208,15 @@ void UAutomatedSequencePerfTest::OnSequenceFinished()
 
 void UAutomatedSequencePerfTest::TeardownTest(bool bExitAfterTeardown)
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedSequencePerfTest::TeardownTest"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "AutomatedSequencePerfTest::TeardownTest");
 	
 	MarkProfilingEnd();
+
+	if (RequestsCSVProfiler())
+	{
+		TryStopCSVProfiler();
+	}
+
 	TeardownProfiling();
 	Super::TeardownTest(bExitAfterTeardown);
 
@@ -206,30 +230,17 @@ void UAutomatedSequencePerfTest::TeardownTest(bool bExitAfterTeardown)
 	NextMap();
 }
 
-void UAutomatedSequencePerfTest::Exit()
+void UAutomatedSequencePerfTest::GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedSequencePerfTest::Exit"));
-	Super::Exit();
-}
+	Super::GatherTestMetadata(OutMetadata);
 
-bool UAutomatedSequencePerfTest::TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder, int32 Frames)
-{
-#if CSV_PROFILER
-	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
-	{
-		if (GetCSVOutputMode() != EAutomatedPerfTestCSVOutputMode::Single)
-		{
-			CsvProfiler->SetMetadata(TEXT("MapSequenceComboName"), *CurrentMapSequenceCombo->ComboName.ToString());
-		}
-		if (GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-		{
-			CsvProfiler->SetMetadata(TEXT("CameraCut"), *GetCameraCutID());
-		}
-		return Super::TryStartCSVProfiler(CSVFileName, DestinationFolder, Frames);
-	}
-#endif
-	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Start requested, but not available."))
-	return false;
+	// Called after a test is created. CurrentMapSequenceCombo and ComboName are required invariants of this class's 
+	// implementation. Missing values result in malformed output.
+	checkf(CurrentMapSequenceCombo.IsSet(), TEXT("GatherTestMetadata requires a CurrentMapSequenceCombo."));
+	FString ComboName = CurrentMapSequenceCombo->ComboName.ToString();
+	checkf(!ComboName.IsEmpty(), TEXT("GatherTestMetadata requires a valid ComboName."));
+
+	OutMetadata.Emplace(TEXT("MapSequenceComboName"), ComboName);
 }
 
 void UAutomatedSequencePerfTest::OnCameraCut(UCameraComponent* CameraComponent)
@@ -245,10 +256,6 @@ void UAutomatedSequencePerfTest::OnCameraCut(UCameraComponent* CameraComponent)
 		if(RequestsCSVProfiler())
 		{
 			CSV_EVENT(AutomatedPerfTest, TEXT("END_%s"), *GetCameraCutID())
-			if(GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-			{
-				TryStopCSVProfiler();
-			}
 		}
 #endif
 	}
@@ -267,20 +274,15 @@ void UAutomatedSequencePerfTest::OnCameraCut(UCameraComponent* CameraComponent)
 #if CSV_PROFILER
 		if(RequestsCSVProfiler())
 		{
-			if(GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-			{
-				TryStartCSVProfiler(GetCameraCutFullName());
-			}
 			CSV_EVENT(AutomatedPerfTest, TEXT("START_%s"), *GetCameraCutID())
-			
 		}
 #endif
 	}
 }
 
-FString UAutomatedSequencePerfTest::GetTestID()
+FString UAutomatedSequencePerfTest::GetPerfTestTypeID() const
 {
-	return Super::GetTestID() + "_Sequence";
+	return TEXT("Sequence");
 }
 
 FString UAutomatedSequencePerfTest::GetCameraCutID()
@@ -305,25 +307,13 @@ FString UAutomatedSequencePerfTest::GetCameraCutID()
 	return "";
 }
 
-FString UAutomatedSequencePerfTest::GetCameraCutFullName()
-{
-	// the full name for the camera cut should include the TestID so that the data can be 
-	if(CurrentCamera != nullptr)
-	{
-		return GetTestID() + "_" + GetCameraCutID(); 
-	}
-	return GetTestID();
-}
-
 void UAutomatedSequencePerfTest::OnInit()
 {
 	Super::OnInit();
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedSequencePerfTest::OnInit"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "AutomatedSequencePerfTest::OnInit");
 	
 	Settings = GetDefault<UAutomatedSequencePerfTestProjectSettings>();
 
-	SetCSVOutputMode(Settings->CSVOutputMode);
-	
 	// if an explicit map/sequence name was set from commandline, use this to override the test
 	if (FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.SequencePerfTest.MapSequenceName="), SequenceTestName))
 	{
@@ -334,7 +324,7 @@ void UAutomatedSequencePerfTest::OnInit()
 		}
 		else
 		{
-			UE_LOG(LogAutomatedPerfTest, Error, TEXT("Failed to find MapSequence combo name matching %s"), *SequenceTestName.ToString())
+			UE_LOGF(LogAutomatedPerfTest, Error, "Failed to find MapSequence combo name matching %ls", *SequenceTestName.ToString())
 		}
 	}
 	// otherwise, use all the maps defined in project settings
@@ -346,7 +336,7 @@ void UAutomatedSequencePerfTest::OnInit()
 		}
 	}
 	
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Initialized with %hhd MapSequence combos"), MapSequenceCombos.Num());
+	UE_LOGF(LogAutomatedPerfTest, Log, "Initialized with %d MapSequence combos", MapSequenceCombos.Num());
 }
 
 void UAutomatedSequencePerfTest::UnbindAllDelegates()
@@ -371,15 +361,4 @@ void UAutomatedSequencePerfTest::UnbindAllDelegates()
 	{
 		World->GetTimerManager().ClearAllTimersForObject(this);
 	}
-}
-
-FString UAutomatedSequencePerfTest::GetCSVFilename()
-{
-	if (!CurrentMapSequenceCombo.IsSet() || CurrentMapSequenceCombo->ComboName.ToString().IsEmpty())
-	{
-		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Current Map Sequence Combo Name not set"));
-		return Super::GetCSVFilename();
-	}
-
-	return GetTestID() + "_" + CurrentMapSequenceCombo->ComboName.ToString();
 }

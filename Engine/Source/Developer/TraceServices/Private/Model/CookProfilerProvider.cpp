@@ -128,11 +128,11 @@ void FCookProfilerProvider::CreateAggregation(TArray64<FPackageData>& OutPackage
 					Stack[Depth - 1].ExclTime += CurrentScope.Timestamp - LastTime;
 				}
 
-				check(++Depth < MaxStackSize);
+				verify(++Depth < MaxStackSize);
 			}
 			else
 			{
-				check(--Depth >= 0);
+				verify(--Depth >= 0);
 				check(Stack[Depth].InPackageId == CurrentScope.PackageId);
 				check(Stack[Depth].Type == CurrentScope.Type);
 

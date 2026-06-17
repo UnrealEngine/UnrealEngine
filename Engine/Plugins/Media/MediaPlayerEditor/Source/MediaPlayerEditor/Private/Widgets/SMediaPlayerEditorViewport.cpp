@@ -2,8 +2,9 @@
 
 #include "Widgets/SMediaPlayerEditorViewport.h"
 
+#include "Framework/Commands/UICommandList.h"
 #include "MediaPlayer.h"
-#include "Misc/Paths.h"
+#include "Models/MediaPlayerEditorCommands.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Layout/SBorder.h"
@@ -32,10 +33,11 @@ SMediaPlayerEditorViewport::SMediaPlayerEditorViewport()
 
 void SMediaPlayerEditorViewport::Construct(const FArguments& InArgs, UMediaPlayer& InMediaPlayer,
 	UMediaTexture* InMediaTexture, const TSharedRef<ISlateStyle>& InStyle,
-	bool bInIsSoundEnabled)
+	bool bInIsSoundEnabled, TSharedPtr<FUICommandList> InCommands)
 {
 	MediaPlayer = &InMediaPlayer;
 	Style = InStyle;
+	CommandsWeak = InCommands;
 
 	const auto OverlayFont = Style->GetFontStyle("MediaPlayerEditor.ViewportFont");
 
@@ -46,7 +48,7 @@ void SMediaPlayerEditorViewport::Construct(const FArguments& InArgs, UMediaPlaye
 		+ SOverlay::Slot()
 			[
 				SNew(SBorder)
-				.BorderImage(FCoreStyle::Get().GetBrush("ColorPicker.AlphaBackground"))
+				.BorderImage(this, &SMediaPlayerEditorViewport::GetMediaBorderImage)
 				.Padding(0.0f)
 				[
 					// movie viewport
@@ -65,7 +67,7 @@ void SMediaPlayerEditorViewport::Construct(const FArguments& InArgs, UMediaPlaye
 						})
 						[
 							// movie texture
-							SNew(SMediaPlayerEditorOutput, InMediaPlayer, InMediaTexture, bInIsSoundEnabled)
+							SAssignNew(Output, SMediaPlayerEditorOutput, InMediaPlayer, InMediaTexture, bInIsSoundEnabled)
 						]
 					]
 				]
@@ -135,19 +137,6 @@ void SMediaPlayerEditorViewport::Construct(const FArguments& InArgs, UMediaPlaye
 									.Text(this, &SMediaPlayerEditorViewport::HandleMediaPlayerStateText)
 									.ToolTipText(LOCTEXT("OverlayPlayerStateTooltip", "The media player's current state"))
 							]
-
-						+ SHorizontalBox::Slot()
-							.HAlign(HAlign_Right)
-							.VAlign(VAlign_Bottom)
-							[
-								// view settings
-								SNew(STextBlock)
-									.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-									.Font(OverlayFont)
-									.ShadowOffset(FVector2D(1.f, 1.f))
-									.Text(this, &SMediaPlayerEditorViewport::HandleViewSettingsText)
-									.ToolTipText(LOCTEXT("OverlayViewSettingsTooltip", "The current view settings"))
-							]
 					]
 			]
 
@@ -166,83 +155,50 @@ void SMediaPlayerEditorViewport::Construct(const FArguments& InArgs, UMediaPlaye
 	];
 }
 
+MediaPlayerEditor::MediaImage::ETextureChannelMask SMediaPlayerEditorViewport::GetChannelMask() const
+{
+	if (Output.IsValid())
+	{
+		return Output->GetChannelMask();
+	}
+
+	return MediaPlayerEditor::MediaImage::ETextureChannelMask::RGBA;
+}
+
+void SMediaPlayerEditorViewport::SetChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InMask)
+{
+	if (Output.IsValid())
+	{
+		Output->SetChannelMask(InMask);
+	}
+}
+
 
 /* SWidget interface
  *****************************************************************************/
 
-FReply SMediaPlayerEditorViewport::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	if ((bIsMouseControlEnabled == false) ||
-		(MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton))
-	{
-		return FReply::Unhandled();
-	}
-
-	SetCursor(EMouseCursor::CardinalCross);
-
-	return FReply::Handled().CaptureMouse(SharedThis(this));
-}
-
-
 FReply SMediaPlayerEditorViewport::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if ((bIsMouseControlEnabled == false) ||
-		(MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton))
+	if (TSharedPtr<FUICommandList> Commands = CommandsWeak.Pin())
 	{
-		return FReply::Unhandled();
-	}
-
-	if (MediaPlayer->IsPlaying())
-	{
-		MediaPlayer->Pause();
-	}
-	else
-	{
-		MediaPlayer->Play();
+		Commands->TryExecuteAction(FMediaPlayerEditorCommands::Get().TogglePlayPauseMedia.ToSharedRef());
 	}
 
 	return FReply::Handled();
 }
 
 
-FReply SMediaPlayerEditorViewport::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SMediaPlayerEditorViewport::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	if ((bIsMouseControlEnabled == false) ||
-		(MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton))
+	if (TSharedPtr<FUICommandList> Commands = CommandsWeak.Pin())
 	{
-		return FReply::Unhandled();
+		if (Commands->ProcessCommandBindings(InKeyEvent))
+		{
+			return FReply::Handled();
+		}
 	}
 
-	SetCursor(EMouseCursor::Default);
-
-	return FReply::Handled().ReleaseMouseCapture();
-}
-
-
-FReply SMediaPlayerEditorViewport::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	if (!HasMouseCapture())
-	{
-		return FReply::Unhandled();
-	}
-
-	const FVector2D CursorDelta = MouseEvent.GetCursorDelta();
-	MediaPlayer->SetViewRotation(FRotator::MakeFromEuler(FVector(CursorDelta.Y, CursorDelta.X, 0.0f)), false);
-
-	return FReply::Handled();
-}
-
-
-FReply SMediaPlayerEditorViewport::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	if (bIsMouseControlEnabled == false)
-	{
-		return FReply::Unhandled();
-	}
-
-	MediaPlayer->SetViewField(MouseEvent.GetWheelDelta(), 0.0f, false);
-
-	return FReply::Handled();
+	return FReply::Unhandled();
 }
 
 
@@ -360,27 +316,22 @@ FText SMediaPlayerEditorViewport::HandleNotificationText() const
 	return FText::GetEmpty();
 }
 
-
-FText SMediaPlayerEditorViewport::HandleViewSettingsText() const
+const FSlateBrush* SMediaPlayerEditorViewport::GetMediaBorderImage() const
 {
-	FVector Euler = MediaPlayer->GetViewRotation().Euler();
-
-	FNumberFormattingOptions NumberFormat;
+	if (const UMediaPlayerEditorSettings* Settings = GetDefault<UMediaPlayerEditorSettings>())
 	{
-		NumberFormat.MaximumFractionalDigits = 0;
-		NumberFormat.MinimumIntegralDigits = 3;
+		switch (Settings->MediaBackground)
+		{
+			case EMediaPlayerEditorBackground::Checkered:
+				return FCoreStyle::Get().GetBrush("ColorPicker.AlphaBackground");
+
+			default:
+				// Fall back to default black background
+				break;
+		}
 	}
 
-	FFormatNamedArguments Args;
-	{
-		Args.Add(TEXT("P"), FText::AsNumber(Euler.Y, &NumberFormat));
-		Args.Add(TEXT("Y"), FText::AsNumber(Euler.Z, &NumberFormat));
-		Args.Add(TEXT("R"), FText::AsNumber(Euler.X, &NumberFormat));
-		Args.Add(TEXT("H"), FText::AsNumber(MediaPlayer->GetHorizontalFieldOfView(), &NumberFormat));
-		Args.Add(TEXT("V"), FText::AsNumber(MediaPlayer->GetVerticalFieldOfView(), &NumberFormat));
-	}
-
-	return FText::Format(LOCTEXT("ViewSettingsFormat", "R {P} {Y} {R} | FOV {H} {V}"), Args);
+	return FCoreStyle::Get().GetBrush("BlackBrush");
 }
 
 

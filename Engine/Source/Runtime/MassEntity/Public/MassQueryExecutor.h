@@ -209,10 +209,10 @@ struct FQueryDefinition : public FQueryDefinitionBase
 	}
 
 	template <typename TFragment>
-	inline constexpr auto& Get()
+	constexpr auto& Get()
 	{
 		constexpr std::size_t Index = GetAccessorIndex<TFragment, Accessors...>();
-		return AccessorTuple.template Get<Index>();
+		return AccessorTuple.template Get<Index>().Get();
 	}
 };
 
@@ -300,12 +300,12 @@ struct FMutableOptionalFragmentAccess
 
 	FMutableOptionalFragmentAccess() = default;
 
-	inline TArrayView<TFragment>& Get() const
+	inline TArrayView<TFragment>& Get()
 	{
 		return View;
 	}
 
-	inline TFragment& operator[](int32 Index) const
+	inline TFragment& operator[](int32 Index)
 	{
 		return View[Index];
 	}
@@ -369,7 +369,7 @@ struct FConstOptionalFragmentAccess
 
 	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
 	{
-		EntityQuery.AddRequirement<TFragment>(EMassFragmentAccess::ReadOnly);
+		EntityQuery.AddRequirement<TFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	}
 
 	inline void SetupForExecute(FMassExecutionContext& Context)
@@ -465,7 +465,7 @@ struct FMutableSharedFragmentAccess
 
 	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
-		Fragment = &(Context.GetSharedFragment<TFragment>());
+		Fragment = &(Context.GetMutableSharedFragment<TFragment>());
 	}
 
 	TFragment* Fragment = nullptr;
@@ -630,7 +630,10 @@ struct FMutableOptionalChunkFragmentAccess
 		return Fragment;
 	}
 
-	inline operator bool() { return Fragment != nullptr; }
+	inline operator bool()
+	{
+		return Fragment != nullptr;
+	}
 
 	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
 	{
@@ -708,9 +711,10 @@ struct FMutableSubsystemAccess
 
 	FMutableSubsystemAccess() = default;
 
-	inline TSubsystem* Get() const
+	TSubsystem& Get() const
 	{
-		return Subsystem;
+		check(Subsystem);
+		return *Subsystem;
 	}
 
 	inline TSubsystem& operator*() const
@@ -756,9 +760,10 @@ struct FConstSubsystemAccess
 
 	FConstSubsystemAccess() = default;
 
-	inline const TSubsystem* Get() const
+	const TSubsystem& Get() const
 	{
-		return Subsystem;
+		check(Subsystem);
+		return *Subsystem;
 	}
 
 	inline const TSubsystem& operator*() const
@@ -784,7 +789,7 @@ struct FConstSubsystemAccess
 
 	inline void SetupForExecute(FMassExecutionContext& Context)
 	{
-		Subsystem = Context.GetSubsystem(TSubsystem::StaticClass());
+		Subsystem = Context.GetSubsystem<TSubsystem>();
 	}
 
 	inline void SetupForChunk(FMassExecutionContext& Context)

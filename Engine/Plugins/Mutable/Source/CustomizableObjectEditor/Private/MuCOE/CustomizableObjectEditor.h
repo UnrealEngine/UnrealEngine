@@ -7,11 +7,13 @@
 #include "GraphEditor.h"
 #include "Misc/NotifyHook.h"
 #include "MuCO/CustomizableObjectPrivate.h"
+#include "MuR/MutableEditorLogger.h"
 #include "MuT/Node.h"
 #include "Widgets/Input/SNumericDropDown.h"
 
 #include "CustomizableObjectEditor.generated.h"
 
+class UCONodeClipSkeletalMeshWithSkeletalMesh;
 struct FMutableSourceTextureData;
 struct FMutableSourceMeshData;
 enum class ECustomizableObjectProjectorType : uint8;
@@ -22,6 +24,7 @@ class FCustomizableObjectEditorViewportClient;
 class FProperty;
 class FSpawnTabArgs;
 class FUICommandList;
+class IMessageLogListing;
 class IToolkitHost;
 class SCustomizableObjectEditorViewportTabBody;
 class SDockTab;
@@ -47,7 +50,21 @@ template <typename FuncType> class TFunction;
 
 DECLARE_DELEGATE(FCreatePreviewInstanceFlagDelegate);
 
-extern void RemoveRestrictedChars(FString& String);
+
+class FEditorLogger : public IMutableEditorLogger
+{
+public:
+
+	/** Logs message into the Message Log Listing */
+	bool LogMessage(TSharedRef<FTokenizedMessage> Message) override;
+
+	/** Claer all the messages of the Message Log Listing */
+	void ClearLogMessageList() override;
+
+public:
+
+	TSharedPtr<IMessageLogListing> MessageLogListing;
+};
 
 
 enum class EGizmoType : uint8
@@ -94,7 +111,6 @@ public:
 
 	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
 	virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
-	void CreateCommentBoxFromKey();
 
 	/**
 	 * Initialize a new Customizable Object editor. Called immediately after construction.
@@ -142,6 +158,7 @@ public:
 	virtual bool ShowLightingSettings() override;
 	virtual bool ShowProfileManagementOptions() override;
 	virtual const UObject* GetObjectBeingEdited() override;
+	virtual FEditorModeTools* GetEditorModeTools() override;
 
 	/** Returns the CO being edited in this editor */
 	UCustomizableObject* GetCustomizableObject();
@@ -183,7 +200,9 @@ public:
 
 	/** Clear game asset references saved in the Customizable Object. */
 	void ClearGatheredReferences();
-	
+
+	void InitLogList();
+
 private:
 	TSharedRef<SDockTab> SpawnTab_Viewport(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& Args);
@@ -193,6 +212,7 @@ private:
 	TSharedRef<SDockTab> SpawnTab_TextureAnalyzer(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_PerformanceAnalyzer(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_TagExplorer(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_Stats(const FSpawnTabArgs& Args);
 	
 	/** Binds commands associated with the Static Mesh Editor. */
 	void BindCommands();
@@ -213,12 +233,8 @@ private:
 	TArray< TSharedPtr<FString> > CompileOptimizationStrings;
 	TSharedPtr<STextComboBox> CompileTextureCompressionCombo;
 	TArray< TSharedPtr<FString> > CompileTextureCompressionStrings;
-	TSharedPtr<SNumericDropDown<float>> CompileTilingCombo;
 	TSharedPtr<SNumericDropDown<float>> EmbeddedDataLimitCombo;
-	TSharedPtr<SNumericDropDown<float>> PackagedDataLimitCombo;
 
-	void CompileOptions_UseDiskCompilation_Toggled();
-	bool CompileOptions_UseDiskCompilation_IsChecked();
 	void OnChangeCompileOptimizationLevel(TSharedPtr<FString> NewSelection, ESelectInfo::Type);
 	void OnChangeCompileTextureCompressionType(TSharedPtr<FString> NewSelection, ESelectInfo::Type);
 
@@ -234,27 +250,11 @@ private:
 	/** Callback for the object modified event */
 	void OnObjectModified(UObject* Object);
 
-	/** Logs the search results of the search
-	 * @param Context The UObject we have found to be related with the searched string.
-	 * @param Type The type of relation with the searched word. It is a node, a value or maybe a variable?
-	 * @param bIsFirst Is this the first time we encountered something during our search?
-	 * @param Result The string containing the search word we are looking for in Node
-	 */
-	void LogSearchResult(const UObject& Context, const FString& Type, bool bIsFirst, const FString& Result) const;
-
 	/** Open the Texture Analyzer tab */
 	void OpenTextureAnalyzerTab();
 
 	/** Open the Performance Analyzer tab */
 	void OpenPerformanceAnalyzerTab();
-
-	/** Recursively find any property that its name or value contains the given string.
-	  * @param Property Root property.
-	  * @param Container Root property container (address of the property value).
-	  * @param FindString String to find for.
-	  * @param Context UObject Context where this string has been found.
-	  * @param bFound Mark as true if any property has been found. */
-	void FindProperty(const FProperty* Property, const void* Container, const FString& FindString, const UObject& Context, bool& bFound);
 
 	void OnPostCompile();
 
@@ -278,8 +278,10 @@ public:
 	static const FName TagExplorerTabId;
 	static const FName ObjectDebuggerTabId;
 	static const FName PopulationClassTagManagerTabId;
+	static const FName StatsTabId;
 
 private:
+
 	/** The currently viewed object. */
 	TObjectPtr<UCustomizableObject> CustomizableObject = nullptr;
 	TObjectPtr<UCustomizableObjectInstance> PreviewInstance = nullptr;
@@ -338,7 +340,15 @@ private:
 	TSharedPtr<FString> DebugTargetPlatformName;
 	
 	bool bDebugForceLargeLODBias = false;
+	
+	TSharedPtr<SWidget> StatsWidget;
 
+	/** Pointer to the CLip Skeletal Mesh with Skeletal Mesh node that was being shown in the CO Editor*/
+	TStrongObjectPtr<UCONodeClipSkeletalMeshWithSkeletalMesh> PreviouslySelectedNodeWithPreview = nullptr;
+	
+	/** Handle for the callback performed when the PreviewMesh of the PreviouslySelectedNodeWithPreview is changed (or any of its related properties) */
+	FDelegateHandle PreviewMeshChangedDelegateHandle;
+	
 protected:
 	/** @return the documentation location for this editor */
 	virtual FString GetDocumentationLink() const override;

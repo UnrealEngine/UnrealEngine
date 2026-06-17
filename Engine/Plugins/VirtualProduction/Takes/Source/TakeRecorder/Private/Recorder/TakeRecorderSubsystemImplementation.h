@@ -48,6 +48,7 @@ public:
 	virtual void ClearPendingTake() override;
 	virtual UTakePreset* GetPendingTake() const override;
 	virtual void RevertChanges() override;
+	virtual bool IsRecordingUsingExistingSequence() const override;
 	virtual UTakeRecorderSource* AddSource(const TSubclassOf<UTakeRecorderSource> InSourceClass) override;
 	virtual void RemoveSource(UTakeRecorderSource* InSource) override;
 	virtual void ClearSources() override;
@@ -62,6 +63,7 @@ public:
 	virtual void SetTakeNumber(int32 InNewTakeNumber, bool bEmitChanged = true) override;
 	virtual int32 GetNextTakeNumber(const FString& InSlate) const override;
 	virtual void GetNumberOfTakes(const FString& InSlate, int32& OutMaxTake, int32& OutNumTakes) const override;
+	virtual void IncrementTakeNumber() override;
 	virtual TArray<FAssetData> GetSlates(FName InPackagePath = NAME_None) const override;
 	virtual void SetSlateName(const FString& InSlateName, bool bEmitChanged = true) override;
 	virtual bool MarkFrame() override;
@@ -86,6 +88,8 @@ public:
 	virtual ETakeRecorderMode GetTakeRecorderMode() const override;
 	virtual UTakeRecorderNamingTokensData* GetNamingTokensData() const override;
 	virtual bool HasPendingChanges() const override;
+	virtual UClass* GetPresetTargetRecordClass() const override;
+	virtual void SetPresetTargetRecordClass(const TSubclassOf<ULevelSequence> InClass) override;
 	// ~End ITakeRecorderSubsystem interface
 	
 private:
@@ -102,9 +106,6 @@ private:
 
 	/** Sets the frame rate. */
 	void SetFrameRateImpl(const FFrameRate& InFrameRate, bool bFromTimecode);
-
-	/** Calculate and apply the next take number. */
-	void IncrementTakeNumber();
 
 	void OnAssetRegistryFilesLoaded();
 	void OnRecordingInitialized(UTakeRecorder* Recorder);
@@ -123,6 +124,9 @@ private:
 
 	/** Callback when any source is removed. */
 	void OnSourceRemoved(UTakeRecorderSource* Source);
+	
+	/** Callback when any sources is modified. */
+	void OnSourceModified(UTakeRecorderSource* Source);
 
 	/** Setup bindings to our naming tokens. */
 	void BindToNamingTokenEvents();
@@ -187,4 +191,7 @@ private:
 
 	/** If SetTargetSequence has been called, and we're fully initialized. */
 	bool bHasTargetSequenceBeenSet = false;
+	
+	/** Helps determine if we are recording into an existing take or using one as a base. */
+	bool bRecordingUsingExistingSequence = false;
 };

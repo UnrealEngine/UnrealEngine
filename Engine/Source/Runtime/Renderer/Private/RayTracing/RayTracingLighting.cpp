@@ -2,7 +2,7 @@
 
 #include "RayTracingLighting.h"
 #include "RHIDefinitions.h"
-#include "RendererPrivate.h"
+#include "DeferredShadingRenderer.h"
 
 #if RHI_RAYTRACING
 
@@ -13,6 +13,7 @@
 #include "RayTracingMaterialHitShaders.h"
 #include "RayTracingTypes.h"
 #include "Lumen/LumenHardwareRayTracingCommon.h"
+#include "ScenePrivate.h"
 
 static TAutoConsoleVariable<int32> CVarRayTracingLightFunction(
 	TEXT("r.RayTracing.LightFunction"),
@@ -355,11 +356,10 @@ TRDGUniformBufferRef<FRayTracingLightGrid> CreateRayTracingLightData(
 
 	if (bBuildLightGrid)
 	{
-		const FScene::FLightSceneInfoCompactSparseArray& Lights = Scene->Lights;
-
 		// Count the number of lights we want to include by type
 		int NumLightsByType[LightType_MAX] = {};
-		for (const FLightSceneInfoCompact& Light : Lights)
+
+		for (const FLightSceneInfoCompact& Light : Scene->Lights)
 		{
 			if (!ShouldIncludeRayTracingLight(Light, View.Family->EngineShowFlags))
 				continue;
@@ -380,7 +380,7 @@ TRDGUniformBufferRef<FRayTracingLightGrid> CreateRayTracingLightData(
 		FRDGUploadData<FRTLightingData> LightDataArray(GraphBuilder, LightGridParameters->SceneLightCount);
 
 		const FRayTracingLightFunctionMap* RayTracingLightFunctionMap = GraphBuilder.Blackboard.Get<FRayTracingLightFunctionMap>();
-		for (const FLightSceneInfoCompact& Light : Lights)
+		for (const FLightSceneInfoCompact& Light : Scene->Lights)
 		{
 			if (!ShouldIncludeRayTracingLight(Light, View.Family->EngineShowFlags))
 				continue;
@@ -702,7 +702,12 @@ static void BindLightFunction(
 
 	Shader->GetShaderBindings(Scene, Scene->GetFeatureLevel(), MaterialRenderProxy, Material, View, DeferredLightBuffer, LightFunctionParameters, View.RayTracingLightGridUniformBuffer->GetRHIRef(), SingleShaderBindings);
 
-	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, Shader.GetRayTracingShader(), true);
+	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, Shader.GetRayTracingShader(), false);
+
+	if (MissShaderPipelineIndex == INDEX_NONE)
+	{
+		MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, GetRayTracingDefaultMissShader(View.ShaderMap), true);
+	}
 
 	ShaderBindings.SetRayTracingShaderBindingsForMissShader(RHICmdList, SBT, Index, Pipeline, MissShaderPipelineIndex);
 }

@@ -6,9 +6,19 @@
 #include "Serialization/BulkDataWriter.h"
 #include "Serialization/EditorBulkDataReader.h"
 #include "Serialization/EditorBulkDataWriter.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 const FStrandID FStrandID::Invalid(TNumericLimits<uint32>::Max());
 const FGroomID FGroomID::Invalid(TNumericLimits<uint32>::Max());
+
+#if WITH_EDITORONLY_DATA
+static TConstArrayView<FGuid> GetHairDescriptionCustomVersions()
+{
+	// Use FMeshDescriptionBulkData's versions as HairDescription uses structures and functions 
+	// from FMeshDescription(BulkData) which are subject to serizalization changes
+	return FMeshDescriptionBulkData::GetMeshDescriptionCustomVersions();
+}
+#endif
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // FHairDescription
@@ -109,6 +119,7 @@ void FHairDescription::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FEditorObjectVersion::GUID);
 	Ar.UsingCustomVersion(FReleaseObjectVersion::GUID);
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 	Ar << NumVertices;
 	Ar << NumStrands;
@@ -156,9 +167,10 @@ void FHairDescriptionVersion::CopyVersionsToArchive(FArchive& Ar) const
 #if WITH_EDITORONLY_DATA
 void FHairDescriptionBulkData::Serialize(FArchive& Ar, UObject* Owner)
 {
-	Ar.UsingCustomVersion(FEditorObjectVersion::GUID);
-	Ar.UsingCustomVersion(FReleaseObjectVersion::GUID);
-	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
+	for (const FGuid& CustomVersionGuid : GetHairDescriptionCustomVersions())
+	{
+		Ar.UsingCustomVersion(CustomVersionGuid);
+	}
 
 	if (Ar.IsTransacting())
 	{

@@ -515,7 +515,7 @@ namespace UE::PixelStreaming::Settings
 		if (!bSuccess)
 		{
 			// failed parsing the parameters. just ignore the parameters.
-			UE_LOG(LogPixelStreaming, Error, TEXT("Simulcast parameters malformed. Expected [Scaling_0, MinBitrate_0, MaxBitrate_0, ... , Scaling_N, MinBitrate_N, MaxBitrate_N] as [float, int, int, ... , float, int, int] etc.]"));
+			UE_LOGF(LogPixelStreaming, Error, "Simulcast parameters malformed. Expected [Scaling_0, MinBitrate_0, MaxBitrate_0, ... , Scaling_N, MinBitrate_N, MaxBitrate_N] as [float, int, int, ... , float, int, int] etc.]");
 			SimulcastParameters.Layers.Empty();
 		}
 	}
@@ -642,7 +642,7 @@ namespace UE::PixelStreaming::Settings
 	 */
 	void ConsumeStat(FPixelStreamingPlayerId PlayerId, FName StatName, float StatValue)
 	{
-		UE_LOG(LogPixelStreaming, Log, TEXT("[%s](%s) = %f"), *PlayerId, *StatName.ToString(), StatValue);
+		UE_LOGF(LogPixelStreaming, Log, "[%ls](%ls) = %f", *PlayerId, *StatName.ToString(), StatValue);
 	}
 
 	FDelegateHandle LogStatsHandle;
@@ -741,7 +741,7 @@ namespace UE::PixelStreaming::Settings
 			}
 			else
 			{
-				UE_LOG(LogPixelStreaming, Warning, TEXT("Unknown port allocator flag: %s"), *Flag);
+				UE_LOGF(LogPixelStreaming, Warning, "Unknown port allocator flag: %ls", *Flag);
 			}
 			OptionCount--;
 		}
@@ -761,7 +761,7 @@ namespace UE::PixelStreaming::Settings
 	void InitialiseSettings()
 	{
 		using namespace UE::PixelStreaming;
-		UE_LOG(LogPixelStreaming, Log, TEXT("Initialising Pixel Streaming settings."));
+		UE_LOGF(LogPixelStreaming, Log, "Initialising Pixel Streaming settings.");
 
 		FParse::Value(FCommandLine::Get(), TEXT("PixelStreamingID="), DefaultStreamerID, false);
 

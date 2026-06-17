@@ -18,6 +18,8 @@
 #include "SEditorViewport.h"
 #include "Widgets/SWindow.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 static const int32 g_JSON_VALUE_NOT_SET = 0;
 
 FPIEPreviewDevice::FPIEPreviewDevice()
@@ -250,20 +252,10 @@ ERHIFeatureLevel::Type FPIEPreviewDevice::GetPreviewDeviceFeatureLevel() const
 		case EPIEPreviewDeviceType::IOS:
 		case EPIEPreviewDeviceType::TVOS:
 		{
-			bool bProjectBuiltForMetal = false, bProjectBuiltForMRTMetal = false;
+			bool bProjectBuiltForMetal = false;
 			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetal"), bProjectBuiltForMetal, GEngineIni);
-			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMRT"), bProjectBuiltForMRTMetal, GEngineIni);
-
-			const bool bDeviceSupportsMetal = DeviceSpecs->IOSProperties.MetalRHIState.MaxTextureDimensions > 0;
-
-			// not supporting preview for MRT metal 
-			check(!bProjectBuiltForMRTMetal);
-
 			// at least one of these should be valid!
 			check(bProjectBuiltForMetal);
-
-			// if device doesn't support metal the project must have ES enabled.
-			check(bProjectBuiltForMetal && bDeviceSupportsMetal);
 
 			return ERHIFeatureLevel::ES3_1;
 		}
@@ -352,21 +344,18 @@ void FPIEPreviewDevice::ApplyRHIOverrides() const
 {
 	EShaderPlatform PreviewPlatform = SP_NumPlatforms;
 	ERHIFeatureLevel::Type PreviewFeatureLevel = GetPreviewDeviceFeatureLevel();
-	FPIERHIOverrideState* RHIOverrideState = nullptr;
 
 	switch (DeviceSpecs->DevicePlatform)
 	{
 		case EPIEPreviewDeviceType::Android:
 		{
 			PreviewPlatform = SP_OPENGL_ES3_1_ANDROID;
-			RHIOverrideState = &DeviceSpecs->AndroidProperties.GLES31RHIState;
 		}
 		break;
 
 		case EPIEPreviewDeviceType::IOS:
 		{
 			PreviewPlatform = SP_METAL_ES3_1;
-			RHIOverrideState = &DeviceSpecs->IOSProperties.MetalRHIState;
 		}
 		break;
 
@@ -414,16 +403,6 @@ void FPIEPreviewDevice::ApplyRHIOverrides() const
 
 		UMaterialShaderQualitySettings::Get()->SetPreviewPlatform(QualityPreviewShaderPlatform);
 	}
-
-	if (RHIOverrideState != nullptr)
-	{
-		GMaxTextureDimensions.SetPreviewOverride(RHIOverrideState->MaxTextureDimensions);
-		GMaxShadowDepthBufferSizeX.SetPreviewOverride(RHIOverrideState->MaxShadowDepthBufferSizeX);
-		GMaxShadowDepthBufferSizeY.SetPreviewOverride(RHIOverrideState->MaxShadowDepthBufferSizeY);
-		GMaxCubeTextureDimensions.SetPreviewOverride(RHIOverrideState->MaxCubeTextureDimensions);
-		GSupportsRenderTargetFormat_PF_FloatRGBA.SetPreviewOverride(RHIOverrideState->SupportsRenderTargetFormat_PF_FloatRGBA);
-		GSupportsRenderTargetFormat_PF_G8.SetPreviewOverride(RHIOverrideState->SupportsRenderTargetFormat_PF_G8);
-	}
 }
 
 bool FPIEPreviewDevice::GetSelectorPropertyValue(const FName& PropertyType, FString& PropertyValueOUT) const
@@ -457,22 +436,22 @@ FString FPIEPreviewDevice::GetProfile() const
 			{
 				FPIEAndroidDeviceProperties& AndroidProperties = DeviceSpecs->AndroidProperties;
 
-				TMap<FName, FString> DeviceParameters;
-				DeviceParameters.Add(FName(TEXT("SRC_GPUFamily")), AndroidProperties.GPUFamily);
-				DeviceParameters.Add(FName(TEXT("SRC_GLVersion")), AndroidProperties.GLVersion);
-				DeviceParameters.Add(FName(TEXT("SRC_VulkanAvailable")), AndroidProperties.VulkanAvailable ? "true" : "false");
-				DeviceParameters.Add(FName(TEXT("SRC_VulkanVersion")), AndroidProperties.VulkanVersion);
-				DeviceParameters.Add(FName(TEXT("SRC_AndroidVersion")), AndroidProperties.AndroidVersion);
-				DeviceParameters.Add(FName(TEXT("SRC_DeviceMake")), AndroidProperties.DeviceMake);
-				DeviceParameters.Add(FName(TEXT("SRC_DeviceModel")), AndroidProperties.DeviceModel);
-				DeviceParameters.Add(FName(TEXT("SRC_DeviceBuildNumber")), AndroidProperties.DeviceBuildNumber);
-				DeviceParameters.Add(FName(TEXT("SRC_UsingHoudini")), AndroidProperties.UsingHoudini ? "true" : "false");
-				DeviceParameters.Add(FName(TEXT("SRC_Hardware")), AndroidProperties.Hardware);
-				DeviceParameters.Add(FName(TEXT("SRC_Chipset")), AndroidProperties.Chipset);
-				DeviceParameters.Add(FName(TEXT("SRC_HMDSystemName")), AndroidProperties.HMDSystemName);
-				DeviceParameters.Add(FName(TEXT("SRC_TotalPhysicalGB")), AndroidProperties.TotalPhysicalGB);
-				DeviceParameters.Add(FName(TEXT("SRC_SM5Available")), AndroidProperties.SM5Available ? "true" : "false");
-				DeviceParameters.Add(FName(TEXT("SRC_VKQuality")), TEXT(""));
+				TMap<FString, FString> DeviceParameters;
+				DeviceParameters.Add(TEXT("SRC_GPUFamily"), AndroidProperties.GPUFamily);
+				DeviceParameters.Add(TEXT("SRC_GLVersion"), AndroidProperties.GLVersion);
+				DeviceParameters.Add(TEXT("SRC_VulkanAvailable"), AndroidProperties.VulkanAvailable ? "true" : "false");
+				DeviceParameters.Add(TEXT("SRC_VulkanVersion"), AndroidProperties.VulkanVersion);
+				DeviceParameters.Add(TEXT("SRC_AndroidVersion"), AndroidProperties.AndroidVersion);
+				DeviceParameters.Add(TEXT("SRC_DeviceMake"), AndroidProperties.DeviceMake);
+				DeviceParameters.Add(TEXT("SRC_DeviceModel"), AndroidProperties.DeviceModel);
+				DeviceParameters.Add(TEXT("SRC_DeviceBuildNumber"), AndroidProperties.DeviceBuildNumber);
+				DeviceParameters.Add(TEXT("SRC_UsingHoudini"), AndroidProperties.UsingHoudini ? "true" : "false");
+				DeviceParameters.Add(TEXT("SRC_Hardware"), AndroidProperties.Hardware);
+				DeviceParameters.Add(TEXT("SRC_Chipset"), AndroidProperties.Chipset);
+				DeviceParameters.Add(TEXT("SRC_HMDSystemName"), AndroidProperties.HMDSystemName);
+				DeviceParameters.Add(TEXT("SRC_TotalPhysicalGB"), AndroidProperties.TotalPhysicalGB);
+				DeviceParameters.Add(TEXT("SRC_SM5Available"), AndroidProperties.SM5Available ? "true" : "false");
+				DeviceParameters.Add(TEXT("SRC_VKQuality"), TEXT(""));
 
 				AndroidDeviceProfileSelector->SetSelectorProperties(DeviceParameters);
 				FString PIEProfileName = AndroidDeviceProfileSelector->GetDeviceProfileName();
@@ -515,3 +494,5 @@ int32 FPIEPreviewDevice::GetWindowClientHeight() const
 {
 	return WindowHeight - FMath::TruncToInt32((float)WindowTitleBarSize * DPIScaleFactor);
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

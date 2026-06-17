@@ -12,6 +12,7 @@
 #include "Editor/RigVMCommentNodeDetailCustomization.h"
 #include "Framework/Application/SlateApplication.h"
 #include "K2Node.h"
+#include "Editor/RigVMClassSettingsDetailCustomization.h"
 
 class FNotifyHook;
 class FStructOnScope;
@@ -133,10 +134,11 @@ const TArray< TWeakObjectPtr<UObject> >& SRigVMDetailsInspector::GetSelectedObje
 	return SelectedObjects;
 }
 
-void SRigVMDetailsInspector::OnEditorClose(const IRigVMEditor* RigVMEditorBase, FRigVMAssetInterfacePtr RigVMBlueprint)
+void SRigVMDetailsInspector::OnEditorClose(const IRigVMEditor* RigVMEditorBase, FRigVMEditorAssetInterfacePtr RigVMBlueprint)
 {
 	PropertyView->UnregisterInstancedCustomPropertyLayout(URigVMEdGraph::StaticClass());
 	PropertyView->UnregisterInstancedCustomPropertyLayout(UPropertyWrapper::StaticClass());
+	PropertyView->UnregisterInstancedCustomPropertyLayout(URigVMRuntimeAsset::StaticClass());
 	PropertyView->UnregisterInstancedCustomPropertyLayout(URigVMCommentNode::StaticClass());
 }
 
@@ -247,6 +249,9 @@ void SRigVMDetailsInspector::Construct(const FArguments& InArgs)
 
 	FOnGetDetailCustomizationInstance LayoutVariableDetails = FOnGetDetailCustomizationInstance::CreateStatic(&FRigVMVariableDetailCustomization::MakeInstance, Editor);
 	PropertyView->RegisterInstancedCustomPropertyLayout(UPropertyWrapper::StaticClass(), LayoutVariableDetails);
+
+	FOnGetDetailCustomizationInstance LayoutClassSettingsDetails = FOnGetDetailCustomizationInstance::CreateStatic(&FRigVMClassSettingsDetailCustomization::MakeInstance, Editor);
+	PropertyView->RegisterInstancedCustomPropertyLayout(URigVMRuntimeAsset::StaticClass(), LayoutClassSettingsDetails);
 
 	FOnGetDetailCustomizationInstance CommentNodeDetails = FOnGetDetailCustomizationInstance::CreateStatic(&FRigVMCommentNodeDetailCustomization::MakeInstance);
 	PropertyView->RegisterInstancedCustomPropertyLayout(URigVMCommentNode::StaticClass(), CommentNodeDetails);
@@ -509,7 +514,7 @@ bool SRigVMDetailsInspector::IsPropertyVisible( const FPropertyAndParent& Proper
 		// this is necessary because of Instanced objects, which will have a different owning class yet are conceptually contained in this blueprint
 		bool bVariableAddedInCurrentBlueprint = false;
 		TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin();
-		FRigVMAssetInterfacePtr Blueprint = Editor.IsValid() ? Editor->GetRigVMAssetInterface() : nullptr;
+		FRigVMEditorAssetInterfacePtr Blueprint = Editor.IsValid() ? Editor->GetRigVMAssetInterface() : nullptr;
 
 		auto WasAddedInThisBlueprint = [Blueprint](const FProperty* Property)
 		{

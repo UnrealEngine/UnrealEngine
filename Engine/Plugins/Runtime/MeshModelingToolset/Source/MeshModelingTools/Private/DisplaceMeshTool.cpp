@@ -553,7 +553,7 @@ namespace DisplaceMeshToolLocals{
 
 		// Used in texture map displacement
 		int32 DisplacementMapChannel = 0;
-		float DisplacementMapBaseValue = 128.0/255; // i.e., what constitutes no displacement
+		float DisplacementMapBaseValue = 128.0f/255; // i.e., what constitutes no displacement
 		FVector2f UVScale = FVector2f(1,1);
 		FVector2f UVOffset = FVector2f(0, 0);
 		// This gets used by worker threads, so do not try to change an existing curve- make
@@ -861,7 +861,7 @@ namespace DisplaceMeshToolLocals{
 			Parameters.DisplacementMap->GetPlatformData()->Mips.Num() < 1)
 		{
 			Parameters.DisplaceField = FSampledScalarField2f();
-			Parameters.DisplaceField.GridValues.AssignAll(0);
+			Parameters.DisplaceField.GridValues.Assign(0);
 			return;
 		}
 
@@ -869,7 +869,7 @@ namespace DisplaceMeshToolLocals{
 		if (!UE::AssetUtils::ReadTexture(Parameters.DisplacementMap, DisplacementMapValues, false)) 
 		{
 			Parameters.DisplaceField = FSampledScalarField2f();
-			Parameters.DisplaceField.GridValues.AssignAll(0);
+			Parameters.DisplaceField.GridValues.Assign(0);
 		}
 		else
 		{

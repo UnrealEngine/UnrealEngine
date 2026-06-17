@@ -56,7 +56,7 @@ namespace Harmonix::Testing::Utility::MidiTestUtility
 	{
 		if (InTrackIndex >= InFile->GetTracks().Num() || InTrackIndex <= 0)
 		{
-			UE_LOG(LogMIDI, Error, TEXT("AddNoteOnNoteOffPairToFile: Bad Track Index: %d"), InTrackIndex);
+			UE_LOGF(LogMIDI, Error, "AddNoteOnNoteOffPairToFile: Bad Track Index: %d", InTrackIndex);
 			return;
 		}
 
@@ -75,7 +75,7 @@ namespace Harmonix::Testing::Utility::MidiTestUtility
 	{
 		if (InTrackIndex >= InFile->GetTracks().Num() || InTrackIndex <= 0)
 		{
-			UE_LOG(LogMIDI, Error, TEXT("AddCCEventToFile: Bad Track Index: %d"), InTrackIndex);
+			UE_LOGF(LogMIDI, Error, "AddCCEventToFile: Bad Track Index: %d", InTrackIndex);
 			return;
 		}
 
@@ -89,7 +89,7 @@ namespace Harmonix::Testing::Utility::MidiTestUtility
 	{
 		if (InTrackIndex >= InFile->GetTracks().Num() || InTrackIndex <= 0)
 		{
-			UE_LOG(LogMIDI, Error, TEXT("AddTextEventToFile: Bad Track Index: %d"), InTrackIndex);
+			UE_LOGF(LogMIDI, Error, "AddTextEventToFile: Bad Track Index: %d", InTrackIndex);
 			return;
 		}
 
@@ -103,7 +103,7 @@ namespace Harmonix::Testing::Utility::MidiTestUtility
 	{
 		if (InTrackIndex >= InFile->GetTracks().Num() || InTrackIndex <= 0)
 		{
-			UE_LOG(LogMIDI, Error, TEXT("AddPitchEventToFile: Bad Track Index: %d"), InTrackIndex);
+			UE_LOGF(LogMIDI, Error, "AddPitchEventToFile: Bad Track Index: %d", InTrackIndex);
 			return;
 		}
 
@@ -117,7 +117,7 @@ namespace Harmonix::Testing::Utility::MidiTestUtility
 	{
 		if (InTrackIndex >= InFile->GetTracks().Num() || InTrackIndex <= 0)
 		{
-			UE_LOG(LogMIDI, Error, TEXT("AddPolyPresEventToFile: Bad Track Index: %d"), InTrackIndex);
+			UE_LOGF(LogMIDI, Error, "AddPolyPresEventToFile: Bad Track Index: %d", InTrackIndex);
 			return;
 		}
 

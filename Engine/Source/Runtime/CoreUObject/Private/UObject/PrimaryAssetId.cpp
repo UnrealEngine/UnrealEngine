@@ -26,7 +26,7 @@ bool FPrimaryAssetType::ExportTextItem(FString& ValueStr, FPrimaryAssetType cons
 bool FPrimaryAssetType::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
 {
 	// This handles both quoted and unquoted
-	FString ImportedString = TEXT("");
+	FString ImportedString;
 	const TCHAR* NewBuffer = FPropertyHelpers::ReadToken(Buffer, ImportedString, 1);
 
 	if (!NewBuffer)
@@ -99,7 +99,7 @@ bool FPrimaryAssetId::ExportTextItem(FString& ValueStr, FPrimaryAssetId const& D
 bool FPrimaryAssetId::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
 {
 	// This handles both quoted and unquoted
-	FString ImportedString = TEXT("");
+	FString ImportedString;
 	const TCHAR* NewBuffer = FPropertyHelpers::ReadToken(Buffer, ImportedString, 1);
 
 	if (!NewBuffer)

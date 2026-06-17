@@ -117,11 +117,6 @@ FStringView FPathViews::GetBaseFilenameWithPath(const FStringView& InPath)
 	return InPath.LeftChop(GetExtension(InPath, /*bIncludeDot*/ true).Len());
 }
 
-FStringView FPathViews::GetBaseFilename(const FStringView& InPath, bool bRemovePath)
-{
-	return bRemovePath ? GetBaseFilename(InPath) : GetBaseFilenameWithPath(InPath);
-}
-
 FStringView FPathViews::GetPath(const FStringView& InPath)
 {
 	if (const TCHAR* EndPos = Algo::FindLastByPredicate(InPath, UE4PathViews_Private::IsSlashOrBackslash))
@@ -131,14 +126,26 @@ FStringView FPathViews::GetPath(const FStringView& InPath)
 	return FStringView();
 }
 
-FStringView FPathViews::GetExtension(const FStringView& InPath, bool bIncludeDot)
+FStringView FPathViews::GetExtension(const FStringView& InPath, UE::Paths::EFlags Flags)
 {
-	if (const TCHAR* Dot = Algo::FindLast(GetCleanFilename(InPath), TEXT('.')))
+	using namespace UE::Paths;
+
+	FStringView CleanFilename = GetCleanFilename(InPath);
+	const TCHAR* Dot = !EnumHasAnyFlags(Flags, EFlags::AllowCompoundExtension)
+		? Algo::FindLast(CleanFilename, TEXT('.'))
+		: Algo::Find(CleanFilename, TEXT('.'));
+	if (Dot)
 	{
-		const TCHAR* Extension = bIncludeDot ? Dot : Dot + 1;
+		const TCHAR* Extension = EnumHasAnyFlags(Flags, EFlags::IncludeDot) ? Dot : Dot + 1;
 		return FStringView(Extension, UE_PTRDIFF_TO_INT32(InPath.GetData() + InPath.Len() - Extension));
 	}
 	return FStringView();
+}
+
+FStringView FPathViews::GetExtension(const FStringView& InPath, bool bIncludeDot)
+{
+	using namespace UE::Paths;
+	return GetExtension(InPath, bIncludeDot ? EFlags::IncludeDot : EFlags::None);
 }
 
 FStringView FPathViews::GetPathLeaf(const FStringView& InPath)
@@ -1128,7 +1135,7 @@ FStringView FPathViews::GetMountPointNameFromPath(const FStringView InPath, bool
 			MountPointStringView = FStringView(InPath.GetData() + WithoutSlashes, InPath.Len() - WithoutSlashes);
 		}
 
-		static const FString ClassesPrefix = TEXT("Classes_");
+		static const FString ClassesPrefix = "Classes_";
 		const bool bHasClassesPrefix = MountPointStringView.StartsWith(ClassesPrefix);
 		if (bHasClassesPrefix)
 		{

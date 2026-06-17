@@ -3,6 +3,8 @@
 #include "ComponentReferenceCustomization.h"
 
 #include "ActorPickerMode.h"
+#include "BlueprintEditor.h"
+#include "BlueprintEditorModule.h"
 #include "Brushes/SlateNoResource.h"
 #include "Components/ActorComponent.h"
 #include "Components/SceneComponent.h"
@@ -261,8 +263,8 @@ void FComponentReferenceCustomization::BuildComboBox()
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
-			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
 			[
 				SNew(SImage)
 				.Image(this, &FComponentReferenceCustomization::GetActorIcon)
@@ -284,8 +286,8 @@ void FComponentReferenceCustomization::BuildComboBox()
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
-		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
+		.Padding(0.0f, 0.0f, 4.0f, 0.0f)
 		[
 			SNew(SImage)
 			.Image(this, &FComponentReferenceCustomization::GetComponentIcon)
@@ -304,7 +306,6 @@ void FComponentReferenceCustomization::BuildComboBox()
 	TSharedRef<SHorizontalBox> ComboButtonContent = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
-		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
 		[
 			SNew(SImage)
@@ -319,12 +320,10 @@ void FComponentReferenceCustomization::BuildComboBox()
 
 	ComponentComboButton = SNew(SComboButton)
 		.ToolTipText(TooltipAttribute)
-		.ButtonStyle(FAppStyle::Get(), "PropertyEditor.AssetComboStyle")
-		.ForegroundColor(FAppStyle::GetColor("PropertyEditor.AssetName.ColorAndOpacity"))
 		.OnGetMenuContent(this, &FComponentReferenceCustomization::OnGetMenuContent)
 		.OnMenuOpenChanged(this, &FComponentReferenceCustomization::OnMenuOpenChanged)
 		.IsEnabled(IsEnabledAttribute)
-		.ContentPadding(2.0f)
+		.ContentPadding(0.0f)
 		.ButtonContent()
 		[
 			SNew(SWidgetSwitcher)
@@ -357,6 +356,14 @@ AActor* FComponentReferenceCustomization::GetFirstOuterActor() const
 			}
 			if (UActorComponent* Component = Cast<UActorComponent>(Obj))
 			{
+				if (Component->HasAnyFlags(RF_ArchetypeObject))
+				{
+					if (UClass* OuterClass = Cast<UClass>(Component->GetOuter()))
+					{
+						return Cast<AActor>(OuterClass->GetDefaultObject());
+					}
+				}
+
 				if (Component->GetOwner())
 				{
 					return Component->GetOwner();
@@ -401,7 +408,7 @@ FPropertyAccess::Result FComponentReferenceCustomization::GetValue(FComponentRef
 {
 	// Potentially accessing the value while garbage collecting or saving the package could trigger a crash.
 	// so we fail to get the value when that is occurring.
-	if (GIsSavingPackage || IsGarbageCollecting())
+	if (UE::IsSavingPackage() || IsGarbageCollecting())
 	{
 		return FPropertyAccess::Fail;
 	}
@@ -464,7 +471,7 @@ bool FComponentReferenceCustomization::IsComponentReferenceValid(const FComponen
 		return false;
 	}
 
-	AActor* CachedActor = CachedFirstOuterActor.Get();
+	AActor* CachedActor = CachedFilterActor.Get();
 	if (UActorComponent* NewComponent = Value.GetComponent(CachedActor))
 	{
 		if (!IsFilteredComponent(NewComponent))
@@ -519,6 +526,9 @@ void FComponentReferenceCustomization::UpdateCachedValues(bool bResetValueIfInva
 {
 	CachedComponent.Reset();
 	CachedFirstOuterActor = GetFirstOuterActor();
+	CachedFilterActor = CachedFirstOuterActor;
+	UWorld* PickerWorld = nullptr;
+	RedirectActorToBPPreviewActor(CachedFilterActor, PickerWorld);
 
 	FComponentReference TmpComponentReference;
 	CachedPropertyAccess = GetValue(TmpComponentReference);
@@ -536,7 +546,7 @@ void FComponentReferenceCustomization::UpdateCachedValues(bool bResetValueIfInva
 		return;
 	}
 
-	CachedComponent = TmpComponentReference.GetComponent(CachedFirstOuterActor.Get());
+	CachedComponent = TmpComponentReference.GetComponent(CachedFilterActor.Get());
 	if (!IsComponentReferenceValid(TmpComponentReference))
 	{
 		CachedComponent.Reset();
@@ -545,6 +555,16 @@ void FComponentReferenceCustomization::UpdateCachedValues(bool bResetValueIfInva
 			SetValue(FComponentReference());
 		}
 	}
+}
+
+UActorComponent* FComponentReferenceCustomization::GetCachedComponent() const
+{
+	UActorComponent* Component = CachedComponent.Get();
+	if (Component == nullptr)
+	{
+		const_cast<FComponentReferenceCustomization*>(this)->UpdateCachedValues(false);
+	}
+	return CachedComponent.Get();
 }
 
 int32 FComponentReferenceCustomization::OnGetComboContentWidgetIndex() const
@@ -570,7 +590,7 @@ bool FComponentReferenceCustomization::CanEditChildren() const
 
 const FSlateBrush* FComponentReferenceCustomization::GetActorIcon() const
 {
-	if (UActorComponent* Component = CachedComponent.Get())
+	if (UActorComponent* Component = GetCachedComponent())
 	{
 		if (AActor* Owner = Component->GetOwner())
 		{
@@ -582,7 +602,7 @@ const FSlateBrush* FComponentReferenceCustomization::GetActorIcon() const
 
 FText FComponentReferenceCustomization::OnGetActorName() const
 {
-	if (UActorComponent* Component = CachedComponent.Get())
+	if (UActorComponent* Component = GetCachedComponent())
 	{
 		if (AActor* Owner = Component->GetOwner())
 		{
@@ -594,7 +614,7 @@ FText FComponentReferenceCustomization::OnGetActorName() const
 
 const FSlateBrush* FComponentReferenceCustomization::GetComponentIcon() const
 {
-	if (const UActorComponent* ActorComponent = CachedComponent.Get())
+	if (const UActorComponent* ActorComponent = GetCachedComponent())
 	{
 		return FSlateIconFinder::FindIconBrushForClass(ActorComponent->GetClass());
 	}
@@ -605,7 +625,7 @@ FText FComponentReferenceCustomization::OnGetComponentName() const
 {
 	if (CachedPropertyAccess == FPropertyAccess::Success)
 	{
-		if (UActorComponent* ActorComponent = CachedComponent.Get())
+		if (UActorComponent* ActorComponent = GetCachedComponent())
 		{
 			const FName ComponentName = FComponentEditorUtils::FindVariableNameGivenComponentInstance(ActorComponent);
 			const bool bIsArrayVariable = !ComponentName.IsNone() && ActorComponent->GetOwner() != nullptr && FindFProperty<FArrayProperty>(ActorComponent->GetOwner()->GetClass(), ComponentName);
@@ -621,7 +641,7 @@ FText FComponentReferenceCustomization::OnGetComponentName() const
 	{
 		return LOCTEXT("MultipleValues", "Multiple Values");
 	}
-	return LOCTEXT("NoComponent", "None");
+	return LOCTEXT("NoComponent", "None"); 
 }
 
 const FSlateBrush* FComponentReferenceCustomization::GetStatusIcon() const
@@ -635,16 +655,53 @@ const FSlateBrush* FComponentReferenceCustomization::GetStatusIcon() const
 	return &EmptyBrush;
 }
 
+bool FComponentReferenceCustomization::RedirectActorToBPPreviewActor(TWeakObjectPtr<AActor>& InOutActor, UWorld*& OutWorld) const
+{
+	bool bShowTransient = false;
+	if (AActor* Actor = InOutActor.Get())
+	{
+		if (Actor->HasAnyFlags(RF_ArchetypeObject))
+		{
+			if (UBlueprint* Blueprint = Cast<UBlueprint>(Actor->GetClass()->ClassGeneratedBy))
+			{
+				FBlueprintEditorModule& BlueprintEditorModule = FModuleManager::LoadModuleChecked<FBlueprintEditorModule>("Kismet");
+				for (TSharedRef<IBlueprintEditor>& EditorInterface : BlueprintEditorModule.GetBlueprintEditors())
+				{
+					TSharedRef<FBlueprintEditor> Editor = StaticCastSharedRef<FBlueprintEditor>(EditorInterface);
+					if (Editor->GetBlueprintObj() == Blueprint)
+					{
+						if(AActor* PreviewActor = Editor->GetPreviewActor())
+						{
+							InOutActor = PreviewActor;
+							OutWorld = PreviewActor->GetWorld();
+							bShowTransient = true;
+						}
+						break;
+					}
+				}
+			}
+		}
+	}
+	return bShowTransient;
+}
+
 TSharedRef<SWidget> FComponentReferenceCustomization::OnGetMenuContent()
 {
 	UActorComponent* InitialComponent = CachedComponent.Get();
+
+	// If the actor we are looking at is a BP, use its BP editor preview world, if any
+	CachedFilterActor = CachedFirstOuterActor;
+	UWorld* PickerWorld = nullptr;
+	bool bShowTransient = RedirectActorToBPPreviewActor(CachedFilterActor, PickerWorld);
 
 	return PropertyCustomizationHelpers::MakeComponentPickerWithMenu(InitialComponent
 		, bAllowClear
 		, FOnShouldFilterActor::CreateSP(this, &FComponentReferenceCustomization::IsFilteredActor)
 		, FOnShouldFilterComponent::CreateSP(this, &FComponentReferenceCustomization::IsFilteredComponent)
 		, FOnComponentSelected::CreateSP(this, &FComponentReferenceCustomization::OnComponentSelected)
-		, FSimpleDelegate::CreateSP(this, &FComponentReferenceCustomization::CloseComboButton));
+		, FSimpleDelegate::CreateSP(this, &FComponentReferenceCustomization::CloseComboButton)
+		, PickerWorld
+		, bShowTransient);
 }
 
 void FComponentReferenceCustomization::OnMenuOpenChanged(bool bOpen)
@@ -657,18 +714,18 @@ void FComponentReferenceCustomization::OnMenuOpenChanged(bool bOpen)
 
 bool FComponentReferenceCustomization::IsFilteredActor(const AActor* const Actor) const
 {
-	return bAllowAnyActor || Actor == CachedFirstOuterActor.Get();
+	return bAllowAnyActor || Actor == CachedFilterActor.Get();
 }
 
 bool FComponentReferenceCustomization::IsFilteredComponent(const UActorComponent* const Component) const
 {
 	const USceneComponent* SceneComp = Cast<USceneComponent>(Component);
 	const USceneComponent* ParentSceneComp = SceneComp != nullptr ? SceneComp->GetAttachParent() : nullptr;
-	const AActor* OuterActor = CachedFirstOuterActor.Get();
+	const AActor* FilterActor = CachedFilterActor.Get();
 
 	return Component->GetOwner()
-		&& (bAllowAnyActor || Component->GetOwner() == CachedFirstOuterActor.Get())
-		&& (!bAllowAnyActor || (OuterActor && Component->GetOwner()->GetLevel() == OuterActor->GetLevel()))
+		&& (bAllowAnyActor || Component->GetOwner() == FilterActor)
+		&& (!bAllowAnyActor || (FilterActor && Component->GetOwner()->GetLevel() == FilterActor->GetLevel()))
 		&& FComponentEditorUtils::CanEditComponentInstance(Component, SceneComp, false)
 		&& IsFilteredObject(Component, AllowedComponentClassFilters, DisallowedComponentClassFilters)
 		&& IsFilteredObject(Component->GetOwner(), AllowedActorClassFilters, DisallowedActorClassFilters);
@@ -713,7 +770,7 @@ void FComponentReferenceCustomization::OnComponentSelected(const UActorComponent
 {
 	ComponentComboButton->SetIsOpen(false);
 
-	FComponentReference ComponentReference = FComponentEditorUtils::MakeComponentReference(CachedFirstOuterActor.Get(), InComponent);
+	FComponentReference ComponentReference = FComponentEditorUtils::MakeComponentReference(CachedFilterActor.Get(), InComponent);
 	SetValue(ComponentReference);
 }
 

@@ -16,7 +16,7 @@ class FStructurePropertyNode : public FComplexPropertyNode
 {
 public:
 	FStructurePropertyNode() : FComplexPropertyNode() {}
-	virtual ~FStructurePropertyNode() override {}
+	virtual ~FStructurePropertyNode() override = default;
 
 	virtual FStructurePropertyNode* AsStructureNode() override { return this; }
 	virtual const FStructurePropertyNode* AsStructureNode() const override { return this; }

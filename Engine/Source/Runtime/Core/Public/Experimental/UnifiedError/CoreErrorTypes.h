@@ -4,14 +4,15 @@
 
 #include "UnifiedError.h"
 
-UE_DECLARE_ERROR_MODULE(	CORE_API, Core);
-UE_DECLARE_ERROR_TWOPARAM(	CORE_API, ArgumentError,		1,	Core, NSLOCTEXT("Core", "ArgumentError", "Invalid argument '{ArgumentName}', reason '{ArgumentError}'"), FString, ArgumentName, TEXT(""), FString, ArgumentError, TEXT(""));
-UE_DECLARE_ERROR(			CORE_API, CancellationError,	2,	Core, NSLOCTEXT("Core", "CancellationError", "The operation was cancelled"));
+UE_DECLARE_ERROR_MODULE(CORE_API, UE::Core);
 
-namespace UE::UnifiedError
+UE_DECLARE_ERROR(CORE_API, UE::Core, 1, ArgumentError,	   "Invalid argument '{ArgumentName}', reason '{ArgumentError}'", (FString, ArgumentName, TEXT("")), (FString, ArgumentError, TEXT("")));
+UE_DECLARE_ERROR(CORE_API, UE::Core, 2, CancellationError, "The operation was cancelled");
+
+namespace UE::Core
 {
 
-CORE_API bool IsCancellationError(const FError& Error);
+CORE_API bool IsCancellationError(const UE::UnifiedError::FError& Error);
 
-} // namespace UE::UnifiedError
+} // namespace UE::Core
 

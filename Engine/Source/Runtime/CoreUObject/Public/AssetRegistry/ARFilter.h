@@ -191,13 +191,11 @@ struct TStructOpsTypeTraits<FARFilter> : public TStructOpsTypeTraitsBase2<FARFil
  */
 struct FARCompiledFilter
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // Compilers can complain about deprecated members in compiler generated code
 	FARCompiledFilter() = default;
 	FARCompiledFilter(FARCompiledFilter&&) = default;
 	FARCompiledFilter(const FARCompiledFilter&) = default;
 	FARCompiledFilter& operator=(FARCompiledFilter&&) = default;
 	FARCompiledFilter& operator=(const FARCompiledFilter&) = default;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** The filter component for package names */
 	TSet<FName> PackageNames;
@@ -206,15 +204,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TSet<FName> PackagePaths;
 
 	/** The filter component containing specific object paths */
-	UE_DEPRECATED(5.1, "Object path FNames have been deprecated, use FSoftObjectPath instead.")
-	TSet<FName> ObjectPaths;
-
-	/** The filter component containing specific object paths */
 	TSet<FSoftObjectPath> SoftObjectPaths;
-
-	/** Deprecated. The filter component for class names. Instances of the specified classes, but not subclasses (by default), will be included. Derived classes will be included only if bRecursiveClasses is true. */
-	UE_DEPRECATED(5.1, "Class names are now represented by path names. Please use ClassPaths.")
-	TSet<FName> ClassNames;
 
 	/** The filter component for class names. Instances of the specified classes, but not subclasses (by default), will be included. Derived classes will be included only if bRecursiveClasses is true. */
 	TSet<FTopLevelAssetPath> ClassPaths;

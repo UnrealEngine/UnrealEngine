@@ -317,11 +317,7 @@ void UHeadMountedDisplayFunctionLibrary::SetSpectatorScreenMode(ESpectatorScreen
 	}
 	else
 	{
-		static FName PSVRName(TEXT("PSVR"));
-		if (GEngine->XRSystem.IsValid() && GEngine->XRSystem->GetSystemName() == PSVRName)
-		{
-			UE_LOG(LogHMD, Warning, TEXT("SetSpectatorScreenMode called while running PSVR, but the SpectatorScreenController was not found.  Perhaps you need to set the plugin project setting bEnableSocialScreenSeparateMode to true to enable it?  Ignoring this call."));
-		}
+		UE_LOGF(LogHMD, Warning, "SetSpectatorScreenMode called, but the SpectatorScreenController was not found.  Perhaps this platform does not support spectator screen?  Ignoring this call.");
 	}
 }
 
@@ -332,7 +328,7 @@ void UHeadMountedDisplayFunctionLibrary::SetSpectatorScreenTexture(UTexture* InT
 	{
 		if (!InTexture)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("SetSpectatorScreenTexture blueprint function called with null Texture!"));
+			UE_LOGF(LogHMD, Warning, "SetSpectatorScreenTexture blueprint function called with null Texture!");
 		}
 
 		Controller->SetSpectatorScreenTexture(InTexture);

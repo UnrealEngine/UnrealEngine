@@ -310,7 +310,7 @@ UE_NET_TEST_FIXTURE(FTestPropertyReplicationStateContext, PropertyReplicationSta
 	OtherState = BoundState;
 
 	// Verify that we did not overwrite the NetHandle
-	UE_NET_ASSERT_EQ(FReplicationStateHeaderAccessor::GetNetHandleId(GetReplicationStateHeader(OtherState.GetStateBuffer(), Descriptor)), 0U);
+	UE_NET_ASSERT_EQ(FReplicationStateHeaderAccessor::GetNetHandleId(GetReplicationStateHeader(OtherState.GetStateBuffer(), Descriptor)), 0ULL);
 
 	// check that original states are still dirty and that we also have dirtied the value that was modified in OtherState
 	UE_NET_ASSERT_TRUE(OtherState.IsDirty(0));

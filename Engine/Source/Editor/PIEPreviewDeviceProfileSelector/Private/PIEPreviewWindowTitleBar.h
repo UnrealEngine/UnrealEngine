@@ -12,7 +12,8 @@
 /**
 * Implements a window PIE title bar widget.
 */
-class SPIEPreviewWindowTitleBar
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+class UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") SPIEPreviewWindowTitleBar
 	: public SWindowTitleBar
 {
 private:
@@ -40,5 +41,5 @@ FORCEINLINE TSharedPtr<class SPIEPreviewWindow> SPIEPreviewWindowTitleBar::GetOw
 
 	return PIEWindow;
 }
-
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif

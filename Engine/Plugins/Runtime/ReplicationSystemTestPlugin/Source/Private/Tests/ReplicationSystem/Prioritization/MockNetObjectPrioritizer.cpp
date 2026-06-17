@@ -18,12 +18,12 @@ void UMockNetObjectPrioritizer::Init(FNetObjectPrioritizerInitParams& Params)
 	AddedIndices.Init(Params.CurrentMaxInternalIndex);
 }
 
-void UMockNetObjectPrioritizer::OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex)
+void UMockNetObjectPrioritizer::OnMaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex NewMaxInternalIndex)
 {
 	AddedIndices.SetNumBits(NewMaxInternalIndex);
 }
 
-bool UMockNetObjectPrioritizer::AddObject(uint32 ObjectIndex, FNetObjectPrioritizerAddObjectParams& Params)
+bool UMockNetObjectPrioritizer::AddObject(UE::Net::FInternalNetRefIndex ObjectIndex, FNetObjectPrioritizerAddObjectParams& Params)
 {
 	++CallStatus.CallCounts.AddObject;
 	if (CallSetup.AddObject.ReturnValue == true)
@@ -60,7 +60,7 @@ bool UMockNetObjectPrioritizer::AddObject(uint32 ObjectIndex, FNetObjectPrioriti
 	return CallSetup.AddObject.ReturnValue;
 }
 
-void UMockNetObjectPrioritizer::RemoveObject(uint32 ObjectIndex, const FNetObjectPrioritizationInfo& Info)
+void UMockNetObjectPrioritizer::RemoveObject(UE::Net::FInternalNetRefIndex ObjectIndex, const FNetObjectPrioritizationInfo& Info)
 {
 	++CallStatus.CallCounts.RemoveObject;
 
@@ -115,8 +115,8 @@ void UMockNetObjectPrioritizer::Prioritize(FNetObjectPrioritizationParams& Param
 	bIsProperCall &= Params.ObjectCount == AddedCount;
 
 	// Validate that we only need to prioritize objects that were added, that they're in order and unique.
-	uint32 LastObjectIndex = 0;
-	for (uint32 ObjectIndex : MakeArrayView(Params.ObjectIndices, Params.ObjectCount))
+	UE::Net::FInternalNetRefIndex LastObjectIndex = 0;
+	for (UE::Net::FInternalNetRefIndex ObjectIndex : MakeArrayView(Params.ObjectIndices, Params.ObjectCount))
 	{
 		bIsProperCall &= (AddedIndices.IsBitSet(ObjectIndex));
 		bIsProperCall &= (ObjectIndex > LastObjectIndex);
@@ -137,7 +137,7 @@ void UMockNetObjectPrioritizer::Prioritize(FNetObjectPrioritizationParams& Param
 	CallStatus.SuccessfulCallCounts.Prioritize += bIsProperCall;
 }
 
-float UMockNetObjectPrioritizer::GetPriority(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const
+float UMockNetObjectPrioritizer::GetPriority(UE::Net::FInternalNetRefIndex ObjectIndex) const
 {
 	check(AddedIndices.IsBitSet(ObjectIndex));
 	if (const float* Priority = ObjectToPriority.Find(ObjectIndex))

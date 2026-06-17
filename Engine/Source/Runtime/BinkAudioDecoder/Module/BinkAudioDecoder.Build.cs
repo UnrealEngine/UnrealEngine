@@ -18,7 +18,7 @@ public class BinkAudioDecoder : ModuleRules
 			}
 			return Path.Combine(ModuleDirectory, "..", "SDK", "BinkAudio", "Lib", "binka_ue_decode_win64_static.lib");
 		}
-		if (Target.Platform == UnrealTargetPlatform.Linux)
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Linux))
         {
             if (Target.Architecture == UnrealArch.Arm64)
             {

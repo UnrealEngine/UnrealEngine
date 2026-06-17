@@ -411,6 +411,7 @@ export class Gate {
 		const mostRecentGate = this.getMostRecentGate()
 		if (mostRecentGate) {
 			outStatus.lastGoodCL = mostRecentGate.cl
+			outStatus.lastGoodCLPath = this.context.options.lastGoodCLPath
 			outStatus.lastGoodCLJobLink = mostRecentGate.link
 			if (mostRecentGate.timestamp) {
 				outStatus.lastGoodCLDate = new Date(mostRecentGate.timestamp)
@@ -473,13 +474,14 @@ export class Gate {
 	
 		const p4 = this.context.p4!
 	
-		const workspaceQueryResult = await p4.find_workspace_by_name(workspace.name)
-		if (workspaceQueryResult.length === 0) {
-			await p4.newWorkspace(workspace.name, {
-				Stream: stream,
-				Root: workspace.directory
-			})
+		const workspaceQueryResult = await p4.find_workspace_by_name(workspace.name, {includeUnloaded: true})
+		if (workspaceQueryResult.length === 1) {
+			await p4.deleteWorkspace(workspace.name)
 		}
+		await p4.newWorkspace(workspace.name, {
+			Stream: stream,
+			Root: workspace.directory
+		})
 	
 		const syncResult = await p4.sync(workspace, lastGoodCLPath, {opts:[P4_FORCE]})
 		if (!syncResult || syncResult.length != 1) {
@@ -642,7 +644,6 @@ export class Gate {
 		if (this.queuedGates.length > 0) {
 			data.queued = this.queuedGates
 		}
-		data.lastCl = this.lastCl
 		this.persistence.set(GATE_INFO_KEY, data)
 		this.persistence.set(BYPASS_KEY, this.bypass)
 	}
@@ -657,14 +658,11 @@ export class Gate {
 			this.context.logger.info(`Restoring saved gate info: current ${saved.current && saved.current.cl}`)
 
 			const version = saved.version || 0
-			if (saved.lastCl) {
-				this.setLastCl(saved.lastCl)
-			}
 
 			if (saved.current) {
 				this.currentGateInfo = saved.current
 
-				if (saved.lastCl && saved.lastCl > saved.current.cl) {
+				if (this.lastCl < saved.current.cl) {
 					this.reportCatchingUp()
 				}
 			}
@@ -691,6 +689,10 @@ export class Gate {
 
 	get lastCl() {
 		return this.eventContext.edgeLastCl
+	}
+
+	setEdgeLastCl(value: number) {
+		this.eventContext.edgeLastCl = value
 	}
 
 	private setLastCl(cl: number) {

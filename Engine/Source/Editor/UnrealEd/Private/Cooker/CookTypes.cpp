@@ -3,8 +3,8 @@
 #include "CookTypes.h"
 
 #include "Containers/StringView.h"
-#include "CookArtifactReader.h"
 #include "Cooker/CompactBinaryTCP.h"
+#include "Cooker/CookArtifactReader.h"
 #include "Cooker/CookDeterminismManager.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/PackageTracker.h"
@@ -18,6 +18,8 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/ReverseIterate.h"
+#include "Misc/StringBuilder.h"
 #include "Serialization/PackageWriterToSharedBuffer.h"
 
 LLM_DEFINE_TAG(Cooker_CachedPlatformData);
@@ -737,6 +739,30 @@ bool LoadFromCompactBinary(FCbFieldView Field, FDiscoveredPlatformSet& OutValue,
 	return bOk;
 }
 
+FString InstigatorChainToString(TConstArrayView<FInstigator> Chain, FStringView FinalTargetToAppend)
+{
+	TStringBuilder<256> ChainText;
+	if (Chain.Num() == 0)
+	{
+		ChainText << TEXT("<NoInstigator>");
+	}
+	else
+	{
+		bool bFirst = true;
+		for (const FInstigator& Instigator : ReverseIterate(Chain))
+		{
+			if (!bFirst) ChainText << TEXT(" -> ");
+			ChainText << TEXT("{ ") << Instigator.ToString() << TEXT(" }");
+			bFirst = false;
+		}
+	}
+	if (!FinalTargetToAppend.IsEmpty())
+	{
+		ChainText << TEXT(" -> ") << FinalTargetToAppend;
+	}
+	return ChainText.ToString();
+}
+
 }
 
 FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FInitializeConfigSettings& Value)
@@ -852,6 +878,8 @@ void FInitializeConfigSettings::MoveToLocal(UCookOnTheFlyServer& COTFS)
 void FBeginCookConfigSettings::CopyFromLocal(const UCookOnTheFlyServer& COTFS)
 {
 	bLegacyBuildDependencies = COTFS.bLegacyBuildDependencies;
+	bLegacyBuildDependenciesDueToNoZenStore = COTFS.bLegacyBuildDependenciesDueToNoZenStore;
+	bDependencyTrackingEnabled = COTFS.bDependencyTrackingEnabled;
 	bCookIncrementalAllowAllClasses = COTFS.bCookIncrementalAllowAllClasses;
 	FParse::Value(FCommandLine::Get(), TEXT("-CookShowInstigator="), CookShowInstigator); // We don't store this on COTFS, so reparse it from commandLine
 	TSet<FName> COTFSNeverCookPackageList;
@@ -888,6 +916,8 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FBeginCookConfigSetting
 {
 	Writer.BeginObject();
 	Writer << "LegacyBuildDependencies" << Value.bLegacyBuildDependencies;
+	Writer << "LegacyBuildDependenciesDueToNoZenStore" << Value.bLegacyBuildDependenciesDueToNoZenStore;
+	Writer << "DependencyTrackingEnabled" << Value.bDependencyTrackingEnabled;
 	Writer << "CookIncrementalAllowAllClasses" << Value.bCookIncrementalAllowAllClasses;
 	Writer << "CookShowInstigator" << Value.CookShowInstigator;
 	Writer << "NeverCookPackageList" << Value.NeverCookPackageList;
@@ -910,6 +940,8 @@ bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FBeginCookConfigSetting
 {
 	bool bOk = Field.IsObject();
 	bOk = LoadFromCompactBinary(Field["LegacyBuildDependencies"], OutValue.bLegacyBuildDependencies) & bOk;
+	bOk = LoadFromCompactBinary(Field["LegacyBuildDependenciesDueToNoZenStore"], OutValue.bLegacyBuildDependenciesDueToNoZenStore) & bOk;
+	bOk = LoadFromCompactBinary(Field["DependencyTrackingEnabled"], OutValue.bDependencyTrackingEnabled) & bOk;
 	bOk = LoadFromCompactBinary(Field["CookIncrementalAllowAllClasses"], OutValue.bCookIncrementalAllowAllClasses) & bOk;
 	bOk = LoadFromCompactBinary(Field["CookShowInstigator"], OutValue.CookShowInstigator) & bOk;
 	bOk = LoadFromCompactBinary(Field["NeverCookPackageList"], OutValue.NeverCookPackageList) & bOk;
@@ -934,7 +966,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FBeginCookConfigSetting
 				}
 				else
 				{
-					UE_LOG(LogCook, Error, TEXT("Could not find TargetPlatform \"%.*s\" received from CookDirector."),
+					UE_LOGF(LogCook, Error, "Could not find TargetPlatform \"%.*ls\" received from CookDirector.",
 						KeyName.Len(), KeyName.GetData());
 					bOk = false;
 				}
@@ -1108,7 +1140,7 @@ FMultiPackageReaderResults GetSaveExportsAndImports(UPackage* Package, UObject* 
 
 	for (int32 MultiOutputIndex = 0; MultiOutputIndex < PackageWriter->SavedRecord.Packages.Num(); ++MultiOutputIndex)
 	{
-		if (MultiOutputIndex > UE_ARRAY_COUNT(Result.Realms))
+		if (MultiOutputIndex >= UE_ARRAY_COUNT(Result.Realms))
 		{
 			break;
 		}

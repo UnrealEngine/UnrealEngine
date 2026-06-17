@@ -22,6 +22,12 @@
 #include "IDetailsView.h"
 #include "PropertyEditorModule.h"
 
+// @TODO: Dependency onto state centric to enable view toggling. 
+// Long term plan is to have this in a separate tab.
+#include "StateCentricView/StateCentricViewSettings.h"
+#include "StateCentricView/View/SStateCentricToolbar.h"
+#include "StateCentricView/View/SStateCentricViewMainStateNode.h"
+
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
 SStateTreeView::SStateTreeView()
@@ -86,10 +92,7 @@ void SStateTreeView::Construct(const FArguments& InArgs, TSharedRef<FStateTreeVi
 		.AllowOverscroll(EAllowOverscroll::Yes)
 		.ExternalScrollbar(VerticalScrollBar);
 
-	ChildSlot
-	[
-		SNew(SVerticalBox)
-
+	TSharedRef<SWidget> StateTreeView = SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.VAlign(VAlign_Center)
 		.AutoHeight()
@@ -169,8 +172,58 @@ void SStateTreeView::Construct(const FArguments& InArgs, TSharedRef<FStateTreeVi
 		.AutoHeight()
 		[
 			HorizontalScrollBar
-		]
-	];
+		];
+
+	if (!UStateCentricViewSettings::Get().IsStateCentricViewEnabled())
+	{
+		// No state centric view, only tree view
+		ChildSlot
+		[
+			StateTreeView
+		];
+	}
+	else
+	{
+		// @TODO: Wrap main state centric view with something that accepts a null state
+		UStateTreeState* StateCentricViewState = StateTreeViewModel->GetViewState();
+		ensure(StateCentricViewState);
+		ChildSlot
+		[
+			SNew(SSplitter)
+			+ SSplitter::Slot()
+			.Value(0.15f)
+			[
+				StateTreeView
+			]
+			+SSplitter::Slot()
+			.Value(0.85f)
+			[
+				SNew(SSplitter)
+				.Orientation(EOrientation::Orient_Vertical)
+				+ SSplitter::Slot()
+				.SizeRule(SSplitter::ESizeRule::SizeToContent)
+				[
+					SNew(UE::StateTree::Editor::StateCentricView::SStateCentricToolbar, InStateTreeViewModel)
+				]
+				+ SSplitter::Slot()
+				.Value(1.0f)
+				[
+					SNew(SScrollBox)
+					.Orientation(Orient_Vertical)
+					+ SScrollBox::Slot()
+					.FillSize(1.0f)
+					[
+						SNew(SBorder)
+						.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+						.Padding(FMargin(2.0, 4.0))
+						[
+							SNew(UE::StateTree::Editor::StateCentricView::SStateCentricViewMainStateNode, InStateTreeViewModel, StateCentricViewState)
+						]
+					]
+				]
+			]
+		];
+	}
 
 	UpdateTree(true);
 
@@ -572,32 +625,64 @@ TSharedRef<SWidget> SStateTreeView::HandleGenerateSettingsMenu()
 				{
 					DetailLayout.HideCategory("OtherStuff");
 					{
-						IDetailCategoryBuilder& CategoryBuilder = DetailLayout.EditCategory("State View");
-						TArray<TSharedRef<IPropertyHandle>> AllProperties;
-						CategoryBuilder.GetDefaultProperties(AllProperties);
-
-						const FName PropertyToFind = "StatesViewDisplayNodeType";
-						TSharedRef<IPropertyHandle>* FoundProperty = AllProperties.FindByPredicate([PropertyToFind](TSharedRef<IPropertyHandle>& Other)
+						auto FindProperty = [](TArrayView<TSharedRef<IPropertyHandle>> AllProperties, FName PropertyToFind)
 							{
-								return Other->GetProperty()->GetFName() == PropertyToFind;
-							});
-						if (ensure(FoundProperty))
+								return AllProperties.FindByPredicate(
+									[PropertyToFind](TSharedRef<IPropertyHandle>& Other)
+									{
+										return Other->GetProperty()->GetFName() == PropertyToFind;
+									});
+							};
+
 						{
-							CategoryBuilder.AddProperty(*FoundProperty).CustomWidget()
-							.NameContent()
-							[
-								(*FoundProperty)->CreatePropertyNameWidget()
-							]
-							.ValueContent()
-							[
-								SNew(SEnumComboBox, StaticEnum<EStateTreeEditorUserSettingsNodeType>())
-									.OnEnumSelectionChanged(SEnumComboBox::FOnEnumSelectionChanged::CreateLambda([](int32 NewValue, ESelectInfo::Type)
-										{
-											GetMutableDefault<UStateTreeEditorUserSettings>()->SetStatesViewDisplayNodeType((EStateTreeEditorUserSettingsNodeType)NewValue);
-										}))
-									.CurrentValue(MakeAttributeLambda([]() { return (int32)GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewDisplayNodeType(); }))
+							IDetailCategoryBuilder& CategoryBuilder = DetailLayout.EditCategory("State View");
+							TArray<TSharedRef<IPropertyHandle>> AllProperties;
+							CategoryBuilder.GetDefaultProperties(AllProperties);
+
+							TSharedRef<IPropertyHandle>* FoundProperty = FindProperty(AllProperties, "StatesViewDisplayNodeType");
+							if (ensure(FoundProperty))
+							{
+								CategoryBuilder.AddProperty(*FoundProperty).CustomWidget()
+									.NameContent()
+									[
+										(*FoundProperty)->CreatePropertyNameWidget()
+									]
+									.ValueContent()
+									[
+										SNew(SEnumComboBox, StaticEnum<EStateTreeEditorUserSettingsNodeType>())
+											.OnEnumSelectionChanged(SEnumComboBox::FOnEnumSelectionChanged::CreateLambda([](int32 NewValue, ESelectInfo::Type)
+												{
+													GetMutableDefault<UStateTreeEditorUserSettings>()->SetStatesViewDisplayNodeType((EStateTreeEditorUserSettingsNodeType)NewValue);
+												}))
+											.CurrentValue(MakeAttributeLambda([]() { return (int32)GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewDisplayNodeType(); }))
 											.Font(IDetailLayoutBuilder::GetDetailFont())
-							];
+									];
+							}
+						}
+						{
+							IDetailCategoryBuilder& CategoryBuilder = DetailLayout.EditCategory("Details View");
+							TArray<TSharedRef<IPropertyHandle>> AllProperties;
+							CategoryBuilder.GetDefaultProperties(AllProperties);
+
+							TSharedRef<IPropertyHandle>* FoundProperty = FindProperty(AllProperties, "DetailsViewDisplayCount");
+							if (ensure(FoundProperty))
+							{
+								CategoryBuilder.AddProperty(*FoundProperty).CustomWidget()
+									.NameContent()
+									[
+										(*FoundProperty)->CreatePropertyNameWidget()
+									]
+									.ValueContent()
+									[
+										SNew(SEnumComboBox, StaticEnum<EStateTreeEditorUserSettingsNodeType>())
+											.OnEnumSelectionChanged(SEnumComboBox::FOnEnumSelectionChanged::CreateLambda([](int32 NewValue, ESelectInfo::Type)
+												{
+													GetMutableDefault<UStateTreeEditorUserSettings>()->SetDetailsViewDisplayCount((EStateTreeEditorUserSettingsNodeType)NewValue);
+												}))
+											.CurrentValue(MakeAttributeLambda([]() { return (int32)GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(); }))
+											.Font(IDetailLayoutBuilder::GetDetailFont())
+									];
+							}
 						}
 					}
 				}

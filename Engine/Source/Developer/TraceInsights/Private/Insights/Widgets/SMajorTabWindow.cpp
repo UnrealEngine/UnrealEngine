@@ -101,7 +101,7 @@ void SMajorTabWindow::HideTab(const FName& TabId)
 
 void SMajorTabWindow::AddOpenTab(const TSharedRef<SDockTab>& DockTab)
 {
-	UE_LOG(TraceInsights, Log, TEXT("[Tab] SHOW %s"), *DockTab->GetContent()->GetTypeAsString());
+	UE_LOGF(TraceInsights, Log, "[Tab] SHOW %ls", *DockTab->GetContent()->GetTypeAsString());
 	OpenTabs.Add(DockTab);
 }
 
@@ -109,7 +109,7 @@ void SMajorTabWindow::AddOpenTab(const TSharedRef<SDockTab>& DockTab)
 
 void SMajorTabWindow::RemoveOpenTab(const TSharedRef<SDockTab>& DockTab)
 {
-	UE_LOG(TraceInsights, Log, TEXT("[Tab] HIDE %s"), *DockTab->GetContent()->GetTypeAsString());
+	UE_LOGF(TraceInsights, Log, "[Tab] HIDE %ls", *DockTab->GetContent()->GetTypeAsString());
 	OpenTabs.Remove(DockTab);
 }
 

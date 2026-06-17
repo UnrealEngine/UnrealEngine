@@ -198,7 +198,10 @@ bool FNiagaraEditorVector2TypeUtilities::CanHandlePinDefaults() const
 FString FNiagaraEditorVector2TypeUtilities::GetPinDefaultStringFromValue(const FNiagaraVariable& AllocatedVariable) const
 {
 	checkf(AllocatedVariable.IsDataAllocated(), TEXT("Can not generate a default value string for an unallocated variable."));
-	return AllocatedVariable.GetValue<FVector2f>().ToString();
+
+	// NOTE: We can not use ToString() here since the vector pin control doesn't use the standard 'X=0,Y=0' syntax. The string parsing breaks without the parentesis which are not added by default.
+	FVector2f Value = AllocatedVariable.GetValue<FVector2f>();
+	return FString::Printf(TEXT("(X=%3.3f, Y=%3.3f)"), Value.X, Value.Y);
 }
 
 bool FNiagaraEditorVector2TypeUtilities::SetValueFromPinDefaultString(const FString& StringValue, FNiagaraVariable& Variable) const

@@ -24,6 +24,7 @@
 #include "Insights/InsightsManager.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/Tracks/CpuTimingTrack.h"
+#include "Insights/TimingProfiler/UserAnnotationsTimingViewExtender.h"
 #include "Insights/TimingProfiler/ViewModels/ThreadTimingSharedState.h"
 #include "Insights/ViewModels/ThreadTrackEvent.h"
 #include "Insights/ViewModels/TimingEvent.h"
@@ -37,12 +38,124 @@
 namespace UE::Insights::TimingProfiler
 {
 
-INSIGHTS_IMPLEMENT_RTTI(FThreadTimingTrack);
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FThreadTimingTrackFilterContext
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FThreadTimingTrackFilterContext : public FBaseFilterContext
+{
+public:
+	FThreadTimingTrackFilterContext(const FThreadTimingTrackImpl& InTrack)
+		: Track(InTrack)
+	{
+	}
+	virtual ~FThreadTimingTrackFilterContext() = default;
+
+	virtual bool HasData(int32 Key) const override
+	{
+		switch (Key)
+		{
+		case static_cast<int32>(EFilterField::StartTime):
+		case static_cast<int32>(EFilterField::EndTime):
+		case static_cast<int32>(EFilterField::Duration):
+		case static_cast<int32>(EFilterField::TrackName):
+		case static_cast<int32>(EFilterField::TimerId):
+		case static_cast<int32>(EFilterField::TimerName):
+		case static_cast<int32>(EFilterField::Metadata):
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	virtual EFilterDataType GetDataType(int32 Key) const override
+	{
+		switch (Key)
+		{
+		case static_cast<int32>(EFilterField::StartTime):
+		case static_cast<int32>(EFilterField::EndTime):
+		case static_cast<int32>(EFilterField::Duration):
+			return EFilterDataType::Double;
+		case static_cast<int32>(EFilterField::TrackName):
+			return EFilterDataType::String;
+		case static_cast<int32>(EFilterField::TimerId):
+		case static_cast<int32>(EFilterField::TimerName): // exposed as TimerId
+		case static_cast<int32>(EFilterField::Metadata):
+			return EFilterDataType::Int64;
+		default:
+			return EFilterDataType::Void;
+		}
+	}
+
+	virtual int64 GetDataAsInt64(int32 Key) const override
+	{
+		if (Key == static_cast<int32>(EFilterField::TimerId) ||
+			Key == static_cast<int32>(EFilterField::TimerName)) // exposed as TimerId
+		{
+			check(TimerReader);
+			const TraceServices::FTimingProfilerTimer* Timer = TimerReader->GetTimer(TimerIndex);
+			return ensure(Timer != nullptr) ? int64(Timer->Id) : int64(~0u);
+		}
+		if (Key == static_cast<int32>(EFilterField::Metadata))
+		{
+			return int64(TimerIndex);
+		}
+		return 0;
+	}
+
+	virtual double GetDataAsDouble(int32 Key) const override
+	{
+		if (Key == static_cast<int32>(EFilterField::StartTime))
+		{
+			return EventStartTime;
+		}
+		if (Key == static_cast<int32>(EFilterField::EndTime))
+		{
+			return EventEndTime;
+		}
+		if (Key == static_cast<int32>(EFilterField::Duration))
+		{
+			return EventEndTime - EventStartTime;
+		}
+		return 0.0;
+	}
+
+	virtual const FString& GetDataAsString(int32 Key) const override
+	{
+		if (Key == static_cast<int32>(EFilterField::TrackName))
+		{
+			return Track.GetName();
+		}
+		return EmptyString;
+	}
+
+	void SetTimerReader(const TraceServices::ITimingProfilerTimerReader& InTimerReader)
+	{
+		TimerReader = &InTimerReader;
+	}
+
+	void SetEvent(double StartTime, double EndTime, uint32 Depth, const TraceServices::FTimingProfilerEvent& Event)
+	{
+		EventStartTime = StartTime;
+		EventEndTime = EndTime;
+		EventDepth = Depth;
+		TimerIndex = Event.TimerIndex;
+	}
+
+private:
+	const FThreadTimingTrackImpl& Track;
+	const TraceServices::ITimingProfilerTimerReader* TimerReader;
+	double EventStartTime = 0.0;
+	double EventEndTime = 0.0;
+	uint32 EventDepth = 0;
+	uint32 TimerIndex = 0;
+};
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // FThreadTimingTrackImpl
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+INSIGHTS_IMPLEMENT_RTTI(FThreadTimingTrack);
 INSIGHTS_IMPLEMENT_RTTI(FThreadTimingTrackImpl)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -53,6 +166,12 @@ static void AppendMetadataToTooltip(FTooltipDrawState& InOutTooltip, const Trace
 	FCborReader CborReader(&MemoryReader, ECborEndianness::StandardCompliant);
 	FCborContext Context;
 
+	// We have 3 cases:
+	// 1. InMetadataSpec in not null and InMetadata is a list of values (dynamic metadata)
+	// 2. InMetadataSpec is null and InMetadata is a list of values (dynamic metadata without a spec emitted or saved)
+	// 3. InMetadataSpec is null and InMetadata is a map of key value pairs. (static metadata)
+	bool bIsMap = false;
+	bool bHasReadFirstValue = false;
 	if (InMetadataSpec == nullptr)
 	{
 		if (!CborReader.ReadNext(Context))
@@ -61,17 +180,13 @@ static void AppendMetadataToTooltip(FTooltipDrawState& InOutTooltip, const Trace
 			return;
 		}
 
-		if (Context.MajorType() == ECborCode::TextString)
+		if (Context.MajorType() == ECborCode::Map)
 		{
-			InOutTooltip.AddTitle(TEXTVIEW("Metadata..."), FLinearColor(0.3f, 0.3f, 0.3f, 1.0f));
-			InOutTooltip.AddNameValueTextLine(TEXTVIEW(""), Context.AsString());
-			return;
+			bIsMap = true;
 		}
-
-		if (Context.MajorType() != ECborCode::Map)
+		else
 		{
-			InOutTooltip.AddTitle(TEXTVIEW("<invalid metadata>"), FLinearColor(1.0f, 0.5f, 0.5f, 1.0f));
-			return;
+			bHasReadFirstValue = true;
 		}
 	}
 
@@ -93,7 +208,7 @@ static void AppendMetadataToTooltip(FTooltipDrawState& InOutTooltip, const Trace
 				Key = TEXT(""); // undefined field
 			}
 		}
-		else
+		else if (bIsMap)
 		{
 			// Read key
 			if (!CborReader.ReadNext(Context) || !Context.IsString())
@@ -106,9 +221,12 @@ static void AppendMetadataToTooltip(FTooltipDrawState& InOutTooltip, const Trace
 		}
 
 		// Read value
-		if (!CborReader.ReadNext(Context))
+		if (Index > 0 || !bHasReadFirstValue) // Skip reading if we already read the first value.
 		{
-			break;
+			if (!CborReader.ReadNext(Context))
+			{
+				break;
+			}
 		}
 
 		switch (Context.MajorType())
@@ -192,7 +310,7 @@ static void AppendMetadataToTooltip(FTooltipDrawState& InOutTooltip, const Trace
 
 		InOutTooltip.AddNameValueTextLine(Key, TEXTVIEW("???")); // unknown field type
 
-		if (Context.IsFiniteContainer())
+		if (Context.MajorType() == ECborCode::Array)
 		{
 			CborReader.SkipContainer(ECborCode::Array);
 		}
@@ -213,25 +331,30 @@ static void AppendMetadataToString(FString& InOutStr, TArrayView<const uint8>& I
 		return;
 	}
 
-	if (Context.MajorType() == ECborCode::TextString)
+	bool bIsMap = false;
+	if (Context.MajorType() == ECborCode::Map)
 	{
-		InOutStr += TEXTVIEW(" - ");
-		InOutStr += Context.AsString();
-		return;
-	}
-
-	if (Context.MajorType() != ECborCode::Map)
-	{
-		InOutStr += TEXTVIEW(" - <invalid metadata>");
-		return;
+		bIsMap = true;
 	}
 
 	for (uint32 Index = 0; true; ++Index)
 	{
-		// Read key
-		if (!CborReader.ReadNext(Context) || !Context.IsString())
+		if (bIsMap)
 		{
-			break;
+			// Read key
+			if (!CborReader.ReadNext(Context) || !Context.IsString())
+			{
+				break;
+			}
+		}
+
+		if (Index > 0 || bIsMap) // Skip reading if we already read the first value
+		{
+			// Read value
+			if (!CborReader.ReadNext(Context))
+			{
+				break;
+			}
 		}
 
 		if (Index == 0)
@@ -241,16 +364,6 @@ static void AppendMetadataToString(FString& InOutStr, TArrayView<const uint8>& I
 		else
 		{
 			InOutStr += TEXTVIEW(", ");
-		}
-
-		//FString Key(Context.AsLength(), Context.AsCString());
-		//InOutStr += Key;
-		//InOutStr += TEXTVIEW(":");
-
-		// Read value
-		if (!CborReader.ReadNext(Context))
-		{
-			break;
 		}
 
 		switch (Context.MajorType())
@@ -326,7 +439,7 @@ static void AppendMetadataToString(FString& InOutStr, TArrayView<const uint8>& I
 
 		InOutStr += TEXTVIEW("???"); // unknown field type
 
-		if (Context.IsFiniteContainer())
+		if (Context.MajorType() == ECborCode::Array)
 		{
 			CborReader.SkipContainer(ECborCode::Array);
 		}
@@ -337,6 +450,11 @@ static void AppendMetadataToString(FString& InOutStr, TArrayView<const uint8>& I
 
 static void AppendMetadataToString(FString& InOutStr, const FString& InFormat, TArrayView<const uint8>& InMetadata)
 {
+	if (InFormat.IsEmpty())
+	{
+		return;
+	}
+
 	FMemoryReaderView MemoryReader(InMetadata);
 	FCborReader CborReader(&MemoryReader, ECborEndianness::StandardCompliant);
 	FCborContext Context;
@@ -348,6 +466,8 @@ static void AppendMetadataToString(FString& InOutStr, const FString& InFormat, T
 	{
 		Format.RightChopInline(2);
 	}
+
+	InOutStr += TEXTVIEW(" - ");
 
 	const FString Specifiers = TEXT("diuoxXfFeEgGaAcspn");
 	auto GetNextFormatSection = [&Format, &Specifiers]()
@@ -379,15 +499,10 @@ static void AppendMetadataToString(FString& InOutStr, const FString& InFormat, T
 
 	for (uint32 Index = 0; !Format.IsEmpty(); ++Index)
 	{
-		// Read key
+		// Read value
 		if (!CborReader.ReadNext(Context))
 		{
 			break;
-		}
-
-		if (Index == 0)
-		{
-			InOutStr += TEXTVIEW(" - ");
 		}
 
 		constexpr int MaxLength = 1024;
@@ -460,7 +575,7 @@ static void AppendMetadataToString(FString& InOutStr, const FString& InFormat, T
 		GetNextFormatSection();
 		AddValueToName(Data, MaxLength, FString(TEXT("%s")), TEXT("???")); // unknown field type
 
-		if (Context.IsFiniteContainer())
+		if (Context.MajorType() == ECborCode::Array)
 		{
 			CborReader.SkipContainer(ECborCode::Array);
 		}
@@ -468,6 +583,41 @@ static void AppendMetadataToString(FString& InOutStr, const FString& InFormat, T
 
 	// Append what's left of the format string.
 	InOutStr.Append(Format);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void AppendInfoToTimingEventDisplayName(
+	FString& InOutDisplayName,
+	double EventStartTime,
+	double EventEndTime,
+	uint32 TimerIndex,
+	const TraceServices::FTimingProfilerTimer* Timer,
+	const TraceServices::ITimingProfilerProvider& TimingProfilerProvider,
+	const TraceServices::ITimingProfilerTimerReader& TimerReader)
+{
+	const double Duration = EventEndTime - EventStartTime;
+	FTimingEventsTrackDrawStateBuilder::AppendDurationToEventName(InOutDisplayName, Duration);
+
+	TArrayView<const uint8> Metadata;
+	if (int32(TimerIndex) < 0) // has static metadata
+	{
+		Metadata = TimerReader.GetMetadata(TimerIndex);
+	}
+	const TraceServices::FMetadataSpec* MetadataSpec = nullptr;
+	if (Timer->HasValidMetadataSpecId()) // dynamic metadata with spec
+	{
+		MetadataSpec = TimingProfilerProvider.GetMetadataSpec(Timer->MetadataSpecId);
+		if (MetadataSpec)
+		{
+			AppendMetadataToString(InOutDisplayName, MetadataSpec->Format, Metadata);
+			return;
+		}
+	}
+	if (Metadata.Num() > 0)
+	{
+		AppendMetadataToString(InOutDisplayName, Metadata);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -492,6 +642,11 @@ void AddTimingEventToBuilder(
 	{
 		case ETimingEventsColoringMode::ByTimerName:
 			EventColor = FTimingEvent::ComputeEventColor(Timer->Name);
+			break;
+		case ETimingEventsColoringMode::ByTimerNameAndMetadata:
+			EventColor = int32(TimerIndex) < 0 // has metadata?
+				? FTimingEvent::ComputeEventColor(Timer->Name, TimerReader.GetMetadata(TimerIndex))
+				: FTimingEvent::ComputeEventColor(Timer->Name);
 			break;
 		case ETimingEventsColoringMode::ByTimerId:
 			EventColor = FTimingEvent::ComputeEventColor(Timer->Id);
@@ -523,35 +678,7 @@ void AddTimingEventToBuilder(
 			const float MinWidth = static_cast<float>(EventName.Len()) * 4.0f + 32.0f;
 			if (Width > MinWidth)
 			{
-				//EventName = TEXT("*") + EventName; // for debugging
-
-				const double Duration = EventEndTime - EventStartTime;
-				FTimingEventsTrackDrawStateBuilder::AppendDurationToEventName(EventName, Duration);
-
-				if (int32(TimerIndex) < 0) // has metadata?
-				{
-					//EventName = TEXT("!") + EventName; // for debugging
-
-					TArrayView<const uint8> Metadata = TimerReader.GetMetadata(TimerIndex);
-
-					if (Metadata.Num() > 0)
-					{
-						const TraceServices::FMetadataSpec* MetadataSpec = nullptr;
-						if (Timer->HasValidMetadataSpecId())
-						{
-							MetadataSpec = TimingProfilerProvider.GetMetadataSpec(Timer->MetadataSpecId);
-						}
-
-						if (MetadataSpec)
-						{
-							AppendMetadataToString(EventName, MetadataSpec->Format, Metadata);
-						}
-						else
-						{
-							AppendMetadataToString(EventName, Metadata);
-						}
-					}
-				}
+				AppendInfoToTimingEventDisplayName(EventName, EventStartTime, EventEndTime, TimerIndex, Timer, TimingProfilerProvider, TimerReader);
 			}
 
 			return EventName;
@@ -651,7 +778,7 @@ void FThreadTimingTrackImpl::BuildFilteredDrawState(ITimingEventsTrackDrawStateB
 				if (bFilterOnlyByEventType)
 				{
 					//TODO: Add a setting to switch this on/off
-					if (true)
+					#if 1
 					{
 						ReadTimeline(
 							[this, &Builder, FilterEventType, &Viewport, &TimingProfilerProvider, &TimerReader]
@@ -701,7 +828,7 @@ void FThreadTimingTrackImpl::BuildFilteredDrawState(ITimingEventsTrackDrawStateB
 								}
 							}); // ReadTimeline
 					}
-					else
+					#else
 					{
 						ReadTimeline(
 							[this, &Builder, FilterEventType, &Viewport, &TimingProfilerProvider, &TimerReader]
@@ -726,6 +853,7 @@ void FThreadTimingTrackImpl::BuildFilteredDrawState(ITimingEventsTrackDrawStateB
 							}
 						); // ReadTimeline
 					}
+					#endif
 				}
 				else // generic filter
 				{
@@ -775,7 +903,7 @@ void FThreadTimingTrackImpl::BuildFilteredDrawState(ITimingEventsTrackDrawStateB
 					(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
 					{
 						TArray<TArray<FPendingEventInfo>> FilteredEvents;
-						TArray<FFilterContext> FilterContexts;
+						TArray<FThreadTimingTrackFilterContext> FilterContexts;
 
 						TraceServices::ITimeline<TraceServices::FTimingProfilerEvent>::EnumerateAsyncParams Params;
 						constexpr uint32 LargeTimelineThreshold = 50 * 1000 * 1000;
@@ -786,54 +914,38 @@ void FThreadTimingTrackImpl::BuildFilteredDrawState(ITimingEventsTrackDrawStateB
 								Params.MaxOccupancy = 0.75f; // This filter can be slow so reduce occupancy to avoid starvation.
 							}
 						}
+
 						Params.IntervalStart = Viewport.GetStartTime();
 						Params.IntervalEnd = Viewport.GetEndTime();
 
 						// Note: Enumerating events for filtering should not use downsampling.
 						Params.Resolution = 0.0;
 						Params.SetupCallback =
-							[this, &FilteredEvents, &FilterContexts]
+							[this, &FilteredEvents, &FilterContexts, &TimerReader]
 							(uint32 NumTasks)
 							{
 								FilteredEvents.AddDefaulted(NumTasks);
-								FilterContexts.AddDefaulted(NumTasks);
-								for (FFilterContext& Context : FilterContexts)
+								FilterContexts.Reserve(NumTasks);
+								for (uint32 TaskIndex = 0; TaskIndex < NumTasks; ++TaskIndex)
 								{
-									Context.SetReturnValueForUnsetFilters(false);
-									Context.AddFilterData<double>(static_cast<int32>(EFilterField::StartTime), 0.0f);
-									Context.AddFilterData<double>(static_cast<int32>(EFilterField::EndTime), 0.0f);
-									Context.AddFilterData<double>(static_cast<int32>(EFilterField::Duration), 0.0f);
-									Context.AddFilterData<FString>(static_cast<int32>(EFilterField::TrackName), this->GetName());
-									Context.AddFilterData<int64>(static_cast<int32>(EFilterField::TimerId), 0);
-									Context.AddFilterData<int64>(static_cast<int32>(EFilterField::TimerName), 0);
-									Context.AddFilterData<int64>(static_cast<int32>(EFilterField::Metadata), 0);
+									FThreadTimingTrackFilterContext& FilterContext = FilterContexts.Add_GetRef(FThreadTimingTrackFilterContext(*this));
+									FilterContext.SetTimerReader(TimerReader);
 								}
 							};
 						Params.EventRangeCallback =
-							[this, &Builder, &TimerReader, &FilteredEvents, &FilterContexts]
+							[this, &Builder, &FilteredEvents, &FilterContexts]
 							(double StartTime, double EndTime, uint32 Depth, const TraceServices::FTimingProfilerEvent& Event, uint32 TaskIndex)
 							{
-								const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Event.TimerIndex);
-								if (ensure(Timer != nullptr))
+								FThreadTimingTrackFilterContext& FilterContext = FilterContexts[TaskIndex];
+								FilterContext.SetEvent(StartTime, EndTime, Depth, Event);
+								if (FilterConfigurator->ApplyFilters(FilterContext))
 								{
-									FFilterContext& Context = FilterContexts[TaskIndex];
-									Context.SetFilterData<double>(static_cast<int32>(EFilterField::StartTime), StartTime);
-									Context.SetFilterData<double>(static_cast<int32>(EFilterField::EndTime), EndTime);
-									Context.SetFilterData<double>(static_cast<int32>(EFilterField::Duration), EndTime - StartTime);
-									// The TimerName filter also translates to the numeric Id for performance reasons.
-									Context.SetFilterData<int64>(static_cast<int32>(EFilterField::TimerId), Timer->Id);
-									Context.SetFilterData<int64>(static_cast<int32>(EFilterField::TimerName), Timer->Id);
-									Context.SetFilterData<int64>(static_cast<int32>(EFilterField::Metadata), Event.TimerIndex);
-
-									if (FilterConfigurator->ApplyFilters(Context))
-									{
-										FPendingEventInfo TimelineEvent;
-										TimelineEvent.StartTime = StartTime;
-										TimelineEvent.EndTime = EndTime;
-										TimelineEvent.Depth = Depth;
-										TimelineEvent.TimerIndex = Event.TimerIndex;
-										FilteredEvents[TaskIndex].Add(TimelineEvent);
-									}
+									FPendingEventInfo TimelineEvent;
+									TimelineEvent.StartTime = StartTime;
+									TimelineEvent.EndTime = EndTime;
+									TimelineEvent.Depth = Depth;
+									TimelineEvent.TimerIndex = Event.TimerIndex;
+									FilteredEvents[TaskIndex].Add(TimelineEvent);
 								}
 								return TraceServices::EEventEnumerate::Continue;
 							};
@@ -935,7 +1047,7 @@ void FThreadTimingTrackImpl::InitTooltip(FTooltipDrawState& InOutTooltip, const 
 
 				TArrayView<const uint8> Metadata;
 				const TraceServices::FMetadataSpec* MetadataSpec = nullptr;
-				if (int32(TimerIndex) < 0) // has metadata?
+				if (int32(TimerIndex) < 0) // has metadata? //-V547
 				{
 					Metadata = TimerReader.GetMetadata(TimerIndex);
 					if (Timer && Timer->HasValidMetadataSpecId())
@@ -958,38 +1070,71 @@ void FThreadTimingTrackImpl::InitTooltip(FTooltipDrawState& InOutTooltip, const 
 #endif
 				}
 
-				const double TooltipEventDuration = TooltipEvent.GetDuration();
+				double SessionDuration = std::numeric_limits<double>::lowest();
+				TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+				if (Session.IsValid())
+				{
+					TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+					SessionDuration = Session->GetDurationSeconds();
+				}
+
+				double TooltipEventDuration = TooltipEvent.GetDuration();
+				const bool bIsInfinite = (TooltipEventDuration == std::numeric_limits<double>::infinity());
+				if (bIsInfinite)
+				{
+					TooltipEventDuration = SessionDuration - TooltipEvent.GetStartTime();
+				}
 
 				if (TooltipEvent.GetDepth() > 0 &&
 					ParentTimingEvent.IsValid() &&
-					ParentTimingEvent->GetDuration() > 0.0 &&
-					ParentTimingEvent->GetDuration() != std::numeric_limits<double>::infinity())
+					ParentTimingEvent->GetDuration() > 0.0)
 				{
-					const TraceServices::FTimingProfilerTimer* ParentTimer = TimerReader.GetTimer(ParentTimingEvent->GetTimerIndex());
-					const TCHAR* ParentTimerName = (ParentTimer != nullptr) ? ParentTimer->Name : TEXT("N/A");
-					FNumberFormattingOptions FormattingOptions;
-					FormattingOptions.MaximumFractionalDigits = 2;
-					const FString ValueStr = FString::Printf(TEXT("%s %s"), *FText::AsPercent(TooltipEventDuration / ParentTimingEvent->GetDuration(), &FormattingOptions).ToString(), ParentTimerName);
-					InOutTooltip.AddNameValueTextLine(TEXTVIEW("% of Parent:"), ValueStr);
+					double ParentTimingEventDuration = ParentTimingEvent->GetDuration();
+					if (ParentTimingEventDuration == std::numeric_limits<double>::infinity())
+					{
+						ParentTimingEventDuration = SessionDuration - ParentTimingEvent->GetStartTime();
+					}
+					if (ParentTimingEventDuration > 0.0)
+					{
+						const TraceServices::FTimingProfilerTimer* ParentTimer = TimerReader.GetTimer(ParentTimingEvent->GetTimerIndex());
+						const TCHAR* ParentTimerName = (ParentTimer != nullptr) ? ParentTimer->Name : TEXT("N/A");
+						FNumberFormattingOptions FormattingOptions;
+						FormattingOptions.MaximumFractionalDigits = 2;
+						const FString ValueStr = FString::Printf(TEXT("%s %s"), *FText::AsPercent(TooltipEventDuration / ParentTimingEventDuration, &FormattingOptions).ToString(), ParentTimerName);
+						InOutTooltip.AddNameValueTextLine(TEXTVIEW("% of Parent:"), ValueStr);
+					}
 				}
 
 				if (TooltipEvent.GetDepth() > 1 &&
 					RootTimingEvent.IsValid() &&
-					RootTimingEvent->GetDuration() > 0.0 &&
-					RootTimingEvent->GetDuration() != std::numeric_limits<double>::infinity())
+					RootTimingEvent->GetDuration() > 0.0)
 				{
-					const TraceServices::FTimingProfilerTimer* RootTimer = TimerReader.GetTimer(RootTimingEvent->GetTimerIndex());
-					const TCHAR* RootTimerName = (RootTimer != nullptr) ? RootTimer->Name : TEXT("N/A");
-					FNumberFormattingOptions FormattingOptions;
-					FormattingOptions.MaximumFractionalDigits = 2;
-					const FString ValueStr = FString::Printf(TEXT("%s %s"), *FText::AsPercent(TooltipEventDuration / RootTimingEvent->GetDuration(), &FormattingOptions).ToString(), RootTimerName);
-					InOutTooltip.AddNameValueTextLine(TEXTVIEW("% of Root:"), ValueStr);
+					double RootTimingEventDuration = RootTimingEvent->GetDuration();
+					if (RootTimingEventDuration == std::numeric_limits<double>::infinity())
+					{
+						RootTimingEventDuration = SessionDuration - RootTimingEvent->GetStartTime();
+					}
+					if (RootTimingEventDuration > 0.0)
+					{
+						const TraceServices::FTimingProfilerTimer* RootTimer = TimerReader.GetTimer(RootTimingEvent->GetTimerIndex());
+						const TCHAR* RootTimerName = (RootTimer != nullptr) ? RootTimer->Name : TEXT("N/A");
+						FNumberFormattingOptions FormattingOptions;
+						FormattingOptions.MaximumFractionalDigits = 2;
+						const FString ValueStr = FString::Printf(TEXT("%s %s"), *FText::AsPercent(TooltipEventDuration / RootTimingEventDuration, &FormattingOptions).ToString(), RootTimerName);
+						InOutTooltip.AddNameValueTextLine(TEXTVIEW("% of Root:"), ValueStr);
+					}
 				}
 
-				InOutTooltip.AddNameValueTextLine(TEXTVIEW("Inclusive Time:"), FormatTimeAuto(TooltipEventDuration, 2));
+				{
+					FString InclusiveTimeValue = FormatTimeAuto(TooltipEventDuration, 2);
+					if (bIsInfinite)
+					{
+						InclusiveTimeValue = FString::Printf(TEXT("\u221E (%s)"), *InclusiveTimeValue);
+					}
+					InOutTooltip.AddNameValueTextLine(TEXTVIEW("Inclusive Time:"), InclusiveTimeValue);
+				}
 
-				if (TooltipEventDuration > 0.0 &&
-					TooltipEventDuration != std::numeric_limits<double>::infinity())
+				if (TooltipEventDuration > 0.0 && !bIsInfinite)
 				{
 					const double ExclusiveTimePercent = TooltipEvent.GetExclusiveTime() / TooltipEventDuration;
 					FNumberFormattingOptions FormattingOptions;
@@ -1001,15 +1146,23 @@ void FThreadTimingTrackImpl::InitTooltip(FTooltipDrawState& InOutTooltip, const 
 				InOutTooltip.AddNameValueTextLine(TEXTVIEW("Depth:"), FString::Printf(TEXT("%d"), TooltipEvent.GetDepth()));
 
 				// Add detailed metadata.
-				if (int32(TimerIndex) < 0) // has metadata?
+				if (int32(TimerIndex) < 0) // has metadata? //-V547
 				{
 					AppendMetadataToTooltip(InOutTooltip, MetadataSpec, Metadata);
 				}
 
-				TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 				if (Session.IsValid())
 				{
 					PostInitTooltip(InOutTooltip, TooltipEvent, *Session.Get(), TimerName);
+				}
+
+				// Append user-annotation info if the hovered event has a matching event-anchored annotation.
+				if (FUserAnnotationsTimingViewExtender* AnnotationExt =
+						FTimingProfilerManager::Get()->GetUserAnnotationsExtender())
+				{
+					const FString AnnotationTimerName = (Timer && Timer->Name) ? FString(Timer->Name) : FString();
+					AnnotationExt->AppendEventAnnotationsToTooltip(InOutTooltip, GetName(), AnnotationTimerName,
+						TooltipEvent.GetStartTime(), TooltipEvent.GetEndTime());
 				}
 			}
 		); // ReadTimers
@@ -1117,18 +1270,21 @@ const TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::GetEvent(float InPo
 const TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::SearchEvent(const FTimingEventSearchParameters& InSearchParameters) const
 {
 	TSharedPtr<FThreadTrackEvent> FoundEvent;
-	FindTimingProfilerEvent(InSearchParameters, [this, &FoundEvent](double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const TraceServices::FTimingProfilerEvent& InFoundEvent)
-	{
-		FoundEvent = MakeShared<FThreadTrackEvent>(SharedThis(this), InFoundStartTime, InFoundEndTime, InFoundDepth);
-		FoundEvent->SetTimerIndex(InFoundEvent.TimerIndex);
 
-		uint32 TimerId = 0;
-		bool bIsValidTimerId = TimerIndexToTimerId(InFoundEvent.TimerIndex, TimerId);
-		if (bIsValidTimerId)
+	FindTimingProfilerEvent(InSearchParameters,
+		[this, &FoundEvent]
+		(double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const TraceServices::FTimingProfilerEvent& InFoundEvent)
 		{
-			FoundEvent->SetTimerId(TimerId);
-		}
-	});
+			FoundEvent = MakeShared<FThreadTrackEvent>(SharedThis(this), InFoundStartTime, InFoundEndTime, InFoundDepth);
+			FoundEvent->SetTimerIndex(InFoundEvent.TimerIndex);
+
+			uint32 TimerId = 0;
+			bool bIsValidTimerId = TimerIndexToTimerId(InFoundEvent.TimerIndex, TimerId);
+			if (bIsValidTimerId)
+			{
+				FoundEvent->SetTimerId(TimerId);
+			}
+		});
 
 	return FoundEvent;
 }
@@ -1190,31 +1346,7 @@ void FThreadTimingTrackImpl::OnClipboardCopyEvent(const ITimingEvent& InSelected
 				{
 					FString EventName(TimerPtr->Name);
 
-					FTimingEventsTrackDrawStateBuilder::AppendDurationToEventName(EventName, TrackEvent.GetDuration());
-
-					const uint32 TimerIndex = TrackEvent.GetTimerIndex();
-					if (int32(TimerIndex) < 0) // has metadata?
-					{
-						TArrayView<const uint8> Metadata = TimerReader.GetMetadata(TimerIndex);
-
-						const TraceServices::FMetadataSpec* MetadataSpec = nullptr;
-						if (TimerPtr && TimerPtr->HasValidMetadataSpecId())
-						{
-							MetadataSpec = TimingProfilerProvider.GetMetadataSpec(TimerPtr->MetadataSpecId);
-						}
-
-						if (Metadata.Num() > 0)
-						{
-							if (MetadataSpec)
-							{
-								AppendMetadataToString(EventName, MetadataSpec->Format, Metadata);
-							}
-							else
-							{
-								AppendMetadataToString(EventName, Metadata);
-							}
-						}
-					}
+					AppendInfoToTimingEventDisplayName(EventName, TrackEvent.GetStartTime(), TrackEvent.GetEndTime(), TrackEvent.GetTimerIndex(), TimerPtr, TimingProfilerProvider, TimerReader);
 
 					// Copy name of selected timing event to clipboard.
 					FPlatformApplicationMisc::ClipboardCopy(*EventName);
@@ -1262,14 +1394,18 @@ void FThreadTimingTrackImpl::BuildContextMenu(FMenuBuilder& MenuBuilder)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FThreadTimingTrackImpl::FindTimingProfilerEvent(const FThreadTrackEvent& InTimingEvent, TFunctionRef<void(double, double, uint32, const TraceServices::FTimingProfilerEvent&)> InFoundPredicate) const
+bool FThreadTimingTrackImpl::FindTimingProfilerEvent(
+	const FThreadTrackEvent& InTimingEvent,
+	TFunctionRef<void(double, double, uint32, const TraceServices::FTimingProfilerEvent&)> InFoundPredicate) const
 {
-	auto MatchEvent = [&InTimingEvent](double InStartTime, double InEndTime, uint32 InDepth)
-	{
-		return InDepth == InTimingEvent.GetDepth()
-			&& InStartTime == InTimingEvent.GetStartTime()
-			&& InEndTime == InTimingEvent.GetEndTime();
-	};
+	auto MatchEvent =
+		[&InTimingEvent]
+		(double InStartTime, double InEndTime, uint32 InDepth)
+		{
+			return InDepth == InTimingEvent.GetDepth()
+				&& InStartTime == InTimingEvent.GetStartTime()
+				&& InEndTime == InTimingEvent.GetEndTime();
+		};
 
 	const double Time = (InTimingEvent.GetStartTime() + InTimingEvent.GetEndTime()) / 2;
 	FTimingEventSearchParameters SearchParameters(Time, Time, ETimingEventSearchFlags::StopAtFirstMatch, MatchEvent);
@@ -1279,50 +1415,62 @@ bool FThreadTimingTrackImpl::FindTimingProfilerEvent(const FThreadTrackEvent& In
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FThreadTimingTrackImpl::FindTimingProfilerEvent(const FTimingEventSearchParameters& InParameters, TFunctionRef<void(double, double, uint32, const TraceServices::FTimingProfilerEvent&)> InFoundPredicate) const
+bool FThreadTimingTrackImpl::FindTimingProfilerEvent(
+	const FTimingEventSearchParameters& InParameters,
+	TFunctionRef<void(double, double, uint32, const TraceServices::FTimingProfilerEvent&)> InFoundPredicate) const
 {
-	FFilterContext FilterConfiguratorContext;
-	FilterConfiguratorContext.SetReturnValueForUnsetFilters(false);
-	FilterConfiguratorContext.AddFilterData<double>(static_cast<int32>(EFilterField::StartTime), 0.0f);
-	FilterConfiguratorContext.AddFilterData<double>(static_cast<int32>(EFilterField::EndTime), 0.0f);
-	FilterConfiguratorContext.AddFilterData<double>(static_cast<int32>(EFilterField::Duration), 0.0f);
-	FilterConfiguratorContext.AddFilterData<FString>(static_cast<int32>(EFilterField::TrackName), this->GetName());
-	FilterConfiguratorContext.AddFilterData<int64>(static_cast<int32>(EFilterField::TimerId), 0);
-	FilterConfiguratorContext.AddFilterData<int64>(static_cast<int32>(EFilterField::TimerName), 0);
-	FilterConfiguratorContext.AddFilterData<int64>(static_cast<int32>(EFilterField::Metadata), 0);
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (!Session.IsValid())
+	{
+		return false;
+	}
+
+	FThreadTimingTrackFilterContext FilterContext(*this);
 
 	return TTimingEventSearch<TraceServices::FTimingProfilerEvent>::Search(
 
 		InParameters,
 
 		// Search Predicate
-		[this]
+		[this, &FilterContext]
 		(TTimingEventSearch<TraceServices::FTimingProfilerEvent>::FContext& InContext)
 		{
-			ReadTimeline(
-				[&InContext]
-				(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
+			ReadTimers(
+				[this, &InContext, &FilterContext]
+				(const TraceServices::ITimingProfilerProvider& TimingProfilerProvider, const TraceServices::ITimingProfilerTimerReader& TimerReader)
 				{
-					auto Callback = [&InContext](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event)
-					{
-						InContext.Check(EventStartTime, EventEndTime, EventDepth, Event);
-						return InContext.ShouldContinueSearching() ? TraceServices::EEventEnumerate::Continue : TraceServices::EEventEnumerate::Stop;
-					};
+					FilterContext.SetTimerReader(TimerReader);
 
-					if (InContext.GetParameters().SearchDirection == FTimingEventSearchParameters::ESearchDirection::Forward)
-					{
-						Timeline.EnumerateEvents(InContext.GetParameters().StartTime, InContext.GetParameters().EndTime, Callback);
-					}
-					else
-					{
-						Timeline.EnumerateEventsBackwards(InContext.GetParameters().EndTime, InContext.GetParameters().StartTime, Callback);
-					}
+					ReadTimeline(
+						[&InContext]
+						(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
+						{
+							auto Callback =
+								[&InContext]
+								(double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event)
+								{
+									InContext.Check(EventStartTime, EventEndTime, EventDepth, Event);
+									return InContext.ShouldContinueSearching() ?
+										TraceServices::EEventEnumerate::Continue :
+										TraceServices::EEventEnumerate::Stop;
+								};
+
+							if (InContext.GetParameters().SearchDirection == FTimingEventSearchParameters::ESearchDirection::Forward)
+							{
+								Timeline.EnumerateEvents(InContext.GetParameters().StartTime, InContext.GetParameters().EndTime, Callback);
+							}
+							else
+							{
+								Timeline.EnumerateEventsBackwards(InContext.GetParameters().EndTime, InContext.GetParameters().StartTime, Callback);
+							}
+						}
+					); // ReadTimeline
 				}
-			); // ReadTimeline
+			); // ReadTimers
 		},
 
 		// Filter Predicate
-		[this, &FilterConfiguratorContext, &InParameters]
+		[&FilterContext, &InParameters]
 		(double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event)
 		{
 			if (!InParameters.FilterExecutor.IsValid())
@@ -1330,27 +1478,8 @@ bool FThreadTimingTrackImpl::FindTimingProfilerEvent(const FTimingEventSearchPar
 				return true;
 			}
 
-			FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::StartTime), EventStartTime);
-			FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::EndTime), EventEndTime);
-			FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::Duration), EventEndTime - EventStartTime);
-
-			uint32 TimerId = ~0u;
-			ReadTimers(
-				[&Event, &TimerId]
-				(const TraceServices::ITimingProfilerProvider& TimingProfilerProvider, const TraceServices::ITimingProfilerTimerReader& TimerReader)
-				{
-					const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Event.TimerIndex);
-					if (ensure(Timer != nullptr))
-					{
-						TimerId = Timer->Id;
-					}
-				});
-			FilterConfiguratorContext.SetFilterData<int64>(static_cast<int32>(EFilterField::TimerId), TimerId);
-			FilterConfiguratorContext.SetFilterData<int64>(static_cast<int32>(EFilterField::TimerName), TimerId);
-
-			FilterConfiguratorContext.SetFilterData<int64>(static_cast<int32>(EFilterField::Metadata), Event.TimerIndex);
-
-			return InParameters.FilterExecutor->ApplyFilters(FilterConfiguratorContext);
+			FilterContext.SetEvent(EventStartTime, EventEndTime, EventDepth, Event);
+			return InParameters.FilterExecutor->ApplyFilters(FilterContext);
 		},
 
 		// Found Predicate
@@ -1410,13 +1539,6 @@ bool FThreadTimingTrackImpl::TimerIndexToTimerId(uint32 InTimerIndex, uint32& Ou
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FThreadTimingTrackImpl::HasCustomFilter() const
-{
-	return FilterConfigurator.IsValid() && !FilterConfigurator->IsEmpty();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 int32 FThreadTimingTrackImpl::GetDepthAt(double Time) const
 {
 	int32 Depth = 0;
@@ -1434,6 +1556,13 @@ int32 FThreadTimingTrackImpl::GetDepthAt(double Time) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+bool FThreadTimingTrackImpl::HasCustomFilter() const
+{
+	return FilterConfigurator.IsValid() && !FilterConfigurator->IsEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FThreadTimingTrackImpl::SetFilterConfigurator(TSharedPtr<FFilterConfigurator> InFilterConfigurator)
 {
 	if (FilterConfigurator != InFilterConfigurator)
@@ -1445,24 +1574,26 @@ void FThreadTimingTrackImpl::SetFilterConfigurator(TSharedPtr<FFilterConfigurato
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::FindMaxEventInstance(uint32 InTimerId, double InStartTime, double InEndTime) const
+TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::FindMaxEventInstance(uint32 InTimerId, double InStartTime, double InEndTime, double InMaxValidTime) const
 {
 	TSharedPtr<FThreadTrackEvent> TimingEvent;
 
 	ReadTimers(
-		[this, InTimerId, InStartTime, InEndTime, &TimingEvent]
+		[this, InTimerId, InStartTime, InEndTime, InMaxValidTime, &TimingEvent]
 		(const TraceServices::ITimingProfilerProvider& TimingProfilerProvider, const TraceServices::ITimingProfilerTimerReader& TimerReader)
 		{
 			ReadTimeline(
-				[this, InTimerId, InStartTime, InEndTime, &TimingEvent, &TimerReader]
+				[this, InTimerId, InStartTime, InEndTime, InMaxValidTime, &TimingEvent, &TimerReader]
 				(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
 				{
 					struct FCandidateEvent
 					{
 						double StartTime = 0.0f;
-						double EndTime = -1.0f;
-						uint32 Depth = 0;
+						double EndTime = -std::numeric_limits<double>::infinity();
+						uint32 Depth = ~0u;
 						uint32 TimerIndex = 0;
+						double GetDuration() const { return EndTime - StartTime; }
+						bool IsValid() const { return Depth != ~0u; }
 					};
 					TArray<FCandidateEvent> CandidateEvents;
 
@@ -1476,25 +1607,23 @@ TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::FindMaxEventInstance(uint
 							CandidateEvents.AddDefaulted(NumTasks);
 						};
 					Params.EventRangeCallback =
-						[InTimerId, &TimerReader, &CandidateEvents]
+						[InTimerId, &TimerReader, &CandidateEvents, InMaxValidTime]
 						(double StartTime, double EndTime, uint32 Depth, const TraceServices::FTimingProfilerEvent& Event, uint32 TaskIndex)
 						{
 							const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Event.TimerIndex);
-							if (ensure(Timer != nullptr))
+							if (ensure(Timer != nullptr) && Timer->Id == InTimerId)
 							{
-								if (Timer->Id == InTimerId)
+								if (EndTime == std::numeric_limits<double>::infinity())
 								{
-									double CandidateDuration = CandidateEvents[TaskIndex].EndTime - CandidateEvents[TaskIndex].StartTime;
-									double EventDuration = EndTime - StartTime;
-
-									if (EventDuration > CandidateDuration)
-									{
-										CandidateEvents[TaskIndex].StartTime = StartTime;
-										CandidateEvents[TaskIndex].EndTime = EndTime;
-										CandidateEvents[TaskIndex].Depth = Depth;
-										CandidateEvents[TaskIndex].TimerIndex = Event.TimerIndex;
-									}
-
+									EndTime = InMaxValidTime;
+								}
+								const double EventDuration = EndTime - StartTime;
+								if (EventDuration > CandidateEvents[TaskIndex].GetDuration())
+								{
+									CandidateEvents[TaskIndex].StartTime = StartTime;
+									CandidateEvents[TaskIndex].EndTime = EndTime;
+									CandidateEvents[TaskIndex].Depth = Depth;
+									CandidateEvents[TaskIndex].TimerIndex = Event.TimerIndex;
 								}
 							}
 							return TraceServices::EEventEnumerate::Continue;
@@ -1506,13 +1635,12 @@ TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::FindMaxEventInstance(uint
 					FCandidateEvent BestMatch;
 					for (const FCandidateEvent& Event : CandidateEvents)
 					{
-						if ((Event.EndTime - Event.StartTime) > BestMatch.EndTime - BestMatch.StartTime)
+						if (Event.GetDuration() > BestMatch.GetDuration())
 						{
 							BestMatch = Event;
 						}
 					}
-
-					if (BestMatch.EndTime > BestMatch.StartTime)
+					if (BestMatch.IsValid())
 					{
 						TimingEvent = MakeShared<FThreadTrackEvent>(SharedThis(this), BestMatch.StartTime, BestMatch.EndTime, BestMatch.Depth);
 						TimingEvent->SetTimerId(InTimerId);
@@ -1528,24 +1656,26 @@ TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::FindMaxEventInstance(uint
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::FindMinEventInstance(uint32 InTimerId, double InStartTime, double InEndTime) const
+TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::FindMinEventInstance(uint32 InTimerId, double InStartTime, double InEndTime, double InMaxValidTime) const
 {
 	TSharedPtr<FThreadTrackEvent> TimingEvent;
 
 	ReadTimers(
-		[this, InTimerId, InStartTime, InEndTime, &TimingEvent]
+		[this, InTimerId, InStartTime, InEndTime, InMaxValidTime, &TimingEvent]
 		(const TraceServices::ITimingProfilerProvider& TimingProfilerProvider, const TraceServices::ITimingProfilerTimerReader& TimerReader)
 		{
 			ReadTimeline(
-				[this, InTimerId, InStartTime, InEndTime, &TimingEvent, &TimerReader]
+				[this, InTimerId, InStartTime, InEndTime, InMaxValidTime, &TimingEvent, &TimerReader]
 				(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
 				{
 					struct FCandidateEvent
 					{
-						double StartTime = -std::numeric_limits<double>::infinity();
+						double StartTime = 0.0;
 						double EndTime = std::numeric_limits<double>::infinity();
-						uint32 Depth = 0;
+						uint32 Depth = ~0u;
 						uint32 TimerIndex = 0;
+						double GetDuration() const { return EndTime - StartTime; }
+						bool IsValid() const { return Depth != ~0u; }
 					};
 					TArray<FCandidateEvent> CandidateEvents;
 
@@ -1559,24 +1689,23 @@ TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::FindMinEventInstance(uint
 							CandidateEvents.AddDefaulted(NumTasks);
 						};
 					Params.EventRangeCallback =
-						[InTimerId, &TimerReader, &CandidateEvents]
+						[InTimerId, &TimerReader, &CandidateEvents, InMaxValidTime]
 						(double StartTime, double EndTime, uint32 Depth, const TraceServices::FTimingProfilerEvent& Event, uint32 TaskIndex)
 						{
 							const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Event.TimerIndex);
-							if (ensure(Timer != nullptr))
+							if (ensure(Timer != nullptr) && Timer->Id == InTimerId)
 							{
-								if (Timer->Id == InTimerId)
+								if (EndTime == std::numeric_limits<double>::infinity())
 								{
-									double CandidateDuration = CandidateEvents[TaskIndex].EndTime - CandidateEvents[TaskIndex].StartTime;
-									double EventDuration = EndTime - StartTime;
-
-									if (EventDuration < CandidateDuration)
-									{
-										CandidateEvents[TaskIndex].StartTime = StartTime;
-										CandidateEvents[TaskIndex].EndTime = EndTime;
-										CandidateEvents[TaskIndex].Depth = Depth;
-										CandidateEvents[TaskIndex].TimerIndex = Event.TimerIndex;
-									}
+									EndTime = InMaxValidTime;
+								}
+								const double EventDuration = EndTime - StartTime;
+								if (EventDuration < CandidateEvents[TaskIndex].GetDuration())
+								{
+									CandidateEvents[TaskIndex].StartTime = StartTime;
+									CandidateEvents[TaskIndex].EndTime = EndTime;
+									CandidateEvents[TaskIndex].Depth = Depth;
+									CandidateEvents[TaskIndex].TimerIndex = Event.TimerIndex;
 								}
 							}
 							return TraceServices::EEventEnumerate::Continue;
@@ -1588,13 +1717,12 @@ TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::FindMinEventInstance(uint
 					FCandidateEvent BestMatch;
 					for (const FCandidateEvent& Event : CandidateEvents)
 					{
-						if ((Event.EndTime - Event.StartTime) < BestMatch.EndTime - BestMatch.StartTime)
+						if (Event.GetDuration() < BestMatch.GetDuration())
 						{
 							BestMatch = Event;
 						}
 					}
-
-					if (BestMatch.StartTime != -std::numeric_limits<double>::infinity())
+					if (BestMatch.IsValid())
 					{
 						TimingEvent = MakeShared<FThreadTrackEvent>(SharedThis(this), BestMatch.StartTime, BestMatch.EndTime, BestMatch.Depth);
 						TimingEvent->SetTimerId(InTimerId);
@@ -1619,12 +1747,8 @@ bool FThreadTimingTrackImpl::ReadTimers(TFunctionRef<void(const TraceServices::I
 		if (TimingProfilerProvider)
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-			TimingProfilerProvider->ReadTimers(
-				[&Callback, TimingProfilerProvider]
-				(const TraceServices::ITimingProfilerTimerReader& TimerReader)
-				{
-					Callback(*TimingProfilerProvider, TimerReader);
-				});
+			const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+			Callback(*TimingProfilerProvider, TimerReader);
 			return true;
 		}
 	}

@@ -10,37 +10,37 @@
 namespace dnac {
 
 class SetNeutralJointTranslationsCommand::Impl : public CommandImplBase<Impl> {
-    private:
-        using Super = CommandImplBase<Impl>;
+private:
+    using Super = CommandImplBase<Impl>;
 
-    public:
-        explicit Impl(MemoryResource* memRes_) :
-            Super{memRes_},
-            translations{memRes_} {
-        }
+public:
+    explicit Impl(MemoryResource* memRes_) :
+        Super{memRes_},
+        translations{memRes_} {
+    }
 
-        void setTranslations(ConstArrayView<Vector3> translations_) {
-            translations.assign(translations_.begin(), translations_.end());
-        }
+    void setTranslations(ConstArrayView<Vector3> translations_) {
+        translations.assign(translations_.begin(), translations_.end());
+    }
 
-        void setTranslations(ConstArrayView<float> xs, ConstArrayView<float> ys, ConstArrayView<float> zs) {
-            translations.xs.assign(xs.begin(), xs.end());
-            translations.ys.assign(ys.begin(), ys.end());
-            translations.zs.assign(zs.begin(), zs.end());
-        }
+    void setTranslations(ConstArrayView<float> xs, ConstArrayView<float> ys, ConstArrayView<float> zs) {
+        translations.xs.assign(xs.begin(), xs.end());
+        translations.ys.assign(ys.begin(), ys.end());
+        translations.zs.assign(zs.begin(), zs.end());
+    }
 
-        void run(DNACalibDNAReaderImpl* output) {
-            output->setNeutralJointTranslations(ConstArrayView<float>{translations.xs},
-                                                ConstArrayView<float>{translations.ys},
-                                                ConstArrayView<float>{translations.zs});
-        }
+    void run(DNACalibDNAReaderImpl* output) {
+        output->setNeutralJointTranslations(ConstArrayView<float>{translations.xs},
+                                            ConstArrayView<float>{translations.ys},
+                                            ConstArrayView<float>{translations.zs});
+    }
 
-    private:
-        RawVector3Vector translations;
-
+private:
+    RawVector3Vector translations;
 };
 
-SetNeutralJointTranslationsCommand::SetNeutralJointTranslationsCommand(MemoryResource* memRes) : pImpl{makeScoped<Impl>(memRes)} {
+SetNeutralJointTranslationsCommand::SetNeutralJointTranslationsCommand(MemoryResource* memRes) :
+    pImpl{makeScoped<Impl>(memRes)} {
 }
 
 SetNeutralJointTranslationsCommand::SetNeutralJointTranslationsCommand(ConstArrayView<Vector3> translations,

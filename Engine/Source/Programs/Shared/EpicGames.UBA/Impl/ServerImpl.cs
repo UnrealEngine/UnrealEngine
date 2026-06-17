@@ -28,6 +28,9 @@ namespace EpicGames.UBA.Impl
 		static extern byte NetworkServer_AddNamedConnection(nint server, string name);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern byte NetworkServer_SetClientsConfig(nint server, nint config);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern byte NetworkServer_Stop(nint server);
 
 		const int DEFAULT_PORT = 1345;
@@ -37,7 +40,7 @@ namespace EpicGames.UBA.Impl
 		{
 			_logger = logger;
 			int receiveTimeoutSeconds = 10 * 60; // 10 minutes. This should never happen
-			_handle = NetworkServer_Create(_logger.GetHandle(), maxWorkers, sendSize, receiveTimeoutSeconds, (byte)(useQuic?1:0));
+			_handle = NetworkServer_Create(_logger.GetHandle(), maxWorkers, sendSize, receiveTimeoutSeconds, (byte)(useQuic ? 1 : 0));
 		}
 
 		#region IDisposable
@@ -79,6 +82,40 @@ namespace EpicGames.UBA.Impl
 
 		/// <inheritdoc/>
 		public bool AddNamedConnection(string name) => NetworkServer_AddNamedConnection(_handle, name) != 0;
+
+		/// <inheritdoc/>
+		public void SetClientsConfig(IConfig config)
+		{
+			NetworkServer_SetClientsConfig(_handle, config.GetHandle());
+		}
+
 		#endregion
+	}
+
+	/// <summary>
+	/// Null server
+	/// </summary>
+	internal class NullServer : IServer
+	{
+		/// <inheritdoc/>
+		public bool StartServer(string ip = "", int port = -1, string crypto = "") => false;
+		/// <inheritdoc/>
+		public void StopServer() { }
+		/// <inheritdoc/>
+		public bool AddNamedConnection(string name) => false;
+		/// <inheritdoc/>
+		public bool AddClient(string ip, int port, string crypto = "") => false;
+		/// <inheritdoc/>
+		public void SetClientsConfig(IConfig config) { }
+		/// <inheritdoc/>
+		public nint GetHandle() => 0;
+		/// <inheritdoc/>
+		public void Dispose()
+		{
+			Dispose(true);
+			GC.SuppressFinalize(this);
+		}
+		/// <inheritdoc/>
+		protected virtual void Dispose(bool disposing) { }
 	}
 }

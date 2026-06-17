@@ -9,6 +9,9 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 #include "DeviceProfiles/DeviceProfileMatching.h"
+#if WITH_EDITOR
+#include "RHIShaderPlatform.h"
+#endif
 
 class UDeviceProfile;
 
@@ -36,7 +39,7 @@ public:
 	 * Save Device Jsons to the location provided
 	 * @param FolderLocation Folder where to store the Jsons
 	 */
-	virtual void ExportDeviceParametersToJson(FString& FolderLocation){}
+	virtual void ExportDeviceParametersToJson(FString& FolderLocation, TArray<FString>& OutExportedFiles){}
 	
 	/**
 	 * Can we export device parameters to Jsons
@@ -45,15 +48,20 @@ public:
 	virtual bool CanExportDeviceParametersToJson() { return false; }
 
 	/**
+	 *  @return If the Json is compatible with this version of the DeviceProfileSelector
+	 */
+	virtual bool IsJsonCompatible(const FString& JsonLocation) { return true; }
+
+	/**
 	 * Get the Device Parameters from the Json
 	* @Param JsonLocation Json location
 	* @Param OutDeviceParameters the device parameters read from Json
 	 */
-	virtual void GetDeviceParametersFromJson(FString& JsonLocation, TMap<FName, FString>& OutDeviceParameters) {}
+	virtual void GetDeviceParametersFromJson(FString& JsonLocation, TMap<FString, FString>& OutDeviceParameters) {}
 	
 	/**
 	 * Get the ConstrainedAspectRatio of the Device
-	 *  @return ConstrinedAspectRatio of the Device
+	 *  @return ConstrainedAspectRatio of the Device
 	 */
 	virtual float GetConstrainedAspectRatio() { return ConstrainedAspectRatio; }
 	
@@ -68,6 +76,11 @@ public:
 	 *  @return Wheter we can get device parameters from Json
 	 */
 	virtual bool CanGetDeviceParametersFromJson() { return false; }
+
+	/**
+	 * @return Return the PreviewShaderPlatform from DeviceProfile
+	 */
+	virtual const EShaderPlatform GetPreviewShaderPlatform() { return EShaderPlatform::SP_NumPlatforms; }
 #endif
 
 	/**
@@ -81,7 +94,7 @@ public:
 	* Set or override the selector specific properties.
 	* @param SelectorProperties	A map of parameters to be used by device profile matching logic.
 	*/
-	virtual void SetSelectorProperties(const TMap<FName, FString>& SelectorProperties) { }
+	virtual void SetSelectorProperties(const TMap<FString, FString>& SelectorProperties) { }
 
 	/*
 	* Find a custom profile selector property value.
@@ -94,9 +107,7 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~IDeviceProfileSelectorModule()
-	{
-	}
+	virtual ~IDeviceProfileSelectorModule() = default;
 
 protected:
 	float ConstrainedAspectRatio;

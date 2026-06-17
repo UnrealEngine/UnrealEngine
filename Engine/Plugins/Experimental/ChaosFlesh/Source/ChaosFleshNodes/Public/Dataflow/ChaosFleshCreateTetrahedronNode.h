@@ -25,7 +25,6 @@ struct FCreateTetrahedronDataflowNode : public FDataflowNode
 	GENERATED_USTRUCT_BODY()
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	DATAFLOW_NODE_DEFINE_INTERNAL(FCreateTetrahedronDataflowNode, "CreateTetrahedron", "Flesh", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
 
 public:
 	typedef FManagedArrayCollection DataType;

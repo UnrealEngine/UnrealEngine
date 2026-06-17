@@ -14,7 +14,6 @@
 #include "NaniteAssemblyBuild.h"
 #include "Async/ParallelFor.h"
 #include "Encode/NaniteEncode.h"
-#include "ImposterAtlas.h"
 #include "UObject/DevObjectVersion.h"
 #include "Compression/OodleDataCompressionUtil.h"
 #include "Engine/StaticMesh.h"
@@ -27,15 +26,6 @@
 #define NANITE_STRIP_DATA				0
 
 #define NANITE_EVALUATE_COARSE_REPRESENTATION	0
-
-#if NANITE_IMPOSTERS_SUPPORTED
-static TAutoConsoleVariable<bool> CVarBuildImposters(
-	TEXT("r.Nanite.Builder.Imposters"),
-	false,
-	TEXT("Build imposters for small/distant object rendering. For scenes with lots of small or distant objects, imposters can sometimes speed up rendering, but they come at the cost of additional runtime memory and disk footprint overhead."),
-	ECVF_ReadOnly
-);
-#endif
 
 static TAutoConsoleVariable<int32> CVarFallbackThreshold(
 	TEXT("r.Nanite.Builder.FallbackTriangleThreshold"),
@@ -74,7 +64,7 @@ public:
 	~FTimeLogScope()
 	{
 		const uint32 EndTime = FPlatformTime::Cycles();
-		UE_LOG(LogStaticMesh, Log, TEXT("%s [%.2fs]"), Label, FPlatformTime::ToMilliseconds(EndTime - StartTime) / 1000.0f);
+		UE_LOGF(LogStaticMesh, Log, "%ls [%.2fs]", Label, FPlatformTime::ToMilliseconds(EndTime - StartTime) / 1000.0f);
 	}
 
 private:
@@ -126,18 +116,14 @@ const FString& FBuilderModule::GetVersionString() const
 
 	if (VersionString.IsEmpty())
 	{
-	#if NANITE_IMPOSTERS_SUPPORTED
-		const bool bBuildImposters = CVarBuildImposters.GetValueOnAnyThread();
-	#else
-		const bool bBuildImposters = false;
-	#endif
 		const bool bVoxelsSupported = NaniteVoxelsSupported();
+		const bool bCurvesSupported = NaniteCurvesSupported();
 		const bool bAssembliesSupported = NaniteAssembliesSupported();
 		VersionString = FString::Printf(TEXT("%s_CONSTRAINED%s%s%s%s"), *FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().NANITE_DERIVEDDATA_VER).ToString(EGuidFormats::DigitsWithHyphens),
 										NANITE_USE_UNCOMPRESSED_VERTEX_DATA ? TEXT("_UNCOMPRESSED") : TEXT(""),
-										bVoxelsSupported ? TEXT("_VOXEL") : TEXT(""),
-										bAssembliesSupported ? TEXT("_ASSEMBLIES") : TEXT(""),
-										bBuildImposters ? TEXT("_IMPOSTERS") : TEXT(""));
+										bVoxelsSupported ? TEXT("_VOXEL2") : TEXT(""),
+										bCurvesSupported ? TEXT("_CURVE") : TEXT(""),
+										bAssembliesSupported ? TEXT("_ASSEMBLIES3") : TEXT(""));
 
 		VersionString.Appendf(TEXT("_METIS_%d_%d_%d"), METIS_VER_MAJOR, METIS_VER_MINOR, METIS_VER_SUBMINOR);
 
@@ -398,10 +384,10 @@ static void EvaluateCoarseRepresentation(const FRayTracingScene& Source, const F
 		float ProbeOcclusionCoarse = float(ProbeHitCountCoarse) / float(ProbeRayCount);
 	}
 
-	UE_LOG(LogStaticMesh, Log, TEXT("CoarseRepresentation accuracy = %.1f%% (%d / %d)"), float(MatchCount) / float(RayCount) * 100.0f, MatchCount, RayCount);
-	UE_LOG(LogStaticMesh, Log, TEXT("Hit accuracy = %.1f%% (%d / %d)"), float(HitMatchCount) / float(NumHitsSource) * 100.0f, HitMatchCount, NumHitsSource);
-	UE_LOG(LogStaticMesh, Log, TEXT("Miss accuracy = %.1f%% (%d / %d)"), float(MissMatchCount) / float(NumMissesSource) * 100.0f, MissMatchCount, NumMissesSource);
-	UE_LOG(LogStaticMesh, Log, TEXT("Occlusion = %.1f%% / Source Occlusion = %.1f%%"), float(NumHitsCoarse) / float(RayCount) * 100.0f, float(NumHitsSource) / float(RayCount) * 100.0f);
+	UE_LOGF(LogStaticMesh, Log, "CoarseRepresentation accuracy = %.1f%% (%d / %d)", float(MatchCount) / float(RayCount) * 100.0f, MatchCount, RayCount);
+	UE_LOGF(LogStaticMesh, Log, "Hit accuracy = %.1f%% (%d / %d)", float(HitMatchCount) / float(NumHitsSource) * 100.0f, HitMatchCount, NumHitsSource);
+	UE_LOGF(LogStaticMesh, Log, "Miss accuracy = %.1f%% (%d / %d)", float(MissMatchCount) / float(NumMissesSource) * 100.0f, MissMatchCount, NumMissesSource);
+	UE_LOGF(LogStaticMesh, Log, "Occlusion = %.1f%% / Source Occlusion = %.1f%%", float(NumHitsCoarse) / float(RayCount) * 100.0f, float(NumHitsSource) / float(RayCount) * 100.0f);
 }
 
 #endif // EVALUATE_COARSE_REPRESENTATION
@@ -426,7 +412,7 @@ static float BuildCoarseRepresentation(
 
 	// FindDAGCut also produces error when TargetError is non-zero but this only happens for LOD0 whose MaxDeviation is always zero.
 	// Don't use the old weights for LOD0 since they change the error calculation and hence, change the meaning of TargetError.
-	const float OutError = CoarseRepresentation.Simplify( ClusterDAG, TargetNumTris, TargetError, FMath::Min( TargetNumTris, 256u ), RayTracingFallbackBuildSettings );
+	const float OutError = CoarseRepresentation.SimplifyTriangles( ClusterDAG, TargetNumTris, TargetError, FMath::Min( TargetNumTris, 256u ), RayTracingFallbackBuildSettings );
 
 #if NANITE_EVALUATE_COARSE_REPRESENTATION
 	{
@@ -464,6 +450,11 @@ static float BuildCoarseRepresentation(
 		Verts.TangentX.Emplace( FVector3f::ZeroVector );
 		Verts.TangentY.Emplace( FVector3f::ZeroVector );
 		Verts.TangentZ.Emplace( CoarseRepresentation.Verts.GetNormal(Iter) );
+
+		if( CoarseRepresentation.Verts.Format.bHasCurveRadius )
+		{
+			Verts.CurveRadius.Emplace( CoarseRepresentation.Verts.GetCurveRadius(Iter) );
+		}
 
 		if( NumTexCoords > 0 )
 		{
@@ -577,7 +568,7 @@ static void PreprocessMesh(
 		InputMeshData.TriangleCounts[0] = InputMeshData.TriangleIndices.Num() / 3;
 
 		uint32 Time1 = FPlatformTime::Cycles();
-		UE_LOG( LogStaticMesh, Log, TEXT("Adaptive tessellate [%.2fs], tris: %i"), FPlatformTime::ToMilliseconds( Time1 - Time0 ) / 1000.0f, InputMeshData.TriangleCounts[0] );
+		UE_LOGF( LogStaticMesh, Log, "Adaptive tessellate [%.2fs], tris: %i", FPlatformTime::ToMilliseconds( Time1 - Time0 ) / 1000.0f, InputMeshData.TriangleCounts[0] );
 	}
 }
 
@@ -592,16 +583,26 @@ static bool BuildIntermediateResources(
 	PreprocessMesh( InputMeshData, Settings );
 
 	const bool bIsAssembly = InputAssemblyData != nullptr && InputAssemblyData->IsValid();
-	if (InputMeshData.TriangleIndices.Num() == 0 && !bIsAssembly)
+	if (InputMeshData.TriangleIndices.Num() == 0 && InputMeshData.CurveIndices.Num()==0 && !bIsAssembly)
 	{
-		UE_LOG(LogStaticMesh, Warning, TEXT("Failed to build Nanite mesh. Input has 0 triangles."));
+		UE_LOGF(LogStaticMesh, Warning, "Failed to build Nanite mesh. Input has 0 triangles 0 curves.");
 		return false;
 	}
 
 	Resources.Sections			= InputMeshData.Sections;
 	Resources.NumInputVertices	= InputMeshData.Vertices.Position.Num();
 	Resources.NumInputTriangles	= InputMeshData.TriangleIndices.Num() / 3;
+	Resources.NumInputCurves	= InputMeshData.CurveIndices.Num();
 	Resources.ResourceFlags = 0x0;
+
+	// Sanity check
+	check(InputMeshData.TriangleCounts.Num() == 0 || InputMeshData.CurveCounts.Num() == 0);
+	if (InputMeshData.CurveCounts.Num() > 0)
+	{
+		// For now, no voxel, only curves
+		check(Settings.VoxelLevel == 0);
+		check(Settings.ShapePreservation == ENaniteShapePreservation::None);
+	}
 
 	FClusterDAG::FSettings& DAGSettings = Resources.ClusterDAG.Settings;
 	DAGSettings.ExtraVoxelLevels	= bAssemblyPart ? 0u : 2u;	// Allow non-assembly part root to go to 32 voxel root cluster.
@@ -622,6 +623,7 @@ static bool BuildIntermediateResources(
 	VertexFormat.NumTexCoords		= (uint8)FMath::Min< uint32 >( InputMeshData.NumTexCoords, NANITE_MAX_UVS );
 	VertexFormat.NumBoneInfluences	= InputMeshData.NumBoneInfluences;
 	VertexFormat.bHasTangents		= Settings.bExplicitTangents;
+	VertexFormat.bHasCurveRadius	= InputMeshData.Vertices.CurveRadius.Num() == InputMeshData.Vertices.Position.Num() && InputMeshData.CurveIndices.Num() > 0;
 	VertexFormat.bHasColors			= InputMeshData.Vertices.Color.Num() == InputMeshData.Vertices.Position.Num();
 	
 	{
@@ -644,6 +646,24 @@ static bool BuildIntermediateResources(
 			}
 			BaseTriangle += NumTriangles;
 		}
+
+		uint32 BaseCurve = 0;
+		for (uint32 NumCurves : InputMeshData.CurveCounts)
+		{
+			if (NumCurves)
+			{
+				Resources.ClusterDAG.AddCurves(
+					VertexView,
+					TArrayView< const FCurveIndex >( &InputMeshData.CurveIndices[BaseCurve], NumCurves ),
+					TArrayView< const int32 >( &InputMeshData.MaterialIndices[BaseCurve], NumCurves ),
+					InputMeshData.VertexBounds, VertexFormat );
+			}
+			else
+			{
+				Resources.ClusterDAG.AddEmptyMesh();
+			}
+			BaseCurve += NumCurves;
+		}
 	}
 	
 	// If we're going to replace the original vertex buffer with a coarse representation, get rid of the old copies
@@ -653,6 +673,7 @@ static bool BuildIntermediateResources(
 	{
 		InputMeshData.Vertices.Empty();
 		InputMeshData.TriangleIndices.Empty();
+		InputMeshData.CurveIndices.Empty();
 	}
 	InputMeshData.MaterialIndices.Empty();
 
@@ -678,6 +699,11 @@ static bool BuildIntermediateResources(
 		for( int32 MeshIndex = 0; MeshIndex < InputMeshData.TriangleCounts.Num(); MeshIndex++ )
 		{
 			Resources.ClusterDAG.ReduceMesh( MeshIndex );
+		}
+
+		for ( int32 CurvesIndex = 0; CurvesIndex < InputMeshData.CurveCounts.Num(); CurvesIndex++ )
+		{
+			Resources.ClusterDAG.ReduceMesh( CurvesIndex );
 		}
 	}
 
@@ -715,7 +741,7 @@ static bool BuildIntermediateResources(
 		Resources.NumInputVertices	= FMath::Min( NumVerts, Resources.NumInputVertices );
 		Resources.NumInputTriangles	= NumTris;
 
-		UE_LOG( LogStaticMesh, Log, TEXT("Trimmed to %u tris"), NumTris );
+		UE_LOGF( LogStaticMesh, Log, "Trimmed to %u tris", NumTris );
 	}
 
 	return true;
@@ -739,7 +765,7 @@ static void BuildFallbackMesh(
 		FallbackRelativeError = RayTracingFallbackBuildSettings->FallbackRelativeError;
 	}
 	const uint32 FallbackTargetNumTris = uint32((float)Intermediate.NumInputTriangles * FallbackPercentTriangles);
-	const float FallbackTargetError = FallbackRelativeError * 0.01f * FMath::Sqrt( FMath::Min( 2.0f * Intermediate.ClusterDAG.SurfaceArea, InputMeshData.VertexBounds.GetSurfaceArea() ) );
+	const float FallbackTargetError = FallbackRelativeError * 0.01f * FMath::Sqrt( FMath::Min( 2.0f * Intermediate.ClusterDAG.SurfaceArea, Intermediate.ClusterDAG.TotalBounds.GetSurfaceArea() ) );
 
 	const uint32 FallbackStartTime = FPlatformTime::Cycles();
 
@@ -831,7 +857,7 @@ static void BuildFallbackMesh(
 	}
 
 	const uint32 FallbackEndTime = FPlatformTime::Cycles();
-	UE_LOG(LogStaticMesh, Log, TEXT("Fallback [%.2fs], num tris: %d"), FPlatformTime::ToMilliseconds(FallbackEndTime - FallbackStartTime) / 1000.0f, OutFallbackMeshData.TriangleIndices.Num() / 3);
+	UE_LOGF(LogStaticMesh, Log, "Fallback [%.2fs], num tris: %d", FPlatformTime::ToMilliseconds(FallbackEndTime - FallbackStartTime) / 1000.0f, OutFallbackMeshData.TriangleIndices.Num() / 3);
 }
 
 FAssemblyPartResourceRef FBuilderModule::BuildAssemblyPart(
@@ -930,42 +956,22 @@ bool FBuilderModule::Build(
 		NANITE_BUILD_TIME_LOG_SCOPE(Encode);
 
 		Resources.NumInputTriangles		= Intermediate.NumInputTriangles;
+		Resources.NumInputCurves		= Intermediate.NumInputCurves;
 		Resources.NumInputVertices		= Intermediate.NumInputVertices;
 		Resources.ResourceFlags			= Intermediate.ResourceFlags;
 
-		Encode(Resources, Intermediate.ClusterDAG, Settings, InputMeshData.TriangleCounts.Num(), &TotalGPUSize);
+		const uint32 NumMeshes = InputMeshData.TriangleCounts.Num() ? InputMeshData.TriangleCounts.Num() : InputMeshData.CurveCounts.Num();
+		check(InputMeshData.TriangleCounts.Num()==0 || InputMeshData.CurveCounts.Num()==0);
+		check(NumMeshes);
+		
+		const bool bSuccess = Encode(Resources, Intermediate.ClusterDAG, Settings, NumMeshes, &TotalGPUSize);
+		if (!bSuccess)
+		{
+			UE_LOGF(LogStaticMesh, Warning, "Failed to build Nanite mesh. An internal limitation was exceeded while encoding.");
+			return false;
+		}
 	}
 
-#if NANITE_IMPOSTERS_SUPPORTED
-	const bool bHasImposter = CVarBuildImposters.GetValueOnAnyThread() && (InputMeshData.TriangleCounts.Num() == 1);
-	if (bHasImposter)
-	{
-		NANITE_BUILD_TIME_LOG_SCOPE(Imposter);
-		auto& RootChildren = Intermediate.Groups.Last().Children;
-	
-		FImposterAtlas ImposterAtlas( Resources.ImposterAtlas, Intermediate.MeshBounds );
-
-		UE::Tasks::FCancellationToken* CancellationToken = UE::Tasks::FCancellationTokenScope::GetCurrentCancellationToken();
-		ParallelFor( TEXT("Nanite.BuildData.PF"), FMath::Square(FImposterAtlas::AtlasSize), 1,
-			[&]( int32 TileIndex )
-			{
-				FIntPoint TilePos(
-					TileIndex % FImposterAtlas::AtlasSize,
-					TileIndex / FImposterAtlas::AtlasSize);
-
-				if (CancellationToken && CancellationToken->IsCanceled())
-				{
-					return;
-				}
-
-				for( int32 ClusterIndex = 0; ClusterIndex < RootChildren.Num(); ClusterIndex++ )
-				{
-					ImposterAtlas.Rasterize( TilePos, Intermediate.Clusters[ RootChildren[ ClusterIndex ] ], ClusterIndex) ;
-				}
-			} );
-	}
-#endif
-	
 	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 	{
 		return false;
@@ -978,7 +984,7 @@ bool FBuilderModule::Build(
 #if NANITE_LOG_COMPRESSED_SIZES
 	int32 UncompressedSize, CompressedSize;
 	CalculateCompressedNaniteDiskSize(Resources, UncompressedSize, CompressedSize);
-	UE_LOG(LogStaticMesh, Log, TEXT("Compressed size: %.2fMB -> %.2fMB"), UncompressedSize / 1048576.0f, CompressedSize / 1048576.0f);
+	UE_LOGF(LogStaticMesh, Log, "Compressed size: %.2fMB -> %.2fMB", UncompressedSize / 1048576.0f, CompressedSize / 1048576.0f);
 
 	{
 		static FCriticalSection CriticalSection;
@@ -992,7 +998,7 @@ bool FBuilderModule::Build(
 		TotalMeshUncompressedSize += UncompressedSize;
 		TotalMeshCompressedSize += CompressedSize;
 		TotalMeshGPUSize += TotalGPUSize;
-		UE_LOG(LogStaticMesh, Log, TEXT("Total: %d Meshes, GPU: %.2fMB, Uncompressed: %.2fMB, Compressed: %.2fMB"), TotalMeshes, TotalMeshGPUSize / 1048576.0f, TotalMeshUncompressedSize / 1048576.0f, TotalMeshCompressedSize / 1048576.0f);
+		UE_LOGF(LogStaticMesh, Log, "Total: %d Meshes, GPU: %.2fMB, Uncompressed: %.2fMB, Compressed: %.2fMB", TotalMeshes, TotalMeshGPUSize / 1048576.0f, TotalMeshUncompressedSize / 1048576.0f, TotalMeshCompressedSize / 1048576.0f);
 	}
 #endif
 
@@ -1003,7 +1009,7 @@ bool FBuilderModule::BuildMaterialIndices(const FMeshDataSectionArray& SectionAr
 {
 	if (SectionArray.IsEmpty() || SectionArray.Num() > MaxSectionArraySize)
 	{
-		UE_LOG(LogStaticMesh, Log, TEXT("Unable to build Nanite data. Unsupported number of sections: %d."), SectionArray.Num());
+		UE_LOGF(LogStaticMesh, Log, "Unable to build Nanite data. Unsupported number of sections: %d.", SectionArray.Num());
 		return false;
 	}
 

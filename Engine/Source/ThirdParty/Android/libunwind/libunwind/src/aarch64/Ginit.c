@@ -333,10 +333,19 @@ access_mem (unw_addr_space_t as, unw_word_t addr, unw_word_t *val, int write,
   else
     {
       /* validate address */
-      const struct cursor *c = (const struct cursor *)arg;
+      /* ===== BEGIN UE MODIFICATION: drop const to record fault address =====
+         The upstream declaration was `const struct cursor *c`. We drop const
+         so we can write validate_fault / validate_fault_addr below when
+         validate_mem refuses the address. */
+      struct cursor *c = (struct cursor *)arg;
+      /* ===== END UE MODIFICATION ===== */
       if (likely (c != NULL) && unlikely (c->validate)
           && unlikely (validate_mem (addr))) {
         Debug (16, "mem[%016lx] -> invalid\n", addr);
+        /* ===== BEGIN UE MODIFICATION: surface failing address to callers ===== */
+        c->validate_fault = 1;
+        c->validate_fault_addr = addr;
+        /* ===== END UE MODIFICATION ===== */
         return -1;
       }
       *val = *(unw_word_t *) addr;
@@ -438,5 +447,33 @@ aarch64_local_addr_space_init (void)
   local_addr_space.big_endian = target_is_big_endian();
   unw_flush_cache (&local_addr_space, 0, 0);
 }
+
+/* ===== BEGIN UE MODIFICATION: validate_mem public API (definitions) =====
+   Caller-facing hooks to drive libunwind's internal validate_mem path.
+   set_validate toggles per-cursor validation and resets the fault-observation
+   state. check_validate_fault / get_validate_fault_addr let the caller tell
+   whether an unwind step aborted because validate_mem refused an address,
+   and if so which address. */
+void
+unw_set_validate (unw_cursor_t *cursor, int v)
+{
+  struct cursor *c = (struct cursor *)cursor;
+  c->validate = v;
+  c->validate_fault = 0;
+  c->validate_fault_addr = 0;
+}
+
+int
+unw_check_validate_fault (unw_cursor_t *cursor)
+{
+  return ((struct cursor *)cursor)->validate_fault;
+}
+
+unw_word_t
+unw_get_validate_fault_addr (unw_cursor_t *cursor)
+{
+  return ((struct cursor *)cursor)->validate_fault_addr;
+}
+/* ===== END UE MODIFICATION ===== */
 
 #endif /* !UNW_REMOTE_ONLY */

@@ -121,7 +121,7 @@ void SerializeForLog(FCbWriter& Writer, const FIoStatus& Status)
 
 void StatusOrCrash(const FIoStatus& Status)
 {
-	UE_LOG(LogIoStatus, Fatal, TEXT("I/O Error '%s'"), *Status.ToString());
+	UE_LOGF(LogIoStatus, Fatal, "I/O Error '%ls'", *Status.ToString());
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -136,16 +136,6 @@ FIoStatusBuilder::FIoStatusBuilder(EIoErrorCode InStatusCode, uint32 InSystemErr
 	: StatusCode(InStatusCode)
 	, SystemErrorCode(InSystemErrorCode)
 {
-}
-
-FIoStatusBuilder::FIoStatusBuilder(
-	const TCHAR* NamespaceStr, EIoErrorCode StatusCode,
-	const uint_least32_t Line, const uint_least32_t Column)
-	: FIoStatusBuilder(StatusCode)
-{
-	Message
-		<< TEXT('<') << NamespaceStr << TEXT('-')
-		<< Line << TEXT(',') << Column << TEXT(">");
 }
 
 FIoStatusBuilder::~FIoStatusBuilder()

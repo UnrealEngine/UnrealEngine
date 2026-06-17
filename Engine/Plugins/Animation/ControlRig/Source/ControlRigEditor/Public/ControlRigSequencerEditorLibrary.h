@@ -18,10 +18,13 @@
 #include "MovieSceneTimeUnit.h"
 #include "RigSpacePickerBakeSettings.h"
 #include "Filters/CurveEditorSmartReduceFilter.h"
+
+
 #include "ControlRigSequencerEditorLibrary.generated.h"
 
 #define UE_API CONTROLRIGEDITOR_API
 
+struct FRigControlElement;
 class ULevelSequence;
 class UTickableConstraint;
 class UTickableTransformConstraint;
@@ -31,6 +34,7 @@ struct FMergeAnimLayerSettings;
 class UControlRig;
 class UAnimLayer;
 class UAIESelectionSets;
+class UMovieSceneScriptingChannel;
 
 USTRUCT(BlueprintType)
 struct FControlRigSequencerBindingProxy
@@ -67,6 +71,48 @@ enum class EAnimToolBlendOperation : uint8
 	BlendRelative,
 	BlendToEase,
 	SmoothRough,
+};
+
+
+USTRUCT(BlueprintType)
+struct FArrayOfRigControlValues
+{
+	GENERATED_BODY()
+
+	//Name of the Control
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ControlRig)
+	FName ControlName;
+
+	//Array of control rig values, will correspond usually to a frame value
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ControlRig)
+	TArray<FRigControlValue> Values;
+
+	//cached value, may be empty but will be set after UControlRigSequencerEditorLibrary::GetControlValues
+	FRigControlElement* CachedElement = nullptr;
+};
+
+UENUM(BlueprintType)
+enum class EControlRigTransformSpace : uint8
+{
+	Local = 0,
+	Global
+};
+
+USTRUCT(BlueprintType)
+struct FArrayOfRigControlTransforms
+{
+	GENERATED_BODY()
+
+	//Name of the Control
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ControlRig)
+	FName ControlName;
+
+	//Array of control rig transforms, will correspond usually to a frame value
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ControlRig)
+	TArray<FTransform> Transforms;
+
+	//cached value, may be empty but will be set after UControlRigSequencerEditorLibrary::BatchGetControlTransforms or BatchSetControlTransforms
+	FRigControlElement* CachedElement = nullptr;
 };
 
 /**
@@ -118,8 +164,8 @@ public:
 	static UE_API TArray<UMovieSceneTrack*> FindOrCreateControlRigComponentTrack(UWorld* World, ULevelSequence* LevelSequence, const FMovieSceneBindingProxy& InBinding);
 	
 	/*
-	 * Export Passed in Binding as an Anim Sequence, using open Level Sequence in Sequencer. Use this instead of 
-	 * USequencerToolsFunctionLibrary::ExportAnimSequence when you may be exporting an anim sequence from a Spawnable that can't be created dynamically 
+	 * Export Passed in Binding as an Anim Sequence, using open Level Sequence in Sequencer. Use this instead of
+	 * USequencerToolsFunctionLibrary::ExportAnimSequence when you may be exporting an anim sequence from a Spawnable that can't be created dynamically
 	 * in a closed system.
 	 *
 	 * @AnimSequence The AnimSequence to save into.
@@ -130,6 +176,66 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
 	static UE_API bool ExportAnimSequenceFromSequencer(UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOption, const FMovieSceneBindingProxy& Binding, bool bCreateLink);
+
+	/**
+	 * Remove the bidirectional link between the AnimSequence owned by the given binding and its LevelSequence.
+	 * @param Binding The binding whose linked AnimSequence should be unlinked
+	 * @return True if a linked AnimSequence was found and unlinked
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	static UE_API bool DeleteLinkedAnimSequence(const FMovieSceneBindingProxy& Binding);
+
+	/**
+	 * Remove the linked animation track and its linked animation sequence for the given binding.
+	 * @param Binding The binding whose linked track and anim sequence should be removed
+	 * @return True if a linked track was found and removed
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	static UE_API bool DeleteLinkedAnimTrack(const FMovieSceneBindingProxy& Binding);
+
+	/**
+	 * Get the linked animation track for the given binding (read-only lookup).
+	 * @param InBinding The binding to look up
+	 * @return The linked UMovieSceneTrack, or nullptr if none exists
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	static UE_API UMovieSceneTrack* GetLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding);
+
+	/**
+	 * Find or create the linked animation track for the given binding. Same as Configure AutoBake in the UI.
+	 * Creates the necessary track structure, linked anim sequence, and section if none exist.
+	 * @param InBinding The binding to find or create the linked track for
+	 * @return The linked UMovieSceneTrack, or nullptr on failure
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	static UE_API UMovieSceneTrack* GetOrCreateLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding);
+
+	/**
+	 * Set up auto-bake recorders for the linked anim sequences on the given bindings.
+	 * Equivalent to the "Add AutoBake" context-menu entry in the Sequencer UI.
+	 * @param InBindings The bindings to configure for auto-baking
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	static UE_API void AddAutoBake(const TArray<FMovieSceneBindingProxy>& InBindings);
+
+	/**
+	 * Isolate or un-isolate the linked animation track for the given binding.
+	 * When isolating: enables the linked anim track and disables other anim/control rig tracks.
+	 * When un-isolating: restores the previous evaluation state.
+	 * @param InBinding The binding whose linked track to isolate
+	 * @param bIsolate True to isolate, false to un-isolate
+	 * @return True if any track evaluation state was changed
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	static UE_API bool IsolateLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding, bool bIsolate);
+
+	/**
+	 * Isolate or un-isolate the linked animation tracks for every binding in the focused Sequencer movie scene.
+	 * @param bIsolate True to isolate, false to un-isolate
+	 * @return True if any track evaluation state was changed
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	static UE_API bool IsolateLinkedAnimTracksForAllBindings(bool bIsolate);
 
 	/**
 	* Load anim sequence into this control rig section
@@ -391,7 +497,53 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
 	static void SetInteraction(bool bIsInteracting);
+
+	/**
+	* Get an array per frame of specified control rig values for the specified control names. Use URigHierarchy::Get*FromControlValue functions to convert these
+	* FRigControlValue to Bool,Rotator,EulerTransform, etc..
+	* @param LevelSequence Active Sequence to get values for, if not set will use the level sequence open in Sequencer
+	* @param ControlRig The ControlRig
+	* @param ControlNames Names of the Controls
+	* @param Frames Times to get the values
+	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
+	* @return Returns an array per control containing control values for each frame. Note that that lhe length of this array may not be equal to the length of the Control Names array
+	* if there are invalid ControlNames
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API TArray<FArrayOfRigControlValues> GetControlValues(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames, const TArray<FFrameNumber>& Frames, 
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 	
+
+	/**
+	* Get an array per frame of specified control rig transforms for the specified control names. 
+	* @param LevelSequence Active Sequence to get values for, if not set will use the level sequence open in Sequencer
+	* @param ControlRig The ControlRig
+	* @param ControlNames Names of the Controls
+	* @param Frames Times to get the values
+	* @param Space The space (Local or Global) the transforms will be in
+	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
+	* @return Returns an array per control containing transforms for each frame. Note that that lhe length of this array may not be equal to the length of the ControlNames array
+	* if there are invalid Control names
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API TArray<FArrayOfRigControlTransforms> BatchGetControlTransforms(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames, const TArray<FFrameNumber>& Frames,
+		EControlRigTransformSpace Space, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/**
+	* Set from Control transforms for different controls in the specified space at different frames
+	* @param LevelSequence Active Sequence to get values for, if not set will use the level sequence open in Sequencer
+	* @param ControlRig The ControlRig
+	* @param Controls The set of Controls with their transforms, the CachedElements may get set on this if not set
+	* @param Frames Times to get the values
+	* @param Space The space (Local or Global) the transforms will be in
+	* @param OptionalSectionToSet The section that should get the keys, if not set, it will use the current section to key setup on the track.
+	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
+	* @return Returns true if successful, false otherwise
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API bool BatchSetControlTransforms(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FArrayOfRigControlTransforms>& Controls, const TArray<FFrameNumber>& Frames,
+		EControlRigTransformSpace Space, UMovieSceneControlRigParameterSection* OptionalSectionToSet = nullptr, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
 	/**
 	* Get ControlRig Control's World Transform at a specific time
 	* @param LevelSequence Active Sequence to get transform for
@@ -1022,6 +1174,36 @@ public:
 	static UE_API bool CollapseControlRigAnimLayersWithSettings(ULevelSequence* InSequence, UMovieSceneControlRigParameterTrack* InTrack, const FBakingAnimationKeySettings& InSettings);
 
 	/*
+	 * Remove any timewarp from section
+	 *
+	 * @param InSection Section to remove time warp from
+	 * @return true if successful false otherwise
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API bool DeleteTimeWarp(UMovieSceneControlRigParameterSection* InSection);
+
+	/*
+	 * Bake any timewarp from section
+	 *
+	 * @param InSection Section to bake time warp from
+	 * @return true if successful false otherwise
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API bool BakeTimeWarp(UMovieSceneControlRigParameterSection* InSection);
+
+	/*
+	 * Get the space channel for the specified control rig and control name. Will create it if needed. Note spaces will always live on the first section.
+	 *
+	 * @param InSequence Sequence that to get space channel
+	 * @param InControlRig ControlRig with the Control
+	 * @param InControlName Name of control to have space channel
+	 * @param bCreateIfNeeded Create the channel if it doesn't exist
+	 * @return return the space channel if one exists or was created based upon bCreateIfNeeded
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UMovieSceneScriptingChannel* GetSpaceChannel(UMovieSceneSequence* InSequence, UControlRig* InControlRig, FName InControlName, bool bCreateIfNeeded = true);
+
+	/*
 	 * Get the default parent key, can be used a parent space.
 	 *
 	*/
@@ -1036,7 +1218,7 @@ public:
 	static UE_API FRigElementKey GetWorldSpaceReferenceKey();
 
 	/*
-	 * Set the a key for the Control Rig Space for the Control at the specified time. If space is the same as the current no key witll be set.
+	 * Set the a key for the Control Rig Space for the Control at the specified time. If space is the same as the current no key will be set.
 	 *
 	 * @param InSequence Sequence to set the space
 	 * @param InControlRig ControlRig with the Control
@@ -1098,11 +1280,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
 	static UE_API bool MoveControlRigSpace(ULevelSequence* InSequence, UControlRig* InControlRig, FName InControlName, FFrameNumber InTime, FFrameNumber InNewTime, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
+	/** Replace the Control Rig on the track with a new Control Rig. Note it will now be owned by the track
+	* @param InControlRigTrack ControlRigTrack to replace
+	* @param NewControlRig ControlRig to put on track
+	* @return Return true if the function succeeds, false if it doesn't 
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API bool ReplaceControlRig(UMovieSceneTrack* InControlRigTrack, UControlRig* NewControlRig);
+
 	/** Rename the Control Rig Channels in Sequencer to the specified new control names, which should be present on the Control Rig
 	* @param InSequence Sequence to rename controls
 	* @param InControlRig ControlRig to rename controls
 	* @param InOldControlNames The name of the old Control Rig Control Channels to change. Will be replaced by the corresponding name in the InNewControlNames array
-	* @param InNewControlNames  The name of the new Control Rig Channels 
+	* @param InNewControlNames  The name of the new Control Rig Channels
 	* @return Return true if the function succeeds, false if it doesn't which can happen if the name arrays don't match in size or any of the new Control Names aren't valid
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
@@ -1116,6 +1306,64 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
 	static UE_API void SetControlsMask(UMovieSceneSection* InSection, const TArray<FName>& ControlNames, bool bVisible);
 
+	/** Clear Selection*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void ClearSelection();
+
+	/** Frame to current Control Selection*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void FrameSelection();
+
+	/** Select Mirrored Controls on Current Selection*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void SelectMirroredControls();
+
+	/** Select Mirrored Controls on Current Selection, keeping current selection*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void AddMirroredControlsToSelection();
+
+	/** Put Selected Controls To Mirrored Pose*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void MirrorSelectedControls();
+
+	/** Put Unselected Controls To Mirrored Pose*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void MirrorUnselectedControls();
+
+	/** Reset Transforms to default values, usually zero values but which may not be zero if initial values are present
+	@param bSelectionOnly Only onto rigs with selected controls
+	@param bIncludeChannels Include channels in addition to parent controls
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void ZeroTransforms(bool bSelectionOnly, bool bIncludeChannels);
+
+	/** Invert Input Pose, this will set layered controls rigs to default pose, for non-layered same as ZeroTransforms
+	@param bSelectionOnly Only onto rigs with selected controls
+	@param bIncludeChannels Include channels in addition to parent controls
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void InvertInputPose(bool bSelectionOnly, bool bIncludeChannels);
+
+	/** Opens the Control Rig Pose Library panel. */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void OpenPoseLibraryTab();
+
+	/** Closes the Control Rig Pose Library panel. */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void ClosePoseLibraryTab();
+
+	/**
+	* Key Controls On Section at the current frame
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void KeyControls(UMovieSceneSection* InSection, const TArray<FName>& ControlNames);
+
+	/**
+	* Key Controls On Section at the specified frame
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void KeyControlsAtFrames(UMovieSceneSection* InSection, const TArray<FName>& ControlNames , const TArray<FFrameNumber>& AtTimes, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
 	/** Shows all of the controls for the given section */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
 	static UE_API void ShowAllControls(UMovieSceneSection* InSection);
@@ -1126,11 +1374,11 @@ public:
 
 	/** Set Control Rig priority order */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
-	static UE_API void SetControlRigPriorityOrder(UMovieSceneTrack* InSection,int32 PriorityOrder);
+	static UE_API void SetControlRigPriorityOrder(UMovieSceneTrack* InTrack,int32 PriorityOrder);
 
 	/** Get Control Rig prirority order */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
-	static UE_API int32 GetControlRigPriorityOrder(UMovieSceneTrack* InSection);
+	static UE_API int32 GetControlRigPriorityOrder(UMovieSceneTrack* InTrack);
 
 	/**	Whether or not the control rig is an FK Control Rig.
 	@param InControlRig Rig to test to see if FK Control Rig
@@ -1174,6 +1422,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
 	static UE_API bool SetControlRigApplyMode(UControlRig* InControlRig, EControlRigFKRigExecuteMode InApplyMode);
 
+	/*
+	 * Recreate a control rig track with new settings
+	 *
+	 * @param InTrack Track to recreate Control Rig
+	 * @param InSettingsToOverride Map of public variable name and value strings that should be applied to the rig.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API bool RecreateControlRigWithNewSettings(UMovieSceneControlRigParameterTrack* InTrack, const TMap<FName, FString>& InSettingsToOverride);
+	
 	/**
 	* Delete anim layer at specified index
 	* @param Index The index where the anim layer exists
@@ -1196,6 +1453,15 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig | Animation Layers")
 	static UE_API int32 AddAnimLayerFromSelection();
+
+	/**
+	* Move Anim Layer to new index, this will also change evaluation order
+	* @param OldIndex The old index where the anim layer exists, can not be zero, can not move the base layer
+	* @param NewIndex The new where the anim layer exists, can not be zero, can not move into the base layer.
+	* @return Returns true if successful, false if not, for example if the indices are invalid, or if you are trying to move the base layer
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig | Animation Layers")
+	static UE_API bool ReorderAnimLayers(int32 OldIndex, int32 NewIndex);
 
 
 	UE_DEPRECATED(5.6, "Use MergeAnimLayersWithSettings that takes FMergeAnimLayerSettings")

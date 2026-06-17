@@ -55,9 +55,16 @@ void SStateMachinePicker::Construct(const FArguments& InArgs, const TSharedRef<I
 	StateMachineIdHandle = InStateMachineIdHandle;
 	ParametersHandle = InParametersHandle;
 
-	USceneStateMachineGraph* StateMachineGraph = Private::GetTypedOuter<USceneStateMachineGraph>(ParametersHandle);
-	check(StateMachineGraph);
-	OwningStateMachineId = StateMachineGraph->ParametersId;
+	// Add all the ids of outer state machine graphs to the ignore set
+	StateMachineIdsToIgnore.Reset();
+	{
+		const USceneStateMachineGraph* StateMachineGraph = Private::GetTypedOuter<USceneStateMachineGraph>(ParametersHandle);
+		while (StateMachineGraph)
+		{
+			StateMachineIdsToIgnore.Add(StateMachineGraph->ParametersId);
+			StateMachineGraph = StateMachineGraph->GetTypedOuter<USceneStateMachineGraph>();
+		}
+	}
 
 	OnParametersChangedHandle = USceneStateMachineGraph::OnParametersChanged().AddSP(this
 		, &SStateMachinePicker::OnParametersChanged);
@@ -137,8 +144,8 @@ void SStateMachinePicker::RefreshOptions()
 	{
 		USceneStateMachineGraph* StateMachineGraph = Cast<USceneStateMachineGraph>(Graph);
 
-		// Skip the state machine that owns this picker
-		if (!StateMachineGraph || StateMachineGraph->ParametersId == OwningStateMachineId)
+		// Skip the state machines in the ignore set
+		if (!StateMachineGraph || StateMachineIdsToIgnore.Contains(StateMachineGraph->ParametersId))
 		{
 			continue;
 		}

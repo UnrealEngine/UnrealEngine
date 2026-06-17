@@ -60,21 +60,21 @@ bool BroadcastEvent(const UObject* InEventContext, const FSceneStateEventSchemaH
 {
 	if (!InEventContext)
 	{
-		UE_LOG(LogSceneStateEvent, Error, TEXT("Broadcast event failed. Event context is invalid."));
+		UE_LOGF(LogSceneStateEvent, Error, "Broadcast event failed. Event context is invalid.");
 		return false;
 	}
 
 	USceneStateEventSubsystem* const EventSubsystem = USceneStateEventSubsystem::Get();
 	if (!EventSubsystem)
 	{
-		UE_LOG(LogSceneStateEvent, Error, TEXT("Broadcast event failed. Event subsystem not found."));
+		UE_LOGF(LogSceneStateEvent, Error, "Broadcast event failed. Event subsystem not found.");
 		return false;
 	}
 
 	const USceneStateEventSchemaObject* EventSchema = InEventSchemaHandle.GetEventSchema();
 	if (!EventSchema)
 	{
-		UE_LOG(LogSceneStateEvent, Error, TEXT("Broadcast event failed. Event schema not found."));
+		UE_LOGF(LogSceneStateEvent, Error, "Broadcast event failed. Event schema not found.");
 		return false;
 	}
 

@@ -214,7 +214,7 @@ bool UAnimToTextureBPLibrary::AnimationToTexture(UAnimToTextureDataAsset* DataAs
 								Height, Width, DataAsset->VertexRowsPerFrame, 
 								DataAsset->MaxHeight, DataAsset->MaxWidth, DataAsset->bEnforcePowerOfTwo))
 		{
-			UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Vertex Animation data cannot be fit in a %ix%i texture."), DataAsset->MaxHeight, DataAsset->MaxWidth);
+			UE_LOGF(LogAnimToTextureEditor, Warning, "Vertex Animation data cannot be fit in a %ix%i texture.", DataAsset->MaxHeight, DataAsset->MaxWidth);
 			return false;
 		}
 
@@ -262,7 +262,7 @@ bool UAnimToTextureBPLibrary::AnimationToTexture(UAnimToTextureDataAsset* DataAs
 				Height, Width, DataAsset->BoneRowsPerFrame,
 				DataAsset->MaxHeight, DataAsset->MaxWidth, DataAsset->bEnforcePowerOfTwo))
 			{
-				UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Bone Animation data cannot be fit in a %ix%i texture."), DataAsset->MaxHeight, DataAsset->MaxWidth);
+				UE_LOGF(LogAnimToTextureEditor, Warning, "Bone Animation data cannot be fit in a %ix%i texture.", DataAsset->MaxHeight, DataAsset->MaxWidth);
 				return false;
 			}
 
@@ -299,7 +299,7 @@ bool UAnimToTextureBPLibrary::AnimationToTexture(UAnimToTextureDataAsset* DataAs
 				Height, Width, DataAsset->BoneWeightRowsPerFrame,
 				DataAsset->MaxHeight, DataAsset->MaxWidth, DataAsset->bEnforcePowerOfTwo))
 			{
-				UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Weights Data cannot be fit in a %ix%i texture."), DataAsset->MaxHeight, DataAsset->MaxWidth);
+				UE_LOGF(LogAnimToTextureEditor, Warning, "Weights Data cannot be fit in a %ix%i texture.", DataAsset->MaxHeight, DataAsset->MaxWidth);
 				return false;
 			}
 
@@ -363,35 +363,35 @@ bool UAnimToTextureBPLibrary::CheckDataAsset(const UAnimToTextureDataAsset* Data
 	// Check StaticMesh
 	if (!DataAsset->GetStaticMesh())
 	{
-		UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Invalid StaticMesh"));
+		UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid StaticMesh");
 		return false;
 	}
 
 	// Check SkeletalMesh
 	if (!DataAsset->GetSkeletalMesh())
 	{
-		UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Invalid SkeletalMesh"));
+		UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid SkeletalMesh");
 		return false;
 	}
 
 	// Check Skeleton
 	if (!DataAsset->GetSkeletalMesh()->GetSkeleton())
 	{
-		UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Invalid SkeletalMesh. No valid Skeleton found"));
+		UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid SkeletalMesh. No valid Skeleton found");
 		return false;
 	}
 
 	// Check StaticMesh LOD
 	if (!DataAsset->GetStaticMesh()->IsSourceModelValid(DataAsset->StaticLODIndex))
 	{
-		UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Invalid StaticMesh LOD Index: %i"), DataAsset->StaticLODIndex);
+		UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid StaticMesh LOD Index: %i", DataAsset->StaticLODIndex);
 		return false;
 	}
 
 	// Check SkeletalMesh LOD
 	if (!DataAsset->GetSkeletalMesh()->IsValidLODIndex(DataAsset->SkeletalLODIndex))
 	{
-		UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Invalid SkeletalMesh LOD Index: %i"), DataAsset->SkeletalLODIndex);
+		UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid SkeletalMesh LOD Index: %i", DataAsset->SkeletalLODIndex);
 		return false;
 	}
 
@@ -406,7 +406,7 @@ bool UAnimToTextureBPLibrary::CheckDataAsset(const UAnimToTextureDataAsset* Data
 		// Check if Socket is in BoneNames
 		if (!BoneNames.Find(DataAsset->AttachToSocket, OutSocketIndex))
 		{
-			UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Socket: %s not found in Raw Bone List"), *DataAsset->AttachToSocket.ToString());
+			UE_LOGF(LogAnimToTextureEditor, Warning, "Socket: %ls not found in Raw Bone List", *DataAsset->AttachToSocket.ToString());
 			return false;
 		}
 		else
@@ -420,7 +420,7 @@ bool UAnimToTextureBPLibrary::CheckDataAsset(const UAnimToTextureDataAsset* Data
 	if (SourceModel.BuildSettings.bGenerateLightmapUVs &&
 		SourceModel.BuildSettings.DstLightmapIndex == DataAsset->UVChannel)
 	{
-		UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Invalid StaticMesh UVChannel: %i. Already used by LightMap"), DataAsset->UVChannel);
+		UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid StaticMesh UVChannel: %i. Already used by LightMap", DataAsset->UVChannel);
 		return false;
 	}
 
@@ -429,7 +429,7 @@ bool UAnimToTextureBPLibrary::CheckDataAsset(const UAnimToTextureDataAsset* Data
 	if (DataAsset->Precision == EAnimToTexturePrecision::EightBits &&
 		NumBones > 256)
 	{
-		UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Too many Bones: %i. There is a maximum of 256 bones for 8bit Precision"), NumBones);
+		UE_LOGF(LogAnimToTextureEditor, Warning, "Too many Bones: %i. There is a maximum of 256 bones for 8bit Precision", NumBones);
 		return false;
 	}
 	
@@ -444,7 +444,7 @@ bool UAnimToTextureBPLibrary::CheckDataAsset(const UAnimToTextureDataAsset* Data
 			// Make sure SkeletalMesh is compatible with AnimSequence
 			if (!DataAsset->GetSkeletalMesh()->GetSkeleton()->IsCompatibleForEditor(AnimSequence->GetSkeleton()))
 			{
-				UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Invalid AnimSequence: %s for given SkeletalMesh: %s"), *AnimSequence->GetFName().ToString(), *DataAsset->GetSkeletalMesh()->GetFName().ToString());
+				UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid AnimSequence: %ls for given SkeletalMesh: %ls", *AnimSequence->GetFName().ToString(), *DataAsset->GetSkeletalMesh()->GetFName().ToString());
 				return false;
 			}
 
@@ -454,7 +454,7 @@ bool UAnimToTextureBPLibrary::CheckDataAsset(const UAnimToTextureDataAsset* Data
 					AnimSequenceInfo.EndFrame > AnimSequence->GetNumberOfSampledKeys() - 1 ||
 					AnimSequenceInfo.EndFrame - AnimSequenceInfo.StartFrame < 0))
 			{
-				UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Invalid CustomRange for AnimSequence: %s"), *AnimSequence->GetName());
+				UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid CustomRange for AnimSequence: %ls", *AnimSequence->GetName());
 				return false;
 			}
 
@@ -465,7 +465,7 @@ bool UAnimToTextureBPLibrary::CheckDataAsset(const UAnimToTextureDataAsset* Data
 
 	if (!OutAnimSequences.Num())
 	{
-		UE_LOG(LogAnimToTextureEditor, Warning, TEXT("No valid AnimSequences found"));
+		UE_LOGF(LogAnimToTextureEditor, Warning, "No valid AnimSequences found");
 		return false;
 	}
 
@@ -705,7 +705,7 @@ void UAnimToTextureBPLibrary::UpdateMaterialInstanceFromDataAsset(const UAnimToT
 		}
 		else
 		{
-			UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Invalid AnimationIndex: %i"), DataAsset->AnimationIndex);
+			UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid AnimationIndex: %i", DataAsset->AnimationIndex);
 		}
 	}
 	else
@@ -716,7 +716,7 @@ void UAnimToTextureBPLibrary::UpdateMaterialInstanceFromDataAsset(const UAnimToT
 		}
 		else
 		{
-			UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Frame out of range: %i"), DataAsset->Frame);
+			UE_LOGF(LogAnimToTextureEditor, Warning, "Frame out of range: %i", DataAsset->Frame);
 		}
 	}
 	
@@ -785,7 +785,7 @@ UStaticMesh* UAnimToTextureBPLibrary::ConvertSkeletalMeshToStaticMesh(USkeletalM
 
 	if (!SkeletalMesh->IsValidLODIndex(LODIndex))
 	{
-		UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Invalid LODIndex: %i"), LODIndex);
+		UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid LODIndex: %i", LODIndex);
 		return nullptr;
 	}
 
@@ -853,7 +853,7 @@ UStaticMesh* UAnimToTextureBPLibrary::ConvertSkeletalMeshToStaticMesh(USkeletalM
 		{
 			if (LODIndex >= TempMesh->GetNumSourceModels())
 			{
-				UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Invalid Source Model Index: %i"), LODIndex);
+				UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid Source Model Index: %i", LODIndex);
 				bGeneratedCorrectly = false;
 			}
 			else
@@ -1022,13 +1022,13 @@ bool UAnimToTextureBPLibrary::CreateUVChannel(
 	{
 		if (!StaticMesh->InsertUVChannel(LODIndex, UVChannelIndex))
 		{
-			UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Unable to Add UVChannel"));
+			UE_LOGF(LogAnimToTextureEditor, Warning, "Unable to Add UVChannel");
 			return false;
 		}
 	}
 	else if (UVChannelIndex > StaticMesh->GetNumUVChannels(LODIndex))
 	{
-		UE_LOG(LogAnimToTextureEditor, Warning, TEXT("UVChannel: %i Out of Range. Number of existing UVChannels: %i"), UVChannelIndex, StaticMesh->GetNumUVChannels(LODIndex));
+		UE_LOGF(LogAnimToTextureEditor, Warning, "UVChannel: %i Out of Range. Number of existing UVChannels: %i", UVChannelIndex, StaticMesh->GetNumUVChannels(LODIndex));
 		return false;
 	}
 
@@ -1057,7 +1057,7 @@ bool UAnimToTextureBPLibrary::CreateUVChannel(
 	}
 	else
 	{
-		UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Unable to Set UVChannel: %i. TexCoords: %i"), UVChannelIndex, TexCoords.Num());
+		UE_LOGF(LogAnimToTextureEditor, Warning, "Unable to Set UVChannel: %i. TexCoords: %i", UVChannelIndex, TexCoords.Num());
 		return false;
 	}
 }

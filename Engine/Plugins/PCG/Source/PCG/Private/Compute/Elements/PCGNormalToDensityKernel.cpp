@@ -3,8 +3,8 @@
 #include "Compute/Elements/PCGNormalToDensityKernel.h"
 
 #include "PCGContext.h"
+#include "Compute/PCGDataBinding.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
-#include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Compute/DataInterfaces/Elements/PCGNormalToDensityDataInterface.h"
 
 #include "ShaderCompilerCore.h"

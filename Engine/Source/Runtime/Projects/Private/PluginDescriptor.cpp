@@ -73,7 +73,7 @@ enum class EPluginDescriptorVersion : uint8
 
 const FString& FPluginDescriptor::GetFileExtension()
 {
-	static const FString Extension(TEXT(".uplugin"));
+	static const FString Extension(".uplugin");
 	return Extension;
 }
 
@@ -350,12 +350,15 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 	}
 
 	TryGetBoolField(Object, TEXT("EnableSceneGraph"), Result.bEnableSceneGraph);
+
+	TryGetBoolField(Object, TEXT("EnableSceneGraphAnimation"), Result.bEnableSceneGraphAnimation);
 	
 	TryGetBoolField(Object, TEXT("EnableVerseAssetReflection"), Result.bEnableVerseAssetReflection);
 
 	TryGetBoolField(Object, TEXT("EnableIAD"), Result.bEnableIAD);
+	TryGetBoolField(Object, TEXT("EnableIAS"), Result.bEnableIAS);
 
-	bool bEnabledByDefault;
+	bool bEnabledByDefault{};
 	if(TryGetBoolField(Object, TEXT("EnabledByDefault"), bEnabledByDefault))
 	{
 		Result.EnabledByDefault = bEnabledByDefault ? EPluginEnabledByDefault::Enabled : EPluginEnabledByDefault::Disabled;
@@ -364,6 +367,7 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 	TryGetBoolField(Object, TEXT("CanContainContent"), Result.bCanContainContent);
 	TryGetBoolField(Object, TEXT("CanContainVerse"), Result.bCanContainVerse);
 	TryGetBoolField(Object, TEXT("NoCode"), Result.bNoCode);
+	TryGetBoolField(Object, TEXT("NoGameFeatureContent"), Result.bNoGameFeatureContent);
 	TryGetBoolField(Object, TEXT("IsBetaVersion"), Result.bIsBetaVersion);
 	TryGetBoolField(Object, TEXT("IsExperimentalVersion"), Result.bIsExperimentalVersion);
 	TryGetBoolField(Object, TEXT("Installed"), Result.bInstalled);
@@ -373,14 +377,16 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 	TryGetBoolField(Object, TEXT("ExplicitlyLoaded"), Result.bExplicitlyLoaded);
 	TryGetBoolField(Object, TEXT("HasExplicitPlatforms"), Result.bHasExplicitPlatforms);
 
-	bool bCanBeUsedWithUnrealHeaderTool;
+	bool bCanBeUsedWithUnrealHeaderTool{};
 	if(TryGetBoolField(Object, TEXT("CanBeUsedWithUnrealHeaderTool"), bCanBeUsedWithUnrealHeaderTool) && bCanBeUsedWithUnrealHeaderTool)
 	{
 		Result.SupportedPrograms.Add(TEXT("UnrealHeaderTool"));
 	}
 
+#if WITH_EDITOR || IS_PROGRAM
 	Result.PreBuildSteps = ReadCustomBuildSteps(Object, TEXT("PreBuildSteps"));
 	Result.PostBuildSteps = ReadCustomBuildSteps(Object, TEXT("PostBuildSteps"));
+#endif
 
 	if (TOptional<FText> ReadError = ReadArray(Object, TEXT("Plugins"), Result.Plugins))
 	{
@@ -531,6 +537,15 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 		JsonObject.RemoveField(TEXT("EnableSceneGraph"));
 	}
 
+	if (bEnableSceneGraphAnimation)
+	{
+		JsonObject.SetBoolField(TEXT("EnableSceneGraphAnimation"), bEnableSceneGraphAnimation);
+	}
+	else
+	{
+		JsonObject.RemoveField(TEXT("EnableSceneGraphAnimation"));
+	}
+
 	if (bEnableVerseAssetReflection)
 	{
 		JsonObject.SetBoolField(TEXT("EnableVerseAssetReflection"), bEnableVerseAssetReflection);
@@ -547,6 +562,15 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 	else
 	{
 		JsonObject.RemoveField(TEXT("EnableIAD"));
+	}
+
+	if (!bEnableIAS)
+	{
+		JsonObject.SetBoolField(TEXT("EnableIAS"), bEnableIAS);
+	}
+	else
+	{
+		JsonObject.RemoveField(TEXT("EnableIAS"));
 	}
 
 	if (EnabledByDefault != EPluginEnabledByDefault::Unspecified)
@@ -571,6 +595,10 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 	if (bNoCode)
 	{
 		JsonObject.SetBoolField(TEXT("NoCode"), bNoCode);
+	}
+	if (bNoGameFeatureContent)
+	{
+		JsonObject.SetBoolField(TEXT("NoGameFeatureContent"), bNoGameFeatureContent);
 	}
 	JsonObject.SetBoolField(TEXT("IsBetaVersion"), bIsBetaVersion);
 	JsonObject.SetBoolField(TEXT("IsExperimentalVersion"), bIsExperimentalVersion);
@@ -662,8 +690,10 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 		JsonObject.RemoveField(TEXT("HasExplicitPlatforms"));
 	}
 
+#if WITH_EDITOR || IS_PROGRAM
 	PreBuildSteps.UpdateJson(JsonObject, TEXT("PreBuildSteps"));
 	PostBuildSteps.UpdateJson(JsonObject, TEXT("PostBuildSteps"));
+#endif
 
 	FPluginReferenceDescriptor::UpdateArray(JsonObject, TEXT("Plugins"), Plugins);
 

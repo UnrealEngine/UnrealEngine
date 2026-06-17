@@ -21,6 +21,10 @@
 #include "Types/InvisibleToWidgetReflectorMetaData.h"
 #include "Framework/Application/SlateApplication.h"
 
+#if WITH_SLATE_NAVIGATION_DEBUGGING
+#include "Navigation/SlateNavigationDebugger.h"
+#endif //WITH_SLATE_NAVIGATION_DEBUGGING
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SGameLayerManager)
 
 #ifndef UE_SLATE_WITH_GAMELAYER_CANVAS_VISIBILITY_COMMANDS
@@ -97,6 +101,7 @@ SGameLayerManager::SGameLayerManager()
 
 void SGameLayerManager::Construct(const SGameLayerManager::FArguments& InArgs)
 {
+	bHasCustomPrepass = true;
 	SceneViewport = InArgs._SceneViewport;
 
 	// In PIE we should default to per user hit testing being off because developers will need the mouse and keyboard to work for all players
@@ -432,9 +437,12 @@ int32 SGameLayerManager::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 	}
 #endif
 
-	OutDrawElements.SetIsInGameLayer(true);
-	const int32 ResultLayer = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
-	OutDrawElements.SetIsInGameLayer(false);
+	int32 ResultLayer = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+
+#if WITH_SLATE_NAVIGATION_DEBUGGING
+	ResultLayer = FSlateNavigationDebugger::Get().Paint(OutDrawElements, ResultLayer);
+#endif
+
 	return ResultLayer;
 }
 
@@ -720,7 +728,7 @@ void SGameLayerManager::SetDefaultWindowTitleBarHeight(float Height)
 
 void SGameLayerManager::SetWindowTitleBarState(const TSharedPtr<SWidget>& TitleBarContent, EWindowTitleBarMode Mode, bool bTitleBarDragEnabled, bool bWindowButtonsVisible, bool bTitleBarVisible)
 {
-	UE_LOG(LogSlate, Log, TEXT("Updating window title bar state: %s mode, drag %s, window buttons %s, title bar %s"),
+	UE_LOGF(LogSlate, Log, "Updating window title bar state: %ls mode, drag %ls, window buttons %ls, title bar %ls",
 		Mode == EWindowTitleBarMode::Overlay ? TEXT("overlay") : TEXT("vertical box"),
 		bTitleBarDragEnabled ? TEXT("enabled") : TEXT("disabled"),
 		bWindowButtonsVisible ? TEXT("visible") : TEXT("hidden"),
@@ -743,6 +751,17 @@ void SGameLayerManager::SetWindowTitleBarVisibility(bool bIsVisible)
 {
 	WindowTitleBarState.bTitleBarVisible = bIsVisible && bIsGameUsingBorderlessWindow;
 	UpdateWindowTitleBarVisibility();
+}
+
+TSharedRef<SWidget> SGameLayerManager::AsWidget()
+{
+	return AsShared();
+}
+
+bool SGameLayerManager::CustomPrepass(float LayoutScaleMultiplier)
+{
+	SetIsProjectContentParent(true);
+	return true;
 }
 
 void SGameLayerManager::UpdateWindowTitleBar()

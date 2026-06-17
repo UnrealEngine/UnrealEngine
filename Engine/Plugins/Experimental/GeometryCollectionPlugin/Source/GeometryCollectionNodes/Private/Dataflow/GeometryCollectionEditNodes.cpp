@@ -70,7 +70,7 @@ void FPruneInCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, c
 		{
 			// ERROR: InTransformSelection's length doesn't much number of transforms in InCollection
 			FString ErrorStr = "TransformSelection's number of elements doesn't match number of transforms in Collection.";
-			UE_LOG(LogTemp, Error, TEXT("[Dataflow ERROR] %s"), *ErrorStr);
+			UE_LOGF(LogTemp, Error, "[Dataflow ERROR] %ls", *ErrorStr);
 		}
 
 		SetValue(Context, InCollection, &Collection);
@@ -107,7 +107,7 @@ void FSetVisibilityInCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 			{
 				// ERROR: InTransformSelection's length doesn't much number of transforms in InCollection
 				FString ErrorStr = "TransformSelection's number of elements doesn't match number of transforms in Collection.";
-				UE_LOG(LogTemp, Error, TEXT("[Dataflow ERROR] %s"), *ErrorStr);
+				UE_LOGF(LogTemp, Error, "[Dataflow ERROR] %ls", *ErrorStr);
 			}
 		}
 		else if (IsConnected<FDataflowFaceSelection>(&FaceSelection))
@@ -132,14 +132,14 @@ void FSetVisibilityInCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 			{
 				// ERROR: InTransformSelection's length doesn't much number of transforms in InCollection
 				FString ErrorStr = "TransformSelection's number of elements doesn't match number of transforms in Collection.";
-				UE_LOG(LogTemp, Error, TEXT("[Dataflow ERROR] %s"), *ErrorStr);
+				UE_LOGF(LogTemp, Error, "[Dataflow ERROR] %ls", *ErrorStr);
 			}
 		}
 		else
 		{
 			// ERROR: InTransformSelection's length doesn't much number of transforms in InCollection
 			FString ErrorStr = "A TransformSelection or a FaceSelection must be connected as input.";
-			UE_LOG(LogTemp, Error, TEXT("[Dataflow ERROR] %s"), *ErrorStr);
+			UE_LOGF(LogTemp, Error, "[Dataflow ERROR] %ls", *ErrorStr);
 		}
 
 		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
@@ -176,7 +176,7 @@ void FMergeInCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, c
 		{
 			// ERROR: InTransformSelection's length doesn't much number of transforms in InCollection
 			FString ErrorStr = "TransformSelection's number of elements doesn't match number of transforms in Collection.";
-			UE_LOG(LogTemp, Error, TEXT("[Dataflow ERROR] %s"), *ErrorStr);
+			UE_LOGF(LogTemp, Error, "[Dataflow ERROR] %ls", *ErrorStr);
 		}
 
 		SetValue(Context, InCollection, &Collection);

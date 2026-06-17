@@ -1,7 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SlateIM.h"
 
+#include "Containers/Set.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/SlateIMManager.h"
 #include "Roots/SlateIMExposedRoot.h"
@@ -17,6 +18,18 @@ namespace SlateIM
 {
 	bool BeginWindowRoot(FName UniqueName, const FStringView& WindowTitle, FVector2f WindowSize, bool bShouldReopen)
 	{
+		return BeginWindowRoot(
+			UniqueName,
+			{
+				.WindowTitle   = WindowTitle,
+				.WindowSize    = WindowSize,
+				.bShouldReopen = bShouldReopen
+			}
+		);
+	}
+	
+	bool BeginWindowRoot(FName UniqueName, const FWindowParams& Params)
+	{
 		if (!FSlateIMManager::Get().CanUpdateSlateIM())
 		{
 			return false;
@@ -28,7 +41,7 @@ namespace SlateIM
 		if (RootNode)
 		{
 			// Window existed and was destroyed and needs to be reopened if requested
-			bNeedsCreate = !RootNode->RootWidget.IsValid() && bShouldReopen;
+			bNeedsCreate = !RootNode->RootWidget.IsValid() && Params.bShouldReopen;
 
 			RootNode->RootState = RootNode->RootWidget->IsVisible();
 		}
@@ -39,8 +52,9 @@ namespace SlateIM
 			// TODO - Save and restore window size and position, mapped to UniqueName
 			TSharedRef<SWindow> NewWindowWidget
 				= SNew(SWindow)
-				.Title(FText::FromStringView(WindowTitle))
-				.ClientSize(WindowSize);
+				.Title(FText::FromStringView(Params.WindowTitle))
+				.ClientSize(Params.WindowSize)
+				.IsTopmostWindow(Params.bAlwaysOnTop);
 
 			FSlateApplication::Get().AddWindow(NewWindowWidget);
 
@@ -61,7 +75,7 @@ namespace SlateIM
 			WindowRoot = StaticCastSharedPtr<FSlateIMWindowRoot>(RootNode->RootWidget);
 		}
 		
-		WindowRoot->UpdateWindow(WindowTitle);
+		WindowRoot->UpdateWindow(Params.WindowTitle);
 
 		FSlateIMManager::Get().BeginRoot(UniqueName);
 
@@ -70,6 +84,11 @@ namespace SlateIM
 
 #if WITH_ENGINE
 	bool BeginViewportRoot(FName UniqueName, UGameViewportClient* ViewportClient, const FViewportRootLayout& Layout)
+	{
+		return BeginViewportRoot(UniqueName, ViewportClient, {.Layout = Layout});
+	}
+
+	bool BeginViewportRoot(FName UniqueName, UGameViewportClient* ViewportClient, const FViewportParams& Params)
 	{
 		if (!FSlateIMManager::Get().CanUpdateSlateIM())
 		{
@@ -99,7 +118,7 @@ namespace SlateIM
 			ViewportRoot = StaticCastSharedPtr<FSlateIMViewportRoot>(RootNode->RootWidget);
 		}
 
-		ViewportRoot->UpdateViewport(Layout);
+		ViewportRoot->UpdateViewport(Params.Layout);
 
 		FSlateIMManager::Get().BeginRoot(UniqueName);
 
@@ -107,6 +126,11 @@ namespace SlateIM
 	}
 
 	bool BeginViewportRoot(FName UniqueName, ULocalPlayer* LocalPlayer, const FViewportRootLayout& Layout)
+	{
+		return BeginViewportRoot(UniqueName, LocalPlayer, {.Layout = Layout});
+	}
+
+	bool BeginViewportRoot(FName UniqueName, ULocalPlayer* LocalPlayer, const FViewportParams& Params)
 	{
 		if (!FSlateIMManager::Get().CanUpdateSlateIM())
 		{
@@ -136,7 +160,7 @@ namespace SlateIM
 			ViewportRoot = StaticCastSharedPtr<FSlateIMViewportRoot>(RootNode->RootWidget);
 		}
 
-		ViewportRoot->UpdateViewport(Layout);
+		ViewportRoot->UpdateViewport(Params.Layout);
 
 		FSlateIMManager::Get().BeginRoot(UniqueName);
 
@@ -145,6 +169,11 @@ namespace SlateIM
 
 #if WITH_EDITOR
 	bool BeginViewportRoot(FName UniqueName, TSharedPtr<IAssetViewport> AssetViewport, const FViewportRootLayout& Layout)
+	{
+		return BeginViewportRoot(UniqueName, AssetViewport, {.Layout = Layout});
+	}
+
+	bool BeginViewportRoot(FName UniqueName, TSharedPtr<IAssetViewport> AssetViewport, const FViewportParams& Params)
 	{
 		if (!FSlateIMManager::Get().CanUpdateSlateIM())
 		{
@@ -174,7 +203,7 @@ namespace SlateIM
 			ViewportRoot = StaticCastSharedPtr<FSlateIMViewportRoot>(RootNode->RootWidget);
 		}
 
-		ViewportRoot->UpdateViewport(Layout);
+		ViewportRoot->UpdateViewport(Params.Layout);
 
 		FSlateIMManager::Get().BeginRoot(UniqueName);
 

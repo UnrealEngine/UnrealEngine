@@ -37,6 +37,8 @@ namespace UE::PoseSearch
 	{
 	public:
 		static UE_API EAsyncBuildIndexResult RequestAsyncBuildIndex(const UPoseSearchDatabase* Database, ERequestAsyncBuildFlag Flag);
+		
+		static void Clear();
 
 	private:
 		FAsyncPoseSearchDatabasesManagement();
@@ -53,8 +55,8 @@ namespace UE::PoseSearch
 
 		void Shutdown();
 		void StartQueuedTasks(int32 MaxActiveTasks);
-		void PreModified(UObject* Object);
-		void PostModified(UObject* Object);
+		void PreModified(UObject* Object, EObjectFlags ObjectFlagsToCheck);
+		void PostModified(UObject* Object, EObjectFlags ObjectFlagsToCheck);
 
 		// Begin FTickableGameObject
 		virtual void Tick(float DeltaTime) override;

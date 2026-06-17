@@ -8,6 +8,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public XcodeGPUDebuggerPlugin(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+			
 			PrivateDependencyModuleNames.AddRange(new string[] { });
 			PublicDependencyModuleNames.AddRange(new string[]
 			{

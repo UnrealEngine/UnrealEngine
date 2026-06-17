@@ -39,6 +39,7 @@ enum ESlateTextureAtlasPaddingStyle
 
 /** 
  * The type of thread that owns a texture atlas - this is the only thread that can safely update it 
+ * If you need to update this enum, keep it in sync with the LexToString overload below.
  */
 enum class ESlateTextureAtlasThreadId
 {
@@ -50,10 +51,17 @@ enum class ESlateTextureAtlasThreadId
 	Render = 1,
 };
 
+SLATECORE_API const TCHAR* LexToString(ESlateTextureAtlasThreadId ThreadId);
+
 /** 
  * Get the correct atlas thread ID based on the thread we're currently in 
  */
 SLATECORE_API ESlateTextureAtlasThreadId GetCurrentSlateTextureAtlasThreadId();
+
+/**
+ * Convenience function to get the correct atlas thread ID based on the thread we're currently in as a string.
+ */
+SLATECORE_API const TCHAR* GetCurrentSlateTextureAtlasThreadIdAsString();
 
 /**
  * Returns the byte size of a single pixel of a font atlas with the specified content type
@@ -261,7 +269,7 @@ struct FAtlasSlotInfo
 class ISlateTextureAtlasFactory
 {
 public:
-	virtual ~ISlateTextureAtlasFactory() {}
+	virtual ~ISlateTextureAtlasFactory() = default;
 	virtual TUniquePtr<FSlateTextureAtlas> CreateTextureAtlas(int32 AtlasSize, int32 AtlasStride, ESlateTextureAtlasPaddingStyle PaddingStyle, bool bUpdatesAfterInitialization) const = 0;
 
 	virtual TUniquePtr<FSlateShaderResource> CreateNonAtlasedTexture(const uint32 InWidth, const uint32 InHeight, const TArray<uint8>& InRawData) const = 0;
@@ -284,7 +292,7 @@ class FSlateFlushableAtlasCache
 public:
 	FSlateFlushableAtlasCache(const FAtlasFlushParams* InFlushParams);
 
-	virtual ~FSlateFlushableAtlasCache() {}
+	virtual ~FSlateFlushableAtlasCache() = default;
 
 	/** 
 	 * Called when this cache must be flushed 
@@ -328,7 +336,7 @@ class ISlateAtlasProvider
 {
 public:
 	/** Virtual destructor */
-	virtual ~ISlateAtlasProvider() {}
+	virtual ~ISlateAtlasProvider() = default;
 
 	/** Get the number of atlas pages this atlas provider has available when calling GetAtlasPageResource */
 	virtual int32 GetNumAtlasPages() const = 0;

@@ -4,6 +4,8 @@
 
 #include "SkeletalMeshModelingToolsCommands.h"
 
+#include "Curves/LinearColorRamp.h"
+#include "Customizations/LinearColorRampCustomization.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -11,11 +13,14 @@
 #include "InteractiveTool.h"
 #include "InteractiveToolsContext.h"
 #include "ISkeletalMeshEditor.h"
+#include "ModelingToolsEditorModeSettings.h"
 #include "ModelingToolsEditorModeStyle.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "Tools/UEdMode.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
+#include "SkeletalMeshModelingToolsStyle.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
@@ -30,7 +35,7 @@
 #include "BaseTools/MeshSurfacePointTool.h"
 #include "SPrimaryButton.h"
 #include "SkeletonModifier.h"
-#include "SReferenceSkeletonTree.h"
+#include "SkeletalMesh/SReferenceSkeletonTree.h"
 #include "Components/SKMBackedDynaMeshComponent.h"
 #include "Editor/EditorWidgets/Public/SEnumCombo.h"
 #include "Toolkits/AssetEditorModeUILayer.h"
@@ -38,6 +43,8 @@
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "ScopedTransaction.h"
+#include "Selection/GeometrySelectionManager.h"
+#include "SkeletalMesh/SkeletalMeshModelingToolsEditorSettings.h"
 
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshModelingToolsEditorModeToolkit"
@@ -49,6 +56,11 @@ FSkeletalMeshModelingToolsEditorModeToolkit::~FSkeletalMeshModelingToolsEditorMo
 		Context->OnToolNotificationMessage.RemoveAll(this);
 		Context->OnToolWarningMessage.RemoveAll(this);
 	}
+
+	if (UModelingToolsModeCustomizationSettings* ModelingCustomizationSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>())
+	{
+		ModelingCustomizationSettings->OnSettingChanged().RemoveAll(this);
+	}
 }
 
 void FSkeletalMeshModelingToolsEditorModeToolkit::Init(
@@ -58,6 +70,8 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::Init(
 	bUsesToolkitBuilder = true;
 
 	FModeToolkit::Init(InToolkitHost, InOwningMode);
+
+	SetupCommands();
 
 	ModeWarningArea = SNew(STextBlock)
 		.AutoWrapText(true)
@@ -86,6 +100,15 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::Init(
 	
 	// create the toolkit widget
 	{
+		if (ModeDetailsView.IsValid())
+		{
+			constexpr FLinearColorRampCustomizationArgs Args({ .bWithAlphaChannel = false });
+
+			ModeDetailsView->RegisterInstancedCustomPropertyTypeLayout(
+				FLinearColorRamp::StaticStruct()->GetFName(),
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FLinearColorRampCustomization::MakeInstance, Args));
+		}
+
 		ToolkitSections->ModeWarningArea = ModeWarningArea;
 		ToolkitSections->DetailsView = ModeDetailsView;
 		ToolkitSections->ToolWarningArea = ToolWarningArea;
@@ -115,6 +138,11 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::Init(
 	
 	EditorMode = CastChecked<USkeletalMeshModelingToolsEditorMode>(InOwningMode.Get());
 	EditorMode->OnInitialized().AddSP(this, &FSkeletalMeshModelingToolsEditorModeToolkit::OnEditorModeInitialized);
+
+	UModelingToolsModeCustomizationSettings* ModelingCustomizationSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
+	ModelingCustomizationSettings->OnSettingChanged().AddSP(SharedThis(this),  &FSkeletalMeshModelingToolsEditorModeToolkit::UpdateSelectionColors);
+
+
 }
 
 FName FSkeletalMeshModelingToolsEditorModeToolkit::GetToolkitFName() const
@@ -134,11 +162,16 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::OnToolStarted(UInteractiveTool
 	Tool->OnPropertySetsModified.AddSP(this, &FSkeletalMeshModelingToolsEditorModeToolkit::UpdateActiveToolProperties, Tool);
 
 	ModeHeaderArea->SetVisibility(EVisibility::Collapsed);
-	ActiveToolName = Tool->GetToolInfo().ToolDisplayName;
 
-	FString ActiveToolIdentifier = GetScriptableEditorMode()->GetToolManager()->GetActiveToolName(EToolSide::Left);
-	ActiveToolIdentifier.InsertAt(0, ".");
-	FName ActiveToolIconName = ISlateStyle::Join(FModelingToolsManagerCommands::Get().GetContextName(), TCHAR_TO_ANSI(*ActiveToolIdentifier));
+	// Prefer the launching command's label so the overlay title matches the palette button the user clicked,
+	// rather than the tool's self-declared ToolDisplayName which can drift from the menu label.
+	const FString ActiveToolIdentifier = GetScriptableEditorMode()->GetToolManager()->GetActiveToolName(EToolSide::Left);
+	const TSharedPtr<FUICommandInfo> ActiveToolCommand = EditorMode.IsValid() ? EditorMode->FindCommandForTool(ActiveToolIdentifier) : nullptr;
+	ActiveToolName = ActiveToolCommand.IsValid() ? ActiveToolCommand->GetLabel() : Tool->GetToolInfo().ToolDisplayName;
+
+	FString ActiveToolIdentifierString = ActiveToolIdentifier;
+	ActiveToolIdentifierString.InsertAt(0, ".");
+	FName ActiveToolIconName = ISlateStyle::Join(FModelingToolsManagerCommands::Get().GetContextName(), TCHAR_TO_ANSI(*ActiveToolIdentifierString));
 	ActiveToolIcon = FModelingToolsEditorModeStyle::Get()->GetOptionalBrush(ActiveToolIconName);
 	
 	GetToolkitHost()->AddViewportOverlayWidget(ViewportOverlayWidget.ToSharedRef());
@@ -216,15 +249,16 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::InvokeUI()
 
 void FSkeletalMeshModelingToolsEditorModeToolkit::ShutdownUI()
 {
-	//Skeleton
-	SkeletonNotifierBindScope.Reset();
+	// Restore Skeleton UI
+	EnableSkeletalMeshSkeletonCommands();
+	ShowSkeletalMeshSkeletonTree();
 	
+	// Restore Morph Target	UI
 	if (ModeUILayer.IsValid())
 	{
 		TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
 		TSharedPtr<FTabManager> TabManager = ModeUILayerPtr->GetTabManager();
 
-		// Morph Target
 		{
 			const FName& MorphTargetTabID = FPersonaTabs::MorphTargetsID;
 			TSharedPtr<SDockTab> MorphTargetTab = TabManager->FindExistingLiveTab(MorphTargetTabID);
@@ -245,7 +279,7 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::ShutdownUI()
 TArray<FName> FSkeletalMeshModelingToolsEditorModeToolkit::GetSelectedBonesForDynamicMeshSkeleton()
 {
 	TArray<FName> SelectedBones;
-	RefSkeletonTree->GetSelectedBoneNames(SelectedBones);
+	DynamicMeshSkeletonTree->GetSelectedBoneNames(SelectedBones);
 	return SelectedBones;
 }
 
@@ -255,7 +289,7 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::ResetDynamicMeshBoneTransforms
 	
 	FScopedTransaction Transaction(Title);
 	
-	if (EditorMode.IsValid())
+	if (EditorMode.IsValid() && EditorMode->GetCurrentEditingCache())
 	{
 		EditorMode->GetCurrentEditingCache()->ResetDynamicMeshBoneTransforms(bSelectedOnly);
 	}
@@ -274,13 +308,11 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::RegisterPalettes()
 	ToolkitBuilderArgs.SelectedCategoryTitleVisibility = EVisibility::Collapsed;
 	ToolkitBuilder = MakeShared<FToolkitBuilder>(ToolkitBuilderArgs);
 
-	const TArray<TSharedPtr<FUICommandInfo>> SkeletonCommands({
-		Commands.BeginSkeletonEditingTool
-	});
-	ToolkitBuilder->AddPalette(
-		MakeShareable( new FToolPalette( Commands.LoadSkeletonTools.ToSharedRef(), SkeletonCommands ) ) );
+	// Palette display order: Skin, Extensions, Deform, Model, Mesh, Bake, Misc.
 
+	// Edit Skeleton lives at the top of the Skin palette rather than in its own group.
 	const TArray<TSharedPtr<FUICommandInfo>> SkinCommands({
+		Commands.BeginSkeletonEditingTool,
 		Commands.BeginSkinWeightsBindingTool,
 		Commands.BeginSkinWeightsPaintTool,
 		Commands.BeginAttributeEditorTool,
@@ -291,6 +323,8 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::RegisterPalettes()
 	});
 	ToolkitBuilder->AddPalette(
 		MakeShareable( new FToolPalette( Commands.LoadSkinTools.ToSharedRef(), SkinCommands ) ) );
+
+	RegisterExtensionsPalettes();
 
 	const TArray<TSharedPtr<FUICommandInfo>> DeformCommands({
 		Commands.BeginSculptMeshTool,
@@ -324,10 +358,20 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::RegisterPalettes()
 	ToolkitBuilder->AddPalette(
 		MakeShareable( new FToolPalette( Commands.LoadMeshOpsTools.ToSharedRef(), ProcessMeshCommands ) ) );
 
+	const TArray<TSharedPtr<FUICommandInfo>> BakeCommands({
+		Commands.BeginBakeMeshAttributeVertexTool
+	});
+	ToolkitBuilder->AddPalette(
+		MakeShareable( new FToolPalette( Commands.LoadBakingTools.ToSharedRef(), BakeCommands ) ) );
+
+	const TArray<TSharedPtr<FUICommandInfo>> MiscCommands({
+		FSkeletalMeshModelingToolsCommands::Get().BeginSkeletalMeshRunMeshProcessorBlueprintTool
+	});
+	ToolkitBuilder->AddPalette(
+		MakeShareable( new FToolPalette( FSkeletalMeshModelingToolsCommands::Get().LoadMiscTools.ToSharedRef(), MiscCommands ) ) );
+
 	ToolkitBuilder->SetActivePaletteOnLoad(Commands.LoadSkinTools.Get());
 	ToolkitBuilder->UpdateWidget();
-
-	RegisterExtensionsPalettes();
 	
 	// if selected palette changes, make sure we are showing the palette command buttons, which may be hidden by active Tool
 	ActivePaletteChangedHandle = ToolkitBuilder->OnActivePaletteChanged.AddLambda([this]()
@@ -422,35 +466,132 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::MakeToolAcceptCancelWidget()
 			.AutoWidth()
 			.Padding(FMargin(0.0, 0.f, 2.f, 0.f))
 			[
-				SNew(SPrimaryButton)
-				.Text_Lambda([this]()
-					{
-						if (EditorMode->GetApplyMode() == USkeletalMeshModelingToolsEditorMode::EApplyMode::ApplyOnToolExit)
-						{
-							return LOCTEXT("OverlayApplyToAsset", "Apply to Asset");
-						}
-						
-						check(EditorMode->GetApplyMode() == USkeletalMeshModelingToolsEditorMode::EApplyMode::ApplyManually)
-						
-						return LOCTEXT("OverlayExitTool", "Exit Tool");
-					})
-				.ToolTipText_Lambda([this]()
+				SNew(SHorizontalBox)
+				.Visibility_Lambda([this]()
 				{
-					if (EditorMode->GetApplyMode() == USkeletalMeshModelingToolsEditorMode::EApplyMode::ApplyOnToolExit)
-					{
-						return LOCTEXT("OverlayApplyToAssetToolTip",
-							"\"Apply on Tool Exit\" mode is active: changes are applied to the asset immediately. "
-							"Switching to a different tool discards current change");
-					}
-						
-					check(EditorMode->GetApplyMode() == USkeletalMeshModelingToolsEditorMode::EApplyMode::ApplyManually)
-						
-					return LOCTEXT("OverlayExitToolToolTip",
-						"\"Apply Manually\" mode is active: changes are saved when Exiting tool or Switching to a different tool");
+					const UEditorInteractiveToolsContext* Context = GetScriptableEditorMode()->GetInteractiveToolsContext();
+					return (Context->ActiveToolHasAccept() || Context->CanCompleteActiveTool()) ? EVisibility::Visible : EVisibility::Collapsed;
 				})
-				.OnClicked_Lambda([this]() { GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Accept); return FReply::Handled(); })
-				.IsEnabled_Lambda([this]() { return GetScriptableEditorMode()->GetInteractiveToolsContext()->CanAcceptActiveTool(); })
-				.Visibility_Lambda([this]() { return GetScriptableEditorMode()->GetInteractiveToolsContext()->ActiveToolHasAccept() ? EVisibility::Visible : EVisibility::Collapsed; })
+
+				// Left side: "Apply to Asset" button (green, visible in ApplyOnToolExit mode)
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Fill)
+				[
+					SNew(SButton)
+					.ButtonStyle(FSkeletalMeshModelingToolsStyle::Get(), "SkeletalMeshModelingTools.AcceptButton.ApplyToAsset")
+					.Text(LOCTEXT("OverlayApplyToAsset", "Apply to Asset"))
+					.ToolTipText(LOCTEXT("OverlayApplyToAssetToolTip", "Accept the current tool change and apply all pending changes to the skeletal mesh asset"))
+					.HAlign(HAlign_Center)
+					.OnClicked_Lambda([this]()
+					{
+						EditorMode->RequestApplyChangesToAssetOnToolEnd();
+						const UEditorInteractiveToolsContext* Context = GetScriptableEditorMode()->GetInteractiveToolsContext();
+						Context->CanAcceptActiveTool()
+							? GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Accept)
+							: GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Completed);
+						return FReply::Handled();
+					})
+					.IsEnabled_Lambda([this]()
+					{
+						const UEditorInteractiveToolsContext* Context = GetScriptableEditorMode()->GetInteractiveToolsContext();
+						return Context->CanAcceptActiveTool() || Context->CanCompleteActiveTool();
+					})
+					.Visibility_Lambda([this]() { return EditorMode->GetToolAcceptAction() == USkeletalMeshModelingToolsEditorMode::EToolAcceptAction::ApplyToAsset ? EVisibility::Visible : EVisibility::Collapsed; })
+				]
+
+				// Left side: "Exit Tool" button (blue, visible in ApplyManually mode)
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Fill)
+				[
+					SNew(SButton)
+					.ButtonStyle(FSkeletalMeshModelingToolsStyle::Get(), "SkeletalMeshModelingTools.AcceptButton.ExitTool")
+					.Text(LOCTEXT("OverlayExitTool", "Exit Tool"))
+					.ToolTipText(LOCTEXT("OverlayExitToolToolTip", "Accept changes and exit the tool without applying to the asset"))
+					.HAlign(HAlign_Center)
+					.OnClicked_Lambda([this]()
+					{
+						const UEditorInteractiveToolsContext* Context = GetScriptableEditorMode()->GetInteractiveToolsContext();
+						Context->CanAcceptActiveTool()
+							? GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Accept)
+							: GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Completed);
+						return FReply::Handled();
+					})
+					.IsEnabled_Lambda([this]()
+					{
+						const UEditorInteractiveToolsContext* Context = GetScriptableEditorMode()->GetInteractiveToolsContext();
+						return Context->CanAcceptActiveTool() || Context->CanCompleteActiveTool();
+					})
+					.Visibility_Lambda([this]() { return EditorMode->GetToolAcceptAction() == USkeletalMeshModelingToolsEditorMode::EToolAcceptAction::ExitTool ? EVisibility::Visible : EVisibility::Collapsed; })
+				]
+
+				// Right side: dropdown arrow for alternative action
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Fill)
+				[
+					SNew(SComboButton)
+					.HasDownArrow(true)
+					.ContentPadding(0.f)
+					.ComboButtonStyle(FSkeletalMeshModelingToolsStyle::Get(), "SkeletalMeshModelingTools.AcceptButton.ComboButton")
+					.MenuPlacement(MenuPlacement_ComboBoxRight)
+					.OnGetMenuContent_Lambda([this]() -> TSharedRef<SWidget>
+					{
+						FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
+
+						const UEditorInteractiveToolsContext* Context = GetScriptableEditorMode()->GetInteractiveToolsContext();
+						const bool bCanAccept = Context->CanAcceptActiveTool();
+						const FText AcceptOrComplete = bCanAccept
+							? LOCTEXT("AcceptVerb", "Accept")
+							: LOCTEXT("CompleteVerb", "Complete");
+
+						if (EditorMode->GetToolAcceptAction() == USkeletalMeshModelingToolsEditorMode::EToolAcceptAction::ApplyToAsset)
+						{
+							MenuBuilder.AddMenuEntry(
+								LOCTEXT("SwitchToExitTool", "Apply Later"),
+								LOCTEXT("SwitchToExitToolTip", "Exit the tool without applying changes to the asset. Changes can be applied later."),
+								FSlateIcon(),
+								FUIAction(FExecuteAction::CreateLambda([this]()
+								{
+									EditorMode->SetToolAcceptAction(USkeletalMeshModelingToolsEditorMode::EToolAcceptAction::ExitTool);
+									const UEditorInteractiveToolsContext* Ctx = GetScriptableEditorMode()->GetInteractiveToolsContext();
+									Ctx->CanAcceptActiveTool()
+										? GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Accept)
+										: GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Completed);
+								}))
+							);
+						}
+						else
+						{
+							const bool bIsAcceptTool = GetScriptableEditorMode()->GetInteractiveToolsContext()->CanAcceptActiveTool();
+							int32 ChangeCount = EditorMode->GetCurrentEditingCache()->GetEditingMeshComponent()->GetChangeCount();
+							ChangeCount += (bIsAcceptTool ? 1 : 0);
+								
+							MenuBuilder.AddMenuEntry(
+								FText::Format(LOCTEXT("SwitchToApplyToAsset", "Apply {0} {0}|plural(one=Change,other=Changes) to Asset"), FText::AsNumber(ChangeCount)),
+								LOCTEXT("SwitchToApplyToAssetTip", "Apply the current tool change and all pending changes to the skeletal mesh asset."),
+								FSlateIcon(),
+								FUIAction(FExecuteAction::CreateLambda([this]()
+								{
+									EditorMode->SetToolAcceptAction(USkeletalMeshModelingToolsEditorMode::EToolAcceptAction::ApplyToAsset);
+									EditorMode->RequestApplyChangesToAssetOnToolEnd();
+									const UEditorInteractiveToolsContext* Ctx = GetScriptableEditorMode()->GetInteractiveToolsContext();
+									Ctx->CanAcceptActiveTool()
+										? GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Accept)
+										: GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Completed);
+								}))
+							);
+						}
+
+						return MenuBuilder.MakeWidget();
+					})
+					.IsEnabled_Lambda([this]()
+					{
+						const UEditorInteractiveToolsContext* Context = GetScriptableEditorMode()->GetInteractiveToolsContext();
+						return Context->CanAcceptActiveTool() || Context->CanCompleteActiveTool();
+					})
+				]
 			]
 
 			+SHorizontalBox::Slot()
@@ -458,7 +599,7 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::MakeToolAcceptCancelWidget()
 			.Padding(FMargin(2.0, 0.f, 0.f, 0.f))
 			[
 				SNew(SButton)
-				.TextStyle( FAppStyle::Get(), "DialogButtonText" )
+				.ButtonStyle(FSkeletalMeshModelingToolsStyle::Get(), "SkeletalMeshModelingTools.CancelButton")
 				.Text(LOCTEXT("OverlayCancel", "Cancel"))
 				.ToolTipText(LOCTEXT("OverlayCancelTooltip", "Cancel the active Tool [Esc]"))
 				.HAlign(HAlign_Center)
@@ -466,20 +607,31 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::MakeToolAcceptCancelWidget()
 				.IsEnabled_Lambda([this]() { return GetScriptableEditorMode()->GetInteractiveToolsContext()->CanCancelActiveTool(); })
 				.Visibility_Lambda([this]() { return GetScriptableEditorMode()->GetInteractiveToolsContext()->ActiveToolHasAccept() ? EVisibility::Visible : EVisibility::Collapsed; })
 			]
-
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(FMargin(2.0, 0.f, 0.f, 0.f))
-			[
-				SNew(SPrimaryButton)
-				.Text(LOCTEXT("OverlayComplete", "Complete"))
-				.ToolTipText(LOCTEXT("OverlayCompleteTooltip", "Exit the active Tool [Enter]"))
-				.OnClicked_Lambda([this]() { GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Completed); return FReply::Handled(); })
-				.IsEnabled_Lambda([this]() { return GetScriptableEditorMode()->GetInteractiveToolsContext()->CanCompleteActiveTool(); })
-				.Visibility_Lambda([this]() { return GetScriptableEditorMode()->GetInteractiveToolsContext()->CanCompleteActiveTool() ? EVisibility::Visible : EVisibility::Collapsed; })
-			]
 		]	
 	];
+}
+
+void FSkeletalMeshModelingToolsEditorModeToolkit::SetupCommands()
+{
+	const FSkeletalMeshModelingToolsCommands& Commands = FSkeletalMeshModelingToolsCommands::Get();
+	
+	GetToolkitCommands()->MapAction(
+		Commands.ToggleShowAllLocalRotationAxes,
+		FUIAction(
+			FExecuteAction::CreateLambda([]()
+				{
+					USkeletalMeshModelingToolsEditorSettings* const Settings = GetMutableDefault<USkeletalMeshModelingToolsEditorSettings>();
+					Settings->SetShowAllLocalRotationAxes(!Settings->GetShowAllLocalRotationAxes());
+					Settings->SaveConfig();
+				}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([]()
+				{
+					const USkeletalMeshModelingToolsEditorSettings* const Settings = GetDefault<USkeletalMeshModelingToolsEditorSettings>();
+					return Settings->GetShowAllLocalRotationAxes();
+				})
+		)
+	);
 }
 
 void FSkeletalMeshModelingToolsEditorModeToolkit::PostNotification(const FText& InMessage)
@@ -528,6 +680,11 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::OnEditorModeInitialized()
 
 	constexpr bool bSkipAutoGenerated= true;
 	AssetAvailableLODs = UE::ToolTarget::GetAvailableLODs(SkeletalMesh, bSkipAutoGenerated);
+	ensure(!AssetAvailableLODs.IsEmpty());
+	if (AssetAvailableLODs.IsEmpty())
+	{
+		AssetAvailableLODs.Add(EMeshLODIdentifier::LOD0);
+	}
 	
 	for (EMeshLODIdentifier LOD : AssetAvailableLODs)
 	{
@@ -538,48 +695,56 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::OnEditorModeInitialized()
 
 	AssetLODMode->SetSelectedItem(AssetLODModes[0]);
 
-	int32 EnumIndex = ApplyModeEnums.IndexOfByKey(EditorMode->GetApplyMode());
-	ApplyModeComboBox->SetSelectedItem(ApplyModeStrings[EnumIndex]);
-
-	SAssignNew(RefSkeletonWidget, SBorder)
+	// Create a Skeleton Tree for dynamic mesh skeleton
+	SAssignNew(DynamicMeshSkeletonWidget, SBorder)
 	.Padding(4.f)
 	.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 	[
-		SAssignNew(RefSkeletonTree, SReferenceSkeletonTree)
+		SAssignNew(DynamicMeshSkeletonTree, SReferenceSkeletonTree)
 			.Modifier(EditorMode->GetSkeletonReader())
-			.bIsReadOnly(true)
 	];
 
-	SMorphTargetManager::FMorphTargetManagerDelegates Delegates;
 
-	Delegates.OnGetMorphTargets.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::GetMorphTargets);
+	SAssignNew(ToolSkeletonTreeHost, SBorder)
+		.Padding(4.f)
+		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"));
 	
-	Delegates.OnGetMorphTargetWeight.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::GetMorphTargetWeight);
-	Delegates.OnSetMorphTargetWeight.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleSetMorphTargetWeight);
+	// Save the default Skeleton Tree
+	if (ensure(ModeUILayer.IsValid()))
+	{
+		TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
+		TSharedPtr<FTabManager> TabManager = ModeUILayerPtr->GetTabManager();
+
+
+		const FName& SkeletonTreeId = FPersonaTabs::SkeletonTreeViewID;
+		TSharedPtr<SDockTab> SkeletonTab = TabManager->FindExistingLiveTab(SkeletonTreeId);
+		if (!SkeletonTab.IsValid())
+		{
+			SkeletonTab = TabManager->TryInvokeTab(SkeletonTreeId);
+		}
+		DefaultSkeletonWidget = SkeletonTab->GetContent();
+	}
+
+	// Save the default Skeleton bone manipulation commands
+	const TSharedRef<FUICommandList>& CommandList = EditorMode->GetEditor()->GetToolkitCommands();
+	DefaultResetBoneTransformsAction = *(CommandList->GetActionForCommand(EditorMode->GetEditor()->GetResetBoneTransformsCommand()));
+	DefaultResetAllBoneTransformsAction = *(CommandList->GetActionForCommand(EditorMode->GetEditor()->GetResetAllBonesTransformsCommand()));
+
 	
-	Delegates.OnGetMorphTargetAutoFill.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::GetMorphTargetAutoFill);
-	Delegates.OnSetMorphTargetAutoFill.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleSetMorphTargetAutoFill);
-	
-	Delegates.OnGetEditingMorphTarget.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::GetEditingMorphTarget);
-	Delegates.OnSetEditingMorphTarget.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleSetEditingMorphTarget);
-	
-	Delegates.OnAddNewMorphTarget.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleAddMorphTarget);
-	Delegates.OnRenameMorphTarget.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleRenameMorphTarget);
-	Delegates.OnRemoveMorphTargets.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleRemoveMorphTargets);
-	Delegates.OnDuplicateMorphTargets.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleDuplicateMorphTargets);
-	
+
 	SAssignNew(MorphTargetManager, SMorphTargetManager)
-			.Delegates(Delegates);
+			.DataSource(EditorMode.Get());
 	MorphTargetManagerWidget->SetContent(MorphTargetManager.ToSharedRef());
 
-	// Make sure viewport selection is routed to the default skeleton tree by default
-	SkeletonNotifierBindScope.Reset(
-		new UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope(
-			EditorMode->GetModeBinding()->GetNotifier(),
-			EditorMode->GetEditorBinding()->GetNotifier()));
+}
 
-
-	
+void FSkeletalMeshModelingToolsEditorModeToolkit::UpdateSelectionColors(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent) const
+{
+	if (EditorMode->GetSelectionManager())
+	{
+		const UModelingToolsModeCustomizationSettings* UISettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
+		EditorMode->GetSelectionManager()->SetSelectionColors(UISettings->UnselectedColor, UISettings->HoverOverSelectedColor, UISettings->HoverOverUnselectedColor, UISettings->GeometrySelectedColor, UISettings->GeometrySoftSelectedColor);
+	}
 }
 
 void FSkeletalMeshModelingToolsEditorModeToolkit::ShowDynamicMeshSkeletonTree()
@@ -589,49 +754,26 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::ShowDynamicMeshSkeletonTree()
 		TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
 		TSharedPtr<FTabManager> TabManager = ModeUILayerPtr->GetTabManager();
 
-		// Skeleton Tree
+		const FName& SkeletonTreeId = FPersonaTabs::SkeletonTreeViewID;
+		TSharedPtr<SDockTab> SkeletonTab = TabManager->FindExistingLiveTab(SkeletonTreeId);
+		if (!SkeletonTab.IsValid())
 		{
-			const FName& SkeletonTreeId = FPersonaTabs::SkeletonTreeViewID;
-			TSharedPtr<SDockTab> SkeletonTab = TabManager->FindExistingLiveTab(SkeletonTreeId);
-			if (!SkeletonTab.IsValid())
-			{
-				SkeletonTab = TabManager->TryInvokeTab(SkeletonTreeId);
-			}
-		
-			if (SkeletonTab->GetContent() != RefSkeletonWidget)
-			{
-				DefaultSkeletonWidget = SkeletonTab->GetContent();
-			
-				// switch between SSkeletonTree and SReferenceSkeletonTree
-				SkeletonTab->SetContent(RefSkeletonWidget.ToSharedRef());
-
-				
-				// Make sure viewport selection is routed to the ref skeleton tree
-				SkeletonNotifierBindScope.Reset(
-					new UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope(
-						EditorMode->GetModeBinding()->GetNotifier(),
-						RefSkeletonTree->GetNotifier()));
-				
-				TArray<FName> SelectedBones = EditorMode->GetSelectedBones();
-				
-				EditorMode->GetEditorBinding()->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::BonesSelected);
-				RefSkeletonTree->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
-				RefSkeletonTree->GetNotifier()->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);
-
-
-				const TSharedRef<FUICommandList>& CommandList = EditorMode->GetEditor()->GetToolkitCommands();
-				DefaultResetBoneTransformsAction = *(CommandList->GetActionForCommand(EditorMode->GetEditor()->GetResetBoneTransformsCommand()));
-				DefaultResetAllBoneTransformsAction = *(CommandList->GetActionForCommand(EditorMode->GetEditor()->GetResetAllBonesTransformsCommand()));
-
-				// Reset transforms
-				static constexpr bool bSelectedOnly = true;
-				CommandList->MapAction(EditorMode->GetEditor()->GetResetBoneTransformsCommand(),
-					FExecuteAction::CreateSP(this, &FSkeletalMeshModelingToolsEditorModeToolkit::ResetDynamicMeshBoneTransforms ,bSelectedOnly));
-	
-				CommandList->MapAction(EditorMode->GetEditor()->GetResetAllBonesTransformsCommand(),
-					FExecuteAction::CreateSP(this, &FSkeletalMeshModelingToolsEditorModeToolkit::ResetDynamicMeshBoneTransforms ,!bSelectedOnly));
-			}
+			SkeletonTab = TabManager->TryInvokeTab(SkeletonTreeId);
 		}
+
+		SkeletonTab->SetContent(DynamicMeshSkeletonWidget.ToSharedRef());
+
+		// Make sure viewport selection is routed to the dynamic mesh skeleton tree
+		DynamicMeshSkeletonTreeNotifierBindScope.Reset(
+			new FSkeletalMeshNotifierBindScope(
+				EditorMode->GetModeBinding()->GetNotifier(),
+				DynamicMeshSkeletonTree->GetNotifier()));
+
+		TArray<FName> SelectedBones = EditorMode->GetSelectedBones();
+		DynamicMeshSkeletonTree->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
+		DynamicMeshSkeletonTree->GetNotifier()->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);
+		
+		SkeletonTreeTabState = ESkeletonTabState::DisplayDynamicMeshSkeletonTree;
 	}
 }
 
@@ -642,48 +784,119 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::ShowSkeletalMeshSkeletonTree()
 		TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
 		TSharedPtr<FTabManager> TabManager = ModeUILayerPtr->GetTabManager();
 
-		// Skeleton Tree
+		const FName& SkeletonTreeViewID = FPersonaTabs::SkeletonTreeViewID;
+		TSharedPtr<SDockTab> SkeletonTab = TabManager->FindExistingLiveTab(SkeletonTreeViewID);
+		if (!SkeletonTab.IsValid())
 		{
-			const FName& SkeletonTreeViewID = FPersonaTabs::SkeletonTreeViewID;
-			TSharedPtr<SDockTab> SkeletonTab = TabManager->FindExistingLiveTab(SkeletonTreeViewID);
-			if (!SkeletonTab.IsValid())
-			{
-				SkeletonTab = TabManager->TryInvokeTab(SkeletonTreeViewID);
-			}
-
-			// switch back to default widget if it was replaced before
-			if (DefaultSkeletonWidget)
-			{
-				SkeletonTab->SetContent(DefaultSkeletonWidget.ToSharedRef());
-			}
+			SkeletonTab = TabManager->TryInvokeTab(SkeletonTreeViewID);
 		}
 
-		// Make sure viewport selection is routed to the default skeleton tree
-		SkeletonNotifierBindScope.Reset(
-			new UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope(
-				EditorMode->GetModeBinding()->GetNotifier(),
-				EditorMode->GetEditorBinding()->GetNotifier()));
+		SkeletonTab->SetContent(DefaultSkeletonWidget.ToSharedRef());
 
-		TArray<FName> SelectedBones = EditorMode->GetSelectedBones();
-		RefSkeletonTree->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::BonesSelected);
-		EditorMode->GetEditorBinding()->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
-		EditorMode->GetEditorBinding()->GetNotifier()->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);
-
-		// Rebind commands it was replaced before
-		if (DefaultSkeletonWidget)
-		{
-			const TSharedRef<FUICommandList>& CommandList = EditorMode->GetEditor()->GetToolkitCommands();
-
-			// Reset transforms
-			CommandList->MapAction(EditorMode->GetEditor()->GetResetBoneTransformsCommand(), DefaultResetBoneTransformsAction);
-			CommandList->MapAction(EditorMode->GetEditor()->GetResetAllBonesTransformsCommand(), DefaultResetAllBoneTransformsAction);
-		}
+		DynamicMeshSkeletonTreeNotifierBindScope.Reset();
+		DynamicMeshSkeletonTree->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::BonesSelected);
+		
+		SkeletonTreeTabState = ESkeletonTabState::DisplayDefaultSkeletalMeshSkeletonTree;
 	}	
 }
 
-void FSkeletalMeshModelingToolsEditorModeToolkit::RefreshMorphTargetManager()
+void FSkeletalMeshModelingToolsEditorModeToolkit::ShowToolSkeletonTree()
 {
-	MorphTargetManager->RefreshList();
+	if (ModeUILayer.IsValid())
+	{
+		TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
+		TSharedPtr<FTabManager> TabManager = ModeUILayerPtr->GetTabManager();
+
+		const FName& SkeletonTreeViewID = FPersonaTabs::SkeletonTreeViewID;
+		TSharedPtr<SDockTab> SkeletonTab = TabManager->FindExistingLiveTab(SkeletonTreeViewID);
+		if (!SkeletonTab.IsValid())
+		{
+			SkeletonTab = TabManager->TryInvokeTab(SkeletonTreeViewID);
+		}
+
+		SkeletonTab->SetContent(ToolSkeletonTreeHost.ToSharedRef());
+		
+		SkeletonTreeTabState = ESkeletonTabState::DisplayToolSkeletonTree;
+	}		
+}
+
+void FSkeletalMeshModelingToolsEditorModeToolkit::RefreshDynamicMeshSkeletonTreeIfNeeded()
+{
+	if (SkeletonTreeTabState == ESkeletonTabState::DisplayDynamicMeshSkeletonTree)
+	{
+		DynamicMeshSkeletonTree->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
+		DynamicMeshSkeletonTree->GetNotifier()->HandleNotification(EditorMode->GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
+	}
+}
+
+void FSkeletalMeshModelingToolsEditorModeToolkit::EnableDynamicMeshSkeletonCommands()
+{
+	const TSharedPtr<ISkeletalMeshEditor> Editor = EditorMode.IsValid() ? EditorMode->GetEditor() : nullptr;
+	if (!Editor.IsValid())
+	{
+		return;
+	}
+
+	const TSharedRef<FUICommandList>& CommandList = Editor->GetToolkitCommands();
+
+	// Reset transforms
+	static constexpr bool bSelectedOnly = true;
+	CommandList->MapAction(Editor->GetResetBoneTransformsCommand(),
+		FExecuteAction::CreateSP(this, &FSkeletalMeshModelingToolsEditorModeToolkit::ResetDynamicMeshBoneTransforms, bSelectedOnly));
+
+	CommandList->MapAction(Editor->GetResetAllBonesTransformsCommand(),
+		FExecuteAction::CreateSP(this, &FSkeletalMeshModelingToolsEditorModeToolkit::ResetDynamicMeshBoneTransforms, !bSelectedOnly));
+}
+
+void FSkeletalMeshModelingToolsEditorModeToolkit::EnableSkeletalMeshSkeletonCommands()
+{
+	const TSharedPtr<ISkeletalMeshEditor> Editor = EditorMode.IsValid() ? EditorMode->GetEditor() : nullptr;
+	if (!Editor.IsValid())
+	{
+		return;
+	}
+
+	// Rebind commands if it was replaced before
+	const TSharedRef<FUICommandList>& CommandList = Editor->GetToolkitCommands();
+
+	// Reset transforms
+	CommandList->MapAction(Editor->GetResetBoneTransformsCommand(), DefaultResetBoneTransformsAction);
+	CommandList->MapAction(Editor->GetResetAllBonesTransformsCommand(), DefaultResetAllBoneTransformsAction);	
+}
+
+void FSkeletalMeshModelingToolsEditorModeToolkit::DisableEditingCacheSkeletonCommands()
+{
+	const TSharedPtr<ISkeletalMeshEditor> Editor = EditorMode.IsValid() ? EditorMode->GetEditor() : nullptr;
+	if (!Editor.IsValid())
+	{
+		return;
+	}
+
+	// Rebind commands if it was replaced before
+	const TSharedRef<FUICommandList>& CommandList = Editor->GetToolkitCommands();
+
+	// Reset transforms
+	CommandList->UnmapAction(Editor->GetResetBoneTransformsCommand());
+	CommandList->UnmapAction(Editor->GetResetAllBonesTransformsCommand());	
+}
+
+bool FSkeletalMeshModelingToolsEditorModeToolkit::BindToolSkeletonTree(ISkeletalMeshEditingInterface* InEditingInterface)
+{
+	TSharedPtr<SWidget> ToolSkeletonTree = InEditingInterface->GetCustomSkeletonTreeWidget(EditorMode->GetModeBinding());
+
+	if (!ToolSkeletonTree.IsValid())
+	{
+		return false;
+	}
+
+	ToolSkeletonTreeHost->SetContent(ToolSkeletonTree.ToSharedRef());
+	
+	return true;
+}
+
+void FSkeletalMeshModelingToolsEditorModeToolkit::UnbindToolSkeletonTree()
+{
+	ToolSkeletonTreeHost->SetContent(SNullWidget::NullWidget);
 }
 
 TSharedPtr<SWidget> FSkeletalMeshModelingToolsEditorModeToolkit::MakeFooterWidget()
@@ -710,37 +923,7 @@ TSharedPtr<SWidget> FSkeletalMeshModelingToolsEditorModeToolkit::MakeFooterWidge
 		.ToolTipText(LOCTEXT("ActiveLODLabelToolTip", "Select the LOD to be used when editing an existing mesh."));
 	}
 
-	// Apply Mode Picker Widget
-	{
-		FText ToolTip = LOCTEXT("ApplyModeToolTip", "Select when tool changes should be applied to the asset.\n"
-								"When using \"Apply Manually\", you can switch between different tools directly without waiting for changes to be applied to the asset");
-		ApplyModeLabel =
-			SNew(STextBlock)
-			.Text(LOCTEXT("ApplyModeLabel", "Apply Mode"))
-			.ToolTipText(ToolTip);
 
-		ApplyModeEnums.Add(USkeletalMeshModelingToolsEditorMode::EApplyMode::ApplyOnToolExit);
-		ApplyModeStrings.Add(MakeShared<FString>(TEXT("Apply On Tool Exit")));
-		
-		ApplyModeEnums.Add(USkeletalMeshModelingToolsEditorMode::EApplyMode::ApplyManually);
-		ApplyModeStrings.Add(MakeShared<FString>(TEXT("Apply Manually")));
-			
-		ApplyModeComboBox =
-			SNew(STextComboBox)
-			.ToolTipText(ToolTip)
-			.OptionsSource(&ApplyModeStrings)
-			.IsEnabled(this, &FSkeletalMeshModelingToolsEditorModeToolkit::CanChangeAssetEditingSettings)
-			.OnSelectionChanged_Lambda([this](TSharedPtr<FString> String, ESelectInfo::Type)
-			{
-				int32 Index = ApplyModeStrings.IndexOfByKey(String);
-				USkeletalMeshModelingToolsEditorMode::EApplyMode ApplyMode = ApplyModeEnums[Index];
-
-				if (EditorMode.IsValid())
-				{
-					EditorMode->SetApplyMode(ApplyMode);
-				}
-			});
-	}
 	
 
 	
@@ -759,16 +942,6 @@ TSharedPtr<SWidget> FSkeletalMeshModelingToolsEditorModeToolkit::MakeFooterWidge
 				+ SHorizontalBox::Slot().Padding(0).HAlign(HAlign_Fill).Padding(0).FillWidth(4.f)
 					[ AssetLODMode->AsShared() ]
 			]
-			+SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().Padding(0).HAlign(HAlign_Left).VAlign(VAlign_Center).FillWidth(2.f)
-					[ ApplyModeLabel->AsShared() ]
-				+ SHorizontalBox::Slot().Padding(0).HAlign(HAlign_Fill).Padding(0).FillWidth(4.f)
-					[ ApplyModeComboBox->AsShared() ]
-			]
-			
 			+SVerticalBox::Slot()
 			.AutoHeight()
 			[
@@ -859,7 +1032,7 @@ FReply FSkeletalMeshModelingToolsEditorModeToolkit::OnApplyButtonPressed()
 
 FText FSkeletalMeshModelingToolsEditorModeToolkit::GetApplyButtonText() const
 {
-	int32 ChangeCount = EditorMode->GetCurrentEditingCache()->GetEditingMeshComponent()->GetChangeCount();
+	int32 ChangeCount = EditorMode->GetCurrentEditingCache() ? EditorMode->GetCurrentEditingCache()->GetEditingMeshComponent()->GetChangeCount() : 0;
 	if (ChangeCount == 0)
 	{
 		return FText::Format(LOCTEXT("ApplyButtonZeroChangeText", "No Pending Changes"), FText::AsNumber(ChangeCount));

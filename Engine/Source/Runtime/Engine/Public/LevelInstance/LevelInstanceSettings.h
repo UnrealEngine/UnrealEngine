@@ -20,7 +20,10 @@ public:
 	static ULevelInstanceSettings* Get() { return CastChecked<ULevelInstanceSettings>(ULevelInstanceSettings::StaticClass()->GetDefaultObject()); }
 
 #if WITH_EDITOR
+	UE_API bool IsLevelInstancePropertyOverrideSettingEnabled() const;
+	UE_API bool IsPropertyOverridePolicyDefined() const;
 	UE_API bool IsPropertyOverrideEnabled() const;
+
 	UE_API bool IsLevelInstanceEditCompatibleWithLandscapeEdit() const;
 
 	UE_DEPRECATED(5.5, "Use SetIsLevelInstanceDisabled instead.")

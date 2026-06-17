@@ -31,6 +31,7 @@ struct FNiagaraCameraDIFunctionVersion
 		LWCConversion = 3,
 		AddGPUNearPlane = 4,
 		AddGPUFOVData = 5,
+		AddCPUViewportAndNearPlane = 6,
 
         VersionPlusOne,
         LatestVersion = VersionPlusOne - 1
@@ -153,16 +154,28 @@ bool UNiagaraDataInterfaceCamera::PerInstanceTick(void* PerInstanceData, FNiagar
 						PIData->CameraLocation = LWCConverter.ConvertWorldToSimulationPosition(PlayerController->PlayerCameraManager->GetCameraLocation());
 						PIData->CameraRotation = PlayerController->PlayerCameraManager->GetCameraRotation();
 						PIData->CameraFOV = PlayerController->PlayerCameraManager->GetFOVAngle();
+						PIData->NearClipPlane = GNearClippingPlane;
 						if (ULocalPlayer* LocalPlayer = PlayerController->GetLocalPlayer())
 						{
 							PIData->SplitscreenMode = LocalPlayer->ViewportClient ? LocalPlayer->ViewportClient->GetCurrentSplitscreenConfiguration() : ESplitScreenType::Type::None;
+							if (LocalPlayer->ViewportClient && LocalPlayer->ViewportClient->Viewport)
+							{
+								const FIntPoint Size = LocalPlayer->ViewportClient->Viewport->GetSizeXY();
+								PIData->ViewportSizeX = static_cast<float>(Size.X);
+								PIData->ViewportSizeY = static_cast<float>(Size.Y);
+							}
+							else
+							{
+								PIData->ViewportSizeX = 0;
+								PIData->ViewportSizeY = 0;
+							}
 						}
 						return false;
 					}
 					else
 					{
 						// if the requested local player doesn't have a player camera manager, then just break out of our search and provide defaults
-						UE_LOG(LogNiagara, Warning, TEXT("%s failed to find PlayerCameraManager for LocalPlayer %d"), *GetPathNameSafe(this), PlayerControllerIndex);
+						UE_LOGF(LogNiagara, Warning, "%ls failed to find PlayerCameraManager for LocalPlayer %d", *GetPathNameSafe(this), PlayerControllerIndex);
 						break;
 					}
 				}
@@ -178,6 +191,13 @@ bool UNiagaraDataInterfaceCamera::PerInstanceTick(void* PerInstanceData, FNiagar
 		PIData->CameraLocation = LWCConverter.ConvertWorldToSimulationPosition(ViewTransform.GetLocation());
 		PIData->CameraRotation = ViewTransform.GetRotation();
 		PIData->CameraFOV = GCurrentLevelEditingViewportClient->ViewFOV;
+		PIData->NearClipPlane = GNearClippingPlane;
+		if (GCurrentLevelEditingViewportClient->Viewport)
+		{
+			const FIntPoint Size = GCurrentLevelEditingViewportClient->Viewport->GetSizeXY();
+			PIData->ViewportSizeX = static_cast<float>(Size.X);
+			PIData->ViewportSizeY = static_cast<float>(Size.Y);
+		}
 		return false;
 	}
 #endif
@@ -299,6 +319,8 @@ void UNiagaraDataInterfaceCamera::GetFunctionsInternal(TArray<FNiagaraFunctionSi
 	Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Forward Vector World")), LOCTEXT("ForwardVectorWorldDescription", "The world space direction that the camera is pointing."));
 	Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Up Vector World")), LOCTEXT("UpVectorWorldDescription", "The camera's up direction in world space."));
 	Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Right Vector World")), LOCTEXT("RightVectorWorldDescription", "The camera's right direction in world space."));
+	Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetVec2Def(), TEXT("Viewport Size")), LOCTEXT("ViewportSizeDescription", "The viewport size in pixels (width, height)."));
+	Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Near Clip Plane")), LOCTEXT("NearClipPlaneDescription", "The near clip plane distance."));
 	OutFunctions.Add(Sig);
 
 	Sig = FNiagaraFunctionSignature();
@@ -475,7 +497,7 @@ void UNiagaraDataInterfaceCamera::GetVMExternalFunction(const FVMExternalFunctio
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Display, TEXT("Could not find data interface external function in %s. Received Name: %s"), *GetPathNameSafe(this), *BindingInfo.Name.ToString());
+		UE_LOGF(LogNiagara, Display, "Could not find data interface external function in %ls. Received Name: %ls", *GetPathNameSafe(this), *BindingInfo.Name.ToString());
 	}
 }
 
@@ -512,6 +534,10 @@ void UNiagaraDataInterfaceCamera::GetCameraProperties(FVectorVMExternalFunctionC
 	VectorVM::FExternalFuncRegisterHandler<float> CamRightY(Context);
 	VectorVM::FExternalFuncRegisterHandler<float> CamRightZ(Context);
 
+	VectorVM::FExternalFuncRegisterHandler<float> ViewportX(Context);
+	VectorVM::FExternalFuncRegisterHandler<float> ViewportY(Context);
+	VectorVM::FExternalFuncRegisterHandler<float> NearClip(Context);
+
 	FCameraDataInterface_InstanceData* CamData = InstData.Get();
 	const float XPos = CamData->CameraLocation.X;
 	const float YPos = CamData->CameraLocation.Y;
@@ -521,6 +547,9 @@ void UNiagaraDataInterfaceCamera::GetCameraProperties(FVectorVMExternalFunctionC
 	const FVector3f Forward = FVector3f(RotationMatrix.GetScaledAxis(EAxis::X));
 	const FVector3f Up = FVector3f(RotationMatrix.GetScaledAxis(EAxis::Z));
 	const FVector3f Right = FVector3f(RotationMatrix.GetScaledAxis(EAxis::Y));
+	const float VPX = CamData->ViewportSizeX;
+	const float VPY = CamData->ViewportSizeY;
+	const float NCP = CamData->NearClipPlane;
 
 	for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 	{
@@ -539,6 +568,10 @@ void UNiagaraDataInterfaceCamera::GetCameraProperties(FVectorVMExternalFunctionC
 		*CamRightX.GetDestAndAdvance() = Right.X;
 		*CamRightY.GetDestAndAdvance() = Right.Y;
 		*CamRightZ.GetDestAndAdvance() = Right.Z;
+
+		*ViewportX.GetDestAndAdvance() = VPX;
+		*ViewportY.GetDestAndAdvance() = VPY;
+		*NearClip.GetDestAndAdvance() = NCP;
 	}
 }
 

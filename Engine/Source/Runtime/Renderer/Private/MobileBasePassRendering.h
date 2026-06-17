@@ -30,10 +30,6 @@
 #include "CompositionLighting/PostProcessDeferredDecals.h"
 #include "MobileSSR.h"
 
-bool MobileLocalLightsBufferEnabled(const FStaticShaderPlatform Platform);
-bool MobileMergeLocalLightsInPrepassEnabled(const FStaticShaderPlatform Platform);
-bool MobileMergeLocalLightsInBasepassEnabled(const FStaticShaderPlatform Platform);
-
 struct FMobileBasePassTextures
 {
 	FDBufferTextures DBufferTextures = {};
@@ -103,7 +99,7 @@ extern TRDGUniformBufferRef<FMobileBasePassUniformParameters> CreateMobileBasePa
 extern void SetupMobileDirectionalLightUniformParameters(
 	const FScene& Scene,
 	const FViewInfo& View,
-	const TArray<FVisibleLightInfo,SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	int32 ChannelIdx,
 	bool bDynamicShadows,
 	FMobileDirectionalLightShaderParameters& Parameters);
@@ -341,13 +337,14 @@ namespace MobileBasePass
 
 	FMobileLightMapPolicyTypeList GetUniformLightMapPolicyTypeForPSOCollection(bool bLitMaterial, bool bTranslucent/*not used*/, bool bUsesDeferredShading, bool bCanReceiveCSM, bool bMovable);
 
+	template <typename LightMapPolicyType>
 	bool GetShaders(
-		ELightMapPolicyType LightMapPolicyType,
+		const LightMapPolicyType& RESTRICT LightMapPolicy,
 		EMobileLocalLightSetting LocalLightSetting,
 		const FMaterial& MaterialResource,
 		const FVertexFactoryType* VertexFactoryType,
-		TShaderRef<TMobileBasePassVSPolicyParamType<FUniformLightMapPolicy>>& VertexShader,
-		TShaderRef<TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>>& PixelShader);
+		TShaderRef<TMobileBasePassVSPolicyParamType<LightMapPolicyType>>& VertexShader,
+		TShaderRef<TMobileBasePassPSPolicyParamType<LightMapPolicyType>>& PixelShader);
 
 	const FLightSceneInfo* GetDirectionalLightInfo(const FScene* Scene, const FPrimitiveSceneProxy* PrimitiveSceneProxy);
 
@@ -404,7 +401,6 @@ public:
 		// Translucent materials always support clustered shading on mobile deferred
 		const bool bForwardShading = !bDeferredShadingEnabled || bMaterialUsesForwardShading;
 				
-		TMobileBasePassPSBaseType<LightMapPolicyType>::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		// Only non-static skylights contribute into forward basepass
 		const bool bProjectSupportsNonStaticSkyLights = FReadOnlyCVARCache::EnableStationarySkylight() || !IsStaticLightingAllowed();
 		OutEnvironment.SetDefine(TEXT("ENABLE_SKY_LIGHT"), bIsLit && bForwardShading && bProjectSupportsNonStaticSkyLights);
@@ -412,21 +408,6 @@ public:
 		
 		FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("ENABLE_CLUSTERED_LIGHTS"), (LocalLightSetting == EMobileLocalLightSetting::LOCAL_LIGHTS_ENABLED) ? 1u : 0u);
-
-		// Translucent materials don't write to depth so cannot use prepass
-		uint32 MergedLocalLights = 0u;
-		if (LocalLightSetting == EMobileLocalLightSetting::LOCAL_LIGHTS_BUFFER)
-		{
-			if (MobileMergeLocalLightsInPrepassEnabled(Parameters.Platform) && !bTranslucentOrSLWMaterial)
-			{
-				MergedLocalLights = 1u;
-			}
-			else if (MobileMergeLocalLightsInBasepassEnabled(Parameters.Platform) || bTranslucentOrSLWMaterial)
-			{
-				MergedLocalLights = 2u;
-			}
-		}
-		OutEnvironment.SetDefine(TEXT("MERGED_LOCAL_LIGHTS_MOBILE"), MergedLocalLights);
 		OutEnvironment.SetDefine(TEXT("ENABLE_CLUSTERED_REFLECTION"), bEnableClusteredReflections ? 1u : 0u);
 		OutEnvironment.SetDefine(TEXT("ENABLE_SHADOWMASKTEXTURE"), bMobileUsesShadowMaskTexture && !bTranslucentOrSLWMaterial ? 1u : 0u);
 		OutEnvironment.SetDefine(TEXT("ENABLE_DBUFFER_TEXTURES"), Parameters.MaterialParameters.MaterialDomain == MD_Surface ? 1u : 0u);
@@ -438,10 +419,9 @@ public:
 		OutEnvironment.SetDefine(TEXT("MOBILE_TRANSLUCENT_COLOR_TRANSMITTANCE_DUAL_SRC_BLENDING"), TranslucentColorTransmittanceMode == EMobileTranslucentColorTransmittanceMode::DUAL_SRC_BLENDING ? 1u : 0u);
 		OutEnvironment.SetDefine(TEXT("MOBILE_TRANSLUCENT_COLOR_TRANSMITTANCE_PROGRAMMABLE_BLENDING"), TranslucentColorTransmittanceMode == EMobileTranslucentColorTransmittanceMode::PROGRAMMABLE_BLENDING ? 1u : 0u);
 		OutEnvironment.SetDefine(TEXT("MOBILE_TRANSLUCENT_COLOR_TRANSMITTANCE_SINGLE_SRC_BLENDING"), TranslucentColorTransmittanceMode == EMobileTranslucentColorTransmittanceMode::SINGLE_SRC_BLENDING ? 1u : 0u);
-		OutEnvironment.SetDefine(TEXT("MOBILE_SSR_ENABLED"), ((!bDeferredShadingEnabled && AreMobileScreenSpaceReflectionsEnabled(Parameters.Platform)) || (bIsSLW && MobileSupportsSM5MaterialNodes(Parameters.Platform))) ? 1u : 0u);
-
-		const bool bSupportCapsule = MobileSupportsSM5MaterialNodes(Parameters.Platform);
-		OutEnvironment.SetDefine(TEXT("MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT"), bSupportCapsule ? 1u : 0u);
+		OutEnvironment.SetDefine(TEXT("MOBILE_SSR_ENABLED"), (!bDeferredShadingEnabled && AreMobileScreenSpaceReflectionsEnabled(Parameters.Platform)) ? 1u : 0u);
+			
+		TMobileBasePassPSBaseType<LightMapPolicyType>::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 	}
 	
 	/** Initialization constructor. */
@@ -505,6 +485,7 @@ private:
 
 	bool TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId, const FMaterialRenderProxy& MaterialRenderProxy, const FMaterial& Material);
 
+	template <typename LightMapPolicyType>
 	bool Process(
 		const FMeshBatch& RESTRICT MeshBatch,
 		uint64 BatchElementMask,
@@ -513,11 +494,10 @@ private:
 		const FMaterialRenderProxy& RESTRICT MaterialRenderProxy,
 		const FMaterial& RESTRICT MaterialResource,
 		const bool bIsMasked,
-		const bool bIsTranslucent,
 		FMaterialShadingModelField ShadingModels,
-		const ELightMapPolicyType LightMapPolicyType,
-		const bool bCanReceiveCSM,
-		const FUniformLightMapPolicy::ElementDataType& RESTRICT LightMapElementData);
+		const LightMapPolicyType& RESTRICT LightMapPolicy,
+		const typename LightMapPolicyType::ElementDataType& RESTRICT LightMapElementData,
+		const bool bCanReceiveCSM);
 
 	const ETranslucencyPass::Type TranslucencyPassType;
 	const EFlags Flags;
@@ -530,3 +510,42 @@ private:
 };
 
 ENUM_CLASS_FLAGS(FMobileBasePassMeshProcessor::EFlags);
+
+
+template <EMobileLocalLightSetting LocalLightSetting, typename LightMapPolicyType>
+bool GetMobileBasePassShaders(
+	const LightMapPolicyType& RESTRICT LightMapPolicy,
+	const FMaterial& Material,
+	const FVertexFactoryType* VertexFactoryType,
+	EMobileTranslucentColorTransmittanceMode ColoredTransmittanceFallback,
+	TShaderRef<TMobileBasePassVSPolicyParamType<LightMapPolicyType>>& VertexShader,
+	TShaderRef<TMobileBasePassPSPolicyParamType<LightMapPolicyType>>& PixelShader
+)
+{
+	using FVertexShaderType = TMobileBasePassVSPolicyParamType<LightMapPolicyType>;
+	using FPixelShaderType = TMobileBasePassPSPolicyParamType<LightMapPolicyType>;
+
+	FMaterialShaderTypes ShaderTypes;
+	ShaderTypes.AddShaderType<TMobileBasePassVS<LightMapPolicyType>>();
+
+	switch (ColoredTransmittanceFallback)
+	{
+	default:
+	case EMobileTranslucentColorTransmittanceMode::DEFAULT:
+		ShaderTypes.AddShaderType<TMobileBasePassPS<LightMapPolicyType, LocalLightSetting, EMobileTranslucentColorTransmittanceMode::DEFAULT>>();
+		break;
+	case EMobileTranslucentColorTransmittanceMode::SINGLE_SRC_BLENDING:
+		ShaderTypes.AddShaderType<TMobileBasePassPS<LightMapPolicyType, LocalLightSetting, EMobileTranslucentColorTransmittanceMode::SINGLE_SRC_BLENDING>>();
+		break;
+	}
+
+	FMaterialShaders Shaders;
+	if (!Material.TryGetShaders(ShaderTypes, VertexFactoryType, Shaders))
+	{
+		return false;
+	}
+
+	Shaders.TryGetVertexShader(VertexShader);
+	Shaders.TryGetPixelShader(PixelShader);
+	return true;
+}

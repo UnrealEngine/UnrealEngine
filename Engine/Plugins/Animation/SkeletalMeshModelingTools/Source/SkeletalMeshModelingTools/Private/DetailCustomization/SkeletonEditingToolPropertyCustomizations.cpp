@@ -5,6 +5,8 @@
 #include "DetailLayoutBuilder.h"
 #include "Templates/UniquePtr.h"
 #include "SkeletalMesh/SkeletonEditingTool.h"
+#include "SKMMTMirroringPropertiesAxisCustomization.h"
+#include "SKMMTOrientPropertiesAxisCustomization.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
@@ -185,9 +187,7 @@ const TArray<FName>& FSkeletonEditingPropertiesDetailCustomization::GetPropertie
 	static const TArray< FName > Properties(
 	{
 		GET_MEMBER_NAME_CHECKED(USkeletonEditingProperties, Name),
-		GET_MEMBER_NAME_CHECKED(USkeletonEditingProperties, bUpdateChildren),
-		GET_MEMBER_NAME_CHECKED(USkeletonEditingProperties, AxisLength),
-		GET_MEMBER_NAME_CHECKED(USkeletonEditingProperties, AxisThickness),
+		GET_MEMBER_NAME_CHECKED(USkeletonEditingProperties, bUpdateChildren)
 	});
 	return Properties;
 }
@@ -675,7 +675,13 @@ const TArray<FName>& FMirroringPropertiesDetailCustomization::GetProperties() co
 
 void FMirroringPropertiesDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
-	TWeakObjectPtr<UMirroringProperties> Properties = GetCustomizedObject<UMirroringProperties>(DetailBuilder);
+	using namespace UE::SkeletalMeshModelingTools;
+
+	DetailBuilder.RegisterInstancedCustomPropertyTypeLayout(
+		FMirrorOptions::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSKMMTMirroringPropertiesAxisCustomization::MakeInstance));
+
+	const TWeakObjectPtr<UMirroringProperties> Properties = GetCustomizedObject<UMirroringProperties>(DetailBuilder);
 	if (!GetParentTool(Properties).IsValid())
 	{
 		return;
@@ -687,7 +693,7 @@ void FMirroringPropertiesDetailCustomization::CustomizeDetails(IDetailLayoutBuil
 	static const FName MirrorCategoryName("Mirror");
 	IDetailCategoryBuilder& MirrorCategory = DetailBuilder.EditCategory(MirrorCategoryName, FText::GetEmpty(), ECategoryPriority::Important);
 	
-	MirrorCategory.AddCustomRow(LOCTEXT("MirrorButtonRow", "Mirror"), false)
+	MirrorCategory.AddCustomRow(LOCTEXT("MirrorButtonRow", "Mirror"))
 	[
 		SNew(SHorizontalBox)
 		+SHorizontalBox::Slot()
@@ -725,6 +731,12 @@ const TArray<FName>& FOrientingPropertiesDetailCustomization::GetProperties() co
 
 void FOrientingPropertiesDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
+	using namespace UE::SkeletalMeshModelingTools;
+
+	DetailBuilder.RegisterInstancedCustomPropertyTypeLayout(
+		FOrientOptions::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSKMMTOrientPropertiesAxisCustomization::MakeInstance));
+
 	TWeakObjectPtr<UOrientingProperties> Properties = GetCustomizedObject<UOrientingProperties>(DetailBuilder);
 	if (!GetParentTool(Properties).IsValid())
 	{
@@ -734,8 +746,8 @@ void FOrientingPropertiesDetailCustomization::CustomizeDetails(IDetailLayoutBuil
 	
 	UpdateProperties(DetailBuilder, EditionVisibility, IsEnabledBySelection());
 	static const FName OrientCategoryName("Orient");
-	IDetailCategoryBuilder& MirrorCategory = DetailBuilder.EditCategory(OrientCategoryName, FText::GetEmpty(), ECategoryPriority::Important);
-	MirrorCategory.AddCustomRow(LOCTEXT("OrientButtonRow", "Orient"), false)
+	IDetailCategoryBuilder& OrientCategory = DetailBuilder.EditCategory(OrientCategoryName, FText::GetEmpty(), ECategoryPriority::Important);
+	OrientCategory.AddCustomRow(LOCTEXT("OrientButtonRow", "Orient"), false)
 	[
 		SNew(SHorizontalBox)
 		+SHorizontalBox::Slot()

@@ -33,6 +33,10 @@ template <class SCALAR> class vec4;
 
 		struct FCase
 		{
+			struct FInvalidTag {};
+
+			explicit FCase(FInvalidTag) : Branch(ASTChild::FInvalidTag()) {}
+			
 			FCase(int32 cond, Ptr<ASTOp> parent, Ptr<ASTOp> b)
 				: Condition(cond)
 				, Branch(parent.get(), b)
@@ -55,7 +59,7 @@ template <class SCALAR> class vec4;
 
 		// ASTOp interface
 		virtual EOpType GetOpType() const override { return Type; }
-		virtual uint64 Hash() const override;
+		virtual uint32 Hash() const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)> f) override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
@@ -67,7 +71,7 @@ template <class SCALAR> class vec4;
 		virtual Ptr<ASTOp> OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const override;
 		Ptr<ASTOp> OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const override;
 		virtual bool GetNonBlackRect(FImageRect& maskUsage) const override;
-		virtual bool IsImagePlainConstant(FVector4f& colour) const override;
+		virtual bool IsImagePlainConstant(FVector4f& color) const override;
 		virtual Ptr<ImageSizeExpression> GetImageSizeExpression() const override;
 		virtual bool IsSwitch() const override { return true; }
 		virtual FSourceDataDescriptor GetSourceDataDescriptor(FGetSourceDataDescriptorContext*) const override;

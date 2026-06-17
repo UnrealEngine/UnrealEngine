@@ -12,7 +12,6 @@ FMeshMergingSettings::FMeshMergingSettings()
 	, SpecificLOD(0)
 	, bGenerateLightMapUV(true)
 	, bComputedLightMapResolution(false)
-	, bPivotPointAtZero(false)
 	, bMergePhysicsData(false)
 	, bMergeMeshSockets(false)
 	, bMergeMaterials(false)
@@ -25,6 +24,8 @@ FMeshMergingSettings::FMeshMergingSettings()
 	, bIncludeImposters(true)
 	, bSupportRayTracing(true)
 	, bAllowDistanceField(false)
+	, PivotType(EMeshMergePivotType::Automatic)
+	, CustomPivotLocation(FVector::ZeroVector)
 #if WITH_EDITORONLY_DATA
 	, bImportVertexColors_DEPRECATED(false)
 	, bCalculateCorrectLODModel_DEPRECATED(false)
@@ -37,6 +38,7 @@ FMeshMergingSettings::FMeshMergingSettings()
 	, ExportSpecificLOD_DEPRECATED(0)
 	, bGenerateNaniteEnabledMesh_DEPRECATED(false)
 	, NaniteFallbackTrianglePercent_DEPRECATED(100)
+	, bPivotPointAtZero_DEPRECATED(false)
 #endif
 	, MergeType(EMeshMergeType::MeshMergeType_Default)
 {
@@ -94,6 +96,11 @@ void FMeshMergingSettings::PostSerialize(const FArchive& Ar)
 		{
 			NaniteSettings.bEnabled = true;
 			NaniteSettings.FallbackPercentTriangles = NaniteFallbackTrianglePercent_DEPRECATED / 100.0f;
+		}
+
+		if (bPivotPointAtZero_DEPRECATED)
+		{
+			PivotType = EMeshMergePivotType::WorldOrigin;
 		}
 	}
 }

@@ -308,7 +308,7 @@ FReply FAvaRundownPageViewImpl::OnPreviewButtonClicked()
 			}
 			else
 			{
-				Rundown->PlayPage(ThisPageId, PreviewType);
+				Rundown->PlayPage(ThisPageId, PreviewType, EAvaRundownPagePlaySource::Editor);
 			}
 
 			return FReply::Handled();

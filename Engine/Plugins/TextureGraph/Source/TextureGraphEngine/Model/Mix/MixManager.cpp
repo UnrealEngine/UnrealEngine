@@ -29,7 +29,7 @@ MixManager::MixManager()
 
 MixManager::~MixManager()
 {
-	Queue.clear();
+	/// Intentionally empty. Exit() drains the queue while engine subsystems are still alive.
 }
 
 void MixManager::FlushMix(UMixInterface* MixObj)
@@ -110,7 +110,7 @@ void MixManager::Update(float Delta)
 	// Second, execute the bucketedMixInfos commands
 	for (auto& MixInfo : BucketedMixInfos)
 	{
-		UE_LOG(LogMixManager, Log, TEXT("Rendering mix: %s [Invalidation FrameId: %llu, Update FrameId: %llu, Discard: %s"), 
+		UE_LOGF(LogMixManager, Log, "Rendering mix: %ls [Invalidation FrameId: %llu, Update FrameId: %llu, Discard: %ls", 
 			*MixInfo.MixObj->GetName(), MixInfo.MixObj->GetInvalidationFrameId(), MixInfo.MixObj->GetUpdateFrameId(),
 			(MixInfo.InvalidationDetails.IsDiscard() ? TEXT("Yes") : TEXT("No")));
 
@@ -145,16 +145,23 @@ void MixManager::Resume()
 
 void MixManager::Exit()
 {
-	UE_LOG(LogMixManager, Log, TEXT("Begin MixManager::Suspend"));
-	
+	UE_LOGF(LogMixManager, Log, "Begin MixManager::Suspend");
+
 	FRenderCommandFence SuspendFence;
-	
+
 	SuspendFence.BeginFence();
 	SuspendFence.Wait();
-	
+
 	Suspend();
-	
-	UE_LOG(LogMixManager, Log, TEXT("End MixManager::Suspend"));
+
+	/// Drain any pending invalidations now, while engine subsystems are
+	/// still alive. After Suspend(), bIsSuspended is true so InvalidateMix
+	/// early-returns and no new items can be queued between here and
+	/// ~MixManager.
+	Queue.clear();
+	MixesToFlush.clear();
+
+	UE_LOGF(LogMixManager, Log, "End MixManager::Suspend");
 }
 
 void MixManager::InvalidateMix(UMixInterface* MixObj, const FInvalidationDetails &Details, int32 Priority /* = (int32)E_Priority::kNormal */)

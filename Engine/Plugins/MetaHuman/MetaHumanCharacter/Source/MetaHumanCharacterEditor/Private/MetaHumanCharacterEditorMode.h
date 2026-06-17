@@ -8,6 +8,7 @@
 #include "MetaHumanCharacterEditorMode.generated.h"
 
 class UMetaHumanCharacter;
+class UMetaHumanCharacterEditorMeshImportContextObject;
 enum class EMetaHumanCharacterRigState : uint8;
 
 UCLASS(Transient)
@@ -29,7 +30,9 @@ public:
 
 	/** Set the Character which we are editing */
 	void SetCharacter(TNotNull<UMetaHumanCharacter*> InCharacter);
-
+	/** Get the Character which we are editing */
+	TObjectPtr<UMetaHumanCharacter> GetCharacter() const;
+	
 	/**
 	 * @brief Restarts the current active tool.
 	 * 
@@ -45,7 +48,7 @@ protected:
 	virtual void OnToolStarted(UInteractiveToolManager* InManager, UInteractiveTool* InTool) override;
 	virtual void OnToolEnded(UInteractiveToolManager* InManager, UInteractiveTool* InTool) override;
 	//~End UEdMode Interface
-
+	
 private:
 	/** Register the tools used by this mode (see ToolTarget.h for more info on tools) */
 	void RegisterModeTools();
@@ -66,6 +69,10 @@ private:
 	/** Called when change in downloading textures state */
 	void OnDownloadingTexturesStateChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
-	/** Updates warning text dependent on rigging state and if downloading textures*/
-	void UpdateWarningText();
+	/** Calls FMetaHumanCharacterEditorModeToolkit::UpdateWarningText to update warning text dependent on rigging state and if downloading textures*/
+	void UpdateWarningText() const;
+
+	/** Context object registered in the tools context store so the mesh import tool can cache and re-use built dynamic meshes across restarts. */
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterEditorMeshImportContextObject> MeshImportContextObject;
 };

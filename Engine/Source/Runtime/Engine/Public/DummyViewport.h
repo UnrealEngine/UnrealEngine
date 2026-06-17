@@ -11,27 +11,35 @@
 class FDummyViewport : public FViewport
 {
 public:
-	ENGINE_API FDummyViewport(FViewportClient* InViewportClient);
+	UE_DEPRECATED(5.8, "Use FDummyViewport() + SetViewportClient() or static Create(TStrongPtrVariant<FViewportClient>) instead")
+	ENGINE_API FDummyViewport(FViewportClient* const Client);
 
+	static ENGINE_API TUniquePtr<FDummyViewport> Create(const TStrongPtrVariant<FViewportClient>& InClient);
+
+	UE_DEPRECATED(5.8, "This is only for backward compatibility with other deprecated functions")
+	static ENGINE_API TUniquePtr<FDummyViewport> Create(FViewportClient* InClient);
+
+protected:
+	ENGINE_API FDummyViewport();
+
+public:
 	ENGINE_API virtual ~FDummyViewport();
 
 	//~ Begin FViewport Interface
-	virtual void BeginRenderFrame(FRHICommandListImmediate& RHICmdList) override
-	{
-		check( IsInRenderingThread() );
-		//SetRenderTarget(RHICmdList,  RenderTargetTextureRHI,  FTextureRHIRef() );
-	};
-
-	virtual void EndRenderFrame(FRHICommandListImmediate& RHICmdList, bool bPresent, bool bLockToVsync) override
-	{
-		check( IsInRenderingThread() );
-	}
-
 	void SetupHDR(EDisplayColorGamut InDisplayColorGamut, EDisplayOutputFormat InDisplayOutputFormat, bool bInSceneHDREnabled)
 	{
 		DisplayColorGamut = InDisplayColorGamut;
 		DisplayOutputFormat = InDisplayOutputFormat;
 		bSceneHDREnabled = bInSceneHDREnabled;
+	}
+
+	virtual void SetInitialSize(FIntPoint InitialSizeXY) override
+	{
+	    if (GetSizeXY() == FIntPoint::ZeroValue)
+	    {
+			SizeX = InitialSizeXY.X;
+			SizeY = InitialSizeXY.Y;
+	    }
 	}
 
 	virtual void*	GetWindow() override { return 0; }
@@ -48,7 +56,6 @@ public:
 	virtual FIntPoint ViewportToVirtualDesktopPixel(FVector2D ViewportCoordinate) const override { return FIntPoint::ZeroValue; }
 	virtual void InvalidateDisplay() override { }
 	virtual void DeferInvalidateHitProxy() override { }
-	virtual FViewportFrame* GetViewportFrame() override { return 0; }
 	virtual FCanvas* GetDebugCanvas() override { return DebugCanvas; }
 	ENGINE_API virtual EDisplayColorGamut GetDisplayColorGamut() const;
 	ENGINE_API virtual EDisplayOutputFormat GetDisplayOutputFormat() const;
@@ -57,7 +64,7 @@ public:
 
 	//~ Begin FRenderResource Interface
 	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-	virtual FString GetFriendlyName() const override { return FString(TEXT("FDummyViewport"));}
+	virtual FString GetFriendlyName() const override { return FString("FDummyViewport");}
 	//~ End FRenderResource Interface
 private:
 	FCanvas* DebugCanvas;

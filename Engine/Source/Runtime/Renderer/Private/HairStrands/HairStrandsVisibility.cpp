@@ -1,28 +1,78 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HairStrandsVisibility.h"
-#include "HairStrandsMacroGroup.h"
-#include "HairStrandsUtils.h"
-#include "HairStrandsInterface.h"
-#include "HairStrandsLUT.h"
-#include "HairStrandsTile.h"
-#include "HairStrandsForwardRaster.h"
-
+#include "CoreMinimal.h"
+#include "CommonRenderResources.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "Shader.h"
+#include "DynamicRHI.h"
+#include "GlobalRenderResources.h"
 #include "GlobalShader.h"
-#include "ShaderParameters.h"
-#include "ShaderParameterStruct.h"
-#include "SceneTextureParameters.h"
-#include "RenderGraphUtils.h"
-#include "PostProcess/PostProcessing.h"
-#include "PostProcess/SceneFilterRendering.h"
+#include "GroomVisualizationData.h"
+#include "HairStrands/HairStrandsData.h"
+#include "HairStrands/HairStrandsForwardRaster.h"
+#include "HairStrands/HairStrandsLUT.h"
+#include "HairStrands/HairStrandsMacroGroup.h"
+#include "HairStrands/HairStrandsTile.h"
+#include "HairStrands/HairStrandsUtils.h"
+#include "HairStrandsInterface.h"
+#include "HAL/IConsoleManager.h"
+#include "HZB.h"
+#include "InstanceCulling/InstanceCullingContext.h"
+#include "InstanceCulling/InstanceCullingManager.h"
+#include "Logging/LogMacros.h"
+#include "MaterialDomain.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "MaterialShader.h"
+#include "MaterialShaderType.h"
+#include "MaterialShared.h"
+#include "Math/Color.h"
+#include "Math/TransformVectorized.h"
+#include "MeshBatch.h"
+#include "MeshDrawShaderBindings.h"
+#include "MeshMaterialShader.h"
+#include "MeshMaterialShaderType.h"
+#include "MeshPassProcessor.h"
 #include "MeshPassProcessor.inl"
-#include "ScenePrivate.h"
-#include "SceneTextureReductions.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "PipelineStateCache.h"
 #include "PixelShaderUtils.h"
-#include "PrimitiveDrawingUtils.h"
+#include "PostProcess/SceneFilterRendering.h"
+#include "PrimitiveSceneInfo.h"
+#include "PrimitiveSceneProxy.h"
+#include "PSOPrecache.h"
+#include "PSOPrecacheMaterial.h"
+#include "RendererInterface.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RenderResource.h"
+#include "RenderUtils.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "SceneInterface.h"
+#include "SceneManagement.h"
+#include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneTextureReductions.h"
+#include "SceneTexturesConfig.h"
+#include "SceneUtils.h"
+#include "SceneView.h"
+#include "ScreenRendering.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShaderParameterUtils.h"
+#include "ShaderPrintParameters.h"
 #include "SimpleMeshDrawCommandPass.h"
+#include "Stats/Stats.h"
+#include "Substrate/Substrate.h"
+#include "SystemTextures.h"
+#include "VelocityRendering.h"
+#include "VertexFactory.h"
+#include "SceneViewState.h"
+
 
 DECLARE_GPU_STAT(HairStrandsVisibility);
 
@@ -114,7 +164,7 @@ static int32 GHairStrands_InvalidationPosition_Debug = 0;
 static FAutoConsoleVariableRef CVarHairStrands_InvalidationPosition_Debug(TEXT("r.HairStrands.PathTracing.InvalidationDebug"), GHairStrands_InvalidationPosition_Debug, TEXT("Enable bounding box drawing for groom element causing path tracer invalidation"));
 
 static float GHairStrands_Selection_CoverageThreshold = 0.0f;
-static FAutoConsoleVariableRef CVarHairStrands_Selection_CoverageThreshold(TEXT("r.HairStrands.Selection.CoverageThreshold"), GHairStrands_Selection_CoverageThreshold, TEXT("Coverage threshold for making hair strands outline selection finer"));
+static FAutoConsoleVariableRef CVarHairStrands_Selection_CoverageThreshold(TEXT("r.HairStrands.Selection.CoverageThreshold"), GHairStrands_Selection_CoverageThreshold, TEXT("Coverage threshold for making hair strands outline selection and custom depth finer"));
 
 static int32 GHairStrandsUseHWRaster = 0;
 static FAutoConsoleVariableRef CVarHairStrandsUseHWRaster(TEXT("r.HairStrands.Visibility.UseHWRaster"), GHairStrandsUseHWRaster, TEXT("Toggles the hardware rasterizer for hair strands visibility rendering."));
@@ -127,6 +177,9 @@ static FAutoConsoleVariableRef CVarHairStrandsTileCompaction(TEXT("r.HairStrands
 
 static int32 GHairStrandsHWSWClassifaction = 0;
 static FAutoConsoleVariableRef CVarHairStrandsHWSWClassifaction(TEXT("r.HairStrands.Visibility.HWSWClassifaction"), GHairStrandsHWSWClassifaction, TEXT("Enables classifying hair segments to be rasterized with a hardware rasterizer or a software rasterizer."));
+
+int32 GHairVisibilityUpdateSceneHZB = 0;
+static FAutoConsoleVariableRef CVarHairVisibilityUpdateSceneHZB(TEXT("r.HairStrands.Visibility.UpdateSceneHZB"), GHairVisibilityUpdateSceneHZB, TEXT("Update scene HZB with hair data (experimental)."));
 
 /////////////////////////////////////////////////////////////////////////////////////////
 
@@ -303,7 +356,7 @@ static uint32 GetTotalSampleCountForAllocation(FIntPoint Resolution, EShaderPlat
 	return Resolution.X * Resolution.Y * GetMeanSamplePerPixel(InPlatform);
 }
 
-void SetUpViewHairRenderInfo(const FViewInfo& ViewInfo, bool bEnableMSAA, FVector4f& OutHairRenderInfo, uint32& OutHairRenderInfoBits, uint32& OutHairComponents)
+void SetUpViewHairRenderInfo(const FViewInfo& ViewInfo, bool bEnableMSAA, FVector4f& OutHairRenderInfo, uint32& OutHairRenderInfoBits, uint32& OutHairComponents, float FinalResolutionScale)
 {
 	FVector2f PixelVelocity(1.f / (ViewInfo.ViewRect.Width() * 2), 1.f / (ViewInfo.ViewRect.Height() * 2));
 	const float VelocityMagnitudeScale = FMath::Clamp(CVarHairVelocityMagnitudeScale.GetValueOnAnyThread(), 0, 512) * FMath::Min(PixelVelocity.X, PixelVelocity.Y);
@@ -314,16 +367,16 @@ void SetUpViewHairRenderInfo(const FViewInfo& ViewInfo, bool bEnableMSAA, FVecto
 
 	const FIntRect EffectiveViewRect = GHairResolutionScaleAware > 0 ? ViewInfo.ViewRect : ViewInfo.UnconstrainedViewRect;
 	const FMinHairRadiusAtDepth1 MinHairRadius = ComputeMinStrandRadiusAtDepth1(
-		FIntPoint(EffectiveViewRect.Width(), EffectiveViewRect.Height()), ViewInfo.FOV, HairVisibilitySampleCount, RasterizationScaleOverride, ViewInfo.ViewMatrices.GetOrthoDimensions().X);
+		FIntPoint(EffectiveViewRect.Width(), EffectiveViewRect.Height()), ViewInfo.FOV, HairVisibilitySampleCount, RasterizationScaleOverride, ViewInfo.ViewMatrices.GetOrthoDimensions().X, FinalResolutionScale);
 
 	OutHairRenderInfo = PackHairRenderInfo(MinHairRadius.Primary, MinHairRadius.Stable, MinHairRadius.Velocity, VelocityMagnitudeScale);
 	OutHairRenderInfoBits = PackHairRenderInfoBits(!ViewInfo.IsPerspectiveProjection(), false);
 	OutHairComponents = ToBitfield(GetHairComponents());
 }
 
-void SetUpViewHairRenderInfo(const FViewInfo& ViewInfo, FVector4f& OutHairRenderInfo, uint32& OutHairRenderInfoBits, uint32& OutHairComponents)
+void SetUpViewHairRenderInfo(const FViewInfo& ViewInfo, FVector4f& OutHairRenderInfo, uint32& OutHairRenderInfoBits, uint32& OutHairComponents, float FinalResolutionScale)
 {
-	SetUpViewHairRenderInfo(ViewInfo, IsMsaaEnabled(ViewInfo.GetShaderPlatform()), OutHairRenderInfo, OutHairRenderInfoBits, OutHairComponents);
+	SetUpViewHairRenderInfo(ViewInfo, IsMsaaEnabled(ViewInfo.GetShaderPlatform()), OutHairRenderInfo, OutHairRenderInfoBits, OutHairComponents, FinalResolutionScale);
 }
 
 static bool IsCompatibleWithHairVisibility(const FMeshMaterialShaderPermutationParameters& Parameters)
@@ -344,6 +397,11 @@ float GetHairStrandsFullCoverageThreshold()
 uint32 GetHairStrandsIntCoverageThreshold()
 {
 	return 1000u;
+}
+
+bool IsHairVisibilityUpdateSceneHZBEnabled()
+{
+	return GHairVisibilityUpdateSceneHZB > 0;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -407,6 +465,12 @@ class FHairLightSampleClearPS : public FGlobalShader
 		}
 	}
 };
+
+//Used by DeferredLightGlobalPSOCollector
+EPixelFormat GetHairLightSampleFormat()
+{
+	return FHairLightSampleClearPS::GetHairLightSampleFormat();
+}
 
 IMPLEMENT_GLOBAL_SHADER(FHairLightSampleClearVS, "/Engine/Private/HairStrands/HairStrandsLightSample.usf", "MainVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FHairLightSampleClearPS, "/Engine/Private/HairStrands/HairStrandsLightSample.usf", "ClearPS", SF_Pixel);
@@ -489,8 +553,7 @@ protected:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		const bool bIsCompatible = IsCompatibleWithHairVisibility(Parameters) && Parameters.VertexFactoryType->GetFName() == FName(TEXT("FHairStrandsVertexFactory"));
-		return bIsCompatible;
+		return IsCompatibleWithHairVisibility(Parameters) && HairStrands::IsHairStrandsVF(Parameters.VertexFactoryType);
 	}
 
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -556,8 +619,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		const bool bIsCompatible = IsCompatibleWithHairStrands(Parameters.Platform, Parameters.MaterialParameters) && Parameters.VertexFactoryType->GetFName() == FName(TEXT("FHairStrandsVertexFactory"));
-		return bIsCompatible;
+		return IsCompatibleWithHairStrands(Parameters.Platform, Parameters.MaterialParameters) && HairStrands::IsHairStrandsVF(Parameters.VertexFactoryType);
 	}
 
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -611,11 +673,9 @@ enum class EHairMaterialPassFilter : uint8
 
 static bool ShouldRenderHairStrands(ERHIFeatureLevel::Type FeatureLevel, const FMaterial& Material, const FVertexFactoryType* VFType, bool bPrimitiveRenderInPass)
 {
-	static const FVertexFactoryType* CompatibleVF = FVertexFactoryType::GetVFByName(TEXT("FHairStrandsVertexFactory"));
-
 	// Determine the mesh's material and blend mode.
 	const bool bIsCompatible = IsCompatibleWithHairStrands(&Material, FeatureLevel);
-	const bool bIsHairStrandsFactory = CompatibleVF != nullptr && VFType->GetHashedName() == CompatibleVF->GetHashedName();
+	const bool bIsHairStrandsFactory = HairStrands::IsHairStrandsVF(VFType);
 
 	return bPrimitiveRenderInPass && bIsCompatible && bIsHairStrandsFactory && ShouldIncludeDomainInMeshPass(Material.GetMaterialDomain());
 }
@@ -1061,7 +1121,7 @@ static FMaterialPassOutput AddHairMaterialPass(
 
 		{
 			const bool bEnableMSAA = false;
-			SetUpViewHairRenderInfo(*ViewInfo, bEnableMSAA, ViewInfo->CachedViewUniformShaderParameters->HairRenderInfo, ViewInfo->CachedViewUniformShaderParameters->HairRenderInfoBits, ViewInfo->CachedViewUniformShaderParameters->HairComponents);
+			SetUpViewHairRenderInfo(*ViewInfo, bEnableMSAA, ViewInfo->CachedViewUniformShaderParameters->HairRenderInfo, ViewInfo->CachedViewUniformShaderParameters->HairRenderInfoBits, ViewInfo->CachedViewUniformShaderParameters->HairComponents, ViewInfo->Family->FinalResolutionScale);
 			PassParameters->View = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(*ViewInfo->CachedViewUniformShaderParameters, UniformBuffer_SingleFrame);
 		}
 
@@ -1402,7 +1462,7 @@ protected:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		return IsCompatibleWithHairVisibility(Parameters) && Parameters.VertexFactoryType->GetFName() == FName(TEXT("FHairStrandsVertexFactory"));
+		return IsCompatibleWithHairStrands(Parameters.Platform, Parameters.MaterialParameters) && HairStrands::IsHairStrandsVF(Parameters.VertexFactoryType);
 	}
 
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1460,7 +1520,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		if (Parameters.VertexFactoryType->GetFName() != FName(TEXT("FHairStrandsVertexFactory")))
+		if (!HairStrands::IsHairStrandsVF(Parameters.VertexFactoryType))
 		{
 			return false;
 		}
@@ -2442,7 +2502,7 @@ static void AddHairVisibilityCommonPass(
 	if (RenderMode == HairVisibilityRenderMode_Transmittance || RenderMode == HairVisibilityRenderMode_TransmittanceAndHairCount || RenderMode == HairVisibilityRenderMode_PPLL)
 	{
 		const bool bEnableMSAA = false;
-		SetUpViewHairRenderInfo(*ViewInfo, bEnableMSAA, ViewInfo->CachedViewUniformShaderParameters->HairRenderInfo, ViewInfo->CachedViewUniformShaderParameters->HairRenderInfoBits, ViewInfo->CachedViewUniformShaderParameters->HairComponents);
+		SetUpViewHairRenderInfo(*ViewInfo, bEnableMSAA, ViewInfo->CachedViewUniformShaderParameters->HairRenderInfo, ViewInfo->CachedViewUniformShaderParameters->HairRenderInfoBits, ViewInfo->CachedViewUniformShaderParameters->HairComponents, ViewInfo->Family->FinalResolutionScale);
 
 		// Create and set the uniform buffer
 		PassParameters->View = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(*ViewInfo->CachedViewUniformShaderParameters, UniformBuffer_SingleFrame);
@@ -2828,7 +2888,7 @@ static void AddHairAuxilaryPass(
 	PermutationVector.Set<FHairVisibilityDepthPS::FOutputType>(OutputType);
 	TShaderMapRef<FHairVisibilityDepthPS> PixelShader(View.ShaderMap, PermutationVector);
 	const FIntRect Viewport = View.ViewRect;
-	const FIntPoint Resolution = OutDepthTexture->Desc.Extent; //-V522
+	const FIntPoint Resolution = OutDepthTexture->Desc.Extent;
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("HairStrands::AuxilaryPass(%s)", Method),
@@ -2862,7 +2922,7 @@ static void AddHairAuxilaryPass(
 }
 
 #if RHI_RAYTRACING
-static FRDGTextureRef CreateLigthtChannelMaskTexture(FRDGBuilder& GraphBuilder, const FIntPoint& Resolution)
+static FRDGTextureRef CreateLightChannelMaskTexture(FRDGBuilder& GraphBuilder, const FIntPoint& Resolution)
 {
 	return GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Resolution, PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource), TEXT("Hair.LightChannelMask"));
 }
@@ -2877,7 +2937,7 @@ static FRDGTextureRef AddHairLightChannelMaskPass(
 	const FRDGTextureRef& SceneDepthTexture)
 {
 	check(IsRayTracingEnabled());
-	FRDGTextureRef OutLightChannelMask = CreateLigthtChannelMaskTexture(GraphBuilder, View.ViewRect.Size());
+	FRDGTextureRef OutLightChannelMask = CreateLightChannelMaskTexture(GraphBuilder, View.ViewRect.Size());
 
 	AddHairAuxilaryPass(
 		GraphBuilder,
@@ -2900,7 +2960,7 @@ static FRDGTextureRef AddHairLightChannelMaskPass(
 
 static void AddHairMaterialDataPatchPass(
 	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
+	FViewInfo& View,
 	const FHairStrandsTiles& TileData,
 	const FRDGTextureRef& CoverageTexture,
 	const FRDGTextureRef& HairSampleOffset,
@@ -2921,7 +2981,7 @@ static void AddHairMaterialDataPatchPass(
 	const bool bLightingChannel = IsRayTracingEnabled() && View.IsRayTracingAllowedForView() && OutLightChannelMask == nullptr;
 	if (bLightingChannel)
 	{
-		OutLightChannelMask = CreateLigthtChannelMaskTexture(GraphBuilder, View.ViewRect.Size());
+		OutLightChannelMask = CreateLightChannelMaskTexture(GraphBuilder, View.ViewRect.Size());
 	}
 #else
 	const bool bLightingChannel = false;
@@ -2948,6 +3008,22 @@ static void AddHairMaterialDataPatchPass(
 		OutColorTexture,
 		OutDepthTexture,
 		OutLightChannelMask);
+
+	if (IsHairVisibilityUpdateSceneHZBEnabled())
+	{
+		BuildHZB(
+			GraphBuilder,
+			OutDepthTexture,
+			/* VisBufferTexture = */ nullptr,
+			View.ViewRect,
+			View.GetFeatureLevel(),
+			View.GetShaderPlatform(),
+			TEXT("HZBHairClosest"),
+			&View.ClosestHZB,
+			TEXT("HZBHairFurthest"),
+			&View.HZB
+		);
+	}
 }
 
 static void AddHairOnlyDepthPass(
@@ -3016,7 +3092,7 @@ static void AddHairOnlyHZBPass(
 		GraphBuilder,
 		HairDepthTexture,
 		/* VisBufferTexture = */ nullptr,
-		View.ViewRect,
+		FSceneRendererBase::GetHZBViewRect(View),
 		View.GetFeatureLevel(),
 		View.GetShaderPlatform(),
 		TEXT("HZBHairClosest"),
@@ -3687,7 +3763,7 @@ static FRasterComputeOutput AddVisibilityComputeRasterPass(
 	// Create and set the uniform buffer
 	const bool bEnableMSAA = false;
 	TUniformBufferRef<FViewUniformShaderParameters> ViewUniformShaderParameters;
-	SetUpViewHairRenderInfo(ViewInfo, bEnableMSAA, ViewInfo.CachedViewUniformShaderParameters->HairRenderInfo, ViewInfo.CachedViewUniformShaderParameters->HairRenderInfoBits, ViewInfo.CachedViewUniformShaderParameters->HairComponents);
+	SetUpViewHairRenderInfo(ViewInfo, bEnableMSAA, ViewInfo.CachedViewUniformShaderParameters->HairRenderInfo, ViewInfo.CachedViewUniformShaderParameters->HairRenderInfoBits, ViewInfo.CachedViewUniformShaderParameters->HairComponents, ViewInfo.Family->FinalResolutionScale);
 	ViewUniformShaderParameters = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(*ViewInfo.CachedViewUniformShaderParameters, UniformBuffer_SingleFrame);
 
 	const bool bClassification = GHairStrandsHWSWClassifaction != 0 && SamplePerPixelCount <= 1;
@@ -3866,7 +3942,7 @@ static FRasterComputeOutput AddVisibilityComputeRasterPass(
 				Parameters->VS.ViewDir = FVector3f(ViewDirection.X, ViewDirection.Y, ViewDirection.Z);
 				Parameters->VS.HairMaterialId = PrimitiveInfo.MaterialId;
 				Parameters->VS.CameraOrigin = FVector3f(CameraOrigin.X, CameraOrigin.Y, CameraOrigin.Z);
-				Parameters->VS.RadiusAtDepth1 = ComputeMinStrandRadiusAtDepth1(Resolution, ViewInfo.FOV, 1, -1.0f, ViewInfo.ViewMatrices.GetOrthoDimensions().X).Primary;
+				Parameters->VS.RadiusAtDepth1 = ComputeMinStrandRadiusAtDepth1(Resolution, ViewInfo.FOV, 1, -1.0f, ViewInfo.ViewMatrices.GetOrthoDimensions().X, ViewInfo.Family->FinalResolutionScale).Primary;
 				Parameters->VS.PrimIDsBufferSize = MaxNumPrimIDs;
 				Parameters->VS.HairInstance = GetHairStrandsInstanceParameters(GraphBuilder, ViewInfo, HairGroupPublicData, bCullingEnable, bForceRegister);
 				Parameters->VS.ViewUniformBuffer = ViewUniformShaderParameters;
@@ -4076,23 +4152,30 @@ static FRasterComputeOutput AddVisibilityComputeRasterPass(
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-// Selection outline
+// Selection outline, HitProxyId, CustomDepth
 
-class FHairStrandsEmitSelectionPS : public FGlobalShader
+class FHairStrandsEmitDepthPS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FHairStrandsEmitSelectionPS);
-	SHADER_USE_PARAMETER_STRUCT(FHairStrandsEmitSelectionPS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FHairStrandsEmitDepthPS);
+	SHADER_USE_PARAMETER_STRUCT(FHairStrandsEmitDepthPS, FGlobalShader);
+
+	class FColor : SHADER_PERMUTATION_BOOL("PERMUTATION_COLOR");
+	class FTile : SHADER_PERMUTATION_BOOL("PERMUTATION_TILE");
+	using FPermutationDomain = TShaderPermutationDomain<FColor, FTile>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(float, CoverageThreshold)
 		SHADER_PARAMETER(FVector2f, InvViewportResolution)
 		SHADER_PARAMETER(uint32, MaxMaterialCount)
+		SHADER_PARAMETER(uint32, bHasValidHairOnlyDepth)
+		SHADER_PARAMETER(uint32, bDiscardIfZero)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, VisNodeIndex)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, CoverageTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, HairOnlyDepthTexture)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPackedHairVis>, VisNodeData)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SelectionMaterialIdBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ActiveMaterialIdBuffer)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FHairStrandsTilePassVS::FParameters, TileData)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -4104,172 +4187,148 @@ class FHairStrandsEmitSelectionPS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("SHADER_SELECTION"), 1);
+		OutEnvironment.SetDefine(TEXT("SHADER_EMIT_DEPTH"), 1);
 	}
 };
-IMPLEMENT_GLOBAL_SHADER(FHairStrandsEmitSelectionPS, "/Engine/Private/HairStrands/HairStrandsHitProxy.usf", "EmitPS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FHairStrandsEmitDepthPS, "/Engine/Private/HairStrands/HairStrandsHitProxy.usf", "EmitPS", SF_Pixel);
 
-void AddHairStrandsSelectionOutlinePass(
+enum class EHairStrandsEmitDepthMode : uint8
+{
+	Selection,
+	HitProxy,
+	CustomDepth,
+};
+
+static void AddHairStrandsEmitDepthPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FIntRect& ViewportRect,
 	const FHairStrandsMacroGroupDatas& MacroGroupDatas,
-	FHairStrandsTiles TileData,
+	const EHairStrandsEmitDepthMode Mode,
+	const FHairStrandsTiles& TileData,
 	FRDGTextureRef VisNodeIndex,
 	FRDGBufferRef VisNodeData,
 	FRDGTextureRef CoverageTexture,
 	FRDGTextureRef HairOnlyDepthTexture,
-	FRDGTextureRef SelectionDepthTexture)
+	FRDGTextureRef OutHitProxyTexture,
+	FRDGTextureRef OutEmitDepthTexture)
 {
 	if (View.HairStrandsMeshElements.Num() == 0 || !VisNodeData)
 	{
 		return;
 	}
 
-#if WITH_EDITOR
 	// Create mapping table between MaterialId and BatchId
-	TArray<uint32> SelectionMaterialId;
-	SelectionMaterialId.Init(0u, View.HairStrandsMeshElements.Num());
+	TArray<uint32> ActiveMaterialId;
+	ActiveMaterialId.Init(0u, View.HairStrandsMeshElements.Num());
 	for (const FHairStrandsMacroGroupData& MacroGroupData : MacroGroupDatas)
 	{
 		for (const FHairStrandsMacroGroupData::PrimitiveInfo& PrimitiveInfo : MacroGroupData.PrimitivesInfos)
 		{
-			if (SelectionMaterialId.IsValidIndex(PrimitiveInfo.MaterialId) && PrimitiveInfo.PrimitiveSceneProxy)
+			if (ActiveMaterialId.IsValidIndex(PrimitiveInfo.MaterialId) && PrimitiveInfo.PrimitiveSceneProxy)
 			{
-				const uint32 bSelected = PrimitiveInfo.PrimitiveSceneProxy->IsSelected() ? 1u : 0u;
-				SelectionMaterialId[PrimitiveInfo.MaterialId] = bSelected;
+				uint32 Value = 0u;
+				switch (Mode)
+				{
+					case EHairStrandsEmitDepthMode::Selection   : Value = PrimitiveInfo.PrimitiveSceneProxy->IsSelected() ? 1u : 0u; break;
+					case EHairStrandsEmitDepthMode::CustomDepth : Value = PrimitiveInfo.PrimitiveSceneProxy->ShouldRenderCustomDepth() ? 1u : 0u; break;
+					case EHairStrandsEmitDepthMode::HitProxy    : Value = PrimitiveInfo.Mesh ? PrimitiveInfo.Mesh->BatchHitProxyId.GetColor().DWColor() : 0u; break;
+				}
+				ActiveMaterialId[PrimitiveInfo.MaterialId] = Value;
 			}
 		}
 	}
-
-	const FHairStrandsTiles::ETileType TileType = FHairStrandsTiles::ETileType::HairAll;
-
-	FRDGBufferRef SelectionMaterialIdBuffer = CreateUploadBuffer(GraphBuilder, TEXT("Hair.MaterialIdToHitProxyIdBuffer"), sizeof(uint32), SelectionMaterialId.Num(), SelectionMaterialId.GetData(), sizeof(uint32) * SelectionMaterialId.Num());
-	auto* PassParameters = GraphBuilder.AllocParameters<FHairStrandsEmitSelectionPS::FParameters>();
+	
+	FRDGBufferRef ActiveMaterialIdBuffer = CreateUploadBuffer(GraphBuilder, TEXT("Hair.ActiveMaterialIdBuffer"), sizeof(uint32), ActiveMaterialId.Num(), ActiveMaterialId.GetData(), sizeof(uint32) * ActiveMaterialId.Num());
+	auto* PassParameters = GraphBuilder.AllocParameters<FHairStrandsEmitDepthPS::FParameters>();
 	PassParameters->View = View.ViewUniformBuffer;
 	PassParameters->CoverageThreshold = FMath::Clamp(GHairStrands_Selection_CoverageThreshold, 0.f, 1.f);
-	PassParameters->MaxMaterialCount = SelectionMaterialId.Num();
+	PassParameters->MaxMaterialCount = ActiveMaterialId.Num();
 	PassParameters->InvViewportResolution = FVector2f(1.f/ViewportRect.Width(), 1.f/ViewportRect.Height());
+	PassParameters->bDiscardIfZero = Mode != EHairStrandsEmitDepthMode::HitProxy ? 1u : 0u;
 	PassParameters->VisNodeIndex = VisNodeIndex;
 	PassParameters->VisNodeData = GraphBuilder.CreateSRV(VisNodeData);
 	PassParameters->CoverageTexture = CoverageTexture;
 	PassParameters->HairOnlyDepthTexture = HairOnlyDepthTexture;
-	PassParameters->SelectionMaterialIdBuffer = GraphBuilder.CreateSRV(SelectionMaterialIdBuffer, PF_R32_UINT);
-	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SelectionDepthTexture, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
-
-	const FIntRect Viewport = View.ViewRect;
-	auto PixelShader = View.ShaderMap->GetShader<FHairStrandsEmitSelectionPS>();
-
-	// We don't use tile rendering for hair selection, because the outline buffer is unscaled, and does not match the visibility buffer which is unscaled
-	const uint32 StencilRef = 3;
-	FPixelShaderUtils::AddFullscreenPass(
-		GraphBuilder,
-		View.ShaderMap,
-		RDG_EVENT_NAME("HairStrands::EmitSelection"),
-		PixelShader,
-		PassParameters,
-		ViewportRect,
-		TStaticBlendState<>::GetRHI(),
-		TStaticRasterizerState<>::GetRHI(),
-		TStaticDepthStencilState<true, CF_DepthNearOrEqual, true, CF_Always, SO_Keep, SO_Keep, SO_Replace>::GetRHI(), 
-		StencilRef);
-
-#endif
-}
-
-///////////////////////////////////////////////////////////////////////////////////////////////////
-// HitProxyId
-
-class FHairStrandsEmitHitProxyIdPS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FHairStrandsEmitHitProxyIdPS);
-	SHADER_USE_PARAMETER_STRUCT(FHairStrandsEmitHitProxyIdPS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(float, CoverageThreshold)
-		SHADER_PARAMETER(uint32, MaxMaterialCount)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, VisNodeIndex)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPackedHairVis>, VisNodeData)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, MaterialIdToHitProxyIdBuffer)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, CoverageTexture)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FHairStrandsTilePassVS::FParameters, TileData)
-		RENDER_TARGET_BINDING_SLOTS()
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	PassParameters->ActiveMaterialIdBuffer = GraphBuilder.CreateSRV(ActiveMaterialIdBuffer, PF_R32_UINT);
+	if (PassParameters->HairOnlyDepthTexture == nullptr)
 	{
-		return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform);
+		PassParameters->HairOnlyDepthTexture = GSystemTextures.GetDepthDummy(GraphBuilder);
 	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	
+	bool bUseTile = false;
+	FRHIDepthStencilState* DepthStencilState = nullptr;
+	uint32 StencilRef = 0;
+	const TCHAR* PassName = TEXT("Unknown");
+	switch (Mode)
 	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("SHADER_HITPROXY_ID"), 1);
-	}
-};
-IMPLEMENT_GLOBAL_SHADER(FHairStrandsEmitHitProxyIdPS, "/Engine/Private/HairStrands/HairStrandsHitProxy.usf", "EmitPS", SF_Pixel);
-
-void AddHairStrandsHitProxyIdPass(
-	FRDGBuilder& GraphBuilder,
-	const FScene& Scene,
-	const FViewInfo& View,
-	const FHairStrandsMacroGroupDatas& MacroGroupDatas,
-	FHairStrandsTiles TileData,
-	FRDGTextureRef VisNodeIndex,
-	FRDGBufferRef VisNodeData,
-	FRDGTextureRef CoverageTexture,
-	FRDGTextureRef HitProxyTexture,
-	FRDGTextureRef HitProxyDepthTexture)
-{
-#if WITH_EDITOR
-	if (View.HairStrandsMeshElements.Num() == 0 || !VisNodeData)
-	{
-		return;
-	}
-
-	// Create mapping table between MaterialId and BatchId
-	TArray<uint32> MaterialIdToHitProxyId;
-	MaterialIdToHitProxyId.Init(0u, View.HairStrandsMeshElements.Num());
-	for (const FHairStrandsMacroGroupData& MacroGroupData : MacroGroupDatas)
-	{
-		for (const FHairStrandsMacroGroupData::PrimitiveInfo& PrimitiveInfo : MacroGroupData.PrimitivesInfos)
+		case EHairStrandsEmitDepthMode::Selection:
 		{
-			if (MaterialIdToHitProxyId.IsValidIndex(PrimitiveInfo.MaterialId))
-			{
-				if (const FMeshBatch* MeshBatch = PrimitiveInfo.Mesh)
-				{
-					const uint32 HitColor = MeshBatch->BatchHitProxyId.GetColor().DWColor();
-					MaterialIdToHitProxyId[PrimitiveInfo.MaterialId] = HitColor;
-				}
-			}
+			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutEmitDepthTexture, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
+			DepthStencilState = TStaticDepthStencilState<true, CF_DepthNearOrEqual, true, CF_Always, SO_Keep, SO_Keep, SO_Replace>::GetRHI(); 
+			StencilRef = 3;
+			PassName = TEXT("Selection");
+			bUseTile = false;
 		}
+		break;
+		case EHairStrandsEmitDepthMode::CustomDepth:
+		{
+			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutEmitDepthTexture, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilNop);
+			DepthStencilState = TStaticDepthStencilState<true, CF_DepthNearOrEqual, false>::GetRHI(); 
+			StencilRef = 0xFF;
+			PassName = TEXT("CustomDepth");
+			bUseTile = true;
+		}
+		break;
+		case EHairStrandsEmitDepthMode::HitProxy:
+		{
+			PassParameters->RenderTargets[0] = FRenderTargetBinding(OutHitProxyTexture, ERenderTargetLoadAction::ELoad);
+			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutEmitDepthTexture, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
+			DepthStencilState = TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI();
+			StencilRef = 0xFF;
+			PassName = TEXT("HitProxy");
+			bUseTile = true;
+		}
+		break;
+		default: check(false);
 	}
 
 	const FHairStrandsTiles::ETileType TileType = FHairStrandsTiles::ETileType::HairAll;
+	if (bUseTile)
+	{
+		PassParameters->TileData = GetHairStrandsTileParameters(View, TileData, TileType);
+		check(TileData.IsValid());
+	}
 
-	FRDGBufferRef MaterialIdToHitProxyIdBuffer = CreateUploadBuffer(GraphBuilder, TEXT("Hair.MaterialIdToHitProxyIdBuffer"), sizeof(uint32), MaterialIdToHitProxyId.Num(), MaterialIdToHitProxyId.GetData(), sizeof(uint32) * MaterialIdToHitProxyId.Num());
-	auto* PassParameters = GraphBuilder.AllocParameters<FHairStrandsEmitHitProxyIdPS::FParameters>();
-	PassParameters->View = View.ViewUniformBuffer;
-	PassParameters->CoverageThreshold = FMath::Clamp(GHairStrands_Selection_CoverageThreshold, 0.f, 1.f);
-	PassParameters->MaxMaterialCount = MaterialIdToHitProxyId.Num();
-	PassParameters->VisNodeIndex = VisNodeIndex;
-	PassParameters->VisNodeData = GraphBuilder.CreateSRV(VisNodeData);
-	PassParameters->MaterialIdToHitProxyIdBuffer = GraphBuilder.CreateSRV(MaterialIdToHitProxyIdBuffer, PF_R32_UINT);
-	PassParameters->CoverageTexture = CoverageTexture;
-	PassParameters->RenderTargets[0] = FRenderTargetBinding(HitProxyTexture, ERenderTargetLoadAction::ELoad);
-	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(HitProxyDepthTexture, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
-	PassParameters->TileData = GetHairStrandsTileParameters(View, TileData, TileType);
+	FHairStrandsEmitDepthPS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FHairStrandsEmitDepthPS::FColor>(Mode == EHairStrandsEmitDepthMode::HitProxy);
+	PermutationVector.Set<FHairStrandsEmitDepthPS::FTile>(bUseTile);
+	auto PixelShader = View.ShaderMap->GetShader<FHairStrandsEmitDepthPS>(PermutationVector);
+	if (!bUseTile)
+	{
+		// We don't use tile rendering for hair selection, because the outline buffer is unscaled, and does not match the visibility buffer which is unscaled
+		FPixelShaderUtils::AddFullscreenPass(
+			GraphBuilder,
+			View.ShaderMap,
+			RDG_EVENT_NAME("HairStrands::EmitDepth(%s)", PassName),
+			PixelShader,
+			PassParameters,
+			ViewportRect,
+			TStaticBlendState<>::GetRHI(),
+			TStaticRasterizerState<>::GetRHI(),
+			DepthStencilState,
+			StencilRef);
+	}
+	else
+	{
+		const FIntRect Viewport = View.ViewRect;
+		TShaderMapRef<FHairStrandsTilePassVS> TileVertexShader(View.ShaderMap);
 
-	const FIntRect Viewport = View.ViewRect;
-	auto PixelShader = View.ShaderMap->GetShader<FHairStrandsEmitHitProxyIdPS>();
-	TShaderMapRef<FHairStrandsTilePassVS> TileVertexShader(View.ShaderMap);
-
-	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("HairStrands::EmitHitProxyId(Tile)"),
-		PassParameters,
-		ERDGPassFlags::Raster,
-		[PassParameters, TileVertexShader, PixelShader, Viewport, TileType](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("HairStrands::EmitDepth(%s)", PassName),
+			PassParameters,
+			ERDGPassFlags::Raster,
+			[PassParameters, TileVertexShader, PixelShader, Viewport, TileType, DepthStencilState](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			FHairStrandsTilePassVS::FParameters ParametersVS = PassParameters->TileData;
 
@@ -4277,7 +4336,7 @@ void AddHairStrandsHitProxyIdPass(
 			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 			GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
 			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
-			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI();
+			GraphicsPSOInit.DepthStencilState = DepthStencilState;
 
 			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
 			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = TileVertexShader.GetVertexShader();
@@ -4292,7 +4351,7 @@ void AddHairStrandsHitProxyIdPass(
 			RHICmdList.SetStreamSource(0, nullptr, 0);
 			RHICmdList.DrawPrimitiveIndirect(PassParameters->TileData.TileIndirectBuffer->GetRHI(), FHairStrandsTiles::GetIndirectDrawArgOffset(TileType));
 		});
-#endif
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4380,20 +4439,42 @@ static void AddHairStrandsHasPositionChangedPass(
 namespace HairStrands
 {
 
-// Draw hair strands depth value for outline selection
-void DrawEditorSelection(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FIntRect& ViewportRect, FRDGTextureRef SelectionDepthTexture)
+// Draw hair strands custom depth value
+void DrawCustomDepth(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FIntRect& ViewportRect, FRDGTextureRef CustomDepthTexture)
 {
-	AddHairStrandsSelectionOutlinePass(
+	AddHairStrandsEmitDepthPass(
 		GraphBuilder,
 		View,
 		ViewportRect,
 		View.HairStrandsViewData.MacroGroupDatas,
+		EHairStrandsEmitDepthMode::CustomDepth,
 		View.HairStrandsViewData.VisibilityData.TileData,
 		View.HairStrandsViewData.VisibilityData.NodeIndex,
 		View.HairStrandsViewData.VisibilityData.NodeVisData,
 		View.HairStrandsViewData.VisibilityData.CoverageTexture,
 		View.HairStrandsViewData.VisibilityData.HairOnlyDepthTexture,
+		nullptr,
+		CustomDepthTexture);
+}
+
+// Draw hair strands depth value for outline selection
+void DrawEditorSelection(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FIntRect& ViewportRect, FRDGTextureRef SelectionDepthTexture)
+{
+	#if WITH_EDITOR
+	AddHairStrandsEmitDepthPass(
+		GraphBuilder,
+		View,
+		ViewportRect,
+		View.HairStrandsViewData.MacroGroupDatas,
+		EHairStrandsEmitDepthMode::Selection,
+		View.HairStrandsViewData.VisibilityData.TileData,
+		View.HairStrandsViewData.VisibilityData.NodeIndex,
+		View.HairStrandsViewData.VisibilityData.NodeVisData,
+		View.HairStrandsViewData.VisibilityData.CoverageTexture,
+		View.HairStrandsViewData.VisibilityData.HairOnlyDepthTexture,
+		nullptr,
 		SelectionDepthTexture);
+	#endif
 }
 
 // Draw hair strands hit proxy values
@@ -4576,7 +4657,19 @@ void DrawHitProxies(
 	}
 
 	// Make this tile dispatch
-	AddHairStrandsHitProxyIdPass(GraphBuilder, Scene, View, MacroGroupDatas, TileData, VisNodeIndex, VisNodeData, CoverageTexture, HitProxyTexture, HitProxyDepthTexture);
+	AddHairStrandsEmitDepthPass(
+		GraphBuilder,
+		View,
+		View.ViewRect,
+		MacroGroupDatas,
+		EHairStrandsEmitDepthMode::HitProxy,
+		TileData,
+		VisNodeIndex,
+		VisNodeData,
+		CoverageTexture,
+		View.HairStrandsViewData.VisibilityData.HairOnlyDepthTexture,
+		HitProxyTexture,
+		HitProxyDepthTexture);
 }
 
 // Check if any simulated/skinned-bound groom has its positions updated (e.g. for invalidating the path-tracer accumulation)
@@ -4662,7 +4755,6 @@ void RenderHairStrandsVisibilityBuffer(
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_CLM_RenderHairStrandsVisibility);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsVisibility, "HairStrandsVisibility");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, HairStrandsVisibility);
 
 	FHairStrandsMacroGroupDatas& MacroGroupDatas = View.HairStrandsViewData.MacroGroupDatas;
 	check(View.Family);

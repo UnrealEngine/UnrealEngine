@@ -169,7 +169,7 @@ protected:
 #endif
 
 	/** State Tree asset to run on the component. */
-	UPROPERTY(EditAnywhere, Category = AI, meta=(Schema="/Script/GameplayStateTreeModule.StateTreeComponentSchema", SchemaCanBeOverriden))
+	UPROPERTY(EditAnywhere, Category = AI, DisplayName = "State Tree", meta=(Schema="/Script/GameplayStateTreeModule.StateTreeComponentSchema", SchemaCanBeOverriden))
 	FStateTreeReference StateTreeRef;
 
 	/**

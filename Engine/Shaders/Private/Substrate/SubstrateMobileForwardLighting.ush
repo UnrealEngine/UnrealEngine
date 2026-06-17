@@ -10,11 +10,6 @@
 #define FORWARD_PER_PIXEL_SHADING (FORWARD_SHADING || TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING || MATERIAL_SHADINGMODEL_SINGLELAYERWATER)
 
 // For debug or iteration purpose only
-#ifndef SUBSTRATE_FORCE_SINGLE_BSDF
-#define SUBSTRATE_FORCE_SINGLE_BSDF 1
-#endif
-
-// For debug or iteration purpose only
 #ifndef SUBSTRATE_FORCE_SINGLE_LOCAL_LIGHT
 #define SUBSTRATE_FORCE_SINGLE_LOCAL_LIGHT 0
 #endif
@@ -218,7 +213,8 @@ float3 SubstrateMobileForwardLighting(
 				if (bHasDirectionalLight)
 				{
 					half DynamicShadowing = 1.0f;
-					FDeferredLightData DirLightData = GetDirectionalLightData(MaterialParameters.ScreenPosition, DynamicShadowing);
+					FDirectionalShadowSettings DirectionalShadowSettings = GetDefaultDirectionalShadowSettings();
+					FDeferredLightData DirLightData = GetDirectionalLightData(MaterialParameters.ScreenPosition, DynamicShadowing, DirectionalShadowSettings);
 					half4 DirLightAttenuation = half4(1, 1, DynamicShadowing, DynamicShadowing);
 					uint DirLightingChannelMask = LIGHTING_CHANNEL_MASK;
 					float3 ToDirLight = DirLightData.Direction;	// Already normalized
@@ -266,141 +262,7 @@ float3 SubstrateMobileForwardLighting(
 				////
 				//// Evaluate local lights
 				////
-				#if MERGED_LOCAL_LIGHTS_MOBILE == 1
-				{
-					// Merged light data
-					FDeferredLightData LightData = (FDeferredLightData)0;
-					half3 LocalLightA = MobileSceneTextures.LocalLightTextureA.Load(int3(SvPosition.xy, 0)).xyz; 
-					half4 LocalLightB = MobileSceneTextures.LocalLightTextureB.Load(int3(SvPosition.xy, 0));
-
-					LightData.SourceRadius		= 0;
-					LightData.SourceLength		= 0;
-					LightData.Tangent			= 0;
-					LightData.SoftSourceRadius	= 0;
-					LightData.SpecularScale		= LocalLightB.a;
-					LightData.DiffuseScale		= 1.f;
-					LightData.bSpotLight		= false;
-					LightData.bRectLight		= false;
-					LightData.Color 			= LocalLightA.rgb;
-					LightData.bRadialLight 		= false;
-					LightData.Direction 		= OctahedronToUnitVector(Pack888To1212(LocalLightB.rgb) * 2 - 1);
-
-					const half4 LightAttenuation 	= half4(1, 1, 1, 1); 
-					const float SurfaceShadow = 0;
-					const uint  LocalLightChannelMask = LIGHTING_CHANNEL_MASK;
-
-					const FRectTexture LocalRectTexture = ConvertToRectTexture(LightData);
-
-					float3 L = LightData.Direction;	// Already normalized
-					float3 ToLight = L;
-					float LightMask = 1;
-					if (LightData.bRadialLight)
-					{
-						LightMask = GetLocalLightAttenuation(TranslatedWorldPosition, LightData, ToLight, L);
-					}
-
-					FTranslucencyLightingVector LightingVector = GetTranslucencyLightingVector(LightData, TranslatedWorldPosition);
-					#if SUBSTRATE_TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL
-					GetVolumeLightingDirectional(LightingVector.AmbientLightingVector, LightingVector.DirectionalLightingVector, SubstrateBSDFContext.N, BSDFEvaluate.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), InterpolatedLighting, VolumeLighting);
-					#elif SUBSTRATE_TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL
-					GetVolumeLightingNonDirectional(LightingVector.AmbientLightingVector, BSDFEvaluate.DiffuseColor, InterpolatedLighting, VolumeLighting);
-					#else
-					// Update the Substrate BSDF context accordgin to the new L
-					SubstrateBSDFContext.SubstrateUpdateBSDFContext(ToLight);
-
-					FSubstrateEvaluateResult BSDFEvaluate = (FSubstrateEvaluateResult)0;
-					Color += SubstrateForwardLightingCommon(
-						Dither,
-						Settings,
-						LightData,
-						ToLight,
-						LightMask,
-						LightAttenuation,
-						LocalRectTexture,
-						LocalLightChannelMask,
-						PrimitiveLightingChannelMask,
-						PrecomputedShadowFactors,
-						TranslatedWorldPosition,
-						SceneDepth,
-						LuminanceWeight(SubstrateBSDFContext, CurrentBSDF),
-						SubstratePixelHeader,
-						SubstrateBSDFContext,
-						BSDFEvaluate);
-					#endif
-				}
-				#elif  MERGED_LOCAL_LIGHTS_MOBILE == 2
-				{
-					const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
-
-					float3 MergedLightColor = uint3(0.f, 0.f , 0.f);
-					float3 MergedLightL = float3(0,0,0);
-					float MergedSpecularScale = 0.f;
-					float MergedTotalWeight = 0;
-					MergeLocalLights(CulledLightsGridHeader, MaterialParameters.WorldPosition_CamRelative, EyeIndex, false/*bSupportLightFunctions*/, MergedLightColor, MergedLightL, MergedSpecularScale, MergedTotalWeight, SubstrateBSDFContext.N);
-
-					if (MergedTotalWeight > 0.f)
-					{
-						MergedLightL = MergedLightL / MergedTotalWeight;
-						MergedSpecularScale = MergedSpecularScale / MergedTotalWeight;
-
-						FDeferredLightData LightData = (FDeferredLightData)0;
-						LightData.SourceRadius		= 0;
-						LightData.SourceLength		= 0;
-						LightData.Tangent			= 0;
-						LightData.SoftSourceRadius	= 0;
-						LightData.SpecularScale		= MergedSpecularScale;
-						LightData.DiffuseScale		= 1.f;
-						LightData.bSpotLight		= false;
-						LightData.bRectLight		= false;
-						LightData.Color 			= MergedLightColor;
-						LightData.bRadialLight 		= false;
-						LightData.Direction 		= MergedLightL;
-
-						const half4 LightAttenuation = half4(1, 1, 1, 1); 
-						const float SurfaceShadow = 0;
-						const uint  LocalLightChannelMask = LIGHTING_CHANNEL_MASK;
-
-						const FRectTexture LocalRectTexture = ConvertToRectTexture(LightData);			
-
-						float3 L = LightData.Direction;	// Already normalized
-						float3 ToLight = L;
-						float LightMask = 1;
-						if (LightData.bRadialLight)
-						{
-							LightMask = GetLocalLightAttenuation(TranslatedWorldPosition, LightData, ToLight, L);
-						}
-
-						FTranslucencyLightingVector LightingVector = GetTranslucencyLightingVector(LightData, TranslatedWorldPosition);
-						#if SUBSTRATE_TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL
-						GetVolumeLightingDirectional(LightingVector.AmbientLightingVector, LightingVector.DirectionalLightingVector, SubstrateBSDFContext.N, BSDFEvaluate.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), InterpolatedLighting, VolumeLighting);
-						#elif SUBSTRATE_TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL
-						GetVolumeLightingNonDirectional(LightingVector.AmbientLightingVector, BSDFEvaluate.DiffuseColor, InterpolatedLighting, VolumeLighting);
-						#else
-						// Update the Substrate BSDF context accordgin to the new L
-						SubstrateBSDFContext.SubstrateUpdateBSDFContext(ToLight);
-
-						FSubstrateEvaluateResult BSDFEvaluate = (FSubstrateEvaluateResult)0;
-						Color += SubstrateForwardLightingCommon(
-							Dither,
-							Settings,
-							LightData,
-							ToLight,
-							LightMask,
-							LightAttenuation,
-							LocalRectTexture,
-							LocalLightChannelMask,
-							PrimitiveLightingChannelMask,
-							PrecomputedShadowFactors,
-							TranslatedWorldPosition,
-							SceneDepth,
-							LuminanceWeight(SubstrateBSDFContext, CurrentBSDF),
-							SubstratePixelHeader,
-							SubstrateBSDFContext,
-							BSDFEvaluate);
-						#endif
-					}
-				}
-				#elif ENABLE_CLUSTERED_LIGHTS && !DISABLE_FORWARD_LOCAL_LIGHTS && (FORWARD_SHADING || TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING) // Forbidden for Single Layer Water
+				#if ENABLE_CLUSTERED_LIGHTS && !DISABLE_FORWARD_LOCAL_LIGHTS && (FORWARD_SHADING || TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING) // Forbidden for Single Layer Water
 				{
 					// Basic implementation for FORWARD_LOCAL_LIGHTS where local lights are reloaded per BSDF layer. It is fast by default when layer==1.
 					const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
@@ -431,7 +293,7 @@ float3 SubstrateMobileForwardLighting(
 						half4 PreviewShadowMapChannelMask = 1;
 						half4 DynamicShadowFactors = 1;
 						uint  LocalLightChannelMask = LIGHTING_CHANNEL_MASK;
-						FDeferredLightData LightData = ConvertToDeferredLight_Mobile(LocalLight);
+						FDeferredLightData LightData = ConvertToDeferredLight(LocalLight);
 					
 						// Rect light optionally supported in forward.
 						// * This is not done explicitely in the legacy path (resulting in no lighting) but we do it for Substrate in order to avoid visual artefact.

@@ -36,6 +36,15 @@ struct FInputAssemblyData
 	TArray<FNaniteAssemblyNode> Nodes;
 	TArray<FBuiltPartData> Parts;
 	TArray<FMatrix44f> ComposedRefPose; // Skinned assemblies only
+
+	// Optional per-skeleton-bone remap from skeleton index to unified bone index. When the
+	// containing skeletal mesh uses unified bone maps (bOptimizeForInstancing), assembly bone
+	// influences must be remapped from skeleton space into unified space at DAG build time so
+	// downstream consumers (vertex bone buffers, fallback decode) see consistent indices.
+	// Empty when unified bone maps are not in use, in which case bone indices stay in skeleton space.
+	// Indexed by skeleton bone index; value is the unified bone index, or INDEX_NONE (0xFFFF)
+	// for skeleton bones that aren't in the unified map.
+	TArray<uint16> SkeletonToUnifiedBoneIndex;
 };
 
 struct FRayTracingFallbackBuildSettings
@@ -90,6 +99,10 @@ public:
 		uint8 NumBoneInfluences = 0;
 		float PercentTriangles = 1.0f;
 		float MaxDeviation = 0.0f;
+		
+		// Curve
+		TArray<uint32> CurveCounts; 		// Equivalent of TriangleCounts (i.e. separate curve set)
+		TArray<FCurveIndex> CurveIndices;	// Offset/Count: Curve's vertices are stored contiguously
 	};
 
 	struct FOutputMeshData

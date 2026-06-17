@@ -15,48 +15,68 @@
 
 namespace UE::IoStore
 {
-namespace Private
-{
+
 ////////////////////////////////////////////////////////////////////////////////
 struct FPlatformSocketSystem
 {
-	#if PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS
+	// Note that we use base types not UE types to match the platform API
+
 	void Startup()
 	{
-		WSADATA WsaData;
-		Result = WSAStartup(MAKEWORD(2, 2), &WsaData);
-		if (Result != 0)
+		WSADATA WSAData;
+		const int Result = WSAStartup(MAKEWORD(2, 2), &WSAData);
+		if (Result == 0)
 		{
-			TCHAR SystemErrorMsg[MAX_SPRINTF] = { 0 };
-			FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, UE_ARRAY_COUNT(SystemErrorMsg), Result);
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("WSAStartup failed due to: %s (%d)"), SystemErrorMsg, Result);
+			bLoaded = true;
+		}
+		else
+		{
+			// If WSAStartup fails it will return it's error code
+			LogError(TEXT("WSAStartup"), Result);
 		}
 	}
 
 	void Cleanup()
 	{
-		if (Result != 0)
+		if (!bLoaded)
 		{
 			return;
 		}
-		Result = WSACleanup();
+
+		const int Result = WSACleanup();
+
 		if (Result != 0)
 		{
-			const uint32 SystemError = FPlatformMisc::GetLastError();
-			TCHAR SystemErrorMsg[MAX_SPRINTF] = { 0 };
-			FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, UE_ARRAY_COUNT(SystemErrorMsg), SystemError);
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("WSACleanup failed due to: %s (%u)"), SystemErrorMsg, SystemError);
+			// If WSACleanup fails it returns SOCKET_ERROR and WSAGetLastError must be called instead
+			const int SystemError = WSAGetLastError();
+			LogError(TEXT("WSACleanup"), SystemError);
 		}
 	}
-	int Result = -1; 
-	#else
+
+private:
+
+	void LogError(const TCHAR* ErrorFunction, int ErrorCode)
+	{
+		TCHAR SystemErrorMsg[MAX_SPRINTF] = { 0 };
+		FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, UE_ARRAY_COUNT(SystemErrorMsg), ErrorCode);
+		UE_LOGF(LogIoStoreOnDemand, Error, "%ls failed due to: %ls (%d)", ErrorFunction, SystemErrorMsg, ErrorCode);
+	}
+
+	bool bLoaded = false;
+
+#else
+
 	void Startup()
-	{ }
+	{
+	}
 	void Cleanup()
-	{ }
-	#endif
+	{
+	}
+
+#endif // PLATFORM_WINDOWS
 };
-} // UE::IoStore::Private
+
 ////////////////////////////////////////////////////////////////////////////////
 class FOnDemandIoStoreFactory final
 	: public IOnDemandIoStoreFactory
@@ -64,6 +84,8 @@ class FOnDemandIoStoreFactory final
 public:
 	virtual IOnDemandIoStore* CreateInstance() override
 	{
+		check(IoStore == nullptr);
+
 		IoStore = MakeShared<FOnDemandIoStore>();
 		return IoStore.Get();
 	}
@@ -86,7 +108,7 @@ public:
 	virtual void ShutdownModule() override;
 
 private:
-	Private::FPlatformSocketSystem PlatformSocketSystem;
+	FPlatformSocketSystem PlatformSocketSystem;
 	TUniquePtr<FOnDemandIoStoreFactory> Factory = MakeUnique<FOnDemandIoStoreFactory>();
 };
 IMPLEMENT_MODULE(UE::IoStore::FIoStoreOnDemandModule, IoStoreOnDemand);

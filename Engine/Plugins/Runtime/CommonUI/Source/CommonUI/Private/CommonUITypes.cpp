@@ -38,6 +38,41 @@ FKey FCommonInputTypeInfo::GetKey() const
 	return FPlatformInput::RemapKey(Key);
 }
 
+TArray<FKey> FCommonInputTypeInfo::GetAllKeys() const
+{
+	TArray<FKey> AllKeys;
+	FKey PrimaryKey = GetKey();
+	if (PrimaryKey.IsValid())
+	{
+		AllKeys.Add(PrimaryKey);
+	}
+	for (const FKey& AdditionalKey : AdditionalKeys)
+	{
+		FKey RemappedKey = FPlatformInput::RemapKey(AdditionalKey);
+		if (RemappedKey.IsValid())
+		{
+			AllKeys.Add(RemappedKey);
+		}
+	}
+	return AllKeys;
+}
+
+bool FCommonInputTypeInfo::IsKeyBound(const FKey& InKey) const
+{
+	if (InKey == GetKey())
+	{
+		return true;
+	}
+	for (const FKey& AdditionalKey : AdditionalKeys)
+	{
+		if (InKey == FPlatformInput::RemapKey(AdditionalKey))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 FCommonInputActionDataBase::FCommonInputActionDataBase()
 {
 }
@@ -90,7 +125,7 @@ const FCommonInputTypeInfo& FCommonInputActionDataBase::GetInputTypeInfo(ECommon
 		}
 
 		//ensureAlways(NewGamepadTypeInfo->GetKey().IsValid());
-		UE_CLOG(!GamepadTypeInfo->GetKey().IsValid(), LogCommonUI, Verbose, TEXT("Invalid default common action key for action \"%s\""), *DisplayName.ToString());
+		UE_CLOGF(!GamepadTypeInfo->GetKey().IsValid(), LogCommonUI, Verbose, "Invalid default common action key for action \"%ls\"", *DisplayName.ToString());
 		return *GamepadTypeInfo;
 	}
 	else if (InputType == ECommonInputType::Touch)
@@ -103,7 +138,7 @@ const FCommonInputTypeInfo& FCommonInputActionDataBase::GetInputTypeInfo(ECommon
 
 bool FCommonInputActionDataBase::IsKeyBoundToInputActionData(const FKey& Key) const
 {
-	if (Key == KeyboardInputTypeInfo.GetKey() || Key == TouchInputTypeInfo.GetKey())
+	if (KeyboardInputTypeInfo.IsKeyBound(Key) || TouchInputTypeInfo.IsKeyBound(Key))
 	{
 		return true;
 	}
@@ -111,7 +146,7 @@ bool FCommonInputActionDataBase::IsKeyBoundToInputActionData(const FKey& Key) co
 	for (const FName& GamepadName : UCommonInputBaseControllerData::GetRegisteredGamepads())
 	{
 		const FCommonInputTypeInfo& TypeInfo = GetInputTypeInfo(ECommonInputType::Gamepad, GamepadName);
-		if (Key == TypeInfo.GetKey())
+		if (TypeInfo.IsKeyBound(Key))
 		{
 			return true;
 		}
@@ -124,7 +159,7 @@ bool FCommonInputActionDataBase::IsKeyBoundToInputActionData(const FKey& Key, co
 {
 	const FCommonInputTypeInfo&	InputTypeInfo = GetCurrentInputTypeInfo(CommonInputSubsystem);
 
-	if (Key == InputTypeInfo.GetKey())
+	if (InputTypeInfo.IsKeyBound(Key))
 	{
 		return true;
 	}

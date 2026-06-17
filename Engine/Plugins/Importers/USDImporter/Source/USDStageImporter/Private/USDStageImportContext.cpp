@@ -69,6 +69,19 @@ bool FUsdStageImportContext::Init(
 			PackagePath = FString::Printf(TEXT("%s/%s/"), *PickContentPathDlg->GetPath().ToString(), *InName);
 		}
 
+		// Update the boundaries of the subdivision level slider according to the cvar
+#if WITH_EDITOR
+		static IConsoleVariable* MaxSubdivCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("USD.Subdiv.MaxSubdivLevel"));
+		const int32 MaxSubdivLevel = FMath::Max(MaxSubdivCvar ? MaxSubdivCvar->GetInt() : 6, 1);
+		const FString MaxSubdivLevelString = LexToString(MaxSubdivLevel);
+
+		if (FProperty* Property = UUsdStageImportOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UUsdStageImportOptions, SubdivisionLevel)))
+		{
+			Property->SetMetaData(TEXT("UIMax"), *MaxSubdivLevelString);
+			Property->SetMetaData(TEXT("ClampMax"), *MaxSubdivLevelString);
+		}
+#endif	  // WITH_EDITOR
+
 		// Show dialog for import options
 		bool bProceedWithImport = SUsdOptionsWindow::ShowImportOptions(*ImportOptions, &Stage);
 		if (!bProceedWithImport)
@@ -95,7 +108,7 @@ void FUsdStageImportContext::Reset()
 	LevelSequenceHelper.Clear();
 	UsdAssetCache = nullptr;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	AssetCache = nullptr;
+	AssetCache_DEPRECATED = nullptr;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	BBoxCache = nullptr;
 	MaterialToPrimvarToUVIndex.Empty();

@@ -58,6 +58,7 @@ protected:
 
 	virtual bool IsMeshVisible(int32 MeshIndex) override;
 	virtual bool CreateMesh(FAvaShapeMesh& InMesh) override;
+	virtual bool CanUpdateMeshInAnyThread() const override;
 
 	// represents the ratio for the arrow and the line, 0.6 means 60% arrow and 40% line
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", Setter, Getter, meta=(ClampMin="0.0", ClampMax="1.0", DisplayName="Ratio Arrow Line", AllowPrivateAccess="true"))

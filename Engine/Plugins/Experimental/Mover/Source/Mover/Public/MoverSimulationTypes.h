@@ -7,6 +7,7 @@
 #include "Engine/NetSerialization.h"
 #include "MoverTypes.h"
 #include "MoveLibrary/MovementRecord.h"
+#include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "LayeredMove.h"
 #include "LayeredMoveGroup.h"
 #include "MovementModifier.h"
@@ -17,27 +18,32 @@
 
 #include "MoverSimulationTypes.generated.h"
 
+class UBaseMovementMode;
+
+
 // Names for our default modes
 namespace DefaultModeNames
 {
-	const FName Walking = TEXT("Walking");
-	const FName Falling = TEXT("Falling");
-	const FName Flying  = TEXT("Flying");
-	const FName Swimming  = TEXT("Swimming");
+	extern MOVER_API const FName Walking;
+	extern MOVER_API const FName Falling;
+	extern MOVER_API const FName Flying;
+	extern MOVER_API const FName Swimming;
 }
 
 // Commonly-used blackboard object keys
 namespace CommonBlackboard
 {
-	const FName LastFloorResult = TEXT("LastFloor");
-	const FName LastWaterResult = TEXT("LastWater");
-	const FName LastFoundDynamicMovementBase = TEXT("LastFoundDynamicMovementBase");
-	const FName LastAppliedDynamicMovementBase = TEXT("LastAppliedDynamicMovementBase");
-	const FName TimeSinceSupported = TEXT("TimeSinceSupported");
+	extern MOVER_API const FName LastFloorResult;
+	extern MOVER_API const FName LastWaterResult;
 
-	const FName LastModeChangeRecord = TEXT("LastModeChangeRecord");
+	extern MOVER_API const FName LastFoundDynamicMovementBase;
+	extern MOVER_API const FName AccumulatedBasedTransformDelta;
+	extern MOVER_API const FName LastBasedMovementAppliedEventTime;
+
+	extern MOVER_API const FName TimeSinceSupported;
+
+	extern MOVER_API const FName LastModeChangeRecord;
 }
-
 
 /**
  * Filled out by a MovementMode during simulation tick to indicate its ending state, allowing for a residual time step and switching modes mid-tick
@@ -69,7 +75,80 @@ struct FMovementModeTickEndState
 	// Affirms that no state changes were made during this simulation tick. Can help optimizations if modes set this during sim tick.
 	UPROPERTY(BlueprintReadWrite, Category=Mover)
 	bool bEndedWithNoChanges = false;
+};
 
+USTRUCT()
+struct FMoverSchedulingInfo
+{
+	GENERATED_BODY()
+
+	bool ShouldExecuteAtTimeStep(const FMoverTimeStep& TimeStep) const
+	{
+		return bIsFixedDt ? ShouldExecuteAtFrame(TimeStep.ServerFrame) : ShouldExecuteAtTimeMs(TimeStep.BaseSimTimeMs);
+	}
+
+	bool ShouldExecuteAtTime(const FMoverTime& ServerTime) const
+	{
+		return bIsFixedDt ? ShouldExecuteAtFrame(ServerTime.FrameCount) : ShouldExecuteAtTimeMs(ServerTime.TimeMs);
+	}
+
+	bool ShouldExecuteAtFrame(int32 CurrentServerFrame) const
+	{
+		ensureMsgf(bIsFixedDt, TEXT("In variable delta time mode, use ShouldExecuteAtTimeMs"));
+		return (ensure(ServerExecutionTime.FrameCount != INDEX_NONE) && CurrentServerFrame >= ServerExecutionTime.FrameCount);
+	}
+
+	bool ShouldExecuteAtTimeMs(double CurrentServerTimeMs) const
+	{
+		ensureMsgf(!bIsFixedDt, TEXT("In fixed delta time mode, use ShouldExecuteAtFrame"));
+		return (CurrentServerTimeMs >= ServerExecutionTime.TimeMs);
+	}
+
+	bool ShouldRollBackAtTimeStep(const FMoverTimeStep& NewTimeStep) const
+	{
+		return bIsFixedDt ? ShouldRollBackAtFrame(NewTimeStep.ServerFrame) : ShouldRollBackAtTimeMs(NewTimeStep.BaseSimTimeMs);
+	}
+
+	bool ShouldRollBackAtFrame(int32 NewServerFrame) const
+	{
+		ensureMsgf(bIsFixedDt, TEXT("In variable delta time mode, use ShouldRollBackAtTimeMs"));
+		return (ensure(NewServerFrame != INDEX_NONE) && ServerIssuanceTime.FrameCount >= NewServerFrame);
+	}
+
+	bool ShouldRollBackAtTimeMs(double NewServerTimeMs) const
+	{
+		ensureMsgf(!bIsFixedDt, TEXT("In fixed delta time mode, use ShouldRollBackAtFrame"));
+		return (ServerIssuanceTime.TimeMs >= NewServerTimeMs);
+	}
+
+	FString ToString() const
+	{
+		return FString::Printf(TEXT("Issuance: %s | Execution: %s | bIsFixedDt = %d "), *ServerIssuanceTime.ToString(), *ServerExecutionTime.ToString(), bIsFixedDt ? 1 : 0);
+	}
+
+	// Server time at which this scheduled event was issued
+	// bIsFixedDt TRUE: 
+	//	   - ServerIssuanceTime.FrameCount will be valid and set to the backend's GetCurrentSimFrame, i.e. that of the server frame count of the first async step that will be processing this.
+	//     - ServerIssuanceTime.TimeMs MAY be set to ServerIssuanceTime.TimeMs * AsyncFixedDt * 1000, is only here for reference, and it NOT an interpolated time
+	// bIsFixedDt FALSE:
+	//     - ServerIssuanceTime.FrameCount will be invalid, do not use
+	//     - ServerIssuanceTime.TimeMs will be set to the backend's GetCurrentSimTimeMs
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	FMoverTime ServerIssuanceTime;
+
+	// Server time at which this scheduled event should take effect
+	// bIsFixedDt TRUE: 
+	//	   - ServerExecutionTime.FrameCount will be valid and set relative to the backend's GetCurrentSimFrame, i.e. that of the server frame count of the first async step that will be processing this.
+	//     - ServerExecutionTime.TimeMs MAY be set to ServerExecutionTime.FrameCount * AsyncFixedDt * 1000, is only here for reference, and it NOT an interpolated time
+	// bIsFixedDt FALSE:
+	//     - ServerExecutionTime.FrameCount will be invalid, do not use
+	//     - ServerExecutionTime.TimeMs will be set relative to the backend's GetCurrentSimTimeMs
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	FMoverTime ServerExecutionTime;
+
+	// Whether this time was set in the context of a fixed or variable time advance scheme. This should correspond to the backend's IsFixedDt()
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	bool bIsFixedDt = true;
 };
 
 USTRUCT()
@@ -77,71 +156,29 @@ struct FScheduledInstantMovementEffect
 {
 	GENERATED_BODY()
 
-	/** Turns a FInstantMovementEffect into a scheduled one (FScheduledInstantMovementEffect)
-	*	The effect can be scheduled to apply immediately, or scheduled to apply with a delay
-	*   This function should not be called on the game thread
-	*   @param World The world, used to retrieve the current server frame in async mode, or the sim time otherwise
-	*   @param TimeStep the time step of the current or upcoming tick
-	*   @param InstantMovementEffect the effect to schedule
-	*   @param SchedulingDelaySeconds Scheduling delay to ensure it applies on all end points on the same frame (this is only perfectly accurate when simulation dt is fixed)
-	*/
-	static FScheduledInstantMovementEffect ScheduleEffect(UWorld* World, const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect, float SchedulingDelaySeconds = 0.0f);
-
-	bool ShouldExecuteAtFrame(int32 CurrentServerFrame) const
+	void ToString(FAnsiStringBuilderBase& Out) const
 	{
-		ensureMsgf(bIsFixedDt, TEXT("In variable delta time mode, use the version of ShouldExecute that takes a floating point time"));
-		return (CurrentServerFrame >= ExecutionServerFrame);
+		Out.Appendf("Scheduling = %s | Effect = %s", TCHAR_TO_ANSI(*SchedulingInfo.ToString()), Effect.IsValid() ? TCHAR_TO_ANSI(*Effect->ToSimpleString()) : "Invalid");
 	}
 
-	bool ShouldExecuteAtTime(double CurrentServerTime) const
-	{
-		ensureMsgf(!bIsFixedDt, TEXT("In fixed delta time mode, use the version of ShouldExecute that takes a frame number"));
-		return (CurrentServerTime >= ExecutionServerTimeSeconds);
-	}
+	FMoverSchedulingInfo SchedulingInfo;
 
-	void NetSerialize(const FNetSerializeParams& P)
-	{
-		P.Ar.SerializeBits(&bIsFixedDt, 1);
-		if (bIsFixedDt)
-		{
-			P.Ar << ExecutionServerFrame;
-		}
-		else
-		{
-			P.Ar << ExecutionServerTimeSeconds;
-		}
-		
-		Effect->NetSerialize(P.Ar);
-	}
+	TSharedPtr<FInstantMovementEffect> Effect;
+};
+
+USTRUCT()
+struct FScheduledLayeredMove
+{
+	GENERATED_BODY()
 
 	void ToString(FAnsiStringBuilderBase& Out) const
 	{
-		if (bIsFixedDt)
-		{
-			Out.Appendf("ExecutionServerFrame: %d", ExecutionServerFrame);
-		}
-		else
-		{
-			Out.Appendf("ExecutionDateSeconds: %f", ExecutionServerTimeSeconds);
-		}
-
-		Out.Appendf(" | Effect = % s", *(Effect.IsValid() ? Effect->ToSimpleString() : "Invalid"));
+		Out.Appendf("Scheduling = %s | Move = %s", TCHAR_TO_ANSI(*SchedulingInfo.ToString()), Move.IsValid() ? TCHAR_TO_ANSI(*Move->ToSimpleString()) : "Invalid");
 	}
 
-	// Server frame at which this instant movement effect should be applied
-	// Only valid if bIsFixedDt is true, i.e. in fixed time step mode
-	UPROPERTY(VisibleAnywhere, Category = "Mover")
-	int32 ExecutionServerFrame = INDEX_NONE;
+	FMoverSchedulingInfo SchedulingInfo;
 
-	// Server Time (in seconds) after which this instant movement effect should be applied
-	// Only valid if bIsFixedDt is false, i.e. in variable time step mode
-	UPROPERTY(VisibleAnywhere, Category = "Mover")
-	double ExecutionServerTimeSeconds = 0.0;
-
-	UPROPERTY(VisibleAnywhere, Category = "Mover")
-	bool bIsFixedDt = true;
-
-	TSharedPtr<FInstantMovementEffect> Effect;
+	TSharedPtr<FLayeredMoveBase> Move;
 };
 
 /**
@@ -408,18 +445,50 @@ struct FMoverTickEndData
 	FMovementRecord MoveRecord;
 };
 
+
+
+/**
+ * FMoverSimContext: contains information about the systems supporting the active simulation. This is commonly
+ * passed in to in-simulation functions and events.
+ * All objects are guaranteed to exist for the lifetime of any function called with FMoverSimContext as an argument.
+ * Do not cache references to them, as their lifetime is not guaranteed outside of the simulation.
+ */
+USTRUCT(BlueprintType)
+struct FMoverSimContext
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = Mover)
+	TObjectPtr<UMoverSimulation> Simulation = nullptr;
+
+	UPROPERTY(BlueprintReadOnly, Category = Mover)
+	mutable FRollbackBlackboardSimWrapper Blackboard;
+
+	/** 
+	 * Owner of the simulation. True type is dependent on the situation (Actor, MoverComp, SG entity, etc.)
+	 * May be null when its lifetime can't be guaranteed
+	 */
+	UPROPERTY(BlueprintReadOnly, Category=Mover) 
+	TObjectPtr<UObject> SimulationOwner = nullptr;
+};
+
+
 // Input parameters to provide context for SimulationTick functions
 USTRUCT(BlueprintType)
 struct FSimulationTickParams
 {
 	GENERATED_BODY()
 
+	// Information about the systems supporting the active simulation
+	UPROPERTY(BlueprintReadOnly, Category = Mover)
+	FMoverSimContext SimContext;
+
 	// Components involved in movement by the simulation
 	// This will be empty when the simulation is ticked asynchronously
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
 	FMovingComponentSet MovingComps;
 
-	// Blackboard
+	// Blackboard (old style, soon to be removed)
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
 	TObjectPtr<UMoverBlackboard> SimBlackboard;
 
@@ -484,6 +553,10 @@ struct FMoverPredictTrajectoryParams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	bool bDisableGravity = false;
 
+	/** Optional starting time. If not set, prediction will begin from the current sim time. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	TOptional<FMoverTime> OptionalStartTime;
+
  	/** Optional starting sync state. If not set, prediction will begin from the current state. */
  	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
  	TOptional<FMoverSyncState> OptionalStartSyncState;
@@ -515,13 +588,14 @@ struct FMoverSimulationEventData
 
 	using FEventProcessedCallbackPtr = std::function<void(const FMoverSimulationEventData& Data, const FMoverSimEventGameThreadContext& GameThreadContext)>;
 
-	FMoverSimulationEventData(double InEventTimeMs, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
+	FMoverSimulationEventData(const FMoverTimeStep& InEventTime, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
 		: EventProcessedCallback(InEventProcessedCallback)
-		, EventTimeMs(InEventTimeMs)
+		, Context(InEventTime)
 	{
 	}
+
 	FMoverSimulationEventData() {}
-	virtual ~FMoverSimulationEventData() {}
+	virtual ~FMoverSimulationEventData() = default;
 
 	// User must override
 	MOVER_API virtual UScriptStruct* GetScriptStruct() const;
@@ -551,13 +625,37 @@ struct FMoverSimulationEventData
 		EventProcessedCallback = Callback;
 	}
 
+	virtual bool IsEqual(const FMoverSimulationEventData& Other, int32 ServerFrameDiffTolerance = 0) const
+	{
+		return (GetScriptStruct() == Other.GetScriptStruct()) &&
+			(Context.ServerFrame <= Other.Context.ServerFrame + ServerFrameDiffTolerance) &&
+			(Context.ServerFrame >= Other.Context.ServerFrame - ServerFrameDiffTolerance);
+	}
+
 private:
 	// This callback is fired when the event is processed on the game thread
 	// This is called before and in addition to any type based handling
 	FEventProcessedCallbackPtr EventProcessedCallback = nullptr;
 
 public:
-	double EventTimeMs = 0.0;
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FMoverEventContext Context;
+
+	// If true, this event will always re-emit during resimulation and is never added to the
+	// ProcessedEvents dedup list. Set this on event types that represent state changes which
+	// must be faithfully replayed on resim (e.g. gameplay tag adds/removes). Leave false for
+	// punctual one-shot events that the Game Thread has already received and must not see again.
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	bool bReEmitOnResim = false;
+};
+
+// WithCopy = true: EventProcessedCallback is a std::function. FInstancedStruct::InitializeAs falls back to
+// FMemory::Memcpy when WithCopy is absent, which is UB for std::function (shallow copy of internal heap storage).
+// operator= must be used instead so std::function copies correctly.
+template<>
+struct TStructOpsTypeTraits<FMoverSimulationEventData> : public TStructOpsTypeTraitsBase2<FMoverSimulationEventData>
+{
+	enum { WithCopy = true };
 };
 
 USTRUCT()
@@ -565,8 +663,8 @@ struct FMovementModeChangedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FMovementModeChangedEventData(float InEventTimeMs, const FName InPreviousModeName, const FName InNewModeName, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
-		: FMoverSimulationEventData(InEventTimeMs, InEventProcessedCallback)
+	FMovementModeChangedEventData(const FMoverTimeStep& InEventTime, const FName InPreviousModeName, const FName InNewModeName, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
+		: FMoverSimulationEventData(InEventTime, InEventProcessedCallback)
 		, PreviousModeName(InPreviousModeName)
 		, NewModeName(InNewModeName)
 	{
@@ -578,8 +676,31 @@ struct FMovementModeChangedEventData : public FMoverSimulationEventData
 		return FMovementModeChangedEventData::StaticStruct();
 	}
 
+	virtual bool IsEqual(const FMoverSimulationEventData& Other, int32 ServerFrameDiffTolerance = 0) const override
+	{
+		if (Super::IsEqual(Other, ServerFrameDiffTolerance))
+		{
+			const FMovementModeChangedEventData& TypedOther = static_cast<const FMovementModeChangedEventData&>(Other);
+			return (PreviousModeName == TypedOther.PreviousModeName) && (NewModeName == TypedOther.NewModeName);
+		}
+		else
+		{
+			return false;
+		}
+	}
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
 	FName PreviousModeName = NAME_None;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
 	FName NewModeName = NAME_None;
+};
+
+// WithCopy = true: inherited std::function in FMoverSimulationEventData requires operator= for safe copying via FInstancedStruct.
+template<>
+struct TStructOpsTypeTraits<FMovementModeChangedEventData> : public TStructOpsTypeTraitsBase2<FMovementModeChangedEventData>
+{
+	enum { WithCopy = true };
 };
 
 USTRUCT()
@@ -587,8 +708,8 @@ struct FTeleportSucceededEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FTeleportSucceededEventData(float InEventTimeMs, const FVector& InFromLocation, const FQuat& InFromRotation, const FVector& InToLocation, const FQuat& InToRotation)
-		: FMoverSimulationEventData(InEventTimeMs)
+	FTeleportSucceededEventData(const FMoverTimeStep& InEventTime, const FVector& InFromLocation, const FQuat& InFromRotation, const FVector& InToLocation, const FQuat& InToRotation)
+		: FMoverSimulationEventData(InEventTime)
 		, FromLocation(InFromLocation)
 		, FromRotation(InFromRotation)
 		, ToLocation(InToLocation)
@@ -602,10 +723,38 @@ struct FTeleportSucceededEventData : public FMoverSimulationEventData
 		return FTeleportSucceededEventData::StaticStruct();
 	}
 
-	FVector FromLocation;
-	FQuat FromRotation;
-	FVector ToLocation;
-	FQuat ToRotation;
+	virtual bool IsEqual(const FMoverSimulationEventData& Other, int32 ServerFrameDiffTolerance = 0) const override
+	{
+		if (Super::IsEqual(Other, ServerFrameDiffTolerance))
+		{
+			const FTeleportSucceededEventData& TypedOther = static_cast<const FTeleportSucceededEventData&>(Other);
+			return FromLocation.Equals(TypedOther.FromLocation) && FromRotation.Equals(TypedOther.FromRotation) &&
+				ToLocation.Equals(TypedOther.ToLocation) && ToRotation.Equals(TypedOther.ToRotation);
+		}
+		else
+		{
+			return false;
+		}
+	}
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FVector FromLocation = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FQuat FromRotation = FQuat::Identity;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FVector ToLocation = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FQuat ToRotation = FQuat::Identity;
+};
+
+// WithCopy = true: inherited std::function in FMoverSimulationEventData requires operator= for safe copying via FInstancedStruct.
+template<>
+struct TStructOpsTypeTraits<FTeleportSucceededEventData> : public TStructOpsTypeTraitsBase2<FTeleportSucceededEventData>
+{
+	enum { WithCopy = true };
 };
 
 UENUM(BlueprintType)
@@ -619,8 +768,8 @@ struct FTeleportFailedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FTeleportFailedEventData(float InEventTimeMs, const FVector& InFromLocation, const FQuat& InFromRotation, const FVector& InToLocation, const FQuat& InToRotation, ETeleportFailureReason InTeleportFailureReason)
-		: FMoverSimulationEventData(InEventTimeMs)
+	FTeleportFailedEventData(const FMoverTimeStep& InEventTime, const FVector& InFromLocation, const FQuat& InFromRotation, const FVector& InToLocation, const FQuat& InToRotation, ETeleportFailureReason InTeleportFailureReason)
+		: FMoverSimulationEventData(InEventTime)
 		, FromLocation(InFromLocation)
 		, FromRotation(InFromRotation)
 		, ToLocation(InToLocation)
@@ -635,11 +784,91 @@ struct FTeleportFailedEventData : public FMoverSimulationEventData
 		return FTeleportFailedEventData::StaticStruct();
 	}
 
-	FVector FromLocation;
-	FQuat FromRotation;
-	FVector ToLocation;
-	FQuat ToRotation;
-	ETeleportFailureReason TeleportFailureReason;
+	virtual bool IsEqual(const FMoverSimulationEventData& Other, int32 ServerFrameDiffTolerance = 0) const override
+	{
+		if (Super::IsEqual(Other, ServerFrameDiffTolerance))
+		{
+			const FTeleportFailedEventData& TypedOther = static_cast<const FTeleportFailedEventData&>(Other);
+			return FromLocation.Equals(TypedOther.FromLocation) && FromRotation.Equals(TypedOther.FromRotation) &&
+				ToLocation.Equals(TypedOther.ToLocation) && ToRotation.Equals(TypedOther.ToRotation);
+		}
+		else
+		{
+			return false;
+		}
+	}
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FVector FromLocation = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FQuat FromRotation = FQuat::Identity;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FVector ToLocation = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FQuat ToRotation = FQuat::Identity;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	ETeleportFailureReason TeleportFailureReason = ETeleportFailureReason::Reason_NotAvailable;
+};
+
+// WithCopy = true: inherited std::function in FMoverSimulationEventData requires operator= for safe copying via FInstancedStruct.
+template<>
+struct TStructOpsTypeTraits<FTeleportFailedEventData> : public TStructOpsTypeTraitsBase2<FTeleportFailedEventData>
+{
+	enum { WithCopy = true };
+};
+
+USTRUCT()
+struct FMoverGameplayTagChangeEventData : public FMoverSimulationEventData
+{
+	GENERATED_BODY()
+
+	FMoverGameplayTagChangeEventData(const FMoverTimeStep& InEventTime, const FGameplayTag& InTag, bool bInWasAdded, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
+		: FMoverSimulationEventData(InEventTime, InEventProcessedCallback)
+		, Tag(InTag)
+		, bWasAdded(bInWasAdded)
+	{
+		bReEmitOnResim = true;
+	}
+	FMoverGameplayTagChangeEventData()
+	{
+		bReEmitOnResim = true;
+	}
+
+	virtual UScriptStruct* GetScriptStruct() const override
+	{
+		return FMoverGameplayTagChangeEventData::StaticStruct();
+	}
+
+	virtual bool IsEqual(const FMoverSimulationEventData& Other, int32 ServerFrameDiffTolerance = 0) const override
+	{
+		if (Super::IsEqual(Other, ServerFrameDiffTolerance))
+		{
+			const FMoverGameplayTagChangeEventData& TypedOther = static_cast<const FMoverGameplayTagChangeEventData&>(Other);
+			return Tag == TypedOther.Tag && bWasAdded == TypedOther.bWasAdded;
+		}
+		return false;
+	}
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FGameplayTag Tag;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	bool bWasAdded = false;
+
+	// Was this event triggered by an externally-added tag (via AddGameplayTag/RemoveGameplayTag), rather than from within the simulation?
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	bool bIsExternalTag = false;
+};
+
+// WithCopy = true: inherited std::function in FMoverSimulationEventData requires operator= for safe copying via FInstancedStruct.
+template<>
+struct TStructOpsTypeTraits<FMoverGameplayTagChangeEventData> : public TStructOpsTypeTraitsBase2<FMoverGameplayTagChangeEventData>
+{
+	enum { WithCopy = true };
 };
 
 namespace UE::Mover
@@ -648,11 +877,18 @@ namespace UE::Mover
 	{
 		MOVER_API void Reset();
 		MOVER_API void Interpolate(const FSimulationOutputData& From, const FSimulationOutputData& To, float Alpha, double SimTimeMs);
+		bool IsValid() const
+		{
+			return bIsValid && (SyncState.SyncStateCollection.GetDataArray().Num() > 0);
+		}
 
 		FMoverSyncState SyncState;
 		FMoverInputCmdContext LastUsedInputCmd;
 		FMoverDataCollection AdditionalOutputData;
 		TArray<TSharedPtr<FMoverSimulationEventData>> Events;
+		/** Snapshot of all gameplay tags active on the simulation at the end of this tick, as collected from the simulation. */
+		FGameplayTagContainer InternalGameplayTags;
+		bool bIsValid = false;
 	};
 
 	class FSimulationOutputRecord
@@ -675,10 +911,63 @@ namespace UE::Mover
 
 		MOVER_API void Clear();
 
+		/** Remove all queued events whose ServerFrame is >= FromServerFrame. Call this on the first resim frame after a rollback to discard stale predicted events. */
+		MOVER_API void PruneEventsFromFrame(int32 FromServerFrame);
+
+#if !NO_LOGGING
+		// Mover Gameplay Tag Logging
+		FString DebugOwnerName;
+		FString DebugOwnerRole;
+#endif
+
 	private:
 		FData Data[2];
 		TArray<TSharedPtr<FMoverSimulationEventData>> Events;
 		uint8 CurrentIndex = 1;
+
+		// Tracks accumulated post-event InternalGameplayTags across multiple calls to
+		// CreateInterpolatedResult for the same interpolation window. Incremented by
+		// Add() whenever new simulation data arrives; compared in CreateInterpolatedResult to
+		// detect whether the Prev..Curr window has changed since the last call.
+		int32 NextInterpolatedGeneration = 0;
+		int32 LastInterpolatedGeneration = INDEX_NONE;
+		FGameplayTagContainer LastInterpolatedTags;
+
+		// Mover Gameplay Tag Logging
+		void LogTagInterpolate(uint8 PrevIndex, double AtBaseTimeMs, bool bIsInterpolated) const;
 	};
 
 } // namespace UE::Mover
+
+
+// Params used when initiating a change in movement mode
+USTRUCT(BlueprintType)
+struct FModeChangeParams
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	FName DesiredModeName = NAME_None;
+
+	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	bool bShouldReenter = false;
+};
+
+
+
+// Params used when initiating a change in movement mode registration
+USTRUCT(BlueprintType)
+struct FModeRegistrationParams
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	FName ModeName = NAME_None;
+
+	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	TObjectPtr<UBaseMovementMode> ModeObject = nullptr;
+
+	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	bool bIsTheDefaultMode = false;
+
+};

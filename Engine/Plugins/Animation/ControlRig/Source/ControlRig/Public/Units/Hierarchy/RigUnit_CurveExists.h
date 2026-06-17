@@ -25,7 +25,7 @@ struct FRigUnit_CurveExists : public FRigUnit
 	UE_API virtual void Execute() override;
 
 	/**
-	 * The name of the Curve to retrieve the transform for.
+	 * The name of the Curve to check existence for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "CurveName"))
 	FName Curve;

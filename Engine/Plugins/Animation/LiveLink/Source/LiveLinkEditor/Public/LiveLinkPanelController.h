@@ -7,6 +7,7 @@
 #include "Delegates/DelegateCombinations.h"
 #include "Misc/Attribute.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/UnrealType.h"
 
 #define UE_API LIVELINKEDITOR_API
 
@@ -15,11 +16,11 @@ class FLiveLinkClient;
 struct FLiveLinkSourceUIEntry;
 struct FLiveLinkSubjectKey;
 struct FLiveLinkSubjectUIEntry;
-class FLiveLinkSourcesView;
 class SLiveLinkSourceListView;
 class FLiveLinkSubjectsView;
 class FUICommandList;
 class SLiveLinkDataView;
+class SWidget;
 
 namespace ESelectInfo { enum Type : int; }
 typedef TSharedPtr<FLiveLinkSourceUIEntry> FLiveLinkSourceUIEntryPtr;
@@ -40,50 +41,59 @@ public:
 		return SubjectSelectionChangedDelegate;
 	}
 
+	/** Get the widget displaying details for the selected item, whether it's a Source, Subject or Device. */
+	UE_API TSharedRef<SWidget> GetCombinedDetailsWidget();
+
 private:
 	// Bind live link commands 
-	UE_API void BindCommands();
+	void BindCommands();
 	// Handles the source collection changing.
-	UE_API void OnSourcesChangedHandler();
+	void OnSourcesChangedHandler();
 	// Handles the subject collection changing.
-	UE_API void OnSubjectsChangedHandler();
-	// Remove all sources command handlers
-	UE_API bool HasSource() const;
+	void OnSubjectsChangedHandler();
+	// Returns whether there is a source in the list.
+	bool HasSource() const;
 	// Handles the remove source command.
-	UE_API void HandleRemoveSource();
+	void HandleRemoveSource();
 	// Handles the remove all sources command.
-	UE_API void HandleRemoveAllSources();
+	void HandleRemoveAllSources();
 	// Returns whether a source could be removed.
-	UE_API bool CanRemoveSource() const;
+	bool CanRemoveSource() const;
 	// Returns whether a subject can be removed.
-	UE_API bool CanRemoveSubject() const;
+	bool CanRemoveSubject() const;
+	// Returns whether a device can be removed.
+	bool CanRemoveDevice() const;
 	// Returns whethera subject can be paused
-	UE_API bool CanPauseSubject() const;
+	bool CanPauseSubject() const;
 	// Pauses/Unpauses a subject.
-	UE_API void HandlePauseSubject();
+	void HandlePauseSubject();
 	// Handles the remove subject command.
-	UE_API void HandleRemoveSubject();
-	// Recreates the source list data behind the list view.
-	UE_API void RebuildSourceList();
+	void HandleRemoveSubject();
+	// Handles the remove device command.
+	void HandleRemoveDevice();
 	// Recreates the subject list data behind the tree view.
-	UE_API void RebuildSubjectList();
-	// Handles source selection changing.
-	UE_API void OnSourceSelectionChangedHandler(FLiveLinkSourceUIEntryPtr Entry, ESelectInfo::Type SelectionType) const;
+	void RebuildSubjectList();
 	// Hadnles subject selection changing.
-	UE_API void OnSubjectSelectionChangedHandler(FLiveLinkSubjectUIEntryPtr SubjectEntry, ESelectInfo::Type SelectInfo);
-
-	// Sources and subjects live in different tabs in LiveLink Hub.
-	bool bSeparateSourcesSubjects = false;
+	void OnSubjectSelectionChangedHandler(FLiveLinkSubjectUIEntryPtr SubjectEntry, ESelectInfo::Type SelectInfo);
+	// Handles triggering the modified device's OnSettingChanged method.
+	void OnFinishedChangingDeviceProperties(const FPropertyChangedEvent& InPropertyChangedEvent);
+	// Handles triggering LiveLinkClient's OnPropertyChanged method for the modified source.
+	void OnFinishedChangingSourceProperties(const FPropertyChangedEvent& InPropertyChangedEvent);
+	// Returns the index of the details widget that should be shown, according to the current selection.
+	int32 GetCombinedDetailWidgetIndex() const;
 
 public:
 	// Sources view
-	TSharedPtr<FLiveLinkSourcesView> SourcesView;
+	UE_DEPRECATED(5.8, "Use the subjects view instead.")
+	TSharedPtr<class FLiveLinkSourcesView> SourcesView;
 	// Subjects view
 	TSharedPtr<FLiveLinkSubjectsView> SubjectsView;
 	// Reference to connection settings struct details panel
 	TSharedPtr<IDetailsView> SourcesDetailsView;
 	// Reference to the data value struct details panel
 	TSharedPtr<SLiveLinkDataView> SubjectsDetailsView;
+	// Reference to device settings details panel
+	TSharedPtr<IDetailsView> DevicesDetailsView;
 	// LiveLink Client
 	FLiveLinkClient* Client;
 	// Handle to delegate when client sources list has changed
@@ -96,6 +106,12 @@ public:
 	TSharedPtr<FUICommandList> CommandList;
 	// Delegate called when the subject selection changes
 	FOnSubjectSelectionChanged SubjectSelectionChangedDelegate;
+
+private:
+	// Delegate called when a device is added.
+	FDelegateHandle DeviceAddedHandle;
+	// Delegate called when a device is removed.
+	FDelegateHandle DeviceRemovedHandle;
 };
 
 #undef UE_API

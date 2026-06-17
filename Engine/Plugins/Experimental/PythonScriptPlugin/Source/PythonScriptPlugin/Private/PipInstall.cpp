@@ -58,7 +58,7 @@ bool FPipInstall::InitPipInstall()
 	ClearCachedInstallRequirements();
 	if (ReqInLines.IsEmpty())
 	{
-		UE_LOG(LogPython, Display, TEXT("No pip-enabled plugins with python dependencies found, skipping"));
+		UE_LOGF(LogPython, Display, "No pip-enabled plugins with python dependencies found, skipping");
 		// Remove outdated parsed dependency files if there's nothing to install
 		RemoveParsedDependencyFiles();
 		return true;
@@ -193,7 +193,7 @@ FPipInstall::FPipInstall()
 		}
 		else
 		{
-			UE_LOG(LogPython, Warning, TEXT("UE_PIPINSTALL_PATH: Invalid path specified: %s"), *ErrReason.ToString());
+			UE_LOGF(LogPython, Warning, "UE_PIPINSTALL_PATH: Invalid path specified: %ls", *ErrReason.ToString());
 		}
 	}
 	
@@ -379,7 +379,7 @@ void FPipInstall::CheckRemoveOrphanedPackages(const FString& SitePackagesPath)
 	if (DirVisit.bOrphan)
 	{
 		// Remove the entire site-packages dir if everything beneath is orphaned
-		UE_LOG(LogPython, Log, TEXT("PipInstall found orphan plugin site-package directory: %s (removing)"), *SitePackagesPath);
+		UE_LOGF(LogPython, Log, "PipInstall found orphan plugin site-package directory: %ls (removing)", *SitePackagesPath);
 		PlatformFile.DeleteDirectoryRecursively(*SitePackagesPath);
 	}
 	else
@@ -387,7 +387,7 @@ void FPipInstall::CheckRemoveOrphanedPackages(const FString& SitePackagesPath)
 		// Only remove specifically orphaned subdirs if there are some valid hierarchies in site-packages
 		for (const FString& OrphanDir : DirVisit.Orphans)
 		{
-			UE_LOG(LogPython, Log, TEXT("PipInstall found orphan plugin site-package directory: %s (removing)"), *OrphanDir);
+			UE_LOGF(LogPython, Log, "PipInstall found orphan plugin site-package directory: %ls (removing)", *OrphanDir);
 			PlatformFile.DeleteDirectoryRecursively(*OrphanDir);
 		}
 	}
@@ -415,7 +415,7 @@ void FPipInstall::CheckInvalidPipEnv() const
 		return;
 	}
 
-	UE_LOG(LogPython, Display, TEXT("Engine python version (%s) incompatible with venv (%s), recreating..."), TEXT(PY_VERSION), *VenvVersion);
+	UE_LOGF(LogPython, Display, "Engine python version (%ls) incompatible with venv (%ls), recreating...", TEXT(PY_VERSION), *VenvVersion);
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	PlatformFile.DeleteDirectoryRecursively(*PipInstallPath);
@@ -454,7 +454,7 @@ bool FPipInstall::SetupPipEnv(FFeedbackContext* Context, bool bForceRebuild /* =
 	int32 Res = RunPythonCmd(EngineInterp, VenvCmd, Context);
 	if (Res != 0)
 	{
-		UE_LOG(LogPython, Error, TEXT("Unable to create pip install environment (%d)"), Res);
+		UE_LOGF(LogPython, Error, "Unable to create pip install environment (%d)", Res);
 		return false;
 	}
 
@@ -505,7 +505,7 @@ bool FPipInstall::LaunchPipInstallImpl(bool RunAsync, TSharedPtr<ICmdProgressNot
 
 	if (!FPaths::FileExists(ParsedReqsFile))
 	{
-		UE_LOG(LogPython, Warning, TEXT("PipInstaller background task already running"));
+		UE_LOGF(LogPython, Warning, "PipInstaller background task already running");
 		return true;
 	}
 
@@ -778,12 +778,12 @@ int32 FPipInstall::RunPythonCmd(const FString& PythonInterp, const FString& Cmd,
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPipInstall::RunPythonCmd);
 
-	UE_LOG(LogPython, Log, TEXT("Running python command: python %s"), *Cmd);
+	UE_LOGF(LogPython, Log, "Running python command: python %ls", *Cmd);
 
 	int32 OutResult = 0;
 	if (!FLoggedSubprocessSync::Run(OutResult, FPaths::ConvertRelativePathToFull(PythonInterp), Cmd, Context, CmdParser))
 	{
-		UE_LOG(LogPython, Error, TEXT("Unable to create python process"));
+		UE_LOGF(LogPython, Error, "Unable to create python process");
 		return -1;
 	}
 
@@ -794,7 +794,7 @@ bool FPipInstall::RunPipCmdAsync(const FString& PythonInterp, const FString& Cmd
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPipInstall::RunPythonCmd);
 	
-	UE_LOG(LogPython, Log, TEXT("Running background pip install: python %s"), *Cmd);
+	UE_LOGF(LogPython, Log, "Running background pip install: python %ls", *Cmd);
 	BackgroundInstallRunnable = MakeShared<FLoggedSubprocessThread>(FPaths::ConvertRelativePathToFull(PythonInterp), Cmd, Context, CmdParser);
 	BackgroundInstallRunnable->OnCompleted().BindLambda([this, OnCompleted = MoveTemp(OnCompleted)](int32 ReturnCode)
 	{

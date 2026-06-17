@@ -175,7 +175,7 @@ struct FToolMenuEntry
 	UE_API FToolMenuEntry& operator=(const FToolMenuEntry&);
 	UE_API FToolMenuEntry& operator=(FToolMenuEntry&&);
 
-	static UE_API FToolMenuEntry InitMenuEntry(const FName InName, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const TAttribute<FSlateIcon>& InIcon, const FToolUIActionChoice& InAction, const EUserInterfaceActionType UserInterfaceActionType = EUserInterfaceActionType::Button, const FName InTutorialHighlightName = NAME_None);
+	static UE_API FToolMenuEntry InitMenuEntry(const FName InName, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const TAttribute<FSlateIcon>& InIcon, const FToolUIActionChoice& InAction, const EUserInterfaceActionType UserInterfaceActionType = EUserInterfaceActionType::Button, const FName InTutorialHighlightName = NAME_None, const TOptional<FText>& InInputBindingOverride = TOptional<FText>());
 	static UE_API FToolMenuEntry InitMenuEntry(const TSharedPtr< const FUICommandInfo >& InCommand, const TAttribute<FText>& InLabelOverride = TAttribute<FText>(), const TAttribute<FText>& InToolTipOverride = TAttribute<FText>(), const TAttribute<FSlateIcon>& InIconOverride = TAttribute<FSlateIcon>(), const FName InTutorialHighlightName = NAME_None, const TOptional<FName> InNameOverride = TOptional<FName>());
 	static UE_API FToolMenuEntry InitMenuEntry(const FName InNameOverride, const TSharedPtr< const FUICommandInfo >& InCommand, const TAttribute<FText>& InLabelOverride = TAttribute<FText>(), const TAttribute<FText>& InToolTipOverride = TAttribute<FText>(), const TAttribute<FSlateIcon>& InIconOverride = TAttribute<FSlateIcon>(), const FName InTutorialHighlightName = NAME_None);
 	static UE_API FToolMenuEntry InitMenuEntryWithCommandList(const TSharedPtr<const FUICommandInfo>& InCommand, const TSharedPtr<const FUICommandList>& InCommandList, const TAttribute<FText>& InLabelOverride = TAttribute<FText>(), const TAttribute<FText>& InToolTipOverride = TAttribute<FText>(), const TAttribute<FSlateIcon>& InIconOverride = TAttribute<FSlateIcon>(), const FName InTutorialHighlightName = NAME_None, const TOptional<FName> InNameOverride = TOptional<FName>());
@@ -208,9 +208,6 @@ struct FToolMenuEntry
 
 	UE_API void SetCommandList(const TSharedPtr<const FUICommandList>& InCommandList);
 
-	UE_DEPRECATED(5.1, "AddOptionsDropdown is deprecated. Use InitComboButton with bSimpleComboBox=true")
-	UE_API void AddOptionsDropdown(FUIAction InAction, const FOnGetContent InMenuContentGenerator, const TAttribute<FText>& InToolTip = TAttribute<FText>());
-
 	UE_API void AddKeybindFromCommand(const TSharedPtr< const FUICommandInfo >& InCommand);
 
 	UE_API bool IsCommandKeybindOnly() const;
@@ -222,7 +219,7 @@ struct FToolMenuEntry
 	/**
 	 * Show this menu entry in the top-level toolbar section of a toolbar.
 	 *
-	 * Entries of a toolbar submenu can be raised to the top-level of the toolbar. Such top-level entires appear in the
+	 * Entries of a toolbar submenu can be raised to the top-level of the toolbar. Such top-level entries appear in the
 	 * toolbar to the right of the submenu they belong to.
 	 *
 	 * This flag only effects entries within submenus of toolbar-type ToolMenus.
@@ -279,9 +276,6 @@ public:
 	FToolMenuEntryToolBarData ToolBarData;
 
 	FToolMenuEntryWidgetData WidgetData;
-
-	UE_DEPRECATED(5.0, "Use MakeCustomWidget instead")
-	FNewToolMenuWidget MakeWidget;
 
 	/** Optional delegate that returns a widget to use as this menu entry */
 	FNewToolMenuCustomWidget MakeCustomWidget;

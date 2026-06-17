@@ -120,7 +120,7 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 	const bool bUseMidResults = QueryInstance && (QueryInstance->Items.Num() < QueryInstance->DebugData.DebugItems.Num());
 	// no point in checking if QueryInstance != null since bUseMidResults == true guarantees that, PVS-Studio doesn't
 	// understand that invariant though, and we need to disable V595:
-	const TArray<FEnvQueryItem>& Items = bUseMidResults ? QueryInstance->DebugData.DebugItems : ResultItems->Items; //-V595
+	const TArray<FEnvQueryItem>& Items = bUseMidResults ? QueryInstance->DebugData.DebugItems : ResultItems->Items;
 	const TArray<uint8>& RawData = bUseMidResults ? QueryInstance->DebugData.RawData : ResultItems->RawData;
 	const int32 ItemCountLimit = FMath::Clamp(Items.Num(), 0, EQSMaxItemsDrawn);
 	const bool bNoTestsPerformed = QueryInstance != nullptr && QueryInstance->CurrentTest <= 0;
@@ -157,7 +157,7 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 				const FVector Loc = FEQSRenderingHelper::ExtractLocation(ResultItems->ItemType, RawData, Items, ItemIndex);
 				Spheres.Add(FSphere(Radius, Loc, bNoTestsPerformed == false
 					? FLinearColor(FColor::MakeRedToGreenColorFromScalar(NormalizedScore))
-					: FLinearColor(0.2, 1.0, 1.0, 1)));
+					: FLinearColor(0.2f, 1.0f, 1.0f, 1)));
 
 				DebugItems.Add(EQSDebug::FDebugHelper(Loc, Radius));
 
@@ -174,7 +174,7 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 			constexpr bool bLowRadius = false;
 			const float Radius = ItemDrawRadius.X * (bLowRadius ? 0.2f : 1.0f);
 			const FVector Loc = FEQSRenderingHelper::ExtractLocation(ResultItems->ItemType, RawData, Items, 0);
-			Spheres.Add(FSphere(Radius, Loc, FLinearColor(0.0, 1.0, 0.12, 1)));
+			Spheres.Add(FSphere(Radius, Loc, FLinearColor(0.0f, 1.0f, 0.12f, 1)));
 
 			DebugItems.Add(EQSDebug::FDebugHelper(Loc, Radius));
 
@@ -190,7 +190,7 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 				const bool bLowRadius = (HighlightThreshold < FLT_MAX) && (bNoTestsPerformed || (Items[ItemIndex].Score < HighlightThreshold));
 				const float Radius = ItemDrawRadius.X * (bLowRadius ? 0.2f : 1.0f);
 				const FVector Loc = FEQSRenderingHelper::ExtractLocation(ResultItems->ItemType, RawData, Items, ItemIndex);
-				Spheres.Add(FSphere(Radius, Loc, FLinearColor(0.0, 0.2, 0.025, 1)));
+				Spheres.Add(FSphere(Radius, Loc, FLinearColor(0.0, 0.2f, 0.025f, 1)));
 
 				DebugItems.Add(EQSDebug::FDebugHelper(Loc, Radius));
 				
@@ -218,7 +218,7 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 			const bool bLowRadius = (HighlightThreshold < FLT_MAX) && (bNoTestsPerformed || (Items[ItemIndex].Score < HighlightThreshold));
 			const float Radius = ItemDrawRadius.X * (bLowRadius ? 0.2f : 1.0f);
 			const FVector Loc = FEQSRenderingHelper::ExtractLocation(QueryInstance->ItemType, InstanceDebugData.RawData, DebugQueryItems, ItemIndex);
-			Spheres.Add(FSphere(Radius, Loc, FLinearColor(0.0, 0.0, 0.6, 0.6)));
+			Spheres.Add(FSphere(Radius, Loc, FLinearColor(0.0f, 0.0f, 0.6f, 0.6f)));
 
 			auto& DebugHelper = DebugItems[DebugItems.Add(EQSDebug::FDebugHelper(Loc, Radius))];
 			DebugHelper.AdditionalInformation = Details[ItemIndex].FailedDescription;

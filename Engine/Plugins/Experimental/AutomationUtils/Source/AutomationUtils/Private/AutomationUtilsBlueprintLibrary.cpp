@@ -10,6 +10,7 @@
 #include "ImageUtils.h"
 #include "Misc/EngineVersion.h"
 #include "HardwareInfo.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Scalability.h"
 #include "Engine/GameViewportClient.h"
@@ -375,6 +376,24 @@ void UAutomationUtilsBlueprintLibrary::TakeGameplayAutomationScreenshot(const FS
 	FScreenshotRequest::RequestScreenshot(ScreenshotName, false, true);
 }
 
+void UAutomationUtilsBlueprintLibrary::AddAutomationMountPoint(const FString& RootPath)
+{
+	FPackageName::RegisterMountPoint(RootPath, FPaths::AutomationTransientDir());
+}
+
+void UAutomationUtilsBlueprintLibrary::RemoveAutomationMountPoint(const FString& RootPath)
+{
+	FPackageName::UnRegisterMountPoint(RootPath, FPaths::AutomationTransientDir());
+}
+
+void UAutomationUtilsBlueprintLibrary::FinishAllAssetCompilation()
+{
+	// FinishAllCompilation drains the compile workers; FlushRenderingCommands then
+	// drains the completion render commands those workers posted, so callers can
+	// safely destroy compiled assets without racing against ~FMaterial.
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	FlushRenderingCommands();
+}
 
 
 

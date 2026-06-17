@@ -118,12 +118,13 @@ private:
 	void OpenConfig();
 	void SaveConfig();
 	void RunCalibration();
-	void ShowCalibrationRMS();
+	bool CanRunCalibration() const;
+	void ShowCalibrationRMS(bool bInSuccess);
 	void RunAutomaticFrameSelection();
 	void OpenSettings();
 
 	FMetaHumanCalibrationPatternDetector::FDetectedFrame DetectForFrame(int32 InFrame);
-	FMetaHumanCalibrationPatternDetector::FDetectedFrame DetectForFrame(const TMap<FString, FIntVector2>& InCameras,
+	FMetaHumanCalibrationPatternDetector::FDetectedFrame DetectForFrame(const TArray<FMetaHumanCalibrationPatternDetector::FCameraInfo>& InCameras,
 																		const TPair<FString, FString>& InPath);
 
 	void OnDetailsPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent);
@@ -150,6 +151,8 @@ private:
 
 	TStrongObjectPtr<UMetaHumanCalibrationGenerator> Engine;
 	TSharedPtr<FMetaHumanCalibrationGeneratorState> State;
+
+	std::atomic_bool bIsProcessing = false;
 };
 
 #undef LOCTEXT_NAMESPACE

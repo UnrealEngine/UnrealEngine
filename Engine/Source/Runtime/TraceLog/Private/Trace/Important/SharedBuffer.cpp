@@ -7,6 +7,7 @@
 #include "CoreTypes.h"
 #include "Misc/ScopeExit.h"
 #include "Trace/Detail/Atomic.h"
+#include "Trace/Detail/Transport.h"
 #include "Trace/Detail/Important/ImportantLogScope.inl"
 #include "Trace/Platform.h"
 
@@ -38,6 +39,14 @@ static FSharedBuffer* Writer_CreateSharedBuffer(uint32 SizeHint=0)
 		BlockSize += SizeHint + OverheadSize - GBlockSize;
 		BlockSize += GBlockSize - 1;
 		BlockSize &= ~(GBlockSize - 1);
+	}
+
+	// Clamp max aligned block size to the maximum we can send
+	// These huge buffers will be sent uncompressed
+	constexpr uint32 MaxBufferSize = UINT16_MAX - sizeof(FTidPacket);
+	if (BlockSize > MaxBufferSize + OverheadSize)
+	{
+		BlockSize = MaxBufferSize + OverheadSize;
 	}
 
 	void* Block = Writer_MemoryAllocate(BlockSize, alignof(FSharedBuffer));

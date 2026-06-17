@@ -363,6 +363,12 @@ public:
 		return ActorTransform;
 	}
 
+	/** There are times when the skeleton is not set - for example if it has been deleted and we are in an editor window update. In these situations, use this to check before calling GetSkeleton() */
+	bool IsSkeletonValid() const
+	{
+		return Skeleton != nullptr;
+	}
+
 	/** Get the current skeleton we are using. Note that this will return nullptr outside of pre/post update */
 	USkeleton* GetSkeleton() 
 	{ 
@@ -786,9 +792,6 @@ protected:
 		Note that there might be multiple Active at the same time. This will only return the first active one it finds. **/
 	ENGINE_API const FMontageEvaluationState* GetActiveMontageEvaluationState() const;
 
-	UE_DEPRECATED(5.5, "Please use GetSlotGroupInertializationRequestDataMap instead.")
-	ENGINE_API TMap<FName, UE::Anim::FSlotInertializationRequest>& GetSlotGroupInertializationRequestMap();
-	
 	ENGINE_API TMap<FName, FInertializationRequest>& GetSlotGroupInertializationRequestDataMap();
 
 	/** Access montage array data */
@@ -963,15 +966,12 @@ protected:
 	ENGINE_API void UpdateCurvesToEvaluationContext(const FAnimationEvaluationContext& InContext);
 
 	/** Update curves once evaluation has taken place. Mostly pushes curves to materials/morphs */
-	ENGINE_API void UpdateCurvesPostEvaluation(USkeletalMeshComponent* SkelMeshComp);
+	ENGINE_API virtual void UpdateCurvesPostEvaluation(USkeletalMeshComponent* SkelMeshComp);
 
 	/** Check whether we have any active curves */
 	ENGINE_API bool HasActiveCurves() const;
 
 	
-	UE_DEPRECATED(5.3, "Please use AddCurveValue that does not take a FSmartNameMapping.")
-	void AddCurveValue(const FSmartNameMapping& Mapping, const FName& CurveName, float Value) { AddCurveValue(CurveName, Value); }
-
 	/** Add a curve value */
 	ENGINE_API void AddCurveValue(const FName& CurveName, float Value, bool bMorphtarget = false, bool bMaterial = false);
 	
@@ -1135,9 +1135,6 @@ private:
 private:
 	/** Copy of UAnimInstance::MontageInstances data used for update & evaluation */
 	TArray<FMontageEvaluationState> MontageEvaluationData;
-
-	UE_DEPRECATED(5.5, "This property is deprecated. Please use SlotGroupInertializationRequestDataMap instead")
-	TMap<FName, UE::Anim::FSlotInertializationRequest> SlotGroupInertializationRequestMap;
 
 	// Inertialization request for each slot.
 	UPROPERTY(Transient)

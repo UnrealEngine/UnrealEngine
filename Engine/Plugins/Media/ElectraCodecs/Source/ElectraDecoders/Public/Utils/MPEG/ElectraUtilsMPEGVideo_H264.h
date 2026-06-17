@@ -2,10 +2,14 @@
 
 #pragma once
 
-#include <CoreMinimal.h>
-#include <Containers/Array.h>
+#include "CoreTypes.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "Templates/UniquePtr.h"
+#include "Templates/SharedPointer.h"
+#include "Misc/Timespan.h"
 #include "Utilities/ElectraBitstream.h"
-#include "ElectraDecodersUtils.h"
+#include "ElectraDecodersTypes.h"
 
 #define UE_API ELECTRADECODERS_API
 
@@ -61,11 +65,11 @@ namespace ElectraDecodersUtil
 				uint32 ue_v()
 				{
 					int32 lz = -1;
-					for(uint32 b = 0; b == 0; ++lz)
+					for(uint32 b=0; b==0 && GetRemainingBits(); ++lz)
 					{
 						b = GetBits(1);
 					}
-					if (lz)
+					if (lz >= 0 && GetRemainingBits() >= lz)
 					{
 						return ((1 << lz) | GetBits(lz)) - 1;
 					}
@@ -628,6 +632,13 @@ namespace ElectraDecodersUtil
 				{ return ProfileCompatibility; }
 				inline uint8 GetAVCLevelIndication() const
 				{ return AVCLevelIndication; }
+
+				inline uint8 GetChromaFormat() const
+				{ return ChromaFormat; }
+				inline uint8 GetBitDepthLuma() const
+				{ return 8 + BitDepthLumaMinus8; }
+				inline uint8 GetBitDepthChroma() const
+				{ return 8+ BitDepthChromaMinus8; }
 
 				inline FString GetCodecSpecifierRFC6381(const TCHAR* InPrefix) const
 				{ return FString::Printf(TEXT("%s.%02x%02x%02x"), InPrefix, GetAVCProfileIndication(), GetProfileCompatibility(), GetAVCLevelIndication()); }

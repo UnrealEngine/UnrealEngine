@@ -5,8 +5,14 @@
 	"Description": "",
 	"Plugins": [
 		{
-			"Name": "RawInput",
-			"Enabled": true
+			"Name": "GameInputWindows",
+			"Enabled": true,
+			"SupportedTargetPlatforms": [
+				"Win64"
+			],
+			"TargetDenyList": [
+				"Server"
+			]
 		},
 		{
 			"Name": "ModelingToolsEditorMode",

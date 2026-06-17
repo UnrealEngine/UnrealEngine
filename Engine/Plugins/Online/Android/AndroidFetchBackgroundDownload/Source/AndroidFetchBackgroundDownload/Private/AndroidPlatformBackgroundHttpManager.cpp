@@ -18,12 +18,20 @@
 #include "Android/AndroidJavaEnv.h"
 #include "Android/AndroidJNI.h"
 #include "Android/AndroidApplication.h"
+#include "Android/AndroidPlatformFile.h"
 
 #include "Containers/UnrealString.h"
-
 #include "Misc/Paths.h"
 
 #include "HAL/IConsoleManager.h"
+
+#include "BuildSettings.h"
+
+#include "HAL/PlatformProcess.h"
+
+#if USE_ANDROID_JNI
+extern void AndroidThunkCpp_SetSharedPreferenceString(const FString& Group, const FString& Key, const FString& Value);
+#endif
 
 #if UE_BUILD_SHIPPING
 // always clear any exceptions in shipping
@@ -48,15 +56,20 @@ static TAutoConsoleVariable<bool> CVarEnableCellularHandling(
 	false,
 	TEXT("Enable/disable Cellular handling in the Java layer"),
 	ECVF_Default);
+static TAutoConsoleVariable<bool> CVarStopOldJobBeforeStartingNew(
+	TEXT("bgdl.StopOldJobBeforeStartingNew"),
+	true,
+	TEXT("Enable/disable stopping for old background jobs before starting new"),
+	ECVF_Default);
 
 //Call backs called by the JNI java systems to call back into C++ code in this AndroidPlatformBackgroundHttpManager
 namespace FAndroidBackgroundDownloadDelegates
 {
 	DECLARE_DELEGATE_TwoParams(FAndroidBackgroundDownload_OnWorkerStart, FString /*WorkID*/, jobject /*UnderlyingWorker*/);
 	DECLARE_DELEGATE_TwoParams(FAndroidBackgroundDownload_OnWorkerStop, FString /*WorkID*/, jobject /*UnderlyingWorker*/);
-	DECLARE_DELEGATE_FourParams(FAndroidBackgroundDownload_OnProgress, jobject /*UnderlyingWorker*/, FString /*RequestID*/, int64_t /*BytesWrittenSinceLastCall*/, int64_t /*TotalBytesWritten*/);
-	DECLARE_DELEGATE_FourParams(FAndroidBackgroundDownload_OnComplete, jobject /*UnderlyingWorker*/, FString /*RequestID*/, FString /*CompleteLocation*/, bool /*bWasSuccess*/);
-	DECLARE_DELEGATE_SixParams(FAndroidBackgroundDownload_OnMetrics, jobject /*UnderlyingWorker*/, FString /*RequestID*/, int64_t /*TotalBytesDownloaded*/, int64_t /*DownloadDuration*/, int64_t /*DownloadStartTimeUTC*/, int64_t /*DownloadEndTimeUTC*/);
+	DECLARE_DELEGATE_FourParams(FAndroidBackgroundDownload_OnProgress, jobject /*UnderlyingWorker*/, FString /*DestinationLocation*/, int64_t /*TotalBytesWritten*/, int64_t /*BytesWrittenSinceLastCall*/);
+	DECLARE_DELEGATE_ThreeParams(FAndroidBackgroundDownload_OnComplete, jobject /*UnderlyingWorker*/, FString /*DestinationLocation*/, bool /*bWasSuccess*/);
+	DECLARE_DELEGATE_SixParams(FAndroidBackgroundDownload_OnMetrics, jobject /*UnderlyingWorker*/, FString /*DestinationLocation*/, int64_t /*TotalBytesDownloaded*/, int64_t /*DownloadDuration*/, int64_t /*DownloadStartTimeUTC*/, int64_t /*DownloadEndTimeUTC*/);
 	DECLARE_DELEGATE_TwoParams(FAndroidBackgroundDownload_OnAllComplete, jobject /*UnderlyingWorker*/, bool /*bDidAllRequestsSucceed*/);
 	DECLARE_DELEGATE_TwoParams(FAndroidBackgroundDownload_OnTickWorkerThread, JNIEnv*, jobject /*UnderlyingWorker*/);
 
@@ -149,7 +162,7 @@ bool FAndroidPlatformBackgroundHttpManager::HandleRequirementsCheck()
 	
 	const bool bAreRequirementsSupported = bSupportsJNI && bEnabledInConfigRules;
 	
-	UE_LOG(LogBackgroundHttpManager, Display, TEXT("HandleRequirementsCheck results bAreRequirementsSupported:%d | bSupportsJNI:%d | bEnabledInConfigRules:%d"), static_cast<int>(bAreRequirementsSupported), static_cast<int>(bSupportsJNI), static_cast<int>(bEnabledInConfigRules));
+	UE_LOGF(LogBackgroundHttpManager, Display, "HandleRequirementsCheck results bAreRequirementsSupported:%d | bSupportsJNI:%d | bEnabledInConfigRules:%d", static_cast<int>(bAreRequirementsSupported), static_cast<int>(bSupportsJNI), static_cast<int>(bEnabledInConfigRules));
 	return bAreRequirementsSupported;
 }
 
@@ -157,7 +170,7 @@ bool FAndroidPlatformBackgroundHttpManager::HandleConfigRulesSettings()
 {
 	EAndroidBackgroundDownloadConfigRulesSetting ConfigRuleSetting = GetAndroidBackgroundDownloadConfigRulesSetting();
 
-	UE_LOG(LogBackgroundHttpManager, Display, TEXT("HandleConfigRulesSettings result: %s"), *LexToString(ConfigRuleSetting));
+	UE_LOGF(LogBackgroundHttpManager, Display, "HandleConfigRulesSettings result: %ls", *LexToString(ConfigRuleSetting));
 
 	//If we have no ConfigRulesSetting or the one we have is set to enabled, then we can turn on this feature
 	if (ConfigRuleSetting == EAndroidBackgroundDownloadConfigRulesSetting::Disabled)
@@ -170,11 +183,30 @@ bool FAndroidPlatformBackgroundHttpManager::HandleConfigRulesSettings()
 	return true;
 }
 
-void FAndroidPlatformBackgroundHttpManager::Initialize()
+void FAndroidPlatformBackgroundHttpManager::Initialize(bool bClearPreExistingRequestsAtStartup)
 {	
 	//Cancel any initial BackgroundHttpWork that is still running as this was kicked off by a previous run of the game
 	//and now that we are foregrounded we should wait to do that work until requested again.
 	FUEWorkManagerNativeWrapper::CancelBackgroundWork(BackgroundHTTPWorkID);
+
+	// If the boolean is true, wipe the temp files. It may take a while for the Java side to quit, so keep trying until no
+	// files are removed. The Java side, if still active, will see the file deletion as a failed attempt, and will keep
+	// on trying to download the file, until it's cleaned up.
+	if (bClearPreExistingRequestsAtStartup)
+	{
+		int AttemptsLeft = 4;
+		while (AttemptsLeft > 0)
+		{
+			const int NumDeleted = DeleteAllTemporaryFiles(true, nullptr);
+			if (NumDeleted == 0)
+				break;
+			else
+			{
+				FPlatformProcess::Sleep(0.25f);
+				--AttemptsLeft;
+			}
+		} 
+	}
 
 	//Update cellular preference in case if download was allowed to go over cellular from notification.
 	CellularPreference = FPlatformMisc::GetCellularPreference();
@@ -186,9 +218,22 @@ void FAndroidPlatformBackgroundHttpManager::Initialize()
 	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnMetrics.BindSP(this, &FAndroidPlatformBackgroundHttpManager::Java_OnDownloadMetrics);
 	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnAllComplete.BindSP(this, &FAndroidPlatformBackgroundHttpManager::Java_OnAllDownloadsComplete);
 	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnTickWorkerThread.BindSP(this, &FAndroidPlatformBackgroundHttpManager::Java_OnTick);
- 
+
+	AndroidThunkCpp_SetSharedPreferenceString(TEXT("BackgroundPreferences"), TEXT("TempDownloadRootPath"), FBackgroundHttpFileHashHelper().GetTemporaryRootPath());
+
 	AndroidBackgroundHTTPManagerDefaultLocalizedText.InitFromIniSettings("AndroidFetchBackgroundDownload");
-	FBackgroundHttpManagerImpl::Initialize();
+	FBackgroundHttpManagerImpl::Initialize(bClearPreExistingRequestsAtStartup);
+
+	// we download to our temporary root path, and then in a subdirectory named after our branch name;
+	// this way, the fetch managers can cleanup stuff they don't know (e.g. downloaded temp files from older versions)
+	bool bSuccess = false;
+	const FString BuildDownloadPath = FPaths::Combine(FBackgroundHttpFileHashHelper::GetTemporaryRootPath(), BuildSettings::GetBranchName());
+	if (IAndroidPlatformFile::GetPlatformPhysical().CreateDirectory(*FBackgroundHttpFileHashHelper::GetTemporaryRootPath())) {
+		bSuccess = IAndroidPlatformFile::GetPlatformPhysical().CreateDirectory(*BuildDownloadPath);
+	}
+	if (!bSuccess) {
+		UE_LOGF(LogBackgroundHttpManager, Display, "Failed to create build temp download path: %ls", *BuildDownloadPath);
+	}
 }
 
 void FAndroidPlatformBackgroundHttpManager::Shutdown()
@@ -218,9 +263,14 @@ void FAndroidPlatformBackgroundHttpManager::SetCellularPreference(int32 Value)
 	FPlatformMisc::SetCellularPreference(Value);
 }
 
+void FAndroidPlatformBackgroundHttpManager::SetLimitedDataPreference(int32 Value)
+{
+	// Not implemented yet, as it is not used.
+}
+
 void FAndroidPlatformBackgroundHttpManager::ActivatePendingRequests()
 {
-	UE_LOG(LogBackgroundHttpManager, VeryVerbose, TEXT("ActivatePendingRequests called"));
+	UE_LOGF(LogBackgroundHttpManager, VeryVerbose, "ActivatePendingRequests called");
 
 	const bool bForceRequeueFlagged = FPlatformAtomics::InterlockedExchange(&bShouldForceWorkerRequeue, false);
 	bool bForceActiveRequestsToRequeue = false;
@@ -230,7 +280,7 @@ void FAndroidPlatformBackgroundHttpManager::ActivatePendingRequests()
 		{
 			int32 ActiveRequestCount = ActiveRequests.Num();
 			bForceActiveRequestsToRequeue = (ActiveRequestCount > 0);
-			UE_LOG(LogBackgroundHttpManager, Display, TEXT("Found %d active requests to force requeue."), ActiveRequestCount);
+			UE_LOGF(LogBackgroundHttpManager, Display, "Found %d active requests to force requeue.", ActiveRequestCount);
 		}
 	}
 	
@@ -239,15 +289,69 @@ void FAndroidPlatformBackgroundHttpManager::ActivatePendingRequests()
 		FRWScopeLock ScopeLock(PendingRequestLock, SLT_ReadOnly);
 		bHasPendingRequests = (PendingStartRequests.Num() > 0);
 
-		UE_LOG(LogBackgroundHttpManager, VeryVerbose, TEXT("bHasPendingRequests: %d"), static_cast<int>(bHasPendingRequests));
+		UE_LOGF(LogBackgroundHttpManager, VeryVerbose, "bHasPendingRequests: %d", static_cast<int>(bHasPendingRequests));
 	}
 
 	//Queue up all PendingRequests and ActiveRequests with the underlying UEDownloadWorker layer
 	//Requires us to have PendingRequests or have flagged ActiveRequests for a re-queue
 	if (bHasPendingRequests || bForceActiveRequestsToRequeue)
 	{
-		UE_CLOG(bHasPendingRequests, LogBackgroundHttpManager, Display, TEXT("Found PendingRequests to activate"));
-		UE_CLOG(bForceActiveRequestsToRequeue, LogBackgroundHttpManager, Display, TEXT("Forcing Found ActiveRequests to requeue"));
+		UE_CLOGF(bHasPendingRequests, LogBackgroundHttpManager, Display, "Found PendingRequests to activate");
+		UE_CLOGF(bForceActiveRequestsToRequeue, LogBackgroundHttpManager, Display, "Forcing Found ActiveRequests to requeue");
+
+		// If the worker is still running, we have to try and stop it.
+		if (CVarStopOldJobBeforeStartingNew.GetValueOnAnyThread())
+		{
+			const auto IsRunningOpt = FUEWorkManagerNativeWrapper::CheckIfBackgroundWorkerIsRunning(BackgroundHTTPWorkID);
+			if (!IsRunningOpt.IsSet())
+			{
+				static bool HasReportedCheckIfBackgroundWorkIsRunningFailing = false;
+				if (!HasReportedCheckIfBackgroundWorkIsRunningFailing)
+				{
+					HasReportedCheckIfBackgroundWorkIsRunningFailing = true;
+					UE_LOGF(LogBackgroundHttpManager, Display, "Failed to check if background work ID is already, acting as if it returned false");
+				}
+			} 
+			else if (IsRunningOpt.GetValue())
+			{
+				if (!JobStopData.IsSet())
+				{
+					// This is the first time we're noticing this! Tell the manager to quit the job, and remember when we did this.
+					UE_LOGF(LogBackgroundHttpManager, Display, "Job with background workID %ls is already running, stopping it now.", *BackgroundHTTPWorkID);
+					FUEWorkManagerNativeWrapper::CancelBackgroundWork(BackgroundHTTPWorkID);
+					JobStopData = FJobStopData{};
+					return;
+				}
+				else
+				{
+					constexpr int MaxStopWaitTime = 30;
+					const float StoppedSecsAgo = JobStopData->GetWaitTimeInSeconds();
+					if (StoppedSecsAgo < MaxStopWaitTime)
+					{
+						// Let's wait a little longer.
+						const int32 StoppedSecsAgoInt = static_cast<int32>(StoppedSecsAgo);
+						if (JobStopData->LastReportedSecs != StoppedSecsAgoInt)
+						{
+							JobStopData->LastReportedSecs = StoppedSecsAgoInt;
+							UE_LOGF(LogBackgroundHttpManager, Display, "Job with background workID %ls has been stopping for %d secs now", *BackgroundHTTPWorkID, StoppedSecsAgoInt);
+						}
+						return;
+					}
+					else
+					{
+						// We've waited the maximum amount of seconds. Proceed.
+						UE_LOGF(LogBackgroundHttpManager, Warning, "Job with background workID %ls still not stopped after %d secs, continuing", *BackgroundHTTPWorkID, MaxStopWaitTime);
+						JobStopData.Reset();
+					}
+				}
+			}
+			else if (JobStopData.IsSet())
+			{
+				// We were waiting before, but now it stopped.
+				UE_LOGF(LogBackgroundHttpManager, Display, "Job with background workID %ls stopped in %d secs", *BackgroundHTTPWorkID, static_cast<int32>(JobStopData->GetWaitTimeInSeconds()));
+				JobStopData.Reset();
+			}
+		}
 
 		// UEDownloadWorker.java actively reads and _removes_ this setting, so setting it every time we schedule a request.
 		FPlatformMisc::SetCellularPreference(CellularPreference);
@@ -287,7 +391,7 @@ void FAndroidPlatformBackgroundHttpManager::ActivatePendingRequests()
 					//Now clear all PendingStartRequests now that they will be processed
 					PendingStartRequests.Empty();
 
-					UE_LOG(LogBackgroundHttpManager, Display, TEXT("Adding %d PendingStartRequests to RequestsToSendToJavaLayer"), RequestsToSendToJavaLayer.Num());
+					UE_LOGF(LogBackgroundHttpManager, Display, "Adding %d PendingStartRequests to RequestsToSendToJavaLayer", RequestsToSendToJavaLayer.Num());
 				}
 				
 
@@ -296,9 +400,9 @@ void FAndroidPlatformBackgroundHttpManager::ActivatePendingRequests()
 				{
 					FRWScopeLock ScopeLock(ActiveRequestLock, SLT_Write);
 					
-					UE_LOG(LogBackgroundHttpManager, Display, TEXT("Adding %d currently ActiveRequests back to RequestsToSendToJavaLayer"), ActiveRequests.Num());
+					UE_LOGF(LogBackgroundHttpManager, Display, "Adding %d currently ActiveRequests back to RequestsToSendToJavaLayer", ActiveRequests.Num());
 
-					for (FBackgroundHttpRequestPtr& Request : ActiveRequests)
+					for (const FBackgroundHttpRequestPtr& Request : ActiveRequests)
 					{
 						FAndroidBackgroundHttpRequestPtr AndroidRequest = StaticCastSharedPtr<FAndroidPlatformBackgroundHttpRequest>(Request);
 						if (ensureAlwaysMsgf(AndroidRequest.IsValid(), TEXT("Unexpected illegal non-Android request in ActiveRequests!")))
@@ -319,18 +423,18 @@ void FAndroidPlatformBackgroundHttpManager::ActivatePendingRequests()
 
 					//Fix up NumCurrentlyActiveRequests
 					NumCurrentlyActiveRequests = ActiveRequests.Num();
-					UE_LOG(LogBackgroundHttpManager, VeryVerbose, TEXT("New ActiveRequests list size: %d"), NumCurrentlyActiveRequests);
+					UE_LOGF(LogBackgroundHttpManager, VeryVerbose, "New ActiveRequests list size: %d", NumCurrentlyActiveRequests);
 				}
 			}
 
 			//Go through and convert these requests to a JSON blob representing a DownloadDescription and attach it to our DownloadDescription list
-			UE_LOG(LogBackgroundHttpManager, Display, TEXT("Adding %d requests to UEDownloadableWorker's DownloadDescription list for active work to be done."), RequestsToSendToJavaLayer.Num());
+			UE_LOGF(LogBackgroundHttpManager, Display, "Adding %d requests to UEDownloadableWorker's DownloadDescription list for active work to be done.", RequestsToSendToJavaLayer.Num());
 			for (FAndroidBackgroundHttpRequestPtr& Request : RequestsToSendToJavaLayer)
 			{
 				const FString RequestJSONString = Request->ToJSon();
 				FScopedJavaObject<jstring> JavaJSONString = FJavaHelper::ToJavaString(Env, RequestJSONString);
 				FScopedJavaObject<jobject> Description = NewScopedJavaObject(Env, Env->CallStaticObjectMethod(FAndroidPlatformBackgroundHttpManager::JavaInfo.DownloadDescriptionClass, FAndroidPlatformBackgroundHttpManager::JavaInfo.CreateDownloadDescriptionFromJsonMethod, *JavaJSONString));
-				UE_LOG(LogBackgroundHttpManager, VeryVerbose, TEXT("Generated JSON for request %s. || %s"), *Request->GetRequestID(), *RequestJSONString);
+				UE_LOGF(LogBackgroundHttpManager, VeryVerbose, "Generated JSON for request %ls. || %ls", *Request->GetRequestID(), *RequestJSONString);
 
 				bool bAddedRequestAsDescription = FJavaWrapper::CallBooleanMethod(Env, *DescriptionArray, ArrayPutMethod, *Description);
 				if (!bAddedRequestAsDescription)
@@ -384,12 +488,12 @@ void FAndroidPlatformBackgroundHttpManager::ActivatePendingRequests()
 				FText UpdatedContentText = FText::Format(AndroidBackgroundHTTPManagerDefaultLocalizedText.DefaultNotificationText_Content.GetText(), Arguments);
 				WorkParams.AddDataToWorkerParameters(FAndroidNativeDownloadWorkerParameterKeys::NOTIFICATION_CONTENT_TEXT_KEY, UpdatedContentText);
 
-				UE_LOG(LogBackgroundHttpManager, Display, TEXT("Attempting to schedule UEDownloadableWorker for background work. DownloadDescriptionList FileName:%s"), *FileNameForDownloadDescList);
+				UE_LOGF(LogBackgroundHttpManager, Display, "Attempting to schedule UEDownloadableWorker for background work. DownloadDescriptionList FileName:%ls", *FileNameForDownloadDescList);
 				bDidSuccessfullyScheduleWork  = FUEWorkManagerNativeWrapper::ScheduleBackgroundWork(BackgroundHTTPWorkID, WorkParams);
 			}
 			else
 			{
-				UE_LOG(LogBackgroundHttpManager, Error, TEXT("Failed to write DownloadDescriptionList FileName:%s"), *FileNameForDownloadDescList);
+				UE_LOGF(LogBackgroundHttpManager, Error, "Failed to write DownloadDescriptionList FileName:%ls", *FileNameForDownloadDescList);
 			}
 
 			if (ensureAlwaysMsgf(bDidSuccessfullyScheduleWork, TEXT("Failure to schedule background download worker!")))
@@ -403,7 +507,7 @@ void FAndroidPlatformBackgroundHttpManager::ActivatePendingRequests()
 			//We failed to schedule our background worker due to some error, so need to handle error case
 			else
 			{
-				UE_LOG(LogBackgroundHttpManager, Error, TEXT("Failed to schedule background download worker!"));
+				UE_LOGF(LogBackgroundHttpManager, Error, "Failed to schedule background download worker!");
 
 				//Go through and mark all requests as completed so that they can all send failure completions since our worker failed to schedule
 				for (FAndroidBackgroundHttpRequestPtr& Request : RequestsToSendToJavaLayer)
@@ -414,7 +518,7 @@ void FAndroidPlatformBackgroundHttpManager::ActivatePendingRequests()
 		}
 	}
 
-	UE_LOG(LogBackgroundHttpManager, VeryVerbose, TEXT("ActivatePendingRequests complete"));
+	UE_LOGF(LogBackgroundHttpManager, VeryVerbose, "ActivatePendingRequests complete");
 }
 
 void FAndroidPlatformBackgroundHttpManager::HandleJavaWorkerReconciliation()
@@ -429,17 +533,17 @@ void FAndroidPlatformBackgroundHttpManager::HandleJavaWorkerReconciliation()
 		const bool bShouldForceWorkerRequeueCopy = FPlatformAtomics::AtomicRead(&bShouldForceWorkerRequeue);
 		if (!bShouldForceWorkerRequeueCopy)
 		{
-			UE_LOG(LogBackgroundHttpManager, Display, TEXT("Completing all still active requests with an error as our worker ended with a terminal state while it was still downloading..."));
+			UE_LOGF(LogBackgroundHttpManager, Display, "Completing all still active requests with an error as our worker ended with a terminal state while it was still downloading...");
 			ForceCompleteAllUnderlyingJavaActiveRequestsWithError();
 		}
 		else
 		{
-			UE_LOG(LogBackgroundHttpManager, Display, TEXT("bWorkerHadTerminalFinish set but ignored as Worker is pending forced requeue"));
+			UE_LOGF(LogBackgroundHttpManager, Display, "bWorkerHadTerminalFinish set but ignored as Worker is pending forced requeue");
 		}
 	}
 	else if (bWorkerHadTerminalFinishCopy)
 	{
-		UE_LOG(LogBackgroundHttpManager, Display, TEXT("bWorkerHadTerminalFinish set but ignored as Worker is pending a new worker start"));
+		UE_LOGF(LogBackgroundHttpManager, Display, "bWorkerHadTerminalFinish set but ignored as Worker is pending a new worker start");
 	}
 }
 
@@ -448,33 +552,33 @@ void FAndroidPlatformBackgroundHttpManager::HandlePendingCompletes()
 	const bool bShouldProcessCompletes = FPlatformAtomics::InterlockedExchange(&bHasPendingCompletes, false);
 	if (bShouldProcessCompletes)
 	{
-		TArray<FBackgroundHttpRequestPtr> RequestsToComplete;
+		TArray<FAndroidBackgroundHttpRequestPtr> RequestsToComplete;
 		//Populate list of requests waiting on completion handling
 		{
 			FRWScopeLock ScopeLock(ActiveRequestLock, SLT_ReadOnly);
 
-			for (FBackgroundHttpRequestPtr Request : ActiveRequests)
+			for (const FBackgroundHttpRequestPtr& Request : ActiveRequests)
 			{
-				if (HasUnderlyingJavaCompletedRequest(Request))
+				FAndroidBackgroundHttpRequestPtr AndroidRequest = StaticCastSharedPtr<FAndroidPlatformBackgroundHttpRequest>(Request);
+				if (HasUnderlyingJavaCompletedRequest(AndroidRequest))
 				{
-					RequestsToComplete.Add(Request);
+					RequestsToComplete.Add(MoveTemp(AndroidRequest));
 				}
 			}	
 		}
 
 		//Actually complete requests. The CompleteWithExistingResponseData call should end up removing requests from our ActiveRequests list
-		if (RequestsToComplete.Num() > 0)
+		for (const FAndroidBackgroundHttpRequestPtr& Request : RequestsToComplete)
 		{
-			for (FBackgroundHttpRequestPtr Request : RequestsToComplete)
-			{
-				FString ExistingFilePath;
-				int64 ExistingFileSize;
-				const bool bDoesCompleteFileExist = CheckForExistingCompletedDownload(Request, ExistingFilePath, ExistingFileSize);
+			Request->SendDownloadProgressUpdate();
 
-				EHttpResponseCodes::Type ResponseCodeToUse = bDoesCompleteFileExist ? EHttpResponseCodes::Ok : EHttpResponseCodes::Unknown;
-				FBackgroundHttpResponsePtr NewResponseWithExistingFile = FPlatformBackgroundHttp::ConstructBackgroundResponse(ResponseCodeToUse, ExistingFilePath);
-				Request->CompleteWithExistingResponseData(NewResponseWithExistingFile);
-			}
+			FString ExistingFilePath;
+			int64 ExistingFileSize;
+			const bool bDoesCompleteFileExist = CheckForExistingCompletedDownload(Request, ExistingFilePath, ExistingFileSize);
+
+			EHttpResponseCodes::Type ResponseCodeToUse = bDoesCompleteFileExist ? EHttpResponseCodes::Ok : EHttpResponseCodes::Unknown;
+			FBackgroundHttpResponsePtr NewResponseWithExistingFile = FPlatformBackgroundHttp::ConstructBackgroundResponse(ResponseCodeToUse, ExistingFilePath);
+			Request->CompleteWithExistingResponseData(NewResponseWithExistingFile);
 		}
 	}
 }
@@ -482,7 +586,7 @@ void FAndroidPlatformBackgroundHttpManager::HandlePendingCompletes()
 void FAndroidPlatformBackgroundHttpManager::UpdateRequestProgress()
 {
 	FRWScopeLock ScopeLock(ActiveRequestLock, SLT_ReadOnly);
-	for (FBackgroundHttpRequestPtr& Request : ActiveRequests)
+	for (const FBackgroundHttpRequestPtr& Request : ActiveRequests)
 	{
 		FAndroidBackgroundHttpRequestPtr AndroidRequest = StaticCastSharedPtr<FAndroidPlatformBackgroundHttpRequest>(Request);
 		if (ensureAlwaysMsgf(AndroidRequest.IsValid(), TEXT("Invalid request in Active Requests!")))
@@ -492,29 +596,26 @@ void FAndroidPlatformBackgroundHttpManager::UpdateRequestProgress()
 	}
 }
 
-FAndroidBackgroundHttpRequestPtr FAndroidPlatformBackgroundHttpManager::FindRequestByID(FString RequestID)
+FAndroidBackgroundHttpRequestPtr FAndroidPlatformBackgroundHttpManager::FindRequestByDestinationLocation(const FString& DestinationLocation)
 {
-	FAndroidBackgroundHttpRequestPtr ReturnedPtr = nullptr;
-
 	FRWScopeLock ScopeLock(ActiveRequestLock, SLT_ReadOnly);
-	for (FBackgroundHttpRequestPtr& Request : ActiveRequests)
+	for (const FBackgroundHttpRequestPtr& Request : ActiveRequests)
 	{
-		if (Request->GetRequestID().Equals(RequestID))
+        FAndroidBackgroundHttpRequestPtr AndroidRequest = StaticCastSharedPtr<FAndroidPlatformBackgroundHttpRequest>(Request);
+		if (AndroidRequest->DestinationLocation.Equals(DestinationLocation))
 		{
-			ReturnedPtr = StaticCastSharedPtr<FAndroidPlatformBackgroundHttpRequest>(Request);
-			break;
+			return AndroidRequest;
 		}
 	}
 
-	return ReturnedPtr;
+	return nullptr;
 }
 
 void FAndroidPlatformBackgroundHttpManager::PauseRequest(FBackgroundHttpRequestPtr Request)
 {
 	if (ensureAlwaysMsgf(IsInGameThread(), TEXT("Should only ever call PauseRequest from GameThread! Can not pause!")))
 	{
-		const FString RequestID = Request->GetRequestID();
-		UE_LOG(LogBackgroundHttpManager, Verbose, TEXT("PauseRequest called on %s"), *RequestID);
+		UE_LOGF(LogBackgroundHttpManager, Verbose, "PauseRequest called on %ls", *Request->GetRequestID());
 
 		//Flag our request as paused
 		FAndroidBackgroundHttpRequestPtr AndroidRequest = StaticCastSharedPtr<FAndroidPlatformBackgroundHttpRequest>(Request);
@@ -527,7 +628,7 @@ void FAndroidPlatformBackgroundHttpManager::PauseRequest(FBackgroundHttpRequestP
 		const bool bIsThreadsafeToHandle = !FPlatformAtomics::InterlockedExchange(&bIsModifyingPauseList, true);
 		if (bIsThreadsafeToHandle)
 		{
-			RequestsToPauseByID_Java.Add(RequestID);
+			RequestsToPauseByID_Java.Add(AndroidRequest->DestinationLocation);
 
 			const bool bSanityCheck = FPlatformAtomics::InterlockedExchange(&bIsModifyingPauseList, false);
 			ensureAlwaysMsgf(bSanityCheck, TEXT("Error in bIsModifyingPauseList! Was false when we expected it to still be true from our lock!"));
@@ -535,7 +636,7 @@ void FAndroidPlatformBackgroundHttpManager::PauseRequest(FBackgroundHttpRequestP
 		//If its not safe cache off this pause so we can do it the next time it's safe to access the list
 		else
 		{
-			RequestsToPauseByID_GT.Add(RequestID);
+			RequestsToPauseByID_GT.Add(AndroidRequest->DestinationLocation);
 		}
 	}
 }
@@ -544,8 +645,7 @@ void FAndroidPlatformBackgroundHttpManager::ResumeRequest(FBackgroundHttpRequest
 {
 	if (ensureAlwaysMsgf(IsInGameThread(), TEXT("Should only ever call ResumeRequest from GameThread! Can not Resume!")))
 	{
-		const FString RequestID = Request->GetRequestID();
-		UE_LOG(LogBackgroundHttpManager, Verbose, TEXT("ResumeRequest called on %s"), *RequestID);
+		UE_LOGF(LogBackgroundHttpManager, Verbose, "ResumeRequest called on %ls", *Request->GetRequestID());
 
 		//Flag our request as resumed
 		FAndroidBackgroundHttpRequestPtr AndroidRequest = StaticCastSharedPtr<FAndroidPlatformBackgroundHttpRequest>(Request);
@@ -558,7 +658,7 @@ void FAndroidPlatformBackgroundHttpManager::ResumeRequest(FBackgroundHttpRequest
 		const bool bIsThreadsafeToHandle = !FPlatformAtomics::InterlockedExchange(&bIsModifyingResumeList, true);
 		if (bIsThreadsafeToHandle)
 		{
-			RequestsToResumeByID_Java.Add(RequestID);
+			RequestsToResumeByID_Java.Add(AndroidRequest->DestinationLocation);
 
 			const bool bSanityCheck = FPlatformAtomics::InterlockedExchange(&bIsModifyingResumeList, false);
 			ensureAlwaysMsgf(bSanityCheck, TEXT("Error in bIsModifyingResumeList! Was false when we expected it to still be true from our lock!"));
@@ -566,7 +666,7 @@ void FAndroidPlatformBackgroundHttpManager::ResumeRequest(FBackgroundHttpRequest
 		//If its not safe cache off this pause so we can do it the next time it's safe to access the list
 		else
 		{
-			RequestsToResumeByID_GT.Add(RequestID);
+			RequestsToResumeByID_GT.Add(AndroidRequest->DestinationLocation);
 		}
 	}
 }
@@ -575,17 +675,17 @@ void FAndroidPlatformBackgroundHttpManager::CancelRequest(FBackgroundHttpRequest
 {
 	if (ensureAlwaysMsgf(IsInGameThread(), TEXT("Should only ever call CancelRequest from GameThread! Can not Cancel!")))
 	{
-		const FString RequestID = Request->GetRequestID();
-		UE_LOG(LogBackgroundHttpManager, Verbose, TEXT("CancelRequest called on %s"), *RequestID);
+		UE_LOGF(LogBackgroundHttpManager, Verbose, "CancelRequest called on %ls", *Request->GetRequestID());
 
-		//Go ahead and remove our request since its cancelled
-		RemoveRequest(Request);
+        //Go ahead and remove our request since its cancelled
+        FAndroidBackgroundHttpRequestPtr AndroidRequest = StaticCastSharedPtr<FAndroidPlatformBackgroundHttpRequest>(Request);
+        RemoveRequest(AndroidRequest);
 
 		//Check if the Java list is safe to modify right now, and if so go ahead and add directly to it
 		const bool bIsThreadsafeToHandle = !FPlatformAtomics::InterlockedExchange(&bIsModifyingCancelList, true);
 		if (bIsThreadsafeToHandle)
 		{
-			RequestsToCancelByID_Java.Add(RequestID);
+			RequestsToCancelByID_Java.Add(AndroidRequest->DestinationLocation);
 
 			const bool bSanityCheck = FPlatformAtomics::InterlockedExchange(&bIsModifyingCancelList, false);
 			ensureAlwaysMsgf(bSanityCheck, TEXT("Error in bIsModifyingCancelList! Was false when we expected it to still be true from our lock!"));
@@ -593,7 +693,7 @@ void FAndroidPlatformBackgroundHttpManager::CancelRequest(FBackgroundHttpRequest
 		//If its not safe cache off this pause so we can do it the next time it's safe to access the list
 		else
 		{
-			RequestsToCancelByID_GT.Add(RequestID);
+			RequestsToCancelByID_GT.Add(AndroidRequest->DestinationLocation);
 		}
 	}
 }
@@ -606,9 +706,9 @@ void FAndroidPlatformBackgroundHttpManager::HandleRequestsWaitingOnJavaThreadsaf
 		const bool bIsThreadsafeToHandle = !FPlatformAtomics::InterlockedExchange(&bIsModifyingPauseList, true);
 		if (bIsThreadsafeToHandle)
 		{
-			for (const FString& RequestID : RequestsToPauseByID_GT)
+			for (FString& DestinationLocation : RequestsToPauseByID_GT)
 			{
-				RequestsToPauseByID_Java.Add(RequestID);
+				RequestsToPauseByID_Java.Add(MoveTemp(DestinationLocation));
 			}
 
 			RequestsToPauseByID_GT.Empty();
@@ -624,9 +724,9 @@ void FAndroidPlatformBackgroundHttpManager::HandleRequestsWaitingOnJavaThreadsaf
 		const bool bIsThreadsafeToHandle = !FPlatformAtomics::InterlockedExchange(&bIsModifyingResumeList, true);
 		if (bIsThreadsafeToHandle)
 		{
-			for (const FString& RequestID : RequestsToResumeByID_GT)
+			for (FString& DestinationLocation : RequestsToResumeByID_GT)
 			{
-				RequestsToResumeByID_Java.Add(RequestID);
+				RequestsToResumeByID_Java.Add(MoveTemp(DestinationLocation));
 			}
 
 			RequestsToResumeByID_GT.Empty();
@@ -642,9 +742,9 @@ void FAndroidPlatformBackgroundHttpManager::HandleRequestsWaitingOnJavaThreadsaf
 		const bool bIsThreadsafeToHandle = !FPlatformAtomics::InterlockedExchange(&bIsModifyingCancelList, true);
 		if (bIsThreadsafeToHandle)
 		{
-			for (const FString& RequestID : RequestsToCancelByID_GT)
+			for (FString& DestinationLocation : RequestsToCancelByID_GT)
 			{
-				RequestsToCancelByID_Java.Add(RequestID);
+				RequestsToCancelByID_Java.Add(MoveTemp(DestinationLocation));
 			}
 
 			RequestsToCancelByID_GT.Empty();
@@ -667,38 +767,38 @@ const FString FAndroidPlatformBackgroundHttpManager::GetFullFileNameForDownloadD
 	return FPaths::Combine(BGDownloadDescriptionFolder, FileName);
 }
 
-void FAndroidPlatformBackgroundHttpManager::Java_OnDownloadProgress(jobject UnderlyingWorker, FString RequestID, int64_t BytesWrittenSinceLastCall, int64_t TotalBytesWritten)
+void FAndroidPlatformBackgroundHttpManager::Java_OnDownloadProgress(jobject UnderlyingWorker, FString DestinationLocation, int64_t TotalBytesWritten, int64_t BytesWrittenSinceLastCall)
 {
-	UE_LOG(LogBackgroundHttpManager, VeryVerbose, TEXT("Download Progress... RequestID:%s BytesWrittenSinceLastCall:%lld TotalBytesWritten:%lld"), *RequestID, BytesWrittenSinceLastCall, TotalBytesWritten);
+	UE_LOGF(LogBackgroundHttpManager, VeryVerbose, "Download Progress... DestinationLocation:%ls BytesWrittenSinceLastCall:%lld TotalBytesWritten:%lld", *DestinationLocation, BytesWrittenSinceLastCall, TotalBytesWritten);
 
-	FAndroidBackgroundHttpRequestPtr FoundRequest = FindRequestByID(RequestID);
+	FAndroidBackgroundHttpRequestPtr FoundRequest = FindRequestByDestinationLocation(DestinationLocation);
 	if (FoundRequest.IsValid())
 	{
 		FoundRequest->UpdateDownloadProgress(TotalBytesWritten, BytesWrittenSinceLastCall);
 	}
 }
 
-void FAndroidPlatformBackgroundHttpManager::Java_OnDownloadComplete(jobject UnderlyingWorker, FString RequestID, FString CompleteLocation, bool bWasSuccess)
+void FAndroidPlatformBackgroundHttpManager::Java_OnDownloadComplete(jobject UnderlyingWorker, FString DestinationLocation, bool bWasSuccess)
 {
-	UE_LOG(LogBackgroundHttpManager, Log, TEXT("DownloadComplete... RequestID:%s bWasSuccess:%d"), *RequestID, (int)bWasSuccess);
+	UE_LOGF(LogBackgroundHttpManager, Log, "DownloadComplete... DestinationLocation:%ls bWasSuccess:%d", *DestinationLocation, (int)bWasSuccess);
 
 	//Mark associated request as completed so that we can complete it on our next tick
-	FAndroidBackgroundHttpRequestPtr CompletedRequest = FindRequestByID(RequestID);
+	FAndroidBackgroundHttpRequestPtr CompletedRequest = FindRequestByDestinationLocation(DestinationLocation);
 	if (CompletedRequest.IsValid())
 	{
-		MarkUnderlyingJavaRequestAsCompleted(CompletedRequest);
+		MarkUnderlyingJavaRequestAsCompleted(CompletedRequest, bWasSuccess);
 	}
 	else
 	{
-		UE_LOG(LogBackgroundHttpManager, Log, TEXT("Taking no action as RequestID:%s did not have a corresponding ActiveRequest"), *RequestID);
+		UE_LOGF(LogBackgroundHttpManager, Log, "Taking no action as DestinationLocation:%ls did not have a corresponding ActiveRequest", *DestinationLocation);
 	}
 }
 
-void FAndroidPlatformBackgroundHttpManager::Java_OnDownloadMetrics(jobject UnderlyingWorker, FString RequestID, int64_t TotalBytesDownloaded, int64_t DownloadDuration, int64_t DownloadStartTimeUTC, int64_t DownloadEndTimeUTC)
+void FAndroidPlatformBackgroundHttpManager::Java_OnDownloadMetrics(jobject UnderlyingWorker, FString DestinationLocation, int64_t TotalBytesDownloaded, int64_t DownloadDuration, int64_t DownloadStartTimeUTC, int64_t DownloadEndTimeUTC)
 {
-	UE_LOG(LogBackgroundHttpManager, Log, TEXT("DownloadMetrics... RequestID:%s TotalBytesDownloaded:%ld DownloadDuration:%ld"), *RequestID, TotalBytesDownloaded, DownloadDuration);
+	UE_LOGF(LogBackgroundHttpManager, Log, "DownloadMetrics... DestinationLocation:%ls TotalBytesDownloaded:%ld DownloadDuration:%ld", *DestinationLocation, TotalBytesDownloaded, DownloadDuration);
 
-	FAndroidBackgroundHttpRequestPtr CompletedRequest = FindRequestByID(RequestID);
+	FAndroidBackgroundHttpRequestPtr CompletedRequest = FindRequestByDestinationLocation(DestinationLocation);
 	if (CompletedRequest.IsValid())
 	{
 		FBackgroundHttpRequestMetricsExtended MetricsExtended;
@@ -732,7 +832,7 @@ void FAndroidPlatformBackgroundHttpManager::MarkUnderlyingJavaRequestAsCompleted
 		FPlatformAtomics::InterlockedExchange(&bHasPendingCompletes, true);
 
 		//Notify object of our complete so that we can send completion notification when all downloads finish.
-		Request->NotifyNotificationObjectOfComplete(bSuccess);
+		Request->NotifyNotificationObjectOfComplete(bSuccess ? EBackgroundHttpRequestCompletionResult::Success : EBackgroundHttpRequestCompletionResult::GenericError);
 	}
 }
 
@@ -762,7 +862,7 @@ void FAndroidPlatformBackgroundHttpManager::Java_OnWorkerStart(FString WorkID, j
 	const bool bShouldRespondToDelegate = FPlatformAtomics::AtomicRead(&bHasManagerScheduledBGWork);
 	if (bShouldRespondToDelegate)
 	{
-		UE_LOG(LogBackgroundHttpManager, Log, TEXT("OnWorkerStart for %s"), *WorkID);
+		UE_LOGF(LogBackgroundHttpManager, Log, "OnWorkerStart for %ls", *WorkID);
 
 		//With a new worker started flush this result if it hasn't been processed from the previous worker finishing
 		FPlatformAtomics::InterlockedExchange(&bWorkerHadTerminalFinish, false);
@@ -781,7 +881,7 @@ void FAndroidPlatformBackgroundHttpManager::Java_OnWorkerStop(FString WorkID, jo
 	const bool bShouldRespondToDelegate = FPlatformAtomics::AtomicRead(&bHasManagerScheduledBGWork);
 	if (bShouldRespondToDelegate)
 	{
-		UE_LOG(LogBackgroundHttpManager, Log, TEXT("OnWorkerStop for %s"), *WorkID);
+		UE_LOGF(LogBackgroundHttpManager, Log, "OnWorkerStop for %ls", *WorkID);
 
 		FUEWorkManagerNativeWrapper::EAndroidBackgroundWorkResult WorkResult = FUEWorkManagerNativeWrapper::GetWorkResultOnWorker(UnderlyingWorker);
 		if (WorkResult == FUEWorkManagerNativeWrapper::EAndroidBackgroundWorkResult::NotSet)
@@ -791,7 +891,7 @@ void FAndroidPlatformBackgroundHttpManager::Java_OnWorkerStop(FString WorkID, jo
 			bool bHasPendingStart = FPlatformAtomics::AtomicRead(&bHasPendingExpectedWorkStart);
 			if (!bHasPendingStart)
 			{
-				UE_LOG(LogBackgroundHttpManager, Warning, TEXT("Worker forced to end unexpectidly. Setting bShouldForceWorkerRequeue to force a new worker with all existing and pending work"));
+				UE_LOGF(LogBackgroundHttpManager, Warning, "Worker forced to end unexpectidly. Setting bShouldForceWorkerRequeue to force a new worker with all existing and pending work");
 				FPlatformAtomics::InterlockedExchange(&bShouldForceWorkerRequeue, true);
 			}
 		}
@@ -799,7 +899,7 @@ void FAndroidPlatformBackgroundHttpManager::Java_OnWorkerStop(FString WorkID, jo
 		{
 			//WorkResult was terminal so we need to make sure we reconcile all work as worker is
 			//finished on next GameThread tick
-			UE_LOG(LogBackgroundHttpManager, Log, TEXT("Worker Ended with Terminal Result for %s"), *WorkID);
+			UE_LOGF(LogBackgroundHttpManager, Log, "Worker Ended with Terminal Result for %ls", *WorkID);
 			FPlatformAtomics::InterlockedExchange(&bWorkerHadTerminalFinish, true);
 		}
 	}
@@ -811,7 +911,7 @@ void FAndroidPlatformBackgroundHttpManager::Java_OnAllDownloadsComplete(jobject 
 	const bool bShouldRespondToDelegate = FPlatformAtomics::AtomicRead(&bHasManagerScheduledBGWork);
 	if (bShouldRespondToDelegate)
 	{
-		UE_LOG(LogBackgroundHttpManager, Log, TEXT("OnAllDownloadComplete... bWasSuccess:%d"), (int)bDidAllRequestsSucceed);
+		UE_LOGF(LogBackgroundHttpManager, Log, "OnAllDownloadComplete... bWasSuccess:%d", (int)bDidAllRequestsSucceed);
 	
 		//Mark the worker as Sucess or Failure now so that the worker terminates work instead of retrying.
 		//NOTE: We don't want to auto-retry as we have an FAndroidPlatformBackgroundHttpManager spun up if we get this far
@@ -860,13 +960,9 @@ void FAndroidPlatformBackgroundHttpManager::Java_OnTick(JNIEnv* Env, jobject Und
 					jmethodID PauseMethod = Env->GetMethodID(UnderlyingWorkerClass, "PauseRequest", "(Ljava/lang/String;)V");
 					CHECK_JNI_RESULT(PauseMethod);
 
-					for (const FString& RequestID : RequestsToPauseByID_Java)
+					for (const FString& DestinationLocation : RequestsToPauseByID_Java)
 					{
-						//Get java version of our RequestID
-						FScopedJavaObject<jstring> ConvertedRequestID = FJavaHelper::ToJavaString(Env, RequestID);
-
-						//Call pause method on RequestID
-						FJavaWrapper::CallVoidMethod(Env, UnderlyingWorker, PauseMethod, *ConvertedRequestID);
+						FJavaWrapper::CallVoidMethod(Env, UnderlyingWorker, PauseMethod, *FJavaHelper::ToJavaString(Env, DestinationLocation));
 					}
 
 					RequestsToPauseByID_Java.Empty();
@@ -885,13 +981,9 @@ void FAndroidPlatformBackgroundHttpManager::Java_OnTick(JNIEnv* Env, jobject Und
 					jmethodID ResumeMethod = Env->GetMethodID(UnderlyingWorkerClass, "ResumeRequest", "(Ljava/lang/String;)V");
 					CHECK_JNI_RESULT(ResumeMethod);
 
-					for (const FString& RequestID : RequestsToResumeByID_Java)
+					for (const FString& DestinationLocation : RequestsToResumeByID_Java)
 					{
-						//Get java version of our RequestID
-						FScopedJavaObject<jstring> ConvertedRequestID = FJavaHelper::ToJavaString(Env, RequestID);
-
-						//Call pause method on RequestID
-						FJavaWrapper::CallVoidMethod(Env, UnderlyingWorker, ResumeMethod, *ConvertedRequestID);
+						FJavaWrapper::CallVoidMethod(Env, UnderlyingWorker, ResumeMethod, *FJavaHelper::ToJavaString(Env, DestinationLocation));
 					}
 
 					RequestsToResumeByID_Java.Empty();
@@ -907,14 +999,11 @@ void FAndroidPlatformBackgroundHttpManager::Java_OnTick(JNIEnv* Env, jobject Und
 				if (bIsThreadsafeToHandle)
 				{
 					jmethodID CancelMethod = Env->GetMethodID(UnderlyingWorkerClass, "CancelRequest", "(Ljava/lang/String;)V");
+					CHECK_JNI_RESULT(CancelMethod);
 
-					for (const FString& RequestID : RequestsToCancelByID_Java)
+					for (const FString& DestinationLocation : RequestsToCancelByID_Java)
 					{
-						//Get java version of our RequestID
-						FScopedJavaObject<jstring> ConvertedRequestID = FJavaHelper::ToJavaString(Env, RequestID);
-
-						// Call cancel method on RequestID
-						FJavaWrapper::CallVoidMethod(Env, UnderlyingWorker, CancelMethod, *ConvertedRequestID);
+						FJavaWrapper::CallVoidMethod(Env, UnderlyingWorker, CancelMethod, *FJavaHelper::ToJavaString(Env, DestinationLocation));
 					}
 
 					RequestsToCancelByID_Java.Empty();
@@ -930,7 +1019,7 @@ void FAndroidPlatformBackgroundHttpManager::Java_OnTick(JNIEnv* Env, jobject Und
 void FAndroidPlatformBackgroundHttpManager::ForceCompleteAllUnderlyingJavaActiveRequestsWithError()
 {
 	FRWScopeLock ScopeLock(ActiveRequestLock, SLT_ReadOnly);
-	for (FBackgroundHttpRequestPtr& Request : ActiveRequests)
+	for (const FBackgroundHttpRequestPtr& Request : ActiveRequests)
 	{
 		if (!HasUnderlyingJavaCompletedRequest(Request))
 		{
@@ -1201,7 +1290,7 @@ void FAndroidPlatformBackgroundHttpManager::OnNetworkConnectionChanged(ENetworkC
 	{
 		bNetworkConnected = bNewNetworkConnected;
 
-		UE_LOG(LogBackgroundHttpManager, Display, TEXT("Flagging worker for requeue due to network connection re-establishing."));
+		UE_LOGF(LogBackgroundHttpManager, Display, "Flagging worker for requeue due to network connection re-establishing.");
 		//On reconnecting to the network flag our worker to force requeue to make sure our work is continued
 		//Don't requeue the worker if there is no Internet.
 		if (ConnectionType != ENetworkConnectionType::None)
@@ -1222,7 +1311,7 @@ void JNICALL UE::Jni::Download::FUEDownloadWorker::nativeAndroidBackgroundDownlo
 	const bool bIsMatchingWorkID = UEWorkID.Equals(FAndroidPlatformBackgroundHttpManager::BackgroundHTTPWorkID, ESearchCase::IgnoreCase);
 	if (ensureAlwaysMsgf(bIsMatchingWorkID, TEXT("Unexpected WorkID %s sent back in OnWorkerStart! Ignoring un-related worker!"), *UEWorkID))
 	{
-		UE_LOG(LogBackgroundHttpManager, Display, TEXT("Called OnWorkerStart for %s"), *UEWorkID);
+		UE_LOGF(LogBackgroundHttpManager, Display, "Called OnWorkerStart for %ls", *UEWorkID);
 		FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnWorkerStart.ExecuteIfBound(UEWorkID, thiz);
 	}
 }
@@ -1234,38 +1323,37 @@ void JNICALL UE::Jni::Download::FUEDownloadWorker::nativeAndroidBackgroundDownlo
 	const bool bIsMatchingWorkID = UEWorkID.Equals(FAndroidPlatformBackgroundHttpManager::BackgroundHTTPWorkID, ESearchCase::IgnoreCase);
 	if (ensureAlwaysMsgf(bIsMatchingWorkID, TEXT("Unexpected WorkID %s sent back in OnWorkerStop! Ignoring un-related worker!"), *UEWorkID))
 	{
-		UE_LOG(LogBackgroundHttpManager, Display, TEXT("Called OnWorkerStop for %s"), *UEWorkID);
+		UE_LOGF(LogBackgroundHttpManager, Display, "Called OnWorkerStop for %ls", *UEWorkID);
 		FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnWorkerStop.ExecuteIfBound(UEWorkID, thiz);
 	}
 }
 
-void JNICALL UE::Jni::Download::FUEDownloadWorker::nativeAndroidBackgroundDownloadOnProgress(JNIEnv* jenv, jobject thiz, jstring TaskID, jlong BytesWrittenSinceLastCall, jlong TotalBytesWritten)
+void JNICALL UE::Jni::Download::FUEDownloadWorker::nativeAndroidBackgroundDownloadOnProgress(JNIEnv* jenv, jobject thiz, jstring TaskID, jlong TotalBytesWritten, jlong BytesWrittenSinceLastCall)
 {
-	FString RequestID = FJavaHelper::FStringFromParam(jenv, TaskID);
-	int64_t ConvertedBytesWrittenSinceLastCall = static_cast<uint64_t>(BytesWrittenSinceLastCall);
+	FString DestinationLocation = FJavaHelper::FStringFromParam(jenv, TaskID);
 	int64_t ConvertedTotalBytesWritten = static_cast<uint64_t>(TotalBytesWritten);
+	int64_t ConvertedBytesWrittenSinceLastCall = static_cast<uint64_t>(BytesWrittenSinceLastCall);
 
-	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnProgress.ExecuteIfBound(thiz, RequestID, ConvertedBytesWrittenSinceLastCall, ConvertedTotalBytesWritten);
+	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnProgress.ExecuteIfBound(thiz, MoveTemp(DestinationLocation), ConvertedTotalBytesWritten, ConvertedBytesWrittenSinceLastCall);
 }
 
-void JNICALL UE::Jni::Download::FUEDownloadWorker::nativeAndroidBackgroundDownloadOnComplete(JNIEnv* jenv, jobject thiz, jstring TaskID, jstring CompleteLocation, jboolean bWasSuccess)
+void JNICALL UE::Jni::Download::FUEDownloadWorker::nativeAndroidBackgroundDownloadOnComplete(JNIEnv* jenv, jobject thiz, jstring TaskID, jboolean bWasSuccess)
 {
-	FString RequestID = FJavaHelper::FStringFromParam(jenv, TaskID);
-	FString ConvertedCompleteLocation = FJavaHelper::FStringFromParam(jenv, CompleteLocation);
+	FString DestinationLocation = FJavaHelper::FStringFromParam(jenv, TaskID);
 	bool ConvertedbWasSuccess = static_cast<bool>(bWasSuccess);
 
-	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnComplete.ExecuteIfBound(thiz, RequestID, ConvertedCompleteLocation, ConvertedbWasSuccess);
+	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnComplete.ExecuteIfBound(thiz, MoveTemp(DestinationLocation), ConvertedbWasSuccess);
 }
 
 void JNICALL UE::Jni::Download::FUEDownloadWorker::nativeAndroidBackgroundDownloadOnMetrics(JNIEnv* jenv, jobject thiz, jstring TaskID, jlong TotalBytesDownloaded, jlong DownloadDuration, jlong DownloadStartTimeUTC, jlong DownloadEndTimeUTC)
 {
-	FString RequestID = FJavaHelper::FStringFromParam(jenv, TaskID);
+	FString DestinationLocation = FJavaHelper::FStringFromParam(jenv, TaskID);
 	int64_t ConvertedTotalBytesDownloaded = static_cast<uint64_t>(TotalBytesDownloaded);
 	int64_t ConvertedDownloadDuration = static_cast<uint64_t>(DownloadDuration);
 	int64_t ConvertedDownloadStartTimeUTC = static_cast<uint64_t>(DownloadStartTimeUTC);
 	int64_t ConvertedDownloadEndTimeUTC = static_cast<uint64_t>(DownloadEndTimeUTC);
 
-	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnMetrics.ExecuteIfBound(thiz, RequestID, ConvertedTotalBytesDownloaded, ConvertedDownloadDuration, ConvertedDownloadStartTimeUTC, ConvertedDownloadEndTimeUTC);
+	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnMetrics.ExecuteIfBound(thiz, MoveTemp(DestinationLocation), ConvertedTotalBytesDownloaded, ConvertedDownloadDuration, ConvertedDownloadStartTimeUTC, ConvertedDownloadEndTimeUTC);
 }
 
 void JNICALL UE::Jni::Download::FUEDownloadWorker::nativeAndroidBackgroundDownloadOnAllComplete(JNIEnv* jenv, jobject thiz, jboolean bDidAllRequestsSucceed)
@@ -1278,6 +1366,5 @@ void JNICALL UE::Jni::Download::FUEDownloadWorker::nativeAndroidBackgroundDownlo
 {
 	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnTickWorkerThread.ExecuteIfBound(jenv, thiz);
 }
-
 
 #undef LOCTEXT_NAMESPACE

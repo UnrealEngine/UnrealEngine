@@ -252,9 +252,6 @@ protected:
 	/** <rotate2d> */
 	void ConnectRotate2DInputToOutput(const FConnectNode& Connect);
 
-	/** <rotate3d> */
-	void ConnectRotate3DInputToOutput(const FConnectNode& Connect);
-
 	/** <image> */
 	void ConnectImageInputToOutput(const FConnectNode& Connect);
 
@@ -339,7 +336,26 @@ protected:
 	/** <sparse_volume> is define in Engine/Binaries/ThirdParty/MaterialX/libraries/Interchange */
 	void ConnectSparseVolumeInputToOutput(const FConnectNode& Connect);
 
+	/** <luminance>*/
+	void ConnectLuminanceInputToOutput(const FConnectNode& Connect);
+	
+	/** <hextiledimage> <hextilednormalmap>  */
+	void ConnectHexTiledInputToOutput(const FConnectNode& Connect);
+
+	/** <latlongimage> */
+	void ConnectLatLongImageInputToOutput(const FConnectNode& Connect);
+
+	/** <fractal2d/3d> */
+	void ConnectFractalInputToOutput(const FConnectNode& Connect);
 	/** End Connect MaterialX nodes*/
+
+	/** Function used only by both Standard Surface and OpenPBR to have both Subsurface and Transmission*/
+	[[nodiscard]]
+	bool ConnectSubsurfaceTransmissionToSurfaceShader(UInterchangeShaderNode* OpenPbrStandarSurfaceShaderNode, EInterchangeMaterialXShaders SurfaceShaderType													  
+													  , const FName& BaseWeight, const FName& BaseColor
+													  , const FName& TransmissionWeight, const FName& TransmissionColor, const FName& TransmissionDepth, const FName& TransmissionDispersionAbbeNumber, const FName& TransmissionDispersionScale, const FName& TransmissionScatter, const FName& TransmissionScatterAnisotropy
+													  , const FName& SubsurfaceWeight, const FName& SubsurfaceColor, const FName& SubsurfaceRadiusScale
+													  , const FName & FrontMaterialOpaque, const FName & FrontMaterialTranslucent);
 
 	/**
 	 * Create a ComponentMask shader node.
@@ -406,9 +422,25 @@ protected:
 				else
 				{
 					Filepath = InputFile->hasValue() ? InputFile->getValueString().c_str() : InputFile->getInterfaceInput()->getValueString().c_str();
-					Filepath.ReplaceInline(TEXT(".<UDIM>."), TEXT(".1001."));
 					const FString FilePrefix = GetFilePrefix(InputFile);
 					Filepath = FPaths::Combine(FilePrefix, Filepath);
+					
+					// replace <UDIM> by a wildcard instead of just 1001, because the UDIM can only be for example one single texture like blabla.1003.png, which end up in a non VT
+					if (Filepath.ReplaceInline(TEXT("<UDIM>"), TEXT("*")))
+					{
+						TArray<FString> FileNames;
+						// we want to preserve the path given by the FilePrefix
+						FString SubPath = FPaths::GetPath(Filepath);
+						IFileManager::Get().FindFiles(FileNames, *FPaths::ConvertRelativePathToFull(FPaths::GetPath(Node->getActiveSourceUri().c_str()), Filepath), true, false);
+						if (!FileNames.IsEmpty())
+						{
+							Filepath = FPaths::Combine(SubPath, FileNames[0]);
+						}
+						else
+						{
+							MTLX_LOG("MaterialXUDIM", "Couldn't find any UDIM textures in the folder {0}", *SubPath);
+						}
+					}
 				}
 
 				const FString Filename = FPaths::GetCleanFilename(Filepath);

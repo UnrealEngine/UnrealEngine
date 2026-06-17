@@ -2,12 +2,17 @@
 
 // Module includes
 #include "OnlineLeaderboardsInterfaceIOS.h"
+
+#include "Apple/AppleStringUtils.h"
+
 #include "OnlineSubsystemIOS.h"
 
 // GameCenter includes
 #include <GameKit/GKLeaderboard.h>
 #include <GameKit/GKScore.h>
 #include <GameKit/GKLocalPlayer.h>
+
+#include "IOS/IOSAsyncTask.h"
 
 FOnlineLeaderboardsIOS::FOnlineLeaderboardsIOS(FOnlineSubsystemIOS* InSubsystem)
 {
@@ -75,7 +80,7 @@ bool FOnlineLeaderboardsIOS::ReadLeaderboardCompletionDelegate(NSArray* players,
                         
                     UE_LOG_ONLINE_LEADERBOARD(Display, TEXT("----------------------------------------------------------------"));
                     UE_LOG_ONLINE_LEADERBOARD(Display, TEXT("PlayerId: %s"), *PlayerIDString);
-                    UE_LOG_ONLINE_LEADERBOARD(Display, TEXT("Value: %d"), entry.score);
+                    UE_LOG_ONLINE_LEADERBOARD(Display, TEXT("Value: %lld"), entry.score);
                     UE_LOG_ONLINE_LEADERBOARD(Display, TEXT("----------------------------------------------------------------"));
                         
                     FUniqueNetIdRef UserId = FUniqueNetIdIOS::Create(PlayerIDString);
@@ -329,7 +334,7 @@ bool FOnlineLeaderboardsIOS::FlushLeaderboards(const FName& SessionName)
 							}
 							else
 							{
-								UE_LOG_ONLINE_LEADERBOARD(Display, TEXT("Error while flushing scores (code %d)"), [error code]);
+								UE_LOG_ONLINE_LEADERBOARD(Display, TEXT("Error while flushing scores (code %lld)"), [error code]);
 							}
 							
 							// Report back to the game thread whether this succeeded.

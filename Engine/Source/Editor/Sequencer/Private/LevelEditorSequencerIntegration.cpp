@@ -544,6 +544,34 @@ static TAutoConsoleVariable<bool> CVarEnableHitProxyInvalidationDuringEvaluation
 	TEXT("Whether Sequencer evaluation should cause the viewport's hit proxies to be invalidated. If enabled, this causes FPS drops while moving the mouse in the viewport while playing back Sequencer.")
 	);
 
+namespace UE::Sequencer
+{
+static void ReRenderLevelViewports()
+{
+	// Request a single real-time frame to be rendered to ensure that we tick the world and update the viewport
+	// We only do this on level viewports instead of GetAllViewportClients to avoid needlessly redrawing Cascade,
+	// Blueprint, and other editors that have a 3d viewport.
+	for (FEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
+	{
+		if (LevelVC && !LevelVC->IsRealtime())
+		{
+			LevelVC->RequestRealTimeFrames(1);
+		}
+	}
+}
+
+static void InvalidateLevelViewports(bool bInvalidateHitProxies)
+{
+	for (FEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
+	{
+		if (LevelVC)
+		{
+			LevelVC->Invalidate(true, bInvalidateHitProxies);
+		}
+	}
+}
+}
+
 void FLevelEditorSequencerIntegration::OnSequencerEvaluated()
 {
 	RestoreSpawnablePilotData();
@@ -554,30 +582,12 @@ void FLevelEditorSequencerIntegration::OnSequencerEvaluated()
 	{
 		return;
 	}
-
-	// Request a single real-time frame to be rendered to ensure that we tick the world and update the viewport
-	// We only do this on level viewports instead of GetAllViewportClients to avoid needlessly redrawing Cascade,
-	// Blueprint, and other editors that have a 3d viewport.
-	for (FEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
-	{
-		if (LevelVC)
-		{
-			if (!LevelVC->IsRealtime())
-			{
-				LevelVC->RequestRealTimeFrames(1);
-			}
-
-			// Summary: When Sequencer evaluates moving the mouse in the viewport caused a drop in FPS.
-			// This fix is for 5.7, related to UE-320241.
-			// This CVar exists only for safety, since this change is coming in late to 5.7. In 5.8, it should be removed (replace "bInvalidateHitProxies" with "false").
-			// The cause WAS that every frame, hit proxies were invalidated due to the below FEditorViewportClient::Invalidate call.
-			// Invalidating hit proxies is expensive because it causes the game thread to call FlushRenderingCommands (FViewport::GetRawHitProxyData).
-			// After evaluation, it should be enough just to redraw the viewport (the rendered content) and skip the hit proxies. 
-			// Hit proxies are still invalidated automatically by FSlateApplication when it processes a mouse event.
-			const bool bInvalidateHitProxies = CVarEnableHitProxyInvalidationDuringEvaluation.GetValueOnAnyThread();
-			LevelVC->Invalidate(true, bInvalidateHitProxies);
-		}
-	}
+	
+	UE::Sequencer::ReRenderLevelViewports();
+	
+	// Summary: When Sequencer plays back, moving the mouse in the viewport used to cause a drop in FPS. See CL description.
+	const bool bInvalidateHitProxies = !bDeferUpdates;
+	UE::Sequencer::InvalidateLevelViewports(bInvalidateHitProxies);
 
 	if (!bDeferUpdates)
 	{
@@ -597,6 +607,9 @@ void FLevelEditorSequencerIntegration::OnEndDeferUpdates()
 {
 	bDeferUpdates = false;
 	UpdateDetails();
+
+	constexpr bool bInvalidateHitProxies = true;
+	UE::Sequencer::InvalidateLevelViewports(bInvalidateHitProxies);
 }
 
 bool FLevelEditorSequencerIntegration::IsBindingVisible(const FMovieSceneBinding& InBinding)

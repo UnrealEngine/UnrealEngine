@@ -306,7 +306,12 @@ void UNiagaraStackSummaryCategory::Initialize(FRequiredEntryData InRequiredEntry
 
 FText UNiagaraStackSummaryCategory::GetDisplayName() const
 {
-	return CategoryViewModelWeakPtr.Pin()->GetCategoryName();
+	TSharedPtr<FHierarchyCategoryViewModel> CategoryViewModel = CategoryViewModelWeakPtr.Pin();
+	if (ensure(CategoryViewModel.IsValid()))
+	{
+		return CategoryViewModel->GetCategoryName();
+	}
+	return FText();
 }
 
 void UNiagaraStackSummaryCategory::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
@@ -378,12 +383,14 @@ void UNiagaraStackSummaryCategory::RefreshChildrenInternal(const TArray<UNiagara
 				
 				if(ModuleBaseInputData.IsSet())
 				{
-					UNiagaraStackFunctionInput* TopLevelInput = FindCurrentChildOfTypeByPredicate<UNiagaraStackFunctionInput>(CurrentChildren, [&](UNiagaraStackFunctionInput* CurrentInput) 
+					UNiagaraStackFunctionInput* TopLevelInput = FindCurrentChildOfTypeByPredicate<UNiagaraStackFunctionInput>(CurrentChildren, [&](UNiagaraStackFunctionInput* CurrentInput)
 					{
-						return CurrentInput->GetInputParameterHandle() == ModuleBaseInputData->InputName && CurrentInput->GetInputType() == ModuleBaseInputData->Type
+						UNiagaraNodeFunctionCall* FunctionCallNode = CurrentInput->GetInputFunctionCallNodePtr();
+						return FunctionCallNode != nullptr
+							&& CurrentInput->GetInputParameterHandle() == ModuleBaseInputData->InputName && CurrentInput->GetInputType() == ModuleBaseInputData->Type
 							&& CurrentInput->GetInputFunctionCallInitialScript() == OwningFunctionCallNode->FunctionScript
 							// we are checking for node guid as we could have 2x the same input from 2 identical modules
-							&& CurrentInput->GetInputFunctionCallNode().NodeGuid == OwningFunctionCallNode->NodeGuid;
+							&& FunctionCallNode->NodeGuid == OwningFunctionCallNode->NodeGuid;
 					});
 	
 					if(TopLevelInput == nullptr)
@@ -415,12 +422,14 @@ void UNiagaraStackSummaryCategory::RefreshChildrenInternal(const TArray<UNiagara
 						if(ChildInputData.IsSet())
 						{
 							UNiagaraNodeFunctionCall* ChildFunctionNode = ChildInputData->FunctionCallNode;
-							UNiagaraStackFunctionInput* StackChildInput = FindCurrentChildOfTypeByPredicate<UNiagaraStackFunctionInput>(CurrentChildren, [&](UNiagaraStackFunctionInput* CurrentInput) 
+							UNiagaraStackFunctionInput* StackChildInput = FindCurrentChildOfTypeByPredicate<UNiagaraStackFunctionInput>(CurrentChildren, [&](UNiagaraStackFunctionInput* CurrentInput)
 							{
-								return CurrentInput->GetInputParameterHandle() == ChildInputData->InputName && CurrentInput->GetInputType() == ChildInputData->Type
+								UNiagaraNodeFunctionCall* FunctionCallNode = CurrentInput->GetInputFunctionCallNodePtr();
+								return FunctionCallNode != nullptr
+									&& CurrentInput->GetInputParameterHandle() == ChildInputData->InputName && CurrentInput->GetInputType() == ChildInputData->Type
 									&& CurrentInput->GetInputFunctionCallInitialScript() == ChildFunctionNode->FunctionScript
 									// we are checking for node guid as we could have 2x the same input from 2 identical modules
-									&& CurrentInput->GetInputFunctionCallNode().NodeGuid == ChildFunctionNode->NodeGuid;
+									&& FunctionCallNode->NodeGuid == ChildFunctionNode->NodeGuid;
 							});
 							
 							if(StackChildInput == nullptr)
@@ -750,12 +759,25 @@ void UNiagaraStackSummaryCategory::RefreshChildrenInternal(const TArray<UNiagara
 
 bool UNiagaraStackSummaryCategory::IsTopLevelCategory() const
 {
-	return CategoryViewModelWeakPtr.Pin()->GetData()->GetOuter()->IsA<UHierarchyRoot>();
+	TSharedPtr<FHierarchyCategoryViewModel> CategoryViewModel = CategoryViewModelWeakPtr.Pin();
+	if (ensure(CategoryViewModel.IsValid()))
+	{
+		return CategoryViewModel->GetData()->GetOuter()->IsA<UHierarchyRoot>();
+	}
+	return false;
 }
 
 FText UNiagaraStackSummaryCategory::GetTooltipText() const
 {
-	return Cast<UHierarchyCategory>(CategoryViewModelWeakPtr.Pin()->GetData())->GetTooltip();
+	TSharedPtr<FHierarchyCategoryViewModel> CategoryViewModel = CategoryViewModelWeakPtr.Pin();
+	if (ensure(CategoryViewModel.IsValid()))
+	{
+		if (const UHierarchyCategory* Category = Cast<const UHierarchyCategory>(CategoryViewModel->GetData()))
+		{
+			return Category->GetTooltip();
+		}
+	}
+	return FText();
 }
 
 int32 UNiagaraStackSummaryCategory::GetChildIndentLevel() const

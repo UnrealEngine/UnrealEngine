@@ -2,36 +2,15 @@
 
 #pragma once
 
+#include "Helpers/PCGConcepts.h"
+#include "Metadata/PCGMetadataCommon.h"
+
+#include "Concepts/TSoftClassPtr.h"
+#include "Concepts/TSoftObjectPtr.h"
 #include "Math/Transform.h" // IWYU pragma: keep
 #include "Misc/DefaultValueHelper.h"
 #include "UObject/Class.h"
 #include "UObject/SoftObjectPath.h"
-
-#include "PCGMetadataAttributeTraits.generated.h"
-
-UENUM(BlueprintType)
-enum class EPCGMetadataTypes : uint8
-{
-	Float = 0,
-	Double,
-	Integer32,
-	Integer64,
-	Vector2,
-	Vector,
-	Vector4,
-	Quaternion,
-	Transform,
-	String,
-	Boolean,
-	Rotator,
-	Name,
-	SoftObjectPath,
-	SoftClassPath,
-
-	Count UMETA(Hidden),
-
-	Unknown = 255 UMETA(Hidden),
-};
 
 // Convenient macro to avoid duplicating a lot of code with all our supported types.
 #define PCG_FOREACH_SUPPORTEDTYPES(MACRO) \
@@ -55,13 +34,138 @@ namespace PCG
 {
 	namespace Private
 	{
-		template<typename T>
+		// Logging function that doesn't need to be in the headers.
+		PCG_API void LogNotLoadedObjectNotOnGameThread(const FSoftObjectPath& InObjectPath);
+		
+		// Utility structure to be able to extract the types of Key and Values for a map.
+		template <typename Container>
+		struct TMapTypeExtractor
+		{
+		};
+
+		template <typename InKeyType, typename InValueType>
+		struct TMapTypeExtractor<TMap<InKeyType, InValueType>>
+		{
+			using KeyType = InKeyType;
+			using ValueType = InValueType;
+		};
+
+		// Utility struct to know when a type is a basic type, specialized in the macro.
+		template <typename T> struct TIsBasicType { enum { Value = false }; };
+
+		// To transform a range of values from one type to another.
+		using FTransformFunc = void(*)(void* /*DestPtr*/, const void* /*SrcPtr*/, int32 /*Count*/);
+
+		// To construct a range of values.
+		using FConstructMemoryFunc = void(*)(void* /*DestPtr*/, int32 /*Count*/);
+
+		// To destruct a range of values.
+		using FDestroyMemoryFunc = void(*)(void* /*DestPtr*/, int32 /*Count*/);
+
+		template <typename T>
+		void ConstructMemory(void* DestPtr, int32 Count)
+		{
+			TArrayView<T> Dest(static_cast<T*>(DestPtr), Count);
+			for (T& Value : Dest)
+			{
+				new (&Value) T();
+			}
+		}
+
+		template <typename T>
+		void DestructMemory(void* DestPtr, int32 Count)
+		{
+			DestructItems(static_cast<T*>(DestPtr), Count);
+		}
+
+		// Forward declare
+		template <typename InType, typename OutType>
+		inline bool GetValueWithBroadcast(const InType& InValue, OutType& OutValue);
+
+		template <typename InType, typename OutType>
+		inline void GetValuesWithBroadcast_Internal(void* DestPtr, const void* SrcPtr, int32 Count);
+
+		template <typename InType, typename OutType>
+		inline void GetValuesWithConstructible_Internal(void* DestPtr, const void* SrcPtr, int32 Count);
+
+		// Old way of converting types to the type enum, will be progressively replaced by MakeAttributeDesc/IsSameType.
+		template <typename T>
 		struct MetadataTypes
 		{
 			enum { Id = static_cast<uint16>(EPCGMetadataTypes::Unknown) + sizeof(T) };
 		};
+		
+		// Factorized static assert function to indicate to use TObjectPtr instead of UObjects
+		// or a generic message that the type is not supported.
+		template <typename T>
+		consteval void InvalidTypeStaticAssert()
+		{
+			if constexpr (std::is_base_of_v<UObject, std::remove_pointer_t<std::remove_const_t<T>>>)
+			{
+				static_assert(!std::is_same_v<T,T>, "For UObjects*, use TObjectPtr<>");
+			}
+			else
+			{
+				static_assert(!std::is_same_v<T,T>, "This type is not supported for metadata.");
+			}
+		}
 
-#define PCGMetadataGenerateDataTypes(Type, TypeEnum) template<> struct MetadataTypes<Type>{ enum { Id = static_cast<uint16>(EPCGMetadataTypes::TypeEnum)}; }
+		/**
+		 * Return the default attribute descriptor associated with the type T, without any attribute name.
+		 * This version does not compile and is a pitfall for all unsupported types.
+		 */
+		template <typename T>
+		const FPCGMetadataAttributeDesc& GetDefaultAttributeDesc()
+		{
+			static const FPCGMetadataAttributeDesc EmptyDesc{};
+			
+			InvalidTypeStaticAssert<T>();
+
+			return EmptyDesc;
+		}
+
+		/**
+		 * Return true if the provided Desc is matching with type T.
+		 * This version does not compile and is a pitfall for all unsupported types.
+		 */
+		template <typename T>
+		bool IsEquivalentDesc(const FPCGMetadataAttributeDesc& Desc)
+		{
+			InvalidTypeStaticAssert<T>();
+			return false;
+		}
+
+		/**
+		 * Return true if the provided type and type object is matching with type T.
+		 * This version does not compile for non-basic types and is a pitfall for all unsupported types.
+		 */
+		template <typename T>
+		bool IsSameType(const EPCGMetadataTypes InType, const UObject* InTypeObject)
+		{
+			if constexpr (!TIsBasicType<T>::Value)
+			{
+				InvalidTypeStaticAssert<T>();
+				return false;
+			}
+			else if constexpr (PCG::Concepts::CIsBasicStruct<T>)
+			{
+				// Basic structures can be represented with their own EPCGMetadataTypes (like Vector) or as a struct.
+				return static_cast<uint16>(InType) == MetadataTypes<T>::Id || (InType == EPCGMetadataTypes::Struct && InTypeObject == TBaseStructure<T>::Get());
+			}
+			else
+			{
+				return static_cast<uint16>(InType) == MetadataTypes<T>::Id;
+			}
+		}
+
+		/**
+		 * Macro to specialize all known "basic" types.
+		 */
+#define PCGMetadataGenerateDataTypes(Type, TypeEnum) \
+	template<> struct MetadataTypes<Type>{ enum { Id = static_cast<uint16>(EPCGMetadataTypes::TypeEnum)}; }; \
+	template<> inline const FPCGMetadataAttributeDesc& GetDefaultAttributeDesc<Type>() { static const FPCGMetadataAttributeDesc TypedDesc{.ValueType=EPCGMetadataTypes::TypeEnum}; return TypedDesc; } \
+	template<> struct TIsBasicType<Type> { enum { Value = true }; }; \
+	template<> inline bool IsEquivalentDesc<Type>(const FPCGMetadataAttributeDesc& Desc) { return IsSameType<Type>(Desc.ValueType, Desc.ValueTypeObject) && Desc.ContainerTypes.IsEmpty(); }
 
 		PCGMetadataGenerateDataTypes(float, Float);
 		PCGMetadataGenerateDataTypes(double, Double);
@@ -80,6 +184,241 @@ namespace PCG
 		PCGMetadataGenerateDataTypes(FSoftClassPath, SoftClassPath);
 
 #undef PCGMetadataGenerateDataTypes
+
+		/**
+		 * Specialization section of GetDefaultAttributeDesc
+		 * Supported generic types:
+		 *   - UStruct
+		 *   - UEnum
+		 *   - TArray<T> if T is a supported type. Does not support nested containers for now.
+		 *   - TSet<T> if T is a supported type. Does not support nested containers for now.
+		 *   - TMap<T, U> if T and U are supported types. Does not support nested containers for now.
+		 */
+		template<typename T> requires (TModels_V<CStaticStructProvider, T> && !std::is_base_of_v<FSoftObjectPath, T>)
+		const FPCGMetadataAttributeDesc& GetDefaultAttributeDesc()
+		{
+			static const FPCGMetadataAttributeDesc TypedDesc{
+				.ValueType = EPCGMetadataTypes::Struct,
+				.ValueTypeObject = T::StaticStruct()
+			};
+
+			return TypedDesc;
+		}
+		
+		template<typename T> requires (TIsTObjectPtr_V<T>)
+		const FPCGMetadataAttributeDesc& GetDefaultAttributeDesc()
+		{
+			using ElementType = typename T::ElementType;
+			
+			static const FPCGMetadataAttributeDesc TypedDesc{
+				.ValueType = std::is_base_of_v<UClass, ElementType> ? EPCGMetadataTypes::Class : EPCGMetadataTypes::Object,
+				.ValueTypeObject = ElementType::StaticClass()
+			};
+
+			return TypedDesc;
+		}
+		
+		template<typename T> requires UE::CTSoftObjectPtr<T>
+		const FPCGMetadataAttributeDesc& GetDefaultAttributeDesc()
+		{
+			using ElementType = typename T::ElementType;
+			static const FPCGMetadataAttributeDesc TypedDesc{
+				.ValueType = EPCGMetadataTypes::SoftObject,
+				.ValueTypeObject = ElementType::StaticClass()
+			};
+
+			return TypedDesc;
+		}
+
+		template<typename T> requires UE::CTSoftClassPtr<T>
+		const FPCGMetadataAttributeDesc& GetDefaultAttributeDesc()
+		{
+			using ElementType = typename T::ElementType;
+			static const FPCGMetadataAttributeDesc TypedDesc{
+				.ValueType = EPCGMetadataTypes::SoftClass,
+				.ValueTypeObject = ElementType::StaticClass()
+			};
+
+			return TypedDesc;
+		}
+
+		template<typename T> requires (TIsUEnumClass<T>::Value == true)
+		const FPCGMetadataAttributeDesc& GetDefaultAttributeDesc()
+		{
+			static const FPCGMetadataAttributeDesc TypedDesc{
+				.ValueType = EPCGMetadataTypes::Enum,
+				.ValueTypeObject = StaticEnum<T>()
+			};
+
+			return TypedDesc;
+		}
+
+		template <typename Container> requires TIsTArray_V<Container>
+		const FPCGMetadataAttributeDesc& GetDefaultAttributeDesc()
+		{
+			using T = typename Container::ElementType;
+
+			static const FPCGMetadataAttributeDesc TypedDesc = []()
+			{
+				FPCGMetadataAttributeDesc Result = GetDefaultAttributeDesc<T>();
+				Result.ContainerTypes.Add(EPCGMetadataAttributeContainerTypes::Array);
+				return Result;
+			}();
+
+			return TypedDesc;
+		}
+
+		template <typename Container> requires (TIsTSet_V<Container>)
+		const FPCGMetadataAttributeDesc& GetDefaultAttributeDesc()
+		{
+			using T = typename Container::ElementType;
+
+			static const FPCGMetadataAttributeDesc TypedDesc = []()
+			{
+				FPCGMetadataAttributeDesc Result = GetDefaultAttributeDesc<T>();
+				Result.ContainerTypes.Add(EPCGMetadataAttributeContainerTypes::Set);
+				return Result;
+			}();
+
+			return TypedDesc;
+		}
+
+		template<typename Container> requires (TIsTMap_V<Container>)
+		const FPCGMetadataAttributeDesc& GetDefaultAttributeDesc()
+		{
+			using KeyType = typename TMapTypeExtractor<Container>::KeyType;
+			using ValueType = typename TMapTypeExtractor<Container>::ValueType;
+
+			static const FPCGMetadataAttributeDesc TypedDesc = []()
+			{
+				FPCGMetadataAttributeDesc Result = GetDefaultAttributeDesc<ValueType>();
+				const FPCGMetadataAttributeDesc& Key = GetDefaultAttributeDesc<KeyType>();
+
+				Result.ContainerTypes.Add(EPCGMetadataAttributeContainerTypes::Map);
+				Result.KeyType = Key.ValueType;
+				Result.KeyTypeObject = Key.ValueTypeObject;
+
+				return Result;
+			}();
+
+			return TypedDesc;
+		}
+
+		//////////////////////////////
+
+		/**
+		 * Return the attribute descriptor associated with the type T, with the Attribute name provided.
+		 */
+		template <typename T>
+		FPCGMetadataAttributeDesc MakeAttributeDesc(FName AttributeName)
+		{
+			FPCGMetadataAttributeDesc Result = GetDefaultAttributeDesc<T>();
+			Result.Name = AttributeName;
+			return Result;
+		}
+
+		//////////////////////////////
+
+		template<typename T> requires (TModels_V<CStaticStructProvider, T>  && !std::is_base_of_v<FSoftObjectPath, T>)
+		bool IsSameType(const EPCGMetadataTypes InType, const UObject* InTypeObject)
+		{
+			return InType == EPCGMetadataTypes::Struct &&
+				InTypeObject == T::StaticStruct();
+		}
+
+		template<typename T> requires (TIsUEnumClass<T>::Value == true)
+		bool IsSameType(const EPCGMetadataTypes InType, const UObject* InTypeObject)
+		{
+			return InType == EPCGMetadataTypes::Enum &&
+				InTypeObject == StaticEnum<T>();
+		}
+		
+		template<typename T> requires TIsTObjectPtr_V<T>
+		bool IsSameType(const EPCGMetadataTypes InType, const UObject* InTypeObject)
+		{
+			using ElementType = typename T::ElementType;
+			
+			return (InType == EPCGMetadataTypes::Object || (std::is_base_of_v<UClass, ElementType> && InType == EPCGMetadataTypes::Class)) &&
+				InTypeObject == ElementType::StaticClass();
+		}
+		
+		template<typename T> requires UE::CTSoftObjectPtr<T>
+		bool IsSameType(const EPCGMetadataTypes InType, const UObject* InTypeObject)
+		{
+			using ElementType = typename T::ElementType;
+
+			return InType == EPCGMetadataTypes::SoftObject &&
+				InTypeObject == ElementType::StaticClass();
+		}
+		
+		template<typename T> requires UE::CTSoftClassPtr<T>
+		bool IsSameType(const EPCGMetadataTypes InType, const UObject* InTypeObject)
+		{
+			using ElementType = typename T::ElementType;
+
+			return InType == EPCGMetadataTypes::SoftClass &&
+				InTypeObject == ElementType::StaticClass();
+		}
+
+		//////////////////////////////
+
+		template<typename T> requires ((TModels_V<CStaticStructProvider, T>  && !std::is_base_of_v<FSoftObjectPath, T>) || TIsUEnumClass<T>::Value == true)
+		bool IsEquivalentDesc(const FPCGMetadataAttributeDesc& Desc)
+		{
+			return Desc.IsSingleValue() && IsSameType<T>(Desc.ValueType, Desc.ValueTypeObject);
+		}
+
+		template <typename Container> requires TIsTArray_V<Container>
+		bool IsEquivalentDesc(const FPCGMetadataAttributeDesc& Desc)
+		{
+			using T = typename Container::ElementType;
+			return Desc.IsArray() && IsSameType<T>(Desc.ValueType, Desc.ValueTypeObject);
+		}
+
+		template <typename Container> requires (TIsTSet_V<Container>)
+		bool IsEquivalentDesc(const FPCGMetadataAttributeDesc& Desc)
+		{
+			using T = typename Container::ElementType;
+			return Desc.IsSet() && IsSameType<T>(Desc.ValueType, Desc.ValueTypeObject);
+		}
+
+		template<typename Container> requires (TIsTMap_V<Container>)
+		bool IsEquivalentDesc(const FPCGMetadataAttributeDesc& Desc)
+		{
+			using KeyType = typename TMapTypeExtractor<Container>::KeyType;
+			using ValueType = typename TMapTypeExtractor<Container>::ValueType;
+
+			return Desc.IsMap()
+				&& IsSameType<KeyType>(Desc.KeyType, Desc.KeyTypeObject)
+				&& IsSameType<ValueType>(Desc.ValueType, Desc.ValueTypeObject);
+		}
+
+		////////////////////////
+		template <typename T> requires (TIsTObjectPtr_V<T> && std::is_base_of_v<UObject, typename T::ElementType> && !std::is_base_of_v<UClass, typename T::ElementType>)
+		struct MetadataTypes<T>
+		{
+			enum { Id = static_cast<uint16>(EPCGMetadataTypes::Object)};
+		};
+
+		template <typename T> requires (TIsTObjectPtr_V<T> && std::is_base_of_v<UClass, typename T::ElementType>)
+		struct MetadataTypes<T>
+		{
+			enum { Id = static_cast<uint16>(EPCGMetadataTypes::Class)};
+		};
+		
+		template <typename T> requires UE::CTSoftObjectPtr<T>
+		struct MetadataTypes<T>
+		{
+			enum { Id = static_cast<uint16>(EPCGMetadataTypes::SoftObject)};
+		};
+		
+		template <typename T> requires UE::CTSoftClassPtr<T>
+		struct MetadataTypes<T>
+		{
+			enum { Id = static_cast<uint16>(EPCGMetadataTypes::SoftClass)};
+		};
+		
+		////////////////////////
 
 		constexpr inline bool IsPCGType(uint16 TypeId)
 		{
@@ -133,13 +472,6 @@ namespace PCG
 		}
 
 		template <typename T>
-		void Serialize(FArchive& Ar, const T& A)
-		{
-			ensure(!Ar.IsLoading());
-			Serialize(Ar, const_cast<T&>(A));
-		}
-
-		template <typename T>
 		void Serialize(FArchive& Ar, T& A)
 		{
 			Ar << A;
@@ -151,12 +483,21 @@ namespace PCG
 		{
 			A.Serialize(Ar);
 		}
+		
+		template <typename T>
+		void Serialize(FArchive& Ar, const T& A)
+		{
+			ensure(!Ar.IsLoading());
+			Serialize(Ar, const_cast<T&>(A));
+		}
 
 		// Wrapper around a standard 2-dimensional CArray that is constexpr, to know if a type is broadcastable to another.
 		// First index is the original type, second index is the wanted type. Returns true if we can broadcast first type into second type.
 		struct FBroadcastableTypes
 		{
-			constexpr FBroadcastableTypes() : Values{ {false} }
+			constexpr FBroadcastableTypes()
+				: Values{ {false} }
+				, TransformFuncs { {nullptr} }
 			{
 				// All types are broadcastable to themselves.
 				for (uint8 i = 0; i < (uint8)EPCGMetadataTypes::Count; ++i)
@@ -164,66 +505,90 @@ namespace PCG
 					Values[i][i] = true;
 				}
 
-#define PCGMetadataBroadcastable(FirstType, SecondType) Values[(uint8)EPCGMetadataTypes::FirstType][(uint8)EPCGMetadataTypes::SecondType] = true
+#define PCGMetadataBroadcastable(FirstType, SecondType) \
+	Values[MetadataTypes<FirstType>::Id][MetadataTypes<SecondType>::Id] = true;\
+	TransformFuncs[MetadataTypes<FirstType>::Id][MetadataTypes<SecondType>::Id] = &GetValuesWithBroadcast_Internal<FirstType, SecondType>
+				
+#define PCGMetadataBroadcastableBothWays(FirstType, SecondType) \
+	PCGMetadataBroadcastable(FirstType, SecondType);\
+	PCGMetadataBroadcastable(SecondType, FirstType)
 
 				// Finally set all cases where it is broadcastable
-				PCGMetadataBroadcastable(Boolean, Integer32);
-				PCGMetadataBroadcastable(Boolean, Integer64);
-				PCGMetadataBroadcastable(Boolean, Double);
+				PCGMetadataBroadcastable(bool, int32);
+				PCGMetadataBroadcastable(bool, int64);
+				PCGMetadataBroadcastable(bool, float);
+				PCGMetadataBroadcastable(bool, double);
 
-				PCGMetadataBroadcastable(Float, Double);
-				PCGMetadataBroadcastable(Float, Vector2);
-				PCGMetadataBroadcastable(Float, Vector);
-				PCGMetadataBroadcastable(Float, Vector4);
+				PCGMetadataBroadcastable(float, double);
+				PCGMetadataBroadcastable(float, FVector2D);
+				PCGMetadataBroadcastable(float, FVector);
+				PCGMetadataBroadcastable(float, FVector4);
 
-				PCGMetadataBroadcastable(Double, Vector2);
-				PCGMetadataBroadcastable(Double, Vector);
-				PCGMetadataBroadcastable(Double, Vector4);
+				PCGMetadataBroadcastable(double, FVector2D);
+				PCGMetadataBroadcastable(double, FVector);
+				PCGMetadataBroadcastable(double, FVector4);
 
-				PCGMetadataBroadcastable(Integer32, Float);
-				PCGMetadataBroadcastable(Integer32, Double);
-				PCGMetadataBroadcastable(Integer32, Integer64);
-				PCGMetadataBroadcastable(Integer32, Vector2);
-				PCGMetadataBroadcastable(Integer32, Vector);
-				PCGMetadataBroadcastable(Integer32, Vector4);
+				PCGMetadataBroadcastable(int32, float);
+				PCGMetadataBroadcastable(int32, double);
+				PCGMetadataBroadcastable(int32, int64);
+				PCGMetadataBroadcastable(int32, FVector2D);
+				PCGMetadataBroadcastable(int32, FVector);
+				PCGMetadataBroadcastable(int32, FVector4);
 
-				PCGMetadataBroadcastable(Integer64, Float);
-				PCGMetadataBroadcastable(Integer64, Double);
-				PCGMetadataBroadcastable(Integer64, Vector2);
-				PCGMetadataBroadcastable(Integer64, Vector);
-				PCGMetadataBroadcastable(Integer64, Vector4);
+				PCGMetadataBroadcastable(int64, float);
+				PCGMetadataBroadcastable(int64, double);
+				PCGMetadataBroadcastable(int64, FVector2D);
+				PCGMetadataBroadcastable(int64, FVector);
+				PCGMetadataBroadcastable(int64, FVector4);
 
-				PCGMetadataBroadcastable(Vector2, Vector);
-				PCGMetadataBroadcastable(Vector2, Vector4);
+				PCGMetadataBroadcastable(FVector2D, FVector);
+				PCGMetadataBroadcastable(FVector2D, FVector4);
 
-				PCGMetadataBroadcastable(Vector, Vector4);
+				PCGMetadataBroadcastable(FVector, FVector4);
 
-				PCGMetadataBroadcastable(Quaternion, Rotator);
-				PCGMetadataBroadcastable(Rotator, Quaternion);
+				PCGMetadataBroadcastable(FQuat, FRotator);
+				PCGMetadataBroadcastable(FRotator, FQuat);
 
-				PCGMetadataBroadcastable(Float, String);
-				PCGMetadataBroadcastable(Double, String);
-				PCGMetadataBroadcastable(Integer32, String);
-				PCGMetadataBroadcastable(Integer64, String);
-				PCGMetadataBroadcastable(Vector2, String);
-				PCGMetadataBroadcastable(Vector, String);
-				PCGMetadataBroadcastable(Vector4, String);
-				PCGMetadataBroadcastable(Quaternion, String);
-				PCGMetadataBroadcastable(Transform, String);
-				PCGMetadataBroadcastable(Boolean, String);
-				PCGMetadataBroadcastable(Rotator, String);
-				PCGMetadataBroadcastable(Name, String);
-				PCGMetadataBroadcastable(String, Name);
+				PCGMetadataBroadcastable(float, FString);
+				PCGMetadataBroadcastable(double, FString);
+				PCGMetadataBroadcastable(int32, FString);
+				PCGMetadataBroadcastable(int64, FString);
+				PCGMetadataBroadcastable(FVector2D, FString);
+				PCGMetadataBroadcastable(FVector, FString);
+				PCGMetadataBroadcastable(FVector4, FString);
+				PCGMetadataBroadcastable(FQuat, FString);
+				PCGMetadataBroadcastable(FTransform, FString);
+				PCGMetadataBroadcastable(bool, FString);
+				PCGMetadataBroadcastable(FRotator, FString);
+				PCGMetadataBroadcastable(FName, FString);
+				PCGMetadataBroadcastable(FString, FName);
 
-				PCGMetadataBroadcastable(SoftObjectPath, String);
-				PCGMetadataBroadcastable(SoftClassPath, String);
+				PCGMetadataBroadcastable(FSoftObjectPath, FString);
+				PCGMetadataBroadcastable(FSoftClassPath, FString);
+			
+				PCGMetadataBroadcastableBothWays(TObjectPtr<UObject>, FString);
+				PCGMetadataBroadcastableBothWays(TObjectPtr<UObject>, FSoftObjectPath);
+				PCGMetadataBroadcastableBothWays(TObjectPtr<UObject>, TSoftObjectPtr<>);
 
+				PCGMetadataBroadcastableBothWays(TObjectPtr<UClass>, FString);
+				PCGMetadataBroadcastableBothWays(TObjectPtr<UClass>, FSoftClassPath);
+				PCGMetadataBroadcastableBothWays(TObjectPtr<UClass>, TSoftClassPtr<>);
+				
+				PCGMetadataBroadcastableBothWays(TSoftObjectPtr<>, FString);
+				PCGMetadataBroadcastableBothWays(TSoftObjectPtr<>, FSoftObjectPath);
+				
+				PCGMetadataBroadcastableBothWays(TSoftClassPtr<>, FString);
+				PCGMetadataBroadcastableBothWays(TSoftClassPtr<>, FSoftClassPath);
+
+#undef PCGMetadataBroadcastableBothWays
 #undef PCGMetadataBroadcastable
 			}
 
 			constexpr const bool* operator[](int i) const { return Values[i]; }
 
 			bool Values[(uint8)EPCGMetadataTypes::Count][(uint8)EPCGMetadataTypes::Count];
+
+			FTransformFunc TransformFuncs[(uint8)EPCGMetadataTypes::Count][(uint8)EPCGMetadataTypes::Count];
 		};
 
 		// Wrapper around a standard 2-dimensional CArray that is constexpr, to know if a type is constructible from another.
@@ -242,37 +607,94 @@ namespace PCG
 #undef PCG_ALL_TYPES
 
 			// Unroll AllTypes twice, to have all combinations of types <T, U>
-			template <typename FirstType> constexpr void UnrollSecond(TypeHolder<void> InTypeHolder) {}
+			template <typename OutputType> constexpr void UnrollSecond(TypeHolder<void> InTypeHolder) {}
 
-			template <typename FirstType, typename SecondType, typename... SecondTypes>
-			constexpr void UnrollSecond(TypeHolder<SecondType, SecondTypes...> InTypeHolder)
+			template <typename OutputType, typename InputType, typename... InputTypes>
+			constexpr void UnrollSecond(TypeHolder<InputType, InputTypes...> InTypeHolder)
 			{
-				Values[MetadataTypes<FirstType>::Id][MetadataTypes<SecondType>::Id] = std::is_constructible_v<FirstType, SecondType>;
-				UnrollSecond<FirstType>(TypeHolder<SecondTypes...>{});
+				if constexpr (std::is_constructible_v<OutputType, InputType>)
+				{
+					Values[MetadataTypes<OutputType>::Id][MetadataTypes<InputType>::Id] = true;
+					TransformFuncs[MetadataTypes<OutputType>::Id][MetadataTypes<InputType>::Id] = &GetValuesWithConstructible_Internal<InputType, OutputType>;
+				}
+				UnrollSecond<OutputType>(TypeHolder<InputTypes...>{});
 			}
 
-			template <typename InputType, typename... InputTypes>
-			constexpr void UnrollFirst(TypeHolder<InputType, InputTypes...> InTypeHolder)
+			template <typename OutputType, typename... OutputTypes>
+			constexpr void UnrollFirst(TypeHolder<OutputType, OutputTypes...> InTypeHolder)
 			{
-				UnrollSecond<InputType>(AllTypes{});
-				UnrollFirst(TypeHolder<InputTypes...>{});
+				UnrollSecond<OutputType>(AllTypes{});
+				UnrollFirst(TypeHolder<OutputTypes...>{});
 			}
 
 			constexpr void UnrollFirst(TypeHolder<void> InTypeHolder) {}
 
 		public:
-			constexpr FConstructibleTypes() : Values{ {false} }
+			constexpr FConstructibleTypes()
+				: Values{ {false} }
+				, TransformFuncs{ {nullptr} }
 			{
 				UnrollFirst(AllTypes{});
 			}
 
 			constexpr const bool* operator[](int i) const { return Values[i]; }
 
+			// First type = OutputType, Second type = Input type. Can I construct OutputType from InputType.
 			bool Values[(uint8)EPCGMetadataTypes::Count][(uint8)EPCGMetadataTypes::Count];
+			FTransformFunc TransformFuncs[(uint8)EPCGMetadataTypes::Count][(uint8)EPCGMetadataTypes::Count];
+		};
+
+		// Wrapper around a standard 1-dimensional CArray that is constexpr, to know how to construct/destruct/element size
+		struct FTypesFundamental
+		{
+		private:
+			// Empty struct that will hold all our types.
+			template <typename... T>
+			struct TypeHolder {};
+
+			// Use the macro to have AllTypes that is the Dummy struct templated with all our types.
+#define PCG_ALL_TYPES(T) T,
+			using AllTypes = TypeHolder<PCG_FOREACH_SUPPORTEDTYPES(PCG_ALL_TYPES) TObjectPtr<UObject>, TObjectPtr<UClass>, TSoftObjectPtr<>, TSoftClassPtr<>>;
+#undef PCG_ALL_TYPES
+
+			template <typename InputType, typename... InputTypes>
+			constexpr void Unroll(TypeHolder<InputType, InputTypes...> InTypeHolder)
+			{
+				ElementSize[MetadataTypes<InputType>::Id] = sizeof(InputType);
+				AlignmentSize[MetadataTypes<InputType>::Id] = alignof(InputType);
+				CanBeMemcpy[MetadataTypes<InputType>::Id] = std::is_trivially_copyable_v<InputType>;
+				if constexpr (!std::is_trivially_constructible_v<InputType> || !std::is_trivially_destructible_v<InputType>)
+				{
+					ConstructFuncs[MetadataTypes<InputType>::Id] = &ConstructMemory<InputType>;
+					DestroyFuncs[MetadataTypes<InputType>::Id] = &DestructMemory<InputType>;
+				}
+
+				Unroll(TypeHolder<InputTypes...>{});
+			}
+
+			constexpr void Unroll(TypeHolder<> InTypeHolder) {}
+
+		public:
+			constexpr FTypesFundamental()
+				: ElementSize{{}}
+				, AlignmentSize{{}}
+				, CanBeMemcpy{{}}
+				, ConstructFuncs{{}}
+				, DestroyFuncs{{}}
+			{
+				Unroll(AllTypes{});
+			}
+
+			size_t ElementSize[(uint8)EPCGMetadataTypes::Count];
+			size_t AlignmentSize[(uint8)EPCGMetadataTypes::Count];
+			bool CanBeMemcpy[(uint8)EPCGMetadataTypes::Count];
+			FConstructMemoryFunc ConstructFuncs[(uint8)EPCGMetadataTypes::Count];
+			FDestroyMemoryFunc DestroyFuncs[(uint8)EPCGMetadataTypes::Count];
 		};
 
 		inline static constexpr FBroadcastableTypes BroadcastableTypes{};
 		inline static constexpr FConstructibleTypes ConstructibleTypes{};
+		inline static constexpr FTypesFundamental TypesFundamental{};
 
 		constexpr inline bool IsBroadcastable(uint16 FirstType, uint16 SecondType)
 		{
@@ -283,6 +705,29 @@ namespace PCG
 			}
 
 			return BroadcastableTypes[FirstType][SecondType];
+		}
+
+		inline bool IsBroadcastable(const FPCGMetadataAttributeDesc& FirstType, const FPCGMetadataAttributeDesc& SecondType)
+		{
+			// If it is the same type, it is always possible
+			if (FirstType.IsSameType(SecondType))
+			{
+				return true;
+			}
+			
+			// Cross container is not allowed.
+			if (FirstType.ContainerTypes != SecondType.ContainerTypes)
+			{
+				return false;
+			}
+
+			// Set/Map are not broadcastable if the types are not matching
+			if (FirstType.IsSet() || FirstType.IsMap())
+			{
+				return false;
+			}
+
+			return IsBroadcastable(static_cast<int16>(FirstType.ValueType), static_cast<int16>(SecondType.ValueType));
 		}
 
 		template <typename FirstType, typename SecondType>
@@ -302,10 +747,50 @@ namespace PCG
 			return ConstructibleTypes[FirstType][SecondType];
 		}
 
+		inline bool IsConstructible(const FPCGMetadataAttributeDesc& FirstType, const FPCGMetadataAttributeDesc& SecondType)
+		{
+			// If it is the same type, it is always possible
+			if (FirstType.IsSameType(SecondType))
+			{
+				return true;
+			}
+
+			// Cross container is not allowed.
+			if (FirstType.ContainerTypes != SecondType.ContainerTypes)
+			{
+				return false;
+			}
+
+			// Set/Map are not constructible if the types are not matching
+			if (FirstType.IsSet() || FirstType.IsMap())
+			{
+				return false;
+			}
+
+			return IsConstructible(static_cast<int16>(FirstType.ValueType), static_cast<int16>(SecondType.ValueType));
+		}
+
+		// Convenience function for accessor operation, to know if a Get will succeed with AllowBroadcast and AllowConstructible
+		// where the SecondType is the target type, and FirstType is the accessor type.
+		// ie. Accessor is an int, Accessor->Get<float>(...). First type is int, second type is float.
+		template <typename FirstType, typename SecondType>
+		constexpr inline bool IsBroadcastableOrConstructible()
+		{
+			return IsBroadcastable<FirstType, SecondType>() || std::is_constructible_v<SecondType, FirstType>;
+		}
+
 		// Convenience function for accessor operation, to know if a Get will succeed with AllowBroadcast and AllowConstructible
 		// where the SecondType is the target type, and FirstType is the accessor type.
 		// ie. Accessor is an int, Accessor->Get<float>(...). First type is int, second type is float.
 		constexpr inline bool IsBroadcastableOrConstructible(uint16 FirstType, uint16 SecondType)
+		{
+			return IsBroadcastable(FirstType, SecondType) || IsConstructible(SecondType, FirstType);
+		}
+
+		// Convenience function for accessor operation, to know if a Get will succeed with AllowBroadcast and AllowConstructible
+		// where the SecondType is the target type, and FirstType is the accessor type.
+		// ie. Accessor is an int, Accessor->Get<float>(...). First type is int, second type is float.
+		inline bool IsBroadcastableOrConstructible(const FPCGMetadataAttributeDesc& FirstType, const FPCGMetadataAttributeDesc& SecondType)
 		{
 			return IsBroadcastable(FirstType, SecondType) || IsConstructible(SecondType, FirstType);
 		}
@@ -327,6 +812,76 @@ namespace PCG
 		constexpr inline bool IsMoreComplexType()
 		{
 			return IsMoreComplexType(MetadataTypes<FirstType>::Id, MetadataTypes<SecondType>::Id);
+		}
+
+		inline size_t GetElementSize(uint16 TypeId)
+		{
+			if (TypeId >= static_cast<uint16>(EPCGMetadataTypes::Count))
+			{
+				return static_cast<size_t>(-1);
+			}
+
+			return TypesFundamental.ElementSize[TypeId];
+		}
+		
+		inline size_t GetAlignmentSize(uint16 TypeId)
+		{
+			if (TypeId >= static_cast<uint16>(EPCGMetadataTypes::Count))
+			{
+				return static_cast<size_t>(-1);
+			}
+
+			return TypesFundamental.AlignmentSize[TypeId];
+		}
+		
+		inline bool CanBeMemcpy(uint16 TypeId)
+		{
+			if (TypeId >= static_cast<uint16>(EPCGMetadataTypes::Count))
+			{
+				return false;
+			}
+
+			return TypesFundamental.CanBeMemcpy[TypeId];
+		}
+
+		inline FConstructMemoryFunc GetConstructMemoryFunc(uint16 TypeId)
+		{
+			if (TypeId >= static_cast<uint16>(EPCGMetadataTypes::Count))
+			{
+				return nullptr;
+			}
+
+			return TypesFundamental.ConstructFuncs[TypeId];
+		}
+
+		inline FDestroyMemoryFunc GetDestroyMemoryFunc(uint16 TypeId)
+		{
+			if (TypeId >= static_cast<uint16>(EPCGMetadataTypes::Count))
+			{
+				return nullptr;
+			}
+
+			return TypesFundamental.DestroyFuncs[TypeId];
+		}
+
+		inline FTransformFunc GetBroadcastTransformFunc(uint16 FirstType, uint16 SecondType)
+		{
+			if (FirstType >= static_cast<uint16>(EPCGMetadataTypes::Count) || SecondType >= static_cast<uint16>(EPCGMetadataTypes::Count))
+			{
+				return nullptr;
+			}
+
+			return BroadcastableTypes.TransformFuncs[FirstType][SecondType];
+		}
+
+		inline FTransformFunc GetConstructibleTransformFunc(uint16 FirstType, uint16 SecondType)
+		{
+			if (FirstType >= static_cast<uint16>(EPCGMetadataTypes::Count) || SecondType >= static_cast<uint16>(EPCGMetadataTypes::Count))
+			{
+				return nullptr;
+			}
+
+			return ConstructibleTypes.TransformFuncs[FirstType][SecondType];
 		}
 
 		/**
@@ -510,8 +1065,8 @@ namespace PCG
 		{
 			using DistanceType = T;
 
-			static DistanceType Distance(const T& A, const T& B) 
-			{ 
+			static DistanceType Distance(const T& A, const T& B)
+			{
 				return FMath::Abs(A - B);
 			}
 		};
@@ -707,7 +1262,7 @@ namespace PCG
 				return A + B * Weight;
 			}
 
-			static DistanceType Distance(const T& A, const T& B) 
+			static DistanceType Distance(const T& A, const T& B)
 			{
 				return (A - B).Size();
 			}
@@ -1340,6 +1895,149 @@ namespace PCG
 				}
 			}
 		}
+		
+		// Object versions
+		template <typename InType, typename OutType> requires (TIsTObjectPtr_V<InType> || TIsTObjectPtr_V<OutType> || UE::CTSoftObjectPtr<InType> || UE::CTSoftObjectPtr<OutType> || UE::CTSoftClassPtr<InType> || UE::CTSoftClassPtr<OutType>)
+		inline bool GetValueWithBroadcast(const InType& InValue, OutType& OutValue)
+		{
+			if constexpr (std::is_base_of_v<FSoftObjectPath, OutType> || std::is_same_v<OutType, FString>)
+			{
+				// Use string as intermediate type since we can't construct a FSoftClassPath from a FSoftObjectPath
+				FString Value;
+				if constexpr (TIsTObjectPtr_V<InType>)
+				{
+					Value = InValue.GetPath();
+				}
+				else
+				{
+					Value = InValue.ToString();
+				}
+
+				if constexpr (std::is_same_v<OutType, FString>)
+				{
+					OutValue = MoveTemp(Value);
+				}
+				else
+				{
+					OutValue = OutType(MoveTemp(Value));
+				}
+				
+				return true;
+			}
+			else if constexpr (UE::CTSoftObjectPtr<InType> || UE::CTSoftClassPtr<InType> || std::is_base_of_v<FSoftObjectPath, InType> || std::is_same_v<InType, FString>)
+			{
+				const FSoftObjectPath* ValuePtr = nullptr;
+				FSoftObjectPath TempValue;
+				
+				if constexpr (std::is_same_v<InType, FString>)
+				{
+					TempValue = FSoftObjectPath(InValue);
+					ValuePtr = &TempValue;
+				}
+				else if constexpr (UE::CTSoftObjectPtr<InType> || UE::CTSoftClassPtr<InType>)
+				{
+					ValuePtr = &InValue.ToSoftObjectPath();
+				}
+				else
+				{
+					ValuePtr = &InValue;
+				}
+				
+				if constexpr (TIsTObjectPtr_V<OutType>)
+				{
+					// Note: It is the responsibility of the caller to protect the call from a GC Scope Guard
+					// as it would be expensive to create the guard for each value
+					OutValue = Cast<typename OutType::ElementType>(ValuePtr->ResolveObject());
+					if (!OutValue)
+					{
+						if (!IsInGameThread())
+						{
+							LogNotLoadedObjectNotOnGameThread(*ValuePtr);
+						}
+						else
+						{
+							OutValue = Cast<typename OutType::ElementType>(ValuePtr->TryLoad());
+						}
+					}
+				}
+				else
+				{
+					OutValue = OutType(*ValuePtr);
+				}
+				
+				return true;
+			}
+			else if constexpr (UE::CTSoftObjectPtr<OutType> || UE::CTSoftClassPtr<OutType>)
+			{
+				if constexpr (TIsTObjectPtr_V<InType> && std::is_base_of_v<UClass, typename InType::ElementType>)
+				{
+					OutValue = OutType(InValue.Get());
+				}
+				else
+				{
+					OutValue = InValue;
+				}
+
+				return true;
+			}
+			else
+			{
+				static_assert(!std::is_same_v<InType, InType>);
+				return false;
+			}
+		}
+		
+		template <typename InType, typename OutType>
+		inline void GetValuesWithBroadcast_Internal(void* DestPtr, const void* SrcPtr, int32 Count)
+		{
+			TConstArrayView<InType> Src(static_cast<const InType*>(SrcPtr), Count);
+			TArrayView<OutType> Dest(static_cast<OutType*>(DestPtr), Count);
+			
+			if constexpr (TIsTObjectPtr_V<OutType>)
+			{
+				// Make sure that if we write to an object that we are guarding the resolve/load against the GC.
+				FGCScopeGuard Guard{};
+				
+				for (int32 i = 0; i < Count; ++i)
+				{
+					GetValueWithBroadcast<InType, OutType>(Src[i], Dest[i]);
+				}
+			}
+			else
+			{
+				for (int32 i = 0; i < Count; ++i)
+				{
+					GetValueWithBroadcast<InType, OutType>(Src[i], Dest[i]);
+				}
+			}
+		}
+
+		template <typename InType, typename OutType>
+		inline void GetValuesWithConstructible_Internal(void* DestPtr, const void* SrcPtr, int32 Count)
+		{
+			static_assert(std::is_constructible_v<OutType, InType>);
+			TConstArrayView<InType> Src(static_cast<const InType*>(SrcPtr), Count);
+			TArrayView<OutType> Dest(static_cast<OutType*>(DestPtr), Count);
+
+			for (int32 i = 0; i < Count; ++i)
+			{
+				Dest[i] = OutType(Src[i]);
+			}
+		}
+
+		template <typename InType, typename OutType>
+		inline bool GetValueConstructible(const InType& InValue, OutType& OutValue)
+		{
+			if constexpr(std::is_constructible_v<OutType, InType>)
+			{
+				OutValue = OutType(InValue);
+				return true;
+			}
+			else
+			{
+				return false;
+			}
+		}
 
 		template<typename InType, typename OutType>
 		inline bool GetValueWithBroadcastAndConstructible(const InType& InValue, OutType& OutValue)
@@ -1351,21 +2049,13 @@ namespace PCG
 			}
 			else
 			{
-				// Special case'd because FSoftObjectPath currently has a deprecated constructor from FName which generates compile warnings.
-				constexpr bool bNameToSoftObjectPath = std::is_same_v<OutType, FSoftObjectPath>&& std::is_same_v<InType, FName>;
-
 				if constexpr (PCG::Private::IsBroadcastable<InType, OutType>())
 				{
 					return GetValueWithBroadcast<InType, OutType>(InValue, OutValue);
 				}
-				else if constexpr (std::is_constructible_v<OutType, InType> && !bNameToSoftObjectPath)
-				{
-					OutValue = OutType(InValue);
-					return true;
-				}
 				else
 				{
-					return false;
+					return GetValueConstructible<InType, OutType>(InValue, OutValue);
 				}
 			}
 		}

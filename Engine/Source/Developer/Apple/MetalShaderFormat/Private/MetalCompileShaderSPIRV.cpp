@@ -18,6 +18,7 @@
 extern void BuildMetalShaderOutput(
 	FShaderCompilerOutput& ShaderOutput,
 	const FShaderCompilerInput& ShaderInput,
+	const FShaderParameterParser& ShaderParameterParser,
 	const ANSICHAR* InShaderSource,
 	uint32 SourceLen,
 	uint32 SourceCRCLen,
@@ -30,15 +31,14 @@ extern void BuildMetalShaderOutput(
 	uint32 InvariantBuffers,
 	uint32 TypedUAVs,
 	uint32 ConstantBuffers,
-	bool bAllowFastIntriniscs
-#if UE_METAL_USE_METAL_SHADER_CONVERTER
-	, uint32 NumCBVs,
+	bool bAllowFastIntriniscs,
+	uint32 NumCBVs,
 	uint32 OutputSizeVS,
 	uint32 MaxInputPrimitivesPerMeshThreadgroupGS,
 	const bool bUsesDiscard,
 	char const* ShaderReflectionJSON,
-	FMetalShaderBytecode const& CompiledShaderBytecode
-#endif
+	FMetalShaderBytecode const& CompiledShaderBytecode,
+	FMetalBindlessShaderInfo* ShaderInfo
 );
 
 static void Patch16bitInHlslSource(const FShaderCompilerInput& Input, FAnsiString& SourceData)
@@ -174,6 +174,7 @@ static void Patch16bitInHlslSource(const FShaderCompilerInput& Input, FAnsiStrin
 
 void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 	const FShaderCompilerInput& Input,
+	const FShaderParameterParser& ShaderParameterParser,
 	FShaderCompilerOutput& Output,
 	const FString& InPreprocessedShader,
 	uint32 VersionEnum,
@@ -194,7 +195,6 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 	bool const bZeroInitialise = Input.Environment.CompilerFlags.Contains(CFLAG_ZeroInitialise);
 	bool const bBoundsChecks = Input.Environment.CompilerFlags.Contains(CFLAG_BoundsChecking);
 
-	bool bSupportAppleA8 = Input.Environment.GetCompileArgument(TEXT("SUPPORT_APPLE_A8"), false);
 	bool bAllowFastIntrinsics = Input.Environment.GetCompileArgument(TEXT("METAL_USE_FAST_INTRINSICS"), false);
 
 	// WPO requires that we make all multiply/sincos instructions invariant :(
@@ -326,7 +326,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 			FSpirvReflectBindings ReflectionBindings;
 			TArray<SpvReflectDescriptorBinding*> Bindings;
 			TArray<SpvReflectBlockVariable*> ConstantBindings;
-			TArray<SpvReflectExecutionMode*> ExecutionModes;
+			TArray<SpvExecutionMode> ExecutionModes;
 			
 			uint32 UAVIndices = 0xffffffff;
 			uint64 TextureIndices = 0xffffffffffffffff;
@@ -405,26 +405,13 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 			}
 			
 			{
-				Count = 0;
-				SPVRResult = Reflection.EnumerateExecutionModes(&Count, nullptr);
-				check(SPVRResult == SPV_REFLECT_RESULT_SUCCESS);
-				ExecutionModes.SetNum(Count);
-				SPVRResult = Reflection.EnumerateExecutionModes(&Count, ExecutionModes.GetData());
-				check(SPVRResult == SPV_REFLECT_RESULT_SUCCESS);
-				for (uint32 i = 0; i < Count; i++)
+				if (Frequency == SF_Compute)
 				{
-					auto* Mode = ExecutionModes[i];
-					switch (Mode->mode) {
-						case SpvExecutionModeLocalSize:
-						case SpvExecutionModeLocalSizeHint:
-							if (Frequency == SF_Compute)
-							{
-								check(Mode->operands_count == 3);
-								CCHeaderWriter.WriteNumThreads(Mode->operands[0], Mode->operands[1], Mode->operands[2]);
-							}
-							break;
-						default:
-							break;
+					const SpvReflectEntryPoint* EntryPoint = spvReflectGetEntryPoint(&Reflection.GetShaderModule(), Reflection.GetEntryPointName());
+					if (EntryPoint)
+					{
+						check(EntryPoint->shader_stage == SPV_REFLECT_SHADER_STAGE_COMPUTE_BIT);
+						CCHeaderWriter.WriteNumThreads(EntryPoint->local_size.x, EntryPoint->local_size.y, EntryPoint->local_size.z);
 					}
 				}
 			}
@@ -445,18 +432,20 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				// Which is necessary to match the D3D binding scheme.
 				for (SpvReflectDescriptorBinding* Binding : Bindings)
 				{
-					if (Binding->resource_type != SPV_REFLECT_RESOURCE_FLAG_CBV && ResourceTable.Contains(UTF8_TO_TCHAR(Binding->name)))
+					const FString BindingName(Binding->name);
+
+					if (Binding->resource_type != SPV_REFLECT_RESOURCE_FLAG_CBV && ResourceTable.Contains(BindingName))
 					{
 						ResourceBindings.Add(Binding);
 						
-						FMetalResourceTableEntry Entry = ResourceTable.FindRef(UTF8_TO_TCHAR(Binding->name));
+						FMetalResourceTableEntry Entry = ResourceTable.FindRef(BindingName);
 						UsedSets.Add(FString(Entry.GetUniformBufferName()));
 						
 						continue;
 					}
 
 					// Add descriptor binding to argument bindings if it's a constant buffer with a name from 'TableNames'. Otherwise, add to common binding container.
-					if (Binding->resource_type == SPV_REFLECT_RESOURCE_FLAG_CBV && Binding->accessed && TableNames.Contains(UTF8_TO_TCHAR(Binding->name)))
+					if (Binding->resource_type == SPV_REFLECT_RESOURCE_FLAG_CBV && Binding->accessed && TableNames.Contains(BindingName))
 					{
 						check(Binding->descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
 						ArgumentBindings.Add(Binding);
@@ -584,7 +573,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				{
 					for (auto const& Binding : ResourceBindings)
 					{
-						FMetalResourceTableEntry* Entry = ResourceTable.Find(UTF8_TO_TCHAR(Binding->name));
+						FMetalResourceTableEntry* Entry = ResourceTable.Find(FString(Binding->name));
 						FString EntryUniformBufferName(Entry->GetUniformBufferName());
 						auto* ResourceArray = IABs.Find(EntryUniformBufferName);
 						if (!IABTier1Index.Contains(EntryUniformBufferName))
@@ -622,7 +611,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				
 				for (auto const& Binding : ResourceBindings)
 				{
-					FMetalResourceTableEntry* Entry = ResourceTable.Find(UTF8_TO_TCHAR(Binding->name));
+					FMetalResourceTableEntry* Entry = ResourceTable.Find(FString(Binding->name));
 					FString EntryUniformBufferName(Entry->GetUniformBufferName());
 					
 					for (uint32 j = 0; j < (uint32)TableNames.Num(); j++)
@@ -676,7 +665,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				
 				for (auto const& Pair : IABs)
 				{
-					FString Name = Pair.Key;
+					const FString& Name = Pair.Key;
 					auto const& ResourceArray = Pair.Value;
 					uint32 SetIndex = ResourceArray[0].SetIndex + IABOffsetIndex;
 
@@ -899,7 +888,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 							
 						FString TypeQualifier;
 
-						auto const type = *Var->type_description;
+						const SpvReflectTypeDescription& type = *Var->type_description;
 						uint32_t masked_type = type.type_flags & 0xF;
 							
 						switch (masked_type) {
@@ -972,14 +961,14 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				break;
 			case EMetalGPUSemanticsTBDRDesktop:
 				TargetDesc.Language = CrossCompiler::EShaderConductorLanguage::Metal_iOS;
-				TargetDesc.CompileFlags->SetDefine(TEXT("ios_support_base_vertex_instance"), !bSupportAppleA8);
+				TargetDesc.CompileFlags->SetDefine(TEXT("ios_support_base_vertex_instance"), 1);
 				TargetDesc.CompileFlags->SetDefine(TEXT("use_framebuffer_fetch_subpasses"), 1);
 				TargetDesc.CompileFlags->SetDefine(TEXT("emulate_cube_array"), 1);
 				break;
 			case EMetalGPUSemanticsMobile:
 			default:
 				TargetDesc.Language = CrossCompiler::EShaderConductorLanguage::Metal_iOS;
-				TargetDesc.CompileFlags->SetDefine(TEXT("ios_support_base_vertex_instance"), !bSupportAppleA8);
+				TargetDesc.CompileFlags->SetDefine(TEXT("ios_support_base_vertex_instance"), 1);
 				TargetDesc.CompileFlags->SetDefine(TEXT("use_framebuffer_fetch_subpasses"), 1);
 				TargetDesc.CompileFlags->SetDefine(TEXT("emulate_cube_array"), 1);
 				break;
@@ -1040,7 +1029,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				}
 				default:
 				{
-					UE_LOG(LogShaders, Warning, TEXT("Metal Shader Version Unsupported, switching to default 2.2")); //EMacMetalShaderStandard::MacMetalSLStandard_Minimum
+					UE_LOGF(LogShaders, Warning, "Metal Shader Version Unsupported, switching to default 2.2"); //EMacMetalShaderStandard::MacMetalSLStandard_Minimum
 					TargetDesc.Version = 20200;
 					break;
 				}
@@ -1062,7 +1051,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				}
 				default:
 				{
-					UE_LOG(LogShaders, Warning, TEXT("Metal Shader Version Unsupported, switching to default 2.4")); //EIOSMetalShaderStandard::IOSMetalSLStandard_Minimum
+					UE_LOGF(LogShaders, Warning, "Metal Shader Version Unsupported, switching to default 2.4"); //EIOSMetalShaderStandard::IOSMetalSLStandard_Minimum
 					TargetDesc.Version = 20400;
 					break;
 				}
@@ -1092,6 +1081,34 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 		}
 		else
 		{
+			if (Options.bEnableFMAPass)
+			{
+				std::string FMADefine = std::string("\n"
+										"template<typename T>\n"
+										"static inline __attribute__((always_inline))\n"
+										"T ue_cross(T x, T y)\n"
+										"{\n"
+										"    metal::float3 fx = metal::float3(x);\n"
+										"    metal::float3 fy = metal::float3(y);\n"
+										"    return T(metal::fma(fx[1], fy[2], -metal::fma(fy[1], fx[2], 0.0)), metal::fma(fx[2], fy[0], -metal::fma(fy[2], fx[0], 0.0)), metal::fma(fx[0], fy[1], -metal::fma(fy[0], fx[1], 0.0)));\n"
+										"}\n"
+										"#define cross ue_cross\n\n"
+										"using namespace metal;"
+										);
+				
+				std::string IncludeString = "using namespace metal;";
+				size_t IncludePos = ResultsTargetDataAsString.find(IncludeString);
+				if (IncludePos != std::string::npos)
+					ResultsTargetDataAsString.replace(IncludePos, IncludeString.length(), FMADefine);
+			}
+
+			// We calculate the CRC of the metal source code before adding comments
+			CRCLen = ResultsTargetDataAsString.length();
+			CRC = FCrc::MemCrc_DEPRECATED(ResultsTargetDataAsString.c_str(), CRCLen);
+			
+			ANSICHAR MainCRC[25];
+			int32 NewLen = FCStringAnsi::Snprintf(MainCRC, 25, "Main_%0.8x_%0.8x(", CRCLen, CRC);
+
 			if (FCStringAnsi::Strstr(ResultsTargetDataAsString.c_str(), "spvBufferSizeConstants"))
 			{
 				CCHeaderWriter.WriteSideTable(TEXT("spvBufferSizeConstants"), SideTableIndex);
@@ -1112,34 +1129,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 			
 			MetalSource = TCHAR_TO_UTF8(*MetaData);
 			MetalSource += ResultsTargetDataAsString;
-			
-			if (Options.bEnableFMAPass)
-			{
-				std::string FMADefine = std::string("\n"
-										"template<typename T>\n"
-										"static inline __attribute__((always_inline))\n"
-										"T ue_cross(T x, T y)\n"
-										"{\n"
-										"    metal::float3 fx = metal::float3(x);\n"
-										"    metal::float3 fy = metal::float3(y);\n"
-										"    return T(metal::fma(fx[1], fy[2], -metal::fma(fy[1], fx[2], 0.0)), metal::fma(fx[2], fy[0], -metal::fma(fy[2], fx[0], 0.0)), metal::fma(fx[0], fy[1], -metal::fma(fy[0], fx[1], 0.0)));\n"
-										"}\n"
-										"#define cross ue_cross\n\n"
-										"using namespace metal;"
-										);
-				
-				std::string IncludeString = "using namespace metal;";
-				size_t IncludePos = MetalSource.find(IncludeString);
-				if (IncludePos != std::string::npos)
-					MetalSource.replace(IncludePos, IncludeString.length(), FMADefine);
-			}
 
-			CRCLen = MetalSource.length();
-			CRC = FCrc::MemCrc_DEPRECATED(MetalSource.c_str(), CRCLen);
-			
-			ANSICHAR MainCRC[25];
-			int32 NewLen = FCStringAnsi::Snprintf(MainCRC, 25, "Main_%0.8x_%0.8x(", CRCLen, CRC);
-			
 			std::string MainEntryPoint = EntryPointNameAnsi + "(";
 			size_t Pos;
 			do
@@ -1374,11 +1364,29 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 	if (Result != 0)
 	{
 		Output.Target = Input.Target;
-		BuildMetalShaderOutput(Output, Input, MetalSource.c_str(), MetalSource.length(), CRCLen, CRC, VersionEnum, *Standard, *MinOSVersion, Output.Errors, OutputData.TypedBuffers, OutputData.InvariantBuffers, OutputData.TypedUAVs, OutputData.ConstantBuffers, bAllowFastIntrinsics
-#if UE_METAL_USE_METAL_SHADER_CONVERTER
-		  , 0, 0, 0, false, nullptr, FMetalShaderBytecode()
-#endif
-		);
+		BuildMetalShaderOutput(Output,
+			Input,
+			ShaderParameterParser,
+			MetalSource.c_str(),
+			MetalSource.length(),
+			CRCLen,
+			CRC,
+			VersionEnum,
+			*Standard,
+			*MinOSVersion,
+			Output.Errors,
+			OutputData.TypedBuffers,
+			OutputData.InvariantBuffers,
+			OutputData.TypedUAVs, 
+			OutputData.ConstantBuffers,
+			bAllowFastIntrinsics,
+			0,
+			0,
+			0,
+			false,
+			nullptr,
+			FMetalShaderBytecode(),
+			nullptr);
 	}
 	else
 	{
@@ -1387,7 +1395,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 		{
 			for (const FShaderCompilerError& Error : Output.Errors)
 			{
-				UE_LOG(LogShaders, Error, TEXT("%s"), *Error.GetErrorStringWithLineMarker());
+				UE_LOGF(LogShaders, Error, "%ls", *Error.GetErrorStringWithLineMarker());
 			}
 			GLog->Flush();
 		}

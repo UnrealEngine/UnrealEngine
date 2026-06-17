@@ -26,7 +26,7 @@ namespace UE::Stats
 				return;
 			}
 
-			UE_LOG(LogCore, Error, TEXT("Leaving stat scope on hitch (+%8.2fms) [%s] %s"), Delta, *ThreadString, *StackString);
+			UE_LOGF(LogCore, Error, "Leaving stat scope on hitch (+%8.2fms) [%ls] %ls", Delta, *ThreadString, *StackString);
 		}
 	}
 }

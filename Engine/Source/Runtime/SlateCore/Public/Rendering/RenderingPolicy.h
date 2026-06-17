@@ -30,7 +30,7 @@ public:
 	{ }
 
 	/** Virtual destructor. */
-	virtual ~FSlateRenderingPolicy() { }
+	virtual ~FSlateRenderingPolicy() = default;
 
 	TSharedRef<class FSlateFontCache> GetFontCache() const;
 	TSharedRef<class FSlateFontServices> GetFontServices() const;

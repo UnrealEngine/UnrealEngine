@@ -24,6 +24,7 @@
 #include "Curves/RichCurve.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "EditorModeManager.h"
 #include "EditorReimportHandler.h"
 #include "Engine/CurveTable.h"
 #include "Engine/SkeletalMesh.h"
@@ -50,6 +51,7 @@
 #include "ISkeletonTree.h"
 #include "ISkeletonTreeItem.h"
 #include "Internationalization/Internationalization.h"
+#include "IPersonaViewport.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Attribute.h"
@@ -73,6 +75,7 @@
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
 #include "Toolkits/AssetEditorToolkit.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
@@ -409,16 +412,38 @@ void FAnimationEditor::HandleObjectsSelected(const TArray<UObject*>& InObjects)
 	if (DetailsView.IsValid())
 	{
 		DetailsView->SetObjects(InObjects);
+
+		OnAnimationEditorObjectsSelectedDelegate.Broadcast(InObjects);
 	}
 }
 
 void FAnimationEditor::HandleSelectionChanged(const TArrayView<TSharedPtr<ISkeletonTreeItem>>& InSelectedItems, ESelectInfo::Type InSelectInfo)
 {
+	RouteTreeSelectionToModeManager(InSelectedItems);
+
 	if (DetailsView.IsValid())
 	{
 		TArray<UObject*> Objects;
 		Algo::TransformIf(InSelectedItems, Objects, [](const TSharedPtr<ISkeletonTreeItem>& InItem) { return InItem->GetObject() != nullptr; }, [](const TSharedPtr<ISkeletonTreeItem>& InItem) { return InItem->GetObject(); });
 		DetailsView->SetObjects(Objects);
+
+		OnAnimationEditorObjectsSelectedDelegate.Broadcast(Objects);
+	}
+}
+
+void FAnimationEditor::AddViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget, int32 ZOrder)
+{
+	if (Viewport.IsValid())
+	{
+		Viewport->AddOverlayWidget(InOverlaidWidget, ZOrder);
+	}
+}
+
+void FAnimationEditor::RemoveViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget)
+{
+	if (Viewport.IsValid())
+	{
+		Viewport->RemoveOverlayWidget(InOverlaidWidget);
 	}
 }
 
@@ -427,6 +452,8 @@ void FAnimationEditor::HandleObjectSelected(UObject* InObject)
 	if (DetailsView.IsValid())
 	{
 		DetailsView->SetObject(InObject);
+		
+		OnAnimationEditorObjectsSelectedDelegate.Broadcast({InObject});
 	}
 }
 

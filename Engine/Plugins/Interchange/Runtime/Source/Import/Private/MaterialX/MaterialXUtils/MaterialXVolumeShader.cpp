@@ -31,6 +31,8 @@ UInterchangeBaseNode* FMaterialXVolumeShader::Translate(MaterialX::NodePtr Volum
 	// Outputs
 	UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(ShaderGraphNode, SubstrateMaterial::Parameters::FrontMaterial.ToString(), FunctionVolumeShaderNode->GetUniqueID());
 
+	AnalyticsAttributes.Emplace(TEXT("ShaderType"), TEXT("Volume (Generic)"));
+
 	return FunctionVolumeShaderNode;
 }
 #endif

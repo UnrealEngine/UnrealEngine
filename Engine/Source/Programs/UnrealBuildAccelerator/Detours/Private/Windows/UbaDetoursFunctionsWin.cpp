@@ -27,29 +27,33 @@
 NTSTATUS NtCopyFileChunk(HANDLE Source, HANDLE Dest, HANDLE Event, PIO_STATUS_BLOCK IoStatusBlock, ULONG Length, PULONG SourceOffset, PULONG DestOffset, PULONG SourceKey, PULONG DestKey, ULONG Flags) { return 0; }
 #define NtCurrentProcess() ((HANDLE)-1)
 
+#undef DETOURED_FUNCTION_UNKNOWN
+#define DETOURED_FUNCTION_UNKNOWN(Func) decltype(Func)* True_##Func;
+
 #define DETOURED_FUNCTION(Func) decltype(Func)* True_##Func = ::Func; 
 DETOURED_FUNCTIONS
 DETOURED_FUNCTIONS_MEMORY
 DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #undef DETOURED_FUNCTION
 
-#define DETOURED_FUNCTION(Func) void* Local_##Func = ::Func;
-DETOURED_FUNCTIONS_MEMORY
-DETOURED_FUNCTIONS_MEMORY_NON_WINE
-#undef DETOURED_FUNCTION
+#undef DETOURED_FUNCTION_UNKNOWN
+#define DETOURED_FUNCTION_UNKNOWN(Func) DETOURED_FUNCTION(Func)
 
-#if !defined(DETOURED_INCLUDE_DEBUG)
+#if !DETOURED_INCLUDE_DEBUG
 #define True_GetEnvironmentVariableW GetEnvironmentVariableW
 #endif
 
 #include "UbaBinaryParser.h"
+#include "UbaDefinitions.h"
 #include "UbaDirectoryTable.h"
+#include "UbaList.h"
 #include "UbaProcessStats.h"
 #include "UbaProtocol.h"
 #include "UbaDetoursPayload.h"
 #include "UbaApplicationRules.h"
 #include "UbaDetoursShared.h"
 #include "UbaDetoursUtilsWin.h"
+#include "UbaFileMapping.h"
 
 #include "Shlwapi.h"
 #include <detours/detours.h>
@@ -57,6 +61,14 @@ DETOURED_FUNCTIONS_MEMORY_NON_WINE
 
 namespace uba
 {
+	extern HANDLE g_hostProcess;
+	SharedMemoryAllocatorHandle g_sharedMemoryAllocator;
+	u8* g_sharedMemory;
+	FileMappingBackend g_sharedMemoryFileMappingBackend;
+
+	SharedMemoryHandle g_permanentFilesHandle;
+	u8* g_permanentFilesMemory;
+
 
 bool g_useMiMalloc;
 constexpr u64  g_pageSize = 64*1024;
@@ -78,17 +90,15 @@ bool g_debugFileFlushOnWrite = false;
 void WriteDebug(const void* data, u32 dataLen)
 {
 	auto readMem = (const u8*)data;
-	DWORD toWrite = (DWORD)dataLen;
+	ULONG toWrite = (ULONG)dataLen;
 	DWORD lastError = GetLastError();
-	while (true)
+	while (toWrite)
 	{
-		DWORD written;
-		if (True_WriteFile((HANDLE)g_debugFile, readMem, toWrite, &written, NULL))
+		IO_STATUS_BLOCK ioStatusBlock;
+		if (True_NtWriteFile((HANDLE)g_debugFile, NULL, NULL, NULL, &ioStatusBlock, (void*)readMem, toWrite, NULL, NULL) != STATUS_SUCCESS)
 			break;
-		if (GetLastError() != ERROR_IO_PENDING)
-			break;// ExitProcess(1340); // During shutdown this might actually cause error and we just ignore that and break out
-		readMem += written;
-		toWrite -= written;
+		readMem += ioStatusBlock.Information;
+		toWrite -= (ULONG)ioStatusBlock.Information;
 	}
 	if (g_debugFileFlushOnWrite)
 		True_FlushFileBuffers((HANDLE)g_debugFile);
@@ -119,57 +129,15 @@ bool g_isRunningWine;
 int g_uiLanguage;
 u32 g_processId;
 
-constexpr u32 TrackInputsMemCapacity = 512 * 1024;
-u8* g_trackInputsMem;
-u32 g_trackInputsBufPos;
-
-void SendInput()
-{
-	u32 left = g_trackInputsBufPos;
-	u32 reserveSize = left;
-	u32 pos = 0;
-	while (left)
-	{
-		RPC_MESSAGE(InputDependencies, log)
-		writer.Write7BitEncoded(reserveSize);
-		reserveSize = 0;
-		u32 toWrite = Min(left, u32(writer.GetCapacityLeft() - sizeof(u32)));
-		writer.WriteU32(toWrite);
-		writer.WriteBytes(g_trackInputsMem + pos, toWrite);
-		writer.Flush();
-		left -= toWrite;
-		pos += toWrite;
-	}
-	g_trackInputsBufPos = 0;
-}
-
-
-void TrackInput(const wchar_t* file)
-{
-	if (!g_trackInputsMem)
-		return;
-
-	if (g_trackInputsBufPos > TrackInputsMemCapacity - 2048)
-		SendInput();
-
-	BinaryWriter w(g_trackInputsMem, g_trackInputsBufPos, TrackInputsMemCapacity);
-	w.WriteString(file);
-	g_trackInputsBufPos = u32(w.GetPosition());
-}
-void SkipTrackInput(const wchar_t* file)
-{
-	// Just here to easily log out what we are ignoring in terms of input
-}
-
 u8 g_emptyMemoryFileMem;
 MemoryFile& g_emptyMemoryFile = *new MemoryFile(&g_emptyMemoryFileMem, true);
 
 constexpr u64 DetouredHandleMaxCount = 200*1024; // ~200000 handles enough?
-constexpr u64 DetouredHandleStart = 300000; // Let's hope noone uses the handles starting at 300000! :)
+constexpr u64 DetouredHandleStart = 600000; // Let's hope noone uses the handles starting at 600000! :)
 constexpr u64 DetouredHandleEnd = DetouredHandleStart + DetouredHandleMaxCount;
 constexpr u64 DetouredHandlesMemReserve = AlignUp(DetouredHandleMaxCount*sizeof(DetouredHandle), 64*1024);
 constexpr u64 DetouredHandlesMemStart = 0;
-MemoryBlock& g_detouredHandleMemoryBlock = *new MemoryBlock(DetouredHandlesMemReserve, (void*)DetouredHandlesMemStart);
+MemoryBlock& g_detouredHandleMemoryBlock = *new MemoryBlock(TC("DetouredHandles"), DetouredHandlesMemReserve, (void*)DetouredHandlesMemStart);
 u64 g_detouredHandlesStart = u64(g_detouredHandleMemoryBlock.memory);
 u64 g_detouredHandlesEnd = g_detouredHandlesStart + g_detouredHandleMemoryBlock.reserveSize;
 BlockAllocator<DetouredHandle> g_detouredHandleAllocator(g_detouredHandleMemoryBlock);
@@ -205,15 +173,16 @@ struct ListDirectoryHandle
 
 	StringKey dirNameKey;
 	DirectoryTable::Directory& dir;
+	DirTableOffset dirTableOffset;
 	int it;
-	Vector<u32> fileTableOffsets;
+	Vector<DirTableOffset> fileTableOffsets;
 	HANDLE validateHandle;
 	TString wildcard;
 	const wchar_t* originalName = nullptr;
 };
 
 constexpr u64 ListDirHandlesRange = 4*1024*1024;
-MemoryBlock& g_listDirHandleMemoryBlock = *new MemoryBlock(ListDirHandlesRange);
+MemoryBlock& g_listDirHandleMemoryBlock = *new MemoryBlock(TC("DetouredDirHandles"), ListDirHandlesRange);
 constexpr u64 ListDirHandlesStart = DetouredHandleEnd;
 constexpr u64 ListDirHandlesEnd = ListDirHandlesStart + ListDirHandlesRange/sizeof(ListDirectoryHandle);
 BlockAllocator<ListDirectoryHandle>& g_listDirectoryHandleAllocator = *new BlockAllocator<ListDirectoryHandle>(g_listDirHandleMemoryBlock);
@@ -233,9 +202,9 @@ bool CouldBeCompressedFile(const StringView& fileName)
 	return g_filesCouldBeCompressed && g_globalRules.FileCanBeCompressed(fileName);
 }
 
-bool CanDetour(const tchar* path)
+bool CanDetour(StringView path)
 {
-	if (t_disallowDetour || !path)
+	if (t_disallowDetour || !path.count)
 		return false;
 
 	if (path[0] == '\\')
@@ -246,13 +215,13 @@ bool CanDetour(const tchar* path)
 			{
 				if (path[5] != ':') // Not file
 					return false;
-				path += 4;
+				path = path.Skip(4);
 			}
 			else if (path[2] == '?') // \\?\ - Win32 path prefix to send through unmodified to nt layer
 			{
 				if (path[3] != '\\')
 					return false;
-				path += 4;
+				path = path.Skip(4);
 			}
 			else
 			{
@@ -265,12 +234,12 @@ bool CanDetour(const tchar* path)
 			if (path[4] == 'U' && path[5] == 'N' && path[6] == 'C') // All network paths ok?
 				return true;
 			if (path[5] == ':')
-				path += 4;
+				path = path.Skip(4);
 			else
 				return false; // Unknown
 		}
 	}
-	if (Equals(path, TC("nul")))
+	if (path.Equals(TC("nul")))
 		return false;
 
 	return g_rules->CanDetour(path, g_runningRemote);
@@ -293,13 +262,16 @@ const wchar_t* HandleToName(const DetouredHandle& dh)
 BlockAllocator<FileObject>& g_fileObjectAllocator = *new BlockAllocator<FileObject>(g_memoryBlock);
 
 MemoryFile::MemoryFile(u8* data, bool localOnly)
-:	baseAddress(data)
+:	memoryView(g_sharedMemoryFileMappingBackend)
+,	baseAddress(data)
 ,	isLocalOnly(localOnly)
 {
 }
 
-MemoryFile::MemoryFile(bool localOnly, u64 reserveSize_, bool isThrowAway_, const tchar* fileName)
-:	isLocalOnly(localOnly)
+MemoryFile::MemoryFile(bool localOnly, u64 reserveSize_, bool isThrowAway_, u32 commitStepSize_, const tchar* fileName)
+:	commitStepSize(commitStepSize_)
+,	memoryView(g_sharedMemoryFileMappingBackend)
+,	isLocalOnly(localOnly)
 ,	isThrowAway(isThrowAway_)
 {
 	if (!isThrowAway)
@@ -317,65 +289,11 @@ void MemoryFile::Reserve(u64 reserveSize_, const tchar* fileName)
 			FatalError(1354, L"VirtualAlloc failed trying to reserve %llu for %s. (Error code: %u)", reserveSize, fileName, GetLastError());
 		mappedSize = reserveSize;
 	}
-#if UBA_ENABLE_ON_DISK_FILE_MAPPINGS
-	else if (fileName && !g_runningRemote)
-	{
-		StringBuffer<> tempFileName;
-		tempFileName.Appendf(L"\\??\\").Append(fileName);
-		if (false)
-			tempFileName.Append(L".uba.tmp");
-
-		UNICODE_STRING us;
-		us.Length = USHORT(tempFileName.count*sizeof(tchar));
-		us.MaximumLength = us.Length;
-		us.Buffer = tempFileName.data;
-
-		SuppressDetourScope _;
-		{
-			TimerScope ts(g_kernelStats.createFile);
-			OBJECT_ATTRIBUTES oa;
-			InitializeObjectAttributes(&oa, &us, OBJ_CASE_INSENSITIVE, NULL, NULL);
-			IO_STATUS_BLOCK iosb;
-			ACCESS_MASK desiredAccess = GENERIC_READ | GENERIC_WRITE | DELETE | SYNCHRONIZE | FILE_WRITE_ATTRIBUTES;
-			ULONG shareAccess = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
-			ULONG createOptions = FILE_SYNCHRONOUS_IO_NONALERT;// | FILE_DELETE_ON_CLOSE;
-			NTSTATUS status = ZwCreateFile(&mappingHandle.fh, desiredAccess, &oa, &iosb, 0, FILE_ATTRIBUTE_NORMAL, shareAccess, FILE_OVERWRITE_IF, createOptions, 0, 0);
-			if (status != STATUS_SUCCESS)
-				FatalError(1347, L"ZwCreateFile failed to create %s. (Error code: 0x%x)", us.Buffer, status);
-		}
-		FILE_DISPOSITION_INFO info;
-		info.DeleteFile = true;
-		if (!::SetFileInformationByHandle(mappingHandle.fh, FileDispositionInfo, &info, sizeof(info)))
-			FatalError(1347, L"SetFileInformationByHandle failed to set delete-on-close on %s. (Error code: 0x%x)", us.Buffer, GetLastError());
-		{
-			TimerScope ts(g_kernelStats.createFileMapping);
-			LARGE_INTEGER liMaxSize; liMaxSize.QuadPart = 2;
-			NTSTATUS status = ZwCreateSection(&mappingHandle.mh, SECTION_ALL_ACCESS, 0, &liMaxSize, PAGE_READWRITE, SEC_COMMIT, mappingHandle.fh);
-			if (status != STATUS_SUCCESS)
-				FatalError(1348, L"NtCreateSection failed to reserve %llu. (Error code: 0x%x)", reserveSize, status);
-		}
-		TimerScope ts(g_kernelStats.mapViewOfFile);
-		NTSTATUS status = ZwMapViewOfSection(mappingHandle.mh, NtCurrentProcess(), (void**)&baseAddress, 0, 0, NULL, &reserveSize, 2, MEM_RESERVE, PAGE_READWRITE);
-		if (status != STATUS_SUCCESS)
-			FatalError(1348, L"ZwMapViewOfSection failed trying to reserve %llu. (Error code: 0x%x)", reserveSize, status);
-		mappedSize = reserveSize;
-	}
-#endif
 	else
 	{
-		HANDLE handle;
-		{
-			mappedSize = 32 * 1024 * 1024;
-			TimerScope ts(g_kernelStats.createFileMapping);
-			handle = True_CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE | SEC_RESERVE, ToHigh(reserveSize), ToLow(reserveSize), NULL);
-			if (!handle)
-				FatalError(1348, L"CreateFileMappingW failed trying to reserve %llu for %s. (Error code: %u)", reserveSize, fileName, GetLastError());
-		}
-		TimerScope ts(g_kernelStats.mapViewOfFile);
-		baseAddress = (u8*)True_MapViewOfFile(handle, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, mappedSize);
-		if (!baseAddress)
-			FatalError(1353, L"MapViewOfFile failed trying to map %llu for %s. ReservedSize: %llu (Error code: %u)", mappedSize, fileName, reserveSize, GetLastError());
-		mappingHandle = { 0, handle };
+		memoryHandle = Rpc_CreateSharedMemory(memoryView, g_sharedMemoryAllocator, reserveSize, 0, fileName);
+		mappedSize = reserveSize;
+		baseAddress = memoryView.GetMemory();
 	}
 }
 
@@ -387,15 +305,13 @@ void MemoryFile::Unreserve()
 	}
 	else
 	{
-		True_UnmapViewOfFile(baseAddress);
-		CloseHandle(mappingHandle.mh);
-		mappingHandle.mh = nullptr;
+		memoryView.Reset();
 	}
 	baseAddress = nullptr;
 	committedSize = 0;
 }
 
-void MemoryFile::Write(DetouredHandle& handle, LPCVOID lpBuffer, u64 nNumberOfBytesToWrite)
+void MemoryFile::Write(DetouredHandle& handle, LPCVOID lpBuffer, u64 nNumberOfBytesToWrite, const tchar* hint)
 {
 	u64 newPos = handle.pos + nNumberOfBytesToWrite;
 
@@ -422,57 +338,39 @@ void MemoryFile::EnsureCommitted(const DetouredHandle& handle, u64 size)
 
 	if (committedSize >= size)
 		return;
+	if (size > reserveSize)
+	{
+		UBA_ASSERTF(false, L"Reserved size of %ls is smaller than what is requested to be. ReserveSize: %llu Written: %llu Requested: %llu", HandleToName(handle), reserveSize, writtenSize, size);
+		FatalError(1347, L"Reserved size of %ls is smaller than what is requested to be. ReserveSize: %llu Written: %llu Requested: %llu", HandleToName(handle), reserveSize, writtenSize, size);
+	}
+	/*
 	if (size > mappedSize)
 	{
-		bool shouldRemap = true;
-		if (size > reserveSize)
-		{
-			if (writtenSize == 0 && !isReported)
-			{
-				u64 newReserve = AlignUp(size, g_pageSize);
-				if (reserveSize)
-					Rpc_WriteLogf(L"TODO: RE-RESERVING MemoryFile. Initial reserve: %llu, New reserve: %llu. Please fix application rules", reserveSize, newReserve);
-				Unreserve();
-				Reserve(newReserve);
-				shouldRemap = false;
-			}
-			else
-				FatalError(1347, L"Reserved size of %ls is smaller than what is requested to be. ReserveSize: %llu Written: %llu Requested: %llu", HandleToName(handle), reserveSize, writtenSize, size);
-		}
-
 		if (shouldRemap)
-			Remap(handle, size);
+		{
+			memoryHandle = Rpc_CreateSharedMemory(memoryView, g_sharedMemoryAllocator, reserveSize, 0, TC(""));
+			mappedSize = reserveSize;
+			baseAddress = memoryView.GetMemory();
+		}
 	}
-
-#if UBA_ENABLE_ON_DISK_FILE_MAPPINGS
-	if (mappingHandle.fh)
-	{
-		if (!committedSize)
-			committedSize = size;
-		else
-			committedSize = Min(reserveSize, Max(size, committedSize * 2));
-		auto lg = ToLargeInteger(committedSize);
-		NtExtendSection(mappingHandle.mh, &lg);
-	}
-	else
-#endif
+	*/
 	{
 		u64 toCommit = Min(reserveSize, AlignUp(size - committedSize, g_pageSize));
-		if (!VirtualAlloc(baseAddress + committedSize, toCommit, MEM_COMMIT, PAGE_READWRITE))
-			FatalError(1347, L"Failed to ensure virtual memory for %ls trying to commit %llu at %llx. MappedSize: %llu, CommittedSize: %llu RequestedSize: %llu. (%u)", HandleToName(handle), toCommit, baseAddress + committedSize, mappedSize, committedSize, size, GetLastError());
+
+		if (!isLocalOnly)
+		{
+			toCommit = AlignUp(toCommit, u64(commitStepSize));
+			Rpc_CommitSharedMemory(memoryView, g_sharedMemoryAllocator, memoryHandle, toCommit);
+		}
+		else
+		{
+			if (!VirtualAlloc(baseAddress + committedSize, toCommit, MEM_COMMIT, PAGE_READWRITE))
+				FatalError(1347, L"Failed to ensure virtual memory for %ls trying to commit %llu at %llx. MappedSize: %llu, CommittedSize: %llu RequestedSize: %llu. (%u)", HandleToName(handle), toCommit, baseAddress + committedSize, mappedSize, committedSize, size, GetLastError());
+			if (g_allowDiscardVirtualMemory)
+				DiscardVirtualMemory(baseAddress + committedSize, toCommit);
+		}
 		committedSize += toCommit;
 	}
-}
-
-void MemoryFile::Remap(const DetouredHandle& handle, u64 size)
-{
-	UBA_ASSERT(!mappingHandle.fh);
-	True_UnmapViewOfFile(baseAddress);
-	mappedSize = Min(reserveSize, AlignUp(Max(size, mappedSize * 4), g_pageSize));
-	TimerScope ts(g_kernelStats.mapViewOfFile);
-	baseAddress = (u8*)True_MapViewOfFile(mappingHandle.mh, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, mappedSize);
-	if (!baseAddress)
-		FatalError(1347, L"MapViewOfFile failed trying to map %llu for %ls. ReservedSize: %llu (Error code: %u)", mappedSize, HandleToName(handle), reserveSize, GetLastError());
 }
 
 void ToInvestigate(const wchar_t* format, ...)
@@ -522,7 +420,17 @@ UBA_NOINLINE void UbaAssert(const tchar* text, const char* file, u32 line, const
 	#endif
 }
 
-extern HANDLE g_hostProcess;
+LastErrorToText::LastErrorToText(u32 lastError)
+{
+	SuppressDetourScope _;
+	size_t size = ::FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, lastError, MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US), data, capacity, NULL);
+	if (!size)
+		AppendValue(lastError);
+	else
+		Resize(size - 2);
+}
+
+const wchar_t* ToString(BOOL b) { return b ? L"Success" : L"Error"; }
 
 const wchar_t* HandleToName(HANDLE handle)
 {
@@ -547,13 +455,16 @@ const wchar_t* HandleToName(HANDLE handle)
 }
 
 
-u64 FileTypeMaxSize(const StringBufferBase& file, bool isSystemOrTempFile) { return g_rules->FileTypeMaxSize(file, isSystemOrTempFile); }
+u64 FileTypeMaxSize(StringView file) { return g_rules->FileTypeMaxSize(file, file.StartsWith(g_systemTemp)); }
+u32 FileTypeCommitSize(StringView file) { return g_rules->FileTypeCommitSize(file); }
 
-bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFileOffsetLow = 0, SIZE_T numberOfBytesToMap = 0, void* baseAddress = nullptr)
+bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFileOffsetLow = 0, SIZE_T numberOfBytesToMap = 0, void* baseAddress = nullptr, SharedMemoryMapType type = SharedMemoryMapType_ReadOnly)
 {
 	FileInfo& info = *handle.fileObject->fileInfo;
 	
-	if (info.memoryFile || info.fileMapMem)
+	if (info.memoryFile)
+		return true;
+	if (info.fileMapMem && type == SharedMemoryMapType_ReadOnly)
 		return true;
 
 	u64 offset = ToLargeInteger(dwFileOffsetHigh, dwFileOffsetLow).QuadPart;
@@ -563,35 +474,14 @@ bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFi
 		numberOfBytesToMap = info.size;
 	}
 
-	u64 alignedOffsetStart = 0;
-	if (info.trueFileMapOffset)
-	{
-		offset += info.trueFileMapOffset;
-		u64 endOffset = offset + numberOfBytesToMap;
-		alignedOffsetStart = AlignUp(offset - (g_pageSize - 1), g_pageSize);
-		u64 alignedOffsetEnd = AlignUp(endOffset, g_pageSize);
-		u64 mapSize = alignedOffsetEnd - alignedOffsetStart;
-		TimerScope ts(g_kernelStats.mapViewOfFile);
-		info.fileMapMem = (u8*)True_MapViewOfFileEx(info.trueFileMapHandle, info.fileMapViewDesiredAccess, ToHigh(alignedOffsetStart), ToLow(alignedOffsetStart), mapSize, baseAddress);
-		
-		// TODO: This is ugly.. but in some cases we have created virtual files pointing into segments of real file
-		// and real file size is not aligned to page size so we need to set map size to 0 to allow it to map up to size of file
-		if (!info.fileMapMem)
-			info.fileMapMem = (u8*)True_MapViewOfFileEx(info.trueFileMapHandle, info.fileMapViewDesiredAccess, ToHigh(alignedOffsetStart), ToLow(alignedOffsetStart), 0, baseAddress);
-	}
-	else
-	{
-		UBA_ASSERTF(!info.freeFileMapOnClose, TC("File %s has been freed because of earlier close and is now reopened (%s)"), info.name, info.originalName);
-		TimerScope ts(g_kernelStats.mapViewOfFile);
-		info.fileMapMem = (u8*)True_MapViewOfFileEx(info.trueFileMapHandle, info.fileMapViewDesiredAccess, 0, 0, numberOfBytesToMap, baseAddress);
-	}
+	offset += info.trueFileMapOffset;
+	u64 alignedOffsetStart = AlignUp(offset - (PageSize - 1), PageSize);
+	u64 mapSize = (offset - alignedOffsetStart) + numberOfBytesToMap;
 
-	if (info.fileMapMem == nullptr || (baseAddress && info.fileMapMem != baseAddress))
-	{
-		ToInvestigate(L"MapViewOfFileEx failed trying to map %llu bytes on address 0x%llx with offset %llu, using %llu with access %u (%u)", numberOfBytesToMap, u64(baseAddress), alignedOffsetStart, u64(info.trueFileMapHandle), info.fileMapViewDesiredAccess, GetLastError());
-		return false;
-	}
-	info.fileMapMem += (offset - alignedOffsetStart);
+	SharedMemoryView view(g_sharedMemoryFileMappingBackend);
+	Rpc_GetSharedMemory(view, g_sharedMemoryAllocator, g_sharedMemory, info.trueFileMapHandle, alignedOffsetStart, mapSize, info.originalName, type);
+
+	info.fileMapMem = view.DetachMemory() + (offset - alignedOffsetStart);
 	info.fileMapMemSize = info.size;
 
 	DEBUG_LOG_TRUE(L"INTERNAL MapViewOfFileEx", L"(%ls) (size: %llu) (%ls) -> 0x%llx", info.name, numberOfBytesToMap, info.originalName, uintptr_t(info.fileMapMem));
@@ -618,22 +508,20 @@ void CloseCaches()
 		FileInfo& info = it.second;
 		if (info.fileMapMem)
 		{
-			DEBUG_LOG_TRUE(L"INTERNAL UnmapViewOfFile", L"0x%llx (%ls) (%ls)", uintptr_t(info.fileMapMem), info.name, info.originalName);
-			True_UnmapViewOfFile(info.fileMapMem);
+			// TODO: Most files here are in the big shared memory block and can't be unmapped this way
+			//BOOL res = True_UnmapViewOfFile(info.fileMapMem);
+			//DEBUG_LOG_TRUE(L"INTERNAL UnmapViewOfFile", L"0x%llx (%ls) (%ls) -> %s", uintptr_t(info.fileMapMem), info.name, info.originalName, ToString(res));
 		}
-		if (info.trueFileMapHandle != 0)
+		if (info.trueFileMapHandle.IsValid())
 		{
-			DEBUG_LOG_TRUE(L"INTERNAL CloseHandle", L"%llu (%ls) (%ls)", uintptr_t(info.trueFileMapHandle), info.name, info.originalName);
-			CloseHandle(info.trueFileMapHandle);
+			// TODO
+			//DEBUG_LOG_TRUE(L"INTERNAL CloseHandle", L"%llu (%ls) (%ls)", info.trueFileMapHandle.ToU64(), info.name, info.originalName);
+			//CloseHandle(info.trueFileMapHandle);
 		}
 
 		// Let them leak
 		if (info.memoryFile && !info.memoryFile->isLocalOnly)
-		{
-			UnmapViewOfFile(info.memoryFile->baseAddress);
-			CloseHandle(info.memoryFile->mappingHandle.mh);
-			CloseHandle(info.memoryFile->mappingHandle.fh);
-		}
+			info.memoryFile->memoryView.Reset();
 		//if (info.memoryFile && info.memoryFile != &g_emptyMemoryFile)
 		//	delete info.memoryFile;
 	}
@@ -646,9 +534,6 @@ void OnModuleLoaded(HMODULE moduleHandle, const StringView& name);
 
 // Variables used to communicate state from kernelbase functions to ntdll functions
 thread_local const wchar_t* t_renameFileNewName;
-thread_local const wchar_t* t_createFileFileName;
-
-const wchar_t* ToString(BOOL b) { return b ? L"Success" : L"Error"; }
 
 #include "UbaDetoursFunctionsMiMalloc.inl"
 #include "UbaDetoursFunctionsNtDll.inl"
@@ -658,6 +543,7 @@ const wchar_t* ToString(BOOL b) { return b ? L"Success" : L"Error"; }
 #include "UbaDetoursFunctionsDbgHelp.inl"
 #include "UbaDetoursFunctionsShell32.inl"
 #include "UbaDetoursFunctionsRpcrt4.inl"
+#include "UbaDetoursFunctionsCombase.inl"
 
 extern u32 g_consoleStringIndex;
 
@@ -674,14 +560,15 @@ void SendExitMessage(DWORD exitCode, u64 startTime)
 	if (g_consoleStringIndex)
 		Shared_WriteConsole(L"\n", 1, 0);
 
+	#if UBA_USE_MIMALLOC
 	#if TRACK_UCRT_ALLOC_ENABLED
 	StringBuffer<256> str;
 	str.Appendf(L"Alloc: %llu Realloc: %llu Free: %llu\n", g_allocCount.load(), g_reallocCount.load(), g_freeCount.load());
 	Shared_WriteConsole(str.data, str.count, 0);
 	#endif
+	#endif
 
-	if (g_trackInputsMem)
-		SendInput();
+	SendInput();
 
 	g_stats.detoursMemory = g_memoryBlock.writtenSize; // + g_directoryTable.m_memorySize + g_mappedFileTable.m_memPosition;
 
@@ -701,10 +588,64 @@ void SendExitMessage(DWORD exitCode, u64 startTime)
 	writer.Flush(g_isChild);
 }
 
+void* FindIATEntryByName(HMODULE moduleBase, const char* importDllName, const char* importFuncName)
+{
+	u8* base = reinterpret_cast<u8*>(moduleBase);
+	auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+	if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+		return nullptr;
+	auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+	if (nt->Signature != IMAGE_NT_SIGNATURE)
+		return nullptr;
+	const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+	if (!dir.VirtualAddress || !dir.Size)
+		return nullptr;
+	for (auto* imp = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + dir.VirtualAddress); imp->Name; ++imp)
+	{
+		const char* dllName = reinterpret_cast<const char*>(base + imp->Name);
+		if (_stricmp(dllName, importDllName) != 0)
+			continue;
+		auto* origThunk = reinterpret_cast<IMAGE_THUNK_DATA64*>(base + imp->OriginalFirstThunk);
+		auto* firstThunk = reinterpret_cast<IMAGE_THUNK_DATA64*>(base + imp->FirstThunk);
+		if (!imp->OriginalFirstThunk) // Some binaries may have OriginalFirstThunk == 0; then use FirstThunk for names too.
+			origThunk = firstThunk;
+		for (; origThunk->u1.AddressOfData; ++origThunk, ++firstThunk)
+		{
+			if (origThunk->u1.Ordinal & IMAGE_ORDINAL_FLAG64)
+				continue; // ordinal import
+			auto* importByName = reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base + origThunk->u1.AddressOfData);
+			const char* funcName = reinterpret_cast<const char*>(importByName->Name);
+			if (strcmp(funcName, importFuncName) == 0)
+				return &firstThunk->u1.Function; // Return address of the IAT slot (the pointer you must overwrite)
+		}
+	}
+	return nullptr;
+}
+
+bool PatchIAT(HMODULE exeBase, const char* importDllName, const char* importFuncName, void* newFunc, void** oldFuncOut = nullptr)
+{
+	void* slot = FindIATEntryByName(exeBase, importDllName, importFuncName);
+	if (!slot)
+		return false;
+	DWORD oldProt = 0;
+	if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &oldProt))
+		return false;
+	void* old = *reinterpret_cast<void**>(slot);
+	*reinterpret_cast<void**>(slot) = newFunc;
+	VirtualProtect(slot, sizeof(void*), oldProt, &oldProt);
+	FlushInstructionCache(GetCurrentProcess(), slot, sizeof(void*));
+	if (oldFuncOut)
+		*oldFuncOut = old;
+	return true;
+}
+
 void DetourAttachFunction(void** trueFunc, void* detouredFunc, const char* funcName)
 {
 	if (!*trueFunc)
+	{
+		//Rpc_WriteLogf(L"GetProcAddress Failed to find %hs", funcName);
 		return;
+	}
 	auto error = DetourAttach(trueFunc, detouredFunc);
 	if (error == NO_ERROR)
 		return;
@@ -761,6 +702,21 @@ int DetourAttachFunctions(bool runningRemote)
 	if (HMODULE moduleHandle = GetModuleHandleW(L"kernel32.dll"))
 	{
 		DETOURED_FUNCTIONS_KERNEL32
+
+		if (IsRunningWine())
+		{
+			// Old wine versions do not have this implemented. Call to another function that shows a message
+			if (!GetProcAddress(moduleHandle, "InitializeSynchronizationBarrier"))
+				PatchIAT(GetModuleHandleW(nullptr), "KERNEL32.dll", "InitializeSynchronizationBarrier", (void*)&Detoured_InitializeSynchronizationBarrier);
+
+			// DeviceIoControl and GetProcAddress exists as a separately implementation on wine
+			#if DETOURED_INCLUDE_DEBUG
+			void* ptr1 = GetProcAddress(moduleHandle, "DeviceIoControl");
+			DetourAttachFunction(&ptr1, Detoured_DeviceIoControl, "DeviceIoControl");
+			void* ptr2 = GetProcAddress(moduleHandle, "GetProcAddress");
+			DetourAttachFunction(&ptr2, Detoured_GetProcAddress, "GetProcAddress");
+			#endif
+		}
 	}
 
 	if (HMODULE moduleHandle = GetModuleHandleW(L"ntdll.dll"))
@@ -786,6 +742,11 @@ int DetourAttachFunctions(bool runningRemote)
 		DETOURED_FUNCTIONS_SHLWAPI
 	}
 
+	if (HMODULE moduleHandle = GetModuleHandleW(L"shell32.dll"))
+	{
+		DETOURED_FUNCTIONS_SHELL32
+	}
+
 	#if UBA_SUPPORT_MSPDBSRV
 	if (HMODULE moduleHandle = GetModuleHandleW(L"rpcrt4.dll"))
 	{
@@ -800,7 +761,7 @@ int DetourAttachFunctions(bool runningRemote)
 	if (IsDebuggerPresent())
 	{
 		True_CreateProcessW = nullptr;
-		#if defined(DETOURED_INCLUDE_DEBUG)
+		#if DETOURED_INCLUDE_DEBUG
 		True_CreateProcessA = nullptr;
 		True_CreateProcessAsUserW = nullptr;
 		#endif
@@ -854,10 +815,13 @@ void OnModuleLoaded(HMODULE moduleHandle, const StringView& name)
 	// SHGetKnownFolderPath is used by Metal.exe and must always execute on host
 	if (!True_SHGetKnownFolderPath && name.Contains(L"shell32.dll"))
 	{
-		True_SHGetKnownFolderPath = (SHGetKnownFolderPathFunc*)GetProcAddress(moduleHandle, "SHGetKnownFolderPath");
-		UBA_ASSERT(True_SHGetKnownFolderPath);
 		DetourTransactionBegin();
-		DetourAttachFunction((PVOID*)&True_SHGetKnownFolderPath, Detoured_SHGetKnownFolderPath, "SHGetKnownFolderPath");
+		#define DETOURED_FUNCTION(Func) True_##Func = (decltype(True_##Func))GetProcAddress(moduleHandle, #Func);
+		DETOURED_FUNCTIONS_SHELL32
+		#undef DETOURED_FUNCTION
+		#define DETOURED_FUNCTION(Func) DetourAttachFunction((PVOID*)&True_##Func, Detoured_##Func, #Func);
+		DETOURED_FUNCTIONS_SHELL32
+		#undef DETOURED_FUNCTION
 		DetourTransactionCommit();
 	}
 }
@@ -909,6 +873,7 @@ void PreInit(const DetoursPayload& payload)
 	g_isChild = payload.isChild;
 	g_allowKeepFilesInMemory = payload.allowKeepFilesInMemory;
 	g_allowOutputFiles = g_allowKeepFilesInMemory && payload.allowOutputFiles;
+	g_allowDiscardVirtualMemory = payload.allowDiscardVirtualMemory;
 	g_suppressLogging = payload.suppressLogging;
 	g_isDetachedProcess = g_rules->AllowDetach();
 	g_isRunningWine = payload.isRunningWine;
@@ -975,16 +940,98 @@ void PreInit(const DetoursPayload& payload)
 			FatalError(1349, L"Failed to reserve memory for cl.exe (%u)", GetLastError());
 	}
 
+	auto preloadDll = [](const tchar* dll)
+		{
+			if (!LoadLibraryExW(dll, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32))
+				FatalError(1351, L"Failed to preload %s (%u)", dll, GetLastError());
+		};
+
+	// Mimalloc loads bcrypt and can deadlock processes, so we might just as well load it ourselves
+	if (g_useMiMalloc)
+	{
+		preloadDll(TC("bcrypt.dll"));
+		preloadDll(TC("bcryptprimitives.dll"));
+	}
 	if (const tchar* const* preloads = g_rules->LibrariesToPreload())
 		for (auto it = preloads; *it; ++it)
-			if (!LoadLibraryExW(*it, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32))
-				FatalError(1351, L"Failed to preload %s (%u)", *it, GetLastError());
+			preloadDll(*it);
+}
+
+struct PatchImportInfo
+{
+	const char* funcName;
+	void* replacement;
+};
+
+static bool PatchImportByName(HMODULE module, const char* importedDll, PatchImportInfo* infos, u32 infoCount)
+{
+	auto base = (unsigned char*)module;
+	auto dos  = (IMAGE_DOS_HEADER*)base;
+	if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+		return false;
+
+	auto nt = (IMAGE_NT_HEADERS*)(base + dos->e_lfanew);
+	if (nt->Signature != IMAGE_NT_SIGNATURE)
+		return false;
+
+	auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+	if (!dir.VirtualAddress || !dir.Size)
+		return false;
+
+	auto imp = (IMAGE_IMPORT_DESCRIPTOR*)(base + dir.VirtualAddress);
+	for (; imp->Name; ++imp)
+	{
+		const char* dllName = (const char*)(base + imp->Name);
+		if (_stricmp(dllName, importedDll) == 0)
+			break;
+	}
+	if (!imp->Name)
+		return false;
+
+	auto thunk     = (IMAGE_THUNK_DATA*)(base + imp->FirstThunk);
+	auto origThunk = (IMAGE_THUNK_DATA*)(base + imp->OriginalFirstThunk);
+
+	u32 patchCount = 0;
+	for (; origThunk->u1.AddressOfData; ++origThunk, ++thunk)
+	{
+		if (IMAGE_SNAP_BY_ORDINAL(origThunk->u1.Ordinal))
+			continue;
+
+		auto ibn = (IMAGE_IMPORT_BY_NAME*)(base + origThunk->u1.AddressOfData);
+
+		for (PatchImportInfo* i=infos, *e=i+infoCount; i!=e; ++i)
+		{
+			if (strcmp((const char*)ibn->Name, i->funcName) != 0)
+				continue;
+
+			DWORD oldProt;
+			if (!VirtualProtect(&thunk->u1.Function, sizeof(void*), PAGE_READWRITE, &oldProt))
+				return false;
+
+			thunk->u1.Function = (ULONG_PTR)i->replacement;
+
+			DWORD dummy;
+			VirtualProtect(&thunk->u1.Function, sizeof(void*), oldProt, &dummy);
+			FlushInstructionCache(GetCurrentProcess(), nullptr, 0);
+			++patchCount;
+			break;
+		}
+	}
+	return patchCount == infoCount;
 }
 
 void Init(const DetoursPayload& payload, u64 startTime)
 {
 	AddExceptionHandler();
 	InitMemory();
+	
+	if (g_isRunningWine && g_runningRemote)
+	{
+		// Wine (11.2) does not have RtlIsPackageSid and RtlIsCapabilitySid implemented and route them to a function that terminates the process
+		HMODULE exe = GetModuleHandleW(nullptr);
+		PatchImportInfo infos[] = { { "RtlIsPackageSid", (void*)Detoured_RtlIsPackageSid }, { "RtlIsCapabilitySid", (void*)Detoured_RtlIsCapabilitySid }, };
+		PatchImportByName(exe, "ntdll.dll", infos, sizeof_array(infos));
+	}
 
 	DetourAttachFunctions(g_runningRemote);
 
@@ -1010,7 +1057,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 			auto& objName0 = *reinterpret_cast<UNICODE_STRING*>(buffer0);
 			if (!g_stdHandle[0])
 				objName0.Buffer = const_cast<tchar*>(L"Unset");
-			else if (NT_SUCCESS(True_NtQueryObject(g_stdHandle[0], (OBJECT_INFORMATION_CLASS)1, buffer0, sizeof(buffer0), &neededSize)) && objName0.Buffer)
+			else if (NT_SUCCESS(True_NtQueryObject(g_stdHandle[0], ObjectNameInformation, buffer0, sizeof(buffer0), &neededSize)) && objName0.Buffer)
 				g_conEnabled[0] = !Equals(objName0.Buffer, L"\\Device\\Null");
 			else
 				objName0.Buffer = const_cast<tchar*>(L"???");
@@ -1019,7 +1066,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 			auto& objName1 = *reinterpret_cast<UNICODE_STRING*>(buffer1);
 			if (!g_stdHandle[1])
 				objName1.Buffer = const_cast<tchar*>(L"Unset");
-			else if (NT_SUCCESS(True_NtQueryObject(g_stdHandle[1], (OBJECT_INFORMATION_CLASS)1, buffer1, sizeof(buffer1), &neededSize)) && objName1.Buffer)
+			else if (NT_SUCCESS(True_NtQueryObject(g_stdHandle[1], ObjectNameInformation, buffer1, sizeof(buffer1), &neededSize)) && objName1.Buffer)
 				g_conEnabled[1] = !Equals(objName1.Buffer, L"\\Device\\Null");
 			else
 				objName1.Buffer = const_cast<tchar*>(L"???");
@@ -1039,47 +1086,48 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		g_stdHandle[2] = makeDetouredHandle(new DetouredHandle(HandleType_StdIn)); // STD_IN
 	}
 
-	if (payload.trackInputs)
-		g_trackInputsMem = (u8*)g_memoryBlock.Allocate(TrackInputsMemCapacity, 1, L"TrackInputs");
-	
+	// These can actually not exist in certain programs
 	g_systemRoot.count = True_GetEnvironmentVariableW(L"SystemRoot", g_systemRoot.data, g_systemRoot.capacity);
 	g_systemRoot.MakeLower();
-	UBA_ASSERT(g_systemRoot.count);
-
 	wchar_t systemTemp[256];
-	DWORD tempLen = True_GetEnvironmentVariableW(L"TEMP", systemTemp, sizeof_array(systemTemp));(void)tempLen;
-	UBA_ASSERTF(tempLen, TC("TEMP environment variable not found?"));
-	UBA_ASSERTF(tempLen < sizeof_array(systemTemp), TC("systemTemp buffer not large enough"));
-
-	FixPath(g_systemTemp, systemTemp);
+	DWORD tempLen = True_GetEnvironmentVariableW(L"TEMP", systemTemp, sizeof_array(systemTemp));
+	if (tempLen)
+		FixPath(g_systemTemp, systemTemp);
 
 	StringBuffer<512> applicationBuffer;
 	StringBuffer<512> workingDirBuffer;
 
-	HANDLE directoryTableHandle;
-	u32 directoryTableSize;
+	bool trackInputs = false;
+	SharedMemoryAllocatorHandle sharedMemoryAllocatorHandle;
+	SharedMemoryHandle permanentFilesHandle;
+	FileMappingHandle directoryTableHandle;
+	DirTableSize directoryTableSize;
 	u32 directoryTableCount;
-	HANDLE mappedFileTableHandle;
+	FileMappingHandle mappedFileTableHandle;
 	u32 mappedFileTableSize;
 	u32 mappedFileTableCount;
+	FileMappingHandle overlayFilesHandle;
 
 	{
 		RPC_MESSAGE(Init, init)
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 
 		g_processId = reader.ReadU32();
 		g_isChild = reader.ReadBool();
+		trackInputs = reader.ReadBool();
 
 		reader.ReadString(applicationBuffer);
 		reader.ReadString(workingDirBuffer);
 
-		directoryTableHandle = FileMappingHandle::FromU64(reader.ReadU64()).mh;
-		directoryTableSize = reader.ReadU32();
+		sharedMemoryAllocatorHandle = FileMappingHandle::FromU64(reader.ReadU64());
+		permanentFilesHandle = SharedMemoryHandle::FromU64(reader.ReadU64());
+		directoryTableHandle = FileMappingHandle::FromU64(reader.ReadU64());
+		directoryTableSize = FromU64(reader.ReadU64());
 		directoryTableCount = reader.ReadU32();
-		mappedFileTableHandle = FileMappingHandle::FromU64(reader.ReadU64()).mh;
+		mappedFileTableHandle = FileMappingHandle::FromU64(reader.ReadU64());
 		mappedFileTableSize = reader.ReadU32();
 		mappedFileTableCount = reader.ReadU32();
+		overlayFilesHandle = FileMappingHandle::FromU64(reader.ReadU64());
 
 		if (u16 vfsSize = reader.ReadU16())
 		{
@@ -1089,7 +1137,10 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		DEBUG_LOG_PIPE(L"Init", L"");
 	}
 
-	TrackInput(applicationBuffer.data);
+	if (trackInputs)
+		InitTrackInput();
+
+	TrackInput(applicationBuffer);
 
 	VirtualizePath(applicationBuffer);
 	VirtualizePath(workingDirBuffer);
@@ -1115,32 +1166,38 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	}
 	#endif
 
-	if (!True_DuplicateHandle(g_hostProcess, mappedFileTableHandle, GetCurrentProcess(), &mappedFileTableHandle, 0, FALSE, DUPLICATE_SAME_ACCESS))
-		UBA_ASSERTF(false, L"Failed to duplicate filetable handle (%u)", GetLastError());
-
-	u8* mappedFileTableMem;
+	if (g_isRunningWine)
 	{
-		TimerScope ts(g_kernelStats.mapViewOfFile);
-		mappedFileTableMem = (u8*)True_MapViewOfFile(mappedFileTableHandle, FILE_MAP_READ, 0, 0, 0);
-		UBA_ASSERT(mappedFileTableMem);
-	}
-	{
-		TimerScope ts2(g_stats.fileTable);
-		g_mappedFileTable.Init(mappedFileTableMem, mappedFileTableCount, mappedFileTableSize);
+		// TODO: This should probably check a variable sent through payload instead
+		if (HMODULE m = GetModuleHandleW(L"UbaWine.dll"))
+		{
+			Logger logger;
+			bool res = FileMapping_GetWineBackend(g_sharedMemoryFileMappingBackend, logger, m);
+			UBA_ASSERT(res);(void)res;
+		}
 	}
 
-	if (!True_DuplicateHandle(g_hostProcess, directoryTableHandle, GetCurrentProcess(), &directoryTableHandle, 0, FALSE, DUPLICATE_SAME_ACCESS))
-		UBA_ASSERTF(false, L"Failed to duplicate directorytable handle (%u)", GetLastError());
+	g_sharedMemoryAllocator = g_sharedMemoryFileMappingBackend.DuplicateFromHost(sharedMemoryAllocatorHandle, "SharedMem");
+	UBA_ASSERT(g_sharedMemoryAllocator.IsValid());
 
-	u8* directoryTableMem;
+	TimerScope ts1(g_stats.fileTable);
+	u8* mappedFileTableMem = FileMapping_MapFromHost(FileMapping_DuplicateFromHost(mappedFileTableHandle, "FileTable"), FileMappingTableMaxSize, 0, false, "FileTable");
+	g_mappedFileTable.Init(mappedFileTableMem, mappedFileTableCount, mappedFileTableSize);
+	ts1.Leave();
+
+	TimerScope ts2(g_stats.dirTable);
+	u8* directoryTableMem = FileMapping_MapFromHost(FileMapping_DuplicateFromHost(directoryTableHandle, "DirTable"), DirTableMaxSize, 0, false, "DirTable");
+	u8* overlayTableMem = FileMapping_MapFromHost(FileMapping_DuplicateFromHost(overlayFilesHandle, "OverlayTable"), OverlayTableMaxSize, 0, false, "OverlayTable");
+	g_directoryTable.Init(directoryTableMem, directoryTableCount, directoryTableSize.main);
+	g_directoryTable.InitOverlay(overlayTableMem, directoryTableSize.overlay);
+	ts2.Leave();
+
+	if (permanentFilesHandle.IsValid())
 	{
-		TimerScope ts(g_kernelStats.mapViewOfFile);
-		directoryTableMem = (u8*)True_MapViewOfFile(directoryTableHandle, FILE_MAP_READ, 0, 0, 0);
-		UBA_ASSERT(directoryTableMem);
-	}
-	{
-		TimerScope ts2(g_stats.dirTable);
-		g_directoryTable.Init(directoryTableMem, directoryTableCount, directoryTableSize);
+		SharedMemoryView permanentFilesView(g_sharedMemoryFileMappingBackend);
+		Rpc_GetSharedMemory(permanentFilesView, g_sharedMemoryAllocator, nullptr, permanentFilesHandle, 0, 0, TC("PermanentFiles"));
+		g_permanentFilesHandle = permanentFilesHandle;
+		g_permanentFilesMemory = permanentFilesView.DetachMemory();
 	}
 
 	if (g_isChild)
@@ -1202,8 +1259,7 @@ extern "C"
 		RPC_MESSAGE(Custom, log)
 		writer.WriteU32(sendSize);
 		writer.WriteBytes(send, sendSize);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		u32 recvSize = reader.ReadU32();
 		UBA_ASSERT(recvSize < recvCapacity);
 		reader.ReadBytes(recv, recvSize);
@@ -1213,8 +1269,7 @@ extern "C"
 	UBA_DETOURED_API bool UbaFlushWrittenFiles()
 	{
 		RPC_MESSAGE(FlushWrittenFiles, log)
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		return reader.ReadBool();
 	}
 
@@ -1224,8 +1279,7 @@ extern "C"
 			RPC_MESSAGE(UpdateEnvironment, log)
 			writer.WriteString(reason ? reason : L"");
 			writer.WriteBool(resetStats);
-			writer.Flush();
-			BinaryReader reader;
+			BinaryReader reader = writer.Flush();
 			if (!reader.ReadBool())
 				return false;
 		}
@@ -1238,7 +1292,7 @@ extern "C"
 		return g_runningRemote;
 	}
 
-	UBA_DETOURED_API bool UbaRequestNextProcess(u32 prevExitCode, wchar_t* outArguments, u32 outArgumentsCapacity)
+	UBA_DETOURED_API bool UbaRequestNextProcess2(u32 prevExitCode, wchar_t* outArguments, u32 outArgumentsCapacity, u32 timeOutMs, bool* outShouldExit)
 	{
 		#if UBA_DEBUG_LOG_ENABLED
 		FlushDebugLog();
@@ -1246,29 +1300,32 @@ extern "C"
 
 		*outArguments = 0;
 		bool newProcess;
+		DirTableSize directoryTableSize;
 		{
 			RPC_MESSAGE(GetNextProcess, log)
 			writer.WriteU32(prevExitCode);
+			writer.WriteU32(timeOutMs);
 			g_stats.Write(writer);
 			g_kernelStats.Write(writer);
 
-			writer.Flush();
-			BinaryReader reader;
+			BinaryReader reader = writer.Flush();
 			newProcess = reader.ReadBool();
+			*outShouldExit = reader.ReadBool();
 			if (newProcess)
 			{
 				reader.ReadString(outArguments, outArgumentsCapacity);
 				reader.SkipString(); // workingDir
 				reader.SkipString(); // description
 				reader.ReadString(g_logName.Clear());
+				directoryTableSize = FromU64(reader.ReadU64());
 			}
 		}
 
+		g_stats = {};
+		g_kernelStats = {};
+
 		if (newProcess)
 		{
-			g_kernelStats = {};
-			g_stats = {};
-
 			#if UBA_DEBUG_LOG_ENABLED
 			SuppressCreateFileDetourScope scope;
 			HANDLE debugFile = (HANDLE)g_debugFile;
@@ -1278,9 +1335,27 @@ extern "C"
 			g_debugFile = (FileHandle)(u64)debugFile;
 			LogHeader(ToView(outArguments));
 			#endif
+
+			const u8* overlayMemory = g_directoryTable.m_overlayMemory;
+			g_directoryTable.DeinitOverlay();
+			g_directoryTable.m_overlayMemory = overlayMemory;
+
+			if (u32 overlaySize = directoryTableSize.overlay)
+			{
+				directoryTableSize.overlay = 0; // Want to just parse normal directory first
+				g_directoryTable.ParseDirectoryTableNoLock(directoryTableSize);
+				g_directoryTable.InitOverlay(overlayMemory, overlaySize);
+			}
 		}
 
 		Rpc_UpdateTables();
 		return newProcess;
 	}
+
+	UBA_DETOURED_API bool UbaRequestNextProcess(u32 prevExitCode, wchar_t* outArguments, u32 outArgumentsCapacity)
+	{
+		bool shouldExit;
+		return UbaRequestNextProcess2(prevExitCode, outArguments, outArgumentsCapacity, 0, &shouldExit);
+	}
+
 }

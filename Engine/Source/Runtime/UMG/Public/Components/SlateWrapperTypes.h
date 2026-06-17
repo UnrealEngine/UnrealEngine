@@ -136,7 +136,18 @@ public:
 	{
 	}
 
+	bool operator==(const FEventReply& Other) const { return NativeReply.IsEventHandled() == Other.NativeReply.IsEventHandled(); }
+
 	FReply NativeReply;
+};
+
+template<>
+struct TStructOpsTypeTraits<FEventReply> : public TStructOpsTypeTraitsBase2<FEventReply>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
 };
 
 /** A struct exposing size param related properties to UMG. */

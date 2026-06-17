@@ -1,52 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Diagnostics.Metrics;
+using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using EpicGames.Core;
 
 namespace UnrealBuildBase
 {
 	/// <summary>
-	/// System-wide mutex allowing only one instance of the program to run at a time
+	/// Helper methods for single instance mutexes.
 	/// </summary>
-	public class GlobalSingleInstanceMutex : IDisposable
+	public static class GlobalSingleInstanceMutex
 	{
-		/// <summary>
-		/// The global mutex instance
-		/// </summary>
-		Mutex? GlobalMutex;
-
-		/// <summary>
-		/// Constructor. Attempts to acquire the global mutex
-		/// </summary>
-		/// <param name="mutexName">Name of the mutex to acquire</param>
-		/// <param name="bWaitMutex">Allow waiting for the mutex to be acquired</param>
-		public GlobalSingleInstanceMutex(string mutexName, bool bWaitMutex)
-		{
-			// Try to create the mutex, with it initially locked
-			bool bCreatedMutex;
-			GlobalMutex = new Mutex(true, mutexName, out bCreatedMutex);
-
-			// If we didn't create the mutex, we can wait for it or fail immediately
-			if (!bCreatedMutex)
-			{
-				if (bWaitMutex)
-				{
-					try
-					{
-						GlobalMutex.WaitOne();
-					}
-					catch (AbandonedMutexException)
-					{
-					}
-				}
-				else
-				{
-					throw new BuildLogEventException(new CompilationResultException(CompilationResult.ConflictingInstance), "A conflicting instance of {Mutex} is already running.", mutexName);
-				}
-			}
-		}
-
 		/// <summary>
 		/// Gets the name of a mutex unique for the given path
 		/// </summary>
@@ -66,26 +33,18 @@ namespace UnrealBuildBase
 		public static string GetUniqueMutexForPath(string name, FileSystemReference? uniquePath) => GetUniqueMutexForPath(name, uniquePath?.FullName ?? String.Empty);
 
 		/// <summary>
-		/// Release the mutex and dispose of the object
+		/// Tries to acquire a global mutex with the given name if it's available, and throws if it is not.
 		/// </summary>
-		public void Dispose()
+		/// <param name="name">Name of the mutex to acquire.</param>
+		/// <returns>The acquired mutex.</returns>
+		/// <exception cref="BuildLogEventException">Thrown when the mutex cannot be acquired.</exception>
+		public static IDisposable AcquireNowOrThrow(string name)
 		{
-			Dispose(true);
-			GC.SuppressFinalize(this);
-		}
-
-		/// <summary>
-		/// Overridable dispose method
-		/// </summary>
-		/// <param name="disposing">Whether the object should be disposed</param>
-		protected virtual void Dispose(bool disposing)
-		{
-			if (disposing)
+			if (!SingleInstanceMutex.TryAcquire(name, out IDisposable? mutex))
 			{
-				GlobalMutex?.ReleaseMutex();
-				GlobalMutex?.Dispose();
-				GlobalMutex = null;
+				throw new BuildLogEventException(new CompilationResultException(CompilationResult.ConflictingInstance), "A conflicting instance of {Mutex} is already running.", name);
 			}
+			return mutex;
 		}
 	}
 }

@@ -88,6 +88,7 @@ void ULiveLinkDeviceSubsystem::OnExtraDataSessionSaving(ULiveLinkHubSessionExtra
 			.DeviceGuid = DevicePair.Key,
 			.DeviceClass = DevicePair.Value->GetClass(),
 			.DeviceSettings = DevicePair.Value->GetDeviceSettings(),
+			.DeviceCapabilityData = DevicePair.Value->OnSaveDeviceCapabilityData()
 		});
 	}
 }
@@ -137,7 +138,12 @@ void ULiveLinkDeviceSubsystem::OnExtraDataSessionLoaded(const ULiveLinkHubSessio
 			DevicePreset.DeviceGuid
 		);
 
-		if (!CreateResult.HasValue())
+		if (CreateResult.HasValue())
+		{
+			FLiveLinkDeviceCreateResult Result = CreateResult.StealValue();
+			Result.Device->OnLoadDeviceCapabilityData(DevicePreset.DeviceCapabilityData);
+		}
+		else
 		{
 			UE_LOGFMT(LogLiveLinkDevice, Error, "Failed to restore device");
 		}
@@ -208,6 +214,8 @@ ULiveLinkDeviceSubsystem::FCreateResult ULiveLinkDeviceSubsystem::InternalCreate
 		UE_LOGFMT(LogLiveLinkDevice, Error, "Failed to create ULiveLinkDeviceSettings");
 		return MakeError();
 	}
+
+	NewSettings->DisplayName = GenerateUniqueDisplayName(NewSettings->DisplayName);
 
 	InternalAddDevice(DeviceGuid, NewDevice, NewSettings);
 
@@ -305,6 +313,37 @@ void ULiveLinkDeviceSubsystem::GetDevicesByCapability(TSubclassOf<ULiveLinkDevic
 	}
 }
 
+bool ULiveLinkDeviceSubsystem::IsDisplayNameInUse(const FString& InDisplayName) const
+{
+	for (const TPair<FGuid, TObjectPtr<ULiveLinkDevice>>& DevicePair : Devices)
+	{
+		if (DevicePair.Value->GetDisplayName().ToString() == InDisplayName)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+FString ULiveLinkDeviceSubsystem::GenerateUniqueDisplayName(const FString& InBaseName) const
+{
+	if (!IsDisplayNameInUse(InBaseName))
+	{
+		return InBaseName;
+	}
+
+	int32 Suffix = 1;
+	FString Candidate = FString::Printf(TEXT("%s %d"), *InBaseName, Suffix);
+
+	while (IsDisplayNameInUse(Candidate))
+	{
+		++Suffix;
+		Candidate = FString::Printf(TEXT("%s %d"), *InBaseName, Suffix);
+	}
+
+	return Candidate;
+}
 
 void ULiveLinkDeviceSubsystem::RegisterCapabilityClass(TSubclassOf<ULiveLinkDeviceCapability> InCapability)
 {
@@ -356,20 +395,23 @@ void ULiveLinkDeviceSubsystem::RegisterDeviceClass(TSubclassOf<ULiveLinkDevice> 
 
 	KnownDeviceClasses.Add(InDeviceClass);
 
-	for (TArray<FImplementedInterface>::TConstIterator It(InDeviceClass->Interfaces); It; ++It)
+	for (UClass* TempClass = InDeviceClass; TempClass; TempClass = TempClass->GetSuperClass())
 	{
-		UClass* InterfaceClass = It->Class;
-		if (!InterfaceClass || !InterfaceClass->IsChildOf(ULiveLinkDeviceCapability::StaticClass()))
+		for (TArray<FImplementedInterface>::TConstIterator It(TempClass->Interfaces); It; ++It)
 		{
-			continue;
+			UClass* InterfaceClass = It->Class;
+			if (!InterfaceClass || !InterfaceClass->IsChildOf(ULiveLinkDeviceCapability::StaticClass()))
+			{
+				continue;
+			}
+
+			TSubclassOf<ULiveLinkDeviceCapability> Capability = InterfaceClass;
+
+			// All capabilities should have been enumerated prior to device classes.
+			ensure(KnownCapabilities.Find(Capability));
+
+			CapabilitiesByDeviceClass.AddUnique(InDeviceClass, Capability);
+			DeviceClassesByCapability.AddUnique(Capability, InDeviceClass);
 		}
-
-		TSubclassOf<ULiveLinkDeviceCapability> Capability = InterfaceClass;
-
-		// All capabilities should have been enumerated prior to device classes.
-		ensure(KnownCapabilities.Find(Capability));
-
-		CapabilitiesByDeviceClass.AddUnique(InDeviceClass, Capability);
-		DeviceClassesByCapability.AddUnique(Capability, InDeviceClass);
 	}
 }

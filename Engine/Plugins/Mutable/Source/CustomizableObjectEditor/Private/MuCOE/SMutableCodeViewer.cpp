@@ -2,9 +2,11 @@
 
 #include "MuCOE/SMutableCodeViewer.h"
 
+#include "PropertyCustomizationHelpers.h"
+#include "SListViewSelectorDropdownMenu.h"
+#include "SMutableMaterialViewer.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Views/TableViewMetadata.h"
-#include "Misc/Paths.h"
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "MuCOE/SMutableBoolViewer.h"
@@ -15,7 +17,6 @@
 #include "MuCOE/SMutableIntViewer.h"
 #include "MuCOE/SMutableLayoutViewer.h"
 #include "MuCOE/SMutableMeshViewer.h"
-#include "MuCOE/SMutableInstanceViewer.h"
 #include "MuCOE/SMutableProjectorViewer.h"
 #include "MuCOE/SMutableScalarViewer.h"
 #include "MuCOE/SMutableSkeletonViewer.h"
@@ -27,7 +28,7 @@
 #include "MuCO/UnrealMutableImageProvider.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/TypeInfo.h"
-#include "MuR/SystemPrivate.h"
+#include "MuR/System.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Input/SButton.h"
@@ -36,9 +37,9 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Input/SSearchBox.h"
-#include "Engine/SkeletalMesh.h"
 #include "Internationalization/Regex.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
+#include "MuR/PassthroughObject.h"
 
 class FExtender;
 class FReferenceCollector;
@@ -115,7 +116,7 @@ public:
 	/** Depending on the state of the row returns one color or another to be used by the highlighting system */
 	FLinearColor GetHighlightColor() const
 	{
-		if (bShouldBeHiglighted)
+		if (bShouldBeHighlighted)
 		{
 			if (RowItem->DuplicatedOf)
 			{
@@ -128,6 +129,12 @@ public:
 		}
 
 		return HighlightBoxDefaultColor;
+	}
+	
+
+	FSlateColor GetLabelColor() const
+	{
+		return RowItem->GetLabelColor();
 	}
 	
 	/** Method intended with the generation of the wanted objects for each column*/
@@ -165,7 +172,7 @@ public:
 					[
 						SNew(STextBlock)
 						.Text(FText::FromString(RowItem->MainLabel))
-						.ColorAndOpacity(RowItem->LabelColor)
+						.ColorAndOpacity(this, &SMutableCodeTreeRow::GetLabelColor)
 					]
 				]
 			];
@@ -210,13 +217,13 @@ public:
 	/** Marks the row to be highlighted */
 	void Highlight()
 	{
-		bShouldBeHiglighted = true;
+		bShouldBeHighlighted = true;
 	}
 
 	/** Resets the highlighting status */
 	void ResetHighlight()
 	{
-		bShouldBeHiglighted = false;
+		bShouldBeHighlighted = false;
 	}
 
 	/** Returns a reference to the Element this row is representing */
@@ -241,10 +248,10 @@ private:
 	TSharedPtr<SColorBlock> HighlightingColorBox = nullptr;
 	
 	/** The color used to highlight the row if duplicated from another row */
-	const FLinearColor HighlightedDuplicatedBoxColor = FLinearColor(1, 1, 1, 0.15);
+	const FLinearColor HighlightedDuplicatedBoxColor = FLinearColor(1, 1, 1, 0.15f);
 
 	/** The color used to highlight elements that are originals (not duplicates)  */
-	const FLinearColor HighlightedUniqueRowBoxColor = FLinearColor(1, 1, 1, 0.28);
+	const FLinearColor HighlightedUniqueRowBoxColor = FLinearColor(1, 1, 1, 0.28f);
 
 	/** Default color used when the row is not highlighted */
 	const FLinearColor HighlightBoxDefaultColor = TransparentColor;
@@ -266,12 +273,12 @@ private:
 	const FLinearColor ExtraDataBackgroundBoxDefaultColor =  TransparentColor;
 
 	/** Color shown on the extra data column when the resource is found to be Dynamic */
-	const FLinearColor DynamicResourceBoxColor = FLinearColor(0,0,1,0.8);
+	const FLinearColor DynamicResourceBoxColor = FLinearColor(0,0,1,0.8f);
 
 	/** Color shown on the extra data column when the resource is found to be State Constant */
-	const FLinearColor StateConstantBoxColor = FLinearColor(1,0,0,0.8);
+	const FLinearColor StateConstantBoxColor = FLinearColor(1,0,0,0.8f);
 
-	bool bShouldBeHiglighted = false;
+	bool bShouldBeHighlighted = false;
 };
 
 
@@ -293,8 +300,13 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs, UCustomizableObject
 
 	MutableModel = InMutableModel;
 	ExternalResourceProvider = InArgs._ExternalResourceProvider;
-	PreviewParameters = Instance->GetPrivate()->GetDescriptor().GetParameters();
 
+	PreviewParameters = Instance->GetPrivate()->GetDescriptor().GetParameters();
+	if (!PreviewParameters)
+	{
+		PreviewParameters = UE::Mutable::Private::FModel::NewParameters(MutableModel);
+	}
+	
 	RootNodes.Empty();
 	RootNodeAddresses.Empty();
 	ItemCache.Empty();
@@ -343,6 +355,9 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs, UCustomizableObject
 		SNew(SScrollBar).
 		Orientation(EOrientation::Orient_Vertical).
 		AlwaysShowScrollbar(false);
+	
+	// Ensure the color policy does have a valid default value.
+	check(EntryLabelColoringPolicyNames.IsValidIndex((int32)EntryLabelColoringPolicy));
 	
 	ChildSlot
 	[
@@ -563,6 +578,35 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs, UCustomizableObject
 					]
 				]
 				
+				// Label coloring policy
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Left)
+				[
+					SNew(SHorizontalBox)
+
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("OPLabelColoringStrategy", "Operation Coloring Strategy: "))
+			]
+
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(4,0)
+					[
+						SNew(SComboBox<FName>)
+						.OptionsSource(&EntryLabelColoringPolicyNames)
+						.InitiallySelectedItem(EntryLabelColoringPolicyNames[(int32)EntryLabelColoringPolicy])
+						.OnSelectionChanged(this, &SMutableCodeViewer::OnLabelColorPolicyChange)
+						.OnGenerateWidget(this, &SMutableCodeViewer::OnLabelColorPolicyGenerateWidget)
+						[
+							SNew(STextBlock)
+							.Text(this, &SMutableCodeViewer::GetCurrentLabelColoringPolicyText)
+						]
+					]
+				]
 			]
 			+ SSplitter::Slot()
 			.Value(0.75f)
@@ -627,7 +671,7 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs, UCustomizableObject
 					[
 						// Generate a new Constants panel to show the data stored on the current mutable program
 						SAssignNew(ConstantsWidget, SMutableConstantsWidget,
-							&(MutableModel->GetPrivate()->Program),
+							MutableModel,
 							SharedThis(this))
 					]
 				]
@@ -657,6 +701,11 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs, UCustomizableObject
 FReply SMutableCodeViewer::UpdateParameters()
 {
 	PreviewParameters = Instance->GetPrivate()->GetDescriptor().GetParameters();
+	if (!PreviewParameters)
+	{
+		PreviewParameters = UE::Mutable::Private::FModel::NewParameters(MutableModel);
+	}
+
 	bIsPreviewPendingUpdate = true;
 
 	return FReply::Handled();
@@ -813,7 +862,7 @@ void SMutableCodeViewer::CacheOperationsMatchingStringPattern()
 	
 	if (!SearchString.IsEmpty())
 	{
-		UE_LOG(LogMutable,Display,TEXT("Starting string search with target string ""\"%s""\" "),*SearchString);
+		UE_LOGF(LogMutable,Display, "Starting string search with target string ""\"%ls""\" ",*SearchString);
 	
 		// Object containing all data required by the search operation to be able to be called recursively
 		FElementsSearchCache SearchPayload;
@@ -821,14 +870,14 @@ void SMutableCodeViewer::CacheOperationsMatchingStringPattern()
 		// to start searching
 		SearchPayload.SetupRootBatch(RootNodeAddresses);
 
-		const UE::Mutable::Private::FProgram& Program = MutableModel->GetPrivate()->Program;
+		const UE::Mutable::Private::FProgram& Program = MutableModel->GetProgram();
 		GetOperationsMatchingStringPattern(SearchString,bIsSearchStringRegularExpression,SearchPayload, Program);
 	
 		// Dump the located resources array onto the navigation array
 		NameBasedNavigationElements = MoveTemp(SearchPayload.FoundElements);
 		SortElementsByTreeIndex(NameBasedNavigationElements);
 		
-		UE_LOG(LogMutable, Display, TEXT("Operations found with matching pattern ""\"%s""\" is  %i"), *SearchString, NameBasedNavigationElements.Num());
+		UE_LOGF(LogMutable, Display, "Operations found with matching pattern ""\"%ls""\" is  %i", *SearchString, NameBasedNavigationElements.Num());
 	}
 	else
 	{
@@ -869,7 +918,7 @@ void SMutableCodeViewer::GetOperationsMatchingStringPattern(const FString& InStr
 		}
 		
 		// Get one of the previous run "children" and treat as a parent to get it's children and process them
-		const UE::Mutable::Private::OP::ADDRESS& ParentAddress = SearchPayload.BatchData[ParentIndex].Child;
+		const UE::Mutable::Private::FOperation::ADDRESS& ParentAddress = SearchPayload.BatchData[ParentIndex].Child;
 		
 		if (bMatchesPattern)
 		{
@@ -923,7 +972,7 @@ FSlateColor SMutableCodeViewer::GetCurrentNavigationOpTypeColor() const
 {
 	check (CurrentlySelectedOperationTypeElement);
 
-	return CurrentlySelectedOperationTypeElement->OperationTextColor;
+	return CurrentlySelectedOperationTypeElement->bEntryColorWasOverriden ? CurrentlySelectedOperationTypeElement->OperationTextOverrideColor :  GetOperationColor(CurrentlySelectedOperationTypeElement->OperationType);
 }
 
 void SMutableCodeViewer::GenerateNavigationDropdownElements()
@@ -941,19 +990,16 @@ void SMutableCodeViewer::GenerateNavigationDropdownElements()
 		const UE::Mutable::Private::EOpType RepresentedType = ModelOperationTypes[OperationTypeIndex].Key;
 		const uint32 OperationTypeInstancesCount = ModelOperationTypes[OperationTypeIndex].Value;
 		
-		// Get the Color to be used on the text that will represent the operation on the dropdown
-		const FSlateColor OperationColor = ColorPerComputationalCost[StaticCast<uint8>(GetOperationTypeComputationalCost(RepresentedType))];
-		
 		// Generate an element to be used by the ComboBox handling the selection of the type to be used during navigation
-		TSharedPtr<FMutableOperationElement> OperationElement = MakeShared<FMutableOperationElement>(RepresentedType, OperationTypeName,OperationTypeInstancesCount,OperationColor);
+		TSharedPtr<FMutableOperationElement> OperationElement = MakeShared<FMutableOperationElement>(RepresentedType, OperationTypeName, OperationTypeInstancesCount);
 		FoundModelOperationTypeElements.Add(OperationElement);
 	}
 
 	// Add an entry for the NONE type of operation
 	{
 		const FText EntryName = FText::FromString("NONE");
-		const FSlateColor EntryColor = ColorPerComputationalCost[StaticCast<uint8>(EOperationComputationalCost::Standard)];
-		NoneOperationEntry = MakeShared<FMutableOperationElement>(UE::Mutable::Private::EOpType::NONE,EntryName,0,EntryColor);
+		
+		NoneOperationEntry = MakeShared<FMutableOperationElement>(UE::Mutable::Private::EOpType::NONE,EntryName,0);
 
 		// @warn While not visible this element must be part of the collection for the ComboBox to be able to work
 		// properly
@@ -963,8 +1009,12 @@ void SMutableCodeViewer::GenerateNavigationDropdownElements()
 	// Add an extra operation type that will represent the constant resource based navigation type
 	{
 		const FText EntryName = FText::FromString("Selected Constant");	
+		TSharedRef<FMutableOperationElement> NewMutableOperationElement = MakeShared<FMutableOperationElement>(UE::Mutable::Private::EOpType::NONE, EntryName, 0);
+
 		const FSlateColor EntryColor = FSlateColor(FLinearColor(0.35f ,0.35f,1.0f,1));
-		ConstantBasedNavigationEntry = MakeShared<FMutableOperationElement>(UE::Mutable::Private::EOpType::NONE,EntryName,0,EntryColor);
+		NewMutableOperationElement->SetEntryColorOverride(EntryColor);
+		
+		ConstantBasedNavigationEntry = NewMutableOperationElement;
 		
 		// @warn While not visible this element must be part of the collection for the ComboBox to be able to work
 		// properly
@@ -972,18 +1022,30 @@ void SMutableCodeViewer::GenerateNavigationDropdownElements()
 	}
 }
 
+
 TSharedRef<SWidget> SMutableCodeViewer::OnGenerateOpNavigationDropDownWidget(
-	TSharedPtr<const FMutableOperationElement> MutableOperationElement) const
+	TSharedPtr<const FMutableOperationElement> InMutableOperationElement) const
+{
+	if (!InMutableOperationElement->bEntryColorWasOverriden)
 {
 	TSharedRef<STextBlock> NewSlateObject = SNew(STextBlock)
-		.Text(MutableOperationElement->OperationTypeText)
-		.ColorAndOpacity(MutableOperationElement->OperationTextColor);
+		.Text(InMutableOperationElement->OperationTypeText)
+		.ColorAndOpacity(this, &SMutableCodeViewer::GetOperationColor, InMutableOperationElement->OperationType)
+		.Visibility(InMutableOperationElement->GetEntryVisibility());
 
-	// Set the visibility type for the UI object (currently will be hidden for the NONE type)
-	NewSlateObject->SetVisibility(MutableOperationElement->GetEntryVisibility());
+		return NewSlateObject;
+	}
+	else
+	{
+		TSharedRef<STextBlock> NewSlateObject = SNew(STextBlock)
+		.Text(InMutableOperationElement->OperationTypeText)
+		.ColorAndOpacity(InMutableOperationElement->OperationTextOverrideColor)
+		.Visibility(InMutableOperationElement->GetEntryVisibility());
 	
 	return NewSlateObject;
 }
+}
+
 
 void SMutableCodeViewer::OnNavigationSelectedOperationChanged(
 	TSharedPtr<const FMutableOperationElement, ESPMode::ThreadSafe> MutableOperationElement, ESelectInfo::Type Arg)
@@ -1046,7 +1108,7 @@ void SMutableCodeViewer::OnSelectedOperationTypeFromTree()
 	const TSharedPtr<FMutableCodeTreeElement> ReferenceOperationElement = TreeView->GetSelectedItems()[0];
 	
 	const UE::Mutable::Private::EOpType OperationType =
-		MutableModel->GetPrivate()->Program.GetOpType(ReferenceOperationElement->MutableOperation);
+		MutableModel->GetProgram().GetOpType(ReferenceOperationElement->MutableOperation);
 
 	// Find the operation type directly in our array of operation elements (from the drop down)
 	const TSharedPtr<const FMutableOperationElement>* RepresentativeElement = FoundModelOperationTypeElements.
@@ -1090,7 +1152,7 @@ void SMutableCodeViewer::CacheAddressesOfOperationsOfType()
 	SearchPayload.SetupRootBatch(RootNodeAddresses);
 	
 	// Main update procedure run for the targeted state and the targeted parameter values
-	const UE::Mutable::Private::FProgram& Program = MutableModel->GetPrivate()->Program;
+	const UE::Mutable::Private::FProgram& Program = MutableModel->GetProgram();
 	GetOperationsOfType(OperationTypeToSearch,SearchPayload, Program);
 	
 	if (!SearchPayload.FoundElements.IsEmpty())
@@ -1114,7 +1176,7 @@ void SMutableCodeViewer::GetOperationsOfType(const UE::Mutable::Private::EOpType
 	for	(int32 ParentIndex = 0 ; ParentIndex < InSearchPayload.BatchData.Num(); ParentIndex++)
 	{
 		// Get one of the previous run "children" and treat as a parent to get it's children and process them
-		const UE::Mutable::Private::OP::ADDRESS& CurrentAddress = InSearchPayload.BatchData[ParentIndex].Child;
+		const UE::Mutable::Private::FOperation::ADDRESS& CurrentAddress = InSearchPayload.BatchData[ParentIndex].Child;
 		
 		// Cache if same data type and we share the same address (means this op is pointing at the provided resource)
 		// It will cache duplicated entries
@@ -1142,40 +1204,7 @@ void SMutableCodeViewer::GetOperationsOfType(const UE::Mutable::Private::EOpType
 
 void SMutableCodeViewer::CacheOperationTypesPresentOnModel()
 {
-	check(MutableModel)
-
-	// Initialize NodeOperationTypes with empty TPair for each possible mutable operation type
-	{
-		constexpr uint32 OperationTypesCount = static_cast<uint16>(UE::Mutable::Private::EOpType::COUNT);
-		ModelOperationTypes.Empty(OperationTypesCount);
-		for (uint32 Index = 0; Index < OperationTypesCount ; Index++)
-		{
-			UE::Mutable::Private::EOpType TargetType = StaticCast<UE::Mutable::Private::EOpType>(Index);
-			ModelOperationTypes.Add(TPair<UE::Mutable::Private::EOpType,uint32>{TargetType,0});
-		}
-	}
-	
-	// Locate all operation types found on the provided model program data structure and count how many instances of each
-	// there are
-	{
-		// Get the types and the amount of instances of each unique operation on the mutable model
-		const UE::Mutable::Private::FProgram& Program = MutableModel->GetPrivate()->Program;
-		const uint32 ProgramAddressesCount = Program.OpAddress.Num();
-		
-		// Ensure first operation type is NONE since we are skipping it due to it having to have that type
-		check (Program.GetOpType(Program.OpAddress[0]) == UE::Mutable::Private::EOpType::NONE);
-
-		// Iterate over the addresses of the program and count how many instances each type has.
-		for (uint32 ProgramAddressesIndex = 1 ; ProgramAddressesIndex < ProgramAddressesCount; ProgramAddressesIndex++)
-		{
-			// Locate what is the position (index) of the operation type of the address on our collection of types found until now
-			const UE::Mutable::Private::EOpType OperationType = Program.GetOpType(ProgramAddressesIndex);
-			
-			// Increase the counter for this operation type
-			const uint16 TypeAsInteger = StaticCast<uint16>(OperationType);
-			ModelOperationTypes[TypeAsInteger].Value++;
-		}
-	}
+	// ModelOperationTypes is filled when the tree is generating.
 	
 	// Remove all operation types that do have no operations present on the model
 	{
@@ -1334,501 +1363,688 @@ void SMutableCodeViewer::GenerateAllTreeElements()
 	// 	be ignored due to how we handle them when expanding and contracting elements (OnExpansionChanged)
 
 	// Generate all root nodes
-	const UE::Mutable::Private::FModel::Private* ModelPrivate = MutableModel->GetPrivate();
-	check(ModelPrivate);
-	const UE::Mutable::Private::FProgram& Program = ModelPrivate->Program;
+	const UE::Mutable::Private::FProgram& Program = MutableModel->GetProgram();
 	const uint32 StateCount = Program.States.Num();
+
+	ModelOperationTypes.Init({ UE::Mutable::Private::EOpType::NONE, 0 }, (int32)UE::Mutable::Private::EOpType::COUNT);
+
 	for ( uint32 StateIndex = 0; StateIndex < StateCount; ++StateIndex )
 	{
 		const UE::Mutable::Private::FProgram::FState& State = Program.States[StateIndex];
 		const FString Caption = FString::Printf( TEXT("state [%s]"), *State.Name );
-
-		const FSlateColor LabelColor = ColorPerComputationalCost[StaticCast<uint8>(GetOperationTypeComputationalCost(
-			Program.GetOpType(State.Root)))];
 
 		// Locate the "original" tree element :
 		// This may happen if for some reason the state is duplicated (should never happen)
 		const TSharedPtr<FMutableCodeTreeElement>* MainItemPtr = MainItemPerOp.Find(State.Root);
 
 		// Create a new root element and add it to the collection of root nodes
-		TSharedPtr<FMutableCodeTreeElement> RootNodeElement = MakeShareable(new FMutableCodeTreeElement(ItemCache.Num(),StateIndex, MutableModel, State.Root, Caption,LabelColor, MainItemPtr));
+		TSharedPtr<FMutableCodeTreeElement> RootNodeElement = MakeShareable(new FMutableCodeTreeElement(ItemCache.Num(),StateIndex, MutableModel, State.Root, Caption, SharedThis(this), Program.GetOpType(State.Root), MainItemPtr));
 		RootNodes.Add(RootNodeElement);
 		
 		// Add the element to the cache so we keep the indices straight.
-		constexpr UE::Mutable::Private::OP::ADDRESS CommonParent = 0;
+		constexpr UE::Mutable::Private::FOperation::ADDRESS CommonParent = 0;
 		const FItemCacheKey Key = { CommonParent, State.Root, StateIndex };
 		ItemCache.Add(Key, RootNodeElement);
-		
+
 		if (!MainItemPtr)
 		{
 			// Cache this node as it may be duplicated of another state. Check the "MainItemPtr" initialization for more info
 			MainItemPerOp.Add(State.Root, RootNodeElement);
 
+			// Populate OperatationTypes with the root.
+			UE::Mutable::Private::EOpType RootType = Program.GetOpType(State.Root);
+			ModelOperationTypes[(int32)RootType].Key = RootType;
+			++ModelOperationTypes[(int32)RootType].Value;
+
 			// Iterate over each root node and generate all the elements in a human-readable pattern (Z Pattern)
-			GenerateElementRecursive(StateIndex,State.Root,Program);
+			GenerateElement(StateIndex, State.Root, Program);
 		}
 	}
 	
 }
 
-void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, UE::Mutable::Private::OP::ADDRESS InParentAddress,  const UE::Mutable::Private::FProgram& InProgram)
+void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable::Private::FOperation::ADDRESS InParentAddress,  const UE::Mutable::Private::FProgram& InProgram)
 {
-	// This will be used to add operations
-	uint32 ChildIndex = 0;
-	auto AddOpFunc = [this, InParentAddress, &InProgram, &ChildIndex, &InStateIndex](UE::Mutable::Private::OP::ADDRESS ChildAddress, const FString& Caption)
-		{
-			{
-				const FItemCacheKey Key = { InParentAddress, ChildAddress, ChildIndex };
-				const TSharedPtr<FMutableCodeTreeElement>* CachedItem = ItemCache.Find(Key);
-
-				// If not already cached then process it
-				if (ensure(!CachedItem))
-				{
-					// Locate the "original" tree element
-					const TSharedPtr<FMutableCodeTreeElement>* MainItemPtr = MainItemPerOp.Find(ChildAddress);
-
-					// Provide the color this element should be using for the displayed text
-					const FSlateColor LabelColor = ColorPerComputationalCost[StaticCast<uint8>(GetOperationTypeComputationalCost(InProgram.GetOpType(ChildAddress)))];
-
-					const TSharedPtr<FMutableCodeTreeElement> Item = MakeShareable(new FMutableCodeTreeElement(ItemCache.Num(),InStateIndex, MutableModel, ChildAddress, Caption, LabelColor, MainItemPtr));
-
-					// Cache this element for later access
-					ItemCache.Add(Key, Item);
-
-					// It is not a duplicated of another one, then we can continue searching
-					if (!MainItemPtr)
-					{
-						MainItemPerOp.Add(ChildAddress, Item);
-
-						GenerateElementRecursive(InStateIndex,ChildAddress, InProgram);
-					}
-				}
-				else
-				{
-					UE_LOG(LogMutable, Error, TEXT("An already processed operation is being re-processed in order to generate a tree row. "
-									"ParentAddress : %u , ChildAddress : %u , ChildIndex : %u "), InParentAddress, ChildAddress, ChildIndex);
-				}
-				
-			}
-			++ChildIndex;
-		};
-
+	TQueue<UE::Mutable::Private::FOperation::ADDRESS> Addresses;
+	Addresses.Enqueue(InParentAddress);
 	
-	// For some specific parent operation types we create more detailed subtrees.
-	bool bUseGeneric = false;
-	const UE::Mutable::Private::EOpType ParentOperationType = InProgram.GetOpType(InParentAddress);
-	switch (ParentOperationType)
+	// This will be used to add operations
+	auto AddOpFunc = [this, &InProgram, &InStateIndex, &Addresses](UE::Mutable::Private::FOperation::ADDRESS ParentAddress, UE::Mutable::Private::FOperation::ADDRESS ChildAddress, const FString& Caption, uint32& ChildIndex)
 	{
-	case UE::Mutable::Private::EOpType::IM_CONDITIONAL:
-	case UE::Mutable::Private::EOpType::LA_CONDITIONAL:
-	case UE::Mutable::Private::EOpType::ME_CONDITIONAL:
-	case UE::Mutable::Private::EOpType::CO_CONDITIONAL:
-	case UE::Mutable::Private::EOpType::SC_CONDITIONAL:
-	case UE::Mutable::Private::EOpType::NU_CONDITIONAL:
-	case UE::Mutable::Private::EOpType::IN_CONDITIONAL:
-	case UE::Mutable::Private::EOpType::ED_CONDITIONAL:
-	{
-		UE::Mutable::Private::OP::ConditionalArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ConditionalArgs>(InParentAddress);
-		AddOpFunc(Args.condition, TEXT("cond "));
-		AddOpFunc(Args.yes, TEXT("true "));
-		AddOpFunc(Args.no, TEXT("false "));
-		break;
-	}
+		const FItemCacheKey Key = { ParentAddress, ChildAddress, ChildIndex };
+		const TSharedPtr<FMutableCodeTreeElement>* CachedItem = ItemCache.Find(Key);
+			
+		ChildIndex++;
 
-	case UE::Mutable::Private::EOpType::IM_SWITCH:
-	case UE::Mutable::Private::EOpType::LA_SWITCH:
-	case UE::Mutable::Private::EOpType::ME_SWITCH:
-	case UE::Mutable::Private::EOpType::CO_SWITCH:
-	case UE::Mutable::Private::EOpType::SC_SWITCH:
-	case UE::Mutable::Private::EOpType::NU_SWITCH:
-	case UE::Mutable::Private::EOpType::IN_SWITCH:
-	case UE::Mutable::Private::EOpType::ED_SWITCH:
-	{
-		const uint8* OpData = InProgram.GetOpArgsPointer(InParentAddress);
-
-		UE::Mutable::Private::OP::ADDRESS VarAddress;
-		FMemory::Memcpy(&VarAddress, OpData, sizeof(UE::Mutable::Private::OP::ADDRESS));
-		OpData += sizeof(UE::Mutable::Private::OP::ADDRESS);
-		AddOpFunc(VarAddress, TEXT("var "));
-
-		UE::Mutable::Private::OP::ADDRESS DefAddress;
-		FMemory::Memcpy(&DefAddress, OpData, sizeof(UE::Mutable::Private::OP::ADDRESS));
-		OpData += sizeof(UE::Mutable::Private::OP::ADDRESS);
-		AddOpFunc(DefAddress, TEXT("def "));
-
-		UE::Mutable::Private::OP::FSwitchCaseDescriptor CaseDesc;
-		FMemory::Memcpy(&CaseDesc, OpData, sizeof(UE::Mutable::Private::OP::FSwitchCaseDescriptor));
-		OpData += sizeof(UE::Mutable::Private::OP::FSwitchCaseDescriptor);
-
-		if (!CaseDesc.bUseRanges)
+		// If not already cached then process it
+		if (ensure(!CachedItem))
 		{
-			for (uint32 C = 0; C < CaseDesc.Count; ++C)
+			// Locate the "original" tree element
+			const TSharedPtr<FMutableCodeTreeElement>* MainItemPtr = MainItemPerOp.Find(ChildAddress);
+
+			const TSharedPtr<FMutableCodeTreeElement> Item = MakeShareable(new FMutableCodeTreeElement(ItemCache.Num(),InStateIndex, MutableModel, ChildAddress, Caption, SharedThis(this), InProgram.GetOpType(ChildAddress), MainItemPtr));
+
+			// Cache this element for later access
+			ItemCache.Add(Key, Item);
+
+			// It is not a duplicated of another one, then we can continue searching
+			if (!MainItemPtr)
 			{
-				int32 Condition;
-				FMemory::Memcpy(&Condition, OpData, sizeof(int32));
-				OpData += sizeof(int32);
+				MainItemPerOp.Add(ChildAddress, Item);
 
-				UE::Mutable::Private::OP::ADDRESS At;
-				FMemory::Memcpy(&At, OpData, sizeof(UE::Mutable::Private::OP::ADDRESS));
-				OpData += sizeof(UE::Mutable::Private::OP::ADDRESS);
-
-				FString Caption = FString::Printf(TEXT("case %d "), Condition);
-				AddOpFunc(At, Caption);
+				// Populate OperatationTypes with the root.
+				UE::Mutable::Private::EOpType ChildType = InProgram.GetOpType(ChildAddress);
+				ModelOperationTypes[(int32)ChildType].Key = ChildType;
+				++ModelOperationTypes[(int32)ChildType].Value;
+				
+				Addresses.Enqueue( ChildAddress );
 			}
 		}
 		else
 		{
-			for (uint32 C = 0; C < CaseDesc.Count; ++C)
+			UE_LOGF(LogMutable, Error, "An already processed operation is being re-processed in order to generate a tree row. "
+							"ParentAddress : %u , ChildAddress : %u , ChildIndex : %u ", ParentAddress, ChildAddress, ChildIndex);
+		}
+	};
+	
+	while (!Addresses.IsEmpty())
+	{
+		UE::Mutable::Private::FOperation::ADDRESS Address;
+		Addresses.Dequeue(Address);
+		
+		// For some specific parent operation types we create more detailed subtrees.
+		bool bUseGeneric = false;
+		const UE::Mutable::Private::EOpType ParentOperationType = InProgram.GetOpType(Address);
+		switch (ParentOperationType)
+		{
+		case UE::Mutable::Private::EOpType::IM_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::LA_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::ME_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::CO_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::SC_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::NU_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::IN_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::ED_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::MI_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::IS_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::SK_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::LD_CONDITIONAL:
 			{
-				int32 ConditionStart;
-				FMemory::Memcpy(&ConditionStart, OpData, sizeof(int32));
-				OpData += sizeof(int32);
+				uint32 ChildIndex = 0;
+			
+				UE::Mutable::Private::FOperation::ConditionalArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ConditionalArgs>(Address);
+				AddOpFunc(Address, Args.condition, TEXT("cond "), ChildIndex);
+				AddOpFunc(Address, Args.yes, TEXT("true "), ChildIndex);
+				AddOpFunc(Address, Args.no, TEXT("false "), ChildIndex);
+				break;
+			}
 
-				uint32 RangeSize;
-				FMemory::Memcpy(&RangeSize, OpData, sizeof(uint32));
-				OpData += sizeof(uint32);
+		case UE::Mutable::Private::EOpType::IM_SWITCH:
+		case UE::Mutable::Private::EOpType::LA_SWITCH:
+		case UE::Mutable::Private::EOpType::ME_SWITCH:
+		case UE::Mutable::Private::EOpType::CO_SWITCH:
+		case UE::Mutable::Private::EOpType::SC_SWITCH:
+		case UE::Mutable::Private::EOpType::NU_SWITCH:
+		case UE::Mutable::Private::EOpType::IN_SWITCH:
+		case UE::Mutable::Private::EOpType::ED_SWITCH:
+		case UE::Mutable::Private::EOpType::SK_SWITCH:
+		case UE::Mutable::Private::EOpType::IS_SWITCH:
+		case UE::Mutable::Private::EOpType::MI_SWITCH:
+		case UE::Mutable::Private::EOpType::LD_SWITCH:
+			{
+				uint32 ChildIndex = 0;
 
-				UE::Mutable::Private::OP::ADDRESS At;
-				FMemory::Memcpy(&At, OpData, sizeof(UE::Mutable::Private::OP::ADDRESS));
-				OpData += sizeof(UE::Mutable::Private::OP::ADDRESS);
+				const uint8* OpData = InProgram.GetOpArgsPointer(Address);
 
-				FString Caption = FString::Printf(TEXT("case %d to %d "), ConditionStart, ConditionStart+RangeSize-1);
-				AddOpFunc(At, Caption);
+				UE::Mutable::Private::FOperation::ADDRESS VarAddress;
+				FMemory::Memcpy(&VarAddress, OpData, sizeof(UE::Mutable::Private::FOperation::ADDRESS));
+				OpData += sizeof(UE::Mutable::Private::FOperation::ADDRESS);
+				AddOpFunc(Address, VarAddress, TEXT("var "), ChildIndex);
+
+				UE::Mutable::Private::FOperation::ADDRESS DefAddress;
+				FMemory::Memcpy(&DefAddress, OpData, sizeof(UE::Mutable::Private::FOperation::ADDRESS));
+				OpData += sizeof(UE::Mutable::Private::FOperation::ADDRESS);
+				AddOpFunc(Address, DefAddress, TEXT("def "), ChildIndex);
+
+				UE::Mutable::Private::FOperation::FSwitchCaseDescriptor CaseDesc;
+				FMemory::Memcpy(&CaseDesc, OpData, sizeof(UE::Mutable::Private::FOperation::FSwitchCaseDescriptor));
+				OpData += sizeof(UE::Mutable::Private::FOperation::FSwitchCaseDescriptor);
+
+				if (!CaseDesc.bUseRanges)
+				{
+					for (uint32 C = 0; C < CaseDesc.Count; ++C)
+					{
+						int32 Condition;
+						FMemory::Memcpy(&Condition, OpData, sizeof(int32));
+						OpData += sizeof(int32);
+
+						UE::Mutable::Private::FOperation::ADDRESS At;
+						FMemory::Memcpy(&At, OpData, sizeof(UE::Mutable::Private::FOperation::ADDRESS));
+						OpData += sizeof(UE::Mutable::Private::FOperation::ADDRESS);
+
+						FString Caption = FString::Printf(TEXT("case %d "), Condition);
+						AddOpFunc(Address, At, Caption, ChildIndex);
+					}
+				}
+				else
+				{
+					for (uint32 C = 0; C < CaseDesc.Count; ++C)
+					{
+						int32 ConditionStart;
+						FMemory::Memcpy(&ConditionStart, OpData, sizeof(int32));
+						OpData += sizeof(int32);
+
+						uint32 RangeSize;
+						FMemory::Memcpy(&RangeSize, OpData, sizeof(uint32));
+						OpData += sizeof(uint32);
+
+						UE::Mutable::Private::FOperation::ADDRESS At;
+						FMemory::Memcpy(&At, OpData, sizeof(UE::Mutable::Private::FOperation::ADDRESS));
+						OpData += sizeof(UE::Mutable::Private::FOperation::ADDRESS);
+
+						FString Caption = FString::Printf(TEXT("case %d to %d "), ConditionStart, ConditionStart+RangeSize-1);
+						AddOpFunc(Address, At, Caption, ChildIndex);
+					}
+				}
+
+				break;
+			}
+
+		case UE::Mutable::Private::EOpType::IM_SWIZZLE:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::ImageSwizzleArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageSwizzleArgs>(Address);
+				for (int32 Channel = 0; Channel < 4; ++Channel)
+				{
+					FString Caption = FString::Printf(TEXT("%d is %d from "), Channel, Args.sourceChannels[Channel]);
+					AddOpFunc(Address, Args.sources[Channel], Caption, ChildIndex);
+				}
+				break;
+			}
+
+		case UE::Mutable::Private::EOpType::CO_SWIZZLE:
+			{
+				uint32 ChildIndex = 0;
+			
+				UE::Mutable::Private::FOperation::ColorSwizzleArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ColorSwizzleArgs>(Address);
+				for (int32 Channel = 0; Channel < 4; ++Channel)
+				{
+					FString Caption = FString::Printf(TEXT("%d is %d from "), Channel, Args.sourceChannels[Channel]);
+					AddOpFunc(Address, Args.sources[Channel], Caption, ChildIndex);
+				}
+				break;
+			}
+
+		case UE::Mutable::Private::EOpType::IM_LAYER:
+			{
+				uint32 ChildIndex = 0;
+			
+				UE::Mutable::Private::FOperation::ImageLayerArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageLayerArgs>(Address);
+				AddOpFunc(Address, Args.base, TEXT("base "), ChildIndex);
+				AddOpFunc(Address, Args.mask, TEXT("mask "), ChildIndex);
+				AddOpFunc(Address, Args.blended, TEXT("blended "), ChildIndex);
+				break;
+			}
+
+		case UE::Mutable::Private::EOpType::IM_LAYERCOLOR:
+			{
+				uint32 ChildIndex = 0;
+			
+				UE::Mutable::Private::FOperation::ImageLayerColorArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageLayerColorArgs>(Address);
+				AddOpFunc(Address, Args.base, TEXT("base "), ChildIndex);
+				AddOpFunc(Address, Args.mask, TEXT("mask "), ChildIndex);
+				AddOpFunc(Address, Args.color, TEXT("color "), ChildIndex);
+				break;
+			}
+
+		case UE::Mutable::Private::EOpType::IM_MULTILAYER:
+			{
+				uint32 ChildIndex = 0;
+			
+				UE::Mutable::Private::FOperation::ImageMultiLayerArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageMultiLayerArgs>(Address);
+				AddOpFunc(Address, Args.rangeSize, TEXT("range "), ChildIndex);
+				AddOpFunc(Address, Args.base, TEXT("base "), ChildIndex);
+				AddOpFunc(Address, Args.mask, TEXT("mask "), ChildIndex);
+				AddOpFunc(Address, Args.blended, TEXT("blended "), ChildIndex);
+				break;
+			}
+
+		case UE::Mutable::Private::EOpType::ME_ADDMETADATA:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::MeshAddMetadataArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MeshAddMetadataArgs>(Address);
+
+				using OpEnumFlags = UE::Mutable::Private::FOperation::MeshAddMetadataArgs::EnumFlags;
+
+				int32 TagCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasGameplayTags) ? 1 : 0;
+				if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsGameplayTagList) &&
+					ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.GameplayTags.ListIndex)))
+				{
+					TagCount = InProgram.ConstantUInt32Lists.IsValidIndex(Args.GameplayTags.ListIndex) 
+							? InProgram.ConstantUInt32Lists[Args.GameplayTags.ListIndex].Num() 
+							: 0;
+				}
+
+				int32 ResourceCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasAnimationSlots) ? 1 : 0;
+				if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsAnimationSlotList) &&
+					ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.AnimSlotNames.ListIndex)))
+				{
+					ResourceCount = InProgram.ConstantUInt32Lists.IsValidIndex(Args.AnimSlotNames.ListIndex) 
+							? InProgram.ConstantUInt32Lists[Args.AnimSlotNames.ListIndex].Num() 
+							: 0;
+				}
+
+				int32 RealTimeMorphNamesCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasRealTimeMorphNames) ? 1 : 0;
+				if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsRealTimeMorphNamesList) &&
+					ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.RealTimeMorphNames.ListAddress)))
+				{
+					RealTimeMorphNamesCount = InProgram.ConstantUInt32Lists.IsValidIndex(Args.RealTimeMorphNames.ListAddress) 
+							? InProgram.ConstantUInt32Lists[Args.RealTimeMorphNames.ListAddress].Num() 
+							: 0;
+				}
+
+				const int32 SkeletonCount = Args.SkeletonId != UE::Mutable::Private::PASSTHROUGH_ID_INVALID ? 1 : 0;
+				const int32 PhysicsAssetCount = Args.PhysicsAssetId != UE::Mutable::Private::PASSTHROUGH_ID_INVALID ? 1 : 0;
+
+				int32 AdditionalPhysicsAssetCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasAdditionalPhysicsAsset) ? 1 : 0;
+				if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList) &&
+					ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.AdditionalPhysicsAssetsIds.ListAddress)))
+				{
+					AdditionalPhysicsAssetCount = InProgram.ConstantUInt32Lists[Args.AdditionalPhysicsAssetsIds.ListAddress].Num();
+				}
+			
+				int32 AssetUserDataCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasAssetUserData) ? 1 : 0;
+				if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsAssetUserDataList) &&
+					ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.AssetUserDataIds.ListAddress)))
+				{
+					AssetUserDataCount = InProgram.ConstantUInt32Lists[Args.AssetUserDataIds.ListAddress].Num();
+				}
+
+				FString Caption = FString::Printf(TEXT("add %d Tags, %d Resources, %d Skeleton, %d PhysicsAsset, %d RealTimeMorphs, %d Additional PhysicsAssets, and %d AssetUserData to"),
+					TagCount, ResourceCount, SkeletonCount, PhysicsAssetCount, RealTimeMorphNamesCount, AdditionalPhysicsAssetCount, AssetUserDataCount);
+				AddOpFunc(Address, Args.Source, Caption, ChildIndex);
+
+				break;
+			}
+
+		case UE::Mutable::Private::EOpType::ME_SETMATERIALSLOTID:
+		{
+			uint32 ChildIndex = 0;
+
+			UE::Mutable::Private::FOperation::MeshSetMaterialSlotIdArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MeshSetMaterialSlotIdArgs>(Address);
+			AddOpFunc(Address, Args.Mesh, FString::Printf(TEXT("Id % u : Mesh "), Args.MaterialSlotId), ChildIndex);
+			break;
+		}
+
+		case UE::Mutable::Private::EOpType::ME_APPLYLAYOUT:
+			{
+				uint32 ChildIndex = 0;
+			
+				UE::Mutable::Private::FOperation::MeshApplyLayoutArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MeshApplyLayoutArgs>(Address);
+				AddOpFunc(Address, Args.Layout, TEXT("layout "), ChildIndex);
+				AddOpFunc(Address, Args.Mesh, TEXT("mesh "), ChildIndex);
+				break;
+			}
+
+		case UE::Mutable::Private::EOpType::ME_PREPARELAYOUT:
+			{
+				uint32 ChildIndex = 0;
+			
+				UE::Mutable::Private::FOperation::MeshPrepareLayoutArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MeshPrepareLayoutArgs>(Address);
+				AddOpFunc(Address, Args.Layout, TEXT("layout "), ChildIndex);
+				AddOpFunc(Address, Args.Mesh, TEXT("mesh "), ChildIndex);
+				break;
+			}
+
+		case UE::Mutable::Private::EOpType::ME_DIFFERENCE:
+			{
+				uint32 ChildIndex = 0;
+
+				const uint8* data = InProgram.GetOpArgsPointer(Address);
+
+				UE::Mutable::Private::FOperation::ADDRESS BaseAt = 0;
+				FMemory::Memcpy(&BaseAt, data, sizeof(UE::Mutable::Private::FOperation::ADDRESS));
+				AddOpFunc(Address, BaseAt, TEXT("base "), ChildIndex);
+				data += sizeof(UE::Mutable::Private::FOperation::ADDRESS);
+
+				UE::Mutable::Private::FOperation::ADDRESS TargetAt = 0;
+				FMemory::Memcpy(&TargetAt, data, sizeof(UE::Mutable::Private::FOperation::ADDRESS));
+				AddOpFunc(Address, TargetAt, TEXT("target "), ChildIndex);
+				data += sizeof(UE::Mutable::Private::FOperation::ADDRESS);
+		
+				break;
+			}
+		
+		case UE::Mutable::Private::EOpType::ME_MORPH:
+			{
+				uint32 ChildIndex = 0;
+
+				const UE::Mutable::Private::FOperation::MeshMorphArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MeshMorphArgs>(Address);
+
+				FString MorphName = InProgram.ConstantStrings.IsValidIndex(Args.Name) 
+					? InProgram.ConstantStrings[Args.Name]
+					: FString(TEXT("[Name Not Found]"), ChildIndex);
+		
+				AddOpFunc(Address, Args.Factor, TEXT("Factor "), ChildIndex);
+				AddOpFunc(Address, Args.Base, FString::Printf(TEXT("%s : Base "), *MorphName), ChildIndex);
+	
+				break;
+			}
+		
+		case UE::Mutable::Private::EOpType::SC_CURVE:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::ScalarCurveArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ScalarCurveArgs>(Address);
+				AddOpFunc(Address, Args.time, TEXT("Time "), ChildIndex);
+				break;
+			}
+		
+		case UE::Mutable::Private::EOpType::CO_SAMPLEIMAGE:
+			{
+				uint32 ChildIndex = 0;
+			
+				UE::Mutable::Private::FOperation::ColorSampleImageArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ColorSampleImageArgs>(Address);
+				AddOpFunc(Address, Args.Image, TEXT("image "), ChildIndex);
+				AddOpFunc(Address, Args.X, TEXT("x "), ChildIndex);
+				AddOpFunc(Address, Args.Y, TEXT("y "), ChildIndex);
+				break;
+			}
+
+		case UE::Mutable::Private::EOpType::CO_LINEARTOSRGB:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::ColorArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ColorArgs>(Address);
+				AddOpFunc(Address, Args.Color, TEXT("Color "), ChildIndex);
+				break;
+			}
+		
+		case UE::Mutable::Private::EOpType::IM_RESIZELIKE:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::ImageResizeLikeArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageResizeLikeArgs>(Address);
+				AddOpFunc(Address, Args.Source, TEXT("src "), ChildIndex);
+				AddOpFunc(Address, Args.SizeSource, TEXT("sizeSrc "), ChildIndex);
+				break;
+			}
+		
+		case UE::Mutable::Private::EOpType::LD_NEW:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::FLODNewArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::FLODNewArgs>(Address);
+
+				const TArray<UE::Mutable::Private::FOperation::ADDRESS>& Meshes = InProgram.ConstantUInt32Lists[Args.Meshes];
+				for (int32 SectionIndex = 0; SectionIndex < Meshes.Num(); ++SectionIndex)
+				{
+					AddOpFunc(Address, Meshes[SectionIndex], FString::Printf(TEXT("section %i"), SectionIndex), ChildIndex);
+				}
+
+				break;
+			}
+	
+		case UE::Mutable::Private::EOpType::SK_NEW:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::FSkeletalMeshNewArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::FSkeletalMeshNewArgs>(Address);
+
+				const TArray<UE::Mutable::Private::FOperation::CONSTANT_NAME>& MaterialNames = InProgram.ConstantUInt32Lists[Args.MaterialSlotNames];
+				const TArray<UE::Mutable::Private::FOperation::ADDRESS>& Materials = InProgram.ConstantUInt32Lists[Args.MaterialSlotMaterials];
+				for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); ++MaterialIndex)
+				{
+					AddOpFunc(Address, Materials[MaterialIndex], FString::Printf(TEXT("material %s"), *InProgram.ConstantNames[MaterialNames[MaterialIndex]].ToString()), ChildIndex);
+				}
+			
+				const TArray<UE::Mutable::Private::FOperation::ADDRESS>& LODs = InProgram.ConstantUInt32Lists[Args.LODs];
+				for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
+				{
+					AddOpFunc(Address, LODs[LODIndex], FString::Printf(TEXT("lod %i"), LODIndex), ChildIndex);
+				}
+
+				break;
+			}
+
+		case UE::Mutable::Private::EOpType::SK_MERGE:
+		{
+			uint32 ChildIndex = 0;
+
+			UE::Mutable::Private::FOperation::FSkeletalMeshMergeArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::FSkeletalMeshMergeArgs>(Address);
+			AddOpFunc(Address, Args.BaseMesh, TEXT("Base "), ChildIndex);
+			AddOpFunc(Address, Args.AddedMesh, TEXT("Added "), ChildIndex);
+
+			break;
+		}
+
+		case UE::Mutable::Private::EOpType::IN_ADDSKELETALMESH:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::InstanceAddArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::InstanceAddArgs>(Address);
+				AddOpFunc(Address, Args.instance, TEXT("instance "), ChildIndex);
+				AddOpFunc(Address, Args.value, TEXT("value "), ChildIndex);
+				break;
+			}
+		
+		case UE::Mutable::Private::EOpType::IN_ADDCOMPONENT:
+			{
+				uint32 ChildIndex = 0;
+	
+				UE::Mutable::Private::FOperation::InstanceAddComponentArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::InstanceAddComponentArgs>(Address);
+				AddOpFunc(Address, Args.Instance, TEXT("instance "), ChildIndex);
+				AddOpFunc(Address, Args.Value, TEXT("value "), ChildIndex);
+				break;
+			}
+		
+		case UE::Mutable::Private::EOpType::IN_ADDOVERLAYMATERIAL:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::InstanceAddOverlayMaterialArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::InstanceAddOverlayMaterialArgs>(Address);
+				AddOpFunc(Address, Args.Instance, TEXT("instance "), ChildIndex);
+				AddOpFunc(Address, Args.Material, TEXT("value "), ChildIndex);
+				break;
+			}
+
+		case UE::Mutable::Private::EOpType::IN_ADDOVERRIDEMATERIAL:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::InstanceAddOverrideMaterialArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::InstanceAddOverrideMaterialArgs>(Address);
+				AddOpFunc(Address, Args.Instance, TEXT("instance "), ChildIndex);
+				AddOpFunc(Address, Args.Material, TEXT("value "), ChildIndex);
+				break;
+			}
+	
+		case UE::Mutable::Private::EOpType::IM_COMPOSE:
+		{
+			uint32 ChildIndex = 0;
+
+			UE::Mutable::Private::FOperation::ImageComposeArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageComposeArgs>(Address);
+			AddOpFunc(Address, Args.layout, TEXT("Layout "), ChildIndex);
+			AddOpFunc(Address, Args.base, TEXT("Base "), ChildIndex);
+			AddOpFunc(Address, Args.blockImage, TEXT("BlockImage "), ChildIndex);
+			AddOpFunc(Address, Args.mask, TEXT("Mask "), ChildIndex);
+			break;
+		}
+
+		case UE::Mutable::Private::EOpType::IM_MULTICOMPOSE:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::ImageMultiComposeArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageMultiComposeArgs>(Address);
+				AddOpFunc(Address, Args.Layout, TEXT("Layout "), ChildIndex);
+				AddOpFunc(Address, Args.Base, TEXT("Base "), ChildIndex);
+				AddOpFunc(Address, Args.SourceLayout, TEXT("SourceLayout"), ChildIndex);
+				AddOpFunc(Address, Args.SourceImage, TEXT("SourceImage"), ChildIndex);
+		
+				break;
+			}
+		
+		case UE::Mutable::Private::EOpType::IM_INTERPOLATE:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::ImageInterpolateArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageInterpolateArgs>(Address);
+				AddOpFunc(Address, Args.Factor, TEXT("factor "), ChildIndex);
+			
+				int32 TargetIndex = 0;
+				for (const UE::Mutable::Private::FOperation::ADDRESS& Operation : Args.Targets)
+				{
+					AddOpFunc(Address, Operation, FString::Printf(TEXT("target %i "), TargetIndex++), ChildIndex);
+				}
+				break;
+			}
+		
+		case UE::Mutable::Private::EOpType::IM_SATURATE:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::ImageSaturateArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageSaturateArgs>(Address);
+				AddOpFunc(Address, Args.Base, TEXT("base "), ChildIndex);
+				AddOpFunc(Address, Args.Factor, TEXT("factor "), ChildIndex);
+				break;
+			}
+		
+		case UE::Mutable::Private::EOpType::IM_COLORMAP:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::ImageColorMapArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageColorMapArgs>(Address);
+				AddOpFunc(Address, Args.Base, TEXT("base "), ChildIndex);
+				AddOpFunc(Address, Args.Mask, TEXT("mask "), ChildIndex);
+				AddOpFunc(Address, Args.Map, TEXT("map "), ChildIndex);
+				break;
+			}
+		
+		case UE::Mutable::Private::EOpType::IM_BINARISE:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::ImageBinariseArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageBinariseArgs>(Address);
+				AddOpFunc(Address, Args.Base, TEXT("base "), ChildIndex);
+				AddOpFunc(Address, Args.Threshold, TEXT("threshold "), ChildIndex);
+				break;
+			}
+		
+		case UE::Mutable::Private::EOpType::IM_PATCH:
+			{
+				uint32 ChildIndex = 0;
+	
+				UE::Mutable::Private::FOperation::ImagePatchArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImagePatchArgs>(Address);
+				AddOpFunc(Address, Args.base, TEXT("base "), ChildIndex);
+				AddOpFunc(Address, Args.patch, TEXT("patch "), ChildIndex);
+				break;
+			}
+		
+		case UE::Mutable::Private::EOpType::IM_RASTERMESH:
+			{
+				uint32 ChildIndex = 0;
+		
+				UE::Mutable::Private::FOperation::ImageRasterMeshArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageRasterMeshArgs>(Address);
+				AddOpFunc(Address, Args.mesh, TEXT("mesh "), ChildIndex);
+				AddOpFunc(Address, Args.image, TEXT("image "), ChildIndex);
+				AddOpFunc(Address, Args.mask, TEXT("mask "), ChildIndex);
+				AddOpFunc(Address, Args.angleFadeProperties, TEXT("angleFadeProperties "), ChildIndex);
+				AddOpFunc(Address, Args.projector, TEXT("projector "), ChildIndex);
+				break;
+			}
+		
+		case UE::Mutable::Private::EOpType::IM_DISPLACE:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::ImageDisplaceArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageDisplaceArgs>(Address);
+				AddOpFunc(Address, Args.Source, TEXT("src "), ChildIndex);
+				AddOpFunc(Address, Args.DisplacementMap, TEXT("displacementMap "), ChildIndex);
+				break;
+			}
+		
+		case UE::Mutable::Private::EOpType::IM_NORMALCOMPOSITE:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::ImageNormalCompositeArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageNormalCompositeArgs>(Address);
+				AddOpFunc(Address, Args.base, TEXT("base "), ChildIndex);
+				AddOpFunc(Address, Args.normal, TEXT("normal "), ChildIndex);
+				break;
+			}
+		
+		case UE::Mutable::Private::EOpType::IM_TRANSFORM:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::ImageTransformArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageTransformArgs>(Address);
+				AddOpFunc(Address, Args.Base, TEXT("base "), ChildIndex);
+				AddOpFunc(Address, Args.OffsetX, TEXT("offsetX "), ChildIndex);
+				AddOpFunc(Address, Args.OffsetY, TEXT("offsetY "), ChildIndex);
+				AddOpFunc(Address, Args.ScaleX, TEXT("scaleX "), ChildIndex);
+				AddOpFunc(Address, Args.ScaleY, TEXT("scaleY "), ChildIndex);
+				AddOpFunc(Address, Args.Rotation, TEXT("rotation "), ChildIndex);
+				break;
+			}
+
+		case UE::Mutable::Private::EOpType::SC_MATERIAL_BREAK:
+		case UE::Mutable::Private::EOpType::CO_MATERIAL_BREAK:
+		case UE::Mutable::Private::EOpType::IM_MATERIAL_BREAK:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::MaterialBreakArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MaterialBreakArgs>(Address);
+				AddOpFunc(Address, Args.Material, TEXT("Material "), ChildIndex);
+				break;
+			}
+
+			//TODO(Max) Add MI_Parameter and MI_CONSTANT
+
+			// Add here more operation types to define how they are exposed in the tree (set a Caption)
+		
+		default:
+			{
+				// Generic list of child operations
+				bUseGeneric = true;
+				break;
 			}
 		}
 
-		break;
-	}
-
-	case UE::Mutable::Private::EOpType::IM_SWIZZLE:
-	{
-		UE::Mutable::Private::OP::ImageSwizzleArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageSwizzleArgs>(InParentAddress);
-		for (int32 Channel = 0; Channel < 4; ++Channel)
+		if (bUseGeneric)
 		{
-			FString Caption = FString::Printf(TEXT("%d is %d from "), Channel, Args.sourceChannels[Channel]);
-			AddOpFunc(Args.sources[Channel], Caption);
-		}
-		break;
-	}
-
-	case UE::Mutable::Private::EOpType::CO_SWIZZLE:
-	{
-		UE::Mutable::Private::OP::ColourSwizzleArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ColourSwizzleArgs>(InParentAddress);
-		for (int32 Channel = 0; Channel < 4; ++Channel)
-		{
-			FString Caption = FString::Printf(TEXT("%d is %d from "), Channel, Args.sourceChannels[Channel]);
-			AddOpFunc(Args.sources[Channel], Caption);
-		}
-		break;
-	}
-
-	case UE::Mutable::Private::EOpType::IM_LAYER:
-	{
-		UE::Mutable::Private::OP::ImageLayerArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageLayerArgs>(InParentAddress);
-		AddOpFunc(Args.base, TEXT("base "));
-		AddOpFunc(Args.mask, TEXT("mask "));
-		AddOpFunc(Args.blended, TEXT("blended "));
-		break;
-	}
-
-	case UE::Mutable::Private::EOpType::IM_LAYERCOLOUR:
-	{
-		UE::Mutable::Private::OP::ImageLayerColourArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageLayerColourArgs>(InParentAddress);
-		AddOpFunc(Args.base, TEXT("base "));
-		AddOpFunc(Args.mask, TEXT("mask "));
-		AddOpFunc(Args.colour, TEXT("colour "));
-		break;
-	}
-
-	case UE::Mutable::Private::EOpType::IM_MULTILAYER:
-	{
-		UE::Mutable::Private::OP::ImageMultiLayerArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageMultiLayerArgs>(InParentAddress);
-		AddOpFunc(Args.rangeSize, TEXT("range "));
-		AddOpFunc(Args.base, TEXT("base "));
-		AddOpFunc(Args.mask, TEXT("mask "));
-		AddOpFunc(Args.blended, TEXT("blended "));
-		break;
-	}
-
-	case UE::Mutable::Private::EOpType::ME_ADDMETADATA:
-	{
-		UE::Mutable::Private::OP::MeshAddMetadataArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshAddMetadataArgs>(InParentAddress);
-
-		using OpEnumFlags = UE::Mutable::Private::OP::MeshAddMetadataArgs::EnumFlags;
-
-		// Set count to 1 if is not a list.
-		int32 TagCount      = int32(!EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsTagList));
-		int32 ResourceCount = int32(!EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsResourceList));
-		int32 SkeletonCount = int32(!EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsSkeletonList));
-
-		if (!TagCount)
-		{
-			TagCount = InProgram.ConstantUInt32Lists.IsValidIndex(Args.Tags.ListAddress) 
-					? InProgram.ConstantUInt32Lists[Args.Tags.ListAddress].Num() 
-					: 0;
-		}
-
-		if (!ResourceCount)
-		{
-			ResourceCount = InProgram.ConstantUInt64Lists.IsValidIndex(Args.ResourceIds.ListAddress) 
-					? InProgram.ConstantUInt64Lists[Args.ResourceIds.ListAddress].Num() 
-					: 0;
-		}
-
-		if (!SkeletonCount)
-		{
-			SkeletonCount = InProgram.ConstantUInt32Lists.IsValidIndex(Args.SkeletonIds.ListAddress) 
-					? InProgram.ConstantUInt32Lists[Args.SkeletonIds.ListAddress].Num() 
-					: 0;
-		}
-
-		FString Caption = FString::Printf(TEXT("add %d tags %d resources and %d skeletons to "), TagCount, ResourceCount, SkeletonCount);
-		AddOpFunc(Args.Source, Caption);
-
-		break;
-	}
-
-	case UE::Mutable::Private::EOpType::ME_APPLYLAYOUT:
-	{
-		UE::Mutable::Private::OP::MeshApplyLayoutArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshApplyLayoutArgs>(InParentAddress);
-		AddOpFunc(Args.Layout, TEXT("layout "));
-		AddOpFunc(Args.Mesh, TEXT("mesh "));
-		break;
-	}
-
-	case UE::Mutable::Private::EOpType::ME_PREPARELAYOUT:
-	{
-		UE::Mutable::Private::OP::MeshPrepareLayoutArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshPrepareLayoutArgs>(InParentAddress);
-		AddOpFunc(Args.Layout, TEXT("layout "));
-		AddOpFunc(Args.Mesh, TEXT("mesh "));
-		break;
-	}
-
-	case UE::Mutable::Private::EOpType::ME_DIFFERENCE:
-	{
-		const uint8* data = InProgram.GetOpArgsPointer(InParentAddress);
-
-		UE::Mutable::Private::OP::ADDRESS BaseAt = 0;
-		FMemory::Memcpy(&BaseAt, data, sizeof(UE::Mutable::Private::OP::ADDRESS));
-		AddOpFunc(BaseAt, TEXT("base "));
-		data += sizeof(UE::Mutable::Private::OP::ADDRESS);
-
-		UE::Mutable::Private::OP::ADDRESS TargetAt = 0;
-		FMemory::Memcpy(&TargetAt, data, sizeof(UE::Mutable::Private::OP::ADDRESS));
-		AddOpFunc(TargetAt, TEXT("target "));
-		data += sizeof(UE::Mutable::Private::OP::ADDRESS);
-		
-		break;
-	}
-		
-	case UE::Mutable::Private::EOpType::ME_MORPH:
-	{
-		const uint8* Data = InProgram.GetOpArgsPointer(InParentAddress);
-
-		UE::Mutable::Private::OP::ADDRESS FactorAt = 0;
-		FMemory::Memcpy(&FactorAt, Data, sizeof(UE::Mutable::Private::OP::ADDRESS));
-		AddOpFunc(FactorAt, TEXT("factor "));
-		Data += sizeof(UE::Mutable::Private::OP::ADDRESS);
-		
-		UE::Mutable::Private::OP::ADDRESS BaseAt = 0;
-		FMemory::Memcpy(&BaseAt, Data, sizeof(UE::Mutable::Private::OP::ADDRESS));
-		AddOpFunc(BaseAt, TEXT("base "));
-		Data += sizeof(UE::Mutable::Private::OP::ADDRESS);
-
-		UE::Mutable::Private::OP::ADDRESS TargetAt = 0;
-		FMemory::Memcpy(&TargetAt, Data, sizeof(UE::Mutable::Private::OP::ADDRESS));
-		AddOpFunc(TargetAt, TEXT("target "));
-		Data += sizeof(UE::Mutable::Private::OP::ADDRESS);
-		
-		break;
-	}
-		
-	case UE::Mutable::Private::EOpType::SC_CURVE:
-	{
-		UE::Mutable::Private::OP::ScalarCurveArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ScalarCurveArgs>(InParentAddress);
-		AddOpFunc(Args.time, TEXT("time "));
-		AddOpFunc(Args.curve, TEXT("curve "));
-		break;
-	}
-		
-	case UE::Mutable::Private::EOpType::CO_SAMPLEIMAGE:
-	{
-		UE::Mutable::Private::OP::ColourSampleImageArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ColourSampleImageArgs>(InParentAddress);
-		AddOpFunc(Args.Image, TEXT("image "));
-		AddOpFunc(Args.X, TEXT("x "));
-		AddOpFunc(Args.Y, TEXT("y "));
-		break;
-	}
-		
-	case UE::Mutable::Private::EOpType::IM_RESIZELIKE:
-	{
-		UE::Mutable::Private::OP::ImageResizeLikeArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageResizeLikeArgs>(InParentAddress);
-		AddOpFunc(Args.Source, TEXT("src "));
-		AddOpFunc(Args.SizeSource, TEXT("sizeSrc "));
-		break;
-	}
-
-	case UE::Mutable::Private::EOpType::IN_ADDMESH:
-	case UE::Mutable::Private::EOpType::IN_ADDIMAGE:
-	case UE::Mutable::Private::EOpType::IN_ADDVECTOR:
-	case UE::Mutable::Private::EOpType::IN_ADDSCALAR:
-	case UE::Mutable::Private::EOpType::IN_ADDSTRING:
-	case UE::Mutable::Private::EOpType::IN_ADDCOMPONENT:
-	case UE::Mutable::Private::EOpType::IN_ADDSURFACE:
-	{
-		UE::Mutable::Private::OP::InstanceAddArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddArgs>(InParentAddress);
-		AddOpFunc(Args.instance, TEXT("instance "));
-		AddOpFunc(Args.value, TEXT("value "));
-		break;
-	}
-		
-	case UE::Mutable::Private::EOpType::IM_COMPOSE:
-	{
-		UE::Mutable::Private::OP::ImageComposeArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageComposeArgs>(InParentAddress);
-		AddOpFunc(Args.layout, TEXT("layout "));
-		AddOpFunc(Args.base, TEXT("base "));
-		AddOpFunc(Args.blockImage, TEXT("blockImage "));
-		AddOpFunc(Args.mask, TEXT("mask "));
-		break;
-	}
-		
-	case UE::Mutable::Private::EOpType::IM_INTERPOLATE:
-	{
-		UE::Mutable::Private::OP::ImageInterpolateArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageInterpolateArgs>(InParentAddress);
-		AddOpFunc(Args.Factor, TEXT("factor "));
-			
-		int32 TargetIndex = 0;
-		for (const UE::Mutable::Private::OP::ADDRESS& Operation : Args.Targets)
-		{
-			AddOpFunc(Operation, FString::Printf(TEXT("target %i "), TargetIndex++));
-		}
-		break;
-	}
-		
-	case UE::Mutable::Private::EOpType::IM_SATURATE:
-	{
-		UE::Mutable::Private::OP::ImageSaturateArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageSaturateArgs>(InParentAddress);
-		AddOpFunc(Args.Base, TEXT("base "));
-		AddOpFunc(Args.Factor, TEXT("factor "));
-		break;
-	}
-		
-	case UE::Mutable::Private::EOpType::IM_COLOURMAP:
-	{
-		UE::Mutable::Private::OP::ImageColourMapArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageColourMapArgs>(InParentAddress);
-		AddOpFunc(Args.Base, TEXT("base "));
-		AddOpFunc(Args.Mask, TEXT("mask "));
-		AddOpFunc(Args.Map, TEXT("map "));
-		break;
-	}
-		
-	case UE::Mutable::Private::EOpType::IM_BINARISE:
-	{
-		UE::Mutable::Private::OP::ImageBinariseArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageBinariseArgs>(InParentAddress);
-		AddOpFunc(Args.Base, TEXT("base "));
-		AddOpFunc(Args.Threshold, TEXT("threshold "));
-		break;
-	}
-		
-	case UE::Mutable::Private::EOpType::IM_PATCH:
-	{
-		UE::Mutable::Private::OP::ImagePatchArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImagePatchArgs>(InParentAddress);
-		AddOpFunc(Args.base, TEXT("base "));
-		AddOpFunc(Args.patch, TEXT("patch "));
-		break;
-	}
-		
-	case UE::Mutable::Private::EOpType::IM_RASTERMESH:
-	{
-		UE::Mutable::Private::OP::ImageRasterMeshArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageRasterMeshArgs>(InParentAddress);
-		AddOpFunc(Args.mesh, TEXT("mesh "));
-		AddOpFunc(Args.image, TEXT("image "));
-		AddOpFunc(Args.mask, TEXT("mask "));
-		AddOpFunc(Args.angleFadeProperties, TEXT("angleFadeProperties "));
-		AddOpFunc(Args.projector, TEXT("projector "));
-		break;
-	}
-		
-	case UE::Mutable::Private::EOpType::IM_DISPLACE:
-	{
-		UE::Mutable::Private::OP::ImageDisplaceArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageDisplaceArgs>(InParentAddress);
-		AddOpFunc(Args.Source, TEXT("src "));
-		AddOpFunc(Args.DisplacementMap, TEXT("displacementMap "));
-		break;
-	}
-		
-	case UE::Mutable::Private::EOpType::IM_NORMALCOMPOSITE:
-	{
-		UE::Mutable::Private::OP::ImageNormalCompositeArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageNormalCompositeArgs>(InParentAddress);
-		AddOpFunc(Args.base, TEXT("base "));
-		AddOpFunc(Args.normal, TEXT("normal "));
-		break;
-	}
-		
-	case UE::Mutable::Private::EOpType::IM_TRANSFORM:
-	{
-		UE::Mutable::Private::OP::ImageTransformArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageTransformArgs>(InParentAddress);
-		AddOpFunc(Args.Base, TEXT("base "));
-		AddOpFunc(Args.OffsetX, TEXT("offsetX "));
-		AddOpFunc(Args.OffsetY, TEXT("offsetY "));
-		AddOpFunc(Args.ScaleX, TEXT("scaleX "));
-		AddOpFunc(Args.ScaleY, TEXT("scaleY "));
-		AddOpFunc(Args.Rotation, TEXT("rotation "));
-		break;
-	}
-
-	case UE::Mutable::Private::EOpType::SC_MATERIAL_BREAK:
-	case UE::Mutable::Private::EOpType::CO_MATERIAL_BREAK:
-	case UE::Mutable::Private::EOpType::IM_MATERIAL_BREAK:
-	{
-		UE::Mutable::Private::OP::MaterialBreakArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::MaterialBreakArgs>(InParentAddress);
-		AddOpFunc(Args.Material, TEXT("Material "));
-		break;
-	}
-
-	//TODO(Max) Add MI_Parameter and MI_CONSTANT
-
-	// Add here more operation types to define how they are exposed in the tree (set a Caption)
-		
-	default:
-		{
-			// Generic list of child operations
-			bUseGeneric = true;
-			break;
-		}
-	}
-
-	if (bUseGeneric)
-	{
-		// Find children of the provided element without adding any extra string to better identify what each of them represents
-		UE::Mutable::Private::ForEachReference(InProgram, InParentAddress, [this, &InProgram, AddOpFunc](UE::Mutable::Private::OP::ADDRESS ChildAddress)
+			// Find children of the provided element without adding any extra string to better identify what each of them represents
+			uint32 ChildIndex = 0;
+			UE::Mutable::Private::ForEachReference(InProgram, Address, [this, AddOpFunc, &ChildIndex, Address](UE::Mutable::Private::FOperation::ADDRESS ChildAddress)
 			{
-				AddOpFunc(ChildAddress,TEXT(""));
+				AddOpFunc(Address, ChildAddress, TEXT(""), ChildIndex);
 			});
-	}
-	else
-	{
-		// Validate in case there is a mismatch in the custom processing of children and the generic one, which would cause problems.
-		ChildIndex = 0;
-
-		auto ValidateOpFunc = [this, InParentAddress, ParentOperationType, &ChildIndex](UE::Mutable::Private::OP::ADDRESS ChildAddress)
+		}
+		else
 		{
-			const FItemCacheKey Key = { InParentAddress, ChildAddress, ChildIndex };
-			const TSharedPtr<FMutableCodeTreeElement>* CachedItem = ItemCache.Find(Key);
+			// Validate in case there is a mismatch in the custom processing of children and the generic one, which would cause problems.
+			uint32 ChildIndex = 0;
 
-			// If this check fails could mean that in the switch above one type of OP processes its children in one
-			// order but in "ForEachReference" that same operation processes the same children in another order.
-			check(CachedItem);
+			auto ValidateOpFunc = [this, Address, &ChildIndex, &InProgram](UE::Mutable::Private::FOperation::ADDRESS ChildAddress)
+				{
+					const FItemCacheKey Key = { Address, ChildAddress, ChildIndex };
+					const TSharedPtr<FMutableCodeTreeElement>* CachedItem = ItemCache.Find(Key);
+
+					// If this check fails could mean that in the switch above one type of OP processes its children in one
+					// order but in "ForEachReference" that same operation processes the same children in another order.
+					check(CachedItem);
 				
-			++ChildIndex;
-		};
+					++ChildIndex;
+				};
 
-		UE::Mutable::Private::ForEachReference(InProgram, InParentAddress, [this, ValidateOpFunc](UE::Mutable::Private::OP::ADDRESS ChildAddress)
-		{
-			ValidateOpFunc(ChildAddress);
-		});
+			UE::Mutable::Private::ForEachReference(InProgram, Address, [this, ValidateOpFunc](UE::Mutable::Private::FOperation::ADDRESS ChildAddress)
+			{
+				ValidateOpFunc(ChildAddress);
+			});
+		}
 	}
 }
+
 
 SMutableCodeViewer::EOperationComputationalCost SMutableCodeViewer::GetOperationTypeComputationalCost(UE::Mutable::Private::EOpType OperationType) const
 {
@@ -1845,6 +2061,116 @@ SMutableCodeViewer::EOperationComputationalCost SMutableCodeViewer::GetOperation
 		return EOperationComputationalCost::Standard;
 	}
 }
+
+
+FSlateColor SMutableCodeViewer::GetOperationDataTypeColor(UE::Mutable::Private::EDataType DataType) const
+{
+	FSlateColor Output = FSlateColor(FColor::White);
+	
+	switch (DataType)
+	{
+		case UE::Mutable::Private::EDataType::Bool:
+			Output = FSlateColor(FLinearColor(1,0.69f,0.69f, 1));
+			break;
+		case UE::Mutable::Private::EDataType::Int:
+			Output = FSlateColor(FLinearColor(0.5,0.24f,0.45f, 1));
+			break;
+		case UE::Mutable::Private::EDataType::Scalar:
+			Output = FSlateColor(FLinearColor(1,0.71f,0, 1));
+			break;
+		case UE::Mutable::Private::EDataType::Color:
+			Output = FSlateColor(FLinearColor(0.64f,0.73f,0.83f, 1));
+			break;
+		case UE::Mutable::Private::EDataType::Image:
+			Output = FSlateColor(FLinearColor(0.75f,0,0.12f, 1));
+			break;
+		case UE::Mutable::Private::EDataType::Layout:
+			Output = FSlateColor(FLinearColor(0.80f,0.75f,0.38f, 1));
+			break;
+		case UE::Mutable::Private::EDataType::Mesh:
+			Output = FSlateColor(FLinearColor(0.50f,0.43f,0.71f,1));
+			break;
+		case UE::Mutable::Private::EDataType::Instance:
+			Output = FSlateColor(FLinearColor(0,0.48f,0.20f,1));
+			break;
+		case UE::Mutable::Private::EDataType::Projector:
+			Output = FSlateColor(FLinearColor(0.96f,0.46f,0.55f,1));
+			break;
+		case UE::Mutable::Private::EDataType::String:
+			Output = FSlateColor(FLinearColor(0,0.32f,0.53f,1));
+			break;
+		case UE::Mutable::Private::EDataType::ExtensionData:
+			Output = FSlateColor(FLinearColor(1,0.55f,0,1));
+			break;
+		case UE::Mutable::Private::EDataType::Matrix:
+			Output = FSlateColor(FLinearColor(0.69f,0.15f,0.31f,1));
+			break;
+		case UE::Mutable::Private::EDataType::Material:
+			Output = FSlateColor(FLinearColor(0.95f,0.78f,0,1));
+			break;
+		case UE::Mutable::Private::EDataType::InstancedStruct:
+			Output = FSlateColor(FLinearColor(0.49f,0.09f,0.05f,1));
+			break;
+		case UE::Mutable::Private::EDataType::SkeletalMesh:
+			Output = FSlateColor(FLinearColor(0.94f,0.22f,0.84f, 1));
+			break;
+	}
+	
+	// Other colors that could be used if one of those does show to not be ideal:
+	// Output = FSlateColor(FLinearColor(0.34f,0.19f,0.08f, 1));
+	// Output = FSlateColor(FLinearColor(0.57f,0.66f,0,1));
+	// Output = FSlateColor(FLinearColor(0.13f,0.17f,0.08f, 1));
+	
+	return Output;
+}
+
+
+
+FSlateColor SMutableCodeViewer::GetOperationColor(const UE::Mutable::Private::EOpType OperationType) const
+{
+	if (EntryLabelColoringPolicy == EEntryLabelColoringPolicy::BY_COST)
+	{
+		return ColorPerComputationalCost[StaticCast<uint8>(GetOperationTypeComputationalCost(OperationType))];
+	}
+	else if (EntryLabelColoringPolicy == EEntryLabelColoringPolicy::BY_DATATYPE)
+	{
+		return GetOperationDataTypeColor(UE::Mutable::Private::GetOpDataType(OperationType));
+	}
+
+	checkNoEntry();
+	return FLinearColor::White;
+}
+
+
+void SMutableCodeViewer::OnLabelColorPolicyChange(FName PolicyName, ESelectInfo::Type Arg)
+{
+	check(EntryLabelColoringPolicyNames.Num() == (int32)EEntryLabelColoringPolicy::COUNT);
+	
+	const int32 IndexOnNameArray = EntryLabelColoringPolicyNames.Find(PolicyName);
+	check(IndexOnNameArray != INDEX_NONE);
+	check(EntryLabelColoringPolicyNames.IsValidIndex(IndexOnNameArray))
+
+	EntryLabelColoringPolicy = StaticCast<EEntryLabelColoringPolicy>(IndexOnNameArray);
+}
+
+
+TSharedRef<SWidget> SMutableCodeViewer::OnLabelColorPolicyGenerateWidget(FName PolicyName)
+{
+	TSharedRef<STextBlock> NewSlateObject = SNew(STextBlock)
+		.Text(FText::FromName(PolicyName));
+
+	return NewSlateObject;
+}
+
+
+FText SMutableCodeViewer::GetCurrentLabelColoringPolicyText() const
+{
+	check(EntryLabelColoringPolicyNames.IsValidIndex((int32)EntryLabelColoringPolicy));
+	const FName CurrentPolicyName = EntryLabelColoringPolicyNames[(int32)EntryLabelColoringPolicy];
+	
+	return FText::FromName(CurrentPolicyName);
+}
+
 
 #pragma endregion 
 
@@ -1885,13 +2211,13 @@ void SMutableCodeViewer::GetChildrenForInfo(TSharedPtr<FMutableCodeTreeElement> 
 	}
 
 	check(MutableModel);
-	const UE::Mutable::Private::FProgram& Program = MutableModel->GetPrivate()->Program;
+	const UE::Mutable::Private::FProgram& Program = MutableModel->GetProgram();
 
-	UE::Mutable::Private::OP::ADDRESS ParentAddress = InInfo->MutableOperation;
+	UE::Mutable::Private::FOperation::ADDRESS ParentAddress = InInfo->MutableOperation;
 
 	// Generic case for unnamed children traversal.
 	uint32 ChildIndex = 0;
-	UE::Mutable::Private::ForEachReference(Program, InInfo->MutableOperation, [this, ParentAddress, &ChildIndex, &OutChildren](UE::Mutable::Private::OP::ADDRESS ChildAddress)
+	UE::Mutable::Private::ForEachReference(Program, InInfo->MutableOperation, [this, ParentAddress, &ChildIndex, &OutChildren](UE::Mutable::Private::FOperation::ADDRESS ChildAddress)
 	{
 		{
 			const FItemCacheKey Key = { ParentAddress, ChildAddress, ChildIndex };
@@ -1919,7 +2245,7 @@ void SMutableCodeViewer::OnExpansionChanged(TSharedPtr<FMutableCodeTreeElement> 
 	// If an element gets expanded then contract (if found) the other element that uses the same address
 	if (bInExpanded)
 	{
-		const UE::Mutable::Private::OP::ADDRESS MutableOperation = InItem->MutableOperation;
+		const UE::Mutable::Private::FOperation::ADDRESS MutableOperation = InItem->MutableOperation;
 		const TSharedPtr<FMutableCodeTreeElement>* PreviouslyExpandedElement = ExpandedElements.Find(MutableOperation);
 		if (PreviouslyExpandedElement)
 		{
@@ -1952,7 +2278,7 @@ void SMutableCodeViewer::OnExpansionChanged(TSharedPtr<FMutableCodeTreeElement> 
 void SMutableCodeViewer::GetVisibleChildren(TSharedPtr<FMutableCodeTreeElement> InInfo, TSet<TSharedPtr<FMutableCodeTreeElement>>& OutChildren)
 {
 	check(MutableModel);
-	const UE::Mutable::Private::FProgram& MutableProgram = MutableModel->GetPrivate()->Program;
+	const UE::Mutable::Private::FProgram& MutableProgram = MutableModel->GetProgram();
 	
 	TArray<TSharedPtr<FMutableCodeTreeElement>> ToSearchForChildren;
 	ToSearchForChildren.Add(InInfo);
@@ -1962,11 +2288,11 @@ void SMutableCodeViewer::GetVisibleChildren(TSharedPtr<FMutableCodeTreeElement> 
 		const TSharedPtr<FMutableCodeTreeElement> ToCheck = ToSearchForChildren[0];
 		ToSearchForChildren.RemoveAt(0);
 		
-		const UE::Mutable::Private::OP::ADDRESS ParentAddress = ToCheck->MutableOperation;
+		const UE::Mutable::Private::FOperation::ADDRESS ParentAddress = ToCheck->MutableOperation;
 	
 		// Generic case for unnamed children traversal.
 		uint32 ChildIndex = 0;
-		UE::Mutable::Private::ForEachReference(MutableProgram, ParentAddress, [this, ParentAddress, &ChildIndex, &OutChildren, &ToSearchForChildren ](UE::Mutable::Private::OP::ADDRESS ChildAddress)
+		UE::Mutable::Private::ForEachReference(MutableProgram, ParentAddress, [this, ParentAddress, &ChildIndex, &OutChildren, &ToSearchForChildren ](UE::Mutable::Private::FOperation::ADDRESS ChildAddress)
 		{
 			{
 				const FItemCacheKey Key = { ParentAddress, ChildAddress, ChildIndex };
@@ -1994,7 +2320,7 @@ void SMutableCodeViewer::GetVisibleChildren(TSharedPtr<FMutableCodeTreeElement> 
 	}
 
 	// Debug
-	// UE_LOG(LogTemp,Warning,TEXT("Found a total of %i children elements "),OutChildren.Num());
+	// UE_LOGF(LogTemp,Warning, "Found a total of %i children elements ",OutChildren.Num());
 }
 
 
@@ -2030,7 +2356,7 @@ void SMutableCodeViewer::OnSelectionChanged(TSharedPtr<FMutableCodeTreeElement> 
 	bIsPreviewPendingUpdate = true;
 
 	SelectedOperationAddress = SelectedNodes[0]->MutableOperation;
-	const UE::Mutable::Private::EOpType OperationType = MutableModel->GetPrivate()->Program.GetOpType(SelectedOperationAddress);
+	const UE::Mutable::Private::EOpType OperationType = MutableModel->GetProgram().GetOpType(SelectedOperationAddress);
 	const UE::Mutable::Private::EDataType OperationDataType = UE::Mutable::Private::GetOpDataType(OperationType);
 	
 	switch (OperationDataType)
@@ -2057,13 +2383,13 @@ void SMutableCodeViewer::OnSelectionChanged(TSharedPtr<FMutableCodeTreeElement> 
 		break;
 	}
 
-	case UE::Mutable::Private::EDataType::Instance:
+	case UE::Mutable::Private::EDataType::Material:
 	{
 		// Create or reuse the UI
-		PrepareInstanceViewer();
+		PrepareMaterialViewer();
 		break;
 	}
-
+	
 	case UE::Mutable::Private::EDataType::Scalar:
 	{
 		// Create or reuse the UI
@@ -2276,8 +2602,8 @@ void SMutableCodeViewer::TreeExpandElements(TArray<TSharedPtr<FMutableCodeTreeEl
 
 	// Load references to the arrays containing all the operations already worked on during another recursive call to this
 	// method
-	TArray<UE::Mutable::Private::OP::ADDRESS>& AlreadyExpandedOriginalOperations = InExpandedOperationsBuffer->ExpandedOriginalOperations;
-	TArray<UE::Mutable::Private::OP::ADDRESS>& AlreadyExpandedDuplicatedOperations = InExpandedOperationsBuffer->ExpandedDuplicatedOperations;
+	TArray<UE::Mutable::Private::FOperation::ADDRESS>& AlreadyExpandedOriginalOperations = InExpandedOperationsBuffer->ExpandedOriginalOperations;
+	TArray<UE::Mutable::Private::FOperation::ADDRESS>& AlreadyExpandedDuplicatedOperations = InExpandedOperationsBuffer->ExpandedDuplicatedOperations;
 	
 	// Array containing the children object found on Item.
 	TArray<TSharedPtr<FMutableCodeTreeElement>> Children;
@@ -2291,12 +2617,12 @@ void SMutableCodeViewer::TreeExpandElements(TArray<TSharedPtr<FMutableCodeTreeEl
 		check(Item);
 
 		// Identifier of the element. May be repeated if there are elements duplicating another element
-		const UE::Mutable::Private::OP::ADDRESS OperationAddress = Item->MutableOperation;
+		const UE::Mutable::Private::FOperation::ADDRESS OperationAddress = Item->MutableOperation;
 		
 		// Filter the elements being expanded if the user has defined a desired EDataType
 		if (FilteringDataType != UE::Mutable::Private::EDataType::None)
 		{
-			const UE::Mutable::Private::EOpType OperationType = Item->MutableModel->GetPrivate()->Program.GetOpType(OperationAddress);
+			const UE::Mutable::Private::EOpType OperationType = Item->MutableModel->GetProgram().GetOpType(OperationAddress);
 			const UE::Mutable::Private::EDataType OperationDataType = UE::Mutable::Private::GetOpDataType(OperationType);
 
 			// If it is not of the desired type then ignore it and continue to the next pending element
@@ -2417,6 +2743,7 @@ void SMutableCodeViewer::TreeExpandSelected()
 	TreeExpandElements(SelectedItems,true);
 }
 
+
 void SMutableCodeViewer::TreeExpandUnique()
 {
 	// Expand the tree from the root and do not expand the duplicated elements
@@ -2435,13 +2762,12 @@ void SMutableCodeViewer::CacheRootNodeAddresses()
 	check (MutableModel);
 	check (RootNodeAddresses.IsEmpty())
 
-	TArray<UE::Mutable::Private::OP::ADDRESS> FoundRootNodeAddresses;
+	TArray<UE::Mutable::Private::FOperation::ADDRESS> FoundRootNodeAddresses;
 	
-	const UE::Mutable::Private::FModel::Private* ModelPrivate = MutableModel->GetPrivate();
-	const int32 StateCount = ModelPrivate->Program.States.Num();
+	const int32 StateCount = MutableModel->GetProgram().States.Num();
 	for ( int32 StateIndex=0; StateIndex < StateCount; ++StateIndex )
 	{
-		const UE::Mutable::Private::FProgram::FState& State = ModelPrivate->Program.States[StateIndex];
+		const UE::Mutable::Private::FProgram::FState& State = MutableModel->GetProgram().States[StateIndex];
 		FoundRootNodeAddresses.Add(State.Root);
 	}
 
@@ -2457,7 +2783,7 @@ void SMutableCodeViewer::CacheRootNodeAddresses()
 	if (IndexOnConstantsArray < 0)
 	{
 		// Not valid index.
-		UE_LOG(LogTemp,Error,TEXT("The provided index [%d] is not valid."),IndexOnConstantsArray );
+		UE_LOGF(LogTemp,Error, "The provided index [%d] is not valid.",IndexOnConstantsArray );
 		return;
 	}
 
@@ -2468,7 +2794,7 @@ void SMutableCodeViewer::CacheRootNodeAddresses()
 	SearchPayload.SetupRootBatch(RootNodeAddresses);
 	
 	// Main update procedure run for the targeted state and the targeted parameter values
-	const UE::Mutable::Private::FProgram& Program = MutableModel->GetPrivate()->Program; 
+	const UE::Mutable::Private::FProgram& Program = MutableModel->GetProgram(); 
 	GetOperationsReferencingConstantResource(ConstantDataType,IndexOnConstantsArray,SearchPayload, Program);
 	
 	// At this point we did get all the addresses of operations that do involve the usage of our resource
@@ -2485,7 +2811,7 @@ void SMutableCodeViewer::CacheRootNodeAddresses()
 	{
 		TargetedTypeSelector->SetSelectedItem(NoneOperationEntry);
 		NavigationElements.Reset();
-		UE_LOG(LogTemp,Error,TEXT("The provided constant index does not seem to be used anywhere : Make sure the index is valid and that IsConstantResourceUsedByOperation() switch is up to date"));
+		UE_LOGF(LogTemp,Error, "The provided constant index does not seem to be used anywhere : Make sure the index is valid and that IsConstantResourceUsedByOperation() switch is up to date");
 	}
 
 	// Reset the navigation index
@@ -2505,7 +2831,7 @@ void SMutableCodeViewer::GetOperationsReferencingConstantResource(
 	for	(int32 ParentIndex = 0 ; ParentIndex < InSearchPayload.BatchData.Num(); ParentIndex++)
 	{
 		// Get one of the previous run "children" and treat as a parent to get it's children and process them
-		const UE::Mutable::Private::OP::ADDRESS& ParentAddress = InSearchPayload.BatchData[ParentIndex].Child;
+		const UE::Mutable::Private::FOperation::ADDRESS& ParentAddress = InSearchPayload.BatchData[ParentIndex].Child;
 		
 		// Cache if same data type and we share the same address (means this op is pointing at the provided resource)
 		// It will cache duplicated entries
@@ -2533,7 +2859,7 @@ void SMutableCodeViewer::GetOperationsReferencingConstantResource(
 }
 
 bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnConstantsArray,
-	const UE::Mutable::Private::EDataType ConstantDataType, const UE::Mutable::Private::OP::ADDRESS OperationAddress, const UE::Mutable::Private::FProgram& InProgram) const
+	const UE::Mutable::Private::EDataType ConstantDataType, const UE::Mutable::Private::FOperation::ADDRESS OperationAddress, const UE::Mutable::Private::FProgram& InProgram) const
 {
 	// Cache the current operation type to know where to look and what to check
 	const UE::Mutable::Private::EOpType OperationType = InProgram.GetOpType(OperationAddress);
@@ -2557,39 +2883,11 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 				// TIP: To know if they represent a constant value check the code on code runner to see if they read from the constants array
 				if (OperationType == UE::Mutable::Private::EOpType::ST_CONSTANT)
 				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::ResourceConstantArgs>(OperationAddress).value;
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::IN_ADDSTRING)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddArgs>(OperationAddress).name;
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::IN_ADDMESH)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddArgs>(OperationAddress).name;
-				}
-				else if(OperationType == UE::Mutable::Private::EOpType::IN_ADDIMAGE)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddArgs>(OperationAddress).name;
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::IN_ADDVECTOR)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddArgs>(OperationAddress).name;
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::IN_ADDSCALAR)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddArgs>(OperationAddress).name;
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::IN_ADDCOMPONENT)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddArgs>(OperationAddress).name;
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::IN_ADDSURFACE)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddArgs>(OperationAddress).name;
+					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ResourceConstantArgs>(OperationAddress).value;
 				}
 				else if (OperationType == UE::Mutable::Private::EOpType::IN_CONDITIONAL)
 				{
-					UE::Mutable::Private::OP::ConditionalArgs Arguments = InProgram.GetOpArgs<UE::Mutable::Private::OP::ConditionalArgs>(OperationAddress);
+					UE::Mutable::Private::FOperation::ConditionalArgs Arguments = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ConditionalArgs>(OperationAddress);
 					
 					if (IndexOnConstantsArray == Arguments.condition)
 					{
@@ -2609,59 +2907,6 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 						break;
 					}
 				}
-				else if (OperationType == UE::Mutable::Private::EOpType::IN_ADDEXTENSIONDATA)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddExtensionDataArgs>(OperationAddress).ExtensionDataName;
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::ME_BINDSHAPE)
-				{
-					UE::Mutable::Private::OP::MeshBindShapeArgs Arguments = InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshBindShapeArgs>(OperationAddress);
-					const uint8_t* Data = InProgram.GetOpArgsPointer(OperationAddress);
-
-					// Bones are stored after the args
-					Data += sizeof(Arguments);
-
-					// Iterate over the bones and check if they point to the same index on the string constants array
-					int32 NumBones;
-					FMemory::Memcpy(&NumBones, Data, sizeof(int32)); 
-					Data += sizeof(int32);
-				
-					for (int32 Bone = 0; Bone < NumBones; ++Bone)
-					{
-						// Exit once we know that the data is pointing to the index provided
-						if (*Data == IndexOnConstantsArray)
-						{
-							bResourceLocated = true;
-							continue;
-						}
-						
-						Data += sizeof(int32);
-					}
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::ME_ADDMETADATA)
-				{
-					 const uint8* OpData = InProgram.GetOpArgsPointer(OperationAddress);
-					
-					 UE::Mutable::Private::OP::ADDRESS SourceAddress;
-					 FMemory::Memcpy(&SourceAddress, OpData, sizeof(UE::Mutable::Private::OP::ADDRESS));
-					 OpData += sizeof(UE::Mutable::Private::OP::ADDRESS);
-					
-					 uint16 TagCount;
-					 FMemory::Memcpy(&TagCount, OpData, sizeof(uint16));
-					 OpData += sizeof(uint16);
-					
-					for (int32 TagIndex = 0; TagIndex < TagCount; ++TagIndex)
-					{
-						// Exit once we know that the data is pointing to the index provided
-						if (*OpData == IndexOnConstantsArray)
-						{
-							bResourceLocated = true;
-							continue;
-						}
-						
-						OpData += sizeof(uint16);
-					}
-				}
 
 				break;
 			}
@@ -2670,7 +2915,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 			{
 				if (OperationType == UE::Mutable::Private::EOpType::IM_CONSTANT)
 				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::ResourceConstantArgs>(OperationAddress).value;
+					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ResourceConstantArgs>(OperationAddress).value;
 				} 
 				
 				break;
@@ -2680,26 +2925,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 			{
 				if (OperationType == UE::Mutable::Private::EOpType::ME_CONSTANT)
 				{
-					UE::Mutable::Private::OP::MeshConstantArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshConstantArgs>(OperationAddress);
-					UE::Mutable::Private::FConstantResourceIndex ResourceIndex = *reinterpret_cast<const UE::Mutable::Private::FConstantResourceIndex*>(&Args.Value);
-					
-					if (!ResourceIndex.Streamable)
-					{
-						bResourceLocated = IndexOnConstantsArray == ResourceIndex.Index;
-					}
-					else
-					{
-						int32 DebuggerIndexOffset = InProgram.ConstantMeshesPermanent.Num();
-						for (const TPair<uint32, TSharedPtr<const UE::Mutable::Private::FMesh>>& Entry : InProgram.ConstantMeshesStreamed)
-						{
-							if (Entry.Key == ResourceIndex.Index)
-							{
-								bResourceLocated = IndexOnConstantsArray == DebuggerIndexOffset;
-								break;
-							}
-							++DebuggerIndexOffset;
-						}
-					}
+					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MeshConstantArgs>(OperationAddress).Value;
 				}
 				break;
 			}
@@ -2708,7 +2934,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 			{
 				if (OperationType == UE::Mutable::Private::EOpType::LA_CONSTANT)
 				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::ResourceConstantArgs>(OperationAddress).value;
+					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ResourceConstantArgs>(OperationAddress).value;
 				}
 				break;
 			}
@@ -2717,7 +2943,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 			{
 				if (OperationType == UE::Mutable::Private::EOpType::PR_CONSTANT)
 				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::ResourceConstantArgs>(OperationAddress).value;
+					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ResourceConstantArgs>(OperationAddress).value;
 				}
 				break;
 			}
@@ -2726,19 +2952,19 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 			{
 				if (OperationType == UE::Mutable::Private::EOpType::ME_TRANSFORM)
 				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshTransformArgs>(OperationAddress).matrix;
+					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MeshTransformArgs>(OperationAddress).matrix;
 				}
 				else if (OperationType == UE::Mutable::Private::EOpType::ME_TRANSFORMWITHMESH)
 				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshTransformWithinMeshArgs>(OperationAddress).matrix;
+					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MeshTransformWithinMeshArgs>(OperationAddress).matrix;
 				}
 				else if (OperationType == UE::Mutable::Private::EOpType::ME_TRANSFORMWITHBONE)
 				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshTransformWithBoneArgs>(OperationAddress).Matrix;
+					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MeshTransformWithBoneArgs>(OperationAddress).Matrix;
 				}
 				else if (OperationType == UE::Mutable::Private::EOpType::MA_CONSTANT)
 				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::MatrixConstantArgs>(OperationAddress).value;
+					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MatrixConstantArgs>(OperationAddress).value;
 				}
 				break;
 			}
@@ -2747,7 +2973,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 			{
 				if (OperationType == UE::Mutable::Private::EOpType::ME_CLIPMORPHPLANE)
 				{
-					const UE::Mutable::Private::OP::MeshClipMorphPlaneArgs Arguments =  InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshClipMorphPlaneArgs>(OperationAddress);
+					const UE::Mutable::Private::FOperation::MeshClipMorphPlaneArgs Arguments =  InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MeshClipMorphPlaneArgs>(OperationAddress);
 					
 					// Morph shape
 					bResourceLocated = IndexOnConstantsArray == Arguments.MorphShape;
@@ -2759,7 +2985,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 					if (Arguments.VertexSelectionType == EClipVertexSelectionType::Shape)
 					{
 						// Selection Shape
-						bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshClipMorphPlaneArgs>(OperationAddress).VertexSelectionShapeOrBone;
+						bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MeshClipMorphPlaneArgs>(OperationAddress).VertexSelectionShapeOrBone;
 					}
 				}
 				break;
@@ -2769,7 +2995,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 			{
 				if (OperationType == UE::Mutable::Private::EOpType::SC_CURVE)
 				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::ScalarCurveArgs>(OperationAddress).curve;
+					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ScalarCurveArgs>(OperationAddress).curve;
 				}
 				break;
 			}
@@ -2778,11 +3004,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 			{
 				if (OperationType == UE::Mutable::Private::EOpType::ME_CONSTANT)
 				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshConstantArgs>(OperationAddress).Skeleton;
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::ME_SETSKELETON)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshSetSkeletonArgs>(OperationAddress).Skeleton;
+					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MeshConstantArgs>(OperationAddress).Skeleton;
 				}
 				break;
 			}
@@ -2790,7 +3012,16 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 			{
 				if (OperationType == UE::Mutable::Private::EOpType::ME_CONSTANT)
 				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshConstantArgs>(OperationAddress).Value;
+					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MeshConstantArgs>(OperationAddress).Value;
+				}
+				break;
+			}
+
+		case UE::Mutable::Private::EDataType::Material:
+			{
+				if (OperationType == UE::Mutable::Private::EOpType::MI_CONSTANT)
+				{
+					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MaterialConstantArgs>(OperationAddress).Value;
 				}
 				break;
 			}
@@ -2824,7 +3055,6 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		}
 	}
 	
-	
 	if (!bIsPreviewPendingUpdate)
 	{
 		return;
@@ -2832,20 +3062,22 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 
 	bIsPreviewPendingUpdate = false;
 
-	const UE::Mutable::Private::EOpType OperationType = MutableModel->GetPrivate()->Program.GetOpType(SelectedOperationAddress);
+	const UE::Mutable::Private::EOpType OperationType = MutableModel->GetProgram().GetOpType(SelectedOperationAddress);
 	const UE::Mutable::Private::EDataType OperationDataType = UE::Mutable::Private::GetOpDataType(OperationType);
 
 	UE::Mutable::Private::FSettings Settings;
 	const TSharedPtr<UE::Mutable::Private::FSystem> System = MakeShared<UE::Mutable::Private::FSystem>(Settings);
-	
-	System->GetPrivate()->BeginBuild(MutableModel, Object->GetPrivate()->MeshIdRegistry, Object->GetPrivate()->ImageIdRegistry, Object->GetPrivate()->MaterialIdRegistry);
+	const TSharedRef<UE::Mutable::Private::FModelReader> ModelReader = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem->StreamInterface.ToSharedRef();
 
+	System->SetStreamingInterface(ModelReader);
+	TSharedRef<UE::Mutable::Private::FLiveInstance> TempLiveInstance = System->NewBuildInstance(MutableModel, PreviewParameters, ExternalResourceProvider);
+	
 	switch (OperationDataType)
 	{
 	case UE::Mutable::Private::EDataType::Layout:
 	{
 		check(PreviewLayoutViewer);
-		TSharedPtr<const UE::Mutable::Private::FLayout> MutableLayout = System->GetPrivate()->BuildLayout(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLayout> MutableLayout = System->BuildLayout(TempLiveInstance, SelectedOperationAddress);
 		PreviewLayoutViewer->SetLayout(MutableLayout);
 		break;
 	}
@@ -2853,7 +3085,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case UE::Mutable::Private::EDataType::Image:
 	{
 		check(PreviewImageViewer);
-		TSharedPtr<const UE::Mutable::Private::FImage> MutableImage = System->GetPrivate()->BuildImage(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress, MipsToSkip, 0);
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> MutableImage = System->BuildImage(TempLiveInstance, SelectedOperationAddress, MipsToSkip);
 		PreviewImageViewer->SetImage(MutableImage, 0);
 		break;
 	}
@@ -2861,23 +3093,15 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case UE::Mutable::Private::EDataType::Mesh:
 	{
 		check(PreviewMeshViewer);
-		TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = System->GetPrivate()->BuildMesh(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress, UE::Mutable::Private::EMeshContentFlags::AllFlags);
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = System->BuildMesh(TempLiveInstance, SelectedOperationAddress, UE::Mutable::Private::EMeshContentFlags::AllFlags);
 		PreviewMeshViewer->SetMesh(MutableMesh);
 		break;
 	}
-
-	case UE::Mutable::Private::EDataType::Instance:
-	{
-		check(PreviewInstanceViewer);
-		TSharedPtr<const UE::Mutable::Private::FInstance> MutableInstance = System->GetPrivate()->BuildInstance(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
-		PreviewInstanceViewer->SetInstance(MutableInstance, MutableModel, PreviewParameters, *System);
-		break;
-	}
-
+	
 	case UE::Mutable::Private::EDataType::Bool:
 	{
 		check(PreviewBoolViewer);
-		const bool MutableBool = System->GetPrivate()->BuildBool(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		const bool MutableBool = System->BuildBool(TempLiveInstance, SelectedOperationAddress);
 		PreviewBoolViewer->SetBool(MutableBool);
 		break;
 	}
@@ -2885,7 +3109,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case UE::Mutable::Private::EDataType::Int:
 	{
 		check(PreviewIntViewer);
-		const int32 MutableInt = System->GetPrivate()->BuildInt(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		const int32 MutableInt = System->BuildInt(TempLiveInstance, SelectedOperationAddress);
 		PreviewIntViewer->SetInt(MutableInt);
 		break;
 	}
@@ -2893,7 +3117,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case UE::Mutable::Private::EDataType::Scalar:
 	{
 		check(PreviewScalarViewer);
-		const float MutableScalar = System->GetPrivate()->BuildScalar(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		const float MutableScalar = System->BuildScalar(TempLiveInstance, SelectedOperationAddress);
 		PreviewScalarViewer->SetScalar(MutableScalar);
 		break;
 	}
@@ -2901,7 +3125,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case UE::Mutable::Private::EDataType::String:
 	{
 		check(PreviewStringViewer);
-		TSharedPtr<const UE::Mutable::Private::String> MutableString = System->GetPrivate()->BuildString(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::String> MutableString = System->BuildString(TempLiveInstance, SelectedOperationAddress);
 		const FText MutableText = FText::FromString(FString(MutableString->GetValue()));
 		PreviewStringViewer->SetString(MutableText);
 		break;
@@ -2910,7 +3134,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case UE::Mutable::Private::EDataType::Color:
 	{
 		check(PreviewColorViewer);
-		FVector4f Color = System->GetPrivate()->BuildColour(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		FVector4f Color = System->BuildColor(TempLiveInstance, SelectedOperationAddress);
 		PreviewColorViewer->SetColor(Color);
 		break;
 	}
@@ -2918,20 +3142,40 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case UE::Mutable::Private::EDataType::Projector:
 	{
 		check (PreviewProjectorViewer);
-		UE::Mutable::Private::FProjector Projector = System->GetPrivate()->BuildProjector(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		UE::Mutable::Private::FProjector Projector = System->BuildProjector(TempLiveInstance, SelectedOperationAddress);
 		PreviewProjectorViewer->SetProjector(Projector);
+		break;
+	}
+	
+	case UE::Mutable::Private::EDataType::Material:
+	{
+		check (PreviewMaterialViewer);
+		// todo: Evaluate and feed the FMaterial into the viewer or make the viewer evaluate the contents and display them appropriately (mind the constants pannel)
+		PreviewMaterialViewer->SetMaterial(nullptr);
+		break;
 	}
 	
 	default:
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
-		UE_LOG(LogMutable, Log, TEXT("There is no previewer for the selected type of Mutable object"))
+		UE_LOGF(LogMutable, Log, "There is no previewer for the selected type of Mutable object")
 #endif
+		PreviewBorder->SetContent(SNullWidget::NullWidget);
 		// There is no viewer for this type.
 		break;
 	}
+}
 
-	System->GetPrivate()->EndBuild();
 
+UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> SMutableCodeViewer::BuildImage(UE::Mutable::Private::FOperation::ADDRESS TargetOpAddress) const
+{
+	UE::Mutable::Private::FSettings Settings;
+	const TSharedPtr<UE::Mutable::Private::FSystem> System = MakeShared<UE::Mutable::Private::FSystem>(Settings);
+	
+	
+	TSharedRef<UE::Mutable::Private::FLiveInstance> TempLiveInstance = System->NewBuildInstance(MutableModel, PreviewParameters, ExternalResourceProvider);
+	
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> MutableImage = System->BuildImage(TempLiveInstance, TargetOpAddress, 0);	
+	return MutableImage;
 }
 
 
@@ -2952,6 +3196,7 @@ void SMutableCodeViewer::PrepareStringViewer()
 	PreviewBorder->SetContent(PreviewStringViewer.ToSharedRef());
 }
 
+
 void SMutableCodeViewer::PrepareImageViewer()
 {
 	if (!PreviewImageViewer)
@@ -2963,6 +3208,7 @@ void SMutableCodeViewer::PrepareImageViewer()
 	PreviewBorder->SetContent(PreviewImageViewer.ToSharedRef());
 }
 
+
 void SMutableCodeViewer::PrepareMeshViewer()
 {
 	if (!PreviewMeshViewer)
@@ -2973,15 +3219,19 @@ void SMutableCodeViewer::PrepareMeshViewer()
 	PreviewBorder->SetContent(PreviewMeshViewer.ToSharedRef());
 }
 
-void SMutableCodeViewer::PrepareInstanceViewer()
-{
-	if (!PreviewInstanceViewer)
-	{
-		PreviewInstanceViewer = SNew(SMutableInstanceViewer, ExternalResourceProvider);
-	}
 
-	PreviewBorder->SetContent(PreviewInstanceViewer.ToSharedRef());
+void SMutableCodeViewer::PrepareMaterialViewer()
+{
+	if (!PreviewMaterialViewer)
+	{
+		PreviewMaterialViewer = 
+			SNew(SMutableMaterialViewer)
+			.HostCodeViewer(TWeakPtr<SMutableCodeViewer>(SharedThis(this)));		// So it can invoke the BuildImage member method WIP
+	}
+	
+	PreviewBorder->SetContent(PreviewMaterialViewer.ToSharedRef());
 }
+
 
 void SMutableCodeViewer::PrepareLayoutViewer()
 {
@@ -3016,21 +3266,28 @@ void SMutableCodeViewer::PreviewMutableString(const FString& InString)
 }
 
 
-void SMutableCodeViewer::PreviewMutableImage(TSharedPtr<const UE::Mutable::Private::FImage> InImagePtr)
+void SMutableCodeViewer::PreviewMutableImage(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> InImagePtr)
 {
 	PrepareImageViewer();
 	PreviewImageViewer->SetImage(InImagePtr,0);
 }
 
 
-void SMutableCodeViewer::PreviewMutableMesh(TSharedPtr<const UE::Mutable::Private::FMesh> InMeshPtr)
+void SMutableCodeViewer::PreviewMutableMesh(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> InMeshPtr)
 {
 	PrepareMeshViewer();
 	PreviewMeshViewer->SetMesh(InMeshPtr);
 }
 
 
-void SMutableCodeViewer::PreviewMutableLayout(TSharedPtr<const UE::Mutable::Private::FLayout> Layout)
+void SMutableCodeViewer::PreviewMutableMaterial(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial> InMaterialPtr)
+{
+	PrepareMaterialViewer();
+	PreviewMaterialViewer->SetMaterial(InMaterialPtr);
+}
+
+
+void SMutableCodeViewer::PreviewMutableLayout(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLayout> Layout)
 {
 	PrepareLayoutViewer();
 	PreviewLayoutViewer->SetLayout(Layout);
@@ -3041,7 +3298,7 @@ void SMutableCodeViewer::PreviewMutableProjector(const UE::Mutable::Private::FPr
 {
 	if (!Projector)
 	{
-		UE_LOG(LogTemp,Error,TEXT("Unable to preview data on null Projector pointer."))
+		UE_LOGF(LogTemp,Error, "Unable to preview data on null Projector pointer.")
 		return;
 	}
 	
@@ -3050,7 +3307,7 @@ void SMutableCodeViewer::PreviewMutableProjector(const UE::Mutable::Private::FPr
 }
 
 
-void SMutableCodeViewer::PreviewMutableSkeleton(TSharedPtr<const UE::Mutable::Private::FSkeleton> Skeleton)
+void SMutableCodeViewer::PreviewMutableSkeleton(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton> Skeleton)
 {
 	if (!PreviewSkeletonViewer)
 	{
@@ -3076,41 +3333,46 @@ void SMutableCodeViewer::PreviewMutableCurve(const FRichCurve& Curve)
 }
 
 // TODO: Implement physics viewer
-void SMutableCodeViewer::PreviewMutablePhysics(TSharedPtr<const UE::Mutable::Private::FPhysicsBody> Physics)
+void SMutableCodeViewer::PreviewMutablePhysics(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FPhysicsBody> Physics)
 {
-	UE_LOG(LogMutable, Warning, TEXT("Previewer for Mutable Physics not yet implemented"))
+	UE_LOGF(LogMutable, Warning, "Previewer for Mutable Physics not yet implemented")
 }
 
 // TODO: Implement matrix viewer
 void SMutableCodeViewer::PreviewMutableMatrix(const FMatrix44f& Mat)
 {
-	UE_LOG(LogMutable, Warning, TEXT("Previewer for Mutable Matrices not yet implemented"))
+	UE_LOGF(LogMutable, Warning, "Previewer for Mutable Matrices not yet implemented")
 }
 
 // TODO: Implement shape viewer
 void SMutableCodeViewer::PreviewMutableShape(const UE::Mutable::Private::FShape* Shape)
 {
-	UE_LOG(LogMutable, Warning, TEXT("Previewer for Mutable Shapes not yet implemented"))
+	UE_LOGF(LogMutable, Warning, "Previewer for Mutable Shapes not yet implemented")
 }
 
 
-FMutableCodeTreeElement::FMutableCodeTreeElement(int32 InIndexOnTree, const int32& InMutableStateIndex, const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe>& InModel, UE::Mutable::Private::OP::ADDRESS InOperation, const FString& InCaption, const FSlateColor InLabelColor, const TSharedPtr<FMutableCodeTreeElement>* InDuplicatedOf)
+FMutableCodeTreeElement::FMutableCodeTreeElement(int32 InIndexOnTree, const int32& InMutableStateIndex, const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe>& InModel, UE::Mutable::Private::FOperation::ADDRESS InOperation, const FString& InCaption, TWeakPtr<SMutableCodeViewer> InCodeViewer, UE::Mutable::Private::EOpType InOperationType, const TSharedPtr<FMutableCodeTreeElement>* InDuplicatedOf)
 {
 	MutableModel = InModel;
 	MutableOperation = InOperation;
 	Caption = InCaption;
-	LabelColor = InLabelColor;
-	
-	// Use a special color to denote "none" entries instead of the provided one
-	if (MutableOperation == 0)
-	{
-		LabelColor = FColor(FColorList::DimGrey);
-	}
+	HostCodeViewer = InCodeViewer;
+	OperationType = InOperationType;
 	
 	IndexOnTree = InIndexOnTree;
+
 	if (InDuplicatedOf)
 	{
+        bHasDuplicate = true;
+
 		DuplicatedOf = *InDuplicatedOf;
+		check(DuplicatedOf);
+			   
+		if (!DuplicatedOf->bHasDuplicate)
+		{
+			DuplicatedOf->bHasDuplicate = true;
+			DuplicatedOf->GenerateLabelText();
+	}
 	}
 
 	// Generate the label to be used to display this operation in the operation tree
@@ -3131,7 +3393,7 @@ void FMutableCodeTreeElement::SetElementCurrentState(const int32& InStateIndex)
 
 	// Check for an out of bounds value
 	check(MutableModel);
-	UE::Mutable::Private::FProgram& MutableProgram = MutableModel->GetPrivate()->Program;
+	UE::Mutable::Private::FProgram& MutableProgram = MutableModel->GetProgram();
 	check(InStateIndex >= 0 && InStateIndex < MutableProgram.States.Num());
 
 	CurrentMutableStateIndex = InStateIndex;
@@ -3160,8 +3422,7 @@ void FMutableCodeTreeElement::SetElementCurrentState(const int32& InStateIndex)
 
 void FMutableCodeTreeElement::GenerateLabelText()
 {
-	const UE::Mutable::Private::FProgram& Program = MutableModel->GetPrivate()->Program;
-	const UE::Mutable::Private::EOpType OperationType = Program.GetOpType(MutableOperation);
+	const UE::Mutable::Private::FProgram& Program = MutableModel->GetProgram();
 	FString OpName = UE::Mutable::Private::s_opNames[static_cast<int32>(OperationType)];
 	OpName.TrimEndInline();
 
@@ -3173,26 +3434,24 @@ void FMutableCodeTreeElement::GenerateLabelText()
 	case UE::Mutable::Private::EOpType::SC_PARAMETER:
 	case UE::Mutable::Private::EOpType::CO_PARAMETER:
 	case UE::Mutable::Private::EOpType::PR_PARAMETER:
-	case UE::Mutable::Private::EOpType::IM_PARAMETER:
 	case UE::Mutable::Private::EOpType::ST_PARAMETER:
 	{
-		UE::Mutable::Private::OP::ParameterArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::ParameterArgs>(MutableOperation);
+		UE::Mutable::Private::FOperation::ParameterArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ParameterArgs>(MutableOperation);
 		OpName += TEXT(" ");
 		OpName += Program.Parameters[int32(Args.variable)].Name;
 		break;
 	}
 
-	case UE::Mutable::Private::EOpType::ME_PARAMETER:
+	case UE::Mutable::Private::EOpType::ME_SKELETALMESH_BREAK:
 	{
-		UE::Mutable::Private::OP::MeshParameterArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::MeshParameterArgs>(MutableOperation);
-		OpName += FString::Printf( TEXT(" LOD %d Section %d of "), Args.LOD, Args.Section );
-		OpName += Program.Parameters[int32(Args.variable)].Name;
+		UE::Mutable::Private::FOperation::MeshSkeletalMeshBreakArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::MeshSkeletalMeshBreakArgs>(MutableOperation);
+		OpName += FString::Printf( TEXT(" LOD %d Section %d Flags %d"), Args.LOD, Args.Section, Args.Flags );
 		break;
 	}
 
 	case UE::Mutable::Private::EOpType::IM_SWIZZLE:
 	{
-		UE::Mutable::Private::OP::ImageSwizzleArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::ImageSwizzleArgs>(MutableOperation);
+		UE::Mutable::Private::FOperation::ImageSwizzleArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ImageSwizzleArgs>(MutableOperation);
 		OpName += TEXT(" ");
 		OpName += StringCast<TCHAR>(UE::Mutable::Private::TypeInfo::s_imageFormatName[int32(Args.format)]).Get();
 		break;
@@ -3200,7 +3459,7 @@ void FMutableCodeTreeElement::GenerateLabelText()
 
 	case UE::Mutable::Private::EOpType::IM_PIXELFORMAT:
 	{
-		UE::Mutable::Private::OP::ImagePixelFormatArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::ImagePixelFormatArgs>(MutableOperation);
+		UE::Mutable::Private::FOperation::ImagePixelFormatArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ImagePixelFormatArgs>(MutableOperation);
 		OpName += TEXT(" ");
 		OpName += StringCast<TCHAR>(UE::Mutable::Private::TypeInfo::s_imageFormatName[int32(Args.format)]).Get();
 		OpName += TEXT(" or ");
@@ -3210,28 +3469,28 @@ void FMutableCodeTreeElement::GenerateLabelText()
 
 	case UE::Mutable::Private::EOpType::IM_MIPMAP:
 	{
-		UE::Mutable::Private::OP::ImageMipmapArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::ImageMipmapArgs>(MutableOperation);
+		UE::Mutable::Private::FOperation::ImageMipmapArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ImageMipmapArgs>(MutableOperation);
 		OpName += FString::Printf(TEXT(" levels: %d-%d tail: %d"), Args.levels, Args.blockLevels, int32(Args.onlyTail));
 		break;
 	}
 
 	case UE::Mutable::Private::EOpType::IM_RESIZE:
 	{
-		UE::Mutable::Private::OP::ImageResizeArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::ImageResizeArgs>(MutableOperation);
+		UE::Mutable::Private::FOperation::ImageResizeArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ImageResizeArgs>(MutableOperation);
 		OpName += FString::Printf(TEXT(" %d x %d"), int32(Args.Size[0]), int32(Args.Size[1]));
 		break;
 	}
 
 	case UE::Mutable::Private::EOpType::IM_RESIZEREL:
 	{
-		UE::Mutable::Private::OP::ImageResizeRelArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::ImageResizeRelArgs>(MutableOperation);
+		UE::Mutable::Private::FOperation::ImageResizeRelArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ImageResizeRelArgs>(MutableOperation);
 		OpName += FString::Printf(TEXT(" %.3f x %.3f"), Args.Factor[0], Args.Factor[1]);
 		break;
 	}
 
 	case UE::Mutable::Private::EOpType::IM_MULTILAYER:
 	{
-		UE::Mutable::Private::OP::ImageMultiLayerArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::ImageMultiLayerArgs>(MutableOperation);
+		UE::Mutable::Private::FOperation::ImageMultiLayerArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ImageMultiLayerArgs>(MutableOperation);
 		OpName += TEXT(" rgb: ");
 		OpName += UE::Mutable::Private::TypeInfo::s_blendModeName[int32(Args.blendType)];
 		OpName += TEXT(", a: ");
@@ -3244,7 +3503,7 @@ void FMutableCodeTreeElement::GenerateLabelText()
 
 	case UE::Mutable::Private::EOpType::IM_LAYER:
 	{
-		UE::Mutable::Private::OP::ImageLayerArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::ImageLayerArgs>(MutableOperation);
+		UE::Mutable::Private::FOperation::ImageLayerArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ImageLayerArgs>(MutableOperation);
 		OpName += TEXT(" rgb: ");
 		OpName += UE::Mutable::Private::TypeInfo::s_blendModeName[int32(Args.blendType)];
 		OpName += TEXT(", a: ");
@@ -3254,9 +3513,9 @@ void FMutableCodeTreeElement::GenerateLabelText()
 		break;
 	}
 
-	case UE::Mutable::Private::EOpType::IM_LAYERCOLOUR:
+	case UE::Mutable::Private::EOpType::IM_LAYERCOLOR:
 	{
-		UE::Mutable::Private::OP::ImageLayerColourArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::ImageLayerColourArgs>(MutableOperation);
+		UE::Mutable::Private::FOperation::ImageLayerColorArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ImageLayerColorArgs>(MutableOperation);
 		OpName += TEXT(" rgb: ");
 		OpName += UE::Mutable::Private::TypeInfo::s_blendModeName[int32(Args.blendType)];
 		OpName += TEXT(" a: ");
@@ -3267,24 +3526,21 @@ void FMutableCodeTreeElement::GenerateLabelText()
 		break;
 	}
 
-	case UE::Mutable::Private::EOpType::IM_PLAINCOLOUR:
+	case UE::Mutable::Private::EOpType::IM_PLAINCOLOR:
 	{
-		UE::Mutable::Private::OP::ImagePlainColorArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::ImagePlainColorArgs>(MutableOperation);
+		UE::Mutable::Private::FOperation::ImagePlainColorArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ImagePlainColorArgs>(MutableOperation);
 		OpName += TEXT(" format: ");
 		OpName += StringCast<TCHAR>(UE::Mutable::Private::TypeInfo::s_imageFormatName[int32(Args.Format)]).Get();
 		OpName += FString::Printf(TEXT(" size %d x %d"), Args.Size[0], Args.Size[1]);
 		OpName += FString::Printf(TEXT(" mips %d"), Args.LODs);
 		break;
 	}
-
-	case UE::Mutable::Private::EOpType::IN_ADDIMAGE:
+		
+	case UE::Mutable::Private::EOpType::BO_EQUAL_INT_CONST:
 	{
-		UE::Mutable::Private::OP::InstanceAddArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::InstanceAddArgs>(MutableOperation);
-		if (Program.ConstantStrings.IsValidIndex(Args.name))
-		{
-			OpName += TEXT(" name: ");
-			OpName += Program.ConstantStrings[Args.name];
-		}
+		UE::Mutable::Private::FOperation::BoolEqualScalarConstArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::BoolEqualScalarConstArgs>(MutableOperation);
+		OpName += TEXT(" const: ");
+		OpName += FString::FromInt(Args.Constant);
 		break;
 	}
 
@@ -3298,11 +3554,11 @@ void FMutableCodeTreeElement::GenerateLabelText()
 	if (!Caption.IsEmpty())
 	{
 		Caption = Caption.TrimStartAndEnd();
-		MainLabel = FString::Printf(TEXT("%d : [ %s ] %s"), int32(MutableOperation), *Caption, *OpName);
+		MainLabel = FString::Printf(TEXT("%d: [%s] %s"), int32(MutableOperation), *Caption, *OpName);
 	}
 	else
 	{
-		MainLabel = FString::Printf(TEXT("%d : %s"), int32(MutableOperation), *OpName);
+		MainLabel = FString::Printf(TEXT("%d: %s"), int32(MutableOperation), *OpName);
 	}
 	
 
@@ -3317,7 +3573,7 @@ void FMutableCodeTreeElement::GenerateLabelText()
 	// MainLabel.InsertAt(0,RowStateIndex);
 
 	// Ignore the special case of operations of type "None"
-	if (MutableOperation > 0 && DuplicatedOf)
+	if (MutableOperation > 0 && bHasDuplicate)
 	{
 		MainLabel.Append(TEXT(" (duplicated)"));
 	}
@@ -3327,6 +3583,23 @@ void FMutableCodeTreeElement::GenerateLabelText()
 int32 FMutableCodeTreeElement::GetStateIndex() const
 {
 	return CurrentMutableStateIndex;
+}
+
+
+FSlateColor FMutableCodeTreeElement::GetLabelColor() const
+{
+	if (MutableOperation == 0)
+	{
+		return ZeroOperationColor;
+	}
+	
+	if (TSharedPtr<SMutableCodeViewer> PinnedViewer = HostCodeViewer.Pin())
+	{
+		return PinnedViewer->GetOperationColor(OperationType);
+	}
+	
+	// The HostCodeViewer may no longer exist, the color returned will not be used.
+	return FColor::Black;
 }
 
 

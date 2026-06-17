@@ -17,7 +17,7 @@ namespace Geometry
 class FQuickTransformer
 {
 public:
-	virtual ~FQuickTransformer() {}
+	virtual ~FQuickTransformer() = default;
 
 	/**
 	 * Set up internal data structures

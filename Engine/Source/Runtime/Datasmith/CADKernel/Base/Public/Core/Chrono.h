@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#if 0
 #include "Core/Types.h"
 
 #ifdef CADKERNEL_DEV
@@ -71,3 +72,4 @@ public:
 	static void PrintClockElapse(EVerboseLevel Level, const TCHAR* Indent, const TCHAR* Process, FDuration Duration, ETimeUnit Unit = ETimeUnit::MicroSeconds);
 };
 }
+#endif

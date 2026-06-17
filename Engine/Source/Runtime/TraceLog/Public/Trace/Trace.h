@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Detail/Trace.h"
+#include "Detail/Trace.h" // IWYU pragma: export
 
 ////////////////////////////////////////////////////////////////////////////////
 #if TRACE_PRIVATE_MINIMAL_ENABLED
@@ -97,6 +97,8 @@ TEventRef<IdType> MakeEventRef(IdType InId, uint32 InTypeId)
 enum class EMessageType : uint8
 {
 	Reserved			= 0,
+	VeryVerbose,
+	Verbose,
 	// Add to log
 	Log,
 	// For backwards compatibility
@@ -116,6 +118,9 @@ enum class EMessageType : uint8
 	FileOpenError,
 	WriterError,
 	CompressionError,
+	PanicError,
+	SecureInitError,
+	SecureSocketError,
 	// Fatal errors should cause application to stop
 	FatalStart			= 0x40,
 	GenericFatal,
@@ -128,19 +133,20 @@ struct FMessageEvent
 	EMessageType		Type;
 	/** Type of message stringified */
 	const char*			TypeStr;
-	/** Clarifying message, may be null for some message types. Pointer only valide during callback. */
+	/** Clarifying message, may be null for some message types. Pointer only valid during callback. */
 	const char*			Description;
 };
 
 using OnMessageFunc = void(const FMessageEvent&);
 using OnConnectFunc = void(void);
 using OnUpdateFunc = void(void);
+using OnCloseFunc = void(void);
 using OnScopeBeginFunc = void(const ANSICHAR*);
 using OnScopeEndFunc = void(void);
 
 struct FInitializeDesc
 {
-	uint32				TailSizeBytes		= 4 << 20; // can be set to 0 to disable the tail buffer
+	uint32				TailSizeBytes		= UE_TRACE_DEFAULT_TAIL_SIZE; // set to 0 when minimal tracing
 	uint32				ThreadSleepTimeInMS = 0;
 	uint32				BlockPoolMaxSize	= UE_TRACE_BLOCK_POOL_MAXSIZE;
 	bool				bUseWorkerThread	= true;
@@ -150,6 +156,7 @@ struct FInitializeDesc
 	OnUpdateFunc*		OnUpdateFunc		= nullptr;
 	OnScopeBeginFunc*	OnScopeBeginFunc	= nullptr;
 	OnScopeEndFunc*		OnScopeEndFunc		= nullptr;
+	OnCloseFunc*			OnCloseFunc			= nullptr;
 };
 
 typedef uint32 FChannelId;
@@ -211,6 +218,22 @@ typedef bool		IoWriteFunc(UPTRINT Handle, const void* Data, uint32 Size);
  */
 typedef void		IoCloseFunc(UPTRINT Handle);	
 
+
+/**
+ * User defined update  callback.
+ * @param Handle User defined handle passed to the function
+ * @return True while connection is active, false if closed or error state occurred
+ */
+typedef bool		IoUpdateFunc(UPTRINT Handle);
+
+/**
+ * User defined is ready callback. Used to check if a pending connection is ready
+ * to be used.
+ * @param Handle User defined handle passed to the function
+ * @return True if ready, false if further waiting is needed.
+ */
+typedef bool		IoIsReadyFunc(UPTRINT Handle);
+
 struct FStatistics
 {
 	uint64	BytesSent				= 0;	// Bytes sent/written to the current endpoint
@@ -225,6 +248,7 @@ struct FStatistics
 	uint32	CacheAllocated			= 0;	// Total memory allocated in cache buffers
 	uint32	CacheUsed				= 0;	// Used cache memory; Important-marked events are stored in the cache.
 	uint32	CacheWaste				= 0;	// Unused memory from retired cache buffers
+	uint32	ThreadRegistryAllocated = 0;	// Memory allocated for ThreadInfo/GroupBegin event data stored in the ThreadRegistry
 };
 
 struct FSendFlags
@@ -249,25 +273,25 @@ UE_TRACE_API void	SetMemoryHooks(AllocFunc Alloc, FreeFunc Free) UE_TRACE_IMPL()
 UE_TRACE_API void	SetMessageCallback(OnMessageFunc* MessageFunc) UE_TRACE_IMPL();
 
 /**
- * Set optional on update callbacks. If set issued after every update and once after initalization.
+ * Set optional on update callbacks. If set issued after every update and once after initialization.
  * @param UpdateFunc Function to call after every update
  */
 UE_TRACE_API void	SetUpdateCallback(OnUpdateFunc* UpdateFunc) UE_TRACE_IMPL();
 
 /**
- * Initalize TraceLog library.
- * @param Desc Initalization options
+ * Initialize TraceLog library.
+ * @param Desc Initialization options
  */
 UE_TRACE_API void	Initialize(const FInitializeDesc& Desc) UE_TRACE_IMPL();
 
 /**
- * Manually start worker thread if library is initalized without worker thread.
+ * Manually start worker thread if library is initialized without worker thread.
  */
 UE_TRACE_API void	StartWorkerThread() UE_TRACE_IMPL();
 
 /**
  * Call when application is exiting. Notifies TraceLog that the worker thread can 
- * dissapear at any time and clears block pool limits. Tracing is still possible.
+ * disappear at any time and clears block pool limits. Tracing is still possible.
  */
 UE_TRACE_API void	Exit() UE_TRACE_IMPL();
 
@@ -278,7 +302,8 @@ UE_TRACE_API void	Exit() UE_TRACE_IMPL();
 UE_TRACE_API void	Shutdown() UE_TRACE_IMPL();
 
 /**
- * Notifies TraceLog about a critical failure. Disables all tracing by muting all channels.
+ * Puts TraceLog in a critical failure stats. Disables all tracing by muting all channels.
+ * Tracing will be totally disabled for the remainder of the process lifetime.
  */
 UE_TRACE_API void	Panic() UE_TRACE_IMPL();
 
@@ -326,15 +351,17 @@ UE_TRACE_API bool	RelayTo(UPTRINT InHandle, IoWriteFunc WriteFunc, IoCloseFunc C
 /**
  * Immediately write contents of tail buffers and important events to a new or existing file.
  * @param Path Target path
+ * @param MaxTailSize Maximum size of tail buffer to write. Zero indicates no limit.
  */
-UE_TRACE_API bool	WriteSnapshotTo(const TCHAR* Path) UE_TRACE_IMPL(false);
+UE_TRACE_API bool	WriteSnapshotTo(const TCHAR* Path, uint32 MaxTailSize = 0) UE_TRACE_IMPL(false);
 
 /**
  * Immediately write contents of tail buffers and important events to a remote host.
  * @param Host Target hostname or ip
  * @param Port Target port
+ * @param MaxTailSize Maximum size of tail buffer to write. Zero indicates no limit.
  */
-UE_TRACE_API bool	SendSnapshotTo(const TCHAR* Host, uint32 Port) UE_TRACE_IMPL(false);
+UE_TRACE_API bool	SendSnapshotTo(const TCHAR* Host, uint32 Port, uint32 MaxTailSize = 0) UE_TRACE_IMPL(false);
 
 /**
  * Checks if TraceLog currently has an output. Note that trace events can still be recorded
@@ -353,6 +380,13 @@ UE_TRACE_API bool	IsTracing() UE_TRACE_IMPL(false);
 UE_TRACE_API bool	IsTracingTo(uint32 (&OutSessionGuid)[4], uint32 (&OutTraceGuid)[4]) UE_TRACE_IMPL(false);
 
 /**
+* Checks if TraceLog is currently using the Tail Buffer, which means that trace events are being cached in memory and
+* could be dumped into a file at any time.
+* @return True if the TailBuffer is active, false if not
+*/
+UE_TRACE_API bool	IsTailing() UE_TRACE_IMPL(false);
+
+/**
  * Stops current output if any is active.This will fail there is no active output or if there is already a queued
  * output to be started.
  * @return True if any output was stopped, false if no output was active or there is a queued output to be started.
@@ -361,14 +395,14 @@ UE_TRACE_API bool	Stop() UE_TRACE_IMPL(false);
 
 /**
  * Checks if a string is valid channel name.
- * @param ChanelName String to check
+ * @param ChannelName String to check
  * @return True if there is a registered channel object with the same name.
  */
 UE_TRACE_API bool	IsChannel(const TCHAR* ChannelName) UE_TRACE_IMPL(false);
 
 /**
  * Toggles channel to control output of events.
- * @param ChanelName Name of channel to control
+ * @param ChannelName Name of channel to control
  * @param bEnabled Set if channel should be enabled or disabled
  * @return Final channel state. If the channel name was not found return false.
  */
@@ -389,7 +423,7 @@ UE_TRACE_API void	EnumerateChannels(ChannelIterFunc IterFunc, void* User) UE_TRA
 UE_TRACE_API void	EnumerateChannels(ChannelIterCallback IterFunc, void* User) UE_TRACE_IMPL();
 
 /**
- * Register a new thread in Trace. This is a requirement before tracing anything from the thrad.
+ * Register a new thread in Trace. This is a requirement before tracing anything from the thread.
  * @param Name Display name of thread
  * @param SystemId Platform specific thread id
  * @param SortHint Suggestion on how to order thread in presentation
@@ -421,6 +455,115 @@ UE_TRACE_API FChannel* FindChannel(const TCHAR* ChannelName) UE_TRACE_IMPL(nullp
  * @return Pointer to channel object, or null if no channel with matching id have been registered
  */
 UE_TRACE_API FChannel* FindChannel(FChannelId ChannelId) UE_TRACE_IMPL(nullptr);
+
+
+#if TRACE_PRIVATE_ALLOW_SECURE_TRACING
+
+
+enum class ESecureTraceMode : uint8
+{
+	SelfSigned,
+	CertificateFile,
+	PreSharedKeys,
+};
+
+/**
+ * Options for initializing secure tracing. Supports three modes of operation 
+ * depending on what values are set.
+ * * External certificate + private key and optional authentication token.
+ * * Self signed certificate and optional authentication token.
+ * * Pre-shared keys
+ */
+struct FSecureTraceSettings 
+{
+	/**
+	 * Desired operational mode.
+	 */
+	ESecureTraceMode Mode = ESecureTraceMode::SelfSigned;
+
+	/**
+	 * Port used to listen for peer connections.
+	 */
+	uint16 Port = 0;
+
+	/**
+	 * Path to certificate file. Only used if Mode is CertificateFile.
+	 */
+	const ANSICHAR* CertificatePath = nullptr;
+
+	/**
+	 * Path to private key. Only used if Mode is CertificateFile.
+	 */
+	const ANSICHAR* PrivateKeyPath = nullptr;
+};
+
+/**
+ * Initialize secure connection component. This must happen exactly once before
+ * it's possible to call \ref SecureSendTo.
+ * @param Settings Settings to use for secure connections
+ */
+UE_TRACE_API bool SecureInitialize(const FSecureTraceSettings& Settings);
+
+/**
+ * Checks if secure connection component has been initialized.
+ * @return true if \ref SecureInitialize has already been called.
+ */
+UE_TRACE_API bool SecureIsInitialized();
+
+/**
+ * Retrieve the public certificate (DER format) when using a self-signed certificate.
+ * @param OutPtr If successful, the pointer to the certificate data. The pointer is valid for the remiander of the process lifetime.
+ * @param OutSize If successful, certificate size in bytes.
+ * @return True if initialized with self-signed certificate, and the certificate was successfully generated.
+ */
+UE_TRACE_API bool SecureGetSelfSignedCertificate(uint8** OutPtr, uint32* OutSize);
+
+/**
+ * Options for a secure trace connection. Allows to set a unique authorization token 
+ * and identity where applicable.
+ */
+struct FSecureTraceOptions
+{
+	/**
+	 * AuthorizationToken that peer will use to connect. Used as pre-shared keys if Mode is PreSharedKeys
+	 */
+	const uint8* AuthorizationToken = nullptr;
+
+	/**
+	 * Identity string expected. Used when Mode is PreSharedKeys. String does not need to outlive function call.
+	 */
+	const char* Identity = nullptr;
+
+	/**
+	 * Expected authorization token size in bytes. Must be set if AuthorizationToken is set.
+	 */
+	uint32 AuthorizationTokenSize = 0u;
+
+	/**
+	 * If the connection can receive data.
+	 */
+	bool bCanReceive = false;
+
+	/**
+	 * Timeout in ms for connect and handshakes. If peer doesn't connect
+	 * or supply handshake within this time connection is closed. Zero is
+	 * interpreted as no timeouts should be applied.
+	 */
+	uint32 TimeoutMs = 0u;
+};
+
+
+/**
+ * Setup output to a secure socket connection. This requires the receiver to connect to the tracing machine on the
+ * specified listening port. Additionally certificates to use and optional authorization tokens can be specified for
+ * the connection.
+ * @param Options Configuration options for the connection
+ * @param Flags Options for the connection
+ */
+UE_TRACE_API bool	SecureSendTo(const FSecureTraceOptions& Options, uint16 Flags = FSendFlags::None);
+
+
+#endif // TRACE_PRIVATE_ALLOW_SECURE_TRACING
 
 } // namespace Trace
 } // namespace UE
@@ -465,9 +608,9 @@ UE_TRACE_API FChannel* FindChannel(FChannelId ChannelId) UE_TRACE_IMPL(nullptr);
 #define UE_TRACE_MINIMAL_EVENT_END()																	TRACE_IMPL_MINIMAL(EVENT_END)
 #define UE_TRACE_MINIMAL_LOG(LoggerName, EventName, ChannelsExpr, ...)									TRACE_IMPL_MINIMAL(LOG, LoggerName, EventName, ChannelsExpr, ##__VA_ARGS__)
 #define UE_TRACE_MINIMAL_LOG_SCOPED(LoggerName, EventName, ChannelsExpr, ...)							TRACE_IMPL_MINIMAL(LOG_SCOPED, LoggerName, EventName, ChannelsExpr, ##__VA_ARGS__)
-#define UE_TRACE_MINIMAL_LOG_SCOPED_CONDITIONAL(LoggerName, EventName, ChannelsExpr, Condition, ...)	TRACE_IMPL(LOG_SCOPED_CONDITIONAL, LoggerName, EventName, ChannelsExpr, Condition, ##__VA_ARGS__)
+#define UE_TRACE_MINIMAL_LOG_SCOPED_CONDITIONAL(LoggerName, EventName, ChannelsExpr, Condition, ...)	TRACE_IMPL_MINIMAL(LOG_SCOPED_CONDITIONAL, LoggerName, EventName, ChannelsExpr, Condition, ##__VA_ARGS__)
 #define UE_TRACE_MINIMAL_LOG_SCOPED_T(LoggerName, EventName, ChannelsExpr, ...)							TRACE_IMPL_MINIMAL(LOG_SCOPED_T, LoggerName, EventName, ChannelsExpr, ##__VA_ARGS__)
-#define UE_TRACE_MINIMAL_LOG_SCOPED_T_CONDITIONAL(LoggerName, EventName, ChannelsExpr, Condition, ...)	TRACE_IMPL(LOG_SCOPED_T_CONDITIONAL, LoggerName, EventName, ChannelsExpr, Condition, ##__VA_ARGS__)
+#define UE_TRACE_MINIMAL_LOG_SCOPED_T_CONDITIONAL(LoggerName, EventName, ChannelsExpr, Condition, ...)	TRACE_IMPL_MINIMAL(LOG_SCOPED_T_CONDITIONAL, LoggerName, EventName, ChannelsExpr, Condition, ##__VA_ARGS__)
 #define UE_TRACE_MINIMAL_GET_DEFINITION_TYPE_ID(LoggerName, EventName)									TRACE_IMPL_MINIMAL(GET_DEFINITION_TYPE_ID, LoggerName, EventName)
 #define UE_TRACE_MINIMAL_LOG_DEFINITION(LoggerName, EventName, Id, ChannelsExpr, ...)					TRACE_IMPL_MINIMAL(LOG_DEFINITION, LoggerName, EventName, Id, ChannelsExpr, ##__VA_ARGS__)
 #define UE_TRACE_MINIMAL_CHANNEL(ChannelName, ...)														TRACE_IMPL_MINIMAL(CHANNEL, ChannelName, ##__VA_ARGS__)

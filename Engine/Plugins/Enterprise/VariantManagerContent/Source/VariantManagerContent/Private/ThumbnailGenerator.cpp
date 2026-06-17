@@ -14,6 +14,7 @@
 #include "Math/InverseRotationMatrix.h"
 #include "SceneInterface.h"
 #include "RenderingThread.h"
+#include "RendererInterface.h"
 #include "TextureResource.h"
 
 #if WITH_EDITOR
@@ -152,7 +153,7 @@ UTexture2D* ThumbnailGenerator::GenerateThumbnailFromTexture(UTexture2D* Texture
 
 	if (TargetWidth == 0 || TargetHeight == 0 || !Texture->GetResource())
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Failed create a thumbnail from texture '%s'"), *Texture->GetName());
+		UE_LOGF(LogVariantContent, Error, "Failed create a thumbnail from texture '%ls'", *Texture->GetName());
 		return nullptr;
 	}
 
@@ -218,7 +219,7 @@ UTexture2D* ThumbnailGenerator::GenerateThumbnailFromTexture(UTexture2D* Texture
 
     if (Thumbnail == nullptr)
 	{
-		UE_LOG(LogVariantContent, Warning, TEXT("Failed to generate thumbnail from texture '%s'"), *Texture->GetName());
+		UE_LOGF(LogVariantContent, Warning, "Failed to generate thumbnail from texture '%ls'", *Texture->GetName());
 	}
 
     return Thumbnail;
@@ -278,7 +279,7 @@ UTexture2D* ThumbnailGenerator::GenerateThumbnailFromCamera(UObject* WorldContex
 
     if (Thumbnail == nullptr)
 	{
-		UE_LOG(LogVariantContent, Warning, TEXT("Failed to resize texture thumbnail texture from camera!"));
+		UE_LOGF(LogVariantContent, Warning, "Failed to resize texture thumbnail texture from camera!");
 	}
 
     return Thumbnail;
@@ -333,7 +334,7 @@ UTexture2D* ThumbnailGenerator::GenerateThumbnailFromEditorViewport()
 
     if (Thumbnail == nullptr)
 	{
-		UE_LOG(LogVariantContent, Warning, TEXT("Failed to create thumbnail texture from viewport!"));
+		UE_LOGF(LogVariantContent, Warning, "Failed to create thumbnail texture from viewport!");
 	}
 
     return Thumbnail;
@@ -394,17 +395,8 @@ UTexture2D* ThumbnailGenerator::GenerateThumbnailFromObjectThumbnail(UObject* Ob
 
 		if (Thumbnail == nullptr)
 		{
-			UE_LOG(LogVariantContent, Warning, TEXT("Failed to create thumbnail texture from object '%s'!"), *Object->GetName());
+			UE_LOGF(LogVariantContent, Warning, "Failed to create thumbnail texture from object '%ls'!", *Object->GetName());
 		}
-
-        if (UPackage* Package = Object->GetOutermost())
-        {
-            // After this our thumbnail will be empty, and we won't get in here ever again for this variant
-            ThumbnailTools::CacheEmptyThumbnail(Object->GetFullName(), Package);
-
-            // Updated the thumbnail in the package, so we need to notify that it changed
-            Package->MarkPackageDirty();
-        }
 
         return Thumbnail;
     }

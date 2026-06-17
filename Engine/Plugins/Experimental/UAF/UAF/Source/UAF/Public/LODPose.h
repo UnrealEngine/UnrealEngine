@@ -199,6 +199,18 @@ struct FLODPose
 
 	}
 
+	const TArrayView<const FBoneIndexType> GetMeshBoneIndexToParentMeshBoneIndexMap() const
+	{
+		if (RefPose != nullptr)
+		{
+			return RefPose->GetMeshBoneIndexToParentMeshBoneIndexMap();
+		}
+		else
+		{
+			return TArrayView<const FBoneIndexType>();
+		}
+	}
+
 	const TArrayView<const FBoneIndexType> GetSkeletonBoneIndexToLODBoneIndexMap() const
 	{
 		if (RefPose != nullptr)
@@ -212,14 +224,14 @@ struct FLODPose
 	}
 
 	// Query to find a LODBoneIndex for an associated BoneName
-	// Returns INDEX_NONE if missing ReferencePose or if no bone found for a given name
+	// Returns INVALID_BONE_INDEX if missing ReferencePose or if no bone found for a given name
 	FBoneIndexType FindLODBoneIndexFromBoneName(FName BoneName) const
 	{
 		if (RefPose != nullptr)
 		{
 			return RefPose->FindLODBoneIndexFromBoneName(BoneName);
 		}
-		return INDEX_NONE;
+		return INVALID_BONE_INDEX;
 	}
 
 	// Query whether bone with LODIndex ChildLODBoneIndex is a child of bone with LODIndex ParentLODBoneIndex
@@ -228,8 +240,8 @@ struct FLODPose
 	//  False - ChildLODBoneIndex is not a child of ParentLODBoneIndex
 	bool IsBoneChildOf(FBoneIndexType ChildLODBoneIndex, FBoneIndexType ParentLODBoneIndex) const
 	{
-		check(ChildLODBoneIndex != INDEX_NONE);
-		check(ParentLODBoneIndex != INDEX_NONE);
+		check(ChildLODBoneIndex != INVALID_BONE_INDEX);
+		check(ParentLODBoneIndex != INVALID_BONE_INDEX);
 		check(ChildLODBoneIndex != ParentLODBoneIndex);
 		
 		if (RefPose == nullptr)
@@ -240,7 +252,7 @@ struct FLODPose
 		const TArrayView<const FBoneIndexType> LODBoneIndexToParentMap = RefPose->GetLODBoneIndexToParentLODBoneIndexMap(LODLevel); 
 		
 		FBoneIndexType ParentOfChild = LODBoneIndexToParentMap[ChildLODBoneIndex];
-		while (ParentOfChild != (FBoneIndexType)INDEX_NONE)	// Note: Explicit cast to make static analysis happy
+		while (ParentOfChild != INVALID_BONE_INDEX)
 		{
 			if (ParentOfChild == ParentLODBoneIndex)
 			{
@@ -256,12 +268,12 @@ struct FLODPose
 	}
 
 	// Get the LODBoneIndex of the parent of the bone at ChildLODBoneIndex
-	// Returns INDEX_NONE if no reference pose or if ChilddLODBoneIndex is the root
+	// Returns INVALID_BONE_INDEX if no reference pose or if ChilddLODBoneIndex is the root
 	FBoneIndexType GetLODBoneParentIndex(FBoneIndexType ChildLODBoneIndex) const
 	{
 		if (RefPose == nullptr)
 		{
-			return INDEX_NONE;
+			return INVALID_BONE_INDEX;
 		}
 		
 		return RefPose->GetLODParentBoneIndex(LODLevel, ChildLODBoneIndex);
@@ -335,10 +347,23 @@ struct TLODPose : public FLODPose
 	TTransformArray<AllocatorType> LocalTransforms;
 
 	TLODPose() = default;
+	
+	TLODPose(const TLODPose& Other) : FLODPose(Other), LocalTransforms(Other.LocalTransforms)
+	{
+		LocalTransformsView = LocalTransforms.GetView();
+	}
 
 	TLODPose(const FReferencePose& InRefPose, int32 InLODLevel, bool bSetRefPose = true, bool bAdditive = false)
 	{
 		PrepareForLOD(InRefPose, InLODLevel, bSetRefPose, bAdditive);
+	}
+
+	TLODPose& operator=(const TLODPose& Other)
+	{
+		FLODPose::operator=(Other);
+		LocalTransforms = Other.LocalTransforms;
+		LocalTransformsView = LocalTransforms.GetView();
+		return *this;
 	}
 
 	bool ShouldPrepareForLOD(const FReferencePose& InRefPose, int32 InLODLevel, bool bAdditive = false) const

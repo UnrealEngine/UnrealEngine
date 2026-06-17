@@ -2,9 +2,9 @@
 
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 
-#include "Component/AnimNextWorldSubsystem.h"
 #include "Engine/World.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Script/ScriptEventTickFunctionBindings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextModuleEvents)
 
@@ -22,7 +22,7 @@ FRigUnit_AnimNextExecuteBindings_GT_Execute()
 {
 }
 
-UE::UAF::FModuleEventBindingFunction FRigUnit_AnimNextExecuteBindings_GT::GetBindingFunction() const
+UE::UAF::FTickFunctionBindingFunction FRigUnit_AnimNextExecuteBindings_GT::GetBindingFunction() const
 {
 	return [](const UE::UAF::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
 	{
@@ -38,7 +38,7 @@ FRigUnit_AnimNextExecuteBindings_WT_Execute()
 {
 }
 
-UE::UAF::FModuleEventBindingFunction FRigUnit_AnimNextExecuteBindings_WT::GetBindingFunction() const
+UE::UAF::FTickFunctionBindingFunction FRigUnit_AnimNextExecuteBindings_WT::GetBindingFunction() const
 {
 	return [](const UE::UAF::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
 	{
@@ -65,7 +65,7 @@ FString FRigUnit_AnimNextUserEvent::GetUnitSubTitle() const
 	return Subtitle;
 }
 
-UE::UAF::FModuleEventBindingFunction FRigUnit_AnimNextUserEvent::GetBindingFunction() const
+UE::UAF::FTickFunctionBindingFunction FRigUnit_AnimNextUserEvent::GetBindingFunction() const
 {
 	return [TickGroup = TickGroup](const UE::UAF::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
 	{

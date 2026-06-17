@@ -15,12 +15,12 @@ GAMEPLAYINTERACTIONSMODULE_API DECLARE_LOG_CATEGORY_EXTERN(LogGameplayInteractio
 
 namespace UE::GameplayInteraction::Names
 {
-	const FName ContextActor = TEXT("Actor");					// The actor performing the interaction, using short name to be consistent with naming with StateTreeComponentSchema.
-	const FName SmartObjectActor = TEXT("SmartObjectActor");	// The SmartObjectActor participating in the interaction.
-	const FName SmartObjectClaimedHandle = TEXT("SmartObjectClaimedHandle");
-	const FName SlotEntranceHandle = TEXT("SlotEntranceHandle");
-	const FName AbortContext = TEXT("AbortContext");
-};
+	extern GAMEPLAYINTERACTIONSMODULE_API const FName ContextActor;	// The actor performing the interaction, using short name to be consistent with naming with StateTreeComponentSchema.
+	extern GAMEPLAYINTERACTIONSMODULE_API const FName SmartObjectActor;	// The SmartObjectActor participating in the interaction.
+	extern GAMEPLAYINTERACTIONSMODULE_API const FName SmartObjectClaimedHandle;
+	extern GAMEPLAYINTERACTIONSMODULE_API const FName SlotEntranceHandle;
+	extern GAMEPLAYINTERACTIONSMODULE_API const FName AbortContext;
+}
 
 /** Reason why the interaction is ended prematurely. */
 UENUM(BlueprintType)

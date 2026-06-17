@@ -99,6 +99,13 @@ struct FGraphPinHandle
 /////////////////////////////////////////////////////
 // SGraphPin
 
+
+template <>
+struct TWidgetTypeTraits<class SGraphPin>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Represents a pin on a node in the GraphEditor
  */
@@ -342,6 +349,9 @@ protected:
 	// Should we use low-detail pin names?
 	UE_API virtual bool UseLowDetailPinNames() const;
 
+	// What widget should we show when we change detail slot?
+	UE_API virtual TSharedRef<SWidget> OnGetActiveDetailSlotContent(bool bChangedToHighDetail) const;
+
 	/** Determines the pin's visibility based on the LOD factor, when it is low LOD, no hit test will occur */
 	UE_API EVisibility GetPinVisiblity() const;
 
@@ -368,6 +378,9 @@ protected:
 
 	/** Horizontal box that holds the full detail pin widget, useful for outsiders to inject widgets into the pin */
 	TWeakPtr<SHorizontalBox> FullPinHorizontalRowWidget;
+
+	/** The slot in which PinImage will be attached when PinNameLODBranchNode switches to HighDetail. Might be stale or null. */
+	SHorizontalBox::FSlot* PinImageHighDetailSlot;
 
 	/** Value widget for the pin, created with GetDefaultValueWidget() */
 	TSharedPtr<SWidget> ValueWidget;

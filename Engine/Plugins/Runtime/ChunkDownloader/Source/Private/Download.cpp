@@ -50,7 +50,7 @@ void FDownload::Start()
 void FDownload::Cancel(bool bResult)
 {
 	check(!bHasCompleted);
-	UE_LOG(LogChunkDownloader, Warning, TEXT("Canceling download of '%s'. result=%s"), *PakFile->Entry.FileName, bResult ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogChunkDownloader, Warning, "Canceling download of '%ls'. result=%ls", *PakFile->Entry.FileName, bResult ? TEXT("true") : TEXT("false"));
 
 	// cancel the platform specific file download
 	if (!bIsCancelled)
@@ -74,7 +74,7 @@ bool FDownload::ValidateFile() const
 {
 	if (PakFile->SizeOnDisk != PakFile->Entry.FileSize)
 	{
-		UE_LOG(LogChunkDownloader, Error, TEXT("Size mismatch. Expected %llu, got %llu"), PakFile->Entry.FileSize, PakFile->SizeOnDisk);
+		UE_LOGF(LogChunkDownloader, Error, "Size mismatch. Expected %llu, got %llu", PakFile->Entry.FileSize, PakFile->SizeOnDisk);
 		return false;
 	}
 
@@ -83,7 +83,7 @@ bool FDownload::ValidateFile() const
 		// check the sha1 hash
 		if (!FChunkDownloader::CheckFileSha1Hash(TargetFile, PakFile->Entry.FileVersion))
 		{
-			UE_LOG(LogChunkDownloader, Error, TEXT("Checksum mismatch. Expected %s"), *PakFile->Entry.FileVersion);
+			UE_LOGF(LogChunkDownloader, Error, "Checksum mismatch. Expected %ls", *PakFile->Entry.FileVersion);
 			return false;
 		}
 	}
@@ -101,7 +101,7 @@ bool FDownload::HasDeviceSpaceRequired() const
 		if (TotalDiskFreeSpace < BytesNeeded)
 		{
 			// not enough space
-			UE_LOG(LogChunkDownloader, Warning, TEXT("Unable to download '%s'. Needed %llu bytes had %llu bytes free (of %llu bytes)"),
+			UE_LOGF(LogChunkDownloader, Warning, "Unable to download '%ls'. Needed %llu bytes had %llu bytes free (of %llu bytes)",
 				*PakFile->Entry.FileName, PakFile->Entry.FileSize, TotalDiskFreeSpace, TotalDiskSpace);
 			return false;
 		}
@@ -119,7 +119,7 @@ void FDownload::StartDownload(int TryNumber)
 	// download the next url
 	check(Downloader->BuildBaseUrls.Num() > 0);
 	FString Url = Downloader->BuildBaseUrls[TryNumber % Downloader->BuildBaseUrls.Num()] / PakFile->Entry.RelativeUrl;
-	UE_LOG(LogChunkDownloader, Log, TEXT("Downloading %s from %s"), *PakFile->Entry.FileName, *Url);
+	UE_LOGF(LogChunkDownloader, Log, "Downloading %ls from %ls", *PakFile->Entry.FileName, *Url);
 	TWeakPtr<FDownload> WeakThisPtr = AsShared();
 	CancelCallback = PlatformStreamDownload(Url, TargetFile, [WeakThisPtr](int32 BytesReceived) {
 		TSharedPtr<FDownload> SharedThis = WeakThisPtr.Pin();
@@ -169,7 +169,7 @@ void FDownload::OnDownloadComplete(const FString& Url, int TryNumber, int32 Http
 		}
 
 		// if we fail validation, delete the file and start over
-		UE_LOG(LogChunkDownloader, Error, TEXT("%s from %s failed validation"), *TargetFile, *Url);
+		UE_LOGF(LogChunkDownloader, Error, "%ls from %ls failed validation", *TargetFile, *Url);
 		IPlatformFile::GetPlatformPhysical().DeleteFile(*TargetFile);
 	}
 
@@ -188,7 +188,7 @@ void FDownload::OnDownloadComplete(const FString& Url, int TryNumber, int32 Http
 	}
 
 	// set a ticker to delay
-	UE_LOG(LogChunkDownloader, Log, TEXT("Will re-attempt to download %s in %f seconds"), *PakFile->Entry.FileName, SecondsToDelay);
+	UE_LOGF(LogChunkDownloader, Log, "Will re-attempt to download %ls in %f seconds", *PakFile->Entry.FileName, SecondsToDelay);
 	TWeakPtr<FDownload> WeakThisPtr = AsShared();
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThisPtr, TryNumber](float Unused) {
 		TSharedPtr<FDownload> SharedThis = WeakThisPtr.Pin();

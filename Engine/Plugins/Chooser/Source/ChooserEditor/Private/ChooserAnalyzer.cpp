@@ -5,6 +5,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "Serialization/MemoryReader.h"
 #include "TraceServices/Model/AnalysisSession.h"
+#include "Common/ProviderLock.h"
 #include "ChooserProvider.h"
 #include "TraceServices/Utils.h"
 
@@ -19,6 +20,7 @@ void FChooserAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	auto& Builder = Context.InterfaceBuilder;
 
 	Builder.RouteEvent(RouteId_ChooserEvaluation, "Chooser", "ChooserEvaluation");
+	Builder.RouteEvent(RouteId_ChooserEvaluation2, "Chooser", "ChooserEvaluation2");
 	Builder.RouteEvent(RouteId_ChooserValue, "Chooser", "ChooserValue");
 }
 
@@ -26,7 +28,7 @@ bool FChooserAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventConte
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/FChooserAnalyzer"));
 
-	TraceServices::FAnalysisSessionEditScope _(Session);
+	TraceServices::FProviderEditScopeLock ProviderEditScope(Provider);
 
 	const auto& EventData = Context.EventData;
 	switch (RouteId)
@@ -35,9 +37,18 @@ bool FChooserAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventConte
 		{
 			uint64 ChooserId = EventData.GetValue<uint64>("ChooserId");
 			uint64 OwnerId = EventData.GetValue<uint64>("OwnerId");
-			int32 SelectedIndex = EventData.GetValue<uint64>("SelectedIndex");
+			int32 SelectedIndex = EventData.GetValue<int32>("SelectedIndex");
 			double RecordingTime = EventData.GetValue<double>("RecordingTime");
-			Provider.AppendChooserEvaluation(ChooserId, OwnerId, SelectedIndex, RecordingTime);
+			Provider.AppendChooserEvaluation(ChooserId, OwnerId, { SelectedIndex }, RecordingTime);
+			break;
+		}
+		case RouteId_ChooserEvaluation2:
+		{
+			uint64 ChooserId = EventData.GetValue<uint64>("ChooserId");
+			uint64 OwnerId = EventData.GetValue<uint64>("OwnerId");
+			TArrayView<const int32> SelectedIndices = EventData.GetArrayView<int32>("SelectedIndices");
+			double RecordingTime = EventData.GetValue<double>("RecordingTime");
+			Provider.AppendChooserEvaluation(ChooserId, OwnerId, SelectedIndices, RecordingTime);
 			break;
 		}
 		case RouteId_ChooserValue:

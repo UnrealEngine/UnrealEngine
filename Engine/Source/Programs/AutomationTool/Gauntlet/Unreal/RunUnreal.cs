@@ -37,6 +37,7 @@ namespace Gauntlet
 	[ParamHelp("NoTimeout", "No maximum timeout", ParamType = typeof(bool))]
 	[ParamHelp("TestIterations", "Number of iterations to repeat this test", ParamType = typeof(int), DefaultValue = 1)]
 	[ParamHelp("CookedEditor", "Restricts usage of uncooked editor role", ParamType = typeof(bool))]
+	[ParamHelp("CookedEditorFlavor", "Specifies RequiredFlavor for the cooked editor role", ParamType = typeof(string))]
 	[ParamHelp("Devices", "List of devices to use for tests using the syntax: <platform>:<address>,<platform>:<address>,...", Action = ParamHelpAttribute.ParamAction.Append)]
 	[ParamHelp("DeviceName", "Device name to constrain reservation", Action = ParamHelpAttribute.ParamAction.Append)]
 	[ParamHelp("PrefSpec", "Device perfomance specification to constrain reservation (Minimum,Recommended,High)", Action = ParamHelpAttribute.ParamAction.Append)]
@@ -74,6 +75,11 @@ namespace Gauntlet
 		public virtual string DefaultTestName { get { return "DefaultTest"; } }
 
 		/// <summary>
+		/// Constant for environment variable that can be set to trigger the cleanup of Options.TempDir upon completion
+		/// </summary>
+		private const string CleanEnvironmentVariable = "UE_GauntletCleanTempDir";
+
+		/// <summary>
 		/// Main UAT entrance point. Custom games can derive from RunUnrealTests to run custom setup steps or
 		/// directly set params on ContextOptions to remove the need for certain command line params (e.g.
 		/// -project=FooGame
@@ -82,6 +88,7 @@ namespace Gauntlet
 		public override ExitCode Execute()
 		{
 			Globals.Params = new Gauntlet.Params(this.Params);
+			Globals.BuildCommand = ToString().Split(".").Last();
 
 			UnrealTestOptions ContextOptions = new UnrealTestOptions();
 
@@ -115,6 +122,13 @@ namespace Gauntlet
 				Gauntlet.Log.Level = Gauntlet.LogLevel.VeryVerbose;
 			}
 
+			// Use this flag if iterating in horde to get a test immediately declared invalid.
+			if (ParseParam("forcestepfail"))
+			{
+				string ErrorMessage = "-forcestepfail specified on commandline.";
+				Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.TestStepMessage, ErrorMessage);
+				throw new AutomationException(ErrorMessage);
+			}
 			if (ParseParam("log"))
 			{
 				if (!Directory.Exists(ContextOptions.LogDir))
@@ -133,12 +147,16 @@ namespace Gauntlet
 
 			if (string.IsNullOrEmpty(ContextOptions.Build))
 			{
-				throw new AutomationException("No build specified. Use -build=p:\\path\\to\\build");
+				string ErrorMessage = "No build specified. Use -build=p:\\path\\to\\build";
+				Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.BuildNotSpecified, ErrorMessage);
+				throw new AutomationException(ErrorMessage);
 			}
 
 			if (typeof(UnrealBuildSource).IsAssignableFrom(ContextOptions.BuildSourceType) == false)
 			{
-				throw new AutomationException("Provided BuildSource type does not inherit from UnrealBuildSource");
+				string ErrorMessage = "Provided BuildSource type does not inherit from UnrealBuildSource";
+				Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.InvalidBuildSource, ErrorMessage);
+				throw new AutomationException(ErrorMessage);
 			}
 
 			// make -test=none implicit if no test is supplied
@@ -246,11 +264,6 @@ namespace Gauntlet
 						Role.ExtraArgs += string.Format(" -ExecCmds=\"{0}\"", RoleExecCmds);
 					}
 
-					if (!string.IsNullOrEmpty(TagFilter))
-					{
-						Role.ExtraArgs += string.Format(" -ExecCmds=\"Automation SetTagFilter {0}\"", TagFilter);
-					}
-
 					bool UsesEditor = EditorForAllRoles || Globals.Params.ParseParam("Editor" + Type.ToString());
 
 					if (UsesEditor)
@@ -333,7 +346,8 @@ namespace Gauntlet
 			TeardownAccounts();
 
 			// Generate Horde summary for CIS test
-			Horde.GenerateSummary();
+			Horde.GenerateStepSummary();
+			Horde.GenerateJobSummary();
 
 			return AllTestsPassed ? ExitCode.Success : ExitCode.Error_TestFailure;
 		}
@@ -362,14 +376,25 @@ namespace Gauntlet
 
 				DevicePool.Instance.Dispose();
 
-				if (ParseParam("clean"))
+				foreach (ITestNode Node in TestList)
 				{
-					Logger.LogInformation("Deleting temp dir {Arg0}", Options.TempDir);
-					DirectoryInfo Di = new DirectoryInfo(Options.TempDir);
-					if (Di.Exists)
+					if (Node is IDisposable DisposableNode)
 					{
-						Di.Delete(true);
+						DisposableNode.Dispose();
 					}
+				}
+
+				bool bCleanFromArgument = ParseParam("Clean");
+				bool bCleanFromEnvironmentVariable = bool.TryParse(Environment.GetEnvironmentVariable(CleanEnvironmentVariable), out bool bCleanEnvvar) && bCleanEnvvar;
+				bool bCleanFromEnvvarAllowed = !DevicePool.DeviceReservationBlock || DevicePool.DeviceReservationBlockFinalStep;
+				if (bCleanFromArgument || (bCleanFromEnvironmentVariable && bCleanFromEnvvarAllowed))
+				{
+					// Flush any undisposed file streams that may be holding onto tempdir files
+					GC.Collect();
+					GC.WaitForPendingFinalizers();
+
+					Logger.LogInformation("Cleaning TempDir '{GauntletTempDir}' by request...", Options.TempDir);
+					DeleteDirectory(Options.TempDir);
 				}
 
 				GC.Collect();
@@ -422,7 +447,9 @@ namespace Gauntlet
 				EPerfSpec PerfSpec;
 				if (!Enum.TryParse<EPerfSpec>(PerfSpecArg, true, out PerfSpec))
 				{
-					throw new AutomationException("Unable to convert perfspec '{0}' into an EPerfSpec", PerfSpec);
+					string ErrorMessage = string.Format("Unable to convert perfspec '{0}' into an EPerfSpec", PerfSpec);
+					Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.InvalidPerfSpec, ErrorMessage);
+					throw new AutomationException(ErrorMessage);
 				}
 
 				// parse hardware model

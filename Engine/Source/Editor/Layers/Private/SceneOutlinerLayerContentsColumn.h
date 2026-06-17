@@ -29,7 +29,7 @@ public:
 	 */
 	FSceneOutlinerLayerContentsColumn( const TSharedRef< class FLayerViewModel >& InViewModel );
 
-	virtual ~FSceneOutlinerLayerContentsColumn() {}
+	virtual ~FSceneOutlinerLayerContentsColumn() = default;
 	
 	static FName GetID();
 

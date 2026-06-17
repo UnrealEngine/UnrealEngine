@@ -6,6 +6,10 @@
 extern "C" {
 #endif
 
+#if !defined(TITAN_NAMESPACE)
+#define TITAN_NAMESPACE epic::nls
+#endif
+
 #if !defined(TITAN_API_NAMESPACE)
 #define TITAN_API_NAMESPACE titan::api
 #endif

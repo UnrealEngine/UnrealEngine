@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Factories/Factory.h"
+
+#include "AssetDefinitionRegistry.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -51,6 +53,32 @@ void UFactory::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collec
 	Super::AddReferencedObjects(This, Collector);
 }
 
+TArray<FAssetCategoryPath> UFactory::GetAssetMenuPaths(const UClass* InClass, FName InCategory) const
+{
+	const UClass* LocalSupportedClass = InClass;
+
+	if (UAssetDefinitionRegistry::Get() && LocalSupportedClass)
+	{
+		const UAssetDefinitionRegistry* AssetDefinitionRegistry = UAssetDefinitionRegistry::Get();
+		const UAssetDefinition* AssetDefinition = AssetDefinitionRegistry->GetAssetDefinitionForClass(LocalSupportedClass);
+		if (AssetDefinition)
+		{
+			TArray<FAssetCategoryPath> AssetCategoryPaths;
+			for (const FAssetCategoryPath& AssetCategoryPath : AssetDefinition->GetAssetCategories())
+			{
+				if (AssetCategoryPath.GetCategory() == InCategory)
+				{
+					AssetCategoryPaths.Add(AssetCategoryPath);
+				}
+			}
+			return AssetCategoryPaths;
+		}
+	}
+
+	const static TArray<FAssetCategoryPath> DefaultSubCategories;
+	return DefaultSubCategories;
+}
+
 
 UObject* UFactory::FactoryCreateFile(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCanceled)
 {
@@ -88,7 +116,7 @@ UObject* UFactory::FactoryCreateFile(UClass* InClass, UObject* InParent, FName I
 		FString Data;
 		if (!FFileHelper::LoadFileToString(Data, *Filename))
 		{
-			UE_LOG(LogFactory, Error, TEXT("Failed to load file '%s' to string"), *Filename);
+			UE_LOGF(LogFactory, Error, "Failed to load file '%ls' to string", *Filename);
 			return nullptr;
 		}
 
@@ -103,7 +131,7 @@ UObject* UFactory::FactoryCreateFile(UClass* InClass, UObject* InParent, FName I
 		TArray64<uint8> Data;
 		if (!FFileHelper::LoadFileToArray(Data, *Filename))
 		{
-			UE_LOG(LogFactory, Error, TEXT("Failed to load file '%s' to array"), *Filename);
+			UE_LOGF(LogFactory, Error, "Failed to load file '%ls' to array", *Filename);
 			return nullptr;
 		}
 
@@ -154,11 +182,11 @@ bool UFactory::FactoryCanImport( const FString& Filename )
 				}
 			}
 
-			UE_LOG(LogFactory, Warning, TEXT("Factory import failed due to invalid format: %s"), *Filename);
+			UE_LOGF(LogFactory, Warning, "Factory import failed due to invalid format: %ls", *Filename);
 		}
 		else
 		{
-			UE_LOG(LogFactory, Warning, TEXT("Factory import failed due to inability to load file %s"), *Filename);
+			UE_LOGF(LogFactory, Warning, "Factory import failed due to inability to load file %ls", *Filename);
 		}
 	}
 
@@ -190,7 +218,7 @@ UObject* UFactory::ImportObject(UClass* InClass, UObject* InOuter, FName InName,
 
 	if (CanCreateNew())
 	{
-		UE_LOG(LogFactory, Log, TEXT("FactoryCreateNew: %s with %s (%i %i %s)"), *InClass->GetName(), *GetClass()->GetName(), bCreateNew, bText, *Filename);
+		UE_LOGF(LogFactory, Log, "FactoryCreateNew: %ls with %ls (%i %i %ls)", *InClass->GetName(), *GetClass()->GetName(), bCreateNew, bText, *Filename);
 		ParseParms(Parms);
 
 		Result = FactoryCreateNew(InClass, InOuter, InName, InFlags, nullptr, GWarn);
@@ -199,11 +227,11 @@ UObject* UFactory::ImportObject(UClass* InClass, UObject* InOuter, FName InName,
 	{
 		if (FileSize == INDEX_NONE)
 		{
-			UE_LOG(LogFactory, Error, TEXT("Can't find file '%s' for import"), *Filename);
+			UE_LOGF(LogFactory, Error, "Can't find file '%ls' for import", *Filename);
 		}
 		else
 		{
-			UE_LOG(LogFactory, Log, TEXT("FactoryCreateFile: %s with %s (%i %i %s)"), *InClass->GetName(), *GetClass()->GetName(), bCreateNew, bText, *Filename);
+			UE_LOGF(LogFactory, Log, "FactoryCreateFile: %ls with %ls (%i %i %ls)", *InClass->GetName(), *GetClass()->GetName(), bCreateNew, bText, *Filename);
 
 			Result = FactoryCreateFile(InClass, InOuter, InName, InFlags, *Filename, Parms, GWarn, OutCanceled);
 		}
@@ -301,6 +329,11 @@ const TArray<FText>& UFactory::GetMenuCategorySubMenus() const
 
 	const static TArray<FText> DefaultSubCategories;
 	return DefaultSubCategories;
+}
+
+TArray<FAssetCategoryPath> UFactory::GetAssetMenuPathsForCategory(FName InCategory) const
+{
+	return GetAssetMenuPaths(GetSupportedClass(), InCategory);
 }
 
 FText UFactory::GetToolTip() const
@@ -580,9 +613,7 @@ bool UFactory::ImportUntypedBulkDataFromText(const TCHAR*& Buffer, FBulkData& Bu
 				else if (FParse::Value(Str, TEXT("BEGIN "), ParsedText) && (ParsedText.ToUpper() == TEXT("BINARY")))
 				{
 					check(RawData);
-#ifndef PVS_STUDIO // Build machine refuses to disable to warning below
 					uint8* BulkDataPointer = RawData;
-#endif
 					while(FParse::Line(&Buffer,StrLine))
 					{
 						Str = *StrLine;
@@ -608,10 +639,8 @@ bool UFactory::ImportUntypedBulkDataFromText(const TCHAR*& Buffer, FBulkData& Bu
 								ParseStr +=2;
 							}
 							Value = FParse::HexDigit(ParseStr[0]) * 16 + FParse::HexDigit(ParseStr[1]);
-#ifndef PVS_STUDIO // Build machine refuses to disable to warning below
-							*BulkDataPointer = (uint8)Value; //-V522
+							*BulkDataPointer = (uint8)Value;
 							BulkDataPointer++;
-#endif
 							ParseStr += 2;
 							ParseStr++;
 						}
@@ -659,7 +688,7 @@ UObject* UFactory::CreateOrOverwriteAsset(UClass* InClass, UObject* InParent, FN
 	// otherwise delete and replace
 	if (!ObjectTools::DeleteSingleObject(ExistingAsset))
 	{
-		UE_LOG(LogFactory, Warning, TEXT("Could not delete existing asset %s"), *ExistingAsset->GetFullName());
+		UE_LOGF(LogFactory, Warning, "Could not delete existing asset %ls", *ExistingAsset->GetFullName());
 		return nullptr;
 	}
 

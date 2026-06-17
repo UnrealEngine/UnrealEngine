@@ -45,7 +45,7 @@ namespace JSON426
 			return DisplayClusterConfigurationStrings::config::scene::camera::CameraStereoOffsetRight;
 
 		default:
-			UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("Unexpected camera stereo offset type"));
+			UE_LOGF(LogDisplayClusterConfiguration, Error, "Unexpected camera stereo offset type");
 			break;
 		}
 

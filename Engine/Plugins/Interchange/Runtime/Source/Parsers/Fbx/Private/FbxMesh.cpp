@@ -9,6 +9,7 @@
 #include "FbxHelper.h"
 #include "FbxInclude.h"
 #include "Fbx/InterchangeFbxMessages.h"
+#include "InterchangeFbxParserLog.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeResultsContainer.h"
 #include "MeshDescription.h"
@@ -999,7 +1000,6 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 			bool  bBeginGetMeshEdgeIndexForPolygonCalled = false;
 			bool  bBeginGetMeshEdgeIndexForPolygonRequired = true;
 			int32 CurrentVertexInstanceIndex = 0;
-			int32 SkippedVertexInstance = 0;
 
 			// keep those for all iterations to avoid heap allocations
 			TArray<FVertexInstanceID> CornerInstanceIDs;
@@ -1012,44 +1012,6 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 			for (int32 PolygonIndex = 0; PolygonIndex < PolygonCount; PolygonIndex++)
 			{
 				int32 PolygonVertexCount = Mesh->GetPolygonSize(PolygonIndex);
-				//Verify if the polygon is degenerate, in this case do not add them
-				{
-					float ComparisonThreshold = 1.e-12f; //SMALL_NUMBER (1.e-8f)  was not small enough, it produced missing/partial geometry on Drone from UE-192178
-					P.Reset();
-					P.AddUninitialized(PolygonVertexCount);
-					bool bAllCornerValid = true;
-					for (int32 CornerIndex = 0; CornerIndex < PolygonVertexCount; CornerIndex++)
-					{
-						const int32 ControlPointIndex = Mesh->GetPolygonVertex(PolygonIndex, CornerIndex);
-						const FVertexID VertexID(VertexOffset + ControlPointIndex);
-						if (!MeshDescription->Vertices().IsValid(VertexID))
-						{
-							bAllCornerValid = false;
-							break;
-						}
-						P[CornerIndex] = VertexPositions[VertexID];
-					}
-					if (!bAllCornerValid)
-					{
-						if (!bCorruptedMsgDone)
-						{
-							UInterchangeResultMeshError_Generic* Message = AddMessage<UInterchangeResultMeshError_Generic>(Mesh);
-							Message->Text = LOCTEXT("CorruptedFbxPolygon", "Corrupted triangle for the mesh '{MeshName}'.");
-							bCorruptedMsgDone = true;
-						}
-
-						SkippedVertexInstance += PolygonVertexCount;
-						continue;
-					}
-					check(P.Num() > 2); //triangle is the smallest polygon we can have
-					const FVector3f Normal = ((P[1] - P[2]) ^ (P[0] - P[2])).GetSafeNormal(ComparisonThreshold);
-					//Check for degenerated polygons, avoid NAN
-					if (Normal.IsNearlyZero(ComparisonThreshold) || Normal.ContainsNaN())
-					{
-						SkippedVertexInstance += PolygonVertexCount;
-						continue;
-					}
-				}
 
 				int32 RealPolygonIndex = PolygonOffset + PolygonIndex;
 				CornerInstanceIDs.Reset();
@@ -1059,7 +1021,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 				for (int32 CornerIndex = 0; CornerIndex < PolygonVertexCount; CornerIndex++)
 				{
 					int32 VertexInstanceIndex = VertexInstanceOffset + CurrentVertexInstanceIndex + CornerIndex;
-					int32 RealFbxVertexIndex = SkippedVertexInstance + CurrentVertexInstanceIndex + CornerIndex;
+					int32 RealFbxVertexIndex = CurrentVertexInstanceIndex + CornerIndex;
 					const FVertexInstanceID VertexInstanceID(VertexInstanceIndex);
 					CornerInstanceIDs[CornerIndex] = VertexInstanceID;
 					const int32 ControlPointIndex = Mesh->GetPolygonVertex(PolygonIndex, CornerIndex);
@@ -1102,7 +1064,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 						int32 VertexColorMappingIndex = (VertexColorMappingMode == FbxLayerElement::eByControlPoint) ?
 							Mesh->GetPolygonVertex(PolygonIndex, CornerIndex) : (RealFbxVertexIndex);
 
-						int32 VectorColorIndex = (VertexColorReferenceMode == FbxLayerElement::eDirect) ?
+						int32 VectorColorIndex = (VertexColorReferenceMode == FbxLayerElement::eDirect) ? //-V516 PVS 7.41 bug
 							VertexColorMappingIndex : LayerElementVertexColor->GetIndexArray().GetAt(VertexColorMappingIndex);
 
 						FbxColor VertexColor = LayerElementVertexColor->GetDirectArray().GetAt(VectorColorIndex);
@@ -1122,7 +1084,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 						//normals may have different reference and mapping mode than tangents and binormals
 						int NormalMapIndex = (NormalMappingMode == FbxLayerElement::eByControlPoint) ?
 							ControlPointIndex : RealFbxVertexIndex;
-						int NormalValueIndex = (NormalReferenceMode == FbxLayerElement::eDirect) ?
+						int NormalValueIndex = (NormalReferenceMode == FbxLayerElement::eDirect) ? //-V516 PVS 7.41 bug
 							NormalMapIndex : LayerElementNormal->GetIndexArray().GetAt(NormalMapIndex);
 
 						FbxVector4 TempValue = LayerElementNormal->GetDirectArray().GetAt(NormalValueIndex);
@@ -1134,7 +1096,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 						{
 							int TangentMapIndex = (TangentMappingMode == FbxLayerElement::eByControlPoint) ?
 								ControlPointIndex : RealFbxVertexIndex;
-							int TangentValueIndex = (TangentReferenceMode == FbxLayerElement::eDirect) ?
+							int TangentValueIndex = (TangentReferenceMode == FbxLayerElement::eDirect) ? //-V516 PVS 7.41 bug
 								TangentMapIndex : LayerElementTangent->GetIndexArray().GetAt(TangentMapIndex);
 
 							TempValue = LayerElementTangent->GetDirectArray().GetAt(TangentValueIndex);
@@ -1144,7 +1106,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 
 							int BinormalMapIndex = (BinormalMappingMode == FbxLayerElement::eByControlPoint) ?
 								ControlPointIndex : RealFbxVertexIndex;
-							int BinormalValueIndex = (BinormalReferenceMode == FbxLayerElement::eDirect) ?
+							int BinormalValueIndex = (BinormalReferenceMode == FbxLayerElement::eDirect) ? //-V516 PVS 7.41 bug
 								BinormalMapIndex : LayerElementBinormal->GetIndexArray().GetAt(BinormalMapIndex);
 
 							TempValue = LayerElementBinormal->GetDirectArray().GetAt(BinormalValueIndex);
@@ -1293,7 +1255,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 						{
 							if (bSmoothingAvailable && SmoothingInfo && SmoothingMappingMode == FbxLayerElement::eByEdge)
 							{
-								int32 lSmoothingIndex = (SmoothingReferenceMode == FbxLayerElement::eDirect) ? EdgeIndex : SmoothingInfo->GetIndexArray().GetAt(EdgeIndex);
+								int32 lSmoothingIndex = (SmoothingReferenceMode == FbxLayerElement::eDirect) ? EdgeIndex : SmoothingInfo->GetIndexArray().GetAt(EdgeIndex); //-V516 PVS 7.41 bug
 								//Set the hard edges
 								int32 SmoothingFlag = SmoothingInfo->GetDirectArray().GetAt(lSmoothingIndex);
 								EdgeHardnesses[MatchEdgeId] = (SmoothingFlag == 0);
@@ -1335,7 +1297,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 						{
 							int UVMapIndex = (FBXUVs.UVMappingMode[UVLayerIndex] == FbxLayerElement::eByControlPoint)
 								? Mesh->GetPolygonVertex(PolygonIndex, VertexIndex)
-								: SkippedVertexInstance + CurrentVertexInstanceIndex + VertexIndex;
+								: CurrentVertexInstanceIndex + VertexIndex;
 							int32 UVIndex = (FBXUVs.UVReferenceMode[UVLayerIndex] == FbxLayerElement::eDirect)
 								? UVMapIndex
 								: FBXUVs.LayerElementUV[UVLayerIndex]->GetIndexArray().GetAt(UVMapIndex);
@@ -1368,11 +1330,6 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 			if (bBeginGetMeshEdgeIndexForPolygonCalled)
 			{
 				Mesh->EndGetMeshEdgeIndexForPolygon();
-			}
-
-			if (SkippedVertexInstance > 0)
-			{
-				check(MeshDescription->Triangles().Num() == MeshDescription->Triangles().GetArraySize());
 			}
 		}
 
@@ -1912,7 +1869,26 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 						ShapeName = TEXT("MorphTarget_") + FString::FromInt(ChannelIndex) + TEXT("_") + FString::FromInt(ChannelMorphTargetIndex);
 					}
 
+					static const FString NameClash = "_ncl_";
+
+					if (ShapeNameToFbxShape.Contains(ShapeName))
+					{
+						int32 UniqueId = 1;
+						FString UniqueShapeName;
+						do
+						{
+							UniqueShapeName = ShapeName + NameClash + FString::FromInt(UniqueId++);
+						}
+						while (ShapeNameToFbxShape.Contains(UniqueShapeName));
+
+						UE_LOGF(LogInterchangeFbxParser, Warning,
+							"Duplicate morph target channel name '%ls' found in FBX file. It will be imported as '%ls'.",
+							*ShapeName, *UniqueShapeName);
+
+						ShapeName = UniqueShapeName;
+					}
 					ensure(!ShapeNameToFbxShape.Contains(ShapeName));
+
 					ShapeNameToFbxShape.Add(ShapeName, Shape);
 					FString MorphTargetAttributeName = Parser.GetFbxHelper()->GetMeshName(Shape);
 					FString MorphTargetUniqueID = Parser.GetFbxHelper()->GetMeshUniqueID(Shape);
@@ -1920,7 +1896,6 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 					if (ExistingMorphTargetNode)
 					{
 						int32 UniqueId = 1;
-						FString NameClash = "_ncl_";
 						while (ExistingMorphTargetNode)
 						{
 							MorphTargetUniqueID = Parser.GetFbxHelper()->GetMeshUniqueID(Shape) + NameClash + FString::FromInt(UniqueId++);
@@ -2245,10 +2220,15 @@ UInterchangeMeshNode* FFbxMesh::CreateMeshNode(UInterchangeBaseNodeContainer& No
 	return MeshNode;
 }
 
-FFbxJointMeshBindPoseGenerator::FFbxJointMeshBindPoseGenerator(FbxScene* SDKScene, FFbxParser& Parser)
+FFbxJointMeshBindPoseGenerator::FFbxJointMeshBindPoseGenerator(FbxScene* SDKScene, FFbxParser& Parser, const bool bConsiderClusterBeforePoseForMeshBindPose)
 {
 	//Search all skeletalmesh(FbxGeometry with valid deformer) using this joint and see if there is a valid FbxCluster
 	//containing a TransformLinkMatrix for this joint
+
+	TSet<const FbxNode*> ValidationTracker; //Gets reset everytime when a BindPose gets recreated.
+	TMap<const FbxNode*, FString> JointToGeometryMap; //Maps Joint to the Geometry that the Bind Pose is being used from.
+	bool bClusterVsPoseMissmatch = false;
+
 	const int32 GeometryCount = SDKScene->GetGeometryCount();
 	for (int32 GeometryIndex = 0; GeometryIndex < GeometryCount; ++GeometryIndex)
 	{
@@ -2257,12 +2237,14 @@ FFbxJointMeshBindPoseGenerator::FFbxJointMeshBindPoseGenerator(FbxScene* SDKScen
 		{
 			continue;
 		}
+		FString GeometryName = Parser.GetFbxHelper()->GetFbxObjectName(Geometry);
 		FString MeshUniqueID = Parser.GetFbxHelper()->GetMeshUniqueID(Geometry);
 
 		const int32 GeometryDeformerCount = Geometry->GetDeformerCount(FbxDeformer::eSkin);
 		for (int32 GeometryDeformerIndex = 0; GeometryDeformerIndex < GeometryDeformerCount; ++GeometryDeformerIndex)
 		{
 			FbxSkin* Skin = (FbxSkin*)Geometry->GetDeformer(GeometryDeformerIndex, FbxDeformer::eSkin);
+
 			if (!ensure(Skin))
 			{
 				continue;
@@ -2281,15 +2263,25 @@ FFbxJointMeshBindPoseGenerator::FFbxJointMeshBindPoseGenerator(FbxScene* SDKScen
 
 				FbxNode* Joint = Cluster->GetLink();
 
-				uint64 ClusterId = Cluster->GetUniqueID();
-				uint64 MeshId = Geometry->GetUniqueID();
+				if (!Joint)
+				{
+					continue;
+				}
 
+				//Acquire Cluster transforms:
+				FbxAMatrix BoneBindMatrix_Cluster;
+				FbxAMatrix MeshBindMatrix_Cluster;
+				Cluster->GetTransformMatrix(MeshBindMatrix_Cluster);
+				Cluster->GetTransformLinkMatrix(BoneBindMatrix_Cluster);
+
+				//Acquire BindPose transforms, reasoning:
 				// Here we try fetching the bind pose only from actual FbxPose objects. Interchange traditionally preferred reading the
 				// TransformLink directly from the cluster, but it seems that in some edge cases (see UE-273136) that is not the correct thing to do?
 				// By checking the pose first, we mirror the FbxLegacy behavior shown at UnFbx::FFbxImporter::ImportBones, with how it first 
 				// checks the PoseArray when filling in GlobalsPerLink
-				FbxAMatrix GlobalBindPoseJointMatrixPerGeo;
-				bool bRetrieveBindPoseResult = RetrievePoseFromBindPose(Joint, GlobalBindPoseJointMatrixPerGeo);
+				FbxAMatrix BoneBindMatrix_Pose;
+				FbxAMatrix MeshBindMatrix_Pose;
+				bool bRetrieveBindPoseResult = RetrievePoseFromBindPose(Joint, BoneBindMatrix_Pose);
 				if (!bRetrieveBindPoseResult)
 				{
 					// if failed, delete bind pose, and retry.
@@ -2304,40 +2296,113 @@ FFbxJointMeshBindPoseGenerator::FFbxJointMeshBindPoseGenerator(FbxScene* SDKScen
 						{
 							SDKScene->RemovePose(PoseIndex);
 							CurrentPose->Destroy();
+
+							ValidationTracker.Reset();
 						}
 					}
 
 					SDKScene->GetFbxManager()->CreateMissingBindPoses(SDKScene);
-					bRetrieveBindPoseResult = RetrievePoseFromBindPose(Joint, GlobalBindPoseJointMatrixPerGeo);
+					bRetrieveBindPoseResult = RetrievePoseFromBindPose(Joint, BoneBindMatrix_Pose);
+
+					if (!bRetrieveBindPoseResult)
+					{
+						Cluster->GetTransformLinkMatrix(BoneBindMatrix_Pose);
+					}
+				}
+				if (!RetrievePoseFromBindPose(Geometry->GetNode(), MeshBindMatrix_Pose))
+				{
+					Cluster->GetTransformMatrix(MeshBindMatrix_Pose);
 				}
 
-				if (!bRetrieveBindPoseResult)
+				if (bRetrieveBindPoseResult && !bClusterVsPoseMissmatch)
 				{
-					Cluster->GetTransformLinkMatrix(GlobalBindPoseJointMatrixPerGeo);
+					// Convert to FMatrix to check equality with tolerance. 
+					const FMatrix ClusterMatrix = FFbxConvert::ConvertMatrix<FMatrix>(BoneBindMatrix_Cluster);
+					const FMatrix PoseMatrix = FFbxConvert::ConvertMatrix<FMatrix>(BoneBindMatrix_Pose);
+
+					if (!ClusterMatrix.Equals(PoseMatrix, KINDA_SMALL_NUMBER))
+					{
+						bClusterVsPoseMissmatch = true;
+					}
 				}
 
-				TMap<FString, FMatrix>& MeshIdToGlobalBindPoseJointMap = JointToMeshIdToGlobalBindPoseJointMap.FindOrAdd(Joint);
-				MeshIdToGlobalBindPoseJointMap.Add(MeshUniqueID, FFbxConvert::ConvertMatrix<FMatrix>(GlobalBindPoseJointMatrixPerGeo));
-
-				if (!JointToBindPoseMap.Contains(Joint))
+				FbxAMatrix MeshBindMatrix;
+				FbxAMatrix BoneBindMatrix;
+				if (bConsiderClusterBeforePoseForMeshBindPose)
 				{
-					JointToBindPoseMap.Add(Joint, GlobalBindPoseJointMatrixPerGeo * Parser.JointOrientationMatrix);
+					MeshBindMatrix = MeshBindMatrix_Cluster;
+					BoneBindMatrix = BoneBindMatrix_Cluster;
 				}
 				else
 				{
-					// Convert to FMatrix to check equality with tolerance. 
-					const FMatrix ExistingMatrix = FFbxConvert::ConvertMatrix<FMatrix>(JointToBindPoseMap[Joint]);
-					const FMatrix NewMatrix = FFbxConvert::ConvertMatrix<FMatrix>(GlobalBindPoseJointMatrixPerGeo * Parser.JointOrientationMatrix);
-					ensureMsgf(NewMatrix.Equals(ExistingMatrix, KINDA_SMALL_NUMBER), TEXT("Expected to have same joint node in different clusters to have same Bind Pose matrix!"));
+					MeshBindMatrix = MeshBindMatrix_Pose;
+					BoneBindMatrix = BoneBindMatrix_Pose;
 				}
 
-				FbxAMatrix GlobalBindPoseReferenceMatrix;
-				Cluster->GetTransformMatrix(GlobalBindPoseReferenceMatrix);
+				TMap<FString, FMatrix>& MeshIdToGlobalBindPoseJointMap = JointToMeshIdToGlobalBindPoseJointMap.FindOrAdd(Joint);
+				MeshIdToGlobalBindPoseJointMap.Add(MeshUniqueID, FFbxConvert::ConvertMatrix<FMatrix>(BoneBindMatrix));
+
+				const FbxAMatrix BindPoseFbxAMatrix = BoneBindMatrix * Parser.JointOrientationMatrix;
+				if (!JointToBindPoseMap.Contains(Joint))
+				{
+					JointToBindPoseMap.Add(Joint, BindPoseFbxAMatrix);
+					ValidationTracker.Add(Joint);
+					JointToGeometryMap.Add(Joint, GeometryName);
+				}
+				else
+				{
+					if (ValidationTracker.Contains(Joint))
+					{
+						// Convert to FMatrix to check equality with tolerance. 
+						const FMatrix ExistingMatrix = FFbxConvert::ConvertMatrix<FMatrix>(JointToBindPoseMap[Joint]);
+						const FMatrix NewMatrix = FFbxConvert::ConvertMatrix<FMatrix>(BindPoseFbxAMatrix);
+
+						if (!NewMatrix.Equals(ExistingMatrix, KINDA_SMALL_NUMBER))
+						{
+							FText JointName = FText::FromString(Parser.GetFbxHelper()->GetFbxObjectName(Joint));
+							bool bWarningAdded = false;
+							if (JointToGeometryMap.Contains(Joint))
+							{
+								if (GeometryName != JointToGeometryMap[Joint])
+								{
+									//Conflicting bind Poses.
+									//#interchange_todo: Perhaps in the future we could introduce a Pose selector for Bind Pose calculations. Currently out of scope.
+
+									UInterchangeResultWarning_Generic* Message = Parser.AddMessage<UInterchangeResultWarning_Generic>();
+									Message->Text = FText::Format(LOCTEXT("FFbxJointMeshBindPoseGenerator_ConflictingBindPoseMatrices", 
+										"Imported SkeletalMesh and/or Skeleton might be incorrect.\nConflicting Bind Pose Matrices found for Joint [{0}].\n   Currently using Geometry [{1}] for Bind Pose Matrix [{2}].\n   However Geometry [{3}] stores a differing Bind Pose Matrix [{4}]."), 
+										JointName, 
+										FText::FromString(JointToGeometryMap[Joint]), FText::FromString(ExistingMatrix.ToString()),
+										FText::FromString(GeometryName), FText::FromString(NewMatrix.ToString()));
+
+									bWarningAdded = true;
+								}
+							}
+							
+							if (!bWarningAdded)
+							{
+								UInterchangeResultWarning_Generic* Message = Parser.AddMessage<UInterchangeResultWarning_Generic>();
+								Message->Text = FText::Format(LOCTEXT("FFbxJointMeshBindPoseGenerator_UnexpectedBindPoseMatrices", "Imported SkeletalMesh and/or Skeleton might be incorrect.\nExpected to have same joint [{0}] node in different clusters to have same Bind Pose matrix!"), FText::FromString(Parser.GetFbxHelper()->GetFbxObjectName(Joint)));
+							}
+						}
+					}
+					else
+					{
+						JointToBindPoseMap[Joint] = BindPoseFbxAMatrix;
+						JointToGeometryMap.Add(Joint, GeometryName);
+					}
+				}
 
 				TMap<FString, FMatrix>& MeshIdToGlobalBindPoseReferenceMap = JointToMeshIdToGlobalBindPoseReferenceMap.FindOrAdd(Joint);
-				MeshIdToGlobalBindPoseReferenceMap.Add(MeshUniqueID, FFbxConvert::ConvertMatrix<FMatrix>(GlobalBindPoseReferenceMatrix));
+				MeshIdToGlobalBindPoseReferenceMap.Add(MeshUniqueID, FFbxConvert::ConvertMatrix<FMatrix>(MeshBindMatrix));
 			}
 		}
+	}
+
+	if (bClusterVsPoseMissmatch)
+	{
+		UInterchangeResultWarning_Generic* Message = Parser.AddMessage<UInterchangeResultWarning_Generic>();
+		Message->Text = LOCTEXT("FFbxJointMeshBindPoseGenerator_NonMatchingBindPoses", "BindPose Matrix generation acquired 2 different Matrices from FbxCluster vs FbxPose.\n If import is incorrect, consider using a different setting for FBX option 'bConsiderClusterBeforePoseForMeshBindPose'.");
 	}
 }
 

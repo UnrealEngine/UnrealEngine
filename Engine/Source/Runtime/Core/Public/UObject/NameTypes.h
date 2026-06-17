@@ -135,7 +135,19 @@ private:
 	CORE_API static FNameEntryId FromValidENamePostInit(EName Ename);
 
 public:
-	friend CORE_API uint32 GetTypeHash(FNameEntryId Id);
+	friend uint32 GetTypeHash(FNameEntryId Id)
+	{
+		const uint32 UnstableInt = Id.ToUnstableInt();
+		return HashCombineFast(UnstableInt, UnstableInt);
+	}
+
+#if !UE_FNAME_OUTLINE_NUMBER
+	friend uint32 GetTypeHashWithNumber(FNameEntryId Id, uint32 Number)
+	{
+		const uint32 UnstableInt = Id.ToUnstableInt();
+		return HashCombineFast(UnstableInt + Number, UnstableInt);
+	}
+#endif
 
 	/** Serialize as process specific unstable int */
 	CORE_API friend FArchive& operator<<(FArchive& Ar, FNameEntryId& InId);
@@ -336,6 +348,9 @@ public:
 	/** Copy name to a dynamically allocated FString. */
 	CORE_API FString GetPlainNameString() const;
 
+	/** Get name without number part as a dynamically allocated shared string */
+	[[nodiscard]] CORE_API UE::FSharedString GetPlainNameSharedString() const;
+
 	/** Copy name to a dynamically allocated FString. */
 	CORE_API FUtf8String GetPlainNameUtf8String() const;
 
@@ -475,7 +490,7 @@ public:
 	}
 	friend FORCEINLINE uint32 GetTypeHash(FMinimalName Name)
 	{
-		return GetTypeHash(Name.Index) + Name.Number;
+		return GetTypeHashWithNumber(Name.Index, Name.Number);
 	}
 #endif
 };
@@ -536,7 +551,7 @@ public:
 	}
 	friend FORCEINLINE uint32 GetTypeHash(FScriptName Name)
 	{
-		return GetTypeHash(Name.ComparisonIndex) + Name.Number;
+		return GetTypeHashWithNumber(Name.ComparisonIndex, Name.Number);
 	}
 #endif
 };
@@ -603,7 +618,7 @@ public:
 	}
 	friend FORCEINLINE uint32 GetTypeHash(FMemoryImageName Name)
 	{
-		return GetTypeHash(Name.ComparisonIndex) + Name.Number;
+		return GetTypeHashWithNumber(Name.ComparisonIndex, Name.Number);
 	}
 #endif
 };
@@ -638,17 +653,21 @@ public:
 #endif //UE_FNAME_OUTLINE_NUMBER
 
 #if UE_FNAME_OUTLINE_NUMBER
+	// This should really be named GetInternalNumber().
 	[[nodiscard]] CORE_API int32 GetNumber() const;
+	// This should really be named SetInternalNumber().
 	CORE_API void SetNumber(const int32 NewNumber);
 #else //UE_FNAME_OUTLINE_NUMBER
+	// This should really be named GetInternalNumber().
 	[[nodiscard]] FORCEINLINE int32 GetNumber() const
 	{
 		return Number;
 	}
 
-	FORCEINLINE void SetNumber(const int32 NewNumber)
+	// This should really be named SetInternalNumber().
+	FORCEINLINE void SetNumber(const int32 NewInternalNumber)
 	{
-		Number = NewNumber;
+		Number = NewInternalNumber;
 	}
 #endif //UE_FNAME_OUTLINE_NUMBER
 	
@@ -657,6 +676,9 @@ public:
 
 	/** Convert name without number part into TCHAR buffer and returns string length. Doesn't allocate. */
 	CORE_API uint32 GetPlainNameString(TCHAR(&OutName)[NAME_SIZE]) const;
+
+	/** Get name without number part as a dynamically allocated shared string */
+	[[nodiscard]] CORE_API UE::FSharedString GetPlainNameSharedString() const;
 
 	/** Copy ANSI name without number part. Must *only* be used for ANSI FNames. Doesn't allocate. */
 	CORE_API void GetPlainANSIString(ANSICHAR(&AnsiName)[NAME_SIZE]) const;
@@ -716,23 +738,6 @@ private:
 	CORE_API uint32 ToStringInternal(TCHAR* Out, uint32 OutSize) const;
 
 public:
-	/**
-	 * Convert to string buffer to avoid dynamic allocations and returns string length
-	 *
-	 * Fails hard if OutLen < GetStringLength() + 1. StringBufferSize guarantees success.
-	 *
-	 * Note that a default constructed FName returns "None" instead of ""
-	 */
-	UE_DEPRECATED(5.6, 
-		"FName::ToString(TCHAR* Out, uint32 OutSize) is dangerous and can lead to buffer overflow if the provided "
-		"buffer is smaller than FName::StringBufferSize, even if the OutSize parameter indicates the buffer is "
-		"smaller than this value. Use the templated ToString() or ToStringTruncate() functions to format the name "
-		"string into a pre-allocated array, or use the allocating ToString() functions that return an FString.")
-	uint32 ToString(TCHAR* Out, uint32 OutSize) const
-	{
-		return ToStringInternal(Out, StringBufferSize);
-	}
-
 	/**
 	 * Converts the FName to a string buffer, avoiding dynamic allocations.
 	 *
@@ -826,7 +831,7 @@ public:
 	/** True for FName(), FName(NAME_None) and FName("None") */
 	[[nodiscard]] FORCEINLINE bool IsNone() const
 	{
-#if PLATFORM_64BITS && !WITH_CASE_PRESERVING_NAME
+#if !WITH_CASE_PRESERVING_NAME
 		return ToUnstableInt() == 0;
 #else
 		return ComparisonIndex.IsNone() && GetNumber() == NAME_NO_NUMBER_INTERNAL;
@@ -844,6 +849,17 @@ public:
 	/** Paranoid sanity check, same as IsValid() */
 	[[nodiscard]] bool IsValidIndexFast() const { return IsValid(); }
 
+	/**
+	 * Checks to see if an internal number is valid, such as those provided to the FName(Name, Number) constructors.
+	 *
+	 * @param	InInternalNumber	The number to check.
+	 *
+	 * @return	true if the number is valid.
+	 */
+	[[nodiscard]] static constexpr bool IsValidInternalNumber(int32 InInternalNumber)
+	{
+		return InInternalNumber >= NAME_NO_NUMBER_INTERNAL;
+	}
 
 	/**
 	 * Checks to see that a given name-like string follows the rules that Unreal requires.
@@ -927,6 +943,14 @@ public:
 	[[nodiscard]] CORE_API int32 Compare( const FName& Other ) const;
 
 	/**
+	 * Compares name to passed in one. Sort is case-sensitive and alphabetical ascending.
+	 *
+	 * @param	Other	Name to compare this against
+	 * @return	< 0 is this < Other, 0 if this == Other, > 0 if this > Other
+	 */
+	[[nodiscard]] CORE_API int32 CompareSensitive( const FName& Other ) const;
+
+	/**
 	 * Fast non-alphabetical order that is only stable during this process' lifetime.
 	 *
 	 * @param	Other	Name to compare this against
@@ -957,10 +981,10 @@ public:
 	 * Create an FName with a hardcoded string index and (instance).
 	 *
 	 * @param N The hardcoded value the string portion of the name will have
-	 * @param InNumber The hardcoded value for the number portion of the name
+	 * @param InInternalNumber The hardcoded value for the number portion of the name, in internal format
 	 */
-	FORCEINLINE FName(EName Ename, int32 InNumber)
-		: FName(CreateNumberedNameIfNecessary(FNameEntryId::FromEName(Ename), InNumber))
+	FORCEINLINE FName(EName Ename, int32 InInternalNumber)
+		: FName(CreateNumberedNameIfNecessary(FNameEntryId::FromEName(Ename), InInternalNumber))
 	{
 	}
 
@@ -969,10 +993,10 @@ public:
 	 * Create an FName from an existing string, but with a different instance.
 	 *
 	 * @param Other The FName to take the string values from
-	 * @param InNumber The hardcoded value for the number portion of the name
+	 * @param InInternalNumber The hardcoded value for the number portion of the name, in internal format
 	 */
-	FORCEINLINE FName(FName Other, int32 InNumber)
-		: FName(CreateNumberedNameIfNecessary(Other.GetComparisonIndex(), Other.GetDisplayIndex(), InNumber))
+	FORCEINLINE FName(FName Other, int32 InInternalNumber)
+		: FName(CreateNumberedNameIfNecessary(Other.GetComparisonIndex(), Other.GetDisplayIndex(), InInternalNumber))
 	{
 	}
 
@@ -980,8 +1004,8 @@ public:
 	 * Create an FName from its component parts
 	 * Only call this if you *really* know what you're doing
 	 */
-	FORCEINLINE FName(FNameEntryId InComparisonIndex, FNameEntryId InDisplayIndex, int32 InNumber)
-		: FName(CreateNumberedNameIfNecessary(InComparisonIndex, InDisplayIndex, InNumber))
+	FORCEINLINE FName(FNameEntryId InComparisonIndex, FNameEntryId InDisplayIndex, int32 InInternalNumber)
+		: FName(CreateNumberedNameIfNecessary(InComparisonIndex, InDisplayIndex, InInternalNumber))
 	{
 	}
 
@@ -994,16 +1018,16 @@ public:
 	/**
 	 * Only call this if you *really* know what you're doing
 	 */
-	[[nodiscard]] static FName CreateFromDisplayId(FNameEntryId DisplayId, int32 Number)
+	[[nodiscard]] static FName CreateFromDisplayId(FNameEntryId DisplayId, int32 InInternalNumber)
 	{
 #if UE_FNAME_OUTLINE_NUMBER
 		checkSlow(ResolveEntry(DisplayId)->IsNumbered() == false); // This id should be unnumbered i.e. returned from GetDisplayIndex on an FName.
 #endif
-		return FName(GetComparisonIdFromDisplayId(DisplayId), DisplayId, Number);
+		return FName(GetComparisonIdFromDisplayId(DisplayId), DisplayId, InInternalNumber);
 	}
 
 #if UE_FNAME_OUTLINE_NUMBER
-	CORE_API static FName FindNumberedName(FNameEntryId DisplayId, int32 Number);
+	CORE_API static FName FindNumberedName(FNameEntryId DisplayId, int32 InInternalNumber);
 #endif //UE_FNAME_OUTLINE_NUMBER
 
 	/**
@@ -1087,41 +1111,39 @@ public:
 	 * When UE_FNAME_OUTLINE_NUMBER is set, will also add the combination of base string and number to the name table if it doesn't exist.
 	 *
 	 * @param Name Value for the string portion of the name
-	 * @param Number Value for the number portion of the name
+	 * @param InInternalNumber Value for the number portion of the name, in internal format
 	 */
-	CORE_API FName(const WIDECHAR* Name, int32 Number);
-	CORE_API FName(const ANSICHAR* Name, int32 Number);
-	CORE_API FName(const UTF8CHAR* Name, int32 Number);
-	CORE_API FName(int32 Len, const WIDECHAR* Name, int32 Number);
-	CORE_API FName(int32 Len, const ANSICHAR* Name, int32 Number);
-	CORE_API FName(int32 Len, const UTF8CHAR* Name, int32 Number);
+	CORE_API FName(const WIDECHAR* Name, int32 InInternalNumber);
+	CORE_API FName(const ANSICHAR* Name, int32 InInternalNumber);
+	CORE_API FName(const UTF8CHAR* Name, int32 InInternalNumber);
+	CORE_API FName(int32 Len, const WIDECHAR* Name, int32 InInternalNumber);
+	CORE_API FName(int32 Len, const ANSICHAR* Name, int32 InInternalNumber);
+	CORE_API FName(int32 Len, const UTF8CHAR* Name, int32 InInternalNumber);
 
-	inline FName(TStringView<ANSICHAR> View, int32 InNumber)
+	inline FName(TStringView<ANSICHAR> View, int32 InInternalNumber)
 		: FName(NoInit)
 	{
-		*this = FName(View.Len(), View.GetData(), InNumber);
+		*this = FName(View.Len(), View.GetData(), InInternalNumber);
 	}
-	inline FName(TStringView<WIDECHAR> View, int32 InNumber)
+	inline FName(TStringView<WIDECHAR> View, int32 InInternalNumber)
 		: FName(NoInit)
 	{
-		*this = FName(View.Len(), View.GetData(), InNumber);
+		*this = FName(View.Len(), View.GetData(), InInternalNumber);
 	}
-	inline FName(TStringView<UTF8CHAR> View, int32 InNumber)
+	inline FName(TStringView<UTF8CHAR> View, int32 InInternalNumber)
 		: FName(NoInit)
 	{
-		*this = FName(View.Len(), View.GetData(), InNumber);
+		*this = FName(View.Len(), View.GetData(), InInternalNumber);
 	}
 
 	/**
-	 * Create an FName. If FindType is FNAME_Find, and the string part of the name 
-	 * doesn't already exist, then the name will be NAME_None
+	 * Create an FName.
 	 *
 	 * @param Name Value for the string portion of the name
-	 * @param Number Value for the number portion of the name
-	 * @param FindType Action to take (see EFindName)
+	 * @param InInternalNumber Value for the number portion of the name, in internal format
 	 * @param bSplitName true if the trailing number should be split from the name when Number == NAME_NO_NUMBER_INTERNAL, or false to always use the name as-is
 	 */
-	CORE_API FName(const TCHAR* Name, int32 InNumber, bool bSplitName);
+	CORE_API FName(const TCHAR* Name, int32 InInternalNumber, bool bSplitName);
 
 	/**
 	 * Constructor used by FLinkerLoad when loading its name table; Creates an FName with an instance
@@ -1179,8 +1201,10 @@ public:
 
 	//@}
 
-	/** Run autotest on FNames. */
-	CORE_API static void AutoTest();
+	UE_DEPRECATED(5.8, "Tests for FName are registered with both test frameworks now.")
+	inline static void AutoTest()
+	{
+	}
 	
 	/**
 	 * Takes a string and breaks it down into a human readable string.
@@ -1256,6 +1280,9 @@ private:
 	template <typename StringBufferType>
 	FORCEINLINE void AppendStringInternal(StringBufferType& Out) const;
 
+	template <ESearchCase::Type SearchCase>
+	FORCEINLINE int32 CompareInternal(const FName& Other) const;
+
 	FORCEINLINE FNameEntryId GetDisplayIndexFast() const
 	{
 #if WITH_CASE_PRESERVING_NAME
@@ -1290,17 +1317,25 @@ private:
 
 	// These FNameEntryIds are passed in from user code so they must be non-numbered if Number != NAME_NO_NUMBER_INTERNAL
 #if UE_FNAME_OUTLINE_NUMBER
-	[[nodiscard]] CORE_API static FName CreateNumberedName(FNameEntryId ComparisonId, FNameEntryId DisplayId, int32 Number);
+	[[nodiscard]] CORE_API static FName CreateNumberedName(FNameEntryId ComparisonId, FNameEntryId DisplayId, int32 InInternalNumber);
 #endif
 
-	[[nodiscard]] FORCEINLINE static FName CreateNumberedNameIfNecessary(FNameEntryId ComparisonId, FNameEntryId DisplayId, int32 Number)
+	[[nodiscard]] FORCEINLINE static FName CreateNumberedNameIfNecessary(FNameEntryId ComparisonId, FNameEntryId DisplayId, int32 InInternalNumber)
 	{
 #if UE_FNAME_OUTLINE_NUMBER
-		if (Number != NAME_NO_NUMBER_INTERNAL)
+		if (InInternalNumber != NAME_NO_NUMBER_INTERNAL)
 		{
 			// We need to store a new entry in the name table
-			return CreateNumberedName(ComparisonId, DisplayId, Number);
+			return CreateNumberedName(ComparisonId, DisplayId, InInternalNumber);
 		}
+
+#if DO_CHECK
+		if (!IsValidInternalNumber(InInternalNumber))
+		{
+			ReportInvalidInternalNumber(ComparisonId, InInternalNumber);
+		}
+#endif
+
 		// Otherwise we can just set the index members
 #endif
 		FName Out;
@@ -1309,14 +1344,14 @@ private:
 		Out.DisplayIndex = DisplayId;
 #endif
 #if !UE_FNAME_OUTLINE_NUMBER
-		Out.Number = Number;
+		Out.Number = InInternalNumber;
 #endif
 		return Out;
 	}
 
-	[[nodiscard]] FORCEINLINE static FName CreateNumberedNameIfNecessary(FNameEntryId ComparisonId, int32 Number)
+	[[nodiscard]] UE_REWRITE static FName CreateNumberedNameIfNecessary(FNameEntryId ComparisonId, int32 InInternalNumber)
 	{
-		return CreateNumberedNameIfNecessary(ComparisonId, ComparisonId, Number);
+		return CreateNumberedNameIfNecessary(ComparisonId, ComparisonId, InInternalNumber);
 	}
 	
 	
@@ -1366,8 +1401,12 @@ private:
 	}
 	[[nodiscard]] friend FORCEINLINE uint32 GetTypeHash(FName Name)
 	{
-		return GetTypeHash(Name.GetComparisonIndex()) + Name.GetNumber();
+		return GetTypeHashWithNumber(Name.GetComparisonIndex(), Name.GetNumber());
 	}
+#endif
+
+#if DO_CHECK
+	[[noreturn]] CORE_API static void ReportInvalidInternalNumber(FNameEntryId ComparisonId, int32 InternalNumber);
 #endif
 
 public:

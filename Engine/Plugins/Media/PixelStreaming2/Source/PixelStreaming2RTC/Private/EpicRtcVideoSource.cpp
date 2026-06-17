@@ -44,6 +44,15 @@ namespace UE::PixelStreaming2
 		static uint16_t FrameId = 1;
 
 		TRefCountPtr<EpicRtcVideoBufferInterface> FrameBuffer = VideoCapturer->GetFrameBuffer();
+#if PLATFORM_ANDROID
+		// Android uses the internal EpicRtc coders which require I420 frames
+		TRefCountPtr<EpicRtcVideoBufferInterface> OldFrameBuffer = FrameBuffer;
+		FrameBuffer = OldFrameBuffer->ToI420();
+		if (!FrameBuffer)
+		{
+			return;
+		}
+#endif
 
 		EpicRtcVideoFrame Frame = {
 			._id = FrameId++,
@@ -55,7 +64,7 @@ namespace UE::PixelStreaming2
 
 		if (!Track->PushFrame(Frame))
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Unable to push Video frame id: %d"), Frame._id);
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Unable to push Video frame id: %d", Frame._id);
 		}
 	}
 } // namespace UE::PixelStreaming2

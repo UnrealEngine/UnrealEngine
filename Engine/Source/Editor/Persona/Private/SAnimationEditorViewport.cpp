@@ -14,6 +14,7 @@
 #include "Animation/AnimMontage.h"
 #include "Preferences/PersonaOptions.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "SceneInterface.h"
 
 #include "SAnimationScrubPanel.h"
 #include "SAnimMontageScrubPanel.h"
@@ -85,22 +86,22 @@ void SAnimationEditorViewport::Construct(const FArguments& InArgs, const FAnimat
 	if (ScenePtr.IsValid())
 	{
 		UWorld* World = ScenePtr->GetWorld();
-		if (World != nullptr)
+		if (World != nullptr && GWorld != nullptr && GWorld->Scene != nullptr)
 		{
-			World->ChangeFeatureLevel(GWorld->GetFeatureLevel());
+			World->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 		}
 	}
 
 	UEditorEngine* Editor = (UEditorEngine*)GEngine;
-	PreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda(
-		[PreviewScenePtrWeak = PreviewScenePtr](ERHIFeatureLevel::Type NewFeatureLevel)
+	PreviewFeatureLevelChangedHandle = Editor->OnPreviewShaderPlatformChanged().AddLambda(
+		[PreviewScenePtrWeak = PreviewScenePtr](EShaderPlatform NewShaderPlatform)
 		{
 			if (TSharedPtr<IPersonaPreviewScene> ScenePtr = PreviewScenePtrWeak.Pin())
 			{
 				UWorld* World = ScenePtr->GetWorld();
 				if (World != nullptr)
 				{
-					World->ChangeFeatureLevel(NewFeatureLevel);
+					World->ShaderPlatformChanged(NewShaderPlatform);
 				}
 			}
 		});
@@ -109,7 +110,7 @@ void SAnimationEditorViewport::Construct(const FArguments& InArgs, const FAnimat
 SAnimationEditorViewport::~SAnimationEditorViewport()
 {
 	UEditorEngine* Editor = (UEditorEngine*)GEngine;
-	Editor->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+	Editor->OnPreviewShaderPlatformChanged().Remove(PreviewFeatureLevelChangedHandle);
 }
 
 void SAnimationEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
@@ -397,20 +398,6 @@ SAnimationEditorViewportTabBody::SAnimationEditorViewportTabBody()
 	, SectionsDisplayMode(ESectionDisplayMode::None)
 {
 	CreatePinnedCommands();
-}
-
-SAnimationEditorViewportTabBody::~SAnimationEditorViewportTabBody()
-{
-	// Close viewport
-	if (LevelViewportClient.IsValid())
-	{
-		LevelViewportClient->Viewport = nullptr;
-	}
-
-	// Release our reference to the viewport client
-	LevelViewportClient.Reset();
-
-	PendingTransaction.Reset();
 }
 
 bool SAnimationEditorViewportTabBody::CanUseGizmos() const
@@ -1121,6 +1108,12 @@ void SAnimationEditorViewportTabBody::BindCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &SAnimationEditorViewportTabBody::IsBoneDrawModeSet, (int32)EBoneDrawMode::All));
 
+	CommandList.MapAction(
+		ViewportShowMenuCommands.ToggleShowBoneDrawAll,
+		FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::ToggleShowAllBones),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SAnimationEditorViewportTabBody::IsBoneDrawModeSet, (int32)EBoneDrawMode::All));
+
 	CommandList.EndGroup();
 
 	// Set bone local axes mode
@@ -1157,12 +1150,6 @@ void SAnimationEditorViewportTabBody::BindCommands()
 		ViewportShowMenuCommands.ResetClothSimulation,
 		FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::OnResetClothSimulation),
 		FCanExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::IsClothSimulationEnabled));
-
-	CommandList.MapAction( 
-		ViewportShowMenuCommands.EnableCollisionWithAttachedClothChildren,
-		FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::OnEnableCollisionWithAttachedClothChildren),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &SAnimationEditorViewportTabBody::IsEnablingCollisionWithAttachedClothChildren));
 
 	CommandList.MapAction(
 		ViewportShowMenuCommands.PauseClothWithAnim,
@@ -1286,7 +1273,7 @@ void SAnimationEditorViewportTabBody::BindCommands()
 	CommandList.MapAction(
 		ViewportShowMenuCommands.DoNotVisualizeRootMotion,
 		FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::SetVisualizeRootMotionMode, EVisualizeRootMotionMode::None),
-		FIsActionChecked::CreateSP(this, &SAnimationEditorViewportTabBody::CanVisualizeRootMotion),
+		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &SAnimationEditorViewportTabBody::IsVisualizeRootMotionModeSet, EVisualizeRootMotionMode::None));
 
 	CommandList.MapAction(
@@ -1717,6 +1704,18 @@ bool SAnimationEditorViewportTabBody::IsBoneDrawModeSet(int32 BoneDrawMode) cons
 	}
 
 	return false;
+}
+
+void SAnimationEditorViewportTabBody::ToggleShowAllBones()
+{
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		const EBoneDrawMode::Type DrawMode = IsBoneDrawModeSet(static_cast<int32>(EBoneDrawMode::All)) ? 
+			EBoneDrawMode::None : 
+			EBoneDrawMode::All;
+
+		AnimViewportClient->SetBoneDrawMode(DrawMode);
+	}
 }
 
 void SAnimationEditorViewportTabBody::OnSetLocalAxesMode(int32 LocalAxesMode)
@@ -2380,6 +2379,60 @@ void SAnimationEditorViewportTabBody::ToggleRotateCameraToFollowBone()
 	}
 }
 
+EAxis::Type SAnimationEditorViewportTabBody::GetBoneAsCameraAxis(FAnimationViewportClient::EDirection Direction) const
+{
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->GetBoneAsCameraAxis(Direction);
+	}
+
+	return EAxis::Type::None;
+}
+
+UE::Math::TVector<double> SAnimationEditorViewportTabBody::GetBoneAsCameraPositionOffset() const
+{
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->GetBoneAsCameraPositionOffset();
+	}
+
+	return UE::Math::TVector<double>::Zero();
+}
+
+FRotator SAnimationEditorViewportTabBody::GetBoneAsCameraRotationOffset() const
+{
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->GetBoneAsCameraRotationOffset();
+	}
+
+	return FRotator();
+}
+
+void SAnimationEditorViewportTabBody::SetBoneAsCameraAxis(FAnimationViewportClient::EDirection Direction, EAxis::Type Axis)
+{
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->SetBoneAsCameraAxis(Direction, Axis);
+	}
+}
+
+void SAnimationEditorViewportTabBody::SetBoneAsCameraPositionOffset(UE::Math::TVector<double> Offset)
+{
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->SetBoneAsCameraPositionOffset(Offset);
+	}
+}
+
+void SAnimationEditorViewportTabBody::SetBoneAsCameraRotationOffset(const FRotator& Offset)
+{
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->SetBoneAsCameraRotationOffset(Offset);
+	}
+}
+
 bool SAnimationEditorViewportTabBody::GetShouldRotateCameraToFollowBone() const
 {
 	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
@@ -2702,29 +2755,6 @@ void SAnimationEditorViewportTabBody::SetGravityScale(float SliderPos)
 float SAnimationEditorViewportTabBody::GetGravityScaleSliderValue() const
 {
 	return GetPreviewScene()->GetGravityScale();
-}
-
-void SAnimationEditorViewportTabBody::OnEnableCollisionWithAttachedClothChildren()
-{
-	UDebugSkelMeshComponent* PreviewComponent = GetPreviewScene()->GetPreviewMeshComponent();
-
-	if( PreviewComponent )
-	{
-		PreviewComponent->bCollideWithAttachedChildren = !PreviewComponent->bCollideWithAttachedChildren;
-		RefreshViewport();
-	}
-}
-
-bool SAnimationEditorViewportTabBody::IsEnablingCollisionWithAttachedClothChildren() const
-{
-	UDebugSkelMeshComponent* PreviewComponent = GetPreviewScene()->GetPreviewMeshComponent();
-
-	if( PreviewComponent )
-	{
-		return PreviewComponent->bCollideWithAttachedChildren;
-	}
-
-	return false;
 }
 
 void SAnimationEditorViewportTabBody::OnSetSectionsDisplayMode(ESectionDisplayMode DisplayMode)

@@ -88,7 +88,7 @@ bool FAvaTransitionTaskViewModel::IsEnabled() const
 
 EVisibility FAvaTransitionTaskViewModel::GetBreakpointVisibility() const
 {
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	const UAvaTransitionTreeEditorData* EditorData = GetEditorData();
 	if (EditorData && EditorData->HasAnyBreakpoint(GetNodeId()))
 	{
@@ -100,7 +100,7 @@ EVisibility FAvaTransitionTaskViewModel::GetBreakpointVisibility() const
 
 FText FAvaTransitionTaskViewModel::GetBreakpointTooltip() const
 {
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	if (const UAvaTransitionTreeEditorData* EditorData = GetEditorData())
 	{
 		const bool bHasBreakpointOnEnter = EditorData->HasBreakpoint(GetNodeId(), EStateTreeBreakpointType::OnEnter);
@@ -120,7 +120,8 @@ FText FAvaTransitionTaskViewModel::GetBreakpointTooltip() const
 			return LOCTEXT("BreakpointOnExitTooltip","Break when exiting task");
 		}
 	}
-#endif
+#endif // UE_AVA_WITH_TRANSITION_DEBUG
+
 	return FText::GetEmpty();
 }
 

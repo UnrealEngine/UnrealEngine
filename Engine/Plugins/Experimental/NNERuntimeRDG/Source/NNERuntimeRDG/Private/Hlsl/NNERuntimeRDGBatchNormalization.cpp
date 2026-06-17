@@ -48,7 +48,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if (OutputTensorDescs.Num() > 1)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("BatchNormalization: Only supported in inference mode at the moment, supporting no more than one output."));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "BatchNormalization: Only supported in inference mode at the moment, supporting no more than one output.");
 				return false;
 			}
 			
@@ -112,7 +112,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			TShaderMapRef<TBatchNormalizationCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorBatchNormalization, "NNE.Operator.Hlsl.BatchNormalization");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorBatchNormalization);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,

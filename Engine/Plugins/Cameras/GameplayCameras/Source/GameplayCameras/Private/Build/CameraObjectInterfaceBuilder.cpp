@@ -19,45 +19,10 @@ namespace UE::Cameras
 namespace Internal
 {
 
-template<typename CameraParameterOrVariableReference>
-bool MatchesVariableType(ECameraVariableType VariableType)
-{
-	return false;
-}
-
-template<typename CameraParameterOrVariableReference>
-FText GetVariableTypeAsText()
-{
-	return FText();
-}
-
-#define UE_CAMERA_VARIABLE_FOR_TYPE(ValueType, ValueName)\
-	template<>\
-	bool MatchesVariableType<F##ValueName##CameraVariableReference>(ECameraVariableType VariableType)\
-	{\
-		return VariableType == ECameraVariableType::ValueName;\
-	}\
-	template<>\
-	bool MatchesVariableType<F##ValueName##CameraParameter>(ECameraVariableType VariableType)\
-	{\
-		return VariableType == ECameraVariableType::ValueName;\
-	}\
-	template<>\
-	FText GetVariableTypeAsText<F##ValueName##CameraVariableReference>()\
-	{\
-		return UEnum::GetDisplayValueAsText(ECameraVariableType::ValueName);\
-	}\
-	template<>\
-	FText GetVariableTypeAsText<F##ValueName##CameraParameter>()\
-	{\
-		return UEnum::GetDisplayValueAsText(ECameraVariableType::ValueName);\
-	}
-UE_CAMERA_VARIABLE_FOR_ALL_TYPES()
-#undef UE_CAMERA_VARIABLE_FOR_TYPE
-
 struct FInterfaceParameterBindingBuilder
 {
 	UBaseCameraObject* CameraObject;
+	TMap<const UCameraNode*, FCameraNodeParameterInfos> BuiltCameraNodeParameters;
 
 	FInterfaceParameterBindingBuilder(FCameraObjectInterfaceBuilder& InOwner)
 		: Owner(InOwner)
@@ -72,427 +37,189 @@ struct FInterfaceParameterBindingBuilder
 
 	void ReportError(UObject* Object, FText&& ErrorMessage)
 	{
-		Owner.BuildLog.AddMessage(EMessageSeverity::Error, MoveTemp(ErrorMessage));
+		Owner.BuildContext.BuildLog.AddMessage(EMessageSeverity::Error, MoveTemp(ErrorMessage));
 	}
 
-	template<typename CameraParameterOrVariableReferenceType>
-	void SetCameraParameterOrVariableReferenceOverride(
-			const UCameraObjectInterfaceBlendableParameter* BlendableParameter,
-			FStructProperty* TargetProperty,
-			CameraParameterOrVariableReferenceType* CameraParameterOrVariableReferencePtr)
+	void SetParameterOverride(
+			UCameraObjectInterfaceBlendableParameter* SourceParameter,
+			UCameraNode* TargetNode,
+			FName TargetNodeParameterName)
 	{
-		using VariableAssetType = typename CameraParameterOrVariableReferenceType::VariableAssetType;
-		using ValueType = typename VariableAssetType::ValueType;
-
-		ensure(BlendableParameter->PrivateVariableID.IsValid());
-		ensure(BlendableParameter->TargetPropertyName == TargetProperty->GetFName());
-
-		const bool bIsValid = CheckIfParameterCanBeOverridden(BlendableParameter, CameraParameterOrVariableReferencePtr);
-		if (!bIsValid)
+		const FCameraNodeBlendableParameterInfo* TargetParameterInfo = FindBlendableParameter(TargetNode, TargetNodeParameterName);
+		if (!TargetParameterInfo)
 		{
+			ReportError(
+					TargetNode,
+					FText::Format(LOCTEXT(
+							"InvalidConnectionTargetProperty",
+							"Invalid connection to property '{0}' on '{1}', no such property found."),
+						FText::FromName(TargetNodeParameterName),
+						FText::FromName(TargetNode->GetFName())));
 			return;
 		}
 
-		UObject* TargetNode = BlendableParameter->Target;
-		FCameraVariableID PreviousVariableID = FindOldDrivingVariableID(TargetProperty->GetFName(), TargetNode);
-		if (PreviousVariableID != BlendableParameter->PrivateVariableID)
+		if (TargetParameterInfo->VariableType != SourceParameter->VariableType ||
+				TargetParameterInfo->BlendableStructType != SourceParameter->BlendableStructType)
+		{
+			ReportError(
+					TargetNode,
+					FText::Format(LOCTEXT(
+							"ConnectionVariableTypeMismatch",
+							"Invalid connection to property '{0}' on '{1}', expected type '{2}' but is '{3}'."),
+						FText::FromName(TargetNodeParameterName),
+						FText::FromName(TargetNode->GetFName()),
+						UEnum::GetDisplayValueAsText(SourceParameter->VariableType),
+						UEnum::GetDisplayValueAsText(TargetParameterInfo->VariableType)));
+			return;
+		}
+
+		if (!TargetParameterInfo->OverrideVariableID)
+		{
+			ReportError(
+					TargetNode,
+					FText::Format(LOCTEXT(
+							"InvalidConnectionTargetVariableID",
+							"Can't connect to property '{0}' on '{1}', no camera variable ID storage available."),
+						FText::FromName(TargetNodeParameterName),
+						FText::FromName(TargetNode->GetFName())));
+			return;
+		}
+
+		if (TargetParameterInfo->OverrideVariableID->IsValid())
+		{
+			ReportError(
+					TargetNode,
+					FText::Format(LOCTEXT(
+							"ConnectionTargetVariableIDAlreadyUsed",
+							"Can't connect to property '{0}' on '{1}', it is already connected with something else."),
+						FText::FromName(TargetNodeParameterName),
+						FText::FromName(TargetNode->GetFName())));
+			return;
+		}
+
+		ensure(SourceParameter->PrivateVariableID.IsValid());
+		FCameraVariableID PreviousVariableID = FindOldDrivingVariableID(TargetNode, TargetNodeParameterName);
+		if (PreviousVariableID != SourceParameter->PrivateVariableID)
 		{
 			TargetNode->Modify();
 		}
-
-		CameraParameterOrVariableReferencePtr->VariableID = BlendableParameter->PrivateVariableID;
+		*TargetParameterInfo->OverrideVariableID = SourceParameter->PrivateVariableID;
 	}
 
-	template<typename VariableAssetType>
-	void SetCustomBlendableParameterOverride(
-			const UCameraObjectInterfaceBlendableParameter* BlendableParameter,
-			const FCustomCameraNodeParameterInfos::FBlendableParameterInfo& CustomParameter)
+	void SetParameterOverride(
+			UCameraObjectInterfaceDataParameter* SourceParameter,
+			UCameraNode* TargetNode,
+			FName TargetNodeParameterName)
 	{
-		using ValueType = typename VariableAssetType::ValueType;
-
-		ensure(BlendableParameter->PrivateVariableID.IsValid());
-		ensure(BlendableParameter->TargetPropertyName == CustomParameter.ParameterName);
-
-		const bool bIsValid = CheckIfParameterCanBeOverridden(BlendableParameter, CustomParameter);
-		if (!bIsValid)
+		const FCameraNodeDataParameterInfo* TargetParameterInfo = FindDataParameter(TargetNode, TargetNodeParameterName);
+		if (!TargetParameterInfo)
 		{
+			ReportError(
+					TargetNode,
+					FText::Format(LOCTEXT(
+							"InvalidConnectionTargetProperty",
+							"Invalid connection to property '{0}' on '{1}', no such property found."),
+						FText::FromName(TargetNodeParameterName),
+						FText::FromName(TargetNode->GetFName())));
 			return;
 		}
 
-		UObject* TargetNode = BlendableParameter->Target;
-		FCameraVariableID PreviousVariableID = FindOldDrivingVariableID(CustomParameter.ParameterName, TargetNode);
-		if (PreviousVariableID != BlendableParameter->PrivateVariableID)
+		if (TargetParameterInfo->DataType != SourceParameter->DataType ||
+				TargetParameterInfo->DataContainerType != SourceParameter->DataContainerType ||
+				TargetParameterInfo->DataTypeObject != SourceParameter->DataTypeObject)
+		{
+			ReportError(
+					TargetNode,
+					FText::Format(LOCTEXT(
+							"ConnectionDataTypeMismatch",
+							"Invalid connection to property '{0}' on '{1}', expected type '{2}' but is '{3}'."),
+						FText::FromName(TargetNodeParameterName),
+						FText::FromName(TargetNode->GetFName()),
+						UEnum::GetDisplayValueAsText(SourceParameter->DataType),
+						UEnum::GetDisplayValueAsText(TargetParameterInfo->DataType)));
+			return;
+		}
+
+		if (!TargetParameterInfo->OverrideDataID)
+		{
+			ReportError(
+					TargetNode,
+					FText::Format(LOCTEXT(
+							"InvalidConnectionTargetDataID",
+							"Can't connect to property '{0}' on '{1}', no camera data ID storage available."),
+						FText::FromName(TargetNodeParameterName),
+						FText::FromName(TargetNode->GetFName())));
+			return;
+		}
+
+		if (TargetParameterInfo->OverrideDataID->IsValid())
+		{
+			ReportError(
+					TargetNode,
+					FText::Format(LOCTEXT(
+							"ConnectionTargetDataIDAlreadyUsed",
+							"Can't connect to property '{0}' on '{1}', it is already connected with something else."),
+						FText::FromName(TargetNodeParameterName),
+						FText::FromName(TargetNode->GetFName())));
+			return;
+		}
+
+		ensure(SourceParameter->PrivateDataID.IsValid());
+		FCameraContextDataID PreviousDataID = FindOldDrivingDataID(TargetNode, TargetNodeParameterName);
+		if (PreviousDataID != SourceParameter->PrivateDataID)
 		{
 			TargetNode->Modify();
 		}
-
-		(*CustomParameter.OverrideVariableID) = BlendableParameter->PrivateVariableID;
-	}
-
-	void SetCustomBlendableStructParameterOverride(
-			const UCameraObjectInterfaceBlendableParameter* BlendableParameter,
-			const FCustomCameraNodeParameterInfos::FBlendableParameterInfo& CustomParameter)
-	{
-		ensure(BlendableParameter->PrivateVariableID.IsValid());
-		ensure(BlendableParameter->TargetPropertyName == CustomParameter.ParameterName);
-
-		const bool bIsValid = CheckIfParameterCanBeOverridden(BlendableParameter, CustomParameter);
-		if (!bIsValid)
-		{
-			return;
-		}
-
-		// Also ensure the struct type is compatible.
-		if (CustomParameter.BlendableStructType != BlendableParameter->BlendableStructType)
-		{
-			ReportError(BlendableParameter->Target,
-					FText::Format(
-						LOCTEXT(
-							"IncompatibleBlendableStructType", 
-							"Invalid interface parameter '{0}', driving property '{1}' on '{2}': expected type {3} but was {4}"),
-						FText::FromString(BlendableParameter->InterfaceParameterName),
-						FText::FromName(BlendableParameter->TargetPropertyName),
-						FText::FromName(BlendableParameter->Target->GetFName()),
-#if WITH_EDITORONLY_DATA
-						CustomParameter.BlendableStructType->GetDisplayNameText(),
-						BlendableParameter->BlendableStructType->GetDisplayNameText()
-#else
-						FText::FromName(CustomParameter.BlendableStructType->GetFName()),
-						FText::FromName(BlendableParameter->BlendableStructType->GetFName())
-#endif
-						));
-			return;
-		}
-
-		UObject* TargetNode = BlendableParameter->Target;
-		FCameraVariableID PreviousVariableID = FindOldDrivingVariableID(CustomParameter.ParameterName, TargetNode);
-		if (PreviousVariableID != BlendableParameter->PrivateVariableID)
-		{
-			TargetNode->Modify();
-		}
-
-		(*CustomParameter.OverrideVariableID) = BlendableParameter->PrivateVariableID;
-	}
-
-	void SetDataContextPropertyOverride(
-			const UCameraObjectInterfaceDataParameter* DataParameter,
-			FProperty* TargetProperty,
-			FCameraContextDataID* OverrideDataID)
-	{
-		ensure(DataParameter->PrivateDataID);
-
-		const bool bIsValid = CheckIfParameterCanBeOverridden(DataParameter, TargetProperty, OverrideDataID);
-		if (!bIsValid)
-		{
-			return;
-		}
-
-		UObject* TargetNode = DataParameter->Target;
-		FCameraContextDataID PreviousDataID = FindOldDrivingDataID(TargetProperty->GetFName(), TargetNode);
-		if (PreviousDataID != DataParameter->PrivateDataID)
-		{
-			TargetNode->Modify();
-		}
-
-		(*OverrideDataID) = DataParameter->PrivateDataID;
-	}
-
-	void SetCustomDataParameterOverride(
-			const UCameraObjectInterfaceDataParameter* DataParameter,
-			const FCustomCameraNodeParameterInfos::FDataParameterInfo& CustomParameter)
-	{
-		ensure(DataParameter->PrivateDataID);
-		ensure(DataParameter->TargetPropertyName == CustomParameter.ParameterName);
-
-		const bool bIsValid = CheckIfParameterCanBeOverridden(DataParameter, CustomParameter);
-		if (!bIsValid)
-		{
-			return;
-		}
-
-		UObject* TargetNode = DataParameter->Target;
-		FCameraContextDataID PreviousDataID = FindOldDrivingDataID(CustomParameter.ParameterName, TargetNode);
-		if (PreviousDataID != DataParameter->PrivateDataID)
-		{
-			TargetNode->Modify();
-		}
-
-		(*CustomParameter.OverrideDataID) = DataParameter->PrivateDataID;
+		*TargetParameterInfo->OverrideDataID = SourceParameter->PrivateDataID;
 	}
 
 private:
 
-	FCameraVariableID FindOldDrivingVariableID(FName ForParameterName, UObject* ForObject)
+	const FCameraNodeParameterInfos& GetCameraNodeParameterInfos(UCameraNode* CameraNode)
+	{
+		const FCameraNodeParameterInfos* CameraNodeParameters = BuiltCameraNodeParameters.Find(CameraNode);
+		if (CameraNodeParameters)
+		{
+			return *CameraNodeParameters;
+		}
+		
+		FCameraNodeParameterInfos& NewCameraNodeParameters = BuiltCameraNodeParameters.Add(CameraNode);
+		NewCameraNodeParameters.BuildFrom(CameraNode);
+		return NewCameraNodeParameters;
+	}
+
+	const FCameraNodeBlendableParameterInfo* FindBlendableParameter(UCameraNode* CameraNode, FName ParameterName)
+	{
+		const FCameraNodeParameterInfos& CameraNodeParameters = GetCameraNodeParameterInfos(CameraNode);
+		return CameraNodeParameters.FindBlendableParameter(ParameterName);
+	}
+
+	const FCameraNodeDataParameterInfo* FindDataParameter(UCameraNode* CameraNode, FName ParameterName)
+	{
+		const FCameraNodeParameterInfos& CameraNodeParameters = GetCameraNodeParameterInfos(CameraNode);
+		return CameraNodeParameters.FindDataParameter(ParameterName);
+	}
+
+private:
+
+	FCameraVariableID FindOldDrivingVariableID(UObject* ForObject, FName ForParameterName)
 	{
 		using FDrivenParameterKey = FCameraObjectInterfaceBuilder::FDrivenParameterKey;
 
-		FDrivenParameterKey ParameterKey{ ForParameterName, ForObject };
+		FDrivenParameterKey ParameterKey{ ForObject, ForParameterName };
 		FCameraVariableID ReusedVariableID;
 		Owner.OldDrivenBlendableParameters.RemoveAndCopyValue(ParameterKey, ReusedVariableID);
 		return ReusedVariableID;
 	}
 
-	FCameraContextDataID FindOldDrivingDataID(FName ForParameterName, UObject* ForObject)
+	FCameraContextDataID FindOldDrivingDataID(UObject* ForObject, FName ForParameterName)
 	{
 		using FDrivenParameterKey = FCameraObjectInterfaceBuilder::FDrivenParameterKey;
 
-		FDrivenParameterKey ParameterKey{ ForParameterName, ForObject };
+		FDrivenParameterKey ParameterKey{ ForObject, ForParameterName };
 		FCameraContextDataID ReusedDataID;
 		Owner.OldDrivenDataParameters.RemoveAndCopyValue(ParameterKey, ReusedDataID);
 		return ReusedDataID;
-	}
-
-	template<typename CameraParameterOrVariableReferenceType>
-	bool CheckIfParameterCanBeOverridden(
-			const UCameraObjectInterfaceBlendableParameter* BlendableParameter, 
-			CameraParameterOrVariableReferenceType* CameraParameterOrVariableReference)
-	{
-		if (!MatchesVariableType<CameraParameterOrVariableReferenceType>(BlendableParameter->ParameterType))
-		{
-			ReportError(BlendableParameter->Target,
-					FText::Format(
-						LOCTEXT(
-							"BlendableParameterTypeMismatch",
-							"Camera node parameter '{0}.{1}' of type {2} is not compatible with camera rig parameter '{3}' of type {4}"),
-						FText::FromName(BlendableParameter->Target->GetFName()), 
-						FText::FromName(BlendableParameter->TargetPropertyName),
-						GetVariableTypeAsText<CameraParameterOrVariableReferenceType>(),
-						FText::FromString(BlendableParameter->InterfaceParameterName),
-						UEnum::GetDisplayValueAsText(BlendableParameter->ParameterType)));
-			return false;
-		}
-		if (CameraParameterOrVariableReference->Variable != nullptr)
-		{
-			ReportError(BlendableParameter->Target,
-					FText::Format(
-						LOCTEXT(
-							"BlendableParameterDrivenTwice", 
-							"Camera node parameter '{0}.{1}' is both exposed and driven by a variable!"),
-						FText::FromName(BlendableParameter->Target->GetFName()), 
-						FText::FromName(BlendableParameter->TargetPropertyName)));
-			return false;
-		}
-
-		return CheckIfParameterCanBeOverridden(BlendableParameter, &CameraParameterOrVariableReference->VariableID);
-	}
-
-	bool CheckIfParameterCanBeOverridden(
-			const UCameraObjectInterfaceBlendableParameter* BlendableParameter, 
-			const FCustomCameraNodeParameterInfos::FBlendableParameterInfo& CustomParameter)
-	{
-		if (BlendableParameter->ParameterType != CustomParameter.ParameterType)
-		{
-			ReportError(BlendableParameter->Target,
-					FText::Format(
-						LOCTEXT(
-							"BlendableParameterTypeMismatch",
-							"Camera node parameter '{0}.{1}' of type {2} is not compatible with camera rig parameter '{3}' of type {4}"),
-						FText::FromName(BlendableParameter->Target->GetFName()), 
-						FText::FromName(CustomParameter.ParameterName),
-						UEnum::GetDisplayValueAsText(CustomParameter.ParameterType),
-						FText::FromString(BlendableParameter->InterfaceParameterName),
-						UEnum::GetDisplayValueAsText(BlendableParameter->ParameterType)));
-			return false;
-		}
-		if (CustomParameter.OverrideVariable != nullptr)
-		{
-			ReportError(BlendableParameter->Target,
-					FText::Format(
-						LOCTEXT(
-							"BlendableParameterDrivenTwice", 
-							"Camera node parameter '{0}.{1}' is both exposed and driven by a variable!"),
-						FText::FromName(BlendableParameter->Target->GetFName()), 
-						FText::FromName(BlendableParameter->TargetPropertyName)));
-			return false;
-		}
-
-		return CheckIfParameterCanBeOverridden(BlendableParameter, CustomParameter.OverrideVariableID);
-	}
-
-	bool CheckIfParameterCanBeOverridden(
-			const UCameraObjectInterfaceBlendableParameter* BlendableParameter, 
-			FCameraVariableID* VariableID)
-	{
-		if (!VariableID)
-		{
-			ReportError(BlendableParameter->Target,
-					FText::Format(
-						LOCTEXT(
-							"BlendableParameterMissingOverrideID", 
-							"Camera node parameter '{0}.{1}' cannot be overriden by a parameter"),
-						FText::FromName(BlendableParameter->Target->GetFName()), 
-						FText::FromName(BlendableParameter->TargetPropertyName)));
-			return false;
-		}
-		if (VariableID->IsValid())
-		{
-			ReportError(BlendableParameter->Target,
-					FText::Format(
-						LOCTEXT(
-							"BlendableParameterDrivenTwice", 
-							"Camera node parameter '{0}.{1}' is both exposed and driven by a variable!"),
-						FText::FromName(BlendableParameter->Target->GetFName()), 
-						FText::FromName(BlendableParameter->TargetPropertyName)));
-			return false;
-		}
-		return true;
-	}
-
-	bool CheckIfParameterCanBeOverridden(
-			const UCameraObjectInterfaceDataParameter* DataParameter,
-			const FCustomCameraNodeParameterInfos::FDataParameterInfo& CustomParameter)
-	{
-		if (DataParameter->DataType != CustomParameter.ParameterType)
-		{
-			ReportError(DataParameter->Target,
-					FText::Format(
-						LOCTEXT(
-							"DataParameterTypeMismatch",
-							"Camera node parameter '{0}.{1}' of type {2} is not compatible with camera rig parameter '{3}' of type {4}"),
-						FText::FromName(DataParameter->Target->GetFName()), 
-						FText::FromName(CustomParameter.ParameterName),
-						UEnum::GetDisplayValueAsText(CustomParameter.ParameterType),
-						FText::FromString(DataParameter->InterfaceParameterName),
-						UEnum::GetDisplayValueAsText(DataParameter->DataType)));
-			return false;
-		}
-		if (DataParameter->DataContainerType != CustomParameter.ParameterContainerType)
-		{
-			ReportError(DataParameter->Target,
-					FText::Format(
-						LOCTEXT(
-							"DataParameterContainerTypeMismatch",
-							"Camera node parameter '{0}.{1}' has a different container type than camera rig parameter '{2}' ({3} vs {4})"),
-						FText::FromName(DataParameter->Target->GetFName()), 
-						FText::FromName(CustomParameter.ParameterName),
-						FText::FromString(DataParameter->InterfaceParameterName),
-						UEnum::GetDisplayValueAsText(CustomParameter.ParameterContainerType),
-						UEnum::GetDisplayValueAsText(DataParameter->DataContainerType)));
-			return false;
-		}
-
-		return CheckIfParameterCanBeOverridden(DataParameter, CustomParameter.OverrideDataID);
-	}
-
-	bool CheckIfParameterCanBeOverridden(
-			const UCameraObjectInterfaceDataParameter* DataParameter,
-			const FProperty* TargetProperty,
-			FCameraContextDataID* DataID)
-	{
-		bool bDataContainerTypeMatches = false;
-		switch (DataParameter->DataContainerType)
-		{
-			case ECameraContextDataContainerType::Array:
-				if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(TargetProperty))
-				{
-					TargetProperty = ArrayProperty->Inner;
-					bDataContainerTypeMatches = true;
-				}
-				break;
-			default:
-				bDataContainerTypeMatches = 
-					!TargetProperty->IsA<FArrayProperty>() && 
-					!TargetProperty->IsA<FMapProperty>() && 
-					!TargetProperty->IsA<FSetProperty>();
-				break;
-		}
-		if (!bDataContainerTypeMatches)
-		{
-			ReportError(DataParameter->Target,
-					FText::Format(
-						LOCTEXT(
-							"DataParameterContainerTypeMismatch",
-							"Camera node parameter '{0}.{1}' has a different container type than camera rig parameter '{2}' ({3} vs {4})"),
-						FText::FromName(DataParameter->Target->GetFName()), 
-						FText::FromName(TargetProperty->GetFName()),
-						FText::FromString(DataParameter->InterfaceParameterName),
-						TargetProperty->GetClass()->GetDisplayNameText(),
-						UEnum::GetDisplayValueAsText(DataParameter->DataContainerType)));
-			return false;
-		}
-
-		bool bDataTypeMatches = false;
-		switch (DataParameter->DataType)
-		{
-			case ECameraContextDataType::Name:
-				bDataTypeMatches = (TargetProperty->IsA<FNameProperty>());
-				break;
-			case ECameraContextDataType::String:
-				bDataTypeMatches = (TargetProperty->IsA<FStrProperty>());
-				break;
-			case ECameraContextDataType::Enum:
-				if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(TargetProperty))
-				{
-					bDataTypeMatches = (EnumProperty->GetEnum() == DataParameter->DataTypeObject);
-				}
-				break;
-			case ECameraContextDataType::Struct:
-				if (const FStructProperty* StructProperty = CastField<FStructProperty>(TargetProperty))
-				{
-					bDataTypeMatches = (StructProperty->Struct == DataParameter->DataTypeObject);
-				}
-				break;
-			case ECameraContextDataType::Class:
-				if (const FClassProperty* ClassProperty = CastField<FClassProperty>(TargetProperty))
-				{
-					bDataTypeMatches = (ClassProperty->PropertyClass == DataParameter->DataTypeObject);
-				}
-				break;
-			case ECameraContextDataType::Object:
-				if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(TargetProperty))
-				{
-					bDataTypeMatches = (ObjectProperty->PropertyClass == DataParameter->DataTypeObject);
-				}
-				break;
-			default:
-				ensure(false);
-				return false;
-		}
-		if (!bDataTypeMatches)
-		{
-			ReportError(DataParameter->Target,
-					FText::Format(
-						LOCTEXT(
-							"DataParameterTypeMismatch",
-							"Camera node parameter '{0}.{1}' of type {2} is not compatible with camera rig parameter '{3}' of type {4}"),
-						FText::FromName(DataParameter->Target->GetFName()), 
-						FText::FromName(TargetProperty->GetFName()),
-						TargetProperty->GetClass()->GetDisplayNameText(),
-						FText::FromString(DataParameter->InterfaceParameterName),
-						UEnum::GetDisplayValueAsText(DataParameter->DataType)));
-			return false;
-		}
-
-		return CheckIfParameterCanBeOverridden(DataParameter, DataID);
-	}
-
-	bool CheckIfParameterCanBeOverridden(
-			const UCameraObjectInterfaceDataParameter* DataParameter,
-			FCameraContextDataID* DataID)
-	{
-		if (!DataID)
-		{
-			ReportError(DataParameter->Target,
-					FText::Format(
-						LOCTEXT(
-							"DataParameterMissingOverrideID", 
-							"Camera node parameter '{0}.{1}' cannot be overriden by a parameter"),
-						FText::FromName(DataParameter->Target->GetFName()), 
-						FText::FromName(DataParameter->TargetPropertyName)));
-			return false;
-		}
-		if (DataID->IsValid())
-		{
-			ReportError(DataParameter->Target,
-					FText::Format(
-						LOCTEXT(
-							"DataParameterDrivenTwice",
-							"Camera node parameter '{0}.{1}' is somehow overriden twice!"),
-						FText::FromName(DataParameter->Target->GetFName()), 
-						FText::FromName(DataParameter->TargetPropertyName)));
-			return false;
-		}
-		return true;
 	}
 
 private:
@@ -502,8 +229,8 @@ private:
 
 }  // namespace Internal
 
-FCameraObjectInterfaceBuilder::FCameraObjectInterfaceBuilder(FCameraBuildLog& InBuildLog)
-	: BuildLog(InBuildLog)
+FCameraObjectInterfaceBuilder::FCameraObjectInterfaceBuilder(FCameraBuildContext& InBuildContext)
+	: BuildContext(InBuildContext)
 {
 }
 
@@ -527,7 +254,7 @@ void FCameraObjectInterfaceBuilder::BuildInterface(UBaseCameraObject* InCameraOb
 		const int32 NumStrayCameraNodes = (CameraNodesToGather.Num() - InHierarchy.Num());
 		if (NumStrayCameraNodes > 0)
 		{
-			UE_LOG(LogCameraSystem, Verbose, TEXT("Collected %d stray camera nodes while building camera rig '%s'."),
+			UE_LOGF(LogCameraSystem, Verbose, "Collected %d stray camera nodes while building camera rig '%ls'.",
 					NumStrayCameraNodes, *GetPathNameSafe(CameraObject));
 		}
 	}
@@ -573,104 +300,35 @@ void FCameraObjectInterfaceBuilder::GatherOldDrivenParameters()
 	OldDrivenBlendableParameters.Reset();
 	OldDrivenDataParameters.Reset();
 
+	FCameraNodeParameterInfos CameraNodeParameters;
+
 	for (UCameraNode* CameraNode : CameraObjectNodes)
 	{
-		UClass* CameraNodeClass = CameraNode->GetClass();
-		
-		for (TFieldIterator<FProperty> It(CameraNodeClass); It; ++It)
+		CameraNodeParameters.BuildFrom(CameraNode);
+
+		for (const FCameraNodeBlendableParameterInfo& BlendableParameter : CameraNodeParameters.GetBlendableParameters())
 		{
-			FProperty* Property(*It);
-
-			// First look for some blendable camera parameters.
-			if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+			if (BlendableParameter.OverrideVariableID &&
+					BlendableParameter.OverrideVariableID->IsValid() && 
+					// Don't touch user-defined variable overrides.
+					!BlendableParameter.OverrideVariable)
 			{
-				bool bFoundCameraParameter = true;
-#define UE_CAMERA_VARIABLE_FOR_TYPE(ValueType, ValueName)\
-				if (StructProperty->Struct == F##ValueName##CameraParameter::StaticStruct())\
-				{\
-					auto* CameraParameterPtr = StructProperty->ContainerPtrToValuePtr<F##ValueName##CameraParameter>(CameraNode);\
-					if (CameraParameterPtr->VariableID.IsValid() && !CameraParameterPtr->Variable)\
-					{\
-						OldDrivenBlendableParameters.Add(\
-								FDrivenParameterKey{ StructProperty->GetFName(), CameraNode },\
-								CameraParameterPtr->VariableID);\
-						CameraParameterPtr->VariableID = FCameraVariableID();\
-					}\
-				}\
-				else if (StructProperty->Struct == F##ValueName##CameraVariableReference::StaticStruct())\
-				{\
-					auto* VariableReferencePtr = StructProperty->ContainerPtrToValuePtr<F##ValueName##CameraVariableReference>(CameraNode);\
-					if (VariableReferencePtr->VariableID.IsValid() && !VariableReferencePtr->Variable)\
-					{\
-						OldDrivenBlendableParameters.Add(\
-								FDrivenParameterKey{ StructProperty->GetFName(), CameraNode },\
-								VariableReferencePtr->VariableID);\
-						VariableReferencePtr->VariableID = FCameraVariableID();\
-					}\
-				}\
-				else
-UE_CAMERA_VARIABLE_FOR_ALL_TYPES()
-#undef UE_CAMERA_VARIABLE_FOR_TYPE
-				{
-					// Other struct type...
-					bFoundCameraParameter = false;
-				}
-
-				if (bFoundCameraParameter)
-				{
-					continue;
-				}
-			}
-
-			// Then look for some data parameters.
-			const FName DataIDPropertyName = FName(It->GetName() + TEXT("DataID"));
-			FStructProperty* DataIDStructProperty = CastField<FStructProperty>(CameraNodeClass->FindPropertyByName(DataIDPropertyName));
-			if (DataIDStructProperty && DataIDStructProperty->Struct == FCameraContextDataID::StaticStruct())
-			{
-				FCameraContextDataID* ExistingDataID = DataIDStructProperty->ContainerPtrToValuePtr<FCameraContextDataID>(CameraNode);
-				if (ExistingDataID->IsValid())
-				{
-					OldDrivenDataParameters.Add(FDrivenParameterKey{ Property->GetFName(), CameraNode }, *ExistingDataID);
-					*ExistingDataID = FCameraContextDataID();
-				}
+				OldDrivenBlendableParameters.Add(
+						FDrivenParameterKey{ CameraNode, BlendableParameter.ParameterName },
+						*BlendableParameter.OverrideVariableID);
+				*BlendableParameter.OverrideVariableID = FCameraVariableID();
 			}
 		}
 
-		if (ICustomCameraNodeParameterProvider* CustomParameterProvider = Cast<ICustomCameraNodeParameterProvider>(CameraNode))
+		for (const FCameraNodeDataParameterInfo& DataParameter : CameraNodeParameters.GetDataParameters())
 		{
-			FCustomCameraNodeParameterInfos CustomParameters;
-			CustomParameterProvider->GetCustomCameraNodeParameters(CustomParameters);
-
-			for (const FCustomCameraNodeParameterInfos::FBlendableParameterInfo& BlendableParameter : CustomParameters.BlendableParameters)
+			if (DataParameter.OverrideDataID && 
+					DataParameter.OverrideDataID->IsValid())
 			{
-				if (!BlendableParameter.OverrideVariableID)
-				{
-					continue;
-				}
-
-				if (BlendableParameter.OverrideVariableID->IsValid())
-				{
-					OldDrivenBlendableParameters.Add(
-							FDrivenParameterKey{ BlendableParameter.ParameterName, CameraNode },
-							*BlendableParameter.OverrideVariableID);
-					(*BlendableParameter.OverrideVariableID) = FCameraVariableID();
-				}
-			}
-
-			for (const FCustomCameraNodeParameterInfos::FDataParameterInfo& DataParameter : CustomParameters.DataParameters)
-			{
-				if (!DataParameter.OverrideDataID)
-				{
-					continue;
-				}
-
-				if (DataParameter.OverrideDataID->IsValid())
-				{
-					OldDrivenDataParameters.Add(
-							FDrivenParameterKey{ DataParameter.ParameterName, CameraNode },
-							*DataParameter.OverrideDataID);
-					(*DataParameter.OverrideDataID) = FCameraContextDataID();
-				}
+				OldDrivenDataParameters.Add(
+						FDrivenParameterKey{ CameraNode, DataParameter.ParameterName },
+						*DataParameter.OverrideDataID);
+				*DataParameter.OverrideDataID = FCameraContextDataID();
 			}
 		}
 	}
@@ -690,7 +348,7 @@ void FCameraObjectInterfaceBuilder::BuildInterfaceParameters()
 		// Basic validations.
 		if (!BlendableParameter)
 		{
-			BuildLog.AddMessage(EMessageSeverity::Warning,
+			BuildContext.BuildLog.AddMessage(EMessageSeverity::Warning,
 					CameraObject,
 					LOCTEXT("InvalidBlendableParameter", "Invalid interface parameter was found and removed."));
 
@@ -702,7 +360,7 @@ void FCameraObjectInterfaceBuilder::BuildInterfaceParameters()
 
 		if (BlendableParameter->InterfaceParameterName.IsEmpty())
 		{
-			BuildLog.AddMessage(EMessageSeverity::Error,
+			BuildContext.BuildLog.AddMessage(EMessageSeverity::Error,
 					BlendableParameter,
 					LOCTEXT(
 						"InvalidBlendableParameterName",
@@ -727,7 +385,7 @@ void FCameraObjectInterfaceBuilder::BuildInterfaceParameters()
 		// Basic validations.
 		if (!DataParameter)
 		{
-			BuildLog.AddMessage(EMessageSeverity::Warning,
+			BuildContext.BuildLog.AddMessage(EMessageSeverity::Warning,
 					CameraObject,
 					LOCTEXT("InvalidDataParameter", "Invalid interface parameter was found and removed."));
 
@@ -739,7 +397,7 @@ void FCameraObjectInterfaceBuilder::BuildInterfaceParameters()
 
 		if (DataParameter->InterfaceParameterName.IsEmpty())
 		{
-			BuildLog.AddMessage(EMessageSeverity::Error,
+			BuildContext.BuildLog.AddMessage(EMessageSeverity::Error,
 					DataParameter,
 					LOCTEXT(
 						"InvalidDataParameterName",
@@ -764,307 +422,40 @@ void FCameraObjectInterfaceBuilder::BuildInterfaceParameterBindings()
 	// Each time we need to check for either a custom property (via ICustomCameraNodeParameterProvider),
 	// or a UObject property found with reflection.
 
-	using FBuiltDrivenParameter = TTuple<UObject*, FName>;
-	TSet<FBuiltDrivenParameter> BuiltDrivenParameters;
-
 	const FString CameraObjectName = CameraObject->GetName();
 	const FString CameraObjectPathName = CameraObject->GetPathName();
 
-	for (const UCameraObjectInterfaceBlendableParameter* BlendableParameter : CameraObject->Interface.BlendableParameters)
+	Internal::FInterfaceParameterBindingBuilder Builder(*this);
+
+	for (const FCameraObjectConnection& Connection : CameraObject->Connections.Connections)
 	{
-		// Basic validations.
-		if (!BlendableParameter->Target)
-		{
-			BuildLog.AddMessage(EMessageSeverity::Warning,
-					BlendableParameter,
-					LOCTEXT(
-						"InvalidBlendableParameterTarget",
-						"Invalid interface parameter: it has no target node."));
-			continue;
-		}
-		if (BlendableParameter->TargetPropertyName.IsNone())
-		{
-			BuildLog.AddMessage(EMessageSeverity::Error,
-					BlendableParameter,
-					LOCTEXT(
-						"InvalidBlendableParameterTargetPropertyName", 
-						"Invalid interface parameter: it has not target property name."));
-			continue;
-		}
-		if (BlendableParameter->InterfaceParameterName.IsEmpty())
-		{
-			// Error already logged in BuildInterfaceParameters().
-			continue;
-		}
-
-		// Check duplicate bindings.
-		FBuiltDrivenParameter NewDrivenParameter(BlendableParameter->Target, BlendableParameter->TargetPropertyName);
-		if (BuiltDrivenParameters.Contains(NewDrivenParameter))
-		{
-			BuildLog.AddMessage(EMessageSeverity::Error,
-					FText::Format(LOCTEXT(
-						"BlendableParameterTargetCollision",
-						"Multiple interface parameters targeting property '{0}' on camera node '{1}'. Ignoring duplicates."),
-						FText::FromName(BlendableParameter->TargetPropertyName),
-						FText::FromName(BlendableParameter->Target->GetFName())));
-			continue;
-		}
-		BuiltDrivenParameters.Add(NewDrivenParameter);
-
-		// See if this interface parameter is overriding a camera node parameter.
-		// Otherwise, maybe it's targeting a camera rig node's override for an inner rig interface parameter.
-		if (SetupCustomBlendableParameterOverride(BlendableParameter))
-		{
-			// Implicit continue.
-		}
-		else if (SetupCameraParameterOrVariableReferenceOverride(BlendableParameter))
-		{
-			// Implicit continue.
-		}
-		else
-		{
-			UObject* Target = BlendableParameter->Target;
-			BuildLog.AddMessage(EMessageSeverity::Error,
-					Target,
-					FText::Format(LOCTEXT(
-						"InvalidBlendableParameterTargetProperty",
-						"Invalid interface parameter '{0}', driving property '{1}' on '{2}', but no such property found."),
-						FText::FromString(BlendableParameter->InterfaceParameterName), 
-						FText::FromName(BlendableParameter->TargetPropertyName),
-						FText::FromName(Target->GetFName())));
-		}
-	}
-
-	for (const UCameraObjectInterfaceDataParameter* DataParameter : CameraObject->Interface.DataParameters)
-	{
-		// Basic validations.
-		if (!DataParameter->Target)
-		{
-			BuildLog.AddMessage(EMessageSeverity::Warning,
-					DataParameter,
-					LOCTEXT(
-						"InvalidDataParameterTarget",
-						"Invalid interface parameter: it has no target node."));
-			continue;
-		}
-		if (DataParameter->TargetPropertyName.IsNone())
-		{
-			BuildLog.AddMessage(EMessageSeverity::Error,
-					DataParameter,
-					LOCTEXT(
-						"InvalidDataParameterTargetPropertyName", 
-						"Invalid interface parameter: it has not target property name."));
-			continue;
-		}
-		if (DataParameter->InterfaceParameterName.IsEmpty())
+		if (Connection.Source == nullptr || Connection.Target == nullptr)
 		{
 			continue;
 		}
 
-		if (SetupCustomDataParameterOverride(DataParameter))
+		// For now limit ourselves to connections from interface parameters to camera nodes.
+		const UCameraObjectInterfaceParameterGetter* ParameterGetter = Cast<UCameraObjectInterfaceParameterGetter>(Connection.Source);
+		if (!ParameterGetter || !ParameterGetter->ParameterGuid.IsValid())
 		{
-			// Implicit continue.
+			continue;
 		}
-		else if (SetupDataContextPropertyOverride(DataParameter))
+
+		UCameraNode* TargetNode = Cast<UCameraNode>(Connection.Target);
+		if (!TargetNode)
 		{
-			// Implicit continue.
+			continue;
 		}
-		else
+
+		if (UCameraObjectInterfaceBlendableParameter* BlendableParameter = CameraObject->Interface.FindBlendableParameterByGuid(ParameterGetter->ParameterGuid))
 		{
-			UObject* Target = DataParameter->Target;
-			BuildLog.AddMessage(EMessageSeverity::Error,
-					Target,
-					FText::Format(LOCTEXT(
-						"InvalidDataParameterTargetProperty",
-						"Invalid interface parameter '{0}', driving property '{1}' on '{2}', but no such property found."),
-						FText::FromString(DataParameter->InterfaceParameterName), 
-						FText::FromName(DataParameter->TargetPropertyName),
-						FText::FromName(Target->GetFName())));
+			Builder.SetParameterOverride(BlendableParameter, TargetNode, Connection.TargetPropertyName);
+		}
+		else if (UCameraObjectInterfaceDataParameter* DataParameter = CameraObject->Interface.FindDataParameterByGuid(ParameterGetter->ParameterGuid))
+		{
+			Builder.SetParameterOverride(DataParameter, TargetNode, Connection.TargetPropertyName);
 		}
 	}
-}
-
-bool FCameraObjectInterfaceBuilder::SetupCameraParameterOrVariableReferenceOverride(const UCameraObjectInterfaceBlendableParameter* BlendableParameter)
-{
-	using namespace Internal;
-
-	// Here we hook up interface parameters connected to a camera node property. This property is supposed
-	// to be of one of the camera parameter types (FBooleanCameraParameter, FInteger32CameraParameter, etc.)
-	// so they have both a fixed value (bool, int32, etc.) and a "private variable" which we will set to the 
-	// private variable of the given interface parameter, checking that the types match (UBooleanCameraVariable, 
-	// UInteger32CameraVariable, etc.)
-
-	UObject* Target = BlendableParameter->Target;
-	UClass* TargetClass = Target->GetClass();
-	FProperty* TargetProperty = TargetClass->FindPropertyByName(BlendableParameter->TargetPropertyName);
-	if (!TargetProperty)
-	{
-		// No match, try something else.
-		return false;
-	}
-
-	FStructProperty* TargetStructProperty = CastField<FStructProperty>(TargetProperty);
-	if (!TargetStructProperty)
-	{
-		BuildLog.AddMessage(EMessageSeverity::Error,
-				Target,
-				FText::Format(LOCTEXT(
-						"InvalidCameraNodeParameter",
-						"Invalid interface parameter '{0}', driving property '{1}' on '{2}', but it's not a camera parameter."),
-					FText::FromString(BlendableParameter->InterfaceParameterName), 
-					FText::FromName(BlendableParameter->TargetPropertyName),
-					FText::FromName(Target->GetFName())));
-		return true;
-	}
-
-	// Get the type of the camera parameter by matching the struct against all the types we support,
-	// and create a private camera variable asset to drive its value.
-	FInterfaceParameterBindingBuilder Builder(*this);
-#define UE_CAMERA_VARIABLE_FOR_TYPE(ValueType, ValueName)\
-	if (TargetStructProperty->Struct == F##ValueName##CameraParameter::StaticStruct())\
-	{\
-		auto* CameraParameterPtr = TargetStructProperty->ContainerPtrToValuePtr<F##ValueName##CameraParameter>(Target);\
-		Builder.SetCameraParameterOrVariableReferenceOverride<F##ValueName##CameraParameter>(\
-				BlendableParameter, TargetStructProperty, CameraParameterPtr\
-				);\
-	}\
-	else if (TargetStructProperty->Struct == F##ValueName##CameraVariableReference::StaticStruct())\
-	{\
-		auto* VariableReferencePtr = TargetStructProperty->ContainerPtrToValuePtr<F##ValueName##CameraVariableReference>(Target);\
-		Builder.SetCameraParameterOrVariableReferenceOverride<F##ValueName##CameraVariableReference>(\
-				BlendableParameter, TargetStructProperty, VariableReferencePtr\
-				);\
-	}\
-	else
-	UE_CAMERA_VARIABLE_FOR_ALL_TYPES()
-#undef UE_CAMERA_VARIABLE_FOR_TYPE
-	{
-		BuildLog.AddMessage(EMessageSeverity::Error,
-				BlendableParameter,
-				FText::Format(LOCTEXT(
-						"InvalidCameraNodeParameter",
-						"Invalid interface parameter '{0}', driving property '{1}' on '{2}', but it's not a camera parameter."),
-					FText::FromString(BlendableParameter->InterfaceParameterName), 
-					FText::FromName(BlendableParameter->TargetPropertyName),
-					FText::FromName(Target->GetFName())));
-	}
-
-	return true;
-}
-
-bool FCameraObjectInterfaceBuilder::SetupCustomBlendableParameterOverride(const UCameraObjectInterfaceBlendableParameter* BlendableParameter)
-{
-	using namespace Internal;
-
-	ICustomCameraNodeParameterProvider* Target = Cast<ICustomCameraNodeParameterProvider>(BlendableParameter->Target);
-	if (!Target)
-	{
-		// No match, try something else.
-		return false;
-	}
-
-	// Look for a parameter override matching the target name.
-	// TODO: we're querying the list of custom parameters every time, we may want to cache it for this phase.
-	FCustomCameraNodeParameterInfos CustomParameters;
-	Target->GetCustomCameraNodeParameters(CustomParameters);
-
-	FCustomCameraNodeParameterInfos::FBlendableParameterInfo* TargetCustomParameter = 
-		CustomParameters.BlendableParameters.FindByPredicate(
-			[BlendableParameter](FCustomCameraNodeParameterInfos::FBlendableParameterInfo& CustomParameter)
-			{
-				return CustomParameter.ParameterName == BlendableParameter->TargetPropertyName;
-			});
-	if (!TargetCustomParameter)
-	{
-		// No match, try something else.
-		return false;
-	}
-
-	FInterfaceParameterBindingBuilder Builder(*this);
-	switch (TargetCustomParameter->ParameterType)
-	{
-#define UE_CAMERA_VARIABLE_FOR_TYPE(ValueType, ValueName)\
-		case ECameraVariableType::ValueName:\
-			Builder.SetCustomBlendableParameterOverride<U##ValueName##CameraVariable>(BlendableParameter, *TargetCustomParameter);\
-			break;
-	UE_CAMERA_VARIABLE_FOR_ALL_TYPES()
-#undef UE_CAMERA_VARIABLE_FOR_TYPE
-		case ECameraVariableType::BlendableStruct:
-			Builder.SetCustomBlendableStructParameterOverride(BlendableParameter, *TargetCustomParameter);
-			break;
-	}
-
-	return true;
-}
-
-bool FCameraObjectInterfaceBuilder::SetupDataContextPropertyOverride(const UCameraObjectInterfaceDataParameter* DataParameter)
-{
-	using namespace Internal;
-
-	UObject* Target = DataParameter->Target;
-	UClass* TargetClass = Target->GetClass();
-	FProperty* TargetProperty = TargetClass->FindPropertyByName(DataParameter->TargetPropertyName);
-	if (!TargetProperty)
-	{
-		// No match, try something else.
-		return false;
-	}
-
-	const FName TargetDataIDPropertyName = FName(TargetProperty->GetName() + TEXT("DataID"));
-	FStructProperty* TargetDataIDProperty = CastField<FStructProperty>(TargetClass->FindPropertyByName(TargetDataIDPropertyName));
-	if (!TargetDataIDProperty || TargetDataIDProperty->Struct != FCameraContextDataID::StaticStruct())
-	{
-		BuildLog.AddMessage(EMessageSeverity::Error,
-				DataParameter,
-				FText::Format(LOCTEXT(
-						"MissingDataID", 
-						"Interface parameter '{0}' is driving data context property '{1}' on '{2}' "
-						"but no FCameraContextDataID property '{3}' was found to store the override ID."),
-					FText::FromString(DataParameter->InterfaceParameterName),
-					FText::FromName(DataParameter->TargetPropertyName),
-					FText::FromName(Target->GetFName()),
-					FText::FromName(TargetDataIDPropertyName)));
-		return false;
-	}
-
-	FCameraContextDataID* OverrideDataID = TargetDataIDProperty->ContainerPtrToValuePtr<FCameraContextDataID>(Target);
-
-	FInterfaceParameterBindingBuilder Builder(*this);
-	Builder.SetDataContextPropertyOverride(DataParameter, TargetProperty, OverrideDataID);
-
-	return true;
-}
-
-bool FCameraObjectInterfaceBuilder::SetupCustomDataParameterOverride(const UCameraObjectInterfaceDataParameter* DataParameter)
-{
-	using namespace Internal;
-
-	ICustomCameraNodeParameterProvider* Target = Cast<ICustomCameraNodeParameterProvider>(DataParameter->Target);
-	if (!Target)
-	{
-		// No match, try something else.
-		return false;
-	}
-
-	FCustomCameraNodeParameterInfos CustomParameters;
-	Target->GetCustomCameraNodeParameters(CustomParameters);
-
-	FCustomCameraNodeParameterInfos::FDataParameterInfo* TargetCustomParameter =
-		CustomParameters.DataParameters.FindByPredicate(
-				[DataParameter](FCustomCameraNodeParameterInfos::FDataParameterInfo& CustomParameter)
-				{
-					return CustomParameter.ParameterName == DataParameter->TargetPropertyName;
-				});
-	if (!TargetCustomParameter)
-	{
-		// No match, try something else.
-		return false;
-	}
-
-	FInterfaceParameterBindingBuilder Builder(*this);
-	Builder.SetCustomDataParameterOverride(DataParameter, *TargetCustomParameter);
-
-	return true;
 }
 
 void FCameraObjectInterfaceBuilder::DiscardUnusedParameters()
@@ -1075,14 +466,14 @@ void FCameraObjectInterfaceBuilder::DiscardUnusedParameters()
 
 	for (TPair<FDrivenParameterKey, FCameraVariableID> Pair : OldDrivenBlendableParameters)
 	{
-		UObject* Target = Pair.Key.Value;
+		UObject* Target = Pair.Key.Key;
 		Target->Modify();
 	}
 	OldDrivenBlendableParameters.Reset();
 
 	for (TPair<FDrivenParameterKey, FCameraContextDataID> Pair : OldDrivenDataParameters)
 	{
-		UObject* Target = Pair.Key.Value;
+		UObject* Target = Pair.Key.Key;
 		Target->Modify();
 	}
 	OldDrivenDataParameters.Reset();

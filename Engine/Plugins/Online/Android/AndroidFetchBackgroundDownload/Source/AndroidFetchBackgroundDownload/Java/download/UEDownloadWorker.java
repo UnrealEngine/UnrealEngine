@@ -26,24 +26,20 @@ import java.io.File;
 import com.epicgames.unreal.GameActivity;
 
 import com.epicgames.unreal.Logger;
+import com.epicgames.unreal.download.datastructs.DownloadDescription;
 import com.epicgames.unreal.workmanager.UEWorker;
 
 import com.epicgames.unreal.download.datastructs.DownloadNotificationDescription;
 import com.epicgames.unreal.download.DownloadProgressListener;
 import com.epicgames.unreal.download.datastructs.DownloadQueueDescription;
 import com.epicgames.unreal.download.datastructs.DownloadWorkerParameterKeys;
-import com.epicgames.unreal.download.fetch.FetchManager;
+import com.epicgames.unreal.download.fetch.FetchManagerInterface;
+import com.epicgames.unreal.download.fetch.FetchManagerInterfaceHelper;
 import com.epicgames.unreal.LocalNotificationReceiver;
 import com.epicgames.unreal.CellularReceiver;
 
 import com.epicgames.unreal.network.NetworkConnectivityClient;
 import com.epicgames.unreal.network.NetworkChangedManager;
-
-import com.tonyodev.fetch2.Download;
-import com.tonyodev.fetch2.Error;
-import com.tonyodev.fetch2.Request;
-import com.tonyodev.fetch2.exception.FetchException;
-import static com.tonyodev.fetch2.util.FetchUtils.canRetryDownload;
 
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -137,7 +133,8 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		
 		if (null == mFetchManager)
 		{
-			mFetchManager = FetchManager.GetSharedManager();	
+			FetchManagerInterfaceHelper.InitSharedManager(getApplicationContext());
+			mFetchManager = FetchManagerInterfaceHelper.GetSharedManager();	
 		}
 		
 		//Make sure we have a CancelIntent we can use to cancel this job (passed into notifications, etc)
@@ -159,16 +156,21 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 
 		if (null == NetworkListener)
 		{
-
 			NetworkListener = new NetworkConnectivityClient.Listener() {
 				@Override
-				public void onNetworkAvailable(NetworkConnectivityClient.NetworkTransportType networkTransportType) {
+				public void onNetworkAvailable(NetworkConnectivityClient.NetworkTransportType networkTransportType, boolean isNetworkMetered) {
 					bLostNetwork = false;
+					if (mFetchManager != null) {
+						mFetchManager.NetworkAvailable();
+					}
 				}
 
 				@Override
 				public void onNetworkLost() {
 					bLostNetwork = true;
+					if (mFetchManager != null) {
+						mFetchManager.NetworkLost();
+					}
 				}
 			};
 			NetworkChangedManager.getInstance().addListener(NetworkListener);
@@ -221,11 +223,20 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		mFetchManager.EnqueueRequests(getApplicationContext(),QueueDescription);
 
 		//Enter actual loop until work is finished
-		Log.verbose("Entering OnWorkerStart Loop waiting for Fetch2");
-		try 
+		Log.verbose("Entering OnWorkerStart Loop");
+		final long startTimeMs = System.currentTimeMillis();
+		final long maxRuntimeMs = TimeUnit.HOURS.toMillis(5) + TimeUnit.MINUTES.toMillis(30); // 5.5 hrs, before Android's 6hr foreground service limit
+		try
 		{
-			while (bReceivedResult == false)
+			while (bReceivedResult == false && !isStopped())
 			{
+				if (System.currentTimeMillis() - startTimeMs > maxRuntimeMs)
+				{
+					Log.error("OnWorkerStart exceeded maximum runtime of 5.5 hours. Forcing retry to avoid foreground service timeout.");
+					SetWorkResult_Retry();
+					break;
+				}
+
 				// check if taskfile has been changed
 				String RequestedTaskFilename = preferencesBackground.getString("TaskFilename", CurrentTaskFilename);
 				if (RequestedTaskFilename.equals(CurrentTaskFilename))
@@ -254,8 +265,8 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 					}
 
 					//Kick off our enqueue request with the FetchManager
-					mFetchManager.EnqueueRequests(getApplicationContext(),QueueDescription);
 					bHasEnqueueHappened = false;
+					mFetchManager.EnqueueRequests(getApplicationContext(),QueueDescription);
 					
 					//Finally clean up the old task file
 					File DeleteFile = new File(OldFilename);
@@ -362,12 +373,16 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 			//Keeping the code path to insert a watch dog later on
 			//mFetchManager.RequestCheckDownloadsStillActive(this);
 
-			try
+			// avoid spamming the log with endless linker errors
+			if (bGameThreadIsActive)
 			{
-				nativeAndroidBackgroundDownloadOnTick();
-			}
-			catch (UnsatisfiedLinkError e)
-			{
+				try
+				{				
+					nativeAndroidBackgroundDownloadOnTick();
+				}
+				catch (UnsatisfiedLinkError e)
+				{
+				}
 			}
 		}
 	}
@@ -773,21 +788,36 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		editor.commit();
 	}
 	
+	@Override
+	public void OnDownloadStart(@NonNull String DestinationLocation, @NonNull String DebugString, long StartTimeUTC)
+	{
+	}
+
 	//
 	// DownloadCompletionListener Implementation
 	//
 	@Override
-	public void OnDownloadProgress(String RequestID, long BytesWrittenSinceLastCall, long TotalBytesWritten)
+	public void OnDownloadProgress(@NonNull String DestinationLocation, long TotalBytesWritten, long BytesWrittenSinceLastCall)
 	{
+		if (!bGameThreadIsActive)
+		{
+			// avoid spamming the log with endless linker errors
+			return;
+		}
+
 		try
 		{
-			nativeAndroidBackgroundDownloadOnProgress(RequestID, BytesWrittenSinceLastCall, TotalBytesWritten);
+			nativeAndroidBackgroundDownloadOnProgress(DestinationLocation, TotalBytesWritten, BytesWrittenSinceLastCall);
 		}
 		catch (UnsatisfiedLinkError e)
 		{
 		}
 	}
-	
+
+	//
+	// This has to be called regularly, so that the notification description updates when there's no internet, or when we're waiting for cellular approval!
+	// Normally, this gets called through Tick()'s call to mFetchManager.RequestGroupProgressUpdate
+	//
 	@Override
 	public void OnDownloadGroupProgress(int GroupID, int Progress, boolean Indeterminate)
 	{
@@ -797,12 +827,18 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	}
 	
 	@Override
-	public void OnDownloadComplete(String RequestID, String CompleteLocation, EDownloadCompleteReason CompleteReason)
+	public void OnDownloadComplete(@NonNull String DestinationLocation, EDownloadCompleteReason CompleteReason)
 	{
+		if (!bGameThreadIsActive)
+		{
+			// avoid spamming the log with endless linker errors
+			return;
+		}
+
 		boolean bWasSuccess = (CompleteReason == EDownloadCompleteReason.Success);
 		try
 		{
-			nativeAndroidBackgroundDownloadOnComplete(RequestID, CompleteLocation, bWasSuccess);
+			nativeAndroidBackgroundDownloadOnComplete(DestinationLocation, bWasSuccess);
 		}
 		catch (UnsatisfiedLinkError e)
 		{
@@ -810,11 +846,17 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	}
 
 	@Override
-	public void OnDownloadMetrics(String RequestID, long TotalBytesDownloaded, long DownloadDuration, long DownloadStartTimeUTC, long DownloadEndTimeUTC)
+	public void OnDownloadMetrics(@NonNull String DestinationLocation, long TotalBytesDownloaded, long DownloadDuration, long DownloadStartTimeUTC, long DownloadEndTimeUTC)
 	{
+		if (!bGameThreadIsActive)
+		{
+			// avoid spamming the log with endless linker errors
+			return;
+		}
+
 		try
 		{
-			nativeAndroidBackgroundDownloadOnMetrics(RequestID, TotalBytesDownloaded, DownloadDuration, DownloadStartTimeUTC, DownloadEndTimeUTC);
+			nativeAndroidBackgroundDownloadOnMetrics(DestinationLocation, TotalBytesDownloaded, DownloadDuration, DownloadStartTimeUTC, DownloadEndTimeUTC);
 		}
 		catch (UnsatisfiedLinkError e)
 		{
@@ -840,12 +882,16 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 				editor.commit();
 			}
 
-			try
+			// avoid spamming the log with endless linker errors
+			if (bGameThreadIsActive)
 			{
-				nativeAndroidBackgroundDownloadOnAllComplete(bDidAllRequestsSucceed);
-			}
-			catch (UnsatisfiedLinkError e)
-			{
+				try
+				{
+					nativeAndroidBackgroundDownloadOnAllComplete(bDidAllRequestsSucceed);
+				}
+				catch (UnsatisfiedLinkError e)
+				{
+				}
 			}
 		
 			//If UE code didn't provide a result for the work in the above callback(IE: Engine isn't running yet, we are completely in background, etc.) 
@@ -869,17 +915,9 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	}
 
 	@Override
-	public void OnDownloadEnqueued(String RequestID, boolean bEnqueueSuccess)
+	public void OnDownloadEnqueued(@NonNull DownloadDescription DownloadDescription)
 	{
-		if (bEnqueueSuccess)
-		{
-			Log.verbose("Enqueue success:%s" + RequestID);
-		}
-		else
-		{
-			Log.debug("Enqueue failure, retrying request:" + RequestID);
-			mFetchManager.RetryDownload(RequestID);
-		}
+		Log.verbose("Enqueue success:" + DownloadDescription.DestinationLocation);
 
 		bHasEnqueueHappened = true;
 	}
@@ -912,9 +950,9 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	//
 	// Functions called by our UE c++ code on this object
 	//
-	public void PauseRequest(String RequestID)
+	public void PauseRequest(String DestinationLocation)
 	{
-		Log.debug("@*@ PauseRequest: " + RequestID);
+		Log.debug("@*@ PauseRequest: " + DestinationLocation);
 
 		boolean ShouldHandleCellular = false;
 		if (NotificationDescription != null)
@@ -929,21 +967,21 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 				bWaitingForCellularApproval = true;
 			}
 		}
-		mFetchManager.PauseDownload(RequestID, true);
+		mFetchManager.PauseDownload(DestinationLocation, true);
 	}
 	
-	public void ResumeRequest(String RequestID)
+	public void ResumeRequest(String DestinationLocation)
 	{
-		Log.debug("@*@ ResumeRequest: " + RequestID);
+		Log.debug("@*@ ResumeRequest: " + DestinationLocation);
 
 		// When the C++ resumes the request all network issues should be solved
 		bWaitingForCellularApproval = false;
-		mFetchManager.PauseDownload(RequestID, false);
+		mFetchManager.PauseDownload(DestinationLocation, false);
 	}
 	
-	public void CancelRequest(String RequestID)
+	public void CancelRequest(String DestinationLocation)
 	{
-		mFetchManager.CancelDownload(RequestID);
+		mFetchManager.CancelDownload(DestinationLocation);
 	}
 
 	// This is a way of figuring out if the worker was spawned when the app was killed or not
@@ -956,7 +994,7 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	native void nativeAndroidBackgroundDownloadOnWorkerStart(String WorkID);
 	native void nativeAndroidBackgroundDownloadOnWorkerStop(String WorkID);
 	native void nativeAndroidBackgroundDownloadOnProgress(String TaskID, long BytesWrittenSinceLastCall, long TotalBytesWritten);
-	native void nativeAndroidBackgroundDownloadOnComplete(String TaskID, String CompleteLocation, boolean bWasSuccess);
+	native void nativeAndroidBackgroundDownloadOnComplete(String TaskID, boolean bWasSuccess);
 	native void nativeAndroidBackgroundDownloadOnMetrics(String TaskID, long TotalBytesDownloaded, long DownloadDuration, long DownloadStartTimeUTC, long DownloadEndTimeUTC);
 	native void nativeAndroidBackgroundDownloadOnAllComplete(boolean bDidAllRequestsSucceed);
 	native void nativeAndroidBackgroundDownloadOnTick();
@@ -972,10 +1010,10 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	private boolean bLostNetwork = false;
 	private boolean bAirplaneMode = false;
 	private MeteredType meteredType = MeteredType.UNMETERED;
-	private boolean bForceStopped = false;
+	private volatile boolean bForceStopped = false;
 	private DownloadQueueDescription QueueDescription = null;
 	private volatile boolean bHasEnqueueHappened = false;
-	static volatile FetchManager mFetchManager;
+	static volatile FetchManagerInterface mFetchManager;
 	private PendingIntent CancelIntent = null;
 	private Intent ApproveIntent = null;
 	private DownloadNotificationDescription NotificationDescription = null;

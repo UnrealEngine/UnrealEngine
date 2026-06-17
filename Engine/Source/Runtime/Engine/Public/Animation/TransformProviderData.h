@@ -10,7 +10,7 @@
 
 struct FRenderBounds;
 struct FSkinnedMeshInstanceData;
-class FSkinningSceneExtensionProxy;
+class FInstancedSkinningSceneExtensionProxy;
 class FSceneInterface;
 class FRHICommandListBase;
 class ITargetPlatform;
@@ -18,19 +18,11 @@ class ITargetPlatform;
 class FTransformProviderRenderProxy
 {
 public:
-	FTransformProviderRenderProxy()
-	{
-	}
+	virtual ~FTransformProviderRenderProxy() = default;
 
-	virtual ~FTransformProviderRenderProxy()
-	{
-	}
-
-	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) = 0;
+	virtual void CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList) = 0;
 
 	virtual void DestroyRenderThreadResources() = 0;
-
-	virtual const TConstArrayView<uint64> GetProviderData(bool& bOutValid) const = 0;
 };
 
 UCLASS(Abstract, config=Engine, hidecategories=Object, MinimalAPI, BlueprintType)
@@ -41,7 +33,18 @@ class UTransformProviderData : public UObject
 public:
 	virtual bool IsEnabled() const
 	{
-		return bEnabled;
+		return true;
+	}
+
+	/**
+	 * Returns true when this provider's per-frame evaluation runs entirely on the render thread
+	 * (through FTransformProviderRenderProxy) and does not require a game-thread CPU tick on the
+	 * owning component. Used by streaming systems (e.g. FastGeo) to decide whether the provider
+	 * can be hosted on components that won't receive a per-frame game-thread tick.
+	 */
+	virtual bool IsGpuOnly() const
+	{
+		return false;
 	}
 
 	virtual const FGuid& GetTransformProviderID() const
@@ -50,7 +53,7 @@ public:
 		return InvalidID;
 	}
 
-	virtual const uint32 GetUniqueAnimationCount() const
+	virtual uint32 GetUniqueAnimationCount() const
 	{
 		return 1u;
 	}
@@ -75,18 +78,23 @@ public:
 		return 0u;
 	}
 
-	virtual FTransformProviderRenderProxy* CreateRenderThreadResources(FSkinningSceneExtensionProxy* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList)
+	virtual bool IsCompiling() const
+	{
+		return false;
+	}
+
+	virtual FTransformProviderRenderProxy* CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* ExtensionSceneProxy) const
 	{
 		return nullptr;
 	}
 
-	virtual void DestroyRenderThreadResources(FTransformProviderRenderProxy* ProviderProxy)
+	virtual void SubmitChanges()
 	{
 	}
 
-	virtual bool IsCompiling() const
+	virtual UTransformProviderData* GetRootTransformProvider()
 	{
-		return false;
+		return this;
 	}
 
 #if WITH_EDITOR
@@ -99,8 +107,4 @@ public:
 		return true;
 	}
 #endif
-
-public:
-	UPROPERTY(EditAnywhere, Category = TransformProvider)
-	bool bEnabled;
 };

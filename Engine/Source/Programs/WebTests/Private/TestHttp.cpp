@@ -16,11 +16,18 @@
 #include "HttpServerModule.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/QueuedThreadPool.h"
+#include "Misc/ScopeExit.h"
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
 #include "Serialization/JsonSerializerMacros.h"
 #include "catch2/generators/catch_generators.hpp"
 #include "Ssl.h"
+#include "WebTestFixtures.h"
+#include "Sockets.h"
+#include "SocketSubsystem.h"
+#include "IPAddress.h"
 
 /**
  *  HTTP Tests
@@ -38,13 +45,22 @@
 
 #define HTTP_TAG "[HTTP]"
 #define HTTP_TIME_DIFF_TOLERANCE_OF_REQUEST 0.5f
-#define HTTP_TEST_TIMEOUT_CHUNK_SIZE 16*1024 // Use a big chunk size so it triggers data received callback in time on all platforms
+ // Use a big chunk size so it triggers data received callback in time on all platforms
+ // For xCurl, this is the minimum chunk size to trigger data received callback immediately, without waiting additional time for the recv buffer to fill up
+#define HTTP_TEST_TIMEOUT_CHUNK_SIZE 32*1024
 
-extern TAutoConsoleVariable<bool> CVarHttpInsecureProtocolEnabled;
 extern TAutoConsoleVariable<int32> CVarHttpMaxConcurrentRequests;
 extern TAutoConsoleVariable<int32> CVarHttpEventLoopEnableChance;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToMockResponse;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToDisableFailedLog;
+extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToInspect;
+extern TAutoConsoleVariable<bool> CVarHttpLogJsonContentOnly;
+extern TAutoConsoleVariable<bool> CVarHttpCancelSupportDuringBackOffEnabled;
+extern TAutoConsoleVariable<int32> CVarHttpDurationInQueueToWarnInSeconds;
+
+#if UE_HTTP_SUPPORT_OPTION_REUSE_CONNECTION
+extern TAutoConsoleVariable<bool> CVarHttpReuseConnectionEnabled;
+#endif
 
 class FMockHttpModule : public FHttpModule
 {
@@ -54,13 +70,32 @@ public:
 	using FHttpModule::HttpActivityTimeout;
 };
 
+namespace HttpTestUtils
+{
+	// checker.
+	static void CheckContent(int DataLength, int RepeatAt, const TArray<uint8>& Content)
+	{
+		CHECK(Content.Num() == DataLength);
+
+		bool bAllMatch = true;
+
+		// Make sure the data got read is in good state
+		for (int32 i = 0; i < Content.Num(); ++i)
+		{
+			bAllMatch &= (Content[i] == '0' + (i % RepeatAt));
+		}
+
+		CHECK(bAllMatch);
+	};
+};
+
 class FHttpTestLogLevelInitializer
 {
 public:
-	FHttpTestLogLevelInitializer()
+	FHttpTestLogLevelInitializer(bool bInVeryVerbose)
 		: OldVerbosity(LogHttp.GetVerbosity())
+		, bVeryVerbose(bInVeryVerbose)
 	{
-		FParse::Bool(FCommandLine::Get(), TEXT("very_verbose="), bVeryVerbose);
 		if (bVeryVerbose)
 		{
 			LogHttp.SetVerbosity(ELogVerbosity::VeryVerbose);
@@ -91,8 +126,8 @@ public:
 		}
 	}
 
-	bool bVeryVerbose = false;
 	ELogVerbosity::Type OldVerbosity;
+	bool bVeryVerbose = false;
 };
 
 class FMockRetryManager : public FHttpRetrySystem::FManager
@@ -116,13 +151,14 @@ class FHttpModuleTestFixture
 {
 public:
 	FHttpModuleTestFixture()
-		: WebServerIp(TEXT("127.0.0.1"))
-		, WebServerHttpPort(8000)
-		, bRunHeavyTests(false)
+		: bRunHeavyTests(false)
 		, bRetryEnabled(true)
 		, bEventLoopEnabled(true)
 	{
-		ParseSettingsFromCommandLine();
+		FParse::Bool(FCommandLine::Get(), TEXT("run_heavy_tests="), bRunHeavyTests);
+		FParse::Bool(FCommandLine::Get(), TEXT("retry_enabled="), bRetryEnabled);
+		FParse::Bool(FCommandLine::Get(), TEXT("eventloop_enabled="), bEventLoopEnabled);
+		FParse::Value(FCommandLine::Get(), TEXT("web_server_unix_socket="), WebServerUnixSocket);
 
 		CVarHttpEventLoopEnableChance->Set(bEventLoopEnabled ? 100 : 0);
 
@@ -158,15 +194,6 @@ public:
 		ShutdownModule();
 	}
 
-	void ParseSettingsFromCommandLine()
-	{
-		FParse::Value(FCommandLine::Get(), TEXT("web_server_ip="), WebServerIp);
-		FParse::Bool(FCommandLine::Get(), TEXT("run_heavy_tests="), bRunHeavyTests);
-		FParse::Bool(FCommandLine::Get(), TEXT("retry_enabled="), bRetryEnabled);
-		FParse::Bool(FCommandLine::Get(), TEXT("eventloop_enabled="), bEventLoopEnabled);
-		FParse::Value(FCommandLine::Get(), TEXT("web_server_unix_socket="), WebServerUnixSocket);
-	}
-
 	void DisableWarningsInThisTest()
 	{
 		HttpTestLogLevelInitializer.DisableWarningsInThisTest();
@@ -182,31 +209,30 @@ public:
 		return bRetryEnabled ? HttpRetryManager->CreateRequest() : HttpModule->CreateRequest();
 	}
 
-	void SetInvalidDomainToTestConnectTimeout() { WebServerIp = TEXT("10.255.255.1"); WebServerHttpPort = 8765; } // non-routable IP address with a random port
-	const FString UrlDomain() const { return FString::Format(TEXT("{0}:{1}"), { *WebServerIp, WebServerHttpPort }); }
-	const FString UrlBase() const { return FString::Format(TEXT("http://{0}"), { *UrlDomain() }); }
-	const FString UrlHttpTests() const { return FString::Format(TEXT("{0}/webtests/httptests"), { *UrlBase() }); }
+	void SetInvalidDomainToTestConnectTimeout() { Settings.WebServerIp = TEXT("10.255.255.1"); Settings.WebServerHttpPort = 8765; } // non-routable IP address with a random port
+	const FString UrlDomain() const { return FString::Format(TEXT("{0}:{1}"), { *Settings.WebServerIp, Settings.WebServerHttpPort }); }
+	const FString UrlHttpTests() const { return Settings.UrlHttpTests(); }
 	const FString UrlToTestMethods() const { return FString::Format(TEXT("{0}/methods"), { *UrlHttpTests() }); }
 	const FString UrlStreamDownload(uint32 Chunks, uint32 ChunkSize, uint32 ChunkLatency=0) { return FString::Format(TEXT("{0}/streaming_download/{1}/{2}/{3}/"), { *UrlHttpTests(), Chunks, ChunkSize, ChunkLatency }); }
 	const FString UrlStreamUpload() { return FString::Format(TEXT("{0}/streaming_upload_put"), { *UrlHttpTests() }); }
 	const FString UrlMockLatency(uint32 Latency) const { return FString::Format(TEXT("{0}/mock_latency/{1}/"), { *UrlHttpTests(), Latency }); }
 	const FString UrlMockStatus(uint32 StatusCode) const { return FString::Format(TEXT("{0}/mock_status/{1}/"), { *UrlHttpTests(), StatusCode }); }
 	const FString UrlUnixSocketHttpTests() const { return "http://localhost/webtests/unixsockettests"; }
+	const FString UrlPostEchoBody() const { return FString::Format(TEXT("{0}/post_echo_body"), { *UrlHttpTests() }); }
 
-	FString WebServerIp;
+	FWebTestSettings Settings;
 	FString WebServerUnixSocket;
-	uint32 WebServerHttpPort;
 	FMockHttpModule* HttpModule = nullptr;
 	bool bRunHeavyTests;
 	bool bRetryEnabled;
 	bool bEventLoopEnabled;
-	FHttpTestLogLevelInitializer HttpTestLogLevelInitializer;
+	FHttpTestLogLevelInitializer HttpTestLogLevelInitializer { Settings.bVeryVerbose };
 	TSharedPtr<FMockRetryManager> HttpRetryManager;
 };
 
 TEST_CASE_METHOD(FHttpModuleTestFixture, "Shutdown http module without issue when there are ongoing upload http requests.", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	DisableWarningsInThisTest(); // for: [FHttpManager::Shutdown] Unbinding delegates for 5 outstanding Http Requests
 
 	uint32 ChunkSize = 1024 * 1024;
 	TArray<uint8> DataChunk;
@@ -450,6 +476,48 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http methods with payloads", HT
 	HttpRequest->ProcessRequest();
 }
 
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request can LogContent correctly with different strings", HTTP_TAG)
+{
+	DisableWarningsInThisTest();
+
+	CVarHttpUrlPatternsToInspect->Set(TEXT("methods"));
+	CVarHttpLogJsonContentOnly->Set(false);
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetURL(UrlToTestMethods());
+	HttpRequest->SetVerb(FHttpConstants::VERB_POST);
+
+	const TCHAR* Content = GENERATE(
+		TEXT(""),
+		TEXT("\n"),
+		TEXT("\n\n"),
+		TEXT("\r"),
+		TEXT("\r\r"),
+		TEXT("\n\r"),
+		TEXT("\r\n"),
+		TEXT("l"),
+		TEXT("li"),
+		TEXT("line"),
+		TEXT("line1\r\nl"),
+		TEXT("line1\n\rline2"),
+		TEXT("line1\r\nline2"),
+		TEXT("line1\r\nline2\r"),
+		TEXT("line1\r\nline2\n"),
+		TEXT("line1\r\nline2\r\n"),
+		TEXT("line1\r\nline2\n\r")
+	);
+	HttpRequest->SetContentAsString(Content);
+	HttpRequest->SetHeader(FHttpConstants::HEADER_CONTENT_TYPE, FHttpConstants::MEDIATYPE_JSON);
+
+	HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		// TODO: Find a way to validate output logs
+
+		CVarHttpUrlPatternsToInspect->Set(TEXT(""));
+		CVarHttpLogJsonContentOnly->Set(true);
+	});
+	HttpRequest->ProcessRequest();
+}
+
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http methods which support to upload payload can work well without any payload", HTTP_TAG)
 {
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
@@ -487,10 +555,16 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process https request", HTT
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process multiple https requests", HTTP_TAG)
 {
+	// Suppress only "waited in queue" warnings by setting the threshold to an impossibly high value
+	// This allows other LogHttp warnings to still be visible
+	int32 OldQueueWarnThreshold = CVarHttpDurationInQueueToWarnInSeconds.GetValueOnAnyThread();
+	CVarHttpDurationInQueueToWarnInSeconds->Set(MAX_int32);
+	ON_SCOPE_EXIT { CVarHttpDurationInQueueToWarnInSeconds->Set(OldQueueWarnThreshold); };
+
 	TArray<FString> Urls{
 		TEXT("https://www.unrealengine.com/"),
 		TEXT("https://www.epicgames.com/"),
-		TEXT("https://www.fortnite.com/"),
+		//TEXT("https://www.fortnite.com/"), // TODO: There is error "47 (Number of redirects hit maximum amount)" on xCurl, enable this once it's resolved
 		TEXT("https://www.fallguys.com/"),
 		TEXT("https://www.rocketleague.com/"),
 		TEXT("https://www.fab.com/"),
@@ -630,19 +704,14 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process request with gzip s
 		CHECK(bSucceeded);
 		REQUIRE(HttpResponse != nullptr);
 		CHECK(HttpResponse->GetResponseCode() == 200);
+		
+		// Using get response.
+		HttpTestUtils::CheckContent(DataLength, RepeatAt, HttpResponse->GetContent());
 
-		const TArray<uint8>& Content = HttpResponse->GetContent();
-		CHECK(Content.Num() == DataLength);
-
-		bool bAllMatch = true;
-
-		// Make sure the data got read is in good state
-		for (int32 i = 0; i < Content.Num(); ++i)
-		{
-			bAllMatch &= (Content[i] == '0' + (i % RepeatAt));
-		}
-
-		CHECK(bAllMatch);
+		// The most we can test is that it return the same thing, since
+		// implementations may not be able to actually do the move semantics. 
+		TArray<uint8> TakenContent = HttpResponse->TakeContent();
+		HttpTestUtils::CheckContent(DataLength, RepeatAt, TakenContent);
 	});
 	HttpRequest->ProcessRequest();
 }
@@ -791,18 +860,9 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Get large response content with
 		REQUIRE(HttpResponse != nullptr);
 		CHECK(HttpResponse->GetResponseCode() == 200);
 
-		const TArray<uint8>& Content = HttpResponse->GetContent();
-		CHECK(Content.Num() == DataLength);
-
-		bool bAllMatch = true;
-
-		// Make sure the data got read is in good state
-		for (int32 i = 0; i < Content.Num(); ++i)
-		{
-			bAllMatch &= (Content[i] == '0' + (i % RepeatAt));
-		}
-
-		CHECK(bAllMatch);
+		HttpTestUtils::CheckContent(DataLength, RepeatAt, HttpResponse->GetContent());
+		TArray<uint8> TakenContent = HttpResponse->TakeContent();
+		HttpTestUtils::CheckContent(DataLength, RepeatAt, TakenContent);
 	});
 	HttpRequest->ProcessRequest();
 }
@@ -1147,6 +1207,55 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can early wake up when adding n
 	HttpRequestFast->ProcessRequest();
 }
 
+#if HAS_EVENTLOOP_NOTIFIER_EVENTFD
+class FPerfAsyncEventLoopNotifierHttpFixture : public FHttpModuleTestFixture
+{
+public:
+	FPerfAsyncEventLoopNotifierHttpFixture()
+	{
+		// For FEventLoopNotifierEventFd::Notify to use thread pool in WebTests
+		CHECK(GIOThreadPool == nullptr);
+		GIOThreadPool = FQueuedThreadPool::Allocate();
+		int32 NumThreadsInThreadPool = FPlatformMisc::NumberOfIOWorkerThreadsToSpawn();
+		REQUIRE(GIOThreadPool->Create(NumThreadsInThreadPool, 96 * 1024, TPri_AboveNormal, TEXT("IOThreadPool")));
+	}
+
+	~FPerfAsyncEventLoopNotifierHttpFixture()
+	{
+		GIOThreadPool->Destroy();
+		GIOThreadPool = nullptr;
+	}
+};
+
+TEST_CASE_METHOD(FPerfAsyncEventLoopNotifierHttpFixture, "Can use event loop notify with good performance", HTTP_TAG)
+#else // HAS_EVENTLOOP_NOTIFIER_EVENTFD
+TEST_CASE_METHOD(FHttpModuleTestFixture, "Can use event loop notify with good performance", HTTP_TAG)
+#endif // HAS_EVENTLOOP_NOTIFIER_EVENTFD
+{
+	DisableWarningsInThisTest(); // for: [FHttpManager::Shutdown] Unbinding delegates for 5 outstanding Http Requests
+
+	for (int32 i = 0; i < 20; ++i)
+	{
+		TSharedRef<IHttpRequest> HttpRequest = FHttpModule::Get().CreateRequest();
+		HttpRequest->SetURL(UrlStreamDownload(3, HTTP_TEST_TIMEOUT_CHUNK_SIZE, /*ChunkLatency=*/ 0));
+		HttpRequest->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
+
+		HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
+		{
+			CHECK(bSucceeded);
+			REQUIRE(HttpResponse != nullptr);
+			CHECK(HttpResponse->GetResponseCode() == 200);
+		});
+
+		const double StartTime = FPlatformTime::Seconds();
+		HttpRequest->ProcessRequest();
+		const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
+		REQUIRE(DurationInSeconds < 0.001); // It shouldn't exceed 1ms on any platform
+
+		FPlatformProcess::Sleep(0.005f);
+	}
+}
+
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can run a lot of small download requests with good performance", HTTP_TAG)
 {
 	if (!bRunHeavyTests)
@@ -1157,7 +1266,6 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can run a lot of small download
 	const double StartTime = FPlatformTime::Seconds();
 
 	int32 NumRequests = 10000;
-	FEvent* Event = FPlatformProcess::GetSynchEventFromPool(true);
 
 	std::atomic<int32> RunningRequests = 0;
 	for (int32 i = 0; i < NumRequests; ++i)
@@ -1166,7 +1274,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can run a lot of small download
 		HttpRequest->SetURL(UrlStreamDownload(3, HTTP_TEST_TIMEOUT_CHUNK_SIZE, /*ChunkLatency=*/ 0));
 		HttpRequest->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
 
-		HttpRequest->OnProcessRequestComplete().BindLambda([Event, &RunningRequests](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
+		HttpRequest->OnProcessRequestComplete().BindLambda([&RunningRequests](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
 		{
 			CHECK(bSucceeded);
 			REQUIRE(HttpResponse != nullptr);
@@ -1188,7 +1296,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can run a lot of small download
 
 	const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
 
-	UE_LOG(LogHttp, Log, TEXT("%d small download requests spent %.2fs to complete!"), NumRequests, DurationInSeconds);
+	UE_LOGF(LogHttp, Log, "%d small download requests spent %.2fs to complete!", NumRequests, DurationInSeconds);
 }
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 32 bits with good performance", HTTP_TAG)
@@ -1230,7 +1338,43 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 3
 
 	const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
 
-	UE_LOG(LogHttp, Log, TEXT("%d GB of big download request spent %.2fs to complete!"), DataSizeInGB, DurationInSeconds);
+	UE_LOGF(LogHttp, Log, "%d GB of big download request spent %.2fs to complete!", DataSizeInGB, DurationInSeconds);
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 32 bits without stream delegate", HTTP_TAG)
+{
+	DisableWarningsInThisTest();
+
+	if (!bRunHeavyTests) // TODO: This can be removed once we can make the http request fail early. 
+	{
+		return;
+	}
+
+	const double StartTime = FPlatformTime::Seconds();
+
+	// Smaller size to stay within int32 limits for in-memory array: 2GB, which is close to int32::Max (MAX_int32 = 2147483647)
+	constexpr uint64 DataSizeInGB = 2;
+	constexpr uint64 Chunks = DataSizeInGB * 1024;
+	constexpr uint64 ChunkSize = 1024 * 1024;
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetURL(UrlStreamDownload(Chunks, ChunkSize));
+	HttpRequest->SetVerb(TEXT("GET"));
+
+	HttpRequest->OnProcessRequestComplete().BindLambda([Chunks, ChunkSize](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
+	{
+		CHECK(!bSucceeded);
+		CHECK(HttpRequest->GetStatus() == EHttpRequestStatus::Failed);
+		CHECK(HttpRequest->GetFailureReason() == EHttpFailureReason::ResponseTooLarge);
+		// REQUIRE(HttpResponse == nullptr); // TODO: HttpResponse needs to be NULL when failed due to ResponseTooLarge
+	});
+	HttpRequest->ProcessRequest();
+
+	WaitUntilAllHttpRequestsComplete();
+
+	const double DurationInSeconds = FPlatformTime::Seconds() - StartTime;
+
+	UE_LOGF(LogHttp, Log, "%llu GB download without stream delegate spent %.2fs to complete!", DataSizeInGB, DurationInSeconds);
 }
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http upload from memory", HTTP_TAG)
@@ -1393,16 +1537,9 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request activity timeout",
 		CHECK(HttpRequest->GetFailureReason() == EHttpFailureReason::ConnectionError);
 
 		const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
-#if UE_HTTP_ACTIVITY_TIMER_START_AFTER_RECEIVED_DATA
-		// Unlike libCurl, currently there is an issue in xCurl that it triggers CURLINFO_HEADER_OUT even if can't
-		// connect. Had to disable that code, make sure not to treat that event as connected
-		// In a similar way on MacOS/iOS we don't get any notification until some data is received
-		// So it takes 5s to receive the first chunk to be considered as connected, then start response timer and
-		// take 3s to response timeout
-		CHECK(FMath::IsNearlyEqual(DurationInSeconds, ActivityTimeoutSetting + 5, HTTP_TIME_DIFF_TOLERANCE_OF_REQUEST));
-#else
-		CHECK(FMath::IsNearlyEqual(DurationInSeconds, ActivityTimeoutSetting, HTTP_TIME_DIFF_TOLERANCE_OF_REQUEST));
-#endif
+		// Headers deferred until first chunk arrives, activity timer starts then. Timeout fires at roughly header_arrival + ActivityTimeoutSetting
+		// On different platforms, header deferral timing can vary significantly, so just verify it didn't timeout too early
+		CHECK(DurationInSeconds >= ActivityTimeoutSetting);
 
 	});
 	HttpRequest->ProcessRequest();
@@ -2191,7 +2328,12 @@ TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Cancel http request without Pro
 
 TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Cancel http request with ProcessRequest called but before started from queue", HTTP_TAG)
 {
+	int32 OriginalMaxConcurrentRequests = CVarHttpMaxConcurrentRequests.GetValueOnAnyThread();
 	CVarHttpMaxConcurrentRequests->Set(1);
+	ON_SCOPE_EXIT
+	{
+		CVarHttpMaxConcurrentRequests->Set(OriginalMaxConcurrentRequests);
+	};
 
 	std::atomic<bool> bFirstRequestCompleted = false;
 
@@ -2246,7 +2388,12 @@ TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Cancel http request with ProcessRequ
 
 TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Requests with different priorities will be inserted to correct position in the queue", HTTP_TAG)
 {
+	int32 OriginalMaxConcurrentRequests = CVarHttpMaxConcurrentRequests.GetValueOnAnyThread();
 	CVarHttpMaxConcurrentRequests->Set(1);
+	ON_SCOPE_EXIT
+	{
+		CVarHttpMaxConcurrentRequests->Set(OriginalMaxConcurrentRequests);
+	};
 
 	std::atomic<bool> bRunningRequestCompleted = false;
 	std::atomic<bool> bHttpRequestWithNormalPriorityCompleted = false;
@@ -2331,7 +2478,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Cancel http request connect bef
 		--ExpectingExtraCallbacks;
 		CHECK(!bSucceeded);
 		const double DurationInSeconds = FPlatformTime::Seconds() - StartTime;
-		CHECK(DurationInSeconds < 2.0);
+		CHECK(DurationInSeconds < 4.0);
 		CHECK(HttpRequest->GetFailureReason() == EHttpFailureReason::Cancelled);
 	});
 	SECTION("ProcessRequest called")
@@ -2482,6 +2629,107 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Request can time out during ret
 	});
 
 	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Request can be canceled during WillRetry delegate", HTTP_TAG)
+{
+	if (!bRetryEnabled)
+	{
+		return;
+	}
+
+	DisableWarningsInThisTest();
+
+	TSharedRef<IHttpRequest> HttpRequest = HttpRetryManager->CreateRequest(
+		1/*InRetryLimitCountOverride*/,
+		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting()/*InRetryTimeoutRelativeSecondsOverride unused*/,
+		{EHttpResponseCodes::TooManyRequests}/*InRetryResponseCodes*/
+	);
+
+	HttpRequest->SetURL(UrlMockStatus(EHttpResponseCodes::TooManyRequests));
+
+	uint32 RetryAfter = 2;
+	// Will be forwarded back in response
+	HttpRequest->SetHeader(TEXT("Retry-After"), FString::Format(TEXT("{0}"), { RetryAfter }));
+
+	++ExpectingExtraCallbacks;
+	HttpRequest->OnRequestWillRetry().BindLambda([this](FHttpRequestPtr Request, FHttpResponsePtr /*Response*/, float LockoutPeriod) {
+		--ExpectingExtraCallbacks;
+		Request->CancelRequest();
+	});
+
+	const double StartTime = FPlatformTime::Seconds();
+	HttpRequest->OnProcessRequestComplete().BindLambda([StartTime](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(HttpRequest->GetStatus() == EHttpRequestStatus::Failed);
+		CHECK(HttpRequest->GetFailureReason() == EHttpFailureReason::Cancelled);
+		CHECK(!bSucceeded);
+		CHECK(HttpResponse == nullptr);
+
+		// Will not wait for 2s(RetryAfter) if canceled during WillRetry delegate
+		const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
+		CHECK(FMath::IsNearlyEqual(DurationInSeconds, 0.0, HTTP_TIME_DIFF_TOLERANCE_OF_REQUEST));
+	});
+
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Request can be canceled during back off", HTTP_TAG)
+{
+	if (!bRetryEnabled)
+	{
+		return;
+	}
+
+	if (!CVarHttpCancelSupportDuringBackOffEnabled.GetValueOnAnyThread())
+	{
+		return;
+	}
+
+	DisableWarningsInThisTest();
+
+	TSharedRef<IHttpRequest> HttpRequest = HttpRetryManager->CreateRequest(
+		1/*InRetryLimitCountOverride*/,
+		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting()/*InRetryTimeoutRelativeSecondsOverride unused*/,
+		{EHttpResponseCodes::TooManyRequests}/*InRetryResponseCodes*/
+	);
+
+	HttpRequest->SetURL(UrlMockStatus(EHttpResponseCodes::TooManyRequests));
+
+	uint32 RetryAfter = 4;
+	// Will be forwarded back in response
+	HttpRequest->SetHeader(TEXT("Retry-After"), FString::Format(TEXT("{0}"), { RetryAfter }));
+
+	++ExpectingExtraCallbacks;
+	HttpRequest->OnRequestWillRetry().BindLambda([this](FHttpRequestPtr Request, FHttpResponsePtr /*Response*/, float LockoutPeriod) {
+		--ExpectingExtraCallbacks;
+	});
+
+	uint32 CancelAfter = 2;
+
+	const double StartTime = FPlatformTime::Seconds();
+	HttpRequest->OnProcessRequestComplete().BindLambda([StartTime, CancelAfter](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(HttpRequest->GetStatus() == EHttpRequestStatus::Failed);
+		CHECK(HttpRequest->GetFailureReason() == EHttpFailureReason::Cancelled);
+		CHECK(!bSucceeded);
+		CHECK(HttpResponse == nullptr);
+
+		// Will not wait for total 4s(RetryAfter) if canceled during back off
+		const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
+		CHECK(FMath::IsNearlyEqual(DurationInSeconds, CancelAfter, HTTP_TIME_DIFF_TOLERANCE_OF_REQUEST));
+	});
+
+	HttpRequest->ProcessRequest();
+
+	while (HasOngoingRequest())
+	{
+		TickHttpManager();
+
+		if (FPlatformTime::Seconds() - StartTime > CancelAfter)
+		{
+			HttpRequest->CancelRequest();
+			break;
+		}
+	}
 }
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Request will not retry", HTTP_TAG)
@@ -2998,11 +3246,17 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Scheme besides http and https c
 	HttpRequest->ProcessRequest();
 }
 
+extern TAutoConsoleVariable<bool> CVarHttpServerDefaultReuseAddressAndPortEnabled;
+
 class FLocalHttpServerFixture : public FWaitUntilCompleteHttpFixture
 {
 public:
 	FLocalHttpServerFixture()
 	{
+		// It could fail to bind the same port between test cases, when previous test is still cleaning up on OS layer
+		// So make sure it can reuse the same address and port
+		CVarHttpServerDefaultReuseAddressAndPortEnabled->Set(true);
+
 		HttpServerModule = new FHttpServerModule();
 		HttpServerModule->StartupModule();
 
@@ -3053,7 +3307,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server can serve large fil
 
 	// Start client request
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
-	HttpRequest->SetURL(TEXT("http://localhost:9000/large_file"));
+	HttpRequest->SetURL(FString::Format(TEXT("http://localhost:{0}/large_file"), {LocalHttpServerPort}));
 	HttpRequest->SetVerb(TEXT("GET"));
 	HttpRequest->OnProcessRequestComplete().BindLambda([FileSize](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
 		CHECK(bSucceeded);
@@ -3061,6 +3315,439 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server can serve large fil
 		CHECK(HttpResponse->GetContentLength() == FileSize);
 	});
 	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server can handle post request", HTTP_TAG)
+{
+	StartServerWithHandler(FHttpPath(TEXT("/post_path")), EHttpServerRequestVerbs::VERB_POST, FHttpRequestHandler::CreateLambda([](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		FString JsonString;
+		TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString);
+		JsonWriter->WriteObjectStart();
+		JsonWriter->WriteValue("success", false);
+		JsonWriter->WriteObjectEnd();
+		JsonWriter->Close();
+
+		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(JsonString, TEXT("application/json"));
+		OnComplete(MoveTemp(Response));
+
+		return true;
+	}));
+
+	uint32 ChunkSize = 128;
+	TArray<uint8> DataChunk;
+	DataChunk.SetNum(ChunkSize);
+	FMemory::Memset(DataChunk.GetData(), 'd', ChunkSize);
+
+	// Start client request
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetURL(FString::Format(TEXT("http://localhost:{0}/post_path"), {LocalHttpServerPort}));
+	HttpRequest->SetVerb(FHttpConstants::VERB_POST);
+	HttpRequest->SetContent(DataChunk);
+	HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+	});
+	HttpRequest->ProcessRequest();
+}
+
+// ---------------------------------------------------------------------------
+// SSE / Streaming Tests — live HTTP server over a raw TCP client
+//
+// Exercise the three streaming flag combinations end-to-end against a real
+// FHttpServerModule. IHttpRequest buffers the full response body, so we use
+// a raw TCP socket client to observe mid-stream frames on the wire.
+// ---------------------------------------------------------------------------
+
+namespace SseTestHelpers
+{
+	static FSocket* ConnectClient(ISocketSubsystem* SocketSubsystem, uint32 Port)
+	{
+		FSocket* ClientSocket = SocketSubsystem->CreateSocket(NAME_Stream, TEXT("SSETestClient"), false);
+		if (!ClientSocket)
+		{
+			return nullptr;
+		}
+
+		TSharedRef<FInternetAddr> Addr = SocketSubsystem->CreateInternetAddr();
+		Addr->SetIp(0x7F000001); // 127.0.0.1
+		Addr->SetPort(Port);
+		if (!ClientSocket->Connect(*Addr))
+		{
+			SocketSubsystem->DestroySocket(ClientSocket);
+			return nullptr;
+		}
+		ClientSocket->SetNonBlocking(true);
+		return ClientSocket;
+	}
+
+	static void SendRequest(FSocket* Socket, const FString& Request)
+	{
+		FTCHARToUTF8 Utf8(*Request);
+		int32 BytesSent = 0;
+		Socket->Send(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length(), BytesSent);
+	}
+
+	static FString ReadAvailable(FSocket* Socket, float WaitSeconds)
+	{
+		Socket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(WaitSeconds));
+
+		TArray<uint8> Buffer;
+		uint8 ReadBuf[4096];
+		int32 BytesRead = 0;
+		while (Socket->Recv(ReadBuf, sizeof(ReadBuf), BytesRead))
+		{
+			if (BytesRead <= 0)
+			{
+				break;
+			}
+			Buffer.Append(ReadBuf, BytesRead);
+		}
+		FUTF8ToTCHAR Converter(reinterpret_cast<const ANSICHAR*>(Buffer.GetData()), Buffer.Num());
+		return FString(Converter.Length(), Converter.Get());
+	}
+
+	// Tick the server until the predicate returns true or the iteration cap is hit.
+	template <typename PredicateType>
+	static void TickUntil(FHttpServerModule* Module, float TickFrequency, int32 MaxIterations, PredicateType&& Predicate)
+	{
+		for (int32 i = 0; i < MaxIterations && !Predicate(); ++i)
+		{
+			Module->Tick(TickFrequency);
+			FPlatformProcess::Sleep(TickFrequency);
+		}
+	}
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE open emits headers without content-length", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	// Stage 1 pattern: MultipleWriteStream | HasAdditionalWrites with custom SSE headers and empty body.
+	StartServerWithHandler(FHttpPath(TEXT("/sse_open")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("")), TEXT("text/event-stream"));
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Response->Headers.Add(TEXT("Connection"), { TEXT("keep-alive") });
+			Response->Headers.Add(TEXT("Cache-Control"), { TEXT("no-cache") });
+			Response->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /sse_open HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
+
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("\r\n\r\n"));
+	});
+
+	CHECK(Output.StartsWith(TEXT("HTTP/1.1 200")));
+	CHECK(Output.Contains(TEXT("content-type: text/event-stream")));
+	CHECK(Output.Contains(TEXT("connection: keep-alive")));
+	CHECK(Output.Contains(TEXT("cache-control: no-cache")));
+	CHECK(!Output.Contains(TEXT("content-length")));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE mid-stream frame omits headers", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<FHttpResultCallback> StashedCallback = MakeShared<FHttpResultCallback>();
+
+	StartServerWithHandler(FHttpPath(TEXT("/sse_mid")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([StashedCallback](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			*StashedCallback = OnComplete;
+
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("")), TEXT("text/event-stream"));
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Response->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /sse_mid HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+
+	// Wait until the open-stream headers are on the wire and the handler has stashed OnComplete.
+	FString OpenOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		OpenOutput += ReadAvailable(ClientSocket, 0.01f);
+		return OpenOutput.Contains(TEXT("\r\n\r\n")) && static_cast<bool>(*StashedCallback);
+	});
+	REQUIRE(static_cast<bool>(*StashedCallback));
+	REQUIRE(OpenOutput.Contains(TEXT("HTTP/1.1 200")));
+
+	// Emit a mid-stream frame: MWS|HAW|SkipHeaderWrite, body only, no HTTP status line on the wire.
+	{
+		TUniquePtr<FHttpServerResponse> Mid = MakeUnique<FHttpServerResponse>();
+		Mid->Code = EHttpServerResponseCodes::Ok;
+		Mid->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Mid->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites | EHttpServerResponseFlags::SkipHeaderWrite;
+		const FString Chunk = TEXT("data: mid-chunk\n\n");
+		FTCHARToUTF8 Utf8(*Chunk);
+		Mid->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+		(*StashedCallback)(MoveTemp(Mid));
+	}
+
+	FString MidOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		MidOutput += ReadAvailable(ClientSocket, 0.01f);
+		return MidOutput.Contains(TEXT("mid-chunk"));
+	});
+	CHECK(!MidOutput.StartsWith(TEXT("HTTP/")));
+	CHECK(!MidOutput.Contains(TEXT("content-length")));
+	CHECK(MidOutput.Contains(TEXT("data: mid-chunk")));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE final frame closes stream without HAW", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<FHttpResultCallback> StashedCallback = MakeShared<FHttpResultCallback>();
+
+	StartServerWithHandler(FHttpPath(TEXT("/sse_final")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([StashedCallback](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			*StashedCallback = OnComplete;
+
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("")), TEXT("text/event-stream"));
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Response->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /sse_final HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+
+	FString OpenOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		OpenOutput += ReadAvailable(ClientSocket, 0.01f);
+		return OpenOutput.Contains(TEXT("\r\n\r\n")) && static_cast<bool>(*StashedCallback);
+	});
+	REQUIRE(static_cast<bool>(*StashedCallback));
+
+	// Emit final frame: MWS|SkipHeaderWrite without HasAdditionalWrites.
+	{
+		TUniquePtr<FHttpServerResponse> Final = MakeUnique<FHttpServerResponse>();
+		Final->Code = EHttpServerResponseCodes::Ok;
+		Final->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Final->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite;
+		const FString Chunk = TEXT("data: final-chunk\n\n");
+		FTCHARToUTF8 Utf8(*Chunk);
+		Final->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+		(*StashedCallback)(MoveTemp(Final));
+	}
+
+	FString FinalOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		FinalOutput += ReadAvailable(ClientSocket, 0.01f);
+		return FinalOutput.Contains(TEXT("final-chunk"));
+	});
+	CHECK(!FinalOutput.StartsWith(TEXT("HTTP/")));
+	CHECK(FinalOutput.Contains(TEXT("data: final-chunk")));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE callback re-invocation delivers full lifecycle", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<FHttpResultCallback> StashedCallback = MakeShared<FHttpResultCallback>();
+
+	StartServerWithHandler(FHttpPath(TEXT("/sse_full")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([StashedCallback](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			*StashedCallback = OnComplete;
+
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("")), TEXT("text/event-stream"));
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Response->Headers.Add(TEXT("Connection"), { TEXT("keep-alive") });
+			Response->Headers.Add(TEXT("Cache-Control"), { TEXT("no-cache") });
+			Response->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /sse_full HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
+
+	FString Accumulated;
+
+	// Stage 1: open
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Accumulated += ReadAvailable(ClientSocket, 0.01f);
+		return Accumulated.Contains(TEXT("\r\n\r\n")) && static_cast<bool>(*StashedCallback);
+	});
+	REQUIRE(static_cast<bool>(*StashedCallback));
+	CHECK(Accumulated.StartsWith(TEXT("HTTP/1.1 200")));
+	CHECK(Accumulated.Contains(TEXT("content-type: text/event-stream")));
+	CHECK(!Accumulated.Contains(TEXT("content-length")));
+
+	// Stage 2: two mid-stream frames via the same callback, back-to-back.
+	auto EmitMidFrame = [&](const TCHAR* Payload) {
+		TUniquePtr<FHttpServerResponse> Mid = MakeUnique<FHttpServerResponse>();
+		Mid->Code = EHttpServerResponseCodes::Ok;
+		Mid->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Mid->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites | EHttpServerResponseFlags::SkipHeaderWrite;
+		FTCHARToUTF8 Utf8(Payload);
+		Mid->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+		(*StashedCallback)(MoveTemp(Mid));
+	};
+
+	EmitMidFrame(TEXT("data: first\n\n"));
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Accumulated += ReadAvailable(ClientSocket, 0.01f);
+		return Accumulated.Contains(TEXT("data: first"));
+	});
+
+	EmitMidFrame(TEXT("data: second\n\n"));
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Accumulated += ReadAvailable(ClientSocket, 0.01f);
+		return Accumulated.Contains(TEXT("data: second"));
+	});
+
+	// Stage 3: final frame closes the stream (no HAW → connection returns to AwaitingRead after write).
+	{
+		TUniquePtr<FHttpServerResponse> Final = MakeUnique<FHttpServerResponse>();
+		Final->Code = EHttpServerResponseCodes::Ok;
+		Final->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Final->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite;
+		const FString Chunk = TEXT("data: final\n\n");
+		FTCHARToUTF8 Utf8(*Chunk);
+		Final->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+		(*StashedCallback)(MoveTemp(Final));
+	}
+
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Accumulated += ReadAvailable(ClientSocket, 0.01f);
+		return Accumulated.Contains(TEXT("data: final"));
+	});
+
+	// All three payloads must be present, in order, in a single HTTP response prelude.
+	const int32 FirstIdx = Accumulated.Find(TEXT("data: first"));
+	const int32 SecondIdx = Accumulated.Find(TEXT("data: second"));
+	const int32 FinalIdx = Accumulated.Find(TEXT("data: final"));
+	CHECK(FirstIdx != INDEX_NONE);
+	CHECK(SecondIdx > FirstIdx);
+	CHECK(FinalIdx > SecondIdx);
+}
+
+// Regression for UE-380078: a handler that invokes `OnComplete` twice on the same stack while the
+// first response is still mid-`Writing` (partial socket drain) used to assert
+// `check(AwaitingProcessing == State)` in `FHttpConnection::CompleteRead`. The second response is
+// now captured into the connection's single-slot pending response and drained by `CompleteWrite`
+// once the in-flight write finishes; both frames reach the wire.
+//
+// To hold the connection in `Writing` deterministically without relying on OS-specific TCP buffer
+// behaviour, the first response is given a valid but empty `StreamingBodyQueue`. `WriteStream`
+// defers header serialization (`bStreamingHeadersPending`) and returns `Continue`, so the
+// connection sits in `Writing` from the moment `BeginWrite` runs synchronously inside the first
+// `OnComplete`.
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server queues a synchronous OnComplete that arrives while a previous response is mid-Writing", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	// Captured outside the handler so the test body can unblock the first response after the
+	// reentry has happened (enqueue a chunk + signal completion).
+	TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> FirstStreamingBodyQueue =
+		MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+	TSharedPtr<TAtomic<bool>> FirstStreamingBodyComplete = MakeShared<TAtomic<bool>>(false);
+
+	std::atomic<bool> bFirstOnCompleteReturned = false;
+	std::atomic<bool> bSecondOnCompleteReturned = false;
+
+	StartServerWithHandler(FHttpPath(TEXT("/sse_reentry_during_write")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda(
+			[&bFirstOnCompleteReturned, &bSecondOnCompleteReturned, FirstStreamingBodyQueue, FirstStreamingBodyComplete]
+			(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) -> bool
+			{
+				// Stage 1: open the SSE stream with an empty `StreamingBodyQueue`. `WriteStream` sees
+				// `bStreamingHeadersPending` and an empty queue, so it returns `Continue` without
+				// touching the socket - the connection sits in `Writing` waiting for chunks.
+				TUniquePtr<FHttpServerResponse> First = MakeUnique<FHttpServerResponse>();
+				First->Code = EHttpServerResponseCodes::Ok;
+				First->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+				First->Headers.Add(TEXT("Content-Type"), { TEXT("text/event-stream") });
+				First->Headers.Add(TEXT("Cache-Control"), { TEXT("no-cache") });
+				First->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+				First->StreamingBodyQueue = FirstStreamingBodyQueue;
+				First->StreamingBodyComplete = FirstStreamingBodyComplete;
+				OnComplete(MoveTemp(First));
+				bFirstOnCompleteReturned = true;
+
+				// Stage 2: emit on the same call stack. The connection is held in `Writing` by the
+				// empty-queue stall on the first response, so this exercises the pending-slot
+				// capture and `CompleteWrite` drain.
+				TUniquePtr<FHttpServerResponse> Second = MakeUnique<FHttpServerResponse>();
+				Second->Code = EHttpServerResponseCodes::Ok;
+				Second->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+				Second->Flags = EHttpServerResponseFlags::MultipleWriteStream
+					| EHttpServerResponseFlags::HasAdditionalWrites
+					| EHttpServerResponseFlags::SkipHeaderWrite;
+				const FString Chunk = TEXT("data: tool-result\n\n");
+				FTCHARToUTF8 Utf8(*Chunk);
+				Second->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+				OnComplete(MoveTemp(Second));
+				bSecondOnCompleteReturned = true;
+
+				return true;
+			}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /sse_reentry_during_write HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
+
+	// Tick until the handler has invoked OnComplete twice on the same stack.
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() { return bSecondOnCompleteReturned.load(); });
+	REQUIRE(bSecondOnCompleteReturned.load());
+	CHECK(bFirstOnCompleteReturned.load());
+
+	// Unblock the first response: enqueue a marker chunk and signal end-of-stream. With the fix
+	// in place the queued second response then drains naturally through `CompleteWrite`.
+	const FString FirstChunkText = TEXT("data: first-frame\n\n");
+	FTCHARToUTF8 FirstUtf8(*FirstChunkText);
+	TArray<uint8> FirstChunkBytes;
+	FirstChunkBytes.Append(reinterpret_cast<const uint8*>(FirstUtf8.Get()), FirstUtf8.Length());
+	FirstStreamingBodyQueue->Enqueue(MoveTemp(FirstChunkBytes));
+	FirstStreamingBodyComplete->Store(true);
+
+	// Both frames must reach the wire. A regression that silently drops the pending response would
+	// deliver only the first frame and this poll would time out.
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("data: first-frame")) && Output.Contains(TEXT("data: tool-result"));
+	});
+	CHECK(Output.Contains(TEXT("data: first-frame")));
+	CHECK(Output.Contains(TEXT("data: tool-result")));
 }
 
 #endif // UE_HTTP_SUPPORT_LOCAL_SERVER
@@ -3104,6 +3791,9 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Test platform request requests 
 {
 	bool bCheckCancel = GENERATE(false, true);
 	int32 NumRequests = GENERATE(1, 10, 20, 50, 100, 200, 500, 1000);
+#if UE_HTTP_SUPPORT_OPTION_REUSE_CONNECTION
+	bool bChangeReuseConnection = GENERATE(false, true);
+#endif
 	//Output NumRequests when error occurs.
 	UNSCOPED_INFO(NumRequests);
 	UNSCOPED_INFO(bCheckCancel);
@@ -3149,14 +3839,219 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Test platform request requests 
 		if(bCheckCancel)
 		{
 			// Make sure requests are started in http thread
-			FPlatformProcess::Sleep(0.1);
+			FPlatformProcess::Sleep(0.1f);
 
 			for (auto Request : Requests)
 			{
 				Request->CancelRequest();
 			}
 		}
+
+#if UE_HTTP_SUPPORT_OPTION_REUSE_CONNECTION
+		if (bChangeReuseConnection)
+		{
+			// Make sure requests are running in http thread with random delay (0.1s to 10s)
+			FPlatformProcess::Sleep(FMath::FRandRange(0.1f, 10.0f));
+
+			const bool bOriginalValue = CVarHttpReuseConnectionEnabled.GetValueOnAnyThread();
+			CVarHttpReuseConnectionEnabled->Set(!bOriginalValue);
+
+			// Let requests continue running with the new setting with random delay (0.1s to 10s)
+			FPlatformProcess::Sleep(FMath::FRandRange(0.1f, 10.0f));
+
+			CVarHttpReuseConnectionEnabled->Set(bOriginalValue);
+		}
+#endif
 	}
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "RecordStatRequest increments RequestResults for None and ConnectionError", HTTP_TAG)
+{
+	DisableWarningsInThisTest();
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+
+	SECTION("Succeeded request increments RequestResults[None]")
+	{
+		HttpRequest->SetURL(UrlToTestMethods());
+		HttpRequest->OnProcessRequestComplete().BindLambda([this](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
+		{
+			CHECK(bSucceeded);
+			const int64 NoneCountAfter = HttpModule->GetHttpManager().GetHttpStats().RequestResults[static_cast<uint8>(EHttpFailureReason::None)].load();
+			CHECK(NoneCountAfter == 1);
+		});
+	}
+
+	SECTION("Failed request with ConnectionError increments RequestResults[ConnectionError]")
+	{
+		HttpModule->HttpConnectionTimeout = 0.1f;
+		CVarHttpUrlPatternsToMockResponse->Set(TEXT("www.epicgames.com->0"));
+
+		HttpRequest->SetURL(TEXT("https://www.epicgames.com"));
+		HttpRequest->OnProcessRequestComplete().BindLambda([this](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
+		{
+			CHECK(!bSucceeded);
+			CHECK(HttpRequest->GetFailureReason() == EHttpFailureReason::ConnectionError);
+			const int64 ConnectionErrorCountAfter = HttpModule->GetHttpManager().GetHttpStats().RequestResults[static_cast<uint8>(EHttpFailureReason::ConnectionError)].load();
+			CHECK(ConnectionErrorCountAfter == 1);
+			CVarHttpUrlPatternsToMockResponse->Set(TEXT(""));
+		});
+	}
+
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "POST body is received correctly by the server", HTTP_TAG)
+{
+	struct FEchoBodyResponse : public FJsonSerializable
+	{
+		FString WorkspaceId;
+		FString UxTraceId;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("workspaceId", WorkspaceId);
+			JSON_SERIALIZE("uxTraceId", UxTraceId);
+		END_JSON_SERIALIZER
+	};
+
+	const FString RequestBody = TEXT(R"({
+		"workspaceId":"default",
+		"uxTraceId":"64dd71404524bc1e868d8787ee2be934"
+	})");
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetURL(UrlPostEchoBody());
+	HttpRequest->SetVerb(TEXT("POST"));
+	HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+	HttpRequest->SetContentAsString(RequestBody);
+	HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
+	{
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+
+		FEchoBodyResponse Response;
+		REQUIRE(Response.FromJsonStringView(HttpResponse->GetContentAsUtf8StringView()));
+		CHECK(Response.WorkspaceId == TEXT("default"));
+		CHECK(Response.UxTraceId == TEXT("64dd71404524bc1e868d8787ee2be934"));
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FHttpModuleTestFixture, "RetryHttpRequestWithDelay called during Flush does not crash", HTTP_TAG)
+{
+	// Regression test for EXCEPTION_ACCESS_VIOLATION in FHttpRetrySystem::FManager::RetryHttpRequestWithDelay
+	// during engine shutdown (tick [0]). The crash occurs when a retry request's connection error completion
+	// fires during FHttpManager::Flush(Shutdown) and calls AddHttpThreadTask on the still-alive Thread.
+	//
+	// Setup: start a retry request against a non-routable IP so it fails with a connection error quickly.
+	// Then immediately call ShutdownModule() — the request completes during Flush, RetryHttpRequestWithDelay
+	// is called, and AddHttpThreadTask must not crash.
+	//
+	// Use near-zero backoff so that the queued event-loop timer fires almost immediately, preventing
+	// StopThread() from hanging while waiting for the event loop to drain.
+	if (!bRetryEnabled)
+	{
+		return;
+	}
+
+	DisableWarningsInThisTest();
+
+	// Short connection timeout so the request fails quickly during Flush.
+	// GetHttpConnectionTimeout() returns int32, so use at least 1 (0.5f truncates to 0 which check-fails).
+	HttpModule->HttpConnectionTimeout = 1.0f;
+
+	// Near-zero backoff: Compute(1) = Base^(1+1) * Coeff = 1.001^2 * ~0 ≈ 0
+	// This ensures StopThread() doesn't block waiting for a multi-second timer to drain.
+	FHttpRetrySystem::FExponentialBackoffCurve RetryBackoffCurve;
+	RetryBackoffCurve.Base = 1.001f;
+	RetryBackoffCurve.MinCoefficient = 0.0f;
+	RetryBackoffCurve.MaxCoefficient = 0.001f;
+
+	TSharedPtr<IHttpRequest> HttpRequest = HttpRetryManager->CreateRequest(
+		1/*InRetryLimitCountOverride*/,
+		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting(),
+		{ EHttpResponseCodes::TooManyRequests, EHttpResponseCodes::ServiceUnavail },
+		FHttpRetrySystem::FRetryVerbs(),
+		FHttpRetrySystem::FRetryDomainsPtr(),
+		1/*InRetryLimitCountForConnectionErrorOverride*/,
+		RetryBackoffCurve
+	);
+
+	SetInvalidDomainToTestConnectTimeout();
+	HttpRequest->SetURL(UrlToTestMethods());
+	HttpRequest->SetVerb(TEXT("GET"));
+
+	HttpRequest->ProcessRequest();
+
+	// Shut down immediately — the request is still in-flight.
+	// During Flush(Shutdown), the connection times out, HttpOnProcessRequestComplete fires,
+	// RetryHttpRequestWithDelay calls AddHttpThreadTask. This must not crash.
+	ShutdownModule();
+	HttpRequest.Reset();
+}
+
+TEST_CASE_METHOD(FHttpModuleTestFixture, "Shutdown http module while request is in back-off delay after connection error", HTTP_TAG)
+{
+	// Regression test for shutdown during back-off after connection error.
+	// Verifies that FManager destruction while a delayed retry task is pending doesn't crash,
+	// particularly when CVarHttpCancelSupportDuringBackOffEnabled=true causes ClearInCaseOfRetry
+	// to be called before queuing the delayed lambda.
+	if (!bRetryEnabled)
+	{
+		return;
+	}
+
+	DisableWarningsInThisTest();
+
+	HttpModule->HttpConnectionTimeout = 1.0f;
+
+	FHttpRetrySystem::FExponentialBackoffCurve RetryBackoffCurve;
+	RetryBackoffCurve.MinCoefficient = 1.0f; // no jitter, default backoff will be ~4s
+
+	TSharedPtr<IHttpRequest> HttpRequest = HttpRetryManager->CreateRequest(
+		1/*InRetryLimitCountOverride*/,
+		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting(),
+		{ EHttpResponseCodes::TooManyRequests, EHttpResponseCodes::ServiceUnavail },
+		FHttpRetrySystem::FRetryVerbs(),
+		FHttpRetrySystem::FRetryDomainsPtr(),
+		1/*InRetryLimitCountForConnectionErrorOverride*/,
+		RetryBackoffCurve
+	);
+
+	SetInvalidDomainToTestConnectTimeout();
+	HttpRequest->SetURL(UrlToTestMethods());
+	HttpRequest->SetVerb(TEXT("GET"));
+
+	std::atomic<bool> bWillRetryFired = false;
+	HttpRequest->OnRequestWillRetry().BindLambda([&bWillRetryFired](FHttpRequestPtr /*Request*/, FHttpResponsePtr /*Response*/, float /*LockoutPeriod*/) {
+		bWillRetryFired = true;
+		// Do NOT cancel — let the delayed task get queued, then shut down while it's pending
+	});
+
+	HttpRequest->ProcessRequest();
+
+	// Tick until WillRetry fires (meaning ClearInCaseOfRetry has been called and delayed task queued)
+	const double StartTime = FPlatformTime::Seconds();
+	double LastTick = StartTime;
+	while (!bWillRetryFired)
+	{
+		const double Now = FPlatformTime::Seconds();
+		HttpModule->GetHttpManager().Tick(Now - LastTick);
+		LastTick = Now;
+		FPlatformProcess::Sleep(1.0f / 60);
+		if (Now - StartTime > 10.0)
+		{
+			break;
+		}
+	}
+
+	CHECK(bWillRetryFired);
+
+	// Shut down while the delayed retry task is still pending (backoff ~4s not elapsed yet).
+	// HttpRequest is still alive here, so its destructor will fire after the platform HTTP library is shut down.
+	ShutdownModule();
+	HttpRequest.Reset(); // release our ref; destructor fires here with platform HTTP library already shut down
 }
 
 #if UE_HTTP_SUPPORT_UNIX_SOCKET

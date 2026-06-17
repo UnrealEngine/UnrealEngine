@@ -25,7 +25,7 @@
 	self = [super init];
 	if (self)
 	{
-		UE_LOG(LogAppleARKit, Log, TEXT("Delegate created with session: %p"), InAppleARKitSystem);
+		UE_LOGF(LogAppleARKit, Log, "Delegate created with session: %p", InAppleARKitSystem);
 		_AppleARKitSystem = InAppleARKitSystem;
 		_metalTextureCache = NULL;
 	}
@@ -52,7 +52,7 @@
 {
 	if (!_metalTextureCache)
 	{
-		UE_LOG(LogAppleARKit, Log, TEXT("Delegate didUpdateFrame with no valid _metalTextureCache (ignoring)"));
+		UE_LOGF(LogAppleARKit, Log, "Delegate didUpdateFrame with no valid _metalTextureCache (ignoring)");
 		return;
 	}
 	
@@ -89,7 +89,7 @@
 {
 	// Log error
 	NSString *ErrorDescription = [error localizedDescription];
-	UE_LOG( LogAppleARKit, Warning, TEXT("Session failed with error: %s"), *FString(ErrorDescription) );
+	UE_LOGF( LogAppleARKit, Warning, "Session failed with error: %ls", *FString(ErrorDescription) );
 }
 
 - (void)session:(ARSession *)session didAddAnchors:(NSArray<ARAnchor*>*)anchors 

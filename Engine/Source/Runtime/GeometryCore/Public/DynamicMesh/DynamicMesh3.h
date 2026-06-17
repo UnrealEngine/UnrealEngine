@@ -1190,6 +1190,12 @@ public:
 	/** Returns bounding box of all mesh vertices (including unreferenced vertices) */
 	GEOMETRYCORE_API FAxisAlignedBox3d GetBounds(bool bParallel = false) const;
 
+	/** Returns bounding box of all selected mesh vertices. Will use a chunked parallel implementation for larger selections. */
+	GEOMETRYCORE_API FAxisAlignedBox3d GetBoundsForVertexSelection(TConstArrayView<int32> VertexIDs) const;
+
+	/** Returns bounding box of all selected mesh triangles. Will use a chunked parallel implementation for larger selections. */
+	GEOMETRYCORE_API FAxisAlignedBox3d GetBoundsForTriangleSelection(TConstArrayView<int32> TriangleIDs) const;
+
 	/**
 	 * Compute a normal/tangent frame at vertex that is "stable" as long as
 	 * the mesh topology doesn't change, meaning that one axis of the frame

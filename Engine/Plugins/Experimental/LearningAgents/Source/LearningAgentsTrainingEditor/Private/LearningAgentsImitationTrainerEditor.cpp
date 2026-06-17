@@ -7,28 +7,32 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsImitationTrainerEditor)
 
-ALearningAgentsImitationTrainerEditor::ALearningAgentsImitationTrainerEditor()
-{
-	LearningAgentsManager = CreateDefaultSubobject<ULearningAgentsManager>(TEXT("LearningAgentsManager"));
-}
+ALearningAgentsImitationTrainerEditor::ALearningAgentsImitationTrainerEditor() {}
 
 void ALearningAgentsImitationTrainerEditor::StartTraining()
 {
-	SetupTraining();
-	
+	if (ULearningAgentsImitationTrainer* Trainer = Cast<ULearningAgentsImitationTrainer>(SetupTraining()))
+	{
+		LearningAgentsImitationTrainer = Trainer;
+	}
+	else
+	{
+		LearningAgentsImitationTrainer = nullptr;
+	}
+
 	if (!LearningAgentsImitationTrainer)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Training has failed. Invalid imitation trainer. Was the imitation trainer set with SetupTraining?"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Training has failed. Invalid imitation trainer. Was the imitation trainer set with SetupTraining?", *GetName());
 		return;
 	}
 
 	if (LearningAgentsImitationTrainer->IsTraining())
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: Cannot start training when an existing training process is active!"), *GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: Cannot start training when an existing training process is active!", *GetName());
 		return;
 	}
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Starting training..."), *GetName());
+	UE_LOGF(LogLearning, Display, "%ls: Starting training...", *GetName());
 
 	LearningAgentsImitationTrainer->BeginTraining(Recording, ImitationTrainerSettings, ImitationTrainerTrainingSettings, ImitationTrainerPathSettings);
 
@@ -45,28 +49,47 @@ void ALearningAgentsImitationTrainerEditor::StartTraining()
 	);
 }
 
+void ALearningAgentsImitationTrainerEditor::StartExport(UE::Learning::ETrainerExportFlags Flags)
+{
+	ExportFlags = Flags;
+
+	ULearningAgentsImitationTrainer* Trainer = Cast<ULearningAgentsImitationTrainer>(SetupTraining());
+	if (!Trainer)
+	{
+		UE_LOGF(LogLearning, Error, "%ls: Export failed. Invalid imitation trainer. Was the imitation trainer set with SetupTraining?", *GetName());
+		ExportFlags = UE::Learning::ETrainerExportFlags::All;
+		return;
+	}
+
+	if (!FileTrainer)
+	{
+		UE_LOGF(LogLearning, Error, "%ls: Export failed. No file communicator. Use MakeFileCommunicator in your SetupTraining Blueprint.", *GetName());
+		ExportFlags = UE::Learning::ETrainerExportFlags::All;
+		return;
+	}
+
+	UE_LOGF(LogLearning, Display, "%ls: Exporting training materials...", *GetName());
+
+	Trainer->ExportToFile(*FileTrainer, Recording, ImitationTrainerSettings, ImitationTrainerTrainingSettings, Flags);
+
+	ExportFlags = UE::Learning::ETrainerExportFlags::All;
+}
+
 void ALearningAgentsImitationTrainerEditor::StopTraining()
 {
 	if (!LearningAgentsImitationTrainer)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Cannot stop training with an invalid imitation trainer."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Cannot stop training with an invalid imitation trainer.", *GetName());
 		return;
 	}
 	if (!LearningAgentsImitationTrainer->IsTraining())
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: There is no training active. Cannot stop training when training has not started."), *GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: There is no training active. Cannot stop training when training has not started.", *GetName());
 		return;
 	}
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Ending training..."), *GetName());
+	UE_LOGF(LogLearning, Display, "%ls: Ending training...", *GetName());
 	LearningAgentsImitationTrainer->EndTraining();
-}
-
-FLearningAgentsCommunicator ALearningAgentsImitationTrainerEditor::MakeFileCommunicator(FDirectoryPath EditorIntermediateRelativePath)
-{
-	FLearningAgentsCommunicator Communicator;
-	Communicator.Trainer = MakeShared<UE::Learning::FFileTrainer>(UE::Learning::Trainer::GetIntermediatePath(EditorIntermediateRelativePath.Path));
-	return Communicator;
 }
 
 bool ALearningAgentsImitationTrainerEditor::IsTraining() const

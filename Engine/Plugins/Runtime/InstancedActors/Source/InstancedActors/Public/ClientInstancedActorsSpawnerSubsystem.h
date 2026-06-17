@@ -24,7 +24,7 @@ protected:
 	//~ Begin USubsystem Overrides
 
 	//~ Begin UMassActorSpawnerSubsystem Overrides
-	UE_API virtual ESpawnRequestStatus SpawnActor(FConstStructView SpawnRequestView, TObjectPtr<AActor>& OutSpawnedActor, FActorSpawnParameters& InOutSpawnParameters) const override;
+	UE_API virtual ESpawnRequestStatus SpawnActor(const FSpawnArgs& Args, FActorSpawnParameters& InOutSpawnParameters) const override;
 	UE_API virtual bool ReleaseActorToPool(AActor* Actor) override;
 	//~ End UMassActorSpawnerSubsystem Overrides
 };

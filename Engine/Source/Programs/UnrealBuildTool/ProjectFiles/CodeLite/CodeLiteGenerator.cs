@@ -22,10 +22,10 @@ namespace UnrealBuildTool
 		public string SolutionExtension = ".workspace";
 		public string CodeCompletionFileName = "CodeCompletionFolders.txt";
 		public string CodeCompletionPreProcessorFileName = "CodeLitePreProcessor.txt";
-		CodeliteProjectFileFormat ProjectFileFormat = CodeliteProjectFileFormat.CodeLite10;
+		readonly CodeliteProjectFileFormat ProjectFileFormat = CodeliteProjectFileFormat.CodeLite10;
 
-		public CodeLiteGenerator(FileReference? InOnlyGameProject, CommandLineArguments CommandLine)
-			: base(InOnlyGameProject)
+		public CodeLiteGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache, CommandLineArguments CommandLine)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 			if (CommandLine.HasOption("-cl10"))
 			{
@@ -171,10 +171,10 @@ namespace UnrealBuildTool
 							(CurrentTarget.TargetRules.Type == TargetType.Editor) ||
 							(CurrentTarget.TargetRules.Type == TargetType.Game))
 						{
-							if (ProjectName.Equals("UnrealClient") ||
-								ProjectName.Equals("UnrealServer") ||
-								ProjectName.Equals("UnrealGame") ||
-								ProjectName.Equals("UnrealEditor"))
+							if (ProjectName.Equals("UnrealClient", StringComparison.Ordinal) ||
+								ProjectName.Equals("UnrealServer", StringComparison.Ordinal) ||
+								ProjectName.Equals("UnrealGame", StringComparison.Ordinal) ||
+								ProjectName.Equals("UnrealEditor", StringComparison.Ordinal))
 							{
 								if (CodeLiteWorkspaceTargetEngine == null)
 								{

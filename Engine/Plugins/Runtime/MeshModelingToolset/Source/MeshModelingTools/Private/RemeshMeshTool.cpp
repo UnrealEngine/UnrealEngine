@@ -32,6 +32,8 @@ using namespace UE::Geometry;
 
 #define LOCTEXT_NAMESPACE "URemeshMeshTool"
 
+
+
 /*
  * ToolBuilder
  */
@@ -130,12 +132,26 @@ void URemeshMeshTool::Setup()
 
 	// set properties defaults
 
-	// arbitrary threshold of 5000 tris seems reasonable?
-	BasicProperties->TargetTriangleCount = (OriginalMesh->TriangleCount() < 5000) ? 5000 : OriginalMesh->TriangleCount();
+	constexpr int32 MinInitialTriangles = 5000;
+	constexpr int32 MaxInitialTriangles = 100'000;
+	BasicProperties->TargetTriangleCount = FMath::Clamp(OriginalMesh->TriangleCount(), MinInitialTriangles, MaxInitialTriangles);
 	BasicProperties->TargetEdgeLength = FRemeshMeshOp::CalculateTargetEdgeLength(OriginalMesh.Get(), BasicProperties->TargetTriangleCount, InitialMeshArea);
+
+	WeightMapProperties = NewObject<UMeshWeightChannelDensityProperties>(this);
+	WeightMapProperties->RestoreProperties(this);
+	WeightMapProperties->InitializeAttributes(OriginalMesh.Get());
+	WeightMapProperties->ValidateSelectedAttribute();
+
+	// Attribute properties
+	WeightMapProperties->WatchProperty(WeightMapProperties->SelectedAttribute,
+		[this](const FName& NewName)
+		{
+			WeightMapProperties->ValidateSelectedAttribute();
+		});
 
 	// add properties to GUI
 	AddToolPropertySource(BasicProperties);
+	AddToolPropertySource(WeightMapProperties);
 	AddToolPropertySource(MeshStatisticsProperties);
 
 
@@ -172,6 +188,7 @@ void URemeshMeshTool::Setup()
 void URemeshMeshTool::OnShutdown(EToolShutdownType ShutdownType)
 {
 	BasicProperties->SaveProperties(this);
+	WeightMapProperties->SaveProperties(this);
 
 	if (ensure(MeshElementsDisplay->Settings))
 	{
@@ -245,6 +262,38 @@ TUniquePtr<FDynamicMeshOperator> URemeshMeshTool::MakeNewOperator()
 
 	Op->ProjectionTarget = nullptr;
 	Op->ProjectionTargetSpatial = nullptr;
+
+
+	if (WeightMapProperties->bUseWeightMap)
+	{
+		int32 WeightMapAttributeLayerIndex = WeightMapProperties->GetSelectedWeightAttributeIndex(OriginalMesh.Get());
+
+		if (WeightMapAttributeLayerIndex >= 0)
+		{
+			Op->bNeedsWeightMaps = true;
+			Op->CustomEdgeLengthScaleF = [WeightMapAttributeLayerIndex, RelativeDensity = WeightMapProperties->RelativeDensity](const FDynamicMesh3& Mesh, int VertexA, int VertexB) -> double
+			{
+				if (Mesh.HasAttributes() && Mesh.Attributes()->GetWeightLayer(WeightMapAttributeLayerIndex))
+				{
+					const FDynamicMeshWeightAttribute* const AttributeLayer = Mesh.Attributes()->GetWeightLayer(WeightMapAttributeLayerIndex);
+
+					float WeightValueA;
+					AttributeLayer->GetValue(VertexA, &WeightValueA);
+					WeightValueA = FMath::Clamp(WeightValueA, 0.0f, 1.0f);
+
+					float WeightValueB;
+					AttributeLayer->GetValue(VertexB, &WeightValueB);
+					WeightValueB = FMath::Clamp(WeightValueB, 0.0f, 1.0f);
+
+					const double AvgWeight = 0.5 * (WeightValueA + WeightValueB);
+
+					return FMath::Pow(0.5, -RelativeDensity * AvgWeight);
+				}
+
+				return 1.0;
+			};
+		}
+	}
 
 	return Op;
 }

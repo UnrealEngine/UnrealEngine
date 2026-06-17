@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualLogger/VisualLoggerAutomationTests.h"
-#include "Engine/World.h"
-#include "Misc/AutomationTest.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
-
+#include "Engine/World.h"
+#include "Logging/LogScopedVerbosityOverride.h"
+#include "Misc/AutomationTest.h"
 #include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VisualLoggerAutomationTests)
@@ -37,7 +37,7 @@ UVisualLoggerAutomationTests::UVisualLoggerAutomationTests(const FObjectInitiali
 
 }
 
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_USING_VLOG
 
 class FVisualLoggerTestDevice : public FVisualLogDevice
 {
@@ -122,6 +122,10 @@ bool FVisualLogTest::RunTest(const FString& Parameters)
 	FVisualLogger::Get().SetIsRecording(false);
 	CHECK_FAIL(FVisualLogger::Get().IsRecording());
 
+	// Make sure our log is recorded by setting the active verbosity.
+	// This is required if verbosity filtering when recording is enabled.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogVisual, ELogVerbosity::Log);
+
 	UE_VLOG(World, LogVisual, Log, TEXT("Simple text line to test vlog"));
 	CHECK_SUCCESS(Context.Device.LastObject == nullptr);
 	CHECK_SUCCESS(Context.Device.LastEntry.TimeStamp == -1);
@@ -130,7 +134,7 @@ bool FVisualLogTest::RunTest(const FString& Parameters)
 	CHECK_SUCCESS(FVisualLogger::Get().IsRecording());
 
 	{
-		const FString TextToLog = TEXT("Simple text line to test if UE_VLOG_UELOG works fine");
+		const FString TextToLog = "Simple text line to test if UE_VLOG_UELOG works fine";
 		double CurrentTimestamp = FVisualLogger::Get().GetTimeStampForObject(World);
 		UE_VLOG_UELOG(World, LogVisual, Log, TEXT("%s"), *TextToLog);
 		CHECK_SUCCESS(Context.Device.LastObject != World);
@@ -176,6 +180,10 @@ bool FVisualLogSegmentsTest::RunTest(const FString& Parameters)
 
 	FVisualLogger::Get().SetIsRecording(false);
 	CHECK_FAIL(FVisualLogger::Get().IsRecording());
+
+	// Make sure our log is recorded by setting the active verbosity.
+	// This is required if verbosity filtering when recording is enabled.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogVisual, ELogVerbosity::Log);
 
 	UE_VLOG_SEGMENT(World, LogVisual, Log, FVector(0, 0, 0), FVector(1, 0, 0), FColor::Red, TEXT("Simple segment log to test vlog"));
 	CHECK_SUCCESS(Context.Device.LastObject == nullptr);
@@ -309,9 +317,9 @@ bool FVisualLogEventsTest::RunTest(const FString& Parameters)
 		CHECK_SUCCESS(NewEntry->Events.Num() == 0);
 	}
 
-	const FName EventTag1 = TEXT("ATLAS_C_0");
-	const FName EventTag2 = TEXT("ATLAS_C_1");
-	const FName EventTag3 = TEXT("ATLAS_C_2");
+	const FName EventTag1 = "ATLAS_C_0";
+	const FName EventTag2 = "ATLAS_C_1";
+	const FName EventTag3 = "ATLAS_C_2";
 
 	CurrentTimestamp = World->TimeSeconds + 0.2;
 	CurrentEntry = FVisualLogger::Get().GetEntryToWrite(World, CurrentTimestamp); //generate new entry and serialize old one
@@ -482,8 +490,8 @@ bool FVisualLogRedirectionsCreationOrderTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisualLogRedirectionsWithinHierachyTest, "System.Engine.VisualLogger.Redirections.WithinHierachy", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FVisualLogRedirectionsWithinHierachyTest::RunTest(const FString& Parameters)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisualLogRedirectionsWithinHierarchyTest, "System.Engine.VisualLogger.Redirections.WithinHierarchy", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FVisualLogRedirectionsWithinHierarchyTest::RunTest(const FString& Parameters)
 {
 	UWorld* World = GetSimpleEngineAutomationTestWorld(GetTestFlags());
 	CHECK_NOT_NULL(World);
@@ -609,4 +617,4 @@ bool FVisualLogRedirectionsDeepHierarchyToNewParentTest::RunTest(const FString& 
 #undef CHECK_SUCCESS
 #undef CHECK_FAIL
 
-#endif //ENABLE_VISUAL_LOG
+#endif // UE_DEBUG_RECORDING_USING_VLOG

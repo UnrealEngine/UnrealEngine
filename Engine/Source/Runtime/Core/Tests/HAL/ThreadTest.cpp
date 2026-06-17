@@ -23,7 +23,7 @@ namespace
 		FThread Thread(TEXT("Test.Thread.TestIsJoinableAfterCreation"), []() { /*NOOP*/ });
 		CHECK_MESSAGE(TEXT("FThread must be joinable after construction"), Thread.IsJoinable());
 		Thread.Join();
-		UE_LOG(LogTemp, Log, TEXT("%s completed"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogTemp, Log, "%ls completed", StringCast<TCHAR>(__FUNCTION__).Get());
 	}
 
 	void TestIsJoinableAfterCompletion()
@@ -33,7 +33,7 @@ namespace
 		while (!bDone); // wait for completion //-V529
 		CHECK_MESSAGE(TEXT("FThread must still be joinable after completion"), Thread.IsJoinable());
 		Thread.Join();
-		UE_LOG(LogTemp, Log, TEXT("%s completed"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogTemp, Log, "%ls completed", StringCast<TCHAR>(__FUNCTION__).Get());
 	}
 
 	void TestIsNotJoinableAfterJoining()
@@ -41,7 +41,7 @@ namespace
 		FThread Thread(TEXT("Test.Thread.TestIsNotJoinableAfterJoining"), []() { /*NOOP*/ });
 		Thread.Join();
 		CHECK_FALSE_MESSAGE(TEXT("FThread must not be joinable after joining"), Thread.IsJoinable());
-		UE_LOG(LogTemp, Log, TEXT("%s completed"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogTemp, Log, "%ls completed", StringCast<TCHAR>(__FUNCTION__).Get());
 	}
 
 #if 0 // detaching is not implemented
@@ -68,7 +68,7 @@ namespace
 			bReady = true; // make sure `Detach` is called before thread function exit
 			CHECK_FALSE_MESSAGE(TEXT("FThread must not be joinable after detaching"), Thread.IsJoinable());
 		}
-		UE_LOG(LogTemp, Log, TEXT("%s completed"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogTemp, Log, "%ls completed", StringCast<TCHAR>(__FUNCTION__).Get());
 	}
 #endif
 
@@ -91,7 +91,7 @@ namespace
 			CHECK_MESSAGE(TEXT("Move-constructed FThread from joinable thread must be joinable"), Thread.IsJoinable());
 			Thread.Join();
 		}
-		UE_LOG(LogTemp, Log, TEXT("%s completed"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogTemp, Log, "%ls completed", StringCast<TCHAR>(__FUNCTION__).Get());
 	}
 
 	void TestThreadSingleton()
@@ -119,17 +119,16 @@ namespace
 			CHECK_MESSAGE(TEXT("Thread singleton should be uninitialized by default"), bDefaultValuePass);
 			CHECK_MESSAGE(TEXT("Thread singletons in different threads should be isolated"), FThreadSingletonTest::Get().GetTestField() == 1);
 		}
-		{	// check that ThreadSingleton entries don't point to invalid memory after cleanup
-			class FThreadSingletonFirst : public TThreadSingleton<FThreadSingletonFirst>
-			{
-			};
+		{	// check that ThreadSingleton entries don't point to invalid memory after cleanup, and that destruction occurs in the reverse order of construction.
 			class FThreadSingletonSecond : public TThreadSingleton<FThreadSingletonSecond>
 			{
-			public:
-				virtual ~FThreadSingletonSecond()
+			};
+			class FThreadSingletonFirst : public TThreadSingleton<FThreadSingletonFirst>
+			{
+				virtual ~FThreadSingletonFirst()
 				{
-					// By the time we reach this destructor, the first singleton's destructor should have been executed already.
-					check(FThreadSingletonFirst::TryGet() == nullptr);
+					// By the time we reach this destructor, the second singleton's destructor should have been executed already.
+					check(FThreadSingletonSecond::TryGet() == nullptr);
 				}
 			};
 			FThread Thread;
@@ -143,7 +142,7 @@ namespace
 			CHECK_MESSAGE(TEXT("Thread singletons should be uninitialized by default"), FThreadSingletonFirst::TryGet() == nullptr);
 			CHECK_MESSAGE(TEXT("Thread singletons should be uninitialized by default"), FThreadSingletonSecond::TryGet() == nullptr);
 		}
-		UE_LOG(LogTemp, Log, TEXT("%s completed"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogTemp, Log, "%ls completed", StringCast<TCHAR>(__FUNCTION__).Get());
 	}
 
 	void TestMovability()
@@ -182,7 +181,7 @@ namespace
 			Dst = MoveTemp(Src);
 			Dst.Join();
 		}
-		UE_LOG(LogTemp, Log, TEXT("%s completed"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogTemp, Log, "%ls completed", StringCast<TCHAR>(__FUNCTION__).Get());
 	}
 
 	// An example of possible implementation of Consumer/Producer idiom
@@ -207,10 +206,10 @@ namespace
 				}
 
 				// do work
-				UE_LOG(LogTemp, Log, TEXT("Work #%d consumed"), Work);
+				UE_LOGF(LogTemp, Log, "Work #%d consumed", Work);
 			}
 
-			UE_LOG(LogTemp, Log, TEXT("Quit"));
+			UE_LOGF(LogTemp, Log, "Quit");
 		});
 
 		// produce work
@@ -219,10 +218,10 @@ namespace
 		{
 			WorkQueue.Enqueue(Work);
 			WorkQueuedEvent->Trigger();
-			UE_LOG(LogTemp, Log, TEXT("Work #%d produced"), Work);
+			UE_LOGF(LogTemp, Log, "Work #%d produced", Work);
 		}
 
-		UE_LOG(LogTemp, Log, TEXT("Request to quit"));
+		UE_LOGF(LogTemp, Log, "Request to quit");
 		bQuitRequested = true;
 		// the thread can be blocked waiting for work, unblock it
 		WorkQueuedEvent->Trigger();
@@ -241,13 +240,13 @@ namespace
 		//	The thread 0x96e0 has exited with code 0 (0x0).
 		//	Quit
 	
-		UE_LOG(LogTemp, Log, TEXT("%s completed"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogTemp, Log, "%ls completed", StringCast<TCHAR>(__FUNCTION__).Get());
 	}
 }
 
 TEST_CASE_NAMED(FThreadTest, "System::Core::HAL::Thread", "[ApplicationContextMask][EngineFilter]")
 {
-	UE_LOG(LogTemp, Log, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+	UE_LOGF(LogTemp, Log, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 
 	TestIsJoinableAfterCreation();
 	TestIsJoinableAfterCompletion();

@@ -7,6 +7,7 @@
 #include "IDetailCustomization.h"
 #include "IPropertyTypeCustomization.h"
 #include "InstancedStructDetails.h"
+#include "PropertyBagDetails.h"
 #include "Input/Reply.h"
 #include "Layout/Visibility.h"
 #include "Templates/SharedPointer.h"
@@ -29,7 +30,7 @@ private:
 	TSharedPtr<IPropertyHandle> PropertyHandle;
 };
 
-class FPCGOverrideInstancedPropertyBagDataDetails : public FInstancedStructDataDetails
+class FPCGOverrideInstancedPropertyBagDataDetails : public FPropertyBagInstanceDataDetails
 {
 public:
 	FPCGOverrideInstancedPropertyBagDataDetails(TSharedPtr<IPropertyHandle> InStructProperty, const TSharedPtr<IPropertyUtilities>& InPropUtils);

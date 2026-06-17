@@ -90,12 +90,12 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 	IconBrushAttribute = InArgs._IconBrush;
 
 	const FLinearColor TopLevelBorderLabelColor = FLinearColor(.03f, .03f, .03f, 1.f);
-	const FLinearColor MidLevelBorderLabelColor = FLinearColor(.015f, .015f, .015f, 1.f);
-	const FLinearColor LowLevelBorderLabelColor = FLinearColor(.005f, .005f, .005f, 1.f);
+	const FLinearColor MidLevelBorderLabelColor = FLinearColor(.02f, .02f, .02f, 1.f);
+	const FLinearColor LowLevelBorderLabelColor = FLinearColor(.015f, .015f, .015f, 1.f);
 
 	const FLinearColor TopLevelBorderBackgroundColor = FLinearColor(.02f, .02f, .02f, 1.f);
-	const FLinearColor MidLevelBorderBackgroundColor = FLinearColor(.005f, .005f, .005f, 1.f);
-	const FLinearColor LowLevelBorderBackgroundColor = FLinearColor(.0f, .0f, .0f, 1.f);
+	const FLinearColor MidLevelBorderBackgroundColor = FLinearColor(.015f, .015f, .015f, 1.f);
+	const FLinearColor LowLevelBorderBackgroundColor = FLinearColor(.005f, .005f, .005f, 1.f);
 	
 	FLinearColor BorderLabelColor;
 	FLinearColor BorderBackgroundColor;

@@ -46,6 +46,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FVolumetricFogIntegrationParameters, )
 	SHADER_PARAMETER_ARRAY(FVector4f, FrameJitterOffsets, [16])
 	SHADER_PARAMETER(float, HistoryWeight)
 	SHADER_PARAMETER(uint32, HistoryMissSuperSampleCount)
+	SHADER_PARAMETER(float, GridCenterOffsetFromDepthBuffer)
+	SHADER_PARAMETER(float, GridCenterOffsetThresholdToAcceptDepthBufferOffset)
 END_SHADER_PARAMETER_STRUCT()
 
 void SetupVolumetricFogIntegrationParameters(

@@ -397,7 +397,7 @@ static bool Sort(
 		}
 		else
 		{
-			UE_LOG(LogEditorAssetSubsystem, Warning, TEXT("Not all assets have the tag '%s'"), *MetaDataTag.ToString());
+			UE_LOGF(LogEditorAssetSubsystem, Warning, "Not all assets have the tag '%ls'", *MetaDataTag.ToString());
 			return false;
 		}
 	}
@@ -440,7 +440,7 @@ UObject* UEditorAssetSubsystem::LoadAsset(const FString& AssetPath)
 	TValueOrError<UObject*, FString> LoadedAssetResult = UE::EditorAssetUtils::LoadAssetFromPath(AssetPath);
 	if (LoadedAssetResult.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("LoadAsset failed: %s"), *LoadedAssetResult.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "LoadAsset failed: %ls", *LoadedAssetResult.GetError());
 		return nullptr;
 	}
 	return LoadedAssetResult.GetValue();
@@ -458,14 +458,14 @@ UClass* UEditorAssetSubsystem::LoadBlueprintClass(const FString& AssetPath)
 	TValueOrError<UObject*, FString> LoadedAssetResult = UE::EditorAssetUtils::LoadAssetFromPath(AssetPath);
 	if (LoadedAssetResult.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("LoadBlueprintClass failed: %s"), *LoadedAssetResult.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "LoadBlueprintClass failed: %ls", *LoadedAssetResult.GetError());
 		return nullptr;
 	}
 
 	UBlueprint* Blueprint = Cast<UBlueprint>(LoadedAssetResult.GetValue());
 	if (!Blueprint)
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("LoadBlueprintClass failed: The asset is not a Blueprint."));
+		UE_LOGF(LogEditorAssetSubsystem, Error, "LoadBlueprintClass failed: The asset is not a Blueprint.");
 		return nullptr;
 	}
 	return Blueprint->GeneratedClass.Get();
@@ -482,7 +482,7 @@ FString UEditorAssetSubsystem::GetPathNameForLoadedAsset(UObject* LoadedAsset)
 	
 	if (TError<FString> Result = UE::EditorAssetUtils::IsARegisteredAsset(LoadedAsset, true/*bAllowSkipBrowsableTestForExternalObject*/); Result.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("GetPathNameForLoadedAsset failed: %s"), *Result.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "GetPathNameForLoadedAsset failed: %ls", *Result.GetError());
 	}
 	return LoadedAsset->GetPathName();
 }
@@ -499,7 +499,7 @@ FAssetData UEditorAssetSubsystem::FindAssetData(const FString& AssetPath)
 	auto AssetDataResult = UE::EditorAssetUtils::FindAssetDataFromAnyPath(AssetPath);
 	if (AssetDataResult.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("FindAssetData failed: %s"), *AssetDataResult.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "FindAssetData failed: %ls", *AssetDataResult.GetError());
 		return FAssetData();
 	}
 	return AssetDataResult.GetValue();
@@ -518,7 +518,7 @@ bool UEditorAssetSubsystem::DoesAssetExist(const FString& AssetPath)
 	FString ObjectPath = EditorScriptingHelpers::ConvertAnyPathToSubObjectPath(AssetPath, FailureReason);
 	if (ObjectPath.IsEmpty())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DoesAssetExist failed: %s"), *FailureReason);
+		UE_LOGF(LogEditorAssetSubsystem, Error, "DoesAssetExist failed: %ls", *FailureReason);
 		return false;
 	}
 
@@ -529,7 +529,7 @@ bool UEditorAssetSubsystem::DoesAssetExist(const FString& AssetPath)
 		ObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(AssetPath, FailureReason);
 		if (ObjectPath.IsEmpty())
 		{
-			UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DoesAssetExist failed: %s"), *FailureReason);
+			UE_LOGF(LogEditorAssetSubsystem, Error, "DoesAssetExist failed: %ls", *FailureReason);
 			return false;
 		}
 
@@ -560,7 +560,7 @@ bool UEditorAssetSubsystem::DoAssetsExist(const TArray<FString>& AssetPaths)
 		FString ObjectPath = EditorScriptingHelpers::ConvertAnyPathToSubObjectPath(Path, FailureReason);
 		if (ObjectPath.IsEmpty())
 		{
-			UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DoAssetsExist failed: %s"), *FailureReason);
+			UE_LOGF(LogEditorAssetSubsystem, Error, "DoAssetsExist failed: %ls", *FailureReason);
 			return false;
 		}
 
@@ -570,7 +570,7 @@ bool UEditorAssetSubsystem::DoAssetsExist(const TArray<FString>& AssetPaths)
 			ObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(Path, FailureReason);
 			if (ObjectPath.IsEmpty())
 			{
-				UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DoAssetsExist failed: %s"), *FailureReason);
+				UE_LOGF(LogEditorAssetSubsystem, Error, "DoAssetsExist failed: %ls", *FailureReason);
 				return false;
 			}
 
@@ -598,7 +598,7 @@ TArray<FString> UEditorAssetSubsystem::FindPackageReferencersForAsset(const FStr
 	FString AssetPath = EditorScriptingHelpers::ConvertAnyPathToSubObjectPath(AnyAssetPath, FailureReason);
 	if (AssetPath.IsEmpty())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("FindAssetPackageReferencers failed: %s"), *FailureReason);
+		UE_LOGF(LogEditorAssetSubsystem, Error, "FindAssetPackageReferencers failed: %ls", *FailureReason);
 		return Result;
 	}
 
@@ -609,7 +609,7 @@ TArray<FString> UEditorAssetSubsystem::FindPackageReferencersForAsset(const FStr
 		FString ObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(AnyAssetPath, FailureReason);
 		if (ObjectPath.IsEmpty())
 		{
-			UE_LOG(LogEditorAssetSubsystem, Error, TEXT("FindAssetPackageReferencers failed: %s"), *FailureReason);
+			UE_LOGF(LogEditorAssetSubsystem, Error, "FindAssetPackageReferencers failed: %ls", *FailureReason);
 			return Result;
 		}
 	}
@@ -624,7 +624,7 @@ TArray<FString> UEditorAssetSubsystem::FindPackageReferencersForAsset(const FStr
 		TValueOrError<UObject*, FString> LoadedAssetResult = UE::EditorAssetUtils::LoadAssetFromPath(AssetPath);
 		if (LoadedAssetResult.HasError())
 		{
-			UE_LOG(LogEditorAssetSubsystem, Error, TEXT("FindAssetPackageReferencers failed: Could not load asset. %s"), *LoadedAssetResult.GetError());
+			UE_LOGF(LogEditorAssetSubsystem, Error, "FindAssetPackageReferencers failed: Could not load asset. %ls", *LoadedAssetResult.GetError());
 			return Result;
 		}
 
@@ -634,7 +634,7 @@ TArray<FString> UEditorAssetSubsystem::FindPackageReferencersForAsset(const FStr
 			TValueOrError<UObject*, FString> ReferencerAssetResult = UE::EditorAssetUtils::LoadAssetFromPath(Referencer.ToString());
 			if (ReferencerAssetResult.HasError())
 			{
-				UE_LOG(LogEditorAssetSubsystem, Warning, TEXT("FindAssetPackageReferencers: Not able to confirm reference: %s"), *ReferencerAssetResult.GetError());
+				UE_LOGF(LogEditorAssetSubsystem, Warning, "FindAssetPackageReferencers: Not able to confirm reference: %ls", *ReferencerAssetResult.GetError());
 				// Add it to the list anyway
 				Result.AddUnique(Referencer.ToString());
 			}
@@ -700,12 +700,12 @@ bool UEditorAssetSubsystem::ConsolidateAssets(UObject* AssetToConsolidateTo, con
 	
 	if (AssetsToConsolidate.Num() == 0)
 	{
-		UE_LOG(LogEditorAssetSubsystem, Warning, TEXT("ConsolidateAssets: No assets to consolidate."));
+		UE_LOGF(LogEditorAssetSubsystem, Warning, "ConsolidateAssets: No assets to consolidate.");
 		return false;
 	}
 	if (TError<FString> Result = UE::EditorAssetUtils::IsARegisteredAsset(AssetToConsolidateTo); Result.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("ConsolidateAssets failed: Asset to consolidate to is not registered. %s"), *Result.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "ConsolidateAssets failed: Asset to consolidate to is not registered. %ls", *Result.GetError());
 		return false;
 	}
 
@@ -715,12 +715,12 @@ bool UEditorAssetSubsystem::ConsolidateAssets(UObject* AssetToConsolidateTo, con
 	{
 		if (TError<FString> Result = UE::EditorAssetUtils::IsARegisteredAsset(Object); Result.HasError())
 		{
-			UE_LOG(LogEditorAssetSubsystem, Error, TEXT("ConsolidateAssets failed: Asset '%s' to consolidate is not registered. %s"), *Object->GetName(), *Result.GetError());
+			UE_LOGF(LogEditorAssetSubsystem, Error, "ConsolidateAssets failed: Asset '%ls' to consolidate is not registered. %ls", *Object->GetName(), *Result.GetError());
 			return false;
 		}
 		if (AssetToConsolidateTo->GetClass() != Object->GetClass())
 		{
-			UE_LOG(LogEditorAssetSubsystem, Error, TEXT("ConsolidateAssets failed: The asset '%s' doesn't have the same class as the AssetToConsolidateTo."), *Object->GetName());
+			UE_LOGF(LogEditorAssetSubsystem, Error, "ConsolidateAssets failed: The asset '%ls' doesn't have the same class as the AssetToConsolidateTo.", *Object->GetName());
 			return false;
 		}
 		ToConsolidationObjects.Add(Object);
@@ -739,7 +739,7 @@ bool UEditorAssetSubsystem::ConsolidateAssets(UObject* AssetToConsolidateTo, con
 	// If the consolidation resulted in failed (partially consolidated) objects, do not save, and inform the user no save attempt was made
 	else if (ConsResults.FailedConsolidationObjs.Num() > 0)
 	{
-		UE_LOG(LogEditorAssetSubsystem, Warning, TEXT("ConsolidateAssets: Not all objects could be consolidated, no save has occurred"));
+		UE_LOGF(LogEditorAssetSubsystem, Warning, "ConsolidateAssets: Not all objects could be consolidated, no save has occurred");
 		return false;
 	}
 
@@ -759,7 +759,7 @@ bool UEditorAssetSubsystem::DeleteLoadedAsset(UObject* AssetToDelete)
 	
 	if (TError<FString> Result = UE::EditorAssetUtils::IsARegisteredAsset(AssetToDelete, true/*bAllowSkipBrowsableTestForExternalObject*/); Result.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DeleteLoadedAsset failed: Asset is not registered. %s"), *Result.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "DeleteLoadedAsset failed: Asset is not registered. %ls", *Result.GetError());
 		return false;
 	}
 
@@ -783,7 +783,7 @@ bool UEditorAssetSubsystem::DeleteLoadedAssets(const TArray<UObject*>& AssetsToD
 	{
 		if (TError<FString> Result = UE::EditorAssetUtils::IsARegisteredAsset(Asset, true/*bAllowSkipBrowsableTestForExternalObject*/); Result.HasError())
 		{
-			UE_LOG(LogEditorAssetSubsystem, Warning, TEXT("DeleteLoadedAssets failed: An asset is not registered. %s"), *Result.GetError());
+			UE_LOGF(LogEditorAssetSubsystem, Warning, "DeleteLoadedAssets failed: An asset is not registered. %ls", *Result.GetError());
 			return false;
 		}
 	}
@@ -804,7 +804,7 @@ bool UEditorAssetSubsystem::DeleteAsset(const FString& AssetPathToDelete)
 	TValueOrError<UObject*, FString> AssetToDeleteResult = UE::EditorAssetUtils::LoadAssetFromPath(AssetPathToDelete);
 	if (AssetToDeleteResult.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DeleteAsset failed: Could not find the source asset. %s"), *AssetToDeleteResult.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "DeleteAsset failed: Could not find the source asset. %ls", *AssetToDeleteResult.GetError());
 		return false;
 	}
 
@@ -827,14 +827,14 @@ bool UEditorAssetSubsystem::DeleteDirectory(const FString& DirectoryPath)
 	FString ValidDirectoryPath = EditorScriptingHelpers::ConvertAnyPathToLongPackagePath(DirectoryPath, FailureReason);
 	if (ValidDirectoryPath.IsEmpty())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DeleteDirectory failed: Could not convert the path. %s"), *FailureReason);
+		UE_LOGF(LogEditorAssetSubsystem, Error, "DeleteDirectory failed: Could not convert the path. %ls", *FailureReason);
 		return false;
 	}
 
 	FString FilePath = FPaths::ConvertRelativePathToFull(UPackageTools::PackageNameToFilename(ValidDirectoryPath + TEXT("/")));
 	if (FilePath.IsEmpty())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DeleteDirectory failed: Could not convert the path '%s' to a full path."), *ValidDirectoryPath);
+		UE_LOGF(LogEditorAssetSubsystem, Error, "DeleteDirectory failed: Could not convert the path '%ls' to a full path.", *ValidDirectoryPath);
 		return false;
 	}
 
@@ -842,7 +842,7 @@ bool UEditorAssetSubsystem::DeleteDirectory(const FString& DirectoryPath)
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	if (!AssetRegistryModule.Get().GetAssetsByPath(*ValidDirectoryPath, AssetDatas, true))
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DeleteDirectory failed: Could not get asset data for the directory '%s'"), *ValidDirectoryPath);
+		UE_LOGF(LogEditorAssetSubsystem, Error, "DeleteDirectory failed: Could not get asset data for the directory '%ls'", *ValidDirectoryPath);
 		return false;
 	}
 
@@ -854,7 +854,7 @@ bool UEditorAssetSubsystem::DeleteDirectory(const FString& DirectoryPath)
 		TValueOrError<UObject*, FString> LoadedObjectResult = UE::EditorAssetUtils::LoadAssetFromData(AssetData);
 		if (LoadedObjectResult.HasError())
 		{
-			UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DeleteDirectory failed: Some assets couldn't be loaded. %s"), *LoadedObjectResult.GetError());
+			UE_LOGF(LogEditorAssetSubsystem, Error, "DeleteDirectory failed: Some assets couldn't be loaded. %ls", *LoadedObjectResult.GetError());
 			return false;
 		}
 		LoadedAssets.Add(LoadedObjectResult.GetValue());
@@ -863,20 +863,20 @@ bool UEditorAssetSubsystem::DeleteDirectory(const FString& DirectoryPath)
 	const bool bShowConfirmation = false;
 	if (ObjectTools::ForceDeleteObjects(LoadedAssets, bShowConfirmation) != LoadedAssets.Num())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Warning, TEXT("DeleteDirectory: Not all assets were deleted."));
+		UE_LOGF(LogEditorAssetSubsystem, Warning, "DeleteDirectory: Not all assets were deleted.");
 		return false;
 	}
 
 	// Remove the path from the Asset Registry
 	if (!AssetRegistryModule.Get().RemovePath(ValidDirectoryPath))
 	{
-		UE_LOG(LogEditorAssetSubsystem, Warning, TEXT("DeleteDirectory: Could not remove the directory from the Asset Registry."));
+		UE_LOGF(LogEditorAssetSubsystem, Warning, "DeleteDirectory: Could not remove the directory from the Asset Registry.");
 	}
 
 	// Delete the directory from the drive
 	if (!UE::EditorAssetUtils::DeleteEmptyDirectoryFromDisk(ValidDirectoryPath))
 	{
-		UE_LOG(LogEditorAssetSubsystem, Warning, TEXT("DeleteDirectory: Could not remove the directory but its contained assets have been removed."));
+		UE_LOGF(LogEditorAssetSubsystem, Warning, "DeleteDirectory: Could not remove the directory but its contained assets have been removed.");
 		return false;
 	}
 
@@ -899,20 +899,20 @@ namespace UE::EditorAssetUtils
 		FString DestinationObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(DestinationAssetPath, FailureReason);
 		if (DestinationObjectPath.IsEmpty())
 		{
-			UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DuplicateAsset failed: The destination asset path '%s' is not valid. %s"), *DestinationAssetPath, *FailureReason);
+			UE_LOGF(LogEditorAssetSubsystem, Error, "DuplicateAsset failed: The destination asset path '%ls' is not valid. %ls", *DestinationAssetPath, *FailureReason);
 			return nullptr;
 		}
 
 		if (!EditorScriptingHelpers::IsAValidPathForCreateNewAsset(DestinationObjectPath, FailureReason))
 		{
-			UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DuplicateAsset failed: The destination path '%s' is not valid. %s"), *DestinationObjectPath, *FailureReason);
+			UE_LOGF(LogEditorAssetSubsystem, Error, "DuplicateAsset failed: The destination path '%ls' is not valid. %ls", *DestinationObjectPath, *FailureReason);
 			return nullptr;
 		}
 
 		// when IAssetTools::DuplicateAsset fails, it opens a modal, so check beforehand
 		if (FPackageName::DoesPackageExist(DestinationObjectPath))
 		{
-			UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DuplicateAsset failed: The asset at the path '%s' already exists."), *DestinationObjectPath);
+			UE_LOGF(LogEditorAssetSubsystem, Error, "DuplicateAsset failed: The asset at the path '%ls' already exists.", *DestinationObjectPath);
 			return nullptr;
 		}
 
@@ -935,7 +935,7 @@ UObject* UEditorAssetSubsystem::DuplicateLoadedAsset(UObject* SourceAsset, const
 
 	if (TError<FString> Result = UE::EditorAssetUtils::IsARegisteredAsset(SourceAsset); Result.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DuplicateAsset failed: Asset is not registered. %s"), *Result.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "DuplicateAsset failed: Asset is not registered. %ls", *Result.GetError());
 		return nullptr;
 	}
 
@@ -951,7 +951,7 @@ UObject* UEditorAssetSubsystem::DuplicateAsset(const FString& SourceAssetPath, c
 	TValueOrError<UObject*, FString> SourceObjectResult = UE::EditorAssetUtils::LoadAssetFromPath(SourceAssetPath);
 	if (SourceObjectResult.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DuplicateAsset failed: Could not find the source asset. %s"), *SourceObjectResult.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "DuplicateAsset failed: Could not find the source asset. %ls", *SourceObjectResult.GetError());
 		return nullptr;
 	}
 
@@ -970,18 +970,18 @@ bool UEditorAssetSubsystem::DuplicateDirectory(const FString& SourceDirectoryPat
 	TValueOrError<UE::EditorAssetUtils::FDirectoryRenamePaths, FString> PathsResult = UE::EditorAssetUtils::GetDirectoryRenamePaths(SourceDirectoryPath, DestinationDirectoryPath);
 	if (PathsResult.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DuplicateDirectory failed: Could not duplicate directory. %s"), *PathsResult.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "DuplicateDirectory failed: Could not duplicate directory. %ls", *PathsResult.GetError());
 		return false;
 	}
 	if (TError<FString> Result = UE::EditorAssetUtils::SetupDirectoryRename(PathsResult.GetValue()); Result.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DuplicateDirectory failed: Could not duplicate directory. %s"), *Result.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "DuplicateDirectory failed: Could not duplicate directory. %ls", *Result.GetError());
 		return false;
 	}
 	TValueOrError<UE::EditorAssetUtils::FDirectoryRenameAssetPaths, FString> AssetPathsResult = UE::EditorAssetUtils::GetDirectoryRenameAssetPaths(PathsResult.GetValue());
 	if (AssetPathsResult.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DuplicateDirectory failed: Could not duplicate directory. %s"), *AssetPathsResult.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "DuplicateDirectory failed: Could not duplicate directory. %ls", *AssetPathsResult.GetError());
         return false;
 	}
 
@@ -990,7 +990,7 @@ bool UEditorAssetSubsystem::DuplicateDirectory(const FString& SourceDirectoryPat
 	UE::EditorAssetUtils::FDirectoryRenameAssetPaths& AssetPaths = AssetPathsResult.GetValue();
 	if (AssetPaths.SourceDirectoryAssetDatas.IsEmpty())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Log, TEXT("DuplicateDirectory: No assets to duplicate."));
+		UE_LOGF(LogEditorAssetSubsystem, Log, "DuplicateDirectory: No assets to duplicate.");
 	}
 	
 	FAssetToolsModule& Module = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
@@ -999,7 +999,7 @@ bool UEditorAssetSubsystem::DuplicateDirectory(const FString& SourceDirectoryPat
 		UObject* DuplicatedAsset = Module.Get().DuplicateAsset(AssetPaths.SourceDirectoryAssetDatas[Index].AssetName.ToString(), FPackageName::GetLongPackagePath(AssetPaths.DestinationDirectoryAssetPaths[Index]), AssetPaths.SourceDirectoryAssetDatas[Index].GetAsset());
 		if (DuplicatedAsset == nullptr)
 		{
-			UE_LOG(LogEditorAssetSubsystem, Warning, TEXT("DuplicateDirectory failed: Could not duplicate object '%s'"), *AssetPaths.SourceDirectoryAssetDatas[Index].GetObjectPathString());
+			UE_LOGF(LogEditorAssetSubsystem, Warning, "DuplicateDirectory failed: Could not duplicate object '%ls'", *AssetPaths.SourceDirectoryAssetDatas[Index].GetObjectPathString());
 			bHaveAFailedAsset = true;
 		}
 	}
@@ -1027,20 +1027,20 @@ namespace UE::EditorAssetUtils
 		FString DestinationObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(DestinationAssetPath, FailureReason);
 		if (DestinationObjectPath.IsEmpty())
 		{
-			UE_LOG(LogEditorAssetSubsystem, Error, TEXT("RenameAsset failed: The destination asset path '%s' is not valid. %s"), *DestinationAssetPath, *FailureReason);
+			UE_LOGF(LogEditorAssetSubsystem, Error, "RenameAsset failed: The destination asset path '%ls' is not valid. %ls", *DestinationAssetPath, *FailureReason);
 			return false;
 		}
 
 		if (!EditorScriptingHelpers::IsAValidPathForCreateNewAsset(DestinationObjectPath, FailureReason))
 		{
-			UE_LOG(LogEditorAssetSubsystem, Error, TEXT("RenameAsset failed: The destination path '%s' is not valid. %s"), *DestinationObjectPath, *FailureReason);
+			UE_LOGF(LogEditorAssetSubsystem, Error, "RenameAsset failed: The destination path '%ls' is not valid. %ls", *DestinationObjectPath, *FailureReason);
 			return false;
 		}
 
 		// IAssetTools::Rename will do this check, but will suggest another location via a modal
 		if (FPackageName::DoesPackageExist(DestinationObjectPath))
 		{
-			UE_LOG(LogEditorAssetSubsystem, Error, TEXT("RenameAsset failed: The destination path '%s' already exists."), *DestinationAssetPath);
+			UE_LOGF(LogEditorAssetSubsystem, Error, "RenameAsset failed: The destination path '%ls' already exists.", *DestinationAssetPath);
 			return false;
 		}
 
@@ -1063,7 +1063,7 @@ bool UEditorAssetSubsystem::RenameLoadedAsset(UObject* SourceAsset, const FStrin
 	FString FailureReason;
 	if (TError<FString> Result = UE::EditorAssetUtils::IsARegisteredAsset(SourceAsset); Result.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("RenameAsset failed: Asset is not registered. %s"), *Result.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "RenameAsset failed: Asset is not registered. %ls", *Result.GetError());
 		return false;
 	}
 
@@ -1077,7 +1077,7 @@ bool UEditorAssetSubsystem::RenameAsset(const FString& SourceAssetPath, const FS
 	TValueOrError<UObject*, FString> SourceObjectResult = UE::EditorAssetUtils::LoadAssetFromPath(SourceAssetPath);
 	if (SourceObjectResult.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("RenameAsset failed: Could not find the source asset. %s"), *SourceObjectResult.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "RenameAsset failed: Could not find the source asset. %ls", *SourceObjectResult.GetError());
 		return false;
 	}
 
@@ -1096,25 +1096,25 @@ bool UEditorAssetSubsystem::RenameDirectory(const FString& SourceDirectoryPath, 
 	TValueOrError<UE::EditorAssetUtils::FDirectoryRenamePaths, FString> PathsResult = UE::EditorAssetUtils::GetDirectoryRenamePaths(SourceDirectoryPath, DestinationDirectoryPath);
 	if (PathsResult.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("RenameDirectory failed: Could not rename directory. %s"), *PathsResult.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "RenameDirectory failed: Could not rename directory. %ls", *PathsResult.GetError());
 		return false;
 	}
 	if (TError<FString> Result = UE::EditorAssetUtils::SetupDirectoryRename(PathsResult.GetValue()); Result.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("RenameDirectory failed: Could not rename directory. %s"), *Result.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "RenameDirectory failed: Could not rename directory. %ls", *Result.GetError());
 		return false;
 	}
 	TValueOrError<UE::EditorAssetUtils::FDirectoryRenameAssetPaths, FString> AssetPathsResult = UE::EditorAssetUtils::GetDirectoryRenameAssetPaths(PathsResult.GetValue());
 	if (AssetPathsResult.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("RenameDirectory failed: Could not rename directory. %s"), *AssetPathsResult.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "RenameDirectory failed: Could not rename directory. %ls", *AssetPathsResult.GetError());
 		return false;
 	}
 
 	// Prepare data
 	if (AssetPathsResult.GetValue().SourceDirectoryAssetDatas.IsEmpty())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Log, TEXT("RenameDirectory. No assets to rename."));
+		UE_LOGF(LogEditorAssetSubsystem, Log, "RenameDirectory. No assets to rename.");
 	}
 	
 	const int32 NumAssetsToRename = AssetPathsResult.GetValue().SourceDirectoryAssetDatas.Num();
@@ -1130,7 +1130,7 @@ bool UEditorAssetSubsystem::RenameDirectory(const FString& SourceDirectoryPath, 
 			TValueOrError<UObject*, FString> LoadResult = UE::EditorAssetUtils::LoadAssetFromData(AssetPathsResult.GetValue().SourceDirectoryAssetDatas[Index]);
 			if (LoadResult.HasError())
 			{
-				UE_LOG(LogEditorAssetSubsystem, Error, TEXT("RenameDirectory failed: Some assets couldn't be renamed. %s"), *LoadResult.GetError());
+				UE_LOGF(LogEditorAssetSubsystem, Error, "RenameDirectory failed: Some assets couldn't be renamed. %ls", *LoadResult.GetError());
 				return false;
 			}
 
@@ -1142,7 +1142,7 @@ bool UEditorAssetSubsystem::RenameDirectory(const FString& SourceDirectoryPath, 
 		FAssetToolsModule& Module = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
 		if (!Module.Get().RenameAssets(AssetsToRename))
 		{
-			UE_LOG(LogEditorAssetSubsystem, Error, TEXT("RenameDirectory failed: Could not rename the assets."));
+			UE_LOGF(LogEditorAssetSubsystem, Error, "RenameDirectory failed: Could not rename the assets.");
 			return false;
 		}
 	}
@@ -1150,7 +1150,7 @@ bool UEditorAssetSubsystem::RenameDirectory(const FString& SourceDirectoryPath, 
 	// Delete the old directory
 	if (!UE::EditorAssetUtils::DeleteEmptyDirectoryFromDisk(PathsResult.GetValue().SourceDirectoryPath))
 	{
-		UE_LOG(LogEditorAssetSubsystem, Warning, TEXT("RenameDirectory: Could not delete the original directory but the assets have been renamed."));
+		UE_LOGF(LogEditorAssetSubsystem, Warning, "RenameDirectory: Could not delete the original directory but the assets have been renamed.");
 	}
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
@@ -1209,7 +1209,7 @@ bool UEditorAssetSubsystem::CheckoutLoadedAsset(UObject* AssetToCheckout)
 
 	if (TError<FString> Result = UE::EditorAssetUtils::IsARegisteredAsset(AssetToCheckout, true/*bAllowSkipBrowsableTestForExternalObject*/); Result.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("CheckoutLoadedAsset failed: Asset is not registered. %s"), *Result.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "CheckoutLoadedAsset failed: Asset is not registered. %ls", *Result.GetError());
 		return false;
 	}
 
@@ -1234,7 +1234,7 @@ bool UEditorAssetSubsystem::CheckoutLoadedAssets(const TArray<UObject*>& AssetsT
 	{
 		if (TError<FString> Result = UE::EditorAssetUtils::IsARegisteredAsset(AssetToCheckout, true/*bAllowSkipBrowsableTestForExternalObject*/); Result.HasError())
 		{
-			UE_LOG(LogEditorAssetSubsystem, Warning, TEXT("CheckoutLoadedAssets: An asset is not registered. %s"), *Result.GetError());
+			UE_LOGF(LogEditorAssetSubsystem, Warning, "CheckoutLoadedAssets: An asset is not registered. %ls", *Result.GetError());
 			continue;
 		}
 		Packages.Add(AssetToCheckout->GetPackage());
@@ -1255,7 +1255,7 @@ bool UEditorAssetSubsystem::CheckoutAsset(const FString& AssetsToCheckout)
 	TValueOrError<UObject*, FString> LoadedAssetResult = UE::EditorAssetUtils::LoadAssetFromPath(AssetsToCheckout);
 	if (LoadedAssetResult.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("CheckoutAsset failed: Could not load asset: %s"), *LoadedAssetResult.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "CheckoutAsset failed: Could not load asset: %ls", *LoadedAssetResult.GetError());
 		return false;
 	}
 
@@ -1278,7 +1278,7 @@ bool UEditorAssetSubsystem::CheckoutDirectory(const FString& DirectoryPath, bool
 	TArray<UPackage*> Packages;
 	if (TError<FString> Result = UE::EditorAssetUtils::EnumeratePackagesInDirectory(DirectoryPath, EPackageEnumerationFilter::NoFilter, bRecursive, Packages); Result.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("CheckoutAssets failed: Could not get packages in directory. %s"), *Result.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "CheckoutAssets failed: Could not get packages in directory. %ls", *Result.GetError());
 		return false;
 	}
 
@@ -1298,7 +1298,7 @@ bool UEditorAssetSubsystem::SaveLoadedAsset(UObject* AssetToSave, bool bOnlyIfIs
 	
 	if (TError<FString> Result = UE::EditorAssetUtils::IsARegisteredAsset(AssetToSave, true/*bAllowSkipBrowsableTestForExternalObject*/); Result.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("SaveLoadedAsset failed: Asset is not registered. %s"), *Result.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "SaveLoadedAsset failed: Asset is not registered. %ls", *Result.GetError());
 		return false;
 	}
 
@@ -1325,7 +1325,7 @@ bool UEditorAssetSubsystem::SaveLoadedAssets(const TArray<UObject*>& AssetsToSav
 	{
 		if (TError<FString> Result = UE::EditorAssetUtils::IsARegisteredAsset(AssetToSave, true/*bAllowSkipBrowsableTestForExternalObject*/); Result.HasError())
 		{
-			UE_LOG(LogEditorAssetSubsystem, Warning, TEXT("SaveLoadedAsset: An asset is not registered. %s"), *Result.GetError());
+			UE_LOGF(LogEditorAssetSubsystem, Warning, "SaveLoadedAsset: An asset is not registered. %ls", *Result.GetError());
 		}
 		else
 		{
@@ -1349,7 +1349,7 @@ bool UEditorAssetSubsystem::SaveAsset(const FString& AssetsToSave, bool bOnlyIfI
 	TValueOrError<UObject*, FString> LoadedAssetResult = UE::EditorAssetUtils::LoadAssetFromPath(AssetsToSave);
 	if (LoadedAssetResult.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("SaveAsset failed: Could not load asset: %s"), *LoadedAssetResult.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "SaveAsset failed: Could not load asset: %ls", *LoadedAssetResult.GetError());
 		return false;
 	}
 
@@ -1389,7 +1389,7 @@ bool UEditorAssetSubsystem::SaveDirectory(const FString& DirectoryPath, bool bOn
 	const EPackageEnumerationFilter PackageFilter = bOnlyIfIsDirty ? EPackageEnumerationFilter::OnlyDirty : EPackageEnumerationFilter::NoFilter;
 	if (TError<FString> Result = UE::EditorAssetUtils::EnumeratePackagesInDirectory(DirectoryPath, PackageFilter, bRecursive, Packages); Result.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("SaveDirectory failed: Could not save. %s"), *Result.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "SaveDirectory failed: Could not save. %ls", *Result.GetError());
 		return false;
 	}
 
@@ -1412,7 +1412,7 @@ bool UEditorAssetSubsystem::DoesDirectoryExist(const FString& DirectoryPath)
 	FString DirectoryPackageName = EditorScriptingHelpers::ConvertAnyPathToLongPackagePath(DirectoryPath, FailureReason);
 	if (DirectoryPackageName.IsEmpty())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DoesDirectoryExist failed: Could not convert path: %s"), *FailureReason);
+		UE_LOGF(LogEditorAssetSubsystem, Error, "DoesDirectoryExist failed: Could not convert path: %ls", *FailureReason);
 		return false;
 	}
 	
@@ -1427,7 +1427,7 @@ bool UEditorAssetSubsystem::DoesDirectoryExist(const FString& DirectoryPath)
 	FString FilePath = FPaths::ConvertRelativePathToFull(UPackageTools::PackageNameToFilename(DirectoryPackageName + TEXT("/")));
 	if (FilePath.IsEmpty())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DoesDirectoryExist failed: Could not convert path '%s' to a full path."), *DirectoryPackageName);
+		UE_LOGF(LogEditorAssetSubsystem, Error, "DoesDirectoryExist failed: Could not convert path '%ls' to a full path.", *DirectoryPackageName);
 		return false;
 	}
 	// If it's not cached, check if it's on disk
@@ -1453,14 +1453,14 @@ bool UEditorAssetSubsystem::DoesDirectoryContainAssets(const FString& DirectoryP
 	FString DirectoryPackageName = EditorScriptingHelpers::ConvertAnyPathToLongPackagePath(DirectoryPath, FailureReason);
 	if (DirectoryPackageName.IsEmpty())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DoesDirectoryContainAssets failed: Could not convert path: %s"), *FailureReason);
+		UE_LOGF(LogEditorAssetSubsystem, Error, "DoesDirectoryContainAssets failed: Could not convert path: %ls", *FailureReason);
 		return false;
 	}
 
 	FString FilePath = FPaths::ConvertRelativePathToFull(UPackageTools::PackageNameToFilename(DirectoryPackageName + TEXT("/")));
 	if (FilePath.IsEmpty())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("DoesDirectoryContainAssets failed: Could not convert path '%s' to a full path."), *DirectoryPackageName);
+		UE_LOGF(LogEditorAssetSubsystem, Error, "DoesDirectoryContainAssets failed: Could not convert path '%ls' to a full path.", *DirectoryPackageName);
 		return false;
 	}
 
@@ -1481,14 +1481,14 @@ bool UEditorAssetSubsystem::MakeDirectory(const FString& DirectoryPath)
 	FString DirectoryPackageName = EditorScriptingHelpers::ConvertAnyPathToLongPackagePath(DirectoryPath, FailureReason);
 	if (DirectoryPackageName.IsEmpty())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("MakeDirectory failed: Could not convert the path '%s'. %s"), *DirectoryPath, *FailureReason);
+		UE_LOGF(LogEditorAssetSubsystem, Error, "MakeDirectory failed: Could not convert the path '%ls'. %ls", *DirectoryPath, *FailureReason);
 		return false;
 	}
 
 	FString FilePath = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(DirectoryPackageName + TEXT("/")));
 	if (FilePath.IsEmpty())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("MakeDirectory failed: Could not convert the path '%s' to a full path."), *DirectoryPackageName);
+		UE_LOGF(LogEditorAssetSubsystem, Error, "MakeDirectory failed: Could not convert the path '%ls' to a full path.", *DirectoryPackageName);
 		return false;
 	}
 
@@ -1531,7 +1531,7 @@ TArray<FString> UEditorAssetSubsystem::ListAssets(const FString& DirectoryPath, 
 	// path may belong to a directory
 	else if (TError<FString> Result = UE::EditorAssetUtils::EnumerateAssetsInDirectory(DirectoryPath, bRecursive, AssetDatas, DirectoryPackageName); Result.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("ListAssets failed: Could not enumerate assets in directory '%s'. %s"), *DirectoryPath, *Result.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "ListAssets failed: Could not enumerate assets in directory '%ls'. %ls", *DirectoryPath, *Result.GetError());
 		return AssetPaths;
 	}
 
@@ -1575,7 +1575,7 @@ TArray<FString> UEditorAssetSubsystem::ListAssetsByTagValue(FName TagName, const
 
 	if (TagName == NAME_None)
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("ListAssetsByTagValue failed: The empty tag '' is not valid."));
+		UE_LOGF(LogEditorAssetSubsystem, Error, "ListAssetsByTagValue failed: The empty tag '' is not valid.");
 		return Result;
 	}
 
@@ -1586,7 +1586,7 @@ TArray<FString> UEditorAssetSubsystem::ListAssetsByTagValue(FName TagName, const
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	if (!AssetRegistryModule.Get().GetAssetsByTagValues(TagValues, FoundAssets))
 	{
-		UE_LOG(LogEditorAssetSubsystem, Warning, TEXT("ListAssetsByTagValue failed: Could not get assets with given tag values."));
+		UE_LOGF(LogEditorAssetSubsystem, Warning, "ListAssetsByTagValue failed: Could not get assets with given tag values.");
 		return Result;
 	}
 
@@ -1612,7 +1612,7 @@ TMap<FName, FString> UEditorAssetSubsystem::GetTagValues(const FString& AssetPat
 	TValueOrError<FAssetData, FString> AssetDataResult = UE::EditorAssetUtils::FindAssetDataFromAnyPath(AssetPath);
 	if (AssetDataResult.HasError())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("GetTagValues failed: Could not get Asset Data. %s"), *AssetDataResult.GetError());
+		UE_LOGF(LogEditorAssetSubsystem, Error, "GetTagValues failed: Could not get Asset Data. %ls", *AssetDataResult.GetError());
 		return Result;
 	}
 
@@ -1644,7 +1644,7 @@ TMap<FName, FString> UEditorAssetSubsystem::GetMetadataTagValues(UObject* Object
 	}
 	else
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("GetMetadataTagValues failed: Object is null."));
+		UE_LOGF(LogEditorAssetSubsystem, Error, "GetMetadataTagValues failed: Object is null.");
 	}
 #endif // WITH_EDITORONLY_DATA
 	return Result;
@@ -1662,7 +1662,7 @@ FString UEditorAssetSubsystem::GetMetadataTag(UObject* Object, FName Tag)
 #if WITH_EDITORONLY_DATA
 	if (!Object)
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("GetMetadataTag failed: Object is null."));
+		UE_LOGF(LogEditorAssetSubsystem, Error, "GetMetadataTag failed: Object is null.");
 		return FString();
 	}
 	return Object->GetPackage()->GetMetaData().GetValue(Object, Tag);
@@ -1683,7 +1683,7 @@ void UEditorAssetSubsystem::SetMetadataTag(UObject* Object, FName Tag, const FSt
 #if WITH_EDITORONLY_DATA
 	if (!Object)
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("SetMetadataTag failed: Object is null."));
+		UE_LOGF(LogEditorAssetSubsystem, Error, "SetMetadataTag failed: Object is null.");
 		return;
 	}
 	Object->Modify();
@@ -1703,7 +1703,7 @@ void UEditorAssetSubsystem::RemoveMetadataTag(UObject* Object, FName Tag)
 #if WITH_EDITORONLY_DATA
 	if (!Object)
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("RemoveMetadataTag failed: Object is null."));
+		UE_LOGF(LogEditorAssetSubsystem, Error, "RemoveMetadataTag failed: Object is null.");
 		return;
 	}
 	Object->Modify();

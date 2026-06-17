@@ -21,13 +21,6 @@ void UMLDeformerInputInfo::Reset()
 	SkeletalMesh = nullptr;
 }
 
-void UMLDeformerInputInfo::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UMLDeformerInputInfo::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
@@ -40,9 +33,6 @@ void UMLDeformerInputInfo::GetAssetRegistryTags(FAssetRegistryTagsContext Contex
 
 void UMLDeformerInputInfo::OnPostLoad()
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UpdateNameStrings();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UMLDeformerInputInfo::CopyMembersFrom(UMLDeformerInputInfo* Other)
@@ -52,32 +42,6 @@ void UMLDeformerInputInfo::CopyMembersFrom(UMLDeformerInputInfo* Other)
 	NumBaseMeshVertices = Other->NumBaseMeshVertices;
 	NumTargetMeshVertices = Other->NumTargetMeshVertices;
 	SkeletalMesh = Other->SkeletalMesh;
-}
-
-void UMLDeformerInputInfo::UpdateNameStrings()
-{
-#if WITH_EDITORONLY_DATA
-	BoneNameStrings_DEPRECATED.Reset();
-	BoneNameStrings_DEPRECATED.AddDefaulted(BoneNames.Num());
-	for (int32 Index = 0; Index < BoneNames.Num(); ++Index)
-	{
-		BoneNameStrings_DEPRECATED[Index] = BoneNames[Index].ToString();
-	}
-
-	CurveNameStrings_DEPRECATED.Reset();
-	CurveNameStrings_DEPRECATED.AddDefaulted(CurveNames.Num());
-	for (int32 Index = 0; Index < CurveNames.Num(); ++Index)
-	{
-		CurveNameStrings_DEPRECATED[Index] = CurveNames[Index].ToString();
-	}
-#endif
-}
-
-void UMLDeformerInputInfo::UpdateFNames()
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UpdateNameStrings();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UMLDeformerInputInfo::IsEmpty() const
@@ -340,11 +304,6 @@ FString UMLDeformerInputInfo::GenerateCompatibilityErrorString(USkeletalMesh* In
 	return ErrorString;	
 }
 
-void UMLDeformerInputInfo::ExtractCurveValues(USkeletalMeshComponent* SkelMeshComponent, TArray<float>& OutValues) const
-{
-	ExtractCurveValues(SkelMeshComponent, OutValues, 1);
-}
-
 void UMLDeformerInputInfo::ExtractCurveValues(USkeletalMeshComponent* SkelMeshComponent, TArray<float>& OutValues, int32 NumFloatsPerCurve) const
 {
 	const int32 NumCurves = CurveNames.Num();
@@ -428,11 +387,6 @@ void UMLDeformerInputInfo::ExtractBoneRotations(USkeletalMeshComponent* SkelMesh
 			Rotation,
 			OutRotations.GetData() + Index * 6);
 	}
-}
-
-int32 UMLDeformerInputInfo::CalcNumNeuralNetInputs() const
-{
-	return CalcNumNeuralNetInputs(6, 1);
 }
 
 int32 UMLDeformerInputInfo::CalcNumNeuralNetInputs(int32 NumFloatsPerBone, int32 NumFloatsPerCurve) const

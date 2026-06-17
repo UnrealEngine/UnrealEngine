@@ -258,6 +258,11 @@ void FMetaHumanCurveDataController::UpdateDensePointsAfterDragging(const TSet<in
 			Contour->DensePoints = GeneratedCurve.Value;
 		}
 	}
+
+	ClearCurveSelection();
+
+	constexpr bool bClearPoints = true;
+	OnCurvesSelectedDelegate.Broadcast(bClearPoints);
 }
 
 void FMetaHumanCurveDataController::HandleUndoOperation()

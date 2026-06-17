@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.IO;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -50,15 +51,15 @@ namespace UnrealBuildTool
 			string BundleVersion = MacToolChain.LoadEngineDisplayVersion();
 			// duplicating some logic in MacToolchain for the BundleID
 			string[] ExeNameParts = ExeName.Split('-');
-			bool bBuildingEditor = ExeNameParts[0].EndsWith("Editor");
-			string FinalBundleID = bBuildingEditor ? $"com.epicgames.{ExeNameParts[0]}" : BundleIdentifier.Replace("[PROJECT_NAME]", ProjectName);
-			FinalBundleID = FinalBundleID.Replace("_", "");
+			bool bBuildingEditor = ExeNameParts[0].EndsWith("Editor", StringComparison.Ordinal);
+			string FinalBundleID = bBuildingEditor ? $"com.epicgames.{ExeNameParts[0]}" : BundleIdentifier.Replace("[PROJECT_NAME]", ProjectName, StringComparison.Ordinal);
+			FinalBundleID = FinalBundleID.Replace("_", "", StringComparison.Ordinal);
 
-			PListData = PListData.Replace("${EXECUTABLE_NAME}", ExeName).
-				Replace("${APP_NAME}", FinalBundleID).
-				Replace("${ICON_NAME}", GameName).
-				Replace("${MACOSX_DEPLOYMENT_TARGET}", MacToolChainSettings.MinMacDeploymentVersion(TargetType)).
-				Replace("${BUNDLE_VERSION}", BundleVersion);
+			PListData = PListData.Replace("${EXECUTABLE_NAME}", ExeName, StringComparison.Ordinal).
+				Replace("${APP_NAME}", FinalBundleID, StringComparison.Ordinal).
+				Replace("${ICON_NAME}", GameName, StringComparison.Ordinal).
+				Replace("${MACOSX_DEPLOYMENT_TARGET}", MacToolChainSettings.MinMacDeploymentVersion(TargetType), StringComparison.Ordinal).
+				Replace("${BUNDLE_VERSION}", BundleVersion, StringComparison.Ordinal);
 
 			if (!Directory.Exists(IntermediateDirectory))
 			{

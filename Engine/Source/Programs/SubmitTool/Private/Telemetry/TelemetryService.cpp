@@ -16,8 +16,20 @@ const TSharedPtr<ITelemetry>& FTelemetryService::Get()
 	return TelemetryInstance;
 }
 
-void FTelemetryService::Init(const FTelemetryParameters& InTelemetryParameters)
+void FTelemetryService::Init(const FTelemetryParameters& InTelemetryParameters, const FString& InStreamName)
 {
+	if (!InTelemetryParameters.RegexStreamAllowlist.IsEmpty())
+	{
+		FRegexPattern Pattern = FRegexPattern(InTelemetryParameters.RegexStreamAllowlist, ERegexPatternFlags::CaseInsensitive);
+		FRegexMatcher regex = FRegexMatcher(Pattern, InStreamName);
+
+		if (!regex.FindNext())
+		{
+			Set(MakeShared<FNullTelemetry>());
+			return;
+		}
+	}
+
 	if (InTelemetryParameters.Instance.Equals(TEXT("StandAlone"), ESearchCase::IgnoreCase))
 	{
 		if (InTelemetryParameters.Url.IsEmpty())
@@ -43,7 +55,7 @@ void FTelemetryService::Set(TSharedPtr<ITelemetry> InInstance)
 {
 	if (InInstance == nullptr)
 	{
-		UE_LOG(LogSubmitTool, Warning, TEXT("Trying to set a null telemetry instance. Operation aborted."));
+		UE_LOGF(LogSubmitTool, Warning, "Trying to set a null telemetry instance. Operation aborted.");
 		return;
 	}
 

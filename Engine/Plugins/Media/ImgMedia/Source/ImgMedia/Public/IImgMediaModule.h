@@ -12,7 +12,6 @@
 #define UE_API IMGMEDIA_API
 
 class FImgMediaGlobalCache;
-struct FImgMediaMipMapCameraInfo;
 class FImgMediaPlayer;
 class FImgMediaSceneViewExtension;
 class IMediaEventSink;
@@ -56,19 +55,19 @@ public:
 	 */
 	virtual TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> CreatePlayer(IMediaEventSink& EventHandler) = 0;
 
-	/** Get scene view extension cahcing view information (for mip/tile calculations). */
+	/** Get scene view extension caching view information (for mip/tile calculations). */
 	virtual const TSharedPtr<FImgMediaSceneViewExtension, ESPMode::ThreadSafe>& GetSceneViewExtension() const = 0;
 public:
 
 	/** Virtual destructor. */
-	virtual ~IImgMediaModule() { }
+	virtual ~IImgMediaModule() = default;
 
 	/** Add to this callback to get called whenever a player is created. */
 	FOnImgMediaPlayerCreated OnImgMediaPlayerCreated;
 
 	/**
 	 * Call this to get the global cache.
-	 * 
+	 *
 	 * @return Global cache.
 	 */
 	static FImgMediaGlobalCache* GetGlobalCache() { return GlobalCache.Get(); }

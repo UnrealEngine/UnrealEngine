@@ -1558,7 +1558,7 @@ void UParticleModuleLocationBoneSocket::ValidateLODLevels(UParticleEmitter* Emit
 
 			if (LODModule->SourceLocations.Num() != HighestLODModule->SourceLocations.Num())
 			{
-				UE_LOG(LogParticles, Warning, TEXT("UParticleModuleLocationBoneSocket: ParticleSystem '%s' contains an Emitter '%s' LOD '%d' with inconsistent SourceLocations that could lead to a crash or unexpected behaviour.  Fixing by copying the Highest LOD SourceLocations to LOD."), *Emitter->GetOuter()->GetFullName(), *Emitter->GetEmitterName().ToString(), iLOD);
+				UE_LOGF(LogParticles, Warning, "UParticleModuleLocationBoneSocket: ParticleSystem '%ls' contains an Emitter '%ls' LOD '%d' with inconsistent SourceLocations that could lead to a crash or unexpected behaviour.  Fixing by copying the Highest LOD SourceLocations to LOD.", *Emitter->GetOuter()->GetFullName(), *Emitter->GetEmitterName().ToString(), iLOD);
 				LODModule->SourceLocations = HighestLODModule->SourceLocations;
 			}
 		}
@@ -2815,14 +2815,14 @@ void UParticleModuleLocationSkelVertSurface::GetSkeletalMeshComponentSource(cons
 		}
 		else
 		{
-			UE_LOG(LogParticles, Warning, TEXT("----------------------------------------------------------------------"));
-			UE_LOG(LogParticles, Warning, TEXT("Attempting to use Cascade SkelVertSurface module on mesh without valid data."));
-			UE_LOG(LogParticles, Warning, TEXT("Likely due to CPU side buffers being stripped with r.FreeSkeletalMeshBuffers=1."));
-			UE_LOG(LogParticles, Warning, TEXT("This emitter should probably be culled for this platform using detail mode."));
-			UE_LOG(LogParticles, Warning, TEXT("Mesh: %s"), NewSkelMeshComp ? *NewSkelMeshComp->GetSkeletalMeshAsset()->GetFullName() : TEXT("NULL"));
-			UE_LOG(LogParticles, Warning, TEXT("Comp: %s"), *Owner->Component.GetFullName());
-			UE_LOG(LogParticles, Warning, TEXT("System: %s"), *Owner->Component.GetTemplate()->GetFullName());
-			UE_LOG(LogParticles, Warning, TEXT("----------------------------------------------------------------------"));
+			UE_LOGF(LogParticles, Warning, "----------------------------------------------------------------------");
+			UE_LOGF(LogParticles, Warning, "Attempting to use Cascade SkelVertSurface module on mesh without valid data.");
+			UE_LOGF(LogParticles, Warning, "Likely due to CPU side buffers being stripped with r.FreeSkeletalMeshBuffers=1.");
+			UE_LOGF(LogParticles, Warning, "This emitter should probably be culled for this platform using detail mode.");
+			UE_LOGF(LogParticles, Warning, "Mesh: %ls", NewSkelMeshComp ? *NewSkelMeshComp->GetSkeletalMeshAsset()->GetFullName() : TEXT("NULL"));
+			UE_LOGF(LogParticles, Warning, "Comp: %ls", *Owner->Component.GetFullName());
+			UE_LOGF(LogParticles, Warning, "System: %ls", *Owner->Component.GetTemplate()->GetFullName());
+			UE_LOGF(LogParticles, Warning, "----------------------------------------------------------------------");
 
 			Owner->Component.DeactivateNextTick();
 			return;

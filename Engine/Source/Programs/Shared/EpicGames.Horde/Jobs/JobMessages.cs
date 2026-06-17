@@ -280,7 +280,7 @@ namespace EpicGames.Horde.Jobs
 		public ChangeQueryMessage? ChangeQuery
 		{
 			get => (ChangeQueries != null && ChangeQueries.Count > 0) ? ChangeQueries[0] : null;
-			set => ChangeQueries = (value == null) ? null : new List<ChangeQueryMessage> { value };
+			set => ChangeQueries = (value == null) ? null : [value];
 		}
 
 		/// <summary>
@@ -488,6 +488,16 @@ namespace EpicGames.Horde.Jobs
 		public string? Content { get; set; }
 
 		/// <summary>
+		/// The job/step message
+		/// </summary>
+		public string? Message { get; set; }
+
+		/// <summary>
+		/// The job/step message severity
+		/// </summary>
+		public string? Severity { get; set; }
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		public GetJobReportResponse(string name, JobReportPlacement placement)
@@ -575,7 +585,7 @@ namespace EpicGames.Horde.Jobs
 		/// </summary>
 		public CommitId? PreflightCommitId
 		{
-			get => _preflightCommitId ?? Horde.Commits.CommitId.FromPerforceChange(_preflightChange);
+			get => _preflightCommitId ?? Commits.CommitId.FromPerforceChange(_preflightChange);
 			set => _preflightCommitId = value;
 		}
 		CommitId? _preflightCommitId;
@@ -693,17 +703,17 @@ namespace EpicGames.Horde.Jobs
 		/// <summary>
 		/// Parameters for the job
 		/// </summary>
-		public Dictionary<ParameterId, string> Parameters { get; set; } = new Dictionary<ParameterId, string>();
+		public Dictionary<ParameterId, string> Parameters { get; set; } = [];
 
 		/// <summary>
 		/// Command line arguments for the job
 		/// </summary>
-		public List<string> Arguments { get; set; } = new List<string>();
+		public List<string> Arguments { get; set; } = [];
 
 		/// <summary>
 		/// Additional command line arguments for the job for when using the parameters block
 		/// </summary>
-		public List<string> AdditionalArguments { get; set; } = new List<string>();
+		public List<string> AdditionalArguments { get; set; } = [];
 
 		/// <summary>
 		/// Custom list of targets for the job
@@ -951,6 +961,11 @@ namespace EpicGames.Horde.Jobs
 		public List<JobStepOutputRef>? Inputs { get; set; }
 
 		/// <summary>
+		/// References to optional inputs for this node
+		/// </summary>
+		public List<JobStepOutputRef>? OptionalInputs { get; set; }
+
+		/// <summary>
 		/// List of output names
 		/// </summary>
 		public List<string>? OutputNames { get; set; }
@@ -959,6 +974,11 @@ namespace EpicGames.Horde.Jobs
 		/// Indices of nodes which must have succeeded for this node to run
 		/// </summary>
 		public List<JobStepId>? InputDependencies { get; set; }
+
+		/// <summary>
+		/// Indices of nodes which may have succeeded for this node to run
+		/// </summary>
+		public List<JobStepId>? OptionalInputDependencies { get; set; }
 
 		/// <summary>
 		/// Indices of nodes which must have completed for this node to run
@@ -1275,9 +1295,14 @@ namespace EpicGames.Horde.Jobs
 		public DateTimeOffset? ReadyTime { get; set; }
 
 		/// <summary>
+		/// Human-readable names of lease outcome reasons (only populated when batch has an error)
+		/// </summary>
+		public List<string>? LeaseOutcomeReasons { get; set; }
+
+		/// <summary>
 		/// Steps within this run
 		/// </summary>
-		public List<GetJobStepResponse> Steps { get; set; } = new List<GetJobStepResponse>();
+		public List<GetJobStepResponse> Steps { get; set; } = [];
 	}
 
 	/// <summary>
@@ -1365,7 +1390,7 @@ namespace EpicGames.Horde.Jobs
 		/// <summary>
 		/// Steps to include in the status of this label
 		/// </summary>
-		public List<JobStepId> Steps { get; set; } = new List<JobStepId>();
+		public List<JobStepId> Steps { get; set; } = [];
 	}
 
 	/// <summary>
@@ -1376,7 +1401,7 @@ namespace EpicGames.Horde.Jobs
 		/// <summary>
 		/// List of nodes covered by default label
 		/// </summary>
-		public List<string> Nodes { get; set; } = new List<string>();
+		public List<string> Nodes { get; set; } = [];
 	}
 
 	/// <summary>
@@ -1490,6 +1515,11 @@ namespace EpicGames.Horde.Jobs
 		public JobId JobId { get; set; }
 
 		/// <summary>
+		/// The step name.
+		/// </summary>
+		public string? StepName { get; set; }
+
+		/// <summary>
 		/// The batch containing the step
 		/// </summary>
 		public JobStepBatchId BatchId { get; set; }
@@ -1534,6 +1564,11 @@ namespace EpicGames.Horde.Jobs
 		/// The agent id
 		/// </summary>
 		public string? AgentId { get; set; }
+
+		/// <summary>
+		/// The step state.
+		/// </summary>
+		public JobStepState? State { get; set; }
 
 		/// <summary>
 		/// Outcome of the step, once complete.

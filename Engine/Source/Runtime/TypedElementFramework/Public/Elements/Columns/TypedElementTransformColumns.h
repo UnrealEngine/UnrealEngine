@@ -23,3 +23,10 @@ struct FTypedElementLocalTransformColumn final : public FEditorDataStorageColumn
 	UPROPERTY(meta = (IgnoreForMemberInitializationTest))
 	FTransform Transform { NoInit };
 };
+
+UE_EXPERIMENTAL(5.8, "This tag might change.")
+USTRUCT(meta = (DisplayName = "Lock Transform"))
+struct FTypedElementLockTransformTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};

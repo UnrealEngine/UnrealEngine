@@ -68,6 +68,8 @@
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Tracks/MovieSceneSubTrack.h"
+#include "UObject/Linker.h"
+#include "UObject/ReferencerFinder.h"
 #include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "USDStageImporter"
@@ -691,7 +693,7 @@ namespace UE::USDStageImporter::Private
 			// rename our asset to its target package too
 			else
 			{
-				ensure(Asset->Rename(*TargetAssetName, Package, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty));
+				ensure(Asset->Rename(*TargetAssetName, Package, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty | REN_AllowPackageLinkerMismatch));
 				MovedAsset = Asset;
 			}
 
@@ -709,7 +711,7 @@ namespace UE::USDStageImporter::Private
 		else
 		{
 			// We can't dirty the package here. Read the comment around MarkPackageDirty, below
-			ensure(Asset->Rename(*TargetAssetName, Package, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty));
+			ensure(Asset->Rename(*TargetAssetName, Package, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty | REN_AllowPackageLinkerMismatch));
 			MovedAsset = Asset;
 		}
 
@@ -751,6 +753,16 @@ namespace UE::USDStageImporter::Private
 		{
 			TGuardValue<ITransaction*> SuppressTransaction{GUndo, nullptr};
 			Package->MarkPackageDirty();
+		}
+
+		// If we swapped the asset inside of a package we need to invalidate the linker and disconnect
+		// the package from the file on disk. Otherwise some code paths that go through it to find the
+		// package's asset will find our old asset in Engine/Transient instead of the new reimported asset
+		// (Repro for this: Import static mesh and place it into the level -> Save everything -> Reimport
+		// static mesh -> Reload level -> Without this code, the reloaded level will point at the old static mesh)
+		if (ExistingPackage)
+		{
+			ResetLoaders(ExistingPackage);
 		}
 
 		// Reopen asset editor if we were editing the asset
@@ -1339,23 +1351,25 @@ namespace UE::USDStageImporter::Private
 		UStaticMesh* ExistingMesh = Cast<UStaticMesh>(ExistingAsset);
 		UStaticMesh* NewMesh = Cast<UStaticMesh>(NewAsset);
 
-		if (ExistingAsset && NewMesh)
+		if (ExistingMesh && NewMesh)
 		{
-			int32 NumExistingMaterials = ExistingMesh->GetStaticMaterials().Num();
-			int32 NumNewMaterials = NewMesh->GetStaticMaterials().Num();
+			TArray<FStaticMaterial>& NewMaterials = NewMesh->GetStaticMaterials();
+			TArray<FStaticMaterial>& ExistingMaterials = ExistingMesh->GetStaticMaterials();
+			int32 NumExistingMaterials = ExistingMaterials.Num();
+			int32 NumNewMaterials = NewMaterials.Num();
 
-			for (int32 NewMaterialIndex = 0; NewMaterialIndex < NumNewMaterials; ++NewMaterialIndex)
+			for (int32 NewMaterialIndex = 0; NewMaterialIndex < NumNewMaterials && NewMaterialIndex < NumExistingMaterials; ++NewMaterialIndex)
 			{
 				UMaterialInterface* ExistingMaterial = ExistingMesh->GetMaterial(NewMaterialIndex);
 
 				// Can't use SetMaterial as it starts a scoped transaction that would hold on to our transient assets...
-				NewMesh->GetStaticMaterials()[NewMaterialIndex].MaterialInterface = ExistingMaterial;
+				NewMaterials[NewMaterialIndex].MaterialInterface = ExistingMaterial;
 			}
 
 			// Clear out any other assignments we may have
-			for (int32 Index = NumNewMaterials; Index < NumExistingMaterials; ++Index)
+			for (int32 Index = NumExistingMaterials; Index < NumNewMaterials; ++Index)
 			{
-				NewMesh->GetStaticMaterials()[Index].MaterialInterface = nullptr;
+				NewMaterials[Index].MaterialInterface = nullptr;
 			}
 
 			return;
@@ -1415,19 +1429,52 @@ namespace UE::USDStageImporter::Private
 			return;
 		}
 
-		// We never want to remap from all instances of nullptr to something else
 		TMap<UObject*, UObject*> ProcessedObjectsToRemap;
 		ProcessedObjectsToRemap.Reserve(ObjectsToRemap.Num());
 		for (const TPair<UObject*, UObject*>& SourceTarget : ObjectsToRemap)
 		{
-			if (SourceTarget.Key)
+			// We never want to remap from all instances of nullptr to something else
+			if (SourceTarget.Key == nullptr)
 			{
-				ProcessedObjectsToRemap.Add(SourceTarget);
+				continue;
 			}
+
+			ProcessedObjectsToRemap.Add(SourceTarget);
+		}
+
+		TSet<UObject*> Referencers = PublishedObjects;
+
+		// Get all in-memory referencers.
+		//
+		// We need this as we need to remap even references internal to other loaded assets, like a blueprint component's reference
+		// or a spawnable reference, etc.
+		//
+		// We don't need to search inside unloaded assets because those would presumably already find the proper remapped
+		// asset via path whenever they are loaded. By the same logic we don't need to do the same for soft object path references,
+		// and only really need to update live UObject references
+		{
+			TSet<UObject*> OldAssets;
+			OldAssets.Reserve(ObjectsToRemap.Num());
+			for (const TPair<UObject*, UObject*>& Pair : ObjectsToRemap)
+			{
+				UObject* OldAsset = Pair.Key;
+				if (!OldAsset)
+				{
+					continue;
+				}
+				OldAssets.Add(OldAsset);
+			}
+
+			TArray<UObject*> FoundReferencerObjects = FReferencerFinder::GetAllReferencers(
+				OldAssets,
+				nullptr,
+				EReferencerFinderFlags::SkipInnerReferences
+			);
+
+			Referencers.Append(FoundReferencerObjects);
 		}
 
 		// Remap references held by assets that were moved directly to the destination package, and won't be in ProcessedObjectsToRemap
-		TSet<UObject*> Referencers = PublishedObjects;
 		if (GEditor)
 		{
 			// Remap references to spawned assets/actors from all worlds.
@@ -1450,7 +1497,7 @@ namespace UE::USDStageImporter::Private
 			Referencers.Add(Pair.Value);
 		}
 
-		// Fix references between actors and assets (e.g. mesh in final package referencing material in transient package)
+		// Actually fixup all the referencers that we've collected.
 		// Note we don't care if transient assets reference each other, as we'll delete them all at once anyway
 		for (UObject* Referencer : Referencers)
 		{
@@ -2084,6 +2131,11 @@ bool UUsdStageImporter::ReimportSingleAsset(
 #if USE_USD_SDK
 	double StartTime = FPlatformTime::Cycles64();
 
+	if (!OriginalAsset)
+	{
+		return false;
+	}
+
 	if (!ImportContext.ImportOptions)
 	{
 		ImportContext.ImportOptions = NewObject<UUsdStageImportOptions>();
@@ -2233,13 +2285,25 @@ bool UUsdStageImporter::ReimportSingleAsset(
 	TranslationContext->BBoxCache = ImportContext.BBoxCache;
 	TranslationContext->BlendShapesByPath = &BlendShapesByPath;
 	TranslationContext->GroomInterpolationSettings = ImportContext.ImportOptions->GroomInterpolationSettings;
+
+	bool bFoundReimportPrim = false;
 	{
 		UE::USDStageImporter::Private::CacheCollapsingState(TranslationContext.Get());
 
 		UE::FUsdPrim TargetPrim = ImportContext.Stage.GetPrimAtPath(UE::FSdfPath(*OriginalPrimPath));
 		if (TargetPrim)
 		{
+			bFoundReimportPrim = true;
 			UE::USDStageImporter::Private::CreateAssetsForPrims({TargetPrim}, TranslationContext.Get(), LOCTEXT("CreateAssets", "Creating assets"));
+		}
+		else
+		{
+			USD_LOG_USERERROR(FText::Format(
+				LOCTEXT("ReimportMissingPrim", "Failed to find prim '{0}' in stage '{1}' to use for the reimport of asset '{2}'!"),
+				FText::FromString(OriginalPrimPath),
+				FText::FromString(ImportContext.FilePath),
+				FText::FromString(OriginalAsset->GetPathName())
+			));
 		}
 	}
 	TranslationContext->CompleteTasks();
@@ -2295,6 +2359,21 @@ bool UUsdStageImporter::ReimportSingleAsset(
 		UE::USDStageImporter::Private::PostRemapAssets(PublishedAssetsAndDependencies);
 
 		bSuccess = OutReimportedAsset != nullptr && ActiveAssets.Contains(ReimportedObject);
+	}
+	else if (bFoundReimportPrim)
+	{
+		// If we're in here we did find the prim we wanted on the stage, but for some reason it didn't produce the
+		// expected asset type
+		USD_LOG_USERERROR(FText::Format(
+			LOCTEXT(
+				"ReimportMissingCompatibleAsset",
+				"Failed to produce a '{0}' asset from prim '{1}' in stage '{2}' that could be used for the reimport of '{3}'!"
+			),
+			FText::FromString(OriginalAsset->GetClass()->GetName()),
+			FText::FromString(OriginalPrimPath),
+			FText::FromString(ImportContext.FilePath),
+			FText::FromString(OriginalAsset->GetPathName())
+		));
 	}
 
 	const bool bIsReimport = true;

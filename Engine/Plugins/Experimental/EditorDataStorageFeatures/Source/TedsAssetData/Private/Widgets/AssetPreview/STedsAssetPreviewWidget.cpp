@@ -101,10 +101,10 @@ void STedsAssetPreviewWidget::ConstructWidget()
 
 	// 1) Header
 	{
-		TSharedPtr<FTypedElementWidgetConstructor> OutHeaderButtonsWidgetConstructorPtr;
-		auto AssignHeaderButtonsWidgetToColumn = [&OutHeaderButtonsWidgetConstructorPtr] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+		IUiProvider::FWidgetConstructorPtr OutHeaderButtonsWidgetConstructorPtr;
+		auto AssignHeaderButtonsWidgetToColumn = [&OutHeaderButtonsWidgetConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 		{
-			OutHeaderButtonsWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+			OutHeaderButtonsWidgetConstructorPtr = MoveTemp(WidgetConstructor);;
 			return false;
 		};
 
@@ -132,7 +132,7 @@ void STedsAssetPreviewWidget::ConstructWidget()
 				// Set the external OnClicked event
 				DataStorage->AddColumn(HeaderWidgetRowHandle, FExternalWidgetOnClickedColumn_Experimental
 					{
-						.OnClicked = TDelegate<void()>::CreateLambda([this] ()
+						.OnClicked = MakeShared<TDelegate<void()>>(TDelegate<void()>::CreateLambda([this] ()
 						{
 							IsEditModeEnabled = !IsEditModeEnabled;
 							ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
@@ -142,7 +142,7 @@ void STedsAssetPreviewWidget::ConstructWidget()
 							{
 								ThumbnailEditModeColumn->IsEditModeToggled = IsEditModeEnabled;
 							}
-						})
+						}))
 					});
 
 				HeaderWidget = DataStorageUi->ConstructWidget(HeaderWidgetRowHandle, *OutHeaderButtonsWidgetConstructorPtr, FMetaDataView());
@@ -163,10 +163,10 @@ void STedsAssetPreviewWidget::ConstructWidget()
 
 	// 2) Thumbnail
 	{
-		TSharedPtr<FTypedElementWidgetConstructor> OutThumbnailWidgetConstructorPtr;
-		auto AssignThumbnailWidgetToColumn = [&OutThumbnailWidgetConstructorPtr] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+		IUiProvider::FWidgetConstructorPtr OutThumbnailWidgetConstructorPtr;
+		auto AssignThumbnailWidgetToColumn = [&OutThumbnailWidgetConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 		{
-			OutThumbnailWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+			OutThumbnailWidgetConstructorPtr = MoveTemp(WidgetConstructor);;
 			return false;
 		};
 
@@ -205,10 +205,10 @@ void STedsAssetPreviewWidget::ConstructWidget()
 
 	// 3) Asset Name and Basic info
 	{
-		TSharedPtr<FTypedElementWidgetConstructor> OutBasicInfoWidgetConstructorPtr;
-		auto AssignBasicInfoWidgetToColumn = [&OutBasicInfoWidgetConstructorPtr] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+		IUiProvider::FWidgetConstructorPtr OutBasicInfoWidgetConstructorPtr;
+		auto AssignBasicInfoWidgetToColumn = [&OutBasicInfoWidgetConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 		{
-			OutBasicInfoWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+			OutBasicInfoWidgetConstructorPtr = MoveTemp(WidgetConstructor);;
 			return false;
 		};
 
@@ -247,10 +247,10 @@ void STedsAssetPreviewWidget::ConstructWidget()
 
 	// 4) Full Details
 	{
-		TSharedPtr<FTypedElementWidgetConstructor> OutFullInfoWidgetConstructorPtr;
-		auto AssignFullInfoWidgetToColumn = [&OutFullInfoWidgetConstructorPtr] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+		IUiProvider::FWidgetConstructorPtr OutFullInfoWidgetConstructorPtr;
+		auto AssignFullInfoWidgetToColumn = [&OutFullInfoWidgetConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 		{
-			OutFullInfoWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+			OutFullInfoWidgetConstructorPtr = MoveTemp(WidgetConstructor);;
 			return false;
 		};
 

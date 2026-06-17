@@ -184,7 +184,7 @@ namespace Metasound::Frontend
 #define METASOUND_UNREGISTER_ON_MODULE_SHUTDOWN 1
 
 // Module registration list class name
-#define METASOUND_MODULE_REGISTRATION_LIST_CLASS UE_JOIN(F, UE_JOIN(METASOUND_PLUGIN, UE_JOIN(_, UE_JOIN(METASOUND_MODULE, _Registration))))
+#define METASOUND_MODULE_REGISTRATION_LIST_CLASS UE_JOIN(F, METASOUND_PLUGIN, _, METASOUND_MODULE, _Registration)
 
 // Declare a module registration list. This needs to be visible wherever METASOUND_REGISTER_NODE
 // is called. Generally this can be a header file within the module's Private directory. 

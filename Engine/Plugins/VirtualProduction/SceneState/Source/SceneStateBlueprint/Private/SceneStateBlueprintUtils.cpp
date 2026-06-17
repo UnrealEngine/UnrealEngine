@@ -8,6 +8,7 @@
 #include "PropertyBagDetails.h"
 #include "SceneStateBlueprint.h"
 #include "SceneStateMachineGraph.h"
+#include "SceneStateMachineGraphUtils.h"
 #include "Templates/Function.h"
 
 namespace UE::SceneState::Graph
@@ -119,8 +120,13 @@ void CreateBlueprintVariables(USceneStateBlueprint* InBlueprint, TArrayView<UE::
 		FString DefaultValue;
 		if (CreationDesc.SourceProperty && CreationDesc.SourceContainerAddress)
 		{
-			const void* SourceValue = CreationDesc.SourceProperty->ContainerPtrToValuePtr<void>(CreationDesc.SourceContainerAddress);
-			CreationDesc.SourceProperty->ExportText_Direct(DefaultValue, SourceValue, SourceValue, nullptr, PPF_None);
+			const FEdGraphPinType SourcePropertyType = GetPropertyDescAsPin(FPropertyBagPropertyDesc(CreationDesc.SourceProperty->GetFName(), CreationDesc.SourceProperty));
+			// Only copy default if the values are the exact same
+			if (SourcePropertyType == VariableType)
+			{
+				const void* SourceValue = CreationDesc.SourceProperty->ContainerPtrToValuePtr<void>(CreationDesc.SourceContainerAddress);
+				CreationDesc.SourceProperty->ExportText_Direct(DefaultValue, SourceValue, SourceValue, nullptr, PPF_None);
+			}
 		}
 
 		if (FBlueprintEditorUtils::AddMemberVariable(InBlueprint, MemberName, VariableType, DefaultValue))

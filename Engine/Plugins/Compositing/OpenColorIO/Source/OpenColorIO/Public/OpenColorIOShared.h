@@ -11,20 +11,12 @@
 #include "Misc/SecureHash.h"
 #include "RenderResource.h"
 #include "RenderDeferredCleanup.h"
+#include "RenderingThread.h"
 #include "RHIFeatureLevel.h"
 #include "SceneTypes.h"
 #include "Shader.h"
 #include "StaticParameterSet.h"
 #include "Templates/RefCounting.h"
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
-#include "Misc/Optional.h"
-#include "ShaderCompiler.h"
-#include "OpenColorIOShaderCompilationManager.h"
-#include "RHI.h"
-#endif
 
 /** Enum used to indicate whether the working color space should be used as a source or destination. */
 enum class EOpenColorIOWorkingColorSpaceTransform : uint8
@@ -75,8 +67,7 @@ public:
 		: FeatureLevel(ERHIFeatureLevel::SM5)
 	{ }
 
-	~FOpenColorIOShaderMapId()
-	{ }
+	~FOpenColorIOShaderMapId() = default;
 
 #if WITH_EDITOR
 	void SetShaderDependencies(const TArray<FShaderType*>& InShaderTypes, EShaderPlatform InShaderPlatform);
@@ -95,7 +86,7 @@ public:
 	}
 
 	/** Hashes the color transform-specific part of this shader map Id. */
-	void GetOpenColorIOHash(FSHAHash& OutHash) const;
+	uint64 GetOpenColorIOHash() const;
 
 	/**
 	 * Tests this set against another for equality, disregarding override settings.
@@ -302,7 +293,7 @@ private:
 	uint32 bHasFrozenContent : 1;
 
 #if WITH_EDITOR
-	FShader* ProcessCompilationResultsForSingleJob(const TRefCountPtr<class FShaderCommonCompileJob>& SingleJob, const FSHAHash& InShaderMapHash);
+	FShader* ProcessCompilationResultsForSingleJob(const TRefCountPtr<class FShaderCommonCompileJob>& SingleJob, uint64 InShaderMapHash);
 #endif
 
 	bool IsOpenColorIOShaderComplete(const FOpenColorIOTransformResource* InColorTransform, const FOpenColorIOShaderType* InShaderType, bool bSilent);
@@ -394,7 +385,7 @@ public:
 
 	FOpenColorIOShaderMap* GetGameThreadShaderMap() const
 	{
-		checkSlow(IsInGameThread() || IsInAsyncLoadingThread());
+		checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 		return GameThreadShaderMap;
 	}
 
@@ -407,7 +398,7 @@ public:
 	/** Note: SetRenderingThreadShaderMap must also be called with the same value, but from the rendering thread. */
 	void SetGameThreadShaderMap(FOpenColorIOShaderMap* InShaderMap)
 	{
-		checkSlow(IsInGameThread() || IsInAsyncLoadingThread());
+		checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 		GameThreadShaderMap = InShaderMap;
 		if (LIKELY(GameThreadShaderMap))
 		{
@@ -427,7 +418,7 @@ public:
 
 	void SetInlineShaderMap(FOpenColorIOShaderMap* InShaderMap)
 	{
-		checkSlow(IsInGameThread() || IsInAsyncLoadingThread());
+		checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 		GameThreadShaderMap = InShaderMap;
 		if (LIKELY(GameThreadShaderMap))
 		{
@@ -454,16 +445,6 @@ public:
 	};
 
 	const FString& GetFriendlyName()	const { return FriendlyName; }
-
-	UE_DEPRECATED(5.6, "This method is deprecated, please use the one with a shader parameter metadata instead.")
-	void SetupResource(
-		ERHIFeatureLevel::Type InFeatureLevel,
-		const FString& InShaderCodeHash,
-		const FString& InShadercode,
-		const FString& InRawConfigHash,
-		const FString& InFriendlyName,
-		const FName& InAssetPath
-	) { }
 
 	// Note: Takes ownership of the shader parameter metadata.
 	OPENCOLORIO_API void SetupResource(

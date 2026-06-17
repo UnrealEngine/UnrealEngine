@@ -13,14 +13,11 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Dataflow/DataflowDebugDraw.h"
 #include "Curves/CurveFloat.h"
+#include "Dataflow/DataflowMesh.h"
 
 #include "GeometryCollectionNodes.generated.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-namespace Dataflow = UE::Dataflow;
-#else
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
-#endif
 
 class FGeometryCollection;
 class UGeometryCollection;
@@ -29,11 +26,10 @@ class UMaterial;
 
 
 /**
- *
- * Description for this node
- *
+ * Get a collection from a geometry collecion asset
+ * DEPRECATED 5.7 : use GeometryCollectionToCollection node instead
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.7"))
 struct FGetCollectionFromAssetDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -54,7 +50,6 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
 };
 
 
@@ -102,7 +97,7 @@ public:
 /**
  *
  * Description for this node
- * DEPRECATED - use Print node ( core nodes ) 
+ * DEPRECATED 5.5 - use Print node ( core nodes ) 
  */
 USTRUCT(meta = (Deprecated = "5.5"))
 struct FPrintStringDataflowNode : public FDataflowNode
@@ -167,13 +162,13 @@ public:
 
 /**
  * Get the geometric bounding box a collection in collection space
+ * DEPRECATED 5.8 - use CollectionBounds node instead
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FBoundingBoxDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FBoundingBoxDataflowNode, "GetCollectionBoundingBox", "Utilities|Box", "Collection Bounds Size Dimensions Extents Center")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender",FName("FBox"), "BoundingBox")
 
 public:
 	/** Collection to compute the bouning box from */
@@ -198,16 +193,50 @@ public:
 };
 
 /**
- *
- * Description for this node
- *
+ * Get the bounding box a collection and compute its box ratio from a reference size
+ * The reference size is the length of a perfect cube representing a reference volume
+ * 
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FBoundingBoxRatioDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FBoundingBoxRatioDataflowNode, "GetCollectionBoundingBoxRatio", "Utilities|Box", "Collection Reference Resolution Bounds Size Dimensions Extents Center")
+
+public:
+	FBoundingBoxRatioDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	/** Collection to compute the bounding box and ratio from */
+	UPROPERTY(meta = (DataflowInput))
+	FManagedArrayCollection Collection;
+
+	/** Reference box size to use to compute the ratio */
+	UPROPERTY(EditAnywhere, Category = "Proximity", meta = (DataflowInput, ClampMin = "0", UIMin = "0", Units = cm))
+	float ReferenceBoxSize = 100;
+
+	/** Geometric bounding box of the input collection */
+	UPROPERTY(meta = (DataflowOutput))
+	FBox BoundingBox = FBox(ForceInit);
+
+	/** Dimensions of the resulting bounding box in centimers */
+	UPROPERTY(meta = (DataflowOutput))
+	FVector Dimensions = FVector::ZeroVector;
+
+	UPROPERTY(meta = (DataflowOutput))
+	float BoxRatio = 1.0;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ * Compute the boudning sphere of the geometrry of a collection 
  */
 USTRUCT(meta = (DataflowGeometryCollection))
 struct FBoundingSphereDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FBoundingSphereDataflowNode, "BoundingSphere", "Utilities|Sphere", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FSphere"), "BoundingSphere")
 
 public:
 	UPROPERTY(meta = (DataflowInput))
@@ -293,12 +322,48 @@ public:
 
 };
 
+/**
+ * Get the bounding box average extents information
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FBoundingBoxAverageExtentsDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FBoundingBoxAverageExtentsDataflowNode, "GetBoxAverageExtents", "Utilities|Box", "BoundingBox size extent ratio length min max")
 
+public:
+	FBoundingBoxAverageExtentsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	/** Bounding box to get the information from */
+	UPROPERTY(meta = (DataflowInput))
+	FBox BoundingBox = FBox(ForceInit);;
+
+	/** Average of the 3 axis extents */
+	UPROPERTY(meta = (DataflowOutput))
+	float AverageExtents = 0.f;
+
+	/** Average of the 3 axis half extents */
+	UPROPERTY(meta = (DataflowOutput))
+	float AverageHalfExtents = 0.f;
+
+	/** Minimum edge length of the box */
+	UPROPERTY(meta = (DataflowOutput))
+	float MinLength = 0.f;
+
+	/** Maximum edge length of the box */
+	UPROPERTY(meta = (DataflowOutput))
+	float MaxLength = 0.f;
+
+	/** Ratio of the min edge length over the max edge length */
+	UPROPERTY(meta = (DataflowOutput))
+	float LengthRatio = 1.f;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
 
 /**
- *
- * Description for this node
- *
+ * Break a bounding box into individual components ( Min/Max corners, Center, HalfExtents and Volume )
  */
 USTRUCT()
 struct FExpandBoundingBoxDataflowNode : public FDataflowNode
@@ -307,37 +372,37 @@ struct FExpandBoundingBoxDataflowNode : public FDataflowNode
 	DATAFLOW_NODE_DEFINE_INTERNAL(FExpandBoundingBoxDataflowNode, "BreakBox", "Utilities|Box", "Bounds Bounding Expand Min Max Center Half Extents Volume")
 
 public:
+	/** Bounding box to get the information from */
 	UPROPERTY(meta = (DataflowInput, DisplayName = "Box"))
 	FBox BoundingBox = FBox(ForceInit);;
 
+	/** Minimum corner ofthe bounding box */
 	UPROPERTY(meta = (DataflowOutput))
 	FVector Min = FVector(0.0);
 
+	/** Maximum corner ofthe bounding box */
 	UPROPERTY(meta = (DataflowOutput))
 	FVector Max = FVector(0.0);
 
+	/** Center point of the bounding box */
 	UPROPERTY(meta = (DataflowOutput))
 	FVector Center = FVector(0.0);
 
+	/** Distances from the center to any corner along the three axis */
 	UPROPERTY(meta = (DataflowOutput))
 	FVector HalfExtents = FVector(0.0);
 
+	/** Dimensions of the bounding box */
+	UPROPERTY(meta = (DataflowOutput))
+	FVector Dimensions = FVector::ZeroVector;
+
+	/** Total volume of the bounding box */
 	UPROPERTY(meta = (DataflowOutput))
 	float Volume = 0.0;
 
-	FExpandBoundingBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-		: FDataflowNode(InParam, InGuid)
-	{
-		RegisterInputConnection(&BoundingBox);
-		RegisterOutputConnection(&Min);
-		RegisterOutputConnection(&Max);
-		RegisterOutputConnection(&Center);
-		RegisterOutputConnection(&HalfExtents);
-		RegisterOutputConnection(&Volume);
-	}
+	FExpandBoundingBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
 };
 
 /**
@@ -350,7 +415,6 @@ struct FExpandBoundingSphereDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FExpandBoundingSphereDataflowNode, "BreakBoundingSphere", "Utilities|Sphere", "Expand Radius Center Volume")
-	DATAFLOW_NODE_RENDER_TYPE("PointRender", FName("FVector"), "Center")
 
 public:
 	UPROPERTY(meta = (DataflowInput))
@@ -390,7 +454,7 @@ struct FExpandVectorDataflowNode : public FDataflowNode
 	DATAFLOW_NODE_DEFINE_INTERNAL(FExpandVectorDataflowNode, "BreakVector", "Utilities|Vector", "Expand X Y Z")
 
 public:
-	UPROPERTY(meta = (DataflowInput))
+	UPROPERTY(meta = (DataflowInput, GizmoType = Translate))
 	FVector Vector = FVector(0.0);
 
 	UPROPERTY(meta = (DataflowOutput))
@@ -714,7 +778,7 @@ public:
 	FDataflowTransformSelection TransformSelection;
 
 	/** Translation */
-	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, GizmoType = Translate));
 	FVector Translate = FVector(0.0);
 
 	/** Rotation Order */
@@ -722,11 +786,11 @@ public:
 	ERotationOrderEnum RotationOrder = ERotationOrderEnum::Dataflow_RotationOrder_XYZ;
 
 	/** Rotation */
-	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, GizmoType = Rotate, GizmoPosition = Translate));
 	FVector Rotate = FVector(0.0);
 
 	/** Scale */
-	UPROPERTY(EditAnywhere, Category = "Transform", meta = (UIMin = 0.001f), meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (UIMin = 0.001f), meta = (DataflowInput, GizmoType = Scale, GizmoPosition = Translate));
 	FVector Scale = FVector(1.0);
 
 	/** Uniform scale */
@@ -779,13 +843,11 @@ public:
 
 };
 
-
 /**
- *
  * Transforms a mesh
- *
+ * DEPRECATED 5.8 - use FTransformMeshDataflowNode_v2 instead
  */
-USTRUCT()
+USTRUCT(meta = (Deprecated = "5.8"))
 struct FTransformMeshDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -797,7 +859,7 @@ public:
 	TObjectPtr<UDynamicMesh> Mesh;
 
 	/** Translation */
-	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, GizmoType = Translate));
 	FVector Translate = FVector(0.0);
 
 	/** Rotation Order */
@@ -805,11 +867,11 @@ public:
 	ERotationOrderEnum RotationOrder = ERotationOrderEnum::Dataflow_RotationOrder_XYZ;
 
 	/** Rotation */
-	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, GizmoType = Rotate, GizmoPosition = Translate));
 	FVector Rotate = FVector(0.0);
 
 	/** Scale */
-	UPROPERTY(EditAnywhere, Category = "Transform", meta = (UIMin = 0.001f, DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (UIMin = 0.001f, DataflowInput, GizmoType = Scale, GizmoPosition = Translate));
 	FVector Scale = FVector(1.0);
 
 	/** Shear */
@@ -849,7 +911,6 @@ public:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 };
-
 
 UENUM(BlueprintType)
 enum class ECompareOperationEnum : uint8
@@ -1298,7 +1359,7 @@ enum class EConnectionContactAreaMethodEnum : uint8
  * Update the proximity (contact) graph for the bones in a Collection
  *
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Icon = "FractureEditor.Proximity"))
 struct FProximityDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1311,7 +1372,7 @@ private:
 
 	/** If hull-based proximity detection is enabled, amount to expand hulls when searching for overlapping neighbors */
 	UPROPERTY(EditAnywhere, Category = "Proximity", meta = (DataflowInput, ClampMin = "0", Units = cm,
-		EditCondition = "ProximityMethod == EProximityMethodEnum::Dataflow_ProximityMethod_ConvexHull || FilterContactMethod == EProximityContactFilteringMethodEnum::Dataflow_ProximityContactFilteringMethod_ConvexHullSharp || FilterContactMethod == EProximityContactFilteringMethodEnum::Dataflow_ProximityContactFilteringMethod_ConvexHullArea || ContactAreaMethod = EConnectionContactAreaMethodEnum::Dataflow_ProximityContactFilteringMethod_ConvexHullArea"))
+		EditCondition = "ProximityMethod == EProximityMethodEnum::Dataflow_ProximityMethod_ConvexHull || FilterContactMethod == EProximityContactFilteringMethodEnum::Dataflow_ProximityContactFilteringMethod_ConvexHullSharp || FilterContactMethod == EProximityContactFilteringMethodEnum::Dataflow_ProximityContactFilteringMethod_ConvexHullArea || ContactAreaMethod == EConnectionContactAreaMethodEnum::Dataflow_ProximityContactFilteringMethod_ConvexHullArea"))
 	float DistanceThreshold = 1;
 
 	// If greater than zero, proximity will be additionally filtered by a 'contact' threshold, in cm, to exclude grazing / corner proximity
@@ -1332,42 +1393,15 @@ private:
 
 	/** Whether to compute new convex hulls for proximity, or use the pre-existing hulls on the Collection, when using convex hulls to determine proximity */
 	UPROPERTY(EditAnywhere, Category = "Proximity", meta = (
-		EditCondition = "ProximityMethod == EProximityMethodEnum::Dataflow_ProximityMethod_ConvexHull || FilterContactMethod == EProximityContactFilteringMethodEnum::Dataflow_ProximityContactFilteringMethod_ConvexHullSharp || FilterContactMethod == EProximityContactFilteringMethodEnum::Dataflow_ProximityContactFilteringMethod_ConvexHullArea || ContactAreaMethod = EConnectionContactAreaMethodEnum::Dataflow_ProximityContactFilteringMethod_ConvexHullArea"))
+		EditCondition = "ProximityMethod == EProximityMethodEnum::Dataflow_ProximityMethod_ConvexHull || FilterContactMethod == EProximityContactFilteringMethodEnum::Dataflow_ProximityContactFilteringMethod_ConvexHullSharp || FilterContactMethod == EProximityContactFilteringMethodEnum::Dataflow_ProximityContactFilteringMethod_ConvexHullArea || ContactAreaMethod == EConnectionContactAreaMethodEnum::Dataflow_ProximityContactFilteringMethod_ConvexHullArea"))
 	bool bRecomputeConvexHulls = true;
 
 	/** GeometryCollection to update the proximity graph on */
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
 	FManagedArrayCollection Collection;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw");
-	FLinearColor Color = FLinearColor::Yellow;
-
-	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ClampMin = "0.1", ClampMax = "10.0"));
-	float LineWidthMultiplier = 2.f;
-
-	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering");
-	FLinearColor CenterColor = FLinearColor::Blue;
-
-	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering");
-	float CenterSize = 12.f;
-
-	/** Randomize color per connection */
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
-	bool bRandomizeColor = false;
-
-	/** Random seed */
-	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ClampMin = "0", EditCondition = "bRandomizeColor==true", EditConditionHides))
-	int32 ColorRandomSeed = 0;
-
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override
-	{
-		return true;
-	}
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
+
 public:
 	FProximityDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)
@@ -1981,7 +2015,6 @@ struct FVisualizeTetrahedronsDataflowNode : public FDataflowNode
 	DATAFLOW_NODE_DEFINE_INTERNAL(FVisualizeTetrahedronsDataflowNode, "VisualizeTetrahedrons", "Flesh|Utilities", "")
 	DATAFLOW_NODE_RENDER_TYPE_START()
 	DATAFLOW_NODE_RENDER_TYPE_ADD("TetrahedronRender", FGeometryCollection::StaticType(), "Collection")
-	DATAFLOW_NODE_RENDER_TYPE_ADD("PointsRender", FName("TArray<FVector>"), "Vertices")
 	DATAFLOW_NODE_RENDER_TYPE_END()
 
 private:
@@ -2022,7 +2055,7 @@ private:
 	FManagedArrayCollection Collection;
 
 	/** Points to add to the collection */
-	UPROPERTY(EditAnyWhere, Category = "Points", meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category = "Points", meta = (DataflowInput))
 	TArray<FVector> Points;
 
 public:
@@ -2047,9 +2080,6 @@ struct FCollectionToPointsDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionToPointsDataflowNode, "CollectionToPoints", "GeometryCollection|Utilities", "")
-	DATAFLOW_NODE_RENDER_TYPE_START()
-	DATAFLOW_NODE_RENDER_TYPE_ADD("PointsRender", FName("TArray<FVector>"), "Points")
-	DATAFLOW_NODE_RENDER_TYPE_END()
 
 private:
 	/** Collection storing the points */
@@ -2082,9 +2112,6 @@ struct FSpheresToPointsDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FSpheresToPointsDataflowNode, "SpheresToPoints", "GeometryCollection|Utilities", "")
-	DATAFLOW_NODE_RENDER_TYPE_START()
-	DATAFLOW_NODE_RENDER_TYPE_ADD("PointsRender", FName("TArray<FVector>"), "Points")
-	DATAFLOW_NODE_RENDER_TYPE_END()
 
 private:
 	/** Input Spheres  */
@@ -2109,6 +2136,96 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ *
+ * Outputs Collection info
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FCollectionInfoDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionInfoDataflowNode, "CollectionInfo", "GeometryCollection|Utilities", "")
+
+private:
+	/** Collection storing the points */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** MaxLevel */
+	UPROPERTY(meta = (DataflowOutput))
+	int32 MaxLevel = 0;
+
+public:
+	FCollectionInfoDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&Collection);
+		RegisterOutputConnection(&Collection, &Collection);
+		RegisterOutputConnection(&MaxLevel);
+	}
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+// -----------------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Transforms a Dataflow mesh
+ */
+USTRUCT()
+struct FTransformMeshDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FTransformMeshDataflowNode_v2, "TransformMesh", "Math|Transform", "")
+
+private:
+	/** Output mesh */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Mesh", DataflowIntrinsic))
+	TObjectPtr<UDataflowMesh> Mesh;
+
+	/** Translation */
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, GizmoType = Translate));
+	FVector Translate = FVector(0.0);
+
+	/** Rotation Order */
+	UPROPERTY(EditAnywhere, Category = "Transform");
+	ERotationOrderEnum RotationOrder = ERotationOrderEnum::Dataflow_RotationOrder_XYZ;
+
+	/** Rotation */
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, GizmoType = Rotate, GizmoPosition = Translate));
+	FVector Rotate = FVector(0.0);
+
+	/** Scale */
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (UIMin = 0.001f, DataflowInput, GizmoType = Scale, GizmoPosition = Translate));
+	FVector Scale = FVector(1.0);
+
+	/** Shear */
+//	UPROPERTY(EditAnywhere, Category = "Transform");
+//	FVector Shear = FVector(0.0);
+
+	/** Uniform scale */
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (UIMin = 0.001f, DataflowInput));
+	float UniformScale = 1.f;
+
+	/** Pivot for the rotation */
+	UPROPERTY(EditAnywhere, Category = "Pivot", meta = (DataflowInput));
+	FVector RotatePivot = FVector(0.0);
+
+	/** Pivot for the scale */
+	UPROPERTY(EditAnywhere, Category = "Pivot", meta = (DataflowInput));
+	FVector ScalePivot = FVector(0.0);
+
+	/** Invert the transformation */
+	UPROPERTY(EditAnywhere, Category = "General", meta = (DataflowInput));
+	bool bInvertTransformation = false;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FTransformMeshDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
 namespace UE::Dataflow

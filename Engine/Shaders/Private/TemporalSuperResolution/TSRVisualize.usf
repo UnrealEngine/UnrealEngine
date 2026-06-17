@@ -494,7 +494,7 @@ tsr_half3 DisplayReprojectionFieldAA(FContext Ctx)
 //------------------------------------------------------- ENTRY POINT
 
 [numthreads(TILE_SIZE * TILE_SIZE, 1, 1)]
-void MainCS(
+void VisualizeCS(
 	uint2 GroupId : SV_GroupID,
 	uint GroupThreadIndex : SV_GroupIndex)
 {

@@ -164,20 +164,35 @@ void TDynamicMeshOverlay<RealType, ElementSize>::CreateFromPredicate(TFunctionRe
 }
 
 template<typename RealType, int ElementSize>
-void TDynamicMeshOverlay<RealType, ElementSize>::CreatePerVertex(RealType InitElementValue)
+void TDynamicMeshOverlay<RealType, ElementSize>::CreatePerVertex(RealType InitElementValue, bool bExactMapIDs)
 {
 	ClearElements(); // deletes all elements and initializes triangles to be 1:1 w/ parentmesh IDs
+	TStaticArray<RealType, ElementSize> DefaultElement;
+	for (int32 Idx = 0; Idx < ElementSize; ++Idx)
+	{
+		DefaultElement[Idx] = InitElementValue;
+	}
 	TArray<int32> VIDtoEID;
-	bool bIsCompactV = ParentMesh->IsCompactV();
-	if (!bIsCompactV)
+	bool bNeedsRemap = !bExactMapIDs && !ParentMesh->IsCompactV();
+	if (bNeedsRemap)
 	{
 		VIDtoEID.SetNumUninitialized(ParentMesh->MaxVertexID());
 	}
 	for (int32 VertexID : ParentMesh->VertexIndicesItr())
 	{
-		int32 ElementID = AppendElement(InitElementValue);
+		int32 ElementID;
+		if (bExactMapIDs)
+		{
+			ElementID = VertexID;
+			EMeshResult Result = InsertElement(VertexID, DefaultElement.GetData());
+			checkSlow(Result == EMeshResult::Ok); // because we allocate in increasing sequential order, shouldn't be possible InsertElement to return failure
+		}
+		else
+		{
+			ElementID = AppendElement(InitElementValue);
+		}
 		ParentVertices.InsertAt(VertexID, ElementID, FDynamicMesh3::InvalidID);
-		if (!bIsCompactV)
+		if (bNeedsRemap)
 		{
 			VIDtoEID[VertexID] = ElementID;
 		}
@@ -194,7 +209,7 @@ void TDynamicMeshOverlay<RealType, ElementSize>::CreatePerVertex(RealType InitEl
 		for (int32 SubIdx = 0; SubIdx < 3; ++SubIdx)
 		{
 			int32 VID = Tri[SubIdx];
-			int32 EID = bIsCompactV ? VID : VIDtoEID[VID];
+			int32 EID = bNeedsRemap ? VIDtoEID[VID] : VID;
 			ElementTriangles.InsertAt(EID, Start + SubIdx, FDynamicMesh3::InvalidID);
 			ElementsRefCounts.Increment(EID);
 		}
@@ -1047,6 +1062,30 @@ void TDynamicMeshOverlay<RealType, ElementSize>::GetVertexElements(int vid, TArr
 		}
 	}
 }
+
+template<typename RealType, int ElementSize>
+bool TDynamicMeshOverlay<RealType, ElementSize>::FindAnyElementIDAtVertex(int32 VertexID, int32& OutElementID) const
+{
+	OutElementID = IndexConstants::InvalidID;
+	for (int TID : ParentMesh->VtxTrianglesItr(VertexID))
+	{
+		if (!IsSetTriangle(TID))
+		{
+			continue;
+		}
+		FIndex3i Triangle = GetTriangle(TID);
+		for (int SubIdx = 0; SubIdx < 3; ++SubIdx)
+		{
+			if (ParentVertices[Triangle[SubIdx]] == VertexID)
+			{
+				OutElementID = Triangle[SubIdx];
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 
 
 

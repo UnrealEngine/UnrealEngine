@@ -109,6 +109,8 @@ void FStaticMeshSceneProxyDesc::InitializeFromStaticMeshComponent(const UStaticM
 	MeshPaintTextureCoordinateIndex = InComponent->GetMeshPaintTextureCoordinateIndex();
 
 	MaterialCacheTextures = InComponent->MaterialCacheTextures;
+	MaterialCacheUVRegion = InComponent->MaterialCacheUVRegion;
+	MaterialCacheTextureCoordinateIndex = InComponent->MaterialCacheUVCoordinateIndex;
 }
 
 void FStaticMeshSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
@@ -128,7 +130,7 @@ int32 FStaticMeshSceneProxyDesc::GetNumMaterials() const
 
 bool FStaticMeshSceneProxyDesc::ShouldCreateMaterialCacheProxy() const
 {
-	return !MaterialCacheTextures.IsEmpty() && MaterialCacheTextures[0]->IsCurrentlyVirtualTextured();
+	return !MaterialCacheTextures.IsEmpty();
 }
 
 const UStaticMeshComponent* FStaticMeshSceneProxyDesc::GetUStaticMeshComponent() const
@@ -165,6 +167,13 @@ FMaterialRelevance FStaticMeshSceneProxyDesc::GetMaterialRelevance(ERHIFeatureLe
 
 FTextureResource* FStaticMeshSceneProxyDesc::GetMeshPaintTextureResource() const
 {
+	// Prefer the GT-resolved cache when available. Callers that build the desc on a thread
+	// where UTexture::GetResource() is not safe (e.g. FastGeo's cooked async render-state
+	// worker) populate this on the game thread before dispatching the worker.
+	if (CachedMeshPaintTextureResource)
+	{
+		return CachedMeshPaintTextureResource;
+	}
 	if (MeshPaintTexture && MeshPaintTexture->IsCurrentlyVirtualTextured())
 	{
 		return MeshPaintTexture->GetResource();

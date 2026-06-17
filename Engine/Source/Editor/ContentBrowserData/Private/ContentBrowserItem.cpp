@@ -648,6 +648,11 @@ bool FContentBrowserItem::Legacy_TryGetAssetData(FAssetData& OutAssetData) const
 	return FContentBrowserItemHelper::CallDataSourceImpl<UContentBrowserDataSource>(*this, UE_PROJECTION_MEMBER(UContentBrowserDataSource, Legacy_TryGetAssetData), OutAssetData);
 }
 
+bool FContentBrowserItem::GetItemAliasedPath(FSoftObjectPath& OutObjectPath) const
+{
+	return FContentBrowserItemHelper::CallDataSourceImpl<UContentBrowserDataSource>(*this, UE_PROJECTION_MEMBER(UContentBrowserDataSource, GetItemAliasedPath), OutObjectPath);
+}
+
 FContentBrowserItemPath FContentBrowserItem::GetItemPath() const
 {
 	const FName VirtualPath = GetVirtualPath();

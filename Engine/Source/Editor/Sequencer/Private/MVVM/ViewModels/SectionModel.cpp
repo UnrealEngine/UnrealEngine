@@ -90,6 +90,11 @@ TSharedPtr<ISequencerSection> FSectionModel::GetSectionInterface() const
 	return SectionInterface;
 }
 
+TViewModelPtr<ISectionOwnerExtension> FSectionModel::GetParentSectionOwnerModel() const
+{
+	return FindAncestorOfType<ISectionOwnerExtension>();
+}
+
 TViewModelPtr<ITrackExtension> FSectionModel::GetParentTrackModel() const
 {
 	return FindAncestorOfType<ITrackExtension>();

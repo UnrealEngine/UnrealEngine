@@ -8,8 +8,7 @@ class FPassThroughMessageHandler
 {
 public:
 
-	virtual ~FPassThroughMessageHandler()
-	{ }
+	virtual ~FPassThroughMessageHandler() = default;
 
 	virtual bool IsHandlingMessages() const = 0;
 
@@ -21,8 +20,7 @@ class IPassThroughMessageHandlerFactory
 {
 public:
 
-	virtual ~IPassThroughMessageHandlerFactory()
-	{ }
+	virtual ~IPassThroughMessageHandlerFactory() = default;
 
 	virtual TSharedRef<FPassThroughMessageHandler> Create(
 		const TSharedRef<FGenericApplicationMessageHandler>& MessageHandler) const = 0;

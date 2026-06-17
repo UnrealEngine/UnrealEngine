@@ -35,6 +35,8 @@
 constexpr bool UseSkyAtmosphereStateStream = true;
 #endif
 
+DEFINE_LOG_CATEGORY(LogSkyAtmosphereComponent)
+
 
 /*=============================================================================
 	USkyAtmosphereComponent implementation.
@@ -333,12 +335,12 @@ void USkyAtmosphereComponent::PostEditChangeProperty(FPropertyChangedEvent& Prop
 
 	// If any properties have been changed in the atmosphere category, it means the sky look will change and lighting needs to be rebuild.
 	const FName CategoryName = FObjectEditorUtils::GetCategoryFName(PropertyChangedEvent.Property);
-	if (CategoryName == FName(TEXT("Planet")) ||
-		CategoryName == FName(TEXT("Atmosphere")) ||
-		CategoryName == FName(TEXT("Atmosphere - Rayleigh")) ||
-		CategoryName == FName(TEXT("Atmosphere - Mie")) ||
-		CategoryName == FName(TEXT("Atmosphere - Absorption")) ||
-		CategoryName == FName(TEXT("Art direction")))
+	if (CategoryName == FName("Planet") ||
+		CategoryName == FName("Atmosphere") ||
+		CategoryName == FName("Atmosphere - Rayleigh") ||
+		CategoryName == FName("Atmosphere - Mie") ||
+		CategoryName == FName("Atmosphere - Absorption") ||
+		CategoryName == FName("Art direction"))
 	{
 		if (SkyAtmosphereComponentStaticLightingBuilt(this))
 		{
@@ -582,7 +584,7 @@ ASkyAtmosphere::ASkyAtmosphere(const FObjectInitializer& ObjectInitializer)
 	}
 #endif // WITH_EDITORONLY_DATA
 
-	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bCanEverTick = false;
 	SetHidden(false);
 }
 
@@ -596,6 +598,7 @@ ASkyAtmosphere::ASkyAtmosphere(const FObjectInitializer& ObjectInitializer)
 
 FSkyAtmosphereSceneProxy::FSkyAtmosphereSceneProxy(const USkyAtmosphereComponent* InComponent)
 	: bStaticLightingBuilt(false)
+	, RenderSceneInfo(nullptr)
 	, AtmosphereSetup(*InComponent)
 	, bHoldout(InComponent->bHoldout > 0)
 	, bRenderInMainPass(InComponent->bRenderInMainPass > 0)
@@ -612,6 +615,7 @@ FSkyAtmosphereSceneProxy::FSkyAtmosphereSceneProxy(const USkyAtmosphereComponent
 
 FSkyAtmosphereSceneProxy::FSkyAtmosphereSceneProxy(const FSkyAtmosphereDynamicState& Ds)
 	: bStaticLightingBuilt(false)
+	, RenderSceneInfo(nullptr)
 	, AtmosphereSetup(Ds)
 	, bHoldout(Ds.bHoldout > 0)
 	, bRenderInMainPass(Ds.bRenderInMainPass > 0)

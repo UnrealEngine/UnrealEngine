@@ -45,14 +45,14 @@ void CopyDiagnosticFilesToClipboard(TConstArrayView<FString> Files)
 		GlobalUnlock( GlobalMem );
 		if( SetClipboardData( CF_HDROP, GlobalMem ) == NULL )
 		{
-			UE_LOG(LogWindows, Fatal,TEXT("SetClipboardData failed with error code %i"), (uint32)GetLastError() );
+			UE_LOGF(LogWindows, Fatal,"SetClipboardData failed with error code %i", (uint32)GetLastError() );
 		}
 
 		verify(CloseClipboard());
 	}
 	else
 	{
-		UE_LOG(LogWindows, Warning, TEXT("OpenClipboard failed with error code %i"), (uint32)GetLastError());
+		UE_LOGF(LogWindows, Warning, "OpenClipboard failed with error code %i", (uint32)GetLastError());
 	}
 }
 

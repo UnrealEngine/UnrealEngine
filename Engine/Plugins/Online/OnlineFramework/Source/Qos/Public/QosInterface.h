@@ -82,6 +82,11 @@ public:
 	 * @param OutSubregions list of subregions in sorted order
 	 */
 	UE_API void GetSubregionPreferences(const FString& RegionId, TArray<FString>& OutSubregions) const;
+	
+	/**
+	 * @return a map of subregion to the computed AvgPing for that subregion
+	 */
+	UE_API TMap<FString, int64> GetAllSubregionPingsMap() const;
 
 	/**
 	 * @return true if this is a usable region, false otherwise

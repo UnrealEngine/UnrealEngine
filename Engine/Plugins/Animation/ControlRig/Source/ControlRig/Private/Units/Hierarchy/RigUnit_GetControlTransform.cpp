@@ -172,6 +172,28 @@ FRigUnit_GetControlRotator_Execute()
 	}
 }
 
+FRigUnit_GetControlPreferredEulerAngles_Execute()
+{
+    DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT()
+	const URigHierarchy* Hierarchy = ExecuteContext.Hierarchy;
+	
+	Angles = FVector::ZeroVector;
+	RotationOrder = FRigPreferredEulerAngles::DefaultRotationOrder;
+	
+	if (Hierarchy)
+	{
+		if (!CachedControlIndex.UpdateCache(FRigElementKey(Control, ERigElementType::Control), Hierarchy))
+		{
+			UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(TEXT("Control '%s' is not valid."), *Control.ToString());
+		}
+		else
+		{
+			RotationOrder = Hierarchy->GetControlPreferredEulerRotationOrderByIndex(CachedControlIndex, false);
+			Angles = Hierarchy->GetControlPreferredEulerAnglesByIndex(CachedControlIndex, RotationOrder);
+		}
+	}
+}
+
 FRigUnit_GetControlTransform_Execute()
 {
     DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT()

@@ -140,6 +140,8 @@ import android.content.SharedPreferences.Editor;
 import android.provider.Settings;
 import android.provider.Settings.Secure;
 import android.content.pm.PackageInfo;
+import android.net.LocalServerSocket;
+import android.net.LocalSocket;
 
 import android.webkit.CookieManager;
 import android.webkit.CookieSyncManager;
@@ -169,6 +171,8 @@ import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.text.TextUtils;
 
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 
 import android.net.ConnectivityManager;
@@ -373,7 +377,6 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 
 	protected Thread ProcessSystemInfoThread = null;
 	private Lock SystemInfoLogsLock = new ReentrantLock();
-	private Lock ProcessSystemInfoLock = new ReentrantLock();
 	protected boolean ConfigRulesRunResult = true;
 	protected java.security.Key ConfigRulesKey = null;
 	protected java.security.Key ConfigRulesCacheKey = null;
@@ -455,7 +458,7 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 	private View mainView;
 	private boolean bKeyboardShowing;
 	private boolean bKeyboardInputCommittedByEnterKey = false;
-
+	
 	private View mainDecorView;
 	private Rect mainDecorViewRect;
 
@@ -552,6 +555,8 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 	private SurfaceView MySurfaceView;
 	private int DesiredHolderWidth = 0;
 	private int DesiredHolderHeight = 0;
+	private boolean bSurfaceViewIsTransparent = false;
+	protected static int SurfaceViewDefaultBackgroundColor = Color.BLACK;
 
 	/** Discovered Vulkan Version and Level from getSystemAvailableFeatures() */
 	public int VulkanVersion = 0;
@@ -585,6 +590,11 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 	private int memstatLoggingInterval = 30000;
 	private int memstatRSSRequiredDiff = 2048;
 	
+	/** Audio focus listener */
+	private boolean bIsAudioFocusTracked = false;
+	private boolean bHasAudioFocusListeners = false;
+	private AudioFocusRequest audioFocusRequest = null;
+	
 	enum EAlertDialogType
 	{
 		None,
@@ -592,6 +602,11 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 		Keyboard
 	}
 	private EAlertDialogType CurrentDialogType = EAlertDialogType.None;
+	
+	public static void SetSurfaceViewDefaultBackgroundColor(int color)
+	{
+		SurfaceViewDefaultBackgroundColor = color;
+	}
 
 	private void SystemInfo_InitLog()
 	{
@@ -1533,10 +1548,7 @@ Trace.endSection();
 			}
 			catch (IOException ie)
 			{
-				if (SystemInfoLogs != null)
-				{
-					SystemInfoLogs.add("failed to read /proc/cpuinfo: " + ie);
-				}
+				SystemInfo_Log("failed to read /proc/cpuinfo: " + ie);
 			}
 			if (reader != null)
 			{
@@ -1551,10 +1563,7 @@ Trace.endSection();
 		}
 		else
 		{
-			if (SystemInfoLogs != null)
-			{
-				SystemInfoLogs.add("failed to open /proc/cpuinfo!");
-			}
+			SystemInfo_Log("failed to open /proc/cpuinfo!");
 		}
 		return cpuInfo;
 	}
@@ -1590,10 +1599,7 @@ Trace.endSection();
 		}
 		catch (Exception e)
 		{
-			if (SystemInfoLogs != null)
-			{
-				SystemInfoLogs.add("Unable to use getprop: " + e);
-			}
+			SystemInfo_Log("Unable to use getprop: " + e);
 		}
 		if (reader != null)
 		{
@@ -1623,9 +1629,8 @@ Trace.endSection();
 		OpenGLDevice = "Adreno (TM) 740";
 		OpenGLDriver = "OpenGL ES 3.2 V@0676.42 (GIT@7b26bdd942, Iab69c31769, 1693222181) (Date:08/28/23)";
 */
-		int initialError = EGL14.eglGetError();
-		EGLErrorStatus = (initialError == EGL14.EGL_SUCCESS) ? "" : "InitialEGLError = " + initialError + " ";
-
+		EGLErrorStatus = "EGLINIT: ";
+		// IMPORTANT: This MUST be the first interaction with egl, eglGetDisplay will initialize the library and block until any other egl initialization has completed.
 		EGLDisplay display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
 		EGLErrorStatus += (display != EGL14.EGL_NO_DISPLAY) ? "" : "eglGetDisplay = " + EGL14.eglGetError() + " ";
 
@@ -2424,7 +2429,7 @@ Trace.endSection();
 		}
 	}
 
-	protected void processSystemInfo(Lock lock)
+	protected void processSystemInfo()
 	{
 		SystemInfo_InitLog();
 
@@ -2482,12 +2487,12 @@ Trace.endSection();
 		// try to get chip info
 		// use getprop ro.hardware as fallback (not useful on Qualcomm, just returns qcom)
 		String roHardware = getProp("ro.hardware");
-		SystemInfoLogs.add("ro.hardware: " + roHardware);
+		SystemInfo_Log("ro.hardware: " + roHardware);
 		if (roHardware.equals("qcom"))
 		{
 			// use ro.hardware.chipname for Qualcomm
 			String roHardwareChipname = getProp("ro.hardware.chipname");
-			SystemInfoLogs.add("ro.hardware.chipname: " + roHardwareChipname);
+			SystemInfo_Log("ro.hardware.chipname: " + roHardwareChipname);
 			roHardware = roHardwareChipname;
 			if (roHardware.isEmpty())
 			{
@@ -2500,11 +2505,11 @@ Trace.endSection();
 		{
 			hardware = CpuInfo.get("Hardware");
 		}
-		SystemInfoLogs.add("Hardware: " + hardware);
+		SystemInfo_Log("Hardware: " + hardware);
 		String roSOCModel = getProp("ro.soc.model");
 		if (!roSOCModel.equals(""))
 		{
-			SystemInfoLogs.add("ro.soc.model: " + roSOCModel);
+			SystemInfo_Log("ro.soc.model: " + roSOCModel);
 
 			// validate either we only have ro.soc.model, or that previous hardware value in agreement
 			// encountered a device which had ro.hardware and /proc/cpuinfo correct but ro.soc.model set differently
@@ -2516,7 +2521,7 @@ Trace.endSection();
 			}
 			else
 			{
-				SystemInfoLogs.add("Warning: hardware does not match ro.soc.model, assuming hardware is correct");
+				SystemInfo_Log("Warning: hardware does not match ro.soc.model, assuming hardware is correct");
 			}
 		}
 
@@ -2529,7 +2534,7 @@ Trace.endSection();
 		activityManager.getMemoryInfo(memoryInfo);
 
 		int totalMemory = (int)(memoryInfo.totalMem / 1024 / 1024);
-		SystemInfoLogs.add("Memory: " + totalMemory + " MB");
+		SystemInfo_Log("Memory: " + totalMemory + " MB");
 		variables.put("memory", Integer.toString(totalMemory));
 
 		//variables.put("Profile", "Android");
@@ -2593,25 +2598,12 @@ Trace.endSection();
 		variables.put("screenWidth", Integer.toString(displaySize.x));
 		variables.put("screenHeight", Integer.toString(displaySize.y));
 
-		// check OpenGL information
-		if (lock != null)
-		{
-Trace.beginSection("GLLock");
-			lock.lock();
-Trace.endSection();
-		}
-Trace.beginSection("getGraphicsInfo");
-		getGraphicsInformation();
+		// get OpenGL information
 		variables.put("SRC_GpuFamily", OpenGLDevice);
 		variables.put("SRC_GlVersion", OpenGLDriver);
 		variables.put("SRC_GpuVendor", OpenGLVendor);
 		variables.put("supportsFloatingPointRenderTargets", bSupportsFloatingPointRenderTargets ? "true" : "false");
 		variables.put("TextureFormats", TextureFormats);
-Trace.endSection();
-		if (lock != null)
-		{
-			lock.unlock();
-		}
 
 Trace.beginSection("ReadCRFiles");
 		ConfigRulesBytesAssets = getByteArrayFromAssets("configrules.bin.png");
@@ -3589,13 +3581,6 @@ Trace.endSection();  // WriteCache
 //$${gameActivityPostConfigRulesAdditions}$$
 //$${gameActivityFinalizeConfigRulesAdditions}$$
 
-		return !bForceGameEndWithError;
-	}
-
-	private void applyConfigRules(Map<String, String> variables, String ProjectName, String PackageName)
-	{
-		SystemInfo_DumpLog();
-
 		// check for commandline requests (non-cached!) if not Shipping
 		if (!IS_SHIPPING_CONFIG && CommandLineFlags.containsKey("crvars"))
 		{
@@ -3626,6 +3611,13 @@ Trace.endSection();  // WriteCache
 			}
 		}
 
+		return !bForceGameEndWithError;
+	}
+
+	private void applyConfigRules(Map<String, String> variables, String ProjectName, String PackageName)
+	{
+		SystemInfo_DumpLog();
+
 		boolean bUseAffinity = variables.get("useAffinity").equals("true");
 		int littleCoreMask = Integer.decode(variables.get("littleCoreMask"));
 		int bigCoreMask = Integer.decode(variables.get("bigCoreMask"));
@@ -3640,14 +3632,7 @@ Trace.endSection();  // WriteCache
 		}
 
 		// send the variables to the engine
-		String[] keyValues = new String[variables.size() * 2];
-		int keyValueIndex = 0;
-		for (Map.Entry<String, String> entry : variables.entrySet())
-		{
-			keyValues[keyValueIndex++] = entry.getKey();
-			keyValues[keyValueIndex++] = entry.getValue();
-		}
-		nativeSetConfigRulesVariables(keyValues);
+		SetNativeConfigRuleVariables(variables);
 		bConfigRulesApplied = true;
 	}
 
@@ -3673,30 +3658,37 @@ Trace.endSection();  // WriteCache
 
 	protected String[] FindLineFromFile(String Filepath, String[] fieldsToReport)
 	{
-		String[] foundStrings = new String[fieldsToReport.length];
-		File file = new File(Filepath);
-		if (file.exists())
+		try
 		{
-			try (BufferedReader reader = new BufferedReader(new FileReader(file));)
+			String[] foundStrings = new String[fieldsToReport.length];
+			File file = new File(Filepath);
+			if (file.exists())
 			{
-				String line;
-				while ((line = reader.readLine()) != null)
+				try (BufferedReader reader = new BufferedReader(new FileReader(file));)
 				{
-					for(int i = 0; i<fieldsToReport.length; i++)
+					String line;
+					while ((line = reader.readLine()) != null)
 					{
-						if(line.startsWith(fieldsToReport[i]))
+						for(int j = 0; j<fieldsToReport.length; j++)
 						{
-							foundStrings[i] = line;
+							if(line.startsWith(fieldsToReport[j]))
+							{
+								foundStrings[j] = line;
+							}
 						}
 					}
 				}
+				catch (IOException ie)
+				{
+					Log.debug("failed to read status: " + ie);
+				}
 			}
-			 catch (IOException ie)
-			 {
-				Log.debug("failed to read status: " + ie);
-			}
+			return foundStrings;
 		}
-		return foundStrings;
+		catch (Throwable t)
+		{
+			return null;
+		}
 	}
 	
 	private static Activity getActivityOfContext(Context context)
@@ -3718,8 +3710,104 @@ Trace.endSection();  // WriteCache
 		return null;
 	}
 
+	private static class EarlyConfigrulesSetup implements Runnable
+	{
+		private static LocalServerSocket ConfigRulesSocket;
 
+		private static byte[] ConfigrulesBytes = null;
 
+		public EarlyConfigrulesSetup(Map<String, String> VarsIn)
+		{
+			// prepare the variables as a single binary blob ready to send to the engine.
+			ByteArrayOutputStream ConfigrulesByteStream = new ByteArrayOutputStream();
+			try {
+				for (Map.Entry<String, String> entry : VarsIn.entrySet())
+				{
+					byte[] KeyBytes = entry.getKey().getBytes(StandardCharsets.UTF_8);
+					byte[] ValueBytes = entry.getValue().getBytes(StandardCharsets.UTF_8);
+					if(KeyBytes.length< 256 && ValueBytes.length < 256)
+					{
+						ConfigrulesByteStream.write(KeyBytes.length);
+						ConfigrulesByteStream.write(KeyBytes);
+						ConfigrulesByteStream.write(ValueBytes.length);
+						ConfigrulesByteStream.write(ValueBytes);
+					}
+					else
+					{
+						Log.warn("Skipped long configrule string in kv pair: " + entry.getKey() + ":" + entry.getValue());
+					}
+				}
+			}
+			catch (IOException e)
+			{
+				Log.debug("failed to get early configrule byte stream: " + e.getMessage());
+				ConfigrulesByteStream.reset();
+			}
+			ConfigrulesBytes = ConfigrulesByteStream.toByteArray();
+		}
+
+		@Override
+		public void run()
+		{
+			try
+			{
+Trace.beginSection("earlyConfigRules socket ready");
+				ConfigRulesSocket = new LocalServerSocket("ue.earlyconfigrules");
+				try (LocalSocket Sock = ConfigRulesSocket.accept())
+				{
+					// Abstract sockets are globally visible. Check peer UID matches ours to reject
+					// other apps. Processes sharing our UID (e.g. child services) already have
+					// equivalent file access so this is the appropriate trust boundary.
+					int peerUid = Sock.getPeerCredentials().getUid();
+					if (peerUid != android.os.Process.myUid())
+					{
+						Log.warn("EarlyConfigrulesSetup: Rejecting connection from UID " + peerUid + " (expected " + android.os.Process.myUid() + ")");
+						return;
+					}
+					OutputStream Out = Sock.getOutputStream();
+					Out.write(ConfigrulesBytes);
+					Out.flush();
+				}
+			}
+			catch(Exception e)
+			{
+				Log.debug("EarlyConfigrulesSetup: exception while waiting for socket accept: " + e.getMessage());
+			}
+			finally
+			{
+				if (ConfigRulesSocket != null)
+				{
+					try
+					{
+						ConfigRulesSocket.close();
+					}
+					catch (Exception e)
+					{
+					}
+					ConfigRulesSocket = null;
+				}
+Trace.endSection();
+			}
+		}
+
+		public static void Shutdown()
+		{
+			if(ConfigRulesSocket != null)
+			{
+				try
+				{
+					Log.debug("EarlyConfigrulesSetup shutdown - closing socket.");
+					ConfigRulesSocket.close();
+					ConfigRulesSocket = null;
+				}
+				catch(Exception e)
+				{
+					Log.debug("EarlyConfigrulesSetup shutdown Error closing socket: " + e.getMessage());
+				}
+			}
+			ConfigrulesBytes = null;
+		}
+	}
 
 	@Override
 	public void onCreate(Bundle savedInstanceState)
@@ -3732,8 +3820,16 @@ Trace.beginSection("onCreate Start");
 			_extrasBundle = getIntent().getExtras();
 		}
 
-		activityContext = getActivityOfContext(this);
-		assert activityContext != null;
+		if (isStandalone)
+		{
+			activityContext = getActivityOfContext(this);
+			assert activityContext != null;
+		}
+		else
+		{
+			// this is already correct for normal usage
+			activityContext = this;
+		}
 
 		onCreatePreBody();
 
@@ -3746,13 +3842,6 @@ Trace.endSection();
 		MainThreadId = android.os.Process.myTid();
 		MainThreadPriority = android.os.Process.getThreadPriority(MainThreadId);
 
-		// block getGraphicsInformation on ProcessSystemInfoThread until GLES loads
-		// no need if using SplashActivity as it uses the GameApplication lock instead
-		if (!HAS_SPLASH_ACTIVITY)
-		{
-			ProcessSystemInfoLock.lock();
-		}
-
 //$${gameActivityOnCreateBeforeProcessSystemInfoAdditions}$$
 		ProcessSystemInfoThread = new Thread(new Runnable() {
 			public void run() {
@@ -3761,14 +3850,7 @@ Trace.endSection();
 				ParseCommandline(ProjectName, UseExternalFilesDir);
 Trace.beginSection("processSystemInfo");
 				// collect system info
-				if (HAS_SPLASH_ACTIVITY)
-				{
-					processSystemInfo(com.epicgames.unreal.GameApplication.ProcessSystemInfoLock);
-				}
-				else
-				{
-					processSystemInfo(ProcessSystemInfoLock);
-				}
+				processSystemInfo();
 Trace.endSection();
 
 				// run config rules
@@ -3779,29 +3861,34 @@ Trace.beginSection("runConfigRules");
 				Log.debug("$$$ configrules: run completed");
 Trace.endSection();
 //$${gameActivityProcessSystemInfoThreadAfterConfigRulesAdditions}$$
+Trace.beginSection("earlyConfigRules serialize");
+				EarlyConfigrulesSetup earlyConfigrulesSetup = new EarlyConfigrulesSetup(ConfigRulesVars);
+Trace.endSection();
+				Thread earlyConfigrulesThread = new Thread(earlyConfigrulesSetup);
+				earlyConfigrulesThread.setName("EarlyCRSocket");
+				earlyConfigrulesThread.start();
 			}
 		});
-		ProcessSystemInfoThread.setName("ProcessSysInfo");
-		ProcessSystemInfoThread.start();
 
-		// load GLES/EGL now so available for getGraphicsInformation in ProcessSystemInfo thread without RenderDoc hang
-		// cannot be in another thread as it will just block (fairly quick to load so not a big deal to do it here)
-		// SplashActivity would have already tried to load early so can skip if we have it
-		if (!HAS_SPLASH_ACTIVITY)
+		try
 		{
-Trace.beginSection("loadGLES");
-			try
-			{
-				System.loadLibrary("GLESv3");
-				System.loadLibrary("EGL");
-			}
-			catch (Exception e)
-			{
-			}
-			// unlock so getGraphicsInformation is allowed to run
-			ProcessSystemInfoLock.unlock();
+Trace.beginSection("preload getGraphicsInfo for ProcessSystemInfo");
+			// getGraphicsInformation has been moved from ProcessSystemInfo. 
+			// getGraphicsInformation may trigger loadLibrary calls, if that happens during the engine's loadlibrary call it must wait for the engine library to finish.
+			// if an early configrule access is made it will timeout as it must wait for getGraphicsInformation which cannot complete.
+			// previously this could cause a deadlock.
+			// 
+			// Prepare the gfx info now so confrules will not wait for engine's loadlibrary.
+			getGraphicsInformation();
 Trace.endSection();
 		}
+		catch (Exception e)
+		{
+			Log.debug("getGraphicsInformation threw " + e.getMessage());
+		}
+
+		ProcessSystemInfoThread.setName("ProcessSysInfo");
+		ProcessSystemInfoThread.start();
 
 //$${gameActivityOnCreateBeforeLoadLibrariesAdditions}$$
 
@@ -3842,8 +3929,9 @@ Trace.endSection();
 			SystemInfo_DumpLog();
 			// the native code will wait for configrules variables.
 			// something must be sent to release it.
-			nativeSetConfigRulesVariables(new String[]{});
+			SetNativeConfigRuleVariables(new HashMap<String,String>());
 		}
+
 	}
 
 	protected void onCreatePreBody()
@@ -4157,10 +4245,27 @@ Trace.endSection();
 				}
 
 				String[] statusLines = FindLineFromFile("/proc/self/status",new String[] {"VmSize:","VmHWM:", "VmRSS:", "VmData:", "VmSwap:"});
-				String rssSubString = statusLines[2].substring(0, statusLines[2].lastIndexOf(' '));
-				int rssMemory = Integer.parseInt(rssSubString.substring(rssSubString.lastIndexOf(' ')+1, rssSubString.length()));
+				int rssMemory = 0;
+				if (statusLines != null && statusLines[2] != null)
+				{
+					int lastSpace = statusLines[2].lastIndexOf(' ');
+					if (lastSpace >= 0)
+					{
+						String rssSubString = statusLines[2].substring(0, lastSpace);
+						lastSpace = rssSubString.lastIndexOf(' ');
+						if (lastSpace >= 0)
+						{
+							try
+							{
+								rssMemory = Integer.parseInt(rssSubString.substring(lastSpace+1, rssSubString.length()));
+							}
+							catch (NumberFormatException ne)
+							{
+							}
+						}
+					}
+				}
 				int rssDiffed = Math.abs(rssMemory - LastRSSMemoryValue);
-
 				String ProcessMemInfoLine = "Used memory: ";
 				if(rssDiffed >= memstatRSSRequiredDiff)
 				{
@@ -4172,18 +4277,30 @@ Trace.endSection();
 						LastProcessMemoryValue = ProcessMemory;
 					}
 					memLog += "memstat: "+ProcessMemInfoLine + ProcessMemory + "\n";
-					for(String memstatusline : statusLines)
+					if (statusLines != null)
 					{
-						memLog += "memstat: "+memstatusline + "\n";
+						for(String memstatusline : statusLines)
+						{
+							if (memstatusline != null)
+							{
+								memLog += "memstat: "+memstatusline + "\n";
+							}
+						}
 					}
 				
 					if( showPSSInfo )
 					{
 						String[] smapsLines = FindLineFromFile("/proc/self/smaps_rollup",new String[] {"SwapPss:","Pss:"});
-				    	for(String memstatusline : smapsLines)
-				    	{
-							memLog += "memstat: "+memstatusline + "\n";
-				    	}
+						if (smapsLines != null)
+						{
+			    			for(String memstatusline : smapsLines)
+			    			{
+								if (memstatusline != null)
+								{
+									memLog += "memstat: "+memstatusline + "\n";
+								}
+			    			}
+						}
 					}
 //$${gameActivityMemStatAdditions}$$
 					Log.debug(memLog);
@@ -4700,7 +4817,6 @@ Trace.beginSection("UI Building");
 			// Need to create our surface view here regardless of if we are going to end up using it
 			getWindow().takeSurface(null);
 			MySurfaceView = new SurfaceView(getThisActivity());
-			MySurfaceView.setBackgroundColor(Color.TRANSPARENT);
 			MySurfaceView.getHolder().addCallback(this);
 			containerFrameLayout.addView(MySurfaceView);
 			containerFrameLayout.addView(virtualKeyboardLayout);
@@ -4854,6 +4970,11 @@ Trace.beginSection("UI Building");
 								newVirtualKeyboardInput.getLayoutParams().width = Math.abs(visibleRect.right - visibleRect.left);
 								newVirtualKeyboardInput.setX(leftDiff);
 								newVirtualKeyboardInput.setY(keyboardYPos);
+								if (!bSurfaceViewIsTransparent)
+								{
+									bSurfaceViewIsTransparent = true;
+									MySurfaceView.setBackgroundColor(Color.TRANSPARENT);
+								}
 							}
 
 							AndroidThunkJava_ResizeKeyboard(true, keyboardRect, visibleRect);
@@ -4871,6 +4992,12 @@ Trace.beginSection("UI Building");
 
 									//set offscreen
 									newVirtualKeyboardInput.setY(-1000);
+									
+									if (bSurfaceViewIsTransparent)
+                                    {
+                                    	bSurfaceViewIsTransparent = false;
+                                    	MySurfaceView.setBackgroundColor(SurfaceViewDefaultBackgroundColor);
+                                    }
 								}
 							}
 
@@ -4916,6 +5043,62 @@ Trace.endSection();
 	public void AndroidThunkJava_ResizeKeyboard(boolean bShow, Rect keyboardRect, Rect visibleRect)
 	{
 //$${gameActivityResizeKeyboardAdditions}$$
+	}
+	
+	public void AndroidThunkJava_OnAudioFocusChangedListenersUpdated(boolean bInHasListeners)
+	{
+		bHasAudioFocusListeners = bInHasListeners;
+		if (!bIsAudioFocusTracked && bHasAudioFocusListeners)
+		{
+			RequestAndTrackAudioFocus();
+		}
+		else if (bIsAudioFocusTracked && !bHasAudioFocusListeners)
+		{
+			AbandonAudioFocusRequest();
+		}
+	}
+    	
+	public void RequestAndTrackAudioFocus()
+	{
+		// Request audio focus and bind nativeOnAudioFocusChanged to audio focus changes
+		if (!isStandalone && Build.VERSION.SDK_INT >= 26)
+		{
+			AudioAttributes audioAttributes = new AudioAttributes.Builder()
+				.setUsage(AudioAttributes.USAGE_GAME)
+				.setContentType(AudioAttributes.CONTENT_TYPE_UNKNOWN)
+				.build();
+				
+			AudioManager.OnAudioFocusChangeListener audioFocusChangeListener = new AudioManager.OnAudioFocusChangeListener()
+			{
+				@Override
+				public void onAudioFocusChange(int focusChange)
+				{
+					if (bHasAudioFocusListeners)
+					{
+						nativeOnAudioFocusChanged(focusChange);
+					}
+				}
+			};
+			  
+			AudioManager audioManager = (AudioManager)getThisActivity().getSystemService(Context.AUDIO_SERVICE);
+			audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+				.setAudioAttributes(audioAttributes)	
+				.setOnAudioFocusChangeListener(audioFocusChangeListener)
+				.build();
+			audioManager.requestAudioFocus(audioFocusRequest);
+			bIsAudioFocusTracked = true;
+		}
+	}
+
+	public void AbandonAudioFocusRequest()
+	{
+		if (!isStandalone && Build.VERSION.SDK_INT >= 26 && bIsAudioFocusTracked && audioFocusRequest != null)
+		{
+			AudioManager audioManager = (AudioManager)getThisActivity().getSystemService(Context.AUDIO_SERVICE);
+			audioManager.abandonAudioFocusRequest(audioFocusRequest);
+			audioFocusRequest = null;
+			bIsAudioFocusTracked = false;
+		}
 	}
 
 	@Override
@@ -5073,7 +5256,8 @@ Trace.endSection();
 		// Forcing this to false so the virtual keyboard can be shown again after resuming
 		// since calls to showSoftInput are ignored on resume so have to make sure state is reset
 		bKeyboardShowing = false;
-
+		
+		boolean bHasNewIntent = bIntentModified;
 		if (bIntentModified)
 		{
 			bIntentModified = false;
@@ -5843,7 +6027,7 @@ Trace.endSection();
 		AndroidThunkJava_HideVirtualKeyboardInput();
 		nativeVirtualKeyboardSendKey(KeyEvent.KEYCODE_ENTER);
 	}
-
+	
 	//jira UE-49141 Virtual keyboard is unresponsive with repeated tapping in control (some devices)
 	//#jira UE-49139 Tapping in the same text box doesn't make the virtual keyboard disappear
 	public synchronized void processLastVirtualKeyboardCommand()
@@ -5934,7 +6118,7 @@ Trace.endSection();
 					nativeVirtualKeyboardVisible(true);
 					bKeyboardShowing = true;
 					bKeyboardInputCommittedByEnterKey = false;
-
+					
 					CheckKeyboardDisplayed();
 				}
 			}
@@ -6366,7 +6550,7 @@ Trace.endSection();
 	}
 	
 	// In app purchase functionality
-	public void AndroidThunkJava_IapSetupService(String InProductKey)
+	public void AndroidThunkJava_IapSetupService(String InProductKey, boolean InEnableAlternativeBillingOnly)
 	{
 //$${gameActivityIapSetupServiceAdditions}$$
 	}
@@ -6397,6 +6581,43 @@ Trace.endSection();
 			Log.debug("[JAVA] - Store Helper is invalid");
 		}
 		return bTriggeredQuery;
+	}
+	
+	public String AndroidThunkJava_IapGetBillingCountryCode()
+	{
+		Log.debug("[JAVA] - AndroidThunkJava_IapGetBillingCountryCode");
+		if (IapStoreHelper != null)
+		{
+			final String countryCode = IapStoreHelper.GetBillingCountryCode();
+			Log.debug("countryCode=" + countryCode);
+			return countryCode;
+		}
+		Log.debug("Invalid IapStoreHelper.");
+		return "";
+	}
+
+	public boolean AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable()
+	{
+		Log.debug("[JAVA] - AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable");
+		if (IapStoreHelper != null)
+		{
+			return IapStoreHelper.GetIsAlternativeBillingOnlyAvailable();
+		}
+
+		Log.debug("[JAVA] - Store Helper is invalid");
+		return true;
+	}
+
+	public boolean AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog()
+	{
+		Log.debug("[JAVA] - AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog");
+		if (IapStoreHelper != null)
+		{
+			return IapStoreHelper.ShowAlternativeBillingOnlyInformationDialog();
+		}
+
+		Log.debug("[JAVA] - Store Helper is invalid");
+		return false;
 	}
 
 	@Override
@@ -7447,7 +7668,7 @@ Trace.endSection();
 		{
 			NetworkListener = new NetworkConnectivityClient.Listener() {
 				@Override
-				public void onNetworkAvailable(NetworkConnectivityClient.NetworkTransportType networkTransportType)
+				public void onNetworkAvailable(NetworkConnectivityClient.NetworkTransportType networkTransportType, boolean isNetworkMetered)
 				{
 					nativeNetworkChanged();
 				}
@@ -8673,10 +8894,30 @@ Trace.endSection();
 //$${gameActivitySetCrashContextData}$$
 	}
 
+	public void SetNativeConfigRuleVariables(Map<String, String> VarsIn)
+	{
+Trace.beginSection("SetNativeConfigRuleVariables");
+		// End the socket side attempt, we will use JNI to transfer the data now.
+		// Any current native side Socket recieve attempt will abort and behave as a non-existing key.
+		byte[] ConfigrulesBytes = EarlyConfigrulesSetup.ConfigrulesBytes;
+		EarlyConfigrulesSetup.Shutdown();
+
+		// send the variables to the engine
+		String[] keyValues = new String[VarsIn.size() * 2];
+		int keyValueIndex = 0;
+		for (Map.Entry<String, String> entry : VarsIn.entrySet())
+		{
+			keyValues[keyValueIndex++] = entry.getKey();
+			keyValues[keyValueIndex++] = entry.getValue();
+		}
+		nativeSetConfigRulesVariables(keyValues, ConfigrulesBytes);
+Trace.endSection();
+	}
+
 	public native int nativeGetCPUFamily();
 	public native boolean nativeSupportsNEON();
 	public native void nativeSetAffinityInfo(boolean bEnableAffinity, int bigCoreMask, int littleCoreMask);
-	public native void nativeSetConfigRulesVariables(String[] KeyValuePairs);
+	public native void nativeSetConfigRulesVariables(String[] KeyValuePairs, byte[] configrulesBytes);
 
 	public native boolean nativeIsShippingBuild();
 	public native void nativeSetAndroidStartupState(boolean bDebuggerAttached);
@@ -8725,6 +8966,8 @@ Trace.endSection();
 	public native void nativeNetworkChanged();
 
 	public native void nativeHandleNewIntentData(String intentUri);
+	
+	public native void nativeOnAudioFocusChanged(int focusChange);
 
 	@NonNull String GetNotShippingCommandLine(@NonNull Bundle Bundle, @NonNull String CommandLine)
 	{

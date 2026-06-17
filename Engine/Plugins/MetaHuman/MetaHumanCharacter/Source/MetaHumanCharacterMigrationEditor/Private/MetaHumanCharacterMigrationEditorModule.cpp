@@ -4,8 +4,8 @@
 #include "MetaHumanCharacterFactoryNew.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorModule.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanSDKEditor.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanWardrobeItem.h"
@@ -376,8 +376,6 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 
 	MigrateTask.EnterProgressFrame(1.0f, LOCTEXT("ApplyingWardrobe", "Applying Wardrobe Parameters"));
 	
-	UMetaHumanCollection* Collection = Character->GetMutableInternalCollection();
-
 	UpdateWardrobe(Character, MigrationInfo, SlotSelections);
 }
 
@@ -462,33 +460,31 @@ void FMetaHumanCharacterMigrationEditorModule::SetSkin(TNotNull<UMetaHumanCharac
 	// Estimate the skin tone UI values from the skin tone of the incoming MetaHuman
 	const FVector2f EstimatedSkinToneUI = Subsystem->EstimateSkinTone(SkinToneSRGB, MappedSkinTextureValue);
 
-	const FMetaHumanCharacterSkinSettings SkinSettings =
+	FMetaHumanCharacterSkinSettings SkinSettings;
+	SkinSettings.Skin =
 	{
-		.Skin =
-		{
-			.U = EstimatedSkinToneUI.X,
-			.V = EstimatedSkinToneUI.Y,
-			.FaceTextureIndex = MappedSkinTextureValue,
-		},
-		.Freckles =
-		{
-			.Density = InMigrationInfo.Face.Freckles.Density,
-			.Strength = InMigrationInfo.Face.Freckles.Strength,
-			.Saturation = InMigrationInfo.Face.Freckles.Saturation,
-			.ToneShift = InMigrationInfo.Face.Freckles.ToneShift,
-			.Mask = GetFrecklesMask(InMigrationInfo.Face.Freckles.Option)
-		},
-		.Accents =
-		{
-			.Scalp = GetAccentRegionProperties(InMigrationInfo.Face.Accents.Scalp),
-			.Forehead = GetAccentRegionProperties(InMigrationInfo.Face.Accents.Forehead),
-			.Nose = GetAccentRegionProperties(InMigrationInfo.Face.Accents.Nose),
-			.UnderEye = GetAccentRegionProperties(InMigrationInfo.Face.Accents.UnderEye),
-			.Cheeks = GetAccentRegionProperties(InMigrationInfo.Face.Accents.Cheeks),
-			.Lips = GetAccentRegionProperties(InMigrationInfo.Face.Accents.Lips),
-			.Chin = GetAccentRegionProperties(InMigrationInfo.Face.Accents.Chin),
-			.Ears = GetAccentRegionProperties(InMigrationInfo.Face.Accents.Ears),
-		}
+		.U = EstimatedSkinToneUI.X,
+		.V = EstimatedSkinToneUI.Y,
+		.FaceTextureIndex = MappedSkinTextureValue,
+	};
+	SkinSettings.Freckles =
+	{
+		.Density = InMigrationInfo.Face.Freckles.Density,
+		.Strength = InMigrationInfo.Face.Freckles.Strength,
+		.Saturation = InMigrationInfo.Face.Freckles.Saturation,
+		.ToneShift = InMigrationInfo.Face.Freckles.ToneShift,
+		.Mask = GetFrecklesMask(InMigrationInfo.Face.Freckles.Option)
+	};
+	SkinSettings.Accents =
+	{
+		.Scalp = GetAccentRegionProperties(InMigrationInfo.Face.Accents.Scalp),
+		.Forehead = GetAccentRegionProperties(InMigrationInfo.Face.Accents.Forehead),
+		.Nose = GetAccentRegionProperties(InMigrationInfo.Face.Accents.Nose),
+		.UnderEye = GetAccentRegionProperties(InMigrationInfo.Face.Accents.UnderEye),
+		.Cheeks = GetAccentRegionProperties(InMigrationInfo.Face.Accents.Cheeks),
+		.Lips = GetAccentRegionProperties(InMigrationInfo.Face.Accents.Lips),
+		.Chin = GetAccentRegionProperties(InMigrationInfo.Face.Accents.Chin),
+		.Ears = GetAccentRegionProperties(InMigrationInfo.Face.Accents.Ears),
 	};
 
 	Subsystem->CommitSkinSettings(InCharacter, SkinSettings);

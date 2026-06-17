@@ -236,7 +236,7 @@ bool UGeometryCacheTrackStreamable::EndCoding()
 		}
 
 		// Make sure the range of all visibility samples covers the entire track duration
-		if (RangeStart < Samples.Last().SampleTime)
+		if (Samples.Num() > 0 && RangeStart < Samples.Last().SampleTime)
 		{
 			TRange<float> VisibilityRange(RangeStart, Samples.Last().SampleTime);
 			FVisibilitySample Sample(bVisible);

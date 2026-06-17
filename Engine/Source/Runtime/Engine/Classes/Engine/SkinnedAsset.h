@@ -285,6 +285,7 @@ public:
 	virtual int32 GetMaxNumOptionalLODs(const ITargetPlatform* TargetPlatform) const
 	PURE_VIRTUAL(USkinnedAsset::GetMaxNumOptionalLODs, return 0;);
 
+	virtual ENGINE_API int64 GetRequiredMemoryForCompile() const;
 	virtual bool HasCompileDependencies() const { return false; }
 	virtual bool HasAnyDependenciesCompiling() const { return false; }
 	virtual TArray<USkinnedAsset*> GetSkinnedAssetDependencies() const { return {}; }

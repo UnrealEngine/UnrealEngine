@@ -136,3 +136,8 @@ void FEditorViewportCameraSpeedSettings::SetRelativeUISpeed(float RelativeUISpee
 {
 	CurrentSpeed = FMath::Lerp(MinUISpeed, MaxUISpeed, RelativeUISpeed);
 }
+
+float FEditorViewportCameraSpeedSettings::GetLowSpeedWarningThreshold() const
+{
+	return LowSpeedWarningThreshold;
+}

@@ -40,7 +40,15 @@ namespace AutomationTool.DeviceReservation
 		private Reservation ActiveReservation;
 		private List<Device> ReservedDevices;
 
-		// Whether the reservation requires an installation
+		/// <summary>
+		/// When true, the ActiveReservation will be force deleted upon termination of the auto renewal thread
+		/// Force deleted reservations will clear any associated reservation blocks, regardless of the active step
+		/// </summary>
+		public bool ForceDelete { get; set; } = false;
+
+		/// <summary>
+		/// Whether the reservation requires an installation
+		/// </summary>
 		public bool? InstallRequired => ActiveReservation?.InstallRequired;
 
 		public IReadOnlyList<Device> Devices
@@ -131,7 +139,7 @@ namespace AutomationTool.DeviceReservation
 			// Delete reservation on server, if the web request fails backend has logic to cleanup reservations
 			try
 			{
-				ActiveReservation.Delete(ReservationBaseUri);
+				ActiveReservation.Delete(ReservationBaseUri, ForceDelete);
 			}
 			catch (Exception Ex)
 			{
@@ -169,17 +177,24 @@ namespace AutomationTool.DeviceReservation
 
 		public static Uri AppendPath(this Uri BaseUri, string NewPath)
 		{
-			var Builder = new UriBuilder(BaseUri);
+			UriBuilder Builder = new UriBuilder(BaseUri);
 			Builder.Path += NewPath;
+			return Builder.Uri;
+		}
+
+		public static Uri AppendQuery(this Uri BaseUri, string NewQuery)
+		{
+			UriBuilder Builder = new UriBuilder(BaseUri);
+			Builder.Query += NewQuery;
 			return Builder.Uri;
 		}
 
 		public static T InvokeAPI<T>(Uri UriToRequest, string Method, object ObjectToSerialize)
 		{
-			var SerializeOptions = new JsonSerializerOptions() { PropertyNameCaseInsensitive = true };
+			JsonSerializerOptions SerializeOptions = new JsonSerializerOptions() { PropertyNameCaseInsensitive = true };
 			SerializeOptions.Converters.Add(new TimeSpanJsonConverter());
 
-			var Request = (HttpWebRequest)WebRequest.Create(UriToRequest);
+			HttpWebRequest Request = (HttpWebRequest)WebRequest.Create(UriToRequest);
 			Request.UseDefaultCredentials = true;
 			Request.Method = Method;
 
@@ -187,18 +202,18 @@ namespace AutomationTool.DeviceReservation
 			{
 				Request.ContentType = "application/json";
 
-				using (var RequestStream = Request.GetRequestStream())
+				using (Stream RequestStream = Request.GetRequestStream())
 				{
 					var JsonString = JsonSerializer.Serialize(ObjectToSerialize, SerializeOptions);
-					var Writer = new StreamWriter(RequestStream);
+					StreamWriter Writer = new StreamWriter(RequestStream);
 					Writer.Write(JsonString);
 					Writer.Flush();
 					RequestStream.Flush();
 				}
 			}
 
-			using (var Response = (HttpWebResponse)Request.GetResponse())
-			using (var ResponseStream = Response.GetResponseStream())
+			using (HttpWebResponse Response = (HttpWebResponse)Request.GetResponse())
+			using (Stream ResponseStream = Response.GetResponseStream())
 			{
 				MemoryStream MemoryStream = new MemoryStream();
 				ResponseStream.CopyTo(MemoryStream);
@@ -209,7 +224,7 @@ namespace AutomationTool.DeviceReservation
 
 		public static void InvokeAPI(Uri UriToRequest, string Method, object ObjectToSerialize = null)
 		{
-			var Request = (HttpWebRequest)WebRequest.Create(UriToRequest);
+			HttpWebRequest Request = (HttpWebRequest)WebRequest.Create(UriToRequest);
 			Request.UseDefaultCredentials = true;
 			Request.Method = Method;
 
@@ -217,10 +232,10 @@ namespace AutomationTool.DeviceReservation
 			{
 				Request.ContentType = "application/json";
 
-				using (var RequestStream = Request.GetRequestStream())
+				using (Stream RequestStream = Request.GetRequestStream())
 				{
 					var JsonString = JsonSerializer.Serialize(ObjectToSerialize, new JsonSerializerOptions());
-					var Writer = new StreamWriter(RequestStream);
+					StreamWriter Writer = new StreamWriter(RequestStream);
 					Writer.Write(JsonString);
 					Writer.Flush();
 					RequestStream.Flush();
@@ -231,8 +246,8 @@ namespace AutomationTool.DeviceReservation
 				Request.ContentLength = 0;
 			}
 
-			using (var Response = (HttpWebResponse)Request.GetResponse())
-			using (var ResponseStream = Response.GetResponseStream())
+			using (HttpWebResponse Response = (HttpWebResponse)Request.GetResponse())
+			using (Stream ResponseStream = Response.GetResponseStream())
 			{
 				// Nothing to do here. Error codes throw exceptions.
 			}
@@ -264,7 +279,7 @@ namespace AutomationTool.DeviceReservation
 			public Tags Tags { get; set; }
 		}
 
-		public class Tags
+		public class Tags : ICloneable
 		{
 			public enum Type
 			{
@@ -381,6 +396,17 @@ namespace AutomationTool.DeviceReservation
 			public override int GetHashCode()
 			{
 				return ToString().GetHashCode();
+			}
+
+			object ICloneable.Clone() => Clone();
+			public Tags Clone()
+			{
+				Tags Other = (Tags)MemberwiseClone();
+				Other.Required = new List<string>(Required);
+				Other.Preferred = new List<string>(Preferred);
+				Other.Undesired = new List<string>(Undesired);
+				Other.Blocked = new List<string>(Blocked);
+				return Other;
 			}
 
 			/// <summary>
@@ -520,9 +546,15 @@ namespace AutomationTool.DeviceReservation
 			Utils.InvokeAPI(BaseUri.AppendPath("api/v1/reservations/" + Guid.ToString()), "PUT", NewDuration);
 		}
 
-		public void Delete(Uri BaseUri)
+		public void Delete(Uri BaseUri, bool Force = false)
 		{
-			Utils.InvokeAPI(BaseUri.AppendPath("api/v1/reservations/" + Guid.ToString()), "DELETE");
+			string Path = $"api/v1/reservations/{Guid}";
+			Uri DeleteUri = BaseUri.AppendPath(Path);
+			if (Force)
+			{
+				DeleteUri = DeleteUri.AppendQuery("force=true");
+			}
+			Utils.InvokeAPI(DeleteUri, "DELETE");
 			Utils.Logger.LogInformation("Successfully deleted device reservation \"{GUID}\".", Guid);
 		}
 

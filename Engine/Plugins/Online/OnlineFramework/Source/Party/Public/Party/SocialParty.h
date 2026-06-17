@@ -64,10 +64,14 @@ public:
 	UE_API void UpdatePlatformSessionInfo(FPartyPlatformSessionInfo&& SessionInfo);
 	UE_API void ClearPlatformSessionInfo(const FString& SessionType);
 
+	/** Fires after received rep data has been fully applied */
+	FSimpleMulticastDelegate& OnPostReplicationProcessed() const { return OnPostReplicationProcessedEvent; }
+
 protected:
 	UE_API virtual bool CanEditData() const override;
 	UE_API virtual void CompareAgainst(const FOnlinePartyRepDataBase& OldData) const override;
 	UE_API virtual const USocialParty* GetOwnerParty() const override;
+	UE_API virtual void PostReplication(const FOnlinePartyRepDataBase& OldData, TSharedPtr<FStreamableHandle> InResourceHandle) override;
 
 	TWeakObjectPtr<const USocialParty> OwnerParty;
 	bool bAllowOwnerless = false;
@@ -84,6 +88,7 @@ protected:
 
 private:
 	mutable FSimpleMulticastDelegate OnPlatformSessionsChangedEvent;
+	mutable FSimpleMulticastDelegate OnPostReplicationProcessedEvent;
 };
 
 using FPartyDataReplicator = TPartyDataReplicator<FPartyRepData, USocialParty>;
@@ -205,6 +210,13 @@ public:
 	DECLARE_EVENT_TwoParams(USocialParty, FOnPartyMemberLeft, UPartyMember*, const EMemberExitedReason);
 	FOnPartyMemberLeft& OnPartyMemberLeft() const { return OnPartyMemberLeftEvent; }
 
+	/**
+	 * Event triggered when the party leader changes.
+	 * @param NewLeader the new leader. Generally non-null, but there may be race conditions where we get the leader id before we get the leader's data.
+	 */
+	DECLARE_EVENT_OneParam(USocialParty, FOnPartyLeaderChanged, UPartyMember* /*NewLeader*/);
+	FOnPartyLeaderChanged& OnPartyLeaderChanged() const { return OnPartyLeaderChangedEvent; }
+
 	DECLARE_EVENT_OneParam(USocialParty, FOnPartyConfigurationChanged, const FPartyConfiguration&);
 	FOnPartyConfigurationChanged& OnPartyConfigurationChanged() const { return OnPartyConfigurationChangedEvent; }
 
@@ -228,6 +240,13 @@ public:
 
 	UE_API virtual bool ShouldAlwaysJoinPlatformSession(const FSessionId& SessionId) const;
 
+	/** Hook for subclasses to add game-specific keys to NAME_PartySession (default: no-op). */
+	UE_API virtual void AugmentPlatformSessionSettings(FOnlineSessionSettings& SessionSettings) const;
+
+	/** Fired by subclasses to ask FPartyPlatformSessionMonitor to re-advertise the platform session. */
+	DECLARE_EVENT(USocialParty, FOnPlatformSessionUpdateRequested);
+	FOnPlatformSessionUpdateRequested& OnPlatformSessionUpdateRequested() const { return OnPlatformSessionUpdateRequestedEvent; }
+
 	UE_API virtual void JoinSessionCompleteAnalytics(const FSessionId& SessionId, const FString& JoinBootableGroupSessionResult);
 	UE_API bool IsCurrentlyLeaving() const;
 
@@ -238,10 +257,12 @@ public:
 
 	UE_API bool CanInviteUser(const USocialUser& User, const ESocialPartyInviteMethod InviteMethod = ESocialPartyInviteMethod::Other) const;
 
+	UE_API bool IsInitialized() const;
+
 protected:
 	UE_API void InitializeParty(const TSharedRef<const FOnlineParty>& InOssParty);
-	UE_API bool IsInitialized() const;
 	UE_API void TryFinishInitialization();
+	UE_API void NotifyRepDataProcessed();
 
 	UE_API void SetIsMissingPlatformSession(bool bInIsMissingPlatformSession);
 	bool IsMissingPlatformSession() { return bIsMissingPlatformSession; }
@@ -294,6 +315,11 @@ protected:
 
 	/** Determines the joinability of this party for a group of users requesting to join */
 	UE_API virtual FPartyJoinApproval EvaluateJoinRequest(const TArray<IOnlinePartyUserPendingJoinRequestInfoConstRef>& Players, bool bFromJoinRequest) const;
+	/**
+	 * Perform the Away status check for an incoming join request
+	 * @return true if the join request passes the away check
+	 */
+	UE_API virtual bool EvaluateJoinRequestAwayCheck(const TArray<IOnlinePartyUserPendingJoinRequestInfoConstRef>& Players, bool bFromJoinRequest) const;
 
 	/** Determines the reason why, if at all, this party is currently flat-out unjoinable  */
 	UE_API virtual FPartyJoinDenialReason DetermineCurrentJoinability() const;
@@ -500,17 +526,27 @@ private:
 	UPROPERTY(config)
 	int32 JoinInProgressResponseTimeout = 60;
 
+	/** Maximum number of join in progress responses to store in member rep data. Oldest responses are removed first. */
+	UPROPERTY(config)
+	int32 MaxJoinInProgressResponses = 12;
+
+	/** Maximum number of join in progress responses to store per requesting member. Oldest responses are removed first. */
+	UPROPERTY(config)
+	int32 MaxJoinInProgressResponsesPerMember = 5;
+
 	mutable FLeavePartyEvent OnPartyLeaveBeginEvent;
 	mutable FLeavePartyEvent OnPartyLeftEvent;
 	mutable FDisconnectPartyEvent OnPartyDisconnectedEvent;
 	mutable FOnPartyMemberCreated OnPartyMemberCreatedEvent;
 	mutable FOnPartyMemberLeft OnPartyMemberLeftEvent;
+	mutable FOnPartyLeaderChanged OnPartyLeaderChangedEvent;
 	mutable FOnPartyConfigurationChanged OnPartyConfigurationChangedEvent;
 	mutable FOnPartyStateChanged OnPartyStateChangedEvent;
 	mutable FOnPartyMemberConnectionStatusChanged OnPartyMemberConnectionStatusChangedEvent;
 	mutable FOnPartyFunctionalityDegradedChanged OnPartyFunctionalityDegradedChangedEvent;
 	mutable FOnInviteSent OnInviteSentEvent;
 	mutable FOnInitializationCompletePreNotify OnInitializationCompletePreNotifyEvent;
+	mutable FOnPlatformSessionUpdateRequested OnPlatformSessionUpdateRequestedEvent;
 };
 
 namespace UE::OnlineFramework

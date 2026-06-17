@@ -12,9 +12,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Exports a target as a JSON file
 	/// </summary>
-	[ToolMode("JsonExport", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance)]
-	class JsonExportMode : ToolMode
+	internal sealed class JsonExportMode : IToolMode<JsonExportMode>
 	{
+		public static string Name => "JsonExport";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance;
+
 		/// <summary>
 		/// Execute any actions which result in code generation (eg. ISPC compilation)
 		/// </summary>
@@ -27,7 +29,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code (always zero)</returns>
 		/// <param name="Logger"></param>
-		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 

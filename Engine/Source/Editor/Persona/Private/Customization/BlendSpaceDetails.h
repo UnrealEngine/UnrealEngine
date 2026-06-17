@@ -36,7 +36,7 @@ private:
 	FReply HandleClearSamples();
 	FReply HandleAnalyzeSamples();
 	void HandleAnalysisFunctionChanged(int32 AxisIndex, TSharedPtr<FString> NewItem);
-	void RefreshDetails();
+	void RefreshDetails() const;
 
 	IDetailLayoutBuilder* Builder;
 	UBlendSpace* BlendSpace;

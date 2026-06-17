@@ -38,13 +38,11 @@ IMPLEMENT_MODULE(FDataLayerEditorModule, DataLayerEditor );
 
 #define LOCTEXT_NAMESPACE "DataLayerEditorModule"
 
-static const FName NAME_ActorDataLayer(TEXT("ActorDataLayer"));
 static const FName NAME_DataLayerInstance(TEXT("DataLayerInstance"));
 
 void FDataLayerEditorModule::StartupModule()
 {
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	PropertyModule.RegisterCustomPropertyTypeLayout(NAME_ActorDataLayer, FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FDataLayerPropertyTypeCustomization>(); }));
 	PropertyModule.RegisterCustomClassLayout(NAME_DataLayerInstance, FOnGetDetailCustomizationInstance::CreateStatic(&FDataLayerInstanceDetails::MakeInstance));
 
 	FEditorWidgetsModule& EditorWidgetsModule = FModuleManager::LoadModuleChecked<FEditorWidgetsModule>("EditorWidgets");
@@ -60,7 +58,6 @@ void FDataLayerEditorModule::ShutdownModule()
 
 	if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 	{
-		PropertyModule->UnregisterCustomPropertyTypeLayout(NAME_ActorDataLayer);
 		PropertyModule->UnregisterCustomPropertyTypeLayout(NAME_DataLayerInstance);
 	}
 }
@@ -108,7 +105,7 @@ namespace UE::Private::DataLayerEditorModule
 {
 	void LogWarningAndNotify(const FText& InWarningMessage, const FText& InDetailedMessage)
 	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("%s : %s"), *InWarningMessage.ToString(), *InDetailedMessage.ToString());
+		UE_LOGF(LogWorldPartition, Warning, "%ls : %ls", *InWarningMessage.ToString(), *InDetailedMessage.ToString());
 		FNotificationInfo WarningInfo(InWarningMessage);
 		WarningInfo.SubText = InDetailedMessage;
 		WarningInfo.ExpireDuration = 5.0f;

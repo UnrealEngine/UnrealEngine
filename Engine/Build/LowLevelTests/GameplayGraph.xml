@@ -3,6 +3,6 @@
   <Option Name="RunGameplayGraphTests" DefaultValue="" Description="Run GameplayGraph Tests" />
   <Property Name="TestNames" Value="$(TestNames);GameplayGraph" />
   <Extend Name="RunAllTests">
-    <Expand Name="DeployAndTest" Platform="Win64" TestName="GameplayGraph" ShortName="GameplayGraph" TargetName="GameplayGraphTests" BinaryRelativePath="Engine\Binaries" ReportType="console" />
+    <Expand Name="DeployAndTest" Platform="Win64" TestName="GameplayGraph" ShortName="GameplayGraph" TargetName="GameplayGraphTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" />
   </Extend>
 </BuildGraph>

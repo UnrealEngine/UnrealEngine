@@ -479,7 +479,7 @@ void FGraphTrack::DrawSeries(const FGraphSeries& Series, UE::Insights::FDrawCont
 		// Disable pixel snapping here so lines line up with boxes/polys correctly.
 		const ESlateDrawEffect LineDrawEffects = DrawContext.DrawEffects | ESlateDrawEffect::NoPixelSnapping;
 
-		if (false)
+		#if 0
 		{
 			// Draw white corner at (0, 0) using MakeLines.
 			{
@@ -500,6 +500,7 @@ void FGraphTrack::DrawSeries(const FGraphSeries& Series, UE::Insights::FDrawCont
 			DrawContext.DrawBox(LocalPosX, LocalPosY + 2.0f, PixelUnit, 6.0f, WhiteBrush, Series.Color);
 			DrawContext.LayerId++;
 		}
+		#endif
 
 		const int32 NumDbgPoints = Series.Points.Num();
 

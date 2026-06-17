@@ -799,7 +799,7 @@ void UDatasmithFileProducer::OnChangeImportSettings()
 
 	if (Options.Num() == 0)
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT( "No import settings for selected file type." ));
+		UE_LOGF(LogDatasmithImport, Warning, "No import settings for selected file type.");
 		return;
 	}
 

@@ -286,6 +286,15 @@ UObject* USoundFactory::CreateObject
 		// if the sound already exists, remember the user settings
 		USoundWave* ExistingSound = FindObject<USoundWave>(InParent, *Name.ToString());
 
+		// A sound that has been deleted in this editor session but not yet garbage-collected is still
+		// found by FindObject. Treat such an object as "not existing" so the user is not prompted to
+		// overwrite a deleted asset, and so the half-deleted UObject is not silently revived by reuse, causing a crash.
+		const bool bFoundDeletedSound = ExistingSound && (!IsValid(ExistingSound) || !ExistingSound->IsAsset());
+		if (bFoundDeletedSound)
+		{
+			ExistingSound = nullptr;
+		}
+
 		TArray<UAudioComponent*> ComponentsToRestart;
 		FAudioDeviceManager* AudioDeviceManager = GEngine->GetAudioDeviceManager();
 		if (AudioDeviceManager && ExistingSound)
@@ -304,10 +313,10 @@ UObject* USoundFactory::CreateObject
 
 			if (ComponentsToRestart.Num() > 0)
 			{
-				UE_LOG(LogAudioEditor, Display, TEXT("Stopping the following AudioComponents referencing sound being imported"));
+				UE_LOGF(LogAudioEditor, Display, "Stopping the following AudioComponents referencing sound being imported");
 				for (UAudioComponent* AudioComponent : ComponentsToRestart)
 				{
-					UE_LOG(LogAudioEditor, Display, TEXT("Component '%s' Stopped"), *AudioComponent->GetName());
+					UE_LOGF(LogAudioEditor, Display, "Component '%ls' Stopped", *AudioComponent->GetName());
 					AudioComponent->Stop();
 				}
 			}
@@ -424,13 +433,30 @@ UObject* USoundFactory::CreateObject
 			return nullptr;
 		}
 
+		// If we're a multi-channel file, we're going to spoof the behavior of the SoundSurroundFactory
+		int32 ChannelCount = (int32)*WaveInfo.pChannels;
+		check(ChannelCount > 0);
+
+		int32 SizeOfSample = (*WaveInfo.pBitsPerSample) / 8;
+
+		int32 NumSamples = WaveInfo.SampleDataSize / SizeOfSample;
+		int32 NumFrames = NumSamples / ChannelCount;
+
+		const bool bLimitingSoundWaveLength = SoundWaveImportLengthLimitInSecondsCVar > 0.0f;
+		const float SoundDuration = (float)NumFrames / *WaveInfo.pSamplesPerSec;
+		if (bLimitingSoundWaveLength && SoundDuration >= SoundWaveImportLengthLimitInSecondsCVar)
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(NSLOCTEXT("SoundFactory", "Soundwave is too long to import"
+				, "{0} is {1} seconds in duration (this is over the limit of {2} seconds) {3}")
+				, FText::FromString(CuePackageName), SoundDuration, SoundWaveImportLengthLimitInSecondsCVar, Reason));
+
+			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+			return nullptr;
+		}
+
 		// Use pre-existing sound if it exists and we want to keep settings,
 		// otherwise create new sound and import raw data.
 		USoundWave* Sound = (bUseExistingSettings && ExistingSound) ? ExistingSound : NewObject<USoundWave>(InParent, Name, Flags, TemplateSoundWave.Get());
-
-		// If we're a multi-channel file, we're going to spoof the behavior of the SoundSurroundFactory
-		int32 ChannelCount = (int32)*WaveInfo.pChannels;
-		check(ChannelCount >0);
 
 		// These get wiped in PostInitProperties by defaults set from Audio Settings,
 		// so set back to template in this specialized case
@@ -444,14 +470,10 @@ UObject* USoundFactory::CreateObject
 			Sound->ResetInvalidTemplateArguments();
 		}
 
-		int32 SizeOfSample = (*WaveInfo.pBitsPerSample) / 8;
-
-		int32 NumSamples = WaveInfo.SampleDataSize / SizeOfSample;
-		int32 NumFrames = NumSamples / ChannelCount;
-
 		// Starting or ending on a non-zero sample creates a pop unless you have very specific use cases
 		// (doesn't apply to ambi)
-		if (!bIsFuMa && !bIsAmbiX)
+		// Skip the check for DC offsets when audio data is empty
+		if (NumFrames > 0 && !bIsFuMa && !bIsAmbiX)
 		{
 			int32 EndChannelNonZero = 0;
 			int32 StartChannelNonZero = 0;
@@ -646,22 +668,11 @@ UObject* USoundFactory::CreateObject
 
 		}
 
-		Sound->Duration = (float)NumFrames / *WaveInfo.pSamplesPerSec;
+		Sound->Duration = SoundDuration;
 		Sound->SetImportedSampleRate(*WaveInfo.pSamplesPerSec);
 		Sound->SetSampleRate(*WaveInfo.pSamplesPerSec);
 		Sound->NumChannels = ChannelCount;
 		Sound->TotalSamples = *WaveInfo.pSamplesPerSec * Sound->Duration;
-
-		const bool bLimitingSoundWaveLength = SoundWaveImportLengthLimitInSecondsCVar > 0.0f; 
-		if (bLimitingSoundWaveLength && Sound->Duration >= SoundWaveImportLengthLimitInSecondsCVar)
-		{
-			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(NSLOCTEXT("SoundFactory", "Soundwave is too long to import"
-				, "{0} is {1} seconds in duration (this is over the limit of {2} seconds) {3}")
-				, FText::FromString(CuePackageName), Sound->Duration, SoundWaveImportLengthLimitInSecondsCVar, Reason));
-				
-			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
-			return nullptr;			
-		}
 
 		// Store the current file path and timestamp for re-import purposes
 		Sound->AssetImportData->Update(CurrentFilename);

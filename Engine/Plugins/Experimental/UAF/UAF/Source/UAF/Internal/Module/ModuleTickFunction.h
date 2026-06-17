@@ -6,6 +6,11 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Containers/SpscQueue.h"
 #include "TaskSyncManager.h"
+#include "Module/ModuleTaskContext.h"
+#include "Script/UAFScriptComponent.h"
+#if UE_AUTORTFM
+#include "Containers/TransactionallySafeSpscQueue.h"
+#endif
 
 struct FAnimNextModuleInstance;
 
@@ -26,7 +31,6 @@ struct FModuleEventTickFunction : public FTickFunction
 	FModuleEventTickFunction()
 	{
 		ModuleInstance = nullptr;
-		EventName = NAME_None;
 		bCanEverTick = true;
 		bStartWithTickEnabled = true;
 		bRunOnAnyThread = true;
@@ -57,8 +61,14 @@ struct FModuleEventTickFunction : public FTickFunction
 	FAnimNextModuleInstance* ModuleInstance = nullptr;
 
 	// Tasks queued to execute once per event
-	TSpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>> PreExecuteTasks;
-	TSpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>> PostExecuteTasks;
+#if UE_AUTORTFM
+	using FTaskQueueType = TTransactionallySafeSpscQueue<UE::UAF::FUniqueSystemTask>;
+#else
+	using FTaskQueueType = TMpscQueue<UE::UAF::FUniqueSystemTask>;
+#endif
+
+	FTaskQueueType PreExecuteTasks;
+	FTaskQueueType PostExecuteTasks;
 
 	// Tasks queued to execute on the game thread after the current tick completes
 	TArray<TUniqueFunction<void()>> PostExecuteGameThreadTaskList;
@@ -69,12 +79,18 @@ struct FModuleEventTickFunction : public FTickFunction
 	// Multicast delegate called before this event
 	FOnPreModuleEvent OnPreModuleEvent;
 
-	FName EventName;
+	// The event itself
+	FScriptEvent Event;
+
+	// Initialize event - will be called if valid
+	FScriptEvent InitializeEvent;
+
+	// WT bindings event - will be called if valid
+	FScriptEvent ExecuteBindings_WTEvent;
 
 	uint8 bLastUserEvent : 1 = false;
 	uint8 bFirstUserEvent : 1 = false;
 	uint8 bUserEvent : 1 = false;
-	uint8 bRunBindingsEvent : 1 = false;
 
 	// External dependencies that this tick function needs to unregister when it is destroyed
 	TArray<FTickPrerequisite> ExternalSubsequents;

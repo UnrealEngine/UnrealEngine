@@ -1,13 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-StaticTextureInstanceManager.h: Definitions of classes used for texture streaming.
-=============================================================================*/
-
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Streaming/TextureInstanceManager.h"
 #include "Streaming/TextureInstanceTask.h"
 
 /** 
@@ -15,7 +9,7 @@ StaticTextureInstanceManager.h: Definitions of classes used for texture streamin
  * Once an async view has been requested, nothing can be changed as the async view and the internal state point to the same data. 
  * This allows for quicker refreshes and also prevent state duplication.
  */
-class FStaticRenderAssetInstanceManager : public IRenderAssetInstanceManager
+class FStaticRenderAssetInstanceManager
 {
 public:
 
@@ -27,47 +21,41 @@ public:
 	void NormalizeLightmapTexelFactor();
 
 	FORCEINLINE int32 CompileElements() { return StateSync.SyncAndGetState()->CompileElements(); }
-	FORCEINLINE int32 CheckRegistrationAndUnpackBounds(TArray<const UPrimitiveComponent*>& RemovedComponents) { return StateSync.SyncAndGetState()->CheckRegistrationAndUnpackBounds(RemovedComponents); }
+	FORCEINLINE int32 CheckRegistrationAndUnpackBounds(TArray<const IPrimitiveComponent*>& RemovedComponents) { return StateSync.SyncAndGetState()->CheckRegistrationAndUnpackBounds(RemovedComponents); }
 	FORCEINLINE FRenderAssetInstanceState::FRenderAssetIterator GetRenderAssetIterator( ) {  return StateSync.SyncAndGetState()->GetRenderAssetIterator(); }
 
 	FORCEINLINE bool HasRenderAssetReferences() const { return StateSync.GetState()->NumBounds() > 0; }
 
-	/*-----------------------------------
-	------ IRenderAssetInstanceManager ------
-	-----------------------------------*/
-
 	/** Return whether this component can be managed by this manager. */
-	FORCEINLINE bool IsReferenced(const UPrimitiveComponent* Component) const final override { return StateSync.GetState()->HasComponentReferences(Component); }
+	FORCEINLINE bool IsReferenced(const IPrimitiveComponent* Component) const { return StateSync.GetState()->HasComponentReferences(Component); }
 
-	/** Return whether this component can be managed by this manager. */
-	FORCEINLINE void GetReferencedComponents(TArray<const UPrimitiveComponent*>& Components) const { StateSync.GetState()->GetReferencedComponents(Components); }
-
-	/** Return whether this component is be managed by this manager. */
-	bool CanManage(const UPrimitiveComponent* Component) const final override;
+	/** Invoke a callable for each referenced component. */
+	template<typename CallableT>
+	void ForEachReferencedComponent(CallableT&& Callable)
+	{
+		StateSync.GetState()->ForEachReferencedComponent(Forward<CallableT>(Callable));
+	}
 
 	/** Refresh component data (bounds, last render time, min and max view distance) - see RenderAssetInstanceView. */
-	void Refresh(float Percentage) final override;
+	void Refresh(float Percentage);
 
 	/** Add a component streaming data, the LevelContext gives support for precompiled data. */
-	EAddComponentResult Add(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity) final override;
+	EAddComponentResult Add(const IPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity);
 
 	/** Add a batch of components streaming data. */
 	EAddComponentResult Add(const TArray<FRenderAssetInstanceState::FPreAddComponentPayload>& Payloads, TFunctionRef<void(const FRenderAssetInstanceState::FPreAddComponentPayload&, EAddComponentResult)> OnAddFailedFunc);
 
-	/** Remove a component, the RemoveTextures is the list of textures not referred anymore. */
-	 void Remove(const UPrimitiveComponent* Component, FRemovedRenderAssetArray* RemovedRenderAssets) final override;
-
-	/** Notify the manager that an async view will be requested on the next frame. */
-	FORCEINLINE void PrepareAsyncView() final override {}
+	/** Remove a component, the RemovedRenderAssets is the list of assets not referred anymore. */
+	 void Remove(const IPrimitiveComponent* Component, FRemovedRenderAssetArray* RemovedRenderAssets);
 
 	/** Return a view of the data that has to be 100% thread safe. The content is allowed to be updated, but not memory must be reallocated. */
-	const FRenderAssetInstanceView* GetAsyncView(bool bCreateIfNull) final override;
+	const FRenderAssetInstanceView* GetAsyncView(bool bCreateIfNull);
 
 	/** Returns whether we can add components to the manager. */
 	bool CanAddComponent() const;
 
 	/** Return the size taken for sub-allocation. */
-	uint32 GetAllocatedSize() const final override;
+	uint32 GetAllocatedSize() const;
 
 	/** Apply specified offset to all cached primitives bounds */
 	void OffsetBounds(const FVector& Offset);

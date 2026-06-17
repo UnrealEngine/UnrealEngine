@@ -31,11 +31,6 @@ void USkeletalMeshBackedDynamicMeshComponentToolTarget::CommitSkeletonModifier(U
 	Super::CommitSkeletonModifier(InModifier);
 
 	GetComponent()->HandleSkeletonChange(InModifier);
-
-	if (bCommitToSkeletalMeshOnToolCommit)
-	{
-		GetComponent()->CommitToSkeletalMesh();
-	}
 }
 
 void USkeletalMeshBackedDynamicMeshComponentToolTarget::CommitDynamicMeshChange(TUniquePtr<FToolCommandChange> Change, const FText& ChangeMessage)
@@ -46,12 +41,10 @@ void USkeletalMeshBackedDynamicMeshComponentToolTarget::CommitDynamicMeshChange(
 	}
 	
 	Super::CommitDynamicMeshChange(MoveTemp(Change), ChangeMessage);
+	// we don't yet have a way of knowing if the tool changes the base geometry or not (either topo or just vert positions)
+	// so we have to assume that it is dirty such that symmetry tracker is always up to date.
+	GetComponent()->MarkBaseGeometryDirty();
 	GetComponent()->MarkDirty();
-
-	if (bCommitToSkeletalMeshOnToolCommit)
-	{
-		GetComponent()->CommitToSkeletalMesh();
-	}
 }
 
 USkeletalMesh* USkeletalMeshBackedDynamicMeshComponentToolTarget::GetSkeletalMesh() const
@@ -147,8 +140,6 @@ UToolTarget* USkeletalMeshBackedDynamicMeshComponentToolTargetFactory::BuildTarg
 	Target->InitializeComponent(Cast<UDynamicMeshComponent>(Component));
 	checkSlow(Target->Component.IsValid() && Requirements.AreSatisfiedBy(Target));
 
-	Target->bCommitToSkeletalMeshOnToolCommit = ComponentProvider->ShouldCommitToSkeletalMeshOnToolCommit();
-	
 	return Target;
 	
 }

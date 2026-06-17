@@ -40,6 +40,12 @@ namespace UE
 				ensure(SourceAttributes.Num() == 1);
 				return FAttributeBlendData(SourceAttributes, InUniformWeight, AdditiveType, AttributeScriptStruct);
 			}
+			
+			static FAttributeBlendData SingleAdditiveContainerWithOverrideWeights(const TArrayView<const FStackAttributeContainer* const> SourceAttributes, const TMap<UE::Anim::FAttributeId, float>& InAttributeWeightOverrides, const float InUniformWeight, EAdditiveAnimationType AdditiveType, const UScriptStruct* AttributeScriptStruct)
+			{
+				ensure(SourceAttributes.Num() == 1);
+				return FAttributeBlendData(SourceAttributes, InAttributeWeightOverrides, InUniformWeight, AdditiveType, AttributeScriptStruct);
+			}
 
 			static FAttributeBlendData PerBoneWeighted(const TArrayView<const FStackAttributeContainer> SourceAttributes, const TArrayView<const FPerBoneBlendWeight> InPerBoneBlendWeights, const UScriptStruct* AttributeScriptStruct)
 			{
@@ -80,6 +86,9 @@ namespace UE
 
 			// Additive accumulate using a single weight
 			ENGINE_API FAttributeBlendData(const TArrayView<const FStackAttributeContainer* const> SourceAttributes, const float InUniformWeight, EAdditiveAnimationType InAdditiveType, const UScriptStruct* AttributeScriptStruct);
+			
+			// Additive accumulate using a single weight plus optional per attribute override weights 
+			ENGINE_API FAttributeBlendData(TArrayView<const FStackAttributeContainer* const> SourceAttributes, const TMap<UE::Anim::FAttributeId, float>& InAttributeWeightOverrides, const float InUniformWeight, EAdditiveAnimationType InAdditiveType, const UScriptStruct* AttributeScriptStruct);
 
 			// Blend using per-bone blend weights
 			ENGINE_API FAttributeBlendData(const TArrayView<const FStackAttributeContainer> SourceAttributes, const TArrayView<const FPerBoneBlendWeight> InPerBoneBlendWeights, const UScriptStruct* AttributeScriptStruct);
@@ -163,6 +172,10 @@ namespace UE
 			TArrayView<const int32> PerBoneInterpolationIndices;
 			TArrayView<const FBlendSampleData> BlendSampleDataCache;
 			inline const TArrayView<const int32>& GetBlendSampleDataCacheIndices() const { return WeightIndices; }
+			
+			/* Contains optional per attribute weight overrides */
+			TMap<UE::Anim::FAttributeId, float> AttributeWeightOverrides;
+			
 		public:
 			template<typename AttributeType>
 			struct TAttributeSetIterator
@@ -456,6 +469,17 @@ namespace UE
 				{
 					return Data.bPerBoneFilter;
 				}
+				
+				const float GetWeightOverride(const FAttributeId& InAttribute) const
+				{
+					const float* FoundWeight = Data.AttributeWeightOverrides.Find(InAttribute);
+					if (FoundWeight)
+					{
+						return *FoundWeight; 
+					}
+					
+					return -1.0f;
+				}
 
 			protected:
 				/** Outer object that creates this */
@@ -527,6 +551,17 @@ namespace UE
 				bool IsFilteredBlend() const
 				{
 					return Data.bPerBoneFilter;
+				}
+				
+				const float GetWeightOverride(const FAttributeId& InAttribute) const
+				{
+					const float* FoundWeight = Data.AttributeWeightOverrides.Find(InAttribute);
+					if (FoundWeight)
+					{
+						return *FoundWeight; 
+					}
+					
+					return -1.0f;
 				}
 
 			protected:

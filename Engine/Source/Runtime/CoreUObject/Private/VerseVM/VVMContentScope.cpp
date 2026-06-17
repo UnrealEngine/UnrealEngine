@@ -48,7 +48,7 @@ FContentScopeGuard::FContentScopeGuard(const TSharedRef<FContentScope>& Scope)
 
 	UE::FScriptTimeLimiter::Get().StartTimer();
 
-	UE_LOG(LogContentScope, Verbose, TEXT("ContentScope: EnterGuard [%p] with parent [%p] for Scope [%p]: [%s]"), this, Parent, &Scope.Get(), *Scope->GetCreatorDebugName());
+	UE_LOGF(LogContentScope, Verbose, "ContentScope: EnterGuard [%p] with parent [%p] for Scope [%p]: [%ls]", this, Parent, &Scope.Get(), *Scope->GetCreatorDebugName());
 }
 
 FContentScopeGuard::~FContentScopeGuard()
@@ -59,7 +59,7 @@ FContentScopeGuard::~FContentScopeGuard()
 		return;
 	}
 
-	UE_LOG(LogContentScope, Verbose, TEXT("ContentScope: ExitGuard [%p] with parent [%p] for Scope [%p]: [%s]"), this, Parent, &ContentScope.Get(), *ContentScope->GetCreatorDebugName());
+	UE_LOGF(LogContentScope, Verbose, "ContentScope: ExitGuard [%p] with parent [%p] for Scope [%p]: [%ls]", this, Parent, &ContentScope.Get(), *ContentScope->GetCreatorDebugName());
 
 	EnforceExecutionTime();
 
@@ -99,12 +99,10 @@ void FContentScopeGuard::OnInactive(TFunction<void()>&& Callback)
 
 bool FContentScopeGuard::EnforceExecutionTimeForActiveContentScope()
 {
-#if WITH_VERSE_BPVM
 	if (FContentScopeGuard* ActiveScopeGuard = GetActiveScopeGuard())
 	{
 		return ActiveScopeGuard->EnforceExecutionTime();
 	}
-#endif
 	return true;
 }
 
@@ -126,6 +124,7 @@ FContentScopeGuard* FContentScopeGuard::GetRootScopeGuard()
 
 bool FContentScopeGuard::EnforceExecutionTime()
 {
+#if WITH_VERSE_BPVM
 	// If we already have terminated the current content scope, don't bother checking further or raising new errors.
 	if (!ContentScope->WasTerminated() && UE::FScriptTimeLimiter::Get().HasExceededTimeLimit())
 	{
@@ -135,6 +134,7 @@ bool FContentScopeGuard::EnforceExecutionTime()
 			*ContentScope->GetCreatorDebugName());
 		return false;
 	}
+#endif
 	return true;
 }
 

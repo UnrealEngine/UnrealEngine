@@ -19,7 +19,8 @@ public:
 
 	static const TArray<uint8> Header;
 
-	static TProtocolResult<FControlPacketHeader> Deserialize(ITcpSocketReader& InReader);
+	static TProtocolResult<FControlPacketHeader> Deserialize(ITcpSocketReader& InReader, 
+															 uint32 InTimeoutForControlHeader = ITcpSocketReader::DefaultWaitTimeoutMs);
 	static uint32 GetHeaderSize();
 
 	FControlPacketHeader();

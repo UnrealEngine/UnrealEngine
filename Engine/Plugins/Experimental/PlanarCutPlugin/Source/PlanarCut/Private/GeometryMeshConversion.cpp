@@ -1278,7 +1278,7 @@ namespace
 		{
 			return Color.R < 0 || Color.G < 0 || Color.B < 0 || Color.A < 0;
 		};
-		constexpr float CopyColorDistance = 1e-03;
+		constexpr float CopyColorDistance = 1e-03f;
 
 		int32 NumGeo = Collection->NumElements(FGeometryCollection::GeometryGroup);
 		
@@ -1733,36 +1733,9 @@ void FCellMeshes::RemeshForNoise(FDynamicMesh3& Mesh, EEdgeRefineFlags EdgeFlags
 }
 
 
-float FCellMeshes::OctaveNoise(const FVector& V, const FNoiseSettings& Settings)
-{
-	int32 Octaves = Settings.Octaves;
-	float NoiseValue = 0;
-	float FreqScale = 1;
-	float AmpScale = 1;
-	for (int32 Octave = 0; Octave < Octaves; Octave++, FreqScale *= Settings.Lacunarity, AmpScale *= Settings.Persistence)
-	{
-		NoiseValue += FMath::PerlinNoise3D(V * FreqScale) * AmpScale;
-	}
-	return NoiseValue;
-}
-
-
-FVector FCellMeshes::NoiseVector(const FVector& Pos, const FNoiseSettings& Settings)
-{
-	float Frequency = Settings.Frequency;
-	FVector Base = Pos * Frequency;
-	return FVector(
-		OctaveNoise(Base + NoiseOffsetX, Settings),
-		OctaveNoise(Base + NoiseOffsetY, Settings),
-		OctaveNoise(Base + NoiseOffsetZ, Settings)
-	) * Settings.Amplitude;
-}
-
-
 FVector3d FCellMeshes::NoiseDisplacement(const FVector3d& Pos, const FNoiseSettings& Settings)
 {
-	FVector P = FVector(Pos);
-	return FVector3d(NoiseVector(P, Settings));
+	return FVector3d(Settings.NoiseVector(FVector(Pos), NoiseOffsets));
 }
 
 
@@ -2051,8 +2024,8 @@ double FCellMeshes::GetSafeNoiseSpacing(float SurfaceArea, float TargetSpacing)
 	double Spacing = FMath::Max3(.001, MinEdgeLen, (double)TargetSpacing);
 	if (Spacing > TargetSpacing)
 	{
-		UE_LOG(LogPlanarCut, Warning,
-			TEXT("Requested spacing of noise points (surface resolution) of %f would require too many added vertices; Using %f instead."),
+		UE_LOGF(LogPlanarCut, Warning,
+			"Requested spacing of noise points (surface resolution) of %f would require too many added vertices; Using %f instead.",
 			TargetSpacing, Spacing);
 	}
 	return Spacing;
@@ -2725,7 +2698,7 @@ int32 FDynamicMeshCollection::CutWithMultiplePlanes(
 	const TArrayView<const FPlane>& Planes,
 	double Grout,
 	double CollisionSampleSpacing,
-	bool bSplitIslands,
+	const FIslandSplitSettings& IslandSplitSettings,
 	int32 RandomSeed,
 	FGeometryCollection* Collection,
 	FInternalSurfaceMaterials& InternalSurfaceMaterials,
@@ -2768,7 +2741,7 @@ int32 FDynamicMeshCollection::CutWithMultiplePlanes(
 			}
 		}
 
-		FProgressCancel::FProgressScope GroutUnionScope(Progress, .3);
+		FProgressCancel::FProgressScope GroutUnionScope(Progress, .3f);
 		FMeshSelfUnion GroutUnion(&GroutMesh);
 		GroutUnion.bSimplifyAlongNewEdges = true;
 		GroutUnion.bWeldSharedEdges = false;
@@ -2787,7 +2760,7 @@ int32 FDynamicMeshCollection::CutWithMultiplePlanes(
 		TArray<TPair<int32, int32>> CellConnectivity;
 		CellConnectivity.Add(TPair<int32, int32>(0, -1));
 
-		return CutWithCellMeshes(InternalSurfaceMaterials, CellConnectivity, GroutCells, bSplitIslands, Collection, bSetDefaultInternalMaterialsFromCollection, CollisionSampleSpacing);
+		return CutWithCellMeshes(InternalSurfaceMaterials, CellConnectivity, GroutCells, IslandSplitSettings, Collection, bSetDefaultInternalMaterialsFromCollection, CollisionSampleSpacing);
 	}
 
 	TArray<TUniquePtr<FMeshData>> ToCut;
@@ -2874,15 +2847,17 @@ int32 FDynamicMeshCollection::CutWithMultiplePlanes(
 				TArray<int32, TInlineAllocator<4>> ResultIndices = { ToCutIdx, NewIdx };
 				// corresponding parent indices for each result mesh
 				TArray<int32, TInlineAllocator<4>> ParentIndices = { 0, 1 };
-				TArray<FDynamicMesh3> SplitMeshes;
+				TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
 				for (int UnsplitIdx = 0; UnsplitIdx < 2; UnsplitIdx++)
 				{
-					if (bSplitIslands && SplitIslands(ToCut[ResultIndices[UnsplitIdx]]->AugMesh, SplitMeshes))
+					if (IslandSplitSettings.bSplitIslands && SplitIslands(ToCut[ResultIndices[UnsplitIdx]]->AugMesh, SplitMeshes, IslandSplitSettings))
 					{
-						ToCut[ResultIndices[UnsplitIdx]]->SetMesh(SplitMeshes[0]);
+						// TODO: Add a SetMesh(FDynamicMesh3&&) method so we can MoveTemp here
+						ToCut[ResultIndices[UnsplitIdx]]->SetMesh(*SplitMeshes[0]);
 						for (int32 Idx = 1; Idx < SplitMeshes.Num(); Idx++)
 						{
-							const FDynamicMesh3& Mesh = SplitMeshes[Idx];
+							const FDynamicMesh3& Mesh = *SplitMeshes[Idx];
+							// TODO: Add a FMeshData constructor to let us MoveTemp the mesh here
 							ResultIndices.Add(ToCut.Add(MakeUnique<FMeshData>(Mesh, TransformIndex, FromCollection)));
 							ParentIndices.Add(UnsplitIdx);
 						}
@@ -2967,7 +2942,7 @@ int32 FDynamicMeshCollection::CutWithMultiplePlanes(
 }
 
 
-int32 FDynamicMeshCollection::SplitAllIslands(FGeometryCollection* Collection, double CollisionSampleSpacing)
+int32 FDynamicMeshCollection::SplitAllIslands(FGeometryCollection* Collection, double CollisionSampleSpacing, const FIslandSplitSettings& IslandSplitSettings)
 {
 	int32 FirstIdx = -1;
 	TArray<int32> GeometryForRemoval;
@@ -2977,12 +2952,12 @@ int32 FDynamicMeshCollection::SplitAllIslands(FGeometryCollection* Collection, d
 		int32 SrcGeometryIdx = Collection->TransformToGeometryIndex[Surface.TransformIndex];
 		
 		int32 CreatedGeometryIdx = -1;
-		TArray<FDynamicMesh3> Islands;
-		if (SplitIslands(Surface.AugMesh, Islands))
+		TArray<TUniquePtr<FDynamicMesh3>> Islands;
+		if (SplitIslands(Surface.AugMesh, Islands, IslandSplitSettings))
 		{
 			for (int32 i = 0; i < Islands.Num(); i++)
 			{
-				FDynamicMesh3& Island = Islands[i];
+				FDynamicMesh3& Island = *Islands[i];
 				FString BoneName = GetBoneName(*Collection, Surface.TransformIndex, i);
 				constexpr int32 InternalMaterialID = 0; // Note: there won't be new internal faces (to assign materials) from a split, so this value won't affect the output here
 				CreatedGeometryIdx = AppendToCollection(Surface.FromCollection, Island, CollisionSampleSpacing, Surface.TransformIndex, BoneName, *Collection, InternalMaterialID);
@@ -3025,7 +3000,7 @@ int32 FDynamicMeshCollection::SplitAllIslands(FGeometryCollection* Collection, d
 
 
 
-int32 FDynamicMeshCollection::CutWithCellMeshes(const FInternalSurfaceMaterials& InternalSurfaceMaterials, const TArray<TPair<int32, int32>>& CellConnectivity, FCellMeshes& CellMeshes, bool bSplitIslands, FGeometryCollection* Collection, bool bSetDefaultInternalMaterialsFromCollection, double CollisionSampleSpacing)
+int32 FDynamicMeshCollection::CutWithCellMeshes(const FInternalSurfaceMaterials& InternalSurfaceMaterials, const TArray<TPair<int32, int32>>& CellConnectivity, FCellMeshes& CellMeshes, const FIslandSplitSettings& IslandSplitSettings, FGeometryCollection* Collection, bool bSetDefaultInternalMaterialsFromCollection, double CollisionSampleSpacing)
 {
 	// TODO: should we do these cuts in parallel, and the appends sequentially below?
 	int32 FirstIdx = -1;
@@ -3105,12 +3080,12 @@ int32 FDynamicMeshCollection::CutWithCellMeshes(const FInternalSurfaceMaterials&
 						}
 					}
 					int32 CreatedGeometryIdx = -1;
-					TArray<FDynamicMesh3> Islands;
-					if (bSplitIslands && SplitIslands(AugBoolResult, Islands))
+					TArray<TUniquePtr<FDynamicMesh3>> Islands;
+					if (IslandSplitSettings.bSplitIslands && SplitIslands(AugBoolResult, Islands, IslandSplitSettings))
 					{
 						for (int32 i = 0; i < Islands.Num(); i++)
 						{
-							FDynamicMesh3& Island = Islands[i];
+							FDynamicMesh3& Island = *Islands[i];
 							FString BoneName = GetBoneName(*Collection, Surface.TransformIndex, SubPartIndex++);
 							CreatedGeometryIdx = AppendToCollection(Surface.FromCollection, Island, CollisionSampleSpacing, Surface.TransformIndex, BoneName, *Collection, InternalMaterialID);
 							CellToGeometry.Add(CellIdx, CreatedGeometryIdx);
@@ -3224,48 +3199,46 @@ bool FDynamicMeshCollection::IsNeighboring(
 }
 
 // Split mesh into connected components, including implicit connections by co-located vertices
-bool FDynamicMeshCollection::SplitIslands(FDynamicMesh3& Source, TArray<FDynamicMesh3>& SeparatedMeshes, double SnapDistance)
+bool FDynamicMeshCollection::SplitIslands(FDynamicMesh3& Source, TArray<TUniquePtr<FDynamicMesh3>>& SeparatedMeshes, const FIslandSplitSettings& Settings)
 {
-	TPointHashGrid3d<int> VertHash(SnapDistance * 10, -1);
-	FDisjointSet VertComponents(Source.MaxVertexID());
-	// Add Source vertices to hash & disjoint sets
-	for (int VID : Source.VertexIndicesItr())
+	SeparatedMeshes.Reset();
+
+	FVertexConnectedComponents VertComponents;
+	VertComponents.Init(Source);
+	VertComponents.ConnectTriangles(Source);
+
+	if (Settings.CloseVertexDistance > 0.)
 	{
-		FVector3d Pt = Source.GetVertex(VID);
-		VertHash.EnumeratePointsInBall(Pt, SnapDistance, [&Source, Pt](int OtherVID) {return DistanceSquared(Pt, Source.GetVertex(OtherVID)); }, [&](int32 NbrVID, double DSq) -> bool
-			{
-				VertComponents.UnionSequential(VID, NbrVID);
-				return true;
-			});
-		VertHash.InsertPointUnsafe(VID, Pt);
-	}
-	for (FIndex3i Tri : Source.TrianglesItr())
-	{
-		VertComponents.Union(Tri.A, Tri.B);
-		VertComponents.Union(Tri.B, Tri.C);
+		VertComponents.ConnectCloseVertices(Source, Settings.CloseVertexDistance);
 	}
 
-	bool bWasSplit = FDynamicMeshEditor::SplitMesh(&Source, SeparatedMeshes, [&Source, &VertComponents](int TID)
+	if (Settings.VertexToSurfaceBridgeDistance > 0.)
+	{
+		TMeshAABBTree3<FDynamicMesh3> Spatial(&Source);
+		VertComponents.ConnectVerticesToNearestDifferentComponent(Spatial, Settings.VertexToSurfaceBridgeDistance);
+	}
+
+	bool bWasSplit = FDynamicMeshEditor::SplitMesh(&Source, SeparatedMeshes, false, [&Source, &VertComponents](int TID)
 		{
-			return (int)VertComponents.Find(Source.GetTriangle(TID).A);
+			return VertComponents.GetComponent(Source.GetTriangle(TID).A);
 		});
 
 	if (bWasSplit)
 	{
 		// disconnected components that are contained inside other components need to be re-merged
-		TMeshSpatialSort<FDynamicMesh3> SpatialSort(SeparatedMeshes);
+		TMeshSpatialSort<FDynamicMesh3> SpatialSort;
 		SpatialSort.NestingMethod = TMeshSpatialSort<FDynamicMesh3>::ENestingMethod::InLargestParent;
 		SpatialSort.bOnlyNestNegativeVolumes = false;
 		SpatialSort.bOnlyParentPostiveVolumes = true;
-		SpatialSort.Compute();
+		SpatialSort.Compute(SeparatedMeshes);
 		TArray<bool> KeepMeshes; KeepMeshes.Init(true, SeparatedMeshes.Num());
 		for (TMeshSpatialSort<FDynamicMesh3>::FMeshNesting& Nest : SpatialSort.Nests)
 		{
-			FDynamicMeshEditor Editor(&SeparatedMeshes[Nest.OuterIndex]);
+			FDynamicMeshEditor Editor(SeparatedMeshes[Nest.OuterIndex].Get());
 			FMeshIndexMappings Mappings;
 			for (int Inner : Nest.InnerIndices)
 			{
-				Editor.AppendMesh(&SeparatedMeshes[Inner], Mappings);
+				Editor.AppendMesh(SeparatedMeshes[Inner].Get(), Mappings);
 				KeepMeshes[Inner] = false;
 			}
 		}

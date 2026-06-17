@@ -408,6 +408,12 @@ struct FAnimNode_AnimDynamics : public FAnimNode_SkeletalControlBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsParameters, meta = (DisplayAfter = "PhysicsBodyDefinitions", EditCondition = bAngularSpring, PinHiddenByDefault))
 	float AngularSpringConstant;
 
+	/**
+		For world-space simulations, if the magnitude of the component's 3D scale is less than WorldSpaceMinimumScale, do not update the node.
+	*/
+	UPROPERTY(EditAnywhere, Category = Settings)
+	float WorldSpaceMinimumScale;
+
 	/** Scale to apply to calculated wind velocities in the solver */
 	UPROPERTY(EditAnywhere, Category = Wind, meta=(DisplayAfter="bEnableWind"))
 	float WindScale;
@@ -556,7 +562,7 @@ struct FAnimNode_AnimDynamics : public FAnimNode_SkeletalControlBase
 	ANIMGRAPHRUNTIME_API virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
 	ANIMGRAPHRUNTIME_API virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
 	ANIMGRAPHRUNTIME_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
-	ANIMGRAPHRUNTIME_API virtual bool HasPreUpdate() const override;
+	virtual bool HasPreUpdate() const override { return true; }
 	ANIMGRAPHRUNTIME_API virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
 	virtual bool NeedsDynamicReset() const override { return true; }
 	virtual void ResetDynamics(ETeleportType InTeleportType) override { RequestInitialise(InTeleportType); }
@@ -620,6 +626,8 @@ private:
 	void CalculateSimulationSpaceMotion(AnimPhysSimSpaceType Space, FAnimPhysSimSpaceSettings Settings, FComponentSpacePoseContext& Output, const float Dt,
 		FVector& SpaceAngularVel, FVector& SpaceAngularAcc);
 
+	void UpdateBodyScaling(const int32 BodyIndex, float Scale) const;
+
 	// Maximum time to consider when accumulating time debt to avoid spiraling
 	static ANIMGRAPHRUNTIME_API const float MaxTimeDebt;
 
@@ -673,6 +681,12 @@ private:
 
 	// Previous angular velocity to resolve world angular acceleration when not using world space simulation
 	FVector PreviousSimSpaceAngularVelocity;
+
+	// When true, physics simulation is enabled.
+	uint8 bEnabled : 1;
+
+	// When true, input bone transform scale has changed since the last physics evaluation. Will trigger an update of physics body scales in the next physics evaluation.
+	uint8 bShouldUpdateBodiesOnScaleChange : 1;
 
 	//////////////////////////////////////////////////////////////////////////
 	// Live debug

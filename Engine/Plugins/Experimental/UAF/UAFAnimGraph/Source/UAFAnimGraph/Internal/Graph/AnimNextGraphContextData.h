@@ -13,14 +13,14 @@ namespace UE::UAF
 }
 
 USTRUCT()
-struct FAnimNextGraphContextData : public FAnimNextModuleContextData
+struct FAnimNextGraphContextData : public FUAFAssetContextData
 {
 	GENERATED_BODY()
 
 	FAnimNextGraphContextData() = default;
 
-	FAnimNextGraphContextData(FAnimNextModuleInstance* InModuleInstance, const FAnimNextGraphInstance* InInstance)
-		: FAnimNextModuleContextData(InModuleInstance, InInstance)
+	FAnimNextGraphContextData(FAnimNextGraphInstance& InInstance, FName InEventName, float InDeltaTime)
+		: FUAFAssetContextData(InInstance, InEventName, InDeltaTime)
 	{
 	}
 

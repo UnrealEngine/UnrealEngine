@@ -25,6 +25,7 @@ public:
 	virtual IDetailPropertyRow& HeaderProperty( TSharedRef<IPropertyHandle> PropertyHandle ) override;
 	virtual FDetailWidgetRow& AddWidgetRow() override;
 	virtual IDetailPropertyRow& AddPropertyRow( TSharedRef<IPropertyHandle> PropertyHandle ) override;
+	virtual IDetailPropertyRow& AddExternalStructureProperty(TSharedPtr<IStructureDataProvider> StructDataProvider, FName PropertyName, EPropertyLocation::Type Location, const FAddPropertyParams& Params) override;
 	virtual IDetailPropertyRow& AddExternalObjectProperty(const TArray<UObject*>& Objects, FName PropertyName, EPropertyLocation::Type Location, const FAddPropertyParams& Params) override;
 	virtual IDetailGroup& AddGroup(FName NewGroupName, const FText& InLocalizedDisplayName, bool bInStartExpanded = false) override;
 	virtual const TOptional<FText>& GetToolTip() const override;
@@ -42,6 +43,9 @@ public:
 
 	/** @return The name of the group */
 	virtual FName GetGroupName() const override { return GetRowName(); }
+
+	/** @return The number of child rows under this group */
+	virtual int32 GetNumChildren() const override { return GroupChildren.Num(); }
 
 	/** @return The localized display name of the group */
 	const FText& GetGroupDisplayName() const { return LocalizedDisplayName; }

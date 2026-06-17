@@ -309,24 +309,24 @@ ASYNCOP_TEST_CASE("Verify that the various OnlineAsyncOp execution policies work
 ASYNCOP_TEST_CASE("Verify that the duration cache policy works)")
 {
 	FTestPipeline& TestPipeline = GetPipeline();
-	TArray<FString> CacheDurationTestHeirarchy = { TEXT("OnlineTests.TestCacheDuration") };
+	TArray<FString> CacheDurationTestHierarchy = { TEXT("OnlineTests.TestCacheDuration") };
 	// Uses the following operation configuration in OnlineTests' DefaultEngine.ini
 	// [OnlineTests.TestCacheDuration]
 	// CacheExpiration=Duration
 	// CacheExpirySeconds=2
 	// bCacheError=false
-	TestPipeline.EmplaceLambda([&CacheDurationTestHeirarchy](const IOnlineServicesPtr& Services)
+	TestPipeline.EmplaceLambda([&CacheDurationTestHierarchy](const IOnlineServicesPtr& Services)
 	{
 		FOnlineServicesCommon& ServicesCommon = static_cast<FOnlineServicesCommon&>(*Services);
-		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheDurationTestHeirarchy);
+		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheDurationTestHierarchy);
 		Op->Then([](FOnlineAsyncOp&) {})
 		.Then([](TOnlineAsyncOp<FTestOp>& Op) { Op.SetResult(FTestOp::Result()); })
 		.Enqueue(ServicesCommon.GetParallelQueue());
 	})
-	.EmplaceLambda([&CacheDurationTestHeirarchy](const IOnlineServicesPtr& Services)
+	.EmplaceLambda([&CacheDurationTestHierarchy](const IOnlineServicesPtr& Services)
 	{
 		FOnlineServicesCommon& ServicesCommon = static_cast<FOnlineServicesCommon&>(*Services);
-		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheDurationTestHeirarchy);
+		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheDurationTestHierarchy);
 		CHECK(Op->IsReady()); // Cache should return the already in flight/completed op
 	})
 	.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
@@ -334,10 +334,10 @@ ASYNCOP_TEST_CASE("Verify that the duration cache policy works)")
 		// Wait a second into the cache duration
 		FTSTicker::GetCoreTicker().AddTicker(TEXT("OnlineTestTimeout"), 1.0f, [Promise](float) { Promise->SetValue(true); return false; });
 	})
-	.EmplaceLambda([&CacheDurationTestHeirarchy](const IOnlineServicesPtr& Services)
+	.EmplaceLambda([&CacheDurationTestHierarchy](const IOnlineServicesPtr& Services)
 	{
 		FOnlineServicesCommon& ServicesCommon = static_cast<FOnlineServicesCommon&>(*Services);
-		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheDurationTestHeirarchy);
+		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheDurationTestHierarchy);
 		CHECK(Op->IsReady()); // Cache should return the already completed op
 	})
 	.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
@@ -345,10 +345,10 @@ ASYNCOP_TEST_CASE("Verify that the duration cache policy works)")
 		// Wait until shortly after the cache should expire
 		FTSTicker::GetCoreTicker().AddTicker(TEXT("OnlineTestTimeout"), 2.0f, [Promise](float) { Promise->SetValue(true); return false; });
 	})
-	.EmplaceAsyncLambda([&CacheDurationTestHeirarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+	.EmplaceAsyncLambda([&CacheDurationTestHierarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 	{
 		FOnlineServicesCommon& ServicesCommon = static_cast<FOnlineServicesCommon&>(*Services);
-		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheDurationTestHeirarchy);
+		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheDurationTestHierarchy);
 		CHECK(!Op->IsReady()); // Cache should return a new op
 		Op->Then([](FOnlineAsyncOp&) {})
 		.Then([Promise](TOnlineAsyncOp<FTestOp>& Op) { Op.SetResult(FTestOp::Result()); Promise->SetValue(true); })
@@ -366,39 +366,39 @@ ASYNCOP_TEST_CASE("Verify that the duration cache policy works)")
 ASYNCOP_TEST_CASE("Verify that the cache error setting works)", ASYNCOP_SKIP_EOS_PLATFORM_FAULT_TAG)
 {
 	FTestPipeline& TestPipeline = GetPipeline();
-	TArray<FString> DontCacheErrorHeirarchy = { TEXT("OnlineTests.TestDontCacheError") };
+	TArray<FString> DontCacheErrorHierarchy = { TEXT("OnlineTests.TestDontCacheError") };
 	// Uses the following operation configuration in OnlineTests' DefaultEngine.ini
 	// [OnlineTests.TestDontCacheError]
 	// CacheExpiration=Duration
 	// CacheExpirySeconds=1
 	// bCacheError=false
-	TArray<FString> CacheErrorHeirarchy = { TEXT("OnlineTests.TestCacheError") };
+	TArray<FString> CacheErrorHierarchy = { TEXT("OnlineTests.TestCacheError") };
 	// Uses the following operation configuration in OnlineTests' DefaultEngine.ini
 	// [OnlineTests.TestCacheError]
 	// CacheExpiration=Duration
 	// CacheExpirySeconds=1
 	// bCacheError=true
-	TestPipeline.EmplaceAsyncLambda([&DontCacheErrorHeirarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+	TestPipeline.EmplaceAsyncLambda([&DontCacheErrorHierarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 	{
 		FOnlineServicesCommon& ServicesCommon = static_cast<FOnlineServicesCommon&>(*Services);
-		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), DontCacheErrorHeirarchy);
+		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), DontCacheErrorHierarchy);
 		Op->Then([](FOnlineAsyncOp&) {})
 		.Then([Promise](TOnlineAsyncOp<FTestOp>& Op) { Op.SetError(Errors::Unknown()); Promise->SetValue(true); })
 		.Enqueue(ServicesCommon.GetParallelQueue());
 	})
-	.EmplaceAsyncLambda([&CacheErrorHeirarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+	.EmplaceAsyncLambda([&CacheErrorHierarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 	{
 		FOnlineServicesCommon& ServicesCommon = static_cast<FOnlineServicesCommon&>(*Services);
-		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheErrorHeirarchy);
+		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheErrorHierarchy);
 		CHECK(!Op->IsReady()); // Should return a new op
 		Op->Then([](FOnlineAsyncOp&) {})
 		.Then([Promise](TOnlineAsyncOp<FTestOp>& Op) { Op.SetError(Errors::Unknown()); Promise->SetValue(true); })
 		.Enqueue(ServicesCommon.GetParallelQueue());
 	})
-	.EmplaceAsyncLambda([&CacheErrorHeirarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+	.EmplaceAsyncLambda([&CacheErrorHierarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 	{
 		FOnlineServicesCommon& ServicesCommon = static_cast<FOnlineServicesCommon&>(*Services);
-		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheErrorHeirarchy);
+		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheErrorHierarchy);
 		CHECK(Op->IsReady()); // Should return the cached, failed op
 		Op->GetHandle().OnComplete([Promise](const TOnlineResult<FTestOp>& Result)
 		{
@@ -418,26 +418,26 @@ ASYNCOP_TEST_CASE("Verify that the cache error setting works)", ASYNCOP_SKIP_EOS
 ASYNCOP_TEST_CASE("Verify that the cache expires once complete)")
 {
 	FTestPipeline& TestPipeline = GetPipeline();
-	TArray<FString> CacheExpireUponCompletionHeirarchy = { TEXT("OnlineTests.TestCacheExpireUponCompletion") };
+	TArray<FString> CacheExpireUponCompletionHierarchy = { TEXT("OnlineTests.TestCacheExpireUponCompletion") };
 	// Uses the following operation configuration in OnlineTests' DefaultEngine.ini
 	// [OnlineTests.TestCacheExpireUponCompletion]
 	// CacheExpiration=UponCompletion
 	// bCacheError=false
-	TestPipeline.EmplaceAsyncLambda([&CacheExpireUponCompletionHeirarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+	TestPipeline.EmplaceAsyncLambda([&CacheExpireUponCompletionHierarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 	{
 		FOnlineServicesCommon& ServicesCommon = static_cast<FOnlineServicesCommon&>(*Services);
-		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheExpireUponCompletionHeirarchy);
+		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheExpireUponCompletionHierarchy);
 		Op->Then([](FOnlineAsyncOp&) {})
 		.Then([Promise](TOnlineAsyncOp<FTestOp>& Op) { Op.SetResult(FTestOp::Result()); Promise->SetValue(true); })
 		.Enqueue(ServicesCommon.GetParallelQueue());
-		TOnlineAsyncOpRef<FTestOp> Op2 = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheExpireUponCompletionHeirarchy);
+		TOnlineAsyncOpRef<FTestOp> Op2 = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheExpireUponCompletionHierarchy);
 		CHECK(Op2->IsReady());
 		CHECK(!Op2->IsComplete());
 	})
-	.EmplaceAsyncLambda([&CacheExpireUponCompletionHeirarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+	.EmplaceAsyncLambda([&CacheExpireUponCompletionHierarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 	{
 		FOnlineServicesCommon& ServicesCommon = static_cast<FOnlineServicesCommon&>(*Services);
-		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheExpireUponCompletionHeirarchy);
+		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheExpireUponCompletionHierarchy);
 		CHECK(!Op->IsReady());
 		Op->Then([](FOnlineAsyncOp&) {})
 		.Then([Promise](TOnlineAsyncOp<FTestOp>& Op) { Op.SetResult(FTestOp::Result()); Promise->SetValue(true); })
@@ -524,6 +524,83 @@ ASYNCOP_TEST_CASE("Verify that wrapped handle completion delegate is called with
 			{
 				CHECK(Result.IsError());
 				AsyncResultPtr->SetValue(true);
+			});
+	});
+
+	RunToCompletion();
+}
+
+ASYNCOP_TEST_CASE("Verify that Then called from inside a running step appends and runs the new step")
+{
+	FTestPipeline& TestPipeline = GetPipeline();
+	TSharedPtr<TArray<int32>> ExecutionOrder = MakeShared<TArray<int32>>();
+	TestPipeline.EmplaceAsyncLambda([ExecutionOrder](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+	{
+		FOnlineServicesCommon& ServicesCommon = static_cast<FOnlineServicesCommon&>(*Services);
+		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetOp<FTestOp>(FTestOp::Params());
+
+		// Only one step is chained before Enqueue. It appends two more steps to the op while running.
+		Op->Then([ExecutionOrder, Promise](TOnlineAsyncOp<FTestOp>& InAsyncOp)
+		{
+			ExecutionOrder->Add(1);
+
+			InAsyncOp.Then([ExecutionOrder](TOnlineAsyncOp<FTestOp>& InAsyncOp)
+			{
+				ExecutionOrder->Add(2);
+			})
+			.Then([ExecutionOrder](TOnlineAsyncOp<FTestOp>& InAsyncOp)
+			{
+				ExecutionOrder->Add(3);
+				InAsyncOp.SetResult(FTestOp::Result());
+			});
+		})
+		.Enqueue(ServicesCommon.GetParallelQueue());
+		Op->GetHandle().OnComplete([ExecutionOrder, Promise](const TOnlineResult<FTestOp>& Result)
+			{
+				CHECK(*ExecutionOrder == TArray<int32>({ 1, 2, 3 }));
+				Promise->SetValue(true);
+			});
+	});
+
+	RunToCompletion();
+}
+
+ASYNCOP_TEST_CASE("Verify that Then appended from inside a running step is enqueued at the tail (FIFO order)")
+{
+	FTestPipeline& TestPipeline = GetPipeline();
+	TSharedPtr<TArray<int32>> ExecutionOrder = MakeShared<TArray<int32>>();
+	TestPipeline.EmplaceAsyncLambda([ExecutionOrder](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+	{
+		FOnlineServicesCommon& ServicesCommon = static_cast<FOnlineServicesCommon&>(*Services);
+		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetOp<FTestOp>(FTestOp::Params());
+
+		// Pre-built chain: A -> B. A appends C -> D while it runs.
+		// AddStep appends to the tail of the Steps array, so the expected order is A, B, C, D
+		// (not A, C, D, B). The appended steps run after any step already queued past A.
+		Op->Then([ExecutionOrder, Promise](TOnlineAsyncOp<FTestOp>& InAsyncOp)
+		{
+			ExecutionOrder->Add(1); // A
+
+			InAsyncOp.Then([ExecutionOrder](TOnlineAsyncOp<FTestOp>& InAsyncOp)
+			{
+				ExecutionOrder->Add(3); // C
+			})
+			.Then([ExecutionOrder](TOnlineAsyncOp<FTestOp>& InAsyncOp)
+			{
+				ExecutionOrder->Add(4); // D
+				InAsyncOp.SetResult(FTestOp::Result());
+			});
+		})
+		.Then([ExecutionOrder](TOnlineAsyncOp<FTestOp>& InAsyncOp)
+		{
+			ExecutionOrder->Add(2); // B - runs before the dynamically appended C and D
+		})
+		.Enqueue(ServicesCommon.GetParallelQueue());
+
+		Op->GetHandle().OnComplete([ExecutionOrder, Promise](const TOnlineResult<FTestOp>& Result)
+			{
+				CHECK(*ExecutionOrder == TArray<int32>({ 1, 2, 3, 4 }));
+				Promise->SetValue(true);
 			});
 	});
 

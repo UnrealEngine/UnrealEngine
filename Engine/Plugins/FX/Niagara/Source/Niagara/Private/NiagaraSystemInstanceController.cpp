@@ -21,7 +21,7 @@ void FNiagaraSystemInstanceController::Initialize(UWorld& World, UNiagaraSystem&
 	OverrideParameters = InOverrideParameters;
 
 	FNiagaraSystemInstance::AllocateSystemInstance(SystemInstance, World, System, OverrideParameters, AttachComponent, TickBehavior, bPooled);
-	//UE_LOG(LogNiagara, Log, TEXT("Create System: %p | %s\n"), SystemInstance.Get(), *GetAsset()->GetFullName());
+	//UE_LOGF(LogNiagara, Log, "Create System: %p | %ls\n", SystemInstance.Get(), *GetAsset()->GetFullName());
 	SystemInstance->SetRandomSeedOffset(RandomSeedOffset);
 	SystemInstance->SetWarmupSettings(InWarmupTickCount, InWarmupTickDelta);
 	SystemInstance->Init(bForceSolo);
@@ -162,11 +162,26 @@ void FNiagaraSystemInstanceController::GetMaterialStreamingInfo(FNiagaraMaterial
 		return;
 	}
 
-	if (OverrideParameters)
+	// If renderers read from parameters that might have changed in the parent we need to ensure it's flushed
+	// Note that this can be called during AddPrimitive on concurrent threads
+	if ( IsInGameThread() )
 	{
-		OverrideParameters->Tick();
+		FNiagaraParameterStore& InstanceParameters = SystemInstance->GetInstanceParameters();
+		const bool bInstancesDirty = InstanceParameters.GetInterfacesDirty() || InstanceParameters.GetUObjectsDirty();
+		const bool bOverridesDirty = OverrideParameters && (OverrideParameters->GetInterfacesDirty() || OverrideParameters->GetUObjectsDirty());
+		if (bInstancesDirty || bOverridesDirty)
+		{
+			SystemInstance->WaitForConcurrentTickDoNotFinalize();
+			if (bOverridesDirty)
+			{
+				OverrideParameters->Tick();
+			}
+			if (bInstancesDirty)
+			{
+				InstanceParameters.Tick();
+			}
+		}
 	}
-	SystemInstance->GetInstanceParameters().Tick();
 
 	for (const FNiagaraEmitterInstanceRef& EmitterInst : SystemInstance->GetEmitters())
 	{
@@ -264,7 +279,7 @@ void FNiagaraSystemInstanceController::DebugDump(bool bFullDump)
 	if (SystemInstance.IsValid())
 	{
 		const UEnum* ExecutionStateEnum = StaticEnum<ENiagaraExecutionState>();
-		UE_LOG(LogNiagara, Log, TEXT("\tSystem ExecutionState(%s) RequestedExecutionState(%s)"), *ExecutionStateEnum->GetNameStringByIndex((int32)SystemInstance->GetActualExecutionState()), *ExecutionStateEnum->GetNameStringByIndex((int32)SystemInstance->GetRequestedExecutionState()));
+		UE_LOGF(LogNiagara, Log, "\tSystem ExecutionState(%ls) RequestedExecutionState(%ls)", *ExecutionStateEnum->GetNameStringByIndex((int32)SystemInstance->GetActualExecutionState()), *ExecutionStateEnum->GetNameStringByIndex((int32)SystemInstance->GetRequestedExecutionState()));
 
 		if (!SystemInstance->IsComplete())
 		{
@@ -272,16 +287,16 @@ void FNiagaraSystemInstanceController::DebugDump(bool bFullDump)
 			{
 				if ( Emitter->GetEmitter() != nullptr )
 				{
-					UE_LOG(LogNiagara, Log, TEXT("\tEmitter '%s' ExecutionState(%s) NumParticles(%d)"), *Emitter->GetEmitterHandle().GetUniqueInstanceName(), *ExecutionStateEnum->GetNameStringByIndex((int32)Emitter->GetExecutionState()), Emitter->GetNumParticles());
+					UE_LOGF(LogNiagara, Log, "\tEmitter '%ls' ExecutionState(%ls) NumParticles(%d)", *Emitter->GetEmitterHandle().GetUniqueInstanceName(), *ExecutionStateEnum->GetNameStringByIndex((int32)Emitter->GetExecutionState()), Emitter->GetNumParticles());
 				}
 			}
 		}
 
 		if (bFullDump)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("=========================== Begin Full Dump ==========================="));
+			UE_LOGF(LogNiagara, Log, "=========================== Begin Full Dump ===========================");
 			SystemInstance->Dump();
-			UE_LOG(LogNiagara, Log, TEXT("=========================== End Full Dump ==========================="));
+			UE_LOGF(LogNiagara, Log, "=========================== End Full Dump ===========================");
 		}
 	}
 }
@@ -312,7 +327,7 @@ void FNiagaraSystemInstanceController::AddReferencedObjects(FReferenceCollector&
 
 void FNiagaraSystemInstanceController::UpdateEmitterMaterials()
 {
-	check(IsInRenderingThread() || IsInGameThread() || IsAsyncLoading() || GIsSavingPackage); // Same restrictions as MIDs
+	check(IsInRenderingThread() || IsInGameThread() || IsAsyncLoading() || UE::IsSavingPackage()); // Same restrictions as MIDs
 
 	TArray<FMaterialOverride> NewEmitterMaterials;
 	if (SystemInstance)
@@ -353,7 +368,7 @@ void FNiagaraSystemInstanceController::UpdateEmitterMaterials()
 							}
 
 							// Create a new MID
-							//UE_LOG(LogNiagara, Log, TEXT("Create Dynamic Material for component %s"), *GetPathName());
+							//UE_LOGF(LogNiagara, Log, "Create Dynamic Material for component %ls", *GetPathName());
 							ExistingMaterial = UMaterialInstanceDynamic::Create(ExistingMaterial, nullptr);
 							FMaterialOverride Override;
 							Override.Material = ExistingMaterial;
@@ -370,6 +385,51 @@ void FNiagaraSystemInstanceController::UpdateEmitterMaterials()
 	}
 	EmitterMaterials = MoveTemp(NewEmitterMaterials);
 	OnMaterialsUpdatedDelegate.ExecuteIfBound();
+}
+
+void FNiagaraSystemInstanceController::SetVariable_InternalUseOnly_Deferred(const FNiagaraVariableBase& Variable, const FNiagaraVariant& Variant)
+{
+	SetVariable_Deferred(Variable, Variant);
+}
+
+void FNiagaraSystemInstanceController::SetVariable(FNiagaraVariableBase Variable, FNiagaraVariant Variant)
+{
+	if (OverrideParameters && Variant.IsValid())
+	{
+		//TODO: Unify this modification code with the typed setters so it doesn't diverge/become a maintainance headache.
+		bool bIsMaterial = Variable.GetType() == FNiagaraTypeDefinition::GetUMaterialDef();
+		bool bIsStaticMesh = Variable.GetType() == FNiagaraTypeDefinition::GetUStaticMeshDef();
+		bool bUpdateMaterialsIfModified = bIsMaterial || bIsStaticMesh;
+		bool bMarkNeedsTickOnModified = bIsStaticMesh;
+		bool bMarkNeedsRendererRecacheOnModified = bIsStaticMesh;
+		bool bCheckModified = Variant.GetMode() == ENiagaraVariantMode::Object && (bUpdateMaterialsIfModified || bMarkNeedsRendererRecacheOnModified || bMarkNeedsTickOnModified);
+
+		bool bUObjectModified = false;
+		if (bCheckModified)
+		{
+			UObject* CurrValue = OverrideParameters->GetUObject(Variable);
+			bUObjectModified = CurrValue != Variant.GetUObject();
+		}
+
+		OverrideParameters->SetParameter_InternalUseOnly(Variable, Variant, true);
+
+		//Handle any modification updates for some uobject types.
+		if (bUObjectModified)
+		{
+			if (bUpdateMaterialsIfModified)
+			{
+				bNeedsUpdateEmitterMaterials = true;
+			}
+			if (bMarkNeedsTickOnModified)
+			{
+				bNeedsOverrideParametersTicked = true;
+			}
+			if (bMarkNeedsRendererRecacheOnModified)
+			{
+				OnNeedsRendererRecache();
+			}
+		}
+	}
 }
 
 void FNiagaraSystemInstanceController::SetVariable(FName InVariableName, bool InValue)

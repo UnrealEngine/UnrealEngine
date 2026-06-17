@@ -3,7 +3,7 @@
 #include "MetaHumanCharacterPalette.h"
 
 #include "MetaHumanCharacterEditorPipeline.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPaletteLog.h"
 #include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
@@ -22,7 +22,7 @@
 bool FMetaHumanPaletteBuiltData::HasBuildOutputForItem(const FMetaHumanPaletteItemPath& ItemPath) const
 {
 	// Items must produce their own build output
-	const FMetaHumanPipelineBuiltData* BuiltData = ItemBuiltData.Find(ItemPath);
+	const FMetaHumanPipelineBuiltData* BuiltData = ItemBuiltData.View().Find(ItemPath);
 	if (!BuiltData)
 	{
 		return false;
@@ -33,13 +33,13 @@ bool FMetaHumanPaletteBuiltData::HasBuildOutputForItem(const FMetaHumanPaletteIt
 
 bool FMetaHumanPaletteBuiltData::ContainsOnlyValidBuildOutputForItem(const FMetaHumanPaletteItemPath& ItemPath) const
 {
-	if (!ItemBuiltData.Contains(ItemPath))
+	if (!ItemBuiltData.View().Contains(ItemPath))
 	{
 		// Items must produce build output for themselves
 		return false;
 	}
 
-	for (const TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& Pair : ItemBuiltData)
+	for (const FMetaHumanPipelineBuiltDataCollectionPair& Pair : ItemBuiltData.View().SortedElements)
 	{
 		if (!Pair.Key.IsEqualOrChildPathOf(ItemPath))
 		{
@@ -73,11 +73,11 @@ void FMetaHumanPaletteBuiltData::IntegrateItemBuiltData(const FMetaHumanPaletteI
 {
 	check(SourceItemBuiltData.ContainsOnlyValidBuildOutputForItem(SourceItemPath));
 
-	FMetaHumanPipelineBuiltData& ItemOwnBuiltData = SourceItemBuiltData.ItemBuiltData.FindChecked(SourceItemPath);
+	FMetaHumanPipelineBuiltData& ItemOwnBuiltData = SourceItemBuiltData.ItemBuiltData.MutableView()[SourceItemPath];
 	// The item pipeline doesn't know which slot the item is in, so we write that here.
 	ItemOwnBuiltData.SlotName = SourceItemSlotName;
 
-	ItemBuiltData.Append(MoveTemp(SourceItemBuiltData.ItemBuiltData));
+	ItemBuiltData.Edit().Append(SourceItemBuiltData.ItemBuiltData.Edit());
 }
 
 bool UMetaHumanCharacterPalette::TryAddItem(const FMetaHumanCharacterPaletteItem& NewItem)
@@ -88,6 +88,8 @@ bool UMetaHumanCharacterPalette::TryAddItem(const FMetaHumanCharacterPaletteItem
 	}
 
 	Items.Add(NewItem);
+	OnItemsModified();
+
 	return true;
 }
 
@@ -112,7 +114,7 @@ bool UMetaHumanCharacterPalette::TryAddItemFromPrincipalAsset(FName SlotName, co
 
 bool UMetaHumanCharacterPalette::TryAddItemFromWardrobeItem(FName SlotName, UMetaHumanWardrobeItem* WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey)
 {
-	if (!IsValid(WardrobeItem))
+	if (!WardrobeItem)
 	{
 		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "TryAddItemFromWardrobeItem called with invalid wardrobe item for slot '{SlotName}'", SlotName.ToString());
 		return false;
@@ -123,16 +125,34 @@ bool UMetaHumanCharacterPalette::TryAddItemFromWardrobeItem(FName SlotName, UMet
 		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Trying to add wardrobe item '{WardrobeItem}' that is not external for slot '{SlotName}'. Palettes can't directly reference Wardrobe Items that belong to other palettes", WardrobeItem->GetName(),  SlotName.ToString());
 		return false;
 	}
-
-	if (!GetPaletteEditorPipeline()
-		|| !GetPaletteEditorPipeline()->IsWardrobeItemCompatibleWithSlot(SlotName, WardrobeItem))
+	
+	if (WardrobeItem->PrincipalAsset.IsNull())
 	{
-		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Slot '{SlotName}' doesn't support asset type of Wardrobe Item '{WardrobeItem}'", SlotName.ToString(), WardrobeItem->GetName());
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "TryAddItemFromWardrobeItem called with wardrobe item that has no principal asset for slot '{SlotName}'", SlotName.ToString());
 		return false;
 	}
 
-	AddItemFromKnownCompatibleWardrobeItem(SlotName, WardrobeItem, OutNewItemKey);
-	return true;
+	if (!GetPaletteEditorPipeline())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Can't add items to {Palette}, as no pipeline is set", GetPathName());
+		return false;
+	}
+
+	const EMetaHumanWardrobeItemCompatibility Compatibility = GetPaletteEditorPipeline()->TestWardrobeItemCompatibilityWithSlot(SlotName, WardrobeItem);
+
+	switch (Compatibility)
+	{
+	case EMetaHumanWardrobeItemCompatibility::Add:
+		AddItemFromKnownCompatibleWardrobeItem(SlotName, WardrobeItem, OutNewItemKey);
+		return true;
+
+	case EMetaHumanWardrobeItemCompatibility::Import:
+		return TryImportWardrobeItem(SlotName, WardrobeItem, OutNewItemKey);
+
+	default:
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Slot '{SlotName}' doesn't support asset type of Wardrobe Item '{WardrobeItem}'", SlotName.ToString(), WardrobeItem->GetName());
+		return false;
+	}
 }
 
 bool UMetaHumanCharacterPalette::TryRemoveItem(const FMetaHumanPaletteItemKey& ExistingKey)
@@ -149,6 +169,7 @@ bool UMetaHumanCharacterPalette::TryRemoveItem(const FMetaHumanPaletteItemKey& E
 	}
 
 	Items.RemoveAt(ExistingIndex);
+	OnItemsModified();
 
 	return true;
 }
@@ -174,15 +195,46 @@ bool UMetaHumanCharacterPalette::TryReplaceItem(const FMetaHumanPaletteItemKey& 
 	}
 
 	Items[ExistingIndex] = NewItem;
+	OnItemsModified();
+
+	return true;
+}
+
+bool UMetaHumanCharacterPalette::TryUpdateItemNonBuildProperties(const FMetaHumanPaletteItemKey& Key, const FMetaHumanCharacterPaletteItem& Source)
+{
+	const int32 ExistingIndex = Items.IndexOfByPredicate([&Key](const FMetaHumanCharacterPaletteItem& ExistingItem)
+		{
+			return ExistingItem.GetItemKey() == Key;
+		});
+
+	if (ExistingIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	// Only copy fields that don't contribute to the palette build
+#if WITH_EDITORONLY_DATA
+	Items[ExistingIndex].DisplayName = Source.DisplayName;
+#endif
+
+	MarkPackageDirty();
+
 	return true;
 }
 
 int32 UMetaHumanCharacterPalette::RemoveAllItemsForSlot(FName SlotName)
 {
-	return Items.RemoveAll([SlotName](const FMetaHumanCharacterPaletteItem& Item)
+	const int32 NumRemoved = Items.RemoveAll([SlotName](const FMetaHumanCharacterPaletteItem& Item)
 		{
 			return Item.SlotName == SlotName;
 		});
+
+	if (NumRemoved > 0)
+	{
+		OnItemsModified();
+	}
+
+	return NumRemoved;
 }
 
 FName UMetaHumanCharacterPalette::GenerateUniqueVariationName(const FMetaHumanPaletteItemKey& SourceKey) const
@@ -256,6 +308,11 @@ FName UMetaHumanCharacterPalette::GenerateUniqueVariationName(const FMetaHumanPa
 	return NewVariation;
 }
 #endif // WITH_EDITOR
+
+const TArray<FMetaHumanCharacterPaletteItem>& UMetaHumanCharacterPalette::GetItems() const
+{
+	return Items;
+}
 
 bool UMetaHumanCharacterPalette::ContainsItem(const FMetaHumanPaletteItemKey& Key) const
 {
@@ -333,6 +390,12 @@ bool UMetaHumanCharacterPalette::TryResolvePipeline(const FMetaHumanPaletteItemP
 
 	OutPipeline = Item.WardrobeItem->GetPipeline();
 
+	// Principal assets aren't guaranteed to be cooked, so we can't rely on loading them outside 
+	// the editor.
+	//
+	// This should be refactored to work outside the editor, or the whole function should be made
+	// editor-only.
+#if WITH_EDITORONLY_DATA
 	if (OutPipeline == nullptr)
 	{
 		if (const UMetaHumanCollectionPipeline* CollectionPipeline = Cast<UMetaHumanCollectionPipeline>(GetPalettePipeline()))
@@ -343,6 +406,7 @@ bool UMetaHumanCharacterPalette::TryResolvePipeline(const FMetaHumanPaletteItemP
 			}
 		}
 	}
+#endif // WITH_EDITORONLY_DATA
 
 	return OutPipeline != nullptr;
 }
@@ -360,8 +424,33 @@ bool UMetaHumanCharacterPalette::TryResolveItemPipeline(const FMetaHumanPaletteI
 }
 
 #if WITH_EDITOR
+void UMetaHumanCharacterPalette::CopyContentsFromPalette(TNotNull<const UMetaHumanCharacterPalette*> Other)
+{
+	Items.Reset();
+
+	for (const FMetaHumanCharacterPaletteItem& OtherItem : Other->Items)
+	{
+		FMetaHumanCharacterPaletteItem& CopiedItem = Items.Add_GetRef(OtherItem);
+		if (CopiedItem.WardrobeItem
+			&& !CopiedItem.WardrobeItem->IsExternal())
+		{
+			// The Wardrobe Item is a subobject of the other palette, so it must be duplicated into this palette
+			CopiedItem.WardrobeItem = DuplicateObject<UMetaHumanWardrobeItem>(CopiedItem.WardrobeItem, this);
+		}
+	}
+
+	OnItemsModified();
+}
+
+void UMetaHumanCharacterPalette::OnItemsModified()
+{
+	// Base implementation does nothing
+}
+
 void UMetaHumanCharacterPalette::AddItemFromKnownCompatibleWardrobeItem(FName SlotName, TNotNull<UMetaHumanWardrobeItem*> WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey)
 {
+	check(WardrobeItem->PrincipalAsset.IsValid());
+
 	OutNewItemKey.Reset();
 
 	TSharedRef<FMetaHumanCharacterPaletteItem> NewItem = MakeShared<FMetaHumanCharacterPaletteItem>();
@@ -370,10 +459,17 @@ void UMetaHumanCharacterPalette::AddItemFromKnownCompatibleWardrobeItem(FName Sl
 
 	// Ensure new item key is unique
 	NewItem->Variation = GenerateUniqueVariationName(NewItem->GetItemKey());
-	
+
+	NewItem->DisplayName = NewItem->GetOrGenerateDisplayName();
+
 	// The add operation should succeed because the key should be unique
 	verify(TryAddItem(NewItem.Get()));
 
 	OutNewItemKey = NewItem->GetItemKey();
+}
+
+bool UMetaHumanCharacterPalette::TryImportWardrobeItem(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> SourceWardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey)
+{
+	return false;
 }
 #endif // WITH_EDITOR

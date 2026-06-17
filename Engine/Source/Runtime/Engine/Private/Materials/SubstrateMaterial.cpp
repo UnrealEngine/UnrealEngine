@@ -22,6 +22,8 @@ FString GetSubstrateBSDFName(uint8 BSDFType)
 		return TEXT("EYE");
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:
 		return TEXT("SINGLELAYERWATER");
+	case SUBSTRATE_BSDF_TYPE_TOON:
+		return TEXT("TOON");
 	}
 	check(false);
 	return "";
@@ -41,10 +43,13 @@ FSubstrateRegisteredSharedLocalBasis SubstrateCompilationInfoCreateSharedLocalBa
 	return Compiler->SubstrateCompilationInfoRegisterSharedLocalBasis(NormalCodeChunk, TangentCodeChunk);
 }
 
-inline bool IsSubstrateEnabled()
+namespace SubstrateMaterialPrivate
 {
-	static bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
-	return bSubstrateEnabled;
+	inline bool IsSubstrateEnabled()
+	{
+		static bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
+		return bSubstrateEnabled;
+	}
 }
 
 #define IsGenericBlendMode_Conversion0(Name, LegacyCondition) \
@@ -54,7 +59,7 @@ inline bool IsSubstrateEnabled()
 	bool Is##Name##BlendMode(const FMaterialShaderParameters& In)							{ return Is##Name##BlendMode(In.BlendMode); }
 
 #define IsGenericBlendMode_Conversion1(Name, LegacyCondition, SubstrateCondition) \
-	bool Is##Name##BlendMode(EBlendMode BlendMode)											{ return IsSubstrateEnabled() ? (SubstrateCondition) : (LegacyCondition); } \
+	bool Is##Name##BlendMode(EBlendMode BlendMode)											{ return SubstrateMaterialPrivate::IsSubstrateEnabled() ? (SubstrateCondition) : (LegacyCondition); } \
 	bool Is##Name##BlendMode(const FMaterial& In)											{ return Is##Name##BlendMode(In.GetBlendMode()); } \
 	bool Is##Name##BlendMode(const UMaterialInterface& In)									{ return Is##Name##BlendMode(In.GetBlendMode()); } \
 	bool Is##Name##BlendMode(const FMaterialShaderParameters& In)							{ return Is##Name##BlendMode(In.BlendMode); }

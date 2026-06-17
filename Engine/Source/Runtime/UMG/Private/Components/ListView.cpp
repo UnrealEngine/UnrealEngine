@@ -64,20 +64,98 @@ void UListView::AddItem(UObject* Item)
 
 	ListItems.Add(Item);
 
-	const TArray<UObject*> Added = { Item };
-	const TArray<UObject*> Removed;
-	OnItemsChanged(Added, Removed);
+	OnItemsChanged({ Item }, {});
+
+	RequestRefresh();
+}
+
+void UListView::AddItemAt(UObject* Item, int32 Index)
+{
+	if (Item == nullptr)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Cannot add null item into ListView."), ELogVerbosity::Warning, "NullListViewItem");
+		return;
+	}
+
+	if (ListItems.Contains(Item))
+	{
+		FFrame::KismetExecutionMessage(TEXT("Cannot add duplicate item into ListView."), ELogVerbosity::Warning, "DuplicateListViewItem");
+		return;
+	}
+
+	// Safety clamp the provided index to a valid range
+	Index = FMath::Clamp(Index, 0, ListItems.Num());
+	ListItems.Insert(Item, Index);
+
+	OnItemsChanged({ Item }, {});
+
+	RequestRefresh();
+}
+
+void UListView::AddItems(const TArray<UObject*>& Items)
+{
+	ListItems.Reserve(ListItems.Num() + Items.Num());
+
+	for (UObject* Item : Items)
+	{
+		if (Item != nullptr)
+		{
+			ListItems.Add(Item);
+		}
+	}
+
+	OnItemsChanged(Items, {});
+
+	RequestRefresh();
+}
+
+void UListView::AddItemsAt(const TArray<UObject*>& Items, int32 Index)
+{
+	ListItems.Reserve(ListItems.Num() + Items.Num());
+
+	// Safety clamp the provided index to a valid range
+	Index = FMath::Clamp(Index, 0, ListItems.Num());
+
+	int32 Offset = 0;
+	for (UObject* Item : Items)
+	{
+		if (Item != nullptr)
+		{
+			ListItems.Insert(Item, Index + Offset);
+			++Offset;
+		}
+	}
+
+	OnItemsChanged(Items, {});
 
 	RequestRefresh();
 }
 
 void UListView::RemoveItem(UObject* Item)
 {
+	if (Item == nullptr)
+	{
+		return;
+	}
+
 	ListItems.Remove(Item);
 
-	const TArray<UObject*> Added;
-	const TArray<UObject*> Removed = { Item };
-	OnItemsChanged(Added, Removed);
+	OnItemsChanged({}, { Item });
+
+	RequestRefresh();
+}
+
+void UListView::RemoveItems(const TArray<UObject*>& Items)
+{
+	for (UObject* Item : Items)
+	{
+		if (Item)
+		{
+			ListItems.Remove(Item);
+		}
+	}
+
+	OnItemsChanged({}, Items);
 
 	RequestRefresh();
 }
@@ -124,6 +202,15 @@ void UListView::SetScrollIntoViewAlignment (EScrollIntoViewAlignment NewScrollIn
 	if (MyListView)
 	{
 		MyListView->SetScrollIntoViewAlignment(NewScrollIntoViewAlignment);
+	}
+}
+
+void UListView::SetEnableProximateEntryNavigation(bool bNewValue)
+{
+	bEnableProximateEntryNavigation = bNewValue;
+	if (MyListView.IsValid())
+	{
+		MyListView->SetEnableProximateEntryNavigation(bNewValue);
 	}
 }
 
@@ -248,7 +335,7 @@ void UListView::OnItemsChanged(const TArray<UObject*>& AddedItems, const TArray<
 		{
 			AddedActor->OnEndPlay.AddDynamic(this, &UListView::OnListItemEndPlayed);
 		}
-		else if (AActor* AddedItemOuterActor = AddedItem->GetTypedOuter<AActor>())
+		else if (AActor* AddedItemOuterActor = AddedItem ? AddedItem->GetTypedOuter<AActor>() : nullptr)
 		{
 			// Unique so that we don't spam events for shared actor outers but this also means we can't
 			// unsubscribe when processing RemovedItems
@@ -308,14 +395,10 @@ UDragDropOperation* UListView::HandleListEntryDragDetected(const FGeometry& MyGe
 {
 	if (bAllowDragging)
 	{
-		
 		if (const TObjectPtrWrapTypeOf<UObject*>* ListItem = ItemFromEntryWidget(EntryWidget))
 		{
-			if (OnItemDragDetected().IsBound())
-			{
-				OnItemDragDetected().Broadcast(*ListItem);
-				BP_OnItemDragDetected.Broadcast(*ListItem, MyGeometry);
-			}
+			OnItemDragDetected().Broadcast(*ListItem);
+			BP_OnItemDragDetected.Broadcast(*ListItem, MyGeometry);
 
 			bIsDragging = true;
 			BP_OnListViewDraggingStateChanged.Broadcast(bIsDragging);
@@ -355,10 +438,7 @@ FReply UListView::HandleListEntryAcceptDrop(const FDragDropEvent& DropEvent, EIt
 		if (ListItem)
 		{
 			BP_OnItemAcceptDrop.Broadcast(*ListItem, UDragDropOperation::ConvertSlateDropZoneToUMG(DropZone), NativeOp.Get()->GetOperation());
-			if (OnItemAcceptDrop().IsBound())
-			{
-				OnItemAcceptDrop().Broadcast(*ListItem);
-			}
+			OnItemAcceptDrop().Broadcast(*ListItem);
 		}
 		return FReply::Handled().EndDragDrop();
 	}
@@ -373,10 +453,7 @@ void UListView::HandleListEntryDragEnter(const FDragDropEvent& DragDropEvent, UU
 		if (const TObjectPtrWrapTypeOf<UObject*>* ListItem = ItemFromEntryWidget(EntryWidget))
 		{
 			BP_OnItemDragEnter.Broadcast(*ListItem, NativeOp->GetOperation());
-			if (OnItemDragEnter().IsBound())
-			{
-				OnItemDragEnter().Broadcast(*ListItem);
-			}
+			OnItemDragEnter().Broadcast(*ListItem);
 		}
 	}
 }
@@ -389,10 +466,7 @@ void UListView::HandleListEntryDragLeave(const FDragDropEvent& DragDropEvent, UU
 		if (const TObjectPtrWrapTypeOf<UObject*>* ListItem = ItemFromEntryWidget(EntryWidget))
 		{
 			BP_OnItemDragLeave.Broadcast(*ListItem, NativeOp->GetOperation());
-			if (OnItemDragLeave().IsBound())
-			{
-					OnItemDragLeave().Broadcast(*ListItem);
-			}
+			OnItemDragLeave().Broadcast(*ListItem);
 		}
 	}
 }
@@ -405,11 +479,7 @@ void UListView::HandleListEntryDragCancelled(const FDragDropEvent& DragDropEvent
 	TSharedPtr<FUMGDragDropOp> NativeOp = DragDropEvent.GetOperationAs<FUMGDragDropOp>();
 	if (NativeOp.IsValid())
 	{
-		if (OnItemDragCancelled().IsBound())
-		{
-			OnItemDragCancelled().Broadcast(DragDropEvent);
-		}
-
+		OnItemDragCancelled().Broadcast(DragDropEvent);
 		BP_OnItemDragCancelled.Broadcast(NativeOp->GetOperation());
 	}
 }
@@ -480,9 +550,36 @@ void UListView::OnListViewFinishedScrollingInternal()
 	BP_OnListViewFinishedScrolling.Broadcast();
 }
 
+void UListView::OnListViewTouchStartInternal()
+{
+	ITypedUMGListView::OnListViewTouchStartInternal();
+	BP_OnListViewTouchStart.Broadcast();
+}
+
+void UListView::OnListViewTouchMoveInternal()
+{
+	ITypedUMGListView::OnListViewTouchMoveInternal();
+	BP_OnListViewTouchMove.Broadcast();
+}
+
+void UListView::OnListViewTouchEndInternal()
+{
+	ITypedUMGListView::OnListViewTouchEndInternal();
+	BP_OnListViewTouchEnd.Broadcast();
+}
+
 bool UListView::OnIsSelectableOrNavigableInternal(UObject* FirstSelectedItem)
 {
 	return BP_OnIsItemSelectableOrNavigable.IsBound() ? BP_OnIsItemSelectableOrNavigable.Execute(FirstSelectedItem) : ITypedUMGListView::OnIsSelectableOrNavigableInternal(FirstSelectedItem);
+}
+
+void UListView::SetReturnFocusToSelection(bool bEnabled)
+{
+	bReturnFocusToSelection = bEnabled;
+	if (MyListView.IsValid())
+	{
+		MyListView->SetReturnFocusToSelection(bEnabled);
+	}
 }
 
 void UListView::SetVerticalEntrySpacing(float InVerticalEntrySpacing)

@@ -15,7 +15,7 @@ struct FSlowTask;
 // Similar to FFeedbackContextMarkup, but supports arbitrary line parsing
 struct ICmdProgressParser
 {
-    virtual ~ICmdProgressParser(){};
+    virtual ~ICmdProgressParser()= default;
 	// Get a total work estimate
 	virtual float GetTotalWork() = 0;
     virtual float GetWorkDone() = 0;

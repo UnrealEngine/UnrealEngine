@@ -17,9 +17,7 @@ public:
 	{
 	}
 
-	virtual ~FGenericCommands()
-	{
-	}
+	virtual ~FGenericCommands() = default;
 
 	SLATE_API virtual void RegisterCommands() override;	
 

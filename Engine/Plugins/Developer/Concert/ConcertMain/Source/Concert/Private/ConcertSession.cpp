@@ -126,14 +126,14 @@ void FConcertSessionCommonImpl::CommonHandleCustomEvent(const FConcertMessageCon
 		}
 		else
 		{
-			UE_LOG(LogConcert, Verbose, TEXT("No event handler for '%s' has been registered for session '%s'. This event will be ignored!"), *RawPayload.GetStruct()->GetName(), *SessionInfo.SessionName);
+			UE_LOGF(LogConcert, Verbose, "No event handler for '%ls' has been registered for session '%ls'. This event will be ignored!", *RawPayload.GetStruct()->GetName(), *SessionInfo.SessionName);
 		}
 	}
 }
 
 void FConcertSessionCommonImpl::CommonRegisterCustomRequestHandler(const FName& RequestMessageType, const TSharedRef<IConcertSessionCustomRequestHandler>& Handler)
 {
-	UE_CLOG(CustomRequestHandlers.Contains(RequestMessageType), LogConcert, Warning, TEXT("A request handler for '%s' had already been registered for session '%s'. The new handler will replace the existing one!"), *RequestMessageType.ToString(), *SessionInfo.SessionName);
+	UE_CLOGF(CustomRequestHandlers.Contains(RequestMessageType), LogConcert, Warning, "A request handler for '%ls' had already been registered for session '%ls'. The new handler will replace the existing one!", *RequestMessageType.ToString(), *SessionInfo.SessionName);
 	CustomRequestHandlers.Add(RequestMessageType, Handler);
 }
 
@@ -170,7 +170,7 @@ TFuture<FConcertSession_CustomResponse> FConcertSessionCommonImpl::CommonHandleC
 		}
 		else
 		{
-			UE_LOG(LogConcert, Warning, TEXT("No request handler for '%s' has been registered for session '%s'. This request will be ignored!"), *RawPayload.GetStruct()->GetName(), *SessionInfo.SessionName);
+			UE_LOGF(LogConcert, Warning, "No request handler for '%ls' has been registered for session '%ls'. This request will be ignored!", *RawPayload.GetStruct()->GetName(), *SessionInfo.SessionName);
 		}
 	}
 

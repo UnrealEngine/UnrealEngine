@@ -48,7 +48,7 @@ bool UPCGLandscapeSplineData::CheckSpline() const
 	{
 		if (!bLoggedInvalidSpline)
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Invalid landscape spline component"));
+			UE_LOGF(LogPCG, Warning, "Invalid landscape spline component");
 			bLoggedInvalidSpline = true;
 		}
 		
@@ -124,6 +124,7 @@ FTransform UPCGLandscapeSplineData::GetTransformAtDistance(int SegmentIndex, FVe
 	if (ClampedSegmentIndex == SegmentIndex)
 	{
 		GetInterpPointAtDistance(ClampedSegmentIndex, Distance, PointIndex, /*bComputeAlpha=*/true, Alpha);
+
 		// If our RightPoint ends up being on the next segment, clamp it back to the current segment.
 		PointIndex = FMath::Clamp(PointIndex, 0, SecondToLastPointIndex);
 	}
@@ -133,7 +134,7 @@ FTransform UPCGLandscapeSplineData::GetTransformAtDistance(int SegmentIndex, FVe
 		Alpha = 1.0f;
 		PointIndex = SecondToLastPointIndex;
 	}
- 
+
 	const FLandscapeSplineInterpPoint& PreviousPoint = InterpPoints[PointIndex];
 	const FLandscapeSplineInterpPoint& CurrentPoint = InterpPoints[PointIndex + 1];
 
@@ -335,7 +336,7 @@ const UPCGBasePointData* UPCGLandscapeSplineData::CreateBasePointData(FPCGContex
 
 	if (CheckSpline())
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("Landscape spline %s generated %d points"), *Spline->GetFName().ToString(), Data->GetNumPoints());
+		UE_LOGF(LogPCG, Verbose, "Landscape spline %ls generated %d points", *Spline->GetFName().ToString(), Data->GetNumPoints());
 	}
 
 	return Data;

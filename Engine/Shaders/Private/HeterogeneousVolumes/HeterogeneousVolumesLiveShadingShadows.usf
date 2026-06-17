@@ -557,10 +557,7 @@ void RenderVolumetricShadowMapForLightWithLiveShadingCS(
 #if USE_CAMERA_SCENE_DEPTH
 	float2 ViewPixelCoord = (PixelCoord + View.TemporalAAJitter.xy) * CameraDownsampleFactor + View.ViewRectMin.xy / CameraDownsampleFactor;
 	float DeviceZ = SceneDepthTexture.Load(int3(ViewPixelCoord, 0)).r;
-
-	#if HAS_INVERTED_Z_BUFFER
-		DeviceZ = max(0.000000000001, DeviceZ);
-	#endif // HAS_INVERTED_Z_BUFFER
+	DeviceZ = max(0.000000000001, DeviceZ);
 
 	// Project ray through view transform to trim ray-length by opaque depth
 	FDFVector3 WorldViewRayOrigin = DFFastSubtract(GetTranslatedWorldCameraPosFromView(ViewPixelCoord), PrimaryView.PreViewTranslation);

@@ -40,6 +40,7 @@ namespace UE::Audio::Insights
 
 		virtual const FName GetMessageName() const override { return VirtualLoopMessageNames::Virtualize; }
 		virtual uint32 GetSizeOf() const override;
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		FString Name;
 		uint64 ComponentId = TNumericLimits<uint64>::Max();
@@ -52,6 +53,7 @@ namespace UE::Audio::Insights
 
 		virtual const FName GetMessageName() const override { return VirtualLoopMessageNames::StopOrRealize; }
 		virtual uint32 GetSizeOf() const override;
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 	struct FVirtualLoopUpdateMessage : public FVirtualLoopMessageBase
@@ -61,6 +63,7 @@ namespace UE::Audio::Insights
 
 		virtual const FName GetMessageName() const override { return VirtualLoopMessageNames::Update; }
 		virtual uint32 GetSizeOf() const override;
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		float TimeVirtualized = 0.0f;
 		float PlaybackTime = 0.0f;
@@ -105,22 +108,4 @@ namespace UE::Audio::Insights
 
 		friend class FVirtualLoopTraceProvider;
 	};
-
-#if !WITH_EDITOR
-	struct FVirtualLoopSessionCachedMessages
-	{
-		FVirtualLoopSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
-			: VirtualizeCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, StopOrRealizeCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, UpdateCachedMessages(InSession.GetLinearAllocator(), 16384)
-		{
-
-		}
-
-		TraceServices::TPagedArray<FVirtualLoopVirtualizeMessage> VirtualizeCachedMessages;
-		TraceServices::TPagedArray<FVirtualLoopStopOrRealizeMessage> StopOrRealizeCachedMessages;
-		TraceServices::TPagedArray<FVirtualLoopUpdateMessage> UpdateCachedMessages;
-	};
-#endif // !WITH_EDITOR
-
 } // namespace UE::Audio::Insights

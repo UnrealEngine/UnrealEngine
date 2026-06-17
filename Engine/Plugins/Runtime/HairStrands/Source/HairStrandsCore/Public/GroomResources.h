@@ -553,7 +553,6 @@ struct FHairStrandsLODDeformedRootResource : public FHairCommonResource
 	/* Init/Release buffers */
 	virtual void InternalAllocate(FRDGBuilder& GraphBuilder, uint32 InCurveCount, uint32 InPointCount) override;
 	virtual void InternalRelease() override;
-	//virtual bool InternalIsLODDataLoaded(uint32 InRequestedCurveCount, uint32 InRequestedPointCount) const override;
 
 	/* Get the resource name */
 	virtual FString GetFriendlyName() const override { return TEXT("FHairStrandsLODDeformedRootResource "); }
@@ -689,7 +688,7 @@ struct FHairStrandsRaytracingResource : public FHairCommonResource
 	uint32 MaxIndexCount = 0;
 	bool bOwnBuffers = false;
 	bool bIsRTGeometryInitialized = false;
-	bool bProceduralPrimitive = false;
+	EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType = EHairStrandsRayTracingPrimitiveType::Triangle;
 };
 #endif
 

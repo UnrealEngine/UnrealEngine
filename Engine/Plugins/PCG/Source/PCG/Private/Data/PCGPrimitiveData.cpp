@@ -75,7 +75,7 @@ const UPCGBasePointData* UPCGPrimitiveData::CreateBasePointData(FPCGContext* Con
 
 	if (Data && ensure(Primitive.Get()))
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("Primitive %s extracted %d points"), *Primitive->GetFName().ToString(), Data->GetNumPoints());
+		UE_LOGF(LogPCG, Verbose, "Primitive %ls extracted %d points", *Primitive->GetFName().ToString(), Data->GetNumPoints());
 	}
 
 	return Data;

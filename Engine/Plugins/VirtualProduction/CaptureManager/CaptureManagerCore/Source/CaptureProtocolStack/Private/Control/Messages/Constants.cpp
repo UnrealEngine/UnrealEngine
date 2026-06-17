@@ -33,6 +33,18 @@ const TCHAR* GTakeAdded = TEXT("/take/added");
 const TCHAR* GTakeRemoved = TEXT("/take/removed");
 const TCHAR* GTakeUpdated = TEXT("/take/updated");
 
+// Capabilities
+const TCHAR* GCapabilitiesRoot = TEXT("/capabilities");
+const TCHAR* GCapabilitiesListAll = TEXT("list-all");
+const TCHAR* GCapabilityProperties = TEXT("properties");
+const TCHAR* GCapabilityPropertySet = TEXT("set");
+const TCHAR* GCapabilityPropertyGet = TEXT("get");
+const TCHAR* GCapabilityCommands = TEXT("commands");
+const TCHAR* GCapabilityCommandExecute = TEXT("execute");
+const TCHAR* GCapabilityEvents = TEXT("events");
+const TCHAR* GCapabilityEventSubscribe = TEXT("subscribe");
+const TCHAR* GCapabilityEventUnsubscribe = TEXT("unsubscribe");
+
 // Platform Specific: IOS
 const TCHAR* GDiskCapacity = TEXT("state/ios/disk-capacity");
 const TCHAR* GBattery = TEXT("state/ios/battery");
@@ -133,4 +145,37 @@ const TCHAR* GRequestParsingFailed = TEXT("parsingRequestFailed");
 const TCHAR* GNotSupported = TEXT("notSupported");
 const TCHAR* GNoSession = TEXT("noSession");
 const TCHAR* GMissingBody = TEXT("missingBody");
-}
+} // namespace UE::CaptureManager::CPS::ErrorNames
+
+namespace UE::CaptureManager::CPS::Capabilities
+{
+const TCHAR* GId = TEXT("id");
+const TCHAR* GName = TEXT("name");
+const TCHAR* GValue = TEXT("value");
+const TCHAR* GProperties = TEXT("properties");
+const TCHAR* GType = TEXT("type");
+const TCHAR* GAccess = TEXT("access");
+const TCHAR* GReadOnly = TEXT("readOnly");
+const TCHAR* GReadWrite = TEXT("readWrite");
+const TCHAR* GEnumOptions = TEXT("enumOptions");
+const TCHAR* GCurrentValue = TEXT("currentValue");
+const TCHAR* GMin = TEXT("min");
+const TCHAR* GMax = TEXT("max");
+const TCHAR* GGet = TEXT("get");
+const TCHAR* GSet = TEXT("set");
+const TCHAR* GCommands = TEXT("commands");
+const TCHAR* GParameters = TEXT("parameters");
+const TCHAR* GExecute = TEXT("execute");
+const TCHAR* GOptional = TEXT("optional");
+const TCHAR* GReturnType = TEXT("returnType");
+const TCHAR* GDefaultValue = TEXT("defaultValue");
+const TCHAR* GEvents = TEXT("events");
+const TCHAR* GArguments = TEXT("arguments");
+const TCHAR* GSubscribe = TEXT("subscribe");
+const TCHAR* GUnsubscribe = TEXT("unsubscribe");
+const TCHAR* GBoolean = TEXT("boolean");
+const TCHAR* GInteger = TEXT("integer");
+const TCHAR* GFloat = TEXT("float");
+const TCHAR* GString = TEXT("string");
+const TCHAR* GEnumeration = TEXT("enumeration");
+} // namespace UE::CaptureManager::CPS::Capabilities

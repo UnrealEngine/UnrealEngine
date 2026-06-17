@@ -14,6 +14,32 @@
 
 #define UE_API INTERCHANGEFACTORYNODES_API
 
+/** Mirrors ENaniteShapePreservation from Engine/EngineTypes.h */
+UENUM()
+enum class EInterchangeNaniteShapePreservation : int32
+{
+	None,
+	PreserveArea,
+	Voxelize
+};
+
+/** Mirrors ENaniteGenerateFallback from Engine/EngineTypes.h */
+UENUM()
+enum class EInterchangeNaniteGenerateFallback : int32
+{
+	PlatformDefault,
+	Enabled
+};
+
+/** Mirrors ENaniteFallbackTarget from Engine/EngineTypes.h */
+UENUM()
+enum class EInterchangeNaniteFallbackTarget : int32
+{
+	Auto,
+	PercentTriangles,
+	RelativeError
+};
+
 namespace UE
 {
 	namespace Interchange
@@ -232,6 +258,139 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
 	UE_API bool GetCustomSubstituteUID(FString& AttributeValue) const;
 
+	// Nanite Build Settings
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteExplicitTangents(bool& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteExplicitTangents(const bool& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteLerpUVs(bool& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteLerpUVs(const bool& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteSeparable(bool& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteSeparable(const bool& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteVoxelNDF(bool& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteVoxelNDF(const bool& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteVoxelOpacity(bool& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteVoxelOpacity(const bool& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteShapePreservation(int32& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteShapePreservation(const int32& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNanitePositionPrecision(int32& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNanitePositionPrecision(const int32& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteNormalPrecision(int32& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteNormalPrecision(const int32& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteTangentPrecision(int32& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteTangentPrecision(const int32& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteBoneWeightPrecision(int32& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteBoneWeightPrecision(const int32& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteTargetMinimumResidencyInKB(int32& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteTargetMinimumResidencyInKB(const int32& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteKeepPercentTriangles(float& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteKeepPercentTriangles(const float& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteTrimRelativeError(float& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteTrimRelativeError(const float& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteGenerateFallback(int32& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteGenerateFallback(const int32& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteFallbackTarget(int32& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteFallbackTarget(const int32& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteFallbackPercentTriangles(float& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteFallbackPercentTriangles(const float& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteFallbackRelativeError(float& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteFallbackRelativeError(const float& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteMaxEdgeLengthFactor(float& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteMaxEdgeLengthFactor(const float& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteNumRays(int32& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteNumRays(const int32& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteVoxelLevel(int32& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteVoxelLevel(const int32& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteRayBackUp(float& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteRayBackUp(const float& AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomNaniteDisplacementUVChannel(int32& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomNaniteDisplacementUVChannel(const int32& AttributeValue, bool bAddApplyDelegate = true);
 
 private:
 	UE_API virtual void FillAssetClassFromAttribute() override;
@@ -252,6 +411,29 @@ private:
 	const UE::Interchange::FAttributeKey Macro_CustomAutoComputeLODScreenSizesKey = UE::Interchange::FAttributeKey(TEXT("AutoComputeLODScreenSizes"));
 	const UE::Interchange::FAttributeKey Macro_CustomSubstituteUIDKey = UE::Interchange::FAttributeKey(TEXT("SubstituteUID"));
 
+	// Nanite build settings attribute keys
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteExplicitTangentsKey = UE::Interchange::FAttributeKey(TEXT("NaniteExplicitTangents"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteLerpUVsKey = UE::Interchange::FAttributeKey(TEXT("NaniteLerpUVs"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteSeparableKey = UE::Interchange::FAttributeKey(TEXT("NaniteSeparable"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteVoxelNDFKey = UE::Interchange::FAttributeKey(TEXT("NaniteVoxelNDF"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteVoxelOpacityKey = UE::Interchange::FAttributeKey(TEXT("NaniteVoxelOpacity"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteShapePreservationKey = UE::Interchange::FAttributeKey(TEXT("NaniteShapePreservation"));
+	const UE::Interchange::FAttributeKey Macro_CustomNanitePositionPrecisionKey = UE::Interchange::FAttributeKey(TEXT("NanitePositionPrecision"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteNormalPrecisionKey = UE::Interchange::FAttributeKey(TEXT("NaniteNormalPrecision"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteTangentPrecisionKey = UE::Interchange::FAttributeKey(TEXT("NaniteTangentPrecision"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteBoneWeightPrecisionKey = UE::Interchange::FAttributeKey(TEXT("NaniteBoneWeightPrecision"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteTargetMinimumResidencyInKBKey = UE::Interchange::FAttributeKey(TEXT("NaniteTargetMinimumResidencyInKB"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteKeepPercentTrianglesKey = UE::Interchange::FAttributeKey(TEXT("NaniteKeepPercentTriangles"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteTrimRelativeErrorKey = UE::Interchange::FAttributeKey(TEXT("NaniteTrimRelativeError"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteGenerateFallbackKey = UE::Interchange::FAttributeKey(TEXT("NaniteGenerateFallback"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteFallbackTargetKey = UE::Interchange::FAttributeKey(TEXT("NaniteFallbackTarget"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteFallbackPercentTrianglesKey = UE::Interchange::FAttributeKey(TEXT("NaniteFallbackPercentTriangles"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteFallbackRelativeErrorKey = UE::Interchange::FAttributeKey(TEXT("NaniteFallbackRelativeError"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteMaxEdgeLengthFactorKey = UE::Interchange::FAttributeKey(TEXT("NaniteMaxEdgeLengthFactor"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteNumRaysKey = UE::Interchange::FAttributeKey(TEXT("NaniteNumRays"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteVoxelLevelKey = UE::Interchange::FAttributeKey(TEXT("NaniteVoxelLevel"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteRayBackUpKey = UE::Interchange::FAttributeKey(TEXT("NaniteRayBackUp"));
+	const UE::Interchange::FAttributeKey Macro_CustomNaniteDisplacementUVChannelKey = UE::Interchange::FAttributeKey(TEXT("NaniteDisplacementUVChannel"));
 
 	UE::Interchange::TArrayAttributeHelper<float> LODScreenSizes;
 	UE::Interchange::TArrayAttributeHelper<FString> SocketUids;
@@ -284,6 +466,52 @@ protected:
 	UE_API bool FillCustomDistanceFieldReplacementMeshFromAsset(UObject* Asset);
 	UE_API bool ApplyCustomMaxLumenMeshCardsToAsset(UObject* Asset) const;
 	UE_API bool FillCustomMaxLumenMeshCardsFromAsset(UObject* Asset);
+
+	// Nanite build settings Apply/Fill
+	UE_API bool ApplyCustomNaniteExplicitTangentsToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteExplicitTangentsFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteLerpUVsToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteLerpUVsFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteSeparableToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteSeparableFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteVoxelNDFToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteVoxelNDFFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteVoxelOpacityToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteVoxelOpacityFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteShapePreservationToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteShapePreservationFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNanitePositionPrecisionToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNanitePositionPrecisionFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteNormalPrecisionToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteNormalPrecisionFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteTangentPrecisionToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteTangentPrecisionFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteBoneWeightPrecisionToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteBoneWeightPrecisionFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteTargetMinimumResidencyInKBToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteTargetMinimumResidencyInKBFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteKeepPercentTrianglesToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteKeepPercentTrianglesFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteTrimRelativeErrorToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteTrimRelativeErrorFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteGenerateFallbackToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteGenerateFallbackFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteFallbackTargetToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteFallbackTargetFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteFallbackPercentTrianglesToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteFallbackPercentTrianglesFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteFallbackRelativeErrorToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteFallbackRelativeErrorFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteMaxEdgeLengthFactorToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteMaxEdgeLengthFactorFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteNumRaysToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteNumRaysFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteVoxelLevelToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteVoxelLevelFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteRayBackUpToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteRayBackUpFromAsset(UObject* Asset);
+	UE_API bool ApplyCustomNaniteDisplacementUVChannelToAsset(UObject* Asset) const;
+	UE_API bool FillCustomNaniteDisplacementUVChannelFromAsset(UObject* Asset);
 
 #if WITH_ENGINE
 	TSubclassOf<UStaticMesh> AssetClass;

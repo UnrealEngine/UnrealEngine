@@ -20,9 +20,9 @@ public:
 
 	DECLARE_DELEGATE_OneParam(FOnProcess, T InElem)
 
-	TQueueRunner(FOnProcess InProcess)
+	TQueueRunner(FOnProcess InOnProcess = nullptr)
 		: bRunning(false)
-		, OnProcess(MoveTemp(InProcess))
+		, OnProcess(MoveTemp(InOnProcess))
 	{
 		Thread.Reset(FRunnableThread::Create(this, TEXT("Queue Runner"), 128 * 1024, TPri_Normal, FPlatformAffinity::GetPoolThreadMask()));
 	}

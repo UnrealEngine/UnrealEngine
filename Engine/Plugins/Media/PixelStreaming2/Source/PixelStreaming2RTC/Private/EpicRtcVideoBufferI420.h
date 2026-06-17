@@ -26,6 +26,14 @@ namespace UE::PixelStreaming2
 		// End FEpicRtcVideoBuffer
 
 		// Begin EpicRtcVideoBufferInterface
+#if PLATFORM_ANDROID
+		// Android uses the internal EpicRtc buffers so we report I420 format here
+		virtual EpicRtcPixelFormat GetFormat() override
+		{
+			return EpicRtcPixelFormat::I420;
+		}
+#endif
+
 		virtual void* GetData() override
 		{
 			return Buffer->GetMutableData();

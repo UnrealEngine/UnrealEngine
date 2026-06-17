@@ -453,26 +453,27 @@ struct FExportMaterialCompiler : public FProxyMaterialCompiler
 	virtual EMaterialCompilerType GetCompilerType() const override { return EMaterialCompilerType::MaterialProxy; }
 };
 
-
-class FExportMaterialProxy : public FMaterial, public FMaterialRenderProxy
+class FExportMaterialProxy : public FEditorMaterialResourceBase, public FMaterialRenderProxy
 {
 public:
 	FExportMaterialProxy()
-		: FMaterial()
+		: FEditorMaterialResourceBase()
 		, FMaterialRenderProxy(TEXT("FExportMaterialProxy"))
 	{
 		SetQualityLevelProperties(GMaxRHIShaderPlatform);
 	}
 
 	FExportMaterialProxy(UMaterialInterface* InMaterialInterface, EMaterialProperty InPropertyToCompile)
-		: FMaterial()
+		: FEditorMaterialResourceBase()
 		, FMaterialRenderProxy(GetPathNameSafe(InMaterialInterface->GetMaterial()))
 		, MaterialInterface(InMaterialInterface)
 		, PropertyToCompile(InPropertyToCompile)
 	{
 		SetQualityLevelProperties(GMaxRHIShaderPlatform);
 		Material = InMaterialInterface->GetMaterial();
-		ReferencedTextures = InMaterialInterface->GetReferencedTextures();
+		ReferencedTextures = InMaterialInterface->GetDefaultTextures();
+		ReferencedTextureCollections = MaterialInterface->GetReferencedTextureCollections();
+
 		FPlatformMisc::CreateGuid(Id);
 
 		FMaterialResource* Resource = InMaterialInterface->GetMaterialResource(GMaxRHIShaderPlatform);
@@ -532,11 +533,6 @@ public:
 	{
 		// Always cache - decreases performance but avoids missing shaders during exports.
 		return true;
-	}
-
-	virtual TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const override
-	{
-		return ReferencedTextures;
 	}
 
 	////////////////
@@ -632,7 +628,7 @@ public:
 		else if (Property == MP_WorldPositionOffset || Property == MP_Displacement)
 		{
 			//This property MUST return 0 as a default or during the process of rendering textures out for lightmass to use, pixels will be off by 1.
-			return Compiler->Constant(0.0f);
+			return Compiler->Constant3(0.0f, 0.0f, 0.0f);
 		}
 		else if (Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7)
 		{
@@ -653,7 +649,9 @@ public:
 		}
 		else
 		{
-			return Compiler->Constant(1.0f);
+			// Return the proper default value for each property so the translator doesn't
+			// falsely detect usage of features like WPO, anisotropy, etc.
+			return FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Property);
 		}
 	}
 
@@ -796,7 +794,6 @@ private:
 	/** The material interface for this proxy */
 	UMaterialInterface* MaterialInterface;
 	UMaterial* Material;	
-	TArray<TObjectPtr<UObject>> ReferencedTextures;
 	/** The property to compile for rendering the sample */
 	EMaterialProperty PropertyToCompile;
 	FGuid Id;
@@ -858,6 +855,7 @@ static void RenderSceneToTexture(
 	ViewFamily.EngineShowFlags.SetVisualizeBuffer(true);
 	ViewFamily.EngineShowFlags.SetTonemapper(false);
 	ViewFamily.EngineShowFlags.SetScreenPercentage(false);
+	ViewFamily.EngineShowFlags.SetMegaLights(false);
 
 	FSceneViewStateReference ViewState;
 	ViewState.Allocate(Scene->GetFeatureLevel());
@@ -939,7 +937,7 @@ static void RenderSceneToTextures(
 			}
 			else
 			{
-				UE_LOG(LogMaterialUtilities, Error, TEXT("RenderSceneToTextures - Ignoring unsupported property"));
+				UE_LOGF(LogMaterialUtilities, Error, "RenderSceneToTextures - Ignoring unsupported property");
 			}
 		}
 	}
@@ -999,11 +997,6 @@ FIntPoint FMaterialUtilities::FindMaxTextureSize(UMaterialInterface* InMaterialI
 bool FMaterialUtilities::SupportsExport(bool bIsOpaque, EMaterialProperty InMaterialProperty)
 {
 	return FExportMaterialProxy::WillFillData(bIsOpaque, InMaterialProperty);
-}
-
-bool FMaterialUtilities::SupportsExport(EBlendMode InBlendMode, EMaterialProperty InMaterialProperty)
-{
-	return FExportMaterialProxy::WillFillData(IsOpaqueBlendMode(InBlendMode), InMaterialProperty);
 }
 
 static bool ExportLandscapeMaterial(const ALandscapeProxy* InLandscape, const TSet<FPrimitiveComponentId>& ShowOnlyPrimitives, const TSet<FPrimitiveComponentId>& HiddenPrimitives, FFlattenMaterial& OutFlattenMaterial)
@@ -1066,7 +1059,7 @@ bool FMaterialUtilities::ExportLandscapeMaterial(const ALandscapeProxy* InLandsc
 	
 	if (!bExportSuccess)
 	{
-		UE_LOG(LogMaterialUtilities, Warning, TEXT("ExportLandscapeMaterial: Failed to export material for the provided ALandcapeProxy (%s)"), InLandscape ? *InLandscape->GetName() : TEXT("<null>"));
+		UE_LOGF(LogMaterialUtilities, Warning, "ExportLandscapeMaterial: Failed to export material for the provided ALandcapeProxy (%ls)", InLandscape ? *InLandscape->GetName() : TEXT("<null>"));
 	}
 
 	return bExportSuccess;
@@ -1083,7 +1076,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 	// In case outer is null BaseName has to be long package name
 	if (InOuter == nullptr && FPackageName::IsShortPackageName(BaseName))
 	{
-		UE_LOG(LogMaterialUtilities, Warning, TEXT("Invalid long package name: '%s'."), *BaseName);
+		UE_LOGF(LogMaterialUtilities, Warning, "Invalid long package name: '%ls'.", *BaseName);
 		return nullptr;
 	}
 
@@ -1518,7 +1511,7 @@ UMaterialInstanceConstant* FMaterialUtilities::CreateInstancedMaterial(UMaterial
 	// In case outer is null BaseName has to be long package name
 	if (InOuter == nullptr && FPackageName::IsShortPackageName(BaseName))
 	{
-		UE_LOG(LogMaterialUtilities, Warning, TEXT("Invalid long package name: '%s'."), *BaseName);
+		UE_LOGF(LogMaterialUtilities, Warning, "Invalid long package name: '%ls'.", *BaseName);
 		return nullptr;
 	}
 
@@ -1679,7 +1672,7 @@ FFlattenMaterial FMaterialUtilities::CreateFlattenMaterialWithSettings(const FMa
 	}
 	else
 	{
-		UE_LOG(LogMaterialUtilities, Error, TEXT("Unsupported TextureSizingType value. You should resolve the material texture size first with ResolveTextureSize()"));
+		UE_LOGF(LogMaterialUtilities, Error, "Unsupported TextureSizingType value. You should resolve the material texture size first with ResolveTextureSize()");
 	}
 
 	return Material;
@@ -2192,11 +2185,11 @@ void FMaterialUtilities::FExportErrorManager::OutputToLog()
 
 				if (CurrentMaterial == CurrentMaterial->GetMaterial())
 				{
-					UE_LOG(TextureStreamingBuild, Verbose, TEXT("Incomplete texcoord scale analysis for %s%s: %s"), *CurrentMaterial->GetName(), *SimilarCount, *TextureErrors);
+					UE_LOGF(TextureStreamingBuild, Verbose, "Incomplete texcoord scale analysis for %ls%ls: %ls", *CurrentMaterial->GetName(), *SimilarCount, *TextureErrors);
 				}
 				else
 				{
-					UE_LOG(TextureStreamingBuild, Verbose, TEXT("Incomplete texcoord scale analysis for %s, UMaterial=%s%s: %s"), *CurrentMaterial->GetName(), *CurrentMaterial->GetMaterial()->GetName(), *SimilarCount, *TextureErrors);
+					UE_LOGF(TextureStreamingBuild, Verbose, "Incomplete texcoord scale analysis for %ls, UMaterial=%ls%ls: %ls", *CurrentMaterial->GetName(), *CurrentMaterial->GetMaterial()->GetName(), *SimilarCount, *TextureErrors);
 				}
 			}
 
@@ -2796,7 +2789,7 @@ int32 FMaterialUtilities::GetTextureSizeFromTargetTexelDensity(double InMesh3DAr
 	int32 TextureSize = ComputeTextureSizeFromTexelRatio(TexelRatio, InTargetTexelDensity);
 	if (TextureSize > MaxTextureSize)
 	{
-		UE_LOG(LogMaterialUtilities, Warning, TEXT("Mesh would require %d x %d textures, clamping down to maximum (%d x %d)"), TextureSize, TextureSize, MaxTextureSize, MaxTextureSize);
+		UE_LOGF(LogMaterialUtilities, Warning, "Mesh would require %d x %d textures, clamping down to maximum (%d x %d)", TextureSize, TextureSize, MaxTextureSize, MaxTextureSize);
 	}
 
 	return FMath::Clamp(TextureSize, MinTextureSize, MaxTextureSize);

@@ -43,7 +43,7 @@ bool FGameMenuPage::InitialiseRootMenu(APlayerController* InPCOwner, const FStri
 	StylePath.RemoveFromEnd("/");
 	FGameMenuBuilderStyle::Initialize(StylePath);
 
-	FString InStyleName2(TEXT("/Game/UI/Styles/PlatformerMenuStyle"));
+	FString InStyleName2("/Game/UI/Styles/PlatformerMenuStyle");
 	bool bResult = false;
 	if (InGameViewport)
 	{

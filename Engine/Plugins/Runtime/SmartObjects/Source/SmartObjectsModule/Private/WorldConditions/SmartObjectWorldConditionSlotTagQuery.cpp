@@ -8,19 +8,17 @@
 
 #define LOCTEXT_NAMESPACE "SmartObjects"
 
-#if WITH_EDITOR
 FText FSmartObjectWorldConditionSlotTagQuery::GetDescription() const
 {
 	return LOCTEXT("SlotTagQueryDesc", "Match Runtime Slot Tags");
 }
-#endif // WITH_EDITOR
 
 bool FSmartObjectWorldConditionSlotTagQuery::Initialize(const UWorldConditionSchema& Schema)
 {
 	const USmartObjectWorldConditionSchema* SmartObjectSchema = Cast<USmartObjectWorldConditionSchema>(&Schema);
 	if (!SmartObjectSchema)
 	{
-		UE_LOG(LogSmartObject, Error, TEXT("SmartObjectWorldConditionSlotTagQuery: Expecting schema based on SmartObjectWorldConditionSchema."));
+		UE_LOGF(LogSmartObject, Error, "SmartObjectWorldConditionSlotTagQuery: Expecting schema based on SmartObjectWorldConditionSchema.");
 		return false;
 	}
 

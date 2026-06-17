@@ -8,8 +8,10 @@
 #include "Editor.h"
 #include "EngineUtils.h"
 #include "Factories.h"
+#include "Kismet/KismetMaterialLibrary.h"
 #include "LevelEditor.h"
 #include "LevelEditorSubsystem.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "ScopedTransaction.h"
 #include "SPositiveActionButton.h"
 #include "UnrealExporter.h"
@@ -17,12 +19,21 @@
 #include "Exporters/Exporter.h"
 #include "Filters/SBasicFilterBar.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "CompositeAnalytics.h"
+#include "CompositeEditorStyle.h"
+#include "MediaProfileMenus.h"
 #include "Layers/CompositeLayerBase.h"
 #include "SLevelViewport.h"
 #include "Styling/SlateIconFinder.h"
+#include "Styling/StyleColors.h"
 #include "Styling/ToolBarStyle.h"
 #include "UObject/Class.h"
+#include "UObject/SoftObjectPath.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
@@ -37,7 +48,63 @@ namespace CompositePanelLayerTree
 	static const FName LayerTreeColumn_Name = "Name";
 	static const FName LayerTreeColumn_Type = "Type";
 	static const FName LayerTreeColumn_Operation = "Operation";
+
+	static const FLazyName MeshVisualizationParameterName(TEXT("MeshVisualization"));
+	static const FSoftObjectPath MPCCompositePath(TEXT("/Composite/Materials/MPC_Composite.MPC_Composite"));
 }
+
+/** Toolbar combo button that opens a radio menu of ECompositeMeshVisualizationMode entries. */
+class SCompositeMeshVisualizationToolBarButton : public SCompoundWidget
+{
+public:
+	DECLARE_DELEGATE_RetVal(TSharedRef<SWidget>, FOnGetMenuContent)
+
+	SLATE_BEGIN_ARGS(SCompositeMeshVisualizationToolBarButton) {}
+		SLATE_ARGUMENT(FText, ToolTipText)
+		SLATE_ARGUMENT(const FSlateBrush*, IconBrush)
+		SLATE_ATTRIBUTE(FSlateColor, IconColor)
+		SLATE_EVENT(FOnGetMenuContent, OnGetMenuContent)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs)
+	{
+		OnGetMenuContent = InArgs._OnGetMenuContent;
+
+		SetToolTipText(InArgs._ToolTipText);
+
+		// Compose a combo style whose outer button uses the raised (transparent-normal) button style so the
+		// background brightness matches the pilot toggle next to it.
+		const FToolBarStyle& RaisedToolbarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("ViewportToolbar.Raised");
+		ComboStyle = FComboButtonStyle(RaisedToolbarStyle.ComboButtonStyle)
+			.SetButtonStyle(RaisedToolbarStyle.ButtonStyle);
+
+		ChildSlot
+		[
+			SNew(SComboButton)
+			.ContentPadding(FMargin(2.0f, 4.0f))
+			.ComboButtonStyle(&ComboStyle)
+			.HasDownArrow(true)
+			.OnGetMenuContent(this, &SCompositeMeshVisualizationToolBarButton::HandleGetMenuContent)
+			.ButtonContent()
+			[
+				SNew(SImage)
+				.Image(InArgs._IconBrush)
+				.ColorAndOpacity(InArgs._IconColor)
+			]
+		];
+	}
+
+private:
+	TSharedRef<SWidget> HandleGetMenuContent()
+	{
+		return OnGetMenuContent.IsBound() ? OnGetMenuContent.Execute() : SNullWidget::NullWidget;
+	}
+
+	FOnGetMenuContent OnGetMenuContent;
+
+	/** Composed combo style with the raised ButtonStyle grafted onto the raised ComboButtonStyle; storage must outlive the SComboButton. */
+	FComboButtonStyle ComboStyle;
+};
 
 /** Toolbar widget that contains filtering, the add button, and the settings button */
 class SCompositePanelLayerTreeToolbar : public SCompoundWidget
@@ -49,12 +116,15 @@ private:
 public:
 	DECLARE_DELEGATE_OneParam(FOnPilotCameraToggled, bool);
 	DECLARE_DELEGATE_OneParam(FOnLayerAdded, const UClass*)
-	
+	DECLARE_DELEGATE_OneParam(FOnMeshVisualizationModeChanged, ECompositeMeshVisualizationMode)
+
 	SLATE_BEGIN_ARGS(SCompositePanelLayerTreeToolbar) {}
 		SLATE_ATTRIBUTE(bool, CanAddLayer)
 		SLATE_ATTRIBUTE(bool, CanPilotCamera)
 		SLATE_ATTRIBUTE(bool, IsPilotingCamera)
+		SLATE_ATTRIBUTE(ECompositeMeshVisualizationMode, MeshVisualizationMode)
 		SLATE_EVENT(FOnPilotCameraToggled, OnPilotCameraToggled)
+		SLATE_EVENT(FOnMeshVisualizationModeChanged, OnMeshVisualizationModeChanged)
 		SLATE_EVENT(FSimpleDelegate, OnFilterChanged)
 		SLATE_EVENT(FSimpleDelegate, OnCompositeActorAdded)
 		SLATE_EVENT(FOnLayerAdded, OnLayerAdded)
@@ -64,7 +134,9 @@ public:
 	{
 		IsPilotingCamera = InArgs._IsPilotingCamera;
 		CanAddLayer = InArgs._CanAddLayer;
+		MeshVisualizationMode = InArgs._MeshVisualizationMode;
 		OnPilotCameraToggled = InArgs._OnPilotCameraToggled;
+		OnMeshVisualizationModeChanged = InArgs._OnMeshVisualizationModeChanged;
 		OnFilterChanged = InArgs._OnFilterChanged;
 		OnCompositeActorAdded = InArgs._OnCompositeActorAdded;
 		OnLayerAdded = InArgs._OnLayerAdded;
@@ -82,6 +154,7 @@ public:
 
 				+SHorizontalBox::Slot()
 				.AutoWidth()
+				.VAlign(VAlign_Center)
 				.Padding(0.0f, 0.0f, 4.0f, 0.0f)
 				[
 					SNew(SPositiveActionButton)
@@ -93,10 +166,11 @@ public:
 
 				+SHorizontalBox::Slot()
 				.AutoWidth()
+				.VAlign(VAlign_Center)
 				.Padding(4.f, 0.f, 4.f, 0.f)
 				[
 					SNew(SCheckBox)
-					.Padding(4.0)
+					.Padding(FMargin(8.0f, 8.0f))
 					.Style(&FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("ViewportToolbar.Raised").ToggleButton)
 					.Type(ESlateCheckBoxType::ToggleButton)
 					.ToolTipText(LOCTEXT("PilotButtonToolTip", "Pilot the camera actor associated with the selected composite actor"))
@@ -114,6 +188,34 @@ public:
 						.Image(FAppStyle::GetBrush("LevelViewport.PilotSelectedActor"))
 						.ColorAndOpacity(FSlateColor::UseForeground())
 					]
+				]
+
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0.f, 0.f, 4.f, 0.f)
+				[
+					SNew(SCompositeMeshVisualizationToolBarButton)
+					.ToolTipText(LOCTEXT("MeshVisualizationButtonToolTip",
+						"Composite mesh visualization mode.\n\n"
+						"Drives the scalar parameter \"MeshVisualization\" on the material parameter collection MPC_Composite (0 = off, 1 = on).\n\n"
+						"The default plugin composite-mesh materials sample this parameter to overlay a debug UV grid. "
+						"Custom materials can opt in by sampling the same parameter on MPC_Composite and using the "
+						"MF_CompositeMeshVizGrid material function to generate the grid mask."))
+					.IconBrush(FCompositeEditorStyle::Get().GetBrush("CompositeEditor.CompositeMeshVisualization"))
+					.IconColor_Lambda([this]() -> FSlateColor
+					{
+						return MeshVisualizationMode.Get(ECompositeMeshVisualizationMode::Disabled) != ECompositeMeshVisualizationMode::Disabled
+							? FSlateColor(FStyleColors::AccentBlue)
+							: FSlateColor::UseForeground();
+					})
+					.OnGetMenuContent(this, &SCompositePanelLayerTreeToolbar::GetMeshVisualizationMenuContent)
+				]
+
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0.f, 0.f, 4.f, 0.f)
+				[
+					UE::MediaProfile::Menus::CreateMediaProfileToolBarButton(LOCTEXT("MediaProfileToolBarButtonTooltip", "Open or select a media profile"))
 				]
 				
 				+SHorizontalBox::Slot()
@@ -179,7 +281,7 @@ private:
 				
 			if (UCompositeLayerBase* CompositeLayer = InItem->GetCompositeLayer())
 			{
-				OutStrings.Add(CompositeLayer->Name);
+				OutStrings.Add(CompositeLayer->GetDisplayName());
 				OutStrings.Add(CompositeLayer->GetClass()->GetDisplayNameText().ToString());
 			}
 		}));
@@ -227,7 +329,7 @@ private:
 			
 			MenuBuilder.AddMenuEntry(
 				BaseLayerType->GetDisplayNameText(),
-				TAttribute<FText>(),
+				BaseLayerType->GetToolTipText(),
 				FSlateIconFinder::FindIconForClass(BaseLayerType),
 				FUIAction(
 					FExecuteAction::CreateSP(this, &SCompositePanelLayerTreeToolbar::AddLayer, BaseLayerType),
@@ -256,7 +358,7 @@ private:
 
 				MenuBuilder.AddMenuEntry(
 					ChildLayerType->GetDisplayNameText(),
-					TAttribute<FText>(),
+					ChildLayerType->GetToolTipText(),
 					FSlateIconFinder::FindIconForClass(ChildLayerType),
 					FUIAction(
 						FExecuteAction::CreateSP(this, &SCompositePanelLayerTreeToolbar::AddLayer, ChildLayerType),
@@ -266,6 +368,54 @@ private:
 
 		MenuBuilder.EndSection();
 		
+		return MenuBuilder.MakeWidget();
+	}
+
+	/** Builds the composite mesh visualization radio menu. */
+	TSharedRef<SWidget> GetMeshVisualizationMenuContent()
+	{
+		constexpr bool bCloseMenuAfterSelection = true;
+		FMenuBuilder MenuBuilder(bCloseMenuAfterSelection, nullptr);
+
+		MenuBuilder.BeginSection("CompositeMeshVisualization", LOCTEXT("MeshVisualizationSectionLabel", "Composite Mesh Visualization"));
+		{
+			auto MakeEntry = [this, &MenuBuilder](ECompositeMeshVisualizationMode InMode, const FText& Label, const FText& ToolTip)
+			{
+				MenuBuilder.AddMenuEntry(
+					Label,
+					ToolTip,
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([this, InMode]
+						{
+							OnMeshVisualizationModeChanged.ExecuteIfBound(InMode);
+						}),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateLambda([this, InMode]
+						{
+							return MeshVisualizationMode.Get(ECompositeMeshVisualizationMode::Disabled) == InMode;
+						})),
+					NAME_None,
+					EUserInterfaceActionType::RadioButton);
+			};
+
+			MakeEntry(
+				ECompositeMeshVisualizationMode::Disabled,
+				LOCTEXT("MeshVisualizationDisabled", "Disable Visualization"),
+				LOCTEXT("MeshVisualizationDisabledToolTip", "Composite mesh visualization is off."));
+
+			MakeEntry(
+				ECompositeMeshVisualizationMode::EnabledWhenNotPiloting,
+				LOCTEXT("MeshVisualizationEnabledWhenNotPiloting", "Visualize When Not Piloting"),
+				LOCTEXT("MeshVisualizationEnabledWhenNotPilotingToolTip", "Show the composite mesh debug grid only when the active composite actor's camera is not being piloted."));
+
+			MakeEntry(
+				ECompositeMeshVisualizationMode::Enabled,
+				LOCTEXT("MeshVisualizationEnabled", "Always Visualize"),
+				LOCTEXT("MeshVisualizationEnabledToolTip", "Always show the composite mesh debug grid."));
+		}
+		MenuBuilder.EndSection();
+
 		return MenuBuilder.MakeWidget();
 	}
 
@@ -293,11 +443,15 @@ private:
 
 	/** Gets whether there is a valid composite actor that a layer can be added to */
 	TAttribute<bool> CanAddLayer;
-	
+
+	/** Attribute used to query the current composite mesh visualization mode from the editor settings */
+	TAttribute<ECompositeMeshVisualizationMode> MeshVisualizationMode;
+
 	/** Manages the text filter that has been entered into the filter text box */
 	TSharedPtr<FCompositeLayersFilter> TextFilter;
 
 	FOnPilotCameraToggled OnPilotCameraToggled;
+	FOnMeshVisualizationModeChanged OnMeshVisualizationModeChanged;
 	FSimpleDelegate OnFilterChanged;
 	FSimpleDelegate OnCompositeActorAdded;
 	FOnLayerAdded OnLayerAdded;
@@ -336,7 +490,7 @@ private:
 			{
 				if (UCompositeLayerBase* CompositeLayer = PinnedItem->GetCompositeLayer())
 				{
-					const FString LayerName = !CompositeLayer->Name.IsEmpty() ? CompositeLayer->Name : CompositeLayer->GetName();
+					const FString LayerName = !CompositeLayer->GetDisplayName().IsEmpty() ? CompositeLayer->GetDisplayName() : CompositeLayer->GetName();
 					const FSlateBrush* LayerIcon = FSlateIconFinder::FindIconForClass(CompositeLayer->GetClass()).GetIcon();
 					SetToolTip(FText::FromString(LayerName), LayerIcon);
 				}
@@ -397,8 +551,10 @@ private:
 				[
 					SNew(SCheckBox)
 						.Style(FAppStyle::Get(), "RadioButton")
+						.ToolTipText(LOCTEXT("ItemActiveTooltip", "Activate this composite actor (only one can be active at a time)"))
 						.Visibility(this, &SCompositePanelLayerTreeItemRow::IsItemActiveVisible)
 						.IsChecked(this, &SCompositePanelLayerTreeItemRow::IsItemActive)
+						.IsEnabled(this, &SCompositePanelLayerTreeItemRow::IsItemActiveEnabled)
 						.OnCheckStateChanged(this, &SCompositePanelLayerTreeItemRow::OnIsItemActiveChanged)
 				];
 		}
@@ -409,6 +565,7 @@ private:
 				.Padding(ColumnHorizontalPadding, 0.0f)
 				[
 					SNew(SCheckBox)
+						.ToolTipText(LOCTEXT("ItemEnabledTooltip", "Enable rendering of this layer"))
 						.IsChecked(this, &SCompositePanelLayerTreeItemRow::IsItemEnabled)
 						.OnCheckStateChanged(this, &SCompositePanelLayerTreeItemRow::OnIsItemEnabledChanged)
 				];
@@ -420,6 +577,7 @@ private:
 				.Padding(ColumnHorizontalPadding, 0.0f)
 				[
 					SAssignNew(SoloButtonImage, SImage).Image(FAppStyle::GetBrush("MediaAsset.AssetActions.Solo.Small"))
+					.ToolTipText(LOCTEXT("ItemSoloTooltip", "Solo this layer (hides all others)"))
 					.ColorAndOpacity_Raw(this, &SCompositePanelLayerTreeItemRow::GetItemSoloIconColor)
 					.OnMouseButtonDown(this, &SCompositePanelLayerTreeItemRow::OnItemSoloIconMouseButtonDown)
 				];
@@ -454,6 +612,7 @@ private:
 				[
 					SAssignNew(NameTextBlock, SInlineEditableTextBlock)
 					.Text(this, &SCompositePanelLayerTreeItemRow::GetItemName)
+					.ToolTipText(this, &SCompositePanelLayerTreeItemRow::GetItemToolTip)
 					.OnTextCommitted(this, &SCompositePanelLayerTreeItemRow::OnItemNameChanged)
 					.IsSelected(FIsSelected::CreateSP(this, &SCompositePanelLayerTreeItemRow::IsSelectedExclusively))
 				];
@@ -464,7 +623,9 @@ private:
 				.BorderImage(FAppStyle::GetBrush("NoBorder"))
 				.Padding(ColumnHorizontalPadding, 0.0f)
 				[
-					SNew(STextBlock).Text(this, &SCompositePanelLayerTreeItemRow::GetItemType)
+					SNew(STextBlock)
+					.Text(this, &SCompositePanelLayerTreeItemRow::GetItemType)
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				];
 		}
 		else if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Operation)
@@ -473,7 +634,9 @@ private:
 				.BorderImage(FAppStyle::GetBrush("NoBorder"))
 				.Padding(ColumnHorizontalPadding, 0.0f)
 				[
-					SNew(STextBlock).Text(this, &SCompositePanelLayerTreeItemRow::GetItemOperation)
+					SNew(STextBlock)
+					.Text(this, &SCompositePanelLayerTreeItemRow::GetItemOperation)
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				];
 		}
 		
@@ -499,10 +662,21 @@ private:
 	{
 		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
 		{
-			return CompositeActor->IsActive() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			return CompositeActor->GetIsActive() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 		}
 
 		return ECheckBoxState::Unchecked;
+	}
+
+	/** Gets the checkbox enabled state for the row item's Active flag */
+	bool IsItemActiveEnabled() const
+	{
+		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
+		{
+			return CompositeActor->IsInVPRole();
+		}
+
+		return true;
 	}
 
 	/** Raised when the row item's Active radiobox has changed state */
@@ -512,7 +686,7 @@ private:
 		{
 			const bool bIsActive = (InCheckBoxState == ECheckBoxState::Checked);
 			// No transactions, the property is non-transactional
-			CompositeActor->SetActive(bIsActive);
+			CompositeActor->SetIsActive(bIsActive);
 			OnCompositeActorActivated.ExecuteIfBound(bIsActive ? CompositeActor : nullptr);
 		}
 	}
@@ -524,7 +698,7 @@ private:
 		{
 			if (UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
 			{
-				return CompositeLayer->IsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				return CompositeLayer->GetIsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			}
 			
 			// In the case where there is a valid layer index, but the layer itself is null
@@ -533,7 +707,7 @@ private:
 
 		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
 		{
-			return CompositeActor->IsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			return CompositeActor->GetIsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 		}
 		
 		return ECheckBoxState::Unchecked;
@@ -549,20 +723,20 @@ private:
 				FScopedTransaction SetEnabledTransaction(LOCTEXT("SetEnabledTransaction", "Set Enabled"));
 				CompositeLayer->Modify();
 
-				CompositeLayer->SetEnabled(InCheckBoxState == ECheckBoxState::Checked);
+				CompositeLayer->SetIsEnabled(InCheckBoxState == ECheckBoxState::Checked);
 				return;
 			}
 
 			// In the case where there is a valid layer index, but the layer itself is null
 			return;
 		}
-		
+
 		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
 		{
 			FScopedTransaction SetEnabledTransaction(LOCTEXT("SetEnabledTransaction", "Set Enabled"));
 			CompositeActor->Modify();
 
-			CompositeActor->SetEnabled(InCheckBoxState == ECheckBoxState::Checked);
+			CompositeActor->SetIsEnabled(InCheckBoxState == ECheckBoxState::Checked);
 			return;
 		}
 	}
@@ -594,11 +768,16 @@ private:
 	/** Raised when the Solo button has been pressed */
 	FReply OnItemSoloIconMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& PointerEvent)
 	{
+		if (PointerEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+		{
+			return FReply::Unhandled();
+		}
+
 		if (OnLayerSoloToggled.IsBound())
 		{
 			return OnLayerSoloToggled.Execute(TreeItem);
 		}
-		
+
 		return FReply::Unhandled();
 	}
 
@@ -643,13 +822,13 @@ private:
 		{
 			if (UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
 			{
-				if (CompositeLayer->Name.IsEmpty())
+				if (CompositeLayer->GetDisplayName().IsEmpty())
 				{
-					// Display the UObject name for the layer if its Name property is empty.
+					// Display the UObject name for the layer if its display name is empty.
 					return FText::FromString(CompositeLayer->GetName());
 				}
 			
-				return FText::FromString(CompositeLayer->Name);
+				return FText::FromString(CompositeLayer->GetDisplayName());
 			}
 
 			// In the case where there is a valid layer index, but the layer itself is null
@@ -674,7 +853,7 @@ private:
 				FScopedTransaction SetLayerNameTransaction(LOCTEXT("SetLayerNameTransaction", "Set Layer Name"));
 				CompositeLayer->Modify();
 
-				CompositeLayer->Name = InNewName.ToString();
+				CompositeLayer->SetDisplayName(InNewName.ToString());
 				return;
 			}
 
@@ -687,6 +866,27 @@ private:
 			FScopedTransaction RenameActorTransaction(LOCTEXT("RenameActorTransaction", "Rename Composite Actor"));
 			FActorLabelUtilities::RenameExistingActor(CompositeActor.Get(), InNewName.ToString(), true);
 		}
+	}
+
+	/** Gets the row item's tooltip, drawn from the layer or actor class's documentation. */
+	FText GetItemToolTip() const
+	{
+		if (TreeItem.IsValid())
+		{
+			if (TreeItem->HasValidCompositeLayer())
+			{
+				if (const UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
+				{
+					return CompositeLayer->GetClass()->GetToolTipText();
+				}
+			}
+			else if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
+			{
+				return CompositeActor->GetClass()->GetToolTipText();
+			}
+		}
+
+		return FText::GetEmpty();
 	}
 
 	/** Gets the display text of the row item's type */
@@ -833,6 +1033,7 @@ UCompositeLayerBase* SCompositePanelLayerTree::FCompositeActorTreeItem::GetCompo
 void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 {
 	OnSelectionChanged = InArgs._OnSelectionChanged;
+	OnLayerStateChanged = InArgs._OnLayerStateChanged;
 
 	if (GEditor)
 	{
@@ -869,6 +1070,8 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 			.CanPilotCamera(this, &SCompositePanelLayerTree::CanPilotCamera)
 			.IsPilotingCamera(this, &SCompositePanelLayerTree::IsPilotingCamera)
 			.OnPilotCameraToggled(this, &SCompositePanelLayerTree::OnPilotCameraToggled)
+			.MeshVisualizationMode(this, &SCompositePanelLayerTree::GetMeshVisualizationMode)
+			.OnMeshVisualizationModeChanged(this, &SCompositePanelLayerTree::SetMeshVisualizationMode)
 			.OnFilterChanged(this, &SCompositePanelLayerTree::OnFilterChanged)
 			.OnCompositeActorAdded(this, &SCompositePanelLayerTree::AddCompositeActor)
 			.OnLayerAdded(this, &SCompositePanelLayerTree::OnLayerAdded)
@@ -940,6 +1143,7 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 					[
 						SNew(SCheckBox)
 							.Style(FAppStyle::Get(), "RadioButton")
+							.ToolTipText(LOCTEXT("HeaderActiveTooltip", "Toggle the active composite actor"))
 							.IsChecked(this, &SCompositePanelLayerTree::GetGlobalActiveCheckState)
 							.OnCheckStateChanged(this, &SCompositePanelLayerTree::OnGlobalActiveCheckStateChanged)
 					]
@@ -953,6 +1157,7 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 					.VAlignCell(VAlign_Center)
 					[
 						SNew(SCheckBox)
+						.ToolTipText(LOCTEXT("HeaderEnabledTooltip", "Toggle rendering of all layers"))
 						.IsChecked(this, &SCompositePanelLayerTree::GetGlobalEnabledCheckState)
 						.OnCheckStateChanged(this, &SCompositePanelLayerTree::OnGlobalEnabledCheckStateChanged)
 					]
@@ -967,6 +1172,7 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 					[
 						SNew(SImage)
 						.Image(FAppStyle::GetBrush("MediaAsset.AssetActions.Solo.Small"))
+						.ToolTipText(LOCTEXT("HeaderSoloTooltip", "Soloed layer"))
 						.ColorAndOpacity(FSlateColor::UseForeground())
 					]
 					
@@ -1028,20 +1234,29 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 
 SCompositePanelLayerTree::~SCompositePanelLayerTree()
 {
+	// Reset the visualization scalar in the world we last wrote to (each editor world owns its own MPC instance).
+	if (UMaterialParameterCollection* MPC = CachedVisualizationMPC.Get())
+	{
+		if (UWorld* LastWorld = CachedVisualizationWorld.Get())
+		{
+			UKismetMaterialLibrary::SetScalarParameterValue(LastWorld, MPC, CompositePanelLayerTree::MeshVisualizationParameterName, 0.0f);
+		}
+	}
+
 	FEditorDelegates::MapChange.RemoveAll(this);
 	FEditorDelegates::NewCurrentLevel.RemoveAll(this);
 	FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
 	FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
-	
+
 	if (GEngine)
 	{
 		GEngine->OnLevelActorAdded().RemoveAll(this);
 		GEngine->OnLevelActorListChanged().RemoveAll(this);
 		GEngine->OnLevelActorDeleted().RemoveAll(this);
 	}
-	
+
 	if (GEditor)
 	{
 		GEditor->UnregisterForUndo(this);
@@ -1063,6 +1278,85 @@ void SCompositePanelLayerTree::Tick(const FGeometry& AllottedGeometry, const dou
 			bCachedIsPilotingCamera = CompositeCameraActor == LevelEditorSubsystem->GetPilotLevelActor();
 		}
 	}
+
+	UpdateMeshVisualizationMPC();
+}
+
+ECompositeMeshVisualizationMode SCompositePanelLayerTree::GetMeshVisualizationMode() const
+{
+	return GetDefault<UCompositeEditorPanelSettings>()->MeshVisualizationMode;
+}
+
+void SCompositePanelLayerTree::SetMeshVisualizationMode(ECompositeMeshVisualizationMode InMode)
+{
+	UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>();
+	if (Settings->MeshVisualizationMode == InMode)
+	{
+		return;
+	}
+
+	Settings->MeshVisualizationMode = InMode;
+	Settings->SaveConfig();
+
+	UpdateMeshVisualizationMPC();
+}
+
+float SCompositePanelLayerTree::ResolveMeshVisualizationValue(ECompositeMeshVisualizationMode InMode, bool bIsPilotingCompositeCamera)
+{
+	switch (InMode)
+	{
+	case ECompositeMeshVisualizationMode::Enabled:
+		return 1.0f;
+	case ECompositeMeshVisualizationMode::EnabledWhenNotPiloting:
+		return bIsPilotingCompositeCamera ? 0.0f : 1.0f;
+	case ECompositeMeshVisualizationMode::Disabled:
+	default:
+		return 0.0f;
+	}
+}
+
+void SCompositePanelLayerTree::UpdateMeshVisualizationMPC()
+{
+	if (!GEditor)
+	{
+		return;
+	}
+
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (!World)
+	{
+		return;
+	}
+
+	// Each editor world owns its own MPC instance starting at the asset's defaults, so invalidate the cache on world swap.
+	if (CachedVisualizationWorld.Get() != World)
+	{
+		LastWrittenMeshVisualization.Reset();
+		CachedVisualizationWorld = World;
+	}
+
+	const ECompositeMeshVisualizationMode Mode = GetMeshVisualizationMode();
+	const float NewValue = ResolveMeshVisualizationValue(Mode, bCachedIsPilotingCamera);
+
+	if (LastWrittenMeshVisualization.IsSet() && LastWrittenMeshVisualization.GetValue() == NewValue)
+	{
+		return;
+	}
+
+	if (!CachedVisualizationMPC.IsValid())
+	{
+		CachedVisualizationMPC = Cast<UMaterialParameterCollection>(CompositePanelLayerTree::MPCCompositePath.TryLoad());
+	}
+
+	UMaterialParameterCollection* MPC = CachedVisualizationMPC.Get();
+	if (!MPC)
+	{
+		return;
+	}
+
+	UKismetMaterialLibrary::SetScalarParameterValue(World, MPC, CompositePanelLayerTree::MeshVisualizationParameterName, NewValue);
+
+	LastWrittenMeshVisualization = NewValue;
 }
 
 FReply SCompositePanelLayerTree::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -1109,6 +1403,97 @@ void SCompositePanelLayerTree::SelectCompositeActors(const TArray<TWeakObjectPtr
 			TreeView->SetItemSelection(*TreeItem, true);
 		}
 	}
+}
+
+void SCompositePanelLayerTree::SelectObjects(const TArray<UObject*>& InObjects)
+{
+	if (!TreeView.IsValid())
+	{
+		return;
+	}
+
+	TreeView->ClearSelection();
+
+	bool bSelectionChanged = false;
+	
+	// Silence the normal invoke of selection changes in the tree. A single, bulk selection change will be invoked after all objects are selected
+	TGuardValue<bool> SilenceSelectionChangesGuard(bSilenceSelectionChanges, true);
+	for (const UObject* Object : InObjects)
+	{
+		if (const ACompositeActor* CompositeActor = Cast<ACompositeActor>(Object))
+		{
+			FCompositeActorTreeItemPtr* TreeItem = CompositeActorTreeItems.FindByPredicate([&CompositeActor](const FCompositeActorTreeItemPtr& InTreeItem)
+			{
+				return InTreeItem.IsValid() && InTreeItem->CompositeActor == CompositeActor;
+			});
+
+			if (TreeItem)
+			{
+				TreeView->SetItemSelection(*TreeItem, true);
+				bSelectionChanged = true;
+			}
+		}
+		else if (const UCompositeLayerBase* CompositeLayer = Cast<UCompositeLayerBase>(Object))
+		{
+			FCompositeActorTreeItemPtr* TreeItem = nullptr;
+			for (const FCompositeActorTreeItemPtr& ActorTreeItem : CompositeActorTreeItems)
+			{
+				if (!ActorTreeItem.IsValid())
+				{
+					continue;
+				}
+
+				TreeItem = ActorTreeItem->Children.FindByPredicate([&CompositeLayer](const FCompositeActorTreeItemPtr& InTreeItem)
+				{
+					return InTreeItem.IsValid() && InTreeItem->HasValidCompositeLayer() && InTreeItem->GetCompositeLayer() == CompositeLayer;
+				});
+
+				if (TreeItem)
+				{
+					break;
+				}
+			}
+
+			if (TreeItem)
+			{
+				TreeView->SetItemSelection(*TreeItem, true);
+				bSelectionChanged = true;
+			}
+		}
+	}
+
+	if (bSelectionChanged)
+	{
+		InvokeLayerSelectionChanged();
+	}
+}
+
+TArray<UObject*> SCompositePanelLayerTree::GetSelectedObjects()
+{
+	TArray<UObject*> SelectedObjects;
+
+	if (TreeView.IsValid())
+	{
+		TArray<FCompositeActorTreeItemPtr> SelectedTreeItems = TreeView->GetSelectedItems();
+		for (const FCompositeActorTreeItemPtr& TreeItem : SelectedTreeItems)
+		{
+			if (!TreeItem.IsValid())
+			{
+				continue;
+			}
+
+			if (TreeItem->HasValidCompositeLayer())
+			{
+				SelectedObjects.Add(TreeItem->GetCompositeLayer());
+			}
+			else if (TreeItem->CompositeActor.IsValid())
+			{
+				SelectedObjects.Add(TreeItem->CompositeActor.Get());
+			}
+		}
+	}
+	
+	return SelectedObjects;
 }
 
 float SCompositePanelLayerTree::GetMinimumHeight() const
@@ -1396,7 +1781,7 @@ bool SCompositePanelLayerTree::CanPilotCamera() const
 		// If the active composite actor is not included in the currently selected items, disable the Pilot button
 		const bool bSelectionContainsActiveCompositeActor = SelectedItems.ContainsByPredicate([](const FCompositeActorTreeItemPtr& InTreeItem)
 		{
-			return InTreeItem.IsValid() && InTreeItem->HasValidCompositeActor() && InTreeItem->CompositeActor->IsActive();
+			return InTreeItem.IsValid() && InTreeItem->HasValidCompositeActor() && InTreeItem->CompositeActor->GetIsActive();
 		});
 
 		if (!bSelectionContainsActiveCompositeActor)
@@ -1424,7 +1809,7 @@ void SCompositePanelLayerTree::OnPilotCameraToggled(bool bPilotCamera)
 			// If the active composite actor is not included in the currently selected items, don't try and pilot anything
 			const bool bSelectionContainsActiveCompositeActor = SelectedItems.ContainsByPredicate([](const FCompositeActorTreeItemPtr& InTreeItem)
 			{
-				return InTreeItem.IsValid() && InTreeItem->HasValidCompositeActor() && InTreeItem->CompositeActor->IsActive();
+				return InTreeItem.IsValid() && InTreeItem->HasValidCompositeActor() && InTreeItem->CompositeActor->GetIsActive();
 			});
 
 			if (!bSelectionContainsActiveCompositeActor)
@@ -1453,7 +1838,7 @@ AActor* SCompositePanelLayerTree::GetActiveCompositeActorCamera() const
 	TStrongObjectPtr<ACompositeActor> ActiveCompositeActor = nullptr;
 	const FCompositeActorTreeItemPtr* ActiveTreeItem = CompositeActorTreeItems.FindByPredicate([](const FCompositeActorTreeItemPtr& InTreeItem)
 	{
-		return InTreeItem.IsValid() && InTreeItem->HasValidCompositeActor() && InTreeItem->CompositeActor->IsActive();
+		return InTreeItem.IsValid() && InTreeItem->HasValidCompositeActor() && InTreeItem->CompositeActor->GetIsActive();
 	});
 	
 	if (ActiveTreeItem)
@@ -1463,7 +1848,7 @@ AActor* SCompositePanelLayerTree::GetActiveCompositeActorCamera() const
 
 	if (ActiveCompositeActor.IsValid())
 	{
-		return ActiveCompositeActor->GetCamera().OtherActor.Get();
+		return ActiveCompositeActor->GetCameraActor().Get();
 	}
 
 	return nullptr;
@@ -1565,7 +1950,7 @@ ECheckBoxState SCompositePanelLayerTree::GetGlobalActiveCheckState() const
 			continue;
 		}
 
-		if (TreeItem->CompositeActor->IsActive())
+		if (TreeItem->CompositeActor->GetIsActive())
 		{
 			bAnyEnabled = true;
 		}
@@ -1589,9 +1974,12 @@ void SCompositePanelLayerTree::OnGlobalActiveCheckStateChanged(ECheckBoxState Ch
 			TStrongObjectPtr<ACompositeActor> CompositeActor = TreeItem->CompositeActor.Pin();
 			if (CompositeActor.Get() == LastActiveActor.Get())
 			{
-				CompositeActor->SetActive(true);
-				OnCompositeActorActivated(CompositeActor);
-				bActivated = true;
+				if (CompositeActor->IsInVPRole())
+				{
+					CompositeActor->SetIsActive(true);
+					OnCompositeActorActivated(CompositeActor);
+					bActivated = true;
+				}
 			}
 		}
 
@@ -1606,9 +1994,12 @@ void SCompositePanelLayerTree::OnGlobalActiveCheckStateChanged(ECheckBoxState Ch
 				}
 
 				TStrongObjectPtr<ACompositeActor> CompositeActor = TreeItem->CompositeActor.Pin();
-				CompositeActor->SetActive(true);
-				OnCompositeActorActivated(CompositeActor);
-				break;
+				if (CompositeActor->IsInVPRole())
+				{
+					CompositeActor->SetIsActive(true);
+					OnCompositeActorActivated(CompositeActor);
+					break;
+				}
 			}
 		}
 	}
@@ -1621,12 +2012,12 @@ void SCompositePanelLayerTree::OnGlobalActiveCheckStateChanged(ECheckBoxState Ch
 				continue;
 			}
 
-			if (TreeItem->CompositeActor->IsActive())
+			if (TreeItem->CompositeActor->GetIsActive())
 			{
 				LastActiveActor = TreeItem->CompositeActor;
 			}
 
-			TreeItem->CompositeActor->SetActive(false);
+			TreeItem->CompositeActor->SetIsActive(false);
 			OnCompositeActorActivated(nullptr);
 		}
 	}
@@ -1643,7 +2034,7 @@ ECheckBoxState SCompositePanelLayerTree::GetGlobalEnabledCheckState() const
 			continue;
 		}
 
-		if (TreeItem->CompositeActor->IsEnabled())
+		if (TreeItem->CompositeActor->GetIsEnabled())
 		{
 			bAnyEnabled = true;
 		}
@@ -1663,7 +2054,7 @@ ECheckBoxState SCompositePanelLayerTree::GetGlobalEnabledCheckState() const
 
 			if (UCompositeLayerBase* CompositeLayer = ChildTreeItem->GetCompositeLayer())
 			{
-				if (CompositeLayer->IsEnabled())
+				if (CompositeLayer->GetIsEnabled())
 				{
 					bAnyEnabled = true;
 				}
@@ -1702,7 +2093,7 @@ void SCompositePanelLayerTree::OnGlobalEnabledCheckStateChanged(ECheckBoxState C
 		}
 
 		TreeItem->CompositeActor->Modify();
-		TreeItem->CompositeActor->SetEnabled(CheckBoxState == ECheckBoxState::Checked);
+		TreeItem->CompositeActor->SetIsEnabled(CheckBoxState == ECheckBoxState::Checked);
 		
 		for (const FCompositeActorTreeItemPtr& ChildTreeItem : TreeItem->Children)
 		{
@@ -1716,7 +2107,7 @@ void SCompositePanelLayerTree::OnGlobalEnabledCheckStateChanged(ECheckBoxState C
 			if (UCompositeLayerBase* CompositeLayer = ChildTreeItem->GetCompositeLayer())
 			{
 				CompositeLayer->Modify();
-				CompositeLayer->SetEnabled(CheckBoxState == ECheckBoxState::Checked);
+				CompositeLayer->SetIsEnabled(CheckBoxState == ECheckBoxState::Checked);
 			}
 		}
 	}
@@ -1724,11 +2115,14 @@ void SCompositePanelLayerTree::OnGlobalEnabledCheckStateChanged(ECheckBoxState C
 
 void SCompositePanelLayerTree::OnLayerSelectionChanged(FCompositeActorTreeItemPtr InTreeItem, ESelectInfo::Type SelectInfo)
 {
-	if (bSilenceSelectionChanges)
+	if (!bSilenceSelectionChanges)
 	{
-		return;
+		InvokeLayerSelectionChanged();
 	}
-	
+}
+
+void SCompositePanelLayerTree::InvokeLayerSelectionChanged()
+{
 	TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
 	
 	TArray<UObject*> SelectedLayers;
@@ -1960,6 +2354,10 @@ void SCompositePanelLayerTree::OnLayerAdded(const UClass* InLayerClass)
 	
 	CompositeActor->CompositeLayers.Insert(NewLayer, NewLayerIndex);
 
+	// Auto-increment display name if a sibling of the same type already exists
+	const FString UniqueName = UCompositePassBase::MakeUniqueDisplayName(NewLayer->GetDisplayName(), MakeArrayView(CompositeActor->CompositeLayers), NewLayer);
+	NewLayer->SetDisplayName(UniqueName);
+
 	FEditPropertyChain EditChain;
 	EditChain.AddTail(CompositeLayersProperty);
 	EditChain.SetActivePropertyNode(CompositeLayersProperty);
@@ -1967,7 +2365,9 @@ void SCompositePanelLayerTree::OnLayerAdded(const UClass* InLayerClass)
 	FPropertyChangedEvent ChangeEvent(CompositeLayersProperty, EPropertyChangeType::ArrayAdd);
 	FPropertyChangedChainEvent ChainEvent(EditChain, ChangeEvent);
 	CompositeActor->PostEditChangeChainProperty(ChainEvent);
-	
+
+	Composite::Analytics::RecordLayerAdded(*NewLayer);
+
 	RefreshCompositeActorLayers(CompositeActor.Get());
 }
 
@@ -1982,7 +2382,7 @@ void SCompositePanelLayerTree::OnCompositeActorActivated(const TStrongObjectPtr<
 	// Keep last active actor up-to-date
 	LastActiveActor = CompositeActor.Get();
 
-	AActor* CompositeCameraActor = CompositeActor->GetCamera().OtherActor.Get();
+	AActor* CompositeCameraActor = CompositeActor->GetCameraActor().Get();
 
 	if (!IsValid(CompositeCameraActor))
 	{
@@ -2022,26 +2422,17 @@ FReply SCompositePanelLayerTree::OnLayerSoloToggled(const FCompositeActorTreeIte
 	
 	FScopedTransaction SoloLayerTransaction(LOCTEXT("SoloLayerTransaction", "Solo Layer"));
 	CompositeActor->Modify();
-	CompositeLayer->Modify();
 
+	// Route through the property system so notifications fire; sibling un-solo happens in PostEditChangeProperty.
+	FProperty* SoloProperty = FindFProperty<FProperty>(UCompositeLayerBase::StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositeLayerBase, bIsSolo));
+	CompositeLayer->PreEditChange(SoloProperty);
 	CompositeLayer->bIsSolo = !CompositeLayer->bIsSolo;
+	FPropertyChangedEvent SoloChangedEvent(SoloProperty, EPropertyChangeType::ValueSet);
+	CompositeLayer->PostEditChangeProperty(SoloChangedEvent);
 
-	if (CompositeLayer->bIsSolo)
-	{
-		// Unsolo all other layers if the specified layer has been made solo
-		for (TObjectPtr<UCompositeLayerBase>& OtherLayer : CompositeActor->CompositeLayers)
-		{
-			if (OtherLayer != CompositeLayer)
-			{
-				if (IsValid(OtherLayer))
-				{
-					OtherLayer->Modify();
-					OtherLayer->bIsSolo = false;
-				}
-			}
-		}
-	}
-	
+	// IDetailsView caches CanEditChange at build time; force a refresh so Operation greys out without requiring re-selection.
+	OnLayerStateChanged.ExecuteIfBound();
+
 	return FReply::Handled();
 }
 
@@ -2158,10 +2549,10 @@ void SCompositePanelLayerTree::OnObjectPropertyChanged(UObject* Object, FPropert
 			constexpr bool bPreserveSelection = true;
 			RefreshCompositeActorLayers(Cast<ACompositeActor>(Object), bRefreshTree, bPreserveSelection);
 		}
-		else if (PropertyName == GET_MEMBER_NAME_CHECKED(ACompositeActor, Camera))
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(ACompositeActor, CameraActor))
 		{
 			ACompositeActor* CompositeActor = Cast<ACompositeActor>(Object);
-			AActor* CompositeCameraActor = CompositeActor->GetCamera().OtherActor.Get();
+			AActor* CompositeCameraActor = CompositeActor->GetCameraActor().Get();
 
 			if (!IsValid(CompositeCameraActor))
 			{
@@ -2564,7 +2955,7 @@ void SCompositePanelLayerTree::EnableSelectedItems()
 		{
 			if (UCompositeLayerBase* Layer = Item->GetCompositeLayer())
 			{
-				if (Layer->IsEnabled())
+				if (Layer->GetIsEnabled())
 				{
 					bAnyEnabled = true;
 				}
@@ -2572,7 +2963,7 @@ void SCompositePanelLayerTree::EnableSelectedItems()
 		}
 		else
 		{
-			if (PinnedCompositeActor->IsEnabled())
+			if (PinnedCompositeActor->GetIsEnabled())
 			{
 				bAnyEnabled = true;
 			}
@@ -2595,13 +2986,13 @@ void SCompositePanelLayerTree::EnableSelectedItems()
 			if (UCompositeLayerBase* Layer = Item->GetCompositeLayer())
 			{
 				Layer->Modify();
-				Layer->SetEnabled(bSetEnabled);
+				Layer->SetIsEnabled(bSetEnabled);
 			}
 		}
 		else
 		{
 			PinnedCompositeActor->Modify();
-			PinnedCompositeActor->SetEnabled(bSetEnabled);
+			PinnedCompositeActor->SetIsEnabled(bSetEnabled);
 		}
 	}
 }

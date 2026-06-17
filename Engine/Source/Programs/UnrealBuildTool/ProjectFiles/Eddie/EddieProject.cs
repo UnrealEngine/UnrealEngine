@@ -53,21 +53,16 @@ namespace UnrealBuildTool
 			return ProjectFilePath.GetFileNameWithoutExtension();
 		}
 
-		private bool IsSourceCode(string Extension)
-		{
-			return Extension == ".c" || Extension == ".cc" || Extension == ".cxx" || Extension == ".cpp" || Extension == ".m" || Extension == ".mm" || Extension == ".cs";
-		}
-
 		public override SourceFile? AllocSourceFile(FileReference InitFilePath, DirectoryReference? InitProjectSubFolder)
 		{
-			if (InitFilePath.GetFileName().StartsWith("."))
+			if (InitFilePath.GetFileName().StartsWith('.'))
 			{
 				return null;
 			}
 			return new EddieSourceFile(InitFilePath, InitProjectSubFolder);
 		}
 
-		public EddieFolder? FindFolderByRelativePath(ref Dictionary<string, EddieFolder> Groups, string RelativePath)
+		public static EddieFolder? FindFolderByRelativePath(ref Dictionary<string, EddieFolder> Groups, string RelativePath)
 		{
 			string[] Parts = RelativePath.Split(Path.DirectorySeparatorChar);
 			string CurrentPath = "";
@@ -105,11 +100,6 @@ namespace UnrealBuildTool
 			return null;
 		}
 
-		private static string ConvertPath(string InPath)
-		{
-			return InPath.Replace("\\", "/");
-		}
-
 		private void ParseSourceFilesIntoGroups()
 		{
 			foreach (SourceFile CurSourceFile in SourceFiles)
@@ -130,7 +120,9 @@ namespace UnrealBuildTool
 				EddieFolder? Group = FindFolderByRelativePath(ref Folders, RelativeSourceDirectory);
 				if (Group != null)
 				{
-					if (FileName.EndsWith(".build.cs") || FileName.EndsWith(".Build.cs") || FileName.EndsWith(".csproj"))
+					if (FileName.EndsWith(".build.cs", System.StringComparison.Ordinal) ||
+						FileName.EndsWith(".Build.cs", System.StringComparison.Ordinal) ||
+						FileName.EndsWith(".csproj", System.StringComparison.Ordinal))
 					{
 						Group.bIsModuleFolder = true;
 						Group.WorksetPath = ProjectFilePath.FullName + "." + Group.Name + ".wkst";
@@ -142,7 +134,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void EmitProject(StringBuilder Content, Dictionary<string, EddieFolder> Folders, ILogger Logger)
+		private static void EmitProject(StringBuilder Content, Dictionary<string, EddieFolder> Folders, ILogger Logger)
 		{
 			foreach (KeyValuePair<string, EddieFolder> CurGroup in Folders)
 			{
@@ -189,8 +181,6 @@ namespace UnrealBuildTool
 
 		public override bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			bool bSuccess = false;
-
 			//string TargetName = ProjectFilePath.GetFileNameWithoutExtension();
 
 			//FileReference GameProjectPath = null;
@@ -211,9 +201,7 @@ namespace UnrealBuildTool
 			ParseSourceFilesIntoGroups();
 			EmitProject(ProjectFileContent, Folders, Logger);
 
-			bSuccess = ProjectFileGenerator.WriteFileIfChanged(ProjectFilePath.FullName, ProjectFileContent.ToString(), Logger, new UTF8Encoding());
-
-			return bSuccess;
+			return ProjectFileGenerator.WriteFileIfChanged(ProjectFilePath.FullName, ProjectFileContent.ToString(), Logger, new UTF8Encoding());
 		}
 	}
 }

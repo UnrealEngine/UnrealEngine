@@ -81,7 +81,7 @@ UBlueprint* FVariantManager::GetOrCreateDirectorBlueprint(ULevelVariantSets* InL
 	return Director;
 }
 
-UK2Node_FunctionEntry* FVariantManager::CreateDirectorFunction(ULevelVariantSets* InLevelVariantSets, FName InFunctionName, UClass* PinClassType)
+UK2Node_FunctionEntry* FVariantManager::CreateDirectorFunction(ULevelVariantSets* InLevelVariantSets, FName InFunctionName, UClass* PinClassType, bool bCreateWithArguments)
 {
 	UBlueprint* Director = GetOrCreateDirectorBlueprint(InLevelVariantSets);
 
@@ -92,7 +92,7 @@ UK2Node_FunctionEntry* FVariantManager::CreateDirectorFunction(ULevelVariantSets
 
 	UEdGraph* Graph = FBlueprintEditorUtils::CreateNewGraph(Director, UniqueGraphName, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
 
-	const bool bIsUserCreated = false;
+	constexpr bool bIsUserCreated = false;
 	FBlueprintEditorUtils::AddFunctionGraph<UClass>(Director, Graph, bIsUserCreated, nullptr);
 
 	TArray<UK2Node_FunctionEntry*> EntryNodes;
@@ -118,6 +118,7 @@ UK2Node_FunctionEntry* FVariantManager::CreateDirectorFunction(ULevelVariantSets
 		PinType.PinSubCategoryObject = PinClassType ? PinClassType : UObject::StaticClass();
 		EntryNode->CreateUserDefinedPin(TARGET_PIN_NAME, PinType, EGPD_Output, true);
 
+		PinType.PinCategory = UEdGraphSchema_K2::PC_Object;
 		PinType.PinSubCategoryObject = ULevelVariantSets::StaticClass();
 		EntryNode->CreateUserDefinedPin(LEVEL_VARIANT_SETS_PIN_NAME, PinType, EGPD_Output, true);
 
@@ -127,6 +128,18 @@ UK2Node_FunctionEntry* FVariantManager::CreateDirectorFunction(ULevelVariantSets
 		PinType.PinSubCategoryObject = UVariant::StaticClass();
 		EntryNode->CreateUserDefinedPin(VARIANT_PIN_NAME, PinType, EGPD_Output, true);
 
+		if (bCreateWithArguments)
+		{
+			FEdGraphPinType ArgsPinType;
+			ArgsPinType.PinCategory = UEdGraphSchema_K2::PC_Name;
+			ArgsPinType.ContainerType = EPinContainerType::Map;
+			ArgsPinType.PinSubCategory = UEdGraphSchema_K2::PC_Name;
+			FEdGraphPinType ValuePinType;
+			ValuePinType.PinCategory = UEdGraphSchema_K2::PC_String;
+			ArgsPinType.PinValueType = FEdGraphTerminalType::FromPinType(ValuePinType);
+			EntryNode->CreateUserDefinedPin(ARGUMENTS_PIN_NAME, ArgsPinType, EGPD_Output, true);
+		}
+
 		EntryNode->ReconstructNode();
 
 		return EntryNode;
@@ -135,12 +148,12 @@ UK2Node_FunctionEntry* FVariantManager::CreateDirectorFunction(ULevelVariantSets
 	return nullptr;
 }
 
-UK2Node_FunctionEntry* FVariantManager::CreateDirectorFunctionFromFunction(UFunction* QuickBindFunction, UClass* PinClassType)
+UK2Node_FunctionEntry* FVariantManager::CreateDirectorFunctionFromFunction(UFunction* QuickBindFunction, UClass* PinClassType, bool bCreateWithArguments)
 {
 	FString DesiredNewEventName = FString(TEXT("Call ")) + QuickBindFunction->GetName();
 
 	// Create a single event binding and point all events in this property handle to it
-	UK2Node_FunctionEntry* NewFunctionEntry = CreateDirectorFunction(GetCurrentLevelVariantSets(), FName(*DesiredNewEventName), PinClassType);
+	UK2Node_FunctionEntry* NewFunctionEntry = CreateDirectorFunction(GetCurrentLevelVariantSets(), FName(*DesiredNewEventName), PinClassType, bCreateWithArguments);
 	if (!ensure(NewFunctionEntry))
 	{
 		return nullptr;
@@ -486,7 +499,7 @@ TArray<UPropertyValue*> FVariantManager::CreatePropertyCaptures(const TArray<TSh
 			{
 				if (!bSilenceWarnings)
 				{
-					UE_LOG(LogVariantManager, Log, TEXT("Ignoring attempt to capture property '%s' as it is already captured for actor binding '%s'"), *PropAndDisplay->DisplayName, *Binding->GetObject()->GetName());
+					UE_LOGF(LogVariantManager, Log, "Ignoring attempt to capture property '%ls' as it is already captured for actor binding '%ls'", *PropAndDisplay->DisplayName, *Binding->GetObject()->GetName());
 				}
 				continue;
 			}
@@ -533,7 +546,7 @@ TArray<UPropertyValue*> FVariantManager::CreatePropertyCaptures(const TArray<TSh
 					UObject* BoundObject = Binding->GetObject();
 					FString ObjectName = BoundObject ? BoundObject->GetName() : TEXT("<invalid actor>");
 
-					UE_LOG(LogVariantManager, Error, TEXT("Failed to capture property with path '%s' for actor '%s'"), *PropAndDisplay->DisplayName, *ObjectName);
+					UE_LOGF(LogVariantManager, Error, "Failed to capture property with path '%ls' for actor '%ls'", *PropAndDisplay->DisplayName, *ObjectName);
 				}
 				break;
 			}
@@ -559,7 +572,7 @@ TArray<UPropertyValue*> FVariantManager::CreatePropertyCaptures(const TArray<TSh
 			}
 			else if (!bSilenceWarnings)
 			{
-				UE_LOG(LogVariantManager, Log, TEXT("Actor '%s' does not have a property with path '%s', so it will not be captured for this actor"), *ObjectName, *NewPropVal->GetFullDisplayString());
+				UE_LOGF(LogVariantManager, Log, "Actor '%ls' does not have a property with path '%ls', so it will not be captured for this actor", *ObjectName, *NewPropVal->GetFullDisplayString());
 			}
 		}
 
@@ -768,7 +781,7 @@ TArray<UVariantObjectBinding*> FVariantManager::CreateObjectBindings(const TArra
 				}
 				else
 				{
-					UE_LOG(LogVariantManager, Error, TEXT("When creating object bindings, variant '%s' seems to have a binding, but we can't retrieve it!"), *SelectedActor->GetName());
+					UE_LOGF(LogVariantManager, Error, "When creating object bindings, variant '%ls' seems to have a binding, but we can't retrieve it!", *SelectedActor->GetName());
 				}
 			}
 		}
@@ -838,7 +851,7 @@ TArray<UVariantObjectBinding*> FVariantManager::CreateObjectBindingsAndCaptures(
 				}
 				else
 				{
-					UE_LOG(LogVariantManager, Error, TEXT("When creating object bindings, variant '%s' seems to have a binding, but we can't retrieve it!"), *SelectedActor->GetName());
+					UE_LOGF(LogVariantManager, Error, "When creating object bindings, variant '%ls' seems to have a binding, but we can't retrieve it!", *SelectedActor->GetName());
 				}
 			}
 		}

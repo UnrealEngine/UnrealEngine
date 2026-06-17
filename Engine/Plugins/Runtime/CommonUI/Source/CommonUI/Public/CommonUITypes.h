@@ -46,10 +46,21 @@ private:
 	/** Key this action is bound to	*/
 	UPROPERTY(EditAnywhere, Category = "CommonInput")
 	FKey Key;
+
+	/** Additional keys that also trigger this action (the primary Key is still used for display) */
+	UPROPERTY(EditAnywhere, Category = "CommonInput")
+	TArray<FKey> AdditionalKeys;
+
 public:
 
 	/** Get the input type key bound to this input type, with a potential override */
 	UE_API FKey GetKey() const;
+
+	/** Get all keys (primary + additional) that trigger this action */
+	UE_API TArray<FKey> GetAllKeys() const;
+
+	/** Returns true if the given key matches the primary key or any additional key */
+	UE_API bool IsKeyBound(const FKey& InKey) const;
 
 	/** Get the input type key bound to this input type, with a potential override */
 	void SetKey(FKey InKey)
@@ -84,9 +95,10 @@ public:
 	bool operator==(const FCommonInputTypeInfo& Other) const
 	{
 		return Key == Other.Key &&
+			AdditionalKeys == Other.AdditionalKeys &&
 			OverrrideState == Other.OverrrideState &&
 			bActionRequiresHold == Other.bActionRequiresHold &&
-			HoldTime == Other.HoldTime &&HoldRollbackTime == Other.HoldRollbackTime &&
+			HoldTime == Other.HoldTime && HoldRollbackTime == Other.HoldRollbackTime &&
 			OverrideBrush == Other.OverrideBrush;
 	}
 

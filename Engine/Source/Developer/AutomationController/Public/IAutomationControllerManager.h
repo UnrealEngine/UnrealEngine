@@ -152,6 +152,9 @@ DECLARE_MULTICAST_DELEGATE(FOnAutomationControllerManagerShutdown);
 /** Delegate to call when the tests are complete. */
 DECLARE_MULTICAST_DELEGATE(FOnAutomationControllerTestsComplete);
 
+/** Delegate for receiving a test report upon test pass completion. */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnAutomationControllerReportGenerated, const FString&);
+
 
 /**
  * Interface for AutomationController .
@@ -237,12 +240,6 @@ public:
 	 * Filters the visible list of tests.
 	 */
 	virtual void SetFilter( TSharedPtr< AutomationFilterCollection > InFilter ) = 0;
-
-	/**
-	 * Gives the array of filtered test results to the UI.
-	 */
-	UE_DEPRECATED(5.3, "Use GetFilteredReports or GetEnabledReports instead.")
-	virtual TArray <TSharedPtr <IAutomationReport> >& GetReports() = 0;
 	
 	/**
 	 * Gives the array of filtered test results to the UI.
@@ -457,8 +454,22 @@ public:
 	*/
 	virtual FOnAutomationControllerReset& OnControllerReset() = 0;
 
+	/**
+	* Gets a delegate that is invoked when the controller generates a report.
+	*
+	* @return The delegate.
+	*/
+	virtual FOnAutomationControllerReportGenerated& OnTestReportGenerated()
+	{
+		return TestReportGeneratedDelegate;
+	}
+
 public:
 
 	/** Virtual destructor.*/
-	virtual ~IAutomationControllerManager() { }
+	virtual ~IAutomationControllerManager() = default;
+
+protected:
+	/** Holds a delegate that is invoked when the tests have generated a report. */
+	FOnAutomationControllerReportGenerated TestReportGeneratedDelegate;
 };

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Globalization;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.UHT.Utils;
@@ -141,6 +140,32 @@ namespace EpicGames.UHT.Types
 		protected UhtField(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, outer, lineNumber)
 		{
 			Namespace = namespaceObj;
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		protected UhtField(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			Namespace = reader.ReadNamespace();
+			FieldExportFlags = (UhtFieldExportFlags)reader.ReadUInt64();
+			VerseModule = reader.ReadOptionalString();
+			VerseName = reader.ReadOptionalString();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteNamespace(Namespace);
+			writer.WriteUInt64((ulong)FieldExportFlags);
+			writer.WriteOptionalString(VerseModule);
+			writer.WriteOptionalString(VerseName);
 		}
 
 		/// <summary>

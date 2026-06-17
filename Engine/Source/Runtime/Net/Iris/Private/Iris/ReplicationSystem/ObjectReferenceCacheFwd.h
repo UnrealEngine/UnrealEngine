@@ -32,5 +32,6 @@ namespace UE::Net
 		uint32 ConnectionId = InvalidConnectionId;
 		TAsyncLoadPriority AsyncLoadingPriority = INDEX_NONE; // default to -1 to trap codepaths that are missing the assignment
 		bool bForceSyncLoad = false;
+		UReplicationSystem* ReplicationSystem = nullptr;
 	};
 }

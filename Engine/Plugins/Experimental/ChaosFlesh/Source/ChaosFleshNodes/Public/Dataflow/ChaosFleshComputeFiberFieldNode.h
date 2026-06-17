@@ -21,7 +21,6 @@ struct FComputeFiberFieldNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FComputeFiberFieldNode, "ComputeFiberField", "Flesh", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
 
 public:
 	//typedef FManagedArrayCollection DataType;
@@ -48,7 +47,7 @@ public:
 	int32 MaxIterations = 100;
 
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
-	float Tolerance = 1.0e-7;
+	float Tolerance = 1.0e-7f;
 
 	//If muscles are colored by the flow from origins (blue) to insertions (red). This becomes optional in 5.6
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
@@ -86,7 +85,6 @@ struct FComputeFiberStreamlineNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FComputeFiberStreamlineNode, "ComputeFiberStreamline", "Flesh", "")
-	DATAFLOW_NODE_RENDER_TYPE("VolumeRender", FFieldCollection::StaticType(), "VectorField")
 
 public:
 	//typedef FManagedArrayCollection DataType;

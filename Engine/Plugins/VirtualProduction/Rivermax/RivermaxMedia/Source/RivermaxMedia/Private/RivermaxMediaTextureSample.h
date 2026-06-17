@@ -50,11 +50,11 @@ namespace UE::RivermaxMedia
 		//~ End FMediaIOCoreTextureSampleBase interface
 
 		/** Initialized a RDG buffer based on the description required. Only useful for gpudirect functionality */
-		void InitializeGPUBuffer(const FIntPoint& InResolution, ERivermaxMediaSourcePixelFormat InSampleFormat, bool bSupportsGPUDirect);
+		void InitializeGPUBuffer(const FIntPoint& InResolution, ERivermaxPixelFormat InSampleFormat, bool bSupportsGPUDirect);
 
 		/** Returns the incoming sample format */
-		ERivermaxMediaSourcePixelFormat GetInputFormat() const;
-		void SetInputFormat(ERivermaxMediaSourcePixelFormat InFormat);
+		ERivermaxPixelFormat GetInputFormat() const;
+		void SetInputFormat(ERivermaxPixelFormat InFormat);
 
 		// Inherited via IRivermaxVideoSample
 		virtual TRefCountPtr<FRDGPooledBuffer> GetGPUBuffer() const override;
@@ -81,7 +81,6 @@ namespace UE::RivermaxMedia
 				SampleConversionFence->Clear();
 			}
 
-			LockedMemory = nullptr;
 			MarkRenderingComplete();
 		};
 
@@ -129,9 +128,17 @@ namespace UE::RivermaxMedia
 		{
 			return SampleReceivedEvent;
 		}
+		
+		void SetTimecode(const TOptional<FTimecode>& InTimecode)
+		{
+			Timecode = InTimecode;
+		}
 
 	public:
-		/** Locked memory of gpu buffer when uploading */
+		/** 
+		 *  Locked memory of gpu buffer when uploading. Set only for non-GPU-direct Dynamic buffers: locked once at InitializeGPUBuffer and unlocked in the
+		 *  destructor. ProcessSRD writes directly here via GetVideoBufferRawPtr, eliminating any intermediate CPU copy. Null for GPU-direct buffers. 
+		*/
 		std::atomic<void*> LockedMemory = nullptr;
 
 		/** Write fence enqueued after sample conversion to know when it's ready to be reused */
@@ -147,7 +154,7 @@ namespace UE::RivermaxMedia
 	private:
 
 		/** Format in the rivermax realm */
-		ERivermaxMediaSourcePixelFormat InputFormat = ERivermaxMediaSourcePixelFormat::YUV422_8bit;
+		ERivermaxPixelFormat InputFormat = ERivermaxPixelFormat::YUV422_8bit;
 
 		/** Texture stride */
 		uint32 Stride = 0;
@@ -157,6 +164,9 @@ namespace UE::RivermaxMedia
 
 	private:
 		friend class FRivermaxMediaPlayer;
+
+		/** RTP timestamp of this frame (90 kHz PTP clock). Used to look up the matching ANC entry. */
+		uint32 RTPTimestamp = 0;
 
 		/** The start of the reception marked by the first chunk received by rivermax. */
 		FTimespan FrameReceptionStart = 0;

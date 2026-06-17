@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerNodeTree.h"
+
+#include "Filters/Evaluation/FilterEvaluator.h"
 #include "Filters/SequencerFilterBar.h"
 #include "MVVM/ViewModels/ViewModelHierarchy.h"
 #include "MVVM/Selection/Selection.h"
@@ -48,7 +50,7 @@ FSequencerNodeTree::~FSequencerNodeTree()
 
 FSequencerNodeTree::FSequencerNodeTree(FSequencer& InSequencer)
 	: Sequencer(InSequencer)
-	, bFilterUpdateRequested(false)
+	, FilterEvaluator(MakeShared<UE::Sequencer::FFilterEvaluator>())
 {
 }
 
@@ -68,24 +70,7 @@ TSharedPtr<UE::Sequencer::FObjectBindingModel> FSequencerNodeTree::FindObjectBin
 
 bool FSequencerNodeTree::UpdateFiltersOnTrackValueChanged()
 {
-	// If filters are already scheduled for update, we can defer until the next update
-	if (bFilterUpdateRequested)
-	{
-		return false;
-	}
-
-	if (Sequencer.GetFilterBar()->ShouldUpdateOnTrackValueChanged())
-	{
-		// UpdateFilters will only run if bFilterUpdateRequested is true
-		bFilterUpdateRequested = true;
-		bool bFiltersUpdated = UpdateFilters();
-
-		// If the filter list was modified, set bFilterUpdateRequested to suppress excessive re-filters between tree update
-		bFilterUpdateRequested = bFiltersUpdated;
-		return bFiltersUpdated;
-	}
-
-	return false;
+	return FilterEvaluator->UpdateFiltersOnTrackValueChanged();
 }
 
 void FSequencerNodeTree::Update()
@@ -107,8 +92,8 @@ void FSequencerNodeTree::Update()
 
 	// Re-filter the tree after updating 
 	// @todo sequencer: Newly added sections may need to be visible even when there is a filter
-	bFilterUpdateRequested = true;
-	UpdateFilters();
+	constexpr bool bForce = true;
+	FilterEvaluator->UpdateFilters(bForce);
 
 	// Sort all nodes
 	const bool bIncludeRootNode = true;
@@ -126,13 +111,7 @@ void FSequencerNodeTree::Update()
 		IGeometryExtension::UpdateVirtualGeometry(0.f, RootNode);
 	}
 
-	// Update curve editor tree based on new filtered hierarchy
-	auto CurveEditorIntegration = SequenceModel->CastDynamic<FCurveEditorIntegrationExtension>();
-	if (CurveEditorIntegration)
-	{
-		CurveEditorIntegration->UpdateCurveEditor();
-	}
-
+	// This will cause relevant systems to update. E.g. curve editor, if enabled, will updated based on the new filtered hierarchy.
 	OnUpdatedDelegate.Broadcast();
 }
 
@@ -308,6 +287,16 @@ bool FSequencerNodeTree::IsNodeFiltered(const TSharedPtr<UE::Sequencer::FViewMod
 	return OutlinerItem && !OutlinerItem->IsFilteredOut();
 }
 
+void FSequencerNodeTree::RequestFilterUpdate()
+{
+	FilterEvaluator->RequestFilterUpdate(Sequencer.GetFilterBar());
+}
+
+bool FSequencerNodeTree::NeedsFilterUpdate() const
+{
+	return FilterEvaluator->NeedsFilterUpdate();
+}
+
 TSharedPtr<UE::Sequencer::FSectionModel> FSequencerNodeTree::GetSectionModel(const UMovieSceneSection* Section) const
 {
 	using namespace UE::Sequencer;
@@ -320,31 +309,6 @@ TSharedPtr<UE::Sequencer::FSectionModel> FSequencerNodeTree::GetSectionModel(con
 	return nullptr;
 }
 
-bool FSequencerNodeTree::UpdateFilters()
-{
-	using namespace UE::Sequencer;
-
-	if (!bFilterUpdateRequested)
-	{
-		return false;
-	}
-
-	const TSharedPtr<FSequencerFilterBar> FilterBar = Sequencer.GetFilterBar();
-	if (!FilterBar.IsValid())
-	{
-		return false;
-	}
-
-	const FSequencerFilterData PreviousFilterData = FilterBar->GetFilterData();
-	const FSequencerFilterData& FilterData = FilterBar->FilterNodes();
-
-	bFilteringOnNodeGroups = Sequencer.GetFocusedMovieSceneSequence()->GetMovieScene()->GetNodeGroups().HasAnyActiveFilter();
-	bFilterUpdateRequested = false;
-
-	// Return whether the new list of FilteredNodes is different than the previous list
-	return PreviousFilterData != FilterData;
-}
-
 int32 FSequencerNodeTree::GetTotalDisplayNodeCount() const 
 { 
 	return Sequencer.GetFilterBar()->GetFilterData().GetTotalNodeCount();
@@ -353,17 +317,6 @@ int32 FSequencerNodeTree::GetTotalDisplayNodeCount() const
 int32 FSequencerNodeTree::GetFilteredDisplayNodeCount() const 
 { 
 	return Sequencer.GetFilterBar()->GetFilterData().GetDisplayNodeCount();
-}
-
-void FSequencerNodeTree::SetTextFilterString(const FString& InFilter)
-{
-	const TSharedRef<FSequencerFilterBar> FilterBar = Sequencer.GetFilterBar();
-	const FString FilterString = FilterBar->GetTextFilterString();
-	if (InFilter != FilterString)
-	{
-		bFilterUpdateRequested = true;
-		FilterBar->SetTextFilterString(InFilter);
-	}
 }
 
 void FSequencerNodeTree::NodeGroupsCollectionChanged()

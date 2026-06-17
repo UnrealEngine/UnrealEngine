@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Module/ModuleHandle.h"
 #include "StructUtils/StructView.h"
 #include "TraitCore/TraitEvent.h"
 #include "TraitCore/TraitPtr.h"
@@ -17,7 +16,8 @@ struct FAnimNextGraphInstance;
 struct FRigUnit_AnimNextGraphEvaluator;
 struct FRigUnit_AnimNextRunAnimationGraph_v1;
 struct FRigUnit_AnimNextRunAnimationGraph_v2;
-class UAnimNextAnimationGraph;
+struct FRigUnit_UAFRunAsset;
+class UUAFAnimGraph;
 class FRigVMTraitScope;
 struct FRigVMExtendedExecuteContext;
 struct FAnimNextExecuteContext;
@@ -31,7 +31,6 @@ namespace UE::UAF
 	struct IEvaluationModifier;
 	struct FExecutionContext;
 	struct FGraphInstanceComponent;
-	class IDataInterfaceHost;
 	struct FBlendStackCoreTrait;
 	struct FInjectionSiteTrait;
 	struct FInjectionInfo;
@@ -79,13 +78,13 @@ struct FAnimNextAnimGraph
 	// Creates an empty graph instance that doesn't reference anything
 	FAnimNextAnimGraph() = default;
 
-private:
-	// Check if this graph is 'equal' when applied to an injection site (i.e. whether a change should trigger a re-injection)
-	UE_API bool IsEqualForInjectionSiteChange(const FAnimNextAnimGraph& InOther) const;
-
 	// The asset to run as an animation graph
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Graph, meta=(GetAllowedClasses="/Script/UAFAnimGraph.AnimNextAnimGraphSettings:GetAllowedAssetClasses", AllowPrivateAccess))
 	TObjectPtr<const UObject> Asset;
+
+private:
+	// Check if this graph is 'equal' when applied to an injection site (i.e. whether a change should trigger a re-injection)
+	UE_API bool IsEqualForInjectionSiteChange(const FAnimNextAnimGraph& InOther) const;
 
 	// Injection data used to override the supplied graph
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=Graph, meta=(AllowPrivateAccess))
@@ -95,10 +94,11 @@ private:
 	// We use a host graph to be able to blend between graph sources at the top level of a module when a RunGraph's input graph changes.
 	// If this is unset, then the project's default host graph will be used.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Graph, AdvancedDisplay,  meta=(AllowPrivateAccess))
-	TObjectPtr<UAnimNextAnimationGraph> HostGraph;
+	TObjectPtr<UUAFAnimGraph> HostGraph;
 
 	friend FRigUnit_AnimNextRunAnimationGraph_v1;	// We evaluate the instance
 	friend FRigUnit_AnimNextRunAnimationGraph_v2;	// We evaluate the instance
+	friend FRigUnit_UAFRunAsset;					// We evaluate the instance
 	friend UE::UAF::FBlendStackCoreTrait;		// Requires access to take a reference to external graphs
 	friend UE::UAF::FInjectionSiteTrait;		// Requires access to take a reference to external graphs
 	friend UE::UAF::FInjectionInfo;

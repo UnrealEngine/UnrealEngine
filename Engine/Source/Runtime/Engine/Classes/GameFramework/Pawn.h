@@ -13,6 +13,7 @@
 
 #include "Pawn.generated.h"
 
+struct FMovementBaseInterfaceData;
 class AController;
 class APhysicsVolume;
 class APlayerController;
@@ -55,8 +56,18 @@ public:
 	ENGINE_API virtual UPawnMovementComponent* GetMovementComponent() const;
 
 	/** Return PrimitiveComponent we are based on (standing on, attached to, and moving on). */
+	UE_DEPRECATED(5.8, "GetMovementBase is deprecated. Use GetMovementBaseObject or GetMovementBaseInterfaceData instead.")
 	virtual UPrimitiveComponent* GetMovementBase() const { return nullptr; }
 
+	/** Return UObject we are based on (standing on, attached to, and moving on). */
+	virtual UObject* GetMovementBaseObject() const { return nullptr; }
+
+	/** Return MovementBaseInterfaceData for the object we are based on (standing on, attached to, and moving on). */
+	virtual const FMovementBaseInterfaceData* GetMovementBaseInterfaceData() const { return nullptr; }
+	
+	/** Return mutable MovementBaseInterfaceData for the object we are based on (standing on, attached to, and moving on). */
+	virtual FMovementBaseInterfaceData* GetMovementBaseInterfaceData_Mutable(){ return nullptr; }
+	
 	/** If true, this Pawn's pitch will be updated to match the Controller's ControlRotation pitch, if controlled by a PlayerController. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Pawn)
 	uint32 bUseControllerRotationPitch:1;
@@ -229,6 +240,10 @@ public:
 	UFUNCTION(BlueprintPure, Category=Pawn)
 	static ENGINE_API AActor* GetMovementBaseActor(const APawn* Pawn);
 
+	/** Gets the owning UObject of the Movement Base object on which the pawn is standing. */
+	UFUNCTION(BlueprintPure, Category=Pawn)
+	static ENGINE_API UObject* GetMovementBaseOwner(const APawn* Pawn);
+	
 	/** Return true if yaw is within AllowedYawError of desired yaw */
 	ENGINE_API virtual bool ReachedDesiredRotation();
 

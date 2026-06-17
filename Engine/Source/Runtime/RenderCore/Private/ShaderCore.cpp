@@ -39,6 +39,7 @@
 #include "ShaderCompilerJobTypes.h"
 #include "ShaderCompileWorkerUtil.h"
 #include "ShaderDiagnostics.h"
+#include "ShaderPlatformConfig.h"
 #include "Stats/StatsMisc.h"
 #include "String/Find.h"
 #include "Tasks/Task.h"
@@ -57,7 +58,7 @@
 
 namespace FShaderStatTagNames
 {
-	extern RENDERCORE_API const FName AnalysisArtifactsName = TEXT("ShaderStatTags.AnalysisArtifacts");
+	extern RENDERCORE_API const FName AnalysisArtifactsName = "ShaderStatTags.AnalysisArtifacts";
 }
 
 bool operator==(const FShaderStatVariant& LHS, const FShaderStatVariant& RHS)
@@ -384,7 +385,7 @@ public:
 
 	void Initialize()
 	{
-		const FString EmptyDirectory("");
+		const FString EmptyDirectory;
 		for (auto& Platform : Platforms)
 		{
 			Platform.IncludeDirectory = EmptyDirectory;
@@ -397,7 +398,7 @@ public:
 
 		if (!Modules.Num())
 		{
-			UE_LOG(LogShaders, Error, TEXT("No target shader formats found!"));
+			UE_LOGF(LogShaders, Error, "No target shader formats found!");
 		}
 
 		TArray<FName> SupportedFormats;
@@ -782,42 +783,21 @@ public:
 	}
 };
 
-inline ERHIBindlessConfiguration GetBindlessConfiguration(EShaderPlatform ShaderPlatform, const TCHAR* SettingName, IConsoleVariable* CVar)
-{
-	FString SettingValue;
-#if WITH_EDITOR
-	const FName ShaderFormat = FDataDrivenShaderPlatformInfo::GetShaderFormat(ShaderPlatform);
-	if (FConfigCacheIni* PlatformConfig = FShaderSettingHelper::GetPlatformConfigForFormat(ShaderFormat))
-	{
-		RHIGetShaderPlatformConfigurationString(SettingValue, PlatformConfig, ShaderPlatform, SettingName);
-	}
-#endif
-
-	FString CVarString;
-	if (CVar)
-	{
-		CVar->GetValue(CVarString);
-	}
-
-	return RHIParseBindlessConfiguration(ShaderPlatform, SettingValue, CVarString);
-}
-
 ERHIBindlessConfiguration UE::ShaderCompiler::GetBindlessConfiguration(EShaderPlatform ShaderPlatform)
 {
-	static IConsoleVariable* const BindlessResourcesCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("rhi.Bindless"));
-	return GetBindlessConfiguration(ShaderPlatform, TEXT("BindlessConfiguration"), BindlessResourcesCVar);
+	return FShaderPlatformConfig::GetBindlessConfiguration(ShaderPlatform);
 }
 
 // deprecated
 ERHIBindlessConfiguration UE::ShaderCompiler::GetBindlessResourcesConfiguration(FName ShaderFormat)
 {
-	return GetBindlessConfiguration(ShaderFormatToLegacyShaderPlatform(ShaderFormat));
+	return FShaderPlatformConfig::GetBindlessConfiguration(ShaderFormatToLegacyShaderPlatform(ShaderFormat));
 }
 
 // deprecated
 ERHIBindlessConfiguration UE::ShaderCompiler::GetBindlessSamplersConfiguration(FName ShaderFormat)
 {
-	return GetBindlessConfiguration(ShaderFormatToLegacyShaderPlatform(ShaderFormat));
+	return FShaderPlatformConfig::GetBindlessConfiguration(ShaderFormatToLegacyShaderPlatform(ShaderFormat));
 }
 
 static bool CheckCombinedCompilerFlags(const FShaderCompilerInput& Input, ECompilerFlags InFlags)
@@ -835,11 +815,11 @@ bool UE::ShaderCompiler::ShouldCompileWithBindlessEnabled(EShaderPlatform Shader
 	// If inline raytracing is enabled and bindless is required, make sure bindless is enabled for raytracing at least
 	if (Input.Environment.CompilerFlags.Contains(CFLAG_InlineRayTracing) && FDataDrivenShaderPlatformInfo::GetRequiresBindlessForInlineRayTracing(Input.Target.GetPlatform()))
 	{
-		check(UE::ShaderCompiler::GetBindlessConfiguration(ShaderPlatform) != ERHIBindlessConfiguration::Disabled);
+		check(FShaderPlatformConfig::GetBindlessConfiguration(ShaderPlatform) != ERHIBindlessConfiguration::Disabled);
 		return true;
 	}
 
-	const ERHIBindlessConfiguration BindlessConfig = UE::ShaderCompiler::GetBindlessConfiguration(ShaderPlatform);
+	const ERHIBindlessConfiguration BindlessConfig = FShaderPlatformConfig::GetBindlessConfiguration(ShaderPlatform);
 
 	switch (BindlessConfig)
 	{
@@ -1051,7 +1031,7 @@ TOptional<FParameterAllocation> FShaderParameterMap::FindParameterAllocation(FSt
 		if (Allocation->bBound)
 		{
 			// Can detect copy-paste errors in binding parameters.  Need to fix all the false positives before enabling.
-			//UE_LOG(LogShaders, Warning, TEXT("Parameter %s was bound multiple times. Code error?"), ParameterName);
+			//UE_LOGF(LogShaders, Warning, "Parameter %ls was bound multiple times. Code error?", ParameterName);
 		}
 
 		Allocation->bBound = true;
@@ -1528,6 +1508,7 @@ void FShaderCompilerEnvironment::SerializeEverythingButFiles(FArchive& Ar)
 	Ar << ResourceTableMap.Resources;
 	Ar << UniformBufferMap;
 	Ar << RHIShaderBindingLayout;
+	Ar << SpecializationConstantValues;
 	Ar << FullPrecisionInPS;
 	if (Ar.IsLoading())
 	{
@@ -1544,6 +1525,7 @@ void FShaderCompilerEnvironment::SerializeCompilationDependencies(FArchive& Ar)
 	Ar << ResourceTableMap.Resources;
 	Ar << UniformBufferMap;
 	Ar << RHIShaderBindingLayout;
+	Ar << SpecializationConstantValues;
 	Ar << FullPrecisionInPS;
 	if (Ar.IsLoading())
 	{
@@ -1553,8 +1535,8 @@ void FShaderCompilerEnvironment::SerializeCompilationDependencies(FArchive& Ar)
 
 void FShaderCompilerOutput::GenerateOutputHash()
 {
-	FSHA1 HashState;
-	
+	FShaderHashBuilder HashState;
+
 	TArrayView<const uint8> Code = ShaderCode.GetReadView();
 
 	// we don't hash the optional attachments as they would prevent sharing (e.g. many materials share the same VS)
@@ -1565,14 +1547,13 @@ void FShaderCompilerOutput::GenerateOutputHash()
 
 	HashState.Update(Code.GetData(), ShaderCodeSize * Code.GetTypeSize());
 	ParameterMap.UpdateHash(HashState);
-	HashState.Final();
-	HashState.GetHash(&OutputHash.Hash[0]);
+	OutputHash = HashState.Finalize();
 }
 
 void FShaderCompilerOutput::CompressOutput(FName ShaderCompressionFormat, FOodleDataCompression::ECompressor OodleCompressor, FOodleDataCompression::ECompressionLevel OodleLevel)
 {
 	// make sure the hash has been generated
-	checkf(OutputHash != FSHAHash(), TEXT("Output hash must be generated before compressing the shader code."));
+	checkf(OutputHash != FShaderHash(), TEXT("Output hash must be generated before compressing the shader code."));
 	checkf(ShaderCompressionFormat != NAME_None, TEXT("Compression format should be valid"));
 	ShaderCode.Compress(ShaderCompressionFormat, OodleCompressor, OodleLevel);
 }
@@ -1626,7 +1607,7 @@ static void ReportVirtualShaderFilePathError(TArray<FShaderCompilerError>* Compi
 	}
 	else
 	{
-		UE_LOG(LogShaders, Error, TEXT("%s"), *ErrorString);
+		UE_LOGF(LogShaders, Error, "%ls", *ErrorString);
 	}
 }
 
@@ -1941,13 +1922,13 @@ public:
 		// then we could potentially merge these here instead, but that _seems_ unlikely to be the case in practice.
 		if (Job.Output.UsedAttributes != Job.SecondaryOutput->UsedAttributes)
 		{
-			Job.Output.Errors.Add(FShaderCompilerError(TEXT("Mismatch in UsedAttributes between primary and secondary compilation; these must match since later stages may not have a secondary compile and so require both versions of the earlier stage to output the same set of attributes.")));
+			Job.Output.AddErrorf(TEXT("Mismatch in UsedAttributes between primary and secondary compilation; these must match since later stages may not have a secondary compile and so require both versions of the earlier stage to output the same set of attributes."));
 			return false;
 		}
 		return true;
 	}
 
-	static void InvokeCompile(const IShaderFormat* Compiler, FShaderCompileJob& Job, const FString& WorkingDirectory, FString& OutExceptionMsg, FString& OutExceptionCallstack)
+	static void InvokeCompile(const IShaderFormat* Compiler, const FShaderCompilerInput& CompileInput, FShaderCompileJob& Job, FString& OutExceptionMsg, FString& OutExceptionCallstack)
 	{
 #if PLATFORM_WINDOWS
 		__try
@@ -1960,11 +1941,11 @@ public:
 			{
 				check(Job.SecondaryPreprocessOutput.IsValid());
 				Job.SecondaryPreprocessOutput->DecompressCode();
-				Compiler->CompilePreprocessedShader(Job.Input, Job.PreprocessOutput, *Job.SecondaryPreprocessOutput, Job.Output, *Job.SecondaryOutput, WorkingDirectory);
+				Compiler->CompilePreprocessedShader(CompileInput, Job.PreprocessOutput, *Job.SecondaryPreprocessOutput, Job.Output, *Job.SecondaryOutput);
 			}
 			else
 			{
-				Compiler->CompilePreprocessedShader(Job.Input, Job.PreprocessOutput, Job.Output, WorkingDirectory);
+				Compiler->CompilePreprocessedShader(CompileInput, Job.PreprocessOutput, Job.Output);
 			}
 		}
 #if PLATFORM_WINDOWS
@@ -1975,7 +1956,15 @@ public:
 #endif
 	}
 
-	static void CompileShaderInternal(const IShaderFormat* Compiler, FShaderCompileJob& Job, const FString& WorkingDirectory, FString& OutExceptionMsg, FString& OutExceptionCallstack, int32* CompileCount)
+	static void FinalizeShaderCompileJob(FShaderCompilerOutput& Output, const FShaderCompilerInput& Input)
+	{
+		Output.Target = Input.Target;
+		// also set the job input hash on the output struct for validation purposes
+		Output.ValidateInputHash = Input.Hash;
+		Output.ShaderCode.FinalizeShaderCode();
+	}
+
+	static void CompileShaderInternal(const IShaderFormat* Compiler, FShaderCompileJob& Job, FString& OutExceptionMsg, FString& OutExceptionCallstack, int32* CompileCount)
 	{
 		double TimeStart = FPlatformTime::Seconds();
 
@@ -1992,15 +1981,24 @@ public:
 		{
 			Job.SecondaryOutput = MakeUnique<FShaderCompilerOutput>();
 		}
-		InvokeCompile(Compiler, Job, WorkingDirectory, OutExceptionMsg, OutExceptionCallstack);
+
+		// Pass a locally-merged input to the platform compiler instead of mutating Job.Input;
+		// CompileShaderInternal can be re-entered (pipeline interpolator-removal retry, SCW fallback).
+		const FShaderCompilerInput* CompileInput = &Job.Input;
+		FShaderCompilerInput MergedInput;
+		if (IsValidRef(Job.Input.SharedEnvironment))
+		{
+			MergedInput = Job.Input;
+			MergedInput.Environment.Merge(*Job.Input.SharedEnvironment);
+			CompileInput = &MergedInput;
+		}
+
+		InvokeCompile(Compiler, *CompileInput, Job, OutExceptionMsg, OutExceptionCallstack);
 		if (Job.SecondaryOutput.IsValid())
 		{
 			Job.Output.bSucceeded = Job.Output.bSucceeded && Job.SecondaryOutput->bSucceeded;
 			// ensure the target field is set on the job output struct as we use it for validation during serialization
-			Job.SecondaryOutput->Target = Job.Input.Target;
-			// also set the job input hash on the output struct for validation purposes
-			Job.SecondaryOutput->ValidateInputHash = Job.Input.Hash;
-			Job.SecondaryOutput->ShaderCode.FinalizeShaderCode();
+			FinalizeShaderCompileJob(*Job.SecondaryOutput, Job.Input);
 			if (Job.SecondaryOutput->bSucceeded)
 			{
 				Job.SecondaryOutput->GenerateOutputHash();
@@ -2008,11 +2006,7 @@ public:
 			Job.Output.bSucceeded &= CombineCodeOutputs(Compiler, Job);
 		}
 
-		// ensure the target field is set on the job output struct as we use it for validation during serialization
-		Job.Output.Target = Job.Input.Target;
-		// also set the job input hash on the output struct for validation purposes
-		Job.Output.ValidateInputHash = Job.Input.Hash;
-		Job.Output.ShaderCode.FinalizeShaderCode();
+		FinalizeShaderCompileJob(Job.Output, Job.Input);
 
 		// clear out the modified source/entry point fields if they aren't needed to avoid the data transfer/ddc overhead
 		if (!Job.Input.NeedsOriginalShaderSource())
@@ -2066,10 +2060,10 @@ bool PreprocessShader(FShaderCommonCompileJob* Job)
 			else
 			{
 				// skip subsequent stage preprocessing if a prior stage failed to avoid unnecessary work, but log an error to indicate this
-				FString Error = FString::Printf(
+				StageJob->Output.AddErrorf(
 					TEXT("Preprocessing %s stage skipped due to earlier stage preprocessing failure."),
-					GetShaderFrequencyString(StageJob->Input.Target.GetFrequency()));
-				StageJob->Output.Errors.Add(FShaderCompilerError(MoveTemp(Error)));
+					GetShaderFrequencyString(StageJob->Input.Target.GetFrequency())
+				);
 			}
 		}
 		return !bAnyFailed;
@@ -2079,63 +2073,43 @@ bool PreprocessShader(FShaderCommonCompileJob* Job)
 	return false;
 }
 
-void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCompilerInput& Input, FShaderCompilerOutput& Output, const FString& WorkingDirectory, int32* CompileCount)
+static void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCompilerInput& Input, FShaderCompilerOutput& Output, int32* CompileCount)
 {
 	FShaderCompileJob TempJob;
 	TempJob.Input = Input;
 	
-	CompileShader(ShaderFormats, TempJob, WorkingDirectory, CompileCount);
+	CompileShader(ShaderFormats, TempJob, CompileCount);
 	Output = TempJob.Output;
 }
 
-void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCompileJob& Job, const FString& WorkingDirectory, int32* CompileCount)
+void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCompileJob& Job, int32* CompileCount)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CompileShader);
 
 	const IShaderFormat* Compiler = FindShaderFormat(Job.Input.ShaderFormat, ShaderFormats);
 	if (!Compiler)
 	{
-		UE_LOG(LogShaders, Fatal, TEXT("Can't compile shaders for format %s, couldn't load compiler dll"), *Job.Input.ShaderFormat.ToString());
+		UE_LOGF(LogShaders, Fatal, "Can't compile shaders for format %ls, couldn't load compiler dll", *Job.Input.ShaderFormat.ToString());
 	}
 
-	if (IsValidRef(Job.Input.SharedEnvironment))
-	{
-		Job.Input.Environment.Merge(*Job.Input.SharedEnvironment);
-	}
 	FString ExceptionMsg;
 	FString ExceptionCallstack;
-	FInternalShaderCompilerFunctions::CompileShaderInternal(Compiler, Job, WorkingDirectory, ExceptionMsg, ExceptionCallstack, CompileCount);
+	FInternalShaderCompilerFunctions::CompileShaderInternal(Compiler, Job, ExceptionMsg, ExceptionCallstack, CompileCount);
 	if (!Job.Output.bSucceeded && (!ExceptionMsg.IsEmpty() || !ExceptionCallstack.IsEmpty()))
 	{
-		FShaderCompilerError Error;
-		Error.StrippedErrorMessage = FString::Printf(
-			TEXT("Exception encountered in platform compiler: %s\nException Callstack:\n%s"), 
-			*ExceptionMsg, 
-			*ExceptionCallstack);
-		Job.Output.Errors.Add(Error);
+		Job.Output.AddErrorf(
+			TEXT("Exception encountered in platform compiler: %s\nException Callstack:\n%s"),
+			*ExceptionMsg,
+			*ExceptionCallstack
+		);
 	}
 
 	Job.bSucceeded = Job.Output.bSucceeded;
 }
 
-void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FShaderPipelineCompileJob* PipelineJob, const FString& Dir, int32* CompileCount)
+// Compiles all shader pipeline stage jobs and returns true if all succeeded.
+static bool CompileShaderPipelineStages(const TArray<const IShaderFormat*>& ShaderFormats, FShaderPipelineCompileJob* PipelineJob, int32* CompileCount, bool* bOutInterpolatorRemovalFailed = nullptr)
 {
-	checkf(PipelineJob->StageJobs.Num() > 0, TEXT("Pipeline %s has zero jobs!"), PipelineJob->Key.ShaderPipeline->GetName());
-
-	// This tells the shader compiler we do want to remove unused outputs
-	bool bEnableRemovingUnused = true;
-
-	//#todo-rco: Currently only removes for pure VS & PS stages
-	for (int32 Index = 0; Index < PipelineJob->StageJobs.Num(); ++Index)
-	{
-		auto Stage = PipelineJob->StageJobs[Index]->GetSingleShaderJob()->Input.Target.Frequency;
-		if (Stage != SF_Vertex && Stage != SF_Pixel)
-		{
-			bEnableRemovingUnused = false;
-			break;
-		}
-	}
-
 	FShaderCompileJob* CurrentJob = nullptr;
 	for (int32 Index = 0; Index < PipelineJob->StageJobs.Num(); ++Index)
 	{
@@ -2150,7 +2124,7 @@ void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FS
 			check(CurrentJob->Input.bCompilingForShaderPipeline == true);
 		}
 
-		if (bEnableRemovingUnused && !bFirstJob && PreviousJob->Output.bSupportsQueryingUsedAttributes)
+		if (bOutInterpolatorRemovalFailed && !bFirstJob && PreviousJob->Output.bSupportsQueryingUsedAttributes)
 		{
 			CurrentJob->Input.bIncludeUsedOutputs = true;
 			CurrentJob->Input.bCompilingForShaderPipeline = true;
@@ -2158,7 +2132,7 @@ void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FS
 		}
 
 		// Compile the shader directly through the platform dll (directly from the shader dir as the working directory)
-		CompileShader(ShaderFormats, *CurrentJob, Dir, CompileCount);
+		CompileShader(ShaderFormats, *CurrentJob, CompileCount);
 
 		CurrentJob->bSucceeded = CurrentJob->Output.bSucceeded;
 		if (!CurrentJob->Output.bSucceeded)
@@ -2168,9 +2142,94 @@ void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FS
 			for (int32 SkipIndex = Index + 1; SkipIndex < PipelineJob->StageJobs.Num(); SkipIndex++)
 			{
 				FShaderCompileJob& Job = *PipelineJob->StageJobs[SkipIndex];
-				Job.Output.Target = Job.Input.Target;
-				Job.Output.ValidateInputHash = Job.Input.Hash;
+				FInternalShaderCompilerFunctions::FinalizeShaderCompileJob(Job.Output, Job.Input);
+				if (Job.SecondaryOutput.IsValid())
+				{
+					FInternalShaderCompilerFunctions::FinalizeShaderCompileJob(*Job.SecondaryOutput, Job.Input);
+				}
 			}
+			return false;
+		}
+		else if (CurrentJob->Output.bInterpolatorRemovalFailed && bOutInterpolatorRemovalFailed)
+		{
+			*bOutInterpolatorRemovalFailed = true;
+		}
+	}
+
+	return true;
+}
+
+// Returns false if the specified pipeline job contains any shader stage other than Vertex or Pixel.
+static bool HasOnlyVertexOrPixelShaderStages(const FShaderPipelineCompileJob& PipelineJob)
+{
+	for (const TRefCountPtr<FShaderCompileJob>& StageJob : PipelineJob.StageJobs)
+	{
+		const EShaderFrequency Stage = StageJob->Input.Target.GetFrequency();
+		if (Stage != SF_Vertex && Stage != SF_Pixel)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// Resets the specified shader compiler output, but retains all errors so they can be reported as warnings.
+static void ResetShaderCompilerOutputWithRetainedErrors(FShaderCompilerOutput& Output)
+{
+	TArray<FShaderCompilerError> RetainedErrors = MoveTemp(Output.Errors);
+	bool bInterpolatorRemovalFailed = Output.bInterpolatorRemovalFailed;
+
+	Output = FShaderCompilerOutput();
+
+	Output.Errors = MoveTemp(RetainedErrors);
+	Output.bInterpolatorRemovalFailed = bInterpolatorRemovalFailed;
+}
+
+void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FShaderPipelineCompileJob* PipelineJob, int32* CompileCount)
+{
+	checkf(PipelineJob->StageJobs.Num() > 0, TEXT("Pipeline %s has zero jobs!"), PipelineJob->Key.ShaderPipeline->GetName());
+
+	// This tells the shader compiler we do want to remove unused outputs
+	const bool bEnableRemovingUnused = HasOnlyVertexOrPixelShaderStages(*PipelineJob);
+	if (bEnableRemovingUnused)
+	{
+		bool bInterpolatorRemovalFailed = false;
+		if (!CompileShaderPipelineStages(ShaderFormats, PipelineJob, CompileCount, &bInterpolatorRemovalFailed))
+		{
+			return;
+		}
+
+		// If interpolator removal failed in any shader stage, compile pipeline again with interpolator removal disabled.
+		// Otherwise, pipeline stages might end up with mismatching sets of interpolators.
+		// If the pipeline consists of only a single stage (for DepthOnly pipelines for instance), there's no need to compile again, just take the successful result.
+		if (bInterpolatorRemovalFailed && PipelineJob->StageJobs.Num() > 1)
+		{
+			// Reset compile states and strip interpolator removal option from each pipeline stage job
+			PipelineJob->ForEachSingleShaderJob(
+				[](FShaderCompileJob& StageJob)
+				{
+					// Reset information about used outputs
+					StageJob.Input.bIncludeUsedOutputs = false;
+					StageJob.Input.UsedOutputs.Empty();
+
+					// Strip interpolator removal option from input, so our next compilation attempt avoids this optimization for the entire pipeline
+					StageJob.Input.Environment.CompilerFlags.Remove(CFLAG_ForceRemoveUnusedInterpolators);
+
+					// Reset job output before compiling again but retain errors so they can be reported as warnings
+					ResetShaderCompilerOutputWithRetainedErrors(StageJob.Output);
+				}
+			);
+
+			if (!CompileShaderPipelineStages(ShaderFormats, PipelineJob, CompileCount))
+			{
+				return;
+			}
+		}
+	}
+	else
+	{
+		if (!CompileShaderPipelineStages(ShaderFormats, PipelineJob, CompileCount))
+		{
 			return;
 		}
 	}
@@ -2189,6 +2248,8 @@ static void InternalGetShaderIncludes(const TCHAR* EntryPointVirtualFilePath, co
 */
 void AddShaderSourceFileEntry(TArray<FString>& OutVirtualFilePaths, FString VirtualFilePath, EShaderPlatform ShaderPlatform, const FName* ShaderPlatformName)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(AddShaderSourceFileEntry);
+
 	check(CheckVirtualShaderFilePath(VirtualFilePath));
 	if (!OutVirtualFilePaths.Contains(VirtualFilePath))
 	{
@@ -2234,10 +2295,10 @@ void GetAllVirtualShaderSourcePaths(TArray<FString>& OutVirtualFilePaths, EShade
 	//#todo-rco: No need to loop through Shader Pipeline Types (yet)
 
 	// Always add ShaderVersion.ush, so if shader forgets to include it, it will still won't break DDC.
-	AddShaderSourceFileEntry(OutVirtualFilePaths, FString(TEXT("/Engine/Public/ShaderVersion.ush")), ShaderPlatform, ShaderPlatformName);
-	AddShaderSourceFileEntry(OutVirtualFilePaths, FString(TEXT("/Engine/Private/MaterialTemplate.ush")), ShaderPlatform, ShaderPlatformName);
-	AddShaderSourceFileEntry(OutVirtualFilePaths, FString(TEXT("/Engine/Private/Common.ush")), ShaderPlatform, ShaderPlatformName);
-	AddShaderSourceFileEntry(OutVirtualFilePaths, FString(TEXT("/Engine/Private/Definitions.usf")), ShaderPlatform, ShaderPlatformName);
+	AddShaderSourceFileEntry(OutVirtualFilePaths, FString("/Engine/Public/ShaderVersion.ush"), ShaderPlatform, ShaderPlatformName);
+	AddShaderSourceFileEntry(OutVirtualFilePaths, FString("/Engine/Private/MaterialTemplate.ush"), ShaderPlatform, ShaderPlatformName);
+	AddShaderSourceFileEntry(OutVirtualFilePaths, FString("/Engine/Private/Common.ush"), ShaderPlatform, ShaderPlatformName);
+	AddShaderSourceFileEntry(OutVirtualFilePaths, FString("/Engine/Private/Definitions.usf"), ShaderPlatform, ShaderPlatformName);
 }
 
 /**
@@ -2245,6 +2306,8 @@ void GetAllVirtualShaderSourcePaths(TArray<FString>& OutVirtualFilePaths, EShade
 */
 void VerifyShaderSourceFiles(EShaderPlatform ShaderPlatform)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VerifyShaderSourceFiles);
+
 #if WITH_EDITORONLY_DATA
 	if (!FPlatformProperties::RequiresCookedData() && AllowShaderCompiling())
 	{
@@ -2266,7 +2329,7 @@ static void LogShaderSourceDirectoryMappings()
 {
 	for (const auto& Iter : GShaderSourceDirectoryMappings)
 	{
-		UE_LOG(LogShaders, Log, TEXT("Shader directory mapping %s -> %s"), *Iter.Key, *Iter.Value);
+		UE_LOGF(LogShaders, Log, "Shader directory mapping %ls -> %ls", *Iter.Key, *Iter.Value);
 	}
 }
 
@@ -2828,7 +2891,7 @@ void LoadShaderSourceFileChecked(const TCHAR* VirtualFilePath, EShaderPlatform S
 {
 	if (!LoadShaderSourceFile(VirtualFilePath, ShaderPlatform, &OutFileContents, nullptr, ShaderPlatformName))
 	{
-		UE_LOG(LogShaders, Fatal, TEXT("%s"), *FormatErrorCantFindSourceFile(VirtualFilePath));
+		UE_LOGF(LogShaders, Fatal, "%ls", *FormatErrorCantFindSourceFile(VirtualFilePath));
 	}
 }
 
@@ -3142,7 +3205,7 @@ static void InternalGetShaderIncludes(const TCHAR* EntryPointVirtualFilePath, co
 
 		if (SearchCount == MaxSearchCount || DepthLimit == 0)
 		{
-			UE_LOG(LogShaders, Warning, TEXT("GetShaderIncludes parsing terminated early to avoid infinite looping!\n Entrypoint \'%s\' CurrentInclude \'%s\' SearchCount %u Depth %u"), 
+			UE_LOGF(LogShaders, Warning, "GetShaderIncludes parsing terminated early to avoid infinite looping!\n Entrypoint \'%ls\' CurrentInclude \'%ls\' SearchCount %u Depth %u", 
 				EntryPointVirtualFilePath, 
 				VirtualFilePath,
 				SearchCount, 
@@ -3225,7 +3288,7 @@ static bool TryUpdateSingleShaderFilehash(FSHA1& InOutHashState, const TCHAR* Vi
 #if WITH_EDITOR &&  !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if ( UE_LOG_ACTIVE(LogShaders, Verbose) )
 	{
-		UE_LOG(LogShaders, Verbose, TEXT("Generating hash of file %s, "), VirtualFilePath);
+		UE_LOGF(LogShaders, Verbose, "Generating hash of file %ls, ", VirtualFilePath);
 	}
 #endif
 	for (int32 IncludeIndex = 0; IncludeIndex < IncludeVirtualFilePaths.Num(); IncludeIndex++)
@@ -3247,7 +3310,7 @@ static bool TryUpdateSingleShaderFilehash(FSHA1& InOutHashState, const TCHAR* Vi
 			FSHA1 HashStateCopy = InOutHashState;
 			FSHAHash IncrementalHash = HashStateCopy.Finalize();
 			
-			UE_LOG(LogShaders, Verbose, TEXT("Processing include file for %s, %s, %s"), VirtualFilePath, *IncludeVirtualFilePaths[IncludeIndex], *BytesToHex(IncrementalHash.Hash, 20));
+			UE_LOGF(LogShaders, Verbose, "Processing include file for %ls, %ls, %ls", VirtualFilePath, *IncludeVirtualFilePaths[IncludeIndex], *BytesToHex(IncrementalHash.Hash, 20));
 		}
 #endif
 	}
@@ -3283,7 +3346,7 @@ const FSHAHash& GetShaderFileHash(const TCHAR* VirtualFilePath, EShaderPlatform 
 	const FSHAHash* Hash = TryGetShaderFileHash(VirtualFilePath, ShaderPlatform, &ErrorMessage);
 	if (!Hash)
 	{
-		UE_LOG(LogShaders, Fatal, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogShaders, Fatal, "%ls", *ErrorMessage);
 		static FSHAHash EmptyHash;
 		return EmptyHash;
 	}
@@ -3338,7 +3401,7 @@ const FSHAHash* TryGetShaderFileHash(const TCHAR* VirtualFilePath, EShaderPlatfo
 		HashState.GetHash(&NewHash.Hash[0]);
 
 #if WITH_EDITOR &&  !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		UE_LOG(LogShaders, Verbose, TEXT("Final hash for file %s, %s"), VirtualFilePath,*BytesToHex(&NewHash.Hash[0], 20));
+		UE_LOGF(LogShaders, Verbose, "Final hash for file %ls, %ls", VirtualFilePath,*BytesToHex(&NewHash.Hash[0], 20));
 #endif
 		INC_FLOAT_STAT_BY(STAT_ShaderCompiling_HashingShaderFiles, (float)HashTime);
 		return &NewHash;
@@ -3395,7 +3458,7 @@ const FSHAHash& GetShaderFilesHash(const TArray<FString>& VirtualFilePaths, ESha
 			FString ErrorMessage;
 			if (!TryUpdateSingleShaderFilehash(HashState, *VirtualFilePath, ShaderPlatform, &ErrorMessage))
 			{
-				UE_LOG(LogShaders, Fatal, TEXT("%s"), *ErrorMessage);
+				UE_LOGF(LogShaders, Fatal, "%ls", *ErrorMessage);
 			}
 		}
 		HashState.Final();
@@ -3407,6 +3470,90 @@ const FSHAHash& GetShaderFilesHash(const TArray<FString>& VirtualFilePaths, ESha
 
 		INC_FLOAT_STAT_BY(STAT_ShaderCompiling_HashingShaderFiles, (float)HashTime);
 		return NewHash;
+	}
+}
+
+void PrimeShaderFileHashCache(TArrayView<const FString> VirtualFilePaths, EShaderPlatform ShaderPlatform)
+{
+	STAT(double HashTime = 0);
+	{
+		SCOPE_SECONDS_COUNTER(HashTime);
+
+		// Single read-lock pass: collect all paths not yet present in the cache.
+		TArray<const FString*> UncachedPaths;
+		UncachedPaths.Reserve(VirtualFilePaths.Num());
+		{
+			FRWScopeLock ShaderHashAccessLock(GShaderHashAccessRWLock, SLT_ReadOnly);
+			for (const FString& VirtualFilePath : VirtualFilePaths)
+			{
+				if (!GShaderHashCache.FindHash(ShaderPlatform, VirtualFilePath))
+				{
+					UncachedPaths.Add(&VirtualFilePath);
+				}
+			}
+		}
+
+		if (UncachedPaths.IsEmpty())
+		{
+			return;
+		}
+
+		// Hold the calculation guard for the entire batch so no other thread redundantly
+		// computes any of the same hashes while we are working through the list.
+		FScopeLock FileHashCalculationAccessLock(&GShaderFileHashCalculationGuard);
+
+		// Pre-allocate one slot per path so parallel tasks write to disjoint indices with no contention.
+		// FilePath == nullptr serves as the sentinel for "skipped or failed".
+		struct FComputedHash
+		{
+			const FString* FilePath = nullptr;
+			FSHAHash Hash;
+		};
+		TArray<FComputedHash> ComputedHashes;
+		ComputedHashes.SetNum(UncachedPaths.Num());
+
+		// Compute hashes in parallel; each task owns its slot in ComputedHashes.
+		// FindHash reads below are safe without RWLock: GShaderFileHashCalculationGuard
+		// ensures no other thread writes new cache entries during this section.
+		ParallelFor(UncachedPaths.Num(), [&](int32 Index)
+		{
+			const FString* VirtualFilePath = UncachedPaths[Index];
+
+			// Double-check: a thread that held the guard before us may have already populated this entry.
+			if (GShaderHashCache.FindHash(ShaderPlatform, *VirtualFilePath))
+			{
+				return;
+			}
+
+			FSHA1 HashState;
+			FString ErrorMessage;
+			if (TryUpdateSingleShaderFilehash(HashState, **VirtualFilePath, ShaderPlatform, &ErrorMessage))
+			{
+				HashState.Final();
+				ComputedHashes[Index].FilePath = VirtualFilePath;
+				HashState.GetHash(&ComputedHashes[Index].Hash.Hash[0]);
+			}
+			else
+			{
+				UE_LOGF(LogShaders, Warning, "PrimeShaderFileHashCache: failed to hash '%ls': %ls", **VirtualFilePath, *ErrorMessage);
+			}
+		});
+
+		// Single write-lock pass to insert all newly computed hashes at once.
+		FRWScopeLock ShaderHashAccessLock(GShaderHashAccessRWLock, SLT_Write);
+		for (const FComputedHash& Entry : ComputedHashes)
+		{
+			if (Entry.FilePath)
+			{
+				FSHAHash& NewHash = GShaderHashCache.AddHash(ShaderPlatform, *Entry.FilePath);
+				NewHash = Entry.Hash;
+#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+				UE_LOGF(LogShaders, Verbose, "Final hash for file %ls, %ls", *(*Entry.FilePath), *BytesToHex(&NewHash.Hash[0], 20));
+#endif
+			}
+		}
+
+		INC_FLOAT_STAT_BY(STAT_ShaderCompiling_HashingShaderFiles, (float)HashTime);
 	}
 }
 
@@ -3499,6 +3646,7 @@ void BuildShaderFileToUniformBufferMap(TMap<FString, TArray<const TCHAR*> >& Sha
 
 void InitializeShaderHashCache()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(InitializeShaderHashCache);
 	FRWScopeLock ShaderHashAccessLock(GShaderHashAccessRWLock, SLT_Write);
 	GShaderHashCache.Initialize();
 }
@@ -3522,7 +3670,7 @@ void CheckShaderHashCacheInclude(const FString& VirtualFilePath, EShaderPlatform
 
 void InitializeShaderTypes()
 {
-	UE_LOG(LogShaders, Log, TEXT("InitializeShaderTypes() begin"));
+	UE_LOGF(LogShaders, Log, "InitializeShaderTypes() begin");
 	
 	FMissingShaderFileCacheGuard Guard;
 
@@ -3538,7 +3686,7 @@ void InitializeShaderTypes()
 
 	FShaderPipelineType::Initialize();
 
-	UE_LOG(LogShaders, Log, TEXT("InitializeShaderTypes() end"));
+	UE_LOGF(LogShaders, Log, "InitializeShaderTypes() end");
 }
 
 /**
@@ -3547,7 +3695,7 @@ void InitializeShaderTypes()
  */
 void FlushShaderFileCache()
 {
-	UE_LOG(LogShaders, Log, TEXT("FlushShaderFileCache() begin"));
+	UE_LOGF(LogShaders, Log, "FlushShaderFileCache() begin");
 
 	{
 		FRWScopeLock ShaderHashAccessLock(GShaderHashAccessRWLock, SLT_Write);
@@ -3556,7 +3704,7 @@ void FlushShaderFileCache()
 
 	GShaderFileCache.Empty();
 
-	UE_LOG(LogShaders, Log, TEXT("FlushShaderFileCache() end"));
+	UE_LOGF(LogShaders, Log, "FlushShaderFileCache() end");
 }
 
 void InvalidateShaderFileCacheEntry(const TCHAR* InVirtualFilePath, EShaderPlatform InShaderPlatform, const FName* InShaderPlatformName)
@@ -3741,8 +3889,8 @@ void AppendShaderDependencies(
 		{
 			// If we're reading a serialized dependency that no longer exists, simply continue.
 			// This will generate a new key and invalidate the asset, causing the asset to be re-cooked.
-			UE_LOG(
-				LogShaders, Display, TEXT("Failed to find FShaderType for dependency %hs (total in the NameToTypeMap: %d)"),
+			UE_LOGF(
+				LogShaders, Display, "Failed to find FShaderType for dependency %s (total in the NameToTypeMap: %d)",
 				ShaderTypeDependency.ShaderTypeName.GetDebugString().String.Get(), FShaderType::GetNameToTypeMap().Num()
 			);
 			continue;
@@ -3789,8 +3937,8 @@ void AppendShaderDependencies(
 		{
 			// If we're reading a serialized dependency that no longer exists, simply continue.
 			// This will generate a new key and invalidate the asset, causing the asset to be re-cooked.
-			UE_LOG(
-				LogShaders, Display, TEXT("Failed to find FShaderPipelineType for dependency %hs (total in the NameToTypeMap: %d)"),
+			UE_LOGF(
+				LogShaders, Display, "Failed to find FShaderPipelineType for dependency %s (total in the NameToTypeMap: %d)",
 				Dependency.ShaderPipelineTypeName.GetDebugString().String.Get(), FShaderType::GetNameToTypeMap().Num()
 			);
 			continue;
@@ -3892,7 +4040,7 @@ FString FShaderCompilerInput::GetOrCreateShaderDebugInfoPath() const
 		if (!IFileManager::Get().MakeDirectory(*OutDumpDebugInfoPath, true))
 		{
 			const uint32 ErrorCode = FPlatformMisc::GetLastError();
-			UE_LOG(LogShaders, Warning, TEXT("Last Error %u: Failed to create directory for shader debug info '%s'. Try enabling large file paths or r.DumpShaderDebugShortNames."), ErrorCode, *OutDumpDebugInfoPath);
+			UE_LOGF(LogShaders, Warning, "Last Error %u: Failed to create directory for shader debug info '%ls'. Try enabling large file paths or r.DumpShaderDebugShortNames.", ErrorCode, *OutDumpDebugInfoPath);
 			return FString();
 		}
 	}
@@ -4080,7 +4228,7 @@ void AddShaderSourceDirectoryMapping(const FString& VirtualShaderDirectory, cons
 	checkf(
 		VirtualShaderDirectory.StartsWith(TEXT("/")) &&
 		!VirtualShaderDirectory.EndsWith(TEXT("/")) &&
-		!VirtualShaderDirectory.Contains(FString(TEXT("."))),
+		!VirtualShaderDirectory.Contains(FString(".")),
 		TEXT("VirtualShaderDirectory = \"%s\""),
 		*VirtualShaderDirectory
 	);
@@ -4092,7 +4240,7 @@ void AddShaderSourceDirectoryMapping(const FString& VirtualShaderDirectory, cons
 	bool bDirectoryExists = FPaths::DirectoryExists(RealShaderDirectory);
 	if (!bDirectoryExists)
 	{
-		UE_LOG(LogShaders, Log, TEXT("Directory %s"), *RealShaderDirectory);
+		UE_LOGF(LogShaders, Log, "Directory %ls", *RealShaderDirectory);
 	}
 	checkf(bDirectoryExists, TEXT("FPaths::DirectoryExists(%s %s) %s"), *RealShaderDirectory, *FPaths::ConvertRelativePathToFull(RealShaderDirectory), FPlatformProcess::ComputerName());
 
@@ -4101,7 +4249,7 @@ void AddShaderSourceDirectoryMapping(const FString& VirtualShaderDirectory, cons
 	checkf(!FPaths::DirectoryExists(RealShaderDirectory / TEXT("Generated")),
 		TEXT("\"%s/Generated\" is not permitted to exist since C++ generated shader file would be mapped to this directory."), *RealShaderDirectory);
 
-	UE_LOG(LogShaders, Log, TEXT("Mapping virtual shader directory %s to %s"),
+	UE_LOGF(LogShaders, Log, "Mapping virtual shader directory %ls to %ls",
 		*VirtualShaderDirectory, *RealShaderDirectory);
 	GShaderSourceDirectoryMappings.Add(VirtualShaderDirectory, RealShaderDirectory);
 }
@@ -4118,7 +4266,7 @@ void AddShaderSourceSharedVirtualDirectory(const FString& VirtualShaderDirectory
 	checkf(
 		VirtualShaderDirectory.StartsWith(TEXT("/")) &&
 		VirtualShaderDirectory.EndsWith(TEXT("/")) &&
-		!VirtualShaderDirectory.Contains(FString(TEXT("."))),
+		!VirtualShaderDirectory.Contains(FString(".")),
 		TEXT("Shared VirtualShaderDirectory = \"%s\" must start and end with '/' and contain no '.' characters."),
 		*VirtualShaderDirectory
 	);
@@ -4161,7 +4309,7 @@ void FShaderCode::Compress(FName ShaderCompressionFormat, FOodleDataCompression:
 		// cache the ShaderCodeSize since it will no longer possible to get it as the reader will fail to parse the compressed data
 		FShaderCodeReader Wrapper(Code);
 		ShaderCodeSize = Wrapper.GetShaderCodeSize();
-		checkf(ShaderCodeSize >= 0, TEXT("Unable to determine ShaderCodeSize from uncompressed code"), ShaderCodeSize);
+		checkf(ShaderCodeSize >= 0, TEXT("Unable to determine ShaderCodeSize from uncompressed code"));
 
 		// finalize the compression
 		CompressionFormat = ShaderCompressionFormat;
@@ -4173,6 +4321,93 @@ void FShaderCode::Compress(FName ShaderCompressionFormat, FOodleDataCompression:
 		ShaderCodeResource.Code = MakeSharedBufferFromArray(MoveTemp(Compressed));
 	}
 }
+
+const FShaderCodeResource& FShaderCode::GetFinalizedResource(EShaderFrequency Frequency, FShaderHash OutputHash) const
+{
+	// shader code must be finalized prior to calling this function
+	// the finalize process will have created the code FSharedBuffer on the resource already
+	// Log the actual values on failure to distinguish a logic bug (plausible OptionalDataSize/Frequency)
+	// from memory corruption (e.g. 0xcdcdcdcd / out-of-range Frequency).
+	checkf(OptionalDataSize == -1,
+		TEXT("FShaderCode not finalized when GetFinalizedResource was called. OptionalDataSize=%d (0x%08x), Frequency=%s, OutputHash=%s, HeaderPopulated=%d, CodeSize=%llu, UncompressedSize=%d"),
+		OptionalDataSize, (uint32)OptionalDataSize,
+		GetShaderFrequencyString(Frequency), *OutputHash.ToString(),
+		ShaderCodeResource.Header ? 1 : 0,
+		ShaderCodeResource.Code.GetSize(),
+		UncompressedSize);
+
+	// If the header is already populated, resource has already been finalized, early out
+	if (ShaderCodeResource.Header)
+	{
+		// sanity check
+		const EShaderFrequency HeaderFrequency = ShaderCodeResource.GetFrequency();
+		checkf(HeaderFrequency == Frequency,
+			TEXT("FShaderCodeResource frequency mismatch. Header.Frequency=%s (%d), expected Frequency=%s (%d), OutputHash=%s, Header.UncompressedSize=%d, Header.ShaderCodeSize=%d, CodeSize=%llu, OptionalDataSize=%d"),
+			GetShaderFrequencyString(HeaderFrequency), (int32)HeaderFrequency,
+			GetShaderFrequencyString(Frequency), (int32)Frequency,
+			*OutputHash.ToString(),
+			ShaderCodeResource.GetUncompressedSize(),
+			ShaderCodeResource.GetShaderCodeSize(),
+			ShaderCodeResource.Code.GetSize(),
+			OptionalDataSize);
+		return ShaderCodeResource;
+	}
+
+	// Validate that compression settings used for this ShaderCode by the compilation process match what is expected
+	FName ShaderCompressionFormat = GetShaderCompressionFormat();
+	if (ShaderCompressionFormat != NAME_None)
+	{
+		// we trust that SCWs also obeyed by the same CVar, so we expect a compressed shader code at this point
+		// However, if we see an uncompressed shader, it perhaps means that SCW tried to compress it, but the result was worse than uncompressed. 
+		// Because of that we special-case NAME_None here
+		if (ShaderCompressionFormat != GetCompressionFormat())
+		{
+			if (GetCompressionFormat() != NAME_None)
+			{
+				UE_LOGF(LogShaders, Fatal, "Shader %ls is expected to be compressed with %ls, but it is compressed with %ls instead.",
+					*OutputHash.ToString(),
+					*ShaderCompressionFormat.ToString(),
+					*GetCompressionFormat().ToString()
+				);
+				// unreachable
+				return ShaderCodeResource;
+			}
+
+			// assume uncompressed due to worse ratio than the compression
+			UE_LOGF(LogShaders, Verbose, "Shader %ls is expected to be compressed with %ls, but it arrived uncompressed (size=%d). Assuming compressing made it longer and storing uncompressed.",
+				*OutputHash.ToString(),
+				*ShaderCompressionFormat.ToString(),
+				ShaderCodeWithOptionalData.Num()
+			);
+		}
+		else if (ShaderCompressionFormat == NAME_Oodle)
+		{
+			// check if Oodle-specific settings match
+			FOodleDataCompression::ECompressor OodleCompressorSetting;
+			FOodleDataCompression::ECompressionLevel OodleLevelSetting;
+			GetShaderCompressionOodleSettings(OodleCompressorSetting, OodleLevelSetting);
+
+			if (GetOodleCompressor() != OodleCompressorSetting || GetOodleLevel() != OodleLevelSetting)
+			{
+				UE_LOGF(LogShaders, Fatal, "Shader %ls is expected to be compressed with Oodle compressor %d level %d, but it is compressed with compressor %d level %d instead.",
+					*OutputHash.ToString(),
+					static_cast<int32>(OodleCompressorSetting),
+					static_cast<int32>(OodleLevelSetting),
+					static_cast<int32>(GetOodleCompressor()),
+					static_cast<int32>(GetOodleLevel())
+				);
+				// unreachable
+				return ShaderCodeResource;
+			}
+		}
+	}
+
+	// Shader library/shader map usage expects uncompressed size to be set to the full code buffer size if uncompressed; so we need to apply that
+	// transformation here (and reverse it when populating from a FShaderCodeResource, see mirroring code in SetFromResource below)
+	ShaderCodeResource.PopulateHeader(UncompressedSize == 0 ? static_cast<int32>(ShaderCodeResource.Code.GetSize()) : UncompressedSize, GetShaderCodeSize(), Frequency);
+	return ShaderCodeResource;
+}
+
 
 FArchive& operator<<(FArchive& Ar, FSharedBuffer& Buffer)
 {
@@ -4260,12 +4495,15 @@ FArchive& operator<<(FArchive& Ar, FShaderCompilerInput& Input)
 	Ar << Input.ShaderName;
 	Ar << Input.SupportedHardwareMask;
 	Ar << Input.UsedOutputs;
+	// VSDisallowedUniformBufferNames and NonVSDisallowedUniformBufferNames are not used in FShaderCompileJob::GetInputHash because these do not influence
+	// the result of the shader compilation and are only there to perform validation wrt what material uniform buffer is used
+	Ar << Input.VSDisallowedUniformBufferNames;
+	Ar << Input.NonVSDisallowedUniformBufferNames;
 	Ar << Input.DumpDebugInfoRootPath;
 	Ar << Input.DumpDebugInfoPath;
 	Ar << Input.DebugInfoFlags;
 	Ar << Input.DebugExtension;
 	Ar << Input.DebugGroupName;
-	Ar << Input.DebugDescription;
 	Ar << Input.Hash;
 	Input.Environment.SerializeCompilationDependencies(Ar);
 	Ar << Input.ExtraSettings;
@@ -4290,12 +4528,23 @@ const TCHAR* LexToString(EShaderCompileJobStatus Status)
 	case EShaderCompileJobStatus::Cancelled: return TEXT("Cancelled");
 	case EShaderCompileJobStatus::PendingDDC: return TEXT("PendingDDC");
 	case EShaderCompileJobStatus::Queued: return TEXT("Queued");
-	case EShaderCompileJobStatus::PendingDistributedExecution: return TEXT("PendingDistributedExecution");
-	case EShaderCompileJobStatus::PendingLocalExecution: return TEXT("PendingLocalExecution");
-	case EShaderCompileJobStatus::CompleteDistributedExecution: return TEXT("CompleteDistributedExecution");
-	case EShaderCompileJobStatus::CompleteFoundInCache: return TEXT("CompleteFoundInCache");
-	case EShaderCompileJobStatus::CompleteFoundInDDC: return TEXT("CompleteFoundInDDC");
-	case EShaderCompileJobStatus::CompleteLocalExecution: return TEXT("CompleteLocalExecution");
+	case EShaderCompileJobStatus::Pending: return TEXT("Pending");
+	case EShaderCompileJobStatus::Completed: return TEXT("Completed");
+	case EShaderCompileJobStatus::Released: return TEXT("Released");
+	default: return TEXT("(unknown)");
+	}
+}
+
+const TCHAR* LexToString(EShaderCompileJobCompletionMethod Method)
+{
+	switch (Method)
+	{
+	case EShaderCompileJobCompletionMethod::Unset: return TEXT("Unset");
+	case EShaderCompileJobCompletionMethod::CacheHit: return TEXT("CacheHit");
+	case EShaderCompileJobCompletionMethod::DdcHit: return TEXT("DdcHit");
+	case EShaderCompileJobCompletionMethod::Duplicate: return TEXT("Duplicate");
+	case EShaderCompileJobCompletionMethod::LocalExecution: return TEXT("LocalExecution");
+	case EShaderCompileJobCompletionMethod::DistributedExecution: return TEXT("DistributedExecution");
 	default: return TEXT("(unknown)");
 	}
 }
@@ -4428,6 +4677,13 @@ void FShaderCompileJob::SerializeOutput(FShaderCacheSerializeContext& Ctx, int32
 	bool bIsSaving = Ar.IsSaving();
 	bool bIsLoading = Ar.IsLoading();
 
+	// Snapshot for the inconsistency check below: if Output.Target.Frequency drifts between the
+	// Ar << Output write (which serializes Output.Target into ShaderObjectData) and the
+	// GetFinalizedCodeResource call (which stamps the Header from current Output.Target.Frequency),
+	// the cache record ends up internally inconsistent and trips the GetFrequency() == Frequency
+	// assert on a future load. Hunt for the producer.
+	const EShaderFrequency PreSaveFrequency = bIsSaving ? Output.Target.GetFrequency() : SF_NumFrequencies;
+
 	Ar << Output;
 
 	FShaderCodeResource CodeResource;
@@ -4439,17 +4695,28 @@ void FShaderCompileJob::SerializeOutput(FShaderCacheSerializeContext& Ctx, int32
 	check(Ctx.EnableCustomCodeSerialize());
 	Ctx.SerializeCode(CodeResource, CodeIndex);
 
+	if (bIsSaving)
+	{
+		const EShaderFrequency HeaderFrequency = CodeResource.GetFrequency();
+		const EShaderFrequency CurrentFrequency = Output.Target.GetFrequency();
+		const EShaderFrequency InputFrequency = Input.Target.GetFrequency();
+		checkf(PreSaveFrequency == HeaderFrequency && PreSaveFrequency == CurrentFrequency && PreSaveFrequency == InputFrequency,
+			TEXT("Inconsistent shader code cache record being written. PreSave=%s Header=%s Current=%s Input=%s, InputHash=%s, OutputHash=%s"),
+			GetShaderFrequencyString(PreSaveFrequency), GetShaderFrequencyString(HeaderFrequency),
+			GetShaderFrequencyString(CurrentFrequency), GetShaderFrequencyString(InputFrequency),
+			*LexToString(InputHash), *Output.OutputHash.ToString());
+	}
+
 	// we intentionally re-set the internal ShaderCode even when saving; GetCodeResource moves the code array into the
 	// FShaderCodeResource's internal array and this moves it back (preventing an unnecessary temporary copy of the code)
 	Output.SetCodeFromResource(MoveTemp(CodeResource));
 	
 	// output hash is now serialized as part of the output, as the shader code is compressed in SCWs
-	checkf(!Output.bSucceeded || Output.OutputHash != FSHAHash(), TEXT("Successful compile job does not have an OutputHash generated."));
+	checkf(!Output.bSucceeded || Output.OutputHash != FShaderHash(), TEXT("Successful compile job does not have an OutputHash generated."));
 	checkf(Output.Target == Input.Target, TEXT("Output FShaderTarget does not match the input struct; incorrect results associated with job?"));
 
 	if (bIsLoading)
 	{
-		bFinalized = true;
 		bSucceeded = Output.bSucceeded;
 	}
 }
@@ -4600,7 +4867,7 @@ void FShaderCompileJob::SerializeWorkerOutputInner(FArchive& Ar, bool bSerialize
 		if (!ensureMsgf(Output.ValidateInputHash == Input.Hash, TEXT("Output.ValidateInputHash does not match Input.Hash; incorrect results associated with job?")))
 		{
 			DumpShaderCompileJobArtifact(*this, TEXT("ShaderCompileJob-InputHashMismatch"));
-			UE_LOG(LogShaders, Fatal, TEXT("Cannot continue serializing shader compile jobs after input hash mismatch in primary output"));
+			UE_LOGF(LogShaders, Fatal, "Cannot continue serializing shader compile jobs after input hash mismatch in primary output");
 		}
 	}
 	// empty validation hash after running validation to avoid impacting output deduplication
@@ -4618,7 +4885,7 @@ void FShaderCompileJob::SerializeWorkerOutputInner(FArchive& Ar, bool bSerialize
 			if (!ensureMsgf(SecondaryOutput->ValidateInputHash == Input.Hash, TEXT("SecondaryOutput.ValidateInputHash does not match Input.Hash; incorrect results associated with job?")))
 			{
 				DumpShaderCompileJobArtifact(*this, TEXT("ShaderCompileJob-SecondaryOutput-InputHashMismatch"));
-				UE_LOG(LogShaders, Fatal, TEXT("Cannot continue serializing shader compile jobs after input hash mismatch in secondary output"));
+				UE_LOGF(LogShaders, Fatal, "Cannot continue serializing shader compile jobs after input hash mismatch in secondary output");
 			}
 		}
 		// empty validation hash after running validation to avoid impacting output deduplication
@@ -4634,14 +4901,14 @@ void FShaderCompileJob::SerializeWorkerOutputInner(FArchive& Ar, bool bSerialize
 		if (!ensureMsgf(Output.Target == Input.Target, TEXT("Output FShaderTarget does not match the input struct; incorrect results associated with job?")))
 		{
 			DumpShaderCompileJobArtifact(*this, TEXT("ShaderCompileJob-ShaderTargetMismatch"));
-			UE_LOG(LogShaders, Fatal, TEXT("Cannot continue serializing shader compile jobs after target mismatch in primary output"));
+			UE_LOGF(LogShaders, Fatal, "Cannot continue serializing shader compile jobs after target mismatch in primary output");
 		}
 		if (bSecondaryOutput)
 		{
 			if (!ensureMsgf(SecondaryOutput->Target == Input.Target, TEXT("SecondaryOutput FShaderTarget does not match the input struct; incorrect results associated with job?")))
 			{
 				DumpShaderCompileJobArtifact(*this, TEXT("ShaderCompileJob-SecondaryOutput-ShaderTargetMismatch"));
-				UE_LOG(LogShaders, Fatal, TEXT("Cannot continue serializing shader compile jobs after target mismatch in secondary output"));
+				UE_LOGF(LogShaders, Fatal, "Cannot continue serializing shader compile jobs after target mismatch in secondary output");
 			}
 		}
 	}
@@ -4671,6 +4938,14 @@ void FShaderCompileJob::SerializeWorkerInputNoSource(FArchive& Ar)
 	FShaderSource SourceTemp = MoveTemp(PreprocessOutput.PreprocessedSource);
 	bool bHasSecondary = SecondaryPreprocessOutput.IsValid();
 	FShaderSource SecondarySourceTemp = bHasSecondary ? MoveTemp(SecondaryPreprocessOutput->PreprocessedSource) : FShaderSource();
+
+	// we still want to serialize the decompressed size so when using source file virtualization via UBA we can just pass the source binary blob
+	// as-is as a virtual input file.
+	PreprocessOutput.PreprocessedSource.DecompressedCharCount = SourceTemp.DecompressedCharCount;
+	if (bHasSecondary)
+	{
+		SecondaryPreprocessOutput->PreprocessedSource.DecompressedCharCount = SecondarySourceTemp.DecompressedCharCount;
+	}
 
 	SerializeWorkerInput(Ar);
 
@@ -4742,7 +5017,7 @@ FShaderPipelineCompileJob::FShaderPipelineCompileJob(uint32 InHash, uint32 InId,
 	StageJobs.Empty(Stages.Num());
 	for (const FShaderType* ShaderType : Stages)
 	{
-		const FShaderCompileJobKey StageKey(ShaderType, InKey.VFType, InKey.PermutationId);
+		const FShaderCompileJobKey StageKey(ShaderType, InKey.Platform, InKey.VFType, InKey.PermutationId);
 		StageJobs.Add(new FShaderCompileJob(StageKey.MakeHash(InId), InId, InPriroity, StageKey));
 	}
 	
@@ -4767,7 +5042,6 @@ void FShaderPipelineCompileJob::SerializeOutput(FShaderCacheSerializeContext& Ct
 
 	if (Ctx.GetMainArchive().IsLoading())
 	{
-		bFinalized = true;
 		bSucceeded = bAllStagesSucceeded;
 	}
 }
@@ -4813,7 +5087,7 @@ void FShaderPipelineCompileJob::OnComplete(FShaderDebugDataContext& Ctx)
 					return FString::Printf(TEXT("%s (debug info %s)"), *StageJob->Input.DebugGroupName, (bDebugInfoEnabled ? TEXT("enabled") : TEXT("disabled")));
 				}
 			);
-			UE_LOG(LogShaders, Warning, TEXT("Cannot dump debug compile input for pipeline job; the following stage job(s) failed to dump source files: \n%s"), *MissingStagesStr);
+			UE_LOGF(LogShaders, Warning, "Cannot dump debug compile input for pipeline job; the following stage job(s) failed to dump source files: \n%ls", *MissingStagesStr);
 		}
 	}
 }

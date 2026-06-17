@@ -11,12 +11,12 @@
 #include "GlobalShader.h"
 #include "PipelineStateCache.h"
 #include "RenderGraphBuilder.h"
-#include "ScenePrivate.h"
 #include "SceneRendering.h"
 #include "ScreenPass.h"
 #include "SystemTextures.h"
 #include "RenderGraphUtils.h"
 #include "RHIResourceUtils.h"
+#include "SceneViewState.h"
 
 namespace ShaderPrint
 {
@@ -277,11 +277,6 @@ namespace ShaderPrint
 		}
 	}
 
-	void SetParameters(FRDGBuilder& GraphBuilder, const FViewInfo & View, FShaderParameters& OutParameters)
-	{
-		SetParameters(GraphBuilder, View.ShaderPrintData, OutParameters);
-	}
-
 	bool IsSupported(EShaderPlatform InShaderPlatform)
 	{
 		// Avoid FXC since it struggles pretty hard with the shaders
@@ -295,12 +290,6 @@ namespace ShaderPrint
 
 	void ModifyCompilationEnvironment(const EShaderPlatform Platform, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		// Work around issues with HLSLcc by switching to DXC
-		if (IsHlslccShaderPlatform(Platform))
-		{
-			OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
-		}
-
 		OutEnvironment.SetDefine(TEXT("SHADER_PRINT_EXPLICIT_BINDING"), 1);
 	}
 
@@ -359,13 +348,6 @@ namespace ShaderPrint
 	{
 		// Queue with a frame number so that we can garbage collect if no matching view ever renders.
 		GQueuedRenderItems.Add({InData, InScene, GFrameNumberRenderThread + 10});
-	}
-
-	void SubmitShaderPrintData(FFrozenShaderPrintData& InData)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SubmitShaderPrintData(InData, nullptr);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////
@@ -615,7 +597,6 @@ namespace ShaderPrint
 			SHADER_PARAMETER(FMatrix44f, TranslatedWorldToClip)
 			SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ShaderDrawDebugPrimitive)
-			RDG_BUFFER_ACCESS(IndirectBuffer, ERHIAccess::IndirectArgs)
 		END_SHADER_PARAMETER_STRUCT()
 
 		class FPrimitiveType : SHADER_PERMUTATION_INT("PERMUTATION_PRIMITIVE_TYPE", 2);
@@ -681,6 +662,7 @@ namespace ShaderPrint
 	BEGIN_SHADER_PARAMETER_STRUCT(FShaderDrawVSPSParameters , )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FShaderDrawDebugVS::FParameters, VS)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FShaderDrawDebugPS::FParameters, PS)
+		RDG_BUFFER_ACCESS(IndirectBuffer, ERHIAccess::IndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
 
 
@@ -1092,7 +1074,7 @@ namespace ShaderPrint
 	{
 		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 
-		FRDGBufferRef IndirectBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndirectParameters>(1), TEXT("ShaderDraw.IndirectBuffer"), ERDGBufferFlags::None);
+		FRDGBufferRef IndirectBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndexedIndirectParameters>(1), TEXT("ShaderDraw.IndirectBuffer"), ERDGBufferFlags::None);
 		{
 			FShaderDrawDebugCopyCS::FParameters* Parameters = GraphBuilder.AllocParameters<FShaderDrawDebugCopyCS::FParameters>();
 			Parameters->ElementBuffer = ShaderPrintPrimitiveBufferSRV;
@@ -1134,13 +1116,13 @@ namespace ShaderPrint
 		PassParameters->PS.bCheckerboardEnabled = bLines ? 1u : 0u;
 		PassParameters->PS.bDrawOccludedLines = CVarDrawOccludedLines.GetValueOnRenderThread() != 0 ? 1 : 0;
 		PassParameters->VS.ShaderDrawDebugPrimitive = ShaderPrintPrimitiveBufferSRV;
-		PassParameters->VS.IndirectBuffer = IndirectBuffer;
 		PassParameters->VS.Common = ShaderPrintData.UniformBuffer;
+		PassParameters->IndirectBuffer = IndirectBuffer;
 
 		ValidateShaderParameters(PixelShader, PassParameters->PS);
-		ClearUnusedGraphResources(PixelShader, &PassParameters->PS, { IndirectBuffer });
+		ClearUnusedGraphResources(PixelShader, &PassParameters->PS);
 		ValidateShaderParameters(VertexShader, PassParameters->VS);
-		ClearUnusedGraphResources(VertexShader, &PassParameters->VS, { IndirectBuffer });
+		ClearUnusedGraphResources(VertexShader, &PassParameters->VS);
 
 		const FIntRect Viewport = UnscaledViewRect;
 		GraphBuilder.AddPass(
@@ -1150,7 +1132,7 @@ namespace ShaderPrint
 			[VertexShader, PixelShader, PassParameters, IndirectBuffer, Viewport, bLines](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				// Marks the indirect draw parameter as used by the pass, given it's not used directly by any of the shaders.
-				PassParameters->VS.IndirectBuffer->MarkResourceAsUsed();
+				PassParameters->IndirectBuffer->MarkResourceAsUsed();
 
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -1168,7 +1150,7 @@ namespace ShaderPrint
 				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
 
 				// Marks the indirect draw parameter as used by the pass, given it's not used directly by any of the shaders.
-				FRHIBuffer* IndirectBufferRHI = PassParameters->VS.IndirectBuffer->GetIndirectRHICallBuffer();
+				FRHIBuffer* IndirectBufferRHI = PassParameters->IndirectBuffer->GetIndirectRHICallBuffer();
 				check(IndirectBufferRHI != nullptr);
 				RHICmdList.DrawIndexedPrimitiveIndirect(bLines ? GLineIndexBuffer.IndexBufferRHI : GTriangleIndexBuffer.IndexBufferRHI, IndirectBufferRHI, 0);
 			});
@@ -1218,6 +1200,7 @@ namespace ShaderPrint
 		auto CreateTypedBufferFromStructured = [](FRDGBuilder& GraphBuilder, FRDGBufferRef Input, const TCHAR* ResultBufferName) -> FRDGBufferRef
 		{
 			FRDGBufferRef Result = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(Input->Desc.BytesPerElement, Input->Desc.NumElements), ResultBufferName);
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Result, PF_R32_UINT), 0u);
 			AddCopyBufferPass(GraphBuilder, Result, Input);
 			return Result;
 		};
@@ -1237,13 +1220,13 @@ namespace ShaderPrint
 		// Lines
 		{
 			FRDGBufferSRVRef DataBuffer = ShaderPrintEntryTypedBufferSRV;
-			InternalDrawView_Primitives(GraphBuilder, ShaderPrintData, DataBuffer, SourceViewRect, OutputViewRect, View.ViewMatrices.GetTranslatedViewProjectionMatrix(), PreViewTranslation, true /*bLines*/, false /*bLocked*/, OutputTexture.Texture, DepthTexture.Texture);
+			InternalDrawView_Primitives(GraphBuilder, ShaderPrintData, DataBuffer, SourceViewRect, OutputViewRect, View.ViewMatrices.GetTranslatedWorldToClip(), PreViewTranslation, true /*bLines*/, false /*bLocked*/, OutputTexture.Texture, DepthTexture.Texture);
 		}
 
 		// Triangles
 		{
 			FRDGBufferSRVRef DataBuffer = ShaderPrintEntryTypedBufferSRV;
-			InternalDrawView_Primitives(GraphBuilder, ShaderPrintData, DataBuffer, SourceViewRect, OutputViewRect, View.ViewMatrices.GetTranslatedViewProjectionMatrix(), PreViewTranslation, false /*bLines*/, false /*bLocked*/, OutputTexture.Texture, DepthTexture.Texture);
+			InternalDrawView_Primitives(GraphBuilder, ShaderPrintData, DataBuffer, SourceViewRect, OutputViewRect, View.ViewMatrices.GetTranslatedWorldToClip(), PreViewTranslation, false /*bLines*/, false /*bLocked*/, OutputTexture.Texture, DepthTexture.Texture);
 		}
 
 		// Locked Lines/Triangles
@@ -1253,8 +1236,8 @@ namespace ShaderPrint
 			FRDGBufferRef DataBufferStructured = GraphBuilder.RegisterExternalBuffer(View.ViewState->ShaderPrintStateData.EntryBuffer);
 			FRDGBufferRef DataBufferTyped = CreateTypedBufferFromStructured(GraphBuilder, DataBufferStructured, TEXT("ShaderDraw.LockedEntryBufferTyped"));
 			FRDGBufferSRVRef DataBuffer = GraphBuilder.CreateSRV(DataBufferTyped, PF_R32_UINT);
-			InternalDrawView_Primitives(GraphBuilder, ShaderPrintData, DataBuffer, SourceViewRect, OutputViewRect, View.ViewMatrices.GetTranslatedViewProjectionMatrix(), LockedPreViewTranslation, true  /*bLines*/, true/*bLocked*/, OutputTexture.Texture, DepthTexture.Texture);
-			InternalDrawView_Primitives(GraphBuilder, ShaderPrintData, DataBuffer, SourceViewRect, OutputViewRect, View.ViewMatrices.GetTranslatedViewProjectionMatrix(), LockedPreViewTranslation, false /*bLines*/, true/*bLocked*/, OutputTexture.Texture, DepthTexture.Texture);
+			InternalDrawView_Primitives(GraphBuilder, ShaderPrintData, DataBuffer, SourceViewRect, OutputViewRect, View.ViewMatrices.GetTranslatedWorldToClip(), LockedPreViewTranslation, true  /*bLines*/, true/*bLocked*/, OutputTexture.Texture, DepthTexture.Texture);
+			InternalDrawView_Primitives(GraphBuilder, ShaderPrintData, DataBuffer, SourceViewRect, OutputViewRect, View.ViewMatrices.GetTranslatedWorldToClip(), LockedPreViewTranslation, false /*bLines*/, true/*bLocked*/, OutputTexture.Texture, DepthTexture.Texture);
 		}
 
 		// Characters

@@ -130,8 +130,6 @@ namespace AvfMedia
 			static FString ReadPathBase = FString([[NSBundle mainBundle] bundlePath]) + TEXT("/cookeddata/");
 			return ReadPathBase + Result.ToLower();
 		}
-
-		return Result;
 	}
 #endif
 }

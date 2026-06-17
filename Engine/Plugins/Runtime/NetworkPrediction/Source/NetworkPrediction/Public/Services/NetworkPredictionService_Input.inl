@@ -125,7 +125,7 @@ public:
 			TServerRecvData_Fixed<ModelDef>& ServerRecvData = DataStore->ServerRecv.GetByIndexChecked(Remote.ServerRecvIdx);
 			if (ServerRecvData.LastRecvFrame == INDEX_NONE)
 			{
-				//UE_LOG(LogNetworkPrediction, Warning, TEXT("[Remote.Input] None received"));
+				//UE_LOGF(LogNetworkPrediction, Warning, "[Remote.Input] None received");
 				continue;
 			}
 
@@ -155,7 +155,7 @@ public:
 			else if (NumBufferedInputCmds == 0)
 			{
 				// No Cmds to process, enter fault state. Increment FaultLimit each time this happens.
-				// TODO: We should have something to bring this back down (which means skipping frames) we don't want temporary poor conditions to cause permanent high input buffering
+				// Note: time dilation will gradually bring any excessive input buffering back down as net latency improves. When dilation is enabled, the FaultLimit project setting can be kept to 1 safely.
 				Remote.bFault = true;
 				Remote.FaultLimit = FMath::Min(Remote.FaultLimit + 1, FMath::Min(MaxFaultLimit, ServerRecvData.InputBuffer.Capacity()));
 				

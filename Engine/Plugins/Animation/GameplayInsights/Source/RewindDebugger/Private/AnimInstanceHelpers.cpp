@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimInstanceHelpers.h"
+#include "Common/ProviderLock.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTrace.h"
 #include "IGameplayProvider.h"
@@ -11,6 +12,7 @@
 #include "RewindDebuggerAnimation.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "IAnimationBlueprintEditor.h"
+#include "RewindDebugger.h"
 #include "RewindDebuggerModule.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "ToolMenus.h"
@@ -19,48 +21,57 @@
 
 static bool OpenAnimBlueprintAndAttachDebugger(const TraceServices::IAnalysisSession* Session, uint64 ObjectId)
 {
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
-
 	if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
 	{
-		if (const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(ObjectId))
+		// Cache the class path name under a tight lock scope
+		FString ClassPathName;
 		{
-			if (const FClassInfo* ClassInfo = GameplayProvider->FindClassInfo(ObjectInfo->ClassId))
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+			if (const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(ObjectId))
 			{
-				if (UAnimBlueprintGeneratedClass* InstanceClass = TSoftObjectPtr<UAnimBlueprintGeneratedClass>(FSoftObjectPath(ClassInfo->PathName)).LoadSynchronous())
+				if (const FClassInfo* ClassInfo = GameplayProvider->FindClassInfo(ObjectInfo->ClassId))
 				{
-					if(UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(InstanceClass->ClassGeneratedBy))
-					{
-						GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AnimBlueprint);
-						
-						UObject* SelectedInstance = nullptr;
+					ClassPathName = ClassInfo->PathName;
+				}
+			}
+		}
+
+		// Perform asset loading and editor operations outside the lock
+		if (!ClassPathName.IsEmpty())
+		{
+			if (UAnimBlueprintGeneratedClass* InstanceClass = TSoftObjectPtr<UAnimBlueprintGeneratedClass>(FSoftObjectPath(ClassPathName)).LoadSynchronous())
+			{
+				if(UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(InstanceClass->ClassGeneratedBy))
+				{
+					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AnimBlueprint);
+
+					UObject* SelectedInstance = nullptr;
 #if OBJECT_TRACE_ENABLED
-						SelectedInstance = FObjectTrace::GetObjectFromId(ObjectId);
+					SelectedInstance = FObjectTrace::GetObjectFromId(ObjectId);
 #endif
-						if (SelectedInstance == nullptr)
+					if (SelectedInstance == nullptr)
+					{
+						if (FRewindDebuggerAnimation* RewindDebuggerAnimation = FRewindDebuggerAnimation::GetInstance())
 						{
-							if (FRewindDebuggerAnimation* RewindDebuggerAnimation = FRewindDebuggerAnimation::GetInstance())
-							{
-								SelectedInstance = RewindDebuggerAnimation->GetDebugAnimInstance(ObjectId);
-							}
+							SelectedInstance = RewindDebuggerAnimation->GetDebugAnimInstance(ObjectId);
 						}
-
-						if(SelectedInstance)
-						{
-							AnimBlueprint->SetObjectBeingDebugged(SelectedInstance);
-						}
-
-						if(IAnimationBlueprintEditor* AnimBlueprintEditor = static_cast<IAnimationBlueprintEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(AnimBlueprint, true)))
-						{
-							// navigate the opened editor to the AnimGraph
-							if (AnimBlueprint->FunctionGraphs.Num() > 0)
-							{
-								AnimBlueprintEditor->JumpToHyperlink(AnimBlueprint->FunctionGraphs[0]);
-							}
-						}
-
-						return true;
 					}
+
+					if(SelectedInstance)
+					{
+						AnimBlueprint->SetObjectBeingDebugged(SelectedInstance);
+					}
+
+					if(IAnimationBlueprintEditor* AnimBlueprintEditor = static_cast<IAnimationBlueprintEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(AnimBlueprint, true)))
+					{
+						// navigate the opened editor to the AnimGraph
+						if (AnimBlueprint->FunctionGraphs.Num() > 0)
+						{
+							AnimBlueprintEditor->JumpToHyperlink(AnimBlueprint->FunctionGraphs[0]);
+						}
+					}
+
+					return true;
 				}
 			}
 		}
@@ -100,9 +111,11 @@ void FAnimInstanceMenu::Register()
 							FSlateIcon(),
 							FExecuteAction::CreateLambda([ObjectId = Context->SelectedObject->GetUObjectId()]()
 							{
-								const IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
-								const TSharedPtr<const TraceServices::IAnalysisSession> Session = UnrealInsightsModule.GetAnalysisSession();
-								OpenAnimBlueprintAndAttachDebugger(Session.Get(), ObjectId);
+								const TraceServices::IAnalysisSession* Session = FRewindDebugger::Instance() ? FRewindDebugger::Instance()->GetAnalysisSession() : nullptr;
+								if (Session)
+								{
+									OpenAnimBlueprintAndAttachDebugger(Session, ObjectId);
+								}
 							}));
 		}
 	}));

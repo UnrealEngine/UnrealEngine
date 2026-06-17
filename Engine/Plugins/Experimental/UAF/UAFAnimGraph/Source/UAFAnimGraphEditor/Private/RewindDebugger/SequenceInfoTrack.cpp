@@ -3,6 +3,7 @@
 #include "SequenceInfoTrack.h"
 
 #include "AnimNextAnimGraphProvider.h"
+#include "Common/ProviderLock.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
 #include "IGameplayProvider.h"
@@ -12,6 +13,8 @@
 #include "Animation/AnimSequence.h"
 #include "EvaluationVM/Tasks/PushAnimSequenceKeyframe.h"
 #include "ObjectAsTraceIdProxyArchiveReader.h"
+#include "Component/AnimNextComponent.h"
+#include "TraceServices/Model/Frames.h"
 #include "Widgets/SCanvas.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Colors/SColorBlock.h"
@@ -24,8 +27,7 @@ namespace UE::UAF::Editor
 {
 FName FSequenceInfoTrackCreator::GetTargetTypeNameInternal() const
 {
-	static const FName ObjectName("AnimNextComponent");
-	return ObjectName;
+	return UUAFComponent::StaticClass()->GetFName();
 }
 
 
@@ -52,7 +54,7 @@ void FAnimNextSequenceTraceInfoCustomization::CustomizeHeader(TSharedRef<IProper
 
 // Copied from SAnimNotifyPanel
 // Todo: find common place for this to live
-FLinearColor GenerateColorFromName(FName Name)
+static FLinearColor GenerateColorFromName(FName Name)
 {
 	constexpr uint8 Saturation = 255;
 	constexpr uint8 Luminosity = 255;
@@ -198,7 +200,7 @@ void FAnimNextSequenceTraceInfoCustomization::CustomizeChildren(TSharedRef<IProp
 	StructPropertyHandle->SetOnPropertyValueChanged(
 		FSimpleDelegate::CreateLambda([]
 		{
-			UE_LOG(LogTemp, Display, TEXT("PropertyChange"));
+			UE_LOGF(LogTemp, Display, "PropertyChange");
 		}));
 }
 
@@ -227,7 +229,7 @@ FSequenceInfoTrack::~FSequenceInfoTrack()
 void FSequenceInfoTrack::Initialize()
 {
 	ExistenceRange = MakeShared<SEventTimelineView::FTimelineEventData>();
-	ExistenceRange->Windows.Add({0, 0, GetDisplayNameInternal(), GetDisplayNameInternal(), FLinearColor(0.1f, 0.15f, 0.11f)});
+	ExistenceRange->EventWindows.Add({0, 0, GetDisplayNameInternal(), GetDisplayNameInternal(), FLinearColor(0.1f, 0.15f, 0.11f)});
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs DetailsViewArgs;
@@ -306,19 +308,26 @@ bool FSequenceInfoTrack::UpdateInternal()
 
 		if (InstanceId != 0)
 		{
+			TraceServices::FProviderReadScopeLock AnimNextProviderReadScope(*AnimNextAnimGraphProvider);
 			if (const FEvaluationProgramData* Data = AnimNextAnimGraphProvider->GetEvaluationProgramData(InstanceId))
 			{
 				if (PreviousScrubTime != CurrentScrubTime)
 				{
 					PreviousScrubTime = CurrentScrubTime;
 
-					const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
-					const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-					TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
+					bool bFrameFound;
 					TraceServices::FFrame MarkerFrame;
-					if (FramesProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentScrubTime, MarkerFrame))
 					{
+						TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+						const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
+						bFrameFound = FrameProvider.GetFrameFromTime(TraceFrameType_Game, CurrentScrubTime, MarkerFrame);
+					}
+		
+					if (bFrameFound)
+					{
+						const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+						TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
+
 						Data->EvaluationProgramTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime,
 						[DetailsObject, GameplayProvider, this] ( double InStartTime, double InEndTime, uint32 InDepth, const TArray<uint8>& VariableData)
 						{
@@ -349,11 +358,23 @@ bool FSequenceInfoTrackCreator::HasDebugInfoInternal(const RewindDebugger::FObje
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+		if (const FAnimNextAnimGraphProvider* AnimNextAnimGraphProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FAnimNextAnimGraphProvider>("AnimNextAnimGraphProvider"))
+		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimNextAnimGraphProvider);
+			uint64 InstanceId = 0;
+			AnimNextAnimGraphProvider->EnumerateEvaluationGraphs(InObjectId.GetMainId(), [&InstanceId](uint64 GraphId)
+				{
+					InstanceId = GraphId;
+				});
 
-		return true;
+			if (const FEvaluationProgramData* Data = AnimNextAnimGraphProvider->GetEvaluationProgramData(InstanceId))
+			{
+				return Data->EvaluationProgramTimeline.GetEventCount() != 0;
+			}
+		}
 	}
 
+	// We don't have any evaluation tasks
 	return false;
 }
 }

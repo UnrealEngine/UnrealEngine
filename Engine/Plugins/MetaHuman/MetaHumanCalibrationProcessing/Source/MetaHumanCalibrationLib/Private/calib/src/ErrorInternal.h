@@ -5,14 +5,9 @@
 #include <carbon/common/Defs.h>
 #include <calib/Error.h>
 
-#include <calib/BeforeOpenCvHeaders.h>
-CARBON_DISABLE_EIGEN_WARNINGS
-#include <opencv2/opencv.hpp>
-CARBON_RENABLE_WARNINGS
-#include <calib/AfterOpenCvHeaders.h>
-
 #include <stdio.h>
 #include <string>
+#include <iostream>
 
 
 

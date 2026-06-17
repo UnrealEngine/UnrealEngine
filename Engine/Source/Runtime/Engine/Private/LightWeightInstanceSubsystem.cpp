@@ -8,6 +8,8 @@
 
 DEFINE_LOG_CATEGORY(LogLightWeightInstance);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FLightWeightInstanceSubsystem::FLightWeightInstanceSubsystem()
 {
 #if WITH_EDITOR
@@ -15,14 +17,14 @@ FLightWeightInstanceSubsystem::FLightWeightInstanceSubsystem()
 	{
 		OnLevelActorAddedHandle = GEngine->OnLevelActorAdded().AddLambda([this](AActor* Actor)
 			{
-				if (ALightWeightInstanceManager* LWIManager = Cast<ALightWeightInstanceManager>(Actor))
+				if (ADEPRECATED_LightWeightInstanceManager* LWIManager = Cast<ADEPRECATED_LightWeightInstanceManager>(Actor))
 				{
 					Get().AddManager(LWIManager);
 				}
 			});
 		OnLevelActorDeletedHandle = GEngine->OnLevelActorDeleted().AddLambda([this](AActor* Actor)
 			{
-				if (ALightWeightInstanceManager* LWIManager = Cast<ALightWeightInstanceManager>(Actor))
+				if (ADEPRECATED_LightWeightInstanceManager* LWIManager = Cast<ADEPRECATED_LightWeightInstanceManager>(Actor))
 				{
 					Get().RemoveManager(LWIManager);
 				}
@@ -42,7 +44,7 @@ FLightWeightInstanceSubsystem::~FLightWeightInstanceSubsystem()
 #endif // WITH_EDITOR
 }
 
-int32 FLightWeightInstanceSubsystem::GetManagerIndex(const ALightWeightInstanceManager* Manager) const
+int32 FLightWeightInstanceSubsystem::GetManagerIndex(const ADEPRECATED_LightWeightInstanceManager* Manager) const
 {
 	UE::TReadScopeLock Lock(LWIManagersRWLock);
 	for (int32 Idx = 0; Idx < LWInstanceManagers.Num(); ++Idx)
@@ -56,29 +58,29 @@ int32 FLightWeightInstanceSubsystem::GetManagerIndex(const ALightWeightInstanceM
 	return INDEX_NONE;
 }
 
-const ALightWeightInstanceManager* FLightWeightInstanceSubsystem::GetManagerAt(int32 Index) const
+const ADEPRECATED_LightWeightInstanceManager* FLightWeightInstanceSubsystem::GetManagerAt(int32 Index) const
 {
 	UE::TReadScopeLock Lock(LWIManagersRWLock);
 	return LWInstanceManagers.IsValidIndex(Index) ? LWInstanceManagers[Index] : nullptr;
 }
 
-bool FLightWeightInstanceSubsystem::AddManager(ALightWeightInstanceManager* Manager)
+bool FLightWeightInstanceSubsystem::AddManager(ADEPRECATED_LightWeightInstanceManager* Manager)
 {
 	UE::TWriteScopeLock Lock(LWIManagersRWLock);
 	return Get().LWInstanceManagers.Add(Manager) ? true : false;
 }
 
-bool FLightWeightInstanceSubsystem::RemoveManager(ALightWeightInstanceManager* Manager)
+bool FLightWeightInstanceSubsystem::RemoveManager(ADEPRECATED_LightWeightInstanceManager* Manager)
 {
 	UE::TWriteScopeLock Lock(LWIManagersRWLock);
 	return Get().LWInstanceManagers.Remove(Manager) ? true : false;
 }
 
-ALightWeightInstanceManager* FLightWeightInstanceSubsystem::FindLightWeightInstanceManager(const FActorInstanceHandle& Handle) const
+ADEPRECATED_LightWeightInstanceManager* FLightWeightInstanceSubsystem::FindLightWeightInstanceManager(const FActorInstanceHandle& Handle) const
 {
 	if (Handle.GetManagerInterface().IsValid())
 	{
-		return Handle.GetManager<ALightWeightInstanceManager>();
+		return Handle.GetManager<ADEPRECATED_LightWeightInstanceManager>();
 	}
 
 	if (AActor* CachedActor = Handle.GetCachedActor())
@@ -88,7 +90,7 @@ ALightWeightInstanceManager* FLightWeightInstanceSubsystem::FindLightWeightInsta
 
 		UE::TReadScopeLock Lock(LWIManagersRWLock);
 		// see if we already have a match
-		for (ALightWeightInstanceManager* LWInstance : LWInstanceManagers)
+		for (ADEPRECATED_LightWeightInstanceManager* LWInstance : LWInstanceManagers)
 		{
 			if (CachedActorClass == LWInstance->GetRepresentedClass(Handle.GetInstanceIndex()))
 			{
@@ -117,25 +119,11 @@ ALightWeightInstanceManager* FLightWeightInstanceSubsystem::FindLightWeightInsta
 	return nullptr;
 }
 
-ALightWeightInstanceManager* FLightWeightInstanceSubsystem::FindLightWeightInstanceManager(UClass* ActorClass, const UDataLayerInstance* DataLayer, UWorld* World) const
-{
-	check(World);
-	return FindLightWeightInstanceManager(*ActorClass, *World, FVector::ZeroVector, DataLayer);
-}
-
-
-ALightWeightInstanceManager* FLightWeightInstanceSubsystem::FindOrAddLightWeightInstanceManager(UClass* ActorClass, const UDataLayerInstance* DataLayer, UWorld* World)
-{
-	check(World);
-	return FindOrAddLightWeightInstanceManager(*ActorClass, *World, FVector::ZeroVector, DataLayer);
-}
-
-
-ALightWeightInstanceManager* FLightWeightInstanceSubsystem::FindLightWeightInstanceManager(UClass& ActorClass, UWorld& World, const FVector& InPos, const UDataLayerInstance* DataLayer) const
+ADEPRECATED_LightWeightInstanceManager* FLightWeightInstanceSubsystem::FindLightWeightInstanceManager(UClass& ActorClass, UWorld& World, const FVector& InPos, const UDataLayerInstance* DataLayer) const
 {
 	UE::TReadScopeLock Lock(LWIManagersRWLock);
 
-	for (ALightWeightInstanceManager* InstanceManager : LWInstanceManagers)
+	for (ADEPRECATED_LightWeightInstanceManager* InstanceManager : LWInstanceManagers)
 	{
 		if (IsValid(InstanceManager))
 		{
@@ -160,9 +148,9 @@ ALightWeightInstanceManager* FLightWeightInstanceSubsystem::FindLightWeightInsta
 	return nullptr;
 }
 
-ALightWeightInstanceManager* FLightWeightInstanceSubsystem::FindOrAddLightWeightInstanceManager(UClass& ActorClass, UWorld& World, const FVector& InPos, const UDataLayerInstance* DataLayer)
+ADEPRECATED_LightWeightInstanceManager* FLightWeightInstanceSubsystem::FindOrAddLightWeightInstanceManager(UClass& ActorClass, UWorld& World, const FVector& InPos, const UDataLayerInstance* DataLayer)
 {
-	if (ALightWeightInstanceManager* FoundManager = FindLightWeightInstanceManager(ActorClass, World, InPos, DataLayer))
+	if (ADEPRECATED_LightWeightInstanceManager* FoundManager = FindLightWeightInstanceManager(ActorClass, World, InPos, DataLayer))
 	{
 		return FoundManager;
 	}
@@ -181,7 +169,7 @@ ALightWeightInstanceManager* FLightWeightInstanceSubsystem::FindOrAddLightWeight
 
 	FTransform ManagerTransform(FTransform::Identity);
 
-	ALightWeightInstanceManager* InstanceManagerCDO = CastChecked<ALightWeightInstanceManager>(BestMatchingClass->GetDefaultObject(true));
+	ADEPRECATED_LightWeightInstanceManager* InstanceManagerCDO = CastChecked<ADEPRECATED_LightWeightInstanceManager>(BestMatchingClass->GetDefaultObject(true));
 	int32 GridSize = InstanceManagerCDO->GetGridSize();
 	if (GridSize > 0)
 	{
@@ -191,7 +179,7 @@ ALightWeightInstanceManager* FLightWeightInstanceSubsystem::FindOrAddLightWeight
 		ManagerTransform.SetLocation(ManagerLocation);
 	}
 
-	if (ALightWeightInstanceManager* NewInstanceManager = World.SpawnActor<ALightWeightInstanceManager>(BestMatchingClass, ManagerTransform, SpawnParams))
+	if (ADEPRECATED_LightWeightInstanceManager* NewInstanceManager = World.SpawnActor<ADEPRECATED_LightWeightInstanceManager>(BestMatchingClass, ManagerTransform, SpawnParams))
 	{
 		NewInstanceManager->SetRepresentedClass(&ActorClass);
 
@@ -222,7 +210,7 @@ UClass* FLightWeightInstanceSubsystem::FindBestInstanceManagerClass(const UClass
 	TArray<UClass*> ManagerClasses;
 	for (TObjectIterator<UClass> It; It; ++It)
 	{
-		if (It->IsChildOf(ALightWeightInstanceManager::StaticClass()) && !It->HasAnyClassFlags(CLASS_Abstract))
+		if (It->IsChildOf(ADEPRECATED_LightWeightInstanceManager::StaticClass()) && !It->HasAnyClassFlags(CLASS_Abstract))
 		{
 			// Skip SKEL and REINST classes.
 			if (It->GetName().StartsWith(TEXT("SKEL_")) || It->GetName().StartsWith(TEXT("REINST_")))
@@ -238,12 +226,12 @@ UClass* FLightWeightInstanceSubsystem::FindBestInstanceManagerClass(const UClass
 	int32 BestDistance = INT_MAX;
 	for (UClass* ManagerClass : ManagerClasses)
 	{
-		if (ManagerClass->GetDefaultObject<ALightWeightInstanceManager>()->DoesAcceptClass(InActorClass))
+		if (ManagerClass->GetDefaultObject<ADEPRECATED_LightWeightInstanceManager>()->DoesAcceptClass(InActorClass))
 		{
-			const UClass* HandledClass = ManagerClass->GetDefaultObject<ALightWeightInstanceManager>()->GetRepresentedClassInternal();
+			const UClass* HandledClass = ManagerClass->GetDefaultObject<ADEPRECATED_LightWeightInstanceManager>()->GetRepresentedClassInternal();
 			if (!HandledClass)
 			{
-				HandledClass = ManagerClass->GetDefaultObject<ALightWeightInstanceManager>()->GetAcceptedClass();
+				HandledClass = ManagerClass->GetDefaultObject<ADEPRECATED_LightWeightInstanceManager>()->GetAcceptedClass();
 			}
 			if (InActorClass == HandledClass)
 			{
@@ -280,7 +268,7 @@ UClass* FLightWeightInstanceSubsystem::GetActorClass(const FActorInstanceHandle&
 		return CachedActor->StaticClass();
 	}
 
-	if (ALightWeightInstanceManager* LWIManager = FindLightWeightInstanceManager(Handle))
+	if (ADEPRECATED_LightWeightInstanceManager* LWIManager = FindLightWeightInstanceManager(Handle))
 	{
 		return LWIManager->GetRepresentedClass(Handle.GetInstanceIndex());
 	}
@@ -297,7 +285,7 @@ FVector FLightWeightInstanceSubsystem::GetLocation(const FActorInstanceHandle& H
 		return CachedActor->GetActorLocation();
 	}
 
-	if (ALightWeightInstanceManager* InstanceManager = FindLightWeightInstanceManager(Handle))
+	if (ADEPRECATED_LightWeightInstanceManager* InstanceManager = FindLightWeightInstanceManager(Handle))
 	{
 		return InstanceManager->GetLocation(Handle);
 	}
@@ -314,7 +302,7 @@ FString FLightWeightInstanceSubsystem::GetName(const FActorInstanceHandle& Handl
 		return CachedActor->GetName();
 	}
 
-	if (ALightWeightInstanceManager* InstanceManager = FindLightWeightInstanceManager(Handle))
+	if (ADEPRECATED_LightWeightInstanceManager* InstanceManager = FindLightWeightInstanceManager(Handle))
 	{
 		return InstanceManager->GetName(Handle);
 	}
@@ -331,7 +319,7 @@ ULevel* FLightWeightInstanceSubsystem::GetLevel(const FActorInstanceHandle& Hand
 		return CachedActor->GetLevel();
 	}
 
-	if (ALightWeightInstanceManager* InstanceManager = FindLightWeightInstanceManager(Handle))
+	if (ADEPRECATED_LightWeightInstanceManager* InstanceManager = FindLightWeightInstanceManager(Handle))
 	{
 		return InstanceManager->GetLevel();
 	}
@@ -348,7 +336,7 @@ bool FLightWeightInstanceSubsystem::IsInLevel(const FActorInstanceHandle& Handle
 		return CachedActor->IsInLevel(InLevel);
 	}
 
-	if (ALightWeightInstanceManager* InstanceManager = FindLightWeightInstanceManager(Handle))
+	if (ADEPRECATED_LightWeightInstanceManager* InstanceManager = FindLightWeightInstanceManager(Handle))
 	{
 		return InstanceManager->GetLevel() == InLevel;
 	}
@@ -361,7 +349,7 @@ FActorInstanceHandle FLightWeightInstanceSubsystem::CreateNewLightWeightInstance
 	// Get or create a light weight instance for this class and data layer
 	if (InitData)
 	{
-		if (ALightWeightInstanceManager* LWIManager = FindOrAddLightWeightInstanceManager(*InActorClass, *World, InitData->Transform.GetLocation(), InLayer))
+		if (ADEPRECATED_LightWeightInstanceManager* LWIManager = FindOrAddLightWeightInstanceManager(*InActorClass, *World, InitData->Transform.GetLocation(), InLayer))
 		{
 			// create an instance with the given data
 			int32 InstanceIdx = LWIManager->AddNewInstance(InitData);
@@ -375,8 +363,10 @@ FActorInstanceHandle FLightWeightInstanceSubsystem::CreateNewLightWeightInstance
 
 void FLightWeightInstanceSubsystem::DeleteInstance(const FActorInstanceHandle& Handle)
 {
-	if (ALightWeightInstanceManager* LWIManager = FindLightWeightInstanceManager(Handle))
+	if (ADEPRECATED_LightWeightInstanceManager* LWIManager = FindLightWeightInstanceManager(Handle))
 	{
 		LWIManager->RemoveInstance(Handle.GetInstanceIndex());
 	}
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

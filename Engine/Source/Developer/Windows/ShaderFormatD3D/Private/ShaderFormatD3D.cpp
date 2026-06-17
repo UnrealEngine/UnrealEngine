@@ -22,7 +22,7 @@ static FName NAME_PCD3D_ES3_1(TEXT("PCD3D_ES31"));
 static FName NAME_DXIL(TEXT("DXIL"));
 
 static const FGuid UE_SHADER_PCD3D_SHARED_VER = FGuid("9D405D9B-44C0-4747-8E88-1EDB7413F5C3");
-static const FGuid UE_SHADER_PCD3D_SM6_VER    = FGuid("7F9AE1F2-9692-46B4-875A-28C2595E84AA");
+static const FGuid UE_SHADER_PCD3D_SM6_VER    = FGuid("123ac6e6-a0a2-4a5f-b8be-4102376788ab");
 static const FGuid UE_SHADER_PCD3D_SM5_VER    = FGuid("F30C5AFA-77F7-48DE-8CC1-A075F179443C");
 static const FGuid UE_SHADER_PCD3D_ES3_1_VER  = FGuid("952939D9-1156-4347-97E9-9FFEA1A9FE14");
 
@@ -186,13 +186,12 @@ public:
 	virtual void CompilePreprocessedShader(
 		const FShaderCompilerInput& Input, 
 		const FShaderPreprocessOutput& PreprocessOutput, 
-		FShaderCompilerOutput& Output,
-		const FString& WorkingDirectory) const
+		FShaderCompilerOutput& Output) const
 	{
 		// Fill in ShaderDiagnosticDatas into the output result before calling CompileD3DShader as it will use and serialize its content
 		Output.ShaderDiagnosticDatas = PreprocessOutput.GetDiagnosticDatas();
 
-		CompileD3DShader(Input, PreprocessOutput, Output, WorkingDirectory, DetermineShaderModel(Input));
+		CompileD3DShader(Input, PreprocessOutput, Output, DetermineShaderModel(Input));
 	}
 
 	static void AddShaderTargetDefines(FShaderCompilerInput& Input, uint32 ShaderTargetMajor, uint32 ShaderTargetMinor)
@@ -225,10 +224,19 @@ public:
 		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS"), bSM6Features);
 		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_DIAGNOSTIC_BUFFER"),     bSM6Features);
 
+		const bool bSM6Profile = ShaderModel >= ED3DShaderModel::SM6_6;
+		const bool bSM5Profile = Input.ShaderFormat == NAME_PCD3D_SM5;
+
 		// "profiles" are almost analogous to ERHIFeatureLevel but RT shaders are forcing themselves to SM6
-		Input.Environment.SetDefine(TEXT("SM6_PROFILE"),   ShaderModel >= ED3DShaderModel::SM6_6);
-		Input.Environment.SetDefine(TEXT("SM5_PROFILE"),   (Input.ShaderFormat == NAME_PCD3D_SM5));
+		Input.Environment.SetDefine(TEXT("SM6_PROFILE"), bSM6Profile);
+		Input.Environment.SetDefine(TEXT("SM5_PROFILE"), bSM5Profile);
 		Input.Environment.SetDefine(TEXT("ES3_1_PROFILE"), (Input.ShaderFormat == NAME_PCD3D_ES3_1));
+
+		if (!bSM6Profile && !bSM5Profile)
+		{
+			Input.Environment.SetDefine(TEXT("COMPILER_SUPPORTS_ATTRIBUTES"), true);
+			Input.Environment.SetDefine(TEXT("PLATFORM_PREFER_SRGB_BRANCH"), true);
+		}
 
 		// Add SM6.6+ specific defines. None of these are intended to be enabled in lower SM's
 		if (ShaderModel >= ED3DShaderModel::SM6_6)

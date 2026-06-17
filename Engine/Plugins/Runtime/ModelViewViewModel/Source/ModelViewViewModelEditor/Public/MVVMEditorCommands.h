@@ -13,5 +13,8 @@ public:
 
 	/** Command to toggle MVVM drawer in widget editor */
 	TSharedPtr<FUICommandInfo> ToggleMVVMDrawer;
+
+	/** Pops out a standalone property editor window. */
+	TSharedPtr<FUICommandInfo> PopoutEditor;
 };
 

@@ -20,7 +20,7 @@ class FFrameGraphSeries : public FTimingGraphSeries
 
 public:
 	FFrameGraphSeries(ETraceFrameType InFrameType) : FrameType(InFrameType) {}
-	virtual ~FFrameGraphSeries() {}
+	virtual ~FFrameGraphSeries() = default;
 
 	ETraceFrameType GetFrameType() const { return FrameType; }
 	virtual bool IsTimeUnit() const override { return true; }

@@ -5,7 +5,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimRootMotionProvider.h"
 #include "BonePose.h"
-#include "DecompressionTools.h"
+#include "EvaluationVM/Tasks/DecompressionTools.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/KeyframeState.h"
 
@@ -34,53 +34,111 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 {
 	using namespace UE::UAF;
 	
-	if(const UAnimSequence* AnimSequencePtr = AnimSequence.Get())
-	{
-		const bool bIsAdditive = AnimSequencePtr->IsValidAdditive();
+	const FEvaluationTaskContext& VMContext = VM.GetActiveEvaluationContext();
 
+	const UAnimSequence* AnimSequencePtr = AnimSequence.Get();
+	if (AnimSequencePtr && AnimSequencePtr->GetSkeleton()) // Skip in case the anim sequence has no valid skeleton assigned.
+	{
 		const bool bExtractRootMotion = bExtractTrajectory;
 		const FAnimExtractContext ExtractionContext(SampleTime, bExtractRootMotion, DeltaTimeRecord, bLooping);
 
-		FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(bIsAdditive);
+		const bool bIsAdditive = AnimSequencePtr->IsValidAdditive();
+		const EAdditiveAnimationType AdditiveType = AnimSequencePtr->GetAdditiveAnimType();
+		const bool bUseRawData = FDecompressionTools::ShouldUseRawData(AnimSequencePtr, ExtractionContext);
 
-		const bool bUseRawData = FDecompressionTools::ShouldUseRawData(AnimSequencePtr, Keyframe.Pose);
-
-		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
+		if (VMContext.IsValid())
 		{
-			FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, Keyframe.Pose, bUseRawData);
-		}
+			FValueSpace ValueSpace;
+			if (bIsAdditive && AdditiveType == AAT_RotationOffsetMeshSpace)
+			{
+				ValueSpace = FValueSpace(EMixedSpaceFlags::MeshRotation, bIsAdditive);
+			}
+			else
+			{
+				ValueSpace = FValueSpace(EValueSpaceType::Local, bIsAdditive);
+			}
 
-		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Curves))
-		{
-			FDecompressionTools::GetAnimationCurves(AnimSequencePtr, ExtractionContext, Keyframe.Curves, bUseRawData);
-		}
+			FValueBundleStack Collection(VMContext.GetNamedSet());
+			Collection.InitWithValueSpace(ValueSpace);
 
-		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes))
-		{
-			FDecompressionTools::GetAnimationAttributes(AnimSequencePtr, ExtractionContext, Keyframe.Pose.GetRefPose(), Keyframe.Attributes, bUseRawData);
-		}
+			FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, VMContext, Collection, bUseRawData);
+			FDecompressionTools::GetAnimationCurves(AnimSequencePtr, ExtractionContext, VMContext, Collection, bUseRawData);
+			FDecompressionTools::GetAnimationAttributes(AnimSequencePtr, ExtractionContext, VMContext, Collection, bUseRawData);
 
-		// Trajectory is currently held as an attribute
-		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes | EEvaluationFlags::Trajectory))
-		{
-			// If the sequence has root motion enabled, allow sampling of a root motion delta into the custom attribute container of the outgoing pose
+			// If the sequence has root motion enabled, extract it into its own attribute
 			if (AnimSequence->HasRootMotion())
 			{
-				// TODO: We should cache the provider in the VM
-				// We have to grab two locks to get it and it won't change during graph evaluation
-				if (const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get())
+				FAttributeNamedSetPtr NamedSet = Collection.GetNamedSet();
+				if (FAttributeTypedSetPtr AttributeTypedSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>())
 				{
-					RootMotionProvider->SampleRootMotion(ExtractionContext.DeltaTimeRecord, *AnimSequence, ExtractionContext.bLooping, Keyframe.Attributes);
+					// AttributeName: RootMotionDelta
+					if (const FAttributeSetIndex SetIndex = AttributeTypedSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName))
+					{
+						// This attribute is present within the current named set
+
+						FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FTransformAnimationAttribute>();
+						TBoundValueMap<FTransformAnimationAttribute>* Map = Collection.GetBoundValueMaps().Find<FTransformAnimationAttribute>(MappingKey);
+						checkf(Map != nullptr, TEXT("This attribute exists within our named set but isn't present in the output collection"));
+
+						const FTransform RootMotionTransform = AnimSequence->ExtractRootMotion(ExtractionContext);
+						(*Map)[SetIndex].Value = RootMotionTransform;
+					}
 				}
 			}
-		}
 
-		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(Keyframe)));
+			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
+		}
+		else
+		{
+			FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(bIsAdditive);
+
+			if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
+			{
+				FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, Keyframe.Pose, bUseRawData);
+			}
+
+			if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Curves))
+			{
+				FDecompressionTools::GetAnimationCurves(AnimSequencePtr, ExtractionContext, Keyframe.Curves, bUseRawData);
+			}
+
+			if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes))
+			{
+				FDecompressionTools::GetAnimationAttributes(AnimSequencePtr, ExtractionContext, Keyframe.Pose.GetRefPose(), Keyframe.Attributes, bUseRawData);
+			}
+
+			// Trajectory is currently held as an attribute
+			if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes | EEvaluationFlags::Trajectory))
+			{
+				// If the sequence has root motion enabled, allow sampling of a root motion delta into the custom attribute container of the outgoing pose
+				if (AnimSequence->HasRootMotion())
+				{
+					// TODO: We should cache the provider in the VM
+					// We have to grab two locks to get it and it won't change during graph evaluation
+					if (const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get())
+					{
+						RootMotionProvider->SampleRootMotion(ExtractionContext.DeltaTimeRecord, *AnimSequence, ExtractionContext.bLooping, Keyframe.Attributes);
+					}
+				}
+			}
+
+			VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(Keyframe)));
+		}
 	}
 	else
 	{
-		constexpr bool bIsAdditive = false;
-		FKeyframeState Keyframe = VM.MakeReferenceKeyframe(bIsAdditive);
-		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(Keyframe)));
+		if (VMContext.IsValid())
+		{
+			FValueBundleStack Collection(VMContext.GetNamedSet());
+			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+
+			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
+		}
+		else
+		{
+			constexpr bool bIsAdditive = false;
+			FKeyframeState Keyframe = VM.MakeReferenceKeyframe(bIsAdditive);
+			VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(Keyframe)));
+		}
 	}
 }

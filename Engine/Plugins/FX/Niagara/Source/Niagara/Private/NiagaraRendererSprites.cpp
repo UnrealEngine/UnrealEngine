@@ -251,6 +251,7 @@ void FNiagaraRendererSprites::PrepareParticleSpriteRenderData(FRHICommandListBas
 	const FMaterial& Material = MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
 	ParticleSpriteRenderData.BlendMode = Material.GetBlendMode();
 	ParticleSpriteRenderData.bHasTranslucentMaterials = IsTranslucentBlendMode(Material);
+	ParticleSpriteRenderData.bCanCastTranslucentShadows = SceneProxy->CastsVolumetricTranslucentShadow() || Material.GetCastDynamicShadowAsMasked();
 
 	// If these conditions change please update the DebugHUD display also to reflect it
 	bool bLowLatencyTranslucencyEnabled =
@@ -258,7 +259,7 @@ void FNiagaraRendererSprites::PrepareParticleSpriteRenderData(FRHICommandListBas
 		bGpuLowLatencyTranslucency &&
 		Material.GetMaterialDomain() == MD_Surface &&
 		GpuReadyTickStage >= CurrentParticleData->GetGPUDataReadyStage() &&
-		!SceneProxy->CastsVolumetricTranslucentShadow() &&
+		!ParticleSpriteRenderData.bCanCastTranslucentShadows &&
 		ViewFamilySupportLowLatencyTranslucency(ViewFamily);
 
 	if (bLowLatencyTranslucencyEnabled && SceneProxy->ShouldRenderCustomDepth())
@@ -449,7 +450,7 @@ void FNiagaraRendererSprites::InitializeSortInfo(FParticleSpriteRenderData& Part
 
 	const FViewMatrices& ViewMatrices = GetViewMatrices(View);
 	OutSortInfo.ViewOrigin = ViewMatrices.GetViewOrigin();
-	OutSortInfo.ViewDirection = ViewMatrices.GetViewMatrix().GetColumn(2);
+	OutSortInfo.ViewDirection = ViewMatrices.GetWorldToView().GetColumn(2);
 
 	if (UseLocalSpace(&SceneProxy))
 	{
@@ -888,7 +889,7 @@ void FNiagaraRendererSprites::CreateMeshBatchForView(
 			GPUCountBufferOffset,
 			NumIndicesPerInstance,
 			0,
-			View.IsInstancedStereoPass(),
+			View.IsInstancedStereo(),
 			bDoGPUCulling,
 			ParticleSpriteRenderData.SourceParticleData->GetGPUDataReadyStage()
 		);
@@ -978,7 +979,7 @@ void FNiagaraRendererSprites::GetDynamicMeshElements(const TArray<const FSceneVi
 		return;
 	}
 
-	if (ParticleSpriteRenderData.bHasTranslucentMaterials && AreViewsRenderingOpaqueOnly(Views, VisibilityMap, SceneProxy->CastsVolumetricTranslucentShadow()))
+	if (ParticleSpriteRenderData.bHasTranslucentMaterials && AreViewsRenderingOpaqueOnly(Views, VisibilityMap, ParticleSpriteRenderData.bCanCastTranslucentShadows))
 	{
 		return;
 	}
@@ -1001,7 +1002,7 @@ void FNiagaraRendererSprites::GetDynamicMeshElements(const TArray<const FSceneVi
 			}
 
 			// Scene captures that are rendered in with the regular views will run depth only so we can skip building the batches
-			if (ParticleSpriteRenderData.bHasTranslucentMaterials && IsViewRenderingOpaqueOnly(View, SceneProxy->CastsVolumetricTranslucentShadow()))
+			if (ParticleSpriteRenderData.bHasTranslucentMaterials && IsViewRenderingOpaqueOnly(View, ParticleSpriteRenderData.bCanCastTranslucentShadows))
 			{
 				continue;
 			}
@@ -1177,10 +1178,13 @@ void FNiagaraRendererSprites::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		FMeshBatch MeshBatch;
 		CreateMeshBatchForView(RHICmdList, ParticleSpriteRenderData, MeshBatch, *FirstActiveView, *SceneProxy, VertexFactory, NumInstances, GPUCountBufferOffset, ParticleSpriteRenderData.bNeedsCull);
 
+		TArray<FMeshBatch>& CollectorMeshBatches = Collector.AllocateMeshBatchArray();
+		CollectorMeshBatches.Add(MeshBatch);
+
 		FRayTracingInstance RayTracingInstance;
 		RayTracingInstance.Geometry = &RayTracingGeometry;
 		RayTracingInstance.InstanceTransforms.Add(FMatrix::Identity);
-		RayTracingInstance.Materials.Add(MeshBatch);
+		RayTracingInstance.MaterialsView = CollectorMeshBatches;
 
 		// Use the internal vertex buffer only when initialized otherwise used the shared vertex buffer - needs to be updated every frame
 		FRWBuffer* VertexBuffer = RayTracingDynamicVertexBuffer.NumBytes > 0 ? &RayTracingDynamicVertexBuffer : nullptr;
@@ -1191,21 +1195,19 @@ void FNiagaraRendererSprites::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		const int32 NumVerticesPerInstance = NumCutoutVertexPerSubImage == 8 ? 18 : 6;
 		const int32 NumTrianglesPerInstance = NumCutoutVertexPerSubImage == 8 ? 6 : 2;
 
-		// Update dynamic ray tracing geometry
-		Collector.AddRayTracingGeometryUpdate(
-			FirstActiveViewIndex,
-			FRayTracingDynamicGeometryUpdateParams
-			{
-				RayTracingInstance.Materials,
-				MeshBatch.Elements[0].NumPrimitives == 0,
-				NumVerticesPerInstance* NumInstances,
-				NumVerticesPerInstance* NumInstances* (uint32)sizeof(FVector3f),
-				NumTrianglesPerInstance * NumInstances,
-				&RayTracingGeometry,
-				VertexBuffer,
-				true
-			}
-		);
+		{
+			FRayTracingDynamicGeometryUpdateParams UpdateParams;
+			UpdateParams.MeshBatchesView = CollectorMeshBatches;
+			UpdateParams.bUsingIndirectDraw = MeshBatch.Elements[0].NumPrimitives == 0;
+			UpdateParams.NumVertices = NumVerticesPerInstance * NumInstances;
+			UpdateParams.VertexBufferSize = NumVerticesPerInstance * NumInstances * (uint32)sizeof(FVector3f);
+			UpdateParams.NumTriangles = NumTrianglesPerInstance * NumInstances;
+			UpdateParams.Geometry = &RayTracingGeometry;
+			UpdateParams.Buffer = VertexBuffer;
+			UpdateParams.bApplyWorldPositionOffset = true;
+
+			Collector.AddRayTracingGeometryUpdate(FirstActiveViewIndex, MoveTemp(UpdateParams));
+		}
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{

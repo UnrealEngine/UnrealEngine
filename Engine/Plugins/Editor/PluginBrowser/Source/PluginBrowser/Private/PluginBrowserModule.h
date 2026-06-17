@@ -35,6 +35,7 @@ public:
 	virtual void UnregisterPluginTemplate(TSharedRef<FPluginTemplateDescription> Template) override;
 	virtual FPluginEditorExtensionHandle RegisterPluginEditorExtension(FOnPluginBeingEdited Extension) override;
 	virtual void UnregisterPluginEditorExtension(FPluginEditorExtensionHandle ExtensionHandle) override;
+	virtual const TArray<TSharedRef<FPluginTemplateDescription>>& GetDefaultPluginTemplates() const override { return DefaultPluginTemplates; }
 	virtual void OpenPluginEditor(TSharedRef<IPlugin> PluginToEdit, TSharedPtr<SWidget> ParentWidget, FSimpleDelegate OnEditCommitted) override;
 
 	/** Gets a delegate so that you can register/unregister to receive callbacks when plugins are created */
@@ -118,8 +119,14 @@ private:
 	/** Register menu extensions for the content browser */
 	void AddContentBrowserMenuExtensions();
 
+	/** Generate Default Plugin Template Descriptions */
+	void GenerateDefaultPluginTemplateDescriptions();
+
 	/** Delegate to call when the restart button in the pending restart notice is clicked. */
 	FSimpleDelegate OnRestartClickedDelegate;
+
+	/** List of default plugin templates */
+	TArray<TSharedRef<FPluginTemplateDescription>> DefaultPluginTemplates;
 
 	/** List of added plugin templates */
 	TArray<TSharedRef<FPluginTemplateDescription>> AddedPluginTemplates;

@@ -767,7 +767,7 @@ void FLandscapeTextureResource::ReleaseRHI()
 	PhysMatTexture.Release();
 
 #if STATS
-	INC_MEMORY_STAT_BY(STAT_NiagaraGPUDataInterfaceMemory, GpuMemoryUsage);
+	DEC_MEMORY_STAT_BY(STAT_NiagaraGPUDataInterfaceMemory, GpuMemoryUsage);
 	GpuMemoryUsage = 0;
 #endif
 }
@@ -813,7 +813,7 @@ bool FNDI_Landscape_SharedResource::CanBeDestroyed() const
 
 	if (ReadyForRemoval && LandscapeTextures && LandscapeTextures->IsInitialized())
 	{
-		UE_LOG(LogNiagara, Error, TEXT("FNDI_Landscape_SharedResource::CanBeDestroyed returning true, but the LandscpaeTextures is still initialized! Source[%s] MinRegion[%d,%d] MaxRegion[%d,%d]"),
+		UE_LOGF(LogNiagara, Error, "FNDI_Landscape_SharedResource::CanBeDestroyed returning true, but the LandscpaeTextures is still initialized! Source[%ls] MinRegion[%d,%d] MaxRegion[%d,%d]",
 			*GetNameSafe(ResourceKey.Source.Get()), ResourceKey.MinCaptureRegion.X, ResourceKey.MinCaptureRegion.Y, ResourceKey.MaxCaptureRegion.X, ResourceKey.MaxCaptureRegion.Y);
 	}
 

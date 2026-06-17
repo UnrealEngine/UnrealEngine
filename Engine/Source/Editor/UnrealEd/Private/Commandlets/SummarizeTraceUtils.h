@@ -9,7 +9,7 @@ namespace TraceServices { class IAnalysisSession; }
 namespace UE::Trace { class IAnalyzer; }
 
 // Defined here to prevent adding logs in the code above, which will likely be moved elsewhere.
-DEFINE_LOG_CATEGORY_STATIC(LogSummarizeTrace, Log, All);
+DECLARE_LOG_CATEGORY_EXTERN(LogSummarizeTrace, Log, All);
 
 /*
 *

@@ -42,9 +42,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogTargetPlatformManager, Log, All);
 #define AUTOSDKS_ENABLED DDPI_HAS_EXTENDED_PLATFORMINFO_DATA
 #endif
 
-
-
-#if AUTOSDKS_ENABLED
 namespace UE::AutoSDK
 {
 	static const TCHAR* SDKRootEnvVar = TEXT("UE_SDKS_ROOT");
@@ -52,43 +49,47 @@ namespace UE::AutoSDK
 	static const TCHAR* SDKLastScriptRunVersionFileName = TEXT("CurrentlyInstalled.Version.txt");
 	static const TCHAR* SDKRequiredScriptVersionFileName = TEXT("Version.txt");
 	static const TCHAR* SDKEnvironmentVarsFile = TEXT("OutputEnvVars.txt");
-	
-	static FProcHandle AutoSDKSetupUBTProc;
+}
 
-	static FConfigFile& GetCachedInfoToSaveAfterUBT()
+static const TCHAR* SkipUBTSDKSetupEnvVar = TEXT("UE_SKIP_UBT_SDK_SETUP");
+static FProcHandle SDKSetupUBTProc;
+
+static FConfigFile& GetCachedInfoToSaveAfterUBT()
+{
+	static FConfigFile CachedInfoToSaveAfterUBT;
+	return CachedInfoToSaveAfterUBT;
+}
+
+static bool IsAutoSDKsEnabled()
+{
+#if AUTOSDKS_ENABLED
+	FString SDKPath = FPlatformMisc::GetEnvironmentVariable(UE::AutoSDK::SDKRootEnvVar);
+
+	// AutoSDKs only enabled if UE_SDKS_ROOT is set.
+	if (SDKPath.Len() != 0)
 	{
-		static FConfigFile CachedInfoToSaveAfterUBT;
-		return CachedInfoToSaveAfterUBT;
+		return true;
 	}
+#endif
+	return false;
+}
 
-	static bool IsAutoSDKsEnabled()
+static FString GetProjectPathForUBT()
+{
+	if (FPaths::IsProjectFilePathSet())
 	{
-		FString SDKPath = FPlatformMisc::GetEnvironmentVariable(SDKRootEnvVar);
-
-		// AutoSDKs only enabled if UE_SDKS_ROOT is set.
-		if (SDKPath.Len() != 0)
-		{
-			return true;
-		}
-		return false;
+		return FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath());
 	}
-
-	static FString GetProjectPathForUBT()
+	if (FApp::HasProjectName())
 	{
-		if (FPaths::IsProjectFilePathSet())
+		FString ProjectPath = FPaths::ProjectDir() / FApp::GetProjectName() + TEXT(".uproject");
+		if (FPaths::FileExists(ProjectPath))
 		{
-			return FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath());
+			return ProjectPath;
 		}
-		if (FApp::HasProjectName())
-		{
-			FString ProjectPath = FPaths::ProjectDir() / FApp::GetProjectName() + TEXT(".uproject");
-			if (FPaths::FileExists(ProjectPath))
-			{
-				return ProjectPath;
-			}
-		}
-		return FString();
 	}
+	return FString();
+}
 
 // get a value from an SDK.json file
 static FString GetSDKInfo(const TCHAR* Platform, const TCHAR* Key)
@@ -171,7 +172,7 @@ static FString GetSDKInfo(const TCHAR* Platform, const TCHAR* Key)
 			}
 			else
 			{
-				UE_LOG(LogTargetPlatformManager, Error, TEXT("Failed to parse SDK json file '%s'"), *InfoFile);
+				UE_LOGF(LogTargetPlatformManager, Error, "Failed to parse SDK json file '%ls'", *InfoFile);
 			}
 		} while (bContinueUpToParent);
 	}
@@ -180,19 +181,18 @@ static FString GetSDKInfo(const TCHAR* Platform, const TCHAR* Key)
 	return FString();
 }
 
-	static FString GetAutoSDKPlatformDir(const TCHAR* Platform)
-	{
-		FString SDKPath = FPlatformMisc::GetEnvironmentVariable(SDKRootEnvVar);
+static FString GetAutoSDKPlatformDir(const TCHAR* Platform)
+{
+	FString SDKPath = FPlatformMisc::GetEnvironmentVariable(UE::AutoSDK::SDKRootEnvVar);
 #if PLATFORM_WINDOWS
-		static FString HostPlatform(TEXT("HostWin64"));
+	static FString HostPlatform(TEXT("HostWin64"));
 #else
-		static FString HostPlatform = FString::Printf(TEXT("Host%hs"), FPlatformProperties::IniPlatformName());
+	static FString HostPlatform = FString::Printf(TEXT("Host%hs"), FPlatformProperties::IniPlatformName());
 #endif		
-		FString AutoSDKPlatform = GetSDKInfo(Platform, TEXT("AutoSDKPlatform"));
+	FString AutoSDKPlatform = GetSDKInfo(Platform, TEXT("AutoSDKPlatform"));
 
-		return FPaths::Combine(*SDKPath, *HostPlatform, AutoSDKPlatform.Len() > 0 ? *AutoSDKPlatform : Platform);
-	}
-
+	return FPaths::Combine(*SDKPath, *HostPlatform, AutoSDKPlatform.Len() > 0 ? *AutoSDKPlatform : Platform);
+}
 
 // Check to see if any platforms are not up to date with AutoSDK setup. This is how it's determined:
 // 1. Load an existing <proj>/Intermediate/CachedAutoSdkInfo.ini to get cached info from last run
@@ -220,6 +220,24 @@ static FString GetSDKInfo(const TCHAR* Platform, const TCHAR* Key)
 //   Maybe force run UBT if UBT.dll has been updated since last run of editor, just in case
 static bool NeedsToRunSetupPlatformsUBT()
 {
+	int32 SkipUBTSDKSetupEnvVarValue = FCString::Atoi(*FPlatformMisc::GetEnvironmentVariable(SkipUBTSDKSetupEnvVar));
+	if (SkipUBTSDKSetupEnvVarValue == 1)
+	{
+		return false;
+	}
+
+	if (!IsAutoSDKsEnabled())
+	{
+		// UBT is usually always invoked when AutoSDK is disabled to check platform status, as there is no other way to check sdk validity. 
+		// This causes a startup overhead and unexpected console log output because we have to launch an UBT process and read the output in order to check platform validity.
+		// Returning false here for program target type solves the problem by skipping calling UBT, we assume all platforms are valid.
+#if IS_PROGRAM
+		return false;
+#else
+		return true;
+#endif
+	}
+
 	// early out and always return true on builders
 	if (GIsBuildMachine)
 	{
@@ -242,7 +260,7 @@ static bool NeedsToRunSetupPlatformsUBT()
 	bool bNeedsToRun = false;
 	if (SDKsRoot != CachedValue)
 	{
-		UE_LOG(LogTargetPlatformManager, Log, TEXT("Running UBT for AutoSDK init because the value of %s changed"), SDKRootEnvVar);
+		UE_LOGF(LogTargetPlatformManager, Log, "Running UBT for AutoSDK init because the value of %ls changed", UE::AutoSDK::SDKRootEnvVar);
 		bNeedsToRun = true;
 	}
 
@@ -266,7 +284,7 @@ static bool NeedsToRunSetupPlatformsUBT()
 
 		if (AutoSDKVersion != CachedValue)
 		{
-			UE_LOG(LogTargetPlatformManager, Log, TEXT("Running UBT for AutoSDK init because AutoSDK version for %s changed"), *PlatformName);
+			UE_LOGF(LogTargetPlatformManager, Log, "Running UBT for AutoSDK init because AutoSDK version for %ls changed", *PlatformName);
 			bNeedsToRun = true;
 		}
 
@@ -284,7 +302,7 @@ static bool NeedsToRunSetupPlatformsUBT()
 		GetCachedInfoToSaveAfterUBT().SetBool(*PlatformName, TEXT("bSetupScriptExists"), bSetupScriptExists);
 		if (bSetupScriptExists != bCachedValue)
 		{
-			UE_LOG(LogTargetPlatformManager, Log, TEXT("Running UBT for AutoSDK init because the existence of %s changed"), *SetupScript);
+			UE_LOGF(LogTargetPlatformManager, Log, "Running UBT for AutoSDK init because the existence of %ls changed", *SetupScript);
 			bNeedsToRun = true;
 		}
 
@@ -295,7 +313,7 @@ static bool NeedsToRunSetupPlatformsUBT()
 			// we will need to run UBT
 			TArray<FString> FileLines;
 			bool bIsManualInstall = false;
-			if (FFileHelper::LoadFileToStringArray(FileLines, *(TargetSDKRoot / SDKInstallManifestFileName)) &&
+			if (FFileHelper::LoadFileToStringArray(FileLines, *(TargetSDKRoot / UE::AutoSDK::SDKInstallManifestFileName)) &&
 				FileLines.Num() > 1)
 			{
 				if (FileLines[1] == TEXT("ManualSDK"))
@@ -304,13 +322,13 @@ static bool NeedsToRunSetupPlatformsUBT()
 				}
 				if (FileLines[0] != AutoSDKVersion && !bIsManualInstall)
 				{
-					UE_LOG(LogTargetPlatformManager, Log, TEXT("Running UBT for AutoSDK init because the installed version of %s doesn't match the required version"), *PlatformName);
+					UE_LOGF(LogTargetPlatformManager, Log, "Running UBT for AutoSDK init because the installed version of %ls doesn't match the required version", *PlatformName);
 					bNeedsToRun = true;
 				}
 			}
 			else
 			{
-				UE_LOG(LogTargetPlatformManager, Log, TEXT("Running UBT for AutoSDK init because the the file %s is invalid"), *(TargetSDKRoot / SDKInstallManifestFileName));
+				UE_LOGF(LogTargetPlatformManager, Log, "Running UBT for AutoSDK init because the the file %ls is invalid", *(TargetSDKRoot / UE::AutoSDK::SDKInstallManifestFileName));
 				bNeedsToRun = true;
 			}
 
@@ -320,22 +338,22 @@ static bool NeedsToRunSetupPlatformsUBT()
 				// if they mismatch, or if the installed version is missing, run UBT
 				FString InstalledScriptVersion;
 				FString RequiredScriptVersion;
-				if (!FFileHelper::LoadFileToString(RequiredScriptVersion, *(TargetSDKRoot / AutoSDKVersion / SDKRequiredScriptVersionFileName)))
+				if (!FFileHelper::LoadFileToString(RequiredScriptVersion, *(TargetSDKRoot / AutoSDKVersion / UE::AutoSDK::SDKRequiredScriptVersionFileName)))
 				{
 					RequiredScriptVersion = TEXT("UnspecifiedScriptVersion");
 				}
-				if (!FFileHelper::LoadFileToString(InstalledScriptVersion, *(TargetSDKRoot / SDKLastScriptRunVersionFileName)) ||
+				if (!FFileHelper::LoadFileToString(InstalledScriptVersion, *(TargetSDKRoot / UE::AutoSDK::SDKLastScriptRunVersionFileName)) ||
 					RequiredScriptVersion.TrimStartAndEnd() != InstalledScriptVersion.TrimStartAndEnd())
 				{
-					UE_LOG(LogTargetPlatformManager, Log, TEXT("Running UBT for AutoSDK init because the last run script version in %s doesn't match required (%s !- %s)"), *(TargetSDKRoot / SDKLastScriptRunVersionFileName), *InstalledScriptVersion, *RequiredScriptVersion);
+					UE_LOGF(LogTargetPlatformManager, Log, "Running UBT for AutoSDK init because the last run script version in %ls doesn't match required (%ls !- %ls)", *(TargetSDKRoot / UE::AutoSDK::SDKLastScriptRunVersionFileName), *InstalledScriptVersion, *RequiredScriptVersion);
 					bNeedsToRun = true;
 				}
 			}
 
 			// autosdk writes out the OUtputEnvvars.txt file that should exists if autosdk ran
-			if (!bIsManualInstall && !FPaths::FileExists(*(TargetSDKRoot / SDKEnvironmentVarsFile)))
+			if (!bIsManualInstall && !FPaths::FileExists(*(TargetSDKRoot / UE::AutoSDK::SDKEnvironmentVarsFile)))
 			{
-				UE_LOG(LogTargetPlatformManager, Log, TEXT("Running UBT for AutoSDK init because the file %s is missing"), *(TargetSDKRoot / SDKEnvironmentVarsFile));
+				UE_LOGF(LogTargetPlatformManager, Log, "Running UBT for AutoSDK init because the file %ls is missing", *(TargetSDKRoot / UE::AutoSDK::SDKEnvironmentVarsFile));
 				bNeedsToRun = true;
 			}
 		}
@@ -345,52 +363,51 @@ static bool NeedsToRunSetupPlatformsUBT()
 	return bNeedsToRun;
 }
 
-// kick off a call to UBT nice and early so that it's results are hopefully ready when needed
-FDelayedAutoRegisterHelper GAutoSDKInit(EDelayedRegisterRunPhase::FileSystemReady, []
+void LaunchUBTValidatePlatformsProc(FName PlatformName = NAME_None)
+{
+	FString UBTParams(TEXT("-Mode=ValidatePlatforms -OutputSDKs "));
+	if (PlatformName == NAME_None)
 	{
-		SCOPED_BOOT_TIMING("AutoSDKInit - DelayedAutoRegisterHelper");
+		UBTParams += TEXT(" -AllPlatforms ");
+	}
+	else
+	{
+		UBTParams += FString::Printf(TEXT("  -Platforms=%s "), *(PlatformName.ToString()));
+	}
 
-		// amortize UBT cost by calling it once for all platforms, rather than once per platform.
-		if (IsAutoSDKsEnabled())
+	if (FString Project = GetProjectPathForUBT(); Project.Len() > 0)
+	{
+		UBTParams += FString::Printf(TEXT(" -project=\"%s\""), *Project);
+	}
+	// Write the output to a separate file since it performs much better than read pipes in this scenario
+	// where the invocation script is quite involved and is in turn calling other scripts and programs...
+	{
+		FString LogFile = FPaths::Combine(FPaths::ProjectLogDir(), "AutoSDKInfo.txt");
+		FString AbsLogFile = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*LogFile);
+		UBTParams += FString::Printf(TEXT(" -log=\"%s\" -verbose -timestamps"), *AbsLogFile);
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("Multiprocess")) == false && NeedsToRunSetupPlatformsUBT())
+	{
+		int32 UBTReturnCode = -1;
+
+		void* ReadPipe = nullptr;
+		void* WritePipe = nullptr;
+		SDKSetupUBTProc = FDesktopPlatformModule::Get()->InvokeUnrealBuildToolAsync(UBTParams, *GLog, ReadPipe, WritePipe, true);
+		if (!SDKSetupUBTProc.IsValid())
 		{
-			FString UBTParams(TEXT("-Mode=ValidatePlatforms -AllPlatforms -OutputSDKs"));
-			{
-				if (FString Project = GetProjectPathForUBT(); Project.Len() > 0)
-				{
-					UBTParams += FString::Printf(TEXT(" -project=%s"), *Project);
-				}
-				// Write the output to a separate file since it performs much better than read pipes in this scenario
-				// where the invocation script is quite involved and is in turn calling other scripts and programs...
-				{
-					FString LogFile = FPaths::Combine(FPaths::ProjectLogDir(), "AutoSDKInfo.txt");
-					FString AbsLogFile = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*LogFile);
-					UBTParams += FString::Printf(TEXT(" -log=\"%s\" -verbose -timestamps"), *AbsLogFile);
-				}
-			}
-			if (FParse::Param(FCommandLine::Get(), TEXT("Multiprocess")) == false && NeedsToRunSetupPlatformsUBT())
-			{
-				int32 UBTReturnCode = -1;
-
-				void* ReadPipe = nullptr;
-				void* WritePipe = nullptr;
-				AutoSDKSetupUBTProc = FDesktopPlatformModule::Get()->InvokeUnrealBuildToolAsync(UBTParams, *GLog, ReadPipe, WritePipe, true);
-				if (!AutoSDKSetupUBTProc.IsValid())
-				{
-					UE_LOG(LogTargetPlatformManager, Warning, TEXT("AutoSDK is enabled (UE_SDKS_ROOT is set), but failed to run UBT to check SDK status! Check your installation."));
-				}
-			}
-			else
-			{
-				UE_LOGFMT(LogTargetPlatformManager, Log, "Skip running UBT AutoSDK init with params [{UBTParams}]", UBTParams);
-			}
+			UE_LOGF(LogTargetPlatformManager, Warning, "AutoSDK is enabled (UE_SDKS_ROOT is set), but failed to run UBT to check SDK status! Check your installation.");
 		}
 	}
-);
-
 }
-#endif
 
-
+// kick off a call to UBT nice and early so that it's results are hopefully ready when needed
+FDelayedAutoRegisterHelper GSDKInit(EDelayedRegisterRunPhase::FileSystemReady, []
+	{
+		SCOPED_BOOT_TIMING("AutoSDKInit - DelayedAutoRegisterHelper");
+		LaunchUBTValidatePlatformsProc();
+	}
+);
 
 static const size_t MaxPlatformCount = 64;		// In the unlikely event that someone bumps this please note that there's
 												// an implicit assumption that there won't be more than 64 unique target
@@ -472,6 +489,104 @@ ITargetPlatformControls::FOnTargetDeviceLost& ITargetPlatformControls::OnDeviceL
 class FTargetPlatformManagerModule
 	: public ITargetPlatformManagerModule
 {
+	void SDKSetup(FName InPlatformName = NAME_None)
+	{
+		if (SDKSetupUBTProc.IsValid())
+		{
+			SCOPED_BOOT_TIMING("AutoSDKInit - WaitForUBTProc");
+			// wait for UBT to finish
+			FPlatformProcess::WaitForProc(SDKSetupUBTProc);
+
+			FString LogFile = FPaths::Combine(FPaths::ProjectLogDir(), "AutoSDKInfo.txt");
+			FString AbsLogFile = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*LogFile);
+
+			TArray<FString> Lines;
+
+			bool bIsAutoSDKEnabled = IsAutoSDKsEnabled();
+			if (FFileHelper::LoadFileToStringArray(Lines, *AbsLogFile) && !bIsAutoSDKEnabled)
+			{
+				TMap<FName, FName> UBTNameToIniPlatformName;
+				for (auto Pair : FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos())
+				{
+					FName PlatformName = Pair.Key;
+					if (InPlatformName == PlatformName || InPlatformName == NAME_None)
+					{
+						const FDataDrivenPlatformInfo& Info = Pair.Value;
+						UBTNameToIniPlatformName.Add(Info.UBTPlatformName, PlatformName);
+					}
+				}
+
+				for (int Index = 0; Index < Lines.Num(); ++Index)
+				{
+					FString Item = Lines[Index];
+					FString ValidateTag = TEXT("##PlatformValidate: ");
+					int32 StartIndex = Item.Find(ValidateTag, ESearchCase::IgnoreCase);
+					if (StartIndex != INDEX_NONE)
+					{
+						StartIndex += ValidateTag.Len();
+						int32 EndIndex = Item.Find(TEXT(" "), ESearchCase::IgnoreCase, ESearchDir::FromStart, StartIndex);
+						bool bIsSDKValid = !Item.Contains(TEXT("INVALID"));
+						if (EndIndex != INDEX_NONE)
+						{
+							FName UBTName = FName(Item.Mid(StartIndex, EndIndex - StartIndex));
+							FName* IniPlatformName = UBTNameToIniPlatformName.Find(UBTName);
+							if (IniPlatformName != nullptr)
+							{
+								PlatformsSetup.Add(*IniPlatformName, bIsSDKValid);
+							}
+						}
+					}
+				}
+			}
+			// if it failed, we don't want to cache the saved info, so we make sure we run it again next time
+			int32 ReturnCode = 0;
+
+			FPlatformProcess::GetProcReturnCode(SDKSetupUBTProc, &ReturnCode);
+			FPlatformProcess::CloseProc(SDKSetupUBTProc);
+			SDKSetupUBTProc.Reset();
+			if (IsAutoSDKsEnabled() && ReturnCode == 0)
+			{
+				// now save out the cached info so next run we can skip UBT
+				GetCachedInfoToSaveAfterUBT().Write(*(FPaths::ProjectIntermediateDir() / TEXT("CachedAutoSdkInfo.ini")));
+			}
+
+			UE_LOGFMT(LogTargetPlatformManager, Log, "UBT AutoSDK ReturnCode: {ReturnCode}", ReturnCode);
+		}
+
+		// we have to setup our local environment according to AutoSDKs or the ITargetPlatform's IsSDkInstalled calls may fail
+		// before we get a change to setup for a given platform.  Use the platforminfo list to avoid any kind of interdependency.
+		SCOPED_BOOT_TIMING("AutoSDKInit - SetupAutoSDK");
+		if (IsAutoSDKsEnabled())
+		{
+			for (auto Pair : FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos())
+			{
+				FName PlatformName = Pair.Key;
+				if (InPlatformName == PlatformName || InPlatformName == NAME_None)
+				{
+					if (Pair.Value.AutoSDKPath.Len() > 0)
+					{
+						SetupAutoSDK(Pair.Value.AutoSDKPath);
+					}
+				}
+			}
+		}
+		else if (!NeedsToRunSetupPlatformsUBT())
+		{
+			// If AutoSDK is disabled and we didn't run UBT, assume all platforms are valid as there is no way to check.
+			for (auto Pair : FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos())
+			{
+				FName PlatformName = Pair.Key;
+				PlatformsSetup.Add(PlatformName, true);
+			}
+		}
+
+		FString ManualSDKEnvironmentVarsPath = FPaths::EngineIntermediateDir() / FString(TEXT("ManualSDKEnvVars.txt"));
+		if (IFileManager::Get().FileExists(*ManualSDKEnvironmentVarsPath))
+		{
+			SetupEnvironmentFromManualSDK(ManualSDKEnvironmentVarsPath);
+		}
+	}
+
 public:
 
 	/** Default constructor. */
@@ -481,68 +596,38 @@ public:
 		, bHasInitErrors(false)
 		, bIgnoreFirstDelegateCall(true)
 	{
-#if WITH_EDITOR && UE_WITH_TURNKEY_SUPPORT
-
-		ITurnkeySupportModule::Get().UpdateSdkInfo();
-#endif
-
-#if AUTOSDKS_ENABLED		
-		
-		// AutoSDKs only enabled if UE_SDKS_ROOT is set.
-		if (UE::AutoSDK::IsAutoSDKsEnabled())
-		{					
-			if (UE::AutoSDK::AutoSDKSetupUBTProc.IsValid())
-			{
-				SCOPED_BOOT_TIMING("AutoSDKInit - WaitForUBTProc");
-				// wait for UBT to finish
-				FPlatformProcess::WaitForProc(UE::AutoSDK::AutoSDKSetupUBTProc);
-
-				// if it failed, we don't want to cache the saved info, so we make sure we run it again next time
-				int32 ReturnCode = 0;
-				FPlatformProcess::GetProcReturnCode(UE::AutoSDK::AutoSDKSetupUBTProc, &ReturnCode);
-				FPlatformProcess::CloseProc(UE::AutoSDK::AutoSDKSetupUBTProc);
-				UE::AutoSDK::AutoSDKSetupUBTProc.Reset();
-				UE_LOGFMT(LogTargetPlatformManager, Log, "UBT AutoSDK ReturnCode: {ReturnCode}", ReturnCode);
-
-				if (ReturnCode == 0)
-				{
-					// now save out the cached info so next run we can skip UBT
-					UE::AutoSDK::GetCachedInfoToSaveAfterUBT().Write(*(FPaths::ProjectIntermediateDir() / TEXT("CachedAutoSdkInfo.ini")));
-				}
-			}
-
-			// we have to setup our local environment according to AutoSDKs or the ITargetPlatform's IsSDkInstalled calls may fail
-			// before we get a change to setup for a given platform.  Use the platforminfo list to avoid any kind of interdependency.
-			SCOPED_BOOT_TIMING("AutoSDKInit - SetupAndValidateAutoSDK");
-			for (auto Pair: FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos())
-			{
-				if (Pair.Value.AutoSDKPath.Len() > 0)
-			{
-					SetupAndValidateAutoSDK(Pair.Value.AutoSDKPath);
-				}
-			}
-
-			FString ManualSDKEnvironmentVarsPath = FPaths::EngineIntermediateDir() / FString(TEXT("ManualSDKEnvVars.txt"));
-			if (IFileManager::Get().FileExists(*ManualSDKEnvironmentVarsPath))
-			{
-				SetupEnvironmentFromManualSDK(ManualSDKEnvironmentVarsPath);
-			}
-		}
-#endif
-
-		TextureFormatManager = FModuleManager::LoadModulePtr<ITextureFormatManagerModule>("TextureFormat");
-
-		// Calling a virtual function from a constructor, but with no expectation that a derived implementation of this
-		// method would be called.  This is solely to avoid duplicating code in this implementation, not for polymorphism.
-		FTargetPlatformManagerModule::Invalidate();
-
-		FModuleManager::Get().OnModulesChanged().AddRaw(this, &FTargetPlatformManagerModule::ModulesChangesCallback);
 	}
 
 	/** Destructor. */
 	virtual ~FTargetPlatformManagerModule()
 	{
-		FModuleManager::Get().OnModulesChanged().RemoveAll(this);
+		if (bIsInitialized)
+		{
+			FModuleManager::Get().OnModulesChanged().RemoveAll(this);
+		}
+	}
+
+
+	virtual void Initialize()
+	{
+		if (bIsInitialized)
+		{
+			return;
+		}
+
+		bIsInitialized = true;
+
+#if WITH_EDITOR && UE_WITH_TURNKEY_SUPPORT
+		ITurnkeySupportModule::Get().UpdateSdkInfo();
+#endif
+
+		SDKSetup();
+
+		TextureFormatManager = FModuleManager::LoadModulePtr<ITextureFormatManagerModule>("TextureFormat");
+
+		Invalidate();
+
+		FModuleManager::Get().OnModulesChanged().AddRaw(this, &FTargetPlatformManagerModule::ModulesChangesCallback);
 	}
 
 public:
@@ -561,9 +646,6 @@ public:
 	virtual void Invalidate() override
 	{
 		bForceCacheUpdate = true;
-
-		SetupSDKStatus();
-		//GetTargetPlatforms(); redudant with next call
 		GetActiveTargetPlatforms();
 
 		bForceCacheUpdate = false;
@@ -931,8 +1013,19 @@ public:
 		return nullptr;
 	}
 
-protected:
+	virtual void SetupEnvironmentVariables(TArray<FString>& EnvVarNames, const TArray<FString>& EnvVarValues) override
+	{
+		checkf(EnvVarNames.Num() == EnvVarValues.Num(), TEXT("EnvVarNames and EnvVarValues are expected to have the same number of elements."));
+		for (int i = 0; i < EnvVarNames.Num(); ++i)
+		{
+			const FString& EnvVarName = EnvVarNames[i];
+			const FString& EnvVarValue = EnvVarValues[i];
+			UE_LOGF(LogTargetPlatformManager, Verbose, "Setting variable '%ls' to '%ls'.", *EnvVarName, *EnvVarValue);
+			FPlatformMisc::SetEnvironmentVar(*EnvVarName, *EnvVarValue);
+		}
+	}
 
+protected:
 
 	bool InitializeSinglePlatform(FName PlatformName, const FString& AutoSDKPath)
 	{
@@ -965,16 +1058,18 @@ protected:
 			ModuleSettings = FModuleManager::LoadModulePtr<ITargetPlatformSettingsModule>(PlatformSettingsModuleName);
 		}
 
-		if (ModuleManager.ModuleExists(*PlatformControlsModuleName.ToString()))
-		{
-			ModuleControls = FModuleManager::LoadModulePtr<ITargetPlatformControlsModule>(PlatformControlsModuleName);
-		}
-
+		bool bIsRunningPlatform = false;
 		if(ModuleSettings != nullptr)
 		{
 			TArray<ITargetPlatformSettings*> TargetPlatformSettings = ModuleSettings->GetTargetPlatformSettings();
 			for (ITargetPlatformSettings* Platform : TargetPlatformSettings)
 			{
+				// one running platform
+				if(Platform->IsRunningPlatform())
+				{
+					checkf(!bIsRunningPlatform, TEXT("Cannot have more than one Running Platform"));
+					bIsRunningPlatform = true;
+				}
 				PlatformSettings.Add(Platform);
 				if (Module != nullptr)
 				{
@@ -991,14 +1086,14 @@ protected:
 				EModuleLoadResult Result;
 				Module = static_cast<ITargetPlatformModule*>(ModuleManager.LoadModuleWithFailureReason(PlatformModuleName, Result, ELoadModuleFlags::LogFailures));
 				UE_CLOGFMT(!Module, LogTargetPlatformManager, Warning,
-					"Failed to load module '{PlatformModuleName}' for platform {PlatformName} (Reason={Reason}, AutoSDKPath='{AutoSDKPath}').",
-					PlatformModuleName, PlatformName.ToString(), LexToString(Result), AutoSDKPath);
+					"Failed to load module '{PlatformModuleName}' for platform {PlatformName} (Reason={Reason}).",
+					PlatformModuleName, PlatformName.ToString(), LexToString(Result));
 			}
 			else
 			{
 				UE_LOGFMT(LogTargetPlatformManager, Log,
-					"Failed to load module '{PlatformModuleName}' for platform {PlatformName} (Reason={Reason}, AutoSDKPath='{AutoSDKPath}').",
-					PlatformModuleName, PlatformName.ToString(), LexToString(EModuleLoadResult::FileNotFound), AutoSDKPath);
+					"Failed to load module '{PlatformModuleName}' for platform {PlatformName} (Reason={Reason}).",
+					PlatformModuleName, PlatformName.ToString(), LexToString(EModuleLoadResult::FileNotFound));
 			}
 		}
 
@@ -1006,12 +1101,36 @@ protected:
 		if (Module)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::InitializeSinglePlatform Loading);
-
+			// If AutoSDK is enabled, then we skip the check if AutoSDKPath of this platform is Empty.
+			// If AutoSDK is disabled for whatever reason, then we do not skip and base the platform validity on UBT.
+			// If the platform is not in the DataDrivenPlatformInfoRegistry, it's a custom platform module
+			// that doesn't participate in the standard SDK management system, so skip SDK validation
+			bool bSkipSDKCheck = !FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos().Contains(PlatformName);
+			if (bSkipSDKCheck)
+			{
+				UE_LOGF(LogTargetPlatformManager, Log, "Platform '%ls' not in DataDrivenPlatformInfoRegistry, skipping SDK validation", *PlatformName.ToString());
+			}
+			FName PlatformSDKNameToCheck = PlatformName;
 			// would like to move this check to GetActiveTargetPlatforms, but too many things cache this result
 			// this setup will become faster after TTP 341897 is complete.
 		RETRY_SETUPANDVALIDATE:
-			if (AutoSDKPath == TEXT("") || SetupAndValidateAutoSDK(AutoSDKPath))
+			// This is done here in case autosdk setup failed because shared files are in use by another child cooker
+			if (IsAutoSDKsEnabled())
 			{
+				bSkipSDKCheck = bSkipSDKCheck || (AutoSDKPath == TEXT(""));
+				PlatformSDKNameToCheck = FName(*AutoSDKPath);
+				if (!bSkipSDKCheck)
+				{
+					SetupAutoSDK(AutoSDKPath);
+				}
+			}
+
+			if (bSkipSDKCheck || bIsRunningPlatform || ValidateSDK(PlatformSDKNameToCheck))
+			{
+				if (ModuleManager.ModuleExists(*PlatformControlsModuleName.ToString()))
+				{
+					ModuleControls = FModuleManager::LoadModulePtr<ITargetPlatformControlsModule>(PlatformControlsModuleName);
+				}
 
 				if (ModuleControls != nullptr)
 				{
@@ -1026,7 +1145,7 @@ protected:
 				TArray<ITargetPlatform*> TargetPlatforms = Module->GetTargetPlatforms();
 				for (ITargetPlatform* Platform : TargetPlatforms)
 				{
-					UE_LOG(LogTargetPlatformManager, Display, TEXT("Loaded TargetPlatform '%s'"), *Platform->PlatformName());
+					UE_LOGF(LogTargetPlatformManager, Display, "Loaded TargetPlatform '%ls'", *Platform->PlatformName());
 					Platforms.Add(Platform);
 					PlatformsByName.Add(FName(Platform->PlatformName()), Platform);
 				}
@@ -1047,7 +1166,7 @@ protected:
 						goto RETRY_SETUPANDVALIDATE;
 					}
 				}
-				UE_LOG(LogTargetPlatformManager, Display, TEXT("Failed to SetupAndValidateAutoSDK for platform '%s'"), *PlatformName.ToString());
+				UE_LOGF(LogTargetPlatformManager, Display, "Failed to SetupSDK for platform '%ls'", *PlatformName.ToString());
 			}
 		}
 
@@ -1078,8 +1197,8 @@ protected:
 		}
 #endif
 
-	// Get the platform we are previewing if GMaxRHIShaderPlatform is a preview SP
 #if WITH_EDITOR
+		// Get the platform we are previewing if GMaxRHIShaderPlatform is a preview SP
 		FName PlatformNamePreview = NAME_None;
 		if (IsRunningGame())
 		{
@@ -1088,6 +1207,7 @@ protected:
 				PlatformNamePreview = FDataDrivenShaderPlatformInfo::GetPlatformName(GMaxRHIShaderPlatform);
 			}
 		}
+		
 #endif
 
 		// find a set of valid target platform names (the platform DataDrivenPlatformInfo.ini file was found indicates support for the platform 
@@ -1135,68 +1255,17 @@ protected:
 
 		if (!Platforms.Num())
 		{
-			UE_LOG(LogTargetPlatformManager, Error, TEXT("No target platforms found!"));
+			UE_LOGF(LogTargetPlatformManager, Error, "No target platforms found!");
 		}
 	}
 
-	bool UpdatePlatformEnvironment(const FString& PlatformName, TArray<FString> &Keys, TArray<FString> &Values) override
-	{
-		SetupEnvironmentVariables(Keys, Values);
-		return SetupSDKStatus(PlatformName);	
-	}
-
-	bool SetupAndValidateAutoSDK(const FString& AutoSDKPath)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::SetupAndValidateAutoSDK);
-
-#if AUTOSDKS_ENABLED
-		bool bValidSDK = false;
-		if (AutoSDKPath.Len() > 0)
-		{		
-			FName PlatformFName(*AutoSDKPath);
-
-			// cache result of the last setup attempt to avoid calling UBT all the time.
-			bool* bPreviousSetupSuccessful = PlatformsSetup.Find(PlatformFName);
-			if (bPreviousSetupSuccessful)
-			{
-				bValidSDK = *bPreviousSetupSuccessful;
-			}
-			else
-			{
-				bValidSDK = SetupEnvironmentFromAutoSDK(AutoSDKPath);
-				PlatformsSetup.Add(PlatformFName, bValidSDK);
-			}
-		}
-		else
-		{
-			// if a platform has no AutoSDKPath, then just assume the SDK is installed, we have no basis for determining it.
-			bValidSDK = true;
-		}
-		return bValidSDK;
-#else
-		return true;
-#endif // AUTOSDKS_ENABLED
-	}
-
-	bool SetupEnvironmentFromManualSDK(const FString& EnvVarFileName)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::SetupEnvironmentFromManualSDK);
-
-		UE_LOG(LogTargetPlatformManager, Verbose, TEXT("Reading the manifest for auto-selected manual sdks") );
-		bool bResult = SetupEnvironmentFromEnvVarFile(EnvVarFileName);
-		IFileManager::Get().Delete(*EnvVarFileName);
-		return bResult;
-	}
-	
 	bool SetupEnvironmentFromAutoSDK(const FString& AutoSDKPath)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::SetupEnvironmentFromAutoSDK);
 
-#if AUTOSDKS_ENABLED
-		
-		if (!UE::AutoSDK::IsAutoSDKsEnabled())
+		if (!IsAutoSDKsEnabled())
 		{
-			return true;
+			return false;
 		}
 
 		// Invoke UBT to perform SDK switching, or detect that a proper manual SDK is already setup.				
@@ -1206,7 +1275,7 @@ protected:
 		FString HostPlatform = FString::Printf(TEXT("Host%hs"), FPlatformProperties::IniPlatformName());
 #endif		
 
-		FString TargetSDKRoot = UE::AutoSDK::GetAutoSDKPlatformDir(*AutoSDKPath);
+		FString TargetSDKRoot = GetAutoSDKPlatformDir(*AutoSDKPath);
 		FString SDKInstallManifestFilePath = TargetSDKRoot / UE::AutoSDK::SDKInstallManifestFileName;
 
 		TArray<FString> FileLines;
@@ -1216,37 +1285,73 @@ protected:
 		{
 			if (FileLines.Num() != 2 && FileLines.Num() != 3)
 			{
-				UE_LOG(LogTargetPlatformManager, Warning, TEXT("Malformed install manifest file for Platform %s"), *AutoSDKPath);
+				UE_LOGF(LogTargetPlatformManager, Warning, "Malformed install manifest file for Platform %ls", *AutoSDKPath);
 				return false;
 			}
 
 			static const FString ManualSDKString(TEXT("ManualSDK"));
 			if (FileLines[1].Compare(ManualSDKString, ESearchCase::IgnoreCase) == 0)
 			{
-				UE_LOG(LogTargetPlatformManager, Verbose, TEXT("Platform %s has manual sdk install"), *AutoSDKPath);				
+				UE_LOGF(LogTargetPlatformManager, Verbose, "Platform %ls has manual sdk install", *AutoSDKPath);
 				return true;
 			}
 		}
 		else
-		{	
-			UE_LOG(LogTargetPlatformManager, Log, TEXT("Install manifest file for Platform %s not found.  Platform not set up."), *AutoSDKPath);			
+		{
+			UE_LOGF(LogTargetPlatformManager, Log, "Install manifest file for Platform %ls not found.  Platform not set up.", *AutoSDKPath);
 			return false;			
-		}		
+		}
 
 		static const FString SDKEnvironmentVarsFile(TEXT("OutputEnvVars.txt"));
-		FString EnvVarFileName = FPaths::Combine(*TargetSDKRoot, *SDKEnvironmentVarsFile);		
+		FString EnvVarFileName = FPaths::Combine(*TargetSDKRoot, *SDKEnvironmentVarsFile);
 
 		if (!SetupEnvironmentFromEnvVarFile(EnvVarFileName))
 		{
-			UE_LOG(LogTargetPlatformManager, Warning, TEXT("OutputEnvVars.txt not found for platform: '%s'"), *AutoSDKPath);			
+			UE_LOGF(LogTargetPlatformManager, Warning, "OutputEnvVars.txt not found for platform: '%ls'", *AutoSDKPath);
 			return false;
 		}
 
-		UE_LOG(LogTargetPlatformManager, Verbose, TEXT("Platform %s has auto sdk install"), *AutoSDKPath);		
+		UE_LOGF(LogTargetPlatformManager, Verbose, "Platform %ls has auto sdk install", *AutoSDKPath);
 		return true;
-#else
-		return true;
-#endif
+	}
+
+	void SetupAutoSDK(const FString& AutoSDKPath)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::SetupAndValidateAutoSDK);
+		bool bValidSDK = false;
+		if (AutoSDKPath.Len() > 0)
+		{		
+			FName AutoSDKName(*AutoSDKPath);
+
+			// cache result of the last setup attempt to avoid calling UBT all the time.
+			bool* bPreviousSetupSuccessful = PlatformsSetup.Find(AutoSDKName);
+			if (!bPreviousSetupSuccessful)
+			{
+				bValidSDK = SetupEnvironmentFromAutoSDK(AutoSDKPath);
+				PlatformsSetup.Add(AutoSDKName, bValidSDK);
+			}
+		}
+	}
+
+	bool ValidateSDK(FName PlatformName)
+	{
+		bool bValidSDK = false;
+		bool* SetupSuccessful = PlatformsSetup.Find(PlatformName);
+		if (SetupSuccessful)
+		{
+			bValidSDK = *SetupSuccessful;
+		}
+		return bValidSDK;
+	}
+
+	bool SetupEnvironmentFromManualSDK(const FString& EnvVarFileName)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::SetupEnvironmentFromManualSDK);
+
+		UE_LOGF(LogTargetPlatformManager, Verbose, "Reading the manifest for auto-selected manual sdks" );
+		bool bResult = SetupEnvironmentFromEnvVarFile(EnvVarFileName);
+		IFileManager::Get().Delete(*EnvVarFileName);
+		return bResult;
 	}
 
 	bool SetupEnvironmentFromEnvVarFile( const FString& EnvVarFileName )
@@ -1326,7 +1431,7 @@ protected:
 					const FString& PathVar = PathVars[PathVarIndex];
 					if (PathVar.Find(PathRemove, ESearchCase::IgnoreCase) >= 0)
 					{
-						UE_LOG(LogTargetPlatformManager, Verbose, TEXT("Removing Path: '%s'"), *PathVar);
+						UE_LOGF(LogTargetPlatformManager, Verbose, "Removing Path: '%ls'", *PathVar);
 						ModifiedPathVars.Remove(PathVar);
 					}
 				}
@@ -1342,7 +1447,7 @@ protected:
 					const FString& PathVar = PathVars[PathVarIndex];
 					if (PathVar.Find(PathAdd, ESearchCase::IgnoreCase) >= 0)
 					{
-						UE_LOG(LogTargetPlatformManager, Verbose, TEXT("Removing Path: '%s'"), *PathVar);
+						UE_LOGF(LogTargetPlatformManager, Verbose, "Removing Path: '%ls'", *PathVar);
 						ModifiedPathVars.Remove(PathVar);
 					}
 				}
@@ -1354,7 +1459,7 @@ protected:
 				const FString& PathAdd = PathAdds[PathAddIndex];
 				if (!ModifiedPathVars.Contains(PathAdd))
 				{
-					UE_LOG(LogTargetPlatformManager, Verbose, TEXT("Adding Path: '%s'"), *PathAdd);					
+					UE_LOGF(LogTargetPlatformManager, Verbose, "Adding Path: '%ls'", *PathAdd);					
 					ModifiedPathVars.Add(PathAdd);
 				}
 			}
@@ -1369,122 +1474,32 @@ protected:
 		}
 	}
 
-	bool SetupSDKStatus()
-	{
-		return SetupSDKStatus(TEXT(""));
-	}
-
-	bool SetupSDKStatus(const FString& TargetPlatforms)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::SetupSDKStatus);
-
-//		FDataDrivenPlatformInfoRegistry::UpdateSdkStatus();
-#if 0
-		DECLARE_SCOPE_CYCLE_COUNTER( TEXT( "FTargetPlatformManagerModule::SetupSDKStatus" ), STAT_FTargetPlatformManagerModule_SetupSDKStatus, STATGROUP_TargetPlatform );
-
-		// run UBT with -validate -allplatforms and read the output
-		FString CmdExe = TEXT("{EngineDir}/Binaries/DotNET/UnrealBuildTool.exe");
-		FString CommandLine = TEXT("-Mode=ValidatePlatforms");
-		// Allow for only a subset of platforms to be reparsed - needed when kicking a change from the UI
-		CommandLine += TargetPlatforms.IsEmpty() ? TEXT(" -allplatforms") : (TEXT(" -platforms=") + TargetPlatforms);
-		
-		// convert into appropriate calls for the current platform
-		FPlatformProcess::ModifyCreateProcParams(CmdExe, CommandLine, FGenericPlatformProcess::ECreateProcHelperFlags::None);
-
-
-		TSharedPtr<FMonitoredProcess> UBTProcess = MakeShareable(new FMonitoredProcess(CmdExe, CommandLine, true));
-		UBTProcess->OnOutput().BindStatic(&FTargetPlatformManagerModule::OnStatusOutput);
-		SDKStatusMessage = TEXT("");
-
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::SetupSDKStatus WaitUntilUBTStarted);
-			UBTProcess->Launch();
-			while(UBTProcess->Update())
-			{
-				FPlatformProcess::Sleep(0.01f);
-			}
-		}
-
-		TArray<FString> PlatArray;
-		SDKStatusMessage.ParseIntoArrayWS(PlatArray);
-		for (int Index = 0; Index < PlatArray.Num()-2; ++Index)
-		{
-			FString Item = PlatArray[Index];
-			if (PlatArray[Index].Contains(TEXT("##PlatformValidate:")))
-			{
-				PlatformInfo::EPlatformSDKStatus Status = PlatArray[Index+2].Contains(TEXT("INVALID")) ? PlatformInfo::EPlatformSDKStatus::NotInstalled : PlatformInfo::EPlatformSDKStatus::Installed;
-				FString PlatformName = PlatArray[Index+1];
-				if (PlatformName == TEXT("Win64"))
-				{
-					PlatformName = TEXT("WindowsEditor");
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-					PlatformName = TEXT("Windows");
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-					PlatformName = TEXT("WindowsClient");
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-					PlatformName = TEXT("WindowsServer");
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-				}
-				else if (PlatformName == TEXT("Mac"))
-				{
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-					PlatformName = TEXT("Mac");
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-					PlatformName = TEXT("MacClient");
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-					PlatformName = TEXT("MacServer");
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-				}
-				else if (PlatformName == TEXT("Linux"))
-				{
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-					PlatformName = TEXT("Linux");
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-					PlatformName = TEXT("LinuxClient");
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-					PlatformName = TEXT("LinuxServer");
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-				}
-				else if (PlatformName == TEXT("LinuxArm64"))
-				{
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-					PlatformName = TEXT("LinuxArm64");
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-					PlatformName = TEXT("LinuxArm64Client");
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-					PlatformName = TEXT("LinuxArm64Server");
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-				}
-				else if (PlatformName == TEXT("Desktop"))
-				{
-					// since Desktop is just packaging, we don't need an SDK, and UBT will return INVALID, since it doesn't build for it
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, PlatformInfo::EPlatformSDKStatus::Installed);
-				}
-				else
-				{
-					PlatformInfo::UpdatePlatformSDKStatus(PlatformName, Status);
-				}
-			}
-		}
-#endif
-		return true;
-	}
-
 	bool UpdateAfterSDKInstall(FName PlatformName)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::UpdateAfterSDKInstall);
 
 		const FDataDrivenPlatformInfo& Info = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(PlatformName);
 
-#if AUTOSDKS_ENABLED
-		FString AutoSDKPath = Info.AutoSDKPath;
-		FName AutoSDKName(*AutoSDKPath);
-		if (AutoSDKName != NAME_None)
+
+		FName AutoSDKName = NAME_None;
+		FString AutoSDKPath;
+		if(IsAutoSDKsEnabled())
 		{
-			// make sure we can re-do the AutoSDK setup
-			PlatformsSetup.Remove(AutoSDKName);
+			AutoSDKPath = Info.AutoSDKPath;
+			AutoSDKName = *AutoSDKPath;
+			if (AutoSDKName != NAME_None)
+			{
+				// make sure we can re-do the AutoSDK setup
+				PlatformsSetup.Remove(AutoSDKName);
+			}
 		}
-#endif
+		else
+		{
+			// Must call UBT again to update platform status if AutoSDK is off.
+			LaunchUBTValidatePlatformsProc(PlatformName);
+		}
+		
+		SDKSetup(PlatformName);
 
 		// note: this assumes, along with other Turnkey code, that there is a TargetPlatform named with the IniPlatformName
 		ITargetPlatform* TargetPlatform = FindTargetPlatform(PlatformName);
@@ -1501,14 +1516,14 @@ protected:
 		}
 		else
 		{
-#if AUTOSDKS_ENABLED
-			if (AutoSDKName != NAME_None)
+			if (IsAutoSDKsEnabled())
 			{
-				// setup AutoSDK, and then re-initialize the TP
-				SetupAndValidateAutoSDK(AutoSDKPath);
+				if (!AutoSDKPath.IsEmpty())
+				{
+					// setup AutoSDK, and then re-initialize the TP
+					SetupAutoSDK(AutoSDKPath);
+				}
 			}
-#endif
-
 			bTPInitialized = TargetPlatform->InitializeHostPlatform();
 		}
 
@@ -1527,22 +1542,18 @@ protected:
 
 private:
 
-	void SetupEnvironmentVariables(TArray<FString> &EnvVarNames, const TArray<FString>& EnvVarValues)
-	{
-		for (int i = 0; i < EnvVarNames.Num(); ++i)
-		{
-			const FString& EnvVarName = EnvVarNames[i];
-			const FString& EnvVarValue = EnvVarValues[i];
-			UE_LOG(LogTargetPlatformManager, Verbose, TEXT("Setting variable '%s' to '%s'."), *EnvVarName, *EnvVarValue);
-			FPlatformMisc::SetEnvironmentVar(*EnvVarName, *EnvVarValue);
-		}
-	}
-
 	void ModulesChangesCallback(FName ModuleName, EModuleChangeReason ReasonForChange)
 	{
+		if (bIsInDelegateCall)
+		{
+			return;
+		}
+		
 		if (!bIgnoreFirstDelegateCall && ModuleName.ToString().Contains(TEXT("TargetPlatform")) && !ModuleName.ToString().Contains(TEXT("ProjectTargetPlatformEditor")))
 		{
+			bIsInDelegateCall = true;
 			Invalidate();
+			bIsInDelegateCall = false;
 		}
 		bIgnoreFirstDelegateCall = false;
 	}
@@ -1596,7 +1607,7 @@ private:
 					}
 					bHasInitErrors = true;
 					InitErrorMessages.Appendf(TEXT("Invalid target platform specified (%s). Available = { %s } "), *PlatformStr, *AvailablePlatforms);
-					UE_LOG(LogTargetPlatformManager, Error, TEXT("Invalid target platform specified (%s). Available = { %s } "), *PlatformStr, *AvailablePlatforms);
+					UE_LOGF(LogTargetPlatformManager, Error, "Invalid target platform specified (%ls). Available = { %ls } ", *PlatformStr, *AvailablePlatforms);
 					return false;
 				}
 			}
@@ -1617,13 +1628,13 @@ private:
 
 		if (!OutResults.Num())
 		{
-			UE_LOG(LogTargetPlatformManager, Display, TEXT("Not building assets for any platform."));
+			UE_LOGF(LogTargetPlatformManager, Display, "Not building assets for any platform.");
 		}
 		else
 		{
 			for (int32 Index = 0; Index < OutResults.Num(); Index++)
 			{
-				UE_LOG(LogTargetPlatformManager, Display, TEXT("Building Assets For %s"), *OutResults[Index]->PlatformName());
+				UE_LOGF(LogTargetPlatformManager, Display, "Building Assets For %ls", *OutResults[Index]->PlatformName());
 			}
 		}
 
@@ -1673,7 +1684,7 @@ private:
 		{
 			if (!SupportedFormatsByHints.Contains(Format))
 			{
-				UE_LOG(LogTargetPlatformManager, Log, TEXT("Unable to find %s format %s from hinted modules, loading all potential format modules to find it"), HelperType::GetFormatDesc(), *Format.ToString());
+				UE_LOGF(LogTargetPlatformManager, Log, "Unable to find %ls format %ls from hinted modules, loading all potential format modules to find it", HelperType::GetFormatDesc(), *Format.ToString());
 				bFoundAllFormats = false;
 				break;
 			}
@@ -1692,7 +1703,14 @@ private:
 
 		if (!Modules.Num())
 		{
-			UE_LOG(LogTargetPlatformManager, Error, TEXT("No target %s formats found!"), HelperType::GetFormatDesc());
+#if IS_PROGRAM
+			// Only log this information to file, but don't report this as an error for standalone programs.
+			//   UnrealPak for instance loads TPM to request shader formats only, but doesn't care about audio formats.
+			//   The only format UnrealPak is built against is MetalShaderFormat to check whether native shader libs are supported.
+			UE_LOGF(LogTargetPlatformManager, Log, "No target %ls formats found!", HelperType::GetFormatDesc());
+#else
+			UE_LOGF(LogTargetPlatformManager, Error, "No target %ls formats found!", HelperType::GetFormatDesc());
+#endif
 		}
 
 		for (int32 Index = 0; Index < Modules.Num(); Index++)
@@ -1701,14 +1719,14 @@ private:
 			if (Module)
 			{
 				FormatType* Format = HelperType::GetFormatFromModule(Module);
-				UE_LOG(LogTargetPlatformManager, Log, TEXT("Loaded format module %s"), *Modules[Index].ToString());
+				UE_LOGF(LogTargetPlatformManager, Log, "Loaded format module %ls", *Modules[Index].ToString());
 				if (Format != nullptr)
 				{
 					TArray<FName> Formats;
 					Format->GetSupportedFormats(Formats);
 					for (FName Name : Formats)
 					{
-						UE_LOG(LogTargetPlatformManager, Log, TEXT("  %s"), *Name.ToString());
+						UE_LOGF(LogTargetPlatformManager, Log, "  %ls", *Name.ToString());
 					}
 
 					OutResults.AddUnique(Format);
@@ -1737,7 +1755,7 @@ private:
 		const uint32* Result = FormatVersionCache.Find(Name);
 		if (!Result)
 		{
-			UE_LOG(LogTargetPlatformManager, Fatal, TEXT("ShaderFormat not found for %s!  Dynamically loaded shader formats require invalidation of FormatVersionCache."), *Name.ToString());
+			UE_LOGF(LogTargetPlatformManager, Fatal, "ShaderFormat not found for %ls!  Dynamically loaded shader formats require invalidation of FormatVersionCache.", *Name.ToString());
 			return INDEX_NONE;
 		}
 		return *Result;
@@ -1759,6 +1777,8 @@ private:
 	// TargetPlatform= on the command line.
 	bool bRestrictFormatsToRuntimeOnly;
 
+	bool bIsInitialized = false;
+
 	// Flag to force reinitialization of all cached data. This is needed to have up-to-date caches
 	// in case of a module reload of a TargetPlatform-Module.
 	bool bForceCacheUpdate;
@@ -1766,8 +1786,11 @@ private:
 	// Flag to indicate that there were errors during initialization
 	bool bHasInitErrors;
 
-	// Flag to avoid redunant reloads
+	// Flag to avoid redundant reloads
 	bool bIgnoreFirstDelegateCall;
+	
+	// Flag to avoid recursive reloads
+	bool bIsInDelegateCall = false;
 	
 	// Holds the list of discovered platforms.
 	TArray<ITargetPlatform*> Platforms;
@@ -1780,10 +1803,9 @@ private:
 	// External module that texture format operations are forwarded to
 	ITextureFormatManagerModule* TextureFormatManager;
 
-#if AUTOSDKS_ENABLED
 	// holds the list of Platforms that have attempted setup.
+	// When AutoSDK is enabled this holds the AutoSDKName because multiple platform can use the same AutoSDKName
 	TMap<FName, bool> PlatformsSetup;
-#endif
 };
 
 

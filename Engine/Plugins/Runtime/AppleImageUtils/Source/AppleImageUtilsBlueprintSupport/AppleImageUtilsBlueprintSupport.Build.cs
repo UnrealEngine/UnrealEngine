@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public AppleImageUtilsBlueprintSupport(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+			
             PublicIncludePaths.AddRange(
                 new string[] {
                     // ... add public include paths required here ...

@@ -21,13 +21,14 @@ struct FRasterContext;
 
 struct FShadeBinning
 {
-	FRDGBufferRef ShadingBinData  = nullptr;
-	FRDGBufferRef ShadingBinArgs  = nullptr;
+	FRDGBufferRef ShadingBinData = nullptr;
 	FRDGBufferRef ShadingBinStats = nullptr;
 
-	FRDGTextureRef FastClearVisualize = nullptr;
+	FRDGBufferRef ShadingDispatchArgs = nullptr;
 
-	uint32 DataByteOffset = 0u;
+	FRDGBufferRef ThreadGroupData = nullptr;
+
+	FRDGTextureRef FastClearVisualize = nullptr;
 };
 
 FShadeBinning ShadeBinning(
@@ -59,14 +60,23 @@ bool LoadBasePassPipeline(
 	FSceneProxyBase* SceneProxy,
 	FSceneProxyBase::FMaterialSection& Section,
 	bool bVoxel,
+	bool bCurve,
 	FNaniteShadingPipeline& ShadingPipeline
+);
+
+bool LoadTranslucencyPassPipeline(
+	const FScene& Scene,
+	FSceneProxyBase* SceneProxy,
+	FSceneProxyBase::FMaterialSection& Section,
+	FNaniteRasterPipeline& Pipeline
 );
 
 bool LoadLumenCardPipeline(
 	const FScene& Scene,
 	FSceneProxyBase* SceneProxy,
 	FSceneProxyBase::FMaterialSection& Section,
-	FNaniteShadingPipeline& ShadingPipeline
+	FNaniteShadingPipeline& ShadingPipeline,
+	FGraphEventArray& OutAsyncPSOCompileEvents
 );
 
 void DispatchBasePass(
@@ -75,7 +85,6 @@ void DispatchBasePass(
 	const FSceneRenderer& SceneRenderer,
 	const FSceneTextures& SceneTextures,
 	const FRenderTargetBindingSlots& BasePassRenderTargets,
-	const FDBufferTextures& DBufferTextures,
 	const FScene& Scene,
 	const FViewInfo& View,
 	const uint32 ViewIndex,
@@ -105,7 +114,7 @@ void CollectLumenCardPSOInitializers(
 );
 
 extern bool HasNoDerivativeOps(FRHIComputeShader* ComputeShaderRHI);
-extern uint32 PackMaterialBitFlags(const FMaterial& Material, uint32 BoundTargetMask, bool bNoDerivativeOps, bool bVoxel);
+extern uint32 PackMaterialBitFlags(const FMaterial& Material, uint32 BoundTargetMask, bool bNoDerivativeOps, bool bVoxel, bool bCurve);
 
 } // Nanite
 

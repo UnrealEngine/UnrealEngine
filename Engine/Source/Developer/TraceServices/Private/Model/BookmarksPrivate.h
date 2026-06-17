@@ -31,7 +31,7 @@ class FBookmarkProvider
 {
 public:
 	explicit FBookmarkProvider(IAnalysisSession& Session);
-	virtual ~FBookmarkProvider() {}
+	virtual ~FBookmarkProvider() = default;
 
 	FBookmarkSpec& GetSpec(uint64 BookmarkPoint);
 	virtual uint64 GetBookmarkCount() const override { return Bookmarks.Num(); }

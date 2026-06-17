@@ -383,19 +383,19 @@ namespace NSSkeletalMeshSourceFileLabels
 
 	inline const FString& GeoAndSkinningMetaDataValue()
 	{
-		static FString GeoAndSkinningName(TEXT("All"));
+		static FString GeoAndSkinningName("All");
 		return GeoAndSkinningName;
 	}
 
 	inline const FString& GeometryMetaDataValue()
 	{
-		static FString GeometryName(TEXT("Geometry"));
+		static FString GeometryName("Geometry");
 		return GeometryName;
 	}
 
 	inline const FString& SkinningMetaDataValue()
 	{
-		static FString SkinningName(TEXT("SkinningWeights"));
+		static FString SkinningName("SkinningWeights");
 		return SkinningName;
 	}
 
@@ -445,6 +445,8 @@ class USkeletalMesh : public USkinnedAsset, public IInterface_CollisionDataProvi
 	ENGINE_API virtual ~USkeletalMesh() override;
 
 #if WITH_EDITOR
+	/** Notification when something is about to be changed */
+	DECLARE_MULTICAST_DELEGATE(FOnPreMeshChange);
 	/** Notification when anything changed */
 	DECLARE_MULTICAST_DELEGATE(FOnMeshChanged);
 #endif
@@ -573,7 +575,7 @@ public:
 	struct FCommitMeshDescriptionParams
 	{
 		FCommitMeshDescriptionParams() {}
-
+		
 		/** Ensure that there is a placeholder on the skeletal mesh to hold the morph target delta data prior to
 		 *  the mesh rebuild. Set this to off if the morph target placeholder creation is not necessary. If the
 		 *  UMorphTarget already exists, then nothing is done.
@@ -617,11 +619,11 @@ public:
 	 *  \return \c true if the commit was successful. Even if there was no mesh description to store, the commit
 	 *    is still successful.
 	 */
-	ENGINE_API bool CommitMeshDescription(const int32 InLODIndex, const FCommitMeshDescriptionParams& InParams = {});
+	ENGINE_API bool CommitMeshDescription(const int32 InLODIndex, const FCommitMeshDescriptionParams& InParams = FCommitMeshDescriptionParams());
 
 	/** Mark the bulk data as dirty so that it can be transacted for undo/redo.
 	 *  \param InLODIndex The LOD index at which to mark the bulk data dirty.
-	 *  \param bInAlwaysMarkPackageDirty Always mark the owning package dirty, even if there was not transaction open to store into.
+	 *  \param bInAlwaysMarkPackageDirty Always mark the owning package dirty, even if there was not a transaction open to store into.
 	 *  \return \c true if the bulk data was stored in the transaction buffer.
 	 */
 	ENGINE_API bool ModifyMeshDescription(const int32 InLODIndex, const bool bInAlwaysMarkPackageDirty = true);
@@ -643,6 +645,10 @@ public:
 	 *  \param InLODIndex The LOD index at which to clear out the mesh description and bulk data.
 	 */
 	ENGINE_API void ClearMeshDescriptionAndBulkData(const int32 InLODIndex);
+
+
+	/** Generally clear data (source models, skeleton, physics, materials, etc) off the skeletal mesh */
+	ENGINE_API void Clear();
 
 	//////////////////////////////////////////////////////////////////////////
 	// USkeletalMeshEditorData public skeletalmesh API
@@ -718,6 +724,7 @@ public:
     /** Warn if the platform supports the minimal number of per vertex bone weights */
 	ENGINE_API void ValidateBoneWeights(const ITargetPlatform* TargetPlatform);
 	ENGINE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	ENGINE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
 	ENGINE_API virtual void ClearAllCachedCookedPlatformData() override;
 #endif
 
@@ -901,6 +908,11 @@ public:
 	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetMaterials() or USkeletalMesh::SetMaterials().")
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetMaterials, BlueprintSetter = SetMaterials, transient, duplicatetransient, Category=SkeletalMesh)
 	TArray<FSkeletalMaterial> Materials;
+
+	TArray<FSkeletalMaterialMinimalInfo> SkeletalMaterialsInfoCache;
+	mutable FCriticalSection MaterialsInfoCriticalSection;
+	ENGINE_API void UpdateSkeletalMaterialsInfoCache(const TArray<FSkeletalMaterial>& InMaterials);
+	ENGINE_API const FString ExportSkeletalMaterialsInfo() const;
 	
 	static FName GetMaterialsMemberName()
 	{
@@ -908,6 +920,14 @@ public:
 		return GET_MEMBER_NAME_CHECKED(USkeletalMesh, Materials);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+
+	const TArray<FSkeletalMaterialMinimalInfo> GetCopyOfSkeletalMaterialsInfo() const
+	{
+		FScopeLock Lock(&MaterialsInfoCriticalSection);
+		return SkeletalMaterialsInfoCache;
+	}
+
+	ENGINE_API static const TArray<FSkeletalMaterialMinimalInfo> ImportSkeletalMaterialsInfo(const FString& InData);
 
 	/** USkinnedAsset interface. */
 	virtual TArray<FSkeletalMaterial>& GetMaterials() override
@@ -1000,6 +1020,10 @@ public:
 	ENGINE_API virtual bool HasAnyDependenciesCompiling() const override;
 private:
 	void OnNaniteAssemblyReferenceCached(USkeletalMesh* Reference);
+	void CacheClothDependencies();
+
+	/** Cache of SkinnedAsset dependencies accessible during the async build. */
+	TArray<TWeakObjectPtr<USkinnedAsset>> ClothDependencyCache;
 #endif
 
 private:
@@ -1263,7 +1287,7 @@ public:
 
 	/** The Default Control Rig To Animate with when used in Sequnecer. */
 	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetDefaultAnimatingRig() or USkeletalMesh::SetDefaultAnimatingRig().")
-	UPROPERTY(EditAnywhere, Category = AnimationRig, BlueprintGetter = GetDefaultAnimatingRig, BlueprintSetter = SetDefaultAnimatingRig, meta = (AllowedClasses = "/Script/ControlRigDeveloper.ControlRigBlueprint"))
+	UPROPERTY(EditAnywhere, Category = AnimationRig, BlueprintGetter = GetDefaultAnimatingRig, BlueprintSetter = SetDefaultAnimatingRig, meta = (AllowedClasses = "/Script/ControlRigDeveloper.ControlRigEditorAssetInterface,/Script/ControlRig.ControlRigRuntimeAssetInterface"))
 	TSoftObjectPtr<UObject> DefaultAnimatingRig;
 	static FName GetDefaultAnimatingRigMemberName()
 	{
@@ -2046,13 +2070,7 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	void SetRefSkeleton(const FReferenceSkeleton& InRefSkeleton)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::RefSkeleton);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		RefSkeleton = InRefSkeleton;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	ENGINE_API void SetRefSkeleton(const FReferenceSkeleton& InRefSkeleton);
 
 	/** Map of morph target name to index into USkeletalMesh::MorphTargets**/
 	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetMorphTargetIndexMap() or USkeletalMesh::SetMorphTargetIndexMap().")
@@ -2241,7 +2259,7 @@ public:
 	}
 
 #if WITH_EDITOR
-	/** If the given section of the specified LOD has a clothing asset, unbind it's data and remove it from the asset array */
+	/** If the given section of the specified LOD has a clothing asset, unbind it and remove it from the asset array if it is no longer used. */
 	ENGINE_API void RemoveClothingAsset(int32 InLodIndex, int32 InSectionIndex);
 
 	/**
@@ -2275,7 +2293,7 @@ public:
 	 * whenever possible
 	 */
 	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetMeshClothingAssets() or USkeletalMesh::SetMeshClothingAssets().")
-	UPROPERTY(EditAnywhere, editfixedsize, BlueprintGetter = GetMeshClothingAssets, BlueprintSetter = SetMeshClothingAssets, Category = Clothing)
+	UPROPERTY(VisibleAnywhere, BlueprintGetter = GetMeshClothingAssets, BlueprintSetter = SetMeshClothingAssets, Category = Clothing)
 	TArray<TObjectPtr<UClothingAssetBase>> MeshClothingAssets;
 
 	static FName GetMeshClothingAssetsMemberName()
@@ -2370,7 +2388,9 @@ public:
 		SamplingInfo = InSamplingInfo;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-
+	
+	const FOnPreMeshChange& GetOnPreMeshChange() const { return OnPreMeshChange; }
+	FOnPreMeshChange& GetOnPreMeshChange() { return OnPreMeshChange; }
 	const FOnMeshChanged& GetOnMeshChanged() const { return OnMeshChanged; }
 	FOnMeshChanged& GetOnMeshChanged() { return OnMeshChanged; }
 #endif
@@ -2411,6 +2431,7 @@ protected:
 	}
 #endif
 #if WITH_EDITOR
+	FOnPreMeshChange OnPreMeshChange;
 	FOnMeshChanged OnMeshChanged;
 #endif
 
@@ -2751,9 +2772,23 @@ public:
 
 #if WITH_EDITOR
 	/** Remove the morph targets with the specified names */
-	ENGINE_API bool RemoveMorphTargets(TConstArrayView<FName> InMorphTargetNames);
+	ENGINE_API bool RemoveMorphTargets(TConstArrayView<FName> InMorphTargetNames, bool bInRebuildRenderMesh = false);
 
+	/**
+	 * Remove a single morph target from all LODs on this mesh.
+	 * @param InMorphTargetName The name of the morph target to remove.
+	 * @param bInRebuildRenderMesh Set to true if rebuilding the render mesh as a part of the operation is desired. 
+	 *    This is needed if the result of the morph removal on the mesh is to be visible afterward. 
+	 * @return true if the morph target was successfully removed. 
+	 */
+	UFUNCTION(BlueprintCallable, Category = Mesh, meta=(DevelopmentOnly))
+	bool RemoveMorphTarget(const FName InMorphTargetName, bool bInRebuildRenderMesh = false)
+	{
+		return RemoveMorphTargets({InMorphTargetName}, bInRebuildRenderMesh);
+	}
+	
 	/** Rename the morph target named InOldName to InNewName */
+	UFUNCTION(BlueprintCallable, Category = Mesh, meta=(DevelopmentOnly))
 	ENGINE_API bool RenameMorphTarget(FName InOldName, FName InNewName);
 #endif
 
@@ -2832,6 +2867,11 @@ private:
 #if WITH_EDITOR
 	/** Generate SkeletalMeshRenderData from ImportedModel */
 	ENGINE_API void CacheDerivedData(FSkinnedAssetCompilationContext* ContextPtr);
+	
+	/**
+	 * Caches derived renderable for cooked platforms currently active.
+	 */
+	ENGINE_API void PrepareDerivedDataForActiveTargetPlatforms();
 
 	/**
 	 * Initial step for the building process - Can't be done in parallel. USkinnedAsset Interface.
@@ -3041,6 +3081,22 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	ENGINE_API void AddSkinWeightProfile(const FSkinWeightProfileInfo& Profile);
+	
+#if WITH_EDITOR
+	ENGINE_API bool RemoveSkinWeightProfiles(TConstArrayView<FName> InProfileName, bool bInRebuildRenderMesh = false);
+ 	
+	/** Remove the named skin weight profile from this skeletal mesh. 
+	 *  @param InProfileName The name of the profile to remove.
+	 *  @param bInRebuildRenderMesh Set to true if rebuilding the render mesh as a part of the operation is desired. 
+	 *    This is needed if the result of the skin weight profile removal on the mesh is to be visible afterward. 
+	 *  @return true if the named profile was found and removed. 
+	 */
+	UFUNCTION(BlueprintCallable, Category = Mesh, meta=(DevelopmentOnly))
+	bool RemoveSkinWeightProfile(const FName InProfileName, bool bInRebuildRenderMesh = false)
+	{
+		return RemoveSkinWeightProfiles({InProfileName}, bInRebuildRenderMesh);
+	}
+#endif
 
 	int32 GetNumSkinWeightProfiles() const 
 	{ 
@@ -3071,7 +3127,8 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Deformer", BlueprintGetter=GetDefaultMeshDeformer)
 	TObjectPtr<UMeshDeformer> DefaultMeshDeformer;
 	
-	/** Skeletal Mesh needs this collection of deformers to make sure it cooks any extra data required by these deformers */
+	/** Additional deformers that will be applied to this mesh at runtime. Skeletal Mesh needs this collection of deformers to make sure it cooks any extra data required by these deformers */
+	UE_DEPRECATED(5.8, "This must be protected for async build, always use the accessors even internally.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Deformer", BlueprintGetter=GetTargetMeshDeformers)
 	TObjectPtr<UMeshDeformerCollection> TargetMeshDeformers;
 
@@ -3118,15 +3175,19 @@ public:
 	void SetTargetMeshDeformers(UMeshDeformerCollection* InMeshDeformerCollection)
 	{
 		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::TargetMeshDeformers, ESkinnedAssetAsyncPropertyLockType::WriteOnly);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		TargetMeshDeformers = InMeshDeformerCollection;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS	
 	}
 	
-	/** Set the collection of mesh deformers that may be applied to this mesh. Skeletal Mesh use these deformers to determined if any extra data needs to be cooked*/
+	/** Get the collection of mesh deformers that may be applied to this mesh. Skeletal Mesh use these deformers to determined if any extra data needs to be cooked*/
 	UFUNCTION(BlueprintCallable, Category="Rendering|Deformer")
 	virtual UMeshDeformerCollection* GetTargetMeshDeformers() const override
 	{
 		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::TargetMeshDeformers, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return TargetMeshDeformers;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** True if this mesh LOD builds the half edge buffer. USkinnedAsset interface.	*/

@@ -27,8 +27,8 @@ void UEditorGizmoRegistryCategoryEntry::RegisterGizmoType(UInteractiveGizmoBuild
 
 	if (GizmoTypes.Contains(InGizmoBuilder))
 	{
-		UE_LOG(LogEditorInteractiveGizmoRegistry, Warning,
-			TEXT("gizmo builder type %s has already been registered!"), *InGizmoBuilder->GetPathName());
+		UE_LOGF(LogEditorInteractiveGizmoRegistry, Warning,
+			"gizmo builder type %ls has already been registered!", *InGizmoBuilder->GetPathName());
 		return;
 	}
 
@@ -45,8 +45,8 @@ void UEditorGizmoRegistryCategoryEntry::DeregisterGizmoType(UInteractiveGizmoBui
 	}
 	else
 	{
-		UE_LOG(LogEditorInteractiveGizmoRegistry, Warning,
-			TEXT("UInteractiveGizmoRegistry::DeregisterEditorGizmoType: gizmo type not found in registry %s for category %s"), *InGizmoBuilder->GetName(), *CategoryName);
+		UE_LOGF(LogEditorInteractiveGizmoRegistry, Warning,
+			"UInteractiveGizmoRegistry::DeregisterEditorGizmoType: gizmo type not found in registry %ls for category %ls", *InGizmoBuilder->GetName(), *CategoryName);
 	}
 }
 
@@ -59,15 +59,15 @@ void UEditorGizmoRegistryCategoryEntry_ConditionalSelection::RegisterGizmoType(U
 {
 	if (!InGizmoBuilder->Implements<UEditorInteractiveGizmoConditionalBuilder>())
 	{
-		UE_LOG(LogEditorInteractiveGizmoRegistry, Warning,
-			TEXT("%s gizmo builder '%s' of type '%s' does not implement the IEditorInteractiveGizmoConditionalBuilder interface! Skipping registration."), *CategoryName, *InGizmoBuilder->GetPathName(), *InGizmoBuilder->GetClass()->GetName());
+		UE_LOGF(LogEditorInteractiveGizmoRegistry, Warning,
+			"%ls gizmo builder '%ls' of type '%ls' does not implement the IEditorInteractiveGizmoConditionalBuilder interface! Skipping registration.", *CategoryName, *InGizmoBuilder->GetPathName(), *InGizmoBuilder->GetClass()->GetName());
 		return;
 	}
 
 	if (!InGizmoBuilder->Implements<UEditorInteractiveGizmoSelectionBuilder>())
 	{
-		UE_LOG(LogEditorInteractiveGizmoRegistry, Warning,
-			TEXT("%s gizmo builder '%s' of type '%s' does not implement the IEditorInteractiveGizmoSelectionBuilder interface! Skipping registration."), *CategoryName, *InGizmoBuilder->GetPathName(), *InGizmoBuilder->GetClass()->GetName());
+		UE_LOGF(LogEditorInteractiveGizmoRegistry, Warning,
+			"%ls gizmo builder '%ls' of type '%ls' does not implement the IEditorInteractiveGizmoSelectionBuilder interface! Skipping registration.", *CategoryName, *InGizmoBuilder->GetPathName(), *InGizmoBuilder->GetClass()->GetName());
 		return;
 	}
 

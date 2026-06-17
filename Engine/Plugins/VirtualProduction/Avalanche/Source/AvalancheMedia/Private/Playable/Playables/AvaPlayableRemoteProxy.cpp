@@ -212,8 +212,8 @@ EAvaPlayableCommandResult UAvaPlayableRemoteProxy::ExecuteAnimationCommand(EAvaP
 
 		default:
 			using namespace UE::AvaPlayback::Utils;
-			UE_LOG(LogAvaPlayable, Warning,
-				TEXT("%s Animation command action \"%s\" for asset \"%s\" on channel \"%s\" is not implemented."),
+			UE_LOGF(LogAvaPlayable, Warning,
+				"%ls Animation command action \"%ls\" for asset \"%ls\" on channel \"%ls\" is not implemented.",
 				*GetBriefFrameInfo(), *StaticEnumToString(InAnimAction), *SourceAssetPath.ToString(), *PlayingChannelName);
 			break;
 		}
@@ -251,8 +251,8 @@ void UAvaPlayableRemoteProxy::SetUserData(const FString& InUserData)
 			if (bShouldBeLoaded)	// LoadAsset already called.
 			{
 				using namespace UE::AvaPlayback::Utils;
-				UE_LOG(LogAvaPlayable, Warning,
-					TEXT("%s Failed to set user data. Source Asset Path is not specified (it should be) for instance (id:%s) on channel \"%s\"."),
+				UE_LOGF(LogAvaPlayable, Warning,
+					"%ls Failed to set user data. Source Asset Path is not specified (it should be) for instance (id:%ls) on channel \"%ls\".",
 					*GetBriefFrameInfo(), *InstanceId.ToString(), *PlayingChannelName);
 			}
 		}
@@ -276,7 +276,7 @@ bool UAvaPlayableRemoteProxy::InitPlayable(const FPlayableCreationInfo& InPlayab
 		PlayableGroup = InPlayableInfo.PlayableGroupManager->GetOrCreateSharedPlayableGroup(InPlayableInfo.ChannelName, bIsRemoteProxy);
 		break;
 	default:
-		UE_LOG(LogAvaPlayable, Error, TEXT("Asset \"%s\" is an unsupported type."), *InPlayableInfo.SourceAsset.ToSoftObjectPath().ToString());
+		UE_LOGF(LogAvaPlayable, Error, "Asset \"%ls\" is an unsupported type.", *InPlayableInfo.SourceAsset.ToSoftObjectPath().ToString());
 		break;
 	}
 	

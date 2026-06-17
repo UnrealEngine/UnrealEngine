@@ -885,6 +885,11 @@ public:
 		return (SaveArgs.SaveFlags & ESaveFlags::SAVE_RehydratePayloads) != 0;
 	}
 
+	bool ShouldKeepPersistentGUID() const
+	{
+		return IsProceduralSave() || IsFromAutoSave() || (SaveArgs.SaveFlags & ESaveFlags::SAVE_KeepPersistentGUID) != 0;
+	}
+
 	bool GetPostSaveRootRequired() const
 	{
 		return bPostSaveRootRequired;
@@ -1281,13 +1286,6 @@ public:
 	{
 		return PackageWriter;
 	}
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ISavePackageValidator* GetPackageValidator() const
-	{
-		return SaveArgs.SavePackageContext ? SaveArgs.SavePackageContext->GetValidator() : nullptr;
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool HasExternalImportValidations() const
 	{

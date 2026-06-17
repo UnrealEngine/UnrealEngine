@@ -81,7 +81,8 @@ public:
 
 	/** If set, the target Volume will be updated, rather than creating a new Volume. */
 	UPROPERTY(EditAnywhere, Category = UpdateExisting)
-	TLazyObjectPtr<AVolume> TargetVolume;
+	TSoftObjectPtr<AVolume> TargetVolume;
+
 };
 
 

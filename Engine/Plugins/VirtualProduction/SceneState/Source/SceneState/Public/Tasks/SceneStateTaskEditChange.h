@@ -5,6 +5,8 @@
 #include "SceneStateEnums.h"
 #include "UObject/UnrealType.h"
 
+#define UE_API SCENESTATE_API
+
 class UObject;
 
 namespace UE::SceneState
@@ -13,10 +15,14 @@ namespace UE::SceneState
 /** Describes an Edit change for a task or task instance */
 struct FTaskEditChange : FPropertyChangedEvent
 {
-	FTaskEditChange()
-		: FPropertyChangedEvent(nullptr)
-	{
-	}
+	UE_API FTaskEditChange();
+
+	/** Returns true if the FSceneStateTask changed */
+	UE_API bool IsTaskChange() const;
+
+	/** Returns true if the FSceneStateTaskInstance changed */
+	UE_API bool IsTaskInstanceChange() const;
+
 	/** Owning object of the task */
 	UObject* Outer = nullptr;
 	/** The object that was changed: whether it was the task or the task instance */
@@ -25,3 +31,5 @@ struct FTaskEditChange : FPropertyChangedEvent
 #endif
 
 } // UE::SceneState
+
+#undef UE_API

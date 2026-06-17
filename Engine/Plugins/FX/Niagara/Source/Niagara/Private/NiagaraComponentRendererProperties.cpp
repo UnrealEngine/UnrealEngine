@@ -472,20 +472,22 @@ void UNiagaraComponentRendererProperties::PostDuplicate(bool bDuplicateForPIE)
 void UNiagaraComponentRendererProperties::InitCDOPropertiesAfterModuleStartup()
 {
 	UNiagaraComponentRendererProperties* CDO = CastChecked<UNiagaraComponentRendererProperties>(UNiagaraComponentRendererProperties::StaticClass()->GetDefaultObject());
+	CDO->InitRendererBaseBindings();
 	CDO->EnabledBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_COMPONENTS_ENABLED);
 	CDO->RendererVisibilityTagBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_VISIBILITY_TAG);
 
 	for (TWeakObjectPtr<UNiagaraComponentRendererProperties>& WeakComponentRendererProperties : ComponentRendererPropertiesToDeferredInit)
 	{
-		if (WeakComponentRendererProperties.Get())
+		if (UNiagaraComponentRendererProperties* RendererProperties = WeakComponentRendererProperties.Get())
 		{
-			if (!WeakComponentRendererProperties->EnabledBinding.IsValid())
+			RendererProperties->InitRendererBaseBindings();
+			if (!RendererProperties->EnabledBinding.IsValid())
 			{
-				WeakComponentRendererProperties->EnabledBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_COMPONENTS_ENABLED);
+				RendererProperties->EnabledBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_COMPONENTS_ENABLED);
 			}
-			if (!WeakComponentRendererProperties->RendererVisibilityTagBinding.IsValid())
+			if (!RendererProperties->RendererVisibilityTagBinding.IsValid())
 			{
-				WeakComponentRendererProperties->RendererVisibilityTagBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_VISIBILITY_TAG);
+				RendererProperties->RendererVisibilityTagBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_VISIBILITY_TAG);
 			}
 		}
 	}

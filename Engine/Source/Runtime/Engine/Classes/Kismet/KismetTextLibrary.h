@@ -44,6 +44,24 @@ enum EMemoryUnitStandard : int
 };
 
 UENUM(BlueprintType)
+enum class EMemoryUnit : uint8
+{
+	Unit_Bytes,
+
+	/* Auto-select based on magnitude using IEC (1024-based) */
+	Auto_IEC,
+
+	/* IEC (1024-based) */
+	Unit_KiB, Unit_MiB, Unit_GiB, Unit_TiB, Unit_PiB, Unit_EiB,
+
+	/* Auto-select based on magnitude using SI (1000-based) */
+	Auto_SI,
+
+	/* SI (1000-based) */
+	Unit_KB, Unit_MB, Unit_GB, Unit_TB, Unit_PB, Unit_EB
+};
+
+UENUM(BlueprintType)
 enum class ETextGender : uint8
 {
 	Masculine,
@@ -302,6 +320,10 @@ class UKismetTextLibrary : public UBlueprintFunctionLibrary
 	/** Generate an FText that represents the passed number as a memory size in the current culture */
 	UFUNCTION(BlueprintPure, meta=(AdvancedDisplay = "1"), Category="Utilities|Text")
 	static ENGINE_API FText AsMemory(int64 NumBytes, TEnumAsByte<EMemoryUnitStandard> UnitStandard = EMemoryUnitStandard::IEC, bool bUseGrouping = true, int32 MinimumIntegralDigits = 1, int32 MaximumIntegralDigits = 324, int32 MinimumFractionalDigits = 0, int32 MaximumFractionalDigits = 3);
+
+	/** Generate an FText that represents the passed number as a memory size in a specific unit. Use Auto_IEC or Auto_SI to select automatically by magnitude. */
+	UFUNCTION(BlueprintPure, meta=(DisplayName="As Memory (Specific Unit)", AdvancedDisplay = "1"), Category="Utilities|Text")
+	static ENGINE_API FText AsMemoryUnit(int64 NumBytes, EMemoryUnit Unit = EMemoryUnit::Auto_IEC, bool bUseGrouping = true, int32 MinimumIntegralDigits = 1, int32 MaximumIntegralDigits = 324, int32 MinimumFractionalDigits = 0, int32 MaximumFractionalDigits = 3);
 
 	/** Used for formatting text using the FText::Format function and utilized by the UK2Node_FormatText */
 	UFUNCTION(BlueprintPure, meta=(BlueprintInternalUseOnly = "true"))

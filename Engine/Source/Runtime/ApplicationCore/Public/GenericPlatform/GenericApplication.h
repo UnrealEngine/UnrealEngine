@@ -338,8 +338,15 @@ struct FPlatformRect
  */
 struct FMonitorInfo
 {
+	/** Legacy name that may not be as friendly as FriendlyName for surfacing to UI. */
 	FString Name;
+
+	/** Friendly name for surfacing to UI. */
+	FString FriendlyName;
+
+	/** String used for monitor identification, which is less likely to alias displays than Name or FriendlyName. */
 	FString ID;
+
 	int32 NativeWidth = 0;
 	int32 NativeHeight = 0;
 	FIntPoint MaxResolution = FIntPoint(ForceInitToZero);
@@ -347,6 +354,7 @@ struct FMonitorInfo
 	FPlatformRect WorkArea;
 	bool bIsPrimary = false;
 	int32 DPI = 0;
+	void* NativeHandle = nullptr;
 };
 
 
@@ -388,13 +396,13 @@ struct FDisplayMetrics
 	/** The safe area for less important spill over on TVs (see TitleSafePaddingSize) */
 	FVector4 ActionSafePaddingSize;
 
-	UE_DEPRECATED(4.21, "Please use RebuildDisplayMetrics - it is functionally the same but is clearer about the function cost")
-	static void GetDisplayMetrics(struct FDisplayMetrics& OutDisplayMetrics) { RebuildDisplayMetrics(OutDisplayMetrics); };
-
 	APPLICATIONCORE_API static void RebuildDisplayMetrics(struct FDisplayMetrics& OutDisplayMetrics);
 
 	/** Gets the monitor work area from a position in the global display rect */
 	APPLICATIONCORE_API FPlatformRect GetMonitorWorkAreaFromPoint(const FVector2D& Point) const;
+
+	/** Gets the closest monitor from monitor id and index favoring id */
+	APPLICATIONCORE_API int32 GetClosestMonitorFromIDAndIndex(const FString& MonitorID, int32 MonitorIndex) const;
 
 	/** Logs out display metrics */
 	APPLICATIONCORE_API void PrintToLog() const;
@@ -545,6 +553,11 @@ public:
 	virtual void SendAnalytics(IAnalyticsProvider* Provider) { }
 
 	virtual bool SupportsSystemHelp() const { return false; }
+
+	/** Whether the platform requires a separate tooltip window per toplevel window.
+	 *  On platforms where tooltip popups cannot be re-parented at runtime (e.g. Linux/Wayland),
+	 *  Slate must destroy and recreate the tooltip when the mouse moves to a different toplevel. */
+	virtual bool RequiresPerWindowTooltips() const { return false; }
 
 	virtual void ShowSystemHelp() {}
 

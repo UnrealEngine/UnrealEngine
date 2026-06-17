@@ -87,7 +87,7 @@
     </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\..\..\..\Extras\UnrealVS\VS2022\UnrealVS.vsix">
+    <None Include="..\..\..\..\Extras\UnrealVS\UnrealVS.vsix">
       <Link>UnrealVS.vsix</Link>
     </None>
     <None Include="Key.snk" />
@@ -99,7 +99,7 @@
     </Resource>
     <Resource Include="Resources\Icon.ico">
     </Resource>
-    <Resource Include="..\..\..\..\Extras\UnrealVS\VS2022\AtomFeed.xml">
+    <Resource Include="..\..\..\..\Extras\UnrealVS\AtomFeed.xml">
       <Link>AtomFeed.xml</Link>
     </Resource>
     <Content Include="Resources\Icon.png">
@@ -111,6 +111,20 @@
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Resource>
     <Resource Include="Resources\RefreshProjects.png">
+    </Resource>
+    <Resource Include="Resources\FileBrowser.png">
+    </Resource>
+    <Resource Include="Resources\BookmarkAdd.png">
+    </Resource>
+    <Resource Include="Resources\BookmarkRemove.png">
+    </Resource>
+    <Resource Include="Resources\CopyInclude.png">
+    </Resource>
+    <Resource Include="Resources\InsertInclude.png">
+    </Resource>
+    <Resource Include="Resources\CycleRelatedFiles.png">
+    </Resource>
+    <Resource Include="Resources\UnrealIcon.png">
     </Resource>
     <None Include="source.extension.vsixmanifest" />
     <Content Include="..\ReleaseNotes.txt">
@@ -197,7 +211,7 @@
     <PlatformTarget>AnyCPU</PlatformTarget>
     <ErrorReport>prompt</ErrorReport>
     <CodeAnalysisRuleSet>MinimumRecommendedRules.ruleset</CodeAnalysisRuleSet>
-    <NoWarn>MSB3277</NoWarn>
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
     <CopyVsixExtensionFiles>False</CopyVsixExtensionFiles>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
@@ -210,7 +224,7 @@
     <ErrorReport>prompt</ErrorReport>
     <CodeAnalysisRuleSet>MinimumRecommendedRules.ruleset</CodeAnalysisRuleSet>
     <CopyVsixExtensionFiles>False</CopyVsixExtensionFiles>
-    <NoWarn>MSB3277</NoWarn>
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <WarningLevel>5</WarningLevel>
   </PropertyGroup>
@@ -223,7 +237,7 @@
   <Import Project="$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets" Condition="'$(VSToolsPath)' != ''" />
   <Import Project="$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v11.0\VSSDK\Microsoft.VsSDK.targets" Condition="false" />
   <PropertyGroup>
-    <PostBuildEvent>xcopy /F /Y "$(TargetDir)$(TargetName).vsix" "$(ProjectDir)..\..\..\..\Extras\UnrealVS\VS2022\$(TargetName).vsix"</PostBuildEvent>
+    <PostBuildEvent>if "$(ConfigurationName)" == "Release" xcopy /F /Y "$(TargetDir)$(TargetName).vsix" "$(ProjectDir)..\..\..\..\Extras\UnrealVS\$(TargetName).vsix"</PostBuildEvent>
   </PropertyGroup>
   <PropertyGroup>
     <PreBuildEvent>

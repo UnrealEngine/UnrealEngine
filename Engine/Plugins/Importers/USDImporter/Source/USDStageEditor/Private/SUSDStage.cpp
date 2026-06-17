@@ -14,6 +14,7 @@
 #include "USDLayerUtils.h"
 #include "USDMaterialUtils.h"
 #include "USDProjectSettings.h"
+#include "USDSetUtils.h"
 #include "USDStageActor.h"
 #include "USDStageEditorSettings.h"
 #include "USDStageImportOptions.h"
@@ -58,24 +59,6 @@ namespace SUSDStageConstants
 
 namespace SUSDStageImpl
 {
-#if PLATFORM_LINUX
-	struct FCaseSensitiveStringSetFuncs : BaseKeyFuncs<FString, FString>
-	{
-		static FORCEINLINE const FString& GetSetKey(const FString& Element)
-		{
-			return Element;
-		}
-		static FORCEINLINE bool Matches(const FString& A, const FString& B)
-		{
-			return A.Equals(B, ESearchCase::CaseSensitive);
-		}
-		static FORCEINLINE uint32 GetKeyHash(const FString& Key)
-		{
-			return FCrc::StrCrc32<TCHAR>(*Key);
-		}
-	};
-#endif
-
 	/**
 	 * Makes sure that AllLayers includes all the external references of any of its members.
 	 * Example: Receives AllLayers [a.usda], that references b.usda and c.usda, while c.usda also references d.usda -> Modifies AllLayers to be
@@ -85,7 +68,7 @@ namespace SUSDStageImpl
 	{
 		// Consider paths in a case-sensitive way for linux
 #if PLATFORM_LINUX
-		TSet<FString, FCaseSensitiveStringSetFuncs> LoadedLayers;
+		UsdUtils::FCaseSensitiveStringSet LoadedLayers;
 #else
 		TSet<FString> LoadedLayers;
 #endif
@@ -3092,8 +3075,8 @@ void SUsdStage::OnSlateTick(float Time)
 		// Don't bother refreshing individual prims if we'll do a full refresh anyway
 		if (!bStageTreeViewNeedsFullUpdate)
 		{
-			TSet<FString> RefreshedPrims;
-			TSet<FString> ResyncedPrims;
+			UsdUtils::FCaseSensitiveStringSet RefreshedPrims;
+			UsdUtils::FCaseSensitiveStringSet ResyncedPrims;
 
 			// Note how we go from oldest to newest update here, so after the loop we'll end up with LastResyncedPrim
 			// pointing at what it should, and PrimPathToSelect pointing at the last updated prim path to select

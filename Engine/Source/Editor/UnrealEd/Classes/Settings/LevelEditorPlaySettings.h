@@ -67,7 +67,7 @@ enum EPlayModeType : int
 	PlayMode_InMobilePreview,
 
 	/** Runs a mobile preview targeted to a particular device in a new process. */
-	PlayMode_InTargetedMobilePreview,
+	PlayMode_InTargetedMobilePreview UE_DEPRECATED(5.8, "PlayMode_InTargetedMobilePreview is no longer supported, please use PlayMode_InMobilePreview instead"),
 
 	/** Runs a vulkan preview in a new process. */
 	PlayMode_InVulkanPreview UE_DEPRECATED(5.7, "PlayMode_InVulkanPreview is no longer supported, please use PlayMode_InMobilePreview instead"),
@@ -245,6 +245,9 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category=PlayInEditor, meta=(EditCondition=bSimulateDeviceMappingPolicy))
 	EInputDeviceMappingPolicy SimulatedDeviceMappingPolicy = EInputDeviceMappingPolicy::UseManagedPlatformLogin;
 
+	UPROPERTY(config, EditAnywhere, Category = PlayInEditor, meta = (ConfigRestartRequired = true))
+	FString PreferredInputAPIOverride;
+
 public:
 
 	bool IsSimulateDeviceMappingPolicy() const { return bSimulateDeviceMappingPolicy; }
@@ -288,6 +291,10 @@ public:
 	/** Whether to automatically solo audio in first PIE client. */
 	UPROPERTY(config, EditAnywhere, Category = PlayInEditor, meta = (ToolTip="Whether to automatically solo audio in first PIE client", EditCondition="EnableGameSound", DisplayName = "Solo Audio in First PIE Client"))
 	bool SoloAudioInFirstPIEClient;
+	
+	/** Whether to enable the editor's keyboard shortcuts in PIE. */
+	UPROPERTY(config, EditAnywhere, Category = PlayInEditor, meta = (ToolTip="Enable editor keyboard shortcuts when PIE is active", DisplayName = "Enable editor keyboard shortcuts"))
+	bool EnableEditorShortcutsInPIE;
 
 	/** Whether to play a sound when entering and exiting PIE */
 	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = PlayInEditor, meta = (DisplayName = "Enable PIE Enter and Exit Sounds"))
@@ -383,11 +390,11 @@ private:
 	bool RunUnderOneProcess;
 
 	/** The number of client windows to open. The first one to open will respect the Play In Editor "Modes" option (PIE, PINW), additional clients respect the RunUnderOneProcess setting. */
-	UPROPERTY(config, EditAnywhere, Category="Multiplayer Options|Client", meta=(ClampMin = "1", UIMin = "1", UIMax = "64"))
+	UPROPERTY(config, EditAnywhere, Category="Multiplayer Options|Client", meta=(ClampMin = "1", ClampMax = "10", UIMin = "1", UIMax = "10"))
 	int32 PlayNumberOfClients;
 
 	/** In multiplayer PIE which client will be the 'primary'. (default = 0, the first client)*/
-	UPROPERTY(config, EditAnywhere, Category = "Multiplayer Options|Client", meta = (ClampMin = "-1", UIMin = "-1", UIMax = "64", ToolTip = "In multiplayer PIE which client will be the 'primary'. Considered most important and given a larger client window, access to unique hardware like a VirtualReality HMD, etc. Intended to help test issues that affect the second, etc client.  0 is the first client. If the setting is >= than the number of clients the last will be primary. -1 will result in no primary.  Note that this is an index only of PIE instance windows, in netmode 'Play as Client' pie instance zero is a windowless dedicated server, so setting 0 here would make the fist pie window the primary which would be PIEInstance 1, rather than 0 as in other netmodes.", DisplayName = "Primary PIE Client Index"))
+	UPROPERTY(config, EditAnywhere, Category = "Multiplayer Options|Client", meta = (ClampMin = "-1", UIMin = "-1", UIMax = "9", ToolTip = "In multiplayer PIE which client will be the 'primary'. Considered most important and given a larger client window, access to unique hardware like a VirtualReality HMD, etc. Intended to help test issues that affect the second, etc client.  0 is the first client. If the setting is >= than the number of clients the last will be primary. -1 will result in no primary.  Note that this is an index only of PIE instance windows, in netmode 'Play as Client' pie instance zero is a windowless dedicated server, so setting 0 here would make the fist pie window the primary which would be PIEInstance 1, rather than 0 as in other netmodes.", DisplayName = "Primary PIE Client Index"))
 	int PrimaryPIEClientIndex = 0;
 
 	/** What port used by the server for simple networking */
@@ -463,6 +470,8 @@ private:
 
 private:
 	UNREALED_API void PushDebugDrawingSettings();
+	
+	UNREALED_API void ClampPIEClientValues();
 
 public:
 	bool ShowServerDebugDrawingByDefault() const
@@ -508,7 +517,11 @@ public:
 	bool IsRunUnderOneProcessActive() const { return true; }
 	bool GetRunUnderOneProcess( bool &OutRunUnderOneProcess ) const { OutRunUnderOneProcess = RunUnderOneProcess; return IsRunUnderOneProcessActive(); }
 	
-	void SetPlayNumberOfClients( const int32 InPlayNumberOfClients ) { PlayNumberOfClients = InPlayNumberOfClients; }
+	void SetPlayNumberOfClients( const int32 InPlayNumberOfClients )
+	{
+		PlayNumberOfClients = InPlayNumberOfClients;
+		ClampPIEClientValues();
+	}
 	bool IsPlayNumberOfClientsActive() const { return true; }
 	bool GetPlayNumberOfClients( int32 &OutPlayNumberOfClients ) const { OutPlayNumberOfClients = PlayNumberOfClients; return IsPlayNumberOfClientsActive(); }
 

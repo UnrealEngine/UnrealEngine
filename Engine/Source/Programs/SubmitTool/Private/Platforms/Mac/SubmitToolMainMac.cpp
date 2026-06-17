@@ -2,10 +2,12 @@
 
 #include "SubmitToolApp.h"
 #include "Mac/MacProgramDelegate.h"
+#include "Misc/CommandLine.h"
 #include "LaunchEngineLoop.h"
 
 int RunSubmitToolWrapper(const TCHAR* Commandline)
 {
+	FCommandLine::Set(Commandline);
 	return RunSubmitTool(Commandline);
 }
 

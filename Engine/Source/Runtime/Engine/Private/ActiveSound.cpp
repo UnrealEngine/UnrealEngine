@@ -326,6 +326,20 @@ void FActiveSound::AddReferencedObjects(FReferenceCollector& Collector)
 		Collector.AddReferencedObject(BusSendTuple.Value.SoundSourceBus);
 	}
 
+	for (TArray<FSoundSourceBusSendInfo>& SendArray : BusSendsOverride)
+	{
+		for (FSoundSourceBusSendInfo& BusSend : SendArray)
+		{
+			Collector.AddReferencedObject(BusSend.AudioBus);
+			Collector.AddReferencedObject(BusSend.SoundSourceBus);
+		}
+	}
+
+	for (FSoundSubmixSendInfo& SendInfo : SoundSubmixSendsOverride)
+	{
+		Collector.AddReferencedObject(SendInfo.SoundSubmix);
+	}
+
 	Collector.AddReferencedObjects(ModulationRouting.VolumeModulationDestination.Modulators);
 	Collector.AddReferencedObjects(ModulationRouting.PitchModulationDestination.Modulators);
 	Collector.AddReferencedObjects(ModulationRouting.HighpassModulationDestination.Modulators);
@@ -574,9 +588,14 @@ void FActiveSound::SetSourceBusSend(EBusSendType BusSendType, const FSoundSource
 	// Override send level if the source bus send is already included in active sound
 	for (FSoundSourceBusSendInfo& Info : BusSendsOverride[(int32)BusSendType])
 	{
-		if (Info.SoundSourceBus == SendInfo.SoundSourceBus || Info.AudioBus == SendInfo.AudioBus)
+		if ((SendInfo.SoundSourceBus && Info.SoundSourceBus == SendInfo.SoundSourceBus) ||
+			(SendInfo.AudioBus && Info.AudioBus == SendInfo.AudioBus))
 		{
 			Info.SendLevel = SendInfo.SendLevel;
+			Info.bEnableLPFCutoff = SendInfo.bEnableLPFCutoff;
+			Info.LPFCutoff = SendInfo.LPFCutoff;
+			Info.bEnableHPFCutoff = SendInfo.bEnableHPFCutoff;
+			Info.HPFCutoff = SendInfo.HPFCutoff;
 
 			bHasNewBusSends = true;
 			NewBusSends.Add(TTuple<EBusSendType, FSoundSourceBusSendInfo>(BusSendType, SendInfo));
@@ -749,6 +768,10 @@ void FActiveSound::GetBusSends(EBusSendType BusSendType, TArray<FSoundSourceBusS
 				if (bSameSourceBus || bSameAudioBus)
 				{
 					OutSendInfo.SendLevel = SendInfo.SendLevel;
+					OutSendInfo.bEnableLPFCutoff = SendInfo.bEnableLPFCutoff;
+					OutSendInfo.LPFCutoff = SendInfo.LPFCutoff;
+					OutSendInfo.bEnableHPFCutoff = SendInfo.bEnableHPFCutoff;
+					OutSendInfo.HPFCutoff = SendInfo.HPFCutoff;
 					bOverridden = true;
 					break;
 				}
@@ -843,7 +866,7 @@ void FActiveSound::UpdateInterfaceParameters(const TArray<FListener>& InListener
 		return;
 	}
 
-	if (!Sound || IsPreviewSound())
+	if (!Sound)
 	{
 		return;
 	}
@@ -857,12 +880,20 @@ void FActiveSound::UpdateInterfaceParameters(const TArray<FListener>& InListener
 	FParameterInterfacePtr SpatializationInterface = SpatializationInterface::GetInterface();
 	FParameterInterfacePtr SourceOrientationInterface = SourceOrientationInterface::GetInterface();
 	FParameterInterfacePtr ListenerOrientationInterface = ListenerOrientationInterface::GetInterface();
+	FParameterInterfacePtr SourceLocationInterface = SourceLocationInterface::GetInterface();
+	FParameterInterfacePtr ListenerLocationInterface = ListenerLocationInterface::GetInterface();
+	FParameterInterfacePtr SourceOcclusionInterface = SourceOcclusionInterface::GetInterface();
+	FParameterInterfacePtr WorldTimeInterface = WorldTimeInterface::GetInterface();
 
 	bool bImplementsAttenuation = Sound->ImplementsParameterInterface(AttenuationInterface);
 	bool bImplementsSpatialization = Sound->ImplementsParameterInterface(SpatializationInterface);
 	bool bImplementsSourceOrientation = Sound->ImplementsParameterInterface(SourceOrientationInterface);
 	bool bImplementsListenerOrientation = Sound->ImplementsParameterInterface(ListenerOrientationInterface);
-	
+	bool bImplementsSourceLocation = Sound->ImplementsParameterInterface(SourceLocationInterface);
+	bool bImplementsListenerLocation = Sound->ImplementsParameterInterface(ListenerLocationInterface);
+	bool bImplementsSourceOcclusion = Sound->ImplementsParameterInterface(SourceOcclusionInterface);
+	bool bImplementsWorldTime = Sound->ImplementsParameterInterface(WorldTimeInterface);
+
 	for (const TPair<UPTRINT, FWaveInstance*>& InstancePair : WaveInstances)
 	{
 		const FWaveInstance* Instance = InstancePair.Value;
@@ -878,63 +909,126 @@ void FActiveSound::UpdateInterfaceParameters(const TArray<FListener>& InListener
 			bImplementsSpatialization |= SoundInstance->ImplementsParameterInterface(SpatializationInterface);
 			bImplementsSourceOrientation |= SoundInstance->ImplementsParameterInterface(SourceOrientationInterface);
 			bImplementsListenerOrientation |= SoundInstance->ImplementsParameterInterface(ListenerOrientationInterface);
+			bImplementsSourceLocation |= SoundInstance->ImplementsParameterInterface(SourceLocationInterface);
+			bImplementsListenerLocation |= SoundInstance->ImplementsParameterInterface(ListenerLocationInterface);
+			bImplementsSourceOcclusion |= SoundInstance->ImplementsParameterInterface(SourceOcclusionInterface);
+			bImplementsWorldTime |= SoundInstance->ImplementsParameterInterface(WorldTimeInterface);
 		}
 	}
 
-	if (false == (bImplementsAttenuation || bImplementsSpatialization || bImplementsSourceOrientation || bImplementsListenerOrientation))
+	if (false == (bImplementsAttenuation || bImplementsSpatialization || bImplementsSourceOrientation || bImplementsListenerOrientation 
+		|| bImplementsSourceLocation || bImplementsListenerLocation || bImplementsSourceOcclusion || bImplementsWorldTime))
 	{
 		return;
 	}
 
 	TArray<FAudioParameter> ParamsToUpdate;
 
-	const FListener& Listener = InListeners[ClosestListenerIndex];
-	const FVector SourceDirection = Transform.GetLocation() - Listener.Transform.GetLocation();
-	
-	if (bImplementsAttenuation)
+	// World time is available in preview, so we can add params to the update
+	if (bImplementsWorldTime)
 	{
-		const float Distance = SourceDirection.Size();
-		ParamsToUpdate.Add({ AttenuationInterface::Inputs::Distance, Distance });
-	}
-
-	if (bImplementsSpatialization)
-	{
-		const FVector SourceDirectionNormal = Listener.Transform.InverseTransformVectorNoScale(SourceDirection).GetSafeNormal();
-		const FVector2D SourceAzimuthAndElevation = FMath::GetAzimuthAndElevation(SourceDirectionNormal, FVector::ForwardVector, FVector::RightVector, FVector::UpVector);
-		const float Azimuth = FMath::RadiansToDegrees(SourceAzimuthAndElevation.X);
-		const float Elevation = FMath::RadiansToDegrees(SourceAzimuthAndElevation.Y);
-		ParamsToUpdate.Append(
-		{
-			{ SpatializationInterface::Inputs::Azimuth, Azimuth },
-			{ SpatializationInterface::Inputs::Elevation, Elevation }
-		});
-	}
-
-	if (bImplementsSourceOrientation)
-	{
-		const FVector ListenerDirectionNormal = Transform.InverseTransformVectorNoScale(-SourceDirection).GetSafeNormal();
-		const FVector2D ListenerAzimuthAndElevation = FMath::GetAzimuthAndElevation(ListenerDirectionNormal, FVector::ForwardVector, FVector::RightVector, FVector::UpVector);
-		const float Azimuth = FMath::RadiansToDegrees(ListenerAzimuthAndElevation.X);
-		const float Elevation = FMath::RadiansToDegrees(ListenerAzimuthAndElevation.Y);
-		ParamsToUpdate.Append(
-		{
-			{ SourceOrientationInterface::Inputs::Azimuth, Azimuth },
-			{ SourceOrientationInterface::Inputs::Elevation, Elevation }
-		});
-	}
-
-	if (bImplementsListenerOrientation)
-	{
-		const FVector ListenerDirectionNormal = Listener.Transform.GetRotation().GetForwardVector();
-		const FVector2D ListenerAzimuthAndElevation = FMath::GetAzimuthAndElevation(ListenerDirectionNormal, FVector::ForwardVector, FVector::RightVector, FVector::UpVector);
-		const float Azimuth = FMath::RadiansToDegrees(ListenerAzimuthAndElevation.X);
-		const float Elevation = FMath::RadiansToDegrees(ListenerAzimuthAndElevation.Y);
+		const float CurrentWorldTimeSeconds = World.Get() ? World->GetTimeSeconds() : FApp::GetGameTime();
+		const float ElapsedWorldTimeSeconds = PlaybackTimeUnscaled;
+		const float WorldTimeWhenPlayedSeconds = CurrentWorldTimeSeconds - PlaybackTimeUnscaled;
 		
 		ParamsToUpdate.Append(
+			{
+				{ WorldTimeInterface::Inputs::WorldTimeWhenPlayed,  WorldTimeWhenPlayedSeconds},
+				{ WorldTimeInterface::Inputs::CurrentWorldTime,  CurrentWorldTimeSeconds},
+				{ WorldTimeInterface::Inputs::ElapsedWorldTime,  ElapsedWorldTimeSeconds}
+			});
+	}
+
+	// If source is not a Preview Sound, resume adding Audio Params related to the Listener's 3D environment
+	if (!IsPreviewSound())
+	{
+		const FListener& Listener = InListeners[ClosestListenerIndex];
+		const FVector ListenerLocation = Listener.bUseAttenuationOverride ? Listener.AttenuationOverride : Listener.Transform.GetLocation();
+		const FVector SourceLocation = Transform.GetLocation();
+		const FVector SourceDirection = SourceLocation - ListenerLocation;
+		const bool bSourceOccluded = bIsOccluded;
+
+		if (bImplementsAttenuation)
 		{
-			{ ListenerOrientationInterface::Inputs::Azimuth, Azimuth },
-			{ ListenerOrientationInterface::Inputs::Elevation, Elevation }
-		});
+			const float Distance = SourceDirection.Size();
+			ParamsToUpdate.Add({ AttenuationInterface::Inputs::Distance, Distance });
+		}
+
+		if (bImplementsSpatialization)
+		{
+			const FVector SourceDirectionNormal = Listener.Transform.InverseTransformVectorNoScale(SourceDirection).GetSafeNormal();
+			const FVector2D SourceAzimuthAndElevation = FMath::GetAzimuthAndElevation(SourceDirectionNormal, FVector::ForwardVector, FVector::RightVector, FVector::UpVector);
+			const float Azimuth = FMath::RadiansToDegrees(SourceAzimuthAndElevation.X);
+			const float Elevation = FMath::RadiansToDegrees(SourceAzimuthAndElevation.Y);
+			ParamsToUpdate.Append(
+				{
+					{ SpatializationInterface::Inputs::Azimuth, Azimuth },
+					{ SpatializationInterface::Inputs::Elevation, Elevation }
+				});
+		}
+
+		if (bImplementsSourceOrientation)
+		{
+			const FVector ListenerDirectionNormal = Transform.InverseTransformVectorNoScale(-SourceDirection).GetSafeNormal();
+			const FVector2D ListenerAzimuthAndElevation = FMath::GetAzimuthAndElevation(ListenerDirectionNormal, FVector::ForwardVector, FVector::RightVector, FVector::UpVector);
+			const float Azimuth = FMath::RadiansToDegrees(ListenerAzimuthAndElevation.X);
+			const float Elevation = FMath::RadiansToDegrees(ListenerAzimuthAndElevation.Y);
+			ParamsToUpdate.Append(
+				{
+					{ SourceOrientationInterface::Inputs::Azimuth, Azimuth },
+					{ SourceOrientationInterface::Inputs::Elevation, Elevation }
+				});
+		}
+
+		if (bImplementsListenerOrientation)
+		{
+			const FVector ListenerDirectionNormal = Listener.Transform.GetRotation().GetForwardVector();
+			const FVector2D ListenerAzimuthAndElevation = FMath::GetAzimuthAndElevation(ListenerDirectionNormal, FVector::ForwardVector, FVector::RightVector, FVector::UpVector);
+			const float Azimuth = FMath::RadiansToDegrees(ListenerAzimuthAndElevation.X);
+			const float Elevation = FMath::RadiansToDegrees(ListenerAzimuthAndElevation.Y);
+
+			ParamsToUpdate.Append(
+				{
+					{ ListenerOrientationInterface::Inputs::Azimuth, Azimuth },
+					{ ListenerOrientationInterface::Inputs::Elevation, Elevation }
+				});
+		}
+
+		if (bImplementsSourceLocation)
+		{
+			const float SourceX = SourceLocation.X;
+			const float SourceY = SourceLocation.Y;
+			const float SourceZ = SourceLocation.Z;
+
+			ParamsToUpdate.Append(
+				{
+					{ SourceLocationInterface::Inputs::X, SourceX },
+					{ SourceLocationInterface::Inputs::Y, SourceY },
+					{ SourceLocationInterface::Inputs::Z, SourceZ }
+				});
+		}
+
+		if (bImplementsListenerLocation)
+		{
+			const float ListenerX = ListenerLocation.X;
+			const float ListenerY = ListenerLocation.Y;
+			const float ListenerZ = ListenerLocation.Z;
+
+			ParamsToUpdate.Append(
+				{
+					{ ListenerLocationInterface::Inputs::X, ListenerX },
+					{ ListenerLocationInterface::Inputs::Y, ListenerY },
+					{ ListenerLocationInterface::Inputs::Z, ListenerZ }
+				});
+		}
+
+		if (bImplementsSourceOcclusion)
+		{
+			ParamsToUpdate.Append(
+				{
+					{ SourceOcclusionInterface::Inputs::IsOccluded, bSourceOccluded }
+				});
+		}
 	}
 
 	InstanceTransmitter->SetParameters(MoveTemp(ParamsToUpdate));
@@ -1102,6 +1196,9 @@ void FActiveSound::UpdateWaveInstances(TArray<FWaveInstance*> &InWaveInstances, 
 				ParseParams.ManualReverbSendLevel = AudioDevice->GetDefaultReverbSendLevel();
 			}
 		}
+
+		// Allow subsystems one last opportunity to adjust ParseParams
+		AudioDevice->SubsystemsAdjustParseParams(*this, ParseParams);
 
 		Sound->Parse(AudioDevice, 0, *this, ParseParams, ThisSoundsWaveInstances);
 
@@ -2094,49 +2191,58 @@ void FActiveSound::UpdateAttenuation(float DeltaTime, FSoundParseParameters& Par
 	}
 
 	// Figure out which attenuation settings to use
-	if (Settings->PluginSettings.SpatializationPluginSettingsArray.Num() > 0)
+	if (Settings->bSpatialize)
 	{
-		UClass* PluginClass = GetAudioPluginCustomSettingsClass(EAudioPlugin::SPATIALIZATION);
-		if (PluginClass)
+		if (Settings->PluginSettings.SpatializationPluginSettingsArray.Num() > 0)
 		{
-			for (USpatializationPluginSourceSettingsBase* SettingsBase : Settings->PluginSettings.SpatializationPluginSettingsArray)
+			UClass* PluginClass = GetAudioPluginCustomSettingsClass(EAudioPlugin::SPATIALIZATION);
+			if (PluginClass)
 			{
-				if (SettingsBase != nullptr && SettingsBase->IsA(PluginClass))
+				for (USpatializationPluginSourceSettingsBase* SettingsBase : Settings->PluginSettings.SpatializationPluginSettingsArray)
 				{
-					ParseParams.SpatializationPluginSettings = SettingsBase;
-					break;
+					if (SettingsBase != nullptr && SettingsBase->IsA(PluginClass))
+					{
+						ParseParams.SpatializationPluginSettings = SettingsBase;
+						break;
+					}
 				}
 			}
 		}
 	}
 
-	if (Settings->PluginSettings.ReverbPluginSettingsArray.Num() > 0)
+	if (Settings->bEnableReverbSend)
 	{
-		UClass* PluginClass = GetAudioPluginCustomSettingsClass(EAudioPlugin::REVERB);
-		if (PluginClass)
+		if (Settings->PluginSettings.ReverbPluginSettingsArray.Num() > 0)
 		{
-			for (UReverbPluginSourceSettingsBase* SettingsBase : Settings->PluginSettings.ReverbPluginSettingsArray)
+			UClass* PluginClass = GetAudioPluginCustomSettingsClass(EAudioPlugin::REVERB);
+			if (PluginClass)
 			{
-				if (SettingsBase != nullptr && SettingsBase->IsA(PluginClass))
+				for (UReverbPluginSourceSettingsBase* SettingsBase : Settings->PluginSettings.ReverbPluginSettingsArray)
 				{
-					ParseParams.ReverbPluginSettings = SettingsBase;
-					break;
+					if (SettingsBase != nullptr && SettingsBase->IsA(PluginClass))
+					{
+						ParseParams.ReverbPluginSettings = SettingsBase;
+						break;
+					}
 				}
 			}
 		}
 	}
 
-	if (Settings->PluginSettings.SourceDataOverridePluginSettingsArray.Num() > 0)
+	if (Settings->bEnableSourceDataOverride)
 	{
-		UClass* PluginClass = GetAudioPluginCustomSettingsClass(EAudioPlugin::SOURCEDATAOVERRIDE);
-		if (PluginClass)
+		if (Settings->PluginSettings.SourceDataOverridePluginSettingsArray.Num() > 0)
 		{
-			for (USourceDataOverridePluginSourceSettingsBase* SettingsBase : Settings->PluginSettings.SourceDataOverridePluginSettingsArray)
+			UClass* PluginClass = GetAudioPluginCustomSettingsClass(EAudioPlugin::SOURCEDATAOVERRIDE);
+			if (PluginClass)
 			{
-				if (SettingsBase != nullptr && SettingsBase->IsA(PluginClass))
+				for (USourceDataOverridePluginSourceSettingsBase* SettingsBase : Settings->PluginSettings.SourceDataOverridePluginSettingsArray)
 				{
-					ParseParams.SourceDataOverridePluginSettings = SettingsBase;
-					break;
+					if (SettingsBase != nullptr && SettingsBase->IsA(PluginClass))
+					{
+						ParseParams.SourceDataOverridePluginSettings = SettingsBase;
+						break;
+					}
 				}
 			}
 		}

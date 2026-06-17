@@ -4,8 +4,6 @@
 #include "MetaHumanFaceAnimationSolver.h"
 #include "MetaHumanConfig.h"
 #include "MetaHumanConfigLog.h"
-#include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/IAssetRegistry.h"
 #include "UObject/Package.h"
 #include "Interfaces/IPluginManager.h"
 
@@ -45,24 +43,22 @@ void UMetaHumanFaceFittingSolver::LoadPredictiveSolver()
 
 	if (Plugin.IsValid() && Plugin->IsEnabled())
 	{
-		TArray<FAssetData> PredictiveSolverData;
-		IAssetRegistry::GetChecked().GetAssetsByPackageName(FName("/" + DepthProcessingPluginName + "/Solver/GenericPredictiveSolver"), PredictiveSolverData);
-		if (!PredictiveSolverData.IsEmpty())
+		// Use LoadObject with a direct path instead of querying the AssetRegistry.
+		// The AssetRegistry may not have finished discovering plugin content when this
+		// is called during asset deserialization (e.g. from the DDC commandlet), causing
+		// GetAssetsByPackageName to return empty results and leaving PredictiveSolver null.
+		// LoadObject resolves the package path directly and works reliably in all contexts.
+		const FString PredictiveSolverPath = FString::Printf(TEXT("/%s/Solver/GenericPredictiveSolver.GenericPredictiveSolver"), *DepthProcessingPluginName);
+		PredictiveSolver = LoadObject<UMetaHumanConfig>(nullptr, *PredictiveSolverPath);
+
+		if (!PredictiveSolver)
 		{
-			const FAssetData& SolverAsset = PredictiveSolverData[0];
-			if (SolverAsset.IsValid())
-			{
-				PredictiveSolver = Cast<UMetaHumanConfig>(SolverAsset.GetAsset());
-			}
-		}
-		else
-		{
-			UE_LOG(LogMetaHumanConfig, Error, TEXT("Failed to load predictive solver"));
+			UE_LOGF(LogMetaHumanConfig, Error, "Failed to load predictive solver from %ls", *PredictiveSolverPath);
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanConfig, Error, TEXT("Unable to load predictive solver. Please make sure the Depth Processing plugin is enabled. (Available on Fab)"));
+		UE_LOGF(LogMetaHumanConfig, Error, "Unable to load predictive solver. Please make sure the Depth Processing plugin is enabled. (Available on Fab)");
 	}
 }
 
@@ -161,7 +157,7 @@ FString UMetaHumanFaceFittingSolver::JsonObjectAsString(TSharedPtr<FJsonObject> 
 
 	if (!InJsonObject || !FJsonSerializer::Serialize(InJsonObject.ToSharedRef(), JsonWriter))
 	{
-		UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to serialize json"));
+		UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to serialize json");
 	}
 
 	return JsonString;

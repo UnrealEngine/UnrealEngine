@@ -12,7 +12,7 @@ void FXmlFileSpec::Define()
 	{
 		It("Should return no root node for an empty file", [this]()
 		{
-			FXmlFile XmlFile(FString(""), EConstructMethod::ConstructFromBuffer);
+			FXmlFile XmlFile(FString(), EConstructMethod::ConstructFromBuffer);
 			FXmlNode* RootNode = XmlFile.GetRootNode();
 			TestNull("RootNode", RootNode);
 		});

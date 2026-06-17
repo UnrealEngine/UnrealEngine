@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewportSelectionUtilities.h"
 #include "ActorEditorUtils.h"
@@ -132,15 +132,17 @@ bool ClickElement(FEditorViewportClient* InViewportClient, const FTypedElementHa
 		if (const FTypedElementHandle ResolvedElement =
 				ElementSelectionSet->GetSelectionElement(InHitElement, SelectionMethod))
 		{
-			bHandledClick = true;
+			
 
 			const FTypedElementSelectionOptions SelectionOptions =
-				FTypedElementSelectionOptions().SetAllowHidden(true).SetWarnIfLocked(true);
+				FTypedElementSelectionOptions().SetAllowHidden(true).SetWarnIfLocked(true)
+					.SetNameForTEDSIntegration(ElementSelectionSet->GetNameForTedsIntegration());
 
 			bool bNeedViewportRefresh = false;
 
 			if (ElementSelectionSet->CanSelectElement(ResolvedElement, SelectionOptions))
 			{
+				bHandledClick = true;
 				const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "ClickingOnElements", "Clicking on Elements"));
 
 				const bool bAllowSelectionModifiers =
@@ -148,7 +150,9 @@ bool ClickElement(FEditorViewportClient* InViewportClient, const FTypedElementHa
 				if (Click.IsControlDown() && bAllowSelectionModifiers)
 				{
 					if (ElementSelectionSet->IsElementSelected(
-							ResolvedElement, FTypedElementIsSelectedOptions().SetAllowIndirect(true)
+							ResolvedElement,
+							FTypedElementIsSelectedOptions().SetAllowIndirect(true)
+								.SetNameForTEDSIntegration(ElementSelectionSet->GetNameForTedsIntegration())
 						))
 					{
 						ElementSelectionSet->DeselectElement(ResolvedElement, SelectionOptions);
@@ -167,7 +171,9 @@ bool ClickElement(FEditorViewportClient* InViewportClient, const FTypedElementHa
 					// Skip the clear if we're doing a RMB select and this actor is already selected, as we want to summon the menu for the current selection
 					if (bIsLeftClickSelection
 						|| !ElementSelectionSet->IsElementSelected(
-							ResolvedElement, FTypedElementIsSelectedOptions().SetAllowIndirect(true)
+							ResolvedElement,
+							FTypedElementIsSelectedOptions().SetAllowIndirect(true)
+								.SetNameForTEDSIntegration(ElementSelectionSet->GetNameForTedsIntegration())
 						))
 					{
 						bNeedViewportRefresh =
@@ -219,7 +225,7 @@ bool ClickActor(FEditorViewportClient* InViewportClient, AActor* InActor, const 
 			const FScopedTransaction Transaction(
 				NSLOCTEXT("UnrealEd", "ClickingOnActorsContextMenu", "Clicking on Actors (context menu)")
 			);
-			UE_LOG(LogViewportSelectionUtilities, Log,  TEXT("Clicking on Actor (context menu): %s (%s)"), *InActor->GetClass()->GetName(), *InActor->GetActorLabel() );
+			UE_LOGF(LogViewportSelectionUtilities, Log,  "Clicking on Actor (context menu): %ls (%ls)", *InActor->GetClass()->GetName(), *InActor->GetActorLabel() );
 
 			GEditor->GetSelectedActors()->Modify();
 
@@ -257,7 +263,7 @@ bool ClickActor(FEditorViewportClient* InViewportClient, AActor* InActor, const 
 			const FScopedTransaction Transaction(
 				NSLOCTEXT("UnrealEd", "ClickingOnActorsDouble-Click", "Clicking on Actors (double-click)")
 			);
-			UE_LOG(LogViewportSelectionUtilities, Log,  TEXT("Clicking on Actor (double click): %s (%s)"), *InActor->GetClass()->GetName(), *InActor->GetActorLabel());
+			UE_LOGF(LogViewportSelectionUtilities, Log,  "Clicking on Actor (double click): %ls (%ls)", *InActor->GetClass()->GetName(), *InActor->GetActorLabel());
 
 			GEditor->GetSelectedActors()->Modify();
 
@@ -329,7 +335,7 @@ bool ClickActor(FEditorViewportClient* InViewportClient, AActor* InActor, const 
 					const bool bSelect = !InActor->IsSelected();
 					if (bSelect)
 					{
-						UE_LOG(LogViewportSelectionUtilities, Log,  TEXT("Clicking on Actor (CTRL LMB): %s (%s)"), *InActor->GetClass()->GetName(), *InActor->GetActorLabel());
+						UE_LOGF(LogViewportSelectionUtilities, Log,  "Clicking on Actor (CTRL LMB): %ls (%ls)", *InActor->GetClass()->GetName(), *InActor->GetActorLabel());
 					}
 					GEditor->SelectActor(InActor, bSelect, true, true);
 				}
@@ -369,7 +375,7 @@ bool ClickActor(FEditorViewportClient* InViewportClient, AActor* InActor, const 
 					}
 
 					GEditor->SelectNone(false, true, false);
-					UE_LOG(LogViewportSelectionUtilities, Log,  TEXT("Clicking on Actor (LMB): %s (%s)"), *InActor->GetClass()->GetName(), *InActor->GetActorLabel());
+					UE_LOGF(LogViewportSelectionUtilities, Log,  "Clicking on Actor (LMB): %ls (%ls)", *InActor->GetClass()->GetName(), *InActor->GetActorLabel());
 					GEditor->SelectActor(InActor, true, true, true);
 				}
 			}
@@ -436,7 +442,7 @@ bool ClickComponent(FEditorViewportClient* ViewportClient, HActor* ActorHitProxy
 		const FScopedTransaction Transaction(
 			NSLOCTEXT("UnrealEd", "ClickingOnComponentContextMenu", "Clicking on Component (context menu)")
 		);
-		UE_LOG(LogViewportSelectionUtilities, Log, TEXT("Clicking on Component (context menu): %s (%s)"), *Component->GetClass()->GetName(), *Component->GetName());
+		UE_LOGF(LogViewportSelectionUtilities, Log, "Clicking on Component (context menu): %ls (%ls)", *Component->GetClass()->GetName(), *Component->GetName());
 
 		const auto EditorComponentSelection = GEditor->GetSelectedComponents();
 		EditorComponentSelection->Modify();
@@ -472,7 +478,7 @@ bool ClickComponent(FEditorViewportClient* ViewportClient, HActor* ActorHitProxy
 			const bool bSelect = !Component->IsSelected();
 			if (bSelect)
 			{
-				UE_LOG(LogViewportSelectionUtilities, Log, TEXT("Clicking on Component (CTRL LMB): %s (%s)"), *Component->GetClass()->GetName(), *Component->GetName());
+				UE_LOGF(LogViewportSelectionUtilities, Log, "Clicking on Component (CTRL LMB): %ls (%ls)", *Component->GetClass()->GetName(), *Component->GetName());
 			}
 			GEditor->SelectComponent(Component, bSelect, true, true);
 			bComponentClicked = true;
@@ -481,7 +487,7 @@ bool ClickComponent(FEditorViewportClient* ViewportClient, HActor* ActorHitProxy
 		{
 			if (!Component->IsSelected())
 			{
-				UE_LOG(LogViewportSelectionUtilities, Log, TEXT("Clicking on Component (SHIFT LMB): %s (%s)"), *Component->GetClass()->GetName(), *Component->GetName());
+				UE_LOGF(LogViewportSelectionUtilities, Log, "Clicking on Component (SHIFT LMB): %ls (%ls)", *Component->GetClass()->GetName(), *Component->GetName());
 				GEditor->SelectComponent(Component, true, true, true);
 			}
 			bComponentClicked = true;
@@ -489,7 +495,7 @@ bool ClickComponent(FEditorViewportClient* ViewportClient, HActor* ActorHitProxy
 		else
 		{
 			GEditor->GetSelectedComponents()->DeselectAll();
-			UE_LOG(LogViewportSelectionUtilities, Log, TEXT("Clicking on Component (LMB): %s (%s)"), *Component->GetClass()->GetName(), *Component->GetName());
+			UE_LOGF(LogViewportSelectionUtilities, Log, "Clicking on Component (LMB): %ls (%ls)", *Component->GetClass()->GetName(), *Component->GetName());
 			GEditor->SelectComponent(Component, true, true, true);
 			bComponentClicked = true;
 		}
@@ -714,7 +720,7 @@ void ClickSurface(FEditorViewportClient* ViewportClient, UModel* Model, int32 In
 			Surf.vTextureV = GSaveSurf.vTextureV;
 			if (Surf.vNormal == GSaveSurf.vNormal)
 			{
-				UE_LOG(LogViewportSelectionUtilities, Log, TEXT("WARNING: the texture coordinates were not parallel to the surface.") );
+				UE_LOGF(LogViewportSelectionUtilities, Log, "WARNING: the texture coordinates were not parallel to the surface." );
 			}
 			Surf.PolyFlags = GSaveSurf.PolyFlags;
 			const bool bUpdateTexCoords = true;

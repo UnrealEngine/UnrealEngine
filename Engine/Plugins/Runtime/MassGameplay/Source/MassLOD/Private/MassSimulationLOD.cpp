@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "VisualLogger/VisualLogger.h"
 #include "MassLODUtils.h"
+#include "MassDebugger.h"
 
 //-----------------------------------------------------------------------------
 // FMassSimulationLODParameters
@@ -198,13 +199,16 @@ void UMassSimulationLODProcessor::Execute(FMassEntityManager& EntityManager, FMa
 	if (UE::MassLOD::bDebugSimulationLOD)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DebugDisplayLOD);
-		EntityQuery.ForEachEntityChunk(Context, [World](FMassExecutionContext& Context)
+		if (UWorld* DebugDrawingWorld = UE::Mass::Debug::GetDebugDrawWorld(Context))
 		{
-			FMassSimulationLODSharedFragment& LODSharedFragment = Context.GetMutableSharedFragment<FMassSimulationLODSharedFragment>();
-			TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
-			TConstArrayView<FMassSimulationLODFragment> SimulationLODList = Context.GetFragmentView<FMassSimulationLODFragment>();
-			LODSharedFragment.LODCalculator.DebugDisplayLOD(Context, SimulationLODList, LocationList, World);
-		});
+			EntityQuery.ForEachEntityChunk(Context, [DebugDrawingWorld](FMassExecutionContext& Context)
+			{
+				FMassSimulationLODSharedFragment& LODSharedFragment = Context.GetMutableSharedFragment<FMassSimulationLODSharedFragment>();
+				TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
+				TConstArrayView<FMassSimulationLODFragment> SimulationLODList = Context.GetFragmentView<FMassSimulationLODFragment>();
+				LODSharedFragment.LODCalculator.DebugDisplayLOD(Context, SimulationLODList, LocationList, DebugDrawingWorld);
+		   });
+		}
 	}
 #endif // WITH_MASSGAMEPLAY_DEBUG
 }

@@ -6,6 +6,13 @@
 #include "Misc/Paths.h"
 #include "Misc/UProjectInfo.h"
 #include "Misc/App.h"
+#include "Misc/FileHelper.h"
+#include "ProjectDescriptor.h"
+#include "Interfaces/IProjectManager.h"
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
 
 #if PLATFORM_WINDOWS
 #include "Internationalization/Regex.h"
@@ -23,7 +30,7 @@ namespace
 
 static FString MakePath(const FString& InPath)
 {
-	return TEXT("\"") + InPath + TEXT("\""); 
+	return TEXT("\"") + InPath.ReplaceQuotesWithEscapedQuotes() + TEXT("\""); 
 }
 
 FString FVisualStudioCodeSourceCodeAccessor::GetSolutionPath() const
@@ -32,19 +39,28 @@ FString FVisualStudioCodeSourceCodeAccessor::GetSolutionPath() const
 
 	if (IsInGameThread())
 	{
-		CachedSolutionPath = FPaths::ProjectDir();
+		FString PrimaryProjectPath;
+		if (!FFileHelper::LoadFileToString(PrimaryProjectPath, *(FPaths::EngineIntermediateDir() / TEXT("ProjectFiles") / TEXT("PrimaryProjectPath.txt"))) || 
+			(PrimaryProjectPath.TrimStartAndEndInline(), PrimaryProjectPath.IsEmpty()))
+		{
+			const FProjectDescriptor* CurrentProject = IProjectManager::Get().GetCurrentProject();
+			const FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
 
-		if (!FUProjectDictionary::GetDefault().IsForeignProject(CachedSolutionPath))
-		{
-			CachedSolutionPath = FPaths::Combine(FPaths::RootDir(), FString("UE5") + GVSCodeWorkspaceExtension);
-		}
-		else
-		{
-			FString BaseName = FApp::HasProjectName() ? FApp::GetProjectName() : FPaths::GetBaseFilename(CachedSolutionPath);
-			CachedSolutionPath = FPaths::Combine(CachedSolutionPath, BaseName + GVSCodeWorkspaceExtension);
-		}
+			if ((CurrentProject == nullptr || CurrentProject->Modules.Num() == 0) || !FUProjectDictionary::GetDefault().IsForeignProject(ProjectDir))
+			{
+				PrimaryProjectPath = FPaths::RootDir() / TEXT("UE5");
+			}
+			else
+			{
+				const FString BaseName = FApp::HasProjectName() ? FApp::GetProjectName() : FPaths::GetBaseFilename(ProjectDir);
+				PrimaryProjectPath = ProjectDir / BaseName;
+			}
+		}	
+
+		CachedSolutionPath = PrimaryProjectPath + GVSCodeWorkspaceExtension;
+		FPaths::NormalizeFilename(CachedSolutionPath);			
 	}
-
+	
 	return CachedSolutionPath;
 }
 
@@ -86,7 +102,7 @@ void FVisualStudioCodeSourceCodeAccessor::RefreshAvailability()
 	FString OutURL;
 	int32 ReturnCode = -1;
 
-	FPlatformProcess::ExecProcess(TEXT("/bin/bash"), TEXT("-c \"type -p code\""), &ReturnCode, &OutURL, nullptr);
+	FPlatformProcess::ExecProcess(TEXT("/usr/bin/env"), TEXT("bash -c \"type -p code\""), &ReturnCode, &OutURL, nullptr);
 	if (ReturnCode == 0)
 	{
 		Location.URL = OutURL.TrimStartAndEnd();
@@ -149,7 +165,8 @@ bool FVisualStudioCodeSourceCodeAccessor::OpenFileAtLine(const FString& FullPath
 		FString SolutionDir = GetSolutionPath();
 		TArray<FString> Args;
 		Args.Add(MakePath(SolutionDir));
-		Args.Add(TEXT("-g ") + MakePath(FullPath) + FString::Printf(TEXT(":%d:%d"), LineNumber, ColumnNumber));
+		Args.Add(TEXT("-g"));
+		Args.Add(MakePath(FullPath + FString::Printf(TEXT(":%d:%d"), LineNumber, ColumnNumber)));
 		return Launch(Args);
 	}
 
@@ -234,10 +251,22 @@ bool FVisualStudioCodeSourceCodeAccessor::Launch(const TArray<FString>& InArgs)
 
 		uint32 ProcessID;
 		FProcHandle hProcess = FPlatformProcess::CreateProc(*Location.URL, *ArgsString, true, false, false, &ProcessID, 0, nullptr, nullptr, nullptr);
-		return hProcess.IsValid();
+		if (hProcess.IsValid())
+		{
+			FPlatformProcess::CloseProc(hProcess);
+			return true;
+		}
+		else
+		{
+			return false;
+		}
 	}
 	
 	return false;
 }
 
 #undef LOCTEXT_NAMESPACE
+
+#if PLATFORM_WINDOWS
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif

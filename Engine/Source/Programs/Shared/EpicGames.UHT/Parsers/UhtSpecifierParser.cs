@@ -30,14 +30,14 @@ namespace EpicGames.UHT.Parsers
 		/// </summary>
 		private static readonly ThreadLocal<UhtSpecifierParser?> s_tls = new(() => null);
 
-		private static readonly List<KeyValuePair<StringView, StringView>> s_emptyKVPValues = new();
+		private static readonly List<KeyValuePair<StringView, StringView>> s_emptyKVPValues = [];
 
 		private UhtSpecifierContext _specifierContext;
 		private IUhtTokenReader _tokenReader;
 		private UhtSpecifierTable _table;
 		private StringView _context;
 		private StringView _currentSpecifier = new();
-		private List<DeferredSpecifier> _deferredSpecifiers = new();
+		private List<DeferredSpecifier> _deferredSpecifiers = [];
 		private bool _isParsingFieldMetaData = false;
 		private List<KeyValuePair<StringView, StringView>>? _currentKVPValues = null;
 		private List<StringView>? _currentStringValues = null;
@@ -103,7 +103,7 @@ namespace EpicGames.UHT.Parsers
 		}
 
 		/// <summary>
-		/// Perform the specify parsing
+		/// Perform the specifier parsing
 		/// </summary>
 		/// <returns>The parser</returns>
 		public UhtSpecifierParser ParseSpecifiers()
@@ -183,7 +183,7 @@ namespace EpicGames.UHT.Parsers
 				{
 					if (specifier.When == UhtSpecifierWhen.Deferred)
 					{
-						_deferredSpecifiers ??= new List<DeferredSpecifier>();
+						_deferredSpecifiers ??= [];
 						_deferredSpecifiers.Add(new DeferredSpecifier { _specifier = specifier, _value = value });
 					}
 					else
@@ -220,13 +220,13 @@ namespace EpicGames.UHT.Parsers
 
 		private void ParseKVPValueInternal()
 		{
-			_currentKVPValues ??= new List<KeyValuePair<StringView, StringView>>();
+			_currentKVPValues ??= [];
 			_currentKVPValues.Add(ReadKVP());
 		}
 
 		private void ParseStringViewListInternal()
 		{
-			_currentStringValues ??= new List<StringView>();
+			_currentStringValues ??= [];
 			_currentStringValues.Add(ReadValue());
 		}
 
@@ -243,6 +243,7 @@ namespace EpicGames.UHT.Parsers
 		{
 			value = null;
 
+#pragma warning disable CS0618 // Type or member is obsolete
 			switch (valueType)
 			{
 				case UhtSpecifierValueType.NotSet:
@@ -292,7 +293,9 @@ namespace EpicGames.UHT.Parsers
 					value = ReadValueList();
 					return true;
 
+#pragma warning disable CS0618 // Type or member is obsolete
 				case UhtSpecifierValueType.Legacy:
+#pragma warning restore CS0618 // Type or member is obsolete
 					value = ReadValueList();
 					return true;
 
@@ -344,6 +347,7 @@ namespace EpicGames.UHT.Parsers
 				default:
 					throw new UhtIceException("Unknown value type");
 			}
+#pragma warning restore CS0618 // Type or member is obsolete
 		}
 
 		private KeyValuePair<StringView, StringView> ReadKVP()

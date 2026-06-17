@@ -45,6 +45,12 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true, ValidationType = TaskParameterValidationType.TagList)]
 		public string Tag { get; set; }
+
+		/// <summary>
+		/// Whether all symbols should be stripped. Not relevant to all platforms.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool StripAll { get; set; }
 	}
 
 	/// <summary>
@@ -97,7 +103,15 @@ namespace AutomationTool.Tasks
 				{
 					Logger.LogInformation("Stripping symbols: {Arg0} -> {Arg1}", sourceFiles[idx].FullName, targetFiles[idx].FullName);
 				}
-				targetPlatform.StripSymbols(sourceFiles[idx], targetFiles[idx]);
+
+				if (_parameters.StripAll)
+				{
+					targetPlatform.StripAllSymbols(sourceFiles[idx], targetFiles[idx]);
+				}
+				else
+				{
+					targetPlatform.StripSymbols(sourceFiles[idx], targetFiles[idx]);
+				}
 			}
 
 			// Apply the optional tag to the build products

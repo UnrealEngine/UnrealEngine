@@ -31,17 +31,17 @@ SOCKETS_API DECLARE_LOG_CATEGORY_EXTERN(LogSockets, Log, All);
 // as other subsystems (ie Steam) might override the default
 #ifndef PLATFORM_SOCKETSUBSYSTEM
 	#if PLATFORM_WINDOWS
-		#define PLATFORM_SOCKETSUBSYSTEM FName(TEXT("WINDOWS"))
+		#define PLATFORM_SOCKETSUBSYSTEM FName("WINDOWS")
 	#elif PLATFORM_MAC
-		#define PLATFORM_SOCKETSUBSYSTEM FName(TEXT("MAC"))
+		#define PLATFORM_SOCKETSUBSYSTEM FName("MAC")
 	#elif PLATFORM_IOS
-		#define PLATFORM_SOCKETSUBSYSTEM FName(TEXT("IOS"))
+		#define PLATFORM_SOCKETSUBSYSTEM FName("IOS")
 	#elif PLATFORM_UNIX
-		#define PLATFORM_SOCKETSUBSYSTEM FName(TEXT("UNIX"))
+		#define PLATFORM_SOCKETSUBSYSTEM FName("UNIX")
 	#elif PLATFORM_ANDROID
-		#define PLATFORM_SOCKETSUBSYSTEM FName(TEXT("ANDROID"))
+		#define PLATFORM_SOCKETSUBSYSTEM FName("ANDROID")
 	#else
-		#define PLATFORM_SOCKETSUBSYSTEM FName(TEXT(""))
+		#define PLATFORM_SOCKETSUBSYSTEM FName()
 	#endif
 #endif
 
@@ -476,7 +476,7 @@ public:
 
 
 	/**
-	 * Returns true if FSocket::Wait is supported by this socket subsystem.
+	 * Returns true if FSocket::Wait and QuerySocketStateMany is supported by this socket subsystem.
 	 */
 	virtual bool IsSocketWaitSupported() const = 0;
 
@@ -495,6 +495,25 @@ public:
 	 * Returns true if FSocket::RecvFromWithPktInfo is supported by this socket subsystem.
 	 */
 	SOCKETS_API virtual bool IsRecvFromWithPktInfoSupported() const;
+
+	enum class ESocketStateFlags : uint8
+	{
+		Readable = 1 << 0,
+		Writable = 1 << 1,
+		Error = 1 << 2,
+	};
+
+	/**
+	 * Queries the state of multiple sockets in a single call (equivalent to poll/select).
+	 * Not supported on all platforms: check IsSocketWaitSupported() before calling.
+	 *
+	 * @param Sockets            The sockets to query.
+	 * @param InOutSocketStates  On input, the flags to query per socket (Readable, Writable, Error).
+	 *                           On output, the flags that are actually set. Must be the same length as Sockets.
+	 * @param WaitTime           Maximum time to block waiting for any socket to become ready.
+	 *                           Pass FTimespan(-1) to block indefinitely, or FTimespan::Zero() to poll without blocking.
+	 */
+	SOCKETS_API virtual void QuerySocketStateMany(TArrayView<FSocket*> Sockets, TArray<ESocketStateFlags>& InOutSocketStates, FTimespan WaitTime) const;
 
 protected:
 

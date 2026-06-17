@@ -44,7 +44,7 @@ namespace UE::CADKernel::TechSoft
 	template<>
 	CADKERNELENGINE_API void TUniqueObject<A3DAsmProductOccurrenceDataSLW>::InitializeData();
 	template<>
-	CADKERNELENGINE_API void TUniqueObject<A3DAsmProductOccurrenceDataUg>::InitializeData();
+	CADKERNELENGINE_API void TUniqueObject<A3DAsmProductOccurrenceDataNX>::InitializeData();
 	template<>
 	CADKERNELENGINE_API void TUniqueObject<A3DBoundingBoxData>::InitializeData();
 	template<>
@@ -191,7 +191,7 @@ namespace UE::CADKernel::TechSoft
 	template<>
 	CADKERNELENGINE_API A3DStatus TUniqueObject<A3DAsmProductOccurrenceDataSLW>::GetData(const A3DEntity* InEntityPtr);
 	template<>
-	CADKERNELENGINE_API A3DStatus TUniqueObject<A3DAsmProductOccurrenceDataUg>::GetData(const A3DEntity* InEntityPtr);
+	CADKERNELENGINE_API A3DStatus TUniqueObject<A3DAsmProductOccurrenceDataNX>::GetData(const A3DEntity* InEntityPtr);
 	template<>
 	CADKERNELENGINE_API A3DStatus TUniqueObject<A3DBoundingBoxData>::GetData(const A3DEntity* InEntityPtr);
 	template<>
@@ -338,7 +338,7 @@ namespace UE::CADKernel::TechSoft
 	template<>
 	CADKERNELENGINE_API const A3DEntity* TUniqueObject<A3DAsmProductOccurrenceDataSLW>::GetDefaultIndexerValue() const;
 	template<>
-	CADKERNELENGINE_API const A3DEntity* TUniqueObject<A3DAsmProductOccurrenceDataUg>::GetDefaultIndexerValue() const;
+	CADKERNELENGINE_API const A3DEntity* TUniqueObject<A3DAsmProductOccurrenceDataNX>::GetDefaultIndexerValue() const;
 	template<>
 	CADKERNELENGINE_API const A3DEntity* TUniqueObject<A3DBoundingBoxData>::GetDefaultIndexerValue() const;
 	template<>

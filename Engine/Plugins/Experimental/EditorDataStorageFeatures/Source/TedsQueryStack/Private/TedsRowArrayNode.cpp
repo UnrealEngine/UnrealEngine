@@ -19,7 +19,11 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Revision;
 	}
 
-	void FRowArrayNode::Update()
+	void FRowArrayNode::Update(FTimespan AllottedTime)
+	{
+	}
+
+	void FRowArrayNode::VisitParents(ParentListCallback Callback)
 	{
 	}
 

@@ -3,10 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Experimental/ZenGlobals.h"
 #include "HAL/PlatformProcess.h"
-
-#if UE_WITH_ZEN
 
 #define UE_API
 
@@ -81,5 +78,3 @@ private:
 } // namespace UE::Zen
 
 #undef UE_API
-
-#endif // UE_WITH_ZEN

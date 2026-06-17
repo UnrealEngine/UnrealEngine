@@ -36,7 +36,17 @@ UObject* ULevelSnapshotBlueprintFilterFactory::FactoryCreateNew(UClass* Class, U
 uint32 ULevelSnapshotBlueprintFilterFactory::GetMenuCategories() const
 {
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	return AssetTools.RegisterAdvancedAssetCategory("Level Snapshots", LOCTEXT("AssetCategoryName", "Level Snapshots"));
+	return AssetTools.FindAdvancedAssetCategory("VirtualProduction");
+}
+
+TArray<FAssetCategoryPath> ULevelSnapshotBlueprintFilterFactory::GetAssetMenuPathsForCategory(FName InCategory) const
+{
+	if (SupportedClass == UBlueprint::StaticClass() && ParentClass)
+	{
+		return GetAssetMenuPaths(ParentClass, InCategory);
+	}
+	
+	return Super::GetAssetMenuPathsForCategory(InCategory);
 }
 
 #undef LOCTEXT_NAMESPACE

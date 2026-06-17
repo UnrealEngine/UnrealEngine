@@ -132,12 +132,12 @@ bool FLoginFlowManager::AddLoginFlow(FName OnlineIdentifier, const FOnDisplayPop
 		}
 		else
 		{
-			UE_LOG(LogLoginFlow, Warning, TEXT("No OSS specified. Login flow will be disabled."));
+			UE_LOGF(LogLoginFlow, Warning, "No OSS specified. Login flow will be disabled.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogLoginFlow, Warning, TEXT("OSS already registered, skipping [%s]"), *OnlineIdentifier.ToString());
+		UE_LOGF(LogLoginFlow, Warning, "OSS already registered, skipping [%ls]", *OnlineIdentifier.ToString());
 	}
 
 	return bSuccess;
@@ -161,7 +161,7 @@ void FLoginFlowManager::RegisterBrowserContext(FOnlineParams* Params)
 
 		if (!WebBrowserSingleton->RegisterContext(*Params->BrowserContextSettings))
 		{
-			UE_LOG(LogLoginFlow, Warning, TEXT("Failed to register context in web browser singleton for %s"), *Params->BrowserContextSettings->Id);
+			UE_LOGF(LogLoginFlow, Warning, "Failed to register context in web browser singleton for %ls", *Params->BrowserContextSettings->Id);
 		}
 
 		Params->bRegisteredContext = true;
@@ -183,14 +183,14 @@ void FLoginFlowManager::OnLoginFlowStarted(const FString& RequestedURL, const FO
 		// check for login in flight (one at a time)
 		if (IsFlowInProgress())
 		{
-			UE_LOG(LogLoginFlow, Error, TEXT("Simultaneous login flows not supported"));
+			UE_LOGF(LogLoginFlow, Error, "Simultaneous login flows not supported");
 			return;
 		}
 
 		// make sure we have a display callback currently bound
 		if (!Params->OnLoginFlowPopup.IsBound())
 		{
-			UE_LOG(LogLoginFlow, Error, TEXT("Login did not have display code bound to OnLoginFlowStarted."));
+			UE_LOGF(LogLoginFlow, Error, "Login did not have display code bound to OnLoginFlowStarted.");
 			return;
 		}
 
@@ -236,7 +236,7 @@ void FLoginFlowManager::OnLoginFlowStarted(const FString& RequestedURL, const FO
 	}
 	else
 	{
-		UE_LOG(LogLoginFlow, Error, TEXT("Online platform requesting login flow not registered [%s]"), *InOnlineIdentifier.ToString());
+		UE_LOGF(LogLoginFlow, Error, "Online platform requesting login flow not registered [%ls]", *InOnlineIdentifier.ToString());
 	}
 }
 
@@ -314,7 +314,7 @@ void FLoginFlowManager::FinishLogin()
 
 	if (!PendingLogin->Result.Error.WasSuccessful())
 	{
-		UE_LOG(LogLoginFlow, Warning, TEXT("Login Flow failed with error: %s"), *PendingLogin->Result.Error.ToLogString());
+		UE_LOGF(LogLoginFlow, Warning, "Login Flow failed with error: %ls", *PendingLogin->Result.Error.ToLogString());
 	}
 
 	// fire the login complete callback
@@ -395,14 +395,14 @@ void FLoginFlowManager::OnAccountCreationFlowStarted(const FString& RequestedURL
 		// check for login in flight (one at a time)
 		if (IsFlowInProgress())
 		{
-			UE_LOG(LogLoginFlow, Error, TEXT("Simultaneous login flows not supported"));
+			UE_LOGF(LogLoginFlow, Error, "Simultaneous login flows not supported");
 			return;
 		}
 
 		// make sure we have a display callback currently bound
 		if (!Params->OnAccountCreationFlowPopup.IsBound())
 		{
-			UE_LOG(LogLoginFlow, Error, TEXT("Account creation did not have display code bound to OnLoginFlowStarted."));
+			UE_LOGF(LogLoginFlow, Error, "Account creation did not have display code bound to OnLoginFlowStarted.");
 			return;
 		}
 
@@ -447,7 +447,7 @@ void FLoginFlowManager::OnAccountCreationFlowStarted(const FString& RequestedURL
 	}
 	else
 	{
-		UE_LOG(LogLoginFlow, Error, TEXT("Online platform requesting account creation flow not registered [%s]"), *InOnlineIdentifier.ToString());
+		UE_LOGF(LogLoginFlow, Error, "Online platform requesting account creation flow not registered [%ls]", *InOnlineIdentifier.ToString());
 	}
 }
 
@@ -468,7 +468,7 @@ void FLoginFlowManager::FinishAccountCreation()
 
 	if (!PendingAccountCreation->Result.Error.WasSuccessful())
 	{
-		UE_LOG(LogLoginFlow, Warning, TEXT("Account Creation Flow failed with error: %s"), *PendingAccountCreation->Result.Error.ToLogString());
+		UE_LOGF(LogLoginFlow, Warning, "Account Creation Flow failed with error: %ls", *PendingAccountCreation->Result.Error.ToLogString());
 	}
 
 	// fire the login complete callback
@@ -509,7 +509,7 @@ void FLoginFlowManager::OnLoginFlowLogout(const TArray<FString>& LoginDomains, F
 	}
 	else
 	{
-		UE_LOG(LogLoginFlow, Error, TEXT("No login flow registered for online subsystem %s"), *InOnlineIdentifier.ToString());
+		UE_LOGF(LogLoginFlow, Error, "No login flow registered for online subsystem %ls", *InOnlineIdentifier.ToString());
 	}
 }
 

@@ -4,12 +4,14 @@
 
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "PrimitiveComponentId.h"
 
 #include "OptimusDataInterfaceMorphTarget.generated.h"
 
 #define UE_API OPTIMUSCORE_API
 
 class FMorphTargetDataInterfaceParameters;
+class FSceneInterface;
 class FSkeletalMeshObject;
 class USkinnedMeshComponent;
 
@@ -70,7 +72,8 @@ public:
 private:
 	using FParameters = FMorphTargetDataInterfaceParameters;
 
-	FSkeletalMeshObject* SkeletalMeshObject = nullptr;
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
 	uint32 FrameNumber = 0;
 };
 

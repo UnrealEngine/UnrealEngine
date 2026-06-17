@@ -9,6 +9,7 @@
 #include "Curves/RichCurve.h"
 #include "Containers/UnrealString.h"
 #include "IMovieSceneTools.h"
+#include "IMovieSceneRootMotionOffsetProvider.h"
 
 #define UE_API MOVIESCENETOOLS_API
 
@@ -60,6 +61,15 @@ class IMovieSceneToolsKeyStructInstancedPropertyTypeCustomizer
 {
 public:
 	virtual void RegisterKeyStructInstancedPropertyTypeCustomization(TSharedRef<IStructureDetailsView> StructureDetailsView, TWeakObjectPtr<UMovieSceneSection> WeakOwningSection) {};
+};
+
+// Wraps UMovieSceneSkeletalAnimationSystem as an IMovieSceneRootMotionOffsetProvider
+// so the transform track editor can subtract root motion during auto-key.
+class FSkeletalAnimationRootMotionOffsetProvider : public IMovieSceneRootMotionOffsetProvider
+{
+public:
+	UE_API virtual FTransform GetRootMotionOffset(const UMovieSceneEntitySystemLinker* Linker, UObject* AnimatedObject) const override;
+	UE_API virtual void UpdateRootMotionOffset(UMovieSceneEntitySystemLinker* Linker, UObject* AnimatedObject) override;
 };
 
 /**
@@ -174,6 +184,8 @@ private:
 
 	TArray<IMovieSceneToolsAnimationBakeHelper*> BakeHelpers;
 	TArray<IMovieSceneToolsKeyStructInstancedPropertyTypeCustomizer*> KeyStructInstancedPropertyTypeCustomizers;
+
+	FSkeletalAnimationRootMotionOffsetProvider SkeletalAnimRootMotionProvider;
 };
 
 #undef UE_API

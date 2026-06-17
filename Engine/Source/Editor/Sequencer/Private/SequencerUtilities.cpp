@@ -28,6 +28,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/AppStyle.h"
+#include "MovieSceneCommonHelpers.h"
 #include "MovieSceneCopyableBinding.h"
 #include "MovieSceneCopyableTrack.h"
 #include "EntitySystem/MovieSceneBlenderSystem.h"
@@ -91,10 +92,29 @@
 #include "Variants/MovieSceneTimeWarpGetter.h"
 #include "UObject/UObjectIterator.h"
 #include "ObjectTools.h"
+#include "MVVM/Extensions/ISectionOwnerExtension.h"
+#include "Decorations/IMovieSceneSectionProviderDecoration.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
+#include "IMovieSceneModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerUtilities)
 
 #define LOCTEXT_NAMESPACE "FSequencerUtilities"
+
+void FMovieScenePasteSectionsParams::AddTarget(
+	UMovieSceneTrack* Track,
+	int32 RowIndex,
+	UMovieSceneDecorationContainerObject* DecorationContainer,
+	UObject* PreferredDecoration)
+{
+	Tracks.Add(Track);
+	TrackRowIndices.Add(RowIndex);
+
+	if (DecorationContainer || PreferredDecoration)
+	{
+		DecorationTargets.Add({DecorationContainer, PreferredDecoration});
+	}
+}
 
 static void ResetCopiedTracksFlags(UMovieSceneTrack* Track)
 {
@@ -166,18 +186,18 @@ TSharedRef<SWidget> FSequencerUtilities::MakeAddButton(FText HoverText, FOnClick
 	return UE::Sequencer::MakeAddButton(HoverText, OnClicked, HoverState, IsEnabled);
 }
 
-void FSequencerUtilities::MakeTimeWarpMenuEntry(FMenuBuilder& MenuBuilder, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ITrackExtension> WeakTrackModel)
+void FSequencerUtilities::MakeTimeWarpMenuEntry(FMenuBuilder& MenuBuilder, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::FViewModel> WeakViewModel)
 {
 	using namespace UE::Sequencer;
 
-	TViewModelPtr<ITrackExtension> TrackModel = WeakTrackModel.Pin();
-	if (!TrackModel)
+	TViewModelPtr<ISectionOwnerExtension> SectionOwner = WeakViewModel.ImplicitPin();
+	if (!SectionOwner)
 	{
 		return;
 	}
 
 	TOptional<UClass*> CommonClass;
-	for (const TViewModelPtr<FSectionModel>& SectionModel : TrackModel->GetSectionModels().IterateSubList<FSectionModel>())
+	for (const TViewModelPtr<FSectionModel>& SectionModel : SectionOwner->GetSectionModels().IterateSubList<FSectionModel>())
 	{
 		UMovieSceneSection* Section = SectionModel->GetSection();
 		if (!Section)
@@ -213,7 +233,7 @@ void FSequencerUtilities::MakeTimeWarpMenuEntry(FMenuBuilder& MenuBuilder, UE::S
 	MenuBuilder.AddSubMenu(
 		TimeWarpLabel,
 		TimeWarpToolTip,
-		FNewMenuDelegate::CreateStatic(PopulateTimeWarpChannelSubMenu, WeakTrackModel)
+		FNewMenuDelegate::CreateStatic(PopulateTimeWarpChannelSubMenu, SectionOwner.AsWeak())
 	);
 }
 
@@ -271,34 +291,50 @@ void FSequencerUtilities::PopulateTimeWarpSubMenu(FMenuBuilder& MenuBuilder, TFu
 void FSequencerUtilities::PopulateTimeWarpChannelSubMenu(FMenuBuilder& MenuBuilder, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ITrackExtension> WeakTrackModel)
 {
 	using namespace UE::Sequencer;
+	TViewModelPtr<ISectionOwnerExtension> SectionOwner = WeakTrackModel.ImplicitPin();
+	return PopulateTimeWarpChannelSubMenu(MenuBuilder, SectionOwner.AsWeak());
+}
 
-	auto HandleTimeWarpSelection = [WeakTrackModel](TSubclassOf<UMovieSceneTimeWarpGetter> Class)
+void FSequencerUtilities::PopulateTimeWarpChannelSubMenu(FMenuBuilder& MenuBuilder, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ISectionOwnerExtension> WeakSectionOwner)
+{
+	using namespace UE::Sequencer;
+
+	auto HandleTimeWarpSelection = [WeakSectionOwner](TSubclassOf<UMovieSceneTimeWarpGetter> Class)
 	{
-		TViewModelPtr<ITrackExtension> TrackModel = WeakTrackModel.Pin();
-		if (!TrackModel)
+		TViewModelPtr<ISectionOwnerExtension> SectionOwner = WeakSectionOwner.Pin();
+		if (!SectionOwner)
 		{
 			return;
 		}
 
+		// Snapshot the section list: the mutation loop below may re-enter the section owner's
+		// layout and re-parent these models, which must not happen while iterating them.
+		TArray<TSharedPtr<FSectionModel>> SectionsToModify;
+		for (const TViewModelPtr<FSectionModel>& SectionModel : SectionOwner->GetSectionModels().IterateSubList<FSectionModel>())
+		{
+			SectionsToModify.Add(SectionModel);
+		}
+
 		FScopedTransaction Transaction(LOCTEXT("ChangeTimeWarpType", "Changed Time Warp type"));
 
-		for (const TViewModelPtr<FSectionModel>& SectionModel : TrackModel->GetSectionModels().IterateSubList<FSectionModel>())
+		for (const TSharedPtr<FSectionModel>& SectionModel : SectionsToModify)
 		{
-			UMovieSceneSection*         Section = SectionModel->GetSection();
+			UMovieSceneSection*         Section = SectionModel ? SectionModel->GetSection() : nullptr;
 			FMovieSceneTimeWarpVariant* Variant = Section ? Section->GetTimeWarp() : nullptr;
 
 			if (Variant)
 			{
 				Section->Modify();
 
-				UMovieSceneTimeWarpGetter* Getter = NewObject<UMovieSceneTimeWarpGetter>(Section, Class.Get(), NAME_None, RF_Transactional);
-				Getter->InitializeDefaults();
+				UObject* GetterOuter = Section->GetTypedOuter<UMovieSceneSequence>();
+				UMovieSceneTimeWarpGetter* Getter = NewObject<UMovieSceneTimeWarpGetter>(GetterOuter ? GetterOuter : Section, Class.Get(), NAME_None, RF_Transactional);
+				Getter->InitializeDefaults(Section);
 
 				Variant->Set(Getter);
 
 				Section->InvalidateChannelProxy();
 
-				TViewModelPtr<IOutlinerExtension> Outliner = TrackModel.ImplicitCast();
+				TViewModelPtr<IOutlinerExtension> Outliner = SectionOwner.ImplicitCast();
 				if (Outliner && !Outliner->IsExpanded())
 				{
 					Outliner->SetExpansion(true);
@@ -963,7 +999,8 @@ FGuid FSequencerUtilities::CreateCamera(TSharedRef<ISequencer> Sequencer, const 
 		return CameraGuid;
 	}
 
-	UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
+	UObject* PlaybackContext = Sequencer->GetPlaybackContext();
+	UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
 	if (!World)
 	{
 		return CameraGuid;
@@ -1068,7 +1105,13 @@ FGuid FSequencerUtilities::CreateCameraWithRig(TSharedRef<ISequencer> Sequencer,
 	}
 
 	// Create a cine camera actor
-	UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
+	UObject* PlaybackContext = Sequencer->GetPlaybackContext();
+	UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
+	if (!World)
+	{
+		return CameraGuid;
+	}
+
 	OutActor = World->SpawnActor<ACineCameraActor>();
 
 	FString NewCameraName = MovieSceneHelpers::MakeUniqueSpawnableName(MovieScene, FName::NameToDisplayString(ACineCameraActor::StaticClass()->GetFName().ToString(), false));
@@ -1230,7 +1273,7 @@ TArray<FMovieSceneSpawnable*> FSequencerUtilities::ConvertToSpawnable(TSharedRef
 	{
 		FMovieScenePossessable* Possessable = MovieScene->FindPossessable(PossessableGuid);
 
-		UE_LOG(LogSequencer, Error, TEXT("Failed to convert %s to spawnable because there are no objects bound to it"), Possessable ? *Possessable->GetName() : TEXT(""));
+		UE_LOGF(LogSequencer, Error, "Failed to convert %ls to spawnable because there are no objects bound to it", Possessable ? *Possessable->GetName() : TEXT(""));
 	}
 	else if (FoundObjects.Num() > 1)
 	{
@@ -1400,40 +1443,44 @@ FMovieScenePossessable* FSequencerUtilities::ConvertToPossessable(TSharedRef<ISe
 		SpawnInfo.bDeferConstruction = true;
 		SpawnInfo.Template = SpawnableActorTemplate;
 
-		UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
-		AActor* PossessedActor = World->SpawnActor(Actor->GetClass(), &DefaultTransform, SpawnInfo);
+		UObject* PlaybackContext = Sequencer->GetPlaybackContext();
+		UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
+		if (World)
+		{
+			AActor* PossessedActor = World->SpawnActor(Actor->GetClass(), &DefaultTransform, SpawnInfo);
 
-		if (!PossessedActor)
-		{
-			return nullptr;
-		}
-
-		FString ActorLabel = Actor->GetActorLabel();
-		if (Spawnable)
-		{
-			ActorLabel = Spawnable->GetName();
-		}
-		else if (ExistingPossessable)
-		{
-			if (BindingReferences)
+			if (!PossessedActor)
 			{
-				// If we don't have multiple bound objects, use the Possessable name instead of the template label
-				if (BindingReferences->GetReferences(BindingGuid).Num() == 1)
+				return nullptr;
+			}
+
+			FString ActorLabel = Actor->GetActorLabel();
+			if (Spawnable)
+			{
+				ActorLabel = Spawnable->GetName();
+			}
+			else if (ExistingPossessable)
+			{
+				if (BindingReferences)
 				{
-					ActorLabel = ExistingPossessable->GetName();
+					// If we don't have multiple bound objects, use the Possessable name instead of the template label
+					if (BindingReferences->GetReferences(BindingGuid).Num() == 1)
+					{
+						ActorLabel = ExistingPossessable->GetName();
+					}
 				}
 			}
+
+			PossessedActor->SetActorLabel(ActorLabel);
+
+			const bool bIsDefaultTransform = true;
+			PossessedActor->FinishSpawning(DefaultTransform, bIsDefaultTransform);
+
+			// The transform needs to be set again for deferred construction and dynamic root components. Until the fix for: UE-67537
+			PossessedActor->SetActorTransform(DefaultTransform);
+
+			PossessedObject = PossessedActor;
 		}
-
-		PossessedActor->SetActorLabel(ActorLabel);
-
-		const bool bIsDefaultTransform = true;
-		PossessedActor->FinishSpawning(DefaultTransform, bIsDefaultTransform);
-
-		// The transform needs to be set again for deferred construction and dynamic root components. Until the fix for: UE-67537
-		PossessedActor->SetActorTransform(DefaultTransform);
-
-		PossessedObject = PossessedActor;
 	}
 
 	Sequence->Modify();
@@ -1726,7 +1773,7 @@ void ExportObjectsToText(const TArray<UObject*>& ObjectsToExport, FString& Expor
 			UObject* ThisOuter = ObjectToExport->GetOuter();
 			if (LastOuter != nullptr && ThisOuter != LastOuter)
 			{
-				UE_LOG(LogSequencer, Error, TEXT("Cannot copy objects from different outers. Only copying from %s"), *LastOuter->GetName());
+				UE_LOGF(LogSequencer, Error, "Cannot copy objects from different outers. Only copying from %ls", *LastOuter->GetName());
 				continue;
 			}
 			LastOuter = ThisOuter;
@@ -2292,6 +2339,233 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 
 	TArray<int32> SectionIndicesImported;
 
+	// Route decoration-hosted sections (e.g. mask sections inside
+	// UMovieSceneAnimationMaskDecoration) to their host decoration. Resolution:
+	//   A. A user-selected decoration on a target wins.
+	//   B. Otherwise, auto-create from a registered-compatible decoration class
+	//      on a target container. Decorations not registered for the container
+	//      class are never created.
+	// Hosted sections that find no compatible host are dropped, never falling
+	// through to the per-track loop.
+
+	struct FDecorationHostInfo
+	{
+		UClass* DecorationClass = nullptr;
+		TSubclassOf<UMovieSceneSection> HostedSectionClass;
+	};
+	TArray<FDecorationHostInfo> AllDecorationHosts;
+	{
+		TSet<UClass*> RegisteredDecorationClasses;
+		IMovieSceneModule::Get().GetAllRegisteredDecorationClasses(RegisteredDecorationClasses);
+		for (UClass* TestClass : RegisteredDecorationClasses)
+		{
+			if (!TestClass || !TestClass->ImplementsInterface(UMovieSceneSectionProviderDecoration::StaticClass()))
+			{
+				continue;
+			}
+			IMovieSceneSectionProviderDecoration* Provider = Cast<IMovieSceneSectionProviderDecoration>(TestClass->GetDefaultObject());
+			if (!Provider || !Provider->SupportsMultipleSections())
+			{
+				continue;
+			}
+			TSubclassOf<UMovieSceneSection> Hosted = Provider->GetHostedSectionClass();
+			if (!*Hosted)
+			{
+				continue;
+			}
+			AllDecorationHosts.Add({TestClass, Hosted});
+		}
+	}
+
+	auto IsDecorationHostedSectionClass = [&](UClass* SectionClass) -> bool
+	{
+		for (const FDecorationHostInfo& Host : AllDecorationHosts)
+		{
+			if (SectionClass->IsChildOf(*Host.HostedSectionClass))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	// Resolve per-track containers up-front so callers that pass plain Tracks
+	// without explicit DecorationTargets still benefit (e.g. anim mixer track
+	// returns its layer for a row).
+	TArray<FMovieScenePasteDecorationTarget> ResolvedDecorationTargets = PasteSectionsParams.DecorationTargets;
+	for (int32 Index = 0; Index < PasteSectionsParams.Tracks.Num(); ++Index)
+	{
+		UMovieSceneTrack* Track = PasteSectionsParams.Tracks[Index];
+		if (!Track)
+		{
+			continue;
+		}
+
+		int32 TargetRowIndex = INDEX_NONE;
+		if (PasteSectionsParams.TrackRowIndices.Num() == PasteSectionsParams.Tracks.Num())
+		{
+			TargetRowIndex = PasteSectionsParams.TrackRowIndices[Index];
+		}
+		else if (PasteSectionsParams.TrackRowIndices.Num() == 1)
+		{
+			TargetRowIndex = PasteSectionsParams.TrackRowIndices[0];
+		}
+
+		if (UMovieSceneDecorationContainerObject* RowContainer = Track->GetDecorationContainerForRow(TargetRowIndex))
+		{
+			const bool bAlreadyPresent = ResolvedDecorationTargets.ContainsByPredicate(
+				[RowContainer](const FMovieScenePasteDecorationTarget& Target) { return Target.Container == RowContainer; });
+			if (!bAlreadyPresent)
+			{
+				ResolvedDecorationTargets.Add({RowContainer, nullptr});
+			}
+		}
+	}
+
+	TArray<UMovieSceneSection*> RoutedToDecoration;
+	TArray<UMovieSceneSection*> HostedButOrphaned;
+	for (UMovieSceneSection* Section : ImportedSections)
+	{
+		UClass* SectionClass = Section->GetClass();
+		if (!IsDecorationHostedSectionClass(SectionClass))
+		{
+			continue;
+		}
+
+		UObject* HostDecoration = nullptr;
+		UMovieSceneDecorationContainerObject* HostContainer = nullptr;
+		UClass* MatchedDecorationClass = nullptr;
+
+		// User-selected decoration wins over auto-create.
+		for (const FMovieScenePasteDecorationTarget& Target : ResolvedDecorationTargets)
+		{
+			if (!Target.PreferredDecoration)
+			{
+				continue;
+			}
+			IMovieSceneSectionProviderDecoration* Provider = Cast<IMovieSceneSectionProviderDecoration>(Target.PreferredDecoration.Get());
+			if (!Provider)
+			{
+				continue;
+			}
+			TSubclassOf<UMovieSceneSection> Hosted = Provider->GetHostedSectionClass();
+			if (!*Hosted)
+			{
+				continue;
+			}
+			if (SectionClass->IsChildOf(*Hosted))
+			{
+				HostDecoration = Target.PreferredDecoration.Get();
+				HostContainer = Target.Container.Get();
+				MatchedDecorationClass = Target.PreferredDecoration->GetClass();
+				break;
+			}
+		}
+
+		// Auto-create on a registered-compatible target container.
+		if (!HostDecoration)
+		{
+			for (const FMovieScenePasteDecorationTarget& Target : ResolvedDecorationTargets)
+			{
+				if (!Target.Container)
+				{
+					continue;
+				}
+
+				TSet<UClass*> CompatibleDecorations;
+				IMovieSceneModule::Get().GetCompatibleDecorationsForContainer(Target.Container.Get(), CompatibleDecorations);
+				for (UClass* DecorationClass : CompatibleDecorations)
+				{
+					if (!DecorationClass || !DecorationClass->ImplementsInterface(UMovieSceneSectionProviderDecoration::StaticClass()))
+					{
+						continue;
+					}
+					IMovieSceneSectionProviderDecoration* CDO = Cast<IMovieSceneSectionProviderDecoration>(DecorationClass->GetDefaultObject());
+					if (!CDO || !CDO->SupportsMultipleSections())
+					{
+						continue;
+					}
+					TSubclassOf<UMovieSceneSection> Hosted = CDO->GetHostedSectionClass();
+					if (!*Hosted)
+					{
+						continue;
+					}
+					if (SectionClass->IsChildOf(*Hosted))
+					{
+						HostContainer = Target.Container.Get();
+						MatchedDecorationClass = DecorationClass;
+						break;
+					}
+				}
+
+				if (HostContainer)
+				{
+					break;
+				}
+			}
+		}
+
+		if (!HostDecoration && !HostContainer)
+		{
+			HostedButOrphaned.Add(Section);
+			continue;
+		}
+
+		if (!HostDecoration)
+		{
+			check(HostContainer && MatchedDecorationClass);
+			HostDecoration = HostContainer->FindDecoration(MatchedDecorationClass);
+			if (!HostDecoration)
+			{
+				HostContainer->Modify();
+				HostDecoration = HostContainer->GetOrCreateDecoration(MatchedDecorationClass);
+			}
+		}
+
+		IMovieSceneSectionProviderDecoration* HostProvider = Cast<IMovieSceneSectionProviderDecoration>(HostDecoration);
+		if (!HostProvider)
+		{
+			HostedButOrphaned.Add(Section);
+			continue;
+		}
+
+		Section->ClearFlags(RF_Transient);
+		Section->PostPaste();
+		if (!Section->Rename(nullptr, HostDecoration, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch))
+		{
+			HostedButOrphaned.Add(Section);
+			continue;
+		}
+
+		// Move before AddSection so any overlap fixup the decoration runs sees
+		// the destination range, not the source range.
+		if (Section->HasStartFrame() && FirstFrame.IsSet())
+		{
+			FFrameNumber NewStartFrame = PasteSectionsParams.Time.FrameNumber + (Section->GetInclusiveStartFrame() - FirstFrame.GetValue());
+			FFrameNumber Delta = NewStartFrame - Section->GetInclusiveStartFrame();
+			if (Delta != 0)
+			{
+				Section->MoveSection(Delta);
+			}
+		}
+
+		HostProvider->AddSection(Section);
+
+		RoutedToDecoration.Add(Section);
+		OutSections.Add(Section);
+	}
+
+	for (UMovieSceneSection* Section : RoutedToDecoration)
+	{
+		ImportedSections.Remove(Section);
+	}
+	for (UMovieSceneSection* Section : HostedButOrphaned)
+	{
+		UE_LOGF(LogSequencer, Error, "Could not paste section of type %ls: no compatible decoration host on the paste target.",
+			*Section->GetClass()->GetName());
+		ImportedSections.Remove(Section);
+	}
+
 	for (int32 Index = 0; Index < PasteSectionsParams.Tracks.Num(); ++Index)
 	{
 		UMovieSceneTrack* Track = PasteSectionsParams.Tracks[Index];
@@ -2312,15 +2586,19 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 
 			int32 RowIndex = Section->GetRowIndex();
 
-			// If there is only 1 track to paste onto, paste the sections all onto the that track's row index
+			// If there is only 1 track row index, paste all sections onto that row.
+			// INDEX_NONE means "no override / no filter" -- keep section's source row.
 			if (PasteSectionsParams.TrackRowIndices.Num() == 1)
 			{
-				RowIndex = PasteSectionsParams.TrackRowIndices[0];
+				if (PasteSectionsParams.TrackRowIndices[0] != INDEX_NONE)
+				{
+					RowIndex = PasteSectionsParams.TrackRowIndices[0];
+				}
 			}
-			// Otherwise if pasting onto multiple track rows, paste onto the same row index as the copied section
 			else if (Index < PasteSectionsParams.TrackRowIndices.Num())
 			{
-				if (PasteSectionsParams.TrackRowIndices[Index] != Section->GetRowIndex())
+				const int32 OverrideRowIndex = PasteSectionsParams.TrackRowIndices[Index];
+				if (OverrideRowIndex != INDEX_NONE && OverrideRowIndex != Section->GetRowIndex())
 				{
 					continue;
 				}
@@ -2346,7 +2624,13 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 			if (Section->HasStartFrame())
 			{
 				FFrameNumber NewStartFrame = PasteSectionsParams.Time.FrameNumber + (Section->GetInclusiveStartFrame() - FirstFrame.GetValue());
-				Section->MoveSection(NewStartFrame - Section->GetInclusiveStartFrame());
+				FFrameNumber Delta = NewStartFrame - Section->GetInclusiveStartFrame();
+				if (Delta != 0)
+				{
+					Section->MoveSection(Delta);
+					FMovieSceneSectionMovedParams MovedParams(EPropertyChangeType::ValueSet);
+					Track->OnSectionMoved(*Section, MovedParams);
+				}
 			}
 
 			if (!bAllowOverlap)
@@ -2354,7 +2638,7 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 				if (Section->OverlapsWithSections(Track->GetAllSections()))
 				{
 					Track->RemoveSection(*Section);
-					UE_LOG(LogSequencer, Error, TEXT("Could not paste section because it overlaps with existing sections and this track type does not allow overlaps"));
+					UE_LOGF(LogSequencer, Error, "Could not paste section because it overlaps with existing sections and this track type does not allow overlaps");
 					continue;
 				}
 			}
@@ -2364,33 +2648,7 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 		}
 
 		// Fix up rows after sections are in place
-		if (Track->SupportsMultipleRows())
-		{
-			// If any newly created section overlaps the previous sections, put all the sections on the max available row
-			// Find the  this section overlaps any previous sections, 
-			int32 MaxAvailableRowIndex = -1;
-			for (UMovieSceneSection* Section : OutSections)
-			{
-				if (!Track->SupportsType(Section->GetClass()))
-				{
-					continue;
-				}
-
-				if (MovieSceneToolHelpers::OverlapsSection(Track, Section, OutSections))
-				{
-					int32 AvailableRowIndex = MovieSceneToolHelpers::FindAvailableRowIndex(Track, Section, OutSections);
-					MaxAvailableRowIndex = FMath::Max(AvailableRowIndex, MaxAvailableRowIndex);
-				}
-			}
-
-			if (MaxAvailableRowIndex != -1)
-			{
-				for (UMovieSceneSection* Section : OutSections)
-				{
-					Section->SetRowIndex(MaxAvailableRowIndex);
-				}
-			}
-		}
+		Track->FixRowIndices();
 
 		// Remove sections that were pasted so that they aren't pasted again to another track
 		for (UMovieSceneSection* OutSection : OutSections)
@@ -2403,11 +2661,11 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 	{
 		if (!SectionIndicesImported.Contains(SectionIndex))
 		{
-			UE_LOG(LogSequencer, Error, TEXT("Could not paste section of type %s"), *ImportedSections[SectionIndex]->GetClass()->GetName());
+			UE_LOGF(LogSequencer, Error, "Could not paste section of type %ls", *ImportedSections[SectionIndex]->GetClass()->GetName());
 		}
 	}
 
-	if (SectionIndicesImported.Num() == 0)
+	if (SectionIndicesImported.Num() == 0 && RoutedToDecoration.Num() == 0)
 	{
 		FNotificationInfo Info(LOCTEXT("PasteSections_NothingPasted", "Can't paste section. No matching section types found."));
 		OutErrors.Add(Info);
@@ -2421,6 +2679,172 @@ bool FSequencerUtilities::CanPasteSections(const FString& TextToImport)
 {
 	FSectionObjectTextFactory SectionFactory;
 	return SectionFactory.CanCreateObjectsFromText(TextToImport);
+}
+
+/**
+ *
+ * Copy/paste decorations
+ *
+ */
+
+void FSequencerUtilities::CopyDecorations(const TArray<UObject*>& Decorations, FString& ExportedText)
+{
+	TArray<UObject*> Objects;
+	for (UObject* Decoration : Decorations)
+	{
+		if (Decoration)
+		{
+			Objects.Add(Decoration);
+		}
+	}
+
+	ExportObjectsToText(Objects, /*out*/ ExportedText);
+}
+
+class FDecorationObjectTextFactory : public FCustomizableTextObjectFactory
+{
+public:
+	FDecorationObjectTextFactory()
+		: FCustomizableTextObjectFactory(GWarn)
+	{
+	}
+
+	virtual bool CanCreateClass(UClass* InObjectClass, bool& bOmitSubObjs) const override
+	{
+		// Section-provider decorations only. Their inner section sub-objects
+		// must remain nested under the decoration's Begin Object block during
+		// import; accepting UMovieSceneSection here would hoist them to
+		// top-level and leave the decoration's section array dangling.
+		return InObjectClass->ImplementsInterface(UMovieSceneSectionProviderDecoration::StaticClass());
+	}
+
+	virtual void ProcessConstructedObject(UObject* NewObject) override
+	{
+		check(NewObject);
+		NewDecorations.Add(NewObject);
+	}
+
+public:
+	TArray<UObject*> NewDecorations;
+};
+
+static void ImportDecorationsFromText(const FString& TextToImport, /*out*/ TArray<UObject*>& ImportedDecorations)
+{
+	UPackage* TempPackage = NewObject<UPackage>(nullptr, TEXT("/Engine/Sequencer/Editor/Transient"), RF_Transient);
+	TempPackage->AddToRoot();
+
+	FDecorationObjectTextFactory Factory;
+	Factory.ProcessBuffer(TempPackage, RF_Transactional, TextToImport);
+
+	ImportedDecorations = Factory.NewDecorations;
+
+	TempPackage->RemoveFromRoot();
+}
+
+bool FSequencerUtilities::PasteDecorations(const FString& TextToImport, FMovieScenePasteDecorationsParams PasteDecorationsParams, TArray<UObject*>& OutDecorations, TArray<FNotificationInfo>& OutErrors)
+{
+	TArray<UObject*> SourceDecorations;
+	ImportDecorationsFromText(TextToImport, SourceDecorations);
+	if (SourceDecorations.Num() == 0)
+	{
+		return false;
+	}
+
+	if (PasteDecorationsParams.Containers.Num() == 0)
+	{
+		FNotificationInfo Info(LOCTEXT("PasteDecorations_NoTargets", "Can't paste decoration. No selected target to paste onto."));
+		OutErrors.Add(Info);
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("PasteDecorations", "Paste Decorations"));
+
+	int32 NumPasted = 0;
+	int32 NumIncompatible = 0;
+	int32 NumDuplicates = 0;
+
+	for (UMovieSceneDecorationContainerObject* Container : PasteDecorationsParams.Containers)
+	{
+		if (!Container)
+		{
+			continue;
+		}
+
+		TSet<UClass*> CompatibleDecorations;
+		IMovieSceneModule::Get().GetCompatibleDecorationsForContainer(Container, CompatibleDecorations);
+
+		for (UObject* SourceDecoration : SourceDecorations)
+		{
+			if (!SourceDecoration)
+			{
+				continue;
+			}
+
+			UClass* DecorationClass = SourceDecoration->GetClass();
+			if (!CompatibleDecorations.Contains(DecorationClass))
+			{
+				++NumIncompatible;
+				continue;
+			}
+
+			// Decorations are singletons today (FindDecoration / GetOrCreateDecoration are class-keyed).
+			if (Container->FindDecoration(DecorationClass) != nullptr)
+			{
+				++NumDuplicates;
+				continue;
+			}
+
+			Container->Modify();
+			UObject* NewDecoration = StaticDuplicateObject(SourceDecoration, Container);
+			NewDecoration->ClearFlags(RF_Transient);
+			ForEachObjectWithOuter(NewDecoration, [](UObject* InObject) {
+				if (!InObject->GetClass() || !InObject->GetClass()->HasAnyClassFlags(CLASS_Transient))
+				{
+					InObject->ClearFlags(RF_Transient);
+				}
+			});
+
+			if (IMovieSceneSectionProviderDecoration* Provider = Cast<IMovieSceneSectionProviderDecoration>(NewDecoration))
+			{
+				for (UMovieSceneSection* Section : Provider->GetSections())
+				{
+					if (Section)
+					{
+						Section->PostPaste();
+					}
+				}
+			}
+
+			Container->AddDecoration(NewDecoration);
+
+			OutDecorations.Add(NewDecoration);
+			++NumPasted;
+		}
+	}
+
+	if (NumPasted == 0)
+	{
+		FText Reason;
+		if (NumDuplicates > 0 && NumIncompatible == 0)
+		{
+			Reason = LOCTEXT("PasteDecorations_AlreadyExists", "Can't paste decoration. Target already has a decoration of that type.");
+		}
+		else
+		{
+			Reason = LOCTEXT("PasteDecorations_Incompatible", "Can't paste decoration. Target does not support that decoration type.");
+		}
+		FNotificationInfo Info(Reason);
+		OutErrors.Add(Info);
+		return false;
+	}
+
+	return true;
+}
+
+bool FSequencerUtilities::CanPasteDecorations(const FString& TextToImport)
+{
+	FDecorationObjectTextFactory Factory;
+	return Factory.CanCreateObjectsFromText(TextToImport);
 }
 
 /**
@@ -2561,7 +2985,8 @@ void FSequencerUtilities::CopyBindings(TSharedRef<ISequencer> Sequencer, const T
 
 void FSequencerUtilities::CopyBindings(TSharedRef<ISequencer> Sequencer, const TArray<FMovieSceneBindingProxy>& Bindings, const TArray<UMovieSceneFolder*>& InFolders, FOutputDevice& Ar)
 {
-	UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
+	UObject* PlaybackContext = Sequencer->GetPlaybackContext();
+	UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
 
 	TArray<UMovieSceneCopyableBinding*> Objects;
 	for (const FMovieSceneBindingProxy& ObjectBinding : Bindings)
@@ -2951,8 +3376,19 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 	if (bAllowCustom)
 	{
 		// In addition to the raw object, we also try spawning an actor from an actor factory if relevant, to give the custom binding an option to create from that as well
-		AActor* FactoryCreatedActorInstance = nullptr; 
-		UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
+		AActor* FactoryCreatedActorInstance = nullptr;
+
+		UWorld* World = nullptr;
+		if (Sequencer)
+		{
+			UObject* PlaybackContext = Sequencer->GetPlaybackContext();
+			World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
+		}
+		else
+		{
+			World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
+		}
+
 		if (InObject && !InObject->IsA<AActor>())
 		{
 			// Workaround for a bug in UActorFactoryBlueprint- the actor factory will claim it can create an actor for a blueprint generated class, but then fail to do so
@@ -2990,7 +3426,7 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 			}
 		}
 		NewBindingID = TryCreateCustomBinding(Sequencer, InObject, FactoryCreatedActorInstance, BindingReferences, InParams, OwnerMovieScene, bSpawnable, bReplaceable);
-		if (FactoryCreatedActorInstance)
+		if (FactoryCreatedActorInstance && World)
 		{
 			const bool bNetForce = false;
 			const bool bShouldModifyLevel = false;
@@ -3094,14 +3530,15 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 			FString CurrentName = (Index == ObjectsToPossess.Num()-1 && InParams.BindingNameOverride.Len() != 0)
 				? InParams.BindingNameOverride
 				: CurrentObject ? Schema->GetPrettyName(CurrentObject).ToString() : TEXT("EmptyBinding");
-			UClass* CurrentClass = CurrentObject ? CurrentObject->GetClass() : UObject::StaticClass();
+			UClass* CurrentClass = CurrentObject ? CurrentObject->GetClass() : nullptr;
 
 			NewID = OwnerMovieScene->AddPossessable(CurrentName, CurrentClass);
 			NewPossessable = OwnerMovieScene->FindPossessable(NewID);
 		}
 
 		// If we're not trying to replace a binding, and the object is a spawnable, try and bind to that first
-		if (InParams.ReplacementGuid.IsValid() || (Sequencer && (!CurrentObject || !NewPossessable->BindSpawnableObject(Sequencer->GetFocusedTemplateID(), CurrentObject, Sequencer->GetSharedPlaybackState()))))
+		if (InParams.ReplacementGuid.IsValid()
+			|| (Sequencer && (!CurrentObject || !NewPossessable->BindSpawnableObject(Sequencer->GetFocusedTemplateID(), CurrentObject, Sequencer->GetSharedPlaybackState()))))
 		{
 			FUniversalObjectLocator Locator;
 			if (CurrentObject && (!OwnerSequence->MakeLocatorForObject(CurrentObject, Context, Locator) || Locator.IsEmpty()))
@@ -3191,7 +3628,8 @@ bool FSequencerUtilities::PasteBindings(const FString& TextToImport, TSharedRef<
 
 	UMovieScene* RootMovieScene = Sequencer->GetRootMovieSceneSequence()->GetMovieScene();
 
-	UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
+	UObject* PlaybackContext = Sequencer->GetPlaybackContext();
+	UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
 
 	const FScopedTransaction Transaction(LOCTEXT("PasteBindings", "Paste Bindings"));
 
@@ -3347,6 +3785,18 @@ bool FSequencerUtilities::PasteBindings(const FString& TextToImport, TSharedRef<
 
 				if (World)
 				{
+					// If PastedActors are specified, replace the existing bound object name with the matching pasted actor path name
+					for (const TPair<FName, TObjectPtr<AActor>>& PastedActorPair : PasteBindingsParams.PastedActors)
+					{
+						for (FString& BoundObjectName : CopyableBinding->BoundObjectNames)
+						{
+							if (BoundObjectName == PastedActorPair.Key)
+							{
+								BoundObjectName = PastedActorPair.Value->GetPathName(World);
+							}
+						}
+					}
+
 					for (TActorIterator<AActor> ActorItr(World); ActorItr; ++ActorItr)
 					{
 						AActor* Actor = *ActorItr;
@@ -4342,6 +4792,78 @@ void FSequencerUtilities::RemoveActorsFromBinding(TSharedRef<ISequencer> Sequenc
 	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 }
 
+void FSequencerUtilities::RemoveAllBindings(TSharedRef<ISequencer> Sequencer, const FMovieSceneBindingProxy& ObjectBinding)
+{
+	UMovieSceneSequence* Sequence = ObjectBinding.Sequence;
+	UMovieScene* MovieScene = ObjectBinding.GetMovieScene();
+	if (!Sequence || !MovieScene)
+	{
+		return;
+	}
+
+	FScopedTransaction RemoveAllBindings(LOCTEXT("RemoveAllBindings", "Remove All Bound Objects"));
+
+	Sequence->Modify();
+	MovieScene->Modify();
+
+	FGuid Guid = ObjectBinding.BindingID;
+	Sequence->UnbindPossessableObjects(Guid);
+
+	Sequencer->RestorePreAnimatedState();
+
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+}
+
+void FSequencerUtilities::RemoveInvalidBindings(TSharedRef<ISequencer> Sequencer, const FMovieSceneBindingProxy& ObjectBinding)
+{
+	UMovieSceneSequence* Sequence = ObjectBinding.Sequence;
+	UMovieScene* MovieScene = ObjectBinding.GetMovieScene();
+	if (!Sequence || !MovieScene)
+	{
+		return;
+	}
+
+	FScopedTransaction RemoveInvalidBindings(LOCTEXT("RemoveMissing", "Remove Missing Objects"));
+
+	Sequence->Modify();
+	MovieScene->Modify();
+
+	FGuid Guid = ObjectBinding.BindingID;
+	Sequence->UnbindInvalidObjects(Guid, Sequencer->GetPlaybackContext());
+
+	// Update label
+	UClass* ActorClass = nullptr;
+
+	TArray<AActor*> ValidActors;
+	for (TWeakObjectPtr<> Ptr : Sequencer->FindObjectsInCurrentSequence(Guid))
+	{
+		if (AActor* Actor = Cast<AActor>(Ptr.Get()))
+		{
+			ActorClass = Actor->GetClass();
+			ValidActors.Add(Actor);
+		}
+	}
+
+	FMovieScenePossessable* Possessable = MovieScene->FindPossessable(Guid);
+	if (Possessable && ActorClass != nullptr && ValidActors.Num() != 0)
+	{
+		if (ValidActors.Num() > 1)
+		{
+			FString NewLabel = ActorClass->GetName() + FString::Printf(TEXT(" (%d)"), ValidActors.Num());
+
+			Possessable->SetName(NewLabel);
+		}
+		else
+		{
+			Possessable->SetName(ValidActors[0]->GetActorLabel());
+		}
+	}
+
+	Sequencer->RestorePreAnimatedState();
+
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+}
+
 struct FBakeData
 {
 	TArray<FVector> Locations;
@@ -4403,20 +4925,20 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 	UMovieScene* FocusedMovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
 	if (!FocusedMovieScene)
 	{
-		UE_LOG(LogSequencer, Warning, TEXT("Bake Transform failed."));
+		UE_LOGF(LogSequencer, Warning, "Bake Transform failed.");
 		return false;
 	}
 
 	if (FocusedMovieScene->IsReadOnly())
 	{
-		UE_LOG(LogSequencer, Warning, TEXT("Bake Transform failed."));
+		UE_LOGF(LogSequencer, Warning, "Bake Transform failed.");
 		FSequencerUtilities::ShowReadOnlyError();
 		return false;
 	}
 
 	if (ObjectBindings.Num() == 0)
 	{
-		UE_LOG(LogSequencer, Warning, TEXT("Bake Transform failed."));
+		UE_LOGF(LogSequencer, Warning, "Bake Transform failed.");
 		return false;
 	}
 
@@ -4576,11 +5098,7 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 
 				if (bDisableSectionsAfterBaking)
 				{
-					for (UMovieSceneSection* ConstraintSection : ConstraintTrack->GetAllSections())
-					{
-						ConstraintSection->Modify();
-						ConstraintSection->SetIsActive(false);
-					}
+					MovieSceneHelpers::DisableTrack(ConstraintTrack);
 				}
 				else
 				{
@@ -4596,11 +5114,7 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 			{
 				if (bDisableSectionsAfterBaking)
 				{
-					for (UMovieSceneSection* TransformSection : TransformTrack->GetAllSections())
-					{
-						TransformSection->Modify();
-						TransformSection->SetIsActive(false);
-					}
+					MovieSceneHelpers::DisableTrack(TransformTrack);
 				}
 				else
 				{
@@ -4616,11 +5130,7 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 			{
 				if (bDisableSectionsAfterBaking)
 				{
-					for (UMovieSceneSection* CameraShakeSection : CameraShakeTrack->GetAllSections())
-					{
-						CameraShakeSection->Modify();
-						CameraShakeSection->SetIsActive(false);
-					}
+					MovieSceneHelpers::DisableTrack(CameraShakeTrack);
 				}
 				else
 				{
@@ -4917,7 +5427,9 @@ void UpdatePossessedClasses(UMovieScene* MovieScene, FMovieSceneSequenceIDRef Se
 	for (int32 Index = 0; Index < MovieScene->GetPossessableCount(); ++Index)
 	{
 		FMovieScenePossessable& Possessable = MovieScene->GetPossessable(Index);
-		if (Possessable.GetSpawnableObjectBindingID().GetGuid() == ObjectBindingID && Possessable.GetPossessedObjectClass() != ChosenClass)
+		const bool bIsSelf = Possessable.GetGuid() == ObjectBindingID;
+		const bool bTracksSpawnable = Possessable.GetSpawnableObjectBindingID().GetGuid() == ObjectBindingID;
+		if ((bIsSelf || bTracksSpawnable) && Possessable.GetPossessedObjectClass() != ChosenClass)
 		{
 			MovieScene->Modify();
 
@@ -5053,6 +5565,226 @@ UMovieSceneSequence* FSequencerUtilities::GetMovieSceneSequence(TSharedPtr<ISequ
 		return SubSection ? SubSection->GetSequence() : nullptr;
 	}
 	return InSequencer->GetRootMovieSceneSequence();
+}
+
+void FSequencerUtilities::SnapSectionsToTimelineUsingSourceTimecode(TSharedRef<ISequencer> Sequencer, const TArray<UMovieSceneSection*>& Sections)
+{
+	const UMovieScene* FocusedMovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
+	if (!FocusedMovieScene)
+	{
+		return;
+	}
+
+	if (FocusedMovieScene->IsReadOnly())
+	{
+		ShowReadOnlyError();
+		return;
+	}
+
+	FScopedTransaction SnapSectionsToTimelineUsingSourceTimecodeTransaction(LOCTEXT("SnapSectionsToTimelineUsingSourceTimecode_Transaction", "Snap Sections to Timeline using Source Timecode"));
+	bool bAnythingChanged = false;
+
+	const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
+	const FFrameRate DisplayRate = Sequencer->GetFocusedDisplayRate();
+
+	for (UMovieSceneSection* Section : Sections)
+	{
+		if (!Section || !Section->HasStartFrame())
+		{
+			continue;
+		}
+
+		const FTimecode SectionSourceTimecode = Section->TimecodeSource.Timecode;
+		if (SectionSourceTimecode == FTimecode())
+		{
+			// Do not move sections with default values for source timecode.
+			continue;
+		}
+
+		const FFrameNumber SectionSourceStartFrameNumber = SectionSourceTimecode.ToFrameNumber(DisplayRate);
+
+		// Account for any trimming at the start of the section when computing the
+		// target frame number to move this section to.
+		const FFrameNumber SectionOffsetFrames = Section->GetOffsetTime().Get(FFrameTime()).FloorToFrame();
+		const FFrameNumber TargetFrameNumber = SectionSourceStartFrameNumber + SectionOffsetFrames;
+
+		const FFrameNumber SectionCurrentStartFrameNumber = Section->GetInclusiveStartFrame();
+
+		const FFrameNumber Delta = -(SectionCurrentStartFrameNumber - ConvertFrameTime(TargetFrameNumber, DisplayRate, TickResolution).GetFrame().Value);
+
+		Section->MoveSection(Delta);
+
+		bAnythingChanged |= (Delta.Value != 0);
+	}
+
+	if (bAnythingChanged)
+	{
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	}
+}
+
+void FSequencerUtilities::SyncSectionsUsingSourceTimecode(TSharedRef<ISequencer> Sequencer, const TArray<UMovieSceneSection*>& Sections)
+{
+	const UMovieScene* FocusedMovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
+	if (!FocusedMovieScene)
+	{
+		return;
+	}
+
+	if (FocusedMovieScene->IsReadOnly())
+	{
+		ShowReadOnlyError();
+		return;
+	}
+
+	// Pull out all of the valid sections that have a start frame and verify
+	// we have at least two sections to sync.
+	TArray<UMovieSceneSection*> SectionsToSync;
+	for (UMovieSceneSection* Section : Sections)
+	{
+		if (Section && Section->HasStartFrame())
+		{
+			SectionsToSync.Add(Section);
+		}
+	}
+
+	if (SectionsToSync.Num() < 2)
+	{
+		return;
+	}
+
+	FScopedTransaction SyncSectionsUsingSourceTimecodeTransaction(LOCTEXT("SyncSectionsUsingSourceTimecode_Transaction", "Sync Sections Using Source Timecode"));
+	bool bAnythingChanged = false;
+
+	const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
+	const FFrameRate DisplayRate = Sequencer->GetFocusedDisplayRate();
+
+	const UMovieSceneSection* FirstSection = SectionsToSync[0];
+	const FFrameNumber FirstSectionSourceTimecode = FirstSection->TimecodeSource.Timecode.ToFrameNumber(DisplayRate);
+
+	const FFrameNumber FirstSectionCurrentStartFrame = FirstSection->GetInclusiveStartFrame();
+	const FFrameNumber FirstSectionOffsetFrames = FirstSection->GetOffsetTime().Get(FFrameTime()).FloorToFrame();
+	SectionsToSync.RemoveAt(0);
+
+	for (UMovieSceneSection* Section : SectionsToSync)
+	{
+		const FFrameNumber SectionSourceTimecode = Section->TimecodeSource.Timecode.ToFrameNumber(DisplayRate);
+		const FFrameNumber SectionCurrentStartFrame = Section->GetInclusiveStartFrame();
+		const FFrameNumber SectionOffsetFrames = Section->GetOffsetTime().Get(FFrameTime()).FloorToFrame();
+
+		const FFrameNumber TimecodeDelta = ConvertFrameTime(SectionSourceTimecode - FirstSectionSourceTimecode, DisplayRate, TickResolution).GetFrame().Value;
+		const FFrameNumber CurrentDelta = (SectionCurrentStartFrame - SectionOffsetFrames) - (FirstSectionCurrentStartFrame - FirstSectionOffsetFrames);
+		const FFrameNumber Delta = -CurrentDelta + TimecodeDelta;
+
+		Section->MoveSection(Delta);
+
+		bAnythingChanged |= (Delta.Value != 0);
+	}
+
+	if (bAnythingChanged)
+	{
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	}
+}
+
+void FSequencerUtilities::FixActorReferences(TSharedRef<ISequencer> Sequencer)
+{
+	UObject* PlaybackContext = Sequencer->GetPlaybackContext();
+	if (!PlaybackContext)
+	{
+		return;
+	}
+
+	UWorld* World = PlaybackContext->GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	UMovieSceneSequence* FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+	if (!FocusedSequence)
+	{
+		return;
+	}
+
+	UMovieScene* FocusedMovieScene = FocusedSequence->GetMovieScene();
+	if (!FocusedMovieScene)
+	{
+		return;
+	}
+
+	if (FocusedMovieScene->IsReadOnly())
+	{
+		ShowReadOnlyError();
+		return;
+	}
+
+	FScopedTransaction FixActorReferencesTransaction(LOCTEXT("FixActorReferences", "Fix Actor References"));
+
+	TMap<FString, AActor*> ActorNameToActorMap;
+
+	for (TActorIterator<AActor> ActorItr(World); ActorItr; ++ActorItr)
+	{
+		// Same as with the Object Iterator, access the subclass instance with the * or -> operators.
+		AActor* Actor = *ActorItr;
+		ActorNameToActorMap.Add(Actor->GetActorLabel(), Actor);
+	}
+
+	// Cache the possessables to fix up first since the bindings will change as the fix ups happen.
+	TArray<FMovieScenePossessable> ActorsPossessablesToFix;
+	for (int32 i = 0; i < FocusedMovieScene->GetPossessableCount(); i++)
+	{
+		FMovieScenePossessable& Possessable = FocusedMovieScene->GetPossessable(i);
+		// Possessables with parents are components so ignore them.
+		if (Possessable.GetParent().IsValid() == false)
+		{
+			bool bAnyValidBindings = false;
+			for (TWeakObjectPtr<> WeakObject : Sequencer->FindBoundObjects(Possessable.GetGuid(), Sequencer->GetFocusedTemplateID()))
+			{
+				if (WeakObject.IsValid())
+				{
+					bAnyValidBindings = true;
+					break;
+				}
+			}
+
+			if (!bAnyValidBindings)
+			{
+				ActorsPossessablesToFix.Add(Possessable);
+			}
+		}
+	}
+
+	// For the possessables to fix, look up the actors by name and reassign them if found.
+	TMap<FGuid, FGuid> OldGuidToNewGuidMap;
+	for (const FMovieScenePossessable& ActorPossessableToFix : ActorsPossessablesToFix)
+	{
+		AActor* ActorPtr = ActorNameToActorMap.FindRef(ActorPossessableToFix.GetName());
+		if (ActorPtr != nullptr)
+		{
+			FGuid OldGuid = ActorPossessableToFix.GetGuid();
+
+			// The actor might have an existing guid while the possessable with the same name might not. 
+			// In that case, make sure we also replace the existing guid with the new guid 
+			FGuid ExistingGuid = Sequencer->FindObjectId(*ActorPtr, Sequencer->GetFocusedTemplateID());
+
+			FGuid NewGuid = AssignActor(Sequencer, ActorPtr, ActorPossessableToFix.GetGuid());
+
+			OldGuidToNewGuidMap.Add(OldGuid, NewGuid);
+
+			if (ExistingGuid.IsValid())
+			{
+				OldGuidToNewGuidMap.Add(ExistingGuid, NewGuid);
+			}
+		}
+	}
+
+	for (TPair<FGuid, FGuid> GuidPair : OldGuidToNewGuidMap)
+	{
+		UpdateBindingIDs(Sequencer, GuidPair.Key, GuidPair.Value);
+	}
+
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 }
 
 void FOpenSequencerWatcher::DoStartup(TFunction<void()> StartupComplete)

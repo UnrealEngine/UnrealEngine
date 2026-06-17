@@ -27,7 +27,7 @@ class USocialDebugTools;
 
 enum ETravelType : int;
 
-#define ABORT_DURING_SHUTDOWN() if (IsEngineExitRequested() || bShutdownPending) { UE_LOG(LogParty, Log, TEXT("%s - Received callback during shutdown: IsEngineExitRequested=%s, bShutdownPending=%s."), ANSI_TO_TCHAR(__FUNCTION__), *LexToString(IsEngineExitRequested()), *LexToString(bShutdownPending)); return; }
+#define ABORT_DURING_SHUTDOWN() if (IsEngineExitRequested() || bShutdownPending) { UE_LOGF(LogParty, Log, "%ls - Received callback during shutdown: IsEngineExitRequested=%ls, bShutdownPending=%ls.", ANSI_TO_TCHAR(__FUNCTION__), *LexToString(IsEngineExitRequested()), *LexToString(bShutdownPending)); return; }
 
 /** Singleton manager at the top of the social framework */
 UCLASS(MinimalAPI, Within = GameInstance, Config = Game)
@@ -123,11 +123,20 @@ public:
 
 	UE_API virtual void NotifyPartyInitialized(USocialParty& Party);
 
-	/** Validates that the target user has valid join info for us to use and that we can join any party of the given type */
 	UE_DEPRECATED(5.6, "ValidateJoinTarget has been deprecated, use the overloaded one instead")
 	UE_API virtual FJoinPartyResult ValidateJoinTarget(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId) const;
-
+	UE_DEPRECATED(5.7, "Use ValidateJoinTarget that takes an options struct")
 	UE_API virtual FJoinPartyResult ValidateJoinTarget(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId, bool bCheckPlatformSession) const;
+	
+	struct FValidateJoinTargetOptions
+	{
+		/** Should we check the platform session for joinability info if the social user is on the same platform as us? */
+		bool bCheckPlatformSession = true;
+		/** Is this part of an active join flow? There may be stricter checks when this is false (eg, we don't want to show Join UI options), but if we get past that, we may want to continue with a best effort join attempt. */
+		bool bIsActivelyJoining = true;
+	};
+	/** Validates that the target user has valid join info for us to use and that we can join any party of the given type */
+	UE_API virtual FJoinPartyResult ValidateJoinTarget(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId, const FValidateJoinTargetOptions& ValidateOptions) const;
 	/** @return true if we can join an away user that has sent us an invitation */
 	UE_API bool CanAcceptInvitationsFromAwayUsers() const;
 
@@ -220,6 +229,7 @@ protected:
 
 	UE_API USocialParty* GetPartyInternal(const FOnlinePartyTypeId& PartyTypeId, bool bIncludeLeavingParties = false) const;
 
+	UE_API virtual void HandleWorldEstablished(UWorld* World);
 private:
 	UE_API UGameInstance& GetGameInstance() const;
 	UE_API USocialToolkit& CreateSocialToolkit(ULocalPlayer& OwningLocalPlayer, int32 LocalPlayerIndex);
@@ -236,7 +246,6 @@ private:
 private:	// Handlers
 	UE_API void HandleGameViewportInitialized();
 	UE_API void HandlePreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel);
-	UE_API void HandleWorldEstablished(UWorld* World);
 	UE_API void HandleLocalPlayerAdded(int32 LocalUserNum);
 	UE_API void HandleLocalPlayerRemoved(int32 LocalUserNum);
 	UE_API void HandleToolkitReset(int32 LocalUserNum);

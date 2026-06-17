@@ -18,7 +18,7 @@ public:
 	
 	FIKRigAnimInstanceProxy() = default;
 	FIKRigAnimInstanceProxy(UAnimInstance* InAnimInstance, FAnimNode_IKRig* IKRigNode);
-	virtual ~FIKRigAnimInstanceProxy() override {};
+	virtual ~FIKRigAnimInstanceProxy() override = default;
 
 	/** FAnimPreviewInstanceProxy interface */
 	virtual void Initialize(UAnimInstance* InAnimInstance) override;

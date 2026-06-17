@@ -6,6 +6,7 @@
 #include "EditorViewportClient.h"
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "Framework/Application/SlateApplication.h"
 
 namespace UE::Editor::ViewportInteractions::Private
 {
@@ -26,17 +27,32 @@ namespace UE::Editor::ViewportInteractions::Private
 
 UViewportCameraTranslateInteraction::UViewportCameraTranslateInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::CameraTranslate;
-	InteractionName = TEXT("Camera Translate");
+	InteractionName = UE::Editor::ViewportInteractions::CameraTranslate;
+	Groups = { UE::Editor::ViewportInteractions::CameraFly };
 
 	// Camera translate
 	UKeyInputBehavior* KeyInputBehavior = NewObject<UKeyInputBehavior>();
 	KeyInputBehavior->Initialize(this, GetKeys());
 	KeyInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
 	KeyInputBehavior->bRequireAllKeys = false;
-	KeyInputBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputDeviceState) {
-		bool bResult = true;
+	KeyInputBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputDeviceState) 
+	{
+		if (FInputDeviceState::IsAltKeyDown(InputDeviceState) || FInputDeviceState::IsCtrlKeyDown(InputDeviceState)
+			|| FInputDeviceState::IsShiftKeyDown(InputDeviceState) || FInputDeviceState::IsCmdKeyDown(InputDeviceState))
+		{
+			return false;
+		}
 
+		bool bResult = true;
+		
+		if (FEditorViewportClient* ViewportClient = GetEditorViewportClient())
+		{
+			if (ViewportClient->IsCameraLocked())
+			{
+				return false;
+			}
+		}
+		
 		if (InputDeviceState.InputDevice == EInputDevices::Keyboard)
 		{
 			using namespace UE::Editor::ViewportInteractions;
@@ -53,11 +69,27 @@ UViewportCameraTranslateInteraction::UViewportCameraTranslateInteraction()
 				CommandMatchesKey(FViewportNavigationCommands::Get().LocalUp, ActiveKey) ||
 				CommandMatchesKey(FViewportNavigationCommands::Get().LocalDown, ActiveKey))
 			{
-				bResult = IsMouseLooking(); 
+				bool bIsGizmoDragging = false;
+				if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
+				{
+					bIsGizmoDragging = BehaviorSource->IsGizmoDragging();
+				}
+
+				bResult = IsAnyMouseButtonDown() && !bIsGizmoDragging;
+				// If a mouse button is down, but mouse hasn't been dragged yet, we need to tell the behavior source that
+				// User is performing mouse look or at least camera movement. This also prevents regular clicks from performing their action on button release
+				// e.g. we don't want a RMB release to summon a context menu after mouse looking
+				if (bResult)
+				{
+					if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
+					{
+						BehaviorSource->SetIsMouseLooking(!BehaviorSource->IsGizmoDragging());
+					}
+				}
 			}
 		}
 
-		return bResult;
+		return bResult || FSlateApplication::Get().IsUsingTrackpad();
 	};
 	KeyInputBehaviorWeak = KeyInputBehavior;
 
@@ -70,6 +102,17 @@ void UViewportCameraTranslateInteraction::OnForceEndCapture()
 
 void UViewportCameraTranslateInteraction::Tick(float InDeltaTime) const
 {
+	UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource();
+	if (!BehaviorSource)
+	{
+		return;
+	}
+
+	if (BehaviorSource->IsGizmoDragging())
+	{
+		return;
+	}
+
 	using namespace UE::Editor::ViewportInteractions::Private;
 
 	constexpr float ImpulseValue = 1.0f;
@@ -131,6 +174,8 @@ void UViewportCameraTranslateInteraction::Tick(float InDeltaTime) const
 
 	if (ForwardBackwardImpulse != 0 || RightLeftImpulse != 0 || WorldUpDownImpulse != 0 || LocalUpDownImpulse != 0)
 	{
+		BehaviorSource->SetCameraHasMoved(true);
+
 		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
 		{
 			if (FViewportClientNavigationHelper* NavigationHelper = EditorViewportClient->GetViewportNavigationHelper())

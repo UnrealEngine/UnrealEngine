@@ -101,7 +101,7 @@ private:
 	/** Base entry that is used to temporarily store token data for later consolidation */
 	struct FTokenEntry
 	{
-		virtual ~FTokenEntry() {}
+		virtual ~FTokenEntry() = default;
 
 		/**
 		 * Consolidate this token into the specified array of stacks, one per actuator type

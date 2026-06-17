@@ -5,12 +5,12 @@
 
 #include "PVDebugVisualizationBase.h"
 
+#include "DataTypes/PVData.h"
+
 struct FManagedArrayCollection;
 struct FPVVisualizationSettings;
 class FPVDebugVisualizationBase;
 struct FPCGSceneSetupParams;
-class UPVData;
-enum class EPVDebugType;
 
 struct FVisualizerDrawContext
 {
@@ -23,7 +23,17 @@ struct FVisualizerDrawContext
 class FPVDebugVisualizer
 {
 public:
-	static void Draw(const UPVData* InData,FPCGSceneSetupParams& InOutParams);
+	static void DrawDebugVisualizations(const TArray<FPVVisualizationSettings>& VisualizationSettings, const FManagedArrayCollection& Collection, FPCGSceneSetupParams& InOutParams);
+	static void DrawDebugParams(const TArray<FPVParamDebuggerSettings>& ParamDebugVisualizationSettings, bool bAutoFocusLoopDebug, FPCGSceneSetupParams& InOutParams);
+
 private:
-	static FPVDebugVisualizationPtr CreateVisualizer(EPVDebugType InDebugType);
+	static void VisualizeDebuggerParam(
+		FPCGSceneSetupParams& InOutParams,
+		const FPVParamDebuggerSettings& Settings,
+		UPVLineBatchComponent* LineBatcher,
+		FLinearColor Color,
+		FBox& BoundingBox
+	);
+
+	static FPVDebugVisualizationPtr CreateVisualizer(const FPVVisualizationSettings& InSettings);
 };

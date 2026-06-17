@@ -51,7 +51,9 @@ namespace UE::RivermaxCore::Private
     typedef void (*PFNRMX_SET_EVENT_CHANNEL_HANDLE)(rmx_event_channel_params * params, rmx_event_channel_handle * handle);
     typedef rmx_status (*PFNRMX_ESTABLISH_EVENT_CHANNEL)(rmx_event_channel_params * params);
     typedef void (*PFNRMX_INIT_NOTIFICATION)(rmx_notification_params * params, rmx_stream_id id);
+#if PLATFORM_WINDOWS
     typedef void (*PFNRMX_SET_NOTIFICATION_OVERLAPPED)(rmx_notification_params * params, OVERLAPPED * overlapped);
+#endif // PLATFORM_WINDOWS
     typedef rmx_status (*PFNRMX_REQUEST_NOTIFICATION)(rmx_notification_params * params);
     typedef void (*PFNRMX_INIT_MEM_REGISTRY)(rmx_mem_reg_params * params, const rmx_device_iface * device_iface);
     typedef void (*PFNRMX_SET_MEM_REGISTRY_OPTION)(rmx_mem_reg_params * params, rmx_mem_reg_params_option option);
@@ -187,7 +189,9 @@ namespace UE::RivermaxCore::Private
         PFNRMX_SET_EVENT_CHANNEL_HANDLE rmx_set_event_channel_handle;
         PFNRMX_ESTABLISH_EVENT_CHANNEL rmx_establish_event_channel;
         PFNRMX_INIT_NOTIFICATION rmx_init_notification;
+#if PLATFORM_WINDOWS
         PFNRMX_SET_NOTIFICATION_OVERLAPPED rmx_set_notification_overlapped;
+#endif // PLATFORM_WINDOWS
         PFNRMX_REQUEST_NOTIFICATION rmx_request_notification;
         PFNRMX_INIT_MEM_REGISTRY rmx_init_mem_registry;
         PFNRMX_SET_MEM_REGISTRY_OPTION rmx_set_mem_registry_option;

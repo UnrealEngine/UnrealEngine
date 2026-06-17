@@ -8,13 +8,14 @@
 #include "Containers/EnumAsByte.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/DateTime.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 
 namespace ERangeBoundTypes
 {
 	/**
 	 * Enumerates the valid types of range bounds.
 	 */
-	enum Type
+	enum Type : int
 	{
 		/** The range excludes the bound. */
 		Exclusive,
@@ -26,6 +27,10 @@ namespace ERangeBoundTypes
 		Open
 	};
 }
+
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<ERangeBoundTypes::Type>();
+#endif
 
 
 /**

@@ -129,7 +129,7 @@ UE_INTERNAL struct FAssetHeaderPatcher
 
 		// String mappings are only used for best-effort replacements. These will be error-prone 
 		// and we should strive for more structured data formats to guard against errors here
-		TMap<FString, FString> StringReplacements;	
+		TMap<FString, FString> VerseStringReplacements;	
 		TMap<FString, FString> StringMountReplacements;
 	};
 

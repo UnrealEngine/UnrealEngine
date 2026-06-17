@@ -13,7 +13,7 @@ namespace physx
 /** This interface allows plugins to sync between physx sim results and Unreal Engine data. */
 struct FCustomPhysXSyncActors
 {
-	virtual ~FCustomPhysXSyncActors() {}
+	virtual ~FCustomPhysXSyncActors() = default;
 
 	/** Syncing between PhysX and Unreal Engine can be tricky. The challenge is that PhysX gives us an array of raw pointers that require updating. However, Unreal Engine has many mechanisms for triggering arbitrary callbacks.
 	  * Since the callbacks can invalidate the PhysX data it's critical to break the update into two steps.
@@ -43,7 +43,7 @@ struct FCustomPhysXPayload
 	{
 	}
 
-	virtual ~FCustomPhysXPayload(){}
+	virtual ~FCustomPhysXPayload()= default;
 	
 	virtual TWeakObjectPtr<UPrimitiveComponent> GetOwningComponent() const = 0;
 	virtual int32 GetItemIndex() const = 0;

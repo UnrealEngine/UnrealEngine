@@ -8,10 +8,13 @@ namespace UnrealBuildTool.Rules
 	{
 		public PixelStreaming2Editor(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+			
 			var EngineDir = Path.GetFullPath(Target.RelativeEnginePath);
 
 			PrivateDependencyModuleNames.AddRange(new string[]
 			{
+				"AssetDefinition",
 				"Core",
 				"CoreUObject",
 				"Engine",

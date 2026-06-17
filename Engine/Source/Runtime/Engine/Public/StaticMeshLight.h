@@ -131,7 +131,7 @@ public:
 
 	virtual FString GetDescription() const override
 	{
-		return FString(TEXT("SMTextureMapping"));
+		return FString("SMTextureMapping");
 	}
 
 	/** Whether or not this mapping should be processed or imported */

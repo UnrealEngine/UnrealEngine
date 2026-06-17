@@ -8,6 +8,8 @@
 #include "IElectraDecodersModule.h"
 #include "PlatformElectraDecoders.h"
 
+#include "Utils/ElectraCodecFormatUtils.h"
+
 // Common codecs
 #include "ElectraMediaMP3Decoder.h"
 
@@ -21,6 +23,7 @@ class FElectraDecodersModule : public IElectraDecodersModule
 public:
 	void StartupModule() override
 	{
+		FElectraCodecFormatUtilsModularFeature::Startup();
 		FPlatformElectraDecoders::Startup();
 		FElectraMediaMP3Decoder::Startup();
 	}
@@ -29,6 +32,7 @@ public:
 	{
 		FElectraMediaMP3Decoder::Shutdown();
 		FPlatformElectraDecoders::Shutdown();
+		FElectraCodecFormatUtilsModularFeature::Shutdown();
 	}
 
 	bool SupportsDynamicReloading() override

@@ -196,9 +196,9 @@ const UDataprepActionAsset* UDataprepAsset::GetAction(int32 Index) const
 	}
 	else
 	{
-		UE_LOG( LogDataprepCore
+		UE_LOGF( LogDataprepCore
 			, Error
-			, TEXT("The action to retrieve is out of bound. (Passed index: %d, Number of actions: %d, Dataprepsset: %s)")
+			, "The action to retrieve is out of bound. (Passed index: %d, Number of actions: %d, Dataprepsset: %ls)"
 			, Index
 			, ActionAssets.Num()
 			, *GetPathName()
@@ -319,7 +319,7 @@ int32 UDataprepAsset::AddAction(const UDataprepActionAsset* InAction)
 		return ActionAssets.Num() - 1;
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::AddAction: The action is invalid") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::AddAction: The action is invalid" );
 	ensure(false);
 
 	// Invalid
@@ -383,7 +383,7 @@ int32 UDataprepAsset::AddActions(const TArray<const UDataprepActionAsset*>& InAc
 		}
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::AddActions: None of the action steps is invalid") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::AddActions: None of the action steps is invalid" );
 	ensure(false);
 
 	// Invalid
@@ -408,7 +408,7 @@ int32 UDataprepAsset::AddAction(const TArray<const UDataprepActionStep*>& InActi
 		return ActionAssets.Num() - 1;
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::AddActionSteps: None of the action steps is invalid") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::AddActionSteps: None of the action steps is invalid" );
 	ensure(false);
 
 	// Invalid
@@ -419,7 +419,7 @@ bool UDataprepAsset::InsertAction(const UDataprepActionAsset* InAction, int32 In
 {
 	if( !( Index >= 0 && Index <= ActionAssets.Num() ) )
 	{
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::InsertAction: The index is invalid") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::InsertAction: The index is invalid" );
 		return false;
 	}
 
@@ -438,7 +438,7 @@ bool UDataprepAsset::InsertAction(const UDataprepActionAsset* InAction, int32 In
 		return true;
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::InsertAction: The action is invalid") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::InsertAction: The action is invalid" );
 	ensure(false);
 
 	// Invalid
@@ -449,7 +449,7 @@ bool UDataprepAsset::InsertActions(const TArray<const UDataprepActionAsset*>& In
 {
 	if(!ActionAssets.IsValidIndex(Index))
 	{
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::InsertActions: The index is invalid") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::InsertActions: The index is invalid" );
 		return false;
 	}
 
@@ -484,7 +484,7 @@ bool UDataprepAsset::InsertActions(const TArray<const UDataprepActionAsset*>& In
 		}
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::InsertActions: one of the actions is invalid") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::InsertActions: one of the actions is invalid" );
 	ensure(false);
 
 	// Invalid
@@ -506,7 +506,7 @@ bool UDataprepAsset::InsertAction(int32 Index)
 		return true;
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::AddAction: The index is invalid") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::AddAction: The index is invalid" );
 	ensure(false);
 	return false;
 }
@@ -533,7 +533,7 @@ bool UDataprepAsset::InsertAction(const TArray<const UDataprepActionStep*>& InAc
 		}
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::InsertAction: One of the action steps is invalid or the index is invalid") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::InsertAction: One of the action steps is invalid or the index is invalid" );
 	ensure(false);
 
 	// Invalid
@@ -544,7 +544,7 @@ bool UDataprepAsset::MoveAction(int32 SourceIndex, int32 DestinationIndex)
 {
 	if ( SourceIndex == DestinationIndex )
 	{
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::MoveAction: Nothing done. Moving to current location") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::MoveAction: Nothing done. Moving to current location" );
 		return true;
 	}
 
@@ -552,12 +552,12 @@ bool UDataprepAsset::MoveAction(int32 SourceIndex, int32 DestinationIndex)
 	{
 		if ( !ActionAssets.IsValidIndex( SourceIndex ) )
 		{
-			UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::MoveAction: The source index is out of range") );
+			UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::MoveAction: The source index is out of range" );
 		}
 
 		if ( !ActionAssets.IsValidIndex( DestinationIndex ) )
 		{
-			UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::MoveAction: The destination index is out of range") );
+			UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::MoveAction: The destination index is out of range" );
 		}
 		return false;
 	}
@@ -578,18 +578,18 @@ bool UDataprepAsset::MoveActions(int32 FirstIndex, int32 Count, int32 MovePositi
 {
 	if ( MovePositions == 0 )
 	{
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::MoveAction: Nothing done. Moving to current location") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::MoveAction: Nothing done. Moving to current location" );
 		return true;
 	}
 
 	if ( !ActionAssets.IsValidIndex( FirstIndex ) || !ActionAssets.IsValidIndex( FirstIndex + Count - 1 ) )
 	{
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::MoveAction: The source index is out of range") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::MoveAction: The source index is out of range" );
 		return false;
 	}
 	else if ( ( MovePositions > 0 && !ActionAssets.IsValidIndex( FirstIndex + Count - 1 + MovePositions ) ) || !ActionAssets.IsValidIndex( FirstIndex + MovePositions ) )
 	{
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::MoveAction: The destination index is out of range") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::MoveAction: The destination index is out of range" );
 		return false;
 	}
 
@@ -619,7 +619,7 @@ bool UDataprepAsset::SwapActions(int32 FirstActionIndex, int32 SecondActionIndex
 {
 	if ( FirstActionIndex == SecondActionIndex )
 	{
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::SwapAction: Nothing done. First and second indices are identical") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::SwapAction: Nothing done. First and second indices are identical" );
 		return true;
 	}
 
@@ -627,12 +627,12 @@ bool UDataprepAsset::SwapActions(int32 FirstActionIndex, int32 SecondActionIndex
 	{
 		if ( !ActionAssets.IsValidIndex( FirstActionIndex ) )
 		{
-			UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::SwapAction: The first index is out of range") );
+			UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::SwapAction: The first index is out of range" );
 		}
 
 		if ( !ActionAssets.IsValidIndex( SecondActionIndex ) )
 		{
-			UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::SwapAction: The second index is out of range") );
+			UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::SwapAction: The second index is out of range" );
 		}
 
 		return false;
@@ -668,7 +668,7 @@ bool UDataprepAsset::RemoveAction(int32 Index, bool bDiscardParametrization)
 	}
 
 	ensure( false );
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::RemoveAction: The Index is out of range") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::RemoveAction: The Index is out of range" );
 
 	return false;
 }
@@ -718,7 +718,7 @@ bool UDataprepAsset::RemoveActions(const TArray<int32>& Indices, bool bDiscardPa
 	}
 
 	ensure( false );
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAsset::RemoveActions: None of the indices are in range") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepAsset::RemoveActions: None of the indices are in range" );
 
 	return false;
 }

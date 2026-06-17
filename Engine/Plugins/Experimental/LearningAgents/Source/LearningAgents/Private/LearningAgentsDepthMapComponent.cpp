@@ -71,14 +71,14 @@ float ULearningAgentsDepthMapComponent::CastDepthRay(const FVector& RayStartWorl
 
 	if (!OwnerActor)
 	{
-		UE_LOG(LogLearning, Error, TEXT("Cannot Cast Depth Ray due to invalid owner actor."));
+		UE_LOGF(LogLearning, Error, "Cannot Cast Depth Ray due to invalid owner actor.");
 
 		return EncodeDepthValue(0.0f);
 	}
 
 	if (!World)
 	{
-		UE_LOG(LogLearning, Error, TEXT("Cannot Cast Depth Ray due to invalid world object."));
+		UE_LOGF(LogLearning, Error, "Cannot Cast Depth Ray due to invalid world object.");
 
 		return EncodeDepthValue(0.0f);
 	}
@@ -96,12 +96,12 @@ void ULearningAgentsDepthMapComponent::BatchUpdateDepthMap()
 
 	if (!OwnerActor)
 	{
-		UE_LOG(LogLearning, Error, TEXT("Cannot Cast Depth Ray due to invalid owner actor."));
+		UE_LOGF(LogLearning, Error, "Cannot Cast Depth Ray due to invalid owner actor.");
 		return;
 	}
 	if (!World)
 	{
-		UE_LOG(LogLearning, Error, TEXT("Cannot Cast Depth Ray due to invalid world object."));
+		UE_LOGF(LogLearning, Error, "Cannot Cast Depth Ray due to invalid world object.");
 		return;
 	}
 

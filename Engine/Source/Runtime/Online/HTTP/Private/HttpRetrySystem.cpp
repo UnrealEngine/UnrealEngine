@@ -18,6 +18,20 @@
 
 LLM_DEFINE_TAG(HTTP);
 
+TAutoConsoleVariable<bool> CVarHttpCancelSupportDuringWillRetryDelegate(
+	TEXT("http.CancelSupportDuringWillRetryDelegate"),
+	true,
+	TEXT("When enabled, http request can be cancelled during WillRetry delegate."),
+	ECVF_SaveForNextBoot
+);
+
+TAutoConsoleVariable<bool> CVarHttpCancelSupportDuringBackOffEnabled(
+	TEXT("http.CancelSupportDuringBackOffEnabled"),
+	false,
+	TEXT("When enabled, http request can be cancelled during back off."),
+	ECVF_SaveForNextBoot
+);
+
 namespace FHttpRetrySystem
 {
 
@@ -80,7 +94,7 @@ float FHttpRetrySystem::FExponentialBackoffCurve::Compute(uint32 RetryNumber) co
 }
 
 FHttpRetrySystem::FRequest::FRequest(
-	TSharedRef<FManager> InManager,
+	TSharedRef<FManager, ESPMode::ThreadSafe> InManager,
 	const TSharedRef<IHttpRequest, ESPMode::ThreadSafe>& HttpRequest,
 	const FHttpRetrySystem::FRetryLimitCountSetting& InRetryLimitCountOverride,
 	const FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting& InRetryTimeoutRelativeSecondsOverride,
@@ -136,7 +150,7 @@ void FHttpRetrySystem::FRequest::BindAdaptorDelegates()
 
 bool FHttpRetrySystem::FRequest::ProcessRequest()
 {
-	TSharedRef<FRequest> RetryRequest = StaticCastSharedRef<FRequest>(AsShared());
+	TSharedRef<FRequest, ESPMode::ThreadSafe> RetryRequest = StaticCastSharedRef<FRequest>(AsShared());
 
 	OriginalUrl = HttpRequest->GetURL();
 
@@ -163,7 +177,7 @@ bool FHttpRetrySystem::FRequest::ProcessRequest()
 
 	BindAdaptorDelegates();
 
-	TSharedPtr<FManager> RetryManagerPtr = RetryManager.Pin();
+	TSharedPtr<FManager, ESPMode::ThreadSafe> RetryManagerPtr = RetryManager.Pin();
 
 	if (ensure(RetryManagerPtr))
 	{
@@ -193,6 +207,19 @@ void FHttpRetrySystem::FRequest::MoveToNextRetryDomain()
 	if (RetryDomains->ActiveIndex.CompareExchange(RetryDomainsIndex, NextDomainIndex))
 	{
 		RetryDomainsIndex = NextDomainIndex;
+
+		// We should updade config files only if two fields were explicitly set
+		if (!RetryDomains->ConfigSection.IsEmpty() && !RetryDomains->ConfigKeyName.IsEmpty())
+		{
+			GConfig->RemoveKey(*RetryDomains->ConfigSection, *RetryDomains->ConfigKeyName, GGameUserSettingsIni);
+
+			// If we come in a circle to the first index then no need to save it
+			if (RetryDomains->ActiveIndex > 0)
+			{
+				// Save the configuration to reuse latest available endpoint during the next Launcher session
+				GConfig->SetString(*RetryDomains->ConfigSection, *RetryDomains->ConfigKeyName, *RetryDomains->Domains[RetryDomains->ActiveIndex], GGameUserSettingsIni);
+			}
+		}
 	}
 	SetUrlFromRetryDomains();
 }
@@ -203,7 +230,7 @@ void FHttpRetrySystem::FRequest::CancelRequest()
 
 	BindAdaptorDelegates();
 
-	if (TSharedPtr<FManager> RetryManagerPtr = RetryManager.Pin())
+	if (TSharedPtr<FManager, ESPMode::ThreadSafe> RetryManagerPtr = RetryManager.Pin())
 	{
 		RetryManagerPtr->CancelRequest(RetryRequest);
 	}
@@ -220,13 +247,13 @@ void FHttpRetrySystem::FRequest::HttpOnRequestProgress(FHttpRequestPtr InHttpReq
 
 void FHttpRetrySystem::FRequest::HttpOnProcessRequestComplete(FHttpRequestPtr InHttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
 {
-	TSharedPtr<FManager> RetryManagerPtr = RetryManager.Pin();
+	TSharedPtr<FManager, ESPMode::ThreadSafe> RetryManagerPtr = RetryManager.Pin();
 	if (!RetryManagerPtr)
 	{
 		return;
 	}
 
-	TSharedRef<FRequest> SelfPtr = StaticCastSharedRef<FRequest>(AsShared()); // In case no ref after removing from RetryManager
+	TSharedRef<FRequest, ESPMode::ThreadSafe> SelfPtr = StaticCastSharedRef<FRequest>(AsShared()); // In case no ref after removing from RetryManager
 
 
 	{
@@ -237,7 +264,8 @@ void FHttpRetrySystem::FRequest::HttpOnProcessRequestComplete(FHttpRequestPtr In
 		{
 			FManager::FHttpRetryRequestEntry& HttpRetryRequestEntry = RetryManagerPtr->RequestList[EntryIndex];
 
-			if (RetryStatus == FHttpRetrySystem::FRequest::EStatus::Cancelled)
+			bool bCancelled = (RetryStatus == FHttpRetrySystem::FRequest::EStatus::Cancelled) || (GetFailureReason() == EHttpFailureReason::Cancelled);
+			if (bCancelled)
 			{
 				// Do nothing here
 			}
@@ -262,7 +290,7 @@ void FHttpRetrySystem::FRequest::HttpOnProcessRequestComplete(FHttpRequestPtr In
 				RetryStatus = FHttpRetrySystem::FRequest::EStatus::Succeeded;
 			}
 
-			if (RetryStatus != FHttpRetrySystem::FRequest::EStatus::Cancelled && 
+			if (!bCancelled && 
 				RetryStatus != FHttpRetrySystem::FRequest::EStatus::FailedTimeout && 
 				RetryManagerPtr->ShouldRetry(HttpRetryRequestEntry) && 
 				RetryManagerPtr->CanRetry(HttpRetryRequestEntry))
@@ -270,15 +298,26 @@ void FHttpRetrySystem::FRequest::HttpOnProcessRequestComplete(FHttpRequestPtr In
 				const double NowAbsoluteSeconds = FPlatformTime::Seconds();
 				float LockoutPeriod = RetryManagerPtr->GetLockoutPeriodSeconds(HttpRetryRequestEntry);
 
-				RetryStatus = FHttpRetrySystem::FRequest::EStatus::ProcessingLockout;
-
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpRetrySystem_FManager_Update_OnRequestWillRetry);
 					OnRequestWillRetry().ExecuteIfBound(HttpRetryRequestEntry.Request, GetResponse(), LockoutPeriod);
 				}
 
-				RetryManagerPtr->RetryHttpRequestWithDelay(HttpRetryRequestEntry, LockoutPeriod, bSucceeded);
-				return;
+				if (CVarHttpCancelSupportDuringWillRetryDelegate.GetValueOnAnyThread() &&
+					RetryStatus == FHttpRetrySystem::FRequest::EStatus::Cancelled) // In case CancelRequest get called during OnRequestWillRetry callback
+				{
+					TSharedRef<FHttpRequestCommon, ESPMode::ThreadSafe> RequestCommon = StaticCastSharedRef<FHttpRequestCommon>(HttpRequest);
+					RequestCommon->SetFailureReason(EHttpFailureReason::Cancelled);
+					RequestCommon->SetStatus(EHttpRequestStatus::Failed);
+					HttpResponse.Reset();
+					bSucceeded = false;
+				}
+				else
+				{
+					RetryStatus = FHttpRetrySystem::FRequest::EStatus::ProcessingLockout;
+					RetryManagerPtr->RetryHttpRequestWithDelay(HttpRetryRequestEntry, LockoutPeriod, bSucceeded);
+					return;
+				}
 			}
 
 			if (HttpRetryRequestEntry.CurrentRetryCount > 0)
@@ -309,13 +348,13 @@ void FHttpRetrySystem::FRequest::HttpOnProcessRequestComplete(FHttpRequestPtr In
 
 void FHttpRetrySystem::FRequest::HttpOnStatusCodeReceived(FHttpRequestPtr Request, int32 StatusCode)
 {
-	TSharedRef<FRequest> SelfPtr = StaticCastSharedRef<FRequest>(AsShared());
+	TSharedRef<FRequest, ESPMode::ThreadSafe> SelfPtr = StaticCastSharedRef<FRequest>(AsShared());
 	OnStatusCodeReceived().ExecuteIfBound(SelfPtr, StatusCode);
 }
 
 void FHttpRetrySystem::FRequest::HttpOnHeaderReceived(FHttpRequestPtr Request, const FString& HeaderName, const FString& NewHeaderValue)
 {
-	TSharedRef<FRequest> SelfPtr = StaticCastSharedRef<FRequest>(AsShared());
+	TSharedRef<FRequest, ESPMode::ThreadSafe> SelfPtr = StaticCastSharedRef<FRequest>(AsShared());
 	OnHeaderReceived().ExecuteIfBound(SelfPtr, HeaderName, NewHeaderValue);
 }
 
@@ -403,7 +442,7 @@ bool FHttpRetrySystem::FManager::ShouldRetry(const FHttpRetryRequestEntry& HttpR
 	}
 
 	// Be default, we will also allow retry for GET and HEAD requests even if they may duplicate on the server
-	static const TSet<FName> DefaultRetryVerbs(TArray<FName>({ FName(TEXT("GET")), FName(TEXT("HEAD")) }));
+	static const TSet<FName> DefaultRetryVerbs(TArray<FName>({ FName("GET"), FName("HEAD") }));
 	return DefaultRetryVerbs.Contains(Verb);
 }
 
@@ -470,18 +509,18 @@ void FHttpRetrySystem::FManager::RetryHttpRequest(FHttpRetryRequestEntry& Reques
 		FHttpLogVerbosityTracker::Get().IncrementRetriedRequests();
 	}
 	++RequestEntry.CurrentRetryCount;
-	if (RequestEntry.Request->GetFailureReason() == EHttpFailureReason::ConnectionError)
+	if (RequestEntry.Request->LastFailureReason == EHttpFailureReason::ConnectionError)
 	{
 		++RequestEntry.CurrentRetryCountForConnectionError;
 	}
 	RequestEntry.Request->RetryStatus = FRequest::EStatus::Processing;
 
-	if (const FHttpResponsePtr Response = RequestEntry.Request->GetResponse())
+	if (const FHttpResponsePtr Response = RequestEntry.Request->LastResponse)
 	{
 		if (const int32 ResponseCode = Response->GetResponseCode(); ResponseCode < 400)
 		{
 			// 1XX, 2XX, and 3XX are non error responses, regular log level
-			UE_LOG(LogHttp, Log, TEXT("Retry %d on %s with response %d"),
+			UE_LOGF(LogHttp, Log, "Retry %d on %ls with response %d",
 				RequestEntry.CurrentRetryCount,
 				*(RequestEntry.Request->GetURL()),
 				ResponseCode);
@@ -489,7 +528,7 @@ void FHttpRetrySystem::FManager::RetryHttpRequest(FHttpRetryRequestEntry& Reques
 		else
 		{
 			// 4XX, 5XX are error responses, warning log level
-			UE_LOG(LogHttp, Warning, TEXT("Retry %d on %s with response %d"),
+			UE_LOGF(LogHttp, Warning, "Retry %d on %ls with response %d",
 				RequestEntry.CurrentRetryCount,
 				*(RequestEntry.Request->GetURL()),
 				ResponseCode);	
@@ -498,7 +537,7 @@ void FHttpRetrySystem::FManager::RetryHttpRequest(FHttpRetryRequestEntry& Reques
 	else
 	{
 		// We don't know the response code, default to warning log level
-		UE_LOG(LogHttp, Warning, TEXT("Retry %d on %s"), RequestEntry.CurrentRetryCount, *(RequestEntry.Request->GetURL()));
+		UE_LOGF(LogHttp, Warning, "Retry %d on %ls", RequestEntry.CurrentRetryCount, *(RequestEntry.Request->GetURL()));
 	}
 	
 	RequestEntry.Request->HttpRequest->ProcessRequest();
@@ -506,6 +545,10 @@ void FHttpRetrySystem::FManager::RetryHttpRequest(FHttpRetryRequestEntry& Reques
 
 void FHttpRetrySystem::FManager::RetryHttpRequestWithDelay(FManager::FHttpRetryRequestEntry& RequestEntry, float InDelay, bool bWasSucceeded)
 {
+	RequestEntry.Request->LastResponse = RequestEntry.Request->GetResponse();
+	RequestEntry.Request->LastFailureReason = RequestEntry.Request->GetFailureReason();
+	RequestEntry.Request->bLastSucceeded = bWasSucceeded;
+
 	// Timeout during lock out to keep existing behavior
 	float TimeoutOrDefault = RequestEntry.Request->GetTimeout().Get(FHttpModule::Get().GetHttpTotalTimeout());
 	if (TimeoutOrDefault != 0)
@@ -519,12 +562,19 @@ void FHttpRetrySystem::FManager::RetryHttpRequestWithDelay(FManager::FHttpRetryR
 		}
 	}
 
+	if (CVarHttpCancelSupportDuringBackOffEnabled.GetValueOnAnyThread())
+	{
+		// We're sure it will be retried at this point without further access of response, clear old state, so CancelRequest can work well during this back off delay
+		TSharedRef<FHttpRequestCommon, ESPMode::ThreadSafe> RequestCommon = StaticCastSharedRef<FHttpRequestCommon>(RequestEntry.Request->HttpRequest);
+		RequestCommon->ClearInCaseOfRetry();
+	}
+
 	// Delay and start
 	TWeakPtr<FRequest> RequestWeakPtr(RequestEntry.Request);
-	FHttpModule::Get().GetHttpManager().AddHttpThreadTask([RequestWeakPtr, bWasSucceeded]() {
-		if (TSharedPtr<FRequest> RequestPtr = RequestWeakPtr.Pin())
+	FHttpModule::Get().GetHttpManager().AddHttpThreadTask([RequestWeakPtr]() {
+		if (TSharedPtr<FRequest, ESPMode::ThreadSafe> RequestPtr = RequestWeakPtr.Pin())
 		{
-			if (TSharedPtr<FManager> RetryManagerPtr = RequestPtr->RetryManager.Pin())
+			if (TSharedPtr<FManager, ESPMode::ThreadSafe> RetryManagerPtr = RequestPtr->RetryManager.Pin())
 			{
 				FScopeLock ScopeLock(&RetryManagerPtr->RequestListLock);
 				// Check if it's still there in case it has been cancelled during the delay period
@@ -532,10 +582,12 @@ void FHttpRetrySystem::FManager::RetryHttpRequestWithDelay(FManager::FHttpRetryR
 				if (EntryIndex != INDEX_NONE)
 				{
 					FManager::FHttpRetryRequestEntry* HttpRetryRequestEntry = &RetryManagerPtr->RequestList[EntryIndex];
-					// TODO: Move this into RetryHttpRequest after stabilizing the flow with CVarHttpRetrySystemNonGameThreadSupportEnabled on
-					HttpRetryRequestEntry->Request->LastResponse = HttpRetryRequestEntry->Request->GetResponse();
-					HttpRetryRequestEntry->Request->bLastSucceeded = bWasSucceeded;
-					RetryManagerPtr->RetryHttpRequest(*HttpRetryRequestEntry);
+					// Check entry state as well, in case CancelRequest->AbortRequest is still queueing in http thread tasks
+					if (!CVarHttpCancelSupportDuringBackOffEnabled.GetValueOnAnyThread() ||
+						HttpRetryRequestEntry->Request->RetryStatus != FHttpRetrySystem::FRequest::EStatus::Cancelled)
+					{
+						RetryManagerPtr->RetryHttpRequest(*HttpRetryRequestEntry);
+					}
 				}
 			}
 		}
@@ -546,9 +598,9 @@ void FHttpRetrySystem::FManager::HttpRequestTimeoutAfterDelay(FManager::FHttpRet
 {
 	TWeakPtr<FRequest> RequestWeakPtr(RequestEntry.Request);
 	TFunction<void()> Callback([RequestWeakPtr, bWasSucceeded]() {
-		if (TSharedPtr<FRequest> RequestPtr = RequestWeakPtr.Pin())
+		if (TSharedPtr<FRequest, ESPMode::ThreadSafe> RequestPtr = RequestWeakPtr.Pin())
 		{
-			if (TSharedPtr<FManager> RetryManagerPtr = RequestPtr->RetryManager.Pin())
+			if (TSharedPtr<FManager, ESPMode::ThreadSafe> RetryManagerPtr = RequestPtr->RetryManager.Pin())
 			{
 				FScopeLock ScopeLock(&RetryManagerPtr->RequestListLock);
 				uint32 EntryIndex = RetryManagerPtr->RequestList.IndexOfByPredicate([RequestPtr](const FManager::FHttpRetryRequestEntry& Entry) { return Entry.Request == RequestPtr; });
@@ -606,8 +658,7 @@ float FHttpRetrySystem::FManager::GetLockoutPeriodSeconds(const FHttpRetryReques
 static FRandomStream TempRandomStream(4435261);
 
 FHttpRetrySystem::FManager::FHttpRetryRequestEntry::FHttpRetryRequestEntry(TSharedRef<FHttpRetrySystem::FRequest, ESPMode::ThreadSafe>& InRequest)
-	: bShouldCancel(false)
-	, CurrentRetryCount(0)
+	: CurrentRetryCount(0)
 	, CurrentRetryCountForConnectionError(0)
 	, RequestStartTimeAbsoluteSeconds(FPlatformTime::Seconds())
 	, Request(InRequest)
@@ -643,7 +694,7 @@ void FHttpRetrySystem::FManager::CancelRequest(TSharedRef<FHttpRetrySystem::FReq
 
 		FScopeLock ScopeLock(&RequestListLock);
 
-		// Find the existing request entry if is was previously processed.
+		// Find the existing request entry if it was previously processed.
 		bool bFound = false;
 		for (int32 i = 0; i < RequestList.Num(); ++i)
 		{
@@ -651,16 +702,14 @@ void FHttpRetrySystem::FManager::CancelRequest(TSharedRef<FHttpRetrySystem::FReq
 
 			if (EntryRef.Request == HttpRetryRequest)
 			{
-				EntryRef.bShouldCancel = true;
 				bFound = true;
 			}
 		}
-		// If we did not find the entry, likely auth failed for the request, in which case ProcessRequest does not get called.
-		// Adding it to the list and flagging as cancel will process it on next tick.
+		// If we did not find the entry, likely ProcessRequest hasn't been called. Add it to RequestList 
+		// anyway to go through the same flow of cancellation
 		if (!bFound)
 		{
 			FHttpRetryRequestEntry RetryRequestEntry(HttpRetryRequest);
-			RetryRequestEntry.bShouldCancel = true;
 			RequestList.Add(RetryRequestEntry);
 		}
 
@@ -673,7 +722,7 @@ void FHttpRetrySystem::FManager::CancelRequest(TSharedRef<FHttpRetrySystem::FReq
 	all pending HTTP requests are flushed to the network */
 void FHttpRetrySystem::FManager::BlockUntilFlushed(float InTimeoutSec)
 {
-	const float SleepInterval = 0.016;
+	const float SleepInterval = 0.016f;
 	float TimeElapsed = 0.0f;
 
 	while (TimeElapsed < InTimeoutSec)
@@ -720,7 +769,7 @@ void FHttpRetrySystem::FManager::FHttpLogVerbosityTracker::IncrementRetriedReque
 		OriginalVerbosity = UE_GET_LOG_VERBOSITY(LogHttp);
 		if (TargetVerbosity != ELogVerbosity::NoLogging)
 		{
-			UE_LOG(LogHttp, Warning, TEXT("HttpRetry: Increasing log verbosity from %s to %s due to requests being retried"), ToString(OriginalVerbosity), ToString(TargetVerbosity));
+			UE_LOGF(LogHttp, Warning, "HttpRetry: Increasing log verbosity from %ls to %ls due to requests being retried", ToString(OriginalVerbosity), ToString(TargetVerbosity));
 			//UE_SET_LOG_VERBOSITY(LogHttp, TargetVerbosity); // Macro requires the value to be a ELogVerbosity constant
 #if !NO_LOGGING
 			LogHttp.SetVerbosity(TargetVerbosity);
@@ -737,7 +786,7 @@ void FHttpRetrySystem::FManager::FHttpLogVerbosityTracker::DecrementRetriedReque
 	check(NumRetriedRequests >= 0);
 	if (NumRetriedRequests == 0)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("HttpRetry: Resetting log verbosity to %s due to requests being retried"), ToString(OriginalVerbosity));
+		UE_LOGF(LogHttp, Warning, "HttpRetry: Resetting log verbosity to %ls due to requests being retried", ToString(OriginalVerbosity));
 		//UE_SET_LOG_VERBOSITY(LogHttp, OriginalVerbosity); // Macro requires the value to be a ELogVerbosity constant
 #if !NO_LOGGING
 		LogHttp.SetVerbosity(OriginalVerbosity);

@@ -25,6 +25,7 @@
 #include "Misc/OptionalFwd.h"
 #include "Misc/PackagePath.h"
 #include "Misc/PackageSegment.h"
+#include "Misc/SourceLocation.h"
 #include "Serialization/Archive.h"
 #include "Serialization/BulkDataCookedIndex.h"
 #include "Serialization/CustomVersion.h"
@@ -83,7 +84,7 @@ COREUOBJECT_API FIoFilenameHash MakeIoFilenameHash(const FIoChunkId& ChunkID);
 class IBulkDataIORequest
 {
 public:
-	virtual ~IBulkDataIORequest() {}
+	virtual ~IBulkDataIORequest() = default;
 
 	virtual bool PollCompletion() const = 0;
 	virtual bool WaitCompletion(float TimeLimitSeconds = 0.0f) = 0;
@@ -171,6 +172,9 @@ enum EBulkDataFlags : uint32
 
 COREUOBJECT_API FStringBuilderBase& LexToString(EBulkDataFlags Flags, FStringBuilderBase& Sb);
 COREUOBJECT_API FString LexToString(EBulkDataFlags Flags);
+
+/** Returns the IoChunk type that we expect to be produced from a given EBulkDataFlags */
+COREUOBJECT_API EIoChunkType GetIoChunkTypeFromFlags(EBulkDataFlags Flags);
 
 /**
  * Allows FArchive to serialize EBulkDataFlags, this will not be required once EBulkDataFlags is promoted
@@ -609,20 +613,6 @@ public:
 	 */
 	COREUOBJECT_API bool IsBulkDataLoaded() const;
 
-	/**
-	* Deprecated
-	*
-	* @return As of 5.5 this will always return true as ::StartAsyncLoading was removed
-	*/
-	UE_DEPRECATED(5.5, "No longer provides any functionality (assume that this will always return true")
-	COREUOBJECT_API bool IsAsyncLoadingComplete() const;
-
-	/**
-	* Returns whether this bulk data is used
-	* @return true if BULKDATA_Unused is not set
-	*/
-	UE_DEPRECATED(5.3, "The feature is being removed, it is assumed that all bulkdata is available for use")
-	COREUOBJECT_API bool IsAvailableForUse() const;
 
 	/**
 	* Returns whether this bulk data represents optional data or not
@@ -764,13 +754,13 @@ public:
 	 *
 	 * @param	LockFlags	Flags determining lock behavior
 	 */
-	COREUOBJECT_API void* Lock( uint32 LockFlags );
+	COREUOBJECT_API void* Lock(uint32 LockFlags, UE::FSourceLocation Location = UE::FSourceLocation::Current());
 
 	/**
 	 * Locks the bulk data and returns a read-only pointer to it.
 	 * This variant can be called on a const bulkdata
 	 */
-	COREUOBJECT_API const void* LockReadOnly() const;
+	COREUOBJECT_API const void* LockReadOnly(UE::FSourceLocation Location = UE::FSourceLocation::Current()) const;
 
 	/**
 	 * Change size of locked bulk data. Only valid if locked via read-write lock.
@@ -982,9 +972,6 @@ private:
 	 */
 	COREUOBJECT_API bool TryLoadDataIntoMemory(FIoBuffer Dest);
 
-	UE_DEPRECATED(5.5, "No longer provides any functionality")
-	void FlushAsyncLoading() {}
-
 	/** Returns if the offset needs fixing when serialized */
 	COREUOBJECT_API bool NeedsOffsetFixup() const;
 	
@@ -1018,6 +1005,9 @@ protected:
 	FLinkerLoad*			Linker = nullptr;
 	/** The index to which the cooked version of the bulkdata payload should be assigned*/
 	FBulkDataCookedIndex	CookedIndex;
+#if DO_CHECK
+	TOptional<UE::FSourceLocation> LockSourceLocation;
+#endif
 #endif // WITH_EDITOR
 	   //
 #if !USE_RUNTIME_BULKDATA

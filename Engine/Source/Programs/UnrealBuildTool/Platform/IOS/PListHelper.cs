@@ -160,6 +160,11 @@ namespace UnrealBuildTool
 				ValueElement = Doc.CreateElement("real");
 				ValueElement.InnerText = vdouble.ToString();
 			}
+			else if (Value is long vlong)
+			{
+				ValueElement = Doc.CreateElement("integer");
+				ValueElement.InnerText = vlong.ToString();
+			}
 			else if (Value is int vint)
 			{
 				ValueElement = Doc.CreateElement("integer");
@@ -208,7 +213,7 @@ namespace UnrealBuildTool
 
 			if (dictRoot != null)
 			{
-				XmlNode? childNode = Doc.CreateElement("null");
+				XmlNode? childNode;
 				if (Value != null)
 				{
 					childNode = ConvertValueToPListFormat(Value);
@@ -431,8 +436,6 @@ namespace UnrealBuildTool
 				throw new AccessViolationException("PList has been set to read only and may not be modified");
 			}
 
-			XmlNode? DictionaryNode = Doc.DocumentElement?.SelectSingleNode("/plist/dict");
-
 			string PathToKey = String.Format("/plist/dict/key[.='{0}']", KeyName);
 			XmlNode? KeyNode = Doc.DocumentElement?.SelectSingleNode(PathToKey);
 			if (KeyNode != null && KeyNode.ParentNode != null)
@@ -442,7 +445,7 @@ namespace UnrealBuildTool
 				if (ValueNode != null)
 				{
 					ValueNode.RemoveAll();
-					ValueNode?.ParentNode?.RemoveChild(ValueNode);
+					ValueNode.ParentNode?.RemoveChild(ValueNode);
 				}
 
 				//remove key

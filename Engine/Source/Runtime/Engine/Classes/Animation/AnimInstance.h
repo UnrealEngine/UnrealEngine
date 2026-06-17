@@ -14,6 +14,9 @@
 #include "Animation/AnimInertializationRequest.h"
 #include "AnimInstance.generated.h"
 
+// Disable debugging information for shipping and test builds.
+#define ENABLE_ANIM_DRAW_DEBUG (1 && !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
+
 // Post Compile Validation requires WITH_EDITOR
 #define ANIMINST_PostCompileValidation WITH_EDITOR
 
@@ -77,6 +80,9 @@ DECLARE_DELEGATE_TwoParams(FOnMontageEnded, UAnimMontage*, bool /*bInterrupted*/
 DECLARE_DELEGATE_TwoParams(FOnMontageBlendingOutStarted, UAnimMontage*, bool /*bInterrupted*/)
 DECLARE_DELEGATE_OneParam(FOnMontageBlendedInEnded, UAnimMontage*)
 DECLARE_DELEGATE_ThreeParams(FOnMontageSectionChanged, UAnimMontage*, FName /*SectionName*/ , bool /*bLooped*/)
+
+// Experimental 5.8, FComputeDeltaFrameTime is experimental, and may change in the future.
+DECLARE_DELEGATE_RetVal_ThreeParams(float, FComputeDeltaFrameTime, int32 /*InstanceId*/, float /*CurrentTime*/, float /*DeltaTime*/)
 
 /**
 * Delegate for when Montage is started
@@ -380,6 +386,7 @@ class UAnimInstance : public UObject
 	uint8 bUsingCopyPoseFromMesh : 1;
 
 	/** Flag to check back on the game thread that indicates we need to run PostUpdateAnimation() in the post-eval call */
+	UE_DEPRECATED(5.7, "Public access to bNeedsUpdate is deprecated, and it will become private in a future release. Please update code to use the NeedsUpdate() getter instead.")
 	uint8 bNeedsUpdate : 1;
 
 	/** Flag to check if created by LinkedAnimGraph in ReinitializeLinkedAnimInstance */
@@ -399,7 +406,7 @@ class UAnimInstance : public UObject
 
 private:
 	// Should UpdateAnimation be called
-	uint8 bUpdateAnimationEnabled;
+	uint8 bUpdateAnimationEnabled : 1;
 
 	/** True when Montages are being ticked, and Montage Events should be queued. 
 	 * When Montage are being ticked, we queue AnimNotifies and Events. We trigger notifies first, then Montage events. */
@@ -414,12 +421,18 @@ private:
 	uint8 bInitializing : 1;
 
 	/** Used to guard against recursive calls to UpdateAnimation */
-	bool bPostUpdatingAnimation;
+	uint8 bPostUpdatingAnimation : 1;
 
 	/** Used to guard against recursive calls to UpdateAnimation */
-	bool bUpdatingAnimation;
+	uint8 bUpdatingAnimation : 1;
 #endif
 
+	/** Used to prevent firing notifies queued from the anim graph if we have already done the animation update this tick (non-autonomous). */
+	uint8 bHasDispatchedAnimGraphNotifiesThisTick : 1;
+
+	/** Used to prevent firing notifies queued from montages if we have already done the montage animation update this tick (non-autonomous). */
+	uint8 bHasDispatchedMontageNotifiesThisTick : 1;
+	
 public:
 
 	// @todo document
@@ -782,6 +795,10 @@ public:
 	If Montage reference is NULL, it will pick the first active montage found. */
 	ENGINE_API FOnMontageBlendingOutStarted* Montage_GetBlendingOutDelegate(UAnimMontage* Montage = NULL);
 
+	/**  Experimental: Returns the delegate if Montage is found, otherwise returns first one found */
+	UE_EXPERIMENTAL(5.8, "Experimental custom way to drive the montage frame time forward, API may change in the future")
+	ENGINE_API FComputeDeltaFrameTime* Montage_GetComputeFrameDeltaTimeDelegate(const UAnimMontage* Montage = nullptr);
+	
 	ENGINE_API void Montage_SetSectionChangedDelegate(FOnMontageSectionChanged& InOnMontageSectionChanged, UAnimMontage* Montage = NULL);
 	
 	/** Get pointer to SectionChanged delegate for Montage.
@@ -921,6 +938,34 @@ public:
 		return static_cast<SubsystemType&>(*Subsystem);
 	}
 
+public:
+
+#if ENABLE_ANIM_DRAW_DEBUG
+		ENGINE_API void AnimDrawDebugOnScreenMessage(const FString& DebugMessage, const FColor& Color, const FVector2D& TextScale = FVector2D::UnitVector, ESceneDepthPriorityGroup DepthPriority = SDPG_World);
+		ENGINE_API void AnimDrawDebugInWorldMessage(const FString& DebugMessage, const FVector& TextLocation, const FColor& Color, float TextScale);
+		ENGINE_API void AnimDrawDebugLine(const FVector& StartLoc, const FVector& EndLoc, const FColor& Color, bool bPersistentLines = false, float LifeTime = -1.f, float Thickness = 0.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World);
+		ENGINE_API void AnimDrawDebugDirectionalArrow(const FVector& LineStart, const FVector& LineEnd, float ArrowSize, const FColor& Color, bool bPersistentLines = false, float LifeTime = -1.f, float Thickness = 0.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World);
+		ENGINE_API void AnimDrawDebugSphere(const FVector& Center, float Radius, int32 Segments, const FColor& Color, bool bPersistentLines = false, float LifeTime = -1.f, float Thickness = 0.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World);
+		ENGINE_API void AnimDrawDebugCoordinateSystem(FVector const& AxisLoc, FRotator const& AxisRot, float Scale = 1.f, bool bPersistentLines = false, float LifeTime = -1.f, float Thickness = 0.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World);
+		ENGINE_API void AnimDrawDebugPlane(const FTransform& BaseTransform, float Radii, const FColor& Color, bool bPersistentLines = false, float LifeTime = -1.f, float Thickness = 0.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World);
+		ENGINE_API void AnimDrawDebugPoint(const FVector& Loc, float Size, const FColor& Color, bool bPersistentLines = false, float LifeTime = -1.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World);
+		ENGINE_API void AnimDrawDebugCircle(const FVector& Center, float Radius, int32 Segments, const FColor& Color, const FVector& UpVector = FVector::UpVector, bool bPersistentLines = false, float LifeTime = -1.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World, float Thickness = 0.f);
+		ENGINE_API void AnimDrawDebugCone(const FVector& Center, float Radius, const FVector& Direction, float AngleWidth, float AngleHeight, int32 Segments, const FColor& Color, bool bPersistentLines = false, float LifeTime = -1.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World, float Thickness = 0.f);
+		ENGINE_API void AnimDrawDebugCapsule(const FVector& Center, float HalfHeight, float Radius, const FRotator& Rotation, const FColor& Color, bool bPersistentLines = false, float LifeTime = -1.f, float Thickness = 0.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World);
+#else
+		void AnimDrawDebugOnScreenMessage(const FString& DebugMessage, const FColor& Color, const FVector2D& TextScale = FVector2D::UnitVector, ESceneDepthPriorityGroup DepthPriority = SDPG_World) {}
+		void AnimDrawDebugInWorldMessage(const FString& DebugMessage, const FVector& TextLocation, const FColor& Color, float TextScale) {}
+		void AnimDrawDebugLine(const FVector& StartLoc, const FVector& EndLoc, const FColor& Color, bool bPersistentLines = false, float LifeTime = -1.f, float Thickness = 0.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World) {}
+		void AnimDrawDebugDirectionalArrow(const FVector& LineStart, const FVector& LineEnd, float ArrowSize, const FColor& Color, bool bPersistentLines = false, float LifeTime = -1.f, float Thickness = 0.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World) {}
+		void AnimDrawDebugSphere(const FVector& Center, float Radius, int32 Segments, const FColor& Color, bool bPersistentLines = false, float LifeTime = -1.f, float Thickness = 0.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World) {}
+		void AnimDrawDebugCoordinateSystem(FVector const& AxisLoc, FRotator const& AxisRot, float Scale = 1.f, bool bPersistentLines = false, float LifeTime = -1.f, float Thickness = 0.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World) {}
+		void AnimDrawDebugPlane(const FTransform& BaseTransform, float Radii, const FColor& Color, bool bPersistentLines = false, float LifeTime = -1.f, float Thickness = 0.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World) {}
+		void AnimDrawDebugPoint(const FVector& Loc, float Size, const FColor& Color, bool bPersistentLines = false, float LifeTime = -1.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World) {}
+		void AnimDrawDebugCircle(const FVector& Center, float Radius, int32 Segments, const FColor& Color, const FVector& UpVector = FVector::UpVector, bool bPersistentLines = false, float LifeTime = -1.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World, float Thickness = 0.f) {}
+		void AnimDrawDebugCone(const FVector& Center, float Radius, const FVector& Direction, float AngleWidth, float AngleHeight, int32 Segments, const FColor& Color, bool bPersistentLines = false, float LifeTime = -1.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World, float Thickness = 0.f) {}
+		void AnimDrawDebugCapsule(const FVector& Center, float HalfHeight, float Radius, const FRotator& Rotation, const FColor& Color, bool bPersistentLines = false, float LifeTime = -1.f, float Thickness = 0.f, ESceneDepthPriorityGroup DepthPriority = SDPG_World) {}
+#endif // ENABLE_ANIM_DRAW_DEBUG
+
 private:
 	/** Helper function to perform layer overlay actions (set, clear) */
 	ENGINE_API void PerformLinkedLayerOverlayOperation(TSubclassOf<UAnimInstance> InClass, TFunctionRef<UClass*(UClass*, FAnimNode_LinkedAnimLayer*)> InClassSelectorFunction, bool bInDeferSubGraphInitialization = false);
@@ -928,18 +973,10 @@ private:
 protected:
 	/** Map between Active Montages and their FAnimMontageInstance */
 	TMap<class UAnimMontage*, struct FAnimMontageInstance*> ActiveMontagesMap;
-	
-
-	UE_DEPRECATED(5.5, "This property is deprecated. Please use SlotGroupInertializationRequestDataMap instead")
-	TMap<FName, UE::Anim::FSlotInertializationRequest> SlotGroupInertializationRequestMap;
 
 	/**  Inertialization requests gathered this frame. Gets reset in UpdateMontageEvaluationData */
 	UPROPERTY(Transient)
 	TMap<FName, FInertializationRequest> SlotGroupInertializationRequestDataMap;
-
-	/* StopAllMontagesByGroupName needs a BlendMode and BlendProfile to function properly if using non-default ones in your montages. If you want default BlendMode/BlendProfiles, you need to update the calling code to do so. */
-	UE_DEPRECATED(5.0, "Use StopAllMontagesByGroupName with other signature.")
-	ENGINE_API void StopAllMontagesByGroupName(FName InGroupName, const FAlphaBlend& BlendOut);
 
 	/** Stop all active montages belonging to 'InGroupName' */
 	ENGINE_API void StopAllMontagesByGroupName(FName InGroupName, const FMontageBlendSettings& BlendOutSettings);
@@ -967,6 +1004,12 @@ public:
 	/**  Requests an inertial blend during the next anim graph update. Requires your anim graph to have a slot node belonging to the specified group name */
 	UFUNCTION(BlueprintCallable, Category = "Animation|Inertial Blending")
 	ENGINE_API void RequestSlotGroupInertialization(FName InSlotGroupName, float Duration, const UBlendProfile* BlendProfile = nullptr);
+	
+	/**  Returns active inertialization requests on the anim instance (does not forward the call to the proxy), used for legacy montage support in UAF */
+	ENGINE_API const TMap<FName, FInertializationRequest>& GetActiveInertializationRequests() const;
+	
+	/**  Clears all active inertialization requests on the anim instance (does not forward the call to the proxy), used for legacy montage support in UAF */
+	ENGINE_API void ClearActiveInertializationRequests();
 
 	/** Queue a Montage BlendingOut Event to be triggered. */
 	ENGINE_API void QueueMontageBlendingOutEvent(const FQueuedMontageBlendingOutEvent& MontageBlendingOutEvent);
@@ -1012,10 +1055,10 @@ public:
 
 #if DO_CHECK
 	/** Is this animation currently running post update */
-	bool IsPostUpdatingAnimation() const { return bPostUpdatingAnimation; }
+	bool IsPostUpdatingAnimation() const { return static_cast<bool>(bPostUpdatingAnimation); }
 
 	/** Is this animation currently running update */
-	bool IsUpdatingAnimation() const { return bUpdatingAnimation; }
+	bool IsUpdatingAnimation() const { return static_cast<bool>(bUpdatingAnimation); }
 #endif
 
 	/** Set RootMotionMode */
@@ -1183,13 +1226,6 @@ public:
 	ENGINE_API const FBakedAnimationStateMachine* GetStateMachineInstanceDesc(FName MachineName) const;
 
 	/** Gets the most relevant asset player in a specified state */
-	UE_DEPRECATED(5.1, "Please use GetRelevantAssetPlayerInterfaceFromState")
-	const FAnimNode_AssetPlayerBase* GetRelevantAssetPlayerFromState(int32 MachineIndex, int32 StateIndex) const
-	{
-		return nullptr;
-	}
-
-	/** Gets the most relevant asset player in a specified state */
 	ENGINE_API const FAnimNode_AssetPlayerRelevancyBase* GetRelevantAssetPlayerInterfaceFromState(int32 MachineIndex, int32 StateIndex) const;
 
 	//////////////////////////////////////////////////////////////////////////
@@ -1212,7 +1248,7 @@ public:
 	* @param	OutValue		The curve's value.
 	*/
 	UFUNCTION(BlueprintPure, Category="Animation|Curves", meta=(BlueprintThreadSafe))
-	ENGINE_API bool GetCurveValueWithDefault(FName CurveName, float DefaultValue, float& OutValue);
+	ENGINE_API bool GetCurveValueWithDefault(FName CurveName, float DefaultValue, float& OutValue) const;
 
 	/** This returns last up-to-date list of active curve names */
 	UFUNCTION(BlueprintPure, Category = "Animation|Curves", meta=(BlueprintThreadSafe))
@@ -1230,7 +1266,7 @@ public:
 
 	/** Returns the name of a currently active state in a state machine. */
 	UFUNCTION(BlueprintPure, Category="Animation|State Machines", meta=(BlueprintInternalUseOnly = "true", AnimGetter = "true", BlueprintThreadSafe))
-	ENGINE_API FName GetCurrentStateName(int32 MachineIndex);
+	ENGINE_API FName GetCurrentStateName(int32 MachineIndex) const;
 
 	/** Sets a morph target to a certain weight. */
 	UFUNCTION(BlueprintCallable, Category="Animation|Morph Targets")
@@ -1255,6 +1291,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Animation", BlueprintAuthorityOnly, Meta=(DeprecatedFunction, DeprecationMessage="Use UnlockAIResourcesWithAnimation instead"))
 	ENGINE_API void UnlockAIResources(bool bUnlockMovement, bool UnlockAILogic);
 	//--- AI communication end ---//
+
+	UFUNCTION(BlueprintCallable, Category = "Animation|Synchronization")
+	ENGINE_API void ResetSync();
 
 	UFUNCTION(BlueprintCallable, Category = "Animation|Synchronization", meta=(BlueprintThreadSafe))
 	ENGINE_API bool GetTimeToClosestMarker(FName SyncGroup, FName MarkerName, float& OutMarkerTime) const;
@@ -1331,6 +1370,26 @@ public:
 		Default
 	};
 
+	/** Controls which notifies are triggered (used by TriggerAnimNotifies()). Useful mainly when handling active anim notify state lifetimes. */
+	enum class ENotifyTriggerMode : uint8
+	{
+		/**
+		 * Uses the global dispatch policy (a.Notifies.DispatchPolicy) for eligibility:
+		 *   1: only trigger notifies from sources (anim graph or montage) that updated before the trigger request.
+		 *   0: trigger notifies from all sources.
+		 */
+		Default,
+
+		/** Override: Only trigger notifies queued by the anim graph. Ignores global dispatch policy. */
+		ForceAnimGraphOnly,
+
+		/** Override: Only trigger notifies queued by montages. Ignores global dispatch policy. */
+		ForceMontageOnly,
+
+		/** Override: Trigger notifies from all sources (anim graph/montages). Ignores global dispatch policy. */
+		ForceAllSources,
+	};
+	
 	// Animation phase trigger
 	// start with initialize
 	// update happens in every tick. Can happen in parallel with others if conditions are right.
@@ -1339,6 +1398,8 @@ public:
 	// uninitialize happens when owner is unregistered
 	// @param	bInDeferRootNodeInitialization	When set to true, defer init of the blend tree until the first Update() call
 	ENGINE_API void InitializeAnimation(bool bInDeferRootNodeInitialization = false);
+
+	ENGINE_API void InitializeMontageOnly();
 
 	/** Called on the game thread before UpdateAnimation is called on linked instances */
 	virtual void PreUpdateLinkedInstances(float DeltaSeconds) {}
@@ -1364,7 +1425,10 @@ public:
 	UE_DEPRECATED(4.26, "Please use ParallelEvaluateAnimation with different signature.")
 	ENGINE_API void ParallelEvaluateAnimation(bool bForceRefPose, const USkeletalMesh* InSkeletalMesh, FBlendedHeapCurve& OutCurve, FCompactPose& OutPose);
 
+	// Called post evaluation if an evaluation took place
 	ENGINE_API void PostEvaluateAnimation();
+	// Called after PostEvaluateAnimation, whether or not an evaluation took place
+	ENGINE_API void FinalizeAnimation(bool bWasEvaluated);
 	ENGINE_API void UninitializeAnimation();
 
 	// the below functions are the native overrides for each phase
@@ -1378,6 +1442,8 @@ public:
 	ENGINE_API virtual void NativeThreadSafeUpdateAnimation(float DeltaSeconds);
 	// Native Post Evaluate override point
 	ENGINE_API virtual void NativePostEvaluateAnimation();
+	// Native Finalize override point
+	ENGINE_API virtual void NativeFinalizeAnimation(bool bWasEvaluated);
 	// Native Uninitialize override point
 	ENGINE_API virtual void NativeUninitializeAnimation();
 	// Native override point executed when all Linked Animation Layers are initialized
@@ -1441,6 +1507,9 @@ public:
 
 	/** Pending teleport type, set in ResetDynamics and cleared in UpdateAnimation */
 	ETeleportType PendingDynamicResetTeleportType;
+	
+	/** ID for this anim instance */
+	uint32 AnimInstanceID = 0;
 
 	/** Animation Notifies that has been triggered in the latest tick **/
 	UPROPERTY(transient)
@@ -1537,9 +1606,6 @@ public:
 	* Recalculate Required Curves based on Required Bones [RequiredBones]
 	*/
 	ENGINE_API void RecalcRequiredCurves(const UE::Anim::FCurveFilterSettings& CurveFilterSettings);
-	
-	UE_DEPRECATED(5.3, "Please use RecalcRequiredCurves that takes a FCurveFilterSettings.")
-	ENGINE_API void RecalcRequiredCurves(const FCurveEvaluationOption& CurveEvalOption);
 
 	/** Returns the associated skeletal mesh component. This will always be non-NULL. */
 	inline USkeletalMeshComponent* GetSkelMeshComponent() const
@@ -1550,7 +1616,7 @@ public:
 	ENGINE_API virtual UWorld* GetWorld() const override;
 
 	/** Trigger AnimNotifies **/
-	ENGINE_API void TriggerAnimNotifies(float DeltaSeconds);
+	ENGINE_API void TriggerAnimNotifies(float DeltaSeconds, ENotifyTriggerMode Mode = ENotifyTriggerMode::Default);
 
 	/** Trigger an AnimNotify.  Note that this version does not provide any context for the event **/ 
 	ENGINE_API void TriggerSingleAnimNotify(const FAnimNotifyEvent* AnimNotifyEvent);
@@ -1560,12 +1626,6 @@ public:
 
 	/** Triggers end on active notify states and clears the array */
 	ENGINE_API void EndNotifyStates();
-
-	UE_DEPRECATED(5.3, "Please use AddCurveValue that takes a CurveName")
-	void AddCurveValue(const SmartName::UID_Type Uid, float Value) {}
-
-	UE_DEPRECATED(5.3, "Please use AddCurveValue that takes a CurveName")
-	void AddCurveValue(const FSmartNameMapping& Mapping, const FName& CurveName, float Value) {}
 
 	/** Given a machine index, record a state machine weight for this frame */
 	ENGINE_API void RecordMachineWeight(const int32 InMachineClassIndex, const float InMachineWeight);
@@ -1638,6 +1698,9 @@ private:
 	// update montage
 	ENGINE_API void UpdateMontage(float DeltaSeconds);
 	ENGINE_API void UpdateMontageSyncGroup();
+
+public:
+	ENGINE_API void TickMontageOnly(float DeltaSeconds);
 
 protected:
 	// Updates the montage data used for evaluation based on the current playing montages

@@ -3,8 +3,9 @@
 #pragma once
 
 #include "InstallBundleTypes.h"
+#include "InstallBundleManagerUtil.h"
 
-#if WITH_PLATFORM_INSTALL_BUNDLE_SOURCE
+#if WITH_PLATFORM_INSTALL_BUNDLE_SOURCE || WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE
 #include "InstallBundleSourceInterface.h"
 #include "Internationalization/Regex.h"
 
@@ -37,6 +38,10 @@ public:
 
 	DEFAULTINSTALLBUNDLEMANAGER_API virtual TSet<FName> GetBundleDependencies(FName InBundleName, TSet<FName>* SkippedUnknownBundles /*= nullptr*/) const override;
 
+	virtual void SetAnalyticsProvider(TSharedPtr<IAnalyticsProviderET> NewAnalyticsProvider) override
+	{
+		AnalyticsProvider = NewAnalyticsProvider;
+	}
 
 protected:
 	virtual bool QueryPersistentBundleInfo(FInstallBundleSourcePersistentBundleInfo& SourceBundleInfo) const = 0;
@@ -62,5 +67,6 @@ protected:
 	EInstallBundleManagerInitState InitState = EInstallBundleManagerInitState::NotInitialized;
 
 	TArray<TPair<FString, TArray<FRegexPattern>>> BundleRegexList; // BundleName -> FileRegex
+	TArray<TPair<FString, TArray<FRegexPattern>>> BundleSubsetRegexList;
 };
-#endif //WITH_PLATFORM_INSTALL_BUNDLE_SOURCE
+#endif //WITH_PLATFORM_INSTALL_BUNDLE_SOURCE || WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE

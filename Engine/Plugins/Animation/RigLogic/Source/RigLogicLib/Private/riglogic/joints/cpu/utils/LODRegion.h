@@ -30,7 +30,6 @@ struct ColumnLOD {
     void serialize(Archive& archive) {
         archive(size, sizeAlignedTo4, sizeAlignedTo8);
     }
-
 };
 
 using RowLOD = PaddedBlockView;
@@ -43,7 +42,6 @@ struct LODRegion {
     void serialize(Archive& archive) {
         archive(inputLODs, outputLODs);
     }
-
 };
 
 }  // namespace rl4

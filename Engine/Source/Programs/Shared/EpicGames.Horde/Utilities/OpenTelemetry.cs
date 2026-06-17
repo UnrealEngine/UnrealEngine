@@ -42,7 +42,7 @@ public class OpenTelemetrySettings
 	/// <summary>
 	/// Extra attributes to set
 	/// </summary>
-	public Dictionary<string, string> Attributes { get; set; } = new();
+	public Dictionary<string, string> Attributes { get; set; } = [];
 
 	/// <summary>
 	/// Whether to enable the console exporter (for debugging purposes)
@@ -52,7 +52,7 @@ public class OpenTelemetrySettings
 	/// <summary>
 	/// Protocol exporters (key is a unique and arbitrary name) 
 	/// </summary>
-	public Dictionary<string, OpenTelemetryProtocolExporterSettings> ProtocolExporters { get; set; } = new();
+	public Dictionary<string, OpenTelemetryProtocolExporterSettings> ProtocolExporters { get; set; } = [];
 }
 
 /// <summary>
@@ -86,7 +86,7 @@ public static class OpenTelemetrySettingsExtensions
 		string data = JsonSerializer.Serialize(settings);
 		return asBase64 ? Convert.ToBase64String(Encoding.UTF8.GetBytes(data)) : data;
 	}
-	
+
 	/// <summary>
 	/// Deserializes a JSON string of OpenTelemetrySettings
 	/// </summary>
@@ -102,7 +102,7 @@ public static class OpenTelemetrySettingsExtensions
 		{
 			throw new JsonException($"Unable to deserialize {nameof(OpenTelemetrySettings)} from JSON");
 		}
-		
+
 		return settings;
 	}
 }

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SMassInsightsAnalysisTab.h"
 
@@ -9,6 +9,7 @@
 #include "Insights/ITimingViewSession.h"
 #include "Insights/ViewModels/ITimingEvent.h"
 #include "Styling/AppStyle.h"
+#include "Trace/MassTraceTypes.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
@@ -22,6 +23,8 @@ namespace MassInsights
 {
 	void SMassInsightsAnalysisTab::Construct(const FArguments& InArgs)
 	{
+		using namespace UE::Mass::Trace;
+
 		TSharedPtr<SHorizontalBox> ViewModeSelectorsBox;
 		TSharedPtr<SWidgetSwitcher> ViewModeSwitcher;
 		
@@ -62,10 +65,11 @@ namespace MassInsights
 			.OnEntityEventSelected_Lambda([this](const MassInsightsUI::FOnSelectedEntityEventParams& Params)
 			{
 				TSharedPtr<MassInsightsUI::SArchetypeDetails> Pinned = ArchetypesDetails.Pin();
-				if (Pinned)
+				if (Pinned
+					&& AnalysisSession)
 				{
-					TValueOrError<MassInsightsAnalysis::FMassEntityEventRecord,void> Event = MakeError();
-					const MassInsightsAnalysis::IMassInsightsProvider& Provider = MassInsightsAnalysis::ReadMassInsightsProvider(*AnalysisSession);
+					TValueOrError<FEntityEventRecord,void> Event = MakeError();
+					const IMassTraceProvider& Provider = ReadMassTraceProvider(*AnalysisSession);
 					{
 						TraceServices::FProviderReadScopeLock ProviderReadScopeLock(Provider);
 

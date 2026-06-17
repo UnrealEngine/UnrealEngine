@@ -58,7 +58,7 @@ TSharedRef<SWidget> FAvaBroadcastOutputTileItem::GenerateTile() const
 	// Although not norminal, we allow the tile to be created. It will show status as "invalid".
 	if (!MediaOutput.IsValid())
 	{
-		UE_LOG(LogAvaBroadcast, Error, TEXT("Broadcast Output Tile generated with invalid output."));
+		UE_LOGF(LogAvaBroadcast, Error, "Broadcast Output Tile generated with invalid output.");
 	}
 
 	return SNew(SHorizontalBox)

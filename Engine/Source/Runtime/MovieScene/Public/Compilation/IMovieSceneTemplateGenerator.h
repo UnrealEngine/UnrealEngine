@@ -28,6 +28,6 @@ struct IMovieSceneTemplateGenerator
 	virtual void AddOwnedTrack(FMovieSceneEvaluationTrack&& InTrackTemplate, const UMovieSceneTrack& SourceTrack) = 0;
 
 protected:
-	virtual ~IMovieSceneTemplateGenerator() { }
+	virtual ~IMovieSceneTemplateGenerator() = default;
 };
 

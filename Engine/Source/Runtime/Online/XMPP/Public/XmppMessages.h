@@ -35,7 +35,7 @@ class IXmppMessages
 public:
 
 	/** destructor */
-	virtual ~IXmppMessages() {}
+	virtual ~IXmppMessages() = default;
 
 	/**
 	 * Send a message to a user via xmpp service

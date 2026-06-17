@@ -102,7 +102,7 @@ void FCustomizableObjectPopulationClassGenerator::GenerateParameters(
 				const FLinearColor SampledValue = UniformColorSamplers[SamplerIndex.SamplerIndex].Sample(Rand);
 				if (Instance->ContainsVectorParameter(ParamName))
 				{
-					Instance->SetColorParameterSelectedOption(ParamName, SampledValue);
+					Instance->SetVectorParameterSelectedOption(ParamName, SampledValue);
 				}
 				break;
 			}
@@ -110,7 +110,7 @@ void FCustomizableObjectPopulationClassGenerator::GenerateParameters(
 			{
 				if (Instance->ContainsVectorParameter(ParamName))
 				{
-					Instance->SetColorParameterSelectedOption(ParamName, ConstantColors[SamplerIndex.SamplerIndex]);
+					Instance->SetVectorParameterSelectedOption(ParamName, ConstantColors[SamplerIndex.SamplerIndex]);
 				}
 				break;
 			}

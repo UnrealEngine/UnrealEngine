@@ -61,6 +61,25 @@ namespace
 				}
 			})
 		);
+
+	static FAutoConsoleCommand LiveLinkPresetClearCmd(
+		TEXT("LiveLink.Preset.Clear"),
+		TEXT("Remove all LiveLink sources from the client"),
+		FConsoleCommandDelegate::CreateLambda([]()
+			{
+				if (IModularFeatures::Get().IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
+				{
+					FLiveLinkClient& LiveLinkClient = IModularFeatures::Get().GetModularFeature<FLiveLinkClient>(ILiveLinkClient::ModularFeatureName);
+					LiveLinkClient.RemoveAllSources();
+					LiveLinkClient.Tick();
+					FLiveLinkLog::Info(TEXT("Removed all LiveLink sources"));
+				}
+				else
+				{
+					FLiveLinkLog::Error(TEXT("LiveLink client not available"));
+				}
+			})
+		);
 }
 
 struct FApplyToClientPollingOperation
@@ -250,14 +269,14 @@ void ULiveLinkPreset::ApplyToClientLatent(TFunction<void(bool)> CompletionCallba
 					WrappedCallback(Result == FApplyToClientPollingOperation::EApplyToClientUpdateResult::Success ? true : false);
 				}
 
-				UE_LOG(LogTemp, Verbose, TEXT("Clearing preset %s (%d)"), *WeakThis->GetFullName(), Count);
+				UE_LOGF(LogTemp, Verbose, "Clearing preset %ls (%d)", *WeakThis->GetFullName(), Count);
 
 				WeakThis->ClearApplyToClientTimer();
 			}
 		}
 	});
 
-	UE_LOG(LogTemp, Verbose, TEXT("Applying preset %s (%d)"), *GetFullName(), ApplyCount++);
+	UE_LOGF(LogTemp, Verbose, "Applying preset %ls (%d)", *GetFullName(), ApplyCount++);
 }
 
 void ULiveLinkPreset::CancelLatentAction()

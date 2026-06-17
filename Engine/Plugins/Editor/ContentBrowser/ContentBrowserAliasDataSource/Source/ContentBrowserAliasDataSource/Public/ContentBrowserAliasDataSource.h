@@ -69,6 +69,7 @@ public:
 
 	using UContentBrowserDataSource::GetAliasesForPath;
 	UE_API virtual TArray<FContentBrowserItemPath> GetAliasesForPath(const FSoftObjectPath& InInternalPath) const override;
+	UE_API virtual bool GetItemAliasedPath(const FContentBrowserItemData& InItemData, FSoftObjectPath& OutObjectPath) const override;
 
 	UE_API bool HasAliasesForPath(const FSoftObjectPath& InInternalPath) const;
 
@@ -253,8 +254,6 @@ private:
 	TMap<FName, FContentBrowserUniqueAlias> AliasForInternalPath;
 	/** Alias folder display names keyed against their alias path, eg /Game/MyData/Aliases/ */
 	TMap<FName, FText> AliasFolderDisplayNames;
-	/** A set used for removing duplicate aliases in the same query, stored here to avoid constant reallocation */
-	TSet<FSoftObjectPath> AlreadyAddedOriginalAssets;
 
 	UContentBrowserAssetDataSource::FAssetDataSourceFilterCache FilterCache;
 

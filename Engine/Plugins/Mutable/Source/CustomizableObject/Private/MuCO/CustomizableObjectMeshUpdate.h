@@ -15,43 +15,27 @@ CustomizableObjectMeshUpdate.h: Helpers to stream in skeletal mesh LODs.
 #include "MuR/Mesh.h"
 
 struct FModelStreamableBulkData;
+struct FMutableMeshContext;
 class UCustomizableObjectSkeletalMesh;
 
 namespace UE::Mutable::Private 
 { 
 	class FParameters;
+	class FLOD;
 }
 
-struct FMutableUpdateMeshContext
+
+/** Runtime data used during a mutable mesh LOD update */
+struct FMutableMeshUpdateContext
 {
-	TSharedPtr<UE::Mutable::Private::FSystem> System;
-	TSharedPtr<UE::Mutable::Private::FModel> Model;
-	TSharedPtr<UE::Mutable::Private::FMeshIdRegistry> MeshIdRegistry;
-	TSharedPtr<UE::Mutable::Private::FImageIdRegistry> ImageIdRegistry;
-	TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry> MaterialIdRegistry;
-	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
-	TSharedPtr<const UE::Mutable::Private::FParameters> Parameters;
-
-	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
-	
-	int32 State = -1;
-
-	// IDs of the meshes to generate per LOD.
-	TArray<UE::Mutable::Private::FMeshId> MeshIDs;
+	/** Mesh update context */
+	TSharedPtr<FMutableMeshContext> MeshContext;
 
 	// Meshes generated per LOD
-	TArray<TSharedPtr<const UE::Mutable::Private::FMesh>> Meshes;
-
-	/** Serialized data per block. */
-	TMap<uint32, FMorphTargetMeshData> MorphTargetMeshData;
-
-	/** Serialized data per block. */
-	TMap<uint32, FClothingMeshData> ClothingMeshData;
-
-	UE::Tasks::FTaskEvent Event = UE::Tasks::FTaskEvent(TEXT("Task_Mutable_UpdateMesh_End"));
+	TArray<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLOD>> LODs;
 
 	/** SkeletalMesh */
-	/** The resident first LOD resource index.With domain = [0, ResourceState.NumLODs[.NOT THE ASSET LOD INDEX! */ 
+	/** The resident first LOD resource index.With domain = [0, ResourceState.NumLODs[.NOT THE ASSET LOD INDEX! */
 	int32 CurrentFirstLODIdx = INDEX_NONE;
 
 	/** The requested first LOD resource index. With domain = [0, ResourceState.NumLODs[. NOT THE ASSET LOD INDEX! */
@@ -72,8 +56,7 @@ class FCustomizableObjectMeshStreamIn : public FSkeletalMeshStreamIn
 public:
 	FCustomizableObjectMeshStreamIn(
 		const UCustomizableObjectSkeletalMesh* InMesh,
-		EThreadType CreateResourcesThread,
-		const TSharedPtr<FModelStreamableBulkData>& ModelStreamableBulkData);
+		EThreadType CreateResourcesThread);
 
 	void OnUpdateMeshFinished();
 
@@ -88,21 +71,16 @@ private:
 
 	void DoCreateBuffers(const FContext& Context);
 
-	void DoCancelMeshUpdate(const FContext& Context);
-
 	/** Creates a MeshUpdate task to generate the meshes for the LODs to stream in. */
 	void RequestMeshUpdate(const FContext& Context);
-
-	/** Cancels the MeshUpdate task. */
-	void CancelMeshUpdate(const FContext& Context);
 
 	/** Converts from UE::Mutable::Private::FMesh to FSkeletalMeshLODRenderData. */
 	void ConvertMesh(const FContext& Context, bool& bOutMarkRenderStateDirty);
 
 	void MarkRenderStateDirty(const FContext& Context);
 
-	/** Context of the MeshUpdate. */
-	TSharedPtr<FMutableUpdateMeshContext> OperationData;
+	/** Data of the MeshUpdate. */
+	TSharedPtr<FMutableMeshUpdateContext> UpdateContext;
 
 	/** MeshUpdate task Id to cancel the task if the stream in task is aborted. */
 	uint32 MutableTaskId = 0;

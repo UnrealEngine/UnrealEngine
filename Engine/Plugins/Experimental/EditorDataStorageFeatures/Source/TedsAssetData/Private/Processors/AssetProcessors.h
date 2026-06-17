@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "DataStorage/CommonTypes.h"
+#include "DataStorage/MapKey.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 
 #include "AssetProcessors.generated.h"
@@ -13,6 +15,17 @@ namespace UE::Editor::DataStorage
 	class ICoreProvider;
 } // namespace UE::Editor::DataStorage
 
+/**
+ * Temp tag added to a row when it is a favorite before TEDS asset data has processed it
+ */
+USTRUCT(meta = (DisplayName = "Unresolved Favorite"))
+struct FUnresolvedFavoriteColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UE::Editor::DataStorage::FMapKey MappingIndex;
+};
+
 UCLASS()
 class UTedsAssetDataFactory : public UEditorDataStorageFactory
 {
@@ -21,8 +34,10 @@ class UTedsAssetDataFactory : public UEditorDataStorageFactory
 public:
 	~UTedsAssetDataFactory() override = default;
 
+	virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	virtual void PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	virtual void PostRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	virtual void PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 protected:

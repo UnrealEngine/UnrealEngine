@@ -27,6 +27,7 @@ public:
 	// Begin UObject
 	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
+	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #endif
@@ -56,10 +57,16 @@ public:
 	UPROPERTY()
 	FBlendProfileStandaloneCachedData CachedBlendProfileData;
 
+private:
+#if WITH_EDITOR
+	void SetSkeleton(TObjectPtr<USkeleton> InSkeleton);
+
+	void HandleSkeletonHierarchyChanged();
+#endif // WITH_EDITOR
+
 	UPROPERTY(VisibleAnywhere, Category=Default)
 	TObjectPtr<USkeleton> Skeleton;
 
-private:
 	UPROPERTY()
 	FGuid SkeletonHierarchyGuid;
 

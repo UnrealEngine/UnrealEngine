@@ -18,6 +18,7 @@ namespace UE::Online::Meta { template <typename StructType> struct TStructDetail
 
 #define SENT_TIME_ATTRIBUTE_KEY FString(TEXT("SentTimeAttributeKey"))
 #define SESSION_ID_ATTRIBUTE_KEY FString(TEXT("SessionIdAttributeKey"))
+#define PLATFORM_ATTRIBUTE_KEY FString(TEXT("PlatformAttributeKey"))
 
 namespace UE::Online {
 
@@ -107,6 +108,8 @@ struct FUserPresence
 	EOnlinePlatformType PlatformType = EOnlinePlatformType::Unknown;
 	/** Session keys, and any platform specific presence properties */
 	FPresenceProperties Properties;
+
+	bool operator==(const FUserPresence& Other) const = default;
 };
 	
 struct FQueryPresence
@@ -248,6 +251,11 @@ inline FPartialUpdatePresence::Params::FMutations& FPartialUpdatePresence::Param
 		StatusString = MoveTemp(NewParams.StatusString);
 	}
 
+	if (NewParams.RichPresenceString.IsSet())
+	{
+		RichPresenceString = MoveTemp(NewParams.RichPresenceString);
+	}
+
 	// Insert any updated keys / remove from removed
 	for (TPair<FString, FPresenceProperty>& NewUpdatedProperty : NewParams.UpdatedProperties)
 	{
@@ -322,6 +330,8 @@ struct FPresenceUpdated
 class IPresence
 {
 public:
+	virtual ~IPresence() = default;
+
 	/**
 	 * Query presence for a user
 	 * 

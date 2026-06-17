@@ -8,40 +8,43 @@
 
 UViewportOrthoPanInteraction::UViewportOrthoPanInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::CameraDrag;
+	using namespace UE::Editor::ViewportInteractions;
 
-	InteractionName = TEXT("Orthographic Panning");
+	InteractionName = OrthographicPan;
+	Groups = { CameraDrag };
+
+	ViewportClickDragBehavior->SetBindings({
+		FButtonBinding(EKeys::RightMouseButton),
+		FButtonBinding(EKeys::LeftShift).Required(false)
+	});
 }
 
-FInputRayHit UViewportOrthoPanInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
+bool UViewportOrthoPanInteraction::CanBeActivated() const
 {
-	bool bSuccess = CanBeActivated();
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+	if (Super::CanBeActivated())
 	{
-		bSuccess &= EditorViewportClient->IsOrtho();
+		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+		{
+			return EditorViewportClient->IsOrtho();
+		}	
 	}
-
-	return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
+	return false;
 }
 
-void UViewportOrthoPanInteraction::OnClickPress(const FInputDeviceRay& PressPos)
+void UViewportOrthoPanInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("ORTHO PAN 1"));
-
-	UViewportDragInteraction::OnClickPress(PressPos);
+	UViewportDragInteraction::OnDragStart(InDragStartPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
-		GetViewportInteractionsBehaviorSource()->SetMouseCursorOverride(EMouseCursor::Type::GrabHandClosed);
+		BehaviorSource->SetMouseCursorOverride(EMouseCursor::Type::GrabHandClosed);
 		BehaviorSource->SetIsMouseLooking(true);
 	}
 }
 
-void UViewportOrthoPanInteraction::OnClickRelease(const FInputDeviceRay& ReleasePos)
+void UViewportOrthoPanInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("ORTHO PAN 0"));
-
-	UViewportDragInteraction::OnClickRelease(ReleasePos);
+	UViewportDragInteraction::OnDragEnd(InDragEndPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
@@ -84,7 +87,7 @@ void UViewportOrthoPanInteraction::OnDragDelta(float InMouseDeltaX, float InMous
 		}
 
 		// Invert when Alt or Shift are down
-		if (IsAltDown() || IsShiftDown())
+		if (IsShiftDown())
 		{
 			LocationDelta *= -1.0f;
 		}
@@ -92,14 +95,4 @@ void UViewportOrthoPanInteraction::OnDragDelta(float InMouseDeltaX, float InMous
 		FVector& ViewportLocationDelta = EditorViewportClient->GetViewportNavigationHelper()->LocationDelta;
 		ViewportLocationDelta += LocationDelta;
 	}
-}
-
-FDeviceButtonState UViewportOrthoPanInteraction::GetActiveMouseButtonState(const FInputDeviceState& Input)
-{
-	return Input.Mouse.Right;
-}
-bool UViewportOrthoPanInteraction::CanBeActivated(const FInputDeviceState& InInputDeviceState) const
-{
-	//TODO: we might be able to remove the check for LMB
-	return IsEnabled() && !IsLeftMouseButtonDown();
 }

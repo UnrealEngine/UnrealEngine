@@ -8,6 +8,7 @@
 #include "EditorModeManager.h"
 #include "AI/NavigationSystemBase.h"
 #include "Components/BrushComponent.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "Engine/DocumentationActor.h"
 #include "Particles/Emitter.h"
@@ -18,8 +19,13 @@ void FActorElementEditorViewportInteractionCustomization::GizmoManipulationStart
 	const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle,
 	const UE::Widget::EWidgetMode InWidgetMode)
 {
-	AActor* RootActor = ActorElementDataUtil::GetActorFromHandleChecked(InElementWorldHandle);
-	
+	AActor* RootActor = ActorElementDataUtil::GetActorFromHandle(InElementWorldHandle);
+	if (!RootActor)
+	{
+		UE_LOGF(LogTemp, Warning, "FActorElementEditorViewportInteractionCustomization::GizmoManipulationStarted: Failed to resolve actor from element handle");
+		return;
+	}
+
 	FTypedElementViewportInteractionCustomization::GizmoManipulationStarted(InElementWorldHandle, InWidgetMode);
 
 	TArray<AActor*> AffectedActors;
@@ -49,8 +55,13 @@ void FActorElementEditorViewportInteractionCustomization::GizmoManipulationStart
 
 void FActorElementEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, const EAxisList::Type InDragAxis, const FInputDeviceState& InInputState, const FTransform& InDeltaTransform, const FVector& InPivotLocation)
 {
-	AActor* RootActor = ActorElementDataUtil::GetActorFromHandleChecked(InElementWorldHandle);
-	
+	AActor* RootActor = ActorElementDataUtil::GetActorFromHandle(InElementWorldHandle);
+	if (!RootActor)
+	{
+		UE_LOGF(LogTemp, Warning, "FActorElementEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate: Failed to resolve actor from element handle");
+		return;
+	}
+
 	TArray<AActor*> AffectedActors;
 	AffectedActors.Add(RootActor);
 	
@@ -202,8 +213,13 @@ void FActorElementEditorViewportInteractionCustomization::GizmoManipulationStopp
 	FTypedElementViewportInteractionCustomization::GizmoManipulationStopped(
 		InElementWorldHandle, InWidgetMode, InManipulationType);
 
-	AActor* RootActor = ActorElementDataUtil::GetActorFromHandleChecked(InElementWorldHandle);
-	
+	AActor* RootActor = ActorElementDataUtil::GetActorFromHandle(InElementWorldHandle);
+	if (!RootActor)
+	{
+		UE_LOGF(LogTemp, Warning, "FActorElementEditorViewportInteractionCustomization::GizmoManipulationStopped: Failed to resolve actor from element handle");
+		return;
+	}
+
 	TArray<AActor*> AffectedActors;
 	AffectedActors.Add(RootActor);
 	
@@ -220,7 +236,12 @@ void FActorElementEditorViewportInteractionCustomization::GizmoManipulationStopp
 
 void FActorElementEditorViewportInteractionCustomization::MirrorElement(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const FVector& InMirrorScale, const FVector& InPivotLocation)
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InElementWorldHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElementWorldHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogTemp, Warning, "FActorElementEditorViewportInteractionCustomization::MirrorElement: Failed to resolve actor from element handle");
+		return;
+	}
 
 	Actor->Modify();
 	Actor->EditorApplyMirror(InMirrorScale, InPivotLocation);
@@ -300,6 +321,17 @@ bool FActorElementEditorViewportInteractionCustomization::GetFocusBounds( const 
 
 				if (!bIgnore)
 				{
+					// For components with an active deformer graph the true world-space vertex positions live in a GPU buffer
+					// and are not yet reflected in PrimitiveComponent::Bounds. Their real bounds have to be computed via an async GPU readback.
+					// We still mark bHasAtLeastOnePrimitiveComponent so the root-location fallback below does not fire for actors that are all-deformer.
+#if WITH_EDITORONLY_DATA
+					const USkinnedMeshComponent* SkinnedMeshComponent =  Cast<USkinnedMeshComponent>(PrimitiveComponent);
+					if (SkinnedMeshComponent && SkinnedMeshComponent->HasMeshDeformer())
+					{
+						bHasAtLeastOnePrimitiveComponent = true;
+						continue;
+					}
+#endif
 					FBox LocalBox(ForceInit);
 					if (GLevelEditorModeTools().ComputeBoundingBoxForViewportFocus(Actor, PrimitiveComponent, LocalBox))
 					{
@@ -323,7 +355,7 @@ bool FActorElementEditorViewportInteractionCustomization::GetFocusBounds( const 
 	}
 	
 	OutBounds = BoundingBox;
-	return true;
+	return static_cast<bool>(BoundingBox.IsValid);
 }
 
 void FActorElementEditorViewportInteractionCustomization::ApplyDeltaToActor(AActor* InActor, const bool InIsDelta, const FVector* InDeltaTranslationPtr, const FRotator* InDeltaRotationPtr, const FVector* InDeltaScalePtr, const FVector& InPivotLocation, const FInputDeviceState& InInputState)

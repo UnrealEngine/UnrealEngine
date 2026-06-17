@@ -6,7 +6,6 @@
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
 #include "DerivedDataCacheInterface.h"
-#include "IDerivedDataCacheNotifications.h"
 #include "DerivedDataEditor.h"
 #include "DerivedDataInformation.h"
 #include "Framework/Commands/InputChord.h"

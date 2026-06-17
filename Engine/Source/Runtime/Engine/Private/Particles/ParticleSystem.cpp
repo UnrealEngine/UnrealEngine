@@ -19,13 +19,9 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectIterator.h"
+#include "PSOPrecacheSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ParticleSystem)
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-/** When to precache Cascade systems' PSOs */
-extern int32 GCascadePSOPrecachingTime;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -34,16 +30,27 @@ UFXSystemAsset::UFXSystemAsset(const FObjectInitializer& ObjectInitializer)
 {
 }
 
-void UFXSystemAsset::LaunchPSOPrecaching(const FMaterialInterfacePSOPrecacheParamsList& PSOPrecacheParamsList)
+void UFXSystemAsset::LaunchPSOPrecachingInternal(const FMaterialInterfacePSOPrecacheParamsList& PSOPrecacheParamsList)
 {
 	FGraphEventArray PrecachePSOsEvents;
 	if (IsComponentPSOPrecachingEnabled())
 	{
-		PrecacheMaterialPSOs(PSOPrecacheParamsList, MaterialPSOPrecacheRequestIDs, PrecachePSOsEvents);
+		for (const FMaterialInterfacePSOPrecacheParams& MaterialPSOPrecacheParams : PSOPrecacheParamsList)
+		{
+			if (MaterialPSOPrecacheParams.MaterialInterface)
+			{
+				FGraphEventArray MaterialPSOsEvents = MaterialPSOPrecacheParams.MaterialInterface->PrecachePSOs(MaterialPSOPrecacheParams.VertexFactoryDataList, MaterialPSOPrecacheParams.PSOPrecacheParams, MaterialPSOPrecacheParams.Priority, MaterialPSOPrecacheRequestIDs);
+				if (!MaterialPSOsEvents.IsEmpty())
+				{
+					MaterialPSORequests.Add(MaterialPSOPrecacheParams.MaterialInterface, MaterialPSOsEvents);
+					PrecachePSOsEvents.Append(MaterialPSOsEvents);
+				}
+			}
+		}
 	} 
 
 	// Create task to signal that the PSO precache events are done by adding them as prerequisite to the task.
-	if (PrecachePSOsEvents.Num() > 0)
+	if (!PrecachePSOsEvents.IsEmpty())
 	{
 		struct FReleasePrecachePSOsEventTask
 		{
@@ -61,6 +68,7 @@ void UFXSystemAsset::LaunchPSOPrecaching(const FMaterialInterfacePSOPrecachePara
 				if (UFXSystemAsset* Asset = WeakOwnerAsset.Get())
 				{
 					Asset->PrecachePSOsEvent = nullptr;
+					Asset->MaterialPSORequests.Empty();
 				}
 			}
 
@@ -74,6 +82,22 @@ void UFXSystemAsset::LaunchPSOPrecaching(const FMaterialInterfacePSOPrecachePara
 	}
 
 	PSOPrecachingLaunched = true;
+}
+
+bool UFXSystemAsset::IsLoadingPSOCache(UMaterialInterface* Material) const
+{
+	if (!PSOPrecachingLaunched || MaterialPSORequests.IsEmpty() || !MaterialPSORequests.Contains(Material))
+	{
+		return false;
+	}
+	for (const FGraphEventRef& Task : MaterialPSORequests[Material])
+	{
+		if (Task && !Task->IsCompleted())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -353,7 +377,7 @@ void UParticleSystem::PostLoad()
 			// Empty emitter slots are ok with cooked content.
 			if( !FPlatformProperties::RequiresCookedData() && !GIsServer)
 			{
-				UE_LOG(LogParticles, Warning, TEXT("ParticleSystem contains empty emitter slots - %s"), *GetFullName());
+				UE_LOGF(LogParticles, Warning, "ParticleSystem contains empty emitter slots - %ls", *GetFullName());
 			}
 			continue;
 		}
@@ -370,7 +394,7 @@ void UParticleSystem::PostLoad()
 		{
 			if (Emitter->LODLevels.Num() == 0)
 			{
-				UE_LOG(LogParticles, Warning, TEXT("ParticleSystem contains emitter with no lod levels - %s - %s"), *GetFullName(), *Emitter->GetFullName());
+				UE_LOGF(LogParticles, Warning, "ParticleSystem contains emitter with no lod levels - %ls - %ls", *GetFullName(), *Emitter->GetFullName());
 				continue;
 			}
 
@@ -472,9 +496,9 @@ void UParticleSystem::PostLoad()
 		}
 	}
 
-	if (GCascadePSOPrecachingTime == 1)
+	if (UPSOPrecacheSettingsManager::GetSettings().ParticlePrecachingTime >= 3)
 	{
-		PrecachePSOs();
+		PrecacheAssetPSOs();
 	}
 
 #if WITH_EDITOR
@@ -500,9 +524,9 @@ void UParticleSystem::PostLoad()
 					int32 EmitterLODCount = Emitter->LODLevels.Num();
 					if (EmitterLODCount != LODCount_0)
 					{
-						UE_LOG(LogParticles, Warning, TEXT("Emitter %d has mismatched LOD level count - expected %d, found %d. PS = %s"),
+						UE_LOGF(LogParticles, Warning, "Emitter %d has mismatched LOD level count - expected %d, found %d. PS = %ls",
 							EmitterIndex, LODCount_0, EmitterLODCount, *GetPathName());
-						UE_LOG(LogParticles, Warning, TEXT("Fixing up now... Package = %s"), *(GetOutermost()->GetPathName()));
+						UE_LOGF(LogParticles, Warning, "Fixing up now... Package = %ls", *(GetOutermost()->GetPathName()));
 
 						if (EmitterLODCount > LODCount_0)
 						{
@@ -514,7 +538,7 @@ void UParticleSystem::PostLoad()
 							{
 								if (Emitter->CreateLODLevel(NewLODIndex) != NewLODIndex)
 								{
-									UE_LOG(LogParticles, Warning, TEXT("Failed to add LOD level %d"), NewLODIndex);
+									UE_LOGF(LogParticles, Warning, "Failed to add LOD level %d", NewLODIndex);
 								}
 							}
 						}
@@ -577,7 +601,7 @@ void UParticleSystem::PostLoad()
 	SetupSoloing();
 }
 
-void UParticleSystem::PrecachePSOs()
+void UParticleSystem::PrecacheAssetPSOs()
 {
 	if (HasLaunchedPSOPrecaching() || (!IsComponentPSOPrecachingEnabled() && !IsResourcePSOPrecachingEnabled()))
 	{
@@ -637,7 +661,7 @@ void UParticleSystem::PrecachePSOs()
 		}
 	}
 
-	LaunchPSOPrecaching(PSOPrecacheParamsList);
+	LaunchPSOPrecachingInternal(PSOPrecacheParamsList);
 }
 
 void UParticleSystem::Serialize(FArchive& Ar)
@@ -672,7 +696,7 @@ void UParticleSystem::Serialize(FArchive& Ar)
 			// null out if detail mode doesn't match
 			if (Emitters[EmitterIdx] && !(Emitters[EmitterIdx]->DetailModeBitmask & CookTargetPlatformDetailModeMask))
 			{
-				UE_LOG(LogParticles, Display, TEXT("Pruning emitter, detail mode mismatch (PDM %i) (only works if platform can't change detail mode at runtime!): %s - set fx.PruneEmittersOnCookByDetailMode to 0 in DeviceProfile.ini for the target profile to avoid"), Emitters[EmitterIdx]->DetailModeBitmask, *Emitters[EmitterIdx]->EmitterName.ToString());
+				UE_LOGF(LogParticles, Display, "Pruning emitter, detail mode mismatch (PDM %i) (only works if platform can't change detail mode at runtime!): %ls - set fx.PruneEmittersOnCookByDetailMode to 0 in DeviceProfile.ini for the target profile to avoid", Emitters[EmitterIdx]->DetailModeBitmask, *Emitters[EmitterIdx]->EmitterName.ToString());
 				Emitters[EmitterIdx] = nullptr;
 			}
 		}
@@ -706,7 +730,7 @@ void UParticleSystem::GetAssetRegistryTags(FAssetRegistryTagsContext Context) co
 	Context.AddTag( FAssetRegistryTag("HasGPUEmitter", HasGPUEmitter() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical) );
 
 	const float BoundsSize = FixedRelativeBoundingBox.GetSize().GetMax();
-	Context.AddTag(FAssetRegistryTag("FixedBoundsSize", bUseFixedRelativeBoundingBox ? FString::Printf(TEXT("%.2f"), BoundsSize) : FString(TEXT("None")), FAssetRegistryTag::TT_Numerical));
+	Context.AddTag(FAssetRegistryTag("FixedBoundsSize", bUseFixedRelativeBoundingBox ? FString::Printf(TEXT("%.2f"), BoundsSize) : FString("None"), FAssetRegistryTag::TT_Numerical));
 
 	Context.AddTag(FAssetRegistryTag("NumEmitters", LexToString(Emitters.Num()), FAssetRegistryTag::TT_Numerical));
 
@@ -715,7 +739,7 @@ void UParticleSystem::GetAssetRegistryTags(FAssetRegistryTagsContext Context) co
 	Context.AddTag(FAssetRegistryTag("WarmupTime", LexToString(WarmupTime), FAssetRegistryTag::TT_Numerical));
 
 	// Done here instead of as an AssetRegistrySearchable string to avoid the long prefix on the enum value string
-	FString LODMethodString = TEXT("Unknown");
+	FString LODMethodString = "Unknown";
 	switch (LODMethod)
 	{
 	case PARTICLESYSTEMLODMETHOD_Automatic:
@@ -1148,7 +1172,7 @@ bool UParticleSystem::RemoveAllDuplicateModules(bool bInMarkForCooker, TMap<UObj
 						if (FoundAsADupeModules.Find(CheckModule) == NULL)
 						{
 							bool bIsDifferent = false;
-							static const FName CascadeCategory(TEXT("Cascade"));
+							static const FName CascadeCategory("Cascade");
 							// Copy non component properties from the old actor to the new actor
 							for (FProperty* Property = ModuleClass->PropertyLink; Property != NULL; Property = Property->PropertyLinkNext)
 							{
@@ -1186,7 +1210,7 @@ bool UParticleSystem::RemoveAllDuplicateModules(bool bInMarkForCooker, TMap<UObj
 								}
 								else
 								{
-									UE_LOG(LogParticles, Error, TEXT("Module already in replacement map - ABORTING CONVERSION!!!!"));
+									UE_LOGF(LogParticles, Error, "Module already in replacement map - ABORTING CONVERSION!!!!");
 									bRemoveDuplicates = false;
 								}
 								DupedModules->AddUnique(CheckModule);
@@ -1353,7 +1377,7 @@ void UParticleSystem::ComputeCanTickInAnyThread()
 							bIsElligibleForAsyncTick = false;
 							if (LogReasoningForAnyThreadTicking())
 							{
-								UE_LOG(LogParticles, Display, TEXT("Cannot tick %s in parallel because module %s in Emitter %s cannot tick in in parallel."), *GetFullName(), *Module->GetFullName(), *Emitter->GetFullName());
+								UE_LOGF(LogParticles, Display, "Cannot tick %ls in parallel because module %ls in Emitter %ls cannot tick in in parallel.", *GetFullName(), *Module->GetFullName(), *Emitter->GetFullName());
 							}
 							else
 							{
@@ -1368,7 +1392,7 @@ void UParticleSystem::ComputeCanTickInAnyThread()
 	}
 	if (LogReasoningForAnyThreadTicking() && bIsElligibleForAsyncTick)
 	{
-		UE_LOG(LogParticles, Display, TEXT("Can tick %s in parallel."), *GetFullName());
+		UE_LOGF(LogParticles, Display, "Can tick %ls in parallel.", *GetFullName());
 	}
 }
 

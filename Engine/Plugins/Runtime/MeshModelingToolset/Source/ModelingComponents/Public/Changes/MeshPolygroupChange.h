@@ -27,7 +27,7 @@ public:
 	/** New PolygroupID for each triangle */
 	TArray<int32> NewGroups;
 
-	virtual ~FDynamicMeshGroupEdit() {}
+	virtual ~FDynamicMeshGroupEdit() = default;
 
 	UE_API virtual void ApplyToMesh(FDynamicMesh3* Mesh, bool bRevert);
 };

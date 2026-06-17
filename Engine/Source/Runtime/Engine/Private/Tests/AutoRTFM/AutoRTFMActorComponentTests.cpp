@@ -3,7 +3,7 @@
 #include "Misc/AutomationTest.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/Skeleton.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 #include "AutoRTFMTestActor.h"
 #include "AutoRTFMTestAnotherActor.h"
 #include "AutoRTFMTestBodySetup.h"
@@ -17,7 +17,6 @@
 #include "Engine/LevelStreamingPersistent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
-#include "GameFramework/LightWeightInstanceSubsystem.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
@@ -179,7 +178,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(RegisterComponent_UnregisterComponent)
 
 	bool bWasRegistered = false;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			Component->RegisterComponent();
 			bWasRegistered = Component->IsRegistered();
@@ -197,7 +196,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(RegisterComponent_UnregisterComponent)
 	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 	TestTrueExpr(Component->IsRegistered());
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			Component->UnregisterComponent();
 		});
@@ -223,7 +222,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(RegisterComponentWithWorld)
 	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 	TestFalseExpr(Component->IsRegistered());
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			Component->RegisterComponentWithWorld(World);
 		});
@@ -263,7 +262,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WeldTo)
 	TestTrueExpr(Component->IsWelded());
 	TestTrueExpr(&SomeInstance == Component->BodyInstance.WeldParent);
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			Component->WeldTo(Parent0);
 		});
@@ -280,7 +279,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WeldTo)
 	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 	TestFalseExpr(Component->IsWelded());
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			Component->WeldTo(Parent1);
 		});
@@ -296,7 +295,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WeldTo)
 	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 	TestFalseExpr(Component->IsWelded());
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			Component->UnWeldFromParent();
 		});
@@ -325,7 +324,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(FSparseDelegate)
 	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 	TestFalseExpr(Object->bHitOnComponentPhysicsStateChanged);
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			Component->UnregisterComponent();
 		});
@@ -511,7 +510,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WorldBlockTillLevelStreamingCompleted)
 
 AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructActor)
 {
-	FName Name = TEXT("MyObjectToBeReplaced");
+	FName Name = "MyObjectToBeReplaced";
 	UObject* Outer = static_cast<UObject*>(GetTransientPackage());
 	AAutoRTFMTestActor* Old = NewObject<AAutoRTFMTestActor>(Outer, Name);
 	TestTrueExpr(0 == Old->ActorCategory);
@@ -555,8 +554,8 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructActorThenObtainWeakPtr) // SOL-7678
 	{
 		// Construct a UObject.
 		// The FUObjectItem::SerialNumber begins with 0, assigned in the open
-		// with validation disabled. This is open-write is slightly iffy, but
-		// can be considered part of the UObject construction / reconstruction
+		// with the AutoRTFM sanitizer disabled. This is open-write is slightly
+		// iffy, but can be considered part of the UObject construction / reconstruction
 		// logic, which has a lot of "special leniency".
 		UAutoRTFMTestPrimitiveComponent* Original = NewObject<UAutoRTFMTestPrimitiveComponent>(Actor, "ReconstructedComponent");
 		// Reconstruct the object.
@@ -567,11 +566,11 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructActorThenObtainWeakPtr) // SOL-7678
 		// Obtain a weak pointer to the object.
 		// This calls into FUObjectArray::AllocateSerialNumber() which assigns a
 		// new number to FUObjectItem::SerialNumber in the open.
-		// The validator would catch the closed write followed by the open
-		// write. The applied fix for this is to disable validation on this
-		// open, and to explicitly record the write. To the memory validator
-		// this behaves like a regular closed write, despite the logic using
-		// atomic CAS which is not permitted in the closed.
+		// The AutoRTFM sanitizer would catch the closed write followed by the
+		// open write. The applied fix for this is to disable the AutoRTFM
+		// sanitizer on this open, and to explicitly record the write. To the
+		// AutoRTFM sanitizer this behaves like a regular closed write, despite
+		// the logic using atomic CAS which is not permitted in the closed.
 		FWeakObjectPtr WeakReconstructed = Reconstructed;
 		AutoRTFM::AbortTransaction();
 	});
@@ -579,7 +578,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructActorThenObtainWeakPtr) // SOL-7678
 
 AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructCameraShake) // SOL-7529
 {
-	FName Name = TEXT("ShakyMcShakeface");
+	FName Name = "ShakyMcShakeface";
 	UObject* Outer = static_cast<UObject*>(GetTransientPackage());
 	UAutoRTFMTestCameraShake* Old = NewObject<UAutoRTFMTestCameraShake>(Outer, Name);
 	TestTrueExpr(1.0 == Old->ShakeScale);
@@ -622,7 +621,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ForEachObjectOfClass_Reconstructed)
 
 	AutoRTFM::Testing::Commit([&]
 	{
-		FName Name = TEXT("MyObject");
+		FName Name = "MyObject";
 		UObject* Outer = static_cast<UObject*>(GetTransientPackage());
 		AAutoRTFMTestActor* Old = NewObject<AAutoRTFMTestActor>(Outer, Name);
 		TestTrueExpr(CountAAutoRTFMTestActors() == InitialCount + 1u);
@@ -639,19 +638,6 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ForEachObjectOfClass_Reconstructed)
 	});
 
 	TestTrueExpr(CountAAutoRTFMTestActors() == InitialCount + 1u);
-}
-
-AUTORTFM_ACTOR_COMPONENT_TEST(LightWeightInstanceSubsystemTest)
-{
-	AutoRTFM::Testing::Commit([&]
-	{
-		FLightWeightInstanceSubsystem& LWI = FLightWeightInstanceSubsystem::Get();
-
-		FLWIData InitData = {};
-		FActorInstanceHandle Handle = LWI.CreateNewLightWeightInstance(Actor->GetClass(), &InitData, nullptr, World);
-
-		LWI.DeleteInstance(Handle);
-	});
 }
 
 }  // anonymous namespace

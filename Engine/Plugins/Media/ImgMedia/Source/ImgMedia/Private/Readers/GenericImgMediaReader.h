@@ -7,9 +7,13 @@
 
 class FImgMediaLoader;
 class FRgbaInputFile;
-class IImageWrapper;
-class IImageWrapperModule;
+struct FImageInfo;
+struct FImgMediaFrameInfo;
 
+namespace ERawImageFormat
+{
+	enum Type : uint8;
+}
 
 /**
  * Implements a reader for various image sequence formats.
@@ -21,29 +25,28 @@ public:
 
 	/**
 	 * Create and initialize a new instance.
-	 *
-	 * @param InImageWrapperModule The image wrapper module to use.
 	 */
-	FGenericImgMediaReader(IImageWrapperModule& InImageWrapperModule, const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader);
+	FGenericImgMediaReader(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader);
 
 	/** Virtual destructor. */
-	virtual ~FGenericImgMediaReader() { }
+	virtual ~FGenericImgMediaReader() = default;
 
 public:
 
 	//~ IImgMediaReader interface
 
 	virtual bool GetFrameInfo(const FString& ImagePath, FImgMediaFrameInfo& OutInfo) override;
-	virtual bool ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame) override;
+	virtual bool ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame) override;
 	virtual void CancelFrame(int32 FrameNumber) override {};
 	virtual void UncancelFrame(int32 FrameNumber) override {};
 
 private:
+	/** Checks if the format is supported. */
+	bool IsSupportedFormat(const ERawImageFormat::Type InFormat) const;
 
-	TSharedPtr<IImageWrapper> LoadFrameImage(const FString& ImagePath, TArray64<uint8>& OutBuffer, FImgMediaFrameInfo& OutInfo);
+	/** Extract metadata from the loaded image. */
+	bool GetFrameInfoFromImage(const FString& ImagePath, const FImageInfo& Image, FImgMediaFrameInfo& OutInfo);
 
-	/** The image wrapper module. */
-	IImageWrapperModule& ImageWrapperModule;
 	/** Our parent loader. */
 	TWeakPtr<FImgMediaLoader, ESPMode::ThreadSafe> LoaderPtr;
 };

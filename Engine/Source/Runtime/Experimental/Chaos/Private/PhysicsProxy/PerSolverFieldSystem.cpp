@@ -562,6 +562,23 @@ void FPerSolverFieldSystem::GetFilteredParticleHandles(
 			}
 		}
 	}
+	else if (FilterType == EFieldFilterType::Field_Filter_DynamicAndSleeping)
+	{
+		const Chaos::TParticleView<Chaos::TPBDRigidParticles<Chaos::FReal, 3>>& ParticleView =
+			SolverParticles.GetNonDisabledDynamicView();
+		Handles.Reserve(ParticleView.Num());
+
+		for (Chaos::TParticleIterator<Chaos::TPBDRigidParticles<Chaos::FReal, 3>> It = ParticleView.Begin(), ItEnd = ParticleView.End();
+			It != ItEnd; ++It)
+		{
+			if (ValidateParticle(ObjectType, It))
+			{
+				const Chaos::TTransientGeometryParticleHandle<Chaos::FReal, 3>* Handle = &(*It);
+				Handles.Add(GetHandleHelper(const_cast<Chaos::TTransientGeometryParticleHandle<Chaos::FReal, 3>*>(Handle)));
+				AddClusterChildren(Handles, RigidSolver, It->CastToClustered());
+			}
+		}
+	}
 	else if (FilterType == EFieldFilterType::Field_Filter_All)
 	{
 		const Chaos::TParticleView<Chaos::FGeometryParticles>& ParticleView =

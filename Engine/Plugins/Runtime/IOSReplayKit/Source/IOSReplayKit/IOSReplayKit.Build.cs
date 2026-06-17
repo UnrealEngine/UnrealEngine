@@ -8,6 +8,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public IOSReplayKit(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+
 			PrivateDependencyModuleNames.AddRange(new string[]
 				{
 					"Core",

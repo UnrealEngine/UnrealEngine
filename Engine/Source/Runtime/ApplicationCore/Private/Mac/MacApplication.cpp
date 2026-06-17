@@ -28,7 +28,10 @@
 #include <IOKit/graphics/IOGraphicsLib.h>
 #include "Misc/CoreDelegates.h"
 
+#include "Apple/ScopeAutoreleasePool.h"
+#include "Apple/AppleStringUtils.h"
 #include "Apple/AppleControllerInterface.h"
+#include "Apple/AppleMouseController.h"
 #include "HIDInputInterface.h"
 
 FMacApplication* MacApplication = nullptr;
@@ -46,6 +49,16 @@ extern "C" void MTDeviceStart(void*, int);
 extern "C" bool MTDeviceIsBuiltIn(void*);
 #endif
 
+namespace MacApplicationCVars
+{
+	static bool bUseNewMouseControllerForMovement = true;
+	static FAutoConsoleVariableRef CVarUseNewMouseControllerMovement(
+		TEXT("Slate.MacUseNewMouseControllerMovement"),
+		bUseNewMouseControllerForMovement,
+		TEXT("false: AppKit handles mouse movement in all modes (legacy). true: FAppleMouseController handles movement during high-precision mode; AppKit handles normal mode."),
+		ECVF_ReadOnly);
+}
+
 // Simple wrapper for Legacy HID Implementation and AppleControllerInterface GCController implementation selection
 // Remove this wrapper and HIDInputInterface once 10.14.0 is no longer supported
 static TAutoConsoleVariable<int32> CVarMacControllerPreferGCImpl(
@@ -56,6 +69,7 @@ static TAutoConsoleVariable<int32> CVarMacControllerPreferGCImpl(
 	TEXT("\t1: Use GCController implementation.\n")
 	TEXT("Default is 1."),
 	ECVF_ReadOnly);
+
 class FMacControllerInterface
 {
 public:
@@ -80,7 +94,30 @@ public:
 		else if(HIDControllerInterface.IsValid()) 	return HIDControllerInterface->IsGamepadAttached();
 		return false;
 	}
-	
+
+	// IInputInterface forwarders. The legacy HIDInputInterface has no haptics or lightbar, so these are
+	// only meaningful when the GameController-based path is selected
+	void SetForceFeedbackChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value)
+	{
+		if (AppleControllerInterface.IsValid()) AppleControllerInterface->SetForceFeedbackChannelValue(ControllerId, ChannelType, Value);
+	}
+	void SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues& Values)
+	{
+		if (AppleControllerInterface.IsValid()) AppleControllerInterface->SetForceFeedbackChannelValues(ControllerId, Values);
+	}
+	void SetLightColor(int32 ControllerId, FColor Color)
+	{
+		if (AppleControllerInterface.IsValid()) AppleControllerInterface->SetLightColor(ControllerId, Color);
+	}
+	void ResetLightColor(int32 ControllerId)
+	{
+		if (AppleControllerInterface.IsValid()) AppleControllerInterface->ResetLightColor(ControllerId);
+	}
+	void SetDeviceProperty(int32 ControllerId, const FInputDeviceProperty* Property)
+	{
+		if (AppleControllerInterface.IsValid()) AppleControllerInterface->SetDeviceProperty(ControllerId, Property);
+	}
+
 	FMacControllerInterface(const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler)
 	{
 		if(CVarMacControllerPreferGCImpl.GetValueOnAnyThread() > 0)
@@ -123,6 +160,7 @@ FMacApplication::FMacApplication()
 ,	bIsRightClickEmulationEnabled(true)
 ,	bEmulatingRightClick(false)
 ,	bIgnoreMouseMoveDelta(0)
+,	bMouseInputNeedsReassociation(false)
 ,	bIsWorkspaceSessionActive(true)
 ,	KeyBoardLayoutData(nil)
 #if WITH_ACCESSIBILITY
@@ -164,6 +202,16 @@ FMacApplication::FMacApplication()
 																											  queue:[NSOperationQueue mainQueue]
 																										 usingBlock:^(NSNotification* Notification){ OnActiveSpaceDidChange(); }];
 
+		ScreensDidWakeObserver = [[[NSWorkspace sharedWorkspace] notificationCenter] addObserverForName:NSWorkspaceScreensDidWakeNotification
+																								object:[NSWorkspace sharedWorkspace]
+																								 queue:[NSOperationQueue mainQueue]
+																							usingBlock:^(NSNotification* Notification){ ReassociateMouseInput(); }];
+
+		SystemDidWakeObserver = [[[NSWorkspace sharedWorkspace] notificationCenter] addObserverForName:NSWorkspaceDidWakeNotification
+																							   object:[NSWorkspace sharedWorkspace]
+																								queue:[NSOperationQueue mainQueue]
+																						   usingBlock:^(NSNotification* Notification){ ReassociateMouseInput(); }];
+
 		MouseMovedEventMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskMouseMoved handler:^(NSEvent* Event) { DeferEvent(Event); }];
 		EventMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskAny handler:^(NSEvent* Event) { return HandleNSEvent(Event); }];
 
@@ -186,8 +234,8 @@ FMacApplication::FMacApplication()
 	FMemory::Memzero(GestureUsage);
 	LastGestureUsed = EGestureEvent::None;
 
-	FCoreDelegates::PreSlateModal.AddRaw(this, &FMacApplication::StartScopedModalEvent);
-    FCoreDelegates::PostSlateModal.AddRaw(this, &FMacApplication::EndScopedModalEvent);
+	FCoreDelegates::PreSlateModalWithContext.AddRaw(this, &FMacApplication::StartScopedModalEvent);
+    FCoreDelegates::PostSlateModalWithContext.AddRaw(this, &FMacApplication::EndScopedModalEvent);
 #endif
 
 	FMacApplication::OnDisplayReconfiguration(kCGNullDirectDisplay, kCGDisplayDesktopShapeChangedFlag, this);
@@ -197,6 +245,15 @@ FMacApplication::FMacApplication()
         SystemResolutionX = ResolutionX;
         SystemResolutionY = ResolutionY;
     });
+
+	if (MacApplicationCVars::bUseNewMouseControllerForMovement)
+	{
+		// Only use the movement capabilities from the controller. For button input handling we need the context about on which window the event is happening
+		// but that is not supported by GC Mouse yet. In this setup we use Appkit to handle Mouse button and non precision movement modes, and the new Mouse controller
+		// (GC Mouse based) for high precision movement
+		MouseController = MakeShared<FAppleMouseController>(MessageHandler, EMouseControllerCapabilities::Movement);
+		MouseController->OnMovementDispatched().AddRaw(this, &FMacApplication::HandleMouseControllerMovement);
+	}
 }
 
 FMacApplication::~FMacApplication()
@@ -254,6 +311,14 @@ FMacApplication::~FMacApplication()
 		{
 			[[NSNotificationCenter defaultCenter] removeObserver:WorkspaceActiveSpaceChangeObserver];
 		}
+		if (ScreensDidWakeObserver)
+		{
+			[[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:ScreensDidWakeObserver];
+		}
+		if (SystemDidWakeObserver)
+		{
+			[[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:SystemDidWakeObserver];
+		}
 
 		CGDisplayRemoveReconfigurationCallback(FMacApplication::OnDisplayReconfiguration, this);
 		
@@ -274,6 +339,13 @@ FMacApplication::~FMacApplication()
     FCoreDelegates::PreModal.RemoveAll(this);
     FCoreDelegates::PostModal.RemoveAll(this);
 #endif
+
+	if (MouseController)
+	{
+		MouseController->OnMovementDispatched().RemoveAll(this);
+		MouseController.Reset();
+	}
+
 	MacApplication = nullptr;
 }
 
@@ -281,6 +353,11 @@ void FMacApplication::SetMessageHandler(const TSharedRef<FGenericApplicationMess
 {
 	GenericApplication::SetMessageHandler(InMessageHandler);
 	HIDInput->SetMessageHandler(InMessageHandler);
+
+	if (MouseController)
+	{
+		MouseController->SetMessageHandler(InMessageHandler);
+	}
 }
 
 #if WITH_ACCESSIBILITY
@@ -317,7 +394,7 @@ void FMacApplication::PollGameDeviceState(const float TimeDelta)
 			TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDevice(MessageHandler);
 			if (Device.IsValid())
 			{
-				UE_LOG(LogInit, Log, TEXT("Adding external input plugin."));
+				UE_LOGF(LogInit, Log, "Adding external input plugin.");
 				ExternalInputDevices.Add(MoveTemp(Device));
 			}
 		}
@@ -332,6 +409,11 @@ void FMacApplication::PollGameDeviceState(const float TimeDelta)
 	HIDInput->Tick( TimeDelta );
 	HIDInput->SendControllerEvents();
 
+	if (MouseController)
+	{
+		MouseController->SendControllerEvents();
+	}
+
 	// Poll externally-implemented devices
 	for( auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt )
 	{
@@ -343,6 +425,13 @@ void FMacApplication::PollGameDeviceState(const float TimeDelta)
 void FMacApplication::PumpMessages(const float TimeDelta)
 {
 	FPlatformApplicationMisc::PumpMessages(true);
+}
+
+void FMacApplication::DismissAllMenusOnGameThread()
+{
+	GameThreadCall(^{
+		MessageHandler->DismissAllMenus();
+	}, /*bWait=*/false, @[ NSDefaultRunLoopMode, UnrealResizeEventMode ]);
 }
 
 void FMacApplication::ProcessDeferredEvents(const float TimeDelta)
@@ -419,8 +508,31 @@ TSharedPtr<FGenericWindow> FMacApplication::GetWindowUnderCursor()
 
 void FMacApplication::SetHighPrecisionMouseMode(const bool Enable, const TSharedPtr<FGenericWindow>& InWindow)
 {
+	UE_LOGF(LogAppleController, Verbose, "[%s] HighPrecisionMouseMode %ls", __func__, Enable ? TEXT("Enabled") : TEXT("Disabled"));
+
 	bUsingHighPrecisionMouseInput = Enable;
 	((FMacCursor*)Cursor.Get())->SetHighPrecisionMouseMode(Enable);
+
+	if (MouseController && MacApplicationCVars::bUseNewMouseControllerForMovement)
+	{
+		if (Enable && bMouseInputNeedsReassociation.load(std::memory_order_acquire))
+		{
+			MouseController->RebindMouseHandlers();
+		}
+		MouseController->SetEnabled(Enable);
+	}
+}
+
+void FMacApplication::ReassociateMouseInput()
+{
+	CGAssociateMouseAndMouseCursorPosition(true);
+
+	if (MouseController && MacApplicationCVars::bUseNewMouseControllerForMovement)
+	{
+		MouseController->SuspendMovementHandler();
+	}
+
+	bMouseInputNeedsReassociation.store(true, std::memory_order_release);
 }
 
 bool FMacApplication::IsGamepadAttached() const
@@ -448,26 +560,30 @@ FPlatformRect FMacApplication::GetWorkArea(const FPlatformRect& CurrentWindow) c
 #if WITH_EDITOR
 void FMacApplication::SendAnalytics(IAnalyticsProvider* Provider)
 {
-	static_assert(((uint32)EGestureEvent::Count) == 6, "If the number of gestures changes you need to add more entries below!");
+	static_assert(((uint32)EGestureEvent::Count) == 9, "If the number of gestures changes you need to add more entries below!");
 
 	TArray<FAnalyticsEventAttribute> GestureAttributes;
 	GestureAttributes.Add(FAnalyticsEventAttribute(FString("Scroll"),	GestureUsage[(int32)EGestureEvent::Scroll]));
 	GestureAttributes.Add(FAnalyticsEventAttribute(FString("Magnify"),	GestureUsage[(int32)EGestureEvent::Magnify]));
 	GestureAttributes.Add(FAnalyticsEventAttribute(FString("Swipe"),	GestureUsage[(int32)EGestureEvent::Swipe]));
 	GestureAttributes.Add(FAnalyticsEventAttribute(FString("Rotate"),	GestureUsage[(int32)EGestureEvent::Rotate]));
+	GestureAttributes.Add(FAnalyticsEventAttribute(FString("Pan"),	GestureUsage[(int32)EGestureEvent::Pan]));
+	GestureAttributes.Add(FAnalyticsEventAttribute(FString("Tap"),	GestureUsage[(int32)EGestureEvent::Tap]));
+	GestureAttributes.Add(FAnalyticsEventAttribute(FString("LongPress"),	GestureUsage[(int32)EGestureEvent::LongPress]));
+	GestureAttributes.Add(FAnalyticsEventAttribute(FString("Flick"),	GestureUsage[(int32)EGestureEvent::Flick]));
 
 	Provider->RecordEvent(FString("Mac.Gesture.Usage"), GestureAttributes);
 
 	FMemory::Memzero(GestureUsage);
 	LastGestureUsed = EGestureEvent::None;
 }
-void FMacApplication::StartScopedModalEvent()
+void FMacApplication::StartScopedModalEvent(const FCoreDelegates::FModalWindowContext& Context)
 {
     FPlatformApplicationMisc::bMacApplicationModalMode = true;
     FPlatformApplicationMisc::bChachedMacMenuStateNeedsUpdate = true;
 }
 
-void FMacApplication::EndScopedModalEvent()
+void FMacApplication::EndScopedModalEvent(const FCoreDelegates::FModalWindowContext& Context)
 {
     FPlatformApplicationMisc::bMacApplicationModalMode = false;
     FPlatformApplicationMisc::bChachedMacMenuStateNeedsUpdate = true;
@@ -601,13 +717,14 @@ void FMacApplication::DeferEvent(NSObject* Object)
 			{
 				if (DeferredEvent.Window)
 				{
+					const bool bWaitForThread = false;
 					GameThreadCall(^{
 						TSharedPtr<FMacWindow> Window = FindWindowByNSWindow(DeferredEvent.Window);
 						if (Window.IsValid())
 						{
 							OnWindowDidResize(Window.ToSharedRef());
 						}
-					}, true, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode ]);
+					}, bWaitForThread, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode ]);
 				}
 				return;
 			}
@@ -938,6 +1055,41 @@ void FMacApplication::ResendEvent(NSEvent* Event)
 	});
 }
 
+void FMacApplication::HandleMouseControllerMovement(FIntVector2 Delta)
+{
+	if (Delta.X != 0 || Delta.Y != 0)
+	{
+		bMouseInputNeedsReassociation.store(false, std::memory_order_release);
+	}
+
+	// GCMouse reports raw hardware deltas — cursor warps (CGWarpMouseCursorPosition) do not
+	// generate GCMouse events, so no warp compensation is needed (unlike the NSEvent path).
+	if (bUsingHighPrecisionMouseInput)
+	{
+		FMacCursor* MacCursor = static_cast<FMacCursor*>(Cursor.Get());
+		FIntVector2 HighPrecisionMousePos = MacCursor->GetIntPosition();
+
+		HighPrecisionMousePos.X += Delta.X;
+		HighPrecisionMousePos.Y += Delta.Y;
+
+		MacCursor->UpdateCursorClipping(HighPrecisionMousePos);
+
+		FMacScreenRef Screen = FindScreenBySlatePosition(HighPrecisionMousePos.X, HighPrecisionMousePos.Y);
+		NSRect VisibleFrame = Screen->VisibleFramePixels;
+
+		// Avoid the menu bar & dock disclosure borders at the top & bottom of fullscreen windows
+		if (ActiveWindow.IsValid() && ActiveWindow->GetWindowMode() != EWindowMode::Windowed)
+		{
+			VisibleFrame.origin.y += 5;
+			VisibleFrame.size.height -= 10;
+		}
+
+		const int32 ClampedPosX = FMath::Clamp(HighPrecisionMousePos.X, static_cast<int32>(VisibleFrame.origin.x), static_cast<int32>(VisibleFrame.origin.x + VisibleFrame.size.width) - 1);
+		const int32 ClampedPosY = FMath::Clamp(HighPrecisionMousePos.Y, static_cast<int32>(VisibleFrame.origin.y), static_cast<int32>(VisibleFrame.origin.y + VisibleFrame.size.height) - 1);
+		MacCursor->SetPosition(ClampedPosX, ClampedPosY);
+	}
+}
+
 void FMacApplication::ProcessMouseMovedEvent(const FDeferredMacEvent& Event, TSharedPtr<FMacWindow> EventWindow)
 {
 	if (EventWindow.IsValid() && EventWindow->IsRegularWindow())
@@ -957,52 +1109,55 @@ void FMacApplication::ProcessMouseMovedEvent(const FDeferredMacEvent& Event, TSh
 
 	if (bUsingHighPrecisionMouseInput)
 	{
-		// Get the mouse position
-		FIntVector2 HighPrecisionMousePos = MacCursor->GetIntPosition();
-
-		// Find the visible frame of the screen the cursor is currently on.
-		FMacScreenRef Screen = FindScreenBySlatePosition(HighPrecisionMousePos.X, HighPrecisionMousePos.Y);
-		NSRect VisibleFrame = Screen->VisibleFramePixels;
-
-		// Under OS X we disassociate the cursor and mouse position during hi-precision mouse input.
-		// The game snaps the mouse cursor back to the starting point when this is disabled, which
-		// accumulates mouse delta that we want to ignore.
-		const FIntVector2 AccumDelta = MacCursor->GetMouseWarpDelta();
-
-		// Account for warping delta's
-		FIntVector2 Delta(FMath::TruncToInt(Event.Delta.X), FMath::TruncToInt(Event.Delta.Y));
-		const FIntVector2 WarpDelta(FMath::Abs(AccumDelta.X)<FMath::Abs(Delta.X) ? AccumDelta.X : Delta.X, FMath::Abs(AccumDelta.Y)<FMath::Abs(Delta.Y) ? AccumDelta.Y : Delta.Y);
-		Delta.X -= WarpDelta.X;
-		Delta.Y -= WarpDelta.Y;
-
-		// Update to latest position
-		HighPrecisionMousePos.X += Delta.X;
-		HighPrecisionMousePos.Y += Delta.Y;
-
-		// Clip to lock rect
-		MacCursor->UpdateCursorClipping(HighPrecisionMousePos);
-
-		// Clamp to the current screen and avoid the menu bar and dock to prevent popups and other
-		// assorted potential for mouse abuse.
-		if (bUsingHighPrecisionMouseInput)
+		if (!MacApplicationCVars::bUseNewMouseControllerForMovement || bMouseInputNeedsReassociation.load(std::memory_order_acquire))
 		{
-			// Avoid the menu bar & dock disclosure borders at the top & bottom of fullscreen windows
-			if (EventWindow.IsValid() && EventWindow->GetWindowMode() != EWindowMode::Windowed)
+			// Get the mouse position
+			FIntVector2 HighPrecisionMousePos = MacCursor->GetIntPosition();
+
+			// Find the visible frame of the screen the cursor is currently on.
+			FMacScreenRef Screen = FindScreenBySlatePosition(HighPrecisionMousePos.X, HighPrecisionMousePos.Y);
+			NSRect VisibleFrame = Screen->VisibleFramePixels;
+
+			// Under OS X we disassociate the cursor and mouse position during hi-precision mouse input.
+			// The game snaps the mouse cursor back to the starting point when this is disabled, which
+			// accumulates mouse delta that we want to ignore.
+			const FIntVector2 AccumDelta = MacCursor->GetMouseWarpDelta();
+
+			// Account for warping delta's
+			FIntVector2 Delta(FMath::TruncToInt(Event.Delta.X), FMath::TruncToInt(Event.Delta.Y));
+			const FIntVector2 WarpDelta(FMath::Abs(AccumDelta.X)<FMath::Abs(Delta.X) ? AccumDelta.X : Delta.X, FMath::Abs(AccumDelta.Y)<FMath::Abs(Delta.Y) ? AccumDelta.Y : Delta.Y);
+			Delta.X -= WarpDelta.X;
+			Delta.Y -= WarpDelta.Y;
+
+			// Update to latest position
+			HighPrecisionMousePos.X += Delta.X;
+			HighPrecisionMousePos.Y += Delta.Y;
+
+			// Clip to lock rect
+			MacCursor->UpdateCursorClipping(HighPrecisionMousePos);
+
+			// Clamp to the current screen and avoid the menu bar and dock to prevent popups and other
+			// assorted potential for mouse abuse.
+			if (bUsingHighPrecisionMouseInput)
 			{
-				VisibleFrame.origin.y += 5;
-				VisibleFrame.size.height -= 10;
+				// Avoid the menu bar & dock disclosure borders at the top & bottom of fullscreen windows
+				if (EventWindow.IsValid() && EventWindow->GetWindowMode() != EWindowMode::Windowed)
+				{
+					VisibleFrame.origin.y += 5;
+					VisibleFrame.size.height -= 10;
+				}
+				int32 ClampedPosX = FMath::Clamp(HighPrecisionMousePos.X, (int32)VisibleFrame.origin.x, (int32)(VisibleFrame.origin.x + VisibleFrame.size.width)-1);
+				int32 ClampedPosY = FMath::Clamp(HighPrecisionMousePos.Y, (int32)VisibleFrame.origin.y, (int32)(VisibleFrame.origin.y + VisibleFrame.size.height)-1);
+				MacCursor->SetPosition(ClampedPosX, ClampedPosY);
 			}
-			int32 ClampedPosX = FMath::Clamp(HighPrecisionMousePos.X, (int32)VisibleFrame.origin.x, (int32)(VisibleFrame.origin.x + VisibleFrame.size.width)-1);
-			int32 ClampedPosY = FMath::Clamp(HighPrecisionMousePos.Y, (int32)VisibleFrame.origin.y, (int32)(VisibleFrame.origin.y + VisibleFrame.size.height)-1);
-			MacCursor->SetPosition(ClampedPosX, ClampedPosY);
-		}
-		else
-		{
-			MacCursor->SetPosition(HighPrecisionMousePos.X, HighPrecisionMousePos.Y);
-		}
+			else
+			{
+				MacCursor->SetPosition(HighPrecisionMousePos.X, HighPrecisionMousePos.Y);
+			}
 
-		// Forward the delta on to Slate
-		MessageHandler->OnRawMouseMove(Delta.X, Delta.Y);
+			// Forward the delta on to Slate
+			MessageHandler->OnRawMouseMove(Delta.X, Delta.Y);
+		}
 	}
 	else
 	{
@@ -1416,9 +1571,10 @@ bool FMacApplication::OnWindowDestroyed(TSharedRef<FMacWindow> DestroyedWindow)
 			
 			if (NumMenus<=0)
 			{
+				const bool bWaitForThread = false;
 				GameThreadCall(^{
 					OnWindowActivationChanged(WindowToActivate.ToSharedRef(), EWindowActivation::Activate);
-				}, true, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode, UnrealCloseEventMode ]);
+				}, bWaitForThread, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode, UnrealCloseEventMode ]);
 			}
 		}
 	}
@@ -1488,11 +1644,16 @@ void FMacApplication::OnWindowActivationChanged(const TSharedRef<FMacWindow>& Wi
 			ActiveWindow.Reset();
 		}
 	}
-	else if (ActiveWindow != Window)
+	else
 	{
-		MessageHandler->OnWindowActivationChanged(Window, ActivationType);
-		ActiveWindow = Window;
-		OnWindowOrderedFront(Window);
+		ReassociateMouseInput();
+
+		if (ActiveWindow != Window)
+		{
+			MessageHandler->OnWindowActivationChanged(Window, ActivationType);
+			ActiveWindow = Window;
+			OnWindowOrderedFront(Window);
+		}
 	}
 
 	MessageHandler->OnCursorSet();
@@ -1500,6 +1661,8 @@ void FMacApplication::OnWindowActivationChanged(const TSharedRef<FMacWindow>& Wi
 
 void FMacApplication::OnApplicationDidBecomeActive()
 {
+	ReassociateMouseInput();
+
 	OnWindowsReordered();
 
 	for (int32 Index = 0; Index < SavedWindowsOrder.Num(); Index++)
@@ -1806,6 +1969,9 @@ void FMacApplication::SetForceFeedbackChannelValue(int32 ControllerId, FForceFee
 			InputDevice->SetChannelValue(ControllerId, ChannelType, Value);
 		}
 	}
+
+	// Route to the GameController-backed implementation when it owns this controller id.
+	HIDInput->SetForceFeedbackChannelValue(ControllerId, ChannelType, Value);
 }
 
 void FMacApplication::SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &Values)
@@ -1827,6 +1993,23 @@ void FMacApplication::SetForceFeedbackChannelValues(int32 ControllerId, const FF
 			}
 		}
 	}
+
+	HIDInput->SetForceFeedbackChannelValues(ControllerId, Values);
+}
+
+void FMacApplication::SetLightColor(int32 ControllerId, FColor Color)
+{
+	HIDInput->SetLightColor(ControllerId, Color);
+}
+
+void FMacApplication::ResetLightColor(int32 ControllerId)
+{
+	HIDInput->ResetLightColor(ControllerId);
+}
+
+void FMacApplication::SetDeviceProperty(int32 ControllerId, const FInputDeviceProperty* Property)
+{
+	HIDInput->SetDeviceProperty(ControllerId, Property);
 }
 
 void FMacApplication::SetHapticFeedbackValues(int32 ControllerId, int32 Hand, const FHapticFeedbackValues& Values)
@@ -2039,27 +2222,7 @@ EWindowZone::Type FMacApplication::GetCurrentWindowZone(const TSharedRef<FMacWin
 
 bool FMacApplication::IsEdgeZone(EWindowZone::Type Zone) const
 {
-	switch (Zone)
-	{
-		case EWindowZone::NotInWindow:
-		case EWindowZone::TopLeftBorder:
-		case EWindowZone::TopBorder:
-		case EWindowZone::TopRightBorder:
-		case EWindowZone::LeftBorder:
-		case EWindowZone::RightBorder:
-		case EWindowZone::BottomLeftBorder:
-		case EWindowZone::BottomBorder:
-		case EWindowZone::BottomRightBorder:
-			return true;
-		case EWindowZone::TitleBar:
-		case EWindowZone::ClientArea:
-		case EWindowZone::MinimizeButton:
-		case EWindowZone::MaximizeButton:
-		case EWindowZone::CloseButton:
-		case EWindowZone::SysMenu:
-		default:
-			return false;
-	}
+	return Zone == EWindowZone::NotInWindow || EWindowZone::IsBorder(Zone);
 }
 
 bool FMacApplication::IsPrintableKey(uint32 Character) const
@@ -2416,7 +2579,7 @@ void FMacApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularF
 		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
 		if (Device.IsValid())
 		{
-			UE_LOG(LogInit, Log, TEXT("Adding external input plugin."));
+			UE_LOGF(LogInit, Log, "Adding external input plugin.");
 			ExternalInputDevices.Add(MoveTemp(Device));
 		}
 	}

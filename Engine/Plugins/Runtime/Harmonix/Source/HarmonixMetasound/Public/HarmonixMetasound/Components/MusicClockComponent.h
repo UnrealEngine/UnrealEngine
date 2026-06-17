@@ -4,6 +4,8 @@
 #include "Components/ActorComponent.h"
 #include "Evaluation/IMovieSceneCustomClockSource.h"
 #include "Harmonix/MusicalTimebase.h"
+#include "HarmonixMetasound/Components/MusicTimerManager.h"
+#include "HarmonixMetasound/MusicClock/MusicClockState.h"
 #include "HarmonixMidi/MidiSongPos.h"
 #include "HarmonixMidi/SongMaps.h"
 #include "MusicEnvironmentClockSource.h"
@@ -20,14 +22,7 @@ namespace Metasound { class FMetasoundGenerator; }
 struct FMusicalTimeSpan;
 class UAudioComponent;
 class FMusicClockDriverBase;
-
-UENUM(BlueprintType)
-enum class EMusicClockState : uint8
-{
-	Stopped,
-	Paused,
-	Running,
-};
+class FMusicTimer;
 
 UENUM(BlueprintType)
 enum class EMusicClockDriveMethod : uint8
@@ -148,6 +143,14 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API void GetCurrentTimeSignature(int& OutNumerator, int& OutDenominator) const;
+
+	/**
+	 * Get The Current Time Signature
+	 *
+	 * 0 if the clock is stopped
+	 */
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	UE_API FTimeSignature GetCurrentTimeSignatureStruct() const;
 
 	/**
 	 * Get The Current Bars per Second.
@@ -312,14 +315,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API bool LoopedThisFrame(ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
 
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	UE_API TOptional<FVector> TryGetAudioSourceLocation() const;
+
 	UFUNCTION(BlueprintPure, Category = "Count In")
 	UE_API float GetCountInSeconds() const;
 
 	UFUNCTION(BlueprintPure, Category = "Tick")
 	UE_API float TickToMs(float Tick) const;
 
+	/* Convert zero indexed fractional beat to Ms */ 
 	UFUNCTION(BlueprintPure, Category = "Beat")
 	UE_API float BeatToMs(float Beat) const;
+
+	/* Convert Ms to zero indexed fractional beat */
+	UFUNCTION(BlueprintPure, Category = "Beat")
+	UE_API float MsToBeat(float Ms) const;
 
 	UFUNCTION(BlueprintPure, Category = "Beat")
 	UE_API float GetMsPerBeatAtMs(float Ms) const;
@@ -362,6 +373,48 @@ public:
 
 	UE_API const ISongMapEvaluator& GetSongMaps() const;
 
+	/**
+	 * Adds a musical timer.
+	 *
+	 * @param TimerInterval  Interval configuration for the timer.
+	 * @param StartTime      Optional start time. If unset, the current musical
+	 *                       time (floored) is used.
+	 * @param Timebase       Timebase used to evaluate the timer.
+	 * @param bLooping       Whether the timer should loop.
+	 * @param TimerDelegate  Delegate executed when the timer fires.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Music|Timer")
+	FMusicTimerHandle BP_AddTimer(const FMusicTimeInterval& TimerInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FOnMusicalTimerExecute TimerDelegate);
+
+	/**
+	 * Adds a musical timer.
+	 *
+	 * @param TimerInterval  Interval configuration for the timer.
+	 * @param StartTime      Optional start time. If unset, the current musical
+	 *                       time (floored) is used.
+	 * @param Timebase       Timebase used to evaluate the timer.
+	 * @param bLooping       Whether the timer should loop.
+	 * @param TimerDelegate  Delegate executed when the timer fires.
+	 */
+	UE_API FMusicTimerHandle AddTimerNative(const FMusicTimeInterval& TimerInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FSimpleDelegate TimerDelegate);
+
+	UFUNCTION(BlueprintCallable, Category = "Music|Timer")
+	UE_API void RemoveTimer(const FMusicTimerHandle& Handle);
+
+	UFUNCTION(BlueprintCallable, Category = "Music|Timer")
+	UE_API void PauseTimer(const FMusicTimerHandle& Handle, bool bPause);
+
+	UFUNCTION(BlueprintCallable, Category = "Music|Timer")
+	FMusicTimestamp Quantize(const FMusicTimestamp& Time, EMidiClockSubdivisionQuantization QuantizationInterval, EMidiFileQuantizeDirection InDirection) const;
+
+#if !UE_BUILD_SHIPPING
+	// A short string description of the clock, for debugging, like song name or animation name or whatever is driving it.
+	UE_API FString GetDisplayName() const;
+
+	// Sets the DisplayName. Will be used by GetDisplayName if set, otherwise falls back to drivers. 
+	UE_API void SetDisplayName(FString Name);
+#endif
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock")
 	ECalibratedMusicTimebase TimebaseForBarAndBeatEvents = ECalibratedMusicTimebase::VideoRenderTime;
 
@@ -401,16 +454,6 @@ public:
 
 protected:
 
-	/**
-     *
-	 * Default Clock Advance Rate
-	 * used for Wall clock with no tempo map
-	 *
-	 * NOT THE CURRENT RUNNING TEMPO
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock|Defaults")
-	float DefaultClockAdvanceRate = 1.0f;
-	
 	/**
 	 * Default Tempo (BPM)
 	 * used for Wall clock with no tempo map
@@ -468,17 +511,17 @@ public:
 	UE_API float MeasureSpanProgress(const FMusicalTimeSpan& Span, ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Audio|MusicClock", meta = (WorldContext = "WorldContextObject", DefaultToSelf = "WorldContextObject"))
-	static UE_API UMusicClockComponent* CreateMetasoundDrivenMusicClock(UObject* WorldContextObject, UAudioComponent* InAudioComponent, FName MetasoundOuputPinName = "MIDI Clock", bool Start = true);
+	static UE_API UMusicClockComponent* CreateMetasoundDrivenMusicClock(UObject* WorldContextObject, UAudioComponent* InAudioComponent, FName MetasoundOuputPinName = "MIDI Clock", bool Start = true, bool bPersistAcrossLevelTransition = false);
 
 	UFUNCTION(BlueprintCallable, Category = "Audio|MusicClock", meta = (WorldContext = "WorldContextObject", DefaultToSelf = "WorldContextObject"))
-	static UE_API UMusicClockComponent* CreateWallClockDrivenMusicClock(UObject* WorldContextObject, UMidiFile* WithTempoMap, bool Start = true);
+	static UE_API UMusicClockComponent* CreateWallClockDrivenMusicClock(UObject* WorldContextObject, UMidiFile* WithTempoMap, bool Start = true, bool bPersistAcrossLevelTransition = false);
 
-	static UE_API UMusicClockComponent* CreateMusicClockWithSettings(UObject* WorldContextObject, TInstancedStruct<FMusicClockSettingsBase> MusicClockSettings, bool Start = true);
+	static UE_API UMusicClockComponent* CreateMusicClockWithSettings(UObject* WorldContextObject, TInstancedStruct<FMusicClockSettingsBase> MusicClockSettings, bool Start = true, bool bPersistAcrossLevelTransition = false);
 
 	template<typename MusicClockSettingsType = FMusicClockSettingsBase>
-	static UMusicClockComponent* CreateMusicClockWithSettings(UObject* WorldContextObject, const MusicClockSettingsType& InMusicClockSettings, bool Start = true)
+	static UMusicClockComponent* CreateMusicClockWithSettings(UObject* WorldContextObject, const MusicClockSettingsType& InMusicClockSettings, bool Start = true, bool bPersistAcrossLevelTransition = false)
 	{
-		return CreateMusicClockWithSettings(WorldContextObject, TInstancedStruct<FMusicClockSettingsBase>::Make(InMusicClockSettings), Start);
+		return CreateMusicClockWithSettings(WorldContextObject, TInstancedStruct<FMusicClockSettingsBase>::Make(InMusicClockSettings), Start, bPersistAcrossLevelTransition);
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
@@ -509,11 +552,9 @@ public:
 	UE_API virtual FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction = UFrameBasedMusicMap::EQuantizeDirection::Nearest) const;
 	virtual bool CanAuditionInEditor() const override { return false; }
 	// ^^^ END IMusicEnvironmentClockSource Implementation ^^^
-
-public:
-	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction);
-	UE_API void TickComponentInternal();
 	
+	bool HasValidClockDriver() const { return ClockDriver.IsValid(); }
+
 private:
 	friend class  UMidiClockUpdateSubsystem;
 
@@ -524,6 +565,15 @@ private:
 	int32 LastBroadcastBar = -1;
 	int32 LastBroadcastBeat = -1;
 	FSongSection LastBroadcastSongSection;
+#if !UE_BUILD_SHIPPING
+	// Holds a name for display, ideally shows the original source for the clock.
+	FString DisplayName;
+#endif
+	
+	UPROPERTY(Transient)
+	TObjectPtr<UMusicTimerManager> MusicTimerManager;
+
+	static TNotNull<UMusicClockComponent*> CreateMusicClockShared(UObject* WorldContextObject, bool bPersistAcrossLevelTransition);
 	
 	UE_API void CreateClockDriver();
 	UE_API void BroadcastSongPosChanges(ECalibratedMusicTimebase Timebase);
@@ -535,7 +585,7 @@ private:
 	UE_API void ConnectToCustomClock();
 	UE_API void DisconnectFromClockDriver();
 	
-	UE_API void EnsureClockIsValidForGameFrameFromSubsystem();
+	UE_API void UpdateClock();
 	UE_API const FMidiSongPos& GetCurrentSongPosInternal(ECalibratedMusicTimebase Timebase) const;
 	UE_API const FMidiSongPos& GetPreviousSongPosInternal(ECalibratedMusicTimebase Timebase) const;
 };

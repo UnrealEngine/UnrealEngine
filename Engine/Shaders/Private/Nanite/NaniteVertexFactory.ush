@@ -17,9 +17,9 @@
 #include "NaniteSceneCommon.ush"
 #include "NaniteVertexDeformation.ush"
 
-// Some platforms may configure custom shader compiler options when compiling Nanite material shaders
-#ifdef OVERRIDE_NANITE_VERTEX_FACTORY_CONFIG_USH
-#include "/Platform/Private/NaniteVertexFactoryConfig.ush"
+#define NANITE_PLATFORM_MATERIAL_SHADER 1
+#ifdef OVERRIDE_NANITE_PLATFORM_CONFIG_USH
+#include "/Platform/Private/NanitePlatformConfig.ush"
 #endif
 
 #ifndef VIRTUAL_TEXTURE_TARGET
@@ -208,16 +208,6 @@ half3x3 CalcVertexTangentToLocal(FPrimitiveSceneData PrimitiveData, FInstanceSce
 		TangentToLocal = GetTangentBasis(Vert.TangentBasis.TangentZ);
 	}
 
-#if USE_SPLINEDEFORM
-	BRANCH
-	if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_SPLINE_MESH) != 0 &&
-		(InstanceData.Flags & INSTANCE_SCENE_DATA_FLAG_HAS_PAYLOAD_EXTENSION) != 0)
-	{
-		FSplineMeshShaderParams SplineMeshParams = SplineMeshLoadParamsFromInstancePayload(InstanceData);
-		TangentToLocal = mul(TangentToLocal, SplineMeshCalcSliceRot(SplineMeshParams, Vert.SplineDist));
-	}
-#endif
-
 	return TangentToLocal;
 }
 
@@ -246,8 +236,8 @@ void SetVertexParameterAttributeData(inout FMaterialVertexParameters VertexParam
 	half3x3 TangentToLocal = CalcVertexTangentToLocal(VertexParameters.SceneData.Primitive, VertexParameters.SceneData.InstanceData, Vert);
 	float4x4 TranslatedWorldToPrimitive = DFFastToTranslatedWorld(VertexParameters.SceneData.Primitive.WorldToLocal, ResolvedView.PreViewTranslation);
 
-	VertexParameters.WorldPosition			= mul(float4(bUsePrevPosition ? Vert.PrevPosition : Vert.Position, 1), LocalToTranslatedWorld).xyz;
-	VertexParameters.PositionInstanceSpace	= Vert.Position;
+	VertexParameters.PositionInstanceSpace	= bUsePrevPosition ? Vert.PrevPosition : Vert.Position;
+	VertexParameters.WorldPosition			= mul(float4(VertexParameters.PositionInstanceSpace, 1), LocalToTranslatedWorld).xyz;
 	VertexParameters.PositionPrimitiveSpace	= mul(float4(VertexParameters.WorldPosition, 1), TranslatedWorldToPrimitive).xyz;
 	VertexParameters.TangentToWorld			= mul(TangentToLocal, LocalToWorldNoScale);
 	VertexParameters.VertexColor			= Vert.Color;
@@ -266,20 +256,6 @@ void SetVertexParameterAttributeData(inout FMaterialVertexParameters VertexParam
 	VertexParameters.LWCData = MakeMaterialLWCData(VertexParameters);
 }
 
-// Group of transforms needed to transform a Nanite vertex
-struct FNaniteVertTransforms
-{
-	float4x4 LocalToTranslatedWorld;
-	float4x4 PrevLocalToTranslatedWorld;
-	float4x4 TranslatedWorldToClip;
-	float3x3 LocalToWorldNoScale;
-	float3x3 PrevLocalToWorldNoScale;
-	float3x3 WorldToLocalVector;
-	float3x3 PrevWorldToLocalVector;
-	float3x3 TranslatedWorldToFirstPerson;
-	float3x3 PrevTranslatedWorldToFirstPerson;
-};
-
 struct FNaniteTransformedVert
 {
 	uint VertIndex;
@@ -293,51 +269,11 @@ struct FNaniteTransformedVert
 	float4 Color;
 	FNaniteTangentBasis TangentBasis;
 	float SplineDist;
+	float CurveRadius;
 #if NUM_TEX_COORD_INTERPOLATORS
 	float2 CustomizedUVs[NUM_TEX_COORD_INTERPOLATORS];
 #endif
 };
-
-FNaniteVertTransforms CalculateNaniteVertexTransforms(FInstanceSceneData InstanceData, FInstanceDynamicData InstanceDynamicData, FNaniteView NaniteView)
-{
-	const float4x4 LocalToTranslatedWorld = InstanceDynamicData.LocalToTranslatedWorld;
-	const float4x4 PrevLocalToTranslatedWorld = InstanceDynamicData.PrevLocalToTranslatedWorld;
-	const float3 InvNonUniformScale = InstanceData.InvNonUniformScale;
-
-	// Should be Pow2(InvScale) but that requires renormalization
-	float3x3 LocalToWorldNoScale = (float3x3)LocalToTranslatedWorld;
-	LocalToWorldNoScale[0] *= InvNonUniformScale.x;
-	LocalToWorldNoScale[1] *= InvNonUniformScale.y;
-	LocalToWorldNoScale[2] *= InvNonUniformScale.z;
-
-	float3x3 PrevLocalToWorldNoScale = (float3x3)PrevLocalToTranslatedWorld;
-	PrevLocalToWorldNoScale[0] *= InvNonUniformScale.x;
-	PrevLocalToWorldNoScale[1] *= InvNonUniformScale.y;
-	PrevLocalToWorldNoScale[2] *= InvNonUniformScale.z;
-
-	float3x3 WorldToLocalVector = DFToFloat3x3(InstanceData.WorldToLocal);
-	
-	// TODO: We need PrevWorldToLocal here, but we don't have it
-	const float3 SqInvNonUniformScale = Pow2(InvNonUniformScale);
-	float3x3 PrevWorldToLocalVector = DFToFloat3x3(InstanceData.PrevLocalToWorld);
-	PrevWorldToLocalVector[0] *= SqInvNonUniformScale.x;
-	PrevWorldToLocalVector[1] *= SqInvNonUniformScale.y;
-	PrevWorldToLocalVector[2] *= SqInvNonUniformScale.z;
-	PrevWorldToLocalVector = transpose(PrevWorldToLocalVector);
-
-	FNaniteVertTransforms Transforms;
-	Transforms.LocalToTranslatedWorld		= LocalToTranslatedWorld;
-	Transforms.PrevLocalToTranslatedWorld	= PrevLocalToTranslatedWorld;
-	Transforms.TranslatedWorldToClip		= NaniteView.TranslatedWorldToClip;
-	Transforms.LocalToWorldNoScale			= LocalToWorldNoScale;
-	Transforms.PrevLocalToWorldNoScale		= PrevLocalToWorldNoScale;
-	Transforms.WorldToLocalVector			= WorldToLocalVector;
-	Transforms.PrevWorldToLocalVector		= PrevWorldToLocalVector;
-	Transforms.TranslatedWorldToFirstPerson = NaniteView.FirstPersonTransform;
-	Transforms.PrevTranslatedWorldToFirstPerson = NaniteView.PrevFirstPersonTransform;
-
-	return Transforms;
-}
 
 HLSL_STATIC_ASSERT(sizeof(FNaniteVertTransforms) == 408, "Unexpected size of FNaniteVertTransforms. Update WaveReadLaneAt to reflect changes.");
 FNaniteVertTransforms WaveReadLaneAt(FNaniteVertTransforms In, uint SrcIndex)
@@ -363,7 +299,11 @@ float4 GetNaniteClipPosition(in FNaniteView NaniteView, in FMaterialVertexParame
 	const uint   TexCoordIndex   = min(NANITE_MAX_UVS - 1, GetMaterialCacheUVCoordinateIndex(PrimitiveData));
 	const float2 MaterialCacheUV = Vertex.TexCoords[TexCoordIndex].xy;
 	
-	return GetMaterialCacheUnwrapClipPosition(MaterialCacheUV, NaniteView.MaterialCacheUnwrapMinAndInvSize);
+	return GetMaterialCacheUnwrapClipPosition(
+		GetMaterialCacheTextureDescriptor(PrimitiveData),
+		MaterialCacheUV,
+		NaniteView.MaterialCacheUnwrapMinAndInvSize
+	);
 #else // MATERIAL_CACHE
 	return mul(float4(PointWorld, 1), Transforms.TranslatedWorldToClip);
 #endif // MATERIAL_CACHE
@@ -422,8 +362,9 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 			SetVertexParameterAttributeData(PrevVertexParameters, InVerts[i], Transforms.PrevLocalToTranslatedWorld, Transforms.PrevLocalToWorldNoScale, true /*bUsePrevPosition*/);
 
 		#if ENABLE_NEW_HLSL_GENERATOR
+			// This needs to be called after MakeMaterialLWCData (hence, after SetVertexParameterAttributeData), so that GetWorldPosition can be used :
 			EvaluateVertexMaterialAttributes(VertexParameters);
-			EvaluateVertexMaterialAttributes(PrevVertexParameters);
+			EvaluatePrevVertexMaterialAttributes(PrevVertexParameters);
 		#endif
 			const float3 WorldPositionOffset = GetMaterialWorldPositionOffset(VertexParameters);
 			const float3 PrevWorldPositionOffset = GetMaterialPreviousWorldPositionOffset(PrevVertexParameters);
@@ -433,7 +374,6 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 
 			OutVerts[i].VertIndex			= InVerts[i].VertIndex;
 			OutVerts[i].Color				= InVerts[i].Color;
-			OutVerts[i].SplineDist			= InVerts[i].SplineDist;
 			OutVerts[i].NormalClip			= mul(float4(NormalWorld, 0), Transforms.TranslatedWorldToClip);
 			OutVerts[i].TangentBasis		= InVerts[i].TangentBasis;
 			OutVerts[i].PointLocal			= InVerts[i].PointLocal;
@@ -473,12 +413,12 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 			SetVertexParameterInstanceData(VertexParameters, InstanceData, PrimitiveData, false /* WPO */);
 			SetVertexParameterAttributeData(VertexParameters, InVerts[i], Transforms.LocalToTranslatedWorld, Transforms.LocalToWorldNoScale, false /*bUsePrevPosition*/);
 		#if ENABLE_NEW_HLSL_GENERATOR && ((NANITE_VERTEX_PROGRAMMABLE && SUPPORT_FIRST_PERSON_RENDERING) || NUM_TEX_COORD_INTERPOLATORS)
+			// This needs to be called after MakeMaterialLWCData (hence, after SetVertexParameterAttributeData), so that GetWorldPosition can be used :
 			EvaluateVertexMaterialAttributes(VertexParameters);
 		#endif
 
 			OutVerts[i].VertIndex			= InVerts[i].VertIndex;
 			OutVerts[i].Color				= InVerts[i].Color;
-			OutVerts[i].SplineDist			= InVerts[i].SplineDist;
 			OutVerts[i].NormalClip			= mul(float4(NormalWorld, 0), Transforms.TranslatedWorldToClip);
 			OutVerts[i].TangentBasis		= InVerts[i].TangentBasis;
 			OutVerts[i].PointLocal			= InVerts[i].PointLocal;
@@ -495,7 +435,8 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 				SetVertexParameterInstanceData(PrevVertexParameters, InstanceData, PrimitiveData, false /* WPO */);
 				SetVertexParameterAttributeData(PrevVertexParameters, InVerts[i], Transforms.PrevLocalToTranslatedWorld, Transforms.PrevLocalToWorldNoScale, true /*bUsePrevPosition*/);
 			#if ENABLE_NEW_HLSL_GENERATOR && NANITE_VERTEX_PROGRAMMABLE
-				EvaluateVertexMaterialAttributes(PrevVertexParameters);
+				// This needs to be called after MakeMaterialLWCData (hence, after SetVertexParameterAttributeData), so that GetWorldPosition can be used :
+				EvaluatePrevVertexMaterialAttributes(PrevVertexParameters);
 			#endif
 
 				const FNaniteFirstPersonOffsets FPOffsets = GetNaniteFirstPersonOffsets(Transforms, VertexParameters, /*WorldPositionOffset*/ 0.0f, PrevVertexParameters, /*PrevWorldPositionOffset*/ 0.0f);
@@ -546,6 +487,8 @@ void FetchTransformedNaniteVerts(
 	}
 	else
 	{
+		// * Triangles: N == 3
+		// * Curves   : N == 2
 		UNROLL
 		for(uint i = 0; i < N; i++)
 		{
@@ -561,10 +504,10 @@ FNaniteTransformedVert TransformNaniteVertex(FPrimitiveSceneData PrimitiveData, 
 	FNaniteTransformedVert Vert = (FNaniteTransformedVert)0;
 
 	Vert.VertIndex			= InVert.VertIndex;
+	Vert.CurveRadius		= InVert.CurveRadius;
 	Vert.Color				= InVert.Color;
 	Vert.TangentBasis		= InVert.TangentBasis;
 	Vert.PointLocal			= InVert.PointLocal;
-	Vert.SplineDist			= InVert.SplineDist;
 
 	const float3 NormalWorld = mul(float4(InVert.TangentBasis.TangentZ, 0), Transforms.LocalToTranslatedWorld).xyz;
 	Vert.NormalClip = mul(float4(NormalWorld, 0), Transforms.TranslatedWorldToClip);
@@ -590,7 +533,7 @@ FNaniteTransformedVert TransformNaniteVertex(FPrimitiveSceneData PrimitiveData, 
 
 	#if ENABLE_NEW_HLSL_GENERATOR
 		EvaluateVertexMaterialAttributes(VertexParameters);
-		EvaluateVertexMaterialAttributes(PrevVertexParameters);
+		EvaluatePrevVertexMaterialAttributes(PrevVertexParameters);
 	#endif
 		const float3 WorldPositionOffset = GetMaterialWorldPositionOffset(VertexParameters);
 		const float3 PrevWorldPositionOffset = GetMaterialPreviousWorldPositionOffset(PrevVertexParameters);
@@ -644,7 +587,8 @@ FNaniteTransformedVert TransformNaniteVertex(FPrimitiveSceneData PrimitiveData, 
 			SetVertexParameterInstanceData(PrevVertexParameters, InstanceData, PrimitiveData, false /* WPO */);
 			SetVertexParameterAttributeData(PrevVertexParameters, InVert, Transforms.PrevLocalToTranslatedWorld, Transforms.PrevLocalToWorldNoScale, true /*bUsePrevPosition*/);
 		#if ENABLE_NEW_HLSL_GENERATOR && NANITE_VERTEX_PROGRAMMABLE
-			EvaluateVertexMaterialAttributes(PrevVertexParameters);
+			// This needs to be called after MakeMaterialLWCData (hence, after SetVertexParameterAttributeData), so that GetWorldPosition can be used :
+			EvaluatePrevVertexMaterialAttributes(PrevVertexParameters);
 		#endif
 
 			const FNaniteFirstPersonOffsets FPOffsets = GetNaniteFirstPersonOffsets(Transforms, VertexParameters, /*WorldPositionOffset*/ 0.0f, PrevVertexParameters, /*PrevWorldPositionOffset*/ 0.0f);
@@ -679,7 +623,7 @@ FNaniteTransformedVert FetchTransformedNaniteVertex(
 	return TransformNaniteVertex(PrimitiveData, InstanceData, Transforms, Vert, bEvaluateWPO);
 }
 
-HLSL_STATIC_ASSERT(sizeof(FNaniteTransformedVert) == (144 + 8 * NUM_TEX_COORD_INTERPOLATORS), "Unexpected size of FNaniteTransformedVert. WaveReadLaneAt implementation needs to be updated.");
+HLSL_STATIC_ASSERT(sizeof(FNaniteTransformedVert) == (148 + 8 * NUM_TEX_COORD_INTERPOLATORS), "Unexpected size of FNaniteTransformedVert. WaveReadLaneAt implementation needs to be updated.");
 FNaniteTransformedVert WaveReadLaneAt(FNaniteTransformedVert Vert, uint SrcIndex)
 {
 	FNaniteTransformedVert Result;
@@ -691,7 +635,6 @@ FNaniteTransformedVert WaveReadLaneAt(FNaniteTransformedVert Vert, uint SrcIndex
 	Result.PointWorld			= WaveReadLaneAt( Vert.PointWorld,			SrcIndex );
 	Result.PointWorld_NoOffset	= WaveReadLaneAt( Vert.PointWorld_NoOffset,	SrcIndex );
 	Result.PointClip			= WaveReadLaneAt( Vert.PointClip,			SrcIndex );
-	Result.SplineDist			= WaveReadLaneAt( Vert.SplineDist,			SrcIndex );
 	Result.TangentBasis			= WaveReadLaneAt( Vert.TangentBasis,		SrcIndex );
 	Result.NormalClip			= WaveReadLaneAt( Vert.NormalClip,			SrcIndex );
 	Result.Color				= WaveReadLaneAt( Vert.Color,				SrcIndex );
@@ -809,6 +752,22 @@ FNanitePixelAttributes GetPixelAttributes(
 	return PixelAttributes;
 }
 
+// Used by Curves. 
+// To avoid duplicated code for Verts<2>, forward the call to the Verts<3> version with dummy data.
+FNanitePixelAttributes GetPixelAttributes(
+	FInstanceSceneData InstanceData,
+	FCluster Cluster,
+	FNaniteVertTransforms Transforms,
+	FNaniteTransformedVert Verts[2],
+	FBarycentrics Barycentrics)
+{
+	FNaniteTransformedVert Verts01Dummy2[3];
+	Verts01Dummy2[0] = Verts[0];
+	Verts01Dummy2[1] = Verts[1];
+	Verts01Dummy2[2] = (FNaniteTransformedVert)0;
+	return GetPixelAttributes(InstanceData, Cluster, Transforms, Verts01Dummy2, Barycentrics);
+}
+
 float GetNaniteVoxelTwoSidedSign(FInstanceSceneData InstanceData, FNaniteView NaniteView, FNaniteTransformedVert Vert)
 {
 	// VOXELTODO
@@ -820,15 +779,30 @@ float GetNaniteVoxelTwoSidedSign(FInstanceSceneData InstanceData, FNaniteView Na
 	return 1.0f;
 }
 
+float GetNaniteCurveTwoSidedSign(FInstanceSceneData InstanceData, FNaniteView NaniteView, FNaniteTransformedVert Vert0, FNaniteTransformedVert Vert1)
+{
+	return 1.0f;
+}
+
 float GetNaniteTwoSidedSign(FInstanceSceneData InstanceData, FNaniteView NaniteView, FCluster Cluster, FBarycentrics Barycentrics, FNaniteTransformedVert Verts[1])
 {
 	// Assume voxel
 	return GetNaniteVoxelTwoSidedSign(InstanceData, NaniteView, Verts[0]);
 }
 
+float GetNaniteTwoSidedSign(FInstanceSceneData InstanceData, FNaniteView NaniteView, FCluster Cluster, FBarycentrics Barycentrics, FNaniteTransformedVert Verts[2])
+{
+	// Assume curve
+	return GetNaniteCurveTwoSidedSign(InstanceData, NaniteView, Verts[0], Verts[1]);
+}
+
 float GetNaniteTwoSidedSign(FInstanceSceneData InstanceData, FNaniteView NaniteView, FCluster Cluster, FBarycentrics Barycentrics, FNaniteTransformedVert Verts[3])
 {
-	if (Cluster.bVoxel)
+	if (Cluster.bCurve)
+	{
+		return GetNaniteCurveTwoSidedSign(InstanceData, NaniteView, Verts[0], Verts[1]);
+	}
+	else if (Cluster.bVoxel)
 	{
 		return GetNaniteVoxelTwoSidedSign(InstanceData, NaniteView, Verts[0]);
 	}
@@ -966,9 +940,6 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters(
 	Result.Particle.SubUVCoords[1] = Result.TexCoords[0];
 #endif
 
-	// Required for previewing materials that use ParticleColor
-	Result.Particle.Color = half4(1, 1, 1, 1);
-
 	Result.PerInstanceRandom = InstanceData.RandomID;
 
 #if NEEDS_LIGHTMAP_COORDINATE
@@ -1061,12 +1032,30 @@ FBarycentrics CalculateBarycentrics(
 	FNaniteView NaniteView,
 	FInstanceSceneData InstanceData,
 	FCluster Cluster,
+	FNaniteTransformedVert Verts[2],
+	float4 SvPosition)
+{
+	// Calculate perspective correct barycentric coordinates with screen derivatives
+	const float2 PixelClip = (SvPosition.xy - NaniteView.ViewRect.xy) * NaniteView.ViewSizeAndInvSize.zw * float2(2, -2) + float2(-1, 1);
+	return CalculateSegmentBarycentrics(PixelClip, Verts[0].PointClip, Verts[1].PointClip, NaniteView.ViewSizeAndInvSize.zw);
+}
+
+FBarycentrics CalculateBarycentrics(
+	FNaniteView NaniteView,
+	FInstanceSceneData InstanceData,
+	FCluster Cluster,
 	FNaniteTransformedVert Verts[3],
 	float4 SvPosition)
 {
 	FBarycentrics Barycentrics;
 
-	if (!Cluster.bVoxel)
+	if (Cluster.bCurve)
+	{
+		// Calculate perspective correct barycentric coordinates with screen derivatives
+		const float2 PixelClip = (SvPosition.xy - NaniteView.ViewRect.xy) * NaniteView.ViewSizeAndInvSize.zw * float2(2, -2) + float2(-1, 1);
+		return CalculateSegmentBarycentrics(PixelClip, Verts[0].PointClip, Verts[1].PointClip, NaniteView.ViewSizeAndInvSize.zw);
+	}
+	else if (!Cluster.bVoxel)
 	{
 		// Calculate perspective correct barycentric coordinates with screen derivatives
 		const float2 PixelClip = (SvPosition.xy - NaniteView.ViewRect.xy) * NaniteView.ViewSizeAndInvSize.zw * float2(2, -2) + float2(-1, 1);
@@ -1119,7 +1108,6 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters_Inner(
 	bool bCalcBarycentrics,
 	uint3 TriIndices,
 	bool bCalcTriIndices,
-	bool bIsImposter,
 	inout FVertexFactoryInterpolantsVSToPS Interpolants,
 	float4 SvPosition)
 {
@@ -1140,13 +1128,16 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters_Inner(
 		VoxelData = ReconstructVoxel(NaniteView, PrimitiveData, InstanceData, InstanceViewData, VisibleCluster, Cluster, SvPosition, TriIndex);
 		TriIndices = VoxelData.VertIndex;
 	}
+	else if (Cluster.bCurve)
+	{
+		TriIndices = DecodeSegmentIndices(Cluster, TriIndex);
+	}
 	else if( bCalcTriIndices )
 	{
 		TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
 	}
 
-	// Don't evaluate WPO for imposter pixels or for clusters that don't have WPO enabled
-	bool bEvaluateWPO = !bIsImposter;
+	bool bEvaluateWPO = true;
 #if !ALWAYS_EVALUATE_WORLD_POSITION_OFFSET
 	bEvaluateWPO &= (VisibleCluster.Flags & NANITE_CULLING_FLAG_ENABLE_WPO) != 0;
 #endif
@@ -1165,12 +1156,8 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters_Inner(
 
 	if( Cluster.bVoxel )
 	{
-		float Depth = NaniteView.ViewToClip[3][2] / ( SvPosition.z - NaniteView.ViewToClip[2][2] );
-
 		// TODO: Should we explicitly take voxel size / sampling rate into account ?
-		const bool bOrtho = NaniteView.ViewToClip[3][3] >= 1;
-		const float ViewToPixels = NaniteView.ViewToClip[1][1] * NaniteView.ViewSizeAndInvSize.y * 0.5f;
-		const float dViewPos_dXY = ( bOrtho ? 1.0f : Depth ) / ViewToPixels;
+		const float dViewPos_dXY = GetdViewPosdXY(NaniteView, SvPosition.z);
 			
 		// DDX and DDY should be orthogonal to behave nicely with anisotropic filtering.
 		// We have no direction information, so for now just use some orthogonal basis that is unlikely to be aligned with any projection the material shader might do.
@@ -1204,8 +1191,7 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters(FNaniteView NaniteVi
 	uint DepthInt = 0;
 	uint VisibleClusterIndex = 0;
 	uint TriIndex = 0;
-	bool bIsImposter = false;
-	UnpackVisPixel(PackedPixel, DepthInt, VisibleClusterIndex, TriIndex, bIsImposter);
+	UnpackVisPixel(PackedPixel, DepthInt, VisibleClusterIndex, TriIndex);
 
 	// Update to real depth from VisBuffer
 	SvPosition.z = asfloat(DepthInt);
@@ -1219,15 +1205,24 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters(FNaniteView NaniteVi
 #endif
 		FCluster Cluster						= GetCluster( VisibleCluster.PageIndex, VisibleCluster.ClusterIndex );
 
-	#if NANITE_SHADING_PASS_FORCE_VOXELS
+	#if NANITE_SHADING_PASS_FORCE_CURVES
+		Cluster.bVoxel = false;
+		Cluster.bCurve = true;
+		Cluster.CompileTimeCouldBeCurve = true;
+		Result = FetchNaniteMaterialPixelParameters_Inner<2>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, Interpolants, SvPosition); 
+	#elif NANITE_SHADING_PASS_FORCE_VOXELS
 		Cluster.bVoxel = true;
-		Result = FetchNaniteMaterialPixelParameters_Inner<1>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, bIsImposter, Interpolants, SvPosition);
+		Cluster.bCurve = false;
+		Cluster.CompileTimeCouldBeCurve = false;
+		Result = FetchNaniteMaterialPixelParameters_Inner<1>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, Interpolants, SvPosition);
 	#elif NANITE_SHADING_PASS_FORCE_TRIANGLES
 		Cluster.bVoxel = false;
-		Result = FetchNaniteMaterialPixelParameters_Inner<3>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, bIsImposter, Interpolants, SvPosition);
+		Cluster.bCurve = false;
+		Cluster.CompileTimeCouldBeCurve = false;
+		Result = FetchNaniteMaterialPixelParameters_Inner<3>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, Interpolants, SvPosition);
 	#else
 		// Voxels and Triangles in same permutation. Used by Lumen.
-		Result = FetchNaniteMaterialPixelParameters_Inner<3>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, bIsImposter, Interpolants, SvPosition);
+		Result = FetchNaniteMaterialPixelParameters_Inner<3>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, Interpolants, SvPosition);
 	#endif
 
 	}
@@ -1281,7 +1276,7 @@ struct FVertexFactoryInput
 // define this to let shaders know this alternative method is available
 #define VF_SUPPORTS_RAYTRACING_PREPARE_MATERIAL_PIXEL_PARAMETERS 1
 
-FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 RayDirection, float HitT, uint HitPrimitiveIndex, FRayTracingIntersectionAttributes HitAttributes, uint HitKind, float4 SvPosition, out float3 WorldGeoNormal)
+FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 RayDirection, float HitT, uint HitPrimitiveIndex, uint HitClusterID, FRayTracingIntersectionAttributes HitAttributes, uint HitKind, float4 SvPosition, out float3 WorldGeoNormal)
 {
 #if VF_USE_PRIMITIVE_SCENE_DATA
 	const uint GPUSceneInstanceId = GetInstanceUserData();
@@ -1299,19 +1294,35 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 
 	const uint InstanceId = SceneData.InstanceId;
 
-	const uint FirstTriangle = HitGroupSystemRootConstants.FirstPrimitive;
-#if NANITE_ASSEMBLY_DATA
-	const uint2 PackedNaniteData = RayTracingDataBuffer.Load2(8u * (PrimitiveData.NaniteRayTracingDataOffset + FirstTriangle + HitPrimitiveIndex));
-	const uint PackedTriangleData = PackedNaniteData.x;
-	const uint AssemblyTransformIndex = PackedNaniteData.y;
-#else
-	const uint PackedTriangleData = RayTracingDataBuffer.Load(4u * (PrimitiveData.NaniteRayTracingDataOffset + FirstTriangle + HitPrimitiveIndex));
-	const uint AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
-#endif
+	uint AssemblyTransformIndex;
+	uint PageIndex;
+	uint ClusterIndex;
+	uint TriIndex;
 
-	const uint PageIndex = PackedTriangleData & NANITE_MAX_GPU_PAGES_MASK;
-	const uint ClusterIndex = (PackedTriangleData >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
-	const uint TriIndex = (PackedTriangleData >> (NANITE_MAX_GPU_PAGES_BITS + NANITE_MAX_CLUSTERS_PER_PAGE_BITS)) & NANITE_MAX_CLUSTER_TRIANGLES_MASK;
+	if (UsingCLAS)
+	{
+		AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
+
+		PageIndex = HitClusterID & NANITE_MAX_GPU_PAGES_MASK;
+		ClusterIndex = (HitClusterID >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+		TriIndex = HitPrimitiveIndex;
+	}
+	else
+	{
+		const uint FirstTriangle = HitGroupSystemRootConstants.FirstPrimitive;
+	#if NANITE_ASSEMBLY_DATA
+		const uint2 PackedNaniteData = RayTracingDataBuffer.Load2(8u * (PrimitiveData.NaniteRayTracingDataOffset + FirstTriangle + HitPrimitiveIndex));
+		const uint PackedTriangleData = PackedNaniteData.x;
+		AssemblyTransformIndex = PackedNaniteData.y;
+	#else
+		const uint PackedTriangleData = RayTracingDataBuffer.Load(4u * (PrimitiveData.NaniteRayTracingDataOffset + FirstTriangle + HitPrimitiveIndex));
+		AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
+	#endif
+
+		PageIndex = PackedTriangleData & NANITE_MAX_GPU_PAGES_MASK;
+		ClusterIndex = (PackedTriangleData >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+		TriIndex = (PackedTriangleData >> (NANITE_MAX_GPU_PAGES_BITS + NANITE_MAX_CLUSTERS_PER_PAGE_BITS)) & NANITE_MAX_CLUSTER_TRIANGLES_MASK;
+	}
 
 	const FNaniteView NaniteView = GetNaniteView(0);
 
@@ -1344,10 +1355,9 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 	FVertexFactoryInterpolantsVSToPS Interpolants;
 	FMaterialPixelParameters Result = FetchNaniteMaterialPixelParameters(PrimitiveData, InstanceData, InstanceDynamicData, Transforms, NaniteView, Verts, Cluster, Barycentrics, Interpolants, SvPosition);
 
-	WorldGeoNormal = normalize(cross(Verts[1].PointWorld - Verts[0].PointWorld, Verts[2].PointWorld - Verts[0].PointWorld));
+	WorldGeoNormal = normalize(cross(Verts[2].PointWorld - Verts[0].PointWorld, Verts[1].PointWorld - Verts[0].PointWorld));
 
-	Result.TwoSidedSign = -sign(dot(RayDirection, WorldGeoNormal));
-	Result.TangentToWorld[2] *= Result.TwoSidedSign;
+    Result.TwoSidedSign = (HitKind == HIT_KIND_TRIANGLE_FRONT_FACE) ? 1.0f : -1.0f;
 
 	return Result;
 }

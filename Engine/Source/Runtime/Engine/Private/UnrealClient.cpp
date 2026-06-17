@@ -3,6 +3,7 @@
 
 #include "UnrealClient.h"
 #include "BatchedElements.h"
+#include "ContentStreaming.h"
 #include "Engine/GameViewportClient.h"
 #include "Misc/FileHelper.h"
 #include "DummyViewport.h"
@@ -28,6 +29,7 @@
 #include "Performance/EnginePerformanceTargets.h"
 #include "Elements/Framework/TypedElementList.h"
 #include "EngineUtils.h"
+#include "SceneView.h"
 #include "RenderCounters.h"
 #include "RenderGraphUtils.h"
 #include "DynamicResolutionState.h"
@@ -35,6 +37,7 @@
 #include "Stats/ThreadIdleStats.h"
 #include "RHIUtilities.h"
 #include "Engine/CoreSettings.h"
+#include "RenderTimer.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogClient, Log, All);
 
@@ -46,10 +49,14 @@ static FAutoConsoleVariableRef CVarHitProxyCaptureEnable(
 	GHitProxyCaptureNextUpdate,
 	TEXT("Enables GPU capture of hit proxy rendering on the next update."));
 
+static int32 GShowTimeStampsInStatUnit = 0;
+static FAutoConsoleVariableRef CVarShowTimeStampsInStatUnit(
+	TEXT("stats.UnitTimestamp"),
+	GShowTimeStampsInStatUnit,
+	TEXT("Enables UTC time and framecounter in stat unit."));
+
 bool FViewport::bIsGameRenderingEnabled = true;
 int32 FViewport::PresentAndStopMovieDelay = 0;
-
-static const FName NAME_DummyViewport = FName(TEXT("DummyViewport"));
 
 bool FRenderTarget::ReadPixels(TArray< FColor >& OutImageData, FReadSurfaceDataFlags InFlags, FIntRect InSrcRect)
 {
@@ -173,7 +180,7 @@ float FRenderTarget::GetEngineDisplayGamma() // static
 	{
 		if (FMath::Abs(GEngine->DisplayGamma) <= 0.0f)
 		{
-			UE_LOG(LogClient, Error, TEXT("Invalid DisplayGamma! Resetting to the default of 2.2"));
+			UE_LOGF(LogClient, Error, "Invalid DisplayGamma! Resetting to the default of 2.2");
 			GEngine->DisplayGamma = 2.2f;
 		}
 		return GEngine->DisplayGamma;
@@ -203,13 +210,13 @@ const FTextureRHIRef& FRenderTarget::GetShaderResourceTexture() const
 	return GetRenderTargetTexture();
 }
 
-void FScreenshotRequest::RequestScreenshot(bool bInShowUI)
+void FScreenshotRequest::RequestScreenshot(bool bInShowUI, const bool bInRestrictToGameViewport)
 {
 	// empty string means we'll later pick the name
-	RequestScreenshot(TEXT(""), bInShowUI, /*bAddUniqueSuffix*/ true, /*bHdrScreenshot*/ false, FIntRect());
+	RequestScreenshot(TEXT(""), bInShowUI, /*bAddUniqueSuffix*/ true, /*bHdrScreenshot*/ false, FIntRect(), bInRestrictToGameViewport);
 }
 
-void FScreenshotRequest::RequestScreenshot(const FString& InFilename, bool bInShowUI, bool bAddUniqueSuffix, bool bHdrScreenshot, const FIntRect& InViewRect)
+void FScreenshotRequest::RequestScreenshot(const FString& InFilename, bool bInShowUI, bool bAddUniqueSuffix, bool bHdrScreenshot, const FIntRect& InViewRect, const bool bInRestrictToGameViewport)
 {
 	FString GeneratedFilename = InFilename;
 	CreateViewportScreenShotFilename(GeneratedFilename);
@@ -243,6 +250,7 @@ void FScreenshotRequest::RequestScreenshot(const FString& InFilename, bool bInSh
 	if (!Filename.IsEmpty())
 	{
 		bShowUI = bInShowUI;
+		bRestrictToGameViewport = bInRestrictToGameViewport;
 		ViewRect = InViewRect;
 		bIsScreenshotRequested = true;
 	}
@@ -262,6 +270,7 @@ void FScreenshotRequest::Reset()
 	bIsScreenshotRequested = false;
 	Filename.Empty();
 	bShowUI = false;
+	bRestrictToGameViewport = false;
 	ViewRect = FIntRect();
 }
 
@@ -333,10 +342,12 @@ FString GetMemoryString( const double Value, const bool bAutoType )
 
 FOnScreenshotRequestProcessed FScreenshotRequest::ScreenshotProcessedDelegate;
 FOnScreenshotCaptured FScreenshotRequest::ScreenshotCapturedDelegate;
+FOnHDRScreenshotCaptured FScreenshotRequest::HDRScreenshotCapturedDelegate;
 bool FScreenshotRequest::bIsScreenshotRequested = false;
 FString FScreenshotRequest::Filename;
 FString FScreenshotRequest::NextScreenshotName;
 bool FScreenshotRequest::bShowUI = false;
+bool FScreenshotRequest::bRestrictToGameViewport = false;
 TArray<FColor> FScreenshotRequest::HighresScreenshotMaskColorArray;
 FIntPoint FScreenshotRequest::HighresScreenshotMaskExtents;
 FIntRect FScreenshotRequest::ViewRect = FIntRect();
@@ -436,11 +447,12 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	float Max_RHITTime = 0.0f;
 	float Max_InputLatencyTime = 0.0f;
 
-	const bool bShowUnitCriticalPathTimes = InViewport->GetClient() ? InViewport->GetClient()->IsStatEnabled(TEXT("UnitCriticalPath")) : false;
-	const bool bShowUnitMaxTimes = InViewport->GetClient() ? InViewport->GetClient()->IsStatEnabled(TEXT("UnitMax")) : false;
-	const bool bShowTSRStatistics = InViewport->GetClient() ? InViewport->GetClient()->IsStatEnabled(TEXT("TSR")) : false;
+	FViewportClient* Client = InViewport->GetClient();
+	const bool bShowUnitCriticalPathTimes = Client && Client->IsStatEnabled(TEXT("UnitCriticalPath"));
+	const bool bShowUnitMaxTimes = Client && Client->IsStatEnabled(TEXT("UnitMax"));
+	const bool bShowTSRStatistics = Client && Client->IsStatEnabled(TEXT("TSR"));
 #if !UE_BUILD_SHIPPING
-	const bool bShowRawUnitTimes = InViewport->GetClient() ? InViewport->GetClient()->IsStatEnabled(TEXT("Raw")) : false;
+	const bool bShowRawUnitTimes = Client && Client->IsStatEnabled(TEXT("Raw"));
 	RenderThreadTimes[CurrentIndex] = bShowRawUnitTimes ? RawRenderThreadTime : RenderThreadTime;
 	GameThreadTimes[CurrentIndex] = bShowRawUnitTimes ? RawGameThreadTime : GameThreadTime;
 	for (uint32 GPUIndex : FRHIGPUMask::All())
@@ -507,7 +519,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	const bool bStereoRendering = GEngine->IsStereoscopic3D(InViewport);
 	UFont* Font = (!FPlatformProperties::SupportsWindowedMode() && GEngine->GetMediumFont()) ? GEngine->GetMediumFont() : GEngine->GetSmallFont();
 
-	const bool bShowUnitTimeGraph = InViewport->GetClient() ? InViewport->GetClient()->IsStatEnabled(TEXT("UnitGraph")) : false;
+	const bool bShowUnitTimeGraph = Client && Client->IsStatEnabled(TEXT("UnitGraph"));
 	bool bHaveGPUData[MAX_NUM_GPUS] = { false };
 	for (uint32 GPUIndex : FRHIGPUMask::All())
 	{
@@ -828,6 +840,27 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			}
 		}
 
+#if PLATFORM_DESKTOP
+		{
+			FRHIMemoryStats RHIMemStats;
+			RHIGetMemoryStats(RHIMemStats);
+
+			if (RHIMemStats.IsValid())
+			{
+				const bool bOverBudget = RHIMemStats.IsOverBudget();
+				const FColor Color = bOverBudget ? StatRed : StatGreen;
+				DrawTitleString(TEXT("VRam"), NoUnitGraphColor);
+				// Show "Used / Budget" format
+				FString VRAMText = FString::Printf(TEXT("%s / %s"),
+					*GetMemoryString(RHIMemStats.UsedLocal),
+					*GetMemoryString(RHIMemStats.BudgetLocal));
+				DrawDefaultAvgCell(VRAMText, Color);
+
+				PushRows(/* RowsCount = */ 1);
+			}
+		}
+#endif
+
 		// Dynamic resolution
 		if (DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::Enabled || DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::DebugForceEnabled)
 		{
@@ -870,6 +903,9 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 					FString DisplayName = Budget.GetName();
 					DisplayName.ReplaceInline(TEXT("Dynamic"), TEXT("Dyn"));
 					DisplayName.ReplaceInline(TEXT("Resolution"), TEXT("Res"));
+
+					ResolutionFraction = DynamicResolutionStateInfos.ResolutionFractionApproximations[Budget];
+					ScreenPercentage = ResolutionFraction * 100.0f;
 
 					FColor Color = (ResolutionFraction < AlertResolutionFraction) ? StatRed : ((ResolutionFraction < FMath::Min(ResolutionFraction * 0.97f, 1.0f)) ? StatOrange : StatGreen);
 
@@ -920,6 +956,18 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 				DrawDefaultAvgCell(FString::Printf(TEXT("%.1fK"), NumPrimitivesK), StatGreen);
 			}
 
+			PushRows(/* RowsCount = */ 1);
+		}
+
+		// Timestamp / Frame count if enabled
+		if (GShowTimeStampsInStatUnit)
+		{
+			DrawTitleString(TEXT("UTC Time"), NoUnitGraphColor);
+			DrawDefaultAvgCell(FDateTime::UtcNow().ToString(TEXT("[%H.%M.%S:%s]")), StatGreen);
+			PushRows(/* RowsCount = */ 1);
+
+			DrawTitleString(TEXT("FrameNum"), NoUnitGraphColor);
+			DrawDefaultAvgCell(FString::Printf(TEXT("%llu"), GFrameCounter), StatGreen);
 			PushRows(/* RowsCount = */ 1);
 		}
 
@@ -1171,7 +1219,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 
 		int32 AlertPrintY = GraphBottomYPos - AlertTimeMS * GraphVerticalPixelsPerMS - OutOfBudgetMarginHeight * AlertPrintHeight;
 
-		const bool bShowFrameTimeInUnitGraph = InViewport->GetClient() ? InViewport->GetClient()->IsStatEnabled(TEXT("UnitTime")) : false;
+		const bool bShowFrameTimeInUnitGraph = Client && Client->IsStatEnabled(TEXT("UnitTime"));
 		for (int32 StatIndex = 0; StatIndex < EGS_Count; ++StatIndex)
 		{
 			int32 LastPrintX = 0xFFFFFFFF;
@@ -1229,12 +1277,12 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 				GraphVerticalPixelPerValue = GraphVerticalPixelsPerMS;
 				StatColor = FLinearColor(1.0f, 0.1f, 1.0f);		// Green
 			}
-			else if (StatIndex == EGS_DynRes)
+			else if (StatIndex == EGS_DynRes) //-V547
 			{
 				const DynamicRenderScaling::FBudget& Budget = GDynamicPrimaryResolutionFraction;
 
 				AbsoluteAlertValueThreshold = AlertResolutionFraction;
-				RelativeAlertValueThreshold = 0.05;
+				RelativeAlertValueThreshold = 0.05f;
 				Values = ResolutionFractions[GDynamicPrimaryResolutionFraction].GetData();
 				GraphVerticalPixelPerValue = GraphVerticalPixelsPerResolutionFraction;
 				StatColor = FLinearColor(1.0f, 0.5f, 0.1f);
@@ -1340,6 +1388,72 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	return InY;
 }
 
+int32 FStatThermalsData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 InX, int32 InY)
+{
+	const EDeviceThermalState CurrentThermalState = FPlatformMisc::GetDeviceThermalState();
+
+	FLinearColor StatColor = FColor::White;
+	FString SeverityStr;
+	switch (CurrentThermalState)
+	{
+	case EDeviceThermalState::Unsupported:
+		SeverityStr = TEXT("Unsupported");
+		StatColor = FColor::Blue;
+		break;
+	case EDeviceThermalState::None:
+		SeverityStr = TEXT("None");
+		StatColor = FColor::Green;
+		break;
+	case EDeviceThermalState::Light:
+		SeverityStr = TEXT("Light");
+		StatColor = FColor::Yellow;
+		break;
+	case EDeviceThermalState::Moderate:
+		SeverityStr = TEXT("Moderate");
+		StatColor = FColor::Orange;
+		break;
+	case  EDeviceThermalState::Severe:
+		SeverityStr = TEXT("Severe");
+		StatColor = FColor::Red;
+		break;
+	case  EDeviceThermalState::Critical:
+		SeverityStr = TEXT("Critical");
+		StatColor = FColor::Red;
+		break;
+	case  EDeviceThermalState::Emergency:
+		SeverityStr = TEXT("Emergency");
+		StatColor = FColor::Red;
+		break;
+	default:
+		SeverityStr = TEXT("Unknown");
+		StatColor = FColor::Blue;
+		break;
+	}
+
+	UFont* SmallFont = GEngine->GetSmallFont();
+	check(SmallFont);
+
+	const FString LabelText = TEXT("Thermal throttle state:   ");
+	const int32 TitleSize = SmallFont->GetStringSize(*LabelText);
+
+	const int32 LabelCoordX = InX - TitleSize;
+	InCanvas->DrawShadowedString(
+		LabelCoordX,
+		InY,
+		*LabelText,
+		SmallFont,
+		FColor::White);
+
+	InCanvas->DrawShadowedString(
+		InX,
+		InY,
+		*SeverityStr,
+		SmallFont,
+		StatColor);
+
+	return InY;
+}
+
 int32 FStatHitchesData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 InX, int32 InY)
 {
 	const double CurrentTime = FPlatformTime::Seconds();
@@ -1354,7 +1468,7 @@ int32 FStatHitchesData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32
 			When[OverwriteIndex] = CurrentTime;
 			OverwriteIndex = (OverwriteIndex + 1) % NumHitches;
 
-			UE_LOG(LogClient, Warning, TEXT("HITCH %d              running cnt = %5d"), int32(DeltaSeconds * 1000), Count++);
+			UE_LOGF(LogClient, Warning, "HITCH %d              running cnt = %5d", int32(DeltaSeconds * 1000), Count++);
 		}
 
 		const int32 MaxY = InCanvas->GetRenderTarget()->GetSizeXY().Y;
@@ -1389,19 +1503,39 @@ int32 FStatHitchesData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32
 /** Send when a viewport is resized */
 FViewport::FOnViewportResized FViewport::ViewportResizedEvent;
 
-FViewport::FViewport(FViewportClient* InViewportClient):
-	ViewportClient(InViewportClient),
-	InitialPositionX(0),
-	InitialPositionY(0),
-	SizeX(0),
-	SizeY(0),
-	WindowMode(IsRunningGame() ? GSystemResolution.WindowMode : EWindowMode::Windowed),
-	bHitProxiesCached(false),
-	bHasRequestedToggleFreeze(false),
-	bIsSlateViewport(false),
-	bIsHDR(false),
-	ViewportType(NAME_None),
-	bTakeHighResScreenShot(false)
+FViewport::FViewport(FViewportClient* const InClient)
+	: FViewport()
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ViewportClient = InClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (InClient)
+	{
+		InClient->AddAssociation(*this);
+
+		bRequiresHitProxyStorage = InClient->RequiresHitProxyStorage();
+#if !WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		if (bRequiresHitProxyStorage)
+		{
+			UE_LOGF(LogClient, Warning, "Consoles don't need hitproxy storage - wasting memory!?");
+		}
+#endif
+
+		InClient->AddAssociation(*this);
+	}
+}
+
+FViewport::FViewport()
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	: ViewportClient(nullptr)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	, WindowMode(IsRunningGame() ? GSystemResolution.WindowMode : EWindowMode::Windowed)
+	, bRequiresHitProxyStorage(false)
+	, bHitProxiesCached(false)
+	, bHasRequestedToggleFreeze(false)
+	, bIsSlateViewport(false)
+	, bIsHDR(false)
+	, bTakeHighResScreenShot(false)
 {
 	//initialize the hit proxy kernel
 	HitProxySize = 5;
@@ -1411,15 +1545,6 @@ FViewport::FViewport(FViewportClient* InViewportClient):
 		HitProxySize = FMath::Clamp( HitProxySize, (uint32)1, (uint32)MAX_HITPROXYSIZE );
 	}
 
-	// Cache the viewport client's hit proxy storage requirement.
-	bRequiresHitProxyStorage = ViewportClient && ViewportClient->RequiresHitProxyStorage();
-#if !WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	if ( bRequiresHitProxyStorage )
-	{
-		UE_LOG(LogClient, Warning, TEXT("Consoles don't need hitproxy storage - wasting memory!?") );
-	}
-#endif
-
 	AppVersionString = FString::Printf( TEXT( "Build: %s" ), FApp::GetBuildVersion() );
 
 	bIsPlayInEditorViewport = false;
@@ -1427,6 +1552,12 @@ FViewport::FViewport(FViewportClient* InViewportClient):
 
 FViewport::~FViewport()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	{
+		FViewport::SetViewportClient(TStrongPtrVariant<FViewportClient>(nullptr));
+	}
 }
 
 bool FViewport::TakeHighResScreenShot()
@@ -1451,7 +1582,7 @@ bool FViewport::TakeHighResScreenShot()
 		Info.bUseLargeFont = false;
 		FSlateNotificationManager::Get().AddNotification(Info); 
 
-		UE_LOG(LogClient, Warning, TEXT("The specified multiplier for high resolution screenshot is too large for your system (requested size %ux%u, max size %ux%u)! Please try again with a smaller value."), GScreenshotResolutionX, GScreenshotResolutionY, MaxTextureDimension, MaxTextureDimension);
+		UE_LOGF(LogClient, Warning, "The specified multiplier for high resolution screenshot is too large for your system (requested size %ux%u, max size %ux%u)! Please try again with a smaller value.", GScreenshotResolutionX, GScreenshotResolutionY, MaxTextureDimension, MaxTextureDimension);
 
 		GIsHighResScreenshot = false;
 		return false;
@@ -1471,38 +1602,37 @@ bool FViewport::TakeHighResScreenShot()
 static void HighResScreenshotBeginFrame(FDummyViewport* DummyViewport)
 {
 	GFrameCounter++;
-	ENQUEUE_RENDER_COMMAND(BeginFrameCommand)(
-		[DummyViewport, CurrentFrameCounter = GFrameCounter](FRHICommandListImmediate& RHICmdList)
+	ENQUEUE_RENDER_COMMAND(BeginFrameCommand, LoopTick)(
+		[CurrentFrameCounter = GFrameCounter](FRHICommandListImmediate& RHICmdList)
 	{
 		GFrameCounterRenderThread = CurrentFrameCounter;
 		GFrameNumberRenderThread++;
-		GPU_STATS_BEGINFRAME(RHICmdList);
 		FCoreDelegates::OnBeginFrameRT.Broadcast();
-		if (DummyViewport)
-		{
-			DummyViewport->BeginRenderFrame(RHICmdList);
-		}
 	});
 }
 
 static void HighResScreenshotEndFrame(FDummyViewport* DummyViewport)
 {
-	ENQUEUE_RENDER_COMMAND(EndFrameCommand)(
-		[DummyViewport](FRHICommandListImmediate& RHICmdList)
+	ENQUEUE_RENDER_COMMAND(EndFrameCommand, LoopTick)(
+		[](FRHICommandListImmediate& RHICmdList)
 	{
-		if (DummyViewport)
-		{
-			DummyViewport->EndRenderFrame(RHICmdList, false, false);
-		}
 		FCoreDelegates::OnEndFrameRT.Broadcast();
 		RHICmdList.EndFrame();
-		GPU_STATS_ENDFRAME(RHICmdList);
 	});
 }
 
 void FViewport::HighResScreenshot()
 {
-	if (!ViewportClient->GetEngineShowFlags())
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* const ViewportClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (!ViewportClientPtr)
+	{
+		return;
+	}
+
+	FEngineShowFlags* const EngineShowFlags = ViewportClientPtr->GetEngineShowFlags();
+	if (!EngineShowFlags)
 	{
 		return;
 	}
@@ -1511,19 +1641,23 @@ void FViewport::HighResScreenshot()
 	// cleared out before we use it below
 	const FString CachedScreenshotName = FScreenshotRequest::GetFilename();
 
-	FDummyViewport* DummyViewport = new FDummyViewport(ViewportClient);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	TUniquePtr<FDummyViewport> DummyViewport = FDummyViewport::Create(ViewportClientPtr);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	DummyViewport->SetInitialSize(FIntPoint(
+		(GScreenshotResolutionX > 0) ? GScreenshotResolutionX : SizeX,
+		(GScreenshotResolutionY > 0) ? GScreenshotResolutionY : SizeY
+	));
+
 	DummyViewport->SetupHDR(GetDisplayColorGamut(), GetDisplayOutputFormat(), GetSceneHDREnabled());
 
-	DummyViewport->SizeX = (GScreenshotResolutionX > 0) ? GScreenshotResolutionX : SizeX;
-	DummyViewport->SizeY = (GScreenshotResolutionY > 0) ? GScreenshotResolutionY : SizeY;
+	BeginInitResource(DummyViewport.Get());
 
-	BeginInitResource(DummyViewport);
+	bool MaskShowFlagBackup = EngineShowFlags->HighResScreenshotMask;
+	const auto MotionBlurShowFlagBackup = EngineShowFlags->MotionBlur;
 
-	bool MaskShowFlagBackup = ViewportClient->GetEngineShowFlags()->HighResScreenshotMask;
-	const auto MotionBlurShowFlagBackup = ViewportClient->GetEngineShowFlags()->MotionBlur;
-
-	ViewportClient->GetEngineShowFlags()->SetHighResScreenshotMask(GetHighResScreenshotConfig().bMaskEnabled);
-	ViewportClient->GetEngineShowFlags()->SetMotionBlur(false);
+	EngineShowFlags->SetHighResScreenshotMask(GetHighResScreenshotConfig().bMaskEnabled);
+	EngineShowFlags->SetMotionBlur(false);
 
 	// Forcing 128-bit rendering pipeline
 	static IConsoleVariable* SceneColorFormatVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SceneColorFormat"));
@@ -1559,14 +1693,15 @@ void FViewport::HighResScreenshot()
 	// Perform run-up.
 	while (FrameDelay)
 	{
-		HighResScreenshotBeginFrame(DummyViewport);
+		HighResScreenshotBeginFrame(DummyViewport.Get());
 		if (FrameDelay == 1)
 		{
 			GIsHighResScreenshot = true;
 		}
-		FCanvas Canvas(DummyViewport, NULL, ViewportClient->GetWorld(), ViewportClient->GetWorld()->GetFeatureLevel());
+		UWorld* const World = ViewportClientPtr->GetWorld();
+		FCanvas Canvas(DummyViewport.Get(), nullptr, World, World->GetFeatureLevel());
 		{
-			ViewportClient->Draw(DummyViewport, &Canvas);
+			ViewportClientPtr->Draw(DummyViewport.Get(), &Canvas);
 		}
 		Canvas.Flush_GameThread();
 
@@ -1574,16 +1709,16 @@ void FViewport::HighResScreenshot()
 		DummyViewport->GetDebugCanvas()->SetAllowedModes(FCanvas::Allow_DeleteOnRender);
 		DummyViewport->GetDebugCanvas()->Flush_GameThread(true);
 
-		HighResScreenshotEndFrame(DummyViewport);
+		HighResScreenshotEndFrame(DummyViewport.Get());
 		
 		FlushRenderingCommands();
 
 		--FrameDelay;
 	}
 
-	ViewportClient->GetEngineShowFlags()->SetHighResScreenshotMask(MaskShowFlagBackup);
-	ViewportClient->GetEngineShowFlags()->MotionBlur = MotionBlurShowFlagBackup;
-	bool bIsScreenshotSaved = ViewportClient->ProcessScreenShots(DummyViewport);
+	EngineShowFlags->SetHighResScreenshotMask(MaskShowFlagBackup);
+	EngineShowFlags->MotionBlur = MotionBlurShowFlagBackup;
+	bool bIsScreenshotSaved = ViewportClientPtr->ProcessScreenShots(DummyViewport.Get());
 
 	SceneColorFormatVar->Set(OldSceneColorFormat, ECVF_SetByCode);
 	PostColorFormatVar->Set(OldPostColorFormat, ECVF_SetByCode);
@@ -1592,9 +1727,9 @@ void FViewport::HighResScreenshot()
 		ForceLODVar->Set(OldForceLOD, ECVF_SetByCode);
 	}
 
-	BeginReleaseResource(DummyViewport);
+	BeginReleaseResource(DummyViewport.Get());
 	FlushRenderingCommands();
-	delete DummyViewport;
+	DummyViewport.Reset();
 
 	// once the screenshot is done we disable the feature to get only one frame
 	GIsHighResScreenshot = false;
@@ -1618,7 +1753,7 @@ void FViewport::HighResScreenshot()
 		Info.HyperlinkText = FText::FromString(HyperLinkText);
 		
 		FSlateNotificationManager::Get().AddNotification(Info);
-		UE_LOG(LogClient, Log, TEXT("%s %s"), *Message.ToString(), *HyperLinkText);
+		UE_LOGF(LogClient, Log, "%ls %ls", *Message.ToString(), *HyperLinkText);
 	}
 
 	// Start a new frame for the real viewport. Same as above, pass nullptr because BeginRenderFrame will be called
@@ -1626,219 +1761,133 @@ void FViewport::HighResScreenshot()
 	HighResScreenshotBeginFrame(nullptr);
 }
 
-struct FEndDrawingCommandParams
-{
-	FViewport* Viewport;
-	uint32 bLockToVsync : 1;
-	uint32 bShouldTriggerTimerEvent : 1;
-	uint32 bShouldPresent : 1;
-};
-
-/**
- * Helper function used in ENQUEUE_RENDER_COMMAND below. Needed to be split out due to
- * use of macro and former already being one.
- *
- * @param Parameters	Parameters passed from the gamethread to the renderthread command.
- */
-static void ViewportEndDrawing(FRHICommandListImmediate& RHICmdList, FEndDrawingCommandParams Parameters)
-{	
-	GInputLatencyTimer.RenderThreadTrigger = Parameters.bShouldTriggerTimerEvent;
-	Parameters.Viewport->EndRenderFrame(RHICmdList, Parameters.bShouldPresent, Parameters.bLockToVsync);
-}
-
-/** Starts a new rendering frame. Called from the rendering thread. */
-void FViewport::BeginRenderFrame(FRHICommandListImmediate& RHICmdList)
-{
-	check( IsInRenderingThread() );
-	UpdateRenderTargetSurfaceRHIToCurrentBackBuffer();
-}
-
-/**
- *	Ends a rendering frame. Called from the rendering thread.
- *	@param bPresent		Whether the frame should be presented to the screen
- *	@param bLockToVsync	Whether the GPU should block until VSYNC before presenting
- */
-void FViewport::EndRenderFrame(FRHICommandListImmediate& RHICmdList, bool bPresent, bool bLockToVsync)
-{
-	check( IsInRenderingThread() );
-
-	RHICmdList.EnqueueLambda([CurrentFrameCounter = GFrameCounterRenderThread](FRHICommandListImmediate& InRHICmdList)
-	{
-		UEngine::SetPresentLatencyMarkerStart(CurrentFrameCounter);
-	});
-
-	RHICmdList.EndDrawingViewport(GetViewportRHI(), bPresent, bLockToVsync);
-
-	RHICmdList.EnqueueLambda([CurrentFrameCounter = GFrameCounterRenderThread](FRHICommandListImmediate& InRHICmdList)
-	{
-		UEngine::SetPresentLatencyMarkerEnd(CurrentFrameCounter);
-	});
-}
-
 FRHIGPUMask FViewport::GetGPUMask(FRHICommandListImmediate& RHICmdList) const
 {
-	return FRHIGPUMask::FromIndex(RHIGetViewportNextPresentGPUIndex(GetViewportRHI()));
+	// @todo - MGPU AFR is no longer supported. RHIGetViewportNextPresentGPUIndex should be removed.
+	// We cannot call that function here as we no longer have the FRHIViewport instance.
+	return FRHIGPUMask::GPU0();//RHIGetViewportNextPresentGPUIndex(GetViewportRHI()));
 }
 
-/**
-*	Starts a new rendering frame. Called from the game thread thread.
-*/
-void FViewport::EnqueueBeginRenderFrame(const bool bShouldPresent)
+void AddStreamingViewInfo(UWorld& World, const FSceneView& View)
 {
-	FViewport* Viewport = this;
-	ENQUEUE_RENDER_COMMAND(BeginDrawingCommand)(
-		[Viewport](FRHICommandListImmediate& RHICmdList)
-		{
-			Viewport->BeginRenderFrame(RHICmdList);
-		});
-}
+	const float StreamingScale = 1.f / FMath::Clamp(View.LODDistanceFactor, 0.2f, 1.f);
+	IStreamingManager::Get().AddViewInformation(
+		View.ViewMatrices.GetViewOrigin(),
+		View.UnscaledViewRect.Width(),
+		View.UnscaledViewRect.Width() * View.ViewMatrices.GetViewToClip().M[0][0],
+		StreamingScale, false, 0, nullptr, &World);
 
+	World.ViewLocationsRenderedLastFrame.Add(View.ViewMatrices.GetViewOrigin());
 
-void FViewport::EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent)
-{
-	FEndDrawingCommandParams Params = { this, (uint32)bLockToVsync, (uint32)GInputLatencyTimer.GameThreadTrigger, (uint32)(PresentAndStopMovieDelay > 0 ? 0 : bShouldPresent) };
-	ENQUEUE_RENDER_COMMAND(EndDrawingCommand)(
-		[Params](FRHICommandListImmediate& RHICmdList)
-		{
-			ViewportEndDrawing(RHICmdList, Params);
-		});
+	FWorldCachedViewInfo& Info = World.CachedViewInfoRenderedLastFrame.AddDefaulted_GetRef();
+	Info.ViewMatrix = View.ViewMatrices.GetWorldToView();
+	Info.ProjectionMatrix = View.ViewMatrices.GetViewToClip();
+	Info.ViewProjectionMatrix = View.ViewMatrices.GetWorldToClip();
+	Info.ViewToWorld = View.ViewMatrices.GetViewToWorld();
 }
 
 void FViewport::Draw( bool bShouldPresent /*= true */)
 {
 	SCOPED_NAMED_EVENT(FViewport_Draw, FColor::Red);
-	UWorld* World = GetClient()->GetWorld();
+	FViewportClient& ViewportClientRef = GetClientChecked();
+	UWorld* World = ViewportClientRef.GetWorld();
 
-	// Ignore reentrant draw calls, since we can only redraw one viewport at a time.
-	static bool bReentrant = false;
-	if(!bReentrant)
+	// See what screenshot related features are required
+	static const auto CVarDumpFrames = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.BufferVisualizationDumpFrames"));
+	GIsHighResScreenshot = GIsHighResScreenshot || bTakeHighResScreenShot;
+	bool bAnyScreenshotsRequired = FScreenshotRequest::IsScreenshotRequested() || GIsHighResScreenshot || GIsDumpingMovie;
+	bool bBufferVisualizationDumpingRequired = bAnyScreenshotsRequired && CVarDumpFrames && CVarDumpFrames->GetValueOnGameThread();
+
+	// if this is a game viewport, and game rendering is disabled, then we don't want to actually draw anything
+	if (!(World && World->IsGameWorld() && !bIsGameRenderingEnabled))
 	{
-		// See what screenshot related features are required
-		static const auto CVarDumpFrames = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.BufferVisualizationDumpFrames"));
-		GIsHighResScreenshot = GIsHighResScreenshot || bTakeHighResScreenShot;
-		bool bAnyScreenshotsRequired = FScreenshotRequest::IsScreenshotRequested() || GIsHighResScreenshot || GIsDumpingMovie;
-		bool bBufferVisualizationDumpingRequired = bAnyScreenshotsRequired && CVarDumpFrames && CVarDumpFrames->GetValueOnGameThread();
-
-		// if this is a game viewport, and game rendering is disabled, then we don't want to actually draw anything
-		if ( World && World->IsGameWorld() && !bIsGameRenderingEnabled)
+		if( GIsHighResScreenshot )
 		{
-			if (!GUseUnifiedTimeBudgetForStreaming)
-			{
-				// since we aren't drawing the viewport, we still need to update streaming
-				World->UpdateLevelStreaming(); 
-			}
+			const bool bShowUI = false;
+			const bool bAddFilenameSuffix = GetHighResScreenshotConfig().FilenameOverride.IsEmpty();
+			const bool bHDRScreenshot = GetSceneHDREnabled();
+			FScreenshotRequest::RequestScreenshot( FString(), bShowUI, bAddFilenameSuffix, bHDRScreenshot);
+			HighResScreenshot();
 		}
-		else
+		else if(bAnyScreenshotsRequired && bBufferVisualizationDumpingRequired)
 		{
-			if( GIsHighResScreenshot )
-			{
-				const bool bShowUI = false;
-				const bool bAddFilenameSuffix = GetHighResScreenshotConfig().FilenameOverride.IsEmpty();
-				const bool bHDRScreenshot = GetSceneHDREnabled();
-				FScreenshotRequest::RequestScreenshot( FString(), bShowUI, bAddFilenameSuffix, bHDRScreenshot);
-				HighResScreenshot();
-			}
-			else if(bAnyScreenshotsRequired && bBufferVisualizationDumpingRequired)
-			{
-				// request the screenshot early so we have the name setup that BufferVisualization can dump it's content
-				const bool bShowUI = false;
-				const bool bAddFilenameSuffix = true;
-				FScreenshotRequest::RequestScreenshot( FString(), bShowUI, bAddFilenameSuffix );
-			}
+			// request the screenshot early so we have the name setup that BufferVisualization can dump it's content
+			const bool bShowUI = false;
+			const bool bAddFilenameSuffix = true;
+			FScreenshotRequest::RequestScreenshot( FString(), bShowUI, bAddFilenameSuffix );
+		}
 	
-			if( SizeX > 0 && SizeY > 0 )
+		if( SizeX > 0 && SizeY > 0 )
+		{
+			static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VSync"));
+			bool bLockToVsync = CVar->GetValueOnGameThread() != 0;
+			ULocalPlayer* Player = (GEngine && World) ? GEngine->GetFirstGamePlayer(World) : NULL;
+			if (Player && Player->PlayerController)
 			{
-				static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VSync"));
-				bool bLockToVsync = CVar->GetValueOnGameThread() != 0;
-				ULocalPlayer* Player = (GEngine && World) ? GEngine->GetFirstGamePlayer(World) : NULL;
-				if ( Player )
-				{
-					bLockToVsync |= (Player && Player->PlayerController && Player->PlayerController->bCinematicMode);
-				}
-	 			EnqueueBeginRenderFrame(bShouldPresent);
+				bLockToVsync |= (Player->PlayerController->bCinematicMode);
+			}
+	 		EnqueueBeginRenderFrame(bShouldPresent);
 
-				// Calculate gamethread time (excluding idle time)
+			// Calculate gamethread time (excluding idle time)
+			{
+				static uint64 LastFrameUpdated = MAX_uint64;
+				if (GFrameCounter != LastFrameUpdated)
 				{
-					static uint64 LastFrameUpdated = MAX_uint64;
-					if (GFrameCounter != LastFrameUpdated)
+					static uint32 Lastimestamp = 0;
+					static bool bStarted = false;
+					uint32 CurrentTime	= FPlatformTime::Cycles();
+					UE::Stats::FThreadIdleStats& GameThread = UE::Stats::FThreadIdleStats::Get();
+					if (bStarted)
 					{
-						static uint32 Lastimestamp = 0;
-						static bool bStarted = false;
-						uint32 CurrentTime	= FPlatformTime::Cycles();
-						UE::Stats::FThreadIdleStats& GameThread = UE::Stats::FThreadIdleStats::Get();
-						if (bStarted)
-						{
-							uint32 ThreadTime	= CurrentTime - Lastimestamp;
-							// add any stalls via sleep or fevent
-							GGameThreadTime		= (ThreadTime > GameThread.Waits) ? (ThreadTime - GameThread.Waits) : ThreadTime;
-							GGameThreadWaitTime = GameThread.Waits;
+						uint32 ThreadTime	= CurrentTime - Lastimestamp;
+						// add any stalls via sleep or fevent
+						GGameThreadTime		= (ThreadTime > GameThread.Waits) ? (ThreadTime - GameThread.Waits) : ThreadTime;
+						GGameThreadWaitTime = GameThread.Waits;
 
-							// Compute GGameThreadTimeCriticalPath
-							uint32 GameThreadNonCriticalPathIdle = GameThread.Waits - GameThread.WaitsCriticalPath;
-							GGameThreadTimeCriticalPath = (ThreadTime > GameThreadNonCriticalPathIdle) ? (ThreadTime - GameThreadNonCriticalPathIdle) : ThreadTime;
-						}
-						else
-						{
-							bStarted = true;
-						}
-
-						LastFrameUpdated = GFrameCounter;
-						Lastimestamp		= CurrentTime;
-						GameThread.Reset();
-						GameThread.IsCriticalPathCounter = 0;
+						// Compute GGameThreadTimeCriticalPath
+						uint32 GameThreadNonCriticalPathIdle = GameThread.Waits - GameThread.WaitsCriticalPath;
+						GGameThreadTimeCriticalPath = (ThreadTime > GameThreadNonCriticalPathIdle) ? (ThreadTime - GameThreadNonCriticalPathIdle) : ThreadTime;
 					}
-				}
+					else
+					{
+						bStarted = true;
+					}
 
-				UWorld* ViewportWorld = ViewportClient->GetWorld();
-				FCanvas Canvas(this, nullptr, ViewportWorld, ViewportWorld ? ViewportWorld->GetFeatureLevel() : GMaxRHIFeatureLevel, FCanvas::CDM_DeferDrawing, ViewportClient->ShouldDPIScaleSceneCanvas() ? ViewportClient->GetDPIScale() : 1.0f);
-				Canvas.SetRenderTargetRect(FIntRect(0, 0, SizeX, SizeY));
-				{
-					ViewportClient->Draw(this, &Canvas);
+					LastFrameUpdated = GFrameCounter;
+					Lastimestamp		= CurrentTime;
+					GameThread.Reset();
+					GameThread.IsCriticalPathCounter = 0;
 				}
-				Canvas.Flush_GameThread();
+			}
+
+			FCanvas Canvas(this, nullptr, World, World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel, FCanvas::CDM_DeferDrawing, ViewportClientRef.ShouldDPIScaleSceneCanvas() ? ViewportClientRef.GetDPIScale() : 1.0f);
+			Canvas.SetRenderTargetRect(FIntRect(0, 0, SizeX, SizeY));
+			{
+				ViewportClientRef.Draw(this, &Canvas);
+			}
+			Canvas.Flush_GameThread();
 				
-				UGameViewportClient::OnViewportRendered().Broadcast(this);
-				
-				ViewportClient->ProcessScreenShots(this);
+			UGameViewportClient::OnViewportRendered().Broadcast(this);
+
+			ViewportClientRef.ProcessScreenShots(this);
 	
-				// Slate doesn't present immediately. Tag the viewport as requiring vsync so that it happens.
-				SetRequiresVsync(bLockToVsync);
-				EnqueueEndRenderFrame(bLockToVsync, bShouldPresent);
-
-				GInputLatencyTimer.GameThreadTrigger = false;
-			}
-			else if (World && World->IsGameWorld() && !GUseUnifiedTimeBudgetForStreaming)
-			{
-				// since we aren't drawing the viewport, we still need to update streaming
-				World->UpdateLevelStreaming();
-			}
+			// Slate doesn't present immediately. Tag the viewport as requiring vsync so that it happens.
+			SetRequiresVsync(bLockToVsync);
+			EnqueueEndRenderFrame(bLockToVsync, bShouldPresent);
 		}
+	}
 
-		// Reset the camera cut flags if we are in a viewport that has a world
-		if (World)
+	// countdown the present delay, and then stop the movie at the end
+	// this doesn't need to be on rendering thread as long as we have a long enough delay (2 or 3 frames), because
+	// the rendering thread will never be more than one frame behind
+	if (PresentAndStopMovieDelay > 0)
+	{
+		PresentAndStopMovieDelay--;
+		// stop any playing movie
+		if (PresentAndStopMovieDelay == 0)
 		{
-			for( FConstPlayerControllerIterator Iterator = World->GetPlayerControllerIterator(); Iterator; ++Iterator )
-			{
-				APlayerController* PlayerController = Iterator->Get();
-				if (PlayerController && PlayerController->PlayerCameraManager)
-				{
-					PlayerController->PlayerCameraManager->bGameCameraCutThisFrame = false;
-				}
-			}
-		}
-
-		// countdown the present delay, and then stop the movie at the end
-		// this doesn't need to be on rendering thread as long as we have a long enough delay (2 or 3 frames), because
-		// the rendering thread will never be more than one frame behind
-		if (PresentAndStopMovieDelay > 0)
-		{
-			PresentAndStopMovieDelay--;
-			// stop any playing movie
-			if (PresentAndStopMovieDelay == 0)
-			{
-				// Enable game rendering again if it isn't already.
-				bIsGameRenderingEnabled = true;
-			}
+			// Enable game rendering again if it isn't already.
+			bIsGameRenderingEnabled = true;
 		}
 	}
 }
@@ -1873,7 +1922,10 @@ void FViewport::DeferInvalidateHitProxy()
 
 const TArray<FColor>& FViewport::GetRawHitProxyData(FIntRect InRect)
 {
-	FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* ViewportClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClientPtr);
 
 	const bool bIsRenderingStereo = GEngine->IsStereoscopic3D( this );
 
@@ -1909,9 +1961,10 @@ const TArray<FColor>& FViewport::GetRawHitProxyData(FIntRect InRect)
 			});
 
 		// Let the viewport client draw its hit proxies.
-		FCanvas Canvas(&HitProxyMap, &HitProxyMap, ViewportClient->GetWorld(), GetFeatureLevel(), FCanvas::CDM_DeferDrawing, ViewportClient->ShouldDPIScaleSceneCanvas() ? ViewportClient->GetDPIScale() : 1.0f);
+		FCanvas Canvas(&HitProxyMap, &HitProxyMap, ViewportClientPtr->GetWorld(), GetFeatureLevel(), FCanvas::CDM_DeferDrawing,
+			ViewportClientPtr->ShouldDPIScaleSceneCanvas() ? ViewportClientPtr->GetDPIScale() : 1.0f);
 		{
-			ViewportClient->Draw(this, &Canvas);
+			ViewportClientPtr->Draw(this, &Canvas);
 		}
 		Canvas.Flush_GameThread();
 
@@ -1923,11 +1976,7 @@ const TArray<FColor>& FViewport::GetRawHitProxyData(FIntRect InRect)
 				TransitionAndCopyTexture(RHICmdList, HitProxyMapPtr->GetRenderTargetTexture(), HitProxyMapPtr->GetHitProxyCPUTexture(), {});
 			});
 
-		ENQUEUE_RENDER_COMMAND(EndDrawingCommand)(
-			[Viewport](FRHICommandListImmediate& RHICmdList)
-			{
-				Viewport->EndRenderFrame(RHICmdList, false, false);
-			});
+		EnqueueEndRenderFrame(false, false);
 
 		// Cache the hit proxies for the next GetHitProxyMap call.
 		bHitProxiesCached = true;
@@ -1993,15 +2042,20 @@ void FViewport::GetHitProxyMap(FIntRect InRect,TArray<HHitProxy*>& OutMap)
 	}
 }
 
-HHitProxy* FViewport::GetHitProxy(int32 X,int32 Y)
+HHitProxy* FViewport::GetHitProxy(int32 X, int32 Y)
 {
+	const FIntPoint VPSize = GetSizeXY();
+	// if we haven't been initialized, we can't really hit anything.
+	if (VPSize == FIntPoint::ZeroValue)
+	{
+		return nullptr;
+	}
+
 	// Compute a HitProxySize x HitProxySize test region with the center at (X,Y).
 	int32	MinX = X - HitProxySize,
 			MinY = Y - HitProxySize,
 			MaxX = X + HitProxySize,
 			MaxY = Y + HitProxySize;
-
-	FIntPoint VPSize = GetSizeXY();
 	
 	// Clip the region to the viewport bounds.
 	MinX = FMath::Clamp(MinX, 0, VPSize.X - 1);
@@ -2025,7 +2079,7 @@ HHitProxy* FViewport::GetHitProxy(int32 X,int32 Y)
 		check(ProxyIndex<ProxyMap.Num());
 		HitProxy = ProxyMap[ProxyIndex];
 	
-		bool bIsOrtho = GetClient()->IsOrtho();
+		bool bIsOrtho = GetClientChecked().IsOrtho();
 
 		for(int32 TestY = 0;TestY < TestSizeY;TestY++)
 		{
@@ -2120,66 +2174,6 @@ void FViewport::EnumerateHitProxiesInRect(FIntRect InRect, TFunctionRef<bool(HHi
 	}
 }
 
-void FViewport::UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 NewSizeY, EWindowMode::Type NewWindowMode, EPixelFormat PreferredPixelFormat)
-{
-	{
-		// Temporarily stop rendering thread.
-		FlushRenderingCommands();
-
-		// Update the viewport attributes.
-		// This is done AFTER the command flush done by UpdateViewportRHI, to avoid disrupting rendering thread accesses to the old viewport size.
-		SizeX = NewSizeX;
-		SizeY = NewSizeY;
-		WindowMode = NewWindowMode;
-
-		// Release the viewport's resources.
-		BeginReleaseResource(this);
-
-		// Don't reinitialize the viewport RHI if the viewport has been destroyed.
-		if(bDestroyed)
-		{
-			if(IsValidRef(ViewportRHI))
-			{
-				// If the viewport RHI has already been initialized, release it.
-				ViewportRHI.SafeRelease();
-			}
-		}
-		else
-		{
-			if(IsValidRef(ViewportRHI))
-			{
-				// If the viewport RHI has already been initialized, resize it.
-				RHIResizeViewport(
-					ViewportRHI,
-					SizeX,
-					SizeY,
-					IsFullscreen(),
-					PreferredPixelFormat
-					);
-			}
-			else
-			{
-				// Initialize the viewport RHI with the new viewport state.
-				ViewportRHI = RHICreateViewport(
-					GetWindow(),
-					SizeX,
-					SizeY,
-					IsFullscreen(),
-					EPixelFormat::PF_Unknown /* ie, use default format */);
-			}
-		
-			// Initialize the viewport's resources.
-			BeginInitResource(this);
-		}
-	}
-
-	if ( !bDestroyed )
-	{
-		// send a notification that the viewport has been resized
-		ViewportResizedEvent.Broadcast(this, 0);
-	}
-}
-
 FIntRect FViewport::CalculateViewExtents(float AspectRatio, float DesiredAspectRatio, const FIntRect& ViewRect, const FIntPoint& DestSize)
 {
 	FIntRect Result = ViewRect;
@@ -2225,20 +2219,49 @@ FIntRect FViewport::CalculateViewExtents(float AspectRatio, const FIntRect& View
 	return CalculateViewExtents(AspectRatio, GetDesiredAspectRatio(), ViewRect, GetSizeXY());
 }
 
-/**
- *	Sets a viewport client if one wasn't provided at construction time.
- *	@param InViewportClient	- The viewport client to set.
- **/
-void FViewport::SetViewportClient( FViewportClient* InViewportClient )
+void FViewport::SetViewportClient(const TStrongPtrVariant<FViewportClient>& InViewportClient)
 {
-	ViewportClient = InViewportClient;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* const OldClient = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	FViewportClient* const NewClient = InViewportClient.Get();
+	if (OldClient == NewClient)
+	{
+		return;
+	}
+
+	if (OldClient)
+	{
+		OldClient->RemoveAssociation(*this);
+	}
+
+	Client = InViewportClient;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ViewportClient = NewClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (NewClient)
+	{
+		bRequiresHitProxyStorage = NewClient->RequiresHitProxyStorage();
+#if !WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		if (bRequiresHitProxyStorage)
+		{
+			UE_LOGF(LogClient, Warning, "Consoles don't need hitproxy storage - wasting memory!?");
+		}
+#endif
+
+		NewClient->AddAssociation(*this);
+	}
+	else
+	{
+		bRequiresHitProxyStorage = false;
+	}
 }
 
 void FViewport::ReleaseRHI()
 {
 	HitProxyMap.Release();
 	RenderTargetTextureRHI.SafeRelease();
-	ViewportRHI.SafeRelease();
 }
 
 void FViewport::InitRHI(FRHICommandListBase& RHICmdList)
@@ -2246,7 +2269,7 @@ void FViewport::InitRHI(FRHICommandListBase& RHICmdList)
 	if(bRequiresHitProxyStorage)
 	{
 		// Initialize the hit proxy map.
-		HitProxyMap.Init(SizeX,SizeY);
+		HitProxyMap.Init(RHICmdList, SizeX, SizeY);
 	}
 }
 
@@ -2267,7 +2290,7 @@ FViewport::FHitProxyMap::~FHitProxyMap()
 }
 
 
-void FViewport::FHitProxyMap::Init(uint32 NewSizeX,uint32 NewSizeY)
+void FViewport::FHitProxyMap::Init(FRHICommandListBase& RHICmdList, uint32 NewSizeX,uint32 NewSizeY)
 {
 	SizeX = NewSizeX;
 	SizeY = NewSizeY;
@@ -2282,7 +2305,7 @@ void FViewport::FHitProxyMap::Init(uint32 NewSizeX,uint32 NewSizeY)
 			.SetClearValue(FClearValueBinding::White)
 			.SetInitialState(ERHIAccess::SRVMask);
 
-		RenderTargetTextureRHI = RHICreateTexture(Desc);
+		RenderTargetTextureRHI = RHICmdList.CreateTexture(Desc);
 	}
 	{
 		const FRHITextureCreateDesc Desc =
@@ -2291,8 +2314,13 @@ void FViewport::FHitProxyMap::Init(uint32 NewSizeX,uint32 NewSizeY)
 			.SetFormat(PF_B8G8R8A8)
 			.SetFlags(ETextureCreateFlags::CPUReadback);
 
-		HitProxyCPUTexture = RHICreateTexture(Desc);
+		HitProxyCPUTexture = RHICmdList.CreateTexture(Desc);
 	}
+}
+
+void FViewport::FHitProxyMap::Init(uint32 NewSizeX, uint32 NewSizeY)
+{
+	Init(FRHICommandListImmediate::Get(), NewSizeX, NewSizeY);
 }
 
 void FViewport::FHitProxyMap::Release()
@@ -2331,6 +2359,15 @@ FString FViewport::FHitProxyMap::GetReferencerName() const
 	return TEXT("FViewport::FHitProxyMap");
 }
 
+FViewportClient& FViewport::GetClientChecked() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* Result = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	check(Result);
+	return *Result;
+}
+
 /**
  * Globally enables/disables rendering
  *
@@ -2367,27 +2404,6 @@ bool FViewport::HasToggleFreezeCommand()
 	return ReturnVal;
 }
 
-/**
- * Update the render target surface RHI to the current back buffer 
- */
-void FViewport::UpdateRenderTargetSurfaceRHIToCurrentBackBuffer()
-{
-	if(IsValidRef(ViewportRHI))
-	{
-		RenderTargetTextureRHI = RHIGetViewportBackBuffer(ViewportRHI);
-	}
-}
-
-void FViewport::SetInitialSize( FIntPoint InitialSizeXY )
-{
-	// Initial size only works if the viewport has not yet been resized
-	if( GetSizeXY() == FIntPoint::ZeroValue )
-	{
-		UpdateViewportRHI( false, InitialSizeXY.X, InitialSizeXY.Y, EWindowMode::Windowed, PF_Unknown );
-	}
-}
-
-
 ENGINE_API bool GetViewportScreenShot(FViewport* Viewport, TArray<FColor>& Bitmap, const FIntRect& ViewRect /*= FIntRect()*/, const FReadSurfaceDataFlags& ReadSurfaceFlags /*= FReadSurfaceDataFlags()*/)
 {
 	// Read the contents of the viewport into an array.
@@ -2417,7 +2433,7 @@ extern bool ParseResolution( const TCHAR* InResolution, uint32& OutX, uint32& Ou
 ENGINE_API bool GetHighResScreenShotInput(const TCHAR* Cmd, FOutputDevice& Ar, uint32& OutXRes, uint32& OutYRes, float& OutResMult, FIntRect& OutCaptureRegion, bool& OutShouldEnableMask, bool& OutDumpBufferVisualizationTargets, bool& OutCaptureHDR, FString& OutFilenameOverride, bool& OutUseDateTimeAsFileName)
 {
 	TArray<FString> Arguments;
-	const FString FilenameSearchString = TEXT("filename=");
+	const FString FilenameSearchString = "filename=";
 
 	// FParse::Value has better handling of escape characters than FParse::Token
 	if (!FParse::Value(Cmd, *FilenameSearchString, OutFilenameOverride))
@@ -2530,87 +2546,6 @@ void FViewportClient::RequestInvalidateHitProxy(FViewport* Viewport)
 	Viewport->InvalidateHitProxy();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FViewportClient::InputAxis(
-		FViewport* Viewport,
-		FInputDeviceId InputDevice,
-		FKey Key,
-		float Delta,
-		float DeltaTime,
-		int32 NumSamples,
-		bool bGamepad)
-{
-	// Note: Set the timestamp to 0u here to represent an "invalid" timestamp, since this older input axis
-	// function did not account for timestamps. If we initalized it to the current cycle count here,
-	// then deprecated code paths would always be considered "newer" then anything calling the newer API, where the timestamp
-	// is calculated when the actual slate input event is constructed. 
-	FInputKeyEventArgs Args(Viewport, InputDevice, Key, Delta, DeltaTime, NumSamples, 0u);
-
-	return InputAxis(Args);
-}
-
-bool FViewportClient::InputTouch(FViewport* Viewport, int32 ControllerId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex)
-{
-	// Get the newer FInputDeviceId from the legayc ControllerId
-	FPlatformUserId UserId = PLATFORMUSERID_NONE;
-	FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-	IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(ControllerId, OUT UserId, OUT DeviceId);
-	
-	// Note: Set the timestamp to 0u here to represent an "invalid" timestamp
-	constexpr uint64 Timestamp = 0u;
-	
-	return InputTouch(
-		Viewport,
-		DeviceId,
-		Handle,
-		Type,
-		TouchLocation,
-		Force,
-		TouchpadIndex,
-		Timestamp);
-}
-
-bool FViewportClient::InputGesture(FViewport* Viewport, EGestureEvent GestureType, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice)
-{
-	// Use the default platform user's primary device for any upgrade path to try and get the best behavior.
-	// Legacy behavior is that all touch/gesture events go through this primary user
-	const IPlatformInputDeviceMapper& Mapper = IPlatformInputDeviceMapper::Get();
-	const FPlatformUserId PrimaryUser = Mapper.GetPrimaryPlatformUser();
-	const FInputDeviceId DeviceId = IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(PrimaryUser);
-	
-	// Note: Set the timestamp to 0u here to represent an "invalid" timestamp
-	constexpr uint64 Timestamp = 0u;
-	
-	return InputGesture(
-		Viewport,
-		DeviceId,
-		GestureType,
-		GestureDelta,
-		bIsDirectionInvertedFromDevice,
-		Timestamp);
-}
-
-bool FViewportClient::InputMotion(FViewport* Viewport, int32 ControllerId, const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration)
-{
-	FPlatformUserId UserId = PLATFORMUSERID_NONE;
-	FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-	IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(ControllerId, OUT UserId, OUT DeviceId);
-	
-	// Note: Set the timestamp to 0u here to represent an "invalid" timestamp
-	constexpr uint64 Timestamp = 0u;
-
-	return InputMotion(
-		Viewport,
-		DeviceId,
-		Tilt,
-		RotationRate,
-		Gravity,
-		Acceleration,
-		Timestamp);
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 TOptional<TSharedRef<SWidget>> FViewportClient::MapCursor(FViewport* Viewport, const FCursorReply& CursorReply)
 {
 	return TOptional<TSharedRef<SWidget>>();
@@ -2662,15 +2597,34 @@ float FCommonViewportClient::GetDPIDerivedResolutionFraction() const
  * FDummyViewport
  */
 
-FDummyViewport::FDummyViewport(FViewportClient* InViewportClient)
-	: FViewport(InViewportClient)
-	, DebugCanvas(NULL)
+FDummyViewport::FDummyViewport()
+	: DebugCanvas(nullptr)
 {
-	ViewportType = NAME_DummyViewport;
-	UWorld* CurWorld = (InViewportClient != NULL ? InViewportClient->GetWorld() : NULL);
-	DebugCanvas = new FCanvas(this, NULL, CurWorld, (CurWorld != NULL ? CurWorld->GetFeatureLevel() : GMaxRHIFeatureLevel));
-		
-	DebugCanvas->SetAllowedModes(0);
+}
+
+TUniquePtr<FDummyViewport> FDummyViewport::Create(const TStrongPtrVariant<FViewportClient>& InClient)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	TUniquePtr<FDummyViewport> Self = Create(InClient.Get());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	Self->Client = InClient;
+	return Self;
+}
+
+TUniquePtr<FDummyViewport> FDummyViewport::Create(FViewportClient* InClient)
+{
+	TUniquePtr<FDummyViewport> Self(new FDummyViewport());
+
+	UWorld* World = InClient ? InClient->GetWorld() : nullptr;
+	Self->DebugCanvas = new FCanvas(Self.Get(), nullptr, World, World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel);
+	Self->DebugCanvas->SetAllowedModes(0);
+
+	// Skip invocation of Add/Remove Association for screenshots
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Self->ViewportClient = InClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	return Self;
 }
 
 FDummyViewport::~FDummyViewport()
@@ -2680,6 +2634,9 @@ FDummyViewport::~FDummyViewport()
 		delete DebugCanvas;
 		DebugCanvas = NULL;
 	}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ViewportClient = nullptr;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FDummyViewport::InitRHI(FRHICommandListBase& RHICmdList)

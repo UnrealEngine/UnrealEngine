@@ -12,10 +12,12 @@
 
 class FUICommandInfo;
 
+#define UE_API PERSONA_API
+
 /**
  * Class containing commands for persona viewport show actions
  */
-class FAnimViewportShowCommands : public TCommands<FAnimViewportShowCommands>
+class UE_API FAnimViewportShowCommands : public TCommands<FAnimViewportShowCommands>
 {
 public:
 	FAnimViewportShowCommands() 
@@ -28,6 +30,15 @@ public:
 		)
 	{
 	}
+
+	// Silence clang deprecation warnings for implicit default copy operator and constructor
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	~FAnimViewportShowCommands() = default;
+	FAnimViewportShowCommands(const FAnimViewportShowCommands&) = delete;
+	FAnimViewportShowCommands& operator=(const FAnimViewportShowCommands&) = delete;
+	FAnimViewportShowCommands(FAnimViewportShowCommands&&) = delete;
+	FAnimViewportShowCommands& operator=(FAnimViewportShowCommands&&) = delete;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Option to align floor to Mesh */
 	TSharedPtr< FUICommandInfo > AutoAlignFloorToMesh;
@@ -91,6 +102,9 @@ public:
 	/** Show only selected bones and their parents and children */
 	TSharedPtr< FUICommandInfo > ShowBoneDrawSelectedAndParentsAndChildren;
 
+	/** Toggles showing all bones */
+	TSharedPtr< FUICommandInfo > ToggleShowBoneDrawAll;
+
 	/** Show all bones */
 	TSharedPtr< FUICommandInfo > ShowBoneDrawAll;
 
@@ -150,6 +164,7 @@ public:
 	/** Enables collision detection between collision primitives in the base mesh 
 	  * and clothing on any attachments in the preview scene. 
 	*/
+	UE_DEPRECATED(5.8, "This functionality has been deprecated")
 	TSharedPtr< FUICommandInfo > EnableCollisionWithAttachedClothChildren;
 
 	/** Show all sections which means the original state */
@@ -174,3 +189,5 @@ public:
 	/** Registers our commands with the binding system */
 	virtual void RegisterCommands() override;
 };
+
+#undef UE_API

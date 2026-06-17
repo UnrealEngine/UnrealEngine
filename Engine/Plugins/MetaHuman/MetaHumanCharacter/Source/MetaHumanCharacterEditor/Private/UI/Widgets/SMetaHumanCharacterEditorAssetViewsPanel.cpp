@@ -12,18 +12,24 @@
 #include "ContentBrowserDataDragDropOp.h"
 #include "DetailLayoutBuilder.h"
 #include "Editor.h"
+#include "Engine/Texture2D.h"
 #include "Engine/TimerHandle.h"
+#include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/SlateDelegates.h"
 #include "HAL/FileManager.h"
+#include "ImageCoreUtils.h"
+#include "ImageUtils.h"
 #include "ISettingsModule.h"
 #include "Layout/WidgetPath.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterAssetObserver.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorStyle.h"
+#include "Misc/ObjectThumbnail.inl"
 #include "Modules/ModuleManager.h"
+#include "ObjectTools.h"
 #include "ScopedTransaction.h"
 #include "Slate/DeferredCleanupSlateBrush.h"
 #include "Styling/StyleColors.h"
@@ -32,12 +38,12 @@
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
-#include "FileHelpers.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorAssetViewsPanel"
 
@@ -45,7 +51,7 @@ namespace UE::MetaHuman::Private
 {
 	static const FText GenericSlotText = LOCTEXT("MetaHumanAssetViewsPanel_GenericSlot_Label", "Others");
 	static const FText VirtualFolderText = LOCTEXT("MetaHumanAssetViewsPanel_VirtualFolder_Label", "Individual Assets");
-	static const FText MultiFolderText = LOCTEXT("MetaHumanAssetViewsPanel_MultiFolder_Label", "All Assets");
+	static const FText MultiFolderText = LOCTEXT("MetaHumanAssetViewsPanel_MultiFolder_Label", "My Presets");
 
 	static constexpr float TileSize = 128.f;
 	static constexpr float ThumbnailSize = 112.f;
@@ -77,6 +83,8 @@ FMetaHumanCharacterAssetViewItem::FMetaHumanCharacterAssetViewItem(const FAssetD
 			UE::MetaHuman::Private::ThumbnailSize,
 			UE::MetaHuman::Private::ThumbnailSize,
 			InAssetThumbnailPool);
+
+		Thumbnail->SetRealTime(true);
 	}
 }
 
@@ -102,6 +110,8 @@ TSharedRef<FMetaHumanCharacterAssetViewItemDragDropOp> FMetaHumanCharacterAssetV
 
 void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 {
+	bShowThumbnailType = InArgs._ShowThumbnailType;
+
 	AssetThumbnail = InArgs._AssetThumbnail;
 	AssetItem = InArgs._AssetItem;
 
@@ -116,6 +126,8 @@ void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 	CanDeleteDelegate = InArgs._CanDelete;
 	OnDeletedFolderDelegate = InArgs._OnDeletedFolder;
 	CanDeleteFolderDelegate = InArgs._CanDeleteFolder;
+	OnApplyHeadOnlyDelegate = InArgs._OnApplyHeadOnly;
+	OnApplyBodyOnlyDelegate = InArgs._OnApplyBodyOnly;
 
 	Thumbnail = GenerateThumbnailWidget();
 
@@ -266,6 +278,44 @@ void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 										]
 									]
 								]
+
+								// Thumbnail type check box
+								+ SOverlay::Slot()
+								.VAlign(VAlign_Top)
+								.HAlign(HAlign_Right)
+								[
+									SNew(SOverlay)
+									.Visibility(this, &SMetaHumanCharacterAssetViewItem::GetThumbnailTypeCheckBoxVisibility)
+
+									+ SOverlay::Slot()
+									[
+										SNew(SBox)
+										.WidthOverride(22.f)
+										.HeightOverride(22.f)
+										.Padding(0.f, 2.f, 2.f, 0.f)
+										[
+											SNew(SCheckBox)
+											.IsChecked(this, &SMetaHumanCharacterAssetViewItem::GetThumbnailTypeCheckState)
+											.OnCheckStateChanged(this, &SMetaHumanCharacterAssetViewItem::OnThumbnailTypeCheckStateChanged)
+											.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckBox"))
+											.ToolTipText(LOCTEXT("MetaHumanAssetViewsPanel_ThumbnailTypeCheckBox_Tooltip", "Click on the head icon to toggle visualization of the head on the thumbnail on or off."))
+											.UncheckedImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.Rounded.DefaultBrush"))
+											.Type(ESlateCheckBoxType::ToggleButton)
+										]
+
+									]
+
+									+ SOverlay::Slot()
+									.HAlign(HAlign_Center)
+									.VAlign(VAlign_Center)
+									.Padding(0.f, 1.f, .5f, 0.f)
+									[
+										SNew(SImage)
+										.Image(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.ThumbnailType"))
+										.DesiredSizeOverride(FVector2D(16.f, 18.f))
+										.Visibility(EVisibility::HitTestInvisible)
+									]
+								]
 							]
 						]
 
@@ -376,7 +426,7 @@ TSharedRef<SWidget> SMetaHumanCharacterAssetViewItem::GenerateThumbnailWidget()
 				.Padding(-1.f, -1.f, -1.f, 0.f)
 				[
 					SNew(SImage)
-					.Image(AssetItem->ThumbnailImageOverride->GetSlateBrush())
+					.Image(this, &SMetaHumanCharacterAssetViewItem::GetThumbnailImageOverrideBrush)
 				]
 			];
 	}
@@ -465,10 +515,34 @@ TSharedRef<SWidget> SMetaHumanCharacterAssetViewItem::GenerateAssetItemContextMe
 			NAME_None,
 			EUserInterfaceActionType::Button
 		);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("AssetViewItem_ApplyHeadOnly_Label", "Apply Head Only"),
+			LOCTEXT("AssetViewItem_ApplyHeadOnly_Tooltip", "Apply only the head part of this preset"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSP(this, &SMetaHumanCharacterAssetViewItem::OnApplyHeadOnlyClicked))
+		);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("AssetViewItem_ApplyBodyOnly_Label", "Apply Body Only"),
+			LOCTEXT("AssetViewItem_ApplyBodyOnly_Tooltip", "Apply only the body part of this preset"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSP(this, &SMetaHumanCharacterAssetViewItem::OnApplyBodyOnlyClicked))
+		);
 	}
 	MenuBuilder.EndSection();
 
 	return MenuBuilder.MakeWidget();
+}
+
+void SMetaHumanCharacterAssetViewItem::OnApplyHeadOnlyClicked()
+{
+	OnApplyHeadOnlyDelegate.ExecuteIfBound(AssetItem);
+}
+
+void SMetaHumanCharacterAssetViewItem::OnApplyBodyOnlyClicked()
+{
+	OnApplyBodyOnlyDelegate.ExecuteIfBound(AssetItem);
 }
 
 const FSlateBrush* SMetaHumanCharacterAssetViewItem::GetAssetAreaOverlayBackgroundImage() const
@@ -522,6 +596,16 @@ const FSlateBrush* SMetaHumanCharacterAssetViewItem::GetNameAreaBackgroundImage(
 	{
 		return FAppStyle::Get().GetBrush(Normal);
 	}
+}
+
+const FSlateBrush* SMetaHumanCharacterAssetViewItem::GetThumbnailImageOverrideBrush() const
+{
+	if (AssetItem.IsValid() && AssetItem->ThumbnailImageOverride.IsValid() && AssetItem->AssetData.IsValid())
+	{
+		return AssetItem->ThumbnailImageOverride->GetSlateBrush();
+	}
+
+	return FAppStyle::GetDefaultBrush();
 }
 
 FSlateColor SMetaHumanCharacterAssetViewItem::GetNameAreaTextColor() const
@@ -588,6 +672,20 @@ bool SMetaHumanCharacterAssetViewItem::IsItemActive() const
 	return IsActive.IsBound() && IsActive.Execute(AssetItem);
 }
 
+ECheckBoxState SMetaHumanCharacterAssetViewItem::GetThumbnailTypeCheckState() const
+{
+	return AssetItem.IsValid() && AssetItem->ThumbnailType == EMetaHumanCharacterThumbnailCameraPosition::Face ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SMetaHumanCharacterAssetViewItem::OnThumbnailTypeCheckStateChanged(ECheckBoxState NewState)
+{
+	if (AssetItem.IsValid() && AssetItem->AssetData.IsValid())
+	{
+		AssetItem->ThumbnailType = NewState == ECheckBoxState::Checked ? EMetaHumanCharacterThumbnailCameraPosition::Face : EMetaHumanCharacterThumbnailCameraPosition::Body;
+		OnOverrideThumbnailDelegate.ExecuteIfBound(AssetItem);
+	}
+}
+
 EVisibility SMetaHumanCharacterAssetViewItem::GetAssetColorVisibility() const
 {
 	const bool bIsVisible =
@@ -629,6 +727,11 @@ EVisibility SMetaHumanCharacterAssetViewItem::GetStatesOverlayBorderVisibility()
 	return bIsVisible ? EVisibility::Visible : EVisibility::Hidden;
 }
 
+EVisibility SMetaHumanCharacterAssetViewItem::GetThumbnailTypeCheckBoxVisibility() const
+{
+	return bShowThumbnailType ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
 SMetaHumanCharacterEditorAssetsView::SMetaHumanCharacterEditorAssetsView()
 	: ListItems(MakeShared<UE::Slate::Containers::TObservableArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>>>())
 {
@@ -659,6 +762,7 @@ void SMetaHumanCharacterEditorAssetsView::Construct(const FArguments& InArgs)
 	bAutoHeight = InArgs._AutoHeight;
 	bAllowDragging = InArgs._AllowDragging;
 	bAllowDropping = InArgs._AllowDropping;
+	bShowThumbnailType = InArgs._ShowThumbnailType;
 	bHasVirtualFolder = InArgs._HasVirtualFolder;
 
 	OnOverrideThumbnailDelegate = InArgs._OnOverrideThumbnail;
@@ -678,6 +782,8 @@ void SMetaHumanCharacterEditorAssetsView::Construct(const FArguments& InArgs)
 	IsItemChecked = InArgs._IsItemChecked;
 	IsItemAvailable = InArgs._IsItemAvailable;
 	IsItemActive = InArgs._IsItemActive;
+	OnItemApplyHeadOnlyDelegate = InArgs._OnItemApplyHeadOnly;
+	OnItemApplyBodyOnlyDelegate = InArgs._OnItemApplyBodyOnly;
 
 	AssetThumbnailPool = MakeShared<FAssetThumbnailPool>(ThumbnailPoolSize);
 
@@ -742,7 +848,7 @@ void SMetaHumanCharacterEditorAssetsView::Construct(const FArguments& InArgs)
 				[
 					SNew(STextBlock)
 					.AutoWrapText(true)
-					.Text(FText::FromString("Drag a Folder or compatible Asset here."))
+					.Text(LOCTEXT("DragAssetHint", "Drag a Folder or compatible Asset here."))
 					.Font(IDetailLayoutBuilder::GetDetailFontItalic())
 					.ColorAndOpacity(FStyleColors::AccentGray)
 					.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
@@ -1065,7 +1171,13 @@ TSharedRef<ITableRow> SMetaHumanCharacterEditorAssetsView::OnGenerateTile(TShare
 	{
 		return SNew(STableRow<TSharedPtr<FMetaHumanCharacterAssetViewItem>>, OwnerTable);
 	}
-	
+
+	const UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	if (MetaHumanEditorSettings)
+	{
+		InItem->ThumbnailType = MetaHumanEditorSettings->PresetsThumbnailType;
+	}
+
 	const TSharedRef<FAssetThumbnail> AssetThumbnail = InItem->Thumbnail.ToSharedRef();
 	AssetThumbnail->GetViewportRenderTargetTexture();
 
@@ -1078,6 +1190,7 @@ TSharedRef<ITableRow> SMetaHumanCharacterEditorAssetsView::OnGenerateTile(TShare
 
 	TSharedRef<SMetaHumanCharacterAssetViewItem> Item =
 		SNew(SMetaHumanCharacterAssetViewItem)
+		.ShowThumbnailType(bShowThumbnailType)
 		.AssetItem(InItem)
 		.AssetThumbnail(AssetThumbnail)
 		.IsSelected(FIsSelected::CreateSP(TableRowWidget.Get(), &STableRow<TSharedPtr<FMetaHumanCharacterAssetViewItem>>::IsSelected))
@@ -1089,7 +1202,10 @@ TSharedRef<ITableRow> SMetaHumanCharacterEditorAssetsView::OnGenerateTile(TShare
 		.OnDeleted(OnItemDeletedDelegate)
 		.CanDelete(CanDeleteItemDelegate)
 		.OnDeletedFolder(this, &SMetaHumanCharacterEditorAssetsView::OnDeletedFolder)
-		.CanDeleteFolder(this, &SMetaHumanCharacterEditorAssetsView::CanDeleteFolder);
+		.CanDeleteFolder(this, &SMetaHumanCharacterEditorAssetsView::CanDeleteFolder)
+		.OnApplyHeadOnly(OnItemApplyHeadOnlyDelegate)
+		.OnApplyBodyOnly(OnItemApplyBodyOnlyDelegate)
+		.ToolTipText(LOCTEXT("AssetViewItem_Tooltip", "Double click to apply to MetaHuman."));
 	
 	TableRowWidget->SetContent(Item);
 	return TableRowWidget.ToSharedRef();
@@ -1156,7 +1272,7 @@ void SMetaHumanCharacterEditorAssetsView::HandleVirtualFolderAsset(const FAssetD
 	FMetaHumanPaletteItemKey PaletteKey;
 	if (AssetData.IsAssetLoaded())
 	{
-		PaletteKey = FMetaHumanPaletteItemKey(TNotNull<UObject*>(AssetData.GetAsset()), NAME_None);
+		PaletteKey = FMetaHumanPaletteItemKey::FromPrincipalAsset(TSoftObjectPtr<UObject>(AssetData.GetAsset()), NAME_None);
 	}
 
 	const bool bIsItemValid = true;
@@ -1218,7 +1334,9 @@ void SMetaHumanCharacterEditorAssetViewsPanel::Construct(const FArguments& InArg
 	bAllowSlots = InArgs._AllowSlots;
 	bAllowMultiSelection = InArgs._AllowMultiSelection;
 	bAllowSlotMultiSelection = InArgs._AllowSlotMultiSelection;
+	bShowThumbnailType = InArgs._ShowThumbnailType;
 
+	OnGetCustomMenuOptionsDelegate = InArgs._OnGetCustomMenuOptions;
 	OnOverrideSlotNameDelegate = InArgs._OnOverrideSlotName;
 	OnOverrideThumbnailDelegate = InArgs._OnOverrideThumbnail;
 	OnOverrideThumbnailNameDelegate = InArgs._OnOverrideThumbnailName;
@@ -1237,6 +1355,8 @@ void SMetaHumanCharacterEditorAssetViewsPanel::Construct(const FArguments& InArg
 	IsItemChecked = InArgs._IsItemChecked;
 	IsItemAvailable = InArgs._IsItemAvailable;
 	IsItemActive = InArgs._IsItemActive;
+	OnItemApplyHeadOnlyDelegate = InArgs._OnItemApplyHeadOnly;
+	OnItemApplyBodyOnlyDelegate = InArgs._OnItemApplyBodyOnly;
 
 	ChildSlot
 		[
@@ -1265,6 +1385,7 @@ void SMetaHumanCharacterEditorAssetViewsPanel::Construct(const FArguments& InArg
 					.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
 					.HasDownArrow(true)
 					.OnGetMenuContent(this, &SMetaHumanCharacterEditorAssetViewsPanel::GenerateSettingsMenuWidget)
+					.ToolTipText(LOCTEXT("AssetViewSettingsButtonTooltip", "Assets management options"))
 					.ButtonContent()
 					[
 						SNew(SImage)
@@ -1283,6 +1404,35 @@ void SMetaHumanCharacterEditorAssetViewsPanel::Construct(const FArguments& InArg
 		];
 
 	MakeAssetViewsPanel();
+
+	// Register to thumbnail type delegate to update the asset views when it is changed from the editor settings
+	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
+	if (bShowThumbnailType && !MetaHumanEditorSettings->GetOnThumbnailTypeChanged().IsBoundToObject(this))
+	{
+		MetaHumanEditorSettings->GetOnThumbnailTypeChanged().AddSP(this, &SMetaHumanCharacterEditorAssetViewsPanel::OnThumbnailTypeChanged);
+	}
+}
+
+TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> SMetaHumanCharacterEditorAssetViewsPanel::GetAllItems() const
+{
+	TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> AllItems;
+	for (const TSharedPtr<SMetaHumanCharacterEditorAssetsView>& AssetView : AssetViews)
+	{
+		if (!AssetView.IsValid())
+		{
+			continue;
+		}
+
+		TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> Items = AssetView->GetItems();
+		if (Items.IsEmpty())
+		{
+			continue;
+		}
+
+		AllItems.Append(Items);
+	}
+
+	return AllItems;
 }
 
 TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> SMetaHumanCharacterEditorAssetViewsPanel::GetSelectedItems() const
@@ -1472,6 +1622,37 @@ FReply SMetaHumanCharacterEditorAssetViewsPanel::OnKeyDown(const FGeometry& MyGe
 	return FReply::Handled();
 }
 
+UTexture2D* SMetaHumanCharacterEditorAssetViewsPanel::ThumbnailToTexture(const FObjectThumbnail* InThumbnailObject)
+{
+	if (InThumbnailObject)
+	{
+		return UTexture2D::CreateTransient(
+			InThumbnailObject->GetImageWidth(),
+			InThumbnailObject->GetImageHeight(),
+			FImageCoreUtils::GetPixelFormatForRawImageFormat(InThumbnailObject->GetImage().Format),
+			NAME_None,
+			InThumbnailObject->GetUncompressedImageData()); // This will decompress thumbnail image data, if necessary
+	}
+
+	return nullptr;
+}
+
+UTexture2D* SMetaHumanCharacterEditorAssetViewsPanel::LoadThumbnailAsTextureFromAssetData(const FAssetData& InAssetData, EMetaHumanCharacterThumbnailCameraPosition InCameraPosition)
+{
+	UTexture2D* Texture = nullptr;
+	const FString ObjectPath = InAssetData.GetObjectPathString();
+	const FName ThumbnailPath = UMetaHumanCharacter::GetThumbnailPathInPackage(ObjectPath, InCameraPosition);
+	FThumbnailMap ThumbnailMap;
+	ThumbnailTools::ConditionallyLoadThumbnailsForObjects({ ThumbnailPath }, ThumbnailMap);
+
+	if (FObjectThumbnail* ThumbnailObject = ThumbnailMap.Find(ThumbnailPath))
+	{
+		return ThumbnailToTexture(ThumbnailObject);
+	}
+
+	return Texture;
+}
+
 void SMetaHumanCharacterEditorAssetViewsPanel::PostUndo(bool bSuccess)
 {
 	RequestRefresh();
@@ -1511,13 +1692,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetViews
 	const FName FullSlotName = OnOverrideSlotNameDelegate.IsBound() ? OnOverrideSlotNameDelegate.Execute(SlotName) : *GenericSlotText.ToString();
 	TArray<FMetaHumanCharacterAssetsSection> Sections = GetSectionsBySlotName(SlotName);
 
-	// Add individual assets section
+	// Add individual assets section at the top
 	FMetaHumanCharacterAssetsSection IndividualAssetsSection;
 	IndividualAssetsSection.SlotName = SlotName;
 	IndividualAssetsSection.ContentDirectoryToMonitor.Path = VirtualFolderText.ToString();
 	IndividualAssetsSection.ClassesToFilter = VirtualFolderClassesToFilter;
 	IndividualAssetsSection.bPureVirtual = true;
-	Sections.Add(IndividualAssetsSection);
+	Sections.Insert(IndividualAssetsSection, 0);
 
 	const TSharedRef<SVerticalBox> AssetViewsBox = SNew(SVerticalBox);
 	TSharedPtr<SWidget> AssetViewsSlotWidget = AssetViewsBox;
@@ -1624,6 +1805,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetView(
 		.SlotToolPanel(SlotToolPanel)
 		.AllowDragging(bAllowDragging)
 		.AllowDropping(bHasVirtualFolder)
+		.ShowThumbnailType(bShowThumbnailType)
 		.HasVirtualFolder(bHasVirtualFolder)
 		.OnOverrideThumbnail(OnOverrideThumbnailDelegate)
 		.OnOverrideThumbnailName(OnOverrideThumbnailNameDelegate)
@@ -1641,6 +1823,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetView(
 		.OnHadleVirtualItem(OnHandleVirtualItemDelegate)
 		.OnFolderDeleted(OnFolderDeletedDelegate)
 		.CanDeleteFolder(CanDeleteFolderDelegate)
+		.OnItemApplyHeadOnly(OnItemApplyHeadOnlyDelegate)
+		.OnItemApplyBodyOnly(OnItemApplyBodyOnlyDelegate)
 		.Visibility_Lambda([ArrowButton]()
 			{
 				return ArrowButton->IsExpanded() ? EVisibility::Visible : EVisibility::Collapsed;
@@ -1694,6 +1878,46 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateSettingsMe
 			EUserInterfaceActionType::ToggleButton
 		);
 
+		if (bShowThumbnailType)
+		{
+			Section.AddSubMenu(
+				TEXT("ThumbnailType"),
+				LOCTEXT("BlendToolPanelMenuOptions_ThumbnailTypeLabel", "Thumbnail Type"),
+				LOCTEXT("BlendToolPanelMenuOptions_ThumbnailTypeToolTip", "Set the default thumbnail type for all the assets"),
+				FNewToolMenuDelegate::CreateLambda([this](UToolMenu* SubMenu)
+					{
+						FToolMenuSection& SubSection = SubMenu->FindOrAddSection("ThumbailType");
+
+						auto AddRadioButtonEntryLambda = [this, &SubSection](FName Name, FText Label, EMetaHumanCharacterThumbnailCameraPosition Value)
+							{
+								SubSection.AddMenuEntry(
+									Name,
+									Label,
+									FText::GetEmpty(),
+									FSlateIcon(),
+									FToolUIActionChoice(FUIAction
+									(
+										FExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorAssetViewsPanel::OnSetCharacterThumbnailType, Value),
+										FCanExecuteAction(),
+										FGetActionCheckState::CreateSP(this, &SMetaHumanCharacterEditorAssetViewsPanel::IsCharacterThumbnailTypeChecked, Value)
+									)),
+									EUserInterfaceActionType::RadioButton
+								);
+							};
+
+						AddRadioButtonEntryLambda(TEXT("Face"), LOCTEXT("BlendToolPanelMenuOptions_ThumbnailTypeFace", "Face"), EMetaHumanCharacterThumbnailCameraPosition::Face);
+						AddRadioButtonEntryLambda(TEXT("Body"), LOCTEXT("BlendToolPanelMenuOptions_ThumbnailTypeBody", "Body"), EMetaHumanCharacterThumbnailCameraPosition::Body);
+					})
+			);
+		}
+
+		if (OnGetCustomMenuOptionsDelegate.IsBound())
+		{
+			Section.AddSeparator(NAME_None);
+			OnGetCustomMenuOptionsDelegate.Execute(Section);
+		}
+
+		Section.AddSeparator(NAME_None);
 		Section.AddMenuEntry
 		(
 			TEXT("Refresh Thumbnails"),
@@ -1827,6 +2051,41 @@ void SMetaHumanCharacterEditorAssetViewsPanel::OnItemSelectionChanged(TSharedPtr
 	}
 
 	OnSelectionChangedDelegate.ExecuteIfBound(InSelectedItem, InSelectInfo);
+}
+
+void SMetaHumanCharacterEditorAssetViewsPanel::OnThumbnailTypeChanged()
+{
+	const UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	if (!MetaHumanEditorSettings)
+	{
+		return;
+	}
+
+	const TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> Items = GetAllItems();
+	for (TSharedPtr<FMetaHumanCharacterAssetViewItem> Item : Items)
+	{
+		if (Item.IsValid())
+		{
+			Item->ThumbnailType = MetaHumanEditorSettings->PresetsThumbnailType;
+			OnOverrideThumbnailDelegate.ExecuteIfBound(Item);
+		}
+	}
+}
+
+void SMetaHumanCharacterEditorAssetViewsPanel::OnSetCharacterThumbnailType(EMetaHumanCharacterThumbnailCameraPosition NewThumbnailType)
+{
+	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
+	if (MetaHumanEditorSettings)
+	{
+		MetaHumanEditorSettings->PresetsThumbnailType = NewThumbnailType;
+		MetaHumanEditorSettings->GetOnThumbnailTypeChanged().Broadcast();
+	}
+}
+
+ECheckBoxState SMetaHumanCharacterEditorAssetViewsPanel::IsCharacterThumbnailTypeChecked(EMetaHumanCharacterThumbnailCameraPosition ThumbnailType) const
+{
+	const UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	return MetaHumanEditorSettings && MetaHumanEditorSettings->PresetsThumbnailType == ThumbnailType ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 void SMetaHumanCharacterEditorAssetViewsPanel::OpenProjectSettings()

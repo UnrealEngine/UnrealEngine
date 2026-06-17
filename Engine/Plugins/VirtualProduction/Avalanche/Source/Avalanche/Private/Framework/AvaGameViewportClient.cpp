@@ -10,6 +10,7 @@
 #include "ContentStreaming.h"
 #include "DynamicResolutionState.h"
 #include "Engine/Canvas.h"
+#include "Engine/CoreSettings.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "EngineModule.h"
@@ -172,6 +173,7 @@ void UAvaGameViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
 	}
 
 	TArray<FSceneView*> Views;
+	bool bAnyPlayerCameraCut = false;
 
 	for (FLocalPlayerIterator PlayerIterator(GEngine, World); PlayerIterator; ++PlayerIterator)
 	{
@@ -215,24 +217,33 @@ void UAvaGameViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
 
 				IStreamingManager::Get().AddViewInformation(View->ViewMatrices.GetViewOrigin()
 					, View->UnscaledViewRect.Width()
-					, View->UnscaledViewRect.Width() * View->ViewMatrices.GetProjectionMatrix().M[0][0]
+					, View->UnscaledViewRect.Width() * View->ViewMatrices.GetViewToClip().M[0][0]
 					, StreamingScale);
 
 				World->ViewLocationsRenderedLastFrame.Add(View->ViewMatrices.GetViewOrigin());
 
 				FWorldCachedViewInfo& WorldViewInfo = World->CachedViewInfoRenderedLastFrame.AddDefaulted_GetRef();
-				WorldViewInfo.ViewMatrix           = View->ViewMatrices.GetViewMatrix();
-				WorldViewInfo.ProjectionMatrix     = View->ViewMatrices.GetProjectionMatrix();
-				WorldViewInfo.ViewProjectionMatrix = View->ViewMatrices.GetViewProjectionMatrix();
-				WorldViewInfo.ViewToWorld          = View->ViewMatrices.GetInvViewMatrix();
+				WorldViewInfo.ViewMatrix           = View->ViewMatrices.GetWorldToView();
+				WorldViewInfo.ProjectionMatrix     = View->ViewMatrices.GetViewToClip();
+				WorldViewInfo.ViewProjectionMatrix = View->ViewMatrices.GetWorldToClip();
+				WorldViewInfo.ViewToWorld          = View->ViewMatrices.GetViewToWorld();
 
 				World->LastRenderTime = World->GetTimeSeconds();
 			}
 		}
+
+		if (const APlayerController* const PlayerController = LocalPlayer->PlayerController)
+		{
+			if (APlayerCameraManager* const CameraManager = PlayerController->PlayerCameraManager)
+			{
+				bAnyPlayerCameraCut = bAnyPlayerCameraCut || CameraManager->bGameCameraCutThisFrame;
+				// Assumes any other systems that call ULocalPlayer::CalcSceneView(...) and care about camera cuts will do so before this happens.
+				CameraManager->bGameCameraCutThisFrame = false;
+			}
+		}
 	}
 
-	// Update level streaming.
-	World->UpdateLevelStreaming();
+	InViewport->SetCameraCut(bAnyPlayerCameraCut);
 
 	InCanvas->Clear(FLinearColor::Transparent);
 
@@ -275,7 +286,7 @@ void UAvaGameViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
 
 	ViewFamilyContext.bIsHDR = InViewport->IsHDRViewport();
 
-	if (!bDisableWorldRendering && FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender()) //-V560
+	if (!bDisableWorldRendering && FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender())
 	{
 		for (const TSharedRef<ISceneViewExtension>& ViewExt : ViewFamilyContext.ViewExtensions)
 		{

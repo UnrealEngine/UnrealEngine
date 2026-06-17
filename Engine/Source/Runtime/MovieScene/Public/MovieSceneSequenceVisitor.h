@@ -88,7 +88,7 @@ struct FSubSequenceSpace
 
 struct ISequenceVisitor
 {
-	virtual ~ISequenceVisitor() {}
+	virtual ~ISequenceVisitor() = default;
 
 	virtual void VisitObjectBinding(const FMovieSceneBinding&, const FSubSequenceSpace& LocalSpace) {}
 

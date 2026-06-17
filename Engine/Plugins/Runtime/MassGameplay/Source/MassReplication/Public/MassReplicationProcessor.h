@@ -50,6 +50,20 @@ protected:
 	FMassEntityQuery EntityQuery;
 };
 
+UCLASS(MinimalAPI)
+class UMassReplicationEntityDestructionObserver : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+
+public:
+	MASSREPLICATION_API UMassReplicationEntityDestructionObserver();
+
+protected:
+	MASSREPLICATION_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	MASSREPLICATION_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	FMassEntityQuery EntityQuery;
+};
 
 struct FMassReplicationContext
 {
@@ -92,7 +106,8 @@ protected:
 };
 
 template<typename AgentArrayItem, typename CacheViewsCallback, typename AddEntityCallback, typename ModifyEntityCallback, typename RemoveEntityCallback>
-void UMassReplicatorBase::CalculateClientReplication(FMassExecutionContext& Context, FMassReplicationContext& ReplicationContext, CacheViewsCallback&& CacheViews, AddEntityCallback&& AddEntity, ModifyEntityCallback&& ModifyEntity, RemoveEntityCallback&& RemoveEntity)
+void UMassReplicatorBase::CalculateClientReplication(FMassExecutionContext& Context, FMassReplicationContext& ReplicationContext, CacheViewsCallback&& CacheViews
+	, AddEntityCallback&& AddEntity, ModifyEntityCallback&& ModifyEntity, RemoveEntityCallback&& RemoveEntity)
 {
 #if UE_REPLICATION_COMPILE_SERVER_CODE
 	TConstArrayView<FMassNetworkIDFragment> NetworkIDList = Context.GetFragmentView<FMassNetworkIDFragment>();
@@ -104,20 +119,16 @@ void UMassReplicatorBase::CalculateClientReplication(FMassExecutionContext& Cont
 	CacheViews(Context);
 
 	const double Time = ReplicationContext.World.GetRealTimeSeconds();
-
+	const FMassClientHandle& ClientHandle = RepSharedFragment.CurrentClientHandle;
+	check(ClientHandle.IsValid());
+	checkSlow(RepSharedFragment.BubbleInfos[ClientHandle.GetIndex()] != nullptr);
+	
 	for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 	{
 		FMassReplicatedAgentFragment& AgentFragment = ReplicatedAgentList[EntityIt];
-
-		const FMassClientHandle& ClientHandle = RepSharedFragment.CurrentClientHandle;
-		check(ClientHandle.IsValid());
-
-		checkSlow(RepSharedFragment.BubbleInfos[ClientHandle.GetIndex()] != nullptr);
-
 		FMassReplicatedAgentData& AgentData = AgentFragment.AgentData;
 
 		const EMassLOD::Type LOD = ViewerLODList[EntityIt].LOD;
-
 		if (LOD < EMassLOD::Off)
 		{
 			AgentData.LOD = LOD;
@@ -147,9 +158,35 @@ void UMassReplicatorBase::CalculateClientReplication(FMassExecutionContext& Cont
 			// as this is a fresh handle, if its valid then we can use the unsafe remove function
 			if (AgentData.Handle.IsValid())
 			{
-				RemoveEntity(Context, AgentData.Handle, ClientHandle);
+				if constexpr (std::is_invocable_v<RemoveEntityCallback, FMassExecutionContext&, FMassEntityHandle, FMassReplicatedAgentHandle, FMassClientHandle>)
+				{
+					RemoveEntity(Context, Context.GetEntity(EntityIt), AgentData.Handle, ClientHandle);
+				}
+				else
+				{
+					RemoveEntity(Context, AgentData.Handle, ClientHandle);
+				}
 				AgentData.Invalidate();
 			}
+		}
+	}
+
+	// Handle destroyed entities
+	FMassClientReplicationInfo& ClientReplicationInfo = ReplicationContext.ReplicationSubsystem.GetMutableClientReplicationInfoChecked(ClientHandle);
+	for (FMassReplicationAgentDataMap::TIterator It = ClientReplicationInfo.AgentsData.CreateIterator(); It; ++It)
+	{
+		FMassReplicatedAgentData& AgentData = It.Value();
+		if (AgentData.Handle.IsValid() && AgentData.bPendingDestruction)
+		{
+			if constexpr (std::is_invocable_v<RemoveEntityCallback, FMassExecutionContext&, FMassEntityHandle, FMassReplicatedAgentHandle, FMassClientHandle>)
+			{
+				RemoveEntity(Context, It.Key(), AgentData.Handle, ClientHandle);
+			}
+			else
+			{
+				RemoveEntity(Context, AgentData.Handle, ClientHandle);
+			}
+			AgentData.Invalidate();
 		}
 	}
 #endif //UE_REPLICATION_COMPILE_SERVER_CODE

@@ -2,9 +2,6 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "AssetUserData.generated.h"
@@ -30,4 +27,12 @@ class UAssetUserData
 	virtual void PostEditChangeOwner() {}
 
 	virtual void PostEditChangeOwner(const FPropertyChangedEvent& PropertyChangedEvent) { PRAGMA_DISABLE_DEPRECATION_WARNINGS PostEditChangeOwner(); PRAGMA_ENABLE_DEPRECATION_WARNINGS }
+	
+	/** Merge this Asset User Data with the given one. Used when merging Skeletal Meshes.
+	* 
+	* @return true if the merge has completed successfully. */
+	virtual bool Merge(const TNotNull<UAssetUserData*> Other)
+	{
+		return false;
+	}
 };

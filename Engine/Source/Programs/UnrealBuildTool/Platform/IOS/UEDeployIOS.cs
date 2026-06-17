@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -20,7 +21,7 @@ namespace UnrealBuildTool
 		}
 
 		protected UnrealPluginLanguage? UPL = null;
-		protected delegate bool FilenameFilter(string InFilename);
+		public delegate bool FilenameFilter(string InFilename);
 
 		public bool ForDistribution
 		{
@@ -29,9 +30,7 @@ namespace UnrealBuildTool
 		}
 		bool bForDistribution = false;
 
-		private static readonly DirectoryReference MobileProvisionDirRef = AppleExports.GetProvisionDirectory();
-
-		protected class VersionUtilities
+		public class VersionUtilities
 		{
 			public static string? BuildDirectory
 			{
@@ -117,15 +116,14 @@ namespace UnrealBuildTool
 				int RunningMajorVersion;
 				int RunningMinorVersion;
 
-				string DummyDate;
 				string RunningVersion = ReadRunningVersion();
-				PullApartVersion(RunningVersion, out RunningMajorVersion, out RunningMinorVersion, out DummyDate);
+				PullApartVersion(RunningVersion, out RunningMajorVersion, out RunningMinorVersion, out _);
 				RunningMinorVersion++;
 
 				// Read the passed in version and bump it
 				int MajorVersion;
 				int MinorVersion;
-				PullApartVersion(CFBundleVersion, out MajorVersion, out MinorVersion, out DummyDate);
+				PullApartVersion(CFBundleVersion, out MajorVersion, out MinorVersion, out _);
 				MinorVersion++;
 
 				// Combine them if the stub time is older
@@ -149,16 +147,16 @@ namespace UnrealBuildTool
 			/// Updates the minor version in the CFBundleVersion key of the specified PList if this is a new package.
 			/// Also updates the key EpicAppVersion with the bundle version and the current date/time (no year)
 			/// </summary>
-			public static string UpdateBundleVersion(string OldPList, string EngineDirectory)
+			public static string UpdateBundleVersion(string OldPList)
 			{
-				string CFBundleVersion = "-1";
+				string CFBundleVersion;
 				if (!Unreal.IsBuildMachine())
 				{
-					int Index = OldPList.IndexOf("CFBundleVersion");
+					int Index = OldPList.IndexOf("CFBundleVersion", StringComparison.Ordinal);
 					if (Index != -1)
 					{
-						int Start = OldPList.IndexOf("<string>", Index) + ("<string>").Length;
-						CFBundleVersion = OldPList.Substring(Start, OldPList.IndexOf("</string>", Index) - Start);
+						int Start = OldPList.IndexOf("<string>", Index, StringComparison.Ordinal) + ("<string>").Length;
+						CFBundleVersion = OldPList.Substring(Start, OldPList.IndexOf("</string>", Index, StringComparison.Ordinal) - Start);
 						CFBundleVersion = CalculateUpdatedMinorVersionString(CFBundleVersion);
 					}
 					else
@@ -184,19 +182,19 @@ namespace UnrealBuildTool
 
 		public static string EncodeBundleName(string PlistValue, string ProjectName)
 		{
-			string result = PlistValue.Replace("[PROJECT_NAME]", ProjectName).Replace("_", "");
-			result = result.Replace("&", "&amp;");
-			result = result.Replace("\"", "&quot;");
-			result = result.Replace("\'", "&apos;");
-			result = result.Replace("<", "&lt;");
-			result = result.Replace(">", "&gt;");
+			string result = PlistValue.Replace("[PROJECT_NAME]", ProjectName, StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
+			result = result.Replace("&", "&amp;", StringComparison.Ordinal);
+			result = result.Replace("\"", "&quot;", StringComparison.Ordinal);
+			result = result.Replace("\'", "&apos;", StringComparison.Ordinal);
+			result = result.Replace("<", "&lt;", StringComparison.Ordinal);
+			result = result.Replace(">", "&gt;", StringComparison.Ordinal);
 
 			return result;
 		}
 
 		public static string GetMinimumOSVersion(string MinVersion, ILogger Logger)
 		{
-			string MinVersionToReturn = "";
+			string MinVersionToReturn;
 			switch (MinVersion)
 			{
 				case "":
@@ -210,6 +208,12 @@ namespace UnrealBuildTool
 				case "IOS_17":
 					MinVersionToReturn = "17.0";
 					break;
+				case "IOS_18":
+					MinVersionToReturn = "18.0";
+					break;
+				case "IOS_26":
+					MinVersionToReturn = "26.0";
+					break;
 				default:
 					MinVersionToReturn = "15.0";
 					Logger.LogInformation("MinimumiOSVersion {MinVersion} specified in ini file is no longer supported, defaulting to {MinVersionToReturn}", MinVersion, MinVersionToReturn);
@@ -218,7 +222,7 @@ namespace UnrealBuildTool
 			return MinVersionToReturn;
 		}
 
-		public static void WritePlistFile(FileReference PlistFile, DirectoryReference? ProjectLocation, UnrealPluginLanguage? UPL, UnrealTargetConfiguration Config, string GameName, bool bIsUnrealGame, string ProjectName, ILogger Logger)
+		public static void WritePlistFile(FileReference PlistFile, DirectoryReference? ProjectLocation, UnrealPluginLanguage? UPL, UnrealTargetConfiguration Config, string GameName, bool bIsUnrealGame, string ProjectName)
 		{
 			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectLocation, UnrealTargetPlatform.IOS);
 			// required capabilities
@@ -226,24 +230,9 @@ namespace UnrealBuildTool
 
 			// orientations
 			string InterfaceOrientation = "";
-			string PreferredLandscapeOrientation = "";
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "PreferredLandscapeOrientation", out PreferredLandscapeOrientation);
-
-			string SupportedOrientations = "";
-			bool bSupported = true;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsPortraitOrientation", out bSupported);
-			SupportedOrientations += bSupported ? "\t\t<string>UIInterfaceOrientationPortrait</string>\n" : "";
-			bool bSupportsPortrait = bSupported;
-
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsUpsideDownOrientation", out bSupported);
-			SupportedOrientations += bSupported ? "\t\t<string>UIInterfaceOrientationPortraitUpsideDown</string>\n" : "";
-			bSupportsPortrait |= bSupported;
-
-			bool bSupportsLandscapeLeft = false;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeLeftOrientation", out bSupportsLandscapeLeft);
-			bool bSupportsLandscapeRight = false;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeRightOrientation", out bSupportsLandscapeRight);
-			bool bSupportsLandscape = bSupportsLandscapeLeft || bSupportsLandscapeRight;
+			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "PreferredLandscapeOrientation", out string PreferredLandscapeOrientation);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeLeftOrientation", out bool bSupportsLandscapeLeft);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeRightOrientation", out bool bSupportsLandscapeRight);
 
 			if (bSupportsLandscapeLeft && bSupportsLandscapeRight)
 			{
@@ -252,31 +241,24 @@ namespace UnrealBuildTool
 				if (PreferredLandscapeOrientation == "LandscapeLeft")
 				{
 					InterfaceOrientation = "\t<key>UIInterfaceOrientation</key>\n\t<string>UIInterfaceOrientationLandscapeLeft</string>\n";
-					SupportedOrientations += "\t\t<string>UIInterfaceOrientationLandscapeLeft</string>\n\t\t<string>UIInterfaceOrientationLandscapeRight</string>\n";
 				}
 				else
 				{
 					// by default, landscape right is the preferred orientation - Apple's UI guidlines
 					InterfaceOrientation = "\t<key>UIInterfaceOrientation</key>\n\t<string>UIInterfaceOrientationLandscapeRight</string>\n";
-					SupportedOrientations += "\t\t<string>UIInterfaceOrientationLandscapeRight</string>\n\t\t<string>UIInterfaceOrientationLandscapeLeft</string>\n";
 				}
-			}
-			else
-			{
-				// max one landscape orientation is supported
-				SupportedOrientations += bSupportsLandscapeRight ? "\t\t<string>UIInterfaceOrientationLandscapeRight</string>\n" : "";
-				SupportedOrientations += bSupportsLandscapeLeft ? "\t\t<string>UIInterfaceOrientationLandscapeLeft</string>\n" : "";
 			}
 
 			// ITunes file sharing
-			bool bSupportsITunesFileSharing = false;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsITunesFileSharing", out bSupportsITunesFileSharing);
-			bool bSupportsFilesApp = false;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsFilesApp", out bSupportsFilesApp);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsITunesFileSharing", out bool bSupportsITunesFileSharing);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsFilesApp", out bool bSupportsFilesApp);
+
+			// device family — controls install eligibility on iPhone vs iPad
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsIPhone", out bool bSupportsIPhone);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsIPad", out bool bSupportsIPad);
 
 			// disable https requirement
-			bool bDisableHTTPS;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bDisableHTTPS", out bDisableHTTPS);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bDisableHTTPS", out bool bDisableHTTPS);
 
 			bool bUseZenStore = false;
 			if (Config != UnrealTargetConfiguration.Shipping)
@@ -286,43 +268,33 @@ namespace UnrealBuildTool
 			}
 
 			// bundle display name
-			string BundleDisplayName;
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleDisplayName", out BundleDisplayName);
-
-			// short version string
-			string BundleShortVersion;
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "VersionInfo", out BundleShortVersion);
+			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleDisplayName", out string BundleDisplayName);
 
 			// Get Google Support details
-			bool bEnableGoogleSupport = true;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableGoogleSupport", out bEnableGoogleSupport);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableGoogleSupport", out bool bEnableGoogleSupport);
 
 			// Write the Google iOS URL Scheme if we need it.
-			string GoogleReversedClientId = "";
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "GoogleReversedClientId", out GoogleReversedClientId);
+			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "GoogleReversedClientId", out string GoogleReversedClientId);
 			bEnableGoogleSupport = bEnableGoogleSupport && !String.IsNullOrWhiteSpace(GoogleReversedClientId);
 
 			// Add remote-notifications as background mode
-			bool bRemoteNotificationsSupported = false;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableRemoteNotificationsSupport", out bRemoteNotificationsSupported);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableRemoteNotificationsSupport", out bool bRemoteNotificationsSupported);
 
 			// Add audio as background mode
-			bool bBackgroundAudioSupported = false;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsBackgroundAudio", out bBackgroundAudioSupported);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsBackgroundAudio", out bool bBackgroundAudioSupported);
 
 			// Add background fetch as background mode
-			bool bBackgroundFetch = false;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableBackgroundFetch", out bBackgroundFetch);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableBackgroundFetch", out bool bBackgroundFetch);
+
+			// UIScene lifecycle adoption. Must match the UE_IOS_SCENE_LIFECYCLE compile define.
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUseSceneBasedLifecycle", out bool bUseSceneBasedLifecycle);
 
 			// Get any Location Services permission descriptions added
-			string LocationAlwaysUsageDescription = "";
-			string LocationWhenInUseDescription = "";
-			Ini.GetString("/Script/LocationServicesIOSEditor.LocationServicesIOSSettings", "LocationAlwaysUsageDescription", out LocationAlwaysUsageDescription);
-			Ini.GetString("/Script/LocationServicesIOSEditor.LocationServicesIOSSettings", "LocationWhenInUseDescription", out LocationWhenInUseDescription);
+			Ini.GetString("/Script/LocationServicesIOSEditor.LocationServicesIOSSettings", "LocationAlwaysUsageDescription", out string LocationAlwaysUsageDescription);
+			Ini.GetString("/Script/LocationServicesIOSEditor.LocationServicesIOSSettings", "LocationWhenInUseDescription", out string LocationWhenInUseDescription);
 
 			// extra plist data
-			string ExtraData = "";
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "AdditionalPlistData", out ExtraData);
+			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "AdditionalPlistData", out string ExtraData);
 
 			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bCustomLaunchscreenStoryboard", out VersionUtilities.bCustomLaunchscreenStoryboard);
 
@@ -382,20 +354,29 @@ namespace UnrealBuildTool
 			Text.AppendLine("\t<key>UILaunchStoryboardName</key>");
 			Text.AppendLine("\t<string>LaunchScreen</string>");
 
+			Text.AppendLine("\t<key>UIDeviceFamily</key>");
+			Text.AppendLine("\t<array>");
+			if (bSupportsIPhone)
+			{
+				Text.AppendLine("\t\t<integer>1</integer>");
+			}
+			if (bSupportsIPad)
+			{
+				Text.AppendLine("\t\t<integer>2</integer>");
+			}
+			Text.AppendLine("\t</array>");
+
 			// Support high refresh rates (iPhone only)
 			// https://developer.apple.com/documentation/quartzcore/optimizing_promotion_refresh_rates_for_iphone_13_pro_and_ipad_pro
-			bool bSupportHighRefreshRates = false;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportHighRefreshRates", out bSupportHighRefreshRates);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportHighRefreshRates", out bool bSupportHighRefreshRates);
 			if (bSupportHighRefreshRates)
 			{
 				Text.AppendLine("\t<key>CADisableMinimumFrameDurationOnPhone</key><true/>");
 			}
 
 			// set exempt encryption
-			bool bUsesNonExemptEncryption = false;
-			string ITSEncryptionExportComplianceCode = "";
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUsesNonExemptEncryption", out bUsesNonExemptEncryption);
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "ITSEncryptionExportComplianceCode", out ITSEncryptionExportComplianceCode);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUsesNonExemptEncryption", out bool bUsesNonExemptEncryption);
+			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "ITSEncryptionExportComplianceCode", out string ITSEncryptionExportComplianceCode);
 			Text.AppendLine("\t<key>ITSAppUsesNonExemptEncryption</key>");
 			Text.AppendLine(String.Format("\t<{0}/>", bUsesNonExemptEncryption ? "true" : "false"));
 			if (bUsesNonExemptEncryption && !String.IsNullOrWhiteSpace(ITSEncryptionExportComplianceCode))
@@ -447,7 +428,7 @@ namespace UnrealBuildTool
 
 			if (!String.IsNullOrEmpty(ExtraData))
 			{
-				ExtraData = ExtraData.Replace("\\n", "\n");
+				ExtraData = ExtraData.Replace("\\n", "\n", StringComparison.Ordinal);
 				foreach (string Line in ExtraData.Split("\r\n".ToCharArray()))
 				{
 					if (!String.IsNullOrWhiteSpace(Line))
@@ -455,6 +436,29 @@ namespace UnrealBuildTool
 						Text.AppendLine("\t" + Line);
 					}
 				}
+			}
+
+			// UIScene lifecycle manifest. UIKit only routes scene callbacks when this key is present.
+			// Single-window only - UIApplicationSupportsMultipleScenes stays false.
+			if (bUseSceneBasedLifecycle)
+			{
+				Text.AppendLine("\t<key>UIApplicationSceneManifest</key>");
+				Text.AppendLine("\t<dict>");
+				Text.AppendLine("\t\t<key>UIApplicationSupportsMultipleScenes</key>");
+				Text.AppendLine("\t\t<false/>");
+				Text.AppendLine("\t\t<key>UISceneConfigurations</key>");
+				Text.AppendLine("\t\t<dict>");
+				Text.AppendLine("\t\t\t<key>UIWindowSceneSessionRoleApplication</key>");
+				Text.AppendLine("\t\t\t<array>");
+				Text.AppendLine("\t\t\t\t<dict>");
+				Text.AppendLine("\t\t\t\t\t<key>UISceneConfigurationName</key>");
+				Text.AppendLine("\t\t\t\t\t<string>Default Configuration</string>");
+				Text.AppendLine("\t\t\t\t\t<key>UISceneDelegateClassName</key>");
+				Text.AppendLine("\t\t\t\t\t<string>IOSSceneDelegate</string>");
+				Text.AppendLine("\t\t\t\t</dict>");
+				Text.AppendLine("\t\t\t</array>");
+				Text.AppendLine("\t\t</dict>");
+				Text.AppendLine("\t</dict>");
 			}
 
 			// Add remote-notifications as background mode
@@ -496,7 +500,10 @@ namespace UnrealBuildTool
 
 				XDoc.DocumentType!.InternalSubset = "";
 				UPL.ProcessPluginNode("None", "iosPListUpdates", "", ref XDoc);
-				string result = XDoc.Declaration?.ToString() + "\n" + XDoc.ToString().Replace("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"[]>", "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
+				string result = XDoc.Declaration?.ToString() + "\n" + XDoc.ToString().Replace(
+					"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"[]>",
+					"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">",
+					StringComparison.Ordinal);
 				File.WriteAllText(PlistFile.FullName, result);
 
 				Text = new StringBuilder(result);
@@ -507,443 +514,50 @@ namespace UnrealBuildTool
 			File.WriteAllText(PlistFile.FullName, Text.ToString());
 		}
 
+		private static readonly Lock GenerateIOSPListLock = new();
+
 		public static bool GenerateIOSPList(FileReference? ProjectFile, UnrealTargetConfiguration Config, string ProjectDirectory, bool bIsUnrealGame, string GameName, bool bIsClient, string ProjectName, string InEngineDir, string AppDirectory, UnrealPluginLanguage? UPL, string? BundleID, bool bBuildAsFramework, ILogger Logger)
 		{
-			// get the settings from the ini file
-			// plist replacements
-			DirectoryReference? DirRef = bIsUnrealGame ? (!String.IsNullOrEmpty(UnrealBuildTool.GetRemoteIniPath()) ? new DirectoryReference(UnrealBuildTool.GetRemoteIniPath()!) : null) : new DirectoryReference(ProjectDirectory);
-
-			if (!AppleExports.UseModernXcode(ProjectFile))
+			lock (GenerateIOSPListLock) // Needs to be protected because multiple configs are built in parallel
 			{
-				return GenerateLegacyIOSPList(ProjectFile, Config, ProjectDirectory, bIsUnrealGame, GameName, bIsClient, ProjectName, InEngineDir, AppDirectory, UPL, BundleID, bBuildAsFramework, Logger);
-			}
-
-			// generate the Info.plist for future use
-			string BuildDirectory = ProjectDirectory + "/Build/IOS";
-			string IntermediateDirectory = ProjectDirectory + "/Intermediate/IOS";
-			string PListFile = IntermediateDirectory + "/" + GameName + "-Info.plist";
-			;
-			ProjectName = !String.IsNullOrEmpty(ProjectName) ? ProjectName : GameName;
-			VersionUtilities.BuildDirectory = BuildDirectory;
-			VersionUtilities.GameName = GameName;
-
-			WritePlistFile(new FileReference(PListFile), DirRef, UPL, Config, GameName, bIsUnrealGame, ProjectName, Logger);
-
-			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac && !bBuildAsFramework)
-			{
-				// need to make sure touching this plist is in the same lock as FinalizeAppWithXcode()
-				string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_XcodeBuild", Unreal.RootDirectory);
-				using (new GlobalSingleInstanceMutex(MutexName, true))
+				if (AppleExports.CreatingAppOnWindows(ProjectFile))
 				{
-					FileReference FinalPlistFile;
-					FinalPlistFile = new FileReference($"{ProjectDirectory}/Build/IOS/UBTGenerated/Info.Template.plist");
-
-					DirectoryReference.CreateDirectory(FinalPlistFile.Directory);
-					// @todo: writeifdifferent is better
-					FileReference.Delete(FinalPlistFile);
-					File.Copy(PListFile, FinalPlistFile.FullName);
+					return AppleOnWindowsAppMaker.GenerateLegacyIOSPList(ProjectFile, ProjectDirectory, bIsUnrealGame, GameName, bIsClient, ProjectName, InEngineDir, AppDirectory, UPL, BundleID, bBuildAsFramework, Logger);
 				}
-			}
+				
+				// get the settings from the ini file
+				// plist replacements
+				DirectoryReference? DirRef = bIsUnrealGame ? (!String.IsNullOrEmpty(UnrealBuildTool.GetRemoteIniPath()) ? new DirectoryReference(UnrealBuildTool.GetRemoteIniPath()!) : null) : new DirectoryReference(ProjectDirectory);
 
-			return true;
-		}
+				// generate the Info.plist for future use
+				string BuildDirectory = ProjectDirectory + "/Build/IOS";
+				string IntermediateDirectory = ProjectDirectory + "/Intermediate/IOS";
+				string PListFile = IntermediateDirectory + "/" + GameName + "-Info.plist";
+				;
+				ProjectName = !String.IsNullOrEmpty(ProjectName) ? ProjectName : GameName;
+				VersionUtilities.BuildDirectory = BuildDirectory;
+				VersionUtilities.GameName = GameName;
 
-		public static bool GenerateLegacyIOSPList(FileReference? ProjectFile, UnrealTargetConfiguration Config, string ProjectDirectory, bool bIsUnrealGame, string GameName, bool bIsClient, string ProjectName, string InEngineDir, string AppDirectory, UnrealPluginLanguage? UPL, string? BundleID, bool bBuildAsFramework, ILogger Logger)
-		{
-			// generate the Info.plist for future use
-			string BuildDirectory = ProjectDirectory + "/Build/IOS";
-			string IntermediateDirectory = (bIsUnrealGame ? InEngineDir : ProjectDirectory) + "/Intermediate/IOS";
-			string PListFile = IntermediateDirectory + "/" + GameName + "-Info.plist";
-			ProjectName = !String.IsNullOrEmpty(ProjectName) ? ProjectName : GameName;
-			VersionUtilities.BuildDirectory = BuildDirectory;
-			VersionUtilities.GameName = GameName;
+				WritePlistFile(new FileReference(PListFile), DirRef, UPL, Config, GameName, bIsUnrealGame, ProjectName);
 
-			// read the old file
-			string OldPListData = File.Exists(PListFile) ? File.ReadAllText(PListFile) : "";
-
-			// get the settings from the ini file
-			// plist replacements
-			DirectoryReference? DirRef = bIsUnrealGame ? (!String.IsNullOrEmpty(UnrealBuildTool.GetRemoteIniPath()) ? new DirectoryReference(UnrealBuildTool.GetRemoteIniPath()!) : null) : new DirectoryReference(ProjectDirectory);
-			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirRef, UnrealTargetPlatform.IOS);
-
-			// orientations
-			string InterfaceOrientation = "";
-			string PreferredLandscapeOrientation = "";
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "PreferredLandscapeOrientation", out PreferredLandscapeOrientation);
-
-			string SupportedOrientations = "";
-			bool bSupported = true;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsPortraitOrientation", out bSupported);
-			SupportedOrientations += bSupported ? "\t\t<string>UIInterfaceOrientationPortrait</string>\n" : "";
-			bool bSupportsPortrait = bSupported;
-
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsUpsideDownOrientation", out bSupported);
-			SupportedOrientations += bSupported ? "\t\t<string>UIInterfaceOrientationPortraitUpsideDown</string>\n" : "";
-			bSupportsPortrait |= bSupported;
-
-			bool bSupportsLandscapeLeft = false;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeLeftOrientation", out bSupportsLandscapeLeft);
-			bool bSupportsLandscapeRight = false;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeRightOrientation", out bSupportsLandscapeRight);
-			bool bSupportsLandscape = bSupportsLandscapeLeft || bSupportsLandscapeRight;
-
-			if (bSupportsLandscapeLeft && bSupportsLandscapeRight)
-			{
-				// if both landscape orientations are present, set the UIInterfaceOrientation key
-				// in the orientation list, the preferred orientation should be first
-				if (PreferredLandscapeOrientation == "LandscapeLeft")
+				if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac && !bBuildAsFramework)
 				{
-					InterfaceOrientation = "\t<key>UIInterfaceOrientation</key>\n\t<string>UIInterfaceOrientationLandscapeLeft</string>\n";
-					SupportedOrientations += "\t\t<string>UIInterfaceOrientationLandscapeLeft</string>\n\t\t<string>UIInterfaceOrientationLandscapeRight</string>\n";
-				}
-				else
-				{
-					// by default, landscape right is the preferred orientation - Apple's UI guidlines
-					InterfaceOrientation = "\t<key>UIInterfaceOrientation</key>\n\t<string>UIInterfaceOrientationLandscapeRight</string>\n";
-					SupportedOrientations += "\t\t<string>UIInterfaceOrientationLandscapeRight</string>\n\t\t<string>UIInterfaceOrientationLandscapeLeft</string>\n";
-				}
-			}
-			else
-			{
-				// max one landscape orientation is supported
-				SupportedOrientations += bSupportsLandscapeRight ? "\t\t<string>UIInterfaceOrientationLandscapeRight</string>\n" : "";
-				SupportedOrientations += bSupportsLandscapeLeft ? "\t\t<string>UIInterfaceOrientationLandscapeLeft</string>\n" : "";
-			}
-
-			// ITunes file sharing
-			bool bSupportsITunesFileSharing = false;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsITunesFileSharing", out bSupportsITunesFileSharing);
-			bool bSupportsFilesApp = false;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsFilesApp", out bSupportsFilesApp);
-
-			// bundle display name
-			string BundleDisplayName;
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleDisplayName", out BundleDisplayName);
-
-			// bundle identifier
-			string BundleIdentifier;
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier", out BundleIdentifier);
-			if (!String.IsNullOrEmpty(BundleID))
-			{
-				BundleIdentifier = BundleID; // overriding bundle ID
-			}
-
-			// bundle name
-			string BundleName;
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleName", out BundleName);
-
-			// disable https requirement
-			bool bDisableHTTPS;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bDisableHTTPS", out bDisableHTTPS);
-			
-			// short version string
-			string BundleShortVersion;
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "VersionInfo", out BundleShortVersion);
-
-			// required capabilities (arm64 always required)
-			string RequiredCaps = "\t\t<string>arm64</string>\n";
-
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsMetal", out bSupported);
-			RequiredCaps += bSupported ? "\t\t<string>metal</string>\n" : "";
-
-			// minimum iOS version
-			string MinVersionSetting = "";
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "MinimumiOSVersion", out MinVersionSetting);
-			string MinVersion = GetMinimumOSVersion(MinVersionSetting, Logger);
-
-			// Get Google Support details
-			bool bEnableGoogleSupport = true;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableGoogleSupport", out bEnableGoogleSupport);
-
-			// Write the Google iOS URL Scheme if we need it.
-			string GoogleReversedClientId = "";
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "GoogleReversedClientId", out GoogleReversedClientId);
-			bEnableGoogleSupport = bEnableGoogleSupport && !String.IsNullOrWhiteSpace(GoogleReversedClientId);
-
-			// Add remote-notifications as background mode
-			bool bRemoteNotificationsSupported = false;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableRemoteNotificationsSupport", out bRemoteNotificationsSupported);
-
-			// Add audio as background mode
-			bool bBackgroundAudioSupported = false;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsBackgroundAudio", out bBackgroundAudioSupported);
-
-			// Add background fetch as background mode
-			bool bBackgroundFetch = false;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableBackgroundFetch", out bBackgroundFetch);
-
-			// Get any Location Services permission descriptions added
-			string LocationAlwaysUsageDescription = "";
-			string LocationWhenInUseDescription = "";
-			Ini.GetString("/Script/LocationServicesIOSEditor.LocationServicesIOSSettings", "LocationAlwaysUsageDescription", out LocationAlwaysUsageDescription);
-			Ini.GetString("/Script/LocationServicesIOSEditor.LocationServicesIOSSettings", "LocationWhenInUseDescription", out LocationWhenInUseDescription);
-
-			// extra plist data
-			string ExtraData = "";
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "AdditionalPlistData", out ExtraData);
-
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bCustomLaunchscreenStoryboard", out VersionUtilities.bCustomLaunchscreenStoryboard);
-
-			// generate the plist file
-			StringBuilder Text = new StringBuilder();
-			Text.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-			Text.AppendLine("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
-			Text.AppendLine("<plist version=\"1.0\">");
-			Text.AppendLine("<dict>");
-			Text.AppendLine("\t<key>CFBundleURLTypes</key>");
-			Text.AppendLine("\t<array>");
-			Text.AppendLine("\t\t<dict>");
-			Text.AppendLine("\t\t\t<key>CFBundleURLName</key>");
-			Text.AppendLine("\t\t\t<string>com.Epic.Unreal</string>");
-			Text.AppendLine("\t\t\t<key>CFBundleURLSchemes</key>");
-			Text.AppendLine("\t\t\t<array>");
-			Text.AppendLine(String.Format("\t\t\t\t<string>{0}</string>", bIsUnrealGame ? "UnrealGame" : GameName));
-			if (bEnableGoogleSupport)
-			{
-				Text.AppendLine(String.Format("\t\t\t\t<string>{0}</string>", GoogleReversedClientId));
-			}
-			Text.AppendLine("\t\t\t</array>");
-			Text.AppendLine("\t\t</dict>");
-			Text.AppendLine("\t</array>");
-			Text.AppendLine("\t<key>CFBundleDevelopmentRegion</key>");
-			Text.AppendLine("\t<string>English</string>");
-			Text.AppendLine("\t<key>CFBundleDisplayName</key>");
-			Text.AppendLine(String.Format("\t<string>{0}</string>", EncodeBundleName(BundleDisplayName, ProjectName)));
-			Text.AppendLine("\t<key>CFBundleExecutable</key>");
-			string BundleExecutable = bIsUnrealGame ?
-				(bIsClient ? "UnrealClient" : "UnrealGame") :
-				(bIsClient ? GameName + "Client" : GameName);
-			Text.AppendLine(String.Format("\t<string>{0}</string>", BundleExecutable));
-			Text.AppendLine("\t<key>CFBundleIdentifier</key>");
-			Text.AppendLine(String.Format("\t<string>{0}</string>", BundleIdentifier.Replace("[PROJECT_NAME]", ProjectName).Replace("_", "")));
-			Text.AppendLine("\t<key>CFBundleInfoDictionaryVersion</key>");
-			Text.AppendLine("\t<string>6.0</string>");
-			Text.AppendLine("\t<key>CFBundleName</key>");
-			Text.AppendLine(String.Format("\t<string>{0}</string>", EncodeBundleName(BundleName, ProjectName)));
-			Text.AppendLine("\t<key>CFBundlePackageType</key>");
-			Text.AppendLine("\t<string>APPL</string>");
-			Text.AppendLine("\t<key>CFBundleSignature</key>");
-			Text.AppendLine("\t<string>????</string>");
-			Text.AppendLine("\t<key>CFBundleVersion</key>");
-			Text.AppendLine(String.Format("\t<string>{0}</string>", VersionUtilities.UpdateBundleVersion(OldPListData, InEngineDir)));
-			Text.AppendLine("\t<key>CFBundleShortVersionString</key>");
-			Text.AppendLine(String.Format("\t<string>{0}</string>", BundleShortVersion));
-			Text.AppendLine("\t<key>LSRequiresIPhoneOS</key>");
-			Text.AppendLine("\t<true/>");
-			Text.AppendLine("\t<key>UIStatusBarHidden</key>");
-			Text.AppendLine("\t<true/>");
-			Text.AppendLine("\t<key>UIFileSharingEnabled</key>");
-			Text.AppendLine(String.Format("\t<{0}/>", bSupportsITunesFileSharing ? "true" : "false"));
-			if (bSupportsFilesApp)
-			{
-				Text.AppendLine("\t<key>LSSupportsOpeningDocumentsInPlace</key>");
-				Text.AppendLine("\t<true/>");
-			}
-			Text.AppendLine("\t<key>UIRequiresFullScreen</key>");
-			Text.AppendLine("\t<true/>");
-			Text.AppendLine("\t<key>UIViewControllerBasedStatusBarAppearance</key>");
-			Text.AppendLine("\t<false/>");
-			if (!String.IsNullOrEmpty(InterfaceOrientation))
-			{
-				Text.AppendLine(InterfaceOrientation);
-			}
-			Text.AppendLine("\t<key>UISupportedInterfaceOrientations</key>");
-			Text.AppendLine("\t<array>");
-			foreach (string Line in SupportedOrientations.Split("\r\n".ToCharArray()))
-			{
-				if (!String.IsNullOrWhiteSpace(Line))
-				{
-					Text.AppendLine(Line);
-				}
-			}
-			Text.AppendLine("\t</array>");
-			Text.AppendLine("\t<key>UIRequiredDeviceCapabilities</key>");
-			Text.AppendLine("\t<array>");
-			foreach (string Line in RequiredCaps.Split("\r\n".ToCharArray()))
-			{
-				if (!String.IsNullOrWhiteSpace(Line))
-				{
-					Text.AppendLine(Line);
-				}
-			}
-			Text.AppendLine("\t</array>");
-
-			Text.AppendLine("\t<key>CFBundleIcons</key>");
-			Text.AppendLine("\t<dict>");
-			Text.AppendLine("\t\t<key>CFBundlePrimaryIcon</key>");
-			Text.AppendLine("\t\t<dict>");
-			Text.AppendLine("\t\t\t<key>CFBundleIconFiles</key>");
-			Text.AppendLine("\t\t\t<array>");
-			Text.AppendLine("\t\t\t\t<string>AppIcon60x60</string>");
-			Text.AppendLine("\t\t\t</array>");
-			Text.AppendLine("\t\t\t<key>CFBundleIconName</key>");
-			Text.AppendLine("\t\t\t<string>AppIcon</string>");
-			Text.AppendLine("\t\t\t<key>UIPrerenderedIcon</key>");
-			Text.AppendLine("\t\t\t<true/>");
-			Text.AppendLine("\t\t</dict>");
-			Text.AppendLine("\t</dict>");
-			Text.AppendLine("\t<key>CFBundleIcons~ipad</key>");
-			Text.AppendLine("\t<dict>");
-			Text.AppendLine("\t\t<key>CFBundlePrimaryIcon</key>");
-			Text.AppendLine("\t\t<dict>");
-			Text.AppendLine("\t\t\t<key>CFBundleIconFiles</key>");
-			Text.AppendLine("\t\t\t<array>");
-			Text.AppendLine("\t\t\t\t<string>AppIcon60x60</string>");
-			Text.AppendLine("\t\t\t\t<string>AppIcon76x76</string>");
-			Text.AppendLine("\t\t\t</array>");
-			Text.AppendLine("\t\t\t<key>CFBundleIconName</key>");
-			Text.AppendLine("\t\t\t<string>AppIcon</string>");
-			Text.AppendLine("\t\t\t<key>UIPrerenderedIcon</key>");
-			Text.AppendLine("\t\t\t<true/>");
-			Text.AppendLine("\t\t</dict>");
-			Text.AppendLine("\t</dict>");
-			Text.AppendLine("\t<key>UILaunchStoryboardName</key>");
-			Text.AppendLine("\t<string>LaunchScreen</string>");
-
-			if (File.Exists(DirectoryReference.FromFile(ProjectFile) + "/Build/IOS/Resources/Interface/LaunchScreen.storyboard") && VersionUtilities.bCustomLaunchscreenStoryboard)
-			{
-				string LaunchStoryboard = DirectoryReference.FromFile(ProjectFile) + "/Build/IOS/Resources/Interface/LaunchScreen.storyboard";
-
-				if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
-				{
-					string outputStoryboard = LaunchStoryboard + "c";
-					string argsStoryboard = "--compile " + outputStoryboard + " " + LaunchStoryboard;
-					string stdOutLaunchScreen = Utils.RunLocalProcessAndReturnStdOut("ibtool", argsStoryboard, Logger);
-
-					Logger.LogInformation("LaunchScreen Storyboard compilation results : {Results}", stdOutLaunchScreen);
-				}
-				else
-				{
-					Logger.LogWarning("Custom Launchscreen compilation storyboard only compatible on Mac for now");
-				}
-			}
-
-			// Support high refresh rates (iPhone only)
-			// https://developer.apple.com/documentation/quartzcore/optimizing_promotion_refresh_rates_for_iphone_13_pro_and_ipad_pro
-			bool bSupportHighRefreshRates = false;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportHighRefreshRates", out bSupportHighRefreshRates);
-			if (bSupportHighRefreshRates)
-			{
-				Text.AppendLine("\t<key>CADisableMinimumFrameDurationOnPhone</key><true/>");
-			}
-
-			Text.AppendLine("\t<key>CFBundleSupportedPlatforms</key>");
-			Text.AppendLine("\t<array>");
-			Text.AppendLine("\t\t<string>iPhoneOS</string>");
-			Text.AppendLine("\t</array>");
-			Text.AppendLine("\t<key>MinimumOSVersion</key>");
-			Text.AppendLine(String.Format("\t<string>{0}</string>", MinVersion));
-			// disable exempt encryption
-			Text.AppendLine("\t<key>ITSAppUsesNonExemptEncryption</key>");
-			Text.AppendLine("\t<false/>");
-			// add location services descriptions if used
-			if (!String.IsNullOrWhiteSpace(LocationAlwaysUsageDescription))
-			{
-				Text.AppendLine("\t<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>");
-				Text.AppendLine(String.Format("\t<string>{0}</string>", LocationAlwaysUsageDescription));
-			}
-			if (!String.IsNullOrWhiteSpace(LocationWhenInUseDescription))
-			{
-				Text.AppendLine("\t<key>NSLocationWhenInUseUsageDescription</key>");
-				Text.AppendLine(String.Format("\t<string>{0}</string>", LocationWhenInUseDescription));
-			}
-			// disable HTTPS requirement
-			if (bDisableHTTPS)
-			{
-				Text.AppendLine("\t<key>NSAppTransportSecurity</key>");
-				Text.AppendLine("\t\t<dict>");
-				Text.AppendLine("\t\t\t<key>NSAllowsArbitraryLoads</key><true/>");
-				Text.AppendLine("\t\t</dict>");
-			}
-
-			if (!String.IsNullOrEmpty(ExtraData))
-			{
-				ExtraData = ExtraData.Replace("\\n", "\n");
-				foreach (string Line in ExtraData.Split("\r\n".ToCharArray()))
-				{
-					if (!String.IsNullOrWhiteSpace(Line))
+					// need to make sure touching this plist is in the same lock as FinalizeAppWithXcode()
+					string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_XcodeBuild", Unreal.RootDirectory);
+					using (SingleInstanceMutex.Acquire(MutexName))
 					{
-						Text.AppendLine("\t" + Line);
+						FileReference FinalPlistFile;
+						FinalPlistFile = new FileReference($"{ProjectDirectory}/Build/IOS/UBTGenerated/Info.Template.plist");
+
+						DirectoryReference.CreateDirectory(FinalPlistFile.Directory);
+						// @todo: writeifdifferent is better
+						FileReference.Delete(FinalPlistFile);
+						File.Copy(PListFile, FinalPlistFile.FullName);
 					}
 				}
+
+				return true;
 			}
-
-			// Add remote-notifications as background mode
-			if (bRemoteNotificationsSupported || bBackgroundFetch || bBackgroundAudioSupported)
-			{
-				Text.AppendLine("\t<key>UIBackgroundModes</key>");
-				Text.AppendLine("\t<array>");
-				if (bBackgroundAudioSupported)
-				{
-					Text.AppendLine("\t\t<string>audio</string>");
-				}
-				if (bRemoteNotificationsSupported)
-				{
-					Text.AppendLine("\t\t<string>remote-notification</string>");
-				}
-				if (bBackgroundFetch)
-				{
-					Text.AppendLine("\t\t<string>fetch</string>");
-				}
-				Text.AppendLine("\t</array>");
-			}
-
-			// write the iCloud container identifier, if present in the old file
-			if (!String.IsNullOrEmpty(OldPListData))
-			{
-				int index = OldPListData.IndexOf("ICloudContainerIdentifier");
-				if (index > 0)
-				{
-					index = OldPListData.IndexOf("<string>", index) + 8;
-					int length = OldPListData.IndexOf("</string>", index) - index;
-					string ICloudContainerIdentifier = OldPListData.Substring(index, length);
-					Text.AppendLine("\t<key>ICloudContainerIdentifier</key>");
-					Text.AppendLine(String.Format("\t<string>{0}</string>", ICloudContainerIdentifier));
-				}
-			}
-
-			Text.AppendLine("</dict>");
-			Text.AppendLine("</plist>");
-
-			// Create the intermediate directory if needed
-			if (!Directory.Exists(IntermediateDirectory))
-			{
-				Directory.CreateDirectory(IntermediateDirectory);
-			}
-
-			if (UPL != null)
-			{
-				// Allow UPL to modify the plist here
-				XDocument XDoc;
-				try
-				{
-					XDoc = XDocument.Parse(Text.ToString());
-				}
-				catch (Exception e)
-				{
-					throw new BuildException("plist is invalid {0}\n{1}", e, Text.ToString());
-				}
-
-				XDoc.DocumentType!.InternalSubset = "";
-				UPL.ProcessPluginNode("None", "iosPListUpdates", "", ref XDoc);
-				string result = XDoc.Declaration?.ToString() + "\n" + XDoc.ToString().Replace("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"[]>", "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
-				File.WriteAllText(PListFile, result);
-
-				Text = new StringBuilder(result);
-			}
-
-			File.WriteAllText(PListFile, Text.ToString());
-
-			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac && !bBuildAsFramework)
-			{
-				if (!Directory.Exists(AppDirectory))
-				{
-					Directory.CreateDirectory(AppDirectory);
-				}
-				File.WriteAllText(AppDirectory + "/Info.plist", Text.ToString());
-			}
-
-			return true;
 		}
 
 		public static VersionNumber? GetSdkVersion(TargetReceipt Receipt)
@@ -954,7 +568,7 @@ namespace UnrealBuildTool
 				ReceiptProperty? SdkVersionProperty = Receipt.AdditionalProperties.FirstOrDefault(x => x.Name == "SDK");
 				if (SdkVersionProperty != null)
 				{
-					VersionNumber.TryParse(SdkVersionProperty.Value, out SdkVersion);
+					_ = VersionNumber.TryParse(SdkVersionProperty.Value, out SdkVersion);
 				}
 			}
 			return SdkVersion;
@@ -976,7 +590,6 @@ namespace UnrealBuildTool
 		public bool GeneratePList(FileReference ProjectFile, UnrealTargetConfiguration Config, string ProjectDirectory, bool bIsUnrealGame, string GameName, bool bIsClient, string ProjectName, string InEngineDir, string AppDirectory, TargetReceipt Receipt)
 		{
 			List<string> UPLScripts = CollectPluginDataPaths(Receipt.AdditionalProperties, Logger);
-			VersionNumber? SdkVersion = GetSdkVersion(Receipt);
 			bool bBuildAsFramework = GetCompileAsDll(Receipt);
 			return GeneratePList(ProjectFile, Config, ProjectDirectory, bIsUnrealGame, GameName, bIsClient, ProjectName, InEngineDir, AppDirectory, UPLScripts, "", bBuildAsFramework);
 		}
@@ -991,18 +604,25 @@ namespace UnrealBuildTool
 
 			List<(string UEArch, string NativeArch)> ProjectArches = new() { ("None", "None") };
 
-			string BundlePath;
+			string UPLBuildDir = Path.Combine(ProjectDirectory, "Intermediate", "IOS", "UPLBuild");
 
-			// get the receipt
-			if (bIsUnrealGame)
+			if(AppleExports.CreatingAppOnWindows(ProjectFile))
 			{
-				//               ReceiptFilename = TargetReceipt.GetDefaultPath(Unreal.EngineDirectory, "UnrealGame", UnrealTargetPlatform.IOS, Config, "");
-				BundlePath = Path.Combine(Unreal.EngineDirectory.ToString(), "Intermediate", "IOS-Deploy", "UnrealGame", Config.ToString(), "Payload", "UnrealGame.app");
+				// get the receipt
+				if (bIsUnrealGame)
+				{
+					//               ReceiptFilename = TargetReceipt.GetDefaultPath(Unreal.EngineDirectory, "UnrealGame", UnrealTargetPlatform.IOS, Config, "");
+					UPLBuildDir = Path.Combine(Unreal.EngineDirectory.ToString(), "Intermediate", "IOS-Deploy", "UnrealGame", Config.ToString(), "Payload", "UnrealGame.app");
+				}
+				else
+				{
+					//                ReceiptFilename = TargetReceipt.GetDefaultPath(new DirectoryReference(ProjectDirectory), GameName, UnrealTargetPlatform.IOS, Config, "");
+					UPLBuildDir = AppDirectory;//Path.Combine(ProjectDirectory, "Binaries", "IOS", "Payload", ProjectName + ".app");
+				}
 			}
 			else
 			{
-				//                ReceiptFilename = TargetReceipt.GetDefaultPath(new DirectoryReference(ProjectDirectory), GameName, UnrealTargetPlatform.IOS, Config, "");
-				BundlePath = AppDirectory;//Path.Combine(ProjectDirectory, "Binaries", "IOS", "Payload", ProjectName + ".app");
+				Directory.CreateDirectory(UPLBuildDir);
 			}
 
 			string RelativeEnginePath = Unreal.EngineDirectory.MakeRelativeTo(DirectoryReference.GetCurrentDirectory());
@@ -1010,121 +630,20 @@ namespace UnrealBuildTool
 			UnrealPluginLanguage UPL = new UnrealPluginLanguage(ProjectFile, UPLScripts, ProjectArches, null, UnrealTargetPlatform.IOS, Logger);
 
 			// Passing in true for distribution is not ideal here but given the way that ios packaging happens and this call chain it seems unavoidable for now, maybe there is a way to correctly pass it in that I can't find?
-			UPL.Init(ProjectArches.Select(x => x.NativeArch), true, RelativeEnginePath, BundlePath, ProjectDirectory, Config.ToString(), false);
+			UPL.Init(ProjectArches.Select(x => x.NativeArch), true, RelativeEnginePath, UPLBuildDir, ProjectDirectory, Config.ToString(), false);
 
 			return GenerateIOSPList(ProjectFile, Config, ProjectDirectory, bIsUnrealGame, GameName, bIsClient, ProjectName, InEngineDir, AppDirectory, UPL, BundleID, bBuildAsFramework, Logger);
 		}
 
-		protected virtual void CopyCloudResources(string InEngineDir, string AppDirectory)
-		{
-			CopyFiles(InEngineDir + "/Build/IOS/Cloud", AppDirectory, "*.*", true);
-		}
-
-		protected virtual void CopyCustomLaunchScreenResources(string InEngineDir, string AppDirectory, string BuildDirectory, ILogger Logger)
-		{
-			if (Directory.Exists(BuildDirectory + "/Resources/Interface/LaunchScreen.storyboardc"))
-			{
-				CopyFolder(BuildDirectory + "/Resources/Interface/LaunchScreen.storyboardc", AppDirectory + "/LaunchScreen.storyboardc", true);
-				CopyFiles(BuildDirectory + "/Resources/Interface/Assets", AppDirectory, "*", true);
-			}
-			else
-			{
-				Logger.LogWarning("Custom LaunchScreen Storyboard is checked but no compiled Storyboard could be found. Custom Storyboard compilation is only Mac compatible for now. Fallback to default Launchscreen");
-				CopyStandardLaunchScreenResources(InEngineDir, AppDirectory, BuildDirectory);
-			}
-		}
-
-		protected virtual void CopyStandardLaunchScreenResources(string InEngineDir, string AppDirectory, string BuildDirectory)
-		{
-			CopyFolder(InEngineDir + "/Build/IOS/Resources/Interface/LaunchScreen.storyboardc", AppDirectory + "/LaunchScreen.storyboardc", true);
-
-			if (File.Exists(BuildDirectory + "/Resources/Graphics/LaunchScreenIOS.png"))
-			{
-				CopyFiles(BuildDirectory + "/Resources/Graphics", AppDirectory, "LaunchScreenIOS.png", true);
-			}
-			else
-			{
-				CopyFiles(InEngineDir + "/Build/IOS/Resources/Graphics", AppDirectory, "LaunchScreenIOS.png", true);
-			}
-		}
-
-		protected virtual void CopyLaunchScreenResources(string InEngineDir, string AppDirectory, string BuildDirectory, ILogger Logger)
-		{
-			if (VersionUtilities.bCustomLaunchscreenStoryboard)
-			{
-				CopyCustomLaunchScreenResources(InEngineDir, AppDirectory, BuildDirectory, Logger);
-			}
-			else
-			{
-				CopyStandardLaunchScreenResources(InEngineDir, AppDirectory, BuildDirectory);
-			}
-
-			if (!File.Exists(AppDirectory + "/LaunchScreen.storyboardc/LaunchScreen.nib"))
-			{
-				Logger.LogError("Launchscreen.storyboard ViewController needs an ID named LaunchScreen");
-			}
-		}
-
-		public bool PrepForUATPackageOrDeploy(UnrealTargetConfiguration Config, FileReference ProjectFile, string InProjectName, string InProjectDirectory, FileReference Executable, string InEngineDir, bool bForDistribution, string CookFlavor, bool bIsDataDeploy, bool bCreateStubIPA, TargetReceipt Receipt)
+		public bool PrepForUATPackageOrDeploy(UnrealTargetConfiguration Config, FileReference ProjectFile, string InProjectName, string InProjectDirectory, FileReference Executable, string InEngineDir, bool bCreateStubIPA, TargetReceipt Receipt)
 		{
 			List<string> UPLScripts = CollectPluginDataPaths(Receipt.AdditionalProperties, Logger);
-			VersionNumber? SdkVersion = GetSdkVersion(Receipt);
 			bool bBuildAsFramework = GetCompileAsDll(Receipt);
-			return PrepForUATPackageOrDeploy(Config, ProjectFile, InProjectName, InProjectDirectory, Executable, InEngineDir, bForDistribution, CookFlavor, bIsDataDeploy, bCreateStubIPA, UPLScripts, "", bBuildAsFramework);
+			return PrepForUATPackageOrDeploy(Config, ProjectFile, InProjectName, InProjectDirectory, Executable, InEngineDir, bCreateStubIPA, UPLScripts, "", bBuildAsFramework);
 		}
 
-		void CopyAllProvisions(string ProvisionDir, ILogger Logger)
+		public bool PrepForUATPackageOrDeploy(UnrealTargetConfiguration Config, FileReference? ProjectFile, string InProjectName, string InProjectDirectory, FileReference Executable, string InEngineDir, bool bCreateStubIPA, List<string> UPLScripts, string? BundleID, bool bBuildAsFramework)
 		{
-			try
-			{
-				FileInfo DestFileInfo;
-				if (!Directory.Exists(ProvisionDir))
-				{
-					throw new DirectoryNotFoundException(String.Format("Provision Directory {0} not found.", ProvisionDir), null);
-				}
-
-				string LocalProvisionFolder = MobileProvisionDirRef.FullName;
-				if (!Directory.Exists(LocalProvisionFolder))
-				{
-					Logger.LogDebug("Local Provision Folder {LocalProvisionFolder} not found, attempting to create...", LocalProvisionFolder);
-					Directory.CreateDirectory(LocalProvisionFolder);
-					if (Directory.Exists(LocalProvisionFolder))
-					{
-						Logger.LogDebug("Local Provision Folder {LocalProvisionFolder} created successfully.", LocalProvisionFolder);
-					}
-					else
-					{
-						throw new DirectoryNotFoundException(String.Format("Local Provision Folder {0} could not be created.", LocalProvisionFolder), null);
-					}
-				}
-
-				foreach (string Provision in Directory.EnumerateFiles(ProvisionDir, "*.mobileprovision", SearchOption.AllDirectories))
-				{
-					string LocalProvisionFile = Path.Combine(LocalProvisionFolder, Path.GetFileName(Provision));
-					bool LocalFileExists = File.Exists(LocalProvisionFile);
-					if (!LocalFileExists || File.GetLastWriteTime(LocalProvisionFile) < File.GetLastWriteTime(Provision))
-					{
-						if (LocalFileExists)
-						{
-							DestFileInfo = new FileInfo(LocalProvisionFile);
-							DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
-						}
-						File.Copy(Provision, LocalProvisionFile, true);
-						DestFileInfo = new FileInfo(LocalProvisionFile);
-						DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
-					}
-				}
-			}
-			catch (Exception Ex)
-			{
-				Logger.LogError("{Message}", Ex.ToString());
-				throw;
-			}
-		}
-
-		public bool PrepForUATPackageOrDeploy(UnrealTargetConfiguration Config, FileReference? ProjectFile, string InProjectName, string InProjectDirectory, FileReference Executable, string InEngineDir, bool bForDistribution, string CookFlavor, bool bIsDataDeploy, bool bCreateStubIPA, List<string> UPLScripts, string? BundleID, bool bBuildAsFramework)
-		{
-
 			if (BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac)
 			{
 				throw new BuildException("UEDeployIOS.PrepForUATPackageOrDeploy only supports running on the Mac");
@@ -1138,206 +657,41 @@ namespace UnrealBuildTool
 
 			string SubDir = GetTargetPlatformName();
 
-			bool bIsUnrealGame = Executable.FullName.Contains("UnrealGame");
+			bool bIsUnrealGame = Executable.FullName.Contains("UnrealGame", StringComparison.Ordinal);
 			DirectoryReference BinaryPath = Executable.Directory!;
 			string GameExeName = Executable.GetFileName();
 			string GameName = bIsUnrealGame ? "UnrealGame" : GameExeName.Split("-".ToCharArray())[0];
 			string PayloadDirectory = BinaryPath + "/Payload";
 			string AppDirectory = PayloadDirectory + "/" + GameName + ".app";
-			string CookedContentDirectory = AppDirectory + "/cookeddata";
-			string BuildDirectory = InProjectDirectory + "/Build/" + SubDir;
-			string BuildDirectory_NFL = InProjectDirectory + "/Restricted/NotForLicensees/Build/" + SubDir;
-			string IntermediateDirectory = (bIsUnrealGame ? InEngineDir : InProjectDirectory) + "/Intermediate/" + SubDir;
 
-			if (AppleExports.UseModernXcode(ProjectFile))
+			if (AppleExports.CreatingAppOnWindows(ProjectFile))
 			{
-				Logger.LogInformation("Generating plist (only step needed when deploying with Modern Xcode)");
-				AppDirectory = BinaryPath + "/" + GameExeName + ".app";
-				GeneratePList(ProjectFile, Config, InProjectDirectory, bIsUnrealGame, GameExeName, false, InProjectName, InEngineDir, AppDirectory, UPLScripts, BundleID, bBuildAsFramework);
-
-				//// for now, copy the executable into the .app
-				//if (File.Exists(AppDirectory + "/" + GameName))
-				//{
-				//	FileInfo GameFileInfo = new FileInfo(AppDirectory + "/" + GameName);
-				//	GameFileInfo.Attributes = GameFileInfo.Attributes & ~FileAttributes.ReadOnly;
-				//}
-				//// copy the GameName binary
-				//File.Copy(BinaryPath + "/" + GameExeName, AppDirectory + "/" + GameName, true);
-
-				// none of this is needed with modern xcode
-				return false;
+				return AppleOnWindowsAppMaker.PrepareForUAT(this, Config, ProjectFile, InProjectName, InProjectDirectory, InEngineDir, bCreateStubIPA, UPLScripts, BundleID, bBuildAsFramework, BinaryPath, PayloadDirectory, AppDirectory, SubDir, bIsUnrealGame, GameExeName, GameName, Logger, GetTargetPlatformName());
 			}
 
-			DirectoryReference.CreateDirectory(BinaryPath);
-			Directory.CreateDirectory(PayloadDirectory);
-			Directory.CreateDirectory(AppDirectory);
-			Directory.CreateDirectory(BuildDirectory);
-			Directory.CreateDirectory(MobileProvisionDirRef.FullName);
-
-			// create the entitlements file
-
-			// delete some old files if they exist
-			if (Directory.Exists(AppDirectory + "/_CodeSignature"))
-			{
-				Directory.Delete(AppDirectory + "/_CodeSignature", true);
-			}
-			if (File.Exists(AppDirectory + "/CustomResourceRules.plist"))
-			{
-				File.Delete(AppDirectory + "/CustomResourceRules.plist");
-			}
-			if (File.Exists(AppDirectory + "/embedded.mobileprovision"))
-			{
-				File.Delete(AppDirectory + "/embedded.mobileprovision");
-			}
-			if (File.Exists(AppDirectory + "/PkgInfo"))
-			{
-				File.Delete(AppDirectory + "/PkgInfo");
-			}
-
-			// install the provision
-			FileInfo DestFileInfo;
-			// always look for provisions in the IOS dir, even for TVOS
-			string ProvisionWithPrefix = InEngineDir + "/Build/IOS/UnrealGame.mobileprovision";
-
-			string ProjectProvision = InProjectName + ".mobileprovision";
-			if (File.Exists(Path.Combine(BuildDirectory, ProjectProvision)))
-			{
-				ProvisionWithPrefix = Path.Combine(BuildDirectory, ProjectProvision);
-			}
-			else
-			{
-				if (File.Exists(Path.Combine(BuildDirectory_NFL, ProjectProvision)))
-				{
-					ProvisionWithPrefix = Path.Combine(BuildDirectory_NFL, BuildDirectory, ProjectProvision);
-				}
-				else if (!File.Exists(ProvisionWithPrefix))
-				{
-					ProvisionWithPrefix = Path.Combine(InEngineDir, "Restricted/NotForLicensees/Build", SubDir, "UnrealGame.mobileprovision");
-				}
-			}
-			if (File.Exists(ProvisionWithPrefix))
-			{
-				Directory.CreateDirectory(MobileProvisionDirRef.FullName);
-
-				string ProjectProvisionPath = DirectoryReference.Combine(MobileProvisionDirRef, ProjectProvision).FullName;
-				if (File.Exists(ProjectProvisionPath))
-				{
-					DestFileInfo = new FileInfo(ProjectProvisionPath);
-					DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
-				}
-				File.Copy(ProvisionWithPrefix, ProjectProvisionPath, true);
-				DestFileInfo = new FileInfo(ProjectProvisionPath);
-				DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
-			}
-			if (!File.Exists(ProvisionWithPrefix) || Unreal.IsBuildMachine())
-			{
-				// copy all provisions from the game directory, the engine directory, notforlicensees directory, and, if defined, the ProvisionDirectory.
-				CopyAllProvisions(BuildDirectory, Logger);
-				CopyAllProvisions(InEngineDir + "/Build/IOS", Logger);
-				string? ProvisionDirectory = Environment.GetEnvironmentVariable("ProvisionDirectory");
-				if (!String.IsNullOrWhiteSpace(ProvisionDirectory))
-				{
-					CopyAllProvisions(ProvisionDirectory, Logger);
-				}
-			}
-
-			// install the distribution provision
-			ProvisionWithPrefix = InEngineDir + "/Build/IOS/UnrealGame_Distro.mobileprovision";
-			string ProjectDistroProvision = InProjectName + "_Distro.mobileprovision";
-			if (File.Exists(Path.Combine(BuildDirectory, ProjectDistroProvision)))
-			{
-				ProvisionWithPrefix = Path.Combine(BuildDirectory, ProjectDistroProvision);
-			}
-			else
-			{
-				if (File.Exists(Path.Combine(BuildDirectory_NFL, ProjectDistroProvision)))
-				{
-					ProvisionWithPrefix = Path.Combine(BuildDirectory_NFL, ProjectDistroProvision);
-				}
-				else if (!File.Exists(ProvisionWithPrefix))
-				{
-					ProvisionWithPrefix = Path.Combine(InEngineDir, "Restricted/NotForLicensees/Build", SubDir, "UnrealGame_Distro.mobileprovision");
-				}
-			}
-			if (File.Exists(ProvisionWithPrefix))
-			{
-				Directory.CreateDirectory(MobileProvisionDirRef.FullName);
-				
-				string InProjectProvisionPath = DirectoryReference.Combine(MobileProvisionDirRef, InProjectName, "_Distro.mobileprovision").FullName;
-				if (File.Exists(InProjectProvisionPath))
-				{
-					DestFileInfo = new FileInfo(InProjectProvisionPath);
-					DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
-				}
-				File.Copy(ProvisionWithPrefix, InProjectProvisionPath, true);
-				DestFileInfo = new FileInfo(InProjectProvisionPath);
-				DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
-			}
-
+			Logger.LogInformation("Generating plist (only step needed when deploying using Xcode)");
+			AppDirectory = BinaryPath + "/" + GameExeName + ".app";
 			GeneratePList(ProjectFile, Config, InProjectDirectory, bIsUnrealGame, GameExeName, false, InProjectName, InEngineDir, AppDirectory, UPLScripts, BundleID, bBuildAsFramework);
 
-			// ensure the destination is writable
-			if (File.Exists(AppDirectory + "/" + GameName))
-			{
-				FileInfo GameFileInfo = new FileInfo(AppDirectory + "/" + GameName);
-				GameFileInfo.Attributes &= ~FileAttributes.ReadOnly;
-			}
-
-			// copy the GameName binary
-			File.Copy(BinaryPath + "/" + GameExeName, AppDirectory + "/" + GameName, true);
-
-			//tvos support
-			if (SubDir == GetTargetPlatformName())
-			{
-				string BuildDirectoryFortvOS = InProjectDirectory + "/Build/IOS";
-				CopyLaunchScreenResources(InEngineDir, AppDirectory, BuildDirectoryFortvOS, Logger);
-			}
-			else
-			{
-				CopyLaunchScreenResources(InEngineDir, AppDirectory, BuildDirectory, Logger);
-			}
-
-			if (!bCreateStubIPA)
-			{
-				CopyCloudResources(InProjectDirectory, AppDirectory);
-
-				// copy additional engine framework assets in
-				// @todo tvos: TVOS probably needs its own assets?
-				string FrameworkAssetsPath = InEngineDir + "/Intermediate/IOS/FrameworkAssets";
-
-				// Let project override assets if they exist
-				if (Directory.Exists(InProjectDirectory + "/Intermediate/IOS/FrameworkAssets"))
-				{
-					FrameworkAssetsPath = InProjectDirectory + "/Intermediate/IOS/FrameworkAssets";
-				}
-
-				if (Directory.Exists(FrameworkAssetsPath))
-				{
-					CopyFolder(FrameworkAssetsPath, AppDirectory, true);
-				}
-
-				Directory.CreateDirectory(CookedContentDirectory);
-			}
-
-			return true;
+			return false;
 		}
 
 		public override bool PrepTargetForDeployment(TargetReceipt Receipt)
 		{
 			List<string> UPLScripts = CollectPluginDataPaths(Receipt.AdditionalProperties, Logger);
 			bool bBuildAsFramework = GetCompileAsDll(Receipt);
-			return PrepTargetForDeployment(Receipt.ProjectFile, Receipt.TargetName, Receipt.BuildProducts.First(x => x.Type == BuildProductType.Executable).Path, Receipt.Platform, Receipt.Configuration, UPLScripts, false, "", bBuildAsFramework);
+			return PrepTargetForDeployment(Receipt.ProjectFile, Receipt.TargetName, Receipt.BuildProducts.First(x => x.Type == BuildProductType.Executable).Path, Receipt.Configuration, UPLScripts, false, "", bBuildAsFramework);
 		}
 
-		public bool PrepTargetForDeployment(FileReference? ProjectFile, string TargetName, FileReference Executable, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, List<string> UPLScripts, bool bCreateStubIPA, string? BundleID, bool bBuildAsFramework)
+		public bool PrepTargetForDeployment(FileReference? ProjectFile, string TargetName, FileReference Executable, UnrealTargetConfiguration Configuration, List<string> UPLScripts, bool bCreateStubIPA, string? BundleID, bool bBuildAsFramework)
 		{
 			string GameName = TargetName;
 			string ProjectDirectory = (DirectoryReference.FromFile(ProjectFile) ?? Unreal.EngineDirectory).FullName;
-			bool bIsUnrealGame = GameName.Contains("UnrealGame");
+			bool bIsUnrealGame = GameName.Contains("UnrealGame", StringComparison.Ordinal);
 
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac && Environment.GetEnvironmentVariable("UBT_NO_POST_DEPLOY") != "true")
 			{
-				return PrepForUATPackageOrDeploy(Configuration, ProjectFile, GameName, ProjectDirectory, Executable, "../../Engine", bForDistribution, "", false, bCreateStubIPA, UPLScripts, BundleID, bBuildAsFramework);
+				return PrepForUATPackageOrDeploy(Configuration, ProjectFile, GameName, ProjectDirectory, Executable, "../../Engine", bCreateStubIPA, UPLScripts, BundleID, bBuildAsFramework);
 			}
 			else
 			{
@@ -1370,65 +724,6 @@ namespace UnrealBuildTool
 				}
 			}
 			return PluginExtras;
-		}
-
-		public static void SafeFileCopy(FileInfo SourceFile, string DestinationPath, bool bOverwrite)
-		{
-			FileInfo DI = new FileInfo(DestinationPath);
-			if (DI.Exists && bOverwrite)
-			{
-				DI.IsReadOnly = false;
-				DI.Delete();
-			}
-
-			Directory.CreateDirectory(Path.GetDirectoryName(DestinationPath)!);
-			SourceFile.CopyTo(DestinationPath, bOverwrite);
-
-			FileInfo DI2 = new FileInfo(DestinationPath);
-			if (DI2.Exists)
-			{
-				DI2.IsReadOnly = false;
-			}
-		}
-
-		protected void CopyFiles(string SourceDirectory, string DestinationDirectory, string TargetFiles, bool bOverwrite = false)
-		{
-			DirectoryInfo SourceFolderInfo = new DirectoryInfo(SourceDirectory);
-			if (SourceFolderInfo.Exists)
-			{
-				FileInfo[] SourceFiles = SourceFolderInfo.GetFiles(TargetFiles);
-				foreach (FileInfo SourceFile in SourceFiles)
-				{
-					string DestinationPath = Path.Combine(DestinationDirectory, SourceFile.Name);
-					SafeFileCopy(SourceFile, DestinationPath, bOverwrite);
-				}
-			}
-		}
-
-		protected void CopyFolder(string SourceDirectory, string DestinationDirectory, bool bOverwrite = false, FilenameFilter? Filter = null)
-		{
-			Directory.CreateDirectory(DestinationDirectory);
-			RecursiveFolderCopy(new DirectoryInfo(SourceDirectory), new DirectoryInfo(DestinationDirectory), bOverwrite, Filter);
-		}
-
-		private static void RecursiveFolderCopy(DirectoryInfo SourceFolderInfo, DirectoryInfo DestFolderInfo, bool bOverwrite = false, FilenameFilter? Filter = null)
-		{
-			foreach (FileInfo SourceFileInfo in SourceFolderInfo.GetFiles())
-			{
-				string DestinationPath = Path.Combine(DestFolderInfo.FullName, SourceFileInfo.Name);
-				if (Filter != null && !Filter(DestinationPath))
-				{
-					continue;
-				}
-				SafeFileCopy(SourceFileInfo, DestinationPath, bOverwrite);
-			}
-
-			foreach (DirectoryInfo SourceSubFolderInfo in SourceFolderInfo.GetDirectories())
-			{
-				string DestFolderName = Path.Combine(DestFolderInfo.FullName, SourceSubFolderInfo.Name);
-				Directory.CreateDirectory(DestFolderName);
-				RecursiveFolderCopy(SourceSubFolderInfo, new DirectoryInfo(DestFolderName), bOverwrite);
-			}
 		}
 	}
 }

@@ -18,6 +18,7 @@
 #include "Graph/PCGPinDependencyExpression.h"
 
 #include "HAL/IConsoleManager.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/ScopeRWLock.h"
 
 namespace PCGGraphCompiler
@@ -79,7 +80,7 @@ UPCGComputeGraph* FPCGGraphCompilerCache::GetCompiledComputeGraph(const UPCGGrap
 {
 #if WITH_EDITOR
 	{
-		FReadScopeLock Lock(GraphToTaskMapLock);
+		PCG::TSharedScopeLock ReadLock(GraphToTaskMapLock);
 
 		if (TMap<uint32, TArray<TObjectPtr<UPCGComputeGraph>>>* GridSizeToComputeGraphs = TopGraphToComputeGraphMap.Find(InGraph))
 		{
@@ -94,7 +95,7 @@ UPCGComputeGraph* FPCGGraphCompilerCache::GetCompiledComputeGraph(const UPCGGrap
 	}
 #else
 	// Cannot compile compute graphs outside of editor, so we always look for cooked compute graphs.
-	const UPCGGraphCompilationData* CookedData = InGraph ? InGraph->GetCookedCompilationData() : nullptr;
+	const UPCGGraphCompilationData* CookedData = InGraph ? InGraph->GetCookedCompilationData().Get() : nullptr;
 
 	if (CookedData)
 	{
@@ -113,7 +114,7 @@ UPCGComputeGraph* FPCGGraphCompilerCache::GetCompiledComputeGraph(const UPCGGrap
 #if WITH_EDITOR
 void FPCGGraphCompilerCache::RemoveFromCache(UPCGGraph* InGraph)
 {
-	UE_LOG(LogPCG, Verbose, TEXT("FPCGGraphCompilerCache::RemoveFromCache '%s'"), *InGraph->GetName());
+	UE_LOGF(LogPCG, Verbose, "FPCGGraphCompilerCache::RemoveFromCache '%ls'", *InGraph->GetName());
 
 	check(InGraph);
 	RemoveFromCacheRecursive(InGraph);
@@ -122,7 +123,7 @@ void FPCGGraphCompilerCache::RemoveFromCache(UPCGGraph* InGraph)
 void FPCGGraphCompilerCache::RemoveFromCacheRecursive(UPCGGraph* InGraph)
 {
 	{
-		FWriteScopeLock Lock(GraphToTaskMapLock);
+		PCG::TUniqueScopeLock WriteLock(GraphToTaskMapLock);
 		GraphToTaskMap.Remove(InGraph);
 		GraphToStackContextMap.Remove(InGraph);
 		TopGraphToTaskMap.Remove(InGraph);
@@ -133,7 +134,7 @@ void FPCGGraphCompilerCache::RemoveFromCacheRecursive(UPCGGraph* InGraph)
 	TArray<UPCGGraph*> ParentGraphs;
 
 	{
-		FScopeLock Lock(&GraphDependenciesLock);
+		PCG::TScopeLock Lock(GraphDependenciesLock);
 		GraphDependencies.MultiFind(InGraph, ParentGraphs);
 		GraphDependencies.Remove(InGraph);
 	}
@@ -147,6 +148,7 @@ void FPCGGraphCompilerCache::RemoveFromCacheRecursive(UPCGGraph* InGraph)
 
 TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTaskId& NextId, FPCGStackContext& InOutStackContext)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompiler::CompileGraph);
 	if (!InGraph)
 	{
 		return TArray<FPCGGraphTask>();
@@ -261,7 +263,7 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 					}
 					else
 					{
-						UE_LOG(LogPCG, Warning, TEXT("Invalid inbound edge on subgraph"));
+						UE_LOGFMT(LogPCG, Warning, "Invalid inbound edge on subgraph");
 					}
 				}
 			}
@@ -336,7 +338,7 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 				{
 					if (!InboundEdge->IsValid())
 					{
-						UE_LOG(LogPCG, Warning, TEXT("Unbound inbound edge"));
+						UE_LOGFMT(LogPCG, Warning, "Unbound inbound edge");
 						continue;
 					}
 
@@ -347,7 +349,7 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 					}
 					else
 					{
-						UE_LOG(LogPCG, Error, TEXT("Inconsistent node linkage on node '%s'"), *Node->GetFName().ToString());
+						UE_LOGFMT(LogPCG, Error, "Inconsistent node linkage on node '{Node}'", FSoftObjectPath(Node));
 						return TArray<FPCGGraphTask>();
 					}
 				}
@@ -364,7 +366,7 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 			{
 				if (!OutboundEdge->IsValid())
 				{
-					UE_LOG(LogPCG, Warning, TEXT("Unbound outbound edge"));
+					UE_LOGFMT(LogPCG, Warning, "Unbound outbound edge");
 					continue;
 				}
 
@@ -402,16 +404,17 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 
 void FPCGGraphCompiler::Compile(UPCGGraph* InGraph)
 {
-	bool bAlreadyCached = false;
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompiler::Compile);
 
+	bool bAlreadyCached = false;
 	{
-		FReadScopeLock Lock(Cache.GraphToTaskMapLock);
+		PCG::TSharedScopeLock ReadLock(Cache.GraphToTaskMapLock);
 		bAlreadyCached = Cache.GraphToTaskMap.Contains(InGraph);
 	}
 
 #if !WITH_EDITOR
 	// Don't need to compile if the tasks are already cooked.
-	const UPCGGraphCompilationData* CookedData = InGraph ? InGraph->GetCookedCompilationData() : nullptr;
+	const UPCGGraphCompilationData* CookedData = InGraph ? InGraph->GetCookedCompilationData().Get() : nullptr;
 
 	if (CookedData)
 	{
@@ -435,7 +438,7 @@ void FPCGGraphCompiler::Compile(UPCGGraph* InGraph)
 	// Store back the results in the cache if it's valid
 	if (!CompiledTasks.IsEmpty())
 	{
-		FWriteScopeLock Lock(Cache.GraphToTaskMapLock);
+		PCG::TUniqueScopeLock WriteLock(Cache.GraphToTaskMapLock);
 		if (!Cache.GraphToTaskMap.Contains(InGraph))
 		{
 			Cache.GraphToTaskMap.Add(InGraph, MoveTemp(CompiledTasks));
@@ -447,7 +450,7 @@ void FPCGGraphCompiler::Compile(UPCGGraph* InGraph)
 TArray<FPCGGraphTask> FPCGGraphCompiler::GetPrecompiledTasks(const UPCGGraph* InGraph, uint32 GenerationGridSize, FPCGStackContext& OutStackContext, bool bIsTopGraph) const
 {
 	// Get compiled tasks in a threadsafe way
-	FReadScopeLock ReadLock(Cache.GraphToTaskMapLock);
+	PCG::TSharedScopeLock ReadLock(Cache.GraphToTaskMapLock);
 
 	const TArray<FPCGGraphTask>* ExistingTasks = nullptr;
 	if (bIsTopGraph)
@@ -477,11 +480,11 @@ UPCGComputeGraph* FPCGGraphCompiler::GetComputeGraph(const UPCGGraph* InGraph, u
 }
 
 void FPCGGraphCompiler::ResolveGridSizes(
-	EPCGHiGenGrid GenerationGrid,
+	uint32 GenerationGrid,
 	const TArray<FPCGGraphTask>& CompiledTasks,
 	const FPCGStackContext& StackContext,
-	EPCGHiGenGrid GenerationDefaultGrid,
-	TArray<EPCGHiGenGrid>& InOutTaskGenerationGrid)
+	uint32 GenerationDefaultGrid,
+	TArray<uint32>& InOutTaskGenerationGrid)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompiler::ResolveGridSizes);
 
@@ -503,8 +506,8 @@ void FPCGGraphCompiler::ResolveGridSizes(
 
 void FPCGGraphCompiler::CreateGridLinkages(
 	UPCGGraph* InGraph,
-	EPCGHiGenGrid InGenerationGrid,
-	TArray<EPCGHiGenGrid>& InOutTaskGenerationGrid,
+	uint32 InGenerationGrid,
+	TArray<uint32>& InOutTaskGenerationGrid,
 	TArray<FPCGGraphTask>& InOutCompiledTasks,
 	const FPCGStackContext& InStackContext,
 	bool bIsCooking)
@@ -524,7 +527,7 @@ void FPCGGraphCompiler::CreateGridLinkages(
 	const int32 NumCompiledTasksBefore = InOutCompiledTasks.Num();
 	for (FPCGTaskId TaskId = 0; TaskId < NumCompiledTasksBefore; ++TaskId)
 	{
-		const EPCGHiGenGrid GraphGenerationGrid = InOutTaskGenerationGrid[TaskId];
+		const uint32 GraphGenerationGrid = InOutTaskGenerationGrid[TaskId];
 
 		for (int32 InputIndex = 0; InputIndex < InOutCompiledTasks[TaskId].Inputs.Num(); ++InputIndex)
 		{
@@ -545,10 +548,10 @@ void FPCGGraphCompiler::CreateGridLinkages(
 				continue;
 			}
 
-			const EPCGHiGenGrid InputGraphGenerationGrid = InOutTaskGenerationGrid[TaskInput.TaskId];
+			const uint32 InputGraphGenerationGrid = InOutTaskGenerationGrid[TaskInput.TaskId];
 			// Register linkage task if grid sizes don't match - either way! This allows us to generate an execution-time error if going from
 			// small grid to large grid.
-			if (InputGraphGenerationGrid != EPCGHiGenGrid::Uninitialized && InputGraphGenerationGrid > GraphGenerationGrid)
+			if (InputGraphGenerationGrid != PCGHiGenGrid::UninitializedGridSize() && InputGraphGenerationGrid > GraphGenerationGrid)
 			{
 				// Build a string identifier for the data
 				FString ResourceKey;
@@ -576,25 +579,8 @@ void FPCGGraphCompiler::CreateGridLinkages(
 
 				LinkTask.Inputs.Emplace(TaskInput.TaskId, UpstreamPinProps, DownstreamPinProps);
 
-				const EPCGHiGenGrid FromGrid = InOutTaskGenerationGrid[TaskInput.TaskId];
-				const EPCGHiGenGrid ToGrid = InOutTaskGenerationGrid[TaskId];
-
-				// This lambda runs at execution time and attempts to retrieve the data from a larger grid. Capture by value is intentional.
-				auto GridLinkageOperation = [FromGrid, ToGrid, ResourceKey, InGenerationGrid, UpstreamPinLabel=UpstreamPinProps.Label](FPCGContext* InContext)
-				{
-					return PCGGraphExecutor::ExecuteGridLinkage(
-						InGenerationGrid,
-						FromGrid,
-						ToGrid,
-						ResourceKey,
-						UpstreamPinLabel,
-						static_cast<FPCGGridLinkageContext*>(InContext));
-				};
-
-				FPCGGenericElement::FContextAllocator ContextAllocator = [](const FPCGInitializeElementParams&)
-				{
-					return new FPCGGridLinkageContext();
-				};
+				const uint32 FromGrid = InOutTaskGenerationGrid[TaskInput.TaskId];
+				const uint32 ToGrid = InOutTaskGenerationGrid[TaskId];
 
 #if WITH_EDITOR
 				if (bIsCooking)
@@ -612,7 +598,7 @@ void FPCGGraphCompiler::CreateGridLinkages(
 				else
 #endif
 				{
-					LinkTask.Element = MakeShared<PCGGraphExecutor::FPCGGridLinkageElement>(GridLinkageOperation, ContextAllocator, FromGrid, ToGrid, InGenerationGrid, ResourceKey, UpstreamPin);
+					LinkTask.Element = MakeShared<PCGGraphExecutor::FPCGGridLinkageElement>(FromGrid, ToGrid, InGenerationGrid, ResourceKey, UpstreamPin);
 				}
 
 				// Now splice in the new task - redirect the downstream task to grab its input from the link task.
@@ -621,21 +607,22 @@ void FPCGGraphCompiler::CreateGridLinkages(
 				// Set the task input's UpstreamPin so that it has the correct type.
 				InOutCompiledTasks[TaskId].Inputs[InputIndex].UpstreamPin = UpstreamPinProps;
 
-				// The link needs to execute at both FROM grid size (store) and TO grid size (retrieve).
-				InOutTaskGenerationGrid.Add(FromGrid | ToGrid);
+				// The link executes at both FROM grid size (store) and TO grid size (retrieve). Just store from grid size here - the task culling lambda checks for
+				// grind links and checks both grid sizes.
+				InOutTaskGenerationGrid.Add(FromGrid);
 			}
 		}
 	}
 }
 
-EPCGHiGenGrid FPCGGraphCompiler::CalculateGridRecursive(
+uint32 FPCGGraphCompiler::CalculateGridRecursive(
 	FPCGTaskId InTaskId,
-	EPCGHiGenGrid GenerationDefaultGrid,
+	uint32 GenerationDefaultGrid,
 	const FPCGStackContext& InStackContext,
 	const TArray<FPCGGraphTask>& InCompiledTasks,
-	TArray<EPCGHiGenGrid>& InOutTaskGenerationGrid)
+	TArray<uint32>& InOutTaskGenerationGrid)
 {
-	if (InOutTaskGenerationGrid[InTaskId] != EPCGHiGenGrid::Uninitialized)
+	if (InOutTaskGenerationGrid[InTaskId] != PCGHiGenGrid::UninitializedGridSize())
 	{
 		return InOutTaskGenerationGrid[InTaskId];
 	}
@@ -648,12 +635,12 @@ EPCGHiGenGrid FPCGGraphCompiler::CalculateGridRecursive(
 	const UPCGSettings* Settings = Node ? Node->GetSettings() : nullptr;
 	const UPCGHiGenGridSizeSettings* GridSizeSettings = Cast<UPCGHiGenGridSizeSettings>(Settings);
 
-	EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized;
+	uint32 GridSize = PCGHiGenGrid::UninitializedGridSize();
 
 	// Grid Size nodes in the top graph set the execution grid level.
 	if (GridSizeSettings && GridSizeSettings->bEnabled && bTopLevelGraph)
 	{
-		Grid = FMath::Min(GenerationDefaultGrid, GridSizeSettings->GetGrid());
+		GridSize = FMath::Min(GenerationDefaultGrid, GridSizeSettings->GetScaledGridSize());
 	}
 	else
 	{
@@ -662,36 +649,36 @@ EPCGHiGenGrid FPCGGraphCompiler::CalculateGridRecursive(
 			if (bTopLevelGraph)
 			{
 				// Tasks with no inputs in top graph get prescribed the default generation grid.
-				Grid = GenerationDefaultGrid;
+				GridSize = GenerationDefaultGrid;
 			}
 			else
 			{
 				// Tasks with no inputs in a subgraph should execute on the same grid as the subgraph node task.
 				check(InCompiledTasks[InTaskId].ParentId != InvalidPCGTaskId);
-				Grid = CalculateGridRecursive(InCompiledTasks[InTaskId].ParentId, GenerationDefaultGrid, InStackContext, InCompiledTasks, InOutTaskGenerationGrid);
+				GridSize = CalculateGridRecursive(InCompiledTasks[InTaskId].ParentId, GenerationDefaultGrid, InStackContext, InCompiledTasks, InOutTaskGenerationGrid);
 			}
 		}
 		else
 		{
 			// This task has inputs. Grid of this task is minimum of all input grids. We can link in data from a larger grid, but
 			// not from a finer grid (this goes against hierarchy).
-			Grid = EPCGHiGenGrid::Unbounded;
+			GridSize = PCGHiGenGrid::UnboundedGridSize();
 			for (FPCGGraphTaskInput InputTask : InCompiledTasks[InTaskId].Inputs)
 			{
-				const EPCGHiGenGrid InputGrid = CalculateGridRecursive(InputTask.TaskId, GenerationDefaultGrid, InStackContext, InCompiledTasks, InOutTaskGenerationGrid);
-				if (PCGHiGenGrid::IsValidGrid(InputGrid))
+				const uint32 InputGridSize = CalculateGridRecursive(InputTask.TaskId, GenerationDefaultGrid, InStackContext, InCompiledTasks, InOutTaskGenerationGrid);
+				if (PCGHiGenGrid::IsValidGridSize(InputGridSize))
 				{
-					Grid = FMath::Min(InputGrid, Grid);
+					GridSize = FMath::Min(InputGridSize, GridSize);
 				}
 			}
 		}
 	}
 
-	ensure(Grid != EPCGHiGenGrid::Uninitialized);
+	ensure(GridSize != PCGHiGenGrid::UninitializedGridSize());
 
-	InOutTaskGenerationGrid[InTaskId] = Grid;
+	InOutTaskGenerationGrid[InTaskId] = GridSize;
 
-	return Grid;
+	return GridSize;
 }
 
 bool FPCGGraphCompiler::CalculateStaticallyActiveRecursive(FPCGTaskId InTaskId, const TArray<FPCGGraphTask>& InCompiledTasks, TMap<FPCGTaskId, bool>& InOutTaskIdToActiveFlag)
@@ -981,7 +968,7 @@ void FPCGGraphCompiler::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FCPGGraphCompiler::AddReferencedObjects);
 
-	FReadScopeLock Lock(Cache.GraphToTaskMapLock);
+	PCG::TSharedScopeLock ReadLock(Cache.GraphToTaskMapLock);
 
 	for (TPair<UPCGGraph*, TMap<uint32, TArray<TObjectPtr<UPCGComputeGraph>>>>& GraphToGridSizes : Cache.TopGraphToComputeGraphMap)
 	{
@@ -1109,6 +1096,8 @@ void FPCGGraphCompiler::PostCullStackCleanup(TArray<FPCGGraphTask>& InCompiledTa
 
 void FPCGGraphCompiler::CalculateDynamicActivePinDependencies(FPCGTaskId InTaskId, TArray<FPCGGraphTask>& InOutCompiledTasks)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompiler::CalculateDynamicActivePinDependencies);
+
 	if (!ensure(InOutCompiledTasks.IsValidIndex(InTaskId)))
 	{
 		return;
@@ -1116,9 +1105,9 @@ void FPCGGraphCompiler::CalculateDynamicActivePinDependencies(FPCGTaskId InTaskI
 
 	auto LogTooManyOutputPinsWarning = [](const UPCGNode* InUpstreamNode)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Number of output pins (%d) on node %s exceeded maximum limit (%d) for dynamic node culling. "
-			"Dynamic culling will not function for this node's output pins."),
-			InUpstreamNode->GetOutputPins().Num(), *InUpstreamNode->GetName(), PCGPinIdHelpers::MaxOutputPins);
+		UE_LOGFMT(LogPCG, Warning, "Number of output pins ({OutputPinCount}) on node {NodeName} exceeded maximum limit ({Limit}) for dynamic node culling. "
+			"Dynamic culling will not function for this node's output pins.",
+			InUpstreamNode->GetOutputPins().Num(), InUpstreamNode->GetName(), PCGPinIdHelpers::MaxOutputPins);
 	};
 
 	const UPCGNode* Node = InOutCompiledTasks[InTaskId].Node;
@@ -1129,17 +1118,31 @@ void FPCGGraphCompiler::CalculateDynamicActivePinDependencies(FPCGTaskId InTaskI
 
 	for (const FPCGGraphTaskInput& Input : InOutCompiledTasks[InTaskId].Inputs)
 	{
-		if (!Node || !Input.DownstreamPin.IsSet())
+		if (!Input.DownstreamPin.IsSet())
 		{
 			continue;
 		}
 
-		const UPCGPin* InputPin = Node->GetInputPin(Input.DownstreamPin.GetValue().Label);
-
-		// Consider only primary input pins in this pass.
-		if (!InputPin || !Node->IsInputPinRequiredByExecution(InputPin))
+		if (Node)
 		{
-			continue;
+			const UPCGPin* InputPin = Node->GetInputPin(Input.DownstreamPin.GetValue().Label);
+
+			// Consider only primary input pins in this pass.
+			if (!InputPin || !Node->IsInputPinRequiredByExecution(InputPin))
+			{
+				continue;
+			}
+		}
+		else
+		{
+			// For ComputeGraph tasks (Node=nullptr), the node's settings are unavailable so we cannot call
+			// IsInputPinRequiredByExecution. Fall back to the downstream pin's own PinStatus: pins explicitly
+			// marked Required (e.g. exec dep pins with bExecutionDependencyRequired=true) are treated as
+			// required by execution. Normal/Advanced pins fall through to the disjunction pass below.
+			if (!Input.DownstreamPin.GetValue().IsRequiredPin())
+			{
+				continue;
+			}
 		}
 
 		const UPCGNode* UpstreamNode = InOutCompiledTasks[Input.TaskId].Node;
@@ -1203,25 +1206,30 @@ void FPCGGraphCompiler::CalculateDynamicActivePinDependencies(FPCGTaskId InTaskI
 				const UPCGNode* UpstreamNode = InOutCompiledTasks[Input.TaskId].Node;
 				if (!UpstreamNode)
 				{
-					continue;
+					// Upstream is a ComputeGraph task (Node=nullptr). We cannot resolve a pin index from its virtual output pins, so fall back
+					// to a pin-less dependency. This ensures that if the ComputeGraph task is dynamically culled, the culling propagates to
+					// this task as well (CullInactiveDownstreamNodes adds NodeIdToPinId for culled tasks).
+					PinDependency.AddPinDependency(PCGPinIdHelpers::NodeIdToPinId(Input.TaskId));
 				}
-
-				if (UpstreamNode->GetOutputPins().Num() > PCGPinIdHelpers::MaxOutputPins)
+				else
 				{
-					LogTooManyOutputPinsWarning(UpstreamNode);
-					continue;
-				}
+					if (UpstreamNode->GetOutputPins().Num() > PCGPinIdHelpers::MaxOutputPins)
+					{
+						LogTooManyOutputPinsWarning(UpstreamNode);
+						continue;
+					}
 
-				const int PinIndex = UpstreamNode->GetOutputPins().IndexOfByPredicate([&Input](const UPCGPin* InPin)
-				{
-					return InPin->Properties == Input.UpstreamPin.GetValue();
-				});
+					const int PinIndex = UpstreamNode->GetOutputPins().IndexOfByPredicate([&Input](const UPCGPin* InPin)
+					{
+						return InPin->Properties.Label == Input.UpstreamPin.GetValue().Label;
+					});
 
-				if (PinIndex != INDEX_NONE)
-				{
-					check(PinIndex < PCGPinIdHelpers::MaxOutputPins);
+					if (PinIndex != INDEX_NONE)
+					{
+						check(PinIndex < PCGPinIdHelpers::MaxOutputPins);
 
-					PinDependency.AddPinDependency(PCGPinIdHelpers::NodeIdAndPinIndexToPinId(Input.TaskId, PinIndex));
+						PinDependency.AddPinDependency(PCGPinIdHelpers::NodeIdAndPinIndexToPinId(Input.TaskId, PinIndex));
+					}
 				}
 			}
 			else
@@ -1237,6 +1245,9 @@ void FPCGGraphCompiler::CalculateDynamicActivePinDependencies(FPCGTaskId InTaskI
 
 TArray<FPCGGraphTask> FPCGGraphCompiler::GetCompiledTasks(UPCGGraph* InGraph, uint32 GenerationGridSize, FPCGStackContext& OutStackContext, bool bIsTopGraph)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompiler::GetCompiledTasks);
+	UE_LOG_CONTEXT("PCGGraph", FSoftObjectPath(InGraph));
+	
 #if !WITH_EDITOR
 	// In standalone builds, try using cooked tasks first.
 	if (InGraph)
@@ -1268,7 +1279,7 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::GetCompiledTasks(UPCGGraph* InGraph, ui
 		CompileTopGraph(InGraph, GenerationGridSize);
 
 		// Get compiled tasks in a threadsafe way
-		FReadScopeLock Lock(Cache.GraphToTaskMapLock);
+		PCG::TSharedScopeLock ReadLock(Cache.GraphToTaskMapLock);
 		const TMap<uint32, TArray<FPCGGraphTask>>* GridSizeToCompiledGraph = Cache.TopGraphToTaskMap.Find(InGraph);
 		const TArray<FPCGGraphTask>* Tasks = GridSizeToCompiledGraph ? GridSizeToCompiledGraph->Find(GenerationGridSize) : nullptr;
 
@@ -1290,7 +1301,7 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::GetCompiledTasks(UPCGGraph* InGraph, ui
 		Compile(InGraph);
 
 		// Get compiled tasks in a threadsafe way
-		FReadScopeLock Lock(Cache.GraphToTaskMapLock);
+		PCG::TSharedScopeLock ReadLock(Cache.GraphToTaskMapLock);
 		if (TArray<FPCGGraphTask>* Tasks = Cache.GraphToTaskMap.Find(InGraph))
 		{
 			CompiledTasks = *Tasks;
@@ -1327,10 +1338,11 @@ void FPCGGraphCompiler::OffsetNodeIds(TArray<FPCGGraphTask>& Tasks, FPCGTaskId O
 
 void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGridSize)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompiler::CompileTopGraph);
 	bool bAlreadyCached = false;
 
 	{
-		FReadScopeLock Lock(Cache.GraphToTaskMapLock);
+		PCG::TSharedScopeLock ReadLock(Cache.GraphToTaskMapLock);
 		const TMap<uint32, TArray<FPCGGraphTask>>* GridSizeToCompiledGraph = Cache.TopGraphToTaskMap.Find(InGraph);
 		bAlreadyCached = GridSizeToCompiledGraph && GridSizeToCompiledGraph->Contains(GenerationGridSize);
 	}
@@ -1340,7 +1352,7 @@ void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGri
 		return;
 	}
 
-	UE_LOG(LogPCG, Verbose, TEXT("FPCGGraphCompiler::CompileTopGraph '%s' grid: %u"), *InGraph->GetName(), GenerationGridSize);
+	UE_LOGF(LogPCG, Verbose, "FPCGGraphCompiler::CompileTopGraph '%ls' grid: %u", *InGraph->GetName(), GenerationGridSize);
 
 	// Build from non-top tasks
 	FPCGStackContext StackContext;
@@ -1354,8 +1366,23 @@ void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGri
 
 	if (PCGGraphCompiler::CVarEnableTaskStaticCulling.GetValueOnAnyThread())
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(TaskStaticCulling);
+
 		// Remove reroute nodes before execution grid setup, as grid linkages need final nodes to connect from/to.
-		CullTasks(CompiledTasks, /*bAddPassthroughWires=*/true, [](const FPCGGraphTask& InTask) { return InTask.Node && Cast<UPCGRerouteSettings>(InTask.Node->GetSettings()) && InTask.Node->HasInboundEdges(); });
+		// Note that reroutes nodes won't be culled if they have no inbound edges or are marked for debug.
+		auto RerouteCullTasks = [](const FPCGGraphTask& InTask) -> bool
+		{
+			if (const UPCGRerouteSettings* Settings = InTask.Node ? Cast<UPCGRerouteSettings>(InTask.Node->GetSettings()) : nullptr)
+			{
+				return InTask.Node->HasInboundEdges() && !Settings->bDebug;
+			}
+			else
+			{
+				return false;
+			}
+		};
+
+		CullTasks(CompiledTasks, /*bAddPassthroughWires=*/true, RerouteCullTasks);
 
 		// Cull inactive branches downstream of branch nodes with static selection values.
 		CullTasksStaticInactive(CompiledTasks);
@@ -1364,22 +1391,39 @@ void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGri
 		// TODO - we could add an else branch for higen disabled that culls the grid size nodes.
 		if (InGraph->IsHierarchicalGenerationEnabled() && GenerationGridSize != PCGHiGenGrid::UninitializedGridSize())
 		{
-			const EPCGHiGenGrid GenerationGrid = PCGHiGenGrid::GridSizeToGrid(GenerationGridSize);
-			const EPCGHiGenGrid DefaultGrid = PCGHiGenGrid::GridSizeToGrid(InGraph->GetDefaultGridSize());
+			const uint32 DefaultGrid = InGraph->GetDefaultGridSize();
 
 			// Propagate grid size nodes through the graph to determine which grid size each task should execute on.
-			TArray<EPCGHiGenGrid> TaskGenerationGrid;
+			TArray<uint32> TaskGenerationGrid;
 			TaskGenerationGrid.SetNumZeroed(CompiledTasks.Num());
-			ResolveGridSizes(GenerationGrid, CompiledTasks, StackContext, DefaultGrid, TaskGenerationGrid);
+			ResolveGridSizes(GenerationGridSize, CompiledTasks, StackContext, DefaultGrid, TaskGenerationGrid);
 
 			// Create linkage tasks for edges that cross from large grid to small grid tasks.
-			CreateGridLinkages(InGraph, GenerationGrid, TaskGenerationGrid, CompiledTasks, StackContext, bIsCooking);
+			CreateGridLinkages(InGraph, GenerationGridSize, TaskGenerationGrid, CompiledTasks, StackContext, bIsCooking);
 
 			// Cull any task that should not execute on the current grid.
-			CullTasks(CompiledTasks, /*bAddPassthroughWires=*/false, [GenerationGrid, &TaskGenerationGrid](const FPCGGraphTask& InTask)
+			CullTasks(CompiledTasks, /*bAddPassthroughWires=*/false, [GenerationGridSize, &TaskGenerationGrid](const FPCGGraphTask& InTask)
 			{
-				const EPCGHiGenGrid TaskGrid = TaskGenerationGrid[InTask.NodeId];
-				return TaskGrid != EPCGHiGenGrid::Uninitialized && !(TaskGrid & GenerationGrid);
+				const uint32 TaskGridSize = TaskGenerationGrid[InTask.NodeId];
+				if (TaskGridSize == PCGHiGenGrid::UninitializedGridSize())
+				{
+					// Don't cull if no grid size set.
+					return false;
+				}
+
+				if (InTask.Element && InTask.Element->IsGridLinkage()) // Non-cooking case
+				{
+					PCGGraphExecutor::FPCGGridLinkageElement* LinkElement = static_cast<PCGGraphExecutor::FPCGGridLinkageElement*>(InTask.Element.Get());
+					return LinkElement->GetFromGridSize() != GenerationGridSize && LinkElement->GetToGridSize() != GenerationGridSize;
+				}
+				else if (const UPCGGridLinkageSettings* GridLinkSettings = Cast<UPCGGridLinkageSettings>(InTask.CookedSettings)) // Cooking case
+				{
+					return GridLinkSettings->FromGrid != GenerationGridSize && GridLinkSettings->ToGrid != GenerationGridSize;
+				}
+				else
+				{
+					return TaskGridSize != GenerationGridSize;
+				}
 			});
 		}
 	}
@@ -1406,7 +1450,7 @@ void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGri
 
 		if (CountBefore > CompiledTasks.Num())
 		{
-			UE_LOG(LogPCG, Warning, TEXT("One or more GPU nodes were culled from the graph!"));
+			UE_LOGFMT(LogPCG, Warning, "One or more GPU nodes were culled from the graph!");
 		}
 	}
 
@@ -1514,7 +1558,7 @@ void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGri
 	}
 
 	// Store back the results in the cache
-	Cache.GraphToTaskMapLock.WriteLock();
+	PCG::TUniqueScopeLock WriteLock(Cache.GraphToTaskMapLock);
 	TMap<uint32, TArray<FPCGGraphTask>>& TasksPerGenerationGrid = Cache.TopGraphToTaskMap.FindOrAdd(InGraph);
 	if (!TasksPerGenerationGrid.Contains(GenerationGridSize))
 	{
@@ -1526,13 +1570,12 @@ void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGri
 	{
 		StackContextPerGenerationGrid.Add(GenerationGridSize, MoveTemp(StackContext));
 	}
-	Cache.GraphToTaskMapLock.WriteUnlock();
 }
 
 FPCGElementPtr FPCGGraphCompiler::GetSharedTrivialElement()
 {
 	{
-		FReadScopeLock Lock(SharedTrivialElementLock);
+		PCG::TSharedScopeLock ReadLock(SharedTrivialElementLock);
 
 		if (SharedTrivialElement)
 		{
@@ -1540,7 +1583,7 @@ FPCGElementPtr FPCGGraphCompiler::GetSharedTrivialElement()
 		}
 	}
 
-	FWriteScopeLock Lock(SharedTrivialElementLock);
+	PCG::TUniqueScopeLock WriteLock(SharedTrivialElementLock);
 
 	if (!SharedTrivialElement)
 	{
@@ -1553,7 +1596,7 @@ FPCGElementPtr FPCGGraphCompiler::GetSharedTrivialElement()
 FPCGElementPtr FPCGGraphCompiler::GetSharedGatherElement()
 {
 	{
-		FReadScopeLock Lock(SharedGatherElementLock);
+		PCG::TSharedScopeLock ReadLock(SharedGatherElementLock);
 
 		if (SharedGatherElement)
 		{
@@ -1561,7 +1604,7 @@ FPCGElementPtr FPCGGraphCompiler::GetSharedGatherElement()
 		}
 	}
 
-	FWriteScopeLock Lock(SharedGatherElementLock);
+	PCG::TUniqueScopeLock WriteLock(SharedGatherElementLock);
 
 	if (!SharedGatherElement)
 	{
@@ -1574,16 +1617,16 @@ FPCGElementPtr FPCGGraphCompiler::GetSharedGatherElement()
 FPCGElementPtr FPCGGraphCompiler::GetSharedTrivialPostGraphElement()
 {
 	{
-		FReadScopeLock Lock(SharedTrivialPostGraphElementLock);
-
+		PCG::TSharedScopeLock ReadLock(SharedTrivialPostGraphElementLock);
+		
 		if (SharedTrivialPostGraphElement)
 		{
 			return SharedTrivialPostGraphElement;
 		}
 	}
 
-	FWriteScopeLock Lock(SharedTrivialPostGraphElementLock);
-
+	PCG::TUniqueScopeLock WriteLock(SharedTrivialPostGraphElementLock);
+	
 	if (!SharedTrivialPostGraphElement)
 	{
 		SharedTrivialPostGraphElement = MakeShared<FPCGTrivialElement>();
@@ -1594,7 +1637,7 @@ FPCGElementPtr FPCGGraphCompiler::GetSharedTrivialPostGraphElement()
 
 void FPCGGraphCompiler::ClearCache()
 {
-	FWriteScopeLock Lock(Cache.GraphToTaskMapLock);
+	PCG::TUniqueScopeLock WriteLock(Cache.GraphToTaskMapLock);
 	Cache.GraphToTaskMap.Reset();
 	Cache.GraphToStackContextMap.Reset();
 	Cache.TopGraphToTaskMap.Reset();

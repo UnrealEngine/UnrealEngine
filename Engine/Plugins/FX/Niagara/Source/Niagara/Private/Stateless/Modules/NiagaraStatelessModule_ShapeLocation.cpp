@@ -16,6 +16,8 @@ namespace NSMShapeLocationPrivate
 		ENiagaraCoordinateSpace			CoordinateSpace = ENiagaraCoordinateSpace::Simulation;
 		FNiagaraStatelessRangeRotator	ShapeRotation;
 		FNiagaraStatelessRangeVector3	ShapeScale;
+		FUintVector3					TransformOffset = FUintVector3::ZeroValue;
+		FNiagaraStatelessRangeVector3	TransformOffsetScale;
 		int32							PositionVariableOffset = INDEX_NONE;
 		int32							PreviousPositionVariableOffset = INDEX_NONE;
 	};
@@ -194,14 +196,20 @@ namespace NSMShapeLocationPrivate
 		const FModuleBuiltData* ModuleBuiltData = ParticleSimulationContext.ReadBuiltData<FModuleBuiltData>();
 		const UNiagaraStatelessModule_ShapeLocation::FParameters* ShaderParameters = ParticleSimulationContext.ReadParameterNestedStruct<UNiagaraStatelessModule_ShapeLocation::FParameters>();
 
+		const float* ParticlesAge = ParticleSimulationContext.GetParticleNormalizedAge();
+		const float* ParticlesPreviousAge = ParticleSimulationContext.GetParticlePreviousNormalizedAge();
+
 		for (uint32 i = 0; i < ParticleSimulationContext.GetNumInstances(); ++i)
 		{
 			const FVector3f ShapeLocation = ShapeLocation_GetLocation(ParticleSimulationContext, ShaderParameters, i);
 			const FVector3f Position = ParticleSimulationContext.ReadParticleVariable(ModuleBuiltData->PositionVariableOffset, i, FVector3f::ZeroVector);
 			const FVector3f PreviousPosition = ParticleSimulationContext.ReadParticleVariable(ModuleBuiltData->PreviousPositionVariableOffset, i, FVector3f::ZeroVector);
 
-			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->PositionVariableOffset, i, Position + ShapeLocation);
-			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->PreviousPositionVariableOffset, i, PreviousPosition + ShapeLocation);
+			FVector3f PositionOffsets[2];
+			ParticleSimulationContext.SampleDistributionValues(ShaderParameters->ShapeLocation_TransformOffset, i, 1, ParticlesAge[i], ParticlesPreviousAge[i], PositionOffsets[0], PositionOffsets[1]);
+
+			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->PositionVariableOffset, i, Position + (PositionOffsets[0] * ShaderParameters->ShapeLocation_TransformOffsetScale) + ShapeLocation);
+			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->PreviousPositionVariableOffset, i, PreviousPosition + (PositionOffsets[1] * ShaderParameters->ShapeLocation_TransformOffsetScale) + ShapeLocation);
 		}
 	}
 }
@@ -224,10 +232,12 @@ void UNiagaraStatelessModule_ShapeLocation::BuildEmitterData(const FNiagaraState
 		return;
 	}
 
-	BuiltData->ShapePrimitive	= ShapePrimitive;
-	BuiltData->CoordinateSpace	= CoordinateSpace;
-	BuiltData->ShapeRotation	= BuildContext.ConvertDistributionToRange(ShapeRotation, FRotator3f::ZeroRotator);
-	BuiltData->ShapeScale		= BuildContext.ConvertDistributionToRange(ShapeScale, FVector3f::OneVector);
+	BuiltData->ShapePrimitive		= ShapePrimitive;
+	BuiltData->CoordinateSpace		= CoordinateSpace;
+	BuiltData->ShapeRotation		= BuildContext.ConvertDistributionToRange(ShapeRotation, FRotator3f::ZeroRotator);
+	BuiltData->ShapeScale			= BuildContext.ConvertDistributionToRange(ShapeScale, FVector3f::OneVector);
+	BuiltData->TransformOffset		= BuildContext.AddDistribution(TransformOffset);
+	BuiltData->TransformOffsetScale	= BuildContext.ConvertDistributionToRange(TransformOffsetScale, FVector3f::OneVector);
 
 	switch (ShapePrimitive)
 	{
@@ -301,10 +311,12 @@ void UNiagaraStatelessModule_ShapeLocation::SetShaderParameters(const FNiagaraSt
 
 	const FVector3f Scale = SetShaderParameterContext.ConvertRangeToValue(ModuleBuiltData->ShapeScale);
 
-	Parameters->ShapeLocation_Mode			= FUintVector4::ZeroValue;
-	Parameters->ShapeLocation_Parameters0	= FVector4f::Zero();
-	Parameters->ShapeLocation_Parameters1	= FVector4f::Zero();
-	Parameters->ShapeLocation_Parameters2	= FVector4f::Zero();
+	Parameters->ShapeLocation_Mode					= FUintVector4::ZeroValue;
+	Parameters->ShapeLocation_Parameters0			= FVector4f::Zero();
+	Parameters->ShapeLocation_Parameters1			= FVector4f::Zero();
+	Parameters->ShapeLocation_Parameters2			= FVector4f::Zero();
+	Parameters->ShapeLocation_TransformOffset		= ModuleBuiltData->TransformOffset;
+	Parameters->ShapeLocation_TransformOffsetScale	= SetShaderParameterContext.ConvertRangeToValue(ModuleBuiltData->TransformOffsetScale);
 
 	switch (ModuleBuiltData->ShapePrimitive)
 	{

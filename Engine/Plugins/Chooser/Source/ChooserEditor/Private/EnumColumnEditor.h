@@ -31,7 +31,7 @@ namespace UE::ChooserEditor
 		
 		void Construct( const FArguments& InArgs);
 
-		virtual ~SEnumCell() {}
+		virtual ~SEnumCell() = default;
 
 	private:
 		FOnValueSet OnValueSet;

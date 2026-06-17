@@ -3,29 +3,32 @@
 #include "TakeRecorderSubsystemImplementation.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Dialog/SMessageDialog.h"
 #include "Framework/Notifications/NotificationManager.h"
-#include "ILevelSequenceEditorToolkit.h"
 #include "ITakeRecorderModule.h"
 #include "ITakeRecorderNamingTokensModule.h"
 #include "LevelSequence.h"
 #include "MovieScene.h"
-#include "NamingTokens.h"
-#include "NamingTokensEngineSubsystem.h"
 #include "Recorder/TakeRecorder.h"
 #include "Recorder/TakeRecorderBlueprintLibrary.h"
 #include "Recorder/TakeRecorderParameters.h"
 #include "Recorder/TakeRecorderSubsystem.h"
-#include "ScopedTransaction.h"
 #include "TakeMetaData.h"
 #include "TakePresetSettings.h"
-#include "TakeRecorderModule.h"
 #include "TakeRecorderSettings.h"
 #include "TakeRecorderSource.h"
 #include "TakeRecorderSources.h"
 #include "TakesCoreBlueprintLibrary.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "Widgets/TakeRecorderNamingTokensData.h"
+#include "TakeRecorderNamingTokensData.h"
+#include "ITakeRecorderSourcesManager.h"
+
+#if WITH_EDITOR
+#include "Dialog/SMessageDialog.h"
+#include "ILevelSequenceEditorToolkit.h"
+#include "NamingTokensEngineSubsystem.h"
+#include "NamingTokens.h"
+#include "ScopedTransaction.h"
+#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderSubsystemImplementation)
 
@@ -85,6 +88,7 @@ void UTakeRecorderSubsystemImplementation::InitializeImplementation(UTakeRecorde
 
 	UTakeRecorderSources::OnSourceAdded().AddUObject(this, &UTakeRecorderSubsystemImplementation::OnSourceAdded);
 	UTakeRecorderSources::OnSourceRemoved().AddUObject(this, &UTakeRecorderSubsystemImplementation::OnSourceRemoved);
+	UTakeRecorderSources::OnSourceModified().AddUObject(this, &UTakeRecorderSubsystemImplementation::OnSourceModified);
 
 	UTakeMetaData::OnTakeSlateChanged().AddUObject(this, &UTakeRecorderSubsystemImplementation::OnTakeSlateChanged);
 	UTakeMetaData::OnTakeNumberChanged().AddUObject(this, &UTakeRecorderSubsystemImplementation::OnTakeNumberChanged);
@@ -104,14 +108,17 @@ void UTakeRecorderSubsystemImplementation::DeinitializeImplementation()
 
 	UTakeRecorderSources::OnSourceAdded().RemoveAll(this);
 	UTakeRecorderSources::OnSourceRemoved().RemoveAll(this);
+	UTakeRecorderSources::OnSourceModified().RemoveAll(this);
 
 	UTakeMetaData::OnTakeSlateChanged().RemoveAll(this);
 	UTakeMetaData::OnTakeNumberChanged().RemoveAll(this);
 
 	UTakePresetSettings::Get()->OnSettingsChanged().RemoveAll(this);
 	
+#if WITH_EDITOR
 	FEditorDelegates::OnPreForceDeleteObjects.Remove(OnPreForceDeleteObjectsHandle);
 	OnPreForceDeleteObjectsHandle.Reset();
+#endif // WITH_EDITOR
 	
 	if (const FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
 	{
@@ -121,9 +128,9 @@ void UTakeRecorderSubsystemImplementation::DeinitializeImplementation()
 		}
 	}
 
-	if (ITakeRecorderModule* TakeRecorderModule = FModuleManager::Get().GetModulePtr<ITakeRecorderModule>("TakeRecorder"))
+	if (ITakeRecorderModule::IsAvailable())
 	{
-		TakeRecorderModule->GetLastLevelSequenceProvider().Unbind();
+		ITakeRecorderModule::Get().GetLastLevelSequenceProvider().Unbind();
 	}
 
 	UnbindNamingTokensEvents();
@@ -137,8 +144,8 @@ void UTakeRecorderSubsystemImplementation::DeinitializeImplementation()
 void UTakeRecorderSubsystemImplementation::SetTargetSequence(const FTakeRecorderSequenceParameters& InData)
 {
 	TargetSequenceData = InData;
-	
-	ITakeRecorderModule& TakeRecorderModule = FModuleManager::Get().LoadModuleChecked<ITakeRecorderModule>("TakeRecorder");
+
+	ITakeRecorderModule& TakeRecorderModule = ITakeRecorderModule::Get();
 	TakeRecorderModule.GetLastLevelSequenceProvider().Unbind();
 	TakeRecorderModule.GetLastLevelSequenceProvider().BindUObject(this, &UTakeRecorderSubsystemImplementation::SetLastLevelSequence);
 	
@@ -154,6 +161,8 @@ void UTakeRecorderSubsystemImplementation::SetTargetSequence(const FTakeRecorder
 	
 	TransientPreset = AllocateTransientPreset();
 	
+	bRecordingUsingExistingSequence = false;
+	
 	// Copy the base preset into the transient preset if it was provided.
 	// We do this first so that anything that asks for its Level Sequence
 	// on construction gets the right one
@@ -163,29 +172,28 @@ void UTakeRecorderSubsystemImplementation::SetTargetSequence(const FTakeRecorder
 	}
 	else if (InData.BaseSequence)
 	{
+		bRecordingUsingExistingSequence = true;
 		TransientPreset->CopyFrom(InData.BaseSequence);
 
 		ULevelSequence* LevelSequence = TransientPreset->GetLevelSequence();
+		ITakeRecorderSourcesManager::GetChecked().CopySources(InData.BaseSequence, LevelSequence);
 
-		UTakeRecorderSources* BaseSources = InData.BaseSequence->FindMetaData<UTakeRecorderSources>();
-		if (BaseSources && LevelSequence)
-		{
-			LevelSequence->CopyMetaData(BaseSources);
-		}
-
+	#if WITH_EDITOR
 		if (LevelSequence)
 		{
 			LevelSequence->GetMovieScene()->SetReadOnly(false);
 		}
 
-		if (UTakeMetaData*  TakeMetaDataLevelSequence = LevelSequence ? LevelSequence->FindMetaData<UTakeMetaData>() : nullptr)
+		if (UTakeMetaData* TakeMetaDataLevelSequence = LevelSequence ? LevelSequence->FindMetaData<UTakeMetaData>() : nullptr)
 		{
 			TakeMetaDataLevelSequence->Unlock();
 			TakeMetaDataLevelSequence->SetTimestamp(FDateTime(0));
 		}
+	#endif // WITH_EDITOR
 	}
 	else if (InData.RecordIntoSequence)
 	{
+		bRecordingUsingExistingSequence = true;
 		SetRecordIntoLevelSequence(InData.RecordIntoSequence);
 	}
 	else if (InData.SequenceToView)
@@ -219,6 +227,7 @@ void UTakeRecorderSubsystemImplementation::SetRecordIntoLevelSequence(ULevelSequ
 	SuppliedLevelSequence = nullptr;
 	RecordIntoLevelSequence = LevelSequence;
 
+#if WITH_EDITOR
 	if (RecordIntoLevelSequence)
 	{
 		RecordIntoLevelSequence->GetMovieScene()->SetReadOnly(false);
@@ -234,6 +243,7 @@ void UTakeRecorderSubsystemImplementation::SetRecordIntoLevelSequence(ULevelSequ
 		LocalTakeMetaData->SetFrameRate(LevelSequence->GetMovieScene()->GetDisplayRate());
 		LocalTakeMetaData->SetFrameRateFromTimecode(false);
 	}
+#endif // WITH_EDITOR
 }
 
 bool UTakeRecorderSubsystemImplementation::CanReviewLastRecording() const
@@ -242,7 +252,7 @@ bool UTakeRecorderSubsystemImplementation::CanReviewLastRecording() const
 	{
 		return false;
 	}
-	ITakeRecorderModule& TakeRecorderModule = FModuleManager::Get().LoadModuleChecked<ITakeRecorderModule>("TakeRecorder");
+	ITakeRecorderModule& TakeRecorderModule = ITakeRecorderModule::Get();
 	FCanReviewLastRecordedLevelSequence& CanReview = TakeRecorderModule.GetCanReviewLastRecordedLevelSequenceDelegate();
 	if (CanReview.IsBound())
 	{
@@ -281,7 +291,7 @@ bool UTakeRecorderSubsystemImplementation::StartRecording(bool bOpenSequencer, b
 	TGuardValue<bool> ReentrantGuard(bStartedRecording, true);
 
 	ULevelSequence*       LevelSequence = GetLevelSequence();
-	UTakeRecorderSources* Sources = LevelSequence ? LevelSequence->FindMetaData<UTakeRecorderSources>() : nullptr;
+	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindSources(LevelSequence);
 	
 	if (LevelSequence && Sources)
 	{
@@ -294,6 +304,7 @@ bool UTakeRecorderSubsystemImplementation::StartRecording(bool bOpenSequencer, b
 
 		FText ErrorText = LOCTEXT("UnknownError", "An unknown error occurred when trying to start recording");
 
+	#if WITH_EDITOR
 		if (GIsEditor)
 		{
 			IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(LevelSequence, false);
@@ -309,6 +320,7 @@ bool UTakeRecorderSubsystemImplementation::StartRecording(bool bOpenSequencer, b
 				}
 			}
 		}
+	#endif // WITH_EDITOR
 
 		UTakeRecorder* NewRecorder = NewObject<UTakeRecorder>(GetTransientPackage(), NAME_None, RF_Transient);
 
@@ -344,13 +356,14 @@ void UTakeRecorderSubsystemImplementation::CancelRecording(bool bShowConfirmMess
 	if (UTakeRecorder* CurrentRecording = UTakeRecorder::GetActiveRecorder())
 	{
 		auto DoCancel = [](const TWeakObjectPtr<UTakeRecorder>& WeakRecording)
-		{
-			if (WeakRecording.IsValid())
 			{
-				WeakRecording.Get()->Cancel(); 
-			}
-		};
+				if (WeakRecording.IsValid())
+				{
+					WeakRecording.Get()->Cancel();
+				}
+			};
 
+	#if WITH_EDITOR
 		if (bShowConfirmMessage)
 		{
 			const TSharedRef<SMessageDialog> ConfirmDialog = SNew(SMessageDialog)
@@ -368,6 +381,7 @@ void UTakeRecorderSubsystemImplementation::CancelRecording(bool bShowConfirmMess
 			ConfirmDialog->Show();
 		}
 		else
+	#endif // WITH_EDITOR
 		{
 			DoCancel(TWeakObjectPtr<UTakeRecorder>(CurrentRecording));
 		}
@@ -380,7 +394,10 @@ void UTakeRecorderSubsystemImplementation::ResetToPendingTake()
 	{
 		LastRecordedLevelSequence = SuppliedLevelSequence;
 	}
-
+	
+	// We purposely don't reset bRecordingUsingExistingSequence here, because the pending take may still be considered recorded over and
+	// certain workflows from the panel rely on this. ClearPendingTake may be called if we want to reset bRecordingUsingExistingSequence.
+	
 	SuppliedLevelSequence = nullptr;
 	RecordIntoLevelSequence = nullptr;
 	
@@ -389,6 +406,8 @@ void UTakeRecorderSubsystemImplementation::ResetToPendingTake()
 
 void UTakeRecorderSubsystemImplementation::ClearPendingTake()
 {
+	bRecordingUsingExistingSequence = false;
+	
 	if (IsReviewing())
 	{
 		LastRecordedLevelSequence = SuppliedLevelSequence;
@@ -398,13 +417,15 @@ void UTakeRecorderSubsystemImplementation::ClearPendingTake()
 
 	if (const ULevelSequence* CurrentLevelSequence = GetLevelSequence())
 	{
-		BaseSources = CurrentLevelSequence->FindMetaData<UTakeRecorderSources>();
+		BaseSources = ITakeRecorderSourcesManager::GetChecked().FindSources(CurrentLevelSequence);
 	}
 
 	SuppliedLevelSequence = nullptr;
 	RecordIntoLevelSequence = nullptr;
 
+#if WITH_EDITOR
 	FScopedTransaction Transaction(LOCTEXT("ClearPendingTake_Transaction", "Clear Pending Take"));
+#endif // WITH_EDITOR
 
 	TransientPreset->Modify();
 	TransientPreset->CreateLevelSequence();
@@ -414,11 +435,14 @@ void UTakeRecorderSubsystemImplementation::ClearPendingTake()
 	{
 		LevelSequence->CopyMetaData(BaseSources);
 	}
+
+	WITH_OWNING_SUBSYSTEM(GetOnPendingTakeClearedEvent().Broadcast());
+	WITH_OWNING_SUBSYSTEM(PendingTakeCleared.Broadcast());
 }
 
 UTakePreset* UTakeRecorderSubsystemImplementation::GetPendingTake() const
 {
-	const ITakeRecorderModule& TakeRecorderModule = FModuleManager::LoadModuleChecked<ITakeRecorderModule>("TakeRecorder");
+	const ITakeRecorderModule& TakeRecorderModule = ITakeRecorderModule::Get();
 	return TakeRecorderModule.GetPendingTake();
 }
 
@@ -426,11 +450,18 @@ void UTakeRecorderSubsystemImplementation::RevertChanges()
 {
 	UTakePreset* PresetOrigin = GetTakeMetaData()->GetPresetOrigin();
 
+#if WITH_EDITOR
 	FScopedTransaction Transaction(LOCTEXT("RevertChanges_Transaction", "Revert Changes"));
+#endif // WITH_EDITOR
 
 	TransientPreset->Modify();
 	TransientPreset->CopyFrom(PresetOrigin);
 	TransientPreset->GetOutermost()->SetDirtyFlag(false);
+}
+
+bool UTakeRecorderSubsystemImplementation::IsRecordingUsingExistingSequence() const
+{
+	return GetTakeRecorderMode() == ETakeRecorderMode::RecordIntoSequence || bRecordingUsingExistingSequence;
 }
 
 UTakeRecorderSource* UTakeRecorderSubsystemImplementation::AddSource(const TSubclassOf<UTakeRecorderSource> InSourceClass)
@@ -439,7 +470,9 @@ UTakeRecorderSource* UTakeRecorderSubsystemImplementation::AddSource(const TSubc
 
 	if (*InSourceClass && Sources)
 	{
+	#if WITH_EDITOR
 		FScopedTransaction Transaction(FText::Format(LOCTEXT("AddNewSource_Transaction", "Add New {0} Source"), InSourceClass->GetDisplayNameText()));
+	#endif // WITH_EDITOR
 		Sources->Modify();
 
 		return Sources->AddSource(InSourceClass);
@@ -453,7 +486,9 @@ void UTakeRecorderSubsystemImplementation::RemoveSource(UTakeRecorderSource* InS
 	UTakeRecorderSources* Sources = GetSources();
 	if (Sources && InSource)
 	{
+	#if WITH_EDITOR
 		FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveSource_Transaction", "Remove {0} Source"), InSource->GetDisplayText()));
+	#endif // WITH_EDITOR
 		Sources->Modify();
 		Sources->RemoveSource(InSource);
 	}
@@ -463,7 +498,9 @@ void UTakeRecorderSubsystemImplementation::ClearSources()
 {
 	if (UTakeRecorderSources* Sources = GetSources())
 	{
+	#if WITH_EDITOR
 		FScopedTransaction Transaction(LOCTEXT("ClearSources_Transaction", "Clear Sources"));
+	#endif // WITH_EDITOR
 		Sources->Modify();
 		for (UTakeRecorderSource* Source : Sources->GetSourcesCopy())
 		{
@@ -475,8 +512,7 @@ void UTakeRecorderSubsystemImplementation::ClearSources()
 UTakeRecorderSources* UTakeRecorderSubsystemImplementation::GetSources() const
 {
 	ULevelSequence* LevelSequence = GetLevelSequence();
-	UTakeRecorderSources* Sources = LevelSequence ? LevelSequence->FindOrAddMetaData<UTakeRecorderSources>() : nullptr;
-	return Sources;
+	return ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(LevelSequence);
 }
 
 TArrayView<UTakeRecorderSource* const> UTakeRecorderSubsystemImplementation::GetAllSources() const
@@ -512,7 +548,7 @@ void UTakeRecorderSubsystemImplementation::AddSourceForActor(AActor* InActor, bo
 {
 	if (UTakeRecorderSources* Sources = GetSources())
 	{
-		FTakeRecorderModule& TakeRecorderModule = FModuleManager::GetModuleChecked<FTakeRecorderModule>("TakeRecorder");
+		ITakeRecorderModule& TakeRecorderModule = ITakeRecorderModule::Get();
 		TakeRecorderModule.GetSourcesExtensionData().OnAddActorSource.ExecuteIfBound(Sources, { InActor }, bReduceKeys, bShowProgress);
 	}
 }
@@ -521,14 +557,14 @@ void UTakeRecorderSubsystemImplementation::RemoveActorFromSources(AActor* InActo
 {
 	if (UTakeRecorderSources* Sources = GetSources())
 	{
-		FTakeRecorderModule& TakeRecorderModule = FModuleManager::GetModuleChecked<FTakeRecorderModule>("TakeRecorder");
+		ITakeRecorderModule& TakeRecorderModule = ITakeRecorderModule::Get();
 		TakeRecorderModule.GetSourcesExtensionData().OnRemoveActorSource.ExecuteIfBound(Sources, { InActor });
 	}
 }
 
 AActor* UTakeRecorderSubsystemImplementation::GetSourceActor(UTakeRecorderSource* InSource) const
 {
-	FTakeRecorderModule& TakeRecorderModule = FModuleManager::GetModuleChecked<FTakeRecorderModule>("TakeRecorder");
+	ITakeRecorderModule& TakeRecorderModule = ITakeRecorderModule::Get();
 	if (TakeRecorderModule.GetSourcesExtensionData().OnGetSourceActor.IsBound())
 	{
 		return TakeRecorderModule.GetSourcesExtensionData().OnGetSourceActor.Execute(InSource);
@@ -551,7 +587,9 @@ void UTakeRecorderSubsystemImplementation::SetTakeNumber(int32 InNewTakeNumber, 
 {
 	if (TakeMetaData)
 	{
+	#if WITH_EDITOR
 		FScopedTransaction Transaction(LOCTEXT("SetTake_Transaction", "Set Take Number"));
+	#endif // WITH_EDITOR
 		TakeMetaData->Modify();
 		TakeMetaData->SetTakeNumber(InNewTakeNumber, bEmitChanged);
 		bAutoApplyTakeNumber = false;
@@ -584,6 +622,35 @@ void UTakeRecorderSubsystemImplementation::GetNumberOfTakes(const FString& InSla
 	OutNumTakes = Takes.Num();
 }
 
+void UTakeRecorderSubsystemImplementation::IncrementTakeNumber()
+{
+	if (TransientTakeMetaData)
+	{
+		// Increment the transient take meta data if necessary
+		int32 NextTakeNumber = GetNextTakeNumber(TransientTakeMetaData->GetSlate());
+
+		if (TransientTakeMetaData->GetTakeNumber() != NextTakeNumber)
+		{
+			TransientTakeMetaData->SetTakeNumber(NextTakeNumber);
+		}
+	}
+	
+	// Update the preset take number at the end of recording
+	
+	if (const ULevelSequence* LevelSequence = TransientPreset ? TransientPreset->GetLevelSequence() : nullptr)
+	{
+	#if WITH_EDITOR
+		if (UTakeMetaData* MetaData = LevelSequence->FindMetaData<UTakeMetaData>())
+		{
+			const int32 NextTakeNumber = GetNextTakeNumber(MetaData->GetSlate());
+			MetaData->SetTakeNumber(NextTakeNumber);
+		}
+	#endif // WITH_EDITOR
+	}
+
+	bAutoApplyTakeNumber = true;
+}
+
 TArray<FAssetData> UTakeRecorderSubsystemImplementation::GetSlates(FName InPackagePath) const
 {
 	const IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName).Get();
@@ -608,7 +675,9 @@ void UTakeRecorderSubsystemImplementation::SetSlateName(const FString& InSlateNa
 {
 	if (TakeMetaData && TakeMetaData->GetSlate() != InSlateName)
 	{
+	#if WITH_EDITOR
 		FScopedTransaction Transaction(LOCTEXT("SetSlate_Transaction", "Set Take Slate"));
+	#endif // WITH_EDITOR
 		TakeMetaData->Modify();
 
 		TakeMetaData->SetSlate(InSlateName, bEmitChanged);
@@ -649,7 +718,7 @@ bool UTakeRecorderSubsystemImplementation::MarkFrame()
 
 		FMovieSceneMarkedFrame MarkedFrame;
 
-		const UTakeRecorderSources* Sources = LevelSequence->FindMetaData<UTakeRecorderSources>();
+		const UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindSources(LevelSequence);
 		if (Sources && Sources->GetSettings().bStartAtCurrentTimecode)
 		{
 			MarkedFrame.FrameNumber = FFrameRate::TransformTime(FFrameTime(FApp::GetTimecode().ToFrameNumber(DisplayRate)), DisplayRate, TickResolution).FloorToFrame();
@@ -698,7 +767,9 @@ void UTakeRecorderSubsystemImplementation::ImportPreset(const FAssetData& InPres
 	RecordIntoLevelSequence = nullptr;
 
 	UTakePreset* Take = CastChecked<UTakePreset>(InPreset.GetAsset());
+#if WITH_EDITOR
 	FScopedTransaction Transaction(LOCTEXT("ImportPreset_Transaction", "Import Take Preset"));
+#endif // WITH_EDITOR
 
 	TransientPreset->Modify();
 	TransientPreset->CopyFrom(Take);
@@ -829,6 +900,16 @@ bool UTakeRecorderSubsystemImplementation::HasPendingChanges() const
 	return bHasUserMadeChanges;
 }
 
+UClass* UTakeRecorderSubsystemImplementation::GetPresetTargetRecordClass() const
+{
+	return UTakePresetSettings::Get()->GetTargetRecordClass();
+}
+
+void UTakeRecorderSubsystemImplementation::SetPresetTargetRecordClass(const TSubclassOf<ULevelSequence> InClass)
+{
+	UTakePresetSettings::Get()->SetTargetRecordClass(InClass.Get());
+}
+
 UTakePreset* UTakeRecorderSubsystemImplementation::AllocateTransientPreset()
 {
 	return UTakePreset::AllocateTransientPreset(GetDefault<UTakeRecorderUserSettings>()->LastOpenedPreset.Get());
@@ -840,7 +921,9 @@ void UTakeRecorderSubsystemImplementation::CacheMetaData()
 
 	if (const ULevelSequence* LevelSequence = GetLevelSequence())
 	{
+	#if WITH_EDITOR
 		NewMetaDataThisTick = LevelSequence->FindMetaData<UTakeMetaData>();
+	#endif // WITH_EDITOR
 	}
 
 	// If it's null we use the transient meta-data
@@ -872,12 +955,14 @@ void UTakeRecorderSubsystemImplementation::CacheMetaData()
 	{
 		TakeMetaData = NewMetaDataThisTick;
 
+	#if WITH_EDITOR
 		if (!OnPreForceDeleteObjectsHandle.IsValid())
 		{
 			// Since this is a strong reference, we need to be able to clear it if the user is attempting to remove it, but let's not always
 			// hook this event since the subsystem won't be active for general UE operation.
 			OnPreForceDeleteObjectsHandle = FEditorDelegates::OnPreForceDeleteObjects.AddUObject(this, &UTakeRecorderSubsystemImplementation::OnPreForceDeleteObjects);
 		}
+	#endif // WITH_EDITOR
 	}
 
 	//Set MovieScene Display Rate to the Preset Frame Rate.
@@ -913,33 +998,6 @@ void UTakeRecorderSubsystemImplementation::SetFrameRateImpl(const FFrameRate& In
 	{
 		MovieScene->SetDisplayRate(InFrameRate);
 	}
-}
-
-void UTakeRecorderSubsystemImplementation::IncrementTakeNumber()
-{
-	if (TransientTakeMetaData)
-	{
-		// Increment the transient take meta data if necessary
-		int32 NextTakeNumber = GetNextTakeNumber(TransientTakeMetaData->GetSlate());
-
-		if (TransientTakeMetaData->GetTakeNumber() != NextTakeNumber)
-		{
-			TransientTakeMetaData->SetTakeNumber(NextTakeNumber);
-		}
-	}
-	
-	// Update the preset take number at the end of recording
-	
-	if (const ULevelSequence* LevelSequence = TransientPreset ? TransientPreset->GetLevelSequence() : nullptr)
-	{
-		if (UTakeMetaData* MetaData = LevelSequence->FindMetaData<UTakeMetaData>())
-		{
-			const int32 NextTakeNumber = GetNextTakeNumber(MetaData->GetSlate());
-			MetaData->SetTakeNumber(NextTakeNumber);
-		}
-	}
-
-	bAutoApplyTakeNumber = true;
 }
 
 void UTakeRecorderSubsystemImplementation::OnAssetRegistryFilesLoaded()
@@ -1050,8 +1108,15 @@ void UTakeRecorderSubsystemImplementation::OnSourceRemoved(UTakeRecorderSource* 
 	WITH_OWNING_SUBSYSTEM(TakeRecorderSourceRemoved.Broadcast(Source));
 }
 
+void UTakeRecorderSubsystemImplementation::OnSourceModified(UTakeRecorderSource* Source)
+{
+	WITH_OWNING_SUBSYSTEM(GetOnRecordingSourceModifiedEvent().Broadcast(Source));
+	WITH_OWNING_SUBSYSTEM(TakeRecorderSourceModified.Broadcast(Source));
+}
+
 void UTakeRecorderSubsystemImplementation::BindToNamingTokenEvents()
 {
+#if WITH_EDITOR
 	if (GEngine && !GetNamingTokensData()->TakeRecorderNamingTokens.IsValid())
 	{
 		GetNamingTokensData()->TakeRecorderNamingTokens = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->GetNamingTokens(ITakeRecorderNamingTokensModule::GetTakeRecorderNamespace());
@@ -1062,17 +1127,21 @@ void UTakeRecorderSubsystemImplementation::BindToNamingTokenEvents()
 			TakeRecorderNamingTokensPin->GetOnPreEvaluateEvent().AddUObject(this, &UTakeRecorderSubsystemImplementation::OnTakeRecorderNamingTokensPreEvaluate);
 		}
 	}
+#endif // WITH_EDITOR
 }
 
 void UTakeRecorderSubsystemImplementation::UnbindNamingTokensEvents()
 {
+#if WITH_EDITOR
 	if (const TStrongObjectPtr<UNamingTokens> TakeRecorderNamingTokensPin = GetNamingTokensData()->TakeRecorderNamingTokens.Pin())
 	{
 		TakeRecorderNamingTokensPin->UnregisterExternalTokens(GetNamingTokensData()->NamingTokensExternalGuid);
 		TakeRecorderNamingTokensPin->GetOnPreEvaluateEvent().RemoveAll(this);
 	}
+#endif // WITH_EDITOR
 }
 
+#if WITH_EDITOR
 void UTakeRecorderSubsystemImplementation::OnTakeRecorderNamingTokensPreEvaluate(const FNamingTokensEvaluationData& InEvaluationData)
 {
 	if (GetNamingTokensData()->TakeRecorderNamingTokens.IsValid())
@@ -1093,16 +1162,19 @@ void UTakeRecorderSubsystemImplementation::OnTakeRecorderNamingTokensPreEvaluate
 		}
 	}
 }
+#endif // WITH_EDITOR
 
 void UTakeRecorderSubsystemImplementation::OnTakePresetSettingsChanged()
 {
 	// This effectively regenerates the level sequence in the preset.
 	// Existing data is discarded. In the future, we should try to migrate it.
 	// FTakePresetRecorderCustomization handles asking the user whether it is ok to discard the changes. Once this event fires, the decision has been made.
+#if WITH_EDITOR
 	if (!GIsTransacting)
 	{
 		ClearPendingTake();
 	}
+#endif // WITH_EDITOR
 }
 
 void UTakeRecorderSubsystemImplementation::OnPreForceDeleteObjects(const TArray<UObject*>& InObjects)
@@ -1116,7 +1188,10 @@ void UTakeRecorderSubsystemImplementation::OnPreForceDeleteObjects(const TArray<
 		LevelSequence = LastRecordedLevelSequence.Get();
 	}
 	if (LevelSequence && TakeMetaData && InObjects.Contains(LevelSequence)
-		&& LevelSequence->FindMetaData<UTakeMetaData>() == TakeMetaData)
+	#if WITH_EDITOR
+		&& LevelSequence->FindMetaData<UTakeMetaData>() == TakeMetaData
+	#endif // WITH_EDITOR
+		)
 	{
 		if (IsRecording())
 		{
@@ -1124,8 +1199,11 @@ void UTakeRecorderSubsystemImplementation::OnPreForceDeleteObjects(const TArray<
 			CancelRecording(false);
 		}
 		TakeMetaData = nullptr;
+
+	#if WITH_EDITOR
 		FEditorDelegates::OnPreForceDeleteObjects.Remove(OnPreForceDeleteObjectsHandle);
 		OnPreForceDeleteObjectsHandle.Reset();
+	#endif // WITH_EDITOR
 	}
 }
 

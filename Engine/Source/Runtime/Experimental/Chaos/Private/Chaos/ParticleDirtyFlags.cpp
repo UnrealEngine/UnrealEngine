@@ -4,67 +4,80 @@
 
 namespace Chaos
 {
-	const FCollisionFilterData& FCollisionData::GetQueryData() const
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// The new instance data and shape filter data are stored in the old Query/Sim Data until deprecation allows removing the old fields.
+	static_assert(sizeof(FCollisionFilterData::Word0) + sizeof(FCollisionFilterData::Word1) == sizeof(Filter::FInstanceData));
+	constexpr size_t ShapeFilterPart1Size = sizeof(FCollisionFilterData::Word2) + sizeof(FCollisionFilterData::Word3);
+	constexpr size_t ShapeFilterPart2Size = sizeof(Filter::FShapeFilterData) - ShapeFilterPart1Size;
+	static_assert(ShapeFilterPart2Size <= sizeof(FCollisionFilterData));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	FCollisionFilterData FCollisionData::GetQueryData() const
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return QueryData;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return Filter::FShapeFilterBuilder::GetLegacyShapeQueryFilter(GetCombinedShapeFilterData());
 	}
 
 	void FCollisionData::SetQueryData(const FCollisionFilterData& InQueryData)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		QueryData = InQueryData;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		Filter::FCombinedShapeFilterData CombinedFilterData = GetCombinedShapeFilterData();
+		Filter::FShapeFilterBuilder::SetLegacyShapeQueryFilter(CombinedFilterData, InQueryData);
+		SetCombinedShapeFilterData(CombinedFilterData);
 	}
 
-	const FCollisionFilterData& FCollisionData::GetSimData() const
+	FCollisionFilterData FCollisionData::GetSimData() const
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return SimData;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return Filter::FShapeFilterBuilder::GetLegacyShapeSimFilter(GetCombinedShapeFilterData());
 	}
 
 	void FCollisionData::SetSimData(const FCollisionFilterData& InSimData)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SimData = InSimData;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		Filter::FCombinedShapeFilterData CombinedFilterData = GetCombinedShapeFilterData();
+		Filter::FShapeFilterBuilder::SetLegacyShapeSimFilter(CombinedFilterData, InSimData);
+		SetCombinedShapeFilterData(CombinedFilterData);
 	}
 
 	Chaos::Filter::FShapeFilterData FCollisionData::GetShapeFilterData() const
 	{
-		return GetCombinedShapeFilterData().GetShapeFilterData();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Filter::FShapeFilterData ShapeFilter;
+		ShapeFilter.Load(QueryData, SimData);
+		return ShapeFilter;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void FCollisionData::SetShapeFilterData(const Chaos::Filter::FShapeFilterData& ShapeFilter)
 	{
-		Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = GetCombinedShapeFilterData();
-		CombinedShapeFilter.SetShapeFilterData(ShapeFilter);
-		SetCombinedShapeFilterData(CombinedShapeFilter);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ShapeFilter.Store(QueryData, SimData);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	Chaos::Filter::FInstanceData FCollisionData::GetFilterInstanceData() const
 	{
-		return GetCombinedShapeFilterData().GetInstanceData();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Filter::FInstanceData InstanceData;
+		memcpy(&InstanceData, &QueryData, sizeof(Filter::FInstanceData));
+		return InstanceData;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void FCollisionData::SetFilterInstanceData(const Chaos::Filter::FInstanceData& InstanceData)
 	{
-		Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = GetCombinedShapeFilterData();
-		CombinedShapeFilter.SetInstanceData(InstanceData);
-		SetCombinedShapeFilterData(CombinedShapeFilter);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		memcpy(&QueryData, &InstanceData, sizeof(Filter::FInstanceData));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	Chaos::Filter::FCombinedShapeFilterData FCollisionData::GetCombinedShapeFilterData() const
 	{
-		return Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(GetQueryData(), GetSimData());
+		const Filter::FInstanceData& InstanceData = GetFilterInstanceData();
+		const Filter::FShapeFilterData& ShapeFilter = GetShapeFilterData();
+		return Filter::FCombinedShapeFilterData(ShapeFilter, InstanceData);
 	}
 
 	void FCollisionData::SetCombinedShapeFilterData(const Chaos::Filter::FCombinedShapeFilterData& CombinedShapeFilter)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(CombinedShapeFilter, QueryData, SimData);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		SetFilterInstanceData(CombinedShapeFilter.GetInstanceData());
+		SetShapeFilterData(CombinedShapeFilter.GetShapeFilterData());
 	}
 } // namespace Chaos

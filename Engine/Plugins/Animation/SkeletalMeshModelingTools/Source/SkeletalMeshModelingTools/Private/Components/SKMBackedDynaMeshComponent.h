@@ -12,7 +12,17 @@
 #define UE_API SKELETALMESHMODELINGTOOLS_API
 
 
+namespace UE::Geometry
+{
+	class FMeshPlanarSymmetry;
+	struct FDynamicSubmesh3;
+	class FGroupTopology;
+}
+
 class USkeletonModifier;
+
+struct FTransactionContext;
+enum class ETransactionStateEventType : uint8;
 
 
 UCLASS(MinimalAPI, Transient)
@@ -67,19 +77,34 @@ public:
 
 	EMeshLODIdentifier Init(USkeletalMesh* InSkeletalMesh, EMeshLODIdentifier InLOD);
 	EMeshLODIdentifier GetLOD() const;
-	void CommitToSkeletalMesh();
-	bool IsCommitting() const;
+	bool CommitToSkeletalMesh();
+
 	void DiscardChanges();
 
 	void MarkDirty();
+	void MarkBaseGeometryDirty();
 	void HandleSkeletonChange(USkeletonModifier* InModifier);
 	void ForwardVisibilityChangeRequest(bool bInVisible);
 
+	void HandleGeometryUpdate(
+		const FName EditingMorphTargetName,
+		const FDynamicMesh3& PosedMesh,
+		const TArray<FMatrix>& BoneMatrices,
+		const TMap<FName, float>& MorphTargetWeights,
+		const UE::Geometry::FDynamicSubmesh3* InSubmesh = nullptr
+		);
+
 	FName AddMorphTarget(FName InName);
+	TArray<FName> AddMorphTargetsIfMissing(const TArray<FName>& Names);
 	FName RenameMorphTarget(FName InOldName, FName InNewName);
 	void RemoveMorphTargets(const TArray<FName>& InNames);
 	TArray<FName> DuplicateMorphTargets(const TArray<FName>& InNames);
-	
+	void MirrorMorphTargets(const TArray<FName>& InNames);
+	void FlipMorphTargets(const TArray<FName>& InNames);
+	FName MergeMorphTargets(const TArray<FName>& InNames);
+	void  ApplyWeightToMorphTarget(FName InName, float InWeight);
+	void GenerateFlippedMorphTargets(const TArray<TPair<FName, FName>>& InPairs);
+
 	void MarkMorphTargetEdited(FName InName);
 	
 	const FSkeletonChangeTracker& GetSkeletonChangeTracker() const {return Trackers.SkeletonChangeTracker;}
@@ -93,23 +118,54 @@ public:
 	
 
 	USkeletalMesh* GetSkeletalMesh() const;
+
+	const UE::Geometry::FGroupTopology& GetGroupTopology();
+
+	// Lazily rebuilds when base geometry changes; pointer is invalidated by such edits.
+	const UE::Geometry::FMeshPlanarSymmetry* GetBaseMeshSymmetry();
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRequestingVisibilityChange, bool);
 	FOnRequestingVisibilityChange& GetOnRequestingVisibilityChange() {return OnRequestingVisibilityChangeDelegate;}
-	
+
+	// Set before expected asset changes (commit, undo/redo of commit).
+	// Checked for re-entrancy in CommitToSkeletalMesh.
+	// Checked and cleared by HandleSkeletalMeshChanged to distinguish our own changes from external ones.
+	bool IsExpectingAssetChange() const { return bExpectAssetChange; }
+	void ClearExpectAssetChange() { bExpectAssetChange = false; }
+
+	void FlushPendingEvents();
+	FSimpleMulticastDelegate& OnChanged() {return OnChangedEvent; };
+	FSimpleMulticastDelegate& OnSkeletonChanged() {return OnSkeletonChangedEvent; };
+
+	virtual void BeginDestroy() override;
 protected:
 	void ResetTrackersDirect();
 	FName GetAvailableMorphTargetName(FName InNewName, FName InOldName = NAME_None) const;
 	EMeshLODIdentifier GetValidEditingLOD(EMeshLODIdentifier InLOD) const;
 
+	// Direct mesh-mutation primitives. Caller is responsible for opening FChangeScope, running EditMesh
+	// once for the whole batch, and calling MarkDirtyDirect afterwards. Trackers are updated here so
+	// subsequent Direct calls in the same batch see the new state.
+	FName AddMorphTargetDirect(FDynamicMesh3& Mesh, FName InName);
+	FName RenameMorphTargetDirect(FDynamicMesh3& Mesh, FName InOldName, FName InNewName);
+	void RemoveMorphTargetsDirect(FDynamicMesh3& Mesh, const TArray<FName>& InNames);
+	TArray<FName> DuplicateMorphTargetsDirect(FDynamicMesh3& Mesh, const TArray<FName>& InNames);
+	void MirrorMorphTargetsDirect(FDynamicMesh3& Mesh, const TArray<FName>& InNames);
+	void FlipMorphTargetsDirect(FDynamicMesh3& Mesh, const TArray<FName>& InNames);
+	FName MergeMorphTargetsDirect(FDynamicMesh3& Mesh, const TArray<FName>& InNames);
+	void ApplyWeightToMorphTargetDirect(FDynamicMesh3& Mesh, FName InName, float InWeight);
+
 	TSharedPtr<FDynamicMesh3> GetMeshCopy();
-	void MarkDirtyInternal();
+	void MarkDirtyDirect();
+	void MarkBaseGeometryDirtyDirect();
 
 	struct FTrackers
 	{
 		TSharedPtr<FDynamicMesh3> InitialAssetMesh;
 		
 		int32 ChangeCount = 0;
+		// Base Geometry determines if symmetry tracking needs to be updated
+		int32 BaseGeometryChangeCount = 0;	
 		
 		FReferenceSkeleton RefSkeleton;
 		TArray<FTransform> ComponentSpaceBoneTransformsRefPose;
@@ -123,20 +179,35 @@ protected:
 	EMeshLODIdentifier LOD = EMeshLODIdentifier::LOD0;
 	int32 LODIndex = 0;
 
-	bool bIsCommiting = false;
+	bool bExpectAssetChange = false;
 	
+	bool bPendingChangeEvent = false;
+	FSimpleMulticastDelegate OnChangedEvent;
+	bool bPendingSkeletonChangeEvent = false;
+	FSimpleMulticastDelegate OnSkeletonChangedEvent;
+
 	FOnRequestingVisibilityChange OnRequestingVisibilityChangeDelegate;
-	
+
+	// Fires pending change events when the containing transaction settles (forward commit,
+	// undo/redo replay, or cancel). Replaces the previous Tick-driven flush so observers
+	// see a coherent post-transaction state before subsequent code reads it.
+	void OnTransactionStateChanged(const FTransactionContext& Context, ETransactionStateEventType EventType);
+	FDelegateHandle TransactionStateChangedHandle;
+
 	class FTrackerChange : public FToolCommandChange
 	{
 	public:
 		FTrackers OldTrackers;
 		FTrackers NewTrackers;
+		bool bIsCommitChange = false;
 		FTrackerChange(USkeletalMeshBackedDynamicMeshComponent* InComponent);
 		virtual FString ToString() const override;
 		virtual void Apply(UObject* Object) override;
 		virtual void Revert(UObject* Object) override;
 		void Close(USkeletalMeshBackedDynamicMeshComponent* InComponent);	
+		
+		bool ShouldEnqueueMeshChangedEvent() const;
+		bool ShouldEnqueueSkeletonChangedEvent() const;
 	};
 	
 	// Records into current Transaction if there is one
@@ -145,7 +216,9 @@ protected:
 	public:
 		FChangeScope(USkeletalMeshBackedDynamicMeshComponent* InComponent, bool bInRecordMeshChange = true);
 		~FChangeScope();
-		
+
+		void MarkAsCommitChange();
+
 	private:
 		TUniquePtr<FTrackerChange> TrackerChange;
 		TSharedPtr<FDynamicMesh3> OldMesh;
@@ -167,6 +240,16 @@ protected:
 	
 	friend class FChangeScope;
 	friend class FTrackerChange;
+
+	// Query only symmetry, not allow to modify mesh
+	TPimplPtr<UE::Geometry::FMeshPlanarSymmetry> ReadOnlySymmetry;
+	int32 BaseGeometryVersionForCurrentSymmetry = -1;
+	void UpdateSymmetryIfNeeded();
+
+	// Cached group topology, lazily built and invalidated when base geometry changes
+	TPimplPtr<UE::Geometry::FGroupTopology> CachedGroupTopology;
+	int32 BaseGeometryVersionForCurrentGroupTopology = -1;
+	void UpdateGroupTopologyIfNeeded();
 };
 
 #undef UE_API

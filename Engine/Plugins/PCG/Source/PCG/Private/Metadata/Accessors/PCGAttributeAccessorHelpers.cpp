@@ -13,12 +13,13 @@
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/Accessors/IPCGAttributeAccessorTpl.h"
 #include "Metadata/Accessors/PCGAttributeAccessor.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpersInternal.h"
 #include "Metadata/Accessors/PCGCustomAccessor.h"
-#include "Metadata/Accessors/PCGPropertyAccessor.h"
 #include "Metadata/Accessors/PCGAttributeExtractor.h"
 
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/EnumProperty.h"
+#include "VerseVM/VVMVerseClass.h"
 
 namespace PCGAttributeAccessorHelpers
 {
@@ -82,7 +83,7 @@ namespace PCGAttributeAccessorHelpers
 			{
 				if (!bQuiet)
 				{
-					UE_LOG(LogPCG, Error, TEXT("[PCGAttributeAccessorHelpers::CreateChainAccessor] Extra selectors don't match existing properties."));
+					UE_LOGF(LogPCG, Error, "[PCGAttributeAccessorHelpers::CreateChainAccessor] Extra selectors don't match existing properties.");
 				}
 				
 				return {};
@@ -90,143 +91,6 @@ namespace PCGAttributeAccessorHelpers
 		}
 
 		return InAccessor;
-	}
-
-	// Empty signature to passthrough types to functors.
-	template <typename T>
-	struct Signature
-	{
-		using Type = T;
-	};
-
-	template <typename Func>
-	decltype(auto) DispatchPropertyTypes(const FProperty* InProperty, Func&& Functor)
-	{
-		// Use the FPCGPropertyPathAccessor (on soft object path) as dummy type to get the functor return type
-		// because this accessor takes a generic FProperty, while others take a more specialized type (like FNumericProperty).
-		using ReturnType = decltype(Functor(Signature<FPCGPropertyPathAccessor<FSoftObjectPath>>{}, InProperty));
-
-		if (!InProperty)
-		{
-			return ReturnType{};
-		}
-
-		if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(InProperty))
-		{
-			if (NumericProperty->IsFloatingPoint())
-			{
-				// As floating properties are mostly all double in UE, convert float to double attributes.
-				return Functor(Signature<FPCGNumericPropertyAccessor<double>>{}, NumericProperty);
-			}
-			else if (NumericProperty->IsInteger())
-			{
-				// But for int32/int64 we can distinguish between the two. Everything of size 32 or less is will be an int32, 64bits integers will be int64.
-				if (NumericProperty->IsA<FInt64Property>() || NumericProperty->IsA<FUInt64Property>())
-				{
-					return Functor(Signature<FPCGNumericPropertyAccessor<int64>>{}, NumericProperty);
-				}
-				else
-				{
-					return Functor(Signature<FPCGNumericPropertyAccessor<int32>>{}, NumericProperty);
-				}
-			}
-		}
-		else if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(InProperty))
-		{
-			return Functor(Signature<FPCGPropertyAccessor<bool, FBoolProperty>>{}, BoolProperty);
-		}
-		else if (const FStrProperty* StringProperty = CastField<FStrProperty>(InProperty))
-		{
-			return Functor(Signature<FPCGPropertyAccessor<FString, FStrProperty>>{}, StringProperty);
-		}
-		else if (const FNameProperty* NameProperty = CastField<FNameProperty>(InProperty))
-		{
-			return Functor(Signature<FPCGPropertyAccessor<FName, FNameProperty>>{}, NameProperty);
-		}
-		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
-		{
-			return Functor(Signature<FPCGEnumPropertyAccessor>{}, EnumProperty);
-		}
-		else if (const FSoftClassProperty* SoftClassProperty = CastField<FSoftClassProperty>(InProperty))
-		{
-			return Functor(Signature<FPCGPropertySoftClassPathAccessor>{}, SoftClassProperty);
-		}
-		else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(InProperty))
-		{
-			return Functor(Signature<FPCGPropertySoftObjectPathAccessor>{}, SoftObjectProperty);
-		}
-		else if (const FClassProperty* ClassProperty = CastField<FClassProperty>(InProperty))
-		{
-			return Functor(Signature<FPCGPropertyObjectPtrAccessor<FClassProperty>>{}, ClassProperty);
-		}
-		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty))
-		{
-			return Functor(Signature<FPCGPropertyObjectPtrAccessor<FObjectProperty>>{}, ObjectProperty);
-		}
-		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
-		{
-			if (StructProperty->Struct == TBaseStructure<FVector>::Get())
-			{
-				return Functor(Signature<FPCGPropertyStructAccessor<FVector>>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FVector4>::Get())
-			{
-				return Functor(Signature<FPCGPropertyStructAccessor<FVector4>>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FQuat>::Get())
-			{
-				return Functor(Signature<FPCGPropertyStructAccessor<FQuat>>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FTransform>::Get())
-			{
-				return Functor(Signature<FPCGPropertyStructAccessor<FTransform>>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FRotator>::Get())
-			{
-				return Functor(Signature<FPCGPropertyStructAccessor<FRotator>>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FVector2D>::Get())
-			{
-				return Functor(Signature<FPCGPropertyStructAccessor<FVector2D>>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FSoftObjectPath>::Get())
-			{
-				return Functor(Signature<FPCGPropertyStructAccessor<FSoftObjectPath>>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FSoftClassPath>::Get())
-			{
-				return Functor(Signature<FPCGPropertyStructAccessor<FSoftClassPath>>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FLinearColor>::Get())
-			{
-				return Functor(Signature<FPCGLinearColorAccessor>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FColor>::Get())
-			{
-				return Functor(Signature<FPCGColorAccessor>{}, StructProperty);
-			}
-			else if (StructProperty->Struct && StructProperty->Struct->IsChildOf(FPCGAttributePropertySelector::StaticStruct()))
-			{
-				return Functor(Signature<FPCGAttributePropertySelectorAccessor>{}, StructProperty);
-			}
-		}
-
-		return ReturnType{};
-	}
-
-	template <typename Func>
-	decltype(auto) DispatchPropertyTypes(const FName InPropertyName, const UStruct* InStruct, Func&& Functor)
-	{
-		if (InStruct)
-		{
-			if (const FProperty* Property = InStruct->FindPropertyByName(InPropertyName))
-			{
-				return DispatchPropertyTypes(Property, std::forward<Func>(Functor));
-			}
-		}
-
-		using ReturnType = decltype(Functor(static_cast<FPCGPropertyPathAccessor<FSoftObjectPath>*>(nullptr), static_cast<const FProperty*>(nullptr)));
-		return ReturnType{};
 	}
 
 	bool GetPropertyChain(const TArray<FName>& InPropertyNames, const UStruct* InStruct, TArray<const FProperty*>& OutProperties)
@@ -241,23 +105,22 @@ namespace PCGAttributeAccessorHelpers
 			const FProperty* Property = nullptr;
 			const FName PropertyName = InPropertyNames[i];
 
-			// Try to get the property. If it is coming from a user struct, we need to have a special search because the property name might be mangled.
-			if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(CurrentStruct))
-			{
-				Property = PCGPropertyHelpers::FindPropertyInUserDefinedStruct(UserDefinedStruct, PropertyName);
-			}
-			else
-			{
-				Property = FindFProperty<FProperty>(CurrentStruct, PropertyName);
-			}
+			Property = PCGPropertyHelpers::FindPropertyByName(CurrentStruct, PropertyName);
 
 			if (!Property)
 			{
-				UE_LOG(LogPCG, Error, TEXT("Property '%s' does not exist in %s."), *PropertyName.ToString(), *CurrentStruct->GetName());
+				UE_LOGF(LogPCG, Error, "Property '%ls' does not exist in %ls.", *PropertyName.ToString(), *CurrentStruct->GetName());
 				return false;
 			}
 
 			OutProperties.Add(Property);
+
+			// If the property is a container, we also need to add the inner property
+			if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+			{
+				Property = ArrayProperty->Inner;
+				OutProperties.Add(Property);
+			}
 
 			// Check for a struct or object for all properties except the last one.
 			if (i < InPropertyNames.Num() - 1)
@@ -272,7 +135,7 @@ namespace PCGAttributeAccessorHelpers
 				}
 				else
 				{
-					UE_LOG(LogPCG, Error, TEXT("Property '%s' does exist in % s, but is not extractable."), *PropertyName.ToString(), *CurrentStruct->GetName());
+					UE_LOGF(LogPCG, Error, "Property '%ls' does exist in % ls, but is not extractable.", *PropertyName.ToString(), *CurrentStruct->GetName());
 					return false;
 				}
 			}
@@ -282,39 +145,80 @@ namespace PCGAttributeAccessorHelpers
 	}
 }
 
-TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreatePropertyAccessor(const FProperty* InProperty)
+TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreatePropertyAccessor(const FProperty* InProperty, bool bUseGenericAccessor)
 {
-	return PCGAttributeAccessorHelpers::DispatchPropertyTypes(InProperty, [](auto SignatureDummy, const auto* TypedProperty) -> TUniquePtr<IPCGAttributeAccessor>
+	if (bUseGenericAccessor)
 	{
-		using TypedAccessor = typename decltype(SignatureDummy)::Type;
-		return MakeUnique<TypedAccessor>(TypedProperty);
-	});
+		if (FPCGMetadataAttributeDesc::CreateFromProperty(InProperty).IsValid())
+		{
+			return MakeUnique<FPCGPropertyGenericAccessor>(InProperty);
+		}
+		else
+		{
+			return nullptr;
+		}
+	}
+	else
+	{
+		return PCGAttributeAccessorHelpers::Internal::DispatchPropertyTypes(InProperty, [](auto SignatureDummy, const auto* TypedProperty) -> TUniquePtr<IPCGAttributeAccessor>
+		{
+			using TypedAccessor = typename decltype(SignatureDummy)::Type;
+			return MakeUnique<TypedAccessor>(TypedProperty);
+		});
+	}
 }
 
-TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreatePropertyAccessor(const FName InPropertyName, const UStruct* InStruct)
+TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreatePropertyAccessor(const FName InPropertyName, const UStruct* InStruct, bool bUseGenericAccessor)
 {
-	return PCGAttributeAccessorHelpers::DispatchPropertyTypes(InPropertyName, InStruct, [](auto SignatureDummy, const auto* TypedProperty) -> TUniquePtr<IPCGAttributeAccessor>
+	if (bUseGenericAccessor)
 	{
-		using TypedAccessor = typename decltype(SignatureDummy)::Type;
-		return MakeUnique<TypedAccessor>(TypedProperty);
-	});
+		if (const FProperty* Property = PCGPropertyHelpers::FindPropertyByName(InStruct, InPropertyName); Property && FPCGMetadataAttributeDesc::CreateFromProperty(Property).IsValid())
+		{
+			return MakeUnique<FPCGPropertyGenericAccessor>(Property);
+		}
+		else
+		{
+			return nullptr;
+		}
+	}
+	else
+	{
+		return PCGAttributeAccessorHelpers::Internal::DispatchPropertyTypes(InPropertyName, InStruct, [](auto SignatureDummy, const auto* TypedProperty) -> TUniquePtr<IPCGAttributeAccessor>
+		{
+			using TypedAccessor = typename decltype(SignatureDummy)::Type;
+			return MakeUnique<TypedAccessor>(TypedProperty);
+		});
+	}
 }
 
-TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(TArray<const FProperty*>&& InProperties)
+TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(TArray<const FProperty*>&& InProperties, bool bUseGenericAccessor)
 {
 	if (InProperties.IsEmpty())
 	{
 		return TUniquePtr<IPCGAttributeAccessor>{};
 	}
-
-	return PCGAttributeAccessorHelpers::DispatchPropertyTypes(InProperties.Last(), [&InProperties](auto SignatureDummy, const auto* TypedProperty) -> TUniquePtr<IPCGAttributeAccessor>
+	if (bUseGenericAccessor)
 	{
-		using TypedAccessor = typename decltype(SignatureDummy)::Type;
-		return MakeUnique<TypedAccessor>(TypedProperty, std::forward<TArray<const FProperty*>>(InProperties));
-	});
+		if (FPCGMetadataAttributeDesc::CreateFromProperty(InProperties.Last()).IsValid())
+		{
+			return MakeUnique<FPCGPropertyGenericAccessor>(InProperties.Last(), MoveTemp(InProperties));
+		}
+		else
+		{
+			return nullptr;
+		}
+	}
+	else
+	{
+		return PCGAttributeAccessorHelpers::Internal::DispatchPropertyTypes(InProperties.Last(), [&InProperties](auto SignatureDummy, const auto* TypedProperty) -> TUniquePtr<IPCGAttributeAccessor>
+		{
+			using TypedAccessor = typename decltype(SignatureDummy)::Type;
+			return MakeUnique<TypedAccessor>(TypedProperty, MoveTemp(InProperties));
+		});
+	}
 }
 
-TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(const TArray<FName>& InPropertyNames, const UStruct* InStruct)
+TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(const TArray<FName>& InPropertyNames, const UStruct* InStruct, bool bUseGenericAccessor)
 {
 	TArray<const FProperty*> PropertyChain;
 	if (!PCGAttributeAccessorHelpers::GetPropertyChain(InPropertyNames, InStruct, PropertyChain))
@@ -323,45 +227,73 @@ TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreatePropertyCha
 	}
 	else
 	{
-		return PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(std::move(PropertyChain));
+		return PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(std::move(PropertyChain), bUseGenericAccessor);
 	}
 }
 
-bool PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(const FProperty* InProperty)
+bool PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(const FProperty* InProperty, bool bUseGenericAccessor)
 {
-	return PCGAttributeAccessorHelpers::DispatchPropertyTypes(InProperty, [](auto, const auto*) -> bool
+	if (bUseGenericAccessor)
 	{
-		return true;
-	});
+		return FPCGMetadataAttributeDesc::CreateFromProperty(InProperty).IsValid();
+	}
+	else
+	{
+		return PCGAttributeAccessorHelpers::Internal::DispatchPropertyTypes(InProperty, [](auto, const auto*) -> bool
+		{
+			return true;
+		});
+	}
 }
 
-bool PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(const FName InPropertyName, const UStruct* InStruct)
+bool PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(const FName InPropertyName, const UStruct* InStruct, bool bUseGenericAccessor)
 {
-	return PCGAttributeAccessorHelpers::DispatchPropertyTypes(InPropertyName, InStruct, [](auto, const auto*) -> bool
+	if (bUseGenericAccessor)
 	{
-		return true;
-	});
+		if (const FProperty* Property = PCGPropertyHelpers::FindPropertyByName(InStruct, InPropertyName))
+		{
+			return FPCGMetadataAttributeDesc::CreateFromProperty(Property).IsValid();
+		}
+		else
+		{
+			return false;
+		}
+	}
+	else
+	{
+		return PCGAttributeAccessorHelpers::Internal::DispatchPropertyTypes(InPropertyName, InStruct, [](auto, const auto*) -> bool
+		{
+			return true;
+		});
+	}
 }
 
-bool PCGAttributeAccessorHelpers::IsPropertyAccessorChainSupported(const TArray<FName>& InPropertyNames, const UStruct* InStruct)
+bool PCGAttributeAccessorHelpers::IsPropertyAccessorChainSupported(const TArray<FName>& InPropertyNames, const UStruct* InStruct, bool bUseGenericAccessor)
 {
 	TArray<const FProperty*> PropertyChain;
 	return PCGAttributeAccessorHelpers::GetPropertyChain(InPropertyNames, InStruct, PropertyChain) &&
 		!PropertyChain.IsEmpty() &&
-		PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(PropertyChain.Last());
+		PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(PropertyChain.Last(), bUseGenericAccessor);
 }
 
-EPCGMetadataTypes PCGAttributeAccessorHelpers::GetMetadataTypeForProperty(const FProperty* InProperty)
+EPCGMetadataTypes PCGAttributeAccessorHelpers::GetMetadataTypeForProperty(const FProperty* InProperty, bool bUseGenericAccessor)
 {
-	bool bFound = false;
-	const EPCGMetadataTypes Result = PCGAttributeAccessorHelpers::DispatchPropertyTypes(InProperty, [&bFound](auto SignatureDummy, const auto* TypedProperty) -> EPCGMetadataTypes
+	if (bUseGenericAccessor)
 	{
-		bFound = true;
-		using TypedAccessor = typename decltype(SignatureDummy)::Type;
-		return static_cast<EPCGMetadataTypes>(PCG::Private::MetadataTypes<typename TypedAccessor::Type>::Id);
-	});
+		return FPCGMetadataAttributeDesc::CreateFromProperty(InProperty).ValueType;
+	}
+	else
+	{
+		bool bFound = false;
+		const EPCGMetadataTypes Result = PCGAttributeAccessorHelpers::Internal::DispatchPropertyTypes(InProperty, [&bFound, InProperty](auto SignatureDummy, const auto* TypedProperty) -> EPCGMetadataTypes
+		{
+			bFound = true;
+			using TypedAccessor = decltype(SignatureDummy)::Type;
+			return static_cast<EPCGMetadataTypes>(PCG::Private::MetadataTypes<typename TypedAccessor::Type>::Id);
+		});
 
-	return bFound ? Result : EPCGMetadataTypes::Unknown;
+		return bFound ? Result : EPCGMetadataTypes::Unknown;
+	}
 }
 
 TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateExtraAccessor(EPCGExtraProperties InExtraProperties)
@@ -437,6 +369,12 @@ TUniquePtr<const IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateConst
 		if (Result && OutResult && ParamData && ParamData->Metadata)
 		{
 			OutResult->bHasMultipleDataInAttributeSet = ParamData->Metadata->GetLocalItemCount() > 1;
+			OutResult->bHasNoEntry = ParamData->Metadata->GetLocalItemCount() == 0;
+			
+			if (InParam.NumContainers > 0)
+			{
+				OutResult->Keys = PCGAttributeAccessorHelpers::CreateConstKeys(ParamData, InputSelector);
+			}
 		}
 
 		return Result;
@@ -495,12 +433,7 @@ TUniquePtr<const IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateConst
 	}
 	else
 	{
-		auto MakeConstAccessor = [InAttribute, InMetadata]<typename T>(T) -> TUniquePtr<const IPCGAttributeAccessor>
-		{
-			return MakeUnique<const FPCGAttributeAccessor<T>>(static_cast<const FPCGMetadataAttribute<T>*>(InAttribute), InMetadata);
-		};
-		
-		return PCGMetadataAttribute::CallbackWithRightType(InAttribute->GetTypeId(), MakeConstAccessor);
+		return MakeUnique<const FPCGAttributeGenericAccessor>(InAttribute, InMetadata);
 	}
 }
 
@@ -537,7 +470,7 @@ TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessor(UP
 	{
 		if (!bQuiet)
 		{
-			UE_LOG(LogPCG, Error, TEXT("[PCGAttributeAccessorHelpers::CreateAccessor] Attribute can not be written into, since it is read-only."));
+			UE_LOGF(LogPCG, Error, "[PCGAttributeAccessorHelpers::CreateAccessor] Attribute can not be written into, since it is read-only.");
 		}
 				
 		return {};
@@ -572,69 +505,109 @@ TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessor(FP
 	}
 	else
 	{
-		auto MakeAccessor = [InAttribute, InMetadata]<typename T>(T) -> TUniquePtr<IPCGAttributeAccessor>
-		{
-			return MakeUnique<FPCGAttributeAccessor<T>>(static_cast<FPCGMetadataAttribute<T>*>(InAttribute), InMetadata);
-		};
-		
-		return PCGMetadataAttribute::CallbackWithRightType(InAttribute->GetTypeId(), MakeAccessor);
+		return MakeUnique<FPCGAttributeGenericAccessor>(InAttribute, InMetadata);
 	}
 }
 
 TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessorWithAttributeCreation(UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const IPCGAttributeAccessor* InMatchingAccessor, EPCGAttributeAccessorFlags InTypeMatching, bool bQuiet)
 {
-	TUniquePtr<IPCGAttributeAccessor> Result = CreateAccessor(InData, InSelector, bQuiet);
+	FPCGCreateAccessorWithAttributeCreationParams Params =
+	{
+		.InData = InData,
+		.InSelector = &InSelector,
+		.InMatchingAccessor = InMatchingAccessor,
+		.InTypeMatching = InTypeMatching,
+		.bQuiet = bQuiet
+	};
 
-	if (!InSelector.IsBasicAttribute() || !InMatchingAccessor)
+	return CreateAccessorWithAttributeCreation(Params);
+}
+
+TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessorWithAttributeCreation(const FPCGCreateAccessorWithAttributeCreationParams& InParams)
+{
+	if (!InParams.InData || !InParams.InSelector)
+	{
+		return nullptr;
+	}
+
+	TUniquePtr<IPCGAttributeAccessor> Result = CreateAccessor(InParams.InData, *InParams.InSelector, InParams.bQuiet);
+
+	if (!InParams.InSelector->IsBasicAttribute())
 	{
 		return Result;
 	}
 
 	bool bValid = !!Result;
-
-	if (bValid && !!(InTypeMatching & EPCGAttributeAccessorFlags::StrictType))
+	FPCGMetadataAttributeDesc MatchingDesc{};
+	if (InParams.InMatchingAccessor)
 	{
-		bValid &= (InMatchingAccessor->GetUnderlyingType() == Result->GetUnderlyingType());
+		MatchingDesc = InParams.InMatchingAccessor->GetUnderlyingDesc();
+	}
+	else
+	{
+		MatchingDesc = InParams.InExpectedDesc;
 	}
 
-	if (bValid && !!(InTypeMatching & EPCGAttributeAccessorFlags::AllowBroadcast))
+	// The underlying type of the accessor is expected to be valid (otherwise it is ill-formed), so this is mainly to catch if InExpectedDesc is valid.
+	if (!MatchingDesc.IsValid())
 	{
-		bValid &= PCG::Private::IsBroadcastable(InMatchingAccessor->GetUnderlyingType(), Result->GetUnderlyingType());
+		return Result;
+	}
+	
+	// Force objects/soft objects to be paths, as attributes do not support objects.
+	MatchingDesc.ConvertObjectsToSoftPath();
+
+	if (bValid && !!(InParams.InTypeMatching & EPCGAttributeAccessorFlags::StrictType))
+	{
+		bValid &= MatchingDesc.IsSameType(Result->GetUnderlyingDesc());
 	}
 
-	if (bValid && !!(InTypeMatching & EPCGAttributeAccessorFlags::AllowConstructible))
+	if (bValid && !!(InParams.InTypeMatching & EPCGAttributeAccessorFlags::AllowBroadcast))
 	{
-		bValid &= PCG::Private::IsConstructible(InMatchingAccessor->GetUnderlyingType(), Result->GetUnderlyingType());
+		bValid &= PCG::Private::IsBroadcastable(MatchingDesc, Result->GetUnderlyingDesc());
+	}
+
+	if (bValid && !!(InParams.InTypeMatching & EPCGAttributeAccessorFlags::AllowConstructible))
+	{
+		bValid &= PCG::Private::IsConstructible(MatchingDesc, Result->GetUnderlyingDesc());
 	}
 
 	if (!bValid)
 	{
 		Result.Reset();
 
-		// We didn't find the attribute in the data, or we can't Broadcast/Construct, so create a new one
-		UPCGMetadata* Metadata = InData->MutableMetadata();
-		if (!Metadata)
+		// We didn't find the attribute in the data, or we can't Broadcast/Construct, so create a new one.
+		// Honour the selector's domain — falling back to the default domain would silently ignore a
+		// user-specified domain (e.g. @Data) and create the attribute in the wrong place.
+		UPCGMetadata* Metadata = InParams.InData->MutableMetadata();
+		const FPCGMetadataDomainID DomainID = InParams.InData->GetMetadataDomainIDFromSelector(*InParams.InSelector);
+		FPCGMetadataDomain* MetadataDomain = Metadata ? Metadata->GetMetadataDomain(DomainID) : nullptr;
+		if (!MetadataDomain)
 		{
 			return Result;
 		}
 
-		const FName AttributeName = InSelector.GetName();
-		if (Metadata->HasAttribute(AttributeName))
+		const FName AttributeName = InParams.InSelector->GetName();
+		if (MetadataDomain->HasAttribute(AttributeName))
 		{
-			Metadata->DeleteAttribute(AttributeName);
+			MetadataDomain->DeleteAttribute(AttributeName);
 		}
-
-		auto CreateAttributeAndAccessor = [InMatchingAccessor, AttributeName, Metadata](auto&& Dummy) -> TUniquePtr<IPCGAttributeAccessor>
+		
+		MatchingDesc.Name = AttributeName;
+		
+		FPCGMetadataAttributeBase* Attribute =  MetadataDomain->CreateAttribute(MatchingDesc, /*bAllowInterpolation=*/true, /*bOverrideParent=*/false);
+		if (!Attribute)
 		{
-			using AttributeType = std::decay_t<decltype(Dummy)>;
-			AttributeType DefaultValue = PCG::Private::MetadataTraits<AttributeType>::ZeroValue();
-			InMatchingAccessor->Get<AttributeType>(DefaultValue, FPCGAttributeAccessorKeysEntries(PCGInvalidEntryKey));
-			FPCGMetadataAttribute<AttributeType>* Attribute = Metadata->CreateAttribute<AttributeType>(AttributeName, DefaultValue, /*bAllowInterpolation=*/true, /*bOverrideParent=*/false);
+			return nullptr;
+		}
+		
+		Result = MakeUnique<FPCGAttributeGenericAccessor>(Attribute, MetadataDomain);
 
-			return Attribute ? MakeUnique<FPCGAttributeAccessor<AttributeType>>(Attribute, Attribute->GetMetadataDomain()) : nullptr;
-		};
-
-		Result = PCGMetadataAttribute::CallbackWithRightType(InMatchingAccessor->GetUnderlyingType(), std::move(CreateAttributeAndAccessor));
+		if (InParams.InMatchingAccessor)
+		{
+			FPCGAttributeAccessorKeysEntries InvalidKey(PCGInvalidEntryKey);
+			InParams.InMatchingAccessor->CopyTo(InParams.InMatchingKeysForDefaultValue ? *InParams.InMatchingKeysForDefaultValue : InvalidKey, *Result, InvalidKey, /*Index=*/0, /*Count=*/1, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible | EPCGAttributeAccessorFlags::AllowSetDefaultValue);
+		}
 	}
 
 	return Result;
@@ -648,4 +621,34 @@ TUniquePtr<const IPCGAttributeAccessorKeys> PCGAttributeAccessorHelpers::CreateC
 TUniquePtr<IPCGAttributeAccessorKeys> PCGAttributeAccessorHelpers::CreateKeys(UPCGData* InData, const FPCGAttributePropertySelector& InSelector)
 {
 	return FPCGAttributeAccessorFactory::GetInstance().CreateSimpleKeys(InData, InSelector, /*bQuiet=*/ false);
+}
+
+TUniquePtr<const IPCGAttributeAccessorKeys> PCGAttributeAccessorHelpers::CreateConstKeys(const FPCGMetadataAttributeBase* InAttribute)
+{
+	const UPCGData* Data = InAttribute && InAttribute->GetMetadata() ? Cast<const UPCGData>(InAttribute->GetMetadata()->GetOuter()) : nullptr;
+	
+	if (!Data || !InAttribute->GetMetadataDomain())
+	{
+		return nullptr;
+	}
+
+	FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector(InAttribute->Name);
+	Data->SetDomainFromDomainID(InAttribute->GetMetadataDomain()->GetDomainID(), Selector);
+		
+	return PCGAttributeAccessorHelpers::CreateConstKeys(Data, Selector);
+}
+
+TUniquePtr<IPCGAttributeAccessorKeys> PCGAttributeAccessorHelpers::CreateKeys(FPCGMetadataAttributeBase* InAttribute)
+{
+	UPCGData* Data = InAttribute && InAttribute->GetMetadata() ? Cast<UPCGData>(InAttribute->GetMetadata()->GetOuter()) : nullptr;
+	
+	if (!Data || !InAttribute->GetMetadataDomain())
+	{
+		return nullptr;
+	}
+
+	FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector(InAttribute->Name);
+	Data->SetDomainFromDomainID(InAttribute->GetMetadataDomain()->GetDomainID(), Selector);
+		
+	return PCGAttributeAccessorHelpers::CreateKeys(Data, Selector);
 }

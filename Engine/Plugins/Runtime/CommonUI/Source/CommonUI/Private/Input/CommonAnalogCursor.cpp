@@ -9,11 +9,15 @@
 #include "Input/CommonUIInputSettings.h"
 #include "Engine/Console.h"
 #include "Widgets/SViewport.h"
+#include "CommonGameViewportClient.h"
 #include "Engine/GameViewportClient.h"
+#include "GameFramework/PlayerController.h"
 
 #include "Components/ListView.h"
 #include "Components/ScrollBar.h"
 #include "Components/ScrollBox.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Slate/SGameLayerManager.h"
 #include "UnrealClient.h"
 
@@ -21,6 +25,13 @@
 
 const float AnalogScrollUpdatePeriod = 0.1f;
 const float ScrollDeadZone = 0.2f;
+
+static TAutoConsoleVariable<bool> CVarCommonUIVirtualPointer(
+	TEXT("CommonUI.EnableVirtualPointer"),
+	true,
+	TEXT("Enable / Disable the common ui virtual pointer (software cursor) rendered inside the game viewport."),
+	ECVF_Default
+);
 
 static const TAutoConsoleVariable<bool> CVarShouldVirtualAcceptSimulateMouseButton(
 	TEXT("CommonUI.ShouldVirtualAcceptSimulateMouseButton"),
@@ -121,7 +132,10 @@ TOptional<FPointerEvent> GetSimulatedMouseEventForOffscreenFocusedWidget(const F
 FCommonAnalogCursor::FCommonAnalogCursor(const UCommonUIActionRouterBase& InActionRouter)
 	: ActionRouter(InActionRouter)
 	, ActiveInputMethod(ECommonInputType::MouseAndKeyboard)
-{}
+	, bShowVirtualPointer(false)
+{
+	bEnableCommonUIVirtualPointer = CVarCommonUIVirtualPointer.AsVariable()->GetBool();
+}
 
 void FCommonAnalogCursor::Initialize()
 {
@@ -131,10 +145,34 @@ void FCommonAnalogCursor::Initialize()
 	PointerButtonDownKeys.Remove(EKeys::LeftMouseButton);
 	PointerButtonDownKeys.Remove(EKeys::RightMouseButton);
 	PointerButtonDownKeys.Remove(EKeys::MiddleMouseButton);
+	
+	CVarCommonUIVirtualPointer.AsVariable()->OnChangedDelegate().AddRaw(this, &FCommonAnalogCursor::HandleOnEnableVirtualPointerChanged);
 
 	UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
 	InputSubsystem.OnInputMethodChangedNative.AddSP(this, &FCommonAnalogCursor::HandleInputMethodChanged);
 	HandleInputMethodChanged(InputSubsystem.GetCurrentInputType());
+}
+
+void FCommonAnalogCursor::Deinitialize()
+{
+	// Cancel any in-flight async load so the streamable callback does not run after we are torn down.
+	if (DefaultVirtualPointerLoadHandle.IsValid())
+	{
+		DefaultVirtualPointerLoadHandle->CancelHandle();
+		DefaultVirtualPointerLoadHandle.Reset();
+	}
+
+	if (DefaultVirtualPointerWidget)
+	{
+		DefaultVirtualPointerWidget = nullptr;
+	}
+
+	LastAppliedSoftwareCursorWidget.Reset();
+
+	CVarCommonUIVirtualPointer.AsVariable()->OnChangedDelegate().RemoveAll(this);
+
+	UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
+	InputSubsystem.OnInputMethodChangedNative.RemoveAll(this);
 }
 
 #if WITH_EDITOR
@@ -146,8 +184,10 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 	// Refreshing visibility per tick to address multiplayer p2 cursor visibility getting stuck
 	RefreshCursorVisibility();
 
+	// UE-380247: enter when gamepad drove the cursor (ActiveInputMethod thrashes under VP).
+	const bool bVPGamepadDriven = IsVirtualPointerEnabled() && bLastCursorInputWasGamepad;
 	// Don't bother trying to do anything while the game viewport has capture
-	if (IsUsingGamepad() && IsGameViewportInFocusPathWithoutCapture())
+	if ((IsUsingGamepad() || IsUsingVirtualPointer() || bVPGamepadDriven) && IsGameViewportInFocusPathWithoutCapture())
 	{
 		// The game viewport can't have been focused without a user, so we're quite safe to assume/enforce validity of the user here
 		const TSharedRef<FSlateUser> SlateUser = SlateApp.GetUser(GetOwnerUserIndex()).ToSharedRef();
@@ -161,12 +201,15 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 			return;
 		}
 #endif
-		if (bIsAnalogMovementEnabled)
+		// UE-380247: clamp cursor to viewport only when gamepad drove it.
+		if (bIsAnalogMovementEnabled || (IsUsingVirtualPointer() && bLastCursorInputWasGamepad))
 		{
 			LastCursorTarget.Reset();
 			const FVector2D NewPosition = CalculateTickedCursorPosition(DeltaTime, SlateApp, SlateUser);
 
 			UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
+			// shield our gamepad flag from the synthetic mouse-move SetCursorPosition emits.
+			bIgnoreNextMouseMove = true;
 			InputSubsystem.SetCursorPosition(NewPosition, false);
 		}
 		else if (UCommonUIInputSettings::Get().ShouldLinkCursorToGamepadFocus())
@@ -210,14 +253,14 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 #if !UE_BUILD_SHIPPING
 				if (CursorTarget != PinnedLastCursorTarget)
 				{
-					UE_LOG(LogCommonUI, Verbose, TEXT("User[%d] cursor target changed to [%s]"), GetOwnerUserIndex(), *FReflectionMetaData::GetWidgetDebugInfo(CursorTarget.Get()));
+					UE_LOGF(LogCommonUI, Verbose, "User[%d] cursor target changed to [%ls]", GetOwnerUserIndex(), *FReflectionMetaData::GetWidgetDebugInfo(CursorTarget.Get()));
 				}
 #endif
 
 				// Release capture unless the focused widget is the captor
 				if (PinnedLastCursorTarget != CursorTarget && SlateUser->HasCursorCapture() && !SlateUser->DoesWidgetHaveAnyCapture(CursorTarget))
 				{
-					UE_LOG(LogCommonUI, Log, TEXT("User[%d] focus changed while the cursor is captured - releasing now before moving cursor to focused widget."), GetOwnerUserIndex());
+					UE_LOGF(LogCommonUI, Log, "User[%d] focus changed while the cursor is captured - releasing now before moving cursor to focused widget.", GetOwnerUserIndex());
 					SlateUser->ReleaseCursorCapture();
 				}
 
@@ -235,12 +278,13 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 						const FVector2D AbsoluteWidgetCenter = TargetGeometry.GetAbsolutePositionAtCoordinates(FVector2D(0.5f, 0.5f));
 						SlateUser->SetCursorPosition(AbsoluteWidgetCenter);
 
-						UE_LOG(LogCommonUI, Verbose, TEXT("User[%d] moving cursor to target [%s] @ (%d, %d)"), GetOwnerUserIndex(), *FReflectionMetaData::GetWidgetDebugInfo(CursorTarget.Get()), (int32)AbsoluteWidgetCenter.X, (int32)AbsoluteWidgetCenter.Y);
+						UE_LOGF(LogCommonUI, Verbose, "User[%d] moving cursor to target [%ls] @ (%d, %d)", GetOwnerUserIndex(), *FReflectionMetaData::GetWidgetDebugInfo(CursorTarget.Get()), (int32)AbsoluteWidgetCenter.X, (int32)AbsoluteWidgetCenter.Y);
 					}
 				}
 
 				if (!bHasValidCursorTarget)
 				{
+					LastCursorTargetTransform = FSlateRenderTransform();
 					SetNormalizedCursorPosition(FVector2D::ZeroVector);
 				}
 			}
@@ -308,6 +352,20 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 		// Since we're not processing cursor target this frame, the cursor position may change externally and therefore invalidate our cache
 		LastCursorTarget.Reset();
 	}
+
+	// Accumulate hold time while accept is down so UpdateVirtualPointerVisualState can derive Hold flag and progress
+	if (bVirtualAcceptDown)
+	{
+		HoldElapsedTime += DeltaTime;
+	}
+	else
+	{
+		HoldElapsedTime = 0.f;
+	}
+
+	// Always call UpdateVirtualPointerVisualState - it short-circuits when there is no widget and handles the
+	// transition out of "in use" by clearing all flags and firing one final state-change event.
+	UpdateVirtualPointerVisualState();
 }
 
 bool FCommonAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
@@ -339,6 +397,11 @@ bool FCommonAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const 
 		// We support binding actions to the virtual accept key, so it's a special flower that gets processed right now
 		const bool bIsVirtualAccept = InKeyEvent.GetKey() == EKeys::Virtual_Gamepad_Accept.GetVirtualKey();
 		const EInputEvent InputEventType = InKeyEvent.IsRepeat() ? IE_Repeat : IE_Pressed;
+		if (bIsVirtualAccept)
+		{
+			bVirtualAcceptDown = true;
+			UpdateVirtualPointerVisualState();
+		}
 		if (bIsVirtualAccept && ActionRouter.ProcessInput(InKeyEvent.GetKey(), InputEventType) == ERouteUIInputResult::Handled)
 		{
 			return true;
@@ -376,6 +439,17 @@ bool FCommonAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const 
 
 bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
+	// Always clear our accept-down tracking when the virtual accept key goes up, regardless of input
+	// relevance or our previous belief about whether the key was down. If we gate this on bVirtualAcceptDown
+	// being true, any path that silently cleared it (e.g. SetVirtualPointerVisibility) makes us miss the
+	// keyup-driven recompute, leaving the BP's last state stale.
+	if (InKeyEvent.GetKey() == EKeys::Virtual_Gamepad_Accept.GetVirtualKey())
+	{
+		bVirtualAcceptDown = false;
+		HoldElapsedTime = 0.f;
+		UpdateVirtualPointerVisualState();
+	}
+
 	if (IsRelevantInput(InKeyEvent))
 	{
 #if !UE_BUILD_SHIPPING
@@ -387,8 +461,7 @@ bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FK
 #endif
 
 		TGuardValue<TOptional<FKeyEvent>> KeyUpEventGuard(ActiveKeyUpEvent, TOptional<FKeyEvent>(InKeyEvent));
-		
-		// We support binding actions to the virtual accept key, so it's a special flower that gets processed right now
+
 		const bool bIsVirtualAccept = InKeyEvent.GetKey() == EKeys::Virtual_Gamepad_Accept.GetVirtualKey();
 		if (bIsVirtualAccept && ActionRouter.ProcessInput(InKeyEvent.GetKey(), IE_Released) == ERouteUIInputResult::Handled)
 		{
@@ -422,15 +495,21 @@ bool FCommonAnalogCursor::CanReleaseMouseCapture() const
 
 bool FCommonAnalogCursor::HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent)
 {
+	// UE-380247: gamepad now drives the cursor (zero values don't flip back - sticky between strokes).
+	if (InAnalogInputEvent.GetKey().IsGamepadKey() && !FMath::IsNearlyZero(InAnalogInputEvent.GetAnalogValue()))
+	{
+		bLastCursorInputWasGamepad = true;
+	}
+
 	if (IsRelevantInput(InAnalogInputEvent))
 	{
 		bool bParentHandled = FAnalogCursor::HandleAnalogInputEvent(SlateApp, InAnalogInputEvent);
-		if (bIsAnalogMovementEnabled)
+		if (bIsAnalogMovementEnabled || IsUsingVirtualPointer())
 		{
 			return bParentHandled;
 		}
 	}
-	
+
 	return false;
 }
 
@@ -448,6 +527,17 @@ bool FCommonAnalogCursor::HandleMouseMoveEvent(FSlateApplication& SlateApp, cons
 		}
 	}
 #endif // WITH_EDITOR
+
+	// UE-380247: real mouse motion hands cursor control back to the mouse, releasing the gamepad clamp.
+	// Swallow the synthetic event our own SetCursorPosition emits so it doesn't masquerade as mouse input.
+	if (bIgnoreNextMouseMove)
+	{
+		bIgnoreNextMouseMove = false;
+	}
+	else if (!MouseEvent.GetCursorDelta().IsNearlyZero())
+	{
+		bLastCursorInputWasGamepad = false;
+	}
 
 	return FAnalogCursor::HandleMouseMoveEvent(SlateApp, MouseEvent);
 }
@@ -539,6 +629,11 @@ void FCommonAnalogCursor::OnVirtualAcceptHoldCanceled()
 	}
 }
 
+TWeakPtr<SWidget> FCommonAnalogCursor::GetLastCursorTarget() const 
+{ 
+	return LastCursorTarget; 
+}
+
 //void FCommonAnalogCursor::SetCursorMovementStick(EAnalogStick InCursorMovementStick)
 //{
 //	const EAnalogStick NewStick = InCursorMovementStick == EAnalogStick::Max ? EAnalogStick::Left : InCursorMovementStick;
@@ -568,12 +663,12 @@ EOrientation FCommonAnalogCursor::DetermineScrollOrientation(const UWidget& Widg
 
 bool FCommonAnalogCursor::IsRelevantInput(const FKeyEvent& KeyEvent) const
 {
-	return IsUsingGamepad() && FAnalogCursor::IsRelevantInput(KeyEvent) && (IsGameViewportInFocusPathWithoutCapture() || (KeyEvent.GetKey() == EKeys::Virtual_Gamepad_Accept.GetVirtualKey() && CanReleaseMouseCapture()));
+	return (IsUsingGamepad() || IsUsingVirtualPointer()) && FAnalogCursor::IsRelevantInput(KeyEvent) && (IsGameViewportInFocusPathWithoutCapture() || (KeyEvent.GetKey() == EKeys::Virtual_Gamepad_Accept.GetVirtualKey() && CanReleaseMouseCapture()));
 }
 
 bool FCommonAnalogCursor::IsRelevantInput(const FAnalogInputEvent& AnalogInputEvent) const
 {
-	return IsUsingGamepad() && FAnalogCursor::IsRelevantInput(AnalogInputEvent) && IsGameViewportInFocusPathWithoutCapture();
+	return (IsUsingGamepad() || IsUsingVirtualPointer()) && FAnalogCursor::IsRelevantInput(AnalogInputEvent) && IsGameViewportInFocusPathWithoutCapture();
 }
 
 //EAnalogStick FCommonAnalogCursor::GetScrollStick() const
@@ -594,7 +689,11 @@ bool FCommonAnalogCursor::IsGameViewportInFocusPathWithoutCapture() const
 		if (TSharedPtr<SViewport> GameViewportWidget = ViewportClient->GetGameViewportWidget())
 		{
 			TSharedPtr<FSlateUser> SlateUser = FSlateApplication::Get().GetUser(GetOwnerUserIndex());
-			if (SlateUser && !SlateUser->DoesWidgetHaveCursorCapture(GameViewportWidget))
+			// In gameplay-style modes the SViewport is expected to hold cursor capture, so we must override that to drive the virtual pointer
+			const ECommonInputMode ActiveInputMode = ActionRouter.GetActiveInputMode();
+			const bool bIsInGameInputMode = (ActiveInputMode == ECommonInputMode::Game || ActiveInputMode == ECommonInputMode::All);
+			const bool bBypassCaptureCheck = bIsInGameInputMode && IsUsingVirtualPointer();
+			if (SlateUser && (bBypassCaptureCheck || !SlateUser->DoesWidgetHaveCursorCapture(GameViewportWidget)))
 			{
 #if PLATFORM_DESKTOP
 				// Not captured - is it in the focus path?
@@ -612,11 +711,11 @@ bool FCommonAnalogCursor::IsGameViewportInFocusPathWithoutCapture() const
 void FCommonAnalogCursor::HandleInputMethodChanged(ECommonInputType NewInputMethod)
 {
 	ActiveInputMethod = NewInputMethod;
-	if (IsUsingGamepad())
+	if (IsUsingGamepad() && !IsUsingVirtualPointer())
 	{
 		LastCursorTarget.Reset();
 	}
-	//RefreshCursorVisibility();
+	RefreshCursorVisibility();
 }
 
 void FCommonAnalogCursor::RefreshCursorSettings()
@@ -634,11 +733,56 @@ void FCommonAnalogCursor::RefreshCursorVisibility()
 	FSlateApplication& SlateApp = FSlateApplication::Get();
 	if (TSharedPtr<FSlateUser> SlateUser = SlateApp.GetUser(GetOwnerUserIndex()))
 	{
-		const bool bShowCursor = bIsAnalogMovementEnabled || ActionRouter.ShouldAlwaysShowCursor() || ActiveInputMethod == ECommonInputType::MouseAndKeyboard;
+		const bool bVirtualPointerEnabled = IsVirtualPointerEnabled();
+		if (bVirtualPointerEnabled != bLastBroadcastVirtualPointerEnabled)
+		{
+			bLastBroadcastVirtualPointerEnabled = bVirtualPointerEnabled;
+			OnVirtualPointerEnabledChanged.Broadcast(bVirtualPointerEnabled);
+		}
 
-		if (!bShowCursor)
+		const bool bIsUsingVirtualPointer = IsUsingVirtualPointer();
+		const bool bShowCursor = bIsAnalogMovementEnabled || ActionRouter.ShouldAlwaysShowCursor() || ActiveInputMethod == ECommonInputType::MouseAndKeyboard || bIsUsingVirtualPointer;
+
+		if (!bShowCursor || bIsUsingVirtualPointer)
 		{
 			SlateApp.SetPlatformCursorVisibility(false);
+		}
+
+		if (ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(ActionRouter.GetLocalPlayer()))
+		{
+			APlayerController* PC = LocalPlayer->GetPlayerController(ActionRouter.GetWorld());
+			if (PC)
+			{
+				PC->CurrentMouseCursor = bIsUsingVirtualPointer ? EMouseCursor::Custom : PC->DefaultMouseCursor.GetValue();
+			}
+
+			if (TObjectPtr<class UGameViewportClient> ViewportClient = LocalPlayer->ViewportClient)
+			{
+				if (UCommonGameViewportClient* CommonVC = Cast<UCommonGameViewportClient>(ViewportClient))
+				{
+					CommonVC->SetUseVirtualPointerCursor(bIsUsingVirtualPointer);
+				}
+
+				if (bIsUsingVirtualPointer)
+				{
+					// Skip when the desired widget is already what we last applied; TakeWidget() is the per-tick cost.
+					UUserWidget* DesiredCursorWidget = GetOrLoadDefaultVirtualPointer();
+					if (DesiredCursorWidget && LastAppliedSoftwareCursorWidget.Get() != DesiredCursorWidget)
+					{
+						ViewportClient->SetSoftwareCursorWidget(EMouseCursor::Custom, DesiredCursorWidget);
+						
+						ViewportClient->SetUseSoftwareCursorWidgets(true);
+						LastAppliedSoftwareCursorWidget = DesiredCursorWidget;
+						FSlateApplication::Get().QueryCursor();
+					}
+				}
+				else if (LastAppliedSoftwareCursorWidget.IsValid())
+				{
+					ViewportClient->SetUseSoftwareCursorWidgets(false);
+					LastAppliedSoftwareCursorWidget.Reset();
+					FSlateApplication::Get().QueryCursor();
+				}
+			}
 		}
 		SlateUser->SetCursorVisibility(bShowCursor);
 	}
@@ -647,6 +791,41 @@ void FCommonAnalogCursor::RefreshCursorVisibility()
 bool FCommonAnalogCursor::IsUsingGamepad() const
 {
 	return ActiveInputMethod == ECommonInputType::Gamepad;
+}
+
+bool FCommonAnalogCursor::IsUsingFakeTouch() const
+{
+	return FSlateApplication::Get().IsFakingTouchEvents() && ActiveInputMethod == ECommonInputType::Touch;
+}
+
+bool FCommonAnalogCursor::IsVirtualPointerEnabled() const
+{
+	return bEnableCommonUIVirtualPointer && bShowVirtualPointer;
+}
+
+bool FCommonAnalogCursor::IsUsingVirtualPointer() const
+{
+	return (IsUsingGamepad() || IsUsingFakeTouch()) && IsVirtualPointerEnabled();
+}
+
+void FCommonAnalogCursor::SetVirtualPointerVisibility(bool bVisible)
+{
+	bShowVirtualPointer = bVisible;
+	if (!bVisible)
+	{
+		bVirtualAcceptDown = false;
+		HoldElapsedTime = 0.f;
+	}
+	RefreshCursorVisibility();
+	// Let UpdateVirtualPointerVisualState recompute and fire a state-change event if the visibility flip
+	// caused active flags to drop (so the widget can return to its idle visual). Avoid silently zeroing
+	// CurrentVirtualPointerVisualState here - that desyncs the BP from our internal state.
+	UpdateVirtualPointerVisualState();
+}
+
+FVirtualPointerEnabledChanged& FCommonAnalogCursor::GetOnVirtualPointerEnabledChanged()
+{
+	return OnVirtualPointerEnabledChanged;
 }
 
 bool FCommonAnalogCursor::ShouldHideCursor() const
@@ -716,6 +895,213 @@ FVector2D FCommonAnalogCursor::ClampPositionToViewport(const FVector2D& InPositi
 	}
 
 	return InPosition;
+}
+
+void FCommonAnalogCursor::HandleOnEnableVirtualPointerChanged(IConsoleVariable* ConsoleVariable)
+{
+	if (bEnableCommonUIVirtualPointer == ConsoleVariable->GetBool())
+	{
+		return;
+	}
+	bEnableCommonUIVirtualPointer = ConsoleVariable->GetBool();
+	UpdateInputPreProcessor();
+	RefreshCursorVisibility();
+}
+
+void FCommonAnalogCursor::UpdateInputPreProcessor()
+{
+	FSlateApplication& App = FSlateApplication::Get();
+
+	TSharedPtr<IInputProcessor> InputProcessor = SharedThis(this);
+
+	if (bEnableCommonUIVirtualPointer)
+	{
+		if (App.FindInputPreProcessor(InputProcessor, EInputPreProcessorType::Engine) == INDEX_NONE)
+		{
+			App.RegisterInputPreProcessor(InputProcessor);
+		}
+	}
+	else if (App.FindInputPreProcessor(InputProcessor, EInputPreProcessorType::Engine) != INDEX_NONE)
+	{
+		App.UnregisterInputPreProcessor(InputProcessor);
+	}
+}
+
+TObjectPtr<UUserWidget> FCommonAnalogCursor::GetOrLoadDefaultVirtualPointer()
+{
+	// Cached widget - return immediately, no asset I/O.
+	if (DefaultVirtualPointerWidget)
+	{
+		return DefaultVirtualPointerWidget;
+	}
+
+	// A previous async load resolved to nothing usable. Don't retry every frame.
+	if (bDefaultVirtualPointerLoadFailed)
+	{
+		return nullptr;
+	}
+
+	const TSoftClassPtr<UUserWidget>& VirtualPointerClass = UCommonUIInputSettings::Get().GetDefaultVirtualPointerClass();
+	if (VirtualPointerClass.IsNull())
+	{
+		return nullptr;
+	}
+
+	// Class is already resident in memory (e.g. async load completed previously, or another system loaded
+	// it). Create the widget right away - no need to round-trip through the streamable manager.
+	if (UClass* LoadedClass = VirtualPointerClass.Get())
+	{
+		if (ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(ActionRouter.GetLocalPlayer()))
+		{
+			if (APlayerController* PC = LocalPlayer->GetPlayerController(ActionRouter.GetWorld()))
+			{
+				DefaultVirtualPointerWidget = CreateWidget(PC, LoadedClass);
+			}
+		}
+		return DefaultVirtualPointerWidget;
+	}
+
+	// Async load already in flight. Don't kick off another - guarantees we don't request the asset every
+	// frame while waiting for the first request to complete.
+	if (DefaultVirtualPointerLoadHandle.IsValid() && DefaultVirtualPointerLoadHandle->IsActive())
+	{
+		return nullptr;
+	}
+
+	// Kick off the one and only async load. CreateSP with SharedThis keeps the cursor alive until the
+	// callback fires (cancelled in Deinitialize if the cursor is torn down before completion).
+	DefaultVirtualPointerLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+		VirtualPointerClass.ToSoftObjectPath(),
+		FStreamableDelegate::CreateSP(SharedThis(this), &FCommonAnalogCursor::OnDefaultVirtualPointerClassLoaded));
+
+	return nullptr;
+}
+
+void FCommonAnalogCursor::OnDefaultVirtualPointerClassLoaded()
+{
+	DefaultVirtualPointerLoadHandle.Reset();
+
+	const TSoftClassPtr<UUserWidget>& VirtualPointerClass = UCommonUIInputSettings::Get().GetDefaultVirtualPointerClass();
+	UClass* LoadedClass = VirtualPointerClass.Get();
+	if (!LoadedClass)
+	{
+		// Asset failed to resolve - flag so we never re-request. Fixing the config requires a session restart.
+		bDefaultVirtualPointerLoadFailed = true;
+		return;
+	}
+
+	if (ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(ActionRouter.GetLocalPlayer()))
+	{
+		if (APlayerController* PC = LocalPlayer->GetPlayerController(ActionRouter.GetWorld()))
+		{
+			DefaultVirtualPointerWidget = CreateWidget(PC, LoadedClass);
+			// Fire an immediate state recompute so the widget transitions from its constructed default into
+			// whatever the cursor's current input state is (e.g. gamepad-Pressed if accept was held while loading).
+			UpdateVirtualPointerVisualState();
+		}
+	}
+	// If LP/PC is unavailable here, leave DefaultVirtualPointerWidget null. The next call to
+	// GetOrLoadDefaultVirtualPointer will hit the "class is in memory" branch and try widget creation
+	// again - no further async load needed.
+}
+
+void FCommonAnalogCursor::UpdateVirtualPointerVisualState()
+{
+	UUserWidget* Widget = VirtualPointerWidget ? VirtualPointerWidget : DefaultVirtualPointerWidget;
+	if (!Widget || !Widget->Implements<UVirtualPointerVisualStateInterface>())
+	{
+		return;
+	}
+
+	ECursorVisualState NewStates = ECursorVisualState::Default;
+
+	// Only compute active flags while the virtual pointer is actually in use. Otherwise NewStates stays
+	// Default and the change-detection below will fire a final event clearing any active flags so the
+	// widget can return to its idle visual.
+	if (IsUsingVirtualPointer())
+	{
+		// Hover: read Slate's cached widget-path-under-cursor (FSlateUser::GetLastWidgetsUnderCursor) instead
+		// of running a fresh hittest. Slate refreshes that cache on every mouse move event - including the
+		// synthetic ones generated when the analog stick drives SetCursorPosition - so it tracks our virtual
+		// pointer's location without us paying for the hittest grid traversal each tick.
+		// Skip the game viewport (it supports keyboard focus so the game receives input) and any descendant
+		// of our own cursor widget (defensive - it is normally drawn via UGameViewportClient::MapCursor
+		// outside the hittest grid, but a project-supplied widget may end up in the hit path).
+		FSlateApplication& SlateApp = FSlateApplication::Get();
+		if (TSharedPtr<FSlateUser> SlateUser = SlateApp.GetUser(GetOwnerUserIndex()))
+		{
+			const FWeakWidgetPath WeakPath = SlateUser->GetLastWidgetsUnderCursor();
+			if (WeakPath.IsValid())
+			{
+				const UGameViewportClient* ViewportClient = GetViewportClient();
+				const TSharedPtr<SViewport> GameViewport = ViewportClient ? ViewportClient->GetGameViewportWidget() : nullptr;
+				const TSharedPtr<SWidget> CursorSWidget = Widget->GetCachedWidget();
+
+				auto IsCursorWidgetOrDescendant = [&CursorSWidget](const TSharedRef<SWidget>& In) -> bool
+				{
+					if (!CursorSWidget.IsValid())
+					{
+						return false;
+					}
+					TSharedPtr<SWidget> Current = In;
+					while (Current.IsValid())
+					{
+						if (Current.Get() == CursorSWidget.Get())
+						{
+							return true;
+						}
+						Current = Current->GetParentWidget();
+					}
+					return false;
+				};
+
+				for (const TWeakPtr<SWidget>& WeakHit : WeakPath.Widgets)
+				{
+					TSharedPtr<SWidget> HitWidget = WeakHit.Pin();
+					if (!HitWidget.IsValid())
+					{
+						continue;
+					}
+					const bool bIsViewport = GameViewport.IsValid() && HitWidget.Get() == GameViewport.Get();
+					if (HitWidget->SupportsKeyboardFocus() && !bIsViewport && !IsCursorWidgetOrDescendant(HitWidget.ToSharedRef()))
+					{
+						NewStates |= ECursorVisualState::Hover;
+						break;
+					}
+				}
+			}
+		}
+
+		// Pressed / Hold (time-based): progress runs from 0 to 1 over MaxHoldDuration starting at press.
+		if (bVirtualAcceptDown)
+		{
+			NewStates |= ECursorVisualState::Pressed;
+
+			if (HoldElapsedTime > 0.f)
+			{
+				NewStates |= ECursorVisualState::Hold;
+
+				const FCommonAnalogCursorSettings& Settings = UCommonUIInputSettings::Get().GetAnalogCursorSettings();
+				const float Progress = FMath::Clamp(HoldElapsedTime / FMath::Max(Settings.MaxHoldDuration, UE_SMALL_NUMBER), 0.f, 1.f);
+				IVirtualPointerVisualStateInterface::Execute_OnVirtualPointerHoldProgress(Widget, Progress);
+			}
+
+			// Drag: only when the user is actively dragging - holding accept while moving the analog stick.
+			if (GetAnalogValues(EAnalogStick::Left).SizeSquared() > FMath::Square(DeadZone))
+			{
+				NewStates |= ECursorVisualState::Drag;
+			}
+		}
+	}
+
+	if (NewStates == CurrentVirtualPointerVisualState)
+	{
+		return;
+	}
+
+	const ECursorVisualState OldStates = CurrentVirtualPointerVisualState;
+	CurrentVirtualPointerVisualState = NewStates;
+	IVirtualPointerVisualStateInterface::Execute_OnVirtualPointerVisualStateChanged(Widget, OldStates, NewStates);
 }
 
 #undef LOCTEXT_NAMESPACE

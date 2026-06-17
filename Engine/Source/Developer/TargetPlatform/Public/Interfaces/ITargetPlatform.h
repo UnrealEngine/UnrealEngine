@@ -62,7 +62,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ITargetPlatform() { }
+	virtual ~ITargetPlatform() = default;
 
 protected:
 	static TARGETPLATFORM_API int32 AssignPlatformOrdinal(const ITargetPlatform& Platform);

@@ -124,7 +124,7 @@ void FDatasmithFBXSceneNode::RemoveNode()
 	}
 
 	// Should not get here
-	UE_LOG(LogDatasmithFBXImport, Fatal, TEXT("Unexpected behavior"));
+	UE_LOGF(LogDatasmithFBXImport, Fatal, "Unexpected behavior");
 }
 
 int32 FDatasmithFBXSceneNode::GetChildrenCountRecursive() const

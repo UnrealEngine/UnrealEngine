@@ -709,7 +709,7 @@ void UCacheTrackRecorder::PreRecord()
 
 		if (bInvalidTimeDilation)
 		{
-			UE_LOG(LogTakesCore, Warning, TEXT("Time dilation cannot be 0. Ignoring time dilation for this recording."));
+			UE_LOGF(LogTakesCore, Warning, "Time dilation cannot be 0. Ignoring time dilation for this recording.");
 		}
 
 		if (Parameters.User.EngineTimeDilation != ExistingCinematicTimeDilation && !bInvalidTimeDilation)
@@ -848,7 +848,7 @@ void UCacheTrackRecorder::Start()
 	if (!ShouldShowNotifications())
 	{
 		// Log in lieu of the notification widget
-		UE_LOG(LogTakesCore, Log, TEXT("Started recording"));
+		UE_LOGF(LogTakesCore, Log, "Started recording");
 	}
 }
 
@@ -908,11 +908,11 @@ void UCacheTrackRecorder::StopInternal(const bool bCancelled)
 			// Log in lieu of the notification widget
 			if (bRecordingFinished)
 			{
-				UE_LOG(LogTakesCore, Log, TEXT("Stopped recording"));
+				UE_LOGF(LogTakesCore, Log, "Stopped recording");
 			}
 			else
 			{
-				UE_LOG(LogTakesCore, Log, TEXT("Recording cancelled"));
+				UE_LOGF(LogTakesCore, Log, "Recording cancelled");
 			}
 		}
 
@@ -998,7 +998,7 @@ void UCacheTrackRecorder::StopInternal(const bool bCancelled)
 		FString const PackageName = Package->GetName();
 
 		double ElapsedTime = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogTakesCore, Log, TEXT("Finished processing %s in %0.2f seconds"), *PackageName, ElapsedTime);
+		UE_LOGF(LogTakesCore, Log, "Finished processing %ls in %0.2f seconds", *PackageName, ElapsedTime);
 	}
 
 	RemoveFromRoot();

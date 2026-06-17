@@ -18,7 +18,7 @@ class IInputProcessor
 {
 public:
 	IInputProcessor(){};
-	virtual ~IInputProcessor(){}
+	virtual ~IInputProcessor()= default;
 
 	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) = 0;
 

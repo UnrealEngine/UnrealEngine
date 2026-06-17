@@ -17,7 +17,7 @@ enum EShaderPlatform : uint16;
 class IMeshDeformerProvider : public IModularFeature
 {
 public:
-	virtual ~IMeshDeformerProvider() {}
+	virtual ~IMeshDeformerProvider() = default;
 
 	static RENDERCORE_API const FName ModularFeatureName; // "MeshDeformer"
 	static RENDERCORE_API bool IsAvailable();

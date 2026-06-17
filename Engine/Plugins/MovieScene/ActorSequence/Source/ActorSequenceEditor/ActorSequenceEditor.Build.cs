@@ -25,7 +25,8 @@ public class ActorSequenceEditor : ModuleRules
 				"SubobjectEditor",
 				"SubobjectDataInterface",
 				"UnrealEd",
-				"TimeManagement"
+				"TimeManagement",
+				"ToolMenus"
 			}
 		);
 

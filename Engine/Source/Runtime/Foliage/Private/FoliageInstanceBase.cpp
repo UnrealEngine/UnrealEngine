@@ -7,6 +7,8 @@
 #include "Engine/Level.h"
 #include "Engine/WorldComposition.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "Modules/ModuleManager.h"
+#include "FoliageModule.h"
 
 #if WITH_EDITORONLY_DATA
 
@@ -106,7 +108,7 @@ FArchive& operator << (FArchive& Ar, FFoliageInstanceBaseCache& InstanceBaseCach
 				if (InstanceBaseCache.InstanceBaseInvMap.Contains(BaseInfo.BasePtr))
 				{
 					// more info for UE-30878
-					UE_LOG(LogInstancedFoliage, Warning, TEXT("Instance base cache - integrity verification(3): Counter: %d Size: %d, InvSize: %d (Key: %s)"),
+					UE_LOGF(LogInstancedFoliage, Warning, "Instance base cache - integrity verification(3): Counter: %d Size: %d, InvSize: %d (Key: %ls)",
 						(int32)InstanceBaseCache.NextBaseId, InstanceBaseCache.InstanceBaseMap.Num(), InstanceBaseCache.InstanceBaseInvMap.Num(),
 						*BaseInfo.BasePtr.GetUniqueID().ToString());
 				}
@@ -124,7 +126,15 @@ FArchive& operator << (FArchive& Ar, FFoliageInstanceBaseCache& InstanceBaseCach
 FFoliageInstanceBaseId FFoliageInstanceBaseCache::AddInstanceBaseId(UActorComponent* InComponent)
 {
 	FFoliageInstanceBaseId BaseId = FFoliageInstanceBaseCache::InvalidBaseId;
-	if (InComponent && !InComponent->IsCreatedByConstructionScript())
+	bool bIgnoreComponentClass = false; 
+#if WITH_EDITOR
+	if (IFoliageEditModuleBase* FoliageModule = IFoliageEditModuleBase::Get(); ensure(FoliageModule))
+	{
+		bIgnoreComponentClass = FoliageModule->ShouldIgnoreComponentForBaseID(InComponent);
+	}
+#endif // WITH_EDITOR
+
+	if (InComponent && !InComponent->IsCreatedByConstructionScript() && !bIgnoreComponentClass)
 	{
 		BaseId = GetInstanceBaseId(InComponent);
 		FFoliageInstanceBaseInfo BaseInfo(InComponent);
@@ -141,7 +151,7 @@ FFoliageInstanceBaseId FFoliageInstanceBaseCache::AddInstanceBaseId(UActorCompon
 			if (InstanceBaseInvMap.Contains(BaseInfo.BasePtr))
 			{
 				FSoftObjectPath BaseUID = BaseInfo.BasePtr.GetUniqueID();
-				UE_LOG(LogInstancedFoliage, Error, TEXT("Instance base cache - integrity verification(2): Counter: %d Size: %d, InvSize: %d, BaseUID: %s, BaseName: %s"), 
+				UE_LOGF(LogInstancedFoliage, Error, "Instance base cache - integrity verification(2): Counter: %d Size: %d, InvSize: %d, BaseUID: %ls, BaseName: %ls", 
 					(int32)BaseId, InstanceBaseMap.Num(), InstanceBaseInvMap.Num(), *BaseUID.ToString(), *InComponent->GetFullName());
 			}
 						

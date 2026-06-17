@@ -26,6 +26,7 @@
 
 #if WITH_EDITOR
 #include "AnimData/IAnimationDataModel.h"
+#include "Async/Mutex.h"
 #endif // WITH_EDITOR
 
 #include "AnimSequence.generated.h"
@@ -36,7 +37,6 @@ class USkeletalMesh;
 class FQueuedThreadPool;
 class ITargetPlatform;
 enum class EQueuedWorkPriority : uint8;
-struct FAnimCompressContext;
 struct FAnimSequenceDecompressionContext;
 struct FCompactPose;
 
@@ -386,8 +386,9 @@ public:
 	ENGINE_API virtual void BeginDestroy() override;
 	ENGINE_API virtual bool IsReadyForFinishDestroy() override;
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+#if WITH_EDITOR
+	ENGINE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+#endif // WITH_EDITOR
 	static ENGINE_API void AddReferencedObjects(UObject* This, FReferenceCollector& Collector);
 	//~ End UObject Interface
 
@@ -415,13 +416,6 @@ public:
 
 	//~ End UAnimSequenceBase Interface
 
-	UE_DEPRECATED(5.6, "Please use ExtractRootMotion with FAnimExtractContext")
-	virtual FTransform ExtractRootMotion(float StartTime, float DeltaTime, bool bAllowLooping) const override final { PRAGMA_DISABLE_DEPRECATION_WARNINGS return UAnimSequenceBase::ExtractRootMotion(StartTime, DeltaTime, bAllowLooping); PRAGMA_ENABLE_DEPRECATION_WARNINGS }
-	UE_DEPRECATED(5.6, "Please use ExtractRootMotionFromRange with FAnimExtractContext")
-	virtual FTransform ExtractRootMotionFromRange(float StartTrackPosition, float EndTrackPosition) const override final { PRAGMA_DISABLE_DEPRECATION_WARNINGS return UAnimSequenceBase::ExtractRootMotionFromRange(StartTrackPosition, EndTrackPosition); PRAGMA_ENABLE_DEPRECATION_WARNINGS }
-	UE_DEPRECATED(5.6, "Please use ExtractRootTrackTransform with FAnimExtractContext")
-	virtual FTransform ExtractRootTrackTransform(float Time, const FBoneContainer* RequiredBones) const override final { PRAGMA_DISABLE_DEPRECATION_WARNINGS return UAnimSequenceBase::ExtractRootTrackTransform(Time, RequiredBones); PRAGMA_ENABLE_DEPRECATION_WARNINGS }
-	
 	// Extract Root Motion transform from the animation
 	ENGINE_API virtual FTransform ExtractRootMotion(const FAnimExtractContext& ExtractionContext) const override final;
 	// Extract Root Motion transform from a contiguous position range (no looping)
@@ -441,20 +435,6 @@ public:
 	* @param	bForceUseRawData	  Whether or not to forcefully try to sample the animation data model	
 	*/
 	ENGINE_API void GetBonePose(struct FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext, bool bForceUseRawData = false) const;
-
-	UE_DEPRECATED(5.6, "GetCompressedTrackToSkeletonMapTable has been deprecated. Use GetCompressedData().CompressedTrackToSkeletonMapTable instead")
-	const TArray<FTrackToSkeletonMap>& GetCompressedTrackToSkeletonMapTable() const
-	{
-		static TArray<FTrackToSkeletonMap> TempArray;
-		return TempArray;
-	}
-	
-	UE_DEPRECATED(5.6, "GetCompressedCurveIndexedNames has been deprecated. Use GetCompressedData().IndexedCurveNames instead")
-	const TArray<FAnimCompressedCurveIndexedName>& GetCompressedCurveIndexedNames() const
-	{
-		static TArray<FAnimCompressedCurveIndexedName> TempArray;
-		return TempArray;
-	}
 
 #if WITH_EDITORONLY_DATA
 protected:
@@ -484,10 +464,9 @@ public:
 private:
 #if WITH_EDITORONLY_DATA
 	/** Updates the stored sampling frame-rate using the sequence length and number of sampling keys */
-	UE_DEPRECATED(5.0, "UpdateFrameRate has been deprecated see UAnimDataController::SetFrameRate")
-	ENGINE_API void UpdateFrameRate();
+	ENGINE_API void UpdateFrameRate_DeprecatedLoad();
 #endif
-	
+
 public:
 	ENGINE_API const TArray<FTransform>& GetRetargetTransforms() const;
 	ENGINE_API FName GetRetargetTransformsSourceName() const;
@@ -518,9 +497,6 @@ public:
 	*/
 	ENGINE_API void GetAdditiveBasePose(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext) const;
 
-	UE_DEPRECATED(5.6, "Please use GetBoneTransform with FAnimExtractContext")
-	void GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, double Time, bool bUseRawData, TOptional<EAnimInterpolationType> InterpolationOverride=TOptional<EAnimInterpolationType>()) const { FAnimExtractContext ExtractionContext(Time); ExtractionContext.InterpolationOverride = InterpolationOverride; return GetBoneTransform(OutAtom, BoneIndex, ExtractionContext, bUseRawData); }
-
 	/**
 	 * Get Bone Transform of the Time given, relative to Parent for the Track Given
 	 *
@@ -530,18 +506,7 @@ public:
 	 * @param	bUseRawData		If true, use raw animation data instead of compressed data.
 	 */
 	ENGINE_API void GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, const FAnimExtractContext& ExtractionContext, bool bUseRawData) const;
-
-	/**
-	 * Get Bone Transform of the Time given, relative to Parent for the Track Given. This will sample the compressed data for the current platform only. (if available)
-	 *
-	 * @param	OutAtom			[out] Output bone transform.
-	 * @param	BoneIndex		Index of bone to evaluate.
-	 * @param	DecompContext	Decompression context to use.
-	 * @param	bUseRawData		If true, use raw animation data instead of compressed data.
-	 */
-	UE_DEPRECATED(5.6, "Please use GetBoneTransform with FAnimExtractContext")
-	ENGINE_API void GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, FAnimSequenceDecompressionContext& DecompContext, bool bUseRawData) const;
-	// End Transform related functions 
+	// End Transform related functions
 
 	// Begin Memory related functions
 
@@ -598,10 +563,6 @@ protected:
 
 
 protected:
-	UE_DEPRECATED(5.6, "ClearCompressedBoneData will be removed")
-    void ClearCompressedBoneData() {}
-	UE_DEPRECATED(5.6, "ClearCompressedCurveData will be removed")
-    void ClearCompressedCurveData() {}
     // Write the compressed data to the supplied FArchive
     ENGINE_API void SerializeCompressedData(FArchive& Ar, bool bDDCData);
 	ENGINE_API void SerializeCompressedData(FArchive& Ar, FCompressedAnimSequence& CompressedData);
@@ -618,9 +579,6 @@ public:
 	 * Add Key to Transform Curves
 	 */
 	ENGINE_API void AddKeyToSequence(float Time, const FName& BoneName, const FTransform& AdditiveTransform);
-
-	UE_DEPRECATED(5.6, "DoesNeedRecompress has been renamed to IsCompressedDataOutOfDate")
-	bool DoesNeedRecompress() const { return IsCompressedDataOutOfDate(); }
 
 	/**
 	* Return true if compressed data is invalid or if it is not in sync with the skeleton
@@ -738,9 +696,6 @@ public:
 	/** Take a set of marker positions and validates them against a requested start position, updating them as desired */
 	ENGINE_API void ValidateCurrentPosition(const FMarkerSyncAnimPosition& Position, bool bPlayingForwards, bool bLooping, float&CurrentTime, FMarkerPair& PreviousMarker, FMarkerPair& NextMarker, const UMirrorDataTable* MirrorTable = nullptr) const;
 
-	UE_DEPRECATED(5.6, "Public access to UseRawDataForPoseExtraction has been deprecated")
-	ENGINE_API bool UseRawDataForPoseExtraction(const FBoneContainer& RequiredBones) const;
-
 public:
 	/** Authored Sync markers */
 	UPROPERTY()
@@ -801,6 +756,8 @@ protected:
 #if WITH_EDITOR
 	ENGINE_API FIoHash CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform) const;
 	FString CreateDerivedDataKeyString(const ITargetPlatform* TargetPlatform) const;
+	/** Archive-based key generation — writes key data directly to archive without allocating an intermediate FString. Opt-in via a.AnimSequence.UseBinaryDDCKey. */
+	bool CreateDerivedDataKey(const ITargetPlatform* TargetPlatform, FArchive& Output) const;
 
 	ENGINE_API FIoHash BeginCacheDerivedData(const ITargetPlatform* TargetPlatform);
 	ENGINE_API bool PollCacheDerivedData(const FIoHash& KeyHash) const;
@@ -810,6 +767,7 @@ protected:
 	TMap<FIoHash, TUniquePtr<FCompressedAnimSequence>> DataByPlatformKeyHash;
 	TMap<FIoHash, TPimplPtr<UE::Anim::FAnimationSequenceAsyncCacheTask>> CacheTasksByKeyHash;
 	mutable UE::FSharedRecursiveMutex SharedCompressedDataMutex;
+	mutable UE::FMutex CacheTasksMutex;
 
 	// Cached FIoHash keys stored according to ITargetPlatform type-hash
 	mutable TMap<uint32, FIoHash> PlatformHashToKeyHash;
@@ -884,10 +842,6 @@ public:
 	// Releases previously requested residency of compressed animation data
 	ENGINE_API void ReleaseResidency(const ITargetPlatform* InPlatform, uint32 InReferencerHash);
 	
-	// Synchronous caching of compressed animation data for provided target platform
-	UE_DEPRECATED(5.6, "CacheDerivedData returning FCompressedAnimSequence reference has been deprecated, use CacheDerivedDataForPlatform")
-	ENGINE_API FCompressedAnimSequence& CacheDerivedData(const ITargetPlatform* TargetPlatform);
-
 	ENGINE_API FFrameRate GetTargetSamplingFrameRate(const ITargetPlatform* InPlatform) const;
 #endif
 
@@ -978,6 +932,8 @@ public:
 	friend class FCompressedAnimationDataNodeBuilder;
 	friend class UAnimBank;
 	friend class FAnimBankBuildAsyncCacheTask;
+	friend class UAnimSequenceTransformProviderData;
+	friend class FAnimSequenceTransformProviderBuildAsyncCacheTask;
 	friend struct FAnimCurveBufferAccess;
 	friend class UE::Anim::FAnimationSequenceAsyncCacheTask;
 };

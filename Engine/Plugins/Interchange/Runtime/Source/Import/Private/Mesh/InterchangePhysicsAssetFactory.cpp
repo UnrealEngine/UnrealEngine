@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved. 
 #include "Mesh/InterchangePhysicsAssetFactory.h"
 
+#include "Engine/SkeletalMesh.h"
 #include "InterchangeImportCommon.h"
 #include "InterchangeImportLog.h"
 #include "InterchangePhysicsAssetFactoryNode.h"
+#include "InterchangeSkeletalMeshFactoryNode.h"
 #include "InterchangeSourceData.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
@@ -55,9 +57,41 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangePhysicsAssetFactory::Beg
 		PhysicsAsset = ExistingAsset;
 	}
 
+	// Premptively set the relevant SkeletalMesh as the PreviewMesh on our creted PhysicsAsset.
+	//
+	// This is needed because otherwise we'd only have the PreviewSkeletalMesh property correctly filled
+	// by the time UInterchangeGenericMeshPipeline::PostImportPhysicsAssetImport() runs, which happens very
+	// late in the import process, and even later than the OnAssetDoneNative callbacks.
+	if (UPhysicsAsset* TypedPhysicsAsset = Cast<UPhysicsAsset>(PhysicsAsset); TypedPhysicsAsset && Arguments.NodeContainer)
+	{
+		for (const FString& DependencyUid : PhysicsAssetNode->GetFactoryDependencies())
+		{
+			const UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode = Cast<UInterchangeSkeletalMeshFactoryNode>(
+				Arguments.NodeContainer->GetFactoryNode(DependencyUid)
+			);
+			if (!SkeletalMeshFactoryNode)
+			{
+				continue;
+			}
+
+			FSoftObjectPath SkeletalMeshReference;
+			if (!SkeletalMeshFactoryNode->GetCustomReferenceObject(SkeletalMeshReference))
+			{
+				continue;
+			}
+
+			if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SkeletalMeshReference.TryLoad()))
+			{
+				const bool bMarkAsDirty = false;
+				TypedPhysicsAsset->SetPreviewMesh(SkeletalMesh, bMarkAsDirty);
+				break;
+			}
+		}
+	}
+
 	if (!PhysicsAsset)
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("Could not create PhysicsAsset asset %s"), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Warning, "Could not create PhysicsAsset asset %ls", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 	PhysicsAssetNode->SetCustomReferenceObject(FSoftObjectPath(PhysicsAsset));
@@ -89,14 +123,14 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangePhysicsAssetFactory::Imp
 
 	if (!PhysicsAssetObject)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Could not import the PhysicsAsset asset %s because the asset does not exist."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Could not import the PhysicsAsset asset %ls because the asset does not exist.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
 	UPhysicsAsset* PhysicsAsset = Cast<UPhysicsAsset>(PhysicsAssetObject);
 	if (!ensure(PhysicsAsset))
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Could not cast to PhysicsAsset asset %s."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Could not cast to PhysicsAsset asset %ls.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 

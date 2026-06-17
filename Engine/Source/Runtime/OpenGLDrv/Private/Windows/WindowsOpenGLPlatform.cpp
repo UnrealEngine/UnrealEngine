@@ -2,6 +2,7 @@
 
 #include "WindowsOpenGLPlatform.h"
 
+#include "HAL/Platform.h"
 #include "Misc/ScopeLock.h"
 #include "OpenGLDrvPrivate.h"
 #include "OpenGLUtil.h"
@@ -42,6 +43,10 @@ struct FPlatformOpenGLContext
 	GLuint	VertexArrayObject;	// one has to be generated and set for each context (OpenGL 3.2 Core requirements)
 	GLuint	BackBufferResource;
 	GLenum	BackBufferTarget;
+};
+
+struct FPlatformOpenGLSurfaceContext
+{
 };
 
 class FScopeContext
@@ -133,7 +138,7 @@ static void PlatformInitPixelFormatForDevice(HDC DeviceContext, bool bTryIsDummy
 	int32 PixelFormat = ChoosePixelFormat(DeviceContext, &PixelFormatDesc);
 	if (!PixelFormat || !SetPixelFormat(DeviceContext, PixelFormat, &PixelFormatDesc))
 	{
-		UE_LOG(LogRHI, Fatal, TEXT("Failed to set pixel format for device context."));
+		UE_LOGF(LogRHI, Fatal, "Failed to set pixel format for device context.");
 	}
 }
 
@@ -356,6 +361,15 @@ FPlatformOpenGLContext* PlatformCreateOpenGLContext(FPlatformOpenGLDevice* Devic
 	return Context;
 }
 
+FPlatformOpenGLSurfaceContext* PlatformCreateOpenGLSurfaceContext(FPlatformOpenGLContext* SourceContext, void* InWindowHandle)
+{
+	return nullptr;
+}
+
+void PlatformDestroyOpenGLSurfaceContext(FPlatformOpenGLDevice* Device, FPlatformOpenGLContext* Context, FPlatformOpenGLSurfaceContext* SurfaceContext)
+{
+}
+
 /**
  * Release an OpenGL context.
  */
@@ -429,7 +443,7 @@ void PlatformDestroyOpenGLContext(FPlatformOpenGLDevice* Device, FPlatformOpenGL
  * Main function for transferring data to on-screen buffers.
  * On Windows it temporarily switches OpenGL context, on Mac only context's output view.
  */
-bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext, FPlatformOpenGLDevice* Device, const FOpenGLViewport& Viewport, uint32 BackbufferSizeX, uint32 BackbufferSizeY, bool bPresent, bool bLockToVsync)
+bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext, FPlatformOpenGLDevice* Device, FOpenGLViewport& Viewport, uint32 BackbufferSizeX, uint32 BackbufferSizeY, bool bPresent, bool bLockToVsync)
 {
 	int32 SyncInterval = RHIGetSyncInterval();
 
@@ -467,7 +481,7 @@ bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext, FPlatformOpenGLDe
 		{
 			Device->TargetDirty = false;
 			glDisable(GL_FRAMEBUFFER_SRGB);
-			bool bShouldPresent = Viewport.GetCustomPresent()->Present(RHICmdContext, SyncInterval);
+			bool bShouldPresent = Viewport.GetCustomPresent()->Present(&Viewport, RHICmdContext, SyncInterval);
 			glEnable(GL_FRAMEBUFFER_SRGB);
 			if (!bShouldPresent)
 			{
@@ -517,11 +531,6 @@ bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext, FPlatformOpenGLDe
 	return true;
 }
 
-void PlatformFlushIfNeeded()
-{
-	glFinish();
-}
-
 void PlatformRenderingContextSetup(FPlatformOpenGLDevice* Device)
 {
 	check(Device && Device->RenderingContext.DeviceContext && Device->RenderingContext.OpenGLContext);
@@ -554,7 +563,7 @@ void PlatformNULLContextSetup()
 /**
  * Resize the GL context.
  */
-void PlatformResizeGLContext(FPlatformOpenGLDevice* Device, FPlatformOpenGLContext* Context, uint32 SizeX, uint32 SizeY, bool bFullscreen, bool bWasFullscreen, GLenum BackBufferTarget, GLuint BackBufferResource)
+void PlatformResizeGLContext(FPlatformOpenGLDevice* Device, FPlatformOpenGLContext* Context, FPlatformOpenGLSurfaceContext* SurfaceContext, uint32 SizeX, uint32 SizeY, bool bFullscreen, bool bWasFullscreen, GLenum BackBufferTarget, GLuint BackBufferResource)
 {
 	FScopeLock ScopeLock(Device->ContextUsageGuard);
 	{
@@ -565,7 +574,7 @@ void PlatformResizeGLContext(FPlatformOpenGLDevice* Device, FPlatformOpenGLConte
 		if (bFullscreen)
 		{
 			// Get the monitor info from the window handle.
-			HMONITOR hMonitor = MonitorFromWindow(Context->WindowHandle, MONITOR_DEFAULTTOPRIMARY);
+			HMONITOR hMonitor = MonitorFromWindow(Context->WindowHandle, MONITOR_DEFAULTTONEAREST);
 			MONITORINFOEX MonitorInfo;
 			memset(&MonitorInfo, 0, sizeof(MONITORINFOEX));
 			MonitorInfo.cbSize = sizeof(MONITORINFOEX);
@@ -728,9 +737,7 @@ bool PlatformInitOpenGL()
 	static bool bOpenGLSupported = false;
 	if (!bInitialized)
 	{
-		// Disable warning C4191: 'type cast' : unsafe conversion from 'PROC' to 'XXX' while getting GL entry points.
-#pragma warning(push)
-#pragma warning(disable:4191)
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 // Create a dummy context so that wglCreateContextAttribsARB can be initialized.
 		FPlatformOpenGLContext DummyContext;
@@ -755,7 +762,7 @@ bool PlatformInitOpenGL()
 			}
 			else
 			{
-				UE_LOG(LogRHI, Error, TEXT("OpenGL %d.%d not supported by driver"), MajorVersion, MinorVersion);
+				UE_LOGF(LogRHI, Error, "OpenGL %d.%d not supported by driver", MajorVersion, MinorVersion);
 			}
 		}
 
@@ -765,7 +772,7 @@ bool PlatformInitOpenGL()
 			void* OpenGLDLL = FPlatformProcess::GetDllHandle(TEXT("opengl32.dll"));
 			if (!OpenGLDLL)
 			{
-				UE_LOG(LogRHI, Fatal, TEXT("Couldn't load opengl32.dll"));
+				UE_LOGF(LogRHI, Fatal, "Couldn't load opengl32.dll");
 			}
 
 			// Initialize entry points required by Unreal from opengl32.dll
@@ -782,12 +789,11 @@ bool PlatformInitOpenGL()
 			ENUM_GL_ENTRYPOINTS_OPTIONAL(GET_GL_ENTRYPOINTS);
 #undef GET_GL_ENTRYPOINTS
 
-			// Restore warning C4191.
-#pragma warning(pop)
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 // Check that all of the entry points have been initialized.
 			bool bFoundAllEntryPoints = true;
-#define CHECK_GL_ENTRYPOINTS(Type,Func) if (Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogRHI, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+#define CHECK_GL_ENTRYPOINTS(Type,Func) if (Func == NULL) { bFoundAllEntryPoints = false; UE_LOGF(LogRHI, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 			ENUM_GL_ENTRYPOINTS_DLL(CHECK_GL_ENTRYPOINTS);
 			ENUM_GL_ENTRYPOINTS(CHECK_GL_ENTRYPOINTS);
 #undef CHECK_GL_ENTRYPOINTS
@@ -820,7 +826,7 @@ bool PlatformOpenGLThreadHasRenderingContext()
 
 // =============================================================
 
-FOpenGLTexture* PlatformCreateBuiltinBackBuffer(FOpenGLDynamicRHI* OpenGLRHI, uint32 SizeX, uint32 SizeY)
+FOpenGLTexture* PlatformCreateBuiltinBackBuffer(FOpenGLDynamicRHI* OpenGLRHI, FPlatformOpenGLSurfaceContext* SurfaceContext, uint32 SizeX, uint32 SizeY)
 {
 	if (FOpenGL::IsAndroidGLESCompatibilityModeEnabled())
 	{

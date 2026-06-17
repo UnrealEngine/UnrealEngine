@@ -11,8 +11,8 @@
 class UTexture;
 class UTextureRenderTarget2D;
 
-USTRUCT()
-struct FPCGDataTypeInfoRenderTarget2D : public FPCGDataTypeInfoBaseTexture2D
+USTRUCT(meta = (PCG_DataTypeDisplayName = "Render Target 2D"))
+struct FPCGDataTypeInfoRenderTarget2D : public FPCGDataTypeInfoTexture2DSingleBase
 {
 	GENERATED_BODY()
 
@@ -22,7 +22,7 @@ struct FPCGDataTypeInfoRenderTarget2D : public FPCGDataTypeInfoBaseTexture2D
 //TODO: It's possible that caching the result in this class is not as efficient as it could be
 // if we expect to sample in different ways (e.g. channel) in the same render target
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
-class UPCGRenderTargetData : public UPCGBaseTextureData
+class UPCGRenderTargetData : public UPCGTexture2DSingleBaseData
 {
 	GENERATED_BODY()
 
@@ -30,16 +30,16 @@ public:
 	// ~Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoRenderTarget2D);
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
-	virtual bool HoldsTransientResources() const override { return bOwnsRenderTarget; }
 	virtual bool IsCacheable() const { return Super::IsCacheable() && !bOwnsRenderTarget; }
 	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) override;
 	// ~End UPCGData interface
 
-	//~Begin UPCGBaseTextureData interface
+	//~Begin UPCGTexture2DSingleBaseData interface
 	virtual UTexture* GetTexture() const override;
 	virtual FTextureRHIRef GetTextureRHI() const override;
 	virtual EPCGTextureResourceType GetTextureResourceType() const override { return EPCGTextureResourceType::TextureObject; }
-	//~End UPCGBaseTextureData interface
+	PCG_API virtual bool RequestCPUReadback() override;
+	//~End UPCGTexture2DSingleBaseData interface
 
 	//~Begin UPCGSpatialData interface
 protected:
@@ -47,12 +47,23 @@ protected:
 	//~End UPCGSpatialData interface
 
 public:
-	UFUNCTION(BlueprintCallable, Category = RenderTarget)
-	PCG_API void Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInSkipReadbackToCPU = false, bool bInTakeOwnershipOfRenderTarget = false);
+	PCG_API void Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInTakeOwnershipOfRenderTarget = false);
+
+	UFUNCTION(BlueprintCallable, Category = RenderTarget, meta = (DisplayName = "Initialize"))
+	void K2_Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInReadbackToCPU, bool bInTakeOwnershipOfRenderTarget = false);
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Properties)
 	TObjectPtr<UTextureRenderTarget2D> RenderTarget = nullptr;
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Properties)
 	bool bOwnsRenderTarget = false;
+
+protected:
+	PCG_API void InitializeInternal(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInReadbackToCPU, bool bInTakeOwnershipOfRenderTarget);
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "bSkipReadbackToCPU has been removed. Use the overload without bSkipReadbackToCPU (readback is deferred). Call RequestCPUReadback to force immediate readback.")
+	UFUNCTION(BlueprintCallable, Category = RenderTarget, meta = (DeprecatedFunction, DeprecationMessage = "Use the overload with bInReadbackToCPU instead."))
+	PCG_API void Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInSkipReadbackToCPU, bool bInTakeOwnershipOfRenderTarget);
 };

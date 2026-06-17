@@ -345,7 +345,7 @@ bool UWidget::IsInViewport() const
 {
 	if (bIsManagedByGameViewportSubsystem)
 	{
-		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 		{
 			return Subsystem->IsWidgetAdded(this);
 		}
@@ -569,45 +569,31 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 bool UWidget::IsHovered() const
 {
 	TSharedPtr<SWidget> SafeWidget = GetCachedWidget();
-	if (SafeWidget.IsValid())
-	{
-		return SafeWidget->IsHovered();
-	}
-
-	return false;
+	return SafeWidget.IsValid() && SafeWidget->IsHovered();
 }
 
 bool UWidget::HasKeyboardFocus() const
 {
 	TSharedPtr<SWidget> SafeWidget = GetCachedWidget();
-	if (SafeWidget.IsValid())
-	{
-		return SafeWidget->HasKeyboardFocus();
-	}
+	return SafeWidget.IsValid() && SafeWidget->HasKeyboardFocus();
+}
 
-	return false;
+bool UWidget::SupportsKeyboardFocus() const
+{
+	TSharedPtr<SWidget> SafeWidget = GetCachedWidget();
+	return SafeWidget.IsValid() && SafeWidget->SupportsKeyboardFocus();
 }
 
 bool UWidget::HasMouseCapture() const
 {
 	TSharedPtr<SWidget> SafeWidget = GetCachedWidget();
-	if (SafeWidget.IsValid())
-	{
-		return SafeWidget->HasMouseCapture();
-	}
-
-	return false;
+	return SafeWidget.IsValid() && SafeWidget->HasMouseCapture();
 }
 
 bool UWidget::HasMouseCaptureByUser(int32 UserIndex, int32 PointerIndex) const
 {
 	TSharedPtr<SWidget> SafeWidget = GetCachedWidget();
-	if (SafeWidget.IsValid())
-	{
-		return SafeWidget->HasMouseCaptureByUser(UserIndex, PointerIndex >= 0 ? PointerIndex : TOptional<int32>());
-	}
-
-	return false;
+	return SafeWidget.IsValid() && SafeWidget->HasMouseCaptureByUser(UserIndex, PointerIndex >= 0 ? PointerIndex : TOptional<int32>());
 }
 
 void UWidget::SetKeyboardFocus()
@@ -912,7 +898,7 @@ void UWidget::RemoveFromParent()
 	{
 		if (bIsManagedByGameViewportSubsystem)
 		{
-			if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+			if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 			{
 				Subsystem->RemoveWidget(this);
 			}
@@ -1671,7 +1657,7 @@ void UWidget::BeginDestroy()
 {
 	if (bIsManagedByGameViewportSubsystem)
 	{
-		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 		{
 			Subsystem->RemoveWidget(this);
 		}
@@ -1773,7 +1759,7 @@ UWidget* UWidget::FindChildContainingDescendant(UWidget* Root, UWidget* Descenda
 // TODO: Clean this up to, move it to a user interface setting, don't use a config. 
 FString UWidget::GetDefaultFontName()
 {
-	FString DefaultFontName = TEXT("/Engine/EngineFonts/Roboto");
+	FString DefaultFontName = "/Engine/EngineFonts/Roboto";
 	GConfig->GetString(TEXT("SlateStyle"), TEXT("DefaultFontName"), DefaultFontName, GEngineIni);
 
 	return DefaultFontName;

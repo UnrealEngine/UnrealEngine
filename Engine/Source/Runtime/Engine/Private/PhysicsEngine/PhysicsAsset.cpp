@@ -339,7 +339,7 @@ FBox UPhysicsAsset::CalcAABB(const USkinnedMeshComponent* MeshComp, const FTrans
 	}
 	else
 	{
-		UE_LOG(LogPhysics, Log,  TEXT("UPhysicsAsset::CalcAABB : Non-uniform scale factor. You will not be able to collide with it.  Turn off collision and wrap it with a blocking volume.  MeshComp: %s  SkelMesh: %s"), *MeshComp->GetFullName(), MeshComp->GetSkinnedAsset() ? *MeshComp->GetSkinnedAsset()->GetFullName() : TEXT("NULL") );
+		UE_LOGF(LogPhysics, Log,  "UPhysicsAsset::CalcAABB : Non-uniform scale factor. You will not be able to collide with it.  Turn off collision and wrap it with a blocking volume.  MeshComp: %ls  SkelMesh: %ls", *MeshComp->GetFullName(), MeshComp->GetSkinnedAsset() ? *MeshComp->GetSkinnedAsset()->GetFullName() : TEXT("NULL") );
 	}
 
 	if(!Box.IsValid)
@@ -639,7 +639,7 @@ void SanitizeProfilesHelper(const TArray<T*>& SetupInstances, const TArray<FName
 		if(PropertyChangedEvent.ChangeType != EPropertyChangeType::ArrayMove && PropertyChangedEvent.ChangeType != EPropertyChangeType::ArrayRemove)
 		{
 			int32 CollisionCount = 0;
-			FName NewName = (PostProfiles[ArrayIdx] == NAME_None) ? FName(TEXT("New")) : PostProfiles[ArrayIdx];
+			FName NewName = (PostProfiles[ArrayIdx] == NAME_None) ? FName("New") : PostProfiles[ArrayIdx];
 			const FString NewNameNoNumber = NewName.ToString();
 			while(PreProfiles.Contains(NewName))
 			{
@@ -659,6 +659,10 @@ void SanitizeProfilesHelper(const TArray<T*>& SetupInstances, const TArray<FName
 		{
 			for (T* SetupInstance : SetupInstances)
 			{
+				if (!SetupInstance)
+				{
+					continue;
+				}
 				SetupInstance->Modify();
 				RenameFunc(SetupInstance, PreProfiles[ArrayIdx], PostProfiles[ArrayIdx]);
 			}
@@ -674,6 +678,10 @@ void SanitizeProfilesHelper(const TArray<T*>& SetupInstances, const TArray<FName
 	{
 		for (T* SetupInstance : SetupInstances)
 		{
+			if (!SetupInstance)
+			{
+				continue;
+			}
 			SetupInstance->Modify();
 			DuplicateFunc(SetupInstance, OldName, PostProfiles[ArrayIdx]);
 		}
@@ -684,6 +692,10 @@ void SanitizeProfilesHelper(const TArray<T*>& SetupInstances, const TArray<FName
 		//delete requires removing old profiles
 		for (T* SetupInstance : SetupInstances)
 		{
+			if (!SetupInstance)
+			{
+				continue;
+			}
 			SetupInstance->Modify();
 			UpdateFunc(SetupInstance, PostProfiles);
 		}
@@ -789,6 +801,23 @@ void UPhysicsAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) cons
 
 	Super::GetAssetRegistryTags(Context);
 }
+
+#if WITH_EDITOR
+void UPhysicsAsset::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("Bodies",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UPhysicsAsset", "Bodies_Label", "Bodies"))
+		);
+
+	OutMetadata.Add("Constraints",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UPhysicsAsset", "Constraints_Label", "Constraints"))
+		);
+}
+#endif
 
 
 void UPhysicsAsset::BodyFindConstraints(int32 BodyIndex, TArray<int32>& Constraints)

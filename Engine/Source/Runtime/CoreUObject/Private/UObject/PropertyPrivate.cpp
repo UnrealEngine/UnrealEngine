@@ -22,6 +22,7 @@
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/LinkerPlaceholderFunction.h"
 #include "UObject/LinkerPlaceholderClass.h"
+#include "Async/UniqueLock.h"
 
 /*-----------------------------------------------------------------------------
 	UProperty implementation.
@@ -633,12 +634,12 @@ void UStructProperty::Serialize(FArchive& Ar)
 	{
 		if (!Struct && Ar.IsLoading())
 		{
-			UE_LOG(LogProperty, Error, TEXT("UStructProperty::Serialize Loading: Property '%s'. Unknown structure."), *GetFullName());
+			UE_LOGF(LogProperty, Error, "UStructProperty::Serialize Loading: Property '%ls'. Unknown structure.", *GetFullName());
 			Struct = FallbackStruct;
 		}
 		else if ((FallbackStruct == Struct) && Ar.IsSaving())
 		{
-			UE_LOG(LogProperty, Error, TEXT("UStructProperty::Serialize Saving: Property '%s'. FallbackStruct structure."), *GetFullName());
+			UE_LOGF(LogProperty, Error, "UStructProperty::Serialize Saving: Property '%ls'. FallbackStruct structure.", *GetFullName());
 		}
 	}
 #endif // WITH_EDITOR

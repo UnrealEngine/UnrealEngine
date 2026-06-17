@@ -21,20 +21,31 @@ public class MetaHumanLocalLiveLinkSource : ModuleRules
 			"MediaUtils",
 			"MediaAssets",
 			"MediaFrameworkUtilities",
+			"MediaProfile",
 			"SlateCore",
 			"Slate",
 			"InputCore",
+			"UMG",
 			"Engine",
 			"AudioPlatformConfiguration",
 			"MetaHumanPipelineCore",
 			"MetaHumanImageViewer",
 			"MetaHumanCoreTech",
-			"AudioMixerWasapi"
+			"SpeechAnimationSolver",
 		});
+
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] {
+				"AudioMixerWasapi",
+			});
+		}
 
 		if (Target.Type == TargetType.Editor)
 		{
+			PrivateDependencyModuleNames.Add("EditorWidgets");
 			PrivateDependencyModuleNames.Add("UnrealEd");
+			PrivateDependencyModuleNames.Add("PropertyEditor");
 		}
 	}
 }

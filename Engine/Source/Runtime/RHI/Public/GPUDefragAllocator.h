@@ -401,9 +401,7 @@ public:
 		, bBenchmarkMode(false)
 	{}
 
-	virtual ~FGPUDefragAllocator()
-	{
-	}
+	virtual ~FGPUDefragAllocator() = default;
 
 	/**
 	* Initialize this allocator with a preallocated block of memory.

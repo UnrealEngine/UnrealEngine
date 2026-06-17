@@ -16,6 +16,10 @@
 #include "Channels/MovieSceneChannel.h"
 #include "ExtensionLibraries/MovieSceneSectionExtensions.h"
 #include "Filters/CurveEditorFilterBase.h"
+#include "ScopedTransaction.h"
+#include "Modification/Utils/ScopedCurveChange.h"
+#include "Modification/Utils/ScopedSelectionChange.h"
+#include "Modification/Keys/CurveChangeDiff.h"
 
 //For custom colors on channels, stored in editor pref's
 #include "CurveEditorSettings.h"
@@ -164,7 +168,7 @@ void USequencerCurveEditorObject::ShowCurve(const FSequencerChannelProxy& Channe
 			TParentFirstChildIterator<IOutlinerExtension> OutlinerExtenstionIt = OutlinerViewModel->GetRootItem()->GetDescendantsOfType<IOutlinerExtension>();
 			for (; OutlinerExtenstionIt; ++OutlinerExtenstionIt)
 			{
-				if (TSharedPtr<FTrackModel> TrackModel = OutlinerExtenstionIt.GetCurrentItem()->FindAncestorOfType<FTrackModel>())
+				if (TViewModelPtr<ITrackExtension> TrackModel = OutlinerExtenstionIt.GetCurrentItem()->FindAncestorOfType<ITrackExtension>())
 				{
 					if (UMovieSceneTrack* Track = TrackModel->GetTrack())
 					{
@@ -334,18 +338,53 @@ void USequencerCurveEditorObject::SetRandomColorForChannels(UClass* Class, const
 
 void USequencerCurveEditorObject::ApplyFilter(UCurveEditorFilterBase* Filter)
 {
-	TSharedPtr<FCurveEditor> CurveEditor =  GetCurveEditor();
+	using namespace UE::CurveEditor;
 
-	if (Filter && CurveEditor.IsValid())
+	TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditor();
+
+	if (!Filter || !CurveEditor.IsValid())
 	{
-		Filter->InitializeFilter(CurveEditor.ToSharedRef());
-		const TMap<FCurveModelID, FKeyHandleSet>& SelectedKeys = CurveEditor->GetSelection().GetAll();
-		TMap<FCurveModelID, FKeyHandleSet> OutKeysToSelect;
-		Filter->ApplyFilter(CurveEditor.ToSharedRef(), SelectedKeys, OutKeysToSelect);
+		return;
+	}
 
-		// Clear their selection and then set it to the keys the filter thinks you should have selected.
+	const TMap<FCurveModelID, FKeyHandleSet>& SelectedKeys = CurveEditor->GetSelection().GetAll();
+
+	// Build working key set: selection if non-empty, else all visible curves
+	TMap<FCurveModelID, FKeyHandleSet> AllCurveKeys;
+	const TMap<FCurveModelID, FKeyHandleSet>* KeysToOperateOn = &SelectedKeys;
+	const bool bSelectionEmpty = SelectedKeys.IsEmpty();
+	if (bSelectionEmpty)
+	{
+		for (const TTuple<FCurveModelID, TUniquePtr<FCurveModel>>& CurvePair : CurveEditor->GetCurves())
+		{
+			FKeyHandleSet& HandleSet = AllCurveKeys.Add(CurvePair.Key);
+			for (const FKeyHandle& Handle : CurvePair.Value->GetAllKeys())
+			{
+				HandleSet.Add(Handle, ECurvePointType::Key);
+			}
+		}
+		KeysToOperateOn = &AllCurveKeys;
+	}
+
+	const int32 SelectionCount = CurveEditor->GetSelection().Count();
+	const FText TransactionText = SelectionCount > 0
+		? FText::Format(NSLOCTEXT("CurveEditorFilterApply", "Filter Curves", "Filtered {0}|plural(one=Curve, other=Curves)"), SelectionCount)
+		: NSLOCTEXT("CurveEditorFilterApply", "Filter All Visible Curves", "Filtered All Visible Curves");
+
+	const FScopedTransaction Transaction(TransactionText);
+
+	Filter->InitializeFilter(CurveEditor.ToSharedRef());
+	TMap<FCurveModelID, FKeyHandleSet> OutKeysToSelect;
+	{
+		const FScopedCurveChange KeyChange(FCurvesSnapshotBuilder(CurveEditor, *KeysToOperateOn));
+		Filter->ApplyFilter(CurveEditor.ToSharedRef(), *KeysToOperateOn, OutKeysToSelect);
+	}
+
+	if (bSelectionEmpty == false) //only reselect if we had selection
+	{
+		const FScopedSelectionChange SelectionTransaction(CurveEditor);
+
 		CurveEditor->GetSelection().Clear();
-
 		for (const TTuple<FCurveModelID, FKeyHandleSet>& OutSet : OutKeysToSelect)
 		{
 			CurveEditor->GetSelection().Add(OutSet.Key, ECurvePointType::Key, OutSet.Value.AsArray());

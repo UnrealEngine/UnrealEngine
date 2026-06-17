@@ -3,6 +3,6 @@
   <Option Name="RunGlobalConfigurationDataTests" DefaultValue="" Description="Run GlobalConfigurationData Tests" />
   <Property Name="TestNames" Value="$(TestNames);GlobalConfigurationData" />
   <Extend Name="RunAllTests">
-    <Expand Name="DeployAndTest" Platform="Win64" TestName="GlobalConfigurationData" ShortName="GlobalConfigurationData" TargetName="GlobalConfigurationDataTests" BinaryRelativePath="Engine\Binaries" ReportType="console" />
+    <Expand Name="DeployAndTest" Platform="Win64" TestName="GlobalConfigurationData" ShortName="GlobalConfigurationData" TargetName="GlobalConfigurationDataTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" />
   </Extend>
 </BuildGraph>

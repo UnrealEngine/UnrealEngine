@@ -106,6 +106,16 @@ void UAudioSliderBase::HandleOnValueChanged(float InValue)
 	OnValueChanged.Broadcast(InValue);
 }
 
+void UAudioSliderBase::HandleOnMouseCaptureBegin()
+{
+	OnMouseCaptureBegin.Broadcast();
+}
+
+void UAudioSliderBase::HandleOnMouseCaptureEnd()
+{
+	OnMouseCaptureEnd.Broadcast();
+}
+
 void UAudioSliderBase::SetTextLabelBackgroundColor(FSlateColor InColor)
 {
 	TextLabelBackgroundColor = InColor.GetSpecifiedColor();
@@ -215,7 +225,9 @@ TSharedRef<SWidget> UAudioSliderBase::RebuildWidget()
 {
 	MyAudioSlider = SNew(SAudioSliderBase)
 		.Style(&WidgetStyle)
-		.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged));
+		.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged))
+		.OnMouseCaptureBegin(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureBegin))
+		.OnMouseCaptureEnd(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureEnd));
 
 	return MyAudioSlider.ToSharedRef();
 }
@@ -247,7 +259,9 @@ TSharedRef<SWidget> UAudioSlider::RebuildWidget()
 {
 	MyAudioSlider = SNew(SAudioSlider)
 		.Style(&WidgetStyle)
-		.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged));
+		.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged))
+		.OnMouseCaptureBegin(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureBegin))
+		.OnMouseCaptureEnd(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureEnd));
 
 	return MyAudioSlider.ToSharedRef();
 }
@@ -262,7 +276,9 @@ UAudioVolumeSlider::UAudioVolumeSlider(const FObjectInitializer& ObjectInitializ
 TSharedRef<SWidget> UAudioVolumeSlider::RebuildWidget()
 {
 	MyAudioSlider = SNew(SAudioVolumeSlider)
-		.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged));
+		.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged))
+		.OnMouseCaptureBegin(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureBegin))
+		.OnMouseCaptureEnd(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureEnd));
 	LinToOutputCurve = StaticCastSharedPtr<SAudioSlider>(MyAudioSlider)->GetLinToOutputCurve();
 	OutputToLinCurve = StaticCastSharedPtr<SAudioSlider>(MyAudioSlider)->GetOutputToLinCurve();
 
@@ -281,7 +297,9 @@ TSharedRef<SWidget> UAudioFrequencySlider::RebuildWidget()
 {
 	MyAudioSlider = SNew(SAudioFrequencySlider)
 		.Style(&WidgetStyle)
-		.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged));
+		.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged))
+		.OnMouseCaptureBegin(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureBegin))
+		.OnMouseCaptureEnd(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureEnd));
 	StaticCastSharedPtr<SAudioFrequencySlider>(MyAudioSlider)->SetOutputRange(OutputRange);
 
 	return MyAudioSlider.ToSharedRef();

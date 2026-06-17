@@ -206,7 +206,7 @@ bool FDisplayClusterWarpBlendLoader::InitializeWarpDataImpl(int32 InWidth, int32
 {
 	if (FMath::Min(InWidth, InHeight) <= 1 || FMath::Max(InWidth, InHeight) >= GMaxTextureDimensions)
 	{
-		UE_LOG(LogDisplayClusterWarpBlend, Error, TEXT("Invalid PFM warpmap data size '%d x %d'"), InWidth, InHeight);
+		UE_LOGF(LogDisplayClusterWarpBlend, Error, "Invalid PFM warpmap data size '%d x %d'", InWidth, InHeight);
 
 		return false;
 	}

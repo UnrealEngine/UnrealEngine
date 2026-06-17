@@ -52,7 +52,7 @@ bool UFusionPatchAssetFactory::CanReimport(UObject* Obj, TArray<FString>& OutFil
 		// if the file has the same name but a different extension, don't import it!
 		if (!PreferredReimportPath.IsEmpty() && !IsSupportedFileExtension(PreferredReimportPath))
 		{
-			UE_LOG(LogFusionPatchAssetFactory, Warning, TEXT("%s: Failed to reimport with new file. Invalid extension: %s"), *FusionPatch->GetPathName(), *FPaths::GetExtension(PreferredReimportPath));
+			UE_LOGF(LogFusionPatchAssetFactory, Warning, "%ls: Failed to reimport with new file. Invalid extension: %ls", *FusionPatch->GetPathName(), *FPaths::GetExtension(PreferredReimportPath));
 			return false;
 		}
 
@@ -112,11 +112,11 @@ EReimportResult::Type UFusionPatchAssetFactory::Reimport(UObject* Obj)
 	
 	if (OutCanceled)
 	{
-		UE_LOG(LogFusionPatchAssetFactory, Warning, TEXT("import canceled"));
+		UE_LOGF(LogFusionPatchAssetFactory, Warning, "import canceled");
 		return EReimportResult::Cancelled;
 	}
 
-	UE_LOG(LogFusionPatchAssetFactory, Warning, TEXT("import failed"));
+	UE_LOGF(LogFusionPatchAssetFactory, Warning, "import failed");
 	return EReimportResult::Failed;
 }
 
@@ -262,7 +262,7 @@ UObject* UFusionPatchAssetFactory::FactoryCreateText(UClass* InClass, UObject* I
 			FText::FromString(SourceFile), FText::FromString(DtaErrorMessage)
 		);
 		FMessageDialog::Open(EAppMsgType::Ok, ImportErrorMessage);
-		UE_LOG(LogFusionPatchAssetFactory, Error, TEXT("Failed to import .fusion asset: %s - %s"), *SourceFile, *DtaErrorMessage);
+		UE_LOGF(LogFusionPatchAssetFactory, Error, "Failed to import .fusion asset: %ls - %ls", *SourceFile, *DtaErrorMessage);
 		return nullptr;
 	}
 	
@@ -294,7 +294,7 @@ UObject* UFusionPatchAssetFactory::FactoryCreateText(UClass* InClass, UObject* I
 		TArray<FString> ImportErrors;
 		if (FFusionPatchJsonImporter::TryParseJson(JsonObj, FusionPatch, AdditionalImportedObjects, ImportArgs, ImportErrors))
 		{
-			UE_LOG(LogFusionPatchAssetFactory, Log, TEXT("Successfully imported FusionPatch asset"));
+			UE_LOGF(LogFusionPatchAssetFactory, Log, "Successfully imported FusionPatch asset");
 
 			if (ensure(FusionPatch->AssetImportData))
 			{
@@ -318,7 +318,7 @@ UObject* UFusionPatchAssetFactory::FactoryCreateText(UClass* InClass, UObject* I
 				FText::FromString(SourceFile),
 				FText::FromString(FString::Printf(TEXT("%s"), *FString::Join(ImportErrors, TEXT("\n")))));
 			FMessageDialog::Open(EAppMsgType::Ok, ImportErrorMessage);
-			UE_LOG(LogFusionPatchAssetFactory, Error, TEXT("Failed to import fusion patch: %s"), *ImportErrorMessage.ToString());
+			UE_LOGF(LogFusionPatchAssetFactory, Error, "Failed to import fusion patch: %ls", *ImportErrorMessage.ToString());
 			
 			UpdateFusionPatchImportNotificationItem(ImportNotificationItem, bImportSuccessful, InName);
 		}
@@ -328,7 +328,7 @@ UObject* UFusionPatchAssetFactory::FactoryCreateText(UClass* InClass, UObject* I
 	{
 		const FText ImportErrorMessage = FText::Format(LOCTEXT("ImportFailed_Json", "Failed to import asset:\n'{0}'.\nFailed to read Json:\n{1}"), FText::FromString(SourceFile), FText::FromString(ErrorMessage));
 		FMessageDialog::Open(EAppMsgType::Ok, ImportErrorMessage);
-		UE_LOG(LogFusionPatchAssetFactory, Error, TEXT("Failed to read json: %s"), *ErrorMessage);
+		UE_LOGF(LogFusionPatchAssetFactory, Error, "Failed to read json: %ls", *ErrorMessage);
 	}
 
 	return nullptr;

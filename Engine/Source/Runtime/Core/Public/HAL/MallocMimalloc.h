@@ -20,7 +20,7 @@
 /**
  * MiMalloc 64-bit scalable memory allocator.
  */
-class FMallocMimalloc final
+class FMallocMimalloc
 	: public FMalloc
 {
 public:

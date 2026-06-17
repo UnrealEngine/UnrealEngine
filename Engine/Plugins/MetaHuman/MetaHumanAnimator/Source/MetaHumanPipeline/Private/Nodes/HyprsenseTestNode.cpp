@@ -34,15 +34,15 @@ namespace UE::MetaHuman::Pipeline
 				{
 					bIsOK = true;
 					// Values here are individual frames
-					for (const TPair<FString, TSharedPtr<FJsonValue>>& JFrame : Frames->Get()->Values)
+					for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JFrame : Frames->Get()->Values)
 					{
 						FFrameTrackingContourData FrameContours;
 						auto FrameJObject = JFrame.Value.Get()->AsObject();
 
 						// Values are the content of each frame
-						for (const TPair<FString, TSharedPtr<FJsonValue>>& JFrameContent : FrameJObject->Values)
+						for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JFrameContent : FrameJObject->Values)
 						{
-							const FString& CurveName = JFrameContent.Key;
+							const FJsonObject::FStringType& CurveName = JFrameContent.Key;
 							auto Points = JFrameContent.Value->AsArray();
 							FTrackingContour Curve;
 							// All 2D points are written as a flat array with X value followed by Y per point. Convert that to Point2D
@@ -54,7 +54,7 @@ namespace UE::MetaHuman::Pipeline
 								Curve.DensePoints.Add(CurrentPoint);
 							}
 
-							FrameContours.TrackingContours.Add(CurveName, Curve);
+							FrameContours.TrackingContours.Add(FString(CurveName), Curve);
 						}
 
 						ContourByFrame.Add(FrameContours);

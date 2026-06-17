@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "IRewindDebuggerExtension.h"
-#include "IRewindDebuggerTrackCreator.h"
 #include "PoseSearch/PoseSearchDefines.h"
 #include "RewindDebuggerTrack.h"
 #include "SCurveTimelineView.h"
@@ -109,21 +108,5 @@ private:
 	TArray<TSharedPtr<FSearchTrack>> SearchTracks;
 };
 
-class FDebuggerTrackCreator : public RewindDebugger::IRewindDebuggerTrackCreator
-{
-private:
-	virtual FName GetTargetTypeNameInternal() const override { return "AnimInstance"; }
-	virtual FName GetNameInternal() const override { return "PoseSearchDebugger"; }
-	virtual void GetTrackTypesInternal(TArray<RewindDebugger::FRewindDebuggerTrackType>& Types) const override;
-	virtual TSharedPtr<RewindDebugger::FRewindDebuggerTrack> CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const override;
-	virtual bool HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const override;
-	virtual int32 GetSortOrderPriorityInternal() const override { return 10; };
-};
-
-class FAnimNextDebuggerTrackCreator : public FDebuggerTrackCreator
-{
-private:
-	virtual FName GetTargetTypeNameInternal() const override { return "AnimNextComponent"; }
-};
 
 } // namespace UE::PoseSearch

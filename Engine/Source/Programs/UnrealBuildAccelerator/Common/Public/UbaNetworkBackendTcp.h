@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaList.h"
 #include "UbaLogger.h"
 #include "UbaNetworkBackend.h"
 #include "UbaThread.h"
@@ -29,16 +30,16 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	class NetworkBackendTcp : public NetworkBackend
+	class NetworkBackendTcp final : public NetworkBackend
 	{
 	public:
 		NetworkBackendTcp(const NetworkBackendTcpCreateInfo& info, const tchar* prefix = TC("NetworkBackendTcp"));
 		virtual ~NetworkBackendTcp();
 		virtual void Shutdown(void* connection) override;
 		virtual bool Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext, const tchar* sendHint) override;
-		virtual void SetDataSentCallback(void* connection, void* context, DataSentCallback* callback) override;
 		virtual void SetRecvCallbacks(void* connection, void* context, u32 headerSize, RecvHeaderCallback* h, RecvBodyCallback* b, const tchar* recvHint) override;
 		virtual void SetRecvTimeout(void* connection, u32 timeoutMs, void* context, RecvTimeoutCallback* callback) override;
+		virtual void SetThreadedSend(void* connection) override;
 		virtual void SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback) override;
 		virtual void SetAllowLessThanBodySize(void* connection, bool allow) override;
 		virtual void SetPriority(void* connection) override;
@@ -49,6 +50,10 @@ namespace uba
 		virtual bool Connect(Logger& logger, const sockaddr& remoteSocketAddr, const ConnectedFunc& connectedFunc, bool* timedOut = nullptr, const tchar* nameHint = nullptr) override;
 		virtual void DeleteConnection(void* connection) override;
 
+		virtual void SetDataSentCallback(void* connection, void* context, DataSentCallback* callback) override;
+		virtual void SetDataReceivedCallback(void* connection, void* context, DataReceivedCallback* callback) override;
+		virtual void TraverseConnections(const Function<void(void*)>& func) override;
+
 		virtual void SetSendBufferSize(void* connection, u32 bytes) override;
 		virtual void SetRecvBufferSize(void* connection, u32 bytes) override;
 
@@ -56,6 +61,7 @@ namespace uba
 		virtual void Validate(Logger& logger, const Vector<void*>& connections, bool full) override;
 
 		static bool CheckEnvironment(Logger& logger, bool printTips);
+		static bool KillTcpHogs(Logger& logger, u16 port);
 
 	private:
 		bool EnsureInitialized(Logger& logger);
@@ -65,6 +71,8 @@ namespace uba
 		struct RecvCache;
 		bool ThreadListen(Logger& logger, ListenEntry& entry);
 		void ThreadRecv(Connection& connection);
+		void ThreadSend(Connection& connection);
+		bool HandleSendError(Connection& connection, Logger& logger, const tchar* hint);
 		bool SendSocket(Connection& connection, Logger& logger, const void* b, u64 bufferLen, const tchar* hint);
 		bool RecvSocket(Connection& connection, RecvCache& recvCache, void* b, u32& bufferLen, const tchar* hint, bool isFirstCall, bool allowLess);
 
@@ -81,8 +89,8 @@ namespace uba
 		Futex m_connectionsLock;
 		List<Connection> m_connections;
 
-		Atomic<u64> m_totalSend;
-		Atomic<u64> m_totalRecv;
+		Atomic<u64> m_totalSend = 0;
+		Atomic<u64> m_totalRecv = 0;
 
 		bool m_disableNagle;
 

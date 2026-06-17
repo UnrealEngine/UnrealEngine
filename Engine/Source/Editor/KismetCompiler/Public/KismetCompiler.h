@@ -80,6 +80,7 @@ class FKismetCompilerContext : public FGraphCompilerContext
 public:
 
 	DECLARE_EVENT_OneParam(FKismetCompilerContext, FOnFunctionListCompiled, FKismetCompilerContext*);
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnPreCompileBlueprint, UBlueprint*);
 
 protected:
 	typedef FGraphCompilerContext Super;
@@ -111,8 +112,8 @@ protected:
 	/** Set of ubergraph pages generated for the class layout at compile time  */
 	TArray<UEdGraph*> GeneratedUbergraphPages;
 
-	/** 
-	 * Set of generated multicast delegate properties 
+	/**
+	 * Set of generated multicast delegate properties
 	 */
 	TArray<FMulticastDelegateProperty*> GeneratedMulticastDelegateProps;
 
@@ -184,6 +185,17 @@ public:
 	// CreateClassVariablesFromBlueprint:
 	bool bAssignDelegateSignatureFunction;
 
+private:
+	/**
+	* Set to true when there is an input event the graph and we want to automatically set up input component binding.
+	*/
+	bool bAutomaticallyRegisterInputEvents;
+
+public:
+
+	UE_API void SetAutomaticallyRegisterInputEvents(const bool bVal);
+	UE_API bool GetAutomaticallyRegisterInputEvents() const;
+	
 	struct FDelegateInfo
 	{
 		FName ProxyFunctionName;
@@ -194,6 +206,7 @@ public:
 
 	static UE_API FSimpleMulticastDelegate OnPreCompile;
 	static UE_API FSimpleMulticastDelegate OnPostCompile;
+	static UE_API FOnPreCompileBlueprint OnPreCompileBlueprint;
 
 	/** Broadcasts a notification immediately after the function list for this context has been compiled. */
 	FOnFunctionListCompiled& OnFunctionListCompiled() { return FunctionListCompiledEvent; }
@@ -422,7 +435,7 @@ protected:
 	virtual void PostCompileDiagnostics() {}
 
 	// Gives derived classes a chance to hook up any custom logic
-	virtual void PreCompile() { OnPreCompile.Broadcast(); }
+	virtual void PreCompile() { OnPreCompile.Broadcast(); OnPreCompileBlueprint.Broadcast(Blueprint); }
 	virtual void PostCompile() { OnPostCompile.Broadcast(); }
 
 	// Gives derived classes a chance to process post-node expansion

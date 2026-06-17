@@ -58,7 +58,7 @@ UPCGGraphInstance* FPCGDefaultExecutionState::GetGraphInstance() const
 void FPCGDefaultExecutionState::OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources)
 {
 	Source->CurrentGenerationTask = InvalidPCGTaskId;
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 	if (IPCGBaseSubsystem* Subsystem = GetSubsystem())
 	{
 		Subsystem->OnPCGSourceGenerationDone(Source, EPCGGenerationStatus::Aborted);
@@ -91,7 +91,7 @@ IPCGGraphExecutionSource* FPCGDefaultExecutionState::GetOriginalSource() const
 	return Source;
 }
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 const PCGUtils::FExtraCapture& FPCGDefaultExecutionState::GetExtraCapture() const
 {
 	check(Source);
@@ -115,7 +115,12 @@ FPCGGraphExecutionInspection& FPCGDefaultExecutionState::GetInspection()
 	check(Source);
 	return Source->Inspection;
 }
-#endif // WITH_EDITOR
+#endif // PCG_PROFILING_ENABLED
+
+void FPCGDefaultExecutionState::OnPostProcess(const FPCGDataCollection& InDataCollection)
+{
+	PostProcessCallback.ExecuteIfBound(InDataCollection);
+}
 
 void UPCGDefaultExecutionSource::SetGraphInterface(UPCGGraphInterface* InGraphInterface)
 {
@@ -183,12 +188,12 @@ void UPCGDefaultExecutionSource::Generate()
 		return;
 	}
 
-	if (IPCGBaseSubsystem* Subsystem = State.GetSubsystem())
+	if (IPCGBaseSubsystem* Subsystem = State->GetSubsystem())
 	{
 		FPCGScheduleGraphParams GraphParams{
 			/*InGraph=*/ GetGraph(),
 			/*InExecutionSource=*/ this,
-			/*InPreGraphElement=*/ MakeShared<FPCGInputForwardingElement>(FPCGDataCollection{}),
+			/*InPreGraphElement=*/ nullptr,
 			/*InInputElement=*/ MakeShared<FPCGInputForwardingElement>(FPCGDataCollection{}),
 			/*InExternalDependencies*/ {},
 			/*InFromStack*/ nullptr,
@@ -198,32 +203,42 @@ void UPCGDefaultExecutionSource::Generate()
 		if (GenerationTaskId != InvalidPCGTaskId)
 		{
 			FPCGScheduleGenericParams Params{
-				/*InOperation=*/ [this, WeakSubsystem = TWeakInterfacePtr(Subsystem)](FPCGContext*) -> bool
+				/*InOperation=*/ [WeakSubsystem = TWeakInterfacePtr(Subsystem)](FPCGContext* InContext) -> bool
 				{
-					CurrentGenerationTask = InvalidPCGTaskId;
+					// Source was deleted
+					UPCGDefaultExecutionSource* This = Cast<UPCGDefaultExecutionSource>(InContext->ExecutionSource.Get());
+					if (!This)
+					{
+						return true;
+					}
+
+					This->State->OnPostProcess(InContext->InputData);
+
+					This->CurrentGenerationTask = InvalidPCGTaskId;
+#if PCG_PROFILING_ENABLED
 					if (WeakSubsystem.IsValid())
 					{
-#if WITH_EDITOR
-						WeakSubsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Completed);
-#endif // WITH_EDITOR
+						WeakSubsystem->OnPCGSourceGenerationDone(This, EPCGGenerationStatus::Completed);
 					}
+#endif // PCG_PROFILING_ENABLED
 					
 					return true;
 				},
 				/*InExecutionSource=*/this,
-				/*InExecutionDependencies=*/{GenerationTaskId},
-				/*InDataDependencies=*/{},
+				/*InExecutionDependencies=*/{},
+				// Implementation note: here we're taking the generation task as a data dependency to have data passed in the callback, because we'll need it for the post process.
+				/*InDataDependencies=*/{GenerationTaskId},
 				/*bSupportBasePointDataInput=*/true
 			};
 			
 			CurrentGenerationTask = Subsystem->ScheduleGeneric(Params);
 		}
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 		else
 		{
 			Subsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Aborted);
 		}
-#endif
+#endif // PCG_PROFILING_ENABLED
 	}
 }
 
@@ -239,19 +254,22 @@ void UPCGDefaultExecutionSource::Sunset()
 }
 
 UPCGDefaultExecutionSource::UPCGDefaultExecutionSource()
-	: State(this)
 {
+	State = MakeUnique<FPCGDefaultExecutionState>(this);
 }
 
-UPCGDefaultExecutionSource::~UPCGDefaultExecutionSource()
+void UPCGDefaultExecutionSource::BeginDestroy()
 {
 	Sunset();
+
+	Super::BeginDestroy();
 }
 
-void UPCGDefaultExecutionSource::Initialize(const FPCGDefaultExecutionSourceParams& InParams)
+void UPCGDefaultExecutionSource::Initialize(const ParamsType& InParams)
 {
 	SetGraphInterface(InParams.GraphInterface);
 	SetSeed(InParams.Seed);
+	State->SetPostProcessCallback(InParams.PostProcessCallback);
 }
 
 void UPCGDefaultExecutionSource::SetSeed(int32 InSeed)

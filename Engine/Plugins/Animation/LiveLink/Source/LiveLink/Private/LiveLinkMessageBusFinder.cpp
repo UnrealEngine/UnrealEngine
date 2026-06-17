@@ -51,7 +51,7 @@ void ULiveLinkMessageBusFinder::GetAvailableProviders(UObject* WorldContextObjec
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("GetAvailableProviders not executed. The previous action hasn't finished yet."));
+			UE_LOGF(LogTemp, Warning, "GetAvailableProviders not executed. The previous action hasn't finished yet.");
 		}
 	}
 };

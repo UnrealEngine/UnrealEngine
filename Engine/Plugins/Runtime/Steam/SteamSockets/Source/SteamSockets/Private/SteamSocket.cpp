@@ -45,7 +45,7 @@ bool FSteamSocket::Close()
 	// If we're already closed, don't bother doing anything else.
 	if (InternalHandle == k_HSteamListenSocket_Invalid || InternalHandle == k_HSteamNetConnection_Invalid)
 	{
-		UE_LOG(LogSockets, VeryVerbose, TEXT("SteamSockets: Socket is already cleaned up, ready for destruction."));
+		UE_LOGF(LogSockets, VeryVerbose, "SteamSockets: Socket is already cleaned up, ready for destruction.");
 		return true;
 	}
 	STEAM_SDK_IGNORE_REDUNDANCY_END
@@ -55,7 +55,7 @@ bool FSteamSocket::Close()
 	// Safety check for the interface.
 	if (SocketInterface == nullptr)
 	{
-		UE_LOG(LogSockets, VeryVerbose, TEXT("SteamSockets: Socket interface not found, cannot close."));
+		UE_LOGF(LogSockets, VeryVerbose, "SteamSockets: Socket interface not found, cannot close.");
 		return false;
 	}
 
@@ -65,7 +65,7 @@ bool FSteamSocket::Close()
 		bWasSuccessful = SocketInterface->CloseListenSocket(InternalHandle);
 		if (bWasSuccessful)
 		{
-			UE_LOG(LogSockets, Verbose, TEXT("SteamSockets: Closed listen socket %u via the API"), InternalHandle);
+			UE_LOGF(LogSockets, Verbose, "SteamSockets: Closed listen socket %u via the API", InternalHandle);
 			SocketSubsystem->RemoveSocketsForListener(this);
 			InternalHandle = k_HSteamListenSocket_Invalid;
 		}
@@ -75,7 +75,7 @@ bool FSteamSocket::Close()
 		bWasSuccessful = SocketInterface->CloseConnection(InternalHandle, (int32)ClosureReason, "Connection Ended.", bShouldLingerOnClose);
 		if (bWasSuccessful)
 		{
-			UE_LOG(LogSockets, Verbose, TEXT("SteamSockets: Closed socket %u via the API, reason %d"), InternalHandle, ClosureReason);
+			UE_LOGF(LogSockets, Verbose, "SteamSockets: Closed socket %u via the API, reason %d", InternalHandle, ClosureReason);
 			SocketSubsystem->QueueRemoval(InternalHandle);			
 			InternalHandle = k_HSteamNetConnection_Invalid;
 		}
@@ -105,13 +105,13 @@ bool FSteamSocket::Connect(const FInternetAddr& Addr)
 	// Check if the respective interface is valid
 	if (SocketInterface == nullptr)
 	{
-		UE_LOG(LogSockets, Warning, TEXT("SteamSockets: Socket Interface is null, cannot connect"));
+		UE_LOGF(LogSockets, Warning, "SteamSockets: Socket Interface is null, cannot connect");
 		return false;
 	}
 
 	if (!Addr.IsValid())
 	{
-		UE_LOG(LogSockets, Warning, TEXT("SteamSockets: Connection address is not valid. Cannot connect!"));
+		UE_LOGF(LogSockets, Warning, "SteamSockets: Connection address is not valid. Cannot connect!");
 		SocketSubsystem->LastSocketError = SE_EINVAL;
 		return false;
 	}
@@ -133,7 +133,7 @@ bool FSteamSocket::Connect(const FInternetAddr& Addr)
 
 	if (InternalHandle != k_HSteamNetConnection_Invalid)
 	{
-		UE_LOG(LogSockets, Verbose, TEXT("SteamSockets: Connection to %s initiated"), *Addr.ToString(false));
+		UE_LOGF(LogSockets, Verbose, "SteamSockets: Connection to %ls initiated", *Addr.ToString(false));
 		SocketSubsystem->AddSocket(Addr, this);
 
 		return true;
@@ -149,7 +149,7 @@ bool FSteamSocket::Listen(int32 MaxBacklog)
 	// Require the interface to be non-null
 	if (SocketInterface  == nullptr)
 	{
-		UE_LOG(LogSockets, Warning, TEXT("SteamSockets: Socket interface is null, cannot establish interface for listening!"));
+		UE_LOGF(LogSockets, Warning, "SteamSockets: Socket interface is null, cannot establish interface for listening!");
 		return false;
 	}
 
@@ -308,7 +308,7 @@ bool FSteamSocket::RecvRaw(SteamNetworkingMessage_t*& Data, int32 MaxMessages, i
 		// If someone asks for more than 1 message, this will break the message queue.
 		if (MaxMessages > 1)
 		{
-			UE_LOG(LogSockets, Warning, TEXT("SteamSockets: Recv cannot peek more than 1 message on the queue. Was asked for %d"), MaxMessages);
+			UE_LOGF(LogSockets, Warning, "SteamSockets: Recv cannot peek more than 1 message on the queue. Was asked for %d", MaxMessages);
 			MaxMessages = 1;
 		}
 
@@ -351,7 +351,7 @@ bool FSteamSocket::RecvRaw(SteamNetworkingMessage_t*& Data, int32 MaxMessages, i
 	}
 	else
 	{
-		UE_LOG(LogSockets, Error, TEXT("SteamSockets: Recv Connection handle is marked as invalid! Is Listen Socket? %d"), bIsListenSocket);
+		UE_LOGF(LogSockets, Error, "SteamSockets: Recv Connection handle is marked as invalid! Is Listen Socket? %d", bIsListenSocket);
 		MessagesRead = -1;
 	}
 
@@ -370,7 +370,7 @@ bool FSteamSocket::HasPendingData(uint32& PendingDataSize)
 		}
 		else
 		{
-			UE_LOG(LogSockets, Warning, TEXT("SteamSockets: HasPendingData flag is raised but the pendingdata object is null!"));
+			UE_LOGF(LogSockets, Warning, "SteamSockets: HasPendingData flag is raised but the pendingdata object is null!");
 			bHasPendingData = false;
 		}
 	}
@@ -522,7 +522,7 @@ bool FSteamSocket::SetSendBufferSize(int32 Size, int32& NewSize)
 	}
 	else
 	{
-		UE_LOG(LogSockets, Warning, TEXT("SteamSockets: Setting buffer size requires access to network utilities!"));
+		UE_LOGF(LogSockets, Warning, "SteamSockets: Setting buffer size requires access to network utilities!");
 		NewSize = -1;
 	}
 

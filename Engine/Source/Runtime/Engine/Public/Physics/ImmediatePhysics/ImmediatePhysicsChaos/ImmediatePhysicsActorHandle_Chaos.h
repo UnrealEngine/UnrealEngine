@@ -66,7 +66,10 @@ namespace ImmediatePhysics_Chaos
 		 */
 		ENGINE_API void SetHasCollision(bool bHasCollision);
 
-		/** Sets the world transform, zeroes velocity, etc.*/
+		/**
+		 * Sets the world transform, zeroes velocity, etc. This also initialises the bounds, which may be
+		 * important since otherwise they would only get updated if the object actually moves.
+		 */
 		ENGINE_API void InitWorldTransform(const FTransform& WorldTM);
 
 		/** Sets the world transform, maintains velocity etc.*/
@@ -98,6 +101,12 @@ namespace ImmediatePhysics_Chaos
 		/** Returns true if the world gravity applies to this actor */
 		ENGINE_API bool IsGravityEnabled() const;
 
+		/** Returns true if the output transform is set to the final body transform when it is kinematic. Will return false if the body is not a rigid. */
+		ENGINE_API bool GetUpdateKinematicFromSimulation() const;
+
+		/** Sets whether or not the output transform is set to the final body transform when it is kinematic. */
+		ENGINE_API void SetUpdateKinematicFromSimulation(bool bUpdateKinematicFromSimulation);
+
 		/** Returns true the body is or could be dynamic (i.e. currently simulated, or a rigid body that is currently kinematic) */
 		ENGINE_API bool CouldBeDynamic() const;
 
@@ -122,13 +131,26 @@ namespace ImmediatePhysics_Chaos
 		/** Get the angular velocity */
 		ENGINE_API FVector GetAngularVelocity() const;
 
+		/** Adds a force at the centre of mass */
 		ENGINE_API void AddForce(const FVector& Force);
 
+		/** Adds a "linear push" at the centre of mass, which can be a force, acceleration, impulse or velocity change */
+		ENGINE_API void AddForce(const FVector& Linear, EForceType ForceType);
+
+		/** Adds a "linear push" at the specified world location, which can be a force, acceleration, impulse or velocity change */
+		ENGINE_API void AddForceAtLocation(const FVector& Linear, const FVector& Location, EForceType ForceType);
+
+		/** Adds a linear impulse at the specified world location */
+		ENGINE_API void AddImpulseAtLocation(FVector Impulse, FVector Location);
+
+		/** Adds a torque to the body */
 		ENGINE_API void AddTorque(const FVector& Torque);
 
-		ENGINE_API void AddRadialForce(const FVector& Origin, FReal Strength, FReal Radius, ERadialImpulseFalloff Falloff, EForceType ForceType);
+		/** Adds a "rotation push" to the body, which can be an angular force, acceleration, impulse or velocity change */
+		ENGINE_API void AddTorque(const FVector& Angular, EForceType ForceType);
 
-		ENGINE_API void AddImpulseAtLocation(FVector Impulse, FVector Location);
+		/** Adds a "linear push" (depending on the ForceType) to the centre of mass of the body that is directed away from, and decays with distance from (up to Radius), Origin */
+		ENGINE_API void AddRadialForce(const FVector& Origin, FReal Strength, FReal Radius, ERadialImpulseFalloff Falloff, EForceType ForceType);
 
 		/** Set the linear damping*/
 		ENGINE_API void SetLinearDamping(FReal NewLinearDamping);
@@ -185,6 +207,12 @@ namespace ImmediatePhysics_Chaos
 
 		/** Get the actor-space centre of mass offset (location only) */
 		ENGINE_API FVector GetLocalCoMLocation() const;
+
+		/** Enable/disable CCD */
+		ENGINE_API void SetCCDEnabled(bool bEnable);
+
+		/** returns whether CCD is enabled for the particle */
+		ENGINE_API bool GetCCDEnabled() const;
 
 		ENGINE_API Chaos::FGeometryParticleHandle* GetParticle();
 		ENGINE_API const Chaos::FGeometryParticleHandle* GetParticle() const;

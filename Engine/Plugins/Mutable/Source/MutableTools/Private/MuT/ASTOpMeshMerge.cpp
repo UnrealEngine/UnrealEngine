@@ -3,7 +3,7 @@
 #include "MuT/ASTOpMeshMerge.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
@@ -37,11 +37,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshMerge::Hash() const
+	uint32 ASTOpMeshMerge::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(Base.child().get());
-		hash_combine(Result, Added.child().get());
-		hash_combine(Result, NewSurfaceID);
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Base));
+		Result = HashCombineFast(Result, GetTypeHash(Added));
+		Result = HashCombineFast(Result, GetTypeHash(NewSurfaceID));
+
 		return Result;
 	}
 
@@ -66,17 +69,26 @@ namespace UE::Mutable::Private
 	void ASTOpMeshMerge::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshMergeArgs Args;
+			FOperation::MeshMergeArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Base) Args.Base = Base->linkedAddress;
-			if (Added) Args.Added = Added->linkedAddress;
+			if (Base) 
+			{
+				Args.Base = Base->LinkedAddress;
+			}
+
+			if (Added) 
+			{
+				Args.Added = Added->LinkedAddress;
+			}
+
 			Args.NewSurfaceID = NewSurfaceID;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

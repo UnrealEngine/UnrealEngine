@@ -191,7 +191,7 @@ TObjectPtr<UMovieGraphBurnInWidget> UMovieGraphBurnInNode::FMovieGraphBurnInPass
 	UClass* LoadedBurnInClass = GetBurnInClass();
 	if (!LoadedBurnInClass)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("The burn-in widget provided in layer '%s' for renderer '%s' is not valid."), *LayerData.BranchName.ToString(), *Renderer->GetClass()->GetName());
+		UE_LOGF(LogMovieRenderPipeline, Error, "The burn-in widget provided in layer '%ls' for renderer '%ls' is not valid.", *LayerData.BranchName.ToString(), *Renderer->GetClass()->GetName());
 		return nullptr;
 	}
 	
@@ -203,11 +203,11 @@ TObjectPtr<UMovieGraphBurnInWidget> UMovieGraphBurnInNode::FMovieGraphBurnInPass
 		UClass* BurnInWidgetClass = GetBurnInClass();
 		if (BurnInWidgetClass)
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to load burn-in widget at path: %s"), *BurnInWidgetClass->GetPathName());
+			UE_LOGF(LogMovieRenderPipeline, Error, "Unable to load burn-in widget at path: %ls", *BurnInWidgetClass->GetPathName());
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to load burn-in widget (nullptr)"));
+			UE_LOGF(LogMovieRenderPipeline, Error, "Unable to load burn-in widget (nullptr)");
 		}
 		return nullptr;
 	}

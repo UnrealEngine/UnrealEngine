@@ -48,7 +48,7 @@ namespace UE::LevelSnapshots::Private::Internal
 				UObject* SnapshotSubobject = CustomSerializer->FindOrRecreateSubobjectInSnapshotWorld(SnapshotObject, *MetaData, SerializationDataReader);
 				if (!SnapshotSubobject || !ensure(SnapshotSubobject->IsIn(SnapshotObject)))
 				{
-					UE_LOG(LogLevelSnapshots, Warning, TEXT("FindOrRecreateSubobjectInSnapshotWorld did not return any valid subobject. Skipping subobject restoration..."));
+					UE_LOGF(LogLevelSnapshots, Warning, "FindOrRecreateSubobjectInSnapshotWorld did not return any valid subobject. Skipping subobject restoration...");
 					return;
 				}
 
@@ -93,12 +93,12 @@ namespace UE::LevelSnapshots::Private::Internal
 				UObject* SnapshotSubobject = CustomSerializer->FindOrRecreateSubobjectInSnapshotWorld(SnapshotObject, *MetaData, SerializationDataReader);
 				if (!SnapshotSubobject || !ensure(SnapshotSubobject->IsIn(SnapshotObject)))
 				{
-					UE_LOG(LogLevelSnapshots, Warning, TEXT("FindOrRecreateSubobjectInSnapshotWorld did not return any valid snapshot subobject. Skipping this subobject for %s"), *EditorObject->GetPathName());
+					UE_LOGF(LogLevelSnapshots, Warning, "FindOrRecreateSubobjectInSnapshotWorld did not return any valid snapshot subobject. Skipping this subobject for %ls", *EditorObject->GetPathName());
 					continue;
 				}
 				if (!EditorSubobject || !ensure(EditorSubobject->IsIn(EditorObject)))
 				{
-					UE_LOG(LogLevelSnapshots, Warning, TEXT("FindOrRecreateSubobjectInSnapshotWorld did not return any valid editor subobject. Skipping this subobject for %s"), *EditorObject->GetPathName());
+					UE_LOGF(LogLevelSnapshots, Warning, "FindOrRecreateSubobjectInSnapshotWorld did not return any valid editor subobject. Skipping this subobject for %ls", *EditorObject->GetPathName());
 					continue;
 				}
 
@@ -145,7 +145,7 @@ namespace UE::LevelSnapshots::Private::Internal
 					continue;
 				}
 				
-				UE_LOG(LogLevelSnapshots, Warning, TEXT("Editor subobject %s was not restored"), *EditorSubobject->GetPathName());	
+				UE_LOGF(LogLevelSnapshots, Warning, "Editor subobject %ls was not restored", *EditorSubobject->GetPathName());	
 			}
 
 			CustomSerializer->PostApplyToEditorObject(EditorObject, SerializationDataReader, SelectionMap);
@@ -316,7 +316,7 @@ void UE::LevelSnapshots::Private::ForEachMatchingCustomSubobjectPair(const FWorl
         UObject* SnapshotCounterpart = CustomSerializer->FindOrRecreateSubobjectInSnapshotWorld(SnapshotObject, *MetaData, SerializationDataReader);
     	if (!SnapshotCounterpart || !ensure(SnapshotCounterpart->IsIn(SnapshotObject)))
     	{
-    		UE_LOG(LogLevelSnapshots, Warning, TEXT("FindOrRecreateSubobjectInSnapshotWorld did not return any valid subobject. Skipping subobject restoration..."));
+    		UE_LOGF(LogLevelSnapshots, Warning, "FindOrRecreateSubobjectInSnapshotWorld did not return any valid subobject. Skipping subobject restoration...");
     		continue;
     	}
 

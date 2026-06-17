@@ -35,6 +35,7 @@
 #include "UObject/UnrealNames.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "Serialization/CustomVersion.h"
 
 #include "FindInBlueprintManager.generated.h"
 
@@ -171,11 +172,11 @@ struct FSearchDataVersionInfo
 	/** FiB asset registry tag data version */
 	int32 FiBDataVersion = EFiBVersion::FIB_VER_NONE;
 
-	/** Editor object version used to serialize values in the JSON string lookup table */
-	int32 EditorObjectVersion = -1;
+	/** Custom versions used to serialize values in the JSON string lookup table */
+	FCustomVersionContainer CustomVersions;
 
 	/** Current version info */
-	static FSearchDataVersionInfo Current;
+	static FSearchDataVersionInfo Current();
 };
 
 /** State flags for search database entries */

@@ -2,8 +2,9 @@
 
 #pragma once
 
-#include "UbaMemory.h"
+#include "UbaFunctional.h"
 #include "UbaNetwork.h"
+#include "UbaVector.h"
 
 #if PLATFORM_WINDOWS
 typedef struct sockaddr SOCKADDR;
@@ -37,8 +38,6 @@ namespace uba
 
 		// Send data to connection. If sendContext is set it means that backend expects sendContext to stay around in memory until send is done (or rather, response is received)
 		virtual bool Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext, const tchar* sendHint) = 0;
-		using DataSentCallback = void(void* context, u32 bytes);
-		virtual void SetDataSentCallback(void* connection, void* context, DataSentCallback* callback) = 0;
 
 		// Recv data from connection. This is callback based so header callback is called first after headerSize bytes have been read
 		// If header callback sets a value in outBodySize, body callback will be called once body size bytes are received.
@@ -48,6 +47,16 @@ namespace uba
 
 		using RecvTimeoutCallback = bool(void* context, u32 timeoutMs, const tchar* recvHint, const tchar* hint);
 		virtual void SetRecvTimeout(void* connection, u32 timeoutMs, void* context, RecvTimeoutCallback* callback) = 0;
+
+		// Callbacks to be able to track stats
+		using DataSentCallback = void(void* context, u32 bytes);
+		using DataReceivedCallback = void(void* context, u32 bytes);
+		virtual void SetDataSentCallback(void* connection, void* context, DataSentCallback* callback) {}
+		virtual void SetDataReceivedCallback(void* connection, void* context, DataReceivedCallback* callback) {}
+		virtual void TraverseConnections(const Function<void(void*)>& func) {}
+
+		// Change so send is handled in a separate thread instead of directly on calling thread
+		virtual void SetThreadedSend(void* connection) = 0;
 
 		// Disconnect callback. This is called as soon as connection is interrupted from send, recv or shutdown.
 		using DisconnectCallback = void(void* context, const Guid& connectionUid, void* connection);
@@ -103,12 +112,8 @@ namespace uba
 		bool Connect(Logger& logger, const char* host);
 
 		char m_host[256];
-		#if PLATFORM_WINDOWS
 		u64 m_socket;
 		bool m_wsaInitDone = false;
-		#else
-		int m_socket;
-		#endif
 		u32 m_connectTimeOutMs = 0;
 	};
 }

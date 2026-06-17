@@ -217,7 +217,7 @@ namespace Audio
 		{
 			if (ConvReverbInitData.AlgorithmSettings.bEnableHardwareAcceleration)
 			{
-				UE_LOG(LogSynthesis, Display, TEXT("Disabling hardware acceleration due to cvar or command line argument."));
+				UE_LOGF(LogSynthesis, Display, "Disabling hardware acceleration due to cvar or command line argument.");
 				ConvReverbInitData.AlgorithmSettings.bEnableHardwareAcceleration = false;
 			}
 		}
@@ -320,7 +320,7 @@ namespace Audio
 
 			if (bShouldCreateNewAlgo)
 			{
-				UE_LOG(LogSynthesis, Log, TEXT("Creating new convolution algorithm due to channel count update. Num Inputs %d -> %d. Num Outputs %d -> %d")
+				UE_LOGF(LogSynthesis, Log, "Creating new convolution algorithm due to channel count update. Num Inputs %d -> %d. Num Outputs %d -> %d"
 					, ExpectedNumInputChannels, InNumInputChannels, ExpectedNumOutputChannels, InNumOutputChannels);
 
 				// These should only be updated here and in the constructor since we use them

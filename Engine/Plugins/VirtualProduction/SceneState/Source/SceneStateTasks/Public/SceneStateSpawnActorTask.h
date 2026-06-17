@@ -47,7 +47,7 @@ struct FSceneStateSpawnActorTaskInstance : public FSceneStateTaskInstance
 };
 
 /** Spawns an actor of a given class */
-USTRUCT(DisplayName="Spawn Actor", Category="Core")
+USTRUCT(DisplayName="Spawn Actor", Category="Utility", meta=(UtilityTask, RequiresContextWorld))
 struct FSceneStateSpawnActorTask : public FSceneStateTask
 {
 	GENERATED_BODY()
@@ -58,7 +58,7 @@ protected:
 	//~ Begin FSceneStateTask
 #if WITH_EDITOR
 	UE_API virtual const UScriptStruct* OnGetTaskInstanceType() const override;
-	UE_API virtual void OnPostEditChange(UE::SceneState::FTaskEditChange& InEditChange, FStructView InTaskInstance) const override;
+	UE_API virtual void OnPostTaskEditChange(UE::SceneState::FTaskEditChange& InEditChange, FStructView InTaskInstance) override;
 #endif
 	UE_API virtual void OnStart(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const override;
 	//~ End FSceneStateTask

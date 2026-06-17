@@ -4,7 +4,7 @@
 
 #include "MassArchetypeTypes.h"
 #include "MassEntityConcepts.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "MassEntityTypes.h"
 #include "MassEntityRelations.h"
 #include "MassTypeManager.h"
@@ -92,6 +92,12 @@ struct FEntityBuilder
 		, TArray<FSharedStruct>&& SharedFragments);
 
 	/**
+	 * Configured given EntityBuilder instance's commit behavior. Using `true` will result in all Commit calls
+	 * resulting in issuing Mass commands, regardless of EntityManager.IsProcessing() value.
+	 */
+	FEntityBuilder& SetForceDeferredCommit(bool bNewValue);
+
+	/**
 	 * Finalizes the creation of the entity with the specified fragments and configurations.
 	 * Note that this function needs to be called manually, no automated entity creation will take place upon builder's destruction. 
 	 */
@@ -126,14 +132,14 @@ struct FEntityBuilder
 	 * @param SourceEntityHandle valid handle for a fully constructed, built entity.
 	 * @return whether the operation was successful
 	 */
-	UE_API bool AppendDataFromEntity(const FMassEntityHandle SourceEntityHandle);
+	UE_API bool AppendDataFromEntity(const FMassEntityHandle SourceEntityHandle, EIncludeSparseElements IncludeSparseElements = EIncludeSparseElements::Yes);
 
 	/**
 	 * Copies all element types and values stored by the entity indicated by SourceEntityHandle. Any existing builder data will be overridden
 	 * @param SourceEntityHandle valid handle for a fully constructed, built entity.
 	 * @return whether the operation was successful
 	 */
-	UE_API bool CopyDataFromEntity(const FMassEntityHandle SourceEntityHandle);
+	UE_API bool CopyDataFromEntity(const FMassEntityHandle SourceEntityHandle, EIncludeSparseElements IncludeSparseElements = EIncludeSparseElements::Yes);
 
 	/**
 	 * Adds a fragment of type T to the entity and returns a reference to it, constructing it with the provided arguments.
@@ -242,6 +248,9 @@ struct FEntityBuilder
 	/** @return the EntityManager instance this entity builder is working for */
 	TSharedRef<FMassEntityManager> GetEntityManager();
 
+	/** Retrieves the default value used to initialize EntityBuilder.bForceDeferred */
+	UE_API static bool GetDefaultValueOfForceDeferredCommit();
+
 protected:
 	friend Private::FEntityBuilderHelper;
 
@@ -300,19 +309,14 @@ private:
 		return ConstSharedFragments; 
 	}
 
-	template<typename T>
-	auto& GetBitSetBuilder()
-	{
-		return Composition.GetContainer<T>();
-	}
-
 	/** Releases reserved handle if it has not been committed yet */
 	void ConditionallyReleaseEntityHandle();
 
 	void CacheEntityHandle() const;
 
 	static void CreateEntityImpl(FMassEntityManager& EntityManager, FMassEntityHandle EntityHandle, const FMassArchetypeHandle& ArchetypeHandle
-		, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, TConstArrayView<FInstancedStruct> Fragments, TConstArrayView<FPendingRelationParams> RelationsParams);
+		, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, TConstArrayView<FInstancedStruct> Fragments, TConstArrayView<FPendingRelationParams> RelationsParams
+		, const FMassElementBitSet& CompositionBitSet);
 
 	TArray<FInstancedStruct> Fragments;
 	TArray<FInstancedStruct> SharedFragments;
@@ -327,6 +331,9 @@ private:
 		Invalid,
 	};
 	EState State = EState::Empty;
+
+	/** if set will make entity creation always performed with Mass commands */
+	uint8 bForceDeferred : 1 = false;
 };
 
 struct FScopedEntityBuilder : FEntityBuilder
@@ -351,7 +358,7 @@ struct FScopedEntityBuilder : FEntityBuilder
 template<CTag T>
 FEntityBuilder& FEntityBuilder::Add()
 {
-	Composition.GetTags().Add<T>();
+	Composition.Add<T>();
 	State = EState::ReadyToCommit;
 	CachedArchetypeHandle = FMassArchetypeHandle();
 	return *this;
@@ -360,7 +367,7 @@ FEntityBuilder& FEntityBuilder::Add()
 template<CChunkFragment T>
 FEntityBuilder& FEntityBuilder::Add()
 {
-	Composition.GetChunkFragments().Add<T>();
+	Composition.Add<T>();
 	State = EState::ReadyToCommit;
 	CachedArchetypeHandle = FMassArchetypeHandle();
 	return *this;
@@ -376,13 +383,11 @@ FEntityBuilder& FEntityBuilder::Add(TArgs&&... InArgs) requires (CElement<T> && 
 template<typename T, typename... TArgs>
 T& FEntityBuilder::Add_GetRef(TArgs&&... InArgs) requires (CElement<T> && !(CTag<T> || CChunkFragment<T>))
 {
-	using FElementType = UE::Mass::TElementType<T>;
-
 	State = EState::ReadyToCommit;
 
-	if (ensureMsgf(GetBitSetBuilder<FElementType>().template Contains<T>() == false, TEXT("Element of type %s has already been added"), *T::StaticStruct()->GetName()))
+	if (ensureMsgf(Composition.GetElementsBitSet().Contains<T>() == false, TEXT("Element of type %s has already been added"), *T::StaticStruct()->GetName()))
 	{
-		GetBitSetBuilder<FElementType>().template Add<T>();
+		Composition.GetElementsBitSet().Add<T>();
 		CachedArchetypeHandle = FMassArchetypeHandle();
 
 		return GetInstancedStructContainerInternal<T>().Add_GetRef(FInstancedStruct::Make<T>(InArgs...)).template GetMutable<T>();
@@ -395,12 +400,10 @@ T& FEntityBuilder::Add_GetRef(TArgs&&... InArgs) requires (CElement<T> && !(CTag
 template<typename T, typename... TArgs>
 T& FEntityBuilder::GetOrCreate(TArgs&&... InArgs) requires (CElement<T> && !(CTag<T> || CChunkFragment<T>))
 {
-	using FElementType = UE::Mass::TElementType<T>;
-
 	State = EState::ReadyToCommit;
 
 	FInstancedStruct* ElementFound = nullptr;
-	if (GetBitSetBuilder<FElementType>().template Contains<T>())
+	if (Composition.GetElementsBitSet().Contains<T>())
 	{
 		// replace
 		ElementFound = GetInstancedStructContainerInternal<T>().FindByPredicate(FStructInstanceFindingPredicate{T::StaticStruct()});
@@ -410,7 +413,7 @@ T& FEntityBuilder::GetOrCreate(TArgs&&... InArgs) requires (CElement<T> && !(CTa
 	}
 	else
 	{
-		GetBitSetBuilder<FElementType>().template Add<T>();
+		Composition.GetElementsBitSet().Add<T>();
 		CachedArchetypeHandle = FMassArchetypeHandle();
 
 		ElementFound = &GetInstancedStructContainerInternal<T>().Add_GetRef(FInstancedStruct::Make<T>(InArgs...));
@@ -422,9 +425,7 @@ T& FEntityBuilder::GetOrCreate(TArgs&&... InArgs) requires (CElement<T> && !(CTa
 template<typename T>
 T* FEntityBuilder::Find() requires (CElement<T> && !(CTag<T> || CChunkFragment<T>))
 {
-	using FElementType = UE::Mass::TElementType<T>;
-
-	if (GetBitSetBuilder<FElementType>().template Contains<T>())
+	if (Composition.GetElementsBitSet().Contains<T>())
 	{
 		FInstancedStruct* ElementFound = GetInstancedStructContainerInternal<T>().FindByPredicate(FStructInstanceFindingPredicate{T::StaticStruct()});
 
@@ -464,6 +465,12 @@ inline TSharedRef<FMassEntityManager> FEntityBuilder::GetEntityManager()
 inline void FEntityBuilder::ConfigureArchetypeCreation(const FMassArchetypeCreationParams& InCreationParams)
 {
 	ArchetypeCreationParams = InCreationParams;
+}
+
+inline FEntityBuilder& FEntityBuilder::SetForceDeferredCommit(const bool bNewValue)
+{
+	bForceDeferred = bNewValue;
+	return *this;
 }
 
 } // namespace UE::Mass

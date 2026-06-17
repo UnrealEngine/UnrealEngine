@@ -65,7 +65,7 @@ struct FBlueprintActionUiSpec
 		return *this;
 	}
 
-	~FBlueprintActionUiSpec() {}
+	~FBlueprintActionUiSpec() = default;
 
 	FText   MenuName;
 	FText   Category;

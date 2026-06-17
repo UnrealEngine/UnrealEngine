@@ -4,33 +4,34 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using EpicGames.Tracing.UnrealInsights.Events;
 
 namespace EpicGames.Tracing.UnrealInsights
 {
 	public class UnrealInsightsWriter
 	{
-		readonly Dictionary<EventType, ushort> _eventTypeToUids = new Dictionary<EventType, ushort>();
-		readonly Dictionary<ushort, EventType> _uidToEventTypes = new Dictionary<ushort, EventType>();
-		readonly Dictionary<ushort, List<ITraceEvent>> _threadToEvents = new Dictionary<ushort, List<ITraceEvent>>();
-		
+		readonly Dictionary<EventType, ushort> _eventTypeToUids = [];
+		readonly Dictionary<ushort, EventType> _uidToEventTypes = [];
+		readonly Dictionary<ushort, List<ITraceEvent>> _threadToEvents = [];
+
 		private ushort _uidCounter = PredefinedEventUid.WellKnownNum; // IDs below 16 are reserved for well-known events
-		private readonly object _lock = new object();
+		private readonly Lock _lock = new();
 
 		public UnrealInsightsWriter()
 		{
-			_threadToEvents[TransportPacket.ThreadIdEvents] = new List<ITraceEvent>();
+			_threadToEvents[TransportPacket.ThreadIdEvents] = [];
 
-			EnterScopeEvent enterScopeEvent = new EnterScopeEvent();
+			EnterScopeEvent enterScopeEvent = new();
 			RegisterEventType(PredefinedEventUid.EnterScope, enterScopeEvent.Type);
-			
-			LeaveScopeEvent leaveScopeEvent = new LeaveScopeEvent();
+
+			LeaveScopeEvent leaveScopeEvent = new();
 			RegisterEventType(PredefinedEventUid.LeaveScope, leaveScopeEvent.Type);
-			
-			EnterScopeEvent enterScopeTimestampEvent = new EnterScopeEvent();
+
+			EnterScopeEvent enterScopeTimestampEvent = new();
 			RegisterEventType(PredefinedEventUid.EnterScope_T, enterScopeTimestampEvent.Type);
-			
-			LeaveScopeEventTimestamp leaveScopeTimestampEvent = new LeaveScopeEventTimestamp(0);
+
+			LeaveScopeEventTimestamp leaveScopeTimestampEvent = new(0);
 			RegisterEventType(PredefinedEventUid.LeaveScope_T, leaveScopeTimestampEvent.Type);
 		}
 
@@ -40,12 +41,12 @@ namespace EpicGames.Tracing.UnrealInsights
 			{
 				throw new ArgumentException("Cannot add events directly to new-event thread");
 			}
-			
+
 			lock (_lock)
 			{
 				if (!_threadToEvents.TryGetValue(threadId, out List<ITraceEvent>? events))
 				{
-					events = new List<ITraceEvent>();
+					events = [];
 					_threadToEvents[threadId] = events;
 				}
 
@@ -55,7 +56,7 @@ namespace EpicGames.Tracing.UnrealInsights
 					RegisterEventType(newUid, @event.Type);
 					_threadToEvents[TransportPacket.ThreadIdEvents].Add(@event);
 				}
-				
+
 				events.Add(@event);
 			}
 		}
@@ -104,7 +105,7 @@ namespace EpicGames.Tracing.UnrealInsights
 			{
 				ushort uid = _eventTypeToUids[@event.Type];
 				TransportPacket transportPacket = TransportPacket.Create(0, threadId);
-				transportPacket.Serialize(writer, new [] { (uid, @event) });
+				transportPacket.Serialize(writer, [(uid, @event)]);
 			}
 		}
 	}

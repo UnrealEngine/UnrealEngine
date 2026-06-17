@@ -10,9 +10,54 @@
 
 #include "CineAssembly.generated.h"
 
+class UCineAssembly;
+class UMovieSceneFolder;
 class UMovieSceneSubSection;
 
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnCineAssemblyMetadataChanged, UCineAssembly*, const FString&);
+
 /** 
+ * Defines an additional asset that should be created alongside an assembly. These definitions are configured by the Schema.
+ */
+USTRUCT(BlueprintType)
+struct FAssemblyAssociatedAssetDesc
+{
+	GENERATED_BODY()
+
+	/** The class of asset to create */
+	UPROPERTY(BlueprintReadOnly, Category = "Cine Assembly Tools")
+	TSoftClassPtr<UObject> AssetClass;
+
+	/** The template name for the associated asset */
+	UPROPERTY(BlueprintReadOnly, Category = "Cine Assembly Tools")
+	FTemplateString AssetName;
+
+	/** The path relative to the assembly root where this asset should be created */
+	UPROPERTY(BlueprintReadOnly, Category = "Cine Assembly Tools")
+	FTemplateString RelativePath;
+
+	/** Template asset that will be duplicated when creating an asset for this descriptor. If null, a new asset of type AssetClass will be created. */
+	UPROPERTY(BlueprintReadOnly, Category = "Cine Assembly Tools")
+	TSoftObjectPtr<UObject> TemplateAsset;
+
+	/** Reference to the asset created from this definition (populated after the asset is created) */
+	UPROPERTY(BlueprintReadOnly, Category = "Cine Assembly Tools")
+	TSoftObjectPtr<UObject> CreatedAsset;
+
+	/** Stable identifier for this definition */
+	UPROPERTY(BlueprintReadOnly, Category = "Cine Assembly Tools")
+	FGuid AssetID;
+
+	/** Semantic label for identifying this associated asset */
+	UPROPERTY(BlueprintReadOnly, Category = "Cine Assembly Tools")
+	FName Label;
+
+	/** If true, the CineAssembly factory will create an asset for this descriptor. If false, it is skipped. */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Cine Assembly Tools")
+	bool bShouldCreate = true;
+};
+
+/**
  * A cinematic building block that associates a level sequence with a level
  */
 UCLASS(MinimalAPI, BlueprintType, HideCategories=Animation)
@@ -30,11 +75,24 @@ public:
 	//~ End UMovieSceneSequence Interface
 
 	//~ Begin ULevelSquence Interface
+#if WITH_EDITOR
+	CINEASSEMBLYTOOLS_API virtual ETrackSupport IsTrackSupportedImpl(TSubclassOf<class UMovieSceneTrack> InTrackClass) const override;
+#endif //WITH_EDITOR
+
 	CINEASSEMBLYTOOLS_API virtual void Initialize() override;
 	//~ End ULevelSquence Interface
 
-	/** Given a ULevelSequence as a template, initialize this assembly from it. */
-	CINEASSEMBLYTOOLS_API void InitializeFromTemplate(ULevelSequence* Template);
+	/** 
+	 * Set the Schema for this Assembly and initialize the MovieScene from the Schema's template sequence.
+	 * bDuplicateMovieScene determines whether the MovieScene of this Assembly is replaced with a duplicate of the MovieScene from the Schema's TemplateSequence
+	 */
+	CINEASSEMBLYTOOLS_API void InitializeFromSchema(UCineAssemblySchema* InSchema, bool bDuplicateMovieScene = true);
+
+	/** 
+	 * Given a ULevelSequence as a template, initialize this assembly from it.
+	 * bDuplicateMovieScene determines whether the MovieScene of this Assembly is replaced with a duplicate of the MovieScene on the input Template LevelSequence
+	 */
+	CINEASSEMBLYTOOLS_API void InitializeFromTemplate(ULevelSequence * Template, bool bDuplicateMovieScene = true);
 
 	//~ Begin UObject Interface
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
@@ -54,6 +112,7 @@ public:
 	CINEASSEMBLYTOOLS_API FGuid GetAssemblyGuid() const;
 
 	/** Get the base schema for this assembly */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
 	CINEASSEMBLYTOOLS_API const UCineAssemblySchema* GetSchema() const;
 
 	/** Set the base schema for this assembly, only if one is not already set */
@@ -61,7 +120,15 @@ public:
 
 #if WITH_EDITOR
 	/** Creates one or more subsequence assets, parented to this assembly, based on the schema */
+	UE_DEPRECATED(5.8, "SubAssemblies are created automatically when initializing an assembly with a Schema")
 	CINEASSEMBLYTOOLS_API void CreateSubAssemblies();
+
+	/** Creates the content folders specified by the schema */
+	UE_DEPRECATED(5.8, "Subfolders are created automatically when the Assembly is created through the asset factory")
+	CINEASSEMBLYTOOLS_API void CreateSubFolders();
+
+	/** Resolve any tokens in the names of this Assembly's MovieScene folders and tracks */
+	CINEASSEMBLYTOOLS_API void ResolveMovieSceneTokens();
 #endif
 
 	/** Get the target level associated with this assembly */
@@ -99,6 +166,30 @@ public:
 	/** Set the parent assembly of this assembly */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
 	CINEASSEMBLYTOOLS_API void SetParentAssembly(TSoftObjectPtr<UCineAssembly> InParent);
+
+	/** Get the semantic label for this assembly */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API FName GetLabel() const;
+
+	/** Set the semantic label for this assembly */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API void SetLabel(FName InLabel);
+
+	/** Get the direct child SubAssemblies of this assembly */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API TArray<UCineAssembly*> GetSubAssemblies() const;
+
+	/** Get the list of Associated Assets configured on this assembly */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API TArray<TSoftObjectPtr<UObject>> GetAssociatedAssets() const;
+
+	/** Get the direct child SubAssemblies of this assembly whose Label matches the input */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API TArray<UCineAssembly*> FindSubAssembliesByLabel(FName InLabel) const;
+
+	/** Get the list of Associated Assets configured on this assembly whose Label matches the input */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API TArray<TSoftObjectPtr<UObject>> FindAssociatedAssetsByLabel(FName InLabel) const;
 
 #if WITH_EDITOR
 	/** Gets the author of this assembly */
@@ -169,15 +260,61 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools", meta = (ReturnDisplayName = "FoundKey"))
 	CINEASSEMBLYTOOLS_API bool GetMetadataAsFloat(FString InKey, float& OutValue) const;
 
+	/**
+	 * Apply a map of metadata key-value pairs to this assembly.
+	 * Keys matching the schema's AssemblyMetadata are applied with type-awareness based on each field's defined type.
+	 * Keys not found in the schema are stored as InstanceMetadata.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "InMetadata"))
+	CINEASSEMBLYTOOLS_API void ApplyMetadata(const TMap<FString, FString>& InMetadata);
+
 	/** Adds a new metadata key to the list of supported naming tokens for assemblies */
 	CINEASSEMBLYTOOLS_API void AddMetadataNamingToken(const FString& InKey);
 
 	/** Returns the asset path and its root folder (which might be different if the schema defines a default assembly path) */
 	CINEASSEMBLYTOOLS_API void GetAssetPathAndRootFolder(FString& OutAssetPath, FString& OutRootFolder);
 
+	/** Removes an associated asset by its AssetID, and cleans up any MetadataLinks that referenced it */
+	CINEASSEMBLYTOOLS_API void RemoveAssociatedAsset(const FGuid& InAssetID);
+
+	/** Finds a managed SubAssembly whose AssemblyGuid matches the input ID. Returns nullptr if not found. */
+	CINEASSEMBLYTOOLS_API UCineAssembly* FindSubAssembly(const FGuid& InAssemblyID) const;
+
+	/** Removes stale entries from MetadataLinks whose keys or values no longer match any metadata field, associated asset, or SubAssembly section */
+	CINEASSEMBLYTOOLS_API void ValidateMetadataLinks();
+
+	/** Recursively duplicates all managed SubAssemblies, replacing each with a new transient copy */
+	CINEASSEMBLYTOOLS_API void DuplicateManagedSubAssemblies();
+
+	/**
+	 * Convert all SubAssembly Tracks found in this Assembly's MovieScene into SubTracks and CinematicShotTracks.
+	 * A new transient SubAssembly will be created for every template SubAssembly Section that is found.
+	 */
+	CINEASSEMBLYTOOLS_API void ConvertSubAssemblyTracks();
+
 private:
 	/** Sets the base schema for this assembly and re-initializes the metadata inherited from the schema */
 	CINEASSEMBLYTOOLS_API void ChangeSchema(UCineAssemblySchema* InSchema);
+
+	/**
+	 * Set the Schema for this Assembly and initialize the MovieScene from the Schema's template sequence.
+	 * If that template sequence had SubAssemblies with template schemas, this will be recursive.
+	 * Tracks the visited schemas it has seen so far as it goes to detect cycles (A->A, A->B->A) so it can avoid infinite recursion.
+	 */
+	void InitializeFromSchemaInternal(UCineAssemblySchema* InSchema, TSet<const UCineAssemblySchema*>& SchemaAncestors, bool bDuplicateMovieScene = true);
+
+	/**
+	 * Convert all SubAssembly Tracks found in this Assembly's MovieScene into SubTracks and CinematicShotTracks.
+	 * A new transient SubAssembly will be created for every template SubAssembly Section that is found.
+	 * Tracks the visited schemas it has seen so far as it goes to detect cycles (A->A, A->B->A) so it can avoid infinite recursion.
+	 */
+	void ConvertSubAssemblyTracksInternal(TSet<const UCineAssemblySchema*>& SchemaAncestors);
+
+	/** Assigns meaningful, semantic names to the managed transient SubAssemblies using each SubAssembly's label */
+	void RenameSubAssemblies();
+
+	/** Creates a transient CineAssembly object using the input object as a template. Threads the visited schemas for cycle detection. */
+	UCineAssembly* CreateSubAssemblyFromTemplate(UObject* TemplateObject, TSet<const UCineAssemblySchema*>& SchemaAncestors);
 
 	/** Update the underlying json object whenever keys/values in the instance metadata map are added/removed/modified */
 	void UpdateInstanceMetadata();
@@ -185,10 +322,30 @@ private:
 	/** Get the created FDateTime in local time. If no metadata found, returns an unset optional. */
 	TOptional<FDateTime> TryGetCreatedAsLocalTime() const;
 
+#if WITH_EDITOR
+	/** Recursively gather the movie scene folders within a root folder */
+	void GetAllMovieSceneFoldersRecursive(UMovieSceneFolder* RootFolder, TArray<UMovieSceneFolder*>& OutFolders);
+#endif // WITH_EDITOR
+
 public:
 	/** The assembly name, which supports tokens */
 	UPROPERTY()
 	FTemplateString AssemblyName;
+
+	/** The path where this assembly should be created, relative to its content root */
+	UPROPERTY()
+	FTemplateString PathRelativeToRoot;
+
+	/** The path where this assembly should be created, relative to its parent assembly */
+	UPROPERTY()
+	FTemplateString PathRelativeToParent;
+
+	/** If this assembly is a duplicate of another, this represents the absolute path of the original asset */
+	FString SourceAssemblyPath;
+
+	/** If this assembly was duplicated from another, this holds a soft reference to the source. */
+	UPROPERTY(BlueprintReadOnly, Category = "Cine Assembly Tools")
+	TSoftObjectPtr<UCineAssembly> SourceAssembly;
 
 	/** The level to open before opening this asset in Sequencer */
 	UPROPERTY(EditAnywhere, Category = "Default", meta = (AllowedClasses = "/Script/Engine.World"))
@@ -197,6 +354,10 @@ public:
 	/** User added metadata key/value pairs, which will be added as additional asset registry tags */
 	UPROPERTY(EditAnywhere, Category = "Instance Metadata")
 	TMap<FName, FString> InstanceMetadata;
+
+	/** Semantic label for identifying this assembly */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default")
+	FName Label;
 
 	/** User-facing notes about this assembly asset */
 	UPROPERTY()
@@ -222,6 +383,14 @@ public:
 	UPROPERTY()
 	TArray<FTemplateString> DefaultFolderNames;
 
+	/** Array of associated asset definitions, used to create additional assets alongside this assembly */
+	UPROPERTY()
+	TArray<FAssemblyAssociatedAssetDesc> AssociatedAssets;
+
+	/** Links metadata keys to AssociatedAssets and SubAssemblies to auto-populate the value of the linked metadata field when the asset is created */
+	UPROPERTY()
+	TMap<FString, FGuid> MetadataLinks;
+
 	/** Array of Subsequence Sections created based on the schema */
 	UPROPERTY()
 	TArray<TObjectPtr<UMovieSceneSubSection>> SubAssemblies;
@@ -230,9 +399,20 @@ public:
 	UPROPERTY(AssetRegistrySearchable, BlueprintReadWrite, EditAnywhere, Category="Default", AdvancedDisplay, meta=(DisplayName="Data-Only"))
 	bool bIsDataOnly = false;
 
+	/** If true, the CineAssembly factory will create this Assembly. If false, it (and its SubAssemblies and Associated Assets) is skipped. */
+	UPROPERTY(Transient, BlueprintReadWrite, Category = "Default")
+	bool bShouldCreate = true;
+
 	/** The asset registry tag that contains the assembly type information */
 	static CINEASSEMBLYTOOLS_API const FName AssetRegistryTag_AssemblyType;
+
+	/** The asset registry tag that contains the value of the associated Schema ID */
+	static CINEASSEMBLYTOOLS_API const FName AssetRegistryTag_SchemaGuid;
+
 	static CINEASSEMBLYTOOLS_API const FName AssemblyGuidPropertyName;
+
+	/** Native multicast event fired after a metadata field is added or updated on a CineAssembly. */
+	static CINEASSEMBLYTOOLS_API FOnCineAssemblyMetadataChanged& OnAssemblyMetadataChanged();
 
 private:
 	/** Unique ID for this assembly, assigned at object creation */

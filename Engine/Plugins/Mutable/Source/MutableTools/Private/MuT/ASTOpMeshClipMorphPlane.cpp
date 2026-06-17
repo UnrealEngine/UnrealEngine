@@ -3,7 +3,7 @@
 #include "MuT/ASTOpMeshClipMorphPlane.h"
 
 #include "MuT/ASTOpMeshAddMetadata.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "HAL/PlatformMath.h"
@@ -49,12 +49,15 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshClipMorphPlane::Hash() const
+	uint32 ASTOpMeshClipMorphPlane::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Source.child().get());
-		hash_combine(res, Factor);
-		hash_combine(res, Dist);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		Result = HashCombineFast(Result, GetTypeHash(Factor));
+		Result = HashCombineFast(Result, GetTypeHash(Dist));
+		
+		return Result;
 	}
 
 
@@ -83,12 +86,15 @@ namespace UE::Mutable::Private
 	void ASTOpMeshClipMorphPlane::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshClipMorphPlaneArgs Args;
+			FOperation::MeshClipMorphPlaneArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Source) Args.Source = Source->linkedAddress;
+			if (Source) 
+			{
+				Args.Source = Source->LinkedAddress;
+			}
 
 			Args.MorphShape = Program.AddConstant(MorphShape);
 
@@ -97,8 +103,7 @@ namespace UE::Mutable::Private
 			Args.VertexSelectionType = VertexSelectionType;
 			if (VertexSelectionType == EClipVertexSelectionType::BoneHierarchy)
 			{
-				check(VertexSelectionBone.Id < MAX_uint32);
-				Args.VertexSelectionShapeOrBone = VertexSelectionBone.Id;
+				Args.VertexSelectionShapeOrBone = Program.AddConstant(VertexSelectionBone);
 			}
 			else if (VertexSelectionType == EClipVertexSelectionType::Shape)
 			{
@@ -109,8 +114,9 @@ namespace UE::Mutable::Private
 			Args.Factor = Factor;
 			Args.MaxBoneRadius = VertexSelectionBoneMaxRadius;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

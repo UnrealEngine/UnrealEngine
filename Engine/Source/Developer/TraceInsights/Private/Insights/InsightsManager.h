@@ -5,14 +5,19 @@
 #include "CoreTypes.h"
 
 #include "Containers/Ticker.h"
+#include "Containers/UnrealString.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Input/DragAndDrop.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 
 // TraceAnalysis
 #include "Trace/StoreConnection.h"
 
+// TraceServices
+#include "TraceServices/Model/AnalysisSession.h"
+
 // TraceInsightsCore
-#include "InsightsCore/Common/AvailabilityCheck.h"
 #include "InsightsCore/Common/Stopwatch.h"
 
 // TraceInsights
@@ -20,9 +25,6 @@
 #include "Insights/IInsightsManager.h"
 #include "Insights/InsightsCommands.h"
 #include "Insights/InsightsSettings.h"
-#include "Insights/IUnrealInsightsModule.h"
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
 
 namespace UE::Trace
 {
@@ -35,6 +37,7 @@ namespace TraceServices
 	class IModuleService;
 }
 
+class IUnrealInsightsModule;
 class FInsightsTestRunner;
 
 namespace UE::Insights
@@ -43,6 +46,7 @@ namespace UE::Insights
 class SSessionInfoWindow;
 class FInsightsMenuBuilder;
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
 /**
  * Struct that holds data about in progress async operations
  */
@@ -58,12 +62,15 @@ struct FAsyncTaskData
 	}
 };
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 enum class ETraceStreamType
 {
 	Unknown,
 	TraceFile,
 	TraceStore,
 	DirectTrace,
+	DirectTraceSecure,
 	Custom
 };
 
@@ -258,6 +265,18 @@ public:
 	uint16 ListenForDirectTrace(const TCHAR* InStreamName = nullptr, uint16 InPort = 0);
 
 	/**
+	 * Creates a new analysis session instance using a secure connection to the specified host.
+	 * @param Host Hostname to connect to.
+	 * @param Port Port to connect to.
+	 * @param AuthorizationToken Optional authorization token to use when connecting.
+	 * @param CertificateFile Optional certificate to use when connecting. Excludes usage of CertificateAuthority.
+	 * @param CertificateAuthority Optional certificate to use as trusted. CertificateFile should be unset to use.
+	 * @param Identity Identity string used to connect when using pre-shared keys.
+	 * @note All view-type parameters are copied and does not have to outlive this function call.
+	 */
+	void ConnectToSecureTrace(FStringView Host, uint16 Port, TConstArrayView<uint8> AuthorizationToken, FStringView CertificateFile = FStringView(), TConstArrayView<uint8> CertificateAuthority = TConstArrayView<uint8>(), FAnsiStringView Identity = FAnsiStringView());
+
+	/**
 	 * Creates a new analysis session instance from a provided data stream.
 	 * Replaces the current analysis session.
 	 * @param InStream Stream to read from
@@ -332,7 +351,7 @@ private:
 
 	/** Extract messages from the session */
 	void PollAnalysisInfo();
-	
+
 	void OnSessionChanged();
 	void OnSessionAnalysisCompleted();
 	void OnSessionSymbolResolverCompleted();

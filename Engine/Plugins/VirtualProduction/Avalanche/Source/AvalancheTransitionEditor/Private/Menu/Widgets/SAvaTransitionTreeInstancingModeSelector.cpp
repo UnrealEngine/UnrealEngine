@@ -1,17 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SAvaTransitionTreeInstancingModeSelector.h"
-
-#include "AvaTransitionTree.h"
+#include "AvaTransitionEnums.h"
+#include "Behavior/IAvaTransitionBehavior.h"
 #include "ScopedTransaction.h"
 #include "Widgets/Input/SComboBox.h"
 
 #define LOCTEXT_NAMESPACE "AvaTransitionTreeInstancingModeSelector"
 
-void SAvaTransitionTreeInstancingModeSelector::Construct(const FArguments& InArgs, UAvaTransitionTree* InTransitionTree)
+void SAvaTransitionTreeInstancingModeSelector::Construct(const FArguments& InArgs, IAvaTransitionBehavior* InTransitionBehavior)
 {
 	UpdateItems();
-	TransitionTreeWeak = InTransitionTree;
+	TransitionBehaviorWeak = InTransitionBehavior;
 
 	ChildSlot
 	[
@@ -35,29 +35,29 @@ TSharedRef<SWidget> SAvaTransitionTreeInstancingModeSelector::GenerateWidget(FNa
 
 void SAvaTransitionTreeInstancingModeSelector::HandleSelectionChanged(FName InProposedSelection, ESelectInfo::Type InSelectInfo)
 {
-	if (UAvaTransitionTree* TransitionTree = TransitionTreeWeak.Get())
+	if (IAvaTransitionBehavior* TransitionBehavior = TransitionBehaviorWeak.Get())
 	{
 		FScopedTransaction Transaction(LOCTEXT("SetTransitionTreeInstancingMode", "Set Transition Tree Instancing Mode")); 
-		TransitionTree->Modify();
+		TransitionBehavior->AsUObject().Modify();
 		int64 Value = StaticEnum<EAvaTransitionInstancingMode>()->GetValueByName(InProposedSelection); 
-		TransitionTree->SetInstancingMode(static_cast<EAvaTransitionInstancingMode>(Value));
+		TransitionBehavior->SetInstancingMode(static_cast<EAvaTransitionInstancingMode>(Value));
 	}
 }
 
 FText SAvaTransitionTreeInstancingModeSelector::GetDisplayTextFromProperty() const
 {
-	if (const UAvaTransitionTree* TransitionTree = TransitionTreeWeak.Get())
+	if (const IAvaTransitionBehavior* TransitionBehavior = TransitionBehaviorWeak.Get())
 	{
-		return StaticEnum<EAvaTransitionInstancingMode>()->GetDisplayNameTextByValue(static_cast<int64>(TransitionTree->GetInstancingMode()));
+		return StaticEnum<EAvaTransitionInstancingMode>()->GetDisplayNameTextByValue(static_cast<int64>(TransitionBehavior->GetInstancingMode()));
 	}
 	return FText::GetEmpty();
 }
 
 FName SAvaTransitionTreeInstancingModeSelector::GetItemFromProperty() const
 {
-	if (const UAvaTransitionTree* TransitionTree = TransitionTreeWeak.Get())
+	if (const IAvaTransitionBehavior* TransitionBehavior = TransitionBehaviorWeak.Get())
 	{
-		return StaticEnum<EAvaTransitionInstancingMode>()->GetNameByValue(static_cast<int64>(TransitionTree->GetInstancingMode()));
+		return StaticEnum<EAvaTransitionInstancingMode>()->GetNameByValue(static_cast<int64>(TransitionBehavior->GetInstancingMode()));
 	}
 	return NAME_None;
 }

@@ -20,8 +20,10 @@
 #include "GameFramework/PawnMovementComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "DisplayDebugHelpers.h"
+#include "GameFramework/MovementInterface.h"
 #include "Engine/InputDelegateBinding.h"
 #include "Interfaces/NetworkPredictionInterface.h"
+#include "Interfaces/MovementBaseInterface.h"
 #include "GameFramework/PlayerState.h"
 #include "Components/PawnNoiseEmitterComponent.h"
 #include "GameFramework/GameNetworkManager.h"
@@ -222,8 +224,18 @@ void APawn::PawnStartFire(uint8 FireModeNum) {}
 
 AActor* APawn::GetMovementBaseActor(const APawn* Pawn)
 {
-	UPrimitiveComponent* MovementBase = (Pawn ? Pawn->GetMovementBase() : nullptr);
-	return (MovementBase ? MovementBase->GetOwner() : nullptr);
+	return Cast<AActor>(GetMovementBaseOwner(Pawn));
+}
+
+UObject* APawn::GetMovementBaseOwner(const APawn* Pawn)
+{
+	const FMovementBaseInterfaceData* MovementBaseInterfaceData = (Pawn ? Pawn->GetMovementBaseInterfaceData() : nullptr);
+	if (MovementBaseInterfaceData && MovementBaseInterfaceData->IsValid())
+	{
+		return MovementBaseInterfaceData->GetMovementBaseObjectOwner();
+	}
+	
+	return nullptr;
 }
 
 bool APawn::CanBeBaseForCharacter(class APawn* APawn) const
@@ -244,8 +256,17 @@ FVector APawn::GetVelocity() const
 		return GetRootComponent()->GetComponentVelocity();
 	}
 
-	const UPawnMovementComponent* MovementComponent = GetMovementComponent();
-	return MovementComponent ? MovementComponent->Velocity : FVector::ZeroVector;
+	if (const UPawnMovementComponent* MovementComponent = GetMovementComponent())
+	{
+		return MovementComponent->Velocity;
+	}
+	
+	if (const IMovementInterface* MovementInterface = FindComponentByInterface<IMovementInterface>())
+	{
+		return MovementInterface->GetVelocity();
+	}
+	
+	return FVector::ZeroVector;
 }
 
 bool APawn::IsLocallyControlled() const
@@ -771,7 +792,7 @@ class UPlayer* APawn::GetNetOwningPlayerAnyRole()
 
 UInputComponent* APawn::CreatePlayerInputComponent()
 {
-	static const FName InputComponentName(TEXT("PawnInputComponent0"));
+	static const FName InputComponentName("PawnInputComponent0");
 	const UClass* OverrideClass = OverrideInputComponentClass.Get();
 	return NewObject<UInputComponent>(this, OverrideClass ? OverrideClass : UInputSettings::GetDefaultInputComponentClass(), InputComponentName);
 }
@@ -1029,8 +1050,8 @@ FRotator APawn::GetBaseAimRotation() const
 bool APawn::InFreeCam() const
 {
 	const APlayerController* PC = Cast<const APlayerController>(GetController());
-	static FName NAME_FreeCam =  FName(TEXT("FreeCam"));
-	static FName NAME_FreeCamDefault = FName(TEXT("FreeCam_Default"));
+	static FName NAME_FreeCam =  FName("FreeCam");
+	static FName NAME_FreeCamDefault = FName("FreeCam_Default");
 	return (PC != nullptr && PC->PlayerCameraManager != nullptr && (PC->PlayerCameraManager->CameraStyle == NAME_FreeCam || PC->PlayerCameraManager->CameraStyle == NAME_FreeCamDefault) );
 }
 
@@ -1130,7 +1151,7 @@ void APawn::EditorApplyRotation(const FRotator& DeltaRotation, bool bAltDown, bo
 
 void APawn::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
-	static const FName NAME_CanAffectNavigationGeneration = FName(TEXT("bCanAffectNavigationGeneration"));
+	static const FName NAME_CanAffectNavigationGeneration = FName("bCanAffectNavigationGeneration");
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
@@ -1149,7 +1170,7 @@ void APawn::EnableInput(class APlayerController* PlayerController)
 	}
 	else
 	{
-		UE_LOG(LogPawn, Error, TEXT("EnableInput can only be specified on a Pawn for its Controller"));
+		UE_LOGF(LogPawn, Error, "EnableInput can only be specified on a Pawn for its Controller");
 	}
 }
 
@@ -1161,7 +1182,7 @@ void APawn::DisableInput(class APlayerController* PlayerController)
 	}
 	else
 	{
-		UE_LOG(LogPawn, Error, TEXT("DisableInput can only be specified on a Pawn for its Controller"));
+		UE_LOGF(LogPawn, Error, "DisableInput can only be specified on a Pawn for its Controller");
 	}
 }
 
@@ -1236,12 +1257,14 @@ void APawn::PostNetReceiveLocationAndRotation()
 
 bool APawn::IsBasedOnActor(const AActor* Other) const
 {
-	UPrimitiveComponent * MovementBase = GetMovementBase();
-	AActor* MovementBaseActor = MovementBase ? MovementBase->GetOwner() : nullptr;
-
-	if (MovementBaseActor && MovementBaseActor == Other)
+	const FMovementBaseInterfaceData* MovementBaseInterfaceData = GetMovementBaseInterfaceData();
+	if (MovementBaseInterfaceData && MovementBaseInterfaceData->IsValid())
 	{
-		return true;
+		const AActor* MovementBaseActor = Cast<AActor>(MovementBaseInterfaceData->GetBodyInstanceOwner()->GetSourceObjectOwner());
+		if (MovementBaseActor && MovementBaseActor == Other)
+		{
+			return true;
+		}
 	}
 
 	return Super::IsBasedOnActor(Other);
@@ -1262,11 +1285,14 @@ bool APawn::IsNetRelevantFor(const AActor* RealViewer, const AActor* ViewTarget,
 	}
 	else
 	{
-		UPrimitiveComponent* MovementBase = GetMovementBase();
-		AActor* BaseActor = MovementBase ? MovementBase->GetOwner() : nullptr;
-		if ( MovementBase && BaseActor && GetMovementComponent() && ((Cast<const USkeletalMeshComponent>(MovementBase)) || (BaseActor == GetOwner())) )
+		const FMovementBaseInterfaceData* MovementBaseInterfaceData = GetMovementBaseInterfaceData();
+		if (MovementBaseInterfaceData && MovementBaseInterfaceData->IsValid())
 		{
-			return BaseActor->IsNetRelevantFor(RealViewer, ViewTarget, SrcLocation);
+			AActor* BaseActor = Cast<AActor>(MovementBaseInterfaceData->GetMovementBaseObjectOwner());
+			if (BaseActor && GetMovementComponent() && ((Cast<const USkeletalMeshComponent>(MovementBaseInterfaceData->GetMovementBaseObject())) || (BaseActor == GetOwner())) )
+			{
+				return BaseActor->IsNetRelevantFor(RealViewer, ViewTarget, SrcLocation);
+			}
 		}
 	}
 

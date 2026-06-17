@@ -53,7 +53,7 @@ struct FNaniteStreamOutRequest
 StructuredBuffer<FNaniteStreamOutRequest> StreamOutRequests;
 uint NumRequests;
 
-StructuredBuffer<uint> SegmentMappingBuffer;
+ByteAddressBuffer SegmentMappingBuffer;
 
 float StreamOutCutError;
 
@@ -309,7 +309,7 @@ void WriteTriangles(FCluster Cluster, FCandidateCluster CandidateCluster, uint S
 void WriteSegment(uint MaterialIndex, uint TriStart, uint TriLength, uint ClusterVertexOffset, uint MeshDataOffset, uint IndexBufferOffset, uint AuxiliaryDataOffset, FCluster Cluster, FCandidateCluster CandidateCluster, FNaniteStreamOutRequest RequestData)
 {
 	checkSlow(MaterialIndex < RequestData.NumMaterials);
-	const uint SegmentIndex = SegmentMappingBuffer[RequestData.SegmentMappingOffset + MaterialIndex];
+	const uint SegmentIndex = SegmentMappingBuffer.Load<uint>((RequestData.SegmentMappingOffset + MaterialIndex) * uint(sizeof(uint)));
 
 	const uint MeshSegmentIndexCountIndex = GetMeshSegmentIndexCountIndex(MeshDataOffset, SegmentIndex);
 	const uint MeshSegmentIndexBufferOffsetIndex = GetMeshSegmentIndexBufferOffsetIndex(MeshDataOffset, SegmentIndex);
@@ -416,7 +416,7 @@ struct FCountTrianglesClusterSegmentProcessor
 	void Process(uint TriStart, uint TriLength, uint MaterialIndex)
 	{
 		checkSlow(MaterialIndex < RequestData.NumMaterials);
-		const uint SegmentIndex = SegmentMappingBuffer[RequestData.SegmentMappingOffset + MaterialIndex];
+		const uint SegmentIndex = SegmentMappingBuffer.Load<uint>((RequestData.SegmentMappingOffset + MaterialIndex) * uint(sizeof(uint)));
 		const uint MeshSegmentIndexCountIndex = GetMeshSegmentIndexCountIndex(MeshDataOffset, SegmentIndex);
 		InterlockedAdd(MeshDataBuffer[MeshSegmentIndexCountIndex], TriLength * 3);
 	}

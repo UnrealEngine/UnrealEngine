@@ -74,7 +74,7 @@ struct FTypelessMutation
 
 struct IEntityBuilder
 {
-	virtual ~IEntityBuilder() {}
+	virtual ~IEntityBuilder() = default;
 
 	virtual FMovieSceneEntityID Create(FEntityManager* EntityManager) = 0;
 	virtual void GenerateType(FEntityManager* EntityManager, FComponentMask& OutMask, bool& OutAddMutualComponents) = 0;

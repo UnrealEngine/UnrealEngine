@@ -105,17 +105,17 @@ namespace EpicGames.Horde.Auth
 		/// <returns></returns>
 		async Task UpdateAccessTokenAsync(CancellationToken cancellationToken)
 		{
-			KeyValuePair<string, string>[] content = new KeyValuePair<string, string>[]
-			{
+			KeyValuePair<string, string>[] content =
+			[
 				new KeyValuePair<string, string>("grant_type", _options.GrantType),
 				new KeyValuePair<string, string>("client_id", _options.ClientId),
 				new KeyValuePair<string, string>("client_secret", _options.ClientSecret),
 				new KeyValuePair<string, string>("scope", _options.Scope)
-			};
+			];
 
 			try
 			{
-				using HttpRequestMessage message = new HttpRequestMessage(HttpMethod.Post, _options.AuthUrl);
+				using HttpRequestMessage message = new(HttpMethod.Post, _options.AuthUrl);
 				message.Content = new FormUrlEncodedContent(content);
 
 				HttpResponseMessage response = await _client.SendAsync(message, cancellationToken);
@@ -164,6 +164,6 @@ namespace EpicGames.Horde.Auth
 		/// </summary>
 		/// <param name="options"></param>
 		/// <returns></returns>
-		public OAuthHandler<T> Create<T>(IOAuthOptions options) => new OAuthHandler<T>(_httpClient, options);
+		public OAuthHandler<T> Create<T>(IOAuthOptions options) => new(_httpClient, options);
 	}
 }

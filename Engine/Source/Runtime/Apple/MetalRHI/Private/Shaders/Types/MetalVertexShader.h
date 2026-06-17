@@ -18,8 +18,8 @@
 class FMetalVertexShader : public TMetalBaseShader<FRHIVertexShader, SF_Vertex>
 {
 public:
-	FMetalVertexShader(FMetalDevice& Device, TArrayView<const uint8> InCode);
-	FMetalVertexShader(FMetalDevice& Device, TArrayView<const uint8> InCode, MTLLibraryPtr InLibrary);
+	FMetalVertexShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc);
+	FMetalVertexShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary);
 
 	MTLFunctionPtr GetFunction();
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS

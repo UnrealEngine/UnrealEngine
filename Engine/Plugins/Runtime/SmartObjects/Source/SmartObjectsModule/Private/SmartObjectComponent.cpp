@@ -16,10 +16,6 @@
 
 #if WITH_EDITORONLY_DATA
 USmartObjectComponent::FOnSmartObjectComponentChanged USmartObjectComponent::OnSmartObjectComponentChanged;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-USmartObjectComponent::FOnSmartObjectChanged USmartObjectComponent::OnSmartObjectChanged;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
 USmartObjectComponent::USmartObjectComponent(const FObjectInitializer& ObjectInitializer)
@@ -88,28 +84,6 @@ void USmartObjectComponent::UpdateGUID()
 					, *FPackageName::ObjectPathToSubObjectPath(GetPathName()));
 			}
 		})
-}
-
-void USmartObjectComponent::PostInitProperties()
-{
-	Super::PostInitProperties();
-#if WITH_EDITORONLY_DATA
-	if (HasAnyFlags(RF_ClassDefaultObject) == false)
-	{
-		AActor* Actor = GetOwner();
-		if (Actor != nullptr && Actor->HasAnyFlags(RF_ClassDefaultObject) == false)
-		{
-			// tagging owner actors since the tags get included in FWorldPartitionActorDesc 
-			// and that's the only way we can tell a given actor has a SmartObjectComponent 
-			// until it's fully loaded
-			if (Actor->Tags.Contains(UE::SmartObject::WithSmartObjectTag) == false)
-			{
-				Actor->Tags.AddUnique(UE::SmartObject::WithSmartObjectTag);
-				Actor->MarkPackageDirty();
-			}
-		}
-	}
-#endif // WITH_EDITORONLY_DATA
 }
 
 #if WITH_EDITORONLY_DATA
@@ -357,7 +331,7 @@ FBox USmartObjectComponent::GetSmartObjectBounds() const
 	{
 		if (const USmartObjectDefinition* Definition = GetDefinition())
 		{
-			BoundingBox = Definition->GetBounds().TransformBy(Owner->GetTransform());
+			BoundingBox = Definition->GetBounds().TransformBy(GetComponentTransform());
 		}
 	}
 
@@ -386,9 +360,9 @@ void USmartObjectComponent::SetDefinition(USmartObjectDefinition* Definition)
 {
 	if (IsBoundToSimulation())
 	{
-		UE_LOG(LogSmartObject, Warning,
-			TEXT("Changing Definition is not supported when the component is registered to the simulation."
-				" Call UnregisterSmartObject before, set the definition, then register again to update the runtime instance with the new definition."));
+		UE_LOGF(LogSmartObject, Warning,
+			"Changing Definition is not supported when the component is registered to the simulation."
+				" Call UnregisterSmartObject before, set the definition, then register again to update the runtime instance with the new definition.");
 		return;
 	}
 
@@ -430,10 +404,20 @@ void USmartObjectComponent::OnRuntimeInstanceUnbound(FSmartObjectRuntime& Runtim
 
 bool USmartObjectComponent::SetSmartObjectEnabled(const bool bEnable) const
 {
-	return SetSmartObjectEnabledForReason(UE::SmartObject::EnabledReason::Gameplay, bEnable);
+	return K2_SetSmartObjectEnabledForReason(UE::SmartObject::EnabledReason::Gameplay, bEnable);
+}
+
+bool USmartObjectComponent::K2_SetSmartObjectEnabled(const bool bEnable) const
+{
+	return K2_SetSmartObjectEnabledForReason(UE::SmartObject::EnabledReason::Gameplay, bEnable);
 }
 
 bool USmartObjectComponent::SetSmartObjectEnabledForReason(const FGameplayTag ReasonTag, const bool bEnabled) const
+{
+	return K2_SetSmartObjectEnabledForReason(ReasonTag, bEnabled);
+}
+
+bool USmartObjectComponent::K2_SetSmartObjectEnabledForReason(FGameplayTag ReasonTag, const bool bEnabled) const
 {
 	if (GetRegisteredHandle().IsValid())
 	{
@@ -444,7 +428,7 @@ bool USmartObjectComponent::SetSmartObjectEnabledForReason(const FGameplayTag Re
 			return true;
 		}
 	}
-	
+
 	return false;
 }
 
@@ -480,6 +464,13 @@ TStructOnScope<FActorComponentInstanceData> USmartObjectComponent::GetComponentI
 }
 
 #if WITH_EDITOR
+void USmartObjectComponent::GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const
+{
+	Super::GetActorDescProperties(PropertyPairsMap);
+
+	PropertyPairsMap.AddProperty(UE::SmartObject::WithSmartObjectTag);
+}
+
 void USmartObjectComponent::PostEditUndo()
 {
 	Super::PostEditUndo();

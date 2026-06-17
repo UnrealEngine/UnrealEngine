@@ -90,7 +90,7 @@ static void FBlueprintMenuActionItemImpl::DirtyBlueprintFromNewNode(UEdGraphNode
 	UEdGraph const* const NodeGraph = SpawnedNode->GetGraph();
 	check(NodeGraph != nullptr);
 	
-	FRigVMAssetInterfacePtr Blueprint = FRigVMBlueprintUtils::FindAssetForGraph(NodeGraph);
+	FRigVMEditorAssetInterfacePtr Blueprint = FRigVMBlueprintUtils::FindAssetForGraph(NodeGraph);
 	check(Blueprint != nullptr);
 
 	if (!Blueprint || !SpawnedNode)

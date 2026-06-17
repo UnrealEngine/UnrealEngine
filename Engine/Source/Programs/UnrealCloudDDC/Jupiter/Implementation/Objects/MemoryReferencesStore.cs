@@ -7,7 +7,6 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.Horde.Storage;
 using Jupiter.Common;
 
 namespace Jupiter.Implementation
@@ -114,15 +113,6 @@ namespace Jupiter.Implementation
 			{
 				await Task.CompletedTask;
 				yield return (o.Namespace, o.Bucket, o.Name, o.LastAccessTime);
-			}
-		}
-
-		public async IAsyncEnumerable<RefId> GetRecordsInBucketAsync(NamespaceId ns, BucketId bucket, [EnumeratorCancellation] CancellationToken cancellationToken)
-		{
-			foreach (MemoryStoreObject o in _objects.Values.Where(o => o.Namespace == ns && o.Bucket == bucket))
-			{
-				await Task.CompletedTask;
-				yield return o.Name;
 			}
 		}
 

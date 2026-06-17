@@ -28,19 +28,8 @@
 class FMallocStomp2 final : public FMalloc
 {
 private:
-	UE_FORCEINLINE_HINT SIZE_T GetAlignedSize(SIZE_T InSize, SIZE_T InAlignment)
-	{
-		return (((InSize)+(InAlignment - 1)) & ~(InAlignment - 1));
-	}
-
-
-#if PLATFORM_64BITS
 	/** Expected value to be found in the sentinel. */
 	static constexpr SIZE_T SentinelExpectedValue = 0xdeadbeefdeadbeef;
-#else
-	/** Expected value to be found in the sentinel. */
-	static constexpr SIZE_T SentinelExpectedValue = 0xdeadbeef;
-#endif
 
 	const SIZE_T PageSize;
 

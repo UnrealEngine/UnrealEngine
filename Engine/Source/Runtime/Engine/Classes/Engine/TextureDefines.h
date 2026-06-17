@@ -431,7 +431,8 @@ enum class ETextureSourceEncoding : uint8
 	TSE_CanonLog	= 14 UMETA(DisplayName = "CanonLog", ToolTip = "Canon Log source encoding to be linearized (before optional sRGB encoding is applied)."),
 	TSE_ProTune		= 15 UMETA(DisplayName = "ProTune", ToolTip = "GoPro ProTune source encoding to be linearized (before optional sRGB encoding is applied)."),
 	TSE_VLog		= 16 UMETA(DisplayName = "V-Log", ToolTip = "Panasonic V-Log source encoding to be linearized (before optional sRGB encoding is applied)."),
-	TSE_MAX,
+	TSE_HLG			= 17 UMETA(DisplayName = "HLG", ToolTip = "HLG (BT.2100): linearized to the [0, 1] range (before optional sRGB encoding is applied)."),
+	TSE_MAX			= 18,
 };
 
 //TODO: Rename nearly-colliding ETextureSourceColorSpace enum in TextureFactory.h

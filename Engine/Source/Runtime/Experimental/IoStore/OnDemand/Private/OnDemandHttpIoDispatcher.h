@@ -7,9 +7,17 @@
 
 #define UE_API IOSTOREONDEMANDCORE_API
 
-
 namespace UE::IoStore
 {
+
+/** Describes the system making the request */
+enum class EHttpRequestType : uint8
+{
+	Streaming = 0,	/** IAS */
+	Installed,		/** IAD */
+
+	NUM_SOURCES
+};
 
 class IOnDemandHttpIoDispatcher
 	: public IHttpIoDispatcher

@@ -90,7 +90,7 @@ void SMaterialEditorSubstrateWidget::Construct(const FArguments& InArgs, TWeakPt
 		.ToolTipText(LOCTEXT("CheckBoxBytesPerPixelOverride", "This will force the byte per pixel count for the preview material. It cannot go higher than the current project setting."))
 		.OnCheckStateChanged(this, &SMaterialEditorSubstrateWidget::OnCheckBoxBytesPerPixelChanged);
 
-	ClosuresPerPixelOverride = Substrate::GetClosurePerPixel(SP_PCD3D_SM5);
+	ClosuresPerPixelOverride = Substrate::GetClosurePerPixel(SP_PCD3D_SM5, Substrate::IgnoreMaterialQualityLevelsForClosurePerPixel);
 	ClosuresPerPixelOverrideInput = SNew(SNumericEntryBox<uint32>)
 		.MinDesiredValueWidth(150.0f)
 		.MinValue(1)
@@ -480,7 +480,7 @@ void SMaterialEditorSubstrateWidget::Construct(const FArguments& InArgs, TWeakPt
 					.ColorAndOpacity(FLinearColor::Yellow)
 					.ShadowColorAndOpacity(FLinearColor::Black)
 					.ShadowOffset(FVector2D::UnitVector)
-					.Text(LOCTEXT("SubstrateWidgetNotEnable", "Details cannot be shown: Substrate (Beta) is not enabled for this project (See the project settings window, rendering settings section)."))
+					.Text(LOCTEXT("SubstrateWidgetNotEnable", "Details cannot be shown: Substrate is not enabled for this project (See the project settings window, rendering settings section)."))
 				]
 			]
 		];
@@ -502,7 +502,7 @@ static FString SubstrateMaterialTypeToString(uint8 InMaterialType)
 	{
 		case SUBSTRATE_MATERIAL_TYPE_SIMPLE:  			return FString::Printf(TEXT("SIMPLE  (Diffuse, albedo, roughness)\r\n"));
 		case SUBSTRATE_MATERIAL_TYPE_SINGLE:  			return FString::Printf(TEXT("SINGLE  (BSDF all features except anisotropy)\r\n"));
-		case SUBSTRATE_MATERIAL_TYPE_COMPLEX:  			return FString::Printf(TEXT("COMPLEX (Anisotropy, specular profile, multi-slabs)\r\n"));
+		case SUBSTRATE_MATERIAL_TYPE_COMPLEX:  			return FString::Printf(TEXT("COMPLEX (Anisotropy, multi-slabs, Toon)\r\n"));
 		case SUBSTRATE_MATERIAL_TYPE_COMPLEX_SPECIAL:  	return FString::Printf(TEXT("COMPLEX SPECIAL (Glints)\r\n"));
 		default: 										return FString::Printf(TEXT("UNKOWN => ERROR!\r\n"));
 	}
@@ -681,6 +681,7 @@ void SMaterialEditorSubstrateWidget::Tick(const FGeometry& AllottedGeometry, con
 				{
 				case SUBSTRATE_MATERIAL_TYPE_SINGLESLAB:			MaterialType = TEXT("Single Slab"); break;
 				case SUBSTRATE_MATERIAL_TYPE_MULTIPLESLABS:			MaterialType = TEXT("Multiple Slabs"); break;
+				case SUBSTRATE_MATERIAL_TYPE_MULTIPLEBSDFS:			MaterialType = TEXT("Multiple BSDFs"); break;
 				case SUBSTRATE_MATERIAL_TYPE_VOLUMETRICFOGCLOUD:	MaterialType = TEXT("Volumetric (Fog or Cloud)"); break;
 				case SUBSTRATE_MATERIAL_TYPE_UNLIT:					MaterialType = TEXT("Unlit"); break;
 				case SUBSTRATE_MATERIAL_TYPE_HAIR:					MaterialType = TEXT("Hair"); break;
@@ -690,6 +691,7 @@ void SMaterialEditorSubstrateWidget::Tick(const FGeometry& AllottedGeometry, con
 				case SUBSTRATE_MATERIAL_TYPE_POSTPROCESS:			MaterialType = TEXT("PostProcess"); break;
 				case SUBSTRATE_MATERIAL_TYPE_UI:					MaterialType = TEXT("UI"); break;
 				case SUBSTRATE_MATERIAL_TYPE_DECAL:					MaterialType = TEXT("Decal"); break;
+				case SUBSTRATE_MATERIAL_TYPE_TOON:					MaterialType = TEXT("Toon"); break;
 				}
 
 				FString MaterialTypeDetail;
@@ -739,7 +741,7 @@ void SMaterialEditorSubstrateWidget::Tick(const FGeometry& AllottedGeometry, con
 
 			if (bMaterialOutOfBudgetHasBeenSimplified)
 			{
-				MaterialBudgetTextBlock->SetColorAndOpacity(FLinearColor(0.8, 0.5f, 0.07f, 1.0f)); // Same color as Graph.WarningText
+				MaterialBudgetTextBlock->SetColorAndOpacity(FLinearColor(0.8f, 0.5f, 0.07f, 1.0f)); // Same color as Graph.WarningText
 			}
 			else
 			{
@@ -748,8 +750,8 @@ void SMaterialEditorSubstrateWidget::Tick(const FGeometry& AllottedGeometry, con
 
 			{
 				MaterialFeatures0TextBlock->SetColorAndOpacity(FLinearColor::White);
-				MaterialFeatures1TextBlock->SetColorAndOpacity(FLinearColor(0.8, 0.5f, 0.07f, 1.0f));
-				MaterialFeatures2TextBlock->SetColorAndOpacity(FLinearColor(0.8, 0.07f, 0.07f, 1.0f));
+				MaterialFeatures1TextBlock->SetColorAndOpacity(FLinearColor(0.8f, 0.5f, 0.07f, 1.0f));
+				MaterialFeatures2TextBlock->SetColorAndOpacity(FLinearColor(0.8f, 0.07f, 0.07f, 1.0f));
 			}
 
 			MaterialBudgetTextBlock->SetText(FText::FromString(MaterialBudget));
@@ -853,8 +855,8 @@ FReply SMaterialEditorSubstrateWidget::OnButtonApplyToPreview()
 		SubstrateCompilationConfig.bFullSimplify = CheckBoxForceFullSimplification->IsChecked();
 
 		// Have a look at MaterialStats.cpp when we want to visualize a specific platform.
-		SubstrateCompilationConfig.BytesPerPixelOverride	= CheckBoxBytesPerPixelOverride->IsChecked()	? FMath::Clamp(BytesPerPixelOverride,		12,	Substrate::GetBytePerPixel(GMaxRHIShaderPlatform))		: -1;
-		SubstrateCompilationConfig.ClosuresPerPixelOverride = CheckBoxClosuresPerPixelOverride->IsChecked() ? FMath::Clamp(ClosuresPerPixelOverride,	1,	Substrate::GetClosurePerPixel(GMaxRHIShaderPlatform))	: -1;
+		SubstrateCompilationConfig.BytesPerPixelOverride	= CheckBoxBytesPerPixelOverride->IsChecked()	? FMath::Clamp(BytesPerPixelOverride,		12,	Substrate::GetBytePerPixel(GMaxRHIShaderPlatform))																: -1;
+		SubstrateCompilationConfig.ClosuresPerPixelOverride = CheckBoxClosuresPerPixelOverride->IsChecked() ? FMath::Clamp(ClosuresPerPixelOverride,	1,	Substrate::GetClosurePerPixel(GMaxRHIShaderPlatform, Substrate::IgnoreMaterialQualityLevelsForClosurePerPixel))	: -1;
 
 		MaterialInterface->SetSubstrateCompilationConfig(SubstrateCompilationConfig);
 

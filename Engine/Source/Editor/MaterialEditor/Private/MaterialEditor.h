@@ -26,6 +26,7 @@
 #include "UObject/WeakFieldPtr.h"
 
 struct FAssetData;
+struct FEdGraphEditAction;
 struct FToolMenuSection;
 class FCanvas;
 class FMaterialCompiler;
@@ -40,6 +41,7 @@ class UFactory;
 class UMaterialEditorOptions;
 class UMaterialExpressionComment;
 class UMaterialExpressionComposite;
+class UMaterialExpressionNamedRerouteDeclaration;
 class UMaterialInstance;
 class UMaterialGraphNode;
 struct FGraphAppearanceInfo;
@@ -52,7 +54,7 @@ typedef TSet<class UObject*> FGraphPanelSelectionSet;
 /**
  * Class for rendering previews of material expressions in the material editor's linked object viewport.
  */
-class FMatExpressionPreview : public FMaterial, public FMaterialRenderProxy
+class FMatExpressionPreview : public FEditorMaterialResourceBase, public FMaterialRenderProxy
 {
 public:
 	FMatExpressionPreview();
@@ -84,10 +86,7 @@ public:
 	 * @return true if the shader should be compiled
 	 */
 	virtual bool ShouldCache(const FShaderType* ShaderType, const FVertexFactoryType* VertexFactoryType) const override;
-
-	virtual TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const override;
-	virtual TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const override;
-
+	
 	////////////////
 	// FMaterialRenderProxy interface.
 	virtual const FMaterial* GetMaterialNoFallback(ERHIFeatureLevel::Type InFeatureLevel) const override
@@ -177,12 +176,12 @@ public:
 
 	float UnrelatedNodesOpacity;
 
+	int32 GetCompiledPreviewNumChannels() const { return CompiledPreviewNumChannels; }
+
 private:
-	TUniquePtr<FMaterialCachedExpressionData> CachedExpressionData;
 	TWeakObjectPtr<UMaterialExpression> Expression;
-	TArray<TObjectPtr<UObject>> ReferencedTextures;
-	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;
 	FGuid Id;
+	mutable int32 CompiledPreviewNumChannels = 0;
 };
 
 /** Wrapper for each material expression, including a trimmed name */
@@ -296,7 +295,10 @@ public:
 	 * Refreshes the viewport containing the preview mesh.
 	 */
 	void RefreshPreviewViewport();
-	
+
+	/** Pushes the currently set custom primitive data to the preview mesh component. */
+	void UpdatePreviewCustomPrimitiveData();
+
 	/** Regenerates the code view widget with new text */
 	void RegenerateCodeView(bool bForce=false);
 	
@@ -314,8 +316,8 @@ public:
 	/**
 	 * Updates list of Material Info used to show stats
 	 */
-	void UpdateMaterialInfoList();
-	void UpdateMaterialinfoList_Old();
+	void UpdateMaterialInfoLog();
+	void UpdateMaterialPlatformStats();
 
 	/**
 	 * Updates flags on the Material Nodes to avoid expensive look up calls when rendering
@@ -445,6 +447,9 @@ public:
 	static void NotifyAllUserSceneTextureLoadOrUnload(UMaterialInterface* MaterialInterface);
 
 public:
+	/** Find all usages of the given Named Reroute Declaration and show them in the Find Results tab */
+	void SelectNamedRerouteUsages(UMaterialExpressionNamedRerouteDeclaration* Declaration);
+
 	/** Set to true when modifications have been made to the material */
 	bool bMaterialDirty;
 
@@ -650,8 +655,11 @@ private:
 	/** Creates all internal widgets for the tabs to point at */
 	void CreateInternalWidgets();
 	
-	/** Collects all groups for all material expressions */
-	void GetAllMaterialExpressionGroups(TArray<FString>* OutGroups);
+	/** Updates and returns all groups for all material expressions */
+	void UpdateAndGetMaterialExpressionGroups(TArray<FString>* OutGroups);
+
+	/** Updates all groups for all material expressions*/
+	void UpdateMaterialExpressionGroups();
 
 	/** Updates the 3D and UI preview viewport visibility based on material domain */
 	void UpdatePreviewViewportsVisibility();
@@ -729,6 +737,7 @@ private:
 	/** Helper functions for the quality level node display toggling */
 	void SetQualityPreview(EMaterialQualityLevel::Type NewQuality);
 	bool IsQualityPreviewChecked(EMaterialQualityLevel::Type TestQuality);
+	EMaterialQualityLevel::Type GetQualityPreviewLevel() const;
 
 	/** Helper functions for the feature level node display toggling */
 	void SetFeaturePreview(ERHIFeatureLevel::Type NewFeatureLevel);
@@ -784,19 +793,21 @@ private:
 	/** Command for the Refresh all previews button */
 	void OnAlwaysRefreshAllPreviews();
 	bool IsOnAlwaysRefreshAllPreviews() const;
-	/** Command for the stats button */
 
 	/** Make nodes which are unrelated to the selected nodes fade out */
 	void ToggleHideUnrelatedNodes();
 	bool IsToggleHideUnrelatedNodesChecked() const;
+	bool IsSelectFocusedNodesEnabled() const;
 	void CollectDownstreamNodes(UMaterialGraphNode* CurrentNode, TArray<UMaterialGraphNode*>& CollectedNodes);
 	void CollectUpstreamNodes(UMaterialGraphNode* CurrentNode, TArray<UMaterialGraphNode*>& CollectedNodes);
 	void HideUnrelatedNodes();
+	void SelectMaterialGraphNodes(SGraphEditor& InGraphEd, const TArray<UMaterialGraphNode*>& InNodes);
 
 	/** Make a drop down menu to control the opacity of unrelated nodes */
 	void MakeHideUnrelatedNodesOptionsMenu(class UToolMenu* Menu);
 	void OnLockNodeStateCheckStateChanged(ECheckBoxState NewCheckedState);
 	void OnFocusWholeChainCheckStateChanged(ECheckBoxState NewCheckedState);
+	void OnSelectFocusedNodesCheckStateChanged(ECheckBoxState NewCheckedState);
 
 	/** Command for using currently selected texture */
 	void OnUseCurrentTexture();
@@ -832,6 +843,9 @@ private:
 	 *	If InGraphNode is the currently-previewed node, will stop previewing
 	 */
 	virtual void PreviewNode(UMaterialGraphNode* InGraphNode) override;
+
+	/** Set the custom primitive data to use in the preview display area */
+	virtual void SetCustomPrimitiveData(TConstArrayView<float> CustomFloats) override;
 
 	/** Command for toggling real time preview of selected node */
 	void OnToggleRealtimePreview();
@@ -933,6 +947,8 @@ private:
 	 */
 	void RefreshExpressionPreviews(bool bForceRefreshAll = false);
 
+	virtual void RefreshGraphFromOriginal() override;
+
 	/**
 	 * Refreshes the preview for the specified material expression.  Does nothing if the specified expression
 	 * has a bRealtimePreview of false.
@@ -955,6 +971,9 @@ private:
 
 	/** Gets the current Material Graph's appearance */
 	FGraphAppearanceInfo GetGraphAppearance() const;
+
+	/* Gets the upstream and downstream nodes related to the current selection. **/
+	TArray<UMaterialGraphNode*> GetSelectionRelatedNodes();
 
 	/**
 	 * Deletes any disconnected material expressions.
@@ -1010,6 +1029,7 @@ private:
 	TSharedRef<SDockTab> SpawnTab_Preview(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_MaterialProperties(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Palette(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_NamedReroutes(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Find(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_PreviewSettings(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_ParameterDefaults(const FSpawnTabArgs& Args);
@@ -1019,6 +1039,7 @@ private:
 	TSharedRef<SDockTab> SpawnTab_MaterialExpressionsOverview(const FSpawnTabArgs& Args);
 
 	void OnFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent);
+	void OnGraphChanged(const FEdGraphEditAction& Action);
 	void OnFinishedChangingParametersFromOverview(const FPropertyChangedEvent& PropertyChangedEvent);
 	void OnChangeBreadCrumbGraph(class UEdGraph* InGraph);
 	void GeneratorRowsRefreshed();
@@ -1031,6 +1052,9 @@ private:
 	/** Currently focused graph editor */
 	TWeakPtr<class SGraphEditor> FocusedGraphEdPtr;
 
+	/** Outstanding "material refreshed from external edit" toast, kept so back-to-back refreshes don't stack. */
+	TWeakPtr<class SNotificationItem> ExternalRefreshNotificationPtr;
+
 	/** Preview Viewport widget */
 	TSharedPtr<class SMaterialEditor3DPreviewViewport> PreviewViewport;
 
@@ -1042,6 +1066,12 @@ private:
 
 	/** Palette of Material Expressions and functions */
 	TSharedPtr<class SMaterialPalette> Palette;
+
+	/** Panel listing Named Reroute Declaration nodes */
+	TSharedPtr<class SMaterialNamedReroutesPanel> NamedReroutesPanel;
+
+	/** Handle for the material graph's OnGraphChanged delegate (used to refresh the Named Reroutes panel) */
+	FDelegateHandle OnGraphChangedDelegateHandle;
 
 	/** The Substrate control tab */
 	TSharedPtr<class SMaterialEditorSubstrateWidget> SubstrateWidget;
@@ -1063,7 +1093,7 @@ private:
 	TSharedPtr<class SMaterialCustomPrimitiveDataPanel> MaterialCustomPrimitiveDataWidget;
 
 	/** Layer Properties View */
-	TSharedPtr<class SMaterialLayersFunctionsWrapper> MaterialLayersFunctionsInstance;
+	TSharedPtr<class SMaterialLayersFunctionsMaterialWrapper> MaterialLayersFunctionsInstance;
 	
 	/** The current transaction. */
 	FScopedTransaction* ScopedTransaction;
@@ -1099,6 +1129,12 @@ private:
 
 	/** Focus all nodes in the same output chain  */
 	bool bFocusWholeChain;
+
+	/** Select focused nodes. */
+	bool bSelectFocusedNodes;
+
+	/** Used to avoid selection operations while automated selection takes place. */
+	bool bFocusSelectionInProgress;
 
 	/** If a regular node (not a comment node, not the output node) has been selected */
 	bool bSelectRegularNode;
@@ -1141,4 +1177,10 @@ private:
 	/** Delegate handles for FWorldDelegates registrations. */
 	FDelegateHandle OnWorldCleanupDelegateHandle;
 	FDelegateHandle OnPostWorldCleanupDelegateHandle;
+
+	/** The text for the number of shaders in the material. */
+	TSharedPtr<STextBlock> NumShadersText;
+
+	/** Current custom primitive data set */
+	TArray<float> CustomPrimitiveDataFloats;
 };

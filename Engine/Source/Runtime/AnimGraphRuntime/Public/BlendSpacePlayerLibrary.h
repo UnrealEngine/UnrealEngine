@@ -87,6 +87,14 @@ public:
 	/** Forces the Position to the specified value */
 	UFUNCTION(BlueprintCallable, Category = "Blend Space Player", meta = (BlueprintThreadSafe))
 	static ANIMGRAPHRUNTIME_API void SnapToPosition(const FBlendSpacePlayerReference& BlendSpacePlayer, FVector NewPosition);
+
+	/** Set the current accumulated time of the blend space player. For blend spaces, this is normalized (0 - 1) */
+	UFUNCTION(BlueprintCallable, Category = "Blend Space Player", meta = (BlueprintThreadSafe))
+	static ANIMGRAPHRUNTIME_API FBlendSpacePlayerReference SetAccumulatedTime(const FBlendSpacePlayerReference& BlendSpacePlayer, float Time);
+
+	/** Gets the current accumulated time of the blend space player. For blend spaces, this is normalized (0 - 1) */
+	UFUNCTION(BlueprintPure, Category = "Blend Space Player", meta = (BlueprintThreadSafe))
+	static ANIMGRAPHRUNTIME_API float GetAccumulatedTime(const FBlendSpacePlayerReference& BlendSpacePlayer);
 };
 
 

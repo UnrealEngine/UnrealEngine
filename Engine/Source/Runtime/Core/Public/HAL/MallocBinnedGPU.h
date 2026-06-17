@@ -10,7 +10,7 @@
 #include "Templates/Atomic.h"
 #include "Templates/MemoryOps.h"
 
-#if PLATFORM_64BITS && PLATFORM_HAS_FPlatformVirtualMemoryBlock
+#if PLATFORM_HAS_FPlatformVirtualMemoryBlock
 #include "Async/UniqueLock.h"
 #include "HAL/Allocators/CachedOSPageAllocator.h"
 #include "HAL/Allocators/PooledVirtualMemoryAllocator.h"
@@ -55,7 +55,7 @@ struct FArenaParams
 	uint8 MaxGlobalBundles = 32;
 	uint8 MinimumAlignmentShift = 4;
 	uint8 PoolCount;
-	bool bUseSeparateVMPerPool = !!(BINNEDCOMMON_USE_SEPARATE_VM_PER_POOL);
+	bool bUseSeparateVMPerPool = false;
 	bool bPerThreadCaches = true;
 	bool bUseStandardSmallPoolSizes = true;
 	bool bAttemptToAlignSmallBocks = true;

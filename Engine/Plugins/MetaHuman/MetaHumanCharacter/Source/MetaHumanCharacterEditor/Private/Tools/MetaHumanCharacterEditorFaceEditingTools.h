@@ -16,7 +16,6 @@ enum class EMetaHumanCharacterFaceEditingTool : uint8
 {
 	Move,
 	Sculpt,
-	Blend,
 };
 
 UCLASS()
@@ -27,17 +26,12 @@ class UMetaHumanCharacterEditorFaceEditingToolBuilder : public UMetaHumanCharact
 public:
 
 	//~Begin UInteractiveToolWithToolTargetsBuilder interface
+	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 
 	UPROPERTY()
 	EMetaHumanCharacterFaceEditingTool ToolType = EMetaHumanCharacterFaceEditingTool::Move;
-
-protected:
-
-	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
-	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
 
@@ -224,51 +218,3 @@ private:
 	FMetaHumanCharacterFaceEvaluationSettings PreviousFaceEvaluationSettings;
 };
 
-UCLASS()
-class UMetaHumanCharacterEditorFaceBlendToolProperties : public UMetaHumanCharacterEditorMeshBlendToolProperties
-{
-	GENERATED_BODY()
-
-public:
-	/** Blend facial features, proportions, or both */
-	UPROPERTY(EditAnywhere, DisplayName = "Blend Space", Category = "BlendTool", meta = (ShowOnlyInnerProperties))
-	EBlendOptions BlendOptions = EBlendOptions::Both;
-};
-
-UCLASS()
-class UMetaHumanCharacterEditorFaceBlendTool : public UMetaHumanCharacterEditorMeshBlendTool
-{
-	GENERATED_BODY()
-
-public:
-	//~Begin UMetaHumanCharacterEditorMeshBlendTool interface
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType InShutdownType) override;
-	virtual void AddMetaHumanCharacterPreset(class UMetaHumanCharacter* InCharacterPreset, int32 InItemIndex) override;
-	virtual void RemoveMetaHumanCharacterPreset(int32 InItemIndex) override;
-	virtual void BlendToMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset) override;
-	//~End UMetaHumanCharacterEditorMeshBlendTool interface
-
-protected:
-	//~Begin UMetaHumanCharacterEditorMeshEditingTool interface
-	virtual void InitStateChangeTransactor() override;
-	virtual const FText GetDescription() const override;
-	virtual const FText GetCommandChangeDescription() const override;
-	virtual const FText GetCommandChangeIntermediateDescription() const override;
-	virtual TArray<FVector3f> GetManipulatorPositions() const override;
-	//~End UMetaHumanCharacterEditorMeshEditingTool interface
-
-	//~Begin UMetaHumanCharacterEditorMeshBlendTool interface
-	virtual TArray<FVector3f> BlendPresets(int32 InManipulatorIndex, const TArray<float>& Weights);
-	//~End UMetaHumanCharacterEditorMeshBlendTool interface
-
-private:
-	//void UpdateFaceBlendToolProperties(TWeakObjectPtr<UInteractiveToolManager> ToolManager, const FMetaHumanCharacterFaceEvaluationSettings& FaceEvaluationSettings);
-
-private:
-	/** Holds the face states of the presets. */
-	TArray<TSharedPtr<const FMetaHumanCharacterIdentity::FState>> PresetStates;
-
-	/** Keep track of previously set face evaluation settings */
-	FMetaHumanCharacterFaceEvaluationSettings PreviousFaceEvaluationSettings;
-};

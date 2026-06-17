@@ -27,29 +27,31 @@ UCustomizableObjectInstanceFactory::UCustomizableObjectInstanceFactory(const FOb
 }
 
 
-void UCustomizableObjectInstanceFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
+AActor* UCustomizableObjectInstanceFactory::SpawnActor(UObject* InAsset, ULevel* InLevel, const FTransform& InTransform, const FActorSpawnParameters& InSpawnParams)
 {
-	Super::PostSpawnActor(Asset, NewActor);
+	AActor* NewActor = Super::SpawnActor(InAsset, InLevel, InTransform, InSpawnParams);
 	
-	UCustomizableObjectInstance* Instance = Cast<UCustomizableObjectInstance>(Asset);
+	ACustomizableSkeletalMeshActor* NewCSMActor = Cast<ACustomizableSkeletalMeshActor>(NewActor);
+    if (!NewCSMActor)
+    {
+    	return nullptr;
+    }
+	
+	UCustomizableObjectInstance* Instance = Cast<UCustomizableObjectInstance>(InAsset);
 	if (!Instance)
 	{
-		return;
+		return nullptr;
 	}
 
 	UCustomizableObject* Object = Instance->GetCustomizableObject();
 	if (!Object)
 	{
-		return;
+		return nullptr;
 	}
-
-	ACustomizableSkeletalMeshActor* NewCSMActor = CastChecked<ACustomizableSkeletalMeshActor>(NewActor);
-	if (!NewCSMActor)
-	{
-		return;
-	}
-
+	
 	NewCSMActor->GetPrivate()->Init(Instance);
+	
+	return NewActor;
 }
 
 

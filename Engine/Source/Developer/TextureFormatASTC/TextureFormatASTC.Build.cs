@@ -19,7 +19,6 @@ public class TextureFormatASTC : ModuleRules
 			"DerivedDataCache", // for FCacheBucket
 			"ImageCore",
 			"TextureBuild",
-			"TextureFormatIntelISPCTexComp",
 			"astcenc",
 		});
 	}

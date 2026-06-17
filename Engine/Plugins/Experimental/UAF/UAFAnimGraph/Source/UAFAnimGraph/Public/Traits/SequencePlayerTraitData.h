@@ -5,6 +5,7 @@
 #include "TraitCore/TraitBinding.h"
 #include "TraitCore/TraitSharedData.h"
 #include "Animation/AnimSequence.h"
+#include "Factory/AnimAssetParams.h"
 #include "SequencePlayerTraitData.generated.h"
 
 /** A trait that can play an animation sequence. */
@@ -18,23 +19,23 @@ struct FAnimNextSequencePlayerTraitSharedData : public FAnimNextTraitSharedData
 	TObjectPtr<const UAnimSequence> AnimSequence;
 
 	/** The play rate multiplier at which this sequence plays. */
-	UPROPERTY(EditAnywhere, Category = "Sequence Player", meta = (OnBecomeRelevant))
+	UPROPERTY(EditAnywhere, Category = "Sequence Player")
 	float PlayRate = 1.0f;
 
 	/** The time at which we should start playing this sequence. */
 	UPROPERTY(EditAnywhere, Category = "Sequence Player", meta = (OnBecomeRelevant))
 	float StartPosition = 0.0f;
 
-	/** Whether or not this sequence playback will loop. */
+	/** Whether to use the asset's default looping behavior or force an override. */
 	UPROPERTY(EditAnywhere, Category = "Sequence Player", meta = (OnBecomeRelevant))
-	bool bLoop = false;
+	UE::UAF::EAnimAssetLoopMode LoopMode = UE::UAF::EAnimAssetLoopMode::Auto;
 
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(AnimSequence) \
 		GeneratorMacro(PlayRate) \
 		GeneratorMacro(StartPosition) \
-		GeneratorMacro(bLoop) \
+		GeneratorMacro(LoopMode) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextSequencePlayerTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR

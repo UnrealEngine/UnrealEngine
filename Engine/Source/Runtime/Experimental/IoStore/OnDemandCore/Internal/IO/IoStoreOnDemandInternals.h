@@ -2,8 +2,9 @@
 
 #pragma once
 
+#include "Containers/SharedString.h"
+#include "HAL/Platform.h"
 #include "IO/IoStoreOnDemand.h"
-#include "HAL/PlatformTime.h"
 
 #ifndef WITH_IOSTORE_ONDEMAND_TESTS
 #define WITH_IOSTORE_ONDEMAND_TESTS 0
@@ -17,6 +18,8 @@ namespace UE::IoStore
 ///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandWeakContentHandle
 {
+	bool IsValid() const { return HandleId != 0; }
+
 	inline bool operator==(const FOnDemandWeakContentHandle& Other) const
 	{
 		return HandleId == Other.HandleId;
@@ -26,6 +29,8 @@ struct FOnDemandWeakContentHandle
 	{
 		return HandleId != Other.HandleId;
 	}
+
+	inline operator bool() const { return IsValid(); }
 
 	inline friend uint32 GetTypeHash(const FOnDemandWeakContentHandle& Handle)
 	{
@@ -42,20 +47,25 @@ struct FOnDemandWeakContentHandle
 class FOnDemandInternalContentHandle
 {
 public:
-	FOnDemandInternalContentHandle()
-		: DebugName(TEXT("NoName"))
-	{ }
+	FOnDemandInternalContentHandle();
 
-	FOnDemandInternalContentHandle(FSharedString InDebugName)
-		: DebugName(InDebugName)
-	{ }
+	FOnDemandInternalContentHandle(FSharedString InDebugName);
 
 	UE_API ~FOnDemandInternalContentHandle();
+
+	FOnDemandInternalContentHandle(const FOnDemandInternalContentHandle& Other) = default;
+	FOnDemandInternalContentHandle(FOnDemandInternalContentHandle&& Other) = default;
+
+	FOnDemandInternalContentHandle& operator=(const FOnDemandInternalContentHandle& Other) = default;
+	FOnDemandInternalContentHandle& operator=(FOnDemandInternalContentHandle&& Other) = default;
 
 	UPTRINT HandleId() const { return UPTRINT(this); }
 
 	FSharedString			DebugName;
-	FWeakOnDemandIoStore	IoStore;
+
+private:
+	friend class FOnDemandContentInstaller;
+	FWeakOnDemandIoStore	IoStore; // This needs additional syncronization if its read outside the destructor
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -67,8 +77,21 @@ public:
 	explicit FOnDemandInternalInstallRequest(UPTRINT InInstallerRequest)
 		: InstallerRequest(InInstallerRequest) { }
 
+	FWeakOnDemandIoStore	IoStore;
 	UPTRINT					InstallerRequest = 0;
 	std::atomic<EStatus>	Status{EStatus::Pending};
+};
+
+////////////////////////////////////////////////////////////////////////////////
+class IOnDemandInternalHttpStats
+{
+public:
+	enum { SAMPLE_COUNT = FOnDemandHttpStats::SAMPLE_COUNT };
+	virtual ~IOnDemandInternalHttpStats() = default;
+	virtual uint32 GetRecvKiBps() const = 0;
+	virtual void GetRecvKiBps(uint32 (&Out)[SAMPLE_COUNT]) const = 0;
+	virtual uint32 GetTotalRecvKiB() const = 0;
+	virtual uint32 GetTimeToFirstByteMs() const = 0;
 };
 
 } // namespace UE::IoStore

@@ -393,7 +393,7 @@ void FLevelSnapshotsEditorResultsRow::GenerateModifiedActorGroupChildren(FProper
 	{
 		if (PropertySelection->GetSelectedLeafProperties().Num())
 		{
-			UE_LOG(LogLevelSnapshots, Log, TEXT("About to loop over properties for actor named %s"), *GetWorldObject()->GetName());
+			UE_LOGF(LogLevelSnapshots, Log, "About to loop over properties for actor named %ls", *GetWorldObject()->GetName());
 			
 			const TArray<TFieldPath<FProperty>>& PropertyRowsGenerated = FLevelSnapshotsEditorResultsHelpers::LoopOverProperties(
 				SnapshotRowGeneratorInfo, WorldRowGeneratorInfo, SharedThis(this),

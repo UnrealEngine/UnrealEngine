@@ -61,7 +61,7 @@ class FAssetEditorModeUILayer : public TSharedFromThis<FAssetEditorModeUILayer>
 public:
 	UE_API FAssetEditorModeUILayer(const IToolkitHost* InToolkitHost);
 	FAssetEditorModeUILayer() {};
-	virtual ~FAssetEditorModeUILayer() {};
+	virtual ~FAssetEditorModeUILayer() = default;
 	/** Called by SLevelEditor to notify the toolbox about a new toolkit being hosted */
 	UE_API virtual void OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit);
 

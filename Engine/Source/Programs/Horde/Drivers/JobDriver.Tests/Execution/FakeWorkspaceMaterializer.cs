@@ -8,26 +8,31 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using JobDriver.Execution;
+using Microsoft.Extensions.Logging;
 
 namespace JobDriver.Tests.Execution;
 
 class FakeWorkspaceMaterializer : IWorkspaceMaterializer
 {
-	private readonly DirectoryReference _rootDir;
+	private readonly DirectoryReference _baseDir;
+	private readonly DirectoryReference _syncDir;
 	private readonly Dictionary<int, Dictionary<string, string>> _changeToFiles = new();
 
-	public DirectoryReference DirectoryPath => _rootDir;
+	public DirectoryReference SyncDir => _baseDir;
+	public DirectoryReference BaseDir => _syncDir;
 
 	public string Identifier => "fakeWorkspaceIdentifier";
 	public string Name => "FakeWorkspaceMaterializer";
 	public IReadOnlyDictionary<string, string> EnvironmentVariables { get; } = new Dictionary<string, string>();
 
 	public bool IsPerforceWorkspace => false;
+	public ILogger GetLogger(ILogger logger) => logger;
 
 	public FakeWorkspaceMaterializer()
 	{
-		_rootDir = new DirectoryReference(Path.Join(Path.GetTempPath(), "horde-fakeworkspace-" + Guid.NewGuid().ToString()[..8]));
-		Directory.CreateDirectory(_rootDir.FullName);
+		_baseDir = new DirectoryReference(Path.Join(Path.GetTempPath(), "horde-fakeworkspace-" + Guid.NewGuid().ToString()[..8]));
+		_syncDir = DirectoryReference.Combine(_baseDir,"Sync");
+		Directory.CreateDirectory(_syncDir.FullName);
 	}
 
 	public void SetFile(int changeNum, string path, string content)
@@ -59,12 +64,17 @@ class FakeWorkspaceMaterializer : IWorkspaceMaterializer
 	/// <inheritdoc/>
 	public Task FinalizeAsync(CancellationToken cancellationToken)
 	{
-		if (Directory.Exists(_rootDir.FullName))
+		if (Directory.Exists(_baseDir.FullName))
 		{
-			Directory.Delete(_rootDir.FullName, true);
+			Directory.Delete(_baseDir.FullName, true);
 		}
 
 		return Task.CompletedTask;
+	}
+
+	public Task ConformAsync(bool removeUntrackedFiles, CancellationToken cancellationToken)
+	{
+		throw new NotImplementedException();
 	}
 
 	/// <inheritdoc/>
@@ -82,7 +92,7 @@ class FakeWorkspaceMaterializer : IWorkspaceMaterializer
 
 		if (options.RemoveUntracked)
 		{
-			DeleteAllFiles(_rootDir.FullName);
+			DeleteAllFiles(_baseDir.FullName);
 		}
 
 		WriteChangesToDisk(changeNum);
@@ -99,7 +109,7 @@ class FakeWorkspaceMaterializer : IWorkspaceMaterializer
 	{
 		foreach ((string relativeFilePath, string content) in _changeToFiles[changeNum])
 		{
-			string absFilePath = Path.GetFullPath(relativeFilePath, _rootDir!.FullName);
+			string absFilePath = Path.GetFullPath(relativeFilePath, _baseDir!.FullName);
 			string absDirPath = Path.GetDirectoryName(absFilePath)!;
 			Directory.CreateDirectory(absDirPath);
 			File.WriteAllText(absFilePath, content);

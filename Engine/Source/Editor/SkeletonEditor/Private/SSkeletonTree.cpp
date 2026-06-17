@@ -84,6 +84,7 @@ template <typename ItemType>
 class SSkeletonTreeView : public STreeView<ItemType>
 {
 public:
+
 	bool Private_CanItemBeSelected(ItemType InItem) const
 	{
 		return !(InItem->GetFilterResult() == ESkeletonTreeFilterResult::ShownDescendant && GetMutableDefault<UPersonaOptions>()->bHideParentsWhenFiltering);
@@ -91,7 +92,7 @@ public:
 
 	virtual void Private_SelectRangeFromCurrentTo( ItemType InRangeSelectionEnd ) override
 	{
-		if ( this->SelectionMode.Get() == ESelectionMode::None )
+		if ( this->GetSelectionMode() == ESelectionMode::None )
 		{
 			return;
 		}
@@ -106,8 +107,8 @@ public:
 
 		int32 RangeEndIndex = ItemsSourceRef.Find( InRangeSelectionEnd );
 
-		RangeStartIndex = FMath::Clamp(RangeStartIndex, 0, ItemsSourceRef.Num());
-		RangeEndIndex = FMath::Clamp(RangeEndIndex, 0, ItemsSourceRef.Num());
+		RangeStartIndex = FMath::Clamp(RangeStartIndex, 0, ItemsSourceRef.Num()-1);
+		RangeEndIndex = FMath::Clamp(RangeEndIndex, 0, ItemsSourceRef.Num()-1);
 
 		if (RangeEndIndex < RangeStartIndex)
 		{
@@ -149,6 +150,42 @@ public:
 			}
 		}
 	}
+
+	/** Stores sparse item infos */
+	void StoreSparseItemInfos()
+	{
+		CachedSparseItemInfos = STreeView<ItemType>::SparseItemInfos;
+	}
+	
+	/** Restores sparse item infos from last known infos */
+	void RestoreSparseItemInfos(const TArray<TSharedPtr<ISkeletonTreeItem>> TreeItems)
+	{		
+		for (auto It = STreeView<ItemType>::SparseItemInfos.CreateIterator(); It; ++It)
+		{
+			if (!TreeItems.Contains(It->Key))
+			{
+				It.RemoveCurrent();
+			}
+		}
+		
+		for (const auto& [TreeItem, SparseItemInfo] : CachedSparseItemInfos)
+		{
+			const TSharedPtr<ISkeletonTreeItem>* TreeItemPtr = TreeItems.FindByPredicate(
+				[&TreeItem](const TSharedPtr<ISkeletonTreeItem>& OtherTreeItem)
+				{
+					return TreeItem->GetRowItemName() == OtherTreeItem->GetRowItemName();
+				});
+				
+			if (TreeItemPtr)
+			{
+				STreeView<ItemType>::SparseItemInfos.Add(*TreeItemPtr, SparseItemInfo);
+			}
+		}
+	}
+	
+private:
+	/** Holds the last known sparse item infos */
+	STreeView<ItemType>::TSparseItemMap CachedSparseItemInfos;
 };
 
 void SSkeletonTree::Construct(const FArguments& InArgs, const TSharedRef<FEditableSkeleton>& InEditableSkeleton, const FSkeletonTreeArgs& InSkeletonTreeArgs)
@@ -171,6 +208,7 @@ void SSkeletonTree::Construct(const FArguments& InArgs, const TSharedRef<FEditab
 	bAllowMeshOperations = InSkeletonTreeArgs.bAllowMeshOperations;
 	bAllowSkeletonOperations = InSkeletonTreeArgs.bAllowSkeletonOperations;
 	bShowDebugVisualizationOptions = InSkeletonTreeArgs.bShowDebugVisualizationOptions;
+	bAllowInvisibleItemSelection = InSkeletonTreeArgs.bAllowInvisibleItemSelection;
 	Extenders = InSkeletonTreeArgs.Extenders;
 	OnGetFilterText = InSkeletonTreeArgs.OnGetFilterText;
 	Builder = InSkeletonTreeArgs.Builder;
@@ -246,6 +284,7 @@ void SSkeletonTree::Construct(const FArguments& InArgs, const TSharedRef<FEditab
 				.Padding(FMargin(6.f, 0.0))
 				[
 					SNew(SPositiveActionButton)
+					.Visibility_Lambda([this](){ return bAllowSkeletonOperations ? EVisibility::Visible : EVisibility::Collapsed; })
 					.OnGetMenuContent( this, &SSkeletonTree::CreateNewMenuWidget )
 					.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
 				]
@@ -452,7 +491,9 @@ void SSkeletonTree::BindCommands()
 	CommandList.MapAction(
 		MenuActions.AddSocket,
 		FExecuteAction::CreateSP( this, &SSkeletonTree::OnAddSocket ),
-		FCanExecuteAction::CreateSP( this, &SSkeletonTree::IsAddingSocketsAllowed ) );
+		FCanExecuteAction::CreateSP( this, &SSkeletonTree::IsAddingSocketsAllowed ),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &SSkeletonTree::ShouldAllowSkeletonOperations));
 
 	CommandList.MapAction(
 		FGenericCommands::Get().Rename,
@@ -461,16 +502,24 @@ void SSkeletonTree::BindCommands()
 
 	CommandList.MapAction(
 		MenuActions.CreateMeshSocket,
-		FExecuteAction::CreateSP( this, &SSkeletonTree::OnCustomizeSocket ) );
+		FExecuteAction::CreateSP( this, &SSkeletonTree::OnCustomizeSocket ),
+		FCanExecuteAction(),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &SSkeletonTree::ShouldAllowMeshOperations));
 
 	CommandList.MapAction(
 		MenuActions.RemoveMeshSocket,
 		FExecuteAction::CreateSP( this, &SSkeletonTree::OnDeleteSelectedRows ),
-		FCanExecuteAction::CreateSP( this, &SSkeletonTree::CanDeleteSelectedRows ) );
+		FCanExecuteAction::CreateSP( this, &SSkeletonTree::CanDeleteSelectedRows ),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &SSkeletonTree::ShouldAllowMeshOperations));
 
 	CommandList.MapAction(
 		MenuActions.PromoteSocketToSkeleton,
-		FExecuteAction::CreateSP( this, &SSkeletonTree::OnPromoteSocket ) ); // Adding customization just deletes the mesh socket
+		FExecuteAction::CreateSP( this, &SSkeletonTree::OnPromoteSocket ), // Adding customization just deletes the mesh socket
+		FCanExecuteAction(),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &SSkeletonTree::ShouldAllowSkeletonOperations));
 
 	CommandList.MapAction(
 		MenuActions.DeleteSelectedRows,
@@ -511,23 +560,38 @@ void SSkeletonTree::BindCommands()
 
 	CommandList.MapAction(
 		MenuActions.CreateTimeBlendProfile,
-		FExecuteAction::CreateSP( this, &SSkeletonTree::OnCreateBlendProfile, EBlendProfileMode::TimeFactor));
+		FExecuteAction::CreateSP( this, &SSkeletonTree::OnCreateBlendProfile, EBlendProfileMode::TimeFactor),
+		FCanExecuteAction(),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &SSkeletonTree::ShouldAllowSkeletonOperations));
 
 	CommandList.MapAction(
 		MenuActions.CreateWeightBlendProfile,
-		FExecuteAction::CreateSP(this, &SSkeletonTree::OnCreateBlendProfile, EBlendProfileMode::WeightFactor));
+		FExecuteAction::CreateSP(this, &SSkeletonTree::OnCreateBlendProfile, EBlendProfileMode::WeightFactor),
+		FCanExecuteAction(),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &SSkeletonTree::ShouldAllowSkeletonOperations));
 
 	CommandList.MapAction(
 		MenuActions.CreateBlendMask,
-		FExecuteAction::CreateSP(this, &SSkeletonTree::OnCreateBlendProfile, EBlendProfileMode::BlendMask));
+		FExecuteAction::CreateSP(this, &SSkeletonTree::OnCreateBlendProfile, EBlendProfileMode::BlendMask),
+		FCanExecuteAction(),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &SSkeletonTree::ShouldAllowSkeletonOperations));
 
 	CommandList.MapAction(
 		MenuActions.DeleteCurrentBlendProfile,
-		FExecuteAction::CreateSP( this, &SSkeletonTree::OnDeleteCurrentBlendProfile));
+		FExecuteAction::CreateSP( this, &SSkeletonTree::OnDeleteCurrentBlendProfile),
+		FCanExecuteAction(),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &SSkeletonTree::ShouldAllowSkeletonOperations));
 
 	CommandList.MapAction(
 		MenuActions.RenameBlendProfile,
-		FExecuteAction::CreateSP(this, &SSkeletonTree::OnRenameBlendProfile));
+		FExecuteAction::CreateSP(this, &SSkeletonTree::OnRenameBlendProfile),
+		FCanExecuteAction(),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &SSkeletonTree::ShouldAllowSkeletonOperations));
 
 	PinnedCommands->BindCommandList(UICommandList.ToSharedRef());
 }
@@ -679,6 +743,7 @@ void SSkeletonTree::CreateTreeColumns()
 		.OnMouseButtonDoubleClick(this, &SSkeletonTree::OnTreeDoubleClick)
 		.OnSetExpansionRecursive(this, &SSkeletonTree::SetTreeItemExpansionRecursive)
 		.HighlightParentNodesForSelection(true)
+		.AllowInvisibleItemSelection(bAllowInvisibleItemSelection)
 		.HeaderRow
 		(
 			TreeHeaderRow
@@ -699,6 +764,8 @@ void SSkeletonTree::CreateTreeColumns()
 
 void SSkeletonTree::CreateFromSkeleton()
 {	
+	SkeletonTreeView->StoreSparseItemInfos();
+
 	// save selected items
 	FScopedSavedSelection ScopedSelection(SharedThis(this));
 
@@ -709,6 +776,8 @@ void SSkeletonTree::CreateFromSkeleton()
 	FSkeletonTreeBuilderOutput Output(Items, LinearItems);
 	Builder->Build(Output);
 	ApplyFilter();
+	
+	SkeletonTreeView->RestoreSparseItemInfos(LinearItems);
 }
 
 void SSkeletonTree::ApplyFilter()
@@ -838,7 +907,7 @@ TSharedPtr< SWidget > SSkeletonTree::CreateContextMenu()
 					MenuBuilder.EndSection();
 				}
 
-				if(IsShowingAdvancedOptions())
+				if(IsShowingAdvancedOptions() && bAllowSkeletonOperations)
 				{
 					MenuBuilder.BeginSection("SkeletonTreeBoneTranslationRetargeting", LOCTEXT("BoneTranslationRetargetingHeader", "Bone Translation Retargeting"));
 					{
@@ -903,11 +972,20 @@ TSharedPtr< SWidget > SSkeletonTree::CreateContextMenu()
 					FText::GetEmpty(),
 					FNewMenuDelegate::CreateStatic(&SSkeletonTree::CreateMenuForBoneReduction, this, LastCachedLODForPreviewMeshComponent, false)
 					);
+				
+				MenuBuilder.AddSeparator();
+				
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("SkeletonTreeBoneReductionForLOD_RemoveAllUnskinnedBones", "Remove All Unused")
+					, LOCTEXT("SkeletonTreeBoneReductionForLOD_RemoveAllUnskinnedBonesTooltip", "Remove all bones that have no vertices weighted against them from LOD 0 and below. Parent bones, and parents of parents of needed bones will be kept.")
+					, FSlateIcon()
+					, FUIAction(FExecuteAction::CreateSP(this, &SSkeletonTree::RemoveFromLOD, 0, EBoneReductionSelectionMode::AllUnusedBones, true))
+					);
 			}
 			MenuBuilder.EndSection();
 		}
 
-		if(bAllowSkeletonOperations)
+		if (bAllowSkeletonOperations)
 		{
 			if (BoneTreeSelection.HasSelectedOfType<FSkeletonTreeVirtualBoneItem>())
 			{
@@ -933,7 +1011,7 @@ TSharedPtr< SWidget > SSkeletonTree::CreateContextMenu()
 
 					TSharedPtr<FSkeletonTreeSocketItem> SocketItem = BoneTreeSelection.GetSelectedItems<FSkeletonTreeSocketItem>()[0];
 
-					if (SocketItem->IsSocketCustomized() && SocketItem->GetParentType() == ESocketParentType::Mesh )
+					if (SocketItem->IsSocketCustomized() && SocketItem->GetParentType() == ESocketParentType::Mesh && bAllowMeshOperations)
 					{
 						MenuBuilder.AddMenuEntry( Actions.RemoveMeshSocket );
 					}
@@ -942,7 +1020,7 @@ TSharedPtr< SWidget > SSkeletonTree::CreateContextMenu()
 					// and there isn't one of the same name on the mesh, we can customize it
 					if (SocketItem->CanCustomizeSocket() )
 					{
-						if (SocketItem->GetParentType() == ESocketParentType::Skeleton )
+						if (SocketItem->GetParentType() == ESocketParentType::Skeleton && bAllowMeshOperations)
 						{
 							MenuBuilder.AddMenuEntry( Actions.CreateMeshSocket );
 						}
@@ -1036,7 +1114,7 @@ void SSkeletonTree::OnVirtualTargetBonePicked(FName TargetBoneName, TArray<TShar
 			FName NewVirtualBoneName;
 			if(!GetEditableSkeletonInternal()->HandleAddVirtualBone(SourceBoneName, TargetBoneName, NewVirtualBoneName))
 			{
-				UE_LOG(LogAnimation, Log, TEXT("Could not create space switch bone from %s to %s, it already exists"), *SourceBoneName.ToString(), *TargetBoneName.ToString());
+				UE_LOGF(LogAnimation, Log, "Could not create space switch bone from %ls to %ls, it already exists", *SourceBoneName.ToString(), *TargetBoneName.ToString());
 			}
 			else
 			{
@@ -1078,18 +1156,19 @@ void SSkeletonTree::OnVirtualTargetBonePicked(FName TargetBoneName, TArray<TShar
 
 void SSkeletonTree::CreateMenuForBoneReduction(FMenuBuilder& MenuBuilder, SSkeletonTree * Widget, int32 LODIndex, bool bIncludeSelected)
 {
+	const EBoneReductionSelectionMode SelectionMode = bIncludeSelected ? EBoneReductionSelectionMode::SelectedBones : EBoneReductionSelectionMode::ChildrenOfSelectedBones;
 	MenuBuilder.AddMenuEntry
 	(FText::FromString(FString::Printf(TEXT("From LOD %d and below"), LODIndex))
 		, FText::FromString(FString::Printf(TEXT("Remove Selected %s from current LOD %d and all lower LODs"), (bIncludeSelected) ? TEXT("bones") : TEXT("children"), LODIndex))
 		, FSlateIcon()
-		, FUIAction(FExecuteAction::CreateSP(Widget, &SSkeletonTree::RemoveFromLOD, LODIndex, bIncludeSelected, true))
+		, FUIAction(FExecuteAction::CreateSP(Widget, &SSkeletonTree::RemoveFromLOD, LODIndex, SelectionMode, true))
 		);
 
 	MenuBuilder.AddMenuEntry
 	(FText::FromString(FString::Printf(TEXT("From LOD %d only"), LODIndex))
 		, FText::FromString(FString::Printf(TEXT("Remove selected %s from current LOD %d only"), (bIncludeSelected) ? TEXT("bones") : TEXT("children"), LODIndex))
 		, FSlateIcon()
-		, FUIAction(FExecuteAction::CreateSP(Widget, &SSkeletonTree::RemoveFromLOD, LODIndex, bIncludeSelected, false))
+		, FUIAction(FExecuteAction::CreateSP(Widget, &SSkeletonTree::RemoveFromLOD, LODIndex, SelectionMode, false))
 		);
 }
 
@@ -1107,7 +1186,7 @@ void SSkeletonTree::SetBoneTranslationRetargetingModeRecursive(EBoneTranslationR
 	GetEditableSkeletonInternal()->SetBoneTranslationRetargetingModeRecursive(BoneNames, NewRetargetingMode);
 }
 
-void SSkeletonTree::RemoveFromLOD(int32 LODIndex, bool bIncludeSelected, bool bIncludeBelowLODs)
+void SSkeletonTree::RemoveFromLOD(int32 LODIndex, EBoneReductionSelectionMode SelectionMode, bool bIncludeBelowLODs)
 {
 	// we cant do this without a preview scene
 	if (!GetPreviewScene().IsValid())
@@ -1116,7 +1195,7 @@ void SSkeletonTree::RemoveFromLOD(int32 LODIndex, bool bIncludeSelected, bool bI
 	}
 
 	UDebugSkelMeshComponent* PreviewMeshComponent = GetPreviewScene()->GetPreviewMeshComponent();
-	USkeletalMesh *SkeletalMesh = PreviewMeshComponent->GetSkeletalMeshAsset();
+	USkeletalMesh* SkeletalMesh = PreviewMeshComponent->GetSkeletalMeshAsset();
 	if (!SkeletalMesh)
 	{
 		return;
@@ -1129,64 +1208,47 @@ void SSkeletonTree::RemoveFromLOD(int32 LODIndex, bool bIncludeSelected, bool bI
 		TArray<TSharedPtr<ISkeletonTreeItem>> SelectedItems = SkeletonTreeView->GetSelectedItems();
 		FSkeletonTreeSelection TreeSelection(SelectedItems);
 		const FReferenceSkeleton& RefSkeleton = GetEditableSkeletonInternal()->GetSkeleton().GetReferenceSkeleton();
-
+		
+		IMeshBoneReductionModule& MeshBoneReductionModule = FModuleManager::Get().LoadModuleChecked<IMeshBoneReductionModule>("MeshBoneReduction");
+		IMeshBoneReduction& MeshBoneReduction = *MeshBoneReductionModule.GetMeshBoneReductionInterface();
+		
 		TArray<FName> BonesToRemove;
+		TArray<FName> ForceKeepBones;
 
-		//Scoped post edit change
+		if (SelectionMode == EBoneReductionSelectionMode::AllUnusedBones)
 		{
-			FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkeletalMesh);
-
+			MeshBoneReduction.BuildBonesToBeRemovedUsedBySkinWeights(SkeletalMesh, ForceKeepBones, BonesToRemove);
+		}
+		else
+		{
 			for (const TSharedPtr<FSkeletonTreeBoneItem>& Item : TreeSelection.GetSelectedItems<FSkeletonTreeBoneItem>())
 			{
 				FName BoneName = Item->GetRowItemName();
 				int32 BoneIndex = RefSkeleton.FindBoneIndex(BoneName);
 				if (BoneIndex != INDEX_NONE)
 				{
-					if (bIncludeSelected)
+					if (SelectionMode == EBoneReductionSelectionMode::SelectedBones)
 					{
-						PreviewMeshComponent->GetSkeletalMeshAsset()->AddBoneToReductionSetting(LODIndex, BoneName);
 						BonesToRemove.AddUnique(BoneName);
 					}
 					else
 					{
+						// Add all child bones.
 						for (int32 ChildIndex = BoneIndex + 1; ChildIndex < RefSkeleton.GetRawBoneNum(); ++ChildIndex)
 						{
 							if (RefSkeleton.GetParentIndex(ChildIndex) == BoneIndex)
 							{
 								FName ChildBoneName = RefSkeleton.GetBoneName(ChildIndex);
-								PreviewMeshComponent->GetSkeletalMeshAsset()->AddBoneToReductionSetting(LODIndex, ChildBoneName);
 								BonesToRemove.AddUnique(ChildBoneName);
 							}
 						}
 					}
 				}
 			}
-
-			IMeshBoneReductionModule& MeshBoneReductionModule = FModuleManager::Get().LoadModuleChecked<IMeshBoneReductionModule>("MeshBoneReduction");
-			IMeshBoneReduction& MeshBoneReduction = *MeshBoneReductionModule.GetMeshBoneReductionInterface();
-			constexpr bool bCallPostEditChange = false;
-			
-			if (bIncludeBelowLODs)
-			{
-				const int32 TotalLOD = SkeletalMesh->GetLODNum();
-				for (int32 Index = LODIndex + 1; Index < TotalLOD; ++Index)
-				{
-					SkeletalMesh->AddBoneToReductionSetting(Index, BonesToRemove);
-					// We don't pass BoneNamesToRemove, as AddBoneToReductionSetting has added them to the LODInfoArray[LODIndex].BonesToRemove
-					// Which will be used by RemoveBonesFromMesh if we pass null BonesNamesToRemove (else will just remove the newly deleted bones, which is wrong)
-					MeshBoneReduction.ReduceBoneCounts(SkeletalMesh, Index, nullptr, bCallPostEditChange);
-				}
-			}
-
-			// remove from current LOD
-			// We don't pass BoneNamesToRemove, as AddBoneToReductionSetting has added them to the LODInfoArray[LODIndex].BonesToRemove
-			// Which will be used by RemoveBonesFromMesh if we pass null BonesNamesToRemove (else will just remove the newly deleted bones, which is wrong)
-			MeshBoneReduction.ReduceBoneCounts(SkeletalMesh, LODIndex, nullptr, bCallPostEditChange);
-			
-			// Ensure the mesh gets regenerated. The bone hierarchy should be a part of the DDC key, but isn't, so we forcibly update the
-			// base GUID instead.
-			SkeletalMesh->InvalidateDeriveDataCacheGUID();
 		}
+
+		MeshBoneReduction.ReduceBoneCounts(SkeletalMesh, ForceKeepBones, BonesToRemove, LODIndex, bIncludeBelowLODs);
+
 		// update UI to reflect the change
 		OnLODSwitched();
 	}
@@ -1949,6 +2011,11 @@ void SSkeletonTree::DeselectAll()
 	}
 }
 
+TArray<TSharedPtr<ISkeletonTreeItem>> SSkeletonTree::GetSelectedItems() const 
+{ 
+	return SkeletonTreeView->GetSelectedItems(); 
+}
+
 void SSkeletonTree::NotifyUser( FNotificationInfo& NotificationInfo )
 {
 	TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification( NotificationInfo );
@@ -1967,44 +2034,73 @@ void SSkeletonTree::RegisterNewMenu()
 	}
 
 	FToolMenuOwnerScoped OwnerScoped(this);
-
-	const FSkeletonTreeCommands& Actions = FSkeletonTreeCommands::Get();
-
 	UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(MenuName);
 
 	{
 		FToolMenuSection& CreateSection = Menu->AddSection("CreateNew", LOCTEXT("SkeletonCreateNew", "Create"));
 
-		CreateSection.AddMenuEntry(Actions.AddSocket);
-		CreateSection.AddSubMenu(
-			"VirtualBones",
-			LOCTEXT("AddVirtualBone", "Add Virtual Bone"),
-			LOCTEXT("AddVirtualBone_ToolTip", "Adds a virtual bone to the skeleton."),
-			FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
-				{
-					USkeletonTreeMenuContext* MenuContext = InMenu->Context.FindContext<USkeletonTreeMenuContext>();
-                    if(MenuContext == nullptr)
-                    {
-                    	return;
-                    }
-                
-                    TSharedPtr<SSkeletonTree> SkeletonTree = MenuContext->SkeletonTree.Pin();
-                    if(!SkeletonTree.IsValid())
-                    {
-                    	return;
-                    }
+		CreateSection.AddDynamicEntry("SocketAndVirtualBone", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+		{
+			USkeletonTreeMenuContext* Context = InSection.FindContext<USkeletonTreeMenuContext>();
+			if (!Context)
+			{
+				return;
+			}
 
-					TSharedRef<SBoneTreeMenu> MenuContent = SSkeletonTree::CreateVirtualBoneMenu(SkeletonTree.Get());
-					FToolMenuEntry WidgetEntry = FToolMenuEntry::InitWidget("VirtualBones", MenuContent, FText());
-					InMenu->AddMenuEntry(NAME_None, WidgetEntry);
-				}));
+			TSharedPtr<SSkeletonTree> SkeletonTree = Context->SkeletonTree.Pin();
+			if (!SkeletonTree.IsValid() || !SkeletonTree->ShouldAllowSkeletonOperations())
+			{
+				return;
+			}
+
+			const FSkeletonTreeCommands& Actions = FSkeletonTreeCommands::Get();
+			InSection.AddMenuEntry(Actions.AddSocket);
+			InSection.AddSubMenu(
+				"VirtualBones",
+				LOCTEXT("AddVirtualBone", "Add Virtual Bone"),
+				LOCTEXT("AddVirtualBone_ToolTip", "Adds a virtual bone to the skeleton."),
+				FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+					{
+						USkeletonTreeMenuContext* MenuContext = InMenu->Context.FindContext<USkeletonTreeMenuContext>();
+						if (MenuContext == nullptr)
+						{
+							return;
+						}
+
+						TSharedPtr<SSkeletonTree> InnerSkeletonTree = MenuContext->SkeletonTree.Pin();
+						if (!InnerSkeletonTree.IsValid())
+						{
+							return;
+						}
+
+						TSharedRef<SBoneTreeMenu> MenuContent = SSkeletonTree::CreateVirtualBoneMenu(InnerSkeletonTree.Get());
+						FToolMenuEntry WidgetEntry = FToolMenuEntry::InitWidget("VirtualBones", MenuContent, FText());
+						InMenu->AddMenuEntry(NAME_None, WidgetEntry);
+					}));
+		}));
 	}
 
 	{
 		FToolMenuSection& BlendSection = Menu->AddSection("Blend", LOCTEXT("SkeletonBlend", "Blend"));
-		BlendSection.AddMenuEntry(Actions.CreateTimeBlendProfile);
-		BlendSection.AddMenuEntry(Actions.CreateWeightBlendProfile);
-		BlendSection.AddMenuEntry(Actions.CreateBlendMask);
+		BlendSection.AddDynamicEntry("BlendProfileEntries", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+		{
+			USkeletonTreeMenuContext* Context = InSection.FindContext<USkeletonTreeMenuContext>();
+			if (!Context)
+			{
+				return;
+			}
+
+			TSharedPtr<SSkeletonTree> SkeletonTree = Context->SkeletonTree.Pin();
+			if (!SkeletonTree.IsValid() || !SkeletonTree->ShouldAllowSkeletonOperations())
+			{
+				return;
+			}
+
+			const FSkeletonTreeCommands& Actions = FSkeletonTreeCommands::Get();
+			InSection.AddMenuEntry(Actions.CreateTimeBlendProfile);
+			InSection.AddMenuEntry(Actions.CreateWeightBlendProfile);
+			InSection.AddMenuEntry(Actions.CreateBlendMask);
+		}));
 	}
 }
 

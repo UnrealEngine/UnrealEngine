@@ -44,6 +44,7 @@ struct FSubstrateShadowTermInputParameters
 	float3 TranslatedWorldPosition;
 	float4 LightAttenuation;
 	float Dither;
+	bool bUseShadowTermHairTransmittance;
 };
 
 FSubstrateShadowTermInputParameters GetInitialisedSubstrateShadowTermInputParameters()
@@ -67,6 +68,7 @@ FSubstrateDeferredLighting SubstrateDeferredLighting(
 	FSubstrateAddressing SubstrateAddressing,
 	FSubstratePixelHeader SubstratePixelHeader
 #else
+	uint2 PixelCoords,
 	FSubstrateBSDF BSDF,
 	float3x3 BSDFTangentBasis,
 	float MaterialAO
@@ -75,9 +77,11 @@ FSubstrateDeferredLighting SubstrateDeferredLighting(
 {
 	FSubstrateDeferredLighting SubstrateLighting = GetInitialisedSubstrateDeferredLighting();
 #if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
-	const FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, Substrate.bRoughDiffuse, Substrate.PeelLayersAboveDepth, Substrate.bRoughnessTracking);
+	FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, Substrate.bRoughDiffuse, Substrate.PeelLayersAboveDepth, Substrate.bRoughnessTracking);
+	Settings.bUseShadowTermHairTransmittance = SubstrateShadowTermInputParameters.bUseShadowTermHairTransmittance;
 #else
-	const FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings();
+	FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings();
+	Settings.bUseShadowTermHairTransmittance = SubstrateShadowTermInputParameters.bUseShadowTermHairTransmittance;
 #endif
 
 	FRectTexture RectTexture = ConvertToRectTexture(LightData);
@@ -113,7 +117,7 @@ FSubstrateDeferredLighting SubstrateDeferredLighting(
 		FSubstrateBSDF BSDF = UnpackSubstrateBSDF(MaterialBuffer, SubstrateAddressing, SubstratePixelHeader);
 		FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(SubstratePixelHeader, BSDF, SubstrateAddressing, V, L);
 		#else
-		FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(BSDF, BSDFTangentBasis, V, L);
+		FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(BSDF, BSDFTangentBasis, V, L, PixelCoords);
 		#endif
 
 		FShadowTerms BSDFShadowTerms = ShadowTerms;
@@ -194,6 +198,20 @@ FSubstrateDeferredLighting SubstrateDeferredLighting(
 				* LightFunctionColor
 		#endif
 				;
+
+		#if SUBSTRATE_OUTPUT_TOON_DATA
+			const bool bIsToon = BSDF_GETTYPE(BSDFContext.BSDF) == SUBSTRATE_BSDF_TYPE_TOON;
+			if (bIsToon)
+			{
+				const float3 ToonDiffuseLuminance = DiffuseLuminance * CommonMultiplier;
+
+				SubstrateLighting.ToonData.DiffuseLuminance = ToonDiffuseLuminance;											// The diffuse illuminance to apply the diffuse ramp onto later.
+				SubstrateLighting.ToonData.Weight			= BSDFEvaluate.ToonData.Weight * Luminance(CommonMultiplier);	// Accumulate more importance weight for current light (e.g. mask, intensity)
+				SubstrateLighting.ToonData.ShadowNoL		= BSDFEvaluate.ToonData.ShadowNoL;								// Forward NoL.
+
+				DiffuseLuminance = 0.0f;
+			}
+		#endif
 
 			FLightAccumulator Out = (FLightAccumulator)0;
 			LightAccumulator_AddSplit(Out, DiffuseLuminance, SpecularLuminance, DiffuseLuminance, CommonMultiplier, BSDFEvaluate.bPostProcessSubsurface);

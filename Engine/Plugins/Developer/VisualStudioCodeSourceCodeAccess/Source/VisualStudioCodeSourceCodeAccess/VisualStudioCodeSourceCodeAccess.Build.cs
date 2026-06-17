@@ -8,12 +8,15 @@ namespace UnrealBuildTool.Rules
 	{
 		public VisualStudioCodeSourceCodeAccess(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+			
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"Core",
 					"SourceCodeAccess",
-					"DesktopPlatform"
+					"DesktopPlatform",
+					"Projects",
 				}
 			);
 

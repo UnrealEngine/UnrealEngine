@@ -27,6 +27,8 @@ namespace AndroidProfileConstants
 	const FString DLCName(TEXT("DLC1.0"));
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 static void SetupAndroidAppProfile(ILauncherProfileRef& AppProfile, const FProfileParameters& Params, const FString& ProjectPath)
 {
 	AppProfile->SetProjectSpecified(true);
@@ -49,7 +51,7 @@ static void SetupAndroidAppProfile(ILauncherProfileRef& AppProfile, const FProfi
 	// Release settings
 	AppProfile->SetCreateReleaseVersion(true);
 	AppProfile->SetCreateReleaseVersionName(AndroidProfileConstants::AppReleaseName);
-	AppProfile->SetIncrementalCookMode(ELauncherProfileIncrementalCookMode::None);
+	AppProfile->SetIncrementalCooking(false);
 	AppProfile->SetCompressed(false);
 	AppProfile->SetDeployWithUnrealPak(true);
 
@@ -107,7 +109,7 @@ static void SetupAndroidDLCProfile(ILauncherProfileRef& DLCProfile, const FProfi
 	DLCProfile->SetDLCName(AndroidProfileConstants::DLCName);
 	DLCProfile->SetDLCIncludeEngineContent(true);
 		
-	DLCProfile->SetIncrementalCookMode(ELauncherProfileIncrementalCookMode::None);
+	DLCProfile->SetIncrementalCooking(false);
 	DLCProfile->SetCompressed(false);
 	DLCProfile->SetDeployWithUnrealPak(true);
 
@@ -174,6 +176,8 @@ static void CreateAndroidProfiles(const FProfileParameters& Params, FString Proj
 	ProfileManager->ChangeProfileName(DLCProfile, DLCProfileNameUnique);
 	ProfileManager->SaveJSONProfile(DLCProfile);
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FAndroidProfileWizard::HandleCreateLauncherProfile(const ILauncherProfileManagerRef& ProfileManager)
 {

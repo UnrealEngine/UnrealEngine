@@ -34,9 +34,17 @@ half3 LinearToSrgbBranching(half3 lin)
 		LinearToSrgbBranchingChannel(lin.b));
 }
 
+#ifndef PLATFORM_PREFER_SRGB_BRANCH
+#if FEATURE_LEVEL > FEATURE_LEVEL_ES3_1
+#define PLATFORM_PREFER_SRGB_BRANCH 1
+#else
+#define PLATFORM_PREFER_SRGB_BRANCH 0
+#endif
+#endif
+
 half3 LinearToSrgb(half3 lin) 
 {
-#if FEATURE_LEVEL > FEATURE_LEVEL_ES3_1
+#if PLATFORM_PREFER_SRGB_BRANCH
 	// Branching is faster than branchless on AMD on PC.
 	return LinearToSrgbBranching(lin);
 #else
@@ -133,40 +141,47 @@ aces100nitFitInverse(float3 FilmColor)
 	return inverse;
 }
 
+static const float UE_SCRGB_WHITE_NITS = 80.; // ScRGB D65 white luminance (cd/m^2)
+static const float UE_PQ_WHITE_NITS = 10000.;
+
 //
 // Dolby PQ transforms
 //
 float3
-ST2084ToLinear(float3 pq)
+ST2084ToLinearNormalized(float3 pq)
 {
 	const float m1 = 0.1593017578125; // = 2610. / 4096. * .25;
 	const float m2 = 78.84375; // = 2523. / 4096. *  128;
 	const float c1 = 0.8359375; // = 2392. / 4096. * 32 - 2413./4096.*32 + 1;
 	const float c2 = 18.8515625; // = 2413. / 4096. * 32;
 	const float c3 = 18.6875; // = 2392. / 4096. * 32;
-	const float C = 10000.;
 
 	float3 Np = pow( pq, 1./m2 );
 	float3 L = Np - c1;
 	L = max(0., L);
 	L = L / (c2 - c3 * Np);
 	L = pow( L, 1./m1 );
-	float3 P = L * C;
+	float3 P = L;
 
 	return P;
 }
 
 float3
-LinearToST2084(float3 lin)
+ST2084ToLinear(float3 pq)
+{
+	return ST2084ToLinearNormalized(pq) * UE_PQ_WHITE_NITS;
+}
+
+float3
+LinearToST2084Normalized(float3 lin)
 {
 	const float m1 = 0.1593017578125; // = 2610. / 4096. * .25;
 	const float m2 = 78.84375; // = 2523. / 4096. *  128;
 	const float c1 = 0.8359375; // = 2392. / 4096. * 32 - 2413./4096.*32 + 1;
 	const float c2 = 18.8515625; // = 2413. / 4096. * 32;
 	const float c3 = 18.6875; // = 2392. / 4096. * 32;
-	const float C = 10000.;
 
-	float3 L = lin/C;
+	float3 L = lin;
 	float3 Lm = pow(L, m1);
 	float3 N1 = ( c1 + c2 * Lm );
 	float3 N2 = ( 1.0 + c3 * Lm );
@@ -174,6 +189,12 @@ LinearToST2084(float3 lin)
 	float3 P = pow( N, m2 );
 	
 	return P;
+}
+
+float3
+LinearToST2084(float3 lin)
+{
+	return LinearToST2084Normalized(lin / UE_PQ_WHITE_NITS);
 }
 
 //
@@ -184,3 +205,79 @@ SLog3ToLinear(float3 Value)
 {
 	return select((Value >= 171.2102946929f / 1023.0f), (pow(10.0f, (Value * 1023.0f - 420.f) / 261.5f)) * 0.19f - 0.01f, (Value * 1023.0f - 95.0f) * 0.01125000f / (171.2102946929f - 95.0f));
 }
+
+float LinearToHLG(float Value)
+{
+	const float HLG_a = 0.17883277f;
+	const float HLG_b = 0.28466892f; // 1.0 - 4.0 * HLG_a
+	const float HLG_c = 0.559910729529562f; // 0.5 - HLG_a * log(4.0 * HLG_a)
+
+	const float E = abs(Value);
+	float Out = 0.0f;
+	
+	if (E <= 1.0f / 12.0f)
+	{
+		Out = sqrt(3.0f * E);
+	}
+	else
+	{
+		Out = HLG_a * log(12.0f * E - HLG_b) + HLG_c;
+	}
+
+	return Out * sign(Value);
+}
+
+float HLGToLinear(float Value)
+{
+	const float HLG_a = 0.17883277f;
+	const float HLG_b = 0.28466892f; // 1.0 - 4.0 * HLG_a
+	const float HLG_c = 0.559910729529562f; // 0.5 - HLG_a * log(4.0 * HLG_a)
+
+	const float Eprime = abs(Value);
+	float Out = 0.0f;
+	
+	if (Eprime <= 0.5f)
+	{
+		Out = Eprime * Eprime / 3.0f;
+	}
+	else
+	{
+		Out = exp((Eprime - HLG_c) / HLG_a) + HLG_b;
+		Out /= 12.0f;
+	}
+
+	return Out * sign(Value);
+}
+
+float3 LinearToHLG(float3 L)
+{
+	return float3(
+		LinearToHLG(L.x),
+		LinearToHLG(L.y),
+		LinearToHLG(L.z)
+	);
+}
+
+float3 HLGToLinear(float3 E)
+{
+	return float3(
+		HLGToLinear(E.x),
+		HLGToLinear(E.y),
+		HLGToLinear(E.z)
+	);
+}
+
+// Full BT.2100 HLG EOTF: inverse OETF followed by OOTF.
+// OOTF: FD = alpha * Ys^(gamma-1) * E, with alpha=PeakLuminance, gamma=SystemGamma.
+// Defaults to reference display: 1000 cd/m2, gamma=1.2.
+float3 HLGToLinearWithOOTF(float3 Color, float PeakLuminance = 1000.0f, float SystemGamma = 1.2f)
+{
+	// BT.2020 luminance weights (ITU-R BT.2100-3 Table 5).
+	const float3 Rec2020LuminanceWeights = float3(0.2627f, 0.6780f, 0.0593f);
+
+	Color = HLGToLinear(Color);
+	float Ys = dot(Color, Rec2020LuminanceWeights);
+
+	return select(Ys > 0.0f, PeakLuminance * pow(Ys, SystemGamma - 1.0f) * Color, float3(0.0f, 0.0f, 0.0f));
+}
+

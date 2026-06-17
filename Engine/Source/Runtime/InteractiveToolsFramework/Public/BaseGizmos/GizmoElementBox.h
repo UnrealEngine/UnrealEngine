@@ -10,7 +10,7 @@
 
 /**
  * Simple object intended to be used as part of 3D Gizmos.
- * Draws a solid 3D cylinder based on parameters.
+ * Draws a solid 3D box based on parameters.
  */
 
 UCLASS(Transient, MinimalAPI)
@@ -25,7 +25,7 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputRayHit LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput) override;
 	//~ End UGizmoElementBase Interface.
 
-	// Location of center of box's base circle.
+	// Location of center of box's base.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetCenter(const FVector& InCenter);
 	INTERACTIVETOOLSFRAMEWORK_API virtual FVector GetCenter() const;
 

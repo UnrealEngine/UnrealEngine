@@ -17,7 +17,7 @@ class UWidgetBlueprint;
  * Widgets require bAutomaticallyRegisterInputOnConstruction to be true in order to
  * receive callbacks from Enhanced Input.
  */
-UCLASS()
+UCLASS(NotBlueprintType)
 class UEnhancedInputUserWidgetValidator : public UEditorValidatorBase
 {
 	GENERATED_BODY()

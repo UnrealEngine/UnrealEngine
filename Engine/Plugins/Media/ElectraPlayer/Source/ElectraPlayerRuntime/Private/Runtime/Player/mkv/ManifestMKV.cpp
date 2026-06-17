@@ -67,6 +67,27 @@ FErrorDetail FManifestMKVInternal::Build(TSharedPtrTS<IParserMKV> MKVParser, con
 }
 
 
+EMediaFormatType FManifestMKVInternal::GetMediaFormatType() const
+{
+	return EMediaFormatType::MKV;
+}
+
+bool FManifestMKVInternal::ReloadsPlaylistPeriodically() const
+{
+	return false;
+}
+
+bool FManifestMKVInternal::SupportsMultipleTracksPerKind() const
+{
+	return true;
+}
+
+bool FManifestMKVInternal::OrderOfTracksCanChangeDynamically() const
+{
+	return false;
+}
+
+
 //-----------------------------------------------------------------------------
 /**
  * Returns the type of presentation.
@@ -95,7 +116,7 @@ void FManifestMKVInternal::GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata,
 	}
 }
 
-void FManifestMKVInternal::UpdateRunningMetaData(TSharedPtrTS<UtilsMP4::FMetadataParser> InUpdatedMetaData)
+void FManifestMKVInternal::UpdateRunningMetaData(TSharedPtrTS<FMetadataParser> InUpdatedMetaData)
 {
 	// No-op.
 }
@@ -633,7 +654,7 @@ FErrorDetail FManifestMKVInternal::FTimelineAssetMKV::Build(IPlayerSessionServic
 	PlayerSessionServices = InPlayerSessionServices;
 	MediaURL = URL;
 
-	MovieDuration.SetFromTimeFraction(InMKVParser->GetDuration());
+	MovieDuration = InMKVParser->GetDuration();
 	// Go over the supported tracks and create an internal manifest-like structure for the player to work with.
 	for(int32 nTrack=0,nMaxTrack=InMKVParser->GetNumberOfTracks(); nTrack < nMaxTrack; ++nTrack)
 	{

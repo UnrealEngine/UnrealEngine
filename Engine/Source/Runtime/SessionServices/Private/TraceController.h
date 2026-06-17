@@ -30,12 +30,20 @@ private:
 	virtual void SendChannelUpdateRequest() override;
 	virtual void SendSettingsUpdateRequest() override;
 	virtual bool HasAvailableInstance(const FGuid& InstanceId) override;
+	virtual bool IsActive(FGuid InstanceId, double TimeoutSec = 5.0f) const override;
+	virtual bool HasCapability(FGuid InstanceId, FStringView Name) override;
 	virtual void WithInstance(FGuid InstanceId, FCallback Func) override;
 	
-	DECLARE_DERIVED_EVENT(FTraceController, ITraceController::FStatusRecievedEvent, FStatusRecievedEvent);
-	virtual FStatusRecievedEvent& OnStatusReceived() override
+	DECLARE_DERIVED_EVENT(FTraceController, ITraceController::FStatusReceivedEvent, FStatusReceivedEvent);
+	virtual FStatusReceivedEvent& OnStatusReceived() override
 	{
 		return StatusReceivedEvent;
+	}
+
+	DECLARE_DERIVED_EVENT(FTraceController, ITraceController::FSecureResponseEvent, FSecureResponseEvent);
+	virtual FSecureResponseEvent& OnSecureResponse() override
+	{
+		return SecureResponse;
 	}
 
 	/* Message handlers */
@@ -46,6 +54,7 @@ private:
 	void OnChannelsStatus(const FTraceControlChannelsStatus& Message, const TSharedRef<IMessageContext>& Context);
 	void OnSettings(const FTraceControlSettings& Message, const TSharedRef<IMessageContext>& Context);
 	static void UpdateStatus(const FTraceControlStatus& Message, FTraceStatus& Status);
+	void OnSecureResponse(const FTraceControlSecureResponse& Message, const TSharedRef<IMessageContext>& Context);
 
 private:
 	
@@ -53,8 +62,9 @@ private:
 	{
 		FTraceStatus Status;
 		FTraceControllerCommands Commands;
+		FDateTime LastMessageTimestamp;
 
-		FTracingInstance(const TSharedRef<IMessageBus>& InMessageBus, FMessageAddress Service);
+		FTracingInstance(const TSharedRef<IMessageBus>& InMessageBus, FMessageAddress Service, FTraceController* Controller);
 		FTracingInstance() = delete;
 	};
 
@@ -71,14 +81,19 @@ private:
 	FMessageAddress TraceControlAddress;
 
 	/** Event for status updates on any session */
-	FStatusRecievedEvent StatusReceivedEvent;
+	FStatusReceivedEvent StatusReceivedEvent;
+
+	/** Event for secure connection responses */
+	FSecureResponseEvent SecureResponse;
 
 	/** Lock to protect access to Instances list */
-	FRWLock InstancesLock;
+	mutable FRWLock InstancesLock;
 
 	/** Known instances with an active trace service */
 	TMap<FMessageAddress, FTracingInstance> Instances;
 
 	/** Secondary lookup from instance -> address */
 	TMap<FGuid, FMessageAddress> InstanceToAddress;
+
+	friend class FTraceControllerCommands;
 };

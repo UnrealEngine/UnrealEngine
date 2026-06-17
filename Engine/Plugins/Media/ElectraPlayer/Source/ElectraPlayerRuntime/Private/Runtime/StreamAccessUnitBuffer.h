@@ -593,7 +593,7 @@ namespace Electra
 			else
 			{
 				// Max allowed duration ok?
-				return AU->Duration + ExternalInfo->Duration > Limit->MaxDuration ? false : true;
+				return (AU->Duration + ExternalInfo->Duration) > Limit->MaxDuration ? false : true;
 			}
 		}
 
@@ -656,6 +656,8 @@ namespace Electra
 
 			TSharedPtrTS<FMultiTrackAccessUnitBuffer> LockedSelf;
 		};
+
+		TSharedPtrTS<FAccessUnitBuffer> FindBufferFor(const TSharedPtrTS<const FBufferSourceInfo>& InBufferInfo);
 
 		bool PeekAndAddRef(FAccessUnit*& OutAU);
 		bool Pop(FAccessUnit*& OutAU);

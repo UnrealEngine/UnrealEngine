@@ -19,7 +19,6 @@ class FVulkanDescriptorSetCache;
 class FVulkanDescriptorPool;
 class FVulkanDescriptorPoolsManager;
 class FVulkanBindlessDescriptorManager;
-class FVulkanCommandListContextImmediate;
 class FVulkanTransientHeapCache;
 class FVulkanDeviceExtension;
 class FVulkanRenderPassManager;
@@ -27,8 +26,8 @@ class FVulkanRayTracingCompactionRequestHandler;
 class FVulkanRayTracingPipelineLibraryCache;
 struct FVulkanParallelRenderPassInfo;
 class FVulkanFenceManager;
+class FVulkanShaderObjectManager;
 
-#define VULKAN_USE_DEBUG_NAMES 1
 #if VULKAN_USE_DEBUG_NAMES
 #define VULKAN_SET_DEBUG_NAME(Device, Type, Handle, Format, ...) (Device).VulkanSetObjectName(Type, (uint64)Handle, *FString::Printf(Format, __VA_ARGS__))
 #else
@@ -48,6 +47,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTASTCDecodeMode : 1;
 			uint64 HasEXTFragmentDensityMap : 1;
 			uint64 HasEXTFragmentDensityMap2 : 1;
+			uint64 HasEXTFragmentDensityMapOffset : 1;
 			uint64 HasKHRFragmentShadingRate : 1;
 			uint64 HasKHRFragmentShaderBarycentric : 1;
 			uint64 HasEXTFullscreenExclusive : 1;
@@ -59,14 +59,18 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasDeferredHostOperations : 1;
 			uint64 HasEXTCalibratedTimestamps : 1;
 			uint64 HasEXTDescriptorBuffer : 1;
+			uint64 HasEXTDescriptorHeap : 1;
 			uint64 HasEXTDeviceFault : 1;
 			uint64 HasEXTMeshShader : 1;
 			uint64 HasEXTToolingInfo : 1;
 			uint64 HasEXTImageCompressionControl : 1;
 			uint64 HasEXTMutableDescriptorType : 1;
 			uint64 HasKHRMaintenance7 : 1;
+			uint64 HasKHRMaintenance9 : 1;
 			uint64 HasEXTShaderObject : 1;
 			uint64 HasEXTGraphicsPipelineLibrary : 1;
+			uint64 HasEXTDeviceGeneratedCommands : 1;
+			uint64 HasEXTDeviceAddressBindingReport : 1;
 
 			// Vendor specific
 			uint64 HasAMDBufferMarker : 1;
@@ -98,7 +102,6 @@ struct FOptionalVulkanDeviceExtensions
 			// Promoted to 1.3
 			uint64 HasEXTTextureCompressionASTCHDR : 1;
 			uint64 HasKHRMaintenance4 : 1;
-			uint64 HasKHRMaintenance5 : 1;
 			uint64 HasKHRSynchronization2 : 1;
 			uint64 HasKHRDynamicRendering : 1;
 			uint64 HasEXTSubgroupSizeControl : 1;
@@ -107,18 +110,22 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTExtendedDynamicState2 : 1;
 			uint64 HasEXTExtendedDynamicState3 : 1;
 			uint64 HasEXTVertexInputDynamicState : 1;
+			uint64 HasEXTImageRobustness : 1;
 
 			// Promoted to 1.4
+			uint64 HasKHRMaintenance5 : 1;
+			uint64 HasKHRMaintenance6 : 1;
+			uint64 HasKHRPushDescriptors : 1;
 			uint64 HasEXTLoadStoreOpNone : 1;
 			uint64 HasEXTHostImageCopy : 1;
 		};
-		uint64 Packed;
+		uint64 Packed[2];
 	};
 
 	FOptionalVulkanDeviceExtensions()
 	{
 		static_assert(sizeof(Packed) == sizeof(FOptionalVulkanDeviceExtensions), "More bits needed for Packed!");
-		Packed = 0;
+		FMemory::Memzero(Packed);
 	}
 
 	bool HasGPUCrashDumpExtensions() const
@@ -159,6 +166,7 @@ struct FOptionalVulkanDeviceExtensionProperties
 	VkPhysicalDeviceMaintenance7PropertiesKHR PhysicalDeviceMaintenance7Properties;
 
 	VkPhysicalDeviceDescriptorBufferPropertiesEXT DescriptorBufferProps;
+	VkPhysicalDeviceDescriptorHeapPropertiesEXT DescriptorHeapProps;
 	VkPhysicalDeviceSubgroupSizeControlPropertiesEXT SubgroupSizeControlProperties;
 
 	VkPhysicalDeviceAccelerationStructurePropertiesKHR AccelerationStructureProps;
@@ -173,6 +181,8 @@ struct FOptionalVulkanDeviceExtensionProperties
 	VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT GraphicsPipelineLibraryProperties;
 
 	VkPhysicalDeviceMeshShaderPropertiesEXT MeshShaderProperties;
+
+	VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT DeviceGeneratedCommandsProperties;
 };
 
 class FVulkanPhysicalDeviceFeatures
@@ -191,6 +201,7 @@ private:
 	// Anything above Core 1.1 cannot be assumed, they should only be used by the device at init time
 	VkPhysicalDeviceVulkan12Features Core_1_2;
 	VkPhysicalDeviceVulkan13Features Core_1_3;
+	VkPhysicalDeviceVulkan14Features Core_1_4;
 
 	friend class FVulkanDevice;
 	friend FVulkanDynamicRHI;
@@ -226,6 +237,7 @@ namespace VulkanRHI
 			BufferSuballocation,
 			AccelerationStructure,
 			BindlessHandle,
+			Func
 		};
 
 		template <typename T>
@@ -244,6 +256,7 @@ namespace VulkanRHI
 			}
 		}
 
+		void EnqueueFunc(TUniqueFunction<void(class FVulkanDevice&)>&& Func);
 		void EnqueueResourceAllocation(FVulkanAllocation& Allocation);
 		void EnqueueDeviceAllocation(FDeviceMemoryAllocation* DeviceMemoryAllocation);
 
@@ -261,9 +274,10 @@ namespace VulkanRHI
 		{
 			EType StructureType;
 			uint32 FrameNumber;
-			uint64 Handle;
+			uint64 Handle = 0;
 			FVulkanAllocation Allocation;
-			FDeviceMemoryAllocation* DeviceMemoryAllocation;
+			FDeviceMemoryAllocation* DeviceMemoryAllocation = nullptr;
+			TUniqueFunction<void(class FVulkanDevice&)>* Func = nullptr;
 		};
 
 		void ReleaseResourcesImmediately(const TArray<FEntry>& InEntries);
@@ -489,7 +503,7 @@ public:
 		return BindlessDescriptorManager;
 	}
 
-	TMap<uint32, FSamplerStateRHIRef>& GetSamplerMap()
+	TMap<uint32, TRefCountPtr<FVulkanSamplerState>>& GetSamplerMap()
 	{
 		return SamplerMap;
 	}
@@ -499,7 +513,7 @@ public:
 		return ShaderFactory;
 	}
 
-	FVulkanCommandListContextImmediate& GetImmediateContext()
+	FVulkanCommandListContext& GetImmediateContext()
 	{
 		return *ImmediateContext;
 	}
@@ -507,6 +521,11 @@ public:
 	void NotifyDeletedImage(VkImage Image, bool bRenderTarget);
 
 #if VULKAN_ENABLE_DRAW_MARKERS
+	inline PFN_vkCmdInsertDebugUtilsLabelEXT GetCmdInsertDebugLabel() const
+	{
+		return DebugMarkers.CmdInsertLabel;
+	}
+
 	PFN_vkCmdBeginDebugUtilsLabelEXT GetCmdBeginDebugLabel() const
 	{
 		return DebugMarkers.CmdBeginDebugLabel;
@@ -571,7 +590,21 @@ public:
 			OptionalDeviceExtensions.HasKHRDynamicRendering &&  
 			// in bindless a single pipeline layout is needed
 			SupportsBindless();
+	}
 
+	FVulkanShaderObjectManager* GetShaderObjectManager()
+	{
+		return ShaderObjectManager;
+	}
+
+	bool SupportsShaderObjects() const
+	{
+		// NOTE: No need to check individual dynamic state extension, they all get enabled by turning on shader objects
+		return OptionalDeviceExtensions.HasEXTShaderObject &&
+			// dynamic rendering removes need for renderpass at pipeline creation
+			OptionalDeviceExtensions.HasKHRDynamicRendering &&  
+			// in bindless a single pipeline layout is needed
+			SupportsBindless();
 	}
 
 	void SetupPresentQueue(VkSurfaceKHR Surface);
@@ -581,17 +614,16 @@ public:
 		return QueueFamilyProps;
 	}
 
+	bool NeedsQueueFamilyOwnershipTransfers() const
+	{
+		return bNeedsQueueFamilyOwnershipTransfers;
+	}
+
 	FVulkanTransientHeapCache& GetOrCreateTransientHeapCache();
 
 	const TArray<const ANSICHAR*>& GetDeviceExtensions() { return DeviceExtensions; }
 
-#if RHI_NEW_GPU_PROFILER
 	void GetCalibrationTimestamp(FVulkanTiming& InOutTiming);
-#else
-	// Performs a GPU and CPU timestamp at nearly the same time.
-	// This allows aligning GPU and CPU events on the same timeline in profile visualization.
-	FGPUTimingCalibrationTimestamp GetCalibrationTimestamp();
-#endif
 
 	const FVulkanSamplerState& GetGlobalSamplers(FVulkanShaderHeader::EGlobalSamplerType Type) const
 	{
@@ -609,6 +641,8 @@ public:
 	}
 
 	bool UseMinimalSubmits() const;
+
+	bool SupportsDeviceLocalHostVisible() const;
 
 private:
 	void MapBufferFormatSupport(FPixelFormatInfo& PixelFormatInfo, EPixelFormat UEFormat, VkFormat VulkanFormat);
@@ -647,6 +681,7 @@ private:
 	FVulkanBindlessDescriptorManager* BindlessDescriptorManager = nullptr;
 
 	FVulkanShaderFactory ShaderFactory;
+	FVulkanShaderObjectManager* ShaderObjectManager = nullptr;
 
 	VkPhysicalDevice Gpu;
 	VkPhysicalDeviceProperties GpuProps;
@@ -664,6 +699,8 @@ private:
 	FVulkanPhysicalDeviceFeatures PhysicalDeviceFeatures;
 
 	TArray<VkQueueFamilyProperties> QueueFamilyProps;
+	bool bNeedsQueueFamilyOwnershipTransfers = true;
+
 	VkFormatProperties FormatProperties[VK_FORMAT_RANGE_SIZE];
 	// Info for formats that are not in the core Vulkan spec (i.e. extensions)
 	mutable TMap<VkFormat, VkFormatProperties> ExtensionFormatProperties;
@@ -686,9 +723,9 @@ private:
 
 	VkComponentMapping PixelFormatComponentMapping[PF_MAX];
 
-	TMap<uint32, FSamplerStateRHIRef> SamplerMap;
+	TMap<uint32, TRefCountPtr<FVulkanSamplerState>> SamplerMap;
 
-	FVulkanCommandListContextImmediate* ImmediateContext;
+	FVulkanCommandListContext* ImmediateContext;
 
 	FVulkanDynamicRHI* RHI = nullptr;
 	
@@ -709,6 +746,7 @@ private:
 	struct
 	{
 		PFN_vkSetDebugUtilsObjectNameEXT	SetDebugName = nullptr;
+		PFN_vkCmdInsertDebugUtilsLabelEXT	CmdInsertLabel = nullptr;
 		PFN_vkCmdBeginDebugUtilsLabelEXT	CmdBeginDebugLabel = nullptr;
 		PFN_vkCmdEndDebugUtilsLabelEXT		CmdEndDebugLabel = nullptr;
 	} DebugMarkers;

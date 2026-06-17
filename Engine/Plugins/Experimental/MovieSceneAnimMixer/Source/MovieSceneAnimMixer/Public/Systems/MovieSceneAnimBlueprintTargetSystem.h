@@ -25,11 +25,24 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBlueprintTarget : public FMovieSce
 		return HashCombine(GetTypeHash(FMovieSceneAnimBlueprintTarget::StaticStruct()), GetTypeHash(Target.BlueprintNodeName));
 	}
 
-	FMovieSceneAnimBlueprintTarget()
-		: BlueprintNodeName(FAnimNode_SequencerMixerTarget::DefaultTargetName)
+	FMovieSceneAnimBlueprintTarget(FName InBlueprintNodeName)
+		: BlueprintNodeName(InBlueprintNodeName)
 	{
 		
 	}
+
+	FMovieSceneAnimBlueprintTarget()
+		: BlueprintNodeName(FAnimNode_SequencerMixerTarget::DefaultTargetName)
+	{
+
+	}
+
+#if WITH_EDITOR
+	virtual FText GetShortDisplayName() const override
+	{
+		return FText::FromName(BlueprintNodeName);
+	}
+#endif
 };
 
 UCLASS(MinimalAPI)

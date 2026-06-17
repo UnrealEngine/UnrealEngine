@@ -40,11 +40,9 @@ NeutralMeshPool::NeutralMeshPool(const Reader* deltaArchetype, ConstArrayView<co
         }
 
         for (std::size_t dnaIdx = 0; dnaIdx < dnaCount; dnaIdx++) {
-            ConstVec3VectorView dnaMeshView{
-                dnaReaders[dnaIdx]->getVertexPositionXs(meshIdx),
-                dnaReaders[dnaIdx]->getVertexPositionYs(meshIdx),
-                dnaReaders[dnaIdx]->getVertexPositionZs(meshIdx)
-            };
+            ConstVec3VectorView dnaMeshView{dnaReaders[dnaIdx]->getVertexPositionXs(meshIdx),
+                                            dnaReaders[dnaIdx]->getVertexPositionYs(meshIdx),
+                                            dnaReaders[dnaIdx]->getVertexPositionZs(meshIdx)};
 
             for (std::uint32_t blockIdx = 0u; blockIdx < endIdx; ++blockIdx) {
                 for (std::uint32_t i = 0; i < blockSize; i++) {
@@ -65,7 +63,7 @@ NeutralMeshPool::NeutralMeshPool(const Reader* deltaArchetype, ConstArrayView<co
     }
 }
 
-ConstArrayView<XYZTiledMatrix<16u> > NeutralMeshPool::getData() const {
+ConstArrayView<XYZTiledMatrix<16u>> NeutralMeshPool::getData() const {
     return {dnas.data(), dnas.size()};
 }
 
@@ -76,9 +74,7 @@ Vec3 NeutralMeshPool::getDNAVertexPosition(std::uint16_t dnaIndex, std::uint16_t
     if ((meshIndex >= dnas.size()) || (dnas[meshIndex].size() == 0u) || (dnaIndex >= dnas[meshIndex][0].size())) {
         return {};
     }
-    Vec3 vertex {arch[meshIndex].xs[vertexIndex],
-                 arch[meshIndex].ys[vertexIndex],
-                 arch[meshIndex].zs[vertexIndex]};
+    Vec3 vertex{arch[meshIndex].xs[vertexIndex], arch[meshIndex].ys[vertexIndex], arch[meshIndex].zs[vertexIndex]};
     const constexpr auto blockSize = XYZTiledMatrix<16u>::value_type::size();
     const auto& block = dnas[meshIndex][vertexIndex / blockSize][dnaIndex];
     const std::uint32_t offset = vertexIndex % blockSize;
@@ -92,9 +88,7 @@ Vec3 NeutralMeshPool::getArchetypeVertexPosition(std::uint16_t meshIndex, std::u
     if ((meshIndex >= arch.size()) || (vertexIndex >= arch[meshIndex].size())) {
         return {};
     }
-    return {arch[meshIndex].xs[vertexIndex],
-            arch[meshIndex].ys[vertexIndex],
-            arch[meshIndex].zs[vertexIndex]};
+    return {arch[meshIndex].xs[vertexIndex], arch[meshIndex].ys[vertexIndex], arch[meshIndex].zs[vertexIndex]};
 }
 
 std::uint32_t NeutralMeshPool::getVertexCount(std::uint16_t meshIndex) const {

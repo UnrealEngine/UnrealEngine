@@ -24,31 +24,6 @@
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "LiveLinkFaceMetadata",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "StereoCameraMetadata",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "CaptureManagerPipeline",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "CaptureManagerMediaRW",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "CaptureDataConverter",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
 			"Name": "CaptureManagerUnrealEndpoint",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
@@ -75,14 +50,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "NamingTokens",
-			"Enabled": true
-		},
-		{
-			"Name": "ControlFlows",
-			"Enabled": true
-		},
-		{
 			"Name": "CaptureManagerCore",
 			"Enabled": true
 		},
@@ -96,6 +63,14 @@
 		},
 		{
 			"Name": "ElectraPlayer",
+			"Enabled": true
+		},
+		{
+			"Name": "MJPEGDecoderElectra",
+			"Enabled": true
+		},
+		{
+			"Name": "MediaFrameworkUtilities",
 			"Enabled": true
 		}
 	]

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RHIStrings.h"
+#include "Containers/BitArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHIAccess.h"
 #include "RHIGlobals.h"
@@ -8,14 +9,14 @@
 #include "RHIStaticShaderPlatformNames.h"
 #include "RHIPipeline.h"
 
-static FName NAME_PLATFORM_WINDOWS(TEXT("Windows"));
-static FName NAME_PLATFORM_ANDROID(TEXT("Android"));
-static FName NAME_PLATFORM_IOS(TEXT("IOS"));
-static FName NAME_PLATFORM_MAC(TEXT("Mac"));
-static FName NAME_PLATFORM_TVOS(TEXT("TVOS"));
+static FName NAME_PLATFORM_WINDOWS("Windows");
+static FName NAME_PLATFORM_ANDROID("Android");
+static FName NAME_PLATFORM_IOS("IOS");
+static FName NAME_PLATFORM_MAC("Mac");
+static FName NAME_PLATFORM_TVOS("TVOS");
 
-static FName InvalidFeatureLevelName(TEXT("InvalidFeatureLevel"));
-static FName InvalidShadingPathName(TEXT("InvalidShadingPath"));
+static FName InvalidFeatureLevelName("InvalidFeatureLevel");
+static FName InvalidShadingPathName("InvalidShadingPath");
 
 template<typename EnumType>
 inline FString BuildEnumNameBitList(EnumType Value, const TCHAR* (*GetEnumName)(EnumType))
@@ -57,6 +58,12 @@ const TCHAR* RHIVendorIdToString()
 
 const TCHAR* RHIVendorIdToString(EGpuVendorId VendorId)
 {
+	// Special case for alternate Qualcomm vendor id.
+	if (static_cast<int32>(VendorId) == 0x4D4F4351)
+	{
+		return TEXT("Qualcomm");
+	}
+
 	switch (VendorId)
 	{
 	case EGpuVendorId::Amd:			return TEXT("AMD");
@@ -90,6 +97,7 @@ FString LexToString(EShaderPlatform Platform, bool bError)
 	case SP_OPENGL_ES3_1_ANDROID: return TEXT("OPENGL_ES3_1_ANDROID");
 	case SP_METAL_ES3_1_IOS: return TEXT("METAL_ES3_1_IOS");
 	case SP_METAL_SM5_IOS: return TEXT("METAL_SM5_IOS");
+	case SP_METAL_SM6_IOS: return TEXT("METAL_SM6_IOS");
 	case SP_METAL_ES3_1_TVOS: return TEXT("METAL_ES3_1_TVOS");
 	case SP_METAL_SM5_TVOS: return TEXT("METAL_SM5_TVOS");
 	case SP_METAL_SM5: return TEXT("METAL_SM5");
@@ -212,6 +220,7 @@ FName ShaderPlatformToPlatformName(EShaderPlatform Platform)
 		return NAME_PLATFORM_ANDROID;
 	case SP_METAL_ES3_1_IOS:
 	case SP_METAL_SM5_IOS:
+	case SP_METAL_SM6_IOS:
 	case SP_METAL_SIM:
 		return NAME_PLATFORM_IOS;
 	case SP_METAL_SM5:
@@ -258,9 +267,9 @@ const TCHAR* LexToString(ERHIDescriptorHeapType InHeapType)
 
 static const FName ShadingPathNames[] =
 {
-	FName(TEXT("Deferred")),
-	FName(TEXT("Forward")),
-	FName(TEXT("Mobile")),
+	FName("Deferred"),
+	FName("Forward"),
+	FName("Mobile"),
 };
 static_assert(UE_ARRAY_COUNT(ShadingPathNames) == ERHIShadingPath::Num, "Missing entry from shading path names.");
 
@@ -311,11 +320,10 @@ FString GetBufferUsageFlagsName(EBufferUsageFlags BufferUsage)
 	{
 		switch (BufferUsage)
 		{
-		default: checkNoEntry(); // fall through
 		case BUF_None:					return TEXT("BUF_None");
 		case BUF_Static:				return TEXT("BUF_Static");
 		case BUF_Dynamic:				return TEXT("BUF_Dynamic");
-		case BUF_Volatile:				return TEXT("BUF_Volitile");
+		case BUF_Volatile:				return TEXT("BUF_Volatile");
 		case BUF_UnorderedAccess:		return TEXT("BUF_UnorderedAccess");
 		case BUF_ByteAddressBuffer:		return TEXT("BUF_ByteAddressBuffer");
 		case BUF_SourceCopy:			return TEXT("BUF_SourceCopy");
@@ -336,6 +344,8 @@ FString GetBufferUsageFlagsName(EBufferUsageFlags BufferUsage)
 		case BUF_UniformBuffer:			return TEXT("BUF_UniformBuffer");
 		case BUF_ReservedResource:		return TEXT("BUF_ReservedResource");
 		}
+		ensureMsgf(false, TEXT("Unexpected buffer usage flag bit: %x"), uint32{EnumToUnderlyingType(BufferUsage)});
+		return TEXT("BUF_Unknown");
 	});
 }
 
@@ -377,13 +387,13 @@ FString GetTextureCreateFlagsName(ETextureCreateFlags TextureCreateFlags)
 		case ETextureCreateFlags::NoFastClearFinalize:				return TEXT("NoFastClearFinalize");
 		case ETextureCreateFlags::ReduceMemoryWithTilingMode:		return TEXT("ReduceMemoryWithTilingMode");
 		case ETextureCreateFlags::AtomicCompatible:					return TEXT("AtomicCompatible");
-		case ETextureCreateFlags::Atomic64Compatible:				return TEXT("Aomic64Capable");
+		case ETextureCreateFlags::Atomic64Compatible:				return TEXT("Atomic64Compatible");
 		case ETextureCreateFlags::External:							return TEXT("External");
 		case ETextureCreateFlags::MultiGPUGraphIgnore:				return TEXT("MultiGPUGraphIgnore");
 		case ETextureCreateFlags::ReservedResource:					return TEXT("ReservedResource");
 		case ETextureCreateFlags::ImmediateCommit:					return TEXT("ImmediateCommit");
 		}
-		ensureMsgf(false, TEXT("Unexpected texture creation flag bit: %" UINT64_x_FMT), TextureCreateFlags);
+		ensureMsgf(false, TEXT("Unexpected texture creation flag bit: %" UINT64_x_FMT), uint64{EnumToUnderlyingType(TextureCreateFlags)});
 		return TEXT("Unknown");
 	});
 }
@@ -425,14 +435,20 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RHI_RESOURCE_TYPE_DEF(TextureCube),
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	RHI_RESOURCE_TYPE_DEF(TextureReference),
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RHI_RESOURCE_TYPE_DEF(TimestampCalibrationQuery),
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	RHI_RESOURCE_TYPE_DEF(GPUFence),
 	RHI_RESOURCE_TYPE_DEF(RenderQuery),
 	RHI_RESOURCE_TYPE_DEF(RenderQueryPool),
 	RHI_RESOURCE_TYPE_DEF(Viewport),
 	RHI_RESOURCE_TYPE_DEF(UnorderedAccessView),
 	RHI_RESOURCE_TYPE_DEF(ShaderResourceView),
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RHI_RESOURCE_TYPE_DEF(RayTracingAccelerationStructure),
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	RHI_RESOURCE_TYPE_DEF(RayTracingGeometry),
+	RHI_RESOURCE_TYPE_DEF(RayTracingScene),
 	RHI_RESOURCE_TYPE_DEF(StagingBuffer),
 	RHI_RESOURCE_TYPE_DEF(CustomPresent),
 	RHI_RESOURCE_TYPE_DEF(ShaderLibrary),
@@ -654,6 +670,8 @@ const TCHAR* GetBufferUsageFlagString(EBufferUsageFlags BufferUsage)
 		return TEXT("IndexBuffer");
 	case EBufferUsageFlags::StructuredBuffer:
 		return TEXT("StructuredBuffer");
+	case EBufferUsageFlags::ReservedResource:
+		return TEXT("ReservedResource");
 	}
 	return TEXT("");
 }
@@ -710,6 +728,10 @@ const TCHAR* GetUniformBufferBaseTypeString(EUniformBufferBaseType BaseType)
 		return TEXT("UBMT_REFERENCED_STRUCT");
 	case UBMT_RENDER_TARGET_BINDING_SLOTS:
 		return TEXT("UBMT_RENDER_TARGET_BINDING_SLOTS");
+	case UBMT_RESOURCE_COLLECTION:
+		return TEXT("UBMT_RESOURCE_COLLECTION");
+	case UBMT_DESCRIPTOR_RANGE:
+		return TEXT("UBMT_DESCRIPTOR_RANGE");
 	}
 	return TEXT("");
 }
@@ -722,6 +744,7 @@ const TCHAR* GetShaderCodeResourceBindingTypeName(EShaderCodeResourceBindingType
 	case EShaderCodeResourceBindingType::SamplerState:						return TEXT("SamplerState");
 	case EShaderCodeResourceBindingType::Texture2D:							return TEXT("Texture2D");
 	case EShaderCodeResourceBindingType::Texture2DArray:					return TEXT("Texture2DArray");
+	case EShaderCodeResourceBindingType::Texture2DMultiView:					return TEXT("Texture2DMultiView");
 	case EShaderCodeResourceBindingType::Texture2DMS:						return TEXT("Texture2DMS");
 	case EShaderCodeResourceBindingType::Texture3D:							return TEXT("Texture3D");
 	case EShaderCodeResourceBindingType::TextureCube:						return TEXT("TextureCube");
@@ -733,6 +756,7 @@ const TCHAR* GetShaderCodeResourceBindingTypeName(EShaderCodeResourceBindingType
 	case EShaderCodeResourceBindingType::RaytracingAccelerationStructure:	return TEXT("RaytracingAccelerationStructure");
 	case EShaderCodeResourceBindingType::RWTexture2D:						return TEXT("RWTexture2D");
 	case EShaderCodeResourceBindingType::RWTexture2DArray:					return TEXT("RWTexture2DArray");
+	case EShaderCodeResourceBindingType::RWTexture2DMultiView:					return TEXT("RWTexture2DMultiView");
 	case EShaderCodeResourceBindingType::RWTexture3D:						return TEXT("RWTexture3D");
 	case EShaderCodeResourceBindingType::RWTextureCube:						return TEXT("RWTextureCube");
 	case EShaderCodeResourceBindingType::RWTextureMetadata:					return TEXT("RWTextureMetadata");
@@ -740,7 +764,9 @@ const TCHAR* GetShaderCodeResourceBindingTypeName(EShaderCodeResourceBindingType
 	case EShaderCodeResourceBindingType::RWStructuredBuffer:				return TEXT("RWStructuredBuffer");
 	case EShaderCodeResourceBindingType::RWByteAddressBuffer:				return TEXT("RWByteAddressBuffer");
 	case EShaderCodeResourceBindingType::RasterizerOrderedTexture2D:		return TEXT("RasterizerOrderedTexture2D");
-	default:																checkf(false, TEXT("Missing EShaderCodeResourceBindingType %d"), BindingType);
+	case EShaderCodeResourceBindingType::ResourceCollection:				return TEXT("ResourceCollection");
+	case EShaderCodeResourceBindingType::DescriptorRange:					return TEXT("DescriptorRange");
+	default:																checkf(false, TEXT("Missing EShaderCodeResourceBindingType %d"), int32{EnumToUnderlyingType(BindingType)});
 	}
 	return TEXT("");
 }
@@ -786,5 +812,53 @@ const TCHAR* GetBindlessConfigurationString(ERHIBindlessConfiguration InBindless
 		checkf(false, TEXT("Unknown Bindless Configuration: %d"), static_cast<uint32>(InBindlessConfiguration));
 		return TEXT("");
 	}
+}
+
+const TCHAR* GetDescriptorTypeString(ERHIDescriptorType InDescriptorType)
+{
+	switch (InDescriptorType)
+	{
+	case ERHIDescriptorType::BufferSRV:             return TEXT("BufferSRV");
+	case ERHIDescriptorType::BufferUAV:             return TEXT("BufferUAV");
+	case ERHIDescriptorType::TypedBufferSRV:        return TEXT("TypedBufferSRV");
+	case ERHIDescriptorType::TypedBufferUAV:        return TEXT("TypedBufferUAV");
+	case ERHIDescriptorType::TextureSRV:            return TEXT("TextureSRV");
+	case ERHIDescriptorType::TextureUAV:            return TEXT("TextureUAV");
+	case ERHIDescriptorType::CBV:                   return TEXT("CBV");
+	case ERHIDescriptorType::Sampler:               return TEXT("Sampler");
+	case ERHIDescriptorType::AccelerationStructure: return TEXT("AccelerationStructure");
+	case ERHIDescriptorType::Invalid:               return TEXT("Invalid");
+	default:
+		checkf(false, TEXT("Unknown DescriptorType: %d"), static_cast<uint32>(InDescriptorType));
+		return TEXT("");
+	}
+}
+
+FString GetDescriptorMaskString(ERHIDescriptorTypeMask InTypeMask)
+{
+	TStringBuilder<128> Result;
+
+	if (InTypeMask == ERHIDescriptorTypeMask::None)
+	{
+		Result.Append(TEXT("<empty>"));
+	}
+	else
+	{
+		uint32 IterMask = static_cast<uint32>(InTypeMask);
+		while (IterMask)
+		{
+			const uint32 TypeIndex = FBitSet::GetAndClearNextBit(IterMask);
+			const ERHIDescriptorType DescriptorType = static_cast<ERHIDescriptorType>(TypeIndex);
+
+			if (Result.Len())
+			{
+				Result.Append(TEXT("|"));
+			}
+
+			Result.Append(GetDescriptorTypeString(DescriptorType));
+		}
+	}
+
+	return FString(Result);
 }
 

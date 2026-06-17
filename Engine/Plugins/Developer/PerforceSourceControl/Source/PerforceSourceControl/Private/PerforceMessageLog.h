@@ -41,7 +41,7 @@ public:
 		else
 		{
 			TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(InSeverity, InMessage);
-			UE_LOG(LogSourceControl, Display, TEXT("%s"), *Message->ToText().ToString());
+			UE_LOGF(LogSourceControl, Display, "%ls", *Message->ToText().ToString());
 
 			return Message;
 		}
@@ -56,7 +56,7 @@ public:
 		else
 		{
 			TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Error, InMessage);
-			UE_LOG(LogSourceControl, Error, TEXT("%s"), *Message->ToText().ToString());
+			UE_LOGF(LogSourceControl, Error, "%ls", *Message->ToText().ToString());
 
 			return Message;
 		}
@@ -71,7 +71,7 @@ public:
 		else
 		{
 			TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::PerformanceWarning, InMessage);
-			UE_LOG(LogSourceControl, Warning, TEXT("%s"), *Message->ToText().ToString());
+			UE_LOGF(LogSourceControl, Warning, "%ls", *Message->ToText().ToString());
 
 			return Message;
 		}
@@ -86,7 +86,7 @@ public:
 		else
 		{
 			TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Warning, InMessage);
-			UE_LOG(LogSourceControl, Warning, TEXT("%s"), *Message->ToText().ToString());
+			UE_LOGF(LogSourceControl, Warning, "%ls", *Message->ToText().ToString());
 
 			return Message;
 		}
@@ -101,7 +101,7 @@ public:
 		else
 		{
 			TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Info, InMessage);
-			UE_LOG(LogSourceControl, Display, TEXT("%s"), *Message->ToText().ToString());
+			UE_LOGF(LogSourceControl, Display, "%ls", *Message->ToText().ToString());
 
 			return Message;
 		}

@@ -152,6 +152,12 @@ void UIKRetargetAnimInstance::ConfigureAnimInstance(
 	Proxy.ConfigureAnimInstance(InSourceOrTarget, InAsset, InSourceMeshComponent);
 }
 
+void UIKRetargetAnimInstance::SetOverrideSets(const TArray<FName>& InOverrideSets)
+{
+	RetargetNode.bUseCustomOverrideSets = !InOverrideSets.IsEmpty();
+	RetargetNode.OverrideSetsToApply = InOverrideSets;
+}
+
 FIKRetargetProcessor* UIKRetargetAnimInstance::GetRetargetProcessor()
 {
 	return RetargetNode.GetRetargetProcessor();

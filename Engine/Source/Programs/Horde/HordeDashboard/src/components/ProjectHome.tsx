@@ -11,6 +11,7 @@ import backend, { useBackend } from '../backend';
 import { ProjectData, StreamData } from '../backend/Api';
 import dashboard from '../backend/Dashboard';
 import { useWindowSize } from '../base/utilities/hooks';
+import { getStreamLink } from '../base/utilities/streamUtils';
 import { getHordeTheme } from '../styles/theme';
 import { getHordeStyling } from '../styles/Styles';
 
@@ -90,12 +91,19 @@ export const ProjectHome: React.FC = observer(() => {
       crumbs.push({ text: activeProject.name });
    }
 
-   let categoryCount = localState.filteredCategories.length;
-   let width = (100 / categoryCount);
+   // Check if there are any aliases to display
+   const hasAliases = activeProject?.streams?.some(stream =>
+      stream.aliases?.some(alias =>
+         !localState.filterString || alias.name.toLowerCase().indexOf(localState.filterString.toLowerCase()) !== -1
+      )
+   );
+
+   let categoryCount = localState.filteredCategories.length + (hasAliases ? 1 : 0);
+   let width = categoryCount > 0 ? (100 / categoryCount) : 100;
 
    let categoryStackItems: any[] = [];
 
-   for (let idx = 0; idx < categoryCount; idx++) {
+   for (let idx = 0; idx < localState.filteredCategories.length; idx++) {
       let category = localState.filteredCategories[idx];
 
       let links: any[] = [];
@@ -107,6 +115,29 @@ export const ProjectHome: React.FC = observer(() => {
          <Stack key={'stack_' + idx} styles={{ root: { width: `${width}%` } }} tokens={{ childrenGap: 5 }}>
             <Text variant="mediumPlus" styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }}>{category.name}</Text>
             {links}
+         </Stack>
+      );
+   }
+
+   // Collect all aliases from all streams
+   const aliasLinks: any[] = [];
+   activeProject?.streams?.forEach(stream => {
+      stream.aliases?.forEach(alias => {
+         if (!localState.filterString || alias.name.toLowerCase().indexOf(localState.filterString.toLowerCase()) !== -1) {
+            aliasLinks.push(
+               <Link key={`${stream.id}_${alias.name}`} style={{ marginLeft: 10, fontSize: 15 }} to={getStreamLink(stream.id, alias.name)}>
+                  {alias.name}
+               </Link>
+            );
+         }
+      });
+   });
+
+   if (aliasLinks.length > 0) {
+      categoryStackItems.push(
+         <Stack key={'stack_aliases'} styles={{ root: { width: `${width}%` } }} tokens={{ childrenGap: 5 }}>
+            <Text variant="mediumPlus" styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }}>Aliases</Text>
+            {aliasLinks}
          </Stack>
       );
    }

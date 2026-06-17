@@ -23,7 +23,7 @@ struct FAssetData;
 class IRigVMBlueprintAssetHandler
 {
 public:
-	virtual ~IRigVMBlueprintAssetHandler() {}
+	virtual ~IRigVMBlueprintAssetHandler() = default;
 
 	/**
 	 * Retrieve the blueprint from the specified asset object

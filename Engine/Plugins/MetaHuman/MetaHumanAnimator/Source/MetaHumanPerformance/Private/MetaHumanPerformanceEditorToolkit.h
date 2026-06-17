@@ -6,6 +6,8 @@
 #include "FrameRange.h"
 
 #include "UI/MetaHumanPerformanceControlRigViewportManager.h"
+#include "MetaHumanBodyTrackerInterface.h"
+#include "ControlRigAssetReference.h"
 
 #include "Styling/SlateBrush.h"
 #include "Pipeline/PipelineData.h"
@@ -17,6 +19,8 @@
 enum class EDataInputType : uint8;
 enum class EPerformanceExportRange : uint8;
 enum class EPerformanceHeadMovementMode : uint8;
+enum class EABImageViewMode;
+enum class EMovieSceneDataChangeType;
 
 class FMetaHumanPerformanceEditorToolkit
 	: public FMetaHumanToolkitBase
@@ -27,6 +31,7 @@ public:
 	virtual ~FMetaHumanPerformanceEditorToolkit();
 
 	//~Begin FMetaHumanToolkitBase interface
+	virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged) override;
 	virtual FName GetToolkitFName() const override;
 	virtual FText GetBaseToolkitName() const override;
 	virtual FText GetToolkitToolTipText() const override;
@@ -48,8 +53,8 @@ protected:
 	virtual TSharedPtr<FEditorViewportClient> CreateEditorViewportClient() const override;
 	virtual void BindCommands() override;
 	virtual void PostInitAssetEditor() override;
-	virtual void HandleGetViewABMenuContents(enum class EABImageViewMode InViewMode, class FMenuBuilder& InMenuBuilder) override;
-	virtual void HandleSequencerMovieSceneDataChanged(enum class EMovieSceneDataChangeType InDataChangeType) override;
+	virtual void HandleGetViewABMenuContents(EABImageViewMode InViewMode, class FMenuBuilder& InMenuBuilder) override;
+	virtual void HandleSequencerMovieSceneDataChanged(EMovieSceneDataChangeType InDataChangeType) override;
 	virtual void HandleSequencerGlobalTimeChanged() override;
 	virtual void HandleFootageDepthDataChanged(float InNear, float InFar) override;
 	//~End FMetaHumanToolkitBase interface
@@ -83,31 +88,36 @@ private:
 
 	FGuid PerformerActorBindingId;
 	FGuid PerformerFaceBindingId;
-	FVector MeshOffset = FVector::ZeroVector;
+	FGuid PerformerBodyBindingId;
+	FVector VisualizationObjectOffset = FVector::ZeroVector;
 
 	void HandleDataInputTypeChanged(EDataInputType InDataInputType);
 	void HandleSourceDataChanged(class UFootageCaptureData* InFootageCaptureData, class USoundWave* InAudio, bool bInResetRanges);
 	void HandleIdentityChanged(class UMetaHumanIdentity* InIdentity);
-	void HandleVisualizeMeshChanged(class USkeletalMesh* InVisualizeMesh);
-	void HandleControlRigClassChanged(TSubclassOf<class UControlRig> InControlRigClass);
+	void HandleVisualizeObjectChanged(class UObject* InVisualizeObject);
+	void HandleSkeletonParamsChanged();
+	void HandleControlRigAssetReferenceChanged(const FControlRigAssetStrongReference& InControlRigAssetReference);
 	void HandleHeadMovementModeChanged(EPerformanceHeadMovementMode InHeadMovementMode);
 	void HandleHeadMovementReferenceFrameChanged(bool bInAutoChooseHeadMovementReferenceFrame, uint32 InHeadMovementReferenceFrame);
 	void HandleNeutralPoseCalibrationChanged();
 	void HandleFrameRangeChanged(int32 InStartFrame, int32 InEndFrame);
 	void HandleRealtimeAudioChanged(bool bInRealtimeAudio);
 	void HandleFrameProcessed(int32 InFrameNumber);
-	void HandleStage1ProcessingFinished();
+	void HandleStageProcessingFinished(int32 InStageCompleted);
 	void HandleProcessingFinished(TSharedPtr<const UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
+	void HandleBodyTrackerModeChanged(EMetaHumanBodyTrackerMode InBodyTrackerMode);
 
 	void DeleteSequencerKeysInProcessingRange();
 	void UpdateSequencerAnimationData(int32 InFrameNumber);
 	void UpdateControlRigHeadPose();
 	void UpdatePostProcessAnimBP();
 
-	FString GetPossessableNameSkeletalMesh() const;
+	FString GetPossessableNameFace() const;
+	FString GetPossessableNameEffectiveBody() const;
+	FString GetPossessableNameRealBody() const;
 	FString GetPossessableNameActor() const;
 
-	void UpdateVisualizationMesh(USkeletalMesh* InVisualizeMesh);
+	void UpdateVisualizationObject(UObject* InVisualizeObject);
 	bool HasPropertyChanged(const class FTransaction* InTransaction, const FName& InPropertyName) const;
 	void RebindSequencerPossessableObjects();
 
@@ -122,6 +132,7 @@ private:
 	bool CanProcess() const;
 	bool CanCancel() const;
 	bool CanExportAnimation() const;
+	bool CanExportLevelSequence() const;
 	void HandleProcessButtonClicked();
 	void HandleCancelButtonClicked();
 	void HandleExportAnimationClicked();
@@ -130,14 +141,21 @@ private:
 	void HandleImageReviewFocus();
 	void HandleShowFramesAsTheyAreProcessed();
 
-	/** Creates a dialog warning if either bInDeviceModelIsSet, or bInConsistentRGBAndDepthCameras are false, returns whether the user agrees to continue */
-	bool DisplayWarningsBeforeProcessing(bool bInDeviceModelIsSet, bool bInConsistentRGBAndDepthCameras) const;
+	/** Creates a dialog warning if either bInDeviceModelIsSet, bHasDepthData, or bInConsistentRGBAndDepthCameras are false, returns whether the user agrees to continue */
+	bool DisplayWarningsBeforeProcessing(bool bInDeviceModelIsSet, bool bHasDepthData, bool bInConsistentRGBAndDepthCameras);
+
+	/** Shows a dialog to pick a calibration asset when depth generation needs one. Returns true if user picked one and it was assigned. */
+	bool ShowCalibrationPickerForDepthGeneration();
 
 	/** The ControlRig component to be displayed in the AB viewport */
 	TObjectPtr<class UMetaHumanPerformanceControlRigComponent> ControlRigComponent;
 
-	/** The skeletal mesh component that represents the face */
-	TObjectPtr<class USkeletalMeshComponent> FaceSkeletalMeshComponent;
+	/** The component used to visualize the animation results (face skel mesh, full MetaHuman) */
+	TObjectPtr<class USceneComponent> VisualizationObjectComponent;
+
+	/** Body animation is applied to the BodyDriverActor from where it is retargetted onto the VisualizationObjectComponent */
+	/* This actor also displays debugging info like intermediate animation states plus groundplane etc */
+	TObjectPtr<class AMetaHumanBodyDriverActorInterface> BodyDriverActor;
 
 	/** The component used to display the footage in the AB views */
 	TObjectPtr<class UMetaHumanFootageComponent> FootageComponent;
@@ -154,8 +172,11 @@ private:
 	 */
 	FMetaHumanPerformanceControlRigViewportManager ControlRigManager;
 
-	/** The ControlRig instance to be used when recording keys in Sequencer from animation data */
-	TObjectPtr<class UControlRig> RecordControlRig;
+	/** The ControlRig instance to be used when recording keys in Sequencer from animation data on the face */
+	TObjectPtr<class UControlRig> RecordControlRigFace;
+
+	/** The ControlRig instance to be used when recording keys in Sequencer from animation data on the body */
+	TObjectPtr<class UControlRig> RecordControlRigBody;
 
 	/** A delegate for dynamic Start Processing Shot button tooltip */
 	FText GetStartProcessingShotButtonTooltipText() const;
@@ -172,4 +193,10 @@ private:
 
 	void GetExcludedFrameInfo(FFrameRate& OutSourceRate, FFrameRangeMap& OutExcludedFramesMap, int32& OutMediaStartFrame, TRange<FFrameNumber>& OutProcessingLimit) const;
 	ERichCurveInterpMode GetInterpolationMode(int32 InFrameNumber) const;
+
+	USkeletalMeshComponent* GetFaceSkeletalMeshComponent() const;
+	USkeletalMeshComponent* GetBodySkeletalMeshComponent() const;
+	class USkeletalMesh* GetFaceSkeletalMesh() const;
+
+	TSharedPtr<class FMetaHumanPerformanceNotifier> ActiveNotifier;
 };

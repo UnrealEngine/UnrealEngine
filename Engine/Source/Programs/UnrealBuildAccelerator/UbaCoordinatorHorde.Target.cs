@@ -51,6 +51,15 @@ public class UbaCoordinatorHordeTarget : TargetRules
 			GlobalDefinitions.Add("PLATFORM_WINDOWS=0");
 		}
 
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Apple))
+		{
+			OutputFile = Path.Combine(BinariesFolder, $"lib{LaunchModuleName}.dylib");
+		}
+		else
+		{
+			GlobalDefinitions.Add("PLATFORM_MAC=0");
+		}
+
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Linux))
 		{
 			OutputFile = Path.Combine(BinariesFolder, $"lib{LaunchModuleName}.so");
@@ -61,13 +70,12 @@ public class UbaCoordinatorHordeTarget : TargetRules
 		}
 
 		GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
-		GlobalDefinitions.Add("DISABLE_LEGACY_CORE_TEXTS=1");
 		GlobalDefinitions.Add("STATS=0");
 		GlobalDefinitions.Add("ENABLE_STATNAMEDEVENTS=0");
 		GlobalDefinitions.Add("ALLOW_HITCH_DETECTION=0");
 		GlobalDefinitions.Add("UE_USE_MALLOC_FILL_BYTES=0");
 		GlobalDefinitions.Add("DISABLE_CWD_CHANGES=1");
-		GlobalDefinitions.Add("UE_NO_ENGINE_OIDC=1");
+		GlobalDefinitions.Add("UE_NO_ENGINE_OIDC=0");
 
 		GlobalDefinitions.Add("UBA_COORDINATOR_HORDE_DLL");
 	}

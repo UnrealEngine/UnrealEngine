@@ -92,7 +92,7 @@ int32 GenerateKDopAsSimpleCollision(UStaticMesh* StaticMesh, const TArray<FVecto
 
 	if(!GetPointFunc)
 	{
-		UE_LOG(LogStaticMesh, Error, TEXT("Couldn't find a valid RenderData or MeshDescription for the StaticMesh"));
+		UE_LOGF(LogStaticMesh, Error, "Couldn't find a valid RenderData or MeshDescription for the StaticMesh");
 		return INDEX_NONE;
 	}
 

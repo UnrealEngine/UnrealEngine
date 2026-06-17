@@ -3,8 +3,15 @@
 #include "TrackEditors/SkeletalAnimationTrackEditor.h"
 
 #include "AnimSequencerInstanceProxy.h"
+#include "Animation/AnimSequenceBase.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Features/IModularFeatures.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "GameFramework/Actor.h"
+#include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "Tracks/MovieSceneSkeletalAnimationTrack.h"
+#include "AssetRegistry/AssetData.h"
 
 #define LOCTEXT_NAMESPACE "FSkeletalAnimationTrackEditor"
 
@@ -32,12 +39,109 @@ void FSkeletalAnimationTrackEditor::OnInitialize()
 {
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FSkeletalAnimationTrackEditor::OnPostPropertyChanged);
 	FCommonAnimationTrackEditor::OnInitialize();
+
+	// Register as animation mixer item menu provider
+	IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), this);
 }
 
 void FSkeletalAnimationTrackEditor::OnRelease()
 {
+	// Unregister as animation mixer item menu provider
+	IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), this);
+
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 	FCommonAnimationTrackEditor::OnRelease();
+}
+
+const UClass* FSkeletalAnimationTrackEditor::GetHandledMixerItemClass() const
+{
+	return UMovieSceneSkeletalAnimationSection::StaticClass();
+}
+
+void FSkeletalAnimationTrackEditor::PopulateAddMixerItemMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TSharedPtr<ISequencer> Sequencer, int32 RowIndex)
+{
+	if (ObjectBindings.Num() > 0 && Sequencer.IsValid())
+	{
+		USkeleton* Skeleton = AcquireSkeletonFromObjectGuid(ObjectBindings[0], Sequencer);
+		if (Skeleton)
+		{
+			AddAnimationSubMenu(MenuBuilder, ObjectBindings, Skeleton, Track, RowIndex);
+		}
+	}
+}
+
+void FSkeletalAnimationTrackEditor::BuildObjectBindingContextMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
+{
+	// Check if the Animation Mixer plugin is enabled, only do this if not, otherwise we get duplicates
+	const bool bAnimationMixerEnabled = FModuleManager::Get().IsModuleLoaded(TEXT("MovieSceneAnimMixerEditor"));
+
+	if (bAnimationMixerEnabled == false)
+	{
+		FCommonAnimationTrackEditor::BuildObjectBindingContextMenu(MenuBuilder, ObjectBindings, ObjectClass);
+	}
+}
+
+
+void FSkeletalAnimationTrackEditor::BuildObjectBindingColumnWidgets(
+	TFunctionRef<TSharedRef<SHorizontalBox>()> GetEditBox,
+	const UE::Sequencer::TViewModelPtr<UE::Sequencer::FObjectBindingModel>& ObjectBinding,
+	const UE::Sequencer::FCreateOutlinerViewParams& InParams,
+	const FName& InColumnName)
+{
+	// Check if the Animation Mixer plugin is enabled, only do this if not, otherwise we get duplicates
+	const bool bAnimationMixerEnabled = FModuleManager::Get().IsModuleLoaded(TEXT("MovieSceneAnimMixerEditor"));
+
+	if (bAnimationMixerEnabled == false)
+	{
+		FCommonAnimationTrackEditor::BuildObjectBindingColumnWidgets(GetEditBox, ObjectBinding, InParams, InColumnName);
+	}
+}
+
+void FSkeletalAnimationTrackEditor::PopulateObjectBindingAnimationMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass, bool bIsInsideSubmenu)
+{
+	if (!ObjectClass || (!ObjectClass->IsChildOf(USkeletalMeshComponent::StaticClass()) && !ObjectClass->IsChildOf(AActor::StaticClass()) && !ObjectClass->IsChildOf(UChildActorComponent::StaticClass())))
+	{
+		return;
+	}
+
+	USkeleton* Skeleton = AcquireSkeletonFromObjectGuid(ObjectBindings[0], GetSequencer());
+
+	if (Skeleton)
+	{
+		// Load the asset registry module
+		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+
+		// Collect a full list of assets with the specified class
+		TArray<FAssetData> AssetDataList;
+		AssetRegistryModule.Get().GetAssetsByClass(UAnimSequenceBase::StaticClass()->GetClassPathName(), AssetDataList, true);
+
+		if (AssetDataList.Num())
+		{
+			UMovieSceneTrack* Track = nullptr;
+
+			if (bIsInsideSubmenu)
+			{
+				// Inside the Animation submenu - add a section header and embed the asset picker directly
+				MenuBuilder.BeginSection(NAME_None, LOCTEXT("AnimationSectionHeader", "Animation"));
+				{
+					AddAnimationSubMenu(MenuBuilder, ObjectBindings, Skeleton, Track, INDEX_NONE);
+				}
+				MenuBuilder.EndSection();
+			}
+			else
+			{
+				// At the top-level menu - wrap in a submenu
+				MenuBuilder.AddSubMenu(
+					LOCTEXT("AddAnimationSubMenu", "Animation"),
+					LOCTEXT("AddAnimationSubMenuTooltip", "Adds an animation track."),
+					FNewMenuDelegate::CreateLambda([this, ObjectBindings, Skeleton, Track](FMenuBuilder& SubMenuBuilder)
+					{
+						AddAnimationSubMenu(SubMenuBuilder, ObjectBindings, Skeleton, Track, INDEX_NONE);
+					})
+				);
+			}
+		}
+	}
 }
 
 bool FSkeletalAnimationTrackEditor::SupportsSequence(UMovieSceneSequence* InSequence) const
@@ -55,25 +159,40 @@ void FSkeletalAnimationTrackEditor::OnPostPropertyChanged(UObject* InObject, FPr
 {
 	if (UE::Sequencer::SkeletalAnimationEditorConstants::CVarEvaluateSkeletalMeshOnPropertyChange->GetBool())
 	{
-		const FName PropertyName = (InPropertyChangedEvent.Property != nullptr) ? InPropertyChangedEvent.Property->GetFName() : NAME_None;
-		if (PropertyName == USceneComponent::GetRelativeLocationPropertyName() ||
-			PropertyName == USceneComponent::GetRelativeRotationPropertyName() ||
-			PropertyName == USceneComponent::GetRelativeScale3DPropertyName())
+		FProperty* MemberPropertyThatChanged = InPropertyChangedEvent.MemberProperty;
+		const FName MemberPropertyName = MemberPropertyThatChanged != NULL ? MemberPropertyThatChanged->GetFName() : NAME_None;
+		if (MemberPropertyName == USceneComponent::GetRelativeLocationPropertyName() ||
+			MemberPropertyName == USceneComponent::GetRelativeRotationPropertyName() ||
+			MemberPropertyName == USceneComponent::GetRelativeScale3DPropertyName())
+		{
+			return;
+		}
+
+		const TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+		if (!SequencerPtr)
 		{
 			return;
 		}
 
 		// If the object changed has any animation track, notify sequencer to update because animations tick on their own and sequencer needs to evaluate again
 		const bool bCreateIfMissing = false;
-		FFindOrCreateHandleResult HandleResult = FindOrCreateHandleToObject(InObject, bCreateIfMissing);
-		FGuid ObjectHandle = HandleResult.Handle;
-		if (ObjectHandle.IsValid())
+		FFindOrCreateHandleResult ObjectHandleResult = FindOrCreateHandleToObject(InObject, bCreateIfMissing);
+		FGuid ObjectHandle = ObjectHandleResult.Handle;
+		
+		bool bTrackFound = ObjectHandle.IsValid() ? FindOrCreateTrackForObject(ObjectHandle, UMovieSceneSkeletalAnimationTrack::StaticClass(), NAME_None, bCreateIfMissing).Track != nullptr : false;
+
+		// A mesh component, or its owning actor can have the animation track, so both need to be searched for.
+		if (!bTrackFound && !InObject->IsA<AActor>())
 		{
-			FFindOrCreateTrackResult TrackResult = FindOrCreateTrackForObject(ObjectHandle, UMovieSceneSkeletalAnimationTrack::StaticClass(), NAME_None, bCreateIfMissing);
-			if (TrackResult.Track)
-			{
-				GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
-			}
+			ObjectHandleResult = FindOrCreateHandleToObject(InObject->GetTypedOuter<AActor>(), bCreateIfMissing);
+			ObjectHandle = ObjectHandleResult.Handle;
+
+			bTrackFound = ObjectHandle.IsValid() ? FindOrCreateTrackForObject(ObjectHandle, UMovieSceneSkeletalAnimationTrack::StaticClass(), NAME_None, bCreateIfMissing).Track != nullptr : false;
+		}
+
+		if (bTrackFound)
+		{
+			SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 		}
 	}
 }

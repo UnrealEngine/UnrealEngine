@@ -56,7 +56,7 @@ public:
 		{
 			if (PayloadType::IdBit & PayloadMask)
 			{
-				int32 Index = FPlatformMath::CountBits(PayloadMask& PayloadType::ExclusiveIdMask);
+				int32 Index = FPlatformMath::CountBits64(PayloadMask& PayloadType::ExclusiveIdMask);
 
 				return PayloadDataSlots[Index];
 			}
@@ -68,7 +68,7 @@ public:
 		{
 			DirtyFlags |= InDirtyFlags;
 
-			int32 Index = FPlatformMath::CountBits(PayloadMask& PayloadType::ExclusiveIdMask);
+			int32 Index = FPlatformMath::CountBits64(PayloadMask& PayloadType::ExclusiveIdMask);
 			// previously set, replace pointer
 			if (PayloadType::IdBit& PayloadMask)
 			{
@@ -509,7 +509,7 @@ private:
 	struct FBasePayloadArray
 	{
 		FBasePayloadArray(int32 InPayloadByteSize) : PayloadByteSize(InPayloadByteSize) {}
-		virtual ~FBasePayloadArray() { };
+		virtual ~FBasePayloadArray() = default;
 		virtual void Reset() = 0;
 		
 		int32 PayloadByteSize = 0;

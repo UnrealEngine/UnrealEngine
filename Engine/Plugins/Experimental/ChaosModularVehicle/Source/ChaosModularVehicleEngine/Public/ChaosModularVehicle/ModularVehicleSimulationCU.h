@@ -37,10 +37,10 @@ namespace Chaos
 {
 	class FClusterUnionPhysicsProxy;
 	class FSingleParticlePhysicsProxy;
-	DECLARE_MULTICAST_DELEGATE_SixParams(FModularVehicleSimulationCallback, float, const FModularVehicleAsyncInput&, FAllInputs&, IPhysicsProxyBase*, Chaos::FPBDRigidParticleHandle*, Chaos::FSimModuleTree*);
-	
 }
 
+class FModularVehicleSimulation;
+DECLARE_MULTICAST_DELEGATE_EightParams(FModularVehicleSimulationCallback, FModularVehicleSimulation*, UWorld*, float, const FModularVehicleAsyncInput&, Chaos::FAllInputs&, IPhysicsProxyBase*, Chaos::FPBDRigidParticleHandle*, Chaos::FSimModuleTree*);
 
 class FModularVehicleSimulation
 {
@@ -79,12 +79,12 @@ public:
 		StateNameMap = InNameMap;
 	}
 
-	void SetTestInputBuffer(TArray<FModuleInputContainer>& InTestInputBuffer, bool bInIsLoopBuffer)
+	void SetTestInputBuffer(TArray<FModuleInputContainer>& InTestInputBuffer, bool bInIsLoopBuffer, int32 InTestInputBufferStartFrame)
 	{
 		UE::TWriteScopeLock InputConfigLock(InputConfigurationLock);
 		bIsLoopingTestInputBuffer = bInIsLoopBuffer;
 		TestInputBuffer = InTestInputBuffer;
-		TestInputBufferStartFrame = -1;
+		TestInputBufferStartFrame = InTestInputBufferStartFrame;
 	}
 
 	UE_API void AppendTreeUpdates(Chaos::FSimTreeUpdates* InNextTreeUpdatesInternal);
@@ -101,7 +101,7 @@ public:
 
 	UE_API void ApplyDeferredForces(IPhysicsProxyBase* Proxy);
 
-	UE_API void PerformAdditionalSimWork(UWorld* InWorld, const FModularVehicleAsyncInput& InputData, IPhysicsProxyBase* Proxy, Chaos::FAllInputs& AllInputs);
+	UE_API void PerformAdditionalSimWork(float DeltaSeconds, UWorld* InWorld, const FModularVehicleAsyncInput& InputData, IPhysicsProxyBase* Proxy, Chaos::FAllInputs& AllInputs);
 
 	UE_API void FillOutputState(FModularVehicleAsyncOutput& Output);
 
@@ -134,11 +134,11 @@ public:
 	bool ImplementsLoopingTestBuffer() { return bIsLoopingTestInputBuffer; }
 	TArray<FModuleInputContainer> TestInputBuffer;
 	TArray<Chaos::FSimTreeUpdates> NextTreeUpdatesInternal;
-	TArray<Chaos::FCreatedModules> NewlyCreatedModuleGuids;
+	TArray<Chaos::FCreatedModule> NewlyCreatedModuleGuids;
 
 	Chaos::FPBDRigidParticleHandle* RootParticle = nullptr; // cached root particle
 	
-	Chaos::FModularVehicleSimulationCallback VehicleSimulationCallback;
+	FModularVehicleSimulationCallback VehicleSimulationCallback;
 };
 
 #undef UE_API

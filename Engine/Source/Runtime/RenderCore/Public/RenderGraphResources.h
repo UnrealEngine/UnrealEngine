@@ -16,12 +16,16 @@
 #include "RenderGraphDefinitions.h"
 #include "RenderGraphParameter.h"
 #include "RenderGraphTextureSubresource.h"
-#include "RendererInterface.h"
+#include "PooledRenderTarget.h"
 #include "ShaderParameterMacros.h"
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "RendererInterface.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 class FRDGBarrierBatchBegin;
 class FRDGBarrierValidation;
@@ -154,6 +158,11 @@ public:
 
 	//////////////////////////////////////////////////////////////////////////
 
+	FRHIResource* GetRHIUnchecked() const
+	{
+		return ResourceRHI;
+	}
+
 protected:
 	FRDGResource(const TCHAR* InName)
 		: Name(InName)
@@ -161,11 +170,6 @@ protected:
 		, bAllowRHIAccess(0)
 #endif
 	{}
-
-	FRHIResource* GetRHIUnchecked() const
-	{
-		return ResourceRHI;
-	}
 
 	bool HasRHI() const
 	{
@@ -221,6 +225,11 @@ public:
 
 	//////////////////////////////////////////////////////////////////////////
 
+	FRHIUniformBuffer* GetRHIUnchecked() const
+	{
+		return static_cast<FRHIUniformBuffer*>(FRDGResource::GetRHIUnchecked());
+	}
+
 protected:
 	template <typename TParameterStruct>
 	explicit FRDGUniformBuffer(const TParameterStruct* InParameters, const TCHAR* InName)
@@ -229,11 +238,6 @@ protected:
 	{}
 
 private:
-	FRHIUniformBuffer* GetRHIUnchecked() const
-	{
-		return static_cast<FRHIUniformBuffer*>(FRDGResource::GetRHIUnchecked());
-	}
-
 	RENDERCORE_API void InitRHI();
 
 	const FRDGParameterStruct ParameterStruct;
@@ -250,7 +254,7 @@ template <typename ParameterStructType>
 class TRDGUniformBuffer : public FRDGUniformBuffer
 {
 public:
-	virtual ~TRDGUniformBuffer() {};
+	virtual ~TRDGUniformBuffer() = default;
 
 	inline const TRDGParameterStruct<ParameterStructType>& GetParameters() const
 	{
@@ -369,15 +373,6 @@ protected:
 		External
 	};
 
-	/** Whether this is an externally registered resource. */
-	uint8 bExternal : 1;
-
-	/** Whether this is an extracted resource. */
-	uint8 bExtracted : 1;
-
-	/** Whether any sub-resource has been used for write by a pass. */
-	uint8 bProduced : 1;
-
 	/** Whether this resource is allocated through the transient resource allocator. */
 	uint8 bTransient : 1;
 
@@ -404,6 +399,17 @@ protected:
 #if RDG_ENABLE_DEBUG
 	uint8 bClobbered : 1;
 #endif
+
+	// Use explicit booleans due to access from the render thread while the async setup queue task is running.
+
+	/** Whether any sub-resource has been used for write by a pass. Separate from the bitfield because it is assigned by the async setup queue. */
+	bool bProduced = false;
+
+	/** Whether this is an externally registered resource. */
+	bool bExternal = false;
+
+	/** Whether this is an extracted resource. */
+	bool bExtracted = false;
 
 	/** Whether this resource is allowed to be both transient and extracted. */
 	ETransientExtractionHint TransientExtractionHint;
@@ -533,7 +539,7 @@ inline FRDGTextureDesc Translate(const FPooledRenderTargetDesc& InDesc);
 inline FPooledRenderTargetDesc Translate(const FRHITextureDesc& InDesc);
 
 class FRDGPooledTexture final
-	: public FRefCountBase
+	: public FRefCountedObject
 {
 public:
 	FRDGPooledTexture(FRHITexture* InTexture)
@@ -547,12 +553,6 @@ public:
 
 	/** Finds a SRV matching the descriptor in the cache or creates a new one and updates the cache. */
 	inline FRHIShaderResourceView* GetOrCreateSRV(FRHICommandListBase& RHICmdList, const FRHITextureSRVCreateInfo& SRVDesc) { return ViewCache.GetOrCreateSRV(RHICmdList, Texture, SRVDesc); }
-
-	UE_DEPRECATED(5.3, "GetOrCreateUAV now requires a command list.")
-	inline FRHIUnorderedAccessView* GetOrCreateUAV(const FRHITextureUAVCreateInfo& UAVDesc) { return ViewCache.GetOrCreateUAV(FRHICommandListImmediate::Get(), Texture, UAVDesc); }
-
-	UE_DEPRECATED(5.3, "GetOrCreateSRV now requires a command list.")
-	inline FRHIShaderResourceView* GetOrCreateSRV(const FRHITextureSRVCreateInfo& SRVDesc) { return ViewCache.GetOrCreateSRV(FRHICommandListImmediate::Get(), Texture, SRVDesc); }
 
 	inline FRHITexture* GetRHI() const { return Texture; }
 
@@ -585,6 +585,12 @@ public:
 	}
 
 	//////////////////////////////////////////////////////////////////////////
+
+	/** Returns RHI texture without access checks. */
+	FRHITexture* GetRHIUnchecked() const
+	{
+		return static_cast<FRHITexture*>(FRDGResource::GetRHIUnchecked());
+	}
 
 	inline FRDGTextureHandle GetHandle() const
 	{
@@ -620,12 +626,6 @@ public:
 
 private:
 	RENDERCORE_API FRDGTexture(const TCHAR* InName, const FRDGTextureDesc& InDesc, ERDGTextureFlags InFlags);
-
-	/** Returns RHI texture without access checks. */
-	FRHITexture* GetRHIUnchecked() const
-	{
-		return static_cast<FRHITexture*>(FRDGResource::GetRHIUnchecked());
-	}
 
 	/** The handle registered with the builder. */
 	FRDGTextureHandle Handle;
@@ -1192,7 +1192,7 @@ struct FRDGBufferUAVDesc final
 inline FRHIBufferCreateInfo Translate(const FRDGBufferDesc& InDesc);
 
 class FRDGPooledBuffer final
-	: public FRefCountBase
+	: public UE::Private::FQueryableRefCountedObject
 {
 public:
 	FRDGPooledBuffer(FRHICommandListBase& RHICmdList, TRefCountPtr<FRHIBuffer> InBuffer, const FRDGBufferDesc& InDesc, uint32 InNumAllocatedElements, const TCHAR* InName)
@@ -1219,12 +1219,6 @@ public:
 	/** Finds a SRV matching the descriptor in the cache or creates a new one and updates the cache. */
 	inline FRHIShaderResourceView* GetOrCreateSRV(FRHICommandListBase& RHICmdList, const FRHIBufferSRVCreateInfo& SRVDesc) { return ViewCache.GetOrCreateSRV(RHICmdList, Buffer, SRVDesc); }
 
-	UE_DEPRECATED(5.3, "GetOrCreateUAV now requires a command list.")
-	inline FRHIUnorderedAccessView* GetOrCreateUAV(const FRHIBufferUAVCreateInfo& UAVDesc) { return ViewCache.GetOrCreateUAV(FRHICommandListImmediate::Get(), Buffer, UAVDesc); }
-
-	UE_DEPRECATED(5.3, "GetOrCreateSRV now requires a command list.")
-	inline FRHIShaderResourceView* GetOrCreateSRV(const FRHIBufferSRVCreateInfo& SRVDesc) { return ViewCache.GetOrCreateSRV(FRHICommandListImmediate::Get(), Buffer, SRVDesc); }
-
 	/** Returns the RHI buffer. */
 	inline FRHIBuffer* GetRHI() const { return Buffer; }
 
@@ -1233,12 +1227,6 @@ public:
 	{
 		checkf(CachedSRV, TEXT("Only byte address and structured buffers can use the default GetSRV call"));
 		return CachedSRV;
-	}
-
-	UE_DEPRECATED(5.3, "GetSRV now requires a command list.")
-	inline FRHIShaderResourceView* GetSRV(const FRHIBufferSRVCreateInfo& SRVDesc)
-	{
-		return GetOrCreateSRV(FRHICommandListImmediate::Get(), SRVDesc);
 	}
 
 	inline FRHIShaderResourceView* GetSRV(FRHICommandListBase& RHICmdList, const FRHIBufferSRVCreateInfo& SRVDesc)
@@ -1343,6 +1331,11 @@ public:
 
 	//////////////////////////////////////////////////////////////////////////
 
+	FRHIBuffer* GetRHIUnchecked() const
+	{
+		return static_cast<FRHIBuffer*>(FRDGResource::GetRHIUnchecked());
+	}
+
 	FRDGBufferHandle GetHandle() const
 	{
 		return Handle;
@@ -1358,6 +1351,11 @@ public:
 		return Desc.BytesPerElement;
 	}
 
+	inline uint64 GetCommittedSize() const
+	{
+		return PooledBuffer ? PooledBuffer->GetCommittedSize() : 0;
+	}
+
 	bool IsCulled() const
 	{
 		return ReferenceCount == 0 && PendingCommitSize == 0;
@@ -1369,11 +1367,6 @@ private:
 
 	/** Finalizes any pending field of the buffer descriptor. */
 	RENDERCORE_API void FinalizeDesc();
-
-	FRHIBuffer* GetRHIUnchecked() const
-	{
-		return static_cast<FRHIBuffer*>(FRDGResource::GetRHIUnchecked());
-	}
 
 	/** Registered handle set by the builder. */
 	FRDGBufferHandle Handle;

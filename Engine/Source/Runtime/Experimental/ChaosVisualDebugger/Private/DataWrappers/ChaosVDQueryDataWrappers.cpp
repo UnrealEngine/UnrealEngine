@@ -25,13 +25,29 @@ bool FChaosVDCollisionResponseParams::Serialize(FArchive& Ar)
 
 bool FChaosVDCollisionObjectQueryParams::Serialize(FArchive& Ar)
 {
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 	Ar << bHasValidData;
 	if (!bHasValidData)
 	{
 		return !Ar.IsError();
 	}
 
-	Ar << ObjectTypesToQuery;
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::CollisionFilter64Bit)
+	{
+		uint8 OldObjectTypesToQuery;
+		Ar << OldObjectTypesToQuery;
+		ObjectTypesToQuery64 = OldObjectTypesToQuery;
+
+#if WITH_EDITORONLY_DATA
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ObjectTypesToQuery_DEPRECATED = OldObjectTypesToQuery;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+	}
+	else
+	{
+		Ar << ObjectTypesToQuery64;
+	}
 	Ar << IgnoreMask;
 
 	return !Ar.IsError();

@@ -42,7 +42,7 @@ struct FRigSpace : public FRigElement
 		, LocalTransform(FTransform::Identity)
 	{
 	}
-	virtual ~FRigSpace() {}
+	virtual ~FRigSpace() = default;
 
 	UPROPERTY(BlueprintReadWrite, VisibleAnywhere, Category = FRigElement)
 	ERigSpaceType SpaceType;

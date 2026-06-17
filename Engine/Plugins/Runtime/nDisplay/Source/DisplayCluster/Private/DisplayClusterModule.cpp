@@ -25,7 +25,7 @@ FDisplayClusterModule::FDisplayClusterModule()
 {
 	GDisplayCluster = this;
 
-	UE_LOG(LogDisplayClusterModule, Log, TEXT("Instantiating subsystem managers..."));
+	UE_LOGF(LogDisplayClusterModule, Log, "Instantiating subsystem managers...");
 
 	// Initialize internals (the order is important)
 	Managers.Add(MgrConfig  = new FDisplayClusterConfigManager);
@@ -45,7 +45,7 @@ FDisplayClusterModule::~FDisplayClusterModule()
 //////////////////////////////////////////////////////////////////////////////////////////////
 void FDisplayClusterModule::StartupModule()
 {
-	UE_LOG(LogDisplayClusterModule, Log, TEXT("DisplayCluster module has been started"));
+	UE_LOGF(LogDisplayClusterModule, Log, "DisplayCluster module has been started");
 
 #if WITH_EDITOR
 	RegisterOutlinerFilters();
@@ -89,7 +89,7 @@ bool FDisplayClusterModule::Init(EDisplayClusterOperationMode OperationMode)
 {
 	CurrentOperationMode = OperationMode;
 
-	UE_LOG(LogDisplayClusterModule, Log, TEXT("Initializing subsystems to %s operation mode"), *DisplayClusterTypesConverter::template ToString(CurrentOperationMode));
+	UE_LOGF(LogDisplayClusterModule, Log, "Initializing subsystems to %ls operation mode", *DisplayClusterTypesConverter::template ToString(CurrentOperationMode));
 
 	bool bResult = true;
 	auto it = Managers.CreateIterator();
@@ -101,7 +101,7 @@ bool FDisplayClusterModule::Init(EDisplayClusterOperationMode OperationMode)
 
 	if (!bResult)
 	{
-		UE_LOG(LogDisplayClusterModule, Error, TEXT("An error occurred during internal initialization"));
+		UE_LOGF(LogDisplayClusterModule, Error, "An error occurred during internal initialization");
 	}
 
 	return bResult;
@@ -109,7 +109,7 @@ bool FDisplayClusterModule::Init(EDisplayClusterOperationMode OperationMode)
 
 void FDisplayClusterModule::Release()
 {
-	UE_LOG(LogDisplayClusterModule, Log, TEXT("Cleaning up internals..."));
+	UE_LOGF(LogDisplayClusterModule, Log, "Cleaning up internals...");
 
 	for (IPDisplayClusterManager* Manager : Managers)
 	{
@@ -127,7 +127,7 @@ void FDisplayClusterModule::Release()
 
 bool FDisplayClusterModule::StartSession(UDisplayClusterConfigurationData* InConfigData, const FString& NodeId)
 {
-	UE_LOG(LogDisplayClusterModule, Log, TEXT("StartSession with node ID '%s'"), *NodeId);
+	UE_LOGF(LogDisplayClusterModule, Log, "StartSession with node ID '%ls'", *NodeId);
 
 	bool bResult = true;
 	auto it = Managers.CreateIterator();
@@ -141,7 +141,7 @@ bool FDisplayClusterModule::StartSession(UDisplayClusterConfigurationData* InCon
 
 	if (!bResult)
 	{
-		UE_LOG(LogDisplayClusterModule, Error, TEXT("An error occurred during session start"));
+		UE_LOGF(LogDisplayClusterModule, Error, "An error occurred during session start");
 	}
 
 	return bResult;
@@ -149,7 +149,7 @@ bool FDisplayClusterModule::StartSession(UDisplayClusterConfigurationData* InCon
 
 void FDisplayClusterModule::EndSession()
 {
-	UE_LOG(LogDisplayClusterModule, Log, TEXT("Stopping DisplayCluster session..."));
+	UE_LOGF(LogDisplayClusterModule, Log, "Stopping DisplayCluster session...");
 
 	GetCallbacks().OnDisplayClusterEndSession().Broadcast();
 
@@ -161,7 +161,7 @@ void FDisplayClusterModule::EndSession()
 
 bool FDisplayClusterModule::StartScene(UWorld* InWorld)
 {
-	UE_LOG(LogDisplayClusterModule, Log, TEXT("Starting game..."));
+	UE_LOGF(LogDisplayClusterModule, Log, "Starting game...");
 
 	checkSlow(InWorld);
 
@@ -175,7 +175,7 @@ bool FDisplayClusterModule::StartScene(UWorld* InWorld)
 
 	if (!bResult)
 	{
-		UE_LOG(LogDisplayClusterModule, Error, TEXT("An error occurred during game (level) start"));
+		UE_LOGF(LogDisplayClusterModule, Error, "An error occurred during game (level) start");
 	}
 
 	GetCallbacks().OnDisplayClusterStartScene().Broadcast();
@@ -185,7 +185,7 @@ bool FDisplayClusterModule::StartScene(UWorld* InWorld)
 
 void FDisplayClusterModule::EndScene()
 {
-	UE_LOG(LogDisplayClusterModule, Log, TEXT("Stopping game..."));
+	UE_LOGF(LogDisplayClusterModule, Log, "Stopping game...");
 
 	GetCallbacks().OnDisplayClusterEndScene().Broadcast();
 
@@ -197,7 +197,7 @@ void FDisplayClusterModule::EndScene()
 
 void FDisplayClusterModule::StartFrame(uint64 FrameNum)
 {
-	UE_LOG(LogDisplayClusterModule, Verbose, TEXT("StartFrame: frame num - %llu"), FrameNum);
+	UE_LOGF(LogDisplayClusterModule, Verbose, "StartFrame: frame num - %llu", FrameNum);
 
 	for (IPDisplayClusterManager* const Manager : Managers)
 	{
@@ -209,7 +209,7 @@ void FDisplayClusterModule::StartFrame(uint64 FrameNum)
 
 void FDisplayClusterModule::EndFrame(uint64 FrameNum)
 {
-	UE_LOG(LogDisplayClusterModule, Verbose, TEXT("EndFrame: frame num - %llu"), FrameNum);
+	UE_LOGF(LogDisplayClusterModule, Verbose, "EndFrame: frame num - %llu", FrameNum);
 
 	for (IPDisplayClusterManager* const Manager : Managers)
 	{
@@ -221,7 +221,7 @@ void FDisplayClusterModule::EndFrame(uint64 FrameNum)
 
 void FDisplayClusterModule::PreTick(float DeltaSeconds)
 {
-	UE_LOG(LogDisplayClusterModule, Verbose, TEXT("PreTick: delta time - %f"), DeltaSeconds);
+	UE_LOGF(LogDisplayClusterModule, Verbose, "PreTick: delta time - %f", DeltaSeconds);
 
 	for (IPDisplayClusterManager* const Manager : Managers)
 	{
@@ -233,7 +233,7 @@ void FDisplayClusterModule::PreTick(float DeltaSeconds)
 
 void FDisplayClusterModule::Tick(float DeltaSeconds)
 {
-	UE_LOG(LogDisplayClusterModule, Verbose, TEXT("Tick: delta time - %f"), DeltaSeconds);
+	UE_LOGF(LogDisplayClusterModule, Verbose, "Tick: delta time - %f", DeltaSeconds);
 
 	for (IPDisplayClusterManager* const Manager : Managers)
 	{
@@ -245,7 +245,7 @@ void FDisplayClusterModule::Tick(float DeltaSeconds)
 
 void FDisplayClusterModule::PostTick(float DeltaSeconds)
 {
-	UE_LOG(LogDisplayClusterModule, Verbose, TEXT("PostTick: delta time - %f"), DeltaSeconds);
+	UE_LOGF(LogDisplayClusterModule, Verbose, "PostTick: delta time - %f", DeltaSeconds);
 
 	for (IPDisplayClusterManager* const Manager : Managers)
 	{

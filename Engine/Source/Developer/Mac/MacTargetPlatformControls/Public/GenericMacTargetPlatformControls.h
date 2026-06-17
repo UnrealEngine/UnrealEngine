@@ -81,12 +81,6 @@ public:
 		return NULL;
 	}
 
-	virtual bool IsRunningPlatform( ) const override
-	{
-		// Must be Mac platform as editor for this to be considered a running platform
-		return PLATFORM_MAC && !UE_SERVER && !UE_GAME && WITH_EDITOR && HAS_EDITOR_DATA;
-	}
-
 
 	virtual void GetPlatformSpecificProjectAnalytics( TArray<FAnalyticsEventAttribute>& AnalyticsParamArray ) const override
 	{
@@ -103,15 +97,6 @@ public:
 		{
 			// just use the standard texture format name for this texture (with DX11 support)
 			GetDefaultTextureFormatNamePerLayer(OutFormats.AddDefaulted_GetRef(), this->GetTargetPlatformSettings(), this, Texture, true, 4, true);
-		}
-	}
-
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override
-	{
-		if (!IS_DEDICATED_SERVER)
-		{
-			// just use the standard texture format name for this texture (with DX11 support)
-			GetAllDefaultTextureFormats(this->GetTargetPlatformSettings(), OutFormats);
 		}
 	}
 
@@ -140,11 +125,6 @@ public:
 	virtual float GetVariantPriority() const override
 	{
 		return TProperties::GetVariantPriority();
-	}
-
-	static FORCEINLINE bool SupportsRayTracing()
-	{
-		return true;
 	}
 
 	//~ End ITargetPlatform Interface

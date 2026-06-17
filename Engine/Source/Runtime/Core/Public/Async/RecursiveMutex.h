@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "AutoRTFM/ReportHazard.h"
 #include <atomic>
 
 #define UE_API CORE_API
@@ -25,9 +26,11 @@ public:
 
 	[[nodiscard]] inline bool IsLocked() const
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(RecursiveMutex);
 		return !!(State.load(std::memory_order_relaxed) & LockCountMask);
 	}
 
+	[[nodiscard]] UE_API bool IsLockedByCurrentThread() const;
 	[[nodiscard]] UE_API bool TryLock();
 	UE_API void Lock();
 	UE_API void Unlock();

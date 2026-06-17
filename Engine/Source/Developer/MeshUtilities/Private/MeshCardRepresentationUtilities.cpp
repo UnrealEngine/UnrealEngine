@@ -1028,7 +1028,7 @@ void SerializeLOD(
 
 	if (ClusteringParams.bDebug)
 	{
-		UE_LOG(LogMeshUtilities, Log, TEXT("CardGen Mesh:%s Surfels:%d Clusters:%d WeightedSurfaceCoverage:%f ClusterArea:%f"),
+		UE_LOGF(LogMeshUtilities, Log, "CardGen Mesh:%ls Surfels:%d Clusters:%d WeightedSurfaceCoverage:%f ClusterArea:%f",
 			*Context.MeshName,
 			MeshCards.NumSurfels,
 			MeshCards.NumClusters,
@@ -1118,7 +1118,7 @@ bool FMeshUtilities::GenerateCardRepresentationData(
 		const float TimeElapsed = (float)(FPlatformTime::Seconds() - StartTime);
 		if (TimeElapsed > 1.0f)
 		{
-			UE_LOG(LogMeshUtilities, Log, TEXT("Finished mesh card build in %.1fs %s tris:%d surfels:%d"),
+			UE_LOGF(LogMeshUtilities, Log, "Finished mesh card build in %.1fs %ls tris:%d surfels:%d",
 				TimeElapsed,
 				*MeshName,
 				EmbreeScene.NumTrianglesTotal,
@@ -1128,7 +1128,7 @@ bool FMeshUtilities::GenerateCardRepresentationData(
 
 	return true;
 #else
-	UE_LOG(LogMeshUtilities, Warning, TEXT("Platform did not set USE_EMBREE, GenerateCardRepresentationData failed."));
+	UE_LOGF(LogMeshUtilities, Warning, "Platform did not set USE_EMBREE, GenerateCardRepresentationData failed.");
 	return false;
 #endif
 }

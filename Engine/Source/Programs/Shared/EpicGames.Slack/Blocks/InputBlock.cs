@@ -60,7 +60,7 @@ namespace EpicGames.Slack.Blocks
 		/// </summary>
 		public static InputBlock AddInput(this ISlackBlockContainer container, PlainTextObject label, Element element)
 		{
-			InputBlock block = new InputBlock(label, element);
+			InputBlock block = new(label, element);
 			container.Blocks.Add(block);
 			return block;
 		}

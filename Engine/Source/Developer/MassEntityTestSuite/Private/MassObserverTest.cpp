@@ -4,6 +4,7 @@
 #include "MassProcessingTypes.h"
 #include "MassEntityTestTypes.h"
 #include "MassEntityTypes.h"
+#include "MassEntityUtils.h"
 #include "MassCommandBuffer.h"
 #include "MassExecutionContext.h"
 #include "MassObserverNotificationTypes.h"
@@ -357,11 +358,11 @@ struct FEntityCreation_Batched : FTagBaseOperation
 		{
 			TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->BatchCreateEntities(IntsArchetype, EntitiesToSpawnCount, EntitiesInt);
 
-			EntityManager->BatchChangeTagsForEntities(CreationContext->GetEntityCollections(*EntityManager.Get()), FMassTagBitSet(*FTagStruct::StaticStruct()), FMassTagBitSet());
+			EntityManager->BatchChangeTagsForEntities(CreationContext->GetEntityCollections(*EntityManager.Get()), FMassTagBitSet(FTagStruct::StaticStruct()), FMassTagBitSet());
 			AITEST_TRUE(TEXT("The tag observer is not expected to run yet"), AffectedEntities.Num() == 0);
 			AITEST_FALSE(TEXT("CreationContext's entity collection should be invalidated at this moment"), CreationContext->DebugAreEntityCollectionsUpToDate());
 
-			EntityManager->BatchChangeTagsForEntities(CreationContext->GetEntityCollections(*EntityManager.Get()), FMassTagBitSet(*FTagStruct::StaticStruct()), FMassTagBitSet());
+			EntityManager->BatchChangeTagsForEntities(CreationContext->GetEntityCollections(*EntityManager.Get()), FMassTagBitSet(FTagStruct::StaticStruct()), FMassTagBitSet());
 			AITEST_TRUE(TEXT("The tag observer is still not expected to run"), AffectedEntities.Num() == 0);
 		}
 		AITEST_TRUE(TEXT("The tag observer is expected to run just after FEntityCreationContext's destruction"), AffectedEntities.Num() > 0);
@@ -644,7 +645,7 @@ struct FObserverChangingComposition_Sync : FFragmentTestBase
 		ObserverManager.AddObserverInstance(FFragmentStruct::StaticStruct(), OperationFlagsObserved, ObserverProcessor);
 
 		{
-			AITEST_SCOPED_CHECK("Use asynchronous API instead", 1);
+			MASS_SCOPED_ENSURE_TEST("Use asynchronous API instead", 1);
 
 			ObserverProcessor->ForEachEntityChunkExecutionFunction = [EntityManager = EntityManager](FMassExecutionContext& Context)
 			{
@@ -656,13 +657,13 @@ struct FObserverChangingComposition_Sync : FFragmentTestBase
 			AITEST_EQUAL("Number of entities in the original archetype, no moves expected", EntityManager->DebugGetArchetypeEntitiesCount(OriginalArchetype), EntitiesToSpawn);
 		}
 		{
-			AITEST_SCOPED_CHECK("Use asynchronous API instead", 1);
+			MASS_SCOPED_ENSURE_TEST("Use asynchronous API instead", 1);
 
 			ObserverProcessor->ForEachEntityChunkExecutionFunction = [EntityManager = EntityManager, OriginalArchetype](FMassExecutionContext& Context)
 			{
 				FMassArchetypeEntityCollection EntityCollection(OriginalArchetype, Context.GetEntities(), FMassArchetypeEntityCollection::NoDuplicates);
 				EntityManager->BatchChangeFragmentCompositionForEntities(MakeArrayView(&EntityCollection, 1)
-					, FMassFragmentBitSet(*FTestFragment_Int::StaticStruct()), {});
+					, FMassFragmentBitSet(FTestFragment_Int::StaticStruct()), {});
 			};
 
 			EntityManager->BatchCreateEntities(OriginalArchetype, EntitiesToSpawn, EntitiesInt);
@@ -734,7 +735,7 @@ struct FModificationsWhileCreationContextActive : FTagBaseOperation
 				// we're testing only the behavior related to the previously created entities here
 			}
 			EntityManager->BatchChangeTagsForEntities(MakeArrayView(&InitialEntitiesCollection, 1)
-				, FMassTagBitSet(*FTagStruct::StaticStruct()), FMassTagBitSet());
+				, FMassTagBitSet(FTagStruct::StaticStruct()), FMassTagBitSet());
 
 			AITEST_TRUE(TEXT("The tag observer is not expected to run yet"), AffectedEntities.Num() == 0);
 		}
@@ -814,7 +815,7 @@ struct FCreationOperationOrder_Batch : FCreationOperationOrder
 		}
 		{
 			FMassArchetypeEntityCollection Collection(IntsArchetype, MakeArrayView(&PreExistingEntities[0], 1), FMassArchetypeEntityCollection::NoDuplicates);
-			EntityManager->BatchChangeFragmentCompositionForEntities(MakeArrayView(&Collection, 1), FMassFragmentBitSet(*FTestFragment_Float::StaticStruct()), {});
+			EntityManager->BatchChangeFragmentCompositionForEntities(MakeArrayView(&Collection, 1), FMassFragmentBitSet(FTestFragment_Float::StaticStruct()), {});
 		}
 		{
 			// creating two separate entities, that should end up in the same creation context
@@ -823,7 +824,7 @@ struct FCreationOperationOrder_Batch : FCreationOperationOrder
 		}
 		{
 			FMassArchetypeEntityCollection Collection(IntsArchetype, MakeArrayView(&PreExistingEntities[1], 1), FMassArchetypeEntityCollection::NoDuplicates);
-			EntityManager->BatchChangeFragmentCompositionForEntities(MakeArrayView(&Collection, 1), FMassFragmentBitSet(*FTestFragment_Float::StaticStruct()), {});
+			EntityManager->BatchChangeFragmentCompositionForEntities(MakeArrayView(&Collection, 1), FMassFragmentBitSet(FTestFragment_Float::StaticStruct()), {});
 		}
 	}
 };
@@ -870,7 +871,7 @@ struct FCreatedEntitiesUnobservedCompositionChange : FFragmentTestBase
 			TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->BatchCreateEntities(FloatsArchetype, EntitiesToSpawnCount, EntitiesFloats);
 
 			// add unobserved tag
-			EntityManager->BatchChangeTagsForEntities(CreationContext->GetEntityCollections(*EntityManager.Get()), FMassTagBitSet(*FTestTag_A::StaticStruct()), FMassTagBitSet());
+			EntityManager->BatchChangeTagsForEntities(CreationContext->GetEntityCollections(*EntityManager.Get()), FMassTagBitSet(FTestTag_A::StaticStruct()), FMassTagBitSet());
 
 			AITEST_EQUAL(TEXT("The fragment observer is not expected to run yet"), AffectedEntities.Num(), 0);
 		}
@@ -1021,6 +1022,282 @@ IMPLEMENT_AI_INSTANT_TEST(FMoveToAnotherArchetype_SingleEntity, "System.Mass.Obs
 //	}
 //};
 //IMPLEMENT_AI_INSTANT_TEST(FMoveToAnotherArchetype_SingleEntity, "System.Mass.Observer.Recursive");
+
+//----------------------------------------------------------------------//
+// Multi-type observer processor tests
+//----------------------------------------------------------------------//
+
+/**
+ * Registers the same UMassTestProcessorBase instance for two fragment types (Float Add and Int Add).
+ * Moving an entity from EmptyArchetype to FloatsIntsArchetype adds both fragments in a single composition
+ * change, which produces one HandleElementsImpl call with both types in ObservedTypesOverlap.
+ * The deduplication set in HandleElementsImpl must prevent Execute from firing twice.
+ */
+struct FCompositeObserver_DeduplicationTwoTypes : FEntityTestBase
+{
+	int32 ExecuteCallCount = 0;
+	UMassTestProcessorBase* ObserverProcessor = nullptr;
+
+	virtual bool SetUp() override
+	{
+		if (!FEntityTestBase::SetUp())
+		{
+			return false;
+		}
+		ObserverProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+		// Override ExecutionFunction so we count raw Execute() invocations, not per-chunk calls.
+		ObserverProcessor->ExecutionFunction = [ExecuteCountPtr = &ExecuteCallCount](FMassEntityManager&, FMassExecutionContext&)
+		{
+			++(*ExecuteCountPtr);
+		};
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		// Register the same processor instance for both Float and Int addition.
+		ObserverManager.AddObserverInstance(FTestFragment_Float::StaticStruct(), EMassObservedOperationFlags::Add, ObserverProcessor);
+		ObserverManager.AddObserverInstance(FTestFragment_Int::StaticStruct(), EMassObservedOperationFlags::Add, ObserverProcessor);
+
+		// Moving EmptyArchetype -> FloatsIntsArchetype adds both Float and Int simultaneously.
+		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
+		EntityManager->MoveEntityToAnotherArchetype(Entity, FloatsIntsArchetype);
+
+		AITEST_EQUAL(TEXT("Observer Execute should fire exactly once even though two observed types were added simultaneously"), ExecuteCallCount, 1);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCompositeObserver_DeduplicationTwoTypes, "System.Mass.Observer.CompositeObserver.DeduplicationTwoTypes");
+
+/**
+ * Registers the same processor for Float Add and Int Add, but the composition change only touches Float
+ * (entity already owns Int). Verifies that Execute fires exactly once — once for the Float pipeline,
+ * and not additionally for Int (which is absent from ObservedTypesOverlap).
+ */
+struct FCompositeObserver_PartialTypeMatch : FEntityTestBase
+{
+	int32 ExecuteCallCount = 0;
+	UMassTestProcessorBase* ObserverProcessor = nullptr;
+
+	virtual bool SetUp() override
+	{
+		if (!FEntityTestBase::SetUp())
+		{
+			return false;
+		}
+		ObserverProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+		ObserverProcessor->ExecutionFunction = [ExecuteCountPtr = &ExecuteCallCount](FMassEntityManager&, FMassExecutionContext&)
+		{
+			++(*ExecuteCountPtr);
+		};
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		ObserverManager.AddObserverInstance(FTestFragment_Float::StaticStruct(), EMassObservedOperationFlags::Add, ObserverProcessor);
+		ObserverManager.AddObserverInstance(FTestFragment_Int::StaticStruct(), EMassObservedOperationFlags::Add, ObserverProcessor);
+
+		// Entity starts in IntsArchetype (already has Int). Moving to FloatsIntsArchetype only adds Float,
+		// so only the Float pipeline is visited in HandleElementsImpl.
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, 1, Entities);
+		AITEST_EQUAL(TEXT("Observer Execute should fire exactly once, for the initial type"), ExecuteCallCount, 1);
+		ExecuteCallCount = 0;
+
+		EntityManager->MoveEntityToAnotherArchetype(Entities[0], FloatsIntsArchetype);
+
+		AITEST_EQUAL(TEXT("Observer Execute should fire exactly once, for the single new type"), ExecuteCallCount, 1);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCompositeObserver_PartialTypeMatch, "System.Mass.Observer.CompositeObserver.PartialTypeMatch");
+
+/**
+ * Creates a UMassTestCompositeObserverProcessor, sets ObservedTypes = {Float, Int} and
+ * ObservedOperations = Add, then registers it via the generalized
+ * AddObserverInstance(UMassObserverProcessor*) API. Verifies that the processor ends up in
+ * both type pipelines and that Execute fires exactly once when both types are added simultaneously.
+ */
+struct FCompositeObserver_BaseApiAddObserver : FEntityTestBase
+{
+	UMassTestCompositeObserverProcessor* CompositeProcessor = nullptr;
+
+	virtual bool SetUp() override
+	{
+		if (!FEntityTestBase::SetUp())
+		{
+			return false;
+		}
+		CompositeProcessor = NewTestProcessor<UMassTestCompositeObserverProcessor>(EntityManager);
+		CompositeProcessor->SetObservedTypesForTest({ FTestFragment_Float::StaticStruct(), FTestFragment_Int::StaticStruct() });
+		CompositeProcessor->SetObservedOperationsForTest(EMassObservedOperationFlags::Add);
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		// Register via the generalized base class overload.
+		ObserverManager.AddObserverInstance(CompositeProcessor);
+
+		// Adding both Float and Int simultaneously should trigger exactly one Execute.
+		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
+		EntityManager->MoveEntityToAnotherArchetype(Entity, FloatsIntsArchetype);
+
+		AITEST_EQUAL(TEXT("Composite observer registered via base API should execute exactly once"), CompositeProcessor->ExecuteCallCount, 1);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCompositeObserver_BaseApiAddObserver, "System.Mass.Observer.CompositeObserver.BaseApiAddObserver");
+
+/**
+ * Verifies that RemoveObserverInstance(UMassObserverProcessor*) unregisters the multi-type processor
+ * from all type pipelines it was registered in, so that subsequent composition changes no longer
+ * trigger Execute.
+ */
+struct FCompositeObserver_BaseApiRemoveObserver : FEntityTestBase
+{
+	UMassTestCompositeObserverProcessor* CompositeProcessor = nullptr;
+
+	virtual bool SetUp() override
+	{
+		if (!FEntityTestBase::SetUp())
+		{
+			return false;
+		}
+		CompositeProcessor = NewTestProcessor<UMassTestCompositeObserverProcessor>(EntityManager);
+		CompositeProcessor->SetObservedTypesForTest({ FTestFragment_Float::StaticStruct(), FTestFragment_Int::StaticStruct() });
+		CompositeProcessor->SetObservedOperationsForTest(EMassObservedOperationFlags::Add);
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		ObserverManager.AddObserverInstance(CompositeProcessor);
+
+		// First move: observer should fire.
+		const FMassEntityHandle Entity1 = EntityManager->CreateEntity(EmptyArchetype);
+		EntityManager->MoveEntityToAnotherArchetype(Entity1, FloatsIntsArchetype);
+		AITEST_EQUAL(TEXT("Observer should fire once before removal"), CompositeProcessor->ExecuteCallCount, 1);
+
+		// Remove from all type pipelines via the base API.
+		ObserverManager.RemoveObserverInstance(CompositeProcessor);
+
+		// Second move: observer should NOT fire.
+		const FMassEntityHandle Entity2 = EntityManager->CreateEntity(EmptyArchetype);
+		EntityManager->MoveEntityToAnotherArchetype(Entity2, FloatsIntsArchetype);
+		AITEST_EQUAL(TEXT("Observer should not fire after removal"), CompositeProcessor->ExecuteCallCount, 1);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCompositeObserver_BaseApiRemoveObserver, "System.Mass.Observer.CompositeObserver.BaseApiRemoveObserver");
+
+/**
+ * Verifies that GetObservedTypes() on UMassTestCompositeObserverProcessor returns exactly the types
+ * that were configured via SetObservedTypesForTest().
+ */
+struct FCompositeObserver_GetObservedTypes : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UMassTestCompositeObserverProcessor* Proc = NewTestProcessor<UMassTestCompositeObserverProcessor>(EntityManager);
+
+		AITEST_EQUAL(TEXT("Freshly created composite observer should have no observed types"), Proc->GetObservedTypes().Num(), 0);
+
+		Proc->SetObservedTypesForTest({ FTestFragment_Float::StaticStruct(), FTestFragment_Int::StaticStruct(), FTestTag_A::StaticStruct() });
+
+		AITEST_EQUAL(TEXT("Composite observer should report 3 observed types"), Proc->GetObservedTypes().Num(), 3);
+		AITEST_TRUE(TEXT("First observed type should be Float"), Proc->GetObservedTypes()[0] == FTestFragment_Float::StaticStruct());
+		AITEST_TRUE(TEXT("Second observed type should be Int"), Proc->GetObservedTypes()[1] == FTestFragment_Int::StaticStruct());
+		AITEST_TRUE(TEXT("Third observed type should be Tag_A"), Proc->GetObservedTypes()[2] == FTestTag_A::StaticStruct());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCompositeObserver_GetObservedTypes, "System.Mass.Observer.CompositeObserver.GetObservedTypes");
+
+/**
+ * Verifies that BatchAddSharedFragmentsForEntities fires the AddElement observer for the shared fragment type.
+ */
+struct FBatchAddSharedFragment_ObserverFires : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		TArray<FMassEntityHandle> AffectedEntities;
+		UMassTestProcessorBase* ObserverProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+		ObserverProcessor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
+		ObserverProcessor->EntityQuery.AddSharedRequirement<FTestSharedFragment_Int>(EMassFragmentAccess::ReadOnly);
+		ObserverProcessor->ForEachEntityChunkExecutionFunction = [&AffectedEntities](FMassExecutionContext& Context)
+		{
+			AffectedEntities.Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
+		};
+
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		ObserverManager.AddObserverInstance(FTestSharedFragment_Int::StaticStruct(), EMassObservedOperationFlags::Add, ObserverProcessor);
+
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, 5, Entities);
+
+		FTestSharedFragment_Int FragmentInstance;
+		FragmentInstance.Value = 42;
+		const FSharedStruct SharedFragmentInstance = EntityManager->GetOrCreateSharedFragment(FragmentInstance);
+		FMassArchetypeSharedFragmentValues SharedValues;
+		SharedValues.Add(SharedFragmentInstance);
+
+		TArray<FMassArchetypeEntityCollection> EntityCollections;
+		UE::Mass::Utils::CreateEntityCollections(*EntityManager, Entities, FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates, EntityCollections);
+		EntityManager->BatchAddSharedFragmentsForEntities(EntityCollections, SharedValues);
+
+		AITEST_EQUAL(TEXT("Observer should fire for all entities that received the shared fragment"), AffectedEntities.Num(), Entities.Num());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FBatchAddSharedFragment_ObserverFires, "System.Mass.Observer.SharedFragment.BatchAddFiresObserver");
+
+/**
+ * Verifies that BatchAddSharedFragmentsForEntities fires the AddElement observer for a const shared fragment type.
+ */
+struct FBatchAddConstSharedFragment_ObserverFires : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		TArray<FMassEntityHandle> AffectedEntities;
+		UMassTestProcessorBase* ObserverProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+		ObserverProcessor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
+		ObserverProcessor->EntityQuery.AddConstSharedRequirement<FTestConstSharedFragment_Int>();
+		ObserverProcessor->ForEachEntityChunkExecutionFunction = [&AffectedEntities](FMassExecutionContext& Context)
+		{
+			AffectedEntities.Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
+		};
+
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		ObserverManager.AddObserverInstance(FTestConstSharedFragment_Int::StaticStruct(), EMassObservedOperationFlags::Add, ObserverProcessor);
+
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, 5, Entities);
+
+		FTestConstSharedFragment_Int FragmentInstance;
+		FragmentInstance.Value = 99;
+		const FConstSharedStruct ConstSharedFragmentInstance = EntityManager->GetOrCreateConstSharedFragment(FragmentInstance);
+		FMassArchetypeSharedFragmentValues SharedValues;
+		SharedValues.Add(ConstSharedFragmentInstance);
+
+		TArray<FMassArchetypeEntityCollection> EntityCollections;
+		UE::Mass::Utils::CreateEntityCollections(*EntityManager, Entities, FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates, EntityCollections);
+		EntityManager->BatchAddSharedFragmentsForEntities(EntityCollections, SharedValues);
+
+		AITEST_EQUAL(TEXT("Observer should fire for all entities that received the const shared fragment"), AffectedEntities.Num(), Entities.Num());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FBatchAddConstSharedFragment_ObserverFires, "System.Mass.Observer.SharedFragment.BatchAddConstSharedFiresObserver");
 
 } // UE::Mass::Test::Observers
 

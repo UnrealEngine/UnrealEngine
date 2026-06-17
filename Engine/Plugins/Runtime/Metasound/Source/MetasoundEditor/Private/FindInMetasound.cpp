@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FindInMetasound.h"
+
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Layout/WidgetPath.h"
 #include "MetasoundEditorGraph.h"
 #include "MetasoundEditorGraphBuilder.h"
-#include "MetasoundEditorGraphInputNode.h"
 #include "MetasoundEditorModule.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundSettings.h"
@@ -96,13 +97,21 @@ namespace Metasound::Editor
 
 					if (bUseFullValueString)
 					{
+						bool bStringSet = false;
 						if (EnumInterface)
 						{
 							int32 Value;
 							Literal.TryGet(Value);
-							LiteralString += EnumInterface->ToName(Value)->ToString();
+
+							TOptional<FName> Name = EnumInterface->ToName(Value);
+							if (Name.IsSet())
+							{
+								bStringSet = true;
+								LiteralString += Name->ToString();
+							}
 						}
-						else
+
+						if (!bStringSet)
 						{
 							LiteralString += Literal.ToString();
 						}
@@ -131,15 +140,26 @@ namespace Metasound::Editor
 								LiteralString += LOCTEXT("FindMetasound_NoneObject", "(None Object)").ToString();
 							}
 						}
-						else if (EnumInterface)
-						{
-							int32 Value;
-							Literal.TryGet(Value);
-							LiteralString += EnumInterface->ToName(Value)->ToString();
-						}
 						else
 						{
-							LiteralString += Literal.ToString();
+							bool bStringSet = false;
+							if (EnumInterface)
+							{
+								int32 Value;
+								Literal.TryGet(Value);
+
+								TOptional<FName> Name = EnumInterface->ToName(Value);
+								if (Name.IsSet())
+								{
+									bStringSet = true;
+									LiteralString += Name->ToString();
+								}
+							}
+
+							if (!bStringSet)
+							{
+								LiteralString += Literal.ToString();
+							}
 						}
 					}
 
@@ -248,7 +268,7 @@ namespace Metasound::Editor
 				}
 
 				// Get brush 
-				const IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
+				const IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
 				Brush = EditorModule.GetIconBrush(DataTypeName, bIsConstructorPin);
 			}
 			else
@@ -276,9 +296,14 @@ namespace Metasound::Editor
 						IconColor = Schema->GetPinTypeColor(FirstPin->PinType);
 					}
 				}
+				else if (UMetasoundEditorGraphMemberNode* MetaSoundGraphMemberNode = Cast<UMetasoundEditorGraphMemberNode>(MetaSoundGraphNode))
+				{
+					Brush = MetaSoundGraphNode->GetNodeTitleIconBrush();
+					IconColor = GraphNode->GetNodeTitleTextColor();
+				}
 				else
 				{
-					Brush = MetaSoundGraphNode->GetNodeTitleIcon().GetIcon();
+					Brush = MetaSoundGraphNode->GetNodeTitleIconBrush();
 					IconColor = GraphNode->GetNodeTitleColor();
 				}
 			}
@@ -289,13 +314,12 @@ namespace Metasound::Editor
 		}
 
 		static const FVector2D IconSize16 = FVector2D(16.0f, 16.0f);
-		TOptional<FVector2D> BrushSize = bIsPin ? IconSize16 : TOptional<FVector2D>();
 
 		return SNew(SImage)
 			.Image(Brush)
 			.ColorAndOpacity(IconColor)
 			.ToolTipText(GetCategory())
-			.DesiredSizeOverride(BrushSize);
+			.DesiredSizeOverride(IconSize16);
 	}
 
 	FString FFindInMetasoundResult::GetCommentText() const
@@ -305,6 +329,8 @@ namespace Metasound::Editor
 
 	FText FFindInMetasoundResult::GetValueText()
 	{
+		using namespace Frontend;
+
 		if (!ValueText.IsEmpty())
 		{
 			return ValueText;
@@ -335,14 +361,9 @@ namespace Metasound::Editor
 				// Check if input is an overridden default value (for presets) 
 				if (const UMetasoundEditorGraphInput* Input = Cast<UMetasoundEditorGraphInput>(Member))
 				{
-					if (DocBuilder.IsPreset())
+					if (const FPresetVertexMetadata* VertexMetadata = DocBuilder.FindConstVertexMetadata<FPresetVertexMetadata>(Input->NodeID))
 					{
-						const TSet<FName>* InputsInheritingDefault = DocBuilder.GetGraphInputsInheritingDefault();
-						FName NodeName = Input->GetMemberName();
-						if (InputsInheritingDefault && !InputsInheritingDefault->Contains(NodeName))
-						{
-							bIsOverriddenLiteral = true;
-						}
+						bIsOverriddenLiteral = VertexMetadata->bOverrideInheritedDefault;
 					}
 				}
 

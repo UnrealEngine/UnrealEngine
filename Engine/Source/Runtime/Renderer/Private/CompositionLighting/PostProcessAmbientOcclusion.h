@@ -10,6 +10,7 @@
 #include "UniformBuffer.h"
 #include "RendererInterface.h"
 #include "HZB.h"
+#include "SceneTexturesConfig.h"
 
 class FViewInfo;
 
@@ -91,7 +92,7 @@ public:
 	static int32 GetAmbientOcclusionShaderLevel(const FSceneView& View);
 
 	// @return whether AmbientOcclusion should run a compute shader.
-	static bool IsAmbientOcclusionCompute(const ERHIFeatureLevel::Type FeatureLevel);
+	static bool IsAmbientOcclusionCompute();
 
 	static int32 GetNumAmbientOcclusionLevels();
 	static float GetAmbientOcclusionStepMipLevelFactor();
@@ -104,13 +105,16 @@ public:
 	static uint32 ComputeAmbientOcclusionPassCount(const FViewInfo& View);
 
 	static EGTAOType GetGTAOPassType(const FViewInfo& View, uint32 Levels);
+
+	// @return Whether depth bounds test for AO is enabled
+	static bool IsDepthBoundsTestEnabled();
 };
 
 // SSAO
 
 struct FSSAOCommonParameters
 {
-	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesUniformBuffer = nullptr;
+	FSceneTextureShaderParameters SceneTextures;
 	FScreenPassTextureViewport SceneTexturesViewport;
 
 	FScreenPassTexture GBufferA;
@@ -118,6 +122,8 @@ struct FSSAOCommonParameters
 
 	uint32 Levels = 1;
 	int32 ShaderQuality = 4;
+	int32 MobileHalfResolutionSetting = 0;
+	uint32 MobileShadingModelsExcludeMask = 0;
 	ESSAOType DownscaleType = ESSAOType::EPS;
 	ESSAOType FullscreenType = ESSAOType::EPS;
 	bool bNeedSmoothingPass = true;
@@ -150,7 +156,7 @@ FScreenPassTexture AddAmbientOcclusionFinalPass(
 
 struct FGTAOCommonParameters
 {
-	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesUniformBuffer = nullptr;
+	FSceneTextureShaderParameters SceneTextures;
 	FScreenPassTextureViewport SceneTexturesViewport;
 	
 	FScreenPassTexture SceneDepth;

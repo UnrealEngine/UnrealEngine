@@ -45,11 +45,11 @@ public:
 
 	virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs ) override
 	{
-		if (bRequiresVerseConcrete && !FVerseConcreteClassFilter::StaticIsClassAllowed(InClass))
+		if (bRequiresVerseConcrete && !FVerseClassProperty::StaticIsClassConcrete(InClass))
 		{
 			return false;
 		}
-		if (bRequiresVerseCastable && !FVerseCastableClassFilter::StaticIsClassAllowed(InClass))
+		if (bRequiresVerseCastable && !FVerseClassProperty::StaticIsClassCastable(InClass))
 		{
 			return false;
 		}
@@ -155,12 +155,12 @@ void SPropertyEditorClass::Construct(const FArguments& InArgs, const TSharedPtr<
 		{
 			if (!RequiredInterface->HasAnyClassFlags(CLASS_Interface))
 			{
-				UE_LOG(LogPropertyNode, Warning, TEXT("Property (%s) specifies a MustImplement class which isn't an interface (%s), clearing filter."), *Property->GetFullName(), *RequiredInterface->GetPathName());
+				UE_LOGF(LogPropertyNode, Warning, "Property (%ls) specifies a MustImplement class which isn't an interface (%ls), clearing filter.", *Property->GetFullName(), *RequiredInterface->GetPathName());
 				RequiredInterface = nullptr;
 			}
 			else if (RequiredInterface == UInterface::StaticClass())
 			{
-				UE_LOG(LogPropertyNode, Warning, TEXT("Property (%s) specifies a MustImplement class which isn't valid (UInterface), clearing filter."), *Property->GetFullName());
+				UE_LOGF(LogPropertyNode, Warning, "Property (%ls) specifies a MustImplement class which isn't valid (UInterface), clearing filter.", *Property->GetFullName());
 				RequiredInterface = nullptr;
 			}
 		}

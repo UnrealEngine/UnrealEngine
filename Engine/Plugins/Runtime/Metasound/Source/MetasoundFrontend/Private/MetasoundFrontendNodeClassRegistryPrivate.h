@@ -4,12 +4,13 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
-#include "Misc/TransactionallySafeCriticalSection.h"
-#include "Tasks/Pipe.h"
-
+#include "Interfaces/IPluginManager.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendRegistryTransaction.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
+#include "Tasks/Pipe.h"
+
 
 struct FMetasoundFrontendDocument; 
 
@@ -34,13 +35,8 @@ namespace Metasound::Frontend
 	public:
 		virtual ~INodeTemplateRegistryEntry() = default;
 
-		/** Return FNodeClassInfo for the node class.
-		 *
-		 * Implementations of method should avoid any expensive operations
-		 * (e.g. loading from disk, allocating memory) as this method is called
-		 * frequently when querying nodes.
-		 */
-		virtual const FNodeClassInfo& GetClassInfo() const = 0;
+		UE_DEPRECATED(5.8, "Use GetFrontendClass() instead")
+		virtual const FNodeClassInfo& GetClassInfo() const;
 
 		/** Return a FMetasoundFrontendClass which describes the node. */
 		virtual const FMetasoundFrontendClass& GetFrontendClass() const = 0;
@@ -89,27 +85,28 @@ namespace Metasound::Frontend
 #if WITH_EDITORONLY_DATA
 		virtual bool RegisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo) override;
 		virtual bool UnregisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo) override;
+		virtual FName GetOwningPluginName(const FNodeClassRegistryKey& InKey) const override;
+		virtual FName GetOwningModuleName(const FNodeClassRegistryKey& InKey) const override;
 
-		virtual bool RegisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeUpdateTransformKey, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform) override;
-		virtual bool RegisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeUpdateTransformKeys, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform) override;
+		virtual void RegisterCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion, const TSharedRef<const FBaseNodeUpdateTransform>& InTransform) override;
+	
+		virtual bool UnregisterCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion) override;
 
-		// Unregister the association between a class name and version and a node update transform. 
-		// If other class name/versions are still associated with the transform, it will remain in the registry with that association 
-		virtual bool UnregisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeUpdateTransformKey) override;
-		virtual bool UnregisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeUpdateTransformKeys) override;
-
-		virtual TSharedPtr<const INodeUpdateTransform> FindNodeUpdateTransform(const FNodeClassRegistryKey& InUpdateKey) const override;
+		virtual const TSharedPtr<const FBaseNodeUpdateTransform> FindCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion) const override;
 #endif // if WITH_EDITORONLY_DATA
 
 		virtual bool IsNodeRegistered(const FNodeClassRegistryKey& InKey) const override;
 		virtual bool IsGraphRegistered(const FGraphRegistryKey& InKey) const override;
 
-		virtual bool RegisterConversionNode(const FConverterNodeClassRegistryKey& InNodeKey, const FConverterNodeInfo& InNodeInfo) override;
+		virtual bool RegisterConversionNode(const FConverterNodeClassRegistryKey& InConversionKey, const FConverterNodeInfo& InNodeInfo) override;
+		virtual bool UnregisterConversionNode(const FConverterNodeClassRegistryKey& InConversionKey, const FNodeClassRegistryKey& InNodeKey) override;
 
+		UE_DEPRECATED(5.8, "Use Metasound::Frontend::ISearchEngine instead.")
 		virtual void IterateRegistry(FIterateMetasoundFrontendClassFunction InIterFunc, EMetasoundFrontendClassType InClassType = EMetasoundFrontendClassType::Invalid) const override;
 
 		// Find Frontend class data.
 		virtual bool FindDefaultVertexInterface(const FNodeClassRegistryKey& InKey, FVertexInterface& OutVertexInterface) const override;
+		virtual bool FindClassInterface(const FNodeClassRegistryKey& InKey, FClassInterface& OutClassInterface) const override;
 		
 		virtual bool FindFrontendClassFromRegistered(const FNodeClassRegistryKey& InKey, FMetasoundFrontendClass& OutClass) const override;
 
@@ -123,15 +120,17 @@ namespace Metasound::Frontend
 		virtual bool FindOutputNodeRegistryKeyForDataType(const FName& InDataTypeName, const EMetasoundFrontendVertexAccessType InAccessType, FNodeClassRegistryKey& OutKey) override;
 
 		// Create a new instance of a C++ implemented node from the registry.
-		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
-		virtual TUniquePtr<Metasound::INode> CreateNode(const FNodeClassRegistryKey& InKey, const Metasound::FNodeInitData& InInitData) const override;
-
-		// Create a new instance of a C++ implemented node from the registry.
 		virtual TUniquePtr<Metasound::INode> CreateNode(const FNodeClassRegistryKey& InKey, Metasound::FNodeData InNodeData) const override;
 
 		// Returns a list of possible nodes to use to convert from FromDataType to ToDataType.
 		// Returns an empty array if none are available.
 		virtual TArray<FConverterNodeInfo> GetPossibleConverterNodes(const FName& FromDataType, const FName& ToDataType) override;
+
+		// Cancels async graphs contained in the given directory and waits for all
+		// associated unregistration tasks associated with the given plugin to complete
+		// such that subsequent call to GC all remaining plugin-specific content is not
+		// being blocked by in-flight registration tasks.
+		void NotifyPluginUnmounted(IPlugin& Plugin);
 
 		// Register a graph from an IMetaSoundDocumentInterface
 		FGraphRegistryKey RegisterGraph(const TScriptInterface<IMetaSoundDocumentInterface>& InDocumentInterface, TArrayView<const FGuid> InPageOrder);
@@ -153,9 +152,12 @@ namespace Metasound::Frontend
 			UE::Tasks::FTask Task;
 			FTopLevelAssetPath AssetPath;
 			int32 RegistrationTaskID = 0;
+			const TScriptInterface<IMetaSoundDocumentInterface> RegistryDocInterface;
+
+			TSharedPtr<UE::Tasks::FCancellationToken> CancellationToken;
 		};
 
-		void BuildAndRegisterGraphFromDocument(const FMetasoundFrontendDocument& InDocument, const FProxyDataCache& InProxyDataCache, FNodeClassInfo&& InNodeClassInfo, const FGraphRegistryKey& InGraphRegistryKey, TArrayView<const FGuid> InPageOrder);
+		void BuildAndRegisterGraphFromDocument(const FMetasoundFrontendDocument& InDocument, const FProxyDataCache& InProxyDataCache, const FGraphRegistryKey& InGraphRegistryKey, TArrayView<const FGuid> InPageOrder);
 
 		void AddRegistrationTask(const FGraphRegistryKey& InKey, FActiveRegistrationTaskInfo&& TaskInfo);
 		void RemoveRegistrationTask(const FGraphRegistryKey& InKey, int32 InRegistrationTaskID, FNodeClassRegistryTransaction::ETransactionType TransactionType);
@@ -168,7 +170,7 @@ namespace Metasound::Frontend
 		// indicating async registration/unregistration task(s) are no longer depending on it.
 		void RemoveDocumentReference(TScriptInterface<IMetaSoundDocumentInterface> DocumentInterface);
 
-		bool UnregisterNodeInternal(const FNodeClassRegistryKey& InKey, FNodeClassInfo* OutClassInfo = nullptr);
+		bool UnregisterNodeInternal(const FNodeClassRegistryKey& InKey);
 		FNodeClassRegistryKey RegisterNodeInternal(TUniquePtr<INodeClassRegistryEntry>&& InEntry);
 
 		static FNodeClassRegistry* LazySingleton;
@@ -187,6 +189,7 @@ namespace Metasound::Frontend
 
 		const INodeTemplateRegistryEntry* FindNodeTemplateEntry(const FNodeClassRegistryKey& InKey) const;
 
+		bool IsCustomNodeUpdateTransformWellFormed(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion, const TSharedRef<const FBaseNodeUpdateTransform>& InTransform);
 
 		// This buffer is used to enqueue nodes and datatypes to register when the module has been initialized,
 		// in order to avoid bad behavior with ensures, logs, etc. on static initialization.
@@ -202,7 +205,9 @@ namespace Metasound::Frontend
 
 #if WITH_EDITORONLY_DATA
 		TMultiMap<FNodeClassRegistryKey, FNodeMigrationInfo> NodeMigrations;
-		TMap<FNodeClassRegistryKey, TSharedRef<const INodeUpdateTransform>> NodeUpdateTransforms;
+		// Custom node update transforms
+		using FMajorNodeUpdateTransformKey = TPair<const FMetasoundFrontendClassName, int32 /*MajorVersion*/>;
+		TMap<FMajorNodeUpdateTransformKey, TSharedRef<const FBaseNodeUpdateTransform>> CustomNodeUpdateTransforms;
 #endif
 
 		// Registry in which we keep all information about dynamically-generated templated nodes via in C++.

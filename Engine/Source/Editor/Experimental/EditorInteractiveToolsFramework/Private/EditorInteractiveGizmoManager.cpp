@@ -3,6 +3,7 @@
 
 #include "EditorInteractiveGizmoManager.h"
 
+#include "ContextObjectStore.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "EditorInteractiveGizmoConditionalBuilder.h"
@@ -23,6 +24,7 @@
 #include "Templates/Casts.h"
 #include "ToolContextInterfaces.h"
 #include "TransformGizmoEditorSettings.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorGizmos/TransformGizmo.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorInteractiveGizmoManager)
@@ -30,6 +32,8 @@
 class FCanvas;
 
 #define LOCTEXT_NAMESPACE "UEditorInteractiveGizmoManager"
+
+DEFINE_LOG_CATEGORY_STATIC(LogEditorInteractiveGizmoManager, Log, All);
 
 namespace GizmoManagerLocals
 {
@@ -40,23 +44,69 @@ namespace GizmoManagerLocals
 
 bool UEditorInteractiveGizmoManager::UsesNewTRSGizmos()
 {
-	if (const UTransformGizmoEditorSettings* TransformGizmoEditorSettings = GetDefault<UTransformGizmoEditorSettings>())
-	{
-		return TransformGizmoEditorSettings->UsesNewTRSGizmo();
-	}
-
-	return false;
+	return GetTransformGizmoVersion() >= 1;
 }
 
 void UEditorInteractiveGizmoManager::SetUsesNewTRSGizmos(const bool bUseNewTRSGizmos)
 {
-	if (UTransformGizmoEditorSettings* const TransformGizmoEditorSettings = GetMutableDefault<UTransformGizmoEditorSettings>())
+	constexpr int32 LegacyGizmoVersion = 0;
+	constexpr int32 NewGizmoVersion = 2;
+	SetTransformGizmoVersion(bUseNewTRSGizmos ? NewGizmoVersion : LegacyGizmoVersion);
+}
+
+int32 UEditorInteractiveGizmoManager::GetTransformGizmoVersion()
+{
+	if (const UTransformGizmoEditorSettings* Settings = GetDefault<UTransformGizmoEditorSettings>())
 	{
-		if (bUseNewTRSGizmos != TransformGizmoEditorSettings->UsesNewTRSGizmo())
+		if (Settings->UsesNewTRSGizmo())
 		{
-			TransformGizmoEditorSettings->SetUseExperimentalGizmo(bUseNewTRSGizmos);
+			return 2; // New/5.8
+		}
+
+		if (Settings->UsesExperimentalGizmo())
+		{
+			return 1; // New/Experimental
 		}
 	}
+
+	return 0; // Legacy
+}
+
+void UEditorInteractiveGizmoManager::SetTransformGizmoVersion(const int32 InVersion)
+{
+	if (GetTransformGizmoVersion() == InVersion)
+	{
+		return;
+	}
+
+	if (!FMath::IsWithinInclusive(InVersion, 0, 2))
+	{
+		UE_LOGF(LogEditorInteractiveGizmoManager, Error, "Invalid GizmoVersion %d, expected value between 0 and 2 inclusive. No changes applied.", InVersion);
+		return;
+	}
+
+	if (UTransformGizmoEditorSettings* Settings = GetMutableDefault<UTransformGizmoEditorSettings>())
+	{
+		const bool bUseExperimentalGizmo = InVersion == 1;
+		const bool bUseNew58Gizmo = InVersion == 2;
+
+		// Ordering is important here, so we consider what transitions to what
+
+		const bool bFromExperimentalToNew = GetTransformGizmoVersion() == 1 && bUseNew58Gizmo;
+
+		if (bFromExperimentalToNew)
+		{
+			Settings->SetUseExperimentalGizmo(bUseExperimentalGizmo);
+			Settings->SetUseNewTRSGizmo(bUseNew58Gizmo);	
+		}
+		else // bFromNewToExperimental or Legacy
+		{
+			Settings->SetUseNewTRSGizmo(bUseNew58Gizmo);
+			Settings->SetUseExperimentalGizmo(bUseExperimentalGizmo);
+		}
+	}
+
+	// If legacy is specified, the two above will have been disabled, leaving us with legacy enabled
 }
 
 UEditorInteractiveGizmoManager::FOnUsesNewTRSGizmosChanged& UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate()
@@ -84,7 +134,7 @@ const TOptional<FGizmosParameters>& UEditorInteractiveGizmoManager::GetDefaultGi
 		GizmoManagerLocals::OptDefaultParameters = TransformGizmoEditorSettings->GizmosParameters;
 	}
 
-	static const TOptional<FGizmosParameters> Invalid;
+	static TOptional<FGizmosParameters> Invalid;
 	return GizmoManagerLocals::OptDefaultParameters.IsSet() ? GizmoManagerLocals::OptDefaultParameters : Invalid;
 }
 
@@ -93,8 +143,7 @@ bool UEditorInteractiveGizmoManager::IsExplicitModeEnabled()
 	return GetDefaultGizmosParameters().IsSet() ? GetDefaultGizmosParameters()->bEnableExplicit : false;
 }
 
-UEditorInteractiveGizmoManager::UEditorInteractiveGizmoManager() :
-	UInteractiveGizmoManager()
+UEditorInteractiveGizmoManager::UEditorInteractiveGizmoManager()
 {
 	Registry = NewObject<UEditorInteractiveGizmoRegistry>();
 	bShowEditorGizmos = UsesNewTRSGizmos();
@@ -106,22 +155,27 @@ void UEditorInteractiveGizmoManager::InitializeWithEditorModeManager(IToolsConte
 	Super::Initialize(QueriesAPIIn, TransactionsAPIIn, InputRouterIn);
 	EditorModeManager = InEditorModeManager;
 
-	UModeManagerInteractiveToolsContext* InteractiveToolsContext = EditorModeManager->GetInteractiveToolsContext();
-	check(InteractiveToolsContext);
-
-	EditorModeManager->OnEditorModeIDChanged().AddUObject(this, &UEditorInteractiveGizmoManager::OnEditorModeChanged);
-
-	if (InteractiveToolsContext)
+	if (UModeManagerInteractiveToolsContext* InteractiveToolsContext = EditorModeManager->GetInteractiveToolsContext())
 	{
+		// @note: this doesn't re-register if a snapping manager already exists
 		UE::Editor::Gizmos::RegisterSceneSnappingManager(InteractiveToolsContext);
 	}
 }
 
 void UEditorInteractiveGizmoManager::Shutdown()
 {
+	// Only the ModeManager-level GizmoManager should deregister the snapping manager.
+	// Per-mode GizmoManagers must not touch it - their Shutdown() runs deferred (after the
+	// next mode has already entered), which would remove the snapping manager out from under it.
 	if (EditorModeManager)
 	{
-		EditorModeManager->OnEditorModeIDChanged().RemoveAll(this);
+		if (UModeManagerInteractiveToolsContext* InteractiveToolsContext = EditorModeManager->GetInteractiveToolsContext())
+		{
+			if (InteractiveToolsContext->GizmoManager == this)
+			{
+				UE::Editor::Gizmos::DeregisterSceneSnappingManager(InteractiveToolsContext);
+			}
+		}
 	}
 
 	Registry->Shutdown();
@@ -162,22 +216,6 @@ UTransformGizmo* UEditorInteractiveGizmoManager::FindDefaultTransformGizmo() con
 	return Cast<UTransformGizmo>( FindGizmoByInstanceIdentifier(TransformInstanceIdentifier()) );
 }
 
-void UEditorInteractiveGizmoManager::OnEditorModeChanged(const FName& InModeID, bool bInIsEnteringMode)
-{
-	// When a mode is switched, shutdown is called after initializing the other mode.
-	// When the system is shared between modes (ie. snapping), this can de-register the snapping AFTER being registered in init
-	// This callback allows us to de-register things before the other mode registers
-
-	// Only execute on exit (not enter)
-	if (!bInIsEnteringMode && EditorModeManager)
-	{
-		if (const UModeManagerInteractiveToolsContext* InteractiveToolsContext = EditorModeManager->GetInteractiveToolsContext())
-		{
-			UE::Editor::Gizmos::DeregisterSceneSnappingManager(InteractiveToolsContext);
-		}
-	}
-}
-
 bool UEditorInteractiveGizmoManager::DestroyEditorGizmo(UInteractiveGizmo* Gizmo)
 {
 	auto Pred = [Gizmo](const FActiveEditorGizmo& ActiveEditorGizmo) {return ActiveEditorGizmo.Gizmo == Gizmo; };
@@ -188,11 +226,9 @@ bool UEditorInteractiveGizmoManager::DestroyEditorGizmo(UInteractiveGizmo* Gizmo
 
 	OnGizmosParametersChangedDelegate().RemoveAll(Gizmo);
 	
-	InputRouter->ForceTerminateSource(Gizmo);
+	InputRouter->DeregisterSource(Gizmo);
 
 	Gizmo->Shutdown();
-
-	InputRouter->DeregisterSource(Gizmo);
 
 	ActiveEditorGizmos.RemoveAll(Pred);
 
@@ -276,42 +312,77 @@ bool UEditorInteractiveGizmoManager::GetShowEditorGizmosForView(IToolsContextRen
 	return bShowEditorGizmos && bEngineShowFlagsModeWidget;
 }
 
-void UEditorInteractiveGizmoManager::UpdateActiveEditorGizmos()
+bool UEditorInteractiveGizmoManager::AreEditorGizmosAllowed() const
 {
-	const bool bEnableEditorGizmos = UsesNewTRSGizmos();
-	if (!bEnableEditorGizmos)
+	return bAllowEditorGizmos && UsesNewTRSGizmos();
+}
+
+void UEditorInteractiveGizmoManager::SetAllowEditorGizmos(bool bInAllowed)
+{
+	if (bAllowEditorGizmos != bInAllowed)
 	{
-		if (bShowEditorGizmos)
+		bAllowEditorGizmos = bInAllowed;
+		
+		if (UContextObjectStore* Store = GetContextObjectStore())
 		{
-			if (UTransformGizmo* Gizmo = FindDefaultTransformGizmo())
+			if (UEditorTransformGizmoContextObject* GizmoContext = Store->FindContext<UEditorTransformGizmoContextObject>())
 			{
-				DestroyGizmo(Gizmo);
+				GizmoContext->SetGizmosEnabled(AreEditorGizmosAllowed());
 			}
-			DestroyAllEditorGizmos();
 		}
 		
-		bShowEditorGizmos = false;
+		UpdateActiveEditorGizmos();
+	}
+}
+
+bool UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(const FEditorModeTools* ModeTools)
+{
+	if (ModeTools && ModeTools->SupportsViewportITF())
+	{
+		if (const UModeManagerInteractiveToolsContext* Context = ModeTools->GetInteractiveToolsContext())
+		{
+			if (const UEditorInteractiveGizmoManager* GizmoManager = Cast<UEditorInteractiveGizmoManager>(Context->GizmoManager))
+			{
+				return GizmoManager->AreEditorGizmosAllowed();
+			}
+		}
+	}
+
+	return false;
+}
+
+void UEditorInteractiveGizmoManager::UpdateActiveEditorGizmos()
+{
+	if (!AreEditorGizmosAllowed())
+	{
+		if (UTransformGizmo* Gizmo = FindDefaultTransformGizmo())
+		{
+			DestroyGizmo(Gizmo);
+		}
+		
+		if (bShowEditorGizmos)
+		{
+			DestroyAllEditorGizmos();
+			bShowEditorGizmos = false;
+		}
+		
 		return;
 	}
 	
-	
-	const bool bEditorModeToolsSupportsWidgetDrawing = EditorModeManager ? EditorModeManager->GetShowWidget() : true;
-	const bool bNewShowEditorGizmos = bEditorModeToolsSupportsWidgetDrawing && bEnableEditorGizmos;
+	const bool bGizmosShouldBeVisible = EditorModeManager ? EditorModeManager->GetShowWidget() : true;
 
-	if (bShowEditorGizmos != bNewShowEditorGizmos)
+	if (UTransformGizmo* Gizmo = FindDefaultTransformGizmo())
 	{
-		bShowEditorGizmos = bNewShowEditorGizmos;
-
-		if (UTransformGizmo* Gizmo = FindDefaultTransformGizmo())
+		if (Gizmo->bVisible != bGizmosShouldBeVisible)
 		{
-			Gizmo->SetVisibility(bShowEditorGizmos ? bEditorModeToolsSupportsWidgetDrawing : false);
-
-			if (!bEnableEditorGizmos)
-			{
-				DestroyGizmo(Gizmo);	
-			}
+			Gizmo->SetVisibility(bGizmosShouldBeVisible);
 		}
+	}
 
+	if (bShowEditorGizmos != bGizmosShouldBeVisible)
+	{
+		bShowEditorGizmos = bGizmosShouldBeVisible;
+		
 		if (!bShowEditorGizmos)
 		{
 			DestroyAllEditorGizmos();

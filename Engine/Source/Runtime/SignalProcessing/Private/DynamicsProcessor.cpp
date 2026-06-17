@@ -230,7 +230,7 @@ namespace Audio
 			const int32 MaxNumDelayFrames = FMath::Max(1, FMath::CeilToInt(MaxLookaheadMsec * SampleRate / 1000.0f));
 			const int32 NumDelayFrames = GetNumDelayFrames();
 
-			LookaheadDelay.Reset();
+			LookaheadDelay.Reset(InNumChannels);
 
 			for (int32 Channel = 0; Channel < InNumChannels; ++Channel)
 			{
@@ -375,8 +375,15 @@ namespace Audio
 
 	void FDynamicsProcessor::ProcessAudio(const float* const* const InBuffers, const int32 InNumFrames, float* const* OutBuffers, const float* const* const InKeyBuffers, float* const* OutEnvelopes)
 	{
-		// we need this test because we are going to use the output buffer as our scratch pad for key processing!
-		check(GetKeyNumChannels() <= GetNumChannels()); 
+		// There are rare cases where the number of output channels is mutated but the key count is
+		// not (such as during device swap, adding & removing endpoints such as controllers, etc.).
+		// For now, ensure key number of channels matches that of the output number of channels.
+		const int32 NumChannels = GetNumChannels();
+		if (GetKeyNumChannels() > NumChannels)
+		{
+			SetKeyNumChannels(NumChannels);
+		}
+
 		ProcessAudioDeinterleaveInternal(InBuffers, InNumFrames, OutBuffers, InKeyBuffers, OutEnvelopes);
 	}
 
@@ -446,6 +453,7 @@ namespace Audio
 			// apply detector gain to key
 			Audio::ArrayMultiplyByConstant(TArrayView<const float>(KeySources[Channel], InNumFrames), DetectorGain, TArrayView<float>(KeyWorkBuffers[Channel], InNumFrames));
 			// EnvelopeFollow key
+			TRACE_CPUPROFILER_EVENT_SCOPE(FDynamicsProcessor::ProcessAudioDeinterleaveInternal_EnvFollower);
 			EnvFollower[Channel].ProcessBuffer(KeyWorkBuffers[Channel], InNumFrames, OutEnvelopes[Channel]);
 		}
 

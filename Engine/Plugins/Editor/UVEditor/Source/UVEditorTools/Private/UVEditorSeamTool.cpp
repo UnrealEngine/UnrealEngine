@@ -577,7 +577,6 @@ void UUVEditorSeamTool::Shutdown(EToolShutdownType ShutdownType)
 	{
 		// TODO: Arguably the live preview input router should do this for us before Shutdown(), but
 		// we don't currently have support for that...
-		LivePreviewInputRouter->ForceTerminateSource(LivePreviewBehaviorSource);
 		LivePreviewInputRouter->DeregisterSource(LivePreviewBehaviorSource);
 	}
 
@@ -1292,7 +1291,7 @@ void UUVEditorSeamTool::RecordAnalytics()
 	{
 		for (const FAnalyticsEventAttribute& Attr : Attributes)
 		{
-			UE_LOG(LogGeometry, Log, TEXT("Debug %s.%s = %s"), *UVEditorAnalyticsEventName(TEXT("SeamTool")), *Attr.GetName(), *Attr.GetValue());
+			UE_LOGF(LogGeometry, Log, "Debug %ls.%ls = %ls", *UVEditorAnalyticsEventName(TEXT("SeamTool")), *Attr.GetName(), *Attr.GetValue());
 		}
 	}
 }

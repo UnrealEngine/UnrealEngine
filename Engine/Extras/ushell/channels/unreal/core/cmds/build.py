@@ -90,6 +90,7 @@ class _Builder(object):
 #-------------------------------------------------------------------------------
 class _PrettyPrinter(prettyprinter.Printer):
     def __init__(self, logger):
+        super().__init__()
         self._source_re = re.compile(r"^(\s+\[[0-9/]+\]\s+|)([^ ]+\.[a-z]+)")
         self._error_re = re.compile("([Ee]rror:|ERROR|Exception: |error LNK|error C)")
         self._warning_re = re.compile("(warning [CV]|[Ww]arning: |note:)")
@@ -449,6 +450,7 @@ class Editor(_BuildCmd, unrealcmd.MultiPlatformCmd):
     """ Builds the editor. By default the current host platform is targeted. This
     can be overridden using the '--platform' option to cross-compile the editor."""
     variant     = _BuildCmd._variant
+    only        = unrealcmd.Opt(False, "Only the editor - infer all the --no* options")
     noscw       = unrealcmd.Opt(False, "Skip building ShaderCompileWorker")
     nopak       = unrealcmd.Opt(False, "Do not build UnrealPak")
     nointworker = unrealcmd.Opt(False, "Exclude the implicit InterchangeWorker dependency")
@@ -471,6 +473,7 @@ class Editor(_BuildCmd, unrealcmd.MultiPlatformCmd):
 
         editor_only = self.is_constrained_build() # i.e. single file or module
         editor_only |= bool(self.args.analyze)
+        editor_only |= self.args.only
         if not editor_only:
             targets_to_add = []
             if not self.args.noscw:

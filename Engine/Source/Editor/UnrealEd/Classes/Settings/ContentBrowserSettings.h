@@ -64,6 +64,10 @@ public:
 	/** Enables the rendering of Material Instance thumbnail previews */
 	UPROPERTY(EditAnywhere, config, Category = ContentBrowser)
 	bool bEnableRealtimeMaterialInstanceThumbnails = true;
+	
+	/** Display hint text of keys pressed in content browser in bottom right of the asset view, used to find item by name in a folder */
+	UPROPERTY(Config, EditAnywhere, Category = ContentBrowser)
+	bool bDisplayQuickJumpText = false;
 
 	/** Displays collections in the Collections window that were excluded by project settings */
 	UPROPERTY(Config, EditAnywhere, Category=Collections, meta = (DisplayName="Display excluded collections in Content Browser"))

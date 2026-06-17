@@ -74,7 +74,7 @@ namespace UE::ConcertSyncClient::Replication
 
 	TFuture<FJoinReplicatedSessionResult> FReplicationManagerState_Connected::JoinReplicationSession(FJoinReplicatedSessionArgs Args)
 	{
-		UE_LOG(LogConcert, Warning, TEXT("JoinReplicationSession requested while already in a session"));
+		UE_LOGF(LogConcert, Warning, "JoinReplicationSession requested while already in a session");
 		return MakeFulfilledPromise<FJoinReplicatedSessionResult>(FJoinReplicatedSessionResult{ EJoinReplicationErrorCode::AlreadyInSession }).GetFuture();
 	}
 
@@ -147,7 +147,7 @@ namespace UE::ConcertSyncClient::Replication
 		
 		if (EnumHasAllFlags(Args.QueryFlags, EConcertQueryClientStreamFlags::SkipAuthority | EConcertQueryClientStreamFlags::SkipStreamInfo | EConcertQueryClientStreamFlags::SkipFrequency ))
 		{
-			UE_LOG(LogConcert, Warning, TEXT("Request QueryClientInfo is pointless because SkipAuthority and SkipStreamInfo are both set. Returning immediately..."));
+			UE_LOGF(LogConcert, Warning, "Request QueryClientInfo is pointless because SkipAuthority and SkipStreamInfo are both set. Returning immediately...");
 			return MakeFulfilledPromise<FConcertReplication_QueryReplicationInfo_Response>().GetFuture();
 		}
 		
@@ -429,7 +429,7 @@ namespace UE::ConcertSyncClient::Replication
 			const FSoftObjectPath& ReplicatedObject = TakeAuthority.Key;
 			FConcertStreamArray ReplicatedStreams = TakeAuthority.Value;
 			
-			UE_CLOG(ReplicatedStreams.StreamIds.IsEmpty(), LogConcert, Warning, TEXT("Your FConcertReplication_ChangeAuthority_Request::TakeAuthority request contained empty stream ID array for object %s"), *ReplicatedObject.ToString());
+			UE_CLOGF(ReplicatedStreams.StreamIds.IsEmpty(), LogConcert, Warning, "Your FConcertReplication_ChangeAuthority_Request::TakeAuthority request contained empty stream ID array for object %ls", *ReplicatedObject.ToString());
 			const FConcertStreamArray* RejectedStreams = RejectedObjects.Find(ReplicatedObject);
 			if (RejectedStreams)
 			{
@@ -488,7 +488,7 @@ namespace UE::ConcertSyncClient::Replication
 		
 		if (!ensureMsgf(Stream, TEXT("Caller of GetObjectFrequencySettings is trying to send an object that is not registered with the client")))
 		{
-			UE_LOG(LogConcert, Warning, TEXT("Requested frequency settings for unknown stream %s and object %s"), *Object.StreamId.ToString(), *Object.Object.ToString());
+			UE_LOGF(LogConcert, Warning, "Requested frequency settings for unknown stream %ls and object %ls", *Object.StreamId.ToString(), *Object.Object.ToString());
 			return {};
 		}
 		

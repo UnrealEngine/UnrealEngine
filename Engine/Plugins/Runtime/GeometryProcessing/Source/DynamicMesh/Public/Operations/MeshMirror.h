@@ -29,7 +29,7 @@ public:
 		, PlaneNormal(Normal)
 	{
 	}
-	virtual ~FMeshMirror() {}
+	virtual ~FMeshMirror() = default;
 
 	FDynamicMesh3* Mesh;
 	FVector3d PlaneOrigin;

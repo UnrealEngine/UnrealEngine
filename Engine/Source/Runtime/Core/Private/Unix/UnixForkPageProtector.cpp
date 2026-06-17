@@ -3,8 +3,11 @@
 #include "Unix/UnixForkPageProtector.h"
 
 #if COMPILE_FORK_PAGE_PROTECTOR
+#include "CoreGlobals.h"
 #include "HAL/PlatformStackWalk.h"
+#include "Hash/CityHash.h"
 #include "Misc/Fork.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Unix/UnixPlatformFile.h"
@@ -532,8 +535,8 @@ void FForkPageProtector::ProtectMemoryRegions()
 		return;
 	}
 
-	UE_LOG(LogHAL, Warning, TEXT("Protect Page Finder has been enabled and is about to protect pages. Output location:"));
-	UE_LOG(LogHAL, Warning, TEXT("'%s'"), *FPaths::ConvertRelativePathToFull(GetOutputFileLocation()));
+	UE_LOGF(LogHAL, Warning, "Protect Page Finder has been enabled and is about to protect pages. Output location:");
+	UE_LOGF(LogHAL, Warning, "'%ls'", *FPaths::ConvertRelativePathToFull(GetOutputFileLocation()));
 
 	// Setup our new signal handler before we protect *any* pages
 	if (!bSetupSignalHandler)

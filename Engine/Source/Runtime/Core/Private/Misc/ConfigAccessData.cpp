@@ -136,7 +136,7 @@ FConfigAccessData FConfigAccessData::Parse(FStringView Text)
 	// We write out sectionnames with [] for readability; remove them if they exist.
 	if (SectionNameView.StartsWith('[')) SectionNameView.RightChopInline(1);
 	if (SectionNameView.EndsWith(']')) SectionNameView.LeftChopInline(1);
-	FName LocalSectionName = SectionNameView.Len() == 0 ? NAME_None : FName(SectionNameView, NAME_NO_NUMBER);
+	FName LocalSectionName = SectionNameView.Len() == 0 ? NAME_None : FName(SectionNameView, NAME_NO_NUMBER_INTERNAL);
 	FName LocalValueName = ValueNameStr.Len() == 0 ? NAME_None : FName(ValueNameStr);
 
 	Result.ConfigPlatform = LocalConfigPlatform.GetComparisonIndex();

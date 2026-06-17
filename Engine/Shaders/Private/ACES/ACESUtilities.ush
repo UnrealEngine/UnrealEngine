@@ -59,6 +59,11 @@ float sdiv(float a, float b)
     return b == 0.0 ? 0.0 : a / b;
 }
 
+float satan2(float y, float x)
+{
+    return (x == 0.0 && y == 0.0) ? 0.0 : atan2(y, x);
+}
+
 #else // UE_ACES_SAFE_FUNCTIONS
 
 #define spow pow
@@ -67,5 +72,7 @@ float sdiv(float a, float b)
 {
     return a / b;
 }
+
+#define satan2 atan2
 
 #endif // UE_SAFE_FUNCTIONS_SLOW

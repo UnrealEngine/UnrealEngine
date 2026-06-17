@@ -6,14 +6,19 @@
 #include "RigVMModel/Nodes/RigVMLibraryNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionEntryNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionReturnNode.h"
+#include "RigVMFunctions/Execution/RigVMFunction_BreakLoop.h"
+#include "RigVMFunctions/Execution/RigVMFunction_ContinueLoop.h"
 #include "UObject/Package.h"
 #include "UObject/ObjectSaveContext.h"
 #include "RigVMTypeUtils.h"
 #include "RigVMModel/RigVMClient.h"
+#include "RigVMDeveloperModule.h"
 
 #if WITH_EDITOR
 #include "RigVMSettings.h"
 #endif
+
+#include "ScribbleGraph.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMGraph)
 
@@ -30,6 +35,9 @@ URigVMGraph::URigVMGraph()
 void URigVMGraph::PostLoad()
 {
 	Super::PostLoad();
+
+	Nodes.Remove(nullptr);
+	Links.Remove(nullptr);
 
 	// update the bookkeeping on the links
 	for(URigVMLink* Link : Links)
@@ -51,6 +59,8 @@ void URigVMGraph::PostLoad()
 			TargetPin->Links.AddUnique(Link);
 		}
 	}
+
+	SetupScribbleGraph();
 }
 
 const TArray<URigVMNode*>& URigVMGraph::GetNodes() const
@@ -350,17 +360,25 @@ TArray<FRigVMExternalVariable> URigVMGraph::GetExternalVariables() const
 {
 	TArray<FRigVMExternalVariable> Variables;
 	
-	for(URigVMNode* Node : GetNodes())
+	for(const URigVMNode* Node : GetNodes())
 	{
-		if(URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Node))
+		if(const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
 		{
-			TArray<FRigVMExternalVariable> LibraryVariables = LibraryNode->GetExternalVariables();
-			for(const FRigVMExternalVariable& LibraryVariable : LibraryVariables)
+			const TArray<FRigVMExternalVariable> FuncRefVariables = FunctionReferenceNode->GetExternalVariables();
+			for(const FRigVMExternalVariable& FuncRefVariable : FuncRefVariables)
 			{
-				FRigVMExternalVariable::MergeExternalVariable(Variables, LibraryVariable);
+				FRigVMExternalVariable::MergeExternalVariable(Variables, FuncRefVariable);
 			}
 		}
-		else if(URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node))
+		else if(const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
+		{
+			const TArray<FRigVMExternalVariable> ContainedVariables = CollapseNode->GetExternalVariables();
+			for(const FRigVMExternalVariable& ContainedVariable : ContainedVariables)
+			{
+				FRigVMExternalVariable::MergeExternalVariable(Variables, ContainedVariable);
+			}
+		}
+		else if(const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node))
 		{
 			// Make sure it is not a local variable or input argument
 			if (VariableNode->IsExternalVariable())
@@ -397,7 +415,18 @@ TArray<FRigVMGraphVariableDescription> URigVMGraph::GetInputArguments() const
 			{
 				continue;
 			}
+			if (Pin->IsDefinedAsInputVariable())
+			{
+				continue;
+			}
 			FRigVMGraphVariableDescription Description;
+			if (const URigVMPin* ReferencedPin = EntryNode->FindReferencedPin(Pin))
+			{
+				if (const URigVMCollapseNode* CollapseNode = EntryNode->FindReferencedNode())
+				{
+					Description.Guid = CollapseNode->FindPinGuid(ReferencedPin);
+				}
+			}
 			Description.Name = Pin->GetFName();
 			Description.CPPType = Pin->GetCPPType();
 			Description.CPPTypeObject = Pin->GetCPPTypeObject();
@@ -434,6 +463,23 @@ TArray<FRigVMGraphVariableDescription> URigVMGraph::GetOutputArguments() const
 		}
 	}
 	return Outputs;
+}
+
+TArray<FRigVMGraphVariableDescription> URigVMGraph::GetInputVariables() const
+{
+	TArray<FRigVMGraphVariableDescription> InputVariables;
+	if (URigVMFunctionEntryNode* EntryNode = GetEntryNode())
+	{
+		for (URigVMPin* Pin : EntryNode->GetPins())
+		{
+			if (!Pin->IsDefinedAsInputVariable())
+			{
+				continue;
+			}
+			InputVariables.Add(Pin->GetInputVariableDescription());
+		}
+	}
+	return InputVariables;
 }
 
 URigVMSchema* URigVMGraph::GetSchema() const
@@ -614,6 +660,82 @@ bool URigVMGraph::IsNameAvailable(const FString& InName) const
 	return true;
 }
 
+bool URigVMGraph::IsNameAvailable(FName InName) const
+{
+	for (const URigVMNode* Node : Nodes)
+	{
+		if (Node->GetFName() == InName)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+TSharedPtr<FScribbleGraphData> URigVMGraph::SetupScribbleGraph(bool bCreateIfMissing)
+{
+	if (!ScribbleGraph.IsValid())
+	{
+		if (bCreateIfMissing)
+		{
+			Modify();
+			(void)ScribbleGraph.GetOrCreateDataPtr();
+		}
+		else
+		{
+			return nullptr;
+		}
+	}
+
+	TSharedPtr<FScribbleGraphData> Graph = ScribbleGraph.GetDataPtr();
+	if (!Graph.IsValid())
+	{
+		return nullptr;
+	}
+
+	Graph->OnModify().Clear();
+
+	TWeakObjectPtr<URigVMGraph> WeakThis = this;
+	Graph->OnModify().AddLambda([WeakThis]()
+	{
+		if (!WeakThis.IsValid())
+		{
+			return;
+		}
+		WeakThis->Modify();
+	});
+
+	Graph->OnGetCurrentAnchor().BindLambda([WeakThis]() -> FName
+	{
+		if (!WeakThis.IsValid())
+		{
+			return NAME_None;
+		}
+		const TArray<FName> SelectedNodes = WeakThis->GetSelectNodes();
+		if (SelectedNodes.IsEmpty())
+		{
+			return NAME_None;
+		}
+		return SelectedNodes[0];
+	});
+
+	Graph->OnResolveAnchor().BindLambda([WeakThis](const FName& InNodeName) -> TOptional<FVector2f>
+	{
+		if (!WeakThis.IsValid())
+		{
+			return {};
+		}
+		const URigVMNode* Node = WeakThis->FindNodeByName(InNodeName);
+		if (!Node)
+		{
+			return {};
+		}
+		return FVector2f(Node->GetPosition());
+	});
+
+	return Graph;
+}
+
 void URigVMGraph::PrepareCycleChecking(URigVMPin* InPin, bool bAsInput)
 {
 	TArray<URigVMLink*> LinksToSkip;
@@ -720,7 +842,8 @@ bool URigVMGraph::CanLink(URigVMPin* InSourcePin, URigVMPin* InTargetPin, FStrin
 	const URigVMNode* SourceNode = InSourcePin->GetNode();
 	const URigVMNode* TargetNode = InTargetPin->GetNode();
 
-	// check for cycling nodes dependencies before going into the AST 
+
+	// check for cycling nodes dependencies before going into the AST
 	if (AreNodesGoingToCycle(SourceNode, TargetNode))
 	{
 		if (OutFailureReason)
@@ -728,6 +851,49 @@ bool URigVMGraph::CanLink(URigVMPin* InSourcePin, URigVMPin* InTargetPin, FStrin
 			*OutFailureReason = TEXT("Cycles are not allowed.");
 		}
 		return false;
+	}
+
+	// Break/Continue Loop nodes are only meaningful inside a loop body. Reject any
+	// link into such a node unless the source pin would place the target inside a
+	// loop. Lives on the graph-level check (rather than URigVMPin::CanLink) so that
+	// paste/restore — which reattaches links one at a time and bypasses graph-level
+	// validation via bIsRestoringLinks/bSuspendASTLinkChecks in URigVMController::AddLink
+	// — is not affected by transient ordering. The compiler's FindEnclosingSlicedLoopExpr
+	// is the authoritative backstop on the fully-resolved AST.
+	if (const URigVMUnitNode* TargetUnitNode = Cast<URigVMUnitNode>(TargetNode))
+	{
+		const UScriptStruct* TargetStruct = TargetUnitNode->GetScriptStruct();
+		const bool bTargetRequiresLoopScope = TargetStruct &&
+			(TargetStruct->IsChildOf(FRigVMFunction_BreakFromLoop::StaticStruct()) ||
+			 TargetStruct->IsChildOf(FRigVMFunction_ContinueLoop::StaticStruct()));
+
+		if (bTargetRequiresLoopScope)
+		{
+			const bool bSourceIsCompletedExec =
+				InSourcePin->IsExecuteContext() &&
+				InSourcePin->GetFName() == FRigVMStruct::ForLoopCompletedPinName;
+
+			const bool bSourceIsLoopNonCompletedPin =
+				SourceNode->IsLoopNode() && !bSourceIsCompletedExec;
+
+			const bool bSourceIsInsideLoop =
+				bSourceIsLoopNonCompletedPin || SourceNode->IsWithinLoop();
+
+			if (!bSourceIsInsideLoop)
+			{
+				if (OutFailureReason)
+				{
+					const TCHAR* TargetTypeName =
+						TargetStruct->IsChildOf(FRigVMFunction_BreakFromLoop::StaticStruct())
+							? TEXT("Break From Loop")
+							: TEXT("Continue Loop");
+					*OutFailureReason = FString::Printf(
+						TEXT("%s can only be connected from inside a loop body."),
+						TargetTypeName);
+				}
+				return false;
+			}
+		}
 	}
 
 	// full check needed

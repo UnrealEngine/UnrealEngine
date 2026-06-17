@@ -415,7 +415,7 @@ void UCommonTextBlock::SetMobileFontSizeMultiplier(float InMobileFontSizeMultipl
 	{
 		MobileFontSizeMultiplier = InMobileFontSizeMultiplier;
 
-		if (CommonUIUtils::ShouldDisplayMobileUISizes())
+		if (CommonUIUtils::ShouldScaleText())
 		{
 			ApplyFontSizeMultiplier();
 		}
@@ -440,7 +440,7 @@ void UCommonTextBlock::SynchronizeProperties()
 		}
 	}
 
-	if (CommonUIUtils::ShouldDisplayMobileUISizes())
+	if (CommonUIUtils::ShouldScaleText())
 	{
 		ApplyFontSizeMultiplier();
 	}
@@ -483,7 +483,7 @@ void UCommonTextBlock::OnTextChanged()
 void UCommonTextBlock::OnFontChanged()
 {
 	Super::OnFontChanged();
-	if (CommonUIUtils::ShouldDisplayMobileUISizes())
+	if (CommonUIUtils::ShouldScaleText())
 	{
 		ApplyFontSizeMultiplier();
 	}
@@ -634,7 +634,21 @@ void UCommonTextBlock::ApplyFontSizeMultiplier() const
 	if (MyTextBlock.IsValid())
 	{
 		FSlateFontInfo FontInfo = GetFont();
-		FontInfo.Size *= GetMobileFontSizeMultiplier();
+		if (CommonUIUtils::ShouldDisplayMobileUISizes())
+		{
+			FontInfo.Size *= GetMobileFontSizeMultiplier();
+		}
+		else if (CommonUIUtils::UISmallTextScaling > 0.0f)
+		{
+			if (FontInfo.Size <= CommonUIUtils::UISmallTextScalingThresholdMax)
+			{
+				FontInfo.Size *= CommonUIUtils::UISmallTextScaling;
+			}
+		}
+		else
+		{
+			checkNoEntry();
+		}
 		MyTextBlock->SetFont(FontInfo);
 	}
 }

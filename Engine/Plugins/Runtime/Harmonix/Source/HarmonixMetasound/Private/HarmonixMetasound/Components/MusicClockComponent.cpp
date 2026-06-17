@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "HarmonixMetasound/Components/MusicClockComponent.h"
+#include "Components/AudioComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "HarmonixMetasound/Components/MetasoundMusicClockDriver.h"
+#include "HarmonixMetasound/Components/MusicClockComponent.h"
+#include "HarmonixMetasound/Components/MusicTimer.h"
 #include "HarmonixMetasound/Components/WallClockMusicClockDriver.h"
 #include "HarmonixMetasound/Subsystems/MidiClockUpdateSubsystem.h"
 #include "HarmonixMidi/MusicTimeSpan.h"
-#include "Components/AudioComponent.h"
 #include "Templates/SharedPointer.h"
-#include "GameFramework/Actor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MusicClockComponent)
 
@@ -15,19 +17,49 @@ DEFINE_LOG_CATEGORY(LogMusicClock)
 UMusicClockComponent::UMusicClockComponent()
 {
 	MakeDefaultSongMap();
-	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bCanEverTick = false;
 	bAutoActivate = false;
+	MusicTimerManager = CreateDefaultSubobject<UMusicTimerManager>(TEXT("MusicTimerManager_MusicClockComponent"));
 }
 
-UMusicClockComponent* UMusicClockComponent::CreateMetasoundDrivenMusicClock(UObject* WorldContextObject, UAudioComponent* InAudioComponent, FName MetasoundOutputPinName, bool Start)
+TNotNull<UMusicClockComponent*> UMusicClockComponent::CreateMusicClockShared(UObject* WorldContextObject, bool bPersistAcrossLevelTransition)
 {
-	UMusicClockComponent* NewClock = NewObject<UMusicClockComponent>(WorldContextObject);
-	if (!NewClock->GetOwner())
+	// Mirroring UGameplayStatics::CreateSound2D / FAudioDevice::CreateComponent:
+	// - If we have an owning actor, register with them, use them as the Outer
+	// - If not, register with the world, use the transient package as the Outer
+	// - But if we want to persist through level transitions, don't register at all
+
+	AActor* OwningActor = nullptr;
+	UWorld* World = nullptr;
+	if (!bPersistAcrossLevelTransition && WorldContextObject)
 	{
-		UE_LOG(LogMusicClock, Warning, TEXT("Can't create a music clock in a non-actor context!"));
-		return nullptr;
+		OwningActor = Cast<AActor>(WorldContextObject);
+		if (!OwningActor)
+		{
+			OwningActor = WorldContextObject->GetTypedOuter<AActor>();
+		}
+
+		World = WorldContextObject->GetWorld();
 	}
-	NewClock->RegisterComponent();
+
+	UObject* OuterToUse = OwningActor ? OwningActor : GetTransientPackageAsObject();
+	TNotNull<UMusicClockComponent*> NewClock = NewObject<UMusicClockComponent>(OuterToUse);
+
+	if (NewClock->GetOwner())
+	{
+		NewClock->RegisterComponent();
+	}
+	else if (World)
+	{
+		NewClock->RegisterComponentWithWorld(World);
+	}
+
+	return NewClock;
+}
+
+UMusicClockComponent* UMusicClockComponent::CreateMetasoundDrivenMusicClock(UObject* WorldContextObject, UAudioComponent* InAudioComponent, FName MetasoundOutputPinName, bool Start, bool bPersistAcrossLevelTransition)
+{
+	TNotNull<UMusicClockComponent*> NewClock = CreateMusicClockShared(WorldContextObject, bPersistAcrossLevelTransition);
 	NewClock->DriveMethod = EMusicClockDriveMethod::MetaSound;
 	NewClock->MetasoundOutputName = MetasoundOutputPinName;
 	NewClock->ConnectToMetasoundOnAudioComponent(InAudioComponent);
@@ -38,15 +70,9 @@ UMusicClockComponent* UMusicClockComponent::CreateMetasoundDrivenMusicClock(UObj
 	return NewClock;
 }
 
-UMusicClockComponent* UMusicClockComponent::CreateWallClockDrivenMusicClock(UObject* WorldContextObject, UMidiFile* InTempoMap, bool Start)
+UMusicClockComponent* UMusicClockComponent::CreateWallClockDrivenMusicClock(UObject* WorldContextObject, UMidiFile* InTempoMap, bool Start, bool bPersistAcrossLevelTransition)
 {
-	UMusicClockComponent* NewClock = NewObject<UMusicClockComponent>(WorldContextObject);
-	if (!NewClock->GetOwner())
-	{
-		UE_LOG(LogMusicClock, Warning, TEXT("Can't create a music clock in a non-actor context!"));
-		return nullptr;
-	}
-	NewClock->RegisterComponent();
+	TNotNull<UMusicClockComponent*> NewClock = CreateMusicClockShared(WorldContextObject, bPersistAcrossLevelTransition);
 	NewClock->ConnectToWallClockForMidi(InTempoMap);
 	if (Start)
 	{
@@ -55,16 +81,10 @@ UMusicClockComponent* UMusicClockComponent::CreateWallClockDrivenMusicClock(UObj
 	return NewClock;
 }
 
-UMusicClockComponent* UMusicClockComponent::CreateMusicClockWithSettings(UObject* WorldContextObject, TInstancedStruct<FMusicClockSettingsBase> MusicClockSettings, bool Start)
+UMusicClockComponent* UMusicClockComponent::CreateMusicClockWithSettings(UObject* WorldContextObject, TInstancedStruct<FMusicClockSettingsBase> MusicClockSettings, bool Start, bool bPersistAcrossLevelTransition)
 {
-	UMusicClockComponent* NewClock = NewObject<UMusicClockComponent>(WorldContextObject);
-	if (!NewClock->GetOwner())
-	{
-		UE_LOG(LogMusicClock, Warning, TEXT("Can't create a music clock in a non-actor context!"));
-		return nullptr;
-	}
-	NewClock->RegisterComponent();
-	
+	TNotNull<UMusicClockComponent*> NewClock = CreateMusicClockShared(WorldContextObject, bPersistAcrossLevelTransition);
+
 	if (const FMetasoundMusicClockSettings* MetasoundClockSettings = MusicClockSettings.GetPtr<FMetasoundMusicClockSettings>())
 	{
 		NewClock->DriveMethod = EMusicClockDriveMethod::MetaSound;
@@ -135,11 +155,17 @@ void UMusicClockComponent::SetDefaultTimeSignatureDenom(int Denom)
 	DefaultTimeSignatureDenom = Denom;
 }
 
-void UMusicClockComponent::EnsureClockIsValidForGameFrameFromSubsystem()
+void UMusicClockComponent::UpdateClock()
 {
 	if (ClockDriver)
 	{
-		ClockDriver->EnsureClockIsValidForGameFrame();
+		ClockDriver->UpdateClockForGameFrame();
+		MusicTimerManager->UpdateForGameFrame(ClockDriver->CurrentSongPos);
+
+		BroadcastSongPosChanges(TimebaseForBarAndBeatEvents);
+		BroadcastSeekLoopDetections(ECalibratedMusicTimebase::AudioRenderTime);
+		BroadcastSeekLoopDetections(ECalibratedMusicTimebase::ExperiencedTime);
+		BroadcastSeekLoopDetections(ECalibratedMusicTimebase::VideoRenderTime);
 	}
 }
 
@@ -160,7 +186,7 @@ void UMusicClockComponent::CreateClockDriver()
 
 	if (!ClockDriver)
 	{
-		UE_LOG(LogMusicClock, Error, TEXT("Failed to create clock driver as configured for component '%s', falling back to wall clock"), *GetNameSafe(this));
+		UE_LOGF(LogMusicClock, Error, "Failed to create clock driver as configured for component '%ls', falling back to wall clock", *GetNameSafe(this));
 		ConnectToWallClock();
 	}
 }
@@ -218,14 +244,14 @@ void UMusicClockComponent::ConnectToCustomClock()
 	const FMusicClockSettingsBase* Settings = MusicClockSettings.GetPtr<FMusicClockSettingsBase>();
 	if (!Settings)
 	{
-		UE_LOG(LogMusicClock, Error, TEXT("Invalid settings for custom clock driver on component '%s'"), *GetNameSafe(this));
+		UE_LOGF(LogMusicClock, Error, "Invalid settings for custom clock driver on component '%ls'", *GetNameSafe(this));
 		return;
 	}
 
 	ClockDriver = Settings->MakeInstance(this);
 	if (!ClockDriver)
 	{
-		UE_LOG(LogMusicClock, Error, TEXT("Failed to create custom clock driver on component '%s'"), *GetNameSafe(this));
+		UE_LOGF(LogMusicClock, Error, "Failed to create custom clock driver on component '%ls'", *GetNameSafe(this));
 		return;
 	}
 
@@ -359,30 +385,13 @@ void UMusicClockComponent::BeginDestroy()
 	DisconnectFromClockDriver();
 }
 
-void UMusicClockComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
-{
-	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	TickComponentInternal();
-}
-
-void UMusicClockComponent::TickComponentInternal()
-{
-	if (GetState() == EMusicClockState::Running)
-	{
-		BroadcastSongPosChanges(TimebaseForBarAndBeatEvents);
-		BroadcastSeekLoopDetections(ECalibratedMusicTimebase::AudioRenderTime);
-		BroadcastSeekLoopDetections(ECalibratedMusicTimebase::ExperiencedTime);
-		BroadcastSeekLoopDetections(ECalibratedMusicTimebase::VideoRenderTime);
-	}
-}
-
 void UMusicClockComponent::SetTempoMapForWallClock(UMidiFile* InTempoMap)
 {
 	ensure(GetState() == EMusicClockState::Stopped);
 	TempoMap = InTempoMap;
 	if (ClockDriver)
 	{
-		UE_LOG(LogMusicClock, Log, TEXT("Tempo Maps have changed! Clock requires restart"));
+		UE_LOGF(LogMusicClock, Log, "Tempo Maps have changed! Clock requires restart");
 	}
 }
 
@@ -431,6 +440,11 @@ void UMusicClockComponent::GetCurrentTimeSignature(int& OutNumerator, int& OutDe
 		OutNumerator = ClockDriver->TimeSignatureNum;
 		OutDenominator = ClockDriver->TimeSignatureDenom;
 	}
+}
+
+FTimeSignature UMusicClockComponent::GetCurrentTimeSignatureStruct() const
+{
+	return ClockDriver ? FTimeSignature(ClockDriver->TimeSignatureNum, ClockDriver->TimeSignatureDenom) : FTimeSignature(0, 0);
 }
 
 float UMusicClockComponent::GetCurrentBarsPerSecond() const
@@ -640,6 +654,12 @@ float UMusicClockComponent::BeatToMs(float Beat) const
 	return GetSongMaps().GetMsAtBeat(Beat);
 }
 
+float UMusicClockComponent::MsToBeat(float Ms) const
+{
+	// "BeatAt" is one indexed, so we have to subtract one.
+	return GetSongMaps().GetFractionalBeatAtMs(Ms) - 1.0f;
+}
+
 float UMusicClockComponent::GetMsPerBeatAtMs(float Ms) const
 {
 	return GetSongMaps().GetMsPerBeatAtMs(Ms);
@@ -734,10 +754,77 @@ bool UMusicClockComponent::LoopedThisFrame(ECalibratedMusicTimebase Timebase) co
 	return false;
 }
 
+TOptional<FVector> UMusicClockComponent::TryGetAudioSourceLocation() const
+{
+	if (ClockDriver)
+	{
+		return ClockDriver->TryGetAudioSourceLocation();
+	}
+	return {};
+}
+
 const ISongMapEvaluator& UMusicClockComponent::GetSongMaps() const
 {
 	const ISongMapEvaluator* SongMaps = ClockDriver ? ClockDriver->GetCurrentSongMapEvaluator() : nullptr;
 	return SongMaps ? *SongMaps : DefaultMaps;
+}
+
+#if !UE_BUILD_SHIPPING
+FString UMusicClockComponent::GetDisplayName() const
+{
+	if (!DisplayName.IsEmpty())
+	{
+		return DisplayName;
+	}
+	if (ClockDriver)
+	{
+		return ClockDriver->GetDisplayName();
+	}
+	return FString::Printf(TEXT("Driverless: %s %s"), *GetNameSafe(this), *GetNameSafe(GetOwner()));
+}
+
+void UMusicClockComponent::SetDisplayName(FString Name)
+{
+	DisplayName = Name;
+}
+#endif
+
+FMusicTimerHandle UMusicClockComponent::BP_AddTimer(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FOnMusicalTimerExecute TimerDelegate)
+{
+	if (!StartTime.IsSet())
+	{
+		StartTime = Quantize(GetCurrentTimestamp(Timebase), TimeInterval.Interval, EMidiFileQuantizeDirection::Down);
+	}
+
+	return MusicTimerManager->BP_AddTimer(TimeInterval, StartTime.GetValue(), Timebase, bLooping, TimerDelegate);
+}
+
+FMusicTimerHandle UMusicClockComponent::AddTimerNative(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FSimpleDelegate TimerDelegate)
+{
+	if (!StartTime.IsSet())
+	{
+		StartTime = Quantize(GetCurrentTimestamp(Timebase), TimeInterval.Interval, EMidiFileQuantizeDirection::Down);
+	}
+
+	return MusicTimerManager->AddTimerNative(TimeInterval, StartTime.GetValue(), Timebase, bLooping, TimerDelegate);
+}
+
+void UMusicClockComponent::RemoveTimer(const FMusicTimerHandle& Handle)
+{
+	MusicTimerManager->RemoveTimer(Handle);
+}
+
+void UMusicClockComponent::PauseTimer(const FMusicTimerHandle& Handle, bool bPause)
+{
+	MusicTimerManager->PauseTimer(Handle, bPause);
+}
+
+FMusicTimestamp UMusicClockComponent::Quantize(const FMusicTimestamp& Time, EMidiClockSubdivisionQuantization QuantizationInterval, EMidiFileQuantizeDirection InDirection) const
+{
+	const ISongMapEvaluator& MapEvaluator = GetSongMaps();
+	float Tick = MapEvaluator.MusicTimestampToTick(Time);
+	int32 QuantizedTick = MapEvaluator.QuantizeTickToNearestSubdivision(FMath::FloorToInt32(Tick), InDirection, QuantizationInterval);
+	return MapEvaluator.TickToMusicTimestamp(QuantizedTick);
 }
 
 const FMidiSongPos& UMusicClockComponent::GetSongPos(ECalibratedMusicTimebase Timebase) const
@@ -982,4 +1069,3 @@ FMusicalTime UMusicClockComponent::Quantize(const FMusicalTime& MusicalTime, int
 	Result.TickInBar = static_cast<int32>((Timestamp.Beat - 1.0f) * static_cast<float>(Result.TicksPerBeat));
 	return Result;
 }
-

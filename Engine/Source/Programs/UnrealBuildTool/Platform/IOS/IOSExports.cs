@@ -82,7 +82,7 @@ namespace UnrealBuildTool
 		public static bool PrepForUATPackageOrDeploy(UnrealTargetConfiguration Config, FileReference ProjectFile, string InProjectName, DirectoryReference InProjectDirectory, FileReference Executable, DirectoryReference InEngineDir, bool bForDistribution, string CookFlavor, bool bIsDataDeploy, bool bCreateStubIPA, FileReference BuildReceiptFileName, ILogger Logger)
 		{
 			TargetReceipt Receipt = TargetReceipt.Read(BuildReceiptFileName);
-			return new UEDeployIOS(Logger).PrepForUATPackageOrDeploy(Config, ProjectFile, InProjectName, InProjectDirectory.FullName, Executable, InEngineDir.FullName, bForDistribution, CookFlavor, bIsDataDeploy, bCreateStubIPA, Receipt);
+			return new UEDeployIOS(Logger).PrepForUATPackageOrDeploy(Config, ProjectFile, InProjectName, InProjectDirectory.FullName, Executable, InEngineDir.FullName, bCreateStubIPA, Receipt);
 		}
 
 		/// <summary>
@@ -202,7 +202,7 @@ namespace UnrealBuildTool
 		public static void PrepareRemoteMacForDebugging(string ClientPlatform, FileReference ProjectFile, ILogger Logger)
 		{
 			RemoteMac Remote = new RemoteMac(ProjectFile, Logger);
-			Remote.PrepareToDebug(ClientPlatform, ProjectFile, Logger);
+			Remote.PrepareToDebug(ClientPlatform, Logger);
 		}
 
 		/// <summary>
@@ -238,21 +238,21 @@ namespace UnrealBuildTool
 
 				string entitlementXML = MobileProvisionContent.GetNodeXMLValueByName("com.apple.developer.icloud-services");
 
-				if (!entitlementXML.Contains('*') || Platform == UnrealTargetPlatform.TVOS)
+				if (!entitlementXML.Contains('*', StringComparison.Ordinal) || Platform == UnrealTargetPlatform.TVOS)
 				{
 					// for iOS, replace the generic value (*) with the default
 					iCloudServicesXML = entitlementXML;
 				}
 
 				entitlementXML = MobileProvisionContent.GetNodeXMLValueByName("com.apple.developer.ubiquity-container-identifiers");
-				if (!entitlementXML.Contains('*') || !bForDistribution)
+				if (!entitlementXML.Contains('*', StringComparison.Ordinal) || !bForDistribution)
 				{
 					// for distribution, replace the generic value (*) with the default
 					UbiquityContainerIdentifiersXML = entitlementXML;
 				}
 
 				entitlementXML = MobileProvisionContent.GetNodeXMLValueByName("com.apple.developer.ubiquity-kvstore-identifier");
-				if (!entitlementXML.Contains('*') || !bForDistribution)
+				if (!entitlementXML.Contains('*', StringComparison.Ordinal) || !bForDistribution)
 				{
 					// for distribution, replace the generic value (*) with the default
 					UbiquityKVStoreIdentifiersXML = entitlementXML;

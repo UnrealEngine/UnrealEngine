@@ -29,6 +29,7 @@ public class CoreUObject : ModuleRules
 				"Core",
 				"TraceLog",
 				"CorePreciseFP",
+				"Json",
 			}
 		);
 
@@ -39,9 +40,14 @@ public class CoreUObject : ModuleRules
 			{
 				"AutoRTFM",
 				"Projects",
-				"Json",
 			}
 		);
+
+		if (Target.GlobalDefinitions.Contains("UE_WITH_REMOTE_OBJECT_HANDLE=1"))
+		{
+			// todo this is a bit hacky, we should have something like Target.bDstmEnabled
+			PrivateDependencyModuleNames.Add("libpas");
+		}
 
 		if (Target.bBuildWithEditorOnlyData || Target.Type == TargetType.Server)
 		{
@@ -54,7 +60,7 @@ public class CoreUObject : ModuleRules
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
-		if (Target.bBuildWithEditorOnlyData)
+		if (Target.bBuildWithEditorOnlyData && Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop))
 		{
 			PrivateDependencyModuleNames.Add("DerivedDataCache");
 		}

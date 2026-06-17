@@ -46,7 +46,7 @@ void APartyBeaconHost::PostInitProperties()
 
 bool APartyBeaconHost::InitHostBeacon(int32 InTeamCount, int32 InTeamSize, int32 InMaxReservations, FName InSessionName, int32 InForceTeamNum, bool bInEnableRemovalRequests)
 {
-	UE_LOG(LogPartyBeacon, Verbose, TEXT("InitHostBeacon TeamCount:%d TeamSize:%d MaxSize:%d"), InTeamCount, InTeamSize, InMaxReservations);
+	UE_LOGF(LogPartyBeacon, Verbose, "InitHostBeacon TeamCount:%d TeamSize:%d MaxSize:%d", InTeamCount, InTeamSize, InMaxReservations);
 	if (InMaxReservations > 0)
 	{
 		State = NewObject<UPartyBeaconState>(GetTransientPackage(), GetPartyBeaconHostClass());
@@ -63,7 +63,7 @@ bool APartyBeaconHost::InitFromBeaconState(UPartyBeaconState* PrevState)
 {
 	if (!State && PrevState)
 	{
-		UE_LOG(LogPartyBeacon, Verbose, TEXT("InitFromBeaconState TeamCount:%d TeamSize:%d MaxSize:%d"), PrevState->NumTeams, PrevState->NumPlayersPerTeam, PrevState->MaxReservations);
+		UE_LOGF(LogPartyBeacon, Verbose, "InitFromBeaconState TeamCount:%d TeamSize:%d MaxSize:%d", PrevState->NumTeams, PrevState->NumPlayersPerTeam, PrevState->MaxReservations);
 		State = PrevState;
 		return true;
 	}
@@ -77,14 +77,14 @@ bool APartyBeaconHost::ReconfigureTeamAndPlayerCount(int32 InNumTeams, int32 InN
 	if (GetOwner() != NULL && State != NULL)
 	{
 		bSuccess = State->ReconfigureTeamAndPlayerCount(InNumTeams, InNumPlayersPerTeam, InNumReservations);
-		UE_LOG(LogPartyBeacon, Log,
-			TEXT("Beacon (%s) reconfiguring team and player count."),
+		UE_LOGF(LogPartyBeacon, Log,
+			"Beacon (%ls) reconfiguring team and player count.",
 			*GetBeaconType());
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Warning,
-			TEXT("Beacon (%s) hasn't been initialized yet, can't change team and player count."),
+		UE_LOGF(LogPartyBeacon, Warning,
+			"Beacon (%ls) hasn't been initialized yet, can't change team and player count.",
 			*GetBeaconType());
 	}
 
@@ -104,7 +104,7 @@ void APartyBeaconHost::SetTeamAssignmentMethod(FName NewAssignmentMethod)
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Warning, TEXT("SetTeamAssignmentMethod failed for beacon with no state!"));
+		UE_LOGF(LogPartyBeacon, Warning, "SetTeamAssignmentMethod failed for beacon with no state!");
 	}
 }
 
@@ -155,7 +155,7 @@ void APartyBeaconHost::Tick(float DeltaTime)
 						}
 						else
 						{
-							UE_LOG(LogPartyBeacon, Error, TEXT("Missing PartyBeaconClient found in ClientActors array"));
+							UE_LOGF(LogPartyBeacon, Error, "Missing PartyBeaconClient found in ClientActors array");
 							ClientActors.RemoveAtSwap(ClientIdx);
 							ClientIdx--;
 						}
@@ -189,7 +189,7 @@ void APartyBeaconHost::Tick(float DeltaTime)
 								int32 FoundIdx = State->PlayersPendingJoin.IndexOfByPredicate(PlayerMatch);
 								if (FoundIdx != INDEX_NONE)
 								{
-									UE_LOG(LogPartyBeacon, Display, TEXT("Beacon (%s): pending player %s found in session (%s), removing."),
+									UE_LOGF(LogPartyBeacon, Display, "Beacon (%ls): pending player %ls found in session (%ls), removing.",
 										*GetName(),
 										*(PlayerEntry.UniqueId.ToDebugString()),
 										*SessionName.ToString());
@@ -252,7 +252,7 @@ void APartyBeaconHost::Tick(float DeltaTime)
 							}
 						}
 
-						UE_LOG(LogPartyBeacon, Display, TEXT("Beacon (%s): pending player logout due to timeout for %s, elapsed time = %0.3f, removing"),
+						UE_LOGF(LogPartyBeacon, Display, "Beacon (%ls): pending player logout due to timeout for %ls, elapsed time = %0.3f, removing",
 							*GetName(),
 							*UniqueId->ToDebugString(),
 							ElapsedSessionTime);
@@ -277,8 +277,8 @@ int32 APartyBeaconHost::GetNumPlayersOnTeam(int32 TeamIdx) const
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Warning,
-			TEXT("Beacon (%s) hasn't been initialized yet, can't get team player count."),
+		UE_LOGF(LogPartyBeacon, Warning,
+			"Beacon (%ls) hasn't been initialized yet, can't get team player count.",
 			*GetBeaconType());
 	}
 
@@ -297,7 +297,7 @@ int32 APartyBeaconHost::GetTeamForCurrentPlayer(const FUniqueNetId& PlayerId) co
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Display, TEXT("Invalid player when attempting to find team assignment"));
+		UE_LOGF(LogPartyBeacon, Display, "Invalid player when attempting to find team assignment");
 	}
 
 	return TeamNum;
@@ -313,12 +313,12 @@ int32 APartyBeaconHost::GetPlayersOnTeam(int32 TeamIndex, TArray<FUniqueNetIdRep
 		}
 		else
 		{
-			UE_LOG(LogPartyBeacon, Warning, TEXT("GetPlayersOnTeam: Invalid team index %d"), TeamIndex);
+			UE_LOGF(LogPartyBeacon, Warning, "GetPlayersOnTeam: Invalid team index %d", TeamIndex);
 		}
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Warning, TEXT("GetPlayersOnTeam failed for beacon with no state!"));
+		UE_LOGF(LogPartyBeacon, Warning, "GetPlayersOnTeam failed for beacon with no state!");
 	}
 
 	return 0;
@@ -334,7 +334,7 @@ void APartyBeaconHost::SendReservationUpdates()
 		{
 			if (NumRemaining > 0)
 			{
-				UE_LOG(LogPartyBeacon, Verbose, TEXT("Sending reservation update %d"), NumRemaining);
+				UE_LOGF(LogPartyBeacon, Verbose, "Sending reservation update %d", NumRemaining);
 				for (AOnlineBeaconClient* ClientActor : ClientActors)
 				{
 					APartyBeaconClient* PartyBeaconClient = Cast<APartyBeaconClient>(ClientActor);
@@ -346,7 +346,7 @@ void APartyBeaconHost::SendReservationUpdates()
 			}
 			else
 			{
-				UE_LOG(LogPartyBeacon, Verbose, TEXT("Sending reservation full"));
+				UE_LOGF(LogPartyBeacon, Verbose, "Sending reservation full");
 				for (AOnlineBeaconClient* ClientActor : ClientActors)
 				{
 					APartyBeaconClient* PartyBeaconClient = Cast<APartyBeaconClient>(ClientActor);
@@ -370,18 +370,18 @@ void APartyBeaconHost::PlayerRemoved(const FPlayerReservation& RemovedPlayer)
 			int32 FoundIdx = State->PlayersPendingJoin.IndexOfByPredicate(PlayerMatch);
 			if (FoundIdx != INDEX_NONE)
 			{
-				UE_LOG(LogPartyBeacon, Verbose, TEXT("Beacon removing pending player %s"), *RemovedPlayer.UniqueId.ToDebugString());
+				UE_LOGF(LogPartyBeacon, Verbose, "Beacon removing pending player %ls", *RemovedPlayer.UniqueId.ToDebugString());
 				State->PlayersPendingJoin.Remove(RemovedPlayer.UniqueId.GetUniqueNetId());
 			}
 		}
 		else
 		{
-			UE_LOG(LogPartyBeacon, Warning, TEXT("Beacon skipping PlayersPendingJoin for beacon with no state!"));
+			UE_LOGF(LogPartyBeacon, Warning, "Beacon skipping PlayersPendingJoin for beacon with no state!");
 		}
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Warning, TEXT("Beacon skipping PlayersPendingJoin for invalid player!"));
+		UE_LOGF(LogPartyBeacon, Warning, "Beacon skipping PlayersPendingJoin for invalid player!");
 	}
 }
 
@@ -395,19 +395,19 @@ void APartyBeaconHost::NewPlayerAdded(const FPlayerReservation& NewPlayer)
 			int32 FoundIdx = State->PlayersPendingJoin.IndexOfByPredicate(PlayerMatch);
 			if (FoundIdx == INDEX_NONE)
 			{
-				UE_LOG(LogPartyBeacon, Verbose, TEXT("Beacon adding pending player %s"), *NewPlayer.UniqueId.ToDebugString());
+				UE_LOGF(LogPartyBeacon, Verbose, "Beacon adding pending player %ls", *NewPlayer.UniqueId.ToDebugString());
 				State->PlayersPendingJoin.Add(NewPlayer.UniqueId.GetUniqueNetId());
 				OnNewPlayerAdded().ExecuteIfBound(NewPlayer);
 			}
 		}
 		else
 		{
-			UE_LOG(LogPartyBeacon, Warning, TEXT("Beacon skipping PlayersPendingJoin for beacon with no state!"));
+			UE_LOGF(LogPartyBeacon, Warning, "Beacon skipping PlayersPendingJoin for beacon with no state!");
 		}
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Warning, TEXT("Beacon skipping PlayersPendingJoin for invalid player!"));
+		UE_LOGF(LogPartyBeacon, Warning, "Beacon skipping PlayersPendingJoin for invalid player!");
 	}
 }
 
@@ -424,7 +424,7 @@ void APartyBeaconHost::HandlePlayerLogout(const FUniqueNetIdRepl& PlayerId)
 {
 	if (PlayerId.IsValid())
 	{
-		UE_LOG(LogPartyBeacon, Verbose, TEXT("HandlePlayerLogout %s"), *PlayerId->ToDebugString());
+		UE_LOGF(LogPartyBeacon, Verbose, "HandlePlayerLogout %ls", *PlayerId->ToDebugString());
 
 		if (State)
 		{
@@ -477,8 +477,8 @@ bool APartyBeaconHost::PlayerHasReservation(const FUniqueNetId& PlayerId) const
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Warning,
-			TEXT("Beacon (%s) hasn't been initialized yet, no reservations."),
+		UE_LOGF(LogPartyBeacon, Warning,
+			"Beacon (%ls) hasn't been initialized yet, no reservations.",
 			*GetBeaconType());
 	}
 
@@ -496,8 +496,8 @@ bool APartyBeaconHost::GetPlayerValidation(const FUniqueNetId& PlayerId, FString
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Warning,
-			TEXT("Beacon (%s) hasn't been initialized yet, no validation."),
+		UE_LOGF(LogPartyBeacon, Warning,
+			"Beacon (%ls) hasn't been initialized yet, no validation.",
 			*GetBeaconType());
 	}
 
@@ -518,8 +518,8 @@ bool APartyBeaconHost::GetPartyLeader(const FUniqueNetIdRepl& InPartyMemberId, F
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Warning,
-			TEXT("Beacon (%s) hasn't been initialized yet, no leader can be found."),
+		UE_LOGF(LogPartyBeacon, Warning,
+			"Beacon (%ls) hasn't been initialized yet, no leader can be found.",
 			*GetBeaconType());
 	}
 
@@ -638,7 +638,7 @@ EPartyReservationResult::Type APartyBeaconHost::AddPartyReservation(const FParty
 					}
 					else
 					{
-						UE_LOG(LogPartyBeacon, Display, TEXT("APartyBeaconHost::AddPartyReservation: Found existing reservation with missmatched team for party member %s"), *PartyMember.UniqueId.ToDebugString());
+						UE_LOGF(LogPartyBeacon, Display, "APartyBeaconHost::AddPartyReservation: Found existing reservation with missmatched team for party member %ls", *PartyMember.UniqueId.ToDebugString());
 						ReservationRequest.Dump();
 						MemberExistingPartyReservation.Dump();
 						bContainsIncompatibleExistingMembers = true;
@@ -653,7 +653,7 @@ EPartyReservationResult::Type APartyBeaconHost::AddPartyReservation(const FParty
 					int32 FoundIdx = State->PlayersPendingJoin.IndexOfByPredicate(PlayerMatch);
 					if (FoundIdx != INDEX_NONE)
 					{
-						UE_LOG(LogPartyBeacon, Display, TEXT("APartyBeaconHost::AddPartyReservation: Found party member %s in the pending player list"), *PartyMember.UniqueId.ToDebugString());
+						UE_LOGF(LogPartyBeacon, Display, "APartyBeaconHost::AddPartyReservation: Found party member %ls in the pending player list", *PartyMember.UniqueId.ToDebugString());
 						ReservationRequest.Dump();
 						bContainsIncompatibleExistingMembers = true;
 					}
@@ -772,7 +772,7 @@ EPartyReservationResult::Type APartyBeaconHost::UpdatePartyReservation(const FPa
 {
 	if (UE_LOG_ACTIVE(LogPartyBeacon, Verbose))
 	{
-		UE_LOG(LogPartyBeacon, Verbose, TEXT("APartyBeaconHost::UpdatePartyReservation"));
+		UE_LOGF(LogPartyBeacon, Verbose, "APartyBeaconHost::UpdatePartyReservation");
 		ReservationUpdateRequest.Dump();
 	}
 	EPartyReservationResult::Type Result = EPartyReservationResult::GeneralError;
@@ -792,7 +792,7 @@ EPartyReservationResult::Type APartyBeaconHost::UpdatePartyReservation(const FPa
 	{
 		if (bIsRemovingMembers)
 		{
-			UE_LOG(LogPartyBeacon, Verbose, TEXT("Removing Member"));
+			UE_LOGF(LogPartyBeacon, Verbose, "Removing Member");
 			int32 ExistingReservationIdx = State->GetExistingReservation(ReservationUpdateRequest.PartyLeader);
 			if (ExistingReservationIdx != INDEX_NONE)
 			{
@@ -813,7 +813,7 @@ EPartyReservationResult::Type APartyBeaconHost::UpdatePartyReservation(const FPa
 					else
 					{
 						// player is not in party
-						UE_LOG(LogPartyBeacon, Log, TEXT("Skipping player %s because they are not in this party"),
+						UE_LOGF(LogPartyBeacon, Log, "Skipping player %ls because they are not in this party",
 							*MarkedPlayerRes.UniqueId.ToString());
 					}
 				}
@@ -846,20 +846,20 @@ EPartyReservationResult::Type APartyBeaconHost::UpdatePartyReservation(const FPa
 
 							if (NewReservationIdx != ExistingReservationIdx)
 							{
-								UE_LOG(LogPartyBeacon, Verbose, TEXT("%s - Call to UpdatePartyLeader resulted in reservation index of party leader %s changing from %d to %d."), ANSI_TO_TCHAR(__FUNCTION__), *ReservationUpdateRequest.PartyLeader->ToString(), ExistingReservationIdx, NewReservationIdx);
+								UE_LOGF(LogPartyBeacon, Verbose, "%ls - Call to UpdatePartyLeader resulted in reservation index of party leader %ls changing from %d to %d.", ANSI_TO_TCHAR(__FUNCTION__), *ReservationUpdateRequest.PartyLeader->ToString(), ExistingReservationIdx, NewReservationIdx);
 								ExistingReservationIdx = NewReservationIdx;
 							}
 						}
 						// Existing reservation was removed.
 						else
 						{
-							UE_LOG(LogPartyBeacon, Warning, TEXT("%s - Call to UpdatePartyLeader resulted in removal of reservation with %s as the party leader."), ANSI_TO_TCHAR(__FUNCTION__), *ReservationUpdateRequest.PartyLeader->ToString());
+							UE_LOGF(LogPartyBeacon, Warning, "%ls - Call to UpdatePartyLeader resulted in removal of reservation with %ls as the party leader.", ANSI_TO_TCHAR(__FUNCTION__), *ReservationUpdateRequest.PartyLeader->ToString());
 							break;
 						}
 					}
 				}
 
-				UE_LOG(LogPartyBeacon, Verbose, TEXT("APartyBeaconHost::UpdatePartyReservation: Removed %d players, setting NumConsumedReservations to %d"), PlayersToDelete.Num(), State->NumConsumedReservations);
+				UE_LOGF(LogPartyBeacon, Verbose, "APartyBeaconHost::UpdatePartyReservation: Removed %d players, setting NumConsumedReservations to %d", PlayersToDelete.Num(), State->NumConsumedReservations);
 
 				// Tell any UI and/or clients that there has been a change in the reservation state
 				SendReservationUpdates();
@@ -872,7 +872,7 @@ EPartyReservationResult::Type APartyBeaconHost::UpdatePartyReservation(const FPa
 					bool bEmptyReservation = Reservation.PartyMembers.Num() == 0;
 					if (bEmptyReservation)
 					{
-						UE_LOG(LogPartyBeacon, Log, TEXT("Removing reservation with party leader %s because there are no more members in it"),
+						UE_LOGF(LogPartyBeacon, Log, "Removing reservation with party leader %ls because there are no more members in it",
 							*Reservation.PartyLeader.ToString());
 					}
 					return bEmptyReservation;
@@ -890,7 +890,7 @@ EPartyReservationResult::Type APartyBeaconHost::UpdatePartyReservation(const FPa
 		}
 		else
 		{
-			UE_LOG(LogPartyBeacon, Verbose, TEXT("Adding Member"));			
+			UE_LOGF(LogPartyBeacon, Verbose, "Adding Member");			
 			const int32 ExistingReservationIdx = State->GetExistingReservation(ReservationUpdateRequest.PartyLeader);
 			if (ExistingReservationIdx != INDEX_NONE)
 			{
@@ -921,7 +921,7 @@ EPartyReservationResult::Type APartyBeaconHost::UpdatePartyReservation(const FPa
 					else
 					{
 						// duplicate entry for this player
-						UE_LOG(LogPartyBeacon, Log, TEXT("Skipping player %s because they already have a reservation with this party"),
+						UE_LOGF(LogPartyBeacon, Log, "Skipping player %ls because they already have a reservation with this party",
 							*NewPlayerRes.UniqueId.ToString());
 					}
 				}
@@ -949,7 +949,7 @@ EPartyReservationResult::Type APartyBeaconHost::UpdatePartyReservation(const FPa
 										if (FormerReservationIdx != INDEX_NONE)
 										{
 											FPartyReservation& FormerReservation = Reservations[FormerReservationIdx];
-											UE_LOG(LogPartyBeacon, Log, TEXT("APartyBeaconHost::UpdatePartyReservation: Removing player %s from former reservation with leader %s before adding to reservation with leader %s"),
+											UE_LOGF(LogPartyBeacon, Log, "APartyBeaconHost::UpdatePartyReservation: Removing player %ls from former reservation with leader %ls before adding to reservation with leader %ls",
 												*PlayerRes.UniqueId.ToString(), *FormerReservation.PartyLeader.ToString(), *ReservationUpdateRequest.PartyLeader.ToString());
 											if (UE_LOG_ACTIVE(LogPartyBeacon, Verbose))
 											{
@@ -958,14 +958,14 @@ EPartyReservationResult::Type APartyBeaconHost::UpdatePartyReservation(const FPa
 											int32 NumReservationsRemoved = FormerReservation.RemoveAllPartyMembers(PlayerRes);
 
 											State->NumConsumedReservations -= NumReservationsRemoved;
-											UE_LOG(LogPartyBeacon, Verbose, TEXT("APartyBeaconHost::UpdatePartyReservation: Removed %d players, setting NumConsumedReservations to %d"), NumReservationsRemoved, State->NumConsumedReservations);
+											UE_LOGF(LogPartyBeacon, Verbose, "APartyBeaconHost::UpdatePartyReservation: Removed %d players, setting NumConsumedReservations to %d", NumReservationsRemoved, State->NumConsumedReservations);
 
 											if (NumReservationsRemoved != 0)
 											{
 												bPlayerRemovedFromReservation = true;
 												if (FormerReservation.PartyLeader == PlayerRes.UniqueId)
 												{
-													UE_LOG(LogPartyBeacon, Display, TEXT("APartyBeaconHost::UpdatePartyReservation: Leader removed, finding member to promote"));
+													UE_LOGF(LogPartyBeacon, Display, "APartyBeaconHost::UpdatePartyReservation: Leader removed, finding member to promote");
 													// Try to find a new leader for party reservation that lost its leader
 													bool bAnyMemberPromoted = false;
 													for (int32 FormerReservationPlayerIdx = 0; FormerReservationPlayerIdx < FormerReservation.PartyMembers.Num(); FormerReservationPlayerIdx++)
@@ -976,7 +976,7 @@ EPartyReservationResult::Type APartyBeaconHost::UpdatePartyReservation(const FPa
 															State->GetExistingReservation(FormerReservationPlayerEntry.UniqueId) == INDEX_NONE)
 														{
 															// Promote to party leader (for now)
-															UE_LOG(LogPartyBeacon, Display, TEXT("APartyBeaconHost::UpdatePartyReservation: Promoting member %s to leader"), *FormerReservationPlayerEntry.UniqueId.ToDebugString());
+															UE_LOGF(LogPartyBeacon, Display, "APartyBeaconHost::UpdatePartyReservation: Promoting member %ls to leader", *FormerReservationPlayerEntry.UniqueId.ToDebugString());
 															FormerReservation.PartyLeader = FormerReservationPlayerEntry.UniqueId;
 															bAnyMemberPromoted = true;
 															break;
@@ -984,7 +984,7 @@ EPartyReservationResult::Type APartyBeaconHost::UpdatePartyReservation(const FPa
 													}
 													if (!bAnyMemberPromoted)
 													{
-														UE_LOG(LogPartyBeacon, Display, TEXT("APartyBeaconHost::UpdatePartyReservation: Failed to find a player to promote to leader"));
+														UE_LOGF(LogPartyBeacon, Display, "APartyBeaconHost::UpdatePartyReservation: Failed to find a player to promote to leader");
 													}
 													State->SanityCheckReservations(true);
 												}
@@ -1000,7 +1000,7 @@ EPartyReservationResult::Type APartyBeaconHost::UpdatePartyReservation(const FPa
 
 								// Update the reservation count before sending the response
 								State->NumConsumedReservations += NewPlayers.Num();
-								UE_LOG(LogPartyBeacon, Verbose, TEXT("APartyBeaconHost::UpdatePartyReservation: Added %d players, setting NumConsumedReservations to %d"), NewPlayers.Num(), State->NumConsumedReservations);
+								UE_LOGF(LogPartyBeacon, Verbose, "APartyBeaconHost::UpdatePartyReservation: Added %d players, setting NumConsumedReservations to %d", NewPlayers.Num(), State->NumConsumedReservations);
 
 								// Tell any UI and/or clients that there has been a change in the reservation state
 								SendReservationUpdates();
@@ -1021,7 +1021,7 @@ EPartyReservationResult::Type APartyBeaconHost::UpdatePartyReservation(const FPa
 										bool bEmptyReservation = Reservation.PartyMembers.Num() == 0;
 										if (bEmptyReservation)
 										{
-											UE_LOG(LogPartyBeacon, Log, TEXT("Removing reservation with party leader %s because there are no more members in it"),
+											UE_LOGF(LogPartyBeacon, Log, "Removing reservation with party leader %ls because there are no more members in it",
 												*Reservation.PartyLeader.ToString());
 										}
 										return bEmptyReservation;
@@ -1083,7 +1083,7 @@ EPartyReservationResult::Type APartyBeaconHost::RemovePartyReservation(const FUn
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Warning, TEXT("Failed to find reservation to cancel for leader %s:"), PartyLeader.IsValid() ? *PartyLeader->ToString() : TEXT("INVALID") );
+		UE_LOGF(LogPartyBeacon, Warning, "Failed to find reservation to cancel for leader %ls:", PartyLeader.IsValid() ? *PartyLeader->ToString() : TEXT("INVALID") );
 		return EPartyReservationResult::ReservationNotFound;
 	}
 }
@@ -1096,8 +1096,8 @@ void APartyBeaconHost::RegisterAuthTicket(const FUniqueNetIdRepl& InPartyMemberI
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Warning,
-			TEXT("Beacon (%s) hasn't been initialized yet, not able to register auth ticket."),
+		UE_LOGF(LogPartyBeacon, Warning,
+			"Beacon (%ls) hasn't been initialized yet, not able to register auth ticket.",
 			*GetBeaconType());
 	}
 }
@@ -1110,8 +1110,8 @@ void APartyBeaconHost::UpdatePartyLeader(const FUniqueNetIdRepl& InPartyMemberId
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Warning,
-			TEXT("Beacon (%s) hasn't been initialized yet, not able to update party leader."),
+		UE_LOGF(LogPartyBeacon, Warning,
+			"Beacon (%ls) hasn't been initialized yet, not able to update party leader.",
 			*GetBeaconType());
 	}
 }
@@ -1136,7 +1136,7 @@ bool APartyBeaconHost::DoesSessionMatch(const FString& SessionId) const
 
 void APartyBeaconHost::ProcessReservationRequest(APartyBeaconClient* Client, const FString& SessionId, const FPartyReservation& ReservationRequest)
 {
-	UE_LOG(LogPartyBeacon, Verbose, TEXT("ProcessReservationRequest %s SessionId %s PartyLeader: %s PartySize: %d from (%s)"), 
+	UE_LOGF(LogPartyBeacon, Verbose, "ProcessReservationRequest %ls SessionId %ls PartyLeader: %ls PartySize: %d from (%ls)", 
 		Client ? *Client->GetName() : TEXT("NULL"), 
 		*SessionId,
 		ReservationRequest.PartyLeader.IsValid() ? *ReservationRequest.PartyLeader->ToString() : TEXT("INVALID"),
@@ -1155,7 +1155,7 @@ void APartyBeaconHost::ProcessReservationRequest(APartyBeaconClient* Client, con
 			Result = AddPartyReservation(ReservationRequest);
 		}
 
-		UE_LOG(LogPartyBeacon, Verbose, TEXT("ProcessReservationRequest result: %s"), EPartyReservationResult::ToString(Result));
+		UE_LOGF(LogPartyBeacon, Verbose, "ProcessReservationRequest result: %ls", EPartyReservationResult::ToString(Result));
 		if (UE_LOG_ACTIVE(LogPartyBeacon, Verbose) &&
 			(Result != EPartyReservationResult::ReservationAccepted))
 		{
@@ -1172,7 +1172,7 @@ void APartyBeaconHost::ProcessReservationRequest(APartyBeaconClient* Client, con
 
 void APartyBeaconHost::ProcessReservationUpdateRequest(APartyBeaconClient* Client, const FString& SessionId, const FPartyReservation& ReservationUpdateRequest, bool bIsRemovingMember)
 {
-	UE_LOG(LogPartyBeacon, Verbose, TEXT("%s - %s SessionId %s PartyLeader: %s PartySize: %d from (%s)"),
+	UE_LOGF(LogPartyBeacon, Verbose, "%ls - %ls SessionId %ls PartyLeader: %ls PartySize: %d from (%ls)",
 		ANSI_TO_TCHAR(__FUNCTION__), 
 		Client ? *Client->GetName() : TEXT("NULL"),
 		*SessionId,
@@ -1192,7 +1192,7 @@ void APartyBeaconHost::ProcessReservationUpdateRequest(APartyBeaconClient* Clien
 			{
 				if (ExistingReservation->PartyLeader != RemappedReservationUpdateRequest.PartyLeader)
 				{
-					UE_LOG(LogPartyBeacon, Log, TEXT("Remapping reservation update request leader [%s] to leader found in existing reservation [%s]"),
+					UE_LOGF(LogPartyBeacon, Log, "Remapping reservation update request leader [%ls] to leader found in existing reservation [%ls]",
 						*ExistingReservation->PartyLeader.ToDebugString(),
 						*RemappedReservationUpdateRequest.PartyLeader.ToDebugString());
 					RemappedReservationUpdateRequest = ReservationUpdateRequest;
@@ -1213,7 +1213,7 @@ void APartyBeaconHost::ProcessReservationUpdateRequest(APartyBeaconClient* Clien
 			Result = UpdatePartyReservation(*EffectiveReservationUpdateRequest, bIsRemovingMember);
 		}
 
-		UE_LOG(LogPartyBeacon, Verbose, TEXT("ProcessReservationUpdateRequest result: %s"), EPartyReservationResult::ToString(Result));
+		UE_LOGF(LogPartyBeacon, Verbose, "ProcessReservationUpdateRequest result: %ls", EPartyReservationResult::ToString(Result));
 		if (UE_LOG_ACTIVE(LogPartyBeacon, Verbose) &&
 			(Result != EPartyReservationResult::ReservationAccepted))
 		{
@@ -1231,7 +1231,7 @@ void APartyBeaconHost::ProcessReservationUpdateRequest(APartyBeaconClient* Clien
 
 void APartyBeaconHost::ProcessReservationAddOrUpdateRequest(APartyBeaconClient* Client, const FString& SessionId, const FPartyReservation& ReservationRequest)
 {
-	UE_LOG(LogPartyBeacon, Verbose, TEXT("ProcessReservationAddOrUpdateRequest %s SessionId %s PartyLeader: %s PartySize: %d from (%s)"),
+	UE_LOGF(LogPartyBeacon, Verbose, "ProcessReservationAddOrUpdateRequest %ls SessionId %ls PartyLeader: %ls PartySize: %d from (%ls)",
 		Client ? *Client->GetName() : TEXT("NULL"),
 		*SessionId,
 		ReservationRequest.PartyLeader.IsValid() ? *ReservationRequest.PartyLeader->ToString() : TEXT("INVALID"),
@@ -1254,7 +1254,7 @@ void APartyBeaconHost::ProcessReservationAddOrUpdateRequest(APartyBeaconClient* 
 			}
 		}
 
-		UE_LOG(LogPartyBeacon, Verbose, TEXT("ProcessReservationUpdateRequest result: %s"), EPartyReservationResult::ToString(Result));
+		UE_LOGF(LogPartyBeacon, Verbose, "ProcessReservationUpdateRequest result: %ls", EPartyReservationResult::ToString(Result));
 		if (UE_LOG_ACTIVE(LogPartyBeacon, Verbose) &&
 			(Result != EPartyReservationResult::ReservationAccepted))
 		{
@@ -1292,7 +1292,7 @@ int32 APartyBeaconHost::GetReservationPlatformCount(const FString& InPlatform, b
 
 void APartyBeaconHost::ProcessCancelReservationRequest(APartyBeaconClient* Client, const FUniqueNetIdRepl& PartyLeader)
 {
-	UE_LOG(LogPartyBeacon, Verbose, TEXT("ProcessCancelReservationRequest %s PartyLeader: %s from (%s)"), 
+	UE_LOGF(LogPartyBeacon, Verbose, "ProcessCancelReservationRequest %ls PartyLeader: %ls from (%ls)", 
 		Client ? *Client->GetName() : TEXT("NULL"), 
 		PartyLeader.IsValid() ? *PartyLeader->ToString() : TEXT("INVALID"),
 		Client ? *Client->GetNetConnection()->LowLevelDescribe() : TEXT("NULL"));
@@ -1300,7 +1300,7 @@ void APartyBeaconHost::ProcessCancelReservationRequest(APartyBeaconClient* Clien
 	if (Client && Client->GetUniqueId().IsValid() && Client->GetUniqueId() == PartyLeader)
 	{
 		EPartyReservationResult::Type Result = RemovePartyReservation(PartyLeader);
-		UE_LOG(LogPartyBeacon, Verbose, TEXT("ProcessCancelReservationRequest result: %s"), EPartyReservationResult::ToString(Result));
+		UE_LOGF(LogPartyBeacon, Verbose, "ProcessCancelReservationRequest result: %ls", EPartyReservationResult::ToString(Result));
 		if (UE_LOG_ACTIVE(LogPartyBeacon, Verbose) &&
 			(Result != EPartyReservationResult::ReservationRequestCanceled))
 		{
@@ -1317,11 +1317,11 @@ void APartyBeaconHost::ProcessCancelReservationRequest(APartyBeaconClient* Clien
 
 void APartyBeaconHost::DumpReservations() const
 {
-	UE_LOG(LogPartyBeacon, Display, TEXT("Debug info for Beacon: %s"), *GetBeaconType());
+	UE_LOGF(LogPartyBeacon, Display, "Debug info for Beacon: %ls", *GetBeaconType());
 	if (State)
 	{
 		State->DumpReservations();
 	}
-	UE_LOG(LogPartyBeacon, Display, TEXT(""));
+	UE_LOGF(LogPartyBeacon, Display, "");
 }
 

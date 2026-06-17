@@ -98,7 +98,7 @@ void UInterchangeTranslatorSettings::LoadSettings()
 					if (Property->ImportText_Direct(*Value, Property->ContainerPtrToValuePtr<uint8>(this, i), this, PortFlags) == NULL)
 					{
 						// this should be an error as the properties from the .ini / .int file are not correctly being read in and probably are affecting things in subtle ways
-						UE_LOG(LogInterchangeCore, Error, TEXT("UInterchangeTranslatorSettings (class:%s) failed to load settings. Property: %s Value: %s"), *this->GetClass()->GetName(), *Property->GetName(), *Value);
+						UE_LOGF(LogInterchangeCore, Error, "UInterchangeTranslatorSettings (class:%ls) failed to load settings. Property: %ls Value: %ls", *this->GetClass()->GetName(), *Property->GetName(), *Value);
 					}
 				}
 			}

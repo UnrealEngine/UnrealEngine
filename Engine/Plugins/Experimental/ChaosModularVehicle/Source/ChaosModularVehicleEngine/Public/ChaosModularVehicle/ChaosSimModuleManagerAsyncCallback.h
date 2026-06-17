@@ -205,7 +205,7 @@ struct FPhysicsVehicleOutput
 	}
 
 	TArray<Chaos::FSimOutputData*> SimTreeOutputData;
-	TArray<Chaos::FCreatedModules> NewlyCreatedModuleGuids;
+	TArray<Chaos::FCreatedModule> NewlyCreatedModuleGuids;
 };
 
 struct FPhysicsModularVehicleTraits
@@ -240,6 +240,7 @@ struct FPhysicsModularVehicleInputs
 		, TraceParams()
 		, TraceCollisionResponse()
 		, TraceType(ETraceType::Raycast)
+		, CurrentTimeDilation(1.0f)
 	{
 	}
 	mutable FNetworkModularVehicleInputs NetworkInputs;
@@ -248,6 +249,7 @@ struct FPhysicsModularVehicleInputs
 	mutable FCollisionResponseContainer TraceCollisionResponse;
 	mutable ETraceType TraceType;
 	mutable FGameStateInputs StateInputs;
+	mutable float CurrentTimeDilation;
 };
 
 /**
@@ -274,10 +276,11 @@ struct FModularVehicleAsyncInput
 	UE_API virtual void ProcessInputs();
 
 	void SetVehicle(UModularVehicleBaseComponent* VehicleIn) { Vehicle = VehicleIn; }
-	UModularVehicleBaseComponent* GetVehicle() { return Vehicle; }
+	UModularVehicleBaseComponent* GetVehicle() const { return Vehicle; }
 
 	const EChaosAsyncVehicleDataType Type;
 	IPhysicsProxyBase* Proxy;
+	bool bIsLocallyControlled = false;
 
 	FPhysicsModularVehicleInputs PhysicsInputs;
 
@@ -309,10 +312,12 @@ struct FModularVehicleAsyncOutput
 	const EChaosAsyncVehicleDataType Type;
 	bool bValid;	// indicates no work was done
 	FPhysicsVehicleOutput VehicleSimOutput;
+	UModularVehicleBaseComponent* Vehicle;
 
 	FModularVehicleAsyncOutput(EChaosAsyncVehicleDataType InType = EChaosAsyncVehicleDataType::AsyncInvalid)
 		: Type(InType)
 		, bValid(false)
+		, Vehicle(nullptr)
 	{ }
 
 	virtual ~FModularVehicleAsyncOutput()

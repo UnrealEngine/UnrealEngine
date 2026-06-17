@@ -17,8 +17,7 @@ namespace uba
 		auto CreateFileFunc = [&](TrackWorkScope& tracker, const StringView& fileName, const DependencyCrawler::AccessFileFunc& func)
 			{
 				FileAccessor fa(logger, fileName.data);
-				if (!fa.OpenMemoryRead())
-					return false;
+				CHECK_TRUE(fa.OpenMemoryRead());
 				return func(fa.GetData(), fa.GetSize());
 			};
 

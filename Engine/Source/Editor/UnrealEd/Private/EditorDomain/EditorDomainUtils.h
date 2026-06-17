@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/StringView.h"
+#include "Containers/StripedMap.h"
 #include "Containers/UnrealString.h"
 #include "DerivedDataCache.h"
 #include "EditorDomain/EditorDomain.h"
@@ -37,6 +38,8 @@ namespace UE::DerivedData { struct FCacheKey; }
 namespace UE::EditorDomain
 {
 
+using FCustomVersionsStripedMap = TStripedMap<8, const UClass*, TArray<FGuid, TInlineAllocator<1>>>;
+	
 /** A UClass's data that is used in the EditorDomain Digest, and holds other information about Classes the EditorDomain needs. */
 struct FClassDigestData
 {
@@ -101,8 +104,8 @@ bool TryAppendClassDigests(const TArrayView<UE::Cook::FCookDependency>& Dependen
 /** FindOrAdd class digests for the given class dependencies, and return it. Returns empty optional if not found. */
 TOptional<FBlake3Hash> TryGetClassDigest(FTopLevelAssetPath ClassPath);
 
-/** For any ClassNames not already in ClassDigests, look up their UStruct and add them. */
-void PrecacheClassDigests(TConstArrayView<FTopLevelAssetPath> ClassNames);
+/** For any ClassNames not already in ClassDigests, look up their UStruct and add them. An optional cache for precalculated custom versions can be used. */
+void PrecacheClassDigests(TConstArrayView<FTopLevelAssetPath> ClassNames, FCustomVersionsStripedMap* CustomVersionsCache = nullptr);
 
 /** Get the CacheRequest for the given package from the EditorDomain cache bucket. */
 void RequestEditorDomainPackage(const FPackagePath& PackagePath,

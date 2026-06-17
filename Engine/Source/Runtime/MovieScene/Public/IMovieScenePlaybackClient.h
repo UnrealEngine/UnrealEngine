@@ -10,6 +10,7 @@
 #include "IMovieScenePlaybackClient.generated.h"
 
 struct FMovieSceneEvaluationRange;
+class UMovieSceneSequence;
 
 /** Movie scene binding overrides interface */
 UINTERFACE(MinimalAPI)
@@ -63,4 +64,15 @@ public:
 	 * This gives clients an opportunity to apply time-warping effects without manipulating the actual user-facing playback position
 	 */
 	virtual void WarpEvaluationRange(FMovieSceneEvaluationRange& InOutRange) const {}
+	
+#if WITH_EDITOR
+	/*
+	 * Whether this playback client can play the given sequence in editor preview.
+	 * This gives client actors an opportunity to add themselves to the list of preview contexts in the level editor.
+	 */
+	virtual bool CanPreview(const UMovieSceneSequence& InSequence) const
+	{ 
+		return false; 
+	}
+#endif
 };

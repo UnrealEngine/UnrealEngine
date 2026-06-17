@@ -211,7 +211,7 @@ namespace EpicGames.Horde.Logs
 		/// <returns>Array of offsets</returns>
 		static int[] CreateChildLookup(ushort[] nodeData)
 		{
-			List<int> childOffsets = new List<int>();
+			List<int> childOffsets = [];
 			if (nodeData.Length > 0)
 			{
 				int nodeCount = 1;
@@ -235,7 +235,7 @@ namespace EpicGames.Horde.Logs
 					nodeCount = nextNodeCount;
 				}
 			}
-			return childOffsets.ToArray();
+			return [.. childOffsets];
 		}
 
 		/// <summary>

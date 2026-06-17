@@ -14,7 +14,7 @@
 SubmitToolWindow::SubmitToolWindow(FModelInterface* modelInterface) : ModelInterface(modelInterface)
 {}
 
-TSharedRef<SDockTab> SubmitToolWindow::BuildMainTab(TSharedPtr<SWindow> InParentWindow)
+TSharedRef<SDockTab> SubmitToolWindow::BuildMainTab(TSharedPtr<SWindow> InParentWindow, TSharedPtr<FSubmitToolOutputLogHistory> InLogHistory)
 {
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Create a submit files window
@@ -33,7 +33,7 @@ TSharedRef<SDockTab> SubmitToolWindow::BuildMainTab(TSharedPtr<SWindow> InParent
 
 	if (ModelInterface->CheckForNewVersion())
 	{
-		CreateAutoUpdateSubmitToolContent(InParentWindow);
+		CreateAutoUpdateSubmitToolContent(InParentWindow, InLogHistory);
 		if (FSubmitToolUserPrefs::Get()->bAutoUpdate)
 		{
 			ModelInterface->InstallLatestVersion();
@@ -41,27 +41,27 @@ TSharedRef<SDockTab> SubmitToolWindow::BuildMainTab(TSharedPtr<SWindow> InParent
 	}
 	else
 	{
-		CreateMainSubmitToolContent(InParentWindow);
+		CreateMainSubmitToolContent(InParentWindow, InLogHistory);
 	}
 
 	return MainTab.ToSharedRef();
 }
 
-void SubmitToolWindow::CreateAutoUpdateSubmitToolContent(TSharedPtr<SWindow> InParentWindow)
+void SubmitToolWindow::CreateAutoUpdateSubmitToolContent(TSharedPtr<SWindow> InParentWindow, TSharedPtr<FSubmitToolOutputLogHistory> InLogHistory)
 {
 	TSharedRef<SAutoUpdateWidget> AutoUpdateWidget =
 		SNew(SAutoUpdateWidget)
 		.ModelInterface(ModelInterface)
-		.OnAutoUpdateCancelled_Lambda([InParentWindow, this]() { CreateMainSubmitToolContent(InParentWindow); });
+		.OnAutoUpdateCancelled_Lambda([InParentWindow, this, InLogHistory]() mutable { CreateMainSubmitToolContent(InParentWindow, MoveTemp(InLogHistory)); });
 
 	ModelInterface->SetMainTab(MainTab);
 	MainTab->SetContent(AutoUpdateWidget);
 }
 
-void SubmitToolWindow::CreateMainSubmitToolContent(TSharedPtr<SWindow> InParentWindow)
+void SubmitToolWindow::CreateMainSubmitToolContent(TSharedPtr<SWindow> InParentWindow, TSharedPtr<FSubmitToolOutputLogHistory> InLogHistory)
 {
 	TSharedRef<SubmitToolWidget> SourceControlWidget =
-		SNew(SubmitToolWidget)
+		SNew(SubmitToolWidget, InLogHistory)
 		.ParentWindow(InParentWindow)
 		.ParentTab(MainTab)
 		.ModelInterface(ModelInterface);
@@ -72,7 +72,7 @@ void SubmitToolWindow::CreateMainSubmitToolContent(TSharedPtr<SWindow> InParentW
 
 bool SubmitToolWindow::OnCanCloseTab()
 {
-	if (ModelInterface->IsP4OperationRunning())
+	if (ModelInterface->IsBlockingOperationRunning() || ModelInterface->IsP4OperationRunning())
 	{
 		TSharedPtr<SWindow> WaitForP4Dialog = SNew(SWindow)
 			.Title(FText::FromString("Closing requested"))
@@ -110,15 +110,15 @@ bool SubmitToolWindow::OnCanCloseTab()
 		WaitForP4Dialog->ShowWindow();
 
 		FTSTicker::GetCoreTicker().AddTicker(
-			FTickerDelegate::CreateLambda([Dialog = WaitForP4Dialog, Model = ModelInterface, Tab = MainTab](float InDeltaTime)
+			FTickerDelegate::CreateLambda([WaitForP4Dialog, this](float InDeltaTime)
 			{
-				if (Model->IsP4OperationRunning())
+				if (ModelInterface->IsBlockingOperationRunning() || ModelInterface->IsP4OperationRunning())
 				{
 					return true;
 				}
 
-				Dialog->RequestDestroyWindow();
-				Tab->RequestCloseTab();
+				WaitForP4Dialog->RequestDestroyWindow();
+				MainTab->RequestCloseTab();
 
 				return false;
 			})

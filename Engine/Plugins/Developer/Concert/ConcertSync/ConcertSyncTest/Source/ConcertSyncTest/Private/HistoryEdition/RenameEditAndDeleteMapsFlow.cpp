@@ -193,7 +193,7 @@ namespace UE::ConcertSyncTests::RenameEditAndDeleteMapsFlowTest
 
 		if (!bAllSucceeded)
 		{
-			UE_LOG(LogConcert, Error, TEXT("Something went wrong creating the activities. Test result may be wrong."))
+			UE_LOGF(LogConcert, Error, "Something went wrong creating the activities. Test result may be wrong.")
 		}
 		return ActivityIDs;
 	}

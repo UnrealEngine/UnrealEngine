@@ -18,30 +18,45 @@ struct FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSettingsBase
 	GENERATED_BODY()
 
 	/** The Pelvis bone on the source skeleton to copy motion FROM. */
-	UPROPERTY(EditAnywhere, Category=Setup, meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, Category=Setup, meta=(ReinitializeOnEdit, NotOverrideable))
 	FBoneReference SourcePelvisBone;
 
 	/** The Pelvis bone on the target skeleton to copy motion TO. */
-	UPROPERTY(EditAnywhere, Category=Setup, meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, Category=Setup, meta=(ReinitializeOnEdit, NotOverrideable))
 	FBoneReference TargetPelvisBone;
 
+	/** Blend from motion scaled by the size of the character, to the absolute delta motion from the source.
+	 * NOTE: Typically, this is only applied to vertical motion (Z) to prevent dampening the pelvis bob on short characters. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scaled or Absolute", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1.0"))
+	FVector BlendToAbsoluteOffset = FVector::ZeroVector;
 
 	/** Range 0 to 1. Default is 0. Set to a value of 1 to turn the pelvis floor constraint ON.
 	 * When ON, the floor constraint will adjust the vertical Pelvis motion separately according to the following rules:
 	 * 1. When the source pelvis is LOWER than the ref pose, the target pelvis will be lowered proportional to their relative crotch heights.
 	 * 2. When the source pelvis is HIGHER than the ref pose, the target pelvis will be raised an identical amount while maintaining any vertical offset in the ref pose.*/
-	UPROPERTY(EditAnywhere, Category=FloorConstraint, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Floor Constraint", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	double FloorConstraintWeight = 0.0f;
 	
 	/** A negative vertical offset in cm relative to the Pelvis bone of the SOURCE.
 	 * NOTE: Adjust this until the green dot is located roughly at the crotch of the character. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = FloorConstraint)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Floor Constraint")
 	double SourceCrotchOffset = 0.0f;
 
 	/** A negative vertical offset in cm relative to the Pelvis bone of the TARGET.
 	 * NOTE: Adjust this until the green dot is located roughly at the crotch of the character. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = FloorConstraint)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Floor Constraint")
 	double TargetCrotchOffset = 0.0f;
+
+	/** When true, the effect of the floor constraint decays as the pelvis gets further from the floor.
+	 * NOTE: This can help avoid over dampening vertical motion on the pelvis when retargeting to characters that are shorter than the source. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Floor Constraint")
+	bool bUseGroundFalloff = false;
+	
+	/** Controls the height at which the floor constraint will begin blending in as a percentage of the pelvis height in the retarget pose.
+	 * NOTE: Use this to prevent the floor constraint from dampening vertical pelvis motion at normal standing heights.
+	 * At 1, the constraint is active at normal standing height. At 0.1, the constraint will only activate when within 10% of the height off the floor. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Floor Constraint", meta = (ClampMin = "0.1", ClampMax = "1.0", UIMin = "0.1", UIMax = "1.0"))
+	double GroundFalloffHeightPercent = 0.9f;
 	
 	/** Range 0 to 1. Default 1. Blends the amount of retargeted pelvis rotation to apply.
 	*  At 0 the pelvis is left at the rotation from the retarget pose.
@@ -102,11 +117,11 @@ struct FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSettingsBase
 	double AffectIKVertical = 0.0f;
 
 	/** Adjust size of the debug drawing */
-	UPROPERTY(EditAnywhere, Category=Debug)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Debug")
 	double DebugDrawSize = 5.0f;
 	
 	/** Adjust thickness of the debug drawing */
-	UPROPERTY(EditAnywhere, Category=Debug)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Debug")
 	double DebugDrawThickness = 5.0f;
 
 	IKRIG_API virtual const UClass* GetControllerType() const override;
@@ -145,7 +160,6 @@ struct FPelvisSource
 	float InitialHeightInverse;
 	FVector InitialPosition;
 	FVector CurrentPosition;
-	FVector CurrentPositionNormalized;
 	FQuat CurrentRotation;
 };
 
@@ -218,9 +232,7 @@ private:
 		const FTargetSkeleton& TargetSkeleton,
 		FIKRigLogger& Log);
 	
-	void EncodePose(const TArray<FTransform> &SourceGlobalPose);
-	
-	void DecodePose(FTransform& OutPelvisGlobalPose);
+	void RetargetPelvisTransform(const TArray<FTransform>& SourceGlobalPose, FTransform& OutPelvisGlobalPose);
 
 	// transient work data
 	FPelvisSource Source;

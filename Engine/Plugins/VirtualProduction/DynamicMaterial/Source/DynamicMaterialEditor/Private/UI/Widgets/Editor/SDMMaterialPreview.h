@@ -3,6 +3,7 @@
 #pragma once
 
 #include "SEditorViewport.h"
+#include "RHIShaderPlatform.h"
 #include "UObject/GCObject.h"
 
 #include "Delegates/IDelegateInstance.h"
@@ -109,7 +110,7 @@ protected:
 
 	void OnPropertyChanged(UObject* InObjectBeingModified, FPropertyChangedEvent& InPropertyChangedEvent);
 
-	void OnFeatureLevelChanged(ERHIFeatureLevel::Type InNewFeatureLevel);
+	void OnFeatureLevelChanged(EShaderPlatform NewShaderPlatform);
 
 	TSharedRef<SWidget> GenerateToolbarMenu();
 

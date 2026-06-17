@@ -41,11 +41,11 @@ FScreenReaderReply FScreenReaderAnnouncementChannel::RequestSpeak(FScreenReaderA
 		return FScreenReaderReply::Unhandled();
 	}
 	
-	UE_LOG(LogScreenReaderAnnouncement, VeryVerbose, TEXT("Requesting to speak announcement %s."), *InAnnouncement.ToString());
+	UE_LOGF(LogScreenReaderAnnouncement, VeryVerbose, "Requesting to speak announcement %ls.", *InAnnouncement.ToString());
 	if (IsSpeaking())
 	{
 		ensureMsgf(!CurrentAnnouncement.GetAnnouncementString().IsEmpty(), TEXT("Channel is Current announcement should have a valid string if announcement is being spoken. Check this algorithm."));
-		UE_LOG(LogScreenReaderAnnouncement, VeryVerbose, TEXT("Announcement currently being spoken."));
+		UE_LOGF(LogScreenReaderAnnouncement, VeryVerbose, "Announcement currently being spoken.");
 		// If the current announcement is currently being spoken,
 		// We see if it can be interrupted by the passed in message 
 		if (FScreenReaderAnnouncement::CanBeInterruptedBy(CurrentAnnouncement, InAnnouncement, FScreenReaderAnnouncement::FDefaultInterruptionPolicy()))
@@ -65,7 +65,7 @@ FScreenReaderReply FScreenReaderAnnouncementChannel::RequestSpeak(FScreenReaderA
 	else
 	{
 		ensureMsgf(CurrentAnnouncement.GetAnnouncementString().IsEmpty(), TEXT("No announcement is being spoken, but current announcement has a valid string. Check your algorithm."));
-		UE_LOG(LogScreenReaderAnnouncement, VeryVerbose, TEXT("Nothing being spoken. Speaking immediately."));
+		UE_LOGF(LogScreenReaderAnnouncement, VeryVerbose, "Nothing being spoken. Speaking immediately.");
 		// nothing beimng spoken, speak passed in announcement immediately 
 		CurrentAnnouncement = MoveTemp(InAnnouncement);
 		TextToSpeech->Speak(CurrentAnnouncement.GetAnnouncementString());
@@ -147,7 +147,7 @@ void FScreenReaderAnnouncementChannel::OnTextToSpeechFinishSpeaking()
 	// if there are queued announcements, speak the next one 
 	if (AnnouncementQueue.Num() > 0)
 	{
-		UE_LOG(LogScreenReaderAnnouncement, VeryVerbose, TEXT("Announcing next queued announcement."));
+		UE_LOGF(LogScreenReaderAnnouncement, VeryVerbose, "Announcing next queued announcement.");
 		// @TODOAccessibility: We create a temp to ensure the RequestSpeak)() algorithm continues to work. Optimize in future 
 		FScreenReaderAnnouncement NextAnnouncement;
 		AnnouncementQueue.HeapPop(NextAnnouncement, FScreenReaderAnnouncement::FDefaultComparator());

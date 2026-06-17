@@ -377,6 +377,103 @@ public:
 			}
 #undef TEST
 
+#define TEST_UNIT(NumBytes, Unit, ExpectedString) \
+		if (!FText::FromString(TEXT(ExpectedString)).EqualTo(FText::AsMemory(NumBytes, Unit, &NumberFormattingOptions, nullptr))) \
+		{ \
+			FAIL_CHECK(FString::Printf(TEXT("FText::AsMemory(EMemoryUnit) expected %s bytes in %s to be %s - got %s"), TEXT(#NumBytes), TEXT(#Unit), TEXT(ExpectedString), *FText::AsMemory(NumBytes, Unit, &NumberFormattingOptions, nullptr).ToString())); \
+		} \
+
+			{
+				FNumberFormattingOptions NumberFormattingOptions = FNumberFormattingOptions()
+					.SetRoundingMode(ERoundingMode::HalfFromZero)
+					.SetMinimumFractionalDigits(0)
+					.SetMaximumFractionalDigits(3);
+
+				// --- Auto_IEC (These will map to FText::AsMemory() not accepting EMemoryUnit) ---
+				// Bytes range: 0, 1, and just below the 1 KiB boundary
+				TEST_UNIT(0, EMemoryUnit::Auto_IEC, "0 B");
+				TEST_UNIT(1, EMemoryUnit::Auto_IEC, "1 B");
+				TEST_UNIT(1023, EMemoryUnit::Auto_IEC, "0.999 KiB");
+				
+				// Exact powers of 1024 (KiB through EiB)
+				TEST_UNIT(1024, EMemoryUnit::Auto_IEC, "1 KiB");
+				TEST_UNIT(1048576, EMemoryUnit::Auto_IEC, "1 MiB");
+				TEST_UNIT(1073741824, EMemoryUnit::Auto_IEC, "1 GiB");
+				TEST_UNIT(1099511627776, EMemoryUnit::Auto_IEC, "1 TiB");
+				TEST_UNIT(1125899906842624, EMemoryUnit::Auto_IEC, "1 PiB");
+				TEST_UNIT(1152921504606846976, EMemoryUnit::Auto_IEC, "1 EiB");
+				
+				// Just below the next boundary
+				TEST_UNIT(1048575, EMemoryUnit::Auto_IEC, "0.999 MiB");
+				TEST_UNIT(1073741823, EMemoryUnit::Auto_IEC, "0.999 GiB");
+				TEST_UNIT(1099511627775, EMemoryUnit::Auto_IEC, "0.999 TiB");
+				TEST_UNIT(1125899906842623, EMemoryUnit::Auto_IEC, "0.999 PiB");
+				TEST_UNIT(1152921504606846975, EMemoryUnit::Auto_IEC, "0.999 EiB");
+
+				// MAX uint64
+				TEST_UNIT(18446744073709551615ULL, EMemoryUnit::Auto_IEC, "15.999 EiB");
+
+				// --- Auto_SI (These will map to FText::AsMemory() not accepting EMemoryUnit) ---
+				// Bytes range: 0, 1, and just below the 1 kB boundary
+				TEST_UNIT(0, EMemoryUnit::Auto_SI, "0 B");
+				TEST_UNIT(1, EMemoryUnit::Auto_SI, "1 B");
+				TEST_UNIT(999, EMemoryUnit::Auto_SI, "999 B");
+
+				// Exact powers of 1000 (kB through EB)
+				TEST_UNIT(1000, EMemoryUnit::Auto_SI, "1 kB");
+				TEST_UNIT(1000000, EMemoryUnit::Auto_SI, "1 MB");
+				TEST_UNIT(1000000000, EMemoryUnit::Auto_SI, "1 GB");
+				TEST_UNIT(1000000000000, EMemoryUnit::Auto_SI, "1 TB");
+				TEST_UNIT(1000000000000000, EMemoryUnit::Auto_SI, "1 PB");
+				TEST_UNIT(1000000000000000000, EMemoryUnit::Auto_SI, "1 EB");
+
+				// Just below the next boundary
+				TEST_UNIT(999999, EMemoryUnit::Auto_SI, "999.999 kB");
+				TEST_UNIT(999999999, EMemoryUnit::Auto_SI, "999.999 MB");
+				TEST_UNIT(999999999999, EMemoryUnit::Auto_SI, "999.999 GB");
+				TEST_UNIT(999999999999999, EMemoryUnit::Auto_SI, "999.999 TB");
+				TEST_UNIT(999999999999999999, EMemoryUnit::Auto_SI, "999.999 PB");
+
+				// MAX uint64
+				TEST_UNIT(18446744073709551615ULL, EMemoryUnit::Auto_SI, "18.446 EB");
+
+				// --- Unit_Bytes ---
+				// Always formats as bytes regardless of magnitude
+				TEST_UNIT(0, EMemoryUnit::Unit_Bytes, "0 B");
+				TEST_UNIT(1, EMemoryUnit::Unit_Bytes, "1 B");
+				TEST_UNIT(999, EMemoryUnit::Unit_Bytes, "999 B");
+				TEST_UNIT(1024, EMemoryUnit::Unit_Bytes, "1,024 B");
+
+				// --- Explicit IEC units ---
+				// Exact powers
+				TEST_UNIT(1024, EMemoryUnit::Unit_KiB, "1 KiB");
+				TEST_UNIT(1048576, EMemoryUnit::Unit_MiB, "1 MiB");
+				TEST_UNIT(1073741824, EMemoryUnit::Unit_GiB, "1 GiB");
+				TEST_UNIT(1099511627776, EMemoryUnit::Unit_TiB, "1 TiB");
+				TEST_UNIT(1125899906842624, EMemoryUnit::Unit_PiB, "1 PiB");
+				TEST_UNIT(1152921504606846976, EMemoryUnit::Unit_EiB, "1 EiB");
+				// Fractional values
+				TEST_UNIT(512, EMemoryUnit::Unit_KiB, "0.5 KiB");
+				TEST_UNIT(1536, EMemoryUnit::Unit_KiB, "1.5 KiB");
+				// MAX uint64 under explicit unit (float division: 18446744073709551615 / 1024^6 = ~16)
+				TEST_UNIT(18446744073709551615ULL, EMemoryUnit::Unit_EiB, "16 EiB");
+
+				// --- Explicit SI units ---
+				// Exact powers
+				TEST_UNIT(1000, EMemoryUnit::Unit_KB, "1 kB");
+				TEST_UNIT(1000000, EMemoryUnit::Unit_MB, "1 MB");
+				TEST_UNIT(1000000000, EMemoryUnit::Unit_GB, "1 GB");
+				TEST_UNIT(1000000000000, EMemoryUnit::Unit_TB, "1 TB");
+				TEST_UNIT(1000000000000000, EMemoryUnit::Unit_PB, "1 PB");
+				TEST_UNIT(1000000000000000000, EMemoryUnit::Unit_EB, "1 EB");
+				// Fractional values
+				TEST_UNIT(500, EMemoryUnit::Unit_KB, "0.5 kB");
+				TEST_UNIT(1500, EMemoryUnit::Unit_KB, "1.5 kB");
+				// MAX uint64 under explicit unit (float division: 18446744073709551615 / 1000^6 = ~18.447)
+				TEST_UNIT(18446744073709551615ULL, EMemoryUnit::Unit_EB, "18.447 EB");
+			}
+#undef TEST_UNIT
+
 #define TEST( A, B, ComparisonLevel ) if( !(FText::FromString(A)).EqualTo(FText::FromString(B), (ComparisonLevel)) ) FAIL_CHECK(FString::Printf(TEXT("Testing comparison of equivalent characters with comparison level (%s). - A=%s B=%s"),TEXT(#ComparisonLevel),(A),(B)))
 
 			// Basic sanity checks
@@ -502,7 +599,7 @@ public:
 				TArray<uint8> FormattedHistoryAsFrenchCanadian;
 				TArray<uint8> InvariantFTextData;
 
-				FString InvariantString = TEXT("This is a culture invariant string.");
+				FString InvariantString = "This is a culture invariant string.";
 				FString FormattedTestLayer2_OriginalLanguageSourceString;
 				FText FormattedTestLayer2;
 
@@ -1224,11 +1321,41 @@ TEST_CASE_NAMED(FTextStringificationTest, "System::Core::Misc::TextStringificati
 	{
 		LOCTABLE_NEW("Core.Tests.TextFormatTest", "Core.Tests.TextFormatTest");
 		LOCTABLE_SETSTRING("Core.Tests.TextFormatTest", "TextStringificationTest_Lorem", "Lorem");
+		LOCTABLE_SETNOTESTRING("Core.Tests.TextFormatTest", "TextStringificationTest_Ipsum", "Ipsum", "A note about Ipsum");
 	}
 
 	TEST(NSLOCTEXT("Core.Tests.TextFormatTest", "TextStringificationTest_Lorem", "Lorem"), "NSLOCTEXT(\"Core.Tests.TextFormatTest\", \"TextStringificationTest_Lorem\", \"Lorem\")");
 	TEST(LOCTEXT("TextStringificationTest_Lorem", "Lorem"), "NSLOCTEXT(\"Core.Tests.TextFormatTest\", \"TextStringificationTest_Lorem\", \"Lorem\")");
 	TEST(LOCTABLE("Core.Tests.TextFormatTest", "TextStringificationTest_Lorem"), "LOCTABLE(\"Core.Tests.TextFormatTest\", \"TextStringificationTest_Lorem\")");
+	
+#if WITH_EDITORONLY_DATA
+	TEST(NSNOTELOCTEXT("Core.Tests.TextFormatTest", "TextStringificationTest_Ipsum", "Ipsum", "A note about Ipsum"), "NSNOTELOCTEXT(\"Core.Tests.TextFormatTest\", \"TextStringificationTest_Ipsum\", \"Ipsum\", \"A note about Ipsum\")");
+	TEST(NOTELOCTEXT("TextStringificationTest_Ipsum", "Ipsum", "A note about Ipsum"), "NSNOTELOCTEXT(\"Core.Tests.TextFormatTest\", \"TextStringificationTest_Ipsum\", \"Ipsum\", \"A note about Ipsum\")");
+#else
+	// Notes are stripped outside of editor
+	TEST(NSNOTELOCTEXT("Core.Tests.TextFormatTest", "TextStringificationTest_Ipsum", "Ipsum", "A note about Ipsum"), "NSLOCTEXT(\"Core.Tests.TextFormatTest\", \"TextStringificationTest_Ipsum\", \"Ipsum\")");
+	TEST(NOTELOCTEXT("TextStringificationTest_Ipsum", "Ipsum", "A note about Ipsum"), "NSLOCTEXT(\"Core.Tests.TextFormatTest\", \"TextStringificationTest_Ipsum\", \"Ipsum\")");
+#endif
+
+#if WITH_EDITORONLY_DATA
+	// Test that DevNotes can be retrieved
+	{
+		const FText IpsumText = NOTELOCTEXT("TextStringificationTest_Ipsum", "Ipsum", "A note about Ipsum");
+		const FString IpsumTextDevNotes = IpsumText.GetDevNotes();
+		if (!IpsumTextDevNotes.Equals(TEXT("A note about Ipsum"), ESearchCase::CaseSensitive))
+		{
+			FAIL_CHECK(FString::Printf(TEXT("Text DevNotes import failure (from C++): Expected DevNotes 'A note about Ipsum' but got '%s'."), *IpsumTextDevNotes));
+		}
+
+		const FText NSIpsumText = NSNOTELOCTEXT("Core.Tests.TextFormatTest", "TextStringificationTest_Ipsum", "Ipsum", "A note about Ipsum");
+		const FString NSIpsumTextDevNotes = NSIpsumText.GetDevNotes();
+		if (!NSIpsumTextDevNotes.Equals(TEXT("A note about Ipsum"), ESearchCase::CaseSensitive))
+		{
+			FAIL_CHECK(FString::Printf(TEXT("Text DevNotes import failure (from C++): Expected DevNotes 'A note about Ipsum' but got '%s'."), *NSIpsumTextDevNotes));
+		}
+	}
+#endif
+
 	TEST(INVTEXT("DummyText"), "INVTEXT(\"DummyText\")");
 	if (GIsEditor)
 	{
@@ -1503,8 +1630,8 @@ TEST_CASE_NAMED(FICUTextTest, "System::Core::Misc::ICUText", "[.][EditorContext]
 {
 	// Test to make sure that ICUUtilities converts strings correctly
 
-	const FString SourceString(TEXT("This is a test"));
-	const FString SourceString2(TEXT("This is another test"));
+	const FString SourceString("This is a test");
+	const FString SourceString2("This is another test");
 	icu::UnicodeString ICUString;
 	FString ConversionBackStr;
 

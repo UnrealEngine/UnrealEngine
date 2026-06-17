@@ -8,14 +8,15 @@
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "Dataflow/AssetDefinition_DataflowAsset.h"
+#include "Dataflow/DataflowTemplateRegistry.h"
+#include "GeometryCollectionRendering/DataflowMedialSkeletonRenderableType.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionConversion.h"
 #include "GeometryCollection/GeometryCollectionCommands.h"
 #include "GeometryCollection/AssetDefinition_GeometryCollection.h"
-#include "GeometryCollection/AssetTypeActions_GeometryCollectionCache.h"
 #include "GeometryCollection/GeometryCollectionAssetBroker.h"
 #include "GeometryCollection/GeometryCollectionEditorStyle.h"
-#include "GeometryCollection/GeometryCollectionConversion.h"
 #include "GeometryCollection/GeometryCollectionThumbnailRenderer.h"
 #include "GeometryCollection/GeometryCollectionSelectRigidBodyEdMode.h"
 #include "GeometryCollection/GeometryCollectionSelectionCommands.h"
@@ -32,6 +33,8 @@
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Toolkits/IToolkitHost.h"
 
+TOptional<FGeometryCollectionEditorStyle> FGeometryCollectionEditorStyle::Singleton;
+
 IMPLEMENT_MODULE( IGeometryCollectionEditorPlugin, GeometryCollectionEditor )
 
 #define BOX_BRUSH(StyleSet, RelativePath, ...) FSlateBoxBrush(StyleSet->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
@@ -42,11 +45,6 @@ void IGeometryCollectionEditorPlugin::StartupModule()
 	FGeometryCollectionEditorStyle::Get();
 
 	FGeometryCollectionSelectionCommands::Register();
-
-	FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-	IAssetTools& AssetTools = AssetToolsModule.Get();
-	GeometryCollectionCacheAssetActions = new FAssetTypeActions_GeometryCollectionCache();
-	AssetTools.RegisterAssetTypeActions(MakeShareable(GeometryCollectionCacheAssetActions));
 
 	AssetBroker = new FGeometryCollectionAssetBroker();
 	FComponentAssetBrokerage::RegisterBroker(MakeShareable(AssetBroker), UGeometryCollectionComponent::StaticClass(), true, true);
@@ -252,6 +250,8 @@ void IGeometryCollectionEditorPlugin::StartupModule()
 		.SetShadowOffset(FVector2D(1, 1))
 		.SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.9f)));
 
+	UE::Dataflow::Private::RegisterMedialSkeletonRenderableType();
+
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 
 	UThumbnailManager::Get().RegisterCustomRenderer(UGeometryCollection::StaticClass(), UGeometryCollectionThumbnailRenderer::StaticClass());
@@ -259,6 +259,11 @@ void IGeometryCollectionEditorPlugin::StartupModule()
 	// Register tool menus - delayed until ToolMenus module is loaded
 	UToolMenus::RegisterStartupCallback(
 		FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &IGeometryCollectionEditorPlugin::RegisterMenus));
+
+	FDataflowTemplateRegistry::Get().RegisterTemplateFolder(UGeometryCollection::StaticClass(),
+		{ TEXT("/GeometryCollectionPlugin/DataflowTemplates"), FSlateIcon("GeometryCollectionEditorStyle", "ClassThumbnail.GeometryCollection") });
+
+	DataflowMenusHandle = UE::DataflowAssetDefinitionHelpers::RegisterDataflowAssetMenus(UGeometryCollection::StaticClass());
 }
 
 
@@ -266,11 +271,9 @@ void IGeometryCollectionEditorPlugin::ShutdownModule()
 {
 	if (UObjectInitialized())
 	{
-		UThumbnailManager::Get().UnregisterCustomRenderer(UGeometryCollection::StaticClass());
+		UE::DataflowAssetDefinitionHelpers::UnregisterDataflowAssetMenus(DataflowMenusHandle);
 
-		FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-		IAssetTools& AssetTools = AssetToolsModule.Get();
-		AssetTools.UnregisterAssetTypeActions(GeometryCollectionCacheAssetActions->AsShared());
+		UThumbnailManager::Get().UnregisterCustomRenderer(UGeometryCollection::StaticClass());
 
 		FComponentAssetBrokerage::UnregisterBroker(MakeShareable(AssetBroker));
 

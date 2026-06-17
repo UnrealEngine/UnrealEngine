@@ -15,7 +15,7 @@ USTRUCT(meta = (DisplayName="Slot Link"))
 struct FSmartObjectSlotLinkAnnotation : public FSmartObjectSlotAnnotation
 {
 	GENERATED_BODY()
-	virtual ~FSmartObjectSlotLinkAnnotation() override {}
+	virtual ~FSmartObjectSlotLinkAnnotation() override = default;
 
 #if WITH_EDITOR
 	UE_API virtual void DrawVisualization(FSmartObjectVisualizationContext& VisContext) const override;

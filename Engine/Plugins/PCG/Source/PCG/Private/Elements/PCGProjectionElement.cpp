@@ -46,7 +46,12 @@ FPCGDataTypeIdentifier UPCGProjectionSettings::GetCurrentPinTypesID(const UPCGPi
 	{
 		if (bForceCollapseToPoint || GetTypeUnionIDOfIncidentEdges(PCGPinConstants::DefaultInputLabel) == EPCGDataType::Point)
 		{
-			return FPCGDataTypeIdentifier{EPCGDataType::Point};
+			return FPCGDataTypeIdentifier{ EPCGDataType::Point };
+		}
+		else
+		{
+			// Return type here, because falling back to the super call will return the incident of the types on the primary input.
+			return FPCGDataTypeIdentifier{ EPCGDataType::Spatial };
 		}
 	}
 

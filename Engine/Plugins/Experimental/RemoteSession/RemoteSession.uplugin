@@ -20,6 +20,7 @@
 			"Name": "RemoteSession",
 			"Type": "Runtime",
 			"LoadingPhase": "PostConfigInit",
+			"PlatformArchitectureDenyList": [ "Win64:arm64" ],
 			"PlatformDenyList": [
 				"TVOS"
 			]
@@ -28,6 +29,7 @@
 			"Name": "RemoteSessionEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default",
+			"PlatformArchitectureDenyList": [ "Win64:arm64" ],
 			"PlatformDenyList": [
 				"TVOS"
 			]
@@ -54,7 +56,13 @@
 			"Name": "PixelStreaming2",
 			"Enabled": true,
 			"TargetAllowList": [
-				"Editor"
+				"Editor",
+				"Client"
+			],
+			"PlatformAllowList": [
+				"Win64",
+				"Mac",
+				"Linux"
 			]
 		}
 	]

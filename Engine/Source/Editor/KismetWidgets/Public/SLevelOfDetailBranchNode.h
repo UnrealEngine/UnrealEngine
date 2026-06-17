@@ -20,6 +20,13 @@ struct FGeometry;
 
 DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGetActiveDetailSlotContent, bool);
 
+
+template <>
+struct TWidgetTypeTraits<class SLevelOfDetailBranchNode>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SLevelOfDetailBranchNode : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SLevelOfDetailBranchNode)

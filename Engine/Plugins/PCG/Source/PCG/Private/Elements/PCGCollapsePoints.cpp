@@ -302,6 +302,12 @@ bool FPCGCollapsePointsElement::PrepareDataInternal(FPCGContext* InContext) cons
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
+		if (PointData->GetBounds().ContainsNaN())
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidBounds", "Input data at index {0} has invalid bounds and will be skipped."), IterationIndex), Context);
+			return EPCGTimeSliceInitResult::NoOperation;
+		}
+
 		OutState.SourcePointData = PointData;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		OutState.SourceData = Cast<UPCGPointData>(PointData);
@@ -529,6 +535,13 @@ bool FPCGCollapsePointsElement::ExecuteInternal(FPCGContext* InContext) const
 			CollapseState.OutputPointData->AllocateProperties(CollapseState.SourcePointData->GetAllocatedProperties());
 			CollapseState.OutputPointData->CopyUnallocatedPropertiesFrom(CollapseState.SourcePointData);
 
+			const bool bHasLastSelector = CollapseState.OutputPointData->HasCachedLastSelector();
+			FPCGAttributePropertyInputSelector LastSelector;
+			if (bHasLastSelector)
+			{
+				LastSelector = CollapseState.OutputPointData->GetCachedLastSelector();
+			}
+
 			// Build accessor list(s) + keys, based on settings
 			TArray<double> PartitionWeights;
 			TUniquePtr<IPCGAttributeAccessorKeys> OutputKeys = PCGAttributeAccessorHelpers::CreateKeys(CollapseState.OutputPointData, FPCGAttributePropertyOutputSelector());
@@ -624,6 +637,12 @@ bool FPCGCollapsePointsElement::ExecuteInternal(FPCGContext* InContext) const
 				}
 
 				++PartitionIndex;
+			}
+
+			// Set Last Selector if needed
+			if (bHasLastSelector)
+			{
+				CollapseState.OutputPointData->SetLastSelector(LastSelector);
 			}
 
 			return true;

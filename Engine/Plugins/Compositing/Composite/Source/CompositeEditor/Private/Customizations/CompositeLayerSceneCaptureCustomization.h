@@ -2,26 +2,20 @@
 
 #pragma once
 
-#include "IDetailCustomization.h"
+#include "CompositeLayerCustomization.h"
+
+class IDetailLayoutBuilder;
 
 /**
  * Customization for the composite scene capture layer, primary for displaying a custom widget for picking actors
  */
-class FCompositeLayerSceneCaptureCustomization : public IDetailCustomization
+class FCompositeLayerSceneCaptureCustomization : public FCompositeLayerCustomization
 {
 public:
 	/** Makes a new instance of the details customization */
 	static TSharedRef<IDetailCustomization> MakeInstance();
 
-	// IDetailCustomization interface
-	virtual void CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder) override;
-	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
-	// End of IDetailCustomization interface
-
-private:
-	/** Raised when the custom widgets' layout size may have changed */
-	void OnLayoutSizeChanged();
-	
-private:
-	TWeakPtr<IDetailLayoutBuilder> CachedDetailBuilder;
+	//~ Begin FCompositeLayerCustomization
+	virtual void CustomizeLayerDetails(IDetailLayoutBuilder& InDetailLayout) override;
+	//~ End FCompositeLayerCustomization
 };

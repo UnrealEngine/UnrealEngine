@@ -119,6 +119,72 @@ public:
     UFUNCTION(BlueprintImplementableEvent, Category=Test)
     void BPImplementable(const FNamespacedStruct& StructParam, ENamespacedEnum EnumParam, UNamespacedObject* ObjectParam, TSubclassOf<UNamespacedObject> ClassParam);
 
+
+
+	// Test default values with UFUNCTION parsing
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestFString1(FString String = FString(TEXT(""))) {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestFString2(FString String = FString("")) {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestFString3(FString String = FString()) {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestFString4(FString String = TEXT("")) {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestFString5(FString String = "") {}
+
+#if 0
+	// These aren't allowed for callable functions.
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestUtf8String1(FUtf8String String = FUtf8String(TEXT(""))) {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestUtf8String2(FUtf8String String = FUtf8String("")) {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestUtf8String3(FUtf8String String = FUtf8String()) {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestUtf8String4(FUtf8String String = TEXT("")) {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestUtf8String5(FUtf8String String = "") {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestAnsiString1(FAnsiString String = FAnsiString(TEXT(""))) {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestAnsiString2(FAnsiString String = FAnsiString("")) {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestAnsiString3(FAnsiString String = FAnsiString()) {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestAnsiString4(FAnsiString String = TEXT("")) {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestAnsiString5(FAnsiString String = "") {}
+#endif
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestFNameString1(FName String = FName(TEXT(""))) {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestFNameString2(FName String = FName("")) {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestFNameString3(FName String = FName()) {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestFNameString4(FName String = TEXT("")) {}
+
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void TestFNameString5(FName String = "") {}
+
 private:
 	UPROPERTY()
 	int64 SomePrivateProperty;

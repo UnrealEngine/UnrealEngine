@@ -43,12 +43,17 @@
 // IREE_PLATFORM_ANDROID
 // IREE_PLATFORM_ANDROID_EMULATOR
 // IREE_PLATFORM_APPLE (IOS | MACOS)
+// IREE_PLATFORM_BSD (FREEBSD | NETBSD | OPENBSD | DRAGONFLYBSD)
+// IREE_PLATFORM_DRAGONFLYBSD
 // IREE_PLATFORM_EMSCRIPTEN
+// IREE_PLATFORM_FREEBSD
 // IREE_PLATFORM_GENERIC
 // IREE_PLATFORM_IOS
 // IREE_PLATFORM_IOS_SIMULATOR
 // IREE_PLATFORM_LINUX
 // IREE_PLATFORM_MACOS
+// IREE_PLATFORM_NETBSD
+// IREE_PLATFORM_OPENBSD
 // IREE_PLATFORM_WINDOWS
 
 //==============================================================================
@@ -142,32 +147,11 @@ enum iree_arch_enum_e {
 
 #if !defined(IREE_MEMORY_ACCESS_ALIGNMENT_REQUIRED)
 
-#if defined(IREE_ARCH_ARM_32) || defined(IREE_ARCH_ARM_64)
-
-// Armv6‑M and Armv8-M (w/o the main extension) do not support unaligned access.
-// The -munaligned-access and -mno-unaligned-access flags control this.
-// https://www.keil.com/support/man/docs/armclang_ref/armclang_ref_sam1444138667173.htm
-#if !defined(__ARM_FEATURE_UNALIGNED)
-#define IREE_MEMORY_ACCESS_ALIGNMENT_REQUIRED 1
-#else
-#define IREE_MEMORY_ACCESS_ALIGNMENT_REQUIRED 0
-#endif  // !__ARM_FEATURE_UNALIGNED
-
-// Unaligned support is only available for singles on Armv7-M.
-// Therefore, aligned memory access is enforced for 64-bit data types.
-#define IREE_MEMORY_ACCESS_ALIGNMENT_REQUIRED_64 1
-
-#elif defined(IREE_ARCH_RISCV_32) || defined(IREE_ARCH_RISCV_64)
-
-// Though unaligned access is part of the base spec it is allowed to be
-// implemented with trap handlers. Bare-metal systems likely won't have these
-// handlers and even on systems that do (linux) we don't want to be trapping for
-// every load/store.
+// Unless disabled by the user, require all memory access to be aligned. This is
+// because unaligned accesses are considered Undefined Behavior (UB) by the
+// C/C++ standards, even if the hardware supports them.
 #define IREE_MEMORY_ACCESS_ALIGNMENT_REQUIRED 1
 
-#else
-#define IREE_MEMORY_ACCESS_ALIGNMENT_REQUIRED 0
-#endif  // IREE_ARCH_*
 #endif  // !IREE_MEMORY_ACCESS_ALIGNMENT_REQUIRED
 
 // Set IREE_MEMORY_ACCESS_ALIGNMENT_REQUIRED_* to the value of
@@ -313,13 +297,37 @@ enum iree_arch_enum_e {
 #endif  // IREE_PLATFORM_WINDOWS
 
 //==============================================================================
+// IREE_PLATFORM_BSD
+// FreeBSD, NetBSD, OpenBSD, DragonFlyBSD.
+// These share the POSIX socket API with Apple-style sockaddr length fields.
+//==============================================================================
+
+#if defined(__FreeBSD__)
+#define IREE_PLATFORM_FREEBSD 1
+#endif  // __FreeBSD__
+#if defined(__NetBSD__)
+#define IREE_PLATFORM_NETBSD 1
+#endif  // __NetBSD__
+#if defined(__OpenBSD__)
+#define IREE_PLATFORM_OPENBSD 1
+#endif  // __OpenBSD__
+#if defined(__DragonFly__)
+#define IREE_PLATFORM_DRAGONFLYBSD 1
+#endif  // __DragonFly__
+
+#if defined(IREE_PLATFORM_FREEBSD) || defined(IREE_PLATFORM_NETBSD) || \
+    defined(IREE_PLATFORM_OPENBSD) || defined(IREE_PLATFORM_DRAGONFLYBSD)
+#define IREE_PLATFORM_BSD 1
+#endif  // BSD variants
+
+//==============================================================================
 // Fallthrough for unsupported platforms
 //==============================================================================
 
-#if !defined(IREE_PLATFORM_ANDROID) && !defined(IREE_PLATFORM_EMSCRIPTEN) && \
-    !defined(IREE_PLATFORM_GENERIC) && !defined(IREE_PLATFORM_IOS) &&        \
-    !defined(IREE_PLATFORM_LINUX) && !defined(IREE_PLATFORM_MACOS) &&        \
-    !defined(IREE_PLATFORM_WINDOWS)
+#if !defined(IREE_PLATFORM_ANDROID) && !defined(IREE_PLATFORM_BSD) &&        \
+    !defined(IREE_PLATFORM_EMSCRIPTEN) && !defined(IREE_PLATFORM_GENERIC) && \
+    !defined(IREE_PLATFORM_IOS) && !defined(IREE_PLATFORM_LINUX) &&          \
+    !defined(IREE_PLATFORM_MACOS) && !defined(IREE_PLATFORM_WINDOWS)
 #error Unknown platform.
 #endif  // all archs
 

@@ -240,7 +240,7 @@ public:
 		}
 		else if (NumBatchDyn > 0)
 		{
-			UE_LOG(LogChaos, Warning, TEXT("No pruning happened in the Spatial Acceleration structure, a slight perfromance hit could occured. IntegrationPendingTasks.Num(): %d !=  NumBatchDyn:  %d"), IntegrationPendingTasks.Num(), NumBatchDyn);
+			UE_LOGF(LogChaos, Verbose, "No pruning happened in the Spatial Acceleration structure, a slight perfromance hit could occured. IntegrationPendingTasks.Num(): %d !=  NumBatchDyn:  %d", IntegrationPendingTasks.Num(), NumBatchDyn);
 			CurrentPendingTasks.Append(IntegrationPendingTasks);
 		}
 
@@ -290,7 +290,7 @@ public:
 		else if (NumBatchKin > 0 && InternalAccelerationQueue.KinematicBatchStartIndex > 0)
 		{
 			// In this case, no post-integrate was called, but somehow NumBatchKin doesn't equal KinematicPendingTasks.Num()
-			UE_LOG(LogChaos, Warning, TEXT("No pruning happened in the Spatial Acceleration structure, a slight perfromance hit could occured. KinematicPendingTasks.Num(): %d !=  NumBatchKin:  %d"), KinematicPendingTasks.Num(), NumBatchKin);
+			UE_LOGF(LogChaos, Verbose, "No pruning happened in the Spatial Acceleration structure, a slight perfromance hit could occured. KinematicPendingTasks.Num(): %d !=  NumBatchKin:  %d", KinematicPendingTasks.Num(), NumBatchKin);
 			CurrentPendingTasks.Append(KinematicPendingTasks);
 		}
 		UE::Tasks::Wait(CurrentPendingTasks);
@@ -303,6 +303,7 @@ public:
 	{
 		TArray<UE::Tasks::FTask> PendingTasks{AsyncQueueDynTask, AsyncQueueKinTask};
 		PendingTasks.Append(KinematicPendingTasks);
+		PendingTasks.Append(IntegrationPendingTasks);
 		FlushAsyncQueueTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [FlushAccelerationQueueLambda]()
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_FlushAsyncAccelerationQueueTask);

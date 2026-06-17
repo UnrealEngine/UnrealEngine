@@ -6,6 +6,7 @@
 
 #include "GPUSortManager.h"
 #include "GPUSort.h"
+#include "GPUBitonicSort.h"
 #include "GlobalShader.h"
 #include "Math/Float16.h"
 #include "ShaderParameterUtils.h"
@@ -46,6 +47,45 @@ static FAutoConsoleVariableRef CVarGPUSortStressTest(
 	TEXT("Force a stress test on the GPU sort by release persistent data every frame (default=0)"),
 	ECVF_Cheat
 );
+
+enum class EGPUSortAlgorithm : int32
+{
+	Auto    = -1,
+	Radix   = 0,
+	Bitonic = 1,
+};
+
+// Bitonic wins at low counts (low dispatch overhead); Radix wins at high counts (better asymptotic scaling).
+int32 GGPUSortAlgorithm = (int32)EGPUSortAlgorithm::Auto;
+FAutoConsoleVariableRef CVarGPUSortAlgorithm(
+	TEXT("fx.GPUSort.Algorithm"),
+	GGPUSortAlgorithm,
+	TEXT("GPU sort: 0=Radix (scales to high counts), 1=Bitonic (low overhead at low counts), -1=Auto (default; choose by fx.GPUSort.Bitonic.AutoThresholdLog2)."),
+	ECVF_Default
+);
+
+int32 GGPUSortBitonicAutoThresholdLog2 = 17;
+FAutoConsoleVariableRef CVarGPUSortBitonicAutoThresholdLog2(
+	TEXT("fx.GPUSort.Bitonic.AutoThresholdLog2"),
+	GGPUSortBitonicAutoThresholdLog2,
+	TEXT("Auto-mode threshold (log2): use Bitonic when Count <= (1 << value) (default=17, 131072)."),
+	ECVF_Default
+);
+
+EGPUSortAlgorithm GetPreferredGPUSortAlgorithm(int32 Count)
+{
+	switch (static_cast<EGPUSortAlgorithm>(GGPUSortAlgorithm))
+	{
+	case EGPUSortAlgorithm::Bitonic: return EGPUSortAlgorithm::Bitonic;
+	case EGPUSortAlgorithm::Auto:
+	{
+		const int32 ClampedLog2 = FMath::Clamp(GGPUSortBitonicAutoThresholdLog2, 0, 30);
+		return Count <= (1 << ClampedLog2) ? EGPUSortAlgorithm::Bitonic : EGPUSortAlgorithm::Radix;
+	}
+	case EGPUSortAlgorithm::Radix:
+	default:                         return EGPUSortAlgorithm::Radix;
+	}
+}
 
 
 //*****************************************************************************
@@ -365,7 +405,9 @@ void FGPUSortManager::FDynamicValueBuffer::Allocate(FRHICommandListBase& RHICmdL
 		}
 		else
 		{
-			const int32 NewBufferSize = (int32)(RequiredCount * InSettings.BufferSlack);
+			// Bitonic sort addresses [0, RoundUpPow2(UsedCount)) of this buffer. AllocatedCount must be at least that. 
+			const int32 RawNewBufferSize = (int32)(RequiredCount * InSettings.BufferSlack);
+			const int32 NewBufferSize = (int32)FMath::RoundUpToPowerOfTwo((uint32)FMath::Max(RawNewBufferSize, RequiredCount));
 			FValueBuffer* NewValueBuffer = new FValueBuffer(RHICmdList, NewBufferSize, LastValueBuffer.UsedCount, InSettings);
 			NewValueBuffer->Allocate(OutInfo, ValueCount, Flags);
 			ValueBuffers.Add(NewValueBuffer);
@@ -373,7 +415,8 @@ void FGPUSortManager::FDynamicValueBuffer::Allocate(FRHICommandListBase& RHICmdL
 	}
 	else
 	{
-		const int32 NewBufferSize = FMath::Max(InSettings.MinBufferSize, (int32)(ValueCount * InSettings.BufferSlack));
+		const int32 RawNewBufferSize = FMath::Max(InSettings.MinBufferSize, (int32)(ValueCount * InSettings.BufferSlack));
+		const int32 NewBufferSize = (int32)FMath::RoundUpToPowerOfTwo((uint32)FMath::Max(RawNewBufferSize, ValueCount));
 		FValueBuffer* NewValueBuffer = new FValueBuffer(RHICmdList, NewBufferSize, 0, InSettings);
 		NewValueBuffer->Allocate(OutInfo, ValueCount, Flags);
 		ValueBuffers.Add(NewValueBuffer);
@@ -395,7 +438,9 @@ void FGPUSortManager::FDynamicValueBuffer::SkrinkAndReset(FRHICommandListBase& R
 			if (++NumFramesRequiringShrinking > InSettings.FrameCountBeforeShrinking)
 			{
 				ValueBuffers.Empty();
-				ValueBuffers.Add(new FValueBuffer(RHICmdList, (int32)RecommendedSize, 0, InSettings));
+				// Power-of-two so bitonic's addressing fits
+				const int32 ShrunkSize = (int32)FMath::RoundUpToPowerOfTwo((uint32)FMath::Max((int32)RecommendedSize, UsedCount));
+				ValueBuffers.Add(new FValueBuffer(RHICmdList, ShrunkSize, 0, InSettings));
 			}
 		}
 		else
@@ -496,7 +541,18 @@ void FGPUSortManager::FSortBatch::SortAndResolve(FRHICommandListImmediate& RHICm
 		const int32 InitialIndex = 0;
 		const FGPUSortManager::FKeyGenInfo KeyGenInfo((uint32)NumElements, EnumHasAnyFlags(Flags, EGPUSortFlags::HighPrecisionKeys) != 0);
 		const uint32 KeyMask = (KeyGenInfo.ElementKeyMask << KeyGenInfo.ElementKeyShift) | KeyGenInfo.SortKeyMask;
-		const int32 ResultIndex = SortGPUBuffers(RHICmdList, SortBuffer, InitialIndex, KeyMask, DynamicValueBuffer->GetUsedCount(), InFeatureLevel);
+		const int32 SortCount = DynamicValueBuffer->GetUsedCount();
+		const EGPUSortAlgorithm Algorithm = GetPreferredGPUSortAlgorithm(SortCount);
+
+		int32 ResultIndex;
+		if (Algorithm == EGPUSortAlgorithm::Bitonic)
+		{
+			ResultIndex = BitonicSortGPUBuffers(RHICmdList, SortBuffer, InitialIndex, SortCount, InFeatureLevel);
+		}
+		else
+		{
+			ResultIndex = SortGPUBuffers(RHICmdList, SortBuffer, InitialIndex, KeyMask, SortCount, InFeatureLevel);
+		}
 
 		if (ValueBuffers.Num() > 1)
 		{
@@ -781,7 +837,6 @@ void FGPUSortManager::OnPreRender(FRDGBuilder& GraphBuilder)
 				SortBatches.Sort([](const FSortBatch& A, const FSortBatch& B) { return (uint32)A.ProcessingOrder > (uint32)B.ProcessingOrder; });
 
 				RHI_BREADCRUMB_EVENT_STAT(RHICmdList, GPUKeyGenAndSort, "GPU KeyGen & Sort");
-				SCOPED_GPU_STAT(RHICmdList, GPUKeyGenAndSort);
 
 				while (SortBatches.Num() && SortBatches.Last().ProcessingOrder == ESortBatchProcessingOrder::KeyGenAndSortAfterPreRender)
 				{
@@ -834,7 +889,6 @@ void FGPUSortManager::OnPostRenderOpaque(FRDGBuilder& GraphBuilder)
 			if (SortBatches.Num())
 			{
 				RHI_BREADCRUMB_EVENT_STAT(RHICmdList, GPUKeyGenAndSort, "GPU KeyGen & Sort");
-				SCOPED_GPU_STAT(RHICmdList, GPUKeyGenAndSort);
 
 				while (SortBatches.Num())
 				{

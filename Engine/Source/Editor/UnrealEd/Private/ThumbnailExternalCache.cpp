@@ -16,6 +16,8 @@
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
 
+#include "Misc/ObjectThumbnail.inl"
+
 #define LOCTEXT_NAMESPACE "ThumbnailExternalCache"
 
 DEFINE_LOG_CATEGORY_STATIC(LogThumbnailExternalCache, Log, All);
@@ -113,6 +115,9 @@ void FThumbnailExternalCache::LoadCompressAndAppend(const TArrayView<FAssetData>
 		}
 	}
 
+	// Init() is not threadsafe, so call it here before doing ParallelFor below in case it hasn't already been previously called.
+	Init();
+
 	// Load and compress
 	ParallelFor(AssetsToProcess.Num(), [&AssetsToProcess, &CombinedCache](int32 Index)
 	{
@@ -173,7 +178,7 @@ void FSaveThumbnailCache::Save(FArchive& Ar, FCombinedThumbnailCacheToSave& Comb
 
 	const int32 NumAssetDatas = AssetsToWrite.Num();
 
-	UE_LOG(LogThumbnailExternalCache, Log, TEXT("Saving thumbnails for %d/%d assets (%d unique thumbnails) to %s"), NumAssetDatas, CombinedCache.Tasks.Num(), CombinedCache.DeduplicateMap.Num(), *Ar.GetArchiveName());
+	UE_LOGF(LogThumbnailExternalCache, Log, "Saving thumbnails for %d/%d assets (%d unique thumbnails) to %ls", NumAssetDatas, CombinedCache.Tasks.Num(), CombinedCache.DeduplicateMap.Num(), *Ar.GetArchiveName());
 
 	FText StatusText = LOCTEXT("SaveStatus", "Saving Thumbnails: {0}");
 	FScopedSlowTask SlowTask((float)NumAssetDatas, FText::Format(StatusText, FText::AsNumber(NumAssetDatas)));
@@ -246,7 +251,7 @@ void FSaveThumbnailCache::Save(FArchive& Ar, FCombinedThumbnailCacheToSave& Comb
 		{
 			ThumbnailNameString.Reset();
 			PackageThumbnailRecord.Name.AppendString(ThumbnailNameString);
-			UE_LOG(LogThumbnailExternalCache, Verbose, TEXT("\t[%d] %s"), Index++, *ThumbnailNameString);
+			UE_LOGF(LogThumbnailExternalCache, Verbose, "\t[%lld] %ls", Index++, *ThumbnailNameString);
 			Ar << ThumbnailNameString;
 			Ar << PackageThumbnailRecord.Offset;
 		}
@@ -258,9 +263,9 @@ void FSaveThumbnailCache::Save(FArchive& Ar, FCombinedThumbnailCacheToSave& Comb
 
 	const double SaveTime = FPlatformTime::Seconds() - SaveTimeStart;
 
-	UE_LOG(LogThumbnailExternalCache, Log, TEXT("Load Time: %f secs, Save Time: %f secs, Total Time: %f secs"), CombinedCache.AccumlatedLoadTime, SaveTime, (FPlatformTime::Seconds() - TimeStart) + CombinedCache.AccumlatedLoadTime);
-	UE_LOG(LogThumbnailExternalCache, Log, TEXT("Thumbnails: %d, %f MB"), PackageThumbnailRecords.Num(), (TotalCompressedBytes / (1024.0 * 1024.0)));
-	UE_LOG(LogThumbnailExternalCache, Log, TEXT("Duplicates: %d, %f MB"), NumDuplicates, (DuplicateBytesSaved / (1024.0 * 1024.0)));
+	UE_LOGF(LogThumbnailExternalCache, Log, "Load Time: %f secs, Save Time: %f secs, Total Time: %f secs", CombinedCache.AccumlatedLoadTime, SaveTime, (FPlatformTime::Seconds() - TimeStart) + CombinedCache.AccumlatedLoadTime);
+	UE_LOGF(LogThumbnailExternalCache, Log, "Thumbnails: %d, %f MB", PackageThumbnailRecords.Num(), (TotalCompressedBytes / (1024.0 * 1024.0)));
+	UE_LOGF(LogThumbnailExternalCache, Log, "Duplicates: %d, %f MB", NumDuplicates, (DuplicateBytesSaved / (1024.0 * 1024.0)));
 }
 
 void FSaveThumbnailCache::Save(FArchive& Ar, const TArrayView<FAssetData> InAssetDatas, const FThumbnailExternalCacheSettings& InSettings)

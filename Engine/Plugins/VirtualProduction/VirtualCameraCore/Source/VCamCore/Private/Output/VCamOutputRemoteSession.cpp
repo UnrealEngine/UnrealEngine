@@ -11,7 +11,7 @@
 #include "Slate/SceneViewport.h"
 #include "Widgets/SVirtualWindow.h"
 #include "UObject/SoftObjectPath.h"
-#include "Widgets/VPFullScreenUserWidget.h"
+#include "ViewportWidgetOverlay.h"
 
 #if WITH_EDITOR
 #include "LevelEditor.h"
@@ -30,7 +30,7 @@ namespace UE::VCamOutputRemoteSession
 
 UVCamOutputRemoteSession::UVCamOutputRemoteSession()
 {
-	DisplayType = EVPWidgetDisplayType::PostProcessSceneViewExtension;
+	DisplayType = EViewportWidgetOverlay_DisplayType::PostProcessSceneViewExtension;
 }
 
 void UVCamOutputRemoteSession::Initialize()
@@ -90,7 +90,7 @@ void UVCamOutputRemoteSession::CreateRemoteSession()
 {
 	if (!IsInitialized())
 	{
-		UE_LOG(LogVCamOutputProvider, Warning, TEXT("CreateRemoteSession has been called, but has not been initialized yet"));
+		UE_LOGF(LogVCamOutputProvider, Warning, "CreateRemoteSession has been called, but has not been initialized yet");
 		return;
 	}
 
@@ -111,13 +111,13 @@ void UVCamOutputRemoteSession::CreateRemoteSession()
 			}
 			else
 			{
-				UE_LOG(LogVCamOutputProvider, Error, TEXT("Unable to create a RemoteSession host on port %d. Check the port is not in use."), PortNumber);
+				UE_LOGF(LogVCamOutputProvider, Error, "Unable to create a RemoteSession host on port %d. Check the port is not in use.", PortNumber);
 			}			
 		}
 	}
 	else
 	{
-		UE_LOG(LogVCamOutputProvider, Warning, TEXT("CreateRemoteSession has been called, but there is already a valid RemoteSessionHost!"));
+		UE_LOGF(LogVCamOutputProvider, Warning, "CreateRemoteSession has been called, but there is already a valid RemoteSessionHost!");
 	}
 }
 
@@ -194,7 +194,7 @@ void UVCamOutputRemoteSession::OnImageChannelCreated(TWeakPtr<IRemoteSessionChan
 		if (FinalOutputRenderTarget)
 		{
 			MediaCapture->CaptureTextureRenderTarget2D(FinalOutputRenderTarget, Options);
-			UE_LOG(LogVCamOutputProvider, Log, TEXT("ImageChannel callback - MediaCapture set with TextureRenderTarget2D"));
+			UE_LOGF(LogVCamOutputProvider, Log, "ImageChannel callback - MediaCapture set with TextureRenderTarget2D");
 		}
 		else
 		{
@@ -202,7 +202,7 @@ void UVCamOutputRemoteSession::OnImageChannelCreated(TWeakPtr<IRemoteSessionChan
 			if (TSharedPtr<FSceneViewport> PinnedSceneViewport = SceneViewport.Pin())
 			{
 				MediaCapture->CaptureSceneViewport(PinnedSceneViewport, Options);
-				UE_LOG(LogVCamOutputProvider, Log, TEXT("ImageChannel callback - MediaCapture set with viewport"));
+				UE_LOGF(LogVCamOutputProvider, Log, "ImageChannel callback - MediaCapture set with viewport");
 			}
 		}
 	}
@@ -218,9 +218,9 @@ void UVCamOutputRemoteSession::OnInputChannelCreated(TWeakPtr<IRemoteSessionChan
 		{
 			TSharedPtr<SVirtualWindow> InputWindow;
 			
-			checkf(UVPFullScreenUserWidget::DoesDisplayTypeUsePostProcessSettings(DisplayType), TEXT("DisplayType not set up correctly in constructor!"));
+			checkf(UViewportWidgetOverlay::DoesDisplayTypeUsePostProcessSettings(DisplayType), TEXT("DisplayType not set up correctly in constructor!"));
 			InputWindow = GetUMGWidget()->GetPostProcessDisplayTypeSettingsFor(DisplayType)->GetSlateWindow();
-			UE_LOG(LogVCamOutputProvider, Log, TEXT("InputChannel callback - Routing input to active viewport with UMG"));
+			UE_LOGF(LogVCamOutputProvider, Log, "InputChannel callback - Routing input to active viewport with UMG");
 
 			InputChannel->SetPlaybackWindow(InputWindow, nullptr);
 			InputChannel->TryRouteTouchMessageToWidget(true);
@@ -232,7 +232,7 @@ void UVCamOutputRemoteSession::OnInputChannelCreated(TWeakPtr<IRemoteSessionChan
 			InputChannel->TryRouteTouchMessageToWidget(true);
 			InputChannel->GetOnRouteTouchDownToWidgetFailedDelegate()->AddUObject(this, &UVCamOutputRemoteSession::OnTouchEventOutsideUMG);
 
-			UE_LOG(LogVCamOutputProvider, Log, TEXT("InputChannel callback - Routing input to active viewport"));
+			UE_LOGF(LogVCamOutputProvider, Log, "InputChannel callback - Routing input to active viewport");
 		}
 	}
 }
@@ -321,7 +321,7 @@ bool UVCamOutputRemoteSession::DeprojectScreenToWorld(const FVector2D& InScreenP
 
 					const FIntPoint ViewportSize = ActiveViewport->GetSizeXY();
 					const FIntRect ViewRect = FIntRect(0, 0, ViewportSize.X, ViewportSize.Y);
-					const FMatrix InvViewProjectionMatrix = View->ViewMatrices.GetInvViewProjectionMatrix();
+					const FMatrix InvViewProjectionMatrix = View->ViewMatrices.GetClipToWorld();
 					FSceneView::DeprojectScreenToWorld(InScreenPosition, ViewRect, InvViewProjectionMatrix, OutWorldPosition, OutWorldDirection);
 					bSuccess = true;
 				}

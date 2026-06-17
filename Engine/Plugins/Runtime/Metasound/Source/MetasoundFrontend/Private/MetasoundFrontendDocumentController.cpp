@@ -114,7 +114,7 @@ namespace Metasound
 						}
 						else
 						{
-							UE_LOG(LogMetaSound, Error, TEXT("Failed to add subgraph dependency [Class:%s]"), *OriginalNodeClass->Metadata.GetClassName().ToString());
+							UE_LOGF(LogMetaSound, Error, "Failed to add subgraph dependency [Class:%ls]", *OriginalNodeClass->Metadata.GetClassName().ToString());
 							bSuccess = false;
 						}
 					}
@@ -129,7 +129,7 @@ namespace Metasound
 					else
 					{
 						bSuccess = false;
-						UE_LOG(LogMetaSound, Error, TEXT("Failed to copy subgraph. Subgraph document is missing dependency info for node [Node:%s, NodeID:%s]"), *Node.Name.ToString(), *Node.GetID().ToString());
+						UE_LOGF(LogMetaSound, Error, "Failed to copy subgraph. Subgraph document is missing dependency info for node [Node:%ls, NodeID:%ls]", *Node.Name.ToString(), *Node.GetID().ToString());
 					}
 				}
 
@@ -196,7 +196,7 @@ namespace Metasound
 			const FMetasoundFrontendDocument* OtherDocument = GraphDocumentAccess.ConstDocument.Get();
 			if (nullptr == OtherDocument)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot add subgraph from invalid document"));
+				UE_LOGF(LogMetaSound, Error, "Cannot add subgraph from invalid document");
 				return IGraphController::GetInvalidHandle();
 			}
 
@@ -204,7 +204,7 @@ namespace Metasound
 			const FMetasoundFrontendGraphClass* OtherGraph = GraphAccess.ConstGraphClass.Get();
 			if (nullptr == OtherGraph)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot add invalid subgraph to document"));
+				UE_LOGF(LogMetaSound, Error, "Cannot add invalid subgraph to document");
 				return IGraphController::GetInvalidHandle();
 			}
 
@@ -382,16 +382,16 @@ namespace Metasound
 							else
 							{
 #if WITH_EDITOR
-								UE_LOG(LogMetaSound, Error,
-									TEXT("Cannot add external dependency. No Metasound class found with matching registry key [Key:%s, Name:%s, Version:%s]. Suggested solution \"%s\" by %s."),
+								UE_LOGF(LogMetaSound, Error,
+									"Cannot add external dependency. No Metasound class found with matching registry key [Key:%ls, Name:%ls, Version:%ls]. Suggested solution \"%ls\" by %ls.",
 									*Key.ToString(),
 									*InMetadata.GetClassName().ToString(),
 									*InMetadata.GetVersion().ToString(),
 									*InMetadata.GetPromptIfMissing().ToString(),
 									*InMetadata.GetAuthor());
 #else
-								UE_LOG(LogMetaSound, Error,
-									TEXT("Cannot add external dependency. No Metasound class found with matching registry key [Key:%s, Name:%s, Version:%s]."),
+								UE_LOGF(LogMetaSound, Error,
+									"Cannot add external dependency. No Metasound class found with matching registry key [Key:%ls, Name:%ls, Version:%ls].",
 									*Key.ToString(),
 									*InMetadata.GetClassName().ToString(),
 									*InMetadata.GetVersion().ToString());
@@ -412,8 +412,7 @@ namespace Metasound
 
 						default:
 						{
-							UE_LOG(LogMetaSound, Error, TEXT(
-								"Unsupported metasound class type for node: \"%s\" (%s)."),
+							UE_LOGF(LogMetaSound, Error, "Unsupported metasound class type for node: \"%ls\" (%ls).",
 								*InMetadata.GetClassName().ToString(),
 								*InMetadata.GetVersion().ToString());
 							checkNoEntry();
@@ -631,7 +630,7 @@ namespace Metasound
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Failed to export Metasound json asset. Could not write to path \"%s\"."), *InAbsolutePath);
+					UE_LOGF(LogMetaSound, Error, "Failed to export Metasound json asset. Could not write to path \"%ls\".", *InAbsolutePath);
 				}
 			}
 

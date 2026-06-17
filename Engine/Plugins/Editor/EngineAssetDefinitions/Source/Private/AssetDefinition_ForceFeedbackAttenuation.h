@@ -19,7 +19,7 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UForceFeedbackAttenuation::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
    	{
-   		static const auto Categories = { EAssetCategoryPaths::Input };
+   		static const FAssetCategoryPath Categories[] = { FAssetCategoryPath(EAssetCategoryPaths::Input, NSLOCTEXT("AssetDefinition", "ForceFeedbackAttenuation_SubMenu", "Force Feedback"), ECategoryMenuType::Section) };
    		return Categories;
    	}
 	// UAssetDefinition End

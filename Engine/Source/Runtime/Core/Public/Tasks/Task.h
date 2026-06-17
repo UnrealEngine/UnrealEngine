@@ -10,24 +10,170 @@
 #include "HAL/IConsoleManager.h"
 #include "CoreTypes.h"
 
+/** 
+ * This namespace provides utilities for creating and accessing the state of tasks that run on separate threads.
+ * You can do this by using one of the Launch functions to start a task and return a handle for later use. For example:
+ *
+ *		UE::Tasks::TTask<FReturnValue> TaskHandle = UE::Tasks::Launch(TEXT("TaskDebugName"), []() {
+ *			DoSomethingSlow();
+ *			return FReturnValue();
+ *		});
+ * 
+ * In this example, the task will run on any worker thread and return a result payload that can be accessed
+ * on the calling thread when the task has completed. Tasks can be launched with a list of prerequisites,
+ * which will delay execution of the task until the prerequisites have completed. UE::Tasks::FTaskEvent can 
+ * be used as a prerequisite to support manual triggering of task execution.
+ * 
+ * Read the full documentation for an explanation of the different parameters to the launch function and
+ * the different ways to use the task handle after it has been launched.
+ */
 namespace UE::Tasks
 {
-	template<typename ResultType>
-	class TTask;
-
-	template<typename TaskCollectionType>
-	bool Wait(const TaskCollectionType& Tasks, FTimespan InTimeout = FTimespan::MaxValue());
-
-	template<typename TaskType> void AddNested(const TaskType& Nested);
 
 	namespace Private
 	{
-		template<typename TaskCollectionType>
-		TArray<TaskTrace::FId> GetTraceIds(const TaskCollectionType& Tasks);
-
-		// a common part of the generic `TTask<ResultType>` and its `TTask<void>` specialisation
+		/** Base implementation used by TTask to provide handle functionality */
 		class FTaskHandle
 		{
+		public:
+			using FTaskHandleId = void;
+
+			FTaskHandle() = default;
+
+			/** True if the task has been correctly initialized and not yet destroyed */
+			bool IsValid() const
+			{
+				return Pimpl.IsValid();
+			}
+
+			/** Checks if task's execution is done */
+			bool IsCompleted() const
+			{
+				return !IsValid() || Pimpl->IsCompleted();
+			}
+
+			/**
+			 * Waits for task's completion with timeout. Tries to retract the task and execute it in-place, if failed - blocks until the task 
+			 * is completed by another thread. If timeout is zero, tries to retract the task and returns immedially after that.
+			 * @return true if the task is completed
+			 */
+			bool Wait(FTimespan Timeout) const
+			{
+				return !IsValid() || Pimpl->Wait(FTimeout{ Timeout });
+			}
+
+			/**
+			 * Waits for task's completion without timeout. Tries to retract the task and execute it in-place, if failed - blocks until the task 
+			 * is completed by another thread.
+			 * @return true if the task is completed
+			 */
+			bool Wait() const
+			{
+				if (IsValid())
+				{
+					Pimpl->Wait();
+				}
+				
+				// we keep the return type as boolean even if always returning true
+				// as we could merge some versions of the Wait API back at some point.
+				return true;
+			}
+
+			/**
+			 * Try to finish the task on the current thread if it's not already started.
+			 * @return true if the task is completed
+			 */
+			bool TryRetractAndExecute()
+			{
+				Pimpl->TryRetractAndExecute(FTimeout::Never());
+				return IsCompleted();
+			}
+
+			/**
+			 * Launches a task for asynchronous execution
+			 * @param DebugName - a unique name for task identification in debugger and profiler, is compiled out in test/shipping builds
+			 * @param TaskBody - a functor that will be executed asynchronously
+			 * @param Priority - task priority that affects when the task will be executed
+			 * @param ExtendedPriority - priority options for integrating with other system like named threads
+	 		 * @param Flags - task config options
+			 * @return a trivially relocatable instance that can be used to wait for task completion or to obtain task execution result
+			 */
+			template<typename TaskBodyType>
+			void Launch(
+				const TCHAR* DebugName,
+				TaskBodyType&& TaskBody,
+				ETaskPriority Priority = ETaskPriority::Normal,
+				EExtendedTaskPriority ExtendedPriority = EExtendedTaskPriority::None,
+				ETaskFlags Flags = ETaskFlags::None)
+			{
+				check(!IsValid());
+
+				using FExecutableTask = Private::TExecutableTask<std::decay_t<TaskBodyType>>;
+				FExecutableTask* Task = FExecutableTask::Create(DebugName, Forward<TaskBodyType>(TaskBody), Priority, ExtendedPriority, Flags);
+				// this must happen before launching, to support an ability to access the task itself from inside it
+				*Pimpl.GetInitReference() = Task;
+				Task->TryLaunch(sizeof(*Task));
+			}
+
+			/**
+			 * Launches a task for asynchronous execution, with prerequisites that must be completed before the task is scheduled
+			 * @param DebugName - a unique name for task identification in debugger and profiler, is compiled out in test/shipping builds
+			 * @param TaskBody - a functor that will be executed asynchronously
+			 * @param Prerequisites - tasks or task events that must be completed before the task being launched can be scheduled, accepts any 
+			 *		iterable collection (.begin()/.end()), `Tasks::Prerequisites()` helper is recommended to create such collection on the fly
+			 * @param Priority - task priority that affects when the task will be executed
+			 * @param ExtendedPriority - priority options for integrating with other system like named threads
+			 * @param Flags - task config options
+			 * @return a trivially relocatable instance that can be used to wait for task completion or to obtain task execution result
+			 */
+			template<typename TaskBodyType, typename PrerequisitesCollectionType>
+			void Launch(
+				const TCHAR* DebugName,
+				TaskBodyType&& TaskBody,
+				PrerequisitesCollectionType&& Prerequisites,
+				ETaskPriority Priority = ETaskPriority::Normal,
+				EExtendedTaskPriority ExtendedPriority = EExtendedTaskPriority::None,
+				ETaskFlags Flags = ETaskFlags::None)
+			{
+				check(!IsValid());
+
+				using FExecutableTask = Private::TExecutableTask<std::decay_t<TaskBodyType>>;
+				FExecutableTask* Task = FExecutableTask::Create(DebugName, Forward<TaskBodyType>(TaskBody), Priority, ExtendedPriority, Flags);
+				Task->AddPrerequisites(Forward<PrerequisitesCollectionType>(Prerequisites));
+				// this must happen before launching, to support an ability to access the task itself from inside it
+				*Pimpl.GetInitReference() = Task;
+				Task->TryLaunch(sizeof(*Task));
+			}
+
+			/** Returns true if it is valid to Wait on this task */
+			bool IsAwaitable() const
+			{
+				return IsValid() && Pimpl->IsAwaitable();
+			}
+
+			/** Gets the priority this task was initialized with */
+			ETaskPriority GetPriority() const
+			{
+				return Pimpl->GetPriority();
+			}
+
+			/** Gets the extended priority this task was initialized with */
+			EExtendedTaskPriority GetExtendedPriority() const
+			{
+				return Pimpl->GetExtendedPriority();
+			}
+
+			bool operator==(const FTaskHandle& Other) const
+			{
+				return Pimpl == Other.Pimpl;
+			}
+
+			bool operator!=(const FTaskHandle& Other) const
+			{
+				return Pimpl != Other.Pimpl;
+			}
+			
+		private:
 			// friends to get access to `Pimpl`
 			friend FTaskBase;
 
@@ -54,145 +200,24 @@ namespace UE::Tasks
 				: Pimpl(Other, /*bAddRef = */false)
 			{}
 
-		public:
-			using FTaskHandleId = void;
-
-			FTaskHandle() = default;
-
-			bool IsValid() const
-			{
-				return Pimpl.IsValid();
-			}
-
-			// checks if task's execution is done
-			bool IsCompleted() const
-			{
-				return !IsValid() || Pimpl->IsCompleted();
-			}
-
-			// waits for task's completion with timeout. Tries to retract the task and execute it in-place, if failed - blocks until the task 
-			// is completed by another thread. If timeout is zero, tries to retract the task and returns immedially after that.
-			// @return true if the task is completed
-			bool Wait(FTimespan Timeout) const
-			{
-				return !IsValid() || Pimpl->Wait(FTimeout{ Timeout });
-			}
-
-			// waits for task's completion without timeout. Tries to retract the task and execute it in-place, if failed - blocks until the task 
-			// is completed by another thread.
-			// @return true if the task is completed
-			bool Wait() const
-			{
-				if (IsValid())
-				{
-					Pimpl->Wait();
-				}
-				
-				// we keep the return type as boolean even if always returning true
-				// as we could merge some versions of the Wait API back at some point.
-				return true;
-			}
-
-			// try to finish the task on the current thread if it's not already started.
-			// @return true if the task is completed
-			bool TryRetractAndExecute()
-			{
-				Pimpl->TryRetractAndExecute(FTimeout::Never());
-				return IsCompleted();
-			}
-
-			// launches a task for asynchronous execution
-			// @param DebugName - a unique name for task identification in debugger and profiler, is compiled out in test/shipping builds
-			// @param TaskBody - a functor that will be executed asynchronously
-			// @param Priority - task priority that affects when the task will be executed
-			// @param TaskFlags - task config options
-			// @return a trivially relocatable instance that can be used to wait for task completion or to obtain task execution result
-			template<typename TaskBodyType>
-			void Launch(
-				const TCHAR* DebugName,
-				TaskBodyType&& TaskBody,
-				ETaskPriority Priority = ETaskPriority::Normal,
-				EExtendedTaskPriority ExtendedPriority = EExtendedTaskPriority::None,
-				ETaskFlags Flags = ETaskFlags::None
-			)
-			{
-				check(!IsValid());
-
-				using FExecutableTask = Private::TExecutableTask<std::decay_t<TaskBodyType>>;
-				FExecutableTask* Task = FExecutableTask::Create(DebugName, Forward<TaskBodyType>(TaskBody), Priority, ExtendedPriority, Flags);
-				// this must happen before launching, to support an ability to access the task itself from inside it
-				*Pimpl.GetInitReference() = Task;
-				Task->TryLaunch(sizeof(*Task));
-			}
-
-			// launches a task for asynchronous execution, with prerequisites that must be completed before the task is scheduled
-			// @param DebugName - a unique name for task identification in debugger and profiler, is compiled out in test/shipping builds
-			// @param TaskBody - a functor that will be executed asynchronously
-			// @param Prerequisites - tasks or task events that must be completed before the task being launched can be scheduled, accepts any 
-			// iterable collection (.begin()/.end()), `Tasks::Prerequisites()` helper is recommended to create such collection on the fly
-			// @param Priority - task priority that affects when the task will be executed
-			// @param TaskFlags - task config options
-			// @return a trivially relocatable instance that can be used to wait for task completion or to obtain task execution result
-			template<typename TaskBodyType, typename PrerequisitesCollectionType>
-			void Launch(
-				const TCHAR* DebugName,
-				TaskBodyType&& TaskBody,
-				PrerequisitesCollectionType&& Prerequisites,
-				ETaskPriority Priority = ETaskPriority::Normal,
-				EExtendedTaskPriority ExtendedPriority = EExtendedTaskPriority::None,
-				ETaskFlags Flags = ETaskFlags::None
-			)
-			{
-				check(!IsValid());
-
-				using FExecutableTask = Private::TExecutableTask<std::decay_t<TaskBodyType>>;
-				FExecutableTask* Task = FExecutableTask::Create(DebugName, Forward<TaskBodyType>(TaskBody), Priority, ExtendedPriority, Flags);
-				Task->AddPrerequisites(Forward<PrerequisitesCollectionType>(Prerequisites));
-				// this must happen before launching, to support an ability to access the task itself from inside it
-				*Pimpl.GetInitReference() = Task;
-				Task->TryLaunch(sizeof(*Task));
-			}
-
-			bool IsAwaitable() const
-			{
-				return IsValid() && Pimpl->IsAwaitable();
-			}
-
-			bool operator==(const FTaskHandle& Other) const
-			{
-				return Pimpl == Other.Pimpl;
-			}
-
-			bool operator!=(const FTaskHandle& Other) const
-			{
-				return Pimpl != Other.Pimpl;
-			}
-			
-			ETaskPriority GetPriority() const
-			{
-				return Pimpl->GetPriority();
-			}
-
-			EExtendedTaskPriority GetExtendedPriority() const
-			{
-				return Pimpl->GetExtendedPriority();
-			}
-		
-
-		protected:
 			TRefCountPtr<FTaskBase> Pimpl;
 		};
 	}
 
-	// a movable/copyable handle of `Private::TTaskWithResult*` with the API adopted for public usage.
-	// implements Pimpl idiom
+	/** Generic task type, can be either a real task or event */
+	using FTask = Private::FTaskHandle;
+
+	/** A templated asynchronous task that returns a result payload when complete */
 	template<typename ResultType>
 	class TTask : public Private::FTaskHandle
 	{
+		// a movable/copyable handle of `Private::TTaskWithResult*` with the API adopted for public usage.
+		// implements Pimpl idiom
+
 	public:
 		TTask() = default;
 
-		// waits until the task is completed and returns task's result
+		/** Waits until the task is completed and returns task's result */
 		ResultType& GetResult()
 		{
 			check(IsValid());
@@ -209,12 +234,14 @@ namespace UE::Tasks
 		{}
 	};
 
+	/** A task that does not return a result payload */
 	template<>
 	class TTask<void> : public Private::FTaskHandle
 	{
 	public:
 		TTask() = default;
 
+		/** Waits until task is completed, there is no result payload */
 		void GetResult()
 		{
 			check(IsValid()); // to be consistent with a generic `TTask<ResultType>::GetResult()`
@@ -230,8 +257,10 @@ namespace UE::Tasks
 		{}
 	};
 
-	// A synchronisation primitive, a recommended substitution of `FEvent` for signalling between tasks. If used as a task prerequisite or 
-	// a nested task, it doesn't block a worker thread. Optionally can use "busy waiting" - executing tasks while waiting.
+	/** 
+	 * A synchronisation primitive, a recommended substitution of `FEvent` for signalling between tasks. If used as a task prerequisite or 
+	 * a nested task, it doesn't block a worker thread. Optionally can use "busy waiting" - executing tasks while waiting.
+	 */
 	class FTaskEvent : public Private::FTaskHandle
 	{
 	public:
@@ -240,13 +269,14 @@ namespace UE::Tasks
 		{
 		}
 
-		// all prerequisites must be added before triggering the event
+		/** Add tasks to wait on, all prerequisites must be added before triggering the event */
 		template<typename PrerequisitesType>
 		void AddPrerequisites(const PrerequisitesType& Prerequisites)
 		{
 			Pimpl->AddPrerequisites(Prerequisites);
 		}
 
+		/** Activates the task event, which will complete if the prerequisites have completed */
 		void Trigger()
 		{
 			if (!IsCompleted()) // event can be triggered multiple times
@@ -256,20 +286,22 @@ namespace UE::Tasks
 		}
 	};
 
-	// launches a task for asynchronous execution
-	// @param DebugName - a unique name for task identification in debugger and profiler, is compiled out in test/shipping builds
-	// @param TaskBody - a functor that will be executed asynchronously
-	// @param Priority - task priority that affects when the task will be executed
-	// @param TaskFlags - task config options
-	// @return a trivially relocatable instance that can be used to wait for task completion or to obtain task execution result
+	/**
+	 * Launches a task for asynchronous execution
+	 * @param DebugName - a unique name for task identification in debugger and profiler, is compiled out in test/shipping builds
+	 * @param TaskBody - a functor that will be executed asynchronously
+	 * @param Priority - task priority that affects when the task will be executed
+	 * @param ExtendedPriority - priority options for integrating with other system like named threads
+	 * @param Flags - task config options
+	 * @return a trivially relocatable instance that can be used to wait for task completion or to obtain task execution result
+	 */
 	template<typename TaskBodyType>
 	TTask<TInvokeResult_T<TaskBodyType>> Launch(
 		const TCHAR* DebugName,
 		TaskBodyType&& TaskBody,
 		ETaskPriority Priority = ETaskPriority::Normal,
 		EExtendedTaskPriority ExtendedPriority = EExtendedTaskPriority::None,
-		ETaskFlags Flags = ETaskFlags::None
-	)
+		ETaskFlags Flags = ETaskFlags::None)
 	{
 		using FResult = TInvokeResult_T<TaskBodyType>;
 		TTask<FResult> Task;
@@ -277,14 +309,17 @@ namespace UE::Tasks
 		return Task;
 	}
 
-	// launches a task for asynchronous execution, with prerequisites that must be completed before the task is scheduled
-	// @param DebugName - a unique name for task identification in debugger and profiler, is compiled out in test/shipping builds
-	// @param TaskBody - a functor that will be executed asynchronously
-	// @param Prerequisites - tasks or task events that must be completed before the task being launched can be scheduled, accepts any 
-	// iterable collection (.begin()/.end()), `Tasks::Prerequisites()` helper is recommended to create such collection on the fly
-	// @param Priority - task priority that affects when the task will be executed
-	// @param TaskFlags - task config options
-	// @return a trivially relocatable instance that can be used to wait for task completion or to obtain task execution result
+	/**
+	 * Launches a task for asynchronous execution, with prerequisites that must be completed before the task is scheduled
+	 * @param DebugName - a unique name for task identification in debugger and profiler, is compiled out in test/shipping builds
+	 * @param TaskBody - a functor that will be executed asynchronously
+	 * @param Prerequisites - tasks or task events that must be completed before the task being launched can be scheduled, accepts any 
+	 *		iterable collection (.begin()/.end()), `Tasks::Prerequisites()` helper is recommended to create such collection on the fly
+	 * @param Priority - task priority that affects when the task will be executed
+	 * @param ExtendedPriority - priority options for integrating with other system like named threads
+	 * @param Flags - task config options
+	 * @return a trivially relocatable instance that can be used to wait for task completion or to obtain task execution result
+	 */
 	template<typename TaskBodyType, typename PrerequisitesCollectionType>
 	TTask<TInvokeResult_T<TaskBodyType>> Launch(
 		const TCHAR* DebugName,
@@ -292,45 +327,13 @@ namespace UE::Tasks
 		PrerequisitesCollectionType&& Prerequisites,
 		ETaskPriority Priority = ETaskPriority::Normal,
 		EExtendedTaskPriority ExtendedPriority = EExtendedTaskPriority::None,
-		ETaskFlags Flags = ETaskFlags::None
-	)
+		ETaskFlags Flags = ETaskFlags::None)
 	{
 		using FResult = TInvokeResult_T<TaskBodyType>;
 		TTask<FResult> Task;
 		Task.Launch(DebugName, Forward<TaskBodyType>(TaskBody), Forward<PrerequisitesCollectionType>(Prerequisites), Priority, ExtendedPriority, Flags);
 		return Task;
 	}
-
-	namespace Private
-	{
-		template<typename TaskCollectionType>
-		TArray<TaskTrace::FId> GetTraceIds(const TaskCollectionType& Tasks)
-		{
-#if UE_TASK_TRACE_ENABLED
-			TArray<TaskTrace::FId> TasksIds;
-			TasksIds.Reserve(Tasks.Num());
-
-			for (auto& Task : Tasks)
-			{
-				if (Task.IsValid())
-				{
-					TasksIds.Add(Task.Pimpl->GetTraceId());
-				}
-			}
-
-			return TasksIds;
-#else
-			return {};
-#endif
-		}
-	}
-
-	inline void Wait(Private::FTaskHandle& Task)
-	{
-		Task.Wait();
-	}
-
-	using FTask = Private::FTaskHandle;
 
 	namespace Private
 	{
@@ -360,6 +363,7 @@ namespace UE::Tasks
 		}
 	}
 
+	/** Returns prerequisites for an array of tasks */
 	template<typename... TaskTypes, 
 		typename std::decay_t<decltype(std::declval<TTuple<TaskTypes...>>().template Get<0>())>::FTaskHandleId* = nullptr>
 	TStaticArray<Private::FTaskBase*, sizeof...(TaskTypes)> Prerequisites(TaskTypes&... Tasks)
@@ -375,8 +379,16 @@ namespace UE::Tasks
 		return Tasks;
 	}
 
-	// wait for multiple tasks, with timeout
-	// @param TaskCollectionType - an iterable collection of `TTask<T>`, e.g. `TArray<FTask>`
+	/** Utility function to wait on a specific task */
+	inline void Wait(FTask& Task)
+	{
+		Task.Wait();
+	}
+
+	/**
+	 * Wait for multiple tasks, with timeout
+	 * @param TaskCollectionType - an iterable collection of `TTask<T>`, e.g. `TArray<FTask>`
+	 */
 	template<typename TaskCollectionType>
 	bool Wait(const TaskCollectionType& Tasks, FTimespan InTimeout/* = FTimespan::MaxValue()*/)
 	{
@@ -396,9 +408,11 @@ namespace UE::Tasks
 	// "any task" support. these functions allocate excessively (per input task plus more).
 	// can be reduced to a single alloc if this is a perf issue
 	
-	// Blocks the current thread until any of the given tasks is completed.
-	// Is slightly more efficient than `Any().Wait()`.
-	// Returns the index of the first completed task, or `INDEX_NONE` on timeout
+	/**
+	 * Blocks the current thread until any of the given tasks is completed.
+	 * Is slightly more efficient than `Any().Wait()`.
+	 * Returns the index of the first completed task, or `INDEX_NONE` on timeout
+	 */
 	template<typename TaskCollectionType>
 	int32 WaitAny(const TaskCollectionType& Tasks, FTimespan Timeout = FTimespan::MaxValue())
 	{
@@ -449,7 +463,7 @@ namespace UE::Tasks
 		return INDEX_NONE;
 	}
 
-	// Returns a task that gets completed as soon as any of the given tasks gets completed
+	/** Returns a task that gets completed as soon as any of the given tasks gets completed */
 	template<typename TaskCollectionType>
 	FTask Any(const TaskCollectionType& Tasks)
 	{
@@ -501,9 +515,11 @@ namespace UE::Tasks
 		return Result;
 	}
 
-	// Adds the nested task to the task that is being currently executed by the current thread. A parent task is not flagged completed
-	// until all nested tasks are completed. It's similar to explicitly waiting for a sub-task at the end of its parent task, except explicit waiting
-	// blocks the worker executing the parent task until the sub-task is completed. With nested tasks, the worker won't be blocked.
+	/**
+	 * Adds the nested task to the task that is being currently executed by the current thread. A parent task is not flagged completed
+	 * until all nested tasks are completed. It's similar to explicitly waiting for a sub-task at the end of its parent task, except explicit waiting
+	 * blocks the worker executing the parent task until the sub-task is completed. With nested tasks, the worker won't be blocked.
+	 */
 	template<typename TaskType>
 	void AddNested(const TaskType& Nested)
 	{
@@ -512,10 +528,23 @@ namespace UE::Tasks
 		Parent->AddNested(*Nested.Pimpl);
 	}
 
-	// Console variable for configuring task priorities
-	// Example:
-	//		FTaskPriorityCVar CVar{ TEXT("CVarName"), TEXT("CVarHelp"), ETaskPriority::Normal, EExtendedTaskPriority::None };
-	//		Launch(UE_SOURCE_LOCATION, [] {}, CVar.GetTaskPriority(), CVar.GetExtendedTaskPriority()).Wait();
+	/** Creates and returns an already completed task holding a result value constructed from given args */
+	template<typename ResultType, typename... ArgTypes>
+	TTask<ResultType> MakeCompletedTask(ArgTypes&&... Args)
+	{
+		return Launch(
+			UE_SOURCE_LOCATION,
+			[&] { return ResultType(Forward<ArgTypes>(Args)...); },
+			ETaskPriority::Default, // doesn't matter
+			EExtendedTaskPriority::Inline);
+	}
+
+	/**
+	 * Console variable for configuring task priorities
+	 * Example:
+	 *		FTaskPriorityCVar CVar{ TEXT("CVarName"), TEXT("CVarHelp"), ETaskPriority::Normal, EExtendedTaskPriority::None };
+	 *		Launch(UE_SOURCE_LOCATION, [] {}, CVar.GetTaskPriority(), CVar.GetExtendedTaskPriority()).Wait();
+	 */
 	class FTaskPriorityCVar
 	{
 	public:
@@ -544,28 +573,19 @@ namespace UE::Tasks
 		EExtendedTaskPriority ExtendedPriority;
 	};
 
-	// creates and returns an already completed task holding a result value constructed from given args
-	template<typename ResultType, typename... ArgTypes>
-	TTask<ResultType> MakeCompletedTask(ArgTypes&&... Args)
-	{
-		return Launch(
-			UE_SOURCE_LOCATION,
-			[&] { return ResultType(Forward<ArgTypes>(Args)...); },
-			ETaskPriority::Default, // doesn't matter
-			EExtendedTaskPriority::Inline);
-	}
-
-	// support for canceling tasks mid-execution
-	// usage:
-	//		FCancellationToken Token;
-	//		Launch(UE_SOURCE_LOCATION, [&Token] { ... if (Token.IsCanceled()) return; ... });
-	//		Token.Cancel();
-	// * it's user's decision and responsibility to manage cancellation token lifetime, to check cancellation token, return early, 
-	//		to do any required cleanup, or to do nothing at all
-	// * no way to cancel a task to skip its execution completely
-	// * waiting for a canceled task is blocking until its prerequisites are completed and the task is executed and completed, 
-	//		basically same as for not canceled tasks except a canceled one can quit execution early
-	// * canceling a task doesn't affect its subsequents (unless they use the same cancellation token instance)
+	/**
+	 * Support for canceling tasks mid-execution
+	 * usage:
+	 *		FCancellationToken Token;
+	 *		Launch(UE_SOURCE_LOCATION, [&Token] { ... if (Token.IsCanceled()) return; ... });
+	 *		Token.Cancel();
+	 * it's user's decision and responsibility to manage cancellation token lifetime, to check cancellation token, return early, 
+	 *		to do any required cleanup, or to do nothing at all
+	 * no way to cancel a task to skip its execution completely
+	 * waiting for a canceled task is blocking until its prerequisites are completed and the task is executed and completed, 
+	 *		basically same as for not canceled tasks except a canceled one can quit execution early
+	 * canceling a task doesn't affect its subsequents (unless they use the same cancellation token instance)
+	 */
 	class FCancellationToken
 	{
 	public:

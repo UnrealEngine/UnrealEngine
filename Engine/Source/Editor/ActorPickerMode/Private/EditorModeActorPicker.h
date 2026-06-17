@@ -7,9 +7,11 @@
 #include "EdMode.h"
 #include "ActorPickerMode.h"
 
+class UActorPickerViewportInteraction;
 class FEditorViewportClient;
 class FViewport;
 class SWindow;
+class UViewportInteractionsBehaviorSource;
 
 namespace EPickState
 {
@@ -42,12 +44,17 @@ public:
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override;
 	virtual void Enter() override;
 	virtual void Exit() override;
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 	/** End FEdMode interface */
 
 	/** Delegate used to display information about picking near the cursor */
 	FText GetCursorDecoratorText() const;
 
+	void UpdateHoveredActor(const HHitProxy* HitProxy);
+	void OnTrySelectActor(const HHitProxy* HitProxy);
+	
 	bool IsActorValid(const AActor *const Actor) const;
+	
 
 	/** Flag for display state */
 	TWeakObjectPtr<AActor> HoveredActor;
@@ -64,6 +71,9 @@ public:
 	FOnShouldFilterActor OnShouldFilterActor;
 
 private:
+
+	void OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source);
+	TWeakObjectPtr<UActorPickerViewportInteraction> ViewportInteraction;
 
 	/** Enable/Disable viewport widget. */
 

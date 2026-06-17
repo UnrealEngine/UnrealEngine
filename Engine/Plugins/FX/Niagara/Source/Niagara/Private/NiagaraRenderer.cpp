@@ -464,6 +464,10 @@ bool FNiagaraRenderer::IsRendererEnabled(const UNiagaraRendererProperties* InPro
 			}
 		}
 	}
+	if (Emitter->IsWaitingForPSOCaching())
+	{
+		return false;
+	}
 	return true;
 }
 
@@ -597,17 +601,17 @@ void FNiagaraRenderer::ProcessMaterialParameterBindings(const FNiagaraRendererMa
 	}
 }
 
-bool FNiagaraRenderer::IsViewRenderingOpaqueOnly(const FSceneView* View, bool bCastsVolumetricTranslucentShadow)
+bool FNiagaraRenderer::IsViewRenderingOpaqueOnly(const FSceneView* View, bool bCanCastTranslucentShadows)
 {
 	const bool bShadowView = View->GetDynamicMeshElementsShadowCullFrustum() != nullptr;
-	return View->CustomRenderPass || (bShadowView && !bCastsVolumetricTranslucentShadow);
+	return View->CustomRenderPass || (bShadowView && !bCanCastTranslucentShadows);
 }
 
-bool FNiagaraRenderer::AreViewsRenderingOpaqueOnly(const TArray<const FSceneView*>& Views, int32 ViewVisibilityMask, bool bCastsVolumetricTranslucentShadow)
+bool FNiagaraRenderer::AreViewsRenderingOpaqueOnly(const TArray<const FSceneView*>& Views, int32 ViewVisibilityMask, bool bCanCastTranslucentShadows)
 {
 	for ( int32 i=0; i < Views.Num(); ++i )
 	{
-		if (((ViewVisibilityMask & (1 << i)) != 0) && !IsViewRenderingOpaqueOnly(Views[i], bCastsVolumetricTranslucentShadow))
+		if (((ViewVisibilityMask & (1 << i)) != 0) && !IsViewRenderingOpaqueOnly(Views[i], bCanCastTranslucentShadows))
 		{
 			return false;
 		}
@@ -937,7 +941,7 @@ FVector4f FNiagaraRenderer::CalcMacroUVParameters(const FSceneView& View, FVecto
 	FVector4f MacroUVParameters = FVector4f(0.0f, 0.0f, 1.0f, 1.0f);
 	if (MacroUVRadius > 0.0f)
 	{
-		const FMatrix& ViewProjMatrix = View.ViewMatrices.GetViewProjectionMatrix();
+		const FMatrix& ViewProjMatrix = View.ViewMatrices.GetWorldToClip();
 		const FMatrix& ViewMatrix = View.ViewMatrices.GetTranslatedViewMatrix();
 
 		const FVector4 ObjectPostProjectionPositionWithW = ViewProjMatrix.TransformPosition(MacroUVPosition);

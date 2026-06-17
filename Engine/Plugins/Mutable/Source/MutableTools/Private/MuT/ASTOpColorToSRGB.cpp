@@ -3,7 +3,7 @@
 #include "MuT/ASTOpColorToSRGB.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
@@ -34,10 +34,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpColorToSRGB::Hash() const
+	uint32 ASTOpColorToSRGB::Hash() const
 	{
-		uint64 Res = std::hash<void*>()(Color.child().get());
-		return Res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Color));
+		
+		return Result;
 	}
 
 
@@ -58,18 +61,19 @@ namespace UE::Mutable::Private
 	void ASTOpColorToSRGB::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ColorArgs Args;
+			FOperation::ColorArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Color)
 			{
-				Args.Color = Color->linkedAddress;
+				Args.Color = Color->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());	
+
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

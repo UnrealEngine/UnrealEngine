@@ -2,35 +2,14 @@
 
 #include "Core/CameraShakeAsset.h"
 
-#include "Build/CameraBuildLog.h"
+#include "Build/CameraBuildContext.h"
 #include "Build/CameraShakeAssetBuilder.h"
-#include "Core/ShakeCameraNode.h"
+#include "Core/ShakeCameraNode.h"  // IWYU pragma: keep
 #include "Misc/EngineVersionComparison.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CameraShakeAsset)
-
-void UCameraShakeAsset::PostInitProperties()
-{
-	Super::PostInitProperties();
-
-	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_NeedLoad | RF_WasLoaded) && 
-			!Guid.IsValid())
-	{
-		Guid = FGuid::NewGuid();
-	}
-}
-
-void UCameraShakeAsset::PostDuplicate(EDuplicateMode::Type DuplicateMode)
-{
-	Super::PostDuplicate(DuplicateMode);
-
-	if (DuplicateMode == EDuplicateMode::Normal)
-	{
-		Guid = FGuid::NewGuid();
-	}
-}
 
 void UCameraShakeAsset::BuildCameraShake()
 {
@@ -38,14 +17,15 @@ void UCameraShakeAsset::BuildCameraShake()
 
 	FCameraBuildLog BuildLog;
 	BuildLog.SetForwardMessagesToLogging(true);
-	BuildCameraShake(BuildLog);
+	FCameraBuildContext BuildContext(BuildLog);
+	BuildCameraShake(BuildContext);
 }
 
-void UCameraShakeAsset::BuildCameraShake(UE::Cameras::FCameraBuildLog& InBuildLog)
+void UCameraShakeAsset::BuildCameraShake(UE::Cameras::FCameraBuildContext& InBuildContext)
 {
 	using namespace UE::Cameras;
 
-	FCameraShakeAssetBuilder Builder(InBuildLog);
+	FCameraShakeAssetBuilder Builder(InBuildContext);
 	Builder.BuildCameraShake(this);
 }
 
@@ -57,6 +37,16 @@ UCameraNode* UCameraShakeAsset::GetRootNode()
 void UCameraShakeAsset::DirtyBuildStatus()
 {
 	BuildStatus = ECameraBuildStatus::Dirty;
+}
+
+void UCameraShakeAsset::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	// Upgrade the old parameter connections.
+	UpgradeInterfaceConnections(this, NAME_None);
+#endif
 }
 
 void UCameraShakeAsset::PreSave(FObjectPreSaveContext ObjectSaveContext)

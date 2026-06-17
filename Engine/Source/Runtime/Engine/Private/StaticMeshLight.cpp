@@ -175,7 +175,7 @@ bool FStaticMeshStaticLightingMesh::IsUniformShadowCaster() const
 	return OtherLODs.Num() == 0 && FStaticLightingMesh::IsUniformShadowCaster();
 }
 
-const static FName FStaticMeshStaticLightingMesh_IntersectLightRayName(TEXT("FStaticMeshStaticLightingMesh_IntersectLightRay"));
+const static FName FStaticMeshStaticLightingMesh_IntersectLightRayName("FStaticMeshStaticLightingMesh_IntersectLightRay");
 
 FLightRayIntersection FStaticMeshStaticLightingMesh::IntersectLightRay(const FVector& Start,const FVector& End,bool bFindNearestIntersection) const
 {

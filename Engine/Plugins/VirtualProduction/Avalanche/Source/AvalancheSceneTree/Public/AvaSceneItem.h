@@ -23,7 +23,7 @@ struct FAvaSceneItem
 
 	FAvaSceneItem() = default;
 
-	FAvaSceneItem(UObject* InObject, UObject* InStopOuter)
+	FAvaSceneItem(const UObject* InObject, const UObject* InStopOuter)
 	{
 		check(InObject && (!InStopOuter || InObject->IsIn(InStopOuter)));
 		Id     = InObject->GetPathName(InStopOuter);

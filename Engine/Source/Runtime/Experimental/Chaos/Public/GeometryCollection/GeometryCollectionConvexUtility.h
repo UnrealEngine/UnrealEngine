@@ -224,6 +224,12 @@ public:
 
 		/** Spheres smaller than this are not included in the negative space */
 		float NegativeSpaceMinRadius = 10.0f;
+
+		/** Directly-specified empty space to use *in addition* to any that would be added via bProtectNegativeSpace. If provided, this covering will be used even if bProtectNegativeSpace is false. */
+		const UE::Geometry::FSphereCovering* CustomEmptySpace = nullptr;
+
+		/** Transform to apply to the custom empty space sphere covering, relative to the top-level/world space of the geometry collection. */
+		FTransform CustomEmptySpaceWorldTransform = FTransform::Identity;
 	};
 
 	// Settings to control how convex hulls are generated for rigid/leaf nodes, from the geometry and/or imported collision shapes

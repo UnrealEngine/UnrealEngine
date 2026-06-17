@@ -85,7 +85,7 @@ void UWorldPartitionChangelistValidator::ValidateActorsAndDataLayersFromChangeLi
 				}
 				else
 				{
-					UE_LOG(LogContentValidation, Log, TEXT("ValidateActorsAndDataLayersFromChangeList found a map with invalid path '%s'. It may be in an umounted content folder. Referencing actor package: %s"), *PackageName.ToString(), *AssetData.PackageName.ToString());
+					UE_LOGF(LogContentValidation, Log, "ValidateActorsAndDataLayersFromChangeList found a map with invalid path '%ls'. It may be in an umounted content folder. Referencing actor package: %ls", *PackageName.ToString(), *AssetData.PackageName.ToString());
 				}
 			}
 
@@ -255,7 +255,7 @@ void UWorldPartitionChangelistValidator::ValidateActorsAndDataLayersFromChangeLi
 		for (const FAssetData& ActorData : ActorsData)
 		{
 			// Get the actor descriptor
-			if (const FWorldPartitionActorDescInstance* ActorDescInstance = ContainersToValidate.GetActorDescInstanceByPath(ActorData.AssetName.ToString()))
+			if (const FWorldPartitionActorDescInstance* ActorDescInstance = ContainersToValidate.GetActorDescInstanceByName(ActorData.AssetName))
 			{
 				RelevantActorGuids.Add(ActorDescInstance->GetGuid());
 			}
@@ -424,7 +424,7 @@ void UWorldPartitionChangelistValidator::OnInvalidReferenceDataLayerAsset(const 
 	if (bSubmittingWorldDataLayers)
 	{
 		FText CurrentError = FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.InvalidDataLayerAsset", "Data layer {0} has no data layer asset."),
-			FText::FromName(DataLayerInstance->GetDataLayerFName()));
+			FText::FromName(DataLayerInstance->GetFName()));
 
 		AssetFails(CurrentAsset, CurrentError);
 	}
@@ -435,7 +435,7 @@ void UWorldPartitionChangelistValidator::OnInvalidDataLayerAssetType(const UData
 	if (bSubmittingWorldDataLayers)
 	{
 		FText CurrentError = FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.InvalidDataLayerAssetAsset", "Data layer {0} is not compatible with Data Layer Asset {1} type {2}."),
-			FText::FromName(DataLayerInstance->GetDataLayerFName()), FText::FromName(DataLayerAsset->GetFName()), FText::FromName(DataLayerAsset->GetClass()->GetFName()));
+			FText::FromName(DataLayerInstance->GetFName()), FText::FromName(DataLayerAsset->GetFName()), FText::FromName(DataLayerAsset->GetClass()->GetFName()));
 
 		AssetFails(CurrentAsset, CurrentError);
 	}
@@ -493,8 +493,8 @@ void UWorldPartitionChangelistValidator::OnDataLayerAssetConflict(const UDataLay
 		|| bSubmittingWorldDataLayers)
 	{
 		FText CurrentError = FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.DataLayerAssetConflict", "Data layer instance {0} and data layer instance {1} are both referencing data layer asset {2}."),
-			FText::FromName(DataLayerInstance->GetDataLayerFName()),
-			FText::FromName(ConflictingDataLayerInstance->GetDataLayerFName()),
+			FText::FromName(DataLayerInstance->GetFName()),
+			FText::FromName(ConflictingDataLayerInstance->GetFName()),
 			FText::FromString(DataLayerInstance->GetAsset()->GetFullName()));
 
 		AssetFails(CurrentAsset, CurrentError);
@@ -573,6 +573,29 @@ void UWorldPartitionChangelistValidator::OnUnsupportedHLODLayer(const IWorldPart
 				LayerTypeText);
 			break;
 		};
+
+		AssetWarning(CurrentAsset, CurrentWarning);
+	}
+}
+
+void UWorldPartitionChangelistValidator::OnRejectedActorDescViewMutator(const IWorldPartitionActorDescInstanceView& ActorDescView, const FActorDescViewMutator& RejectedOverrides, EActorDescViewMutatorRejectedReason Reason)
+{
+	if (Filter(ActorDescView))
+	{
+		FText CurrentWarning;
+		switch (Reason)
+		{
+		case EActorDescViewMutatorRejectedReason::DivergesClusterRuntimeGrid:
+			CurrentWarning = FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.MutatorRejectedRuntimeGrid", "Mutator override rejected: cannot set {0} RuntimeGrid to {1} because it would split a reference-connected cluster"),
+				FText::FromString(GetFullActorName(ActorDescView)),
+				FText::FromName(RejectedOverrides.RuntimeGrid.GetValue()));
+			break;
+		case EActorDescViewMutatorRejectedReason::DivergesClusterIsSpatiallyLoaded:
+			CurrentWarning = FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.MutatorRejectedIsSpatiallyLoaded", "Mutator override rejected: cannot set {0} IsSpatiallyLoaded to {1} because it would split a reference-connected cluster"),
+				FText::FromString(GetFullActorName(ActorDescView)),
+				FText::FromString(RejectedOverrides.bIsSpatiallyLoaded.GetValue() ? TEXT("true") : TEXT("false")));
+			break;
+		}
 
 		AssetWarning(CurrentAsset, CurrentWarning);
 	}

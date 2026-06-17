@@ -331,7 +331,7 @@ namespace Chaos
 		const bool bSuccess = StructureData.SetPlaneVertices(MoveTemp(PlaneVertexIndices), Vertices.Num(), bRegularDatas);
 		if (!bSuccess || !StructureData.IsValid())
 		{
-			UE_LOG(LogChaos, Error, TEXT("Unable to create structure data for %s"), *ToStringFull());
+			UE_LOGF(LogChaos, Error, "Unable to create structure data for %ls", *ToStringFull());
 		}
 	}
 

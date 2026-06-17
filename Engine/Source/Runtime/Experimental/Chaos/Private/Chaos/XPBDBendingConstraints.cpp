@@ -608,40 +608,31 @@ FSolverReal FXPBDBendingConstraints::ComputeTotalEnergy(const FSolverParticles& 
 	for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ConstraintIndex++)
 	{
 		const TVec4<int32>& Constraint = Constraints[ConstraintIndex];
-		const int32 i1 = Constraint[0];
-		const int32 i2 = Constraint[1];
-		const int32 i3 = Constraint[2];
-		const int32 i4 = Constraint[3];
-		//const FSolverVec3& WarpWeftBiasBaseMultiplier = WarpWeftBiasBaseMultipliers[ConstraintIndex];
 		const FSolverVec3& P1 = InParticles.P(Constraint[0]);
 		const FSolverVec3& P2 = InParticles.P(Constraint[1]);
 		const FSolverVec3& P3 = InParticles.P(Constraint[2]);
 		const FSolverVec3& P4 = InParticles.P(Constraint[3]);
 
-		//FSolverVec3 g0(0.f), g1(0.f);
+		const FSolverVec3 Y1 = P2 - P1;
+		const FSolverVec3 Y2 = P3 - P1;
+		const FSolverVec3 Y3 = P4 - P1;
+		const FSolverVec3 T1 = Y1.GetSafeNormal();
 
-		const FSolverVec3 y1 = P2 - P1;
-		const FSolverVec3 y2 = P3 - P1;
-		const FSolverVec3 y3 = P4 - P1;
-		const FSolverVec3 t1 = y1.GetSafeNormal();
-		const FSolverVec3 t2 = y2.GetSafeNormal();
-		const FSolverVec3 t3 = y3.GetSafeNormal();
+		const FSolverVec3 Z0 = Y2 - FSolverVec3::DotProduct(Y2, T1) * T1;
+		const FSolverVec3 Z1 = Y3 - FSolverVec3::DotProduct(Y3, T1) * T1;
 
-		const FSolverVec3 z0 = y2 - FSolverVec3::DotProduct(y2, t1) * t1;
-		const FSolverVec3 z1 = y3 - FSolverVec3::DotProduct(y3, t1) * t1;
+		const FSolverVec3 Z0Normalized = Z0.GetSafeNormal();
+		const FSolverVec3 Z1Normalized = Z1.GetSafeNormal();
 
-		FSolverVec3 z0Normalized = z0.GetSafeNormal();
-		FSolverVec3 z1Normalized = z1.GetSafeNormal();
+		const FSolverVec3 Tb = FSolverVec3::CrossProduct(Z0, Z1).GetSafeNormal();
 
-		FSolverVec3 tb = FSolverVec3::CrossProduct(z0, z1).GetSafeNormal();
+		const FSolverReal S = FSolverVec3::DotProduct(Tb, T1);
 
-		FSolverReal S = FSolverVec3::DotProduct(tb, t1);
-
-		FSolverReal Theta = FMath::Acos(FSolverVec3::DotProduct(z0Normalized, z1Normalized));
+		FSolverReal Theta = FMath::Acos(FSolverVec3::DotProduct(Z0Normalized, Z1Normalized));
 
 		Theta = S * (PI - Theta);
 
-		FSolverReal CAngle = Theta - RestAngles[ConstraintIndex];
+		const FSolverReal CAngle = Theta - RestAngles[ConstraintIndex];
 
 
 		Energy += CAngle * CAngle * StiffnessValue / 2.f;
@@ -690,17 +681,12 @@ void ComputeGradTheta(const FSolverVec3& X0, const FSolverVec3& X1, const FSolve
 }
 
 
-void FXPBDBendingConstraints::AddBendingResidualAndHessian(const FSolverParticles& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
+void FXPBDBendingConstraints::AddBendingResidualAndHessian(const FSolverParticlesRange& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 {
-	FSolverReal ExpStiffnessValue = (FSolverReal)XPBDStiffness;
-	FSolverReal ExpBucklingValue = (FSolverReal)XPBDBucklingStiffness;
-	const FSolverReal DampingRatioValue = (FSolverReal)DampingRatio;
+	const FSolverReal ExpStiffnessValue = (FSolverReal)XPBDStiffness;
+	const FSolverReal ExpBucklingValue = (FSolverReal)XPBDBucklingStiffness;
 
 	const TVec4<int32>& Constraint = Constraints[ConstraintIndex];
-	const int32 i1 = Constraint[0];
-	const int32 i2 = Constraint[1];
-	const int32 i3 = Constraint[2];
-	const int32 i4 = Constraint[3];
 	const FSolverVec3& P1 = Particles.P(Constraint[0]);
 	const FSolverVec3& P2 = Particles.P(Constraint[1]);
 	const FSolverVec3& P3 = Particles.P(Constraint[2]);
@@ -726,27 +712,22 @@ void FXPBDBendingConstraints::AddBendingResidualAndHessian(const FSolverParticle
 	}
 }
 
-
-void FXPBDBendingConstraints::AddInternalForceDifferential(const FSolverParticles& InParticles, const TArray<TVector<FSolverReal, 3>>& DeltaParticles, TArray<TVector<FSolverReal, 3>>& ndf)
+void FXPBDBendingConstraints::AddBendingResidualAndHessian(const FSolverParticles& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 {
-	FSolverReal ExpStiffnessValue = (FSolverReal)XPBDStiffness;
-	FSolverReal ExpBucklingValue = (FSolverReal)XPBDBucklingStiffness;
-	const FSolverReal DampingRatioValue = (FSolverReal)DampingRatio;
+	AddBendingResidualAndHessian(FSolverParticlesRange(Particles), ConstraintIndex, ConstraintIndexLocal, Dt, ParticleResidual, ParticleHessian);
+}
 
 
-	int32 ParticleStart = 0;
-	int32 ParticleNum = InParticles.Size();
-	ensure(ndf.Num() == InParticles.Size());
+void FXPBDBendingConstraints::AddInternalForceDifferential(const FSolverParticlesRange& InParticles, const TArray<TVector<FSolverReal, 3>>& DeltaParticles, TArray<TVector<FSolverReal, 3>>& Ndf)
+{
+	const FSolverReal ExpStiffnessValue = (FSolverReal)XPBDStiffness;
+	const FSolverReal ExpBucklingValue = (FSolverReal)XPBDBucklingStiffness;
 
+	ensure(Ndf.Num() == InParticles.Size());
 
 	for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ConstraintIndex++)
 	{
 		const TVec4<int32>& Constraint = Constraints[ConstraintIndex];
-		const int32 i1 = Constraint[0];
-		const int32 i2 = Constraint[1];
-		const int32 i3 = Constraint[2];
-		const int32 i4 = Constraint[3];
-
 		const FSolverVec3& P1 = InParticles.P(Constraint[0]);
 		const FSolverVec3& P2 = InParticles.P(Constraint[1]);
 		const FSolverVec3& P3 = InParticles.P(Constraint[2]);
@@ -757,31 +738,36 @@ void FXPBDBendingConstraints::AddInternalForceDifferential(const FSolverParticle
 		TArray<FSolverVec3> Alldthetadx;
 		Alldthetadx.Init(FSolverVec3(0.f), 4);
 
-		TArray<int32> LocalIndexMap = { 2, 1, 0, 3 };
-		for (int32 i = 0; i < 4; i++)
+		const TArray<int32> LocalIndexMap = { 2, 1, 0, 3 };
+		for (int32 Index = 0; Index < 4; Index++)
 		{
-			int32 ActualConstraintIndexLocal = LocalIndexMap[i];
-			ComputeGradTheta(P3, P2, P1, P4, ActualConstraintIndexLocal, Alldthetadx[i], Theta);
+			const int32 ActualConstraintIndexLocal = LocalIndexMap[Index];
+			ComputeGradTheta(P3, P2, P1, P4, ActualConstraintIndexLocal, Alldthetadx[Index], Theta);
 		}
 
-		FSolverReal BiphasicStiffnessValue = IsBuckled[ConstraintIndex] ? ExpBucklingValue : ExpStiffnessValue;
+		const FSolverReal BiphasicStiffnessValue = IsBuckled[ConstraintIndex] ? ExpBucklingValue : ExpStiffnessValue;
 
 		FSolverReal DeltaC = 0.f;
 
-		for (int32 i = 0; i < 4; i++)
+		for (int32 Index = 0; Index < 4; Index++)
 		{
-			for (int32 j = 0; j < 3; j++)
+			for (int32 Alpha = 0; Alpha < 3; Alpha++)
 			{
-				DeltaC += Alldthetadx[i][j] * DeltaParticles[Constraint[i]][j];
+				DeltaC += Alldthetadx[Index][Alpha] * DeltaParticles[Constraint[Index]][Alpha];
 			}
 		}
 
-		for (int32 i = 0; i < 4; i++)
+		for (int32 Index = 0; Index < 4; Index++)
 		{
-			ndf[Constraint[i]] += BiphasicStiffnessValue * DeltaC * Alldthetadx[i];
+			Ndf[Constraint[Index]] += BiphasicStiffnessValue * DeltaC * Alldthetadx[Index];
 		}
 
 	}
+}
+
+void FXPBDBendingConstraints::AddInternalForceDifferential(const FSolverParticles& InParticles, const TArray<TVector<FSolverReal, 3>>& DeltaParticles, TArray<TVector<FSolverReal, 3>>& Ndf)
+{
+	AddInternalForceDifferential(FSolverParticlesRange(InParticles), DeltaParticles, Ndf);
 }
 
 }  // End namespace Chaos::Softs

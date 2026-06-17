@@ -13,7 +13,7 @@ class IPostSemanticAnalysisFilter : public TModularFeature<IPostSemanticAnalysis
     ULANG_FEATURE_ID_DECL(IPostSemanticAnalysisFilter);
 
 public:
-    virtual void FilterAst(const TSRef<CSemanticProgram>& SemanticResult, const TSRef<Verse::Vst::Project>& VstProject, const SBuildContext& BuildContext, const SProgramContext& ProgramContext) = 0;
+    virtual void FilterAst(const TSRef<CSemanticProgram>& SemanticResult, const Verse::Vst::TNodeRef<Verse::Vst::Project>& VstProject, const SBuildContext& BuildContext, const SProgramContext& ProgramContext) = 0;
 };
 
 }

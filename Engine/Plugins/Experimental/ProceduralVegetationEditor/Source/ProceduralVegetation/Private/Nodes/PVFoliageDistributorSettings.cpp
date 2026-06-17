@@ -1,198 +1,321 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
-
+ 
 #include "PVFoliageDistributorSettings.h"
+#include "PVCommon.h"
+#include "PCGNode.h"
+#include "DataTypes/PVDistributionSettingsData.h"
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVMeshData.h"
-#include "DataTypes/PVFoliageMeshData.h"
 #include "Data/PCGBasePointData.h"
+#include "DataTypes/PVFoliageData.h"
 #include "Facades/PVFoliageConditionFacade.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
-#include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
-
+#include "Helpers/PVHormoneDistributionHelper.h"
+ 
 #define LOCTEXT_NAMESPACE "PVFoliageDistributorSettings"
-
+ 
 #if WITH_EDITOR
+FLinearColor UPVFoliageDistributorSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::Foliage;
+}
+
+FText UPVFoliageDistributorSettings::GetCategoryOverride() const
+{
+	return PV::Categories::Foliage;
+}
+
+
 FText UPVFoliageDistributorSettings::GetDefaultNodeTitle() const 
 { 
 	return LOCTEXT("NodeTitle", "Foliage Distributor"); 
 }
-
-FText UPVFoliageDistributorSettings::GetNodeTooltipText() const 
-{ 
-	return LOCTEXT("NodeTooltip", 
-		"Allows the user to customize the distribution of the foliage. \n"
-		"Ethylene plays a key role in plant aging and leaf abscission (falling).\n"
-		"EthyleneThreshold: Defines how sensitive the procedural system is to \"ethylene levels.\"\n"
-		"\tHigher Threshold = more buds/branches retained, making the plant denser and bushier.\n"
-		"\tLower Threshold = fewer buds/branches retained, resulting in a sparser, pruned structure."
-		"\n\nPress Ctrl + L to lock/unlock node output"
-	); 
+ 
+FText UPVFoliageDistributorSettings::GetNodeTooltipText() const
+{
+	return LOCTEXT("NodeTooltip",
+		"Place foliage meshes onto a meshed plant using hormone-based or parametric rules."
+		"\n\n"
+		"Takes growth data from a Grower plus a Foliage Palette and produces foliage instances (each instance = one foliage-mesh transform). Choose between two distribution modes: Hormone Based (uses the simulation's growth data — natural feel) or Parametric (gradient and ramp based settings for more artistic control)."
+	);
 }
 
-void UPVFoliageDistributorSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+bool UPVFoliageDistributorSettings::CanEditChange(const FProperty* InProperty) const
 {
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	if (PropertyChangedEvent.Property
-		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPVFoliageDistributorSettings, OverrideDistribution))
+	if (!InProperty || !Super::CanEditChange(InProperty))
 	{
-		if (OverrideDistribution)
-		{
-			Conditions = CustomConditions;
-		}
-		else
-		{
-			Conditions = DefaultConditions;
-		}	
+		return false;
 	}
+
+	const UPCGNode* Node = Cast<UPCGNode>(GetOuter());
+	if (!Node)
+	{
+		return true;
+	}
+
+	const FName PropertyName = InProperty->GetFName();
+	const UStruct* OwnerStruct = InProperty->GetOwnerStruct();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVFoliageDistributorSettings, ParametricSettings))
+	{
+		return !Node->IsInputPinConnected(PV::Pins::DistributionParametricSettingsInputLabel);
+	}
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVFoliageDistributorSettings, HormoneBasedSettings))
+	{
+		return !Node->IsInputPinConnected(PV::Pins::DistributionHormoneBasedSettingsInputLabel);
+	}
+
+	// VectorSettings uses ShowOnlyInnerProperties, so CanEditChange is called for each inner field.
+	// Check both the struct property itself and any property owned by the struct.
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVFoliageDistributorSettings, VectorSettings) ||
+		OwnerStruct == FPVDistributionVectorParams::StaticStruct())
+	{
+		return !Node->IsInputPinConnected(PV::Pins::DistributionVectorSettingsInputLabel);
+	}
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVFoliageDistributorSettings, ConditionSettings) ||
+		OwnerStruct == FPVDistributionConditionParams::StaticStruct())
+	{
+		return !Node->IsInputPinConnected(PV::Pins::DistributionConditionSettingsInputLabel);
+	}
+
+	return true;
 }
 #endif
-
-UPVFoliageDistributorSettings::UPVFoliageDistributorSettings()
+ 
+TArray<FPCGPinProperties> UPVFoliageDistributorSettings::InputPinProperties() const
 {
-	if (PCGHelpers::IsNewObjectAndNotDefault(this))
-	{
-		FRichCurve* RichCurve = InstanceSpacingRamp.GetRichCurve();
-		RichCurve->Reset();
-		const FKeyHandle Handle0 = RichCurve->AddKey(0.0f, 0.0f);
-		const FKeyHandle Handle1 = RichCurve->AddKey(1.0f, 1.0f);
-		RichCurve->SetKeyInterpMode(Handle0, RCIM_Linear);
-		RichCurve->SetKeyInterpMode(Handle1, RCIM_Linear);
+	TArray<FPCGPinProperties> Properties = Super::InputPinProperties();
+	
+	FPCGPinProperties& PhyllotaxyPin = Properties.Emplace_GetRef(PV::Pins::FoliageDistributorFoliageInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoFoliage::AsId()});
+	PhyllotaxyPin.SetAllowMultipleConnections(false);
+	PhyllotaxyPin.SetRequiredPin();
 
-		RichCurve = ScaleRamp.GetRichCurve();
-		RichCurve->Reset();
-		const FKeyHandle Handle2 = RichCurve->AddKey(0.0f, 0.0f);
-		const FKeyHandle Handle3 = RichCurve->AddKey(1.0f, 1.0f);
-		RichCurve->SetKeyInterpMode(Handle2, RCIM_Linear);
-		RichCurve->SetKeyInterpMode(Handle3, RCIM_Linear);
+	FPCGPinProperties& ParametricPin = Properties.Emplace_GetRef(PV::Pins::DistributionParametricSettingsInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoDistributionParametricSettings::AsId() });
+	ParametricPin.SetAllowMultipleConnections(false);
+	ParametricPin.SetAdvancedPin();
+	ParametricPin.bAllowMultipleData = false;
 
-		RichCurve = AxilAngleRamp.GetRichCurve();
-		RichCurve->Reset();
-		const FKeyHandle Handle4 = RichCurve->AddKey(0.0f, 1.0f);
-		const FKeyHandle Handle5 = RichCurve->AddKey(1.0f, 0.5f);
-		RichCurve->SetKeyInterpMode(Handle4, RCIM_Linear);
-		RichCurve->SetKeyInterpMode(Handle5, RCIM_Linear);
-	}
+	FPCGPinProperties& HormoneBasedPin = Properties.Emplace_GetRef(PV::Pins::DistributionHormoneBasedSettingsInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoDistributionHormoneBasedSettings::AsId() });
+	HormoneBasedPin.SetAllowMultipleConnections(false);
+	HormoneBasedPin.SetAdvancedPin();
+	HormoneBasedPin.bAllowMultipleData = false;
+
+	FPCGPinProperties& VectorPin = Properties.Emplace_GetRef(PV::Pins::DistributionVectorSettingsInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoDistributionVectorSettings::AsId() });
+	VectorPin.SetAllowMultipleConnections(false);
+	VectorPin.SetAdvancedPin();
+	VectorPin.bAllowMultipleData = false;
+
+	FPCGPinProperties& ConditionsPin = Properties.Emplace_GetRef(PV::Pins::DistributionConditionSettingsInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoDistributionConditionSettings::AsId() });
+	ConditionsPin.SetAllowMultipleConnections(false);
+	ConditionsPin.SetAdvancedPin();
+	ConditionsPin.bAllowMultipleData = false;
+
+	return Properties;
 }
-
+ 
 FPCGDataTypeIdentifier UPVFoliageDistributorSettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoMesh::AsId() };
 }
-
+ 
 FPCGDataTypeIdentifier UPVFoliageDistributorSettings::GetOutputPinTypeIdentifier() const
 {
-	return FPCGDataTypeIdentifier{ FPVDataTypeInfoFoliageMesh::AsId() };
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoMesh::AsId() };
 }
-
+ 
 FPCGElementPtr UPVFoliageDistributorSettings::CreateElement() const
 {
 	return MakeShared<FPVFoliageDistributorElement>();
 }
-
+ 
 bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVFoliageDistributorElement::Execute);
-
+ 
 	check(InContext);
-
+ 
 	const UPVFoliageDistributorSettings* Settings = InContext->GetInputSettings<UPVFoliageDistributorSettings>();
 	check(Settings);
 
-	UPVFoliageDistributorSettings* MutableSettings = const_cast<UPVFoliageDistributorSettings*>(Settings);
-	check(MutableSettings);
+	FPVDistributionParametricParams   ParametricSettings   = Settings->ParametricSettings;
+	FPVDistributionHormoneBasedParams HormoneBasedSettings = Settings->HormoneBasedSettings;
+	FPVDistributionVectorParams       VectorSettings       = Settings->VectorSettings;
+	FPVDistributionConditionParams    ConditionSettings    = Settings->ConditionSettings;
 
+	for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(PV::Pins::DistributionParametricSettingsInputLabel))
+	{
+		if (const UPVDistributionParametricSettingsData* Data = Cast<UPVDistributionParametricSettingsData>(TaggedData.Data))
+		{
+			ParametricSettings = Data->Params;
+		}
+	}
+
+	for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(PV::Pins::DistributionHormoneBasedSettingsInputLabel))
+	{
+		if (const UPVDistributionHormoneBasedSettingsData* Data = Cast<UPVDistributionHormoneBasedSettingsData>(TaggedData.Data))
+		{
+			HormoneBasedSettings = Data->Params;
+		}
+	}
+
+	for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(PV::Pins::DistributionVectorSettingsInputLabel))
+	{
+		if (const UPVDistributionVectorSettingsData* Data = Cast<UPVDistributionVectorSettingsData>(TaggedData.Data))
+		{
+			VectorSettings = Data->Params;
+		}
+	}
+
+	for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(PV::Pins::DistributionConditionSettingsInputLabel))
+	{
+		if (const UPVDistributionConditionSettingsData* Data = Cast<UPVDistributionConditionSettingsData>(TaggedData.Data))
+		{
+			ConditionSettings = Data->Params;
+		}
+	}
+
+	FManagedArrayCollection FoliageCollection;
+	
+	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PV::Pins::FoliageDistributorFoliageInputLabel))
+	{
+		if(const UPVFoliageData* FoliageData = Cast<UPVFoliageData>(Input.Data))
+		{
+			FoliageCollection = FoliageData->GetCollection();
+		}		
+	}
+	
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
 		if(const UPVMeshData* InputData = Cast<UPVMeshData>(Input.Data))
 		{
 			FManagedArrayCollection Collection = InputData->GetCollection();
 			
-			UPVFoliageMeshData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVFoliageMeshData>(InContext);
-
-			const FDistributionSettings DistributionSettings = {
-				.EthyleneThreshold = Settings->EthyleneThreshold,
-				.OverrideDistribution = Settings->OverrideDistribution,
-				.InstanceSpacing = Settings->InstanceSpacing,
-				.InstanceSpacingRamp = &Settings->InstanceSpacingRamp,
-				.InstanceSpacingRampEffect = Settings->InstanceSpacingRampEffect,
-				.MaxPerBranch = Settings->MaxPerBranch
-			};
-
-			const FScaleSettings ScaleSettings = {
-				.BaseScale = Settings->BaseScale,
-				.BranchScaleImpact = Settings->BranchScaleImpact,
-				.MinScale = Settings->MinScale,
-				.MaxScale = Settings->MaxScale,
-				.RandomScaleMin = Settings->RandomScaleMin,
-				.RandomScaleMax = Settings->RandomScaleMax,
-				.ScaleRamp = &Settings->ScaleRamp
-			};
-
-			const FVectorSettings VectorSettings = {
-				.OverrideAxilAngle = Settings->OverrideAxilAngle,
-				.AxilAngle = Settings->AxilAngle,
-				.AxilAngleRamp = &Settings->AxilAngleRamp,
-				.AxilAngleRampUpperValue = Settings->AxilAngleRampUpperValue,
-				.AxilAngleRampEffect = Settings->AxilAngleRampEffect
-			};
-
-			const FPhyllotaxySettings PhyllotaxySettings = {
-				.OverridePhyllotaxy = Settings->OverridePhyllotaxy,
-				.PhyllotaxyType = Settings->PhyllotaxyType,
-				.PhyllotaxyFormation = Settings->PhyllotaxyFormation,
-				.MinimumNodeBuds = Settings->MinimumNodeBuds,
-				.MaximumNodeBuds = Settings->MaximumNodeBuds,
-				.PhyllotaxyAdditionalAngle = Settings->PhyllotaxyAdditionalAngle
-			};
-
-			const FMiscSettings MiscSettings = {
-				.RandomSeed = Settings->RandomSeed
-			};
-
-			if (!Settings->OverrideDistribution)
+			UPVMeshData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVMeshData>(InContext);
+			
+			if (Settings->Mode == EPVDistributionSettingsMode::HormoneBasedSettings)
 			{
-				PV::Facades::FFoliageConditionFacade FoliageConditionFacade(Collection);
+				const FHormoneSettings::FDistributionSettings DistributionSettings = {
+					.EthyleneThreshold = HormoneBasedSettings.DistributionSettings.EthyleneThreshold,
+					.InstanceSpacing = HormoneBasedSettings.DistributionSettings.InstanceSpacing,
+					.InstanceSpacingRamp = &HormoneBasedSettings.DistributionSettings.InstanceSpacingRamp,
+					.InstanceSpacingRampEffect = HormoneBasedSettings.DistributionSettings.InstanceSpacingRampEffect,
+					.MaxPerBranch = HormoneBasedSettings.DistributionSettings.MaxPerBranch
+				};
 
-				auto DefaultConditionsData = FoliageConditionFacade.GetData();
+				const FHormoneSettings::FScaleSettings ScaleSettings = {
+					.BaseScale = HormoneBasedSettings.ScaleSettings.BaseScale,
+					.BranchScaleImpact = HormoneBasedSettings.ScaleSettings.BranchScaleImpact,
+					.MinScale = HormoneBasedSettings.ScaleSettings.MinScale,
+					.MaxScale = HormoneBasedSettings.ScaleSettings.MaxScale,
+					.RandomScaleMin = HormoneBasedSettings.ScaleSettings.RandomScaleMin,
+					.RandomScaleMax = HormoneBasedSettings.ScaleSettings.RandomScaleMax,
+					.ScaleRamp = &HormoneBasedSettings.ScaleSettings.ScaleRamp
+				};
 
-				for (auto ConditonInfo : DefaultConditionsData)
-				{
-					auto ConditionType = ConditonInfo.GetType();
+				const FHormoneSettings::FAxilSettings AxilSettings = {
+					.OverrideAxilAngle = HormoneBasedSettings.AngleSettings.OverrideAxilAngle,
+					.AxilAngle = HormoneBasedSettings.AngleSettings.AxilAngle,
+					.AxilAngleRamp = &HormoneBasedSettings.AngleSettings.AxilAngleRamp,
+					.AxilAngleRampUpperValue = HormoneBasedSettings.AngleSettings.AxilAngleRampUpperValue,
+					.AxilAngleRampEffect = HormoneBasedSettings.AngleSettings.AxilAngleRampEffect
+				};
 
-					if (ConditionType != EFoliageDistributionCondition::None)
-					{
-						
-						if (auto ConditionSettings = MutableSettings->DefaultConditions.GetSettings(ConditionType))
-						{
-							ConditionSettings->Weight = ConditonInfo.Weight;
-							ConditionSettings->Offset = ConditonInfo.Offset;
+				const FHormoneSettings::FPhyllotaxySettings PhyllotaxySettings = {
+					.PhyllotaxyType = HormoneBasedSettings.PhyllotaxySettings.PhyllotaxyType,
+					.PhyllotaxyFormation = HormoneBasedSettings.PhyllotaxySettings.PhyllotaxyFormation,
+					.MinimumNodeBuds = HormoneBasedSettings.PhyllotaxySettings.MinimumNodeBuds,
+					.MaximumNodeBuds = HormoneBasedSettings.PhyllotaxySettings.MaximumNodeBuds,
+					.bSingleBudTip = HormoneBasedSettings.PhyllotaxySettings.bSingleBudTip,
+					.PhyllotaxyAdditionalAngle = HormoneBasedSettings.PhyllotaxySettings.PhyllotaxyAdditionalAngle,
+					.ResetPhyllotaxy = HormoneBasedSettings.PhyllotaxySettings.ResetPhyllotaxy,
+					.PhyllotaxyOffset = HormoneBasedSettings.PhyllotaxySettings.PhyllotaxyOffset
+				};
 
-							MutableSettings->DefaultConditions.SetConditionState(ConditionType, true);	
-						}
-					}
-				}
-
-				if (!MutableSettings->bCustomConditionSet)
-				{
-					MutableSettings->CustomConditions = MutableSettings->DefaultConditions;
-					MutableSettings->bCustomConditionSet = true;
-				}
-			}
-
-			if (!MutableSettings->OverrideDistribution)
-			{
-				MutableSettings->Conditions = MutableSettings->DefaultConditions;
+				PVE_PARAM_DEBUG_INIT(Settings, OutManagedArrayCollectionData);
+	
+				FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
+					Collection, 
+					FoliageCollection, 
+					DistributionSettings, 
+					ScaleSettings, 
+					AxilSettings,
+					PhyllotaxySettings,
+					VectorSettings,
+					ConditionSettings,
+					Settings->RandomSeed,
+					Settings->ChainMaskDistance,
+					Settings->TrunkOffset
+				);
+				
+				PVE_PARAM_DEBUG_END()
 			}
 			else
 			{
-				MutableSettings->CustomConditions = MutableSettings->Conditions;
-			}	
+				const FParametricSettings::FSpacingSettings SpacingSettings = {
+					.BranchDensity = ParametricSettings.SpacingSettings.BranchDensity,
+					.RelativeStart = ParametricSettings.SpacingSettings.RelativeStart,
+					.RelativeEnd = ParametricSettings.SpacingSettings.RelativeEnd,
+					.LimitStartGeneration = ParametricSettings.SpacingSettings.LimitStartGeneration,
+					.StartGeneration = ParametricSettings.SpacingSettings.StartGeneration,
+					.LimitEndGeneration = ParametricSettings.SpacingSettings.LimitEndGeneration,
+					.EndGeneration = ParametricSettings.SpacingSettings.EndGeneration,
+					.SpacingBasis = ParametricSettings.SpacingSettings.SpacingBasis == EPVDistributionBasis::Plant
+					? FParametricSettings::EDistributionBasis::Plant
+					: FParametricSettings::EDistributionBasis::Branch,
+					.SpacingRamp = &ParametricSettings.SpacingSettings.SpacingRamp
+				};
 
-			FPVFoliage::DistributeFoliage(Collection, Collection, DistributionSettings, ScaleSettings, VectorSettings,
-												 PhyllotaxySettings, MiscSettings, Settings->Conditions);
+				const FParametricSettings::FPhyllotaxySettings PhyllotaxySettings = {
+					.PhyllotaxyType = ParametricSettings.PhyllotaxySettings.PhyllotaxyType,
+					.PhyllotaxyFormation = ParametricSettings.PhyllotaxySettings.PhyllotaxyFormation,
+					.MinimumNodeBuds = ParametricSettings.PhyllotaxySettings.MinimumNodeBuds,
+					.MaximumNodeBuds = ParametricSettings.PhyllotaxySettings.MaximumNodeBuds,
+					.bSingleBudTip = ParametricSettings.PhyllotaxySettings.bSingleBudTip,
+					.PhyllotaxyAdditionalAngle = ParametricSettings.PhyllotaxySettings.PhyllotaxyAdditionalAngle,
+					.ResetPhyllotaxy = ParametricSettings.PhyllotaxySettings.ResetPhyllotaxy,
+					.PhyllotaxyOffset = ParametricSettings.PhyllotaxySettings.PhyllotaxyOffset
+				};
 
+				const FParametricSettings::FAngleSettings AngleSettings = {
+					.Rotation = ParametricSettings.AngleSettings.Rotation,
+					.AxilAngle = ParametricSettings.AngleSettings.AxilAngle,
+					.RandomizeAxilAngleMinimum = ParametricSettings.AngleSettings.RandomizeAxilAngleMinimum,
+					.RandomizeAxilAngleMaximum = ParametricSettings.AngleSettings.RandomizeAxilAngleMaximum,
+					.AxilAngleRampBasis = ParametricSettings.AngleSettings.AxilAngleRampBasis == EPVDistributionBasis::Plant
+					? FParametricSettings::EDistributionBasis::Plant
+					: FParametricSettings::EDistributionBasis::Branch,
+					.AxilAngleRamp = &ParametricSettings.AngleSettings.AxilAngleRamp
+				};
+
+				const FParametricSettings::FScaleSettings ScaleSettings = {
+					.ScaleRampBasis = ParametricSettings.ScaleSettings.ScaleRampBasis == EPVDistributionBasis::Plant
+					? FParametricSettings::EDistributionBasis::Plant
+					: FParametricSettings::EDistributionBasis::Branch,
+					.BaseScale = ParametricSettings.ScaleSettings.BaseScale,
+					.RandomizeScaleMinimum = ParametricSettings.ScaleSettings.RandomizeScaleMinimum,
+					.RandomizeScaleMaximum = ParametricSettings.ScaleSettings.RandomizeScaleMaximum,
+					.ScaleRamp = &ParametricSettings.ScaleSettings.ScaleRamp,
+					.BranchScaleImpact = ParametricSettings.ScaleSettings.BranchScaleImpact
+				};
+				
+				FPVFoliage::DistributeFoliageWithParametricSettings(
+					Collection,
+					FoliageCollection,
+					SpacingSettings,
+					PhyllotaxySettings,
+					AngleSettings,
+					ScaleSettings,
+					VectorSettings,
+					ConditionSettings,
+					Settings->RandomSeed,
+					Settings->ChainMaskDistance,
+					Settings->TrunkOffset
+				);
+			}
+ 
 			OutManagedArrayCollectionData->Initialize(MoveTemp(Collection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
 		}
@@ -205,5 +328,5 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 	
 	return true;
 }
-
+ 
 #undef LOCTEXT_NAMESPACE

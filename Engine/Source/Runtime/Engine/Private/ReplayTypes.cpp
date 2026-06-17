@@ -43,8 +43,8 @@ FNetworkDemoHeader::FNetworkDemoHeader() :
 void FNetworkDemoHeader::SetDefaultNetworkVersions()
 {
 	NetworkChecksum = FNetworkVersion::GetLocalNetworkVersion();
-	EngineNetworkProtocolVersion = FNetworkVersion::GetEngineNetworkProtocolVersion();
-	GameNetworkProtocolVersion = FNetworkVersion::GetGameNetworkProtocolVersion();
+	EngineNetworkProtocolVersion = FNetworkVersion::GetNetworkProtocolVersion(FEngineNetworkCustomVersion::Guid);
+	GameNetworkProtocolVersion = FNetworkVersion::GetNetworkProtocolVersion(FGameNetworkCustomVersion::Guid);
 
 	CustomVersions = FNetworkVersion::GetNetworkCustomVersions();
 	CustomVersions.SetVersion(FReplayCustomVersion::Guid, FReplayCustomVersion::LatestVersion, TEXT("Replay"));
@@ -85,7 +85,7 @@ FArchive& operator<<(FArchive& Ar, FNetworkDemoHeader& Header)
 	// Check magic value
 	if (Header.Magic != NETWORK_DEMO_MAGIC)
 	{
-		UE_LOG(LogDemo, Error, TEXT("Header.Magic != NETWORK_DEMO_MAGIC"));
+		UE_LOGF(LogDemo, Error, "Header.Magic != NETWORK_DEMO_MAGIC");
 		Ar.SetError();
 		return Ar;
 	}
@@ -96,7 +96,7 @@ FArchive& operator<<(FArchive& Ar, FNetworkDemoHeader& Header)
 	// Check legacy version
 	if (Header.Version < (uint32)FReplayCustomVersion::MinSupportedVersion)
 	{
-		UE_LOG(LogDemo, Error, TEXT("Header.Version < MinSupportedVersion. Header.Version: %i, MinSupportedVersion: %i"), Header.Version, FReplayCustomVersion::MinSupportedVersion);
+		UE_LOGF(LogDemo, Error, "Header.Version < MinSupportedVersion. Header.Version: %i, MinSupportedVersion: %i", Header.Version, FReplayCustomVersion::MinSupportedVersion);
 		Ar.SetError();
 		return Ar;
 	}
@@ -154,13 +154,13 @@ FArchive& operator<<(FArchive& Ar, FNetworkDemoHeader& Header)
 		{
 			if (Diff.Type == ECustomVersionDifference::Missing)
 			{
-				UE_LOG(LogDemo, Error, TEXT("Replay was saved with a custom version that is not present. Tag %s Version %d"), *Diff.Version->Key.ToString(), Diff.Version->Version);
+				UE_LOGF(LogDemo, Error, "Replay was saved with a custom version that is not present. Tag %ls Version %d", *Diff.Version->Key.ToString(), Diff.Version->Version);
 				Ar.SetError();
 				return Ar;
 			}
 			else if (Diff.Type == ECustomVersionDifference::Invalid)
 			{
-				UE_LOG(LogDemo, Error, TEXT("Replay was saved with an invalid custom version. Tag %s Version %d"), *Diff.Version->Key.ToString(), Diff.Version->Version);
+				UE_LOGF(LogDemo, Error, "Replay was saved with an invalid custom version. Tag %ls Version %d", *Diff.Version->Key.ToString(), Diff.Version->Version);
 				Ar.SetError();
 				return Ar;
 			}
@@ -168,7 +168,7 @@ FArchive& operator<<(FArchive& Ar, FNetworkDemoHeader& Header)
 			{
 				FCustomVersion MaxExpectedVersion = FCurrentCustomVersions::Get(Diff.Version->Key).GetValue();
 
-				UE_LOG(LogDemo, Error, TEXT("Replay was saved with a newer custom version than the current. Tag %s Name '%s' ReplayVersion %d  MaxExpected %d"),
+				UE_LOGF(LogDemo, Error, "Replay was saved with a newer custom version than the current. Tag %ls Name '%ls' ReplayVersion %d  MaxExpected %d",
 					*Diff.Version->Key.ToString(), *MaxExpectedVersion.GetFriendlyName().ToString(), Diff.Version->Version, MaxExpectedVersion.Version);
 				Ar.SetError();
 				return Ar;
@@ -191,15 +191,15 @@ FArchive& operator<<(FArchive& Ar, FNetworkDemoHeader& Header)
 			// Fix up for LWC compatibility.
 			// Vectors were using operator<< to serialize in some network cases (instead of
 			// the NetSerialize function), but this operator uses EUnrealEngineObjectUE5Version
-			// and not EEngineNetworkVersionHistory for versioning. Therefore, pre-LWC replays
+			// and not FEngineNetworkCustomVersion for versioning. Therefore, pre-LWC replays
 			// that did not save the EUnrealEngineObjectUE5Version will try to read doubles
 			// from these vectors instead of floats.
 			//
-			// However, EEngineNetworkVersionHistory::HISTORY_SERIALIZE_DOUBLE_VECTORS_AS_DOUBLES was
+			// However, FEngineNetworkCustomVersion::SerializeDoubleVectorsAsDoubles was
 			// added around the same time as EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES,
 			// so we use the network version as an approximation the package version to allow
 			// most pre-LWC replays to play back correctly. The compromise is that any replays recorded
-			// between when HISTORY_SERIALIZE_DOUBLE_VECTORS_AS_DOUBLES and LARGE_WORLD_COORDINATES
+			// between when FEngineNetworkCustomVersion::SerializeDoubleVectorsAsDoubles and LARGE_WORLD_COORDINATES
 			// were added won't play back correctly since they didn't store accurate version information.
 			if (Ar.EngineNetVer() < FEngineNetworkCustomVersion::SerializeDoubleVectorsAsDoubles)
 			{

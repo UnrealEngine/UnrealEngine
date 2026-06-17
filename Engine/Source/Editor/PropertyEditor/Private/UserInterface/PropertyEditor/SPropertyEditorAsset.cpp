@@ -9,6 +9,7 @@
 #include "Containers/VersePath.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/LevelScriptActor.h"
+#include "Engine/DataAsset.h"
 #include "Editor.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectHash.h"
@@ -44,6 +45,7 @@
 #include "PropertyEditorConstants.h"
 #include "PropertyEditorUtils.h"
 #include "Misc/EditorPathHelper.h"
+#include "Settings/EditorStyleSettings.h"
 
 #define LOCTEXT_NAMESPACE "PropertyEditor"
 
@@ -369,6 +371,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 	OnShouldFilterActor = InArgs._OnShouldFilterActor;
 	ObjectPath = InArgs._ObjectPath;
 	bDisplayUseSelected = InArgs._DisplayUseSelected;
+	bDisplayTransient = InArgs._DisplayTransient;
 	NewAssetFactoriesOverride = InArgs._NewAssetFactories;
 
 	// Override this as we stole the value to use as OnIsEnabled for the inner widgets
@@ -657,6 +660,11 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 				SNew(STextBlock)
 				.Font( FAppStyle::GetFontStyle( PropertyEditorConstants::PropertyFontStyle ) )
 				.Text(this,&SPropertyEditorAsset::OnGetAssetName)
+                .OverflowPolicy(
+                    GetDefault<UEditorStyleSettings>()->bEnableMiddleEllipsis
+                        ? TOptional(ETextOverflowPolicy::MiddleEllipsis)
+                        : NullOpt
+                )
 			]
 		];
 
@@ -687,19 +695,12 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 		}
 		else
 		{
-			TSharedPtr<IAssetTypeActions> AssetTypeActions;
-			if (ObjectClass != nullptr)
+			//Only override the color if we have a meaningful type specified.
+			//=> When override is done, it will internally prevent to switch the color strip to the current asset type color, when updated the asset.
+			if (ObjectClass != nullptr && ObjectClass != UObject::StaticClass())
 			{
-				const UClass* EffectiveClass = ObjectClass;
-				if (EffectiveClass->GetPathName() != Value.AssetData.AssetClassPath.ToString())
-				{
-					if (UClass* AssetDataClass = FindObject<UClass>(Value.AssetData.AssetClassPath); AssetDataClass && AssetDataClass->IsChildOf(EffectiveClass))
-					{
-						EffectiveClass = AssetDataClass;
-					}
-				}
 				FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
-				AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(EffectiveClass).Pin();
+				TSharedPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(ObjectClass).Pin();
 
 				if (AssetTypeActions.IsValid())
 				{
@@ -837,9 +838,12 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 	{
 		FSimpleDelegate OnBrowseDelegate = InArgs._OnBrowseOverride.IsBound() ? InArgs._OnBrowseOverride : FSimpleDelegate::CreateSP(this, &SPropertyEditorAsset::OnBrowse);
 
-		// Only the default SPropertyEditorAsset::OnBrowse delegate supports alt+click to directly open the asset, so we only modify the icon if there is no browse override
-		TAttribute<const FSlateBrush*> IconDelegate = !InArgs._OnBrowseOverride.IsBound() ?
-			TAttribute<const FSlateBrush*>::CreateSP(this, &SPropertyEditorAsset::GetOnBrowseIcon) : TAttribute<const FSlateBrush*>();
+		// Only the default SPropertyEditorAsset::OnBrowse delegate supports alt+click to directly open the asset by default, so we only modify the icon if there is no browse override
+		TAttribute<const FSlateBrush*> IconDelegate = InArgs._OnBrowseIconOverride.IsSet() ? InArgs._OnBrowseIconOverride
+			: !InArgs._OnBrowseOverride.IsBound() ? TAttribute<const FSlateBrush*>::CreateSP(this, &SPropertyEditorAsset::GetOnBrowseIcon)
+			: TAttribute<const FSlateBrush*>();
+
+		TAttribute<FText> OnBrowseToolTip = InArgs._OnBrowseToolTipOverride.IsSet() ? InArgs._OnBrowseToolTipOverride : TAttribute<FText>(this, &SPropertyEditorAsset::GetOnBrowseToolTip);
 
 		// Browse to is readonly. There are cases the reference is set elsewhere other than from the content picker, and we want to allow browsing to.
 		bool bIsPickerEnabled = IsEnabledAttribute.Get();
@@ -864,7 +868,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 		[
 			PropertyCustomizationHelpers::MakeBrowseButton(
 				OnBrowseDelegate,
-				TAttribute<FText>( this, &SPropertyEditorAsset::GetOnBrowseToolTip ),
+				OnBrowseToolTip,
 				IsBrowseEnabledAttribute,
 				bIsActor,
 				IconDelegate
@@ -905,6 +909,16 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 			GenerateCustomAssetPickerButtons(Value.AssetData, AssetButtonActionExtension);
 		}
 	}	
+
+	if (InArgs._CustomButtonSlot.Widget != SNullWidget::NullWidget)
+	{
+		ButtonBox->AddSlot()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(0.0f, 2.0f))
+			[
+				InArgs._CustomButtonSlot.Widget
+			];
+	}
 
 	NumButtons = ButtonBox->NumSlots();
 	
@@ -1002,7 +1016,7 @@ SPropertyEditorAsset::EActorReferenceState SPropertyEditorAsset::GetActorReferen
 
 void SPropertyEditorAsset::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
-	if( AssetThumbnail.IsValid() && !GIsSavingPackage && !IsGarbageCollecting() )
+	if( AssetThumbnail.IsValid() && !UE::IsSavingPackage() && !IsGarbageCollecting() )
 	{
 		// Ensure the thumbnail is up to date
 		FObjectOrAssetData Value;
@@ -1118,6 +1132,25 @@ TSharedRef<SWidget> SPropertyEditorAsset::OnGetMenuContent()
 
 	if (bIsActor)
 	{
+		bool bShowTransient = false;
+		if (bDisplayTransient)
+		{
+			FProperty* Property = nullptr;
+			if (PropertyEditor.IsValid())
+			{
+				Property = PropertyEditor->GetPropertyNode()->GetProperty();
+			}
+			else if (PropertyHandle.IsValid() && PropertyHandle->IsValidHandle())
+			{
+				Property = PropertyHandle->GetProperty();
+			}
+
+			if (Property)
+			{
+				// Transient objects need to be keyable to ensure they can be handle properly through their lifetime.
+				bShowTransient = Property->HasAnyPropertyFlags(EPropertyFlags::CPF_Interp);
+			}
+		}
 		return PropertyCustomizationHelpers::MakeActorPickerWithMenu(Cast<AActor>(Value.Object),
 																	 bAllowClear,
 																	 bIsSoftObjectPath && FEditorPathHelper::IsEnabled(),
@@ -1125,7 +1158,8 @@ TSharedRef<SWidget> SPropertyEditorAsset::OnGetMenuContent()
 																	 FOnActorSelected::CreateSP( this, &SPropertyEditorAsset::OnActorSelected),
 																	 FSimpleDelegate::CreateSP( this, &SPropertyEditorAsset::CloseComboButton ),
 																	 FSimpleDelegate::CreateSP( this, &SPropertyEditorAsset::OnUse), 
-																	 bDisplayUseSelected);
+																	 bDisplayUseSelected,
+																	 bShowTransient);
 	}
 	else
 	{
@@ -1220,6 +1254,10 @@ FText SPropertyEditorAsset::OnGetAssetName() const
 			else if (UField* AsField = Cast<UField>(Value.Object))
 			{
 				Name = AsField->GetDisplayNameText();
+			}
+			else if (UDataAsset* DataAsset = Cast<UDataAsset>(Value.Object))
+			{
+				Name = DataAsset->GetDisplayNameText();
 			}
 			else
 			{
@@ -1417,7 +1455,7 @@ FPropertyAccess::Result SPropertyEditorAsset::GetValue( FObjectOrAssetData& OutV
 {
 	// Potentially accessing the value while garbage collecting or saving the package could trigger a crash.
 	// so we fail to get the value when that is occurring.
-	if ( GIsSavingPackage || IsGarbageCollecting() )
+	if ( UE::IsSavingPackage() || IsGarbageCollecting() )
 	{
 		return FPropertyAccess::Fail;
 	}
@@ -1472,7 +1510,7 @@ FPropertyAccess::Result SPropertyEditorAsset::GetValue( FObjectOrAssetData& OutV
 		if (Object && !Object->IsValidLowLevel())
 		{
 			const FProperty* Property = PropertyEditor->GetProperty();
-			UE_LOG(LogPropertyNode, Fatal, TEXT("Property \"%s\" (%s) contains invalid data."), *Property->GetName(), *Property->GetCPPType());
+			UE_LOGF(LogPropertyNode, Fatal, "Property \"%ls\" (%ls) contains invalid data.", *Property->GetName(), *Property->GetCPPType());
 		}
 #endif
 
@@ -1503,7 +1541,7 @@ FPropertyAccess::Result SPropertyEditorAsset::GetValue( FObjectOrAssetData& OutV
 			if (!Object->IsValidLowLevel())
 			{
 				const FProperty* Property = PropertyEditor->GetProperty();
-				UE_LOG(LogPropertyNode, Fatal, TEXT("Property \"%s\" (%s) contains invalid data."), *Property->GetName(), *Property->GetCPPType());
+				UE_LOGF(LogPropertyNode, Fatal, "Property \"%ls\" (%ls) contains invalid data.", *Property->GetName(), *Property->GetCPPType());
 			}
 #endif
 			UObject* const InEditorPathOwner = nullptr;
@@ -1726,7 +1764,7 @@ FText SPropertyEditorAsset::GetOnBrowseToolTip() const
 		Args.Add(TEXT("Asset"), FText::AsCultureInvariant(Value.Object->GetName()));
 		if (bIsActor)
 		{
-			return FText::Format(LOCTEXT( "SelectSpecificActorInViewport", "Select '{Asset}' in the viewport {AltOpen}"), Args);
+			return FText::Format(LOCTEXT( "SelectSpecificActorInViewport", "Select '{Asset}' in the viewport"), Args);
 		}
 		else
 		{
@@ -1736,7 +1774,7 @@ FText SPropertyEditorAsset::GetOnBrowseToolTip() const
 	
 	if (bIsActor)
 	{
-		return FText::Format(LOCTEXT("SelectActorInViewport", "Select Actor in the viewport {AltOpen}"), Args);
+		return FText::Format(LOCTEXT("SelectActorInViewport", "Select Actor in the viewport"), Args);
 	}
 	else
 	{
@@ -1747,7 +1785,7 @@ FText SPropertyEditorAsset::GetOnBrowseToolTip() const
 const FSlateBrush* SPropertyEditorAsset::GetOnBrowseIcon() const
 {
 	// If the widget is hovered and alt is held down, show the edit icon
-	if (IsHovered() && FSlateApplication::Get().GetModifierKeys().IsAltDown())
+	if (!bIsActor && IsHovered() && FSlateApplication::Get().GetModifierKeys().IsAltDown())
 	{
 		return FAppStyle::Get().GetBrush("Icons.Edit");
 	}
@@ -1860,9 +1898,14 @@ void SPropertyEditorAsset::OnCopy()
 	{
 		FPlatformApplicationMisc::ClipboardCopy(*Value.AssetData.GetExportTextName());
 	}
-	else
+	else if (Value.ObjectPath.IsValid())
 	{
 		FPlatformApplicationMisc::ClipboardCopy(*Value.ObjectPath.ToString());
+	}
+	else
+	{
+		// Copy "None" instead of ""
+		FPlatformApplicationMisc::ClipboardCopy(*FName().ToString());
 	}
 }
 
@@ -2043,7 +2086,7 @@ UClass* SPropertyEditorAsset::GetObjectPropertyClass(const FProperty* Property)
 		Class = CastField<const FObjectPropertyBase>(Property)->PropertyClass;
 		if (Class == nullptr)
 		{
-			UE_LOG(LogPropertyNode, Warning, TEXT("Object Property (%s) has a null class, falling back to UObject"), *Property->GetFullName());
+			UE_LOGF(LogPropertyNode, Warning, "Object Property (%ls) has a null class, falling back to UObject", *Property->GetFullName());
 			Class = UObject::StaticClass();
 		}
 	}
@@ -2052,7 +2095,7 @@ UClass* SPropertyEditorAsset::GetObjectPropertyClass(const FProperty* Property)
 		Class = CastField<const FInterfaceProperty>(Property)->InterfaceClass;
 		if (Class == nullptr)
 		{
-			UE_LOG(LogPropertyNode, Warning, TEXT("Interface Property (%s) has a null class, falling back to UObject"), *Property->GetFullName());
+			UE_LOGF(LogPropertyNode, Warning, "Interface Property (%ls) has a null class, falling back to UObject", *Property->GetFullName());
 			Class = UObject::StaticClass();
 		}
 	}

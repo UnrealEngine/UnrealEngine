@@ -75,7 +75,7 @@ public:
 
 		if (!FApp::HasProjectName())
 		{
-			UE_LOG(LogDisasterRecovery, Warning, TEXT("The current project doesn't have any name. Recovery Hub will be disabled! Please set your project name."));
+			UE_LOGF(LogDisasterRecovery, Warning, "The current project doesn't have any name. Recovery Hub will be disabled! Please set your project name.");
 			return; // Needs a project name.
 		}
 
@@ -321,7 +321,7 @@ private:
 		const FString DisasterRecoveryServicePath = GetDisasterRecoveryServicePath();
 		if (DisasterRecoveryServicePath.IsEmpty())
 		{
-			UE_LOG(LogDisasterRecovery, Warning, TEXT("Unreal Recovery Service application was not found. Recovery Hub will be disabled! Please build '%s'."), *DisasterRecoveryUtil::GetDisasterRecoveryServiceExeName());
+			UE_LOGF(LogDisasterRecovery, Warning, "Unreal Recovery Service application was not found. Recovery Hub will be disabled! Please build '%ls'.", *DisasterRecoveryUtil::GetDisasterRecoveryServiceExeName());
 			return false;
 		}
 
@@ -333,7 +333,7 @@ private:
 		DisasterRecoveryServiceHandle = FPlatformProcess::CreateProc(*DisasterRecoveryServicePath, *DisasterRecoveryServiceCommandLine, true, true, true, nullptr, 0, nullptr, nullptr, nullptr);
 		if (!DisasterRecoveryServiceHandle.IsValid())
 		{
-			UE_LOG(LogDisasterRecovery, Error, TEXT("Failed to launch Recovery Service application. Recovery Hub will be disabled!"));
+			UE_LOGF(LogDisasterRecovery, Error, "Failed to launch Recovery Service application. Recovery Hub will be disabled!");
 			return false;
 		}
 
@@ -381,7 +381,7 @@ private:
 		// In unattended mode, create a new session. This will move 'active/crashed' session(s) in the 'recent' list where the user will be able to restore them later if needed.
 		if (FApp::IsUnattended())
 		{
-			UE_LOG(LogDisasterRecovery, Display, TEXT("Skipped recovery process. The application was launched in unattended mode. Previous sessions will be available from recovery hub 'recent' list."));
+			UE_LOGF(LogDisasterRecovery, Display, "Skipped recovery process. The application was launched in unattended mode. Previous sessions will be available from recovery hub 'recent' list.");
 			SessionManager->CreateAndJoinSession(); // Note: Concert already provides toast notifications in case of success or failure.
 			return;
 		}

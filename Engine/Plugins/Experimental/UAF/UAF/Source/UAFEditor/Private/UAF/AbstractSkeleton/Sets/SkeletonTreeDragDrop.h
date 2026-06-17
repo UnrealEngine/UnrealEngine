@@ -6,7 +6,7 @@
 #include "SSetSkeletonTree.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
 
-namespace UE::UAF::Sets
+namespace UE::UAF::Editor
 {
 	class FSkeletonTreeDragDropOp : public FDecoratedDragDropOp
 	{
@@ -30,7 +30,7 @@ namespace UE::UAF::Sets
 				.BorderImage(FAppStyle::GetBrush("Menu.Background"))
 				[
 					SNew(STextBlock)
-						.Text(Items.Num() == 1 ? FText::FromName(Items[0]->BoneName) :	FText::Format(NSLOCTEXT("UE::UAF::Sets::FSkeletonTreeDragDropOp", "MultipleBonesTooltip", "{0} bones"), FText::AsNumber(Items.Num())))
+						.Text(Items.Num() == 1 ? FText::FromName(Items[0]->BoneName) :	FText::Format(NSLOCTEXT("UE::UAF::Editor::FSkeletonTreeDragDropOp", "MultipleBonesTooltip", "{0} bones"), FText::AsNumber(Items.Num())))
 				];
 		}
 

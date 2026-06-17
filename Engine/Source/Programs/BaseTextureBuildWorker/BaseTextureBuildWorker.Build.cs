@@ -19,10 +19,9 @@ public class BaseTextureBuildWorker : TextureBuildWorker
 			"TextureBuildUtilities",
 			"TextureFormat",
 			"TextureFormatASTC",
-			"TextureFormatDXT",
 			"TextureFormatETC2",
-			"TextureFormatIntelISPCTexComp",
 			"TextureFormatUncompressed",
+			"TextureFormatOodle",
 		});
 	}
 }

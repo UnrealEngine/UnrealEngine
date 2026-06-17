@@ -17,7 +17,7 @@ namespace EpicGames.BuildGraph
 		/// <summary>
 		/// Set of nodes that must be run for this label to be shown.
 		/// </summary>
-		public HashSet<BgNodeDef> RequiredNodes { get; } = new HashSet<BgNodeDef>();
+		public HashSet<BgNodeDef> RequiredNodes { get; } = [];
 
 		/// <summary>
 		/// Constructor
@@ -48,7 +48,7 @@ namespace EpicGames.BuildGraph
 		public string Name { get; set; }
 
 		/// <inheritdoc cref="BgAggregateDef.RequiredNodes"/>
-		public List<BgNodeExpressionDef> RequiredNodes { get; } = new List<BgNodeExpressionDef>();
+		public List<BgNodeExpressionDef> RequiredNodes { get; } = [];
 
 		/// <summary>
 		/// Labels to add this aggregate to
@@ -69,7 +69,7 @@ namespace EpicGames.BuildGraph
 		/// <returns></returns>
 		public BgAggregateDef ToAggregateDef()
 		{
-			BgAggregateDef aggregate = new BgAggregateDef(Name);
+			BgAggregateDef aggregate = new(Name);
 			aggregate.RequiredNodes.UnionWith(RequiredNodes);
 			return aggregate;
 		}
@@ -80,7 +80,7 @@ namespace EpicGames.BuildGraph
 		/// <inheritdoc/>
 		public override BgAggregateExpressionDef Deserialize(BgObjectDef<BgAggregateExpressionDef> obj)
 		{
-			BgAggregateExpressionDef aggregate = new BgAggregateExpressionDef(obj.Get(x => x.Name, ""));
+			BgAggregateExpressionDef aggregate = new(obj.Get(x => x.Name, ""));
 			obj.CopyTo(aggregate);
 			return aggregate;
 		}

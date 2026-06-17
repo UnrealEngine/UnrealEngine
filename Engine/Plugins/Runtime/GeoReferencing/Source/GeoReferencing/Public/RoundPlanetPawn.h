@@ -74,7 +74,7 @@ public:
 	* ROM : 1 degree latitude ~110km on earth. => 0.1 ~10km 
 	*/
 	UPROPERTY(EditAnywhere, Category = "FlyToLocation", meta = (ClampMin = 0.0))
-	float GranularityDegrees = 0.1;
+	float GranularityDegrees = 0.1f;
 
 	/**
 	* The minimum linear steps for the FlyTolocation motion. 

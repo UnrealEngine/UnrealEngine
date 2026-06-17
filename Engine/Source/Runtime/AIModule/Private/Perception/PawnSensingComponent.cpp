@@ -343,13 +343,13 @@ bool UPawnSensingComponent::CouldSeePawn(const APawn *Other, bool bMaySkipChecks
 		return false;
 	}
 
-// 	UE_LOG(LogPath, Warning, TEXT("DistanceToOtherSquared = %f, SightRadiusSquared: %f"), SelfToOtherDistSquared, FMath::Square(SightRadius));
+// 	UE_LOGF(LogPath, Warning, "DistanceToOtherSquared = %f, SightRadiusSquared: %f", SelfToOtherDistSquared, FMath::Square(SightRadius));
 
 	// check field of view
 	FVector const SelfToOtherDir = SelfToOther.GetSafeNormal();
 	FVector const MyFacingDir = GetSensorRotation().Vector();
 
-// 	UE_LOG(LogPath, Warning, TEXT("DotProductFacing: %f, PeripheralVisionCosine: %f"), SelfToOtherDir | MyFacingDir, PeripheralVisionCosine);
+// 	UE_LOGF(LogPath, Warning, "DotProductFacing: %f, PeripheralVisionCosine: %f", SelfToOtherDir | MyFacingDir, PeripheralVisionCosine);
 
 	return ((SelfToOtherDir | MyFacingDir) >= PeripheralVisionCosine);
 }

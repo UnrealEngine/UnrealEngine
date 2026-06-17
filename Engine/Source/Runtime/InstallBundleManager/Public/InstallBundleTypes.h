@@ -114,6 +114,7 @@ INSTALLBUNDLEMANAGER_API const TCHAR* LexToString(EInstallBundleInstallState Sta
 struct FInstallBundleCombinedInstallState
 {
 	TMap<FName, EInstallBundleInstallState> IndividualBundleStates;
+	TSet<FName> MountedBundles;
 	TSet<FName> BundlesWithIoStoreOnDemand;
 
 	INSTALLBUNDLEMANAGER_API bool GetAllBundlesHaveState(EInstallBundleInstallState State, TArrayView<const FName> ExcludedBundles = TArrayView<const FName>()) const;
@@ -242,17 +243,19 @@ INSTALLBUNDLEMANAGER_API const TCHAR* LexToString(EInstallBundleResult Result);
 // TODO: Should probably be renamed to EInstallBundleRequestUpdateFlags 
 enum class EInstallBundleRequestFlags : uint32
 {
-	None = 0,
-	CheckForCellularDataUsage = (1 << 0),
+	None											= 0,
+	CheckForCellularDataUsage						= (1 << 0),
 	UseBackgroundDownloads UE_DEPRECATED(5.7, "UseBackgroundDownloads is no longer supported, done automatically") = (1 << 1),
-	SendNotificationIfDownloadCompletesInBackground = (1 << 2),
+	SendNotificationIfDownloadCompletesInBackground	= (1 << 2),
 	ForceNoPatching UE_DEPRECATED(5.7, "ForceNoPatching is no longer supported, use uninstall") = (1 << 3),
-	TrackPersistentBundleStats = (1 << 4),
-	SkipMount = (1 << 5),
-	AsyncMount = (1 << 6),
-	UpdateBundleReports = (1 << 7), // will update the BundleReport for the involved bundles (see InstallBundleManagerReporting.h and IInstallBundleManager::ReportingDelegate)
-	ExplicitUpdateList = (1 << 8),
-	Defaults = None,
+	TrackPersistentBundleStats						= (1 << 4),
+	SkipMount										= (1 << 5),
+	SkipOnDemandTocMount							= (1 << 6),
+	AsyncMount										= (1 << 7),
+	UpdateBundleReports								= (1 << 8), // will update the BundleReport for the involved bundles (see InstallBundleManagerReporting.h and IInstallBundleManager::ReportingDelegate)
+	ExplicitUpdateList								= (1 << 9),
+	CheckForLimitedDataUsage						= (1 << 10),
+	Defaults										= None,
 };
 ENUM_CLASS_FLAGS(EInstallBundleRequestFlags)
 
@@ -278,9 +281,10 @@ ENUM_CLASS_FLAGS(EInstallBundleReleaseRequestFlags)
 enum class EInstallBundlePauseFlags : uint32
 {
 	None = 0,
-	OnCellularNetwork = (1 << 0),
+	OnCellularNetwork    = (1 << 0),
 	NoInternetConnection = (1 << 1),
-	UserPaused = (1 << 2)
+	UserPaused           = (1 << 2),
+	OnLimitedDataNetwork = (1 << 3)
 };
 ENUM_CLASS_FLAGS(EInstallBundlePauseFlags);
 
@@ -404,6 +408,7 @@ struct FInstallBundleSourceUpdateContentResultInfo
 	TSet<FString> NonUFSShaderLibPaths;
 	TArray<TUniquePtr<UE::IoStore::FOnDemandMountArgs>> OnDemandMountArgs;
 	FPakMountOptions MountOptions;
+	int32 PakOrder = INDEX_NONE;
 	FString ProjectName;
 
 	uint64 CurrentInstallSize = 0;
@@ -500,6 +505,21 @@ enum class UE_DEPRECATED(5.7, "Use EInstallBundleCacheStatsFlags") EInstallBundl
 	CSV
 };
 
+// TODO: These details shouldn't be in engine code. If you find yourself adding to this struct, please consider refactoring this 
+// to pass back a list of FAnalyticsEventAttribute's instead.
+struct FBundleDecompressionInfo
+{
+	uint64 TotalCompressedBytes{};				// total amount of bytes in compressed files (incl headers)
+	uint64 TotalDecompressedBytes{};			// total amount of bytes in decompressed files (incl headers)
+	uint64 TotalActuallyReadBytes{};			// total amount of compressed bytes actually read this session (excl headers)
+	uint64 TotalActuallyWrittenBytes{};			// total amount of decompressed bytes actually written this session (excl headers)
+	double TotalDecompressionReadTime{};		// seconds spent reading compressed bytes this session
+	double TotalDecompressionDecompressTime{};	// seconds spent decompressing this session
+	double TotalDecompressionWriteTime{};		// seconds spent writing decompressed bytes this session
+};
+
+// TODO: These details shouldn't be in engine code. If you find yourself adding to this struct, please consider refactoring this 
+// to pass back a list of FAnalyticsEventAttribute's instead.
 struct FBundleRequestCompleteInfo
 {
 	FString PreviousManifest;
@@ -507,8 +527,13 @@ struct FBundleRequestCompleteInfo
 	FString OldManifestVersion;
 	FString InstallManifestVersion;
 	FString OldVersionTimeStamp;
-	uint64 TotalDownloadedBytes;
-	uint64 EstimatedFullDownloadBytes;
+	uint64 TotalDownloadedBytes{};
+	uint64 EstimatedFullDownloadBytes{};
 	FString Result;
 	FString BPTErrorCode;
+	FString DownloadType;
+	FBundleDecompressionInfo BundleDecompressionInfo;
+	double AsyncStartupDelay{};
+	double AsyncExitDelay{};
+	bool AsyncPlacedInBackground{};
 };

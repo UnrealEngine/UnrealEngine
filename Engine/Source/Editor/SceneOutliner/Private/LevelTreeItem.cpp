@@ -16,6 +16,12 @@
 
 const FSceneOutlinerTreeItemType FLevelTreeItem::Type(&ISceneOutlinerTreeItem::Type);
 
+template<>
+struct TWidgetTypeTraits<struct SLevelTreeLabel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 struct SLevelTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SLevelTreeLabel) {}
@@ -54,9 +60,10 @@ struct SLevelTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 				SNew(STextBlock)
 				.Text(this, &SLevelTreeLabel::GetDisplayText)
 				.HighlightText(SceneOutliner.GetFilterHighlightText())
-				.ColorAndOpacity(this, &SLevelTreeLabel::GetForegroundColor)
+				.ColorAndOpacity(this, &SLevelTreeLabel::GetForegroundColorInternal)
 			]
 		];
+		SetForegroundColor(TAttribute<FSlateColor>::CreateRaw(this, &SLevelTreeLabel::GetForegroundColorInternal));
 	}
 
 private:
@@ -68,7 +75,11 @@ private:
 		return Item.IsValid() ? FText::FromString(Item->GetDisplayString()) : FText();
 	}
 
-	FSlateColor GetForegroundColor() const
+	/**
+	 * Returns the Foreground Color of this widget.
+	 * Used to avoid overriding SCompoundWidget::GetForegroundColor for invalidation to work properly.
+	 */
+	FSlateColor GetForegroundColorInternal() const
 	{
 		if (auto BaseColor = FSceneOutlinerCommonLabelData::GetForegroundColor(*TreeItemPtr.Pin()))
 		{

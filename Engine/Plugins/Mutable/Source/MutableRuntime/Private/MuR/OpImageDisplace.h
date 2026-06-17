@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MuR/ImagePrivate.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/Platform.h"
 #include "MuR/ConvertData.h"
 #include "Async/ParallelFor.h"
@@ -57,7 +57,7 @@ namespace UE::Mutable::Private
 			FMemory::Memset(Buffer.GetData(), ZeroOffset, Buffer.Num());
 		}
 
-		TSharedPtr<FImage> NextMask = MaskImage->Clone();
+		TManagedPtr<FImage> NextMask = MaskImage->Clone();
 
 		for (int32 B = 0; B < InBorder; ++B)
 		{

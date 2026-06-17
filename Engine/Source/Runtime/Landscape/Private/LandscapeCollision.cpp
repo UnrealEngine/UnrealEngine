@@ -10,6 +10,7 @@
 #include "Stats/Stats.h"
 #include "Serialization/BufferArchive.h"
 #include "Misc/FeedbackContext.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/ObjectSaveContext.h"
@@ -27,6 +28,7 @@
 #include "LandscapeGrassMapsBuilder.h"
 #include "LandscapeRender.h"
 #include "LandscapeProxy.h"
+#include "LandscapeSettings.h"
 #include "LandscapeInfo.h"
 #include "Interfaces/Interface_CollisionDataProvider.h"
 #include "AI/NavigationSystemBase.h"
@@ -44,6 +46,7 @@
 #include "InstancedFoliage.h"
 #include "AI/NavigationSystemHelpers.h"
 #include "Engine/CollisionProfile.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -57,6 +60,7 @@
 #include "Physics/PhysicsInterfaceUtils.h"
 #include "PrimitiveSceneProxy.h"
 #include "DynamicMeshBuilder.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/Vector.h"
@@ -110,6 +114,12 @@ static FAutoConsoleVariable CVarAllowPhysicsStripping(
 	TEXT("landscape.AllowPhysicsStripping"),
 	true,
 	TEXT("Enables the conditional stripping of physics data during cook.  Disabling this means the bStripPhysicsWhenCooked* will be ignored."));
+
+static FAutoConsoleVariable CVarVisualLogShowFoliageSnapping(
+		TEXT("landscape.VisualLog.ShowFoliageSnapping"),
+		false,
+		TEXT("When visual log is active, allows to leave a visual log of the areas where foliage snapping occurs."));
+
 
 #if ENABLE_COOK_STATS
 namespace LandscapeCollisionCookStats
@@ -286,7 +296,11 @@ void ULandscapeHeightfieldCollisionComponent::OnUnregister()
 	DeferredDestroyCollision(HeightfieldRef);
 	HeightfieldRef = nullptr;
 	HeightfieldGuid = FGuid();
-	CachedHeightFieldSamples.Empty();
+
+	{
+		FWriteScopeLock Lock(CachedHeightFieldSamplesLock);
+		CachedHeightFieldSamples.Empty();
+	}
 
 	if (GetLandscapeProxy())
 	{
@@ -401,16 +415,22 @@ void ULandscapeHeightfieldCollisionComponent::OnCreatePhysicsState()
 				TUniquePtr<Chaos::FPerShapeData> NewShape = Chaos::FShapeInstanceProxy::Make(ShapeArray.Num(), ChaosHeightFieldFromCooked);
 
 				// Setup filtering
-				FCollisionFilterData QueryFilterData, SimFilterData;
-				CreateShapeFilterData(static_cast<uint8>(GetCollisionObjectType()), FMaskFilter(0), GetOwner()->GetUniqueID(), GetCollisionResponseToChannels(),
-					GetUniqueID(), 0, QueryFilterData, SimFilterData, true, false, true);
+				FPhysicsFilterBuilder Builder;
+				Builder.SetOwnerID(GetOwner()->GetUniqueID());
+				Builder.SetComponentID(GetUniqueID());
+				Builder.SetCollisionChannelIndex(GetCollisionObjectType());
+				Builder.SetResponses(GetCollisionResponseToChannels());
+				// If we don't create separate collision for simple, this heightfield is used for both simple and complex.
+				Builder.SetFlags(Chaos::EFilterFlags::SimpleCollision, !bCreateSimpleCollision);
+				Builder.SetFlags(Chaos::EFilterFlags::ComplexCollision, true);
+				Builder.SetFlags(Chaos::EFilterFlags::CCD, true);
+				Builder.SetFlags(Chaos::EFilterFlags::StaticShape, true);
 
-				// Heightfield is used for simple and complex collision
-				QueryFilterData.Word3 |= bCreateSimpleCollision ? EPDF_ComplexCollision : (EPDF_SimpleCollision | EPDF_ComplexCollision);
-				SimFilterData.Word3 |= bCreateSimpleCollision ? EPDF_ComplexCollision : (EPDF_SimpleCollision | EPDF_ComplexCollision);
+				const Chaos::Filter::FShapeFilterData ShapeFilterData = Builder.BuildShapeFilterData();
+				const Chaos::Filter::FInstanceData FilterInstanceData = Builder.BuildInstanceData();
 
-				NewShape->SetQueryData(QueryFilterData);
-				NewShape->SetSimData(SimFilterData);
+				NewShape->SetFilterInstanceData(FilterInstanceData);
+				NewShape->SetShapeFilterData(ShapeFilterData);
 				NewShape->SetMaterials(HeightfieldRef->UsedChaosMaterials);
 
 				Geoms.Emplace(MoveTemp(ChaosHeightFieldFromCooked));
@@ -426,13 +446,12 @@ void ULandscapeHeightfieldCollisionComponent::OnCreatePhysicsState()
 
 					TUniquePtr<Chaos::FPerShapeData> NewSimpleShape = Chaos::FShapeInstanceProxy::Make(ShapeArray.Num(), ChaosSimpleHeightFieldFromCooked);
 
-					FCollisionFilterData QueryFilterDataSimple = QueryFilterData;
-					FCollisionFilterData SimFilterDataSimple = SimFilterData;
-					QueryFilterDataSimple.Word3 = (QueryFilterDataSimple.Word3 & ~EPDF_ComplexCollision) | EPDF_SimpleCollision;
-					SimFilterDataSimple.Word3 = (SimFilterDataSimple.Word3 & ~EPDF_ComplexCollision) | EPDF_SimpleCollision;
+					Builder.SetFlags(Chaos::EFilterFlags::ComplexCollision, false);
+					Builder.SetFlags(Chaos::EFilterFlags::SimpleCollision, true);
+					const Chaos::Filter::FShapeFilterData ShapeFilterDataSimple = Builder.BuildShapeFilterData();
 
-					NewSimpleShape->SetQueryData(QueryFilterDataSimple);
-					NewSimpleShape->SetSimData(SimFilterDataSimple);
+					NewSimpleShape->SetFilterInstanceData(FilterInstanceData);
+					NewSimpleShape->SetShapeFilterData(Builder.BuildShapeFilterData());
 					NewSimpleShape->SetMaterials(HeightfieldRef->UsedChaosMaterials);
 
 					Geoms.Emplace(MoveTemp(ChaosSimpleHeightFieldFromCooked));
@@ -452,13 +471,17 @@ void ULandscapeHeightfieldCollisionComponent::OnCreatePhysicsState()
 					FCollisionResponseContainer CollisionResponse;
 					CollisionResponse.SetAllChannels(ECollisionResponse::ECR_Ignore);
 					CollisionResponse.SetResponse(ECollisionChannel::ECC_Visibility, ECR_Block);
-					FCollisionFilterData QueryFilterDataEd, SimFilterDataEd;
-					CreateShapeFilterData(ECollisionChannel::ECC_Visibility, FMaskFilter(0), GetOwner()->GetUniqueID(), CollisionResponse, GetUniqueID(), 0, QueryFilterDataEd, SimFilterDataEd, true, false, true);
 
-					QueryFilterDataEd.Word3 |= (EPDF_SimpleCollision | EPDF_ComplexCollision);
+					FPhysicsFilterBuilder EdBuilder;
+					EdBuilder.SetCollisionChannelIndex(ECollisionChannel::ECC_Visibility);
+					EdBuilder.SetResponses(CollisionResponse);
+					EdBuilder.SetFlags(Chaos::EFilterFlags::SimpleCollision | Chaos::EFilterFlags::ComplexCollision, true);
+					EdBuilder.SetFlags(Chaos::EFilterFlags::CCD, true);
+					EdBuilder.SetFlags(Chaos::EFilterFlags::StaticShape, true);
+					const Chaos::Filter::FShapeFilterData ShapeFilterDataEd = EdBuilder.BuildShapeFilterData();
 
-					NewEditorShape->SetQueryData(QueryFilterDataEd);
-					NewEditorShape->SetSimData(SimFilterDataEd);
+					NewEditorShape->SetShapeFilterData(ShapeFilterDataEd);
+					NewEditorShape->SetFilterInstanceData(FilterInstanceData);
 					NewEditorShape->SetMaterials(HeightfieldRef->UsedChaosMaterials);
 
 					Geoms.Emplace(MoveTemp(ChaosEditorHeightFieldFromCooked));
@@ -544,7 +567,7 @@ void ULandscapeHeightfieldCollisionComponent::ApplyWorldOffset(const FVector& In
 	}
 }
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && WITH_EDITORONLY_DATA
+#if UE_ENABLE_DEBUG_DRAWING
 FPrimitiveSceneProxy* ULandscapeHeightfieldCollisionComponent::CreateSceneProxy()
 {
 	class FLandscapeHeightfieldCollisionComponentSceneProxy final : public FPrimitiveSceneProxy
@@ -813,16 +836,17 @@ FPrimitiveSceneProxy* ULandscapeHeightfieldCollisionComponent::CreateSceneProxy(
 			break;
 
 		case EHeightfieldSource::Editor:
+#if WITH_EDITOR
 			if (HeightfieldRef->EditorHeightfieldGeometry.IsValid())
 			{
 				LocalHeightfield = HeightfieldRef->EditorHeightfieldGeometry.GetReference();
 			}
-
+#endif // WITH_EDITOR
 			WireframeColor = FColor(157, 223, 149, 255);
 			break;
 
 		default:
-			UE_LOG(LogLandscape, Warning, TEXT("Invalid Value for CVar landscape.CollisionMesh.Show"));
+			UE_LOGF(LogLandscape, Warning, "Invalid Value for CVar landscape.CollisionMesh.Show");
 		}
 
 		if (LocalHeightfield != nullptr)
@@ -833,7 +857,7 @@ FPrimitiveSceneProxy* ULandscapeHeightfieldCollisionComponent::CreateSceneProxy(
 
 	return Proxy;
 }
-#endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && WITH_EDITORONLY_DATA
+#endif // UE_ENABLE_DEBUG_DRAWING
 
 void ULandscapeHeightfieldCollisionComponent::CreateCollisionObject()
 {
@@ -961,7 +985,7 @@ void ULandscapeHeightfieldCollisionComponent::CreateCollisionObject()
 					if (bCookedCollisionDataWasDeleted)
 					{
 						// only complain if we actually deleted the data.. otherwise it may have been intentional
-						UE_LOG(LogLandscape, Warning, TEXT("Tried to create heightfield collision for component '%s', but the collision data was deleted!"), *GetName());
+						UE_LOGF(LogLandscape, Warning, "Tried to create heightfield collision for component '%ls', but the collision data was deleted!", *GetName());
 					}
 					return;
 				}
@@ -1141,7 +1165,7 @@ ULandscapeHeightfieldCollisionComponent::FWriteRuntimeDataParams ULandscapeHeigh
 
 	const uint16* Heights = (const uint16*)CollisionHeightData.LockReadOnly();
 	checkf(CollisionHeightData.GetElementCount() == Info.NumSamples + Info.NumSimpleSamples, 
-		TEXT("Invalid collision height data element count : %d found while there should be (%d samples + %d simple samples)"), CollisionHeightData.GetElementCount(), Info.NumSamples, Info.NumSimpleSamples);
+		TEXT("Invalid collision height data element count : %lld found while there should be (%d samples + %d simple samples)"), CollisionHeightData.GetElementCount(), Info.NumSamples, Info.NumSimpleSamples);
 	const uint16* SimpleHeights = Heights + Info.NumSamples;
 
 	// Physical material data from layer system
@@ -1151,7 +1175,7 @@ ULandscapeHeightfieldCollisionComponent::FWriteRuntimeDataParams ULandscapeHeigh
 	{
 		DominantLayers = (const uint8*)DominantLayerData.LockReadOnly();
 		checkf(DominantLayerData.GetElementCount() == Info.NumSamples + Info.NumSimpleSamples,
-			TEXT("Invalid dominant layer data element count : %d found while there should be (%d samples + %d simple samples)"), DominantLayerData.GetElementCount(), Info.NumSamples, Info.NumSimpleSamples);
+			TEXT("Invalid dominant layer data element count : %lld found while there should be (%d samples + %d simple samples)"), DominantLayerData.GetElementCount(), Info.NumSamples, Info.NumSimpleSamples);
 		SimpleDominantLayers = DominantLayers + Info.NumSamples;
 	}
 
@@ -1162,7 +1186,7 @@ ULandscapeHeightfieldCollisionComponent::FWriteRuntimeDataParams ULandscapeHeigh
 	{
 		RenderPhysicalMaterialIds = (const uint8*)PhysicalMaterialRenderData.LockReadOnly();
 		checkf(PhysicalMaterialRenderData.GetElementCount() == Info.NumSamples + Info.NumSimpleSamples,
-			TEXT("Invalid physical material render data element count : %d found while there should be (%d samples + %d simple samples)"), PhysicalMaterialRenderData.GetElementCount(), Info.NumSamples, Info.NumSimpleSamples);
+			TEXT("Invalid physical material render data element count : %lld found while there should be (%d samples + %d simple samples)"), PhysicalMaterialRenderData.GetElementCount(), Info.NumSamples, Info.NumSimpleSamples);
 		SimpleRenderPhysicalMaterialIds = RenderPhysicalMaterialIds + Info.NumSamples;
 	}
 
@@ -1520,7 +1544,7 @@ void ULandscapeHeightfieldCollisionComponent::UpdateHeightfieldRegion(int32 Comp
 	
 			uint16* Heights = (uint16*)CollisionHeightData.Lock(LOCK_READ_ONLY);
 			checkf(CollisionHeightData.GetElementCount() == FMath::Square(CollisionSizeVerts) + FMath::Square(SimpleCollisionSizeVerts),
-				TEXT("Invalid collision height data element count : %d found while there should be (%d samples + %d simple samples)"), CollisionHeightData.GetElementCount(), FMath::Square(CollisionSizeVerts), FMath::Square(SimpleCollisionSizeVerts));
+				TEXT("Invalid collision height data element count : %lld found while there should be (%d samples + %d simple samples)"), CollisionHeightData.GetElementCount(), FMath::Square(CollisionSizeVerts), FMath::Square(SimpleCollisionSizeVerts));
 	
 			int32 HeightfieldY1 = ComponentY1;
 			int32 HeightfieldX1 = (bIsMirrored ? ComponentX1 : (CollisionSizeVerts - ComponentX2 - 1));
@@ -1589,7 +1613,11 @@ void ULandscapeHeightfieldCollisionComponent::BeginDestroy()
 	{
 		HeightfieldRef = nullptr;
 		HeightfieldGuid = FGuid();
-		CachedHeightFieldSamples.Empty();
+
+		{
+			FWriteScopeLock Lock(CachedHeightFieldSamplesLock);
+			CachedHeightFieldSamples.Empty();
+		}
 	}
 }
 
@@ -1612,7 +1640,12 @@ bool ULandscapeHeightfieldCollisionComponent::RecreateCollision()
 
 		HeightfieldRef = nullptr; // Ensure data will be recreated
 		HeightfieldGuid = FGuid();
-		CachedHeightFieldSamples.Empty();
+
+		{
+			FWriteScopeLock Lock(CachedHeightFieldSamplesLock);
+			CachedHeightFieldSamples.Empty();
+		}
+
 		RecreatePhysicsState();
 
 		// Make sure our collision isn't destroyed while we still have a physics particle active
@@ -1680,15 +1713,59 @@ void ULandscapeHeightfieldCollisionComponent::DeferredDestroyCollision(const TRe
 }
 
 #if WITH_EDITORONLY_DATA
+void ULandscapeHeightfieldCollisionComponent::MarkAreaForSnapFoliageInstances(const FBox& InBox)
+{
+	UE_CVLOG_BOX(CVarVisualLogShowFoliageSnapping->GetBool(), GetOwner(), LogLandscape, Log, InBox, FColor::Blue, TEXT("MarkAreaForSnapFoliageInstances"));
+
+	for (FBox& ExistingBox : DeferredSnapFoliageInstanceBoxes)
+	{
+		// If the new box is fully included in the other box, then it's not needed at all
+		if (InBox.IsInsideOrOn(ExistingBox))
+		{
+			return;
+		}
+		// And if the existing box is fully included within the new one, then we can replace the existing one with the new one
+		if (ExistingBox.IsInsideOrOn(InBox))
+		{
+			ExistingBox = InBox;
+			return;
+		}
+	}
+	DeferredSnapFoliageInstanceBoxes.Add(InBox);
+}
+
+ENUM_CLASS_FLAGS(ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags);
+
+// Deprecated
 void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances);
+	SnapFoliageInstances(ESnapFoliageInstancesFlags::ForceAll);
+}
 
-	SnapFoliageInstances(FBox(FVector(-WORLD_MAX), FVector(WORLD_MAX)));
+void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(ESnapFoliageInstancesFlags InFlags)
+{
+	check(EnumHasAnyOneFlag(InFlags, ESnapFoliageInstancesFlags::MarkedAreasOnly | ESnapFoliageInstancesFlags::ForceAll));
+	if (EnumHasAnyFlags(InFlags, ESnapFoliageInstancesFlags::MarkedAreasOnly))
+	{
+		for (const FBox& Box : DeferredSnapFoliageInstanceBoxes)
+		{
+			SnapFoliageInstances(Box);
+		}
+		DeferredSnapFoliageInstanceBoxes.Empty();
+	}
+	else if (EnumHasAnyFlags(InFlags, ESnapFoliageInstancesFlags::ForceAll))
+	{
+		SnapFoliageInstances(FBox(FVector(-WORLD_MAX), FVector(WORLD_MAX)));
+		DeferredSnapFoliageInstanceBoxes.Empty();
+	}
 }
 
 void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& InInstanceBox)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances);
+
+	bool bAtLeastOneInstanceWithinBox = false;
+	
 	UWorld* ComponentWorld = GetWorld();
 	for (TActorIterator<AInstancedFoliageActor> It(ComponentWorld); It; ++It)
 	{
@@ -1699,7 +1776,7 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 			continue;
 		}
 			
-		IFA->ForEachFoliageInfo([this, IFA, BaseId, &InInstanceBox](UFoliageType* Settings, FFoliageInfo& MeshInfo)
+		IFA->ForEachFoliageInfo([this, IFA, BaseId, &InInstanceBox, &bAtLeastOneInstanceWithinBox](UFoliageType* Settings, FFoliageInfo& MeshInfo)
 		{
 			const auto* InstanceSet = MeshInfo.ComponentHash.Find(BaseId);
 			if (InstanceSet)
@@ -1723,6 +1800,8 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 
 					if (InInstanceBox.IsInside(InstanceLocation))
 					{
+						bAtLeastOneInstanceWithinBox = true;
+
 						const double HitDistance = FVector::DotProduct((Bounds.Origin - InstanceLocation), ZUnitAxis);
 						const FVector TestLocation = InstanceLocation + ZUnitAxis * HitDistance;
 						const FVector Start = TestLocation + TraceVector;
@@ -1735,6 +1814,7 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 						World->LineTraceMultiByObjectType(Results, Start, End, FCollisionObjectQueryParams(ECollisionChannel::ECC_Visibility), FCollisionQueryParams(SCENE_QUERY_STAT(FoliageSnapToLandscape), true));
 
 						bool bFoundHit = false;
+						FVector HitLocation;
 						for (const FHitResult& Hit : Results)
 						{
 							if (Hit.Component == this)
@@ -1748,6 +1828,8 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 
 									// Remove instance location from the hash. Do not need to update ComponentHash as we re-add below.
 									MeshInfo.InstanceHash->RemoveInstance(Instance.Location, InstanceIndex);
+
+									HitLocation = Hit.Location;
 
 									// Update the instance editor data
 									Instance.Location = Hit.Location;
@@ -1775,7 +1857,12 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 							}
 						}
 
-						if (!bFoundHit)
+						UE_CVLOG_SEGMENT(CVarVisualLogShowFoliageSnapping->GetBool(), GetOwner(), LogLandscape, Log, Start, End, bFoundHit ? FColor::Red : FColor::Green, TEXT("SnapFoliageInstancesRay"));
+						if (bFoundHit)
+						{
+							UE_CVLOG_LOCATION(CVarVisualLogShowFoliageSnapping->GetBool(), GetOwner(), LogLandscape, Log, HitLocation, 5.0f, FColor::Red, TEXT("SnapFoliageInstancesRayHitLocation"));
+						}
+						else
 						{
 							// Couldn't find new spot - remove instance
 							InstancesToRemove.Add(InstanceIndex);
@@ -1800,6 +1887,8 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 			return true; // continue iterating
 		});
 	}
+
+	UE_CVLOG_BOX(CVarVisualLogShowFoliageSnapping->GetBool(), GetOwner(), LogLandscape, Log, InInstanceBox, bAtLeastOneInstanceWithinBox ? FColor::Red : FColor::Green, TEXT("SnapFoliageInstances"));
 }
 #endif // WITH_EDITORONLY_DATA
 
@@ -1836,7 +1925,7 @@ void ULandscapeHeightfieldCollisionComponent::Serialize(FArchive& Ar)
 
 		if (FPlatformProperties::RequiresCookedData() && !bCooked && Ar.IsLoading())
 		{
-			UE_LOG(LogPhysics, Fatal, TEXT("This platform requires cooked packages, and physics data was not cooked into %s."), *GetFullName());
+			UE_LOGF(LogPhysics, Fatal, "This platform requires cooked packages, and physics data was not cooked into %ls.", *GetFullName());
 		}
 
 		if (bCooked)
@@ -1887,6 +1976,8 @@ bool ULandscapeHeightfieldCollisionComponent::DoCustomNavigableGeometryExport(FN
 
 void ULandscapeHeightfieldCollisionComponent::GatherGeometrySlice(FNavigableGeometryExport& GeomExport, const FBox& SliceBox) const
 {
+	FReadScopeLock Lock(CachedHeightFieldSamplesLock);
+	
 	// note that this function can get called off game thread
 	if (CachedHeightFieldSamples.IsEmpty() == false)
 	{
@@ -1905,6 +1996,8 @@ ENavDataGatheringMode ULandscapeHeightfieldCollisionComponent::GetGeometryGather
 
 void ULandscapeHeightfieldCollisionComponent::PrepareGeometryExportSync()
 {
+	FWriteScopeLock Lock(CachedHeightFieldSamplesLock);
+	
 	if(IsValidRef(HeightfieldRef) && HeightfieldRef->HeightfieldGeometry.GetReference() && CachedHeightFieldSamples.IsEmpty())
 	{
 		const UWorld* World = GetWorld();
@@ -1957,7 +2050,7 @@ void ULandscapeHeightfieldCollisionComponent::PostLoad()
 			if (!FMath::IsNearlyEqual(CheckRelativeLocationX, LocalRelativeLocation.X, UE_DOUBLE_KINDA_SMALL_NUMBER) ||
 				!FMath::IsNearlyEqual(CheckRelativeLocationY, LocalRelativeLocation.Y, UE_DOUBLE_KINDA_SMALL_NUMBER))
 			{
-				UE_LOG(LogLandscape, Warning, TEXT("ULandscapeHeightfieldCollisionComponent RelativeLocation disagrees with its section base, attempted automated fix: '%s', %f,%f vs %f,%f."),
+				UE_LOGF(LogLandscape, Warning, "ULandscapeHeightfieldCollisionComponent RelativeLocation disagrees with its section base, attempted automated fix: '%ls', %f,%f vs %f,%f.",
 					*GetFullName(), LocalRelativeLocation.X, LocalRelativeLocation.Y, CheckRelativeLocationX, CheckRelativeLocationY);
 				LocalRelativeLocation.X = CheckRelativeLocationX;
 				LocalRelativeLocation.Y = CheckRelativeLocationY;
@@ -1974,11 +2067,13 @@ void ULandscapeHeightfieldCollisionComponent::PostLoad()
 
 #if WITH_EDITORONLY_DATA
 	// If the RenderComponent is not set yet and we're transferring the property from the lazy object pointer it was previously stored as to the object ptr it is now stored as :
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (!RenderComponentRef && RenderComponent_DEPRECATED.IsValid())
 	{
 		RenderComponentRef = RenderComponent_DEPRECATED.Get();
 		RenderComponent_DEPRECATED = nullptr;
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // !WITH_EDITORONLY_DATA
 
 #endif // WITH_EDITOR
@@ -2254,7 +2349,7 @@ void ULandscapeHeightfieldCollisionComponent::ExportCustomProperties(FOutputDevi
 	int32 SimpleCollisionSizeVerts = SimpleCollisionSizeQuads > 0 ? SimpleCollisionSizeQuads + 1 : 0;
 	int32 NumHeights = FMath::Square(CollisionSizeVerts) + FMath::Square(SimpleCollisionSizeVerts);
 	checkf(CollisionHeightData.GetElementCount() == FMath::Square(CollisionSizeVerts) + FMath::Square(SimpleCollisionSizeVerts),
-		TEXT("Invalid collision height data element count : %d found while there should be (%d samples + %d simple samples)"), CollisionHeightData.GetElementCount(), FMath::Square(CollisionSizeVerts), FMath::Square(SimpleCollisionSizeVerts));
+		TEXT("Invalid collision height data element count : %lld found while there should be (%d samples + %d simple samples)"), CollisionHeightData.GetElementCount(), FMath::Square(CollisionSizeVerts), FMath::Square(SimpleCollisionSizeVerts));
 
 	uint16* Heights = (uint16*)CollisionHeightData.Lock(LOCK_READ_ONLY);
 
@@ -2287,6 +2382,8 @@ void ULandscapeHeightfieldCollisionComponent::ExportCustomProperties(FOutputDevi
 
 void ULandscapeHeightfieldCollisionComponent::ImportCustomProperties(const TCHAR* SourceText, FFeedbackContext* Warn)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeHeightfieldCollisionComponent::ImportCustomProperties);
+
 	if (FParse::Command(&SourceText, TEXT("CollisionHeightData")))
 	{
 		int32 CollisionSizeVerts = CollisionSizeQuads + 1;
@@ -2297,27 +2394,41 @@ void ULandscapeHeightfieldCollisionComponent::ImportCustomProperties(const TCHAR
 		uint16* Heights = (uint16*)CollisionHeightData.Realloc(NumHeights);
 		FMemory::Memzero(Heights, sizeof(uint16)*NumHeights);
 
+		// Helper to convert digits to uint (assume FChar::IsDigit(InTChar) == true)
+		auto TCharToDigit = [](TCHAR InTChar) { return static_cast<uint32>(InTChar - TEXT('0')); };
+
 		FParse::Next(&SourceText);
-		int32 i = 0;
+		uint64 NumTokensParsed = 0;
+		int32 Index = 0;
 		while (FChar::IsDigit(*SourceText))
 		{
-			if (i < NumHeights)
+			if (Index < NumHeights)
 			{
-				Heights[i++] = static_cast<uint16>(FCString::Atoi(SourceText));
+				uint32 Value = 0;
+				// Don't use FCString::Atoi as it can be pathologically slow on some platforms because of the StringCast conversion to convert from TCHAR to char string
 				while (FChar::IsDigit(*SourceText))
 				{
-					SourceText++;
+					Value = Value * 10 + TCharToDigit(*SourceText++);
+				}
+				Heights[Index++] = static_cast<uint16>(Value);
+			}
+			else
+			{
+				// If there are more tokens despite the Index having reached NumHeights, then the input is malformed. We still want to advance the parsing in such a case to avoid looping infintely
+				while (FChar::IsDigit(*SourceText))
+				{
+					++SourceText;
 				}
 			}
-
+			++NumTokensParsed;
 			FParse::Next(&SourceText);
 		}
 
 		CollisionHeightData.Unlock();
 
-		if (i != NumHeights)
+		if (NumTokensParsed != NumHeights)
 		{
-			Warn->Log(*NSLOCTEXT("Core", "SyntaxError", "Syntax Error").ToString());
+			Warn->Log(*FText::Format(NSLOCTEXT("Core", "Importing_HeightfieldCollision_SyntaxError", "Syntax Error : num tokens: {0} vs. num height: {1}"), { NumTokensParsed, NumHeights }).ToString());
 		}
 	}
 	else if (FParse::Command(&SourceText, TEXT("DominantLayerData")))
@@ -2583,7 +2694,10 @@ void ULandscapeHeightfieldCollisionComponent::GetResourceSizeEx(FResourceSizeEx&
 		HeightfieldRef->GetResourceSizeEx(CumulativeResourceSize);
 	}
 
-	CachedHeightFieldSamples.GetResourceSizeEx(CumulativeResourceSize);
+	{
+		FReadScopeLock Lock(CachedHeightFieldSamplesLock);
+		CachedHeightFieldSamples.GetResourceSizeEx(CumulativeResourceSize);
+	}
 }
 
 TOptional<float> ALandscapeProxy::GetHeightAtLocation(FVector Location, EHeightfieldSource HeightFieldSource) const

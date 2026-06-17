@@ -60,9 +60,7 @@ public:
 	{
 	}
 
-	virtual ~FDynamicGraph()
-	{
-	}
+	virtual ~FDynamicGraph() = default;
 
 protected:
 	void updateTimeStamp(bool bShapeChange)

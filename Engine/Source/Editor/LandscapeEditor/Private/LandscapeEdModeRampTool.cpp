@@ -124,11 +124,16 @@ public:
 	virtual FText GetDisplayMessage() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_Ramp_Message", "Create a ramp between two specified points, adding falloffs according to the settings. Note that this tool cannot use any brushes."); };
 
 	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::None | (GLandscapeEditRenderMode & ELandscapeEditRenderMode::BitMaskForMask); }
-	virtual bool SupportsMask() override { return false; }
+	virtual bool SupportsMask() const override { return false; }
 
-	virtual ELandscapeToolTargetTypeFlags GetSupportedTargetTypes() override
+	virtual ELandscapeToolTargetType GetSupportedTargetType() const override
 	{
-		return ELandscapeToolTargetTypeFlags::Heightmap;
+		return ELandscapeToolTargetType::Heightmap;
+	}
+
+	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const ULandscapeLayerInfoObject* InLayerInfo, bool bInIsModifierPressed, bool bInIsAlternateModifierPressed) const override
+	{
+		return ELandscapeTargetLayerActionType::Normal;
 	}
 
 	virtual void EnterTool() override
@@ -487,6 +492,12 @@ public:
 			return;
 		}
 
+		if (!CanApplyRamp())
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("RampApplyError", "Cannot apply ramp, make sure 2 control points are used."));
+			return;
+		}
+
 		FScopedTransaction Transaction(LOCTEXT("Ramp_Apply", "Landscape Editing: Add ramp"));
 		ALandscape* Landscape = EdMode->GetLandscape();
 		FGuid EditLayerGUID = EdMode->GetCurrentLayerGuid();
@@ -541,12 +552,12 @@ public:
 
 		// construct the caches, and set them to work in the EditLayer
 		FLandscapeEditDataInterface LandscapeEdit(EdMode->CurrentToolTarget.LandscapeInfo.Get(), EditLayerGUID);
-		FLandscapeHeightCache HeightCache(EdMode->CurrentToolTarget);
-		FLandscapeLayerDataCache<FHeightmapToolTarget> LayerHeightDataCache(EdMode->CurrentToolTarget, HeightCache);
-		LayerHeightDataCache.SetCacheEditingLayer(EditLayerGUID);
+		FLandscapeHeightCache HeightCache(EdMode->CurrentToolTarget.LandscapeInfo.Get());
+		FLandscapeEditLayerStackDataCache<FHeightmapToolTarget> EditLayerHeightDataCache(EdMode->CurrentToolTarget.LandscapeInfo.Get(), HeightCache);
+		EditLayerHeightDataCache.SetCacheEditingLayer(EditLayerGUID);
 
 		const bool bCombinedLayerOperation = EdMode->UISettings->bCombinedLayersOperation && Landscape;
-		LayerHeightDataCache.Initialize(EdMode->CurrentToolTarget.LandscapeInfo.Get(), bCombinedLayerOperation);
+		EditLayerHeightDataCache.Initialize(bCombinedLayerOperation);
 
 		// Heights raster
 		bool bRaiseTerrain = true; //EdMode->UISettings->Ramp_bRaiseTerrain;
@@ -560,7 +571,7 @@ public:
 			int32 ValidMinY = MinY;
 			int32 ValidMaxX = MaxX;
 			int32 ValidMaxY = MaxY;
-			LayerHeightDataCache.Read(ValidMinX, ValidMinY, ValidMaxX, ValidMaxY, Data);
+			EditLayerHeightDataCache.Read(ValidMinX, ValidMinY, ValidMaxX, ValidMaxY, Data);
 
 			if (ValidMinX > ValidMaxX || ValidMinY > ValidMaxY)
 			{
@@ -590,7 +601,7 @@ public:
 			Rasterizer.DrawTriangle(FVector2D(1, Heights[0]), FVector2D(0, Heights[0]), FVector2D(1, Heights[1]), InnerVerts[0][1], OuterVerts[0][1], InnerVerts[1][1], false);
 			Rasterizer.DrawTriangle(FVector2D(0, Heights[0]), FVector2D(1, Heights[1]), FVector2D(0, Heights[1]), OuterVerts[0][1], InnerVerts[1][1], OuterVerts[1][1], false);
 
-			LayerHeightDataCache.Write(MinX, MinY, MaxX, MaxY, Data);
+			EditLayerHeightDataCache.Write(MinX, MinY, MaxX, MaxY, Data);
 
 			// Dirty any runtime virtual textures that our landscape components write to.
 			LandscapeInfo->DirtyRuntimeVirtualTextureForLandscapeArea(MinX, MinY, MaxX, MaxY);

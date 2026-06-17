@@ -17,10 +17,8 @@ void UCustomizableObjectNodeModifierRemoveMesh::AllocateDefaultPins(UCustomizabl
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
-	UEdGraphPin* RemoveMeshPin = CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName("Remove Mesh") );
-	RemoveMeshPin->bDefaultValueIsIgnored = true;
-
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Modifier, FName("Modifier"));
+	CustomCreatePin(EGPD_Input, Schema->PC_Mesh, TEXT("Remove Mesh"), LOCTEXT("RemoveMesh", "Remove Mesh"));
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Modifier);
 
 	//Create Node Modifier Common Pins
 	Super::AllocateDefaultPins(RemapPins);
@@ -29,7 +27,7 @@ void UCustomizableObjectNodeModifierRemoveMesh::AllocateDefaultPins(UCustomizabl
 
 FText UCustomizableObjectNodeModifierRemoveMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Remove_Mesh", "Remove Mesh");
+	return LOCTEXT("Remove_Mesh_Modifier", "Remove Mesh");
 }
 
 
@@ -50,7 +48,7 @@ void UCustomizableObjectNodeModifierRemoveMesh::PinConnectionListChanged(UEdGrap
 
 FText UCustomizableObjectNodeModifierRemoveMesh::GetTooltipText() const
 {
-	return LOCTEXT("Remove_Mesh_Tooltip",
+	return LOCTEXT("Remove_Mesh_Modifier_Tooltip",
 	"Removes the faces of a mesh section that are defined only by the vertexes shared by said mesh section and the input mesh. \n"
 	"It also removes any vertex and edge that only define deleted faces. \n"
 	"If the removed mesh covers all the faces included in one or more layout blocks those blocks get removed, freeing layout space in the final texture.");

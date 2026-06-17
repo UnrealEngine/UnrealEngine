@@ -15,20 +15,19 @@
 
 namespace gs4 {
 
-
 class TestVariableWidthMatrix : public ::testing::Test {
-    public:
-        using value_type = std::uint16_t;
-        using const_slice_type = typename VariableWidthMatrix<value_type>::const_slice_type;
-        using index_type = typename VariableWidthMatrix<value_type>::index_type;
+public:
+    using value_type = std::uint16_t;
+    using const_slice_type = typename VariableWidthMatrix<value_type>::const_slice_type;
+    using index_type = typename VariableWidthMatrix<value_type>::index_type;
 
-    public:
-        void SetUp() {
-        }
+public:
+    void SetUp() {
+    }
 
-    protected:
-        AlignedMemoryResource memRes;
-        VariableWidthMatrix<value_type> matrix{&memRes};
+protected:
+    AlignedMemoryResource memRes;
+    VariableWidthMatrix<value_type> matrix{&memRes};
 };
 
 TEST_F(TestVariableWidthMatrix, Constructor0) {
@@ -181,7 +180,6 @@ TEST_F(TestVariableWidthMatrix, Insert) {
 
     ASSERT_EQ(matrix[rowIndex][columnIndex], expectedValue);
 }
-
 
 TEST_F(TestVariableWidthMatrix, Clear) {
     index_type row0ColumnCount = 10u;

@@ -12,6 +12,7 @@
 #include "Render/Viewport/IDisplayClusterViewportManager.h"
 #include "Render/Viewport/DisplayClusterViewport.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_Enums.h"
+#include "Render/Viewport/Containers/DisplayClusterViewport_InternalEnums.h"
 
 class FDisplayClusterViewportManagerProxy;
 class IDisplayClusterProjectionPolicy;
@@ -37,17 +38,17 @@ public:
 
 	void Initialize();
 
-	/** 
-	* Must be called before the destructor.
-	* Because all subsystems connected to this class via WeakPtr will not work when we are in destructor.
+	/** Release all resources.
+	* After that, the BeginNewFrame() function should be called for a new resource allocation.
+	*
+	* Note: This function has been renamed; its previous name was 'ReleaseTextures'.
 	*/
-	void Release();
-
-	/** Release all texture resources used for viewports.
-	* After that, the BeginNewFrame() function should be called for a new resource allocation.*/
-	void ReleaseTextures();
+	void ReleaseAllResources();
 
 	//~ Begin IDisplayClusterViewportManager
+
+	virtual void Release() override;
+
 	virtual TSharedPtr<IDisplayClusterViewportManager, ESPMode::ThreadSafe> ToSharedPtr() override
 	{
 		return AsShared();
@@ -128,7 +129,10 @@ private:
 
 public:
 	virtual IDisplayClusterViewport* FindViewport(const FString& InViewportId) const override;
-	virtual IDisplayClusterViewport* FindViewport(const int32 ViewIndex, uint32* OutContextNum = nullptr) const override;
+	virtual IDisplayClusterViewport* FindViewport(const int32 ViewIndex, uint32* OutContextNum = nullptr) const override
+	{
+		return ImplFindViewport(ViewIndex, OutContextNum);
+	}
 
 	virtual const TArrayView<TSharedPtr<IDisplayClusterViewport, ESPMode::ThreadSafe>> GetCurrentRenderFrameViewports() const override
 	{
@@ -168,15 +172,48 @@ public:
 	}
 
 	// internal use only
-	FDisplayClusterViewport* CreateViewport(const FString& ViewportId, const class UDisplayClusterConfigurationViewport& ConfigurationViewport);
-	FDisplayClusterViewport* CreateViewport(const FString& ViewportId, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy);
+	FDisplayClusterViewport* CreateViewport(const FString& InViewportBaseId, const class UDisplayClusterConfigurationViewport& ConfigurationViewport);
+	FDisplayClusterViewport* CreateViewport(const FString& InViewportBaseId, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy);
 	bool                     DeleteViewport(const FString& ViewportId);
 
-	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> ImplCreateViewport(const FString& ViewportId, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy);
-	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> ImplFindViewport(const FString& InViewportId) const;
+	FDisplayClusterViewport* ImplFindViewport(const int32 ViewIndex, uint32* OutContextNum = nullptr) const;
+	/**
+	* Creates and initializes a new nDisplay viewport instance.
+	*
+	* @param InViewportBaseId    The base viewport identifier (before ICVFX unique naming).
+	* @param InProjectionPolicy  Projection policy assigned to the viewport
+	*                            (defines how the scene is projected/rendered).
+	* @param InViewportFlags     Usage flags of the viewport (e.g. InCamera/LightCard/Tile, etc.).
+	* @param InOptTilePos        Optional parameter for tile viewport position
+	*
+	* @return A thread-safe shared pointer to the created FDisplayClusterViewport.
+	*/
+	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> ImplCreateViewport(
+		const FString& InViewportBaseId,
+		const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy,
+		const EDisplayClusterViewportFlags InViewportFlags = EDisplayClusterViewportFlags::None,
+		const FIntPoint* InOptTilePos = nullptr);
+
+	/**
+	* Finds a viewport instance by identifier and usage type.
+	*
+	* @param InViewportBaseId The base viewport identifier (before ICVFX unique naming).
+	* @param InViewportFlags  Usage flags of the viewport (e.g. InCamera/LightCard/Tile, etc.).
+	* @param InOptTilePos     Optional parameter for tile viewport position
+	*
+	* @return A thread-safe shared pointer to the matching FDisplayClusterViewport,
+	*         or nullptr if no viewport matches the given criteria.
+	*/
+	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> ImplFindViewport(
+		const FString& InViewportBaseId,
+		const EDisplayClusterViewportFlags InViewportFlags = EDisplayClusterViewportFlags::None,
+		const FIntPoint* InOptTilePos = nullptr) const;
+
 	void ImplDeleteViewport(const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& InExistViewport);
 
-	static TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> CreateProjectionPolicy(const FString& InViewportId, const FDisplayClusterConfigurationProjection* InConfigurationProjectionPolicy);
+	static TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> CreateProjectionPolicy(
+		const FString& InViewportId,
+		const FDisplayClusterConfigurationProjection* InConfigurationProjectionPolicy);
 
 	/** Get DC viewport manager proxy. */
 	TSharedPtr<FDisplayClusterViewportManagerProxy, ESPMode::ThreadSafe> GetViewportManagerProxy() const
@@ -184,8 +221,16 @@ public:
 		return ViewportManagerProxy;
 	}
 
-	/** Return initial StereoViewIndex for the input viewport. */
-	int32 FindFirstViewportStereoViewIndex(const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& InViewport) const;
+	/** 
+	* Gets the unique StereoViewIndex base for the viewport.
+	* Each StereoViewIndexBase has a distance to others equal to ViewPerViewportAmount.
+	* 
+	* Note: This function has been renamed. Its previous name was FindFirstViewportStereoViewIndex().
+	*
+	* @param InViewport - viewport asked for a StereoViewIndex base
+	* @return StereoViewIndex base or INDEX_NONE, if the viewport cannot be rendered.
+	*/
+	int32 GetViewportStereoViewIndexBase(const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& InViewport) const;
 
 	/** Returns true if the final color is renderable (to support preview in scene). */
 	bool ShouldRenderFinalColor() const;
@@ -207,6 +252,9 @@ public:
 	bool ShouldUseFullSizeFrameTargetableResource() const;
 
 	void ResetSceneRenderTargetSize();
+
+	/** Called every time previews for all cluster nodes are rendered. */
+	void OnEntireClusterPreviewRendered();
 
 private:
 	/** This function updates CurrentRenderFrameViewports according to the current rendering settings. */
@@ -239,6 +287,9 @@ public:
 
 	// Manager for creating the render frame stucture
 	const TSharedRef<class FDisplayClusterRenderFrameManager> RenderFrameManager;
+
+	// nDisplay multi-viewport AutoExposure feature.
+	const TSharedRef<class FDisplayClusterAutoExposure> AutoExposure;
 
 private:
 	// Render thread proxy manager. Deleted on render thread

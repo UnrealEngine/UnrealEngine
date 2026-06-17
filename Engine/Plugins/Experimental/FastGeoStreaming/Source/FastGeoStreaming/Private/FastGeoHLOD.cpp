@@ -31,8 +31,8 @@ void FFastGeoHLOD::Serialize(FArchive& Ar)
 
 	Ar << bRequireWarmup;
 	Ar << SourceCellGuid;
-	Ar << StandaloneHLODGuid;
-	Ar << CustomHLODGuid;
+	Ar << HLODGuid;
+	Ar << HLODGuidType;
 }
 
 ULevel* FFastGeoHLOD::GetHLODLevel() const
@@ -105,22 +105,35 @@ const FGuid& FFastGeoHLOD::GetSourceCellGuid() const
 
 bool FFastGeoHLOD::IsStandalone() const
 {
-	return StandaloneHLODGuid.IsValid();
+	return GetStandaloneHLODGuid().IsValid();
 }
 
 const FGuid& FFastGeoHLOD::GetStandaloneHLODGuid() const
 {
-	return StandaloneHLODGuid;
+	return GetHLODGuid(EHLODGuidType::Standalone);
 }
 
 bool FFastGeoHLOD::IsCustomHLOD() const
 {
-	return CustomHLODGuid.IsValid();
+	return GetCustomHLODGuid().IsValid();
 }
 
 const FGuid& FFastGeoHLOD::GetCustomHLODGuid() const
 {
-	return CustomHLODGuid;
+	return GetHLODGuid(EHLODGuidType::Custom);
+}
+
+const FGuid& FFastGeoHLOD::GetHLODGuid(EHLODGuidType InGuidType) const
+{
+	if (HLODGuidType == InGuidType)
+	{
+		return HLODGuid;
+	}
+	else
+	{
+		static const FGuid InvalidGuid;
+		return InvalidGuid;
+	}
 }
 
 void FFastGeoHLOD::OnRegister()
@@ -146,12 +159,18 @@ void FFastGeoHLOD::SetRequireWarmup(bool bInRequireWarmup)
 
 void FFastGeoHLOD::SetStandaloneHLODGuid(const FGuid& InStandaloneHLODGuid)
 {
-	StandaloneHLODGuid = InStandaloneHLODGuid;
+	SetHLODGuid(InStandaloneHLODGuid, EHLODGuidType::Standalone);
 }
 
 void FFastGeoHLOD::SetCustomHLODGuid(const FGuid& InCustomHLODGuid)
 {
-	CustomHLODGuid = InCustomHLODGuid;
+	SetHLODGuid(InCustomHLODGuid, EHLODGuidType::Custom);
+}
+
+void FFastGeoHLOD::SetHLODGuid(const FGuid& InGuid, EHLODGuidType InGuidType)
+{
+	HLODGuid = InGuid;
+	HLODGuidType = InGuidType;
 }
 
 FFastGeoComponent& FFastGeoHLOD::AddComponent(FFastGeoElementType InComponentType)

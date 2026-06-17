@@ -113,7 +113,7 @@ void FHttpHostBuilder::AddFromEndpoint(const FAnsiStringView HostUrl, const FAns
 	const THttpUniquePtr<IHttpConnectionPool> LocalConnectionPool = IHttpManager::Get().CreateConnectionPool(ConnectionPoolParams);
 	FHttpClientParams DefaultClientParams;
 	// we want to keep this timeout fairly low in case the host is not reachable
-	DefaultClientParams.ConnectTimeout = 5000;
+	DefaultClientParams.ConnectTimeoutMs = 5000;
 	THttpUniquePtr<IHttpClient> LocalClient = LocalConnectionPool->CreateClient(DefaultClientParams);
 
 	FHttpRequestParams RequestParams;
@@ -137,7 +137,7 @@ void FHttpHostBuilder::AddFromEndpoint(const FAnsiStringView HostUrl, const FAns
 
 	if (Response->GetStatusCode() != 200)
 	{
-		UE_LOGFMT(LogHttpHostBuilder, Warning, "Unsuccessful attempt to fetch hosts by endpoint from host: '{Host}'. Status code was: {Code}", Uri, Response->GetStatusCode());
+		UE_LOGFMT(LogHttpHostBuilder, Display, "Unsuccessful attempt to fetch hosts by endpoint from host: '{Host}'. Status code was: {Code}", Uri, Response->GetStatusCode());
 		return;
 	}
 
@@ -209,7 +209,7 @@ bool FHttpHostBuilder::BenchmarkHostList(TConstArrayView<FString> InHostCandidat
 {
 	const double StartTime = FPlatformTime::Seconds();
 
-	constexpr uint32 MaxTotalConnections = 8;
+	const uint32 MaxTotalConnections = InHostCandidates.Num();
 	FHttpConnectionPoolParams ConnectionPoolParams;
 	ConnectionPoolParams.MaxConnections = MaxTotalConnections;
 	ConnectionPoolParams.MinConnections = MaxTotalConnections;
@@ -228,9 +228,9 @@ bool FHttpHostBuilder::BenchmarkHostList(TConstArrayView<FString> InHostCandidat
 	FMutex Mutex;
 	FManualResetEvent HostBenchmarkDone;
 
-	int32 FailedBenchmarkAttempts = 0;
+	std::atomic<int32> FailedBenchmarkAttempts = 0;
 	bool bAllHostsFailed = false;
-	int32 CountOfBenchmarksToRun = InHostCandidates.Num();
+	const int32 CountOfBenchmarksToRun = InHostCandidates.Num();
 	for (const FString& HostCandidate : InHostCandidates)
 	{
 		// Benchmark each of the hosts
@@ -242,8 +242,7 @@ bool FHttpHostBuilder::BenchmarkHostList(TConstArrayView<FString> InHostCandidat
 		{
 			if (Response.GetStatusCode() != 200)
 			{
-				FailedBenchmarkAttempts += 1;
-				if (FailedBenchmarkAttempts >= CountOfBenchmarksToRun)
+				if (FailedBenchmarkAttempts.fetch_add(1, std::memory_order_relaxed) + 1 == CountOfBenchmarksToRun)
 				{
 					bAllHostsFailed = true;
 					HostBenchmarkDone.Notify();
@@ -274,7 +273,7 @@ bool FHttpHostBuilder::BenchmarkHostList(TConstArrayView<FString> InHostCandidat
 	// all benchmarks failed
 	if (bAllHostsFailed)
 	{
-		UE_LOG(LogHttpHostBuilder, Warning, TEXT("No valid host found as all benchmark attempts had errors"));
+		UE_LOGF(LogHttpHostBuilder, Display, "No valid host found as all benchmark attempts had errors");
 
 		OutHost.Reset();
 		OutHost.Append(InHostCandidates[0]);
@@ -295,12 +294,12 @@ bool FHttpHostBuilder::BenchmarkHostList(TConstArrayView<FString> InHostCandidat
 		if (!bValidHostFound)
 		{
 			// warn that benchmarking is taking a lot of time
-			UE_LOG(LogHttpHostBuilder, Warning, TEXT("HTTP Benchmarking is slow, continuing to wait to determine ideal host..."));
+			UE_LOGF(LogHttpHostBuilder, Display, "HTTP Benchmarking is slow, continuing to wait to determine ideal host...");
 
 			bValidHostFound = HostBenchmarkDone.WaitFor(FMonotonicTimeSpan::FromSeconds(TimeoutSeconds));
 			if (!bValidHostFound)
 			{
-				UE_LOG(LogHttpHostBuilder, Warning, TEXT("No valid host found while benchmarking after timeout was reached"));
+				UE_LOGF(LogHttpHostBuilder, Display, "No valid host found while benchmarking after timeout was reached");
 
 				OutHost.Reset();
 				OutHost.Append(InHostCandidates[0]);
@@ -328,7 +327,7 @@ bool FHttpHostBuilder::BenchmarkHostList(TConstArrayView<FString> InHostCandidat
 				OutHost.Append(InHostCandidates[0]);
 				OutLatency = 0.0;
 
-				UE_LOG(LogHttpHostBuilder, Warning, TEXT("Failed to determine fastest host option because we had no valid options"));
+				UE_LOGF(LogHttpHostBuilder, Display, "Failed to determine fastest host option because we had no valid options");
 			}
 		}
 	}
@@ -336,7 +335,7 @@ bool FHttpHostBuilder::BenchmarkHostList(TConstArrayView<FString> InHostCandidat
 	const double EndTime = FPlatformTime::Seconds();
 	const double BenchmarkingDuration = EndTime - StartTime;
 
-	UE_LOG(LogHttpHostBuilder, Display, TEXT("Resolved to using host '%hs' based on HTTP benchmark with a estimated latency of '%.0fms'. Spent %.0fms doing benchmarking."), *OutHost, OutLatency * 1000, BenchmarkingDuration * 1000);
+	UE_LOGF(LogHttpHostBuilder, Display, "Resolved to using host '%s' based on HTTP benchmark with a estimated latency of '%.0fms'. Spent %.0fms doing benchmarking.", *OutHost, OutLatency * 1000, BenchmarkingDuration * 1000);
 	return true;
 }
 

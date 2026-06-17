@@ -46,6 +46,17 @@ namespace UE { namespace Anim {
 			ProcessAttributes(CustomAttributes, SourceAttributesIndex, AttributeScriptStruct);
 		}
 	}
+	
+	FAttributeBlendData::FAttributeBlendData(const TArrayView<const FStackAttributeContainer* const> SourceAttributes, const TMap<UE::Anim::FAttributeId, float>& InAttributeWeightOverrides,  const float InUniformWeight, EAdditiveAnimationType InAdditiveType, const UScriptStruct* AttributeScriptStruct) : UniformWeight(InUniformWeight), AdditiveType(InAdditiveType)
+	{
+		AttributeWeightOverrides = InAttributeWeightOverrides;
+	
+		for (int32 SourceAttributesIndex = 0; SourceAttributesIndex < SourceAttributes.Num(); ++SourceAttributesIndex)
+		{
+			const FStackAttributeContainer& CustomAttributes = *SourceAttributes[SourceAttributesIndex];
+			ProcessAttributes(CustomAttributes, SourceAttributesIndex, AttributeScriptStruct);
+		}
+	}
 
 	FAttributeBlendData::FAttributeBlendData(const TArrayView<const FStackAttributeContainer> SourceAttributes, const TArrayView<const FPerBoneBlendWeight> InPerBoneBlendWeights, const UScriptStruct* AttributeScriptStruct) : UniformWeight(0.f), AdditiveType(AAT_None)
 	{
@@ -218,11 +229,15 @@ namespace UE { namespace Anim {
 			AttributeSet.DataPtrs.Add(DataPtr);
 			AttributeSet.WeightIndices.Add(WeightIndex);
 
-			const float Weight = GetContainerWeight(WeightIndex);
-			if (Weight > AttributeSet.HighestWeight)
+			// Only track highest-weighted container when using container-level weights (not per-bone)
+			if (HasContainerWeights())
 			{
-				AttributeSet.HighestWeight = Weight;
-				AttributeSet.HighestWeightedIndex = AttributeSet.DataPtrs.Num() - 1;
+				const float Weight = GetContainerWeight(WeightIndex);
+				if (Weight > AttributeSet.HighestWeight)
+				{
+					AttributeSet.HighestWeight = Weight;
+					AttributeSet.HighestWeightedIndex = AttributeSet.DataPtrs.Num() - 1;
+				}
 			}
 		};
 

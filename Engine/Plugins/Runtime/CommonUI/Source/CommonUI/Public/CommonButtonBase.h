@@ -254,9 +254,13 @@ public:
 	COMMONUI_API bool IsPressed() const;
 
 	COMMONUI_API void SetMinDesiredHeight(int32 InMinHeight);
+	int32 GetMinHeight() const { return MinHeight; }
 	COMMONUI_API void SetMinDesiredWidth(int32 InMinWidth);
+	int32 GetMinWidth() const { return MinWidth; }
 	COMMONUI_API void SetMaxDesiredHeight(int32 InMaxHeight);
+	int32 GetMaxHeight() const { return MaxHeight; }
 	COMMONUI_API void SetMaxDesiredWidth(int32 InMaxWidth);
+	int32 GetMaxWidth() const { return MaxWidth; }
 
 	inline TSharedPtr<class SCommonButton> GetCommonButton() const { return MyCommonButton; }
 
@@ -351,6 +355,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
 	COMMONUI_API void SetHideInputAction(bool bInHideInputAction);
+
+	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
+	COMMONUI_API void SetHideInputActionWithKeyboard(bool bInHideInputActionWithKeyboard);
 
 	/** Is this button currently interactable? (use instead of GetIsEnabled) */
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Getters")
@@ -451,6 +458,10 @@ public:
 	/** Sets the maximum dimensions of this button */
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
 	COMMONUI_API void SetMaxDimensions(int32 InMaxWidth, int32 InMaxHeight);
+
+	/** Updates the display name via its bound UIAction **/
+	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
+	COMMONUI_API void SetActionDisplayName(const FText& InDisplayName);
 
 	/** Updates the current triggered action */
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
@@ -788,10 +799,11 @@ protected:
 	COMMONUI_API virtual bool GetButtonAnalyticInfo(FString& ButtonName, FString& ABTestName, FString& ExtraData) const;
 
 	COMMONUI_API void RefreshDimensions();
+	COMMONUI_API void RefreshDimensions(const int32 InMinWidth,const int32 InMinHeight,const int32 InMaxWidth,const int32 InMaxHeight);
 	COMMONUI_API virtual void NativeOnMouseEnter( const FGeometry& InGeometry, const FPointerEvent& InMouseEvent ) override;
 	COMMONUI_API virtual void NativeOnMouseLeave( const FPointerEvent& InMouseEvent ) override;
 
-	COMMONUI_API void UpdateInputActionWidgetVisibility();
+	COMMONUI_API virtual void UpdateInputActionWidgetVisibility();
 
 	/** The minimum width of the button (only used if greater than the style's minimum) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Layout, meta = (ClampMin = "0"))

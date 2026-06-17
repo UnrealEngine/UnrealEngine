@@ -76,7 +76,7 @@ class UTickableConstraint : public UObject
 	
 public:
 	UTickableConstraint() {}
-	virtual ~UTickableConstraint() {}
+	virtual ~UTickableConstraint() = default;
 
 	/** Returns the actual function that the tick function needs to evaluate. */
 	virtual FConstraintTickFunction::ConstraintFunction GetFunction() const PURE_VIRTUAL(GetFunction, return {};);
@@ -110,8 +110,11 @@ public:
 	virtual void AddedToWorld(UWorld* InWorld) PURE_VIRTUAL(UTickableConstraint::AddedToWorld);
 	
 	/** Get Tick function in that world*/
-	CONSTRAINTS_API FConstraintTickFunction& GetTickFunction(UWorld* InWorld);
-	CONSTRAINTS_API const FConstraintTickFunction& GetTickFunction(UWorld* InWorld) const;
+	CONSTRAINTS_API FConstraintTickFunction& GetTickFunction(const UWorld* InWorld);
+	CONSTRAINTS_API const FConstraintTickFunction& GetTickFunction(const UWorld* InWorld) const;
+
+	/** Returns the tick function registrered in the world's current level if any (assuming both world and current leve are valid) */
+	FConstraintTickFunction* FindTickFunction(const UWorld* InWorld) const;
 
 	// UObject interface
 	CONSTRAINTS_API virtual void PostLoad() override;
@@ -147,7 +150,7 @@ public:
 protected:
 
 	/** Tick function that will be registered and evaluated. */
-	mutable TMap<TWeakObjectPtr<ULevel>,FConstraintTickFunction> ConstraintTicks;
+	mutable TMap<TWeakObjectPtr<ULevel>, TUniquePtr<FConstraintTickFunction>, TInlineSetAllocator<4>> ConstraintTicks;
 };
 
 

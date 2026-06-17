@@ -3,35 +3,44 @@
 #include "SBuildSelection.h"
 
 #include "DesktopPlatformModule.h"
+#include "Dialog/DialogCommands.h"
+#include "Dialog/SCustomDialog.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformFileManager.h"
 #include "Internationalization/FastDecimalFormat.h"
+#include "Internationalization/Internationalization.h"
+#include "Internationalization/TextChronoFormatter.h"
 #include "Math/BasicMathExpressionEvaluator.h"
 #include "Math/UnitConversion.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/App.h"
 #include "Misc/ExpressionParser.h"
 #include "Misc/Paths.h"
 #include "Misc/UProjectInfo.h"
 #include "Modules/BuildVersion.h"
+#include "SBuildArtifactSelection.h"
+#include "SBuildTransferFilters.h"
 #include "SMultiSelectComboBox.h"
+#include "String/ParseTokens.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SHyperlink.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SGridPanel.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/SListView.h"
+#include "ZenBuildUtils.h"
 #include "ZenServiceInstanceManager.h"
 #include <atomic>
 
 #define LOCTEXT_NAMESPACE "StorageServerBuild"
-
-const FString SBuildSelection::EmptyString;
 
 namespace UE::BuildSelection::Internal
 {
@@ -39,16 +48,15 @@ namespace UE::BuildSelection::Internal
 	{
 		const FName ColName = TEXT("Name");
 		const FName ColCommit = TEXT("Commit");
-		const FName ColSuffix = TEXT("Suffix");
 		const FName ColCategory = TEXT("Category");
 		const FName ColCreated = TEXT("Created");
 	}
 }
 
-TPair<FRegexPattern, SBuildSelection::FKnownBuildType> SBuildSelection::MakeKnownBuildTypePattern(const FStringView InPattern, EBuildType Type, FText&& InText)
+TPair<FRegexPattern, SBuildSelection::FKnownBuildType> SBuildSelection::MakeKnownBuildTypePattern(const FStringView InPattern, EBuildType Type, FText&& InText, int InDefaultSelectionOrdering)
 {
 	FString Pattern(InPattern);
-	return TPair<FRegexPattern, FKnownBuildType>(Pattern, FKnownBuildType{Type, InText});
+	return TPair<FRegexPattern, FKnownBuildType>(Pattern, FKnownBuildType{Type, InText, InDefaultSelectionOrdering});
 }
 
 void SBuildSelection::Construct(const FArguments& InArgs)
@@ -57,12 +65,68 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 
 	KnownBuildTypePatterns = {
 		// These should be made more constinent and perhaps specified in INI
-		MakeKnownBuildTypePattern(TEXT(".*oplog-?(.*)"), EBuildType::Oplog, LOCTEXT("BuildSelection_BuildType_Oplog", "Cooked Data") ),
-		MakeKnownBuildTypePattern(TEXT(".*packaged-?build-?(.*)"), EBuildType::PackagedBuild, LOCTEXT("BuildSelection_BuildType_PackagedBuild", "Packaged Build")),
-		MakeKnownBuildTypePattern(TEXT(".*staged-?(.*?)-?build.*"), EBuildType::StagedBuild, LOCTEXT("BuildSelection_BuildType_StagedBuild", "Staged Build")),
+		MakeKnownBuildTypePattern(TEXT(".*oplog-?(.*)"), EBuildType::Oplog, LOCTEXT("BuildSelection_BuildType_Oplog", "Cook Snapshot") ),
+		MakeKnownBuildTypePattern(TEXT(".*packaged-?build-?(.*)"), EBuildType::PackagedBuild, LOCTEXT("BuildSelection_BuildType_PackagedBuild", "Packaged Build"), 1),
+		MakeKnownBuildTypePattern(TEXT(".*staged-?(.*?)-?build.*"), EBuildType::StagedBuild, LOCTEXT("BuildSelection_BuildType_StagedBuild", "Staged Build"), 2),
 		MakeKnownBuildTypePattern(TEXT(".*ugs-?pcb-?(.*)"), EBuildType::EditorPreCompiledBinary, LOCTEXT("BuildSelection_BuildType_PreCompiledBinary", "Editor Pre-compiled Binary")),
 		MakeKnownBuildTypePattern(TEXT(".*installed-?build-?(.*)"), EBuildType::EditorPreCompiledBinary, LOCTEXT("BuildSelection_BuildType_PreCompiledBinary", "Editor Pre-compiled Binary"))
 	};
+
+	if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
+	{
+		DesktopPlatform->EnumerateEngineInstallations(EngineInstallations);
+	}
+
+	// If the tool was launched with an explicit workspace root directory, use it to set the engine installation directory
+	// and ensure that it is considered as an installation directory even if is not one of the items found by EnumerateEngineInstallations.
+	// This can happen when an engine installation hasn't had the editor run in it yet, and hasn't yet registered itself in a way that is
+	// discoverable by EnumerateEngineInstallations.
+	FString WorkspaceRoot;
+	if (FParse::Value(FCommandLine::Get(), TEXT("-WorkspaceRoot"), WorkspaceRoot))
+	{
+		WorkspaceRoot.TrimStartAndEndInline();
+		WorkspaceRoot.TrimQuotesInline();
+		FPaths::NormalizeDirectoryName(WorkspaceRoot);
+		bool bFoundExisting = false;
+		for (const TPair<FString, FString>& EngineInstallation : EngineInstallations)
+		{
+			if (FPaths::IsSamePath(WorkspaceRoot, EngineInstallation.Value))
+			{
+				bFoundExisting = true;
+				WriteSetting(TEXT("UserSelectedEngineInstallation"), EngineInstallation.Key);
+				SetUserSelectedProjectDictionaryRoot(EngineInstallation.Value);
+				break;
+			}
+		}
+		if (!bFoundExisting)
+		{
+			EngineInstallations.Add(FString(), WorkspaceRoot);
+			WriteSetting(TEXT("UserSelectedEngineInstallation"), FString());
+			SetUserSelectedProjectDictionaryRoot(WorkspaceRoot);
+		}
+	}
+
+	// If the tool was launched with an explicit project file, use it to set the engine installation directory and the project
+	// regardless of past settings.  These values should then persist as new settings.
+	FString ProjectFile;
+	if (FParse::Value(FCommandLine::Get(), TEXT("-ProjectFile"), ProjectFile))
+	{
+		ProjectFile.TrimStartAndEndInline();
+		ProjectFile.TrimQuotesInline();
+		if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
+		{
+			for (const TPair<FString, FString>& EngineInstallation : EngineInstallations)
+			{
+				if (FPaths::IsUnderDirectory(ProjectFile, EngineInstallation.Value))
+				{
+					WriteSetting(TEXT("UserSelectedEngineInstallation"), EngineInstallation.Key);
+					SetUserSelectedProjectDictionaryRoot(EngineInstallation.Value);
+					break;
+				}
+			}
+		}
+		SetSelectedProject(MakeShared<FString>(FPaths::GetBaseFilename(ProjectFile).ToLower()));
+	}
 
 	FString UserSelectedEngineInstallation;
 	if (ReadSetting(TEXT("UserSelectedEngineInstallation"), UserSelectedEngineInstallation))
@@ -77,27 +141,30 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 		}
 	}
 
+	for (bool& bAppendBuildNameToDestination : bAppendBuildNameToDestinations)
+	{
+		bAppendBuildNameToDestination = false;
+	}
+
 	for (int32 BuildTypeIndex = 0; BuildTypeIndex < (int32)EBuildType::Count; ++BuildTypeIndex)
 	{
 		ReadSetting(LexToString((EBuildType)BuildTypeIndex), TEXT("UserSelectedDestination"), UserSelectedDestinations[BuildTypeIndex]);
+		FString AppendBuildNameToDestinationString;
+		ReadSetting(LexToString((EBuildType)BuildTypeIndex), TEXT("UserSelectedAppendBuildNameToDestination"), AppendBuildNameToDestinationString);
+		bAppendBuildNameToDestinations[BuildTypeIndex] = FCString::ToBool(*AppendBuildNameToDestinationString);
+		ReadSetting(LexToString((EBuildType)BuildTypeIndex), TEXT("UserSelectedIncludeFilter"), UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter);
+		ReadSetting(LexToString((EBuildType)BuildTypeIndex), TEXT("UserSelectedExcludeFilter"), UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter);
 	}
 
-	if (EngineInstallations.IsEmpty())
+	if (const TPair<FString, FString>* EngineInstallation = EngineInstallations.FindArbitraryElement())
 	{
-		if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
-		{
-			DesktopPlatform->EnumerateEngineInstallations(EngineInstallations);
-		}
-	}
-
-	for (const TPair<FString, FString>& EngineInstallation : EngineInstallations)
-	{
-		FallbackProjectDictionary = MakeUnique<FUProjectDictionary>(EngineInstallation.Value);
-		break;
+		SetFallbackProjectDictionaryRoot(EngineInstallation->Value);
 	}
 
 	ZenServiceInstance = InArgs._ZenServiceInstance;
 	BuildServiceInstance = InArgs._BuildServiceInstance;
+	PreBuildTransfer = InArgs._PreBuildTransfer;
+	PreOplogBuildTransfer = InArgs._PreOplogBuildTransfer;
 	OnBuildTransferStarted = InArgs._OnBuildTransferStarted;
 
 	BuildGroupSortByColumn = FBuildGroupIds::ColCreated;
@@ -106,27 +173,39 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 	FBuildVersion CurrentBuildVersion;
 	if (FBuildVersion::TryRead(FBuildVersion::GetDefaultFileName(), CurrentBuildVersion))
 	{
-		BuildUrl = CurrentBuildVersion.BuildUrl;
-		BuildId = CurrentBuildVersion.BuildId;
-		BuildVersion = CurrentBuildVersion.BuildVersion;
-		BranchName = SanitizeBucketSegment(CurrentBuildVersion.BranchName);
+		BranchName = SanitizeBranch(CurrentBuildVersion.BranchName);
 
 		EffectiveCompatibleChangelist = CurrentBuildVersion.GetEffectiveCompatibleChangelist();
+	}
+
+	// If the tool was launched with an explicit branch, use it to set the branch name
+	// regardless of past settings.
+	if (FParse::Value(FCommandLine::Get(), TEXT("-Branch"), BranchName))
+	{
+		BranchName = SanitizeBranch(BranchName);
 	}
 
 	if (BranchName.IsEmpty())
 	{
 		ReadSetting(TEXT("Branch"), BranchName);
 	}
-
-	for (bool& bAppendBuildNameToDestination : bAppendBuildNameToDestinations)
+	
+	FString IncludePreflightsString;
+	if (ReadSetting(TEXT("IncludePreflights"), IncludePreflightsString))
 	{
-		bAppendBuildNameToDestination = false;
+		bIncludePreflights = FCString::ToBool(*IncludePreflightsString);
 	}
 
 	if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 	{
-		ServiceInstance->OnRefreshNamespacesAndBucketsComplete().AddSP(this, &SBuildSelection::RebuildLists);
+		ServiceInstance->OnRefreshNamespacesAndBucketsComplete().AddSPLambda(this, [this]()
+			{
+				ExecuteOnGameThread(UE_SOURCE_LOCATION,
+					[this]
+					{
+						RebuildLists();
+					});
+			});
 	}
 
 	this->ChildSlot
@@ -137,11 +216,109 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Fill)
 		.Padding(0, 0, 0, 0)
-		.Expose(GridSlot)
 		[
 			GetGridPanel()
 		]
 	];
+}
+
+void SBuildSelection::ActOnBuildArtifact(EBuildArtifactAction Action, const UE::Zen::Build::FBuildReference& BuildReference, bool bAllowRebuildLists)
+{
+	if (Action == EBuildArtifactAction::None)
+	{
+		return;
+	}
+
+	TArray<FStringView> BucketParts;
+	UE::String::ParseTokens(BuildReference.Bucket,
+		TCHAR('.'),
+		[&BucketParts](FStringView BucketPart)
+		{
+			BucketParts.Add(BucketPart);
+		});
+
+	if (BucketParts.Num() < 3)
+	{
+		return;
+	}
+
+	bool bNeedListRebuild = false;
+	if (!SelectedStream || *SelectedStream != BucketParts[2])
+	{
+		SetSelectedStream(MakeShared<FString>(BucketParts[2]));
+		bNeedListRebuild = true;
+	}
+	if (!SelectedProject || *SelectedProject != BucketParts[0])
+	{
+		SetSelectedProject(MakeShared<FString>(BucketParts[0]));
+		bNeedListRebuild = true;
+	}
+	if (!SelectedBuildType || *SelectedBuildType != BucketParts[1])
+	{
+		SetSelectedBuildType(MakeShared<FString>(BucketParts[1]));
+		bNeedListRebuild = true;
+	}
+
+	{
+		FWriteScopeLock WriteLock(TargetedBuildIdLock);
+		TargetedBuildIdAction = Action;
+		TargetedBuildId = BuildReference.BuildId;
+	}
+
+	if (bAllowRebuildLists && bNeedListRebuild)
+	{
+		ExecuteOnGameThread(UE_SOURCE_LOCATION,
+			[this]
+			{
+				RebuildLists();
+			});
+	}
+	else
+	{
+		ExecuteOnGameThread(UE_SOURCE_LOCATION,
+			[this]
+			{
+				EnforceTargetedBuildActionOnGroup();
+				RefreshPresentedBuildGroups();
+			});
+	}
+}
+
+void SBuildSelection::EnforceTargetedBuildActionOnGroup()
+{
+	using namespace UE::BuildSelection::Internal;
+
+	EBuildArtifactAction Action;
+	FCbObjectId BuildId;
+	{
+		FReadScopeLock ReadLock(TargetedBuildIdLock);
+		Action = TargetedBuildIdAction;
+		BuildId = TargetedBuildId;
+	}
+
+	if (Action == EBuildArtifactAction::None)
+	{
+		return;
+	}
+
+	for (FBuildSelectionBuildGroupPtr BuildGroup : BuildGroups)
+	{
+		for (const TPair<FString, FArtifact>& NamedArtifact : BuildGroup->NamedArtifacts)
+		{
+			if (NamedArtifact.Value.BuildRecord.BuildId == BuildId)
+			{
+				BuildGroupListView->ClearSelection();
+				BuildGroupListView->SetItemSelection(BuildGroup, true);
+				BuildGroupListView->RequestScrollIntoView(BuildGroup);
+
+				if (Action == EBuildArtifactAction::HighlightAndDownload)
+				{
+					DownloadItem(*BuildGroup, NamedArtifact.Key, NamedArtifact.Value);
+				}
+				return;
+			}
+		}
+	}
 }
 
 SBuildSelection::EBuildType SBuildSelection::GetSelectedBuildType() const
@@ -167,20 +344,21 @@ void SBuildSelection::RebuildLists()
 	using namespace UE::BuildSelection::Internal;
 
 	BuildListRefreshesInProgress.fetch_add(1);
-	BucketsToNamespaces.Empty();
 	StreamList.Empty();
 	ProjectList.Empty();
 	BuildTypeList.Empty();
 	PlatformList.Empty();
 
+	TArray<FString> Namespaces;
+	TMultiMap<FString, FString> NamespacesAndBuckets;
+
 	if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 	{
-		TArray<FString> Namespaces;
 		TArray<FString> Projects;
 		TArray<FString> Streams;
 		TArray<FString> BuildTypes;
 		TArray<FString> Platforms;
-		TMultiMap<FString, FString> NamespacesAndBuckets = ServiceInstance->GetNamespacesAndBuckets();
+		NamespacesAndBuckets = ServiceInstance->GetNamespacesAndBuckets();
 
 		auto StringToSegmentViews = [](const FString& Str, TArray<FStringView>& OutViews)
 			{
@@ -211,22 +389,6 @@ void SBuildSelection::RebuildLists()
 				}
 			};
 
-		auto ConformSelection = [](TSharedPtr<FString>& SelectedItem, const TArray<TSharedPtr<FString>>& SelectionList)
-			{
-				if (!SelectedItem)
-				{
-					SelectedItem = SelectionList.IsEmpty() ? nullptr : SelectionList[0];
-					return;
-				}
-
-				const TSharedPtr<FString>* FoundSelectionListItem = SelectionList.FindByPredicate([&SelectedItem](const TSharedPtr<FString>& Item)
-					{
-						return *Item == *SelectedItem;
-					});
-
-				SelectedItem = FoundSelectionListItem ? *FoundSelectionListItem : SelectionList.IsEmpty() ? nullptr : SelectionList[0];
-			};
-
 		const uint32 SegmentIndexProject = 0;
 		const uint32 SegmentIndexBuildType = 1;
 		const uint32 SegmentIndexStream = 2;
@@ -238,7 +400,6 @@ void SBuildSelection::RebuildLists()
 		TMultiMap<FStringView, TArray<FStringView>> NamespacesToBucketSegmentViews;
 		for (const TPair<FString, FString>& NamespaceAndBucket : NamespacesAndBuckets)
 		{
-			BucketsToNamespaces.AddUnique(NamespaceAndBucket.Value, NamespaceAndBucket.Key);
 			TArray<FStringView>& BucketSegmentViews = NamespacesToBucketSegmentViews.Add(NamespaceAndBucket.Key);
 			StringToSegmentViews(NamespaceAndBucket.Value, BucketSegmentViews);
 
@@ -317,7 +478,20 @@ void SBuildSelection::RebuildLists()
 			}
 		}
 		ConvertToSharedPtrs(BuildTypes, BuildTypeList);
-		ConformSelection(SelectedBuildType, BuildTypeList);
+		TArray<TSharedPtr<FString>> BuildTypeListSortedByDefaultPreference = BuildTypeList;
+		BuildTypeListSortedByDefaultPreference.StableSort([this] (const TSharedPtr<FString>& A, const TSharedPtr<FString>& B)
+		{
+			int ASelectionOrdering = ConvertBuildTypeToDefaultSelectionOrdering(*A);
+			int BSelectionOrdering = ConvertBuildTypeToDefaultSelectionOrdering(*B);
+
+			if (ASelectionOrdering != BSelectionOrdering)
+			{
+				return ASelectionOrdering >= BSelectionOrdering;
+			}
+
+			return *A < *B;
+		});
+		ConformSelection(SelectedBuildType, BuildTypeListSortedByDefaultPreference);
 
 		// Platform list generation
 		for (const TPair<FStringView, TArray<FStringView>>& NamespaceToBucketSegmentViews : NamespacesToBucketSegmentViews)
@@ -360,36 +534,50 @@ void SBuildSelection::RebuildLists()
 
 	if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 	{
-		TArray<FNamespacePlatformBucketTuple> NamespacePlatformBucketTuples;
-		for (TSharedPtr<FString> Platform : PlatformList)
+		BuildGroups.Empty();
+		PresentedBuildGroups.Reset();
+
+		if (NamespacesAndBuckets.IsEmpty() || !SelectedProject || !SelectedBuildType || !SelectedStream)
 		{
-			FString Bucket = FString::Printf(TEXT("%s.%s.%s.%s"), **SelectedProject, **SelectedBuildType, **SelectedStream, **Platform);
-			TArray<FString> NamespacesForBucket;
-			BucketsToNamespaces.MultiFind(Bucket, NamespacesForBucket);
-			for (FString& Namespace : NamespacesForBucket)
+			BuildListRefreshesInProgress.fetch_sub(1);
+			return;
+		}
+
+		FString BucketRegex = FString::Printf(TEXT("%s\\.%s\\.%s\\..*"), **SelectedProject, **SelectedBuildType, **SelectedStream);
+		FString BucketPrefix = FString::Printf(TEXT("%s.%s.%s."), **SelectedProject, **SelectedBuildType, **SelectedStream);
+
+		TArray<FString> NamespacesToQuery;
+
+		for (const FString& Namespace : Namespaces)
+		{
+			TArray<FString> BucketsInNamespace;
+			NamespacesAndBuckets.MultiFind(Namespace, BucketsInNamespace);
+			for (const FString& Bucket : BucketsInNamespace)
 			{
-				NamespacePlatformBucketTuples.Emplace(MoveTemp(Namespace), *Platform, Bucket);
+				if (Bucket.StartsWith(BucketPrefix))
+				{
+					NamespacesToQuery.Add(Namespace);
+					break;
+				}
 			}
 		}
 
 		TSharedPtr<FListBuildsState> PendingQueryState = MakeShared<FListBuildsState>();
-		PendingQueryState->PendingQueries = NamespacePlatformBucketTuples.Num();
-		PendingQueryState->QueryState.SetNum(NamespacePlatformBucketTuples.Num());
+		PendingQueryState->PendingQueries = NamespacesToQuery.Num();
+		PendingQueryState->QueryState.SetNum(NamespacesToQuery.Num());
 		uint32 QueryIndex = 0;
 
 		++BuildRefreshGeneration;
-		BuildGroups.Empty();
 
-		for (const FNamespacePlatformBucketTuple& NamespacePlatformBucket : NamespacePlatformBucketTuples)
+		for (const FString& Namespace : NamespacesToQuery)
 		{
-			ServiceInstance->ListBuilds(NamespacePlatformBucket.Namespace, NamespacePlatformBucket.Bucket,
-			[this, QueryIndex, Namespace = NamespacePlatformBucket.Namespace, Platform = NamespacePlatformBucket.Platform,
+			ServiceInstance->ListBuildsAcrossBuckets(Namespace, BucketRegex, FCbObject(),
+			[this, QueryIndex, Namespace = FString(Namespace),
 				ExpectedBuildRefreshGeneration = BuildRefreshGeneration.load(), PendingQueryState]
 			(TArray<FBuildServiceInstance::FBuildRecord>&& Results) mutable
 				{
 					FBuildState& NewBuildState = PendingQueryState->QueryState[QueryIndex];
 					NewBuildState.Namespace = MoveTemp(Namespace);
-					NewBuildState.Platform = MoveTemp(Platform);
 					NewBuildState.Results = MoveTemp(Results);
 
 					if (--PendingQueryState->PendingQueries == 0)
@@ -403,7 +591,8 @@ void SBuildSelection::RebuildLists()
 							ExecuteOnGameThread(UE_SOURCE_LOCATION,
 								[this]
 								{
-									BuildGroupListView->RequestListRefresh();
+									EnforceTargetedBuildActionOnGroup();
+									PostViewFilterChange();
 									BuildListRefreshesInProgress.fetch_sub(1);
 								});
 						}
@@ -421,7 +610,7 @@ void SBuildSelection::RebuildLists()
 			++QueryIndex;
 		}
 
-		if (NamespacePlatformBucketTuples.IsEmpty())
+		if (NamespacesToQuery.IsEmpty())
 		{
 			BuildListRefreshesInProgress.fetch_sub(1);
 		}
@@ -438,31 +627,39 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 	using namespace UE::BuildSelection::Internal;
 
 	BuildGroups.Empty();
+	PresentedBuildGroups.Reset();
+	TMultiMap<FString, FString> ArtifactNameMap;
+	TSet<FString> ArtifactConfigurationSet;
+	bool bHasNoneArtifactConfiguration = false;
 
 	auto MakeGroupKey = [](const FString& Namespace, const FString& CommitIdentifier, const FBuildServiceInstance::FBuildRecord& BuildRecord)
 	{
-		// TODO: Append the configuration to the group key if present to workaround  issues with multiple uploads with the same build group but separate configuration
-		// Should be removed once we improve the platform handling to be more flexible and thus include configurations
-		FString Configuration;
-		if (FCbFieldView ConfigurationField = BuildRecord.Metadata["Configuration"]; ConfigurationField.HasValue() && !ConfigurationField.HasError())
+		if (FCbFieldView BuildGroupField = BuildRecord.Metadata.FindIgnoreCase("buildgroup"); BuildGroupField.HasValue() && !BuildGroupField.HasError())
 		{
-			Configuration = FUTF8ToTCHAR(ConfigurationField.AsString());
+			return FString(WriteToString<64>(Namespace, ".", BuildGroupField.AsString()));
 		}
-
-		if (FCbFieldView BuildGroupField = BuildRecord.Metadata["buildgroup"]; BuildGroupField.HasValue() && !BuildGroupField.HasError())
+		if (FCbFieldView NameField = BuildRecord.Metadata.FindIgnoreCase("name"); NameField.HasValue() && !NameField.HasError())
 		{
-			if (Configuration.IsEmpty()) 
+			FString CandidateKeyName = FString(WriteToString<64>(Namespace, ".", NameField.AsString()));
+			// TODO: This name manipulation needs to be removed when the metadata is more consistent.
+			int32 CLIndex = CandidateKeyName.Find(TEXT("-CL-"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+			if (CLIndex != INDEX_NONE)
 			{
-				return FString(WriteToString<64>(Namespace, ".", BuildGroupField.AsString()));
+				int32 DashIndex = CandidateKeyName.Find(TEXT("-"), ESearchCase::IgnoreCase, ESearchDir::FromStart, CLIndex + 4);
+				if (DashIndex != INDEX_NONE)
+				{
+					CandidateKeyName.LeftInline(DashIndex);
+				}
+				else
+				{
+					int32 DotIndex = CandidateKeyName.Find(TEXT("."), ESearchCase::IgnoreCase, ESearchDir::FromStart, CLIndex + 4);
+					if (DotIndex != INDEX_NONE)
+					{
+						CandidateKeyName.LeftInline(DotIndex);
+					}
+				}
 			}
-			else
-			{
-				return FString(WriteToString<64>(Namespace, ".", BuildGroupField.AsString(), ".", Configuration));
-			}
-		}
-		if (FCbFieldView NameField = BuildRecord.Metadata["name"]; NameField.HasValue() && !NameField.HasError())
-		{
-			return FString(WriteToString<64>(Namespace, ".", NameField.AsString()));
+			return CandidateKeyName;
 		}
 		if (!CommitIdentifier.IsEmpty())
 		{
@@ -485,54 +682,58 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 				BuildGroup = MakeShared<FBuildGroup>();
 			}
 
-			// TODO: Temporary detection of bulk builds to work around issue were a build can have multiple versions of the same platform
-			bool IsBulkBuild = false;
-			if (FCbFieldView NameView = BuildRecord.Metadata["name"]; NameView.HasValue() && !NameView.HasError())
+			FString ArtifactName;
+			if (FCbFieldView NameView = BuildRecord.Metadata.FindIgnoreCase("name"); NameView.HasValue() && !NameView.HasError())
 			{
-				FString Name;
-				Name = FUTF8ToTCHAR(NameView.AsString());
-				int32 BulkStartIndex = Name.Find(TEXT("-Bulk"));
-				if (BulkStartIndex != INDEX_NONE)
+				ArtifactName = FUTF8ToTCHAR(NameView.AsString());
+
+				// TODO: This name manipulation needs to be removed when the metadata is more consistent.
+				int32 TruncationIndex;
+				int32 CLIndex = ArtifactName.Find(TEXT("-CL-"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+				if (CLIndex != INDEX_NONE)
 				{
-					IsBulkBuild = true;
+					ArtifactName.RightChopInline(CLIndex + 4);
+					if (ArtifactName.FindChar(TCHAR('-'), TruncationIndex))
+					{
+						ArtifactName.RightChopInline(TruncationIndex + 1);
+					}
+				}
+				if (ArtifactName.FindLastChar(TCHAR('.'), TruncationIndex))
+				{
+					ArtifactName.RightChopInline(TruncationIndex + 1);
 				}
 			}
 
-			if (IsBulkBuild)
+			FString Configuration;
+			if (FCbFieldView ConfigurationField = BuildRecord.Metadata.FindIgnoreCase("Configuration"); ConfigurationField.HasValue() && !ConfigurationField.HasError())
 			{
-				 continue;
+				Configuration = FUTF8ToTCHAR(ConfigurationField.AsString());
 			}
 			
 			if (BuildGroup->DisplayName.IsEmpty())
 			{
 				FString Job;
-				if (FCbFieldView JobField = BuildRecord.Metadata["job"]; JobField.HasValue() && !JobField.HasError())
+				if (FCbFieldView JobField = BuildRecord.Metadata.FindIgnoreCase("job"); JobField.HasValue() && !JobField.HasError())
 				{
 					Job = FUTF8ToTCHAR(JobField.AsString());
 				}
 
 				FString Category;
-				if (FCbFieldView TemplateIdField = BuildRecord.Metadata["hordeTemplateId"]; TemplateIdField.HasValue() && !TemplateIdField.HasError())
+				if (FCbFieldView TemplateIdField = BuildRecord.Metadata.FindIgnoreCase("hordeTemplateId"); TemplateIdField.HasValue() && !TemplateIdField.HasError())
 				{
 					Category = FUTF8ToTCHAR(TemplateIdField.AsString());
 				}
 
-				bool IsPreflight = false;
-				if (FCbFieldView IsPreflightField = BuildRecord.Metadata["ispreflight"]; IsPreflightField.HasValue() && !IsPreflightField.HasError())
+				bool bIsPreflight = false;
+				if (FCbFieldView IsPreflightField = BuildRecord.Metadata.FindIgnoreCase("ispreflight"); IsPreflightField.HasValue() && !IsPreflightField.HasError())
 				{
 					FString IsPreflightString;
 					IsPreflightString = FUTF8ToTCHAR(IsPreflightField.AsString());
-					IsPreflight = IsPreflightString.ToBool();;
-				}
-
-				FString Suffix("");
-				if (IsPreflight)
-				{
-					Suffix.Append("PF");
+					bIsPreflight = IsPreflightString.ToBool();
 				}
 
 				FDateTime CreatedAt;
-				if (FCbFieldView CreatedAtField = BuildRecord.Metadata["createdAt"]; CreatedAtField.HasValue() && !CreatedAtField.HasError())
+				if (FCbFieldView CreatedAtField = BuildRecord.Metadata.FindIgnoreCase("createdAt"); CreatedAtField.HasValue() && !CreatedAtField.HasError())
 				{
 					if (CreatedAtField.IsString())
 					{
@@ -544,61 +745,16 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 					}
 				}
 
-				FString Configuration;
-				if (FCbFieldView ConfigurationField = BuildRecord.Metadata["Configuration"]; ConfigurationField.HasValue() && !ConfigurationField.HasError())
-				{
-					Configuration = FUTF8ToTCHAR(ConfigurationField.AsString());
-				}
-
 				FString ItemName;
-				FCbFieldView GroupNameView = BuildRecord.Metadata["buildgroup"];
+				FCbFieldView GroupNameView = BuildRecord.Metadata.FindIgnoreCase("buildgroup");
 				if (!GroupNameView.HasValue())
 				{
-					GroupNameView = BuildRecord.Metadata["name"];
+					GroupNameView = BuildRecord.Metadata.FindIgnoreCase("name");
 				}
 				if (FCbFieldView NameView = GroupNameView; NameView.HasValue() && !NameView.HasError())
 				{
 					// TODO: This name manipulation needs to be removed when the metadata is more consistent.
 					ItemName = FUTF8ToTCHAR(NameView.AsString());
-					int32 CLStartIndex = ItemName.Find(TEXT("-CL"));
-					if (CLStartIndex != INDEX_NONE)
-					{
-						int32 TruncationIndex = ItemName.Find(TEXT("-"), ESearchCase::IgnoreCase, ESearchDir::FromStart, CLStartIndex + 4);
-						if (TruncationIndex != INDEX_NONE)
-						{
-							ItemName.LeftInline(TruncationIndex);
-						}
-						TruncationIndex = ItemName.Find(TEXT("."), ESearchCase::IgnoreCase, ESearchDir::FromStart, CLStartIndex + 4);
-						if (TruncationIndex != INDEX_NONE)
-						{
-							ItemName.LeftInline(TruncationIndex);
-						}
-					}
-
-					if (!Category.IsEmpty() && ItemName.StartsWith(Category))
-					{
-						ItemName.RightChopInline(Category.Len());
-					}
-
-					// TODO: Configuration appending is temporary until we have improved the platform grouping to include configuration
-					if (!Configuration.IsEmpty() && !ItemName.EndsWith(Configuration))
-					{
-						// append the configuration to the item name if present
-						ItemName = *WriteToString<64>(ItemName, "-", Configuration);
-					}
-					bool bCharRemoved = false;
-					do
-					{
-						ItemName.TrimCharInline(TCHAR('.'), &bCharRemoved);
-					}
-					while(bCharRemoved);
-					do
-					{
-						ItemName.TrimCharInline(TCHAR('+'), &bCharRemoved);
-					}
-					while(bCharRemoved);
-
-					ItemName.ReplaceCharInline(TCHAR('+'), TCHAR('-'));
 				}
 				else
 				{
@@ -608,23 +764,50 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 				BuildGroup->Namespace = BuildState.Namespace;
 				BuildGroup->DisplayName = ItemName;
 				BuildGroup->CommitIdentifier = CommitIdentifier;
-				BuildGroup->Suffix = Suffix;
 				BuildGroup->Category = Category;
 				BuildGroup->CreatedAt = CreatedAt;
 				BuildGroup->Job = Job;
+				BuildGroup->bIsPreflight = bIsPreflight;
 			}
 
-			BuildGroup->PerPlatformBuilds.FindOrAdd(BuildState.Platform, MoveTemp(BuildRecord));
+			TSet<FName> AllConfigurationNames;
+			if (Configuration.IsEmpty())
+			{
+				bHasNoneArtifactConfiguration = true;
+				ArtifactNameMap.EmplaceUnique(TEXT("None"), ArtifactName);
+			}
+			else
+			{
+				TArray<FString> AllConfigurations;
+				Configuration.ParseIntoArrayWS(AllConfigurations, TEXT("+"));
+				for (const FString& IndividualConfiguration : AllConfigurations)
+				{
+					AllConfigurationNames.Add(FName(IndividualConfiguration));
+					ArtifactConfigurationSet.Add(IndividualConfiguration);
+					ArtifactNameMap.EmplaceUnique(IndividualConfiguration, ArtifactName);
+				}
+			}
+			BuildGroup->NamedArtifacts.FindOrAdd(ArtifactName, { MoveTemp(AllConfigurationNames), MoveTemp(BuildRecord) });
 		}
 	}
 
+	BuildArtifactSelection->SetAvailableConfigurations(MoveTemp(ArtifactConfigurationSet), MoveTemp(ArtifactNameMap));
 	KeyedGroups.GenerateValueArray(BuildGroups);
-	ConditionalSortBuildGroups();
+	RefreshPresentedBuildGroups();
 }
 
-void SBuildSelection::ConditionalSortBuildGroups()
+void SBuildSelection::RefreshPresentedBuildGroups()
 {
 	using namespace UE::BuildSelection::Internal;
+
+	PresentedBuildGroups.Reset();
+	for (TSharedPtr<FBuildGroup> BuildGroup : BuildGroups)
+	{
+		if (DoesPassAllViewFilters(BuildGroup))
+		{
+			PresentedBuildGroups.Add(BuildGroup);
+		}
+	}
 
 	if (BuildGroupSortMode == EColumnSortMode::None)
 	{
@@ -636,31 +819,25 @@ void SBuildSelection::ConditionalSortBuildGroups()
 	{
 		if (BuildGroupSortByColumn == FBuildGroupIds::ColName)
 		{
-			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+			PresentedBuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
 				return (A->DisplayName < B->DisplayName);
 			});
 		}
 		else if (BuildGroupSortByColumn == FBuildGroupIds::ColCommit)
 		{
-			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+			PresentedBuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
 				return (A->CommitIdentifier < B->CommitIdentifier);
-			});
-		}
-		else if (BuildGroupSortByColumn == FBuildGroupIds::ColSuffix)
-		{
-			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
-				return (A->Suffix < B->Suffix);
 			});
 		}
 		else if (BuildGroupSortByColumn == FBuildGroupIds::ColCategory)
 		{
-			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+			PresentedBuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
 				return (A->Category < B->Category);
 			});
 		}
 		else if (BuildGroupSortByColumn == FBuildGroupIds::ColCreated)
 		{
-			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+			PresentedBuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
 				return (A->CreatedAt < B->CreatedAt);
 			});
 		}
@@ -669,32 +846,26 @@ void SBuildSelection::ConditionalSortBuildGroups()
 	{
 		if (BuildGroupSortByColumn == FBuildGroupIds::ColName)
 		{
-			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
-				return (A->DisplayName >= B->DisplayName);
+			PresentedBuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+				return (B->DisplayName < A->DisplayName);
 			});
 		}
 		else if (BuildGroupSortByColumn == FBuildGroupIds::ColCommit)
 		{
-			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
-				return (A->CommitIdentifier >= B->CommitIdentifier);
-			});
-		}
-		else if (BuildGroupSortByColumn == FBuildGroupIds::ColSuffix)
-		{
-			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
-				return (A->Suffix >= B->Suffix);
+			PresentedBuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+				return (B->CommitIdentifier < A->CommitIdentifier);
 			});
 		}
 		else if (BuildGroupSortByColumn == FBuildGroupIds::ColCategory)
 		{
-			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
-				return (A->Category >= B->Category);
+			PresentedBuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+				return (B->Category < A->Category);
 			});
 		}
 		else if (BuildGroupSortByColumn == FBuildGroupIds::ColCreated)
 		{
-			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
-				return (A->CreatedAt >= B->CreatedAt);
+			PresentedBuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+				return (B->CreatedAt < A->CreatedAt);
 			});
 		}
 	}
@@ -705,16 +876,11 @@ void SBuildSelection::RegenerateActivePlatformFilters()
 	ActivePlatformFilters.Empty();
 	for (TSharedPtr<FString> Platform : PlatformList)
 	{
-		if (Platform && RequiredPlatformsWidget)
+		if (Platform && PlatformFiltersWidget)
 		{
-			if (RequiredPlatformsWidget->IsChecked(*Platform))
+			if (PlatformFiltersWidget->IsChecked(*Platform))
 			{
 				ActivePlatformFilters.Add(*Platform);
-				SelectedGroupSelectedPlatforms.AddUnique(*Platform);
-			}
-			else
-			{
-				SelectedGroupSelectedPlatforms.Remove(*Platform);
 			}
 		}
 	}
@@ -722,14 +888,36 @@ void SBuildSelection::RegenerateActivePlatformFilters()
 
 void SBuildSelection::ValidateBuildGroupSelection()
 {
+	using namespace UE::BuildSelection::Internal;
+
 	BuildGroupListView->UpdateSelectionSet();
 	TArray<FBuildSelectionBuildGroupPtr> SelectedItems = BuildGroupListView->GetSelectedItems();
 	if (SelectedItems.IsEmpty())
 	{
 		return;
 	}
+
+	EBuildArtifactAction Action;
+	FCbObjectId BuildId;
+	{
+		FReadScopeLock ReadLock(TargetedBuildIdLock);
+		Action = TargetedBuildIdAction;
+		BuildId = TargetedBuildId;
+	}
+
 	for (const FBuildSelectionBuildGroupPtr& SelectedItem : SelectedItems)
 	{
+		if (Action != EBuildArtifactAction::None)
+		{
+			// If a row contains a targeted build that we're actively trying to highlight, we won't force it to be de-selected due to filter criteria
+			for (const TPair<FString, FArtifact>& NamedArtifact : SelectedItem->NamedArtifacts)
+			{
+				if (NamedArtifact.Value.BuildRecord.BuildId == BuildId)
+				{
+					continue;
+				}
+			}
+		}
 		if (!BuildGroupIsSelectableOrNavigable(SelectedItem))
 		{
 			BuildGroupListView->SetItemSelection(SelectedItem, false);
@@ -749,47 +937,104 @@ TSharedRef<SWidget> SBuildSelection::OnGenerateBuildTypeTextBlockFromString(TSha
 		.Text(Item ? ConvertBuildTypeToText(*Item) : FText::GetEmpty());
 }
 
-bool SBuildSelection::BuildGroupIsSelectableOrNavigable(FBuildSelectionBuildGroupPtr InItem) const
+bool SBuildSelection::DoesPassAllViewFilters(TSharedPtr<FBuildGroup> InItem) const
 {
+	using namespace UE::BuildSelection::Internal;
+
 	if (!InItem)
 	{
 		return false;
 	}
 
+	EBuildArtifactAction Action;
+	FCbObjectId BuildId;
+	{
+		FReadScopeLock ReadLock(TargetedBuildIdLock);
+		Action = TargetedBuildIdAction;
+		BuildId = TargetedBuildId;
+	}
+
+	// If a row contains a targeted build and is selected, it remains visible regardless of view filters
+	for (const TPair<FString, FArtifact>& NamedArtifact : InItem->NamedArtifacts)
+	{
+		if (NamedArtifact.Value.BuildRecord.BuildId == BuildId)
+		{
+			TArray<FBuildSelectionBuildGroupPtr> SelectedItems = BuildGroupListView->GetSelectedItems();
+			if (!SelectedItems.IsEmpty())
+			{
+				for (const FBuildSelectionBuildGroupPtr& SelectedItem : SelectedItems)
+				{
+					if (SelectedItem == InItem)
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+
 	for (const FString& ActivePlatformFilter : ActivePlatformFilters)
 	{
-		if (!InItem->PerPlatformBuilds.Contains(ActivePlatformFilter))
+		bool bHasPlatform = false;
+		for (const TPair<FString, FArtifact>& NamedArtifact : InItem->NamedArtifacts)
+		{
+			if (NamedArtifact.Value.BuildRecord.BucketId.EndsWith(ActivePlatformFilter) &&
+				NamedArtifact.Value.BuildRecord.BucketId.Len() > ActivePlatformFilter.Len() &&
+				NamedArtifact.Value.BuildRecord.BucketId[NamedArtifact.Value.BuildRecord.BucketId.Len() - ActivePlatformFilter.Len() - 1] == TCHAR('.'))
+			{
+				bHasPlatform = true;
+				break;
+			}
+		}
+		if (!bHasPlatform)
 		{
 			return false;
 		}
 	}
 
-	if (!SelectedCommitFilter.IsEmpty() && !InItem->CommitIdentifier.Contains(SelectedCommitFilter))
+	if (!bIncludePreflights && InItem->bIsPreflight)
 	{
 		return false;
 	}
-	return true;
+
+	if (SelectedTextFilter.IsEmpty())
+	{
+		return true;
+	}
+
+	if (InItem->Namespace.Contains(SelectedTextFilter) ||
+		InItem->DisplayName.Contains(SelectedTextFilter) ||
+		InItem->CommitIdentifier.Contains(SelectedTextFilter) ||
+		InItem->Category.Contains(SelectedTextFilter) ||
+		InItem->Job.Contains(SelectedTextFilter))
+	{
+		return true;
+	}
+
+	if (FText::AsDateTime(InItem->CreatedAt, EDateTimeStyle::Short, EDateTimeStyle::Short, FString(), FInternationalization::Get().GetCulture(FPlatformMisc::GetDefaultLocale())).ToString().Contains(SelectedTextFilter))
+	{
+		return true;
+	}
+
+	return false;
+}
+
+void SBuildSelection::PostViewFilterChange()
+{
+	RefreshPresentedBuildGroups();
+	ValidateBuildGroupSelection();
+	BuildGroupListView->Invalidate(EInvalidateWidgetReason::LayoutAndVolatility);
+	BuildGroupListView->RequestListRefresh();
+}
+
+bool SBuildSelection::BuildGroupIsSelectableOrNavigable(FBuildSelectionBuildGroupPtr InItem) const
+{
+	return DoesPassAllViewFilters(InItem);
 }
 
 TSharedRef<ITableRow> SBuildSelection::GenerateBuildGroupRow(FBuildSelectionBuildGroupPtr InItem, const TSharedRef<STableViewBase>& InOwningTable)
 {
-	return SNew(SBuildGroupTableRow, InOwningTable, InItem)
-		.Visibility_Lambda([this, InItem]()
-		{
-			for (const FString& ActivePlatformFilter : ActivePlatformFilters)
-			{
-				if (!InItem->PerPlatformBuilds.Contains(ActivePlatformFilter))
-				{
-					return EVisibility::Collapsed;
-				}
-			}
-
-			if (!SelectedCommitFilter.IsEmpty() && !InItem->CommitIdentifier.Contains(SelectedCommitFilter))
-			{
-				return EVisibility::Collapsed;
-			}
-			return EVisibility::Visible;
-		});
+	return SNew(SBuildGroupTableRow, InOwningTable, InItem);
 }
 
 TSharedPtr<SWidget> SBuildSelection::OnGetBuildGroupContextMenuContent() const
@@ -814,9 +1059,28 @@ TSharedPtr<SWidget> SBuildSelection::OnGetBuildGroupContextMenuContent() const
 		NAME_None,
 		bRecursivelySearchable);
 
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BuildSelection_CopyName", "Copy name"),
+		LOCTEXT("BuildSelection_CopyName_ToolTip", "Copies the name of the build group"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([this]
+				{
+					TArray<FBuildSelectionBuildGroupPtr> SelectedItems = BuildGroupListView->GetSelectedItems();
+					if (SelectedItems.Num() == 1)
+					{
+						FPlatformApplicationMisc::ClipboardCopy(*SelectedItems[0]->DisplayName);
+					}
+				})
+		),
+		NAME_None,
+		EUserInterfaceActionType::Button
+	);
+
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("BuildSelection_CopyCommit", "Copy commit"),
-		LOCTEXT("BuildSelection_CopyCommit_ToolTip", "Copies the commit or changelist number"),
+		LOCTEXT("BuildSelection_CopyCommit_ToolTip", "Copies the commit or changelist number of the build group"),
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda([this]
@@ -838,135 +1102,35 @@ TSharedPtr<SWidget> SBuildSelection::OnGetBuildGroupContextMenuContent() const
 	return MenuBuilder.MakeWidget();
 }
 
-void SBuildSelection::BuildGroupSelectionChanged(FBuildSelectionBuildGroupPtr Item, ESelectInfo::Type SelectInfo)
+void SBuildSelection::RefreshArtifactSelectionWidget(FBuildSelectionBuildGroupPtr Item)
 {
-	using namespace UE::Zen::Build;
-
-	if (!SelectedGroupPlatformGrid)
+	EBuildArtifactAction Action;
 	{
-		return;
+		FReadScopeLock ReadLock(TargetedBuildIdLock);
+		Action = TargetedBuildIdAction;
 	}
 
-	SelectedGroupPlatformGrid->ClearChildren();
-
-	if (!Item)
+	FCbObjectId BuildIdToHighlight;
+	if (Item && (Action != EBuildArtifactAction::None))
 	{
-		return;
-	}
-
-	int32 Row = 0;
-	int32 Column = 0;
-
-	for (const TSharedPtr<FString>& Platform : PlatformList)
-	{
-		TSharedPtr<SCheckBox> CurrentCheckbox;
-		SelectedGroupPlatformGrid->AddSlot(Column, Row)
-			.Padding(0,0,0,2)
-			[
-				SNew(SHorizontalBox)
-				.IsEnabled_Lambda([this, Item, Platform]
-				{
-					return Item->PerPlatformBuilds.Contains(*Platform);
-				})
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SAssignNew(CurrentCheckbox, SCheckBox)
-					.IsChecked_Lambda([this, Item, Platform]
-					{
-						bool bIsChecked = Item->PerPlatformBuilds.Contains(*Platform) && SelectedGroupSelectedPlatforms.Contains(*Platform);
-						return bIsChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-					})
-					.OnCheckStateChanged_Lambda([this, Platform](ECheckBoxState InNewState)
-					{
-						if (InNewState == ECheckBoxState::Checked)
-						{
-							SelectedGroupSelectedPlatforms.AddUnique(*Platform);
-						}
-						else if (InNewState == ECheckBoxState::Unchecked)
-						{
-							SelectedGroupSelectedPlatforms.Remove(*Platform);
-						}
-					})
-				]
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SButton)
-					.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
-					.IsFocusable(false)
-
-					.OnClicked_Lambda([this, CurrentCheckbox, Platform]()
-						{
-							ECheckBoxState NewState = ECheckBoxState::Checked;
-							if (CurrentCheckbox->IsChecked())
-							{
-								NewState = ECheckBoxState::Unchecked;
-							}
-							CurrentCheckbox->SetIsChecked(NewState);
-							if (NewState == ECheckBoxState::Checked)
-							{
-								SelectedGroupSelectedPlatforms.AddUnique(*Platform);
-							}
-							else if (NewState == ECheckBoxState::Unchecked)
-							{
-								SelectedGroupSelectedPlatforms.Remove(*Platform);
-							}
-							return FReply::Handled();
-						})
-					[
-						SNew(STextBlock)
-						.Justification(ETextJustify::Left)
-						.Text(FText::FromString(*Platform))
-					]
-				]
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SButton)
-					.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
-					.ToolTipText(LOCTEXT("BuildSelection_BrowseToBuildUrl", "Browse to build url"))
-					.IsEnabled_Lambda([this, Item, Platform]
-					{
-						if (FBuildServiceInstance::FBuildRecord* BuildRecord = Item->PerPlatformBuilds.Find(*Platform))
-						{
-							if (FCbFieldView BuildUrlField = BuildRecord->Metadata["buildurl"]; BuildUrlField.HasValue() && !BuildUrlField.HasError())
-							{
-								return true;
-							}
-						}
-						return false;
-					})
-					.OnClicked_Lambda([this, Item, Platform]
-					{
-						if (FBuildServiceInstance::FBuildRecord* BuildRecord = Item->PerPlatformBuilds.Find(*Platform))
-						{
-							if (FCbFieldView BuildUrlField = BuildRecord->Metadata["buildurl"]; BuildUrlField.HasValue() && !BuildUrlField.HasError())
-							{
-								FString Url(FUTF8ToTCHAR(BuildUrlField.AsString()));
-								FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
-								return FReply::Handled();
-							}
-						}
-						return FReply::Unhandled();
-					})
-					[
-						SNew(SImage)
-						.Image(FAppStyle::Get().GetBrush("Zen.BrowserView"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					]
-				]
-			];
-
-		if (++Row > 3)
+		FCbObjectId BuildId;
 		{
-			Column++;
-			Row = 0;
+			FWriteScopeLock WriteLock(TargetedBuildIdLock);
+			Action = TargetedBuildIdAction;
+			TargetedBuildIdAction = EBuildArtifactAction::None;
+			if (Action != EBuildArtifactAction::None)
+			{
+				BuildIdToHighlight = TargetedBuildId;
+			}
 		}
 	}
+	BuildArtifactSelection->Refresh(Item ? FStringView(Item->Namespace) : FStringView(), Item ? Item->DisplayName : FStringView(), Item ? &Item->NamedArtifacts : nullptr, BuildIdToHighlight, GetSelectedBuildType() != EBuildType::Oplog);
+}
+
+void SBuildSelection::BuildGroupSelectionChanged(FBuildSelectionBuildGroupPtr Item, ESelectInfo::Type SelectInfo)
+{
+	RefreshPresentedBuildGroups();
+	RefreshArtifactSelectionWidget(Item);
 }
 
 EColumnSortMode::Type SBuildSelection::GetColumnSortMode(const FName ColumnId) const
@@ -984,11 +1148,11 @@ void SBuildSelection::OnColumnSortModeChanged(const EColumnSortPriority::Type So
 	BuildGroupSortByColumn = ColumnId;
 	BuildGroupSortMode = InSortMode;
 
-	ConditionalSortBuildGroups();
+	RefreshPresentedBuildGroups();
 	ExecuteOnGameThread(UE_SOURCE_LOCATION,
 		[this]
 		{
-			BuildGroupListView->RequestListRefresh();
+			PostViewFilterChange();
 		});
 }
 
@@ -1011,22 +1175,29 @@ FText SBuildSelection::ConvertBuildTypeToText(const FString& InBuildType)
 	return FText::FromString(InBuildType);
 }
 
+int SBuildSelection::ConvertBuildTypeToDefaultSelectionOrdering(const FString& InBuildType)
+{
+	for (const TPair<FRegexPattern, FKnownBuildType>& KnownBuildTypeItem : KnownBuildTypePatterns)
+	{
+		FRegexMatcher Matcher(KnownBuildTypeItem.Key, InBuildType);
+		if (Matcher.FindNext())
+		{
+			return KnownBuildTypeItem.Value.DefaultSelectionOrdering;
+		}
+	}
+
+	return 0;
+}
+
 void SBuildSelection::SetUserSelectedDestination(const FStringView InDestination)
 {
+	using namespace UE::BuildSelection::Internal;
 	EBuildType BuildType = GetSelectedBuildType();
 	int BuildTypeIndex = (int)BuildType;
 	UserSelectedDestinations[BuildTypeIndex] = InDestination;
 
 	if (BuildType != EBuildType::Oplog)
 	{
-		if (EngineInstallations.IsEmpty())
-		{
-			if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
-			{
-				DesktopPlatform->EnumerateEngineInstallations(EngineInstallations);
-			}
-		}
-
 		for (const TPair<FString, FString>& EngineInstallation : EngineInstallations)
 		{
 			if (FPaths::IsUnderDirectory(UserSelectedDestinations[BuildTypeIndex], EngineInstallation.Value))
@@ -1041,6 +1212,28 @@ void SBuildSelection::SetUserSelectedDestination(const FStringView InDestination
 	WriteSetting(LexToString(BuildType), TEXT("UserSelectedDestination"), InDestination);
 }
 
+void SBuildSelection::SetUserSelectedAppendBuildNameToDestination(bool bAppendBuildNameToDestination)
+{
+	using namespace UE::BuildSelection::Internal;
+	EBuildType BuildType = GetSelectedBuildType();
+	int BuildTypeIndex = (int)BuildType;
+	bAppendBuildNameToDestinations[BuildTypeIndex] = bAppendBuildNameToDestination;
+
+	WriteSetting(LexToString(BuildType), TEXT("UserSelectedAppendBuildNameToDestination"), ::LexToString(bAppendBuildNameToDestination));
+}
+
+void SBuildSelection::SetUserSelectedTransferFilter(const FStringView InIncludeFilter, const FStringView InExcludeFilter)
+{
+	using namespace UE::BuildSelection::Internal;
+	EBuildType BuildType = GetSelectedBuildType();
+	int BuildTypeIndex = (int)BuildType;
+	UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter = InIncludeFilter;
+	UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter = InExcludeFilter;
+
+	WriteSetting(LexToString(BuildType), TEXT("UserSelectedIncludeFilter"), InIncludeFilter);
+	WriteSetting(LexToString(BuildType), TEXT("UserSelectedExcludeFilter"), InExcludeFilter);
+}
+
 FString SBuildSelection::GetUserSelectedDestination() const
 {
 	EBuildType BuildType = GetSelectedBuildType();
@@ -1053,28 +1246,53 @@ FString SBuildSelection::GetDefaultDestination() const
 	EBuildType BuildType = GetSelectedBuildType();
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
-	FString ProjectFilename = FUProjectDictionary::GetDefault().GetProjectPathForGame(**SelectedProject);
-
-	if (ProjectFilename.IsEmpty() && UserSelectedProjectDictionary)
+	FString ProjectFilename;
+	if (SelectedProject.IsValid())
 	{
-		ProjectFilename = UserSelectedProjectDictionary->GetProjectPathForGame(**SelectedProject);
+		ProjectFilename = FUProjectDictionary::GetDefault().GetProjectPathForGame(**SelectedProject);
+
+		if (ProjectFilename.IsEmpty() && UserSelectedProjectDictionary)
+		{
+			ProjectFilename = UserSelectedProjectDictionary->GetProjectPathForGame(**SelectedProject);
+		}
+
+		if (ProjectFilename.IsEmpty() && FallbackProjectDictionary)
+		{
+			ProjectFilename = FallbackProjectDictionary->GetProjectPathForGame(**SelectedProject);
+		}
 	}
 
 	if (ProjectFilename.IsEmpty())
 	{
 		if (BuildType == EBuildType::Oplog)
 		{
-			return *SelectedProject;
+			if (SelectedProject.IsValid())
+			{
+				return *SelectedProject;
+			}
+			else
+			{
+				return TEXT("DownloadedBuilds");
+			}
+		}
+
+		FString DownloadBase;
+		if (!UserSelectedProjectDictionaryRootDir.IsEmpty())
+		{
+			DownloadBase = UserSelectedProjectDictionaryRootDir;
+		}
+		else if (!FallbackProjectDictionaryRootDir.IsEmpty())
+		{
+			DownloadBase = FallbackProjectDictionaryRootDir;
+		}
+		else
+		{
+			DownloadBase = FPaths::EngineSavedDir();
 		}
 
 		return PlatformFile.ConvertToAbsolutePathForExternalAppForRead(
-				*FPaths::FPaths::Combine(FPaths::EngineSavedDir(), TEXT("DownloadedBuilds"))
+				*FPaths::Combine(DownloadBase, TEXT("DownloadedBuilds"))
 			);
-	}
-
-	if (ProjectFilename.IsEmpty() && FallbackProjectDictionary)
-	{
-		ProjectFilename = FallbackProjectDictionary->GetProjectPathForGame(**SelectedProject);
 	}
 
 	switch (BuildType)
@@ -1103,49 +1321,31 @@ FString SBuildSelection::GetEffectiveDestination() const
 
 void SBuildSelection::SetSelectedStream(const TSharedPtr<FString> InSelectedStream)
 {
+	using namespace UE::BuildSelection::Internal;
 	SelectedStream = InSelectedStream;
 	WriteSetting(TEXT("Branch"), *SelectedStream);
 }
 
 void SBuildSelection::SetSelectedProject(const TSharedPtr<FString> InSelectedProject)
 {
+	using namespace UE::BuildSelection::Internal;
 	SelectedProject = InSelectedProject;
 	WriteSetting(TEXT("Project"), *SelectedProject);
 }
 
 void SBuildSelection::SetSelectedBuildType(const TSharedPtr<FString> InBuildType)
 {
+	using namespace UE::BuildSelection::Internal;
 	SelectedBuildType = InBuildType;
 	WriteSetting(TEXT("BuildType"), *SelectedBuildType);
 }
 
-bool SBuildSelection::WriteSetting(const FStringView InSectionName, const FStringView InKeyName, const FStringView InValue)
+void SBuildSelection::SetIncludePreflights(const bool bInIncludePreflights)
 {
-	static const FString StoreId = TEXT("Epic Games");
-	static const FString SectionName = TEXT("Unreal Engine/Build Storage");
-	const FString FinalSectionName = InSectionName.IsEmpty() ? SectionName : FPaths::Combine(SectionName, InSectionName);
-	const FString FinalKeyName(InKeyName);
-	FString Value(InValue);
-	return FPlatformMisc::SetStoredValue(TEXT("Epic Games"), FinalSectionName, FinalKeyName, Value);
-}
-
-bool SBuildSelection::WriteSetting(const FStringView InKeyName, const FStringView InValue)
-{
-	return WriteSetting(EmptyString, InKeyName, InValue);
-}
-
-bool SBuildSelection::ReadSetting(const FStringView InSectionName, const FStringView InKeyName, FString& OutValue)
-{
-	static const FString StoreId = TEXT("Epic Games");
-	static const FString SectionName = TEXT("Unreal Engine/Build Storage");
-	const FString FinalSectionName = InSectionName.IsEmpty() ? SectionName : FPaths::Combine(SectionName, InSectionName);
-	const FString FinalKeyName(InKeyName);
-	return FPlatformMisc::GetStoredValue(TEXT("Epic Games"), FinalSectionName, FinalKeyName, OutValue);
-}
-
-bool SBuildSelection::ReadSetting(const FStringView InKeyName, FString& OutValue)
-{
-	return ReadSetting(EmptyString, InKeyName, OutValue);
+	using namespace UE::BuildSelection::Internal;
+	bIncludePreflights = bInIncludePreflights;
+	WriteSetting(TEXT("IncludePreflights"), bIncludePreflights ? TEXT("True") : TEXT("False"));
+	PostViewFilterChange();
 }
 
 void SBuildSelection::SetUserSelectedProjectDictionaryRoot(const FStringView InRoot)
@@ -1161,6 +1361,22 @@ void SBuildSelection::SetUserSelectedProjectDictionaryRoot(const FStringView InR
 	{
 		UserSelectedProjectDictionaryRootDir = FullRoot;
 		UserSelectedProjectDictionary = MakeUnique<FUProjectDictionary>(UserSelectedProjectDictionaryRootDir);
+	}
+}
+
+void SBuildSelection::SetFallbackProjectDictionaryRoot(const FStringView InRoot)
+{
+	if (InRoot.IsEmpty())
+	{
+		FallbackProjectDictionaryRootDir.Empty();
+		FallbackProjectDictionary.Reset();
+	}
+	FString Root(InRoot);
+	FString FullRoot = FPaths::ConvertRelativePathToFull(Root);
+	if (!FPaths::IsSamePath(FullRoot, FallbackProjectDictionaryRootDir))
+	{
+		FallbackProjectDictionaryRootDir = FullRoot;
+		FallbackProjectDictionary = MakeUnique<FUProjectDictionary>(FallbackProjectDictionaryRootDir);
 	}
 }
 
@@ -1180,10 +1396,26 @@ FString SBuildSelection::SanitizeForZenId(const FString& InString)
 			OutString[Index] = TCHAR('_');
 		}
 	}
-	return OutString;
+
+	// Trim leading and trailing underscores
+	FString OutStringPreTrim = OutString;
+	bool bCharsWereRemoved;
+	do
+	{
+		OutString.TrimCharInline(TCHAR('_'), &bCharsWereRemoved);
+	} while (bCharsWereRemoved);
+
+	return OutString.IsEmpty() ? OutStringPreTrim : OutString;
 }
 
-FString SBuildSelection::SanitizeBucketSegment(const FString& InString)
+FString SBuildSelection::SanitizeBranch(const FString& InString)
+{
+	FString OutString(InString);
+	OutString.ReplaceCharInline(TCHAR('.'), TCHAR('-'));
+	return SanitizeBucket(OutString);
+}
+
+FString SBuildSelection::SanitizeBucket(const FString& InString)
 {
 	TStringBuilder<64> OutputBuilder;
 	for (int32 CharIndex = 0; CharIndex < InString.Len(); ++CharIndex)
@@ -1263,7 +1495,152 @@ FReply SBuildSelection::ExploreDestination_OnClicked()
 	return FReply::Handled();
 }
 
-void SBuildSelection::OnOpenDestinationDirectoryClicked()
+void SBuildSelection::DownloadSelectedArtifactsInSelectedBuildGroup()
+{
+	using namespace UE::Zen::Build;
+	using namespace UE::BuildSelection::Internal;
+
+	if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
+	{
+		TArray<FBuildSelectionBuildGroupPtr> SelectedItems = BuildGroupListView->GetSelectedItems();
+		if (SelectedItems.Num() == 0)
+		{
+			return;
+		}
+
+		const TSharedPtr<FString> SelectedConfiguration = BuildArtifactSelection->GetSelectedConfiguration();
+		FName SelectedConfigurationName(NAME_None);
+		if (BuildArtifactSelection->HasArtifactConfigurations() && SelectedConfiguration && *SelectedConfiguration != TEXT("All"))
+		{
+			SelectedConfigurationName = FName(*SelectedConfiguration);
+		}
+		for (const FString& ArtifactForSelectedGroup : BuildArtifactSelection->GetSelectedArtifacts())
+		{
+			if (FArtifact* Artifact = SelectedItems[0]->NamedArtifacts.Find(ArtifactForSelectedGroup))
+			{
+				if ((SelectedConfigurationName != NAME_None) && !Artifact->Configurations.Contains(SelectedConfigurationName))
+				{
+					continue;
+				}
+
+				DownloadItem(*SelectedItems[0], ArtifactForSelectedGroup, *Artifact);
+			}
+		}
+	}
+}
+
+bool SBuildSelection::DownloadItem(const FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, FString&& DownloadSpecJSONContents, TArray<FString>&& PartNames)
+{
+	using namespace UE::Zen::Build;
+
+	TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get();
+	if (!ServiceInstance)
+	{
+		return false;
+	}
+
+	FString DestinationPlatformName = ArtifactName;
+	if (FCbFieldView CookPlatformField = Artifact.BuildRecord.Metadata["cookPlatform"]; CookPlatformField.HasValue() && !CookPlatformField.HasError())
+	{
+		DestinationPlatformName = *WriteToString<64>(CookPlatformField.AsString());
+	}
+
+	FName TargetPlatformName = NAME_None;
+	if (FCbFieldView PlatformField = Artifact.BuildRecord.Metadata["platform"]; PlatformField.HasValue() && !PlatformField.HasError())
+	{
+		TargetPlatformName = FName(PlatformField.AsString());
+	}
+
+	EBuildType BuildType = GetSelectedBuildType();
+	int BuildTypeIndex = (int)BuildType;
+	const bool bAppendBuildNameToDestination = bAppendBuildNameToDestinations[BuildTypeIndex];
+
+	FString TransferName = FString::Printf(TEXT("%s-%s"), *Group.DisplayName, *DestinationPlatformName);
+
+	if (BuildType == EBuildType::Oplog)
+	{
+		FString RootDir = FPaths::RootDir();
+		FString EngineDir = FPaths::EngineDir();
+		FString ProjectFilename = FUProjectDictionary::GetDefault().GetProjectPathForGame(**SelectedProject);
+
+		if (ProjectFilename.IsEmpty() && UserSelectedProjectDictionary)
+		{
+			RootDir = UserSelectedProjectDictionaryRootDir;
+			EngineDir = FPaths::Combine(RootDir, TEXT("Engine"));
+			ProjectFilename = UserSelectedProjectDictionary->GetProjectPathForGame(**SelectedProject);
+		}
+
+		if (ProjectFilename.IsEmpty() && FallbackProjectDictionary)
+		{
+			RootDir = FallbackProjectDictionaryRootDir;
+			EngineDir = FPaths::Combine(RootDir, TEXT("Engine"));
+			ProjectFilename = FallbackProjectDictionary->GetProjectPathForGame(**SelectedProject);
+		}
+		FString DestinationProjectId = GetEffectiveDestination();
+		FString DestinationOplogId = DestinationPlatformName;
+		if (bAppendBuildNameToDestination)
+		{
+			DestinationOplogId = FString::Printf(TEXT("%s.%s"), *DestinationOplogId, *SanitizeForZenId(Group.DisplayName));
+		}
+
+		FString HostOverride;
+		EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Clean;
+		PreOplogBuildTransfer.ExecuteIfBound(HostOverride, RequestFlags);
+
+		FBuildServiceInstance::FBuildTransfer BuildTransfer =
+			ServiceInstance->StartOplogBuildTransfer(
+				Artifact.BuildRecord.BuildId,
+				TransferName,
+				DestinationProjectId,
+				DestinationOplogId,
+				RootDir,
+				EngineDir,
+				ProjectFilename,
+				Group.Namespace,
+				Artifact.BuildRecord.BucketId,
+				TargetPlatformName,
+				HostOverride,
+				RequestFlags);
+		OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, Group.DisplayName, ArtifactName);
+	}
+	else
+	{
+		FString DestinationFolder;
+		if (bAppendBuildNameToDestination)
+		{
+			DestinationFolder = FPaths::Combine(GetEffectiveDestination(), SanitizeForPath(Group.DisplayName), DestinationPlatformName);
+		}
+		else
+		{
+			DestinationFolder = FPaths::Combine(GetEffectiveDestination(), DestinationPlatformName);
+		}
+
+		FString HostOverride;
+		EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Scavenge;
+		PreBuildTransfer.ExecuteIfBound(HostOverride, RequestFlags);
+
+		FBuildServiceInstance::FBuildTransfer BuildTransfer =
+			ServiceInstance->StartBuildTransfer(
+				Artifact.BuildRecord.BuildId,
+				TransferName,
+				DestinationFolder,
+				Group.Namespace,
+				Artifact.BuildRecord.BucketId,
+				DownloadSpecJSONContents.IsEmpty() ? UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter : FString(),
+				DownloadSpecJSONContents.IsEmpty() ? UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter : FString(),
+				MoveTemp(DownloadSpecJSONContents),
+				TArray<FString>(),
+				MoveTemp(PartNames),
+				HostOverride,
+				RequestFlags);
+		FString BuildTransferName = FString::Printf(TEXT("%s%s"), *Group.DisplayName, DownloadSpecJSONContents.IsEmpty() ? TEXT("") : TEXT("*"));
+		OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, BuildTransferName, ArtifactName);
+	}
+
+	return true;
+}
+
+void SBuildSelection::OnChooseDestinationDirectoryClicked()
 {
 	if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
 	{
@@ -1278,6 +1655,37 @@ void SBuildSelection::OnOpenDestinationDirectoryClicked()
 		{
 			SetUserSelectedDestination(NewDestination);
 		}
+	}
+}
+
+void SBuildSelection::OnChooseTransferFilterClicked()
+{
+	if (!FDialogCommands::IsRegistered())
+	{
+		FDialogCommands::Register();
+	}
+
+	EBuildType BuildType = GetSelectedBuildType();
+	int BuildTypeIndex = (int)BuildType;
+
+	TSharedRef<SBuildTransferFilters> TransferFilters = SNew(SBuildTransferFilters)
+		.IncludeFilter(MakeShared<FString>(UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter))
+		.ExcludeFilter(MakeShared<FString>(UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter));
+
+	TSharedRef<SCustomDialog> TransferFilterDialog = SNew(SCustomDialog)
+		.Title(FText(LOCTEXT("BuildTransferFiltersHeader", "Build Transfer Filter")))
+		.Content()
+		[
+			TransferFilters
+		]
+		.Buttons({
+			SCustomDialog::FButton(LOCTEXT("OK", "OK")),
+			SCustomDialog::FButton(LOCTEXT("Cancel", "Cancel"))
+	});
+
+	if (TransferFilterDialog->ShowModal() == 0)
+	{
+		SetUserSelectedTransferFilter(TransferFilters->GetIncludeFilter(), TransferFilters->GetExcludeFilter());
 	}
 }
 
@@ -1302,37 +1710,100 @@ TSharedRef<SWidget> SBuildSelection::GetBuildDestinationPanel()
 		.FillWidth(1.0f)
 		.VAlign(VAlign_Center)
 		[
-			SNew(SEditableTextBox)
-			.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
-			.MinDesiredWidth(200.0f)
-			.HintText_Lambda([this]()
-			{
-				return FText::FromString(GetDefaultDestination());
-			})
-			.Text_Lambda([this]()
-			{
-				return FText::FromString(GetUserSelectedDestination());
-			})
-			.OnTextCommitted_Lambda([this](const FText& Text, const ETextCommit::Type CommitType)
-			{
-				SetUserSelectedDestination(Text.ToString());
-			})
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.VAlign(VAlign_Top)
+			[
+				SNew(SBox)
+				.MaxDesiredWidth(500.0f)
+				[
+					SNew(SEditableTextBox)
+					.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
+					.MinDesiredWidth(200.0f)
+					.HintText_Lambda([this]()
+					{
+						return FText::FromString(GetDefaultDestination());
+					})
+					.Text_Lambda([this]()
+					{
+						return FText::FromString(GetUserSelectedDestination());
+					})
+					.OnTextCommitted_Lambda([this](const FText& Text, const ETextCommit::Type CommitType)
+					{
+						SetUserSelectedDestination(Text.ToString());
+					})
+				]
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.VAlign(VAlign_Top)
+			[
+				SNew(SEditableTextBox)
+				.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
+				.MinDesiredWidth(200.0f)
+				.IsReadOnly(true)
+				.Text_Lambda([this]()
+				{
+					EBuildType BuildType = GetSelectedBuildType();
+					int BuildTypeIndex = (int)BuildType;
+					if (!UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter.IsEmpty())
+					{
+						return FText::Format(LOCTEXT("BuildTransferFilter_IncludeAndExcludeFormat", "Incl: {0}, Excl: {1}"),
+							FText::FromString(UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter),
+							FText::FromString(UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter));
+					}
+					if (!UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter.IsEmpty())
+					{
+						return FText::FromString(UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter);
+					}
+					return LOCTEXT("BuildTransferFilter_DownloadAllFiles", "<All files>");
+				})
+			]
 		]
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.HAlign(HAlign_Right)
 		[
-			SNew(SButton)
-			.OnClicked_Lambda([this]()
-			{
-				OnOpenDestinationDirectoryClicked();
-				return FReply::Handled();
-			})
-			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.VAlign(VAlign_Top)
 			[
-				SNew(SImage)
-				.Image(FAppStyle::Get().GetBrush("Zen.BrowseContent"))
-				.ColorAndOpacity(FSlateColor::UseForeground())
+				SNew(SButton)
+				.OnClicked_Lambda([this]()
+				{
+					OnChooseDestinationDirectoryClicked();
+					return FReply::Handled();
+				})
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Zen.BrowseContent"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.VAlign(VAlign_Top)
+			[
+				SNew(SButton)
+				.ToolTipText(LOCTEXT("BuildSelection_ChooseTransferFilterTooltip", "Change what gets downloaded within builds."))
+				.OnClicked_Lambda([this]()
+				{
+					OnChooseTransferFilterClicked();
+					return FReply::Handled();
+				})
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Zen.Filter"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
 			]
 		]
 	]
@@ -1391,11 +1862,11 @@ TSharedRef<SWidget> SBuildSelection::GetBuildDestinationPanel()
 				int BuildTypeIndex = (int)BuildType;
 				if (InNewState == ECheckBoxState::Checked)
 				{
-					bAppendBuildNameToDestinations[BuildTypeIndex] = true;
+					SetUserSelectedAppendBuildNameToDestination(true);
 				}
 				else if (InNewState == ECheckBoxState::Unchecked)
 				{
-					bAppendBuildNameToDestinations[BuildTypeIndex] = false;
+					SetUserSelectedAppendBuildNameToDestination(false);
 				}
 			})
 		]
@@ -1415,14 +1886,14 @@ TSharedRef<SWidget> SBuildSelection::GetBuildDestinationPanel()
 					{
 						NewState = ECheckBoxState::Unchecked;
 					}
-					AppendBuildNameCheckbox->SetIsChecked(NewState);
+
 					if (NewState == ECheckBoxState::Checked)
 					{
-						bAppendBuildNameToDestinations[BuildTypeIndex] = true;
+						SetUserSelectedAppendBuildNameToDestination(true);
 					}
 					else if (NewState == ECheckBoxState::Unchecked)
 					{
-						bAppendBuildNameToDestinations[BuildTypeIndex] = false;
+						SetUserSelectedAppendBuildNameToDestination(false);
 					}
 					return FReply::Handled();
 				})
@@ -1612,7 +2083,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 			]
 		]
 
-		// Commit
+		// Text Filter
 		+SHorizontalBox::Slot()
 		.AutoWidth()
 		.FillWidth(1.0f)
@@ -1629,7 +2100,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 				SNew(STextBlock)
 				.ColorAndOpacity(TitleColor)
 				.Font(TitleFont)
-				.Text(LOCTEXT("BuildSelection_Commit", "Commit"))
+				.Text(LOCTEXT("BuildSelection_TextFilter", "Text Filter"))
 			]
 
 			+ SVerticalBox::Slot()
@@ -1640,21 +2111,19 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 			[
 				SNew(SEditableTextBox)
 				.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
-				.HintText_Lambda([this]()
-				{
-					return LOCTEXT("BuildSelection_AnyCommit", "Any");
-				})
 				.Text_Lambda([this]()
 				{
-					return FText::FromString(SelectedCommitFilter);
+					return FText::FromString(SelectedTextFilter);
 				})
 				.OnTextChanged_Lambda([this](const FText& Text)
 				{
-					SelectedCommitFilter = Text.ToString();
+					SelectedTextFilter = Text.ToString();
+					PostViewFilterChange();
 				})
 				.OnTextCommitted_Lambda([this](const FText& Text, const ETextCommit::Type CommitType)
 				{
-					SelectedCommitFilter = Text.ToString();
+					SelectedTextFilter = Text.ToString();
+					PostViewFilterChange();
 				})
 			]
 		]
@@ -1676,7 +2145,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 				SNew(STextBlock)
 				.ColorAndOpacity(TitleColor)
 				.Font(TitleFont)
-				.Text(LOCTEXT("BuildSelection_RequiredPlatforms", "Required Platforms"))
+				.Text(LOCTEXT("BuildSelection_PlatformFilters", "Platforms"))
 			]
 
 			+ SVerticalBox::Slot()
@@ -1685,12 +2154,56 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Top)
 			[
-				SAssignNew(RequiredPlatformsWidget, SMultiSelectComboBox)
+				SAssignNew(PlatformFiltersWidget, SMultiSelectComboBox)
 				.SelectValues(&PlatformList)
 				.OnCheckedValuesChanged_Lambda([this]()
 				{
 					RegenerateActivePlatformFilters();
-					ValidateBuildGroupSelection();
+					PostViewFilterChange();
+				})
+			]
+		]
+
+		// Include Preflights
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Top)
+		[
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(FMargin(ColumnMargin, RowMargin))
+			.VAlign(VAlign_Top)
+			[
+				SNew(STextBlock)
+				.ColorAndOpacity(TitleColor)
+				.Font(TitleFont)
+				.Text(LOCTEXT("BuildSelection_ShowPreflights", "Preflights"))
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(FMargin(ColumnMargin, RowMargin))
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Top)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this]
+				{
+					return bIncludePreflights ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState InNewState)
+				{
+					if (InNewState == ECheckBoxState::Checked)
+					{
+						SetIncludePreflights(true);
+					}
+					else if (InNewState == ECheckBoxState::Unchecked)
+					{
+						SetIncludePreflights(false);
+					}
 				})
 			]
 		]
@@ -1719,7 +2232,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 		.VAlign(VAlign_Fill)
 		[
 			SAssignNew(BuildGroupListView, SListView<FBuildSelectionBuildGroupPtr>)
-				.ListItemsSource(&BuildGroups)
+				.ListItemsSource(&PresentedBuildGroups)
 				.OnGenerateRow(this, &SBuildSelection::GenerateBuildGroupRow)
 				.OnSelectionChanged(this, &SBuildSelection::BuildGroupSelectionChanged)
 				.OnContextMenuOpening(this, &SBuildSelection::OnGetBuildGroupContextMenuContent)
@@ -1740,11 +2253,6 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 						.DefaultTooltip(LOCTEXT("BuildSelection_BuildGroupColCommitTooltip", "Commit/Changelist for the build"))
 						.FillWidth(0.10f).HAlignCell(HAlign_Center).HAlignHeader(HAlign_Center).VAlignCell(VAlign_Center)
 						.SortMode(this, &SBuildSelection::GetColumnSortMode, FBuildGroupIds::ColCommit)
-						.OnSort(this, &SBuildSelection::OnColumnSortModeChanged)
-					+ SHeaderRow::Column(FBuildGroupIds::ColSuffix).DefaultLabel(LOCTEXT("BuildSelection_BuildGroupColSuffix", "Suffix"))
-						.DefaultTooltip(LOCTEXT("BuildSelection_BuildGroupColSuffixTooltip", "Modifier on top of the commit/changelist for the build"))
-						.FillWidth(0.10f).HAlignCell(HAlign_Center).HAlignHeader(HAlign_Center).VAlignCell(VAlign_Center)
-						.SortMode(this, &SBuildSelection::GetColumnSortMode, FBuildGroupIds::ColSuffix)
 						.OnSort(this, &SBuildSelection::OnColumnSortModeChanged)
 					+ SHeaderRow::Column(FBuildGroupIds::ColCategory).DefaultLabel(LOCTEXT("BuildSelection_BuildGroupColCategory", "Category"))
 						.DefaultTooltip(LOCTEXT("BuildSelection_BuildGroupColCategoryTooltip", "Category for the build"))
@@ -1774,31 +2282,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 				{
 					return LOCTEXT("BuildSelection_ResultLoading", "Loading...");
 				}
-				int32 VisibleItemCount = 0;
-				if (ActivePlatformFilters.IsEmpty())
-				{
-					VisibleItemCount = BuildGroups.Num();
-				}
-				else
-				{
-					for (FBuildSelectionBuildGroupPtr BuildGroup : BuildGroups)
-					{
-						bool bHasAllRequiredPlatforms = true;
-						for (const FString& ActivePlatformFilter : ActivePlatformFilters)
-						{
-							if (!BuildGroup->PerPlatformBuilds.Contains(ActivePlatformFilter))
-							{
-								bHasAllRequiredPlatforms = false;
-								break;
-							}
-						}
-						if (bHasAllRequiredPlatforms)
-						{
-							VisibleItemCount++;
-						}
-					}
-				}
-				return FText::Format(LOCTEXT("BuildSelection_ResultDescription", "{0} {0}|plural(one=item,other=items)"), FText::AsNumber(VisibleItemCount));
+				return FText::Format(LOCTEXT("BuildSelection_ResultDescription", "{0} {0}|plural(one=item,other=items)"), FText::AsNumber(PresentedBuildGroups.Num()));
 			})
 	];
 
@@ -1808,7 +2292,6 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 	.HAlign(HAlign_Fill)
 	.VAlign(VAlign_Bottom)
 	[
-
 		SNew(SHorizontalBox)
 		.Visibility_Lambda([this]()
 		{
@@ -1816,30 +2299,27 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 		})
 		+SHorizontalBox::Slot()
 		.HAlign(HAlign_Left)
-		.FillWidth(0.5f)
 		[
-			SNew(SVerticalBox)
-			+SVerticalBox::Slot()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Top)
-			.AutoHeight()
+			SNew(SScrollBox)
+			.Orientation(EOrientation::Orient_Horizontal)
+			+ SScrollBox::Slot()
+			.FillSize(1.0f)
 			[
-				SNew(STextBlock)
-					.ColorAndOpacity(TitleColor)
-					.Font(TitleFont)
-					.Text(LOCTEXT("BuildSelection_AvailablePlatforms", "Available Platforms"))
-			]
-			+SVerticalBox::Slot()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Top)
-			.AutoHeight()
-			[
-				SAssignNew(SelectedGroupPlatformGrid, SGridPanel)
+				SAssignNew(BuildArtifactSelection, SBuildArtifactSelection)
+					.BuildServiceInstance(BuildServiceInstance)
+					.OnDownloadWithSpec_Lambda([this](const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, const FString& Spec, const TArray<FString>& PartNames)
+					{
+						TArray<FBuildSelectionBuildGroupPtr> SelectedItems = BuildGroupListView->GetSelectedItems();
+						if (SelectedItems.Num() > 0)
+						{
+							DownloadItem(*SelectedItems[0], ArtifactName, Artifact, FString(Spec), TArray<FString>(PartNames));
+						}
+					})
 			]
 		]
 		+SHorizontalBox::Slot()
 		.HAlign(HAlign_Right)
-		.FillWidth(0.5f)
+		.AutoWidth()
 		[
 			SNew(SVerticalBox)
 			+SVerticalBox::Slot()
@@ -1905,82 +2385,27 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 						return false;
 					}
 
-					for (const FString& PlatformForSelectedGroup : SelectedGroupSelectedPlatforms)
+					const TSharedPtr<FString> SelectedConfiguration = BuildArtifactSelection->GetSelectedConfiguration();
+					FName SelectedConfigurationName(NAME_None);
+					if (BuildArtifactSelection->HasArtifactConfigurations() && SelectedConfiguration && *SelectedConfiguration != TEXT("All"))
 					{
-						if (SelectedItems[0]->PerPlatformBuilds.Contains(PlatformForSelectedGroup))
+						SelectedConfigurationName = FName(*SelectedConfiguration);
+					}
+					for (const FString& ArtifactForSelectedGroup : BuildArtifactSelection->GetSelectedArtifacts())
+					{
+						if (FArtifact* FoundArtifact = SelectedItems[0]->NamedArtifacts.Find(ArtifactForSelectedGroup))
 						{
-							return true;
+							if ((SelectedConfigurationName == NAME_None) || FoundArtifact->Configurations.Contains(SelectedConfigurationName))
+							{
+								return true;
+							}
 						}
 					}
 					return false;
 				})
 				.OnClicked_Lambda([this]()
 				{
-					using namespace UE::Zen::Build;
-
-					if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
-					{
-						TArray<FBuildSelectionBuildGroupPtr> SelectedItems = BuildGroupListView->GetSelectedItems();
-						if (SelectedItems.Num() == 0)
-						{
-							return FReply::Handled();
-						}
-
-						for (const FString& PlatformForSelectedGroup : SelectedGroupSelectedPlatforms)
-						{
-							if (FBuildServiceInstance::FBuildRecord* BuildRecord = SelectedItems[0]->PerPlatformBuilds.Find(PlatformForSelectedGroup))
-							{
-								FString Bucket = FString::Printf(TEXT("%s.%s.%s.%s"), **SelectedProject, **SelectedBuildType, **SelectedStream, *PlatformForSelectedGroup);
-
-								FString DestinationPlatformName = PlatformForSelectedGroup;
-								if (FCbFieldView CookPlatformField = BuildRecord->Metadata["cookPlatform"]; CookPlatformField.HasValue() && !CookPlatformField.HasError())
-								{
-									DestinationPlatformName = *WriteToString<64>(CookPlatformField.AsString());
-								}
-
-								FName TargetPlatformName = NAME_None;
-								if (FCbFieldView PlatformField = BuildRecord->Metadata["platform"]; PlatformField.HasValue() && !PlatformField.HasError())
-								{
-									TargetPlatformName = FName(PlatformField.AsString());
-								}
-
-								EBuildType BuildType = GetSelectedBuildType();
-								int BuildTypeIndex = (int)BuildType;
-								const bool bAppendBuildNameToDestination = bAppendBuildNameToDestinations[BuildTypeIndex];
-
-								FString TransferName = FString::Printf(TEXT("%s-%s"), *SelectedItems[0]->DisplayName, *DestinationPlatformName);
-
-								if (BuildType == EBuildType::Oplog)
-								{
-									FString ProjectFilePath = FUProjectDictionary::GetDefault().GetProjectPathForGame(**SelectedProject);
-									FString DestinationProjectId = GetEffectiveDestination();
-									FString DestinationOplogId = DestinationPlatformName;
-									if (bAppendBuildNameToDestination)
-									{
-										DestinationOplogId = FString::Printf(TEXT("%s.%s"), *DestinationOplogId, *SanitizeForZenId(SelectedItems[0]->DisplayName));
-									}
-									FBuildServiceInstance::FBuildTransfer BuildTransfer =
-										ServiceInstance->StartOplogBuildTransfer(BuildRecord->BuildId, TransferName, DestinationProjectId, DestinationOplogId, ProjectFilePath, SelectedItems[0]->Namespace, Bucket, TargetPlatformName);
-									OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, PlatformForSelectedGroup);
-								}
-								else
-								{
-									FString DestinationFolder;
-									if (bAppendBuildNameToDestination)
-									{
-										DestinationFolder = FPaths::Combine(GetEffectiveDestination(), SanitizeForPath(SelectedItems[0]->DisplayName), DestinationPlatformName);
-									}
-									else
-									{
-										DestinationFolder = FPaths::Combine(GetEffectiveDestination(), DestinationPlatformName);
-									}
-									FBuildServiceInstance::FBuildTransfer BuildTransfer =
-										ServiceInstance->StartBuildTransfer(BuildRecord->BuildId, TransferName, DestinationFolder, SelectedItems[0]->Namespace, Bucket);
-									OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, PlatformForSelectedGroup);
-								}
-							}
-						}
-					}
+					DownloadSelectedArtifactsInSelectedBuildGroup();
 					return FReply::Handled();
 				})
 			]
@@ -2021,15 +2446,6 @@ SBuildGroupTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 					SNew(STextBlock).Text(FText::FromString(BuildGroup->CommitIdentifier))
 				];
 	}
-	else if (ColumnName == FBuildGroupIds::ColSuffix)
-	{
-		return SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.Padding(1.f,1.f)
-				[
-					SNew(STextBlock).Text(FText::FromString(BuildGroup->Suffix))
-				];
-	}
 	else if (ColumnName == FBuildGroupIds::ColCategory)
 	{
 		return SNew(SHorizontalBox)
@@ -2047,7 +2463,7 @@ SBuildGroupTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 				+ SHorizontalBox::Slot()
 				.Padding(1.f,1.f)
 				[
-					SNew(STextBlock).Text(FText::AsDateTime(BuildGroup->CreatedAt, EDateTimeStyle::Short))
+					SNew(STextBlock).Text(FText::AsDateTime(BuildGroup->CreatedAt, EDateTimeStyle::Short, EDateTimeStyle::Short, FString(), FInternationalization::Get().GetCulture(FPlatformMisc::GetDefaultLocale())))
 				];
 		}
 	}

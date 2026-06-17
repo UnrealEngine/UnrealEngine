@@ -14,19 +14,20 @@ namespace UnrealBuildTool
 	interface IUbaAgentCoordinatorScheduler
 	{
 		bool IsEmpty { get; }
-		double GetProcessWeightThatCanRunRemotelyNow();
+		void GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform);
 		bool AddClient(string ip, int port, string crypto = "");
+		bool DisableRemoteExecutionOnAgent(string agentName);
 	}
 
 	interface IUBAAgentCoordinator
 	{
 		DirectoryReference? GetUBARootDir();
 
-		Task InitAsync(UBAExecutor executor);
+		Task InitAsync(UBAExecutor executor, StatusUpdateAction updateStatus, CancellationToken cancellationToken);
 
 		UnrealBuildAcceleratorCacheConfig? RequestCacheServer(CancellationToken cancellationToken);
 
-		void Start(IUbaAgentCoordinatorScheduler scheduler, Func<LinkedAction, bool> canRunRemotely, StatusUpdateAction updateStatus);
+		void Start(IUbaAgentCoordinatorScheduler scheduler, Func<LinkedAction, bool> canRunRemotely);
 
 		void Stop();
 

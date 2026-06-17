@@ -39,6 +39,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "UEFreeImage.h"
 #include "XcodeProjectSettings.h"
+#include "ShaderPlatformConfigEditor.h"
 
 #define LOCTEXT_NAMESPACE "IOSTargetSettings"
 DEFINE_LOG_CATEGORY_STATIC(LogIOSTargetSettings, Log, All);
@@ -155,6 +156,7 @@ void FIOSTargetSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Det
 
 	AudioPluginWidgetManager.BuildAudioCategory(DetailLayout, FString(TEXT("IOS")));
 
+	UE::ShaderPlatformConfigEditor::AddShaderPlatformConfigsFromSettingsModule(DetailLayout, "IOSTargetPlatformSettings");
 }
 
 void FIOSTargetSettingsCustomization::OnSelect()
@@ -167,7 +169,7 @@ static void OnOutput(FString Message)
 {
 	OutputMessage += Message;
 	OutputMessage += "\n";
-	UE_LOG(LogTemp, Log, TEXT("%s"), *Message);
+	UE_LOGF(LogTemp, Log, "%ls", *Message);
 }
 
 void FIOSTargetSettingsCustomization::UpdateStatus()
@@ -402,7 +404,7 @@ void FIOSTargetSettingsCustomization::BuildPListSection(IDetailLayoutBuilder& De
 			]
 		];*/
 
-    ProvisionCategory.AddCustomRow(LOCTEXT("ModernXcodeSigningLabel", "ModernXcodeSigning"), false)
+    ProvisionCategory.AddCustomRow(LOCTEXT("ModernXcodeSigningLabel", "XcodeSigning"), false)
         .Visibility(UXcodeProjectSettings::ShouldDisableIOSSettings() ? EVisibility::Visible : EVisibility::Hidden)
         .WholeRowWidget
         .MinDesiredWidth(0.f)
@@ -410,7 +412,7 @@ void FIOSTargetSettingsCustomization::BuildPListSection(IDetailLayoutBuilder& De
         .HAlign(HAlign_Fill)
         [
             SNew( STextBlock )
-            .Text( LOCTEXT( "ModernXcodeSigningText", "While Modern Xcode is enabled, code signing is handled by \"Xcode Projects\" section") )
+            .Text( LOCTEXT( "ModernXcodeSigningText", "Code signing is handled by \"Xcode Projects\" section") )
             .AutoWrapText( true )
         ];
     
@@ -792,7 +794,8 @@ void FIOSTargetSettingsCustomization::BuildPListSection(IDetailLayoutBuilder& De
 
 	FSimpleDelegate OnUpdateShaderStandardWarning = FSimpleDelegate::CreateSP(this, &FIOSTargetSettingsCustomization::UpdateShaderStandardWarning);
 	FSimpleDelegate OnUpdateOSVersionWarning = FSimpleDelegate::CreateSP(this, &FIOSTargetSettingsCustomization::UpdateOSVersionWarning);
-	FSimpleDelegate OnEnableMetalMRT = FSimpleDelegate::CreateSP(this, &FIOSTargetSettingsCustomization::UpdateMetalMRTWarning);
+	FSimpleDelegate OnEnableMetalMobileSM5 = FSimpleDelegate::CreateSP(this, &FIOSTargetSettingsCustomization::UpdateMetalMobileWarning);
+	FSimpleDelegate OnEnableMetalMobileSM6 = FSimpleDelegate::CreateSP(this, &FIOSTargetSettingsCustomization::UpdateMetalMobileWarning);
 
 	SETUP_PLIST_PROP(BundleDisplayName, BundleCategory);
 	SETUP_PLIST_PROP(BundleName, BundleCategory);
@@ -809,9 +812,13 @@ void FIOSTargetSettingsCustomization::BuildPListSection(IDetailLayoutBuilder& De
 	
 	SETUP_PLIST_PROP(bSupportsMetal, RenderCategory);
 	
-	MRTPropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, bSupportsMetalMRT));
-	MRTPropertyHandle->SetOnPropertyValueChanged(OnEnableMetalMRT);
+	MRTPropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, bSupportsMetalMobileSM5));
+	MRTPropertyHandle->SetOnPropertyValueChanged(OnEnableMetalMobileSM5);
 	RenderCategory.AddProperty(MRTPropertyHandle);
+
+	SM6PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, bSupportsMetalMobileSM6));
+	SM6PropertyHandle->SetOnPropertyValueChanged(OnEnableMetalMobileSM6);
+	RenderCategory.AddProperty(SM6PropertyHandle);
 
 	SETUP_SOURCEONLY_PROP(bEnableRemoteNotificationsSupport, OnlineCategory)
 //	SETUP_SOURCEONLY_PROP(bAutomaticSigning, ProvisionCategory)
@@ -1373,7 +1380,7 @@ void FIOSTargetSettingsCustomization::FindRequiredFiles()
 #if PLATFORM_MAC
 	FString CmdExe = TEXT("/bin/sh");
 	FString ScriptPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Build/BatchFiles/RunDotnet.sh"));
-	FString IPPPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/DotNET/IOS/IPhonePackager.exe"));
+	FString IPPPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/DotNET/IOS/IPhonePackagerCLI.dll"));
 	FString CommandLine = FString::Printf(TEXT("\"%s\" \"%s\" certificates Engine -bundlename \"%s\""), *ScriptPath, *IPPPath, *(BundleIdentifier));
 #else
 	FString CmdExe = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/DotNET/IOS/IPhonePackager.exe"));
@@ -1430,9 +1437,9 @@ FReply FIOSTargetSettingsCustomization::OnInstallProvisionClicked()
 		FString DestName = FPaths::GetBaseFilename(ProvisionPath);
 		FString Path;
 #if PLATFORM_MAC
-		Path = FPlatformMisc::GetEnvironmentVariable(TEXT("HOME"));
-		FString Destination = FString::Printf(TEXT("\"%s/Library/MobileDevice/Provisioning Profiles/%s.mobileprovision\""), *Path, *DestName);
-		FString Destination2 = FString::Printf(TEXT("\"%s/Library/MobileDevice/Provisioning Profiles/%s.mobileprovision\""), *Path, FApp::GetProjectName());
+		Path = FString::Printf(TEXT("%s/Library/%s/Provisioning Profiles"), *FMacPlatformMisc::GetEnvironmentVariable(TEXT("HOME")), FPlatformMisc::XCodeVersionCompare(16, 0, 0) < 0 ? TEXT("MobileDevice") : TEXT("Developer/Xcode/UserData"));
+		FString Destination = FString::Printf(TEXT("\"%s/%s.mobileprovision\""), *Path, *DestName);
+		FString Destination2 = FString::Printf(TEXT("\"%s/%s.mobileprovision\""), *Path, FApp::GetProjectName());
 #else
 		Path = FPlatformMisc::GetEnvironmentVariable(TEXT("LOCALAPPDATA"));
 		FString Destination = FString::Printf(TEXT("%s\\Apple Computer\\MobileDevice\\Provisioning Profiles\\%s.mobileprovision"), *Path, *DestName);
@@ -1453,7 +1460,7 @@ FReply FIOSTargetSettingsCustomization::OnInstallProvisionClicked()
 #if PLATFORM_MAC
 		FString CmdExe = TEXT("/bin/sh");
 		FString ScriptPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Build/BatchFiles/RunDotnet.sh"));
-		FString IPPPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/DotNET/IOS/IPhonePackager.exe"));
+		FString IPPPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/DotNET/IOS/IPhonePackagerCLI.dll"));
 		FString CommandLine = FString::Printf(TEXT("\"%s\" \"%s\" Install Engine -project \"%s\" -provision \"%s\" -bundlename \"%s\""), *ScriptPath, *IPPPath, *ProjectPath, *ProvisionPath, *BundleIdentifier);
 #else
 		FString CmdExe = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/DotNET/IOS/IPhonePackager.exe"));
@@ -1568,7 +1575,7 @@ FReply FIOSTargetSettingsCustomization::OnInstallCertificateClicked()
 #if PLATFORM_MAC
 		FString CmdExe = TEXT("/bin/sh");
 		FString ScriptPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Build/BatchFiles/RunDotnet.sh"));
-		FString IPPPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/DotNET/IOS/IPhonePackager.exe"));
+		FString IPPPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/DotNET/IOS/IPhonePackagerCLI.dll"));
 		FString CommandLine = FString::Printf(TEXT("\"%s\" \"%s\" Install Engine -project \"%s\" -certificate \"%s\" -bundlename \"%s\""), *ScriptPath, *IPPPath, *ProjectPath, *CertPath, *BundleIdentifier);
 #else
 		FString CmdExe = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/DotNET/IOS/IPhonePackager.exe"));
@@ -1655,7 +1662,7 @@ FReply FIOSTargetSettingsCustomization::OnGenerateSSHKey(bool IsPrimary)
 
 	if (!FPaths::DirectoryExists(CwRsyncPath))
 	{
-		UE_LOG(LogIOSTargetSettings, Error, TEXT("cwRsync is not installed correctly"));
+		UE_LOGF(LogIOSTargetSettings, Error, "cwRsync is not installed correctly");
 	}
 
 	FString CygwinPath = TEXT("/cygdrive/") + FString(Path).Replace(TEXT(":"), TEXT("")).Replace(TEXT("\\"), TEXT("/"));
@@ -2074,10 +2081,15 @@ void FIOSTargetSettingsCustomization::UpdateOSVersionWarning()
 
     if (MRTPropertyHandle.IsValid() && ShaderVersionPropertyHandle.IsValid() && MinOSPropertyHandle.IsValid())
 	{
-		bool bMRTEnabled = false;
-		MRTPropertyHandle->GetValue(bMRTEnabled);
-		
-		if (bMRTEnabled)
+		bool bSM5Enabled = false;
+		bool bSM6Enabled = false;
+		MRTPropertyHandle->GetValue(bSM5Enabled);
+		if (SM6PropertyHandle.IsValid())
+		{
+			SM6PropertyHandle->GetValue(bSM6Enabled);
+		}
+
+		if (bSM5Enabled || bSM6Enabled)
 		{
 			if (EnumValue < (uint8)EIOSVersion::IOS_Minimum)
 			{
@@ -2105,14 +2117,19 @@ void FIOSTargetSettingsCustomization::UpdateOSVersionWarning()
     }
 }
 
-void FIOSTargetSettingsCustomization::UpdateMetalMRTWarning()
+void FIOSTargetSettingsCustomization::UpdateMetalMobileWarning()
 {
 	if (MRTPropertyHandle.IsValid() && ShaderVersionPropertyHandle.IsValid() && MinOSPropertyHandle.IsValid())
 	{
-		bool bMRTEnabled = false;
-		MRTPropertyHandle->GetValue(bMRTEnabled);
-		
-		if (bMRTEnabled)
+		bool bSM5Enabled = false;
+		bool bSM6Enabled = false;
+		MRTPropertyHandle->GetValue(bSM5Enabled);
+		if (SM6PropertyHandle.IsValid())
+		{
+			SM6PropertyHandle->GetValue(bSM6Enabled);
+		}
+
+		if (bSM5Enabled || bSM6Enabled)
 		{
 			uint8 EnumValue;
 			MinOSPropertyHandle->GetValue(EnumValue);
@@ -2120,7 +2137,7 @@ void FIOSTargetSettingsCustomization::UpdateMetalMRTWarning()
 			{
 				SetMinVersion((int32)EIOSVersion::IOS_Minimum);
 			}
-			
+
 			ShaderVersionPropertyHandle->GetValue(EnumValue);
 			if (EnumValue < (int32)EIOSMetalShaderStandard::IOSMetalSLStandard_2_4)
 			{

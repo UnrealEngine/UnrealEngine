@@ -11,15 +11,16 @@
 typedef  TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>> FAndroidHttpRequestJsonWriter;
 typedef  TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>> FAndroidHttpRequestJsonWriterFactory;
 
-const FString FAndroidPlatformBackgroundHttpRequest::URLKey = "URLs";
-const FString FAndroidPlatformBackgroundHttpRequest::RequestIDKey = "RequestID";
-const FString FAndroidPlatformBackgroundHttpRequest::DestinationLocationKey = "DestLocation";
-const FString FAndroidPlatformBackgroundHttpRequest::MaxRetryCountKey = "MaxRetryCount";
-const FString FAndroidPlatformBackgroundHttpRequest::IndividualURLRetryCountKey = "IndividualURLRetryCount";
-const FString FAndroidPlatformBackgroundHttpRequest::RequestPriorityKey = "RequestPriority";
-const FString FAndroidPlatformBackgroundHttpRequest::GroupIDKey = "GroupId";
-const FString FAndroidPlatformBackgroundHttpRequest::bHasCompletedKey = "bHasCompleted";
-const FString FAndroidPlatformBackgroundHttpRequest::bIsPausedKey = "bIsPaused";
+const FStringView FAndroidPlatformBackgroundHttpRequest::URLKey = TEXTVIEW("URLs");
+const FStringView FAndroidPlatformBackgroundHttpRequest::RequestIDKey = TEXTVIEW("RequestID");
+const FStringView FAndroidPlatformBackgroundHttpRequest::DestinationLocationKey = TEXTVIEW("DestLocation");
+const FStringView FAndroidPlatformBackgroundHttpRequest::MaxRetryCountKey = TEXTVIEW("MaxRetryCount");
+const FStringView FAndroidPlatformBackgroundHttpRequest::IndividualURLRetryCountKey = TEXTVIEW("IndividualURLRetryCount");
+const FStringView FAndroidPlatformBackgroundHttpRequest::RequestPriorityKey = TEXTVIEW("RequestPriority");
+const FStringView FAndroidPlatformBackgroundHttpRequest::GroupIDKey = TEXTVIEW("GroupId");
+const FStringView FAndroidPlatformBackgroundHttpRequest::bHasCompletedKey = TEXTVIEW("bHasCompleted");
+const FStringView FAndroidPlatformBackgroundHttpRequest::bIsPausedKey = TEXTVIEW("bIsPaused");
+const FStringView FAndroidPlatformBackgroundHttpRequest::TotalBytesNeededKey = TEXTVIEW("TotalBytesNeeded");
 
 FAndroidPlatformBackgroundHttpRequest::FAndroidPlatformBackgroundHttpRequest()
 	: bIsPaused(false)
@@ -58,6 +59,8 @@ void FAndroidPlatformBackgroundHttpRequest::ResumeRequest()
 
 FString FAndroidPlatformBackgroundHttpRequest::ToJSon() const
 {
+    DestinationLocation = GetDestinationLocation();
+    
 	FString JsonOutput;
 	TSharedRef<FAndroidHttpRequestJsonWriter> Writer = FAndroidHttpRequestJsonWriterFactory::Create(&JsonOutput);
 	Writer->WriteObjectStart();
@@ -65,7 +68,7 @@ FString FAndroidPlatformBackgroundHttpRequest::ToJSon() const
 		Writer->WriteValue(RequestIDKey, RequestID);
 		Writer->WriteValue(RequestPriorityKey, GetPriorityAsAndroidPriority());
 		Writer->WriteValue(MaxRetryCountKey, NumberOfTotalRetries);
-		Writer->WriteValue(DestinationLocationKey, GetDestinationLocation());
+		Writer->WriteValue(DestinationLocationKey, DestinationLocation);
 		
 		//Write this bool as either true/false so it can be parsed in JSON as a java Boolean object
 		const bool bIsCompletedCopy = FPlatformAtomics::AtomicRead(&bIsCompleted);
@@ -84,6 +87,8 @@ FString FAndroidPlatformBackgroundHttpRequest::ToJSon() const
 		//TODO: Should pull this from the .ini. See how we handle ApplePlatformBackgroundHttPManager::RetryResumeDataLimitSetting
 		static const int DefaultIndividualURLRetryCount = 3;
 		Writer->WriteValue(IndividualURLRetryCountKey, DefaultIndividualURLRetryCount);
+
+		Writer->WriteValue(TotalBytesNeededKey, GetExpectedResultSize());
 
 		Writer->WriteArrayStart(URLKey);
 		{
@@ -106,7 +111,7 @@ FString FAndroidPlatformBackgroundHttpRequest::GetDestinationLocation() const
 	if (URLList.Num() > 0)
 	{
 		const FString FirstURL = URLList[0];
-		return FBackgroundHttpModule::Get().GetBackgroundHttpManager()->GetTempFileLocationForURL(FirstURL);
+		return FBackgroundHttpModule::Get().GetBackgroundHttpManager()->GetTempFileLocationForURL(FirstURL, GetRequestID());
 	}
 
 	return TEXT("");
@@ -118,26 +123,22 @@ int FAndroidPlatformBackgroundHttpRequest::GetPriorityAsAndroidPriority() const
 	{
 		case EBackgroundHTTPPriority::High:
 			return 1;
-			break;
 
 		case EBackgroundHTTPPriority::Low:
 			return -1;
-			break;
 
 		case EBackgroundHTTPPriority::Normal:
 			return 0;
-			break;
 
 		default:
 			ensureAlwaysMsgf(false, TEXT("Missing EBackgroundHTTPPriority in GetPriorityAsAndroidPriority!"));
 			return 0;
-			break;
 	}
 }
 
 void FAndroidPlatformBackgroundHttpRequest::UpdateDownloadProgress(int64_t TotalDownloaded, int64_t DownloadedSinceLastUpdate)
 {
-	UE_LOG(LogBackgroundHttpRequest, VeryVerbose, TEXT("Request Update Progress -- RequestDebugID:%s | OldProgress:%lld | NewProgress:%lld | ProgressSinceLastUpdate:%lld"), *GetRequestID(), DownloadProgress, TotalDownloaded, DownloadedSinceLastUpdate);
+	UE_LOGF(LogBackgroundHttpRequest, VeryVerbose, "Request Update Progress -- RequestDebugID:%ls | OldProgress:%lld | NewProgress:%lld | ProgressSinceLastUpdate:%lld", *GetRequestID(), DownloadProgress, TotalDownloaded, DownloadedSinceLastUpdate);
 
 	FPlatformAtomics::AtomicStore(&DownloadProgress, TotalDownloaded);
 	FPlatformAtomics::InterlockedAdd(&DownloadProgressSinceLastUpdateSent, DownloadedSinceLastUpdate);
@@ -149,13 +150,13 @@ void FAndroidPlatformBackgroundHttpRequest::SendDownloadProgressUpdate()
 	//so that requestors don't have to worry about thread safety unexpectidly
 	ensureAlwaysMsgf(IsInGameThread(), TEXT("Called from un-expected thread! Potential error in an implementation of background downloads!"));
 
-	volatile int64 DownloadProgressCopy = FPlatformAtomics::AtomicRead(&DownloadProgress);
-
+	//Reset our DownloadProgressSinceLastUpdateSent to 0 now that we are sending a progress update
+	int64 DownloadProgressSinceLastUpdateSentCopy = FPlatformAtomics::InterlockedExchange(&DownloadProgressSinceLastUpdateSent, 0);
+	
 	//Don't send any updates if we haven't updated anything since we last sent an update
-	if (DownloadProgressCopy > 0)
+	if (DownloadProgressSinceLastUpdateSentCopy > 0)
 	{
-		//Reset our DownloadProgressSinceLastUpdateSent to 0 now that we are sending a progress update
-		volatile int64 DownloadProgressSinceLastUpdateSentCopy = FPlatformAtomics::InterlockedExchange(&DownloadProgressSinceLastUpdateSent, 0);
+		int64 DownloadProgressCopy = FPlatformAtomics::AtomicRead(&DownloadProgress);
 
 		OnProgressUpdated().ExecuteIfBound(SharedThis(this), DownloadProgressCopy, DownloadProgressSinceLastUpdateSentCopy);
 	}

@@ -15,15 +15,27 @@ public class ICU : ModuleRules
 
 	protected const string ICU53VersionString = "icu4c-53_1";
 	protected const string ICU64VersionString = "icu4c-64_1";
+	protected const string ICU78VersionString = "icu4c-78_1";
 
 	protected virtual string ICUVersion
 	{
 		get
 		{
-			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Apple) ||
-				Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) ||
-				Target.IsInPlatformGroup(UnrealPlatformGroup.Android) ||
-				Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
+			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
+			{
+				return ICU64VersionString;
+			}
+			else if (Target.Platform == UnrealTargetPlatform.Mac ||
+				Target.Platform == UnrealTargetPlatform.TVOS ||
+				Target.IsInPlatformGroup(UnrealPlatformGroup.IOS))
+			{
+				return ICU64VersionString;
+			}
+			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
+			{
+				return ICU64VersionString;
+			}
+			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 			{
 				return ICU64VersionString;
 			}
@@ -37,6 +49,7 @@ public class ICU : ModuleRules
 	{
 		get { return ""; }
 	}
+
 	protected virtual string ICUIncRootPath
 	{
 		get { return ModuleDirectory; }
@@ -75,6 +88,7 @@ public class ICU : ModuleRules
 			{
 				case ICU53VersionString: return Path.Combine(PlatformModuleDirectory, ICUVersion, PlatformName ?? ".");
 				case ICU64VersionString: return Path.Combine(PlatformModuleDirectory, ICUVersion, "lib", PlatformName ?? ".");
+				case ICU78VersionString: return Path.Combine(PlatformModuleDirectory, ICUVersion, "lib", PlatformName ?? ".");
 
 				default: throw new ArgumentException("Invalid ICU version");
 			}
@@ -94,9 +108,14 @@ public class ICU : ModuleRules
 
 		bool bNeedsDlls = false;
 		
+		// @TODOICU: Once all platforms are on version 78, replace these defines with ICU native version macros
 		if (ICUVersion == ICU64VersionString)
 		{
-			PublicDefinitions.Add("WITH_ICU_V64=1"); // TODO: Remove this once everything is using ICU 64
+			PublicDefinitions.Add("WITH_ICU_V64=1");
+		}
+		else if (ICUVersion == ICU78VersionString)
+		{
+			PublicDefinitions.Add("WITH_ICU_V78=1");
 		}
 
 		// Includes
@@ -105,15 +124,30 @@ public class ICU : ModuleRules
 		// Libs
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			string LibraryPath = Path.Combine(ICULibPath, "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName());
-			
-			if (Target.WindowsPlatform.Architecture == UnrealArch.Arm64)
+			string LibraryPath;
+			if (ICUVersion == ICU78VersionString)
 			{
-				LibraryPath = Path.Combine(LibraryPath, Target.Architecture.WindowsLibDir);
+				if (Target.WindowsPlatform.Compiler.IsClang())
+				{
+					LibraryPath = Path.Combine(ICULibPath, "Clang");
+				}
+				else
+				{
+					LibraryPath = Path.Combine(ICULibPath, Target.Architecture.WindowsLibDir);
+				}
 			}
-			else if (Target.WindowsPlatform.Compiler.IsClang())
+			else
 			{
-				LibraryPath = Path.Combine(ICULibPath, "Clang");
+				LibraryPath = Path.Combine(ICULibPath, "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName());
+
+				if (Target.WindowsPlatform.Architecture == UnrealArch.Arm64)
+				{
+					LibraryPath = Path.Combine(LibraryPath, Target.Architecture.WindowsLibDir);
+				}
+				else if (Target.WindowsPlatform.Compiler.IsClang())
+				{
+					LibraryPath = Path.Combine(ICULibPath, "Clang");
+				}
 			}
 			PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, UseDebugLibs ? "Debug" : "Release", "icu.lib"));
 		}
@@ -143,8 +177,16 @@ public class ICU : ModuleRules
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
-			string ICULibName = UseDebugLibs ? "libicud_fPIC.a" : "libicu_fPIC.a";
-			PublicAdditionalLibraries.Add(Path.Combine(ICULibPath, Target.Architecture.LinuxName, ICULibName));
+			if (ICUVersion == ICU78VersionString)
+			{
+				// ICU 78 layout: <linuxname>/<Release|Debug>/libicu.a
+				PublicAdditionalLibraries.Add(Path.Combine(ICULibPath, Target.Architecture.LinuxName, UseDebugLibs ? "Debug" : "Release", "libicu.a"));
+			}
+			else
+			{
+				string ICULibName = UseDebugLibs ? "libicud_fPIC.a" : "libicu_fPIC.a";
+				PublicAdditionalLibraries.Add(Path.Combine(ICULibPath, Target.Architecture.LinuxName, ICULibName));
+			}
 		}
 
 		// DLL Definitions

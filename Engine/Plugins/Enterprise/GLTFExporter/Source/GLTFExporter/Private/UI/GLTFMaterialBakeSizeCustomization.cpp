@@ -6,7 +6,7 @@
 #include "UserData/GLTFMaterialUserData.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableText.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "DetailWidgetRow.h"
 #include "IPropertyUtilities.h"
 #include "Modules/ModuleManager.h"
@@ -36,7 +36,7 @@ TSharedRef<IPropertyTypeCustomization> FGLTFMaterialBakeSizeCustomization::MakeI
 
 void FGLTFMaterialBakeSizeCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
-	UE_LOG(LogTemp, Warning, TEXT("FGLTFMaterialBakeSettingsDetails: %s"), *FGLTFMaterialBakeSize::StaticStruct()->GetName());
+	UE_LOGF(LogTemp, Warning, "FGLTFMaterialBakeSettingsDetails: %ls", *FGLTFMaterialBakeSize::StaticStruct()->GetName());
 	StructPropertyHandle = PropertyHandle;
 
 	UStruct* Struct = FGLTFMaterialBakeSize::StaticStruct();

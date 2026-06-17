@@ -1,28 +1,30 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DefaultButton, FontIcon, IconButton, mergeStyleSets, Modal, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, Spinner, SpinnerSize, IContextualMenuItem, IContextualMenuProps, IComboBoxOption } from "@fluentui/react";
+import { DefaultButton, FontIcon, IconButton, mergeStyleSets, Modal, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, Spinner, SpinnerSize, IComboBoxOption, Link } from "@fluentui/react";
 import { useState, useEffect, useCallback, memo } from "react";
 import { observer } from "mobx-react-lite";
-import { TestDataHandler, TestNameRef, MetadataRef, TestSessionStatus, TestSessionResult, TestStatus } from "./testData";
+import { TestDataHandler, TestNameRef, MetadataRef, TestSessionStatus, TestSessionResult, TestStatus, TestTagRef } from "./testData";
 import { TestOutcome } from './api';
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime } from "horde/base/utilities/timeUtils";
 import { getHordeStyling } from "horde/styles/Styles";
 import { projectStore } from 'horde/backend/ProjectStore';
-import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStreamOptions, getStatusColors } from "./testAutomationCommon";
+import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStatusColors, statusTexts, getTestUniqueMetaIdentifiers, StreamSelector, styles, TestViewType, testViewIcons } from "./testAutomationCommon";
 import { TestHistoryGraph } from "./testHistoryGraph";
+import { StoreKey, userStorage } from "./testAutomationUserStorage";
 
 type SessionCallback = (session: TestSessionResult) => void;
 type HistorySessionCallback = (test: TestNameRef, onClick: SessionCallback) => void;
 
-const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: string, handler: TestDataHandler, onClick: SessionCallback, commonMetaKeys?: string[], selectedMetaKeys?: string[]}> = ({ test, stream, handler, onClick, commonMetaKeys, selectedMetaKeys }) => {
+export const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: string, handler: TestDataHandler, onClick: SessionCallback, commonMetaKeys?: string[], selectedMetaKeys?: string[]}> = ({ test, stream, handler, onClick, commonMetaKeys, selectedMetaKeys }) => {
     const [container, setContainer] = useState<HTMLDivElement | null>(null);
     const [state, setState] = useState<{ graph?: TestHistoryGraph }>({});
 
     useEffect(() => {
         const graph = new TestHistoryGraph(test, stream, handler, commonMetaKeys, onClick);
         setState({ graph: graph });
-    }, []);
+        return () => graph.cleanupCallback();
+    }, [commonMetaKeys]);
 
     useEffect(() => {
         // refresh on meta selection update
@@ -51,33 +53,25 @@ const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: string, hand
             </Stack>
 }
 
-const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string, disabled?: boolean }> = memo(({ streams, onClick, selected, disabled }) => {
-    const menuProps: IContextualMenuProps = getStreamOptions(streams, onClick, selected);
-    return <DefaultButton
-                style={{ height: 22, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0 }}
-                menuProps={menuProps}
-                text={selected? projectStore.streamById(selected)?.fullname ?? selected : "Compare stream"}
-                disabled={disabled}
-            />
-});
-
 export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHandler, onClick: SessionCallback  }> = observer(({ test, handler, onClick }) => {
 
     const { hordeClasses } = getHordeStyling();
-    const [streams, setStreams] = useState<{current: string, toCompare?: string}>({current: handler.stream!});
+    const [streams, setStreams] = useState<{current: string, toCompare?: string}>({current: handler.stream!, toCompare: userStorage.getItem(StoreKey.HistoryToCompare, () => undefined)});
     const [selectedMeta, setSelectedMeta] = useState<Set<string>>(new Set());
 
     handler.subscribeToSubQueryLoading();
 
     const onClickStream = useCallback((targetStream: string) => {
-        setStreams({...streams, toCompare: undefined});
+        setStreams(prev => ({...prev, toCompare: undefined}));
         handler.query(targetStream, true)
             .catch((reason) => console.error(reason))
-            .finally(() => setStreams({...streams, toCompare: targetStream}));
-    }, [streams]);
+            .finally(() => {
+                setStreams(prev => ({...prev, toCompare: targetStream}));
+                userStorage.setItem(StoreKey.HistoryToCompare, targetStream);
+            });
+    }, []);
 
     const availableStreams = handler.availableStreams.filter((s) => s !== streams.current);
-    let anyFailed = false;
 
     // collecting metadata
     let metadataSet = new Set(handler.getStatusStream(streams.current)!.tests.get(test)!.getMetadata());
@@ -97,31 +91,23 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
         .map((meta) => ({key: meta.id, text: meta.getValuesExcept(commonMetaKeys).join(' / ')}))
         .toArray().sort((a, b) => a.text.localeCompare(b.text));
 
-    const scolors = getStatusColors();
     const streamViews = (!!availableStreams.length? [streams.current, streams.toCompare] : [streams.current]).map(stream => {
 
         const streamName = projectStore.streamById(stream)?.fullname ?? stream;
 
-        let anyMetaFailed = false;
         const status = stream && handler.getStatusStream(stream)?.tests.get(test);
-        if (!!status) {
-            for (const [, lastMetaSession] of status!.getMetadataLastSessions()) {
-                if (lastMetaSession?.outcome !== TestOutcome.Success) {
-                    anyMetaFailed = true;
-                    anyFailed = true;
-                }
-            }
-        }
 
         return <Stack key={`test_history_view_${stream}_${test.id}`}>
                 { !!stream &&
-                    <Stack horizontal>
-                        <Stack className="horde-no-darktheme" style={{ paddingTop: 2, paddingRight: 3 }}>
-                            <FontIcon style={{ fontSize: 11, color: !!status? anyMetaFailed ? scolors.get(StatusColor.Failure)! : scolors.get(StatusColor.Success)! : scolors.get(StatusColor.Unspecified) }} iconName="Square" />
-                        </Stack>
-                        <Stack>
-                            <Text style={{ fontSize: 11 }}>{streamName}</Text>
-                        </Stack>
+                    <Stack style={{width: 200}}>
+                        { stream === streams.current &&
+                            <Stack style={styles.streamBadge} horizontalAlign="center">
+                                <Text variant="small">{streamName}</Text>
+                            </Stack>
+                        }
+                        { stream !== streams.current &&
+                            <StreamSelector streams={availableStreams} selected={streams.toCompare} onClick={onClickStream} />
+                        }
                     </Stack>
                 }
                 { !!status &&
@@ -145,30 +131,35 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
     return <Stack>
             <Stack className={hordeClasses.raised}>
                 <Stack>
-                    <Stack horizontal>
-                        <Stack className="horde-no-darktheme" style={{ paddingTop: 3, paddingRight: 4 }}>
-                            <FontIcon style={{ color: anyFailed ? scolors.get(StatusColor.Failure)! : scolors.get(StatusColor.Success)! }} iconName="Square" />
-                        </Stack>
+                    <Stack horizontal tokens={{childrenGap: 10}}>
                         <Stack>
                             <Text style={{ fontFamily: "Horde Open Sans Semibold" }} variant='medium'>{name}</Text>
                         </Stack>
+                        <Link style={{padding: '0px 5px'}} title="open test health view" onClick={() => {
+                                handler.setSearchParam('view', TestViewType.Health);
+                                handler.setSearchParam('health', test.id);
+                            }}>
+                            <FontIcon iconName={testViewIcons.get(TestViewType.Health)} style={{fontSize: 15, paddingRight: 4}} />
+                        </Link>
                     </Stack>
                 </Stack>
                 <Stack horizontal tokens={{childrenGap: 15}} style={{ paddingBottom: 12, paddingTop: 5 }}>
                     <Stack style={{ width: 170 }}>
-                        <MultiOptionChooser style={{height: 22, fontSize: 11}} placeholder="Filter by metadata"
+                        <MultiOptionChooser style={{height: 24, fontSize: 11}} placeholder="Filter by metadata"
                             options={metaOptions} initialSelection={selectedMeta.keys().toArray()} disabled={metaOptions.length <= 1}
                             updateKeys={(keys) => setSelectedMeta(new Set(keys))} />
-                    </Stack>
-                    <Stack>
-                        <StreamSelector streams={availableStreams} selected={streams.toCompare} disabled={availableStreams.length === 0} onClick={onClickStream} />
                     </Stack>
                 </Stack>
                 <Stack style={{ paddingLeft: 12 }} tokens={{ childrenGap: 4 }}>
                     {streamViews}
+                    {!handler.subQueryLoading && !streams.toCompare &&
+                        <Stack style={{width: 200, margin: 0}}>
+                            <StreamSelector streams={availableStreams} selected={streams.toCompare} disabled={availableStreams.length === 0} onClick={onClickStream} />
+                        </Stack>
+                    }
                 </Stack>
                 {handler.subQueryLoading &&
-                    <Stack horizontalAlign='center' style={{ padding: 12}} tokens={{ childrenGap: 10 }}>
+                    <Stack horizontalAlign='center' horizontal style={{...styles.streamBadge, marginLeft: 12, cursor: 'default' }} tokens={{ childrenGap: 10 }}>
                         <Text style={{ fontSize: 12 }}>Loading Data</Text>
                         <Spinner size={SpinnerSize.small} />
                     </Stack>
@@ -199,7 +190,12 @@ const TestHistoryModal: React.FC<{ test: TestNameRef, handler: TestDataHandler, 
 }
 
 const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, TestSessionResult][], metaKeyMask: string[] | undefined, handler: TestDataHandler, onDetailsClick: SessionCallback, onHistoryClick: HistorySessionCallback }> = memo(({ test, sessions, metaKeyMask, handler, onDetailsClick, onHistoryClick }) => {
-    const [expanded, setExpanded] = useState(false);
+    const [expanded, setExpanded] = useState(userStorage.getItem(StoreKey.SummaryExpandedCards, () => new Map<string, boolean>()).get(test) ?? false);
+
+    const expandCard = useCallback((bExpand) => {
+        userStorage.getItem(StoreKey.SummaryExpandedCards).set(test, bExpand);
+        setExpanded(bExpand);
+    }, [test]);
  
     const { hordeClasses, modeColors } = getHordeStyling();
     const statusColors = getStatusColors();
@@ -302,19 +298,19 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
     const testStack: StatusBarStack[] = [
         {
             value: testUnspecifiedFactor * 100,
-            title: "Unspecified",
+            title: statusTexts.get(TestOutcome.Unspecified),
             color: statusColors.get(StatusColor.Unspecified)!,
             stripes: true
         },
         {
             value: testFailedFactor * 100,
-            title: "Failure",
+            title: statusTexts.get(TestOutcome.Failure),
             color: statusColors.get(StatusColor.Failure)!,
             stripes: true
         }
     ]
  
-    return <Stack className={hordeClasses.raised} style={{ cursor: "pointer", height: "fit-content", backgroundColor: dashboard.darktheme ? "#242729" : modeColors.background, padding: 12, width: 332 }} onClick={() => setExpanded(!expanded)}>
+    return <Stack className={hordeClasses.raised} style={{ cursor: "pointer", height: "fit-content", backgroundColor: dashboard.darktheme ? "#242729" : modeColors.background, padding: 12, width: 335 }} onClick={() => expandCard(!expanded)}>
             <Stack horizontal verticalAlign="center" >
                 <Stack className="horde-no-darktheme" style={{ paddingTop: 1, paddingRight: 4 }}>
                     <FontIcon style={{ fontSize: 13 }} iconName={expanded ? "ChevronDown" : "ChevronRight"} />
@@ -323,20 +319,29 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
                     <Text style={{maxWidth: 240, fontWeight: 600, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}  title={`${test.name} - ${commonMetaString}`}>{test.name}{maskMetaString && <span style={{fontSize: 11}}> - {maskMetaString}</span>}</Text>
                 </Stack>
         
-                <Stack grow />
+                <Stack grow />        
         
                 <Stack horizontalAlign="end">
-                    <DefaultButton style={{ minWidth: 52, fontSize: 10, padding: 0, height: 18 }} onClick={(ev) => {
+                    <DefaultButton style={{ minWidth: 25, fontSize: 10, padding: 1, height: 20 }} title="Grid Phase view" onClick={(ev) => {
+                        ev.stopPropagation();
+                        handler.setSearchParam('grid', test.id);
+                    }}><FontIcon style={{ fontSize: 15 }} iconName="TimelineMatrixView"/></DefaultButton>
+                </Stack>
+
+                <Stack horizontalAlign="end">
+                    <DefaultButton style={{ minWidth: 25, fontSize: 10, padding: 1, height: 20 }} title="History view" onClick={(ev) => {
                         ev.stopPropagation();
                         onHistoryClick(test, onDetailsClick);
-                    }}>History</DefaultButton>
+                    }}><FontIcon style={{ fontSize: 15 }} iconName="Timeline"/></DefaultButton>
                 </Stack>
             </Stack>
-            <Stack>
-                <Stack style={{ paddingTop: 4 }}>
-                    {StatusBar(testStack, 308, 10, statusColors.get(StatusColor.Success)!, { margin: '3px !important' })}
-                </Stack>        
-            </Stack>
+            <Stack style={{ paddingTop: 4 }}>
+                {StatusBar(testStack, 308, 10, statusColors.get(StatusColor.Success)!, { margin: '3px !important' })}
+                <Stack horizontal style={{marginLeft: '5px'}} tokens={{childrenGap: 3}}>                    
+                    {!!testUnspecified && <Text variant="xSmall" style={{color: statusColors.get(StatusColor.Unspecified), minWidth: `${testUnspecifiedFactor*100}%`}} title={`${testUnspecified} ${statusTexts.get(TestOutcome.Unspecified)}`}> {testUnspecified}</Text>}
+                    {!!testFailed && <Text variant="xSmall" style={{color: statusColors.get(StatusColor.Failure), minWidth: `${testFailedFactor*100}%`}} title={`${testFailed} ${statusTexts.get(TestOutcome.Failure)}`}> {testFailed}</Text>}
+                </Stack>
+            </Stack>        
             {!!expanded &&
                 <Stack style={{ paddingLeft: 8 }} tokens={{ childrenGap: 4 }}>
                     {metaElements}
@@ -345,18 +350,19 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
             </Stack>
 });
 
-const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestNameRef[], handler: TestDataHandler): [[TestNameRef, [MetadataRef, TestSessionStatus][]][], Map<string, string[]>] => {
+const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestNameRef[], selectedTags: TestTagRef[] | undefined, handler: TestDataHandler): [[TestNameRef, [MetadataRef, TestSessionStatus][]][], [TestNameRef, [MetadataRef, TestSessionStatus][]][], Map<string, string[]>] => {
     const filteredMetadata = handler.filteredMetadata;
 
     const testMeta: Map<string, [TestNameRef, MetadataRef[]][]> = new Map();
 
     const failing: [TestNameRef, [MetadataRef, TestSessionStatus][]][] = [];
     const passing: [TestNameRef, [MetadataRef, TestSessionStatus][]][] = [];
+    const testFailureCount: Map<TestNameRef, number> = new Map();
 
     filteredTests.forEach(test => {
         // sort by failed
         const status = testStatus!.tests.get(test)!;
-        let anyFailed = false;
+        let totalFailureCount = 0;
 
         const metaRefs: MetadataRef[] = [];
         const testRefMeta: [TestNameRef, MetadataRef[]][] = testMeta.get(test.name) ?? testMeta.set(test.name, []).get(test.name)!;
@@ -371,34 +377,33 @@ const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestN
             const session = metaStatus.getLastSession();
             if (!session) return;
 
+            if (!!selectedTags && !metaStatus.includeTags(selectedTags)) {
+                // skip if it filters by tags and no tag match
+                return;
+            }
+
             const outcome = session.outcome;
             if ( outcome === TestOutcome.Failure || outcome === TestOutcome.Unspecified ) {
-                anyFailed = true;
+                totalFailureCount += session.phasesFailedCount + session.phasesUnspecifiedCount;
             }
 
             metaResults.push([meta, metaStatus]);
             metaRefs.push(meta);
         });
 
-        if (anyFailed) {
+        if (totalFailureCount > 0) {
             failing.push([test, metaResults]);
+            testFailureCount.set(test, totalFailureCount);
         } else {
             passing.push([test, metaResults]);
         }
     });
 
-    // Convoluted way to get unique meta identifier for each test with the same name
-    const testMetaKeys = new Map(testMeta.entries().filter(([, testRefs]) => testRefs.length > 1).map(([testName, testRefs]) => {
-        const testCommonKeys: string[][] = testRefs.map(([, metaRefs]) => MetadataRef.identifyCommonKeys(metaRefs));
-        const commonKeys: string[] = MetadataRef.identifyCommonKeys(testRefs.map(([, metaRefs]) => metaRefs).flat());
-        const uniqueKeys = testCommonKeys.reduce(
-            (current, testCommonKey) => current.filter((key) => testCommonKey.filter(k => !commonKeys.includes(k)).includes(key)),
-            testCommonKeys.shift() ?? []
-        );
-        return [testName, uniqueKeys];
-    }));
+    const testMetaKeys = getTestUniqueMetaIdentifiers(testMeta);
 
-    return [[...failing, ...passing], testMetaKeys];
+    failing.sort(([testA, ], [testB, ]) => testFailureCount.get(testB)! - testFailureCount.get(testA)!);
+
+    return [failing, passing, testMetaKeys];
 }
 
 export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler }) => {
@@ -427,9 +432,11 @@ export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler })
         return null;
     }
 
-    const [testSessions, testMetaKeys] = filterSessionsWithMetaMask(testStatus, filteredTests, handler);
+    const selectedTags = handler.selectedTags;
 
-    const tests = testSessions.map(([test, sessions]) => {
+    const [failingTestSessions, passingTestSessions, testMetaKeys] = filterSessionsWithMetaMask(testStatus, filteredTests, selectedTags, handler);
+
+    const testSummaryTemplate =([test, sessions]) => {
 
         if (searchTestId && !historyState.test && test.id === searchTestId) {
             historyState.test = test;
@@ -447,11 +454,14 @@ export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler })
                     onDetailsClick={onDetailsClick}
                 />
 
-    });
+    }
+
+    const failingTests = failingTestSessions.map(testSummaryTemplate);
+    const passingTests = passingTestSessions.map(testSummaryTemplate);
 
     const { hordeClasses } = getHordeStyling();
 
-    return <Stack className={hordeClasses.raised}>
+    return <Stack>
             {!!historyState.test &&
                 <TestHistoryModal
                     test={historyState.test}
@@ -463,15 +473,35 @@ export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler })
                     onDetailsClick={historyState.onClick!}
                 />
             }
-            <Stack style={{ paddingBottom: 12 }}>
-                <Stack>
-                    <Text style={{ fontFamily: "Horde Open Sans Semibold" }} variant='medium'>Latest Test Results</Text>
-                </Stack>
-            </Stack>
-            <Stack style={{ paddingLeft: 12 }} tokens={{ childrenGap: 4 }}>
-                <Stack wrap horizontal style={{ width: "100%" }} tokens={{ childrenGap: 12 }}>
-                    {tests}
-                </Stack>
+            <Stack tokens={{childrenGap: 12}}>
+                {failingTests.length > 0 &&
+                    <Stack className={hordeClasses.raised}>
+                        <Stack style={{ paddingBottom: 12 }}>
+                            <Stack>
+                                <Text style={{ fontFamily: "Horde Open Sans Semibold" }} variant='medium'>Latest Failing Test Results</Text>
+                            </Stack>
+                        </Stack>
+                        <Stack style={{ paddingLeft: 12 }} tokens={{ childrenGap: 4 }}>
+                            <Stack wrap horizontal style={{ width: "100%" }} tokens={{ childrenGap: 12 }}>
+                                {failingTests}
+                            </Stack>
+                        </Stack>
+                    </Stack>
+                }
+                {passingTests.length > 0 &&
+                    <Stack className={hordeClasses.raised}>
+                        <Stack style={{ paddingBottom: 12 }}>
+                            <Stack>
+                                <Text style={{ fontFamily: "Horde Open Sans Semibold" }} variant='medium'>Latest Passing Test Results</Text>
+                            </Stack>
+                        </Stack>
+                        <Stack style={{ paddingLeft: 12 }} tokens={{ childrenGap: 4 }}>
+                            <Stack wrap horizontal style={{ width: "100%" }} tokens={{ childrenGap: 12 }}>
+                                {passingTests}
+                            </Stack>
+                        </Stack>
+                    </Stack>
+                }
             </Stack>
         </Stack>
 }

@@ -1,317 +1,104 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaEvent.h"
+#include "UbaDefinitions.h"
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 #include "UbaSynchronization.h"
-
-#if !PLATFORM_WINDOWS
-#include <sys/time.h>
-#include <new>
-#endif
 
 #define UBA_TEST_WAIT_QUALITY 0
 
 namespace uba
 {
-#if !PLATFORM_WINDOWS
-
-	u64 GetMonoticTimeNs();
-
-	struct EventImpl
+	struct ResetTypeWithPadding
 	{
-		EventImpl() = default;
-		~EventImpl() { Destroy(); }
-
-		bool Create(bool mr, bool shared = false)
-		{
-			static_assert(Atomic<u32>::is_always_lock_free, "atomic<T> not lock free, can't work in shared mem");
-			static_assert(Atomic<TriggerType>::is_always_lock_free, "atomic<T> not lock free, can't work in shared mem");
-			static_assert(Atomic<bool>::is_always_lock_free, "atomic<T> not lock free, can't work in shared mem");
-
-			UBA_ASSERTF(!m_initialized, "Can't create already created Event");
-			m_manualReset = mr;
-
-			pthread_mutexattr_t attrmutex;
-			if (pthread_mutexattr_init(&attrmutex) != 0)
-			{
-				UBA_ASSERTF(false, "pthread_mutexattr_init failed");
-				return false;
-			}
-
-			if (shared)
-			{
-				if (pthread_mutexattr_setpshared(&attrmutex, PTHREAD_PROCESS_SHARED) != 0)
-				{
-					UBA_ASSERTF(false, "pthread_mutexattr_setpshared failed");
-					return false;
-				}
-				#if PLATFORM_LINUX
-				if (pthread_mutexattr_setrobust(&attrmutex, PTHREAD_MUTEX_ROBUST) != 0)
-				{
-					UBA_ASSERTF(false, "pthread_mutexattr_setrobust failed");
-					return false;
-				}
-				#endif
-			}
-
-			if (pthread_mutex_init(&m_mutex, &attrmutex) != 0)
-			{
-				UBA_ASSERTF(false, "pthread_mutex_init failed");
-				return false;
-			}
-			pthread_mutexattr_destroy(&attrmutex);
-
-			pthread_condattr_t attrcond;
-			if (pthread_condattr_init(&attrcond) != 0)
-			{
-				UBA_ASSERTF(false, "pthread_condattr_init failed");
-				return false;
-			}
-
-			#if PLATFORM_LINUX
-			if (pthread_condattr_setclock(&attrcond, CLOCK_MONOTONIC) != 0)
-			{
-				UBA_ASSERTF(false, "pthread_condattr_setclock failed");
-				return false;
-			}
-			#endif
-
-			if (shared)
-			{
-				if (pthread_condattr_setpshared(&attrcond, PTHREAD_PROCESS_SHARED) != 0)
-				{
-					UBA_ASSERTF(false, "pthread_condattr_setpshared failed");
-					return false;
-				}
-			}
-
-			if (pthread_cond_init(&m_condition, &attrcond) != 0)
-			{
-				UBA_ASSERTF(false, "pthread_cond_init failed");
-				pthread_mutex_destroy(&m_mutex);
-				return false;
-			}
-			pthread_condattr_destroy(&attrcond);
-
-			m_initialized = true;
-			return true;
-		}
-
-		void Destroy()
-		{
-			if (!m_initialized)
-				return;
-
-			LockEventMutex();
-			m_manualReset = true;
-			UnlockEventMutex();
-			Set();
-
-			LockEventMutex();
-			m_initialized = false;
-			while (m_waitingThreads)
-			{
-				UnlockEventMutex();
-				LockEventMutex();
-			}
-
-			pthread_cond_destroy(&m_condition);
-			UnlockEventMutex();
-			pthread_mutex_destroy(&m_mutex);
-		}
-
-		void Set()
-		{
-			if (!m_initialized)
-				return;
-			LockEventMutex();
-
-			if (m_manualReset)
-			{
-				m_triggered = TriggerType_All;
-				if (pthread_cond_broadcast(&m_condition) != 0)
-					UBA_ASSERTF(false, "pthread_cond_broadcast failed");
-			}
-			else
-			{
-				m_triggered = TriggerType_One;
-				if (pthread_cond_signal(&m_condition) != 0)  // may release multiple threads anyhow!
-					UBA_ASSERTF(false, "pthread_cond_signal failed");
-			}
-
-			UnlockEventMutex();
-		}
-
-		void Reset()
-		{
-			if (!m_initialized)
-				return;
-			LockEventMutex();
-			m_triggered = TriggerType_None;
-			UnlockEventMutex();
-		}
-
-		inline u64 ToNanoSeconds(const struct timespec& ts)
-		{
-			return u64(ts.tv_sec)*1'000'000'000 + ts.tv_nsec;
-		}
-
-		inline struct timespec ToTimeSpec(u64 nanoSeconds)
-		{
-			struct timespec ts;
-			ts.tv_sec = nanoSeconds / 1'000'000'000;
-			ts.tv_nsec = nanoSeconds % 1'000'000'000;
-			return ts;
-		}
-
-		bool IsCreated()
-		{
-			return m_initialized;
-		}
-
-		bool IsSet(u32 timeoutMs = ~0u)
-		{
-			if (!m_initialized)
-				return false;
-
-			u64 startTimeNs = 0;
-
-			// We need to know the start time if we're going to do a timed wait.
-			if ((timeoutMs > 0) && (timeoutMs != ~0u))  // not polling and not infinite wait.
-				startTimeNs = GetMonoticTimeNs();
-
-			u64 timeoutNs = u64(timeoutMs) * 1'000'000;
-
-			#if UBA_TEST_WAIT_QUALITY
-			u32 loop = 0;
-			bool timedOut = false;
-			u64 initialStartTimeNs = startTimeNs;
-			u64 initialTimeoutNs = timeoutNs;
-			auto qg = MakeGuard([&]()
-				{
-					if (startTimeNs && timedOut)
-					{
-						u64 overtimeNs = GetMonoticTimeNs() - initialStartTimeNs - initialTimeoutNs;
-						printf("Loops: %u TimeOut: %ums Over-wait: %lluus\n", loop, timeoutMs, overtimeNs/1000);
-					}
-				});
-			#endif
-
-			LockEventMutex();
-			auto unlock = MakeGuard([this]() { UnlockEventMutex(); });
-
-			// loop in case we fall through the Condition signal but someone else claims the event.
-			do
-			{
-				if (m_triggered == TriggerType_One)
-				{
-					m_triggered = TriggerType_None;
-					return true;
-				}
-
-				if (m_triggered == TriggerType_All)
-				{
-					return true;
-				}
-
-				// No event signalled yet.
-				if (timeoutNs != 0)  // not just polling, wait on the condition variable.
-				{
-					++m_waitingThreads;
-					if (timeoutMs == ~0u) // infinite wait?
-					{
-						if (pthread_cond_wait(&m_condition, &m_mutex) != 0)  // unlocks Mutex while blocking...
-							UBA_ASSERTF(false, "pthread_cond_wait failed");
-					}
-					else  // timed wait.
-					{
-#if PLATFORM_MAC
-						struct timespec timeout = ToTimeSpec(timeoutNs);
-						int rc = pthread_cond_timedwait_relative_np(&m_condition, &m_mutex, &timeout); // unlocks Mutex while blocking...
-						UBA_ASSERTF((rc == 0) || (rc == ETIMEDOUT), "pthread_cond_timedwait_relative_np failed"); (void)rc;
-#else
-						struct timespec timeout = ToTimeSpec(startTimeNs + timeoutNs);
-						int rc = pthread_cond_timedwait(&m_condition, &m_mutex, &timeout); // unlocks Mutex while blocking...
-						UBA_ASSERTF((rc == 0) || (rc == ETIMEDOUT), "pthread_cond_timedwait failed"); (void)rc;
-#endif
-						#if UBA_TEST_WAIT_QUALITY
-						++loop;
-						#endif
-
-						u64 nowNs = GetMonoticTimeNs();
-						u64 diffNs = nowNs - startTimeNs;
-
-						timeoutNs = diffNs >= timeoutNs ? 0 : (timeoutNs - diffNs);
-						startTimeNs = nowNs;
-					}
-					--m_waitingThreads;
-					UBA_ASSERTF(m_waitingThreads >= 0, "m_waitingThreads less than 0");
-				}
-
-			} while (timeoutNs != 0);
-
-			#if UBA_TEST_WAIT_QUALITY
-			timedOut = true;
-			#endif
-			return false;
-		}
-
-		bool GetManualReset() { return m_manualReset; }
-		void ResetManualReset(bool mr) {}
-
-
-		EventImpl* next;
-
-	private:
-		enum TriggerType : u8 { TriggerType_None, TriggerType_One, TriggerType_All };
-
-		Atomic<bool> m_initialized;
-		Atomic<bool> m_manualReset;
-		Atomic<TriggerType> m_triggered;
-		Atomic<u32> m_waitingThreads;
-		pthread_mutex_t m_mutex;
-		pthread_cond_t m_condition;
-
-		void LockEventMutex()
-		{
-			int res = pthread_mutex_lock(&m_mutex);(void)res;
-			UBA_ASSERTF(res == 0, "pthread_mutex_lock failed (error code %i)", res);
-		}
-
-		void UnlockEventMutex()
-		{
-			int res = pthread_mutex_unlock(&m_mutex);
-			UBA_ASSERTF(res == 0, "pthread_mutex_unlock failed (error code %i)", res);
-		}
+		u8 padding;
+		EventResetType value;
 	};
 
-#else
-	struct EventImpl
+	struct EventHeader
 	{
-		HANDLE handle;
+		EventHeader() { m_next = nullptr; }
 		union
 		{
-			EventImpl* next;
-			bool manualReset;
+			ResetTypeWithPadding m_resetType;
+			EventHeader* m_next;
 		};
-
-		bool Create(bool mr) { handle = CreateEvent(nullptr, mr, false, NULL); return handle != 0; }
-		void Set() { SetEvent(handle); }
-		void Reset() { ResetEvent(handle); }
-		bool IsSet(u32 timeOutMs) { return WaitForSingleObject(handle, timeOutMs) == 0;} 
-		bool GetManualReset() { return manualReset; }
-		void ResetManualReset(bool mr) { manualReset = mr; }
 	};
-#endif
 
-	Futex g_firstEventLock[2];
-	EventImpl* g_firstEvent[2];
-
-
-	Event::Event(bool manualReset)
+	template <typename TsT>
+	inline u64 ToNanoSeconds(const TsT& ts)
 	{
-		Create(manualReset);
+		return u64(ts.tv_sec) * 1'000'000'000ull + u64(ts.tv_nsec);
+	}
+
+	template <typename TsT>
+	inline TsT ToTimeSpecFromNano(u64 ns)
+	{
+		TsT ts;
+		ts.tv_sec  = decltype(ts.tv_sec)(ns / 1'000'000'000ull);
+		ts.tv_nsec = decltype(ts.tv_nsec)(ns % 1'000'000'000ull);
+		return ts;
+	}
+}
+
+//#include "UbaEventPThread.inl"
+#include "UbaEventMachSemaphore.inl"
+#include "UbaEventDispatchSemaphore.inl"
+#include "UbaEventPosixSemaphore.inl"
+#include "UbaEventFutex.inl"
+#include "UbaEventUlock.inl"
+#include "UbaEventWin32.inl"
+
+
+namespace uba
+{
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	// Local event type
+	using SharedEventDefaultImpl =
+	#if PLATFORM_WINDOWS
+		EventWin32;
+	#elif PLATFORM_LINUX
+		EventFutex;
+	#else
+		EventUlock;
+	#endif
+
+	// Semaphore based IPC event.
+	using SharedEventSemaphoreImpl = 
+
+	#if UBA_USE_NATIVE_MAC_SEMAPHORES
+		EventMachSemaphore;
+	#elif !PLATFORM_WINDOWS
+		EventPosixSemaphore;
+	#else
+		EventWin32;
+	#endif
+
+	// Default local event
+	using LocalEventDefaultImpl =
+	#if PLATFORM_WINDOWS
+		EventWin32;
+	#elif PLATFORM_LINUX
+		EventFutex;
+	#else
+		EventUlock;
+	#endif
+
+	// Semaphore basedlocal event
+	using LocalEventSemaphoreImpl = 
+		EventDispatchSemaphore;
+
+	bool g_useUseSemaphore = UseSemaphoreForLocalEvents();
+	Futex g_firstEventLock[2];
+	EventHeader* g_firstEvent[2];
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	Event::Event(EventResetType resetType)
+	{
+		Create(resetType);
 	}
 
 	Event::~Event()
@@ -319,27 +106,35 @@ namespace uba
 		Destroy();
 	}
 
-	bool Event::Create(bool manualReset)
+	bool Event::Create(EventResetType resetType)
 	{
-		EventImpl* impl = nullptr;
-		SCOPED_FUTEX(g_firstEventLock[manualReset], lock);
-		auto*& first = g_firstEvent[manualReset];
+		EventHeader* impl = nullptr;
+		SCOPED_FUTEX(g_firstEventLock[resetType], lock);
+		auto*& first = g_firstEvent[resetType];
 		if (first)
 		{
-			impl = first;
-			first = impl->next;
+			impl = (EventHeader*)first;
+			first = impl->m_next;
 		}
 		lock.Leave();
 
-		if (!impl)
+		if (impl)
 		{
-			impl = new EventImpl();
-			impl->Create(manualReset);
+			m_impl = impl;
+			impl->m_resetType.value = resetType;
+			Reset();
+			return true;
+		}
+		if (g_useUseSemaphore)
+		{
+			impl = new LocalEventSemaphoreImpl();
+			((LocalEventSemaphoreImpl*)impl)->Create(resetType);
 		}
 		else
-			impl->Reset();
-
-		impl->ResetManualReset(manualReset);
+		{
+			impl = new LocalEventDefaultImpl();
+			((LocalEventDefaultImpl*)impl)->Create(resetType);
+		}
 		m_impl = impl;
 		return true;
 	}
@@ -348,25 +143,33 @@ namespace uba
 	{
 		if (!m_impl)
 			return;
-		auto impl = m_impl;
+		auto impl = (EventHeader*)m_impl;
 		m_impl = nullptr;
-		bool manualReset = impl->GetManualReset();
-		auto*& first = g_firstEvent[manualReset];
-		SCOPED_FUTEX(g_firstEventLock[manualReset], l);
-		impl->next = first;
+		auto resetType = impl->m_resetType.value;
+		auto*& first = g_firstEvent[resetType];
+		SCOPED_FUTEX(g_firstEventLock[resetType], l);
+		impl->m_next = first;
 		first = impl;
 	}
 
 	void Event::Set()
 	{
-		if (m_impl)
-			m_impl->Set();
+		if (!m_impl)
+			return;
+		if (g_useUseSemaphore)
+			((LocalEventSemaphoreImpl*)m_impl)->Set();
+		else
+			((LocalEventDefaultImpl*)m_impl)->Set();
 	}
 
 	void Event::Reset()
 	{
-		if (m_impl)
-			m_impl->Reset();
+		if (!m_impl)
+			return;
+		if (g_useUseSemaphore)
+			((LocalEventSemaphoreImpl*)m_impl)->Reset();
+		else
+			((LocalEventDefaultImpl*)m_impl)->Reset();
 	}
 
 	bool Event::IsCreated()
@@ -376,77 +179,157 @@ namespace uba
 
 	bool Event::IsSet(u32 timeOutMs)
 	{
-		if (m_impl)
-			return m_impl->IsSet(timeOutMs);
-		return false;
+		if (!m_impl)
+			return false;
+		if (g_useUseSemaphore)
+			return ((LocalEventSemaphoreImpl*)m_impl)->IsSet(timeOutMs);
+		else
+			return ((LocalEventDefaultImpl*)m_impl)->IsSet(timeOutMs);
 	}
 
 	void* Event::GetHandle()
 	{
 		#if PLATFORM_WINDOWS
-		if (!m_impl)
+		if (!m_impl || g_useUseSemaphore)
 			return nullptr;
-		return m_impl->handle;
+		return ((LocalEventDefaultImpl*)m_impl)->GetHandle();
 		#else
 		UBA_ASSERTF(false, "Event::GetHandle not available");
-		return 0;
+		return nullptr;
 		#endif
 	}
 
-
-#if !PLATFORM_WINDOWS
-	SharedEvent::SharedEvent()
+	void Event::ClearCache()
 	{
-		static_assert(sizeof(m_data) >= sizeof(EventImpl));
-		new (m_data) EventImpl();
+		for (u32 i = 0; i != 2; ++i)
+		{
+			auto it = g_firstEvent[i];
+			g_firstEvent[i] = nullptr;;
+			while (it)
+			{
+				auto next = it->m_next;
+				if (g_useUseSemaphore)
+				{
+					((LocalEventSemaphoreImpl*)it)->Destroy();
+					delete (LocalEventSemaphoreImpl*)it;
+				}
+				else
+				{
+					((LocalEventDefaultImpl*)it)->Destroy();
+					delete (LocalEventDefaultImpl*)it;
+				}
+				it = next;
+			}
+		}
 	}
 
-	SharedEvent::SharedEvent(bool manualReset)
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	SharedEvent::SharedEvent()
 	{
-		new (m_data) EventImpl();
-		Create(manualReset);
+		new (m_data) EventHeader();
+		*((u8*)m_data) = 0;
+		static_assert(sizeof(m_data) >= sizeof(SharedEventDefaultImpl));
+		static_assert(sizeof(m_data) >= sizeof(SharedEventSemaphoreImpl));
+		#if PLATFORM_LINUX
+		static_assert(sizeof(m_data) >= sizeof(EventFutex));
+		#endif
 	}
 
 	SharedEvent::~SharedEvent()
 	{
 		Destroy();
-		((EventImpl&)m_data).~EventImpl();
 	}
 
-	bool SharedEvent::Create(bool manualReset)//, bool shared)
+	bool SharedEvent::Create(EventResetType resetType)//, bool shared)
 	{
-		return ((EventImpl&)m_data).Create(manualReset, true);
+		// Tag byte layout at offset 0:
+		//   0 = uninitialized / destroyed (owned by SharedEvent's ctor + Destroy)
+		//   1 = EventWin32 / EventPThread (SharedEventDefaultImpl elsewhere; stamped here)
+		//   2 = SharedEventSemaphoreImpl (Create(name, isOwner) path; stamped there)
+		//   3 = EventFutex (Linux default; written by EventFutex's own ctor so the
+		//       static-detour stub — which ships its own SharedEvent::Set/IsSet for
+		//       tag 3 only — can identify shm slots without a higher-level handshake)
+		UBA_ASSERT(*((u8*)m_data) == 0);
+		new (m_data) SharedEventDefaultImpl();
+		#if !PLATFORM_LINUX
+		// EventWin32/EventPThread don't self-stamp; we still need a non-zero,
+		// non-2 tag so Destroy/Set/IsSet route to the default impl.
+		*((u8*)m_data) = 1;
+		#endif
+		if (!((SharedEventDefaultImpl&)m_data).Create(resetType, true))
+			return false;
+		UBA_ASSERT(*((u8*)m_data) != 0 && *((u8*)m_data) != 2);
+		return true;
+	}
+
+	bool SharedEvent::Create(StringView name, bool isOwner)
+	{
+		UBA_ASSERT(*((u8*)m_data) == 0);
+		new (m_data) SharedEventSemaphoreImpl();
+		*((u8*)m_data) = 2;
+		return ((SharedEventSemaphoreImpl&)m_data).Create(name, isOwner);
 	}
 
 	void SharedEvent::Destroy()
 	{
-		((EventImpl&)m_data).Destroy();
+		if (*((u8*)m_data) == 0)
+			return;
+
+		if (IsSemaphore())
+		{
+			((SharedEventSemaphoreImpl&)m_data).Destroy();
+			((SharedEventSemaphoreImpl&)m_data).~SharedEventSemaphoreImpl();
+		}
+		else
+		{
+			((SharedEventDefaultImpl&)m_data).Destroy();
+			((SharedEventDefaultImpl&)m_data).~SharedEventDefaultImpl();
+		}
+		*((u8*)m_data) = 0;
 	}
 
 	void SharedEvent::Set()
 	{
-		((EventImpl&)m_data).Set();
-	}
+		if (*((u8*)m_data) == 0)
+			return;
 
-	void SharedEvent::Reset()
-	{
-		((EventImpl&)m_data).Reset();
-	}
-
-	bool SharedEvent::IsCreated()
-	{
-		return ((EventImpl&)m_data).IsCreated();
+		if (IsSemaphore())
+			((SharedEventSemaphoreImpl&)m_data).Set();
+		else
+			((SharedEventDefaultImpl&)m_data).Set();
 	}
 
 	bool SharedEvent::IsSet(u32 timeOutMs)
 	{
-		return ((EventImpl&)m_data).IsSet(timeOutMs);
+		if (*((u8*)m_data) == 0)
+			return false;
+
+		if (IsSemaphore())
+			return ((SharedEventSemaphoreImpl&)m_data).IsSet(timeOutMs);
+		else
+			return ((SharedEventDefaultImpl&)m_data).IsSet(timeOutMs);
+	}
+
+	bool SharedEvent::IsSemaphore()
+	{
+		return *((u8*)m_data) == 2;
+	}
+
+	void SharedEvent::ToString(StringBufferBase& out)
+	{
+		UBA_ASSERT(IsSemaphore());
+		((SharedEventSemaphoreImpl&)m_data).ToString(out);
 	}
 
 	void* SharedEvent::GetHandle()
 	{
+		UBA_ASSERT(!IsSemaphore());
+		#if PLATFORM_WINDOWS || PLATFORM_LINUX
+		return ((SharedEventDefaultImpl&)m_data).GetHandle();
+		#else
 		UBA_ASSERTF(false, "Event::GetHandle not available");
-		return 0;
+		return nullptr;
+		#endif
 	}
-#endif
 }

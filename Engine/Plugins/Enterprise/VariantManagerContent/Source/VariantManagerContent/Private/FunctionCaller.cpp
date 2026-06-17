@@ -27,6 +27,94 @@ void FFunctionCaller::SetFunctionEntry(UK2Node_FunctionEntry* InFunctionEntry)
 	CacheFunctionName();
 }
 
+bool FFunctionCaller::CanHaveArguments() const
+{
+	if (IsBoundToBlueprint())
+	{
+		if (UK2Node_FunctionEntry* Function = GetFunctionEntry())
+		{
+			return CanHaveArguments(Function);
+		}
+	}
+
+	return false;
+}
+
+namespace
+{
+	bool IsTargetPinValid(const TSharedPtr<FUserPinInfo>& TargetPin)
+	{
+		return TargetPin.IsValid() &&
+			!TargetPin->PinType.bIsReference &&
+			(TargetPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Object ||
+			TargetPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Interface);
+	}
+
+	bool IsLevelVariantSetsPinValid(const TSharedPtr<FUserPinInfo>& TargetPin)
+	{
+		return TargetPin.IsValid() &&
+			!TargetPin->PinType.bIsReference &&
+			TargetPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Object &&
+			TargetPin->PinType.PinSubCategoryObject == ULevelVariantSets::StaticClass();
+	}
+
+	bool IsVariantSetPinValid(const TSharedPtr<FUserPinInfo>& TargetPin)
+	{
+		return TargetPin.IsValid() &&
+			!TargetPin->PinType.bIsReference &&
+			TargetPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Object &&
+			TargetPin->PinType.PinSubCategoryObject == UVariantSet::StaticClass();
+	}
+
+	bool IsVariantPinValid(const TSharedPtr<FUserPinInfo>& TargetPin)
+	{
+		return TargetPin.IsValid() &&
+			!TargetPin->PinType.bIsReference &&
+			TargetPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Object &&
+			TargetPin->PinType.PinSubCategoryObject == UVariant::StaticClass();
+	}
+
+	bool IsArgumentsPinValid(const TSharedPtr<FUserPinInfo>& TargetPin)
+	{
+		return TargetPin.IsValid() &&
+			!TargetPin->PinType.bIsReference &&
+			TargetPin->PinType.IsMap() &&
+			TargetPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Name &&
+			TargetPin->PinType.PinValueType.TerminalCategory == UEdGraphSchema_K2::PC_String;
+	}
+
+}
+
+bool FFunctionCaller::CanHaveArguments(UK2Node_FunctionEntry* Function)
+{
+	if (Function)
+	{
+		if (Function->UserDefinedPins.Num() == 2)
+		{
+			TSharedPtr<FUserPinInfo> TargetPin		= Function->UserDefinedPins[0];
+			TSharedPtr<FUserPinInfo> ArgumentsPin	= Function->UserDefinedPins[1];
+
+			return IsTargetPinValid(TargetPin) && IsArgumentsPinValid(ArgumentsPin);
+		}
+		else if (Function->UserDefinedPins.Num() == 5)
+		{
+			TSharedPtr<FUserPinInfo> TargetPin			 = Function->UserDefinedPins[0];
+			TSharedPtr<FUserPinInfo> LevelVariantSetsPin = Function->UserDefinedPins[1];
+			TSharedPtr<FUserPinInfo> VariantSetPin		 = Function->UserDefinedPins[2];
+			TSharedPtr<FUserPinInfo> VariantPin			 = Function->UserDefinedPins[3];
+			TSharedPtr<FUserPinInfo> ArgumentsPin		 = Function->UserDefinedPins[4];
+
+			return IsTargetPinValid(TargetPin) &&
+				IsLevelVariantSetsPinValid(LevelVariantSetsPin) &&
+				IsVariantSetPinValid(VariantSetPin) &&
+				IsVariantPinValid(VariantPin) &&
+				IsArgumentsPinValid(ArgumentsPin);
+		}
+	}
+
+	return false;
+}
+
 bool FFunctionCaller::IsBoundToBlueprint() const
 {
 	return IsValidFunction(GetFunctionEntry());
@@ -44,14 +132,14 @@ bool FFunctionCaller::IsValidFunction(UK2Node_FunctionEntry* Function)
 	}
 	else if (Function->UserDefinedPins.Num() == 1)
 	{
-		TSharedPtr<FUserPinInfo> TargetPin = Function->UserDefinedPins[0];
-		if (TargetPin->PinType.bIsReference ||
-			TargetPin->PinType.PinCategory != UEdGraphSchema_K2::PC_Object)
-		{
-			return false;
-		}
+		return IsTargetPinValid(Function->UserDefinedPins[0]);
+	}
+	else if (Function->UserDefinedPins.Num() == 2)
+	{
+		TSharedPtr<FUserPinInfo> TargetPin		= Function->UserDefinedPins[0];
+		TSharedPtr<FUserPinInfo> ArgumentsPin	= Function->UserDefinedPins[1];
 
-		return true;
+		return IsTargetPinValid(TargetPin) && IsArgumentsPinValid(ArgumentsPin);
 	}
 	else if (Function->UserDefinedPins.Num() == 4)
 	{
@@ -60,31 +148,24 @@ bool FFunctionCaller::IsValidFunction(UK2Node_FunctionEntry* Function)
 		TSharedPtr<FUserPinInfo> VariantSetPin		 = Function->UserDefinedPins[2];
 		TSharedPtr<FUserPinInfo> VariantPin			 = Function->UserDefinedPins[3];
 
-		if (TargetPin->PinType.bIsReference ||
-			TargetPin->PinType.PinCategory != UEdGraphSchema_K2::PC_Object)
-		{
-			return false;
-		}
-		if (LevelVariantSetsPin->PinType.bIsReference ||
-			LevelVariantSetsPin->PinType.PinCategory != UEdGraphSchema_K2::PC_Object ||
-			LevelVariantSetsPin->PinType.PinSubCategoryObject != ULevelVariantSets::StaticClass())
-		{
-			return false;
-		}
-		if (VariantSetPin->PinType.bIsReference ||
-			VariantSetPin->PinType.PinCategory != UEdGraphSchema_K2::PC_Object ||
-			VariantSetPin->PinType.PinSubCategoryObject != UVariantSet::StaticClass())
-		{
-			return false;
-		}
-		if (VariantPin->PinType.bIsReference ||
-			VariantPin->PinType.PinCategory != UEdGraphSchema_K2::PC_Object ||
-			VariantPin->PinType.PinSubCategoryObject != UVariant::StaticClass())
-		{
-			return false;
-		}
+		return IsTargetPinValid(TargetPin) &&
+			IsLevelVariantSetsPinValid(LevelVariantSetsPin) &&
+			IsVariantSetPinValid(VariantSetPin) &&
+			IsVariantPinValid(VariantPin);
+	}
+	else if (Function->UserDefinedPins.Num() == 5)
+	{
+		TSharedPtr<FUserPinInfo> TargetPin			 = Function->UserDefinedPins[0];
+		TSharedPtr<FUserPinInfo> LevelVariantSetsPin = Function->UserDefinedPins[1];
+		TSharedPtr<FUserPinInfo> VariantSetPin		 = Function->UserDefinedPins[2];
+		TSharedPtr<FUserPinInfo> VariantPin			 = Function->UserDefinedPins[3];
+		TSharedPtr<FUserPinInfo> ArgumentsPin		 = Function->UserDefinedPins[4];
 
-		return true;
+		return IsTargetPinValid(TargetPin) &&
+			IsLevelVariantSetsPinValid(LevelVariantSetsPin) &&
+			IsVariantSetPinValid(VariantSetPin) &&
+			IsVariantPinValid(VariantPin) &&
+			IsArgumentsPinValid(ArgumentsPin);
 	}
 
 	return false;

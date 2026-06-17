@@ -220,9 +220,15 @@ void APCGPartitionActor::BeginPlay()
 			UPCGComponent* LocalComponent = It.Value;
 			if (OriginalComponent && LocalComponent)
 			{
+				// If OriginalComponent was already generated when loading then our LocalComponent should be in the same situation, we want to avoid generating and instead warn.
+				if (OriginalComponent->GenerationTrigger == EPCGComponentGenerationTrigger::GenerateOnDemand && OriginalComponent->IsGeneratedOffline())
+				{
+					LocalComponent->GenerationTrigger = OriginalComponent->GenerationTrigger;
+					UE_CLOGF(!LocalComponent->bGenerated, LogPCG, Warning, "PartitionActor '%ls' has a Local component '%ls' which should have been generated offline", *GetName(), *LocalComponent->GetName());
+				}
 				// If we have an original component that is generated (or generating), this one is automatically generated => GenerateOnLoad.
 				// But if its runtime generated then it's handled by the runtime generation scheduler.
-				if ((OriginalComponent->bGenerated || OriginalComponent->IsGenerating()) && ensure(!OriginalComponent->IsManagedByRuntimeGenSystem()))
+				else if ((OriginalComponent->bGenerated || OriginalComponent->IsGenerating()) && ensure(!OriginalComponent->IsManagedByRuntimeGenSystem())) 
 				{
 					LocalComponent->GenerationTrigger = EPCGComponentGenerationTrigger::GenerateOnLoad;
 				}
@@ -263,7 +269,7 @@ uint32 APCGPartitionActor::GetDefaultGridSize(UWorld* InWorld) const
 		return PCGActor->PartitionGridSize;
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("[APCGPartitionActor::InternalGetDefaultGridSize] PCG World Actor was null. Returning default value"));
+	UE_LOGF(LogPCG, Error, "[APCGPartitionActor::InternalGetDefaultGridSize] PCG World Actor was null. Returning default value");
 	return APCGWorldActor::DefaultPartitionGridSize;
 }
 
@@ -362,7 +368,9 @@ FPCGGridDescriptor APCGPartitionActor::GetGridDescriptor() const
 bool APCGPartitionActor::Teleport(const FVector& NewLocation)
 {
 	// We should not be teleporting a PA that is in use. We only teleport empty RuntimeGen PAs to their grid cell before initialization.
-	check(bIsRuntimeGenerated && OriginalToLocal.IsEmpty() && LocalToOriginal.IsEmpty());
+	ensureMsgf(bIsRuntimeGenerated, TEXT("Teleporting a non-RuntimeGenerated partition actor '%s'."), *GetActorNameOrLabel());
+	ensureMsgf(LocalToOriginal.IsEmpty(), TEXT("Teleporting partition actor '%s' with %d entries in LocalToOriginal."), *GetActorNameOrLabel(), LocalToOriginal.Num());
+	ensureMsgf(OriginalToLocal.IsEmpty(), TEXT("Teleporting partition actor '%s' with %d entries in OriginalToLocal (stale derived map)."), *GetActorNameOrLabel(), OriginalToLocal.Num());
 
 	RootComponent->SetMobility(EComponentMobility::Movable);
 	bool bResult = Super::SetActorLocation(NewLocation, /*bSweep=*/false, nullptr, ETeleportType::TeleportPhysics);
@@ -521,10 +529,11 @@ bool APCGPartitionActor::CleanupDeadGraphInstancesInternal(bool bCleanupTest, TA
 			}
 		}
 
-		// Remove all dead entries
+		// Remove all dead entries.
 		for (auto It = OriginalToLocal.CreateIterator(); It; ++It)
 		{
-			if (!It.Key().ResolveObjectPtr())
+			UPCGComponent* ResolvedKey = It.Key().ResolveObjectPtr();
+			if (!ResolvedKey || !IsValid(ResolvedKey))
 			{
 				It.RemoveCurrent();
 			}

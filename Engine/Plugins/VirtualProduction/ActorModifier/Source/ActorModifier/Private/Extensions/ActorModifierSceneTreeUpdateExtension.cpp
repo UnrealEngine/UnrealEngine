@@ -6,6 +6,8 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Modifiers/ActorModifierRenderStateDirtyEvent.h"
+#include "Subsystems/ActorModifierCoreSubsystem.h"
 #include "Utilities/ActorModifierActorUtils.h"
 
 FActorModifierSceneTreeUpdateExtension::FOnGetSceneTreeResolver FActorModifierSceneTreeUpdateExtension::OnGetSceneTreeResolverDelegate;
@@ -150,6 +152,15 @@ void FActorModifierSceneTreeUpdateExtension::OnRefreshTrackedActors(AActor* InAc
 
 void FActorModifierSceneTreeUpdateExtension::OnRenderStateDirty(UActorComponent& InComponent)
 {
+	// Scene tree update is only concerned with scene tree / visibility changes
+	constexpr UE::ActorModifierCore::ERenderStateDirtyReason RelevantReasons = UE::ActorModifierCore::ERenderStateDirtyReason::Visibility 
+		| UE::ActorModifierCore::ERenderStateDirtyReason::SceneTree;
+
+	if (!UE::ActorModifierCore::IsRenderStateDirtyRelevant(RelevantReasons))
+	{
+		return;
+	}
+
 	AActor* OwningActor = InComponent.GetOwner();
 	if (!IsValid(OwningActor))
 	{
@@ -197,7 +208,7 @@ void FActorModifierSceneTreeUpdateExtension::OnWorldActorDestroyed(AActor* InAct
 	}
 
 	// Delay check from one tick to make sure actor is no longer attached
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(this, [this](float InDeltaSeconds)->bool
+	UActorModifierCoreSubsystem::GetModifierTicker().AddTicker(FTickerDelegate::CreateSPLambda(this, [this](float InDeltaSeconds)->bool
 	{
 		CheckTrackedActorsUpdate();
 		return false;

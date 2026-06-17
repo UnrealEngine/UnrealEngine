@@ -12,11 +12,16 @@
     "SupportURL" : "",
     "EnabledByDefault" : false,
     "CanContainContent" : true,
-    "IsBetaVersion" : true,
+    "IsBetaVersion" : false,
     "Installed" : false,
 	"Modules": [
 		{
 			"Name": "GeometryDataflowNodes",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "DataflowMedialSkeleton",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		}

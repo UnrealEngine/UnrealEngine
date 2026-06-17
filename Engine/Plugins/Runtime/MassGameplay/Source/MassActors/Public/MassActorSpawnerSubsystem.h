@@ -10,8 +10,9 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Templates/SubclassOf.h"
 #include "GameFramework/Actor.h"
+#include "UObject/ObjectKey.h"
 #include "MassSubsystemBase.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "StructUtils/StructView.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityTypes.h"
@@ -257,11 +258,33 @@ protected:
 	 */
 	MASSACTORS_API virtual FMassActorSpawnRequestHandle GetNextRequestToSpawn(int32& InOutHandleIndex) const;
 
-	MASSACTORS_API virtual ESpawnRequestStatus SpawnOrRetrieveFromPool(FConstStructView SpawnRequestView, TObjectPtr<AActor>& OutSpawnedActor);
+	struct FSpawnArgs
+	{
+		TNotNull<UWorld*>   World;
+		FMassEntityManager& EntityManager;
 
-	/** Actual code that will spawn the actor, overridable by subclass if need to be.
-	 *  @return spawned actor if succeeded. */
-	MASSACTORS_API virtual ESpawnRequestStatus SpawnActor(FConstStructView SpawnRequestView, TObjectPtr<AActor>& OutSpawnedActor, FActorSpawnParameters& InOutSpawnParameters) const;
+		FMassActorSpawnRequestHandle RequestHandle;
+		FStructView                  RequestView;
+		FMassActorSpawnRequest&      Request;
+	};
+
+	[[nodiscard]] MASSACTORS_API ESpawnRequestStatus ProcessSpawnRequestImpl(const FSpawnArgs& Args);
+	MASSACTORS_API virtual ESpawnRequestStatus SpawnOrRetrieveFromPool(const FSpawnArgs& Args);
+
+	UE_DEPRECATED(5.8, "Use the overload that accepts FSpawnArgs. OutSpawnedActor is equivalent to Args.Request.SpawnedActor")
+	virtual ESpawnRequestStatus SpawnOrRetrieveFromPool(FConstStructView SpawnRequestView, TObjectPtr<AActor>& OutSpawnedActor) final
+	{
+		return ESpawnRequestStatus::Failed;
+	}
+
+	/** Actual code that will spawn the actor, overridable by subclass if need to be. */
+	MASSACTORS_API virtual ESpawnRequestStatus SpawnActor(const FSpawnArgs& Args, FActorSpawnParameters& InOutSpawnParameters) const;
+
+	UE_DEPRECATED(5.8, "Use the overload that accepts FSpawnArgs. OutSpawnedActor is equivalent to Args.Request.SpawnedActor")
+	virtual ESpawnRequestStatus SpawnActor(FConstStructView SpawnRequestView, TObjectPtr<AActor>& OutSpawnedActor, FActorSpawnParameters& InOutSpawnParameters) const final
+	{
+		return ESpawnRequestStatus::Failed;
+	}
 
 	MASSACTORS_API TObjectPtr<AActor> FindActorByName(const FName ActorName, ULevel* OverrideLevel) const;
 
@@ -274,7 +297,7 @@ protected:
 	MASSACTORS_API void ProcessPendingDestruction(const double MaxTimeSlicePerTick);
 
 	/** Try releasing this actor to pool if possible 
-	 * @param Actor to release to the bool
+	 * @param Actor to release to the pool
 	 * @return true if the actor was actually released to the pool */
 	MASSACTORS_API virtual bool ReleaseActorToPool(AActor* Actor);
 
@@ -295,8 +318,7 @@ protected:
 
 	bool bActorPoolingEnabled = true;
 
-	// @todo should use FObjetKey for the map key.
-	TMap<TSubclassOf<AActor>, TArray<TObjectPtr<AActor>>> PooledActors;
+	TMap<FObjectKey, TArray<TObjectPtr<AActor>>> PooledActors;
 
 	FMassEntityHandleManager_ActorSpawnRequest SpawnRequestHandleManager;
 

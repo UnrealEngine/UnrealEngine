@@ -38,9 +38,11 @@ namespace Gauntlet
 
 		public bool UseAFSWithoutToken { get; protected set; }
 
+		public string ParsedAFSToken { get; protected set; }
+
 		public bool UsesPublicLogs { get; protected set; }
 
-		public AndroidBuild(UnrealTargetConfiguration InConfig, string InAndroidPackageName, string InApkPath, Dictionary<string, string> InFilesToInstall, BuildFlags InFlags, bool InIs32Bit, bool bInUsesExternalFilesDir, bool bInUsesPublicLogs, bool bInUseAFSWithoutToken = false)
+		public AndroidBuild(UnrealTargetConfiguration InConfig, string InAndroidPackageName, string InApkPath, Dictionary<string, string> InFilesToInstall, BuildFlags InFlags, bool InIs32Bit, bool bInUsesExternalFilesDir, bool bInUsesPublicLogs, bool bInUseAFSWithoutToken = false, string InParsedAFSToken = null)
 		{
 			Configuration = InConfig;
 			AndroidPackageName = InAndroidPackageName;
@@ -51,6 +53,7 @@ namespace Gauntlet
 			UsesExternalFilesDir = bInUsesExternalFilesDir;
 			UsesPublicLogs = bInUsesPublicLogs;
 			UseAFSWithoutToken = bInUseAFSWithoutToken;
+			ParsedAFSToken = InParsedAFSToken;
 		}
 
 		public bool CanSupportRole(UnrealTargetRole RoleType)
@@ -158,14 +161,8 @@ namespace Gauntlet
 					continue;
 				}
 
-				// Android builds are always packaged, and we can always replace the command line
-				BuildFlags Flags = BuildFlags.Packaged | BuildFlags.CanReplaceCommandLine;
-
-				// if there's data then the pak files are in an obb and we can sub in a new exe
-				if (FilesToInstall.Count() > 0)
-				{
-					Flags |= BuildFlags.CanReplaceExecutable;
-				}
+				// Android builds are always packaged, and we can always replace the command line and executable
+				BuildFlags Flags = BuildFlags.Packaged | BuildFlags.CanReplaceCommandLine | BuildFlags.CanReplaceExecutable;
 				if (AbsPath.Contains("Bulk"))
 				{
 					Flags |= BuildFlags.Bulk;
@@ -175,7 +172,19 @@ namespace Gauntlet
 					Flags |= BuildFlags.NotBulk;
 				}
 
-				AndroidBuild NewBuild = new AndroidBuild(UnrealConfig, AndroidPackageName, SourceApkPath, FilesToInstall, Flags, PackageIs32Bit, bUsesExternalFilesDir, bUsesPublicLogs);
+				// Detect AFS token from install script for shipping builds with separate AFS APK.
+				string ParsedAFSToken = null;
+				if (Path.GetFileName(SourceApkPath).StartsWith("AFS_"))
+				{
+					var AFSTokenMatch = Regex.Match(BatContents, @"-k\s+([A-Fa-f0-9]{32})");
+					if (AFSTokenMatch.Success)
+					{
+						ParsedAFSToken = AFSTokenMatch.Groups[1].ToString();
+						Log.Info("Detected AFS build with token at {0}", AbsPath);
+					}
+				}
+
+				AndroidBuild NewBuild = new AndroidBuild(UnrealConfig, AndroidPackageName, SourceApkPath, FilesToInstall, Flags, PackageIs32Bit, bUsesExternalFilesDir, bUsesPublicLogs, InParsedAFSToken: ParsedAFSToken);
 
 				DiscoveredBuilds.Add(NewBuild);
 

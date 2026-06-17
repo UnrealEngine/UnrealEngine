@@ -1107,7 +1107,7 @@ static void FindCommonParent(const TArray<FBehaviorTreeInstance>& Instances, con
 		FString AssetBName = Instances.IsValidIndex(InstanceIdxB) && KnownInstances.IsValidIndex(Instances[InstanceIdxB].InstanceIdIndex) ? GetNameSafe(KnownInstances[Instances[InstanceIdxB].InstanceIdIndex].TreeAsset) : TEXT("unknown");
 		FString AssetCName = Instances.IsValidIndex(CommonInstanceIdx) && KnownInstances.IsValidIndex(Instances[CommonInstanceIdx].InstanceIdIndex) ? GetNameSafe(KnownInstances[Instances[CommonInstanceIdx].InstanceIdIndex].TreeAsset) : TEXT("unknown");
 
-		UE_LOG(LogBehaviorTree, Fatal, TEXT("Fatal error in FindCommonParent() call.\nInNodeA: %s, InstanceIdxA: %d (%s), NodeA: %s\nInNodeB: %s, InstanceIdxB: %d (%s), NodeB: %s\nCommonInstanceIdx: %d (%s), ActiveNode: %s%s"),
+		UE_LOGF(LogBehaviorTree, Fatal, "Fatal error in FindCommonParent() call.\nInNodeA: %ls, InstanceIdxA: %d (%ls), NodeA: %ls\nInNodeB: %ls, InstanceIdxB: %d (%ls), NodeB: %ls\nCommonInstanceIdx: %d (%ls), ActiveNode: %ls%ls",
 			*UBehaviorTreeTypes::DescribeNodeHelper(InNodeA), InstanceIdxA, *AssetAName, *UBehaviorTreeTypes::DescribeNodeHelper(NodeA),
 			*UBehaviorTreeTypes::DescribeNodeHelper(InNodeB), InstanceIdxB, *AssetBName, *UBehaviorTreeTypes::DescribeNodeHelper(NodeB),
 			CommonInstanceIdx, *AssetCName, *UBehaviorTreeTypes::DescribeNodeHelper(Instances[CommonInstanceIdx].ActiveNode),
@@ -2914,7 +2914,13 @@ UBTNode* UBehaviorTreeComponent::FindTemplateNode(const UBTNode* Node) const
 
 uint8* UBehaviorTreeComponent::GetNodeMemory(const UBTNode* Node, int32 InstanceIdx) const
 {
-	return InstanceStack.IsValidIndex(InstanceIdx) ? (uint8*)Node->GetNodeMemory<uint8>(InstanceStack[InstanceIdx]) : NULL;
+	uint8* NodeMemory = InstanceStack.IsValidIndex(InstanceIdx) ? (uint8*)Node->GetNodeMemory<uint8>(InstanceStack[InstanceIdx]) : nullptr;
+	return NodeMemory ? NodeMemory : GetNodeMemoryAux(Node, InstanceIdx);
+}
+
+uint8* UBehaviorTreeComponent::GetNodeMemoryAux(const UBTNode* Node, int32 InstanceIdx) const
+{
+	return nullptr;
 }
 
 void UBehaviorTreeComponent::RemoveAllInstances()
@@ -3000,7 +3006,7 @@ FString UBehaviorTreeComponent::GetDebugInfoString() const
 
 FString UBehaviorTreeComponent::DescribeActiveTasks() const
 {
-	FString ActiveTask(TEXT("None"));
+	FString ActiveTask("None");
 	if (InstanceStack.Num())
 	{
 		const FBehaviorTreeInstance& LastInstance = InstanceStack.Last();

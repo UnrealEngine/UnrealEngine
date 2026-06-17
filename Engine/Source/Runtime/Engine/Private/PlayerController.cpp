@@ -42,7 +42,6 @@
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
 #include "IXRCamera.h"
-#include "LegacyIXRInput.h"
 #include "GameFramework/TouchInterface.h"
 #include "DisplayDebugHelpers.h"
 #include "MoviePlayerProxy.h"
@@ -68,6 +67,7 @@
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "PBDRigidsSolver.h"
 #include "PhysicsEngine/PhysicsSettings.h"
+#include "DownlinkBandwidthManager.h"
 
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
@@ -77,6 +77,7 @@
 #include "AutoRTFM.h"
 #include "UObject/UObjectMigrationContext.h"
 #include "UObject/RemoteExecutor.h"
+#include "UObject/RemoteObject.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayerController)
@@ -238,6 +239,8 @@ APlayerController::APlayerController(const FObjectInitializer& ObjectInitializer
 	bShouldFlushInputWhenViewportFocusChanges = true;
 
 	ClickEventKeys.Add(EKeys::LeftMouseButton);
+
+	TickOffsetBufferTime = NetworkPhysicsCvars::TickOffsetBufferTime;
 
 	if (RootComponent)
 	{
@@ -411,7 +414,7 @@ void APlayerController::ClientUpdateLevelStreamingStatus_Implementation(FName Pa
 	}
 	else
 	{
-		UE_LOG(LogStreaming, Log, TEXT("Unable to find streaming object %s"), *PackageName.ToString() );
+		UE_LOGF(LogStreaming, Log, "Unable to find streaming object %ls", *PackageName.ToString() );
 	}
 }
 
@@ -482,11 +485,19 @@ bool APlayerController::ServerUpdateLevelVisibility_Validate(const FUpdateLevelV
 
 	if (!FPackageName::IsValidLongPackageName(LevelVisibility.PackageName.ToString(), true, &Reason))
 	{
-		UE_LOG(LogPlayerController, Warning, TEXT( "ServerUpdateLevelVisibility() Invalid package name: %s (%s)" ), *LevelVisibility.PackageName.ToString(), *Reason.ToString());
+		UE_LOGF(LogPlayerController, Warning, "ServerUpdateLevelVisibility() Invalid package name: %ls (%ls)", *LevelVisibility.PackageName.ToString(), *Reason.ToString());
 		return false;
 	}
 
 	return true;
+}
+
+void APlayerController::ServerUpdateContainerVisibility_Implementation(UObject* Container, bool bVisible)
+{
+	if (UNetConnection* Connection = Cast<UNetConnection>(Player))
+	{
+		Connection->UpdateContainerVisibility(Container, bVisible);
+	}
 }
 
 void APlayerController::ServerUpdateMultipleLevelsVisibility_Implementation( const TArray<FUpdateLevelVisibilityLevelInfo>& LevelVisibilities )
@@ -538,17 +549,14 @@ FString APlayerController::ConsoleCommand(const FString& Cmd, bool bWriteToLog)
 	if (Player != nullptr)
 	{
 		FString Result;
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		if (!AutoRTFM::IsClosed())
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+		if (!AutoRTFM::IsTransactional())
 		{
-			UE_AUTORTFM_OPEN
+			static FName TransactionalWorkName("APlayerController::ConsoleComand");
+			UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, &Result, Cmd, bWriteToLog]()
 			{
-				static FName TransactionalWorkName(TEXT("APlyerController::ConsoleComand"));
-				UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, &Result, Cmd, bWriteToLog]()
-				{
-					Result = Player->ConsoleCommand(Cmd, bWriteToLog); 
-				});
-			};
+				Result = Player->ConsoleCommand(Cmd, bWriteToLog); 
+			});
 		}
 		else
 #endif
@@ -690,7 +698,7 @@ void APlayerController::ServerNotifyLoadedWorld_Implementation(FName WorldPackag
 {
 	WorldPackageName = NetworkRemapPath(WorldPackageName, true);
 
-	UE_LOG(LogPlayerController, Verbose, TEXT("APlayerController::ServerNotifyLoadedWorld_Implementation: Client loaded %s"), *WorldPackageName.ToString());
+	UE_LOGF(LogPlayerController, Verbose, "APlayerController::ServerNotifyLoadedWorld_Implementation: Client loaded %ls", *WorldPackageName.ToString());
 
 	UWorld* CurWorld = GetWorld();
 
@@ -736,18 +744,6 @@ bool APlayerController::HasClientLoadedCurrentWorld()
 	{
 		// if we have no client connection, we're local, so we always have the current world
 		return true;
-	}
-}
-
-void APlayerController::ForceSingleNetUpdateFor(AActor* Target)
-{
-	if (Target == NULL)
-	{
-		UE_LOG(LogPlayerController, Warning, TEXT("PlayerController::ForceSingleNetUpdateFor(): No Target specified"));
-	}
-	else
-	{
-		Target->ForceNetUpdate();
 	}
 }
 
@@ -805,7 +801,7 @@ void APlayerController::ClientRetryClientRestart_Implementation(APawn* NewPawn)
 		return;
 	}
 
-	UE_LOG(LogPlayerController, Verbose, TEXT("ClientRetryClientRestart_Implementation %s, AcknowledgedPawn: %s"), *GetNameSafe(NewPawn), *GetNameSafe(AcknowledgedPawn));
+	UE_LOGF(LogPlayerController, Verbose, "ClientRetryClientRestart_Implementation %ls, AcknowledgedPawn: %ls", *GetNameSafe(NewPawn), *GetNameSafe(AcknowledgedPawn));
 
 	// Avoid calling ClientRestart if we have already accepted this pawn
 	if( (GetPawn() != NewPawn) || (NewPawn->GetController() != this) || (NewPawn != AcknowledgedPawn) )
@@ -819,7 +815,7 @@ void APlayerController::ClientRetryClientRestart_Implementation(APawn* NewPawn)
 
 void APlayerController::ClientRestart_Implementation(APawn* NewPawn)
 {
-	UE_LOG(LogPlayerController, Verbose, TEXT("ClientRestart_Implementation %s"), *GetNameSafe(NewPawn));
+	UE_LOGF(LogPlayerController, Verbose, "ClientRestart_Implementation %ls", *GetNameSafe(NewPawn));
 
 	ResetIgnoreInputFlags();
 	AcknowledgedPawn = NULL;
@@ -1188,7 +1184,7 @@ void APlayerController::SpawnDefaultHUD()
 		return;
 	}
 
-	UE_LOG(LogPlayerController, Verbose, TEXT("SpawnDefaultHUD"));
+	UE_LOGF(LogPlayerController, Verbose, "SpawnDefaultHUD");
 	FActorSpawnParameters SpawnInfo;
 	SpawnInfo.Owner = this;
 	SpawnInfo.Instigator = GetInstigator();
@@ -1326,7 +1322,7 @@ bool APlayerController::IsFrozen()
 
 void APlayerController::ServerAcknowledgePossession_Implementation(APawn* P)
 {
-	UE_LOG(LogPlayerController, Verbose, TEXT("ServerAcknowledgePossession_Implementation %s"), *GetNameSafe(P));
+	UE_LOGF(LogPlayerController, Verbose, "ServerAcknowledgePossession_Implementation %ls", *GetNameSafe(P));
 	AcknowledgedPawn = P;
 
 	if (UE::Gameplay::CVars::NetResetServerPredictionDataOnPawnAck != 0)
@@ -1430,6 +1426,10 @@ void APlayerController::OnActorChannelOpen(FInBunch& InBunch, UNetConnection* Co
 		{
 			// main connection PlayerController
 			Connection->HandleClientPlayer(this, Connection); 
+
+			// sets the reserved bandwidth on the bandwidth manager for gameplay in Kbps
+			FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
+			DBManager.SetGameplayBandwidthCap(Connection->Driver->MaxInternetClientRate / UE::BandwidthManager::KilobitsToBytesConversionValue);
 		}
 		else
 		{
@@ -1442,7 +1442,7 @@ void APlayerController::OnActorChannelOpen(FInBunch& InBunch, UNetConnection* Co
 
 			if (ensure(ChildConnection))
 			{
-				UE_LOG(LogNet, Log, TEXT("[%s:%s] Binding player controller %s to child connection %s"), 
+				UE_LOGF(LogNet, Log, "[%ls:%ls] Binding player controller %ls to child connection %ls", 
 					   *GetNameSafe(Connection->GetDriver()), *GetNameSafe(Connection), *GetName(), *GetNameSafe(ChildConnection));
 
 				ChildConnection->HandleClientPlayer(this, Connection);
@@ -1528,7 +1528,7 @@ void APlayerController::ClientMessage_Implementation( const FString& S, FName Ty
 
 	if (Type == NAME_None)
 	{
-		Type = FName(TEXT("Event"));
+		Type = FName("Event");
 	}
 
 	ClientTeamMessage(PlayerState, S, Type, MsgLifeTime);
@@ -1537,7 +1537,7 @@ void APlayerController::ClientMessage_Implementation( const FString& S, FName Ty
 void APlayerController::ClientTeamMessage_Implementation( APlayerState* SenderPlayerState, const FString& S, FName Type, float MsgLifeTime  )
 {
 	FString SMod = S;
-	static FName NAME_Say = FName(TEXT("Say"));
+	static FName NAME_Say = FName("Say");
 	if( (Type == NAME_Say) && ( SenderPlayerState != NULL ) )
 	{
 		SMod = FString::Printf(TEXT("%s: %s"), *SenderPlayerState->GetPlayerName(), *SMod);
@@ -1889,7 +1889,7 @@ void APlayerController::ServerExec(const FString& Msg)
 
 	if (Msg.Len() > 128)
 	{
-		UE_LOG(LogPlayerController, Warning, TEXT("APlayerController::ServerExec. Msg too big for network RPC. Truncating to 128 character"));
+		UE_LOGF(LogPlayerController, Warning, "APlayerController::ServerExec. Msg too big for network RPC. Truncating to 128 character");
 	}
 
 	ServerExecRPC(Msg.Left(128));
@@ -2386,7 +2386,7 @@ bool APlayerController::InputKey(const FInputKeyParams& Params)
 {
 	if (Params.Delta.Y != 0.0 || Params.Delta.Z != 0.0)
 	{
-		UE_LOG(LogPlayerInput, Warning, TEXT("Call to the deprecated version of UPlayerInput::InputKey will no longer consider the YZ components of the input delta. Use paired key axis instead."));
+		UE_LOGF(LogPlayerInput, Warning, "Call to the deprecated version of UPlayerInput::InputKey will no longer consider the YZ components of the input delta. Use paired key axis instead.");
 	}
 	
 	FInputKeyEventArgs NewArgs(
@@ -2423,20 +2423,8 @@ bool APlayerController::InputKey(const FInputKeyEventArgs& Params)
 			bResult = PlayerInput->InputKey(Params);
 		}
 	}
-	// But we need special case XR handling for non-analog values...
 	else
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (GEngine->XRSystem.IsValid())
-		{
-			IXRInput* XRInput = GEngine->XRSystem->GetXRInput();
-			if (XRInput && XRInput->HandleInputKey(PlayerInput, Params.Key, Params.Event, Params.AmountDepressed, Params.IsGamepad()))
-			{
-				return true;
-			}
-		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 		if (PlayerInput)
 		{
 			bResult = PlayerInput->InputKey(Params);
@@ -2496,117 +2484,71 @@ bool APlayerController::InputKey(const FInputKeyEventArgs& Params)
 	return bResult;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool APlayerController::InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex)
-{
-	// Use the primary input device id for this player controller. The deprecated code path doesnt have any other way to grab it
-	// and this is a sensible default
-	const FInputDeviceId DeviceId = IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(GetPlatformUserId());
-
-	// A timestamp of 0 is invalid because we don't have any way to accurately get one here from deprecated callsites.
-	constexpr uint64 Timestamp = 0u;
-	
-	return InputTouch(DeviceId, Handle, Type, TouchLocation, Force, TouchpadIndex, Timestamp);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool APlayerController::InputTouch(
 	const FInputDeviceId DeviceId,
-	uint32 Handle,
-	ETouchType::Type Type,
+	const uint32 Handle,
+	const ETouchType::Type Type,
 	const FVector2D& TouchLocation,
-	float Force,		
-	uint32 TouchpadIndex,
+	const float Force,
+	const uint32 TouchpadIndex,
 	const uint64 Timestamp)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (GEngine->XRSystem.IsValid())
-	{
-		IXRInput* XRInput = GEngine->XRSystem->GetXRInput();
-		if(XRInput && XRInput->HandleInputTouch(Handle, Type, TouchLocation, Timestamp, TouchpadIndex))
-		{
-			return true;
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return InputTouch(FTouchId(DeviceId, static_cast<ETouchIndex::Type>(Handle)), Type, TouchLocation, Force, Timestamp);
+}
 
+bool APlayerController::InputTouch(const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation, const float Force,
+	const uint64 Timestamp)
+{
 	bool bResult = false;
 	if (PlayerInput)
 	{
-		bResult = PlayerInput->InputTouch(DeviceId, Handle, Type, TouchLocation, Force, TouchpadIndex, Timestamp);
+		bResult = PlayerInput->InputTouch(TouchId, Type, TouchLocation, Force, Timestamp);
 
 		if (bEnableTouchEvents || bEnableTouchOverEvents)
 		{
 			FHitResult HitResult;
 			const bool bHit = GetHitResultAtScreenPosition(TouchLocation, CurrentClickTraceChannel, true, HitResult);
 
-			ProcessTouchHitResult(DeviceId, Handle, Type, TouchLocation, HitResult, bHit);
+			ProcessTouchHitResult(TouchId, Type, TouchLocation, HitResult, bHit);
 		}
 	}
 
 	return bResult;
 }
 
-void APlayerController::ProcessTouchHitResult(const FInputDeviceId DeviceId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, const FHitResult& HitResult, const bool bHit)
+void APlayerController::ProcessTouchHitResult(const FInputDeviceId DeviceId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation,
+	const FHitResult& HitResult, bool bHit)
 {
-	const ETouchIndex::Type FingerIndex = ETouchIndex::Type(Handle);
-	UPrimitiveComponent* PreviousComponent = CurrentTouchablePrimitives[Handle].Get();
-	UPrimitiveComponent* CurrentComponent = (bHit ? HitResult.Component.Get() : NULL);
+	ProcessTouchHitResult(FTouchId(DeviceId, static_cast<ETouchIndex::Type>(Handle)), Type, TouchLocation, HitResult, bHit);
+}
 
+void APlayerController::ProcessTouchHitResult(const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation,
+	const FHitResult& HitResult, bool bHit)
+{
 	if (GetHUD())
 	{
 		if (Type == ETouchType::Began || Type == ETouchType::Ended)
 		{
 			if (GetHUD()->UpdateAndDispatchHitBoxClickEvents(TouchLocation, (Type == ETouchType::Began ? EInputEvent::IE_Pressed : EInputEvent::IE_Released)))
 			{
-				CurrentComponent = NULL;
+				bHit = false;
 			}
 		}
 	}
 
-	switch (Type)
+	ETouchEventFamilies EnabledFamilies = ETouchEventFamilies::None;
+	if (bEnableTouchEvents)
 	{
-	case ETouchType::Began:
-		// Give it a begin touch
-		if (bEnableTouchEvents && (CurrentComponent != NULL))
-		{
-			CurrentComponent->DispatchOnInputTouchBegin(FingerIndex);
-		}
-
-		// Give a touch enter event
-		if (bEnableTouchOverEvents)
-		{
-			UPrimitiveComponent::DispatchTouchOverEvents(FingerIndex, PreviousComponent, CurrentComponent);
-			CurrentTouchablePrimitives[Handle] = CurrentComponent;
-		}
-		break;
-	case ETouchType::Ended:
-		// Give it a touch exit
-		if (bEnableTouchEvents && (CurrentComponent != NULL))
-		{
-			CurrentComponent->DispatchOnInputTouchEnd(FingerIndex);
-		}
-
-		// Give it a end touch
-		if (bEnableTouchOverEvents)
-		{
-			// Handle the case where the finger moved faster than tick, and is being released over a different component than it was last dragged over
-			if ((PreviousComponent != CurrentComponent) && (PreviousComponent != NULL))
-			{
-				// First notify the old component that the touch left it to go to the current component
-				UPrimitiveComponent::DispatchTouchOverEvents(FingerIndex, PreviousComponent, CurrentComponent);
-			}
-
-			// Now notify that the current component is being released and thus the touch is leaving it
-			PreviousComponent = CurrentComponent;
-			CurrentComponent = NULL;
-			UPrimitiveComponent::DispatchTouchOverEvents(FingerIndex, PreviousComponent, CurrentComponent);
-			CurrentTouchablePrimitives[Handle] = CurrentComponent;
-		}
-		break;
-	default:
-		break;
-	};
+		EnabledFamilies |= ETouchEventFamilies::BeginEnd;
+	}
+	if (bEnableTouchOverEvents)
+	{
+		EnabledFamilies |= ETouchEventFamilies::Over;
+	}
+	if (EnabledFamilies != ETouchEventFamilies::None)
+	{
+		UPrimitiveComponent::DispatchTouchHitResult(TouchId, Type, HitResult, bHit, this, EnabledFamilies, CurrentTouchablePrimitives);
+	}
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -2635,12 +2577,44 @@ bool APlayerController::InputMotion(const FInputDeviceId DeviceId, const FVector
 	return bResult;
 }
 
+bool APlayerController::InputGesture(const FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice, const uint64 Timestamp)
+{
+	bool bResult = false;
+
+	if (PlayerInput)
+	{
+		FKey GestureKey;
+		switch (GestureType)
+		{
+		case EGestureEvent::Pan:      GestureKey = EKeys::Gesture_Pan; break;
+		case EGestureEvent::Magnify:  GestureKey = EKeys::Gesture_Pinch; break;
+		case EGestureEvent::Rotate:   GestureKey = EKeys::Gesture_Rotate; break;
+		case EGestureEvent::Tap:      GestureKey = EKeys::Gesture_Tap; break;
+		case EGestureEvent::LongPress: GestureKey = EKeys::Gesture_LongPress; break;
+		case EGestureEvent::Flick:    GestureKey = EKeys::Gesture_Flick; break;
+		default: return false;
+		}
+
+		EInputEvent InputEvent;
+		switch (GesturePhase)
+		{
+		case EGesturePhase::Started: InputEvent = IE_Pressed; break;
+		case EGesturePhase::Update:  InputEvent = IE_Repeat; break;
+		case EGesturePhase::Ended:   InputEvent = IE_Released; break;
+		default: return false;
+		}
+		bResult = PlayerInput->InputGesture(FInputKeyEventArgs(DeviceId, GestureKey, InputEvent, GestureDelta, Timestamp));
+	}
+
+	return bResult;
+}
+
 void APlayerController::SetMotionControlsEnabled(bool bEnabled)
 {
 	bEnableMotionControls = bEnabled;
 	if (bEnableMotionControls && !GetDefault<UInputSettings>()->bEnableMotionControls)
 	{
-		UE_LOG(LogPlayerController, Warning, TEXT("Player bEnableMotionControls has been set to true, but motion controls are disabled in the input settings! See UInputSettings::bEnableMotionControls"));
+		UE_LOGF(LogPlayerController, Warning, "Player bEnableMotionControls has been set to true, but motion controls are disabled in the input settings! See UInputSettings::bEnableMotionControls");
 	}
 }
 
@@ -2653,7 +2627,7 @@ void APlayerController::SetShowMouseCursor(bool bShow)
 {
 	if (bShowMouseCursor != bShow)
 	{
-		UE_LOG(LogViewport, Display, TEXT("Player bShowMouseCursor Changed, %s -> %s"),
+		UE_LOGF(LogViewport, Display, "Player bShowMouseCursor Changed, %ls -> %ls",
 			bShowMouseCursor ? TEXT("True") : TEXT("False"),
 			bShow ? TEXT("True") : TEXT("False")
 		);
@@ -2769,6 +2743,10 @@ void APlayerController::ProcessPlayerInput(const float DeltaTime, const bool bGa
 {
 	static TArray<UInputComponent*> InputStack;
 
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	LastUsedInputStack.Reset();
+#endif
+	
 	// must be called non-recursively and on the game thread
 	check(IsInGameThread() && !InputStack.Num());
 
@@ -2784,6 +2762,15 @@ void APlayerController::ProcessPlayerInput(const float DeltaTime, const bool bGa
 		PlayerInput->ProcessInputStack(InputStack, DeltaTime, bGamePaused);
 	}
 
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	{
+		for (const UInputComponent* IC : InputStack)
+		{
+			LastUsedInputStack.Add(IC);
+		}
+	}
+#endif
+	
 	InputStack.Reset();
 }
 
@@ -2900,7 +2887,7 @@ void APlayerController::SpawnPlayerCameraManager()
 	}
 	else
 	{
-		UE_LOG(LogPlayerController, Log,  TEXT("Couldn't Spawn PlayerCameraManager for Player!!") );
+		UE_LOGF(LogPlayerController, Log,  "Couldn't Spawn PlayerCameraManager for Player!!" );
 	}
 }
 
@@ -3102,7 +3089,7 @@ float APlayerController::GetDeprecatedInputYawScale() const
 	}
 	else
 	{
-		UE_LOG(LogPlayerController, Warning, TEXT("Attempting to access legacy input scales without the setting enabled! See UInputSettings::bEnableLegacyInputScales."));
+		UE_LOGF(LogPlayerController, Warning, "Attempting to access legacy input scales without the setting enabled! See UInputSettings::bEnableLegacyInputScales.");
 		return 1.0f;
 	}
 }
@@ -3115,7 +3102,7 @@ float APlayerController::GetDeprecatedInputPitchScale() const
 	}
 	else
 	{
-		UE_LOG(LogPlayerController, Warning, TEXT("Attempting to access legacy input scales without the setting enabled! See UInputSettings::bEnableLegacyInputScales."));
+		UE_LOGF(LogPlayerController, Warning, "Attempting to access legacy input scales without the setting enabled! See UInputSettings::bEnableLegacyInputScales.");
 		return 1.0f;
 	}
 }
@@ -3128,7 +3115,7 @@ float APlayerController::GetDeprecatedInputRollScale() const
 	}
 	else
 	{
-		UE_LOG(LogPlayerController, Warning, TEXT("Attempting to access legacy input scales without the setting enabled! See UInputSettings::bEnableLegacyInputScales."));
+		UE_LOGF(LogPlayerController, Warning, "Attempting to access legacy input scales without the setting enabled! See UInputSettings::bEnableLegacyInputScales.");
 		return 1.0f;
 	}
 }
@@ -3141,7 +3128,7 @@ void APlayerController::SetDeprecatedInputYawScale(float NewValue)
 	}
 	else
 	{
-		UE_LOG(LogPlayerController, Warning, TEXT("Attempting to access legacy input scales without the setting enabled! See UInputSettings::bEnableLegacyInputScales."));
+		UE_LOGF(LogPlayerController, Warning, "Attempting to access legacy input scales without the setting enabled! See UInputSettings::bEnableLegacyInputScales.");
 	}
 }
 
@@ -3153,7 +3140,7 @@ void APlayerController::SetDeprecatedInputPitchScale(float NewValue)
 	}
 	else
 	{
-		UE_LOG(LogPlayerController, Warning, TEXT("Attempting to access legacy input scales without the setting enabled! See UInputSettings::bEnableLegacyInputScales."));
+		UE_LOGF(LogPlayerController, Warning, "Attempting to access legacy input scales without the setting enabled! See UInputSettings::bEnableLegacyInputScales.");
 	}
 }
 
@@ -3165,7 +3152,7 @@ void APlayerController::SetDeprecatedInputRollScale(float NewValue)
 	}
 	else
 	{
-		UE_LOG(LogPlayerController, Warning, TEXT("Attempting to access legacy input scales without the setting enabled! See UInputSettings::bEnableLegacyInputScales."));
+		UE_LOGF(LogPlayerController, Warning, "Attempting to access legacy input scales without the setting enabled! See UInputSettings::bEnableLegacyInputScales.");
 	}
 }
 
@@ -3328,7 +3315,7 @@ void APlayerController::ServerRestartPlayer_Implementation()
 		// We need to check here to prevent a crash
 		if (!IsValid(GameMode))
 		{
-			UE_LOG(LogPlayerController, Warning, TEXT("[APlayerController::ServerRestartPlayer_Implementation] Player Controller '%s' requested restart but the game mode is null! Nothing will happen."), *GetNameSafe(this));
+			UE_LOGF(LogPlayerController, Warning, "[APlayerController::ServerRestartPlayer_Implementation] Player Controller '%ls' requested restart but the game mode is null! Nothing will happen.", *GetNameSafe(this));
 			return;
 		}
 		
@@ -3384,13 +3371,13 @@ void APlayerController::DisplayDebug(class UCanvas* Canvas, const FDebugDisplayI
 	{
 		if (PlayerCameraManager != nullptr)
 		{
-			DisplayDebugManager.DrawString(FString(TEXT("<<<< CAMERA >>>>")));
+			DisplayDebugManager.DrawString(FString("<<<< CAMERA >>>>"));
 			PlayerCameraManager->DisplayDebug(Canvas, DebugDisplay, YL, YPos);
 		}
 		else
 		{
 			DisplayDebugManager.SetDrawColor(FColor::Red);
-			DisplayDebugManager.DrawString(FString(TEXT("<<<< NO CAMERA >>>>")));
+			DisplayDebugManager.DrawString(FString("<<<< NO CAMERA >>>>"));
 		}
 	}
 	if ( DebugDisplay.IsDisplayOn(NAME_Input) )
@@ -3399,7 +3386,7 @@ void APlayerController::DisplayDebug(class UCanvas* Canvas, const FDebugDisplayI
 		BuildInputStack(InputStack);
 
 		DisplayDebugManager.SetDrawColor(FColor::White);
-		DisplayDebugManager.DrawString(FString(TEXT("<<<< INPUT STACK >>>")));
+		DisplayDebugManager.DrawString(FString("<<<< INPUT STACK >>>"));
 
 		for(int32 i=InputStack.Num() - 1; i >= 0; --i)
 		{
@@ -3422,7 +3409,7 @@ void APlayerController::DisplayDebug(class UCanvas* Canvas, const FDebugDisplayI
 		else
 		{
 			DisplayDebugManager.SetDrawColor(FColor::Red);
-			DisplayDebugManager.DrawString(FString(TEXT("NO INPUT")));
+			DisplayDebugManager.DrawString(FString("NO INPUT"));
 		}
 	}
 	if ( DebugDisplay.IsDisplayOn("ForceFeedback"))
@@ -4070,7 +4057,7 @@ APlayerState* APlayerController::GetSplitscreenPlayerByIndex(int32 PlayerIndex) 
 				}
 				else
 				{
-					UE_LOG(LogPlayerController, Warning, TEXT("(%s) APlayerController::%s:GetSplitscreenPlayerByIndex: requested player at invalid index! PlayerIndex:%i NumLocalPlayers:%i"),
+					UE_LOGF(LogPlayerController, Warning, "(%ls) APlayerController::%ls:GetSplitscreenPlayerByIndex: requested player at invalid index! PlayerIndex:%i NumLocalPlayers:%i",
 						*GetFName().ToString(), *GetStateName().ToString(), PlayerIndex, GamePlayers.Num());
 				}
 			}
@@ -4080,7 +4067,7 @@ APlayerState* APlayerController::GetSplitscreenPlayerByIndex(int32 PlayerIndex) 
 				{
 					//THIS SHOULD NEVER HAPPEN - IF HAVE A REMOTECONNECTION, WE SHOULDN'T BE A CLIENT
 					// this player is a client
-					UE_LOG(LogPlayerController, Warning, TEXT("(%s) APlayerController::%s:GetSplitscreenPlayerByIndex: CALLED ON CLIENT WITH VALID REMOTE NETCONNECTION!"),
+					UE_LOGF(LogPlayerController, Warning, "(%ls) APlayerController::%ls:GetSplitscreenPlayerByIndex: CALLED ON CLIENT WITH VALID REMOTE NETCONNECTION!",
 						*GetFName().ToString(), *GetStateName().ToString());
 				}
 				else
@@ -4125,19 +4112,19 @@ APlayerState* APlayerController::GetSplitscreenPlayerByIndex(int32 PlayerIndex) 
 					}
 					else
 					{
-						UE_LOG(LogPlayerController, Log, TEXT("(%s) APlayerController::%s:GetSplitscreenPlayerByIndex: %s IS NOT THE PRIMARY CONNECTION AND HAS NO CHILD CONNECTIONS!"), *GetName(), *GetStateName().ToString(), *Player->GetName());
+						UE_LOGF(LogPlayerController, Log, "(%ls) APlayerController::%ls:GetSplitscreenPlayerByIndex: %ls IS NOT THE PRIMARY CONNECTION AND HAS NO CHILD CONNECTIONS!", *GetName(), *GetStateName().ToString(), *Player->GetName());
 					}
 				}
 			}
 			else
 			{
-				UE_LOG(LogPlayerController, Log, TEXT("(%s) APlayerController::%s:GetSplitscreenPlayerByIndex: %s IS NOT A ULocalPlayer* AND NOT A RemoteConnection! (No valid UPlayer* reference)"), *GetName(), *GetStateName().ToString(), *Player->GetName());
+				UE_LOGF(LogPlayerController, Log, "(%ls) APlayerController::%ls:GetSplitscreenPlayerByIndex: %ls IS NOT A ULocalPlayer* AND NOT A RemoteConnection! (No valid UPlayer* reference)", *GetName(), *GetStateName().ToString(), *Player->GetName());
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogPlayerController, Log, TEXT("(%s) APlayerController::%s:GetSplitscreenPlayerByIndex: %s"), *GetName(), *GetStateName().ToString(), TEXT("NULL value for Player!"));
+		UE_LOGF(LogPlayerController, Log, "(%ls) APlayerController::%ls:GetSplitscreenPlayerByIndex: %ls", *GetName(), *GetStateName().ToString(), TEXT("NULL value for Player!"));
 	}
 
 	return Result;
@@ -4171,12 +4158,12 @@ int32 APlayerController::GetSplitscreenPlayerCount() const
 			}
 			else
 			{
-				UE_LOG(LogPlayerController, Log, TEXT("(%s) APlayerController::%s:GetSplitscreenPlayerCount NOT A ULocalPlayer* AND NOT A RemoteConnection!"), *GetName(), *GetStateName().ToString());
+				UE_LOGF(LogPlayerController, Log, "(%ls) APlayerController::%ls:GetSplitscreenPlayerCount NOT A ULocalPlayer* AND NOT A RemoteConnection!", *GetName(), *GetStateName().ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogPlayerController, Log, TEXT("(%s) APlayerController::%s:GetSplitscreenPlayerCount called without a valid UPlayer* value!"), *GetName(), *GetStateName().ToString());
+			UE_LOGF(LogPlayerController, Log, "(%ls) APlayerController::%ls:GetSplitscreenPlayerCount called without a valid UPlayer* value!", *GetName(), *GetStateName().ToString());
 		}
 	}
 
@@ -4453,7 +4440,7 @@ FDynamicForceFeedbackHandle APlayerController::PlayDynamicForceFeedback(float In
 				}
 				else
 				{
-					UE_LOG(LogPlayerController, Error, TEXT("Specifying an ID to start a dynamic force feedback with that has not yet been assigned is unsafe. No action has been started."));
+					UE_LOGF(LogPlayerController, Error, "Specifying an ID to start a dynamic force feedback with that has not yet been assigned is unsafe. No action has been started.");
 				}
 			}
 			else
@@ -4507,7 +4494,7 @@ void APlayerController::PlayHapticEffect(UHapticFeedbackEffect_Base* HapticEffec
 			ActiveHapticEffect_HMD = MakeShareable(new FActiveHapticFeedbackEffect(HapticEffect, Scale, bLoop));
 			break;
 		default:
-			UE_LOG(LogPlayerController, Warning, TEXT("Invalid hand specified (%d) for haptic feedback effect %s"), (int32)Hand, *HapticEffect->GetName());
+			UE_LOGF(LogPlayerController, Warning, "Invalid hand specified (%d) for haptic feedback effect %ls", (int32)Hand, *HapticEffect->GetName());
 			break;
 		}
 	}
@@ -4558,7 +4545,7 @@ void APlayerController::SetHapticsByValue(const float Frequency, const float Amp
 	}
 	else
 	{
-		UE_LOG(LogPlayerController, Warning, TEXT("Invalid hand specified (%d) for setting haptic feedback values (F: %f A: %f)"), (int32)Hand, Frequency, Amplitude);
+		UE_LOGF(LogPlayerController, Warning, "Invalid hand specified (%d) for setting haptic feedback values (F: %f A: %f)", (int32)Hand, Frequency, Amplitude);
 		return;
 	}
 
@@ -5026,160 +5013,293 @@ void APlayerController::GetLifetimeReplicatedProps(TArray< FLifetimeProperty > &
 }
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+static void UpdateNetConnectionControllerPosition(UNetConnection* NetConnection)
+{
+	AActor* ControllerActor = Cast<AActor>(NetConnection->PlayerController);
+	bool bNoPawnPlayerControllerPositionSet = false;
+	if (ControllerActor)
+	{
+		if (NetConnection->ViewTarget.GetResidence() == EResidence::Remote)
+		{
+			UE_LOGF(LogPlayerController, Warning, "UpdateNetConnectionControllerPosition: Incoming ViewTarget is remote.");
+		}
+		else
+		{
+			if (APlayerController* PlayerController = Cast<APlayerController>(NetConnection->ViewTarget))
+			{
+				FVector TrueViewLocation;
+				FRotator ViewRotation;
+				PlayerController->GetPlayerViewPoint(TrueViewLocation, ViewRotation);
+				ControllerActor->SetActorLocation(TrueViewLocation);
+				UE_LOGF(LogPlayerController, Verbose, "[%ls] UpdateNetConnectionControllerPosition: Setting NoPawnPlayerController %ls position to %ls using position from PlayerController %ls",
+					*FRemoteServerId::GetLocalServerId().ToString(),
+					*ControllerActor->GetName(), *(TrueViewLocation.ToString()), *PlayerController->GetName());
+				bNoPawnPlayerControllerPositionSet = true;
+			}
+			else if (AActor* TargetActor = Cast<AActor>(NetConnection->ViewTarget))
+			{
+				FVector TrueViewLocation = TargetActor->GetActorLocation();
+				ControllerActor->SetActorLocation(TrueViewLocation);
+				UE_LOGF(LogPlayerController, Verbose, "[%ls] UpdateNetConnectionControllerPosition: Setting NoPawnPlayerController %ls position to %ls using position from PlayerCharacter %ls",
+					*FRemoteServerId::GetLocalServerId().ToString(),
+					*ControllerActor->GetName(), *(TrueViewLocation.ToString()), *TargetActor->GetName());
+				bNoPawnPlayerControllerPositionSet = true;
+			}
+		}
+	}
+	if (!bNoPawnPlayerControllerPositionSet)
+	{
+		UE_LOGF(LogPlayerController, Warning, "[%ls] UpdateNetConnectionControllerPosition: Failed to set position of NoPawnPlayerController %ls",
+			*FRemoteServerId::GetLocalServerId().ToString(),
+			*GetNameSafe(NetConnection->PlayerController));
+	}
+}
+
 void APlayerController::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 {
+	auto RemoveFromReplicationSystem = [](UNetDriver* NetDriver, AActor* Actor)
+	{
+		if (NetDriver->GetReplicationSystem())
+		{
+			FStopReplicatingActorParams StopRepParams(EEndPlayReason::Destroyed);
+			StopRepParams.StopReplicatingReason = UE::Net::EStopReplicatingReason::ProxyReuse;
+			UE::Net::FDeferredReplicationSystemCalls::StopReplicatingActorDefer(Actor, StopRepParams);
+		}
+		else
+		{
+			NetDriver->RemoveNetworkActor(Actor);
+		}
+	};
+
+	auto AddToReplicationSystem = [](UNetDriver* NetDriver, AActor* Actor)
+	{
+		if (NetDriver->GetReplicationSystem())
+		{
+			UE::Net::FDeferredReplicationSystemCalls::StartReplicatingActorDefer(Actor);
+		}
+		else
+		{
+			NetDriver->AddNetworkActor(Actor);
+		}
+	};
+
 	// The ANoPawnPlayerController is server specific and should never be migrated between servers.
 	ensure(!IsA(ANoPawnPlayerController::StaticClass()));
 
-	auto GetNetPlayerIndex = [](UNetConnection* Connection)
+	// APlayerController::NetConnection is set to null when serialized between servers so it should be null here. This function
+	// is expected to set a new value of NetConnection if and when required.
+	ensure(NetConnection == nullptr);
+
+	// Make sure we have the prerequisites
+	UWorld* World = GetWorld();
+	UNetDriver* NetDriver = World ? World->GetNetDriver() : nullptr;
+	if (!ensureMsgf(NetDriver, TEXT("%s::%hs: World or NetDriver not set."), *GetName(), __FUNCTION__))
 	{
-		if (UChildConnection* ChildConnection = Cast<UChildConnection>(Connection))
+		return;
+	}
+
+	// Update the NetConnection on the player controller because it will be set to null when serialized. It's important that the NetConnection variable
+	// is always updated, even when borrowed, because there is code that depends on that value and won't work if it's null.
+	// We need to do this before Super::PostMigrate because RPCs will not Queue without Player set.
+	if (MigrationContext.MigrationSide == EObjectMigrationSide::Receive)
+	{
+		// Set NetConnection to the local connection that matches the player id in the migrated player controller.
+		NetConnection = NetDriver->FindConnection(CachedConnectionPlayerId);
+			
+		if (!ensureMsgf(NetConnection, TEXT("APlayerController::PostMigrate: Failed to find a NetConnection associated with player id %s"), *CachedConnectionPlayerId.ToDebugString()))
 		{
-			if (UNetConnection* ParentConnection = ChildConnection->GetParentConnection())
-			{
-				int32 NetPlayerIndex = 0;
-				const bool bFoundNetPlayerIndex = ParentConnection->GetNetPlayerIndex(ChildConnection, &NetPlayerIndex);
-				ensure(bFoundNetPlayerIndex);
-				return NetPlayerIndex;
-			}
+			return;
 		}
 
-		return 0;
-	};
+		// Set Player at the same time as NetConnection because it's used in APlayerController::GetConnection().
+		Player = NetConnection;
+	}
 
-	auto GetConnectionWithPlayerController = [](UNetDriver* Driver, APlayerController* PlayerController)
-	{
-		UNetConnection* OutConnection = nullptr;
-		Driver->ForEachClientConnection([&OutConnection, PlayerController](UNetConnection* Connection)
-		{
-			if (Connection->PlayerController == PlayerController)
-			{
-				OutConnection = Connection;
-				return true;
-			}
-
-			return false;
-		});
-
-		return OutConnection;
-	};
-	
 	Super::PostMigrate(MigrationContext);
-	
+		
 	const bool bHasOwnership = UE::RemoteObject::Handle::IsOwned(this);
 	
 	if (MigrationContext.MigrationSide == EObjectMigrationSide::Receive)
 	{
 		EObjectMigrationRecvType MigrationRecvType = MigrationContext.GetObjectMigrationRecvType(this);
 
-		UE_LOG(LogPlayerController, Verbose, TEXT("[%s] APlayerController::PostMigrate [%s]: %s bHasOwnership=%d MigrationSide=Receive RecvType=%s PlayerId=%s"), 
+		UE_LOGF(LogPlayerController, Verbose, "[%ls] APlayerController::PostMigrate [%ls]: %ls bHasOwnership=%d MigrationSide=Receive RecvType=%ls PlayerId=%ls", 
 			   *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(), *GetName(), bHasOwnership, ToString(MigrationRecvType), *CachedConnectionPlayerId.ToDebugString());
 
-		ensure(NetConnection == nullptr);
-
-		const bool bAttachControllerToConnection = true;
-		const bool bRegisterWithWorld = (MigrationRecvType == EObjectMigrationRecvType::AssignedOwnership);
-
+		const bool bAttachControllerToConnection = (MigrationRecvType == EObjectMigrationRecvType::AssignedOwnership);
 		if (bAttachControllerToConnection)
-		{
-			NetConnection = GetWorld()->GetNetDriver()->FindConnection(CachedConnectionPlayerId);
-			if (ensure(NetConnection))
+		{	
+			// It's assumed the current connection for the player id should be using an ANoPawnPlayerController.
+			ensure(NetConnection->PlayerController);
+			ensure(NetConnection->PlayerController.IsA<ANoPawnPlayerController>());
+			
+			ANoPawnPlayerController* PrevNoPawnPlayerController = Cast<ANoPawnPlayerController>(NetConnection->PlayerController);
+			if (PrevNoPawnPlayerController)
 			{
-				ensure(NetConnection->PlayerController);
-				ensure(NetConnection->PlayerController->IsA(ANoPawnPlayerController::StaticClass()));
-				
-				// The ANoPawnPlayerController actor has a low NetUpdateFrequency, so ForceNetUpdate() must be called because
-				// it's going to be detached from a connection.
-				NetConnection->PlayerController->ForceNetUpdate();
-				
-				// Detach the previous player controller from the network connection so that any attempts to send an RPC
-				// on that controller to the client will not succeed.
-				NetConnection->PlayerController->NetConnection = nullptr;
-				
-				const int32 PrevNetPlayerIndex = NetConnection->PlayerController->NetPlayerIndex;
-				const int32 PrevHandshakeTransactionId = NetConnection->PlayerController->GetClientHandshakeId();
+				// Detach the network connection and its player controller.
+				NetConnection->PlayerController = nullptr;
+				NetConnection->OwningActor = nullptr;
+				PrevNoPawnPlayerController->NetConnection = nullptr;
+				PrevNoPawnPlayerController->Player = nullptr;
 
-				// Destroy the previous player controller used by the connection.
-				UE_LOG(LogPlayerController, Verbose, TEXT("[%s] APLayerController::PostMigrate [%s]: Destroying previous controller %s"), 
-					   *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(), *GetNameSafe(NetConnection->PlayerController));
-				GetWorld()->RemoveController(NetConnection->PlayerController);
-				GetWorld()->DestroyActor(NetConnection->PlayerController, true);
-				
+				// Update the cached ANoPawnPlayerController to account for cases where this connection was established with an
+				// instance of ANoPawnPlayerController outside of APlayerController::PostMigrate() (e.g. a connection was opened
+				// with NMT_JoinNoPawn or NMT_JoinNoPawnSplit). Without this code we might lose reference to an instance of 
+				// ANoPawnPlayerController and create a controller leak.
+				NetConnection->CachedNoPawnPlayerController = PrevNoPawnPlayerController;
+
+				// Attach this migrated player controller to the network connection.
 				NetConnection->PlayerController = this;
 				NetConnection->OwningActor = this;
-				Player = NetConnection;
-				NetPlayerIndex = GetNetPlayerIndex(NetConnection);
+
+				// Update the values of this migrated player controller that are associated with the connection.
+				NetPlayerIndex = PrevNoPawnPlayerController->NetPlayerIndex;
 				SetClientHandshakeId(NetConnection->GetClientHandshakeId());
-				ensure(PrevNetPlayerIndex == NetPlayerIndex);
-				ensure(PrevHandshakeTransactionId == GetClientHandshakeId());
+				LocalPlayerConnectionIdentifier = PrevNoPawnPlayerController->LocalPlayerConnectionIdentifier;
+				CachedConnectionPlayerId = PrevNoPawnPlayerController->CachedConnectionPlayerId;
 
-				UE_LOG(LogPlayerController, Verbose, TEXT("[%s] APlayerController::PostMigrate [%s]: Binding %s to connection %s"), 
-					   *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(), 
+				// Stop replicating the old ANoPawnPlayerController since it's no longer used.
+				RemoveFromReplicationSystem(NetDriver, PrevNoPawnPlayerController);
+
+				UpdateOwningNetConnection();
+
+				UE_LOGF(LogPlayerController, Verbose, "[%ls] APlayerController::PostMigrate [%ls]: Binding %ls to connection %ls",
+					   *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(),
 					   *GetName(), *NetConnection->GetName());
-			}
-		}
 
-		if (bRegisterWithWorld)
-		{
-			GetWorld()->AddController(this);
+				// There should only be one registered controller in the world for this connection and associated player.
+				World->RemoveController(PrevNoPawnPlayerController);
+				World->AddController(this);
+			}
 		}
 	}
 	else if (MigrationContext.MigrationSide == EObjectMigrationSide::Send)
 	{
 		EObjectMigrationSendType MigrationSendType = MigrationContext.GetObjectMigrationSendType(this);
 
-		UE_LOG(LogPlayerController, Verbose, TEXT("[%s] APlayerController::PostMigrate [%s]: %s bHasOwnership=%d MigrationSide=Send SendType=%s PlayerId=%s"), 
+		UE_LOGF(LogPlayerController, Verbose, "[%ls] APlayerController::PostMigrate [%ls]: %ls bHasOwnership=%d MigrationSide=Send SendType=%ls PlayerId=%ls",
 			   *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(), *GetName(), bHasOwnership, ToString(MigrationSendType), *CachedConnectionPlayerId.ToDebugString());
 
-		const bool bDetachControllerFromConnection = true;
-		const bool bDeregisterFromWorld = (MigrationSendType == EObjectMigrationSendType::ReassignOwnership);
+		const bool bDetachControllerToConnection = (MigrationSendType == EObjectMigrationSendType::ReassignOwnership);
 
-		if (bDetachControllerFromConnection)
+		if (bDetachControllerToConnection)
 		{
-			UNetConnection* PrevNetConnection = GetConnectionWithPlayerController(GetWorld()->GetNetDriver(), this);
-			if (ensure(PrevNetConnection))
+			// Lookup the local connection that matches the player id in the player controller being migrated away.
+			UNetConnection* PrevNetConnection = NetDriver->FindConnection(CachedConnectionPlayerId);
+		
+			if (!ensureMsgf(PrevNetConnection, TEXT("APlayerController::PostMigrate: Failed to find a connection associated with player id %s"), *CachedConnectionPlayerId.ToDebugString()))
 			{
-				ensure(PrevNetConnection->PlayerController == this);
-				ensure(PrevNetConnection->PlayerController);
-				ensure(PrevNetConnection->OwningActor);
+				return;
+			}
 
+			if (!ensureMsgf(PrevNetConnection->PlayerController == this, TEXT("APlayerController::PostMigrate: Connection doesn't match player controller being migrated away.")))
+			{
+				return;
+			}
+
+			if (ensure(PrevNetConnection->PlayerController))
+			{
+				// It's assumed this connection has a player controller associated that is not an instance of ANoPawnPlayerController.
+				ensure(!PrevNetConnection->PlayerController.IsA<ANoPawnPlayerController>());
+				ensure(PrevNetConnection->PlayerController != PrevNetConnection->CachedNoPawnPlayerController);
+
+				// Detach the network connection and its player controller.
+				PrevNetConnection->PlayerController->NetConnection = nullptr;
+				PrevNetConnection->PlayerController->Player = nullptr;
 				PrevNetConnection->PlayerController = nullptr;
 				PrevNetConnection->OwningActor = nullptr;
 
-				// Create a new instance of ANoPawnPlayerController for the connection to use while the original instance of APlayerController is migrated
-				// on another server. This controller will be destroyed when it's replaced by APlayerController when it returns to the server.
-				FActorSpawnParameters SpawnInfo;
-				SpawnInfo.ObjectFlags |= RF_Transient;
-				SpawnInfo.bDeferConstruction = true;
-				PrevNetConnection->PlayerController = GetWorld()->SpawnActor<APlayerController>(ANoPawnPlayerController::StaticClass(), FVector(), FRotator(), SpawnInfo);
-				PrevNetConnection->PlayerController->SetRole(ROLE_Authority);
-				PrevNetConnection->PlayerController->SetReplicates(true);
-				PrevNetConnection->PlayerController->SetAutonomousProxy(true);
-				PrevNetConnection->PlayerController->FinishSpawning(FTransform());
-				PrevNetConnection->PlayerController->CachedConnectionPlayerId = CachedConnectionPlayerId;
-				PrevNetConnection->PlayerController->NetPlayerIndex = NetPlayerIndex;
-				PrevNetConnection->PlayerController->SetClientHandshakeId(PrevNetConnection->GetClientHandshakeId());
-				PrevNetConnection->PlayerController->NetConnection = PrevNetConnection;
+				auto BindAndInitializeConnectionAndController = [](UNetConnection* Connection, ANoPawnPlayerController* NoPawnPlayerController, const APlayerController* OldPlayerController)
+				{
+					// Bind the connection with the ANoPawnPlayerController.
+					Connection->PlayerController = NoPawnPlayerController;
+					Connection->OwningActor = NoPawnPlayerController;
+					NoPawnPlayerController->NetConnection = Connection;
+					NoPawnPlayerController->Player = Connection;
 
-				PrevNetConnection->OwningActor = PrevNetConnection->PlayerController;
-					
-				UE_LOG(LogPlayerController, Verbose, TEXT("[%s] APlayerController::PostMigrate [%s]: Replacing %s with new player controller %s on connection %s"), 
-					*FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(), 
-					*GetName(), *PrevNetConnection->PlayerController->GetName(), *PrevNetConnection->GetName());
+					// Make sure that the ANoPawnPlayerController has the correct connection related state.
+					NoPawnPlayerController->CachedConnectionPlayerId = OldPlayerController->CachedConnectionPlayerId;
+					NoPawnPlayerController->NetPlayerIndex = OldPlayerController->NetPlayerIndex;
+					NoPawnPlayerController->SetClientHandshakeId(Connection->GetClientHandshakeId());
+					NoPawnPlayerController->LocalPlayerConnectionIdentifier = OldPlayerController->LocalPlayerConnectionIdentifier;
+				};
 
-				GetWorld()->AddController(PrevNetConnection->PlayerController);
+				// If the cached no pawn player controller was created in a different world, destroy it so that it will be re-created. This
+				// can happen during seamless travel and the world is destroyed but the connection remains open.
+				if (PrevNetConnection->CachedNoPawnPlayerController)
+				{
+					if (PrevNetConnection->CachedNoPawnPlayerController->GetWorld() != World)
+					{
+						UE_LOGF(LogPlayerController, Verbose, "APlayerController::PostMigrate(): Destroying cached instance ANoPawnPlayerController because it was spawned in a different world.");
+
+						PrevNetConnection->CachedNoPawnPlayerController->Destroy();
+						PrevNetConnection->CachedNoPawnPlayerController = nullptr;
+					}
+				}
+
+				// If there is no cached instances of ANoPawnPlayerController, make sure one is spawned.
+				if (PrevNetConnection->CachedNoPawnPlayerController == nullptr)
+				{
+					UE_LOGF(LogPlayerController, Verbose, "APlayerController::PostMigrate(): Spawning a new instance of ANoPawnPlayerController for connection %ls", *PrevNetConnection->GetName());
+
+					FActorSpawnParameters SpawnInfo;
+					SpawnInfo.ObjectFlags |= RF_Transient;
+					SpawnInfo.bDeferConstruction = true;
+					ANoPawnPlayerController* NewNoPawnPlayerController = World->SpawnActor<ANoPawnPlayerController>(ANoPawnPlayerController::StaticClass(), FVector(), FRotator(), SpawnInfo);
+					if (ensure(NewNoPawnPlayerController))
+					{
+						// Attach this new instance of ANoPawnPlayerController to the network connection.
+						BindAndInitializeConnectionAndController(PrevNetConnection, NewNoPawnPlayerController, this);
+
+						// Initial configuration for the ANoPawnPlayerController.
+						NewNoPawnPlayerController->SetRole(ROLE_Authority);
+						NewNoPawnPlayerController->SetReplicates(true);
+						NewNoPawnPlayerController->SetAutonomousProxy(true);
+
+						// Finalizing spawning of the controller.
+						// When using Iris this will call AActor::UpdateOwningNetConnection() and StartReplication() (immediately and not deferred).
+						NewNoPawnPlayerController->FinishSpawning(FTransform());
+
+						// Cache the instances of ANoPawnPlayerController to avoid respawning it on player migration.
+						PrevNetConnection->CachedNoPawnPlayerController = NewNoPawnPlayerController;
+					}
+				}
+				else
+				{
+					ensure(PrevNetConnection->CachedNoPawnPlayerController->IsA<ANoPawnPlayerController>());
+				
+					ANoPawnPlayerController* CachedNoPawnPlayerController = PrevNetConnection->CachedNoPawnPlayerController;
+
+					// Attach this cached instance of ANoPawnPlayerController to the network connection.
+					BindAndInitializeConnectionAndController(PrevNetConnection, CachedNoPawnPlayerController, this);
+				
+					// Start replicating the ANoPawnPlayerController.
+					AddToReplicationSystem(NetDriver, CachedNoPawnPlayerController);
+
+					// Since the player controller is being re-used, ensure that its initial state is the same as if it were just spawned.
+					//
+					// NOTE: This currently commented out because PostMigrate() can be called while Iris is replicating and Iris will ensure
+					//		 when calling AActor::UpdateOwningNetConnection() during replication. This seems to be okay for now since
+					//		 none of the state from ANoPawnPlayerController is changing between migrations.
+					//CachedNoPawnPlayerController->SetRole(ROLE_Authority);
+					//CachedNoPawnPlayerController->SetReplicates(true); // Calls AActor::UpdateOwningNetConnection().
+					//CachedNoPawnPlayerController->SetAutonomousProxy(true);
+				}
+
+				// Update the position of the ANoPawnPlayerController during migration, so it will be correct when used for relevancy check. 
+				UpdateNetConnectionControllerPosition(PrevNetConnection);
+
+				UE_LOGF(LogPlayerController, Verbose, "[%ls] APlayerController::PostMigrate [%ls]: Replacing %ls with new player controller %ls on connection %ls",
+					   *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(),
+					   *GetName(), *PrevNetConnection->PlayerController->GetName(), *PrevNetConnection->GetName());
 
 				ensure(PrevNetConnection->PlayerController);
 				ensure(PrevNetConnection->OwningActor);
+
+				// There should only be one registered controller in the world for this connection and associated player.
+				World->RemoveController(this);
+				World->AddController(PrevNetConnection->PlayerController);
 			}
-		}
-
-		if (bDeregisterFromWorld)
-		{
-			UE_LOG(LogPlayerController, Verbose, TEXT("[%s] APlayerController::PostMigrate [%s]: Removing %s from the world"), 
-				   *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(), *GetName());
-
-			GetWorld()->RemoveController(this);
 		}
 	}
 }
@@ -5363,7 +5483,8 @@ void APlayerController::TickPlayerInput(const float DeltaSeconds, const bool bGa
 				UPrimitiveComponent* PreviousComponent = CurrentTouchablePrimitives[TouchIndexInt].Get();
 				UPrimitiveComponent* CurrentComponent = (bHit ? HitResult.Component.Get() : NULL);
 
-				UPrimitiveComponent::DispatchTouchOverEvents(FingerIndex, PreviousComponent, CurrentComponent);
+				const FTouchId TouchId(PlayerInput->GetTouchStates()[FingerIndex].DeviceId, FingerIndex);
+				UPrimitiveComponent::DispatchTouchOverEvents(TouchId, this, HitResult, PreviousComponent, CurrentComponent);
 
 				CurrentTouchablePrimitives[TouchIndexInt] = CurrentComponent;
 			}
@@ -5435,7 +5556,7 @@ void APlayerController::TickActor( float DeltaSeconds, ELevelTick TickType, FAct
 							if (ServerData->ServerTimeStamp > ServerData->ServerTimeLastForcedUpdate)
 							{
 								// An update came in that was not a forced update (ie a real move), since ServerTimeStamp advanced outside this code.
-								UE_LOG(LogNetPlayerMovement, Log, TEXT("Movement detected, resetting forced update state (ServerTimeStamp %.6f > ServerTimeLastForcedUpdate %.6f) Pawn: %s"), ServerData->ServerTimeStamp, ServerData->ServerTimeLastForcedUpdate, *GetNameSafe(GetPawn()));
+								UE_LOGF(LogNetPlayerMovement, Log, "Movement detected, resetting forced update state (ServerTimeStamp %.6f > ServerTimeLastForcedUpdate %.6f) Pawn: %ls", ServerData->ServerTimeStamp, ServerData->ServerTimeLastForcedUpdate, *GetNameSafe(GetPawn()));
 								ServerData->ResetForcedUpdateState();
 							}
 							else
@@ -5446,7 +5567,7 @@ void APlayerController::TickActor( float DeltaSeconds, ELevelTick TickType, FAct
 								if (PawnTimeSinceForcingUpdates > PawnTimeForcedUpdateMaxDuration)
 								{
 									// Waiting for ServerTimeStamp to advance from a client move.
-									UE_LOG(LogNetPlayerMovement, Log, TEXT("Setting bForcedUpdateDurationExceeded=true (PawnTimeSinceForcingUpdates %.6f > PawnTimeForcedUpdateMaxDuration %.6f) (bLastRequestNeedsForcedUpdates:%d) Pawn: %s"), PawnTimeSinceForcingUpdates, PawnTimeForcedUpdateMaxDuration, (int32)ServerData->bLastRequestNeedsForcedUpdates, *GetNameSafe(GetPawn()));
+									UE_LOGF(LogNetPlayerMovement, Log, "Setting bForcedUpdateDurationExceeded=true (PawnTimeSinceForcingUpdates %.6f > PawnTimeForcedUpdateMaxDuration %.6f) (bLastRequestNeedsForcedUpdates:%d) Pawn: %ls", PawnTimeSinceForcingUpdates, PawnTimeForcedUpdateMaxDuration, (int32)ServerData->bLastRequestNeedsForcedUpdates, *GetNameSafe(GetPawn()));
 									ServerData->bForcedUpdateDurationExceeded = true;
 								}
 							}
@@ -5464,7 +5585,7 @@ void APlayerController::TickActor( float DeltaSeconds, ELevelTick TickType, FAct
 
 						if (!bRecentHitch && ForcedUpdateInterval > 0.f && (PawnTimeSinceUpdate > PawnTimeForcedUpdateInterval))
 						{
-							//UE_LOG(LogPlayerController, Warning, TEXT("ForcedMovementTick. PawnTimeSinceUpdate: %f, DeltaSeconds: %f, DeltaSeconds+: %f"), PawnTimeSinceUpdate, DeltaSeconds, DeltaSeconds+0.06f);
+							//UE_LOGF(LogPlayerController, Warning, "ForcedMovementTick. PawnTimeSinceUpdate: %f, DeltaSeconds: %f, DeltaSeconds+: %f", PawnTimeSinceUpdate, DeltaSeconds, DeltaSeconds+0.06f);
 							const USkeletalMeshComponent* PawnMesh = GetPawn()->FindComponentByClass<USkeletalMeshComponent>();
 							const bool bShouldForceUpdate = !ServerData->bForcedUpdateDurationExceeded || ServerData->bLastRequestNeedsForcedUpdates;
 							if (bShouldForceUpdate && (!PawnMesh || !PawnMesh->IsSimulatingPhysics()))
@@ -5626,7 +5747,7 @@ void APlayerController::ClientTravelInternal_Implementation(const FString& URL, 
 	{
 		if (bSeamless)
 		{
-			UE_LOG(LogPlayerController, Warning, TEXT("Unable to perform seamless travel because TravelType was %i, not TRAVEL_Relative"), int32(TravelType));
+			UE_LOGF(LogPlayerController, Warning, "Unable to perform seamless travel because TravelType was %i, not TRAVEL_Relative", int32(TravelType));
 		}
 		// Do the travel.
 		GEngine->SetClientTravel(World, *URL, (ETravelType)TravelType);
@@ -5752,18 +5873,18 @@ ASpectatorPawn* APlayerController::SpawnSpectatorPawn()
 						SpawnedSpectator->SetActorTickEnabled(true);
 					}
 
-					UE_LOG(LogPlayerController, Verbose, TEXT("Spawned spectator %s [server:%d]"), *GetNameSafe(SpawnedSpectator), GetNetMode() < NM_Client);
+					UE_LOGF(LogPlayerController, Verbose, "Spawned spectator %ls [server:%d]", *GetNameSafe(SpawnedSpectator), GetNetMode() < NM_Client);
 				}
 				else
 				{
-					UE_LOG(LogPlayerController, Warning, TEXT("Failed to spawn spectator with class %s"), *GetNameSafe(SpectatorClass));
+					UE_LOGF(LogPlayerController, Warning, "Failed to spawn spectator with class %ls", *GetNameSafe(SpectatorClass));
 				}
 			}
 		}
 		else
 		{
 			// This normally happens on clients if the Player is replicated but the GameState has not yet.
-			UE_LOG(LogPlayerController, Verbose, TEXT("NULL GameState when trying to spawn spectator!"));
+			UE_LOGF(LogPlayerController, Verbose, "NULL GameState when trying to spawn spectator!");
 		}
 	}
 
@@ -5799,7 +5920,7 @@ void APlayerController::UpdateStateInputComponents()
 	{
 		if (InactiveStateInputComponent == NULL)
 		{
-			static const FName InactiveStateInputComponentName(TEXT("PC_InactiveStateInputComponent0"));
+			static const FName InactiveStateInputComponentName("PC_InactiveStateInputComponent0");
 			InactiveStateInputComponent = NewObject<UInputComponent>(this, UInputSettings::GetDefaultInputComponentClass(), InactiveStateInputComponentName);
 			SetupInactiveStateInputComponent(InactiveStateInputComponent);
 			InactiveStateInputComponent->RegisterComponent();
@@ -5854,7 +5975,7 @@ void APlayerController::EndSpectatingState()
 	{
 		if ( PlayerState->IsOnlyASpectator() )
 		{
-			UE_LOG(LogPlayerController, Warning, TEXT("Spectator only UPlayer* leaving spectating state"));
+			UE_LOGF(LogPlayerController, Warning, "Spectator only UPlayer* leaving spectating state");
 		}
 		PlayerState->SetIsSpectator(false);
 	}
@@ -5998,18 +6119,21 @@ FVector APlayerController::GetInputVectorKeyState(const FKey Key) const
 
 void APlayerController::GetInputTouchState(ETouchIndex::Type FingerIndex, float& LocationX, float& LocationY, bool& bIsCurrentlyPressed) const
 {
+	using namespace UE;
+
 	if (PlayerInput)
 	{
 		if (FingerIndex < EKeys::NUM_TOUCH_KEYS)
 		{
-			LocationX = PlayerInput->Touches[FingerIndex].X;
-			LocationY = PlayerInput->Touches[FingerIndex].Y;
-			bIsCurrentlyPressed = PlayerInput->Touches[FingerIndex].Z != 0 ? true : false;
+			const FTouchState& State = PlayerInput->GetTouchStates()[FingerIndex];
+			LocationX = State.ViewportRelativeLocation.X;
+			LocationY = State.ViewportRelativeLocation.Y;
+			bIsCurrentlyPressed = State.Pressure != 0;
 		}
 		else
 		{
 			bIsCurrentlyPressed = false;
-			UE_LOG(LogPlayerController, Warning, TEXT("Requesting information for invalid finger index."));
+			UE_LOGF(LogPlayerController, Warning, "Requesting information for invalid finger index.");
 		}
 	}
 	else
@@ -6134,7 +6258,7 @@ void APlayerController::EnableInput(class APlayerController* PlayerController)
 	}
 	else
 	{
-		UE_LOG(LogPlayerController, Error, TEXT("EnableInput can only be specified on a PlayerController for itself"));
+		UE_LOGF(LogPlayerController, Error, "EnableInput can only be specified on a PlayerController for itself");
 	}
 }
 
@@ -6146,7 +6270,7 @@ void APlayerController::DisableInput(class APlayerController* PlayerController)
 	}
 	else
 	{
-		UE_LOG(LogPlayerController, Error, TEXT("DisableInput can only be specified on a PlayerController for itself"));
+		UE_LOGF(LogPlayerController, Error, "DisableInput can only be specified on a PlayerController for itself");
 	}
 }
 
@@ -6206,7 +6330,7 @@ void FInputModeDataBase::SetFocusAndLocking(FReply& SlateOperations, TSharedPtr<
 #if UE_ENABLE_DEBUG_DRAWING
 const FString& FInputModeDataBase::GetDebugDisplayName() const
 {
-	static const FString DisplayName = TEXT("Base");
+	static const FString DisplayName = "Base";
 	return DisplayName;
 }
 #endif	// UE_ENABLE_DEBUG_DRAWING
@@ -6218,7 +6342,7 @@ FInputModeUIOnly& FInputModeUIOnly::SetWidgetToFocus(TSharedPtr<SWidget> InWidge
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (InWidgetToFocus.IsValid() && !InWidgetToFocus->SupportsKeyboardFocus())
 	{
-		UE_LOG(LogPlayerController, Error, TEXT("InputMode:UIOnly - Attempting to focus Non-Focusable widget %s!"), *InWidgetToFocus->ToString());
+		UE_LOGF(LogPlayerController, Error, "InputMode:UIOnly - Attempting to focus Non-Focusable widget %ls!", *InWidgetToFocus->ToString());
 	}
 #endif
 	WidgetToFocus = InWidgetToFocus;
@@ -6240,7 +6364,7 @@ FInputModeUIOnly& FInputModeUIOnly::SetLockMouseToViewportBehavior(EMouseLockMod
 #if UE_ENABLE_DEBUG_DRAWING
 const FString& FInputModeUIOnly::GetDebugDisplayName() const
 {
-	static const FString DebugName = TEXT("UI Only (Input will only be consumed by the UI, not the player!)");
+	static const FString DebugName = "UI Only (Input will only be consumed by the UI, not the player!)";
 	return DebugName;
 }
 #endif	// UE_ENABLE_DEBUG_DRAWING
@@ -6292,7 +6416,7 @@ void FInputModeGameAndUI::ApplyInputMode(FReply& SlateOperations, class UGameVie
 #if UE_ENABLE_DEBUG_DRAWING
 const FString& FInputModeGameAndUI::GetDebugDisplayName() const
 {
-	static const FString DisplayName = TEXT("Game and UI");
+	static const FString DisplayName = "Game and UI";
 	return DisplayName;
 }
 #endif	// UE_ENABLE_DEBUG_DRAWING
@@ -6307,7 +6431,7 @@ FInputModeGameOnly::~FInputModeGameOnly() = default;
 #if UE_ENABLE_DEBUG_DRAWING
 const FString& FInputModeGameOnly::GetDebugDisplayName() const
 {
-	static const FString DisplayName = TEXT("Game Only (Input will only be consumed by the player, not UI)");
+	static const FString DisplayName = "Game Only (Input will only be consumed by the player, not UI)";
 	return DisplayName;
 }
 #endif	// UE_ENABLE_DEBUG_DRAWING
@@ -6352,7 +6476,18 @@ const FString& APlayerController::GetCurrentInputModeDebugString() const
 
 void APlayerController::UpdateCameraManager(float DeltaSeconds)
 {
-	if (PlayerCameraManager != NULL)
+#if UE_SERVER && UE_AUTORTFM && UE_WITH_REMOTE_OBJECT_HANDLE
+	if (!AutoRTFM::IsClosed())
+	{
+		if (PlayerCameraManager.GetResidence() != EResidence::Local)
+		{
+			UE_LOGF(LogPlayerController, VeryVerbose, "%s: Skipping due to PlayerCameraManager being non-local", __FUNCTION__);
+			return;
+		}
+	}
+#endif
+
+	if (PlayerCameraManager)
 	{
 		PlayerCameraManager->UpdateCamera(DeltaSeconds);
 	}
@@ -6424,7 +6559,7 @@ void APlayerController::BuildHiddenComponentList(const FVector& ViewLocation, TS
 
 void APlayerController::ClientRepObjRef_Implementation(UObject *Object)
 {
-	UE_LOG(LogPlayerController, Warning, TEXT("APlayerController::ClientRepObjRef repped: %s"), Object ? *Object->GetName() : TEXT("NULL") );
+	UE_LOGF(LogPlayerController, Warning, "APlayerController::ClientRepObjRef repped: %ls", Object ? *Object->GetName() : TEXT("NULL") );
 }
 
 /// @endcond
@@ -6541,6 +6676,11 @@ void APlayerController::SetClientHandshakeId(uint32 InClientHandshakeId)
 	ClientHandshakeId = InClientHandshakeId;
 }
 
+void APlayerController::SetTickOffsetBufferTime(float NewBufferTime)
+{
+	TickOffsetBufferTime = FMath::Max(0.0f, NewBufferTime);
+};
+
 void APlayerController::UpdateServerAsyncPhysicsTickOffset()
 {
 	if (NetworkPhysicsCvars::TickOffsetUpdateIntervalTime <= 0 || TickOffsetSyncCountdown < (NetworkPhysicsCvars::TickOffsetUpdateIntervalTime * 0.001f))
@@ -6573,9 +6713,14 @@ void APlayerController::ServerSendLatestAsyncPhysicsTimestamp_Implementation(FAs
 		}
 	}
 
+	if (FMath::IsNearlyZero(AsyncFixedTimeStepSize))
+	{
+		return;
+	}
+
 	// Get current server timestamp and add the frame buffer to the ServerFrame
 	FAsyncPhysicsTimestamp ActualTimestamp = GetPhysicsTimestamp();
-	const int32 BufferTickSize = FMath::CeilToInt((NetworkPhysicsCvars::TickOffsetBufferTime * 0.001f) / AsyncFixedTimeStepSize);
+	const int32 BufferTickSize = FMath::CeilToInt((TickOffsetBufferTime * 0.001f) / AsyncFixedTimeStepSize);
 	ActualTimestamp.ServerFrame += BufferTickSize;
 
 	// Mark offset as assigned when we get a valid predicted server frame.
@@ -6597,7 +6742,7 @@ void APlayerController::ServerSendLatestAsyncPhysicsTimestamp_Implementation(FAs
 		NetworkPhysicsTickOffsetDesyncAccumulatedTime = CurrentTime;
 
 #if DEBUG_NETWORK_PHYSICS
-		UE_LOG(LogPlayerController, Log, TEXT("APlayerController::ServerSendLatestAsyncPhysicsTimestamp_Implementation. Sync physics tick with client. ClientFrame: %d, ServerFrame: %d, BufferSize: %d, PredictedFrame: %d)")
+		UE_LOGF(LogPlayerController, Log, "APlayerController::ServerSendLatestAsyncPhysicsTimestamp_Implementation. Sync physics tick with client. ClientFrame: %d, ServerFrame: %d, BufferSize: %d, PredictedFrame: %d)"
 			, Timestamp.LocalFrame, Timestamp.ServerFrame, BufferTickSize, PredictedServerFrame);
 #endif
 
@@ -6639,7 +6784,7 @@ void APlayerController::ClientSetupNetworkPhysicsTimestamp_Implementation(FAsync
 	NetworkPhysicsTickOffset = Timestamp.ServerFrame - Timestamp.LocalFrame;
 
 #if DEBUG_NETWORK_PHYSICS
-	UE_LOG(LogPlayerController, Log, TEXT("APlayerController::ClientSetupNetworkPhysicsTimestamp_Implementation. ClientFrame: %d, ServerFrame: %d, NetworkPhysicsTickOffset: %d)")
+	UE_LOGF(LogPlayerController, Log, "APlayerController::ClientSetupNetworkPhysicsTimestamp_Implementation. ClientFrame: %d, ServerFrame: %d, NetworkPhysicsTickOffset: %d)"
 		, Timestamp.LocalFrame, Timestamp.ServerFrame, NetworkPhysicsTickOffset);
 #endif
 }
@@ -6705,13 +6850,21 @@ void ANoPawnPlayerController::ServerSetViewTargetPosition_Implementation(FVector
 
 void ANoPawnPlayerController::ServerEnableReplicationToConnection_Implementation(bool bEnable)
 {
-	UE_LOG(LogNet, Log, TEXT("%s replication for connections using %s (previously %s)."),
+	UE_LOGF(LogNet, Log, "%ls replication for connections using %ls (previously %ls).",
 		   bEnable ? TEXT("Enabled") : TEXT("Disabled"),
 		   *GetName(),
 		   bEnableReplicationToConnection ? TEXT("enabled") : TEXT("disabled"));
 
 	bEnableReplicationToConnection = bEnable;
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+FRemoteServerId ANoPawnPlayerController::GetPreferredRemoteServer() const
+{
+	// NoPawnPlayerControllers are server-specific & never migrate servers
+	return UE::RemoteObject::Handle::GetOwnerServerId(this);
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE
 

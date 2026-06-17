@@ -41,12 +41,12 @@ public:
 	void Construct( const FArguments& InArgs );
 
 	// SWidgetInterface
-	int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyClippingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
-	FVector2D ComputeDesiredSize(float) const override;
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyClippingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
+	virtual FVector2D ComputeDesiredSize(float) const override;
 
 	// FGCObject interface
-	void AddReferencedObjects(FReferenceCollector& Collector) override;
-	FString GetReferencerName() const override;
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString GetReferencerName() const override;
 
 	// Own interface
 
@@ -78,18 +78,18 @@ public:
 
 	SLATE_BEGIN_ARGS(SMutableImageViewer) {}
 		SLATE_ATTRIBUTE(FIntPoint, GridSize)
-		SLATE_ARGUMENT(TSharedPtr<const UE::Mutable::Private::FImage>, Image)
+		SLATE_ARGUMENT(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>, Image)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
 
 	// SWidget interface
-	void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	// Own interface
 
 	/** Set the image to show in the widget. */
-	void SetImage(const TSharedPtr<const UE::Mutable::Private::FImage>& Image, int32 VisibleLOD );
+	void SetImage(const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>& Image, int32 VisibleLOD );
 
 private:
 
@@ -100,7 +100,7 @@ private:
 	TAttribute<FIntPoint> GridSize;
 
 	/** */
-	TSharedPtr<const UE::Mutable::Private::FImage> MutableImage;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> MutableImage;
 
 	/** Mipmap shown in the widget. 0 is the biggest one. */
 	int32 CurrentVisibleLOD=0;

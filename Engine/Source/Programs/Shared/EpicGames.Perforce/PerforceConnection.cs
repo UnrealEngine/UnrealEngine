@@ -11,6 +11,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 
 namespace EpicGames.Perforce
 {
@@ -20,13 +21,18 @@ namespace EpicGames.Perforce
 	public sealed class PerforceConnection : IPerforceConnection
 	{
 		/// <summary>
+		/// Default tracer. A custom tracer can also be passed to constructor or factory methods.
+		/// </summary>
+		public static Tracer DefaultTracer { get; } = TracerProvider.Default.GetTracer("Perforce");
+
+		/// <summary>
 		/// Create a new Perforce connection
 		/// </summary>
-		/// <param name="logger"></param>
-		/// <returns></returns>
-		public static Task<IPerforceConnection> CreateAsync(ILogger logger)
+		/// <param name="logger">Interface for logging</param>
+		/// <param name="tracer">Tracer</param>
+		public static Task<IPerforceConnection> CreateAsync(ILogger logger, Tracer? tracer = null)
 		{
-			return CreateAsync(PerforceSettings.Default, logger);
+			return CreateAsync(PerforceSettings.Default, logger, tracer);
 		}
 
 		/// <summary>
@@ -35,10 +41,10 @@ namespace EpicGames.Perforce
 		/// <param name="serverAndPort">The server address and port</param>
 		/// <param name="userName">The user name</param>
 		/// <param name="logger">Interface for logging</param>
-		/// <returns></returns>
-		public static Task<IPerforceConnection> CreateAsync(string? serverAndPort, string? userName, ILogger logger)
+		/// /// <param name="tracer">Tracer</param>
+		public static Task<IPerforceConnection> CreateAsync(string? serverAndPort, string? userName, ILogger logger, Tracer? tracer = null)
 		{
-			return CreateAsync(CombineSettings(serverAndPort, userName), logger);
+			return CreateAsync(CombineSettings(serverAndPort, userName), logger, tracer);
 		}
 
 		/// <summary>
@@ -48,10 +54,10 @@ namespace EpicGames.Perforce
 		/// <param name="userName">The user name</param>
 		/// <param name="clientName">The client name</param>
 		/// <param name="logger">Interface for logging</param>
-		/// <returns></returns>
-		public static Task<IPerforceConnection> CreateAsync(string? serverAndPort, string? userName, string? clientName, ILogger logger)
+		/// <param name="tracer">Tracer</param>
+		public static Task<IPerforceConnection> CreateAsync(string? serverAndPort, string? userName, string? clientName, ILogger logger, Tracer? tracer = null)
 		{
-			return CreateAsync(CombineSettings(serverAndPort, userName, clientName), logger);
+			return CreateAsync(CombineSettings(serverAndPort, userName, clientName), logger, tracer);
 		}
 
 		/// <summary>
@@ -63,33 +69,33 @@ namespace EpicGames.Perforce
 		/// <param name="appName"></param>
 		/// <param name="appVersion"></param>
 		/// <param name="logger">Interface for logging</param>
-		/// <returns></returns>
-		public static Task<IPerforceConnection> CreateAsync(string? serverAndPort, string? userName, string? clientName, string? appName, string? appVersion, ILogger logger)
+		/// <param name="tracer">Tracer</param>
+		public static Task<IPerforceConnection> CreateAsync(string? serverAndPort, string? userName, string? clientName, string? appName, string? appVersion, ILogger logger, Tracer? tracer = null)
 		{
-			return CreateAsync(CombineSettings(serverAndPort, userName, clientName, appName, appVersion), logger);
+			return CreateAsync(CombineSettings(serverAndPort, userName, clientName, appName, appVersion), logger, tracer);
 		}
 
 		/// <summary>
 		/// Create a new Perforce connection
 		/// </summary>
 		/// <param name="settings">Settings for the connection</param>
-		/// <param name="logger"></param>
-		/// <returns></returns>
-		public static async Task<IPerforceConnection> CreateAsync(IPerforceSettings settings, ILogger logger)
+		/// <param name="logger">Interface for logging</param>
+		/// <param name="tracer">Tracer</param>
+		public static async Task<IPerforceConnection> CreateAsync(IPerforceSettings settings, ILogger logger, Tracer? tracer = null)
 		{
 			if (settings.PreferNativeClient && NativePerforceConnection.IsSupported())
 			{
-				return await NativePerforceConnection.CreateAsync(settings, logger);
+				return await NativePerforceConnection.CreateAsync(settings, logger, tracer);
 			}
 			else
 			{
-				return new PerforceConnection(settings, logger);
+				return new PerforceConnection(settings, logger, tracer);
 			}
 		}
 
 		static PerforceSettings CombineSettings(string? serverAndPort, string? userName, string? clientName = null, string? appName = null, string? appVersion = null)
 		{
-			PerforceSettings settings = new PerforceSettings(PerforceSettings.Default);
+			PerforceSettings settings = new(PerforceSettings.Default);
 			if (serverAndPort != null)
 			{
 				settings.ServerAndPort = serverAndPort;
@@ -120,7 +126,7 @@ namespace EpicGames.Perforce
 		{
 			get
 			{
-				PerforceSettings settings = new PerforceSettings(PerforceEnvironment.Default);
+				PerforceSettings settings = new(PerforceEnvironment.Default);
 				if (ServerAndPort != null)
 				{
 					settings.ServerAndPort = ServerAndPort;
@@ -202,25 +208,23 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// Additional options to append to the command line
 		/// </summary>
-		public List<string> GlobalOptions { get; } = new List<string>();
+		public List<string> GlobalOptions { get; } = [];
 
-		/// <summary>
-		/// The logging interface
-		/// </summary>
-		public ILogger Logger
-		{
-			get;
-			set;
-		}
+		/// <inheritdoc/>
+		public ILogger Logger { get; set; }
+
+		/// <inheritdoc/>
+		public Tracer Tracer { get; set; }
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="serverAndPort">The server address and port</param>
 		/// <param name="userName">The user name</param>
+		/// <param name="tracer">Tracer</param>
 		/// <param name="logger">Interface for logging</param>
-		public PerforceConnection(string? serverAndPort, string? userName, ILogger logger)
-			: this(serverAndPort, userName, null, logger)
+		public PerforceConnection(string? serverAndPort, string? userName, ILogger logger, Tracer? tracer = null)
+			: this(serverAndPort, userName, null, logger, tracer)
 		{
 		}
 
@@ -230,9 +234,10 @@ namespace EpicGames.Perforce
 		/// <param name="serverAndPort">The server address and port</param>
 		/// <param name="userName">The user name</param>
 		/// <param name="clientName">The client name</param>
+		/// <param name="tracer">Tracer</param>
 		/// <param name="logger">Interface for logging</param>
-		public PerforceConnection(string? serverAndPort, string? userName, string? clientName, ILogger logger)
-			: this(serverAndPort, userName, clientName, null, null, logger)
+		public PerforceConnection(string? serverAndPort, string? userName, string? clientName, ILogger logger, Tracer? tracer = null)
+			: this(serverAndPort, userName, clientName, null, null, logger, tracer)
 		{
 			AssemblyName entryAssemblyName = Assembly.GetEntryAssembly()!.GetName();
 			if (entryAssemblyName.Name != null)
@@ -250,24 +255,24 @@ namespace EpicGames.Perforce
 		/// <param name="clientName">The client name</param>
 		/// <param name="appName"></param>
 		/// <param name="appVersion"></param>
+		/// <param name="tracer">Tracer</param>
 		/// <param name="logger">Interface for logging</param>
-		public PerforceConnection(string? serverAndPort, string? userName, string? clientName, string? appName, string? appVersion, ILogger logger)
+		public PerforceConnection(string? serverAndPort, string? userName, string? clientName, string? appName, string? appVersion, ILogger logger, Tracer? tracer = null)
 		{
-			ServerAndPort = serverAndPort;
-			UserName = userName;
-			ClientName = clientName;
-			AppName = appName;
-			AppVersion = appVersion;
+			ServerAndPort = String.IsNullOrWhiteSpace(serverAndPort) ? null : serverAndPort;
+			UserName = String.IsNullOrWhiteSpace(userName) ? null : userName;
+			ClientName = String.IsNullOrWhiteSpace(clientName) ? null : clientName;
+			AppName = String.IsNullOrWhiteSpace(appName) ? null : appName;
+			AppVersion = String.IsNullOrWhiteSpace(appVersion) ? null : appVersion;
 			Logger = logger;
+			Tracer = tracer ?? DefaultTracer;
 		}
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="settings"></param>
-		/// <param name="logger"></param>
-		public PerforceConnection(IPerforceSettings settings, ILogger logger)
-			: this(settings.ServerAndPort, settings.UserName, settings.ClientName, settings.AppName, settings.AppVersion, logger)
+		public PerforceConnection(IPerforceSettings settings, ILogger logger, Tracer? tracer = null)
+			: this(settings.ServerAndPort, settings.UserName, settings.ClientName, settings.AppName, settings.AppVersion, logger, tracer)
 		{
 			HostName = settings.HostName;
 		}
@@ -277,7 +282,7 @@ namespace EpicGames.Perforce
 		/// </summary>
 		/// <param name="other">Connection to copy settings from</param>
 		public PerforceConnection(PerforceConnection other)
-			: this(other.ServerAndPort, other.UserName, other.ClientName, other.AppName, other.AppVersion, other.Logger)
+			: this(other.ServerAndPort, other.UserName, other.ClientName, other.AppName, other.AppVersion, other.Logger, other.Tracer)
 		{
 			GlobalOptions.AddRange(other.GlobalOptions);
 		}
@@ -289,7 +294,7 @@ namespace EpicGames.Perforce
 
 		List<string> GetGlobalArguments()
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if (ServerAndPort != null)
 			{
 				arguments.Add($"-p{ServerAndPort}");
@@ -357,10 +362,9 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public async Task<Tuple<bool, string>> TrySetAsync(string name, string value, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
-			arguments.Add($"{name}={value}");
+			List<string> arguments = [$"{name}={value}"];
 
-			using (PerforceChildProcess childProcess = new PerforceChildProcess("set", arguments, null, null, GetGlobalArguments(), Logger))
+			using (PerforceChildProcess childProcess = new("set", arguments, null, null, GetGlobalArguments(), Logger))
 			{
 				return await childProcess.TryReadToEndAsync(cancellationToken);
 			}
@@ -385,8 +389,8 @@ namespace EpicGames.Perforce
 		/// <returns></returns>
 		public static Task<IPerforceConnection> WithClientAsync(this IPerforceConnection perforce, string? clientName)
 		{
-			PerforceSettings settings = new PerforceSettings(perforce.Settings) { ClientName = clientName };
-			return PerforceConnection.CreateAsync(settings, perforce.Logger);
+			PerforceSettings settings = new(perforce.Settings) { ClientName = clientName };
+			return PerforceConnection.CreateAsync(settings, perforce.Logger, perforce.Tracer);
 		}
 
 		/// <summary>
@@ -400,6 +404,24 @@ namespace EpicGames.Perforce
 		}
 
 		#region Command wrappers
+
+		private static void AddAttributes(IPerforceConnection perforce, TelemetrySpan span, string commandType, string command, IReadOnlyList<string> arguments, IReadOnlyList<string>? fileArguments)
+		{
+			span.SetAttribute("epic.perforce.command_type", commandType)
+				.SetAttribute("epic.perforce.args", arguments.ToArray())
+				.SetAttribute("epic.perforce.file_args", fileArguments?.ToArray())
+				.SetAttribute("epic.perforce.native", perforce.Settings.PreferNativeClient)
+				.SetAttribute("epic.perforce.client", perforce.Settings.ClientName)
+				.SetAttribute("epic.perforce.username", perforce.Settings.UserName)
+				.SetAttribute("epic.perforce.server_port", perforce.Settings.ServerAndPort)
+				.SetAttribute("epic.perforce.hostname", perforce.Settings.HostName);
+
+			// Useful attributes but mostly hinting for Datadog
+			span.SetAttribute("type", "db")
+				.SetAttribute("db.query", command + " " + String.Join(' ', arguments))
+				.SetAttribute("operation.name", command)
+				.SetAttribute("service.name", "Perforce");
+		}
 
 		/// <summary>
 		/// Execute a command and parse the response
@@ -429,10 +451,14 @@ namespace EpicGames.Perforce
 		/// <returns>List of objects returned by the server</returns>
 		public static async Task<List<PerforceResponse>> CommandAsync(this IPerforceConnection perforce, string command, IReadOnlyList<string> arguments, IReadOnlyList<string>? fileArguments, byte[]? inputData, Type? statRecordType, CancellationToken cancellationToken = default)
 		{
-			await using (IPerforceOutput response = perforce.Command(command, arguments, fileArguments, inputData, null, false))
-			{
-				return await response.ReadResponsesAsync(statRecordType, cancellationToken);
-			}
+			using TelemetrySpan span = perforce.Tracer.StartActiveSpan(command);
+			AddAttributes(perforce, span, "normal", command, arguments, fileArguments);
+
+			await using IPerforceOutput response = perforce.Command(command, arguments, fileArguments, inputData, null, false);
+			List<PerforceResponse> responses = await response.ReadResponsesAsync(statRecordType, cancellationToken);
+
+			span.SetAttribute("epic.perforce.res.count", responses.Count);
+			return responses;
 		}
 
 		/// <summary>
@@ -449,15 +475,20 @@ namespace EpicGames.Perforce
 		/// <returns>List of objects returned by the server</returns>
 		public static async IAsyncEnumerable<PerforceResponse> StreamCommandAsync(this IPerforceConnection perforce, string command, IReadOnlyList<string> arguments, IReadOnlyList<string>? fileArguments, byte[]? inputData, Type? statRecordType, bool interceptIo, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
+			using TelemetrySpan span = perforce.Tracer.StartActiveSpan(command);
+			AddAttributes(perforce, span, "stream", command, arguments, fileArguments);
+			int c = 0;
 #pragma warning disable CA1849 // Call async methods when in an async method
 			await using (IPerforceOutput output = perforce.Command(command, arguments, fileArguments, inputData, null, interceptIo))
 			{
 				await foreach (PerforceResponse response in output.ReadStreamingResponsesAsync(statRecordType, cancellationToken))
 				{
+					c++;
 					yield return response;
 				}
 			}
 #pragma warning restore CA1849 // Call async methods when in an async method
+			span.SetAttribute("epic.perforce.res.count", c);
 		}
 
 		/// <summary>
@@ -472,16 +503,21 @@ namespace EpicGames.Perforce
 		/// <returns>List of objects returned by the server</returns>
 		public static async IAsyncEnumerable<PerforceResponse<T>> StreamCommandAsync<T>(this IPerforceConnection perforce, string command, IReadOnlyList<string> arguments, IReadOnlyList<string>? fileArguments = null, byte[]? inputData = null, [EnumeratorCancellation] CancellationToken cancellationToken = default) where T : class
 		{
+			using TelemetrySpan span = perforce.Tracer.StartActiveSpan(command);
+			AddAttributes(perforce, span, "stream", command, arguments, fileArguments);
+			int c = 0;
 #pragma warning disable CA1849 // Call async methods when in an async method
 			await using (IPerforceOutput output = perforce.Command(command, arguments, fileArguments, inputData, null, false))
 			{
 				Type statRecordType = typeof(T);
 				await foreach (PerforceResponse response in output.ReadStreamingResponsesAsync(statRecordType, cancellationToken))
 				{
+					c++;
 					yield return new PerforceResponse<T>(response);
 				}
 			}
 #pragma warning restore CA1849 // Call async methods when in an async method
+			span.SetAttribute("epic.perforce.res.count", c);
 		}
 
 		/// <summary>
@@ -496,11 +532,11 @@ namespace EpicGames.Perforce
 		/// <returns>List of objects returned by the server</returns>
 		public static async Task RecordCommandAsync(this IPerforceConnection perforce, string command, IReadOnlyList<string> arguments, byte[]? inputData, Action<PerforceRecord> handleRecord, CancellationToken cancellationToken = default)
 		{
+			using TelemetrySpan span = perforce.Tracer.StartActiveSpan(command);
+			AddAttributes(perforce, span, "record", command, arguments, null);
 #pragma warning disable CA1849 // Call async methods when in an async method
-			await using (IPerforceOutput response = perforce.Command(command, arguments, null, inputData, null, false))
-			{
-				await response.ReadRecordsAsync(handleRecord, cancellationToken);
-			}
+			await using IPerforceOutput response = perforce.Command(command, arguments, null, inputData, null, false);
+			await response.ReadRecordsAsync(handleRecord, cancellationToken);
 #pragma warning restore CA1849 // Call async methods when in an async method
 		}
 
@@ -518,7 +554,7 @@ namespace EpicGames.Perforce
 		{
 			List<PerforceResponse> responses = await connection.CommandAsync(command, arguments, fileArguments, inputData, typeof(T), cancellationToken);
 
-			PerforceResponseList<T> typedResponses = new PerforceResponseList<T>();
+			PerforceResponseList<T> typedResponses = [];
 			foreach (PerforceResponse response in responses)
 			{
 				typedResponses.Add(new PerforceResponse<T>(response));
@@ -551,11 +587,10 @@ namespace EpicGames.Perforce
 		/// <returns>List of objects returned by the server</returns>
 		public static async Task<PerforceResponseList<T>> BatchedCommandAsync<T>(IPerforceConnection connection, string command, IReadOnlyList<string> commonArguments, IReadOnlyList<string> batchedArguments, CancellationToken cancellationToken = default) where T : class
 		{
-			PerforceResponseList<T> responses = new PerforceResponseList<T>();
+			PerforceResponseList<T> responses = [];
 			for (int fileSpecIdx = 0; fileSpecIdx < batchedArguments.Count;)
 			{
-				List<string> arguments = new List<string>();
-				arguments.AddRange(commonArguments);
+				List<string> arguments = [.. commonArguments];
 
 				const int PerArgumentExtra = 5;
 				int length = (command.Length + PerArgumentExtra) + arguments.Sum(x => x.Length + PerArgumentExtra);
@@ -666,7 +701,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static Task<PerforceResponseList<AddRecord>> TryAddAsync(this IPerforceConnection connection, int changeNumber, string? fileType, AddOptions options, FileSpecList fileNames, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if (changeNumber != -1)
 			{
 				arguments.Add($"-c{changeNumber}");
@@ -725,7 +760,7 @@ namespace EpicGames.Perforce
 				throw new PerforceException("'Number' field should be set to -1 to create a new changelist.");
 			}
 
-			PerforceResponse response = await SingleResponseCommandAsync(connection, "change", new List<string> { "-i" }, SerializeRecord(connection, record), null, cancellationToken);
+			PerforceResponse response = await SingleResponseCommandAsync(connection, "change", ["-i"], SerializeRecord(connection, record), null, cancellationToken);
 
 			PerforceError? error = response.Error;
 			if (error != null)
@@ -777,8 +812,7 @@ namespace EpicGames.Perforce
 				throw new PerforceException("'Number' field must be set to update a changelist.");
 			}
 
-			List<string> arguments = new List<string>();
-			arguments.Add("-i");
+			List<string> arguments = ["-i"];
 			if ((options & UpdateChangeOptions.Force) != 0)
 			{
 				arguments.Add("-f");
@@ -814,7 +848,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static Task<PerforceResponse> TryDeleteChangeAsync(this IPerforceConnection connection, DeleteChangeOptions options, int changeNumber, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string> { "-d" };
+			List<string> arguments = ["-d"];
 			if ((options & DeleteChangeOptions.Submitted) != 0)
 			{
 				arguments.Add("-f");
@@ -851,7 +885,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static Task<PerforceResponse<ChangeRecord>> TryGetChange(this IPerforceConnection connection, GetChangeOptions options, int changeNumber, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string> { "-o" };
+			List<string> arguments = ["-o"];
 			if ((options & GetChangeOptions.BeforeRenumber) != 0)
 			{
 				arguments.Add("-O");
@@ -872,15 +906,10 @@ namespace EpicGames.Perforce
 		/// <returns>Serialized record</returns>
 		static byte[] SerializeRecord(this IPerforceConnection connection, ChangeRecord input)
 		{
-			List<KeyValuePair<string, object>> nameToValue = new List<KeyValuePair<string, object>>();
-			if (input.Number == -1)
-			{
-				nameToValue.Add(new KeyValuePair<string, object>("Change", "new"));
-			}
-			else
-			{
-				nameToValue.Add(new KeyValuePair<string, object>("Change", input.Number.ToString()));
-			}
+			List<KeyValuePair<string, object>> nameToValue =
+			[
+				input.Number == -1 ? new KeyValuePair<string, object>("Change", "new") : new KeyValuePair<string, object>("Change", input.Number.ToString()),
+			];
 			if (input.Type != ChangeType.Unspecified)
 			{
 				nameToValue.Add(new KeyValuePair<string, object>("Type", input.Type.ToString()));
@@ -1009,7 +1038,7 @@ namespace EpicGames.Perforce
 		/// <returns>List of responses from the server.</returns>
 		public static Task<PerforceResponseList<ChangesRecord>> TryGetChangesAsync(this IPerforceConnection connection, ChangesOptions options, string? clientName, int minChangeNumber, int maxChanges, ChangeStatus status, string? userName, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if ((options & ChangesOptions.IncludeIntegrations) != 0)
 			{
 				arguments.Add("-i");
@@ -1089,7 +1118,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static async Task<PerforceResponseList<CleanRecord>> TryCleanAsync(this IPerforceConnection connection, CleanOptions options, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if ((options & CleanOptions.Edited) != 0)
 			{
 				arguments.Add("-e");
@@ -1174,7 +1203,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static Task<PerforceResponse> TryUpdateClientAsync(this IPerforceConnection connection, ClientRecord record, CancellationToken cancellationToken = default)
 		{
-			return SingleResponseCommandAsync(connection, "client", new List<string> { "-i" }, connection.SerializeRecord(record), null, cancellationToken);
+			return SingleResponseCommandAsync(connection, "client", ["-i"], connection.SerializeRecord(record), null, cancellationToken);
 		}
 
 		/// <summary>
@@ -1200,7 +1229,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static Task<PerforceResponse> TryDeleteClientAsync(this IPerforceConnection connection, DeleteClientOptions options, string clientName, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string> { "-d" };
+			List<string> arguments = ["-d"];
 			if ((options & DeleteClientOptions.Force) != 0)
 			{
 				arguments.Add("-f");
@@ -1237,7 +1266,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static Task<PerforceResponse> TrySwitchClientToStreamAsync(this IPerforceConnection connection, string streamName, SwitchClientOptions options, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string> { "-s" };
+			List<string> arguments = ["-s"];
 			if ((options & SwitchClientOptions.IgnoreOpenFiles) != 0)
 			{
 				arguments.Add("-f");
@@ -1268,9 +1297,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static Task<PerforceResponse> TrySwitchClientToTemplateAsync(this IPerforceConnection connection, string templateName, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
-			arguments.Add("-s");
-			arguments.Add($"-t{templateName}");
+			List<string> arguments = ["-s", $"-t{templateName}"];
 
 			return SingleResponseCommandAsync(connection, "client", arguments, null, null, cancellationToken);
 		}
@@ -1296,7 +1323,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server; either a client record or error code</returns>
 		public static Task<PerforceResponse<ClientRecord>> TryGetClientAsync(this IPerforceConnection connection, string? clientName, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string> { "-o" };
+			List<string> arguments = ["-o"];
 			if (clientName != null)
 			{
 				arguments.Add(clientName);
@@ -1321,17 +1348,49 @@ namespace EpicGames.Perforce
 		/// Queries the view for a stream
 		/// </summary>
 		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="clientName">Optional client name</param>
+		/// <param name="streamName">Name of the stream.</param>
+		/// <param name="changeNumber">Changelist at which to query the stream view</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Response from the server; either a client record or error code</returns>
+		public static async Task<ClientRecord> GetStreamViewAsync(this IPerforceConnection connection, string? clientName, string streamName, int changeNumber, CancellationToken cancellationToken = default)
+		{
+			return (await TryGetStreamViewAsync(connection, clientName, streamName, changeNumber, cancellationToken)).Data;
+		}
+
+		/// <summary>
+		/// Queries the view for a stream
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
 		/// <param name="streamName">Name of the stream.</param>
 		/// <param name="changeNumber">Changelist at which to query the stream view</param>
 		/// <param name="cancellationToken">Token used to cancel the operation</param>
 		/// <returns>Response from the server; either a client record or error code</returns>
 		public static Task<PerforceResponse<ClientRecord>> TryGetStreamViewAsync(this IPerforceConnection connection, string streamName, int changeNumber, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string> { "-o" };
-			arguments.Add($"-S{streamName}");
+			return TryGetStreamViewAsync(connection, null, streamName, changeNumber, cancellationToken);
+		}
+
+		/// <summary>
+		/// Queries the view for a stream
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="clientName">Optional client name</param>
+		/// <param name="streamName">Name of the stream.</param>
+		/// <param name="changeNumber">Changelist at which to query the stream view</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Response from the server; either a client record or error code</returns>
+		public static Task<PerforceResponse<ClientRecord>> TryGetStreamViewAsync(this IPerforceConnection connection, string? clientName, string streamName, int changeNumber, CancellationToken cancellationToken = default)
+		{
+			List<string> arguments = ["-o", $"-S{streamName}"];
 			if (changeNumber != -1)
 			{
 				arguments.Add($"-c{changeNumber}");
+			}
+
+			if (!String.IsNullOrEmpty(clientName))
+			{
+				arguments.Add(clientName);
 			}
 
 			return SingleResponseCommandAsync<ClientRecord>(connection, "client", arguments, null, cancellationToken);
@@ -1345,7 +1404,7 @@ namespace EpicGames.Perforce
 		/// <returns>Serialized record data</returns>
 		static byte[] SerializeRecord(this IPerforceConnection connection, ClientRecord input)
 		{
-			List<KeyValuePair<string, object>> nameToValue = new List<KeyValuePair<string, object>>();
+			List<KeyValuePair<string, object>> nameToValue = [];
 			if (input.Name != null)
 			{
 				nameToValue.Add(new KeyValuePair<string, object>("Client", input.Name));
@@ -1452,7 +1511,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server; either a client record or error code</returns>
 		public static Task<PerforceResponseList<ClientsRecord>> TryGetClientsAsync(this IPerforceConnection connection, ClientsOptions options, string? filter, int maxResults, string? stream, string? userName, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if ((options & ClientsOptions.All) != 0)
 			{
 				arguments.Add("-a");
@@ -1523,7 +1582,7 @@ namespace EpicGames.Perforce
 		/// <returns>List of responses from the server</returns>
 		public static async Task<PerforceResponseList<DeleteRecord>> TryDeleteAsync(this IPerforceConnection connection, int changeNumber, DeleteOptions options, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if (changeNumber != -1)
 			{
 				arguments.Add($"-c{changeNumber}");
@@ -1571,7 +1630,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server; either a client record or error code</returns>
 		public static Task<PerforceResponse<DepotRecord>> TryGetDepotAsync(this IPerforceConnection connection, string depotName, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string> { "-o", depotName };
+			List<string> arguments = ["-o", depotName];
 			return SingleResponseCommandAsync<DepotRecord>(connection, "depot", arguments, null, cancellationToken);
 		}
 
@@ -1600,7 +1659,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server; either a describe record or error code</returns>
 		public static async Task<PerforceResponse<DescribeRecord>> TryDescribeAsync(this IPerforceConnection connection, int changeNumber, CancellationToken cancellationToken = default)
 		{
-			PerforceResponseList<DescribeRecord> records = await TryDescribeAsync(connection, new int[] { changeNumber }, cancellationToken);
+			PerforceResponseList<DescribeRecord> records = await TryDescribeAsync(connection, [changeNumber], cancellationToken);
 			if (records.Count != 1)
 			{
 				throw new PerforceException("Expected only one record returned from p4 describe command, got {0}", records.Count);
@@ -1634,7 +1693,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server; either a describe record or error code</returns>
 		public static async Task<PerforceResponse<DescribeRecord>> TryDescribeAsync(this IPerforceConnection connection, DescribeOptions options, int maxNumFiles, int changeNumber, CancellationToken cancellationToken = default)
 		{
-			PerforceResponseList<DescribeRecord> records = await TryDescribeAsync(connection, options, maxNumFiles, new int[] { changeNumber }, cancellationToken);
+			PerforceResponseList<DescribeRecord> records = await TryDescribeAsync(connection, options, maxNumFiles, [changeNumber], cancellationToken);
 			if (records.Count != 1)
 			{
 				throw new PerforceException("Expected only one record returned from p4 describe command, got {0}", records.Count);
@@ -1663,7 +1722,7 @@ namespace EpicGames.Perforce
 		/// <returns>List of responses from the server</returns>
 		public static Task<PerforceResponseList<DescribeRecord>> TryDescribeAsync(this IPerforceConnection connection, int[] changeNumbers, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string> { "-s" };
+			List<string> arguments = ["-s"];
 			foreach (int changeNumber in changeNumbers)
 			{
 				arguments.Add($"{changeNumber}");
@@ -1696,7 +1755,7 @@ namespace EpicGames.Perforce
 		/// <returns>List of responses from the server</returns>
 		public static Task<PerforceResponseList<DescribeRecord>> TryDescribeAsync(this IPerforceConnection connection, DescribeOptions options, int maxNumFiles, int[] changeNumbers, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string> { "-s" };
+			List<string> arguments = ["-s"];
 			if ((options & DescribeOptions.ShowDescriptionForRestrictedChanges) != 0)
 			{
 				arguments.Add("-f");
@@ -1753,7 +1812,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static Task<PerforceResponseList<DirsRecord>> TryGetDirsAsync(this IPerforceConnection connection, DirsOptions options, string? stream, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if ((options & DirsOptions.OnlyMapped) != 0)
 			{
 				arguments.Add("-C");
@@ -1836,7 +1895,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static Task<PerforceResponseList<EditRecord>> TryEditAsync(this IPerforceConnection connection, int changeNumber, string? fileType, EditOptions options, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if (changeNumber != -1)
 			{
 				arguments.Add($"-c{changeNumber}");
@@ -1943,7 +2002,7 @@ namespace EpicGames.Perforce
 		public static async Task<PerforceResponseList<FileLogRecord>> TryFileLogAsync(this IPerforceConnection connection, int changeNumber, int maxChanges, FileLogOptions options, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
 			// Build the argument list
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if (changeNumber > 0)
 			{
 				arguments.Add($"-c{changeNumber}");
@@ -2041,7 +2100,7 @@ namespace EpicGames.Perforce
 		/// <returns>List of response objects</returns>
 		public static async Task<PerforceResponseList<FilesRecord>> TryFilesAsync(this IPerforceConnection connection, FilesOptions options, int maxFiles, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if ((options & FilesOptions.AllRevisions) != 0)
 			{
 				arguments.Add("-a");
@@ -2172,7 +2231,7 @@ namespace EpicGames.Perforce
 		public static IAsyncEnumerable<PerforceResponse<FStatRecord>> TryFStatAsync(this IPerforceConnection connection, int afterChangeNumber, int onlyChangeNumber, string? filter, string? fields, int maxFiles, FStatOptions options, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
 			// Build the argument list
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if (afterChangeNumber != -1)
 			{
 				arguments.Add($"-c{afterChangeNumber}");
@@ -2312,7 +2371,7 @@ namespace EpicGames.Perforce
 		/// <returns>List of file records</returns>
 		public static IAsyncEnumerable<PerforceResponse<HaveRecord>> TryHaveAsync(this IPerforceConnection connection, FileSpecList fileSpec, CancellationToken cancellationToken = default)
 		{
-			IAsyncEnumerable<PerforceResponse<HaveRecord>> records = StreamCommandAsync<HaveRecord>(connection, "have", new List<string>(), fileSpec.List, null, cancellationToken);
+			IAsyncEnumerable<PerforceResponse<HaveRecord>> records = StreamCommandAsync<HaveRecord>(connection, "have", [], fileSpec.List, null, cancellationToken);
 			records = records.Where(x => x.Error == null || x.Error.Generic != PerforceGenericCode.Empty);
 			return records;
 		}
@@ -2343,7 +2402,7 @@ namespace EpicGames.Perforce
 		public static Task<PerforceResponse<InfoRecord>> TryGetInfoAsync(this IPerforceConnection connection, InfoOptions options, CancellationToken cancellationToken = default)
 		{
 			// Build the argument list
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if ((options & InfoOptions.ShortOutput) != 0)
 			{
 				arguments.Add("-s");
@@ -2391,7 +2450,7 @@ namespace EpicGames.Perforce
 		/// <returns></returns>
 		public static async Task<PerforceResponse<LoginRecord>> TryLoginAsync(this IPerforceConnection connection, LoginOptions options, string? user, string? password, string? host, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if ((options & LoginOptions.AllHosts) != 0)
 			{
 				arguments.Add("-a");
@@ -2507,7 +2566,7 @@ namespace EpicGames.Perforce
 		/// <returns></returns>
 		public static async Task<PerforceResponse<LoginRecord>> TryGetLoginStateAsync(this IPerforceConnection connection, CancellationToken cancellationToken = default)
 		{
-			return await SingleResponseCommandAsync<LoginRecord>(connection, "login", new List<string> { "-s" }, null, cancellationToken);
+			return await SingleResponseCommandAsync<LoginRecord>(connection, "login", ["-s"], null, cancellationToken);
 		}
 
 		#endregion
@@ -2527,7 +2586,7 @@ namespace EpicGames.Perforce
 		/// <returns>List of records</returns>
 		public static async Task<PerforceResponseList<MergeRecord>> MergeAsync(this IPerforceConnection connection, MergeOptions options, int change, int maxFiles, string sourceFileSpec, string targetFileSpec, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if ((options & MergeOptions.Preview) != 0)
 			{
 				arguments.Add($"-n");
@@ -2608,7 +2667,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static async Task<PerforceResponseList<MoveRecord>> TryMoveAsync(this IPerforceConnection connection, int changeNumber, string? fileType, MoveOptions options, string sourceFileSpec, string targetFileSpec, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if (changeNumber != -1)
 			{
 				arguments.Add($"-c{changeNumber}");
@@ -2699,10 +2758,14 @@ namespace EpicGames.Perforce
 		public static IAsyncEnumerable<PerforceResponse<OpenedRecord>> TryOpenedAsync(this IPerforceConnection connection, OpenedOptions options, int changeNumber, string? clientName, string? userName, int maxResults, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
 			// Build the argument list
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if ((options & OpenedOptions.AllWorkspaces) != 0)
 			{
 				arguments.Add($"-a");
+			}
+			if ((options & OpenedOptions.Exclusive) != 0)
+			{
+				arguments.Add($"-x");
 			}
 			if (changeNumber == PerforceReflection.DefaultChange)
 			{
@@ -2838,10 +2901,7 @@ namespace EpicGames.Perforce
 		static async Task<PerforceResponseList<PrintRecord>> TryPrintInternalAsync(this IPerforceConnection connection, string outputFile, string fileSpec, CancellationToken cancellationToken = default)
 		{
 			// Build the argument list
-			List<string> arguments = new List<string>();
-			arguments.Add("-o");
-			arguments.Add(outputFile);
-			arguments.Add(fileSpec);
+			List<string> arguments = ["-o", outputFile, fileSpec];
 
 			PerforceResponseList<PrintRecord> records = await CommandAsync<PrintRecord>(connection, "print", arguments, null, cancellationToken);
 			records.RemoveAll(x => x.Error != null && x.Error.Generic == PerforceGenericCode.Empty);
@@ -2859,10 +2919,7 @@ namespace EpicGames.Perforce
 		static Task<PerforceResponse<T>> TryPrintSingleInternalAsync<T>(this IPerforceConnection connection, string outputFile, string fileSpec, CancellationToken cancellationToken = default) where T : class
 		{
 			// Build the argument list
-			List<string> arguments = new List<string>();
-			arguments.Add("-o");
-			arguments.Add(outputFile);
-			arguments.Add(fileSpec);
+			List<string> arguments = ["-o", outputFile, fileSpec];
 			return SingleResponseCommandAsync<T>(connection, "print", arguments, null, cancellationToken);
 		}
 
@@ -2893,11 +2950,8 @@ namespace EpicGames.Perforce
 		/// <returns>Value of the property</returns>
 		public static async Task<PerforceResponse<PropertyRecord>> TryGetSinglePropertyAsync(this IPerforceConnection connection, string propertyName, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
-			arguments.Add("-l");
-			arguments.Add("-n");
-			arguments.Add(propertyName);
-			
+			List<string> arguments = ["-l", "-n", propertyName];
+
 			return await SingleResponseCommandAsync<PropertyRecord>(connection, "property", arguments, null, cancellationToken);
 		}
 
@@ -2932,7 +2986,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static async Task<PerforceResponseList<ReconcileRecord>> TryReconcileAsync(this IPerforceConnection connection, int changeNumber, ReconcileOptions options, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if (changeNumber != -1)
 			{
 				arguments.Add($"-c{changeNumber}");
@@ -3005,7 +3059,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static async Task<PerforceResponseList<ReopenRecord>> TryReopenAsync(this IPerforceConnection connection, int? changeNumber, string? fileType, string fileSpec, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if (changeNumber != null)
 			{
 				if (changeNumber == PerforceReflection.DefaultChange)
@@ -3042,9 +3096,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static Task<List<PerforceResponse>> ReloadClient(this IPerforceConnection connection, string clientName, string sourceServerId, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
-			arguments.Add($"-c{clientName}");
-			arguments.Add($"-p{sourceServerId}");
+			List<string> arguments = [$"-c{clientName}", $"-p{sourceServerId}"];
 			return connection.CommandAsync("reload", arguments, null, null, cancellationToken);
 		}
 
@@ -3077,7 +3129,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static async Task<PerforceResponseList<ResolveRecord>> TryResolveAsync(this IPerforceConnection connection, int changeNumber, ResolveOptions options, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if ((options & ResolveOptions.Automatic) != 0)
 			{
 				arguments.Add("-am");
@@ -3160,7 +3212,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static async Task<PerforceResponseList<RevertRecord>> TryRevertAsync(this IPerforceConnection connection, int changeNumber, string? clientName, RevertOptions options, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if ((options & RevertOptions.Unchanged) != 0)
 			{
 				arguments.Add("-a");
@@ -3217,9 +3269,7 @@ namespace EpicGames.Perforce
 		/// <returns></returns>
 		public static Task<PerforceResponse<ServerRecord>> TryGetServerAsync(this IPerforceConnection connection, string serverId, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
-			arguments.Add("-o");
-			arguments.Add(serverId);
+			List<string> arguments = ["-o", serverId];
 			return SingleResponseCommandAsync<ServerRecord>(connection, "server", arguments, null, cancellationToken);
 		}
 
@@ -3252,8 +3302,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static async Task<PerforceResponseList<ShelveRecord>> TryShelveAsync(this IPerforceConnection connection, int changeNumber, ShelveOptions options, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
-			arguments.Add($"-c{changeNumber}");
+			List<string> arguments = [$"-c{changeNumber}"];
 			if ((options & ShelveOptions.OnlyChanged) != 0)
 			{
 				arguments.Add("-aleaveunchanged");
@@ -3298,8 +3347,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static Task<List<PerforceResponse>> TryDeleteShelvedFilesAsync(this IPerforceConnection connection, int changeNumber, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
-			arguments.Add("-d");
+			List<string> arguments = ["-d"];
 			if (changeNumber != -1)
 			{
 				arguments.Add($"-c{changeNumber}");
@@ -3362,16 +3410,24 @@ namespace EpicGames.Perforce
 		/// <param name="fileSpecs">List of file specifications to query</param>
 		/// <param name="cancellationToken">Token used to cancel the operation</param>
 		/// <returns>List of response objects</returns>
+		/// <see href="https://help.perforce.com/helix-core/server-apps/cmdref/current/Content/CmdRef/p4_sizes.html"/>
 		public static async Task<PerforceResponseList<SizesRecord>> TrySizesAsync(this IPerforceConnection connection, SizesOptions options, int maxLines, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
-			if ((options & SizesOptions.AllRevisions) != 0)
+			List<string> arguments = [];
+			// Put the sub-mode arguments first, per the p4 docs.
+			// nb. Not all options are valid together, but we let p4 validate this rather than duplicating the logic.
+			if ((options & SizesOptions.FileSizeAsExpectedInTheWorkspace) != 0)
 			{
-				arguments.Add("-a");
+				arguments.Add("-C");
 			}
 			if ((options & SizesOptions.LimitToArchiveDepots) != 0)
 			{
 				arguments.Add("-A");
+			}
+
+			if ((options & SizesOptions.AllRevisions) != 0)
+			{
+				arguments.Add("-a");
 			}
 			if ((options & SizesOptions.CalculateSum) != 0)
 			{
@@ -3422,7 +3478,7 @@ namespace EpicGames.Perforce
 		/// <returns>Stream information record</returns>
 		public static Task<PerforceResponse<StreamRecord>> TryGetStreamAsync(this IPerforceConnection connection, string streamName, bool includeView, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string> { "-o" };
+			List<string> arguments = ["-o"];
 			if (includeView)
 			{
 				arguments.Add("-v");
@@ -3441,7 +3497,7 @@ namespace EpicGames.Perforce
 		/// <returns>Stream information record</returns>
 		public static Task<PerforceResponse> TryUpdateStreamAsync(this IPerforceConnection connection, StreamRecord record, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new() { "-i" };
+			List<string> arguments = ["-i"];
 			return SingleResponseCommandAsync(connection, "stream", arguments, connection.SerializeRecord(record), null, cancellationToken);
 		}
 
@@ -3453,7 +3509,7 @@ namespace EpicGames.Perforce
 		/// <returns>Serialized record data</returns>
 		static byte[] SerializeRecord(this IPerforceConnection connection, StreamRecord input)
 		{
-			List<KeyValuePair<string, object>> nameToValue = new List<KeyValuePair<string, object>>();
+			List<KeyValuePair<string, object>> nameToValue = [];
 
 			void Add(string fieldName, string? value)
 			{
@@ -3492,6 +3548,70 @@ namespace EpicGames.Perforce
 			}
 
 			return connection.CreateRecord(nameToValue).Serialize();
+		}
+		#endregion
+
+		#region p4 streamlog
+
+		/// <summary>
+		/// List revision history of streams
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="changeNumber">Optional: Display the stream submitted at the specified changelist number</param>
+		/// <param name="maxChanges">Optional: Display at most this many revisions per stream argument specified</param>
+		/// <param name="streams">Streams to list history for</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Stream log records</returns>
+		public static async Task<List<StreamLogRecord>> GetStreamLogAsync(this IPerforceConnection connection, StreamLogOptions options, int? changeNumber, int? maxChanges, string[] streams, CancellationToken cancellationToken = default)
+		{
+			return (await TryGetStreamLogAsync(connection, options, changeNumber, maxChanges, streams, cancellationToken)).Data;
+		}
+
+		/// <summary>
+		/// List revision history of streams
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="changeNumber">Optional: Display the stream submitted at the specified changelist number</param>
+		/// <param name="maxChanges">Optional: Display at most this many revisions per stream argument specified</param>
+		/// <param name="streams">Streams to list history for</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Stream log records</returns>
+		public static Task<PerforceResponseList<StreamLogRecord>> TryGetStreamLogAsync(this IPerforceConnection connection, StreamLogOptions options, int? changeNumber, int? maxChanges, string[] streams, CancellationToken cancellationToken = default)
+		{
+			List<string> arguments = [];
+
+			if ((options & StreamLogOptions.IncludeHistory) != 0)
+			{
+				arguments.Add("-i");
+			}
+			if ((options & StreamLogOptions.DisplayStreamContent) != 0)
+			{
+				arguments.Add("-h");
+			}
+			if ((options & StreamLogOptions.IncludeTimes) != 0)
+			{
+				arguments.Add("-t");
+			}
+			if ((options & StreamLogOptions.LongOutput) != 0)
+			{
+				arguments.Add("-l");
+			}
+			if ((options & StreamLogOptions.TruncatedLongOutput) != 0)
+			{
+				arguments.Add("-L");
+			}
+			if (changeNumber != null)
+			{
+				arguments.Add($"-c{changeNumber.Value}");
+			}
+			if (maxChanges != null)
+			{
+				arguments.Add($"-m{maxChanges.Value}");
+			}
+			arguments.AddRange(streams);
+			return CommandAsync<StreamLogRecord>(connection, "streamlog", arguments, null, cancellationToken);
 		}
 		#endregion
 
@@ -3549,7 +3669,7 @@ namespace EpicGames.Perforce
 		public static async Task<PerforceResponseList<StreamsRecord>> TryGetStreamsAsync(this IPerforceConnection connection, string? streamPath, int maxResults, string? filter, bool unloaded, CancellationToken cancellationToken = default)
 		{
 			// Build the command line
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if (unloaded)
 			{
 				arguments.Add("-U");
@@ -3601,7 +3721,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static async Task<PerforceResponse<SubmitRecord>> TrySubmitAsync(this IPerforceConnection connection, int changeNumber, SubmitOptions options, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if ((options & SubmitOptions.ReopenAsEdit) != 0)
 			{
 				arguments.Add("-r");
@@ -3649,8 +3769,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static async Task<PerforceResponse<SubmitRecord>> TrySubmitShelvedAsync(this IPerforceConnection connection, int changeNumber, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
-			arguments.Add($"-e{changeNumber}");
+			List<string> arguments = [$"-e{changeNumber}"];
 
 			PerforceResponseList<SubmitRecord> responses = await CommandAsync<SubmitRecord>(connection, "submit", arguments, null, cancellationToken);
 			return ParseSubmitResponses(responses, connection.Logger);
@@ -3882,7 +4001,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static async Task<PerforceResponseList<SyncSummaryRecord>> TrySyncQuietAsync(this IPerforceConnection connection, SyncOptions options, int maxFiles, int numThreads, int batch, int batchSize, int min, int minSize, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
-			return new PerforceResponseList<SyncSummaryRecord>(await SyncInternalAsync<SyncSummaryRecord>(connection, options, maxFiles, numThreads, batch, batchSize, min, minSize, fileSpecs, true, cancellationToken).ToListAsync(cancellationToken));
+			return [.. await SyncInternalAsync<SyncSummaryRecord>(connection, options, maxFiles, numThreads, batch, batchSize, min, minSize, fileSpecs, true, cancellationToken).ToListAsync(cancellationToken)];
 		}
 
 		/// <summary>
@@ -3902,7 +4021,7 @@ namespace EpicGames.Perforce
 		/// <returns>Arguments for the command</returns>
 		private static IAsyncEnumerable<PerforceResponse<T>> SyncInternalAsync<T>(this IPerforceConnection connection, SyncOptions options, int maxFiles, int numThreads, int batch, int batchSize, int min, int minSize, FileSpecList fileSpecs, bool quiet, CancellationToken cancellationToken = default) where T : class
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if ((options & SyncOptions.Force) != 0)
 			{
 				arguments.Add("-f");
@@ -3947,7 +4066,7 @@ namespace EpicGames.Perforce
 			// Using multiple threads is not supported through p4.exe due to threaded output not being parsable
 			if (numThreads != -1 && (connection is NativePerforceConnection))
 			{
-				StringBuilder argument = new StringBuilder($"--parallel=threads={numThreads}");
+				StringBuilder argument = new($"--parallel=threads={numThreads}");
 				if (batch != -1)
 				{
 					argument.Append($",batch={batch}");
@@ -4006,8 +4125,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static async Task<PerforceResponseList<UnshelveRecord>> TryUnshelveAsync(this IPerforceConnection connection, int changeNumber, int intoChangeNumber, string? usingBranchSpec, string? usingStream, string? forceParentStream, UnshelveOptions options, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
-			arguments.Add($"-s{changeNumber}");
+			List<string> arguments = [$"-s{changeNumber}"];
 			if ((options & UnshelveOptions.ForceOverwrite) != 0)
 			{
 				arguments.Add("-f");
@@ -4064,9 +4182,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static Task<PerforceResponseList<UserRecord>> TryGetUserAsync(this IPerforceConnection connection, string userName, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
-			arguments.Add("-o");
-			arguments.Add(userName);
+			List<string> arguments = ["-o", userName];
 			return CommandAsync<UserRecord>(connection, "user", arguments, null, cancellationToken);
 		}
 
@@ -4097,7 +4213,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static async Task<PerforceResponseList<UsersRecord>> TryGetUsersAsync(this IPerforceConnection connection, UsersOptions options, int maxResults, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if ((options & UsersOptions.IncludeServiceUsers) != 0)
 			{
 				arguments.Add("-a");
@@ -4149,7 +4265,7 @@ namespace EpicGames.Perforce
 		/// <returns>List of responses from the server</returns>
 		public static IAsyncEnumerable<PerforceResponse<WhereRecord>> TryWhereAsync(this IPerforceConnection connection, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
-			IAsyncEnumerable<PerforceResponse<WhereRecord>> records = StreamCommandAsync<WhereRecord>(connection, "where", new List<string>(), fileSpecs.List, null, cancellationToken);
+			IAsyncEnumerable<PerforceResponse<WhereRecord>> records = StreamCommandAsync<WhereRecord>(connection, "where", [], fileSpecs.List, null, cancellationToken);
 			return records.Where(x => x.Error == null || x.Error.Generic != PerforceGenericCode.Empty);
 		}
 
@@ -4180,9 +4296,7 @@ namespace EpicGames.Perforce
 		/// <returns>Response from the server</returns>
 		public static async Task<PerforceResponseList<UndoRecord>> TryUndoChangeAsync(this IPerforceConnection connection, int changeNumberToUndo, int changeNumber, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
-			arguments.Add($"-c{changeNumber}");
-			arguments.Add($"//...@{changeNumberToUndo}");
+			List<string> arguments = [$"-c{changeNumber}", $"//...@{changeNumberToUndo}"];
 
 			return await CommandAsync<UndoRecord>(connection, "undo", arguments, null, cancellationToken);
 		}
@@ -4214,7 +4328,7 @@ namespace EpicGames.Perforce
 		/// <returns>List of annotate records</returns>
 		public static Task<PerforceResponseList<AnnotateRecord>> TryAnnotateAsync(this IPerforceConnection connection, string fileSpec, AnnotateOptions options, CancellationToken cancellationToken = default)
 		{
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			if ((options & AnnotateOptions.IncludeDeletedFilesAndLines) != 0)
 			{
 				arguments.Add("-a");

@@ -208,7 +208,7 @@ FHierarchyTableBlendProfile::FHierarchyTableBlendProfile(TObjectPtr<UHierarchyTa
 					UE::Anim::FAttributeId Attribute(Entry.Identifier, Entry.Parent, TEXT("bone"));
 
 					const float EntryWeight = Entry.GetValue<FHierarchyTable_ElementType_Mask>()->Value;
-					AttributeBlendWeights.Add(FMaskedAttributeWeight(Attribute, EntryWeight));
+					AttributeBlendWeights.Add(FBlendProfileStandaloneCachedData::FMaskedAttributeWeight(Attribute, EntryWeight));
 				}
 			}
 		}
@@ -269,7 +269,7 @@ const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& FH
 	return CurveBlendWeights;
 }
 
-const TArray<FHierarchyTableBlendProfile::FMaskedAttributeWeight>& FHierarchyTableBlendProfile::GetAttributeBlendWeights() const
+const TArray<FBlendProfileStandaloneCachedData::FMaskedAttributeWeight>& FHierarchyTableBlendProfile::GetAttributeBlendWeights() const
 {
 	return AttributeBlendWeights;
 }

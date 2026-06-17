@@ -9,7 +9,7 @@
 #include "ObjectChooserWidgetFactories.h"
 #include "ObjectColumn.h"
 #include "PropertyCustomizationHelpers.h"
-#include "TransactionCommon.h"
+#include "Misc/TransactionCommon.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
@@ -204,8 +204,16 @@ namespace UE::ChooserEditor
 		.OnValueChanged(ValueChanged);
 	}
 
+	void CreateObjectPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
+    {
+    	CreatePropertyAccessMenus<FObjectContextProperty>("object", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, BindingChanged);
+     }
+
+
 	void RegisterObjectWidgets()
 	{
+		FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterObjectBase::StaticStruct(), CreateObjectPropertyMenus);
+		
 		FObjectChooserWidgetFactories::RegisterWidgetCreator(FObjectContextProperty::StaticStruct(), CreateObjectPropertyWidget);
 		FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FObjectColumn::StaticStruct(), CreateObjectColumnWidget);
 	}

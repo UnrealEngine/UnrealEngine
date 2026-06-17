@@ -18,11 +18,15 @@ namespace UE::Online {
 struct FPresenceEOSConfig
 {
 	double AsyncOpEnqueueDelay = 0.0;
+	double PresenceRetryDelaySec = 5.0;
+	int32 MaxPresenceRetries = 3;
 };
 
 namespace Meta {
 	BEGIN_ONLINE_STRUCT_META(FPresenceEOSConfig)
-		ONLINE_STRUCT_FIELD(FPresenceEOSConfig, AsyncOpEnqueueDelay)
+		ONLINE_STRUCT_FIELD(FPresenceEOSConfig, AsyncOpEnqueueDelay),
+		ONLINE_STRUCT_FIELD(FPresenceEOSConfig, PresenceRetryDelaySec),
+		ONLINE_STRUCT_FIELD(FPresenceEOSConfig, MaxPresenceRetries)
 	END_ONLINE_STRUCT_META()
 }
 
@@ -79,6 +83,8 @@ FPresenceEOS::FPresenceEOS(FOnlineServicesEpicCommon& InServices)
 {
 }
 
+FPresenceEOS::~FPresenceEOS() = default;
+
 void FPresenceEOS::Initialize()
 {
 	Super::Initialize();
@@ -105,6 +111,14 @@ void FPresenceEOS::PreShutdown()
 	LoginStatusChangedHandle.Unbind();
 
 	OnPresenceChanged = nullptr;
+
+	if (RetryTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(RetryTickerHandle);
+		RetryTickerHandle.Reset();
+	}
+	
+	PendingRetries.Empty();
 }
 
 void FPresenceEOS::UpdateConfig()
@@ -115,6 +129,8 @@ void FPresenceEOS::UpdateConfig()
 	LoadConfig(Config);
 
 	AsyncOpEnqueueDelay = Config.AsyncOpEnqueueDelay;
+	PresenceRetryDelaySec = Config.PresenceRetryDelaySec;
+	MaxPresenceRetries = Config.MaxPresenceRetries;
 }
 
 void FPresenceEOS::RegisterCommands()
@@ -139,7 +155,7 @@ void FPresenceEOS::HandleAuthLoginStatusChanged(const FAuthLoginStatusChanged& E
 						{
 							if (TSharedPtr<FPresenceEOS> StrongThis = StaticCastSharedPtr<FPresenceEOS>(WeakThis.Pin()))
 							{
-								UE_LOG(LogOnlineServices, Verbose, TEXT("OnEOSPresenceUpdate: LocalAccountId=[%s] PresenceAccountId=[%s]"), *ToLogString(LocalAccountId), *ToLogString(PresenceAccountId));
+								UE_LOGF(LogOnlineServices, Verbose, "OnEOSPresenceUpdate: LocalAccountId=[%ls] PresenceAccountId=[%ls]", *ToLogString(LocalAccountId), *ToLogString(PresenceAccountId));
 								StrongThis->UpdateUserPresence(LocalAccountId, PresenceAccountId);
 							}
 						});
@@ -147,6 +163,11 @@ void FPresenceEOS::HandleAuthLoginStatusChanged(const FAuthLoginStatusChanged& E
 
 			PendingPresenceUpdates.Remove(EpicAccountId);
 		}
+	}
+	else if (EventParameters.LoginStatus == ELoginStatus::NotLoggedIn)
+	{
+		PresenceLists.Remove(EventParameters.AccountInfo->AccountId);
+		ClearPresenceRetry(EventParameters.AccountInfo->AccountId);
 	}
 }
 
@@ -190,7 +211,7 @@ TOnlineAsyncOpHandle<FQueryPresence> FPresenceEOS::QueryPresence(FQueryPresence:
 			})
 			.Then([this](TOnlineAsyncOp<FQueryPresence>& InAsyncOp, const EOS_Presence_QueryPresenceCallbackInfo* Data) mutable
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("QueryPresenceResult: [%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Warning, "QueryPresenceResult: [%ls]", *LexToString(Data->ResultCode));
 
 				if (Data->ResultCode == EOS_EResult::EOS_Success)
 				{
@@ -286,11 +307,15 @@ TValueOrError<FPresenceProperty, UE::Online::FOnlineError> PresenceProperty_From
 		{
 			const char* RecordValueUtf8 = EOSPresenceString + 1;
 
+			OutRecordValueStr = UTF8_TO_TCHAR(RecordValueUtf8);
+
 			RecordValue.Set<int64>(FCStringUtf8::Atoi64((const UTF8CHAR*)RecordValueUtf8));
 		}
 		else if (EOSPresenceString[0] == 'd')
 		{
 			const char* RecordValueUtf8 = EOSPresenceString + 1;
+
+			OutRecordValueStr = UTF8_TO_TCHAR(RecordValueUtf8);
 
 			RecordValue.Set<double>(FCStringUtf8::Atod((const UTF8CHAR*)RecordValueUtf8));
 		}
@@ -325,7 +350,30 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 		return Op->GetHandle();
 	}
 
-	Op->Then([this](TOnlineAsyncOp<FUpdatePresence>& InAsyncOp, TPromise<const EOS_Presence_SetPresenceCallbackInfo*>&& Promise) mutable
+	TSharedRef<FUserPresence> Presence = Params.Presence;
+	ModifyPresenceUpdate(Presence);
+
+	// Compute removed properties BEFORE applying optimistic cache update,
+	// since ApplyFullPresenceToCache will overwrite the cached presence with the new one.
+	// EOS needs to be specific on which fields are removed and which aren't, so grab the last presence and check which are deletions.
+	TArray<FString> RemovedProperties;
+	{
+		TSharedRef<FUserPresence> OldPresence = FindOrCreatePresence(Params.LocalAccountId, Params.LocalAccountId);
+		for (const TPair<FPresenceProperties::KeyType, FPresenceProperty>& Pair : OldPresence->Properties)
+		{
+			if (!Presence->Properties.Contains(Pair.Key))
+			{
+				RemovedProperties.Add(Pair.Key);
+			}
+		}
+	}
+
+	// Optimistic cache update: apply presence to local cache immediately before enqueue,
+	// so that GetCachedPresence returns up-to-date data even if multiple ops are queued.
+	CancelPresenceRetry(Params.LocalAccountId);
+	ApplyFullPresenceToCache(Params.LocalAccountId, *Presence);
+
+	Op->Then([this, RemovedProperties = MoveTemp(RemovedProperties)](TOnlineAsyncOp<FUpdatePresence>& InAsyncOp, TPromise<const EOS_Presence_SetPresenceCallbackInfo*>&& Promise) mutable
 	{
 		const FUpdatePresence::Params& Params = InAsyncOp.GetParams();
 		TSharedRef<FUserPresence> Presence = Params.Presence;
@@ -349,42 +397,39 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 			EOS_EResult SetStatusResult = EOS_PresenceModification_SetStatus(ChangeHandle, &StatusOptions);
 			if (SetStatusResult != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: EOS_PresenceModification_SetStatus failed with result %s"), *LexToString(SetStatusResult));
+				UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_PresenceModification_SetStatus failed with result %ls", *LexToString(SetStatusResult));
 				InAsyncOp.SetError(Errors::FromEOSResult(SetStatusResult));
 				Promise.EmplaceValue();
 				return;
 			}
 
 			// Raw rich text
-			// Convert the status string as the rich text string
+			FString RichPresenceString;
+			if (!Presence->RichPresenceString.IsEmpty())
+			{
+				RichPresenceString = Presence->RichPresenceString;
+			}
+			else if (!Presence->StatusString.IsEmpty()) // RichPresenceString is the intended way to set presence in UE, but we'll keep reading StatusString for backwards compatibility
+			{						
+				RichPresenceString = Presence->StatusString;
+			}
+
 			EOS_PresenceModification_SetRawRichTextOptions RawRichTextOptions = { };
 			RawRichTextOptions.ApiVersion = 1;
 			UE_EOS_CHECK_API_MISMATCH(EOS_PRESENCEMODIFICATION_SETRAWRICHTEXT_API_LATEST, 1);
 
-			const FTCHARToUTF8 Utf8RawRichText(*Presence->StatusString);
+			const FTCHARToUTF8 Utf8RawRichText(*RichPresenceString);
 			RawRichTextOptions.RichText = Utf8RawRichText.Get();
 
 			EOS_EResult SetRawRichTextResult = EOS_PresenceModification_SetRawRichText(ChangeHandle, &RawRichTextOptions);
 			if (SetRawRichTextResult != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: EOS_PresenceModification_SetRawRichText failed with result %s"), *LexToString(SetRawRichTextResult));
+				UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_PresenceModification_SetRawRichText failed with result %ls", *LexToString(SetRawRichTextResult));
 				InAsyncOp.SetError(Errors::FromEOSResult(SetRawRichTextResult));
 				Promise.EmplaceValue();
 				return;
 			}
 
-			// EOS needs to be specific on which fields are removed and which aren't, so grab the last presence and check which are deletions
-			TArray<FString> RemovedProperties;
-			TSharedRef<FUserPresence> LastUserPresence = FindOrCreatePresence(Params.LocalAccountId, Params.LocalAccountId);
-			for (const TPair<FPresenceProperties::KeyType, FPresenceProperty>& Pair : LastUserPresence->Properties)
-			{
-				if(!Presence->Properties.Contains(Pair.Key))
-				{
-					RemovedProperties.Add(Pair.Key);
-				}
-			}
-
-			// Removed fields
 			if (RemovedProperties.Num() > 0)
 			{
 				// EOS_PresenceModification_DeleteData
@@ -400,7 +445,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 					UE_EOS_CHECK_API_MISMATCH(EOS_PRESENCEMODIFICATION_DATARECORDID_API_LATEST, 1);
 					RecordId.Key = Utf8Key.Get();
 
-					UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: Removing field %s"), *RemovedProperty); // Temp logging
+					UE_LOGF(LogOnlineServices, VeryVerbose, "UpdatePresence: Removing field %ls", *RemovedProperty); // Temp logging
 				}
 
 				EOS_PresenceModification_DeleteDataOptions DataOptions = { };
@@ -411,7 +456,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 				EOS_EResult DeleteDataResult = EOS_PresenceModification_DeleteData(ChangeHandle, &DataOptions);
 				if (DeleteDataResult != EOS_EResult::EOS_Success)
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: EOS_PresenceModification_DeleteDataOptions failed with result %s"), *LexToString(DeleteDataResult));
+					UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_PresenceModification_DeleteDataOptions failed with result %ls", *LexToString(DeleteDataResult));
 					InAsyncOp.SetError(Errors::FromEOSResult(DeleteDataResult));
 					Promise.EmplaceValue();
 					return;
@@ -424,7 +469,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 				if (Presence->Properties.Num() > EOS_PRESENCE_DATA_MAX_KEYS)
 				{
 					// TODO: Move this check higher.  Needs to take into account number of present fields (not just ones updated) and removed fields.
-					UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: Too many presence keys.  %u/%u"), Presence->Properties.Num(), EOS_PRESENCE_DATA_MAX_KEYS);
+					UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: Too many presence keys.  %u/%u", Presence->Properties.Num(), EOS_PRESENCE_DATA_MAX_KEYS);
 					InAsyncOp.SetError(Errors::InvalidParams());
 					Promise.EmplaceValue();
 					return;
@@ -446,11 +491,11 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 						UE_EOS_CHECK_API_MISMATCH(EOS_PRESENCE_DATARECORD_API_LATEST, 1);
 						Record.Key = Utf8Key.Get();
 						Record.Value = Utf8Value.Get();
-						UE_LOG(LogOnlineServices, VeryVerbose, TEXT("PartialUpdatePresence: Set field [%s] to [%s]"), *UpdatedProperty.Key, *UpdatedPropertyValueResult.GetValue());
+						UE_LOGF(LogOnlineServices, VeryVerbose, "PartialUpdatePresence: Set field [%ls] to [%ls]", *UpdatedProperty.Key, *UpdatedPropertyValueResult.GetValue());
 					}
 					else
 					{
-						UE_LOG(LogOnlineServices, Warning, TEXT("PartialUpdatePresence: Unsupported data type passed for presence attribute [%s]"), *UpdatedProperty.Key);
+						UE_LOGF(LogOnlineServices, Warning, "PartialUpdatePresence: Unsupported data type passed for presence attribute [%ls]", *UpdatedProperty.Key);
 						InAsyncOp.SetError(Errors::InvalidParams());
 						Promise.EmplaceValue();
 						return;
@@ -465,7 +510,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 				EOS_EResult SetDataResult = EOS_PresenceModification_SetData(ChangeHandle, &DataOptions);
 				if (SetDataResult != EOS_EResult::EOS_Success)
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: EOS_PresenceModification_SetData failed with result %s"), *LexToString(SetDataResult));
+					UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_PresenceModification_SetData failed with result %ls", *LexToString(SetDataResult));
 					InAsyncOp.SetError(Errors::FromEOSResult(SetDataResult));
 					Promise.EmplaceValue();
 					return;
@@ -490,22 +535,18 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 	})
 	.Then([this](TOnlineAsyncOp<FUpdatePresence>& InAsyncOp, const EOS_Presence_SetPresenceCallbackInfo* Data) mutable
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("SetPresenceResult: [%s]"), *LexToString(Data->ResultCode));
-
 		if (Data->ResultCode == EOS_EResult::EOS_Success)
 		{
-			// Update local presence
-			const FUpdatePresence::Params& Params = InAsyncOp.GetParams();
-			TSharedRef<FUserPresence> Presence = Params.Presence;
-			ModifyPresenceUpdate(Presence);
-
-			TSharedRef<FUserPresence> LocalUserPresence = FindOrCreatePresence(Params.LocalAccountId, Params.LocalAccountId);
-			*LocalUserPresence = *Presence;
-
+			ClearPresenceRetry(InAsyncOp.GetParams().LocalAccountId);
 			InAsyncOp.SetResult(FUpdatePresence::Result());
 		}
 		else
 		{
+			const FUpdatePresence::Params& Params = InAsyncOp.GetParams();
+			
+			UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_Presence_SetPresence failed with result [%ls] for user [%ls], scheduling retry", *LexToString(Data->ResultCode), *ToLogString(Params.LocalAccountId));
+			
+			SchedulePresenceRetry(Params.LocalAccountId);
 			InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
 		}
 	})
@@ -522,17 +563,35 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 	// EOS_PRESENCE_DATA_MAX_VALUE_LENGTH - length of each value.  Compare updated with this.
 	// EOS_PRESENCE_RICH_TEXT_MAX_VALUE_LENGTH - length of status. Compare updated with this.
 
+	// Capture LocalAccountId and pre-modified mutations before MoveTemp consumes InParams.
+	// We need IncomingMutations to apply to the local cache on every call (not only when
+	// the op is newly created): if this call merges into an already-Queued op via
+	// GetMergeableOp, the op's params absorb the new mutations and ship them over the wire,
+	// but the previous initialization path won't run again - which previously left the local
+	// cache reflecting only the first call's mutations. See FORT-1089793 for the regression
+	// this fixes.
+	const FAccountId LocalAccountId = InParams.LocalAccountId;
+	FPartialUpdatePresence::Params::FMutations IncomingMutations = InParams.Mutations;
+	ModifyPartialPresenceUpdate(IncomingMutations);
+
 	TOnlineAsyncOpRef<FPartialUpdatePresence> Op = GetMergeableOp<FPartialUpdatePresence>(MoveTemp(InParams));
+
+	// Reject logged-out callers before any cache side effects. This check now runs on every
+	// call (not just the init path as before), which is stricter but strictly safer: we never
+	// leak mutations into the local cache for an account that isn't logged in.
+	if (!Services.Get<IAuth>()->IsLoggedIn(LocalAccountId))
+	{
+		Op->SetError(Errors::NotLoggedIn());
+		return Op->GetHandle();
+	}
+
+	// Optimistic cache update + retry cancel: happens for every call, including merged calls,
+	// so the local cache stays in sync with the mutations the op will send on the wire.
+	CancelPresenceRetry(LocalAccountId);
+	ApplyMutationsToCache(LocalAccountId, IncomingMutations);
+
 	if (!Op->IsReady())
 	{
-		// Initialize
-		const FPartialUpdatePresence::Params& Params = Op->GetParams();
-		if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
-		{
-			Op->SetError(Errors::NotLoggedIn());
-			return Op->GetHandle();
-		}
-
 		// Don't cache anything from Params as they could be modified by another merge in the meanwhile.
 		Op->Then([this](TOnlineAsyncOp<FPartialUpdatePresence>& InAsyncOp, TPromise<const EOS_Presence_SetPresenceCallbackInfo*>&& Promise) mutable
 			{
@@ -560,41 +619,44 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 						EOS_EResult SetStatusResult = EOS_PresenceModification_SetStatus(ChangeHandle, &StatusOptions);
 						if (SetStatusResult != EOS_EResult::EOS_Success)
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: EOS_PresenceModification_SetStatus failed with result %s"), *LexToString(SetStatusResult));
+							UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_PresenceModification_SetStatus failed with result %ls", *LexToString(SetStatusResult));
 							InAsyncOp.SetError(Errors::FromEOSResult(SetStatusResult));
 							Promise.EmplaceValue();
 							return;
 						}
-						else
-						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: Status set to %u"), (uint8)Mutations.Status.GetValue()); // Temp logging
-						}
 					}
 
 					// Raw rich text
-					if (Mutations.StatusString.IsSet())
+					TOptional<FString> RichPresenceString;
+					if (Mutations.RichPresenceString.IsSet())
+					{
+						RichPresenceString = Mutations.RichPresenceString;
+					}
+					else if (Mutations.StatusString.IsSet()) // RichPresenceString is the intended way to set presence in UE, but we'll keep reading StatusString for backwards compatibility
+					{						
+						RichPresenceString = Mutations.StatusString;
+					}
+
+					if (RichPresenceString.IsSet())
 					{
 						// Convert the status string as the rich text string
 						EOS_PresenceModification_SetRawRichTextOptions RawRichTextOptions = { };
 						RawRichTextOptions.ApiVersion = 1;
 						UE_EOS_CHECK_API_MISMATCH(EOS_PRESENCEMODIFICATION_SETRAWRICHTEXT_API_LATEST, 1);
 
-						const FTCHARToUTF8 Utf8RawRichText(*Mutations.StatusString.GetValue());
+						const FTCHARToUTF8 Utf8RawRichText(*RichPresenceString.GetValue());
 						RawRichTextOptions.RichText = Utf8RawRichText.Get();
 
 						EOS_EResult SetRawRichTextResult = EOS_PresenceModification_SetRawRichText(ChangeHandle, &RawRichTextOptions);
 						if (SetRawRichTextResult != EOS_EResult::EOS_Success)
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: EOS_PresenceModification_SetRawRichText failed with result %s"), *LexToString(SetRawRichTextResult));
+							UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_PresenceModification_SetRawRichText failed with result %ls", *LexToString(SetRawRichTextResult));
 							InAsyncOp.SetError(Errors::FromEOSResult(SetRawRichTextResult));
 							Promise.EmplaceValue();
 							return;
 						}
-						else
-						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: RichText set to %s"), *Mutations.StatusString.GetValue()); // Temp logging
-						}
 					}
+
 					// Removed fields
 					if (Mutations.RemovedProperties.Num() > 0)
 					{
@@ -610,8 +672,6 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 							RecordId.ApiVersion = 1;
 							UE_EOS_CHECK_API_MISMATCH(EOS_PRESENCEMODIFICATION_DATARECORDID_API_LATEST, 1);
 							RecordId.Key = Utf8Key.Get();
-
-							UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: Removing field %s"), *RemovedProperty); // Temp logging
 						}
 
 						EOS_PresenceModification_DeleteDataOptions DataOptions = { };
@@ -622,7 +682,7 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 						EOS_EResult DeleteDataResult = EOS_PresenceModification_DeleteData(ChangeHandle, &DataOptions);
 						if (DeleteDataResult != EOS_EResult::EOS_Success)
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: EOS_PresenceModification_DeleteDataOptions failed with result %s"), *LexToString(DeleteDataResult));
+							UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_PresenceModification_DeleteDataOptions failed with result %ls", *LexToString(DeleteDataResult));
 							InAsyncOp.SetError(Errors::FromEOSResult(DeleteDataResult));
 							Promise.EmplaceValue();
 							return;
@@ -632,7 +692,7 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 					if (Mutations.UpdatedProperties.Num() > EOS_PRESENCE_DATA_MAX_KEYS)
 					{
 						// TODO: Move this check higher.  Needs to take into account number of present fields (not just ones updated) and removed fields.
-						UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: Too many presence keys.  %u/%u"), Mutations.UpdatedProperties.Num(), EOS_PRESENCE_DATA_MAX_KEYS);
+						UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: Too many presence keys.  %u/%u", Mutations.UpdatedProperties.Num(), EOS_PRESENCE_DATA_MAX_KEYS);
 						InAsyncOp.SetError(Errors::InvalidParams());
 						Promise.EmplaceValue();
 						return;
@@ -656,11 +716,11 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 							UE_EOS_CHECK_API_MISMATCH(EOS_PRESENCE_DATARECORD_API_LATEST, 1);
 							Record.Key = Utf8Key.Get();
 							Record.Value = Utf8Value.Get();
-							UE_LOG(LogOnlineServices, VeryVerbose, TEXT("PartialUpdatePresence: Set field [%s] to [%s]"), *UpdatedProperty.Key, *UpdatedPropertyValueResult.GetValue());
+							UE_LOGF(LogOnlineServices, VeryVerbose, "PartialUpdatePresence: Set field [%ls] to [%ls]", *UpdatedProperty.Key, *UpdatedPropertyValueResult.GetValue());
 						}
 						else
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("PartialUpdatePresence: Unsupported data type passed for presence attribute [%s]"), *UpdatedProperty.Key);
+							UE_LOGF(LogOnlineServices, Warning, "PartialUpdatePresence: Unsupported data type passed for presence attribute [%ls]", *UpdatedProperty.Key);
 							InAsyncOp.SetError(Errors::InvalidParams());
 							Promise.EmplaceValue();
 							return;
@@ -677,12 +737,14 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 						EOS_EResult SetDataResult = EOS_PresenceModification_SetData(ChangeHandle, &DataOptions);
 						if (SetDataResult != EOS_EResult::EOS_Success)
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("PartialUpdatePresence: EOS_PresenceModification_SetData failed with result %s"), *LexToString(SetDataResult));
+							UE_LOGF(LogOnlineServices, Warning, "PartialUpdatePresence: EOS_PresenceModification_SetData failed with result %ls", *LexToString(SetDataResult));
 							InAsyncOp.SetError(Errors::FromEOSResult(SetDataResult));
 							Promise.EmplaceValue();
 							return;
 						}
-					}					
+					}
+
+					GetServices<FOnlineServicesEpicCommon>().AddEOSSDKFastTick(InAsyncOp);
 
 					EOS_Presence_SetPresenceOptions SetPresenceOptions = { };
 					SetPresenceOptions.ApiVersion = 1;
@@ -691,6 +753,7 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 					SetPresenceOptions.PresenceModificationHandle = ChangeHandle;
 					EOS_Async(EOS_Presence_SetPresence, PresenceHandle, SetPresenceOptions, MoveTemp(Promise));
 					EOS_PresenceModification_Release(ChangeHandle);
+
 					return;
 				}
 				else
@@ -701,86 +764,20 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 			})
 			.Then([this](TOnlineAsyncOp<FPartialUpdatePresence>& InAsyncOp, const EOS_Presence_SetPresenceCallbackInfo* Data) mutable
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("SetPresenceResult: [%s]"), *LexToString(Data->ResultCode));
+				GetServices<FOnlineServicesEpicCommon>().RemoveEOSSDKFastTick(InAsyncOp);
 
 				if (Data->ResultCode == EOS_EResult::EOS_Success)
 				{
-					// Update local presence
-					bool bPresenceHasChanged = false;
-
-					const FPartialUpdatePresence::Params& Params = InAsyncOp.GetParams();
-					FPartialUpdatePresence::Params::FMutations Mutations = Params.Mutations;
-					ModifyPartialPresenceUpdate(Mutations);
-
-					TSharedRef<FUserPresence> LocalUserPresence = FindOrCreatePresence(Params.LocalAccountId, Params.LocalAccountId);
-					if (Mutations.Status.IsSet())
-					{
-						if (LocalUserPresence->Status != Mutations.Status.GetValue())
-						{
-							bPresenceHasChanged = true;
-						}
-
-						LocalUserPresence->Status = Mutations.Status.GetValue();
-					}
-
-					if (Mutations.StatusString.IsSet())
-					{
-						if (LocalUserPresence->StatusString != Mutations.StatusString.GetValue())
-						{
-							bPresenceHasChanged = true;
-						}
-
-						LocalUserPresence->StatusString = Mutations.StatusString.GetValue();
-					}
-
-					if (Mutations.GameStatus.IsSet())
-					{
-						if (LocalUserPresence->GameStatus != Mutations.GameStatus.GetValue())
-						{
-							bPresenceHasChanged = true;
-						}
-
-						LocalUserPresence->GameStatus = Mutations.GameStatus.GetValue();
-					}
-
-					if (Mutations.Joinability.IsSet())
-					{
-						if (LocalUserPresence->Joinability != Mutations.Joinability.GetValue())
-						{
-							bPresenceHasChanged = true;
-						}
-
-						LocalUserPresence->Joinability = Mutations.Joinability.GetValue();
-					}
-
-					if (!Mutations.RemovedProperties.IsEmpty())
-					{
-						bPresenceHasChanged = true;
-					}
-					for (const FString& RemovedKey : Mutations.RemovedProperties)
-					{
-						LocalUserPresence->Properties.Remove(RemovedKey);
-					}
-
-					if (!Mutations.UpdatedProperties.IsEmpty())
-					{
-						bPresenceHasChanged = true;
-					}
-					for (const TPair<FPresenceProperties::KeyType, FPresenceProperty>& UpdatedProperty : Mutations.UpdatedProperties)
-					{
-						LocalUserPresence->Properties.Emplace(UpdatedProperty.Key, UpdatedProperty.Value);
-					}
-
-					if (bPresenceHasChanged)
-					{
-						FPresenceUpdated PresenceUpdatedParams = { Params.LocalAccountId, LocalUserPresence };
-						OnPresenceUpdatedEvent.Broadcast(PresenceUpdatedParams);
-					}
-
+					ClearPresenceRetry(InAsyncOp.GetParams().LocalAccountId);
 					InAsyncOp.SetResult(FPartialUpdatePresence::Result());
 				}
 				else
 				{
+					const FPartialUpdatePresence::Params& Params = InAsyncOp.GetParams();
+					
+					UE_LOGF(LogOnlineServices, Warning, "PartialUpdatePresence: EOS_Presence_SetPresence failed with result [%ls] for user [%ls], scheduling retry", *LexToString(Data->ResultCode), *ToLogString(Params.LocalAccountId));
+					
+					SchedulePresenceRetry(Params.LocalAccountId);
 					InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
 				}
 			})
@@ -804,7 +801,189 @@ TSharedRef<FUserPresence> FPresenceEOS::FindOrCreatePresence(FAccountId LocalAcc
 	return UserPresence;
 }
 
-EOnlinePlatformType IntegratedPlatform_To_OnlinePlatformType(const FString& IntegratedPlatformStr)
+void FPresenceEOS::ApplyMutationsToCache(FAccountId LocalAccountId, const FPartialUpdatePresence::Params::FMutations& Mutations)
+{
+	TSharedRef<FUserPresence> LocalUserPresence = FindOrCreatePresence(LocalAccountId, LocalAccountId);
+	TSharedRef<FUserPresence> Updated = ApplyPresenceMutations(*LocalUserPresence, Mutations);
+	const bool bChanged = *LocalUserPresence != *Updated;
+
+	UE_LOGF(LogOnlineServices, VeryVerbose, "ApplyMutationsToCache: LocalAccountId=[%ls] Changed=%ls UpdatedProperties=%d RemovedProperties=%d",
+		*ToLogString(LocalAccountId), *::LexToString(bChanged), Mutations.UpdatedProperties.Num(), Mutations.RemovedProperties.Num());
+
+	if (bChanged)
+	{
+		*LocalUserPresence = MoveTemp(*Updated);
+		FPresenceUpdated PresenceUpdatedParams = { LocalAccountId, LocalUserPresence };
+		OnPresenceUpdatedEvent.Broadcast(PresenceUpdatedParams);
+	}
+}
+
+void FPresenceEOS::ApplyFullPresenceToCache(FAccountId LocalAccountId, const FUserPresence& NewPresence)
+{
+	TSharedRef<FUserPresence> LocalUserPresence = FindOrCreatePresence(LocalAccountId, LocalAccountId);
+
+	if (*LocalUserPresence != NewPresence)
+	{
+		*LocalUserPresence = NewPresence;
+		FPresenceUpdated PresenceUpdatedParams = { LocalAccountId, LocalUserPresence };
+		OnPresenceUpdatedEvent.Broadcast(PresenceUpdatedParams);
+	}
+}
+
+void FPresenceEOS::SchedulePresenceRetry(FAccountId LocalAccountId)
+{
+	FPendingPresenceRetry& Retry = PendingRetries.FindOrAdd(LocalAccountId);
+	Retry.bPendingRetry = true;
+
+	if (!RetryTickerHandle.IsValid())
+	{
+		UE_LOGF(LogOnlineServices, Log, "PresenceEOS: Scheduling presence retry for user [%ls] in %.1f seconds", *ToLogString(LocalAccountId), PresenceRetryDelaySec);
+
+		RetryTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+			TEXT("PresenceEOSRetry"),
+			static_cast<float>(PresenceRetryDelaySec),
+			[WeakThis = AsWeak()](float)
+			{
+				if (TSharedPtr<FPresenceEOS> StrongThis = StaticCastSharedPtr<FPresenceEOS>(WeakThis.Pin()))
+				{
+					StrongThis->RetryTickerHandle.Reset();
+					StrongThis->StartPresenceRetry();
+				}
+				return false; // One-shot
+			});
+	}
+}
+
+void FPresenceEOS::StartPresenceRetry()
+{
+	// Snapshot the current set of users needing retries, don't remove them.
+	// Entries are only cleared when an EOS update succeeds or the user logs out.
+	TArray<FAccountId> UsersToRetry;
+	PendingRetries.GetKeys(UsersToRetry);
+
+	for (const FAccountId& LocalAccountId : UsersToRetry)
+	{
+		// Note: This pointer is invalidated if PendingRetries is structurally modified (e.g., ClearPresenceRetry on another user).
+		// Safe here because we only use it before any map removals for this iteration, and re-Find for each user.
+		FPendingPresenceRetry* Retry = PendingRetries.Find(LocalAccountId);
+		if (!Retry || !Retry->bPendingRetry)
+		{
+			continue;
+		}
+
+		Retry->RetryCount++;
+		if (MaxPresenceRetries >= 0 && Retry->RetryCount > MaxPresenceRetries)
+		{
+			UE_LOGF(LogOnlineServices, Warning, "PresenceEOS: Max retries (%d) exceeded for presence update, dropping. User=[%ls]", MaxPresenceRetries, *ToLogString(LocalAccountId));
+			ClearPresenceRetry(LocalAccountId);
+			continue;
+		}
+
+		UE_LOGF(LogOnlineServices, Log, "PresenceEOS: Retrying presence update for user [%ls] (attempt %d)", *ToLogString(LocalAccountId), Retry->RetryCount);
+
+		// Read our optimistic cache — this is the desired state we want EOS to match.
+		TOnlineResult<FGetCachedPresence> CachedPresenceResult = GetCachedPresence({ LocalAccountId, LocalAccountId });
+		if (!CachedPresenceResult.IsOk())
+		{
+			UE_LOGF(LogOnlineServices, Warning, "PresenceEOS: Could not get cached presence for retry, clearing. User=[%ls]", *ToLogString(LocalAccountId));
+			ClearPresenceRetry(LocalAccountId);
+			continue;
+		}
+
+		const TSharedRef<const FUserPresence>& CachedPresence = CachedPresenceResult.GetOkValue().Presence;
+
+		// Read the EOS SDK's own presence cache to determine what it currently has stored.
+		// Build a partial update (FMutations) representing the delta between EOS and our cache.
+		const EOS_EpicAccountId EpicAccountId = GetEpicAccountId(LocalAccountId);
+		if (EpicAccountId == nullptr)
+		{
+			UE_LOGF(LogOnlineServices, Warning, "PresenceEOS: No EpicAccountId for retry, clearing. User=[%ls]", *ToLogString(LocalAccountId));
+			ClearPresenceRetry(LocalAccountId);
+			continue;
+		}
+
+		EOS_Presence_Info* PresenceInfo = nullptr;
+		EOS_Presence_CopyPresenceOptions CopyOptions = { };
+		CopyOptions.ApiVersion = 3;
+		UE_EOS_CHECK_API_MISMATCH(EOS_PRESENCE_COPYPRESENCE_API_LATEST, 3);
+		CopyOptions.LocalUserId = EpicAccountId;
+		CopyOptions.TargetUserId = EpicAccountId;
+
+		EOS_EResult CopyResult = EOS_Presence_CopyPresence(PresenceHandle, &CopyOptions, &PresenceInfo);
+		if (CopyResult != EOS_EResult::EOS_Success)
+		{
+			UE_LOGF(LogOnlineServices, Warning, "PresenceEOS: CopyPresence failed during retry (result [%ls]), clearing. User=[%ls]", *LexToString(CopyResult), *ToLogString(LocalAccountId));
+			ClearPresenceRetry(LocalAccountId);
+			continue;
+		}
+
+		FPartialUpdatePresence::Params Params;
+		Params.LocalAccountId = LocalAccountId;
+		Params.Mutations = BuildPresenceDelta(PresenceInfo, *CachedPresence);
+
+		EOS_Presence_Info_Release(PresenceInfo);
+
+		PartialUpdatePresence(MoveTemp(Params));
+	}
+}
+
+FPartialUpdatePresence::Params::FMutations FPresenceEOS::BuildPresenceDelta(const EOS_Presence_Info* EOSPresenceInfo, const FUserPresence& DesiredPresence)
+{
+	FPartialUpdatePresence::Params::FMutations Mutations;
+
+	// Status
+	EUserPresenceStatus EOSStatus = ToEPresenceState(EOSPresenceInfo->Status);
+	if (EOSStatus != DesiredPresence.Status)
+	{
+		Mutations.Status = DesiredPresence.Status;
+	}
+
+	// Rich presence string (PartialUpdatePresence uses RichPresenceString with StatusString as fallback for SetRawRichText)
+	FString EOSRichText = UTF8_TO_TCHAR(EOSPresenceInfo->RichText);
+	if (EOSRichText != DesiredPresence.RichPresenceString)
+	{
+		Mutations.RichPresenceString = DesiredPresence.RichPresenceString;
+		Mutations.StatusString = DesiredPresence.StatusString;
+	}
+
+	// Properties: keys in EOS but not in desired state → removals
+	if (EOSPresenceInfo->Records)
+	{
+		TArrayView<const EOS_Presence_DataRecord> Records(EOSPresenceInfo->Records, EOSPresenceInfo->RecordsCount);
+		for (const EOS_Presence_DataRecord& Record : Records)
+		{
+			FString RecordKey = UTF8_TO_TCHAR(Record.Key);
+			if (!DesiredPresence.Properties.Contains(RecordKey))
+			{
+				Mutations.RemovedProperties.Add(MoveTemp(RecordKey));
+			}
+		}
+	}
+
+	// Properties: send all keys from the desired state, not just the ones that differ.
+	// A value-level diff would require parsing EOS record strings back into variants and
+	// comparing each type, which isn't worth the complexity for a retry path that fires rarely.
+	Mutations.UpdatedProperties = DesiredPresence.Properties;
+
+	return Mutations;
+}
+
+void FPresenceEOS::CancelPresenceRetry(FAccountId LocalAccountId)
+{
+	// Only clear bPendingRetry, not RetryCount.
+	// The retry path also calls PartialUpdatePresence, which calls this method. Resetting the count here would create an infinite retry loop.
+	if (FPendingPresenceRetry* Retry = PendingRetries.Find(LocalAccountId))
+	{
+		Retry->bPendingRetry = false;
+	}
+}
+
+void FPresenceEOS::ClearPresenceRetry(FAccountId LocalAccountId)
+{
+	PendingRetries.Remove(LocalAccountId);
+}
+
+EOnlinePlatformType FPresenceEOS::IntegratedPlatform_To_OnlinePlatformType(const FString& IntegratedPlatformStr)
 {
 	if (IntegratedPlatformStr == TEXT("EGS"))
 	{
@@ -837,25 +1016,48 @@ EOnlinePlatformType IntegratedPlatform_To_OnlinePlatformType(const FString& Inte
 	}
 }
 
+bool FPresenceEOS::ReadOnlinePlatformType(const EOS_Presence_Info* PresenceInfo, EOnlinePlatformType& OutOnlinePlatformType)
+{
+	// We set the PlatformType by translating the IntegratedPlatform field
+	FString IntegratedPlatformStr = UTF8_TO_TCHAR(PresenceInfo->IntegratedPlatform);
+	if (!IntegratedPlatformStr.IsEmpty())
+	{
+		EOnlinePlatformType OnlinePlatformType = IntegratedPlatform_To_OnlinePlatformType(IntegratedPlatformStr);
+		if (OutOnlinePlatformType != OnlinePlatformType)
+		{
+			OutOnlinePlatformType = OnlinePlatformType;
+
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void FPresenceEOS::UpdateUserPresence(FAccountId LocalAccountId, FAccountId PresenceAccountId)
 {
 	const EOS_EpicAccountId LocalUserId = GetEpicAccountId(LocalAccountId);
 	if (LocalUserId == nullptr)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs] No EpicAccountId found for FAccountId [%s]"), __FUNCTION__, *ToLogString(LocalAccountId));
+		UE_LOGF(LogOnlineServices, Warning, "[%s] No EpicAccountId found for FAccountId [%ls]", __FUNCTION__, *ToLogString(LocalAccountId));
 		return;
 	}
 
 	const EOS_EpicAccountId TargetUserId = GetEpicAccountId(PresenceAccountId);
 	if (TargetUserId == nullptr)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs] No EpicAccountId found for FAccountId [%s]"), __FUNCTION__, *ToLogString(PresenceAccountId));
+		UE_LOGF(LogOnlineServices, Warning, "[%s] No EpicAccountId found for FAccountId [%ls]", __FUNCTION__, *ToLogString(PresenceAccountId));
 		return;
 	}
 
-	bool bPresenceHasChanged = false;
 	TSharedRef<FUserPresence> UserPresence = FindOrCreatePresence(LocalAccountId, PresenceAccountId);
-	// TODO:  Handle updates for local users.  Don't want to conflict with UpdatePresence calls
+
+	// We remove the SentTime attribute before the comparison
+	UserPresence->Properties.Remove(SENT_TIME_ATTRIBUTE_KEY);
+
+	// Snapshot the current state so we can detect changes at the end via operator==.
+	const FUserPresence OldPresence = *UserPresence;
+	bool bPresenceChanged = false;
 
 	// Get presence from EOS
 	EOS_Presence_Info* PresenceInfo = nullptr;
@@ -868,28 +1070,21 @@ void FPresenceEOS::UpdateUserPresence(FAccountId LocalAccountId, FAccountId Pres
 	if (CopyPresenceResult == EOS_EResult::EOS_Success)
 	{
 		// Convert the presence data to our format
-		EUserPresenceStatus NewPresenceState = ToEPresenceState(PresenceInfo->Status);
-		if (UserPresence->Status != NewPresenceState)
-		{
-			bPresenceHasChanged = true;
-			UserPresence->Status = NewPresenceState;
-		}
+		UserPresence->Status = ToEPresenceState(PresenceInfo->Status);
 
-		FString NewStatusString = UTF8_TO_TCHAR(PresenceInfo->RichText);
-		if (UserPresence->StatusString != NewStatusString)
-		{
-			bPresenceHasChanged = true;
-			UserPresence->StatusString = MoveTemp(NewStatusString);
-		}
+		FString NewRichPresenceString = UTF8_TO_TCHAR(PresenceInfo->RichText);
+		
+		// RichPresenceString is the intended way to set presence in UE, but we'll keep populating StatusString for backwards compatibility
+		UserPresence->StatusString = NewRichPresenceString;
+		UserPresence->RichPresenceString = MoveTemp(NewRichPresenceString);
 
-		FString ProductIdString = UTF8_TO_TCHAR(PresenceInfo->ProductId);
+		const FString ProductIdString = UTF8_TO_TCHAR(PresenceInfo->ProductId);
 		if (IEOSSDKManager* Manager = IEOSSDKManager::Get())
 		{
 			const FString& PlatformConfigName = StaticCast<FOnlineServicesEpicCommon*>(&Services)->GetEOSPlatformHandle()->GetConfigName();
 			if (const FEOSSDKPlatformConfig* Config = Manager->GetPlatformConfig(PlatformConfigName))
 			{
-				FString PlatformConfigProductIdString = Config->ProductId;
-				
+				const FString PlatformConfigProductIdString = Config->ProductId;
 				UserPresence->GameStatus = ProductIdString == PlatformConfigProductIdString ? EUserPresenceGameStatus::PlayingThisGame : EUserPresenceGameStatus::PlayingOtherGame;
 			}
 		}
@@ -911,75 +1106,51 @@ void FPresenceEOS::UpdateUserPresence(FAccountId LocalAccountId, FAccountId Pres
 				TValueOrError<FPresenceProperty, FOnlineError> RecordValueResult = PresenceProperty_From_EOS_Presence_String(Record.Value, RecordValueStr);
 				if (RecordValueResult.HasValue())
 				{
-					FPresenceProperty RecordValue = RecordValueResult.GetValue();
-
 					RemovedKeys.Remove(RecordKey);
-					if (FPresenceProperties::ValueType* ExistingValue = UserPresence->Properties.Find(RecordKey))
-					{
-						if (ExistingValue->IsType<FPresencePropertiesRef>() && RecordValue.IsType<FPresencePropertiesRef>())
-						{
-							const FString ExistingValueJsonStr = NestedVariantToJson(ExistingValue->Get<FPresencePropertiesRef>().ToSharedPtr());
-
-							if (ExistingValueJsonStr == RecordValueStr)
-							{
-								continue; // No change
-							}
-						}
-						else if ((ExistingValue->IsType<int64>() && RecordValue.IsType<int64>() && ExistingValue->Get<int64>() == RecordValue.Get<int64>()) ||
-								(ExistingValue->IsType<long long>() && RecordValue.IsType<long long>() && ExistingValue->Get<long long>() == RecordValue.Get<long long>())) // Setting a variant as int64 can appear as long long too
-						{
-							continue; // No change
-						}
-						else if (ExistingValue->IsType<FString>() && RecordValue.IsType<FString>() && ExistingValue->Get<FString>() == RecordValue.Get<FString>())
-						{
-							continue; // No change
-						}
-					}
-					bPresenceHasChanged = true;
-					UserPresence->Properties.Add(MoveTemp(RecordKey), MoveTemp(RecordValue));
+					UserPresence->Properties.Add(MoveTemp(RecordKey), RecordValueResult.GetValue());
 				}
 				else
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("UpdateUserPresence: Unsupported data type passed for presence attribute [%s]"), *RecordKey);
+					UE_LOGF(LogOnlineServices, Warning, "UpdateUserPresence: Unsupported data type passed for presence attribute [%ls]", *RecordKey);
 				}
 			}
 
-			// Any fields that have been removed
-			if (RemovedKeys.Num() > 0)
+			for (const FString& RemovedKey : RemovedKeys)
 			{
-				bPresenceHasChanged = true;
-				for (const FString& RemovedKey : RemovedKeys)
-				{
-					UserPresence->Properties.Remove(RemovedKey);
-				}
+				UserPresence->Properties.Remove(RemovedKey);
 			}
 		}
-		else if (UserPresence->Properties.Num() > 0)
+		else
 		{
-			bPresenceHasChanged = true;
 			UserPresence->Properties.Reset();
 		}
 
-		// We set the PlatformType by translating the IntegratedPlatform field
-		FString IntegratedPlatformStr = UTF8_TO_TCHAR(PresenceInfo->IntegratedPlatform);
-		if (!IntegratedPlatformStr.IsEmpty())
+		// We update the Platform attribute
+		if (PresenceInfo->Platform)
 		{
-			EOnlinePlatformType OnlinePlatformType = IntegratedPlatform_To_OnlinePlatformType(IntegratedPlatformStr);
-			if (UserPresence->PlatformType != OnlinePlatformType)
-			{
-				bPresenceHasChanged = true;
-				UserPresence->PlatformType = OnlinePlatformType;
-			}
+			UserPresence->Properties.AddVariant(PLATFORM_ATTRIBUTE_KEY, FString(UTF8_TO_TCHAR(PresenceInfo->Platform)));
 		}
+		else
+		{
+			UserPresence->Properties.Remove(PLATFORM_ATTRIBUTE_KEY);
+		}
+
+		ReadOnlinePlatformType(PresenceInfo, UserPresence->PlatformType);
+
+		bPresenceChanged = *UserPresence != OldPresence;
 
 		EOS_Presence_Info_Release(PresenceInfo);
 	}
 	else
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("UpdateUserPresence: CopyPresence failed with result: %s"), *LexToString(CopyPresenceResult));
+		UE_LOGF(LogOnlineServices, Warning, "UpdateUserPresence: CopyPresence failed with result: %ls", *LexToString(CopyPresenceResult));
 	}
 
-	if (bPresenceHasChanged)
+	// We set the SentTime attribute to the current time. Pending access to the actual sent time via EOSSDK
+	// We set this after the comparison because it will always differ
+	UserPresence->Properties.AddVariant<int64>(SENT_TIME_ATTRIBUTE_KEY, FDateTime::UtcNow().GetTicks());
+
+	if (bPresenceChanged)
 	{
 		FPresenceUpdated PresenceUpdatedParams = { LocalAccountId, UserPresence };
 		OnPresenceUpdatedEvent.Broadcast(PresenceUpdatedParams);
@@ -995,14 +1166,23 @@ void FPresenceEOS::HandlePresenceChanged(const EOS_Presence_PresenceChangedCallb
 			{
 				if (TSharedPtr<FPresenceEOS> StrongThis = StaticCastSharedPtr<FPresenceEOS>(WeakThis.Pin()))
 				{
-					UE_LOG(LogOnlineServices, Verbose, TEXT("%hs LocalAccountId=[%s] PresenceAccountId=[%s]"), Func, *ToLogString(LocalAccountId), *ToLogString(PresenceAccountId));
-					StrongThis->UpdateUserPresence(LocalAccountId, PresenceAccountId);
+					const bool bIsLocalUser = (PresenceAccountId == LocalAccountId);
+					
+					UE_LOGF(LogOnlineServices, Verbose, "%s LocalAccountId=[%ls] PresenceAccountId=[%ls]%s", Func, *ToLogString(LocalAccountId), *ToLogString(PresenceAccountId), bIsLocalUser ? " (skipping echo)" : "");
+
+					// Skip processing EOS notifications for the local user's own presence.
+					// The local cache is updated optimistically in PartialUpdatePresence/UpdatePresence,
+					// and the EOS echo-back notification could overwrite newer optimistic state.
+					if (!bIsLocalUser)
+					{
+						StrongThis->UpdateUserPresence(LocalAccountId, PresenceAccountId);
+					}
 				}
 			});
 	}
 	else // In some cases, this delegate will fire before the login process has completed, so we won't be able to find the AccountId just yet. We'll queue that presence update call for after Login has completed
 	{
-		UE_LOG(LogOnlineServices, Verbose, TEXT("%hs Account id not found for Epic id [%s]. Will retry after login completes]"), __FUNCTION__, *LexToString(Data->LocalUserId));
+		UE_LOGF(LogOnlineServices, Verbose, "%s Account id not found for Epic id [%ls]. Will retry after login completes]", __FUNCTION__, *LexToString(Data->LocalUserId));
 
 		TArray<EOS_EpicAccountId>& PendingPresenceUpdateArray = PendingPresenceUpdates.FindOrAdd(Data->LocalUserId);
 		PendingPresenceUpdateArray.Add(Data->PresenceUserId);

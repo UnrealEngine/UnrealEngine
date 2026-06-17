@@ -22,7 +22,6 @@ using Serilog;
 using UnrealGameSync;
 using UnrealGameSyncCmd.Commands;
 using UnrealGameSyncCmd.Utils;
-
 using UserErrorException = UnrealGameSyncCmd.Exceptions.UserErrorException;
 
 namespace UnrealGameSyncCmd
@@ -165,8 +164,62 @@ namespace UnrealGameSyncCmd
 					}
 				}
 
-				Command instance = (Command)Activator.CreateInstance(command.Type)!;
-				await instance.ExecuteAsync(new CommandContext(args, logger, loggerFactory, settings, globalSettings, hordeClient, cloudStorage));
+				ICommand instance = (ICommand)Activator.CreateInstance(command.Type)!;
+
+				switch (instance)
+				{
+					//////////////////////////////////////
+					case ClientsCommand _:
+						{
+							await ClientsCommand.ExecuteAsync(logger, args, loggerFactory);
+							break;
+						}
+
+					//////////////////////////////////////
+					case InitCommand _:
+						{
+							await InitCommand.ExecuteAsync(logger, args, loggerFactory, globalSettings);
+							break;
+						}
+
+					//////////////////////////////////////
+					case SettingsCommand _:
+						{
+							await SettingsCommand.ExecuteAsync(logger, loggerFactory, args, globalSettings, settings);
+							break;
+						}
+
+					//////////////////////////////////////
+					case ToolsCommand _:
+						{
+							await ToolsCommand.ExecuteAsync(logger, args, globalSettings);
+							break;
+						}
+
+					//////////////////////////////////////
+					case UpgradeCommand _:
+						{
+							await UpgradeCommand.ExecuteAsync(logger, args);
+							break;
+						}
+
+					//////////////////////////////////////
+					case VersionCommand _:
+						{
+							VersionCommand.Execute(logger);
+							break;
+						}
+
+					//////////////////////////////////////
+					case Command contextCommand:
+						{
+							using CommandContext commandContext = await CommandContext.CreateAsync(args, serviceProvider,logger, loggerFactory, settings, globalSettings, hordeClient, cloudStorage);
+
+							await contextCommand.ExecuteAsync(commandContext!);
+							break;
+						}
+				}
+
 				return 0;
 			}
 			catch (UserErrorException ex)
@@ -186,12 +239,12 @@ namespace UnrealGameSyncCmd
 			}
 		}
 
-		static bool IsUpgradeAvailable(GlobalSettingsFile settings, string version)
+		private static bool IsUpgradeAvailable(GlobalSettingsFile settings, string version)
 		{
 			return settings.Global.LatestVersion != null && !settings.Global.LatestVersion.Equals(version, StringComparison.OrdinalIgnoreCase);
 		}
 
-		static void PrintHelp()
+		private static void PrintHelp()
 		{
 			string appName = "UnrealGameSync Command-Line Tool";
 
@@ -215,7 +268,7 @@ namespace UnrealGameSyncCmd
 			}
 		}
 
-		static string GetUsage(CommandInfo commandInfo)
+		private static string GetUsage(CommandInfo commandInfo)
 		{
 			StringBuilder result = new StringBuilder(commandInfo.Usage);
 			if (commandInfo.OptionsType != null)

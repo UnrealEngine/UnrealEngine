@@ -123,6 +123,26 @@ struct FWorldConditionContextDataDesc
 	{
 	}
 
+	bool MatchesType(const UStruct* TypeToMatch) const
+	{
+		if (!Struct)
+		{
+			return false;
+		}
+
+		if (Struct->IsChildOf(TypeToMatch))
+		{
+			return true;
+		}
+
+		if (const UClass* DescClass = Cast<UClass>(Struct))
+		{
+			return DescClass->ImplementsInterface(Cast<UClass>(TypeToMatch));
+		}
+
+		return false;
+	}
+
 	/** Type of the context data, can be a struct or object. */
 	UPROPERTY()
 	TObjectPtr<const UStruct> Struct;

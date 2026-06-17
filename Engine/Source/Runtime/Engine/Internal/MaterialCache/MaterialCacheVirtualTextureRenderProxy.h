@@ -2,13 +2,14 @@
 
 #pragma once
 
-#include "MaterialCache/MaterialCacheStackProvider.h"
+#include "MaterialCacheStackProvider.h"
 #include "Templates/UniquePtr.h"
 #include "PrimitiveComponentId.h"
 #include "Math/MathFwd.h"
 
 class FSceneInterface;
 class FMaterialCacheStackProviderRenderProxy;
+struct FMaterialCacheVirtualTextureAllocation;
 
 class FMaterialCacheVirtualTextureRenderProxy
 {
@@ -17,17 +18,14 @@ public:
 	ENGINE_API void Flush(FSceneInterface* Scene);
 
 public:
-	/** Component owning the virtual texture */
-	FPrimitiveComponentId PrimitiveCID{};
-
-	/** Optional, tag of this texture */
-	FGuid TagGuid;
+	/** Optional, effective UV region of this proxy */
+	FBox2f UVRegion = FBox2f(FVector2f::Zero(), FVector2f::One());
 
 	/** Optional, owned stack provider render proxy */
 	TUniquePtr<FMaterialCacheStackProviderRenderProxy> StackProviderRenderProxy;
 
-	/** Packed virtual texturing descriptor */
-	FUintVector2 TextureDescriptor = FUintVector2(0, 0);
+	/** Persistent allocation */
+	FMaterialCacheVirtualTextureAllocation* Allocation = nullptr;
 
 	/** UV channel used for unwrapping */
 	uint32 UVCoordinateIndex = 0;

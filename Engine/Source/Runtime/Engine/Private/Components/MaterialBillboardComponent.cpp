@@ -136,10 +136,10 @@ public:
 					const FVector CameraToSource = View->ViewMatrices.GetViewOrigin() - SourcePosition;
 					const float DistanceToSource = CameraToSource.Size();
 
-					const FVector CameraUp = -View->ViewMatrices.GetInvViewProjectionMatrix().TransformVector(FVector(1.0f, 0.0f, 0.0f));
-					const FVector CameraRight = -View->ViewMatrices.GetInvViewProjectionMatrix().TransformVector(FVector(0.0f, 1.0f, 0.0f));
+					const FVector CameraUp = -View->ViewMatrices.GetClipToWorld().TransformVector(FVector(1.0f, 0.0f, 0.0f));
+					const FVector CameraRight = -View->ViewMatrices.GetClipToWorld().TransformVector(FVector(0.0f, 1.0f, 0.0f));
 					const FMatrix WorldToLocal = GetLocalToWorld().InverseFast();
-					const FMatrix ViewToLocal = View->ViewMatrices.GetInvViewMatrix() * WorldToLocal;
+					const FMatrix ViewToLocal = View->ViewMatrices.GetViewToWorld() * WorldToLocal;
 					const FVector TangentX = -ViewToLocal.TransformVector(FVector(1.0f, 0.0f, 0.0f));
 					const FVector TangentY = -ViewToLocal.TransformVector(FVector(0.0f, 1.0f, 0.0f));
 					const FVector TangentZ = -ViewToLocal.TransformVector(FVector(0.0f, 0.0f, 1.0f));
@@ -163,7 +163,7 @@ public:
 							}
 
 							// Convert the size into world-space.
-							const float W = View->ViewMatrices.GetViewProjectionMatrix().TransformPosition(SourcePosition).W;
+							const float W = View->ViewMatrices.GetWorldToClip().TransformPosition(SourcePosition).W;
 							const float AspectRatio = CameraRight.Size() / CameraUp.Size();
 
 							// TangentXYZ are normalized, so we don't / Right.Size() and Up.Size() again here

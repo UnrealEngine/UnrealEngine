@@ -12,14 +12,11 @@ public class IasToolTarget : TargetRules
 		LaunchModuleName = "IasTool";
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 
-		GlobalDefinitions.Add("UE_WITH_IAS_TOOL=1");
-
 		bBuildDeveloperTools = false;
 		bBuildWithEditorOnlyData = false;
 		bCompileAgainstApplicationCore = false;
 		bCompileAgainstCoreUObject = false;
 		bCompileAgainstEngine = false;
-		bCompileICU = false;
 		bCompileICU = false;
 		bCompileNavmeshClusterLinks = false;
 		bCompileNavmeshSegmentLinks = false;
@@ -30,5 +27,7 @@ public class IasToolTarget : TargetRules
 		bUsesSlate = false;
 		bWithLiveCoding = false;
 		bWithServerCode = false;
+
+		bEnableTrace = true;
 	}
 }

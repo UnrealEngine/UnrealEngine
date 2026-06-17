@@ -12,6 +12,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
 #include "LandscapeComponent.h"
+#include "Utilities/MeshParsingUtilities.h"
 
 void FGLTFStaticMeshConverter::Sanitize(const UStaticMesh*& StaticMesh, const UStaticMeshComponent*& StaticMeshComponent, FGLTFMaterialArray& Materials, int32& LODIndex)
 {
@@ -39,7 +40,7 @@ void FGLTFStaticMeshConverter::Sanitize(const UStaticMesh*& StaticMesh, const US
 FGLTFJsonMesh* FGLTFStaticMeshConverter::Convert(const UStaticMesh* StaticMesh,  const UStaticMeshComponent* StaticMeshComponent, FGLTFMaterialArray Materials, int32 LODIndex)
 {
 #if !WITH_EDITOR
-	if (!StaticMesh->bAllowCPUAccess)
+	if (StaticMesh && !StaticMesh->bAllowCPUAccess)
 	{
 		Builder.LogSuggestion(FString::Printf(
 			TEXT("Export of mesh %s can in runtime be speed-up by checking 'Allow CPU Access' in asset settings"),
@@ -47,7 +48,21 @@ FGLTFJsonMesh* FGLTFStaticMeshConverter::Convert(const UStaticMesh* StaticMesh, 
 	}
 #endif
 
-	const int32 MaterialCount = FGLTFMeshUtilities::GetMaterials(StaticMesh).Num();
+	int32 MaterialCount = 0;
+	if (StaticMesh)
+	{
+#if WITH_EDITORONLY_DATA
+		if (Builder.ExportOptions->bExportSourceModel)
+		{
+			MaterialCount = UE::MeshParser::Private::GetNumberOfValidPolygons(StaticMesh, LODIndex);
+		}
+		else
+#endif
+		{
+			MaterialCount = FGLTFMeshUtilities::GetMaterials(StaticMesh).Num();
+		}
+	}
+
 	FGLTFJsonMesh* JsonMesh = Builder.AddMesh();
 	JsonMesh->Primitives.AddDefaulted(MaterialCount);
 
@@ -81,7 +96,7 @@ void FGLTFSkeletalMeshConverter::Sanitize(const USkeletalMesh*& SkeletalMesh, co
 FGLTFJsonMesh* FGLTFSkeletalMeshConverter::Convert(const USkeletalMesh* SkeletalMesh, const USkeletalMeshComponent* SkeletalMeshComponent, FGLTFMaterialArray Materials, int32 LODIndex)
 {
 #if !WITH_EDITOR
-	if (!SkeletalMesh->GetLODInfo(LODIndex)->bAllowCPUAccess)
+	if (SkeletalMesh && !SkeletalMesh->GetLODInfo(LODIndex)->bAllowCPUAccess)
 	{
 		Builder.LogSuggestion(FString::Printf(
 			TEXT("Export of mesh %s (LOD %d) can in runtime be speed-up by checking 'Allow CPU Access' in asset settings"),
@@ -90,7 +105,21 @@ FGLTFJsonMesh* FGLTFSkeletalMeshConverter::Convert(const USkeletalMesh* Skeletal
 	}
 #endif
 
-	const int32 MaterialCount = FGLTFMeshUtilities::GetMaterials(SkeletalMesh).Num();
+	int32 MaterialCount = 0;
+	if (SkeletalMesh)
+	{
+#if WITH_EDITORONLY_DATA
+		if (Builder.ExportOptions->bExportSourceModel)
+		{
+			MaterialCount = UE::MeshParser::Private::GetNumberOfValidPolygons(SkeletalMesh, LODIndex);
+		}
+		else
+#endif
+		{
+			MaterialCount = FGLTFMeshUtilities::GetMaterials(SkeletalMesh).Num();
+		}
+	}
+
 	FGLTFJsonMesh* JsonMesh = Builder.AddMesh();
 	JsonMesh->Primitives.AddDefaulted(MaterialCount);
 
@@ -120,7 +149,21 @@ FGLTFJsonMesh* FGLTFSplineMeshConverter::Convert(const UStaticMesh* StaticMesh, 
 	}
 #endif
 
-	const int32 MaterialCount = StaticMesh ? FGLTFMeshUtilities::GetMaterials(StaticMesh).Num() : 0;
+	int32 MaterialCount = 0;
+	if (StaticMesh)
+	{
+#if WITH_EDITORONLY_DATA
+		if (Builder.ExportOptions->bExportSourceModel)
+		{
+			MaterialCount = UE::MeshParser::Private::GetNumberOfValidPolygons(StaticMesh, LODIndex);
+		}
+		else
+#endif
+		{
+			MaterialCount = FGLTFMeshUtilities::GetMaterials(StaticMesh).Num();
+		}
+	}
+
 	FGLTFJsonMesh* JsonMesh = Builder.AddMesh();
 	JsonMesh->Primitives.AddDefaulted(MaterialCount);
 

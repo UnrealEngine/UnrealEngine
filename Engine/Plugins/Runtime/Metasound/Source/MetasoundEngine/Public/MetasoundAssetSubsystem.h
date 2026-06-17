@@ -32,7 +32,7 @@ namespace Metasound::Engine
 
 
 	class FMetaSoundAssetManager :
-		public Frontend::IMetaSoundAssetManager,
+		public Frontend::FMetaSoundAssetManagerBase,
 		public FGCObject
 	{
 	public:
@@ -76,6 +76,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		 **/
 		UE_API Frontend::FMetaSoundAssetClassInfo FindAssetClassInfo(const FTopLevelAssetPath& InPath) const;
 
+		// Returns all asset query info with the given asset key (may be more than one due to errors in duplication
+		// of assets, improper plugin migration, etc. but should usually just be a single entry) registered
+		// with the manager. Info may not be returned if the asset has yet to be registered with the MetaSoundAssetManager
+		// or may be out-of-date if edited after last registration attempt via AddOrUpdate... calls.
+		UE_API virtual TArray<Frontend::FMetaSoundClassInfo> FindRegisteredClassInfo(const FMetaSoundAssetKey& InKey) const override;
+
 		UE_API FMetaSoundAssetKey GetAssetKey(const FSoftObjectPath& InObjectPath) const;
 
 #if WITH_EDITOR
@@ -90,12 +96,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UE_API void RegisterAssetClassesInDirectories(const TArray<FMetaSoundAssetDirectory>& Directories);
 
 #if WITH_EDITOR
+		UE_API bool ReplaceReferencesInAsset(TScriptInterface<IMetaSoundDocumentInterface> InMetaSound, const Frontend::FNodeRegistryKey& OldClassKey, const Frontend::FNodeRegistryKey& NewClassKey) const;
 		UE_API bool ReplaceReferencesInDirectory(const TArray<FMetaSoundAssetDirectory>& InDirectories, const FNodeRegistryKey& OldClassKey, const FNodeRegistryKey& NewClassKey) const;
 #endif // WITH_EDITOR
-		UE_API void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase);
 
-		UE_DEPRECATED(5.6, "Implementation has been privatized")
-		void OnAssetScanComplete() { }
+#if WITH_EDITORONLY_DATA
+		UE_DEPRECATED(5.8,
+			"This is a deprecated feature, and exists to port old soft object references to hard references. "
+			"This will become UE_INTERNAL API in a future release.")
+		UE_API virtual void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase, const TSet<FSoftObjectPath>* Paths = nullptr) override;
+#endif // WITH_EDITORONLY_DATA
 
 		UE_API void SearchAndIterateDirectoryAssets(const TArray<FDirectoryPath>& InDirectories, TFunctionRef<void(const FAssetData&)> InFunction) const;
 
@@ -139,10 +149,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UE_API void IterateReferences(const FMetaSoundAssetKey& InKey, TFunctionRef<void(const FMetaSoundAssetKey&)> VisitFunction) const;
 #endif // WITH_EDITOR
 
-		UE_API virtual void ReloadMetaSoundAssets() const override;
 		UE_API virtual void RemoveAsset(const UObject& InObject) override;
 		UE_API virtual void RemoveAsset(const FAssetData& InAssetData) override;
 		UE_API virtual void RenameAsset(const FAssetData& InAssetData, const FString& InOldObjectPath) override;
+		UE_API virtual void ReregisterLoadedAssets() const override;
 		UE_API virtual void SetLogActiveAssetsOnShutdown(bool bInLogActiveAssetsOnShutdown) override;
 		UE_API virtual FMetasoundAssetBase* TryLoadAssetFromKey(const FMetaSoundAssetKey& InKey) const override;
 		UE_API virtual bool TryGetAssetIDFromClassName(const FMetasoundFrontendClassName& InClassName, FGuid& OutGuid) const override;
@@ -150,20 +160,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITORONLY_DATA
 		UE_API FMetaSoundAssetManager::FVersionAssetResults SetAccessFlagsOnAssetsInFolders(const TArray<FString>& FolderPaths, EMetasoundFrontendClassAccessFlags Flags, bool bRecursePaths) const override;
 		UE_API virtual FVersionAssetResults VersionAssetsInFolders(const TArray<FString>& FolderPaths, bool bRecursePaths = true) const override;
+		UE_API virtual void WaitUntilAsyncLoadReferencedAssetsComplete(const FMetasoundAssetBase& InAssetBase) override;
 #endif // WITH_EDITORONLY_DATA
-
-		UE_API virtual void WaitUntilAsyncLoadReferencedAssetsComplete(FMetasoundAssetBase& InAssetBase) override;
 
 		/* FGCObject */
 		UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 		virtual FString GetReferencerName() const override { return TEXT("FMetaSoundAssetManager"); }
 
-		Frontend::FMetaSoundAssetRegistrationOptions GetRegistrationOptions() const;
+		UE_INTERNAL virtual Frontend::FMetaSoundAssetRegistrationOptions GetRegistrationOptions() const override;
 
 	private:
 		FMetaSoundAssetKey AddOrUpdateFromObjectInternal(const UObject& InObject);
 
+#if WITH_EDITORONLY_DATA
 		TArray<FMetaSoundAsyncAssetDependencies> LoadingDependencies;
+#endif // WITH_EDITORONLY_DATA
 
 		static UE_API void DepthFirstVisit_AssetKey(const FMetaSoundAssetKey& InKey, TFunctionRef<TSet<FMetaSoundAssetKey>(const FMetaSoundAssetKey&)> VisitFunction);
 
@@ -173,12 +184,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// or may be out-of-date if edited after last registration attempt via AddOrUpdate... calls.
 		TArray<Frontend::FMetaSoundAssetClassInfo> FindAssetClassInfoInternal(const FMetaSoundAssetKey& InKey) const;
 
+#if WITH_EDITORONLY_DATA
 		FMetaSoundAsyncAssetDependencies* FindLoadingDependencies(const UObject* InParentAsset);
 		FMetaSoundAsyncAssetDependencies* FindLoadingDependencies(int32 InLoadID);
 		void RemoveLoadingDependencies(int32 InLoadID);
 		void OnReferencedAssetsLoaded(int32 InLoadID);
 
+#endif // WITH_EDITORONLY_DATA
+
 		bool GetReferencedPresetHierarchyInternal(FMetasoundAssetBase& InAsset, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const;
+
+#if WITH_EDITOR
+		bool ReplaceReferencesInAssetInternal(UObject* MetaSoundObject, const TMap<FNodeRegistryKey, FNodeRegistryKey>& InOldToNewReferenceKeys) const;
+#endif // WITH_EDITOR
 
 		struct FPackageLoadedArgs
 		{
@@ -223,6 +241,7 @@ struct FMetaSoundAsyncAssetDependencies
 {
 	GENERATED_BODY()
 
+#if WITH_EDITORONLY_DATA
 	// ID of the async load
 	int32 LoadID = 0;
 
@@ -235,6 +254,7 @@ struct FMetaSoundAsyncAssetDependencies
 
 	// Handle to in-flight streaming request
 	TSharedPtr<FStreamableHandle> StreamableHandle;
+#endif // WITH_EDITORONLY_DATA
 };
 
 

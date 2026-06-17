@@ -10,7 +10,7 @@
 #include "uLang/Semantics/SemanticScope.h"
 #include "uLang/Semantics/SemanticTypes.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 
 #define UE_API VERSECOMPILER_API
 
@@ -47,6 +47,8 @@ public:
     UE_API CExprEnumLiteral* GetIrNode(bool bForce = false) const;
 
     UE_API virtual bool IsPersistenceCompatConstraint() const override;
+
+    virtual bool IsEntitlementCompatConstraint() const override { return false; }
 };
 
 
@@ -68,12 +70,13 @@ public:
 
     // CTypeBase interface.
     using CTypeBase::GetProgram;
-    UE_API virtual SmallDefinitionArray FindTypeMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier = SQualifier::Unknown(), VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const override;
+    UE_API virtual SmallDefinitionArray FindTypeMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, CVisitSet& VisitSet) const override;
     virtual EComparability GetComparability() const override { return EComparability::ComparableAndHashable; }
     UE_API virtual bool IsPersistable() const override;
     virtual bool IsExplicitlyCastable() const override { return false; }
     virtual bool IsExplicitlyConcrete() const override { return false; }
     virtual bool CanBeCustomAccessorDataType() const override { return true; };
+    virtual bool CanBePredictsVarDataType() const override { return true; }
 
     // CNominalType interface.
     virtual const CDefinition* Definition() const override { return this; }
@@ -94,6 +97,8 @@ public:
     virtual const CLogicalScope* DefinitionAsLogicalScopeNullable() const override { return this; }
 
     virtual bool IsPersistenceCompatConstraint() const override { return IsPersistable(); }
+
+    virtual bool IsEntitlementCompatConstraint() const override { return false; }
 
     bool IsOpen() const { return GetOpenness() == EEnumOpenness::Open; }
     bool IsClosed() const { return GetOpenness() == EEnumOpenness::Closed; }

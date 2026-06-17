@@ -1079,6 +1079,11 @@ bool FMediaPlateCustomization::IsMediaPlateEventAllowedForPlayer(EMediaPlateEven
 		return InMediaPlayer->IsReady()
 			&& (!InMediaPlayer->IsPlaying() || InMediaPlayer->GetRate() != 1.0f);
 
+	case EMediaPlateEventState::PlayReverse:
+		// Is player paused or fast forwarding/rewinding?
+		return InMediaPlayer->IsReady() && InMediaPlayer->SupportsRate(-1.f, /* Unthinned */ true)
+			&& (!InMediaPlayer->IsPlaying() || InMediaPlayer->GetRate() != -1.0f);
+
 	case EMediaPlateEventState::Open:
 		return true; // The condition is implemented by the media plate already.
 
@@ -1097,6 +1102,13 @@ bool FMediaPlateCustomization::IsMediaPlateEventAllowedForPlayer(EMediaPlateEven
 	case EMediaPlateEventState::Rewind:
 		return InMediaPlayer->IsReady() && InMediaPlayer->SupportsSeeking() && InMediaPlayer->GetTime() > FTimespan::Zero();
 
+	case EMediaPlateEventState::JumpToEnd:
+		return InMediaPlayer->IsReady() && InMediaPlayer->SupportsSeeking() && InMediaPlayer->GetTime() < InMediaPlayer->GetDuration();
+
+	case EMediaPlateEventState::StepForward:
+	case EMediaPlateEventState::StepBackward:
+		return InMediaPlayer->IsReady() && InMediaPlayer->SupportsSeeking() && InMediaPlayer->IsPaused();
+	
 	//case EMediaPlateEventState::Next:	// was not implemented
 	//case EMediaPlateEventState::Previous: // was not implemented
 

@@ -28,7 +28,6 @@ class FName;
 class IBufferedCurveModel;
 class SCurveEditorView;
 class SWidget;
-class UObject;
 struct FCurveAttributes;
 struct FCurveDrawParams;
 struct FCurveEditorScreenSpace;
@@ -398,13 +397,24 @@ public:
 		return FTransform2d();
 	}
 
-	/** 
+	/**
 	 * Returns whether the curve model should be edited or not
 	 */
 	virtual bool IsReadOnly() const
 	{
 		return false;
 	}
+
+	/**
+	 * Returns whether this curve has a default value that selected keys can be reset to.
+	 */
+	virtual bool HasDefaultValue() const { return false; }
+
+	/**
+	 * Returns the default value for this curve. Only meaningful when HasDefaultValue() returns true.
+	 */
+	virtual double GetDefaultValue() const { return 0.0; }
+
 	/**
 	* Get the UObject that owns this CurveModel, for example for Sequencer this would be the UMovieSceneSection
 	*/
@@ -459,18 +469,17 @@ public:
 	}
 
 	/**
-	 * Get the owning object of this curve as the specified template type, or search is outer chain if it is not the specified type.
-	 **/
+	 * Get the owning object of this curve as the specified type, or search its outer chain if it
+	 * is not the specified type. Subclasses can override the UClass-taking virtual below to inject
+	 * objects (e.g. a directly-stored UMovieSceneSection on time warp curves whose owning getter
+	 * is sequence-outered rather than section-outered).
+	 */
+	UE_API virtual UObject* GetOwningObjectOrOuter(UClass* Class) const;
+
 	template<typename T>
 	T* GetOwningObjectOrOuter() const
 	{
-		UObject* Obj = GetOwningObject();
-		if (T* CastResult = Cast<T>(Obj))
-		{
-			return CastResult;
-		}
-
-		return Obj ? Obj->GetTypedOuter<T>() : nullptr;
+		return Cast<T>(GetOwningObjectOrOuter(T::StaticClass()));
 	}
 
 public:

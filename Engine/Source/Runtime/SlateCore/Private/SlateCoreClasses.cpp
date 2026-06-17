@@ -99,13 +99,14 @@ FAutoConsoleVariableRef CVarHitTestGridDebugging(
 	TEXT("Slate.HitTestGridDebugging"),
 	GSlateHitTestGridDebugging,
 	TEXT("Whether to show a visualization of everything in the hit teest grid"));
+#endif
 
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 bool GSlateNavigationDebugging = false;
 FAutoConsoleVariableRef CVarNavigationDebugging(
 	TEXT("Slate.NavigationDebugging"),
 	GSlateNavigationDebugging,
 	TEXT("Whether to show a visualization of navigation from current widget"));
-
 #endif
 
 bool GSlateUseSharedBreakIterator = false;

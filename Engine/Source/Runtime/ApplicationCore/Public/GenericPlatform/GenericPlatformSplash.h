@@ -4,6 +4,9 @@
 
 #include "Containers/ContainersFwd.h"
 #include "CoreTypes.h"
+#include "Math/IntPoint.h"
+
+struct FPlatformRect;
 
 /**
  * SplashTextType defines the types of text on the splash screen
@@ -26,10 +29,68 @@ namespace SplashTextType
 
 		// ...
 
+		/** Licensee-usable slots */
+		User1,
+		User2,
+		User3,
+		User4,
+		User5,
+		User6,
+
+		// Only add further User types here, the rest should go above this block
+
 		/** Number of text types (must be final enum value) */
 		NumTextTypes
 	};
 }
+
+/**
+ * SplashImageType defines the types of images on the splash screen
+ */
+namespace SplashImageType
+{
+	enum Type
+	{
+		/** The main background image */
+		Background,
+
+		// ...
+
+		/** Licensee-usable slots */
+		User1,
+		User2,
+		User3,
+		User4,
+		User5,
+		User6,
+
+		// Only add further User types here, the rest should go above this block
+
+		/** Number of image types (must be final enum value) */
+		NumImageTypes
+	};
+}
+
+enum class ESplashTextSizeType : uint8
+{
+	Small,
+	Normal,
+	Title,
+};
+
+enum class ESplashTextBrightnessType : uint8
+{
+	Low,
+	Medium,
+	High,
+};
+
+enum class ESplashTextFlags : uint8
+{
+	None,
+	WordWrap = 1 << 0,
+};
+ENUM_CLASS_FLAGS(ESplashTextFlags)
 
 class FString;
 class FText;
@@ -56,7 +117,7 @@ struct FGenericPlatformSplash
 	/**
 	 * Sets the progress displayed on the application icon (for startup/loading progress).
 	 *
-	 * @param InType Progress value in percent.
+	 * @param ProgressPercent Progress value in percent.
 	 */
 	inline static void SetProgress(int ProgressPercent)
 	{
@@ -74,6 +135,15 @@ struct FGenericPlatformSplash
 	inline static void SetSplashText(const SplashTextType::Type InType, const FText& InText)
 	{
 	}
+
+	/** Sets the image to be assigned to the specific slot */
+	inline static void SetSplashImage(const SplashImageType::Type InType, const TCHAR* InFilename) { }
+
+	/** Registers a new licensee text. Only User types are allowed, and only before the splash screen is initialized! */
+	inline static void RegisterUserSplashText(const SplashTextType::Type InType, const FPlatformRect& InRect, ESplashTextSizeType InSize, ESplashTextBrightnessType InBrightness, ESplashTextFlags Flags = ESplashTextFlags::None) { }
+
+	/** Registers a new licensee image. Only User types are allowed, and only before the splash screen is initialized! */
+	inline static void RegisterUserSplashImage(const SplashImageType::Type InType, const FIntPoint& InPos, const TCHAR* InFilename) { }
 
 	/**
 	 * Return whether the splash screen is being shown or not
@@ -94,6 +164,6 @@ protected:
 	*
 	* @return true if a splash screen was found
 	*/
-	static APPLICATIONCORE_API bool GetSplashPath(const TCHAR* SplashFilename, FString& OutPath, bool& OutIsCustom);
+	static APPLICATIONCORE_API bool GetSplashPath(const TCHAR* SplashFilename, FString& OutPath, bool& OutIsCustom, bool bAllowCustom = true);
 	static APPLICATIONCORE_API bool GetSplashPath(const TCHAR* SplashFilename, const TCHAR* IconFilename, FString& OutPath, FString& OutIconPath, bool& OutIsCustom);
 };

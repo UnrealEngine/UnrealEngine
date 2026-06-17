@@ -30,12 +30,20 @@ class UEditorValidatorBase : public UObject
 	GENERATED_BODY()
 
 public:
-	UE_API UEditorValidatorBase();
-	
 	// Validation entry point - will dispatch to native and/or BP validation as appropriate and return results.
 	// If validator doesn't want to validate this asset/in this context, it will return NotValidated which is acceptable.
 	UE_API EDataValidationResult ValidateLoadedAsset(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& Context);
 
+	/** Override this to return additional assets that need validation because of other changes in a changelist. e.g. referencers of a specific type may be broken by edits to a dependency. */
+	virtual TArray<FAssetData> GetAssetsToValidateFromChangelist(UDataValidationChangelist* InChangelist, FDataValidationContext& InContext) const
+	{
+		return {};
+	}
+
+	/** Override this to do any state cleanup or add additional validation messages after all per asset validation is complete. */
+	virtual void PostAssetValidation(TArray<TSharedRef<FTokenizedMessage>>& OutMessages) {}
+
+protected:
 	/** 
 	 * Override this to determine whether or not you can use this validator given this context.
 	 * Context can be used to add errors if validation cannot be performed because of some issue 
@@ -50,13 +58,7 @@ public:
 	{
 		return EDataValidationResult::NotValidated;
 	}
-	
-	/** Override this to return additional assets that need validation because of other changes in a changelist. e.g. referencers of a specific type may be broken by edits to a dependency. */
-	virtual TArray<FAssetData> GetAssetsToValidateFromChangelist(UDataValidationChangelist* InChangelist, FDataValidationContext& InContext) const
-	{
-		return {};
-	}
-	
+
 	/** Override this to determine whether or not you can use this validator given this usecase */
 	UFUNCTION(BlueprintNativeEvent, Category = "Asset Validation", DisplayName="Can Validate")
 	UE_API bool K2_CanValidate(const EDataValidationUsecase InUsecase) const;
@@ -64,20 +66,17 @@ public:
 	/** Override this to determine whether or not you can validate a given asset with this validator */
 	UFUNCTION(BlueprintNativeEvent, Category = "Asset Validation", DisplayName="Can Validate Asset")
 	UE_API bool K2_CanValidateAsset(UObject* InAsset) const;
-	
+	UE_API virtual bool K2_CanValidateAsset_Implementation(UObject* InAsset) const;
+
 	/** Override this in blueprint to validate assets */
 	UFUNCTION(BlueprintNativeEvent, Category = "Asset Validation", DisplayName="Validate Loaded Asset")
 	UE_API EDataValidationResult K2_ValidateLoadedAsset(UObject* InAsset);
-
-	// Declaration for above BlueprintNativeEvent
 	UE_API virtual EDataValidationResult K2_ValidateLoadedAsset_Implementation(UObject* InAsset);
 	
+public:
 	/** Marks the validation as failed and adds an error message. */
 	UFUNCTION(BlueprintCallable, Category = "Asset Validation")
 	UE_API void AssetFails(const UObject* InAsset, const FText& InMessage);
-
-	UE_DEPRECATED("5.4", "This function has been replaced by the version AssetFails(UObject*, const FText&)")
-	UE_API void AssetFails(const UObject* InAsset, const FText& InMessage, TArray<FText>& InOutErrors);
 
 	/** Marks the validation as successful. Failure to call this will report the validator as not having checked the asset. */
 	UFUNCTION(BlueprintCallable, Category = "Asset Validation")
@@ -116,6 +115,7 @@ public:
 	UE_API void AddLegacyValidationErrors(TArray<FText> InErrors);
 	UE_API EDataValidationResult ExtractValidationState(FDataValidationContext& InOutContext) const;
 
+protected:
 	// Legacy entry points from old interface 
 	UE_DEPRECATED("5.4", "CanValidate_Implementation(const EDataValidationUsecase InUsecase) is deprecated, override CanValidateAsset_Implementation(UObject* InObject, FDataValidationContext& InContext) instead")
 	virtual bool CanValidate_Implementation(const EDataValidationUsecase InUsecase) const 
@@ -135,27 +135,25 @@ public:
 
 protected:
 	UPROPERTY(EditAnywhere, Category = "Asset Validation", meta = (BlueprintProtected = "true"))
-	bool bIsEnabled;
-	
-	// Allows disabling validators from config without checking in assets/modifying code.
-	UPROPERTY(Config)
-	bool bIsConfigDisabled;
+	bool bIsEnabled = true;
 
-	/* Whether we should also print out the source validator when printing validation errors.*/
+	/* Allows disabling validators from config without checking in assets/modifying code. */
+	UPROPERTY(Config)
+	bool bIsConfigDisabled = false;
+
+	/* Whether we should also print out the source validator when printing validation errors. */
 	UPROPERTY(EditAnywhere, Category = "Asset Validation", meta = (BlueprintProtected = "true"))
 	bool bOnlyPrintCustomMessage = false;
 
 private:
-	EDataValidationResult ValidationResult;
+	EDataValidationResult ValidationResult = EDataValidationResult::NotValidated;
 	TArray<FText> AllWarnings;
 	TArray<FText> AllErrors;
 	TArray<TSharedRef<FTokenizedMessage>> AllMessages;
 
-	
-	UPROPERTY()
-	TObjectPtr<UObject> CurrentObjectBeingValidated;
-
-	const FAssetData* CurrentAssetBeingValidated;
+	UPROPERTY(Transient)
+	TObjectPtr<UObject> CurrentObjectBeingValidated = nullptr;
+	const FAssetData* CurrentAssetBeingValidated = nullptr;
 };
 
 #undef UE_API

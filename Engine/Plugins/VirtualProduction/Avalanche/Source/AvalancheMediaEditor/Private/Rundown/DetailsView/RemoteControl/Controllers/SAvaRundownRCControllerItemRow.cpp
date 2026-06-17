@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SAvaRundownRCControllerItemRow.h"
-
 #include "AvaRundownRCControllerItem.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScissorRectBox.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Text/STextBlock.h"
+
+#define LOCTEXT_NAMESPACE "SAvaRundownRCControllerItemRow"
 
 void SAvaRundownRCControllerItemRow::Construct(const FArguments& InArgs, TSharedRef<SAvaRundownRCControllerPanel> InControllerPanel,
 	const TSharedRef<STableViewBase>& InOwnerTableView, const TSharedPtr<const FAvaRundownRCControllerItem>& InRowItem)
@@ -61,27 +64,39 @@ TSharedRef<SWidget> SAvaRundownRCControllerItemRow::GenerateWidgetForColumn(cons
 				return ItemPtr->GetNodeWidgets().WholeRowWidget.ToSharedRef();
 			}
 		}
-		else
+		else if (InColumnName == SAvaRundownRCControllerPanel::ExecuteColumnName)
 		{
-			TSharedPtr<SAvaRundownRCControllerPanel> ControllerPanel = ControllerPanelWeak.Pin();
-
-			if (ControllerPanel.IsValid())
-			{
-				TSharedPtr<SWidget> Cell = nullptr;
-				const TArray<FAvaRundownRCControllerTableRowExtensionDelegate>& TableRowExtensionDelegates = ControllerPanel->GetTableRowExtensionDelegates(InColumnName);
-
-				for (const FAvaRundownRCControllerTableRowExtensionDelegate& TableRowExtensionDelegate : TableRowExtensionDelegates)
-				{
-					TableRowExtensionDelegate.ExecuteIfBound(ControllerPanel.ToSharedRef(), ItemPtr.ToSharedRef(), Cell);
-				}
-
-				if (Cell.IsValid())
-				{
-					return Cell.ToSharedRef();
-				}
-			}
+			return SNew(SButton)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ToolTipText(LOCTEXT("ExecuteController_Tooltip", "Executes the controller's behaviors, as if its value had been committed."))
+				.ContentPadding(FMargin(4, 0))
+				.Visibility(this, &SAvaRundownRCControllerItemRow::GetExecuteButtonVisibility)
+				.OnClicked(this, &SAvaRundownRCControllerItemRow::OnExecuteController)
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FAppStyle::Get().GetBrush("Icons.Play"))
+				];
 		}
 	}
 
 	return SNullWidget::NullWidget;
 }
+
+EVisibility SAvaRundownRCControllerItemRow::GetExecuteButtonVisibility() const
+{
+	return IsHovered() ? EVisibility::Visible : EVisibility::Hidden;
+}
+
+FReply SAvaRundownRCControllerItemRow::OnExecuteController()
+{
+	if (TSharedPtr<const FAvaRundownRCControllerItem> Item = ItemPtrWeak.Pin())
+	{
+		Item->ExecuteController();
+	}
+	return FReply::Handled();
+}
+
+#undef LOCTEXT_NAMESPACE

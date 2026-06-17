@@ -7,18 +7,12 @@
 #include "Containers/BitArray.h"
 #include "Containers/StringView.h"
 #include "DerivedDataCache.h"
-#include "DerivedDataCacheKeyFilter.h"
 #include "DerivedDataLegacyCacheStore.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Stats/Stats.h"
-#include "Templates/DontCopy.h"
-#include "Templates/PimplPtr.h"
 
 class FDerivedDataCacheUsageStats;
 class FDerivedDataCacheStatsNode;
-
-namespace UE::DerivedData { struct FCacheKey; }
-namespace UE::DerivedData::Private { struct FBackendDebugMissState; }
 
 DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(TEXT("Num Gets"),STAT_DDC_NumGets,STATGROUP_DDC, );
 DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(TEXT("Num Puts"),STAT_DDC_NumPuts,STATGROUP_DDC, );
@@ -39,16 +33,6 @@ LLM_DECLARE_TAG_API(UntaggedDDCResult, DERIVEDDATACACHE_API);
 namespace UE::DerivedData
 {
 
-enum class EBackendLegacyMode
-{
-	/** Use only GetValue/PutValue. */
-	ValueOnly,
-	/** Use GetValue/PutValue with a fallback to GetCachedData+PutValue for misses. */
-	ValueWithLegacyFallback,
-	/** Use only GetCachedData/PutCachedData. */
-	LegacyOnly,
-};
-
 /**
  * Speed classes. Higher values are faster so > / < comparisons make sense.
  */
@@ -61,35 +45,17 @@ enum class EBackendSpeedClass
 	Local			/* Little to no impact from seek times and extremely fast reads */
 };
 
-/** Debug options that can be applied to backends to simulate different behavior */
-struct FBackendDebugOptions
-{
-	/** Filter to control the keys for which to simulate a miss. */
-	FCacheKeyFilter SimulateMissFilter;
-
-	/** State for simulated misses. */
-	TDontCopy<TPimplPtr<Private::FBackendDebugMissState>> SimulateMissState;
-
-	FBackendDebugOptions();
-
-	/** Fill in the provided structure based on the name of the node (e.g. 'Shared') and the provided token stream. */
-	static bool ParseFromTokens(FBackendDebugOptions& OutOptions, const TCHAR* InNodeName, const TCHAR* InTokens);
-
-	bool ShouldSimulatePutMiss(const FCacheKey& Key);
-	bool ShouldSimulateGetMiss(const FCacheKey& Key);
-};
-
-class FDerivedDataBackend
+class FDerivedDataBackend : public ICache
 {
 public:
-	static FDerivedDataBackend* Create();
+	static FDerivedDataBackend* CreateStatic();
 
 	/**
 	 * Singleton to retrieve the GLOBAL backend
 	 *
 	 * @return Reference to the global cache backend
 	 */
-	static FDerivedDataBackend& Get();
+	static FDerivedDataBackend& GetStatic();
 
 	virtual ~FDerivedDataBackend() = default;
 
@@ -99,18 +65,14 @@ public:
 	 */
 	virtual ILegacyCacheStore& GetRoot() = 0;
 
-	virtual int32 GetMaxKeyLength() const = 0;
-
 	//--------------------
 	// System Interface, copied from FDerivedDataCacheInterface
 	//--------------------
 
-	virtual void NotifyBootComplete() = 0;
 	virtual void AddToAsyncCompletionCounter(int32 Addend) = 0;
 	virtual bool AnyAsyncRequestsRemaining() = 0;
 	virtual bool IsShuttingDown() = 0;
 	virtual void WaitForQuiescence(bool bShutdown = false) = 0;
-	virtual void GetDirectories(TArray<FString>& OutResults) = 0;
 	virtual bool GetUsingSharedDDC() const = 0;
 	virtual const TCHAR* GetGraphName() const = 0;
 	virtual const TCHAR* GetDefaultGraphName() const = 0;
@@ -135,45 +97,11 @@ public:
 	virtual TSharedRef<FDerivedDataCacheStatsNode> GatherUsageStats() const = 0;
 
 	virtual void GatherResourceStats(TArray<FDerivedDataCacheResourceStat>& DDCResourceStats) const = 0;
+
+	virtual void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const = 0;
 };
 
 /** Lexical conversions from and to enums */
-
-[[nodiscard]] inline const TCHAR* LexToString(const EBackendLegacyMode Value)
-{
-	switch (Value)
-	{
-	case EBackendLegacyMode::ValueOnly:
-		return TEXT("ValueOnly");
-	case EBackendLegacyMode::ValueWithLegacyFallback:
-		return TEXT("ValueWithLegacyFallback");
-	case EBackendLegacyMode::LegacyOnly:
-		return TEXT("LegacyOnly");
-	default:
-		checkNoEntry();
-		return TEXT("Unknown");
-	}
-}
-
-[[nodiscard]] inline bool TryLexFromString(EBackendLegacyMode& OutValue, const FStringView String)
-{
-	if (String == TEXTVIEW("ValueOnly"))
-	{
-		OutValue = EBackendLegacyMode::ValueOnly;
-		return true;
-	}
-	if (String == TEXTVIEW("ValueWithLegacyFallback"))
-	{
-		OutValue = EBackendLegacyMode::ValueWithLegacyFallback;
-		return true;
-	}
-	if (String == TEXTVIEW("LegacyOnly"))
-	{
-		OutValue = EBackendLegacyMode::LegacyOnly;
-		return true;
-	}
-	return false;
-}
 
 inline const TCHAR* LexToString(EBackendSpeedClass SpeedClass)
 {

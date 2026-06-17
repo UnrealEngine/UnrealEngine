@@ -158,7 +158,7 @@ public:
 		ActiveTaskCount = MakeShared<std::atomic<int>>(0);
 	}
 
-	~TBackgroundModelingComputeSource() {}
+	~TBackgroundModelingComputeSource() = default;
 
 	/**
 	 * Tick the active computation. Client must call this frequently with valid DeltaTime

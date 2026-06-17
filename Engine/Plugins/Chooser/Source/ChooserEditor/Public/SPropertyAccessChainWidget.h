@@ -6,11 +6,13 @@
 #include "Widgets/SCompoundWidget.h"
 #include "IHasContext.h"
 #include "ChooserPropertyAccess.h"
+#include "ScopedTransaction.h"
 
 #define UE_API CHOOSEREDITOR_API
 
 namespace UE::ChooserEditor
 {
+
 DECLARE_DELEGATE(FPropertyAccessChainChanged)
 
 		
@@ -52,8 +54,42 @@ private:
 	TAttribute<FChooserPropertyBinding*> PropertyBindingValue;
 	bool bAllowFunctions;
 };
-	
 
+void CreatePropertyAccessMenus(const FString& TypeFilter, FOnAddBinding OnAddBinding, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder);
+
+}
+
+
+
+template <typename PropertyType>
+void CreatePropertyAccessMenus(const FString& TypeFilter, UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void ()> BindingChanged)
+{
+	FOnAddBinding OnAddBinding  = FOnAddBinding::CreateLambda( 
+	[Parameter, TransactionObject, ContextClassOwner, BindingChanged](FName InPropertyName, const TArray<FBindingChainElement>& InBindingChain)
+	{
+		if (Parameter)
+		{
+			const FScopedTransaction Transaction(NSLOCTEXT("ContextPropertyWidget", "Change Property Binding", "Change Property Binding"));
+			TransactionObject->Modify(true);
+			
+			if (!Parameter->GetPtr<PropertyType>())
+			{
+				Parameter->InitializeAs(PropertyType::StaticStruct());
+			}
+
+			PropertyType& Property = Parameter->GetMutable<PropertyType>();
+
+			UE::ChooserEditor::SPropertyAccessChainWidget::SetPropertyBinding(const_cast<IHasContextClass*>(ContextClassOwner), InBindingChain, Property.Binding);
+			if (BindingChanged.IsSet())
+			{
+				BindingChanged();
+			}
+				
+				
+		}
+	});
+	
+	UE::ChooserEditor::CreatePropertyAccessMenus(TypeFilter, OnAddBinding, ContextClassOwner, Parameter, MenuBuilder);	
 }
 
 #undef UE_API

@@ -68,6 +68,7 @@ export interface WebRequest {
 	url: URL,
 	cookies: string
 	reqData?: string
+	headers?: Record<string, string | string[] | undefined>
 }
 
 interface AppConstructor {
@@ -113,11 +114,13 @@ export class WebServer {
 	protected serverLogger: ContextualLogger
 
 	public secure = false
+	protected behindLoadBalancer = false
 
 	temp_debug_id: number
 
-	constructor(parentLogger: ContextualLogger) {
+	constructor(parentLogger: ContextualLogger, behindLoadBalancer?: boolean) {
 		this.serverLogger = parentLogger.createChild('WebServer')
+		this.behindLoadBalancer = behindLoadBalancer || false
 	}
 
 	addApp(appType: AppConstructor, inMakeApp?: MakeApp) {
@@ -149,11 +152,12 @@ export class WebServer {
 		}
 
 		protocol = protocol || 'https'
-		this.secure = protocol.toLowerCase() !== 'http'
+		const isSelfSecure = protocol.toLowerCase() !== 'http'
+		this.secure = this.behindLoadBalancer || isSelfSecure
 		const port = optPort || (this.secure ? 443 : 80)
 
 
-		if (this.secure) {
+		if (this.secure && isSelfSecure) {
 			// cast because @types/node doesn't seem to know about this constructor
 			this.server = new (https.Server as any)(certFiles!)
 		}
@@ -164,6 +168,14 @@ export class WebServer {
 		this.server!.on('request', (request, response) => this.onRequest(request, response))
 
 		this.serverLogger.info(`Web server listening on port ${port} over ${protocol}`)
+
+		if (this.behindLoadBalancer) {
+			this.serverLogger.info(`Web server secure behind loadbalancer, running as http but presuming secure.`)
+		} else if (isSelfSecure) {
+			this.serverLogger.info(`Web server using local installed certs for https.`)
+		} else {
+			this.serverLogger.warn(`Web server may be unsecure`)
+		}
 
 		return new Promise<void>((done, _fail) => this.server!.listen(port, done))
 	}
@@ -370,7 +382,7 @@ export class WebServer {
 			const match = url.pathname.match(handler.route)
 			if (match) {
 				try {
-					await handler.handler(response, {url: url, cookies: req.headers.cookie as string, reqData}, match)
+					await handler.handler(response, {url: url, cookies: req.headers.cookie as string, reqData, headers: req.headers as Record<string, string | string[] | undefined>}, match)
 				}
 				catch (err) {
 					if (match[0] === '/api/crashme') {

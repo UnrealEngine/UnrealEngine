@@ -24,22 +24,6 @@ FText FAvaTransitionLayerTask::GetDescription(const FGuid& InId, FStateTreeDataV
 }
 #endif
 
-void FAvaTransitionLayerTask::PostLoad(FStateTreeDataView InInstanceDataView)
-{
-	Super::PostLoad(InInstanceDataView);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (LayerType_DEPRECATED != EAvaTransitionLayerCompareType::None)
-	{
-		if (FInstanceDataType* InstanceData = UE::AvaTransition::TryGetInstanceData(*this, InInstanceDataView))
-		{
-			InstanceData->LayerType     = LayerType_DEPRECATED;
-			InstanceData->SpecificLayer = SpecificLayer_DEPRECATED;
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 TArray<const FAvaTransitionBehaviorInstance*> FAvaTransitionLayerTask::QueryBehaviorInstances(const FStateTreeExecutionContext& InContext) const
 {
 	const FInstanceDataType& InstanceData = InContext.GetInstanceData(*this);

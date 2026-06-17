@@ -133,6 +133,27 @@ void SAvaRundownPageDetails::Construct(const FArguments& InArgs, const TSharedPt
 					.IsEnabled(this, &SAvaRundownPageDetails::HasSelectedPage)
 				]
 			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(FMargin(10.f, 10.f, 10.f, 0.f))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.Info"))
+				]
+				+ SHorizontalBox::Slot()
+				.Padding(10, 0, 0, 0)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("PerformanceTip_Desc", "Close Page Details during in-editor playback to improve performance.\n(Does not affect remote playback or playback in another process)"))
+					.Font(FAppStyle::GetFontStyle("NormalFontItalic"))
+				]
+			]
 			// Controllers
 			+ SVerticalBox::Slot()
 			.AutoHeight()

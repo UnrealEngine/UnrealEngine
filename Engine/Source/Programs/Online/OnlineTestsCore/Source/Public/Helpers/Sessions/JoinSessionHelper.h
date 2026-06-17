@@ -4,6 +4,7 @@
 
 #include "Online/SessionsCommon.h"
 #include "AsyncTestStep.h"
+#include "OnlineCatchHelper.h"
 
 struct FJoinSessionHelper : public FAsyncTestStep
 {

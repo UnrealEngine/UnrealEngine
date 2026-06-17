@@ -18,13 +18,25 @@ UPlayMoverMontageCallbackProxy* UPlayMoverMontageCallbackProxy::CreateProxyObjec
 	class UAnimMontage* MontageToPlay,
 	float PlayRate,
 	float StartingPosition,
-	FName StartingSection)
+	FName StartingSection,
+	bool bShouldStopAllMontages,
+	float BlendOutOverride)
 {
-	USkeletalMeshComponent* SkelMeshComp = InMoverComponent ? InMoverComponent->GetOwner()->GetComponentByClass<USkeletalMeshComponent>() : nullptr;
+	USkeletalMeshComponent* SkelMeshComp = nullptr; 
+	
+	if (InMoverComponent)
+	{
+		SkelMeshComp = Cast<USkeletalMeshComponent>(InMoverComponent->GetPrimaryVisualComponent());
+
+		if (!SkelMeshComp)
+		{
+			SkelMeshComp = InMoverComponent->GetOwner()->GetComponentByClass<USkeletalMeshComponent>();
+		}
+	}
 
 	UPlayMoverMontageCallbackProxy* Proxy = NewObject<UPlayMoverMontageCallbackProxy>();
 	Proxy->SetFlags(RF_StrongRefOnFrame);
-	Proxy->PlayMoverMontage(InMoverComponent, SkelMeshComp, MontageToPlay, PlayRate, StartingPosition, StartingSection);
+	Proxy->PlayMoverMontage(InMoverComponent, SkelMeshComp, MontageToPlay, PlayRate, StartingPosition, StartingSection, bShouldStopAllMontages, BlendOutOverride, EMoveMixMode::OverrideAll);
 
 	return Proxy;
 }
@@ -36,12 +48,20 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 	UAnimMontage* MontageToPlay,
 	float PlayRate,
 	float StartingPosition,
-	FName StartingSection)
+	FName StartingSection,
+	bool bShouldStopAllMontages,
+	float BlendOutOverride,
+	EMoveMixMode MixMode)
 {
-	bool bDidPlay = PlayMontage(InSkeletalMeshComponent, MontageToPlay, PlayRate, StartingPosition, StartingSection);
+	UE_CLOGF(!MontageToPlay, LogMover, Warning, "PlayMoverMontage: MontageToPlay is null");
 
-	if (bDidPlay && PlayRate != 0.f && MontageToPlay->HasRootMotion())
+	bool bDidPlay = PlayMontage(InSkeletalMeshComponent, MontageToPlay, PlayRate, StartingPosition, StartingSection, bShouldStopAllMontages);
+
+	if (bDidPlay && PlayRate != 0.f && MontageToPlay && MontageToPlay->HasRootMotion() && !FMath::IsNearlyZero(MontageToPlay->RateScale))
 	{
+		// Only one montage layered move can be active at a time, so cancel any others.  This will NOT cancel the skeletal mesh counterparts.
+		InMoverComponent->CancelFeaturesWithTag(Mover_AnimRootMotion_Montage, /* bExactMatch? */false);
+
 		if (UAnimInstance* AnimInstance = InSkeletalMeshComponent->GetAnimInstance())
 		{
 			if (FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveInstanceForMontage(MontageToPlay))
@@ -55,12 +75,24 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 
 				const float StartingMontagePosition = MontageInstance->GetPosition();	// position in seconds, disregarding PlayRate
 
-				// Queue a layered move to perform the same anim root motion over the same time span
-				TSharedPtr<FLayeredMove_AnimRootMotion> AnimRootMotionMove = MakeShared<FLayeredMove_AnimRootMotion>();
+				// Queue a layered move to perform the same anim root motion over the same time span.
+				// Use the async variant when the backend runs on a worker thread so that GenerateMove_Async
+				// is called instead of the game-thread-only GenerateMove.
+				TSharedPtr<FLayeredMove_AnimRootMotion> AnimRootMotionMove = InMoverComponent->IsBackendAsync()
+					? MakeShared<FLayeredMove_AnimRootMotion_SimDriven>()
+					: MakeShared<FLayeredMove_AnimRootMotion>();
 				AnimRootMotionMove->MontageState.Montage = MontageToPlay;
 				AnimRootMotionMove->MontageState.PlayRate = PlayRate;
 				AnimRootMotionMove->MontageState.StartingMontagePosition = StartingMontagePosition;
 				AnimRootMotionMove->MontageState.CurrentPosition = StartingMontagePosition;
+				AnimRootMotionMove->MontageState.BlendOutTimeSeconds = (BlendOutOverride >= 0.f) ? BlendOutOverride : MontageToPlay->GetDefaultBlendOutTime();
+				// Heuristic: auto blend-out is enabled when the last declared section has no outgoing link.
+				// Montages with non-linear section graphs where the terminal section is not the last declared
+				// one will be not blend out. If more control is needed, PlayMontage will have to expose more options.
+				AnimRootMotionMove->MontageState.bEnableAutoBlendOut = MontageToPlay->CompositeSections.IsEmpty() || MontageToPlay->CompositeSections.Last().NextSectionName == NAME_None;
+#if !UE_BUILD_SHIPPING
+				AnimRootMotionMove->MontageState.Debug_MontageName = MontageToPlay->GetFName();
+#endif
 				
 				float RemainingUnscaledMontageSeconds(0.f);
 
@@ -75,7 +107,8 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 					RemainingUnscaledMontageSeconds = StartingMontagePosition;	
 				}
 
-				AnimRootMotionMove->DurationMs = (RemainingUnscaledMontageSeconds / FMath::Abs(PlayRate)) * 1000.f;
+				AnimRootMotionMove->DurationMs = (RemainingUnscaledMontageSeconds / FMath::Abs(PlayRate)) * (1.0 / MontageToPlay->RateScale) * 1000.f;
+				AnimRootMotionMove->MixMode = MixMode;
 
 				InMoverComponent->QueueLayeredMove(AnimRootMotionMove);
 			}

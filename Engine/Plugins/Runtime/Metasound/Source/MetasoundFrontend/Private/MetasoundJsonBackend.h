@@ -176,18 +176,6 @@ namespace Metasound
 	public:
 
 		/**
-		 * Creates and initializes a new legacy instance.
-		 * @note Deprecated, use the two-parameter constructor with EStructSerializerBackendFlags::Legacy if you need backwards compatibility with code compiled prior to 4.22.
-		 *
-		 * @param InArchive The archive to serialize into.
-		 */
-		UE_DEPRECATED(4.22, "Use the two-parameter constructor with EStructSerializerBackendFlags::Legacy only if you need backwards compatibility with code compiled prior to 4.22; otherwise use EStructSerializerBackendFlags::Default.")
-			TJsonStructSerializerBackend(FArchive& InArchive)
-			: JsonWriter(TJsonWriter<CharType, PrintPolicy>::Create(&InArchive))
-			, Flags(EStructSerializerBackendFlags::Legacy)
-		{ }
-
-		/**
 		 * Creates and initializes a new instance with the given flags.
 		 *
 		 * @param InArchive The archive to serialize into.
@@ -387,7 +375,7 @@ namespace Metasound
 			// unsupported property type
 			else
 			{
-				UE_LOG(LogSerialization, Verbose, TEXT("FJsonStructSerializerBackend: Property %s cannot be serialized, because its type (%s) is not supported"), *State.ValueProperty->GetFName().ToString(), *State.ValueType->GetFName().ToString());
+				UE_LOGF(LogSerialization, Verbose, "FJsonStructSerializerBackend: Property %ls cannot be serialized, because its type (%ls) is not supported", *State.ValueProperty->GetFName().ToString(), *State.ValueType->GetFName().ToString());
 			}
 		}
 
@@ -511,7 +499,7 @@ namespace Metasound
 
 				const FCoreTexts& CoreTexts = FCoreTexts::Get();
 
-				UE_LOG(LogSerialization, Verbose, TEXT("Boolean field %s with value '%s' is not supported in FProperty type %s (%s)"), *Property->GetFName().ToString(), BoolValue ? *(CoreTexts.True.ToString()) : *(CoreTexts.False.ToString()), *Property->GetClass()->GetName(), *GetDebugString());
+				UE_LOGF(LogSerialization, Verbose, "Boolean field %ls with value '%ls' is not supported in FProperty type %ls (%ls)", *Property->GetFName().ToString(), BoolValue ? *(CoreTexts.True.ToString()) : *(CoreTexts.False.ToString()), *Property->GetClass()->GetName(), *GetDebugString());
 
 				return false;
 			}
@@ -572,7 +560,7 @@ namespace Metasound
 					return StructDeserializerBackendUtilities::SetPropertyValue(Int8Property, Outer, Data, ArrayIndex, (int8)NumericValue);
 				}
 
-				UE_LOG(LogSerialization, Verbose, TEXT("Numeric field %s with value '%f' is not supported in FProperty type %s (%s)"), *Property->GetFName().ToString(), NumericValue, *Property->GetClass()->GetName(), *GetDebugString());
+				UE_LOGF(LogSerialization, Verbose, "Numeric field %ls with value '%f' is not supported in FProperty type %ls (%ls)", *Property->GetFName().ToString(), NumericValue, *Property->GetClass()->GetName(), *GetDebugString());
 
 				return false;
 			}
@@ -665,7 +653,7 @@ namespace Metasound
 					return StructDeserializerBackendUtilities::SetPropertyValue(SoftObjectProperty, Outer, Data, ArrayIndex, FSoftObjectPtr(FSoftObjectPath(StringValue)));
 				}
 
-				UE_LOG(LogSerialization, Verbose, TEXT("String field %s with value '%s' is not supported in FProperty type %s (%s)"), *Property->GetFName().ToString(), *StringValue, *Property->GetClass()->GetName(), *GetDebugString());
+				UE_LOGF(LogSerialization, Verbose, "String field %ls with value '%ls' is not supported in FProperty type %ls (%ls)", *Property->GetFName().ToString(), *StringValue, *Property->GetClass()->GetName(), *GetDebugString());
 
 				return false;
 			}

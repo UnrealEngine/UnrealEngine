@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
 using System.Collections.Generic;
@@ -7,7 +7,9 @@ using System.Data;
 using System.Drawing;
 using System.Linq;
 using System.Text;
+#if !IPP_CLI
 using System.Windows.Forms;
+#endif
 using System.IO;
 using System.Security.Cryptography.X509Certificates;
 using System.Diagnostics;
@@ -15,13 +17,19 @@ using System.Runtime.InteropServices;
 
 namespace iPhonePackager
 {
-	public partial class ToolsHub : Form
+	public partial class ToolsHub
+#if !IPP_CLI
+		: Form
+#endif
 	{
+#if IPP_CLI
+		static int MessageBox(IntPtr hWnd, String Text, String Caption, uint type) { return -1; }
+#else
 		[DllImport("user32.dll")]
 		public static extern int MessageBox(IntPtr hWnd, String Text, String Caption, uint type);
 
 		protected Dictionary<int, Bitmap> CheckStateImages = new Dictionary<int, Bitmap>();
-
+#endif
 		public static string IpaFilter = "iOS packaged applications (*.ipa)|*.ipa|All Files (*.*)|*.*";
 		public static string CertificateRequestFilter = "Certificate Request (*.csr)|*.csr|All Files (*.*)|*.*";
 		public static string MobileProvisionFilter = "Mobile provision files (*.mobileprovision)|*.mobileprovision|All files (*.*)|*.*";
@@ -48,6 +56,7 @@ namespace iPhonePackager
 		/// <returns>True on a successful pick (filename is in OutFilename)</returns>
 		public static bool ShowOpenFileDialog(string Filter, string Title, string DefaultExtension, string StartingFilename, ref string SavedDirectory, out string OutFilename)
 		{
+#if !IPP_CLI
 			// Save off the current working directory
 			string CWD = Directory.GetCurrentDirectory();
 
@@ -72,12 +81,14 @@ namespace iPhonePackager
 				return true;
 			}
 			else
+#endif
 			{
 				OutFilename = null;
 				return false;
 			}
 		}
 
+#if !IPP_CLI
 		public ToolsHub()
 		{
 			InitializeComponent();
@@ -143,10 +154,16 @@ namespace iPhonePackager
 			GenerateSigningRequestDialog Dlg = new GenerateSigningRequestDialog();
 			Dlg.ShowDialog(this);
 		}
+#endif
 
 		public static void ShowError(string Message)
 		{
+#if IPP_CLI
+			Console.WriteLine(Message);
+			Environment.Exit(-1);
+#else
 			System.Windows.Forms.MessageBox.Show(Message, Config.AppDisplayName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+#endif
 		}
 
 		public static bool IsProfileForDistribution(MobileProvision Provision)
@@ -175,6 +192,7 @@ namespace iPhonePackager
 					DestinationFilename = DestinationFilename.Replace("\\", "/");
 					if (File.Exists(DestinationFilename))
 					{
+#if !IPP_CLI
 						MobileProvision OldProvision = MobileProvisionParser.ParseFile(DestinationFilename);
 
 						string MessagePrompt = String.Format(
@@ -188,7 +206,7 @@ namespace iPhonePackager
 						{
 							return;
 						}
-
+#endif
 						if (DestinationFilename != ProvisionFilename)
 						{
 							FileOperations.DeleteFile(DestinationFilename);
@@ -208,11 +226,13 @@ namespace iPhonePackager
 
 		}
 
+#if !IPP_CLI
 		private void ImportMobileProvisionButton_Click(object sender, EventArgs e)
 		{
 			TryInstallingMobileProvision(null);
 			UpdateStatus();
 		}
+#endif
 
 		static private string CertToolData = "";
 		static public void OutputReceivedCertToolProcessCall(Object Sender, DataReceivedEventArgs Line)
@@ -227,7 +247,11 @@ namespace iPhonePackager
 		{
 			try
 			{
-				if (!String.IsNullOrEmpty(CertificateFilename) || ShowOpenFileDialog(CertificatesFilter, "Choose a code signing certificate to import", "", "", ref ChoosingFilesToInstallDirectory, out CertificateFilename))
+				if (!String.IsNullOrEmpty(CertificateFilename)
+#if !IPP_CLI
+					|| ShowOpenFileDialog(CertificatesFilter, "Choose a code signing certificate to import", "", "", ref ChoosingFilesToInstallDirectory, out CertificateFilename)
+#endif
+					)
 				{
 					if (Environment.OSVersion.Platform == PlatformID.MacOSX || Environment.OSVersion.Platform == PlatformID.Unix)
 					{
@@ -259,12 +283,15 @@ namespace iPhonePackager
 						}
 						catch (System.Security.Cryptography.CryptographicException ex)
 						{
+#if !IPP_CLI
+
 							// Try once with a password
 							if (PasswordDialog.RequestPassword(out CertificatePassword))
 							{
 								Cert = new X509Certificate2(CertificateFilename, CertificatePassword, X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable | X509KeyStorageFlags.MachineKeySet);
 							}
 							else
+#endif
 							{
 								// User cancelled dialog, rethrow
 								throw ex;
@@ -316,6 +343,7 @@ namespace iPhonePackager
 			}
 		}
 
+#if !IPP_CLI
 		private void ImportCertificateButton_Click(object sender, EventArgs e)
 		{
 			TryInstallingCertificate_PromptForKey(null);
@@ -406,6 +434,6 @@ namespace iPhonePackager
 		{
 			InstallIPAButton_Click(sender, e);
 		}
-
+#endif
 	}
 }

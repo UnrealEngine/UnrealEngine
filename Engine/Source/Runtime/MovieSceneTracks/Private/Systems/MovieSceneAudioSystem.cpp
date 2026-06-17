@@ -18,12 +18,23 @@
 #include "MovieSceneTracksComponentTypes.h"
 #include "Sections/MovieSceneAudioSection.h"
 #include "Sound/SoundAttenuation.h"
+#include "Kismet/GameplayStatics.h"
 #include "Sound/SoundCue.h"
+#include "Sound/SoundNodeWavePlayer.h"
+#include "Sound/SoundWave.h"
 #include "Tracks/MovieSceneAudioTrack.h"
+#include "Tracks/MovieSceneCinematicShotTrack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAudioSystem)
 
 DECLARE_CYCLE_STAT(TEXT("Audio System Evaluate"), MovieSceneEval_AudioTasks, STATGROUP_MovieSceneECS);
+
+static bool bPrimeStreamingDuringPrerollCVar = true;
+FAutoConsoleVariableRef CVarPrimeStreamingDuringPreroll(
+	TEXT("Sequencer.Audio.PrimeStreamingDuringPreroll"),
+	bPrimeStreamingDuringPrerollCVar,
+	TEXT("When enabled, streaming sound chunks are requested during Sequencer preroll so they are resident when playback reaches the section start.\n"),
+	ECVF_Default);
 
 static float MaxSequenceAudioDesyncToleranceCVar = 0.5f;
 FAutoConsoleVariableRef CVarMaxSequenceAudioDesyncTolerance(
@@ -86,10 +97,24 @@ FAutoConsoleVariableRef CVarEnableGranularScrubbingWhileStationary(
 namespace UE::MovieScene
 {
 
+static bool IsSeekingStatus(EMovieScenePlayerStatus::Type Status)
+{
+    return Status == EMovieScenePlayerStatus::Scrubbing
+        || Status == EMovieScenePlayerStatus::Stepping
+        || Status == EMovieScenePlayerStatus::Jumping;
+};
+
 enum class EPreAnimatedAudioStateType
 {
 	/** Pre-animated state manages the lifespan of the audio component */
 	AudioComponentLifespan,
+	/** Pre-animated state manages the lifespan of the audio component.
+	* When MRQ is active, it will process UE time outside of recording to let secondary animations settle etc.
+	* For this case only, if the section extends beyond the current camera cut, the lifespan of the AudioComponent also spans the camera cut.
+	* This ensures audio capture has no gaps between shots as pause/resume (rather than stop/play) enables sample-accurate continuity across camera cuts.
+	* On capturing the next camera, playback will resume using the same AudioComponent.
+	**/
+	AudioComponentLifespanBeyondCurrentCameraCut,
 	/** Pre-animated state manages whether the audio component is playing */
 	AudioPlaying
 };
@@ -110,15 +135,22 @@ struct FPreAnimatedAudioStateTraits : BaseTraits
 	{
 		if (UAudioComponent* AudioComponent = Cast<UAudioComponent>(InKey.ResolveObjectPtr()))
 		{
+			check( InStateType == EPreAnimatedAudioStateType::AudioPlaying 
+				|| InStateType == EPreAnimatedAudioStateType::AudioComponentLifespan
+				|| InStateType == EPreAnimatedAudioStateType::AudioComponentLifespanBeyondCurrentCameraCut );
 			switch (InStateType)
 			{
+				case EPreAnimatedAudioStateType::AudioComponentLifespanBeyondCurrentCameraCut:
+					AudioComponent->SetPaused(true);
+					break;
 				case EPreAnimatedAudioStateType::AudioPlaying:
 					AudioComponent->Stop();
 					break;
 				case EPreAnimatedAudioStateType::AudioComponentLifespan:
 					AudioComponent->DestroyComponent();
+					// NOTE: if not destroyed here, it will be via ULevel::ClearLevelComponents.
 					break;
-			}
+			}			
 		}
 	}
 };
@@ -139,7 +171,8 @@ enum class EAudioEvaluationType
 	Skip,
 	Play,
 	StopAndPlay,
-	Stop
+	Stop,
+	Prime
 };
 
 struct FGatherAudioInputs
@@ -169,7 +202,7 @@ struct FGatherAudioInputs
 	{
 		FAudioInputsBySectionKey& AudioInputsBySectionKey = AudioSystem->AudioInputsBySectionKey;
 
-		const double* DoubleResults[9];
+		const double* DoubleResults[FMovieSceneAudioInputData::NumFloatChannels];
 		{
 			DoubleResults[0] = AudioInputResults.Get<0>();
 			DoubleResults[1] = AudioInputResults.Get<1>();
@@ -194,7 +227,7 @@ struct FGatherAudioInputs
 			FAudioComponentInputEvaluationData& AudioInputValues = AudioInputsBySectionKey.FindOrAdd(SectionKey);
 			
 			// Gather float inputs.
-			for (int32 FloatIndex = 0; FloatIndex < 9; ++FloatIndex)
+			for (int32 FloatIndex = 0; FloatIndex < FMovieSceneAudioInputData::NumFloatChannels; ++FloatIndex)
 			{
 				if (!AudioInputNames.FloatInputs[FloatIndex].IsNone() && ensure(DoubleResults[FloatIndex]))
 				{
@@ -259,12 +292,27 @@ struct FGatherAudioTriggers
 
 struct FEvaluateAudio
 {
-	static EAudioEvaluationType GetAudioEvaluationType(const FMovieSceneContext& Context)
+	static EAudioEvaluationType GetAudioEvaluationType(const FMovieSceneContext& Context, bool bEntityIsInPreRoll)
 	{
+		// During preroll (sub-sequence or section-level), request streaming chunks instead of playing.
+		if (bPrimeStreamingDuringPrerollCVar && (Context.IsPreRoll() || bEntityIsInPreRoll))
+		{
+			return EAudioEvaluationType::Prime;
+		}
+
 		if (Context.GetStatus() == EMovieScenePlayerStatus::Jumping &&
 				!bPlayAudioWhenPlaybackJumps)
 		{
 			return EAudioEvaluationType::Skip;
+		}
+
+		const EMovieScenePlayerStatus::Type Status = Context.GetStatus();
+		const bool bIsPlayingForward = Status == EMovieScenePlayerStatus::Playing && Context.GetDirection() == EPlayDirection::Forwards;
+		
+		if (!bIsPlayingForward && !IsSeekingStatus(Status))
+		{
+			// stopped, recording, etc
+			return EAudioEvaluationType::Stop;
 		}
 
 		if (Context.HasJumped())
@@ -272,17 +320,6 @@ struct FEvaluateAudio
 			// If the status says we jumped, we always stop all sounds, then allow them to be played again 
 			// naturally if status == Playing (for example)
 			return EAudioEvaluationType::StopAndPlay;
-		}
-
-		if (
-			(Context.GetStatus() != EMovieScenePlayerStatus::Playing && 
-			 Context.GetStatus() != EMovieScenePlayerStatus::Scrubbing && 
-			 Context.GetStatus() != EMovieScenePlayerStatus::Stepping)
-			||
-			Context.GetDirection() == EPlayDirection::Backwards)
-		{
-			// stopped, recording, etc
-			return EAudioEvaluationType::Stop;
 		}
 
 		return EAudioEvaluationType::Play;
@@ -309,8 +346,12 @@ struct FEvaluateAudio
 	{
 		const FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
 
+		check(Allocation != nullptr);
 		const int32 Num = Allocation->Num();
 		const bool bWantsRestoreState = Allocation->HasComponent(BuiltInComponents->Tags.RestoreState);
+
+		// All entities in this allocation share the same component set, so one check covers them all.
+		const bool bIsPreRollAllocation = Allocation->HasComponent(BuiltInComponents->Tags.PreRoll);
 
 		for (int32 Index = 0; Index < Num; ++Index)
 		{
@@ -325,11 +366,114 @@ struct FEvaluateAudio
 			double PitchMultiplier = PitchMultipliers[Index];
 			UObject* BoundObject = (BoundObjects.IsValid() ? BoundObjects[Index] : nullptr);
 
-			Evaluate(EntityID, AudioData, Instance, RootInstanceHandle, VolumeMultiplier, PitchMultiplier, BoundObject, bWantsRestoreState);
+			Evaluate(EntityID, AudioData, Instance, RootInstanceHandle, VolumeMultiplier, PitchMultiplier, BoundObject, bWantsRestoreState, bIsPreRollAllocation);
 		}
 	}
 
 private:
+	void UpdatePreAnimatedStorage(	const FMovieSceneEntityID& EntityID,
+									const FSequenceInstance& Instance,
+									const FRootInstanceHandle& RootInstanceHandle,
+									bool bWantsRestoreState,
+									const FMovieSceneContext& Context,
+									FAudioComponentEvaluationData* EvaluationData,
+									UMovieSceneAudioSection* AudioSection,
+									bool bRootMovieSceneIsRecordingAudio,
+									UAudioComponent* AudioComponent ) const
+	{
+		check(EvaluationData != nullptr);
+		check(AudioSection != nullptr);
+		check(AudioComponent != nullptr);
+
+		// When bRootMovieSceneIsRecordingAudio (e.g. MRQ is active) and the audio section doesn't end in this cinematic shot or camera cut,
+		// use EPreAnimatedAudioStateType::AudioComponentLifespanBeyondCurrentCameraCut.
+		// This is applied on the first frame of each cinematic shot and camera cut, flagged by setting EvaluationData->AudioComponentLifespanControlSection
+		// to the current cinematic shot or camera cut.
+		// When not bRootMovieSceneIsRecordingAudio, EvaluationData->AudioComponentLifespanControlSection is set to the AudioSection itself,
+		// and is thus applied once for the life of the audio component / evaluation data.
+		UMovieSceneSection* CurrentLifespanControlSection = AudioSection;
+		EPreAnimatedAudioStateType LifespanType = EPreAnimatedAudioStateType::AudioComponentLifespan;
+		if (EvaluationData->AudioComponentLifespanControlSection != AudioSection && AudioSection->HasEndFrame() && bRootMovieSceneIsRecordingAudio)
+		{
+			check(Instance.GetSharedPlaybackState()->GetRootSequence() != nullptr);
+			const UMovieScene* RootMovieScene = Instance.GetSharedPlaybackState()->GetRootSequence()->GetMovieScene();
+			const UMovieSceneTrack* CameraCutTrack = RootMovieScene->GetCameraCutTrack();
+			const UMovieSceneTrack* MovieSceneCinematicShotTrack = RootMovieScene->FindTrack<UMovieSceneCinematicShotTrack>();
+			if (CameraCutTrack || MovieSceneCinematicShotTrack)
+			{
+				const FFrameNumber CurrentFrame = Context.GetTime().FrameNumber;
+				const FFrameNumber AudioSectionEndFrame = AudioSection->GetExclusiveEndFrame();
+				if (MovieSceneCinematicShotTrack)
+				{
+					for (UMovieSceneSection* MovieSceneCinematicShotSection : MovieSceneCinematicShotTrack->GetAllSections())
+					{
+						if (MovieSceneCinematicShotSection && MovieSceneCinematicShotSection->GetRange().Contains(CurrentFrame)) // determine current cinematic shot
+						{
+							CurrentLifespanControlSection = MovieSceneCinematicShotSection;
+							if (!MovieSceneCinematicShotSection->GetRange().Contains(AudioSectionEndFrame))
+							{
+								LifespanType = EPreAnimatedAudioStateType::AudioComponentLifespanBeyondCurrentCameraCut;
+							}
+							break;
+						}
+					}
+				}
+				// If no cinematic section contains the audio section's end frame, check if a camera cut section contains it instead.
+				// If either contains the audio section's end frame, use EPreAnimatedAudioStateType::AudioComponentLifespanBeyondCurrentCameraCut.
+				if (CameraCutTrack && LifespanType != EPreAnimatedAudioStateType::AudioComponentLifespanBeyondCurrentCameraCut)
+				{
+					for (UMovieSceneSection* CameraCutSection : CameraCutTrack->GetAllSections())
+					{
+						if (CameraCutSection && CameraCutSection->GetRange().Contains(CurrentFrame)) // determine current camera cut
+						{
+							CurrentLifespanControlSection = CameraCutSection;
+							if (!CameraCutSection->GetRange().Contains(AudioSectionEndFrame))
+							{
+								LifespanType = EPreAnimatedAudioStateType::AudioComponentLifespanBeyondCurrentCameraCut;
+							}
+							break;
+						}
+					}
+				}
+			}
+		}
+
+		// On IsSeekingStatus transition, invalidate every tracked component's lifespan cache
+		// so the guard below re-fires BeginTrackingEntity with the current effective bWantsRestoreState.
+		// This is what makes the scrubbing override below non-sticky: when the user releases scrub on a
+		// KeepState section, the next eval's BeginTrackingEntity flips the entry's flag back so KeepState audio
+		// survives natural teardown.
+		const EMovieScenePlayerStatus::Type CurrentStatus = Context.GetStatus();
+
+		const bool bScrubStateTransitioned = IsSeekingStatus(EvaluationData->LastSeenStatus) != IsSeekingStatus(CurrentStatus);
+
+		EvaluationData->LastSeenStatus = CurrentStatus;
+
+		if (bScrubStateTransitioned)
+		{
+			AudioSystem->InvalidateLifespanTracking();
+		}
+
+		if (EvaluationData->AudioComponentLifespanControlSection != CurrentLifespanControlSection)
+		{
+			if (LifespanType == EPreAnimatedAudioStateType::AudioComponentLifespanBeyondCurrentCameraCut)
+			{
+				ensure(CurrentLifespanControlSection != AudioSection); // AudioComponentLifespanBeyondCurrentCameraCut can only be used when the CurrentLifespanControlSection is a camera cut.
+			}
+			EvaluationData->AudioComponentLifespanControlSection = CurrentLifespanControlSection;
+
+			// Force RestoreState while IsSeekingStatus so the section dropping out of the eval field
+			// (e.g. user scrubs past the section's end) destroys the audio component via the
+			// RestoreState entity-teardown path. The transition-driven invalidation above keeps 
+			// this override from being sticky once scrubbing ends.
+			const bool bEffectiveWantsRestoreState = bWantsRestoreState || IsSeekingStatus(CurrentStatus);
+
+			AudioSystem->PreAnimatedStorage->BeginTrackingEntity(EntityID, bEffectiveWantsRestoreState, RootInstanceHandle, AudioComponent);
+			AudioSystem->PreAnimatedStorage->CachePreAnimatedValue(
+				FCachePreAnimatedValueParams(), AudioComponent,
+				[LifespanType](FObjectKey InKey) { return LifespanType; });
+		}
+	}
 
 	void Evaluate(
 			const FMovieSceneEntityID& EntityID,
@@ -339,7 +483,8 @@ private:
 			double VolumeMultiplier,
 			double PitchMultiplier,
 			UObject* BoundObject,
-			bool bWantsRestoreState) const
+			bool bWantsRestoreState,
+			bool bIsPreRollAllocation) const
 	{
 		const FMovieSceneContext& Context = Instance.GetContext();
 		UObject* PlaybackContext = Instance.GetSharedPlaybackState()->GetPlaybackContext();
@@ -354,25 +499,40 @@ private:
 		FObjectKey ActorKey(BoundObject);
 		FObjectKey SectionKey(AudioSection);
 
-		const EAudioEvaluationType EvalType = GetAudioEvaluationType(Context);
+		const EAudioEvaluationType EvalType = GetAudioEvaluationType(Context, bIsPreRollAllocation);
+
+		bool bRootMovieSceneIsRecordingAudio = false;
+		if (FMovieSceneAudioRecordingCapability* AudioRecordingCapability = Instance.GetSharedPlaybackState()->FindCapability<FMovieSceneAudioRecordingCapability>()) // AudioRecordingCapability will be null if MRQ isn't active, leaving bRootMovieSceneIsRecordingAudio false
+		{
+			bRootMovieSceneIsRecordingAudio = AudioRecordingCapability->bIsRecordingAudio;
+		}
+
 		if (EvalType == EAudioEvaluationType::StopAndPlay)
 		{
-			AudioSystem->StopSound(InstanceHandle, ActorKey, AudioData.Section);
+			AudioSystem->StopSound(InstanceHandle, ActorKey, AudioData.Section, bRootMovieSceneIsRecordingAudio);
 		}
 		else if (EvalType == EAudioEvaluationType::Stop)
 		{
-			AudioSystem->StopSound(InstanceHandle, ActorKey, AudioData.Section);
+			AudioSystem->StopSound(InstanceHandle, ActorKey, AudioData.Section, bRootMovieSceneIsRecordingAudio);
 			return;
 		}
 		else if (EvalType == EAudioEvaluationType::Skip)
 		{
 			return;
 		}
+		else if (EvalType == EAudioEvaluationType::Prime)
+		{
+			if (USoundBase* Sound = AudioSection->GetPlaybackSound())
+			{
+				UGameplayStatics::PrimeSound(Sound);
+			}
+			return;
+		}
 
 		// Root audio track
 		if (BoundObject == nullptr)
 		{
-			const FMovieSceneActorReferenceData& AttachActorData = AudioSection->GetAttachActorData();
+			const FMovieSceneActorReferenceChannel& AttachActorData = AudioSection->GetAttachActorData();
 
 			USceneComponent* AttachComponent = nullptr;
 			FMovieSceneActorReferenceKey AttachKey;
@@ -395,33 +555,15 @@ private:
 				}
 			}
 
-			FAudioComponentEvaluationData* EvaluationData = AudioSystem->GetAudioComponentEvaluationData(InstanceHandle, FObjectKey(), SectionKey);
+			FAudioComponentEvaluationData* EvaluationData = AudioSystem->GetAudioComponentEvaluationData(InstanceHandle, FObjectKey(), SectionKey, AudioSection);
 			if (!EvaluationData)
 			{
 				// Initialize the sound
 				UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
-				EvaluationData = AudioSystem->AddRootAudioComponent(InstanceHandle, AudioSection, World);
-				UAudioComponent* AudioComponent = EvaluationData ? EvaluationData->AudioComponent.Get() : nullptr;
-
-				if (ensure(AudioComponent))
+				if (World)
 				{
-					AudioSystem->PreAnimatedStorage->BeginTrackingEntity(EntityID, bWantsRestoreState, RootInstanceHandle, AudioComponent);
-					AudioSystem->PreAnimatedStorage->CachePreAnimatedValue(
-						FCachePreAnimatedValueParams(), AudioComponent,
-						[](FObjectKey InKey) { return EPreAnimatedAudioStateType::AudioComponentLifespan; });
-
-					if (AudioSection->GetOnQueueSubtitles().IsBound())
-					{
-						AudioComponent->OnQueueSubtitles = AudioSection->GetOnQueueSubtitles();
-					}
-					if (AudioSection->GetOnAudioFinished().IsBound())
-					{
-						AudioComponent->OnAudioFinished = AudioSection->GetOnAudioFinished();
-					}
-					if (AudioSection->GetOnAudioPlaybackPercent().IsBound())
-					{
-						AudioComponent->OnAudioPlaybackPercent = AudioSection->GetOnAudioPlaybackPercent();
-					}
+					EvaluationData = AudioSystem->AddRootAudioComponent(InstanceHandle, AudioSection, World);
+					ensure(EvaluationData && EvaluationData->AudioComponent.Get() != nullptr);
 				}
 			}
 
@@ -431,6 +573,16 @@ private:
 
 				if (AudioComponent)
 				{
+					UpdatePreAnimatedStorage(EntityID,
+											Instance,
+											RootInstanceHandle,
+											bWantsRestoreState,
+											Context,
+											EvaluationData,
+											AudioSection,
+											bRootMovieSceneIsRecordingAudio,
+											AudioComponent);
+
 					if (AttachComponent && (AudioComponent->GetAttachParent() != AttachComponent || AudioComponent->GetAttachSocketName() != AttachKey.SocketName))
 					{
 						AudioComponent->AttachToComponent(AttachComponent, FAttachmentTransformRules::KeepRelativeTransform, AttachKey.SocketName);
@@ -438,6 +590,33 @@ private:
 					else if (!AttachComponent && (AudioComponent->GetAttachParent() != AttachComponent || AudioComponent->GetAttachSocketName() != AttachKey.SocketName))
 					{
 						AudioComponent->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
+					}
+
+					if (AudioSection->GetOnQueueSubtitles().IsBound())
+					{
+						AudioComponent->OnQueueSubtitles = AudioSection->GetOnQueueSubtitles();
+					}
+					else
+					{
+						AudioComponent->OnQueueSubtitles.Clear();
+					}
+
+					if (AudioSection->GetOnAudioFinished().IsBound())
+					{
+						AudioComponent->OnAudioFinished = AudioSection->GetOnAudioFinished();
+					}
+					else
+					{
+						AudioComponent->OnAudioFinished.Clear();
+					}
+
+					if (AudioSection->GetOnAudioPlaybackPercent().IsBound())
+					{
+						AudioComponent->OnAudioPlaybackPercent = AudioSection->GetOnAudioPlaybackPercent();
+					}
+					else
+					{
+						AudioComponent->OnAudioPlaybackPercent.Clear();
 					}
 				}
 
@@ -451,37 +630,57 @@ private:
 		// Object binding audio track
 		else
 		{
-			FAudioComponentEvaluationData* EvaluationData = AudioSystem->GetAudioComponentEvaluationData(InstanceHandle, ActorKey, SectionKey);
+			FAudioComponentEvaluationData* EvaluationData = AudioSystem->GetAudioComponentEvaluationData(InstanceHandle, ActorKey, SectionKey, AudioSection);
 			if (!EvaluationData)
 			{
 				// Initialize the sound
 				EvaluationData = AudioSystem->AddBoundObjectAudioComponent(InstanceHandle, AudioSection, BoundObject);
-				UAudioComponent* AudioComponent = EvaluationData ? EvaluationData->AudioComponent.Get() : nullptr;
+			}
+
+			if (EvaluationData)
+			{
+				UAudioComponent* AudioComponent = EvaluationData->AudioComponent.Get();
 
 				if (AudioComponent)
 				{
-					AudioSystem->PreAnimatedStorage->BeginTrackingEntity(EntityID, bWantsRestoreState, RootInstanceHandle, AudioComponent);
-					AudioSystem->PreAnimatedStorage->CachePreAnimatedValue(
-						FCachePreAnimatedValueParams(), AudioComponent,
-						[](FObjectKey InKey) { return EPreAnimatedAudioStateType::AudioComponentLifespan; });
+					UpdatePreAnimatedStorage(EntityID,
+											Instance,
+											RootInstanceHandle,
+											bWantsRestoreState,
+											Context,
+											EvaluationData,
+											AudioSection,
+											bRootMovieSceneIsRecordingAudio,
+											AudioComponent);
 
 					if (AudioSection->GetOnQueueSubtitles().IsBound())
 					{
 						AudioComponent->OnQueueSubtitles = AudioSection->GetOnQueueSubtitles();
 					}
+					else
+					{
+						AudioComponent->OnQueueSubtitles.Clear();
+					}
+
 					if (AudioSection->GetOnAudioFinished().IsBound())
 					{
 						AudioComponent->OnAudioFinished = AudioSection->GetOnAudioFinished();
 					}
+					else
+					{
+						AudioComponent->OnAudioFinished.Clear();
+					}
+
 					if (AudioSection->GetOnAudioPlaybackPercent().IsBound())
 					{
 						AudioComponent->OnAudioPlaybackPercent = AudioSection->GetOnAudioPlaybackPercent();
 					}
+					else
+					{
+						AudioComponent->OnAudioPlaybackPercent.Clear();
+					}
 				}
-			}
 
-			if (EvaluationData)
-			{
 				EvaluationData->VolumeMultiplier = VolumeMultiplier;
 				EvaluationData->PitchMultiplier = PitchMultiplier;
 
@@ -544,7 +743,7 @@ private:
 		}
 
 		FFrameNumber SectionStartFrame = (AudioSection.HasStartFrame() ? AudioSection.GetInclusiveStartFrame() : 0);
-		
+
 		// If this audio seciton is a scaling driver (ie, it has the section anchors decoration),
 		//     we need to 'undo' the scaling from the evaluation time and use the scaled section start time
 		FFrameTime EvalTime = Context.GetTime();
@@ -618,33 +817,63 @@ private:
 			// Procedurally generated sounds don't have a defined duration so when the audio component is done, it's done
 			if (Sound->IsProcedurallyGenerated())
 			{
-				if (Context.GetStatus() == EMovieScenePlayerStatus::Playing)
+				const EMovieScenePlayerStatus::Type Status = Context.GetStatus();
+
+				if (AudioSection.IsPlayUntilFinishedActive() && AudioSection.HasEndFrame() && EvalTime.FrameNumber >= AudioSection.GetExclusiveEndFrame())
 				{
-					if (EvaluationData.bAudioComponentHasBeenPlayed && !AudioSection.GetLooping())
+					// PlayUntilFinished tail: once eval time is past the section's visual end, suppress all further
+					// trigger work so seeking through the silent extension doesn't restart the sound
+					// (procedural sounds without a StartTime interface can only play from t=0).
+					if (IsSeekingStatus(Status))
 					{
-						// If we're not a looping section and the AC is done, return
-						// otherwise a looping section will restart the sound if it's not playing
-						if (!AudioComponent.IsPlaying())
+						return;
+					}
+
+					// Press-Play / resume-from-Pause with the playhead in the PUF tail: don't retrigger a finished
+					// procedural sound. Gated on !IsPlaying() so a normal play-through (AC actively rendering the tail)
+					// still gets through to the volume/pitch/spatialization updates below.
+					if (Status == EMovieScenePlayerStatus::Playing && !AudioComponent.IsPlaying())
+					{
+						EvaluationData.bAudioComponentHasBeenPlayed = true;
+						return;
+					}
+				}
+
+				if (Status == EMovieScenePlayerStatus::Playing)
+				{
+					if (EvaluationData.bAudioComponentHasBeenPlayed && !AudioSection.IsRepeating())
+					{
+						// If we're not a repeating section and the AC is done, return
+						// otherwise a repeating section will restart the sound if it's not playing
+						if (!AudioComponent.IsPlaying()) // !IsPlaying() == not playing, fading, or paused
 						{
-							UE_LOG(LogMovieScene, Verbose, TEXT("Procedural sound Audio Component reached end of playback. Component: %s Sound: %s"), *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
+							UE_LOGF(LogMovieScene, Verbose, "Procedural sound Audio Component reached end of playback. Component: %ls Sound: %ls", *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
 							return;
 						}
 					}
 				}
 				else
 				{
-					EvaluationData.bAudioComponentHasBeenPlayed = false;
+					// PUF sections deliberately stay alive past their visual end. Don't reset the
+					// "has been played" flag on pause/resume in that case, otherwise a finished
+					// MetaSound would be re-triggered on the next Playing tick.
+					if (!AudioSection.IsPlayUntilFinishedActive())
+					{
+						EvaluationData.bAudioComponentHasBeenPlayed = false;
+					}
 				}
 			}
 			else
 			{
 				const float Duration = MovieSceneHelpers::GetSoundDuration(Sound);
-				if (!AudioSection.GetLooping() && AudioTime > Duration && Duration != 0.f)
+				check(Duration >= 0.f);
+
+				if (!AudioSection.IsLoopingOrRepeating() && AudioTime >= Duration && Duration != 0.f)
 				{
-					// If this is Non-ProcedurallyGenerated audio, and it's not looping then check to see if it needs to be stopped
-					if (AudioComponent.IsPlaying())
+					// If this is non-procedurally generated audio, and it's not looping or repeating, check if it needs to be stopped
+					if (AudioComponent.IsPlaying()) // IsPlaying() == playing, fading, or paused
 					{
-						UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component reached end of playback. Component: %s Sound: %s"), *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
+						UE_LOGF(LogMovieScene, Verbose, "Audio Component reached end of playback. Component: %ls Sound: %ls", *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
 						AudioComponent.Stop();
 					}
 
@@ -652,7 +881,7 @@ private:
 				}
 				else
 				{
-					// Wrap AudioTime according to duration for Non-ProcedurallyGenerated audio that is looping
+					// Wrap AudioTime according to duration for non-procedural audio that is looping or repeating
 					AudioTime = Duration > 0.f ? FMath::Fmod(AudioTime, Duration) : AudioTime;
 				}
 			}
@@ -661,13 +890,23 @@ private:
 		// If the audio component is not playing we (may) need a state change. If the audio component is playing
 		// the wrong sound then we need a state change. If the audio playback time is significantly out of sync 
 		// with the desired time then we need a state change.
-		const bool bSoundsNeedPlaying = !AudioComponent.IsPlaying();
+		const EAudioComponentPlayState AudioComponentPlayState = AudioComponent.GetPlayState();
+		const bool bAudioComponentIsPaused = (AudioComponentPlayState == EAudioComponentPlayState::Paused);
+		const bool bSoundsNeedPlaying = !AudioComponent.IsPlaying() || bAudioComponentIsPaused;
 		const bool bSoundNeedsStateChange =  AudioComponent.Sound != Sound;
 		bool bSoundNeedsTimeSync = false;
 
-		// Sync only if there is no time dilation because otherwise the system will constantly resync because audio 
+
+		// Sync only if:
+		// - We are playing, and
+		// - There is no time dilation because otherwise the system will constantly resync because audio 
 		// playback is not dilated and will never match the expected playback time.
 		const bool bDoTimeSync = 
+			(
+				AudioComponentPlayState == EAudioComponentPlayState::Playing ||
+				AudioComponentPlayState == EAudioComponentPlayState::FadingIn ||
+				AudioComponentPlayState == EAudioComponentPlayState::FadingOut
+			) &&
 			World && WorldSettings &&
 			(FMath::IsNearlyEqual(WorldSettings->GetEffectiveTimeDilation(), 1.f) ||
 			 !bIgnoreAudioSyncDuringWorldTimeDilationCVar);
@@ -696,7 +935,7 @@ private:
 
 				if (!FMath::IsNearlyZero(MaxSequenceAudioDesyncToleranceCVar) && FMath::Abs(Desync) > MaxSequenceAudioDesyncToleranceCVar)
 				{
-					UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component detected a significant mismatch in (assumed) playback time versus the desired time. Desync: %6.2f(s) Desired Time: %6.2f(s). Component: %s Sound: %s"), Desync, AudioTime, *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
+					UE_LOGF(LogMovieScene, Verbose, "Audio Component detected a significant mismatch in (assumed) playback time versus the desired time. Desync: %6.2f(s) Desired Time: %6.2f(s). Component: %ls Sound: %ls", Desync, AudioTime, *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
 					bSoundNeedsTimeSync = true;
 				}
 			}
@@ -718,7 +957,7 @@ private:
 			{
 				ReasonMessage += TEXT("time sync");
 			}
-			UE_LOG(LogMovieScene, Verbose, TEXT("Audio component needs %s. Component: %s"), *ReasonMessage, *AudioComponent.GetName());
+			UE_LOGF(LogMovieScene, Verbose, "Audio component needs %ls. Component: %ls", *ReasonMessage, *AudioComponent.GetName());
 #endif
 
 			AudioComponent.bAllowSpatialization = bAllowSpatialization;
@@ -734,12 +973,12 @@ private:
 			{
 				// Only call stop on the sound if it is actually playing. This prevents spamming
 				// stop calls when a sound cue with a duration of zero is played.
-				if (AudioComponent.IsPlaying() || bSoundNeedsTimeSync)
+				if ((AudioComponent.IsPlaying() && !bAudioComponentIsPaused) || bSoundNeedsTimeSync)
 				{
-					UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component stopped due to needing a state change bIsPlaying: %d bNeedsTimeSync: %d. Component: %s Sound: %s"), AudioComponent.IsPlaying(), bSoundNeedsTimeSync, *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
+					UE_LOGF(LogMovieScene, Verbose, "Audio Component stopped due to needing a state change bIsPlaying: %d bNeedsTimeSync: %d. Component: %ls Sound: %ls", AudioComponent.IsPlaying(), bSoundNeedsTimeSync, *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
 					AudioComponent.Stop();
 
-					UE_LOG(LogMovieScene, Verbose, TEXT("AudioComponent.Stop()"));
+					UE_LOGF(LogMovieScene, Verbose, "AudioComponent.Stop()");
 					if (Context.GetStatus() != EMovieScenePlayerStatus::Playing)
 					{
 						EvaluationData.bAudioComponentHasBeenPlayed = false;
@@ -761,7 +1000,7 @@ private:
 
 			if (AudioTime >= 0.f)
 			{
-				UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component Play at Local Time: %6.2f CurrentTime: %6.2f(s) SectionStart: %6.2f(s), SoundDur: %6.2f OffsetIntoClip: %6.2f Component: %s Sound: %s"), AudioTime, (EvalTime / Context.GetFrameRate()), SectionStartTimeSeconds, AudioComponent.Sound ? AudioComponent.Sound->GetDuration() : 0.0f, (float)Context.GetFrameRate().AsSeconds(AudioStartOffset), *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
+				UE_LOGF(LogMovieScene, Verbose, "Audio Component Play at Local Time: %6.2f CurrentTime: %6.2f(s) SectionStart: %6.2f(s), SoundDur: %6.2f OffsetIntoClip: %6.2f Component: %ls Sound: %ls", AudioTime, (EvalTime / Context.GetFrameRate()), SectionStartTimeSeconds, AudioComponent.Sound ? AudioComponent.Sound->GetDuration() : 0.0f, (float)Context.GetFrameRate().AsSeconds(AudioStartOffset), *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
 				
 #if WITH_EDITOR
 				// We only want to perform granular scrubbing in the narrow case of a non-procedural sound wave
@@ -776,9 +1015,10 @@ private:
 				if (bPerformGranularScrubbing)
 				{
 					// If we're not playing the audio component, then set up the audio component to use the scrubbed sound wave and play it
-					if (!AudioComponent.IsPlaying())
+					if (!AudioComponent.IsPlaying()) // !IsPlaying() == not playing, fading, or paused
 					{
 						ScrubbedSound->SetSoundWave(SoundWave);
+						ScrubbedSound->ModulationSettings = SoundWave->ModulationSettings;
 						ScrubbedSound->SetPlayheadTime(AudioTime);
 						float MaxScrubWidthSeconds = 0.001f * (float)ScrubWidthMillisecondsCVar;
 						ScrubbedSound->SetGrainDurationRange({ MaxScrubWidthSeconds, 0.05f });
@@ -809,11 +1049,18 @@ private:
 					// Only change the sound clip if it has actually changed. This calls Stop internally if needed.
 					if (AudioComponent.Sound != Sound)
 					{
-						UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component calling SetSound due to new sound. Component: %s OldSound: %s NewSound: %s"), *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound), *GetNameSafe(Sound));
+						UE_LOGF(LogMovieScene, Verbose, "Audio Component calling SetSound due to new sound. Component: %ls OldSound: %ls NewSound: %ls", *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound), *GetNameSafe(Sound));
 						AudioComponent.SetSound(Sound);
 					}
 					
-					AudioComponent.Play(AudioTime);
+					if (!AudioComponent.IsPlaying() || !bAudioComponentIsPaused) // !IsPlaying() == not playing, fading, or paused
+					{
+						AudioComponent.Play(AudioTime);
+					}
+					else
+					{
+						AudioComponent.SetPaused(false); // no-op if already unpaused
+					}
 					
 					if (Context.GetStatus() == EMovieScenePlayerStatus::Playing)
 					{
@@ -848,7 +1095,7 @@ private:
 			}
 		}
 
-		if (Context.GetStatus() == EMovieScenePlayerStatus::Stepping || Context.GetStatus() == EMovieScenePlayerStatus::Jumping)
+		if (IsSeekingStatus(Context.GetStatus()))
 		{
 			float ScrubDuration = AudioTrackConstants::ScrubDuration;
 			if (FAudioDevice* AudioDevice = AudioComponent.GetAudioDevice())
@@ -868,7 +1115,7 @@ private:
 			AudioComponent.StopDelayed(ScrubDuration);
 		}
 
-		if (AudioComponent.IsPlaying() && AudioInputs)
+		if ((AudioComponent.IsPlaying() && !bAudioComponentIsPaused) && AudioInputs)
 		{
 			SetAudioInputTriggers(AudioInputs->Inputs_Trigger, AudioComponent);
 		}
@@ -937,6 +1184,7 @@ UMovieSceneAudioSystem::UMovieSceneAudioSystem(const FObjectInitializer& ObjInit
 void UMovieSceneAudioSystem::OnLink()
 {
 	using namespace UE::MovieScene;
+	check(Linker);
 
 	PreAnimatedStorage = Linker->PreAnimatedState.GetOrCreateStorage<FPreAnimatedAudioStorage>();
 }
@@ -954,10 +1202,36 @@ void UMovieSceneAudioSystem::OnUnlink()
 			{
 				UObject* Actor = AudioComponentsForActor.Key.ResolveObjectPtr();
 				UObject* Section = AudioComponentForSection.Key.Value.ResolveObjectPtr();
-				UE_LOG(LogMovieScene, Warning, TEXT("Cleaning audio component '%s' for section '%s' on actor '%s'"),
+				bool bIsCurrentlyLooping = AudioComponent->GetSound() && AudioComponent->GetSound()->IsLooping() && AudioComponent->IsPlaying();
+				UE_LOGF(LogMovieScene, Warning, "%lsequencer sound playing past section end - Audio component '%ls' for section '%ls' on actor '%ls'.",
+						bIsCurrentlyLooping ? TEXT("Looping s") : TEXT("S"),
 						*AudioComponent->GetPathName(),
 						Section ? *Section->GetPathName() : TEXT("<null>"),
 						Actor ? *Actor->GetPathName() : TEXT("<null>"));
+
+				// Looping components never reach natural completion, so OnAudioFinishedNative will not fire and the destroy-on-completion path below will 
+				// leak the component. Stop them explicitly here. Non-looping components are left alone and allowed to finish naturally.
+				if (bIsCurrentlyLooping)
+				{
+					AudioComponent->Stop();
+					AudioComponent->DestroyComponent();
+				}
+				else if (AudioComponent->IsPlaying()) // If unlinking a playing audio component, set it up to destroy on completion so it can continue to play after the movie scene is complete
+				{
+					AudioComponent->OnAudioFinishedNative.AddLambda([](UAudioComponent* FinishingComponent)
+						{
+							UE_LOGF(LogMovieScene, Display, "Destroying audio component '%ls' upon completion",
+								*FinishingComponent->GetPathName());
+							FinishingComponent->DestroyComponent();
+						});
+				}
+				// otherwise if it is not playing, just destroy the audio component now
+				else
+				{
+					UE_LOGF(LogMovieScene, Display, "Destroying stopped audio component '%ls' on MovieSceneAudioSystem::OnUnlink",
+						*AudioComponent->GetPathName());
+					AudioComponent->DestroyComponent();
+				}
 			}
 		}
 	}
@@ -969,6 +1243,7 @@ void UMovieSceneAudioSystem::OnUnlink()
 
 void UMovieSceneAudioSystem::ResetSharedData()
 {
+	bLifespanTrackingInvalidatedThisFrame = false;
 	AudioInputsBySectionKey.Reset();
 	for (TPair<FObjectKey, FAudioComponentBySectionKey>& AudioComponentsForActor : AudioComponentsByActorKey)
 	{
@@ -1115,7 +1390,7 @@ void UMovieSceneAudioSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites, FS
 	.template Dispatch_PerAllocation<FEvaluateAudio>(&Linker->EntityManager, Prereqs, &Subsequents, this);
 }
 
-UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::GetAudioComponentEvaluationData(FInstanceHandle InstanceHandle, FObjectKey ActorKey, FObjectKey SectionKey)
+UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::GetAudioComponentEvaluationData(FInstanceHandle InstanceHandle, FObjectKey ActorKey, FObjectKey SectionKey, UMovieSceneAudioSection* Section)
 {
 	FAudioComponentBySectionKey* Map = AudioComponentsByActorKey.Find(ActorKey);
 	if (Map != nullptr)
@@ -1131,12 +1406,23 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::G
 			}
 		}
 
-		// If no exact match, check for any AudioComponent that isn't busy
+		// If no exact match, check for any AudioComponent that isn't busy and doesn't contain a procedurally generated sound
 		for (FAudioComponentBySectionKey::ElementType& Pair : *Map)
 		{
 			UAudioComponent* ExistingComponent = Pair.Value.AudioComponent.Get();
-			if (ExistingComponent && !ExistingComponent->IsPlaying())
+			if (ExistingComponent && !ExistingComponent->IsPlaying() &&
+				(ExistingComponent->Sound == nullptr || !ExistingComponent->Sound->IsProcedurallyGenerated()))
 			{
+				// Skip ACs still owned by a PUF audio section sitting in its tail - stealing them leaves the old section's
+				// pre-animated contributor holding the AC alive past the new section's end.
+				if (TStrongObjectPtr<UMovieSceneAudioSection> OwningSection = Pair.Value.OwningSection.Pin())
+				{
+					if (OwningSection->IsPlayUntilFinishedActive())
+					{
+						continue;
+					}
+				}
+
 				// Replace this entry with the new entity ID to claim it
 				FAudioComponentEvaluationData MovedData(Pair.Value);
 				Map->Remove(Pair.Key);
@@ -1144,6 +1430,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::G
 
 				MovedData.LastAudioTime.Reset();
 				MovedData.LastContextTime.Reset();
+				MovedData.OwningSection = Section;
 
 				return &Map->Add(DataKey, MovedData);
 			}
@@ -1162,7 +1449,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 
 	FAudioComponentBySectionKey& ActorAudioComponentMap = AudioComponentsByActorKey.FindOrAdd(ObjectKey);
 
-	FAudioComponentEvaluationData* ExistingData = GetAudioComponentEvaluationData(InstanceHandle, ObjectKey, SectionKey);
+	FAudioComponentEvaluationData* ExistingData = GetAudioComponentEvaluationData(InstanceHandle, ObjectKey, SectionKey, Section);
 	if (!ExistingData)
 	{
 		USoundCue* TempPlaybackAudioCue = NewObject<USoundCue>();
@@ -1193,7 +1480,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 		if (!Actor || !SceneComponent)
 		{
 			const int32 RowIndex = Section->GetRowIndex();
-			UE_LOG(LogMovieScene, Warning, TEXT("Failed to find scene component for spatialized audio track (row %d)."), RowIndex);
+			UE_LOGF(LogMovieScene, Warning, "Failed to find scene component for spatialized audio track (row %d).", RowIndex);
 			return nullptr;
 		}
 
@@ -1203,7 +1490,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 		if (!NewComponent)
 		{
 			const int32 RowIndex = Section->GetRowIndex();
-			UE_LOG(LogMovieScene, Warning, TEXT("Failed to create audio component for spatialized audio track (row %d on %s)."), RowIndex, *ObjectName);
+			UE_LOGF(LogMovieScene, Warning, "Failed to create audio component for spatialized audio track (row %d on %ls).", RowIndex, *ObjectName);
 			return nullptr;
 		}
 
@@ -1213,7 +1500,21 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 		FInstanceObjectKey DataKey{ InstanceHandle, SectionKey };
 		ExistingData = &ActorAudioComponentMap.Add(DataKey);
 		ExistingData->AudioComponent = NewComponent;
+		ExistingData->OwningSection = Section;
 		ExistingData->bAudioComponentHasBeenPlayed = false;
+
+		if (Section->GetOnQueueSubtitles().IsBound())
+		{
+			NewComponent->OnQueueSubtitles = Section->GetOnQueueSubtitles();
+		}
+		if (Section->GetOnAudioFinished().IsBound())
+		{
+			NewComponent->OnAudioFinished = Section->GetOnAudioFinished();
+		}
+		if (Section->GetOnAudioPlaybackPercent().IsBound())
+		{
+			NewComponent->OnAudioPlaybackPercent = Section->GetOnAudioPlaybackPercent();
+		}
 
 #if WITH_EDITOR
 		static int32 ScrubSoundCounter = 0;
@@ -1221,7 +1522,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 		if (!ScrubbedSound)
 		{
 			const int32 RowIndex = Section->GetRowIndex();
-			UE_LOG(LogMovieScene, Warning, TEXT("Failed to create scrubbed sound audio track (row %d on %s)."), RowIndex, *ObjectName);
+			UE_LOGF(LogMovieScene, Warning, "Failed to create scrubbed sound audio track (row %d on %ls).", RowIndex, *ObjectName);
 		}
 		else
 		{
@@ -1244,7 +1545,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 
 	FAudioComponentBySectionKey& RootAudioComponentMap = AudioComponentsByActorKey.FindOrAdd(NullKey);
 
-	FAudioComponentEvaluationData* ExistingData = GetAudioComponentEvaluationData(InstanceHandle, NullKey, SectionKey);
+	FAudioComponentEvaluationData* ExistingData = GetAudioComponentEvaluationData(InstanceHandle, NullKey, SectionKey, Section);
 	if (!ExistingData)
 	{
 		USoundCue* TempPlaybackAudioCue = NewObject<USoundCue>();
@@ -1256,7 +1557,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 		if (!NewComponent)
 		{
 			const int32 RowIndex = Section->GetRowIndex();
-			UE_LOG(LogMovieScene, Warning, TEXT("Failed to create audio component for root audio track (row %d)."), RowIndex);
+			UE_LOGF(LogMovieScene, Warning, "Failed to create audio component for root audio track (row %d).", RowIndex);
 			return nullptr;
 		}
 
@@ -1265,15 +1566,34 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 		FInstanceObjectKey DataKey{ InstanceHandle, SectionKey };
 		ExistingData = &RootAudioComponentMap.Add(DataKey);
 		ExistingData->AudioComponent = NewComponent;
+		ExistingData->OwningSection = Section;
 		ExistingData->bAudioComponentHasBeenPlayed = false;
+
+		if (Section->GetOnQueueSubtitles().IsBound())
+		{
+			NewComponent->OnQueueSubtitles = Section->GetOnQueueSubtitles();
+		}
+		if (Section->GetOnAudioFinished().IsBound())
+		{
+			NewComponent->OnAudioFinished = Section->GetOnAudioFinished();
+		}
+		if (Section->GetOnAudioPlaybackPercent().IsBound())
+		{
+			NewComponent->OnAudioPlaybackPercent = Section->GetOnAudioPlaybackPercent();
+		}
 
 #if WITH_EDITOR
 		static int32 ScrubSoundCounter = 0;
-		UScrubbedSound* ScrubbedSound = NewObject<UScrubbedSound>(World->GetCurrentLevel(), FName(*FString::Printf(TEXT("ScrubbedSound_Root_%i"), ScrubSoundCounter++)));
+		UObject* OuterObject = GetTransientPackage();
+		if (World && World->GetCurrentLevel())
+		{
+			OuterObject = World->GetCurrentLevel();
+		}
+		UScrubbedSound* ScrubbedSound = NewObject<UScrubbedSound>(OuterObject, FName(*FString::Printf(TEXT("ScrubbedSound_Root_%i"), ScrubSoundCounter++)));
 		if (!ScrubbedSound)
 		{
 			const int32 RowIndex = Section->GetRowIndex();
-			UE_LOG(LogMovieScene, Warning, TEXT("Failed to create scrubbed sound for root audio track (row %d)."), RowIndex);
+			UE_LOGF(LogMovieScene, Warning, "Failed to create scrubbed sound for root audio track (row %d).", RowIndex);
 		}
 		else
 		{
@@ -1286,7 +1606,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 	return ExistingData;
 }
 
-void UMovieSceneAudioSystem::StopSound(FInstanceHandle InstanceHandle, FObjectKey ActorKey, FObjectKey SectionKey)
+void UMovieSceneAudioSystem::StopSound(FInstanceHandle InstanceHandle, FObjectKey ActorKey, FObjectKey SectionKey, bool bIsRecordingAudio)
 {
 	if (FAudioComponentBySectionKey* Map = AudioComponentsByActorKey.Find(ActorKey))
 	{
@@ -1295,10 +1615,34 @@ void UMovieSceneAudioSystem::StopSound(FInstanceHandle InstanceHandle, FObjectKe
 		{
 			if (UAudioComponent* AudioComponent = Data->AudioComponent.Get())
 			{
-				AudioComponent->Stop();
+				if (!bIsRecordingAudio)
+				{
+					AudioComponent->Stop();
+				}
+				else
+				{
+					AudioComponent->SetPaused(true);
+				}
 			}
 
 			Data->bAudioComponentHasBeenPlayed = false;
+		}
+	}
+}
+
+void UMovieSceneAudioSystem::InvalidateLifespanTracking()
+{
+	if (bLifespanTrackingInvalidatedThisFrame)
+	{
+		return;
+	}
+	bLifespanTrackingInvalidatedThisFrame = true;
+
+	for (TPair<FObjectKey, FAudioComponentBySectionKey>& AudioComponentsForActor : AudioComponentsByActorKey)
+	{
+		for (TPair<FInstanceObjectKey, FAudioComponentEvaluationData>& AudioComponentForSection : AudioComponentsForActor.Value)
+		{
+			AudioComponentForSection.Value.AudioComponentLifespanControlSection = nullptr;
 		}
 	}
 }

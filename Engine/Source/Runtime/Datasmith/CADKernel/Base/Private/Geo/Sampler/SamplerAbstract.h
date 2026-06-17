@@ -65,7 +65,7 @@ public:
 	 */
 	virtual void Sample()
 	{
-		SamplingInitalizing();
+		SamplingInitializing();
 		RunSampling();
 	}
 
@@ -90,7 +90,7 @@ protected:
 	/**
 	 * Method to call to generate the curve sampling
 	 */
-	virtual void SamplingInitalizing()
+	virtual void SamplingInitializing()
 	{
 		IsOptimalSegments.Empty(100);
 		Sampling.Empty(100);
@@ -502,8 +502,8 @@ public:
 		double ParamMed = ErrorSum[1] / EvaluationCount;
 		double ParamStandartDeviation = sqrt(SquareErrorSum[1] / EvaluationCount - FMath::Square(ParamMed));
 
-		FMessage::Printf(EVerboseLevel::Log, TEXT("Chord Desired Med Sd Min Max %f %f %f %f %f"), MaxError, ChordMed, ChordStandartDeviation, MinError[0], MaxError[0]);
-		FMessage::Printf(EVerboseLevel::Log, TEXT("Param Desired Med Sd Min Max %f %f %f %f %f"), MaxError, ParamMed, ParamStandartDeviation, MinError[1], MaxError[1]);
+		UE_LOGF(LogCADKernelBase, Verbose, "Chord Desired Med Sd Min Max %f %f %f %f %f", MaxError, ChordMed, ChordStandartDeviation, MinError[0], MaxError[0]);
+		UE_LOGF(LogCADKernelBase, Verbose, "Param Desired Med Sd Min Max %f %f %f %f %f", MaxError, ParamMed, ParamStandartDeviation, MinError[1], MaxError[1]);
 	}
 #endif
 };

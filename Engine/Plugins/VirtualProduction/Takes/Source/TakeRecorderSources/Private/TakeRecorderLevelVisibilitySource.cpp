@@ -1,17 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TakeRecorderLevelVisibilitySource.h"
-#include "AssetRegistry/AssetData.h"
 #include "TakesUtils.h"
 
 #include "TakeRecorderSources.h"
-#include "TakeRecorderActorSource.h"
 #include "TakeRecorderSourcesUtils.h"
 #include "TakeMetaData.h"
 
 #include "LevelSequence.h"
 #include "Engine/Engine.h"
-#include "Modules/ModuleManager.h"
 
 #include "MovieSceneFolder.h"
 #include "Sections/MovieSceneLevelVisibilitySection.h"
@@ -28,6 +25,7 @@ UTakeRecorderLevelVisibilitySourceSettings::UTakeRecorderLevelVisibilitySourceSe
 	TrackTint = FColor(176, 117, 19);
 }
 
+#if WITH_EDITOR
 void UTakeRecorderLevelVisibilitySourceSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -37,22 +35,27 @@ void UTakeRecorderLevelVisibilitySourceSettings::PostEditChangeProperty(FPropert
 		SaveConfig();
 	}
 }
+#endif // WITH_EDITOR
 
 FString UTakeRecorderLevelVisibilitySourceSettings::GetSubsceneTrackName(ULevelSequence* InSequence) const
 {
+#if WITH_EDITOR
 	if (UTakeMetaData* TakeMetaData = InSequence->FindMetaData<UTakeMetaData>())
 	{
 		return FString::Printf(TEXT("Level Visibility_%s"), *TakeMetaData->GenerateAssetPath("{slate}"));
 	}
+#endif // WITH_EDITOR
 	return TEXT("Level Visibility");
 }
 
 FString UTakeRecorderLevelVisibilitySourceSettings::GetSubsceneAssetName(ULevelSequence* InSequence) const
 {
+#if WITH_EDITOR
 	if (UTakeMetaData* TakeMetaData = InSequence->FindMetaData<UTakeMetaData>())
 	{
 		return FString::Printf(TEXT("Level Visibility_%s"), *TakeMetaData->GenerateAssetPath("{slate}_{take}"));
 	}
+#endif // WITH_EDITOR
 	return TEXT("Level Visibility");
 }
 
@@ -94,7 +97,11 @@ TArray<UTakeRecorderSource*> UTakeRecorderLevelVisibilitySource::PreRecording(UL
 	UMovieScene* MovieScene = InSequence->GetMovieScene();
 	for (auto Track : MovieScene->GetTracks())
 	{
-		if (Track->IsA(UMovieSceneLevelVisibilityTrack::StaticClass()) && Track->GetDisplayName().EqualTo(LevelVisibilityTrackName))
+		if (Track->IsA(UMovieSceneLevelVisibilityTrack::StaticClass())
+		#if WITH_EDITOR
+			&& Track->GetDisplayName().EqualTo(LevelVisibilityTrackName)
+		#endif // WITH_EDITOR
+			)
 		{
 			CachedLevelVisibilityTrack = Cast<UMovieSceneLevelVisibilityTrack>(Track);
 		}
@@ -103,7 +110,9 @@ TArray<UTakeRecorderSource*> UTakeRecorderLevelVisibilitySource::PreRecording(UL
 	if (!CachedLevelVisibilityTrack.IsValid())
 	{
 		CachedLevelVisibilityTrack = MovieScene->AddTrack<UMovieSceneLevelVisibilityTrack>();
+	#if WITH_EDITOR
 		CachedLevelVisibilityTrack->SetDisplayName(LevelVisibilityTrackName);
+	#endif // WITH_EDITOR
 	}
 
 	CachedLevelVisibilityTrack->RemoveAllAnimationData();

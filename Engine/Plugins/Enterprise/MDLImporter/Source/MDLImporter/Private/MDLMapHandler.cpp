@@ -114,7 +114,7 @@ bool FMDLMapHandler::Import(const FString& MapName, bool bIsTexture, Mdl::FBakeP
 	if (Outputs.Num() == 0)
 	{
 		// Map expression has no output - thus invalid to use. This happens when, for example, referenced texture file is not found
-		UE_LOG(LogMDLImporter, Warning, TEXT("Failed to create valid expression for: %s from: %s"), *MapName,
+		UE_LOGF(LogMDLImporter, Warning, "Failed to create valid expression for: %ls from: %ls", *MapName,
 			*MapBakeParam.InputBakePath);
 		return false;
 	}
@@ -140,12 +140,12 @@ bool FMDLMapHandler::Import(const FString& MapName, bool bIsTexture, Mdl::FBakeP
 
 	if (Outputs[0].HasExpression())
 	{
-		UE_LOG(LogMDLImporter, Log, TEXT("Created expression %s for: %s from: %s"), *Outputs[0].GetExpressionName(), *MapName,
+		UE_LOGF(LogMDLImporter, Log, "Created expression %ls for: %ls from: %ls", *Outputs[0].GetExpressionName(), *MapName,
 		       *MapBakeParam.InputBakePath);
 	}
 	else
 	{
-		UE_LOG(LogMDLImporter, Log, TEXT("No expression for: %s from: %s"), *MapName, *MapBakeParam.InputBakePath);
+		UE_LOGF(LogMDLImporter, Log, "No expression for: %ls from: %ls", *MapName, *MapBakeParam.InputBakePath);
 	}
 
 	return true;

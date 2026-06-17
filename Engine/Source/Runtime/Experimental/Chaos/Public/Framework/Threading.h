@@ -15,6 +15,8 @@
 #include "AutoRTFM.h"
 #include "Templates/SharedPointer.h"
 #include "ChaosInsights/ChaosInsightsMacros.h"
+#include "Containers/SpscQueue.h"
+#include "Containers/TransactionallySafeSpscQueue.h"
 
 #ifndef PHYSICS_THREAD_CONTEXT
 	#if (!UE_BUILD_SHIPPING && !UE_BUILD_TEST)
@@ -395,7 +397,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 #if CHAOS_CHECKED
 						ensureMsgf(false, TEXT("ReadUnlock called on physics scene guard when the thread does not hold the lock"));
 #else
-						UE_LOG(LogChaos, Warning, TEXT("ReadUnlock called on physics scene guard when the thread does not hold the lock"))
+						UE_LOGF(LogChaos, Warning, "ReadUnlock called on physics scene guard when the thread does not hold the lock")
 #endif
 					}
 
@@ -433,7 +435,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 #if CHAOS_CHECKED
 				ensureMsgf(false, TEXT("WriteUnlock called on physics scene guard when the thread does not hold the lock"));
 #else
-				UE_LOG(LogChaos, Warning, TEXT("ReadUnlock called on physics scene guard when the thread does not hold the lock"))
+				UE_LOGF(LogChaos, Warning, "ReadUnlock called on physics scene guard when the thread does not hold the lock")
 #endif
 			}
 
@@ -543,10 +545,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 			//ThreadingPrivate::CreateLockThreadData(this);
 		}
 
-		~TRwFifoLock()
-		{
-			//ThreadingPrivate::DestroyLockThreadData(this);
-		}
+		~TRwFifoLock() = default;
 
 		void ReadLock()
 		{
@@ -792,7 +791,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 #if CHAOS_SCENE_LOCK_CHECKS
 			if (ThreadInfo.ThreadReadDepth > 0)
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Attempt to upgrade a read lock to a write lock. This is not supported. Writes will be unsafe"))
+				UE_LOGF(LogChaos, Warning, "Attempt to upgrade a read lock to a write lock. This is not supported. Writes will be unsafe")
 			}
 #endif
 			if (ThreadInfo.ThreadReadDepth + ThreadInfo.ThreadWriteDepth == 1)
@@ -855,9 +854,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 		{
 		}
 
-		~FPhysicsSimpleMutexLock()
-		{
-		}
+		~FPhysicsSimpleMutexLock() = default;
 
 		void ReadLock()
 		{
@@ -1006,7 +1003,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 		{
 			if (AutoRTFM::IsTransactional())
 			{
-				const AutoRTFM::EContextStatus Status = AutoRTFM::Close([this]
+				const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([this]
 					{
 						AutoRTFM::PushOnAbortHandler(this, [this]
 							{
@@ -1014,7 +1011,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 							});
 					});
 
-				ensure(AutoRTFM::EContextStatus::OnTrack == Status);
+				ensure(AutoRTFM::ETransactionStatus::Executing == Status);
 			}
 		}
 
@@ -1022,7 +1019,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 		{
 			if (AutoRTFM::IsTransactional())
 			{
-				const AutoRTFM::EContextStatus Status = AutoRTFM::Close([this]
+				const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([this]
 					{
 						AutoRTFM::PopOnAbortHandler(this);
 
@@ -1034,16 +1031,16 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 							});
 					});
 
-				ensure(AutoRTFM::EContextStatus::OnTrack == Status);
+				ensure(AutoRTFM::ETransactionStatus::Executing == Status);
 			}
 
 			// As the State was constructed in the open, it must be released in the open.
-			AutoRTFM::Open([&] { State = nullptr; });
+			AutoRTFM::Open([&] AUTORTFM_DISABLE { State = nullptr; });
 		}
 
 		void ReadLock()
 		{
-			if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+			if (!AutoRTFM::IsIdle())
 			{
 				// Transactionally pessimise ReadLock -> WriteLock.
 				WriteLock();
@@ -1057,7 +1054,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 
 		void ReadUnlock()
 		{
-			if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+			if (!AutoRTFM::IsIdle())
 			{
 				// Transactionally pessimise ReadUnlock -> WriteUnlock.
 				WriteUnlock();
@@ -1071,7 +1068,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 
 		void WriteLock()
 		{
-			if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+			if (!AutoRTFM::IsIdle())
 			{
 				UE_AUTORTFM_OPEN
 					{
@@ -1108,7 +1105,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 
 		void WriteUnlock()
 		{
-			if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+			if (!AutoRTFM::IsIdle())
 			{
 				// We explicitly copy the state here for the case that `this` was stack
 				// allocated and has already died before the on-commit is hit.
@@ -1157,7 +1154,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 		void (*WriteUnlock)(FPhysSceneLockRemoteObject*) = nullptr;
 	};
 
-	extern FPhysSceneLockCallbacks GPhysSceneLockRemoteObjectCallbacks;
+	CHAOS_API extern FPhysSceneLockCallbacks GPhysSceneLockRemoteObjectCallbacks;
 
 	struct FPhysSceneLockRemoteObject
 	{
@@ -1202,6 +1199,14 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 #endif
 #else
 	using FPhysSceneLock = FPhysSceneLockNonTransactional;
+#endif
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+template<typename T>
+using TPhysicsSpscQueue = TTransactionallySafeSpscQueue<T>;
+#else
+template<typename T>
+using TPhysicsSpscQueue = TSpscQueue<T>;
 #endif
 
 	// Stable types to use in calling code configured by the compiler switches above

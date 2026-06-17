@@ -21,16 +21,15 @@ void FShaderCompileUtilities::ExecuteShaderCompileJob(FShaderCommonCompileJob& J
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderCompileUtilities::ExecuteShaderCompileJob);
 
-	check(!Job.bFinalized);
+	check(Job.GetStatus() != EShaderCompileJobStatus::Completed);
 
-	FString WorkingDir = FPlatformProcess::ShaderDir();
 	static ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
 	auto* SingleJob = Job.GetSingleShaderJob();
 	const TArray<const IShaderFormat*> ShaderFormats = TPM.GetShaderFormats();
 	if (SingleJob)
 	{
 		const FName Format = (SingleJob->Input.ShaderFormat != NAME_None) ? SingleJob->Input.ShaderFormat : LegacyShaderPlatformToShaderFormat(EShaderPlatform(SingleJob->Input.Target.Platform));
-		CompileShader(ShaderFormats, *SingleJob, WorkingDir);
+		CompileShader(ShaderFormats, *SingleJob);
 	}
 	else
 	{
@@ -46,18 +45,18 @@ void FShaderCompileUtilities::ExecuteShaderCompileJob(FShaderCommonCompileJob& J
 			auto SingleStage = PipelineJob->StageJobs[Index];
 			if (!SingleStage)
 			{
-				UE_LOG(LogShaderCompilers, Fatal, TEXT("Can't nest Shader Pipelines inside Shader Pipeline '%s'!"), PipelineJob->Key.ShaderPipeline->GetName());
+				UE_LOGF(LogShaderCompilers, Fatal, "Can't nest Shader Pipelines inside Shader Pipeline '%ls'!", PipelineJob->Key.ShaderPipeline->GetName());
 			}
 			else if (Platform != SingleStage->Input.Target.Platform)
 			{
-				UE_LOG(LogShaderCompilers, Fatal, TEXT("Mismatched Target Platform %s while compiling Shader Pipeline '%s'."), *Format.GetPlainNameString(), PipelineJob->Key.ShaderPipeline->GetName());
+				UE_LOGF(LogShaderCompilers, Fatal, "Mismatched Target Platform %ls while compiling Shader Pipeline '%ls'.", *Format.GetPlainNameString(), PipelineJob->Key.ShaderPipeline->GetName());
 			}
 		}
 
-		CompileShaderPipeline(ShaderFormats, PipelineJob, WorkingDir);
+		CompileShaderPipeline(ShaderFormats, PipelineJob);
 	}
 
-	Job.bFinalized = true;
+	Job.UpdateStatus(EShaderCompileJobStatus::Completed, EShaderCompileJobCompletionMethod::LocalExecution);
 }
 
 FArchive* FShaderCompileUtilities::CreateFileHelper(const FString& Filename)

@@ -56,6 +56,13 @@ namespace PCGEditorStyleConstants
 
 	const FName Node_Overlay_GridSizeLabel_Active_Border = TEXT("PCG.Node.Overlay.ThisGridSizeLabel.Active.Border");
 
+	const FName NodeFilter = TEXT("PCG.Graph.NodeFilter");
+	const FName NodeConvert = TEXT("PCG.Graph.NodeConvert");
+
+	const FName Node_ToolStart = TEXT("PCG.Node.ToolStart");
+	const FName Node_DataOverride = TEXT("PCG.Node.DataOverride");
+	const FName Node_ManualEdit = TEXT("PCG.Node.ManualEdit");
+
 	const float Node_Overlay_GridSizeLabel_BorderRadius = 11.0f;
 	const float Node_Overlay_GridSizeLabel_BorderStroke = 1.5f;
 }

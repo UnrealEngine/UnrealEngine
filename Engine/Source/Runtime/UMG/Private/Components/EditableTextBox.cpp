@@ -5,6 +5,7 @@
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "Engine/Font.h"
+#include "Framework/Text/SlateAsyncFontLoadingTypes.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Styling/DefaultStyleCache.h"
@@ -35,6 +36,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	AllowContextMenu = true;
 	VirtualKeyboardDismissAction = EVirtualKeyboardDismissAction::TextChangeOnDismiss;
 	OverflowPolicy = ETextOverflowPolicy::Clip;
+	FontFacesLoadingPaintPolicy = EFontFacesLoadingPaintPolicy::DoNotPaint;
 
 	WidgetStyle = UE::Slate::Private::FDefaultStyleCache::GetRuntime().GetEditableTextBoxStyle();
 
@@ -104,12 +106,14 @@ TSharedRef<SWidget> UEditableTextBox::RebuildWidget()
 		.AllowContextMenu(AllowContextMenu)
 		.OnTextChanged(BIND_UOBJECT_DELEGATE(FOnTextChanged, HandleOnTextChanged))
 		.OnTextCommitted(BIND_UOBJECT_DELEGATE(FOnTextCommitted, HandleOnTextCommitted))
+		.OnCursorMovedWithSelection(BIND_UOBJECT_DELEGATE(FOnCursorMovedWithSelection, HandleOnCursorMovedWithSelection))
 		.VirtualKeyboardType(EVirtualKeyboardType::AsKeyboardType(KeyboardType.GetValue()))
 		.VirtualKeyboardOptions(VirtualKeyboardOptions)
 		.VirtualKeyboardTrigger(VirtualKeyboardTrigger)
 		.VirtualKeyboardDismissAction(VirtualKeyboardDismissAction)
 		.Justification(Justification)
-		.OverflowPolicy(OverflowPolicy);
+		.OverflowPolicy(OverflowPolicy)
+		.OnAllFontFacesFinishLoading(OnAllFontFacesFinishLoading.IsBound() ? BIND_UOBJECT_DELEGATE(FSimpleDelegate, SlateHandleAllFontFacesFinishLoading) : FSimpleDelegate());
 
 	return MyEditableTextBlock.ToSharedRef();
 }
@@ -141,6 +145,7 @@ void UEditableTextBox::SynchronizeProperties()
 	MyEditableTextBlock->SetVirtualKeyboardDismissAction(VirtualKeyboardDismissAction);
 	MyEditableTextBlock->SetJustification(Justification);
 	MyEditableTextBlock->SetOverflowPolicy(OverflowPolicy);
+	MyEditableTextBlock->SetFontFacesLoadingPaintPolicy(FontFacesLoadingPaintPolicy);
 
 	ShapedTextOptions.SynchronizeShapedTextProperties(*MyEditableTextBlock);
 }
@@ -282,6 +287,16 @@ bool UEditableTextBox::GetSelectAllTextOnCommit() const
 	return SelectAllTextOnCommit;
 }
 
+bool UEditableTextBox::IsAnyTextSelected() const
+{
+	if ( MyEditableTextBlock.IsValid() )
+	{
+		return MyEditableTextBlock->AnyTextSelected();
+	}
+	
+	return false;
+}
+
 void UEditableTextBox::SetForegroundColor(FLinearColor color)
 {
 	WidgetStyle.ForegroundColor = color;
@@ -397,6 +412,11 @@ void UEditableTextBox::HandleOnTextChanged(const FText& InText)
 	}
 }
 
+void UEditableTextBox::HandleOnCursorMovedWithSelection(const FTextLocation& InLocation, const FTextSelection& Selection)
+{
+	OnCursorMovedWithSelectionEvent.Broadcast(InLocation, Selection);
+}
+
 void UEditableTextBox::HandleOnTextCommitted(const FText& InText, ETextCommit::Type CommitMethod)
 {
 	if (SetTextInternal(InText))
@@ -420,9 +440,17 @@ const FText UEditableTextBox::GetPaletteCategory()
 {
 	return LOCTEXT("Input", "Input");
 }
-
 #endif
 
+void UEditableTextBox::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
+{
+	FontFacesLoadingPaintPolicy = InFontFacesLoadingPaintPolicy;
+
+	if (MyEditableTextBlock)
+	{
+		MyEditableTextBlock->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
+	}
+}
 /////////////////////////////////////////////////////
 
 #undef LOCTEXT_NAMESPACE

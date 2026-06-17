@@ -2,6 +2,7 @@
 
 #include "RigVMCore/RigVMExecuteContext.h"
 #include "RigVMCore/RigVM.h"
+#include "RigVMHost.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMExecuteContext)
 
@@ -76,11 +77,19 @@ bool FRigVMExecuteContext::SerializeFromMismatchedTag(const FPropertyTag& Tag, F
 	return false;
 }
 
+const FRigVMFunction* FRigVMExecuteContext::FindDispatchFunction(const FName& InDispatchFunctionName) const
+{
+	check(ExtendedExecuteContext);
+	return ExtendedExecuteContext->FindDispatchFunction(InDispatchFunctionName);
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FRigVMExtendedExecuteContext::~FRigVMExtendedExecuteContext()
 {
 	Reset();
 }
+
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 // --- FRigVMExtendedExecuteContext ---
@@ -98,15 +107,16 @@ void FRigVMExtendedExecuteContext::Reset()
 	
 	OnExecutionReachedExitCallback.Reset();
 
-	CachedMemoryHandles.Reset();
-
-	LazyBranchExecuteState.Reset();
+	Frame->LazyBranchExecuteState.Reset();
 	ExternalVariableRuntimeData.Reset();
 
 	if(PublicDataScope.IsValid())
 	{
 		GetPublicData<>().NumExecutions = 0;
 	}
+
+	Callstack.Reset();
+	CallstackHash = 0;
 
 	ExecutingThreadId = INDEX_NONE;
 
@@ -117,10 +127,10 @@ void FRigVMExtendedExecuteContext::Reset()
 	bCurrentlyRunningRootEntry = false;
 
 #if WITH_EDITOR
-	if (DebugInfo != nullptr)
+	if (TSharedPtr<FRigVMDebugInfo> DebugInfoShared = DebugInfoWeak.Pin())
 	{
-		DebugInfo->Reset();
-		DebugInfo = nullptr;
+		DebugInfoShared->Reset();
+		DebugInfoWeak.Reset();
 	}
 #endif // WITH_EDITOR
 }
@@ -133,12 +143,12 @@ void FRigVMExtendedExecuteContext::ResetExecutionState()
 		ExecuteContext->Reset();
 		ExecuteContext->ExtendedExecuteContext = this;
 	}
-	
+
 	VM = nullptr;
-	Slices.Reset();
-	Slices.Add(FRigVMSlice());
-	SliceOffsets.Reset();
+	Frame = &FrameStorage;
+	Frame->Reset();
 	Factory = nullptr;
+	DispatchFunctionMap.Reset();
 }
 
 void FRigVMExtendedExecuteContext::CopyMemoryStorage(const FRigVMExtendedExecuteContext& Other)
@@ -169,13 +179,12 @@ FRigVMExtendedExecuteContext& FRigVMExtendedExecuteContext::operator =(const FRi
 		SetDefaultNameCache();
 	}
 
-	VM = Other.VM;
-	Slices = Other.Slices;
-	SliceOffsets = Other.SliceOffsets;
-
-	CachedMemoryHandles = Other.CachedMemoryHandles;
-
-	LazyBranchExecuteState = Other.LazyBranchExecuteState;
+	FrameStorage.Slices = Other.FrameStorage.Slices;
+	FrameStorage.SliceOffsetsPerInstruction = Other.FrameStorage.SliceOffsetsPerInstruction;
+	FrameStorage.SliceOffsetsPerCallable = Other.FrameStorage.SliceOffsetsPerCallable;
+	FrameStorage.LazyBranchExecuteState = Other.FrameStorage.LazyBranchExecuteState;
+	Frame = &FrameStorage;
+	
 	ExternalVariableRuntimeData = Other.ExternalVariableRuntimeData;
 
 	return *this;
@@ -189,12 +198,153 @@ void FRigVMExtendedExecuteContext::Initialize(const UScriptStruct* InScriptStruc
 	SetDefaultNameCache();
 }
 
+bool FRigVMExtendedExecuteContext::StepForward()
+{
+#if WITH_EDITOR
+	if (TSharedPtr<FRigVMDebugInfo> CurrentDebugInfo = DebugInfoWeak.Pin())
+	{
+		CurrentDebugInfo->StepForward();
+		return true;
+	}
+#endif
+	return false;
+}
+
+bool FRigVMExtendedExecuteContext::StepInto()
+{
+#if WITH_EDITOR
+	if (TSharedPtr<FRigVMDebugInfo> CurrentDebugInfo = DebugInfoWeak.Pin())
+	{
+		CurrentDebugInfo->StepInto();
+		return true;
+	}
+#endif
+	return false;
+}
+
+bool FRigVMExtendedExecuteContext::StepOut()
+{
+#if WITH_EDITOR
+	if (TSharedPtr<FRigVMDebugInfo> CurrentDebugInfo = DebugInfoWeak.Pin())
+	{
+		CurrentDebugInfo->StepOut();
+		return true;
+	}
+#endif
+	return false;
+}
+
 int32 FRigVMExtendedExecuteContext::GetInstructionIndex() const
 {
 	return GetPublicData<>().InstructionIndex;
 }
 
+const URigVM* FRigVMExtendedExecuteContext::GetVM() const
+{
+	URigVM* MutableVM = const_cast<FRigVMExtendedExecuteContext*>(this)->GetVM();
+	return MutableVM;
+}
+
+URigVM* FRigVMExtendedExecuteContext::GetVM()
+{
+	if (VM)
+	{
+		return VM;
+	}
+	if (Host)
+	{
+		return Host->GetVM();
+	}
+	return nullptr;
+}
+
 FString FRigVMExtendedExecuteContext::GetVMPathName() const
 {
-	return VM ? VM->GetPathName() : TEXT("Unknown VM");
+	return GetVM() ? GetVM()->GetPathName() : TEXT("Unknown VM");
+}
+
+void FRigVMExtendedExecuteContext::SetVM(URigVM* InVM)
+{
+	VM = InVM;
+}
+
+const FRigVMFunction* FRigVMExtendedExecuteContext::FindDispatchFunction(const FName& InDispatchFunctionName) const
+{
+	if (const FRigVMFunction* const* FunctionPtr = DispatchFunctionMap.Find(InDispatchFunctionName))
+	{
+		return *FunctionPtr;
+	}
+
+	if (const URigVM* CurrentVM = GetVM())
+	{
+		const FRigVMFunction* Function = nullptr;
+		if (FRigVMRegistry_NoLock* Registry = CurrentVM->GetLocalizedRegistry())
+		{
+			Function = Registry->FindFunction_NoLock(*InDispatchFunctionName.ToString());
+		}
+		else
+		{
+			Function = FRigVMRegistry::Get().FindFunction(*InDispatchFunctionName.ToString());
+		}
+		DispatchFunctionMap.Add(InDispatchFunctionName, Function);
+		return Function;
+	}
+	return nullptr;
+}
+
+const FRigVMOperand* FRigVMExtendedExecuteContext::GetDebugOperandForOperand(const FRigVMOperand& InOperand) const
+{
+	const FRigVMOperand KeyOperand(InOperand.GetMemoryType(), InOperand.GetRegisterIndex()); // no register offset
+	if (DebuggedOperands.Num() == OperandToDebugRegister.Num() || DebuggedOperands.Contains(KeyOperand))
+	{
+		if(const FRigVMOperand* DebugOperandPtr = OperandToDebugRegister.Find(KeyOperand))
+		{
+			return DebugOperandPtr;
+		}
+	}
+
+	return nullptr;
+}
+
+void FRigVMExtendedExecuteContext::MarkOperandForDebugging(const FRigVMOperand& InOperand, bool bEnableDebugging)
+{
+	const FRigVMOperand KeyOperand(InOperand.GetMemoryType(), InOperand.GetRegisterIndex(), INDEX_NONE /* remove register offset */);
+	if (bEnableDebugging && OperandToDebugRegister.Contains(KeyOperand))
+	{
+		DebuggedOperands.Add(KeyOperand);
+	}
+	else
+	{
+		DebuggedOperands.Remove(KeyOperand);
+	}
+}
+
+void FRigVMExtendedExecuteContext::UnmarkOperandForDebugging(const FRigVMOperand& InOperand)
+{
+	MarkOperandForDebugging(InOperand, false);
+}
+
+void FRigVMExtendedExecuteContext::MarkAllOperandsForDebugging(bool bEnableDebugging)
+{
+	if (bEnableDebugging)
+	{
+		// if the count matches we'll assume for now that it's already mapped.
+		if (DebuggedOperands.Num() == OperandToDebugRegister.Num())
+		{
+			return;
+		}
+		
+		DebuggedOperands.Reset();
+		DebuggedOperands.Reserve(OperandToDebugRegister.Num());
+		OperandToDebugRegister.GetKeys(DebuggedOperands);
+	}
+	else
+	{
+		DebuggedOperands.Reset();
+	}
+}
+
+void FRigVMExtendedExecuteContext::UnmarkAllOperandsForDebugging()
+{
+	DebuggedOperands.Reset();
 }

@@ -3,45 +3,17 @@
 #include "MuCO/CustomizableObjectInstanceUsage.h"
 #include "MuCO/CustomizableObjectInstanceUsagePrivate.h"
 
-#include "MuCO/CustomizableSkeletalComponent.h"
+#include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
-#include "MuCO/UnrealPortabilityHelpers.h"
-#include "MuCO/CustomizableSkeletalComponentPrivate.h"
-#include "AnimationRuntime.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
-#include "Engine/SkinnedAssetCommon.h"
-#include "Engine/World.h"
-#include "GameFramework/Pawn.h"
-#include "Materials/MaterialInstanceDynamic.h"
-#include "MuCO/CustomizableObject.h"
-#include "MuCO/ICustomizableObjectModule.h"
-#include "Rendering/SkeletalMeshRenderData.h"
-#include "UObject/ObjectSaveContext.h"
-#include "Stats/Stats.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectInstanceUsage)
 
 
 void UCustomizableObjectInstanceUsagePrivate::Callbacks()
 {
-	for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
-	{
-		Extension->OnCustomizableObjectInstanceUsageUpdated(*GetPublic());
-	}
-	
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetCustomizableSkeletalComponent())
-	{
-		CustomizableSkeletalComponent->UpdatedDelegate.ExecuteIfBound();
-
-		if (GetPublic()->UpdatedDelegate.IsBound() && CustomizableSkeletalComponent->UpdatedDelegate.IsBound())
-		{
-			UE_LOG(LogMutable, Error, TEXT("The UpdatedDelegate is bound both in the UCustomizableObjectInstanceUsage and in its parent CustomizableSkeletalComponent. Only one should be bound."));
-			ensure(false);
-		}
-	}
-	
 	GetPublic()->UpdatedDelegate.ExecuteIfBound();
 }
 
@@ -52,102 +24,107 @@ UCustomizableObjectInstanceUsage::UCustomizableObjectInstanceUsage()
 }
 
 
-void UCustomizableObjectInstanceUsage::SetCustomizableObjectInstance(UCustomizableObjectInstance* CustomizableObjectInstance)
+void UCustomizableObjectInstanceUsage::PostDuplicate(bool bDuplicateForPIE)
 {
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	if (UsedCustomizableObjectInstance)
 	{
-		CustomizableSkeletalComponent->CustomizableObjectInstance = CustomizableObjectInstance;
+		UsedCustomizableObjectInstance->GetPrivate()->RegisterCustomizableObjectInstanceUsage(*this);
 	}
-	else
+}
+
+void UCustomizableObjectInstanceUsage::PostLoad()
+{
+	Super::PostLoad();
+
+	if (UsedCustomizableObjectInstance)
 	{
-		UsedCustomizableObjectInstance = CustomizableObjectInstance;
+		UsedCustomizableObjectInstance->GetPrivate()->RegisterCustomizableObjectInstanceUsage(*this);
+	}
+}
+
+void UCustomizableObjectInstanceUsage::BeginDestroy()
+{
+	if (UsedCustomizableObjectInstance)
+	{
+		UsedCustomizableObjectInstance->GetPrivate()->UnregisterCustomizableObjectInstanceUsage(*this);
+	}
+
+	Super::BeginDestroy();
+}
+
+#if WITH_EDITOR
+void UCustomizableObjectInstanceUsage::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.Property == nullptr)
+	{
+		return;
+	}
+
+	if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UCustomizableObjectInstanceUsage, UsedCustomizableObjectInstance))
+	{
+		UCustomizableObjectInstance* Instance = UsedCustomizableObjectInstance;
+		UsedCustomizableObjectInstance = OldCustomizableObjectInstance.Get(true);
+		SetCustomizableObjectInstance(Instance);
+	}
+	else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UCustomizableObjectInstanceUsage, UsedComponentName))
+	{
+		SetComponentName(UsedComponentName);
+	}
+	else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UCustomizableObjectInstanceUsage, bUsedSkipSetReferenceSkeletalMesh))
+	{
+		SetSkipSetReferenceSkeletalMesh(bUsedSkipSetReferenceSkeletalMesh);
+	}
+	else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UCustomizableObjectInstanceUsage, bUsedSkipSetSkeletalMeshOnAttach))
+	{
+		SetSkipSetSkeletalMeshOnAttach(bUsedSkipSetSkeletalMeshOnAttach);
+	}
+}
+#endif
+
+void UCustomizableObjectInstanceUsage::SetCustomizableObjectInstance(UCustomizableObjectInstance* InCustomizableObjectInstance)
+{
+	if (UsedCustomizableObjectInstance != InCustomizableObjectInstance)
+	{
+		if (UsedCustomizableObjectInstance)
+		{
+			UsedCustomizableObjectInstance->GetPrivate()->UnregisterCustomizableObjectInstanceUsage(*this);
+		}
+
+		UsedCustomizableObjectInstance = InCustomizableObjectInstance;
+
+		if (IsValid(UsedCustomizableObjectInstance))
+		{
+			UsedCustomizableObjectInstance->GetPrivate()->RegisterCustomizableObjectInstanceUsage(*this);
+		}
+
+#if WITH_EDITOR
+		OldCustomizableObjectInstance = MakeWeakObjectPtr(UsedCustomizableObjectInstance);
+#endif
 	}
 }
 
 
 UCustomizableObjectInstance* UCustomizableObjectInstanceUsage::GetCustomizableObjectInstance() const
 {
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
-	{
-		return CustomizableSkeletalComponent->CustomizableObjectInstance;
-	}
-	else
-	{
-		return UsedCustomizableObjectInstance;
-	}
-}
-
-
-void UCustomizableObjectInstanceUsage::SetComponentIndex(int32 ComponentIndex)
-{
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
-	{
-		CustomizableSkeletalComponent->ComponentIndex = ComponentIndex;
-	}
-	else
-	{
-		UsedComponentIndex = ComponentIndex;
-	}
-}
-
-
-int32 UCustomizableObjectInstanceUsage::GetComponentIndex() const
-{
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
-	{
-		return CustomizableSkeletalComponent->ComponentIndex;
-	}
-	else
-	{
-		return UsedComponentIndex;
-	}
+	return UsedCustomizableObjectInstance;
 }
 
 
 void UCustomizableObjectInstanceUsage::SetComponentName(const FName& Name)
 {
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
-	{
-		CustomizableSkeletalComponent->SetComponentName(Name);
-	}
-	else
-	{
-		UsedComponentIndex = INDEX_NONE;
-		UsedComponentName = Name;
-	}
+	UsedComponentName = Name;
 }
 
 
 FName UCustomizableObjectInstanceUsage::GetComponentName() const
 {
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
-	{
-		return CustomizableSkeletalComponent->GetComponentName();
-	}
-	else
-	{
-		if (UsedComponentIndex == INDEX_NONE)
-		{
-			return UsedComponentName;	
-		}
-		else
-		{
-			return FName(FString::FromInt(UsedComponentIndex));
-		}
-	}
+	return UsedComponentName;
 }
 
-
-UCustomizableSkeletalComponent* UCustomizableObjectInstanceUsagePrivate::GetCustomizableSkeletalComponent() const
-{
-	UObject* Outer = GetPublic()->GetOuter(); // UCustomizableSkeletalComponentPrivate
-	if (!Outer)
-	{
-		return nullptr;
-	}
-
-	return Cast<UCustomizableSkeletalComponent>(Outer->GetOuter());
-}
 
 UCustomizableObjectInstanceUsage* UCustomizableObjectInstanceUsagePrivate::GetPublic()
 {
@@ -169,53 +146,19 @@ const UCustomizableObjectInstanceUsage* UCustomizableObjectInstanceUsagePrivate:
 
 void UCustomizableObjectInstanceUsage::SetSkipSetReferenceSkeletalMesh(bool bSkip)
 {
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
-	{
-		CustomizableSkeletalComponent->SetSkipSetReferenceSkeletalMesh(bSkip);
-	}
-	else
-	{
-		bUsedSkipSetReferenceSkeletalMesh = bSkip;
-	}
+	bUsedSkipSetReferenceSkeletalMesh = bSkip;
 }
 
 
 bool UCustomizableObjectInstanceUsage::GetSkipSetReferenceSkeletalMesh() const
 {
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
-	{
-		return CustomizableSkeletalComponent->GetSkipSetReferenceSkeletalMesh();
-	}
-	else
-	{
-		return bUsedSkipSetReferenceSkeletalMesh;
-	}
+	return bUsedSkipSetReferenceSkeletalMesh;
 }
 
 
 void UCustomizableObjectInstanceUsage::SetSkipSetSkeletalMeshOnAttach(bool bSkip)
 {
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
-	{
-		CustomizableSkeletalComponent->SetSkipSetSkeletalMeshOnAttach(bSkip);
-	}
-	else
-	{
-		bUsedSkipSetSkeletalMeshOnAttach = bSkip;
-	}
-}
-
-
-bool UCustomizableObjectInstanceUsage::GetSkipSetSkeletalMeshOnAttach() const
-{
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
-	{
-		return CustomizableSkeletalComponent->GetSkipSetReferenceSkeletalMesh();
-	}
-	else
-	{
-		return bUsedSkipSetSkeletalMeshOnAttach;
-	}
+	bUsedSkipSetSkeletalMeshOnAttach = bSkip;
 }
 
 
@@ -224,26 +167,24 @@ void UCustomizableObjectInstanceUsage::AttachTo(USkeletalMeshComponent* Skeletal
 	if (IsValid(SkeletalMeshComponent))
 	{
 		UsedSkeletalMeshComponent = SkeletalMeshComponent;
+		GetPrivate()->bIsNetModeDedicatedServer = SkeletalMeshComponent->IsNetMode(NM_DedicatedServer);
 	}
 	else
 	{
 		UsedSkeletalMeshComponent = nullptr;
+		GetPrivate()->bIsNetModeDedicatedServer = false;
 	}
 
-	if (!GetSkipSetSkeletalMeshOnAttach())
+	if (!bUsedSkipSetSkeletalMeshOnAttach)
 	{
-		GetPrivate()->bPendingSetSkeletalMesh = true;
+		GetPrivate()->bPendingSetReferenceSkeletalMesh = true;
 	}
 }
 
 
 USkeletalMeshComponent* UCustomizableObjectInstanceUsage::GetAttachParent() const
 {
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
-	{
-		return Cast<USkeletalMeshComponent>(CustomizableSkeletalComponent->GetAttachParent());
-	}
-	else if(UsedSkeletalMeshComponent.IsValid())
+	if(UsedSkeletalMeshComponent.IsValid())
 	{
 		return UsedSkeletalMeshComponent.Get();
 	}
@@ -266,62 +207,29 @@ USkeletalMesh* UCustomizableObjectInstanceUsagePrivate::GetAttachedSkeletalMesh(
 
 	if (Parent)
 	{
-		return UE_MUTABLE_GETSKELETALMESHASSET(Parent);
+		return Parent->GetSkeletalMeshAsset();
 	}
 
 	return nullptr;
 }
 
 
-void UCustomizableObjectInstanceUsage::UpdateSkeletalMeshAsync(bool bNeverSkipUpdate, bool bIgnoreCloseDist, bool bForceHighPriority)
+void UCustomizableObjectInstanceUsage::UpdateSkeletalMeshAsync(bool bNeverSkipUpdate_DEPRECATED, bool bIgnoreCloseDist_DEPRECATED, bool bForceHighPriority)
 {
-	UCustomizableObjectInstance* CustomizableObjectInstance = GetCustomizableObjectInstance();
-
-	if (CustomizableObjectInstance)
+	if (UsedCustomizableObjectInstance)
 	{
-		CustomizableObjectInstance->UpdateSkeletalMeshAsync(bIgnoreCloseDist, bForceHighPriority);
+		UsedCustomizableObjectInstance->UpdateSkeletalMeshAsync(bIgnoreCloseDist_DEPRECATED, bForceHighPriority);
 	}
 }
 
 
-void UCustomizableObjectInstanceUsage::UpdateSkeletalMeshAsyncResult(FInstanceUpdateDelegate Callback, bool bIgnoreCloseDist, bool bForceHighPriority)
+void UCustomizableObjectInstanceUsage::UpdateSkeletalMeshAsyncResult(FInstanceUpdateDelegate Callback, bool bIgnoreCloseDist_DEPRECATED, bool bForceHighPriority)
 {
-	UCustomizableObjectInstance* CustomizableObjectInstance = GetCustomizableObjectInstance();
-
-	if (CustomizableObjectInstance)
+	if (UsedCustomizableObjectInstance)
 	{
-		CustomizableObjectInstance->UpdateSkeletalMeshAsyncResult(Callback, bIgnoreCloseDist, bForceHighPriority);
+		UsedCustomizableObjectInstance->UpdateSkeletalMeshAsyncResult(Callback, bIgnoreCloseDist_DEPRECATED, bForceHighPriority);
 	}
 }
-
-
-#if WITH_EDITOR
-void UCustomizableObjectInstanceUsagePrivate::UpdateDistFromComponentToLevelEditorCamera(const FVector& CameraPosition)
-{
-	// We want instances in the editor to be generated
-	if (!GetWorld() || GetWorld()->WorldType != EWorldType::Editor)
-	{
-		return;
-	}
-
-	UCustomizableObjectInstance* CustomizableObjectInstance = GetPublic()->GetCustomizableObjectInstance();
-
-	if (CustomizableObjectInstance)
-	{
-		USkeletalMeshComponent* SkeletalMeshComponent = GetPublic()->GetAttachParent();
-		AActor* ParentActor = SkeletalMeshComponent ? SkeletalMeshComponent->GetAttachmentRootActor() : nullptr;
-		if (ParentActor && ParentActor->IsValidLowLevel())
-		{
-			// update distance to camera and set the instance as being used by a component
-			CustomizableObjectInstance->GetPrivate()->SetCOInstanceFlags(UsedByComponent);
-
-			float SquareDist = FVector::DistSquared(CameraPosition, ParentActor->GetActorLocation());
-			CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer = 
-				FMath::Min(SquareDist, CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer);
-		}
-	}
-}
-#endif
 
 
 UCustomizableObjectInstanceUsagePrivate* UCustomizableObjectInstanceUsage::GetPrivate()
@@ -334,76 +242,3 @@ const UCustomizableObjectInstanceUsagePrivate* UCustomizableObjectInstanceUsage:
 {
 	return Private;
 }
-
-
-void UCustomizableObjectInstanceUsagePrivate::UpdateDistFromComponentToPlayer(const AActor* ViewCenter, const bool bForceEvenIfNotBegunPlay)
-{
-	UCustomizableObjectInstance* CustomizableObjectInstance = GetPublic()->GetCustomizableObjectInstance();
-
-	if (CustomizableObjectInstance)
-	{
-		USkeletalMeshComponent* SkeletalMeshComponent = GetPublic()->GetAttachParent();
-		AActor* ParentActor = SkeletalMeshComponent ? SkeletalMeshComponent->GetAttachmentRootActor() : nullptr;
-		
-		CustomizableObjectInstance->SetIsPlayerOrNearIt(false);
-
-		if (ParentActor && ParentActor->IsValidLowLevel())
-		{
-			if (ParentActor->HasActorBegunPlay() || bForceEvenIfNotBegunPlay)
-			{
-				float SquareDist = FLT_MAX;
-
-				if (ViewCenter && ViewCenter->IsValidLowLevel())
-				{
-					APawn* Pawn = Cast<APawn>(ParentActor);
-					bool bIsPlayer = Pawn ? Pawn->IsPlayerControlled() : false;
-					CustomizableObjectInstance->SetIsPlayerOrNearIt(bIsPlayer);
-
-					if (bIsPlayer)
-					{
-						SquareDist = -0.01f; // Negative value to give the player character more priority than any other character
-					}
-					else
-					{
-						SquareDist = FVector::DistSquared(ViewCenter->GetActorLocation(), ParentActor->GetActorLocation());
-					}
-				}
-				else if (bForceEvenIfNotBegunPlay)
-				{
-					SquareDist = -0.01f; // This is a manual update before begin play and the creation of the pawn, so it should probably be high priority
-					CustomizableObjectInstance->GetPrivate()->LastMinSquareDistFromComponentToPlayer = FMath::Min(SquareDist, CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer);
-				}
-				else
-				{
-					SquareDist = 0.f; // This a mutable tick before begin play and the creation of the pawn, so it should have a definite and high priority but less than a manual update
-					CustomizableObjectInstance->GetPrivate()->LastMinSquareDistFromComponentToPlayer = FMath::Min(SquareDist, CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer);
-				}
-
-				CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer = FMath::Min(SquareDist, CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer);
-				CustomizableObjectInstance->SetIsBeingUsedByComponentInPlay(true);
-
-				if (CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer == SquareDist)
-				{
-					CustomizableObjectInstance->GetPrivate()->NearestToActor = GetPublic();
-					CustomizableObjectInstance->GetPrivate()->NearestToViewCenter = ViewCenter;
-				}
-			}
-		}
-	}
-}
-
-
-bool UCustomizableObjectInstanceUsagePrivate::IsNetMode(ENetMode InNetMode) const
-{
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetCustomizableSkeletalComponent())
-	{
-		return CustomizableSkeletalComponent->IsNetMode(InNetMode);
-	}
-	else if (GetPublic()->UsedSkeletalMeshComponent.IsValid())
-	{
-		return GetPublic()->UsedSkeletalMeshComponent->IsNetMode(InNetMode);
-	}
-
-	return false;
-}
-

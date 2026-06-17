@@ -17,7 +17,6 @@
 #include "LiveLinkPreset.h"
 #include "LiveLinkPresetTypes.h"
 #include "Roles/LiveLinkTransformRole.h"
-#include "Render/Viewport/IDisplayClusterViewportManager.h"
 
 #include "ICVFXTestControllerAutoTest.generated.h"
 
@@ -28,7 +27,7 @@ enum class EICVFXAutoTestState : uint8
 {
 	InitialLoad,
 	Soak,
-	TraverseTestLocations ,
+	TraverseTestLocations,
 	Finished,
 	Shutdown,
 
@@ -105,101 +104,9 @@ public:
 		return InnerGPUIndex.load();
 	}
 
-	void InitializeLiveLink() const
-	{
-		if (DisplayClusterActor)
-		{
-			ULiveLinkPreset* LLPreset = LoadObject<ULiveLinkPreset>(NULL, TEXT("/ICVFXTesting/AutomationPreset"));
-			check(LLPreset);
-
-			UDisplayClusterICVFXCameraComponent* Component = DisplayClusterActor->FindComponentByClass<UDisplayClusterICVFXCameraComponent>();
-			if (ACineCameraActor* CameraActor = Component->GetCameraSettingsICVFX().ExternalCameraActor.Get())
-			{
-				ULiveLinkComponentController* LiveLinkComponentController = NewObject<ULiveLinkComponentController>(CameraActor);
-				LiveLinkComponentController->bUpdateInEditor = true;
-				LiveLinkComponentController->bEvaluateLiveLink = true;
-
-
-				CameraActor->AddInstanceComponent(LiveLinkComponentController);
-				LiveLinkComponentController->RegisterComponentWithWorld(CameraActor->GetWorld());
-
-				FName LLVirtualSubjectName;
-				if (LLPreset->GetSubjectPresets().Num())
-				{
-					LLVirtualSubjectName = LLPreset->GetSubjectPresets()[0].Key.SubjectName.Name;
-				}
-
-				LLPreset->ApplyToClientLatent([LiveLinkComponentController, LLVirtualSubjectName, CameraActor](bool bSuccess)
-				{
-					if (bSuccess)
-					{
-						FLiveLinkSubjectRepresentation SubjectRepresentation;
-						SubjectRepresentation.Role = ULiveLinkTransformRole::StaticClass();
-						SubjectRepresentation.Subject = LLVirtualSubjectName;
-
-						LiveLinkComponentController->SetSubjectRepresentation(SubjectRepresentation);
-						LiveLinkComponentController->SetControlledComponent(ULiveLinkTransformRole::StaticClass(), CameraActor->GetCineCameraComponent());
-
-						if (TObjectPtr<ULiveLinkControllerBase>* Controller = LiveLinkComponentController->ControllerMap.Find(ULiveLinkTransformRole::StaticClass()))
-						{
-							if (ULiveLinkTransformController* TransformController = Cast<ULiveLinkTransformController>(*Controller))
-							{
-								TransformController->TransformData.bUseLocation = false;
-							}
-						}
-					}
-				});
-			}
-		}
-	}
-
-	void UpdateInnerGPUIndex()
-	{
-		TArray<UDisplayClusterICVFXCameraComponent*> CameraComponents;
-		ADisplayClusterRootActor* RootActor = Cast<ADisplayClusterRootActor>(DisplayClusterActor);
-		constexpr bool bIncludeChildActors = false;
-		RootActor->GetComponents<UDisplayClusterICVFXCameraComponent>(CameraComponents, bIncludeChildActors);
-
-		UWorld* CurrentWorld = RootActor->GetWorld();
-
-		for (UDisplayClusterICVFXCameraComponent* CameraComponent : CameraComponents)
-		{
-			CameraComponent->CameraSettings.RenderSettings.AdvancedRenderSettings.GPUIndex = GetInnerGPUIndex();
-		}
-
-		if (IDisplayClusterViewportManager* ViewportManager = RootActor->GetViewportManager())
-		{
-			const FString NodeId = IDisplayCluster::Get().GetClusterMgr()->GetNodeId();
-			const EDisplayClusterRenderFrameMode RenderMode = EDisplayClusterRenderFrameMode::Mono;
-
-			ViewportManager->GetConfiguration().UpdateConfigurationForClusterNode(RenderMode, CurrentWorld, NodeId);
-		}
-	}
-
-	void UpdateTestLocations()
-	{
-		UClass* TestLocationClass = AICVFXTestLocation::StaticClass();
-
-		TestLocations.Reset();
-
-		for (TActorIterator<AActor> ItActor = TActorIterator<AActor>(GetWorld(), TestLocationClass); ItActor; ++ItActor)
-		{
-			TestLocations.Add(*ItActor);
-		}
-
-		if (TestLocations.Num())
-		{
-			UE_LOG(LogICVFXTest, Display, TEXT("Found %d test locations."), TestLocations.Num());
-		}
-		else
-		{
-			UE_LOG(LogICVFXTest, Display, TEXT("Could not find test locations, defaulting to display cluster position."));
-			// Todo: If no uobject path passed to us, default on the first display cluster actor we find?
-			TestLocations.Add(DisplayClusterActor);
-		}
-
-		SetTestLocations(TestLocations);
-	}
+	void InitializeLiveLink();
+	void UpdateInnerGPUIndex();
+	void UpdateTestLocations();
 
 protected:
 	virtual void OnInit() override;
@@ -210,7 +117,8 @@ protected:
 public:
 	float TimePerTestLocation = 60.f;
 	double TimeAtTestLocation = 0.0;
-	AActor* DisplayClusterActor = nullptr;
+	TObjectPtr<AActor> DisplayClusterActor = nullptr;
+
 private:
 	virtual void UnbindAllDelegates() override;
 

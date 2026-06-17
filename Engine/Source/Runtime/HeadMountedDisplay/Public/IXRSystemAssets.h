@@ -18,7 +18,7 @@ class IXRSystemAssets : public IModularFeature, public IXRSystemIdentifier
 public:
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("XRSystemAssets"));
+		static FName FeatureName = FName("XRSystemAssets");
 		return FeatureName;
 	}
 

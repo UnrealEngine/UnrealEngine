@@ -44,13 +44,11 @@ FActorDesc::FActorDesc(const FWorldPartitionActorDescInstance& InActorDesc)
 	bIsSpatiallyLoaded = InActorDesc.GetIsSpatiallyLoaded();
 	bActorIsEditorOnly = InActorDesc.GetActorIsEditorOnly();
 	ActorPackage = InActorDesc.GetActorPackage();
-	if (InActorDesc.IsUsingDataLayerAsset())
+
+	DataLayerAssets.Reserve(InActorDesc.GetDataLayers().Num());
+	for (FName DataLayerAssetPath : InActorDesc.GetDataLayers())
 	{
-		DataLayerAssets.Reserve(InActorDesc.GetDataLayers().Num());
-		for (FName DataLayerAssetPath : InActorDesc.GetDataLayers())
-		{
-			DataLayerAssets.Add(FSoftObjectPath(DataLayerAssetPath.ToString()));
-		}
+		DataLayerAssets.Add(FSoftObjectPath(DataLayerAssetPath.ToString()));
 	}
 	
 	ActorPath = *InActorDesc.GetActorSoftPath().ToString();
@@ -288,4 +286,9 @@ bool UWorldPartitionBlueprintLibrary::GetActorDescsForActors(const TArray<AActor
 UDataLayerManager* UWorldPartitionBlueprintLibrary::GetDataLayerManager(class UObject* WorldContextObject)
 {
 	return UDataLayerManager::GetDataLayerManager(WorldContextObject);
+}
+
+UDataLayerManager* UWorldPartitionBlueprintLibrary::GetDataLayerManagerForObject(class UObject* Object)
+{
+	return UDataLayerManager::GetDataLayerManager(Object);
 }

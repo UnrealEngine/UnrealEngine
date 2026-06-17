@@ -5,6 +5,7 @@
 #include "Algo/Sort.h"
 #include "AssetRegistryPrivate.h"
 #include "AssetRegistry/AssetRegistryState.h"
+#include "Serialization/MemoryHasher.h"
 
 #ifndef ASSET_REGISTRY_LOAD_NAMES_IN_ORDER
 #define ASSET_REGISTRY_LOAD_NAMES_IN_ORDER 0
@@ -90,9 +91,7 @@ static void LoadBundleEntriesOldVersion(FArchive& Ar, TArray<FAssetBundleEntry>&
 				FString SubPathString;
 				Ar << SubPathString;
 			
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				Path = FTopLevelAssetPath(AssetPathName);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				Path = FTopLevelAssetPath(AssetPathName.ToString());
 			}
 		}
 		else
@@ -222,11 +221,17 @@ FAssetRegistryWriter::~FAssetRegistryWriter()
 {
 	// Save store data and collect FNames
 	int64 BodySize = MemWriter.TotalSize();
+	UE::AssetRegistry::AlignPosInArchive(MemWriter);	// make sure the data before store leaves it in the aligned position
+	int64 StoreStart = MemWriter.TotalSize();
 	SaveStore(Tags.Finalize(), *this);
 
 	// Save in load-friendly order - names, store then body / tag maps
 	SaveNameBatch(FlattenIndex(Names), TargetAr);
-	TargetAr.Serialize(MemWriter.GetData() + BodySize, MemWriter.TotalSize() - BodySize);
+
+	// make sure the Store is aligned
+	UE::AssetRegistry::AlignPosInArchive(TargetAr);
+	TargetAr.Serialize(MemWriter.GetData() + StoreStart, MemWriter.TotalSize() - StoreStart);
+	// Body does not need to be aligned because we copy all the data out of it rather than pointing to its memory-mapped position
 	TargetAr.Serialize(MemWriter.GetData(), BodySize);
 }
 
@@ -261,7 +266,10 @@ void FAssetRegistryWriter::SerializeTagsAndBundles(const FAssetData& Out)
 
 #endif
 
-FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner, int32 NumWorkers, FAssetRegistryHeader Header)
+FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner,
+	TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile,
+	const FixedTagPrivate::FWeakStorePtr& PreviousLoadedStore,
+	int32 NumWorkers, FAssetRegistryHeader Header)
 	: FArchiveProxy(Inner)
 {
 	check(IsLoading());
@@ -269,31 +277,54 @@ FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner, int32 NumWorkers, FA
 	SetFilterEditorOnly(Header.bFilterEditorOnlyData);
 	FArchive::SetFilterEditorOnly(Header.bFilterEditorOnlyData); // Workaround for bug in FArchiveProxy
 
-	// Use parallel loading if requested and available; the parallel path is only for latest version
-	if (NumWorkers > 0 && Header.Version == FAssetRegistryVersion::LatestVersion)
+	// Load older versions for compatibility
+	if (UNLIKELY(Header.Version < FAssetRegistryVersion::MemoryMappedTagDataStore))
 	{
-		ENameBatchLoadingFlags LoadingFlags = ENameBatchLoadingFlags::None;
-#if ASSET_REGISTRY_LOAD_NAMES_IN_ORDER
-		LoadingFlags |= ENameBatchLoadingFlags::RespectOrder;
-#endif
-		TFunction<TArray<FDisplayNameEntryId> ()> GetFutureNames = LoadNameBatchAsync(*this, NumWorkers, LoadingFlags);
-
-		FixedTagPrivate::FAsyncStoreLoader StoreLoader;
-		Task = StoreLoader.ReadInitialDataAndKickLoad(*this, NumWorkers, Header.Version);
-		
-		Names = GetFutureNames();
-		Tags = StoreLoader.LoadFinalData(*this, Header.Version);
+		Names = LoadNameBatch(Inner, ENameBatchLoadingFlags::RespectOrder);
+		Tags = FixedTagPrivate::LoadStore(*this, Header.Version, nullptr);
 	}
 	else
 	{
-		Names = LoadNameBatch(Inner, ENameBatchLoadingFlags::RespectOrder);
-		Tags = FixedTagPrivate::LoadStore(*this, Header.Version);
+		TRefCountPtr<const FixedTagPrivate::FStore> PreviousStore = PreviousLoadedStore.Pin();
+		if (NumWorkers > 0 && !PreviousStore) // Multithreaded loading does not yet support PreviousStore
+		{
+			ENameBatchLoadingFlags LoadingFlags = ENameBatchLoadingFlags::None;
+#if ASSET_REGISTRY_LOAD_NAMES_IN_ORDER
+			LoadingFlags |= ENameBatchLoadingFlags::RespectOrder;
+#endif
+			TFunction<TArray<FDisplayNameEntryId> ()> GetFutureNames = LoadNameBatchAsync(*this, NumWorkers, LoadingFlags);
+
+			FixedTagPrivate::FAsyncStoreLoader StoreLoader;
+			StoreLoader.SetStoreBackingFile(InBackingFile);
+			Task = StoreLoader.ReadInitialDataAndKickLoad(*this, NumWorkers, Header.Version);
+		
+			Names = GetFutureNames();
+			Tags = StoreLoader.LoadFinalData(*this, Header.Version);
+		}
+		else
+		{
+			Names = LoadNameBatch(Inner, ENameBatchLoadingFlags::RespectOrder);
+			if (PreviousStore)
+			{
+				Tags = MoveTemp(PreviousStore);
+				FixedTagPrivate::SkipBytesStore(*this, Header.Version);
+			}
+			else
+			{
+				Tags = FixedTagPrivate::LoadStore(*this, Header.Version, InBackingFile);
+			}
+		}
 	}
 }
 
 FAssetRegistryReader::~FAssetRegistryReader()
 {
 	WaitForTasks();
+}
+
+const TRefCountPtr<const FixedTagPrivate::FStore>& FAssetRegistryReader::GetTags() const
+{
+	return Tags;
 }
 
 void FAssetRegistryReader::WaitForTasks()
@@ -319,7 +350,14 @@ FArchive& FAssetRegistryReader::operator<<(FName& Out)
 		*this << Number;
 	}
 
-	Out = Names[Index].ToName(Number);
+	if (Index >= (uint32) Names.Num())
+	{
+		SetError();
+	}
+	else
+	{
+		Out = Names[Index].ToName(Number);
+	}
 
 	return *this;
 }
@@ -415,7 +453,9 @@ bool FAssetRegistryTagSerializationTest::RunTest(const FString& Parameters)
 	{
 		FMemoryReader DataReader(Data);
 		FAssetRegistryHeader Header;
-		FAssetRegistryReader RegistryReader(DataReader, 0, Header);
+		FAssetRegistryReader RegistryReader(DataReader, nullptr, FixedTagPrivate::FWeakStorePtr(), 0, Header);
+		RegistryReader.WaitForTasks();
+
 		for (FAssetDataTagMapSharedView& FixedMap : FixedMaps)
 		{
 			FixedMap = LoadTags(RegistryReader);
@@ -428,7 +468,8 @@ bool FAssetRegistryTagSerializationTest::RunTest(const FString& Parameters)
 	{
 		FMemoryReader DataReader(Data);
 		FAssetRegistryHeader Header;
-		FAssetRegistryReader RegistryReader(DataReader, 0, Header);
+		FAssetRegistryReader RegistryReader(DataReader, nullptr, FixedTagPrivate::FWeakStorePtr(), 0, Header);
+		RegistryReader.WaitForTasks();
 
 		for (const FAssetDataTagMapSharedView& FixedMap1 : FixedMaps)
 		{

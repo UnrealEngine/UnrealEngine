@@ -31,7 +31,7 @@ namespace CommonUIUtils
 	{
 		const FCommonInputKeyBrushConfiguration* DisplayConfig = InInputBrushDataMap.FindByPredicate([&InKey](const FCommonInputKeyBrushConfiguration& KeyBrushPair) -> bool
 		{
-			return KeyBrushPair.Key == InKey;
+			return KeyBrushPair.Key.IsSameResolvedKey(InKey);
 		});
 
 		if (DisplayConfig)
@@ -57,7 +57,11 @@ namespace CommonUIUtils
 			{
 				for (const FKey& Key : InKeys)
 				{
-					if (!KeyBrushPair.Keys.Contains(Key))
+					const bool bContainsKey = KeyBrushPair.Keys.ContainsByPredicate([Key](const FKey& BrushKey)
+					{
+						return BrushKey.IsSameResolvedKey(Key);
+					});
+					if (!bContainsKey)
 					{
 						return false;
 					}
@@ -524,7 +528,7 @@ const TArray<FName>& FCommonInputPlatformBaseData::GetRegisteredPlatforms()
 FName FCommonInputBase::GetCurrentPlatformName()
 {
 #if defined(UE_COMMONINPUT_PLATFORM_TYPE)
-	return FName(PREPROCESSOR_TO_STRING(UE_COMMONINPUT_PLATFORM_TYPE));
+	return FName(UE_STRINGIZE(UE_COMMONINPUT_PLATFORM_TYPE));
 #else
 	return FCommonInputDefaults::PlatformPC;
 #endif

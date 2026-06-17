@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public CameraCalibrationCore(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// Note: For now, avoid adding OpenCVHelper/OpenCV as a dependency until a server dependency issue is resolved.
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{

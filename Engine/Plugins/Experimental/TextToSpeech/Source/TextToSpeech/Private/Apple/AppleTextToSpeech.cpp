@@ -2,6 +2,8 @@
 #include "Apple/AppleTextToSpeech.h"
 #include "GenericPlatform/TextToSpeechBase.h"
 #include "TextToSpeechLog.h"
+#include "Apple/AppleStringUtils.h"
+#include "Apple/ScopeAutoreleasePool.h"
 
 #if PLATFORM_MAC
 #include "Mac/CocoaThread.h"
@@ -13,6 +15,8 @@
 #include "IOS/IOSAppDelegate.h"
 #import <UIKit/UIKit.h>
 #endif
+
+#include "Apple/AppleMemoryObject.h"
 
 // #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
@@ -95,10 +99,10 @@ void FAppleTextToSpeech::Speak(const FString& InStringToSpeak)
 {
 	if (IsActive())
 	{
-		UE_LOG(LogTextToSpeech, Verbose, TEXT("Apple TTS speak requested."));
+		UE_LOGF(LogTextToSpeech, Verbose, "Apple TTS speak requested.");
 		if (!InStringToSpeak.IsEmpty())
 		{
-			UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("String to speak: %s"), *InStringToSpeak);
+			UE_LOGF(LogTextToSpeech, VeryVerbose, "String to speak: %ls", *InStringToSpeak);
 			if (IsSpeaking())
 			{
 				StopSpeaking();
@@ -133,7 +137,7 @@ void FAppleTextToSpeech::StopSpeaking()
 			[SpeechSynthesizer stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
 		}
 		bIsSpeaking = false;
-		UE_LOG(LogTextToSpeech, Verbose, TEXT("Apple TTS stopped speaking."));
+		UE_LOGF(LogTextToSpeech, Verbose, "Apple TTS stopped speaking.");
 	}
 }
 
@@ -202,7 +206,7 @@ void FAppleTextToSpeech::OnActivated()
 #endif
 	});
 
-	UE_LOG(LogTextToSpeech, Verbose, TEXT("Apple TTS activated."));
+	UE_LOGF(LogTextToSpeech, Verbose, "Apple TTS activated.");
 }
 
 void FAppleTextToSpeech::OnDeactivated()
@@ -220,7 +224,7 @@ void FAppleTextToSpeech::OnDeactivated()
 		checkf(SpeechSynthesizer, TEXT("Deactivating Apple TTS with null speech synthesizer. Speech synthesizer must be valid throughout the lifetime of the object."));
 		[SpeechSynthesizer release];
 	});
-	UE_LOG(LogTextToSpeech, Verbose, TEXT("Apple TTS deactivated."));
+	UE_LOGF(LogTextToSpeech, Verbose, "Apple TTS deactivated.");
 
 #if PLATFORM_IOS
 		// SetFeature already takes care of keeping track of the number of requests to activate/deactivate a feature

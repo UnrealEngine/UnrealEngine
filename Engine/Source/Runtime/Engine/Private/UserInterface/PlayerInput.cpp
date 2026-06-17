@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "GameFramework/PlayerInput.h"
+#include "GameFramework/PlayerInputDebugging.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Engine/World.h"
 #include "Misc/App.h"
 #include "GlobalRenderResources.h"
@@ -109,6 +111,7 @@ struct FDelegateDispatchDetails
 	FDelegateDispatchDetails(const uint32 InEventIndex, const uint32 InFoundIndex, FInputTouchUnifiedDelegate InDelegate, const FVector InLocation, const ETouchIndex::Type InFingerIndex)
 		: EventIndex(InEventIndex)
 		, FoundIndex(InFoundIndex)
+		, SourceAction(nullptr)
 		, TouchDelegate(MoveTemp(InDelegate))
 		, TouchLocation(InLocation)
 		, FingerIndex(InFingerIndex)
@@ -117,6 +120,7 @@ struct FDelegateDispatchDetails
 	FDelegateDispatchDetails(const uint32 InEventIndex, const uint32 InFoundIndex, FInputGestureUnifiedDelegate InDelegate, const float InValue)
 		: EventIndex(InEventIndex)
 		, FoundIndex(InFoundIndex)
+		, SourceAction(nullptr)
 		, GestureDelegate(MoveTemp(InDelegate))
 		, GestureValue(InValue)
 	{}
@@ -140,7 +144,7 @@ void UPlayerInput::FlushPressedKeys()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPlayerInput::FlushPressedKeys);
 
-	UE_LOG(LogPlayerInput, Verbose, TEXT("[%hs] Flush pressed keys on player input object %s"), __func__, *GetNameSafe(this));
+	UE_LOGF(LogPlayerInput, Verbose, "[%s] Flush pressed keys on player input object %ls", __func__, *GetNameSafe(this));
 	
 	APlayerController* PlayerController = GetOuterAPlayerController();
 	ULocalPlayer* LocalPlayer = PlayerController ? Cast<ULocalPlayer>(PlayerController->Player) : nullptr;
@@ -187,6 +191,10 @@ void UPlayerInput::FlushPressedKeys()
 		// Flag each key as having been flushed this frame so that we can correctly evaluate it next time
 		KeyState.bWasJustFlushed = true;
 	}
+
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+	UE::Input::FPlayerInputDebugging::BroadcastPlayerInputFlushed(this);
+#endif
 }
 
 void UPlayerInput::FlushPressedActionBindingKeys(FName ActionName)
@@ -257,7 +265,7 @@ bool UPlayerInput::InputKey(const FInputKeyParams& Params)
 {
 	if (Params.Delta.Y != 0.0 || Params.Delta.Z != 0.0)
 	{
-		UE_LOG(LogPlayerInput, Warning, TEXT("Call to the deprecated version of UPlayerInput::InputKey will no longer consider the YZ components of the input delta. Use paired key axis instead."));
+		UE_LOGF(LogPlayerInput, Warning, "Call to the deprecated version of UPlayerInput::InputKey will no longer consider the YZ components of the input delta. Use paired key axis instead.");
 	}
 	
 	FInputKeyEventArgs NewArgs(
@@ -277,7 +285,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool UPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 {
-	UE_LOG(LogPlayerInput, VeryVerbose, TEXT("[%hs] Frame: %llu %s (outer: %s) received input : Key: %s Value: %.4f Event:  %s"),
+	UE_LOGF(LogPlayerInput, VeryVerbose, "[%s] Frame: %llu %ls (outer: %ls) received input : Key: %ls Value: %.4f Event:  %ls",
 		__func__,
 		GFrameCounter,
 		*GetNameSafe(this),
@@ -328,7 +336,7 @@ bool UPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 		FKey PairedKey = Params.Key.GetPairedAxisKey();
 		if (PairedKey.IsValid())
 		{
-			//UE_LOG(LogTemp, Warning, TEXT("Spotted axis %s which is paired to %s"), *Key.GetDisplayName().ToString(), Key.GetPairedAxisKey().IsValid() ? *Key.GetPairedAxisKey().GetDisplayName().ToString() : TEXT("NONE"));
+			//UE_LOGF(LogTemp, Warning, "Spotted axis %ls which is paired to %ls", *Key.GetDisplayName().ToString(), Key.GetPairedAxisKey().IsValid() ? *Key.GetPairedAxisKey().GetDisplayName().ToString() : TEXT("NONE"));
 
 			EPairedAxis PairedAxis = Params.Key.GetPairedAxis();
 			FKeyState& PairedKeyState = KeyStateMap.FindOrAdd(PairedKey);
@@ -361,6 +369,15 @@ bool UPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 
 			// TODO: Will trigger multiple times for the paired axis key. Not desirable.
 			TestEventEdges(PairedKeyState, PairedKeyState.Value.Size());
+
+			PairedKeyState.bWasJustFlushed = false;
+		}
+
+		// Clear the flushed flag now that we've received a real OS event for this key.
+		// This mirrors the same clear in the non-analog path (see below).
+		{
+			FKeyState& KeyState = KeyStateMap.FindChecked(Params.Key);
+			KeyState.bWasJustFlushed = false;
 		}
 
 	#if !UE_BUILD_SHIPPING
@@ -471,28 +488,25 @@ bool UPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool UPlayerInput::InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex)
-{
-	// No way to get the input device from deprecated code here
-	const FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-
-	// A timestamp of 0 is invalid because we don't have any way to accurately get one here from deprecated callsites.
-	constexpr uint64 Timestamp = 0u;
-	
-	return InputTouch(DeviceId, Handle, Type, TouchLocation, Force, TouchpadIndex, Timestamp);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool UPlayerInput::InputTouch(
 		const FInputDeviceId DeviceId,
-		uint32 Handle,
-		ETouchType::Type Type,
+		const uint32 Handle,
+		const ETouchType::Type Type,
 		const FVector2D& TouchLocation,
-		float Force,
-		uint32 TouchpadIndex,
+		const float Force,
+		const uint32 TouchpadIndex,
 		const uint64 Timestamp)
 {
+	checkf(TouchpadIndex == 0, TEXT("We currently assume one touchpad in UPlayerInput::InputTouch. If this triggers, add support for multiple pads"));
+
+	return InputTouch(FTouchId(DeviceId, static_cast<ETouchIndex::Type>(Handle)), Type, TouchLocation, Force, Timestamp);
+}
+
+bool UPlayerInput::InputTouch(const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation, const float Force,
+	const uint64 Timestamp)
+{
+	using namespace UE;
+
 	// if touch disabled from the command line, consume the input and do nothing
 	static bool bTouchDisabled = FParse::Param(FCommandLine::Get(), TEXT("DisableTouch"));
 	if (bTouchDisabled)
@@ -501,30 +515,36 @@ bool UPlayerInput::InputTouch(
 	}
 
 	// get the current state of each finger
-	checkf(TouchpadIndex == 0, TEXT("We currently assume one touchpad in UPlayerInput::InputTouch. If this triggers, add support for multiple pads"));
-
-	// if the handle is out of bounds, we can't handle it
-	if (Handle >= EKeys::NUM_TOUCH_KEYS)
+	// if the index is out of bounds, we can't handle it
+	const ETouchIndex::Type TouchIndex = TouchId.GetIndex();
+	if (TouchIndex >= EKeys::NUM_TOUCH_KEYS)
 	{
 		return false;
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// update position
-	Touches[Handle].X = TouchLocation.X;
-	Touches[Handle].Y = TouchLocation.Y;
+	Touches[TouchIndex].X = TouchLocation.X;
+	Touches[TouchIndex].Y = TouchLocation.Y;
 
 	// update touched/untouched flag
 	// > 0 means that it's currently held down (anything besides an end message is held down)
-	Touches[Handle].Z = (Type == ETouchType::Ended) ? 0.0f : Force;
+	Touches[TouchIndex].Z = (Type == ETouchType::Ended) ? 0.0f : Force;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	TouchStates[TouchIndex].DeviceId = TouchId.GetDeviceId();
+	TouchStates[TouchIndex].ViewportRelativeLocation = FVector2f(TouchLocation);
+	TouchStates[TouchIndex].Pressure = (Type == ETouchType::Ended) ? 0.0f : Force;
 
 	// hook up KeyState for InputComponent
-	FKeyState& KeyState = KeyStateMap.FindOrAdd(EKeys::TouchKeys[Handle]);
+	FKeyState& KeyState = KeyStateMap.FindOrAdd(EKeys::TouchKeys[TouchIndex]);
+	FTouchState& TouchState = TouchStates[TouchIndex];
 	switch(Type)
 	{
 	case ETouchType::Began:
 		KeyState.EventAccumulator[IE_Pressed].Add(++EventCount);
 		// store current touch location paired with event id
-		TouchEventLocations.Add(EventCount, Touches[Handle]);
+		TouchEventLocations.Add(EventCount, FVector(FVector2D(TouchState.ViewportRelativeLocation), TouchState.Pressure));
 		if (KeyState.bDownPrevious == false)
 		{
 			UWorld* World = GetWorld();
@@ -537,7 +557,7 @@ bool UPlayerInput::InputTouch(
 			{
 				KeyState.EventAccumulator[IE_DoubleClick].Add(++EventCount);
 				// store current touch location paired with event id
-				TouchEventLocations.Add(EventCount, Touches[Handle]);
+				TouchEventLocations.Add(EventCount, FVector(FVector2D(TouchState.ViewportRelativeLocation), TouchState.Pressure));
 			}
 
 			// just went down
@@ -548,19 +568,24 @@ bool UPlayerInput::InputTouch(
 	case ETouchType::Ended:
 		KeyState.EventAccumulator[IE_Released].Add(++EventCount);
 		// store current touch location paired with event id
-		TouchEventLocations.Add(EventCount, Touches[Handle]);
+		TouchEventLocations.Add(EventCount, FVector(FVector2D(TouchState.ViewportRelativeLocation), TouchState.Pressure));
 		break;
 
 	default:
 		KeyState.EventAccumulator[IE_Repeat].Add(++EventCount);
 		// store current touch location paired with event id
-		TouchEventLocations.Add(EventCount, Touches[Handle]);
+		TouchEventLocations.Add(EventCount, FVector(FVector2D(TouchState.ViewportRelativeLocation), TouchState.Pressure));
 		break;
 	}
 
 	// accumulate deltas until processed next
 	KeyState.SampleCountAccumulator++;
 	KeyState.RawValueAccumulator = KeyState.Value = KeyState.RawValue = FVector(TouchLocation.X, TouchLocation.Y, 0);
+
+	// We have now processed this touch's state, so we can clear its "just flushed" flag and treat it normally.
+	// Without this, EnhancedInput mappings flagged bShouldBeIgnored during a flush stay stuck because their
+	// lifecycle clear depends on bWasJustFlushed reaching false (mirrors the InputKey/InputAxis paths).
+	KeyState.bWasJustFlushed = false;
 
 	// for now, if we have a player, assume it sucks up all touch input
 	// @todo: Here we could look for game touch zones, etc, and only return true if some non-Slate in-game zone used the touch
@@ -641,9 +666,30 @@ bool UPlayerInput::InputGesture(
 	return true;
 }
 
+bool UPlayerInput::InputGesture(const FInputKeyEventArgs& Params)
+{
+	FKeyState& KeyState = KeyStateMap.FindOrAdd(Params.Key);
+
+	KeyState.Value.X = KeyState.RawValue.X = KeyState.RawValueAccumulator.X = Params.AmountDepressed2D.X;
+	KeyState.Value.Y = KeyState.RawValue.Y = KeyState.RawValueAccumulator.Y = Params.AmountDepressed2D.Y;
+	KeyState.EventAccumulator[Params.Event].Add(++EventCount);
+
+	UE_LOGF(LogPlayerInput, VeryVerbose, "[%s] Frame: %llu %ls (outer: %ls) received gesture: Key: %ls Value: %ls Event:  %ls",
+		__func__,
+		GFrameCounter,
+		*GetNameSafe(this),
+		*GetNameSafe(GetOuter()),
+		*Params.Key.GetFName().ToString(),
+		*Params.AmountDepressed2D.ToString(),
+		UE::Input::LexToString(Params.Event));
+
+	return true;
+}
+
 void UPlayerInput::UpdatePinchStartDistance()
 {
-	GestureRecognizer.SetAnchorDistanceSquared(FVector2D(Touches[ETouchIndex::Touch1]), FVector2D(Touches[ETouchIndex::Touch2]));
+	GestureRecognizer.SetAnchorDistanceSquared(FVector2D(TouchStates[ETouchIndex::Touch1].ViewportRelativeLocation),
+		FVector2D(TouchStates[ETouchIndex::Touch2].ViewportRelativeLocation));
 }
 
 bool UPlayerInput::GetAxisProperties(const FKey AxisKey, FInputAxisProperties& OutAxisProperties)
@@ -955,7 +1001,7 @@ void UPlayerInput::ConditionalBuildKeyMappings_Internal() const
 					{
 						if (KeyMapping.Key == AxisMapping.Key)
 						{
-							UE_LOG(LogInput, Error, TEXT("Duplicate mapping of key %s for axis %s"), *KeyMapping.Key.ToString(), *AxisMapping.AxisName.ToString());
+							UE_LOGF(LogInput, Error, "Duplicate mapping of key %ls for axis %ls", *KeyMapping.Key.ToString(), *AxisMapping.AxisName.ToString());
 							bAdd = false;
 							break;
 						}
@@ -1552,6 +1598,17 @@ bool UPlayerInput::EvaluateInputComponentDelegates(UInputComponent* const IC, co
 		{
 			FoundChords[ChordIndex].FoundIndex = NonAxisDelegates.Num();
 			NonAxisDelegates.Add(FoundChords[ChordIndex]);
+
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+			UE::Input::FPlayerInputDebugging::BroadcastPlayerInputDelegateExecuted(
+				this,
+				{
+					.InputComponent = IC,
+					.ListeningObject = FoundChords[ChordIndex].ActionDelegate.GetUObject(),
+					.ActionName = FoundChords[ChordIndex].SourceAction ? FoundChords[ChordIndex].SourceAction->GetActionName().ToString() : TEXT("Unknown"),
+					.InputValue = FoundChords[ChordIndex].KeyEvent == IE_Pressed ? FVector(1.0,0.0,0.0) : FVector(0.0,1.0,0.0),
+				});
+#endif
 		}
 	}
 
@@ -1571,12 +1628,34 @@ bool UPlayerInput::EvaluateInputComponentDelegates(UInputComponent* const IC, co
 					FVector* TouchedLocation = TouchEventLocations.Find(EventIndices[0]);
 					FDelegateDispatchDetails TouchInfo(EventIndices[0], NonAxisDelegates.Num(), TB.TouchDelegate, TouchedLocation != nullptr ? *TouchedLocation : FVector(-1.0f, -1.0f, 0.0f), (ETouchIndex::Type)TouchIndex);
 					NonAxisDelegates.Add(TouchInfo);
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+					UE::Input::FPlayerInputDebugging::BroadcastPlayerInputDelegateExecuted(
+						this,
+						{
+							.InputComponent = IC,
+							.ListeningObject = TB.TouchDelegate.GetUObject(),
+							.ActionName = TouchInfo.SourceAction ? TouchInfo.SourceAction->GetActionName().ToString() : TEXT("Unknown"),
+							.InputValue = TouchInfo.TouchLocation,
+						});
+#endif
+					
 					for (int32 EventsIndex = 1; EventsIndex < EventIndices.Num(); ++EventsIndex)
 					{
 						TouchInfo.EventIndex = EventIndices[EventsIndex];
 						TouchedLocation = TouchEventLocations.Find(TouchInfo.EventIndex);
 						TouchInfo.TouchLocation = TouchedLocation != nullptr ? *TouchedLocation : FVector(-1.0f, -1.0f, 0.0f);
 						NonAxisDelegates.Add(TouchInfo);
+
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+						UE::Input::FPlayerInputDebugging::BroadcastPlayerInputDelegateExecuted(
+							this,
+							{
+								.InputComponent = IC,
+								.ListeningObject = TB.TouchDelegate.GetUObject(),
+								.ActionName = TouchInfo.SourceAction ? TouchInfo.SourceAction->GetActionName().ToString() : TEXT("Unknown"),
+								.InputValue = TouchInfo.TouchLocation,
+							});
+#endif
 					}
 				}
 				if (TB.bConsumeInput)
@@ -1602,6 +1681,17 @@ bool UPlayerInput::EvaluateInputComponentDelegates(UInputComponent* const IC, co
 				FDelegateDispatchDetails GestureInfo(EventIndices[0], NonAxisDelegates.Num(), GB.GestureDelegate, KeyState->Value.X);
 				NonAxisDelegates.Emplace(MoveTemp(GestureInfo));
 
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+				UE::Input::FPlayerInputDebugging::BroadcastPlayerInputDelegateExecuted(
+					this,
+					{
+						.InputComponent = IC,
+						.ListeningObject = GB.GestureDelegate.GetUObject(),
+						.ActionName = GestureInfo.SourceAction ? GestureInfo.SourceAction->GetActionName().ToString() : TEXT("Unknown"),
+						.InputValue = GestureInfo.TouchLocation,
+					});
+#endif
+
 				if (GB.bConsumeInput)
 				{
 					KeysToConsume.AddUnique(GB.GestureKey);
@@ -1623,6 +1713,15 @@ bool UPlayerInput::EvaluateInputComponentDelegates(UInputComponent* const IC, co
 		if ((bHadAnyKeys || !UE::Input::AxisEventsCanBeConsumed) && AB.AxisDelegate.IsBound())
 		{
 			AxisDelegates.Emplace(FAxisDelegateDetails(AB.AxisDelegate, AB.AxisValue));
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+			UE::Input::FPlayerInputDebugging::BroadcastPlayerInputDelegateExecuted(
+				this,
+				{
+					.InputComponent = IC,
+					.ActionName = AB.AxisName.ToString(),
+					.InputValue = FVector(AB.AxisValue, 0.0, 0.0),
+				});
+#endif
 		}
 	}
 	for (FInputAxisKeyBinding& AxisKeyBinding : IC->AxisKeyBindings)
@@ -1651,6 +1750,16 @@ bool UPlayerInput::EvaluateInputComponentDelegates(UInputComponent* const IC, co
 		if (AxisKeyBinding.AxisDelegate.IsBound())
 		{
 			AxisDelegates.Emplace(FAxisDelegateDetails(AxisKeyBinding.AxisDelegate, AxisKeyBinding.AxisValue));
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+			UE::Input::FPlayerInputDebugging::BroadcastPlayerInputDelegateExecuted(
+				this,
+				{
+					.InputComponent = IC,
+					.ListeningObject = AxisKeyBinding.AxisDelegate.GetUObject(),
+					.ActionName = AxisKeyBinding.AxisKey.GetFName().ToString(),
+					.InputValue = FVector(AxisKeyBinding.AxisValue, 0.0, 0.0),
+				});
+#endif
 		}
 	}
 	for (FInputVectorAxisBinding& VectorAxisBinding : IC->VectorAxisBindings)
@@ -1675,6 +1784,16 @@ bool UPlayerInput::EvaluateInputComponentDelegates(UInputComponent* const IC, co
 		if (VectorAxisBinding.AxisDelegate.IsBound())
 		{
 			VectorAxisDelegates.Emplace(FVectorAxisDelegateDetails(VectorAxisBinding.AxisDelegate, VectorAxisBinding.AxisValue));
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+			UE::Input::FPlayerInputDebugging::BroadcastPlayerInputDelegateExecuted(
+				this,
+				{
+					.InputComponent = IC,
+					.ListeningObject = VectorAxisBinding.AxisDelegate.GetUObject(),
+					.ActionName = VectorAxisBinding.AxisKey.GetFName().ToString(),
+					.InputValue = VectorAxisBinding.AxisValue,
+				});
+#endif
 		}
 	}
 
@@ -2034,7 +2153,7 @@ bool UPlayerInput::WasJustReleased( FKey InKey ) const
 
 float UPlayerInput::GetTimeDown( FKey InKey ) const
 {
-	UE_CLOG(InKey == EKeys::AnyKey, LogInput, Warning, TEXT("GetTimeDown cannot return a meaningful result for AnyKey"));
+	UE_CLOGF(InKey == EKeys::AnyKey, LogInput, Warning, "GetTimeDown cannot return a meaningful result for AnyKey");
 	UWorld* World = GetWorld();
 	float DownTime = 0.f;
 	if( World )
@@ -2079,28 +2198,28 @@ bool UPlayerInput::IsKeyConsumed( FKey InKey, const FKeyState* KeyState ) const
 
 float UPlayerInput::GetKeyValue( FKey InKey ) const
 {
-	UE_CLOG(InKey == EKeys::AnyKey, LogInput, Warning, TEXT("GetKeyValue cannot return a meaningful result for AnyKey"));
+	UE_CLOGF(InKey == EKeys::AnyKey, LogInput, Warning, "GetKeyValue cannot return a meaningful result for AnyKey");
 	FKeyState const* const KeyState = KeyStateMap.Find(InKey);
 	return KeyState ? KeyState->Value.X : 0.f;
 }
 
 float UPlayerInput::GetRawKeyValue( FKey InKey ) const
 {
-	UE_CLOG(InKey == EKeys::AnyKey, LogInput, Warning, TEXT("GetRawKeyValue cannot return a meaningful result for AnyKey"));
+	UE_CLOGF(InKey == EKeys::AnyKey, LogInput, Warning, "GetRawKeyValue cannot return a meaningful result for AnyKey");
 	FKeyState const* const KeyState = KeyStateMap.Find(InKey);
 	return KeyState ? KeyState->RawValue.X : 0.f;
 }
 
 FVector UPlayerInput::GetProcessedVectorKeyValue(FKey InKey) const
 {
-	UE_CLOG(InKey == EKeys::AnyKey, LogInput, Warning, TEXT("GetProcessedVectorKeyValue cannot return a meaningful result for AnyKey"));
+	UE_CLOGF(InKey == EKeys::AnyKey, LogInput, Warning, "GetProcessedVectorKeyValue cannot return a meaningful result for AnyKey");
 	FKeyState const* const KeyState = KeyStateMap.Find(InKey);
 	return KeyState ? KeyState->Value : FVector(0, 0, 0);
 }
 
 FVector UPlayerInput::GetRawVectorKeyValue(FKey InKey) const
 {
-	UE_CLOG(InKey == EKeys::AnyKey, LogInput, Warning, TEXT("GetRawVectorKeyValue cannot return a meaningful result for AnyKey"));
+	UE_CLOGF(InKey == EKeys::AnyKey, LogInput, Warning, "GetRawVectorKeyValue cannot return a meaningful result for AnyKey");
 	FKeyState const* const KeyState = KeyStateMap.Find(InKey);
 	return KeyState ? KeyState->RawValue : FVector(0, 0, 0);
 }
@@ -2273,8 +2392,12 @@ void UPlayerInput::Tick(float DeltaTime)
 
 	if (GetDefault<UInputSettings>()->bEnableGestureRecognizer)
 	{
-		SCOPE_CYCLE_COUNTER(STAT_PC_GestureRecognition);
-		GestureRecognizer.DetectGestures(Touches, this, DeltaTime);
+		// Skip the software gesture recognizer when native platform gesture recognizers are active.
+		if (!FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())
+		{
+			SCOPE_CYCLE_COUNTER(STAT_PC_GestureRecognition);
+			GestureRecognizer.DetectGestures(TouchStates, this, DeltaTime);
+		}
 	}
 }
 

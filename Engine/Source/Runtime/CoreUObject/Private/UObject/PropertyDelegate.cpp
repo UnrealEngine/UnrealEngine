@@ -16,8 +16,8 @@
 -----------------------------------------------------------------------------*/
 IMPLEMENT_FIELD(FDelegateProperty)
 
-FDelegateProperty::FDelegateProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FDelegateProperty::FDelegateProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, SignatureFunction(nullptr)
 {
 }
@@ -25,7 +25,7 @@ FDelegateProperty::FDelegateProperty(FFieldVariant InOwner, const FName& InName,
 FDelegateProperty::FDelegateProperty(FFieldVariant InOwner, const UECodeGen_Private::FDelegatePropertyParams& Prop)
 	: Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop)
 {
-	SignatureFunction = Prop.SignatureFunctionFunc ? Prop.SignatureFunctionFunc() : nullptr;
+	SignatureFunction = Prop.SignatureFunctionFunc ? Prop.SignatureFunctionFunc(ETypeConstructPhase::Outer) : nullptr;
 }
 
 #if WITH_EDITORONLY_DATA
@@ -67,11 +67,9 @@ void FDelegateProperty::InstanceSubobjects(void* Data, void const* DefaultData, 
 	}
 }
 
-bool FDelegateProperty::Identical( const void* A, const void* B, uint32 PortFlags ) const
+bool FDelegateProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags ) const
 {
-	check(A);
-
-	const FScriptDelegate* DA = (const FScriptDelegate*)A;
+	const FScriptDelegate* DA = (const FScriptDelegate*)NotNullGet(A);
 	const FScriptDelegate* DB = (const FScriptDelegate*)B;
 
 	if (!DB)
@@ -83,13 +81,13 @@ bool FDelegateProperty::Identical( const void* A, const void* B, uint32 PortFlag
 }
 
 
-void FDelegateProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const
+void FDelegateProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	Slot << *GetPropertyValuePtr(Value);
 }
 
 
-bool FDelegateProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData ) const
+bool FDelegateProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData) const
 {
 	// Do not allow replication of delegates, as there is no way to make this secure (it allows the execution of any function in any object, on the remote client/server)
 	return 1;
@@ -131,10 +129,10 @@ FString FDelegateProperty::GetCPPType( FString* ExtendedTypeText/*=NULL*/, uint3
 			UnmangledFunctionName += TEXT("__SinglecastDelegate");
 		}
 	}
-	return FString(TEXT("F")) + UnmangledFunctionName;
+	return FString("F") + UnmangledFunctionName;
 }
 
-void FDelegateProperty::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void FDelegateProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	auto ExportDelegateAsText = [&ValueStr](FScriptDelegate* ScriptDelegate)
 	{
@@ -158,8 +156,7 @@ void FDelegateProperty::ExportText_Internal( FString& ValueStr, const void* Prop
 	}
 }
 
-
-const TCHAR* FDelegateProperty::ImportText_Internal( const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText ) const
+const TCHAR* FDelegateProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	const TCHAR* Result = nullptr;
 	if (PropertyPointerType == EPropertyPointerType::Container && HasSetter())
@@ -224,15 +221,3 @@ void FDelegateProperty::AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnly)
 }
 #endif
 
-
-void FDelegateProperty::BeginDestroy()
-{
-#if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-	if (auto PlaceholderFunc = Cast<ULinkerPlaceholderFunction>(SignatureFunction))
-	{
-		PlaceholderFunc->RemoveReferencingProperty(this);
-	}
-#endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-
-	Super::BeginDestroy();
-}

@@ -48,7 +48,7 @@ bool UBTDecorator_CheckGameplayTagsOnActor::CalculateRawConditionValue(UBehavior
 
 		default:
 		{
-			UE_LOG(LogBehaviorTree, Warning, TEXT("Invalid value for TagsToMatch (EGameplayContainerMatchType) %d.  Should only be Any or All."), static_cast<int32>(TagsToMatch));
+			UE_LOGF(LogBehaviorTree, Warning, "Invalid value for TagsToMatch (EGameplayContainerMatchType) %d.  Should only be Any or All.", static_cast<int32>(TagsToMatch));
 			return false;
 		}
 	}

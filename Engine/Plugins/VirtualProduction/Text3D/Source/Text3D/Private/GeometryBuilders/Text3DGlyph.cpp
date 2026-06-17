@@ -26,15 +26,17 @@ FText3DGlyph::FText3DGlyph()
 	}
 }
 
-void FText3DGlyph::Build(FText3DCachedMesh& InMesh, UMaterialInterface* InDefaultMaterial)
+void FText3DGlyph::Build(FText3DCachedMesh& InMesh, EText3DMeshType InMeshType, UMaterialInterface* InDefaultMaterial)
 {
+	// Both dynamic and static build static meshes
 	checkf(InMesh.StaticMesh, TEXT("Invalid static mesh object provided to the build function"));
-	checkf(InMesh.DynamicMesh, TEXT("Invalid dynamic mesh object provided to the build function"));
+	checkf(InMeshType != EText3DMeshType::Dynamic || InMesh.DynamicMesh, TEXT("Invalid dynamic mesh object provided to the build function"));
 
 	auto AddMaterial = [](UStaticMesh* InMesh, UMaterialInterface* InMaterial, int32 InIndex)
 	{
 		using namespace UE::Text3D::Material;
 
+		const TConstArrayView<FName> SlotNames = GetSlotNames();
 		check(SlotNames.IsValidIndex(InIndex))
 
 		FName MaterialName = SlotNames[InIndex];
@@ -63,12 +65,14 @@ void FText3DGlyph::Build(FText3DCachedMesh& InMesh, UMaterialInterface* InDefaul
 		TArray<const FMeshDescription*> MeshDescriptions;
 		MeshDescriptions.Add(&MeshDescription);
 
+		constexpr bool bAllowCpuAccess = true;
+
 		UStaticMesh::FBuildMeshDescriptionsParams BuildParams;
 		BuildParams.bCommitMeshDescription = true;
 		BuildParams.bFastBuild = true;
-		BuildParams.bAllowCpuAccess = true;
+		BuildParams.bAllowCpuAccess = bAllowCpuAccess;
 
-		InMesh.StaticMesh->bAllowCPUAccess = true;
+		InMesh.StaticMesh->bAllowCPUAccess = bAllowCpuAccess;
 		InMesh.StaticMesh->BuildFromMeshDescriptions(MeshDescriptions, BuildParams);
 
 		// Setup collision
@@ -78,6 +82,8 @@ void FText3DGlyph::Build(FText3DCachedMesh& InMesh, UMaterialInterface* InDefaul
 		}
 	}
 
+	// Dynamic mesh building
+	if (InMeshType == EText3DMeshType::Dynamic)
 	{
 		static constexpr FGeometryScriptMeshReadLOD StaticMeshLOD
 		{
@@ -94,6 +100,11 @@ void FText3DGlyph::Build(FText3DCachedMesh& InMesh, UMaterialInterface* InDefaul
 		EGeometryScriptOutcomePins OutResult;
 		UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromStaticMesh(InMesh.StaticMesh, InMesh.DynamicMesh, ConversionParams, StaticMeshLOD, OutResult);
 	}
+}
+
+const FMeshDescription& FText3DGlyph::GetMeshDescription() const
+{
+	return MeshDescription;
 }
 
 FMeshDescription& FText3DGlyph::GetMeshDescription()

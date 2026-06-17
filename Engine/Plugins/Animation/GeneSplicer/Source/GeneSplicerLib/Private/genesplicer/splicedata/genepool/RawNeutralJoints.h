@@ -17,17 +17,15 @@ struct RawNeutralJoints {
 
     RawNeutralJoints(const Reader* dna, MemoryResource* memRes) :
         translations{dna->getNeutralJointTranslationXs(),
-                          dna->getNeutralJointTranslationYs(),
-                          dna->getNeutralJointTranslationZs(),
-                          memRes},
-        rotations{dna->getNeutralJointRotationXs(),
-                  dna->getNeutralJointRotationYs(),
-                  dna->getNeutralJointRotationZs(),
-                  memRes} {
+                     dna->getNeutralJointTranslationYs(),
+                     dna->getNeutralJointTranslationZs(),
+                     memRes},
+        rotations{dna->getNeutralJointRotationXs(), dna->getNeutralJointRotationYs(), dna->getNeutralJointRotationZs(), memRes},
+        coordinateSystem{dna->getCoordinateSystem()},
+        rotationSequence{dna->getRotationSequence()},
+        rotationSigns{dna->getRotationSign()} {
 
-        auto toRadians = [](float& r) {
-                r = tdm::radians(r);
-            };
+        auto toRadians = [](float& r) { r = tdm::radians(r); };
         std::for_each(rotations.xs.begin(), rotations.xs.end(), toRadians);
         std::for_each(rotations.ys.begin(), rotations.ys.end(), toRadians);
         std::for_each(rotations.zs.begin(), rotations.zs.end(), toRadians);
@@ -35,11 +33,14 @@ struct RawNeutralJoints {
 
     template<class Archive>
     void serialize(Archive& archive) {
-        archive(translations, rotations);
+        archive(translations, rotations, coordinateSystem, rotationSequence, rotationSigns);
     }
 
     RawVector3Vector translations;
     RawVector3Vector rotations;
+    dna::CoordinateSystem coordinateSystem;
+    dna::RotationSequence rotationSequence;
+    dna::RotationSign rotationSigns;
 };
 
 void toWorldSpace(std::function<std::uint16_t(std::uint16_t)> getJointParentIndex, RawNeutralJoints& neutralJoints);

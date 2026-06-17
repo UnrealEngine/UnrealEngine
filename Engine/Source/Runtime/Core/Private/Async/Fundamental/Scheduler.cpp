@@ -29,18 +29,6 @@ namespace LowLevelTasks
 	thread_local FTask* FTask::ActiveTask = nullptr;
 	thread_local bool Private::FOversubscriptionTls::bIsOversubscriptionAllowed = false;
 
-	// SchedulerTls are allocated very early at thread creation and we need an allocator
-	// that is OK with being called that early.
-	void* FSchedulerTls::FTlsValues::operator new(size_t Size)
-	{
-		return AnsiMalloc(Size, PLATFORM_CACHE_LINE_SIZE);
-	}
-
-	void FSchedulerTls::FTlsValues::operator delete(void* Ptr)
-	{
-		AnsiFree(Ptr);
-	}
-
 	struct FTlsValuesAllocator
 	{
 		typedef SIZE_T SizeType;
@@ -48,14 +36,29 @@ namespace LowLevelTasks
 
 		static void* Malloc(SIZE_T Count, uint32 Alignment = DEFAULT_ALIGNMENT)
 		{
-			return AnsiMalloc(Count, Alignment);
+			// SchedulerTls are allocated very early at thread creation and we need an allocator
+			// that is OK with being called that early. We use AnsiMallocUntracked. Attempting to add tracking
+			// of the pointers causes problems with some other systems that inject themselves into thread creation,
+			// such as RenderDoc. Do not change the allocation function we are using without testing these systems:
+			//     RenderDoc, LowLevelMemTracker.
+			return AnsiMallocUntracked(Count, Alignment);
 		}
 
 		static void Free(void* Ptr)
 		{
-			AnsiFree(Ptr);
+			AnsiFreeUntracked(Ptr);
 		}
 	};
+
+	void* FSchedulerTls::FTlsValues::operator new(size_t Size)
+	{
+		return FTlsValuesAllocator::Malloc(Size, PLATFORM_CACHE_LINE_SIZE);
+	}
+
+	void FSchedulerTls::FTlsValues::operator delete(void* Ptr)
+	{
+		FTlsValuesAllocator::Free(Ptr);
+	}
 
 	class FSchedulerTls::FImpl
 	{
@@ -175,7 +178,7 @@ namespace LowLevelTasks
 
 	FScheduler FScheduler::Singleton;
 
-	TUniquePtr<FThread> FScheduler::CreateWorker(uint32 WorkerId, const TCHAR* Name, bool bPermitBackgroundWork, FThread::EForkable IsForkable, Private::FWaitEvent* ExternalWorkerEvent, FSchedulerTls::FLocalQueueType* ExternalWorkerLocalQueue, EThreadPriority Priority, uint64 InAffinity)
+	TUniquePtr<FThread> FScheduler::CreateWorker(uint32 WorkerId, const TCHAR* Name, bool bPermitBackgroundWork, FThread::EForkable IsForkable, Private::FWaitEvent* ExternalWorkerEvent, FSchedulerTls::FLocalQueueType* ExternalWorkerLocalQueue, EThreadPriority Priority, uint64 InAffinity, uint32 StackSize)
 	{
 		const uint32 WaitTimes[8] = { 719, 991, 1361, 1237, 1597, 953, 587, 1439 };
 		uint32 WaitTime = WaitTimes[WorkerId % 8];
@@ -200,7 +203,7 @@ namespace LowLevelTasks
 		{
 			CpuGroup = GroupIndex;
 
-			uint32 CpusInGroup = FMath::CountBits(ProcessorGroups.ThreadAffinities[GroupIndex]);
+			uint32 CpusInGroup = FMath::CountBits64(ProcessorGroups.ThreadAffinities[GroupIndex]);
 			if (GroupWorkerId < CpusInGroup)
 			{
 				if (CpuGroup != 0) // don't pin larger groups workers to a core and leave first group as is for legacy reasons
@@ -218,11 +221,11 @@ namespace LowLevelTasks
 			[this, ExternalWorkerEvent, ExternalWorkerLocalQueue, WaitTime, bPermitBackgroundWork]
 			{ 
 				WorkerMain(ExternalWorkerEvent, ExternalWorkerLocalQueue, WaitTime, bPermitBackgroundWork);
-			}, 0, Priority, FThreadAffinity{ ThreadAffinityMask & ProcessorGroups.ThreadAffinities[CpuGroup], CpuGroup }, IsForkable
+			}, StackSize, Priority, FThreadAffinity{ ThreadAffinityMask & ProcessorGroups.ThreadAffinities[CpuGroup], CpuGroup }, IsForkable
 		);
 	}
 
-	void FScheduler::StartWorkers(uint32 NumForegroundWorkers, uint32 NumBackgroundWorkers, FThread::EForkable IsForkable, EThreadPriority InWorkerPriority,  EThreadPriority InBackgroundPriority, uint64 InWorkerAffinity, uint64 InBackgroundAffinity)
+	void FScheduler::StartWorkers(uint32 NumForegroundWorkers, uint32 NumBackgroundWorkers, FThread::EForkable IsForkable, EThreadPriority InWorkerPriority,  EThreadPriority InBackgroundPriority, uint64 InWorkerAffinity, uint64 InBackgroundAffinity, uint32 InWorkersStackSize)
 	{
 		// It always been a given that only the game thread should start workers so just add validation.
 		check(IsInGameThread());
@@ -255,6 +258,8 @@ namespace LowLevelTasks
 			BackgroundAffinity = InBackgroundAffinity;
 		}
 
+		WorkerStackSize = InWorkersStackSize;
+
 		const bool bSupportsMultithreading = FPlatformProcess::SupportsMultithreading() || FForkProcessHelper::IsForkedMultithreadInstance();
 
 		uint32 OldActiveWorkers = ActiveWorkers.load(std::memory_order_relaxed);
@@ -285,7 +290,7 @@ namespace LowLevelTasks
 			WorkerThreads.Reset(new std::atomic<FThread*>[MaxWorkers]);
 
 			auto CreateThread =
-				[this, IsForkable](Private::ELocalQueueType LocalQueueType, const TCHAR* ThreadGroup, const TCHAR* Prefix, std::atomic<int32>& CreationIndex, int32 NumWorkers, int32 NumMaxWorkers, EThreadPriority Priority, uint64 Affinity)
+				[this, IsForkable](Private::ELocalQueueType LocalQueueType, const TCHAR* ThreadGroup, const TCHAR* Prefix, std::atomic<int32>& CreationIndex, int32 NumWorkers, int32 NumMaxWorkers, EThreadPriority Priority, uint64 Affinity, uint32 StackSize)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(CreateWorkerThread);
 					LLM_SCOPE_BYNAME(TEXT("EngineMisc/WorkerThreads"));
@@ -319,7 +324,8 @@ namespace LowLevelTasks
 							&WorkerEvents[WorkerId],
 							&WorkerLocalQueues[WorkerId],
 							Priority,
-							Affinity).Release();
+							Affinity,
+							StackSize).Release();
 
 					UE::Trace::ThreadGroupEnd();
 				};
@@ -327,13 +333,13 @@ namespace LowLevelTasks
 			TFunction<void()> ForegroundCreateThread =
 				[this, CreateThread, NumWorkers = NumForegroundWorkers, MaxWorkers = MaxForegroundWorkers]()
 				{
-					CreateThread(Private::ELocalQueueType::EForeground, TEXT("Foreground Workers"), TEXT("Foreground"), ForegroundCreationIndex, NumWorkers, MaxWorkers, WorkerPriority, WorkerAffinity);
+					CreateThread(Private::ELocalQueueType::EForeground, TEXT("Foreground Workers"), TEXT("Foreground"), ForegroundCreationIndex, NumWorkers, MaxWorkers, WorkerPriority, WorkerAffinity, WorkerStackSize);
 				};
 
 			TFunction<void()> BackgroundCreateThread =
 				[this, CreateThread, NumWorkers = NumBackgroundWorkers, MaxWorkers = MaxBackgroundWorkers, ActualBackgroundPriority]()
 				{
-					CreateThread(Private::ELocalQueueType::EBackground, TEXT("Background Workers"), TEXT("Background"), BackgroundCreationIndex, NumWorkers, MaxWorkers, ActualBackgroundPriority, BackgroundAffinity);
+					CreateThread(Private::ELocalQueueType::EBackground, TEXT("Background Workers"), TEXT("Background"), BackgroundCreationIndex, NumWorkers, MaxWorkers, ActualBackgroundPriority, BackgroundAffinity, WorkerStackSize);
 				};
 
 			WaitingQueue[0].Init(NumForegroundWorkers, MaxForegroundWorkers, ForegroundCreateThread, GTaskGraphUseDynamicThreadCreation ? 0 : MaxForegroundWorkers /* ActiveThreadCount */);
@@ -508,7 +514,7 @@ namespace LowLevelTasks
 		return false;
 	}
 
-	void FScheduler::RestartWorkers(uint32 NumForegroundWorkers, uint32 NumBackgroundWorkers, FThread::EForkable IsForkable, EThreadPriority InWorkerPriority, EThreadPriority InBackgroundPriority, uint64 InWorkerAffinity, uint64 InBackgroundAffinity)
+	void FScheduler::RestartWorkers(uint32 NumForegroundWorkers, uint32 NumBackgroundWorkers, FThread::EForkable IsForkable, EThreadPriority InWorkerPriority, EThreadPriority InBackgroundPriority, uint64 InWorkerAffinity, uint64 InBackgroundAffinity, uint32 InWorkersStackSize)
 	{
 		UE::TUniqueLock Lock(WorkerThreadsCS);
 		TemporaryShutdown.store(true, std::memory_order_release);
@@ -518,7 +524,7 @@ namespace LowLevelTasks
 		}
 		const bool bDrainGlobalQueue = false;
 		StopWorkers(bDrainGlobalQueue);
-		StartWorkers(NumForegroundWorkers, NumBackgroundWorkers, IsForkable, InWorkerPriority, InBackgroundPriority, InWorkerAffinity, InBackgroundAffinity);
+		StartWorkers(NumForegroundWorkers, NumBackgroundWorkers, IsForkable, InWorkerPriority, InBackgroundPriority, InWorkerAffinity, InBackgroundAffinity, InWorkersStackSize);
 		TemporaryShutdown.store(false, std::memory_order_release);
 	}
 
@@ -703,15 +709,52 @@ namespace LowLevelTasks
 		return AnyExecuted;
 	}
 
+	template <typename LocalQueueType>
+	class TCombinedQueue
+	{
+		LocalQueueType* GameThreadLocalQueue;
+		LocalQueueType* WorkerLocalQueue;
+	public:
+		TCombinedQueue(LocalQueueType* InGameThreadLocalQueue, LocalQueueType* InWorkerLocalQueue)
+			: GameThreadLocalQueue(InGameThreadLocalQueue)
+			, WorkerLocalQueue(InWorkerLocalQueue)
+		{
+		}
+
+		FTask* Dequeue(bool bPermitBackgroundWork)
+		{
+			const int32 MaxPriority = bPermitBackgroundWork ? int32(ETaskPriority::Count) : int32(ETaskPriority::ForegroundCount);
+
+			for (int32 PriorityIndex = 0; PriorityIndex < MaxPriority; ++PriorityIndex)
+			{
+				FTask* Item = GameThreadLocalQueue->StealLocal(PriorityIndex);
+				if (Item)
+				{
+					return Item;
+				}
+
+				Item = WorkerLocalQueue->Dequeue(PriorityIndex);
+				if (Item)
+				{
+					return Item;
+				}
+			}
+			return nullptr;
+		}
+	};
+
 	void FScheduler::StandbyLoop(Private::FWaitEvent* WorkerEvent, FSchedulerTls::FLocalQueueType* WorkerLocalQueue, uint32 WaitCycles, bool bPermitBackgroundWork)
 	{
 		bool bPreparingStandby = false;
 		Private::FOutOfWork OutOfWork;
+
+		using FCombinedQueue = TCombinedQueue<FSchedulerTls::FLocalQueueType>;
+		FCombinedQueue CombinedQueue(GameThreadLocalQueue.Get(), WorkerLocalQueue);
+
 		while (true)
 		{
 			bool bExecutedSomething = false;
-			while (TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::StealLocal, true>(WorkerEvent, GameThreadLocalQueue.Get(), OutOfWork, bPermitBackgroundWork)
-				|| TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::Dequeue, true>(WorkerEvent, WorkerLocalQueue, OutOfWork, bPermitBackgroundWork)
+			while (TryExecuteTaskFrom<FCombinedQueue, &FCombinedQueue::Dequeue, true>(WorkerEvent, &CombinedQueue, OutOfWork, bPermitBackgroundWork)
 				|| TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::DequeueSteal, true>(WorkerEvent, WorkerLocalQueue, OutOfWork, bPermitBackgroundWork))
 			{
 				bPreparingStandby = false;
@@ -747,13 +790,15 @@ namespace LowLevelTasks
 
 	void FScheduler::WorkerLoop(Private::FWaitEvent* WorkerEvent, FSchedulerTls::FLocalQueueType* WorkerLocalQueue, uint32 WaitCycles, bool bPermitBackgroundWork)
 	{
+		using FCombinedQueue = TCombinedQueue<FSchedulerTls::FLocalQueueType>;
+		FCombinedQueue CombinedQueue(GameThreadLocalQueue.Get(), WorkerLocalQueue);
+
 		bool bPreparingWait = false;
 		Private::FOutOfWork OutOfWork;
 		while (true)
 		{
 			bool bExecutedSomething = false;
-			while (TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::StealLocal, false>(WorkerEvent, GameThreadLocalQueue.Get(), OutOfWork, bPermitBackgroundWork)
-				|| TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::Dequeue, false>(WorkerEvent, WorkerLocalQueue, OutOfWork, bPermitBackgroundWork)
+			while (TryExecuteTaskFrom<FCombinedQueue, &FCombinedQueue::Dequeue, false>(WorkerEvent, &CombinedQueue, OutOfWork, bPermitBackgroundWork)
 				|| TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::DequeueSteal, false>(WorkerEvent, WorkerLocalQueue, OutOfWork, bPermitBackgroundWork))
 			{
 				bPreparingWait = false;

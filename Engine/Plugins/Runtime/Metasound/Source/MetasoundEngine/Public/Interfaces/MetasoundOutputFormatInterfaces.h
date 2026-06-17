@@ -20,10 +20,9 @@ enum class EMetaSoundOutputAudioFormat : uint8
 	Quad,
 	FiveDotOne UMETA(DisplayName = "5.1"),
 	SevenDotOne UMETA(DisplayName = "7.1"),
-
+	ChannelAgnostic  UMETA(DisplayName = "Channel Agnostic (Experimental)", Hidden),
 	COUNT UMETA(Hidden)
 };
-
 
 namespace Metasound::Engine
 {
@@ -113,6 +112,16 @@ namespace Metasound::Engine
 		METASOUNDENGINE_API Audio::FParameterInterfacePtr CreateInterface();
 	} // namespace OutputFormatSevenDotOneInterface
 
+	namespace OutputFormatChannelAgnosticInterface
+	{
+		namespace Outputs
+		{
+			METASOUNDENGINE_API const extern FName CatOut;
+		} // namespace Outputs
+
+		METASOUNDENGINE_API const FMetasoundFrontendVersion& GetVersion();
+		METASOUNDENGINE_API Audio::FParameterInterfacePtr CreateInterface();
+	} // namespace OutputFormatChannelAgnosticInterface
 	// Contains information on output audio formats
 	struct FOutputAudioFormatInfo
 	{

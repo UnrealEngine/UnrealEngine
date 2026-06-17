@@ -78,7 +78,7 @@ class SCustomStringListControllerEnumEditorRowEditBox : public SCompoundWidget
 				.VAlign(VAlign_Center)
 				[
 					SNew(SImage)
-					.Image(FSlateBrushTemplates::DragHandle())
+					.Image(FAppStyle::GetBrush("VerticalBoxDragIndicatorShort"))
 					.DesiredSizeOverride(FVector2D(5.f, 15.f))
 				];
 		}

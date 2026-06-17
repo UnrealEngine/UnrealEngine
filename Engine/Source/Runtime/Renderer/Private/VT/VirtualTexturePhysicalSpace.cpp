@@ -49,7 +49,7 @@ static TAutoConsoleVariable<float> CVarVTResidencyLockedUpperBound(
 
 static TAutoConsoleVariable<float> CVarVTResidencyAdjustmentRate(
 	TEXT("r.VT.Residency.AdjustmentRate"),
-	0.2,
+	0.2f,
 	TEXT("Rate at which we adjust mip bias due to Virtual Texture pool residency.\n")
 	TEXT("Default 0.2"),
 	ECVF_RenderThreadSafe);
@@ -212,7 +212,7 @@ void FVirtualTexturePhysicalSpace::FinalizeTextures(FRDGBuilder& GraphBuilder, F
 		// It's only necessary to enable external access mode on textures modified by RDG this frame.
 		if (FRDGTexture* Texture = GraphBuilder.FindExternalTexture(PooledRenderTarget[Layer]))
 		{
-			ExternalAccessQueue.Add(Texture, ERHIAccess::SRVMask);
+			ExternalAccessQueue.Add(Texture, ERHIAccess::SRVMask, ERHIPipeline::All);
 		}
 	}
 }

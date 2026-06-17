@@ -23,9 +23,9 @@ namespace UE::StateTree::PropertyRefHelpers
 	static const FLazyName Int64Name = "int64";
 	static const FLazyName FloatName = "float";
 	static const FLazyName DoubleName = "double";
-	static const FLazyName NameName = "Name";
-	static const FLazyName StringName = "String";
-	static const FLazyName TextName = "Text";
+	static const FLazyName NameName = "FName";
+	static const FLazyName StringName = "FString";
+	static const FLazyName TextName = "FText";
 	const FName IsRefToArrayName = "IsRefToArray";
 	const FName CanRefToArrayName = "CanRefToArray";
 	const FName RefTypeName = "RefType";
@@ -167,7 +167,8 @@ namespace UE::StateTree::PropertyRefHelpers
 
 				if (SourceStructProperty)
 				{
-					if (SourceStructProperty->Struct->IsChildOf(Cast<UStruct>(TargetRefField)))
+					// Only referencing struct of the same exact type should be allowed. Otherwise one could e.g assign FVector to FMyVector:FVector property through reference missing some properties.
+					if (SourceStructProperty->Struct == TargetRefField)
 					{
 						return true;
 					}
@@ -176,7 +177,7 @@ namespace UE::StateTree::PropertyRefHelpers
 				if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(TestProperty))
 				{
 					// Only referencing object of the same exact class should be allowed. Otherwise one could e.g assign UObject to AActor property through reference to UObject.
-					if(ObjectProperty->PropertyClass == Cast<UStruct>(TargetRefField))
+					if(ObjectProperty->PropertyClass == TargetRefField)
 					{
 						return true;
 
@@ -185,6 +186,13 @@ namespace UE::StateTree::PropertyRefHelpers
 				else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(TestProperty))
 				{
 					if (EnumProperty->GetEnum() == TargetRefField)
+					{
+						return true;
+					}
+				}
+				else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(TestProperty))
+				{
+					if (ByteProperty->Enum == TargetRefField)
 					{
 						return true;
 					}
@@ -355,7 +363,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
-				UE_LOG(LogStateTree, Warning, TEXT("The property ref of type enum has an invalid enum. %s"), *GetFullNameSafe(PinType.PinSubCategoryObject.Get()));
+				UE_LOGF(LogStateTree, Warning, "The property ref of type enum has an invalid enum. %ls", *GetFullNameSafe(PinType.PinSubCategoryObject.Get()));
 			}
 			break;
 
@@ -616,9 +624,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				else if (UEnum* Enum = Cast<UEnum>(TargetRefField))
 				{
-					PinType.PinCategory = UEdGraphSchema_K2::PC_Enum;
 					PinType.PinSubCategoryObject = Enum;
-					if (Enum->GetMaxEnumValue() <= (int64)std::numeric_limits<uint8>::max())
+					if (Enum->GetCppForm() == UEnum::ECppForm::EnumClass)
+					{
+						PinType.PinCategory = UEdGraphSchema_K2::PC_Enum;
+					}
+					else
 					{
 						// Use byte for BP. It will use the correct picker and enum k2 node.
 						PinType.PinCategory = UEdGraphSchema_K2::PC_Byte;

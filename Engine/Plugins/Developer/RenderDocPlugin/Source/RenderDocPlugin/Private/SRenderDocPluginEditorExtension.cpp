@@ -44,7 +44,7 @@ void FRenderDocPluginEditorExtension::Initialize(FRenderDocPluginModule* ThePlug
 {
 	if (GUsingNullRHI)
 	{
-		UE_LOG(RenderDocPlugin, Display, TEXT("RenderDoc Plugin will not be loaded because a Null RHI (Cook Server, perhaps) is being used."));
+		UE_LOGF(RenderDocPlugin, Display, "RenderDoc Plugin will not be loaded because a Null RHI (Cook Server, perhaps) is being used.");
 		return;
 	}
 
@@ -62,7 +62,7 @@ void FRenderDocPluginEditorExtension::Initialize(FRenderDocPluginModule* ThePlug
 		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar");
 	
 		FToolMenuSection& RightSection = Menu->FindOrAddSection("Right");
-		FToolMenuEntry& Entry = RightSection.AddMenuEntry(FRenderDocPluginCommands::Get().CaptureFrame);
+		FToolMenuEntry& Entry = RightSection.AddMenuEntry("RenderDocCaptureFrame", FRenderDocPluginCommands::Get().CaptureFrame);
 		Entry.ToolBarData.LabelOverride = FText::GetEmpty();
 		Entry.InsertPosition.Position = EToolMenuInsertType::First;
 	}

@@ -11,7 +11,7 @@
 bool UVideoCaptureProtocol::SetupImpl()
 {
 #if PLATFORM_UNIX
-	UE_LOG(LogInit, Warning, TEXT("Writing movies is not currently supported on Linux"));
+	UE_LOGF(LogInit, Warning, "Writing movies is not currently supported on Linux");
 #endif
 	return Super::SetupImpl();
 }

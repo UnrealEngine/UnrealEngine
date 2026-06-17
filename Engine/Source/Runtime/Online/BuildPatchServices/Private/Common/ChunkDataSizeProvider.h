@@ -18,6 +18,6 @@ namespace BuildPatchServices
 	class FChunkDataSizeProviderFactory
 	{
 	public:
-		static IChunkDataSizeProvider* Create();
+		static IChunkDataSizeProvider* Create(const TArray<FBuildPatchAppManifestPtr>& InitialManifests);
 	};
 }

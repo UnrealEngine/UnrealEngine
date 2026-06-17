@@ -18,7 +18,7 @@ template<typename DataType> struct TBlendableTokenStack;
  */
 struct IMovieSceneBlendingActuator : TSharedFromThis<IMovieSceneBlendingActuator>
 {
-	virtual ~IMovieSceneBlendingActuator(){}
+	virtual ~IMovieSceneBlendingActuator()= default;
 
 	/**
 	 * Access the result of GetBlendingDataType<DataType>() for the data that this actuator can apply

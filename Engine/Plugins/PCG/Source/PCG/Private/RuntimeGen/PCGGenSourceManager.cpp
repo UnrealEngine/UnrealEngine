@@ -5,18 +5,22 @@
 #include "PCGModule.h"
 #include "PCGWorldActor.h"
 #include "Helpers/PCGHelpers.h"
+#include "RuntimeGen/PCGRuntimeGenContext.h"
 #include "RuntimeGen/GenSources/PCGGenSourceBase.h"
 #include "RuntimeGen/GenSources/PCGGenSourceComponent.h"
 #include "RuntimeGen/GenSources/PCGGenSourceEditorCamera.h"
 #include "RuntimeGen/GenSources/PCGGenSourcePlayer.h"
 #include "RuntimeGen/GenSources/PCGGenSourceWPStreamingSource.h"
 
+#include "Algo/NoneOf.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
 #include "WorldPartition/WorldPartition.h"
 
 #if WITH_EDITOR
+#include "Editor/IPCGEditorModule.h"
+
 #include "EditorViewportClient.h"
 #endif
 
@@ -35,11 +39,9 @@ namespace PCGGenSourceManager
 		TEXT("Enable the RuntimeGeneration system on servers. (0 disabled, 1 local generation sources only (listen server), 2 all generation sources"));
 }
 
-FPCGGenSourceManager::FPCGGenSourceManager(const UWorld* InWorld)
+FPCGGenSourceManager::FPCGGenSourceManager(const FPCGRuntimeGenContext& InContext)
+	: Context(InContext)
 {
-	// We capture the World so we can differentiate between editor-world and PIE-world Generation Sources.
-	World = InWorld;
-
 #if WITH_EDITOR
 	EditorCameraGenSource = NewObject<UPCGGenSourceEditorCamera>();
 #endif
@@ -58,7 +60,6 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 	if (bDirty)
 	{
 		UpdatePerTickGenSources(InPCGWorldActor);
-		bDirty = false;
 	}
 
 	TSet<IPCGGenSourceBase*> AllGenSources;
@@ -66,12 +67,28 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 
 	for (TScriptInterface<IPCGGenSourceBase> GenSource : RegisteredGenSources)
 	{
-		AllGenSources.Add(GenSource.GetInterface());
+		if (GenSource)
+		{
+			if (bDirty)
+			{
+				GenSource->Tick(Context);
+			}
+
+			AllGenSources.Add(GenSource.GetInterface());
+		}
 	}
 
 	for (const TPair<FName, TScriptInterface<IPCGGenSourceBase>>& NamedGenSource : RegisteredNamedGenSources)
 	{
-		AllGenSources.Add(NamedGenSource.Value.GetInterface());
+		if (NamedGenSource.Value)
+		{
+			if (bDirty)
+			{
+				NamedGenSource.Value->Tick(Context);
+			}
+
+			AllGenSources.Add(NamedGenSource.Value.GetInterface());
+		}
 	}
 
 	// Support deprecated behavior
@@ -81,18 +98,41 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 	// Acquire a generation source for the active editor viewport if one exists.
 	if (EditorCameraGenSource && EditorCameraGenSource->EditorViewportClient)
 	{
+		if (bDirty)
+		{
+			EditorCameraGenSource->Tick(Context);
+		}
+
 		AllGenSources.Add(EditorCameraGenSource);
 	}
 #endif
 
+	// Flag that all gen sources have been ticked.
+	bDirty = false;
+
 	return AllGenSources;
+}
+
+void FPCGGenSourceManager::GetUniqueGenSources(const FPCGRuntimeGenContext& InContext, TSet<IPCGGenSourceBase*>& OutUniqueGenSources)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGenSourceManager::GetUniqueGenSources);
+
+	TSet<IPCGGenSourceBase*> AllGenSources = GetAllGenSources(InContext.PCGWorldActor);
+
+	for (IPCGGenSourceBase* GenSource : AllGenSources)
+	{
+		if (GenSource->GetPosition().IsSet() && Algo::NoneOf(OutUniqueGenSources, [&InContext, GenSource](const IPCGGenSourceBase* InAddedGenSource) { return InAddedGenSource && InAddedGenSource->IsEquivalent(GenSource, InContext); }))
+		{
+			OutUniqueGenSources.Add(GenSource);
+		}
+	}
 }
 
 bool FPCGGenSourceManager::RegisterGenSource(IPCGGenSourceBase* InGenSource, FName InGenSourceName)
 {
 	if (UPCGGenSourceComponent* GenSourceComponent = Cast<UPCGGenSourceComponent>(InGenSource))
 	{
-		if (GenSourceComponent->GetWorld() != World)
+		if (GenSourceComponent->GetWorld() != Context.World)
 		{
 			return false;
 		}
@@ -121,7 +161,7 @@ bool FPCGGenSourceManager::UnregisterGenSource(const IPCGGenSourceBase* InGenSou
 {
 	if (const UPCGGenSourceComponent* GenSourceComponent = Cast<UPCGGenSourceComponent>(InGenSource))
 	{
-		if (GenSourceComponent->GetWorld() != World)
+		if (GenSourceComponent->GetWorld() != Context.World)
 		{
 			return false;
 		}
@@ -157,13 +197,13 @@ void FPCGGenSourceManager::UpdatePerTickGenSources(const APCGWorldActor* InPCGWo
 	// Gather Player controller sources
 	TSet<APlayerController*> CurrentControllers;
 
-	const bool bIsServer = PCGHelpers::IsListenServer(World) || PCGHelpers::IsDedicatedServer(World);
+	const bool bIsServer = PCGHelpers::IsListenServer(Context.World) || PCGHelpers::IsDedicatedServer(Context.World);
 	const int32 ServerMode = PCGGenSourceManager::CVarServerRuntimeGenerationMode.GetValueOnAnyThread();
 
 	if (InPCGWorldActor->bTreatPlayerControllersAsGenerationSources && (!bIsServer || ServerMode > 0))
 	{
 		// Update existing sources or add new ones
-		for (auto It = World->GetPlayerControllerIterator(); It; ++It)
+		for (auto It = Context.World->GetPlayerControllerIterator(); It; ++It)
 		{
 			APlayerController* PlayerController = It->Get();
 			if (!PlayerController)
@@ -198,7 +238,8 @@ void FPCGGenSourceManager::UpdatePerTickGenSources(const APCGWorldActor* InPCGWo
 	// Remove obsolete sources
 	for (TMap<FName, TScriptInterface<IPCGGenSourceBase>>::TIterator It = RegisteredNamedGenSources.CreateIterator(); It; ++It)
 	{
-		if (UPCGGenSourcePlayer* SourcePlayer = Cast<UPCGGenSourcePlayer>(It.Value().GetInterface()); !CurrentControllers.Contains(SourcePlayer->GetPlayerController().Get()))
+		const UPCGGenSourcePlayer* SourcePlayer = Cast<UPCGGenSourcePlayer>(It.Value().GetInterface());
+		if (SourcePlayer && !CurrentControllers.Contains(SourcePlayer->GetPlayerController().Get()))
 		{
 			It.RemoveCurrent();
 		}
@@ -211,7 +252,7 @@ void FPCGGenSourceManager::UpdatePerTickGenSources(const APCGWorldActor* InPCGWo
 	EditorCameraGenSource->EditorViewportClient = nullptr;
 
 	// Update the active editor viewport client for the EditorCameraGenSource, only if requested by the world actor, in-editor, and the viewport is visible.
-	if (InPCGWorldActor->bTreatEditorViewportAsGenerationSource && !World->IsGameWorld() && GEditor)
+	if (IPCGEditorModule::ShouldTreatViewportAsGenerationSource(InPCGWorldActor) && !Context.World->IsGameWorld() && GEditor)
 	{
 		if (FViewport* Viewport = GEditor->GetActiveViewport())
 		{
@@ -230,24 +271,15 @@ void FPCGGenSourceManager::UpdatePerTickGenSources(const APCGWorldActor* InPCGWo
 void FPCGGenSourceManager::GatherWorldPartitionGenSources(TSet<IPCGGenSourceBase*>& OutGenSources) const
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Acquire a generation source for each active streaming source that doesn't have a generation source already (based on name collision test).
 	for (TObjectPtr<UPCGGenSourceWPStreamingSource> WPGenSource : WorldPartitionGenSources)
 	{
-		bool bAlreadyTracked = false;
-
-		if (const TScriptInterface<IPCGGenSourceBase>* FoundGenSource = (WPGenSource && WPGenSource->StreamingSource) ? RegisteredNamedGenSources.Find(WPGenSource->StreamingSource->Name) : nullptr)
+		if (WPGenSource)
 		{
-		// We've seen during cinematics there are two generation sources with the same name but with different locations in the world, so match based on position too.
-			TOptional<FVector> WPGenSourcePosition = WPGenSource->GetPosition();
-			TOptional<FVector> FoundGenSourcePosition = (*FoundGenSource)->GetPosition();
-			if (WPGenSourcePosition && FoundGenSourcePosition && (*FoundGenSourcePosition - *WPGenSourcePosition).SquaredLength() < UE_KINDA_SMALL_NUMBER)
+			if (bDirty)
 			{
-				bAlreadyTracked = true;
+				WPGenSource->Tick(Context);
 			}
-		}
 
-		if (!bAlreadyTracked)
-		{
 			OutGenSources.Add(WPGenSource);
 		}
 	}
@@ -269,7 +301,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Log deprecation warning once
 		if (!bLoggedWorldPartitionGenSourceWarning && InPCGWorldActor->GetWorld()->IsGameWorld())
 		{
-			UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] APCGWorldActor::bEnableWorldPartitionGenerationSources is deprecated and will be removed. You can disable this property to remove the warning. By default, player controllers act as generation sources and you can use UPCGGenSourceComponent to provide custom generation sources."));
+			UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] APCGWorldActor::bEnableWorldPartitionGenerationSources is deprecated and will be removed. You can disable this property to remove the warning. By default, player controllers act as generation sources and you can use UPCGGenSourceComponent to provide custom generation sources.");
 			bLoggedWorldPartitionGenSourceWarning = true;
 		}
 
@@ -321,4 +353,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		KeyValuePair.Value.AddReferencedObjects(Collector);
 	}
+}
+
+// Deprecated (5.8)
+FPCGGenSourceManager::FPCGGenSourceManager(const UWorld* InWorld)
+	: Context(FallBackContext)
+	, FallBackContext(FPCGRuntimeGenContext{ .World = const_cast<UWorld*>(InWorld), .bAnyRuntimeGenSourcesExist = true, .bAnySourcesUseFrustumCulling = true, .bAnySourcesUse2DGrids = true, .bAnySourcesUse3DGrids = true })
+{
 }

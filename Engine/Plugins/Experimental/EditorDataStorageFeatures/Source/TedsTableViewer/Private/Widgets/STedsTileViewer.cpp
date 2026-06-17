@@ -10,6 +10,7 @@
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
 #include "TedsTableViewerColumn.h"
+#include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Styling/StyleColors.h"
@@ -29,17 +30,28 @@ namespace UE::Editor::DataStorage
 		// TODO: Have a better "default" widget for tiles instead of the default cell widget purpose
 		if (!WidgetPurpose.IsSet())
 		{
-			IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
-			WidgetPurpose = StorageUi->GetGeneralWidgetPurposeID();
+			if (IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName))
+			{
+				WidgetPurpose = StorageUi->GetGeneralWidgetPurposeID();
+			}
+			
 		}
 		
 		// While we might have columns for the widget constructor, we don't want to display any UI columns since that doesn't make sense
 		// so we give FTedsTableViewerModel empty dummy columns and purposes
 		IUiProvider::FPurposeID DummyPurpose;
 		TArray<TWeakObjectPtr<const UScriptStruct>> DummyColumns;
+		TArray<TSharedPtr<FColumnMetaData>> DummyColumnMetaData;
 		
-		Model = MakeShared<FTedsTableViewerModel>(InArgs._QueryStack, DummyColumns, DummyPurpose, DummyPurpose,
-			FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTileViewer::IsItemVisible));
+		Model = MakeShared<FTedsTableViewerModel>(FTedsTableViewerModel::FArguments{
+			.RowQueryStack = InArgs._QueryStack,
+			.RequestedColumns = DummyColumns,
+			.ColumnMetaData = DummyColumnMetaData,
+			.CellWidgetPurpose = DummyPurpose,
+			.HeaderWidgetPurpose = DummyPurpose,
+			.IsItemVisibleDelegate = FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTileViewer::IsItemVisible),
+			.bShowHiddenRows = InArgs._ShowHiddenRows
+		});
 
 		IUiProvider* StorageUi = Model->GetDataStorageUiProvider();
 		
@@ -90,28 +102,28 @@ namespace UE::Editor::DataStorage
 		// of columns
 		TSharedPtr<FTedsTableViewerColumn> Column;
 		
-		auto AssignWidgetToColumn = [&Column](TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> InMatchedColumns)
+		auto AssignWidgetToColumn = [&Column](IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> InMatchedColumns)
 		{
 			TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumnsCopy(InMatchedColumns);
-			TSharedPtr<FTypedElementWidgetConstructor> WidgetConstructor(Constructor.Release());
 			Column = MakeShared<FTedsTableViewerColumn>(TEXT("TileView"), WidgetConstructor, MatchedColumnsCopy);
 			return false;
 		};
 	
-		IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+		if (IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName))
+		{
+			RowHandle WidgetPurposeRow = StorageUi->FindPurpose(WidgetPurpose);
+
+			if (Columns.IsEmpty())
+			{
+				StorageUi->CreateWidgetConstructors(WidgetPurposeRow, FMetaDataView(), AssignWidgetToColumn);
+			}
+			else
+			{
+				StorageUi->CreateWidgetConstructors(WidgetPurposeRow, IUiProvider::EMatchApproach::ExactMatch, Columns,
+					FMetaDataView(), AssignWidgetToColumn);
+			}
+		}
 		
-		RowHandle WidgetPurposeRow = StorageUi->FindPurpose(WidgetPurpose);
-
-		if (Columns.IsEmpty())
-		{
-			StorageUi->CreateWidgetConstructors(WidgetPurposeRow, FMetaDataView(), AssignWidgetToColumn);
-		}
-		else
-		{
-			StorageUi->CreateWidgetConstructors(WidgetPurposeRow, IUiProvider::EMatchApproach::ExactMatch, Columns,
-				FMetaDataView(), AssignWidgetToColumn);
-		}
-
 		if (Column)
 		{
 			Model->AddCustomRowWidget(Column.ToSharedRef());
@@ -168,6 +180,16 @@ namespace UE::Editor::DataStorage
 		return IsSelected(InRow) && TileView->GetNumItemsSelected() == 1;
 	}
 
+	void STedsTileViewer::SetTableViewerIdentifier(const FName& NewIdentifier)
+	{
+		// Do nothing, a name identifier is not needed for the Tile Viewer at the moment
+	}
+	
+	void STedsTileViewer::SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack)
+	{
+		Model->SetQueryStack(InRowQueryStack);
+	}
+
 	void STedsTileViewer::SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns)
 	{
 		// We aren't using columns in the traditional way, so all we have to do is update our columns list and re-create the tile constructor
@@ -191,9 +213,10 @@ namespace UE::Editor::DataStorage
 			RowWidget = Column->ConstructRowWidget(InItem,
 				[&](ICoreProvider& DataStorage, const RowHandle& WidgetRow)
 				{
-					DataStorage.AddColumn(WidgetRow, FTableRowParentColumn{ .Parent = GetWidgetRowHandle() });
-					DataStorage.AddColumn(WidgetRow, FExternalWidgetSelectionColumn{ .IsSelected = FIsSelected::CreateSP(this, &STedsTileViewer::IsSelected, InItem.RowHandle) });
-					DataStorage.AddColumn(WidgetRow, FExternalWidgetExclusiveSelectionColumn{ .IsSelectedExclusively = FIsSelected::CreateSP(this, &STedsTileViewer::IsSelectedExclusively, InItem.RowHandle) });
+					FHierarchyHandle WidgetHierarchy = DataStorage.FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+					DataStorage.SetParentRow(WidgetHierarchy, WidgetRow, GetWidgetRowHandle());
+					DataStorage.AddColumn(WidgetRow, FExternalWidgetSelectionColumn{ .IsSelected = MakeShared<FIsSelected>(FIsSelected::CreateSP(this, &STedsTileViewer::IsSelected, InItem.RowHandle)) });
+					DataStorage.AddColumn(WidgetRow, FExternalWidgetExclusiveSelectionColumn{ .IsSelectedExclusively = MakeShared<FIsSelected>(FIsSelected::CreateSP(this, &STedsTileViewer::IsSelectedExclusively, InItem.RowHandle)) });
 				});
 		}
 
@@ -217,6 +240,18 @@ namespace UE::Editor::DataStorage
 		{
 			OnSelectionChanged.Execute(Item);
 		}
+
+		// Some systems can only access the table viewer by the row handle so also fire the selection changed event on the column
+		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
+		{
+			if (FTableViewerSelectionChangedColumn* Column = Storage->GetColumn<FTableViewerSelectionChangedColumn>(GetWidgetRowHandle()))
+			{
+				if (Column->OnSelectionChanged)
+				{
+					Column->OnSelectionChanged->Broadcast();
+				}
+			}
+		}
 	}
 
 	void STedsTileViewer::AddWidgetColumns()
@@ -231,9 +266,10 @@ namespace UE::Editor::DataStorage
 				DataStorage->AddColumn(WidgetRowHandle, FHideRowFromUITag::StaticStruct());
 
 				// Columns we are going to bind to attributes on SListView
-				DataStorage->AddColumn(WidgetRowHandle, FWidgetContextMenuColumn::StaticStruct());
-				DataStorage->AddColumn(WidgetRowHandle, FWidgetRowScrolledIntoView::StaticStruct());
-				DataStorage->AddColumn(WidgetRowHandle, FWidgetDoubleClickedColumn::StaticStruct());
+				DataStorage->AddColumns<FTableViewerTag, FWidgetContextMenuColumn, FWidgetRowScrolledIntoView,
+					FWidgetDoubleClickedColumn, FTableViewerSelectionChangedColumn, FTableViewerRenameSelectionColumn>(WidgetRowHandle);
+				DataStorage->AddColumn(WidgetRowHandle, FTableViewerReferenceColumn{.TableViewerWeak = SharedThis(this)});
+
 			}
 		}
 	}

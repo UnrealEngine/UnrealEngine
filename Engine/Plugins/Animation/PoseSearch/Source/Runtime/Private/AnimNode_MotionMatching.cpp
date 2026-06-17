@@ -143,12 +143,12 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 	const IPoseHistory* PoseHistory = nullptr;
 	if (const FPoseHistoryProvider* PoseHistoryProvider = Context.GetMessage<FPoseHistoryProvider>())
 	{
-		PoseHistory = &PoseHistoryProvider->GetPoseHistory();
+		PoseHistory = PoseHistoryProvider->GetPoseHistoryPtr();
 	}
 
 	if (!PoseHistory)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FAnimNode_MotionMatching::UpdateAssetPlayer, missing IPoseHistory"));
+		UE_LOGF(LogPoseSearch, Error, "FAnimNode_MotionMatching::UpdateAssetPlayer, missing IPoseHistory");
 	}
 	else
 	{
@@ -159,10 +159,11 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 		const UObject* AnimContext = Context.AnimInstanceProxy->GetAnimInstanceObject();
 		check(AnimContext);
 		// MotionMatchInteraction synchronizes and integrates MotionMatchingState.SearchResult internally, so there's no need to update it with the blendstack information
-		const bool bIsInteraction = UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingState.SearchResult, Availabilities, AnimContext, FName(), PoseHistory, bValidateResultAgainstAvailabilities, bKeepInteractionAlive, BlendTime);
+		UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingState.SearchResult, Availabilities,
+			AnimContext, FName(), PoseHistory, bValidateResultAgainstAvailabilities, bKeepInteractionAlive, BlendTime, Context.GetDeltaTime());
 
 		// performing the regular single character motion matching search in case there's no MM interaction
-		if (!bIsInteraction)
+		if (!MotionMatchingState.SearchResult.bIsInteraction)
 		{
 			// We adjust the motion matching state asset time to the current player node's asset time. This is done 
 			// because the player node may have ticked more or less time than we expected due to variable dt or the 
@@ -185,9 +186,16 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 			SearchContext.AddRole(GetCommonDefaultRole(DatabasesToSearch), &ChooserEvaluationContext, PoseHistory);
 
 			// If we can't advance or enough time has elapsed since the last pose jump then search
-			const bool bCanAdvance = SearchContext.GetContinuingPoseSearchResult().PoseIdx != INDEX_NONE;
-			const bool bSearch = !bCanAdvance || (MotionMatchingState.ElapsedPoseSearchTime >= SearchThrottleTime);
+			bool bSearch = true;
 			FSearchResult SearchResult;
+			if (MotionMatchingState.ElapsedPoseSearchTime < SearchThrottleTime)
+			{
+				SearchResult.InitFrom(MotionMatchingState.SearchResult);
+				SearchContext.UpdateContinuingPoseSearchResult(SearchResult, SearchResult);
+				const bool bCanAdvance = SearchContext.GetContinuingPoseSearchResult().PoseIdx != INDEX_NONE;
+				bSearch = !bCanAdvance;
+			}
+
 			if (bSearch)
 			{
 				MotionMatchingState.ElapsedPoseSearchTime = 0.f;
@@ -209,7 +217,6 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 				MotionMatchingState.ElapsedPoseSearchTime += DeltaTime;
 
 				// if we didn't perform a search we carry on with the continuing pose search result
-				SearchResult = SearchContext.GetContinuingPoseSearchResult();
 				SearchResult.bIsContinuingPoseSearch = true;
 
 #if UE_POSE_SEARCH_TRACE_ENABLED
@@ -231,12 +238,6 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 				// const casting here is safe since we're in the thread owning the pose history, and it's the correct place to update the previously selected poses
 				const_cast<FPoseIndicesHistory*>(PoseIndicesHistory)->Update(SearchResult, DeltaTime, PoseReselectHistory);
 			}
-
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			MotionMatchingState.CurrentSearchResult = SearchResult;
-			MotionMatchingState.WantedPlayRate = WantedPlayRate;
-			MotionMatchingState.bJumpedToPose = MotionMatchingState.SearchResult.SelectedAnim && !MotionMatchingState.SearchResult.bIsContinuingPoseSearch;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		float DesiredPlayRate = MotionMatchingState.SearchResult.WantedPlayRate * PlayRateMultiplier;
@@ -255,17 +256,6 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 			{
 				if (UAnimationAsset* AnimationAsset = MotionMatchingState.SearchResult.GetAnimationAssetForRole())
 				{
-					// Clear up any sync group info before pushing new asset player (which will have sync info since its the highest weighted).
-					for (FBlendStackAnimPlayer& AnimPlayer : AnimPlayers)
-					{
-						if (FAnimNode_AssetPlayerBase* AssetPlayerNode = AnimPlayer.GetAssetPlayerNode())
-						{
-							AssetPlayerNode->SetGroupMethod(EAnimSyncMethod::DoNotSync);
-							AssetPlayerNode->SetGroupRole(EAnimGroupRole::CanBeLeader);
-							AssetPlayerNode->SetGroupName(NAME_None);
-						}
-					}
-
 					bool bAbortBlend = false;
 					if (!AnimPlayers.IsEmpty() && GetBlendspaceParametersDeltaThreshold() > 0.f && AnimationAsset->IsA<UBlendSpace>())
 					{
@@ -319,11 +309,16 @@ void FAnimNode_MotionMatching::Evaluate_AnyThread(FPoseContext& Output)
 
 	Super::Evaluate_AnyThread(Output);
 
+	if (!bEnableWarp)
+	{
+		return;
+	}
+
 	// calculating the animation time we want the full alignment transforms from
 	UAnimInstance* AnimInstance = Cast<UAnimInstance>(Output.AnimInstanceProxy->GetAnimInstanceObject());
 	if (!AnimInstance)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FAnimNode_MotionMatching::Evaluate_AnyThread couldn't find the AnimInstance!?"));
+		UE_LOGF(LogPoseSearch, Error, "FAnimNode_MotionMatching::Evaluate_AnyThread couldn't find the AnimInstance!?");
 		return;
 	}
 
@@ -331,7 +326,7 @@ void FAnimNode_MotionMatching::Evaluate_AnyThread(FPoseContext& Output)
 
 	if (!RootMotionProvider)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FAnimNode_MotionMatching::Evaluate_AnyThread couldn't find the IAnimRootMotionProvider"));
+		UE_LOGF(LogPoseSearch, Error, "FAnimNode_MotionMatching::Evaluate_AnyThread couldn't find the IAnimRootMotionProvider");
 		return;
 	}
 
@@ -357,13 +352,13 @@ void FAnimNode_MotionMatching::Evaluate_AnyThread(FPoseContext& Output)
 	const UAnimationAsset* AnimationAsset = MultiAnimAsset->GetAnimationAsset(MotionMatchingState.SearchResult.Role);
 	if (!AnimationAsset)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FAnimNode_MotionMatching::Evaluate_AnyThread MultiAnimAsset %s for Role %s is invalid!"), *GetNameSafe(MultiAnimAsset), *MotionMatchingState.SearchResult.Role.ToString());
+		UE_LOGF(LogPoseSearch, Error, "FAnimNode_MotionMatching::Evaluate_AnyThread MultiAnimAsset %ls for Role %ls is invalid!", *GetNameSafe(MultiAnimAsset), *MotionMatchingState.SearchResult.Role.ToString());
 		return;
 	}
 
 	TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedTransforms;
 	FullAlignedTransforms.SetNum(NumRoles);
-	CalculateFullAlignedTransforms(MotionMatchingState.SearchResult, bWarpUsingRootBone, FullAlignedTransforms);
+	CalculateFullAlignedTransforms(MotionMatchingState.SearchResult, MotionMatchingState.SearchResult.SelectedTime, 0.f, bWarpUsingRootBone, FullAlignedTransforms);
 
 	// NoTe: keep in mind DeltaAlignment is relative to the previous execution frame so we still need to extract and and apply the current animation root motion transform to get to the current frame full aligned transform.
 	const FTransform DeltaAlignment = CalculateDeltaAlignment(MeshWithoutOffset, MeshWithOffset, FullAlignedTransforms[CurrentResultRoleIndex], WarpingRotationRatio, WarpingTranslationRatio);

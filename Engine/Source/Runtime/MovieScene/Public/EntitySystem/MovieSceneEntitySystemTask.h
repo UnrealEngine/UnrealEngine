@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/TaskGraphInterfaces.h"
+#include "AutoRTFM.h"
 #include "Misc/GeneratedTypeName.h"
 #include "MovieSceneEntityIDs.h"
 #include "EntitySystem/MovieSceneEntityManager.h"
@@ -550,7 +551,7 @@ struct TEntityTaskComponents : TEntityTaskComponentsImpl<TMakeIntegerSequence<in
 	FTaskID Schedule_PerAllocation(FEntityManager* EntityManager, IEntitySystemScheduler* InScheduler, TaskConstructionArgs&&... InArgs) const
 	{
 		FTaskParams FinalParams = this->CommonParams.TaskParams;
-		FinalParams.bSerialTasks = false;
+		FinalParams.bSerialTasks = true;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		FinalParams.DebugName = GetGeneratedTypeName<TaskImpl>();
@@ -1585,8 +1586,6 @@ struct TEntityTaskBase
 
 	void Run(TaskImpl& TaskImplInstance)
 	{
-		UE_LOG(LogMovieSceneECS, VeryVerbose, TEXT("Running entity task the following components: %s"), *FilteredTask.GetComponents().ToString(EntityManager));
-
 		PreTask(&TaskImplInstance);
 
 		EComponentHeaderLockMode LockMode = EntityManager->GetThreadingModel() == EEntityThreadingModel::NoThreading
@@ -1683,12 +1682,12 @@ struct TScheduledEntityTask : ITaskContext
 		PostTaskImpl(const_cast<TaskImpl*>(&TaskImplInstance));
 	}
 
-	static void ScheduledRun_PerEntity(FEntityAllocationIteratorItem Item, TArrayView<const FPreLockedDataPtr> PreLockedData, const ITaskContext* Context, FEntityAllocationWriteContext WriteContext)
+	AUTORTFM_INFER static void ScheduledRun_PerEntity(FEntityAllocationIteratorItem Item, TArrayView<const FPreLockedDataPtr> PreLockedData, const ITaskContext* Context, FEntityAllocationWriteContext WriteContext)
 	{
 		const TScheduledEntityTask<TaskImpl, ComponentTypes...>* This = static_cast<const TScheduledEntityTask<TaskImpl, ComponentTypes...>*>(Context);
 		Caller::ForEachEntityImpl(This->TaskImplInstance, Item, PreLockedData, WriteContext, This->Components);
 	}
-	static void ScheduledRun_PerAllocation(FEntityAllocationIteratorItem Item, TArrayView<const FPreLockedDataPtr> PreLockedData, const ITaskContext* Context, FEntityAllocationWriteContext WriteContext)
+	AUTORTFM_INFER static void ScheduledRun_PerAllocation(FEntityAllocationIteratorItem Item, TArrayView<const FPreLockedDataPtr> PreLockedData, const ITaskContext* Context, FEntityAllocationWriteContext WriteContext)
 	{
 		const TScheduledEntityTask<TaskImpl, ComponentTypes...>* This = static_cast<const TScheduledEntityTask<TaskImpl, ComponentTypes...>*>(Context);
 		Caller::ForEachAllocationImpl(This->TaskImplInstance, Item, PreLockedData, WriteContext, This->Components);
@@ -1740,8 +1739,6 @@ struct TEntityAllocationTaskBase
 
 	void Run(TaskImpl& TaskImplInstance)
 	{
-		UE_LOG(LogMovieSceneECS, VeryVerbose, TEXT("Running entity task the following components: %s"), *ComponentFilter.GetComponents().ToString(EntityManager));
-
 		PreTask(&TaskImplInstance);
 
 		EComponentHeaderLockMode LockMode = EntityManager->GetThreadingModel() == EEntityThreadingModel::NoThreading
@@ -1856,8 +1853,6 @@ struct TUnstructuredTask
 			checkf(CurrentThread == CommonParams.DesiredThread, TEXT("MovieScene evaluation task is not being run on its desired thread"));
 		}
 
-		UE_LOG(LogMovieSceneECS, VeryVerbose, TEXT("Running unstructured task"));
-
 		TaskImplInstance.Run();
 	}
 
@@ -1892,7 +1887,7 @@ struct TPrelockedDataOffsets
 };
 
 template<int... Indices>
-struct TEntityTaskCaller_AutoExpansion<TIntegerSequence<int, Indices...>>
+struct AUTORTFM_INFER TEntityTaskCaller_AutoExpansion<TIntegerSequence<int, Indices...>>
 {
 	template<typename TaskImpl, typename... AccessorTypes>
 	static void ForEachEntityImpl(TaskImpl& TaskImplInstance, FEntityAllocationIteratorItem Item, TArrayView<const FPreLockedDataPtr> PreLockedData, FEntityAllocationWriteContext WriteContext, const TEntityTaskComponents<AccessorTypes...>& Components)

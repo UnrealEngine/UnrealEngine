@@ -368,7 +368,7 @@ bool FPCGCollapseSubgraphCombinationOfCollapses::RunTest(const FString& Paramete
 
 						if (!bLocalSuccess)
 						{
-							UE_LOG(LogPCG, Log, TEXT("Combination %s failed. Nodes: %s"), *Name, *AllNodes);
+							UE_LOGF(LogPCG, Log, "Combination %ls failed. Nodes: %ls", *Name, *AllNodes);
 						}
 						else
 						{
@@ -381,7 +381,7 @@ bool FPCGCollapseSubgraphCombinationOfCollapses::RunTest(const FString& Paramete
 					}
 					else
 					{
-						UE_LOG(LogPCG, Log, TEXT("Combination %s has probably a cycle (Msg: %s)"), *Name, *OutFailReason.ToString());
+						UE_LOGF(LogPCG, Log, "Combination %ls has probably a cycle (Msg: %ls)", *Name, *OutFailReason.ToString());
 						NumberOfCycles++;
 					}
 

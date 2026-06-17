@@ -100,6 +100,13 @@ public:
 	void HandleDetailsCreated(const TSharedRef<class IDetailsView>& InDetailsView);
 
 	void HandleAnimationSequenceBrowserCreated(const TSharedRef<class IAnimationSequenceBrowser>& InSequenceBrowser);
+
+	void HandleViewportCreated(const TSharedRef<IPersonaViewport>& InViewport);
+
+	// FAssetEditorToolkit interface
+	virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget, int32 ZOrder = INDEX_NONE) override;
+	virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget) override;
+
 private:
 	void ExtendMenu();
 

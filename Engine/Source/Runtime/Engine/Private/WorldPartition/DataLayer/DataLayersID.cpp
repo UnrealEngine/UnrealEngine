@@ -15,7 +15,7 @@ FDataLayersID::FDataLayersID(const TArray<const UDataLayerInstance*>& InDataLaye
 	: Hash(0)
 {
 	TArray<FName> DataLayers;
-	Algo::TransformIf(InDataLayerInstances, DataLayers, [](const UDataLayerInstance* Item) { return Item->IsRuntime(); }, [](const UDataLayerInstance* Item) { return Item->GetDataLayerFName(); });
+	Algo::TransformIf(InDataLayerInstances, DataLayers, [](const UDataLayerInstance* Item) { return Item->IsRuntime(); }, [](const UDataLayerInstance* Item) { return Item->GetFName(); });
 
 	if (DataLayers.Num())
 	{

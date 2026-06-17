@@ -96,45 +96,45 @@ bool FBmpImageWrapper::UncompressBMPData(const ERGBFormat InFormat, const int32 
 	HeaderVersion = bmhdr->GetHeaderVersion();
 	if ( HeaderVersion == EBitmapHeaderVersion::BHV_INVALID )
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("BitmapHeaderVersion invalid"));
+		UE_LOGF(LogImageWrapper, Error, "BitmapHeaderVersion invalid");
 		return false;
 	}
 
 	/*
-	UE_LOG(LogImageWrapper, Log, TEXT("BMP compression = (%i) BitCount = (%i)"), bmhdr->biCompression,bmhdr->biBitCount)
-	UE_LOG(LogImageWrapper, Log, TEXT("BMP BitsOffset = (%i)"), BitsOffset)
-	UE_LOG(LogImageWrapper, Log, TEXT("BMP biSize = (%i)"), bmhdr->biSize)
+	UE_LOGF(LogImageWrapper, Log, "BMP compression = (%i) BitCount = (%i)", bmhdr->biCompression,bmhdr->biBitCount)
+	UE_LOGF(LogImageWrapper, Log, "BMP BitsOffset = (%i)", BitsOffset)
+	UE_LOGF(LogImageWrapper, Log, "BMP biSize = (%i)", bmhdr->biSize)
 	*/
 
 	if (bmhdr->biCompression != BCBI_RGB && bmhdr->biCompression != BCBI_BITFIELDS && bmhdr->biCompression != BCBI_ALPHABITFIELDS)
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("RLE compression of BMP images not supported"));
+		UE_LOGF(LogImageWrapper, Error, "RLE compression of BMP images not supported");
 		return false;
 	}
 	
 	if (bmhdr->biPlanes != 1 )
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("BMP uses an unsupported biPlanes != 1"));
+		UE_LOGF(LogImageWrapper, Error, "BMP uses an unsupported biPlanes != 1");
 		return false;
 	}
 	
 	if ( bmhdr->biBitCount != 8 && bmhdr->biBitCount != 16 && bmhdr->biBitCount != 24 && bmhdr->biBitCount != 32 )
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("BMP uses an unsupported biBitCount (%i)"), bmhdr->biBitCount);
+		UE_LOGF(LogImageWrapper, Error, "BMP uses an unsupported biBitCount (%i)", bmhdr->biBitCount);
 		return false;
 	}
 	
 	const uint8* Bits;
 	if ( ! SafeAdvancePointer(Bits,Buffer,BufferEnd,BitsOffset) )
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("Bmp read would overrun buffer"));
+		UE_LOGF(LogImageWrapper, Error, "Bmp read would overrun buffer");
 		return false;
 	}
 	
 	const uint8 * AfterHeader;
 	if ( ! SafeAdvancePointer(AfterHeader, (const uint8 *)bmhdr, BufferEnd, bmhdr->biSize) )
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("Bmp read would overrun buffer"));
+		UE_LOGF(LogImageWrapper, Error, "Bmp read would overrun buffer");
 		return false;
 	}
 
@@ -153,7 +153,7 @@ bool FBmpImageWrapper::UncompressBMPData(const ERGBFormat InFormat, const int32 
 	}
 	if ( ! BmpDimensionIsValid(Width) || ! BmpDimensionIsValid(Height) )
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("Bmp dimensions invalid"));
+		UE_LOGF(LogImageWrapper, Error, "Bmp dimensions invalid");
 		return false;
 	}
 
@@ -161,7 +161,7 @@ bool FBmpImageWrapper::UncompressBMPData(const ERGBFormat InFormat, const int32 
 	
 	if ( RawDataBytes > INT32_MAX )
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("Bmp dimensions invalid"));
+		UE_LOGF(LogImageWrapper, Error, "Bmp dimensions invalid");
 		return false;
 	}
 
@@ -175,14 +175,14 @@ bool FBmpImageWrapper::UncompressBMPData(const ERGBFormat InFormat, const int32 
 	const int32 SrcStride = Align(Width*SrcBytesPerPel, 4);
 	if ( SrcStride <= 0 )
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("Bmp dimensions invalid"));
+		UE_LOGF(LogImageWrapper, Error, "Bmp dimensions invalid");
 		return false;
 	}
 
 	const int64 SrcDataSize = SrcStride * (int64) Height;
 	if ( SrcDataSize > (BufferEnd - Bits) )
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("Bmp read would overrun buffer"));
+		UE_LOGF(LogImageWrapper, Error, "Bmp read would overrun buffer");
 		return false;
 	}
 	
@@ -197,7 +197,7 @@ bool FBmpImageWrapper::UncompressBMPData(const ERGBFormat InFormat, const int32 
 		uint32 clrPaletteCount = bmhdr->biClrUsed ? bmhdr->biClrUsed : 256;
 		if ( clrPaletteCount > 256 )
 		{
-			UE_LOG(LogImageWrapper, Error, TEXT("Bmp paletteCount over 256"));
+			UE_LOGF(LogImageWrapper, Error, "Bmp paletteCount over 256");
 			return false;
 		}
 		
@@ -205,7 +205,7 @@ bool FBmpImageWrapper::UncompressBMPData(const ERGBFormat InFormat, const int32 
 
 		if ( clrPaletteCount*4 > (BufferEnd - bmpal) )
 		{
-			UE_LOG(LogImageWrapper, Error, TEXT("Bmp read would overrun buffer"));
+			UE_LOGF(LogImageWrapper, Error, "Bmp read would overrun buffer");
 			return false;
 		}
 
@@ -329,7 +329,7 @@ bool FBmpImageWrapper::UncompressBMPData(const ERGBFormat InFormat, const int32 
 		const uint8 * bmhdrEnd;
 		if ( ! SafeAdvancePointer(bmhdrEnd, (const uint8 *)bmhdr, BufferEnd, sizeof(FBitmapInfoHeader)) )
 		{
-			UE_LOG(LogImageWrapper, Error, TEXT("Bmp read would overrun buffer"));
+			UE_LOGF(LogImageWrapper, Error, "Bmp read would overrun buffer");
 			return false;
 		}
 
@@ -339,7 +339,7 @@ bool FBmpImageWrapper::UncompressBMPData(const ERGBFormat InFormat, const int32 
 		const FBmiColorsMask* ColorMask = (FBmiColorsMask*)bmhdrEnd;
 		if ( sizeof(FBmiColorsMask) > (BufferEnd - (const uint8 *)ColorMask) )
 		{
-			UE_LOG(LogImageWrapper, Error, TEXT("Bmp read would overrun buffer"));
+			UE_LOGF(LogImageWrapper, Error, "Bmp read would overrun buffer");
 			return false;
 		}
 
@@ -350,13 +350,13 @@ bool FBmpImageWrapper::UncompressBMPData(const ERGBFormat InFormat, const int32 
 			const FBitmapInfoHeaderV4* bmhdrV4 = (FBitmapInfoHeaderV4*)bmhdr;
 			if ( sizeof(FBitmapInfoHeaderV4) > (BufferEnd - (const uint8 *)bmhdrV4) )
 			{
-				UE_LOG(LogImageWrapper, Error, TEXT("Bmp read would overrun buffer"));
+				UE_LOGF(LogImageWrapper, Error, "Bmp read would overrun buffer");
 				return false;
 			}
 				
 			if (bmhdrV4->biCSType != (uint32)EBitmapCSType::BCST_LCS_sRGB && bmhdrV4->biCSType != (uint32)EBitmapCSType::BCST_LCS_WINDOWS_COLOR_SPACE)
 			{
-				UE_LOG(LogImageWrapper, Warning, TEXT("BMP uses an unsupported custom color space definition, sRGB color space will be used instead."));
+				UE_LOGF(LogImageWrapper, Warning, "BMP uses an unsupported custom color space definition, sRGB color space will be used instead.");
 			}
 		}
 
@@ -394,7 +394,7 @@ bool FBmpImageWrapper::UncompressBMPData(const ERGBFormat InFormat, const int32 
 			//	legacy Unreal import was treating them as bHasAlphaChannel=false
 			//	perhaps they should in fact have their alpha mask respected
 			// note that Adobe actually uses BI_RGB not BI_BITFIELDS for ARGB output in some cases
-			UE_LOG(LogImageWrapper, Display, TEXT("Adobe 56-byte header might have alpha but we ignore it %08X"), RGBAMask[3]);				
+			UE_LOGF(LogImageWrapper, Display, "Adobe 56-byte header might have alpha but we ignore it %08X", RGBAMask[3]);				
 		}
 
 		float AlphaBias = 0.5f;
@@ -449,7 +449,7 @@ bool FBmpImageWrapper::UncompressBMPData(const ERGBFormat InFormat, const int32 
 	}
 	else
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("BMP uses an unsupported format (planes=%i, bitcount=%i, compression=%i)"), 
+		UE_LOGF(LogImageWrapper, Error, "BMP uses an unsupported format (planes=%i, bitcount=%i, compression=%i)", 
 			bmhdr->biPlanes, bmhdr->biBitCount, bmhdr->biCompression);
 		return false;
 	}
@@ -484,7 +484,7 @@ bool FBmpImageWrapper::LoadBMPHeader()
 {
 	if ( CompressedData.Num() < sizeof(FBitmapInfoHeader) + sizeof(FBitmapFileHeader) )
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("Bmp read would overrun buffer"));
+		UE_LOGF(LogImageWrapper, Error, "Bmp read would overrun buffer");
 		return false;
 	}
 
@@ -494,7 +494,7 @@ bool FBmpImageWrapper::LoadBMPHeader()
 		return LoadBMPInfoHeader(sizeof(FBitmapFileHeader));
 	}
 	
-	UE_LOG(LogImageWrapper, Error, TEXT("Bmp header invalid"));
+	UE_LOGF(LogImageWrapper, Error, "Bmp header invalid");
 	return false;
 }
 
@@ -503,7 +503,7 @@ bool FBmpImageWrapper::LoadBMPInfoHeader(int64 HeaderOffset)
 {
 	if ( CompressedData.Num() < HeaderOffset+(int64)sizeof(FBitmapInfoHeader) )
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("Bmp read would overrun buffer"));
+		UE_LOGF(LogImageWrapper, Error, "Bmp read would overrun buffer");
 		return false;
 	}
 
@@ -511,7 +511,7 @@ bool FBmpImageWrapper::LoadBMPInfoHeader(int64 HeaderOffset)
 
 	if (bmhdr->biCompression != BCBI_RGB && bmhdr->biCompression != BCBI_BITFIELDS && bmhdr->biCompression != BCBI_ALPHABITFIELDS)
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("RLE compression of BMP images not supported"));
+		UE_LOGF(LogImageWrapper, Error, "RLE compression of BMP images not supported");
 		return false;
 	}
 
@@ -529,7 +529,7 @@ bool FBmpImageWrapper::LoadBMPInfoHeader(int64 HeaderOffset)
 
 		if ( ! BmpDimensionIsValid(Width) || ! BmpDimensionIsValid(Height) )
 		{
-			UE_LOG(LogImageWrapper, Error, TEXT("Bmp dimensions invalid"));
+			UE_LOGF(LogImageWrapper, Error, "Bmp dimensions invalid");
 			return false;
 		}
 
@@ -537,7 +537,7 @@ bool FBmpImageWrapper::LoadBMPInfoHeader(int64 HeaderOffset)
 	}
 	else
 	{	
-		UE_LOG(LogImageWrapper, Error, TEXT("BMP uses an unsupported format (planes = %i, bitcount = %i)"), bmhdr->biPlanes, bmhdr->biBitCount);
+		UE_LOGF(LogImageWrapper, Error, "BMP uses an unsupported format (planes = %i, bitcount = %i)", bmhdr->biPlanes, bmhdr->biBitCount);
 		return false;
 	}
 }

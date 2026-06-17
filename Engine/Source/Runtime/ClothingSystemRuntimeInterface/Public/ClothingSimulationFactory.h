@@ -45,9 +45,7 @@ class UClothingSimulationFactory : public UObject
 	GENERATED_BODY()
 
 public:
-	// Return the default clothing simulation factory class as set by the build or by
-	// the p.Cloth.DefaultClothingSimulationFactoryClass console variable if any available.
-	// Otherwise return the last registered factory.
+	UE_DEPRECATED(5.7, "Use GetClothingSimulationFactory() instead.")
 	static UE_API TSubclassOf<class UClothingSimulationFactory> GetDefaultClothingSimulationFactoryClass();
 
 	// Return the clothing simulation factory for the specified asset.

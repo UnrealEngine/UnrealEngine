@@ -3,7 +3,7 @@
 #include "MuT/ASTOpMeshClipDeform.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
@@ -38,11 +38,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshClipDeform::Hash() const
+	uint32 ASTOpMeshClipDeform::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Mesh.child().get());
-		hash_combine(res, ClipShape.child().get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Mesh));
+		Result = HashCombineFast(Result, GetTypeHash(ClipShape));
+		
+		return Result;
 	}
 
 
@@ -63,30 +66,31 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpMeshClipDeform::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshClipDeform::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshClipDeformArgs Args;
+			FOperation::MeshClipDeformArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.FaceCullStrategy = FaceCullStrategy;
 
 			if (Mesh)
 			{
-				Args.mesh = Mesh->linkedAddress;
+				Args.mesh = Mesh->LinkedAddress;
 			}
 
 			if (ClipShape)
 			{
-				Args.clipShape = ClipShape->linkedAddress;
+				Args.clipShape = ClipShape->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_CLIPDEFORM);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 
 	}

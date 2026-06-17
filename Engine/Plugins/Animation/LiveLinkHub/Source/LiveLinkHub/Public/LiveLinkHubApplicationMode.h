@@ -23,10 +23,6 @@ public:
 	/** Name of the modular feature. */
 	static UE_API const FName ModularFeatureName;
 
-
-	UE_DEPRECATED(5.6, "Use CreateLiveLinkHubAppMode.")
-	UE_API virtual TSharedRef<class FLiveLinkHubApplicationMode> CreateApplicationMode(TSharedPtr<FWorkflowCentricApplication> InApp);
-
 	/** Instantiate an application mode so LiveLinkHub can register it and display it in its Layout Selector. */
 	virtual TSharedRef<class FLiveLinkHubApplicationMode> CreateLiveLinkHubAppMode(TSharedPtr<FLiveLinkHubApplicationBase> InApp) = 0;
 };
@@ -70,6 +66,10 @@ public:
 		return false;
 	}
 
+	/** Override to provide a custom Window menu section for this mode's tabs instead of the shared
+	 *  "Live Link Hub" section. Return nullptr to use the shared section (default behaviour). */
+	virtual TSharedPtr<FWorkspaceItem> GetCustomWindowMenuCategory() const { return nullptr; }
+
 	/** Implement in a child class in order to have status bar extensions show up when the mode is active. */
 	virtual TArray<TSharedRef<SWidget>> GetToolbarWidgets_Impl() { return {}; };
 
@@ -93,7 +93,6 @@ protected:
 				App->PushTabFactories(TabFactories, StaticCastSharedRef<FLiveLinkHubApplicationMode>(AsShared()));
 			}
 
-			FApplicationMode::RegisterTabFactories(InTabManager);
 			bRegisteredTabFactories = true;
 		}
 	}
@@ -104,14 +103,6 @@ protected:
 
 	/** Set of spawnable tabs in the mode */
 	FWorkflowAllowedTabSet TabFactories;
-
-private:
-	friend class ILiveLinkHubApplicationModeFactory;
-	// Invalid contructor meant to be used by ILiveLinkHubApplicationModeFactory to support the deprecated factory method.
-	FLiveLinkHubApplicationMode()
-		: FApplicationMode("INVALID_MODE")
-	{
-	}
 
 private:
 	/** Display name for this mode. */

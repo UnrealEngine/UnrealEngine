@@ -27,7 +27,7 @@ void UDMXMVRLayerNode::InitializeFromLayerXmlNode(const FXmlNode& LayerXmlNode)
 	const FString UUIDString = LayerXmlNode.GetAttribute(AttributeName_UUID);
 	if (!FGuid::Parse(UUIDString, UUID))
 	{
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Found invalid UUID of Layer when parsing MVR File. Skipping Layer."))
+		UE_LOGF(LogDMXRuntime, Warning, "Found invalid UUID of Layer when parsing MVR File. Skipping Layer.")
 		return;
 	}
 	constexpr TCHAR AttributeName_Name[] = TEXT("Name");
@@ -75,7 +75,7 @@ void UDMXMVRLayerNode::CreateXmlNodeInParent(FXmlNode& ParentNode) const
 
 	if (!UUID.IsValid())
 	{
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Cannot export MVR Layer '%s'. Invalid UUID specified."), *NonOptionalName);
+		UE_LOGF(LogDMXRuntime, Warning, "Cannot export MVR Layer '%ls'. Invalid UUID specified.", *NonOptionalName);
 		return;
 	}
 

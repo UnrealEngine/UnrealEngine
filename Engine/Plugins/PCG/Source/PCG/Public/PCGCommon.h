@@ -4,6 +4,12 @@
 
 #include "PCGPointPropertiesTraits.h"
 
+#include "PerQualityLevelProperties.h"
+#include "Async/LockTags.h"
+#include "Async/Mutex.h"
+#include "Async/RecursiveMutex.h"
+#include "Async/SharedMutex.h"
+#include "Async/SharedRecursiveMutex.h"
 #include "HAL/IConsoleManager.h"
 
 #include "PCGCommon.generated.h"
@@ -22,6 +28,127 @@ class UPCGGraph;
 struct FPCGContext;
 struct FPCGStack;
 struct FPCGStackContext;
+
+namespace PCG
+{
+	using FLock = UE::FMutex;
+	using FRecursiveLock = UE::FRecursiveMutex;
+	using FSharedLock = UE::FSharedMutex;
+	using FRecursiveSharedLock = UE::FSharedRecursiveMutex;
+
+	// Similar to existing UE::TScopeLock but allows optional TryLock in which case caller is responsible to 
+	// check if Lock succeeded or not with IsLocked(). This allows execution code to be skipped if non main thread
+	// tasks fail to get the lock instead of waiting.
+	// Also add an option to have an optional lock, if we have a code path that support both lock and lockless.
+	template<typename LockType>
+	class TScopeLock final
+	{
+	public:
+		UE_NONCOPYABLE(TScopeLock);
+
+		UE_NODISCARD_CTOR inline explicit TScopeLock(LockType* InLock, bool bTryLock = false, bool bInShouldLock = true)
+			: Lock(InLock)
+			, bLocked(false)
+			, bShouldLock(bInShouldLock)
+		{
+			if (InLock && bShouldLock)
+			{
+				if (bTryLock)
+				{
+					bLocked = InLock->TryLock();
+				}
+				else
+				{
+					InLock->Lock();
+					bLocked = true;
+				}
+			}
+		}
+
+
+		UE_NODISCARD_CTOR inline explicit TScopeLock(LockType& InLock, bool bTryLock = false, bool bInShouldLock = true)
+			: TScopeLock(&InLock, bTryLock, bInShouldLock)
+		{
+		}
+
+		inline ~TScopeLock()
+		{
+			if (bLocked && Lock)
+			{
+				Lock->Unlock();
+				Lock = nullptr;
+			}
+		}
+
+		bool IsLocked() const
+		{
+			return bLocked;
+		}
+
+	private:
+		LockType* Lock;
+		bool bLocked;
+		bool bShouldLock;
+	};
+
+	template <typename SharedLockType>
+	class TSharedScopeLock final
+	{
+	public:
+		UE_NONCOPYABLE(TSharedScopeLock);
+
+		UE_NODISCARD_CTOR inline explicit TSharedScopeLock(SharedLockType& InSharedLock, bool bInShouldLock = true)
+			: SharedLock(InSharedLock, UE::FDeferLock())
+			, bShouldLock(bInShouldLock)
+		{
+			if (bShouldLock)
+			{
+				SharedLock.Lock();
+			}
+		}
+
+		inline ~TSharedScopeLock()
+		{
+			if (bShouldLock)
+			{
+				SharedLock.Unlock();
+			}
+		}
+
+	private:
+		UE::TDynamicSharedLock<SharedLockType> SharedLock;
+		bool bShouldLock;
+	};
+
+	template <typename SharedLockType>
+	class TUniqueScopeLock final
+	{
+	public:
+		UE_NONCOPYABLE(TUniqueScopeLock);
+
+		UE_NODISCARD_CTOR inline explicit TUniqueScopeLock(SharedLockType& InSharedLock, bool bInShouldLock = true)
+			: SharedLock(InSharedLock)
+			, bShouldLock(bInShouldLock)
+		{
+			if (bShouldLock)
+			{
+				SharedLock.Lock();
+			}
+		}
+
+		inline ~TUniqueScopeLock()
+		{
+			if (bShouldLock)
+			{
+				SharedLock.Unlock();
+			}
+		}
+
+	private:
+		SharedLockType& SharedLock;
+		bool bShouldLock;
+	};
+}
 
 namespace PCGLog
 {
@@ -57,13 +184,13 @@ namespace PCGPointCustomPropertyNames
 {
 	bool IsCustomPropertyName(FName Name);
 
-	const FName ExtentsName = TEXT("Extents");
-	const FName LocalCenterName = TEXT("LocalCenter");
-	const FName PositionName = TEXT("Position");
-	const FName RotationName = TEXT("Rotation");
-	const FName ScaleName = TEXT("Scale");
-	const FName LocalSizeName = TEXT("LocalSize");
-	const FName ScaledLocalSizeName = TEXT("ScaledLocalSize");
+	extern PCG_API const FName ExtentsName;
+	extern PCG_API const FName LocalCenterName;
+	extern PCG_API const FName PositionName;
+	extern PCG_API const FName RotationName;
+	extern PCG_API const FName ScaleName;
+	extern PCG_API const FName LocalSizeName;
+	extern PCG_API const FName ScaledLocalSizeName;
 }
 
 UENUM(meta = (Bitflags))
@@ -82,8 +209,22 @@ enum class EPCGChangeType : uint32
 	ShaderSource = 1 << 7,
 	/** Changes in the graph customization that will impact the editor. */
 	GraphCustomization = 1 << 8,
+	/** Changes in the graph caused by external tools, editor graph should be reconstructed. */
+	ExternalModification = 1 << 9,
 };
 ENUM_CLASS_FLAGS(EPCGChangeType);
+
+enum class ERuntimeGenRefreshReason : uint8
+{
+	None = 0,
+	/** Explicit user/API request. */
+	UserRequested      = 1 << 0,
+	/** Render state was reset (viewport resize, component re-register, scene materials modified, etc). */
+	RenderStateRefresh = 1 << 1,
+	/** Engine scalability or PCG quality level changed. */
+	QualitySettings    = 1 << 2,
+};
+ENUM_CLASS_FLAGS(ERuntimeGenRefreshReason);
 
 // Bitmask containing the various data types supported in PCG. Note that this enum cannot be a blueprint type because
 // enums have to be uint8 for blueprint, and we already use more than 8 bits in the bitmask.
@@ -195,33 +336,44 @@ namespace PCGValueConstants
 	constexpr int32 DefaultSeed = 42;
 }
 
+namespace PCGAttributeNameConstants
+{
+	extern PCG_API const FLazyName ActorReferenceAttribute;
+	extern PCG_API const FLazyName ComponentReferenceAttribute;
+}
+
+namespace PCG::Private
+{
+	extern PCG_API const FString UserParameterTagData;
+}
+
 namespace PCGPinConstants
 {
-	const FName DefaultInputLabel = TEXT("In");
-	const FName DefaultOutputLabel = TEXT("Out");
-	const FName DefaultParamsLabel = TEXT("Overrides");
+	extern PCG_API const FName DefaultInputLabel;
+	extern PCG_API const FName DefaultOutputLabel;
+	extern PCG_API const FName DefaultParamsLabel;
 	UE_DEPRECATED(5.6, "Please use 'DefaultExecutionDependencyLabel' instead.")
-	const FName DefaultDependencyOnlyLabel = TEXT("Dependency Only");
-	const FName DefaultExecutionDependencyLabel = TEXT("Execution Dependency");
+	extern PCG_API const FName DefaultDependencyOnlyLabel;
+	extern PCG_API const FName DefaultExecutionDependencyLabel;
 
-	const FName DefaultInFilterLabel = TEXT("InsideFilter");
-	const FName DefaultOutFilterLabel = TEXT("OutsideFilter");
+	extern PCG_API const FName DefaultInFilterLabel;
+	extern PCG_API const FName DefaultOutFilterLabel;
 
 namespace Private
 {
-	const FName OldDefaultParamsLabel = TEXT("Params");
+	extern PCG_API const FName OldDefaultParamsLabel;
 }
 
 namespace Icons
 {
-	const FName LoopPinIcon = TEXT("GraphEditor.Macro.Loop_16x");
-	const FName FeedbackPinIcon = TEXT("GraphEditor.GetSequenceBinding");
+	extern PCG_API const FName LoopPinIcon;
+	extern PCG_API const FName FeedbackPinIcon;
 }
 
 #if WITH_EDITOR
 namespace Tooltips
 {
-	const FText ExecutionDependencyTooltip = NSLOCTEXT("PCGCommon", "ExecutionDependencyPinTooltip", "Data passed to this pin will be used to order execution but will otherwise not contribute to the results of this node.");
+	extern PCG_API const FText ExecutionDependencyTooltip;
 }
 #endif // WITH_EDITOR
 } // namespace PCGPinConstants
@@ -230,27 +382,27 @@ namespace PCGNodeConstants
 {
 namespace Icons
 {
-	const FName CompactNodeConvert = TEXT("PCG.Node.Compact.Convert");
-	const FName CompactNodeFilter = TEXT("PCG.Node.Compact.Filter");
+	extern PCG_API const FName CompactNodeConvert;
+	extern PCG_API const FName CompactNodeFilter;
 }
 }
 
 // Metadata used by PCG
 namespace PCGObjectMetadata
 {
-	const FLazyName Overridable = TEXT("PCG_Overridable");
-	const FLazyName OverridableCPUAndGPU = TEXT("PCG_OverridableCPUAndGPU");
-	const FLazyName OverridableCPUAndGPUWithReadback = TEXT("PCG_OverridableCPUAndGPUWithReadback");
-	const FLazyName NotOverridable = TEXT("PCG_NotOverridable");
-	const FLazyName OverridableChildProperties = TEXT("PCG_OverridableChildProperties");
-	const FLazyName OverrideAliases = TEXT("PCG_OverrideAliases");
-	const FLazyName DiscardPropertySelection = TEXT("PCG_DiscardPropertySelection");
-	const FLazyName DiscardExtraSelection = TEXT("PCG_DiscardExtraSelection");
-	const FLazyName EnumMetadataDomain = TEXT("PCG_MetadataDomain");
-	const FLazyName PropertyReadOnly = TEXT("PCG_PropertyReadOnly");
-	const FLazyName DataTypeIdentifierSupportsComposition = TEXT("PCG_SupportsComposition");
-	const FLazyName DataTypeIdentifierFilter = TEXT("PCG_TypeFilter");
-	const FLazyName DataTypeDisplayName = TEXT("PCG_DataTypeDisplayName");
+	extern PCG_API const FLazyName Overridable;
+	extern PCG_API const FLazyName OverridableCPUAndGPU;
+	extern PCG_API const FLazyName OverridableCPUAndGPUWithReadback;
+	extern PCG_API const FLazyName NotOverridable;
+	extern PCG_API const FLazyName OverridableChildProperties;
+	extern PCG_API const FLazyName OverrideAliases;
+	extern PCG_API const FLazyName DiscardPropertySelection;
+	extern PCG_API const FLazyName DiscardExtraSelection;
+	extern PCG_API const FLazyName EnumMetadataDomain;
+	extern PCG_API const FLazyName PropertyReadOnly;
+	extern PCG_API const FLazyName DataTypeIdentifierSupportsComposition;
+	extern PCG_API const FLazyName DataTypeIdentifierFilter;
+	extern PCG_API const FLazyName DataTypeDisplayName;
 
 	// Metadata usable in UPROPERTY for customizing the behavior when displaying the property in a property panel or graph node
 	enum
@@ -332,13 +484,15 @@ namespace PCGSystemSwitches
 	extern TAutoConsoleVariable<bool> CVarForceDynamicGraphDispatch;
 #endif
 
-	extern PCG_API TAutoConsoleVariable<bool> CVarReleaseTransientResourcesEarly;
 	extern PCG_API TAutoConsoleVariable<bool> CVarPCGDebugDrawGeneratedCells;
 	extern TAutoConsoleVariable<bool> CVarPassGPUDataThroughGridLinks;
 
 #if !UE_BUILD_SHIPPING
 	extern PCG_API TAutoConsoleVariable<bool> CVarFuzzGPUMemory;
 #endif
+
+	UE_DEPRECATED(5.8, "This feature is always enabled now")
+	extern PCG_API TAutoConsoleVariable<bool> CVarReleaseTransientResourcesEarly;
 }
 
 /** Describes space referential for operations that create data */
@@ -409,12 +563,15 @@ namespace PCGHiGenGrid
 	PCG_API bool IsValidGridSize(uint32 InGridSize);
 	PCG_API bool IsValidGrid(EPCGHiGenGrid InGrid);
 	PCG_API bool IsValidGridOrUninitialized(EPCGHiGenGrid InGrid);
+	PCG_API bool IsValidGridOrUninitialized(uint32 InGridSize);
 	PCG_API uint32 GridToGridSize(EPCGHiGenGrid InGrid);
 	/** Rounds up to the nearest power of 2 grid, clamping between GridMin and GridMax (excepting the unbounded grid, which may exceed GridMax). */
 	PCG_API EPCGHiGenGrid GridSizeToGrid(uint32 InGridSize);
+	PCG_API EPCGHiGenGrid ScaledGridSizeToGrid(uint32 InScaledGridSize, double InGridScale);
 
 	PCG_API uint32 UninitializedGridSize();
 	PCG_API uint32 UnboundedGridSize();
+	PCG_API double SanitizeGridSizeMultiplier(double GridSizeMultiplier);
 }
 
 UENUM()
@@ -441,6 +598,8 @@ struct FPCGRuntimeGenerationRadii
 	GENERATED_BODY()
 
 public:
+	UE_API void PostSerialize(const FArchive& Ar);
+
 	/** Get the runtime generation radius for the given grid size. */
 	UE_API double GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const;
 
@@ -449,49 +608,107 @@ public:
 
 	UE_API bool operator==(const FPCGRuntimeGenerationRadii& Other) const;
 
+#if WITH_EDITOR
+	UE_API void ApplyDeprecation();
+#endif
+
+	/** Recompute the cached hash value. Call this anytime the values are changed. */
+	UE_API void ComputeHash();
+
+	friend UE_API uint32 GetTypeHash(const FPCGRuntimeGenerationRadii& In);
+
 	static constexpr double DefaultGenerationRadiusMultiplier = 2.0;
 	static constexpr double DefaultCleanupRadiusMultiplier = 1.1;
 
+protected:
 	/** The distance (in centimeters) at which the component will be considered for generation by the RuntimeGenerationScheduler. For partitioned components, this also acts as the unbounded generation radius. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius = PCGHiGenGrid::UnboundedGridSize() * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat RadiusUnbounded = PCGHiGenGrid::UnboundedGridSize() * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius400 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid4) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius400 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid4) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius800 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid8) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius800 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid8) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius1600 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid16) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius1600 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid16) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius3200 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid32) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius3200 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid32) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius6400 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid64) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius6400 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid64) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius12800 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid128) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius12800 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid128) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius25600 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid256) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius25600 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid256) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius51200 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid512) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius51200 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid512) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius102400 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid1024) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius102400 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid1024) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius204800 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid2048) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius204800 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid2048) * DefaultGenerationRadiusMultiplier;
 
 	/** Multiplier on the GenerationRadius to control the distance at which runtime generated components will be cleaned up. Applied per grid size. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation", meta = (UIMin = "1.0", ClampMin = "1.0"))
-	double CleanupRadiusMultiplier = DefaultCleanupRadiusMultiplier;
+	FPerQualityLevelFloat CleanupRadiusScalar = static_cast<float>(DefaultCleanupRadiusMultiplier);
+
+private:
+	uint32 Hash = 0;
+
+	// Deprecated section
+public:
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use RadiusUnbounded instead"))
+	double GenerationRadius = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius400 instead"))
+	double GenerationRadius400 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius800 instead"))
+	double GenerationRadius800 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius1600 instead"))
+	double GenerationRadius1600 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius3200 instead"))
+	double GenerationRadius3200 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius6400 instead"))
+	double GenerationRadius6400 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius12800 instead"))
+	double GenerationRadius12800 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius25600 instead"))
+	double GenerationRadius25600 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius51200 instead"))
+	double GenerationRadius51200 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius102400 instead"))
+	double GenerationRadius102400 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius204800 instead"))
+	double GenerationRadius204800 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use CleanupRadiusScalar instead"))
+	double CleanupRadiusMultiplier = 0.0;
 };
 
-UE_API uint32 GetTypeHash(const FPCGRuntimeGenerationRadii& InGenerationRadii);
+template<>
+struct TStructOpsTypeTraits<FPCGRuntimeGenerationRadii> : public TStructOpsTypeTraitsBase2<FPCGRuntimeGenerationRadii>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
+};
 
 struct FInstancedPropertyBag;
 
@@ -513,15 +730,24 @@ enum class EPCGNodeTitleType : uint8
 	ListView,
 };
 
+#if WITH_EDITORONLY_DATA
+UENUM()
+enum class EPCGNodeToolStartBehavior : uint8
+{
+	OnInspect,
+	OnToolStartButton,
+};
+#endif // WITH_EDITORONLY_DATA
+
 namespace PCGQualityHelpers
 {
 	constexpr int32 NumPins = 6;
-	const FName PinLabelDefault = TEXT("Default");
-	const FName PinLabelLow = TEXT("Low");
-	const FName PinLabelMedium = TEXT("Medium");
-	const FName PinLabelHigh = TEXT("High");
-	const FName PinLabelEpic = TEXT("Epic");
-	const FName PinLabelCinematic = TEXT("Cinematic");
+	extern PCG_API const FName PinLabelDefault;
+	extern PCG_API const FName PinLabelLow;
+	extern PCG_API const FName PinLabelMedium;
+	extern PCG_API const FName PinLabelHigh;
+	extern PCG_API const FName PinLabelEpic;
+	extern PCG_API const FName PinLabelCinematic;
 
 	/** Get the pin label associated with the current 'pcg.Quality' value. If the quality level is invalid, it will return the default pin label. */
 	PCG_API FName GetQualityPinLabel();
@@ -604,7 +830,7 @@ struct FPCGScheduleGraphParams
 	// PCG execution source associated with this task. Can be null.
 	IPCGGraphExecutionSource* ExecutionSource = nullptr;
 
-	// First task to run.
+	// First task to run. If null, will fallback on the default FPCGPreGraphElement.
 	FPCGElementPtr PreGraphElement;
 
 	// Task to run as an input to the provided graph.
@@ -700,16 +926,55 @@ private:
 
 #if PCG_EXECUTION_CACHE_VALIDATION_ENABLED
 
-#define PCG_EXECUTION_CACHE_VALIDATION_CREATE_SCOPE(PCGComponent) TGuardValue<bool> ValidationCreateScope(PCGComponent->bCanCreateExecutionCache, true);
-#define PCG_EXECUTION_CACHE_VALIDATION_CREATE_ORIGINAL_SCOPE(PCGComponent) TGuardValue<bool> ValidationCreateOriginalScope(PCGComponent->GetOriginalComponent()->bCanCreateExecutionCache, PCGComponent->bCanCreateExecutionCache);
-#define PCG_EXECUTION_CACHE_VALIDATION_CHECK(PCGComponent) ensureAlways(PCGComponent->bCanCreateExecutionCache || PCGComponent->CurrentGenerationTask == InvalidPCGTaskId);
+#define PCG_EXECUTION_CACHE_VALIDATION_CREATE_SCOPE(Source) TGuardValue<bool> ValidationCreateScope(Source->GetExecutionState().bExecutionCacheWriteEnabled, true);
+#define PCG_EXECUTION_CACHE_VALIDATION_CREATE_ORIGINAL_SCOPE(Source) TGuardValue<bool> ValidationCreateOriginalScope(Source->GetExecutionState().GetOriginalSource()->GetExecutionState().bExecutionCacheWriteEnabled, Source->GetExecutionState().bExecutionCacheWriteEnabled);
+#define PCG_EXECUTION_CACHE_VALIDATION_CHECK(Source) ensureAlways(Source->GetExecutionState().bExecutionCacheWriteEnabled || Source->GetExecutionState().GetGenerationTaskId() == InvalidPCGTaskId);
 
 #else
 
-#define PCG_EXECUTION_CACHE_VALIDATION_CREATE_SCOPE(PCGComponent)
-#define PCG_EXECUTION_CACHE_VALIDATION_CREATE_ORIGINAL_SCOPE(PCGComponent)
-#define PCG_EXECUTION_CACHE_VALIDATION_CHECK(PCGComponent)
+#define PCG_EXECUTION_CACHE_VALIDATION_CREATE_SCOPE(Source)
+#define PCG_EXECUTION_CACHE_VALIDATION_CREATE_ORIGINAL_SCOPE(Source)
+#define PCG_EXECUTION_CACHE_VALIDATION_CHECK(Source)
 
 #endif // PCG_EXECUTION_CACHE_VALIDATION_ENABLED
+
+UENUM()
+enum class EPCGTextureResourceType : uint8
+{
+	TextureObject UMETA(ToolTip = "UObject texture such as UTexture2D or UTextureRenderTarget2D."),
+	ExportedTexture UMETA(ToolTip = "Texture handle exported from a texture on the GPU."),
+	Invalid UMETA(Hidden)
+};
+
+/** Method used to determine the value for a sample based on the value of nearby texels. */
+UENUM(BlueprintType)
+enum class EPCGTextureFilter : uint8
+{
+	Point UMETA(Tooltip="Takes the value of whatever texel the sample lands in."),
+	Bilinear UMETA(Tooltip="Bilinearly interpolates the values of the four nearest texels to the sample location.")
+};
+
+namespace PCGLevelToAssetConstants
+{
+	/** Attribute names shared between the LevelToAsset workflow and the GetDataFunctionRegistry actor parsing. */
+	constexpr FLazyName MaterialAttributeName = TEXT("Material");
+	constexpr FLazyName MeshAttributeName = TEXT("Mesh");
+	constexpr FLazyName SkeletalMeshAttributeName = TEXT("SkeletalMesh");
+	constexpr FLazyName HierarchyDepthAttributeName = TEXT("HierarchyDepth");
+	constexpr FLazyName ActorIndexAttributeName = TEXT("ActorIndex");
+	constexpr FLazyName ParentIndexAttributeName = TEXT("ParentIndex");
+	constexpr FLazyName RelativeTransformAttributeName = TEXT("RelativeTransform");
+	constexpr FLazyName IgnoreParentRotationAttributeName = TEXT("IgnoreParentRotation");
+	constexpr FLazyName IgnoreParentScaleAttributeName = TEXT("IgnoreParentScale");
+	constexpr FLazyName ExcludedActorTag = TEXT("PCGLevelToAssetExclude");
+}
+
+#ifndef PCG_PROFILING_ENABLED
+#if WITH_EDITOR || !UE_BUILD_SHIPPING
+#define PCG_PROFILING_ENABLED 1
+#else
+#define PCG_PROFILING_ENABLED 0
+#endif
+#endif
 
 #undef UE_API

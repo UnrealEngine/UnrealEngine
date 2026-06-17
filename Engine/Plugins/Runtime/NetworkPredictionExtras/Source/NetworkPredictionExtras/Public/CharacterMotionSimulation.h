@@ -132,7 +132,7 @@ struct NETWORKPREDICTIONEXTRAS_API FCharacterMotionSyncState
 
 	void ToString(FAnsiStringBuilderBase& Out) const
 	{
-		Out.Appendf("MovementMode: %d\n", MovementMode);
+		Out.Appendf("MovementMode: %u\n", uint32{EnumToUnderlyingType(MovementMode)});
 		Out.Appendf("Loc: X=%.2f Y=%.2f Z=%.2f\n", Location.X, Location.Y, Location.Z);
 		Out.Appendf("Vel: X=%.2f Y=%.2f Z=%.2f\n", Velocity.X, Velocity.Y, Velocity.Z);
 		Out.Appendf("Rot: P=%.2f Y=%.2f R=%.2f\n", Rotation.Pitch, Rotation.Yaw, Rotation.Roll);
@@ -214,7 +214,7 @@ public:
 	void OnBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
 
 	// general tolerance value for rotation checks
-	static constexpr float ROTATOR_TOLERANCE = (1e-3);
+	static constexpr float ROTATOR_TOLERANCE = (1e-3f);
 
 	/** Dev tool to force simple mispredict */
 	static bool ForceMispredict;

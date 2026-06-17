@@ -8,6 +8,7 @@
 #include "DNAAsset.h"
 #include "FrameTrackingContourData.h"
 #include "FrameAnimationData.h"
+#include "MeshSolverDefinitionsType.h"
 
 #define UE_API METAHUMANPIPELINE_API
 
@@ -31,14 +32,19 @@ public:
 	FString ConfigData;
 	FString DefinitionsData;
 	FString HierarchicalDefinitionsData;
+	FString HierarchicalDefinitionsPlusChinCompressData;
 	FString DNAFile;
+	UE_DEPRECATED(5.8, "Use DNAReader instead, DNAAsset has been deprecated.")
 	TWeakObjectPtr<UDNAAsset> DNAAsset;
+	TSharedPtr<IDNAReader> DNAReader;
 	TArray<FCameraCalibration> Calibrations;
 	FString Camera;
 	TArray<uint8> PredictiveWithoutTeethSolver; // use for the global teeth solve
 	TArray<FFrameTrackingContourData> TrackingData;
 	TArray<FFrameAnimationData> FrameData;
 	FString DebuggingFolder;
+	EMeshSolverDefinitionsType MeshSolverDefinitionsType = EMeshSolverDefinitionsType::Standard;
+	UE_DEPRECATED(5.8, "bSolveForTweakers has been deprecated. Use MeshSolverDefinitionsType instead.")
 	bool bSolveForTweakers = false;
 	bool bDisableGlobalSolves = false;
 

@@ -32,14 +32,14 @@ enum class EMemberExitedReason : uint8;
 
 namespace FriendInviteFailureReason 
 {
-	const FString InviteFailReason_NotFound = TEXT("NotFound");
-	const FString InviteFailReason_AddingSelfFail = TEXT("AddingSelfFail");
-	const FString InviteFailReason_AddingBlockedFail = TEXT("AddingBlockedFail");
-	const FString InviteFailReason_AlreadyFriends = TEXT("AlreadyFriends");
+	extern PARTY_API const FString InviteFailReason_NotFound;
+	extern PARTY_API const FString InviteFailReason_AddingSelfFail;
+	extern PARTY_API const FString InviteFailReason_AddingBlockedFail;
+	extern PARTY_API const FString InviteFailReason_AlreadyFriends;
 }
 namespace FriendAcceptFailureReason
 {
-	const FString AcceptFailReason_NotPendingInbound = TEXT("NotPendingInbound");
+	extern PARTY_API const FString AcceptFailReason_NotPendingInbound;
 }
 
 DECLARE_DELEGATE_OneParam(FUserDependentAction, USocialUser&);
@@ -163,7 +163,7 @@ public:
 	 */
 	virtual bool CanAutoRecreatePersistentParty() const { return IsOwnerLoggedIn(); }
 
-#if WITH_EDITOR
+#if WITH_EDITOR || !UE_BUILD_SHIPPING
 	bool Debug_IsRandomlyChangingPresence() const { return bDebug_IsRandomlyChangingUserPresence; }
 #endif
 
@@ -244,7 +244,7 @@ private:
 	template <typename OnlineUserT>
 	void ProcessUserList(const TArray<TSharedRef<OnlineUserT>>& OssUserList, ESocialSubsystem SubsystemType, FOnRelationshipEstablished& RelationshipEvent)
 	{
-		UE_LOG(LogParty, Verbose, TEXT("SocialToolkit [%d] processing queried list of [%d] users on subsystem [%s]"), GetLocalUserNum(), OssUserList.Num(), ToString(SubsystemType));
+		UE_LOGF(LogParty, Verbose, "SocialToolkit [%d] processing queried list of [%d] users on subsystem [%ls]", GetLocalUserNum(), OssUserList.Num(), ToString(SubsystemType));
 		for (const TSharedRef<OnlineUserT>& OssUserInfo : OssUserList)
 		{
 			QueueUserDependentActionInternal(OssUserInfo->GetUserId(), SubsystemType,
@@ -273,6 +273,7 @@ private:	// Handlers
 	UE_API void HandleMapExternalIdComplete(ESocialSubsystem SubsystemType, bool bWasSuccessful, const FUniqueNetIdRepl& MappedPrimaryId, FUniqueNetIdRepl ExternalId, TFunction<void(USocialUser&)> UserActionFunc, bool bExecutePostInit);
 	UE_API void HandlePresenceReceived(const FUniqueNetId& UserId, const TSharedRef<FOnlineUserPresence>& NewPresence, ESocialSubsystem SubsystemType);
 	UE_API void HandleServicesPresenceUpdated(const UE::Online::FPresenceUpdated& Event, ESocialSubsystem SubsystemType);
+	void HandlePresenceReadCVarChanged(IConsoleVariable*);
 
 	UE_API void HandleFriendInviteReceived(const FUniqueNetId& LocalUserId, const FUniqueNetId& SenderId, ESocialSubsystem SubsystemType);
 	UE_API void HandleFriendInviteAccepted(const FUniqueNetId& LocalUserId, const FUniqueNetId& NewFriendId, ESocialSubsystem SubsystemType);
@@ -284,6 +285,8 @@ private:	// Handlers
 
 	UE_API void HandlePartyInviteReceived(const FUniqueNetId& LocalUserId, const IOnlinePartyJoinInfo& Invite);
 	UE_API void HandlePartyInviteRemoved(const FUniqueNetId& LocalUserId, const IOnlinePartyJoinInfo& Invite, EPartyInvitationRemovedReason Reason);
+	UE_API void HandlePartyDataReceived(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FName& Namespace, const FOnlinePartyData& PartyData);
+
 #if PARTY_PLATFORM_INVITE_PERMISSIONS
 	UE_API void CanReceiveInviteFrom(USocialUser& SocialUser, const IOnlinePartyJoinInfoConstRef& Invite, TFunction<void(const bool /*bResult*/)>&& CompletionFunc);
 #endif
@@ -303,7 +306,7 @@ private:	// Handlers
 	UE_API void HandlePartyRequestToJoinReceived(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FUniqueNetId& RequesterId, const IOnlinePartyRequestToJoinInfo& Request);
 	UE_API void HandlePartyRequestToJoinRemoved(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FUniqueNetId& RequesterId, const IOnlinePartyRequestToJoinInfo& Request, EPartyRequestToJoinRemovedReason Reason);
 
-#if WITH_EDITOR
+#if WITH_EDITOR || !UE_BUILD_SHIPPING
 	UE_API void Debug_OnStartRandomizeUserPresence(uint8 NumRandomUser, float TickerTimer);
 	UE_API void Debug_OnStopRandomizeUserPresence(bool bClearGeneratedPresence);
 	UE_API bool Debug_HandleRandomizeUserPresenceTick(float DeltaTime, uint8 NumRandomUser);
@@ -313,6 +316,7 @@ private:	// Handlers
 #endif
 
 	TMap<ESocialSubsystem, UE::Online::FOnlineEventDelegateHandle> OnPresenceUpdatedHandles;
+	FDelegateHandle OnReadPresenceV2CVarChanged;
 
 protected:
 	UPROPERTY()
@@ -338,6 +342,9 @@ private:
 
 	UPROPERTY()
 	TWeakObjectPtr<ULocalPlayer> LocalPlayerOwner = nullptr;
+
+	TSet<UE::Online::FAccountId> NonReadPresencesReceivedV2;
+	FUniqueNetIdSet NonReadPresencesReceivedV1;
 
 	TSet<IOnlinePartyJoinInfoConstRef> PartyInvitations;
 	mutable TArray<TWeakPtr<FSocialUserList>> CachedSocialUserLists;

@@ -19,7 +19,7 @@ namespace UE
 		class FGenerateCrossSectionOp : public FDynamicMeshOperator
 		{
 		public:
-			virtual ~FGenerateCrossSectionOp() {}
+			virtual ~FGenerateCrossSectionOp() = default;
 
 			// inputs
 			FVector3d LocalPlaneOrigin, LocalPlaneNormal;

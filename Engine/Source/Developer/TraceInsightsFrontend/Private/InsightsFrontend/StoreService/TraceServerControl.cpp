@@ -54,7 +54,7 @@ void FTraceServerControl::MakeMenu(FMenuBuilder& Builder)
 	// Create client
 	if (!Client)
 	{
-		Client.Reset(UE::Trace::FStoreClient::Connect(*Host, Port));
+		Client = (UE::Trace::FStoreClient::Create(*Host, Port));
 		if (Client)
 		{
 			ChangeState(EState::NotConnected, EState::Connected);
@@ -151,10 +151,10 @@ bool FTraceServerControl::ChangeState(EState Expected, EState ChangeTo, uint32 A
 		const bool bChanged = State.compare_exchange_strong(Expected, ChangeTo);
 		if (bChanged)
 		{
-			UE_LOG(LogInsights, VeryVerbose, TEXT("Changing state from '%s' -> '%s'"), LexState(Expected), LexState(ChangeTo))
+			UE_LOGF(LogInsights, VeryVerbose, "Changing state from '%ls' -> '%ls'", LexState(Expected), LexState(ChangeTo))
 			return true;
 		}
-		UE_LOG(LogInsights, VeryVerbose, TEXT("Busy wait for '%s'..."), LexState(Expected));
+		UE_LOGF(LogInsights, VeryVerbose, "Busy wait for '%ls'...", LexState(Expected));
 		FPlatformProcess::Sleep(0.25);
 	}
 	return false;
@@ -260,18 +260,14 @@ void FTraceServerControl::OnStart_Clicked()
 			{
 				for (uint32 Attempts = 0; Attempts < GStartConnectAttempts; ++Attempts)
 				{
-					UE::Trace::FStoreClient* NewClient = UE::Trace::FStoreClient::Connect(TEXT("127.0.0.1"));
 					if (bIsCancelRequested)
 					{
-						if (NewClient)
-						{
-							delete NewClient;
-						}
 						break;
 					}
-					if (NewClient)
+
+					Client = UE::Trace::FStoreClient::Create(TEXT("127.0.0.1"));
+					if (Client)
 					{
-						Client.Reset(NewClient);
 						break;
 					}
 					FPlatformProcess::Sleep(GStartConnectFrequencySeconds);
@@ -285,12 +281,12 @@ void FTraceServerControl::OnStart_Clicked()
 			else
 			{
 				ChangeState(EState::Connecting, EState::NotConnected);
-				UE_LOG(LogInsights, Warning, TEXT("Failed to connect to store."));
+				UE_LOGF(LogInsights, Warning, "Failed to connect to store.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogInsights, Warning, TEXT("Failed to start server."));
+			UE_LOGF(LogInsights, Warning, "Failed to start server.");
 		}
 	});
 }
@@ -318,7 +314,7 @@ void FTraceServerControl::OnStop_Clicked()
 		}
 		else
 		{
-			UE_LOG(LogInsights, Warning, TEXT("Failed to stop server."));
+			UE_LOGF(LogInsights, Warning, "Failed to stop server.");
 		}
 	});
 }
@@ -346,7 +342,7 @@ void FTraceServerControl::OnSponsored_Changed()
 		}
 		else
 		{
-			UE_LOG(LogInsights, Warning, TEXT("Failed to set sponsored mode."));
+			UE_LOGF(LogInsights, Warning, "Failed to set sponsored mode.");
 		}
 	});
 }

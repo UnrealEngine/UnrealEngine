@@ -396,17 +396,6 @@ void RendererGPUBenchmark(FRHICommandListImmediate& RHICmdList, FSynthBenchmarkR
 {
 	check(IsInRenderingThread());
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	// Multi-GPU support : Benchmark needs to be made MGPU-aware.
-	bool bValidGPUTimer = (FGPUTiming::GetTimingFrequency() / (1000 * 1000)) != 0;
-
-	if(!bValidGPUTimer)
-	{
-		UE_LOG(LogSynthBenchmark, Warning, TEXT("RendererGPUBenchmark failed, look for \"GPU Timing Frequency\" in the log"));
-		return;
-	}
-#endif
-
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 	MeasureLongGPUTaskExecutionTime(RHICmdList);
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);	
@@ -477,11 +466,10 @@ void RendererGPUBenchmark(FRHICommandListImmediate& RHICmdList, FSynthBenchmarkR
 		if(!GSupportsTimestampRenderQueries)
 		{
 #if !PLATFORM_MAC
-			UE_LOG(LogSynthBenchmark, Warning, TEXT("GPU driver does not support timer queries."));
+			UE_LOGF(LogSynthBenchmark, Warning, "GPU driver does not support timer queries.");
 
 #else
-			// Workaround for Metal not having a timing API and Intel and NVIDIA drivers not properly supporting command-buffer completion handler based implementation...
-			// On AMD GSupportsTimestampRenderQueries is true
+			// Workaround for Metal not having a timing API
 			FTextureMemoryStats MemStats;
 			RHIGetTextureMemoryStats(MemStats);
 			
@@ -578,7 +566,6 @@ void RendererGPUBenchmark(FRHICommandListImmediate& RHICmdList, FSynthBenchmarkR
 		{
 			uint64 OldAbsTime = 0;
 			// flushes the RHI thread to make sure all RHICmdList.EndRenderQuery() commands got executed.
-			RHICmdList.SubmitCommandsHint();
 			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 			RHIGetRenderQueryResult(TimerQueries[0].GetQuery(), OldAbsTime, true);
 

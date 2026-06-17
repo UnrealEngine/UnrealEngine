@@ -50,19 +50,20 @@ bool UPCGInstancedActorsManagedResource::ReleaseIfUnused(TSet<TSoftObjectPtr<AAc
 	return Handles.IsEmpty() && Super::ReleaseIfUnused(OutActorsToDelete);
 }
 
-bool UPCGInstancedActorsManagedResource::MoveResourceToNewActor(AActor* NewActor)
+bool UPCGInstancedActorsManagedResource::MoveResource(const FPCGMoveResourceParams& Params)
 {
-	Super::MoveResourceToNewActor(NewActor);
+	Super::MoveResource(Params);
 
 	for (FInstancedActorsInstanceHandle& Handle : Handles)
 	{
 		if (AActor* Manager = Handle.GetManager())
 		{
-			if (!Manager->IsAttachedTo(NewActor))
+			AActor* TargetActor = Params.GetTarget<AActor>();
+			if (!Manager->IsAttachedTo(TargetActor))
 			{
 				Manager->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 				Manager->SetOwner(nullptr);
-				Manager->AttachToActor(NewActor, FAttachmentTransformRules::KeepWorldTransform);
+				Manager->AttachToActor(TargetActor, FAttachmentTransformRules::KeepWorldTransform);
 			}
 		}
 	}
@@ -79,7 +80,7 @@ void UPCGInstancedActorsManagedResource::MarkAsUsed()
 #if WITH_EDITOR
 void UPCGInstancedActorsManagedResource::MarkTransientOnLoad()
 {
-	UE_LOG(LogPCGInstancedActorsInterop, Warning, TEXT("Instanced actors cannot currently be marked as transient on load."));
+	UE_LOGF(LogPCGInstancedActorsInterop, Warning, "Instanced actors cannot currently be marked as transient on load.");
 	Super::MarkTransientOnLoad();
 }
 
@@ -87,7 +88,7 @@ void UPCGInstancedActorsManagedResource::ChangeTransientState(EPCGEditorDirtyMod
 {
 	if (NewEditingMode != EPCGEditorDirtyMode::Normal)
 	{
-		UE_LOG(LogPCGInstancedActorsInterop, Warning, TEXT("Instanced actors cannot currently be marked as transient or load as preview. Will flush instances to prevent data corruption."));
+		UE_LOGF(LogPCGInstancedActorsInterop, Warning, "Instanced actors cannot currently be marked as transient or load as preview. Will flush instances to prevent data corruption.");
 		TSet<TSoftObjectPtr<AActor>> Dummy;
 		Release(/*bHardRelease=*/true, Dummy);
 	}

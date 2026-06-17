@@ -8,29 +8,28 @@
 namespace raf {
 
 class BaseImpl {
-    protected:
-        explicit BaseImpl(MemoryResource* memRes_) :
-            memRes{memRes_},
-            regionAffiliation{memRes} {
-        }
+protected:
+    explicit BaseImpl(MemoryResource* memRes_) :
+        memRes{memRes_},
+        regionAffiliation{memRes} {
+    }
 
-        ~BaseImpl() = default;
+    ~BaseImpl() = default;
 
-        BaseImpl(const BaseImpl&) = delete;
-        BaseImpl& operator=(const BaseImpl&) = delete;
+    BaseImpl(const BaseImpl&) = delete;
+    BaseImpl& operator=(const BaseImpl&) = delete;
 
-        BaseImpl(BaseImpl&& rhs) = delete;
-        BaseImpl& operator=(BaseImpl&&) = delete;
+    BaseImpl(BaseImpl&& rhs) = delete;
+    BaseImpl& operator=(BaseImpl&&) = delete;
 
-    public:
-        MemoryResource* getMemoryResource() {
-            return memRes;
-        }
+public:
+    MemoryResource* getMemoryResource() {
+        return memRes;
+    }
 
-    protected:
-        MemoryResource* memRes;
-        RegionAffiliation regionAffiliation;
-
+protected:
+    MemoryResource* memRes;
+    RegionAffiliation regionAffiliation;
 };
 
 }  // namespace raf

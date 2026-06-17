@@ -82,6 +82,15 @@ namespace UE::PixelStreaming2Servers
 		Certificates = InCertificates;
 	}
 
+	void FWebSocketServerWrapper::SetFilterConnectionCallback(FWebSocketFilterConnectionCallback InFilterConnectionCallback)
+	{
+		FilterConnectionCallback = MoveTemp(InFilterConnectionCallback);
+		if (WSServer)
+		{
+			WSServer->SetFilterConnectionCallback(FilterConnectionCallback);
+		}
+	}
+
 	bool FWebSocketServerWrapper::Launch(uint16 Port)
 	{
 		SetTickableTickType(ETickableTickType::Always);
@@ -93,17 +102,27 @@ namespace UE::PixelStreaming2Servers
 			WSServer->EnableHTTPServer(DirectoriesToServe, bServeHttps, Certificates);
 		}
 
+		if (FilterConnectionCallback.IsBound())
+		{
+			WSServer->SetFilterConnectionCallback(FilterConnectionCallback);
+		}
+
+		WSServer->SetNetworkProtocol(NetworkProtocol);
+
 		OnClientConnectedCallback.BindRaw(this, &FWebSocketServerWrapper::OnConnectionOpened);
 		bLaunched = WSServer->Init(Port, OnClientConnectedCallback);
 		if (!bLaunched)
 		{
-			UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Failed to launch Websocket server at ws://127.0.0.1:%d"), Port);
+			UE_LOGF(LogPixelStreaming2Servers, Error, "Failed to launch Websocket server on port %d", Port);
 			WSServer.Reset();
 			OnClientConnectedCallback.Unbind();
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming2Servers, Log, TEXT("Started Websocket server at ws://127.0.0.1:%d"), Port);
+			const bool bIPv4 = EnumHasAnyFlags(NetworkProtocol, IWebSocketServer::ENetworkProtocol::IPv4);
+			const bool bIPv6 = EnumHasAnyFlags(NetworkProtocol, IWebSocketServer::ENetworkProtocol::IPv6);
+			const TCHAR* ProtocolStr = (bIPv4 && bIPv6) ? TEXT("IPv4+IPv6") : bIPv6 ? TEXT("IPv6") : TEXT("IPv4");
+			UE_LOGF(LogPixelStreaming2Servers, Log, "Started Websocket server on port %d (%ls)", Port, ProtocolStr);
 		}
 		return bLaunched;
 	}
@@ -184,7 +203,7 @@ namespace UE::PixelStreaming2Servers
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming2Servers, Warning, TEXT("Could not close websocket connection because there was no connection=%d."), ConnectionId);
+			UE_LOGF(LogPixelStreaming2Servers, Warning, "Could not close websocket connection because there was no connection=%d.", ConnectionId);
 			return false;
 		}
 	}
@@ -197,7 +216,7 @@ namespace UE::PixelStreaming2Servers
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming2Servers, Warning, TEXT("Did not send websocket message because there was no connection=%d."), ConnectionId);
+			UE_LOGF(LogPixelStreaming2Servers, Warning, "Did not send websocket message because there was no connection=%d.", ConnectionId);
 			return false;
 		}
 	}
@@ -215,12 +234,12 @@ namespace UE::PixelStreaming2Servers
 	{
 		if (!Socket)
 		{
-			UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Websocket client connected with a null socket."));
+			UE_LOGF(LogPixelStreaming2Servers, Error, "Websocket client connected with a null socket.");
 			return;
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming2Servers, Log, TEXT("Websocket client connected. Remote=%s | Local=%s"), *Socket->RemoteEndPoint(true), *Socket->LocalEndPoint(true));
+			UE_LOGF(LogPixelStreaming2Servers, Log, "Websocket client connected. Remote=%ls | Local=%ls", *Socket->RemoteEndPoint(true), *Socket->LocalEndPoint(true));
 		}
 
 		// Had a new client connect over websocket, store the connection with a unique ID.

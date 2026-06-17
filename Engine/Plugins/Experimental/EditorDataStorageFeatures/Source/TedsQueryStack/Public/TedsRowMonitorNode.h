@@ -24,23 +24,17 @@ namespace UE::Editor::DataStorage::QueryStack
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnRowsChanged, FRowHandleArrayView /* InRows */);
 		
 		TEDSQUERYSTACK_API FRowMonitorNode(
-			ICoreProvider& Storage, TSharedPtr<IRowNode> ParentNode, TSharedPtr<IQueryNode> QueryNode);
+			ICoreProvider& InStorage, TSharedPtr<IRowNode> InParentNode, TSharedPtr<IQueryNode> InQueryNode);
 		TEDSQUERYSTACK_API FRowMonitorNode(
-			ICoreProvider& Storage, TSharedPtr<IRowNode> ParentNode, TArray<TObjectPtr<const UScriptStruct>> Columns);
+			ICoreProvider& InStorage, TSharedPtr<IRowNode> InParentNode, TArray<TObjectPtr<const UScriptStruct>> InColumns);
 		TEDSQUERYSTACK_API FRowMonitorNode(
-			ICoreProvider& Storage, TSharedPtr<IQueryNode> QueryNode, TSharedPtr<IRowNode> ParentNode,
-			TArray<TObjectPtr<const UScriptStruct>> MonitoredColumns);
-		TEDSQUERYSTACK_API FRowMonitorNode(
-			ICoreProvider& Storage, TSharedPtr<IQueryNode> QueryNode);
-		TEDSQUERYSTACK_API FRowMonitorNode(
-			ICoreProvider& Storage, TArray<TObjectPtr<const UScriptStruct>> Columns);
-		TEDSQUERYSTACK_API FRowMonitorNode(
-			ICoreProvider& Storage, TSharedPtr<IQueryNode> QueryNode, TArray<TObjectPtr<const UScriptStruct>> MonitoredColumns);
+			ICoreProvider& InStorage, TSharedPtr<IQueryNode> InQueryNode, TSharedPtr<IRowNode> InParentNode,
+			TArray<TObjectPtr<const UScriptStruct>> InMonitoredColumns);
 
 		TEDSQUERYSTACK_API virtual ~FRowMonitorNode() override;
 
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
-		TEDSQUERYSTACK_API virtual void Update() override;
+		TEDSQUERYSTACK_API virtual void VisitParents(ParentListCallback Callback) override;
 		TEDSQUERYSTACK_API virtual FRowHandleArrayView GetRows() const override;
 		TEDSQUERYSTACK_API virtual FRowHandleArray& GetMutableRows() override;
 
@@ -53,6 +47,10 @@ namespace UE::Editor::DataStorage::QueryStack
 
 		// Event that is called during Update() to allow systems to respond to monitored rows being removed
 		TEDSQUERYSTACK_API FOnRowsChanged& OnMonitoredRowsRemoved();
+	
+	protected:
+		TEDSQUERYSTACK_API virtual void Update(FTimespan AllottedTime) override;
+	
 	private:
 		void UpdateColumnsFromQuery();
 		void UpdateMonitoredColumns();
@@ -67,9 +65,9 @@ namespace UE::Editor::DataStorage::QueryStack
 		TSharedPtr<IQueryNode> QueryNode;
 		TSharedPtr<IRowNode> ParentNode;
 		ICoreProvider& Storage;
-		RevisionId QueryRevision = 0;
-		RevisionId ParentRevision = 0;
-		RevisionId Revision = 0;
+		RevisionId QueryRevision = UninitializedRevisionId;
+		RevisionId ParentRevision = UninitializedRevisionId;
+		RevisionId Revision = UninitializedRevisionId;
 		bool bFixedColumns = false;
 		
 		FOnRowsChanged RowsAddedEvent;

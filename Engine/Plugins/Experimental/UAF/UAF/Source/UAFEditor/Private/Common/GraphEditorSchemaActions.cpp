@@ -16,9 +16,12 @@
 #include "Editor/RigVMEditorStyle.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "AnimNextRigVMAssetEditorData.h"
-#include "AnimNextScopedCompileJob.h"
+#include "UAFCompilationScope.h"
 #include "ScopedTransaction.h"
+#include "ToolMenus.h"
+#include "Common/UAFVariableDragDropContext.h"
 #include "Variables/AnimNextSharedVariables.h"
+#include "UObject/Class.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GraphEditorSchemaActions)
 
@@ -53,14 +56,14 @@ UEdGraphNode* FAnimNextSchemaAction_RigUnit::PerformAction(UEdGraph* ParentGraph
 	if (Host != nullptr && EdGraph != nullptr)
 	{
 		FName Name = UE::UAF::Editor::FUtils::ValidateName(Cast<UObject>(Host), StructTemplate->GetFName().ToString());
-		URigVMController* Controller = Host->GetRigVMClient()->GetController(ParentGraph);
+		UAnimNextControllerBase* Controller = CastChecked<UAnimNextControllerBase>(Host->GetRigVMClient()->GetController(ParentGraph));
 
 		Controller->OpenUndoBracket(FString::Printf(TEXT("Add '%s' Node"), *Name.ToString()));
 
 		FRigVMUnitNodeCreatedContext& UnitNodeCreatedContext = Controller->GetUnitNodeCreatedContext();
 		FRigVMUnitNodeCreatedContext::FScope ReasonScope(UnitNodeCreatedContext, ERigVMNodeCreatedReason::NodeSpawner, Host);
 
-		if (URigVMUnitNode* ModelNode = Controller->AddUnitNode(StructTemplate, NodeClass, FRigVMStruct::ExecuteName, FDeprecateSlateVector2D(Location), Name.ToString(), true, true))
+		if (URigVMUnitNode* ModelNode = Controller->AddUnitNodeOfClass(StructTemplate->GetPathName(), NodeClass.Get()->GetPathName(), FRigVMStruct::ExecuteName, FDeprecateSlateVector2D(Location), Name.ToString(), true, true))
 		{
 			NewNode = Cast<URigVMEdGraphNode>(EdGraph->FindNodeForModelNodeName(ModelNode->GetFName()));
 			check(NewNode);
@@ -153,9 +156,10 @@ UEdGraphNode* FAnimNextSchemaAction_DispatchFactory::PerformAction(UEdGraph* Par
 
 FAnimNextSchemaAction_Variable::FAnimNextSchemaAction_Variable(FName InName, const UObject* InSourceObject, const FAnimNextParamType& InType, const EVariableAccessorChoice InVariableAccessorChoice)
 	: Name(InName)
-	, VariableAccessorChoice(InVariableAccessorChoice)
 {
-	check(InSourceObject->IsA<UAnimNextSharedVariables>() || InSourceObject->IsA<UScriptStruct>());
+	SetVariableAccessorChoice(InVariableAccessorChoice, true);
+	
+	check(InSourceObject->IsA<UUAFSharedVariables>() || InSourceObject->IsA<UScriptStruct>() || InSourceObject->Implements<URigVMRuntimeAssetInterface>());
 	SourceObjectPath = InSourceObject->GetPathName();
 
 	if(InType.IsObjectType())
@@ -164,31 +168,7 @@ FAnimNextSchemaAction_Variable::FAnimNextSchemaAction_Variable(FName InName, con
 	}
 
 	TypeName = InType.ToRigVMTemplateArgument().GetBaseCPPType();
-
-	static const FText VariablesCategory = LOCTEXT("Variables", "Variables");
-	static const FTextFormat GetVariableFormat = LOCTEXT("GetVariableFormat", "Get {0}");
-	static const FTextFormat SetVariableFormat = LOCTEXT("SetVariableFormat", "Set {0}");
-
-	FText MenuDesc;
-	FText ToolTip;
-
-	if(InVariableAccessorChoice == EVariableAccessorChoice::Get)
-	{
-		MenuDesc = FText::Format(GetVariableFormat, FText::FromName(Name));
-		ToolTip = FText::FromString(FString::Printf(TEXT("Get the value of variable %s"), *Name.ToString()));
-	}
-	else if (InVariableAccessorChoice == EVariableAccessorChoice::Set)
-	{
-		MenuDesc = FText::Format(SetVariableFormat, FText::FromName(Name));
-		ToolTip = FText::FromString(FString::Printf(TEXT("Set the value of variable %s"), *Name.ToString()));
-	}
-	else
-	{
-		MenuDesc = FText::FromName(Name);
-	}
-
-	UpdateSearchData(MenuDesc, ToolTip, VariablesCategory, FText::GetEmpty());
-
+	
 	FEdGraphPinType PinType = UE::UAF::UncookedOnly::FUtils::GetPinTypeFromParamType(InType);
 	VariableColor = GetDefault<UEdGraphSchema_K2>()->GetPinTypeColor(PinType);
 }
@@ -201,6 +181,38 @@ const FSlateBrush* FAnimNextSchemaAction_Variable::GetIconBrush() const
 const FLinearColor& FAnimNextSchemaAction_Variable::GetIconColor() const
 {
 	return VariableColor;
+}
+
+void FAnimNextSchemaAction_Variable::SetVariableAccessorChoice(EVariableAccessorChoice InVariableAccessorChoice, bool bUpdateSearchData)
+{
+	VariableAccessorChoice = InVariableAccessorChoice;
+	
+	if (bUpdateSearchData)
+	{
+		static const FText VariablesCategory = LOCTEXT("Variables", "Variables");
+		static const FTextFormat GetVariableFormat = LOCTEXT("GetVariableFormat", "Get {0}");
+		static const FTextFormat SetVariableFormat = LOCTEXT("SetVariableFormat", "Set {0}");
+	
+		FText MenuDesc;
+		FText ToolTip;
+	
+		if(VariableAccessorChoice == EVariableAccessorChoice::Get)
+		{
+			MenuDesc = FText::Format(GetVariableFormat, FText::FromName(Name));
+			ToolTip = FText::FromString(FString::Printf(TEXT("Get the value of variable %s"), *Name.ToString()));
+		}
+		else if (VariableAccessorChoice == EVariableAccessorChoice::Set)
+		{
+			MenuDesc = FText::Format(SetVariableFormat, FText::FromName(Name));
+			ToolTip = FText::FromString(FString::Printf(TEXT("Set the value of variable %s"), *Name.ToString()));
+		}
+		else
+		{
+			MenuDesc = FText::FromName(Name);
+		}
+	
+		UpdateSearchData(MenuDesc, ToolTip, VariablesCategory, FText::GetEmpty());
+	}
 }
 
 UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode)
@@ -235,6 +247,7 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 
 			if (CPPTypeObject == nullptr)
 			{
+				Controller->CancelUndoBracket();
 				return nullptr;
 			}
 		}
@@ -247,34 +260,34 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 
 		if (SourceObject == nullptr)
 		{
+			Controller->CancelUndoBracket();
 			return nullptr;
 		}
 
-		if (UAnimNextRigVMAsset* VariableOwningRigVMAsset = Cast<UAnimNextRigVMAsset>(SourceObject))
+		if (UUAFRigVMAsset* VariableOwningRigVMAsset = Cast<UUAFRigVMAsset>(SourceObject))
 		{
 			// Satisfy host dependency
-			if (UAnimNextRigVMAssetEditorData* OwnerEditorData = ParentGraph->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+			if (UUAFRigVMAssetEditorData* OwnerEditorData = ParentGraph->GetTypedOuter<UUAFRigVMAssetEditorData>())
 			{
-				if (UAnimNextRigVMAssetEditorData* VariableOwnerEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(VariableOwningRigVMAsset))
+				if (UUAFRigVMAssetEditorData* VariableOwnerEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(VariableOwningRigVMAsset))
 				{
 					if (OwnerEditorData != VariableOwnerEditorData)
 					{
-						if (IAnimNextRigVMExportInterface* VariableExport = Cast<IAnimNextRigVMExportInterface>(VariableOwnerEditorData->FindEntry(InName)))
+						if (IUAFRigVMExportInterface* VariableExport = Cast<IUAFRigVMExportInterface>(VariableOwnerEditorData->FindEntry(InName)))
 						{
 							if (VariableExport->GetExportAccessSpecifier() != EAnimNextExportAccessSpecifier::Public)
 							{
-								UE::UAF::UncookedOnly::FScopedCompileJob CompilerResults(LOCTEXT("ForceVariablePublicJobName", "Force Variable Public Access"), { SourceObject });							
+								UE::UAF::UncookedOnly::FCompilationScope CompileScope(LOCTEXT("ForceVariablePublicJobName", "Force Variable Public Access"), VariableOwningRigVMAsset);							
 								VariableExport->SetExportAccessSpecifier(EAnimNextExportAccessSpecifier::Public);
 							}
 						}
 						
 						if (!OwnerEditorData->FindEntry(VariableOwningRigVMAsset->GetFName()))
 						{
-							UE::UAF::UncookedOnly::FScopedCompileJob CompilerResults(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), { ParentGraph->GetTypedOuter<UAnimNextRigVMAsset>() });
+							UE::UAF::UncookedOnly::FCompilationScope CompileScope(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), ParentGraph->GetTypedOuter<UUAFRigVMAsset>());
 							
-							UAnimNextSharedVariables* VariableOwningSharedVariables = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextSharedVariables>(VariableOwnerEditorData);
+							UUAFSharedVariables* VariableOwningSharedVariables = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFSharedVariables>(VariableOwnerEditorData);
 							OwnerEditorData->AddSharedVariables(VariableOwningSharedVariables, true, false);
-							OwnerEditorData->RecompileVM();
 						}
 					}
 				}
@@ -284,7 +297,7 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 		URigVMNode* ModelNode = nullptr;
 
 		// If the variable is from 'this' asset, we just need a standard variable node
-		if (ParentGraph->GetTypedOuter<UAnimNextSharedVariables>() == SourceObject)
+		if (ParentGraph->GetTypedOuter<UUAFSharedVariables>() == SourceObject)
 		{
 			ModelNode = Controller->AddVariableNode(InName, InTypeName, CPPTypeObject, bIsGetter, FString(), FDeprecateSlateVector2D(Location), NodeName, true, true);
 		}
@@ -324,43 +337,63 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 
 	if (VariableAccessorChoice == EVariableAccessorChoice::Deferred)
 	{
-		FMenuBuilder MenuBuilder(true, nullptr);
-		const FText SectionText = FText::FromString(FString::Printf(TEXT("Variable %s"), *Name.ToString()));
-
-		MenuBuilder.BeginSection("VariableDropped", SectionText);
-
-		MenuBuilder.AddMenuEntry(
-			FText::FromString(FString::Printf(TEXT("Get %s"), *Name.ToString())),
-			FText::FromString(FString::Printf(TEXT("Adds a getter node for variable %s"), *Name.ToString())),
-			FSlateIcon(),
-			FUIAction(
-				FExecuteAction::CreateLambda([AddNodeLambda, ParentGraph, Location, Name = Name, SourceObjectPath = SourceObjectPath, TypeName = TypeName, TypeObjectPath = TypeObjectPath]
+		static const FName MenuName = "UAFVariableDragDropMenu";
+		if(!UToolMenus::Get()->IsMenuRegistered(MenuName))
+		{
+			UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(MenuName);
+			Menu->AddDynamicSection("VariableGetterSetter", FNewToolMenuDelegate::CreateLambda([AddNodeLambda](UToolMenu* InMenu)
+			{
+				const UUAFVariableDragDropContext* Context = InMenu->FindContext<UUAFVariableDragDropContext>();
+				if (Context == nullptr)
 				{
-					AddNodeLambda(ParentGraph, Name, SourceObjectPath, TypeName, TypeObjectPath, Location, true);
-				}),
-				FCanExecuteAction()
-			)
-		);
+					return;
+				}
 
-		MenuBuilder.AddMenuEntry(
-			FText::FromString(FString::Printf(TEXT("Set %s"), *Name.ToString())),
-			FText::FromString(FString::Printf(TEXT("Adds a setter node for variable %s"), *Name.ToString())),
-			FSlateIcon(),
-			FUIAction(
-				FExecuteAction::CreateLambda([AddNodeLambda, ParentGraph, Location, Name = Name, SourceObjectPath = SourceObjectPath, TypeName = TypeName, ObjectPath = TypeObjectPath]
-				{
-					AddNodeLambda(ParentGraph, Name, SourceObjectPath, TypeName, ObjectPath, Location, false);
-				}),
-				FCanExecuteAction()
-			)
-		);
+				FToolMenuSection& Section = InMenu->AddSection("VariableGetterSetter", FText::Format(LOCTEXT("SectionFormat", "Variable {0}"), FText::FromName(Context->Name)));
 
-		MenuBuilder.EndSection();
+				Section.AddMenuEntry(
+					"GetVariable",
+					FText::Format(LOCTEXT("GetterFormat", "Get {0}"), FText::FromName(Context->Name)),
+					FText::Format(LOCTEXT("GetterTooltipFormat", "Adds a getter node for variable {0}"), FText::FromName(Context->Name)),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([AddNodeLambda, Context]
+						{
+							AddNodeLambda(Context->ParentGraph, Context->Name, Context->SourceObjectPath, Context->TypeName, Context->TypeObjectPath, Context->Location, true);
+						}),
+						FCanExecuteAction()
+					));
+
+				Section.AddMenuEntry(
+					"SetVariable",
+					FText::Format(LOCTEXT("SetterFormat", "Set {0}"), FText::FromName(Context->Name)),
+					FText::Format(LOCTEXT("SetterTooltipFormat", "Adds a setter node for variable {0}"), FText::FromName(Context->Name)),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([AddNodeLambda, Context]
+						{
+							AddNodeLambda(Context->ParentGraph, Context->Name, Context->SourceObjectPath, Context->TypeName, Context->TypeObjectPath, Context->Location, false);
+						}),
+						FCanExecuteAction()
+					));
+			}));
+		}
+
+		UUAFVariableDragDropContext* Context = NewObject<UUAFVariableDragDropContext>();
+		Context->ParentGraph = ParentGraph;
+		Context->Name = Name;
+		Context->Location = Location;
+		Context->SourceObjectPath = SourceObjectPath;
+		Context->TypeName = TypeName;
+		Context->TypeObjectPath = TypeObjectPath;
+
+		FToolMenuContext ToolMenuContext;
+		ToolMenuContext.AddObject(Context);
 
 		FSlateApplication::Get().PushMenu(
 			FSlateApplication::Get().GetInteractiveTopLevelWindows()[0],
 			FWidgetPath(),
-			MenuBuilder.MakeWidget(),
+			UToolMenus::Get()->GenerateWidget(MenuName, ToolMenuContext),
 			FSlateApplication::Get().GetCursorPos(),
 			FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
 		);
@@ -422,6 +455,17 @@ FAnimNextSchemaAction_Function::FAnimNextSchemaAction_Function(const URigVMLibra
 	bIsLocalFunction = true;
 }
 
+FAnimNextSchemaAction_Function::FAnimNextSchemaAction_Function(const URigVMLibraryNode* InFunctionLibraryNode)
+	: FAnimNextSchemaAction(InFunctionLibraryNode ? FText::FromString(InFunctionLibraryNode->GetNodeCategory()) : FText::GetEmpty(), InFunctionLibraryNode ? FText::FromString(InFunctionLibraryNode->GetNodeDescription()) : FText::GetEmpty(), InFunctionLibraryNode ? InFunctionLibraryNode->GetToolTipText() : FText::GetEmpty(), InFunctionLibraryNode ? FText::FromString(InFunctionLibraryNode->GetNodeKeywords()) : FText::GetEmpty())
+{
+	if (InFunctionLibraryNode)
+	{
+		ReferencedPublicFunctionHeader = InFunctionLibraryNode->GetFunctionHeader();
+	}
+	NodeClass = UAnimNextEdGraphNode::StaticClass();
+	bIsLocalFunction = true;
+}
+
 const FSlateBrush* FAnimNextSchemaAction_Function::GetIconBrush() const
 {
 	return FAppStyle::GetBrush("GraphEditor.Function_16x");
@@ -438,7 +482,25 @@ UEdGraphNode* FAnimNextSchemaAction_Function::PerformAction(UEdGraph* ParentGrap
 		FName Name = UE::UAF::Editor::FUtils::ValidateName(Cast<UObject>(Host), ReferencedPublicFunctionHeader.Name.ToString());
 		URigVMController* Controller = EdGraph->GetController();
 
+		FScopedTransaction Transaction(FText::Format(LOCTEXT("AddFunctionReferenceTransaction", "Add {0} Function Reference Node"), FText::FromName(Name)));
 		Controller->OpenUndoBracket(FString::Printf(TEXT("Add '%s' Node"), *Name.ToString()));
+
+		URigVMController* FunctionGraphController = nullptr;
+		// Make function public automatically when attempting to place a reference to it within a different outer
+		TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = ReferencedPublicFunctionHeader.GetFunctionHostObject();
+		IRigVMGraphFunctionHost* ReferenceHost = EdGraph->GetImplementingOuter<IRigVMGraphFunctionHost>();
+		if (FunctionHost && FunctionHost != ReferenceHost)
+		{
+			if (!FunctionHost->GetRigVMGraphFunctionStore()->IsFunctionPublic(ReferencedPublicFunctionHeader.LibraryPointer))
+			{
+				if (const UUAFRigVMAssetEditorData* FunctionEditorData = Cast<UUAFRigVMAssetEditorData>(ReferencedPublicFunctionHeader.LibraryPointer.HostObject.TryLoad()))
+				{
+					FunctionGraphController = FunctionEditorData->GetController(FunctionEditorData->GetLocalFunctionLibrary()->GetRootGraph());
+					FunctionGraphController->OpenUndoBracket(FString::Printf(TEXT("Mark '%s' as Public"), *Name.ToString()));
+					FunctionGraphController->MarkFunctionAsPublic(ReferencedPublicFunctionHeader.Name, true, true, true);
+				}
+			}
+		}
 
 		if (URigVMFunctionReferenceNode* ModelNode = Controller->AddFunctionReferenceNodeFromDescription(ReferencedPublicFunctionHeader, FDeprecateSlateVector2D(Location), Name.ToString(), true, true))
 		{
@@ -451,23 +513,31 @@ UEdGraphNode* FAnimNextSchemaAction_Function::PerformAction(UEdGraph* ParentGrap
 				Controller->SelectNode(ModelNode, true, true, true);
 			}
 
-			const TArray<FRigVMExternalVariable> ExternalVariables = ModelNode->GetExternalVariables(false);
-			if (!ExternalVariables.IsEmpty())
+			for (const URigVMPin* Pin : ModelNode->GetPins())
 			{
-				if (URigVMLibraryNode* LibraryNode = ModelNode->LoadReferencedNode())
+				if (!Pin->IsDefinedAsInputVariable())
 				{
-					for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
-					{
-						Controller->SetRemappedVariable(ModelNode, ExternalVariable.Name, ExternalVariable.Name);
-					}
+					continue;
 				}
+				Controller->BindPinToVariable(Pin->GetPinPath(), Pin->GetName());
 			}
 
 			Controller->CloseUndoBracket();
+			if (FunctionGraphController)
+			{
+				FunctionGraphController->CloseUndoBracket();
+			}
 		}
 		else
 		{
 			Controller->CancelUndoBracket();
+			
+			// Also cancel/undo marking referenced function as public 
+			if (FunctionGraphController)
+			{
+				FunctionGraphController->CancelUndoBracket();
+			}
+			Transaction.Cancel();
 		}
 	}
 
@@ -490,13 +560,13 @@ UEdGraphNode* FAnimNextSchemaAction_PromoteToVariable::PerformAction(UEdGraph* P
 		{
 			return nullptr;
 		}
-		if (UAnimNextRigVMAssetEditorData* EditorData = Cast<UAnimNextRigVMAssetEditorData>(Host))
+		if (UUAFRigVMAssetEditorData* EditorData = Cast<UUAFRigVMAssetEditorData>(Host))
 		{
 			if (FromPins.Num() == 1)
 			{
 				if (UEdGraphPin* FromPin = FromPins[0])
 				{
-					UAnimNextRigVMAsset* RigVMAsset = UE::UAF::UncookedOnly::FUtils::GetAsset(EditorData);
+					UUAFRigVMAsset* RigVMAsset = UE::UAF::UncookedOnly::FUtils::GetAsset(EditorData);
 					const FAnimNextParamType ParamType = UE::UAF::UncookedOnly::FUtils::GetParamTypeFromPinType(FromPin->PinType);
 					if (ParamType.IsValid() && EditorData)
 					{

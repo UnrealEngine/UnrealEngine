@@ -41,7 +41,7 @@ namespace UE::TextureShareCore::D3D11ResourcesCacheItem
 			HRESULT Result = InResourceD3D11->QueryInterface(IID_PPV_ARGS(DXGIResource1.GetInitReference()));
 			if (FAILED(Result))
 			{
-				UE_LOG(LogTextureShareCoreD3D, Error, TEXT("D3D11CreateNamedNTHandle::QueryInterface failed: 0x%X - %s"), Result, *GetD3D11ComErrorDescription(Result));
+				UE_LOGF(LogTextureShareCoreD3D, Error, "D3D11CreateNamedNTHandle::QueryInterface failed: 0x%X - %ls", Result, *GetD3D11ComErrorDescription(Result));
 
 				return false;
 			}
@@ -58,7 +58,7 @@ namespace UE::TextureShareCore::D3D11ResourcesCacheItem
 			HRESULT Result = DXGIResource1->CreateSharedHandle((const SECURITY_ATTRIBUTES*)InSecurityAttributes, dwAccess, *GetUniqueD3D11ResourceHandleName(OutResourceHandleGuid), &OutSharedNTHandle);
 			if (FAILED(Result))
 			{
-				UE_LOG(LogTextureShareCoreD3D, Error, TEXT("D3D11CreateNamedNTHandle::CreateSharedHandle failed: 0x%X - %s"), Result, *GetD3D11ComErrorDescription(Result));
+				UE_LOGF(LogTextureShareCoreD3D, Error, "D3D11CreateNamedNTHandle::CreateSharedHandle failed: 0x%X - %ls", Result, *GetD3D11ComErrorDescription(Result));
 
 				return false;
 			}
@@ -66,7 +66,7 @@ namespace UE::TextureShareCore::D3D11ResourcesCacheItem
 			return OutSharedNTHandle != NULL;
 		}
 
-		UE_LOG(LogTextureShareCoreD3D, Error, TEXT("D3D11CreateNamedNTHandle::DXGIResource1 invalid"));
+		UE_LOGF(LogTextureShareCoreD3D, Error, "D3D11CreateNamedNTHandle::DXGIResource1 invalid");
 
 		return false;
 	}
@@ -79,7 +79,7 @@ namespace UE::TextureShareCore::D3D11ResourcesCacheItem
 			HRESULT Result = InResourceD3D11->QueryInterface(IID_PPV_ARGS(DXGIResource.GetInitReference()));
 			if (FAILED(Result))
 			{
-				UE_LOG(LogTextureShareCoreD3D, Error, TEXT("D3D11CreateSharedHandle::QueryInterface failed: 0x%X - %s"), Result, *GetD3D11ComErrorDescription(Result));
+				UE_LOGF(LogTextureShareCoreD3D, Error, "D3D11CreateSharedHandle::QueryInterface failed: 0x%X - %ls", Result, *GetD3D11ComErrorDescription(Result));
 
 				return false;
 			}
@@ -93,7 +93,7 @@ namespace UE::TextureShareCore::D3D11ResourcesCacheItem
 			HRESULT Result = DXGIResource->GetSharedHandle(&OutSharedHandle);
 			if (FAILED(Result))
 			{
-				UE_LOG(LogTextureShareCoreD3D, Error, TEXT("D3D11CreateSharedHandle::GetSharedHandle failed: 0x%X - %s"), Result, *GetD3D11ComErrorDescription(Result));
+				UE_LOGF(LogTextureShareCoreD3D, Error, "D3D11CreateSharedHandle::GetSharedHandle failed: 0x%X - %ls", Result, *GetD3D11ComErrorDescription(Result));
 
 				return false;
 			}
@@ -101,7 +101,7 @@ namespace UE::TextureShareCore::D3D11ResourcesCacheItem
 			return OutSharedHandle != NULL;
 		}
 
-		UE_LOG(LogTextureShareCoreD3D, Error, TEXT("D3D11CreateSharedHandle::DXGIResource invalid"));
+		UE_LOGF(LogTextureShareCoreD3D, Error, "D3D11CreateSharedHandle::DXGIResource invalid");
 
 		return false;
 	}
@@ -118,7 +118,7 @@ namespace UE::TextureShareCore::D3D11ResourcesCacheItem
 				return D3D11Resource;
 			}
 
-			UE_LOG(LogTextureShareCoreD3D, Error, TEXT("D3D11OpenSharedResourceFromHandle::OpenSharedResource failed: 0x%X - %s"), Result, *GetD3D11ComErrorDescription(Result));
+			UE_LOGF(LogTextureShareCoreD3D, Error, "D3D11OpenSharedResourceFromHandle::OpenSharedResource failed: 0x%X - %ls", Result, *GetD3D11ComErrorDescription(Result));
 		}
 
 		return nullptr;
@@ -137,7 +137,7 @@ namespace UE::TextureShareCore::D3D11ResourcesCacheItem
 				HRESULT Result = InD3D11Device->QueryInterface(__uuidof(ID3D11Device1), (void**)D3D11Device1.GetInitReference());
 				if (FAILED(Result))
 				{
-					UE_LOG(LogTextureShareCoreD3D, Error, TEXT("D3D11OpenSharedNTHandle::QueryInterface failed: 0x%X - %s"), Result, *GetD3D11ComErrorDescription(Result));
+					UE_LOGF(LogTextureShareCoreD3D, Error, "D3D11OpenSharedNTHandle::QueryInterface failed: 0x%X - %ls", Result, *GetD3D11ComErrorDescription(Result));
 
 					return nullptr;
 				}
@@ -157,7 +157,7 @@ namespace UE::TextureShareCore::D3D11ResourcesCacheItem
 						return D3D11Resource;
 					}
 
-					UE_LOG(LogTextureShareCoreD3D, Warning, TEXT("D3D11OpenSharedNTHandle::OpenSharedResourceByName failed: 0x%X - %s"), Result, *GetD3D11ComErrorDescription(Result));
+					UE_LOGF(LogTextureShareCoreD3D, Warning, "D3D11OpenSharedNTHandle::OpenSharedResourceByName failed: 0x%X - %ls", Result, *GetD3D11ComErrorDescription(Result));
 					// try to open from NTHandle
 				}
 
@@ -169,7 +169,7 @@ namespace UE::TextureShareCore::D3D11ResourcesCacheItem
 						return D3D11Resource;
 					}
 
-					UE_LOG(LogTextureShareCoreD3D, Error, TEXT("D3D11OpenSharedNTHandle::OpenSharedResource1 failed: 0x%X - %s"), Result, *GetD3D11ComErrorDescription(Result));
+					UE_LOGF(LogTextureShareCoreD3D, Error, "D3D11OpenSharedNTHandle::OpenSharedResource1 failed: 0x%X - %ls", Result, *GetD3D11ComErrorDescription(Result));
 				}
 			}
 		}

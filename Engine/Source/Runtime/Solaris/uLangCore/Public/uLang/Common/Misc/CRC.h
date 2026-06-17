@@ -17,7 +17,7 @@ public:
     /// Generate CRC16 from a string of bytes
     /// You can compute the CRC of two concatenated strings by computing the CRC of the first string,
     /// then passing the result into the PrevCRC argument when computing the CRC of the second string
-    ULANG_FORCEINLINE static uint16_t Generate(const uint8_t * Begin, const uint8_t * End, uint16_t PrevCRC = 0)
+    static uint16_t Generate(const uint8_t * Begin, const uint8_t * End, uint16_t PrevCRC = 0)
     {
         const uint16_t* Table = _Table;
         uint16_t CRC = PrevCRC;
@@ -43,7 +43,7 @@ public:
     /// Generate CRC32 from a string of bytes
     /// You can compute the CRC of two concatenated strings by computing the CRC of the first string,
     /// then passing the result into the PrevCRC argument when computing the CRC of the second string
-    ULANG_FORCEINLINE static uint32_t Generate(const uint8_t * Begin, const uint8_t * End, uint32_t PrevCRC = 0)
+    static uint32_t Generate(const uint8_t * Begin, const uint8_t * End, uint32_t PrevCRC = 0)
     {
         const uint32_t* Table = _Table;
         uint32_t CRC = PrevCRC;

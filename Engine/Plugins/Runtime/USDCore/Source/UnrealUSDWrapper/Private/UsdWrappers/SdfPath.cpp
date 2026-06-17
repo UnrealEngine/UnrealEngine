@@ -202,6 +202,28 @@ namespace UE
 #endif	  // #if USE_USD_SDK
 	}
 
+	bool FSdfPath::IsValidPathString(const TCHAR* PathString, FString* OutErrorMessage)
+	{
+#if USE_USD_SDK
+		FScopedUsdAllocs Allocs;
+
+		std::string ErrorMessage;
+		const bool bIsValid = pxr::SdfPath::IsValidPathString(
+			TCHAR_TO_UTF8(PathString),
+			OutErrorMessage ? &ErrorMessage : nullptr
+		);
+
+		if (OutErrorMessage)
+		{
+			*OutErrorMessage = FString(UTF8_TO_TCHAR(ErrorMessage.c_str()));
+		}
+
+		return bIsValid;
+#else
+		return false;
+#endif	  // #if USE_USD_SDK
+	}
+
 	bool FSdfPath::IsEmpty() const noexcept
 	{
 #if USE_USD_SDK
@@ -310,6 +332,17 @@ namespace UE
 #endif	  // #if USE_USD_SDK
 	}
 
+	FSdfPath FSdfPath::ReplacePrefix(const UE::FSdfPath& OldPrefix,
+								     const UE::FSdfPath& NewPrefix,
+			                         bool FixTargetPaths) const
+	{
+#if USE_USD_SDK
+		return FSdfPath(Impl->PxrSdfPath.Get().ReplacePrefix(OldPrefix, NewPrefix, FixTargetPaths));
+#else
+		return FSdfPath();
+#endif	  // #if USE_USD_SDK
+	}
+
 	FSdfPath FSdfPath::GetParentPath() const
 	{
 #if USE_USD_SDK
@@ -388,6 +421,17 @@ namespace UE
 		}
 #endif	  // #if USE_USD_SDK
 		return Result;
+	}
+
+	int32 FSdfPath::GetPathElementCount() const
+	{
+#if USE_USD_SDK
+		FScopedUsdAllocs Allocs;
+
+		return static_cast<int32>(Impl->PxrSdfPath.Get().GetPathElementCount());
+#else
+		return -1;
+#endif	  // #if USE_USD_SDK
 	}
 
 	bool FSdfPath::HasPrefix(const UE::FSdfPath& Prefix) const

@@ -25,7 +25,9 @@ enum class EComponentMaterialType : uint8
 	/* A decal material*/
 	DecalMaterial,
 	/* Volumetric Cloud Material*/
-	VolumetricCloudMaterial
+	VolumetricCloudMaterial,
+	/* A per-slot overlay material on a mesh component */
+	SlotOverlayMaterial,
 };
 
 /**
@@ -73,6 +75,16 @@ struct FComponentMaterialInfo
 			break;
 		case EComponentMaterialType::DecalMaterial:
 			return TEXT("Decal Material");
+			break;
+		case EComponentMaterialType::SlotOverlayMaterial:
+			if (!MaterialSlotName.IsNone())
+			{
+				return FString::Printf(TEXT("Overlay Material Slot: %s"), *MaterialSlotName.ToString());
+			}
+			else
+			{
+				return FString::Printf(TEXT("Overlay Material Element %i"), MaterialSlotIndex);
+			}
 			break;
 		}
 		return FString();

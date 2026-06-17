@@ -4,6 +4,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -30,14 +31,14 @@ namespace UnrealBuildBase
 		/// <param name="useTasks">Use tasks or threads</param>
 		public static void ForEach<TSource>(IEnumerable<TSource> source, Action<TSource> body, int helperCount = -1, bool useTasks = true)
 		{
-			using EventWaitHandle Handle = new(false, EventResetMode.ManualReset);
+			using ManualResetEventSlim Handle = new(initialState: false, spinCount: 20);
 
 			ForEachContext<TSource> context = new() { Enumerator = source.GetEnumerator(), Handle = Handle };
 
 			void WorkerLoop()
 			{
 				int finished = 0;
-				Exception? exception = null;
+				ExceptionDispatchInfo? exception = null;
 				while (true)
 				{
 					Monitor.Enter(context);
@@ -76,13 +77,13 @@ namespace UnrealBuildBase
 					{
 						body(c);
 					}
-					catch (Exception e)
+					catch (Exception ex)
 					{
-						exception ??= e;
+						exception ??= ExceptionDispatchInfo.Capture(ex);
 					}
 					finished = 1;
 				}
-			};
+			}
 
 			if (helperCount == -1)
 			{
@@ -112,12 +113,9 @@ namespace UnrealBuildBase
 
 			WorkerLoop();
 
-			context.Handle.WaitOne();
+			context.Handle.Wait();
 
-			if (context.Exception != null)
-			{
-				throw context.Exception;
-			}
+			context.Exception?.Throw();
 		}
 
 		/// <summary>
@@ -140,7 +138,7 @@ namespace UnrealBuildBase
 				return;
 			}
 
-			using EventWaitHandle Handle = new(false, EventResetMode.ManualReset);
+			using ManualResetEventSlim Handle = new(initialState: false, spinCount: 20);
 
 			ForContext context = new() { Handle = Handle, Index = from, End = to, Finished = from };
 
@@ -158,9 +156,9 @@ namespace UnrealBuildBase
 					{
 						body(index);
 					}
-					catch (Exception e)
+					catch (Exception ex)
 					{
-						Interlocked.CompareExchange(ref context.Exception, e, null);
+						Interlocked.CompareExchange(ref context.Exception, ExceptionDispatchInfo.Capture(ex), null);
 					}
 
 					if (Interlocked.Increment(ref context.Finished) == context.End)
@@ -199,31 +197,28 @@ namespace UnrealBuildBase
 
 			WorkerLoop();
 
-			context.Handle.WaitOne();
+			context.Handle.Wait();
 
-			if (context.Exception != null)
-			{
-				throw context.Exception;
-			}
+			context.Exception?.Throw();
 		}
 
 		private class ForEachContext<TSource>
 		{
 			internal required IEnumerator<TSource> Enumerator;
-			internal required EventWaitHandle Handle;
+			internal required ManualResetEventSlim Handle;
 			internal int Count;
 			internal int Finished;
 			internal bool Done;
-			internal Exception? Exception;
+			internal ExceptionDispatchInfo? Exception;
 		}
 
 		private class ForContext
 		{
-			internal required EventWaitHandle Handle;
+			internal required ManualResetEventSlim Handle;
 			internal int Index;
 			internal int End;
 			internal int Finished;
-			internal Exception? Exception;
+			internal ExceptionDispatchInfo? Exception;
 		}
 
 		public static readonly int MaxHelperCount = Math.Max(Environment.ProcessorCount - 1, 0);
@@ -265,12 +260,8 @@ namespace UnrealBuildBase
 				return;
 			}
 
-			if (helperCount == -1)
-			{
-				helperCount = MaxHelperCount - 1;
-			}
-
-			_workerCount = helperCount + 1;
+			_helperCount = helperCount == -1 ? MaxHelperCount - 1 : helperCount;
+			_workerCount = _helperCount + 1;
 
 			void WorkerLoop()
 			{
@@ -294,7 +285,7 @@ namespace UnrealBuildBase
 					}
 					catch (Exception ex)
 					{
-						_exception = ex;
+						_exception = ExceptionDispatchInfo.Capture(ex);
 					}
 
 					if (Interlocked.Decrement(ref _outstanding) != 0)
@@ -311,7 +302,7 @@ namespace UnrealBuildBase
 				}
 			}
 
-			for (int i = 0; i != helperCount; ++i)
+			for (int i = 0; i != _helperCount; ++i)
 			{
 				if (useTasks)
 				{
@@ -325,21 +316,27 @@ namespace UnrealBuildBase
 
 			WorkerLoop();
 
-			if (_exception != null)
-			{
-				throw _exception;
-			}
+			_exception?.Throw();
 		}
 
-		public void Dispose() => _available.Dispose();
+		public void Dispose()
+		{
+			// Note, we can not dispose _available here if there are tasks since it needs to outlive
+			// all started tasks which could start after ParallelQueue goes out of scope.
+			if (_helperCount == 0)
+			{
+				_available.Dispose();
+			}
+		}
 
 		private readonly ConcurrentQueue<Action> _queue = new();
 		private readonly SemaphoreSlim _available = new(0);
 		private int _outstanding;
 		private int _accepting = 1;
 		private int _done;
+		private int _helperCount;
 		private int _workerCount;
-		private Exception? _exception;
+		private ExceptionDispatchInfo? _exception;
 
 		public static readonly int MaxHelperCount = Math.Max(Environment.ProcessorCount - 1, 0);
 	}

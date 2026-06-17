@@ -2,6 +2,7 @@
 
 #include "Graph/MovieGraphPipeline.h"
 
+#include "MoviePipelineBasicConfig.h"
 #include "MoviePipelineQueue.h"
 #include "MoviePipelineTelemetry.h"
 #include "MoviePipelineUtils.h"
@@ -10,9 +11,11 @@
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphCVarManager.h"
 #include "Graph/MovieGraphDataTypes.h"
+#include "Graph/MovieGraphDefaultRenderer.h"
 #include "Graph/MovieGraphLinearTimeStep.h"
 #include "Graph/MovieGraphOutputMerger.h"
 #include "Graph/MovieGraphRenderLayerSubsystem.h"
+#include "Graph/MovieGraphUtils.h"
 #include "Graph/Nodes/MovieGraphCollectionNode.h"
 #include "Graph/Nodes/MovieGraphDebugNode.h"
 #include "Graph/Nodes/MovieGraphExecuteScriptNode.h"
@@ -49,14 +52,14 @@ UMovieGraphPipeline::UMovieGraphPipeline()
 
 void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMovieGraphInitConfig& InitConfig)
 {
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Initializing MovieGraph Render"));
+	UE_LOGF(LogMovieRenderPipeline, Log, "Initializing MovieGraph Render");
 	if (!ensureAlwaysMsgf(InJob, TEXT("MovieGraph cannot be initialized with a null job. Aborting.")))
 	{
 		//Shutdown(true);
 		return;
 	}
 
-	if (!ensureAlwaysMsgf(InJob->GetGraphPreset(), TEXT("MoviePipeline cannot be initialized with a null job configuration. Make sure you've created a Graph Config for this job (or use the regular UMovieGraph instead of UMovieGraphPipeline). Aborting.")))
+	if (!ensureAlwaysMsgf(InJob->GetGraphPreset() || InJob->IsUsingBasicConfiguration(), TEXT("MovieGraphPipeline cannot be initialized with a null job configuration. Make sure you've assigned a Graph or Basic config to this job. Aborting.")))
 	{
 		//Shutdown(true);
 		return;
@@ -90,6 +93,7 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 	}
 
 	CurrentJob = InJob;
+	bWasInitializedWithBasicConfig = CurrentJob->IsUsingBasicConfiguration();
 	CurrentShotIndex = 0;
 	GraphInitializationTime = FDateTime::UtcNow();
 	InitializationTimeOffset = FDateTime::Now() - FDateTime::UtcNow();
@@ -97,28 +101,6 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 
 	DuplicateJobAndConfiguration();
 	ExecutePreJobScripts();
-
-	const FMovieGraphTraversalContext Context = GetCurrentTraversalContext(false);
-	FString OutError;
-	UMovieGraphEvaluatedConfig* FlattenedConfig = GetCurrentJob()->GetGraphPreset()->CreateFlattenedGraph(Context, OutError);
-
-	// Lay groundwork for Unreal Insights
-	if (FlattenedConfig)
-	{
-		constexpr bool bIncludeCDOs = false;
-		constexpr bool bExactMatch = true;
-		const UMovieGraphDebugSettingNode* DebugSetting =
-			FlattenedConfig->GetSettingForBranch<UMovieGraphDebugSettingNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs, bExactMatch);
-		if (DebugSetting && DebugSetting->bCaptureUnrealInsightsTrace)
-		{
-			StartUnrealInsightsCapture(FlattenedConfig);
-		}
-	}
-	else
-	{
-		// Although the evaluated graph was created for Unreal Insights, it will lead to a general failure to initialize the pipeline.
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to initialize Movie Pipeline. The following error(s) were encountered: %s"), *OutError);
-	}
 
 	// Create instances of our different classes from the InitConfig
 	GraphRendererInstance = NewObject<UMovieGraphRendererBase>(this, InitConfig.RendererClass);
@@ -140,6 +122,29 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 	// a shot the user has deactivated.
 	BuildShotListFromDataSource();
 
+	const FMovieGraphTraversalContext Context = GetCurrentTraversalContext(false);
+	FString OutError;
+	UMovieGraphConfig* GraphPreset = GetCurrentJob()->IsUsingGraphConfiguration() ? GetCurrentJob()->GetGraphPreset() : nullptr;
+	UMovieGraphEvaluatedConfig* FlattenedConfig = GraphPreset ? GraphPreset->CreateFlattenedGraph(Context, OutError) : nullptr;
+
+	// Lay groundwork for Unreal Insights; this is not supported with Basic configs.
+	if (FlattenedConfig)
+	{
+		constexpr bool bIncludeCDOs = false;
+		constexpr bool bExactMatch = true;
+		const UMovieGraphDebugSettingNode* DebugSetting =
+			FlattenedConfig->GetSettingForBranch<UMovieGraphDebugSettingNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs, bExactMatch);
+		if (DebugSetting && DebugSetting->bCaptureUnrealInsightsTrace)
+		{
+			StartUnrealInsightsCapture(FlattenedConfig);
+		}
+	}
+	else
+	{
+		// Although the evaluated graph was created for Unreal Insights, it will lead to a general failure to initialize the pipeline.
+		UE_LOGF(LogMovieRenderPipeline, Error, "Unable to initialize Movie Pipeline. The following error(s) were encountered: %ls", *OutError);
+	}
+
 	//for (ULevelStreaming* Level : GetWorld()->GetStreamingLevels())
 	//{
 	//	UClass* StreamingClass = Level->GetClass();
@@ -147,18 +152,18 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 	//	if (StreamingClass == ULevelStreamingDynamic::StaticClass())
 	//	{
 	//		const FString NonPrefixedLevelName = UWorld::StripPIEPrefixFromPackageName(Level->GetWorldAssetPackageName(), GetWorld()->StreamingLevelsPrefix);
-	//		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Sub-level '%s' is set to blueprint streaming and will not be visible during a render unless a Sequencer Visibility Track controls its visibility or you have written other code to handle loading it."),
+	//		UE_LOGF(LogMovieRenderPipeline, Warning, "Sub-level '%ls' is set to blueprint streaming and will not be visible during a render unless a Sequencer Visibility Track controls its visibility or you have written other code to handle loading it.",
 	//			*NonPrefixedLevelName);
 	//	}
 	//}
 
 	// ToDo: Print some information, Job Name, Level Sequence, etc.
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Finished initializing MovieGraph Render"));
+	UE_LOGF(LogMovieRenderPipeline, Log, "Finished initializing MovieGraph Render");
 
 	const bool bNoShotsToRender = ActiveShotList.Num() == 0;
 	if (bNoShotsToRender)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("No shots detected to render. Either all outside playback range, or disabled via shot mask. Shutting down."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "No shots detected to render. Either all outside playback range, or disabled via shot mask. Shutting down.");
 	}
 
 	// If shutting down immediately, we'll transition directly to finish as there is no work to do.
@@ -188,11 +193,51 @@ void UMovieGraphPipeline::DuplicateJobAndConfiguration()
 	JobDuplicationParms.ApplyFlags = RF_Transient;
 	CurrentJobDuplicate = Cast<UMoviePipelineExecutorJob>(StaticDuplicateObjectEx(JobDuplicationParms));
 
-	// The duplicate job is a mix of duplicated objects and non-duplicated objects. Objects that 
+	// Convert Basic config to Graph on the transient duplicate (before the existing duplication logic processes it)
+	if (CurrentJobDuplicate->IsUsingBasicConfiguration())
+	{
+		// Generate job-level graph from the basic config
+		UMovieGraphConfig* GeneratedGraph = UMoviePipelineBasicConfig::GenerateGraph(
+			CurrentJobDuplicate->GetBasicConfig(), CurrentJobDuplicate);
+
+		if (!GeneratedGraph)
+		{
+			UE_LOGF(LogMovieRenderPipeline, Error, "DuplicateJobAndConfiguration: Failed to generate graph from Basic config. The job will have no graph configuration.");
+		}
+
+		// Pre-populate the duplication map so DuplicateConfigRecursive skips these already-transient graphs
+		if (GeneratedGraph)
+		{
+			DuplicatedGraphs.Add(GeneratedGraph, GeneratedGraph);
+		}
+
+		// Generate per-shot graphs (each shot gets a merged config of job + shot overrides)
+		for (UMoviePipelineExecutorShot* Shot : CurrentJobDuplicate->ShotInfo)
+		{
+			if (const UMoviePipelineBasicConfig* ShotOverrides = Shot->GetBasicShotConfig())
+			{
+				UMoviePipelineBasicConfig* MergedConfig = NewObject<UMoviePipelineBasicConfig>(Shot);
+				CurrentJobDuplicate->GetBasicConfig()->MergeOverrides(ShotOverrides, *MergedConfig);
+				UMovieGraphConfig* ShotGraph = UMoviePipelineBasicConfig::GenerateGraph(MergedConfig, Shot);
+				Shot->SetGraphPreset(ShotGraph, false);
+
+				if (ShotGraph)
+				{
+					DuplicatedGraphs.Add(ShotGraph, ShotGraph);
+				}
+			}
+		}
+
+		// Set the job graph after shot graphs are set
+		CurrentJobDuplicate->SetGraphPreset(GeneratedGraph, false);
+	}
+
+	// The duplicate job is a mix of duplicated objects and non-duplicated objects. Objects that
 	// don't have the job as their outer will not have been duplicate (which is good for the World/Sequence),
 	// but this also means that the graph configurations were not duplicated (as they are assets), so we need
 	// to manually duplicate them and update the pointers in the duplicated job.
-	UMovieGraphConfig* DuplicatePrimaryConfig = MoviePipeline::DuplicateConfigRecursive(CurrentJob->GetGraphPreset(), DuplicatedGraphs);
+	// Note: We use CurrentJobDuplicate here (not CurrentJob) so that Basic-config-generated graphs are also processed.
+	UMovieGraphConfig* DuplicatePrimaryConfig = MoviePipeline::DuplicateConfigRecursive(CurrentJobDuplicate->GetGraphPreset(), DuplicatedGraphs);
 	UpdateVariableAssignmentsHelper(CurrentJobDuplicate.Get(), DuplicatedGraphs);
 
 	// Set the graph preset WITHOUT updating assignments. We're doing all updates manually here. SetGraphPreset() will attempt to update the
@@ -201,10 +246,11 @@ void UMovieGraphPipeline::DuplicateJobAndConfiguration()
 	constexpr bool bUpdateVariableAssignments = false;
 	CurrentJobDuplicate->SetGraphPreset(DuplicatePrimaryConfig, bUpdateVariableAssignments);
 
-	for (int32 Index = 0; Index < CurrentJob->ShotInfo.Num(); Index++)
+	for (int32 Index = 0; Index < CurrentJobDuplicate->ShotInfo.Num(); Index++)
 	{
 		// Now for each shot we need to duplicate its config (if any)
-		if (UMovieGraphConfig* ShotGraphPreset = CurrentJob->ShotInfo[Index]->GetGraphPreset())
+		// Note: We use CurrentJobDuplicate here (not CurrentJob) so that Basic-config-generated graphs are also processed.
+		if (UMovieGraphConfig* ShotGraphPreset = CurrentJobDuplicate->ShotInfo[Index]->GetGraphPreset())
 		{
 			UMovieGraphConfig* DuplicateShotConfig = MoviePipeline::DuplicateConfigRecursive(ShotGraphPreset, DuplicatedGraphs);
 			CurrentJobDuplicate->ShotInfo[Index]->SetGraphPreset(DuplicateShotConfig, bUpdateVariableAssignments);
@@ -295,12 +341,12 @@ void UMovieGraphPipeline::LoadPreviewWidget()
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to create Preview Screen UMG Widget. No in-game overlay available."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to create Preview Screen UMG Widget. No in-game overlay available.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to find Preview Screen UMG Widget class. No in-game overlay available."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to find Preview Screen UMG Widget class. No in-game overlay available.");
 	}
 }
 
@@ -430,7 +476,7 @@ void UMovieGraphPipeline::UpdateLayerContentsInRenderLayerSubsystem(const UMovie
 
 					if (!bFoundModifiedCollection)
 					{
-						UE_LOG(LogMovieRenderPipeline, Warning, TEXT("The modifier '%s' specified a collection '%s', but the collection couldn't be found."),
+						UE_LOGF(LogMovieRenderPipeline, Warning, "The modifier '%ls' specified a collection '%ls', but the collection couldn't be found.",
 							*CollectionModifierInstance->GetName(), *ModifiedCollectionName.ToString());
 					}
 				}
@@ -505,7 +551,7 @@ void UMovieGraphPipeline::BuildShotListFromDataSource()
 		else
 		{
 			GraphTimeStepInstances.Add(NewObject<UMovieGraphLinearTimeStep>(this));
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("The shot '%s' specified a time step of type '%s', but it could not be loaded. Defaulting to linear."),
+			UE_LOGF(LogMovieRenderPipeline, Warning, "The shot '%ls' specified a time step of type '%ls', but it could not be loaded. Defaulting to linear.",
 				*Shot->OuterName, *SamplingMethodNode->SamplingMethodClass.GetAssetName());
 		}
 		
@@ -575,7 +621,7 @@ void UMovieGraphPipeline::OnEngineTickBeginFrame()
 	LLM_SCOPE_BYNAME(TEXT("MovieGraphBeginFrame"));
 
 
-	UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("MovieGraph OnEngineTickBeginFrame"));
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "MovieGraph OnEngineTickBeginFrame");
 	switch (PipelineState)
 	{
 	case EMovieRenderPipelineState::Uninitialized:
@@ -619,7 +665,7 @@ void UMovieGraphPipeline::TickProducingFrames()
 	
 	if (bShutdownRequested)
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("MovieGraph TickProducingFrames: Async Shutdown Requested, abandoning remaining work and moving to Finalize."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "MovieGraph TickProducingFrames: Async Shutdown Requested, abandoning remaining work and moving to Finalize.");
 		TransitionToState(EMovieRenderPipelineState::Finalize);
 		return;
 	}
@@ -712,7 +758,7 @@ void UMovieGraphPipeline::TickPostFinalizeExport(const bool bInForceFinish)
 	// This step assumes you have produced data and filled the data structures.
 	check(PipelineState == EMovieRenderPipelineState::Export);
 	
-	UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("[%d] PostFinalize Export (Start)."), GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, Verbose, "[%lld] PostFinalize Export (Start).", GFrameCounter);
 
 	// Loop through any extensions (such as XML export) and let them export using all of the
 	// data that was generated during this run such as containers, output names and lengths.
@@ -742,7 +788,7 @@ void UMovieGraphPipeline::TickPostFinalizeExport(const bool bInForceFinish)
 		FPlatformProcess::Sleep(1.f);
 	} while (true);
 
-	UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("[%d] PostFinalize Export (End)."), GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, Verbose, "[%lld] PostFinalize Export (End).", GFrameCounter);
 
 	// If an output container is still working, we'll early out to keep the UI responsive.
 	// If they've forced a finish this will have to be true before we can reach this block.
@@ -787,60 +833,28 @@ void UMovieGraphPipeline::StartUnrealInsightsCapture(UMovieGraphEvaluatedConfig*
 {
 	check(EvaluatedConfig);
 
-	bool bIncludeCDOs = false;
-	bool bExactMatch = true;
-	UMovieGraphDebugSettingNode* DebugSetting =
+	const bool bIncludeCDOs = false;
+	const bool bExactMatch = true;
+	const UMovieGraphDebugSettingNode* DebugSetting =
 		EvaluatedConfig->GetSettingForBranch<UMovieGraphDebugSettingNode>(UMovieGraphSettingNode::GlobalsPinName, bIncludeCDOs, bExactMatch);
-	if (!ensureAlwaysMsgf(DebugSetting, TEXT("Failed to find UMovieGraphFileOutputNode. Aborting.")))
+
+	if (!ensureAlwaysMsgf(DebugSetting, TEXT("Failed to find UMovieGraphDebugSettingNode. Aborting.")))
 	{
 		return;
 	}
 
-	bIncludeCDOs = true;
-	bExactMatch = true;
-	UMovieGraphGlobalOutputSettingNode* OutputSetting =
-		EvaluatedConfig->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(UMovieGraphSettingNode::GlobalsPinName, bIncludeCDOs, bExactMatch);
-	FString FileNameFormatString = OutputSetting->OutputDirectory.Path / DebugSetting->UnrealInsightsTraceFileNameFormat;
-
-	const bool bOverwriteExistingOutput = OutputSetting->bOverwriteExistingOutput;
-
-	// Generate a filename for this encoded file
-	TMap<FString, FString> FormatOverrides;
-	FormatOverrides.Add(TEXT("ext"), TEXT("utrace"));
-
-	FMovieGraphRenderDataIdentifier TempRenderDataIdentifier;
-	TempRenderDataIdentifier.RootBranchName = UMovieGraphSettingNode::GlobalsPinName;
-
-	FMovieGraphFilenameResolveParams Params = FMovieGraphFilenameResolveParams::MakeResolveParams(
-		TempRenderDataIdentifier, this, EvaluatedConfig, GetCurrentTraversalContext(false), FormatOverrides);
-
-	FMovieGraphResolveArgs FinalFormatArgs;
-	constexpr bool bIncludeRenderPass = false;
-	constexpr bool bTestFrameNumber = false;
-	constexpr bool bIncludeCameraName = false;
-	UE::MoviePipeline::ValidateOutputFormatString(FileNameFormatString, bIncludeRenderPass, bTestFrameNumber, bIncludeCameraName);
-	FString FinalFilePath = UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FileNameFormatString, Params, FinalFormatArgs);
-
-	if (FPaths::IsRelative(FinalFilePath))
-	{
-		FinalFilePath = FPaths::ConvertRelativePathToFull(FinalFilePath);
-	}
-
-	// If the end user opts to delete existing files and one with the same name exists, delete it
-	if (bOverwriteExistingOutput && !UE::MoviePipeline::CanWriteToFile(*FinalFilePath, false)) // false otherwise it will always return true
-	{
-		FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*FinalFilePath);
-	}
+	const FString FinalFilePath = UE::MovieGraph::Capture::PrepareCapturePath(this, EvaluatedConfig, DebugSetting->UnrealInsightsTraceFileNameFormat, TEXT("utrace"), false);
 
 	const bool bTraceStarted = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::File, *FinalFilePath);
+
 	if (bTraceStarted)
 	{
 		bDidStartInsightsCapture = true;
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Started capturing UnrealInsights trace file to %s"), *FinalFilePath);
+		UE_LOGF(LogMovieRenderPipeline, Log, "Started capturing UnrealInsights trace file to %ls", *FinalFilePath);
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to start capturing UnrealInsights trace. Is there already a trace session in progress?"));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to start capturing UnrealInsights trace. Is there already a trace session in progress?");
 	}
 }
 
@@ -851,7 +865,13 @@ void UMovieGraphPipeline::StopUnrealInsightsCapture()
 
 void UMovieGraphPipeline::SetupShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot)
 {
-	ExecutePreShotScripts(InShot);
+	BeginShotSetup(InShot);
+	FinishShotSetup(InShot);
+}
+
+void UMovieGraphPipeline::BeginShotSetup(const TObjectPtr<UMoviePipelineExecutorShot>& InShot)
+{
+	CurrentShotStartOutputFrameNumber = GetCustomEngineTimeStep()->SharedTimeStepData.OutputFrameNumber;
 
 	// Set the new shot as the active shot. This enables the specified shot section and disables all other shot sections.
 	SetSoloShot(InShot);
@@ -896,10 +916,23 @@ void UMovieGraphPipeline::SetupShot(const TObjectPtr<UMoviePipelineExecutorShot>
 	CVarManager->ApplyAllCVars();
 	CVarManager->RunStartConsoleCommands();
 
+}
+
+void UMovieGraphPipeline::FinishShotSetup(const TObjectPtr<UMoviePipelineExecutorShot>& InShot)
+{
+	const FMovieGraphTimeStepData& TimeStepData = GetTimeStepInstance()->GetCalculatedTimeData();
+	UMovieGraphEvaluatedConfig* EvaluatedConfig = TimeStepData.EvaluatedConfig;
+
+	ExecutePreShotScripts(InShot);
+
 	// Setup required rendering architecture for all passes in this shot.
 	GraphRendererInstance->SetupRenderingPipelineForShot(InShot);
 
-	FMoviePipelineTelemetry::SendBeginShotRenderTelemetry(InShot, EvaluatedConfig);
+	FMoviePipelineBeginShotRenderTelemetryContext BeginShotTelemetry;
+	BeginShotTelemetry.Shot = InShot;
+	BeginShotTelemetry.EvaluatedConfig = EvaluatedConfig;
+	BeginShotTelemetry.bIsBasicConfig = bWasInitializedWithBasicConfig;
+	FMoviePipelineTelemetry::SendBeginShotRenderTelemetry(BeginShotTelemetry);
 }
 
 void UMovieGraphPipeline::TeardownShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot)
@@ -989,8 +1022,20 @@ void UMovieGraphPipeline::TeardownShot(const TObjectPtr<UMoviePipelineExecutorSh
 		GlobalGameOverridesNode->ApplySettings(bOverrideValues, GetWorld());
 	}
 
-	constexpr bool bIsGraph = true;
-	FMoviePipelineTelemetry::SendEndShotRenderTelemetry(bIsGraph, !bShutdownSetErrorFlag, bShutdownRequested);
+	const int32 CurrentShotEndOutputFrameNumber = GetCustomEngineTimeStep()->SharedTimeStepData.OutputFrameNumber;
+	FMoviePipelineEndShotRenderTelemetryContext EndShotTelemetry;
+	EndShotTelemetry.bIsGraph = true;
+	EndShotTelemetry.bIsBasicConfig = bWasInitializedWithBasicConfig;
+	EndShotTelemetry.bWasSuccessful = !bShutdownSetErrorFlag;
+	EndShotTelemetry.bWasCanceled = bShutdownRequested;
+	EndShotTelemetry.TotalRenderedFrameCount = FMath::Max(0, CurrentShotEndOutputFrameNumber - CurrentShotStartOutputFrameNumber);
+
+	if (const UMovieGraphDefaultRenderer* DefaultRenderer = Cast<UMovieGraphDefaultRenderer>(GraphRendererInstance))
+	{
+		DefaultRenderer->UpdateRenderPassTelemetry(EndShotTelemetry);
+	}
+
+	FMoviePipelineTelemetry::SendEndShotRenderTelemetry(EndShotTelemetry);
 
 	if (bIsPostShotCallbackNeeded)
 	{
@@ -1021,7 +1066,7 @@ void UMovieGraphPipeline::TeardownShot(const TObjectPtr<UMoviePipelineExecutorSh
 	// tick the new shot will be initialized and processed.
 	if (CurrentShotIndex >= (ActiveShotList.Num() - 1))
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("MovieGraph Finished rendering last shot. Moving to Finalize to finish writing items to disk."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "MovieGraph Finished rendering last shot. Moving to Finalize to finish writing items to disk.");
 		TransitionToState(EMovieRenderPipelineState::Finalize);
 	}
 
@@ -1051,7 +1096,7 @@ void UMovieGraphPipeline::SetSoloShot(const TObjectPtr<UMoviePipelineExecutorSho
 	// such as re-using shots or using different parts of shots. To resolve this, we expand the entire tree needed for a given range, render it, and then restore the original
 	// values before moving onto the next shot so that each shot has no effect on the others.
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Expanding Shot %d/%d (Shot: %s Camera: %s)"), CurrentShotIndex + 1, ActiveShotList.Num(), *InShot->OuterName, *InShot->InnerName);
+		UE_LOGF(LogMovieRenderPipeline, Log, "Expanding Shot %d/%d (Shot: %ls Camera: %ls)", CurrentShotIndex + 1, ActiveShotList.Num(), *InShot->OuterName, *InShot->InnerName);
 
 		// Enable the one hierarchy we do want for rendering. We will re-disable it later when we restore the current Sequence state.
 		GetDataSourceInstance()->UnmuteShot(InShot);
@@ -1065,13 +1110,11 @@ void UMovieGraphPipeline::SetSoloShot(const TObjectPtr<UMoviePipelineExecutorSho
 		const FFrameRate TickResolution = GetDataSourceInstance()->GetTickResolution();
 
 		
-		UMovieGraphWarmUpSettingNode* WarmUpNode = Config->GetSettingForBranch<UMovieGraphWarmUpSettingNode>(UMovieGraphSettingNode::GlobalsPinName);
-
 		// Expand the shot to encompass handle frames (+warmup, etc.). This will modify the sections required for expansion, etc.
 		const bool bIsPrePass = false;
 		const bool bExpandForTemporalSubSample = GetTimeStepInstance()->IsExpansionForTSRequired(Config);
 		
-		ExpandShot(InShot, OutputNode->HandleFrameCount, bExpandForTemporalSubSample, bIsPrePass, FinalFrameRate, TickResolution, WarmUpNode->NumWarmUpFrames);
+		ExpandShot(InShot, OutputNode->HandleFrameCount, bExpandForTemporalSubSample, bIsPrePass, FinalFrameRate, TickResolution, InShot->ShotInfo.NumEngineWarmUpFramesRemaining);
 	}
 }
 
@@ -1099,7 +1142,7 @@ void UMovieGraphPipeline::ExpandShot(const TObjectPtr<UMoviePipelineExecutorShot
 	FFrameTime StartTimeInRoot = FFrameRate::TransformTime(InShot->ShotInfo.TotalOutputRangeRoot.GetLowerBoundValue(), InTickResolution, InDisplayRate);
 	if (bIsPrePass && StartTimeInRoot.GetSubFrame() != 0.f)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Shot/Camera \"%s [%s]\" starts on a sub-frame. Rendered range has been rounded to the previous frame to make output numbers align with Sequencer."), 
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Shot/Camera \"%ls [%ls]\" starts on a sub-frame. Rendered range has been rounded to the previous frame to make output numbers align with Sequencer.", 
 			*InShot->OuterName, *InShot->InnerName);
 		FFrameNumber NewStartFrame = FFrameRate::TransformTime(FFrameTime(StartTimeInRoot.GetFrame()), InDisplayRate, InTickResolution).FloorToFrame();
 		InShot->ShotInfo.TotalOutputRangeRoot.SetLowerBoundValue(NewStartFrame);
@@ -1139,19 +1182,19 @@ void UMovieGraphPipeline::OnEngineTickEndFrame()
 	// Don't try to submit anything to the renderer if the shot isn't initialized yet, or has
 	// finished. We tick the engine when transitioning between shot states.
 	EMovieRenderShotState CurrentShotState = GetActiveShotList()[GetCurrentShotIndex()]->ShotInfo.State;
-	if (CurrentShotState == EMovieRenderShotState::Uninitialized || 
+	if (CurrentShotState == EMovieRenderShotState::Uninitialized ||
 		CurrentShotState == EMovieRenderShotState::Finished)
 	{
 		return;
 	}
 
-	UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("MovieGraph OnEngineTickEndFrame (Start)"));
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "MovieGraph OnEngineTickEndFrame (Start)");
 
 	GraphAudioRendererInstance->ProcessAudioTick();
 	
 	RenderFrame();
 
-	UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("MovieGraph OnEngineTickEndFrame (End)"));
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "MovieGraph OnEngineTickEndFrame (End)");
 }
 
 void UMovieGraphPipeline::RenderFrame()
@@ -1234,7 +1277,7 @@ void UMovieGraphPipeline::RequestShutdownImpl(bool bIsError)
 		// You can call Shutdown during these two, but they won't do anything as we're already shutting down at that point.
 	case EMovieRenderPipelineState::Finalize:
 	case EMovieRenderPipelineState::Export:
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("MovieGraph Async Shutdown Requested, ignoring due to already being on the way to shutdown."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "MovieGraph Async Shutdown Requested, ignoring due to already being on the way to shutdown.");
 		break;
 	}
 }
@@ -1329,7 +1372,11 @@ void UMovieGraphPipeline::TransitionToState(const EMovieRenderPipelineState InNe
 
 			// If we had naturally finished the last shot before doing this transition it will have
 			// already been torn down, so this only catches mid-shot transitions to ensure teardown.
-			if (bShutdownRequested && (CurrentShotIndex < ActiveShotList.Num()))
+			// We also check that the shot was actually initialized to avoid restoring hierarchy state
+			// that was never saved. This can happen when PIE ends on the same frame as pipeline
+			// initialization, before the first tick runs InitializeShot/SetSoloShot.
+			if (bShutdownRequested && (CurrentShotIndex < ActiveShotList.Num())
+				&& ActiveShotList[CurrentShotIndex]->ShotInfo.IsInitialized())
 			{
 				// Ensures all in-flight work for that shot is handled.
 				TeardownShot(ActiveShotList[CurrentShotIndex]);
@@ -1347,8 +1394,12 @@ void UMovieGraphPipeline::TransitionToState(const EMovieRenderPipelineState InNe
 
 			// Restore any custom Time Step that may have been set before. We do this here
 			// because the TimeStepInstance is only expected to be having to calculate times
-			// during ProducingFrames.
-			GetTimeStepInstance()->Shutdown();
+			// during ProducingFrames. The instance may be null if the pipeline was shut down
+			// before the first TickProducingFrames assigned it.
+			if (GetTimeStepInstance())
+			{
+				GetTimeStepInstance()->Shutdown();
+			}
 
 			// We assign it to nullptr here so that post-ProducingFrame code doesn't accidentally 
 			// use a stale time step instance.
@@ -1363,7 +1414,7 @@ void UMovieGraphPipeline::TransitionToState(const EMovieRenderPipelineState InNe
 			PostRenderEvaluatedGraph = GetCurrentJob()->GetGraphPreset()->CreateFlattenedGraph(GetCurrentTraversalContext(bForShot), FlattenError);
 			if (!PostRenderEvaluatedGraph)
 			{
-				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Generating a post-render evaluated graph failed for job '%s'. Post-render exports will not run. Evaluation error: %s"), *GetCurrentJob()->JobName, *FlattenError);
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Generating a post-render evaluated graph failed for job '%ls'. Post-render exports will not run. Evaluation error: %ls", *GetCurrentJob()->JobName, *FlattenError);
 			}
 
 			// This is called once notifying output containers that all frames that will be submitted have been submitted.
@@ -1458,20 +1509,20 @@ void UMovieGraphPipeline::TransitionToState(const EMovieRenderPipelineState InNe
 
 			//GAreScreenMessagesEnabled = bPrevGScreenMessagesEnabled;
 
-			//UE_LOG(LogMovieRenderPipeline, Log, TEXT("Movie Pipeline completed. Duration: %s"), *(FDateTime::UtcNow() - InitializationTime).ToString());
+			//UE_LOGF(LogMovieRenderPipeline, Log, "Movie Pipeline completed. Duration: %ls", *(FDateTime::UtcNow() - InitializationTime).ToString());
 
 			OutputNodesDataSentTo.Reset();
 
 			GraphDataSourceInstance->RestoreCachedDataPostJob();
 
 			OnMoviePipelineFinishedImpl();
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("Movie Graph Render completed. Duration: %s"), *(FDateTime::UtcNow() - GraphInitializationTime).ToString());
+			UE_LOGF(LogMovieRenderPipeline, Log, "Movie Graph Render completed. Duration: %ls", *(FDateTime::UtcNow() - GraphInitializationTime).ToString());
 		}
 		break;
 	}
 
 	if (!ensureAlwaysMsgf(!bInvalidTransition, TEXT("MovieGraph An invalid transition was requested (from: %d to: %d), ignoring transition request."),
-		PipelineState, InNewState))
+		EnumToUnderlyingType(PipelineState), EnumToUnderlyingType(InNewState)))
 	{
 		return;
 	}
@@ -1488,9 +1539,9 @@ void UMovieGraphPipeline::OnMoviePipelineFinishedImpl()
 	Params.bSuccess = !bShutdownSetErrorFlag;
 	Params.GraphData = GeneratedOutputData;
 	//
-	//UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("Files written to disk for entire sequence:"));
+	//UE_LOGF(LogMovieRenderPipelineIO, Verbose, "Files written to disk for entire sequence:");
 	//PrintVerboseLogForFiles(GeneratedShotOutputData);
-	//UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("Completed outputting files written to disk."));
+	//UE_LOGF(LogMovieRenderPipelineIO, Verbose, "Completed outputting files written to disk.");
 	//
 
 	OnMoviePipelineWorkFinishedDelegateNative.Broadcast(Params);
@@ -1504,14 +1555,14 @@ void UMovieGraphPipeline::OnMoviePipelineFinishedImpl()
 //		const UMoviePipelineExecutorShot* Shot = OutputData.Shot.Get();
 //		if (Shot)
 //		{
-//			UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("Shot: %s [%s]"), *Shot->OuterName, *Shot->InnerName);
+//			UE_LOGF(LogMovieRenderPipelineIO, Verbose, "Shot: %ls [%ls]", *Shot->OuterName, *Shot->InnerName);
 //		}
 //		for (const TPair<FMoviePipelinePassIdentifier, FMoviePipelineRenderPassOutputData>& Pair : OutputData.RenderPassData)
 //		{
-//			UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("Render Pass: %s"), *Pair.Key.Name);
+//			UE_LOGF(LogMovieRenderPipelineIO, Verbose, "Render Pass: %ls", *Pair.Key.Name);
 //			for (const FString& FilePath : Pair.Value.FilePaths)
 //			{
-//				UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("\t\t%s"), *FilePath);
+//				UE_LOGF(LogMovieRenderPipelineIO, Verbose, "\t\t%ls", *FilePath);
 //			}
 //		}
 //	}
@@ -1538,7 +1589,7 @@ void UMovieGraphPipeline::ProcessOutstandingFinishedFrames()
 			OutputFrame.FileMetadata.Add(TEXT("unreal/frameRenderDuration"), DurationTimeStr);
 
 			// int32 FrameNumber = OutputFrame.TraversalContext.Time.RenderedFrameNumber;
-			// UE_LOG(LogTemp, Log, TEXT("Frame: %d Duration: %s"), FrameNumber, *DurationTimeStr);
+			// UE_LOGF(LogTemp, Log, "Frame: %d Duration: %ls", FrameNumber, *DurationTimeStr);
 		}
 
 		// How we choose which image gets sent to which output container is a little tricky. We use the CDO of each node type on purpose
@@ -1670,7 +1721,7 @@ void UMovieGraphPipeline::ProcessOutstandingFutures(const bool bStallAndProcessA
 		// Sometime futures can be completed, but will be set to an error state (such as we couldn't write to the specified disk path.)
 		if (!OutputFuture.Get<0>().Get())
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Error exporting frame, canceling movie export."));
+			UE_LOGF(LogMovieRenderPipeline, Error, "Error exporting frame, canceling movie export.");
 			RequestShutdown(true);
 			break;
 		}
@@ -1764,7 +1815,10 @@ void UMovieGraphPipeline::BeginDestroy()
 {
 	// Ask the output merger to clean up. It can hold strong obj pointers, and those should not stick around after the pipeline shuts down. Generally
 	// this shouldn't be needed, but could be necessary if pending frames were not flushed for some reason.
-	GetOutputMerger()->AbandonOutstandingWork();
+	if (OutputMerger.IsValid())
+	{
+		OutputMerger->AbandonOutstandingWork();
+	}
 	
 	Super::BeginDestroy();
 }

@@ -1,15 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ActorDetailsSCSEditorUICustomization.h"
 
-TSharedPtr<FActorDetailsSCSEditorUICustomization> FActorDetailsSCSEditorUICustomization::Instance;
+#include "SubobjectData.h"
 
-TSharedPtr<FActorDetailsSCSEditorUICustomization> FActorDetailsSCSEditorUICustomization::GetInstance()
+TSharedPtr<FActorDetailsSCSEditorUICustomization> FActorDetailsSCSEditorUICustomization::NewInstance()
 {
-	if (!Instance)
-	{
-		Instance = MakeShareable(new FActorDetailsSCSEditorUICustomization());
-	}
-	return Instance;
+	return MakeShared<FActorDetailsSCSEditorUICustomization>(FPrivateToken());
+}
+
+FActorDetailsSCSEditorUICustomization::FActorDetailsSCSEditorUICustomization(FPrivateToken)
+{
 }
 
 bool FActorDetailsSCSEditorUICustomization::HideComponentsTree(TArrayView<UObject*> Context) const
@@ -76,16 +76,28 @@ const FSlateBrush* FActorDetailsSCSEditorUICustomization::GetIconBrush(const FSu
 	return ISCSEditorUICustomization::GetIconBrush(SubobjectData);
 }
 
-TSharedPtr<SWidget> FActorDetailsSCSEditorUICustomization::GetControlsWidget(const FSubobjectData& SubobjectData) const
+TSharedPtr<SWidget> FActorDetailsSCSEditorUICustomization::GetControlsWidget(TSharedRef<SSubobjectEditor>& SubobjectEditor, const FSubobjectData& SubobjectData) const
 {
 	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
 	{
-		if (TSharedPtr<SWidget> ControlsWidget = Customization->GetControlsWidget(SubobjectData))
+		if (TSharedPtr<SWidget> ControlsWidget = Customization->GetControlsWidget(SubobjectEditor, SubobjectData))
 		{
 			return ControlsWidget;
 		}
 	}
-	return ISCSEditorUICustomization::GetControlsWidget(SubobjectData);
+	return ISCSEditorUICustomization::GetControlsWidget(SubobjectEditor, SubobjectData);
+}
+
+bool FActorDetailsSCSEditorUICustomization::OverrideDesiredVisibility(const UE::Editor::FSubobjectEditorContext& Context, EVisibility& VisibilityOut) const
+{
+	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
+	{
+		if (Customization->OverrideDesiredVisibility(Context, VisibilityOut))
+		{
+			return true;
+		}
+	}
+	return ISCSEditorUICustomization::OverrideDesiredVisibility(Context, VisibilityOut);
 }
 
 EChildActorComponentTreeViewVisualizationMode FActorDetailsSCSEditorUICustomization::GetChildActorVisualizationMode() const
@@ -115,6 +127,36 @@ TSubclassOf<UActorComponent> FActorDetailsSCSEditorUICustomization::GetComponent
 	return nullptr;
 }
 
+bool FActorDetailsSCSEditorUICustomization::FilterSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData) const
+{
+	bool bChanged = false;
+	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
+	{
+		bChanged = Customization->FilterSubobjectData(SubobjectData) || bChanged;
+	}
+	return bChanged;
+}
+
+void FActorDetailsSCSEditorUICustomization::PrePotentialTargetChange(SSubobjectEditor& SubobjectEditor)
+{
+	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
+	{
+		Customization->PrePotentialTargetChange(SubobjectEditor);
+	}
+}
+
+bool FActorDetailsSCSEditorUICustomization::SelectDefaultSubobject(SSubobjectEditor& SubobjectEditor)
+{
+	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
+	{
+		if (Customization->SelectDefaultSubobject(SubobjectEditor))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void FActorDetailsSCSEditorUICustomization::AddCustomization(TSharedPtr<ISCSEditorUICustomization> Customization)
 {
 	Customizations.AddUnique(Customization);
@@ -125,4 +167,28 @@ void FActorDetailsSCSEditorUICustomization::RemoveCustomization(TSharedPtr<ISCSE
 	Customizations.Remove(Customization);
 }
 
+bool FActorDetailsSCSEditorUICustomization::SupportsTreeViewOverlay(const SSubobjectEditor& Editor) const
+{
+	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
+	{
+		if (Customization->SupportsTreeViewOverlay(Editor))
+		{
+			return true;
+		}
+	}
+	return false;
+}
 
+TSharedRef<SWidget> FActorDetailsSCSEditorUICustomization::ConstructTreeViewOverlay(TWeakPtr<SSubobjectEditor> Editor) const
+{
+	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
+	{
+		const TSharedRef<SWidget> Overlay = Customization->ConstructTreeViewOverlay(Editor);
+		if (Overlay != SNullWidget::NullWidget)
+		{
+			return Overlay;
+		}
+	}
+
+	return SNullWidget::NullWidget;
+}

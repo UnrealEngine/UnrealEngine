@@ -15,6 +15,7 @@
 #include "RigVMObjectVersion.h"
 #include "BlueprintCompilationManager.h"
 #include "IMessageLogListing.h"
+#include "RigVMDeveloperTypeUtils.h"
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -49,16 +50,12 @@
 
 FEdGraphPinType FRigVMOldPublicFunctionArg::GetPinType() const
 {
-	FRigVMExternalVariable Variable;
-	Variable.Name = Name;
-	Variable.bIsArray = bIsArray;
-	Variable.TypeName = CPPType;
-	
+	UObject* CPPTypeObject = nullptr;
 	if(CPPTypeObjectPath.IsValid())
 	{
-		Variable.TypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(CPPTypeObjectPath.ToString());
+		CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(CPPTypeObjectPath.ToString());
 	}
-
+	FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(FGuid(), Name, CPPType.ToString(), CPPTypeObject, false, false);
 	return RigVMTypeUtils::PinTypeFromExternalVariable(Variable);
 }
 
@@ -86,7 +83,7 @@ bool FRigVMOldPublicFunctionData::IsMutable() const
 void URigVMBlueprint::BeginDestroy()
 {
 	Super::BeginDestroy();
-	Clear();
+	IRigVMEditorAssetInterface::BeginDestroy();
 }
 
 void URigVMBlueprint::UpdateSupportedEventNames()
@@ -149,12 +146,12 @@ FCompilerResultsLog URigVMBlueprint::CompileBlueprint()
 }
 
 URigVMBlueprint::URigVMBlueprint()
-	: IRigVMAssetInterface()
+	: IRigVMEditorAssetInterface()
 {
 }
 
 URigVMBlueprint::URigVMBlueprint(const FObjectInitializer& ObjectInitializer)
-	: IRigVMAssetInterface(ObjectInitializer)
+	: IRigVMEditorAssetInterface(ObjectInitializer)
 {
 
 #if WITH_EDITORONLY_DATA
@@ -163,7 +160,7 @@ URigVMBlueprint::URigVMBlueprint(const FObjectInitializer& ObjectInitializer)
 
 	bRecompileOnLoad = 0;
 	SupportedEventNames.Reset();
-	VMCompileSettings.ASTSettings.ReportDelegate.BindUObject(this, &IRigVMAssetInterface::HandleReportFromCompiler);
+	VMCompileSettings.ASTSettings.ReportDelegate.BindUObject(this, &IRigVMEditorAssetInterface::HandleReportFromCompiler);
 
 	bUpdatingExternalVariables = false;
 	
@@ -227,7 +224,8 @@ TArray<FRigVMExternalVariable> URigVMBlueprint::GetExternalVariables(bool bFallb
 	TArray<FRigVMExternalVariable> ExternalVariables;
 	if (URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass())
 	{
-		if (URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */)))
+		const bool bCreateCDO = !IsAsyncLoading();
+		if (URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */)))
 		{
 			return CDO->GetExternalVariablesImpl(bFallbackToBlueprint /* rely on variables within blueprint */);
 		}
@@ -276,26 +274,45 @@ ERigVMAssetStatus URigVMBlueprint::GetAssetStatus() const
 {
 	switch (Status)
 	{
-		case BS_Dirty: return RVMA_Dirty; break;
-		case BS_Error: return RVMA_Error; break;
-		case BS_UpToDate: return RVMA_UpToDate; break;
-		case BS_BeingCreated: return RVMA_BeingCreated; break;
-		case BS_UpToDateWithWarnings: return RVMA_UpToDateWithWarnings; break;
-		default: return RVMA_Unknown; break;
+		case BS_Dirty:
+		case BS_Unknown:
+		{
+			// Check if the asset is actually up to date by comparing the hashes.
+			// This handles cases where status is incorrectly set to dirty or defaults to unknown.
+			if (GetRigVMClient())
+			{
+				if (GetRigVMClient()->GetStructureHash() == GetRigVMClient()->GetSerializedStructureHash())
+				{
+					// Hashes match, asset is up to date.
+					// Set the Status property so UI sees the correct state.
+					const_cast<URigVMBlueprint*>(this)->Status = BS_UpToDate;
+					return RVMA_UpToDate;
+				}
+			}
+			return Status == BS_Dirty ? RVMA_Dirty : RVMA_Unknown;
+		}
+		case BS_Error: return RVMA_Error;
+		case BS_UpToDate: return RVMA_UpToDate;
+		case BS_BeingCreated: return RVMA_BeingCreated;
+		case BS_UpToDateWithWarnings: return RVMA_UpToDateWithWarnings;
+		default: return RVMA_Unknown;
 	}
 }
 
+
 TArray<UObject*> URigVMBlueprint::GetArchetypeInstances(bool bIncludeCDO, bool bIncludeDerivedClasses) const
 {
-	URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass();
 	TArray<UObject*> ArchetypeInstances;
-	if (bIncludeCDO)
+	if (URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass())
 	{
-		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(false /* create if needed */));
-		ArchetypeInstances.Add(CDO);
+		if (bIncludeCDO)
+		{
+			URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(false /* create if needed */));
+			ArchetypeInstances.Add(CDO);
+		}
+		//CDO->GetArchetypeInstances(ArchetypeInstances);
+		GetObjectsOfClass(RigClass, ArchetypeInstances, bIncludeDerivedClasses);
 	}
-	//CDO->GetArchetypeInstances(ArchetypeInstances);
-	GetObjectsOfClass(RigClass, ArchetypeInstances, bIncludeDerivedClasses);
 	return ArchetypeInstances;
 }
 
@@ -306,9 +323,9 @@ FRigVMDebugInfo& URigVMBlueprint::GetDebugInfo()
 	return CDO->GetDebugInfo();
 }
 
-URigVMHost* URigVMBlueprint::CreateRigVMHostSuper(UObject* InOuter)
+URigVMHost* URigVMBlueprint::CreateRigVMHostSuper(UObject* InOuter, FName InName, EObjectFlags InFlags)
 {
-	return NewObject<URigVMHost>(InOuter, GetRigVMHostClass());
+	return NewObject<URigVMHost>(InOuter, GetRigVMHostClass(), InName, InFlags);
 }
 
 void URigVMBlueprint::MarkAssetAsStructurallyModified(bool bSkipDirtyAssetStatus)
@@ -349,7 +366,7 @@ void URigVMBlueprint::Compile()
 
 void URigVMBlueprint::PatchVariableNodesOnLoad()
 {
-	IRigVMAssetInterface::PatchVariableNodesOnLoad();
+	IRigVMEditorAssetInterface::PatchVariableNodesOnLoad();
 #if WITH_EDITOR
 	LastNewVariables = NewVariables;
 #endif
@@ -378,6 +395,15 @@ bool URigVMBlueprint::IsPinBeingWatched(const UEdGraphPin* InPin) const
 	return FKismetDebugUtilities::IsPinBeingWatched(this, InPin);
 }
 
+bool URigVMBlueprint::NodeContainsWatchedPins(const UEdGraphNode* InNode) const
+{
+	UEdGraphPin* WatchedPin = FKismetDebugUtilities::FindPinWatchByPredicate(this, [InNode](const UEdGraphPin* InPin)
+		{
+			return InPin->GetOuter() == InNode;
+		});
+	return WatchedPin != nullptr;
+}
+
 void URigVMBlueprint::ForeachPinWatch(TFunctionRef<void(UEdGraphPin*)> Task)
 {
 	FKismetDebugUtilities::ForeachPinWatch(this, Task);
@@ -388,7 +414,8 @@ TMap<FString, FSoftObjectPath>& URigVMBlueprint::GetUserDefinedStructGuidToPathN
 	if (bFromCDO)
 	{
 		URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass();
-		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */));
+		const bool bCreateCDO = !IsAsyncLoading();
+		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */));
 		if (CDO)
 		{
 			return CDO->UserDefinedStructGuidToPathName;
@@ -402,7 +429,8 @@ TMap<FString, FSoftObjectPath>& URigVMBlueprint::GetUserDefinedEnumToPathName(bo
 	if (bFromCDO)
 	{
 		URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass();
-		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */));
+		const bool bCreateCDO = !IsAsyncLoading();
+		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */));
 		if (CDO)
 		{
 			return CDO->UserDefinedEnumToPathName;
@@ -416,7 +444,8 @@ TSet<TObjectPtr<UObject>>& URigVMBlueprint::GetUserDefinedTypesInUse(bool bFromC
 	if (bFromCDO)
 	{
 		URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass();
-		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */));
+		const bool bCreateCDO = !IsAsyncLoading();
+		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */));
 		if (CDO)
 		{
 			return CDO->UserDefinedTypesInUse;
@@ -425,22 +454,286 @@ TSet<TObjectPtr<UObject>>& URigVMBlueprint::GetUserDefinedTypesInUse(bool bFromC
 	return UserDefinedTypesInUse;
 }
 
+const TArray<FString>& URigVMBlueprint::GetRequiredPlugins(bool bRefresh) const
+{
+	if (!bRefresh)
+	{
+		return RequiredPlugins;
+	}
+	
+	if (URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass())
+	{
+		const bool bCreateCDO = !IsAsyncLoading();
+		if (URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */)))
+		{
+			CDO->GenerateRequiredPluginsData(CDO->GetRigVMExtendedExecuteContext());
+			return CDO->GetRequiredPlugins();
+		}
+	}
+	// fall back to the serialized data if we don't have a CDO yet
+	return RequiredPlugins;
+}
+
+#if WITH_EDITORONLY_DATA
+void URigVMBlueprint::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+
+	// we append the object version to the hash so that we invalidate
+	// cooked assets based on this.
+	int32 ObjectVersion = (int32)FRigVMObjectVersion::LatestVersion;
+	Context.Update(&ObjectVersion, sizeof(ObjectVersion));
+
+	// we also append the cook version to the hash so that we invalidate
+	// cooked assets based on the enum independent from the object version.
+	int32 CookVersion = (int32)ERigVMCookVersion::LatestVersion;
+	Context.Update(&CookVersion, sizeof(CookVersion));
+	
+	// Also make sure to invalidate the cooked assets based on if we want to use the 
+	// localize registry at runtime. If so - we'll need to make sure that all assets are
+	// cooked like that.
+	bool bUseLocalizedRegistry = CVarRigVMEnableLocalizedRegistry.GetValueOnAnyThread();
+	Context.Update(&bUseLocalizedRegistry, sizeof(bUseLocalizedRegistry));
+}
+#endif
+
+#if WITH_EDITOR
+bool URigVMBlueprint::CopyBlueprintToAsset(URigVMBlueprint* InBlueprint, URigVMRuntimeAsset* InAsset)
+{
+	// Copy Variables
+	{
+		TArray<FRigVMGraphVariableDescription> Variables = InBlueprint->GetAssetVariables();
+		for (FRigVMGraphVariableDescription& Variable : Variables)
+		{
+			FRigVMExternalVariable ExternalVariable = Variable.ToExternalVariable();
+			const FName Name = InAsset->AddHostMemberVariableFromExternal(ExternalVariable, Variable.DefaultValue);
+			InAsset->SetVariableCategory(Name, Variable.Category.ToString());
+			InAsset->SetVariableExposeOnSpawn(Name, Variable.bExposedOnSpawn);
+			InAsset->SetVariableExposeToCinematics(Name, Variable.bExposeToCinematics);
+			InAsset->SetVariablePrivate(Name, Variable.bPrivate);
+			InAsset->SetVariablePublic(Name, Variable.bPublic);
+			InAsset->SetVariableTooltip(Name, Variable.Tooltip);
+			if (URigVMBlueprintGeneratedClass* GeneratedClass = InBlueprint->GetRigVMBlueprintGeneratedClass())
+			{
+				if (FProperty* Property = GeneratedClass->FindPropertyByName(Variable.Name))
+				{
+					for (const TTuple<FName, FString>& MetaDataPair : *Property->GetMetaDataMap())
+					{
+						InAsset->SetVariableMetadataValue(Name, MetaDataPair.Key, MetaDataPair.Value);
+					}
+				}
+			}
+		}
+	}
+	InAsset->RuntimeSettings = InBlueprint->GetVMRuntimeSettings();
+	InAsset->PublicGraphFunctions = InBlueprint->PublicGraphFunctions;
+	InAsset->AssetVariant = InBlueprint->GetAssetVariant();
+	InAsset->AssetUserData = Cast<URigVMHost>(InBlueprint->GetRigVMBlueprintGeneratedClass()->GetDefaultObject())->AssetUserData;
+	InAsset->AssetUserDataEditorOnly = Cast<URigVMHost>(InBlueprint->GetRigVMBlueprintGeneratedClass()->GetDefaultObject())->AssetUserDataEditorOnly;
+	InAsset->SupportedEventNames = InBlueprint->GetSupportedEventNames();
+	InAsset->UserDefinedStructGuidToPathName = InBlueprint->UserDefinedStructGuidToPathName;
+	InAsset->UserDefinedEnumToPathName = InBlueprint->UserDefinedEnumToPathName;
+	InAsset->UserDefinedTypesInUse = InBlueprint->UserDefinedTypesInUse;
+	InAsset->RequiredPlugins = InBlueprint->RequiredPlugins;
+
+	if (URigVMEditorAsset* EditorAsset = Cast<URigVMEditorAsset>(InAsset->EditorAsset))
+	{
+		FRigVMClient* TargetClient = &EditorAsset->RigVMClient;
+
+		TObjectPtr<URigVMFunctionLibrary> SourceFunctionLibrary = InBlueprint->GetRigVMClient()->FunctionLibrary;
+		FObjectDuplicationParameters DupParams = InitStaticDuplicateObjectParams(SourceFunctionLibrary, InAsset->GetEditorOnlyData(), SourceFunctionLibrary->GetFName(), RF_Transient);
+		TargetClient->FunctionLibrary = Cast<URigVMFunctionLibrary>(StaticDuplicateObjectEx(DupParams));
+		TargetClient->FunctionLibrary->SetSchemaClass(EditorAsset->GetRigVMSchemaClass());
+
+		if (!TargetClient->FunctionLibrary->GetFunctionHostObjectPathDelegate.IsBound())
+		{
+			TargetClient->SetGetFunctionHostObjectPathDelegate(TargetClient->FunctionLibrary);
+		}
+
+		auto ReplaceIdentifier = [InBlueprint, InAsset, TargetClient](FRigVMGraphFunctionIdentifier& Identifier)
+			{
+				if (Identifier.HostObject == InBlueprint->GetRigVMBlueprintGeneratedClass())
+				{
+					Identifier.HostObject = InAsset;
+					if (URigVMLibraryNode* FunctionNode = TargetClient->GetFunctionLibrary()->FindFunction(Identifier.GetFunctionFName()))
+					{
+						Identifier.SetLibraryNodePath(FSoftObjectPath(FunctionNode).ToString());
+					}
+				}
+			};
+
+		// Lets add the functions to the function store
+		FRigVMGraphFunctionStore* FunctionStore = InAsset->GetRigVMGraphFunctionStore();
+		URigVMBuildData* BuildData = URigVMBuildData::Get();
+		for (URigVMNode* Node : TargetClient->FunctionLibrary->GetNodes())
+		{
+			if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Node))
+			{
+				const bool bPublicFunction = TargetClient->FunctionLibrary->IsFunctionPublic(LibraryNode->GetFName());
+				FRigVMGraphFunctionData* NewData = FunctionStore->AddFunction(LibraryNode->GetFunctionHeader(InAsset), bPublicFunction);
+
+				if (IRigVMGraphFunctionHost* OldFunctionStoreHost = Cast<IRigVMGraphFunctionHost>(InBlueprint->GetRigVMBlueprintGeneratedClass()))
+				{
+					if (FRigVMGraphFunctionData* FunctionData = OldFunctionStoreHost->GetRigVMGraphFunctionStore()->FindFunctionByName(LibraryNode->GetFName()))
+					{
+						TMap<FRigVMGraphFunctionIdentifier, uint32> NewDependencies = FunctionData->Header.Dependencies;
+						for (TTuple<FRigVMGraphFunctionIdentifier, unsigned>& Dependency : NewDependencies)
+						{
+							ReplaceIdentifier(Dependency.Key);
+							Dependency.Value = 0;
+						}
+						FunctionStore->UpdateDependencies(NewData->Header.LibraryPointer, NewDependencies);
+					}
+				}
+			}
+		}
+		
+		TargetClient->Models.Empty();
+		TargetClient->Models.Reserve(InBlueprint->GetRigVMClient()->Models.Num());
+		for (URigVMGraph* Graph : InBlueprint->GetRigVMClient()->Models)
+		{
+			DupParams = InitStaticDuplicateObjectParams(Graph, InAsset->GetEditorOnlyData(), Graph->GetFName(), RF_Transient);
+			TargetClient->Models.Add(Cast<URigVMGraph>(StaticDuplicateObjectEx(DupParams)));
+		}
+		
+		// Replace local function references to point to new asset
+		TArray<URigVMGraph*> Graphs = TargetClient->GetAllModels(true, true);
+		for (URigVMGraph* Graph : Graphs)
+		{
+			Graph->SetSchemaClass(EditorAsset->GetRigVMSchemaClass());
+			Graph->SetDefaultFunctionLibrary(TargetClient->FunctionLibrary);
+			for (URigVMNode* Node : Graph->GetNodes())
+			{
+				if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
+				{
+					ReplaceIdentifier(FunctionReferenceNode->ReferencedFunctionHeader.LibraryPointer);
+
+					for (TPair<FRigVMGraphFunctionIdentifier, uint32>& Dependency : FunctionReferenceNode->ReferencedFunctionHeader.Dependencies)
+					{
+						ReplaceIdentifier(Dependency.Key);
+						Dependency.Value = 0;
+					}
+
+					BuildData->RegisterFunctionReference(FunctionReferenceNode->GetFunctionIdentifier(), FunctionReferenceNode);
+				}
+			}
+		}
+
+		// Only create top-level EdGraphs via CreateEdGraph (which adds to RootEdGraphs).
+		// Nested collapse/aggregate sub-graphs are created as SubGraphs on their parent
+		// EdGraph via CreateEdGraphForCollapseNodeIfNeeded below. This matches how a
+		// freshly authored (non-converted) asset is built. Iterating GetAllModels(true, true)
+		// with CreateEdGraph would incorrectly add nested graphs to RootEdGraphs and surface
+		// them through GetUberGraphs(), causing the editor to focus an aggregate sub-graph
+		// on open.
+		for (URigVMGraph* Graph : TargetClient->Models)
+		{
+			EditorAsset->CreateEdGraph(Graph);
+		}
+
+		// Create sub-graph EdGraphs so the LastEditedDocuments remapping below can resolve
+		// entries that point at aggregate/collapse/function sub-graphs. Iteration order from
+		// GetAllModels(true, true) is top-level first, then contained graphs depth-first, so
+		// each parent EdGraph already exists by the time we process its children.
+		//
+		// CreateEdGraphForCollapseNodeIfNeeded calls ResendAllNotifications on the contained
+		// graph's controller, which drives the RigVM change cascade through
+		// RequestAutoVMRecompilation and would re-compile the asset once per collapse node
+		// while bAutoRecompileVM is on. Suppress it for the duration of the creation loop so
+		// we compile exactly once at the end via CompileBlueprint().
+		{
+			TGuardValue<bool> DisableAutoCompile(EditorAsset->bAutoRecompileVM, false);
+			for (URigVMGraph* Graph : TargetClient->GetAllModels(true, true))
+			{
+				for (URigVMNode* Node : Graph->GetNodes())
+				{
+					if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
+					{
+						EditorAsset->CreateEdGraphForCollapseNodeIfNeeded(CollapseNode);
+					}
+				}
+			}
+		}
+
+		// Copy LastEditedDocuments from source blueprint, remapping to new EdGraphs
+		EditorAsset->GetLastEditedDocuments().Reset();
+		for (const FEditedDocumentInfo& SourceDoc : InBlueprint->GetLastEditedDocuments())
+		{
+			if (URigVMEdGraph* SourceEdGraph = Cast<URigVMEdGraph>(SourceDoc.EditedObjectPath.ResolveObject()))
+			{
+				// Find the corresponding EdGraph in the new asset by ModelNodePath
+				if (UEdGraph* NewEdGraph = EditorAsset->GetEdGraph(SourceEdGraph->ModelNodePath))
+				{
+					FEditedDocumentInfo NewDoc;
+					NewDoc.EditedObjectPath = NewEdGraph;
+					NewDoc.SavedViewOffset = SourceDoc.SavedViewOffset;
+					NewDoc.SavedZoomAmount = SourceDoc.SavedZoomAmount;
+					EditorAsset->GetLastEditedDocuments().Add(NewDoc);
+				}
+			}
+		}
+
+		EditorAsset->GraphDisplaySettings = InBlueprint->GetRigGraphDisplaySettings();
+		EditorAsset->CompileSettings = InBlueprint->GetVMCompileSettings();
+		
+		InAsset->FunctionReferenceNodeData = EditorAsset->GetReferenceNodeData();
+		
+		// Register functions
+		for (const FRigVMGraphFunctionData& Function : FunctionStore->PublicFunctions)
+		{
+			BuildData->RegisterPublicFunction(Function.Header.LibraryPointer, Function.Header);
+		}
+		
+		EditorAsset->CompileBlueprint();
+	}
+	
+	return true;
+}
+#endif
+
 void URigVMBlueprint::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 	UBlueprint::PostEditChangeChainProperty(PropertyChangedEvent);
-	IRigVMAssetInterface::PostEditChangeChainProperty(PropertyChangedEvent);
+	IRigVMEditorAssetInterface::PostEditChangeChainProperty(PropertyChangedEvent);
 }
 
 void URigVMBlueprint::PostRename(UObject* OldOuter, const FName OldName)
 {
 	UBlueprint::PostRename(OldOuter, OldName);
-	IRigVMAssetInterface::PostRename(OldOuter, OldName);
+
+	// Whenever the asset is renamed/moved, generated classes parented to the old package
+	// are not moved to the new package automatically (see FAssetRenameManager), so we
+	// have to manually perform the move/rename, to avoid invalid reference to the old package
+	
+	// Note: while asset duplication doesn't duplicate the classes either, it is not a problem there
+	// because we always recompile in post duplicate.
+	TArray<UObject*> Objects;
+	GetObjectsWithOuter(OldOuter->GetPackage(), Objects, EGetObjectsFlags::None);
+	for (UObject* Object : Objects)
+	{
+		if (URigVMMemoryStorageGeneratorClass* MemoryClass = Cast<URigVMMemoryStorageGeneratorClass>(Object))
+		{
+			MemoryClass->Rename(nullptr, GetPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
+		}
+	}
+
+	// Update function identifiers to reflect the new asset path
+	const FString NewAssetPath = FString::Printf(TEXT("%s.%s"), *GetOuter()->GetPathName(), *GetFName().ToString());
+	const FString OldAssetPath = FString::Printf(TEXT("%s.%s"), *OldOuter->GetPathName(), *OldName.ToString());
+
+	const FString NewFunctionHostPath = FSoftObjectPath(GetRigVMGraphFunctionHost().GetObject()).ToString();
+	const FString NewFunctionLibraryPath = FSoftObjectPath(GetRigVMClient()->GetFunctionLibrary()).ToString();
+	const FString OldFunctionHostPath = NewFunctionHostPath.Replace(*NewAssetPath, *OldAssetPath);
+	const FString OldFunctionLibraryPath = NewFunctionLibraryPath
+		.Replace(*NewAssetPath, *OldAssetPath)
+		.Replace(*GetFName().ToString(), *OldName.ToString());
+	ReplaceFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath);
 }
 
 void URigVMBlueprint::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
 	UBlueprint::GetPreloadDependencies(OutDeps);
-	IRigVMAssetInterface::GetPreloadDependencies(OutDeps);
+	IRigVMEditorAssetInterface::GetPreloadDependencies(OutDeps);
 }
 
 void URigVMBlueprint::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
@@ -455,30 +748,39 @@ void URigVMBlueprint::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
 	}
 }
 
+UObject* URigVMBlueprint::GetObjectBeingDebugged(bool bEvenIfPendingKill)
+{
+	EGetObjectOrWorldBeingDebuggedFlags Flags = (bEvenIfPendingKill) ? EGetObjectOrWorldBeingDebuggedFlags::IgnorePendingKill : EGetObjectOrWorldBeingDebuggedFlags::None;
+	return UBlueprint::GetObjectBeingDebugged(Flags);
+}
+
 void URigVMBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	UBlueprint::PreSave(ObjectSaveContext);
-	IRigVMAssetInterface::PreSave(ObjectSaveContext);
+	IRigVMEditorAssetInterface::PreSave(ObjectSaveContext);
 	if (URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass())
 	{
-		if (const URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */)))
+		const bool bCreateCDO = !IsAsyncLoading();
+		if (const URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */)))
 		{
 			RigClass->SupportedEventNames = SupportedEventNames;
 		}
 		RigClass->AssetVariant = AssetVariant;
 	}
+
+	RequiredPlugins = GetRequiredPlugins();
 }
 
 void URigVMBlueprint::PostLoad()
 {
 	UBlueprint::PostLoad();
-	IRigVMAssetInterface::PostLoad();
+	IRigVMEditorAssetInterface::PostLoad();
 
 	FCoreUObjectDelegates::OnObjectModified.RemoveAll(this);
-	FCoreUObjectDelegates::OnObjectModified.AddUObject(this, &URigVMBlueprint::OnPreVariableChange);
+	FCoreUObjectDelegates::OnObjectModified.AddUObject(this, &URigVMBlueprint::HandlePreVariableChange);
 	
 	UBlueprint::OnChanged().RemoveAll(this);
-	UBlueprint::OnChanged().AddUObject(this, &URigVMBlueprint::OnPostVariableChange);
+	UBlueprint::OnChanged().AddUObject(this, &URigVMBlueprint::HandlePostVariableChange);
 }
 
 #if WITH_EDITORONLY_DATA
@@ -486,26 +788,27 @@ void URigVMBlueprint::PostLoad()
 void URigVMBlueprint::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)
 {
 	UBlueprint::DeclareConstructClasses(OutConstructClasses, SpecificSubclass);
-	IRigVMAssetInterface::DeclareConstructClasses(OutConstructClasses, SpecificSubclass);
+	IRigVMEditorAssetInterface::DeclareConstructClasses(OutConstructClasses, SpecificSubclass);
 }
 #endif
 
 
 void URigVMBlueprint::OnBlueprintChanged(UBlueprint* InBlueprint)
 {
-	IRigVMAssetInterface::OnChanged().Broadcast(InBlueprint);
+	IRigVMEditorAssetInterface::OnChanged().Broadcast(InBlueprint);
 }
 
 void URigVMBlueprint::OnSetObjectBeingDebuggedReceived(UObject* InObject)
 {
-	IRigVMAssetInterface::OnSetObjectBeingDebugged().Broadcast(InObject);
+	IRigVMEditorAssetInterface::OnSetObjectBeingDebugged().Broadcast(InObject);
 }
 
 void URigVMBlueprint::PreCompile()
 {
 	if (URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass())
 	{
-		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */));
+		const bool bCreateCDO = !IsAsyncLoading();
+		if (URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */)))
 		{
 			SetupDefaultObjectDuringCompilation(CDO);
 			if (!this->HasAnyFlags(RF_Transient | RF_Transactional))
@@ -516,7 +819,7 @@ void URigVMBlueprint::PreCompile()
 	}
 }
 
-FProperty* URigVMBlueprint::FindGeneratedPropertyByName(const FName& InName) const
+FProperty* URigVMBlueprint::FindGeneratedPropertyByName(const FName& InName)
 {
 	return SkeletonGeneratedClass->FindPropertyByName(InName);
 }
@@ -586,7 +889,7 @@ bool URigVMBlueprint::SetVariablePrivate(const FName& InName, const bool bInPriv
 
 bool URigVMBlueprint::SetVariablePublic(const FName& InName, const bool bIsPublic)
 {
-	FBlueprintEditorUtils::SetBlueprintOnlyEditableFlag(this, InName, bIsPublic);
+	FBlueprintEditorUtils::SetBlueprintOnlyEditableFlag(this, InName, !bIsPublic);
 	return true;
 }
 
@@ -647,21 +950,29 @@ bool URigVMBlueprint::OnPasteVariable(const FString& InText)
 	return false;
 }
 
-void URigVMBlueprint::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	UBlueprint::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 TArray<FRigVMGraphVariableDescription> URigVMBlueprint::GetAssetVariables() const
 {
 	TArray<FRigVMGraphVariableDescription> Variables;
 	for (const FBPVariableDescription& BPVariable : NewVariables)
 	{
 		FRigVMGraphVariableDescription NewVariable;
+		NewVariable.Guid = BPVariable.VarGuid;
 		NewVariable.Name = BPVariable.VarName;
 		NewVariable.DefaultValue = BPVariable.DefaultValue;
+		if (NewVariable.DefaultValue.IsEmpty() && GeneratedClass)
+		{
+			if (const FProperty* Property = GeneratedClass->FindPropertyByName(NewVariable.Name))
+			{
+				const bool bCreateCDO = !IsAsyncLoading();
+				if (const URigVMHost* CDO = Cast<URigVMHost>(GeneratedClass->GetDefaultObject(bCreateCDO))) 
+				{
+					if (const void* PropertyAddr = Property->ContainerPtrToValuePtr<void>(CDO))
+					{
+						Property->ExportTextItem_Direct(NewVariable.DefaultValue, PropertyAddr, PropertyAddr, nullptr, PPF_SerializedAsImportText);
+					}
+				}
+			}
+		}
 		NewVariable.Category = BPVariable.Category;
 		FString CPPType;
 		UObject* CPPTypeObject;
@@ -812,7 +1123,7 @@ TArray<FRigVMGraphVariableDescription> URigVMBlueprint::GetAssetVariables() cons
 // 	FString CPPType = InCPPType;
 // 	if (CPPType.StartsWith(TEXT("TMap<")))
 // 	{
-// 		UE_LOG(LogRigVMDeveloper, Warning, TEXT("TMap Variables are not supported."));
+// 		UE_LOGF(LogRigVMDeveloper, Warning, "TMap Variables are not supported.");
 // 		return false;
 // 	}
 //
@@ -879,7 +1190,8 @@ TArray<FRigVMGraphVariableDescription> URigVMBlueprint::GetAssetVariables() cons
 FString URigVMBlueprint::GetVariableDefaultValue(const FName& InName, bool bFromDebuggedObject) const
 {
 	FString DefaultValue;
-	UObject* ObjectContainer = bFromDebuggedObject ? GetObjectBeingDebugged() : GeneratedClass->GetDefaultObject();
+	const bool bCreateCDO = !IsAsyncLoading();
+	UObject* ObjectContainer = bFromDebuggedObject ? GetObjectBeingDebugged() : GeneratedClass->GetDefaultObject(bCreateCDO);
 	if(ObjectContainer)
 	{
 		FProperty* TargetProperty = FindFProperty<FProperty>(GeneratedClass, InName);
@@ -900,9 +1212,15 @@ FString URigVMBlueprint::GetVariableDefaultValue(const FName& InName, bool bFrom
 // 	return true;
 // }
 
+TArray<FString> URigVMBlueprint::GeneratePythonContextCommands(const FString InNewBlueprintName, bool bCreateAsset)
+{
+	TArray<FString> InternalCommands;
+	return InternalCommands;
+}
+
 FName URigVMBlueprint::AddMemberVariable(const FName& InName, const FString& InCPPType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue)
 {
-	FRigVMExternalVariable Variable = RigVMTypeUtils::ExternalVariableFromCPPTypePath(InName, InCPPType, bIsPublic, bIsReadOnly);
+	FRigVMExternalVariable Variable = RigVMTypeUtils::ExternalVariableFromCPPTypePath(FGuid::NewGuid(), InName, InCPPType, bIsPublic, bIsReadOnly);
 	FName Result = AddHostMemberVariableFromExternal(Variable, InDefaultValue);
 	if (!Result.IsNone())
 	{
@@ -971,67 +1289,14 @@ bool URigVMBlueprint::ChangeMemberVariableType(const FName& InName, const FStrin
 		return false;
 	}
 
-	FRigVMExternalVariable Variable;
-	Variable.Name = InName;
-	Variable.bIsPublic = bIsPublic;
-	Variable.bIsReadOnly = bIsReadOnly;
-
-	FString CPPType = InCPPType;
-	if (CPPType.StartsWith(TEXT("TMap<")))
+	FString BaseCPPType = InCPPType;
+	if (RigVMTypeUtils::IsArrayType(BaseCPPType))
 	{
-		UE_LOG(LogRigVMDeveloper, Warning, TEXT("TMap Variables are not supported."));
-		return false;
+		BaseCPPType = RigVMTypeUtils::BaseTypeFromArrayType(BaseCPPType);
 	}
 
-	Variable.bIsArray = RigVMTypeUtils::IsArrayType(CPPType);
-	if (Variable.bIsArray)
-	{
-		CPPType = RigVMTypeUtils::BaseTypeFromArrayType(CPPType);
-	}
-
-	if (CPPType == TEXT("bool"))
-	{
-		Variable.TypeName = *CPPType;
-		Variable.Size = sizeof(bool);
-	}
-	else if (CPPType == TEXT("float"))
-	{
-		Variable.TypeName = *CPPType;
-		Variable.Size = sizeof(float);
-	}
-	else if (CPPType == TEXT("double"))
-	{
-		Variable.TypeName = *CPPType;
-		Variable.Size = sizeof(double);
-	}
-	else if (CPPType == TEXT("int32"))
-	{
-		Variable.TypeName = *CPPType;
-		Variable.Size = sizeof(int32);
-	}
-	else if (CPPType == TEXT("FString"))
-	{
-		Variable.TypeName = *CPPType;
-		Variable.Size = sizeof(FString);
-	}
-	else if (CPPType == TEXT("FName"))
-	{
-		Variable.TypeName = *CPPType;
-		Variable.Size = sizeof(FName);
-	}
-	else if(UScriptStruct* ScriptStruct = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UScriptStruct>(CPPType))
-	{
-		Variable.TypeName = *RigVMTypeUtils::GetUniqueStructTypeName(ScriptStruct);
-		Variable.TypeObject = ScriptStruct;
-		Variable.Size = ScriptStruct->GetStructureSize();
-	}
-	else if (UEnum* Enum= RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UEnum>(CPPType))
-	{
-		Variable.TypeName = *RigVMTypeUtils::CPPTypeFromEnum(Enum);
-		Variable.TypeObject = Enum;
-		Variable.Size = static_cast<int32>(Enum->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal));
-	}
-
+	UObject* CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UScriptStruct>(BaseCPPType);
+	const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(FGuid(), InName, InCPPType, CPPTypeObject, bIsPublic, bIsReadOnly);
 	FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromExternalVariable(Variable);
 	if (!PinType.PinCategory.IsValid())
 	{
@@ -1052,6 +1317,67 @@ bool URigVMBlueprint::ChangeMemberVariableType(const FName& InName, const FEdGra
 	}
 	
 	FBlueprintEditorUtils::ChangeMemberVariableType(this, InName, InType);
+	return true;
+}
+
+bool URigVMBlueprint::SetVariableIndex(const FName& InName, int32 NewIndex)
+{
+	// Find the variable index by name
+	const FGuid VariableGuid = FBlueprintEditorUtils::FindMemberVariableGuidByName(this, InName);
+	if (!VariableGuid.IsValid())
+	{
+		return false;
+	}
+
+	return SetVariableIndex(VariableGuid, NewIndex);
+}
+
+bool URigVMBlueprint::SetVariableIndex(const FGuid& InVariableGuid, int32 NewIndex)
+{
+	// Find the variable by GUID
+	int32 OldIndex = INDEX_NONE;
+	for (int32 Index = 0; Index < NewVariables.Num(); Index++)
+	{
+		if (NewVariables[Index].VarGuid == InVariableGuid)
+		{
+			OldIndex = Index;
+			break;
+		}
+	}
+
+	// Variable not found
+	if (OldIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	// Validate new index
+	if (NewIndex < 0 || NewIndex >= NewVariables.Num())
+	{
+		return false;
+	}
+
+	// No change needed
+	if (OldIndex == NewIndex)
+	{
+		return true;
+	}
+
+	// Modify for undo/redo
+	Modify();
+
+	// Reorder the array
+	FBPVariableDescription VariableToMove = NewVariables[OldIndex];
+	NewVariables.RemoveAt(OldIndex);
+	NewVariables.Insert(VariableToMove, NewIndex);
+
+	// Broadcast property change events
+	FPropertyChangedEvent PropertyChangedEvent(FindFProperty<FProperty>(GetClass(), GET_MEMBER_NAME_CHECKED(UBlueprint, NewVariables)), EPropertyChangeType::ArrayMove);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, PropertyChangedEvent);
+
+	// Mark as modifice
+	FBlueprintEditorUtils::MarkBlueprintAsModified(this);
+
 	return true;
 }
 
@@ -1086,12 +1412,38 @@ FName URigVMBlueprint::FindHostMemberVariableUniqueName(TSharedPtr<FKismetNameVa
 	return *KismetName;
 }
 
-int32 URigVMBlueprint::AddHostMemberVariable(URigVMBlueprint* InBlueprint, const FName& InVarName, FEdGraphPinType InVarType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue)
+int32 URigVMBlueprint::AddHostMemberVariable(URigVMBlueprint* InBlueprint, const FGuid InVarGuid, const FName& InVarName, FEdGraphPinType InVarType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue)
 {
 	FBPVariableDescription NewVar;
 
 	NewVar.VarName = InVarName;
-	NewVar.VarGuid = FGuid::NewGuid();
+	NewVar.VarGuid = InVarGuid;
+
+	// [GuidDedupe] If the caller passed a Guid that's already in use by another variable in this
+	// blueprint (e.g. a duplicate-paste of a variable description carried the source's Guid forward),
+	// regenerate it. Two NewVariables sharing a Guid corrupts tagged-property load via the
+	// PropertyGuid-based name redirect — see URigVMRuntimeAsset::AddHostMemberVariableFromExternal
+	// for the full rationale. This is the symmetric guard for the legacy blueprint path.
+	// InBlueprint is assumed non-null by the existing function contract — the unconditional
+	// InBlueprint->NewVariables.Add(NewVar) at the bottom of this function relies on it.
+	if (NewVar.VarGuid.IsValid())
+	{
+		for (const FBPVariableDescription& ExistingVar : InBlueprint->NewVariables)
+		{
+			if (ExistingVar.VarGuid == NewVar.VarGuid)
+			{
+				// Reaching this branch IS the bug we want surfaced. Symmetric to the runtime-asset
+				// guard in URigVMRuntimeAsset::AddHostMemberVariableFromExternal.
+				ensureMsgf(false, TEXT("AddHostMemberVariable: incoming variable '%s' shared Guid %s with existing variable '%s'; regenerating Guid."),
+					*InVarName.ToString(), *NewVar.VarGuid.ToString(), *ExistingVar.VarName.ToString());
+				UE_LOGF(LogRigVMDeveloper, Warning,
+					"AddHostMemberVariable: incoming variable '%ls' shared Guid %ls with existing variable '%ls'; regenerating Guid.",
+					*InVarName.ToString(), *NewVar.VarGuid.ToString(), *ExistingVar.VarName.ToString());
+				NewVar.VarGuid = FGuid::NewGuid();
+				break;
+			}
+		}
+	}
 	NewVar.FriendlyName = FName::NameToDisplayString(InVarName.ToString(), (InVarType.PinCategory == UEdGraphSchema_K2::PC_Boolean) ? true : false);
 	NewVar.VarType = InVarType;
 
@@ -1135,8 +1487,8 @@ FName URigVMBlueprint::AddHostMemberVariableFromExternal(FRigVMExternalVariable 
 	Modify();
 
 	TSharedPtr<FKismetNameValidator> NameValidator = MakeShareable(new FKismetNameValidator(this, NAME_None, nullptr));
-	FName VarName = FindHostMemberVariableUniqueName(NameValidator, InVariableToCreate.Name.ToString());
-	int32 VariableIndex = AddHostMemberVariable(this, VarName, PinType, InVariableToCreate.bIsPublic, InVariableToCreate.bIsReadOnly, InDefaultValue);
+	FName VarName = FindHostMemberVariableUniqueName(NameValidator, InVariableToCreate.GetName().ToString());
+	int32 VariableIndex = AddHostMemberVariable(this, InVariableToCreate.GetGuid(), VarName, PinType, InVariableToCreate.IsPublic(), InVariableToCreate.IsReadOnly(), InDefaultValue);
 	if (VariableIndex != INDEX_NONE)
 	{
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(this);
@@ -1147,8 +1499,9 @@ FName URigVMBlueprint::AddHostMemberVariableFromExternal(FRigVMExternalVariable 
 }
 
 
-void URigVMBlueprint::OnPreVariableChange(UObject* InObject)
+void URigVMBlueprint::HandlePreVariableChange(UObject* InObject)
 {
+	OnPreVariablesChangedDelegate.Broadcast(NAME_None);
 	if (InObject != this)
 	{
 		return;
@@ -1156,7 +1509,7 @@ void URigVMBlueprint::OnPreVariableChange(UObject* InObject)
 	LastNewVariables = NewVariables;
 }
 
-void URigVMBlueprint::OnPostVariableChange(UBlueprint* InBlueprint)
+void URigVMBlueprint::HandlePostVariableChange(UBlueprint* InBlueprint)
 {
 	if (InBlueprint != this)
 	{
@@ -1187,7 +1540,7 @@ void URigVMBlueprint::OnPostVariableChange(UBlueprint* InBlueprint)
 	{
 		if (!NewVariablesByGuid.Contains(OldVariable.VarGuid))
 		{
-			OnVariableRemoved(OldVariable.VarName);
+			OnVariableRemoved(OldVariable.VarGuid);
 			continue;
 		}
 	}
@@ -1204,16 +1557,18 @@ void URigVMBlueprint::OnPostVariableChange(UBlueprint* InBlueprint)
 		const FBPVariableDescription& OldVariable = LocalLastNewVariables[OldVarIndex];
 		if (OldVariable.VarName != NewVariable.VarName)
 		{
-			OnVariableRenamed(OldVariable.VarName, NewVariable.VarName);
+			OnVariableRenamed(OldVariable.VarGuid, NewVariable.VarName);
 		}
 
 		if (OldVariable.VarType != NewVariable.VarType)
 		{
-			OnVariableTypeChanged(NewVariable.VarName, OldVariable.VarType, NewVariable.VarType);
+			OnVariableTypeChanged(NewVariable.VarGuid, OldVariable.VarType, NewVariable.VarType);
 		}
 	}
 
 	LastNewVariables = NewVariables;
+	
+	OnPostVariablesChangedDelegate.Broadcast(NAME_None);
 }
 
 void URigVMBlueprint::GetTypeActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const
@@ -1221,7 +1576,7 @@ void URigVMBlueprint::GetTypeActions(FBlueprintActionDatabaseRegistrar& ActionRe
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 #if WITH_EDITOR
-	GetEditorModule()->GetTypeActions(FRigVMAssetInterfacePtr(const_cast<URigVMBlueprint*>(this)), ActionRegistrar);
+	GetEditorModule()->GetTypeActions(FRigVMEditorAssetInterfacePtr(const_cast<URigVMBlueprint*>(this)), ActionRegistrar);
 #endif
 }
 
@@ -1230,7 +1585,7 @@ void URigVMBlueprint::GetInstanceActions(FBlueprintActionDatabaseRegistrar& Acti
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 #if WITH_EDITOR
-	GetEditorModule()->GetInstanceActions(FRigVMAssetInterfacePtr(const_cast<URigVMBlueprint*>(this)), ActionRegistrar);
+	GetEditorModule()->GetInstanceActions(FRigVMEditorAssetInterfacePtr(const_cast<URigVMBlueprint*>(this)), ActionRegistrar);
 #endif
 }
 

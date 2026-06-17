@@ -150,3 +150,8 @@ bool UAvaShapeRingDynamicMesh::CreateMesh(FAvaShapeMesh& InMesh)
 
 	return Super::CreateMesh(InMesh);
 }
+
+bool UAvaShapeRingDynamicMesh::CanUpdateMeshInAnyThread() const
+{
+	return GetClass() == UAvaShapeRingDynamicMesh::StaticClass();
+}

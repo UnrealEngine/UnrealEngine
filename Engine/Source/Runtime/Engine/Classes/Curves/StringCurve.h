@@ -77,7 +77,7 @@ struct FStringCurve
 	GENERATED_USTRUCT_BODY()
 
 	/** Virtual destructor. */
-	virtual ~FStringCurve() { }
+	virtual ~FStringCurve() = default;
 
 public:
 

@@ -10,22 +10,6 @@
 #include "Stats/LightweightStats.h"
 #include "Stats/StatsSystemTypes.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-// These includes are no longer required for this file.
-#include "Delegates/Delegate.h"
-#include "HAL/PlatformTime.h"
-#include "HAL/ThreadSingleton.h"
-#include "ProfilingDebugging/UMemoryDefines.h"
-#include "AutoRTFM.h"
-#include "Math/Color.h"
-#include "UObject/NameTypes.h"
-
-// Include these directly where needed instead.
-#include "Stats/StatsCommand.h"
-#include "Stats/StatsSystem.h"
-#include "Stats/ThreadIdleStats.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-
 // used by the profiler
 enum EStatType
 {
@@ -246,7 +230,7 @@ struct FStat_##StatName\
 	FScopeCycleCounter CycleCount_##Stat(GET_STATID(Stat), GET_STATFLAGS(Stat));
 
 #define SCOPE_CYCLE_COUNTER_STATID(StatId) \
-	FScopeCycleCounter CycleCount_FromStatId(StatId);
+	FScopeCycleCounter UE_JOIN(CycleCount_FromStatId_, __LINE__)(StatId);
 
 #define CONDITIONAL_SCOPE_CYCLE_COUNTER(Stat,bCondition) \
 	FScopeCycleCounter CycleCount_##Stat(bCondition ? GET_STATID(Stat) : TStatId(), GET_STATFLAGS(Stat));
@@ -574,8 +558,8 @@ struct FStat_##StatName\
 // ----------------------------------------------------------------
 
 #define SCOPE_CYCLE_COUNTER_TO_TRACE(StatString, StatName, Condition) \
-	TRACE_CPUPROFILER_EVENT_DECLARE(PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(__Decl_, StatName), __LINE__)); \
-	TRACE_CPUPROFILER_EVENT_SCOPE_USE(PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(__Decl_, StatName), __LINE__), StatString, PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(__Scope_, StatName), __LINE__), Condition && GCycleStatsShouldEmitNamedEvents);
+	TRACE_CPUPROFILER_EVENT_DECLARE(UE_JOIN(__Decl_, StatName, __LINE__)); \
+	TRACE_CPUPROFILER_EVENT_SCOPE_USE(UE_JOIN(__Decl_, StatName, __LINE__), StatString, UE_JOIN(__Scope_, StatName, __LINE__), Condition && GCycleStatsShouldEmitNamedEvents);
 
 // Note: Since these are defining the stat inline, no custom stat data will exist.
 #define DECLARE_SCOPE_CYCLE_COUNTER(CounterName,Stat,GroupId) \
@@ -598,7 +582,7 @@ struct FStat_##StatName\
 
 // NOTE: This macro bypasses the standard enable checks as we don't know the stat's type/group.
 #define SCOPE_CYCLE_COUNTER_STATID(StatId) \
-	FScopeCycleCounter StatNamedEventsScope_STATID(StatId); \
+	FScopeCycleCounter UE_JOIN(CycleCount_FromStatId_, __LINE__)(StatId); \
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(StatId.StatString, StatId.IsValidStat() && GCycleStatsShouldEmitNamedEvents > 0);
 
 #define CONDITIONAL_SCOPE_CYCLE_COUNTER(Stat,bCondition) \
@@ -634,7 +618,7 @@ struct FStat_##StatName\
 	UE::Stats::FHitchTrackingStatScope HitchTrackingStatScope_##Stat(ANSI_TO_PROFILING(#Stat));
 
 #define SCOPE_CYCLE_COUNTER_STATID(StatId) \
-	UE::Stats::FHitchTrackingStatScope HitchTrackingStatScope_##Stat(ANSI_TO_PROFILING("Lightweight StatId Scope"));
+	UE::Stats::FHitchTrackingStatScope UE_JOIN(HitchTrackingStatScope_FromStatId_, __LINE__)(ANSI_TO_PROFILING("Lightweight StatId Scope"));
 
 #define CONDITIONAL_SCOPE_CYCLE_COUNTER(Stat,bCondition) \
 	UE::Stats::FHitchTrackingStatScope HitchTrackingStatScope_##Stat(bCondition ? ANSI_TO_PROFILING(#Stat) : nullptr);
@@ -727,53 +711,3 @@ struct FStat_##StatName\
 #endif // !STATS
 
 #include "Stats/GlobalStats.inl"
-
-// Deprecated includes from Stats2.h
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-// These should be included directly instead of through this header.
-#include "Stats/HitchTrackingStatScope.h"
-#include "Stats/StatsCommand.h"
-#include "Stats/StatsSystem.h"
-#include "Stats/StatsSystemTypes.h"
-#include "Stats/ThreadIdleStats.h"
-
-// Includes from Stats2.h
-#include "Containers/Array.h"
-#include "Containers/ChunkedArray.h"
-#include "Containers/ContainerAllocationPolicies.h"
-#include "Containers/LockFreeList.h"
-#include "Containers/UnrealString.h"
-#include "CoreGlobals.h"
-#include "CoreTypes.h"
-#include "Delegates/Delegate.h"
-#include "Delegates/DelegateBase.h"
-#include "HAL/CriticalSection.h"
-#include "HAL/LowLevelMemTracker.h"
-#include "HAL/PlatformCrt.h"
-#include "HAL/PlatformMemory.h"
-#include "HAL/PlatformMisc.h"
-#include "HAL/PlatformTLS.h"
-#include "HAL/PlatformTime.h"
-#include "HAL/ThreadSafeCounter.h"
-#include "HAL/ThreadSingleton.h"
-#include "HAL/UnrealMemory.h"
-#include "Math/Color.h"
-#include "Math/NumericLimits.h"
-#include "Misc/AssertionMacros.h"
-#include "Misc/Build.h"
-#include "Misc/CString.h"
-#include "Misc/EnumClassFlags.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "ProfilingDebugging/MiscTrace.h"
-#include "StatsCommon.h"
-#include "StatsTrace.h"
-#include "Templates/Atomic.h"
-#include "Templates/TypeCompatibleBytes.h"
-#include "Templates/UniquePtr.h"
-#include "Templates/UnrealTemplate.h"
-#include "Trace/Detail/Channel.h"
-#include "Trace/Detail/Channel.inl"
-#include "Trace/Trace.h"
-#include "UObject/NameTypes.h"
-#include "UObject/UnrealNames.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

@@ -40,7 +40,7 @@ namespace MfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogMfMedia, Warning, TEXT("Failed to create %s output type: %s"), *MajorTypeToString(MajorType), *ResultToString(Result));
+				UE_LOGF(LogMfMedia, Warning, "Failed to create %ls output type: %ls", *MajorTypeToString(MajorType), *ResultToString(Result));
 				return NULL;
 			}
 
@@ -48,7 +48,7 @@ namespace MfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogMfMedia, Warning, TEXT("Failed to initialize %s output type: %s"), *MajorTypeToString(MajorType), *ResultToString(Result));
+				UE_LOGF(LogMfMedia, Warning, "Failed to initialize %ls output type: %ls", *MajorTypeToString(MajorType), *ResultToString(Result));
 				return NULL;
 			}
 		}
@@ -59,7 +59,7 @@ namespace MfMedia
 #if MFMEDIA_PLATFORM_SUPPORTS_ONLY_AAC
 			if (SubType != MFAudioFormat_AAC)
 			{
-				UE_LOG(LogMfMedia, Warning, TEXT("Skipping unsupported audio type %s (%s) \"%s\""), *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
+				UE_LOGF(LogMfMedia, Warning, "Skipping unsupported audio type %ls (%ls) \"%ls\"", *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
 				return NULL;
 			}
 #else
@@ -67,7 +67,7 @@ namespace MfMedia
 			{
 				if (AllowNonStandardCodecs)
 				{
-					UE_LOG(LogMfMedia, Verbose, TEXT("Allowing non-standard MP4 audio type %s (%s) \"%s\""), *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
+					UE_LOGF(LogMfMedia, Verbose, "Allowing non-standard MP4 audio type %ls (%ls) \"%ls\"", *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
 				}
 				else
 				{
@@ -87,7 +87,7 @@ namespace MfMedia
 
 					if (!DocumentedFormat && !UndocumentedFormat)
 					{
-						UE_LOG(LogMfMedia, Warning, TEXT("Skipping non-standard MP4 audio type %s (%s) \"%s\""), *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
+						UE_LOGF(LogMfMedia, Warning, "Skipping non-standard MP4 audio type %ls (%ls) \"%ls\"", *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
 						return NULL;
 					}
 				}
@@ -96,11 +96,11 @@ namespace MfMedia
 			{
 				if (AllowNonStandardCodecs)
 				{
-					UE_LOG(LogMfMedia, Verbose, TEXT("Allowing non-standard audio type %s (%s) \"%s\""), *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
+					UE_LOGF(LogMfMedia, Verbose, "Allowing non-standard audio type %ls (%ls) \"%ls\"", *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
 				}
 				else
 				{
-					UE_LOG(LogMfMedia, Warning, TEXT("Skipping non-standard audio type %s (%s) \"%s\""), *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
+					UE_LOGF(LogMfMedia, Warning, "Skipping non-standard audio type %ls (%ls) \"%ls\"", *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
 					return NULL;
 				}
 			}
@@ -113,7 +113,7 @@ namespace MfMedia
 				//FAILED(OutputType->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_Float)) ||
 				//FAILED(OutputType->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 32u)))
 			{
-				UE_LOG(LogMfMedia, Warning, TEXT("Failed to initialize audio output type"));
+				UE_LOGF(LogMfMedia, Warning, "Failed to initialize audio output type");
 				return NULL;
 			}
 		}
@@ -124,7 +124,7 @@ namespace MfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogMfMedia, Warning, TEXT("Failed to initialize caption output type: %s"), *ResultToString(Result));
+				UE_LOGF(LogMfMedia, Warning, "Failed to initialize caption output type: %ls", *ResultToString(Result));
 				return NULL;
 			}
 		}
@@ -134,7 +134,7 @@ namespace MfMedia
 #if MFMEDIA_PLATFORM_SUPPORTS_ONLY_H264
 			if ((SubType != MFVideoFormat_H264) && (SubType == MFVideoFormat_H264_ES))
 			{
-				UE_LOG(LogMfMedia, Warning, TEXT("Unsupported video type %s (%s) \"%s\""), *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
+				UE_LOGF(LogMfMedia, Warning, "Unsupported video type %ls (%ls) \"%ls\"", *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
 				return NULL;
 			}
 #else
@@ -142,11 +142,11 @@ namespace MfMedia
 			{
 				if (AllowNonStandardCodecs)
 				{
-					UE_LOG(LogMfMedia, Verbose, TEXT("Allowing non-standard video type %s (%s) \"%s\""), *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
+					UE_LOGF(LogMfMedia, Verbose, "Allowing non-standard video type %ls (%ls) \"%ls\"", *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
 				}
 				else
 				{
-					UE_LOG(LogMfMedia, Warning, TEXT("Skipping non-standard video type %s (%s) \"%s\""), *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
+					UE_LOGF(LogMfMedia, Warning, "Skipping non-standard video type %ls (%ls) \"%ls\"", *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
 					return NULL;
 				}
 			}
@@ -155,7 +155,7 @@ namespace MfMedia
 			{
 				if (!FPlatformMisc::VerifyWindowsVersion(6, 1) /*Win7*/)
 				{
-					UE_LOG(LogMfMedia, Warning, TEXT("H264 video type requires Windows 7 or newer (your version is %s)"), *FPlatformMisc::GetOSVersion());
+					UE_LOGF(LogMfMedia, Warning, "H264 video type requires Windows 7 or newer (your version is %ls)", *FPlatformMisc::GetOSVersion());
 					return NULL;
 				}
 			}
@@ -166,11 +166,11 @@ namespace MfMedia
 				{
 					if (!FPlatformMisc::VerifyWindowsVersion(6, 2) /*Win8*/)
 					{
-						UE_LOG(LogMfMedia, Warning, TEXT("HEVC video type requires Windows 10 or newer (your version is %s"), *FPlatformMisc::GetOSVersion());
+						UE_LOGF(LogMfMedia, Warning, "HEVC video type requires Windows 10 or newer (your version is %ls", *FPlatformMisc::GetOSVersion());
 						return NULL;
 					}
 
-					UE_LOG(LogMfMedia, Warning, TEXT("HEVC video type requires Windows 10 or newer (your version is %s), and game must be manifested for Windows 10"), *FPlatformMisc::GetOSVersion());
+					UE_LOGF(LogMfMedia, Warning, "HEVC video type requires Windows 10 or newer (your version is %ls), and game must be manifested for Windows 10", *FPlatformMisc::GetOSVersion());
 				}
 			}
 #endif // PLATFORM_WINDOWS
@@ -182,7 +182,7 @@ namespace MfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogMfMedia, Warning, TEXT("Failed to set video output type: %s"), *ResultToString(Result));
+				UE_LOGF(LogMfMedia, Warning, "Failed to set video output type: %ls", *ResultToString(Result));
 				return NULL;
 			}
 
@@ -211,7 +211,7 @@ namespace MfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogMfMedia, Warning, TEXT("Failed to set video output sub-type: %s"), *ResultToString(Result));
+				UE_LOGF(LogMfMedia, Warning, "Failed to set video output sub-type: %ls", *ResultToString(Result));
 				return NULL;
 			}
 		}
@@ -410,13 +410,13 @@ namespace MfMedia
 
 			if (!Archive.IsValid())
 			{
-				UE_LOG(LogMfMedia, Error, TEXT("Failed to open or read media file %s"), FilePath);
+				UE_LOGF(LogMfMedia, Error, "Failed to open or read media file %ls", FilePath);
 				return NULL;
 			}
 
 			if (Archive->TotalSize() == 0)
 			{
-				UE_LOG(LogMfMedia, Error, TEXT("Cannot open media from empty file %s."), FilePath);
+				UE_LOGF(LogMfMedia, Error, "Cannot open media from empty file %ls.", FilePath);
 				return NULL;
 			}
 		}
@@ -428,7 +428,7 @@ namespace MfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogMfMedia, Error, TEXT("Failed to create media source resolver: %s"), *MfMedia::ResultToString(Result));
+				UE_LOGF(LogMfMedia, Error, "Failed to create media source resolver: %ls", *MfMedia::ResultToString(Result));
 				return NULL;
 			}
 		}
@@ -445,7 +445,7 @@ namespace MfMedia
 
 				if (FAILED(Result))
 				{
-					UE_LOG(LogMfMedia, Error, TEXT("Failed to resolve byte stream %s: %s"), *Url, *MfMedia::ResultToString(Result));
+					UE_LOGF(LogMfMedia, Error, "Failed to resolve byte stream %ls: %ls", *Url, *MfMedia::ResultToString(Result));
 					return NULL;
 				}
 			}
@@ -455,7 +455,7 @@ namespace MfMedia
 
 				if (FAILED(Result))
 				{
-					UE_LOG(LogMfMedia, Error, TEXT("Failed to resolve URL %s: %s"), *Url, *MfMedia::ResultToString(Result));
+					UE_LOGF(LogMfMedia, Error, "Failed to resolve URL %ls: %ls", *Url, *MfMedia::ResultToString(Result));
 					return NULL;
 				}
 			}
@@ -468,7 +468,7 @@ namespace MfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogMfMedia, Error, TEXT("Failed to query media source interface: %s"), *MfMedia::ResultToString(Result));
+				UE_LOGF(LogMfMedia, Error, "Failed to query media source interface: %ls", *MfMedia::ResultToString(Result));
 				return NULL;
 			}
 		}

@@ -53,7 +53,7 @@ void UNiagaraNodeUsageSelector::PostLoad()
 
 		if(OptionValues.Num() != TargetNumOptionsPerVariable)
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Mismatch in option values and pin count detected. Please refresh script %s. Setting to current values in the meantime."), *this->GetNiagaraGraph()->GetSource()->GetName());
+			UE_LOGF(LogNiagaraEditor, Log, "Mismatch in option values and pin count detected. Please refresh script %ls. Setting to current values in the meantime.", *this->GetNiagaraGraph()->GetSource()->GetName());
 		}
 		
 		NumOptionsPerVariable = TargetNumOptionsPerVariable;	
@@ -401,33 +401,27 @@ UEdGraphPin* UNiagaraNodeUsageSelector::GetPassThroughPin(const UEdGraphPin* Loc
 	return nullptr;
 }
 
-void UNiagaraNodeUsageSelector::AppendFunctionAliasForContext(const FNiagaraGraphFunctionAliasContext& InFunctionAliasContext, FString& InOutFunctionAlias, bool& OutOnlyOncePerNodeType) const
+void UNiagaraNodeUsageSelector::UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const
 {
-	OutOnlyOncePerNodeType = true;
-	
-	FString UsageString;
-	switch (InFunctionAliasContext.CompileUsage)
+	static const FName NAME_Usage = TEXT("Usage");
+
+	switch (InOutFunctionAliasContext.CompileUsage)
 	{
 	case ENiagaraScriptUsage::SystemSpawnScript:
 	case ENiagaraScriptUsage::SystemUpdateScript:
-		UsageString = "System";
+		InOutFunctionAliasContext.AddPermutationIdentifier(NAME_Usage, TEXT("System"));
 		break;
 	case ENiagaraScriptUsage::EmitterSpawnScript:
 	case ENiagaraScriptUsage::EmitterUpdateScript:
-		UsageString = "Emitter";
+		InOutFunctionAliasContext.AddPermutationIdentifier(NAME_Usage, TEXT("Emitter"));
 		break;
 	case ENiagaraScriptUsage::ParticleSpawnScript:
 	case ENiagaraScriptUsage::ParticleUpdateScript:
 	case ENiagaraScriptUsage::ParticleEventScript:
 	case ENiagaraScriptUsage::ParticleSimulationStageScript:
 	case ENiagaraScriptUsage::ParticleGPUComputeScript:
-		UsageString = "Particle";
+		InOutFunctionAliasContext.AddPermutationIdentifier(NAME_Usage, TEXT("Particle"));
 		break;
-	}
-
-	if (UsageString.IsEmpty() == false)
-	{
-		InOutFunctionAlias += "_" + UsageString;
 	}
 }
 

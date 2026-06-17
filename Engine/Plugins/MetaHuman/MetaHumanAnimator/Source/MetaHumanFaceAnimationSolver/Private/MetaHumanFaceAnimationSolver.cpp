@@ -65,6 +65,154 @@ FString UMetaHumanFaceAnimationSolver::GetSolverTemplateData(UCaptureData* InCap
 	return GetEffectiveConfig(InCaptureData)->GetSolverTemplateData();
 }
 
+FString UMetaHumanFaceAnimationSolver::SetEasyToEditControlConstraints(const FString& InSolverConfigData)
+{
+	TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(InSolverConfigData);
+
+	TSharedPtr<FJsonObject> JsonObject = nullptr;
+	if (FJsonSerializer::Deserialize(JsonReader, JsonObject) && JsonObject)
+	{
+		// set the pair constraints
+		auto MakePairConstraint = [](const FString& InCtrl1, const FString& InCtrl2, double InWeight)
+			{
+				TArray<TSharedPtr<FJsonValue>> Constraint;
+				Constraint.Add(MakeShared<FJsonValueString>(InCtrl1));
+				Constraint.Add(MakeShared<FJsonValueString>(InCtrl2));
+				Constraint.Add(MakeShared<FJsonValueNumber>(InWeight));
+
+				return MakeShared<FJsonValueArray>(Constraint);
+			};
+
+		TArray<TSharedPtr<FJsonValue>> PairConstraintArray;
+
+		PairConstraintArray.Add(MakePairConstraint(
+			TEXT("CTRL_R_mouth_purseD.ty"),
+			TEXT("CTRL_R_mouth_stretch.ty"),
+			0.125
+		));
+
+		PairConstraintArray.Add(MakePairConstraint(
+			TEXT("CTRL_L_mouth_purseD.ty"),
+			TEXT("CTRL_L_mouth_stretch.ty"),
+			0.125
+		));
+
+		PairConstraintArray.Add(MakePairConstraint(
+			TEXT("CTRL_R_mouth_purseU.ty"),
+			TEXT("CTRL_R_mouth_stretch.ty"),
+			0.125
+		));
+
+		PairConstraintArray.Add(MakePairConstraint(
+			TEXT("CTRL_L_mouth_purseU.ty"),
+			TEXT("CTRL_L_mouth_stretch.ty"),
+			0.125
+		));
+
+		PairConstraintArray.Add(MakePairConstraint(
+			TEXT("CTRL_R_mouth_lowerLipDepress.ty"),
+			TEXT("CTRL_R_mouth_lipsTogetherD.ty"),
+			2.0
+		));
+
+		PairConstraintArray.Add(MakePairConstraint(
+			TEXT("CTRL_L_mouth_lowerLipDepress.ty"),
+			TEXT("CTRL_L_mouth_lipsTogetherD.ty"),
+			2.0
+		));
+
+		PairConstraintArray.Add(MakePairConstraint(
+			TEXT("CTRL_R_mouth_upperLipRaise.ty"),
+			TEXT("CTRL_R_mouth_lipsTogetherU.ty"),
+			2.0
+		));
+
+		PairConstraintArray.Add(MakePairConstraint(
+			TEXT("CTRL_L_mouth_upperLipRaise.ty"),
+			TEXT("CTRL_L_mouth_lipsTogetherU.ty"),
+			2.0
+		));
+
+		PairConstraintArray.Add(MakePairConstraint(
+			TEXT("CTRL_R_jaw_ChinRaiseD.ty"),
+			TEXT("CTRL_R_mouth_lowerLipDepress.ty"),
+			2.0
+		));
+
+		PairConstraintArray.Add(MakePairConstraint(
+			TEXT("CTRL_L_jaw_ChinRaiseD.ty"),
+			TEXT("CTRL_L_mouth_lowerLipDepress.ty"),
+			2.0
+		));
+
+		PairConstraintArray.Add(MakePairConstraint(
+			TEXT("CTRL_R_mouth_lipBiteU.ty"),
+			TEXT("CTRL_R_mouth_funnelU.ty"),
+			2.0
+		));
+
+		PairConstraintArray.Add(MakePairConstraint(
+			TEXT("CTRL_L_mouth_lipBiteU.ty"),
+			TEXT("CTRL_L_mouth_funnelU.ty"),
+			2.0
+		));
+
+		PairConstraintArray.Add(MakePairConstraint(
+			TEXT("CTRL_R_mouth_lipBiteD.ty"),
+			TEXT("CTRL_R_mouth_funnelD.ty"),
+			2.0
+		));
+
+		PairConstraintArray.Add(MakePairConstraint(
+			TEXT("CTRL_L_mouth_lipBiteD.ty"),
+			TEXT("CTRL_L_mouth_funnelD.ty"),
+			2.0
+		));
+
+
+		JsonObject->SetArrayField(TEXT("mutuallyExclusiveControlPairs"), PairConstraintArray);
+
+		// set the triple constraints
+		auto MakeTripleConstraint = [](const FString& InCtrl1, const FString& InCtrl2, const FString& InCtrl3, double InWeight, double InSharpness, double InStartVal)
+			{
+				TArray<TSharedPtr<FJsonValue>> Constraint;
+				Constraint.Add(MakeShared<FJsonValueString>(InCtrl1));
+				Constraint.Add(MakeShared<FJsonValueString>(InCtrl2));
+				Constraint.Add(MakeShared<FJsonValueString>(InCtrl3));				
+				Constraint.Add(MakeShared<FJsonValueNumber>(InWeight));
+				Constraint.Add(MakeShared<FJsonValueNumber>(InSharpness));
+				Constraint.Add(MakeShared<FJsonValueNumber>(InStartVal));
+
+				return MakeShared<FJsonValueArray>(Constraint);
+			};
+
+		TArray<TSharedPtr<FJsonValue>> TripleConstraintArray;
+
+		TripleConstraintArray.Add(MakeTripleConstraint(
+			TEXT("CTRL_L_brow_down.ty"),
+			TEXT("CTRL_L_brow_raiseIn.ty"),
+			TEXT("CTRL_L_brow_raiseOut.ty"),
+			0.125, 100.0, 0.05
+		));
+
+		TripleConstraintArray.Add(MakeTripleConstraint(
+			TEXT("CTRL_R_brow_down.ty"),
+			TEXT("CTRL_R_brow_raiseIn.ty"),
+			TEXT("CTRL_R_brow_raiseOut.ty"),
+			0.125, 100.0, 0.05
+		));
+
+		JsonObject->SetArrayField(TEXT("mutuallyExclusiveControlTriples"), TripleConstraintArray);
+
+	}
+	else
+	{
+		UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to set animator friendly controls");
+	}
+
+	return JsonObjectAsString(JsonObject);
+}
+
 FString UMetaHumanFaceAnimationSolver::GetSolverConfigData(UCaptureData* InCaptureData) const
 {
 	FString SolverConfigData = GetEffectiveConfig(InCaptureData)->GetSolverConfigData();
@@ -107,7 +255,7 @@ FString UMetaHumanFaceAnimationSolver::GetSolverConfigData(UCaptureData* InCaptu
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'geometryWeight' field"));
+						UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'geometryWeight' field");
 					}
 
 					bool bUseActorDistanceWeight;
@@ -117,17 +265,17 @@ FString UMetaHumanFaceAnimationSolver::GetSolverConfigData(UCaptureData* InCaptu
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'useActorDistanceWeight' field"));
+						UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'useActorDistanceWeight' field");
 					}
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'icp' field"));
+					UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'icp' field");
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'pca' field"));
+				UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'pca' field");
 			}
 		}
 
@@ -146,17 +294,17 @@ FString UMetaHumanFaceAnimationSolver::GetSolverConfigData(UCaptureData* InCaptu
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'smoothness' field"));
+						UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'smoothness' field");
 					}
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'eye tracking' field"));
+					UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'eye tracking' field");
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'eyesolve' field"));
+				UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'eyesolve' field");
 			}
 		}
 
@@ -175,17 +323,17 @@ FString UMetaHumanFaceAnimationSolver::GetSolverConfigData(UCaptureData* InCaptu
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'poseBasedOnly' field"));
+						UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'poseBasedOnly' field");
 					}
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'teeth tracking' field"));
+					UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'teeth tracking' field");
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'teethsolve' field"));
+				UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'teethsolve' field");
 			}
 		}
 
@@ -193,7 +341,7 @@ FString UMetaHumanFaceAnimationSolver::GetSolverConfigData(UCaptureData* InCaptu
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to deserialize json"));
+		UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to deserialize json");
 	}
 
 	return SolverConfigData;
@@ -207,6 +355,11 @@ FString UMetaHumanFaceAnimationSolver::GetSolverDefinitionsData(UCaptureData* In
 FString UMetaHumanFaceAnimationSolver::GetSolverHierarchicalDefinitionsData(UCaptureData* InCaptureData) const
 {
 	return GetEffectiveConfig(InCaptureData)->GetSolverHierarchicalDefinitionsData();
+}
+
+FString UMetaHumanFaceAnimationSolver::GetSolverHierarchicalDefinitionsPlusChinCompressData(UCaptureData* InCaptureData) const
+{
+	return GetEffectiveConfig(InCaptureData)->GetSolverHierarchicalDefinitionsPlusChinCompressData();
 }
 
 FString UMetaHumanFaceAnimationSolver::GetSolverPCAFromDNAData(UCaptureData* InCaptureData) const
@@ -243,7 +396,7 @@ UMetaHumanConfig* UMetaHumanFaceAnimationSolver::GetEffectiveConfig(UCaptureData
 	return nullptr;
 }
 
-FString UMetaHumanFaceAnimationSolver::JsonObjectAsString(TSharedPtr<FJsonObject> InJsonObject) const
+FString UMetaHumanFaceAnimationSolver::JsonObjectAsString(TSharedPtr<FJsonObject> InJsonObject)
 {
 	FString JsonString;
 
@@ -251,7 +404,7 @@ FString UMetaHumanFaceAnimationSolver::JsonObjectAsString(TSharedPtr<FJsonObject
 
 	if (!InJsonObject || !FJsonSerializer::Serialize(InJsonObject.ToSharedRef(), JsonWriter))
 	{
-		UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to serialize json"));
+		UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to serialize json");
 	}
 
 	return JsonString;

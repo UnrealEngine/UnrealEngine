@@ -4,6 +4,9 @@
 
 #include "UbaStringBuffer.h"
 #include "UbaPlatform.h"
+#if !UBA_STUB_BUILD
+#include <algorithm>
+#endif
 
 namespace uba
 {
@@ -227,7 +230,7 @@ namespace uba
 			UBA_ASSERTF(!CaseInsensitiveFs || c < 'A' || c > 'Z', TC("Path is not valid (%.*s)"), fileName.count, fileName.data); // No upper case characters if case insensitive
 			UBA_ASSERTF(!(c == PathSeparator && history[0] == '.' && history[1] == PathSeparator) || (IsWindows && fileName.Contains(TC("\\\\.\\pipe"))), TC("Path is not valid (%.*s)"), fileName.count, fileName.data);  //  /./ not allowed
 			UBA_ASSERTF(!(c == PathSeparator && history[0] == '.' && history[1] == '.' && history[2] == PathSeparator), TC("Path is not valid (%.*s)"), fileName.count, fileName.data); // /../ not allowed
-			UBA_ASSERTF(c != NonPathSeparator, TC("Path is not valid (%.*s)"), fileName.count, fileName.data);
+			UBA_ASSERTF(!IsWindows || c != NonPathSeparator, TC("Path is not valid (%.*s)"), fileName.count, fileName.data);
 			//UBA_ASSERTF(c != PathSeparator || history[0] != PathSeparator || (IsWindows && fileName.Contains(TC("\\\\.\\pipe"))), TC("Path is not valid (%.*s)"), fileName.count, fileName.data); // Double backslash
 			history[2] = history[1];
 			history[1] = history[0];
@@ -265,6 +268,6 @@ void PrintMapInfo(const char* name, const Map& map)
         c += map.bucket_size(map.bucket(kv.first));
     c /= map.size();
 
-    double quality = 1.0 - std::max(0.0, c / (1 + l) - 1);
+    double quality = 1.0 - uba::Max(0.0, c / (1 + l) - 1);
 	printf("%s Size: %llu Buckets: %llu Quality: %f\r\n", name, map.size(), map.bucket_count(), quality);
 }

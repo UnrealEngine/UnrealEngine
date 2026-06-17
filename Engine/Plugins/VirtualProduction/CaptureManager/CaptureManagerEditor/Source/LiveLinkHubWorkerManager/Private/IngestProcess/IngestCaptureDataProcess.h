@@ -22,6 +22,4 @@ private:
 	static UE::CaptureManager::FCreateAssetsData PrepareAssetsData(const FGuid& InTakeUploadId,
 																   const FString& InDeviceName,
 																   const FIngestCaptureData& InIngestCaptureData);
-
-	static void ConvertPathsToFull(const FString& InTakeStoragePath, FIngestCaptureData& OutIngestCaptureData);
 };

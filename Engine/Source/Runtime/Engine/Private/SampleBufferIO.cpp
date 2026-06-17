@@ -35,7 +35,7 @@ namespace Audio
 			LoadingSoundWaveInfo.Status = FLoadingSoundWaveInfo::LoadStatus::Loading;
 
 			// Kick off a decompression/precache of the sound wave
-			AudioDevice->Precache(InSoundWave, bSynchronous, true, true);
+			AudioDevice->Precache(InSoundWave, bSynchronous, false, true);
 		}
 		else
 		{
@@ -121,7 +121,7 @@ namespace Audio
 	{
 		if (!IsDone())
 		{
-			UE_LOG(LogAudio, Error, TEXT("This instance of FSoundWavePCMWriter is already processing another write operation."));
+			UE_LOGF(LogAudio, Error, "This instance of FSoundWavePCMWriter is already processing another write operation.");
 			return false;
 		}
 
@@ -164,13 +164,13 @@ namespace Audio
 	{
 		if (!IsDone())
 		{
-			UE_LOG(LogAudio, Error, TEXT("This instance of FSoundWavePCMWriter is already processing another write operation."));
+			UE_LOGF(LogAudio, Error, "This instance of FSoundWavePCMWriter is already processing another write operation.");
 			return false;
 		}
 
 		if (!GIsEditor)
 		{
-			UE_LOG(LogAudio, Error, TEXT("Writing to a SoundWave is only available in the editor."));
+			UE_LOGF(LogAudio, Error, "Writing to a SoundWave is only available in the editor.");
 			return false;
 		}
 
@@ -178,7 +178,7 @@ namespace Audio
 
 		FPaths::NormalizeDirectoryName(InPath);
 
-		AbsoluteFilePath = TEXT("/Game/") + InPath + FString(TEXT("/")) + FileName;
+		AbsoluteFilePath = TEXT("/Game/") + InPath + FString("/") + FileName;
 
 		AbsoluteFilePath = AbsoluteFilePath.Replace(TEXT("//"), TEXT("/"), ESearchCase::CaseSensitive);
 
@@ -187,8 +187,8 @@ namespace Audio
 
 		if (!bValidPackageName)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("File path given was not valid (%s): the recording output will be saved to a USoundWave at the root of the Content folder."), *InvalidPathReason.ToString());
-			AbsoluteFilePath = TEXT("/Game/") + FString(TEXT("/")) + FileName;
+			UE_LOGF(LogAudio, Warning, "File path given was not valid (%ls): the recording output will be saved to a USoundWave at the root of the Content folder.", *InvalidPathReason.ToString());
+			AbsoluteFilePath = TEXT("/Game/") + FString("/") + FileName;
 			AbsoluteFilePath = AbsoluteFilePath.Replace(TEXT("//"), TEXT("/"), ESearchCase::CaseSensitive);
 		}
 
@@ -216,6 +216,12 @@ namespace Audio
 	
 		CurrentOperation.Reset(new FAsyncSoundWavePCMWriterTask(this, ESoundWavePCMWriteTaskType::GenerateAndWriteSoundWave, [this, OnSuccess, InSoundWaveTransformationTarget](const USoundWave* InSoundWave)
 		{
+			if (!IsValid(CurrentSoundWave))
+			{
+				UE_LOGF(LogAudio, Error, "CurrentSoundWave is not valid in GenerateAndWriteSoundWave.");
+				return;
+			}
+
 			// Invalidate compressed data on new soundwave so that it gets refreshed or the soundwave is not seekable
 			// and causes this error: FMixerBuffer::CreateStreamingBuffer failed to StreamCompressedInfo on SoundWave
 			CurrentSoundWave->InvalidateCompressedData(true); // calls CurrentSoundWave->FreeResources(), note the game thread is the audio thread in the editor
@@ -257,7 +263,7 @@ namespace Audio
 
 		if (!CreateDirectoryIfNeeded(AbsoluteFilePath))
 		{
-			UE_LOG(LogAudio, Error, TEXT("Write to Wav File failed: Invalid directory path %s"), *AbsoluteFilePath);
+			UE_LOGF(LogAudio, Error, "Write to Wav File failed: Invalid directory path %ls", *AbsoluteFilePath);
 			CurrentState = ESoundWavePCMWriterState::Failed;
 			return false;
 		}
@@ -274,7 +280,7 @@ namespace Audio
 	{
 		if (!IsDone())
 		{
-			UE_LOG(LogAudio, Error, TEXT("This instance of FSoundWavePCMWriter is already processing another write operation."));
+			UE_LOGF(LogAudio, Error, "This instance of FSoundWavePCMWriter is already processing another write operation.");
 			return false;
 		}
 
@@ -299,7 +305,7 @@ namespace Audio
 	{
 		if (!IsDone())
 		{
-			UE_LOG(LogAudio, Error, TEXT("This instance of FSoundWavePCMWriter is already processing another write operation."));
+			UE_LOGF(LogAudio, Error, "This instance of FSoundWavePCMWriter is already processing another write operation.");
 			return false;
 		}
 
@@ -319,11 +325,11 @@ namespace Audio
 		return true;
 	}
 
-	USoundWave* FSoundWavePCMWriter::SynchronouslyWriteSoundWave(const TSampleBuffer<>& InSampleBuffer, const FString* FileName, const FString* FilePath)
+	USoundWave* FSoundWavePCMWriter::SynchronouslyWriteSoundWave(const TSampleBuffer<>& InSampleBuffer, const FString* FileName, const FString* FilePath, TObjectPtr<USoundWave> InSoundWaveTransformationTarget)
 	{
 		if (!IsDone())
 		{
-			UE_LOG(LogAudio, Error, TEXT("This instance of FSoundWavePCMWriter is already processing another write operation."));
+			UE_LOGF(LogAudio, Error, "This instance of FSoundWavePCMWriter is already processing another write operation.");
 			return nullptr;
 		}
 
@@ -335,7 +341,7 @@ namespace Audio
 		{
 			if (FilePath != nullptr)
 			{
-				AbsoluteFilePath = TEXT("/Game/") + *FilePath + FString(TEXT("/")) + *FileName;
+				AbsoluteFilePath = TEXT("/Game/") + *FilePath + FString("/") + *FileName;
 			}
 			else
 			{
@@ -351,7 +357,7 @@ namespace Audio
 
 			if (!bValidPackageName)
 			{
-				UE_LOG(LogAudio, Warning, TEXT("File path given was not valid (%s): the recording output will be saved to a USoundWave at the root of the Content folder."), *InvalidPathReason.ToString());
+				UE_LOGF(LogAudio, Warning, "File path given was not valid (%ls): the recording output will be saved to a USoundWave at the root of the Content folder.", *InvalidPathReason.ToString());
 				AbsoluteFilePath = TEXT("/Game/") + *FileName;
 				FPaths::NormalizeDirectoryName(AbsoluteFilePath);
 				AbsoluteFilePath = AbsoluteFilePath.Replace(TEXT("//"), TEXT("/"), ESearchCase::CaseSensitive);
@@ -388,6 +394,18 @@ namespace Audio
 		}
 		
 		CurrentOperation->StartSynchronousTask();
+
+		// Invalidate compressed data on new soundwave so that it gets refreshed or the soundwave is not seekable
+		// and causes this error: FMixerBuffer::CreateStreamingBuffer failed to StreamCompressedInfo on SoundWave
+		CurrentSoundWave->InvalidateCompressedData(true);
+
+
+#if WITH_EDITOR
+		if (InSoundWaveTransformationTarget && InSoundWaveTransformationTarget->Transformations.Num() > 0)
+		{
+			CurrentSoundWave->OverwriteSoundWaveDataWithTransformationData(InSoundWaveTransformationTarget->Transformations);
+		}
+#endif //WITH_EDITOR
 
 		return CurrentSoundWave;
 	}
@@ -450,12 +468,12 @@ namespace Audio
 	{
 		if (!IsDone())
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Failed to get finished soundwave: write operation currently still in progress."));
+			UE_LOGF(LogAudio, Warning, "Failed to get finished soundwave: write operation currently still in progress.");
 			return nullptr;
 		}
 		else if (CurrentState != ESoundWavePCMWriterState::Suceeded)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Failed to get finished soundwave: write operation failed."));
+			UE_LOGF(LogAudio, Warning, "Failed to get finished soundwave: write operation failed.");
 			return nullptr;
 		}
 
@@ -482,27 +500,27 @@ namespace Audio
 		// This is an editor only function.
 		if (!GIsEditor)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("SoundWave assets can only be saved with the editor."));
+			UE_LOGF(LogAudio, Warning, "SoundWave assets can only be saved with the editor.");
 			return;
 		}
 		else if (!IsDone())
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Failed to kick off save: write operation still in progress."));
+			UE_LOGF(LogAudio, Warning, "Failed to kick off save: write operation still in progress.");
 			return;
 		}
 		else if (CurrentState != ESoundWavePCMWriterState::Suceeded)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Failed to kick off save: write operation failed."));
+			UE_LOGF(LogAudio, Warning, "Failed to kick off save: write operation failed.");
 			return;
 		}
 
 		if (!CreateDirectoryIfNeeded(InPath))
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Failed to kick off save: invalid directory %s"), *InPath);
+			UE_LOGF(LogAudio, Warning, "Failed to kick off save: invalid directory %ls", *InPath);
 			return;
 		}
 
-		AbsoluteFilePath = InPath + FString(TEXT("/")) + FileName;
+		AbsoluteFilePath = InPath + FString("/") + FileName;
 		AbsoluteFilePath = AbsoluteFilePath.Replace(TEXT("//"), TEXT("/"), ESearchCase::CaseSensitive);
 		SerializeSoundWaveToAsset();
 	}
@@ -537,7 +555,7 @@ namespace Audio
 
 		if (CurrentBuffer.GetNumSamples() == 0)
 		{
-			UE_LOG(LogAudio, Error, TEXT("Writing out wav file failed- There was no audio data to write."));
+			UE_LOGF(LogAudio, Error, "Writing out wav file failed- There was no audio data to write.");
 			CurrentState = ESoundWavePCMWriterState::Failed;
 			return;
 		}
@@ -545,7 +563,7 @@ namespace Audio
 		SerializedWavData.Reset();
 		SerializeWaveFile(SerializedWavData, (const uint8*)CurrentBuffer.GetData(), CurrentBuffer.GetNumSamples() * sizeof(int16), CurrentBuffer.GetNumChannels(), CurrentBuffer.GetSampleRate());
 
-		UE_LOG(LogAudio, Verbose, TEXT("Serializing %d sample file (%d bytes) to sound asset at %s"), CurrentBuffer.GetNumSamples(), SerializedWavData.Num(), *AbsoluteFilePath);
+		UE_LOGF(LogAudio, Verbose, "Serializing %d sample file (%d bytes) to sound asset at %ls", CurrentBuffer.GetNumSamples(), SerializedWavData.Num(), *AbsoluteFilePath);
 
 		// TODO: Check to see if we need to call USoundWave::FreeResources here.
 
@@ -574,7 +592,7 @@ namespace Audio
 
 		if (CurrentBuffer.GetNumSamples() == 0)
 		{
-			UE_LOG(LogAudio, Error, TEXT("Writing out wav file failed- There was no audio data to write."));
+			UE_LOGF(LogAudio, Error, "Writing out wav file failed- There was no audio data to write.");
 			CurrentState = ESoundWavePCMWriterState::Failed;
 			return;
 		}
@@ -582,10 +600,10 @@ namespace Audio
 		// Clamp buffer to prevent wraparound when serializing:
 		CurrentBuffer.Clamp(0.9999f);
 		SerializeWaveFile(SerializedWavData, (const uint8*) CurrentBuffer.GetData(), CurrentBuffer.GetNumSamples() * sizeof(int16), CurrentBuffer.GetNumChannels(), CurrentBuffer.GetSampleRate());
-		UE_LOG(LogAudio, Verbose, TEXT("Serializing %d sample file (%d bytes) to %s"), CurrentBuffer.GetNumSamples(), SerializedWavData.Num(), *AbsoluteFilePath);
+		UE_LOGF(LogAudio, Verbose, "Serializing %d sample file (%d bytes) to %ls", CurrentBuffer.GetNumSamples(), SerializedWavData.Num(), *AbsoluteFilePath);
 		if (SerializedWavData.Num() == 0)
 		{
-			UE_LOG(LogAudio, Error, TEXT("Wave serialize operation failed: failiure in SerializeWaveFile"));
+			UE_LOGF(LogAudio, Error, "Wave serialize operation failed: failiure in SerializeWaveFile");
 			CurrentState = ESoundWavePCMWriterState::Failed;
 			return;
 		}
@@ -598,7 +616,7 @@ namespace Audio
 			if (FileHandle)
 			{
 				int32 NumChunks = FMath::CeilToInt((float)SerializedWavData.Num() / ChunkSize);
-				UE_LOG(LogAudio, Verbose, TEXT("Writing wav file in %d chunks..."), NumChunks);
+				UE_LOGF(LogAudio, Verbose, "Writing wav file in %d chunks...", NumChunks);
 				for (int32 ChunkIndex = 0; ChunkIndex < NumChunks; ChunkIndex++)
 				{
 					int32 BufferIndex = ChunkIndex * ChunkSize;
@@ -609,7 +627,7 @@ namespace Audio
 					
 					if (!FileHandle->Write(BufferPtr, CurrentChunkSize))
 					{
-						UE_LOG(LogAudio, Error, TEXT("Wave serialize operation failed: failiure in SerializeWaveFile. Chunk: %d Index: %d ChunkSize: %d"), ChunkIndex, BufferIndex, CurrentChunkSize);
+						UE_LOGF(LogAudio, Error, "Wave serialize operation failed: failiure in SerializeWaveFile. Chunk: %d Index: %d ChunkSize: %d", ChunkIndex, BufferIndex, CurrentChunkSize);
 						SerializedWavData.Reset();
 						delete FileHandle;
 						CurrentState = ESoundWavePCMWriterState::Failed;
@@ -626,13 +644,13 @@ namespace Audio
 			}
 			else
 			{
-				UE_LOG(LogAudio, Error, TEXT("Wave serialize operation failed: failiure in SerializeWaveFile"));
+				UE_LOGF(LogAudio, Error, "Wave serialize operation failed: failiure in SerializeWaveFile");
 				SerializedWavData.Reset();
 				CurrentState = ESoundWavePCMWriterState::Failed;
 				return;
 			}
 		}
-		UE_LOG(LogAudio, Verbose, TEXT("Succeeded in writing wav file."));
+		UE_LOGF(LogAudio, Verbose, "Succeeded in writing wav file.");
 		CurrentState = ESoundWavePCMWriterState::Suceeded;
 	}
 

@@ -101,6 +101,23 @@ EPropertyBagResult FUAFInstanceVariableDataProxy::SetVariable(const FAnimNextVar
 	return Result;
 }
 
+EPropertyBagResult FUAFInstanceVariableDataProxy::AccessVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8>& OutValue)
+{
+	if (Variables == nullptr)
+	{
+		// Not yet initialized
+		return EPropertyBagResult::PropertyNotFound;
+	}
+
+	const FUAFInstanceVariableData::FVariableMapping* FoundMapping =  Variables->FindMapping(InVariable);
+	if (FoundMapping == nullptr)
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+
+	return ProxyVariableSets[FoundMapping->AllSharedVariableContainersIndex].AccessVariable(FoundMapping->VariableIndex, InType, OutValue);
+}
+
 bool FUAFInstanceVariableDataProxy::WriteVariables(const UScriptStruct* InStruct, TFunctionRef<void(FStructView)> InFunction)
 {
 	if(Variables == nullptr)
@@ -203,4 +220,23 @@ void FUAFInstanceVariableDataProxy::CopyDirty()
 		DirtyFlags.SetRange(0, DirtyFlags.Num(), false);
 		bIsDirty = false;
 	}
+}
+
+bool FUAFInstanceVariableDataProxy::IsVariableDirty(const FAnimNextVariableReference& InVariable) const
+{
+	if (Variables == nullptr)
+	{
+		return false;
+	}
+
+	const FUAFInstanceVariableData::FVariableMapping* FoundMapping = Variables->FindMapping(InVariable);
+	if (FoundMapping == nullptr)
+	{
+		return false;
+	}
+
+	const FUAFInstanceVariableContainerProxy& VariableSet = ProxyVariableSets[FoundMapping->AllSharedVariableContainersIndex];
+	const bool bIsVariableDirty = VariableSet.DirtyFlags[FoundMapping->VariableIndex];
+
+	return bIsVariableDirty;
 }

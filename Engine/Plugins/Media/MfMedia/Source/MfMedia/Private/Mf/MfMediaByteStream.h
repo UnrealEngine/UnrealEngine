@@ -65,7 +65,7 @@ public:
 protected:
 
 	/** Hidden destructor. */
-	virtual ~FMfMediaByteStream() { }
+	virtual ~FMfMediaByteStream() = default;
 
 protected:
 

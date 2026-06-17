@@ -53,6 +53,9 @@ struct FTraceRayInlineResult
 	uint InstanceContributionToHitGroupIndex;
 	uint GeometryIndex;
 	uint PrimitiveIndex;
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	uint ClusterID;
+#endif
 	bool bIsFrontFace; // Only valid if bIsProcedural is false
 
 	uint2 Bookmark;
@@ -85,6 +88,9 @@ struct FTraceRayInlineContext
 
 	// Only used if shader was compiled with ENABLE_TRACE_RAY_INLINE_PROCEDURAL_PRIMITIVE
 	bool bProcedural;
+
+	// Only used if shader was compiled with PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	bool bOutputClusterID;
 };
 
 struct FTraceRayInlineProceduralIntersectionParameters
@@ -117,6 +123,7 @@ FTraceRayInlineContext CreateTraceRayInlineContext()
 {
 	FTraceRayInlineContext Context;
 	Context.bProcedural = false;
+	Context.bOutputClusterID = false;
 	Context.MaxIterations = 0xFFFFFFFF;
 	return Context;
 }

@@ -22,9 +22,9 @@ namespace UE::AvaLevelViewport::Private
 {
 	namespace ViewportStatusBarButton
 	{
-		const FSlateColor ActiveColor = FSlateColor(FLinearColor(0.0, 0.45, 0.9, 1.0));
+		const FSlateColor ActiveColor = FSlateColor(FLinearColor(0.0f, 0.45f, 0.9f, 1.0f));
 		const FSlateColor EnabledColor = FSlateColor(FStyleColors::AccentGray.GetSpecifiedColor());
-		const FSlateColor DisabledColor = FSlateColor(FLinearColor(0.5, 0.1, 0.1, 1.0));
+		const FSlateColor DisabledColor = FSlateColor(FLinearColor(0.5f, 0.1f, 0.1f, 1.0f));
 		const FMargin Padding = FMargin(0.f, 1.f, 0.f, 2.f);
 
 		static const FButtonStyle* Style = &FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton");

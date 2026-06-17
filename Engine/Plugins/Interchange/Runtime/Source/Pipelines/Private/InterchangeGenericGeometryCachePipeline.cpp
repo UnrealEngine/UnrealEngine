@@ -92,10 +92,10 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineGeometryCache()
 	// With animated transforms, static/skeletal meshes can get baked into a geometry cache
 	if (AnimPayloads.Num() > 0)
 	{
-		// The bAutoDetectMeshType setting converts static meshes with animated transforms into skeletal meshes with AnimSequence
+		// The bConvertStaticsWithAnimatedTransformToSkeletals setting converts static meshes with animated transforms into skeletal meshes with AnimSequence
 		// For the purpose of geometry cache, both are considered as just meshes
 		TArray<FString> AnimMeshInstanceUids;
-		if (CommonMeshesProperties->bAutoDetectMeshType && CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_None)
+		if (CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals && CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_None)
 		{
 			PipelineMeshesUtilities->GetAllSkinnedMeshInstance(AnimMeshInstanceUids);
 		}
@@ -113,35 +113,26 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineGeometryCache()
 	{
 		const FInterchangeMeshInstance& MeshInstance = PipelineMeshesUtilities->GetMeshInstanceByUid(MeshUid);
 
-		// Only look at lod 0 since GeometryCache don't support LODs
-		const int32 LodIndex = 0;
-		FInterchangeLodSceneNodeContainer EmptySceneNodeContainer;
-		const FInterchangeLodSceneNodeContainer& SceneNodeContainer = MeshInstance.SceneNodePerLodIndex.Contains(LodIndex) ?
-			MeshInstance.SceneNodePerLodIndex.FindChecked(LodIndex) : EmptySceneNodeContainer;
-
-		for (const UInterchangeBaseNode* BaseNode : SceneNodeContainer.BaseNodes)
+		//UInterchangeInstancedStaticMeshComponentNode is not supported and hence will be skipped.
+		if (const UInterchangeSceneNode* SceneNode = Cast<const UInterchangeSceneNode>(MeshInstance.InstancingNode))
 		{
-			if (const UInterchangeSceneNode* SceneNode = Cast<const UInterchangeSceneNode>(BaseNode))
+			if (CommonMeshesProperties->bBakeMeshes)
 			{
-				if (CommonMeshesProperties->bBakeMeshes)
+				// If we're baking, always add all scene nodes: We may be trying to bake multiple instances of the same mesh node
+				// into a single big geometry cache asset
+				MeshUids.Add(SceneNode->GetUniqueID());
+			}
+			else
+			{
+				// If not baking, only add a single scene node per each mesh asset: This prevents us from ending up with multiple copies
+				// of the same mesh on top of itself (as we won't bake transforms), and it also allows us to instance geometry caches
+				// by just making several scene nodes that reference the same animated mesh node: Only one of the "instances" will end
+				// up on the geometry cache asset, and we'll reuse the asset for all the scene nodes
+				FString AssetUid;
+				if (SceneNode->GetCustomAssetInstanceUid(AssetUid) && !VisitedMeshAssetUids.Contains(AssetUid))
 				{
-					// If we're baking, always add all scene nodes: We may be trying to bake multiple instances of the same mesh node
-					// into a single big geometry cache asset
+					VisitedMeshAssetUids.Add(AssetUid);
 					MeshUids.Add(SceneNode->GetUniqueID());
-				}
-				else
-				{
-					// If not baking, only add a single scene node per each mesh asset: This prevents us from ending up with multiple copies
-					// of the same mesh on top of itself (as we won't bake transforms), and it also allows us to instance geometry caches
-					// by just making several scene nodes that reference the same animated mesh node: Only one of the "instances" will end
-					// up on the geometry cache asset, and we'll reuse the asset for all the scene nodes
-					FString AssetUid;
-					SceneNode->GetCustomAssetInstanceUid(AssetUid);
-					if (!VisitedMeshAssetUids.Contains(AssetUid))
-					{
-						VisitedMeshAssetUids.Add(AssetUid);
-						MeshUids.Add(SceneNode->GetUniqueID());
-					}
 				}
 			}
 		}
@@ -182,27 +173,30 @@ UInterchangeGeometryCacheFactoryNode* UInterchangeGenericMeshPipeline::CreateGeo
 			{
 				// The SceneNode itself or its parent is the root so just get the SceneNode's info
 				DisplayLabel = SceneNode->GetDisplayLabel();
-				GeometryCacheUid = SceneNode->GetUniqueID();
+				SceneNode->GetCustomAssetInstanceUid(GeometryCacheUid);
 			}
 			else
 			{
 				while (SceneNode && ParentSceneNode)
 				{
 					SceneNode = Cast<const UInterchangeSceneNode>(BaseNodeContainer->GetNode(SceneNode->GetParentUid()));
-					ParentSceneNode = Cast<const UInterchangeSceneNode>(BaseNodeContainer->GetNode(SceneNode->GetParentUid()));
-					if (!ParentSceneNode || ParentSceneNode->GetParentUid() == UInterchangeBaseNode::InvalidNodeUid())
+					if (SceneNode)
 					{
-						// The root has no parent so retrieve the needed info and break 
-						DisplayLabel = SceneNode->GetDisplayLabel();
-						GeometryCacheUid = SceneNode->GetUniqueID();
-						break;
+						ParentSceneNode = Cast<const UInterchangeSceneNode>(BaseNodeContainer->GetNode(SceneNode->GetParentUid()));
+						if (!ParentSceneNode || ParentSceneNode->GetParentUid() == UInterchangeBaseNode::InvalidNodeUid())
+						{
+							// The root has no parent so retrieve the needed info and break 
+							DisplayLabel = SceneNode->GetDisplayLabel();
+							SceneNode->GetCustomAssetInstanceUid(GeometryCacheUid);
+							break;
+						}
 					}
 				}
 			}
 		}
 	}
 
-	const FString StaticMeshUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(GeometryCacheUid);
+	const FString StaticMeshUid = TEXT("Factory_GeometryCache_") + GeometryCacheUid;
 	UInterchangeGeometryCacheFactoryNode* GeometryCacheFactoryNode = NewObject<UInterchangeGeometryCacheFactoryNode>(BaseNodeContainer, NAME_None);
 	if (!ensure(GeometryCacheFactoryNode))
 	{

@@ -7,6 +7,8 @@
 #include "NiagaraComponent.h"
 #include "NiagaraDataInterfaceUtilities.h"
 #include "NiagaraTypes.h"
+#include "NiagaraActorSceneComponentSocketUtils.h"
+#include "NiagaraSceneComponentUtils.h"
 #include "NiagaraShaderParametersBuilder.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraWorldManager.h"
@@ -57,6 +59,8 @@ namespace NDISocketReaderLocal
 
 	struct FInstanceData_GameThread
 	{
+		TUniquePtr<FNiagaraSceneComponentSocketUtils>	SocketUtils;
+
 		FNiagaraParameterDirectBinding<UObject*>	UserParamBinding;
 		uint32										bIsDataValid : 1 = false;
 		uint32										bNeedsSocketRecache : 1 = true;
@@ -79,8 +83,6 @@ namespace NDISocketReaderLocal
 		TArray<FName>								SocketNames;
 		TArray<FTransform3f>						SocketTransforms;
 		TArray<FTransform3f>						PreviousSocketTransforms;
-
-		TWeakObjectPtr<UObject>						ResolvedObject;
 	};
 
 	struct FInstanceData_SharedData
@@ -223,142 +225,8 @@ namespace NDISocketReaderLocal
 
 	void ResolveObject(const UNiagaraDataInterfaceSocketReader* SocketDI, FInstanceData_GameThread* InstanceData, FNiagaraSystemInstance* SystemInstance)
 	{
-		UObject* ResolvedObject = nullptr;
-
-		const bool bTryParameterBinding = SocketDI->SourceMode == ENDISocketReaderSourceMode::Default || SocketDI->SourceMode == ENDISocketReaderSourceMode::ParameterBindingOnly;
-		const bool bTryAttachedParent	= SocketDI->SourceMode == ENDISocketReaderSourceMode::Default || SocketDI->SourceMode == ENDISocketReaderSourceMode::AttachedParentOnly;
-		const bool bTrySource			= SocketDI->SourceMode == ENDISocketReaderSourceMode::Default || SocketDI->SourceMode == ENDISocketReaderSourceMode::SourceOnly;
-
-		// Resolve Parameter Binding?
-		if (bTryParameterBinding)
-		{
-			ResolvedObject = InstanceData->UserParamBinding.GetValue();
-			if (ResolvedObject)
-			{
-				if (AActor* AsActor = Cast<AActor>(ResolvedObject))
-				{
-					ResolvedObject = AsActor->GetRootComponent();
-				}
-			}
-		}
-
-		// Resolve Attached Parent?
-		if (bTryAttachedParent && !ResolvedObject)
-		{
-			USceneComponent* AttachComponent = SystemInstance->GetAttachComponent();
-			if (AttachComponent->IsA<UNiagaraComponent>())
-			{
-				AttachComponent = AttachComponent->GetAttachParent();
-			}
-
-			// Look for the first viable component that satisfies the class and tag
-			if (SocketDI->AttachComponentClass || !SocketDI->AttachComponentTag.IsNone())
-			{
-				while (AttachComponent)
-				{
-					if ((!SocketDI->AttachComponentClass || AttachComponent->IsA(SocketDI->AttachComponentClass)) &&
-						(SocketDI->AttachComponentTag.IsNone() || AttachComponent->ComponentHasTag(SocketDI->AttachComponentTag)) )
-					{
-						break;
-					}
-					AttachComponent = AttachComponent->GetAttachParent();
-				}
-			}
-
-			ResolvedObject = AttachComponent;
-		}
-
-		// Resolve Source
-		if (bTrySource && !ResolvedObject)
-		{
-			ResolvedObject = SocketDI->SourceActor.Get();
-			if (ResolvedObject)
-			{
-				if (AActor* AsActor = Cast<AActor>(ResolvedObject))
-				{
-					ResolvedObject = AsActor->GetRootComponent();
-				}
-			}
-			if ( !ResolvedObject )
-			{
-				ResolvedObject = SocketDI->SourceAsset;
-			}
-		}
-
-	#if WITH_EDITORONLY_DATA
-		// Fallback for editor preview
-		if (!ResolvedObject && !SystemInstance->GetWorld()->IsGameWorld())
-		{
-			ResolvedObject = SocketDI->EditorPreviewAsset.LoadSynchronous();
-		}
-	#endif
-
-		// Store the resolved object
-		InstanceData->bIsDataValid			= ResolvedObject != nullptr;
-		InstanceData->bNeedsSocketRecache  |= ResolvedObject != InstanceData->ResolvedObject;
-		InstanceData->ResolvedObject		= ResolvedObject;
-
-	#if WITH_EDITOR
-		// When in the editor the socket counts can change so we might need to recache the socket list
-		if (!InstanceData->bNeedsSocketRecache && ResolvedObject)
-		{
-			int32 NewSocketCount = InstanceData->NumSockets;
-			if (USceneComponent* SceneComponent = Cast<USceneComponent>(ResolvedObject))
-			{
-				TArray<FComponentSocketDescription> SocketList;
-				SocketList.Reserve(InstanceData->NumSockets);
-				SceneComponent->QuerySupportedSockets(SocketList);
-				NewSocketCount = SocketList.Num();
-			}
-			else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(ResolvedObject))
-			{
-				NewSocketCount = StaticMesh->Sockets.Num();
-			}
-			else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ResolvedObject))
-			{
-				NewSocketCount = SkeletalMesh->NumSockets();
-			}
-			InstanceData->bNeedsSocketRecache |= InstanceData->NumSockets != NewSocketCount;
-		}
-	#endif
-	}
-
-	void GetSocketNames(UObject* ResolvedObject, TArray<FName>& OutSocketNames)
-	{
-		if (USceneComponent* SceneComponent = Cast<USceneComponent>(ResolvedObject))
-		{
-			OutSocketNames = SceneComponent->GetAllSocketNames();
-		}
-		else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(ResolvedObject))
-		{
-			const int32 NumSockets = StaticMesh->Sockets.Num();
-			OutSocketNames.Reserve(StaticMesh->Sockets.Num());
-			for (UStaticMeshSocket* Socket : StaticMesh->Sockets)
-			{
-				check(Socket);
-				OutSocketNames.Add(Socket->SocketName);
-			}
-		}
-		else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ResolvedObject))
-		{
-			const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
-			const TArray<FMeshBoneInfo>& RefBoneInfo = RefSkeleton.GetRefBoneInfo();
-			const int32 NumBones = RefBoneInfo.Num();
-			const int32 NumSockets = SkeletalMesh->NumSockets();
-
-			OutSocketNames.Reserve(NumBones + NumSockets);
-			for (int i = 0; i < NumBones; ++i)
-			{
-				OutSocketNames.Add(RefBoneInfo[i].Name);
-			}
-
-			for (int i = 0; i < NumSockets; ++i)
-			{
-				USkeletalMeshSocket* Socket = SkeletalMesh->GetSocketByIndex(i);
-				check(Socket);
-				OutSocketNames.Add(Socket->SocketName);
-			}
-		}
+		InstanceData->bNeedsSocketRecache  |= InstanceData->SocketUtils->ResolveObject();
+		InstanceData->bIsDataValid			= InstanceData->SocketUtils->IsValid();
 	}
 
 	void UpdateSocketCache(const UNiagaraDataInterfaceSocketReader* SocketDI, FInstanceData_GameThread* InstanceData, FNiagaraSystemInstance* SystemInstance)
@@ -382,7 +250,7 @@ namespace NDISocketReaderLocal
 			InstanceData->SocketFilterUnfilteredIndex.Empty();
 			InstanceData->SocketNames.Empty();
 
-			GetSocketNames(InstanceData->ResolvedObject.Get(), InstanceData->SocketNames);
+			InstanceData->SocketNames = InstanceData->SocketUtils->GetSocketNames();
 
 			InstanceData->NumSockets = InstanceData->SocketNames.Num();
 			if (InstanceData->NumSockets > 0 )
@@ -436,81 +304,15 @@ namespace NDISocketReaderLocal
 				InstanceData->PreviousSocketTransforms = InstanceData->SocketTransforms;
 			}
 
-			if (USceneComponent* SceneComponent = Cast<USceneComponent>(InstanceData->ResolvedObject))
+			// Read the sockets
+			TOptional<TConstArrayView<int32>> SocketIndices;
+			if (!InstanceData->bReadsFilteredTransforms || !InstanceData->bReadsUnfilteredTransforms)
 			{
-				InstanceData->bNeedsRenderUpdate = true;
-
-				if (InstanceData->bReadsFilteredTransforms && InstanceData->bReadsUnfilteredTransforms)
-				{
-					for (int32 SocketIndex=0; SocketIndex < InstanceData->NumSockets; ++SocketIndex)
-					{
-						const FTransform SocketTransform = SceneComponent->GetSocketTransform(InstanceData->SocketNames[SocketIndex], ERelativeTransformSpace::RTS_Component);
-						InstanceData->SocketTransforms[SocketIndex] = FTransform3f(SocketTransform);
-					}
-				}
-				else
-				{
-					const int32 SocketTableStart = InstanceData->bReadsFilteredTransforms ? 0 : InstanceData->NumFilteredSockets;
-					const int32 SocketTableEnd   = SocketTableStart + (InstanceData->bReadsFilteredTransforms ? InstanceData->NumFilteredSockets : InstanceData->NumUnfilteredSockets);
-					for (int32 i=SocketTableStart; i < SocketTableEnd; ++i)
-					{
-						const int32 SocketIndex = InstanceData->SocketFilterUnfilteredIndex[i + 1];
-						if (SocketIndex >= 0 && SocketIndex < InstanceData->NumSockets)
-						{
-							const FTransform SocketTransform = SceneComponent->GetSocketTransform(InstanceData->SocketNames[SocketIndex], ERelativeTransformSpace::RTS_Component);
-							InstanceData->SocketTransforms[SocketIndex] = FTransform3f(SocketTransform);
-						}
-					}
-				}
+				const int32 FirstSocket = (InstanceData->bReadsFilteredTransforms ? 0 : InstanceData->NumFilteredSockets) + 1;
+				const int32 NumSockets = InstanceData->bReadsFilteredTransforms ? InstanceData->NumFilteredSockets : InstanceData->NumUnfilteredSockets;
+				SocketIndices = MakeArrayView<int32>(InstanceData->SocketFilterUnfilteredIndex.GetData() + FirstSocket, NumSockets);
 			}
-			else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(InstanceData->ResolvedObject))
-			{
-				InstanceData->bNeedsRenderUpdate = true;
-
-				for (int32 i = 0; i < InstanceData->NumSockets; ++i)
-				{
-					UStaticMeshSocket* Socket = StaticMesh->Sockets[i];
-					InstanceData->SocketTransforms[i].SetTranslation(FVector3f(Socket->RelativeLocation));
-					InstanceData->SocketTransforms[i].SetRotation(FQuat4f(Socket->RelativeRotation.Quaternion()));
-					InstanceData->SocketTransforms[i].SetScale3D(FVector3f(Socket->RelativeScale));
-				}
-			}
-			else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InstanceData->ResolvedObject))
-			{
-				InstanceData->bNeedsRenderUpdate = true;
-
-				const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
-				const TArray<FMeshBoneInfo>& RefBoneInfo = RefSkeleton.GetRefBoneInfo();
-				const TArray<FTransform>& RefBonePose = RefSkeleton.GetRefBonePose();
-				const int32 NumBones = RefBoneInfo.Num();
-				const int32 NumSockets = SkeletalMesh->NumSockets();
-
-				for (int i = 0; i < NumBones; ++i)
-				{
-					FTransform3f SocketTransform = FTransform3f(RefBonePose[i]);
-					const int32 ParentIndex = RefBoneInfo[i].ParentIndex;
-					if (ParentIndex >= 0 && ParentIndex < i)
-					{
-						SocketTransform = SocketTransform * InstanceData->SocketTransforms[ParentIndex];
-					}
-					InstanceData->SocketTransforms[i] = FTransform3f(SocketTransform);
-					InstanceData->PreviousSocketTransforms[i] = InstanceData->SocketTransforms[i];
-				}
-
-				for (int i = 0; i < NumSockets; ++i)
-				{
-					USkeletalMeshSocket* Socket = SkeletalMesh->GetSocketByIndex(i);
-					check(Socket);
-
-					FTransform3f SocketTransform(FTransform(Socket->RelativeRotation.Quaternion(), Socket->RelativeLocation, Socket->RelativeScale));
-					const int32 ParentIndex = RefSkeleton.FindBoneIndex(Socket->BoneName);
-					if (ParentIndex >= 0)
-					{
-						SocketTransform = SocketTransform * InstanceData->SocketTransforms[ParentIndex];
-					}
-					InstanceData->SocketTransforms[i + NumBones] = FTransform3f(SocketTransform);
-				}
-			}
+			InstanceData->bNeedsRenderUpdate = InstanceData->SocketUtils->GetSocketTransforms(InstanceData->SocketTransforms, SocketIndices);
 
 			// Transforms are being reset so copy current -> previous
 			if (bResetPreviousTransform)
@@ -519,28 +321,21 @@ namespace NDISocketReaderLocal
 			}
 		}
 
-		USceneComponent* SceneComponent = Cast<USceneComponent>(InstanceData->ResolvedObject);
-		if ( !SceneComponent )
+		// Update the transform
+		const FTransform ComponentToWorld = InstanceData->SocketUtils->GetLocalToWorldTransform();
+		if (bResetPreviousTransform)
 		{
-			SceneComponent = SystemInstance->GetAttachComponent();
+			InstanceData->ComponentToWorld			= ComponentToWorld;
+			InstanceData->PreviousComponentToWorld	= InstanceData->ComponentToWorld;
 		}
-
-		if ( SceneComponent )
+		else
 		{
-			if (bResetPreviousTransform)
-			{
-				InstanceData->ComponentToWorld			= SceneComponent->GetComponentToWorld();
-				InstanceData->PreviousComponentToWorld	= InstanceData->ComponentToWorld;
-			}
-			else
-			{
-				InstanceData->PreviousComponentToWorld	= InstanceData->ComponentToWorld;
-				InstanceData->ComponentToWorld			= SceneComponent->GetComponentToWorld();
-			}
-			const FNiagaraLWCConverter LWCConverter = SystemInstance->GetLWCConverter();
-			InstanceData->ComponentToTranslatedWorld = LWCConverter.ConvertWorldToSimulationTransform(InstanceData->ComponentToWorld);
-			InstanceData->PreviousComponentToTranslatedWorld = LWCConverter.ConvertWorldToSimulationTransform(InstanceData->PreviousComponentToWorld);
+			InstanceData->PreviousComponentToWorld	= InstanceData->ComponentToWorld;
+			InstanceData->ComponentToWorld			= ComponentToWorld;
 		}
+		const FNiagaraLWCConverter LWCConverter = SystemInstance->GetLWCConverter();
+		InstanceData->ComponentToTranslatedWorld = LWCConverter.ConvertWorldToSimulationTransform(InstanceData->ComponentToWorld);
+		InstanceData->PreviousComponentToTranslatedWorld = LWCConverter.ConvertWorldToSimulationTransform(InstanceData->PreviousComponentToWorld);
 	}
 
 	//////////////////////////////////////////////////////////////////////////
@@ -832,6 +627,28 @@ bool UNiagaraDataInterfaceSocketReader::InitPerInstanceData(void* PerInstanceDat
 	using namespace NDISocketReaderLocal;
 
 	FInstanceData_GameThread* InstanceData = new (PerInstanceData) FInstanceData_GameThread;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	InstanceData->SocketUtils.Reset(FNiagaraSystemInstance::GetSceneComponentUtils(SystemInstance).CreateSocketUtils());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	check(InstanceData->SocketUtils.IsValid());
+	if ( SourceMode == ENDISocketReaderSourceMode::Default || SourceMode == ENDISocketReaderSourceMode::ParameterBindingOnly )
+	{
+		InstanceData->SocketUtils->SetAllowParameterBinding(SystemInstance, ObjectParameterBinding.Parameter);
+	}
+
+	if ( SourceMode == ENDISocketReaderSourceMode::Default || SourceMode == ENDISocketReaderSourceMode::AttachedParentOnly )
+	{
+		InstanceData->SocketUtils->SetAllowAttachParent(AttachComponentClass, AttachComponentTag);
+	}
+
+	if ( SourceMode == ENDISocketReaderSourceMode::Default || SourceMode == ENDISocketReaderSourceMode::SourceOnly )
+	{
+		InstanceData->SocketUtils->SetAllowSource(SourceActor, SourceAsset);
+	}
+#if WITH_EDITOR
+	InstanceData->SocketUtils->SetEditorPreviewAsset(EditorPreviewAsset);
+#endif
+
 	InstanceData->UserParamBinding.Init(SystemInstance->GetInstanceParameters(), ObjectParameterBinding.Parameter);
 	ResolveObject(this, InstanceData, SystemInstance);
 
@@ -916,10 +733,11 @@ void UNiagaraDataInterfaceSocketReader::ProvidePerInstanceDataForRenderThread(vo
 ETickingGroup UNiagaraDataInterfaceSocketReader::CalculateTickGroup(const void* PerInstanceData) const
 {
 	using namespace NDISocketReaderLocal;
-	if ( bRequireCurrentFrameData )
+	if ( bRequireCurrentFrameData && PerInstanceData)
 	{
 		const FInstanceData_GameThread* InstanceData = static_cast<const FInstanceData_GameThread*>(PerInstanceData);
-		const USceneComponent* SceneComponent = InstanceData ? Cast<USceneComponent>(InstanceData->ResolvedObject.Get()) : nullptr;
+		//-TODO: Not sure how we will handle tick groups with Entity vs Actor?
+		const USceneComponent* SceneComponent = Cast<USceneComponent>(InstanceData->SocketUtils->GetResolvedObject());
 		if (SceneComponent)
 		{
 			ETickingGroup FinalTickGroup = FMath::Max(SceneComponent->PrimaryComponentTick.TickGroup, SceneComponent->PrimaryComponentTick.EndTickGroup);
@@ -994,7 +812,7 @@ void UNiagaraDataInterfaceSocketReader::DrawDebugHud(FNDIDrawDebugHudContext& De
 		return;
 	}
 
-	UObject* ResolvedObject = InstanceData_GT->ResolvedObject.Get();
+	UObject* ResolvedObject = InstanceData_GT->SocketUtils->GetResolvedObject();
 	DebugHudContext.GetOutputString().Appendf(TEXT("ResolvedObject(%s)"), *GetNameSafe(ResolvedObject));
 
 	UCanvas* Canvas = DebugHudContext.GetCanvas();
@@ -1022,7 +840,10 @@ TArray<FName> UNiagaraDataInterfaceSocketReader::GetEditorSocketNames() const
 	TArray<FName> SocketNames;
 	if (UObject* EditorAsset = EditorPreviewAsset.LoadSynchronous())
 	{
-		NDISocketReaderLocal::GetSocketNames(EditorAsset, SocketNames);
+		FNiagaraActorSceneComponentSocketUtils SocketUtils(nullptr);
+		SocketUtils.SetAllowSource(nullptr, EditorAsset);
+		SocketUtils.ResolveObject();
+		SocketNames.Append(SocketUtils.GetSocketNames());
 	}
 	return SocketNames;
 }

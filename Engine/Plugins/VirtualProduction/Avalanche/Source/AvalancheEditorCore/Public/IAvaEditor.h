@@ -10,6 +10,7 @@ class FEditorModeTools;
 class FReply;
 class FTabManager;
 class FUICommandList;
+class FWorkspaceItem;
 class IAvaEditor;
 class IAvaEditorExtension;
 class IAvaTabSpawner;
@@ -125,6 +126,15 @@ public:
 	virtual bool EditDuplicate() = 0;
 
 	virtual bool EditDelete() = 0;
+
+	/** Returns the root category for motion design tabs and other categories */
+	virtual const TSharedPtr<FWorkspaceItem>& GetRootCategory() const = 0;
+
+	/** Returns the outliner sub-category for motion design tabs */
+	virtual const TSharedPtr<FWorkspaceItem>& GetOutlinerCategory() const = 0;
+
+	/** Returns the tools sub-category for motion design tabs */
+	virtual const TSharedPtr<FWorkspaceItem>& GetToolsCategory() const = 0;
 
 protected:
 	virtual TSharedPtr<IAvaEditorExtension> FindExtensionImpl(FAvaTypeId InExtensionId) const = 0;

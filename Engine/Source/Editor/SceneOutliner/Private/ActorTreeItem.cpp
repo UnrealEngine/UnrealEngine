@@ -28,6 +28,12 @@
 
 const FSceneOutlinerTreeItemType FActorTreeItem::Type(&IActorBaseTreeItem::Type);
 
+template<>
+struct TWidgetTypeTraits<struct SActorTreeLabel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 struct SActorTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SActorTreeLabel) {}
@@ -56,7 +62,7 @@ struct SActorTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 				.Text(this, &SActorTreeLabel::GetDisplayText)
 				.ToolTipText(this, &SActorTreeLabel::GetTooltipText)
 				.HighlightText(HighlightText)
-				.ColorAndOpacity(this, &SActorTreeLabel::GetForegroundColor)
+				.ColorAndOpacity(this, &SActorTreeLabel::GetForegroundColorInternal)
 				.OnTextCommitted(this, &SActorTreeLabel::OnLabelCommitted)
 				.OnVerifyTextChanged(this, &SActorTreeLabel::OnVerifyItemLabelChanged)
 				.OnEnterEditingMode(this, &SActorTreeLabel::OnEnterEditingMode)
@@ -99,6 +105,7 @@ struct SActorTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 					MainContent
 				]
 			];
+		SetForegroundColor(TAttribute<FSlateColor>::CreateRaw(this, &SActorTreeLabel::GetForegroundColorInternal));
 	}
 
 private:
@@ -229,7 +236,11 @@ private:
 		return ToolTipText;
 	}
 
-	FSlateColor GetForegroundColor() const
+	/**
+	 * Returns the Foreground Color of this widget.
+	 * Used to avoid overriding SCompoundWidget::GetForegroundColor for invalidation to work properly.
+	 */
+	FSlateColor GetForegroundColorInternal() const
 	{
 		AActor* Actor = ActorPtr.Get();
 

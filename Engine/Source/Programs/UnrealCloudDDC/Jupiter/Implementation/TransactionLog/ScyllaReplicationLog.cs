@@ -6,7 +6,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using Cassandra;
 using Cassandra.Mapping;
-using EpicGames.Horde.Storage;
 using Jupiter.Common;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
@@ -27,9 +26,10 @@ namespace Jupiter.Implementation
 			_session = scyllaSessionManager.GetSessionForLocalKeyspace();
 			_mapper = new Mapper(_session);
 
+			string suffix = scyllaSessionManager.IsAWSKeyspace ? "WITH CUSTOM_PROPERTIES={'ttl':{'status':'enabled'}}" : "";
 			if (!settings.CurrentValue.AvoidSchemaChanges)
 			{
-				_session.Execute(new SimpleStatement(@"CREATE TABLE IF NOT EXISTS replication_log (
+				_session.Execute(new SimpleStatement(@$"CREATE TABLE IF NOT EXISTS replication_log (
 					namespace varchar,
 					replication_bucket bigint,
 					replication_id timeuuid,
@@ -38,10 +38,10 @@ namespace Jupiter.Implementation
 					type int,
 					object_identifier blob_identifier,
 					PRIMARY KEY ((namespace, replication_bucket), replication_id)
-				);"
+				) {suffix};"
 				));
 
-				_session.Execute(new SimpleStatement(@"CREATE TABLE IF NOT EXISTS blob_replication_log (
+				_session.Execute(new SimpleStatement(@$"CREATE TABLE IF NOT EXISTS blob_replication_log (
 					namespace varchar,
 					replication_bucket bigint,
 					replication_id timeuuid,
@@ -49,7 +49,7 @@ namespace Jupiter.Implementation
 					blob_id blob,
 					bucket_hint varchar,
 					PRIMARY KEY ((namespace, replication_bucket), replication_id)
-				);"
+				) {suffix};"
 				));
 
 				_session.Execute(new SimpleStatement(@"CREATE TABLE IF NOT EXISTS replication_snapshot (
@@ -80,7 +80,16 @@ namespace Jupiter.Implementation
 
 		public async IAsyncEnumerable<NamespaceId> GetNamespacesAsync()
 		{
-			IEnumerable<ScyllaNamespace> namespaces = await _mapper.FetchAsync<ScyllaNamespace>("");
+			IEnumerable<ScyllaNamespace> namespaces;
+			
+			try
+			{
+				namespaces = await _mapper.FetchAsync<ScyllaNamespace>("");
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 
 			foreach (ScyllaNamespace scyllaNamespace in namespaces)
 			{
@@ -94,11 +103,19 @@ namespace Jupiter.Implementation
 
 			Task addNamespaceTask = PotentiallyAddNamespaceAsync(ns);
 			DateTime timeBucket = timestamp.GetValueOrDefault(DateTime.UtcNow);
-			ScyllaReplicationLogEvent log = new ScyllaReplicationLogEvent(ns.ToString(), bucket.ToString(), key.ToString(), timeBucket, ScyllaReplicationLogEvent.OpType.Added, objectBlob);
-			await _mapper.InsertAsync<ScyllaReplicationLogEvent>(log, insertNulls: false, ttl: (int)_settings.CurrentValue.ReplicationLogTimeToLive.TotalSeconds);
 
-			await addNamespaceTask;
-			return (log.GetReplicationBucketIdentifier(), log.ReplicationId);
+			try
+			{
+				ScyllaReplicationLogEvent log = new ScyllaReplicationLogEvent(ns.ToString(), bucket.ToString(), key.ToString(), timeBucket, ScyllaReplicationLogEvent.OpType.Added, objectBlob);
+				await _mapper.InsertAsync<ScyllaReplicationLogEvent>(log, insertNulls: false, ttl: (int)_settings.CurrentValue.ReplicationLogTimeToLive.TotalSeconds);
+
+				await addNamespaceTask;
+				return (log.GetReplicationBucketIdentifier(), log.ReplicationId);
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 		}
 
 		public async Task<(string, Guid)> InsertDeleteEventAsync(NamespaceId ns, BucketId bucket, RefId key, DateTime? timestamp)
@@ -107,16 +124,31 @@ namespace Jupiter.Implementation
 
 			Task addNamespaceTask = PotentiallyAddNamespaceAsync(ns);
 			DateTime timeBucket = timestamp.GetValueOrDefault(DateTime.UtcNow);
-			ScyllaReplicationLogEvent log = new ScyllaReplicationLogEvent(ns.ToString(), bucket.ToString(), key.ToString(), timeBucket, ScyllaReplicationLogEvent.OpType.Deleted, null);
-			await _mapper.InsertAsync<ScyllaReplicationLogEvent>(log, insertNulls: false, ttl: (int)_settings.CurrentValue.ReplicationLogTimeToLive.TotalSeconds);
 
-			await addNamespaceTask;
-			return (log.GetReplicationBucketIdentifier(), log.ReplicationId);
+			try
+			{
+				ScyllaReplicationLogEvent log = new ScyllaReplicationLogEvent(ns.ToString(), bucket.ToString(), key.ToString(), timeBucket, ScyllaReplicationLogEvent.OpType.Deleted, null);
+				await _mapper.InsertAsync<ScyllaReplicationLogEvent>(log, insertNulls: false, ttl: (int)_settings.CurrentValue.ReplicationLogTimeToLive.TotalSeconds);
+
+				await addNamespaceTask;
+				return (log.GetReplicationBucketIdentifier(), log.ReplicationId);
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 		}
 
 		private async Task PotentiallyAddNamespaceAsync(NamespaceId ns)
 		{
-			await _mapper.InsertAsync(new ScyllaNamespace(ns.ToString()));
+			try
+			{
+				await _mapper.InsertAsync(new ScyllaNamespace(ns.ToString()));
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 		}
 
 		public async IAsyncEnumerable<ReplicationLogEvent> GetAsync(NamespaceId ns, string? lastBucket, Guid? lastEvent)
@@ -148,7 +180,15 @@ namespace Jupiter.Implementation
 				// we have found the bucket to resume from, we should no do any more filtering
 				lastBucket = null;
 
-				IEnumerable<ScyllaReplicationLogEvent> events = await _mapper.FetchAsync<ScyllaReplicationLogEvent>("WHERE namespace = ? AND replication_bucket = ?", ns.ToString(), bucketField);
+				IEnumerable<ScyllaReplicationLogEvent> events;
+				try
+				{
+					events = await _mapper.FetchAsync<ScyllaReplicationLogEvent>("WHERE namespace = ? AND replication_bucket = ?", ns.ToString(), bucketField);
+				}
+				catch (QueryExecutionException e)
+				{
+					throw new RemoteServiceException("Error communicating with Scylla", e);
+				}
 
 				bool skipEvents = lastEvent.HasValue;
 				foreach (ScyllaReplicationLogEvent scyllaReplicationLog in events)
@@ -182,13 +222,20 @@ namespace Jupiter.Implementation
 
 			if (!bucketFound)
 			{
-				ScyllaNamespace? namespaces = await _mapper.SingleOrDefaultAsync<ScyllaNamespace>("WHERE namespace = ?", ns.ToString());
-				if (namespaces == null)
+				try
 				{
-					throw new NamespaceNotFoundException(ns);
-				}
+					ScyllaNamespace? namespaces = await _mapper.SingleOrDefaultAsync<ScyllaNamespace>("WHERE namespace = ?", ns.ToString());
+					if (namespaces == null)
+					{
+						throw new NamespaceNotFoundException(ns);
+					}
 
-				throw new IncrementalLogNotAvailableException();
+					throw new IncrementalLogNotAvailableException();
+				}
+				catch (QueryExecutionException e)
+				{
+					throw new RemoteServiceException("Error communicating with Scylla", e);
+				}
 			}
 		}
 
@@ -261,27 +308,41 @@ namespace Jupiter.Implementation
 
 		public async Task AddSnapshotAsync(SnapshotInfo snapshotHeader)
 		{
-			await _mapper.InsertAsync<ScyllaSnapshot>(new ScyllaSnapshot(snapshotHeader.SnapshottedNamespace.ToString(), snapshotHeader.BlobNamespace.ToString(), TimeUuid.NewId(), snapshotHeader.SnapshotBlob));
-			await CleanupSnapshotsAsync(snapshotHeader.SnapshottedNamespace);
+			try
+			{
+				await _mapper.InsertAsync<ScyllaSnapshot>(new ScyllaSnapshot(snapshotHeader.SnapshottedNamespace.ToString(), snapshotHeader.BlobNamespace.ToString(), TimeUuid.NewId(), snapshotHeader.SnapshotBlob));
+				await CleanupSnapshotsAsync(snapshotHeader.SnapshottedNamespace);
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 		}
 
 		public async Task CleanupSnapshotsAsync(NamespaceId ns)
 		{
-			// determine if we have to many snapshots and remove the oldest ones if we do
-			RowSet rowSet = await _session.ExecuteAsync(new SimpleStatement("SELECT Count(*) FROM replication_snapshot WHERE namespace = ?", ns.ToString()));
-			Row row = rowSet.First();
-			int countOfSnapshots = (int)(long)row[0];
-			if (countOfSnapshots > _settings.CurrentValue.MaxSnapshotsPerNamespace)
+			try
 			{
-				int deleteCount = countOfSnapshots - _settings.CurrentValue.MaxSnapshotsPerNamespace;
-
-				List<ScyllaSnapshot> snapshots = (await _mapper.FetchAsync<ScyllaSnapshot>("WHERE namespace = ?", ns.ToString())).ToList();
-				for (int i = 0; i < deleteCount; i++)
+				// determine if we have to many snapshots and remove the oldest ones if we do
+				RowSet rowSet = await _session.ExecuteAsync(new SimpleStatement("SELECT Count(*) FROM replication_snapshot WHERE namespace = ?", ns.ToString()));
+				Row row = rowSet.First();
+				int countOfSnapshots = (int)(long)row[0];
+				if (countOfSnapshots > _settings.CurrentValue.MaxSnapshotsPerNamespace)
 				{
-					// since snapshots are sorted newest first we delete from the end
-					ScyllaSnapshot snapshotToDelete = snapshots[^(i + 1)];
-					await _mapper.DeleteAsync<ScyllaSnapshot>(snapshotToDelete);
+					int deleteCount = countOfSnapshots - _settings.CurrentValue.MaxSnapshotsPerNamespace;
+
+					List<ScyllaSnapshot> snapshots = (await _mapper.FetchAsync<ScyllaSnapshot>("WHERE namespace = ?", ns.ToString())).ToList();
+					for (int i = 0; i < deleteCount; i++)
+					{
+						// since snapshots are sorted newest first we delete from the end
+						ScyllaSnapshot snapshotToDelete = snapshots[^(i + 1)];
+						await _mapper.DeleteAsync<ScyllaSnapshot>(snapshotToDelete);
+					}
 				}
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
 		}
 
@@ -294,7 +355,15 @@ namespace Jupiter.Implementation
 
 		public async IAsyncEnumerable<SnapshotInfo> GetSnapshotsAsync(NamespaceId ns)
 		{
-			IEnumerable<ScyllaSnapshot> snapshots = await _mapper.FetchAsync<ScyllaSnapshot>("WHERE namespace = ?", ns.ToString());
+			IEnumerable<ScyllaSnapshot> snapshots;
+			try
+			{
+				snapshots = await _mapper.FetchAsync<ScyllaSnapshot>("WHERE namespace = ?", ns.ToString());
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 
 			foreach (ScyllaSnapshot snapshot in snapshots)
 			{
@@ -304,16 +373,30 @@ namespace Jupiter.Implementation
 
 		public async Task UpdateReplicatorStateAsync(NamespaceId ns, string replicatorName, ReplicatorState newState)
 		{
-			await _mapper.UpdateAsync<ScyllaReplicationState>(new ScyllaReplicationState(ns, replicatorName, newState.LastBucket, newState.LastEvent));
+			try
+			{
+				await _mapper.UpdateAsync<ScyllaReplicationState>(new ScyllaReplicationState(ns, replicatorName, newState.LastBucket, newState.LastEvent));
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 		}
 
 		public async Task<ReplicatorState?> GetReplicatorStateAsync(NamespaceId ns, string name)
 		{
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get_replicator_state");
 
-			ScyllaReplicationState? replicationState = await _mapper.FirstOrDefaultAsync<ScyllaReplicationState>("WHERE namespace = ? AND name = ?", ns.ToString(), name);
+			try
+			{
+				ScyllaReplicationState? replicationState = await _mapper.FirstOrDefaultAsync<ScyllaReplicationState>("WHERE namespace = ? AND name = ?", ns.ToString(), name);
 
-			return replicationState?.ToReplicatorState();
+				return replicationState?.ToReplicatorState();
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 		}
 
 		public async Task<(string, Guid)> InsertAddBlobEventAsync(NamespaceId ns, BlobId objectBlob, DateTime? timestamp = null, BucketId? bucketHint = null)
@@ -322,11 +405,19 @@ namespace Jupiter.Implementation
 
 			Task addNamespaceTask = PotentiallyAddNamespaceAsync(ns);
 			DateTime timeBucket = timestamp.GetValueOrDefault(DateTime.UtcNow);
-			ScyllaBlobReplicationLogEvent log = new ScyllaBlobReplicationLogEvent(ns.ToString(), objectBlob, timeBucket, ScyllaBlobReplicationLogEvent.OpType.Added, bucketHint);
-			await _mapper.InsertAsync<ScyllaBlobReplicationLogEvent>(log, insertNulls: false, ttl: (int)_settings.CurrentValue.ReplicationLogTimeToLive.TotalSeconds);
 
-			await addNamespaceTask;
-			return (log.GetReplicationBucketIdentifier(), log.ReplicationId);
+			try
+			{
+				ScyllaBlobReplicationLogEvent log = new ScyllaBlobReplicationLogEvent(ns.ToString(), objectBlob, timeBucket, ScyllaBlobReplicationLogEvent.OpType.Added, bucketHint);
+				await _mapper.InsertAsync<ScyllaBlobReplicationLogEvent>(log, insertNulls: false, ttl: (int)_settings.CurrentValue.ReplicationLogTimeToLive.TotalSeconds);
+
+				await addNamespaceTask;
+				return (log.GetReplicationBucketIdentifier(), log.ReplicationId);
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 		}
 
 		public async IAsyncEnumerable<BlobReplicationLogEvent> GetBlobEventsAsync(NamespaceId ns, string replicationBucket)
@@ -342,9 +433,17 @@ namespace Jupiter.Implementation
 				throw new IncrementalLogNotAvailableException();
 			}
 
-			long bucketId = replicationBucket.FromReplicationBucketIdentifier().ToFileTimeUtc();
-			IEnumerable<ScyllaBlobReplicationLogEvent> events = await _mapper.FetchAsync<ScyllaBlobReplicationLogEvent>("WHERE namespace = ? AND replication_bucket = ?", ns.ToString(), bucketId);
-
+			IEnumerable<ScyllaBlobReplicationLogEvent> events;
+			try
+			{
+				long bucketId = replicationBucket.FromReplicationBucketIdentifier().ToFileTimeUtc();
+				events = await _mapper.FetchAsync<ScyllaBlobReplicationLogEvent>("WHERE namespace = ? AND replication_bucket = ?", ns.ToString(), bucketId);
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
+			
 			bool eventFound = false;
 			foreach (ScyllaBlobReplicationLogEvent scyllaReplicationLog in events)
 			{
@@ -361,10 +460,17 @@ namespace Jupiter.Implementation
 
 			if (!eventFound)
 			{
-				ScyllaNamespace? namespaces = await _mapper.SingleOrDefaultAsync<ScyllaNamespace>("WHERE namespace = ?", ns.ToString());
-				if (namespaces == null)
+				try
 				{
-					throw new NamespaceNotFoundException(ns);
+					ScyllaNamespace? namespaces = await _mapper.SingleOrDefaultAsync<ScyllaNamespace>("WHERE namespace = ?", ns.ToString());
+					if (namespaces == null)
+					{
+						throw new NamespaceNotFoundException(ns);
+					}
+				}
+				catch (QueryExecutionException e)
+				{
+					throw new RemoteServiceException("Error communicating with Scylla", e);
 				}
 			}
 		}

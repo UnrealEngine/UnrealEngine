@@ -223,5 +223,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaModule() { }
+	virtual ~IMediaModule() = default;
 };

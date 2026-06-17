@@ -28,6 +28,13 @@ public:
 
 		return RenderFrameSettings.IsPreviewRendering();
 	}
+	
+	virtual bool IsICVFXEnabled_RenderThread() const override
+	{
+		check(IsInRenderingThread());
+
+		return RenderFrameSettings.IsICVFXEnabled();
+	}
 
 	virtual EDisplayClusterRenderFrameMode GetRenderMode_RenderThread() const override
 	{

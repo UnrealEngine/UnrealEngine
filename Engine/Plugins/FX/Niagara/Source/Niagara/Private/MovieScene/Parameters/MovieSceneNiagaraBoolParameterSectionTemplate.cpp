@@ -17,8 +17,8 @@ FMovieSceneNiagaraBoolParameterSectionTemplate::FMovieSceneNiagaraBoolParameterS
 
 void FMovieSceneNiagaraBoolParameterSectionTemplate::GetAnimatedParameterValue(FFrameTime InTime, const FNiagaraVariableBase& InTargetParameter, const TArray<uint8>& InCurrentValueData, TArray<uint8>& OutAnimatedValueData) const
 {
-	FNiagaraBool const* CurrentValue = (FNiagaraBool const*)InCurrentValueData.GetData();
-	FNiagaraBool AnimatedNiagaraValue = *CurrentValue;
+	FNiagaraBool AnimatedNiagaraValue;
+	FMemory::Memcpy(&AnimatedNiagaraValue, InCurrentValueData.GetData(), sizeof(FNiagaraBool));
 
 	bool AnimatedValue;
 	if (BoolChannel.Evaluate(InTime, AnimatedValue))

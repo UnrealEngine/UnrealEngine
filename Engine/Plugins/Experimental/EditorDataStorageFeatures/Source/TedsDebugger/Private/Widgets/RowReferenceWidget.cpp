@@ -13,6 +13,7 @@
 #include "TedsDebuggerModule.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
+#include "Columns/SceneOutlinerColumns.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Layout/SBox.h"
 
@@ -24,7 +25,7 @@ namespace UE::Editor::DataStorage::Debug::Private
 {
 	void OnNavigateHyperlink(ICoreProvider* DataStorage,  RowHandle TargetRowHandle, RowHandle UiRowHandle)
 	{
-		const FTedsOutlinerColumn* TedsOutlinerColumn = DataStorage->GetColumn<FTedsOutlinerColumn>(UiRowHandle);
+		const FSceneOutlinerColumn* TedsOutlinerColumn = DataStorage->GetColumn<FSceneOutlinerColumn>(UiRowHandle);
 
 		if(!TedsOutlinerColumn)
 		{
@@ -66,6 +67,10 @@ void URowReferenceWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStor
 	// TEDS UI TODO: We can re-use this widget for FTypedElementParentColumn
 	DataStorageUi.RegisterWidgetFactory<FRowReferenceWidgetConstructor>(
 		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "Cell", NAME_None).GeneratePurposeID()),
+		TColumn<FTypedElementRowReferenceColumn>());
+
+	DataStorageUi.RegisterWidgetFactory<FRowReferenceWidgetConstructor>(
+		DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
 		TColumn<FTypedElementRowReferenceColumn>());
 }
 

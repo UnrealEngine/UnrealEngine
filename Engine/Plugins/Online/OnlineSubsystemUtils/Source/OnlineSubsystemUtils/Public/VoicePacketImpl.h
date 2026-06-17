@@ -38,9 +38,7 @@ public:
 	}
 
 	/** Should only be used by TSharedPtr and FVoiceData */
-	virtual ~FVoicePacketImpl()
-	{
-	}
+	virtual ~FVoicePacketImpl() = default;
 
 	/**
 	 * Copies another packet
@@ -70,7 +68,7 @@ struct FVoiceDataImpl
 	FVoicePacketList RemotePackets;
 
 	FVoiceDataImpl() {}
-	~FVoiceDataImpl() {}
+	~FVoiceDataImpl() = default;
 };
 
 #undef UE_API

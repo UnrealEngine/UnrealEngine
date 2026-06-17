@@ -192,8 +192,9 @@ namespace UnrealVS
 				ComboCommandList.Enabled = false;
 			}
 
-			string CommandLine = MakeCommandLineComboText();
-			CommitCommandLineToMRU(CommandLine);
+			// Mark dirty: MakeCommandLineComboText() will run lazily when VS next polls OutValue.
+			// Avoids 5+ COM calls on every OnStartupProjectChanged event (e.g. hover over combo items).
+			_CachedCommandLineTextDirty = true;
 		}
 
 
@@ -289,6 +290,7 @@ namespace UnrealVS
 					// New text set on the combo - set the command line property
 					DesiredCommandLine = null;
 					CommitCommandLineText(InString);
+					_CachedCommandLineTextDirty = true;
 				}
 				else if (OleArgs.OutValue != IntPtr.Zero)
 				{
@@ -315,10 +317,21 @@ namespace UnrealVS
 							TextToDisplay = DesiredCommandLine;
 							DesiredCommandLine = null;
 							CommitCommandLineText(TextToDisplay);
+							_CachedCommandLineTextDirty = true;
 						}
 						else
 						{
-							TextToDisplay = MakeCommandLineComboText();
+							if (_CachedCommandLineTextDirty)
+							{
+								string NewText = MakeCommandLineComboText();
+								if (NewText != CachedCommandLineText)
+								{
+									CachedCommandLineText = NewText;
+									CommitCommandLineToMRU(CachedCommandLineText);
+								}
+								_CachedCommandLineTextDirty = false;
+							}
+							TextToDisplay = CachedCommandLineText;
 						}
 					}
 
@@ -529,6 +542,11 @@ namespace UnrealVS
 
 		/// Used to store the user edited commandline mid-edit, in the combo handler
 		private string DesiredCommandLine;
+
+		/// Cached result of MakeCommandLineComboText(). Lazily computed: set dirty on state change,
+		/// recomputed only when VS polls OutValue. Avoids expensive COM calls on every project change event.
+		private string CachedCommandLineText = string.Empty;
+		private bool _CachedCommandLineTextDirty = true;
 
 		/// used to shield against too many property changes in the future
 		private System.Timers.Timer UpdateCommandLineComboTimer = null;

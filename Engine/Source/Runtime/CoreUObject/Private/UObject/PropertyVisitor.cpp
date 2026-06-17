@@ -164,7 +164,7 @@ void PropertyVisitorHelpers::PathAppendString(TArrayView<const FPropertyVisitorI
 	{
 		bool bDisplayPropertyName = false;
 		bool bDisplayIndex = false;
-		FString Suffix(TEXT(""));
+		FString Suffix;
 		switch (Entry.PropertyInfo)
 		{
 			case EPropertyVisitorInfoType::None:

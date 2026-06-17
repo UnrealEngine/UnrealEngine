@@ -1,27 +1,72 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DistortionRendering.h"
-#include "DataDrivenShaderPlatformInfo.h"
-#include "RHIStaticStates.h"
-#include "StaticBoundShaderState.h"
-#include "SceneUtils.h"
-#include "PostProcess/SceneRenderTargets.h"
-#include "MeshMaterialShader.h"
-#include "DeferredShadingRenderer.h"
-#include "TranslucentRendering.h"
-#include "Materials/Material.h"
-#include "PipelineStateCache.h"
-#include "ScenePrivate.h"
-#include "ScreenPass.h"
-#include "MeshPassProcessor.inl"
-#include "Substrate/Substrate.h"
-#include "ScreenRendering.h"
-#include "PostProcess/TemporalAA.h"
-#include "ShaderPlatformCachedIniValue.h"
-#include "HeterogeneousVolumes/HeterogeneousVolumes.h"
+#include "CoreMinimal.h"
 #include "BlueNoise.h"
+#include "Containers/ArrayView.h"
+#include "Containers/StaticArray.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "DecalRenderingShared.h"
+#include "DeferredShadingRenderer.h"
+#include "DynamicRHI.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
+#include "GlobalShader.h"
+#include "HAL/IConsoleManager.h"
+#include "HeterogeneousVolumes/HeterogeneousVolumes.h"
+#include "InstanceCulling/InstanceCullingContext.h"
+#include "Logging/LogMacros.h"
+#include "MaterialDomain.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "MaterialShader.h"
+#include "MaterialShaderType.h"
+#include "MaterialShared.h"
+#include "Math/Color.h"
+#include "MeshBatch.h"
+#include "MeshDrawCommands.h"
+#include "MeshMaterialShader.h"
+#include "MeshMaterialShaderType.h"
+#include "MeshPassProcessor.h"
+#include "MeshPassProcessor.inl"
+#include "Misc/LargeWorldCoordinates.h"
+#include "MobileDistortionPass.h"
+#include "MultiGPU.h"
+#include "PostProcess/TemporalAA.h"
+#include "PrimitiveSceneProxy.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "PSOPrecache.h"
+#include "PSOPrecacheMaterial.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneRenderTargetParameters.h"
+#include "SceneTextures.h"
+#include "SceneTexturesConfig.h"
+#include "SceneUtils.h"
+#include "SceneView.h"
+#include "ScreenPass.h"
+#include "ScreenRendering.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShaderPlatformCachedIniValue.h"
+#include "ShowFlags.h"
+#include "Substrate/Substrate.h"
+#include "SystemTextures.h"
+#include "TranslucencyPass.h"
+#include "TranslucentPassResource.h"
+#include "TranslucentRendering.h"
+#include "UniformBuffer.h"
+#include "VertexFactory.h"
+#include "SceneViewState.h"
 
-DECLARE_GPU_DRAWCALL_STAT(Distortion);
+
+DEFINE_GPU_DRAWCALL_STAT(Distortion);
 
 static TAutoConsoleVariable<int32> CVarDisableDistortion(
 	TEXT("r.DisableDistortion"),
@@ -74,7 +119,7 @@ static TAutoConsoleVariable<int32> CVarRefractionUseAVSM(
 
 static TAutoConsoleVariable<float> CVarRefractionTransmittanceThreshold(
 	TEXT("r.HeterogeneousVolumes.CompositeWithTranslucency.Refraction.TransmittanceThreshold"),
-	0.9,
+	0.9f,
 	TEXT("Minimum transmittance threshold to apply distortion (Default = 0.9)\n")
 	TEXT("Requires enabling Heterogeneous Volumes Project Setting: 'Composite with Translucency'"),
 	ECVF_RenderThreadSafe);
@@ -96,35 +141,32 @@ uint32 GetRefractionOffsetQuality(EShaderPlatform InPlatform)
 	return CVarRefractionOffsetQualityPlatform.Get(InPlatform);
 }
 
-int32 FSceneRenderer::GetRefractionQuality(const FSceneViewFamily& ViewFamily)
+int32 GetGlobalRefractionQuality()
 {
 	static const auto ICVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RefractionQuality"));
+	return ICVar->GetValueOnAnyThread();
+}
 
-	int32 Value = 0;
-
-	if (ViewFamily.EngineShowFlags.Refraction)
-	{
-		Value = ICVar->GetValueOnRenderThread();
-	}
-
-	return Value;
+int32 FSceneRenderer::GetRefractionQuality(const FSceneViewFamily& ViewFamily)
+{
+	return ViewFamily.EngineShowFlags.Refraction ? GetGlobalRefractionQuality() : 0;
 }
 
 void SetupDistortionParams(FVector4f& DistortionParams, const FViewInfo& View)
 {
 	float Ratio = View.UnscaledViewRect.Width() / (float)View.UnscaledViewRect.Height();
-	DistortionParams.X = View.ViewMatrices.GetProjectionMatrix().M[0][0];
+	DistortionParams.X = View.ViewMatrices.GetViewToClip().M[0][0];
 	DistortionParams.Y = Ratio;
 	DistortionParams.Z = (float)View.UnscaledViewRect.Width();
 	DistortionParams.W = (float)View.UnscaledViewRect.Height();
 
-	// When ISR is enabled we store two FOVs in the distortion parameters and compute the aspect ratio in the shader instead.
-	if (View.IsInstancedStereoPass() || View.bIsMobileMultiViewEnabled)
+	// When ISR or MMV is enabled we store two FOVs in the distortion parameters and compute the aspect ratio in the shader instead.
+	if (View.bIsSinglePassStereo)
 	{
 		const FSceneView* InstancedView = View.GetInstancedView();
 		if (InstancedView)
 		{
-			DistortionParams.Y = InstancedView->ViewMatrices.GetProjectionMatrix().M[0][0];
+			DistortionParams.Y = InstancedView->ViewMatrices.GetViewToClip().M[0][0];
 		}
 	}
 }
@@ -350,7 +392,7 @@ static void AddCopySceneColorDepthPass(FRDGBuilder& GraphBuilder, const FViewInf
 	const FScreenPassTextureViewport InputViewport(SceneColorTexture, ViewRect);
 	const FScreenPassTextureViewport OutputViewport(SceneColorCopyTexture);
 
-	AddDrawScreenPass(GraphBuilder, {}, View, InputViewport, OutputViewport, VertexShader, PixelShader, PassParameters);
+	AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("Distortion::CopySceneColorDepth"), View, InputViewport, OutputViewport, VertexShader, PixelShader, PassParameters);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -520,7 +562,6 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRenderer_RenderDistortion);
 	SCOPED_NAMED_EVENT(RenderDistortion, FColor::Emerald);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, Distortion, "Distortion");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, Distortion);
 
 	const FDepthStencilBinding StencilReadBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilRead);
 	FDepthStencilBinding StencilWriteBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
@@ -600,10 +641,7 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 
 			// Copy scene color into the first mip level
 
-			{
-				RDG_EVENT_SCOPE(GraphBuilder, "CopySceneColorDepth");
-				AddCopySceneColorDepthPass(GraphBuilder, View, TAASceneColorTexture, SceneDepthTexture, SceneColorMipchainTexture, SceneDepthMeterMipchainTexture);
-			}
+			AddCopySceneColorDepthPass(GraphBuilder, View, TAASceneColorTexture, SceneDepthTexture, SceneColorMipchainTexture, SceneDepthMeterMipchainTexture);
 
 			// Now render the mip chain
 			// SUBSTRATE_TODO we could optimize that pass by doing one pass with a tile of 16x16 writing out the 8x8, 4x4, 2x2 and 1x1 down sampled output
@@ -720,7 +758,6 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRenderer_RenderDistortion_Accumulate);
-		RDG_EVENT_SCOPE(GraphBuilder, "Accumulate");
 
 		// Use RGBA8 light target for accumulating distortion offsets.
 		// R = positive X offset
@@ -776,7 +813,6 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 			if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::Distortion])
 			{
 				RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-				RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 				View.BeginRenderView();
 
 				auto* PassParameters = GraphBuilder.AllocParameters<FDistortionPassParameters>();
@@ -793,7 +829,7 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 				Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 
 				GraphBuilder.AddPass(
-					{},
+					RDG_EVENT_NAME("Distortion::Accumulate View%d", ViewIndex),
 					PassParameters,
 					ERDGPassFlags::Raster,
 					[&View, Pass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
@@ -830,6 +866,8 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 		CommonParameters.RefractionVarianceCoverageTexture = RefractionVarianceCoverage;
 		CommonParameters.RefractionClosestDepthMeterMSAATexture = RefractionClosestDepthMeter;
 		CommonParameters.RefractionClosestDepthMeterTexture = RefractionClosestDepthMeter;
+		FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
+		CommonParameters.BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
 	}
 	CommonParameters.SceneColorTextureSampler = bUseRoughRefraction ? TStaticSamplerState<SF_Trilinear>::GetRHI() : TStaticSamplerState<>::GetRHI();
 	CommonParameters.SceneDepthMeterTextureSampler = bUseRoughRefraction ? TStaticSamplerState<SF_Trilinear>::GetRHI() : TStaticSamplerState<>::GetRHI();
@@ -840,9 +878,6 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 	CommonParameters.StandardTranslucentTransmittanceTextureSampler = TStaticSamplerState<>::GetRHI();
 	CommonParameters.StandardDevInPixelForMip0 = FilterSigmaPixel;
 	CommonParameters.BlurDitheringScaleFactor = FMath::Clamp(CVarRefractionBlurDitheringScaleFactor.GetValueOnRenderThread(), 0.0f, 1.0f);
-
-	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
-	CommonParameters.BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
 
 	const bool bAllowStandardTranslucencySeparated = ViewFamily.AllowStandardTranslucencySeparated();
 	FDistortionScreenPS::FPermutationDomain PermutationVector;
@@ -868,7 +903,6 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 	// Apply distortion and store off-screen.
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRenderer_RenderDistortion_Apply);
-		RDG_EVENT_SCOPE(GraphBuilder, "Apply");
 		CommonParameters.SceneColorMSAATexture = SceneColorTexture;
 		CommonParameters.SceneColorTexture = SceneColorTexture;
 		CommonParameters.RenderTargets.DepthStencil = StencilReadBinding;
@@ -906,7 +940,7 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 			Viewport.Rect = View.ViewRect;
 
 			ClearUnusedGraphResources(ApplyPixelShader, PassParameters);
-			AddDrawScreenPass(GraphBuilder, {}, FScreenPassViewInfo(View, 1), Viewport, Viewport, PipelineState, PassParameters,
+			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("Distortion::Apply View%d", ViewIndex), FScreenPassViewInfo(View, 1), Viewport, Viewport, PipelineState, PassParameters,
 				[ApplyPixelShader, PassParameters](FRHICommandList& RHICmdList)
 			{
 				SetShaderParameters(RHICmdList, ApplyPixelShader, ApplyPixelShader.GetPixelShader(), *PassParameters);
@@ -919,7 +953,6 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 	// Merge distortion back to scene color.
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRenderer_RenderDistortion_Merge);
-		RDG_EVENT_SCOPE(GraphBuilder, "Merge");
 		CommonParameters.SceneColorMSAATexture = DistortionSceneColorTexture;
 		CommonParameters.SceneColorTexture = DistortionSceneColorTexture;
 		CommonParameters.RenderTargets.DepthStencil = StencilWriteBinding;
@@ -943,7 +976,6 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 		{
 			const FViewInfo& View = Views[ViewIndex];
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 
 			auto* PassParameters = GraphBuilder.AllocParameters<FDistortionScreenPS::FParameters>();
 			*PassParameters = CommonParameters;
@@ -959,7 +991,7 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 			Viewport.Rect = View.ViewRect;
 
 			ClearUnusedGraphResources(MergePixelShader, PassParameters);
-			AddDrawScreenPass(GraphBuilder, {}, FScreenPassViewInfo(View, 1), Viewport, Viewport, PipelineState, PassParameters,
+			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("Distortion::Merge View%d", ViewIndex), FScreenPassViewInfo(View, 1), Viewport, Viewport, PipelineState, PassParameters,
 				[MergePixelShader, PassParameters](FRHICommandList& RHICmdList)
 			{
 				SetShaderParameters(RHICmdList, MergePixelShader, MergePixelShader.GetPixelShader(), *PassParameters);
@@ -1013,7 +1045,8 @@ void FDistortionMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch
 
 static bool ShouldDraw(const FMaterial& Material)
 {
-	return (IsTranslucentBlendMode(Material)
+	return (GetGlobalRefractionQuality() > 0
+		&& IsTranslucentBlendMode(Material)
 		&& ShouldIncludeDomainInMeshPass(Material.GetMaterialDomain())
 		&& Material.IsDistorted());
 }
@@ -1189,24 +1222,29 @@ FMeshPassProcessor* CreateDistortionPassProcessor(ERHIFeatureLevel::Type Feature
 
 FMeshPassProcessor* CreateMobileDistortionPassProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
-	FMeshPassProcessorRenderState DistortionPassState;
-
-	// We don't have depth, render all pixels, pixel shader will sample SceneDepth from SceneColor.A and discard if occluded
-	DistortionPassState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
-
-	if (GetSubstrateEnabledUseRoughRefraction())
+	if (IsMobileDistortionBeforeTranslucency())
 	{
-		DistortionPassState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
-															CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
-															CW_RED,  BO_Min, BF_One, BF_One, BO_Min, BF_One, BF_One>::GetRHI());
+		return CreateDistortionPassProcessor(FeatureLevel, Scene, InViewIfDynamicMeshCommand, InDrawListContext);
 	}
 	else
 	{
-		// additive blending of offsets
-		DistortionPassState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI());
-	}
+		FMeshPassProcessorRenderState DistortionPassState;
+		// We don't have depth, render all pixels, pixel shader will sample SceneDepth from SceneColor.A and discard if occluded
+		DistortionPassState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
 
-	return new FDistortionMeshProcessor(Scene, FeatureLevel, InViewIfDynamicMeshCommand, DistortionPassState, DistortionPassState, InDrawListContext);
+		if (GetSubstrateEnabledUseRoughRefraction())
+		{
+			DistortionPassState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
+				CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
+				CW_RED, BO_Min, BF_One, BF_One, BO_Min, BF_One, BF_One>::GetRHI());
+		}
+		else
+		{
+			// additive blending of offsets
+			DistortionPassState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI());
+		}
+		return new FDistortionMeshProcessor(Scene, FeatureLevel, InViewIfDynamicMeshCommand, DistortionPassState, DistortionPassState, InDrawListContext);
+	}
 }
 
 REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(DistortionPass, CreateDistortionPassProcessor, EShadingPath::Deferred, EMeshPass::Distortion, EMeshPassFlags::MainView);

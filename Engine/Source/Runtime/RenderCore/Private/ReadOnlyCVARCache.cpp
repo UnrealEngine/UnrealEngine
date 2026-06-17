@@ -88,7 +88,7 @@ bool FReadOnlyCVARCache::MobileAllowFramebufferFetchIniValue(EShaderPlatform Pla
 	{
 		static FShaderPlatformCachedIniValue<bool> CVar(TEXT("r.Mobile.AllowFramebufferFetch"));
 		// Always allow in Forward, optional in Deferred
-		return !(MobileDeferredShading(Platform) && MobileHDR()) || CVar.Get(Platform);
+		return !MobileDeferredShading(Platform) || CVar.Get(Platform);
 	}
 
 	// Only GLES, Vulkan and Metal have FBF
@@ -97,7 +97,7 @@ bool FReadOnlyCVARCache::MobileAllowFramebufferFetchIniValue(EShaderPlatform Pla
 
 void FReadOnlyCVARCache::Initialize()
 {
-	UE_LOG(LogInit, Log, TEXT("Initializing FReadOnlyCVARCache"));
+	UE_LOGF(LogInit, Log, "Initializing FReadOnlyCVARCache");
 
 	const auto CVarSupportStationarySkylight = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportStationarySkylight"));
 	const auto CVarSupportLowQualityLightmaps = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportLowQualityLightmaps"));

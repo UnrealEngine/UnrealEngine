@@ -6,6 +6,11 @@
 #include <nls/geometry/WrapDeformer.h>
 #include <carbon/io/JsonIO.h>
 
+namespace trio
+{
+    class BoundedIOStream;
+}
+
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 /*
@@ -17,9 +22,9 @@ struct EyeAssetGeneratorParams
     static constexpr int32_t version = 2;
 
     WrapDeformerParams<T> wrapDeformerParams;
-    T eyeballNormalDisplacement = 0.01;
-    T faceLockDistanceThreshold = 0.1;
-    T eyeDistanceThreshold = 0.2;
+    T eyeballNormalDisplacement = static_cast<T>(0.01);
+    T faceLockDistanceThreshold = static_cast<T>(0.1);
+    T eyeDistanceThreshold = static_cast<T>(0.2);
     int numSolverIterations = 2;
     int numSolverCGIterations = 20;
     int leftRightSplitIndex = 0;
@@ -75,6 +80,8 @@ public:
     friend bool ToBinaryFile(FILE* pFile, const EyeAssetGenerator<U>& eyeAssetGenerator);
     template <class U>
     friend bool FromBinaryFile(FILE* pFile, EyeAssetGenerator<U>& eyeAssetGenerator);
+    template <class U>
+    friend bool FromBinaryFile(trio::BoundedIOStream* stream, EyeAssetGenerator<U>& eyeAssetGenerator);
 
 private:
 
@@ -119,5 +126,11 @@ bool ToBinaryFile(FILE* pFile, const EyeAssetGenerator<T>& eyeAssetGenerator);
 
 template <class T>
 bool FromBinaryFile(FILE* pFile, EyeAssetGenerator<T>& eyeAssetGenerator);
+
+template <class T>
+bool FromBinaryFile(trio::BoundedIOStream* stream, EyeAssetGeneratorParams<T>& params);
+
+template <class T>
+bool FromBinaryFile(trio::BoundedIOStream* stream, EyeAssetGenerator<T>& eyeAssetGenerator);
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

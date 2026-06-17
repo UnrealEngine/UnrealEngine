@@ -42,12 +42,14 @@ public:
 	UE_API virtual FLinearColor GetNodeColor() const override;
 	UE_API virtual bool IsDefinedAsConstant() const override;
 	UE_API virtual bool IsDefinedAsVarying() const override;
+	UE_API virtual bool IsPure() const override;
 	UE_API virtual const TArray<FName>& GetControlFlowBlocks() const override;
 	UE_API virtual const bool IsControlFlowBlockSliced(const FName& InBlockName) const override;
 	UE_API virtual TArray<URigVMPin*> GetAggregateInputs() const override;
 	UE_API virtual TArray<URigVMPin*> GetAggregateOutputs() const override;
 	UE_API virtual FName GetNextAggregateName(const FName& InLastAggregatePinName) const override;
 	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FName GetDisplayNameForPin(const URigVMPin* InPin) const override;
 
 	UE_API const FRigVMDispatchFactory* GetFactory() const;
 	UE_API virtual bool IsOutDated() const override;
@@ -82,6 +84,7 @@ protected:
 	UE_API const UScriptStruct* GetFactoryStruct() const;
 	UE_API virtual void InvalidateCache() override;
 	UE_API virtual bool ShouldInputPinComputeLazily(const URigVMPin* InPin) const override;
+	UE_API virtual bool IsPinConstant(const URigVMPin* InPin) const override;
 	UE_API virtual FString GetOriginalDefaultValueForRootPin(const URigVMPin* InRootPin) const override;
 	UE_API FString GetFactoryDefaultValue() const;
 

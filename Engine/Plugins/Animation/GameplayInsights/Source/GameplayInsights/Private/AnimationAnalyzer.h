@@ -22,6 +22,7 @@ private:
 	{
 		RouteId_TickRecord,
 		RouteId_TickRecord2,
+		RouteId_TickRecord3,
 		RouteId_SkeletalMesh,
 		RouteId_SkeletalMesh2,
 		RouteId_SkeletalMesh3,

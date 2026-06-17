@@ -52,6 +52,8 @@ public:
 	virtual bool CanAutoSave() const override;
 
 	virtual bool GetPivotForOrbit(FVector& OutPivot) const override;
+	
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 
 	/*
 	 * focus events
@@ -174,7 +176,7 @@ protected:
 	static FDelegateHandle GlobalModelingWorldTeardownEventHandle;
 private:
 	// add modeling-mode-specific portion of new viewport toolbar
-	static void PopulateModelingModeViewportToolbar(const FName InMenuName, const TSharedPtr<const FUICommandList>& InCommandList);
+	void PopulateModelingModeViewportToolbar(const FName InMenuName, const TSharedPtr<const FUICommandList>& InCommandList);
 	// remove modeling-mode-specific portion of new viewport toolbar
 	static void RemoveModelingModeViewportToolbarExtensions();
 

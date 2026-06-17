@@ -48,9 +48,9 @@ void APhysicsConstraintActor::LoadedFromAnotherClass( const FName& OldClassName 
 {
 	Super::LoadedFromAnotherClass(OldClassName);
 
-	static const FName PhysicsBSJointActor_NAME(TEXT("PhysicsBSJointActor"));
-	static const FName PhysicsHingeActor_NAME(TEXT("PhysicsHingeActor"));
-	static const FName PhysicsPrismaticActor_NAME(TEXT("PhysicsPrismaticActor"));
+	static const FName PhysicsBSJointActor_NAME("PhysicsBSJointActor");
+	static const FName PhysicsHingeActor_NAME("PhysicsHingeActor");
+	static const FName PhysicsPrismaticActor_NAME("PhysicsPrismaticActor");
 
 	if (OldClassName == PhysicsHingeActor_NAME)
 	{

@@ -44,11 +44,15 @@ namespace UE::Mutable::Private
 			MeshTransform,
 			MeshClipMorphPlane,
 			MeshClipWithMesh,
+			MeshRemoveMesh,
+			MeshTransformWithBone,
+			MeshTransformInMesh,
 			MeshApplyPose,
 			MeshVariation,
 			MeshReshape,
 			MeshClipDeform,
-			MeshParameter,
+			MeshSkeletalMeshObjectBreak,
+			MeshExternal,
 
 			Image,
 			ImageConstant,
@@ -61,22 +65,26 @@ namespace UE::Mutable::Private
 			ImageBinarise,
 			ImageLuminance,
 			ImageLayer,
-			ImageLayerColour,
+			ImageLayerColor,
 			ImageResize,
-			ImagePlainColour,
+			ImagePlainColor,
 			ImageProject,
 			ImageMipmap,
 			ImageSwitch,
 			ImageConditional,
 			ImageFormat,
-			ImageParameter, 
 			ImageMultiLayer,
 			ImageInvert,
 			ImageVariation,
 			ImageNormalComposite,
 			ImageTransform,
 			ImageFromMaterialParameter,
+			ImageExternal,
+			ImageConvert,
 
+			ImageObject,
+			ImageObjectParameter, 
+			
 			Bool,
 			BoolConstant,
 			BoolParameter,
@@ -94,6 +102,7 @@ namespace UE::Mutable::Private
 			ColorSwitch,
 			ColorVariation,
 			ColorLinearToSRGB,
+			ColorExternal,
 
 			Scalar,
 			ScalarConstant,
@@ -104,6 +113,7 @@ namespace UE::Mutable::Private
 			ScalarArithmeticOperation,
 			ScalarVariation,
 			ScalarTable,
+			ScalarExternal,
 
 			String,
 			StringConstant,
@@ -128,9 +138,26 @@ namespace UE::Mutable::Private
 
 			LOD,
 
+			SkeletalMesh,
+			SkeletalMeshNew,
+			SkeletalMeshMerge,
+			SkeletalMeshConvert,
+			SkeletalMeshModify,
+			SkeletalMeshMorph,
+			SkeletalMeshReshape,
+			SkeletalMeshSwitch,
+			SkeletalMeshVariation,
+			SkeletalMeshTransform,
+			SkeletalMeshTransformWithBone,
+			SkeletalMeshClipWithSkeletalMesh,
+
+			SkeletalMeshObject,
+			SkeletalMeshObjectConvert,
+			SkeletalMeshObjectParameter,
+			SkeletalMeshObjectSwitch,
+			
 			Component,
 			ComponentNew,
-			ComponentEdit,
 			ComponentSwitch,
 			ComponentVariation,
 
@@ -139,14 +166,22 @@ namespace UE::Mutable::Private
 			ObjectGroup,
 
 			Modifier,
-			ModifierMeshClipMorphPlane,
-			ModifierMeshClipWithMesh,
-			ModifierMeshClipDeform,
-			ModifierMeshClipWithUVMask,
-			ModifierSurfaceEdit,
-			ModifierTransformInMesh,
-			ModifierTransformWithBone,
+			ModifierSkeletalMeshMerge,
+			
+			SurfaceModifier,
+			SurfaceModifierMeshClipMorphPlane,
+			SurfaceModifierMeshClipWithMesh,
+			SurfaceModifierMeshClipDeform,
+			SurfaceModifierMeshClipWithUVMask,
+			SurfaceModifierSurfaceEdit,
+			SurfaceModifierTransformInMesh,
+			SurfaceModifierTransformWithBone,
 
+			External,
+			ExternalOperation,
+			ExternalParameter,
+			ExternalSwitch,
+			
 			ExtensionData,
 			ExtensionDataConstant,
 			ExtensionDataSwitch,
@@ -162,11 +197,15 @@ namespace UE::Mutable::Private
 			MaterialSwitch,
 			MaterialVariation,
 			MaterialParameter,
+			MaterialExternal,
+			MaterialSkeletalMeshObjectBreak,
+			MaterialSkeletalMeshBreak,
+			MaterialModify,
 			
 			ImageMaterialBreak,
 			ScalarMaterialBreak,
-			ColourMaterialBreak,
-
+			ColorMaterialBreak,
+			
 			Count
 		};
 
@@ -216,7 +255,7 @@ namespace UE::Mutable::Private
 
 	protected:
 
-		inline ~Node() {}
+		inline ~Node() = default;
 
 		/** This is an opaque context used to attach to reported error messages. */
 		const void* MessageContext = nullptr;

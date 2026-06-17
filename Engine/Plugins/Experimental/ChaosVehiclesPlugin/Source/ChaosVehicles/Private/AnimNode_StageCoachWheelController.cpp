@@ -86,7 +86,7 @@ void FAnimNode_StageCoachWheelController::EvaluateSkeletalControl_AnyThread(FCom
 			}
 			else
 			{
-				UE_LOG(LogChaos, Error, TEXT("Invalid condition Wheel.WheelIndex (%d) >= WheelAnimData.Num (%d)"), Wheel.WheelIndex, WheelAnimData.Num());
+				UE_LOGF(LogChaos, Error, "Invalid condition Wheel.WheelIndex (%d) >= WheelAnimData.Num (%d)", Wheel.WheelIndex, WheelAnimData.Num());
 			}
 		}
 	}

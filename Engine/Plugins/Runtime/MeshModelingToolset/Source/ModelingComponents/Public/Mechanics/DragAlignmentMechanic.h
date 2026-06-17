@@ -32,7 +32,7 @@ class UKeyAsModifierInputBehavior;
 class FDragAlignmentBase
 {
 public:
-	virtual ~FDragAlignmentBase() {}
+	virtual ~FDragAlignmentBase() = default;
 
 	//
 	// Subclasses must implement these various API functions for the interaction to function

@@ -440,7 +440,7 @@ void FObjectMixerEditorList::BuildPerformanceCache()
 	{
 		if (!FilterInstance)
 		{
-			UE_LOG(LogObjectMixerEditor, Display, TEXT("%hs: UObjectMixerObjectFilter instance not valid."), __FUNCTION__);
+			UE_LOGF(LogObjectMixerEditor, Display, "%s: UObjectMixerObjectFilter instance not valid.", __FUNCTION__);
 			continue;
 		}
 
@@ -496,7 +496,7 @@ void FObjectMixerEditorList::BuildPerformanceCache()
 	}
 	else
 	{
-		UE_LOG(LogObjectMixerEditor, Display, TEXT("%hs: No Main UObjectMixerObjectFilter instance found."), __FUNCTION__);
+		UE_LOGF(LogObjectMixerEditor, Display, "%s: No Main UObjectMixerObjectFilter instance found.", __FUNCTION__);
 	}
 }
 
@@ -728,7 +728,7 @@ void FObjectMixerEditorList::UnbindRefreshDelegates()
 
 	FEditorDelegates::MapChange.RemoveAll(this);
 	FEditorDelegates::PostUndoRedo.RemoveAll(this);
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectTransacted.RemoveAll(this);
 
 	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))

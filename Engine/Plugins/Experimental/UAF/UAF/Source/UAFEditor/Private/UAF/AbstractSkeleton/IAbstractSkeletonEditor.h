@@ -6,7 +6,7 @@
 
 class IPersonaToolkit;
 
-namespace UE::UAF
+namespace UE::UAF::Editor
 {
 
 	class IAbstractSkeletonEditor

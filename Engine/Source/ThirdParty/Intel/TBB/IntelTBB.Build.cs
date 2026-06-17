@@ -12,7 +12,7 @@ public class IntelTBB : ModuleRules
 		
 		bool bDebug = (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT);
 
-		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "oneTBB-2021.13.0");
+		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "oneTBB-2022.3.0");
 
 		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include"));
 
@@ -79,10 +79,10 @@ public class IntelTBB : ModuleRules
 			List<string> TBBLibraries = new List<string> {
 				"tbb" + LibPostfix,
 				"tbb" + LibPostfix + ".12",
-				"tbb" + LibPostfix + ".12.13",
+				"tbb" + LibPostfix + ".12.17",
 				"tbbmalloc" + LibPostfix,
 				"tbbmalloc" + LibPostfix + ".2",
-				"tbbmalloc" + LibPostfix + ".2.13"
+				"tbbmalloc" + LibPostfix + ".2.17"
 			};
 
 			foreach (string TBBLibrary in TBBLibraries)
@@ -112,10 +112,10 @@ public class IntelTBB : ModuleRules
 			List<string> TBBLibraries = new List<string> {
 				"tbb" + LibPostfix + ".so",
 				"tbb" + LibPostfix + ".so.12",
-				"tbb" + LibPostfix + ".so.12.13",
+				"tbb" + LibPostfix + ".so.12.17",
 				"tbbmalloc" + LibPostfix + ".so",
 				"tbbmalloc" + LibPostfix + ".so.2",
-				"tbbmalloc" + LibPostfix + ".so.2.13"
+				"tbbmalloc" + LibPostfix + ".so.2.17"
 			};
 
 			foreach (string TBBLibrary in TBBLibraries)

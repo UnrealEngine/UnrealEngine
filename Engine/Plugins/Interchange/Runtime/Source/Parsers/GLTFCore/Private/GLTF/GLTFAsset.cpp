@@ -475,6 +475,8 @@ namespace GLTF
 				return TEXT("KHR_materials_iridescence");
 			case GLTF::EExtension::KHR_MaterialsAnisotropy:
 				return TEXT("KHR_materials_anisotropy");
+			case GLTF::EExtension::KHR_MaterialsVolume:
+				return TEXT("KHR_materials_volume");
 			case GLTF::EExtension::KHR_TextureTransform:
 				return TEXT("KHR_texture_transform");
 			case GLTF::EExtension::KHR_DracoMeshCompression:

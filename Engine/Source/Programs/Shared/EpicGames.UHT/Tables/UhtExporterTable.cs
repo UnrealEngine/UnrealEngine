@@ -31,13 +31,11 @@ namespace EpicGames.UHT.Tables
 		/// The exporter should be run by default
 		/// </summary>
 		Default = 1 << 0,
-		
+
 		/// <summary>
-		/// Generated CPP files that match any filter in the CppFilters property of this UhtExporter will be included in the compilation process.
-		/// For this option, all custom generated files should be placed into the same folder as the default unreal generated files.
-		/// Make sure the CppFilters property is set up properly and does not conflict with other exporters (including the default).
-		/// Header files should be included as normal in code.
+		/// DEPRECATED. This does not work
 		/// </summary>
+		[Obsolete("This is not supported anymore. Contact epic if you were using this and really needs it", error: true)]
 		CompileOutput = 1 << 1,
 	}
 
@@ -184,9 +182,9 @@ namespace EpicGames.UHT.Tables
 			ModuleName = attribute.ModuleName;
 			Options = attribute.Options;
 			Delegate = exporterDelegate;
-			CppFilters = attribute.CppFilters != null ? new List<string>(attribute.CppFilters) : new List<string>();
-			HeaderFilters = attribute.HeaderFilters != null ? new List<string>(attribute.HeaderFilters) : new List<string>();
-			OtherFilters = attribute.OtherFilters != null ? new List<string>(attribute.OtherFilters) : new List<string>();
+			CppFilters = attribute.CppFilters != null ? [.. attribute.CppFilters] : new List<string>();
+			HeaderFilters = attribute.HeaderFilters != null ? [.. attribute.HeaderFilters] : new List<string>();
+			OtherFilters = attribute.OtherFilters != null ? [.. attribute.OtherFilters] : new List<string>();
 		}
 	}
 

@@ -13,7 +13,7 @@ class FTraceService
 public:
 	ENGINE_API FTraceService();
 	ENGINE_API FTraceService(const TSharedPtr<IMessageBus>&);
-	virtual ~FTraceService() {};
+	virtual ~FTraceService() = default;
 	
 private:
 	void OnStatusPing(const FTraceControlStatusPing& Message, const TSharedRef<IMessageContext>& Context);
@@ -31,6 +31,7 @@ private:
 	void OnBookmark(const FTraceControlBookmark& Message, const TSharedRef<IMessageContext>& Context);
 	void OnScreenshot(const FTraceControlScreenshot& Message, const TSharedRef<IMessageContext>& Context);
 	void OnSetStatNamedEvents(const FTraceControlSetStatNamedEvents& Message, const TSharedRef<IMessageContext>& Context);
+	void OnSecure(const FTraceControlSecure& Message, const TSharedRef<IMessageContext>& Context);
 
 protected:
 	/**

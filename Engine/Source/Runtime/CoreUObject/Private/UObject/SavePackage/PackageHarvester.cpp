@@ -899,8 +899,8 @@ void FPackageHarvester::ProcessImport(TObjectPtr<UObject> InObjPtr,
 					{
 						// CDO Subobjects are supposed to be public; we rely on that because otherwise they could be garbage collected by
 						// SoftGC during cooking and then not saved out, causing a missing export.
-						UE_LOG(LogSavePackage, Warning,
-							TEXT("Invalid subobject on a CDO; we will skip importing it. Found when saving package %s which imported the CDO containing subobject %s."),
+						UE_LOGF(LogSavePackage, Warning,
+							"Invalid subobject on a CDO; we will skip importing it. Found when saving package %ls which imported the CDO containing subobject %ls.",
 							*SaveContext.GetPackage()->GetName(), *ObjTemplate->GetPathName());
 					}
 				}
@@ -931,13 +931,10 @@ void FPackageHarvester::ProcessImport(TObjectPtr<UObject> InObjPtr,
 				EIllegalRefReason::ExternalPackage, Package->GetName());
 		}
 	}
-	else
+	else if (!IsFilterEditorOnly())
 	{
-		if (!IsFilterEditorOnly())
-		{
-			// operator<<(FStructuredArchive::FSlot Slot, FObjectImport& I) will need to write NAME_None for this empty ExternalPackage pointer
-			HarvestPackageHeaderName(NAME_None);
-		}
+		// operator<<(FStructuredArchive::FSlot Slot, FObjectImport& I) will need to write NAME_None for this empty ExternalPackage pointer
+		HarvestPackageHeaderName(NAME_None);
 	}
 
 	// For things with a BP-created class we need to recurse into that class so the import ClassPackage will load properly
@@ -1301,6 +1298,9 @@ void FPackageHarvester::HarvestPackageHeaderName(FName Name)
 
 void FPackageHarvester::HarvestSearchableName(TObjectPtr<UObject> TypeObject, FName Name)
 {
+	// Searchable names are only ever saved into the editor scope, so don't harvest the type object for game saves
+	FHarvestScope EditorOnlyScope = EnterConditionalEditorOnlyScope(true);
+	
 	// Make sure the object is tracked as a dependency
 	bool bAlreadyTrackedInAllHarvestingRealms = true;
 	ForEachExportHarvestingRealm([this, &bAlreadyTrackedInAllHarvestingRealms, TypeObject](ESaveRealm HarvestingRealm)
@@ -1406,9 +1406,11 @@ void FPackageHarvester::HarvestImportTypeHierarchyNames(const UObject* Import)
 	const UStruct* Struct = Cast<UStruct>(Import);
 	if (Struct)
 	{
-		// Only harvest names for types that can be used to create placeholders with.
+		// Harvest names for types that can be used to create placeholders with, or types from an export with RF_HasDynamicImports
 		// See comment in SavePackage2.cpp.
-		if (UE::CanCreatePropertyBagPlaceholderForType(Struct->GetClass(), Struct))
+		bool bRequiresNames = UE::CanCreatePropertyBagPlaceholderForType(Struct->GetClass(), Struct) ||
+			(CurrentExportDependencies.CurrentExport && CurrentExportDependencies.CurrentExport->HasAnyFlags(RF_HasDynamicImports));
+		if (bRequiresNames)
 		{
 			const UStruct* SuperStruct = Struct->GetSuperStruct();
 

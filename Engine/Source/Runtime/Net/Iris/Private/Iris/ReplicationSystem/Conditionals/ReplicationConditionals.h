@@ -11,17 +11,22 @@
 enum ELifetimeCondition : int;
 namespace UE::Net
 {
+	enum class ENetConnectionTraits : uint32;
 	enum class EReplicationCondition : uint32;
+
+	typedef uint32 FInternalNetRefIndex;
+
 	struct FReplicationProtocol;
+
 	namespace Private
 	{
 		class FDeltaCompressionBaselineInvalidationTracker;
-		typedef uint32 FInternalNetRefIndex;
 		class FNetRefHandleManager;
 		class FReplicationConnections;
 		class FNetObjectGroups;
 		class FReplicationFiltering;
 		class FNetObjectGroups;
+		struct FChildSubObjectsInfo;
 	}
 }
 
@@ -60,8 +65,19 @@ public:
 	/** Called when when one or more NetRefInternalIndices have been freed and can be re-assigned to new objects. */
 	void OnInternalNetRefIndicesFreed(const TConstArrayView<FInternalNetRefIndex>& FreedIndices);
 
-	void AddConnection(uint32 ConnectionId);
+	void AddConnection(uint32 ConnectionId, ENetConnectionTraits NetConnectionTraits);
 	void RemoveConnection(uint32 ConnectionId);
+
+	/** 
+	 * When considering replication conditions that require an owning object's role to be ROLE_SimulatedProxy, and the
+	 * owning object's role is ROLE_AutonomousProxy, treat its role as ROLE_SimulatedProxy if this option is set to true.
+	 * 
+	 * Example:
+	 *	If an object has the role ROLE_AutonomousProxy but it has a property with the condition COND_SimulatedOnly, the
+	 *	property would still be replicated to clients. Other properties that would have COND_AutonomousOnly will still
+	 *	be replicated.
+	 */
+	void SetAutonomousAsSimulated(uint32 ConnectionId, bool bEnabled);
 
 	bool SetConditionConnectionFilter(FInternalNetRefIndex ObjectIndex, EReplicationCondition Condition, uint32 ConnectionId, bool bEnable);
 	bool SetCondition(FInternalNetRefIndex ObjectIndex, EReplicationCondition Condition, bool bEnable);
@@ -105,6 +121,8 @@ private:
 	struct FPerConnectionInfo
 	{
 		TArray<FConditionalsMask> ObjectConditionals;
+		ENetConnectionTraits NetConnectionTraits = {};
+		bool bAutonomousAsSimulated = false;
 	};
 
 	struct FSubObjectConditionInfo
@@ -129,7 +147,7 @@ private:
 	void ClearPerObjectInfo(FInternalNetRefIndex ObjectIndex);
 	void ClearConnectionInfosForObject(const FNetBitArray& ValidConnections, FInternalNetRefIndex ObjectIndex);
 
-	void GetChildSubObjectsToReplicate(uint32 ReplicatingConnectionId, const FConditionalsMask& LifetimeConditionals, const FInternalNetRefIndex ParentObjectIndex, FSubObjectsToReplicateArray& OutSubObjectsToReplicate);
+	void GetChildSubObjectsToReplicate(uint32 ReplicatingConnectionId, const FConditionalsMask& LifetimeConditionals, const FInternalNetRefIndex ParentObjectIndex, const FChildSubObjectsInfo& SubObjectsInfo, FSubObjectsToReplicateArray& OutSubObjectsToReplicate) const;
 
 	ELifetimeCondition GetDynamicCondition(FInternalNetRefIndex ObjectIndex, uint16 RepIndex) const;
 	void SetDynamicCondition(FInternalNetRefIndex ObjectIndex, uint16 RepIndex, ELifetimeCondition Condition);

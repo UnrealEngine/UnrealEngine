@@ -33,7 +33,7 @@ bool FModelValidatorONNX::ValidateModel(TConstArrayView<uint8> InputModel) const
 	}
 	catch (onnx::checker::ValidationError& e)
 	{
-		UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Input model is invalid : %s."), ANSI_TO_TCHAR(e.what()));
+		UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Input model is invalid : %ls.", ANSI_TO_TCHAR(e.what()));
 		return false;
 	}
 #endif
@@ -50,7 +50,7 @@ bool FModelOptimizerBase::IsModelValid(TConstArrayView<uint8> ModelToValidate)
 		check(Validator.IsValid());
 		if (!Validator->ValidateModel(ModelToValidate))
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Model validator '%s' detected an error."), *(Validator->GetName()));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Model validator '%ls' detected an error.", *(Validator->GetName()));
 			bIsModelValid = false;
 		}
 	}
@@ -61,7 +61,7 @@ bool FModelOptimizerBase::ApplyAllPassesAndValidations(TArray<uint8>& OptimizedM
 {
 	if (!IsModelValid(OptimizedModel))
 	{
-		UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Model is not valid."));
+		UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Model is not valid.");
 		return false;
 	}
 		
@@ -74,7 +74,7 @@ bool FModelOptimizerBase::ApplyAllPassesAndValidations(TArray<uint8>& OptimizedM
 			
 		if (!Pass->ApplyPass(OptimizedModel))
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Error while executing model optimisation pass '%s'."), *(Pass->GetName()));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Error while executing model optimisation pass '%ls'.", *(Pass->GetName()));
 			return false;
 		}
 
@@ -83,7 +83,7 @@ bool FModelOptimizerBase::ApplyAllPassesAndValidations(TArray<uint8>& OptimizedM
 
 		if (!IsModelValid(OptimizedModel))
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Model validation failed after optimisation pass '%s'."), *(Pass->GetName()));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Model validation failed after optimisation pass '%ls'.", *(Pass->GetName()));
 			return false;
 		}
 	}

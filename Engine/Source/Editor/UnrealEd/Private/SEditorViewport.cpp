@@ -22,7 +22,6 @@
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "MaterialShaderQualitySettings.h"
-#include "RayTracingDebugVisualizationMenuCommands.h"
 #include "GPUSkinCacheVisualizationMenuCommands.h"
 #include "GPUSkinCache.h"
 #include "Widgets/Colors/SComplexGradient.h"
@@ -41,6 +40,8 @@
 #include "ToolMenus.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "Widgets/Input/SButton.h"
+#include "RenderUtils.h"
+#include "TransformGizmoEditorSettings.h"
 
 #define LOCTEXT_NAMESPACE "EditorViewport"
 
@@ -58,19 +59,16 @@ SEditorViewport::SEditorViewport()
 
 SEditorViewport::~SEditorViewport()
 {
-	// Close viewport
-	if( Client.IsValid() )
-	{
-		Client->Viewport = NULL;
-	}
-
 	// Release our reference to the viewport client
 	Client.Reset();
 
 	check( SceneViewport.IsUnique() );
 
-	// This might be removed once ITF viewport interactions become the default, and legacy ones are removed/deactivated - responds to dedicated CVar
-	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsActivated().RemoveAll(this);
+	if (const TStrongObjectPtr<UModeManagerInteractiveToolsContext> ModeManagerInteractiveToolsContext =
+			ModeManagerInteractiveToolsContextWeak.Pin())
+	{
+		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().RemoveAll(this);
+	}
 }
 
 void SEditorViewport::Construct( const FArguments& InArgs )
@@ -97,9 +95,8 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 		Client->VisibilityDelegate.BindSP(this, &SEditorViewport::IsVisible);
 	}
 
-	SceneViewport = MakeShareable( new FSceneViewport( Client.Get(), ViewportWidget ) );
-	Client->Viewport = SceneViewport.Get();
-	ViewportWidget->SetViewportInterface(SceneViewport.ToSharedRef());
+	ensure(Client->Viewport == nullptr);
+	SceneViewport = FSceneViewport::Create(Client, ViewportWidget);
 
 	if ( Client->IsRealtime() )
 	{
@@ -269,28 +266,15 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 		}
 	}
 
-	if (bIsMainViewport)
-	{
-		// We wrap the main editor viewport in the middle of a 3x3 grid in order to restrict aspect ratio for preview platforms that request it.
-		VerticalBox->AddSlot()
-			[
-				SNew(SGlobalPlayWorldActions)
-					[
-						SNew(SEditorViewportGridPanel)
-						.ViewportWidget(ViewportWidget)
-					]
-			];
-	}
-	else
-	{
-		VerticalBox->AddSlot()
-			[
-				SNew(SGlobalPlayWorldActions)
-					[
-						ViewportWidget.ToSharedRef()
-					]
-			];
-	}
+	// We wrap the viewports in the middle of a 3x3 grid in order to restrict aspect ratio for preview platforms that request it or for manual aspect ratio restrictions.
+	VerticalBox->AddSlot()
+		[
+			SNew(SGlobalPlayWorldActions)
+				[
+					SAssignNew(ViewportAspectRatioManager, SEditorViewportGridPanel)
+					.ViewportWidget(ViewportWidget)
+				]
+		];
 	// clang-format on
 	
 	if (TSharedPtr<SWidget> DepthBarWidget = BuildViewportDepthBar())
@@ -319,13 +303,18 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 	// This ensures CachedDPIScale value can be properly retrieved at the right time, once the Widget is fully setup and its parent window can be accessed.
 	GetViewportClient()->RequestUpdateDPIScale();
 
-	// Register the Editor-specific viewport interactions
-	RegisterViewportInteractions();
-
-	// This is used while working with both legacy and ITF interactions. Once ITF is shipped as default AND CVar removed, it might not be needed anymore
-	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsActivated().AddRaw(
-		this, &SEditorViewport::RegisterViewportInteractions
-	);
+	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext =
+			GetModeManagerInteractiveToolsContext())
+	{
+		// GetModeManagerInteractiveToolsContext is virtual, so we store the context as a weak ptr.
+		// This allows us to access it in class destructor
+		ModeManagerInteractiveToolsContextWeak = ModeManagerInteractiveToolsContext;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().AddSP(
+			this, &SEditorViewport::OnRegisterViewportInteractions
+		);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 }
 
 FReply SEditorViewport::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
@@ -356,13 +345,32 @@ void SEditorViewport::Tick( const FGeometry& AllottedGeometry, const double InCu
 {
 	LastTickTime = FPlatformTime::Seconds();
 	
-	if (!bShowDepthBar && Client->SupportsManualOrthographicDepthControl() && Client->IsOrtho() &&
+	if (!bShowDepthBar && Client->IsOrtho() &&
 		(Client->GetOrthographicNearPlaneOverride().IsSet() || Client->GetOrthographicFarPlaneOverride().IsSet()))
 	{
 		bShowDepthBar = true;
 	}
 	
 	bHasSpaceForDepthBar = AllottedGeometry.GetLocalSize().Y >= CVarEditorViewportDepthBarMinSpace.GetValueOnGameThread();
+}
+
+void SEditorViewport::AddOverlayWidget(TSharedRef<SWidget> OverlaidWidget, int32 ZOrder)
+{
+	if (ViewportOverlay.IsValid())
+	{
+		ViewportOverlay->AddSlot(ZOrder)
+		[
+			OverlaidWidget
+		];
+	}
+}
+
+void SEditorViewport::RemoveOverlayWidget(TSharedRef<SWidget> OverlaidWidget)
+{
+	if (ViewportOverlay.IsValid())
+	{
+		ViewportOverlay->RemoveSlot(OverlaidWidget);	
+	}
 }
 
 void SEditorViewport::BindCommands()
@@ -567,6 +575,23 @@ void SEditorViewport::BindCommands()
 		Commands.CycleTransformGizmoCoordSystem,
 		FExecuteAction::CreateSP( this, &SEditorViewport::OnCycleCoordinateSystem )
 		);
+		
+	CommandListRef.MapAction(
+		Commands.IncreaseGizmoSize,
+		FExecuteAction::CreateSP( this, &SEditorViewport::OnIncreaseGizmoSize ),
+		EUIActionRepeatMode::RepeatEnabled
+		);
+		
+	CommandListRef.MapAction(
+		Commands.DecreaseGizmoSize,
+		FExecuteAction::CreateSP( this, &SEditorViewport::OnDecreaseGizmoSize ),
+		EUIActionRepeatMode::RepeatEnabled
+		);
+		
+	CommandListRef.MapAction(
+		Commands.ResetGizmoSize,
+		FExecuteAction::CreateSP( this, &SEditorViewport::OnResetGizmoSize )
+		);
 
 	CommandListRef.MapAction( 
 		Commands.FocusViewportToSelection, 
@@ -657,15 +682,14 @@ void SEditorViewport::BindCommands()
 	MAP_VIEWMODE_ACTION( Commands.WireframeMode, VMI_BrushWireframe );
 	MAP_VIEWMODE_ACTION( Commands.UnlitMode, VMI_Unlit );
 	MAP_VIEWMODE_ACTION( Commands.LitMode, VMI_Lit );
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MAP_VIEWMODE_ACTION( Commands.LitWireframeMode, VMI_Lit_Wireframe);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (IsRayTracingAllowed())
 	{
 		MAP_VIEWMODE_ACTION(Commands.PathTracingMode, VMI_PathTracing);
 		MAP_VIEWMODE_ACTION(Commands.RayTracingDebugMode, VMI_RayTracingDebug);
-
-		const FRayTracingDebugVisualizationMenuCommands& RtDebugCommands = FRayTracingDebugVisualizationMenuCommands::Get();
-		RtDebugCommands.BindCommands(CommandListRef, Client);
 	}
 
 	MAP_VIEWMODE_ACTION( Commands.DetailLightingMode, VMI_Lit_DetailLighting );
@@ -689,9 +713,15 @@ void SEditorViewport::BindCommands()
 	MAP_VIEWMODE_ACTION( Commands.GroupLODColorationMode, VMI_GroupLODColoration);
 	MAP_VIEWMODE_ACTION( Commands.LODColorationMode, VMI_LODColoration );
 	MAP_VIEWMODE_ACTION( Commands.HLODColorationMode, VMI_HLODColoration);
+	MAP_VIEWMODE_ACTION( Commands.GroupStreamingDeficitMode, VMI_StreamingTextureDeficit);
+	MAP_VIEWMODE_ACTION( Commands.StreamingTextureDeficitMode, VMI_StreamingTextureDeficit);
+	MAP_VIEWMODE_ACTION( Commands.StreamingTextureResidencyMode, VMI_StreamingTextureResidency);
+	MAP_VIEWMODE_ACTION( Commands.StreamingMeshLODDeficitMode, VMI_StreamingMeshLODDeficit);
+	MAP_VIEWMODE_ACTION( Commands.StreamingMeshLODResidencyMode, VMI_StreamingMeshLODResidency);
 	MAP_VIEWMODE_ACTION( Commands.VisualizeBufferMode, VMI_VisualizeBuffer );
 	MAP_VIEWMODE_ACTION( Commands.VisualizeNaniteMode, VMI_VisualizeNanite );
 	MAP_VIEWMODE_ACTION( Commands.VisualizeLumenMode, VMI_VisualizeLumen );
+	MAP_VIEWMODE_ACTION( Commands.VisualizeMegaLightsMode, VMI_VisualizeMegaLights );
 	MAP_VIEWMODE_ACTION( Commands.VisualizeSubstrateMode, VMI_VisualizeSubstrate);
 	MAP_VIEWMODE_ACTION( Commands.VisualizeGroomMode, VMI_VisualizeGroom);
 	MAP_VIEWMODE_ACTION( Commands.VisualizeVirtualShadowMapMode, VMI_VisualizeVirtualShadowMap );
@@ -701,7 +731,7 @@ void SEditorViewport::BindCommands()
 
 	MAP_VIEWMODE_ACTION( Commands.VisualizeLWCComplexity, VMI_LWCComplexity);
 
-	if (GEnableGPUSkinCache)
+	if (FGPUSkinCache::IsGPUSkinCacheEnabled(GMaxRHIFeatureLevel))
 	{
 		MAP_VIEWMODE_ACTION(Commands.VisualizeGPUSkinCacheMode, VMI_VisualizeGPUSkinCache);
 		FGPUSkinCacheVisualizationMenuCommands::Get().BindCommands(CommandListRef, Client);
@@ -714,15 +744,19 @@ void SEditorViewport::BindCommands()
 	}
 
 	MAP_VIEWMODEPARAM_ACTION( Commands.TexStreamAccMaterialTextureScaleAll, -1 );
-	for (int32 TextureIndex = 0; TextureIndex < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL; ++TextureIndex)
-	{
-		MAP_VIEWMODEPARAM_ACTION( Commands.TexStreamAccMaterialTextureScaleSingle[TextureIndex], TextureIndex );
-		MAP_VIEWMODEPARAM_ACTION( Commands.RequiredTextureResolutionSingle[TextureIndex], TextureIndex );
-	}
 
-	MAP_VIEWMODE_ACTION( Commands.GeometryInspectionClayMode, VMI_Clay );
-	MAP_VIEWMODE_ACTION( Commands.GeometryInspectionFrontBackFaceMode, VMI_FrontBackFace );
-	MAP_VIEWMODE_ACTION( Commands.GeometryInspectionRandomColorMode, VMI_RandomColor );
+	CommandListRef.MapAction( Commands.GeometryInspectionClayMode, 
+		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::SetGeometryInspectionViewMode, VMI_Clay ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsViewModeEnabled, VMI_Clay ));
+	CommandListRef.MapAction( Commands.GeometryInspectionFrontBackFaceMode, 
+		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::SetGeometryInspectionViewMode, VMI_FrontBackFace ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsViewModeEnabled, VMI_FrontBackFace ));
+	CommandListRef.MapAction( Commands.GeometryInspectionRandomColorMode, 
+		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::SetGeometryInspectionViewMode, VMI_RandomColor ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsViewModeEnabled, VMI_RandomColor ));
 	CommandListRef.MapAction( Commands.GeometryInspectionZebraHorizontalMode,
 		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::SetZebraViewMode, true ),
 		FCanExecuteAction(),
@@ -732,16 +766,46 @@ void SEditorViewport::BindCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsZebraViewModeEnabled, false ) );
 	
-	IConsoleVariable* ShowWireframeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GeometryInspection.DrawWireframe"));
-	check(ShowWireframeCVar);
 	CommandListRef.MapAction(
 		Commands.GeometryInspectionShowWireframe,
-		FExecuteAction::CreateLambda([=]()
-		{
-			ShowWireframeCVar->Set(!ShowWireframeCVar->GetBool());
-		}),
-		FCanExecuteAction::CreateLambda([]() { return true; }),
-		FIsActionChecked::CreateLambda([=]() { return ShowWireframeCVar->GetBool(); })
+		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::ToggleGeometryInspectionShowWireframe ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsSetGeometryInspectionShowWireframe )
+	);
+
+	CommandListRef.MapAction(
+		Commands.AllChannelsMask,
+		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::SetChannelMask, EColorChannelMask::All ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsChannelBeingMasked, EColorChannelMask::All )
+	);
+
+	CommandListRef.MapAction(
+		Commands.RedChannelMask,
+		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::SetChannelMask, EColorChannelMask::Red ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsChannelBeingMasked, EColorChannelMask::Red )
+	);
+
+	CommandListRef.MapAction(
+		Commands.GreenChannelMask,
+		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::SetChannelMask, EColorChannelMask::Green ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsChannelBeingMasked, EColorChannelMask::Green )
+	);
+
+	CommandListRef.MapAction(
+		Commands.BlueChannelMask,
+		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::SetChannelMask, EColorChannelMask::Blue ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsChannelBeingMasked, EColorChannelMask::Blue )
+	);
+
+	CommandListRef.MapAction(
+		Commands.AlphaChannelMask,
+		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::SetChannelMask, EColorChannelMask::Alpha ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsChannelBeingMasked, EColorChannelMask::Alpha )
 	);
 
 	BindShowCommands( CommandListRef );
@@ -770,7 +834,7 @@ void SEditorViewport::OnFocusAndClipViewportToSelection()
 
 EVisibility SEditorViewport::OnGetDepthBarVisibility() const
 {
-	if (bHasSpaceForDepthBar && Client->SupportsManualOrthographicDepthControl() && Client->IsOrtho() && bShowDepthBar)
+	if (bHasSpaceForDepthBar && Client->IsOrtho() && bShowDepthBar)
 	{
 		return EVisibility::Visible;
 	}
@@ -1172,7 +1236,7 @@ void SEditorViewport::OnCycleCoordinateSystem()
 
 	// parent mode is only supported with new trs gizmos for now
 	int CoordMax = COORD_Parent;
-	if (UEditorInteractiveGizmoManager::UsesNewTRSGizmos())
+	if (UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(Client->GetModeTools()))
 	{
 		CoordMax = UEditorInteractiveGizmoManager::IsExplicitModeEnabled() ? COORD_Max : COORD_Explicit;
 	}
@@ -1183,6 +1247,26 @@ void SEditorViewport::OnCycleCoordinateSystem()
 	}
 
 	Client->SetWidgetCoordSystemSpace( (ECoordSystem)CoordSystemAsInt );
+}
+
+void SEditorViewport::OnIncreaseGizmoSize()
+{
+	UTransformGizmoEditorSettings* GizmoSettings = GetMutableDefault<UTransformGizmoEditorSettings>();
+	const float NewValue = GizmoSettings->GetTransformGizmoAxisMultiplier() + 0.1f;
+	GizmoSettings->SetTransformGizmoAxisMultiplier(NewValue);
+}
+
+void SEditorViewport::OnDecreaseGizmoSize()
+{
+	UTransformGizmoEditorSettings* GizmoSettings = GetMutableDefault<UTransformGizmoEditorSettings>();
+	const float NewValue = FMath::Max(GizmoSettings->GetTransformGizmoAxisMultiplier() - 0.1f, 0.1f);
+	GizmoSettings->SetTransformGizmoAxisMultiplier(NewValue);
+}
+
+void SEditorViewport::OnResetGizmoSize()
+{
+	UTransformGizmoEditorSettings* GizmoSettings = GetMutableDefault<UTransformGizmoEditorSettings>();
+	GizmoSettings->SetTransformGizmoAxisMultiplier(1.0f);
 }
 
 TSharedPtr<SWidget> SEditorViewport::BuildViewportDepthBar()
@@ -1337,6 +1421,22 @@ TSharedPtr<SWidget> SEditorViewport::CreateViewportIndicatorWidget(const TAttrib
 		];
 }
 
+void SEditorViewport::SetAspectRatio(float AspectRatioIn)
+{	
+	ViewportAspectRatioManager->SetAspectRatioConstraint(AspectRatioIn);
+	ViewportAspectRatioManager->SetAspectRatioMode(SEditorViewportGridPanel::EAspectRatioMode::Constrained);
+}
+
+void SEditorViewport::SetUsePlatformAspectRatio()
+{
+	ViewportAspectRatioManager->SetAspectRatioMode(SEditorViewportGridPanel::EAspectRatioMode::Platform);
+}
+
+void SEditorViewport::UnsetAspectRatio()
+{
+	ViewportAspectRatioManager->SetAspectRatioMode(SEditorViewportGridPanel::EAspectRatioMode::Unconstrained);	
+}
+
 bool SEditorViewport::IsPreviewingScreenPercentage() const
 {
 	return Client->IsPreviewingScreenPercentage();
@@ -1390,17 +1490,6 @@ EVisibility SEditorViewport::GetActiveBorderVisibility() const
 	}
 
 	return BaseVisibility;
-}
-
-void SEditorViewport::RegisterViewportInteractions()
-{
-	if (UModeManagerInteractiveToolsContext* InteractiveToolsContext = GetModeManagerInteractiveToolsContext())
-	{
-		if (UViewportInteractionsBehaviorSource* InteractionsBehaviorSource = InteractiveToolsContext->GetViewportInteractionsBehaviorSource())
-		{
-			OnRegisterViewportInteractions(InteractionsBehaviorSource);
-		}
-	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1460,7 +1549,7 @@ EVisibility SEditorViewport::GetCurrentShaderPlatformPreviewTextVisibility() con
 {
 	if (Client->GetWorld() && !GLevelEditorModeTools().IsViewportUIHidden())
 	{
-		return (GEditor && GEditor->IsFeatureLevelPreviewActive()) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
+		return (GEditor && GEditor->IsPreviewPlatformActive()) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
 	}
 	else
 	{

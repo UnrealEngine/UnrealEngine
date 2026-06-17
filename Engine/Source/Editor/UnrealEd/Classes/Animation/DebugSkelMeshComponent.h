@@ -145,7 +145,7 @@ class FDebugSkelMeshSceneProxy : public FSkeletalMeshSceneProxy, public FDebugSk
 {
 public:
 	FDebugSkelMeshSceneProxy(const UDebugSkelMeshComponent* InComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, FLinearColor InWireframeOverlayColor = FLinearColor::White);
-	virtual ~FDebugSkelMeshSceneProxy()	{}
+	virtual ~FDebugSkelMeshSceneProxy()	= default;
 	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
 	SIZE_T GetTypeHash() const override;
 
@@ -164,7 +164,7 @@ class FDebugSkelMeshSceneProxyNanite : public Nanite::FSkinnedSceneProxy, public
 {
 public:
 	FDebugSkelMeshSceneProxyNanite(const Nanite::FMaterialAudit& Materials, const UDebugSkelMeshComponent* InComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, FLinearColor InWireframeOverlayColor = FLinearColor::White);
-	virtual ~FDebugSkelMeshSceneProxyNanite()	{}
+	virtual ~FDebugSkelMeshSceneProxyNanite()	= default;
 	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
 	SIZE_T GetTypeHash() const override;
 

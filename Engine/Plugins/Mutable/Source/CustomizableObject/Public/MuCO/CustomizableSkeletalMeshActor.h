@@ -42,8 +42,6 @@ public:
 	UE_API const UCustomizableSkeletalMeshActorPrivate* GetPrivate() const;
 
 private:
-	UE_API void Init(UCustomizableObjectInstance* Instance);
-	
 	// DEPRECATED
 	UFUNCTION()
 	UE_API void SwitchComponentsMaterials(UCustomizableObjectInstance* Instance);

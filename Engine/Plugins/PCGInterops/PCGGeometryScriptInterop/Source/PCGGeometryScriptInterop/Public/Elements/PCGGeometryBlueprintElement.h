@@ -24,7 +24,7 @@ public:
 	PCGGEOMETRYSCRIPTINTEROP_API UPCGGeometryBlueprintElement();
 
 	UE_DEPRECATED(5.7, "Use Execute_Implementation instead")
-	PCGGEOMETRYSCRIPTINTEROP_API virtual void ExecuteWithContext_Implementation(FPCGContext& InContext, const FPCGDataCollection& Input, FPCGDataCollection& Output) {}
+	virtual void ExecuteWithContext_Implementation(FPCGContext& InContext, const FPCGDataCollection& Input, FPCGDataCollection& Output) {}
 
 	/** Virtual implementation to streamline the creation of a Geometry Script node processing. Do not override this function or Execute if you want to use the streamlined version. */
 	PCGGEOMETRYSCRIPTINTEROP_API virtual void Execute_Implementation(const FPCGDataCollection& Input, FPCGDataCollection& Output) override;

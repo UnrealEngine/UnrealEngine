@@ -71,7 +71,7 @@ public:
 	{
 	}
 
-	virtual ~FAnimNode_SkeletalControlBase() {}
+	virtual ~FAnimNode_SkeletalControlBase() = default;
 
 public:
 #if WITH_EDITORONLY_DATA

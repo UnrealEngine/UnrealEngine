@@ -32,7 +32,7 @@ void FAvaPlayableRemoteControlPresetInfo::Refresh(const URemoteControlPreset* In
 			
 			if (!UE::RCCustomControllers::GetEntitiesControlledByController(InRemoteControlPreset, Controller, TmpControlledEntities))
 			{
-				UE_LOG(LogAvaPlayableRemoteControl, Warning, TEXT("Failed to get controlled entities for controller \"%s\" (id:%s)."),
+				UE_LOGF(LogAvaPlayableRemoteControl, Warning, "Failed to get controlled entities for controller \"%ls\" (id:%ls).",
 					*Controller->DisplayName.ToString(), *Controller->Id.ToString());
 			}
 

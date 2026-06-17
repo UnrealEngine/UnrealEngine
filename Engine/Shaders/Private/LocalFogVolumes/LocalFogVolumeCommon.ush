@@ -17,6 +17,7 @@ struct FLocalFogVolumeGPUInstanceData
 	float3		TranslatedWorlPos;
 	float		UniformScale;
 	float		UniformScaleInv;		// Derived from UniformScale
+	float		StartDistance;
 
 	float		RadialFogExtinction;
 	float		HeightFogExtinction;
@@ -108,6 +109,7 @@ FLocalFogVolumeGPUInstanceData GetLocalFogVolumeGPUInstanceData(uint Index)
 	float3 ZVec = cross(XVec, YVec);
 
 	Data.PreTranslatedInvTransform = float3x3(float3(XVec * Data.UniformScaleInv), float3(YVec * Data.UniformScaleInv), float3(ZVec * Data.UniformScaleInv));
+	Data.StartDistance		= Data1.w;		// Could be 2xfp16
 
 	// Data2
 	float3 Data2X			= UnpackR11G11B10F(asuint(Data2.x));
@@ -128,7 +130,7 @@ FLocalFogVolumeGPUInstanceData GetLocalFogVolumeGPUInstanceData(uint Index)
 	float4 Data2Z			= UnpackRGBA8(asuint(Data2.z));
 	Data.Albedo				= Data2Z.rgb;
 	Data.PhaseG				= Data2Z.a;
-	Data.HeightFogOffset	= Data2.w;
+	Data.HeightFogOffset	= Data2.w;		// Could be 2xfp16
 
 	return Data;
 }
@@ -351,7 +353,8 @@ float4 GetLFVInstanceContribution(
 	float2 TsU = RayIntersectSphere(RayPosU, RayDirU, float4(0.0, 0.0, 0.0, 1.0));
 
 	//Clamp to make sure we only consider intersection in front of the camera
-	TsU = max(LFVGlobalStartDistance.xx * FogInstance.UniformScaleInv, TsU);
+	const float LFVStartDistance = max(LFVGlobalStartDistance, FogInstance.StartDistance);
+	TsU = max(LFVStartDistance * FogInstance.UniformScaleInv, TsU);
 
 	// Clamp the traced distance to the depth buffer and compute world length.
 	float3 ViewToDepthVector = DepthBufferPosU - RayPosU;

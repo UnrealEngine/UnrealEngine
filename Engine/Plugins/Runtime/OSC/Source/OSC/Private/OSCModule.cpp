@@ -13,7 +13,7 @@ namespace UE::OSC
 	{
 		if (!FModuleManager::Get().LoadModule(TEXT("Networking")))
 		{
-			UE_LOG(LogOSC, Error, TEXT("Required module 'Networking' failed to load. OSC service disabled."));
+			UE_LOGF(LogOSC, Error, "Required module 'Networking' failed to load. OSC service disabled.");
 		}
 	}
 } // namespace UE::OSC

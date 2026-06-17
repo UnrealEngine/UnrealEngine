@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewportInteractions/ViewportInteraction.h"
+
+#include "EditorModeManager.h"
 #include "Framework/Commands/InputBindingManager.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
@@ -91,18 +93,6 @@ bool UViewportInteraction::IsMouseLooking() const
 void UViewportInteraction::SetEnabled(bool bInEnabled)
 {
 	bEnabled = bInEnabled;
-
-	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
-	{
-		if (ToolType != NAME_None)
-		{
-			BehaviorSource->SetViewportInteractionActive(ToolType, bEnabled);
-		}
-	}
-	else
-	{
-		UE_LOG(LogTemp,Log,TEXT("Trying to initialize an instance of %s with an invalid UViewportInteractionsBehaviorSource"), *GetClass()->GetName());
-	}
 }
 
 bool UViewportInteraction::IsEnabled() const
@@ -112,7 +102,12 @@ bool UViewportInteraction::IsEnabled() const
 
 FName UViewportInteraction::GetInteractionName() const
 {
-	return InteractionName.IsSet() ? InteractionName.GetValue() : StaticClass()->GetFName();
+	return InteractionName.IsNone() ? StaticClass()->GetFName() : InteractionName;
+}
+
+const TArray<FName>& UViewportInteraction::GetInteractionGroups() const
+{
+	return Groups;
 }
 
 void UViewportInteraction::Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource)
@@ -142,6 +137,16 @@ void UViewportInteraction::BeginDestroy()
 	}
 }
 
+FEditorModeTools* UViewportInteraction::GetModeTools() const
+{
+	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
+	{
+		return BehaviorSource->GetModeTools();
+	}
+
+	return nullptr;
+}
+
 FEditorViewportClient* UViewportInteraction::GetEditorViewportClient() const
 {
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
@@ -150,6 +155,22 @@ FEditorViewportClient* UViewportInteraction::GetEditorViewportClient() const
 	}
 
 	return nullptr;
+}
+
+void UViewportInteraction::SetMouseCursorOverride(EMouseCursor::Type InMouseCursor)
+{
+	if (UViewportInteractionsBehaviorSource* Source = GetViewportInteractionsBehaviorSource())
+	{
+		Source->SetMouseCursorOverride(InMouseCursor);
+	}
+}
+
+void UViewportInteraction::ClearMouseCursorOverride()
+{
+	if (UViewportInteractionsBehaviorSource* Source = GetViewportInteractionsBehaviorSource())
+	{
+		Source->ClearMouseCursorOverride();
+	}
 }
 
 void UViewportInteraction::OnUserDefinedChordChanged(const FUICommandInfo& InCommandInfo)
@@ -179,4 +200,20 @@ void UViewportInteraction::RegisterInputBehaviors(TArray<UInputBehavior*> InBeha
 	{
 		RegisterInputBehavior(InputBehavior);
 	}
+}
+
+bool UViewportInteraction::IsCurrentModeSupported(const FEditorModeTools* InModeTools) const
+{
+	if (InModeTools)
+	{
+		for (const FEditorModeID UnsupportedMode : GetUnsupportedModes())
+		{
+			if (InModeTools->IsModeActive(UnsupportedMode))
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
 }

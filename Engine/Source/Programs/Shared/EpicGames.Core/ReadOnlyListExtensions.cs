@@ -94,7 +94,7 @@ namespace EpicGames.Core
 		/// <returns>New list of items</returns>
 		public static List<TOutput> ConvertAll<TInput, TOutput>(this IReadOnlyList<TInput> input, Func<TInput, TOutput> convert)
 		{
-			List<TOutput> outputs = new List<TOutput>(input.Count);
+			List<TOutput> outputs = new(input.Count);
 			for (int idx = 0; idx < input.Count; idx++)
 			{
 				outputs.Add(convert(input[idx]));
@@ -112,7 +112,7 @@ namespace EpicGames.Core
 		public static int FindIndex<T>(this IReadOnlyList<T> list, Predicate<T> predicate)
 		{
 			int foundIndex = -1;
-			for(int idx = 0; idx < list.Count; idx++)
+			for (int idx = 0; idx < list.Count; idx++)
 			{
 				if (predicate(list[idx]))
 				{

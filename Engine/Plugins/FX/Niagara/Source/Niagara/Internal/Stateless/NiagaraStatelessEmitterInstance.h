@@ -78,6 +78,7 @@ public:
 	virtual TConstArrayView<UNiagaraRendererProperties*> GetRenderers() const override;
 	virtual void BindParameters(bool bExternalOnly) override;
 	virtual void UnbindParameters(bool bExternalOnly) override;
+	virtual void RebindParameterCollection(UNiagaraParameterCollectionInstance* OldCollection, UNiagaraParameterCollectionInstance* NewCollection) override;
 	virtual bool ShouldTick() const override;
 	virtual void Tick(float DeltaSeconds) override;
 	// FNiagaraEmitterInstance Impl
@@ -92,7 +93,7 @@ private:
 	void InitEmitterState();
 	void TickEmitterState();
 	void CalculateBounds();
-	void UpdateSimulationData(float DeltaSeconds);
+	void UpdateSimulationData(float DeltaSeconds, bool bForceParametersUpdate);
 
 	void InitSpawnInfos(float InitializationAge);
 	void InitSpawnInfosForLoop(float InitializationAge);

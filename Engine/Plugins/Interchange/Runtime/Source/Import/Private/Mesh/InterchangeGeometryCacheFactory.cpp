@@ -140,7 +140,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 	const IInterchangeMeshPayloadInterface* MeshTranslatorPayloadInterface = Cast<IInterchangeMeshPayloadInterface>(Arguments.Translator);
 	if (!MeshTranslatorPayloadInterface)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Cannot import geometry cache. The translator does not implement IInterchangeMeshPayloadInterface."));
+		UE_LOGF(LogInterchangeImport, Error, "Cannot import geometry cache. The translator does not implement IInterchangeMeshPayloadInterface.");
 		return ImportAssetResult;
 	}
 
@@ -300,7 +300,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 			SceneNode = Cast<const UInterchangeSceneNode>(Node);
 			if (!ensure(SceneNode))
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid mesh reference when importing GeometryCache asset %s."), *AssetName);
+				UE_LOGF(LogInterchangeImport, Warning, "Invalid mesh reference when importing GeometryCache asset %ls.", *AssetName);
 				continue;
 			}
 
@@ -336,7 +336,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 
 		if (!ensure(MeshNode))
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid mesh reference when importing GeometryCache asset %s."), *AssetName);
+			UE_LOGF(LogInterchangeImport, Warning, "Invalid mesh reference when importing GeometryCache asset %ls.", *AssetName);
 			continue;
 		}
 
@@ -405,7 +405,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 
 	if (ValidatedNodes.Num() == 0)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Cannot import geometry cache. No valid mesh to import."));
+		UE_LOGF(LogInterchangeImport, Error, "Cannot import geometry cache. No valid mesh to import.");
 		return ImportAssetResult;
 	}
 
@@ -439,7 +439,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 	{
 		if (!Arguments.ReimportObject)
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Could not create GeometryCache asset %s."), *AssetName);
+			UE_LOGF(LogInterchangeImport, Warning, "Could not create GeometryCache asset %ls.", *AssetName);
 		}
 		return ImportAssetResult;
 	}
@@ -532,7 +532,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 				if (!ensure(OptionalPayLoadKey.IsSet()))
 				{
 					MeshDescriptions.Add({});
-					UE_LOG(LogInterchangeImport, Warning, TEXT("Empty mesh reference payload when importing GeometryCache asset %s."), *AssetName);
+					UE_LOGF(LogInterchangeImport, Warning, "Empty mesh reference payload when importing GeometryCache asset %ls.", *AssetName);
 					continue;
 				}
 
@@ -758,14 +758,14 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Im
 	UObject* GeometryCacheObject = UE::Interchange::FFactoryCommon::AsyncFindObject(GeometryCacheFactoryNode, GetFactoryClass(), Arguments.Parent, Arguments.AssetName);
 	if (!GeometryCacheObject)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Could not import the GeometryCache asset %s because the asset does not exist."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Could not import the GeometryCache asset %ls because the asset does not exist.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
 	UGeometryCache* GeometryCache = Cast<UGeometryCache>(GeometryCacheObject);
 	if (!ensure(GeometryCache))
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Could not cast to GeometryCache asset %s."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Could not cast to GeometryCache asset %ls.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
@@ -800,7 +800,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::En
 	UGeometryCache* GeometryCache = Cast<UGeometryCache>(ExistingAsset);
 	if (!ensure(GeometryCache))
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Could not create GeometryCache asset %s."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Could not create GeometryCache asset %ls.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 

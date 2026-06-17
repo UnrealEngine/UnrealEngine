@@ -27,6 +27,7 @@ namespace UE::Mutable::Private
 		FString DefaultRowName;
 
 		TArray<Ptr<NodeLayout>> Layouts;
+		TArray<FName> RealTimeMorphNames;
 
 		/** */
 		FSourceDataDescriptor SourceDataDescriptor;
@@ -40,7 +41,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeMeshTable() {}
+		~NodeMeshTable() = default;
 
 	private:
 

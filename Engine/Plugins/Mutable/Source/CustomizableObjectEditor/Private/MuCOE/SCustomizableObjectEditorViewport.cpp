@@ -61,14 +61,18 @@ void SCustomizableObjectEditorViewport::Construct(const FArguments& InArgs,
 
 TSharedRef<FEditorViewportClient> SCustomizableObjectEditorViewport::MakeEditorViewportClient()
 {
-	LevelViewportClient = MakeShareable(new FCustomizableObjectEditorViewportClient(TabBodyPtr.Pin()->WeakEditor, PreviewScenePtr.Pin().Get(), SharedThis(this)));
+	FEditorModeTools* ModeTools = nullptr;
+	if (TSharedPtr<ICustomizableObjectInstanceEditor> Editor = TabBodyPtr.Pin()->WeakEditor.Pin())
+	{
+		ModeTools = Editor->GetEditorModeTools();
+	}
+
+	LevelViewportClient = MakeShareable(new FCustomizableObjectEditorViewportClient(TabBodyPtr.Pin()->WeakEditor, ModeTools, PreviewScenePtr.Pin().Get(), SharedThis(this)));
 
 	LevelViewportClient->ViewportType = LVT_Perspective;
 	LevelViewportClient->bSetListenerPosition = false;
 	LevelViewportClient->SetViewLocation(EditorViewportDefs::DefaultPerspectiveViewLocation);
 	LevelViewportClient->SetViewRotation(EditorViewportDefs::DefaultPerspectiveViewRotation);
-
-	SceneViewport = MakeShareable(new FSceneViewport(LevelViewportClient.Get(), ViewportWidget));
 
 	return LevelViewportClient.ToSharedRef();
 }
@@ -349,43 +353,37 @@ void SCustomizableObjectEditorViewportTabBody::Tick(const FGeometry& AllottedGeo
 
 void SCustomizableObjectEditorViewportTabBody::ShowGizmoClipMorph(UCustomizableObjectNodeModifierClipMorph& ClipPlainNode) const
 {
-	if (const TSharedPtr<SWidget> Toolbar = ViewportToolbarTransformWidget.Pin())
-	{
-		Toolbar->SetVisibility(EVisibility::Visible);		
-	}
-
+	SetTransformWidgetVisibility(EVisibility::Visible);
 	LevelViewportClient->ShowGizmoClipMorph(ClipPlainNode);
 }
 
 
 void SCustomizableObjectEditorViewportTabBody::HideGizmoClipMorph() const
 {
-	if (const TSharedPtr<SWidget> Toolbar = ViewportToolbarTransformWidget.Pin())
-	{
-		Toolbar->SetVisibility(EVisibility::Hidden);		
-	}
-
+	SetTransformWidgetVisibility(EVisibility::Hidden);
 	LevelViewportClient->HideGizmoClipMorph();
 }
 
 
 void SCustomizableObjectEditorViewportTabBody::ShowGizmoClipMesh(UCustomizableObjectNode& Node, FTransform* Transform, UObject& ClipMesh, int32 LODIndex, int32 SectionIndex, int32 MaterialSlotIndex) const
 {
+	SetTransformWidgetVisibility(EVisibility::Visible);		
+	LevelViewportClient->ShowGizmoClipMesh(Node, Transform, ClipMesh, LODIndex, SectionIndex, MaterialSlotIndex);
+}
+
+
+void SCustomizableObjectEditorViewportTabBody::SetTransformWidgetVisibility(const EVisibility NewVisibilityState) const
+{
 	if (const TSharedPtr<SWidget> Toolbar = ViewportToolbarTransformWidget.Pin())
 	{
-		Toolbar->SetVisibility(EVisibility::Visible);		
+		Toolbar->SetVisibility(NewVisibilityState);		
 	}
-	
-	LevelViewportClient->ShowGizmoClipMesh(Node, Transform, ClipMesh, LODIndex, SectionIndex, MaterialSlotIndex);
 }
 
 
 void SCustomizableObjectEditorViewportTabBody::HideGizmoClipMesh() const
 {
-	if (const TSharedPtr<SWidget> Toolbar = ViewportToolbarTransformWidget.Pin())
-	{
-		Toolbar->SetVisibility(EVisibility::Hidden);		
-	}
+	SetTransformWidgetVisibility(EVisibility::Hidden);
 	
 	LevelViewportClient->HideGizmoClipMesh();
 }
@@ -401,11 +399,8 @@ void SCustomizableObjectEditorViewportTabBody::ShowGizmoProjector(
 	const FWidgetColorDelegate& WidgetColorDelegate,
 	const FWidgetTrackingStartedDelegate& WidgetTrackingStartedDelegate) const
 {
-	if (const TSharedPtr<SWidget> Toolbar = ViewportToolbarTransformWidget.Pin())
-	{
-		Toolbar->SetVisibility(EVisibility::Visible);		
-	}
-
+	SetTransformWidgetVisibility(EVisibility::Visible);
+	
 	LevelViewportClient->ShowGizmoProjector(WidgetLocationDelegate, OnWidgetLocationChangedDelegate,
 		WidgetDirectionDelegate, OnWidgetDirectionChangedDelegate,
 		WidgetUpDelegate, OnWidgetUpChangedDelegate,
@@ -419,10 +414,7 @@ void SCustomizableObjectEditorViewportTabBody::ShowGizmoProjector(
 
 void SCustomizableObjectEditorViewportTabBody::HideGizmoProjector() const
 {
-	if (const TSharedPtr<SWidget> Toolbar = ViewportToolbarTransformWidget.Pin())
-	{
-		Toolbar->SetVisibility(EVisibility::Hidden);		
-	}
+	SetTransformWidgetVisibility(EVisibility::Hidden);
 	
 	LevelViewportClient->HideGizmoProjector();
 }
@@ -430,10 +422,7 @@ void SCustomizableObjectEditorViewportTabBody::HideGizmoProjector() const
 
 void SCustomizableObjectEditorViewportTabBody::ShowGizmoLight(ULightComponent& SelectedLight) const
 {
-	if (const TSharedPtr<SWidget> Toolbar = ViewportToolbarTransformWidget.Pin())
-	{
-		Toolbar->SetVisibility(EVisibility::Visible);		
-	}
+	SetTransformWidgetVisibility(EVisibility::Visible);
 	
 	LevelViewportClient->ShowGizmoLight(SelectedLight);
 }
@@ -441,10 +430,7 @@ void SCustomizableObjectEditorViewportTabBody::ShowGizmoLight(ULightComponent& S
 
 void SCustomizableObjectEditorViewportTabBody::HideGizmoLight() const
 {
-	if (const TSharedPtr<SWidget> Toolbar = ViewportToolbarTransformWidget.Pin())
-	{
-		Toolbar->SetVisibility(EVisibility::Hidden);		
-	}
+	SetTransformWidgetVisibility(EVisibility::Hidden);
 	
 	LevelViewportClient->HideGizmoLight();
 }

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Text3DGeometryExtensionBase.h"
-#include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DDefaultGeometryExtension.generated.h"
 
 UCLASS(MinimalAPI)
@@ -102,9 +101,19 @@ public:
 	{
 		return PivotVAlignment;
 	}
-	
+
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Geometry")
+	TEXT3D_API void SetCollisionEnabled(ECollisionEnabled::Type InCollisionEnabled);
+
+	UFUNCTION(BlueprintPure, Category = "Text3D|Geometry")
+	ECollisionEnabled::Type GetCollisionEnabled() const
+	{
+		return CollisionEnabled;
+	}
+
 protected:
 	//~ Begin UObject
+	virtual void PostInitProperties() override;
 #if WITH_EDITOR
 	virtual void PostEditUndo() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InEvent) override;
@@ -114,15 +123,18 @@ protected:
 	//~ Begin UText3DGeometryExtensionBase
 	virtual EText3DHorizontalTextAlignment GetGlyphHAlignment() const override;
 	virtual EText3DVerticalTextAlignment GetGlyphVAlignment() const override;
+	virtual ECollisionEnabled::Type GetGlyphCollisionEnabled() const override;
 	virtual const FGlyphMeshParameters* GetGlyphMeshParameters() const override;
 	//~ End UText3DGeometryExtensionBase
 
 	//~ Begin UText3DExtensionBase
+	virtual void PrepareBuild(EText3DRendererFlags InUpdateFlags) override;
 	virtual EText3DExtensionResult PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) override;
 	virtual EText3DExtensionResult PostRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) override;
 	//~ End UText3DExtensionBase
 
 	void OnGeometryOptionsChanged();
+	void OnCollisionEnabledChanged();
 
 	float GetMaxBevel() const;
 	FVector GetPivotOffset() const;
@@ -162,6 +174,9 @@ protected:
 	/** Pivot alignment of each character */
 	UPROPERTY(Getter, Setter, meta=(ValidEnumValues="Bottom"))
 	EText3DVerticalTextAlignment PivotVAlignment = EText3DVerticalTextAlignment::Bottom;
+
+	UPROPERTY(EditAnywhere, Setter, Getter, Category="Geometry", meta=(AllowPrivateAccess = "true"))
+	TEnumAsByte<ECollisionEnabled::Type> CollisionEnabled = ECollisionEnabled::QueryAndPhysics;
 
 private:
 	FGlyphMeshParameters GlyphMeshParameters;

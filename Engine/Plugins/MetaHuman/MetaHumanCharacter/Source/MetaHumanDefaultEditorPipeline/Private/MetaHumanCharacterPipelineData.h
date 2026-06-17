@@ -57,6 +57,8 @@ struct FCharacterPipelineData
 
 	bool bTransferSkinWeights = true;
 	bool bStripSimMesh = false;
+	bool bHideHair = false;
+	bool bForceCards = false;
 };
 
 /** 

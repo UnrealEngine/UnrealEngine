@@ -16,6 +16,7 @@
 #include "MobileBasePassRendering.h"
 #include "RendererModule.h"
 #include "ScenePrivate.h"
+#include "Shadows/CSMSceneExtension.h"
 #include "Containers/AllocatorFixedSizeFreeList.h"
 #include "MaterialShared.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -371,7 +372,7 @@ void FLightPrimitiveInteraction::FlushCachedShadowMapData()
 	{
 		if (bCastShadow && !PrimitiveSceneInfo->Proxy->IsMeshShapeOftenMoving())
 		{
-			TArray<FCachedShadowMapData>* CachedShadowMapDatas = PrimitiveSceneInfo->Scene->GetCachedShadowMapDatas(LightSceneInfo->Id);
+			TArray<FCachedShadowMapData>* CachedShadowMapDatas = PrimitiveSceneInfo->Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDatas(LightSceneInfo->Id);
 
 			if (CachedShadowMapDatas)
 			{
@@ -407,6 +408,8 @@ FExponentialHeightFogSceneInfo::FExponentialHeightFogSceneInfo(uint64 InId, cons
 
 	FogColor = State.InscatteringColorCubemap ? State.InscatteringTextureTint : State.FogInscatteringLuminance;
 	InscatteringColorCubemap = State.InscatteringColorCubemap;
+	SkyLightCaptureAffectsHeightFogRoughness = State.SkyLightCaptureAffectsHeightFogRoughness;
+	SkyLightCaptureAffectsHeightFogStrength = State.SkyLightCaptureAffectsHeightFogStrength;
 	InscatteringColorCubemapAngle = State.InscatteringColorCubemapAngle * (PI / 180.f);
 	FullyDirectionalInscatteringColorDistance = State.FullyDirectionalInscatteringColorDistance;
 	NonDirectionalInscatteringColorDistance = State.NonDirectionalInscatteringColorDistance;
@@ -434,6 +437,12 @@ FExponentialHeightFogSceneInfo::FExponentialHeightFogSceneInfo(uint64 InId, cons
 
 	VolumetricFogStartDistance = State.VolumetricFogStartDistance;
 	VolumetricFogNearFadeInDistance = State.VolumetricFogNearFadeInDistance;
+
+	bEnableFSSS = State.bEnableFSSS;
+	FSSSSceneColorScatteringAmountScale = State.FSSSSceneColorScatteringAmountScale;
+	FSSSSceneColorScatteringAmountPower = State.FSSSSceneColorScatteringAmountPower;
+	FSSSSpreadScale = State.FSSSSpreadScale;
+	FSSSBlurControl = State.FSSSBlurControl;
 
 	SkyAtmosphereAmbientContributionColorScale = State.SkyAtmosphereAmbientContributionColorScale;
 }

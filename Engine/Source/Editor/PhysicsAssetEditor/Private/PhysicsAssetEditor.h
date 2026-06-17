@@ -78,7 +78,7 @@ public:
 	void HandleViewportSelectionChanged(const TArray<FPhysicsAssetEditorSelectedElement>& InSelectedElements);
 
 	/** Repopulates the hierarchy tree view */
-	void RefreshHierachyTree();
+	void RefreshHierarchyTree();
 
 	/** Refreshes the preview viewport */
 	void RefreshPreviewViewport();
@@ -107,9 +107,23 @@ public:
 		return FString(TEXT("Engine/Physics/PhysicsAssetEditor"));
 	}
 
+	/** IPhysicsAssetEditor interface */
+	virtual TArray<int32> GetSelectedBodyIndices() const override;
+	virtual TArray<int32> GetSelectedConstraintIndices() const override;
+
+	virtual void ModifySelection(EPhysicsAssetEditorSelection ElementType, const TArray<int32>& Indices, bool bAddToSelection) override;
+	virtual void ClearSelection() override;
+
 	/** IHasPersonaToolkit interface */
 	virtual TSharedRef<IPersonaToolkit> GetPersonaToolkit() const override { return PersonaToolkit.ToSharedRef(); }
 	virtual void OnClose() override;
+
+	// FAssetEditorToolkit interface
+	virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget, int32 ZOrder = INDEX_NONE) override;
+	virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget) override;
+
+	/** Store the viewport reference for overlay widget forwarding. */
+	void HandleViewportCreated(const TSharedRef<class IPersonaViewport>& InViewport);
 
 	/** FGCObject interface */
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
@@ -136,7 +150,7 @@ public:
 
 	TSharedPtr<ISkeletonTree> GetSkeletonTree() const { return SkeletonTree.ToSharedRef(); }
 
-	void CreateBodiesAndConstraintsForSelectedBones(const EAggCollisionShape::Type InPrimitiveType, const bool bInShouldCreateConstraints);
+	void CreateBodiesAndConstraintsForSelectedBones(const EPhysAssetFitGeomType InGeomType, const bool bInShouldCreateConstraints);
 	void CreateBodiesAndConstraintsForSelectedBones(const FPhysAssetCreateParams& InBodyData);
 
 	/** Reset bone collision for selected or regenerate all bodies if no bodies are selected */
@@ -428,6 +442,9 @@ private:
 
 	/** The persona toolkit */
 	TSharedPtr<IPersonaToolkit> PersonaToolkit;
+
+	/** Viewport for overlay widget forwarding */
+	TSharedPtr<class IPersonaViewport> Viewport;
 
 	/** The current physics asset graph, if any */
 	TWeakPtr<SPhysicsAssetGraph> PhysicsAssetGraph;

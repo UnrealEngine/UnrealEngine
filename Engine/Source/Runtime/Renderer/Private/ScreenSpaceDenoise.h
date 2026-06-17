@@ -221,7 +221,7 @@ public:
 
 
 
-	virtual ~IScreenSpaceDenoiser() {};
+	virtual ~IScreenSpaceDenoiser() = default;
 
 	/** Debug name of the denoiser for draw event. */
 	virtual const TCHAR* GetDebugName() const = 0;

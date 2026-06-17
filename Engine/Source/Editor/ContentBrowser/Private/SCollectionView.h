@@ -48,6 +48,12 @@ struct FKeyEvent;
 struct FPointerEvent;
 struct FSlateBrush;
 
+template<>
+struct TWidgetTypeTraits<class SCollectionView>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * The list view of collections.
  */
@@ -95,11 +101,13 @@ public:
 
 	SLATE_END_ARGS()
 
+	~SCollectionView();
+
 	/** Constructs this widget with InArgs */
 	void Construct( const FArguments& InArgs );
 
 	/** Returns true if there are no collections being presented in this widget. */
-	virtual bool IsEmpty() const;
+	bool IsEmpty();
 
 	/** Selects the specified collections */
 	void SetSelectedCollections(const TArray<FCollectionNameType>& CollectionsToSelect, const bool bEnsureVisible = true);
@@ -328,9 +336,6 @@ private:
 	/** The collection container to view */
 	TSharedPtr<ICollectionContainer> CollectionContainer;
 
-	/** The collection search interface */
-	TSharedPtr<FSourcesSearch> SearchPtr;
-
 	/** The collection external search interface (if any) */
 	TSharedPtr<FSourcesSearch> ExternalSearchPtr;
 
@@ -392,6 +397,9 @@ private:
 	 * We keep a weak pointer to this so we can tell if that drag and drop is still ongoing, and if so, what collections it affects 
 	 */
 	TWeakPtr<class FCollectionDragDropOp> CurrentCollectionDragDropOp;
+
+	/** Delegate handle for the HandleSourceControlProviderChanged function callback */
+	FDelegateHandle SourceControlProviderChangedHandle;
 
 	/** Delegate handle for the HandleSourceControlStateChanged function callback */
 	FDelegateHandle SourceControlStateChangedDelegateHandle;

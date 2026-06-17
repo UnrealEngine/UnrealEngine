@@ -6,7 +6,6 @@
 
 #include "RivermaxFormats.h"
 #include "RivermaxMediaOutput.h"
-#include "RivermaxMediaSource.h"
 #include "RivermaxTypes.h"
 
 struct FGuid;
@@ -31,6 +30,10 @@ namespace UE::RivermaxMediaUtils::Private
 		uint32 PayloadSize = 0;
 	};
 
+	/** ATC LTC timecode DID/SDID per SMPTE ST 291-1. */
+	static constexpr uint8 AncTimecodeDID  = 0x60;
+	static constexpr uint8 AncTimecodeSDID = 0x60;
+
 	/** Maximum payload size in bytes that the plugin can send based on UDP max size and RTP header.  */
 	static constexpr uint32 MaxPayloadSize = 1420;
 
@@ -41,13 +44,11 @@ namespace UE::RivermaxMediaUtils::Private
 	*/
 	static constexpr uint32 MinPayloadSize = 600;
 
-	UE::RivermaxCore::ESamplingType MediaOutputPixelFormatToRivermaxSamplingType(ERivermaxMediaOutputPixelFormat InPixelFormat);
-	UE::RivermaxCore::ESamplingType MediaSourcePixelFormatToRivermaxSamplingType(ERivermaxMediaSourcePixelFormat InPixelFormat);
-	ERivermaxMediaSourcePixelFormat RivermaxPixelFormatToMediaSourcePixelFormat(UE::RivermaxCore::ESamplingType InSamplingType);
-	ERivermaxMediaOutputPixelFormat RivermaxPixelFormatToMediaOutputPixelFormat(UE::RivermaxCore::ESamplingType InSamplingType);
+	UE::RivermaxCore::ESamplingType PixelFormatToRivermaxSamplingType(ERivermaxPixelFormat InPixelFormat);
+	ERivermaxPixelFormat RivermaxSamplingTypeToPixelFormat(UE::RivermaxCore::ESamplingType InSamplingType);
 	UE::RivermaxCore::ERivermaxAlignmentMode MediaOutputAlignmentToRivermaxAlignment(ERivermaxMediaAlignmentMode InAlignmentMode);
 	UE::RivermaxCore::EFrameLockingMode MediaOutputFrameLockingToRivermax(ERivermaxFrameLockingMode InFrameLockingMode);
-	FSourceBufferDesc GetBufferDescription(const FIntPoint& Resolution, ERivermaxMediaSourcePixelFormat InPixelFormat);
+	FSourceBufferDesc GetBufferDescription(const FIntPoint& Resolution, ERivermaxPixelFormat InPixelFormat);
 
 	/**
 	 * Computes the dispatch group count for a 2110 buffer conversion compute shader.
@@ -85,6 +86,12 @@ struct RIVERMAXMEDIA_API FRivermaxMediaVersion
 	enum Type
 	{
 		BeforeCustomVersionAdded = 0,
+
+		// Flat video properties on URivermaxMediaSource moved into FRivermaxVideoStream VideoStream struct.
+		VideoStreamStruct = 1,
+
+		// ANC input stream configuration (AncStreams) added to URivermaxMediaSource.
+		AncTimecodeInput = 2,
 
 		// Add new versions above this comment.
 		VersionPlusOne,

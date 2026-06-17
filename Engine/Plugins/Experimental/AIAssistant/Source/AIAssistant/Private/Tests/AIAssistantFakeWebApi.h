@@ -108,10 +108,18 @@ namespace UE::AIAssistant
 			const FExecutedAsyncFunction& ExecutedAsyncFunction,
 			const FString& ResultJson, bool bResultJsonIsError);
 
+		// Invoke a registered callback.
+		void InvokeCallback(
+			const FString& HandlerId, const FString& ResultJson, bool bResultJsonIsError);
+
 	protected:
 		void ExecuteAsyncFunction(
 			const TCHAR* InstanceName, const TCHAR* FunctionName, const TCHAR* Arguments,
 			const TCHAR* HandlerId) override;
+
+		FString RegisterCallback(
+			TFunction<UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus(
+				UAIAssistantWebJavaScriptResultDelegate::FResult)> Callback) override;
 
 		// If possible, get the value of a result as JSON.  If the value cannot be converted to
 		// JSON return an empty string.
@@ -131,6 +139,7 @@ namespace UE::AIAssistant
 		}
 
 	public:
+		TArray<FString> RegisteredCallbackHandlerIds;
 		TArray<FExecutedAsyncFunction> ExecutedAsyncFunctions;
 
 	public:

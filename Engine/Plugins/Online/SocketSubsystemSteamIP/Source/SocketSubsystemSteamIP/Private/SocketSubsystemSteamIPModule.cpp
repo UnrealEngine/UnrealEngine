@@ -39,17 +39,17 @@ void FSocketSubsystemSteamIPModule::StartupModule()
 		}
 		else
 		{
-			UE_LOG(LogSockets, Error, TEXT("FSocketSubsystemSteamIPModule: Could not initialize SteamSockets, got error: %s"), *Error);
+			UE_LOGF(LogSockets, Error, "FSocketSubsystemSteamIPModule: Could not initialize SteamSockets, got error: %ls", *Error);
 			FSocketSubsystemSteam::Destroy();
 		}
 	}
 	else if (bIsNotEditor)
 	{
-		UE_LOG(LogSockets, Warning, TEXT("FSocketSubsystemSteamIPModule: Steam SDK %s libraries not present at %s or failed to load!"), STEAM_SDK_VER, *SharedModule.GetSteamModulePath());
+		UE_LOGF(LogSockets, Warning, "FSocketSubsystemSteamIPModule: Steam SDK %ls libraries not present at %ls or failed to load!", STEAM_SDK_VER, *SharedModule.GetSteamModulePath());
 	}
 	else
 	{
-		UE_LOG(LogSockets, Log, TEXT("FSocketSubsystemSteamIPModule: Disabled for editor process."));
+		UE_LOGF(LogSockets, Log, "FSocketSubsystemSteamIPModule: Disabled for editor process.");
 	}
 }
 

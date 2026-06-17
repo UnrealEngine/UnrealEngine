@@ -9,15 +9,6 @@ namespace UE::ControlRigEditor
 {
 	const TSharedPtr<SWidget> FAnimDetailsNavigableWidgetRegistry::GetNext(const TSharedRef<SWidget>& OwnerWidget) const
 	{
-		// Lazily cleanup
-		NavigableWidgets.RemoveAll(
-			[](const FNavigableWidget& NavigableWidget)
-			{
-				return 
-					!NavigableWidget.WeakOwner.IsValid() || 
-					!NavigableWidget.WeakNavigableWidget.IsValid();
-			});
-
 		for (auto It = WeakNavigatorToNavigableWidgetMap.CreateIterator(); It; ++It)
 		{
 			if (!(*It).Key.IsValid() || !(*It).Value.IsValid())
@@ -100,37 +91,33 @@ namespace UE::ControlRigEditor
 	void FAnimDetailsNavigableWidgetRegistry::RegisterNavigableWidget(
 		const TSharedRef<SWidget>& InOwnerWidget,
 		const TSharedRef<SWidget>& InNavigableWidget)
-	{
-		NavigableWidgets.Emplace(InOwnerWidget, InNavigableWidget);
-	}
-
-	void FAnimDetailsNavigableWidgetRegistry::UnregisterNavigableWidget(const TSharedRef<SWidget>& InOwnerWidget)
-	{
+	{		
+		// Lazily cleanup
 		NavigableWidgets.RemoveAll(
-			[&InOwnerWidget](const FNavigableWidget& NavigableWidget)
+			[](const FNavigableWidget& NavigableWidget)
 			{
-				return NavigableWidget.WeakOwner == InOwnerWidget;
+				return
+					!NavigableWidget.WeakOwner.IsValid() ||
+					!NavigableWidget.WeakNavigableWidget.IsValid();
 			});
+
+		NavigableWidgets.Emplace(InOwnerWidget, InNavigableWidget);
 	}
 
 	void FAnimDetailsNavigableWidgetRegistry::RegisterNavigatorWidget(
 		const TSharedRef<SWidget>& InNavigatorWidget, 
 		const TSharedRef<SWidget>& InNavigateToWidget)
-	{
-		const bool bNavigableWidgetRegistered = Algo::AnyOf(NavigableWidgets, 
-			[&InNavigateToWidget](const FNavigableWidget& NavigableWidget)
+	{		
+		// Lazily cleanup
+		NavigableWidgets.RemoveAll(
+			[](const FNavigableWidget& NavigableWidget)
 			{
-				return NavigableWidget.WeakOwner == InNavigateToWidget;
+				return
+					!NavigableWidget.WeakOwner.IsValid() ||
+					!NavigableWidget.WeakNavigableWidget.IsValid();
 			});
-		if (ensureMsgf(bNavigableWidgetRegistered, TEXT("Cannot register navigator widget if the navigate to widget is not already registered")))
-		{
-			WeakNavigatorToNavigableWidgetMap.Add(InNavigatorWidget, InNavigateToWidget);
-		}
-	}
 
-	void FAnimDetailsNavigableWidgetRegistry::UnregisterNavigatorWidget(const TSharedRef<SWidget>& InWidget)
-	{
-		WeakNavigatorToNavigableWidgetMap.Remove(InWidget);
+		WeakNavigatorToNavigableWidgetMap.Add(InNavigatorWidget, InNavigateToWidget);
 	}
 
 	FAnimDetailsNavigableWidgetRegistry::FNavigableWidget::FNavigableWidget(

@@ -4,6 +4,7 @@
 #include "MassCommonTypes.h"
 #include "MassCommonFragments.h"
 #include "MassCrowdFragments.h"
+#include "MassDebugger.h"
 #include "MassExecutionContext.h"
 #include "MassRepresentationFragments.h"
 #include "MassEntityManager.h"
@@ -90,13 +91,15 @@ void UMassCrowdServerRepresentationLODProcessor::Execute(FMassEntityManager& Ent
 	if (UE::MassCrowd::bDebugCrowdServerRepresentationLOD)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DebugDisplayLOD)
-		UWorld* World = EntityManager.GetWorld();
-		EntityQuery.ForEachEntityChunk(Context, [this, World](FMassExecutionContext& Context)
+		if (UWorld* DebugDrawingWorld = UE::Mass::Debug::GetDebugDrawWorld(Context))
 		{
-			const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
-			const TConstArrayView<FMassRepresentationLODFragment> RepresentationLODFragments = Context.GetFragmentView<FMassRepresentationLODFragment>();
-			LODCalculator.DebugDisplayLOD(Context, RepresentationLODFragments, LocationList, World);
-		});
+			EntityQuery.ForEachEntityChunk(Context, [this, DebugDrawingWorld](FMassExecutionContext& Context)	
+			{
+				const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
+				const TConstArrayView<FMassRepresentationLODFragment> RepresentationLODFragments = Context.GetFragmentView<FMassRepresentationLODFragment>();
+				LODCalculator.DebugDisplayLOD(Context, RepresentationLODFragments, LocationList, DebugDrawingWorld);
+			});
+		}
 	}
 #endif // WITH_MASSGAMEPLAY_DEBUG
 }

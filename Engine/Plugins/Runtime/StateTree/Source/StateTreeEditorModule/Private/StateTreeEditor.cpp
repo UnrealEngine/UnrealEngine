@@ -269,6 +269,15 @@ void FStateTreeEditor::OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolk
 	HostedToolkit = Toolkit;
 }
 
+void FStateTreeEditor::InitToolMenuContext(FToolMenuContext& MenuContext)
+{
+	IStateTreeEditor::InitToolMenuContext(MenuContext);
+
+	UStateTreeEditorContext* EditorContext = NewObject<UStateTreeEditorContext>();
+	EditorContext->EditorHostInterface = EditorHost;
+	MenuContext.AddObject(EditorContext);
+}
+
 void FStateTreeEditor::OnToolkitHostingFinished(const TSharedRef<IToolkit>& Toolkit)
 {
 	ModeUILayer->OnToolkitHostingFinished(Toolkit);
@@ -325,7 +334,12 @@ TSharedRef<SDockTab> FStateTreeEditor::SpawnTab_SelectionDetails(const FSpawnTab
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 
 	SelectionDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
-	SelectionDetailsView->SetObject(nullptr);
+
+	TArray<UStateTreeState*> SelectedStates;
+	StateTreeViewModel->GetSelectedStates(SelectedStates);
+
+	const TArray<UObject*> SelectedObjects = TArray<UObject*>(SelectedStates);
+	SelectionDetailsView->SetObjects(SelectedObjects);
 
 	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
 		.Label(NSLOCTEXT("StateTreeEditor", "SelectionDetailsTab", "Details"))

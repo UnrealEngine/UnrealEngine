@@ -16,7 +16,7 @@ FMediaStreamSource FMediaStreamSubobjectSchemeHandler::CreateSource(UObject* InO
 
 	if (!IsValid(InOuter))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamSubobjectSchemeHandler::CreateSource"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in FMediaStreamSubobjectSchemeHandler::CreateSource");
 		return Source;
 	}
 
@@ -26,7 +26,7 @@ FMediaStreamSource FMediaStreamSubobjectSchemeHandler::CreateSource(UObject* InO
 
 	if (!Object)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Subobject Path in FMediaStreamSubobjectSchemeHandler::CreateSource [%s]"), *InPath);
+		UE_LOGF(LogMediaStream, Error, "Invalid Subobject Path in FMediaStreamSubobjectSchemeHandler::CreateSource [%ls]", *InPath);
 		return Source;
 	}
 
@@ -39,7 +39,7 @@ UMediaPlayer* FMediaStreamSubobjectSchemeHandler::CreateOrUpdatePlayer(const FMe
 {
 	if (!IsValid(InParams.MediaStream))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamSubobjectSchemeHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in FMediaStreamSubobjectSchemeHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -47,7 +47,7 @@ UMediaPlayer* FMediaStreamSubobjectSchemeHandler::CreateOrUpdatePlayer(const FMe
 
 	if (!IsValid(Subobject))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Subobject in FMediaStreamSubobjectSchemeHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Subobject in FMediaStreamSubobjectSchemeHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 

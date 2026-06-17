@@ -21,6 +21,11 @@ public class UpdateLocalVersion : BuildCommand
 		UnrealBuild UnrealBuild = new UnrealBuild(this);
 		int? ChangelistOverride = ParseParamNullableInt("cl");
 		int? CompatibleChangelistOverride = ParseParamNullableInt("compatiblecl");
+  		// If override is not provided, try to read compatible CL value from p4 if enabled
+		if (!CompatibleChangelistOverride.HasValue && P4Enabled)
+		{
+			CompatibleChangelistOverride = P4Env.CodeChangelist;
+		}
 		string Build = ParseParamValue("Build", null);
 		UnrealBuild.UpdateVersionFiles(ChangelistNumberOverride: ChangelistOverride, CompatibleChangelistNumberOverride: CompatibleChangelistOverride, Build: Build);
 	}

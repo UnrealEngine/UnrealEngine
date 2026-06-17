@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#ifdef _MSC_VER
+    #pragma warning(disable : 4503)
+#endif
+
 #include "riglogic/riglogic/RigLogicImpl.h"
 
 #include "riglogic/TypeDefs.h"
@@ -8,11 +12,11 @@
 #include "riglogic/controls/ControlsFactory.h"
 #include "riglogic/joints/JointsFactory.h"
 #include "riglogic/ml/MachineLearnedBehaviorFactory.h"
+#include "riglogic/psdnet/PSDNetFactory.h"
 #include "riglogic/rbf/RBFBehaviorFactory.h"
-#include "riglogic/rbf/RBFBehaviorOutputInstance.h"
 #include "riglogic/riglogic/ConfigurationSerializer.h"
 #include "riglogic/riglogic/RigInstanceImpl.h"
-#include "riglogic/riglogic/RigMetrics.h"
+#include "riglogic/riglogic/RigMetadata.h"
 #include "riglogic/riglogic/Stats.h"
 #include "riglogic/system/simd/Utils.h"
 #include "riglogic/utils/Extd.h"
@@ -32,49 +36,31 @@
 namespace rl4 {
 
 static RigInstanceImpl* castInstance(RigInstance* instance) {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
     return static_cast<RigInstanceImpl*>(instance);
-}
-
-static RigMetrics::Pointer computeRigMetrics(const dna::Reader* reader, const Configuration& config, MemoryResource* memRes) {
-    RigMetrics::Pointer metrics = UniqueInstance<RigMetrics>::with(memRes).create(memRes);
-    metrics->lodCount = reader->getLODCount();
-    metrics->guiControlCount = reader->getGUIControlCount();
-    metrics->rawControlCount = reader->getRawControlCount();
-    metrics->psdControlCount = reader->getPSDCount();
-    const auto numAttrsPerJoint = (static_cast<std::uint8_t>(config.translationType) +
-                                   static_cast<std::uint8_t>(config.rotationType) +
-                                   static_cast<std::uint8_t>(config.scaleType));
-    metrics->jointAttributeCount = static_cast<std::uint16_t>(reader->getJointCount() * numAttrsPerJoint);
-    metrics->blendShapeCount = reader->getBlendShapeChannelCount();
-    metrics->animatedMapCount = reader->getAnimatedMapCount();
-    metrics->mlControlCount = reader->getMLControlCount();
-    metrics->neuralNetworkCount = reader->getNeuralNetworkCount();
-    metrics->rbfSolverCount = reader->getRBFSolverCount();
-    metrics->rbfControlCount = reader->getRBFPoseControlCount();
-    return metrics;
 }
 
 RigLogic::~RigLogic() = default;
 
 RigLogic* RigLogic::create(const dna::Reader* reader, const Configuration& config, MemoryResource* memRes) {
     const ActiveFeatures activeFeatures = getActiveFeatures(config);
-    auto metrics = computeRigMetrics(reader, config, memRes);
-
-    auto controls = ControlsFactory::create(config, reader, memRes);
-    auto machineLearnedBlendShapes = MachineLearnedBehaviorFactory::create(config, reader, memRes);
-    auto rbfBehavior = RBFBehaviorFactory::create(config, reader, memRes);
-    auto joints = JointsFactory::create(config, reader, controls.get(), memRes);
-    auto blendShapes = BlendShapesFactory::create(config, reader, controls.get(), memRes);
-    auto animatedMaps = AnimatedMapsFactory::create(config, reader, controls.get(), memRes);
+    auto meta = RigMetadata::create(config, reader, memRes, InitializationMethod::Create);
+    auto controls = ControlsFactory::create(config, meta.get(), reader, memRes);
+    auto mlBehavior = MachineLearnedBehaviorFactory::create(config, meta.get(), reader, memRes);
+    auto rbfBehavior = RBFBehaviorFactory::create(config, meta.get(), reader, memRes);
+    auto joints = JointsFactory::create(config, meta.get(), reader, controls.get(), memRes);
+    auto blendShapes = BlendShapesFactory::create(config, meta.get(), reader, controls.get(), memRes);
+    auto animatedMaps = AnimatedMapsFactory::create(config, meta.get(), reader, controls.get(), memRes);
+    // Must be created after controls are registered by the earlier systems
+    auto psds = PSDNetFactory::create(config, meta.get(), reader, controls.get(), memRes);
 
     PolyAllocator<RigLogicImpl> alloc{memRes};
     return alloc.newObject(config,
                            activeFeatures,
-                           std::move(metrics),
+                           std::move(meta),
                            std::move(controls),
-                           std::move(machineLearnedBlendShapes),
+                           std::move(mlBehavior),
                            std::move(rbfBehavior),
+                           std::move(psds),
                            std::move(joints),
                            std::move(blendShapes),
                            std::move(animatedMaps),
@@ -82,7 +68,6 @@ RigLogic* RigLogic::create(const dna::Reader* reader, const Configuration& confi
 }
 
 void RigLogic::destroy(RigLogic* instance) {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
     auto ptr = static_cast<RigLogicImpl*>(instance);
     PolyAllocator<RigLogicImpl> alloc{ptr->getMemoryResource()};
     alloc.deleteObject(ptr);
@@ -95,29 +80,34 @@ RigLogic* RigLogic::restore(BoundedIOStream* source, MemoryResource* memRes) {
 
     Configuration config;
     archive >> config;
+    archive.setUserData(&config);
 
     const ActiveFeatures activeFeatures = getActiveFeatures(config);
 
-    RigMetrics::Pointer metrics = UniqueInstance<RigMetrics>::with(memRes).create(memRes);
-    archive >> *metrics;
+    RigMetadata::Pointer meta = UniqueInstance<RigMetadata>::with(memRes).create(memRes, InitializationMethod::Restore);
+    archive >> *meta;
 
-    auto controls = ControlsFactory::create(config, *metrics, memRes);
-    auto machineLearnedBehavior = MachineLearnedBehaviorFactory::create(config, *metrics, memRes);
-    auto rbfBehavior = RBFBehaviorFactory::create(config, *metrics, memRes);
-    auto joints = JointsFactory::create(config, *metrics, memRes);
-    auto blendShapes = BlendShapesFactory::create(config, *metrics, memRes);
-    auto animatedMaps = AnimatedMapsFactory::create(config, *metrics, memRes);
+    auto controls = ControlsFactory::create(config, meta.get(), memRes);
+    auto mlBehavior = MachineLearnedBehaviorFactory::create(config, meta.get(), memRes);
+    auto rbfBehavior = RBFBehaviorFactory::create(config, meta.get(), memRes);
+    auto joints = JointsFactory::create(config, meta.get(), memRes);
+    auto blendShapes = BlendShapesFactory::create(config, meta.get(), memRes);
+    auto animatedMaps = AnimatedMapsFactory::create(config, meta.get(), memRes);
+    auto psds = PSDNetFactory::create(config, meta.get(), memRes);
 
     terse::VirtualSerializerProxy<AnimatedMaps> animatedMapsProxy{animatedMaps.get()};
     terse::VirtualSerializerProxy<BlendShapes> blendShapesProxy{blendShapes.get()};
+    terse::VirtualSerializerProxy<PSDNet> psdNetProxy{psds.get()};
 
-    archive >> *controls >> *machineLearnedBehavior >> *rbfBehavior >> *joints >> blendShapesProxy >> animatedMapsProxy;
+    archive >> *controls >> *mlBehavior >> *rbfBehavior >> psdNetProxy >> *joints >> blendShapesProxy >> animatedMapsProxy;
+
     return alloc.newObject(config,
                            activeFeatures,
-                           std::move(metrics),
+                           std::move(meta),
                            std::move(controls),
-                           std::move(machineLearnedBehavior),
+                           std::move(mlBehavior),
                            std::move(rbfBehavior),
+                           std::move(psds),
                            std::move(joints),
                            std::move(blendShapes),
                            std::move(animatedMaps),
@@ -126,10 +116,11 @@ RigLogic* RigLogic::restore(BoundedIOStream* source, MemoryResource* memRes) {
 
 RigLogicImpl::RigLogicImpl(const Configuration& config_,
                            ActiveFeatures activeFeatures_,
-                           RigMetrics::Pointer metrics_,
+                           RigMetadata::Pointer meta_,
                            Controls::Pointer controls_,
                            MachineLearnedBehavior::Pointer machineLearnedBehavior_,
                            RBFBehavior::Pointer rbfBehavior_,
+                           PSDNet::Pointer psds_,
                            Joints::Pointer joints_,
                            BlendShapes::Pointer blendShapes_,
                            AnimatedMaps::Pointer animatedMaps_,
@@ -137,10 +128,11 @@ RigLogicImpl::RigLogicImpl(const Configuration& config_,
     memRes{memRes_},
     config{config_},
     activeFeatures{activeFeatures_},
-    metrics{std::move(metrics_)},
+    meta{std::move(meta_)},
     controls{std::move(controls_)},
     machineLearnedBehavior{std::move(machineLearnedBehavior_)},
     rbfBehavior{std::move(rbfBehavior_)},
+    psds{std::move(psds_)},
     joints{std::move(joints_)},
     blendShapes{std::move(blendShapes_)},
     animatedMaps{std::move(animatedMaps_)} {
@@ -150,15 +142,11 @@ void RigLogicImpl::dump(BoundedIOStream* destination) const {
     terse::BinaryOutputArchive<BoundedIOStream> archive{destination};
     terse::VirtualSerializerProxy<AnimatedMaps> animatedMapsProxy{animatedMaps.get()};
     terse::VirtualSerializerProxy<BlendShapes> blendShapesProxy{blendShapes.get()};
+    terse::VirtualSerializerProxy<PSDNet> psdNetProxy{psds.get()};
+    archive.setUserData(const_cast<Configuration*>(&config));
     // *INDENT-OFF*
-    archive << config
-            << *metrics
-            << *controls
-            << *machineLearnedBehavior
-            << *rbfBehavior
-            << *joints
-            << blendShapesProxy
-            << animatedMapsProxy;
+    archive << config << *meta << *controls << *machineLearnedBehavior << *rbfBehavior << psdNetProxy << *joints
+            << blendShapesProxy << animatedMapsProxy;
     // *INDENT-ON*
 }
 
@@ -166,20 +154,22 @@ const Configuration& RigLogicImpl::getConfiguration() const {
     return config;
 }
 
-const RigMetrics& RigLogicImpl::getRigMetrics() const {
-    return *metrics;
+RigMetadata* RigLogicImpl::getRigMetadata() const {
+    return meta.get();
 }
 
 std::uint16_t RigLogicImpl::getLODCount() const {
-    return metrics->lodCount;
+    return meta->lodCount;
 }
 
 ConstArrayView<std::uint16_t> RigLogicImpl::getRBFSolverIndicesForLOD(std::uint16_t lod) const {
     return rbfBehavior->getSolverIndicesForLOD(lod);
 }
 
-ConstArrayView<std::uint32_t> RigLogicImpl::getNeuralNetworkIndicesForLOD(std::uint16_t lod) const {
-    return machineLearnedBehavior->getNeuralNetworkIndicesForLOD(lod);
+ConstArrayView<std::uint16_t> RigLogicImpl::getMLOperationIndicesForLOD(std::uint16_t lod,
+                                                                        std::uint16_t mlTypeIndex,
+                                                                        std::uint16_t mlOperationSetIndex) const {
+    return machineLearnedBehavior->getMLOperationIndicesForLOD(lod, mlTypeIndex, mlOperationSetIndex);
 }
 
 ConstArrayView<std::uint16_t> RigLogicImpl::getBlendShapeChannelIndicesForLOD(std::uint16_t lod) const {
@@ -206,12 +196,16 @@ std::uint16_t RigLogicImpl::getJointGroupCount() const {
     return joints->getJointGroupCount();
 }
 
-std::uint16_t RigLogicImpl::getNeuralNetworkCount() const {
-    return metrics->neuralNetworkCount;
+std::uint16_t RigLogicImpl::getRBFSolverCount() const {
+    return meta->rbfSolverCount;
 }
 
-std::uint16_t RigLogicImpl::getRBFSolverCount() const {
-    return metrics->rbfSolverCount;
+std::uint16_t RigLogicImpl::getTwistCount() const {
+    return meta->twistCount;
+}
+
+std::uint16_t RigLogicImpl::getSwingCount() const {
+    return meta->swingCount;
 }
 
 std::uint16_t RigLogicImpl::getMeshCount() const {
@@ -222,22 +216,33 @@ std::uint16_t RigLogicImpl::getMeshRegionCount(std::uint16_t meshIndex) const {
     return machineLearnedBehavior->getMeshRegionCount(meshIndex);
 }
 
-ConstArrayView<std::uint16_t> RigLogicImpl::getNeuralNetworkIndices(std::uint16_t meshIndex, std::uint16_t regionIndex) const {
-    return machineLearnedBehavior->getNeuralNetworkIndices(meshIndex, regionIndex);
+std::uint16_t RigLogicImpl::getMLTypeCount() const {
+    return meta->mlTypeCount;
+}
+
+std::uint16_t RigLogicImpl::getMLOperationSetCount(std::uint16_t mlTypeIndex) const {
+    return machineLearnedBehavior->getMLOperationSetCount(mlTypeIndex);
+}
+
+std::uint16_t RigLogicImpl::getMLOperationCount(std::uint16_t mlTypeIndex, std::uint16_t mlOperationSetIndex) const {
+    return machineLearnedBehavior->getMLOperationCount(mlTypeIndex, mlOperationSetIndex);
 }
 
 ControlsInputInstance::Pointer RigLogicImpl::createControlsInstance(MemoryResource* instanceMemRes) const {
     return controls->createInstance(instanceMemRes);
 }
 
-MachineLearnedBehaviorOutputInstance::Pointer RigLogicImpl::createMachineLearnedBehaviorInstance(MemoryResource* instanceMemRes)
-const {
+MachineLearnedBehaviorOutputInstance::Pointer RigLogicImpl::createMachineLearnedBehaviorInstance(
+    MemoryResource* instanceMemRes) const {
     return machineLearnedBehavior->createInstance(instanceMemRes);
 }
 
-RBFBehaviorOutputInstance::Pointer RigLogicImpl::createRBFBehaviorInstance(MemoryResource* instanceMemRes)
-const {
+RBFBehaviorOutputInstance::Pointer RigLogicImpl::createRBFBehaviorInstance(MemoryResource* instanceMemRes) const {
     return rbfBehavior->createInstance(instanceMemRes);
+}
+
+PSDNetOutputInstance::Pointer RigLogicImpl::createPSDNetInstance(MemoryResource* instanceMemRes) const {
+    return psds->createInstance(instanceMemRes);
 }
 
 JointsOutputInstance::Pointer RigLogicImpl::createJointsInstance(MemoryResource* instanceMemRes) const {
@@ -262,24 +267,24 @@ void RigLogicImpl::mapRawToGUIControls(RigInstance* instance) const {
     controls->mapRawToGUI(pRigInstance->getControlsInputInstance());
 }
 
-void RigLogicImpl::calculateControls(RigInstance* instance) const {
-    auto pRigInstance = castInstance(instance);
-    controls->calculate(pRigInstance->getControlsInputInstance(), pRigInstance->getLOD());
-}
-
-void RigLogicImpl::calculateMachineLearnedBehaviorControls(RigInstance* instance) const {
+void RigLogicImpl::calculateMLControls(RigInstance* instance) const {
     auto pRigInstance = castInstance(instance);
     machineLearnedBehavior->calculate(pRigInstance->getControlsInputInstance(),
                                       pRigInstance->getMachineLearnedBehaviorOutputInstance(),
                                       pRigInstance->getLOD());
 }
 
-void RigLogicImpl::calculateMachineLearnedBehaviorControls(RigInstance* instance, std::uint16_t neuralNetIndex) const {
+void RigLogicImpl::calculateMLControls(RigInstance* instance,
+                                       std::uint16_t mlTypeIndex,
+                                       std::uint16_t mlOperationSetIndex,
+                                       std::uint16_t mlOperationIndex) const {
     auto pRigInstance = castInstance(instance);
     machineLearnedBehavior->calculate(pRigInstance->getControlsInputInstance(),
                                       pRigInstance->getMachineLearnedBehaviorOutputInstance(),
                                       pRigInstance->getLOD(),
-                                      neuralNetIndex);
+                                      mlTypeIndex,
+                                      mlOperationSetIndex,
+                                      mlOperationIndex);
 }
 
 void RigLogicImpl::calculateRBFControls(RigInstance* instance) const {
@@ -295,6 +300,14 @@ void RigLogicImpl::calculateRBFControls(RigInstance* instance, std::uint16_t sol
                            pRigInstance->getRBFBehaviorOutputInstance(),
                            pRigInstance->getLOD(),
                            solverIndex);
+}
+
+void RigLogicImpl::calculatePSDControls(RigInstance* instance) const {
+    auto pRigInstance = castInstance(instance);
+    auto inputInstance = pRigInstance->getControlsInputInstance();
+    auto outputInstance = pRigInstance->getPSDNetOutputInstance();
+    auto lod = pRigInstance->getLOD();
+    psds->calculate(inputInstance, outputInstance, lod);
 }
 
 void RigLogicImpl::calculateJoints(RigInstance* instance) const {
@@ -325,9 +338,9 @@ void RigLogicImpl::calculateAnimatedMaps(RigInstance* instance) const {
 }
 
 void RigLogicImpl::calculate(RigInstance* instance) const {
-    calculateMachineLearnedBehaviorControls(instance);
+    calculateMLControls(instance);
     calculateRBFControls(instance);
-    calculateControls(instance);
+    calculatePSDControls(instance);
     calculateJoints(instance);
     calculateBlendShapes(instance);
     calculateAnimatedMaps(instance);
@@ -338,8 +351,16 @@ void RigLogicImpl::collectCalculationStats(const RigInstance* instance, Stats* s
     stats->calculationType = activeFeatures.calculationType;
     stats->floatingPointType = activeFeatures.floatingPointType;
     stats->rbfSolverCount = static_cast<std::uint16_t>(rbfBehavior->getSolverIndicesForLOD(lod).size());
-    stats->neuralNetworkCount = static_cast<std::uint16_t>(machineLearnedBehavior->getNeuralNetworkIndicesForLOD(lod).size());
-    stats->psdCount = static_cast<std::uint16_t>(controls->getPSDIndicesForLOD(lod).size());
+    stats->mlOperationCount = {};
+    for (std::uint16_t mlTypeIndex = {}; mlTypeIndex < meta->mlTypeCount; ++mlTypeIndex) {
+        const auto mlOperationSetCount = machineLearnedBehavior->getMLOperationSetCount(mlTypeIndex);
+        for (std::uint16_t mlOperationSetIndex = {}; mlOperationSetIndex < mlOperationSetCount; ++mlOperationSetIndex) {
+            const auto mlOperationIndicesForLOD =
+                machineLearnedBehavior->getMLOperationIndicesForLOD(lod, mlTypeIndex, mlOperationSetIndex);
+            stats->mlOperationCount = static_cast<std::uint16_t>(stats->mlOperationCount + mlOperationIndicesForLOD.size());
+        }
+    }
+    stats->psdCount = static_cast<std::uint16_t>(psds->getPSDOutputIndicesForLOD(lod).size());
     stats->blendShapeChannelCount = static_cast<std::uint16_t>(blendShapes->getBlendShapeChannelIndicesForLOD(lod).size());
     stats->animatedMapCount = static_cast<std::uint16_t>(animatedMaps->getAnimatedMapIndicesForLOD(lod).size());
     stats->jointCount = static_cast<std::uint16_t>(joints->getJointIndicesForLOD(lod).size());

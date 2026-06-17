@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "AlphaBlend.h"
-#include "Module/ModuleHandle.h"
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "TraitCore/Trait.h"
@@ -32,9 +31,6 @@ struct FMotionMatchingTrait : FAdditiveTrait, IUpdate, IEvaluate, IGarbageCollec
 #if WITH_EDITOR
 		bool bIsPostEvaluateBeingCalled = true;
 #endif // WITH_EDITOR
-
-		void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
-		void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 	};
 
 	// IUpdate impl

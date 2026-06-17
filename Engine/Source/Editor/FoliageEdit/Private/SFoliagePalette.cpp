@@ -216,7 +216,6 @@ void SFoliagePalette::Construct(const FArguments& InArgs)
 	bItemsNeedRebuild = false;
 	bIsUneditableFoliageTypeSelected = false;
 	bIsRebuildTimerRegistered = false;
-	bIsRefreshTimerRegistered = false;
 
 	FoliageEditMode = InArgs._FoliageEdMode;
 
@@ -447,16 +446,6 @@ void SFoliagePalette::UpdatePalette(bool bRebuildItems)
 
 		// widget view needs to be refreshed immediately since it's possibly invalid and can't participate in layouting
 		RefreshActivePaletteViewWidget();
-	}
-}
-
-void SFoliagePalette::RefreshPalette()
-{
-	// Do not register the refresh timer if we're pending a rebuild; rebuild should cause the palette to refresh
-	if (!bIsRefreshTimerRegistered && !bIsRebuildTimerRegistered)
-	{
-		bIsRefreshTimerRegistered = true;
-		RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SFoliagePalette::RefreshPaletteItems));
 	}
 }
 
@@ -1329,9 +1318,6 @@ bool SFoliagePalette::CanSelectInstances() const
 TSharedRef<ITableRow> SFoliagePalette::GenerateTile(FFoliagePaletteItemModelPtr Item, const TSharedRef<STableViewBase>& OwnerTable)
 {
 	return SNew(SFoliagePaletteItemTile, OwnerTable, Item);
-
-	// Refresh the palette to ensure that thumbnails are correct
-	RefreshPalette();
 }
 
 float SFoliagePalette::GetScaledThumbnailSize() const
@@ -1559,18 +1545,6 @@ EActiveTimerReturnType SFoliagePalette::UpdatePaletteItems(double InCurrentTime,
 	RefreshActivePaletteViewWidget();
 
 	bIsRebuildTimerRegistered = false;
-	return EActiveTimerReturnType::Stop;
-}
-
-EActiveTimerReturnType SFoliagePalette::RefreshPaletteItems(double InCurrentTime, float InDeltaTime)
-{
-	// Do not refresh the palette if we're waiting on a rebuild
-	if (!bItemsNeedRebuild)
-	{
-		RefreshActivePaletteViewWidget();
-	}
-
-	bIsRefreshTimerRegistered = false;
 	return EActiveTimerReturnType::Stop;
 }
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -15,6 +16,7 @@ namespace UnrealGameSync
 
 		private string _cueBannerValue = String.Empty;
 
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public string CueBanner
 		{
 			get => _cueBannerValue;

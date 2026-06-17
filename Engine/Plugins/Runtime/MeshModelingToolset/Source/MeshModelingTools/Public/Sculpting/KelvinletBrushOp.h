@@ -236,15 +236,10 @@ public:
 	
 	/** Amount of falloff to apply */
 	UPROPERTY(EditAnywhere, Category = KelvinGrabBrush, meta = (DisplayName = "Falloff", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
-	float Falloff = 0.1;
-
-	/** Depth of Brush into surface along view ray */
-	UPROPERTY(EditAnywhere, Category = KelvinGrabBrush, meta = (UIMin = "-0.5", UIMax = "0.5", ClampMin = "-1.0", ClampMax = "1.0"))
-	float Depth = 0;
+	float Falloff = 0.1f;
 
 	// these get routed into the Stamp
 	virtual float GetFalloff() override { return Falloff; }
-	virtual float GetDepth() override { return Depth; }
 };
 
 class FPullKelvinletBrushOp : public  FBaseKelvinletBrushOp
@@ -258,7 +253,7 @@ public:
 
 		// compute the displacement vector in the local frame of the stamp
 		FVector3d Force = Stamp.LocalFrame.ToFrameVector(Stamp.LocalFrame.Origin - Stamp.PrevLocalFrame.Origin);
-		Size *= 0.6;
+		Size *= 0.6f;
 
 		FLaplacianPullKelvinlet LaplacianPullKelvinlet(Force, Size, Mu, Nu);
 		FBiLaplacianPullKelvinlet BiLaplacianPullKelvinlet(Force, Size, Mu, Nu);
@@ -292,13 +287,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = KelvinSharpGrabBrush, meta = (DisplayName = "Falloff", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float Falloff = 0.5;
 
-	/** Depth of Brush into surface along view ray */
-	UPROPERTY(EditAnywhere, Category = KelvinSharpGrabBrush, meta = (UIMin = "-0.5", UIMax = "0.5", ClampMin = "-1.0", ClampMax = "1.0"))
-	float Depth = 0;
-
 	// these get routed into the Stamp
 	virtual float GetFalloff() override { return Falloff; }
-	virtual float GetDepth() override { return Depth; }
 };
 
 class FSharpPullKelvinletBrushOp : public  FBaseKelvinletBrushOp
@@ -550,7 +540,7 @@ public:
 
 	};
 
-	~FKelvinletBrushOp() {}
+	~FKelvinletBrushOp() = default;
 
 public:
 	const FDynamicMesh3* Mesh;

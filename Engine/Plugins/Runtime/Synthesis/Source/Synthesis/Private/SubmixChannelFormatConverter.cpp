@@ -146,7 +146,7 @@ namespace Audio
 	
 		if (ChannelMap.Num() != ExpectedChannelMapSize)
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Unexpected channel map size of %d. Expected %d"), ChannelMap.Num(), ExpectedChannelMapSize);
+			UE_LOGF(LogSynthesis, Error, "Unexpected channel map size of %d. Expected %d", ChannelMap.Num(), ExpectedChannelMapSize);
 			return false;
 		}
 
@@ -236,7 +236,7 @@ namespace Audio
 		// Check valid frame count;
 		if (InNumFramesPerCall < 1)
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Invalid number of frames per call [%d]"), InNumFramesPerCall);
+			UE_LOGF(LogSynthesis, Error, "Invalid number of frames per call [%d]", InNumFramesPerCall);
 			return TUniquePtr<FSimpleRouter>();
 		}
 
@@ -245,7 +245,7 @@ namespace Audio
 
 		if (InputChannelTypeSet.Num() != InInputChannelTypes.Num())
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Input channel type contains duplicate values."));
+			UE_LOGF(LogSynthesis, Error, "Input channel type contains duplicate values.");
 			return TUniquePtr<FSimpleRouter>();
 		}
 
@@ -253,7 +253,7 @@ namespace Audio
 
 		if (OutputChannelTypeSet.Num() != InOutputChannelTypes.Num())
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Output channel type contains duplicate values."));
+			UE_LOGF(LogSynthesis, Error, "Output channel type contains duplicate values.");
 			return TUniquePtr<FSimpleRouter>();
 		}
 
@@ -439,7 +439,7 @@ namespace Audio
 				else
 				{
 					// This likely means audio gets dropped instead of mixed. 
-					UE_LOG(LogSynthesis, Warning, TEXT("Unable to match input channel [%s] to output channel"), EAudioMixerChannel::ToString(InInputChannelTypes[InputChannelIndex]));
+					UE_LOGF(LogSynthesis, Warning, "Unable to match input channel [%ls] to output channel", EAudioMixerChannel::ToString(InInputChannelTypes[InputChannelIndex]));
 				}
 			}
 
@@ -551,19 +551,19 @@ namespace Audio
 	{
 		if (InInputChannelTypes.Num() < 1)
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Invalid input format channel count (%d). Must be greater than zero"), InInputChannelTypes.Num());
+			UE_LOGF(LogSynthesis, Error, "Invalid input format channel count (%d). Must be greater than zero", InInputChannelTypes.Num());
 			return TUniquePtr<FSimpleUpmixer>(nullptr);
 		}
 
 		if (InOutputChannelTypes.Num() < 1) 
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Invalid output format channel count (%d). Must be greater than zero"), InOutputChannelTypes.Num());
+			UE_LOGF(LogSynthesis, Error, "Invalid output format channel count (%d). Must be greater than zero", InOutputChannelTypes.Num());
 			return TUniquePtr<FSimpleUpmixer>(nullptr);
 		}
 
 		if (InNumFramesPerCall < 1)
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Invalid num frames per call (%d). Must be greater than zero"), InNumFramesPerCall);
+			UE_LOGF(LogSynthesis, Error, "Invalid num frames per call (%d). Must be greater than zero", InNumFramesPerCall);
 			return TUniquePtr<FSimpleUpmixer>(nullptr);
 		}
 

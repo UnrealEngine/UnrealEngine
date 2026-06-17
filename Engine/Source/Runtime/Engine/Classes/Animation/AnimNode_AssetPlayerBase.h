@@ -76,6 +76,15 @@ private:
 #endif
 	
 protected:
+	/** Track whether we have been full weight previously. Reset when we reach 0 weight*/
+	bool bHasBeenFullWeight = false;
+	
+	/** If true, an asset player instance ID has been successfully set */
+	bool bHasValidAssetPlayerInstanceID = false;
+	
+	/** Instance ID for this asset player node. Used to identify concurrently playing instances of the same animation during notify triggering. */
+	uint32 AssetPlayerInstanceID = 0;
+	
 	/** Store data about current marker position when using marker based syncing*/
 	FMarkerTickRecord MarkerTickRecord;
 
@@ -89,10 +98,7 @@ protected:
 	
 	/** Previous frame InternalTimeAccumulator value and effective delta time leading into the current frame */
 	FDeltaTimeRecord DeltaTimeRecord;
-
-	/** Track whether we have been full weight previously. Reset when we reach 0 weight*/
-	bool bHasBeenFullWeight = false;
-
+	
 	/** Get sync parameters for the tick record produced by this asset player */
 	ENGINE_API UE::Anim::FAnimSyncParams GetSyncParams(bool bRequestedInertialization) const;
 };

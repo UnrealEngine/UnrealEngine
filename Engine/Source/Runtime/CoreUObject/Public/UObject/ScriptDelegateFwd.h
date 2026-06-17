@@ -6,6 +6,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "UObject/WeakObjectPtrFwd.h"
 
 struct FNotThreadSafeDelegateMode;
@@ -20,3 +22,5 @@ typedef TMulticastScriptDelegate<> FMulticastScriptDelegate;
 
 typedef TScriptDelegate<FThreadSafeDelegateMode> FTSScriptDelegate;
 typedef TMulticastScriptDelegate<FThreadSafeDelegateMode> FTSMulticastScriptDelegate;
+
+// IWYU pragma: end_exports

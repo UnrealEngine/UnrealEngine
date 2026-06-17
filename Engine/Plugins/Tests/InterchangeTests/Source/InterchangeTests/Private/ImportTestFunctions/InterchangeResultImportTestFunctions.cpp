@@ -14,7 +14,7 @@ UClass* UInterchangeResultImportTestFunctions::GetAssociatedAssetType() const
 }
 
 
-FInterchangeTestFunctionResult UInterchangeResultImportTestFunctions::CheckIfErrorOrWarningWasGenerated(UInterchangeResultsContainer* ResultsContainer, TSubclassOf<UInterchangeResult> ErrorOrWarningClass)
+FInterchangeTestFunctionResult UInterchangeResultImportTestFunctions::CheckIfErrorOrWarningWasGenerated(UInterchangeResultsContainer* ResultsContainer, TSubclassOf<UInterchangeResult> ErrorOrWarningClass, const FString& Message)
 {
 	FInterchangeTestFunctionResult Result;
 
@@ -28,6 +28,12 @@ FInterchangeTestFunctionResult UInterchangeResultImportTestFunctions::CheckIfErr
 			// Note: we can do this while iterating through results, because UInterchangeResultsContainer::GetResults passes the array by value,
 			// for thread-safety purposes.
 			ResultsContainer->RemoveResult(ResultObject);
+
+			const FString ResultMessage = ResultObject->GetText().ToString();
+			if (!Message.IsEmpty() && ResultMessage != Message)
+			{
+				Result.AddError(FString::Printf(TEXT("Expected '%s' error message text, found '%s'."), *Message, *ResultMessage));
+			}
 		}
 	}
 

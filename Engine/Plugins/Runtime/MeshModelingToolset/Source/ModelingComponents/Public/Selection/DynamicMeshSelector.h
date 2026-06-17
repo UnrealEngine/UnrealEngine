@@ -11,6 +11,7 @@
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
 #include "DynamicMesh/DynamicMeshChangeTracker.h"
 #include "TransformTypes.h"
+#include "Parameterization/MeshDijkstra.h"
 
 #define UE_API MODELINGCOMPONENTS_API
 
@@ -111,6 +112,12 @@ public:
 		FGeometrySelectionUpdateResult& ResultOut 
 	) override;
 
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
+	UE_API virtual void UpdateSoftSelection(FGeometrySelection& Selection, const FUpdateSoftSelectionConfig& InSoftSelectionConfig) override;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	UE_API virtual bool ConvertSelection(const FGeometrySelection& FromSelectionIn, FGeometrySelection& ToSelectionOut, const UE::Geometry::EEnumerateSelectionConversionParams ConversionParams) override;
 
 	virtual FTransform GetLocalToWorldTransform() const
 	{
@@ -194,6 +201,25 @@ protected:
 	UE_API void UpdateGroupEdgeSegmentTree();
 	UE_API const UE::Geometry::FSegmentTree3* GetGroupEdgeSpatial();
 
+	//
+	// PathFinder will be built on-demand if surface-based soft selection is enabled
+	//
+	TPimplPtr<UE::Geometry::TMeshDijkstra<FDynamicMesh3>> PathFinder;
+
+	//
+	// CachedVolumeDistanceToSelection caches the Euclidean distance from each mesh vertex
+	// to its nearest seed for the current selection. Index by VertexID; 
+	//
+	TArray<double> CachedVolumeDistanceToSelection;
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
+	UE_API virtual void UpdateSoftSelection_Surface(FGeometrySelection& Selection, const FUpdateSoftSelectionConfig& InSoftSelectionConfig);
+	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
+	UE_API virtual void UpdateSoftSelection_Volume(FGeometrySelection& Selection, const FUpdateSoftSelectionConfig& InSoftSelectionConfig);
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	
 	// support for sleep/restore
 	TWeakObjectPtr<UDynamicMesh> SleepingTargetMesh = nullptr;
 
@@ -263,7 +289,7 @@ public:
 
 	UE_API virtual void BeginTransform(const UE::Geometry::FGeometrySelection& Selection) override;
 
-	UE_API virtual void UpdateTransform( TFunctionRef<FVector3d(int32 VertexID, const FVector3d& InitialPosition, const FTransform& WorldTransform)> PositionTransformFunc ) override;
+	UE_API virtual void UpdateTransform( TFunctionRef<FVector3d(int32 VertexID, double Weight, const FVector3d& InitialPosition, const FTransform& WorldTransform)> PositionTransformFunc ) override;
 	UE_API void UpdatePendingVertexChange(bool bFinal);
 
 	/** Enable line drawing of selection during transform, this is necessary in some contexts where live mesh update is too slow */
@@ -279,6 +305,12 @@ protected:
 	FBaseDynamicMeshSelector* Selector;
 
 	TArray<int32> MeshVertices;
+	
+	TArray<double> SoftSelectedVertexWeights;
+	
+	// The number of vertices in MeshVertices = NumSelectedMeshVertices + SoftSelectedVertexWeights.Num()
+	int32 NumSelectedMeshVertices = 0;
+	
 	TArray<FVector3d> InitialPositions;
 	TSet<int32> TriangleROI;
 	TSet<int32> OverlayNormalsSet;

@@ -2,9 +2,6 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
 #include "Stats/Stats.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
@@ -274,9 +271,7 @@ struct FGameplayTagContainer
 
 	}
 
-	~FGameplayTagContainer()
-	{
-	}
+	~FGameplayTagContainer() = default;
 
 	/** Creates a container from an array of tags, this is more efficient than adding them all individually */
 	template<class AllocatorType>
@@ -676,7 +671,11 @@ struct FGameplayTagNativeAdder
 {
 	GAMEPLAYTAGS_API FGameplayTagNativeAdder();
 
+	virtual GAMEPLAYTAGS_API ~FGameplayTagNativeAdder();
+
 	virtual void AddTags() = 0;
+	
+	FDelegateHandle AddTagsHandle;
 };
 
 /** Helper struct: drop this in another struct to get an embedded create new tag widget. */
@@ -727,8 +726,8 @@ namespace EGameplayTagQueryStreamVersion
  *	Q.BuildQuery(
  *		FGameplayTagQueryExpression()
  * 		.AllTagsMatch()
- *		.AddTag(FGameplayTag::RequestGameplayTag(FName(TEXT("Animal.Mammal.Dog.Corgi"))))
- *		.AddTag(FGameplayTag::RequestGameplayTag(FName(TEXT("Plant.Tree.Spruce"))))
+ *		.AddTag(FGameplayTag::RequestGameplayTag(FName("Animal.Mammal.Dog.Corgi")))
+ *		.AddTag(FGameplayTag::RequestGameplayTag(FName("Plant.Tree.Spruce")))
  *		);
  * 
  * Queries are internally represented as a byte stream that is memory-efficient and can be evaluated quickly at runtime.

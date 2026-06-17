@@ -158,6 +158,19 @@ struct FTestStructHashable1 : public FTestStructSimpleBase
 uint32 GetTypeHash(const FTestStructHashable1& other);
 
 USTRUCT()
+struct FTestStructHashable2 : public FTestStructSimpleBase
+{
+	GENERATED_BODY()
+
+	FTestStructHashable2() = default;
+
+	UPROPERTY()
+	int Int = 0;
+};
+
+uint32 GetTypeHash(const FTestStructHashable2& other);
+
+USTRUCT()
 struct FTestStructNonTrivialDestructor
 {
 	GENERATED_BODY()
@@ -193,11 +206,18 @@ class UBagTestObject1Derived : public UBagTestObject1
 	GENERATED_BODY()
 };
 
+UCLASS()
+class UBagTestObject1Derived2 : public UBagTestObject1
+{
+	GENERATED_BODY()
+};
+
 UENUM()
 enum class EPropertyBagTest1 : uint8
 {
 	Foo,
 	Bar,
+	Baz,
 };
 
 UENUM()

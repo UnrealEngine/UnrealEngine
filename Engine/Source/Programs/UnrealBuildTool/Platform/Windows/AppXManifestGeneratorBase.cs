@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using EpicGames.Core;
@@ -15,10 +14,34 @@ using UnrealBuildBase;
 namespace UnrealBuildTool
 {
 	/// <summary>
+	/// Information about an executable in an AppX manifest file
+	/// </summary>
+	public struct AppXManifestExecutable
+	{
+		/// Constructor
+		public AppXManifestExecutable(UnrealTargetConfiguration InConfiguration, string InExecutablePath, UnrealArch? InArchitecture = null)
+		{
+			Configuration = InConfiguration;
+			ExecutablePath = InExecutablePath;
+			Architecture = InArchitecture;
+		}
+
+		/// The build configuration
+		public readonly UnrealTargetConfiguration Configuration;
+
+		/// The path to the executable - relative or absolute
+		public readonly string ExecutablePath;
+
+		/// The executable architecture (optional)
+		public readonly UnrealArch? Architecture;
+	};
+
+	/// <summary>
 	/// Base class for VC appx manifest generation
 	/// </summary>
 	public abstract class AppXManifestGeneratorBase
 	{
+#pragma warning disable CA1707 // Identifiers should not contain underscores - public facing API
 		/// config section for platform-specific target settings
 		protected virtual string IniSection_PlatformTargetSettings => String.Format("/Script/{0}PlatformEditor.{0}TargetSettings", Platform.ToString());
 
@@ -27,6 +50,7 @@ namespace UnrealBuildTool
 
 		/// config section for general target settings
 		protected virtual string IniSection_GeneralProjectSettings => "/Script/EngineSettings.GeneralProjectSettings";
+#pragma warning restore CA1707
 
 		/// default subdirectory for build resources
 		protected const string BuildResourceSubPath = "Resources";
@@ -64,9 +88,6 @@ namespace UnrealBuildTool
 		/// Logger for output
 		protected readonly ILogger Logger;
 
-		/// Whether we have logged the deprecation warning for PerCultureResources CultureId being replaced by StageIdOverrides
-		protected static bool bHasWarnedAboutDeprecatedCultureId = false;
-
 		/// CustomConfig to use when reading the ini files
 		public string CustomConfig = "";
 
@@ -93,8 +114,7 @@ namespace UnrealBuildTool
 				for (int VersionElement = 0; VersionElement < NumVersionElements; VersionElement++)
 				{
 					string QuadElement = SplitVersionString[VersionElement];
-					int QuadValue = 0;
-					if (QuadElement.Length == 0 || !Int32.TryParse(QuadElement, out QuadValue))
+					if (QuadElement.Length == 0 || !Int32.TryParse(QuadElement, out int QuadValue))
 					{
 						CompletedVersionString += "0";
 					}
@@ -200,9 +220,9 @@ namespace UnrealBuildTool
 				return DefaultValue;
 			}
 
-			ResultStr = ResultStr.Trim().ToLower();
+			ResultStr = ResultStr.Trim().ToUpperInvariant();
 
-			return ResultStr == "true" || ResultStr == "1" || ResultStr == "yes";
+			return ResultStr == "TRUE" || ResultStr == "1" || ResultStr == "YES";
 		}
 
 		/// <summary>
@@ -247,11 +267,9 @@ namespace UnrealBuildTool
 			}
 
 			// read StageId overrides
-			bool bHasStageIdOverrides = false;
 			if (EngineIni!.GetString(IniSection_PlatformTargetSettings, "StageIdOverrides", out string? StageIdOverridesString) &&
 				ConfigHierarchy.TryParseAsMap(StageIdOverridesString, out Dictionary<string, string>? StageIdOverrides))
 			{
-				bHasStageIdOverrides = true;
 				UEStageIdToAppXCultureId = StageIdOverrides;
 				AppXResources!.AddCultures(UEStageIdToAppXCultureId.Values);
 			}
@@ -278,35 +296,17 @@ namespace UnrealBuildTool
 						continue;
 					}
 
-					string CultureId = "";
-					if (bHasStageIdOverrides)
+					string CultureId;
+					if (UEStageIdToAppXCultureId.ContainsKey(StageId))
 					{
-						CultureId = UEStageIdToAppXCultureId.ContainsKey(StageId) ? UEStageIdToAppXCultureId[StageId] : StageId;
-					}
-					else if (!CultureProperties.ContainsKey("CultureId"))
-					{
-						Logger.LogWarning("Invalid per-culture resource value: {Culture}", CultureResources);
+						CultureId = UEStageIdToAppXCultureId[StageId];
 					}
 					else
 					{
-						CultureId = CultureProperties["CultureId"];
-						if (String.IsNullOrEmpty(CultureId))
-						{
-							Logger.LogWarning("Missing CultureId value: {Culture}", CultureResources);
-							continue;
-						}
-
-						// PerCultureResources CultureId is deprecated in favor of new StageIdOverrides property
-						// if the CultureId field contains an overridden property, warn they need to update the data
-						if (CultureId != StageId && !bHasWarnedAboutDeprecatedCultureId)
-						{
-							Logger.LogWarning("PerCultureResources is out of date - please re-save this project's {Platform}Engine.ini in the editor to update StageIdOverrides. This must be done before UE5.5 to avoid losing data to deprecation", Platform);
-							bHasWarnedAboutDeprecatedCultureId = true;
-						}
-
+						CultureId = StageId;
 						UEStageIdToAppXCultureId[StageId] = CultureId;
+						AppXResources.AddCulture(CultureId);
 					}
-					AppXResources.AddCulture(CultureId);
 
 					// read culture strings
 					if (!ConfigHierarchy.TryParse(CultureProperties["CultureStringResources"], out Dictionary<string, string>? CultureStringResources))
@@ -484,12 +484,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Return the entire manifest element
 		/// </summary>
-		protected abstract XElement GetManifest(Dictionary<UnrealTargetConfiguration, string> InExecutablePairs, out string IdentityName);
+		protected abstract XElement GetManifest(IEnumerable<AppXManifestExecutable> InExecutables, out string IdentityName);
 
 		/// <summary>
 		/// Perform any platform-specific processing on the manifest before it is saved
 		/// </summary>
-		protected virtual void ProcessManifest(Dictionary<UnrealTargetConfiguration, string> InExecutablePairs, string ManifestName, string ManifestTargetPath, string ManifestIntermediatePath)
+		protected virtual void ProcessManifest(IEnumerable<AppXManifestExecutable> InExecutables, string ManifestName, string ManifestTargetPath, string ManifestIntermediatePath)
 		{
 		}
 
@@ -503,7 +503,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Create a manifest and return the list of modified files
 		/// </summary>
-		public List<string>? CreateManifest(string InManifestName, DirectoryReference OutputDirectory, string? InTargetName, FileReference? InProjectFile, Dictionary<UnrealTargetConfiguration, string> InExecutablePairs)
+		public List<string>? CreateManifest(string InManifestName, DirectoryReference OutputDirectory, string? InTargetName, FileReference? InProjectFile, IEnumerable<AppXManifestExecutable> InExecutables)
 		{
 			FileUtils.CreateDirectoryTree(OutputDirectory);
 
@@ -570,14 +570,14 @@ namespace UnrealBuildTool
 
 			// Create the manifest document
 			string? IdentityName = null;
-			XDocument ManifestXmlDocument = new XDocument(GetManifest(InExecutablePairs, out IdentityName));
+			XDocument ManifestXmlDocument = new XDocument(GetManifest(InExecutables, out IdentityName));
 
 			// Export manifest to the intermediate directory and add it to the manifest resources files for copying
 			FileReference ManifestIntermediateFile = FileReference.Combine(IntermediateDirectory, InManifestName);
 			FileReference ManifestTargetFile = FileReference.Combine(OutputDirectory, InManifestName);
 			ManifestXmlDocument.Save(ManifestIntermediateFile.FullName);
 			AppXResources.AddFileReference(ManifestIntermediateFile, InManifestName);
-			ProcessManifest(InExecutablePairs, InManifestName, ManifestTargetFile.FullName, ManifestIntermediateFile.FullName);
+			ProcessManifest(InExecutables, InManifestName, ManifestTargetFile.FullName, ManifestIntermediateFile.FullName);
 
 			// Generate the package resource index and copy all resource files to the output
 			FileReference ManifestTargetPath = FileReference.Combine(OutputDirectory, InManifestName);

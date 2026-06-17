@@ -18,11 +18,8 @@ DECLARE_LOG_CATEGORY_EXTERN(LogInstanceProxy, Log, All)
 /**
  * Precomputed optimization data that descrives the spatial hashes and reordering needed.
  */
-struct FISMPrecomputedSpatialHashData
-{
-	TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem> Hashes;
-	TArray<int32> ProxyIndexToComponentIndexRemap;
-};
+class FPrecomputedInstanceSpatialHashData;
+using FISMPrecomputedSpatialHashData = FPrecomputedInstanceSpatialHashData;
 
 /**
  * Proxy class that represents scene instance data to the renderer.

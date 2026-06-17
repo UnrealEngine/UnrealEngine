@@ -35,6 +35,7 @@ namespace UE::Audio::Insights
 
 	FTraceProviderBase::FTraceAnalyzerBase::FTraceAnalyzerBase(TSharedRef<FTraceProviderBase> InProvider)
 		: Provider(InProvider)
+		, CacheManager(IAudioInsightsModule::GetChecked().GetCacheManager())
 	{
 	}
 
@@ -49,23 +50,19 @@ namespace UE::Audio::Insights
 
 	bool FTraceProviderBase::FTraceAnalyzerBase::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
 	{
-#if WITH_EDITOR
 		if (ShouldIgnoreNewEvents())
 		{
 			return true;
 		}
-#endif // WITH_EDITOR
 
 		switch (RouteId)
 		{
 			case RouteID_ChannelAnnounce:
 			{
 				return HandleChannelAnnounceEvent(RouteId, Style, Context);
-				break;
 			}
 			case RouteID_ChannelToggle:
 				return HandleChannelToggleEvent(RouteId, Style, Context);
-				break;
 			default:
 			{
 				return OnHandleEvent(RouteId, Style, Context);
@@ -164,22 +161,24 @@ namespace UE::Audio::Insights
 
 	bool FTraceProviderBase::IsMessageProcessingPaused() const
 	{
-#if WITH_EDITOR
 		return GetMessageCacheAndProcessingStatus() != ECacheAndProcess::Latest;
-#else
-		return false;
-#endif // WITH_EDITOR
 	}
 
 	ECacheAndProcess FTraceProviderBase::GetMessageCacheAndProcessingStatus() const
 	{
-		const FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-		return AudioInsightsModule.GetTimingViewExtender().GetMessageCacheAndProcessingStatus();
+		if (const FAudioInsightsModule* AudioInsightsModulePtr = FAudioInsightsModule::GetModulePtr())
+		{
+			return AudioInsightsModulePtr->GetTimingViewExtender().GetMessageCacheAndProcessingStatus();
+		}
+		
+		return ECacheAndProcess::None;
 	}
 
 	void FTraceProviderBase::ResetMessageProcessType()
 	{
-		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-		AudioInsightsModule.GetTimingViewExtender().ResetMessageProcessType();
+		if (FAudioInsightsModule* AudioInsightsModulePtr = FAudioInsightsModule::GetModulePtr())
+		{
+			AudioInsightsModulePtr->GetTimingViewExtender().ResumeTimeMarker();
+		}
 	}
 } // namespace UE::Audio::Insights

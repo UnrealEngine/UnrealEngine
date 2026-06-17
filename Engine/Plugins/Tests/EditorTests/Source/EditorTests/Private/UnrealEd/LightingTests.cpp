@@ -40,7 +40,7 @@ namespace LightingTestHelpers
 			FString PossibleActorsName = CurrentLevel->Actors[i]->GetName();
 			if (PossibleActorsName.Contains(ActorsName) && ActorToFind == CurrentLevel->Actors[i]->GetClass())
 			{
-				UE_LOG(LogLightingTests, Log, TEXT("Found: %s"), *PossibleActorsName);
+				UE_LOGF(LogLightingTests, Log, "Found: %ls", *PossibleActorsName);
 				return true;
 			}
 		}

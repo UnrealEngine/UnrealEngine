@@ -12,6 +12,7 @@
 struct FAnimationInitializeContext;
 struct FComponentSpacePoseContext;
 struct FNodeDebugData;
+class UAnimationAsset;
 
 
 UENUM(BlueprintType)

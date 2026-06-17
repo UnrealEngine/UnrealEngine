@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 
 namespace EpicGames.Perforce
 {
@@ -20,6 +21,11 @@ namespace EpicGames.Perforce
 		/// Logger for this connection
 		/// </summary>
 		ILogger Logger { get; }
+
+		/// <summary>
+		/// Tracer for this connection
+		/// </summary>
+		Tracer Tracer { get; }
 
 		/// <summary>
 		/// Queues a Perforce command to be executed

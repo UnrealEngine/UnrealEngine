@@ -68,5 +68,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaCache() { }
+	virtual ~IMediaCache() = default;
 };

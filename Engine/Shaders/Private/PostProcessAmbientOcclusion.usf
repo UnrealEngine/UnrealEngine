@@ -150,6 +150,16 @@
 	};
 #endif // USE_SAMPLESET
 
+float3 PackSceneDepth(float InSceneDepth)
+{
+	return UnpackRGBA8(PackR24F(InSceneDepth)).rgb;
+}
+
+float UnpackSceneDepth(float3 InPackedSceneDepth)
+{
+	return UnpackR24F(PackRGBA8(float4(InPackedSceneDepth, 0)));
+}
+
 // -----------------------------------------------------------------------------------------------------------------------------
 // To be included after defines
 #include "PostProcessAmbientOcclusionCommon.ush"
@@ -260,9 +270,10 @@ void MainPSandCS(in float4 UVAndScreenPos, float4 SvPosition, out float4 OutColo
 	float InvTanHalfFov = ScreenSpaceAOParams[3].w;
 	float3 FovFix = float3(InvTanHalfFov, Ratio * InvTanHalfFov, 1);
 	float3 InvFovFix = 1.0f / FovFix;
-
+	float4 ModifiedSvPosition = float4(SvPosition.xy * SSAO_SvPositionScaleBias.xx + SSAO_SvPositionScaleBias.yy, SvPosition.zw);
+		
 	float SceneDepth = GetDepthFromAOInput(UV);
-	float3 WorldNormal = GetWorldSpaceNormalFromAOInput(UV, SvPosition);
+	float3 WorldNormal = GetWorldSpaceNormalFromAOInput(UV, ModifiedSvPosition);
 
 	// can be NaN if WorldNormal=0,0,0 which happens when !USE_NORMALS
 	float3 ViewSpaceNormal = normalize(mul(WorldNormal, (float3x3)View.TranslatedWorldToView));
@@ -438,7 +449,7 @@ void MainPSandCS(in float4 UVAndScreenPos, float4 SvPosition, out float4 OutColo
 #endif
 
 	// we don't support ddx_fine() for SM4
-#if !COMPUTE_SHADER && QUAD_MESSAGE_PASSING_BLUR > 0 && FEATURE_LEVEL >= FEATURE_LEVEL_SM5
+#if !COMPUTE_SHADER && QUAD_MESSAGE_PASSING_BLUR > 0
 	{
 		// .x: AO output, .y:SceneDepth .zw:view space normal
 		float4 CenterPixel = float4(OutColor.r, SceneDepth, normalize(ViewSpaceNormal).xy); 
@@ -484,6 +495,10 @@ void MainPSandCS(in float4 UVAndScreenPos, float4 SvPosition, out float4 OutColo
 //		OutColor = (WeightA - 0.333f) / 0.666f;
 	}
 #endif
+
+#if OUTPUT_DEPTH
+	OutColor.gba = PackSceneDepth(SceneDepth);
+#endif
 }
 
 void MainPS(in noperspective float4 UVAndScreenPos : TEXCOORD0, in FStereoPSInput StereoInput, float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
@@ -507,7 +522,9 @@ void MainCS(
 	
 	// todo: move to a function
 	float4 SvPosition = float4(PixelCenter, 0, 0) * ScaleFactor;	
-	float2 BufferUV = SvPositionToBufferUV(SvPosition);
+	float2 BufferUV = PixelCenter * AOViewport_ExtentInverse;
+	float2 ScreenPos = UVToScreenPos(BufferUV, AOViewport_Extent);
+
 	SvPosition.z = LookupDeviceZ(BufferUV);
 	// todo: investigate
 //  SvPosition.w = ConvertFromDeviceZ(SvPosition.z);
@@ -522,7 +539,7 @@ void MainCS(
 	BRANCH
 	if (SceneDepth * FadeMul + FadeAdd < 1)
 	{
-		MainPSandCS(float4(BufferUV, SvPositionToScreenPosition(SvPosition).xy), SvPosition, OutColor);
+		MainPSandCS(float4(BufferUV, ScreenPos), SvPosition, OutColor);
 	}
 
 	// Here we could optimized for coalessing writes but that might not be the performance bottleneck.
@@ -530,6 +547,7 @@ void MainCS(
 	// http://on-demand.gputechconf.com/gtc/2010/presentations/S12312-DirectCompute-Pre-Conference-Tutorial.pdf
 	OutTexture[PixelPos] = OutColor.r;
 }
+#endif
 
 SCREEN_PASS_TEXTURE_VIEWPORT(SSAOSmoothOutputViewport)
 FScreenTransform SSAOSmoothOutputToInput;
@@ -537,6 +555,27 @@ FScreenTransform SSAOSmoothOutputToInput;
 Texture2D SSAOSmoothInputTexture;
 SamplerState SSAOSmoothInputSampler;
 
+float SSAOSmoothPSandCS(in float2 UV)
+{
+	float2 SampleUV = ApplyScreenTransform(UV, SSAOSmoothOutputToInput);
+
+	// Use a 4x4 box filter because the random texture is tiled 4x4
+	float Result;
+	Result = SSAOSmoothInputTexture.SampleLevel(SSAOSmoothInputSampler, SampleUV, 0).r;
+	Result += SSAOSmoothInputTexture.SampleLevel(SSAOSmoothInputSampler, SampleUV, 0, int2(2, 0)).r;
+	Result += SSAOSmoothInputTexture.SampleLevel(SSAOSmoothInputSampler, SampleUV, 0, int2(0, 2)).r;
+	Result += SSAOSmoothInputTexture.SampleLevel(SSAOSmoothInputSampler, SampleUV, 0, int2(2, 2)).r;
+
+	return Result * 0.25;
+}
+
+void MainSSAOSmoothPS(in noperspective float4 UVAndScreenPos : TEXCOORD0, in FStereoPSInput StereoInput, float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+{
+	float SmoothColor = SSAOSmoothPSandCS(UVAndScreenPos.xy);
+	OutColor = SmoothColor;
+}
+
+#if COMPUTE_SHADER
 RWTexture2D<float> SSAOSmoothOutputTexture;
 
 [numthreads(THREADGROUP_SIZEX, THREADGROUP_SIZEY, 1)]
@@ -554,18 +593,111 @@ void MainSSAOSmoothCS(
 	uint2 DestPixelPos = SSAOSmoothOutputViewport_ViewportMin + DispatchThreadId;
 	float2 DestUV = DestPixelPos * SSAOSmoothOutputViewport_ExtentInverse;
 
-	float2 SampleUV = ApplyScreenTransform(DestUV, SSAOSmoothOutputToInput);
-
-	// Use a 4x4 box filter because the random texture is tiled 4x4
-	float Result;
-	Result  = SSAOSmoothInputTexture.SampleLevel(SSAOSmoothInputSampler, SampleUV, 0).r;
-	Result += SSAOSmoothInputTexture.SampleLevel(SSAOSmoothInputSampler, SampleUV, 0, int2(2, 0)).r;
-	Result += SSAOSmoothInputTexture.SampleLevel(SSAOSmoothInputSampler, SampleUV, 0, int2(0, 2)).r;
-	Result += SSAOSmoothInputTexture.SampleLevel(SSAOSmoothInputSampler, SampleUV, 0, int2(2, 2)).r;
-
-	SSAOSmoothOutputTexture[DestPixelPos] = Result * 0.25;
+	SSAOSmoothOutputTexture[DestPixelPos] = SSAOSmoothPSandCS(DestUV);
 }
 #endif
+
+
+#ifdef UPSAMPLE_PASS
+
+Texture2D AOTexture;
+SamplerState AOSampler;
+
+float UpsampleSSAO(float2 BufferUV)
+{
+#if UPSAMPLE_QUALITY == 0
+	// Bilinear sample.
+	return Texture2DSampleLevel(AOTexture, AOSampler, BufferUV, 0).x;
+
+#elif UPSAMPLE_QUALITY == 1
+	// 4 sample bilinear with depth weighting.
+	float2 LowResBufferSize = floor(View.BufferSizeAndInvSize.xy / 2);
+	float2 LowResTexelSize = 1.0f / LowResBufferSize;
+
+	float2 Corner00UV = floor(BufferUV * LowResBufferSize - 0.5f) / LowResBufferSize + 0.5f * LowResTexelSize;
+	float2 BilinearWeights = (BufferUV - Corner00UV) * LowResBufferSize;
+
+	float4 AOValues00 = Texture2DSampleLevel(AOTexture, AOSampler, Corner00UV, 0);
+	float4 AOValues10 = Texture2DSampleLevel(AOTexture, AOSampler, Corner00UV + float2(LowResTexelSize.x, 0), 0);
+	float4 AOValues01 = Texture2DSampleLevel(AOTexture, AOSampler, Corner00UV + float2(0, LowResTexelSize.y), 0);
+	float4 AOValues11 = Texture2DSampleLevel(AOTexture, AOSampler, Corner00UV + LowResTexelSize, 0);
+
+	float4 CornerWeights = float4(
+		(1 - BilinearWeights.y) * (1 - BilinearWeights.x),
+		(1 - BilinearWeights.y) * BilinearWeights.x,
+		BilinearWeights.y * (1 - BilinearWeights.x),
+		BilinearWeights.y * BilinearWeights.x);
+
+	float SceneDepth00 = UnpackSceneDepth(AOValues00.gba);
+	float SceneDepth10 = UnpackSceneDepth(AOValues10.gba);
+	float SceneDepth01 = UnpackSceneDepth(AOValues01.gba);
+	float SceneDepth11 = UnpackSceneDepth(AOValues11.gba);
+
+	float MaxDepth = max(max(max(SceneDepth00, SceneDepth10), SceneDepth01), SceneDepth11);
+	float MinDepth = min(min(min(SceneDepth00, SceneDepth10), SceneDepth01), SceneDepth11);
+
+	if (MaxDepth / MinDepth > 1.02f)
+	{
+		float Epsilon = 0.0001f;
+		float SceneDepth = GetDepthFromAOInput(BufferUV);
+		float4 CornerDepths = abs(float4(SceneDepth00, SceneDepth10, SceneDepth01, SceneDepth11));
+		float4 DepthWeights = 1.0f / (abs(CornerDepths - SceneDepth.xxxx) + Epsilon);
+		CornerWeights *= DepthWeights;
+	}
+
+	float InterpolatedResult =
+		(CornerWeights.x * AOValues00.r
+			+ CornerWeights.y * AOValues10.r
+			+ CornerWeights.z * AOValues01.r
+			+ CornerWeights.w * AOValues11.r)
+		/ dot(CornerWeights, 1);
+
+	return InterpolatedResult;
+
+#elif UPSAMPLE_QUALITY == 2
+	// 9 sample with depth weighting.
+	float2 LowResBufferSize = floor(View.BufferSizeAndInvSize.xy * 0.5);
+	float2 LowResTexelSize = 1.0f / LowResBufferSize;
+
+	float4 AOValues[9];
+	AOValues[0] = Texture2DSampleLevel(AOTexture, AOSampler, BufferUV + float2(-1, -1) * LowResTexelSize, 0);
+	AOValues[1] = Texture2DSampleLevel(AOTexture, AOSampler, BufferUV + float2(0, -1) * LowResTexelSize, 0);
+	AOValues[2] = Texture2DSampleLevel(AOTexture, AOSampler, BufferUV + float2(1, -1) * LowResTexelSize, 0);
+	AOValues[3] = Texture2DSampleLevel(AOTexture, AOSampler, BufferUV + float2(-1, 0) * LowResTexelSize, 0);
+	AOValues[4] = Texture2DSampleLevel(AOTexture, AOSampler, BufferUV + float2(0, 0) * LowResTexelSize, 0);
+	AOValues[5] = Texture2DSampleLevel(AOTexture, AOSampler, BufferUV + float2(1, 0) * LowResTexelSize, 0);
+	AOValues[6] = Texture2DSampleLevel(AOTexture, AOSampler, BufferUV + float2(-1, 1) * LowResTexelSize, 0);
+	AOValues[7] = Texture2DSampleLevel(AOTexture, AOSampler, BufferUV + float2(0, 1) * LowResTexelSize, 0);
+	AOValues[8] = Texture2DSampleLevel(AOTexture, AOSampler, BufferUV + float2(1, 1) * LowResTexelSize, 0);
+
+	float SceneDepth = GetDepthFromAOInput(BufferUV);
+	float Epsilon = 0.0001f;
+
+	float TotalSum = 0;
+	float TotalWeight = 0;
+	UNROLL for (int i = 0; i < 9; ++i)
+	{
+		float SampleValue = AOValues[i].r;
+		float SampleDepth = UnpackSceneDepth(AOValues[i].gba);
+
+		float Weight = 1.0f / (abs(SceneDepth - SampleDepth) + Epsilon);
+		TotalWeight += Weight;
+		TotalSum += SampleValue * Weight;
+	}
+
+	return TotalSum / TotalWeight;
+#endif
+}
+
+void AmbientOcclusionUpsamplePS(
+	in float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0)
+{
+	float2 BufferUV = SvPositionToBufferUV(SvPosition);
+	OutColor = UpsampleSSAO(BufferUV).xxxx;
+}
+
+#endif // UPSAMPLE_PASS
 
 #if SHADER_QUALITY == 0
 	// very low
@@ -648,12 +780,20 @@ float3 GetNormal(float2 UV, float3 ViewSpacePosMid)
 #else
 	// Get the normal derived from the depth buffer
 	float2 DeltaUV = View.BufferSizeAndInvSize.zw;
+
+#if SHADING_PATH_MOBILE
+	Texture2D DepthTexture = MobileSceneTextures.SceneDepthTexture;
+	SamplerState DepthTextureSampler = MobileSceneTextures.SceneDepthTextureSampler;
+#else
+	Texture2D DepthTexture = SceneTexturesStruct.SceneDepthTexture;
+	SamplerState DepthTextureSampler = SceneTexturesStruct_SceneDepthTextureSampler;
+#endif
 	
-	float DeviceZ		= Texture2DSampleLevel(SceneTexturesStruct.SceneDepthTexture, SceneTexturesStruct_SceneDepthTextureSampler, UV,0).r;									
-	float DeviceZLeft	= Texture2DSampleLevel(SceneTexturesStruct.SceneDepthTexture, SceneTexturesStruct_SceneDepthTextureSampler, UV + float2(-DeltaUV.x,  0.0f),0).r;		
-	float DeviceZTop	= Texture2DSampleLevel(SceneTexturesStruct.SceneDepthTexture, SceneTexturesStruct_SceneDepthTextureSampler, UV + float2( 0.0f     , -DeltaUV.y),0).r;	
-	float DeviceZRight	= Texture2DSampleLevel(SceneTexturesStruct.SceneDepthTexture, SceneTexturesStruct_SceneDepthTextureSampler, UV + float2( DeltaUV.x,  0.0f),0).r;		
-	float DeviceZBottom = Texture2DSampleLevel(SceneTexturesStruct.SceneDepthTexture, SceneTexturesStruct_SceneDepthTextureSampler, UV + float2( 0.0f     ,  DeltaUV.y),0).r;	
+	float DeviceZ		= Texture2DSampleLevel(DepthTexture, DepthTextureSampler, UV,0).r;
+	float DeviceZLeft	= Texture2DSampleLevel(DepthTexture, DepthTextureSampler, UV + float2(-DeltaUV.x,  0.0f),0).r;
+	float DeviceZTop	= Texture2DSampleLevel(DepthTexture, DepthTextureSampler, UV + float2( 0.0f     , -DeltaUV.y),0).r;
+	float DeviceZRight	= Texture2DSampleLevel(DepthTexture, DepthTextureSampler, UV + float2( DeltaUV.x,  0.0f),0).r;
+	float DeviceZBottom = Texture2DSampleLevel(DepthTexture, DepthTextureSampler, UV + float2( 0.0f     ,  DeltaUV.y),0).r;
 
 	float DeviceZDdx	= TakeSmallerAbsDelta(DeviceZLeft, DeviceZ, DeviceZRight);
 	float DeviceZDdy	= TakeSmallerAbsDelta(DeviceZTop, DeviceZ, DeviceZBottom);
@@ -673,7 +813,15 @@ float3 GetNormal(float2 UV, float3 ViewSpacePosMid)
 
 float GetLinearDepthProj(float2 ScreenUV)
 {
-	float DeviceZ = Texture2DSampleLevel(SceneTexturesStruct.SceneDepthTexture, SceneTexturesStruct_SceneDepthTextureSampler, ScreenUV, 0).r;
+#if SHADING_PATH_MOBILE
+	Texture2D DepthTexture = MobileSceneTextures.SceneDepthTexture;
+	SamplerState DepthTextureSampler = MobileSceneTextures.SceneDepthTextureSampler;
+#else
+	Texture2D DepthTexture = SceneTexturesStruct.SceneDepthTexture;
+	SamplerState DepthTextureSampler = SceneTexturesStruct_SceneDepthTextureSampler;
+#endif
+	
+	float DeviceZ = Texture2DSampleLevel(DepthTexture, DepthTextureSampler, ScreenUV, 0).r;
 	return  1.0f / (DeviceZ * View.InvDeviceZToWorldZTransform[2] - View.InvDeviceZToWorldZTransform[3]);
 }
 

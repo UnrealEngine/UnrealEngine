@@ -8,7 +8,6 @@ using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
-using EpicGames.Perforce;
 using HordeServer.Auditing;
 using HordeServer.Commits;
 using HordeServer.Jobs;
@@ -21,6 +20,7 @@ using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
 
@@ -41,13 +41,14 @@ namespace HordeServer.Streams
 		private readonly IUserCollection _userCollection;
 		private readonly ScheduleService _scheduleService;
 		private readonly Tracer _tracer;
+		private readonly ILogger _logger;
 		private readonly IOptionsSnapshot<BuildConfig> _buildConfig;
 		private readonly TimeZoneInfo _timeZone;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public StreamsController(IStreamCollection streamCollection, ICommitService commitService, ITemplateCollectionInternal templateCollection, IJobStepRefCollection jobStepRefCollection, IUserCollection userCollection, ScheduleService scheduleService, Tracer tracer, IClock clock, IOptionsSnapshot<BuildConfig> buildConfig)
+		public StreamsController(IStreamCollection streamCollection, ICommitService commitService, ITemplateCollectionInternal templateCollection, IJobStepRefCollection jobStepRefCollection, IUserCollection userCollection, ScheduleService scheduleService, Tracer tracer, IClock clock, IOptionsSnapshot<BuildConfig> buildConfig, ILogger<StreamsController> logger)
 		{
 			_streamCollection = streamCollection;
 			_commitService = commitService;
@@ -56,6 +57,7 @@ namespace HordeServer.Streams
 			_userCollection = userCollection;
 			_scheduleService = scheduleService;
 			_tracer = tracer;
+			_logger = logger;
 			_buildConfig = buildConfig;
 			_timeZone = clock.TimeZone;
 		}
@@ -185,7 +187,7 @@ namespace HordeServer.Streams
 		}
 
 		/// <summary>
-		/// Headers key utilized for expressing missing commits in <see cref="StreamsController.GetChangesAsync"/>.
+		/// Headers key utilized for expressing missing commits in <see cref="GetChangesAsync"/> and <see cref="GetBatchedChangesAsync"/>.
 		/// </summary>
 		public const string MissingCommitsHeader = "X-Missing-Commits";
 
@@ -208,7 +210,7 @@ namespace HordeServer.Streams
 		/// <param name="filter">The filter to apply to the results</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// Returns 200 OK with list of filtered commits. Partial failures for batch retrieval are indicated via the <see cref="MissingCommitsHeader"/> header.
-		/// <remarks>Batch request mode executed with <paramref name="changeNumbers"/> will store any commits that were not found or that threw exceptions in the <see cref="MissingCommitsHeader"/> response header.</remarks>
+		/// <remarks>Batch request mode executed with <paramref name="changeNumbers"/> will store any commits that were not found or that threw an exception in the <see cref="MissingCommitsHeader"/> response header.</remarks>
 		[HttpGet]
 		[Route("/api/v1/streams/{streamId}/changes")]
 		[ProducesResponseType(typeof(List<GetCommitResponse>), 200)]
@@ -235,23 +237,103 @@ namespace HordeServer.Streams
 			}
 
 			List<ICommit>? commits = null;
+			IReadOnlyCollection<string> failedCommits = [];
 
 			if (changeNumbers != null) // Batch commit request path.
 			{
-				commits = new List<ICommit>(changeNumbers.Length);
-				ConcurrentBag<string> failedCommits = [];
+				(commits, failedCommits) = await GetBatchedCommitsAsync(streamConfig, changeNumbers, cancellationToken);
+			}
+			else // Change range & tag request path.
+			{
+				commits = await _commitService.GetCollection(streamConfig).FindAsync(min, max, results, commitTags, cancellationToken).ToListAsync(cancellationToken);
+			}
 
-				// This is a pre-emptive measure as to not inundate our SCM with too many concurrent requests.
-				using SemaphoreSlim maxSCMActiveRequests = new SemaphoreSlim(MaxConcurrentSCMChangeRequests);
-				Task<ICommit?>[] commitServiceTasks = [.. changeNumbers.Select(async id =>
+			// Store any failed commits (only populated through batch commit request path) into the response header.
+			if (failedCommits.Count > 0)
+			{
+				Response.Headers.Append(MissingCommitsHeader, String.Join(",", failedCommits));
+			}
+
+			List<GetCommitResponse> responses = new List<GetCommitResponse>(commits.Count);
+			foreach (ICommit commit in commits)
+			{
+				IUser? author = await _userCollection.GetCachedUserAsync(commit.AuthorId, cancellationToken);
+				responses.Add(CreateGetCommitResponse(commit, author!, null, null));
+			}
+			return responses.ConvertAll(x => PropertyFilter.Apply(x, filter));
+		}
+
+		/// <summary>
+		/// Gets a list of changes for a stream
+		/// </summary>
+		/// <param name="streamId">The stream id</param>
+		/// <param name="changeNumbers">Array of specific changelist IDs to retrieve for the stream.</param>
+		/// <param name="filter">The filter to apply to the results</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// Returns 200 OK with list of filtered commits. Partial failures for batch retrieval are indicated via the <see cref="MissingCommitsHeader"/> header.
+		/// <remarks>
+		/// This endpoint is a workaround to retrieve large sets of changes which would result in 414 reponses from <see cref="GetChangesAsync"/>.
+		/// Any commits that were not found or that threw an exception are stored in the <see cref="MissingCommitsHeader"/> response header.
+		/// </remarks>
+		[HttpPost]
+		[Route("/api/v1/streams/{streamId}/changes")]
+		[ProducesResponseType(typeof(List<GetCommitResponse>), 200)]
+		public async Task<ActionResult<List<object>>> GetBatchedChangesAsync(StreamId streamId, [FromBody] CommitId[]? changeNumbers = null, PropertyFilter? filter = null, CancellationToken cancellationToken = default)
+		{
+			StreamConfig? streamConfig;
+			if (!_buildConfig.Value.TryGetStream(streamId, out streamConfig))
+			{
+				return NotFound(streamId);
+			}
+			if (!streamConfig.Authorize(StreamAclAction.ViewChanges, User))
+			{
+				return Forbid(StreamAclAction.ViewChanges, streamId);
+			}
+
+			List<ICommit>? commits;
+			IReadOnlyCollection<string> failedCommits = [];
+
+			if (changeNumbers != null)
+			{
+				(commits, failedCommits) = await GetBatchedCommitsAsync(streamConfig, changeNumbers, cancellationToken);
+			}
+			else
+			{
+				commits = new List<ICommit>();
+			}
+
+			// Store any failed commits into the response header.
+			if (failedCommits.Count > 0)
+			{
+				Response.Headers.Append(MissingCommitsHeader, String.Join(",", failedCommits));
+			}
+
+			List<GetCommitResponse> responses = new List<GetCommitResponse>(commits.Count);
+			foreach (ICommit commit in commits)
+			{
+				IUser? author = await _userCollection.GetCachedUserAsync(commit.AuthorId, cancellationToken);
+				responses.Add(CreateGetCommitResponse(commit, author!, null, null));
+			}
+			return responses.ConvertAll(x => PropertyFilter.Apply(x, filter));
+		}
+
+		async Task<(List<ICommit>, IReadOnlyCollection<string>)> GetBatchedCommitsAsync(StreamConfig streamConfig, CommitId[] changeNumbers, CancellationToken cancellationToken)
+		{
+			List<ICommit> commits = new List<ICommit>(changeNumbers.Length);
+			ConcurrentBag<string> failedCommits = [];
+
+			// This is a pre-emptive measure as to not inundate our SCM with too many concurrent requests.
+			using SemaphoreSlim maxSCMActiveRequests = new SemaphoreSlim(MaxConcurrentSCMChangeRequests);
+			Task<ICommit?>[] commitServiceTasks = [.. changeNumbers.Select(async id =>
 				{
 					await maxSCMActiveRequests.WaitAsync(cancellationToken);
 					try
 					{
 						return await _commitService.GetCollection(streamConfig).GetAsync(id, cancellationToken);
 					}
-					catch (PerforceException) // Swallow PerforceExceptions, and store failed commits.
+					catch (Exception ex) when (ex is not OperationCanceledException)
 					{
+						_logger.LogWarning(ex, "Failed to retrieve commit {CommitId} for stream {StreamId}", id, streamConfig.Id);
 						failedCommits.Add(id.ToString());
 
 						return null;
@@ -262,29 +344,10 @@ namespace HordeServer.Streams
 					}
 				})];
 
-				ICommit?[] commitServiceResults = await Task.WhenAll(commitServiceTasks);
-				commits = [.. commitServiceResults.Where(c => c != null).Select(c => c!)];
+			ICommit?[] commitServiceResults = await Task.WhenAll(commitServiceTasks);
+			commits = [.. commitServiceResults.Where(c => c != null).Select(c => c!)];
 
-				// Store any failed commits into the response header.
-				if (!failedCommits.IsEmpty)
-				{
-					Response.Headers.Append(MissingCommitsHeader, String.Join(",", failedCommits));
-				}
-
-				commits = [.. commits.OrderByDescending(x => x.Id)];
-			}
-			else // Change range & tag request path.
-			{
-				commits = await _commitService.GetCollection(streamConfig).FindAsync(min, max, results, commitTags, cancellationToken).ToListAsync(cancellationToken);
-			}
-
-			List<GetCommitResponse> responses = new List<GetCommitResponse>();
-			foreach (ICommit commit in commits)
-			{
-				IUser? author = await _userCollection.GetCachedUserAsync(commit.AuthorId, cancellationToken);
-				responses.Add(CreateGetCommitResponse(commit, author!, null, null));
-			}
-			return responses.ConvertAll(x => PropertyFilter.Apply(x, filter));
+			return ([.. commits.OrderByDescending(x => x.Id)], failedCommits.ToList());
 		}
 
 		static GetCommitResponse CreateGetCommitResponse(ICommit commit, IUser author, IReadOnlyList<CommitTag>? tags, IReadOnlyList<string>? files)
@@ -349,6 +412,7 @@ namespace HordeServer.Streams
 		/// <param name="count">Number of results to return</param>
 		/// <param name="filter">The filter to apply to the results</param>
 		/// <returns>Http result code</returns>
+		/// <remarks>This will exclude <see cref="JobStepState.Ready"/>, <see cref="JobStepState.Waiting"/>, <see cref="JobStepState.Skipped"/> states.</remarks>
 		[HttpGet]
 		[Route("/api/v1/streams/{streamId}/history")]
 		[ProducesResponseType(typeof(List<GetJobStepRefResponse>), 200)]
@@ -372,8 +436,84 @@ namespace HordeServer.Streams
 				commitIdWithOrder = await _commitService.GetOrderedAsync(streamId, change, HttpContext.RequestAborted);
 			}
 
-			List<IJobStepRef> steps = await _jobStepRefCollection.GetStepsForNodeAsync(streamId, templateIdValue, step, commitIdWithOrder, true, count, HttpContext.RequestAborted);
+			List<IJobStepRef> steps = await _jobStepRefCollection.GetStepsForNodeAsync(streamId, templateIdValue, step, commitIdWithOrder, true, count, false, HttpContext.RequestAborted);
 			return steps.ConvertAll(x => PropertyFilter.Apply(CreateGetJobStepRefResponse(x), filter));
+		}
+
+		private const int MaxConcurrentStepHistoryRequests = 32;
+
+		/// <summary>
+		/// Gets the history of a set of steps given a stream and template context.
+		/// </summary>
+		/// <param name="streamId">The owning stream's id.</param>
+		/// <param name="templateId">The owning template's id.</param>
+		/// <param name="steps">The steps to obtain the history of.</param>
+		/// <param name="change">Maximum changelist number to return</param>
+		/// <param name="count">Number of results to return</param>
+		/// <param name="filter">The filter to apply to the results</param>
+		/// <param name="cancellationToken">The cancellation token to use for the job.</param>
+		/// <returns>Http result code along with the corresponding filtered list of <see cref="GetJobStepRefResponse"/>.</returns>
+		/// <remarks>This will return all states.</remarks>
+		[HttpPost]
+		[Route("/api/v1/streams/{streamId}/history")]
+		[ProducesResponseType(typeof(List<GetJobStepRefResponse>), 200)]
+		public async Task<ActionResult<List<object>>> GetStepHistoryAsync(StreamId streamId, [FromQuery] string templateId, [FromQuery] string[] steps, [FromQuery] CommitId? change = null, [FromQuery] int count = 10, [FromQuery] PropertyFilter? filter = null, CancellationToken cancellationToken = default)
+		{
+			StreamConfig? streamConfig;
+			if (!_buildConfig.Value.TryGetStream(streamId, out streamConfig))
+			{
+				return NotFound(streamId);
+			}
+			if (!streamConfig.Authorize(JobAclAction.ViewJob, User))
+			{
+				return Forbid(JobAclAction.ViewJob, streamId);
+			}
+			if (steps == null)
+			{
+				return BadRequest("Null step argument provided.");
+			}
+
+			TemplateId templateIdValue = new TemplateId(templateId);
+
+			CommitIdWithOrder? commitIdWithOrder = null;
+			if (change != null)
+			{
+				commitIdWithOrder = await _commitService.GetOrderedAsync(streamId, change, cancellationToken);
+			}
+
+			List<IJobStepRef> jobStepRefs = [];
+
+			// create a batch
+			using SemaphoreSlim maxStepHistoryActiveRequests = new SemaphoreSlim(MaxConcurrentStepHistoryRequests);
+			Task<List<IJobStepRef>?>[] jobStepRefCollectionTasks = [.. steps.Select(async step =>
+				{
+					await maxStepHistoryActiveRequests.WaitAsync(cancellationToken);
+					try
+					{
+						return await _jobStepRefCollection.GetStepsForNodeAsync(streamId, templateIdValue, step, commitIdWithOrder, true, count, true, cancellationToken);
+					}
+					catch (OperationCanceledException)
+					{
+						throw;
+					}
+					catch (Exception)
+					{
+						// Swallow all error exceptions; the user will obtain no result items.
+						return null;
+					}
+					finally
+					{
+						maxStepHistoryActiveRequests.Release();
+					}
+				})];
+
+			List<IJobStepRef>?[] jobStepRefCollectionTasksResults = await Task.WhenAll(jobStepRefCollectionTasks);
+
+			jobStepRefs = jobStepRefCollectionTasksResults.Where(kv => kv != null).SelectMany(kv => kv!).ToList();
+
+			List<object> filteredList = jobStepRefs.Select(y => PropertyFilter.Apply(CreateGetJobStepRefResponse(y), filter)).ToList();
+
+			return filteredList;
 		}
 
 		/// <summary>
@@ -383,6 +523,7 @@ namespace HordeServer.Streams
 		internal static GetJobStepRefResponse CreateGetJobStepRefResponse(IJobStepRef jobStepRef)
 		{
 			GetJobStepRefResponse response = new GetJobStepRefResponse();
+			response.StepName = jobStepRef.NodeName;
 			response.JobId = jobStepRef.Id.JobId;
 			response.BatchId = jobStepRef.Id.BatchId;
 			response.StepId = jobStepRef.Id.StepId;
@@ -390,6 +531,7 @@ namespace HordeServer.Streams
 			response.LogId = jobStepRef.LogId.ToString();
 			response.PoolId = jobStepRef.PoolId?.ToString();
 			response.AgentId = jobStepRef.AgentId?.ToString();
+			response.State = jobStepRef.State;
 			response.Outcome = jobStepRef.Outcome;
 			response.IssueIds = jobStepRef.IssueIds?.Select(id => id).ToList();
 			response.JobStartTime = jobStepRef.JobStartTimeUtc;

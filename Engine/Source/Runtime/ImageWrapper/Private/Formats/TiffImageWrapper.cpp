@@ -1037,7 +1037,7 @@ namespace UE::ImageWrapper::Private
 			{
 				// miniswhite with floating point tiff is an odd thing to do
 				// it's unclear if you should invert against 1.f or something else?
-				UE_LOG(LogImageWrapper, Warning, TEXT("Tiff MINISWHITE floating point?  This is probably wrong."));
+				UE_LOGF(LogImageWrapper, Warning, "Tiff MINISWHITE floating point?  This is probably wrong.");
 
 				TArrayView64<DataTypeDest> FinalImage(static_cast<DataTypeDest*>(static_cast<void*>(SubImageBuffer.GetData())), SubImageBuffer.Num());
 				ParallelFor(CurrSubImageWidth* CurrSubImageHeight, [&FinalImage](int32 Index)

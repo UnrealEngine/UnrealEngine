@@ -551,6 +551,14 @@ bool FTransferVertexColorAttribute::TransferColorToPoint(FVector4f& OutColor, co
 
 	const FDynamicMeshColorOverlay* SourceColors = SourceMesh->Attributes()->PrimaryColors();
 	const FIndex3i ColorTriElements = SourceColors->GetTriangle(TriID);
+	if (ColorTriElements.A == IndexConstants::InvalidID)
+	{
+		return false;
+	}
+	if (!ensure(ColorTriElements.B != IndexConstants::InvalidID && ColorTriElements.C != IndexConstants::InvalidID))
+	{
+		return false;
+	}
 	if (SearchRadius < 0 && NormalThreshold < 0)
 	{
 		// If the radius and normals are ignored, simply interpolate the values and return the result

@@ -12,6 +12,7 @@
 #include "UObject/RenderingObjectVersion.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Templates/SubclassOf.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCache)
 
@@ -59,7 +60,7 @@ void UGeometryCache::Serialize(FArchive& Ar)
 		Info.ExpireDuration = 5.0f;
 		FSlateNotificationManager::Get().AddNotification(Info);
 
-		UE_LOG(LogGeometryCache, Warning, TEXT("(%s) %s"), *ErrorText.ToString(), *GetName());
+		UE_LOGF(LogGeometryCache, Warning, "(%ls) %ls", *ErrorText.ToString(), *GetName());
 	};
 		
 	if (Ar.CustomVer(FAnimPhysObjectVersion::GUID) >= FAnimPhysObjectVersion::GeometryCacheAssetDeprecation)

@@ -16,13 +16,13 @@ TcpConsoleListener::TcpConsoleListener(const FIPv4Endpoint& InListenEndpoint)
 	, bStopping(false)
 	, Listener(nullptr)
 {
-	UE_LOG(LogTemp, Display, TEXT("Initializing TCPConsoleListener."));
+	UE_LOGF(LogTemp, Display, "Initializing TCPConsoleListener.");
 	Thread = FRunnableThread::Create(this, TEXT("TcpConsoleListener"), 128 * 1024, TPri_Normal);
 }
 
 TcpConsoleListener::~TcpConsoleListener()
 {
-	UE_LOG(LogTemp, Display, TEXT("Stopping TCPConsoleListener."));
+	UE_LOGF(LogTemp, Display, "Stopping TCPConsoleListener.");
 	if (Listener)
 	{
 		delete Listener;
@@ -86,7 +86,7 @@ uint32 TcpConsoleListener::Run()
 					{
 						RecvBuffer[BufferIdx--] = 0;
 					}
-					UE_LOG(LogTemp, Display, TEXT("Received TCP console command '%s'"), *FString(UTF8_TO_TCHAR(RecvBuffer)));
+					UE_LOGF(LogTemp, Display, "Received TCP console command '%ls'", *FString(UTF8_TO_TCHAR(RecvBuffer)));
 					EnqueueConsoleCommand(RecvBuffer);
 				}
 				else

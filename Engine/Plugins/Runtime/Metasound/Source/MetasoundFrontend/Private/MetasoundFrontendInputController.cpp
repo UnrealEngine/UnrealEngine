@@ -318,12 +318,12 @@ namespace Metasound
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Error, TEXT("Cannot connect incompatible vertex access types (Input)%s and (Output)%s."), LexToString(GetVertexAccessType()), LexToString(InController.GetVertexAccessType()));
+						UE_LOGF(LogMetaSound, Error, "Cannot connect incompatible vertex access types (Input)%ls and (Output)%ls.", LexToString(GetVertexAccessType()), LexToString(InController.GetVertexAccessType()));
 					}
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Cannot connect incompatible data types %s and %s."), *DataType.ToString(), *OtherDataType.ToString());
+					UE_LOGF(LogMetaSound, Error, "Cannot connect incompatible data types %ls and %ls.", *DataType.ToString(), *OtherDataType.ToString());
 				}
 			}
 
@@ -342,13 +342,13 @@ namespace Metasound
 
 			if (!ConverterInput->IsValid())
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Converter node [Name: %s] does not support preferred input vertex [Vertex: %s]"), *ConverterNode->GetNodeName().ToString(), *InConverterInfo.PreferredConverterInputPin.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Converter node [Name: %ls] does not support preferred input vertex [Vertex: %ls]", *ConverterNode->GetNodeName().ToString(), *InConverterInfo.PreferredConverterInputPin.ToString());
 				return false;
 			}
 
 			if (!ConverterOutput->IsValid())
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Converter node [Name: %s] does not support preferred output vertex [Vertex: %s]"), *ConverterNode->GetNodeName().ToString(), *InConverterInfo.PreferredConverterOutputPin.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Converter node [Name: %ls] does not support preferred output vertex [Vertex: %ls]", *ConverterNode->GetNodeName().ToString(), *InConverterInfo.PreferredConverterOutputPin.ToString());
 				return false;
 			}
 

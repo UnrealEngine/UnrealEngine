@@ -25,6 +25,10 @@ public:
 	virtual UMovieSceneSection* CreateNewSection() override;
 	virtual void Serialize(FArchive& Ar) override;
 
+#if WITH_EDITOR
+	virtual void ProcessSourceValueForKeying(const FProperty* Property, UE::MovieScene::FSourcePropertyValue& InOutValue) const override;
+#endif
+
 #if WITH_EDITORONLY_DATA
 	virtual FText GetDisplayName() const override;
 #endif

@@ -66,8 +66,8 @@ void AAvaTransitionPreviewManager::TakeNext()
 
 	if (!bSuccess || !NextLevelState.LevelStreaming)
 	{
-		UE_LOG(LogAvaTransitionPreview, Error
-			, TEXT("[%s]: Failed to load level instance `%s`.")
+		UE_LOGF(LogAvaTransitionPreview, Error
+			, "[%ls]: Failed to load level instance `%ls`."
 			, *GetPathNameSafe(this)
 			, *NextLevelAsset.ToString());
 		return;
@@ -98,14 +98,18 @@ void AAvaTransitionPreviewManager::TakeOut()
 		return;
 	}
 
+	bTransitionInProgress = true;
+	NextLevelState.LevelStreaming = nullptr;
+	NextLevelState.bEnableOverrideTransitionLayer = true;
+	NextLevelState.OverrideTransitionLayer = TransitionBehavior->GetTransitionLayer();
+
 	if (UAvaTransitionTree* TransitionTree = TransitionBehavior->GetTransitionTree())
 	{
-		bTransitionInProgress = true;
-
-		NextLevelState.LevelStreaming = nullptr;
-		NextLevelState.bEnableOverrideTransitionLayer = true;
-		NextLevelState.OverrideTransitionLayer = TransitionTree->GetTransitionLayer();
 		StartTransition();
+	}
+	else
+	{
+		OnTransitionEnded();
 	}
 }
 
@@ -118,8 +122,8 @@ void AAvaTransitionPreviewManager::TransitionStop()
 
 	if (!ensureAlways(!bTransitionInProgress))
 	{
-		UE_LOG(LogAvaTransitionPreview, Error
-			, TEXT("Transition Executor %s, but transition is marked as still in progress!")
+		UE_LOGF(LogAvaTransitionPreview, Error
+			, "Transition Executor %ls, but transition is marked as still in progress!"
 			, TransitionExecutor.IsValid() ? TEXT("was stopped") : TEXT("is invalid"));
 	}
 }
@@ -261,8 +265,8 @@ void AAvaTransitionPreviewManager::OnLevelStreamingStateChanged(UWorld* InWorld
 	switch (InNewState)
 	{
 	case ELevelStreamingState::FailedToLoad:
-		UE_LOG(LogAvaTransitionPreview, Error
-			, TEXT("Level \"%s\" failed to load.")
+		UE_LOGF(LogAvaTransitionPreview, Error
+			, "Level \"%ls\" failed to load."
 			, *InLevelStreaming->PackageNameToLoad.ToString());
 		break;
 
@@ -405,15 +409,15 @@ bool AAvaTransitionPreviewManager::ShouldResetTransactionBuffer(TConstArrayView<
 				if (InObject && InObject->HasAnyFlags(RF_Transactional))
 				{
 					bResetTransactionBuffer = true;
-					UE_LOG(LogAvaTransitionPreview
+					UE_LOGF(LogAvaTransitionPreview
 						, Warning
-						, TEXT("Found RF_Transactional object '%s' while unloading Level Instance.")
+						, "Found RF_Transactional object '%ls' while unloading Level Instance."
 						, *InObject->GetPathName());
 					return false;
 				}
 				return true;
 			}
-			, true);
+			, EGetObjectsFlags::IncludeNestedObjects);
 
 		if (bResetTransactionBuffer)
 		{

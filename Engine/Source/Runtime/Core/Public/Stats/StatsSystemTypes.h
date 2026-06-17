@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "Misc/Build.h"
 #include "Misc/CoreMiscDefines.h"
 
@@ -46,6 +47,8 @@
 
 #if STATS
 
+#include "Misc/ScopeLock.h"
+
 class FThreadStats;
 template <typename T> struct TIsPODType;
 
@@ -75,6 +78,9 @@ struct TStatIdData
 
 struct TStatId
 {
+	// TStatId can be returned from AutoRTFM::Open() via a copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
+
 	UE_FORCEINLINE_HINT TStatId()
 		: StatIdPtr(&TStatId_NAME_None)
 	{
@@ -144,11 +150,6 @@ struct TStatId
 	friend uint32 GetTypeHash(TStatId StatId)
 	{
 		return GetTypeHash(StatId.StatIdPtr);
-	}
-
-	static void AutoRTFMAssignFromOpenToClosed(TStatId& Closed, const TStatId& Open)
-	{
-		Closed = Open;
 	}
 
 private:
@@ -303,24 +304,6 @@ struct EMemoryRegion
 		NumBits = 4
 	};
 	static_assert(FPlatformMemory::MCR_MAX < (1 << NumBits), "Need to expand memory region field.");
-};
-
-/** Memory operation for STAT_Memory_AllocPtr. */
-enum class UE_DEPRECATED(5.3, "Use Trace/MemoryInsights and/or LLM for memory profiling.") EMemoryOperation : uint8
-{
-	/** Invalid. */
-	Invalid,
-	/** Alloc. */
-	Alloc,
-	/** Free. */
-	Free,
-	/** Realloc. */
-	Realloc,
-
-	Num,
-	Mask = 0x7,
-	/** Every allocation is aligned to 8 or 16 bytes, so we have 3/4 bits free to use. */
-	NumBits = 3,
 };
 
 /**
@@ -1472,6 +1455,13 @@ class FEndOfPipeStats : private FThreadStats
 {
 	static CORE_API FEndOfPipeStats EndOfPipeStats;
 
+	// Serializes producers writing to the singleton's inherited Packet.
+	// Multiple workers (RHI submission thread + task-graph EOP tasks) call
+	// AddMessage on this instance; without this lock the chunked array writes
+	// race and produce torn FStatMessages that fail the DummyAlwaysOne check
+	// in FStatsThreadState::ProcessNonFrameStats.
+	FTransactionallySafeCriticalSection PacketCriticalSection;
+
 	FEndOfPipeStats()
 		: FThreadStats(EThreadType::EndOfPipe)
 	{}
@@ -1487,12 +1477,14 @@ public:
 	{
 		if (!InStatName.IsNone() && WillEverCollectData() && IsThreadingReady())
 		{
+			UE::TScopeLock Lock(PacketCriticalSection);
 			FThreadStats::AddMessageInner(InStatName, InStatOperation, Value, bIsCycle);
 		}
 	}
 
 	void Flush()
 	{
+		UE::TScopeLock Lock(PacketCriticalSection);
 		FThreadStats::Flush(false, true);
 	}
 };
@@ -1506,9 +1498,9 @@ class FCycleCounter
 	/** Event types emitted */
 	enum
 	{
-		NamedEvent = 1 << 0,
-		TraceEvent = 1 << 1,
-		ThreadStatsEvent = 1 << 2,
+		NamedEventFlag = 1 << 0,
+		TraceEventFlag = 1 << 1,
+		ThreadStatsEventFlag = 1 << 2,
 	};
 
 	/** Name of the stat, usually a short name **/
@@ -1539,14 +1531,14 @@ public:
 #else
 			FPlatformMisc::BeginNamedEvent(FColor(0), InStatId.GetStatDescriptionWIDE());
 #endif
-			EmittedEvent |= NamedEvent;
+			EmittedEvent |= NamedEventFlag;
 
 #if CPUPROFILERTRACE_ENABLED
 			if (UE_TRACE_CHANNELEXPR_IS_ENABLED(CpuChannel))
 			{
 				FName StatName = MinimalNameToName(StatMinimalName);
 				FCpuProfilerTrace::OutputBeginDynamicEventWithId(StatName, InStatId.GetStatDescriptionWIDE(), SourceLocation.GetFileName(), SourceLocation.GetLine());
-				EmittedEvent |= TraceEvent;
+				EmittedEvent |= TraceEventFlag;
 			}
 #endif
 		}
@@ -1556,7 +1548,7 @@ public:
 			FName StatName = MinimalNameToName(StatMinimalName);
 			StatId = StatName;
 			FThreadStats::AddMessage(StatName, EStatOperation::CycleScopeStart);
-			EmittedEvent |= ThreadStatsEvent;
+			EmittedEvent |= ThreadStatsEventFlag;
 		}
 	}
 
@@ -1573,7 +1565,7 @@ public:
 		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(CpuChannel))
 		{
 			FCpuProfilerTrace::OutputBeginDynamicEvent(Name);
-			EmittedEvent |= TraceEvent;
+			EmittedEvent |= TraceEventFlag;
 		}
 #endif
 	}
@@ -1585,7 +1577,7 @@ public:
 		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(CpuChannel))
 		{
 			FCpuProfilerTrace::OutputBeginDynamicEventWithId(Name, Desc);
-			EmittedEvent |= TraceEvent;
+			EmittedEvent |= TraceEventFlag;
 		}
 #endif
 	}
@@ -1596,19 +1588,19 @@ public:
 	UE_AUTORTFM_ALWAYS_OPEN
 	inline void Stop()
 	{
-		if (EmittedEvent & NamedEvent)
+		if (EmittedEvent & NamedEventFlag)
 		{
 			FPlatformMisc::EndNamedEvent();
 		}
 
 #if CPUPROFILERTRACE_ENABLED
-		if (EmittedEvent & TraceEvent)
+		if (EmittedEvent & TraceEventFlag)
 		{
 			FCpuProfilerTrace::OutputEndEvent();
 		}
 #endif
 
-		if (EmittedEvent & ThreadStatsEvent)
+		if (EmittedEvent & ThreadStatsEventFlag)
 		{
 			FThreadStats::AddMessage(StatId, EStatOperation::CycleScopeEnd);
 		}
@@ -1724,9 +1716,7 @@ public:
 	CORE_API static IStatGroupEnableManager& Get();
 
 	/** virtual destructor. **/
-	virtual ~IStatGroupEnableManager()
-	{
-	}
+	virtual ~IStatGroupEnableManager() = default;
 
 	/**
 	 * Returns a pointer to a bool (valid forever) that determines if this group is active
@@ -1782,7 +1772,7 @@ protected:
 };
 
 template<class TStatData, bool TCompiledIn>
-struct FThreadSafeStaticStatInner : public FThreadSafeStaticStatBase
+struct AUTORTFM_OPEN FThreadSafeStaticStatInner : public FThreadSafeStaticStatBase
 {
 	inline TStatId GetStatId() const
 	{

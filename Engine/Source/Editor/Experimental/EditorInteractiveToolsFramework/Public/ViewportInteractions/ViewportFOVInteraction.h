@@ -23,7 +23,7 @@ class UViewportFOVInteraction
 
 public:
 	UE_API UViewportFOVInteraction();
-	UE_API virtual ~UViewportFOVInteraction() override;
+	UE_API virtual void BeginDestroy() override;
 
 	//~ Begin IKeyInputBehaviorTarget
 	UE_API virtual void OnKeyPressed(const FKey& InKeyID) override;

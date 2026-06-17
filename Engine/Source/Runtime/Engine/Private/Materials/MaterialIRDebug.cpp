@@ -4,7 +4,6 @@
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIR.h"
 #include "Materials/MaterialIRTypes.h"
-#include "Materials/MaterialIRInternal.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Misc/Paths.h"
@@ -66,7 +65,7 @@ struct FDebugDumpIRUseGraphState
 		Out.Appendf(TEXT("\"%p\" [label=< <b>%s</b>  (%s) <br/> "),
 						Value,
 						LexToString(Value->Kind),
-						Value->Type ? *Value->Type.GetSpelling() : TEXT("???"));
+						!Value->Type.IsPoison() ? *Value->Type.GetSpelling() : TEXT("???"));
 
 		DumpValueInfo(Value);
 
@@ -118,20 +117,16 @@ struct FDebugDumpIRUseGraphState
 		{
 			switch (Constant->Type.GetPrimitive().ScalarKind)
 			{
-				case EScalarKind::Bool:  Out.Append(Constant->Boolean ? TEXT("true") : TEXT("false")); break;
-				case EScalarKind::Int:	 Out.Appendf(TEXT("%lld"), Constant->Integer); break;
+				case EScalarKind::Boolean:  Out.Append(Constant->Boolean ? TEXT("true") : TEXT("false")); break;
+				case EScalarKind::Integer:	 Out.Appendf(TEXT("%lld"), Constant->Integer); break;
 				case EScalarKind::Float: Out.Appendf(TEXT("%f"), Constant->Float); break;
 				case EScalarKind::Double:   Out.Appendf(TEXT("%f"), Constant->Double); break;
 				default: UE_MIR_UNREACHABLE();
 			}
 		}
-		else if (const FExternalInput* ExternalInput = Value->As<FExternalInput>())
+		else if (const FBuiltin* ExternalInput = Value->As<FBuiltin>())
 		{
 			Out.Append(LexToString(ExternalInput->Id));
-			if (ExternalInput->Id == EExternalInput::DynamicParticleParameterIndex)
-			{
-				Out.Appendf(TEXT("[%u]"), ExternalInput->UserData);
-			}
 		}
 		else if (const FSetMaterialOutput* SetMaterailOutput = Value->As<FSetMaterialOutput>())
 		{
@@ -157,6 +152,10 @@ struct FDebugDumpIRUseGraphState
 		else if (const FOperator* Operator = Value->As<FOperator>())
 		{
 			Out.Append(LexToString(Operator->Op));
+		}
+		else if (const FExtern* Extern = Value->As<FExtern>())
+		{
+			Out.Append(Extern->GetInfo().Name);
 		}
 	}
 
@@ -226,7 +225,7 @@ struct FDebugDumpIRState
 	uint32 InstrIdCounter{};
 
 	// Array of encountered parameters. Used later on to generate the a recap of all referenced parameters.
-	TArray<TPair<uint32, const FValue*>> ReferencedParameters{};
+	TArray<TPair<uint32, const FValue*>> ReferencedUniforms{};
 	
 	// Array of encountered user HLSL functions.
 	TArray<const MIR::FFunctionHLSL*> ReferencedFunctionHLSLs{};
@@ -246,7 +245,7 @@ struct FDebugDumpIRState
 			Temp.Empty();
 			if (Instr->Kind != VK_SetMaterialOutput)
 			{
-				Temp.Appendf(TEXT("%%%llu = "), ReferenceInstruction(Instr));
+				Temp.Appendf(TEXT("%%%u = "), ReferenceInstruction(Instr));
 			}
 
 			// Print indentation, then Temp aligned to the right.
@@ -303,6 +302,7 @@ struct FDebugDumpIRState
 
 			// Dump the instruction properties.
 			AppendInstructionProperties(Instr);
+			Out.Appendf(TEXT(" <Users=%d>"), Instr->Linkage[CurrentEntryPointIndex].NumUsers);
 
 			Out.Append(TEXT("\n"));
 		}
@@ -313,7 +313,7 @@ struct FDebugDumpIRState
 	{
 		if (const FSetMaterialOutput* SetMaterialOutput = Instr->As<FSetMaterialOutput>())
 		{
-			Out.Appendf(TEXT(" \"%s\""), *FMaterialAttributeDefinitionMap::GetAttributeName(SetMaterialOutput->Property));
+			Out.Appendf(TEXT(" \"%s\""), *SetMaterialOutput->Name);
 		}
 		else if (const FOperator* Operator = Instr->As<FOperator>())
 		{
@@ -340,20 +340,9 @@ struct FDebugDumpIRState
 		else if (const FPreshaderParameter* PreshaderParameter = Instr->As<FPreshaderParameter>())
 		{
 			Out.Appendf(TEXT(" TextureIndex=%d"), PreshaderParameter->TextureIndex);
-			Out.Appendf(TEXT(" PreshaderOffset=%u"), PreshaderParameter->Analysis_PreshaderOffset);
+			Out.Appendf(TEXT(" PreshaderOffset=%d"), PreshaderParameter->Analysis_PreshaderOffset - 1);			// One is added to preshader offsets, so zero can represent none, subtract that here.
 		}
-		else if (const FInlineHLSL* InlineHLSL = Instr->As<FInlineHLSL>())
-		{
-			if (InlineHLSL->HasFlags(EValueFlags::HasDynamicHLSLCode))
-			{
-				Out.Appendf(TEXT(" \"%.*s\""), InlineHLSL->Code.Len, InlineHLSL->Code.Ptr);
-			}
-			else
-			{
-				Out.Appendf(TEXT(" \"%s\""), *InlineHLSL->ExternalCodeDeclaration->Definition);
-			}
-		}
-		else if (const FHardwarePartialDerivative* Derivative = Instr->As<FHardwarePartialDerivative>())
+		else if (const FPartialDerivative* Derivative = Instr->As<FPartialDerivative>())
 		{
 			Out.Append(Derivative->Axis == MIR::EDerivativeAxis::X ? TEXT(" \"ddx\"") : TEXT(" \"ddy\""));
 		}
@@ -369,6 +358,20 @@ struct FDebugDumpIRState
 		{
 			Out.Appendf(TEXT(" Output=\"%s\""), *CallOutput->Call->As<FCall>()->Function->GetOutputParameter(CallOutput->Index).Name.ToString());
 		}
+		else if (const FExtern* Extern = Instr->As<FExtern>())
+		{
+			Out.Appendf(TEXT(" \"%s\" "), Extern->GetInfo().Name.GetData());
+			Extern->EmitDebugInfo(Out);
+		}
+
+		if (Instr->HasSubgraphProperties(MIR::EGraphProperties::PreshaderOut))
+		{
+			Out.Appendf(TEXT(" PreshaderOut"));
+		}
+		else if (Instr->HasSubgraphProperties(MIR::EGraphProperties::PreshaderTemp))
+		{
+			Out.Appendf(TEXT(" PreshaderTemp"));
+		}
 	}
 
 	// Appends a reference to the specified value. This will look like "%x" if Value is an
@@ -377,7 +380,7 @@ struct FDebugDumpIRState
 	{
 		if (ValueToIdMap.Contains(Value))
 		{
-			Out.Appendf(TEXT("%%%llu"), ValueToIdMap[Value]);
+			Out.Appendf(TEXT("%%%u"), ValueToIdMap[Value]);
 			return;
 		}
 
@@ -408,20 +411,34 @@ struct FDebugDumpIRState
 				UE_MIR_UNREACHABLE();
 			}
 		}
-		else if (const FExternalInput* ExternalInput = Value->As<FExternalInput>())
+		else if (const FBuiltin* ExternalInput = Value->As<FBuiltin>())
 		{
-			Out.Appendf(TEXT("[ExternalInput \"%s\"]"), LexToString(Value->As<FExternalInput>()->Id));
+			Out.Appendf(TEXT("[ExternalInput \"%s\"]"), LexToString(Value->As<FBuiltin>()->Id));
 		}
-		else if (const FTextureObject* TextureObject = Value->As<FTextureObject>())
+		else if (const FPrimitiveUniform* PrimitiveUniform = Value->As<FPrimitiveUniform>())
 		{
-			Out.Appendf(TEXT("[TextureObject #%d SamplerType=\"%s\"]"), TextureObject->Analysis_UniformParameterIndex, *StaticEnum<EMaterialSamplerType>()->GetDisplayNameTextByValue(TextureObject->SamplerType).ToString());
-			ReferencedParameters.AddUnique({ TextureObject->Analysis_UniformParameterIndex, TextureObject });
+			const TCHAR* PreshaderText = TEXT("");
+			if (Value->HasSubgraphProperties(MIR::EGraphProperties::PreshaderOut))
+			{
+				PreshaderText = TEXT(" PreshaderOut");
+			}
+			else if (Value->HasSubgraphProperties(MIR::EGraphProperties::PreshaderTemp))
+			{
+				PreshaderText = TEXT(" PreshaderTemp");
+			}
+
+			Out.Appendf(TEXT("[Parameter #%d \"%s\"%s]"), PrimitiveUniform->Analysis_UniformIndex, *PrimitiveUniform->Name.ToString(), PreshaderText);
+			ReferencedUniforms.AddUnique({ PrimitiveUniform->Analysis_UniformIndex, PrimitiveUniform });
 		}
-		else if (const FUniformParameter* UniformParameter = Value->As<FUniformParameter>())
+		else if (const FTextureUniform* TextureUniform = Value->As<FTextureUniform>())
 		{
-			FName ParameterName = Module->GetParameterInfo(UniformParameter->ParameterIdInModule).Name;
-			Out.Appendf(TEXT("[Parameter #%d \"%s\"]"), UniformParameter->Analysis_UniformParameterIndex, *ParameterName.ToString());
-			ReferencedParameters.AddUnique({ UniformParameter->Analysis_UniformParameterIndex, UniformParameter });
+			Out.Appendf(TEXT("[UniformIndex #%d SamplerType=\"%s\"]"), TextureUniform->Analysis_UniformIndex, *StaticEnum<EMaterialSamplerType>()->GetDisplayNameTextByValue(TextureUniform->SamplerType).ToString());
+			ReferencedUniforms.AddUnique({ TextureUniform->Analysis_UniformIndex, TextureUniform });
+		}
+		else if (const FVirtualTextureUniform* VirtualTextureUniform = Value->As<FVirtualTextureUniform>())
+		{
+			Out.Appendf(TEXT("[UniformIndex #%d]"), VirtualTextureUniform->Analysis_UniformIndex);
+			ReferencedUniforms.AddUnique({ VirtualTextureUniform->Analysis_UniformIndex, VirtualTextureUniform });
 		}
 		else
 		{
@@ -433,7 +450,7 @@ struct FDebugDumpIRState
 	uint32 ReferenceInstruction(const FInstruction* Instr)
 	{
 		uint32 Id;
-		if (!Internal::Find(ValueToIdMap, static_cast<const FValue*>(Instr), Id))
+		if (!MIR::Find(ValueToIdMap, static_cast<const FValue*>(Instr), Id))
 		{
 			Id = InstrIdCounter++;
 			ValueToIdMap.Add(Instr, Id);
@@ -457,41 +474,139 @@ struct FDebugDumpIRState
 		Out += LeftColumn;
 	}
 
+	// Adapted from the AppendUniformLocation utility function in Preshader2.cpp, but applied to MIR type.
+	void AppendUniformLocation(const FValue* Value, FString& InoutResult)
+	{
+		check(Value->Analysis_PreshaderOffset);
+
+		static const TCHAR* LinearSwizzles[4][5] =
+		{
+			{ TEXT(".?"), TEXT(".x"), TEXT(".xy"), TEXT(".xyz"), TEXT(".xyzw") },
+			{ TEXT(".?"), TEXT(".y"), TEXT(".yz"), TEXT(".yzw"), TEXT(".????") },
+			{ TEXT(".?"), TEXT(".z"), TEXT(".zw"), TEXT(".???"), TEXT(".????") },
+			{ TEXT(".?"), TEXT(".w"), TEXT(".??"), TEXT(".???"), TEXT(".????") },
+		};
+
+		FPrimitive Primitive = Value->Type.GetPrimitive();
+		EScalarKind ScalarKind = Primitive.ScalarKind;
+		int32 Dimension = Primitive.NumComponents();
+		int32 Offset = Value->Analysis_PreshaderOffset - 1;			// One is added to preshader offsets, so zero can represent none, subtract that here.
+
+		int32 WordCount;
+		if (const FPrimitiveUniform* Parameter = Value->As<FPrimitiveUniform>())
+		{
+			WordCount = Parameter->Analysis_NumComponents();
+		}
+		else
+		{
+			WordCount = Primitive.NumComponents();
+		}
+
+		if (ScalarKind == EScalarKind::Double)
+		{
+			WordCount *= 2;
+		}
+
+		// Note that the Preshader system supports locations that span float4 buffer elements, such as LWC/Double.  So we need to wrap across buffer
+		// elements in order to communicate that.  For example, a 3-element double would display as [1].xyzw, [2].xy, indicating that
+		// it uses 6 words across two buffer elements.
+		bool bNeedComma = false;
+		while (WordCount > 0)
+		{
+			if (bNeedComma)
+			{
+				InoutResult.Append(TEXT(", "));
+			}
+			bNeedComma = true;
+
+			// Figure out how many words we need to print at the current offset
+			int32 WordsToPrint = FMath::Min(4 - Offset % 4, WordCount);
+			InoutResult.Appendf(TEXT("[%d]%s"), Offset / 4, LinearSwizzles[Offset % 4][WordsToPrint]);
+
+			WordCount -= WordsToPrint;
+			Offset += WordsToPrint;
+		}
+	}
+
 	// Prints the parameter recap section.
 	void DumpReferencedParameters()
 	{
-		if (ReferencedParameters.IsEmpty())
+		if (ReferencedUniforms.IsEmpty())
 		{
 			return;
 		}
 
 		// Dump the list of referenced parameters.
-		ReferencedParameters.Sort([](const auto& Param1, const auto& Param2)
+		ReferencedUniforms.Sort([](const auto& Param1, const auto& Param2)
 		{
-			return Param1.Key < Param2.Key;
+			return (Param1.Value->Analysis_PreshaderOffset != Param2.Value->Analysis_PreshaderOffset)
+				? Param1.Value->Analysis_PreshaderOffset < Param2.Value->Analysis_PreshaderOffset
+				: Param1.Key < Param2.Key;
 		});
 
 		Out.Append(TEXT("\n; Referenced material parameters\n"));
-		for (const auto& ParamPair : ReferencedParameters)
+		for (const auto& ParamPair : ReferencedUniforms)
 		{
 			const FValue* Value = ParamPair.Value;
-			if (const FUniformParameter* Param = Value->As<FUniformParameter>())
+			if (const FPrimitiveUniform* PrimitiveUniform = Value->As<FPrimitiveUniform>())
 			{
-				FName ParameterName = Module->GetParameterInfo(Param->ParameterIdInModule).Name;
-				EMaterialParameterType ParameterType = Module->GetParameterMetadata(Param->ParameterIdInModule).Value.Type;
-				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"),
-					Param->Analysis_UniformParameterIndex,
-					*ParameterName.ToString(),
-					*MaterialParameterTypeToString(ParameterType));
+				AppendUniformLocation(PrimitiveUniform, Out);
+
+				Out.Appendf(TEXT(" = #%d Name=\"%s\" Type=\"%s\" Mask=.%s%s%s%s\n"),
+					PrimitiveUniform->Analysis_UniformIndex,
+					*PrimitiveUniform->Name.ToString(),
+					*PrimitiveUniform->Type.GetSpelling(),
+					(PrimitiveUniform->Analysis_ComponentMask & (1 << 0)) ? TEXT("x") : TEXT(""),
+					(PrimitiveUniform->Analysis_ComponentMask & (1 << 1)) ? TEXT("y") : TEXT(""),
+					(PrimitiveUniform->Analysis_ComponentMask & (1 << 2)) ? TEXT("z") : TEXT(""),
+					(PrimitiveUniform->Analysis_ComponentMask & (1 << 3)) ? TEXT("w") : TEXT(""));
 			}
-			else if (const FTextureObject* TextureObject = Value->As<FTextureObject>())
+			else if (const FTextureUniform* TextureUniform = Value->As<FTextureUniform>())
 			{
-				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"),
-					TextureObject->Analysis_UniformParameterIndex,
-					*TextureObject->Texture->GetName(),
-					TEXT("Texture"));
+				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"), TextureUniform->Analysis_UniformIndex, *TextureUniform->Name.ToString(), TEXT("Texture"));
+			}
+			else if (const FVirtualTextureUniform* VirtualTextureUniform = Value->As<FVirtualTextureUniform>())
+			{
+				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"), VirtualTextureUniform->Analysis_UniformIndex, *VirtualTextureUniform->Name.ToString(), TEXT("VirtualTexture"));
 			}
 		}
+	}
+
+	// Prints Preshader data
+	void DumpPreshader()
+	{
+		const UE::Shader::FPreshaderData& PreshaderData = Module->GetCompilationOutput().UniformExpressionSet.GetPreshaderData();
+		if (PreshaderData.Data.IsEmpty())
+		{
+			return;
+		}
+
+		TConstArrayView<FMaterialUniformParameterEvaluation> ParameterEvaluations = Module->GetCompilationOutput().UniformExpressionSet.UniformParameterEvaluations;
+		TArray<UE::Preshader2::FPrintParameterInfo> ParameterInfos;
+
+		ParameterInfos.SetNum(ParameterEvaluations.Num());
+		for (int32 ParameterIndex = 0; ParameterIndex < ParameterEvaluations.Num(); ParameterIndex++)
+		{
+			const FMaterialNumericParameterInfo& NumericParameterInfo = Module->GetCompilationOutput().UniformExpressionSet.GetNumericParameter(ParameterEvaluations[ParameterIndex].ParameterIndex);
+
+			ParameterInfos[ParameterIndex].Name = NumericParameterInfo.ParameterInfo.Name;
+			ParameterInfos[ParameterIndex].Offset = ParameterEvaluations[ParameterIndex].BufferOffset;
+			ParameterInfos[ParameterIndex].ComponentCount = NumericParameterInfo.ParameterType == EMaterialParameterType::Scalar ? 1 : 4;
+			ParameterInfos[ParameterIndex].bDouble = NumericParameterInfo.ParameterType == EMaterialParameterType::DoubleVector;
+		}
+
+		Out.Append(TEXT("\n; Preshader Instructions\n"));
+
+		TArray<FString> Instructions;
+		UE::Preshader2::Print(PreshaderData, ParameterInfos, Instructions);
+
+		for (const FString& Instruction : Instructions)
+		{
+			Out.Append(Instruction);
+			Out.Append(TEXT("\n"));
+		}
+
+		Out.Append(TEXT("\n"));
 	}
 
 	void DumpFunctionHLSLs()
@@ -505,7 +620,7 @@ struct FDebugDumpIRState
 
 		for (const MIR::FFunctionHLSL* Function : ReferencedFunctionHLSLs)
 		{
-			Out.Appendf(TEXT("FunctionHLSL Name=\"C%d_%s\" ReturnType=\"%s\"\n"), Function->UniqueId, Function->Name.GetData(), *Function->ReturnType.GetSpelling());
+			Out.Appendf(TEXT("FunctionHLSL Name=\"%s\" ReturnType=\"%s\"\n"), Function->Name.GetData(), *Function->ReturnType.GetSpelling());
 			for (int i = 0; i < Function->NumParameters; ++i)
 			{
 				const TCHAR* Keyword = (i < Function->NumInputOnlyParams) ? TEXT("In")
@@ -539,6 +654,7 @@ FString DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module)
 
 	// Print referenced material parameters recap if any
 	State.DumpReferencedParameters();
+	State.DumpPreshader();
 	State.DumpFunctionHLSLs();
 	return State.Out;
 }

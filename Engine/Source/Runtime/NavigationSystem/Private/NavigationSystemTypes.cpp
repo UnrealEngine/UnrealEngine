@@ -278,7 +278,7 @@ UObject* INavLinkCustomInterface::GetLinkOwner() const
 uint32 INavLinkCustomInterface::GetUniqueId()
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_LOG(LogNavLink, VeryVerbose, TEXT("%hs id: %u."), __FUNCTION__, NextUniqueId);
+	UE_LOGF(LogNavLink, VeryVerbose, "%s id: %u.", __FUNCTION__, NextUniqueId);
 	return NextUniqueId++;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
@@ -289,7 +289,7 @@ void INavLinkCustomInterface::UpdateUniqueId(FNavLinkId AlreadyUsedId)
 	if (AlreadyUsedId.IsLegacyId())
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		UE_CLOG(AlreadyUsedId.GetId() + 1 > NextUniqueId, LogNavLink, VeryVerbose, TEXT("%hs, updating NextUniqueId to: %llu."), __FUNCTION__, AlreadyUsedId.GetId() + 1)
+		UE_CLOGF(AlreadyUsedId.GetId() + 1 > NextUniqueId, LogNavLink, VeryVerbose, "%s, updating NextUniqueId to: %llu.", __FUNCTION__, AlreadyUsedId.GetId() + 1)
 		const uint64 NextId = FMath::Max((uint64)NextUniqueId, AlreadyUsedId.GetId() + 1);
 		ensureMsgf(NextId <= TNumericLimits<uint32>::Max(), TEXT("Overflowing uint32 using legacy nav link id system!"));
 
@@ -321,7 +321,7 @@ void INavLinkCustomInterface::OnPreWorldInitialization(UWorld* World, const FWor
 
 void INavLinkCustomInterface::ResetUniqueId()
 {
-	UE_LOG(LogNavLink, VeryVerbose, TEXT("Reset navlink id."));
+	UE_LOGF(LogNavLink, VeryVerbose, "Reset navlink id.");
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	NextUniqueId = 1;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS

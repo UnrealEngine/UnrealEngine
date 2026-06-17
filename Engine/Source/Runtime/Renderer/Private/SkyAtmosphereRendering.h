@@ -14,9 +14,11 @@
 #include "SceneView.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogSkyAtmosphereRendering, Log, All)
 
 class FScene;
 class FViewInfo;
+class FViewFamilyInfo;
 class FLightSceneInfo;
 class FVisibleLightInfo;
 class USkyAtmosphereComponent;
@@ -219,6 +221,8 @@ extern ESkyAtmospherePassLocation GetSkyAtmospherePassLocation();
 
 bool ShouldRenderSkyAtmosphere(const FScene* Scene, const FEngineShowFlags& EngineShowFlags);
 
+void SkyAtmosphereOnRenderBegin(FScene& Scene, const FEngineShowFlags& EngineShowFlags);
+
 void InitSkyAtmosphereForScene(FRHICommandListImmediate& RHICmdList, FRDGBuilder& GraphBuilder, FScene* Scene);
 void InitSkyAtmosphereForView(FRHICommandListImmediate& RHICmdList, const FScene* Scene, FViewInfo& View);
 
@@ -240,7 +244,7 @@ struct SkyAtmosphereLightShadowData
 	int VirtualShadowMapId0 = INDEX_NONE;
 	int VirtualShadowMapId1 = INDEX_NONE;
 };
-bool ShouldSkySampleAtmosphereLightsOpaqueShadow(const FScene& Scene, const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos, SkyAtmosphereLightShadowData& LightShadowData);
+bool ShouldSkySampleAtmosphereLightsOpaqueShadow(const FScene& Scene, const FVisibleLightInfoArray& VisibleLightInfos, SkyAtmosphereLightShadowData& LightShadowData, struct FDynamicShadowsTaskData* FilterDynamicShadowTaskData = nullptr);
 void GetSkyAtmosphereLightsUniformBuffers(
 	FRDGBuilder& GraphBuilder,
 	TRDGUniformBufferRef<FVolumeShadowingShaderParametersGlobal0>& OutLightShadowShaderParams0UniformBuffer,

@@ -9,63 +9,44 @@
 #include "MuCO/CustomizableObjectMeshUpdate.h"
 
 #include "Rendering/SkeletalMeshRenderData.h"
-#include "Animation/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfile.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectSkeletalMesh)
 
 
-
-
-void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, const FName& ComponentName, const int32 InstanceUpdateFirstLOD, const int32 LODCount)
+void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, const int32 ComponentIndex, const int32 InstanceUpdateFirstLOD, const int32 LODCount)
 {
 	UCustomizableObject& CustomizableObject = *InOperationData->Object;
-
-	ModelStreamableBulkData = CustomizableObject.GetPrivate()->GetModelStreamableBulkData();
 	
 	// Debug info
 	CustomizableObjectPathName = GetNameSafe(&CustomizableObject);
 
 	// Init properties
-	Model = CustomizableObject.GetPrivate()->GetModel();
-	MeshIdRegistry = CustomizableObject.GetPrivate()->MeshIdRegistry;
-	ImageIdRegistry = CustomizableObject.GetPrivate()->ImageIdRegistry;
-	MaterialIdRegistry = CustomizableObject.GetPrivate()->MaterialIdRegistry;
-	ExternalResourceProvider = InOperationData->ExternalResourceProvider;
+	check(InOperationData->LiveInstance.IsValid());
+	MeshContext = MakeShared<FMutableMeshContext>(InOperationData->LiveInstance.ToSharedRef());
 
-	Parameters = InOperationData->Parameters;
-	State = InOperationData->GetCapturedDescriptor().GetState();
+	// This must run in the mutable thread.
+	check(UCustomizableObjectSystem::IsCreated());
+	MeshContext->System = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;
+	MeshContext->ModelStreamableBulkData = CustomizableObject.GetPrivate()->GetModelStreamableBulkData();
 
-	MeshIDs.Init({}, MAX_MESH_LOD_COUNT);
-	SurfaceIDs.SetNum(MAX_MESH_LOD_COUNT);
+	const TSharedRef<FInstanceUpdateData::FComponent>& Component = InOperationData->InstanceUpdateData.Components[ComponentIndex];
+	
+	MeshContext->SkeletalMeshId = InOperationData->InstanceUpdateData.Components[ComponentIndex]->SkeletalMeshId;
+	MeshContext->SurfaceIDs.SetNum(LODCount);
 
-	const int32 FirstLOD = InOperationData->bStreamMeshLODs ?
-		InOperationData->FirstLODAvailable[ComponentName] :
-		InOperationData->GetFirstRequestedLOD()[ComponentName];
+	const FName ComponentName = InOperationData->ComponentNames[Component->Id];
 
-	for (int32 LODIndex = FirstLOD; LODIndex < LODCount; ++LODIndex)
+	for (int32 LODIndex = InOperationData->FirstLODAvailable[ComponentName]; LODIndex < LODCount; ++LODIndex)
 	{
-		const FInstanceUpdateData::FLOD& LOD = InOperationData->InstanceUpdateData.LODs[InstanceUpdateFirstLOD + LODIndex];
-		MeshIDs[LODIndex] = LOD.MeshId;
+		const TSharedRef<const FInstanceUpdateData::FLOD>& LOD = InOperationData->InstanceUpdateData.LODs[InstanceUpdateFirstLOD + LODIndex];
 
-		SurfaceIDs[LODIndex].SetNum(LOD.SurfaceCount);
-		check(LOD.Mesh && LOD.Mesh->GetSurfaceCount() == LOD.SurfaceCount);
+		MeshContext->SurfaceIDs[LODIndex].SetNum(LOD->SurfaceCount);
+		check(LOD->Mesh && LOD->Mesh->GetSurfaceCount() == LOD->SurfaceCount);
 
-		for (int32 SurfaceIndex = 0; SurfaceIndex < LOD.SurfaceCount; ++SurfaceIndex)
+		for (int32 SurfaceIndex = 0; SurfaceIndex < LOD->SurfaceCount; ++SurfaceIndex)
 		{
-			SurfaceIDs[LODIndex][SurfaceIndex] = LOD.Mesh->GetSurfaceId(SurfaceIndex);
-		}
-	}
-
-	const UModelResources& ModelResources = CustomizableObject.GetPrivate()->GetModelResourcesChecked();
-
-	for (const FSkinWeightProfileInfo& SkinWeightProfile : GetSkinWeightProfiles())
-	{
-		const FMutableSkinWeightProfileInfo* ProfileInfo = ModelResources.SkinWeightProfilesInfo.FindByPredicate(
-			[&SkinWeightProfile](const FMutableSkinWeightProfileInfo& P) { return P.Name == SkinWeightProfile.Name; });
-
-		if (ensure(ProfileInfo))
-		{
-			SkinWeightProfileIDs.Add({ ProfileInfo->NameId, ProfileInfo->Name });
+			MeshContext->SurfaceIDs[LODIndex][SurfaceIndex] = LOD->Mesh->GetSurfaceId(SurfaceIndex);
 		}
 	}
 }
@@ -87,7 +68,7 @@ bool UCustomizableObjectSkeletalMesh::StreamIn(int32 NewMipCount, bool bHighPrio
 			? FRenderAssetUpdate::TT_Async
 			: FRenderAssetUpdate::TT_Render;
 
-		PendingUpdate = new FCustomizableObjectMeshStreamIn(this, CreateResourcesThread, ModelStreamableBulkData);
+		PendingUpdate = new FCustomizableObjectMeshStreamIn(this, CreateResourcesThread);
 
 		return !PendingUpdate->IsCancelled();
 	}

@@ -281,7 +281,7 @@ AActor* UBTNode::GetGameplayTaskOwner(const UGameplayTask* Task) const
 		}
 		else
 		{
-			UE_LOG(LogBehaviorTree, Warning, TEXT("%s: Unable to determine default GameplayTaskOwner!"), *GetName());
+			UE_LOGF(LogBehaviorTree, Warning, "%ls: Unable to determine default GameplayTaskOwner!", *GetName());
 			return nullptr;
 		}
 	}
@@ -309,7 +309,7 @@ AActor* UBTNode::GetGameplayTaskAvatar(const UGameplayTask* Task) const
 		}
 		else
 		{
-			UE_LOG(LogBehaviorTree, Warning, TEXT("%s: Unable to determine default GameplayTaskAvatar!"), *GetName());
+			UE_LOGF(LogBehaviorTree, Warning, "%ls: Unable to determine default GameplayTaskAvatar!", *GetName());
 			return nullptr;
 		}
 	}
@@ -337,7 +337,7 @@ void UBTNode::OnGameplayTaskInitialized(UGameplayTask& Task)
 		// this means that the task has either been created without specifying 
 		// UAITAsk::OwnerController's value (like via BP's Construct Object node)
 		// or it has been created in C++ with inappropriate function
-		UE_LOG(LogBehaviorTree, Error, TEXT("Missing AIController in AITask %s"), *AITask->GetName());
+		UE_LOGF(LogBehaviorTree, Error, "Missing AIController in AITask %ls", *AITask->GetName());
 	}
 }
 

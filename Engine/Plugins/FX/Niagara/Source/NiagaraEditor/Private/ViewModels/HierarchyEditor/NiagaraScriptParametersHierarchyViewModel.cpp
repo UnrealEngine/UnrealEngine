@@ -174,24 +174,11 @@ void UNiagaraScriptParametersHierarchyViewModel::SetupCommands()
 	Super::SetupCommands();
 }
 
-TSharedRef<FHierarchyDragDropOp> UNiagaraScriptParametersHierarchyViewModel::CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item)
+TSharedRef<FHierarchyDragDropOp> UNiagaraScriptParametersHierarchyViewModel::CreateDragDropOp(const FDataHierarchyDragDropContext& DragContext)
 {
-	if(UHierarchyCategory* HierarchyCategory = Cast<UHierarchyCategory>(Item->GetDataMutable()))
-	{
-		TSharedRef<FHierarchyDragDropOp> CategoryDragDropOp = MakeShared<FHierarchyDragDropOp>(Item);
-		CategoryDragDropOp->Construct();
-		return CategoryDragDropOp;
-	}
-	else if(UNiagaraHierarchyScriptParameter* ScriptParameter = Cast<UNiagaraHierarchyScriptParameter>(Item->GetDataMutable()))
-	{
-		TSharedPtr<FHierarchyItemViewModel> ScriptParameterViewModel = StaticCastSharedRef<FHierarchyItemViewModel>(Item);
-		TSharedRef<FHierarchyDragDropOp> ScriptParameterDragDropOp = MakeShared<FNiagaraHierarchyScriptParameterDragDropOp>(ScriptParameterViewModel);
-		ScriptParameterDragDropOp->Construct();
-		return ScriptParameterDragDropOp;
-	}
-	
-	check(false);
-	return MakeShared<FHierarchyDragDropOp>(nullptr);
+	TSharedRef<FNiagaraHierarchyScriptParameterDragDropOp> DragDropOp = MakeShared<FNiagaraHierarchyScriptParameterDragDropOp>(DragContext);
+	DragDropOp->Construct();
+	return DragDropOp;
 }
 
 void UNiagaraScriptParametersHierarchyViewModel::FinalizeInternal()
@@ -214,20 +201,25 @@ void UNiagaraScriptParametersHierarchyViewModel::OnParametersChanged(TOptional<T
 		if(ChangedData.GetScriptStruct() == FNiagaraParameterRenamedData::StaticStruct())
 		{
 			const FNiagaraParameterRenamedData& RenamedData = ChangedData.Get<FNiagaraParameterRenamedData>();
-			if(RenamedData.OldScriptVariable->GetIsStaticSwitch() && RenamedData.NewScriptVariable->GetIsStaticSwitch())
+			const UNiagaraScriptVariable* OldScriptVariable = RenamedData.OldScriptVariable.Get();
+			const UNiagaraScriptVariable* NewScriptVariable = RenamedData.NewScriptVariable.Get();
+			if (ensureMsgf(OldScriptVariable && NewScriptVariable, TEXT("UNiagaraScriptParametersHierarchyViewModel::OnParametersChanged - OldVariable(%p) NewVariable(%p)"), OldScriptVariable, NewScriptVariable))
 			{
-				TArray<UNiagaraHierarchyScriptParameter*> AllHierarchyScriptParameters;
-				HierarchyRoot->GetChildrenOfType<UNiagaraHierarchyScriptParameter>(AllHierarchyScriptParameters, true);
-
-				UNiagaraHierarchyScriptParameter** FoundHierarchyScriptParameter = AllHierarchyScriptParameters.FindByPredicate([Guid = RenamedData.OldScriptVariable->Metadata.GetVariableGuid()](UNiagaraHierarchyScriptParameter* Candidate)
+				if(OldScriptVariable->GetIsStaticSwitch() && NewScriptVariable->GetIsStaticSwitch())
 				{
-					return Candidate->GetPersistentIdentity().Guids[0] == Guid;
-				});
+					TArray<UNiagaraHierarchyScriptParameter*> AllHierarchyScriptParameters;
+					HierarchyRoot->GetChildrenOfType<UNiagaraHierarchyScriptParameter>(AllHierarchyScriptParameters, true);
 
-				if(FoundHierarchyScriptParameter)
-				{
-					HierarchyRoot->Modify();
-					(*FoundHierarchyScriptParameter)->Initialize(*RenamedData.NewScriptVariable);
+					UNiagaraHierarchyScriptParameter** FoundHierarchyScriptParameter = AllHierarchyScriptParameters.FindByPredicate([Guid = OldScriptVariable->Metadata.GetVariableGuid()](UNiagaraHierarchyScriptParameter* Candidate)
+					{
+						return Candidate->GetPersistentIdentity().Guids[0] == Guid;
+					});
+
+					if(FoundHierarchyScriptParameter)
+					{
+						HierarchyRoot->Modify();
+						(*FoundHierarchyScriptParameter)->Initialize(*NewScriptVariable);
+					}
 				}
 			}
 		}
@@ -245,16 +237,42 @@ bool UNiagaraScriptParametersHierarchyViewModel::MatchesContext(const FTransacti
 
 TSharedRef<SWidget> FNiagaraHierarchyScriptParameterDragDropOp::CreateCustomDecorator() const
 {
-	if(const UNiagaraHierarchyScriptParameter* ScriptParameter = Cast<UNiagaraHierarchyScriptParameter>(DraggedElement.Pin()->GetData()))
+	TArray<FDraggedElementEntry> TopLevelEntries = GetDragContext().GetTopLevelEntries();
+
+	if(TopLevelEntries.Num() == 1 && TopLevelEntries[0].Element.IsValid())
 	{
-		TOptional<FNiagaraVariable> Variable = ScriptParameter->GetVariable();
-		if(Variable.IsSet())
+		if(const UNiagaraHierarchyScriptParameter* ScriptParameter = Cast<UNiagaraHierarchyScriptParameter>(TopLevelEntries[0].Element.Pin()->GetData()))
 		{
-			return FNiagaraParameterUtilities::GetParameterWidget(Variable.GetValue(), false, false);
+			TOptional<FNiagaraVariable> Variable = ScriptParameter->GetVariable();
+			if(Variable.IsSet())
+			{
+				return FNiagaraParameterUtilities::GetParameterWidget(Variable.GetValue(), false, false);
+			}
 		}
 	}
 
-	return SNullWidget::NullWidget;
+	TSharedRef<SVerticalBox> MultiDecorator = SNew(SVerticalBox);
+	for(const FDraggedElementEntry& Entry : TopLevelEntries)
+	{
+		if(Entry.Element.IsValid())
+		{
+			if(const UNiagaraHierarchyScriptParameter* ScriptParameter = Cast<UNiagaraHierarchyScriptParameter>(Entry.Element.Pin()->GetData()))
+			{
+				TOptional<FNiagaraVariable> Variable = ScriptParameter->GetVariable();
+				if(Variable.IsSet())
+				{
+					MultiDecorator->AddSlot()
+					.AutoHeight()
+					.Padding(1.f)
+					[
+						FNiagaraParameterUtilities::GetParameterWidget(Variable.GetValue(), false, false)
+					];
+				}
+			}
+		}
+	}
+
+	return MultiDecorator;
 }
 
 FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchyScriptCategoryViewModel::CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedElement, EItemDropZone ItemDropZone)

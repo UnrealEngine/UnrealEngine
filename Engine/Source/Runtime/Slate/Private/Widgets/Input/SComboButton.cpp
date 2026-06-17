@@ -22,6 +22,25 @@ void SComboButton::Construct( const FArguments& InArgs )
 	bIsFocusable = InArgs._IsFocusable;
 
 	const bool bHasDownArrowShadow = !InArgs._ComboButtonStyle->ShadowOffset.IsZero();
+	
+	const FMargin DownArrowMargin = [&InArgs]
+	{
+		if (InArgs._HasDownArrow)
+		{
+			if (InArgs._ButtonContent.Widget == SNullWidget::NullWidget)
+			{
+				// If there is no button content, the down arrow sits alone.
+				// Consistent left/right padding makes it the most visually pleasing.
+				FMargin Result = InArgs._ComboButtonStyle->DownArrowPadding;
+				const float SidePadding = FMath::Min(Result.Left, Result.Right); 
+				Result.Right = SidePadding;
+				Result.Left = SidePadding;
+				return Result;
+			}
+			return InArgs._ComboButtonStyle->DownArrowPadding;
+		}
+		return FMargin(0);
+	}();
 
 	SMenuAnchor::Construct( SMenuAnchor::FArguments()
 		.Placement(InArgs._MenuPlacement)
@@ -60,7 +79,7 @@ void SComboButton::Construct( const FArguments& InArgs )
 				.AutoWidth()
 				.HAlign( HAlign_Right )
 				.VAlign(InArgs._HasDownArrow ? (EVerticalAlignment) InArgs._ComboButtonStyle->DownArrowAlign : VAlign_Center)
-				.Padding(InArgs._HasDownArrow ? InArgs._ComboButtonStyle->DownArrowPadding : FMargin(0))
+				.Padding(DownArrowMargin)
 				[
 					SNew(SOverlay)
 					// drop shadow
@@ -87,6 +106,18 @@ void SComboButton::Construct( const FArguments& InArgs )
 		]
 	);
 
+	// Repel tooltips from appearing on the button and menu content when opened...
+	EnableToolTipForceField(true);
+	SetToolTipForceFieldExpansion(TAttribute<TOptional<FSlateRect>>::CreateSPLambda(this, [this]()->TOptional<FSlateRect>
+		{
+			if (IsOpen() && MenuContent.IsValid())
+			{
+				return MenuContent->GetCachedGeometry().GetLayoutBoundingRect();	
+			}
+			
+			return {};
+		})
+	);
 	
 	// The menu that pops up when we press the button.
 	// We keep this content around, and then put it into a new window when we need to pop

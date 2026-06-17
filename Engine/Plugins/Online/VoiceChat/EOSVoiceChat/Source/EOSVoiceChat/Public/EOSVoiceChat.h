@@ -50,6 +50,9 @@ typedef TSharedRef<class FEOSVoiceChatUser, ESPMode::ThreadSafe> FEOSVoiceChatUs
 class FEOSVoiceChat : public TSharedFromThis<FEOSVoiceChat, ESPMode::ThreadSafe>, public IVoiceChat
 {
 public:
+	FEOSVoiceChat(IEOSSDKManager& InSDKManager);
+
+	UE_DEPRECATED(5.8, "Use FEOSVoiceChat(IEOSSDKManager&) and call SetPlatformHandle() instead")
 	FEOSVoiceChat(IEOSSDKManager& InSDKManager, const IEOSPlatformHandlePtr& PlatformHandle);
 
 	virtual ~FEOSVoiceChat();
@@ -70,6 +73,13 @@ public:
 	virtual IVoiceChatUser* CreateUser() override;
 	virtual void ReleaseUser(IVoiceChatUser* VoiceChatUser) override;
 	// ~End IVoiceChat Interface
+
+	// Set the platform config name to use during Initialize(). Only used if no platform handle is set.
+	void SetPlatformConfigName(const FString& PlatformConfigName) { OverridePlatformConfigName = PlatformConfigName; }
+
+	// Set an existing platform handle to use during Initialize(). If set, Initialize() will use this
+	// handle instead of creating one via named config or inline credentials
+	void SetPlatformHandle(const IEOSPlatformHandlePtr& PlatformHandle) { EosPlatformHandle = PlatformHandle; }
 
 	// ~Begin IVoiceChatUser Interface
 	virtual void SetSetting(const FString& Name, const FString& Value) override;
@@ -104,7 +114,10 @@ public:
 	virtual void LeaveChannel(const FString& Channel, const FOnVoiceChatChannelLeaveCompleteDelegate& Delegate) override;
 	virtual FOnVoiceChatChannelJoinedDelegate& OnVoiceChatChannelJoined() override;
 	virtual FOnVoiceChatChannelExitedDelegate& OnVoiceChatChannelExited() override;
+	UE_DEPRECATED(5.8, "Please use OnVoiceChatCallStatsUpdated2 which adds the ChannelName param")
 	virtual FOnVoiceChatCallStatsUpdatedDelegate& OnVoiceChatCallStatsUpdated() override;
+	virtual FOnVoiceChatCallStatsUpdatedDelegate2& OnVoiceChatCallStatsUpdated2() override;
+	virtual TOptional<FVoiceChatCallStats> GetChannelCallStats(const FString& ChannelName) const override;
 	virtual void Set3DPosition(const FString& ChannelName, const FVector& Position) override;
 	virtual TArray<FString> GetChannels() const override;
 	virtual TArray<FString> GetPlayersInChannel(const FString& ChannelName) const override;
@@ -132,8 +145,10 @@ public:
 	virtual void UnregisterOnVoiceChatAfterCaptureAudioReadDelegate(FDelegateHandle Handle) override;
 	virtual FDelegateHandle RegisterOnVoiceChatBeforeCaptureAudioSentDelegate(const FOnVoiceChatBeforeCaptureAudioSentDelegate2::FDelegate& Delegate) override;
 	virtual void UnregisterOnVoiceChatBeforeCaptureAudioSentDelegate(FDelegateHandle Handle) override;
-	virtual FDelegateHandle RegisterOnVoiceChatBeforeRecvAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate) override;
-	virtual void UnregisterOnVoiceChatBeforeRecvAudioRenderedDelegate(FDelegateHandle Handle) override;
+	virtual FDelegateHandle RegisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate) override;
+	virtual void UnregisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(FDelegateHandle Handle) override;
+	virtual FDelegateHandle RegisterOnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate) override;
+	virtual void UnregisterOnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate(FDelegateHandle Handle) override;
 	virtual FString InsecureGetLoginToken(const FString& PlayerName) override;
 	virtual FString InsecureGetJoinToken(const FString& ChannelName, EVoiceChatChannelType ChannelType, TOptional<FVoiceChatChannel3dProperties> Channel3dProperties = TOptional<FVoiceChatChannel3dProperties>()) override;
 	// ~End IVoiceChatUser Interface
@@ -186,6 +201,9 @@ protected:
 	static void EOS_CALL OnAudioDevicesChangedStatic(const EOS_RTCAudio_AudioDevicesChangedCallbackInfo* CallbackInfo);
 	void OnAudioDevicesChanged();
 
+	void OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames);
+	void LoadConfig();
+
 	// The current state of the connection.
 	enum class EConnectionState
 	{
@@ -219,6 +237,12 @@ protected:
 	IEOSSDKManager& SDKManager;
 	IEOSPlatformHandlePtr EosPlatformHandle = nullptr;
 	virtual IEOSPlatformHandlePtr EOSPlatformCreate(EOS_Platform_Options& PlatformOptions);
+	// Override for platform config name, set via SetPlatformConfigName(). If set, Initialize() uses this instead of reading from config file
+	TOptional<FString> OverridePlatformConfigName;
+
+#if !UE_BUILD_SHIPPING
+	uint8 InitializationPath = 0;
+#endif // !UE_BUILD_SHIPPING
 
 	static int64 StaticInstanceIdCount;
 	int64 InstanceId = StaticInstanceIdCount++;

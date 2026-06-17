@@ -46,7 +46,11 @@ FSMRTResult SMRTRayCast(
 	float PrevReferenceDepth = -1;
 
 	bool bValidHit =  false;
-#if SMRT_TEMPLATE_STATIC_SAMPLES_PER_RAY >= 0
+	float SlopeScale = 1;
+#if UBERSHADER
+	NumSteps = SMRTSamplePerRay;
+	SlopeScale = bSMRTExtrapolateSlope ? 1 : 0;
+#elif SMRT_TEMPLATE_STATIC_SAMPLES_PER_RAY >= 0
 	NumSteps = SMRT_TEMPLATE_STATIC_SAMPLES_PER_RAY;
 	UNROLL
 #endif
@@ -95,7 +99,7 @@ FSMRTResult SMRTRayCast(
 				if (bBehind)
 				{
 					#if SMRT_EXTRAPOLATE_SLOPE
-						DepthForComparison = DepthSlope * DeltaHistoryTime + DepthHistory;
+						DepthForComparison = SlopeScale * DepthSlope * DeltaHistoryTime + DepthHistory;
 					#else
 						DepthForComparison = DepthHistory;
 					#endif

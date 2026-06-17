@@ -454,7 +454,7 @@ void SPacketView::UpdateState()
 	}
 
 	// Init series with mock data.
-	if (false)
+	#if 0
 	{
 		constexpr int32 NumPackets = 100000;
 
@@ -490,6 +490,7 @@ void SPacketView::UpdateState()
 			Builder.AddPacket(PacketIndex, Packet);
 		}
 	}
+	#endif
 
 	NumUpdatedPackets += Builder.GetNumAddedPackets();
 

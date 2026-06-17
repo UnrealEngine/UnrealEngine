@@ -25,9 +25,9 @@ namespace BuildPatchServices
 		typedef int64 FAtomicValue;
 
 	public:
-		virtual ~FStatsCollector() {}
+		virtual ~FStatsCollector() = default;
 		virtual volatile FAtomicValue* CreateStat(const FString& Name, EStatFormat Type, FAtomicValue InitialValue = 0) = 0;
-		virtual void LogStats(float TimeBetweenLogs = 0.0f) = 0;
+		virtual bool LogStats(float TimeBetweenLogs = 0.0f) = 0;
 
 	public:
 		static uint64 GetCycles();
@@ -46,6 +46,23 @@ namespace BuildPatchServices
 	{
 	public:
 		static FStatsCollector* Create();
+	};
+
+	class FStatsScopedCounter
+	{
+	public:
+		FStatsScopedCounter(volatile FStatsCollector::FAtomicValue* InStat)
+			: Stat(InStat)
+		{
+			FStatsCollector::Accumulate(Stat, 1);
+		}
+		~FStatsScopedCounter()
+		{
+			FStatsCollector::Accumulate(Stat, -1);
+		}
+
+	private:
+		volatile FStatsCollector::FAtomicValue* Stat;
 	};
 
 	class FStatsScopedTimer

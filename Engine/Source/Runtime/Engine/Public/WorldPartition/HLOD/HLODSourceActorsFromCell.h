@@ -16,6 +16,7 @@ public:
 #if WITH_EDITOR
 	ENGINE_API virtual bool LoadSourceActors(bool& bOutDirty, UWorld* TargetWorld) const override;
 	ENGINE_API virtual void ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const override;
+	ENGINE_API virtual bool IsHLODRelevant(AActor* InActor) const override;
 
 	ENGINE_API static uint32 GetSourceActorsHash(const TArray<FWorldPartitionRuntimeCellObjectMapping>& InSourceActors);
 
@@ -24,6 +25,12 @@ public:
 #endif
 
 private:
+#if WITH_EDITOR
+	// Dirty source actors must be duplicated (no on-disk version to load), and duplication clears the duplicate's guids.
+	// Map each duplicate to its original's instance guid so IsHLODRelevant can still match.
+	mutable TMap<TWeakObjectPtr<AActor>, FGuid> DirtyDuplicateActorsToOriginalGuids;
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<FWorldPartitionRuntimeCellObjectMapping> Actors;

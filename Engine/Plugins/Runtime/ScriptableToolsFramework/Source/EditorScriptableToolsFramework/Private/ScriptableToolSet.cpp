@@ -53,7 +53,7 @@ void UScriptableToolSet::HandleAssetCanDelete(const TArray<UObject*>& InObjectsT
 			return ToolInfo.ToolPath == Obj->GetPathName() || ToolInfo.BuilderPath == Obj->GetPathName();
 			}))
 		{
-			UE_LOG(LogScriptableTools, Error, TEXT("Unable to delete asset. Asset is currently loaded as part of current scriptable tool palette: %s"), *Obj->GetPathName());
+			UE_LOGF(LogScriptableTools, Error, "Unable to delete asset. Asset is currently loaded as part of current scriptable tool palette: %ls", *Obj->GetPathName());
 
 			OutCanDelete.Set(false);
 		}

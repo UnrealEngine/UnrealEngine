@@ -6,7 +6,7 @@
 #include "AssetRegistry/AssetRegistryState.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Tasks/Task.h"
-#include "AsyncLoadingTests_Shared.h"
+#include "Tests/Loading/AsyncLoadingTests_Shared.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -109,7 +109,7 @@ namespace UnattendedLoadTestImpl
 			FName PackageName;
 			if (PackagesToLoad.Dequeue(PackageName))
 			{
-				UE_LOG(LogTemp, Display, TEXT("Loading %s (Remaining: %d)"), *PackageName.ToString(), PackagesToLoad.Num());
+				UE_LOGF(LogTemp, Display, "Loading %ls (Remaining: %d)", *PackageName.ToString(), PackagesToLoad.Num());
 				LoadPackageAsync(PackageName.ToString(),
 					{
 						.ProgressDelegate = MakeShared<FLoadPackageAsyncProgressDelegate>(
@@ -158,7 +158,7 @@ namespace UnattendedLoadTestImpl
 			}
 			else
 			{
-				UE_LOG(LogTemp, Display, TEXT("Loading finished"));
+				UE_LOGF(LogTemp, Display, "Loading finished");
 				bFinished = true;
 			}
 		}
@@ -187,7 +187,7 @@ bool FUnattendedLoadingTest::RunTest(const FString& Parameters)
 	using namespace UnattendedLoadTestImpl;
 
 	// We use the asset registry to get a list of asset to load. 
-	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(FName(TEXT("AssetRegistry"))).Get();
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(FName("AssetRegistry")).Get();
 	AssetRegistry.WaitForCompletion();
 
 	// Limit the number of packages we're going to load for the test in case the project is very big.

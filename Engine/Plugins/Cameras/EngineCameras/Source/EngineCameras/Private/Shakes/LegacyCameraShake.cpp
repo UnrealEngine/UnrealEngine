@@ -106,7 +106,7 @@ void ULegacyCameraShake::DoStopShake(bool bImmediately)
 		SequenceShakePattern->StopShakePattern(StopParams);
 	}
 
-	UE_LOG(LogLegacyCameraShake, Verbose, TEXT("ULegacyCameraShake::DoStopShake %s"), *GetNameSafe(this));
+	UE_LOGF(LogLegacyCameraShake, Verbose, "ULegacyCameraShake::DoStopShake %ls", *GetNameSafe(this));
 
 	ReceiveStopShake(bImmediately);
 }
@@ -190,7 +190,7 @@ void ULegacyCameraShake::DoStartShake(const FCameraShakePatternStartParams& Para
 		SequenceShakePattern->StartShakePattern(Params);
 	}
 
-	UE_LOG(LogLegacyCameraShake, Verbose, TEXT("ULegacyCameraShake::DoStartShake %s Duration: %f"), *GetNameSafe(this), ActualOscillationDuration);
+	UE_LOGF(LogLegacyCameraShake, Verbose, "ULegacyCameraShake::DoStartShake %ls Duration: %f", *GetNameSafe(this), ActualOscillationDuration);
 
 	ReceivePlayShake(ShakeScale);
 }
@@ -337,7 +337,7 @@ void ULegacyCameraShake::DoUpdateShake(const FCameraShakePatternUpdateParams& Pa
 		OutResult.FOV = InOutPOV.FOV;
 	}
 
-	UE_LOG(LogLegacyCameraShake, Verbose, TEXT("ULegacyCameraShake::DoUpdateShake %s Finished: %i Duration: %f Remaining: %f"), *GetNameSafe(this), bOscillationFinished, ActualOscillationDuration, OscillatorTimeRemaining);
+	UE_LOGF(LogLegacyCameraShake, Verbose, "ULegacyCameraShake::DoUpdateShake %ls Finished: %i Duration: %f Remaining: %f", *GetNameSafe(this), bOscillationFinished, ActualOscillationDuration, OscillatorTimeRemaining);
 }
 
 void ULegacyCameraShake::DoScrubShake(const FCameraShakePatternScrubParams& Params, FCameraShakePatternUpdateResult& OutResult)

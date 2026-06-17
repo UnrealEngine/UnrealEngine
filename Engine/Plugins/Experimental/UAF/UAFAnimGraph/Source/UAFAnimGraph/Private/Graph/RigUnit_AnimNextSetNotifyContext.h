@@ -21,6 +21,7 @@ struct FRigUnit_AnimNextSetNotifyContext : public FRigUnit_AnimNextBase
 	UPROPERTY(meta = (Input))
 	TObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent;
 
+	// The execute context to use for the given skeletal mesh component
 	UPROPERTY(meta = (Input, Output))
 	FAnimNextExecuteContext ExecuteContext;
 };

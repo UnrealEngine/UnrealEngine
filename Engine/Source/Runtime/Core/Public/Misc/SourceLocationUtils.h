@@ -160,27 +160,4 @@ namespace UE::SourceLocation
 	{
 		return { Location };
 	}
-
-	/**
-	 * Returns an owning string with full source location information (file name, line, column, and function name).
-	 * @param Location - The source location to convert to string.
-	 * @return Formatted string with full source location information.
-	 */
-	UE_DEPRECATED(5.6, "Use UE::SourceLocation::Full(Location).ToString() instead.")
-	static inline FString ToFullString(const FSourceLocation& Location)
-	{
-		return Full(Location).ToString();
-	}
-
-	/**
-	 * Returns an owning string with source filename and line. Equivalent to UE_SOURCE_LOCATION.
-	 * @param Location - The source location to convert to string.
-	 * @return Formatted string with file and line information.
-	 */
-	UE_DEPRECATED(5.6, "Use UE::SourceLocation::FileAndLine(Location).ToString() instead.")
-	static inline FString ToFileAndLineString(const FSourceLocation& Location)
-	{
-		return FileAndLine(Location).ToString();
-	}
-
 }  // namespace UE::SourceLocation

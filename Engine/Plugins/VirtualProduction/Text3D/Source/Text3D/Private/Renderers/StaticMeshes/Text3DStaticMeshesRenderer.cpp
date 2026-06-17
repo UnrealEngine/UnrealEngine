@@ -2,17 +2,22 @@
 
 #include "Renderers/StaticMeshes/Text3DStaticMeshesRenderer.h"
 
+#include "Algo/ForEach.h"
 #include "Characters/Text3DCharacterBase.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "Extensions/Text3DGeometryExtensionBase.h"
 #include "Extensions/Text3DLayoutExtensionBase.h"
 #include "Extensions/Text3DMaterialExtensionBase.h"
 #include "Extensions/Text3DRenderingExtensionBase.h"
 #include "Logs/Text3DLogs.h"
+#include "SceneInterface.h"
+#include "Settings/Text3DProjectSettings.h"
 #include "Text3DComponent.h"
 #include "Text3DInternalTypes.h"
+#include "UObject/Package.h"
 #include "Utilities/Text3DUtilities.h"
 
 #if WITH_EDITOR
@@ -21,15 +26,29 @@
 
 #define LOCTEXT_NAMESPACE "Text3DStaticMeshesRenderer"
 
+namespace UE::Text3D::Private
+{
+	static int32 RegisterStaticMeshesMode = 2;
+	static FAutoConsoleVariableRef CVarRegisterStaticMeshes(
+		TEXT("Text3D.RegisterStaticMeshesMode"),
+		RegisterStaticMeshesMode,
+		TEXT("Determines how static mesh component primitives should be batch added to the scene.\n")
+		TEXT("0: Disabled. Primitives will be added one by one, not in batch.\n")
+		TEXT("1: Immediate. Primitives will be added in batch to the scene as soon as all the static meshes are set.\n")
+		TEXT("2: Deferred. Primitives will be added to the scene on end of frame updates.\n"),
+		ECVF_Default);
+}
+
 void UText3DStaticMeshesRenderer::OnCreate()
 {
 	UText3DComponent* TextComponent = GetText3DComponent();
 	AActor* Owner = TextComponent->GetOwner();
 	const FAttachmentTransformRules AttachRule = FAttachmentTransformRules::SnapToTargetIncludingScale;
 	
-	if (!TextRoot)
+	if (!IsValid(TextRoot))
 	{
 		TextRoot = NewObject<USceneComponent>(this, TEXT("TextRoot"));
+		TextRoot->CreationMethod = EComponentCreationMethod::Instance;
 		TextRoot->RegisterComponent();
 		Owner->AddOwnedComponent(TextRoot);
 		TextRoot->AttachToComponent(TextComponent, AttachRule);
@@ -41,9 +60,20 @@ void UText3DStaticMeshesRenderer::OnCreate()
 		TextRoot->DetachFromComponent(DetachRule);
 		TextRoot->AttachToComponent(TextComponent, AttachRule);
 
-		if (TextRoot->GetOuter() != this)
+		// Ensure component is registered.
+		// No need to do this for mesh components as they are moved to the pool (unregistered) and registered back when used (in AllocateComponents)
+		if (!TextRoot->IsRegistered())
 		{
-			TextRoot->Rename(nullptr, this, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+			TextRoot->RegisterComponent();
+		}
+
+		if (TextRoot->GetOwner() != Owner)
+		{
+			// Temporarily move the root to the transient package to retrigger UActorComponent::PostRename which updates
+			// OwnerPrivate only when the outers have changed.
+			constexpr ERenameFlags RenameFlags = REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty;
+			TextRoot->Rename(nullptr, GetTransientPackage(), RenameFlags);
+			TextRoot->Rename(nullptr, this, RenameFlags);
 		}
 	}
 
@@ -56,7 +86,7 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 
 	if (!TextRoot)
 	{
-		UE_LOG(LogText3D, Warning, TEXT("Invalid root component for %s renderer, cannot proceed!"), *GetFriendlyName().ToString())
+		UE_LOGF(LogText3D, Warning, "Invalid root component for %ls renderer, cannot proceed!", *GetFriendlyName().ToString())
 		return;
 	}
 
@@ -64,36 +94,86 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 	{
 		AllocateComponents(TextComponent->GetCharacterCount());
 
-		TextComponent->ForEachCharacter([this](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
+		UWorld* const World = TextComponent->GetWorld();
+
+		const TArrayView<UPrimitiveComponent*> StaticMeshComponents = MakeArrayView(reinterpret_cast<UPrimitiveComponent**>(CharacterMeshes.GetData()), CharacterMeshes.Num());
+
+		const bool bShouldBulkReregister = World 
+			&& !StaticMeshComponents.IsEmpty() 
+			&& UE::Text3D::Private::RegisterStaticMeshesMode > 0
+			&& !StaticMeshComponents.ContainsByPredicate([](UPrimitiveComponent* InComponent)
+				{
+					return !InComponent || !InComponent->IsRegistered();
+				});
+
+		const bool bShouldBatchAddMeshes = bShouldBulkReregister && UE::Text3D::Private::RegisterStaticMeshesMode == 1;
+
+		auto SetBulkReregister = [&StaticMeshComponents](bool bInNewValue)
+			{
+				for (UPrimitiveComponent* Component : StaticMeshComponents)
+				{
+					if (Component)
+					{
+						Component->bBulkReregister = bInNewValue;
+					}
+				}
+			};
+
+		if (bShouldBulkReregister)
+		{
+			if (bShouldBatchAddMeshes)
+			{
+				World->Scene->BatchRemovePrimitives(StaticMeshComponents);
+				World->Scene->BatchReleasePrimitives(StaticMeshComponents);
+			}
+			SetBulkReregister(true);
+		}
+
+		UText3DGeometryExtensionBase* const GeometryExtension = TextComponent->GetGeometryExtension();
+		const ECollisionEnabled::Type CollisionEnabled = GeometryExtension ? GeometryExtension->GetGlyphCollisionEnabled() : ECollisionEnabled::QueryAndPhysics;
+
+		TextComponent->ForEachCharacter([this, CollisionEnabled](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
 		{
 			if (CharacterMeshes.IsValidIndex(InIndex))
 			{
-				if (UStaticMeshComponent* CharacterMeshComponent = CharacterMeshes[InIndex])
+				if (UStaticMeshComponent* const StaticMeshComponent = CharacterMeshes[InIndex])
 				{
+					StaticMeshComponent->bAlwaysCreatePhysicsState = false;
+					StaticMeshComponent->SetCollisionEnabled(CollisionEnabled);
 					if (const FText3DCachedMesh* CachedMesh = InCharacter->GetGlyphMesh())
 					{
-						CharacterMeshComponent->SetStaticMesh(CachedMesh->StaticMesh);
+						StaticMeshComponent->SetStaticMesh(CachedMesh->StaticMesh);
 					}
 					else
 					{
-						CharacterMeshComponent->SetStaticMesh(nullptr);
+						StaticMeshComponent->SetStaticMesh(nullptr);
 					}
 				}
 				else
 				{
-					UE_LOG(LogText3D, Warning, TEXT("Invalid component object for character %i"), InIndex)
+					UE_LOGF(LogText3D, Warning, "Invalid component object for character %i", InIndex)
 				}
 			}
 			else
 			{
-				UE_LOG(LogText3D, Warning, TEXT("Invalid component index for character %i"), InIndex)
+				UE_LOGF(LogText3D, Warning, "Invalid component index for character %i", InIndex)
 			}
 		});
 
+		if (bShouldBulkReregister)
+		{
+			if (bShouldBatchAddMeshes)
+			{
+				World->Scene->BatchAddPrimitives(StaticMeshComponents);
+			}
+			SetBulkReregister(false);
+		}
 		RefreshBounds();
 	}
 	else if (InParameters.CurrentFlag == EText3DRendererFlags::Layout)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UText3DStaticMeshesRenderer::OnUpdate_Layout);
+
 		const UText3DLayoutExtensionBase* LayoutExtension = TextComponent->GetLayoutExtension();
 
 		TextRoot->SetRelativeScale3D(LayoutExtension->GetTextScale());
@@ -107,16 +187,19 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 			{
 				if (UStaticMeshComponent* CharacterMeshComponent = CharacterMeshes[InIndex])
 				{
+					// Group the movement updates into one
+					FScopedMovementUpdate ScopedMovementUpdate(CharacterMeshComponent);
+					CharacterMeshComponent->ResetRelativeTransform();
 					CharacterMeshComponent->SetRelativeTransform(CharacterTransform);
 				}
 				else
 				{
-					UE_LOG(LogText3D, Warning, TEXT("Invalid component object for character %i"), InIndex)
+					UE_LOGF(LogText3D, Warning, "Invalid component object for character %i", InIndex)
 				}
 			}
 			else
 			{
-				UE_LOG(LogText3D, Warning, TEXT("Invalid component index for character %i"), InIndex)
+				UE_LOGF(LogText3D, Warning, "Invalid component index for character %i", InIndex)
 			}
 		});
 
@@ -124,6 +207,8 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 	}
 	else if (InParameters.CurrentFlag == EText3DRendererFlags::Material)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UText3DStaticMeshesRenderer::OnUpdate_Material);
+
 		using namespace UE::Text3D::Material;
 
 		const UText3DMaterialExtensionBase* MaterialExtension = TextComponent->GetMaterialExtension();
@@ -136,7 +221,7 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 				{
 					for (int32 GroupIndex = 0; GroupIndex < static_cast<int32>(EText3DGroupType::TypeCount); GroupIndex++)
 					{
-						const int32 MaterialIndex = CharacterMeshComponent->GetMaterialIndex(SlotNames[GroupIndex]);
+						const int32 MaterialIndex = CharacterMeshComponent->GetMaterialIndex(GetSlotNames()[GroupIndex]);
 
 						if (MaterialIndex == INDEX_NONE)
 						{
@@ -160,17 +245,19 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 				}
 				else
 				{
-					UE_LOG(LogText3D, Warning, TEXT("Invalid component object for character %i"), InIndex)
+					UE_LOGF(LogText3D, Verbose, "Invalid component object for character %i", InIndex)
 				}
 			}
 			else
 			{
-				UE_LOG(LogText3D, Warning, TEXT("Invalid component index for character %i"), InIndex)
+				UE_LOGF(LogText3D, Verbose, "Invalid component index for character %i", InIndex)
 			}
 		});
 	}
 	else if (InParameters.CurrentFlag == EText3DRendererFlags::Visibility)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UText3DStaticMeshesRenderer::OnUpdate_Visibility);
+
 		const UText3DRenderingExtensionBase* RenderingExtension = TextComponent->GetRenderingExtension();
 
 		TextComponent->ForEachCharacter([this, TextComponent, RenderingExtension](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
@@ -189,12 +276,12 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 				}
 				else
 				{
-					UE_LOG(LogText3D, Warning, TEXT("Invalid component object for character %i"), InIndex)
+					UE_LOGF(LogText3D, Warning, "Invalid component object for character %i", InIndex)
 				}
 			}
 			else
 			{
-				UE_LOG(LogText3D, Warning, TEXT("Invalid component index for character %i"), InIndex)
+				UE_LOGF(LogText3D, Warning, "Invalid component index for character %i", InIndex)
 			}
 		});
 	}
@@ -222,8 +309,12 @@ void UText3DStaticMeshesRenderer::OnDestroy()
 	if (TextRoot)
 	{
 		TextRoot->DestroyComponent();
-		TextRoot = nullptr;
 	}
+}
+
+EText3DMeshType UText3DStaticMeshesRenderer::GetMeshType() const
+{
+	return EText3DMeshType::Static;
 }
 
 FName UText3DStaticMeshesRenderer::GetFriendlyName() const
@@ -244,6 +335,17 @@ FBox UText3DStaticMeshesRenderer::OnCalculateBounds() const
 	return Box;
 }
 
+void UText3DStaticMeshesRenderer::OnIterateManagedPrimitives(TFunctionRef<void(TNotNull<const UPrimitiveComponent*>)> InFunc) const
+{
+	for (const UStaticMeshComponent* CharacterMesh : CharacterMeshes)
+	{
+		if (CharacterMesh)
+		{
+			InFunc(CharacterMesh);
+		}
+	}
+}
+
 void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 {
 	CharacterMeshes.RemoveAll([](const UStaticMeshComponent* InComponent)
@@ -257,12 +359,22 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 		return;
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DStaticMeshesRenderer::AllocateComponents);
+
 	CharacterMeshes.Reserve(InCount);
 
 	const int32 RemainingCharacterCount = CharacterMeshes.Num() - InCount;
 
 	const UText3DComponent* TextComponent = GetText3DComponent();
-	AActor* Actor = TextComponent->GetOwner();
+	AActor* const Actor = TextComponent->GetOwner();
+	if (!Actor)
+	{
+		return;
+	}
+
+	// Adding to/removing from the CharacterMeshesPool doesn't set/clear the transient flags
+	// so needs to be done manually here
+	constexpr EObjectFlags PoolFlags = RF_Transient | RF_DuplicateTransient | RF_TextExportTransient;
 
 	if (RemainingCharacterCount > 0)
 	{
@@ -273,16 +385,19 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 		{
 			if (UStaticMeshComponent* MeshComponent = CharacterMeshes[CharacterIndex])
 			{
+				// Prevent the component from auto registering once removed from the active meshes
+				MeshComponent->bAutoRegister = false;
 				MeshComponent->DetachFromComponent(DetachmentRule);
 				if (MeshComponent->IsRegistered())
 				{
 					MeshComponent->UnregisterComponent();
 				}
-				Actor->RemoveInstanceComponent(MeshComponent);
 				Actor->RemoveOwnedComponent(MeshComponent);
+				Actor->RemoveInstanceComponent(MeshComponent);
 
 				if (MeshComponent->GetOwner() == Actor)
 				{
+					MeshComponent->SetFlags(PoolFlags);
 					CharacterMeshesPool.Add(MeshComponent);
 				}
 			}
@@ -290,7 +405,12 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 	}
 	else if (RemainingCharacterCount < 0)
 	{
-		for (int32 CharacterIndex = 0; CharacterIndex < FMath::Abs(RemainingCharacterCount); ++CharacterIndex)
+		const int32 RemainingCharacterCountPositive = FMath::Abs(RemainingCharacterCount);
+		const FName CharacterMeshName = TEXT("CharacterMesh");
+
+		UStaticMeshComponent* const Template = FindTemplate();
+
+		for (int32 CharacterIndex = 0; CharacterIndex < RemainingCharacterCountPositive; ++CharacterIndex)
 		{
 			UStaticMeshComponent* MeshComponent = nullptr;
 			while (!CharacterMeshesPool.IsEmpty() && !MeshComponent)
@@ -300,14 +420,23 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 
 			if (!MeshComponent)
 			{
-				const FName StaticMeshComponentName = MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), FName(TEXT("CharacterMesh")));
-				MeshComponent = NewObject<UStaticMeshComponent>(this, StaticMeshComponentName);
+				const FName MeshComponentName = MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), CharacterMeshName);
+
+				// Using DuplicateObject over NewObject with a specified template object for better support (via Pre/PostDuplicate, DuplicateTransient, etc).
+				MeshComponent = Template
+					? DuplicateObject<UStaticMeshComponent>(Template, this, MeshComponentName)
+					: NewObject<UStaticMeshComponent>(this, MeshComponentName);
+
+				MeshComponent->CreationMethod = EComponentCreationMethod::Instance;
 			}
 
 			if (MeshComponent)
 			{
-				CharacterMeshes.Add(MeshComponent);
+				// Re-allow the component to auto register (pooled components have this changed to off)
+				MeshComponent->bAutoRegister = true;
+				MeshComponent->ClearFlags(PoolFlags);
 				Actor->AddOwnedComponent(MeshComponent);
+				CharacterMeshes.Add(MeshComponent);
 				MeshComponent->RegisterComponent();
 				MeshComponent->AttachToComponent(TextRoot, FAttachmentTransformRules::SnapToTargetIncludingScale);
 			}
@@ -315,6 +444,31 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 	}
 
 	CharacterMeshes.SetNum(InCount);
+}
+
+UStaticMeshComponent* UText3DStaticMeshesRenderer::FindTemplate() const
+{
+	if (!GetDefault<UText3DProjectSettings>()->GetUseExistingCharactersAsTemplates())
+	{
+		return nullptr;
+	}
+
+	for (UStaticMeshComponent* CharacterMesh : CharacterMeshes)
+	{
+		if (CharacterMesh)
+		{
+			return CharacterMesh;
+		}
+	}
+	// Find from pool in reverse as the first mesh to be used will be popped from the end
+	for (UStaticMeshComponent* CharacterMesh : ReverseIterate(CharacterMeshesPool))
+	{
+		if (CharacterMesh)
+		{
+			return CharacterMesh;
+		}
+	}
+	return nullptr;
 }
 
 int32 UText3DStaticMeshesRenderer::GetGlyphCount()
@@ -345,11 +499,6 @@ const TArray<UStaticMeshComponent*>& UText3DStaticMeshesRenderer::GetGlyphMeshCo
 #if WITH_EDITOR
 void UText3DStaticMeshesRenderer::ConvertToStaticMesh()
 {
-	if (!IsValid(this))
-	{
-		return;
-	}
-
 	const UText3DComponent* Text3DComponent = GetText3DComponent();
 	if (!IsValid(Text3DComponent) || !IsValid(Text3DComponent->GetOwner()))
 	{
@@ -360,15 +509,13 @@ void UText3DStaticMeshesRenderer::ConvertToStaticMesh()
 	FScopedSlowTask SlowTask(0.0f, LOCTEXT("ConvertToStaticMesh", "Converting Text3D to static mesh"));
 	SlowTask.MakeDialog();
 
-	UE_LOG(LogText3D, Log, TEXT("%s : Request ConvertToStaticMesh..."), *Owner->GetActorNameOrLabel())
-
 	if (UE::Text3D::Utilities::Conversion::ConvertToStaticMesh(Text3DComponent))
 	{
-		UE_LOG(LogText3D, Log, TEXT("%s : ConvertToStaticMesh Completed"), *Owner->GetActorNameOrLabel())
+		UE_LOGF(LogText3D, Log, "%ls : ConvertToStaticMesh Completed", *Owner->GetActorNameOrLabel())
 	}
 	else
 	{
-		UE_LOG(LogText3D, Warning, TEXT("%s : ConvertToStaticMesh Failed"), *Owner->GetActorNameOrLabel())
+		UE_LOGF(LogText3D, Warning, "%ls : ConvertToStaticMesh Failed", *Owner->GetActorNameOrLabel())
 	}
 }
 
@@ -383,7 +530,30 @@ void UText3DStaticMeshesRenderer::OnDebugModeDisabled()
 	Super::OnDebugModeDisabled();
 	SetDebugMode(false);
 }
+#endif
 
+void UText3DStaticMeshesRenderer::PostRename(UObject* InOldOuter, const FName InOldName)
+{
+	Super::PostRename(InOldOuter, InOldName);
+
+	// Renderer's managed components are not outered to the Text3D Component directly,
+	// Use the renderer's old outer to trigger a refresh on the components cached owner.
+	// The renderer's old outer gives the only remaining context to the 'old actor' (if it was outered to one), which would allow these components to be removed themselves from it.
+	auto RenameComponent = [InOldOuter, this](UActorComponent* InComponent)
+		{
+			if (InComponent)
+			{
+				// Force trigger PostRename on the components as its one of the few places where the cached owner is updated
+				InComponent->PostRename(InOldOuter, InComponent->GetFName());
+			}
+		};
+
+	RenameComponent(TextRoot);
+	Algo::ForEach(CharacterMeshes, RenameComponent);
+	Algo::ForEach(CharacterMeshesPool, RenameComponent);
+}
+
+#if WITH_EDITOR
 void UText3DStaticMeshesRenderer::SetDebugMode(bool bEnabled)
 {
 	// Since we are dealing with class FProperty, no need to run this for each instance, do it once

@@ -5,6 +5,7 @@
 #include "Windows/WindowsApplicationErrorOutputDevice.h"
 #include "Windows/WindowsConsoleOutputDevice.h"
 #include "Windows/WindowsConsoleOutputDevice2.h"
+#include "Windows/WindowsRemoteConsoleOutputDevice.h"
 #include "Windows/WindowsFeedbackContext.h"
 #include "HAL/FeedbackContextAnsi.h"
 #include "Misc/App.h"
@@ -13,6 +14,7 @@
 #include "Modules/ModuleManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "Windows/WindowsD3D.h"
 #include "Windows/WindowsPlatformOutputDevices.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "Templates/RefCounting.h"
@@ -28,20 +30,98 @@
 
 THIRD_PARTY_INCLUDES_START
 #include "Windows/AllowWindowsPlatformTypes.h"
-#include "dxgi1_3.h"
-#include "dxgi1_4.h"
-#include "dxgi1_6.h"
+#include <shellscalingapi.h>
 #include "Windows/HideWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_END
 
 #define LOCTEXT_NAMESPACE "WindowsPlatformApplicationMisc"
 
-typedef HRESULT(STDAPICALLTYPE *GetDpiForMonitorProc)(HMONITOR Monitor, int32 DPIType, uint32 *DPIX, uint32 *DPIY);
-APPLICATIONCORE_API GetDpiForMonitorProc GetDpiForMonitor;
-
 void FWindowsPlatformApplicationMisc::PreInit()
 {
 	FApp::SetHasFocusFunction(&FWindowsPlatformApplicationMisc::IsThisApplicationForeground);
+
+#if WITH_EDITOR
+	// Note: We currently exclude Wine from visual c++ redistributable validation
+	if (!FWindowsPlatformMisc::IsWine())
+	{
+		auto IsDllVersionValid = [](const TCHAR* ExecDirectory, const TCHAR* Name, VersionInfo& OutVersionInfo) -> bool
+			{
+				const FString FilePath = FPaths::Combine(ExecDirectory, Name);
+				if (!FilePath.IsEmpty())
+				{
+					const uint64 FileVersion = FWindowsPlatformMisc::GetFileVersion(FilePath);
+					if (FileVersion != 0)
+					{
+						OutVersionInfo = VersionInfo{ FileVersion };
+
+						return IsVersionValid(OutVersionInfo, MinRedistVersion);
+					}
+				}
+
+				return false;
+			};
+
+		// Reproducing verifications done in BootstrapPackagedGame.cpp
+		bool bHasValidRedistributable = false;
+		VersionInfo CurrentVersionInfo = {};
+
+		const FString SystemRoot = FWindowsPlatformMisc::GetEnvironmentVariable(TEXT("SystemRoot"));
+		const FString System32Path = FPaths::Combine(SystemRoot, TEXT("system32"));
+
+		if (IsDllVersionValid(*System32Path, TEXT("msvcp140_2.dll"), CurrentVersionInfo) &&
+			IsDllVersionValid(*System32Path, TEXT("vcruntime140_1.dll"), CurrentVersionInfo))
+		{
+			bHasValidRedistributable = true;
+		}
+		else if (IsDllVersionValid(TEXT(""), TEXT("msvcp140_2.dll"), CurrentVersionInfo) &&
+			IsDllVersionValid(TEXT(""), TEXT("vcruntime140_1.dll"), CurrentVersionInfo))
+		{
+			bHasValidRedistributable = true;
+		}
+
+		if (!bHasValidRedistributable)
+		{
+			FFormatNamedArguments Arguments;
+
+			if (CurrentVersionInfo.IsSet())
+			{
+				FFormatNamedArguments SubArguments;
+				SubArguments.Add(TEXT("Current"), FText::AsCultureInvariant(
+					FString::Printf(TEXT("%lu.%lu.%lu.%lu"),
+						static_cast<unsigned long>(CurrentVersionInfo.Major),
+						static_cast<unsigned long>(CurrentVersionInfo.Minor),
+						static_cast<unsigned long>(CurrentVersionInfo.Bld),
+						static_cast<unsigned long>(CurrentVersionInfo.Rbld)
+					)
+				));
+
+				Arguments.Add(TEXT("Warning"), FText::Format(LOCTEXT("FWindowsPlatformApplicationMisc_Outdated", "Visual C++ redistributable version {Current} is outdated."), SubArguments));
+			}
+			else
+			{
+				Arguments.Add(TEXT("Warning"), LOCTEXT("FWindowsPlatformApplicationMisc_Invalid", "Invalid Visual C++ redistributable."));
+			}
+
+			Arguments.Add(TEXT("Version"), FText::AsCultureInvariant(
+				FString::Printf(TEXT("%lu.%lu.%lu.%lu"),
+					static_cast<unsigned long>(MinRedistVersion.Major),
+					static_cast<unsigned long>(MinRedistVersion.Minor),
+					static_cast<unsigned long>(MinRedistVersion.Bld),
+					static_cast<unsigned long>(MinRedistVersion.Rbld)
+				)
+			));
+			Arguments.Add(TEXT("Arch"), FText::AsCultureInvariant(FWindowsPlatformMisc::GetHostArchitecture()));
+
+			const FText MessageText = FText::Format(LOCTEXT("FWindowsPlatformApplicationMisc_RedistValidation", "{Warning}\n\nPlease install version {Version} (or above) from Engine\\Extras\\Redist\\en-us\\vc_redist.{Arch}.exe."), Arguments);
+			const FText MessageTitle(LOCTEXT("FWindowsPlatformApplicationMisc_Title", "Warning"));
+
+			// Note: Message dialog is automatically disabled in unattended mode, see implementation.
+			FMessageDialog::Open(EAppMsgType::Ok, MessageText, MessageTitle);
+
+			UE_LOGF(LogWindows, Error, "%ls", *MessageText.ToString());
+		}
+	}
+#endif	//WITH_EDITOR
 }
 
 void FWindowsPlatformApplicationMisc::LoadStartupModules()
@@ -58,6 +138,14 @@ void FWindowsPlatformApplicationMisc::LoadStartupModules()
 class FOutputDeviceConsole* FWindowsPlatformApplicationMisc::CreateConsoleOutputDevice()
 {
 	// this is a slightly different kind of singleton that gives ownership to the caller and should not be called more than once
+
+#if WITH_REMOTEWIN_CONSOLE
+	FString RemoteConsoleHost;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RemoteConsoleHost="), RemoteConsoleHost))
+		return new FPlaceholder_WindowsRemoteConsoleOutputDevice(RemoteConsoleHost);
+	else
+#endif
+
 	if (FParse::Param(FCommandLine::Get(), TEXT("NewConsole")))
 		return new FWindowsConsoleOutputDevice2();
 	else
@@ -209,54 +297,20 @@ void FWindowsPlatformApplicationMisc::SetHighDPIMode()
 		bool bAllowHighDpiWhenUnattended = false;
 		GConfig->GetBool(TEXT("/Script/Engine.UserInterfaceSettings"), TEXT("bAllowHighDpiWhenUnattended"), bAllowHighDpiWhenUnattended, GEngineIni);
 
-		if (void* ShCoreDll = FPlatformProcess::GetDllHandle(TEXT("shcore.dll")))
+		if (!IsRunningCommandlet() && (!FApp::IsUnattended() || bAllowHighDpiWhenUnattended))
 		{
-			typedef enum _PROCESS_DPI_AWARENESS {
-				PROCESS_DPI_UNAWARE = 0,
-				PROCESS_SYSTEM_DPI_AWARE = 1,
-				PROCESS_PER_MONITOR_DPI_AWARE = 2
-			} PROCESS_DPI_AWARENESS;
+			PROCESS_DPI_AWARENESS CurrentAwareness = PROCESS_DPI_UNAWARE;
 
-			typedef HRESULT(STDAPICALLTYPE *SetProcessDpiAwarenessProc)(PROCESS_DPI_AWARENESS Value);
-			SetProcessDpiAwarenessProc SetProcessDpiAwareness = (SetProcessDpiAwarenessProc)FPlatformProcess::GetDllExport(ShCoreDll, TEXT("SetProcessDpiAwareness"));
-			GetDpiForMonitor = (GetDpiForMonitorProc)FPlatformProcess::GetDllExport(ShCoreDll, TEXT("GetDpiForMonitor"));
+			GetProcessDpiAwareness(nullptr, &CurrentAwareness);
 
-			typedef HRESULT(STDAPICALLTYPE *GetProcessDpiAwarenessProc)(HANDLE hProcess, PROCESS_DPI_AWARENESS* Value);
-			GetProcessDpiAwarenessProc GetProcessDpiAwareness = (GetProcessDpiAwarenessProc)FPlatformProcess::GetDllExport(ShCoreDll, TEXT("GetProcessDpiAwareness"));
-
-			if (SetProcessDpiAwareness && GetProcessDpiAwareness && !IsRunningCommandlet() && (!FApp::IsUnattended() || bAllowHighDpiWhenUnattended))
+			if (CurrentAwareness != PROCESS_PER_MONITOR_DPI_AWARE)
 			{
-				PROCESS_DPI_AWARENESS CurrentAwareness = PROCESS_DPI_UNAWARE;
-
-				GetProcessDpiAwareness(nullptr, &CurrentAwareness);
-
-				if (CurrentAwareness != PROCESS_PER_MONITOR_DPI_AWARE)
+				UE_LOGF(LogInit, Log, "Setting process to per monitor DPI aware");
+				HRESULT Hr = SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE); // PROCESS_PER_MONITOR_DPI_AWARE_VALUE
+																					// We dont care about this warning if we are in any kind of headless mode
+				if (Hr != S_OK)
 				{
-					UE_LOG(LogInit, Log, TEXT("Setting process to per monitor DPI aware"));
-					HRESULT Hr = SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE); // PROCESS_PER_MONITOR_DPI_AWARE_VALUE
-																						// We dont care about this warning if we are in any kind of headless mode
-					if (Hr != S_OK)
-					{
-						UE_LOG(LogInit, Warning, TEXT("SetProcessDpiAwareness failed.  Error code %x"), Hr);
-					}
-				}
-			}
-
-			FPlatformProcess::FreeDllHandle(ShCoreDll);
-		}
-		else if (void* User32Dll = GetModuleHandle(L"user32.dll"))
-		{
-			typedef BOOL(WINAPI *SetProcessDpiAwareProc)(void);
-			SetProcessDpiAwareProc SetProcessDpiAware = (SetProcessDpiAwareProc)FPlatformProcess::GetDllExport(User32Dll, TEXT("SetProcessDPIAware"));
-
-			if (SetProcessDpiAware && !IsRunningCommandlet() && (!FApp::IsUnattended() || bAllowHighDpiWhenUnattended))
-			{
-				UE_LOG(LogInit, Log, TEXT("Setting process to DPI aware"));
-
-				BOOL Result = SetProcessDpiAware();
-				if (Result == 0)
-				{
-					UE_LOG(LogInit, Warning, TEXT("SetProcessDpiAware failed"));
+					UE_LOGF(LogInit, Warning, "SetProcessDpiAwareness failed.  Error code %x", Hr);
 				}
 			}
 		}
@@ -299,30 +353,34 @@ int32 FWindowsPlatformApplicationMisc::GetMonitorDPI(const FMonitorInfo& Monitor
 
 	if (IsHighDPIAwarenessEnabled())
 	{
-		if (GetDpiForMonitor)
-		{
-			RECT MonitorDim;
-			MonitorDim.left = MonitorInfo.DisplayRect.Left;
-			MonitorDim.top = MonitorInfo.DisplayRect.Top;
-			MonitorDim.right = MonitorInfo.DisplayRect.Right;
-			MonitorDim.bottom = MonitorInfo.DisplayRect.Bottom;
+		RECT MonitorDim;
+		MonitorDim.left = MonitorInfo.DisplayRect.Left;
+		MonitorDim.top = MonitorInfo.DisplayRect.Top;
+		MonitorDim.right = MonitorInfo.DisplayRect.Right;
+		MonitorDim.bottom = MonitorInfo.DisplayRect.Bottom;
 
-			HMONITOR Monitor = MonitorFromRect(&MonitorDim, MONITOR_DEFAULTTONEAREST);
-			if (Monitor)
-			{
-				uint32 DPIX = 0;
-				uint32 DPIY = 0;
-				if (SUCCEEDED(GetDpiForMonitor(Monitor, 0 /*MDT_EFFECTIVE_DPI*/, &DPIX, &DPIY)))
-				{
-					DisplayDPI = DPIX;
-				}
-			}
-		}
-		else
+		HMONITOR Monitor = MonitorFromRect(&MonitorDim, MONITOR_DEFAULTTONEAREST);
+		if (Monitor)
 		{
-			HDC Context = GetDC(nullptr);
-			DisplayDPI = GetDeviceCaps(Context, LOGPIXELSX);
-			ReleaseDC(nullptr, Context);
+			DisplayDPI = GetMonitorDPI(Monitor);
+		}
+	}
+
+	return DisplayDPI;
+}
+
+int32 FWindowsPlatformApplicationMisc::GetMonitorDPI(void* NativeHandle)
+{
+	int32 DisplayDPI = USER_DEFAULT_SCREEN_DPI;
+
+	if (IsHighDPIAwarenessEnabled())
+	{
+		HMONITOR Monitor = static_cast<HMONITOR>(NativeHandle);
+		uint32 DPIX = 0;
+		uint32 DPIY = 0;
+		if (SUCCEEDED(GetDpiForMonitor(Monitor, MDT_EFFECTIVE_DPI, &DPIX, &DPIY)))
+		{
+			DisplayDPI = DPIX;
 		}
 	}
 
@@ -331,30 +389,9 @@ int32 FWindowsPlatformApplicationMisc::GetMonitorDPI(const FMonitorInfo& Monitor
 
 // Looks for an adapter with the most dedicated video memory
 FWindowsPlatformApplicationMisc::FGPUInfo FWindowsPlatformApplicationMisc::GetBestGPUInfo()
-{ 
-	TRefCountPtr<IDXGIFactory1> DXGIFactory1;
-	if (CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&DXGIFactory1) != S_OK || !DXGIFactory1)
-	{
-		return {};
-	}
-
-	DXGI_ADAPTER_DESC BestDesc = {};
-	TRefCountPtr<IDXGIAdapter> TempAdapter;
-	for (uint32 AdapterIndex = 0; DXGIFactory1->EnumAdapters(AdapterIndex, TempAdapter.GetInitReference()) != DXGI_ERROR_NOT_FOUND; ++AdapterIndex)
-	{
-		if (TempAdapter)
-		{
-			DXGI_ADAPTER_DESC Desc;
-			TempAdapter->GetDesc(&Desc);
-
-			if (Desc.DedicatedVideoMemory > BestDesc.DedicatedVideoMemory || AdapterIndex == 0)
-			{
-				BestDesc = Desc;
-			}
-		}
-	}
-
-	return FGPUInfo{ BestDesc.VendorId, BestDesc.DeviceId, BestDesc.DedicatedVideoMemory };
+{
+	const FWindowsGPUInfo Info = FWindowsD3D::GetGPUInfoByDedicatedMemory();
+	return FGPUInfo{ Info.VendorId, Info.DeviceId, Info.DedicatedVideoMemory };
 }
 
 float FWindowsPlatformApplicationMisc::GetDPIScaleFactorAtPoint(float X, float Y)
@@ -363,26 +400,16 @@ float FWindowsPlatformApplicationMisc::GetDPIScaleFactorAtPoint(float X, float Y
 
 	if (IsHighDPIAwarenessEnabled())
 	{
-		if (GetDpiForMonitor)
+		POINT Position = { static_cast<LONG>(X), static_cast<LONG>(Y) };
+		HMONITOR Monitor = MonitorFromPoint(Position, MONITOR_DEFAULTTONEAREST);
+		if (Monitor)
 		{
-			POINT Position = { static_cast<LONG>(X), static_cast<LONG>(Y) };
-			HMONITOR Monitor = MonitorFromPoint(Position, MONITOR_DEFAULTTONEAREST);
-			if (Monitor)
+			uint32 DPIX = 0;
+			uint32 DPIY = 0;
+			if (SUCCEEDED(GetDpiForMonitor(Monitor, MDT_EFFECTIVE_DPI, &DPIX, &DPIY)))
 			{
-				uint32 DPIX = 0;
-				uint32 DPIY = 0;
-				if (SUCCEEDED(GetDpiForMonitor(Monitor, 0 /*MDT_EFFECTIVE_DPI*/, &DPIX, &DPIY)))
-				{
-					Scale = (float)DPIX / USER_DEFAULT_SCREEN_DPI;
-				}
+				Scale = (float)DPIX / USER_DEFAULT_SCREEN_DPI;
 			}
-		}
-		else
-		{
-			HDC Context = GetDC(nullptr);
-			int32 DPI = GetDeviceCaps(Context, LOGPIXELSX);
-			Scale = (float)DPI / USER_DEFAULT_SCREEN_DPI;
-			ReleaseDC(nullptr, Context);
 		}
 	}
 
@@ -407,15 +434,15 @@ void FWindowsPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 		FCString::Strncpy( Data, Str, (StrLen+1) );
 		GlobalUnlock( GlobalMem );
 		if( SetClipboardData( CF_UNICODETEXT, GlobalMem ) == NULL )
-			UE_LOG(LogWindows, Fatal,TEXT("SetClipboardData failed with error code %i"), (uint32)GetLastError() );
+			UE_LOGF(LogWindows, Fatal,"SetClipboardData failed with error code %i", (uint32)GetLastError() );
 		if (!CloseClipboard())
 		{
-			UE_LOG(LogWindows, Warning, TEXT("CloseClipboard failed with error code %i"), (uint32)GetLastError());
+			UE_LOGF(LogWindows, Warning, "CloseClipboard failed with error code %i", (uint32)GetLastError());
 		}
 	}
 	else
 	{
-		UE_LOG(LogWindows, Warning, TEXT("OpenClipboard failed with error code %i"), (uint32)GetLastError());
+		UE_LOGF(LogWindows, Warning, "OpenClipboard failed with error code %i", (uint32)GetLastError());
 	}
 }
 
@@ -457,13 +484,13 @@ void FWindowsPlatformApplicationMisc::ClipboardPaste(class FString& Result)
 		}
 		if (!CloseClipboard())
 		{
-			UE_LOG(LogWindows, Warning, TEXT("CloseClipboard failed with error code %i"), (uint32)GetLastError());
+			UE_LOGF(LogWindows, Warning, "CloseClipboard failed with error code %i", (uint32)GetLastError());
 		}
 	}
 	else 
 	{
 		Result=TEXT("");
-		UE_LOG(LogWindows, Warning, TEXT("OpenClipboard failed with error code %i"), (uint32)GetLastError());
+		UE_LOGF(LogWindows, Warning, "OpenClipboard failed with error code %i", (uint32)GetLastError());
 	}
 }
 

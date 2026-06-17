@@ -120,8 +120,7 @@ namespace Audio
 	class IFFTAlgorithmFactory : public IModularFeature
 	{
 		public:
-			virtual ~IFFTAlgorithmFactory()
-			{}
+			virtual ~IFFTAlgorithmFactory() = default;
 
 			/** Name of modular feature for FFT factory.  */
 			static SIGNALPROCESSING_API const FName GetModularFeatureName();

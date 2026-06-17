@@ -25,6 +25,8 @@ namespace UnrealBuildTool.Rules
 			//
 			bLegalToDistributeObjectCode = true;
 
+			bRequiresPlatformSDK = true;
+
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
@@ -33,6 +35,8 @@ namespace UnrealBuildTool.Rules
 					"MediaUtils",
                     "ElectraSamples",
 					"ElectraBase",
+                    "MP4Utilities",
+                    "MP4Boxes",
                     // Common codecs
 					"dr_libs"					// MPEG audio layer 3
 				});
@@ -114,6 +118,8 @@ namespace UnrealBuildTool.Rules
 								"VideoToolbox",
 								"QuartzCore"
 				});
+
+				PrivateIncludePathModuleNames.Add("MetalRHI");
 
 				PrivateDefinitions.Add("ELECTRA_DECODERS_ENABLE_APPLE=1");
 				PrivateIncludePaths.Add("ElectraDecoders/Private/Apple");

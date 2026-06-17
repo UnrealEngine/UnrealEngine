@@ -32,7 +32,7 @@ static FAutoConsoleCommand GModulationSaveMixProfile(
 		{
 			if (Args.Num() < 1)
 			{
-				UE_LOG(LogAudioModulation, Error, TEXT("Failed to save mix profile: Path not provided"));
+				UE_LOGF(LogAudioModulation, Error, "Failed to save mix profile: Path not provided");
 				return;
 			}
 
@@ -53,7 +53,7 @@ static FAutoConsoleCommand GModulationSaveMixProfile(
 				}
 			}
 
-			UE_LOG(LogAudioModulation, Error, TEXT("Failed to save mix '%s' to profile index '%i'"), *Path, ProfileIndex);
+			UE_LOGF(LogAudioModulation, Error, "Failed to save mix '%ls' to profile index '%i'", *Path, ProfileIndex);
 		}
 	)
 );
@@ -69,7 +69,7 @@ static FAutoConsoleCommand GModulationLoadMixProfile(
 		{
 			if (Args.Num() < 1)
 			{
-				UE_LOG(LogAudioModulation, Error, TEXT("Failed to load mix profile: Object path not provided"));
+				UE_LOGF(LogAudioModulation, Error, "Failed to load mix profile: Object path not provided");
 				return;
 			}
 
@@ -101,7 +101,7 @@ static FAutoConsoleCommand GModulationLoadMixProfile(
 				}
 			}
 
-			UE_LOG(LogAudioModulation, Error, TEXT("Failed to load mix '%s' from profile index '%i'"), *Path, ProfileIndex);
+			UE_LOGF(LogAudioModulation, Error, "Failed to load mix '%ls' from profile index '%i'", *Path, ProfileIndex);
 		}
 	)
 );
@@ -248,8 +248,8 @@ USoundControlBusMix* UAudioModulationStatics::CreateBusMix(UObject* WorldContext
 		}
 		else
 		{
-			UE_LOG(LogAudioModulation, Warning,
-				TEXT("USoundControlBusMix '%s' was created but bus provided is null. Stage not added to mix."),
+			UE_LOGF(LogAudioModulation, Warning,
+				"USoundControlBusMix '%ls' was created but bus provided is null. Stage not added to mix.",
 				*Name.ToString());
 		}
 	}
@@ -389,6 +389,15 @@ void UAudioModulationStatics::DeactivateBusMix(const UObject* WorldContextObject
 	}
 }
 
+void UAudioModulationStatics::DeactivateBusMixByID(const UObject* WorldContextObject, uint32 MixID)
+{
+	UWorld* World = GetAudioWorld(WorldContextObject);
+	if (AudioModulation::FAudioModulationManager* ModSystem = GetModulation(World))
+	{
+		ModSystem->DeactivateBusMixByID(MixID);
+	}
+}
+
 void UAudioModulationStatics::DeactivateGenerator(const UObject* WorldContextObject, USoundModulationGenerator* Generator)
 {
 	UWorld* World = GetAudioWorld(WorldContextObject);
@@ -463,9 +472,13 @@ void UAudioModulationStatics::UpdateMix(const UObject* WorldContextObject, USoun
 USoundControlBusMix* UAudioModulationStatics::CreateBusMixFromValue(const UObject* WorldContextObject, FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime, float ReleaseTime, bool bActivate)
 {
 	UWorld* World = GetAudioWorld(WorldContextObject);
+
 	if (AudioModulation::FAudioModulationManager* ModSystem = GetModulation(World))
 	{
-		if (USoundControlBusMix* NewMix = ModSystem->CreateBusMixFromValue(Name, Buses, Value, AttackTime, ReleaseTime))
+		// Outer the new bus mix to the resolved world so its lifetime is bound to that world.
+		// Without this it would land in the transient package and survive PIE/world teardown,
+		// continuing to drive bus values past the point the caller expects it to deactivate.
+		if (USoundControlBusMix* NewMix = ModSystem->CreateBusMixFromValue(Name, Buses, Value, AttackTime, ReleaseTime, World))
 		{
 			if (bActivate)
 			{

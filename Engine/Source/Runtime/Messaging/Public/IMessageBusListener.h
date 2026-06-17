@@ -26,7 +26,7 @@ enum class EMessageBusNotification : uint8
 class IBusListener
 {
 public:
-	virtual ~IBusListener() {}
+	virtual ~IBusListener() = default;
 
 	/**
 	 * Gets the name of the thread on which to receive notifications.

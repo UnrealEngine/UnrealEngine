@@ -124,7 +124,7 @@ public:
 	FPropertyPath StructPathToKey;
 
 	/** Keyframing params */
-	const ESequencerKeyMode KeyMode;
+	ESequencerKeyMode KeyMode;
 };
 
 #undef UE_API

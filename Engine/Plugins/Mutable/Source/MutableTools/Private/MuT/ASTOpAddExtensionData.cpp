@@ -3,7 +3,7 @@
 #include "MuT/ASTOpAddExtensionData.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 
 
@@ -27,25 +27,31 @@ ASTOpAddExtensionData::~ASTOpAddExtensionData()
 	ASTOp::RemoveChildren();
 }
 
+
+EOpType ASTOpAddExtensionData::GetOpType() const
+{
+	return Type;
+}
+
+
 bool ASTOpAddExtensionData::IsEqual(const ASTOp& OtherUntyped) const
 {
 	if (OtherUntyped.GetOpType() == GetOpType())
 	{
 		const ASTOpAddExtensionData* Other = static_cast<const ASTOpAddExtensionData*>(&OtherUntyped);
-		return Instance == Other->Instance
-			&& ExtensionData == Other->ExtensionData
-			&& ExtensionDataName == Other->ExtensionDataName;
+		return Instance == Other->Instance &&
+			ExtensionData == Other->ExtensionData;
 	}
 
 	return false;
 }
 
-uint64 ASTOpAddExtensionData::Hash() const
+uint32 ASTOpAddExtensionData::Hash() const
 {
-	uint64 Result = std::hash<uint64>()(uint64(EOpType::IN_ADDEXTENSIONDATA));
+	uint32 Result = GetTypeHash(GetOpType());
 	
-	hash_combine(Result, Instance.child().get());
-	hash_combine(Result, ExtensionData.child().get());
+	Result = HashCombineFast(Result, GetTypeHash(Instance));
+	Result = HashCombineFast(Result, GetTypeHash(ExtensionData));
 	
 	return Result;
 }
@@ -56,7 +62,6 @@ UE::Mutable::Private::Ptr<ASTOp> ASTOpAddExtensionData::Clone(MapChildFuncRef Ma
 
 	NewInstance->Instance = MapChild(Instance.child());
 	NewInstance->ExtensionData = MapChild(ExtensionData.child());
-	NewInstance->ExtensionDataName = ExtensionDataName;
 
 	return NewInstance;
 }
@@ -70,31 +75,29 @@ void ASTOpAddExtensionData::ForEachChild(const TFunctionRef<void(ASTChild&)> F)
 void ASTOpAddExtensionData::Link(FProgram& Program, FLinkerOptions*)
 {
 	// Already linked?
-	if (linkedAddress)
+	if (LinkedAddress)
 	{
 		return;
 	}
 
-	OP::InstanceAddExtensionDataArgs Args;
+	FOperation::InstanceAddExtensionDataArgs Args;
 	FMemory::Memzero(Args);
 
-	if (!Instance || !Instance->linkedAddress)
+	if (!Instance || !Instance->LinkedAddress)
 	{
 		// Can happen if there's no reference skeletal mesh in the first component
 		return;
 	}
 
-	Args.Instance = Instance->linkedAddress;
+	Args.Instance = Instance->LinkedAddress;
 
-	check(ExtensionData->linkedAddress);
-	Args.ExtensionData = ExtensionData->linkedAddress;
+	check(ExtensionData->LinkedAddress);
+	Args.ExtensionData = ExtensionData->LinkedAddress;
 
-	check(ExtensionDataName.Len() > 0);
-	Args.ExtensionDataName = Program.AddConstant(ExtensionDataName);
+	++Program.NumOps;
+	LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
 
-	linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-	Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
-	AppendCode(Program.ByteCode, EOpType::IN_ADDEXTENSIONDATA);
+	AppendCode(Program.ByteCode, GetOpType());
 	AppendCode(Program.ByteCode, Args);
 }
 

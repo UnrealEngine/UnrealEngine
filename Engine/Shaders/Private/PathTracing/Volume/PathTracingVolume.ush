@@ -68,7 +68,7 @@ FVolumeDensityBounds VolumeGetDensityBounds(float3 Origin, float3 Direction, FVo
 }
 
 // Given a point in world space, return the amount of volume and its scattering properties
-FVolumeShadedResult VolumeGetDensity(float3 TranslatedWorldPos, uint VolumeMask, bool bIsCameraRay)
+FVolumeShadedResult VolumeGetDensity(float3 TranslatedWorldPos, int HeterogeneousVolumesIndex, uint VolumeMask, bool bIsCameraRay)
 {
 	FVolumeShadedResult Result = (FVolumeShadedResult)0;
 	if (VolumeMask & PATH_TRACER_VOLUME_ENABLE_ATMOSPHERE)
@@ -81,7 +81,7 @@ FVolumeShadedResult VolumeGetDensity(float3 TranslatedWorldPos, uint VolumeMask,
 	}
 	if (VolumeMask & PATH_TRACER_VOLUME_ENABLE_HETEROGENEOUS_VOLUMES)
 	{
-		MergeVolumeShadedResult(Result, HeterogeneousVolumesGetDensity(TranslatedWorldPos), bIsCameraRay && (VolumeFlags & PATH_TRACER_VOLUME_HOLDOUT_HETEROGENEOUS_VOLUMES) != 0);
+		MergeVolumeShadedResult(Result, HeterogeneousVolumesGetDensity(TranslatedWorldPos, HeterogeneousVolumesIndex), bIsCameraRay && (VolumeFlags & PATH_TRACER_VOLUME_HOLDOUT_HETEROGENEOUS_VOLUMES) != 0);
 	}
 	return Result;
 }
@@ -275,7 +275,8 @@ FVolumeShadedResult VolumeGetDensityAndTransmittance(float3 Origin, float3 Direc
 #endif
 	{
 		// non-cloud case, just get density of all volumes
-		Result = VolumeGetDensity(Origin + Direction * Interval.VolumeTMax, Interval.VolumeMask, Bounce == 0);
+		int HeterogeneousVolumesIndex = -1;
+		Result = VolumeGetDensity(Origin + Direction * Interval.VolumeTMax, HeterogeneousVolumesIndex, Interval.VolumeMask, Bounce == 0);
 		CloudFactor = 1.0;
 		// Factor in SigmaS to throughput
 		Throughput *= Result.SigmaSRayleigh + Result.SigmaSHG + Result.SigmaSDualHG;
@@ -304,7 +305,7 @@ FVolumeTrackingResult VolumeSampleDistance(float3 PathThroughput, float3 Origin,
 	if (Interval.VolumeMask & PATH_TRACER_VOLUME_ENABLE_HETEROGENEOUS_VOLUMES)
 	{
 		// Interval is crossing a heterogeneous volume
-		FMajorantData OverlappingMajorant = CreateMajorantData(VolumeDensityBounds.SigmaMin, SigmaBar);
+		FMajorantData OverlappingMajorant = CreateMajorantData(SigmaBar);
 		TrackingResult = HeterogeneousVolumesSampleDistance(PathThroughput, Origin, Direction, Interval.VolumeTMin, Interval.VolumeTMax, OverlappingMajorant, RandSequence);
 	}
 	else

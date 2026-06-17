@@ -354,7 +354,7 @@ TArray<FSVGStyle> FSVGImporterUtils::StylesFromCSS(FString InData)
 				}
 				else
 				{
-					UE_LOG(LogSVGImporter, Warning, TEXT("Unexpected '{' found while parsing SVG CSS style string."));
+					UE_LOGF(LogSVGImporter, Warning, "Unexpected '{' found while parsing SVG CSS style string.");
 				}
 			}
 			// If we found a :
@@ -367,7 +367,7 @@ TArray<FSVGStyle> FSVGImporterUtils::StylesFromCSS(FString InData)
 				}
 				else
 				{
-					UE_LOG(LogSVGImporter, Warning, TEXT("Unexpected ':' found while parsing SVG CSS style string."));
+					UE_LOGF(LogSVGImporter, Warning, "Unexpected ':' found while parsing SVG CSS style string.");
 				}
 			}
 			// If we found a ; or } we can finalize the attribute value
@@ -396,12 +396,12 @@ TArray<FSVGStyle> FSVGImporterUtils::StylesFromCSS(FString InData)
 					}
 					else
 					{
-						UE_LOG(LogSVGImporter, Warning, TEXT("Error parsing attribute, skipping."));
+						UE_LOGF(LogSVGImporter, Warning, "Error parsing attribute, skipping.");
 					}
 				}
 				else
 				{
-					UE_LOG(LogSVGImporter, Warning, TEXT("Unexpected ';' found while parsing SVG CSS style string."));
+					UE_LOGF(LogSVGImporter, Warning, "Unexpected ';' found while parsing SVG CSS style string.");
 				}
 			}
 
@@ -428,7 +428,7 @@ TArray<FSVGStyle> FSVGImporterUtils::StylesFromCSS(FString InData)
 				}
 				else
 				{
-					UE_LOG(LogSVGImporter, Warning, TEXT("Unexpected '}' found while parsing SVG CSS style string."));
+					UE_LOGF(LogSVGImporter, Warning, "Unexpected '}' found while parsing SVG CSS style string.");
 				}
 			}
 		}

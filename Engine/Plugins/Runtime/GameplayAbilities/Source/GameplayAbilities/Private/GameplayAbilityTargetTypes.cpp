@@ -199,7 +199,7 @@ bool FGameplayAbilityTargetDataHandle::NetSerialize(FArchive& Ar, class UPackage
 	uint8 DataNum;
 	if (Ar.IsSaving())
 	{
-		UE_CLOG(Data.Num() > MAX_uint8, LogAbilitySystem, Warning, TEXT("Too many TargetData sources (%d!) to net serialize. Clamping to %d"), Data.Num(), MAX_uint8);
+		UE_CLOGF(Data.Num() > MAX_uint8, LogAbilitySystem, Warning, "Too many TargetData sources (%d!) to net serialize. Clamping to %d", Data.Num(), MAX_uint8);
 		DataNum = FMath::Min<int32>( Data.Num(), MAX_uint8 );
 	}
 	Ar << DataNum;

@@ -109,11 +109,11 @@ void FStompFrame::Encode(FStompBuffer& Out) const
 
 		if(Header.Num() > 0)
 		{
-			UE_LOG(LogStomp, Warning, TEXT("Ignoring header fields for heartbeat frame."));
+			UE_LOGF(LogStomp, Warning, "Ignoring header fields for heartbeat frame.");
 		}
 		if(Body.Num() > 0)
 		{
-			UE_LOG(LogStomp, Warning, TEXT("Ignoring body for heartbeat frame."));
+			UE_LOGF(LogStomp, Warning, "Ignoring body for heartbeat frame.");
 		}
 	}
 	// Else output COMMAND\nHeaders\n\nBody\0
@@ -173,7 +173,7 @@ void FStompFrame::Decode(const uint8* In, SIZE_T Length)
 
 	if (Index >= Length)
 	{
-		UE_LOG(LogStomp, Warning, TEXT("Stomp command '%s' received without any headers"), *Command.ToString().ToUpper());
+		UE_LOGF(LogStomp, Warning, "Stomp command '%ls' received without any headers", *Command.ToString().ToUpper());
 		return;
 	}
 
@@ -197,7 +197,7 @@ void FStompFrame::Decode(const uint8* In, SIZE_T Length)
 		}
 		else
 		{
-			UE_LOG(LogStomp, Warning, TEXT("Encountered header line with no colons, '%s'."), *HeaderName.ToString())
+			UE_LOGF(LogStomp, Warning, "Encountered header line with no colons, '%ls'.", *HeaderName.ToString())
 			Header.Add(HeaderName, TEXT(""));
 		}
 	}

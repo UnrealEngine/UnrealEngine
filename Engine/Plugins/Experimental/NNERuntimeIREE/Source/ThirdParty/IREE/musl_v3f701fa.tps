@@ -7,8 +7,8 @@ TPS
     Download Link: https://github.com/powderluv/musl/tree/3f701fa
     Version: 3f701fa
         -->
-<Location></Location>
-<Function>It is part of IREE. The binaries are used to compile neural network models inside the Editor while the static libraries are used both in Editor as well as in games to load and run the models.</Function>
+<Location>Engine/Plugins/Experimental/NNERuntimeIREE/Source/ThirdParty/IREE/</Location>
+<Function>Part of IREE. Binaries are used as compiler inside the Editor. Static libraries are used in games to run the models.</Function>
 <Eula>https://github.com/powderluv/musl/blob/3f701fa/COPYRIGHT</Eula>
   <RedistributeTo>
 <EndUserGroup></EndUserGroup>

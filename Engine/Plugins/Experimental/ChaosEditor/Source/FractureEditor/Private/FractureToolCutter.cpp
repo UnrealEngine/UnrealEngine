@@ -400,7 +400,7 @@ void UFractureToolVoronoiCutterBase::Render(const FSceneView* View, FViewport* V
 	{
 		EnumerateVisualizationMapping(SitesMappings, VoronoiSites.Num(), [&](int32 Idx, FVector ExplodedVector)
 		{
-			PDI->DrawPoint(VoronoiSites[Idx] + ExplodedVector, FLinearColor(.62, .94, .84), 4.f, SDPG_Foreground);
+			PDI->DrawPoint(VoronoiSites[Idx] + ExplodedVector, FLinearColor(.62f, .94f, .84f), 4.f, SDPG_Foreground);
 		});
 	}
 
@@ -494,7 +494,7 @@ void UFractureToolVoronoiCutterBase::AddLineVisualizations(TArray<FCellDiagramRe
 	constexpr int32 MaxSitesToShowEdges = 100000;
 	if (TotalSites > MaxSitesToShowEdges)
 	{
-		UE_LOG(LogFractureTool, Warning, TEXT("Voronoi diagram(s) number of sites too large; will not display Voronoi diagram edges"));
+		UE_LOGF(LogFractureTool, Warning, "Voronoi diagram(s) number of sites too large; will not display Voronoi diagram edges");
 		RestoreEditorViewFlags();
 		return;
 	}
@@ -591,7 +591,7 @@ void UFractureToolVoronoiCutterBase::UpdateVisualizations(TArray<FFractureToolCo
 		// Voronoi site point visualization doesn't need background compute, but is skipped if there are too many sites
 		if (LocalVoronoiSites.Num() * FractureContexts.Num() > MaxSitesToShowSites || VoronoiSites.Num() + LocalVoronoiSites.Num() > MaxSitesToShowSites)
 		{
-			UE_LOG(LogFractureTool, Warning, TEXT("Voronoi diagram(s) number of sites too large; will not display Voronoi diagram sites"));
+			UE_LOGF(LogFractureTool, Warning, "Voronoi diagram(s) number of sites too large; will not display Voronoi diagram sites");
 			ClearVisualizations();
 			break;
 		}
@@ -626,13 +626,15 @@ public:
 	int Seed;
 	FTransform Transform;
 	bool bSplitIslands = true;
+	double CloseVertexDistance = 1e-3;
+	double VertexToSurfaceBridgeDistance = 0;
 
 	// TGenericDataOperator interface:
 	virtual void CalculateResult(FProgressCancel* Progress) override
 	{
 		// Assume Voronoi diagram only takes ~1% of the total time to compute
 		FProgressCancel::FProgressScope VoronoiDiagramProgress =
-			FProgressCancel::CreateScopeTo(Progress, .01, LOCTEXT("ComputingVoronoiDiagramMessage", "Computing Voronoi Diagram"));
+			FProgressCancel::CreateScopeTo(Progress, .01f, LOCTEXT("ComputingVoronoiDiagramMessage", "Computing Voronoi Diagram"));
 
 		FVector Origin = Transform.GetTranslation();
 		for (FVector& Site : Sites)
@@ -657,7 +659,7 @@ public:
 		FProgressCancel::FProgressScope FractureMeshProgress =
 			FProgressCancel::CreateScopeTo(Progress, 1, LOCTEXT("FractureMeshMessage", "Fracturing Mesh"));
 
-		ResultGeometryIndex = CutMultipleWithPlanarCells(VoronoiPlanarCells, *CollectionCopy, Selection, Grout, PointSpacing, Seed, Transform, true, true, Progress, Origin, bSplitIslands);
+		ResultGeometryIndex = CutMultipleWithPlanarCells(VoronoiPlanarCells, *CollectionCopy, Selection, Grout, PointSpacing, Seed, Transform, true, true, Progress, Origin, FIslandSplitSettings(bSplitIslands, CloseVertexDistance, VertexToSurfaceBridgeDistance));
 		
 		SetResult(MoveTemp(CollectionCopy));
 	}
@@ -679,6 +681,8 @@ int32 UFractureToolVoronoiCutterBase::ExecuteFracture(const FFractureToolContext
 		VoronoiOp->PointSpacing = CollisionSettings->GetPointSpacing();
 		VoronoiOp->Sites = Sites;
 		VoronoiOp->bSplitIslands = CutterSettings->bSplitIslands;
+		VoronoiOp->CloseVertexDistance = CutterSettings->CloseVertexDistance;
+		VoronoiOp->VertexToSurfaceBridgeDistance = CutterSettings->VertexToSurfaceBridgeDistance;
 		if (CutterSettings->Amplitude > 0.0f)
 		{
 			FNoiseSettings Settings;

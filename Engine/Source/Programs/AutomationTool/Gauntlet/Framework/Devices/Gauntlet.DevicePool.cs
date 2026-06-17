@@ -302,6 +302,12 @@ namespace Gauntlet
 		public static bool DeviceReservationBlock;
 
 		/// <summary>
+		/// Whether or not a device reservation block is in it's final active step
+		/// This is used to prevent cleaning of the tempdir where builds may be stored
+		/// </summary>
+		public static bool DeviceReservationBlockFinalStep;
+
+		/// <summary>
 		/// Whether or not this particular step is an installations tep in a device reservation block
 		/// This is primarily used within the context of UnrealSession
 		/// when a job is executed by Horde that contains a DeviceReserve=Begin/Install annotation
@@ -371,6 +377,11 @@ namespace Gauntlet
 		/// Directory automation artifacts are saved to
 		/// </summary>
 		private string LocalTempDir;
+
+		/// <summary>
+		/// Uniform cache, useful for some instances of multi-role editor tests. Only used if -UniformCache is enabled
+		/// </summary>
+		private string UniformCache;
 
 		/// <summary>
 		/// Protected constructor - code should use DevicePool.Instance
@@ -639,6 +650,7 @@ namespace Gauntlet
 					{
 						string[] DevicesList = InputReference.Split(',');
 
+						int UserDeviceIndex = 0;
 						foreach (string DeviceRef in DevicesList)
 						{
 
@@ -686,7 +698,15 @@ namespace Gauntlet
 							Def.Name = DeviceAddress;
 							Def.Platform = DevicePlatform;
 							Def.Model = Model;
-							UnprovisionedDevices.Add(Def);
+							if (Def.Name.Equals("default", StringComparison.OrdinalIgnoreCase))
+							{
+								UnprovisionedDevices.Add(Def);
+							}
+							else
+							{
+								// add user-specified devices at the start of the list so they are given priority
+								UnprovisionedDevices.Insert(UserDeviceIndex++, Def);
+							}
 						}
 					}
 				}
@@ -843,7 +863,7 @@ namespace Gauntlet
 			return true;
 		}
 
-		public bool ReserveDevicesFromService(Dictionary<UnrealDeviceTargetConstraint, int> DeviceTypes)
+		public bool ReserveDevicesFromService(Dictionary<UnrealDeviceTargetConstraint, int> DeviceTypes, IDeviceReservationService.Options Options = null)
 		{
 			// Flatten the required devices into an enumerable
 			List<UnrealDeviceTargetConstraint> RequiredDeviceConstraints = DeviceTypes
@@ -886,7 +906,7 @@ namespace Gauntlet
 
 			foreach (var ReservationPair in ServiceMapping)
 			{
-				if (!ReservationPair.Key.ReserveDevicesFromService(ReservationPair.Value))
+				if (!ReservationPair.Key.ReserveDevicesFromService(ReservationPair.Value, Options))
 				{
 					Log.Info("Failed to reserve all devices from service. See above log for details");
 					return false;
@@ -914,8 +934,9 @@ namespace Gauntlet
 		/// <summary>
 		/// Release all devices in the provided list from our reserved list
 		/// </summary>
-		/// <param name="DeviceList"></param>
-		public void ReleaseDevices(IEnumerable<ITargetDevice> DeviceList)
+		/// <param name="DeviceList">Devices to release</param>
+		/// <param name="ServiceOptions">Options for releasing devices to a reservation service (where appropriate)</param>
+		public void ReleaseDevices(IEnumerable<ITargetDevice> DeviceList, IDeviceReservationService.Options ServiceOptions = null)
 		{
 			if (DeviceList == null || !DeviceList.Any())
 			{
@@ -934,7 +955,7 @@ namespace Gauntlet
 					}
 					else if (TryGetDevicesReservationService(Device, out IDeviceReservationService Service))
 					{
-						Service.ReleaseDevices([Device]);
+						Service.ReleaseDevices([Device], ServiceOptions);
 					}
 					else
 					{
@@ -1271,8 +1292,13 @@ namespace Gauntlet
 		/// </summary>
 		private string GetCleanCachePath(DeviceDefinition InDeviceDefiniton)
 		{
-			string SanitizedDeviceName = FileUtils.SanitizeFilename(InDeviceDefiniton.Name);
+			if (!string.IsNullOrEmpty(UniformCache))
+			{
+				return UniformCache;
+			}
+
 			// Give the desktop platform a temp folder with its name under the device cache
+			string SanitizedDeviceName = FileUtils.SanitizeFilename(InDeviceDefiniton.Name);
 			string DeviceCache = Path.Combine(LocalTempDir, "DeviceCache");
 			string PlatformCache = Path.Combine(DeviceCache, InDeviceDefiniton.Platform.ToString());
 			string ClientCache = Path.Combine(PlatformCache, SanitizedDeviceName);
@@ -1338,6 +1364,11 @@ namespace Gauntlet
 				// create this path
 				Log.Info("Client device cache set to {Directory}", ClientCache);
 				Directory.CreateDirectory(ClientCache);
+			}
+
+			if (Globals.Params.ParseParam("UniformCache"))
+			{
+				UniformCache = ClientCache;
 			}
 
 			return ClientCache;

@@ -441,7 +441,7 @@ namespace NDIDataTableLocal
 			OutIsValid.SetAndAdvance(bValidRowIndex);
 			for (int32 iOutput = 0; iOutput < VariadicReadOffsets.Num(); ++iOutput)
 			{
-				const int32 VariableReadOffset = VariadicReadOffsets[iOutput] == INDEX_NONE ? InvalidRowReadOffset : RowReadOffset + VariadicReadOffsets[iOutput];
+				const uint32 VariableReadOffset = VariadicReadOffsets[iOutput] == INDEX_NONE ? InvalidRowReadOffset : RowReadOffset + VariadicReadOffsets[iOutput];
 				const int32* Value = reinterpret_cast<const int32*>(RawTableData + VariableReadOffset);
 				OutVariadics[iOutput].SetAndAdvance(*Value);
 			}
@@ -473,7 +473,7 @@ namespace NDIDataTableLocal
 			OutIsValid.SetAndAdvance(bValidRowIndex);
 			for (int32 iOutput = 0; iOutput < VariadicReadOffsets.Num(); ++iOutput)
 			{
-				const int32 VariableReadOffset = VariadicReadOffsets[iOutput] == INDEX_NONE ? InvalidRowReadOffset : RowReadOffset + VariadicReadOffsets[iOutput];
+				const uint32 VariableReadOffset = VariadicReadOffsets[iOutput] == INDEX_NONE ? InvalidRowReadOffset : RowReadOffset + VariadicReadOffsets[iOutput];
 				const int32* Value = reinterpret_cast<const int32*>(RawTableData + VariableReadOffset);
 				OutVariadics[iOutput].SetAndAdvance(*Value);
 			}
@@ -556,7 +556,6 @@ bool UNiagaraDataInterfaceDataTable::Equals(const UNiagaraDataInterface* Other) 
 		return false;
 	}
 
-	// Note: We intentionally do not include bReadsAnyRow for equality as that's part of PostCompile
 	const UNiagaraDataInterfaceDataTable* OtherTyped = CastChecked<const UNiagaraDataInterfaceDataTable>(Other);
 	return
 		OtherTyped->DataTable == DataTable &&
@@ -674,15 +673,15 @@ void UNiagaraDataInterfaceDataTable::GetVMExternalFunction(const FVMExternalFunc
 
 	if ( BindingInfo.Name == NAME_IsValid )
 	{
-		OutFunc = FVMExternalFunction::CreateStatic(&VMIsValid);
+		OutFunc.BindStatic(&VMIsValid);
 	}
 	else if ( BindingInfo.Name == NAME_GetNumRows )
 	{
-		OutFunc = FVMExternalFunction::CreateStatic(&VMGetNumRows<false>);
+		OutFunc.BindStatic(&VMGetNumRows<false>);
 	}
 	else if (BindingInfo.Name == NAME_GetNumFilteredRows)
 	{
-		OutFunc = FVMExternalFunction::CreateStatic(&VMGetNumRows<true>);
+		OutFunc.BindStatic(&VMGetNumRows<true>);
 	}
 	else if ( BindingInfo.Name == NAME_GetRow )
 	{

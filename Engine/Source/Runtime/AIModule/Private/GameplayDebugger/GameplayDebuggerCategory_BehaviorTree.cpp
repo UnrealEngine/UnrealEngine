@@ -8,10 +8,18 @@
 #include "BrainComponent.h"
 #include "AIController.h"
 #include "BehaviorTree/BlackboardComponent.h"
+#include "GameplayDebuggerTypes.h"
+#include "InputCoreTypes.h"
 
 FGameplayDebuggerCategory_BehaviorTree::FGameplayDebuggerCategory_BehaviorTree()
 {
 	SetDataPackReplication<FRepData>(&DataPack);
+
+	const FGameplayDebuggerInputHandlerConfig ScrollUpKeyConfig(TEXT("ScrollUp"), EKeys::Subtract.GetFName(), FGameplayDebuggerInputModifier::Shift);
+	BindKeyPress(ScrollUpKeyConfig, this, &FGameplayDebuggerCategory_BehaviorTree::ScrollUp);
+
+	const FGameplayDebuggerInputHandlerConfig ScrollDownKeyConfig(TEXT("ScrollDown"), EKeys::Add.GetFName(), FGameplayDebuggerInputModifier::Shift);
+	BindKeyPress(ScrollDownKeyConfig, this, &FGameplayDebuggerCategory_BehaviorTree::ScrollDown);
 }
 
 TSharedRef<FGameplayDebuggerCategory> FGameplayDebuggerCategory_BehaviorTree::MakeInstance()
@@ -48,6 +56,9 @@ void FGameplayDebuggerCategory_BehaviorTree::DrawData(APlayerController* OwnerPC
 {
 	if (!DataPack.CompName.IsEmpty())
 	{
+		// Display options
+		CanvasContext.Printf(TEXT("Display: Use {yellow}[Shift+]{white} and {yellow}[Shift-]{white} to scroll the blackboard.\n"));
+
 		CanvasContext.Printf(TEXT("Brain Component: {yellow}%s"), *DataPack.CompName);
 		CanvasContext.Print(DataPack.TreeDesc);
 
@@ -59,14 +70,14 @@ void FGameplayDebuggerCategory_BehaviorTree::DrawData(APlayerController* OwnerPC
 		CanvasContext.DefaultX = CanvasContext.CursorX = 600.0f;
 		CanvasContext.CursorY = CanvasContext.DefaultY;
 
-		for (int32 Idx = 0; Idx < BlackboardLines.Num(); Idx++)
+		for (int32 Idx = DisplayStartingIndex; Idx < BlackboardLines.Num(); Idx++)
 		{
 			int32 SeparatorIndex = INDEX_NONE;
 			BlackboardLines[Idx].FindChar(TEXT(':'), SeparatorIndex);
 
 			if (SeparatorIndex != INDEX_NONE && Idx)
 			{
-				FString ColoredLine = BlackboardLines[Idx].Left(SeparatorIndex + 1) + FString(TEXT("{yellow}")) + BlackboardLines[Idx].Mid(SeparatorIndex + 1);
+				FString ColoredLine = BlackboardLines[Idx].Left(SeparatorIndex + 1) + FString("{yellow}") + BlackboardLines[Idx].Mid(SeparatorIndex + 1);
 				CanvasContext.Print(ColoredLine);
 			}
 			else
@@ -77,6 +88,22 @@ void FGameplayDebuggerCategory_BehaviorTree::DrawData(APlayerController* OwnerPC
 
 		CanvasContext.DefaultX = CanvasContext.CursorX = SavedDefX;
 		CanvasContext.CursorY = SavedPosY;
+	}
+}
+
+void FGameplayDebuggerCategory_BehaviorTree::ScrollUp()
+{
+	DisplayStartingIndex = FMath::Max(DisplayStartingIndex - PagingOffset, 0);
+}
+
+void FGameplayDebuggerCategory_BehaviorTree::ScrollDown()
+{
+	if (!DataPack.CompName.IsEmpty())
+	{
+		TArray<FString> BlackboardLines;
+		DataPack.BlackboardDesc.ParseIntoArrayLines(BlackboardLines, /* Empty strings are not added to the array */ true);
+
+		DisplayStartingIndex = FMath::Min(DisplayStartingIndex + PagingOffset, BlackboardLines.Num());
 	}
 }
 

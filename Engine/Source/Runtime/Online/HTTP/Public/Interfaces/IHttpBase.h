@@ -66,7 +66,9 @@ enum class EHttpFailureReason : uint8
 	// request timeout etc. It's not practical to unify to same behavior between them through their APIs. 
 	// When user's configured time is up, it's TimedOut no matter which step this Http request is in.
 	TimedOut,
-	Other
+	Other,
+	ResponseTooLarge,
+	Count
 };
 
 /** @return the stringified version of the enum passed in */
@@ -79,6 +81,7 @@ inline const TCHAR* LexToString(EHttpFailureReason HttpFailureReason)
 	case EHttpFailureReason::Cancelled: return TEXT("Cancelled");
 	case EHttpFailureReason::TimedOut: return TEXT("TimedOut");
 	case EHttpFailureReason::Other: return TEXT("Other");
+	case EHttpFailureReason::ResponseTooLarge: return TEXT("ResponseTooLarge");
 	default: checkNoEntry(); return TEXT("Invalid");
 	}
 }

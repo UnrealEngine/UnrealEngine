@@ -78,6 +78,9 @@ namespace UE::GizmoRotationUtil
 		FRelativeTransformInterfaceRegistry() = default;
 		
 		TMap<UClass*, TUniquePtr<IRelativeTransformInterface>> WorldInterfaceToRelativeTransformInterface;
+
+		mutable TSet<const UClass*> QueriedUnregisteredClass;
+		void LogOnce(const UClass* InClass) const;
 	};
 
 	/**

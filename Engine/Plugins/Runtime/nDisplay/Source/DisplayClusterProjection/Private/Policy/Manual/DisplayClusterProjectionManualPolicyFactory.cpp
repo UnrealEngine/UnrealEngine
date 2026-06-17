@@ -13,8 +13,15 @@
 //////////////////////////////////////////////////////////////////////////////////////////////
 TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> FDisplayClusterProjectionManualPolicyFactory::Create(const FString& ProjectionPolicyId, const FDisplayClusterConfigurationProjection* InConfigurationProjectionPolicy)
 {
-	check(InConfigurationProjectionPolicy != nullptr);
+	if(!InConfigurationProjectionPolicy)
+	{
+		if (CanShowMsgOnce(ProjectionPolicyId))
+		{
+			UE_LOGF(LogDisplayClusterProjectionManual, Error, "Manual policy '%ls': null configuration", *ProjectionPolicyId);
+		}
+		return nullptr;
+	}
 
-	UE_LOG(LogDisplayClusterProjectionManual, Verbose, TEXT("Instantiating projection policy <%s> id='%s'"), *InConfigurationProjectionPolicy->Type, *ProjectionPolicyId);
+	UE_LOGF(LogDisplayClusterProjectionManual, Verbose, "Instantiating projection policy <%ls> id='%ls'", *InConfigurationProjectionPolicy->Type, *ProjectionPolicyId);
 	return MakeShared<FDisplayClusterProjectionManualPolicy, ESPMode::ThreadSafe>(ProjectionPolicyId, InConfigurationProjectionPolicy);
 }

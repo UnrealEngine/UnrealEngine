@@ -23,7 +23,9 @@ void FTexture2DStreamIn_IO_AsyncReallocate::AsyncReallocate(const FContext& Cont
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamIn_IO_AsyncReallocate::AsyncReallocate"), STAT_Texture2DStreamInIOAsyncReallocate_AsyncReallocate, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoAsyncReallocate(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoAsyncReallocate(RHICmdList, Context);
 
 	PushTask(Context, TT_Render, SRA_UPDATE_CALLBACK(LockMips), TT_Render, SRA_UPDATE_CALLBACK(Cancel));
 }
@@ -33,7 +35,9 @@ void FTexture2DStreamIn_IO_AsyncReallocate::LockMips(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamIn_IO_AsyncReallocate::LockMips"), STAT_Texture2DStreamInIOAsyncReallocate_LockMips, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoLockNewMips(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoLockNewMips(RHICmdList, Context);
 
 	PushTask(Context, TT_Async, SRA_UPDATE_CALLBACK(LoadMips), TT_Render, SRA_UPDATE_CALLBACK(Cancel));
 }
@@ -53,9 +57,11 @@ void FTexture2DStreamIn_IO_AsyncReallocate::Finalize(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamIn_IO_AsyncReallocate::Finalize"), STAT_Texture2DStreamInIOAsyncReallocate_Finalize, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 	ClearIORequests(Context);
-	DoUnlockNewMips(Context);
-	DoFinishUpdate(Context);
+	DoUnlockNewMips(RHICmdList, Context);
+	DoFinishUpdate(RHICmdList, Context);
 }
 
 // ****************************
@@ -77,7 +83,9 @@ void FTexture2DStreamIn_IO_AsyncReallocate::Cancel(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamIn_IO_AsyncReallocate::Cancel"), STAT_Texture2DStreamInIOAsyncReallocate_Cancel, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoUnlockNewMips(Context);
-	DoFinishUpdate(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoUnlockNewMips(RHICmdList, Context);
+	DoFinishUpdate(RHICmdList, Context);
 	ReportIOError(Context);
 }

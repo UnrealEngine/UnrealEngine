@@ -19,9 +19,7 @@ public:
 	{
 	}
 
-	virtual ~TGCObjectScopeGuard()
-	{
-	}
+	virtual ~TGCObjectScopeGuard() = default;
 
 	/** Non-copyable */
 	TGCObjectScopeGuard(const TGCObjectScopeGuard&) = delete;
@@ -63,9 +61,7 @@ public:
 	{
 	}
 
-	virtual ~TGCObjectsScopeGuard()
-	{
-	}
+	virtual ~TGCObjectsScopeGuard() = default;
 
 	/** Non-copyable */
 	TGCObjectsScopeGuard(const TGCObjectsScopeGuard&) = delete;

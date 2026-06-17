@@ -19,6 +19,12 @@ public:
 	void Construct(const FArguments& InArgs, TSharedRef<FIKRigEditorController> InEditorController);
 
 private:
+	//~ Begin SWidget
+	virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	//~ End SWidget
+
+	void ExecuteFindInContentBrowserAction();
+	bool CanExecuteFindInContentBrowserAction();
 
 	void RefreshView();
 	void OnPathChange(const FString& NewPath);
@@ -28,6 +34,9 @@ private:
 	
 	TWeakPtr<FIKRigEditorController> EditorController;
 	TSharedPtr<SBox> AssetBrowserBox;
+	TSharedPtr<FUICommandList> CommandList;
+	/** Used to get the currently selected assets */
+	FGetCurrentSelectionDelegate GetCurrentSelectionDelegate;
 
 	friend FIKRigEditorController;
 };

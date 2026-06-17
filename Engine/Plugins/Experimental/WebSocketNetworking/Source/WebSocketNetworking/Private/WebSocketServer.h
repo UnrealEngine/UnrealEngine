@@ -16,6 +16,7 @@ public:
 	virtual void	EnableHTTPServer(TArray<FWebSocketHttpMount> DirectoriesToServe, bool bSecure, const FWebSocketServerCertificates& Certificates) override;
 	virtual bool	Init(uint32 Port, FWebSocketClientConnectedCallBack, FString BindAddress = TEXT("")) override;
 	virtual void	SetFilterConnectionCallback(FWebSocketFilterConnectionCallback InFilterConnectionCallback) override;
+	virtual void	SetNetworkProtocol(IWebSocketServer::ENetworkProtocol Protocol) override { NetworkProtocol = Protocol; }
 	virtual void	Tick() override;
 	virtual FString Info() override;
 	//~ End IWebSocketServer interface
@@ -41,6 +42,8 @@ public:
 
 private:
 	bool bEnableHttp = false;
+
+	IWebSocketServer::ENetworkProtocol NetworkProtocol = IWebSocketServer::ENetworkProtocol::IPv4;
 
 	bool bSecure = false;
 

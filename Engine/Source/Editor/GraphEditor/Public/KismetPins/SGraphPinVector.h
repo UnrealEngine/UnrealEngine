@@ -16,6 +16,15 @@ class SWidget;
 class UEdGraphPin;
 
 template <typename NumericType>
+class SGraphPinVector;
+
+template <typename NumericType>
+struct TWidgetTypeTraits<SGraphPinVector<NumericType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+template <typename NumericType>
 class SGraphPinVector : public SGraphPin
 {
 public:

@@ -168,17 +168,17 @@ namespace HordeServer.Tests.Jobs
 			IUserSettings settings = await UserCollection.GetSettingsAsync(user!.Id)!;
 
 			Assert.IsNotNull(settings.JobTemplateSettings);
-			Assert.AreEqual(settings.JobTemplateSettings!.Count, 2);
+			Assert.AreEqual(2, settings.JobTemplateSettings!.Count);
 
 			TemplateId templateRef1 = new TemplateId("tpl-ref-1");
 			IUserJobTemplateSettings? templateSettings = settings.JobTemplateSettings.FirstOrDefault(x => x.TemplateId == templateRef1);
 			Assert.IsNotNull(templateSettings);
-			Assert.AreEqual(templateSettings.Arguments[0], "-Target=targetd");
+			Assert.AreEqual("-Target=targetd", templateSettings.Arguments[0]);
 
 			TemplateId templateRefOther = new TemplateId("tpl-ref-other");
 			templateSettings = settings.JobTemplateSettings.FirstOrDefault(x => x.TemplateId == templateRefOther);
 			Assert.IsNotNull(templateSettings);
-			Assert.AreEqual(templateSettings.Arguments[0], "-Target=targete");
+			Assert.AreEqual("-Target=targete", templateSettings.Arguments[0]);
 		}
 
 		private async Task<IJob> CreatePreflightJobAsync(Fixture fixture, string templateRefId, string templateHash, string startedByUserName, int preflightChange, string[] arguments)

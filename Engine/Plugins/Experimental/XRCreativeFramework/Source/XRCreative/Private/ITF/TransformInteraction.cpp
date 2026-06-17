@@ -8,8 +8,10 @@
 #include "BaseGizmos/TransformProxy.h"
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "ContextObjectStore.h"
+#include "Components/PrimitiveComponent.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "InteractiveGizmoManager.h"
 
 
@@ -101,6 +103,15 @@ void UXRCreativeTransformInteraction::UpdateGizmoTargets(const UTypedElementSele
 	// destroy existing gizmos if we have any
 	if (TransformGizmo != nullptr)
 	{
+		if (IsValid(TransformProxy))
+		{
+			TransformProxy->OnEndTransformEdit.Remove(EndTransformEditHandle);
+			TransformProxy->OnTransformChangedUndoRedo.Remove(TransformChangedUndoRedoHandle);
+		}
+		EndTransformEditHandle.Reset();
+		TransformChangedUndoRedoHandle.Reset();
+		ManipulatedActors.Reset();
+
 		GizmoManager->DestroyAllGizmosByOwner(this);
 		TransformGizmo = nullptr;
 		TransformProxy = nullptr;
@@ -120,13 +131,26 @@ void UXRCreativeTransformInteraction::UpdateGizmoTargets(const UTypedElementSele
 
 	TransformProxy = NewObject<UTransformProxy>(this);
 
+	ManipulatedActors.Reserve(Selection.Num());
 	for (AActor* Actor : Selection)
 	{
 		if (Actor && Actor->GetRootComponent())
 		{
 			TransformProxy->AddComponent(Actor->GetRootComponent());
+			ManipulatedActors.Add(Actor);
 		}
 	}
+
+	// Hook end-of-drag and undo/redo so we can re-publish each moved actor's primitive
+	// components into the editor scene-query acceleration structure. Without this, the
+	// editor-world chaos scene doesn't refresh moved bodies between physics ticks (which
+	// never happen in the editor world), and our ECC_Visibility pointer traces miss the
+	// actor at its new pose.
+	EndTransformEditHandle = TransformProxy->OnEndTransformEdit.AddWeakLambda(this,
+		[this](UTransformProxy*) { NotifyActorsMoved(/*bFinished*/ true); });
+
+	TransformChangedUndoRedoHandle = TransformProxy->OnTransformChangedUndoRedo.AddWeakLambda(this,
+		[this](UTransformProxy*, FTransform) { NotifyActorsMoved(/*bFinished*/ true); });
 
 	ETransformGizmoSubElements GizmoElements = ETransformGizmoSubElements::FullTranslateRotateScale;
 	if (bEnableScaling == false)
@@ -151,4 +175,44 @@ void UXRCreativeTransformInteraction::UpdateGizmoTargets(const UTypedElementSele
 	// optionally ignore coordinate system setting
 	//TransformGizmo->bUseContextCoordinateSystem = false;
 	//TransformGizmo->CurrentCoordinateSystem = EToolContextCoordinateSystem::Local;
+}
+
+
+void UXRCreativeTransformInteraction::NotifyActorsMoved(bool bFinished)
+{
+#if WITH_EDITOR
+	if (!bFinished)
+	{
+		return;
+	}
+
+	for (const TWeakObjectPtr<AActor>& WeakActor : ManipulatedActors)
+	{
+		AActor* Actor = WeakActor.Get();
+		if (!Actor)
+		{
+			continue;
+		}
+
+		// Re-publish physics state for each moved primitive. The editor world doesn't
+		// tick its chaos solver, so a SetGlobalPose-only update from SetWorldTransform
+		// is not picked up by subsequent LineTraceSingleByChannel calls. Destroying
+		// and re-creating the body forces a fresh registration into the scene-query
+		// acceleration structure at the current transform.
+		for (UActorComponent* Comp : Actor->GetComponents())
+		{
+			if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(Comp))
+			{
+				if (PrimComp->IsRegistered() && PrimComp->IsPhysicsStateCreated())
+				{
+					PrimComp->RecreatePhysicsState();
+				}
+			}
+		}
+
+		// Match the standard editor's post-move bookkeeping (lighting cache reset,
+		// OnActorMoved broadcast, navigation update, RootComponent->PostEditComponentMove).
+		Actor->PostEditMove(/*bFinished*/ true);
+	}
+#endif
 }

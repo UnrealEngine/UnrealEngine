@@ -10,15 +10,15 @@ namespace UnrealBuildTool
 {
 	internal class VcSpecificFileAction : Action, ISpecificFileAction
 	{
-		DirectoryReference SourceDir;
-		DirectoryReference OutputDir;
-		VCCompileAction BaseAction;
+		readonly DirectoryReference SourceDir;
+		readonly DirectoryReference OutputDir;
+		readonly VCCompileAction BaseAction;
 
 		// TODO: Entire CppCompileEnvironment needs to be saved with BinaryArchiveWriter, some options may still be unused
-		bool bPreprocessOnly;
-		bool bWithAssembly;
+		readonly bool bPreprocessOnly;
+		readonly bool bWithAssembly;
 
-		Dictionary<string, List<FileItem>> SingleFiles = new();
+		readonly Dictionary<string, List<FileItem>> SingleFiles = new();
 
 		internal VcSpecificFileAction(DirectoryReference Source, DirectoryReference Output, VCCompileAction Action, CppCompileEnvironment? CompileEnvironment = null) : base(ActionType.Compile)
 		{
@@ -113,7 +113,7 @@ namespace UnrealBuildTool
 				Action.DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, $"{Filename}.d"));
 			}
 			Action.ResponseFile = FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, $"{Filename}.rsp"));
-			File.WriteAllLines(Action.ResponseFile.FullName, Action.GetCompilerArguments(Logger));
+			File.WriteAllLines(Action.ResponseFile.FullName, Action.GetCompilerArguments());
 			Action.Arguments.Clear();
 
 			return Action;

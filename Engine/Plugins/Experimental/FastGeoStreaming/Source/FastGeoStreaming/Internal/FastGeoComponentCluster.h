@@ -9,6 +9,10 @@
 #include "FastGeoSkinnedMeshComponent.h"
 #include "FastGeoInstancedSkinnedMeshComponent.h"
 #include "FastGeoProceduralISMComponent.h"
+#include "FastGeoDecalComponent.h"
+#include "FastGeoRectLightComponent.h"
+#include "FastGeoSpotLightComponent.h"
+#include "FastGeoPointLightComponent.h"
 
 class ULevel;
 class UFastGeoContainer;
@@ -31,7 +35,7 @@ public:
 
 	FFastGeoComponentCluster(const FFastGeoComponentCluster& InOther);
 
-	virtual ~FFastGeoComponentCluster() {}
+	virtual ~FFastGeoComponentCluster() = default;
 	virtual void OnRegister() {}
 	virtual void OnUnregister() {}
 	virtual void Serialize(FArchive& Ar);
@@ -49,6 +53,7 @@ public:
 
 #if WITH_EDITOR
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) {}
+	void SerializeWithComponentFilter(FArchive& Ar, TFunctionRef<bool(const FFastGeoComponent&)> ShouldSerializeComponent);
 #endif
 
 	template <typename TComponent = const FFastGeoComponent, typename TFunc>
@@ -88,11 +93,52 @@ protected:
 	TArray<FFastGeoSkinnedMeshComponent> SkinnedMeshComponents;
 	TArray<FFastGeoInstancedSkinnedMeshComponent> InstancedSkinnedMeshComponents;
 	TArray<FFastGeoProceduralISMComponent> ProceduralISMComponents;
+	TArray<FFastGeoDecalComponent> DecalComponents;
+	TArray<FFastGeoRectLightComponent> RectLightComponents;
+	TArray<FFastGeoSpotLightComponent> SpotLightComponents;
+	TArray<FFastGeoPointLightComponent> PointLightComponents;
+
+	// Iterates all component arrays. Lambda can return void (non-breakable) or bool (return false to break).
+	template <typename Func>
+	void ForEachComponentArray(Func&& InFunc)
+	{
+		auto Call = [&InFunc](auto& Array) -> bool
+		{
+			if constexpr (std::is_same_v<decltype(InFunc(Array)), bool>)
+			{
+				return InFunc(Array);
+			}
+			else
+			{
+				InFunc(Array);
+				return true;
+			}
+		};
+
+		Call(StaticMeshComponents) &&
+		Call(InstancedStaticMeshComponents) &&
+		Call(SkinnedMeshComponents) &&
+		Call(InstancedSkinnedMeshComponents) &&
+		Call(ProceduralISMComponents) &&
+		Call(DecalComponents) &&
+		Call(RectLightComponents) &&
+		Call(SpotLightComponents) &&
+		Call(PointLightComponents);
+	}
+
+	template <typename Func>
+	void ForEachComponentArray(Func&& InFunc) const
+	{
+		const_cast<FFastGeoComponentCluster*>(this)->ForEachComponentArray([&InFunc](auto& Array) -> decltype(InFunc(std::as_const(Array)))
+		{
+			return InFunc(std::as_const(Array));
+		});
+	}
 
 	template <typename ThisType, typename TComponent, typename TFunc>
 	static void ForEachComponent(ThisType* Self, TFunc&& InFunc)
 	{
-		auto ForEachArray = [&InFunc](auto& InArray)
+		Self->ForEachComponentArray([&InFunc](auto& InArray)
 		{
 			typedef typename TDecay<decltype(InArray)>::Type ArrayType;
 			using TArrayComponent = typename ArrayType::ElementType;
@@ -112,19 +158,14 @@ protected:
 					Forward<TFunc>(InFunc)(*(TComponent*)(&Component));
 				}
 			}
-		};
-		
-		ForEachArray(Self->StaticMeshComponents);
-		ForEachArray(Self->InstancedStaticMeshComponents);
-		ForEachArray(Self->SkinnedMeshComponents);
-		ForEachArray(Self->InstancedSkinnedMeshComponents);
-		ForEachArray(Self->ProceduralISMComponents);
+		});
 	}
 
 	template <typename ThisType, typename TComponent, typename TFunc>
 	static bool ForEachComponentBreakable(ThisType* Self, TFunc&& InFunc)
 	{
-		auto ForEachArray = [&InFunc](auto& InArray) -> bool
+		bool bContinue = true;
+		Self->ForEachComponentArray([&InFunc, &bContinue](auto& InArray) -> bool
 		{
 			typedef typename TDecay<decltype(InArray)>::Type ArrayType;
 			using TArrayComponent = typename ArrayType::ElementType;
@@ -135,6 +176,7 @@ protected:
 				{
 					if (!InFunc(Component))
 					{
+						bContinue = false;
 						return false;
 					}
 				}
@@ -146,23 +188,23 @@ protected:
 					checkSlow(Component.template IsA<TComponent>());
 					if (!Forward<TFunc>(InFunc)(*(TComponent*)(&Component)))
 					{
+						bContinue = false;
 						return false;
 					}
 				}
 			}
-
 			return true;
-		};
-		
-		return ForEachArray(Self->StaticMeshComponents) &&
-			   ForEachArray(Self->InstancedStaticMeshComponents) &&
-			   ForEachArray(Self->SkinnedMeshComponents) &&
-			   ForEachArray(Self->InstancedSkinnedMeshComponents) &&
-			   ForEachArray(Self->ProceduralISMComponents);
+		});
+		return bContinue;
 	}
 
 private:
+
+#if !WITH_EDITOR
+	int32 StripRenderOnlyComponents();
+#endif
 	void ForceUpdateVisibility(const TArray<FFastGeoPrimitiveComponent*>& Components, int32 UpdateCounter);
+	void ForceUpdateVisibilityOrDeferTask(const TArray<FFastGeoPrimitiveComponent*>& Components, int32 UpdateCounter);
 	void UpdateVisibility_Internal(TArray<FFastGeoPrimitiveComponent*>&& ShowComponents, TArray<FFastGeoPrimitiveComponent*>&& HideComponents, int32 UpdateCounter = 0);
 	void InitializeDynamicProperties();
 	void SetOwnerContainer(UFastGeoContainer* InOwner);

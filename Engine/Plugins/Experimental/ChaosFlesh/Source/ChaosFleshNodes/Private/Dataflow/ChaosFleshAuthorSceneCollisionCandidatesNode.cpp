@@ -81,8 +81,8 @@ FAuthorSceneCollisionCandidates::Evaluate(UE::Dataflow::FContext& Context, const
 				Num++;
 			}
 		}
-		UE_LOG(LogAuthorSceneCollisionCandidates, Display,
-			TEXT("'%s' - Added %d scene collision candidates."),
+		UE_LOGF(LogAuthorSceneCollisionCandidates, Display,
+			"'%ls' - Added %d scene collision candidates.",
 			*GetName().ToString(), Num);
 		SetValue(Context, MoveTemp(InCollection), &Collection);
 	}

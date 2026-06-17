@@ -78,21 +78,20 @@ void FSceneStateCachedBindingData::UpdatePropertyReferenceTooltip(const FPropert
 		}
 	}
 }
-
-bool FSceneStateCachedBindingData::GetPinTypeAndIconForProperty(const FProperty& InProperty, FPropertyBindingDataView InTargetDataView, FEdGraphPinType& OutPinType, const FSlateBrush*& OutIconBrush) const
+FSceneStateCachedBindingData::FPinInfo FSceneStateCachedBindingData::GetPinInfoForProperty(TNotNull<const FProperty*> InProperty, FPropertyBindingDataView InTargetDataView) const
 {
-	if (UE::SceneState::IsPropertyReference(&InProperty) && InTargetDataView.IsValid())
+	FPinInfo Result = Super::GetPinInfoForProperty(InProperty, InTargetDataView);
+	if (UE::SceneState::IsPropertyReference(InProperty) && InTargetDataView.IsValid())
 	{
 		// Use internal type to construct PinType if it's property of PropertyRef type.
 		TArray<FPropertyBindingPathIndirection> TargetIndirections;
 		if (ensure(GetTargetPath().ResolveIndirectionsWithValue(InTargetDataView, TargetIndirections)))
 		{
-			OutPinType = GetPropertyReferencePinType(&InProperty, TargetIndirections.Last().GetPropertyAddress());
+			Result.Type = GetPropertyReferencePinType(InProperty, TargetIndirections.Last().GetPropertyAddress());
 		}
-		OutIconBrush = FAppStyle::GetBrush("Kismet.Tabs.Variables");
-		return true;
+		Result.IconBrush = FAppStyle::GetBrush("Kismet.Tabs.Variables");
 	}
-	return false;
+	return Result;
 }
 
 bool FSceneStateCachedBindingData::IsPropertyReference(const FProperty& InProperty)
@@ -122,7 +121,7 @@ void FSceneStateCachedBindingData::UpdateSourcePropertyPath(TConstStructView<FPr
 		FirstSegment = 1;
 	}
 
-	FStringBuilderBase Result;
+	TStringBuilder<256> Result;
 	for (TEnumerateRef<const FPropertyBindingPathSegment> Segment : EnumerateRange(InSourcePath.GetSegments().RightChop(FirstSegment)))
 	{
 		const int32 SegmentIndex = Segment.GetIndex() + FirstSegment;
@@ -166,7 +165,7 @@ void FSceneStateCachedBindingData::UpdateSourcePropertyPath(TConstStructView<FPr
 		}
 	}
 
-	OutString = Result.ToString();
+	OutString = Result;
 }
 
 bool FSceneStateCachedBindingData::CanBindToContextStructInternal(const UStruct* InStruct, const int32 InStructIndex)
@@ -338,20 +337,15 @@ void FSceneStateCachedBindingData::AddPropertyInfoOverride(const FProperty& InPr
 		{
 			TSharedRef<UE::PropertyBinding::FPropertyInfoOverride> PropertyInfoOverride = MakeShared<UE::PropertyBinding::FPropertyInfoOverride>();
 			PropertyInfoOverride->PinType = PinType;
-
-			FString TypeName;
-			if (UObject* SubCategoryObject = PinType.PinSubCategoryObject.Get())
-			{
-				TypeName = SubCategoryObject->GetName();
-			}
-			else
-			{
-				TypeName = PinType.PinCategory.ToString() + TEXT(" ") + PinType.PinSubCategory.ToString();
-			}
-
-			PropertyInfoOverride->TypeNameText = FText::FromString(TypeName);
+			PropertyInfoOverride->TypeNameText = UEdGraphSchema_K2::TypeToText(PinType);
 			OutPropertyInfoOverrides.Emplace(MoveTemp(PropertyInfoOverride));
 		}
+
+		TSharedRef<UE::PropertyBinding::FPropertyInfoOverride> PropertyInfoOverride = MakeShared<UE::PropertyBinding::FPropertyInfoOverride>();
+		PropertyInfoOverride->PinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
+		PropertyInfoOverride->PinType.PinSubCategoryObject = StructProperty->Struct;
+		PropertyInfoOverride->TypeNameText = LOCTEXT("PromotePropertyReferenceDisplayName", "Promote as Reference");
+		OutPropertyInfoOverrides.Emplace(MoveTemp(PropertyInfoOverride));
 	}
 }
 

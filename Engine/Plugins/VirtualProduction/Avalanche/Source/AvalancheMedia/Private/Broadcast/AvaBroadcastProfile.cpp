@@ -224,16 +224,16 @@ bool FAvaBroadcastProfile::RemoveChannel(FName InChannelName)
 
 	if (ChannelIndex == INDEX_NONE)
 	{
-		UE_LOG(LogAvaBroadcast, Error,
-			TEXT("Can't remove channel \"%s\" from profile \"%s\", not found in profile."),
+		UE_LOGF(LogAvaBroadcast, Error,
+			"Can't remove channel \"%ls\" from profile \"%ls\", not found in profile.",
 			*InChannelName.ToString(), *ProfileName.ToString());
 		return false;
 	}
 
 	if (!Channels.IsValidIndex(ChannelIndex))
 	{
-		UE_LOG(LogAvaBroadcast, Error,
-			TEXT("Can't remove channel \"%s\" (index %d) from profile \"%s\": invalid index."),
+		UE_LOGF(LogAvaBroadcast, Error,
+			"Can't remove channel \"%ls\" (index %d) from profile \"%ls\": invalid index.",
 			*InChannelName.ToString(), ChannelIndex, *ProfileName.ToString());
 		return false;
 	}
@@ -321,8 +321,8 @@ FAvaBroadcastOutputChannel& FAvaBroadcastProfile::GetChannelMutable(FName InChan
 			return Broadcast.GetProfile(PinnedChannelProfileName).GetLocalChannelMutable(InChannelName);
 		}
 
-		UE_LOG(LogAvaBroadcast, Error,
-			TEXT("Can't find profile \"%s\" for pinned channel \"%s\". Using local channel instead."),
+		UE_LOGF(LogAvaBroadcast, Error,
+			"Can't find profile \"%ls\" for pinned channel \"%ls\". Using local channel instead.",
 			*PinnedChannelProfileName.ToString(), *InChannelName.ToString());	
 	}
 	return GetLocalChannelMutable(InChannelName);

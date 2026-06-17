@@ -63,8 +63,11 @@ public:
 	IPersonaEditorModeManager();
 	virtual ~IPersonaEditorModeManager() override;
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual UTypedElementSelectionSet* GetEditorSelectionSet() const override;
+
 private:
 	TObjectPtr<UPersonaEditorModeManagerContext> PersonaModeManagerContext{UPersonaEditorModeManagerContext::CreateFor(this)};
+	TObjectPtr<UTypedElementSelectionSet> SelectionSet;
 };
 
 #undef UE_API

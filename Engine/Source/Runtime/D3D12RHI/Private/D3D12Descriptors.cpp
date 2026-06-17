@@ -5,14 +5,20 @@
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void UE::D3D12Descriptors::CopyDescriptor(FD3D12Device* Device, FD3D12DescriptorHeap* TargetHeap, FD3D12DescriptorIndex DstIndex, D3D12_CPU_DESCRIPTOR_HANDLE SrcCpuHandle)
+{
+	const D3D12_CPU_DESCRIPTOR_HANDLE DestCpuHandle = TargetHeap->GetCPUSlotHandle(DstIndex);
+	const D3D12_DESCRIPTOR_HEAP_TYPE D3DHeapType = Translate(TargetHeap->GetType());
+
+	Device->GetDevice()->CopyDescriptorsSimple(1, DestCpuHandle, SrcCpuHandle, D3DHeapType);
+}
+
 void UE::D3D12Descriptors::CopyDescriptor(FD3D12Device* Device, FD3D12DescriptorHeap* TargetHeap, FRHIDescriptorHandle DstHandle, D3D12_CPU_DESCRIPTOR_HANDLE SrcCpuHandle)
 {
 	if (DstHandle.IsValid())
 	{
-		const D3D12_CPU_DESCRIPTOR_HANDLE DestCpuHandle = TargetHeap->GetCPUSlotHandle(DstHandle.GetIndex());
-		const D3D12_DESCRIPTOR_HEAP_TYPE D3DHeapType = Translate(DstHandle.GetType());
-
-		Device->GetDevice()->CopyDescriptorsSimple(1, DestCpuHandle, SrcCpuHandle, D3DHeapType);
+		checkSlow(Translate(TargetHeap->GetType()) == Translate(DstHandle.GetType()));
+		CopyDescriptor(Device, TargetHeap, DstHandle.GetIndex(), SrcCpuHandle);
 	}
 }
 
@@ -34,13 +40,13 @@ void UE::D3D12Descriptors::CopyDescriptors(FD3D12Device* Device, FD3D12Descripto
 	);
 }
 
-void UE::D3D12Descriptors::CopyDescriptors(FD3D12Device* Device, FD3D12DescriptorHeap* TargetHeap, FD3D12DescriptorHeap* SourceHeap, TConstArrayView<FRHIDescriptorHandle> Handles)
+void UE::D3D12Descriptors::CopyDescriptors(FD3D12Device* Device, FD3D12DescriptorHeap* TargetHeap, FD3D12DescriptorHeap* SourceHeap, TConstArrayView<FD3D12DescriptorIndex> Indices)
 {
 	// Use regular CPU Profile without dynamic value - almost same overhead for string formatting as actual Copy
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("CopyDescriptors HeapToHeap Scattered");
-	//SCOPED_NAMED_EVENT_F(TEXT("CopyDescriptors HeapToHeap Scattered (%d)"), FColor::Turquoise, Handles.Num());
+	//SCOPED_NAMED_EVENT_F(TEXT("CopyDescriptors HeapToHeap Scattered (%d)"), FColor::Turquoise, Indices.Num());
 
-	const int32 NumDescriptors = Handles.Num();
+	const int32 NumDescriptors = Indices.Num();
 	const D3D12_DESCRIPTOR_HEAP_TYPE D3DHeapType = Translate(TargetHeap->GetType());
 
 	TArray<D3D12_CPU_DESCRIPTOR_HANDLE> DstDescriptors;
@@ -53,41 +59,8 @@ void UE::D3D12Descriptors::CopyDescriptors(FD3D12Device* Device, FD3D12Descripto
 
 	for (int32 Index = 0; Index < NumDescriptors; Index++)
 	{
-		DstDescriptors[Index] = TargetHeap->GetCPUSlotHandle(Handles[Index].GetIndex());
-		SrcDescriptors[Index] = SourceHeap->GetCPUSlotHandle(Handles[Index].GetIndex());
-		CopyCounts[Index] = 1;
-	}
-
-	Device->GetDevice()->CopyDescriptors(
-		NumDescriptors, DstDescriptors.GetData(), CopyCounts.GetData(),
-		NumDescriptors, SrcDescriptors.GetData(), CopyCounts.GetData(),
-		D3DHeapType
-	);
-}
-
-void UE::D3D12Descriptors::CopyDescriptors(FD3D12Device* Device, FD3D12DescriptorHeap* TargetHeap, TConstArrayView<FRHIDescriptorHandle> DstHandles, TConstArrayView<FD3D12OfflineDescriptor> SrcOfflineDescriptors)
-{
-	// Use regular CPU Profile without dynamic value - almost same overhead for string formatting as actual Copy
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("CopyDescriptors Scattered");
-	//SCOPED_NAMED_EVENT_F(TEXT("CopyDescriptors Scattered (%d)"), FColor::Turquoise, DstHandles.Num());
-
-	check(DstHandles.Num() == SrcOfflineDescriptors.Num());
-
-	const int32 NumDescriptors = DstHandles.Num();
-	const D3D12_DESCRIPTOR_HEAP_TYPE D3DHeapType = Translate(TargetHeap->GetType());
-
-	TArray<D3D12_CPU_DESCRIPTOR_HANDLE> DstDescriptors;
-	TArray<D3D12_CPU_DESCRIPTOR_HANDLE> SrcDescriptors;
-	TArray<UINT> CopyCounts;
-
-	DstDescriptors.SetNumUninitialized(NumDescriptors);
-	SrcDescriptors.SetNumUninitialized(NumDescriptors);
-	CopyCounts.SetNumUninitialized(NumDescriptors);
-
-	for (int32 Index = 0; Index < NumDescriptors; Index++)
-	{
-		DstDescriptors[Index] = TargetHeap->GetCPUSlotHandle(DstHandles[Index].GetIndex());
-		SrcDescriptors[Index] = SrcOfflineDescriptors[Index];
+		DstDescriptors[Index] = TargetHeap->GetCPUSlotHandle(Indices[Index]);
+		SrcDescriptors[Index] = SourceHeap->GetCPUSlotHandle(Indices[Index]);
 		CopyCounts[Index] = 1;
 	}
 
@@ -164,8 +137,19 @@ FD3D12DescriptorHeap::FD3D12DescriptorHeap(FD3D12DescriptorHeap* SubAllocateSour
 {
 }
 
+FD3D12DescriptorHeap::FD3D12DescriptorHeap(FD3D12DescriptorManager* InManager, uint32 InOffset, uint32 InNumDescriptors)
+	: FD3D12DescriptorHeap(InManager->GetHeap(), InOffset, InNumDescriptors)
+{
+	Manager = InManager;
+}
+
 FD3D12DescriptorHeap::~FD3D12DescriptorHeap()
 {
+	if (Manager)
+	{
+		Manager->FreeSubheap(this);
+	}
+
 	if (CanBePooled())
 	{
 		GetParentDevice()->GetDescriptorHeapManager().AddHeapToPool(MoveTemp(Heap), GetType(), GetNumDescriptors(), GetFlags());
@@ -199,6 +183,21 @@ FD3D12DescriptorManager::FD3D12DescriptorManager(FD3D12Device* Device, FD3D12Des
 
 FD3D12DescriptorManager::~FD3D12DescriptorManager() = default;
 
+FD3D12DescriptorHeap* FD3D12DescriptorManager::AllocateSubheap(uint32 InNumDescriptors)
+{
+	if (TOptional<FRHIDescriptorAllocation> Allocation = Allocate(InNumDescriptors))
+	{
+		return new FD3D12DescriptorHeap(this, Allocation->StartIndex, Allocation->Count);
+	}
+
+	return nullptr;
+}
+
+void FD3D12DescriptorManager::FreeSubheap(FD3D12DescriptorHeap* InHeap)
+{
+	Free(FRHIDescriptorAllocation(InHeap->GetOffset(), InHeap->GetNumDescriptors()));
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FD3D12OnlineDescriptorManager
 
@@ -207,7 +206,13 @@ FD3D12OnlineDescriptorManager::FD3D12OnlineDescriptorManager(FD3D12Device* Devic
 {
 }
 
-FD3D12OnlineDescriptorManager::~FD3D12OnlineDescriptorManager() = default;
+FD3D12OnlineDescriptorManager::~FD3D12OnlineDescriptorManager()
+{
+	for (const FD3D12DescriptorHeapPtr& Heap : Heaps)
+	{
+		checkf(!Heap, TEXT("FD3D12OnlineDescriptorManager destroyed without CleanupResources being called."));
+	}
+}
 
 // Allocate and initialize the online heap
 void FD3D12OnlineDescriptorManager::Init(uint32 InTotalSize, uint32 InBlockSize, bool bBindlessResources)
@@ -267,9 +272,9 @@ void FD3D12OnlineDescriptorManager::Init(uint32 InTotalSize, uint32 InBlockSize,
 
 void FD3D12OnlineDescriptorManager::CleanupResources()
 {
-	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
+	for (FD3D12DescriptorHeapPtr& Heap : Heaps)
 	{
-		Heaps[Pipeline] = nullptr;
+		Heap.SafeRelease();
 	}
 }
 
@@ -454,7 +459,7 @@ void FD3D12OfflineDescriptorManager::CleanupResources()
 {
 	for (FD3D12OfflineHeapEntry& HeapEntry : Heaps)
 	{
-		HeapEntry.Heap = nullptr;
+		HeapEntry.Heap.SafeRelease();
 	}
 }
 
@@ -567,9 +572,9 @@ FD3D12DescriptorHeap* FD3D12DescriptorHeapManager::AllocateHeap(const TCHAR* InD
 	{
 		if (GlobalHeap.HandlesHeapAllocationsWithFlags(InHeapType, InHeapFlags))
 		{
-			if (TOptional<FRHIDescriptorAllocation> Allocation = GlobalHeap.Allocate(InNumDescriptors))
+			if (FD3D12DescriptorHeap* NewHeap = GlobalHeap.AllocateSubheap(InNumDescriptors))
 			{
-				return new FD3D12DescriptorHeap(GlobalHeap.GetHeap(), Allocation->StartIndex, Allocation->Count);
+				return NewHeap;
 			}
 
 			// TODO: handle running out of space
@@ -582,43 +587,8 @@ FD3D12DescriptorHeap* FD3D12DescriptorHeapManager::AllocateHeap(const TCHAR* InD
 
 void FD3D12DescriptorHeapManager::DeferredFreeHeap(FD3D12DescriptorHeap* InHeap)
 {
-	if (InHeap->IsGlobal())
-	{
-		for (FD3D12DescriptorManager& GlobalHeap : GlobalHeaps)
-		{
-			if (GlobalHeap.IsHeapAChild(InHeap))
-			{
-				InHeap->AddRef();
-				FD3D12DynamicRHI::GetD3DRHI()->DeferredDelete(InHeap, FD3D12DeferredDeleteObject::EType::DescriptorHeap);
-				return;
-			}
-		}
-	}
-	else
-	{
-		InHeap->AddRef();
-		FD3D12DynamicRHI::GetD3DRHI()->DeferredDelete(InHeap, FD3D12DeferredDeleteObject::EType::DescriptorHeap);
-	}
-}
-
-void FD3D12DescriptorHeapManager::ImmediateFreeHeap(FD3D12DescriptorHeap* InHeap)
-{
-	if (InHeap->IsGlobal())
-	{
-		for (FD3D12DescriptorManager& GlobalHeap : GlobalHeaps)
-		{
-			if (GlobalHeap.IsHeapAChild(InHeap))
-			{
-				GlobalHeap.Free(FRHIDescriptorAllocation(InHeap->GetOffset(), InHeap->GetNumDescriptors()));
-				InHeap->Release();
-				return;
-			}
-		}
-	}
-	else
-	{
-		InHeap->Release();
-	}
+	InHeap->AddRef();
+	FD3D12DynamicRHI::GetD3DRHI()->DeferredDelete(InHeap, FD3D12DeferredDeleteObject::EType::DescriptorHeap);
 }
 
 void FD3D12DescriptorHeapManager::AddHeapToPool(TRefCountPtr<ID3D12DescriptorHeap>&& InHeap, ERHIDescriptorHeapType InType, uint32 InNumDescriptors, ED3D12DescriptorHeapFlags InFlags)

@@ -76,6 +76,8 @@ SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeBuffer, SFG_Hidden, NSLOCTEXT("UnrealEd",
 SHOWFLAG_ALWAYS_ACCESSIBLE(VisualizeNanite, SFG_Hidden, NSLOCTEXT("UnrealEd", "VisualizeNaniteSF", "Nanite Visualization"))
 /** Needed for VMI_VisualizeLumen, Whether to enable the Lumen visualization mode. */
 SHOWFLAG_ALWAYS_ACCESSIBLE(VisualizeLumen, SFG_Hidden, NSLOCTEXT("UnrealEd", "VisualizeLumenSF", "Lumen Visualization"))
+/** Needed for VMI_VisualizeMegaLights, Whether to enable the MegaLights visualization mode. */
+SHOWFLAG_ALWAYS_ACCESSIBLE(VisualizeMegaLights, SFG_Hidden, NSLOCTEXT("UnrealEd", "VisualizeMegaLightsSF", "MegaLights Visualization"))
 /** Needed for VMI_VisualizeSubstrate, Whether to enable the Substrate visualization mode. */
 SHOWFLAG_ALWAYS_ACCESSIBLE(VisualizeSubstrate, SFG_Hidden, NSLOCTEXT("UnrealEd", "VisualizeSubstrateSF", "Substrate Visualization"))
 /** Needed for VMI_VisualizeGroom, Whether to enable the Groom visualization mode. */
@@ -94,6 +96,8 @@ SHOWFLAG_ALWAYS_ACCESSIBLE(SpotLights, SFG_LightTypes, NSLOCTEXT("UnrealEd", "Sp
 SHOWFLAG_ALWAYS_ACCESSIBLE(RectLights, SFG_LightTypes, NSLOCTEXT("UnrealEd", "RectLightsSF", "Rect Lights"))
 /** Color correction after tone mapping */
 SHOWFLAG_FIXED_IN_SHIPPING(1, ColorGrading, SFG_PostProcess, NSLOCTEXT("UnrealEd", "ColorGradingSF", "Color Grading"))
+/** Whether to show the color grading visualization displays. */
+SHOWFLAG_ALWAYS_ACCESSIBLE(VisualizeColorGrading, SFG_Visualize, NSLOCTEXT("UnrealEd", "VisualizeColorGrading", "Visualize Color Grading"))
 /** Visualize vector fields. */
 SHOWFLAG_FIXED_IN_SHIPPING(0, VectorFields, SFG_Developer, NSLOCTEXT("UnrealEd", "VectorFieldsSF", "Vector Fields"))
 /** Depth of Field */
@@ -263,8 +267,8 @@ SHOWFLAG_FIXED_IN_SHIPPING(0, Selection, SFG_Advanced, NSLOCTEXT("UnrealEd", "Se
 SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeLevelInstanceEditing, SFG_Visualize, NSLOCTEXT("UnrealEd", "VisualizeLevelInstanceEditingSF", "Visualize Level Instance Editing"))
 /** Used to determine whether there are any editing LevelInstances to enable the post processing pass */
 SHOWFLAG_FIXED_IN_SHIPPING(0, EditingLevelInstance, SFG_Transient, NSLOCTEXT("UnrealEd", "EditingLevelInstanceSF", "Editing LevelInstance"))
-/** Draws mode specific widgets and controls in the viewports (should only be set on viewport clients that are editing the level itself) */
-SHOWFLAG_FIXED_IN_SHIPPING(0, ModeWidgets, SFG_Advanced, NSLOCTEXT("UnrealEd", "ModeWidgetsSF", "Mode Widgets"))
+/** Draws mode specific gizmos and controls in the viewports (should only be set on viewport clients that are editing the level itself) */
+SHOWFLAG_FIXED_IN_SHIPPING(0, ModeWidgets, SFG_Advanced, NSLOCTEXT("UnrealEd", "ModeWidgetsSF", "Mode Gizmos"))
 /**  */
 SHOWFLAG_FIXED_IN_SHIPPING(0, Bounds,  SFG_Advanced, NSLOCTEXT("UnrealEd", "BoundsSF", "Bounds"))
 /** Draws each hit proxy in the scene with a different color, for now only available in the editor */
@@ -307,6 +311,8 @@ SHOWFLAG_ALWAYS_ACCESSIBLE(LightShafts, SFG_LightingFeatures, NSLOCTEXT("UnrealE
 SHOWFLAG_FIXED_IN_SHIPPING(1, PostProcessMaterial, SFG_PostProcess, NSLOCTEXT("UnrealEd", "PostProcessMaterialSF", "Post Process Material"))
 /** Render Sky and Atmospheric lighting, for now SHOWFLAG_ALWAYS_ACCESSIBLE because it's exposed in SceneCapture */
 SHOWFLAG_ALWAYS_ACCESSIBLE(Atmosphere, SFG_Normal, NSLOCTEXT("UnrealEd", "AtmosphereSF", "Atmosphere"))
+/** Disable the (main) deferred sky atmosphere render pass while preserving atmospheric lighting. */
+SHOWFLAG_ALWAYS_ACCESSIBLE(DeferredAtmospherePass, SFG_Advanced, NSLOCTEXT("UnrealEd", "DeferredAtmospherePassSF", "Deferred Atmosphere Pass"))
 /** Render Cloud, for now SHOWFLAG_ALWAYS_ACCESSIBLE because it's exposed in SceneCapture */
 SHOWFLAG_ALWAYS_ACCESSIBLE(Cloud, SFG_Normal, NSLOCTEXT("UnrealEd", "CloudSF", "Cloud"))
 /** Render safe frames bars*/
@@ -369,6 +375,14 @@ SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeSenses, SFG_Advanced, NSLOCTEXT("UnrealEd
 SHOWFLAG_FIXED_IN_SHIPPING(0, LODColoration, SFG_Hidden, NSLOCTEXT("UnrealEd", "VisualizeLODColoration", "Visualize LOD Coloration"))
 /** Visualize HLOD Coloration */
 SHOWFLAG_FIXED_IN_SHIPPING(0, HLODColoration, SFG_Hidden, NSLOCTEXT("UnrealEd", "VisualizeHLODColoration", "Visualize HLOD Coloration"))
+/** Visualize streaming texture deficit (WantedMips - ResidentMips) */
+SHOWFLAG_FIXED_IN_SHIPPING(0, StreamingTextureDeficit, SFG_Hidden, NSLOCTEXT("UnrealEd", "StreamingTextureDeficit", "Streaming Texture Deficit"))
+/** Visualize streaming texture residency (MaxLODs - ResidentMips) */
+SHOWFLAG_FIXED_IN_SHIPPING(0, StreamingTextureResidency, SFG_Hidden, NSLOCTEXT("UnrealEd", "StreamingTextureResidency", "Streaming Texture Residency"))
+/** Visualize streaming mesh LOD deficit (WantedMips - ResidentMips) */
+SHOWFLAG_FIXED_IN_SHIPPING(0, StreamingMeshLODDeficit, SFG_Hidden, NSLOCTEXT("UnrealEd", "StreamingMeshLODDeficit", "Streaming Mesh LOD Deficit"))
+/** Visualize streaming mesh LOD residency (MaxLODs - ResidentLODs) */
+SHOWFLAG_FIXED_IN_SHIPPING(0, StreamingMeshLODResidency, SFG_Hidden, NSLOCTEXT("UnrealEd", "StreamingMeshLODResidency", "Streaming Mesh LOD Residency"))
 /** Visualize screen quads */
 SHOWFLAG_FIXED_IN_SHIPPING(0, QuadOverdraw, SFG_Hidden, NSLOCTEXT("UnrealEd", "QuadOverdrawSF", "Quad Overdraw"))
 /** Visualize the overhead of material quads */
@@ -436,6 +450,8 @@ SHOWFLAG_FIXED_IN_SHIPPING(0, DebugDrawDistantVirtualSMLights, SFG_Advanced, NSL
 /** Debug the Virtual Texture System */
 SHOWFLAG_FIXED_IN_SHIPPING(0, VirtualTextureResidency, SFG_Hidden, NSLOCTEXT("UnrealEd", "VirtualTextureResidency", "Virtual Texture Residency"))
 
+SHOWFLAG_FIXED_IN_SHIPPING(0, MaterialCacheVirtualTextureAllocator, SFG_Hidden, NSLOCTEXT("UnrealEd", "MaterialCacheVirtualTextureAllocator", "Material Cache Virtual Texture Allocator"))
+
 /** Input Debug Visualizer */
 SHOWFLAG_FIXED_IN_SHIPPING(0, InputDebugVisualizer, SFG_Hidden, NSLOCTEXT("UnrealEd", "InputDebugVisualizer", "Input Debug Visualizer"))
 
@@ -451,6 +467,15 @@ SHOWFLAG_ALWAYS_ACCESSIBLE(LumenFarFieldTraces, SFG_Lumen, NSLOCTEXT("UnrealEd",
 SHOWFLAG_ALWAYS_ACCESSIBLE(LumenSecondaryBounces, SFG_Lumen, NSLOCTEXT("UnrealEd", "LumenSecondaryBouncesSF", "Secondary Bounces"))
 /** Compute screen space directional occlusion in Lumen */
 SHOWFLAG_ALWAYS_ACCESSIBLE(LumenShortRangeAmbientOcclusion, SFG_Lumen, NSLOCTEXT("UnrealEd", "LumenShortRangeAmbientOcclusionSF", "Short Range Ambient Occlusion"))
+
+/** Use screen space traces in MegaLights */
+SHOWFLAG_ALWAYS_ACCESSIBLE(MegaLightsScreenTraces, SFG_MegaLights, NSLOCTEXT("UnrealEd", "MegaLightsScreenTracesSF", "Screen Traces"))
+/** Use world space traces in MegaLights */
+SHOWFLAG_ALWAYS_ACCESSIBLE(MegaLightsWorldSpaceTraces, SFG_MegaLights, NSLOCTEXT("UnrealEd", "MegaLightsWorldSpaceTracesSF", "World Space Traces"))
+/** Use far field traces in MegaLights */
+SHOWFLAG_ALWAYS_ACCESSIBLE(MegaLightsFarFieldTraces, SFG_MegaLights, NSLOCTEXT("UnrealEd", "MegaLightsFarFieldTracesSF", "Far Field Traces"))
+/** Use strand hair voxel traces in MegaLights */
+SHOWFLAG_ALWAYS_ACCESSIBLE(MegaLightsHairVoxelTraces, SFG_MegaLights, NSLOCTEXT("UnrealEd", "MegaLightsHairVoxelTracesSF", "Hair Voxel Traces"))
 
 /** Draw Nanite meshes */
 SHOWFLAG_ALWAYS_ACCESSIBLE(NaniteMeshes, SFG_Nanite, NSLOCTEXT("UnrealEd", "NaniteMeshesSF", "Meshes"))

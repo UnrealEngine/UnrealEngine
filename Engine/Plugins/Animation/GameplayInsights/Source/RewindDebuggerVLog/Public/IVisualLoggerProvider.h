@@ -1,13 +1,23 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "CoreMinimal.h"
-#include "TraceServices/Model/AnalysisSession.h"
-#include "TraceServices/Containers/Timelines.h"
-#include "VisualLogger/VisualLoggerTypes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
-class IVisualLoggerProvider : public TraceServices::IProvider
+#include "TraceServices/Containers/Timelines.h"
+#include "TraceServices/Model/AnalysisSession.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "VisualLogger/VisualLoggerTypes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
+struct FVisualLogEntry;
+
+class IVisualLoggerProvider
+	: public TraceServices::IProvider
+	, public TraceServices::IEditableProvider
 {
 public:
 	typedef TraceServices::ITimeline<FVisualLogEntry> VisualLogEntryTimeline;

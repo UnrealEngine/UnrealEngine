@@ -2,8 +2,10 @@
 
 #include "StaticMeshEditorModule.h"
 #include "Modules/ModuleManager.h"
+#include "EditorModeRegistry.h"
 #include "IStaticMeshEditor.h"
 #include "StaticMeshEditor.h"
+#include "StaticMeshEditorEdMode.h"
 
 const FName StaticMeshEditorAppIdentifier = FName(TEXT("StaticMeshEditorApp"));
 
@@ -26,6 +28,8 @@ public:
 		// Make sure the advanced preview scene module is loaded
 		FModuleManager::Get().LoadModuleChecked("AdvancedPreviewScene");
 
+		FEditorModeRegistry::Get().RegisterMode<FStaticMeshEditorEdMode>(FStaticMeshEditorEdMode::Id);
+
 		MenuExtensibilityManager = MakeShareable(new FExtensibilityManager);
 		ToolBarExtensibilityManager = MakeShareable(new FExtensibilityManager);
 		SecondaryToolBarExtensibilityManager = MakeShareable(new FExtensibilityManager);
@@ -36,6 +40,11 @@ public:
 	 */
 	virtual void ShutdownModule() override
 	{
+		if (UObjectInitialized())
+		{
+			FEditorModeRegistry::Get().UnregisterMode(FStaticMeshEditorEdMode::Id);
+		}
+
 		MenuExtensibilityManager.Reset();
 		ToolBarExtensibilityManager.Reset();
 		SecondaryToolBarExtensibilityManager.Reset();

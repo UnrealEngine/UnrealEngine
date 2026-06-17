@@ -66,7 +66,7 @@ namespace UE
 			if (Part.IsEmpty())
 			{
 				PathParts.Empty();
-				UE_LOG(LogJsonConfig, Warning, TEXT("Path part was empty in JSON path \"%s\""), *InPath);
+				UE_LOGF(LogJsonConfig, Warning, "Path part was empty in JSON path \"%ls\"", *InPath);
 				return;
 			}
 
@@ -90,14 +90,14 @@ namespace UE
 					else
 					{
 						PathParts.Empty();
-						UE_LOG(LogJsonConfig, Warning, TEXT("Path part \"%s\" looked to be index into array but was malformed in JSON path \"%s\""), *Part, *InPath);
+						UE_LOGF(LogJsonConfig, Warning, "Path part \"%ls\" looked to be index into array but was malformed in JSON path \"%ls\"", *Part, *InPath);
 						return;
 					}
 				}
 				else
 				{
 					PathParts.Empty();
-					UE_LOG(LogJsonConfig, Warning, TEXT("Path part \"%s\" looked to be index into array but was malformed in JSON path \"%s\""), *Part, *InPath);
+					UE_LOGF(LogJsonConfig, Warning, "Path part \"%ls\" looked to be index into array but was malformed in JSON path \"%ls\"", *Part, *InPath);
 					return;
 				}
 			}
@@ -200,7 +200,7 @@ namespace UE
 
 		if (!LoadFromString(Contents))
 		{
-			UE_LOG(LogEditorConfig, Error, TEXT("Failed to load JSON file into JsonConfig %s"), FilePath.GetData());
+			UE_LOGF(LogEditorConfig, Error, "Failed to load JSON file into JsonConfig %ls", FilePath.GetData());
 			return false;
 		}
 		return true;
@@ -211,7 +211,7 @@ namespace UE
 		TSharedRef<FJsonStringReader> JsonReader = FJsonStringReader::Create(FString(Content));
 		if (!FJsonSerializer::Deserialize(JsonReader.Get(), OverrideObject))
 		{
-			UE_LOG(LogEditorConfig, Error, TEXT("Failed to deserialize JSON string: %s"), *JsonReader->GetErrorMessage());
+			UE_LOGF(LogEditorConfig, Error, "Failed to deserialize JSON string: %ls", *JsonReader->GetErrorMessage());
 			return false;
 		}
 
@@ -430,7 +430,7 @@ namespace UE
 		if (OverrideSet != nullptr && 
 			(OverrideAdd != nullptr || OverrideRemove != nullptr))
 		{
-			UE_LOG(LogJsonConfig, Warning, TEXT("JSON container is malformed and contains both set and add/remove values."));
+			UE_LOGF(LogJsonConfig, Warning, "JSON container is malformed and contains both set and add/remove values.");
 		}
 
 		return OverrideSet != nullptr || OverrideAdd != nullptr || OverrideRemove != nullptr;
@@ -438,7 +438,7 @@ namespace UE
 
 	static bool ApplyOverridesToObject(const TSharedPtr<FJsonObject>& Overrides, TSharedPtr<FJsonObject>& Dest)
 	{
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Override : Overrides->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Override : Overrides->Values)
 		{
 			TSharedPtr<FJsonValue> DestValue = Dest->TryGetField(Override.Key);
 			if (!DestValue.IsValid())
@@ -450,13 +450,13 @@ namespace UE
 					if (ApplyDeltaOperationsToArray(*OverrideObject, DestArray))
 					{
 						// was an array, DestArray is populated
-						Dest->SetArrayField(Override.Key, DestArray);
+						Dest->SetArrayField(FString(Override.Key), DestArray);
 					}
 					else
 					{
 						TSharedPtr<FJsonObject> DestObject = MakeShared<FJsonObject>();
 						ApplyOverridesToObject(*OverrideObject, DestObject);
-						Dest->SetObjectField(Override.Key, DestObject);
+						Dest->SetObjectField(FString(Override.Key), DestObject);
 					}
 				}
 				else
@@ -474,7 +474,7 @@ namespace UE
 						if (Override.Value->TryGetBool(OverrideBool) && 
 							DestValue->TryGetBool(DestBool))
 						{
-							Dest->SetBoolField(Override.Key, OverrideBool);
+							Dest->SetBoolField(FString(Override.Key), OverrideBool);
 						}
 						continue;
 					}
@@ -484,7 +484,7 @@ namespace UE
 						if (Override.Value->TryGetNumber(OverrideNumber) &&
 							DestValue->TryGetNumber(DestNumber))
 						{
-							Dest->SetNumberField(Override.Key, OverrideNumber);
+							Dest->SetNumberField(FString(Override.Key), OverrideNumber);
 						}
 						continue;
 					}
@@ -494,7 +494,7 @@ namespace UE
 						if (Override.Value->TryGetString(OverrideString) &&
 							DestValue->TryGetString(DestString))
 						{
-							Dest->SetStringField(Override.Key, OverrideString);
+							Dest->SetStringField(FString(Override.Key), OverrideString);
 						}
 						continue;
 					}
@@ -786,36 +786,31 @@ namespace UE
 		return MergedObject;
 	}
 
-	static const TSharedPtr<FJsonValue>* FindPartInObject(const TSharedPtr<FJsonObject>& Object, const FJsonPath::FPart& PathPart)
+	static TSharedPtr<FJsonValue> FindPartInObject(const TSharedPtr<FJsonObject>& Object, const FJsonPath::FPart& PathPart)
 	{
-		const TSharedPtr<FJsonValue>* NextValue = Object->Values.Find(PathPart.Name);
-		if (NextValue == nullptr)
+		TSharedPtr<FJsonValue> NextValue = Object->GetFieldUntyped(FStringView(PathPart.Name));
+		if (!NextValue.IsValid())
 		{
 			// part of path didn't exist
-			return nullptr;
+			return {};
 		}
 
 		if (PathPart.Index != INDEX_NONE)
 		{
 			const TArray<TSharedPtr<FJsonValue>>* ArrayPtr = nullptr;
-			if ((*NextValue)->TryGetArray(ArrayPtr))
+			if (NextValue->TryGetArray(ArrayPtr))
 			{
 				if (!ArrayPtr->IsValidIndex(PathPart.Index))
 				{
 					// index out of range
-					return nullptr;
+					return {};
 				}
 
-				NextValue = &(*ArrayPtr)[PathPart.Index];
+				NextValue = (*ArrayPtr)[PathPart.Index];
 			}
 		}
 		
 		return NextValue;
-	}
-
-	static TSharedPtr<FJsonValue>* FindPartInObject(TSharedPtr<FJsonObject>& Object, const FJsonPath::FPart& PathPart)
-	{
-		return const_cast<TSharedPtr<FJsonValue>*>(FindPartInObject((const TSharedPtr<FJsonObject>&) Object, PathPart));
 	}
 
 	bool FJsonConfig::TryGetJsonValue(const FJsonPath& Path, TSharedPtr<FJsonValue>& OutValue) const
@@ -829,20 +824,20 @@ namespace UE
 
 		for (int32 Idx = 0; Idx < Path.Length() - 1; ++Idx)
 		{
-			const TSharedPtr<FJsonValue>* NextValue = FindPartInObject(*CurrentObject, Path[Idx]);
-			if (NextValue == nullptr || !(*NextValue)->TryGetObject(CurrentObject))
+			const TSharedPtr<FJsonValue> NextValue = FindPartInObject(*CurrentObject, Path[Idx]);
+			if (!NextValue.IsValid() || !NextValue->TryGetObject(CurrentObject))
 			{
 				return false;
 			}
 		}
 
-		const TSharedPtr<FJsonValue>* LastValue = FindPartInObject(*CurrentObject, Path[Path.Length() - 1]);
-		if (LastValue == nullptr)
+		const TSharedPtr<FJsonValue> LastValue = FindPartInObject(*CurrentObject, Path[Path.Length() - 1]);
+		if (!LastValue.IsValid())
 		{
 			return false;
 		}
 
-		OutValue = *LastValue;
+		OutValue = LastValue;
 		return true;
 	}
 
@@ -973,14 +968,14 @@ namespace UE
 		if (ParentObject == nullptr)
 		{
 			// no parent, just set everything we were given into the object
-			for (const TPair<FString, TSharedPtr<FJsonValue>>& NewValuePair : NewObject->Values)
+			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& NewValuePair : NewObject->Values)
 			{
 				CurrentObject->SetField(NewValuePair.Key, NewValuePair.Value);
 			}
 		}
 		else
 		{
-			for (const TPair<FString, TSharedPtr<FJsonValue>>& NewValuePair : NewObject->Values)
+			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& NewValuePair : NewObject->Values)
 			{
 				TSharedPtr<FJsonValue> ParentField = (*ParentObject)->TryGetField(NewValuePair.Key);
 				if (!ParentField.IsValid())
@@ -1061,9 +1056,9 @@ namespace UE
 		for (int32 Idx = 0; Idx < Path.Length() - 1; ++Idx)
 		{
 			const FJsonPath::FPart& CurrentPart = Path[Idx];
-			const TSharedPtr<FJsonValue>* NextValue = FindPartInObject(*CurrentObject, CurrentPart);
-			if (NextValue == nullptr || 
-				!(*NextValue)->TryGetObject(CurrentObject))
+			const TSharedPtr<FJsonValue> NextValue = FindPartInObject(*CurrentObject, CurrentPart);
+			if (!NextValue.IsValid() || 
+				!NextValue->TryGetObject(CurrentObject))
 			{
 				if (CurrentPart.Index == INDEX_NONE)
 				{
@@ -1080,8 +1075,8 @@ namespace UE
 
 		const FJsonPath::FPart& LastPart = Path[Path.Length() - 1];
 
-		TSharedPtr<FJsonValue>* LastValue = FindPartInObject(*CurrentObject, LastPart);
-		if (LastValue == nullptr)
+		TSharedPtr<FJsonValue> LastValue = FindPartInObject(*CurrentObject, LastPart);
+		if (!LastValue.IsValid())
 		{
 			if (LastPart.Index == INDEX_NONE)
 			{
@@ -1096,7 +1091,7 @@ namespace UE
 			}
 		}
 
-		return SetValueHelper(*LastValue, NewValue, TSharedPtr<FJsonValue>());
+		return SetValueHelper(LastValue, NewValue, TSharedPtr<FJsonValue>());
 	}
 
 	bool FJsonConfig::SetJsonValueInOverride(const FJsonPath& Path, const TSharedPtr<FJsonValue>& NewValue, const TSharedPtr<FJsonValue>& PreviousValue, const TSharedPtr<FJsonValue>& ParentValue)
@@ -1106,8 +1101,8 @@ namespace UE
 		for (int32 Idx = 0; Idx < Path.Length() - 1; ++Idx)
 		{
 			const FJsonPath::FPart& CurrentPart = Path[Idx];
-			const TSharedPtr<FJsonValue>* NextValue = FindPartInObject(*CurrentObject, CurrentPart);
-			if (NextValue == nullptr)
+			const TSharedPtr<FJsonValue> NextValue = FindPartInObject(*CurrentObject, CurrentPart);
+			if (!NextValue.IsValid())
 			{
 				// since we know this isn't the last part, we can safely add an object here
 				(*CurrentObject)->SetObjectField(CurrentPart.Name, MakeShared<FJsonObject>());
@@ -1115,7 +1110,7 @@ namespace UE
 				TSharedPtr<FJsonValue> CreatedValue = (*CurrentObject)->TryGetField(CurrentPart.Name);
 				CreatedValue->TryGetObject(CurrentObject);
 			}
-			else if (!(*NextValue)->TryGetObject(CurrentObject))
+			else if (!NextValue->TryGetObject(CurrentObject))
 			{
 				FString SubPath = Path.GetSubPath(Idx + 1).ToString();
 				ensureMsgf(false, TEXT("JSON value at \"%s\" not a JSON object in path: %s"), *SubPath, *Path.ToString());
@@ -1130,8 +1125,8 @@ namespace UE
 
 		const FJsonPath::FPart& LastPart = Path[Path.Length() - 1];
 
-		TSharedPtr<FJsonValue>* LastValue = FindPartInObject(*CurrentObject, LastPart);
-		if (LastValue == nullptr)
+		TSharedPtr<FJsonValue> LastValue = FindPartInObject(*CurrentObject, LastPart);
+		if (!LastValue.IsValid())
 		{
 			// field doesn't exist 
 
@@ -1260,7 +1255,7 @@ namespace UE
 		}
 	
 		check(LastValue);
-		return SetValueHelper(*LastValue, NewValue, ParentValue);
+		return SetValueHelper(LastValue, NewValue, ParentValue);
 	}
 
 	bool FJsonConfig::RemoveJsonValueFromOverride(const FJsonPath& Path, const TSharedPtr<FJsonValue>& CurrentValue)
@@ -1269,8 +1264,8 @@ namespace UE
 	
 		for (int32 Idx = 0; Idx < Path.Length() - 1; ++Idx)
 		{
-			const TSharedPtr<FJsonValue>* NextValue = FindPartInObject(*CurrentObject, Path[Idx]);
-			if (NextValue == nullptr || !(*NextValue)->TryGetObject(CurrentObject))
+			const TSharedPtr<FJsonValue> NextValue = FindPartInObject(*CurrentObject, Path[Idx]);
+			if (!NextValue.IsValid() || !NextValue->TryGetObject(CurrentObject))
 			{
 				return false;
 			}
@@ -1466,15 +1461,15 @@ namespace UE
 
 		for (int32 Idx = 0; Idx < Path.Length() - 1; ++Idx)
 		{
-			const TSharedPtr<FJsonValue>* NextValue = FindPartInObject(*CurrentObject, Path[Idx]);
-			if (NextValue == nullptr || !(*NextValue)->TryGetObject(CurrentObject))
+			const TSharedPtr<FJsonValue> NextValue = FindPartInObject(*CurrentObject, Path[Idx]);
+			if (!NextValue.IsValid() || !NextValue->TryGetObject(CurrentObject))
 			{
 				return false;
 			}
 		}
 
-		const TSharedPtr<FJsonValue>* LastValue = FindPartInObject(*CurrentObject, Path[Path.Length() - 1]);
-		if (LastValue == nullptr)
+		const TSharedPtr<FJsonValue> LastValue = FindPartInObject(*CurrentObject, Path[Path.Length() - 1]);
+		if (!LastValue.IsValid())
 		{
 			return false;
 		}
@@ -1489,24 +1484,24 @@ namespace UE
 			return false;
 		}
 
-		TArray<FString> NewKeys;
+		TArray<FJsonObject::FStringType> NewKeys;
 		Object->Values.GenerateKeyArray(NewKeys);
 
-		TArray<FString> ExistingKeys;
+		TArray<FJsonObject::FStringType> ExistingKeys;
 		OverrideObject->Values.GenerateKeyArray(ExistingKeys);
 
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : Object->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : Object->Values)
 		{
 			FJsonPath Path(Pair.Key);
 			SetJsonValue(Path, Pair.Value);
 		}
 
 		// remove all keys that are not in the new object
-		for (const FString& Key : ExistingKeys)
+		for (const FJsonObject::FStringType& Key : ExistingKeys)
 		{
 			if (!NewKeys.Contains(Key))
 			{
-				OverrideObject->Values.Remove(Key);
+				OverrideObject->RemoveField(FStringView(Key));
 			}
 		}
 

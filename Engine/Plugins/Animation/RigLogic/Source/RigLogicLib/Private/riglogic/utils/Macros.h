@@ -14,10 +14,22 @@
     #if defined(_MSC_VER) && !defined(__clang__)
         #define ASSUME_TRUE(condition) __assume(condition)
     #else
-        #define ASSUME_TRUE(condition) do {if (!(condition)) __builtin_unreachable();} while (0)
+        #define ASSUME_TRUE(condition)                                                                                           \
+            do {                                                                                                                 \
+                if (!(condition))                                                                                                \
+                    __builtin_unreachable();                                                                                     \
+            } while (0)
     #endif
 #endif
 
 #if !defined(RL_UNUSED)
     #define RL_UNUSED(x) static_cast<void>(x)
+#endif
+
+#if !defined(RL_FALSE)
+    #define RL_FALSE static_cast<char>(0)
+#endif
+
+#if !defined(RL_TRUE)
+    #define RL_TRUE static_cast<char>(1)
 #endif

@@ -11,6 +11,7 @@
 #include "UObject/PropertyHelper.h"
 #include "UObject/UnrealTypePrivate.h"
 #include "UObject/UObjectThreadContext.h"
+#include "Async/UniqueLock.h"
 
 static inline void PreloadInnerStructMembers(FStructProperty* StructProperty)
 {
@@ -44,8 +45,8 @@ static inline void PreloadInnerStructMembers(FStructProperty* StructProperty)
 
 IMPLEMENT_FIELD(FStructProperty)
 
-FStructProperty::FStructProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FStructProperty::FStructProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, Struct(nullptr)
 {
 	SetElementSize(0);
@@ -54,7 +55,7 @@ FStructProperty::FStructProperty(FFieldVariant InOwner, const FName& InName, EOb
 static EPropertyFlags GetStructComputedPropertyFlags(const UECodeGen_Private::FStructPropertyParams& Prop)
 {
 	EPropertyFlags ComputedPropertyFlags = CPF_None;
-	UScriptStruct* Struct = Prop.ScriptStructFunc ? Prop.ScriptStructFunc() : nullptr;
+	UScriptStruct* Struct = Prop.ScriptStructFunc ? Prop.ScriptStructFunc(ETypeConstructPhase::Outer) : nullptr;
 	if (Struct && Struct->GetCppStructOps())
 	{
 		ComputedPropertyFlags = Struct->GetCppStructOps()->GetComputedPropertyFlags();
@@ -65,7 +66,7 @@ static EPropertyFlags GetStructComputedPropertyFlags(const UECodeGen_Private::FS
 FStructProperty::FStructProperty(FFieldVariant InOwner, const UECodeGen_Private::FStructPropertyParams& Prop)
 	: Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop, GetStructComputedPropertyFlags(Prop))
 {
-	Struct = Prop.ScriptStructFunc ? Prop.ScriptStructFunc() : nullptr;
+	Struct = Prop.ScriptStructFunc ? Prop.ScriptStructFunc(ETypeConstructPhase::Outer) : nullptr;
 }
 
 #if WITH_EDITORONLY_DATA
@@ -105,7 +106,7 @@ void FStructProperty::LinkInternal(FArchive& Ar)
 	}
 	else
 	{
-		UE_LOG(LogProperty, Error, TEXT("Struct type unknown for property '%s'; perhaps the USTRUCT() was renamed or deleted?"), *GetFullName());
+		UE_LOGF(LogProperty, Error, "Struct type unknown for property '%ls'; perhaps the USTRUCT() was renamed or deleted?", *GetFullName());
 		Struct = GetFallbackStruct();
 	}
 	PreloadInnerStructMembers(this);
@@ -135,7 +136,7 @@ void FStructProperty::LinkInternal(FArchive& Ar)
 	}
 }
 
-bool FStructProperty::Identical( const void* A, const void* B, uint32 PortFlags ) const
+bool FStructProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	return Struct->CompareScriptStruct(A, B, PortFlags);
 }
@@ -164,14 +165,14 @@ uint32 FStructProperty::GetValueTypeHashInternal(const void* Src) const
 	return Struct->GetStructTypeHash(Src);
 }
 
-void FStructProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const
+void FStructProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	FScopedPlaceholderPropertyTracker ImportPropertyTracker(this);
 
 	Struct->SerializeItem(Slot, Value, Defaults);
 }
 
-bool FStructProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData ) const
+bool FStructProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData) const
 {
 	//------------------------------------------------
 	//	Custom NetSerialization
@@ -184,12 +185,12 @@ bool FStructProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Da
 		bool bMapped = CppStructOps->NetSerialize(Ar, Map, bSuccess, Data);
 		if (!bSuccess)
 		{
-			UE_LOG(LogProperty, Warning, TEXT("Native NetSerialize %s (%s) failed."), *GetFullName(), *Struct->GetFullName() );
+			UE_LOGF(LogProperty, Warning, "Native NetSerialize %ls (%ls) failed.", *GetFullName(), *Struct->GetFullName() );
 		}
 		return bMapped;
 	}
 
-	UE_LOG( LogProperty, Fatal, TEXT( "Deprecated code path" ) );
+	UE_LOGF( LogProperty, Fatal, "Deprecated code path" );
 
 	return 1;
 }
@@ -223,12 +224,12 @@ void FStructProperty::Serialize( FArchive& Ar )
 	{
 		if (!Struct && Ar.IsLoading())
 		{
-			UE_LOG(LogProperty, Error, TEXT("FStructProperty::Serialize Loading: Property '%s'. Unknown structure."), *GetFullName());
+			UE_LOGF(LogProperty, Error, "FStructProperty::Serialize Loading: Property '%ls'. Unknown structure.", *GetFullName());
 			Struct = FallbackStruct;
 		}
 		else if ((FallbackStruct == Struct) && Ar.IsSaving())
 		{
-			UE_LOG(LogProperty, Error, TEXT("FStructProperty::Serialize Saving: Property '%s'. FallbackStruct structure."), *GetFullName());
+			UE_LOGF(LogProperty, Error, "FStructProperty::Serialize Saving: Property '%ls'. FallbackStruct structure.", *GetFullName());
 		}
 	}
 #endif // WITH_EDITOR
@@ -258,7 +259,7 @@ FString FStructProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 	return TEXT("STRUCT");
 }
 
-void FStructProperty::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void FStructProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	void* StructData = nullptr;
 	if (PropertyPointerType == EPropertyPointerType::Container && HasGetter())
@@ -283,7 +284,7 @@ void FStructProperty::ExportText_Internal( FString& ValueStr, const void* Proper
 	}
 }
 
-const TCHAR* FStructProperty::ImportText_Internal(const TCHAR* InBuffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FStructProperty::ImportText_Internal(const TCHAR* InBuffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 	FScopedPlaceholderPropertyTracker ImportPropertyTracker(this);
@@ -367,7 +368,7 @@ bool FStructProperty::ContainsClearOnFinishDestroyInternal(TArray<const FStructP
 
 	if (!Struct)
 	{
-		UE_LOG(LogGarbage, Warning, TEXT("Broken FStructProperty does not have a UStruct: %s"), *GetFullName() );
+		UE_LOGF(LogGarbage, Warning, "Broken FStructProperty does not have a UStruct: %ls", *GetFullName() );
 		return false;
 	}
 
@@ -516,7 +517,7 @@ EConvertFromTypeResult FStructProperty::ConvertFromType(const FPropertyTag& Tag,
 				}
 				else
 				{
-					UE_LOG(LogClass, Warning, TEXT("SerializeFromMismatchedTag failed: Type mismatch in %s - Previous (%s) Current(%s) in package: %s"),
+					UE_LOGF(LogClass, Warning, "SerializeFromMismatchedTag failed: Type mismatch in %ls - Previous (%ls) Current(%ls) in package: %ls",
 						*WriteToString<32>(Tag.Name), *WriteToString<64>(Tag.GetType()), *WriteToString<64>(UE::FPropertyTypeName(this)), *UnderlyingArchive.GetArchiveName());
 					return EConvertFromTypeResult::CannotConvert;
 				}
@@ -525,7 +526,7 @@ EConvertFromTypeResult FStructProperty::ConvertFromType(const FPropertyTag& Tag,
 
 		if (Tag.Type == NAME_StructProperty && !bCanSerialize && (UnderlyingArchive.UEVer() >= VER_UE4_STRUCT_GUID_IN_PROPERTY_TAG || !UseBinaryOrNativeSerialization(UnderlyingArchive)))
 		{
-			UE_LOG(LogClass, Warning, TEXT("Struct Property %s has a struct type mismatch (tag %s != prop %s) in package: %s. If that struct got renamed, add an entry to ActiveStructRedirects."),
+			UE_LOGF(LogClass, Warning, "Struct Property %ls has a struct type mismatch (tag %ls != prop %ls) in package: %ls. If that struct got renamed, add an entry to ActiveStructRedirects.",
 				*WriteToString<32>(Tag.Name), *WriteToString<64>(Tag.GetType().GetParameter(0)), *WriteToString<64>(UE::FPropertyTypeName(this).GetParameter(0)), *UnderlyingArchive.GetArchiveName());
 			return EConvertFromTypeResult::CannotConvert;
 		}

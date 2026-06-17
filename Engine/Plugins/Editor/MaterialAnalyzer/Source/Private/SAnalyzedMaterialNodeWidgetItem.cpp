@@ -190,8 +190,7 @@ TSharedRef<SWidget> SBasePropertyOverrideWidget::CreateRowWidget(FBasePropertyOv
 {
 	FText DisplayText = FText::GetEmpty();
 
-	if (RowData->ParameterID.IsEqual(TEXT("bOverride_OpacityMaskClipValue")) ||
-		RowData->ParameterID.IsEqual(TEXT("bOverride_DisplacementScaling")))
+	if (RowData->ParameterID.IsEqual(TEXT("bOverride_OpacityMaskClipValue")))
 	{
 		DisplayText = FText::AsNumber(RowData->ParameterValue);
 	}

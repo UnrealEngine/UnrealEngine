@@ -54,7 +54,7 @@ namespace Chaos
 		}
 
 		Timer.Stop();
-		UE_LOG(LogChaosSpatialHash, Log, TEXT("TSpatialHash<T>::Init() Time is %f"), Time);
+		UE_LOGF(LogChaosSpatialHash, Log, "TSpatialHash<T>::Init() Time is %f", Time);
 	}					
 
 	template<class T>
@@ -99,7 +99,7 @@ namespace Chaos
 		}
 
 		Timer.Stop();
-		UE_LOG(LogChaosSpatialHash, Log, TEXT("TSpatialHash<T>::Init() Time is %f"), Time);
+		UE_LOGF(LogChaosSpatialHash, Log, "TSpatialHash<T>::Init() Time is %f", Time);
 	}
 
 	template<class T>
@@ -163,7 +163,7 @@ namespace Chaos
 		}
 
 		Timer.Stop();
-		UE_LOG(LogChaosSpatialHash, Log, TEXT("TSpatialHash<T>::GetClosestPoints() Time is %f"), Time);
+		UE_LOGF(LogChaosSpatialHash, Log, "TSpatialHash<T>::GetClosestPoints() Time is %f", Time);
 
 		return ClosestPoints.Array();
 	}
@@ -226,7 +226,7 @@ namespace Chaos
 		}
 		
 		Timer.Stop();
-		UE_LOG(LogChaosSpatialHash, Log, TEXT("TSpatialHash<T>::GetClosestPoints() Time is %f"), Time);
+		UE_LOGF(LogChaosSpatialHash, Log, "TSpatialHash<T>::GetClosestPoints() Time is %f", Time);
 			
 		return ClosestPointsArray;
 	}
@@ -283,7 +283,7 @@ namespace Chaos
 		}
 
 		Timer.Stop();
-		UE_LOG(LogChaosSpatialHash, Log, TEXT("TSpatialHash<T>::GetClosestPoint() Time is %f"), Time);
+		UE_LOGF(LogChaosSpatialHash, Log, "TSpatialHash<T>::GetClosestPoint() Time is %f", Time);
 
 		return ClosestPointIdx;
 	}

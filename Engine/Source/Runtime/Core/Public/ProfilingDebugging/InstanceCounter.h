@@ -100,13 +100,13 @@ protected:
 	 *	Add to class body of TypeName to track counts of "TypeName". Counts can be accessed via code or console
 	 */
 	#define COUNT_INSTANCES(TypeName) \
-		struct FCount##TypeName : FInstanceCountingObject { FCount##TypeName() : FInstanceCountingObject(TEXT(PREPROCESSOR_TO_STRING(TypeName))) {} }; FCount##TypeName TypeName##Count; 
+		struct FCount##TypeName : FInstanceCountingObject { FCount##TypeName() : FInstanceCountingObject(TEXT(UE_STRINGIZE(TypeName))) {} }; FCount##TypeName TypeName##Count; 
 
 	 /**
 	 *	Identical to COUNT_INSTANCES, but construction/destruction will be written to the log along with the address of this object (us, not the instance that contains us)
 	 */
 	#define COUNT_INSTANCES_AND_LOG(TypeName) \
-		struct FCount##TypeName : FInstanceCountingObject { FCount##TypeName() : FInstanceCountingObject(TEXT(PREPROCESSOR_TO_STRING(TypeName)), true) {} }; FCount##TypeName TypeName##Count;
+		struct FCount##TypeName : FInstanceCountingObject { FCount##TypeName() : FInstanceCountingObject(TEXT(UE_STRINGIZE(TypeName)), true) {} }; FCount##TypeName TypeName##Count;
 
 
 #else

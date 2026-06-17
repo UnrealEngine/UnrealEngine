@@ -30,15 +30,19 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Revision;
 	}
 
-	void FTopLevelRowsNode::Update()
+	void FTopLevelRowsNode::Update(FTimespan AllottedTime)
 	{
-		Parent->Update();
 		if (Parent->GetRevision() != CachedParentRevision)
 		{
 			UpdateRows();
 			CachedParentRevision = Parent->GetRevision();
 			Revision++;
 		}
+	}
+
+	void FTopLevelRowsNode::VisitParents(ParentListCallback Callback)
+	{
+		Callback(Parent);
 	}
 
 	void FTopLevelRowsNode::UpdateRows()

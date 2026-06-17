@@ -157,13 +157,13 @@ void FAvaMaskText3DActorMaterialCollectionHandle::SetMaterials(
 
 		if (!ensure(InMaterials.Num() == MaterialCount))
 		{
-			UE_LOG(LogAvaMask, Warning, TEXT("Expected %i materials, got %u"), MaterialCount, InMaterials.Num());
+			UE_LOGF(LogAvaMask, Warning, "Expected %i materials, got %u", MaterialCount, InMaterials.Num());
 			return;
 		}
 
 		if (!ensure(InSetToggle.Num() == MaterialCount))
 		{
-			UE_LOG(LogAvaMask, Warning, TEXT("Expected %i materials, got %u"), MaterialCount, InSetToggle.Num());
+			UE_LOGF(LogAvaMask, Warning, "Expected %i materials, got %u", MaterialCount, InSetToggle.Num());
 			return;
 		}
 
@@ -175,7 +175,7 @@ void FAvaMaskText3DActorMaterialCollectionHandle::SetMaterials(
 			{
 				if (!InMaterials.IsValidIndex(MaterialIndex))
 				{
-					UE_LOG(LogAvaMask, Warning, TEXT("Expected index %i materials, got %u"), MaterialIndex, InMaterials.Num());
+					UE_LOGF(LogAvaMask, Warning, "Expected index %i materials, got %u", MaterialIndex, InMaterials.Num());
 					return false; // stop
 				}
 
@@ -325,7 +325,7 @@ void FAvaMaskText3DActorMaterialCollectionHandle::MapEachMaterialHandle(TFunctio
 		{
 			if (!MaterialHandles.IsValidIndex(MaterialIndex))
 			{
-				UE_LOG(LogAvaMask, Warning, TEXT("Expected index %i materials, got %u"), MaterialIndex, MaterialHandles.Num());
+				UE_LOGF(LogAvaMask, Warning, "Expected index %i materials, got %u", MaterialIndex, MaterialHandles.Num());
 				return false; // stop
 			}
 				

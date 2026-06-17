@@ -98,10 +98,15 @@ class _Cook(unrealcmd.MultiPlatformCmd):
         variant = unreal.Variant.DEBUG if self.args.debug else unreal.Variant.DEVELOPMENT
         build = target.get_build(variant=variant)
         if not build:
-            self.print_error(f"No {variant.name.lower()} editor build found")
+            self.print_error(f"No {variant.name.lower()} editor build found (check .target receipt in Binaries/)")
             return False
 
-        cmd = str(build.get_binary_path())
+        cmd = build.get_binary_path()
+        if cmd is None:
+            self.print_error(f"Unable to get 'Launch' path from .target receipt in Binaries/")
+            return False
+
+        cmd = str(cmd)
         if not cmd.endswith("-Cmd.exe"):
             cmd = cmd.replace(".exe", "-Cmd.exe")
 
@@ -134,13 +139,33 @@ class Cook(_Cook):
 
 #-------------------------------------------------------------------------------
 class _Runtime(_Cook):
+    """ If the given platform is known the environment for the platform will be
+    derived and details printed. Otherwise the runtime target will be used for a
+    best-effort guess. """
+
     platform = unrealcmd.Arg("", "The platform to cook data for")
+
+    def _main_unplatformed(self, target):
+        cook_form = self.args.platform
+        if target == unreal.TargetType.CLIENT:
+            cook_form += "Client"
+
+        self.print_info("Platform")
+        print("Given:", self.args.platform)
+        print("Form:", cook_form)
+
+        exec_context = super().get_exec_context()
+        return self._cook(cook_form, exec_context)
 
     def main(self, target):
         platform = self.args.platform
         if not platform:
             platform = unreal.Platform.get_host()
-        platform = self.get_platform(platform)
+
+        try:
+            platform = self.get_platform(platform)
+        except ValueError:
+            return self._main_unplatformed(target)
 
         exec_context = super().get_exec_context()
         exec_env = exec_context.get_env()

@@ -63,8 +63,8 @@ public:
 
 	// UCustomizableObjectNode interface
 	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	UE_API virtual bool IsExperimental() const override;
 	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	virtual bool HasPinViewer() const override;
 	
 	// UCustomizableObjectNodeParameter interface
 	virtual FName GetCategory() const override;
@@ -89,6 +89,12 @@ public:
 
 	UPROPERTY(EditAnywhere, Category=CustomizableObject)
 	TSoftObjectPtr<USkeletalMesh> ReferenceValue;
+
+	UPROPERTY()
+	FEdGraphPinReference MutableSkeletalMeshPin;
+	
+	UPROPERTY()
+	FEdGraphPinReference PassthroughPin;
 };
 
 #undef UE_API

@@ -39,12 +39,12 @@ static inline bool ValidateAppleDynamicRHIOptions(FAppleDynamicRHIOptions* Optio
 {
 	if (0 != (Options->ForceSM5 & Options->ForceSM6))
 	{
-		UE_LOG(LogRHI, Fatal, TEXT("-sm5 and -sm6 are mutually exclusive options but more than one was specified on the command line."));
+		UE_LOGF(LogRHI, Fatal, "-sm5 and -sm6 are mutually exclusive options but more than one was specified on the command line.");
 		return false;
 	}
 	if (0 != (Options->ForceMTL & Options->ForceSM6))
 	{
-		UE_LOG(LogRHI, Warning, TEXT("-mtl and -sm6 are incompatible options, using MetalRHI with SM5."));
+		UE_LOGF(LogRHI, Warning, "-mtl and -sm6 are incompatible options, using MetalRHI with SM5.");
 		Options->ForceSM5 = 1;
 		Options->ForceSM6 = 0;
 		Options->ForceMTL = 1;
@@ -60,7 +60,7 @@ static inline bool ValidateAppleDynamicRHIOptions(FAppleDynamicRHIOptions* Optio
 		if(!bSupportsSM6)
 		{
 			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("MetalRHIOptionsError", "-sm6 is selected but Mac requires OS 15 to support SM6"));
-			UE_LOG(LogRHI, Fatal, TEXT("-sm6 is selected but Mac requires OS 15 to support SM6"));
+			UE_LOGF(LogRHI, Fatal, "-sm6 is selected but Mac requires OS 15 to support SM6");
 			return false;
 		}
 	}
@@ -166,7 +166,7 @@ FDynamicRHI* PlatformCreateDynamicRHI()
 		// The Feature Level is known after creating the RHI
 		FString FeatureLevelName;
 		GetFeatureLevelName(GMaxRHIFeatureLevel, FeatureLevelName);
-		FString BindlessStatus = TEXT(" ");
+		FString BindlessStatus = " ";
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 		BindlessStatus = GRHIGlobals.bSupportsBindless ? TEXT(" Bindless ") : TEXT(" Bindful ");
 #endif

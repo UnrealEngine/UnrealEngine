@@ -137,7 +137,7 @@ FRigVMTemplateArgumentInfo FRigVMDispatch_ArrayBase::CreateArgumentInfo(const FN
 	{
 		return FRigVMTemplateArgumentInfo(InName, InDirection, RigVMTypeUtils::TypeIndex::Int32);
 	}
-	if(InName == SuccessName)
+	if(InName == SuccessName || InName == IsEmptyName)
 	{
 		return FRigVMTemplateArgumentInfo(InName, InDirection, RigVMTypeUtils::TypeIndex::Bool);
 	}
@@ -221,7 +221,7 @@ FText FRigVMDispatch_ArrayMake::GetNodeTooltip(const FRigVMTemplateTypeMap& InTy
 
 FText FRigVMDispatch_ArrayMake::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
 {
-	if(ValuesName == ArrayName)
+	if(InArgumentName == ValuesName)
 	{
 		return LOCTEXT("ArrayMake_ValuesArgumentToolTip", "The elements of the array to create.");
 	}
@@ -465,6 +465,67 @@ FText FRigVMDispatch_ArraySetNum::GetArgumentTooltip(const FName& InArgumentName
 	if(InArgumentName == NumName)
 	{
 		return LOCTEXT("ArraySetNum_NumArgumentToolTip", "The new size of the array.");
+	}
+	return FText();
+}
+
+#endif
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FName FRigVMDispatch_ArrayIsEmpty::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
+{
+	static const FLazyName ArgumentNames[] = {
+		ArrayName,
+		IsEmptyName
+	};
+	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	return ArgumentNames[InOperandIndex];
+}
+
+const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_ArrayIsEmpty::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
+{
+	if(CachedArgumentInfos.IsEmpty())
+	{
+		CachedArgumentInfos.Emplace( CreateArgumentInfo(ArrayName, ERigVMPinDirection::Input) );
+		CachedArgumentInfos.Emplace( CreateArgumentInfo(IsEmptyName, ERigVMPinDirection::Output) );
+	}
+	return CachedArgumentInfos;
+}
+
+FRigVMTemplateTypeMap FRigVMDispatch_ArrayIsEmpty::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
+{
+	check(InArgumentName == ArrayName);
+	return {
+		{ArrayName, InTypeIndex},
+		{IsEmptyName, RigVMTypeUtils::TypeIndex::Bool}
+	};
+}
+
+void FRigVMDispatch_ArrayIsEmpty::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates)
+{
+	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetResolvedProperty());
+	const FScriptArrayHelper ArrayHelper(ArrayProperty, Handles[0].GetInputData());
+	bool* IsEmpty = (bool*)Handles[1].GetOutputData();
+	*IsEmpty = ArrayHelper.Num() == 0;
+}
+
+#if WITH_EDITOR
+
+FText FRigVMDispatch_ArrayIsEmpty::GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes) const
+{
+    return LOCTEXT("ArrayIsEmptyToolTip", "Returns true if the array is empty");
+}
+
+FText FRigVMDispatch_ArrayIsEmpty::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+{
+	if(InArgumentName == ArrayName)
+	{
+		return LOCTEXT("ArrayIsEmpty_ArrayArgumentToolTip", "The array to check for emptiness.");
+	}
+	if(InArgumentName == IsEmptyName)
+	{
+		return LOCTEXT("ArrayIsEmpty_NumArgumentToolTip", "True if the array is empty.");
 	}
 	return FText();
 }
@@ -929,7 +990,7 @@ FText FRigVMDispatch_ArrayReverse::GetArgumentTooltip(const FName& InArgumentNam
 {
 	if(InArgumentName == ArrayName)
 	{
-		return LOCTEXT("ArrayReverse_ArrayArgumentToolTip", "The array reverse.");
+		return LOCTEXT("ArrayReverse_ArrayArgumentToolTip", "The array to reverse.");
 	}
 	return FText();
 }
@@ -1023,7 +1084,7 @@ void FRigVMDispatch_ArrayFind::Execute(FRigVMExtendedExecuteContext& InContext, 
 
 FText FRigVMDispatch_ArrayFind::GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes) const
 {
-	return LOCTEXT("ArrayFindToolTip", "Searchs a potential element in an array and returns its index.");
+	return LOCTEXT("ArrayFindToolTip", "Searches a potential element in an array and returns its index.");
 }
 
 FText FRigVMDispatch_ArrayFind::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
@@ -1113,7 +1174,7 @@ void FRigVMDispatch_ArrayAppend::Execute(FRigVMExtendedExecuteContext& InContext
 
 FText FRigVMDispatch_ArrayAppend::GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes) const
 {
-	return LOCTEXT("ArrayAppendToolTip", "Appends the another array to the main one.\nModifies the input array.");
+	return LOCTEXT("ArrayAppendToolTip", "Appends another array to the main one.\nModifies the input array.");
 }
 
 FText FRigVMDispatch_ArrayAppend::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
@@ -1460,7 +1521,7 @@ void FRigVMDispatch_ArrayIntersection::Execute(FRigVMExtendedExecuteContext& InC
 
 FText FRigVMDispatch_ArrayIntersection::GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes) const
 {
-	return LOCTEXT("ArrayIntersectionToolTip", "Creates a new array containing the intersection between the two input arrays.\nDifference here means elements that are contained in both A and B.");
+	return LOCTEXT("ArrayIntersectionToolTip", "Creates a new array containing the intersection between the two input arrays.\nIntersection here means elements that are contained in both A and B.");
 }
 
 FText FRigVMDispatch_ArrayIntersection::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
@@ -1525,12 +1586,14 @@ const TArray<FRigVMExecuteArgument>& FRigVMDispatch_ArrayIterator::GetExecuteArg
 	return ExecuteArguments;
 }
 
+#if WITH_EDITORONLY_DATA
 const TArray<FName>& FRigVMDispatch_ArrayIterator::GetControlFlowBlocks_Impl(
-	const FRigVMDispatchContext& InContext) const
+	const FRigVMDispatchContext& InContext, const FRigVMTemplateTypeMap& InTypeMap) const
 {
 	static const TArray<FName> Blocks = {FRigVMStruct::ExecuteContextName, FRigVMStruct::ControlFlowCompletedName};
 	return Blocks;
 }
+#endif
 
 const bool FRigVMDispatch_ArrayIterator::IsControlFlowBlockSliced(const FName& InBlockName) const
 {
@@ -1579,22 +1642,37 @@ void FRigVMDispatch_ArrayIterator::Execute(FRigVMExtendedExecuteContext& InConte
 		Index = -1;;
 		Ratio = 0.f;
 	}
-
-	Index++;
-	if(Count > 0)
+	
+	// Do not rely on Count, the array might have changed inside the loop
+	const int32 Num = ArrayHelper.Num();
+	if (Num != Count)
 	{
-		Ratio = float(Index) / float(Count - 1);
+		static constexpr TCHAR InvalidSizeMessage[] = TEXT("ArrayIterator: The size of the array has changed inside the loop (initially %d, current %d).");
+		InContext.GetPublicData<>().Logf(EMessageSeverity::Warning, InvalidSizeMessage, Count, Num);
 	}
 
-	if(Index >= Count)
+	Index++;
+	if(Num > 1)
+	{
+		Ratio = float(Index) / float(Num - 1);
+	}
+	else
+	{
+		Ratio = 0.f;
+	}
+
+	if(Index >= Num)
 	{
 		Block = FRigVMStruct::ControlFlowCompletedName;
 		return;
 	}
 	
-	uint8* TargetMemory = Handles[1].GetOutputData();
-	const uint8* SourceMemory = ArrayHelper.GetRawPtr(Index);
-	URigVMMemoryStorage::CopyProperty(Handles[1].GetProperty(), TargetMemory, ArrayProperty->Inner, SourceMemory);
+	if (ArrayHelper.IsValidIndex(Index))
+	{
+		uint8* TargetMemory = Handles[1].GetOutputData();
+		const uint8* SourceMemory = ArrayHelper.GetRawPtr(Index);
+		URigVMMemoryStorage::CopyProperty(Handles[1].GetProperty(), TargetMemory, ArrayProperty->Inner, SourceMemory);
+	}
 }
 
 #if WITH_EDITOR

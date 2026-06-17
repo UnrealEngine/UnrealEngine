@@ -16,9 +16,11 @@ namespace UnrealBuildTool.Modes
 	/// <summary>
 	/// Identifies plugins with python requirements and attempts to install all dependencies using pip.
 	/// </summary>
-	[ToolMode("PipInstall", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatformsHostOnly | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime)]
-	class PipInstallMode : ToolMode
+	internal sealed class PipInstallMode : IToolMode<PipInstallMode>
 	{
+		public static string Name => "PipInstall";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatformsHostOnly | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime;
+
 		private enum ActionBits : byte
 		{
 			NoOp = 0,
@@ -77,7 +79,7 @@ namespace UnrealBuildTool.Modes
 		/// <param name="Arguments">Command line arguments</param>
 		/// <param name="Logger"></param>
 		/// <returns>Exit code</returns>
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			// HACK: This env var must be cleared or it carries into python subprocesses and python sys.executable detection breaking venvs
 			Environment.SetEnvironmentVariable("PYTHONEXECUTABLE", null);
@@ -200,20 +202,20 @@ namespace UnrealBuildTool.Modes
 		private const string ExtraUrlsFilename = "extra_urls.txt";
 		private const string MergedRequirementsFilename = "merged_requirements.txt";
 
-		private UnrealArch TargetArch;
-		private UnrealTargetPlatform TargetPlatform;
-		private DirectoryReference InstallDir;
-		private FileReference PythonVenvExe;
-		private string? PythonVenvVer;
+		private readonly UnrealArch TargetArch;
+		private readonly UnrealTargetPlatform TargetPlatform;
+		private readonly DirectoryReference InstallDir;
+		private readonly FileReference PythonVenvExe;
+		private readonly string? PythonVenvVer;
 
-		private ILogger Logger;
-		private IBaseProgressLogFactory LoggerFactory;
+		private readonly ILogger Logger;
+		private readonly IBaseProgressLogFactory LoggerFactory;
 
 		public PipEnv(DirectoryReference InInstallDir, TargetDescriptor InTargetDesc, ILogger InLogger, bool UseProgressWriter = false)
 		{
 			if (InTargetDesc.Architectures.bIsMultiArch)
 			{
-				InLogger.LogWarning("PipInstall expects single-arch target(host): {arch}", InTargetDesc.Architectures.ToString());
+				InLogger.LogWarning("PipInstall expects single-arch target(host): {Arch}", InTargetDesc.Architectures.ToString());
 			}
 			
 			Logger = InLogger;
@@ -323,7 +325,7 @@ namespace UnrealBuildTool.Modes
 					continue;
 				}
 
-				foreach (JsonObject PlatformReqs in PipEnv.CompatibleRequirements(PluginJson, TargetPlatform, TargetArch))
+				foreach (JsonObject _ in PipEnv.CompatibleRequirements(PluginJson, TargetPlatform, TargetArch))
 				{
 					PluginsList.Add(Plugin.File.ToString());
 					break;
@@ -478,15 +480,15 @@ namespace UnrealBuildTool.Modes
 		private static bool CompatiblePlatform(string? PlatformField, UnrealTargetPlatform Platform)
 		{
 			return (PlatformField == null)
-				|| String.Equals(PlatformField, Platform.ToString(), StringComparison.InvariantCultureIgnoreCase)
-				|| String.Equals(PlatformField, "All", StringComparison.InvariantCultureIgnoreCase);
+				|| String.Equals(PlatformField, Platform.ToString(), StringComparison.OrdinalIgnoreCase)
+				|| String.Equals(PlatformField, "All", StringComparison.OrdinalIgnoreCase);
 		}
 
 		private static bool CompatibleArch(string? ArchField, UnrealArch Arch)
 		{
 			return (ArchField == null)
-				|| String.Equals(ArchField, MakeArchString(Arch), StringComparison.InvariantCultureIgnoreCase)
-				|| String.Equals(ArchField, "All", StringComparison.InvariantCultureIgnoreCase);
+				|| String.Equals(ArchField, MakeArchString(Arch), StringComparison.OrdinalIgnoreCase)
+				|| String.Equals(ArchField, "All", StringComparison.OrdinalIgnoreCase);
 		}
 
 		private static string MakeArchString(UnrealArch Arch)
@@ -599,8 +601,8 @@ namespace UnrealBuildTool.Modes
 			string[] PythonPlugins = FileReference.ReadAllLines(PluginsListingFile);
 			foreach (string PluginPath in PythonPlugins)
 			{
-				FileReference PluginFile = FileReference.FromString(PluginPath);
-				if (!FileReference.Exists(PluginFile))
+				FileReference? PluginFile = FileReference.FromString(PluginPath);
+				if (PluginFile is null || !FileReference.Exists(PluginFile))
 				{
 					continue;
 				}
@@ -718,7 +720,7 @@ namespace UnrealBuildTool.Modes
 			if (FileReference.Exists(PythonSDKFile))
 			{
 				string SDKRootText = FileReference.ReadAllText(PythonSDKFile).Trim();
-				PythonSDKRoot = new DirectoryReference(SDKRootText.Replace("{ENGINE_DIR}", EngineDir.ToString()));
+				PythonSDKRoot = new DirectoryReference(SDKRootText.Replace("{ENGINE_DIR}", EngineDir.ToString(), StringComparison.Ordinal));
 			}
 			else
 			{
@@ -728,7 +730,7 @@ namespace UnrealBuildTool.Modes
 			return GetBaseInterpreter(PythonSDKRoot, TargetPlatform);
 		}
 
-		private FileReference? GetPythonScriptPlugin()
+		private static FileReference? GetPythonScriptPlugin()
 		{
 			List<PluginInfo> AllPlugins = Plugins.ReadAvailablePlugins(Unreal.EngineDirectory, null, null);
 			PluginInfo? ScriptPlugin = AllPlugins.Find(x => x.Name == "PythonScriptPlugin");
@@ -780,7 +782,7 @@ namespace UnrealBuildTool.Modes
 	/// </summary>
 	class SimpleCmdLogCreator : IBaseProgressLogFactory
 	{
-		private ILogger Logger;
+		private readonly ILogger Logger;
 
 		public SimpleCmdLogCreator(ILogger InLogger) { Logger = InLogger; }
 		public IBaseCmdProgressLogger Create(string Message, int GuessSteps)
@@ -791,7 +793,7 @@ namespace UnrealBuildTool.Modes
 
 	class PipProgressLogCreator : IBaseProgressLogFactory
 	{
-		private ILogger Logger;
+		private readonly ILogger Logger;
 
 		public PipProgressLogCreator(ILogger InLogger) { Logger = InLogger; }
 		public IBaseCmdProgressLogger Create(string Message, int GuessSteps)
@@ -805,7 +807,7 @@ namespace UnrealBuildTool.Modes
 	/// </summary>
 	class SimpleCmdLogger : IBaseCmdProgressLogger
 	{
-		private ILogger Logger;
+		private readonly ILogger Logger;
 		public SimpleCmdLogger(ILogger InLogger)
 		{
 			Logger = InLogger;
@@ -839,7 +841,7 @@ namespace UnrealBuildTool.Modes
 	/// </summary>
 	class PythonCmdLogger : IBaseCmdProgressLogger
 	{
-		private ILogger Logger;
+		private readonly ILogger Logger;
 		public PythonCmdLogger(ILogger InLogger)
 		{
 			Logger = InLogger;
@@ -896,7 +898,7 @@ namespace UnrealBuildTool.Modes
 			Left = InStr;
 			Right = null;
 
-			int SplitIdx = InStr.IndexOf(SplitChar);
+			int SplitIdx = InStr.IndexOf(SplitChar, StringComparison.Ordinal);
 			if (SplitIdx < 0)
 			{
 				return;
@@ -925,8 +927,8 @@ namespace UnrealBuildTool.Modes
 	/// </summary>
 	class FileCmdLogger : IBaseCmdProgressLogger
 	{
-		private ILogger Logger;
-		private TextWriter TextWriter;
+		private readonly ILogger Logger;
+		private readonly TextWriter TextWriter;
 		public FileCmdLogger(FileReference InTargetFile, ILogger InLogger)
 		{
 			Logger = InLogger;
@@ -964,7 +966,7 @@ namespace UnrealBuildTool.Modes
 	/// </summary>
 	class PipProgressLogger : IBaseCmdProgressLogger
 	{
-		private ILogger Logger;
+		private readonly ILogger Logger;
 		private ProgressWriter Writer;
 
 		private int StepsDone;
@@ -1002,9 +1004,9 @@ namespace UnrealBuildTool.Modes
 		{
 			foreach (KeyValuePair<string, string> ChkPair in LogReplaceStrs)
 			{
-				if (CheckStr.Contains(ChkPair.Key))
+				if (CheckStr.Contains(ChkPair.Key, StringComparison.Ordinal))
 				{
-					return CheckStr.Replace(ChkPair.Key, ChkPair.Value);
+					return CheckStr.Replace(ChkPair.Key, ChkPair.Value, StringComparison.Ordinal);
 				}
 			}
 

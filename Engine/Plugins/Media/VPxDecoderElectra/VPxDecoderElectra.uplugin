@@ -16,7 +16,7 @@
 			"Name": "VPxDecoderElectra",
 			"Type": "Runtime",
 			"LoadingPhase": "PostEngineInit",
-			"PlatformAllowList": [ "Win64", "Mac", "Linux" ],
+			"PlatformAllowList": [ "Win64", "Mac", "Linux", "IOS" ],
 			"TargetDenyList": [ "Server" ]
 		}
 	],

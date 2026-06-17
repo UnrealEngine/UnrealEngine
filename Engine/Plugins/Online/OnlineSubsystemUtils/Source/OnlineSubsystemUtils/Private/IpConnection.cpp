@@ -21,6 +21,8 @@ Notes:
 #include "NetAddressResolution.h"
 #include "PacketHandler.h"
 
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IpConnection)
 
 
@@ -86,6 +88,10 @@ namespace UE::Net::Private
 		GNetRecreateSocketTimeoutThreshold,
 		TEXT("The amount of time, in seconds, without receiving a packet or alternatively without a send ack, before triggering socket recreation. ")
 		TEXT("(0.0 = off)"));
+
+	// Relates to the warning message which fires when trying to run HandlerComponents in parallel that do not support parallel execution
+	// This latch makes sure we only first the warning once across all threads
+	static std::atomic<bool> bHasLoggedHandlerParallelSupportWarning = false;
 }
 
 
@@ -176,7 +182,7 @@ void UIpConnection::Tick(float DeltaSeconds)
 {
 	using namespace UE::Net::Private;
 
-	if (CVarNetIpConnectionUseSendTasks.GetValueOnGameThread() != 0)
+	if (CVarNetIpConnectionUseSendTasks.GetValueOnAnyThread() != 0)
 	{
 		ISocketSubsystem* const SocketSubsystem = Driver->GetSocketSubsystem();
 		TArray<FSocketSendResult> ResultsCopy;
@@ -197,45 +203,24 @@ void UIpConnection::Tick(float DeltaSeconds)
 	}
 
 
-	ECheckAddressResolutionResult CheckResult = Resolver->CheckAddressResolution();
-
-	if (CheckResult == ECheckAddressResolutionResult::TryFirstAddress || CheckResult == ECheckAddressResolutionResult::TryNextAddress)
+	if (!TryConsumeAddressResolution())
 	{
-		SetSocket_Local(Resolver->GetResolutionSocket());
-
-		RemoteAddr = Resolver->GetRemoteAddr();
-
-		// Reset any timers
-		LastReceiveTime = Driver->GetElapsedTime();
-		LastReceiveRealtime = FPlatformTime::Seconds();
-		LastGoodPacketRealtime = FPlatformTime::Seconds();
-
-		// Reinit the buffer
-		InitSendBuffer();
-
-		// Resend initial packets again (only need to do this if this connection does not have packethandlers)
-		// Otherwise most packethandlers will do retry (the stateless handshake being one example)
-		if (CheckResult == ECheckAddressResolutionResult::TryNextAddress && !Handler.IsValid())
+		// TryConsumeAddressResolution only advances the state machine from TryNextAddress
+		// (via HasPendingAddressResults guard), never from Connected/Error (safe to call again).
+		ECheckAddressResolutionResult CheckResult = Resolver->CheckAddressResolution();
+		if (CheckResult == ECheckAddressResolutionResult::Connected)
 		{
-			FWorldContext* WorldContext = GEngine->GetWorldContextFromPendingNetGameNetDriver(Driver);
-			if (WorldContext != nullptr && WorldContext->PendingNetGame != nullptr)
-			{
-				WorldContext->PendingNetGame->SendInitialJoin();
-			}
-		}
-	}
-	else if (CheckResult == ECheckAddressResolutionResult::Connected)
-	{
-		UIpNetDriver* IpDriver = Cast<UIpNetDriver>(Driver);
+			UIpNetDriver* IpDriver = Cast<UIpNetDriver>(Driver);
 
-		// Set the right object now that we have a connection
-		IpDriver->SetSocketAndLocalAddress(Resolver->GetResolutionSocket());
-	}
-	else if (CheckResult == ECheckAddressResolutionResult::Error)
-	{
-		// Host name resolution just now failed.
-		SetConnectionState(USOCK_Closed);
-		Close(ENetCloseResult::AddressResolutionFailed);
+			// Set the right object now that we have a connection
+			IpDriver->SetSocketAndLocalAddress(Resolver->GetResolutionSocket());
+		}
+		else if (CheckResult == ECheckAddressResolutionResult::Error)
+		{
+			// Host name resolution just now failed.
+			SetConnectionState(USOCK_Closed);
+			Close(ENetCloseResult::AddressResolutionFailed);
+		}
 	}
 
 	// Deferred cleanup of old sockets also waits until packets are received on the new socket (which happens after restart handshake process),
@@ -260,7 +245,7 @@ void UIpConnection::Tick(float DeltaSeconds)
 		{
 			const int32 SendCount = InitialConnectSocketSendCount - InitialConnectLastLogSocketSendCount;
 
-			UE_LOG(LogNet, Log, TEXT("Initial Connect Diagnostics: Sent '%i' packets in last '%f' seconds, no packets received yet."),
+			UE_LOGF(LogNet, Log, "Initial Connect Diagnostics: Sent '%i' packets in last '%f' seconds, no packets received yet.",
 					SendCount, ElapsedLogTime);
 
 			InitialConnectLastLogSocketSendCount = InitialConnectSocketSendCount;
@@ -285,8 +270,8 @@ void UIpConnection::Tick(float DeltaSeconds)
 			{
 				UE::Net::ERecreateSocketResult Result = IpDriver->RecreateSocket();
 
-				UE_LOG(LogNet, Warning,
-						TEXT("Passed socket recreate threshold. LastReceiveTimeDiff: %f, LastRecvAckTimeDiff: %f, Threshold: %f, Result: %s"),
+				UE_LOGF(LogNet, Warning,
+						"Passed socket recreate threshold. LastReceiveTimeDiff: %f, LastRecvAckTimeDiff: %f, Threshold: %f, Result: %ls",
 						(ElapsedTime - LastReceiveTime), (ElapsedTime - GetLastRecvAckTime()), GNetRecreateSocketTimeoutThreshold,
 						ToCStr(UE::Net::LexToString(Result)));
 			}
@@ -309,6 +294,53 @@ void UIpConnection::CleanUp()
 
 	DeferredCleanupSockets.Empty();
 	SocketPrivate.Reset();
+}
+
+bool UIpConnection::TryConsumeAddressResolution(const TCHAR* LogSuffix)
+{
+	using namespace UE::Net::Private;
+
+	// Only call CheckAddressResolution() when we know there are pending results (TryNextAddress state).
+	// It returns the current ResolutionState and transitions to the next, so calling it here would
+	// consume Error/Connected before the caller can observe and handle them via their own call.
+	if (!Resolver->HasPendingAddressResults())
+	{
+		return false;
+	}
+
+	ECheckAddressResolutionResult CheckResult = Resolver->CheckAddressResolution();
+
+	if (CheckResult == ECheckAddressResolutionResult::TryFirstAddress || CheckResult == ECheckAddressResolutionResult::TryNextAddress)
+	{
+		SetSocket_Local(Resolver->GetResolutionSocket());
+		RemoteAddr = Resolver->GetRemoteAddr();
+
+		UE_LOGF(LogNet, Log, "Address resolution complete, connection socket assigned (resolved address: %ls)%ls",
+			*LowLevelGetRemoteAddress(true), LogSuffix);
+
+		// Reset any timers
+		LastReceiveTime = Driver->GetElapsedTime();
+		LastReceiveRealtime = FPlatformTime::Seconds();
+		LastGoodPacketRealtime = FPlatformTime::Seconds();
+
+		// Reinit the buffer
+		InitSendBuffer();
+
+		// Resend initial packets again (only need to do this if this connection does not have packethandlers)
+		// Otherwise most packethandlers will do retry (the stateless handshake being one example)
+		if (CheckResult == ECheckAddressResolutionResult::TryNextAddress && !Handler.IsValid())
+		{
+			FWorldContext* WorldContext = GEngine->GetWorldContextFromPendingNetGameNetDriver(Driver);
+			if (WorldContext != nullptr && WorldContext->PendingNetGame != nullptr)
+			{
+				WorldContext->PendingNetGame->SendInitialJoin();
+			}
+		}
+
+		return true;
+	}
+
+	return false;
 }
 
 void UIpConnection::SetSocket_Local(const TSharedPtr<FSocket>& InSocket)
@@ -408,7 +440,7 @@ void UIpConnection::LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& 
 
 	if (Resolver->ShouldBlockSend())
 	{
-		UE_LOG(LogNet, Verbose, TEXT("Skipping send task as we are waiting on the next resolution step"));
+		UE_LOGF(LogNet, Verbose, "Skipping send task as we are waiting on the next resolution step");
 		return;
 	}
 
@@ -418,7 +450,7 @@ void UIpConnection::LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& 
 		// possibility of aborting the transaction. (An abort will prevent any network traffic from occurring.)
 		// We aren't allowed to send packets out of order, so we explicitly jump into the closed here; this ensures
 		// that OnCommit takes effect for _all_ transactional packets, not just packets sent in the closed.
-		const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+		const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 		{
 			int32 CountBytes = FMath::DivideAndRoundUp(CountBits, 8);
 
@@ -431,7 +463,7 @@ void UIpConnection::LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& 
 			});
 		});
 
-		check(Status == AutoRTFM::EContextStatus::OnTrack);
+		check(Status == AutoRTFM::ETransactionStatus::Executing);
 	}
 	else
 	{
@@ -469,6 +501,23 @@ void UIpConnection::SendToRemote(uint8* DataToSend, int32 CountBits, FOutPacketT
 	// Process any packet modifiers, such as compression and encryption.
 	if (Handler.IsValid() && !Handler->GetRawSend())
 	{
+#if WITH_SERVER_CODE
+		//Flag a warning if we are trying to run non-parallel Handlers in a ParallelPhase
+		UE_AUTORTFM_OPEN 
+		{
+			const UReplicationSystem* ReplicationSystem = Driver->GetReplicationSystem();
+			if(ReplicationSystem && ReplicationSystem->IsInParallelPhase())
+			{
+				bool bExpected = false;
+				if(!Handler->CanRunHandlerComponentsOnParallelOutgoingConnections() && bHasLoggedHandlerParallelSupportWarning.compare_exchange_strong(bExpected, true, std::memory_order_relaxed))
+				{
+					UE_LOGF(LogNet, Warning, "UIpConnection is trying to run non-parallel-compatible HandlerComponents in parallel. These HandlerComponents will be updated in a sequential order instead of simultaneously:");
+					Handler->LogHandlerComponentList();
+				}
+			}
+		};
+#endif // WITH_SERVER_CODE
+
 		const ProcessedPacket ProcessedData = Handler->Outgoing(DataToSend, CountBits, Traits);
 
 		if (!ProcessedData.bError)
@@ -497,7 +546,7 @@ void UIpConnection::SendToRemote(uint8* DataToSend, int32 CountBits, FOutPacketT
 
 		if (CountBytes > MaxPacket)
 		{
-			UE_LOG(LogNet, Warning, TEXT("UIpConnection::LowLevelSend: CountBytes > MaxPacketSize! Count: %i, MaxPacket: %i %s"), CountBytes, MaxPacket, *Describe());
+			UE_LOGF(LogNet, Warning, "UIpConnection::LowLevelSend: CountBytes > MaxPacketSize! Count: %i, MaxPacket: %i %ls", CountBytes, MaxPacket, *Describe());
 		}
 
 		FPacketAudit::NotifyLowLevelSend(DataToSend, CountBytes, CountBits);
@@ -585,9 +634,8 @@ void UIpConnection::SendToRemote(uint8* DataToSend, int32 CountBits, FOutPacketT
 					}
 #endif
 				}
-				else
+				else if (ISocketSubsystem* const SocketSubsystem = Driver->GetSocketSubsystem())
 				{
-					ISocketSubsystem* const SocketSubsystem = Driver->GetSocketSubsystem();
 					SendResult.Error = SocketSubsystem->GetLastErrorCode();
 
 					HandleSocketSendResult(SendResult, SocketSubsystem);
@@ -599,8 +647,8 @@ void UIpConnection::SendToRemote(uint8* DataToSend, int32 CountBits, FOutPacketT
 
 void UIpConnection::ReceivedRawPacket(void* Data, int32 Count)
 {
-	UE_CLOG(SocketError_RecvDelayStartTime > 0.0, LogNet, Log,
-			TEXT("UIpConnection::ReceivedRawPacket: Recovered from socket errors. %s Connection"), ToCStr(Describe()));
+	UE_CLOGF(SocketError_RecvDelayStartTime > 0.0, LogNet, Log,
+			"UIpConnection::ReceivedRawPacket: Recovered from socket errors. %ls Connection", ToCStr(Describe()));
 	
 	// We received data successfully, reset our error counters.
 	SocketError_RecvDelayStartTime = 0.0;
@@ -647,7 +695,7 @@ void UIpConnection::HandleSocketSendResult(const FSocketSendResult& Result, ISoc
 
 	if (Result.Error == SE_NO_ERROR)
 	{
-		UE_CLOG(SocketError_SendDelayStartTime > 0.f, LogNet, Log, TEXT("UIpConnection::HandleSocketSendResult: Recovered from socket errors. %s Connection"), *Describe());
+		UE_CLOGF(SocketError_SendDelayStartTime > 0.f, LogNet, Log, "UIpConnection::HandleSocketSendResult: Recovered from socket errors. %ls Connection", *Describe());
 
 		// We sent data successfully, reset our error counters.
 		SocketError_SendDelayStartTime = 0.0;
@@ -661,7 +709,7 @@ void UIpConnection::HandleSocketSendResult(const FSocketSendResult& Result, ISoc
 			const double Time = Driver->GetElapsedTime();
 			if (SocketError_SendDelayStartTime == 0.0)
 			{
-				UE_LOG(LogNet, Log, TEXT("UIpConnection::HandleSocketSendResult: Socket->SendTo failed with error %i (%s). %s Connection beginning close timeout (Timeout = %f)."),
+				UE_LOGF(LogNet, Log, "UIpConnection::HandleSocketSendResult: Socket->SendTo failed with error %i (%ls). %ls Connection beginning close timeout (Timeout = %f).",
 					static_cast<int32>(Result.Error),
 					SocketSubsystem->GetSocketError(Result.Error),
 					*Describe(),
@@ -714,7 +762,7 @@ void UIpConnection::HandleSocketRecvError(class UNetDriver* NetDriver, const FSt
 		const double Time = NetDriver->GetElapsedTime();
 		if (SocketError_RecvDelayStartTime == 0.0)
 		{
-			UE_LOG(LogNet, Log, TEXT("%s. %s Connection beginning close timeout (Timeout = %f)."),
+			UE_LOGF(LogNet, Log, "%ls. %ls Connection beginning close timeout (Timeout = %f).",
 				*ErrorString,
 				*Describe(),
 				SocketErrorDisconnectDelay);

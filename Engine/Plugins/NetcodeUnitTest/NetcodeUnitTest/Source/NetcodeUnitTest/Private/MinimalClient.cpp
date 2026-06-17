@@ -150,26 +150,6 @@ void UMinimalClient::Cleanup()
 	}
 }
 
-FOutBunch* UMinimalClient::CreateChannelBunch(EChannelType ChType, int32 ChIndex/*=INDEX_NONE*/)
-{
-	FName ChName = NAME_None;
-
-	switch (ChType)
-	{
-	case CHTYPE_Control:
-		ChName = NAME_Control;
-		break;
-	case CHTYPE_Actor:
-		ChName = NAME_Actor;
-		break;
-	case CHTYPE_Voice:
-		ChName = NAME_Voice;
-		break;
-	}
-
-	return CreateChannelBunchByName(ChName, ChIndex);
-}
-
 FOutBunch* UMinimalClient::CreateChannelBunchByName(const FName& ChName, int32 ChIndex/*=INDEX_NONE*/)
 {
 	FOutBunch* ReturnVal = nullptr;
@@ -304,7 +284,7 @@ bool UMinimalClient::SendRawBunch(FOutBunch& Bunch, bool bAllowPartial/*=false*/
 				NewBunch->SetDebugString(FString::Printf(TEXT("Partial[%d]: %s"), SendBunches.Num(), *Bunch.GetDebugString()));
 			}
 
-			UNIT_LOG(, TEXT("SendRawBunch: Split oversized bunch (%i bits) into '%i' partial packets."), BunchNumBits,
+			UNIT_LOG(, TEXT("SendRawBunch: Split oversized bunch (%lli bits) into '%i' partial packets."), BunchNumBits,
 						SendBunches.Num());
 		}
 		else

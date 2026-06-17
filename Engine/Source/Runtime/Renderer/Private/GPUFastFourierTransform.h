@@ -14,6 +14,7 @@ GPUFastFourierTransform.h: Interface for Fast Fourier Transform (FFT) on GPU.
 #include "RHIStaticStates.h"
 #include "Shader.h"
 #include "ShaderParameterUtils.h"
+#include "RenderGraphDefinitions.h"
 
 namespace GPUFFT
 {

@@ -171,9 +171,10 @@ class Graph {
             return;
         let tooltip = `${branchStatus.bot} - ${branch.rootPath}`;
         if (branch.aliases && branch.aliases.length !== 0) {
-            tooltip += ` (${branch.aliases.join(', ')})`;
+            const displayAliases = branch.aliases.map(a => a === branch.upperName ? branchStatus.display_name : a);
+            tooltip += ` (${displayAliases.join(', ')})`;
         }
-        const info = new Info(`_${branchStatus.bot}_${branch.upperName.replace(/[^\w]+/g, '_')}`, tooltip, branch.name, [branchStatus]);
+        const info = new Info(`_${branchStatus.bot}_${branch.upperName.replace(/[^\w]+/g, '_')}`, tooltip, branchStatus.display_name, [branchStatus]);
         info.title = title
         this.allInfos.push(info);
         if (branch.config.graphNodeColor) {
@@ -263,7 +264,8 @@ class Graph {
                 for (const branchStatus of streams) {
                     let tooltip = `${branchStatus.bot} - ${branchStatus.def.rootPath}`;
                     if (branchStatus.def.aliases && branchStatus.def.aliases.length !== 0) {
-                        tooltip += ` (${branchStatus.def.aliases.join(', ')})`;
+                        const displayAliases = branchStatus.def.aliases.map(a => a === branchStatus.def.upperName ? branchStatus.display_name : a);
+                        tooltip += ` (${displayAliases.join(', ')})`;
                     }
                     globalToolTip += tooltip + "\n";
                 }

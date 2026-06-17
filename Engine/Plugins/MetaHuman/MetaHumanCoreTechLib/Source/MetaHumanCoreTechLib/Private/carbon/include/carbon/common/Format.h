@@ -85,6 +85,8 @@ template<> inline std::string to_string<bool>(const bool& value) {
         return output;
     }
 
+    inline std::string format() { return {}; }
+
     template<typename ... Types>
     std::string format(Types&& ... args) {
         return BasicFormat(args ...);

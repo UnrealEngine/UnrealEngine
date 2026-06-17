@@ -2,6 +2,7 @@
 
 #include "PrimitiveSceneProxyDesc.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "GameFramework/PrimitiveComponentUtilities.h"
 #include "SceneInterface.h"
 
 #if WITH_EDITOR
@@ -19,6 +20,7 @@ FPrimitiveSceneProxyDesc::FPrimitiveSceneProxyDesc()
 	bVisibleInReflectionCaptures = true;
 	bVisibleInRealTimeSkyCaptures = true;
 	bVisibleInRayTracing = true;
+	bVisibleInReflections = true;
 	bRenderInDepthPass = true;
 	bRenderInMainPass = true;
 	bTreatAsBackgroundForOcclusion = false;
@@ -68,7 +70,7 @@ FPrimitiveSceneProxyDesc::FPrimitiveSceneProxyDesc()
 	bHasValidSettingsForStaticLighting = false;
 	bIsPrecomputedLightingValid = false;
 	bShadowIndirectOnly = false;
-	bShouldRenderProxyFallbackToDefaultMaterial = false;
+	bUsePSOPrecacheFallbackMaterial = false;
 	bShouldRenderSelected = false;
 	bWantsEditorEffects = false;
 
@@ -90,6 +92,7 @@ void FPrimitiveSceneProxyDesc::InitializeFromPrimitiveComponent(const UPrimitive
 	bVisibleInReflectionCaptures = InComponent->bVisibleInReflectionCaptures;
 	bVisibleInRealTimeSkyCaptures = InComponent->bVisibleInRealTimeSkyCaptures;
 	bVisibleInRayTracing = InComponent->bVisibleInRayTracing;
+	bVisibleInReflections = InComponent->bVisibleInReflections;
 	bRenderInDepthPass = InComponent->bRenderInDepthPass;
 	bRenderInMainPass = InComponent->bRenderInMainPass;
 	bTreatAsBackgroundForOcclusion = InComponent->bTreatAsBackgroundForOcclusion;
@@ -148,6 +151,12 @@ void FPrimitiveSceneProxyDesc::InitializeFromPrimitiveComponent(const UPrimitive
 			{
 				ActorOwners.Add(CurrentOwner->GetUniqueID());
 			}
+			
+			// Append "visibility owners" from the component
+			UPrimitiveComponentUtilities::ForEachVisibilityOwner(InComponent, [this](TObjectPtr<const AActor> VisibilityOwner)
+			{
+				ActorOwners.Add(VisibilityOwner->GetUniqueID());
+			});
 		}
 
 		bIsOwnerEditorOnly = InComponent->GetOwner()->IsEditorOnly();
@@ -207,8 +216,7 @@ void FPrimitiveSceneProxyDesc::InitializeFromPrimitiveComponent(const UPrimitive
 	HiddenEditorViews = InComponent->GetHiddenEditorViews();
 	OverlayColor = InComponent->OverlayColor;
 #endif
-	bShouldRenderProxyFallbackToDefaultMaterial = InComponent->ShouldRenderProxyFallbackToDefaultMaterial();
-
+	
 	AdditionalStatObjectPtr = InComponent->AdditionalStatObject();
 	StatId = AdditionalStatObjectPtr ? AdditionalStatObjectPtr->GetStatID(true) : InComponent->GetStatID(true);
 
@@ -216,6 +224,8 @@ void FPrimitiveSceneProxyDesc::InitializeFromPrimitiveComponent(const UPrimitive
 	RuntimeVirtualTextures = MakeArrayView(const_cast<URuntimeVirtualTexture**>(VirtualTextures.GetData()), VirtualTextures.Num());
 	VirtualTextureRenderPassType = InComponent->GetVirtualTextureRenderPassType();
 	VirtualTextureMainPassMaxDrawDistance = InComponent->GetVirtualTextureMainPassMaxDrawDistance();
+
+	SetPSOPrecacheComponentData(InComponent->GetPSOPrecacheComponentData());
 
 #if MESH_DRAW_COMMAND_STATS
 	MeshDrawCommandStatsCategory = InComponent->GetMeshDrawCommandStatsCategory();
@@ -229,4 +239,16 @@ void FPrimitiveSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& Out
 	check(AsComponent);
 
 	return AsComponent->GetUsedMaterials(OutMaterials, bGetDebugMaterials);
+}
+
+void FPrimitiveSceneProxyDesc::SetPSOPrecacheComponentData(const FPSOPrecacheComponentData& PSOPrecacheComponentData)
+{
+#if UE_WITH_PSO_PRECACHING	
+	bUsePSOPrecacheFallbackMaterial = PSOPrecacheComponentData.UsePSOPrecacheFallbackMaterial();
+	check(!PSOPrecacheComponentData.UsePSOPrecacheFallbackMaterial() || !PSOPrecacheComponentData.GetMaterialPSOPrecacheRequestIDs().IsEmpty());
+	if (ShouldBoostPSOPrecachePriorityOnDraw() && PSOPrecacheComponentData.IsPSOPrecaching())
+	{
+		MaterialPSOPrecacheRequestIDsToBoostOnDraw = PSOPrecacheComponentData.GetMaterialPSOPrecacheRequestIDs();
+	}
+#endif // UE_WITH_PSO_PRECACHING
 }

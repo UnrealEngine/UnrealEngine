@@ -35,7 +35,7 @@ bool FVulkanLinuxPlatform::IsSupported()
 
 			if (!bHasWaylandSession)
 			{
-				UE_LOG(LogRHI, Warning, TEXT("Could not detect DISPLAY or WAYLAND_DISPLAY environment variables"));
+				UE_LOGF(LogRHI, Warning, "Could not detect DISPLAY or WAYLAND_DISPLAY environment variables");
 				return false;
 			}
 		}
@@ -58,7 +58,7 @@ static uint32_t GetVulkanInstanceVersion(void* VulkanLoader, const ANSICHAR* Loa
 		{
 			return MAX_uint32;
 		}
-		UE_LOG(LogVulkanRHI, Display, TEXT("Installed Vulkan Loader Path: %s"), ANSI_TO_TCHAR(LoaderPath));
+		UE_LOGF(LogVulkanRHI, Display, "Installed Vulkan Loader Path: %ls", ANSI_TO_TCHAR(LoaderPath));
 		FullPath = LoaderPath;
 	}
 	FullPath += "/";
@@ -121,10 +121,10 @@ bool FVulkanLinuxPlatform::LoadVulkanLibrary()
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
 	const FString VulkanSDK = FPlatformMisc::GetEnvironmentVariable(TEXT("VULKAN_SDK"));
-	UE_LOG(LogVulkanRHI, Display, TEXT("Found VULKAN_SDK=%s"), *VulkanSDK);
+	UE_LOGF(LogVulkanRHI, Display, "Found VULKAN_SDK=%ls", *VulkanSDK);
 	const bool bHasVulkanSDK = !VulkanSDK.IsEmpty();
 
-	UE_LOG(LogVulkanRHI, Display, TEXT("Registering provided Vulkan validation layers"));
+	UE_LOGF(LogVulkanRHI, Display, "Registering provided Vulkan validation layers");
 
 	// if vulkan SDK is installed, we'll append our built-in validation layers to VK_ADD_LAYER_PATH,
 	// otherwise we append to VK_LAYER_PATH (which is probably empty)
@@ -140,7 +140,7 @@ bool FVulkanLinuxPlatform::LoadVulkanLibrary()
 
 	PreviousEnvVar.Append(*UEVulkanBinariesPath);
 	FPlatformMisc::SetEnvironmentVar(*VarToUse, *PreviousEnvVar);
-	UE_LOG(LogVulkanRHI, Display, TEXT("Updated %s=%s"), *VarToUse, *PreviousEnvVar);
+	UE_LOGF(LogVulkanRHI, Display, "Updated %ls=%ls", *VarToUse, *PreviousEnvVar);
 
 	FString PreviousLibPath = FPlatformMisc::GetEnvironmentVariable(TEXT("LD_LIBRARY_PATH"));
 	if (!PreviousLibPath.IsEmpty())
@@ -150,7 +150,7 @@ bool FVulkanLinuxPlatform::LoadVulkanLibrary()
 
 	PreviousLibPath.Append(*UEVulkanBinariesPath);
 	FPlatformMisc::SetEnvironmentVar(TEXT("LD_LIBRARY_PATH"), *PreviousLibPath);
-	UE_LOG(LogVulkanRHI, Display, TEXT("Updated LD_LIBRARY_PATH=%s"), *PreviousLibPath);
+	UE_LOGF(LogVulkanRHI, Display, "Updated LD_LIBRARY_PATH=%ls", *PreviousLibPath);
 #endif // VULKAN_HAS_DEBUGGING_ENABLED
 
 	FAnsiString FinalVulkanLoaderPath;
@@ -172,7 +172,7 @@ bool FVulkanLinuxPlatform::LoadVulkanLibrary()
 		{
 			// Verify version and discard it if the version has issues
 			const uint32_t ApiVersion = GetVulkanInstanceVersion(GlobalVulkanLib, LoaderFilename);
-			UE_LOG(LogVulkanRHI, Display, TEXT("Installed Vulkan Loader instance version %u.%u.%u."), 
+			UE_LOGF(LogVulkanRHI, Display, "Installed Vulkan Loader instance version %u.%u.%u.", 
 				VK_API_VERSION_MAJOR(ApiVersion), VK_API_VERSION_MINOR(ApiVersion), VK_API_VERSION_PATCH(ApiVersion));
 						
 			if (ApiVersion > VK_MAKE_API_VERSION(0, 1, 3, 204))
@@ -191,7 +191,7 @@ bool FVulkanLinuxPlatform::LoadVulkanLibrary()
 	// Try to load libvulkan.so from the included SDK
 	if ((VulkanLib == nullptr) && (!FPlatformProperties::IsArm64())) // :todo: Add ARM64 versions of the layers and loader
 	{
-		UE_LOG(LogVulkanRHI, Display, TEXT("Using included Vulkan loader."));
+		UE_LOGF(LogVulkanRHI, Display, "Using included Vulkan loader.");
 		FAnsiString VulkanLoaderPath(UEVulkanBinariesPath);
 		VulkanLoaderPath.Append("/libvulkan.so");
 		VulkanLib = dlopen(*VulkanLoaderPath, RTLD_NOW | RTLD_LOCAL);
@@ -212,7 +212,7 @@ bool FVulkanLinuxPlatform::LoadVulkanLibrary()
 	bLoadedSDLVulkanLibrary = SDL_Vulkan_LoadLibrary(*FinalVulkanLoaderPath);	// SDL needs to use the same Vulkan Engine is so load it with the path we used
 	
 	bool bFoundAllEntryPoints = true;
-#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogRHI, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOGF(LogRHI, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 
 	// Initialize all of the entry points we have to query manually
 #define GET_VK_ENTRYPOINTS(Type,Func) VulkanDynamicAPI::Func = (Type)dlsym(VulkanLib, #Func);
@@ -246,7 +246,7 @@ bool FVulkanLinuxPlatform::LoadVulkanLibrary()
 bool FVulkanLinuxPlatform::LoadVulkanInstanceFunctions(VkInstance inInstance)
 {
 	bool bFoundAllEntryPoints = true;
-#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogRHI, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOGF(LogRHI, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 
 #define GETINSTANCE_VK_ENTRYPOINTS(Type, Func) VulkanDynamicAPI::Func = (Type)VulkanDynamicAPI::vkGetInstanceProcAddr(inInstance, #Func);
 	ENUM_VK_ENTRYPOINTS_INSTANCE(GETINSTANCE_VK_ENTRYPOINTS);
@@ -262,7 +262,7 @@ bool FVulkanLinuxPlatform::LoadVulkanInstanceFunctions(VkInstance inInstance)
 	const bool bFoundRayTracingEntries = FVulkanRayTracingPlatform::CheckVulkanInstanceFunctions(inInstance);
 	if (!bFoundRayTracingEntries)
 	{
-		UE_LOG(LogVulkanRHI, Warning, TEXT("Vulkan RHI ray tracing is enabled, but failed to load instance functions."));
+		UE_LOGF(LogVulkanRHI, Warning, "Vulkan RHI ray tracing is enabled, but failed to load instance functions.");
 	}
 
 	ENUM_VK_ENTRYPOINTS_OPTIONAL_INSTANCE(GETINSTANCE_VK_ENTRYPOINTS);
@@ -305,7 +305,7 @@ namespace
 		if (!FLinuxPlatformApplicationMisc::InitSDL()) //   will not initialize more than once
 		{
 			FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, TEXT("Vulkan InitSDL() failed, cannot initialize SDL."), TEXT("InitSDL Failed"));
-			UE_LOG(LogInit, Error, TEXT("Vulkan InitSDL() failed, cannot initialize SDL."));
+			UE_LOGF(LogInit, Error, "Vulkan InitSDL() failed, cannot initialize SDL.");
 		}
 	}
 }
@@ -344,23 +344,91 @@ void FVulkanLinuxPlatform::GetInstanceExtensions(FVulkanInstanceExtensionArray& 
 	// dummy is when we render offscreen, so ignore warning here
 	else if (strcmp(SDLDriver, "dummy") != 0)
 	{
-		UE_LOG(LogRHI, Warning, TEXT("Could not detect SDL video driver!"));
+		UE_LOGF(LogRHI, Warning, "Could not detect SDL video driver!");
 	}
 }
 
 void FVulkanLinuxPlatform::GetDeviceExtensions(FVulkanDevice* Device, FVulkanDeviceExtensionArray& OutExtensions)
 {
-	// Manually activated extensions
-	OutExtensions.Add(MakeUnique<FVulkanDeviceExtension>(Device, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VULKAN_EXTENSION_NOT_PROMOTED, nullptr, FVulkanExtensionBase::ManuallyActivate));
+	OutExtensions.Add(MakeUnique<FVulkanDeviceExtension>(Device, VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VULKAN_EXTENSION_NOT_PROMOTED));
+	OutExtensions.Add(MakeUnique<FVulkanDeviceExtension>(Device, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VULKAN_EXTENSION_NOT_PROMOTED));
 }
 
 void FVulkanLinuxPlatform::CreateSurface(FVulkanPlatformWindowContext& WindowContext, VkInstance Instance, VkSurfaceKHR* OutSurface)
 {
 	EnsureSDLIsInited();
 
+	UE_LOGF(LogInit, Verbose, "FVulkanLinuxPlatform::CreateSurface: Window=%p, IsValid=%d",
+		WindowContext.GetWindowHandle(), IsWindowValid(WindowContext.GetWindowHandle()) ? 1 : 0);
 	if (SDL_Vulkan_CreateSurface((SDL_Window*)WindowContext.GetWindowHandle(), Instance, VulkanRHI::GetMemoryAllocator(nullptr), OutSurface) == false)
 	{
-		UE_LOG(LogInit, Error, TEXT("Error initializing SDL Vulkan Surface: %hs"), SDL_GetError());
+		UE_LOGF(LogInit, Error, "Error initializing SDL Vulkan Surface: %s", SDL_GetError());
 		check(0);
 	}
 }
+
+bool FVulkanLinuxPlatform::IsWindowValid(void* WindowHandle)
+{
+	if (!WindowHandle)
+	{
+		return false;
+	}
+
+	SDL_Window* Window = static_cast<SDL_Window*>(WindowHandle);
+
+	// SDL_GetWindowID returns 0 for invalid/destroyed windows.
+	if (SDL_GetWindowID(Window) == 0)
+	{
+		return false;
+	}
+
+	// Check if presenting is disabled for this window. This is set to false during Hide()
+	// and Destroy() to prevent the RHI thread from presenting to a surface that is being
+	// torn down or has had its Wayland role removed.
+	if (!SDL_GetBooleanProperty(SDL_GetWindowProperties(Window), "UE.window.present_enabled", true))
+	{
+		return false;
+	}
+
+	// Also check SDL's own hidden flag -- a hidden window has no valid surface role on Wayland.
+	if (SDL_GetWindowFlags(Window) & SDL_WINDOW_HIDDEN)
+	{
+		return false;
+	}
+
+	// On Wayland, the compositor can kill the display connection (e.g. protocol error).
+	// When this happens SDL sends SDL_EVENT_QUIT. Check for it here to break out of
+	// present/acquire loops that would otherwise spin forever on the dead connection.
+	if (SDL_HasEvent(SDL_EVENT_QUIT))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool FVulkanLinuxPlatform::TryConsumeSwapchainRecreateRequest(void* WindowHandle)
+{
+	if (!WindowHandle)
+	{
+		return false;
+	}
+
+	SDL_Window* Window = static_cast<SDL_Window*>(WindowHandle);
+
+	// SDL_GetWindowID returns 0 on destroyed windows; don't touch properties on those.
+	if (SDL_GetWindowID(Window) == 0)
+	{
+		return false;
+	}
+
+	SDL_PropertiesID Props = SDL_GetWindowProperties(Window);
+	if (!SDL_GetBooleanProperty(Props, "UE.window.swapchain_needs_recreate", false))
+	{
+		return false;
+	}
+
+	SDL_SetBooleanProperty(Props, "UE.window.swapchain_needs_recreate", false);
+	return true;
+}
+

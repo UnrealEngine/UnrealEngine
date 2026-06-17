@@ -34,6 +34,7 @@ class SSequencerLayerBar
 {
 public:
 	SLATE_BEGIN_ARGS(SSequencerLayerBar) {}
+		SLATE_ATTRIBUTE(FText, OverlayText)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, TWeakPtr<STrackAreaView> InWeakTrackArea, TWeakPtr<FSequencerEditorViewModel> InWeakEditor, TWeakPtr<FLayerBarModel> InWeakLayerBar);
@@ -63,6 +64,7 @@ private:
 	TWeakPtr<FLayerBarModel> WeakLayerBar;
 	TWeakPtr<FSequencerEditorViewModel> WeakEditor;
 	TWeakPtr<STrackAreaView> WeakTrackArea;
+	TAttribute<FText> OverlayText;
 };
 
 } // namespace Sequencer

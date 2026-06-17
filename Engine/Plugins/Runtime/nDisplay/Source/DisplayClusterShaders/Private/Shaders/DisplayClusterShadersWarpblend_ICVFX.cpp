@@ -1153,14 +1153,14 @@ public:
 		// Check the permutation vectors. This should prevent a crash when no shader permutation is found.
 		if (!IcvfxShaderPermutation::ShouldCompileCommonPSPermutation(RenderPassData.PSPermutationVector))
 		{
-			UE_LOG(LogDisplayClusterShaders, Warning, TEXT("Invalid permutation vector %d for shader FIcvfxWarpPS"), RenderPassData.PSPermutationVector.ToDimensionValueId());
+			UE_LOGF(LogDisplayClusterShaders, Warning, "Invalid permutation vector %d for shader FIcvfxWarpPS", RenderPassData.PSPermutationVector.ToDimensionValueId());
 
 			return false;
 		}
 
 		if (!IcvfxShaderPermutation::ShouldCompileCommonVSPermutation(RenderPassData.VSPermutationVector))
 		{
-			UE_LOG(LogDisplayClusterShaders, Warning, TEXT("Invalid permutation vector %d for shader FIcvfxWarpVS"), RenderPassData.VSPermutationVector.ToDimensionValueId());
+			UE_LOGF(LogDisplayClusterShaders, Warning, "Invalid permutation vector %d for shader FIcvfxWarpVS", RenderPassData.VSPermutationVector.ToDimensionValueId());
 
 			return false;
 		}
@@ -1172,7 +1172,7 @@ public:
 
 		if (!VertexShader.IsValid() || !PixelShader.IsValid())
 		{
-			UE_LOG(LogDisplayClusterShaders, Warning, TEXT("ICVFX shaders are not initialized properly."));
+			UE_LOGF(LogDisplayClusterShaders, Warning, "ICVFX shaders are not initialized properly.");
 
 			return false;
 		}
@@ -1367,7 +1367,6 @@ public:
 		case EIcvfxPassRenderPass::Base:
 		{
 			RHI_BREADCRUMB_EVENT_STAT(RHICmdList, nDisplay_IcvfxRenderPass_Base, "nDisplay_IcvfxRenderPass_Base");
-			SCOPED_GPU_STAT(RHICmdList, nDisplay_IcvfxRenderPass_Base);
 
 			RenderCurentPass(RHICmdList, RenderPassData);
 		}
@@ -1376,7 +1375,6 @@ public:
 		case EIcvfxPassRenderPass::InnerFrustumIterator:
 		{
 			RHI_BREADCRUMB_EVENT_STAT(RHICmdList, nDisplay_IcvfxRenderPass_InnerFrustumIterator, "nDisplay_IcvfxRenderPass_InnerFrustumIterator");
-			SCOPED_GPU_STAT(RHICmdList, nDisplay_IcvfxRenderPass_InnerFrustumIterator);
 
 			RenderCurentPass(RHICmdList, RenderPassData);
 		}
@@ -1385,7 +1383,6 @@ public:
 		case EIcvfxPassRenderPass::InnerFrustumChromakeyOverlapIterator:
 		{
 			RHI_BREADCRUMB_EVENT_STAT(RHICmdList, nDisplay_IcvfxRenderPass_InnerFrustumChromakeyOverlapIterator, "nDisplay_IcvfxRenderPass_InnerFrustumChromakeyOverlapIterator");
-			SCOPED_GPU_STAT(RHICmdList, nDisplay_IcvfxRenderPass_InnerFrustumChromakeyOverlapIterator);
 
 			RenderCurentPass(RHICmdList, RenderPassData);
 		}
@@ -1394,7 +1391,6 @@ public:
 		case EIcvfxPassRenderPass::LightCardOver:
 		{
 			RHI_BREADCRUMB_EVENT_STAT(RHICmdList, nDisplay_IcvfxRenderPass_LightCardOver, "nDisplay_IcvfxRenderPass_LightCardOver");
-			SCOPED_GPU_STAT(RHICmdList, nDisplay_IcvfxRenderPass_LightCardOver);
 
 			RenderCurentPass(RHICmdList, RenderPassData);
 		}
@@ -1455,7 +1451,6 @@ bool FDisplayClusterShadersWarpblend_ICVFX::RenderWarpBlend_ICVFX(FRHICommandLis
 	}
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, nDisplay_Icvfx_WarpBlend, "nDisplay_Icvfx_WarpBlend");
-	SCOPED_GPU_STAT(RHICmdList, nDisplay_Icvfx_WarpBlend);
 
 	// Do single warp render pass
 	bool bIsRenderSuccess = false;

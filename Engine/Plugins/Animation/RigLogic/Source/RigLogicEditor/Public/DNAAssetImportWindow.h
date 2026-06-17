@@ -11,19 +11,17 @@
 #include "DNAAssetImportUI.h"
 
 class SButton;
-
-class SDNAAssetImportWindow : public SCompoundWidget
+//UE_DEPRECATED(5.8, "SDNAAssetImportWindow is deprecated and not needed anymore") [[deprecated("deprecated, no replacement")]]
+class UE_DEPRECATED(5.8, "SDNAAssetImportWindow is deprecated and not needed anymore") SDNAAssetImportWindow : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SDNAAssetImportWindow)
-		: _ImportUI(NULL)
-		, _WidgetWindow()
+		: _WidgetWindow()
 		, _FullPath()
 		, _MaxWindowHeight(0.0f)
 		, _MaxWindowWidth(0.0f)
 		{}
 
-		SLATE_ARGUMENT(UDNAAssetImportUI*, ImportUI)
 		SLATE_ARGUMENT(TSharedPtr<SWindow>, WidgetWindow)
 		SLATE_ARGUMENT(FText, FullPath)
 		SLATE_ARGUMENT(float, MaxWindowHeight)
@@ -75,8 +73,7 @@ public:
 	}
 
 	SDNAAssetImportWindow()
-		: ImportUI(NULL)
-		, bShouldImport(false)
+		: bShouldImport(false)
 	{}
 
 private:
@@ -86,7 +83,6 @@ private:
 	FText GetImportTypeDisplayText() const;
 
 private:
-	UDNAAssetImportUI*	ImportUI;
 	TSharedPtr<class IDetailsView> DetailsView;
 	TWeakPtr< SWindow > WidgetWindow;
 	TSharedPtr< SButton > ImportButton;

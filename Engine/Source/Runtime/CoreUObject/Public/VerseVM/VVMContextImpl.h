@@ -7,8 +7,10 @@
 #include "Async/EventCount.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
+#include "AutoRTFM.h"
 #include "Containers/Array.h"
 #include "Containers/Set.h"
+#include "Containers/StringFwd.h"
 #include "Experimental/Async/ConditionVariable.h"
 #include "HAL/Platform.h"
 #include "HAL/Thread.h"
@@ -36,17 +38,17 @@ struct FConservativeStackExitFrame;
 struct FHandshakeContext;
 struct FHardHandshakeContext;
 struct FIOContext;
-struct FIOContextScope;
 struct FOp;
 struct FRunningContext;
 struct FStoppedWorld;
 struct FThreadLocalContextHolder;
 struct FTrail;
 struct FTransaction;
+struct VBatchedRefs;
 struct VCell;
 struct VFailureContext;
 struct VFrame;
-struct VNativeFunction;
+struct VNativeProcedure;
 struct VPackage;
 struct VTask;
 struct VTaskGroup;
@@ -88,28 +90,41 @@ enum class EEnterVMMode
 };
 
 // A frame which we execute C++ from in the VM
-struct FNativeFrame
+struct AUTORTFM_DISABLE FNativeFrame
 {
 	VFailureContext* FailureContext = nullptr;
 	VTask* Task = nullptr;
-	FOp* AwaitPC = nullptr;
+	VBatchedRefs* BatchedRefs = nullptr;
 
 	VValue EffectToken;
 
-	const VNativeFunction* Callee = nullptr;
+	const VNativeProcedure* Callee = nullptr;
 	const FOp* CallerPC = nullptr;
 	VFrame* CallerFrame = nullptr;
 	FNativeFrame* PreviousNativeFrame = nullptr;
 
-	COREUOBJECT_API ~FNativeFrame();
-
 	COREUOBJECT_API void Start(FRunningContext Context) const;
-	COREUOBJECT_API bool IsCurrent(FRunningContext Context) const;
+	COREUOBJECT_API bool IsCurrent(FAccessContext Context) const;
 	COREUOBJECT_API void CommitIfNoAbort(FRunningContext Context) const;
+
+	COREUOBJECT_API void GetStackDescription(FStringBuilderBase& StringBuilder) const;
 
 	// Chases VFailureContext::Parent pointers from FailureContext until
 	// reaching and returning the root VFailureContext.
 	COREUOBJECT_API VFailureContext* RootFailureContext() const;
+
+	// Walks frames in this order:
+	// - 'this' native frame if its caller is 'Frame' to handle native call's being the starting point
+	// - Loops over VFrame->CallerFrame till we hit a null CallerFrame:
+	//   - if we hit the 'root frame' of the current task during this loop, swaps to Yield Task/Frame and continues
+	// - If 'PreviousNativeFrame', recurses at end with CallerFrame and Task
+	//
+	// FrameCallback receives (const FOp* PC, VFrame*) where PC is the bytecode op
+	// at which that VFrame is paused: InPC for the topmost frame, the previous
+	// frame's CallerPC walking down the chain, the parent task's YieldPC across
+	// a task-spawn pivot, or the native frame's CallerPC across a native boundary.
+	template <typename VFrameCallback, typename NativeFrameCallback>
+	AUTORTFM_INFER void WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* InTask, VFrameCallback FrameCallback, NativeFrameCallback NativeCallback) const;
 
 	template <typename FrameCallback>
 	void WalkTaskFrames(VTask* InTask, FrameCallback Callback) const
@@ -117,7 +132,7 @@ struct FNativeFrame
 		for (const FNativeFrame* I = this; I && I->Task == InTask; I = I->PreviousNativeFrame)
 		{
 			Callback(*I);
-		};
+		}
 	}
 };
 
@@ -127,8 +142,8 @@ struct FContextImpl
 {
 	typedef uint8 TState;
 
-	COREUOBJECT_API void EnterConservativeStack(TFunctionRef<void()>);
-	COREUOBJECT_API void ExitConservativeStack(TFunctionRef<void()>);
+	COREUOBJECT_API void EnterConservativeStack(AUTORTFM_IMPLICIT_DISABLE TFunctionRef<void()>);
+	COREUOBJECT_API void ExitConservativeStack(AUTORTFM_IMPLICIT_DISABLE TFunctionRef<void()>);
 
 	bool InConservativeStack() const
 	{
@@ -152,7 +167,6 @@ struct FContextImpl
 
 	void AcquireAccess()
 	{
-		checkSlow(!CurrentTrail());
 		// Changing whether or not you have access can only happen while not in conservative stack.
 		// That's to ensure that changes to the conservative stack data structures can only happen
 		// when you do have access, and changes to access can only happen when you don't have
@@ -173,7 +187,6 @@ struct FContextImpl
 		{
 			RelinquishAccessSlow();
 		}
-		checkSlow(!CurrentTrail());
 	}
 
 	template <typename IfDebuggerOrProfilerCallback>
@@ -219,6 +232,10 @@ struct FContextImpl
 	bool IsStopRequested() const
 	{
 		return State.load(std::memory_order_relaxed) & StopRequestedBit;
+	}
+	bool HasDebugger() const
+	{
+		return State.load(std::memory_order_relaxed) & HasDebuggerBit;
 	}
 	bool IsRuntimeErrorRequested()
 	{
@@ -327,52 +344,54 @@ struct FContextImpl
 			return nullptr;
 		}
 
-		if (WeakBarrierState == EWeakBarrierState::MarkOnRead)
-		{
-			MarkFunc(Cell);
-			return Cell;
-		}
+		return AutoRTFM::Open([&]() -> T* {
+			if (WeakBarrierState == EWeakBarrierState::MarkOnRead)
+			{
+				MarkFunc(Cell);
+				return Cell;
+			}
 
-		V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::AttemptingToTerminate); // means that `AttemptToTerminate()` was called
-		TUniqueLock Lock(FHeap::Mutex);
-		WeakBarrierState = FHeap::GetWeakBarrierState();
+			V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::AttemptingToTerminate); // means that `AttemptToTerminate()` was called
+			TUniqueLock Lock(FHeap::Mutex);
+			WeakBarrierState = FHeap::GetWeakBarrierState();
 
-		/*
-		 * We can hit this TOCTOU race on the following conditions:
-		 * - The GC is attempting to terminate. We've read the weak barrier state by this point, but haven't yet acquired the lock.
-		 * - During the soft handshake with mutator threads, one of them ends up marking items and thus cancels termination. The weak barrier state is now inactive.
-		 * - We then acquire the lock and read the barrier state which is inactive.
-		 * In this case, we should be safe to return the cell because the GC is inactive and the memory should be safe to read from.
-		 */
-		if (WeakBarrierState == EWeakBarrierState::Inactive)
-		{
-			return Cell;
-		}
-
-		if (WeakBarrierState == EWeakBarrierState::CheckMarkedOnRead)
-		{
-			// This means that we've since terminated, so the object could have become marked.
-			if (FHeap::IsMarked(Cell))
+			/*
+			 * We can hit this TOCTOU race on the following conditions:
+			 * - The GC is attempting to terminate. We've read the weak barrier state by this point, but haven't yet acquired the lock.
+			 * - During the soft handshake with mutator threads, one of them ends up marking items and thus cancels termination. The weak barrier state is now inactive.
+			 * - We then acquire the lock and read the barrier state which is inactive.
+			 * In this case, we should be safe to return the cell because the GC is inactive and the memory should be safe to read from.
+			 */
+			if (WeakBarrierState == EWeakBarrierState::Inactive)
 			{
 				return Cell;
 			}
-			else
-			{
-				return nullptr;
-			}
-		}
 
-		if (WeakBarrierState == EWeakBarrierState::MarkOnRead)
-		{
+			if (WeakBarrierState == EWeakBarrierState::CheckMarkedOnRead)
+			{
+				// This means that we've since terminated, so the object could have become marked.
+				if (FHeap::IsMarked(Cell))
+				{
+					return Cell;
+				}
+				else
+				{
+					return nullptr;
+				}
+			}
+
+			if (WeakBarrierState == EWeakBarrierState::MarkOnRead)
+			{
+				MarkFunc(Cell);
+				return Cell;
+			}
+
+			V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::AttemptingToTerminate);
+			FHeap::WeakBarrierState = EWeakBarrierState::MarkOnRead;
+			FHeap::ConditionVariable.NotifyAll();
 			MarkFunc(Cell);
 			return Cell;
-		}
-
-		V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::AttemptingToTerminate);
-		FHeap::WeakBarrierState = EWeakBarrierState::MarkOnRead;
-		FHeap::ConditionVariable.NotifyAll();
-		MarkFunc(Cell);
-		return Cell;
+		});
 	}
 
 	std::byte* AllocateFastCell(size_t NumBytes)
@@ -453,16 +472,6 @@ struct FContextImpl
 		_CurrentTaskGroup = TaskGroup;
 	}
 
-	FTrail* CurrentTrail() const
-	{
-		return _CurrentTrail;
-	}
-
-	void SetCurrentTrail(FTrail* Trail)
-	{
-		_CurrentTrail = Trail;
-	}
-
 	FNativeFrame* NativeFrame() const
 	{
 		return _NativeFrame;
@@ -474,20 +483,22 @@ struct FContextImpl
 	auto PushNativeFrame(
 		VFailureContext* FailureContext,
 		VTask* Task,
-		FOp* AwaitPC,
+		VBatchedRefs* BatchedRefs,
 		VValue& EffectToken,
-		const VNativeFunction* Callee,
+		const VNativeProcedure* Callee,
 		const FOp* CallerPC,
 		VFrame* CallerFrame,
 		const TFunctor&);
 
 	COREUOBJECT_API void StartComputationWatchdog();
+	void AddOverheadTime(double Duration);
 	void PauseComputationWatchdog() { bVerseIsRunning.store(false, std::memory_order_seq_cst); }
+	void ResumeComputationWatchdog();
 	void StopComputationWatchdog();
-	static void AttachedDebugger();
-	static void DetachedDebugger();
+	COREUOBJECT_API static void AttachedDebugger();
+	COREUOBJECT_API static void DetachedDebugger();
 
-	COREUOBJECT_API VPackage* SetCurrentPackage(VPackage* Package);
+	AUTORTFM_DISABLE COREUOBJECT_API VPackage* SetCurrentPackage(VPackage* Package);
 	VPackage* GetCurrentPackage()
 	{
 #if WITH_EDITORONLY_DATA
@@ -499,17 +510,38 @@ struct FContextImpl
 	void RecordCell(VCell* Cell);
 	VPackage* PackageForCell(VCell* Cell);
 
+	void PushImport(FTopLevelAssetPath Path)
+	{
+#if WITH_EDITORONLY_DATA
+		V_DIE_UNLESS(ImportQueue.IsNull() && !Path.IsNull());
+		ImportQueue = Path;
+#endif
+	}
+
+	FTopLevelAssetPath PopImport()
+	{
+#if WITH_EDITORONLY_DATA
+		V_DIE_UNLESS(ImportQueue.IsValid());
+		FTopLevelAssetPath Result = ImportQueue;
+		ImportQueue.Reset();
+		return Result;
+#else
+		VERSE_UNREACHABLE();
+#endif
+	}
+
 private:
+	friend struct FContext;
 	friend struct FAccessContext;
 	friend struct FAllocationContext;
 	friend struct FIOContext;
-	friend struct FIOContextScope;
 	friend class FHeap;
 	friend struct FRunningContext;
 	friend struct FScopedThreadContext;
 	friend struct FStoppedWorld;
 	friend struct FThreadLocalContextHolder;
 	friend struct TWriteBarrier<VValue>;
+	friend struct FSamplingProfiler;
 
 	std::byte* AllocateFastCell_Internal(size_t NumBytes, FastAllocatorArray& Allocators, FSubspace* Subspace)
 	{
@@ -655,6 +687,9 @@ private:
 	VTaskGroup* _CurrentTaskGroup = nullptr;
 	FNativeFrame* _NativeFrame = nullptr;
 
+	// Incremented by native writes. Used to detect when a nested VNativeRef may have been invalidated.
+	uint64 CurrentWriteEpoch = 0;
+
 	EContextHeapRole HeapRole;
 
 	FastAllocatorArray FastSpaceAllocators;
@@ -697,13 +732,18 @@ private:
 	// A thread which is kicked off to check the computation time limit of executing Verse (mutator threads only)
 	FThread ComputationWatchdog;
 	std::atomic<double> StartTime = 0.0;
+	std::atomic<double> TotalOverheadTime = 0.0;
 	std::atomic<bool> bStopRequested = false;
 	std::atomic<bool> bVerseIsRunning = true;
 	UE::FEventCount WaitForVerseEvent;
+	UE::FEventCount StopWatchdogEvent;
 
 #if WITH_EDITORONLY_DATA
 	VWeakCellMap* CellToPackage = nullptr;
 	VPackage* CurrentPackage = nullptr;
+
+	// Single-element "queue" of @import_as paths requested by the compiler.
+	FTopLevelAssetPath ImportQueue;
 #endif
 };
 

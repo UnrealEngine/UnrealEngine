@@ -33,7 +33,7 @@ public:
 			int32 PermutationId,
 			const FShaderCompilerOutput& CompilerOutput,
 			const FUniformExpressionSet& InUniformExpressionSet,
-			const FSHAHash& InMaterialShaderMapHash,
+			uint64 InMaterialShaderMapHash,
 			const FString& InDebugDescription,
 			const FShaderPipelineType* InShaderPipeline,
 			const FVertexFactoryType* InVertexFactoryType
@@ -59,7 +59,7 @@ public:
 		EShaderPlatform Platform,
 		EShaderPermutationFlags PermutationFlags,
 		const FMaterial* Material,
-		const FMaterialShaderMapId& ShaderMapId,
+		const FMaterialCompilationOutput& CompilationOutput,
 		FSharedShaderCompilerEnvironment* MaterialEnvironment,
 		const FVertexFactoryType* VertexFactoryType,
 		TArray<TRefCountPtr<FShaderCommonCompileJob>>& NewJobs,
@@ -75,7 +75,7 @@ public:
 		EShaderPlatform Platform,
 		EShaderPermutationFlags PermutationFlags,
 		const FMaterial* Material,
-		const FMaterialShaderMapId& ShaderMapId,
+		const FMaterialCompilationOutput& CompilationOutput,
 		FSharedShaderCompilerEnvironment* MaterialEnvironment,
 		const FVertexFactoryType* VertexFactoryType,
 		const FShaderPipelineType* ShaderPipeline,
@@ -92,7 +92,7 @@ public:
 	 */
 	FShader* FinishCompileShader(
 		const FUniformExpressionSet& UniformExpressionSet, 
-		const FSHAHash& MaterialShaderMapHash,
+		uint64 MaterialShaderMapHash,
 		const FShaderCompileJob& CurrentJob,
 		const FShaderPipelineType* ShaderPipeline,
 		const FString& InDebugDescription

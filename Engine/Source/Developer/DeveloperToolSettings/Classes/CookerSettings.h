@@ -114,12 +114,12 @@ public:
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Cooker, meta = (DisplayName = "Generate DDC data in background for desired launch on platform (speeds up launch on)"))
 	bool bEnableBuildDDCInBackground;
 
-	/** Enable -iterate for launch on */
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = Cooker, meta = (DisplayName = "LegacyIterative cooking for builds launched from the editor (launch on)"))
+	/** Enable IncrementalCooks for launch on */
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Cooker, meta = (DisplayName = "Use Incremental Cook for builds launched from the editor (launch on)"))
 	bool bIterativeCookingForLaunchOn;
 
-	/** Enable -iterate when triggering from Platforms dropdown menu */
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = Cooker, meta = (DisplayName = "LegacyIterative cooking for the Platforms->Cook Content menu item"))
+	/** Enable IncrementalCooks when triggering from Platforms dropdown menu */
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Cooker, meta = (DisplayName = "Use Incremental Cook for the Platforms->Cook Content menu item"))
 	bool bIterativeCookingForFileCookContent;
 
 	/** Enable -cookonthefly for launch on */
@@ -186,18 +186,11 @@ public:
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Textures, meta = (DisplayName = "ASTC Compression Block Size for High Quality (BC7) (0-4, 0 is smallest)"))
 	int32 DefaultASTCQualityBySizeHQ;
 
-	/** Allows opening cooked assets in the editor */
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = Textures, meta = (
-		ConsoleVariable = "cook.ASTCTextureCompressor", DisplayName = "ASTC Texture Compressor",
-		ToolTip = "which compressor to use for ASTC textures",
-		ConfigRestartRequired = true))
-	ETextureFormatASTCCompressor DefaultASTCCompressor;
-
-	/** Allows opening cooked assets in the editor */
+	/** Whether to allow ASTC HDR profile */
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Textures, meta = (
 		ConsoleVariable = "cook.AllowASTCHDRProfile", DisplayName = "ASTC HDR Profile",
-		ToolTip = "whether to allow ASTC HDR profile using Arm encoder, the hdr format is only supported on some devices, e.g. Apple A13, Mali-G72, Adreno (TM) 660",
-		ConfigRestartRequired = true, EditCondition = "DefaultASTCCompressor == ETextureFormatASTCCompressor::Arm"))
+		ToolTip = "Whether to allow ASTC HDR profile, the HDR format is only supported on some devices, e.g. Apple A13, Mali-G72, Adreno (TM) 660",
+		ConfigRestartRequired = true))
 	uint32 bAllowASTCHDRProfile : 1;
 
 	/** Allows opening cooked assets in the editor */

@@ -184,16 +184,16 @@ namespace UnrealBuildTool
 		protected UnrealArchitectureConfig(UnrealArchitectureMode Mode, IEnumerable<UnrealArch> SupportedArchitectures)
 		{
 			this.Mode = Mode;
-			AllSupportedArchitectures = new UnrealArchitectures(SupportedArchitectures);
+			AllSupportedArchitectures = new UnrealArchitectures(SupportedArchitectures.ToList());
 		}
 	}
 
 	abstract class UEBuildPlatform
 	{
-		private static Dictionary<UnrealTargetPlatform, UEBuildPlatform> BuildPlatformDictionary = new Dictionary<UnrealTargetPlatform, UEBuildPlatform>();
+		private static readonly Dictionary<UnrealTargetPlatform, UEBuildPlatform> BuildPlatformDictionary = new Dictionary<UnrealTargetPlatform, UEBuildPlatform>();
 
 		// a mapping of a group to the platforms in the group (ie, Microsoft contains Win32 and Win64)
-		static Dictionary<UnrealPlatformGroup, List<UnrealTargetPlatform>> PlatformGroupDictionary = new Dictionary<UnrealPlatformGroup, List<UnrealTargetPlatform>>();
+		static readonly Dictionary<UnrealPlatformGroup, List<UnrealTargetPlatform>> PlatformGroupDictionary = new Dictionary<UnrealPlatformGroup, List<UnrealTargetPlatform>>();
 
 		/// <summary>
 		/// The corresponding target platform enum
@@ -255,7 +255,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static string[] UATProjectParams = { "-project=", "-scriptsforproject=" };
+		private static readonly string[] UATProjectParams = { "-project=", "-scriptsforproject=" };
 		private static void InitializePerPlatformSDKs(string[] Args, bool bArgumentsAreForUBT, ILogger Logger)
 		{
 			// Before we setup AutoSDK, we check to see if any projects need to override the Main version so that AutoSDK
@@ -271,7 +271,7 @@ namespace UnrealBuildTool
 						// find arguments that start with one of the hard-coded parameters
 						.Where(x => UATProjectParams.Any(y => x.StartsWith(y, StringComparison.OrdinalIgnoreCase)))
 						// treat the part after the = as a path to a uproject, and ask the NativeProjects class to find a .uproject
-						.Select(x => NativeProjects.FindProjectFile(x.Substring(x.IndexOf('=') + 1), Logger))
+						.Select(x => NativeProjects.FindProjectFile(x.Substring(x.IndexOf('=', StringComparison.Ordinal) + 1), Logger))
 						// only use existant projects
 						.Where(x => x != null && FileReference.Exists(x));
 			}
@@ -552,7 +552,7 @@ namespace UnrealBuildTool
 		public static bool IsBuildProductName(string FileName, int Index, int Count, string[] NamePrefixes, string[] NameSuffixes, string Extension)
 		{
 			// Check if the extension matches, and forward on to the next IsBuildProductName() overload without it if it does.
-			if (Count > Extension.Length && String.Compare(FileName, Index + Count - Extension.Length, Extension, 0, Extension.Length, StringComparison.InvariantCultureIgnoreCase) == 0)
+			if (Count > Extension.Length && String.Compare(FileName, Index + Count - Extension.Length, Extension, 0, Extension.Length, StringComparison.OrdinalIgnoreCase) == 0)
 			{
 				return IsBuildProductName(FileName, Index, Count - Extension.Length, NamePrefixes, NameSuffixes);
 			}
@@ -572,13 +572,13 @@ namespace UnrealBuildTool
 		{
 			foreach (string NamePrefix in NamePrefixes)
 			{
-				if (Count >= NamePrefix.Length && String.Compare(FileName, Index, NamePrefix, 0, NamePrefix.Length, StringComparison.InvariantCultureIgnoreCase) == 0)
+				if (Count >= NamePrefix.Length && String.Compare(FileName, Index, NamePrefix, 0, NamePrefix.Length, StringComparison.OrdinalIgnoreCase) == 0)
 				{
 					int MinIdx = Index + NamePrefix.Length;
 					foreach (string NameSuffix in NameSuffixes)
 					{
 						int MaxIdx = Index + Count - NameSuffix.Length;
-						if (MaxIdx >= MinIdx && String.Compare(FileName, MaxIdx, NameSuffix, 0, NameSuffix.Length, StringComparison.InvariantCultureIgnoreCase) == 0)
+						if (MaxIdx >= MinIdx && String.Compare(FileName, MaxIdx, NameSuffix, 0, NameSuffix.Length, StringComparison.OrdinalIgnoreCase) == 0)
 						{
 							if (MinIdx < MaxIdx && FileName[MinIdx] == '-')
 							{
@@ -638,6 +638,69 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Returns a detailed reason string explaining why a platform is not available to build.
+		/// </summary>
+		public static string GetPlatformUnavailableReason(UnrealTargetPlatform Platform)
+		{
+			if (!BuildPlatformDictionary.ContainsKey(Platform))
+			{
+				return $"Platform {Platform} is not registered. Check that the necessary platform support files exist (DataDrivenPlatformInfo.ini, SDK.json, etc).";
+			}
+
+			UEBuildPlatformSDK? Sdk = UEBuildPlatformSDK.GetSDKForPlatform(Platform.ToString());
+			if (Sdk == null)
+			{
+				return $"Platform {Platform} is not a valid platform to build. No SDK is registered for this platform.";
+			}
+
+			StringBuilder Message = new();
+			Message.AppendLine($"Platform {Platform} is not a valid platform to build. SDK validation failed:");
+
+			SDKCollection SdkInfo = Sdk.GetAllSDKInfo();
+			foreach (SDKDescriptor Desc in SdkInfo.Sdks)
+			{
+				if (Desc.Validity == SDKStatus.Valid)
+				{
+					continue;
+				}
+
+				string DisplayName = Desc.Name;
+				string LocationHint = "";
+
+				if (String.Equals(Desc.Name, "AutoSdk", StringComparison.OrdinalIgnoreCase))
+				{
+					DisplayName = "AutoSDK";
+					if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out DirectoryReference? HostAutoSdkDir))
+					{
+						LocationHint = $" at {DirectoryReference.Combine(HostAutoSdkDir, Sdk.GetAutoSDKPlatformName())}";
+					}
+					else if (ReadOnlyBuildVersion.Current.IsLicenseeVersion
+						|| !DirectoryReference.Exists(DirectoryReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Restricted", "NotForLicensees")))
+					{
+						// Licensees don't use AutoSDK -- skip to avoid confusion about UE_SDKS_ROOT.
+						continue;
+					}
+					else
+					{
+						LocationHint = " (UE_SDKS_ROOT is not set)";
+					}
+				}
+
+				if (Desc.Current != null)
+				{
+					Message.AppendLine($"  {DisplayName}: found version {Desc.Current}{LocationHint}, required version {Desc.Min}.");
+				}
+				else
+				{
+					string Required = Desc.Min != null ? $" Required version {Desc.Min}." : "";
+					Message.AppendLine($"  {DisplayName}: not found{LocationHint}.{Required}");
+				}
+			}
+
+			return Message.ToString().TrimEnd();
+		}
+
+		/// <summary>
 		/// Register the given platforms UEBuildPlatform instance
 		/// </summary>
 		/// <param name="InBuildPlatform"> The UEBuildPlatform instance to use for the InPlatform</param>
@@ -693,7 +756,14 @@ namespace UnrealBuildTool
 		/// <returns>List of platform groups that this platform is a member of</returns>
 		public static IEnumerable<UnrealPlatformGroup> GetPlatformGroups(UnrealTargetPlatform Platform)
 		{
-			return PlatformGroupDictionary.Where(x => x.Value.Contains(Platform)).Select(x => x.Key);
+			// Avoid allocations by using yield (one allocation for enumerable still created)
+			foreach (KeyValuePair<UnrealPlatformGroup, List<UnrealTargetPlatform>> kvp in PlatformGroupDictionary)
+			{
+				if (kvp.Value.Contains(Platform))
+				{
+					yield return kvp.Key;
+				}
+			}
 		}
 
 		/// <summary>
@@ -741,7 +811,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns the delimiter used to separate paths in the PATH environment variable for the platform we are executing on.
 		/// </summary>
-		[Obsolete("Replace with System.IO.Path.PathSeparator")]
+		[Obsolete("Deprecated in UE5.8. Replace with System.IO.Path.PathSeparator")]
 		public static string GetPathVarDelimiter()
 		{
 			return Path.PathSeparator.ToString();
@@ -777,6 +847,15 @@ namespace UnrealBuildTool
 		public virtual bool CanUseSNDBS()
 		{
 			return false;
+		}
+
+		/// <summary>
+		/// Provides a set of SN-DBS tool templates for builds on this platform. The dictionary key is the name of the tool, such as "clang.exe", and the value is the template contents.
+		/// </summary>
+		/// <returns>Dictionary of tool templates or null if there are none.</returns>
+		public virtual IReadOnlyDictionary<string, string>? GetSNDBSToolTemplates()
+		{
+			return null;
 		}
 
 		/// <summary>
@@ -838,6 +917,7 @@ namespace UnrealBuildTool
 				return false;
 			}
 
+#pragma warning disable CA2254 // Template should be a static expression - message is the static template here
 			bool AnyErrors = false;
 			void LoggerFunc(string? message, params object?[] args)
 			{
@@ -877,6 +957,7 @@ namespace UnrealBuildTool
 					AnyErrors = true;
 				}
 			}
+#pragma warning restore CA2254
 
 			IOrderedEnumerable<DirectoryReference> PublicIncludePaths = Module.Rules.PublicIncludePaths.Select(x => DirectoryReference.FromString(x)!).OrderBy(x => x.FullName);
 			IOrderedEnumerable<DirectoryReference> PrivateIncludePaths = Module.Rules.PrivateIncludePaths.Select(x => DirectoryReference.FromString(x)!).OrderBy(x => x.FullName);
@@ -1054,9 +1135,8 @@ namespace UnrealBuildTool
 		/// Return whether the given platform requires a monolithic build
 		/// </summary>
 		/// <param name="InPlatform">The platform of interest</param>
-		/// <param name="InConfiguration">The configuration of interest</param>
 		/// <returns></returns>
-		public static bool PlatformRequiresMonolithicBuilds(UnrealTargetPlatform InPlatform, UnrealTargetConfiguration InConfiguration)
+		public static bool PlatformRequiresMonolithicBuilds(UnrealTargetPlatform InPlatform)
 		{
 			// Some platforms require monolithic builds...
 			UEBuildPlatform? BuildPlatform;
@@ -1138,7 +1218,7 @@ namespace UnrealBuildTool
 			return Configurations;
 		}
 
-		protected static bool DoProjectSettingsMatchDefault(UnrealTargetPlatform Platform, DirectoryReference ProjectDirectoryName, string Section, string[]? BoolKeys, string[]? IntKeys, string[]? StringKeys, ILogger Logger)
+		protected static bool DoProjectSettingsMatchDefault(UnrealTargetPlatform Platform, DirectoryReference ProjectDirectoryName, string Section, string[]? BoolKeys, string[]? IntKeys, string[]? StringKeys)
 		{
 			ConfigHierarchy ProjIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectDirectoryName, Platform);
 			ConfigHierarchy DefaultIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, (DirectoryReference?)null, Platform);
@@ -1148,9 +1228,8 @@ namespace UnrealBuildTool
 			{
 				foreach (string Key in BoolKeys)
 				{
-					bool Default = false, Project = false;
-					DefaultIni.GetBool(Section, Key, out Default);
-					ProjIni.GetBool(Section, Key, out Project);
+					DefaultIni.GetBool(Section, Key, out bool Default);
+					ProjIni.GetBool(Section, Key, out bool Project);
 					if (Default != Project)
 					{
 						Log.TraceInformationOnce("{0} is not set to default. (Base: {1} vs. {2}: {3})", Key, Default, Path.GetFileName(ProjectDirectoryName.FullName), Project);
@@ -1164,9 +1243,8 @@ namespace UnrealBuildTool
 			{
 				foreach (string Key in IntKeys)
 				{
-					int Default = 0, Project = 0;
-					DefaultIni.GetInt32(Section, Key, out Default);
-					ProjIni.GetInt32(Section, Key, out Project);
+					DefaultIni.GetInt32(Section, Key, out int Default);
+					ProjIni.GetInt32(Section, Key, out int Project);
 					if (Default != Project)
 					{
 						Log.TraceInformationOnce("{0} is not set to default. (Base: {1} vs. {2}: {3})", Key, Default, Path.GetFileName(ProjectDirectoryName.FullName), Project);
@@ -1180,9 +1258,8 @@ namespace UnrealBuildTool
 			{
 				foreach (string Key in StringKeys)
 				{
-					string? Default = "", Project = "";
-					DefaultIni.GetString(Section, Key, out Default);
-					ProjIni.GetString(Section, Key, out Project);
+					DefaultIni.GetString(Section, Key, out string? Default);
+					ProjIni.GetString(Section, Key, out string? Project);
 					if (Default != Project)
 					{
 						Log.TraceInformationOnce("{0} is not set to default. (Base: {1} vs. {2}: {3})", Key, Default, Path.GetFileName(ProjectDirectoryName.FullName), Project);
@@ -1209,7 +1286,7 @@ namespace UnrealBuildTool
 			};
 
 			return DoProjectSettingsMatchDefault(Platform, ProjectDirectoryName, "/Script/BuildSettings.BuildSettings",
-				BoolKeys, null, null, Logger);
+				BoolKeys, null, null);
 		}
 
 		/// <summary>
@@ -1439,6 +1516,5 @@ namespace UnrealBuildTool
 				}
 			}
 		}
-
 	}
 }

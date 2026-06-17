@@ -24,6 +24,15 @@
 		{
 			"Name": "UAFAnimGraph",
 			"Enabled": true
+		},
+		{
+			"Name": "UAFMirroring",
+			"Enabled": true
+		},
+		{
+			"Name": "SequencerAnimTools",
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
 		}
 	],
 	"Modules" :
@@ -37,6 +46,11 @@
 			"Name" : "MovieSceneAnimMixerEditor",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name" : "MovieSceneAnimMixerScripting",
+			"Type" : "UncookedOnly",
+			"LoadingPhase" : "Default"
 		}
 	]
 }

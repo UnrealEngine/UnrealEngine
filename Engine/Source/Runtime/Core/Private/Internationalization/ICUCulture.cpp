@@ -7,6 +7,9 @@
 #include "Internationalization/FastDecimalFormat.h"
 
 #if UE_ENABLE_ICU
+
+DEFINE_LOG_CATEGORY_STATIC(LogICUCulture, Log, All);
+
 #include "Internationalization/ICUUtilities.h"
 #include "HAL/IConsoleManager.h"
 
@@ -77,6 +80,7 @@ namespace
 		TSharedPtr<const icu::BreakIterator> Ptr = MakeShareable(FactoryFunction(ICULocale, ICUStatus));
 		if (!ensureAlwaysMsgf(Ptr, TEXT("Creating a break iterator object failed using locale %s. Perhaps this locale has no data."), StringCast<TCHAR>(ICULocale.getName()).Get()))
 		{
+			ICUStatus = U_ZERO_ERROR;
 			Ptr = MakeShareable(FactoryFunction(GetInvariantLocale(), ICUStatus));
 			check(Ptr);
 		}
@@ -89,7 +93,11 @@ namespace
 		TSharedPtr<const icu::Collator, ESPMode::ThreadSafe> Ptr = MakeShareable(icu::Collator::createInstance(ICULocale, ICUStatus));
 		if (!ensureAlwaysMsgf(Ptr, TEXT("Creating a collator object failed using locale %s. Perhaps this locale has no data."), StringCast<TCHAR>(ICULocale.getName()).Get()))
 		{
+			UE_LOGF(LogICUCulture, Warning, "ICU collator instance creation failed locale '%ls', %ls (%d)", StringCast<TCHAR>(ICULocale.getName()).Get(), StringCast<TCHAR>(u_errorName(ICUStatus)).Get(), ICUStatus);
+			// Reset the ICUStatus value, this must be non-error or the icu api will immediately fail.
+			ICUStatus = U_ZERO_ERROR;
 			Ptr = MakeShareable(icu::Collator::createInstance(GetInvariantLocale(), ICUStatus));
+			UE_CLOGF(!Ptr, LogICUCulture, Fatal, "ICU collator instance creation failed to create invariant locale %ls (%d)", StringCast<TCHAR>(u_errorName(ICUStatus)).Get(), ICUStatus);
 			check(Ptr);
 		}
 		return Ptr.ToSharedRef();
@@ -198,6 +206,11 @@ TArray<ETextPluralForm> ICUPluralRulesToUEValidPluralForms(const icu::PluralRule
 FICUCultureImplementation::FICUCultureImplementation(const FString& LocaleName)
 	: ICULocale( TCHAR_TO_ANSI( *LocaleName ) )
 {
+	// If anyone ever tries to remove this in future you need to remove the `AUTORTFM_OPEN` from
+	// `GetDecimalNumberFormattingRules`, `GetPercentFormattingRules`, and `GetCurrencyFormattingRules`,
+	// and actually make all that code transactionally safe (its gonna be tricky!).
+	AutoRTFM::UnreachableIfClosed("Cannot construct `FICUCultureImplementation` in the closed!");
+
 	if (ICULocale.isBogus())
 	{
 		ICULocale = GetInvariantLocale();
@@ -207,6 +220,7 @@ FICUCultureImplementation::FICUCultureImplementation(const FString& LocaleName)
 		ICUCardinalPluralRules = icu::PluralRules::forLocale(ICULocale, UPLURAL_TYPE_CARDINAL, ICUStatus);
 		if (!ensureAlwaysMsgf(U_SUCCESS(ICUStatus) && ICUCardinalPluralRules, TEXT("Creating a cardinal plural rules object failed using locale %s. Perhaps this locale has no data."), *LocaleName))
 		{
+			ICUStatus = U_ZERO_ERROR;
 			ICUCardinalPluralRules = icu::PluralRules::forLocale(GetInvariantLocale(), UPLURAL_TYPE_CARDINAL, ICUStatus);
 			check(ICUCardinalPluralRules);
 		}
@@ -217,6 +231,7 @@ FICUCultureImplementation::FICUCultureImplementation(const FString& LocaleName)
 		ICUOrdinalPluralRules = icu::PluralRules::forLocale(ICULocale, UPLURAL_TYPE_ORDINAL, ICUStatus);
 		if (!ensureAlwaysMsgf(U_SUCCESS(ICUStatus) && ICUOrdinalPluralRules, TEXT("Creating an ordinal plural rules object failed using locale %s. Perhaps this locale has no data."), *LocaleName))
 		{
+			ICUStatus = U_ZERO_ERROR;
 			ICUOrdinalPluralRules = icu::PluralRules::forLocale(GetInvariantLocale(), UPLURAL_TYPE_ORDINAL, ICUStatus);
 			check(ICUOrdinalPluralRules);
 		}
@@ -351,7 +366,7 @@ FString FICUCultureImplementation::GetVariant() const
 
 bool FICUCultureImplementation::IsRightToLeft() const
 {
-#if WITH_ICU_V64
+#if WITH_ICU_V64 || WITH_ICU_V78
 	return ICULocale.isRightToLeft() != 0;
 #else
 	return false;
@@ -401,7 +416,6 @@ TSharedRef<const icu::Collator, ESPMode::ThreadSafe> FICUCultureImplementation::
 		ICUCollator = CreateCollator( ICULocale );
 	}
 
-	UErrorCode ICUStatus = U_ZERO_ERROR;
 	const bool bIsDefault = (ComparisonLevel == ETextComparisonLevel::Default);
 	const TSharedRef<const icu::Collator, ESPMode::ThreadSafe> DefaultCollator( ICUCollator.ToSharedRef() );
 	if(bIsDefault)
@@ -411,7 +425,10 @@ TSharedRef<const icu::Collator, ESPMode::ThreadSafe> FICUCultureImplementation::
 	else
 	{
 		const TSharedRef<icu::Collator, ESPMode::ThreadSafe> Collator( DefaultCollator->clone() );
+
+		UErrorCode ICUStatus = U_ZERO_ERROR;
 		Collator->setAttribute(UColAttribute::UCOL_STRENGTH, UEToICU(ComparisonLevel), ICUStatus);
+		
 		return Collator;
 	}
 }
@@ -427,6 +444,7 @@ TSharedRef<const icu::DecimalFormat, ESPMode::ThreadSafe> FICUCultureImplementat
 			DecimalFormatterForCulture = MakeShareable(static_cast<icu::DecimalFormat*>(icu::NumberFormat::createInstance(ICULocale, ICUStatus)));
 			if (!ensureAlwaysMsgf(DecimalFormatterForCulture, TEXT("Creating a decimal format object failed using locale %s. Perhaps this locale has no data."), StringCast<TCHAR>(ICULocale.getName()).Get()))
 			{
+				ICUStatus = U_ZERO_ERROR;
 				DecimalFormatterForCulture = MakeShareable(static_cast<icu::DecimalFormat*>(icu::NumberFormat::createInstance(GetInvariantLocale(), ICUStatus)));
 				check(DecimalFormatterForCulture);
 			}
@@ -480,16 +498,20 @@ TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> FICUCultureImplementation
 	bool bIsDefaultTimeZone = SanitizedTimezoneCode.IsEmpty();
 	if( !bIsDefaultTimeZone )
 	{
-		UErrorCode ICUStatus = U_ZERO_ERROR;
-
 		icu::UnicodeString CanonicalInputTimeZoneID;
-		icu::TimeZone::getCanonicalID(InputTimeZoneID, CanonicalInputTimeZoneID, ICUStatus);
+		{
+			UErrorCode ICUStatus = U_ZERO_ERROR;
+			icu::TimeZone::getCanonicalID(InputTimeZoneID, CanonicalInputTimeZoneID, ICUStatus);
+		}
 
 		icu::UnicodeString DefaultTimeZoneID;
 		DefaultFormatter->getTimeZone().getID(DefaultTimeZoneID);
 
 		icu::UnicodeString CanonicalDefaultTimeZoneID;
-		icu::TimeZone::getCanonicalID(DefaultTimeZoneID, CanonicalDefaultTimeZoneID, ICUStatus);
+		{
+			UErrorCode ICUStatus = U_ZERO_ERROR;
+			icu::TimeZone::getCanonicalID(DefaultTimeZoneID, CanonicalDefaultTimeZoneID, ICUStatus);
+		}
 
 		bIsDefaultTimeZone = (CanonicalInputTimeZoneID == CanonicalDefaultTimeZoneID ? true : false);
 	}
@@ -532,16 +554,20 @@ TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> FICUCultureImplementation
 	bool bIsDefaultTimeZone = SanitizedTimezoneCode.IsEmpty();
 	if( !bIsDefaultTimeZone )
 	{
-		UErrorCode ICUStatus = U_ZERO_ERROR;
-
 		icu::UnicodeString CanonicalInputTimeZoneID;
-		icu::TimeZone::getCanonicalID(InputTimeZoneID, CanonicalInputTimeZoneID, ICUStatus);
+		{
+			UErrorCode ICUStatus = U_ZERO_ERROR;
+			icu::TimeZone::getCanonicalID(InputTimeZoneID, CanonicalInputTimeZoneID, ICUStatus);
+		}
 
 		icu::UnicodeString DefaultTimeZoneID;
 		DefaultFormatter->getTimeZone().getID(DefaultTimeZoneID);
 
 		icu::UnicodeString CanonicalDefaultTimeZoneID;
-		icu::TimeZone::getCanonicalID(DefaultTimeZoneID, CanonicalDefaultTimeZoneID, ICUStatus);
+		{
+			UErrorCode ICUStatus = U_ZERO_ERROR;
+			icu::TimeZone::getCanonicalID(DefaultTimeZoneID, CanonicalDefaultTimeZoneID, ICUStatus);
+		}
 
 		bIsDefaultTimeZone = (CanonicalInputTimeZoneID == CanonicalDefaultTimeZoneID ? true : false);
 	}
@@ -585,16 +611,20 @@ TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> FICUCultureImplementation
 	bool bIsDefaultTimeZone = SanitizedTimezoneCode.IsEmpty();
 	if( !bIsDefaultTimeZone )
 	{
-		UErrorCode ICUStatus = U_ZERO_ERROR;
-
 		icu::UnicodeString CanonicalInputTimeZoneID;
-		icu::TimeZone::getCanonicalID(InputTimeZoneID, CanonicalInputTimeZoneID, ICUStatus);
+		{
+			UErrorCode ICUStatus = U_ZERO_ERROR;
+			icu::TimeZone::getCanonicalID(InputTimeZoneID, CanonicalInputTimeZoneID, ICUStatus);
+		}
 
 		icu::UnicodeString DefaultTimeZoneID;
 		DefaultFormatter->getTimeZone().getID(DefaultTimeZoneID);
 
 		icu::UnicodeString CanonicalDefaultTimeZoneID;
-		icu::TimeZone::getCanonicalID(DefaultTimeZoneID, CanonicalDefaultTimeZoneID, ICUStatus);
+		{
+			UErrorCode ICUStatus = U_ZERO_ERROR;
+			icu::TimeZone::getCanonicalID(DefaultTimeZoneID, CanonicalDefaultTimeZoneID, ICUStatus);
+		}
 
 		bIsDefaultTimeZone = (CanonicalInputTimeZoneID == CanonicalDefaultTimeZoneID ? true : false);
 	}
@@ -624,7 +654,7 @@ TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> FICUCultureImplementation
 
 TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> FICUCultureImplementation::GetDateTimeFormatter(const FString& CustomPattern, const FString& TimeZone)
 {
-#if WITH_ICU_V64
+#if WITH_ICU_V64 || WITH_ICU_V78
 	// createInstanceForSkeleton was added in ICU 55, so we need to make sure we're using a newer version of ICU (prior to ICU 64 we used ICU 53)
 	{
 		auto DateTimePatternToICUSkeleton = [](const TCHAR* Format) -> FString
@@ -672,13 +702,15 @@ TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> FICUCultureImplementation
 
 		const FString DateTimeSkeleton = DateTimePatternToICUSkeleton(*CustomPattern);
 
-		UErrorCode ICUStatus = U_ZERO_ERROR;
 		TSharedPtr<icu::DateFormat, ESPMode::ThreadSafe> Formatter;
-		
-		Formatter = MakeShareable(icu::DateFormat::createInstanceForSkeleton(ICUUtilities::ConvertString(DateTimeSkeleton), ICULocale, ICUStatus));
-		if (!Formatter)
 		{
-			Formatter = MakeShareable(icu::DateFormat::createInstanceForSkeleton(ICUUtilities::ConvertString(DateTimeSkeleton), GetInvariantLocale(), ICUStatus));
+			UErrorCode ICUStatus = U_ZERO_ERROR;
+			Formatter = MakeShareable(icu::DateFormat::createInstanceForSkeleton(ICUUtilities::ConvertString(DateTimeSkeleton), ICULocale, ICUStatus));
+			if (!Formatter)
+			{
+				ICUStatus = U_ZERO_ERROR;
+				Formatter = MakeShareable(icu::DateFormat::createInstanceForSkeleton(ICUUtilities::ConvertString(DateTimeSkeleton), GetInvariantLocale(), ICUStatus));
+			}
 		}
 
 		if (Formatter)
@@ -691,7 +723,7 @@ TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> FICUCultureImplementation
 			return Formatter.ToSharedRef();
 		}
 	}
-#endif	// WITH_ICU_V64
+#endif	// WITH_ICU_V64 || WITH_ICU_V78
 
 	return GetDateTimeFormatter(EDateTimeStyle::Default, EDateTimeStyle::Default, TimeZone);
 }
@@ -744,7 +776,7 @@ FDecimalNumberFormattingRules ExtractNumberFormattingRulesFromICUDecimalFormatte
 	NewUEDecimalNumberFormattingRules.SecondaryGroupingSize			= (InICUDecimalFormat.getSecondaryGroupingSize() < 1) 
 																		? NewUEDecimalNumberFormattingRules.PrimaryGroupingSize 
 																		: static_cast<uint8>(InICUDecimalFormat.getSecondaryGroupingSize());
-#if WITH_ICU_V64
+#if WITH_ICU_V64 || WITH_ICU_V78
 	NewUEDecimalNumberFormattingRules.MinimumGroupingDigits			= static_cast<uint8>(FMath::Max(InICUDecimalFormat.getMinimumGroupingDigits(), 1));
 #endif
 
@@ -817,6 +849,7 @@ const FDecimalNumberFormattingRules& FICUCultureImplementation::GetDecimalNumber
 		DecimalFormatterForCulture = MakeShareable(static_cast<icu::DecimalFormat*>(icu::NumberFormat::createInstance(ICULocale, ICUStatus)));
 		if (!ensureAlwaysMsgf(DecimalFormatterForCulture, TEXT("Creating a decimal format object failed using locale %s. Perhaps this locale has no data."), StringCast<TCHAR>(ICULocale.getName()).Get()))
 		{
+			ICUStatus = U_ZERO_ERROR;
 			DecimalFormatterForCulture = MakeShareable(static_cast<icu::DecimalFormat*>(icu::NumberFormat::createInstance(GetInvariantLocale(), ICUStatus)));
 			check(DecimalFormatterForCulture);
 		}
@@ -851,6 +884,7 @@ const FDecimalNumberFormattingRules& FICUCultureImplementation::GetPercentFormat
 		PercentFormatterForCulture = MakeShareable(static_cast<icu::DecimalFormat*>(icu::NumberFormat::createPercentInstance(ICULocale, ICUStatus)));
 		if (!ensureAlwaysMsgf(PercentFormatterForCulture, TEXT("Creating a percent format object failed using locale %s. Perhaps this locale has no data."), StringCast<TCHAR>(ICULocale.getName()).Get()))
 		{
+			ICUStatus = U_ZERO_ERROR;
 			PercentFormatterForCulture = MakeShareable(static_cast<icu::DecimalFormat*>(icu::NumberFormat::createPercentInstance(GetInvariantLocale(), ICUStatus)));
 			check(PercentFormatterForCulture);
 		}
@@ -901,6 +935,7 @@ const FDecimalNumberFormattingRules& FICUCultureImplementation::GetCurrencyForma
 		CurrencyFormatterForCulture = MakeShareable(static_cast<icu::DecimalFormat*>(icu::NumberFormat::createCurrencyInstance(ICULocale, ICUStatus)));
 		if (!ensureAlwaysMsgf(CurrencyFormatterForCulture, TEXT("Creating a currency format object failed using locale %s. Perhaps this locale has no data."), StringCast<TCHAR>(ICULocale.getName()).Get()))
 		{
+			ICUStatus = U_ZERO_ERROR;
 			CurrencyFormatterForCulture = MakeShareable(static_cast<icu::DecimalFormat*>(icu::NumberFormat::createCurrencyInstance(GetInvariantLocale(), ICUStatus)));
 			check(CurrencyFormatterForCulture);
 		}

@@ -80,6 +80,7 @@ public:
 	}
 
 	const FName& GetName() const { return Name; }
+	FText GetDisplayName() const { return FText::FromName(Name); }
 
 	bool IsExpanded() const { return bIsExpanded; }
 	bool IsCustom() const { return bIsCustom; }
@@ -110,7 +111,7 @@ public:
 	FTreeNodeGrouping(const FTreeNodeGrouping&) = delete;
 	FTreeNodeGrouping& operator=(FTreeNodeGrouping&) = delete;
 
-	virtual ~FTreeNodeGrouping() {}
+	virtual ~FTreeNodeGrouping() = default;
 
 	// ITreeNodeGrouping
 	virtual FText GetShortName() const override { return ShortName; }
@@ -145,7 +146,7 @@ class FTreeNodeGroupingFlat : public FTreeNodeGrouping
 
 public:
 	UE_API FTreeNodeGroupingFlat();
-	virtual ~FTreeNodeGroupingFlat() {}
+	virtual ~FTreeNodeGroupingFlat() = default;
 
 	UE_API virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const override;
 };
@@ -159,12 +160,16 @@ class FTreeNodeGroupingByUniqueValue : public FTreeNodeGrouping
 
 public:
 	UE_API FTreeNodeGroupingByUniqueValue(TSharedRef<FTableColumn> InColumnRef);
-	virtual ~FTreeNodeGroupingByUniqueValue() {}
+	virtual ~FTreeNodeGroupingByUniqueValue() = default;
 
 	UE_API virtual FTreeNodeGroupInfo GetGroupForNode(const FBaseTreeNodePtr InNode) const override;
 
 	virtual FName GetColumnId() const override { return ColumnRef->GetId(); }
 	TSharedRef<FTableColumn> GetColumn() const { return ColumnRef; }
+
+protected:
+	TSharedRef<FCustomTableTreeNode> CreateGroupNode(TWeakPtr<FTable> InParentTable, const FText& InGroupName) const;
+	TSharedRef<FCustomTableTreeNode> CreateUnsetGroupNode(TWeakPtr<FTable> InParentTable) const;
 
 private:
 	TSharedRef<FTableColumn> ColumnRef;
@@ -178,33 +183,13 @@ class TTreeNodeGroupingByUniqueValue : public FTreeNodeGroupingByUniqueValue
 {
 public:
 	TTreeNodeGroupingByUniqueValue(TSharedRef<FTableColumn> InColumnRef) : FTreeNodeGroupingByUniqueValue(InColumnRef) {}
-	virtual ~TTreeNodeGroupingByUniqueValue() {}
+	virtual ~TTreeNodeGroupingByUniqueValue() = default;
 
 	virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const override;
 
 private:
 	static Type GetValue(const FTableCellValue& CellValue);
-	static FName GetGroupName(const FTableColumn& Column, const FTableTreeNode& Node);
 };
-
-template<typename Type>
-FName TTreeNodeGroupingByUniqueValue<Type>::GetGroupName(const FTableColumn& Column, const FTableTreeNode& Node)
-{
-	FText ValueAsText = Column.GetValueAsGroupingText(Node);
-
-	if (ValueAsText.IsEmpty())
-	{
-		static FName EmptyGroupName(TEXT("N/A"));
-		return EmptyGroupName;
-	}
-
-	FStringView StringView(ValueAsText.ToString());
-	if (StringView.Len() >= NAME_SIZE)
-	{
-		StringView = FStringView(StringView.GetData(), NAME_SIZE - 1);
-	}
-	return FName(StringView, 0);
-}
 
 template<typename Type>
 void TTreeNodeGroupingByUniqueValue<Type>::GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const
@@ -238,9 +223,8 @@ void TTreeNodeGroupingByUniqueValue<Type>::GroupNodes(const TArray<FTableTreeNod
 			FTableTreeNodePtr* GroupPtrPtr = GroupMap.Find(Value);
 			if (!GroupPtrPtr)
 			{
-				const FName GroupName = GetGroupName(Column, *NodePtr);
-				GroupPtr = MakeShared<FCustomTableTreeNode>(GroupName, InParentTable, GetColor());
-				GroupPtr->SetExpansion(false);
+				const FText GroupName = Column.GetValueAsGroupingText(*NodePtr);
+				GroupPtr = CreateGroupNode(InParentTable, GroupName);
 				ParentGroup.AddChildAndSetParent(GroupPtr);
 				GroupMap.Add(Value, GroupPtr);
 			}
@@ -253,8 +237,7 @@ void TTreeNodeGroupingByUniqueValue<Type>::GroupNodes(const TArray<FTableTreeNod
 		{
 			if (!UnsetGroupPtr)
 			{
-				UnsetGroupPtr = MakeShared<FTableTreeNode>(FName(TEXT("<unset>")), InParentTable);
-				UnsetGroupPtr->SetExpansion(false);
+				UnsetGroupPtr = CreateUnsetGroupNode(InParentTable);
 				ParentGroup.AddChildAndSetParent(UnsetGroupPtr);
 			}
 			GroupPtr = UnsetGroupPtr;
@@ -276,7 +259,7 @@ class FTreeNodeGroupingByUniqueValueCString : public FTreeNodeGroupingByUniqueVa
 {
 public:
 	FTreeNodeGroupingByUniqueValueCString(TSharedRef<FTableColumn> InColumnRef) : FTreeNodeGroupingByUniqueValue(InColumnRef) {}
-	virtual ~FTreeNodeGroupingByUniqueValueCString() {}
+	virtual ~FTreeNodeGroupingByUniqueValueCString() = default;
 
 	UE_API virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const override;
 
@@ -293,7 +276,7 @@ class FTreeNodeGroupingByNameFirstLetter : public FTreeNodeGrouping
 
 public:
 	UE_API FTreeNodeGroupingByNameFirstLetter();
-	virtual ~FTreeNodeGroupingByNameFirstLetter() {}
+	virtual ~FTreeNodeGroupingByNameFirstLetter() = default;
 
 	UE_API virtual FTreeNodeGroupInfo GetGroupForNode(const FBaseTreeNodePtr InNode) const override;
 };
@@ -307,7 +290,7 @@ class FTreeNodeGroupingByType : public FTreeNodeGrouping
 
 public:
 	UE_API FTreeNodeGroupingByType();
-	virtual ~FTreeNodeGroupingByType() {}
+	virtual ~FTreeNodeGroupingByType() = default;
 
 	UE_API virtual FTreeNodeGroupInfo GetGroupForNode(const FBaseTreeNodePtr InNode) const override;
 };
@@ -321,7 +304,7 @@ class FTreeNodeGroupingByPathBreakdown : public FTreeNodeGrouping
 
 public:
 	UE_API FTreeNodeGroupingByPathBreakdown(TSharedRef<FTableColumn> InColumnRef);
-	virtual ~FTreeNodeGroupingByPathBreakdown() {}
+	virtual ~FTreeNodeGroupingByPathBreakdown() = default;
 
 	UE_API virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const override;
 

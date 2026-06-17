@@ -47,6 +47,23 @@ namespace ElectraDecodersUtil
 			uint16 white_point_y = 0;
 			uint32 max_display_mastering_luminance = 0;
 			uint32 min_display_mastering_luminance = 0;
+			bool operator==(const FSEImastering_display_colour_volume& rhs) const
+			{
+				return display_primaries_x[0] == rhs.display_primaries_x[0] &&
+					   display_primaries_y[0] == rhs.display_primaries_y[0] &&
+					   display_primaries_x[1] == rhs.display_primaries_x[1] &&
+					   display_primaries_y[1] == rhs.display_primaries_y[1] &&
+					   display_primaries_x[2] == rhs.display_primaries_x[2] &&
+					   display_primaries_y[2] == rhs.display_primaries_y[2] &&
+					   white_point_x == rhs.white_point_x &&
+					   white_point_y == rhs.white_point_y &&
+					   max_display_mastering_luminance == rhs.max_display_mastering_luminance &&
+					   min_display_mastering_luminance == rhs.min_display_mastering_luminance;
+			}
+			bool operator!=(const FSEImastering_display_colour_volume& rhs) const
+			{
+				return !operator==(rhs);
+			}
 		};
 		bool ELECTRADECODERS_API ParseFromSEIMessage(FSEImastering_display_colour_volume& OutMDCV, const FSEIMessage& InMessage);
 		bool ELECTRADECODERS_API ParseFromMDCVBox(FSEImastering_display_colour_volume& OutMDCV, const TConstArrayView<uint8>& InMDCVBox);
@@ -56,6 +73,14 @@ namespace ElectraDecodersUtil
 		{
 			uint16 max_content_light_level = 0;
 			uint16 max_pic_average_light_level = 0;
+			bool operator==(const FSEIcontent_light_level_info& rhs) const
+			{
+				return max_content_light_level == rhs.max_content_light_level && max_pic_average_light_level == rhs.max_pic_average_light_level;
+			}
+			bool operator!=(const FSEIcontent_light_level_info& rhs) const
+			{
+				return !operator==(rhs);
+			}
 		};
 		bool ELECTRADECODERS_API ParseFromSEIMessage(FSEIcontent_light_level_info& OutCLLI, const FSEIMessage& InMessage);
 		bool ELECTRADECODERS_API ParseFromCOLLBox(FSEIcontent_light_level_info& OutCLLI, const TConstArrayView<uint8>& InCOLLBox);

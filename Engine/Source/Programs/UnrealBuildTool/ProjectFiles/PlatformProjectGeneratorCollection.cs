@@ -13,7 +13,7 @@ namespace UnrealBuildTool
 	/// </summary>
 	class PlatformProjectGeneratorCollection
 	{
-		Dictionary<UnrealTargetPlatform, PlatformProjectGenerator> ProjectGeneratorDictionary = new Dictionary<UnrealTargetPlatform, PlatformProjectGenerator>();
+		readonly Dictionary<UnrealTargetPlatform, PlatformProjectGenerator> ProjectGeneratorDictionary = new Dictionary<UnrealTargetPlatform, PlatformProjectGenerator>();
 
 		/// <summary>
 		/// Returns the list of platforms that have been registered in this collection
@@ -33,8 +33,7 @@ namespace UnrealBuildTool
 		public void RegisterPlatformProjectGenerator(UnrealTargetPlatform InPlatform, PlatformProjectGenerator InProjectGenerator, ILogger Logger)
 		{
 			// Make sure the build platform is legal
-			UEBuildPlatform? BuildPlatform;
-			if (UEBuildPlatform.TryGetBuildPlatform(InPlatform, out BuildPlatform))
+			if (UEBuildPlatform.TryGetBuildPlatform(InPlatform, out _))
 			{
 				if (ProjectGeneratorDictionary.ContainsKey(InPlatform) == true)
 				{
@@ -112,7 +111,7 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		public bool PlatformRequiresVSUserFileGeneration(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations)
+		public bool PlatformRequiresVSUserFileGeneration(List<UnrealTargetPlatform> InPlatforms)
 		{
 			bool bRequiresVSUserFileGeneration = false;
 			foreach (KeyValuePair<UnrealTargetPlatform, PlatformProjectGenerator> Entry in ProjectGeneratorDictionary)

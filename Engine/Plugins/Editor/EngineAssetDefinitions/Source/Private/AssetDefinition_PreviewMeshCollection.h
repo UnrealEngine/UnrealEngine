@@ -2,15 +2,23 @@
 
 #pragma once
 
-#include "AssetTypeActions_Base.h"
+#include "AssetDefinitionDefault.h"
 #include "Engine/PreviewMeshCollection.h"
 
-class FAssetTypeActions_PreviewMeshCollection : public FAssetTypeActions_Base
+#include "AssetDefinition_PreviewMeshCollection.generated.h"
+
+UCLASS()
+class UAssetDefinition_PreviewMeshCollection : public UAssetDefinitionDefault
 {
+	GENERATED_BODY()
+
 public:
-	// IAssetTypeActions Implementation
-	virtual FText GetName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_PreviewMeshCollection", "Preview Mesh Collection"); }
-	virtual FColor GetTypeColor() const override { return FColor(190, 20, 70); }
-	virtual UClass* GetSupportedClass() const override { return UPreviewMeshCollection::StaticClass(); }
-	virtual uint32 GetCategories() override { return EAssetTypeCategories::Misc; }
+	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_PreviewMeshCollection", "Preview Mesh Collection"); }
+	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(190, 20, 70)); }
+	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UPreviewMeshCollection::StaticClass(); }
+	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
+	{
+		static const TArray<FAssetCategoryPath> Categories = { FAssetCategoryPath(EAssetCategoryPaths::Data, NSLOCTEXT("AssetDefinition", "PreviewMeshCollection_SubMenu", "Other"), ECategoryMenuType::Section) };
+		return Categories;
+	}
 };

@@ -6,7 +6,7 @@
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration.h"
 #include "Render/Viewport/DisplayClusterViewport.h"
 #include "Render/Viewport/DisplayClusterViewportManager.h"
-#include "Render/Upscaler/DisplayClusterUpscaler.h"
+#include "Render/Features/DisplayClusterUpscaler.h"
 
 #include "Misc/Parse.h"
 

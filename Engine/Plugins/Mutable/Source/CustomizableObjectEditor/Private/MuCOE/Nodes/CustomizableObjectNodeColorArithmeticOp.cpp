@@ -32,21 +32,9 @@ void UCustomizableObjectNodeColorArithmeticOp::PostEditChangeProperty(FPropertyC
 
 void UCustomizableObjectNodeColorArithmeticOp::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	UEdGraphPin* XPin = CustomCreatePin(EGPD_Input, Schema->PC_Color, FName("A"));
-	XPin->bDefaultValueIsIgnored = true;
-	XPin->PinFriendlyName = FText();
-
-	FName PinName = TEXT("B");
-	UEdGraphPin* YPin = CustomCreatePin(EGPD_Input, Schema->PC_Color, PinName);
-	YPin->bDefaultValueIsIgnored = true;
-	YPin->PinFriendlyName = FText();
-
-	PinName = TEXT("Result");
-	UEdGraphPin* ColorPin = CustomCreatePin(EGPD_Output, Schema->PC_Color,PinName);
-	ColorPin->bDefaultValueIsIgnored = true;
-	ColorPin->PinFriendlyName = FText();
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Color, TEXT("A"), LOCTEXT("A", "A"));
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Color,  TEXT("B"), LOCTEXT("B", "B"));
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Color, TEXT("Result"), LOCTEXT("Result", "Result"));
 }
 
 

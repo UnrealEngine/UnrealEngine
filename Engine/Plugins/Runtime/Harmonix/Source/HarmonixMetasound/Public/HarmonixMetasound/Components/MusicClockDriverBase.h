@@ -18,7 +18,9 @@ public:
 	UE_API FMusicClockDriverBase(UObject* WorldContextObject, const FMusicClockSettingsBase& Settings);
 	UE_API virtual ~FMusicClockDriverBase();
 
-	UE_API void EnsureClockIsValidForGameFrame();
+	virtual TOptional<FVector> TryGetAudioSourceLocation() const = 0;
+
+	UE_API void UpdateClockForGameFrame();
 
 	UE_API virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const;
 
@@ -51,7 +53,12 @@ public:
 
 	// This returns our BeatsPerMinute which is our true beats, not quarter notes.
 	UE_API float GetBeatsPerMinute() const;
-	
+
+#if !UE_BUILD_SHIPPING
+	// Short user readable description good for logging. Should include name of song or sound source or whatnot. 
+	virtual FString GetDisplayName() const = 0;
+#endif
+
 	FSongMaps DefaultMaps;
 	
 	// Note that tempo is MidiTempo, quarter notes per minute.
@@ -63,13 +70,13 @@ public:
 	float CurrentBarsPerSecond = 0.0f;
 	float CurrentClockAdvanceRate = 1.0f;
 
-	FMidiSongPos CurrentSongPos[(int32)ECalibratedMusicTimebase::Count];
-	FMidiSongPos PrevSongPos[(int32)ECalibratedMusicTimebase::Count];
+	TStaticArray<FMidiSongPos, (int32)ECalibratedMusicTimebase::Count> CurrentSongPos;
+	TStaticArray<FMidiSongPos, (int32)ECalibratedMusicTimebase::Count> PrevSongPos;
 
 	// TODO shouldn't these deltas be rolled into the MidiSongPos?
 	float DeltaBarF[(int32)ECalibratedMusicTimebase::Count];
 	float DeltaBeatF[(int32)ECalibratedMusicTimebase::Count];
-	
+
 protected:
 	
 	virtual void OnStart() = 0;

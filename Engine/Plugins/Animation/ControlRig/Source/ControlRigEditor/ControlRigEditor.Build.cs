@@ -86,8 +86,11 @@ namespace UnrealBuildTool.Rules
                     "AnimationEditMode",
 					"SequencerWidgets",
 					"DeveloperSettings",
-					"TweeningUtils"
-				}
+					"TweeningUtils",
+					"Blutility",
+					"UMGEditor",
+					"TypedElementFramework"
+                }
             );
 
             bool bAddBlueprintEditorDependency = true;

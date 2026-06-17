@@ -34,6 +34,7 @@ public class dr_libs : ModuleRules
 		PublicDefinitions.Add(String.Format("WITH_DR_LIBS_MP3={0}", bPlatformSupports_dr_libs_MP3 ? 1 : 0));
 		if (bPlatformSupports_dr_libs_MP3)
 		{
+    		PublicDefinitions.Add(String.Format("DR_LIBS_VERSION_NUMBER=\"0.6.39\""));
 			PublicSystemIncludePaths.Add(drlibsIncPath);
 
 		    if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))

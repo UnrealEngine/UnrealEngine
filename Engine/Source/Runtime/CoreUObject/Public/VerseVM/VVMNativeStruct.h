@@ -27,30 +27,31 @@ struct VNativeStruct : VObject
 
 	/// Allocate a new VNativeStruct and move an existing struct into it
 	template <class CppStructType>
-	static VNativeStruct& New(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct);
+	AUTORTFM_DISABLE static VNativeStruct& New(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct);
 
 	/// Allocate a new blank VNativeStruct
-	static VNativeStruct& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType);
+	AUTORTFM_DISABLE static VNativeStruct& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType);
+
+	AUTORTFM_DISABLE VNativeStruct& Duplicate(FAllocationContext Context);
 
 protected:
 	friend class FInterpreter;
 
-	static std::byte* AllocateCell(FAllocationContext Context, size_t Size, bool bHasDestructor);
+	AUTORTFM_DISABLE static std::byte* AllocateCell(FAllocationContext Context, size_t Size, bool bHasDestructor);
 
 	template <class CppStructType>
-	VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct);
-	VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType);
-	VNativeStruct(FAllocationContext Context);
+	AUTORTFM_DISABLE VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct);
+	AUTORTFM_DISABLE VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType);
+	AUTORTFM_DISABLE VNativeStruct(FAllocationContext Context);
 	~VNativeStruct();
-
-	VNativeStruct& Duplicate(FAllocationContext Context);
 
 	ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	uint32 GetTypeHashImpl();
-	VValue MeltImpl(FAllocationContext Context);
-	FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
-	static void SerializeLayout(FAllocationContext, VNativeStruct*&, FStructuredArchiveVisitor&);
-	void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
+	AUTORTFM_DISABLE VValue MeltImpl(FAllocationContext Context);
+	AUTORTFM_DISABLE FOpResult FreezeImpl(FAllocationContext Context, VTask* Task);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext, VNativeStruct*&, FStructuredArchiveVisitor&);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
+	static constexpr bool InstancedCell = true;
 };
 
 } // namespace Verse

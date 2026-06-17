@@ -40,14 +40,14 @@ void LogCEFLoad(const FString &Msg, CefRefPtr<CefRequest> Request)
 #endif
 
 // Used to force returning custom content instead of performing a request.
-const FString CustomContentMethod(TEXT("X-GET-CUSTOM-CONTENT"));
+const FString CustomContentMethod("X-GET-CUSTOM-CONTENT");
 
 FCEFBrowserHandler::FCEFBrowserHandler(bool InUseTransparency, bool InInterceptLoadRequests, const TArray<FString>& InAltRetryDomains, const TArray<FString>& InAuthorizationHeaderAllowListURLS)
-: bUseTransparency(InUseTransparency), 
-bAllowAllCookies(false),
-bInterceptLoadRequests(InInterceptLoadRequests),
-AltRetryDomains(InAltRetryDomains),
-AuthorizationHeaderAllowListURLS(InAuthorizationHeaderAllowListURLS)
+	: bUseTransparency(InUseTransparency), 
+	bAllowAllCookies(false),
+	bInterceptLoadRequests(InInterceptLoadRequests),
+	AltRetryDomains(InAltRetryDomains),
+	AuthorizationHeaderAllowListURLS(InAuthorizationHeaderAllowListURLS)
 {
 	// should we forcefully allow all cookies to be set rather than filtering a couple store side ones
 	bAllowAllCookies = FParse::Param(FCommandLine::Get(), TEXT("CefAllowAllCookies"));
@@ -96,10 +96,10 @@ bool FCEFBrowserHandler::OnConsoleMessage(CefRefPtr<CefBrowser> Browser, cef_log
 
 void FCEFBrowserHandler::OnAfterCreated(CefRefPtr<CefBrowser> Browser)
 {
-	if(Browser->IsPopup())
+	if (Browser->IsPopup())
 	{
 		TSharedPtr<FCEFWebBrowserWindow> BrowserWindowParent = ParentHandler.get() ? ParentHandler->BrowserWindowPtr.Pin() : nullptr;
-		if(BrowserWindowParent.IsValid() && ParentHandler->OnCreateWindow().IsBound())
+		if (BrowserWindowParent.IsValid() && ParentHandler->OnCreateWindow().IsBound())
 		{
 			TSharedPtr<FWebBrowserWindowInfo> NewBrowserWindowInfo = MakeShareable(new FWebBrowserWindowInfo(Browser, this));
 			TSharedPtr<IWebBrowserWindow> NewBrowserWindow = IWebBrowserModule::Get().GetSingleton()->CreateBrowserWindow(
@@ -115,7 +115,7 @@ void FCEFBrowserHandler::OnAfterCreated(CefRefPtr<CefBrowser> Browser)
 
 			// Request a UI window for the browser.  If it is not created we do some cleanup.
 			bool bUIWindowCreated = ParentHandler->OnCreateWindow().Execute(TWeakPtr<IWebBrowserWindow>(NewBrowserWindow), TWeakPtr<IWebBrowserPopupFeatures>(BrowserPopupFeatures));
-			if(!bUIWindowCreated)
+			if (!bUIWindowCreated)
 			{
 				NewBrowserWindow->CloseBrowser(true);
 			}
@@ -134,7 +134,7 @@ void FCEFBrowserHandler::OnAfterCreated(CefRefPtr<CefBrowser> Browser)
 bool FCEFBrowserHandler::DoClose(CefRefPtr<CefBrowser> Browser)
 {
 	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
-	if(BrowserWindow.IsValid())
+	if (BrowserWindow.IsValid())
 	{
 		BrowserWindow->OnBrowserClosing();
 	}
@@ -171,15 +171,7 @@ void FCEFBrowserHandler::OnBeforeClose(CefRefPtr<CefBrowser> Browser)
 
 }
 
-bool FCEFBrowserHandler::OnBeforePopup( CefRefPtr<CefBrowser> Browser,
-	CefRefPtr<CefFrame> Frame,
-	const CefString& TargetUrl,
-	const CefString& TargetFrameName,
-	const CefPopupFeatures& PopupFeatures,
-	CefWindowInfo& OutWindowInfo,
-	CefRefPtr<CefClient>& OutClient,
-	CefBrowserSettings& OutSettings,
-	bool* OutNoJavascriptAccess )
+bool FCEFBrowserHandler::OnBeforePopup(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, const CefString& TargetUrl, const CefString& TargetFrameName, const CefPopupFeatures& PopupFeatures, CefWindowInfo& OutWindowInfo, CefRefPtr<CefClient>& OutClient, CefBrowserSettings& OutSettings, bool* OutNoJavascriptAccess)
 {
 	FString URL = WCHAR_TO_TCHAR(TargetUrl.ToWString().c_str());
 	FString FrameName = WCHAR_TO_TCHAR(TargetFrameName.ToWString().c_str());
@@ -187,7 +179,7 @@ bool FCEFBrowserHandler::OnBeforePopup( CefRefPtr<CefBrowser> Browser,
 	/* If OnBeforePopup() is not bound, we allow creating new windows as long as OnCreateWindow() is bound.
 	   The BeforePopup delegate is always executed even if OnCreateWindow is not bound to anything .
 	  */
-	if((OnBeforePopup().IsBound() && OnBeforePopup().Execute(URL, FrameName)) || !OnCreateWindow().IsBound())
+	if ((OnBeforePopup().IsBound() && OnBeforePopup().Execute(URL, FrameName)) || !OnCreateWindow().IsBound())
 	{
 		return true;
 	}
@@ -235,15 +227,7 @@ bool FCEFBrowserHandler::OnBeforePopup( CefRefPtr<CefBrowser> Browser,
 	}
 }
 
-bool FCEFBrowserHandler::OnCertificateError(CefRefPtr<CefBrowser> Browser,
-	cef_errorcode_t CertError,
-	const CefString &RequestUrl,
-	CefRefPtr<CefSSLInfo> SslInfo,
-#if CEF_VERSION_MAJOR < 128
-	CefRefPtr<CefRequestCallback> Callback)
-#else
-	CefRefPtr<CefCallback> Callback)
-#endif
+bool FCEFBrowserHandler::OnCertificateError(CefRefPtr<CefBrowser> Browser, cef_errorcode_t CertError, const CefString &RequestUrl, CefRefPtr<CefSSLInfo> SslInfo, CefRefPtr<CefCallback> Callback)
 {
 	// Forward the cert error to the normal load error handler
 	CefString ErrorText = "Certificate error";
@@ -251,13 +235,8 @@ bool FCEFBrowserHandler::OnCertificateError(CefRefPtr<CefBrowser> Browser,
 	return false;
 }
 
-void FCEFBrowserHandler::OnLoadError(CefRefPtr<CefBrowser> Browser,
-	CefRefPtr<CefFrame> Frame,
-	CefLoadHandler::ErrorCode InErrorCode,
-	const CefString& ErrorText,
-	const CefString& FailedUrl)
+void FCEFBrowserHandler::OnLoadError(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefLoadHandler::ErrorCode InErrorCode, const CefString& ErrorText, const CefString& FailedUrl)
 {
-
 	// notify browser window
 	if (Frame->IsMain())
 	{
@@ -327,11 +306,7 @@ void FCEFBrowserHandler::GetViewRect(CefRefPtr<CefBrowser> Browser, CefRect& Rec
 	}
 }
 
-void FCEFBrowserHandler::OnPaint(CefRefPtr<CefBrowser> Browser,
-	PaintElementType Type,
-	const RectList& DirtyRects,
-	const void* Buffer,
-	int Width, int Height)
+void FCEFBrowserHandler::OnPaint(CefRefPtr<CefBrowser> Browser, PaintElementType Type, const RectList& DirtyRects, const void* Buffer, int Width, int Height)
 {
 	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
 
@@ -341,14 +316,7 @@ void FCEFBrowserHandler::OnPaint(CefRefPtr<CefBrowser> Browser,
 	}
 }
 
-void FCEFBrowserHandler::OnAcceleratedPaint(CefRefPtr<CefBrowser> Browser,
-	PaintElementType Type,
-	const RectList& DirtyRects,
-#if CEF_VERSION_MAJOR < 128
-	void* SharedHandle)
-#else
-	const CefAcceleratedPaintInfo& SharedHandle)
-#endif
+void FCEFBrowserHandler::OnAcceleratedPaint(CefRefPtr<CefBrowser> Browser, PaintElementType Type, const RectList& DirtyRects, const CefAcceleratedPaintInfo& SharedHandle)
 {
 	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
 
@@ -410,10 +378,7 @@ bool FCEFBrowserHandler::GetScreenInfo(CefRefPtr<CefBrowser> Browser, CefScreenI
 
 
 #if !PLATFORM_LINUX
-void FCEFBrowserHandler::OnImeCompositionRangeChanged(
-	CefRefPtr<CefBrowser> Browser,
-	const CefRange& SelectionRange,
-	const CefRenderHandler::RectList& CharacterBounds)
+void FCEFBrowserHandler::OnImeCompositionRangeChanged(CefRefPtr<CefBrowser> Browser, const CefRange& SelectionRange, const CefRenderHandler::RectList& CharacterBounds)
 {
 	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
 	if (BrowserWindow.IsValid())
@@ -421,18 +386,19 @@ void FCEFBrowserHandler::OnImeCompositionRangeChanged(
 		BrowserWindow->OnImeCompositionRangeChanged(Browser, SelectionRange, CharacterBounds);
 	}
 }
+
+void FCEFBrowserHandler::OnTextSelectionChanged(CefRefPtr<CefBrowser> Browser, const CefString& SelectedText, const CefRange& SelectionRange)
+{
+	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
+	if (BrowserWindow.IsValid())
+	{
+		BrowserWindow->OnTextSelectionChanged(Browser, SelectedText, SelectionRange);
+	}
+}
 #endif
 
 
-CefResourceRequestHandler::ReturnValue FCEFBrowserHandler::OnBeforeResourceLoad(
-	CefRefPtr<CefBrowser> Browser,
-	CefRefPtr<CefFrame> Frame,
-	CefRefPtr<CefRequest> Request,
-#if CEF_VERSION_MAJOR < 128
-	CefRefPtr<CefRequestCallback> Callback)
-#else
-	CefRefPtr<CefCallback> Callback)
-#endif
+CefResourceRequestHandler::ReturnValue FCEFBrowserHandler::OnBeforeResourceLoad(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, CefRefPtr<CefCallback> Callback)
 {
 	if (Request->IsReadOnly())
 	{
@@ -445,7 +411,7 @@ CefResourceRequestHandler::ReturnValue FCEFBrowserHandler::OnBeforeResourceLoad(
 	// Current thread is IO thread. We need to invoke BrowserWindow->GetResourceContent on the UI (aka Game) thread:
 	CefPostTask(TID_UI, new FCEFBrowserClosureTask(this, [=, this]()
 	{
-		const FString LanguageHeaderText(TEXT("Accept-Language"));
+		const FString LanguageHeaderText("Accept-Language");
 		const FString LocaleCode = FWebBrowserSingleton::GetCurrentLocaleCode();
 		CefRequest::HeaderMap HeaderMap;
 		Request->GetHeaderMap(HeaderMap);
@@ -482,7 +448,7 @@ CefResourceRequestHandler::ReturnValue FCEFBrowserHandler::OnBeforeResourceLoad(
 		if (BrowserWindow.IsValid())
 		{
 			TOptional<FString> Contents = BrowserWindow->GetResourceContent(Frame, Request);
-			if(Contents.IsSet())
+			if (Contents.IsSet())
 			{
 				// pass the text we'd like to come back as a response to the request post data
 				CefRefPtr<CefPostData> PostData = CefPostData::Create();
@@ -514,28 +480,14 @@ CefResourceRequestHandler::ReturnValue FCEFBrowserHandler::OnBeforeResourceLoad(
 		{
 			Request->SetHeaderMap(HeaderMap);
 		}
-#if CEF_VERSION_MAJOR < 128
-		Callback->Continue(true);
-#else
 		Callback->Continue();
-#endif
 	}));
 
 	// Tell CEF that we're handling this asynchronously.
 	return RV_CONTINUE_ASYNC;
 }
 
-void FCEFBrowserHandler::OnResourceLoadComplete(
-	CefRefPtr<CefBrowser> Browser,
-	CefRefPtr<CefFrame> Frame,
-	CefRefPtr<CefRequest> Request,
-	CefRefPtr<CefResponse> Response,
-	URLRequestStatus Status,
-#if CEF_VERSION_MAJOR < 128
-	int64 Received_content_length)
-#else
-	int64_t Received_content_length)
-#endif
+void FCEFBrowserHandler::OnResourceLoadComplete(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, CefRefPtr<CefResponse> Response, URLRequestStatus Status, int64_t Received_content_length)
 {
 	LOG_CEF_LOAD("FCEFBrowserHandler::OnResourceLoadComplete");
 
@@ -556,11 +508,7 @@ void FCEFBrowserHandler::OnResourceLoadComplete(
 	}));
 }
 
-void FCEFBrowserHandler::OnResourceRedirect(CefRefPtr<CefBrowser> browser,
-	CefRefPtr<CefFrame> Frame,
-	CefRefPtr<CefRequest> Request,
-	CefRefPtr<CefResponse> Response,
-	CefString& new_url) 
+void FCEFBrowserHandler::OnResourceRedirect(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, CefRefPtr<CefResponse> Response, CefString& new_url)
 {
 	LOG_CEF_LOAD("FCEFBrowserHandler::OnResourceRedirect");
 	// Current thread is IO thread. We need to invoke our delegates on the UI (aka Game) thread:
@@ -572,14 +520,7 @@ void FCEFBrowserHandler::OnResourceRedirect(CefRefPtr<CefBrowser> browser,
 }
 
 
-void FCEFBrowserHandler::OnRenderProcessTerminated(CefRefPtr<CefBrowser> Browser,
-#if CEF_VERSION_MAJOR < 128
-	TerminationStatus Status)
-#else
-	TerminationStatus Status,
-	int error_code,
-	const CefString& error_string)
-#endif
+void FCEFBrowserHandler::OnRenderProcessTerminated(CefRefPtr<CefBrowser> Browser, TerminationStatus Status, int error_code, const CefString& error_string)
 {
 	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
 	if (BrowserWindow.IsValid())
@@ -588,11 +529,7 @@ void FCEFBrowserHandler::OnRenderProcessTerminated(CefRefPtr<CefBrowser> Browser
 	}
 }
 
-bool FCEFBrowserHandler::OnBeforeBrowse(CefRefPtr<CefBrowser> Browser,
-	CefRefPtr<CefFrame> Frame,
-	CefRefPtr<CefRequest> Request,
-	bool user_gesture, 
-	bool IsRedirect)
+bool FCEFBrowserHandler::OnBeforeBrowse(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, bool user_gesture, bool IsRedirect)
 {
 	CefRequest::ResourceType RequestType = Request->GetResourceType();
 	// We only want to append Authorization headers to main frame and similar requests
@@ -608,7 +545,7 @@ bool FCEFBrowserHandler::OnBeforeBrowse(CefRefPtr<CefBrowser> Browser,
 	if (BrowserWindow.IsValid())
 	{
 		LOG_CEF_LOAD("FCEFBrowserHandler::OnBeforeBrowse");
-		if(BrowserWindow->OnBeforeBrowse(Browser, Frame, Request, user_gesture, IsRedirect))
+		if (BrowserWindow->OnBeforeBrowse(Browser, Frame, Request, user_gesture, IsRedirect))
 		{
 			return true;
 		}
@@ -617,7 +554,7 @@ bool FCEFBrowserHandler::OnBeforeBrowse(CefRefPtr<CefBrowser> Browser,
 	return false;
 }
 
-CefRefPtr<CefResourceHandler> FCEFBrowserHandler::GetResourceHandler( CefRefPtr<CefBrowser> Browser, CefRefPtr< CefFrame > Frame, CefRefPtr< CefRequest > Request )
+CefRefPtr<CefResourceHandler> FCEFBrowserHandler::GetResourceHandler(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request)
 {
 
 	if (Request->GetMethod() == TCHAR_TO_WCHAR(*CustomContentMethod))
@@ -626,7 +563,7 @@ CefRefPtr<CefResourceHandler> FCEFBrowserHandler::GetResourceHandler( CefRefPtr<
 		if (Request->GetPostData() && Request->GetPostData()->GetElementCount() > 0)
 		{
 			// get the mime type from Content-Type header (default to text/html to support old behavior)
-			FString MimeType = TEXT("text/html"); // default if not specified
+			FString MimeType = "text/html"; // default if not specified
 			CefRequest::HeaderMap HeaderMap;
 			Request->GetHeaderMap(HeaderMap);
 			auto ContentOverride = HeaderMap.find(TCHAR_TO_WCHAR(TEXT("Content-Type")));
@@ -644,12 +581,13 @@ CefRefPtr<CefResourceHandler> FCEFBrowserHandler::GetResourceHandler( CefRefPtr<
 	return nullptr;
 }
 
-CefRefPtr<CefResourceRequestHandler> FCEFBrowserHandler::GetResourceRequestHandler( CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame,
-	CefRefPtr<CefRequest> Request, bool is_navigation, bool is_download, const CefString& request_initiator, bool& disable_default_handling) 
+CefRefPtr<CefResourceRequestHandler> FCEFBrowserHandler::GetResourceRequestHandler(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, bool is_navigation, bool is_download, const CefString& request_initiator, bool& disable_default_handling)
 {
 	LOG_CEF_LOAD("FCEFBrowserHandler::GetResourceRequestHandler");
 	if (bInterceptLoadRequests)
+	{
 		return this;
+	}
 	return nullptr;
 }
 
@@ -671,14 +609,11 @@ void FCEFBrowserHandler::SetBrowserWindow(TSharedPtr<FCEFWebBrowserWindow> InBro
 	}
 }
 
-bool FCEFBrowserHandler::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser,
-	CefRefPtr<CefFrame> Frame,
-	CefProcessId SourceProcess,
-	CefRefPtr<CefProcessMessage> Message)
+bool FCEFBrowserHandler::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefProcessId SourceProcess, CefRefPtr<CefProcessMessage> Message)
 {
 	if (IWebBrowserModule::Get().GetSingleton()->IsShuttingDown())
 	{
-		UE_LOG(LogWebBrowser, Warning, TEXT("Received a process message while the module is shutting down, ignoring."));
+		UE_LOGF(LogWebBrowser, Warning, "Received a process message while the module is shutting down, ignoring.");
 		return false;
 	}
 
@@ -728,39 +663,27 @@ bool FCEFBrowserHandler::ShowDevTools(const CefRefPtr<CefBrowser>& Browser)
 	PopupFeatures.ySet = false;
 	PopupFeatures.heightSet = false;
 	PopupFeatures.widthSet = false;
-#if CEF_VERSION_MAJOR < 128
-	PopupFeatures.menuBarVisible = false;
-	PopupFeatures.toolBarVisible  = false;
-	PopupFeatures.statusBarVisible  = false;
-#else
 	PopupFeatures.isPopup = true;
-#endif
 
 	// Set max framerate to maximum supported.
 	BrowserSettings.windowless_frame_rate = 60;
-#if CEF_VERSION_MAJOR < 128
-	// Disable plugins
-	BrowserSettings.plugins = STATE_DISABLED;
-#endif
 	// Dev Tools look best with a white background color
 	BrowserSettings.background_color = CefColorSetARGB(255, 255, 255, 255);
 
 	// OnBeforePopup already takes care of all the details required to ask the host application to create a new browser window.
 	bool bSuppressWindowCreation = OnBeforePopup(Browser, Browser->GetFocusedFrame(), TargetUrl, TargetFrameName, PopupFeatures, WindowInfo, NewClient, BrowserSettings, &NoJavascriptAccess);
 
-	if(! bSuppressWindowCreation)
+	if (!bSuppressWindowCreation)
 	{
 		Browser->GetHost()->ShowDevTools(WindowInfo, NewClient, BrowserSettings, Point);
 	}
 	return !bSuppressWindowCreation;
 }
 
-bool FCEFBrowserHandler::OnKeyEvent(CefRefPtr<CefBrowser> Browser,
-	const CefKeyEvent& Event,
-	CefEventHandle OsEvent)
+bool FCEFBrowserHandler::OnKeyEvent(CefRefPtr<CefBrowser> Browser, const CefKeyEvent& Event, CefEventHandle OsEvent)
 {
 	// Show dev tools on CMD/CTRL+SHIFT+I
-	if( (Event.type == KEYEVENT_RAWKEYDOWN || Event.type == KEYEVENT_KEYDOWN || Event.type == KEYEVENT_CHAR) &&
+	if ( (Event.type == KEYEVENT_RAWKEYDOWN || Event.type == KEYEVENT_KEYDOWN || Event.type == KEYEVENT_CHAR) &&
 #if PLATFORM_MAC
 		(Event.modifiers == (EVENTFLAG_COMMAND_DOWN | EVENTFLAG_SHIFT_DOWN)) &&
 #else
@@ -776,7 +699,7 @@ bool FCEFBrowserHandler::OnKeyEvent(CefRefPtr<CefBrowser> Browser,
 
 #if PLATFORM_MAC
 	// We need to handle standard Copy/Paste/etc... shortcuts on OS X
-	if( (Event.type == KEYEVENT_RAWKEYDOWN || Event.type == KEYEVENT_KEYDOWN) &&
+	if ( (Event.type == KEYEVENT_RAWKEYDOWN || Event.type == KEYEVENT_KEYDOWN) &&
 		(Event.modifiers & EVENTFLAG_COMMAND_DOWN) != 0 &&
 		(Event.modifiers & EVENTFLAG_CONTROL_DOWN) == 0 &&
 		(Event.modifiers & EVENTFLAG_ALT_DOWN) == 0 &&
@@ -801,7 +724,7 @@ bool FCEFBrowserHandler::OnKeyEvent(CefRefPtr<CefBrowser> Browser,
 					Frame->Cut();
 					return true;
 				case 'z':
-					if( (Event.modifiers & EVENTFLAG_SHIFT_DOWN) == 0 )
+					if ( (Event.modifiers & EVENTFLAG_SHIFT_DOWN) == 0 )
 					{
 						Frame->Undo();
 					}
@@ -857,7 +780,7 @@ void FCEFBrowserHandler::OnResetDialogState(CefRefPtr<CefBrowser> Browser)
 void FCEFBrowserHandler::OnBeforeContextMenu(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefContextMenuParams> Params, CefRefPtr<CefMenuModel> Model)
 {
 	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
-	if ( BrowserWindow.IsValid() && BrowserWindow->OnSuppressContextMenu().IsBound() && BrowserWindow->OnSuppressContextMenu().Execute() )
+	if (BrowserWindow.IsValid() && BrowserWindow->OnSuppressContextMenu().IsBound() && BrowserWindow->OnSuppressContextMenu().Execute())
 	{
 		Model->Clear();
 	}
@@ -879,40 +802,22 @@ void FCEFBrowserHandler::OnDraggableRegionsChanged(CefRefPtr<CefBrowser> Browser
 	}
 }
 
-bool FCEFBrowserHandler::OnFileDialog(CefRefPtr<CefBrowser> Browser,
-	FileDialogMode Mode,
-	const CefString& Title,
-	const CefString& DefaultFilePath,
-	const std::vector<CefString>& AcceptFilters,
-#if CEF_VERSION_MAJOR < 128
-	int SelectedAcceptFilter,
-#else
-	const std::vector<CefString>& AcceptExtensions,
-	const std::vector<CefString>& AcceptDescriptions,
-#endif
-	CefRefPtr<CefFileDialogCallback> Callback)
+bool FCEFBrowserHandler::OnFileDialog(CefRefPtr<CefBrowser> Browser, FileDialogMode Mode, const CefString& Title, const CefString& DefaultFilePath, const std::vector<CefString>& AcceptFilters, const std::vector<CefString>& AcceptExtensions, const std::vector<CefString>& AcceptDescriptions, CefRefPtr<CefFileDialogCallback> Callback)
 {
 	bool Retval = false;
 	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
 	if (BrowserWindow.IsValid())
 	{
 		Retval = BrowserWindow->OnFileDialog(Mode, Title, DefaultFilePath, AcceptFilters,
-#if CEF_VERSION_MAJOR < 128
-			SelectedAcceptFilter,
-#else
 			AcceptExtensions,
 			AcceptDescriptions,
-#endif
 			Callback);
 	}
 
 	return Retval;
 }	
 
-CefRefPtr<CefCookieAccessFilter> FCEFBrowserHandler::GetCookieAccessFilter(
-	CefRefPtr<CefBrowser> Browser,
-	CefRefPtr<CefFrame> Frame,
-	CefRefPtr<CefRequest> Request)
+CefRefPtr<CefCookieAccessFilter> FCEFBrowserHandler::GetCookieAccessFilter(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request)
 {
 	FString Url = WCHAR_TO_TCHAR(Request->GetURL().ToWString().c_str());
 	TArray<FString> UrlParts;
@@ -931,11 +836,7 @@ CefRefPtr<CefCookieAccessFilter> FCEFBrowserHandler::GetCookieAccessFilter(
 	return nullptr;
 }
 
-bool FCEFBrowserHandler::CanSaveCookie(CefRefPtr<CefBrowser> browser,
-	CefRefPtr<CefFrame> frame,
-	CefRefPtr<CefRequest> request,
-	CefRefPtr<CefResponse> response,
-	const CefCookie& cookie) 
+bool FCEFBrowserHandler::CanSaveCookie(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, CefRefPtr<CefResponse> response, const CefCookie& cookie)
 {
 	if (bAllowAllCookies)
 	{
@@ -944,14 +845,14 @@ bool FCEFBrowserHandler::CanSaveCookie(CefRefPtr<CefBrowser> browser,
 
 	// these two cookies shouldn't be saved by the client. While we are debugging why the backend is causing them to be set filter them out
 	if (CefString(&cookie.name).ToString() == "store-token" || CefString(&cookie.name) == "EPIC_SESSION_DIESEL")
+	{
 		return false;
+	}
+
 	return true;
 }
 
-bool FCEFBrowserHandler::CanSendCookie(CefRefPtr<CefBrowser> Browser,
-	CefRefPtr<CefFrame> Frame,
-	CefRefPtr<CefRequest> Request,
-	const CefCookie& Cookie)
+bool FCEFBrowserHandler::CanSendCookie(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, const CefCookie& Cookie)
 {
 	if (bAllowAllCookies)
 	{
@@ -964,8 +865,11 @@ bool FCEFBrowserHandler::CanSendCookie(CefRefPtr<CefBrowser> Browser,
 	{
 		// requests from the marketplace UE4 page to graphql can exceed the header size limits so manually prune this large cookie here
 		if (CefString(&Cookie.name).ToString() == "ecma")
+		{
 			return false;
+		}
 	}
+
 	return true;
 }
 
@@ -974,7 +878,9 @@ bool FCEFBrowserHandler::URLRequestAllowsCredentials(const FString& URL) const
 {
 	// if we inserted this URL into our map then we want to allow credentials for it
 	if (MainFrameLoadTypes.Find(URL) != nullptr)
+	{
 		return true;
+	}
 
 	// check the explicit allowlist also
 	for (const FString& AuthorizationHeaderAllowListURL : AuthorizationHeaderAllowListURLS)

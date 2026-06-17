@@ -273,13 +273,6 @@ void UCurveTable::FinishDestroy()
 }
 
 #if WITH_EDITORONLY_DATA
-void UCurveTable::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UCurveTable::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	if (AssetImportData)
@@ -373,7 +366,7 @@ FString UCurveTable::GetTableAsString() const
 	}
 	else
 	{
-		Result += FString(TEXT("No data in row curve!\n"));
+		Result += FString("No data in row curve!\n");
 	}
 	return Result;
 }
@@ -605,7 +598,7 @@ FSimpleCurve& UCurveTable::AddSimpleCurve(FName RowName)
 	return *Result;
 }
 
-void UCurveTable::RenameRow(FName& CurveName, FName& NewCurveName)
+void UCurveTable::RenameRow(const FName& CurveName, const FName& NewCurveName)
 {
 	if (CurveName != NewCurveName && !RowMap.Contains(NewCurveName))
 	{
@@ -617,7 +610,7 @@ void UCurveTable::RenameRow(FName& CurveName, FName& NewCurveName)
 	}
 }
 
-void UCurveTable::DeleteRow(FName& CurveName)
+void UCurveTable::DeleteRow(const FName& CurveName)
 {
 	FRealCurve* CurveToDelete = nullptr;
 	if (RowMap.RemoveAndCopyValue(CurveName, CurveToDelete))
@@ -673,7 +666,7 @@ TArray<FString> UCurveTable::CreateTableFromCSVString(const FString& InString, E
 	// Must have at least 2 rows (x values + y values for at least one row)
 	if (Rows.Num() <= 1)
 	{
-		OutProblems.Add(FString(TEXT("Too few rows.")));
+		OutProblems.Add(FString("Too few rows."));
 		return OutProblems;
 	}
 
@@ -681,6 +674,10 @@ TArray<FString> UCurveTable::CreateTableFromCSVString(const FString& InString, E
 	EmptyTable();
 
 	CurveTableMode = (InterpMode != RCIM_Cubic ? ECurveTableMode::SimpleCurves : ECurveTableMode::RichCurves);
+
+#if WITH_EDITORONLY_DATA
+	ImportCurveInterpMode = InterpMode;
+#endif // WITH_EDITORONLY_DATA
 
 	TArray<float> XValues;
 	GetCurveValues(Rows[0], XValues);
@@ -875,6 +872,10 @@ TArray<FString> UCurveTable::CreateTableFromJSONString(const FString& InString, 
 
 	CurveTableMode = (InterpMode != RCIM_Cubic ? ECurveTableMode::SimpleCurves : ECurveTableMode::RichCurves);
 
+#if WITH_EDITORONLY_DATA
+	ImportCurveInterpMode = InterpMode;
+#endif // WITH_EDITORONLY_DATA
+
 	// Iterate over rows
 	for (int32 RowIdx = 0; RowIdx < ParsedTableRows.Num(); ++RowIdx)
 	{
@@ -887,7 +888,7 @@ TArray<FString> UCurveTable::CreateTableFromJSONString(const FString& InString, 
 		}
 
 		// Get row name
-		static const FString RowNameJsonKey = TEXT("Name");
+		static const FString RowNameJsonKey = "Name";
 		const FName RowName = MakeValidName(ParsedTableRowObject->GetStringField(RowNameJsonKey));
 
 		// Check its not 'none'
@@ -921,7 +922,7 @@ TArray<FString> UCurveTable::CreateTableFromJSONString(const FString& InString, 
 		for (const auto& ParsedTableRowEntry : ParsedTableRowObject->Values)
 		{
 			// Skip the name entry
-			if (ParsedTableRowEntry.Key == RowNameJsonKey)
+			if (FStringView(ParsedTableRowEntry.Key) == RowNameJsonKey)
 			{
 				continue;
 			}
@@ -1094,7 +1095,7 @@ FRealCurve* FCurveTableRowHandle::GetCurve(const FString& ContextString, bool bW
 	{
 		if (RowName != NAME_None)
 		{
-			UE_CLOG(bWarnIfNotFound, LogCurveTable, Warning, TEXT("FCurveTableRowHandle::FindRow : No CurveTable for row %s (%s)."), *RowName.ToString(), *ContextString);
+			UE_CLOGF(bWarnIfNotFound, LogCurveTable, Warning, "FCurveTableRowHandle::FindRow : No CurveTable for row %ls (%ls).", *RowName.ToString(), *ContextString);
 		}
 		return nullptr;
 	}
@@ -1108,7 +1109,7 @@ FRichCurve* FCurveTableRowHandle::GetRichCurve(const FString& ContextString, boo
 	{
 		if (RowName != NAME_None)
 		{
-			UE_CLOG(bWarnIfNotFound, LogCurveTable, Warning, TEXT("FCurveTableRowHandle::FindRow : No CurveTable for row %s (%s)."), *RowName.ToString(), *ContextString);
+			UE_CLOGF(bWarnIfNotFound, LogCurveTable, Warning, "FCurveTableRowHandle::FindRow : No CurveTable for row %ls (%ls).", *RowName.ToString(), *ContextString);
 		}
 		return nullptr;
 	}
@@ -1122,7 +1123,7 @@ FSimpleCurve* FCurveTableRowHandle::GetSimpleCurve(const FString& ContextString,
 	{
 		if (RowName != NAME_None)
 		{
-			UE_CLOG(bWarnIfNotFound, LogCurveTable, Warning, TEXT("FCurveTableRowHandle::FindRow : No CurveTable for row %s (%s)."), *RowName.ToString(), *ContextString);
+			UE_CLOGF(bWarnIfNotFound, LogCurveTable, Warning, "FCurveTableRowHandle::FindRow : No CurveTable for row %ls (%ls).", *RowName.ToString(), *ContextString);
 		}
 		return nullptr;
 	}

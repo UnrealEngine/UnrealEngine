@@ -62,7 +62,9 @@ public:
 	static MOVIESCENE_API FText GetDisplayPathName(const UMovieSceneSection* Section, const FMovieSceneChannel* Channel, const FMovieSceneChannelMetaData& ChannelMetaData);
 
 	/** 
-	 * @return Whether the section is keyable (active, on a track that is not muted, etc 
+	 * @return Whether the section is considered keyable. The section must be active and on a track that is not muted. 
+	 * If there are existing channels, the channels must be active and marked as keyable. A section with no channels is 
+	 * considered keyable.
 	 */
 	static MOVIESCENE_API bool IsSectionKeyable(const UMovieSceneSection*);
 
@@ -128,6 +130,11 @@ public:
 	 */
 	static MOVIESCENE_API void GetDescendantSubSections(const UMovieScene* InMovieScene, TArray<UMovieSceneSubSection*>& InSubSections);
 	
+	/*
+	 * 	Disable the entire track or each of the rows
+ 	 */
+	static MOVIESCENE_API void DisableTrack(UMovieSceneTrack* InTrack);
+
 	/**
 	 * Get the scene component from the runtime object
 	 *
@@ -152,14 +159,6 @@ public:
 	 * @return The found camera component
 	 */	
 	static MOVIESCENE_API UCameraComponent* CameraComponentFromRuntimeObject(UObject* RuntimeObject);
-
-	/**
-	 * Set the runtime object movable
-	 *
-	 * @param Object The object to set the mobility for
-	 * @param Mobility The mobility of the runtime object
-	 */
-	static MOVIESCENE_API void SetRuntimeObjectMobility(UObject* Object, EComponentMobility::Type ComponentMobility = EComponentMobility::Movable);
 
 	/*
 	 * Get the duration for the given sound
@@ -283,6 +282,11 @@ public:
 	*/
 	static MOVIESCENE_API const UClass* GetBoundObjectClass(UMovieSceneSequence* Sequence, const FGuid& ObjectId, int32 BindingIndex = 0);
 #endif
+
+	/*  Will set the track with this order of sections. Will return false if unsuccessful, with the operation failing. This can happen if sections
+	are not owned by the track or if there are any duplicates or if there are any missing sections. This function will not allow adding or removing
+	sections, just re-ordering them*/
+	static bool MOVIESCENE_API ResetSectionOrder(UMovieSceneTrack* Track, const TArray<UMovieSceneSection*>& NewSections);
 
 	/* Returns a sorted list of all custom binding type classes currently known. Slow, may desire to cache result*/
 	static void MOVIESCENE_API GetPrioritySortedCustomBindingTypes(TArray<const TSubclassOf<UMovieSceneCustomBinding>>& OutCustomBindingTypes);

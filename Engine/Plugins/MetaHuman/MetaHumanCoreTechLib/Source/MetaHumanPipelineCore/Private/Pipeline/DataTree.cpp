@@ -64,6 +64,7 @@ TSharedPtr<FDataTree> FDataTree::GetChildOrCreate(const FString& InName)
 void FDataTree::MoveTo(TSharedPtr<FDataTree> InOther)
 {
 	FScopeLock ScopeLock(&Mutex);
+	FScopeLock OtherScopeLock(&InOther->Mutex);
 
 	InOther->Data = MoveTemp(Data);
 	InOther->Children = MoveTemp(Children);
@@ -110,7 +111,7 @@ FString FDataTree::ToString(int32 InDepth) const
 		}
 		else if (Child.Value->Data.IsType<EPipelineExitStatus>())
 		{
-			Message += FString::Printf(TEXT(" %i (exit status)"), (int) Child.Value->Data.Get<EPipelineExitStatus>());
+			Message += FString::Printf(TEXT(" %i (exit status)"), (int)Child.Value->Data.Get<EPipelineExitStatus>());
 		}
 		else if (Child.Value->Data.IsType<FString>())
 		{

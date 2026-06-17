@@ -71,6 +71,11 @@ EEditAction::Type ULegacyEdModeWrapper::GetActionEditDuplicate()
 	return LegacyEditorMode->GetActionEditDuplicate();
 }
 
+EEditAction::Type ULegacyEdModeWrapper::GetActionDragDuplicate()
+{
+	return LegacyEditorMode->GetActionDragDuplicate();
+}
+
 EEditAction::Type ULegacyEdModeWrapper::GetActionEditDelete()
 {
 	return LegacyEditorMode->GetActionEditDelete();
@@ -149,6 +154,11 @@ void ULegacyEdModeWrapper::PostUndo()
 bool ULegacyEdModeWrapper::DisallowMouseDeltaTracking() const
 {
 	return LegacyEditorMode->DisallowMouseDeltaTracking();
+}
+
+bool ULegacyEdModeWrapper::RequiresLegacyViewportInteractions() const
+{
+	return LegacyEditorMode->RequiresLegacyViewportInteractions();
 }
 
 bool ULegacyEdModeWrapper::GetCursor(EMouseCursor::Type& OutCursor) const

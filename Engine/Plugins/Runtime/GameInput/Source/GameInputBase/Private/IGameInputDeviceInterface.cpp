@@ -4,10 +4,15 @@
 #include "GameInputDeveloperSettings.h"
 #include "GameInputLogging.h"
 #include "GameInputUtils.h"
+
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+#include "GameInputHapticEndpointFactory.h"
+#endif	// UE_GAME_INPUT_SUPPORTS_HAPTICS
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Misc/CoreDelegates.h"
 #include "GenericPlatform/IInputInterface.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/CommandLine.h"
 
 #if GAME_INPUT_SUPPORT
 namespace UE::GameInput
@@ -19,6 +24,42 @@ namespace UE::GameInput
 		TEXT("If true, EnumerateCurrentlyConnectedDeviceTypes will be called upon device connect and disconnect"),
 		ECVF_Default
 	);
+
+	static TAutoConsoleVariable<bool> CVarGameInputSkipInitIfRenderDocAttached
+	(
+		TEXT("gameinput.bSkipInitIfRenderDocAttached"),
+		true,
+		TEXT("If true, GameInput device callbacks will not be registered when the RenderDoc plugin is active. "
+			 "The RenderDoc plugin attempts to load the same DLLs as some of GameInput, which causes an internal abort in GameInputRedist.dll's dispatcher thread."
+			 "This issue is for GameInputRedist.dll versions 3.2+"),
+		ECVF_Default
+	);
+	
+	static bool ShouldSkipFromRenderDoc()
+	{
+		if (!UE::GameInput::CVarGameInputSkipInitIfRenderDocAttached.GetValueOnAnyThread())
+		{
+			return false;
+		}
+
+		// -attachrenderdoc on the command line triggers RenderDoc to attach at startup
+		if (FParse::Param(FCommandLine::Get(), TEXT("attachrenderdoc")))
+		{
+			return true;
+		}
+
+		// renderdoc.AutoAttach non-zero also causes RenderDoc to attach
+		if (const IConsoleVariable* AutoAttachCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("renderdoc.AutoAttach")))
+		{
+			if (AutoAttachCVar->GetInt() != 0)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+	
 };
 #endif	// GAME_INPUT_SUPPORT
 
@@ -307,6 +348,13 @@ GameInputKind IGameInputDeviceInterface::GetCurrentGameInputKindSupport() const
 		RegisterInputKindMask |= GameInputKindGamepad;
 	}
 
+#if UE_GAMEINPUT_SUPPORTS_SENSORS
+	if (PlatformSettings->bProcessSensors)
+	{
+		RegisterInputKindMask |= GameInputKindSensors;
+	}
+#endif
+	
 	if (PlatformSettings->bProcessKeyboard)
 	{
 		RegisterInputKindMask |= GameInputKindKeyboard;
@@ -361,12 +409,26 @@ bool IGameInputDeviceInterface::BindDeviceStatusCallbacks()
 	};
 
 	// TODO: should this be a member variable that subclasses can override? That might be desirable on PC
-	static constexpr GameInputDeviceStatus DeviceStatusMask = (GameInputDeviceNoStatus | GameInputDeviceConnected);
-	
+	GameInputDeviceStatus DeviceStatusMask = (GameInputDeviceNoStatus | GameInputDeviceConnected);
+
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	if (GetDefault<UGameInputDeveloperSettings>()->IsHapticSupportEnabled())
+	{
+		DeviceStatusMask |= GameInputDeviceHapticInfoReady;	
+	}
+#endif
 	const GameInputKind RegisterInputKindMask = GetCurrentGameInputKindSupport();
 
-	UE_LOG(LogGameInput, Log, TEXT("Registering Device Callback for GameInputKind: '%s'. Listening for Device Status: '%s'."), *UE::GameInput::LexToString(RegisterInputKindMask), *UE::GameInput::LexToString(DeviceStatusMask));
+	UE_LOGF(LogGameInput, Log, "Registering Device Callback for GameInputKind: '%ls'. Listening for Device Status: '%ls'.", *UE::GameInput::LexToString(RegisterInputKindMask), *UE::GameInput::LexToString(DeviceStatusMask));
 	
+	// There is a crash in the internals of the GameInput library when render doc attaches,
+	// So for now, avoid attempting to bind because it will crash the editor. 
+	if (UE::GameInput::ShouldSkipFromRenderDoc())
+	{
+		UE_LOGF(LogGameInput, Warning, "RenderDoc attach detected (-attachrenderdoc on the command line, or renderdoc.AutoAttach is non-zero). Skipping GameInput device callback registration to avoid a known crash in GameInputRedist.dll (toggle 'gameinput.bSkipInitIfRenderDocAttached' to disable this and proceed anyway.).");
+		return false;
+	}
+
 	GameInput->RegisterDeviceCallback(nullptr, RegisterInputKindMask, DeviceStatusMask, GameInputBlockingEnumeration, this, DeviceCallbackFn, &ConnectionChangeCallbackToken);
 
 	// get notified when the app is constrained & unconstrained
@@ -382,10 +444,19 @@ bool IGameInputDeviceInterface::BindDeviceStatusCallbacks()
 }
 
 void IGameInputDeviceInterface::OnDeviceConnectionChanged(GameInputCallbackToken CallbackToken, IGameInputDevice* Device, uint64 Timestamp, GameInputDeviceStatus CurrentStatus, GameInputDeviceStatus PreviousStatus)
-{
+{	
+	if (!IsSupportedDevice(Device))
+	{
+		UE_LOGF(
+			LogGameInput,
+			Verbose,
+			"%ls is an unsupported Device and will not be processed. (Connection Changed detected from '%ls' to '%ls')",
+			*UE::GameInput::LexToString(Device), *UE::GameInput::LexToString(PreviousStatus), *UE::GameInput::LexToString(CurrentStatus));
+		
+		return;
+	}
+	
 	FScopeLock Lock(&DeviceInfoCS);
-
-	UE_LOG(LogGameInput, Log, TEXT("Device Connection Changed from '%s' to '%s'"), *UE::GameInput::LexToString(PreviousStatus), *UE::GameInput::LexToString(CurrentStatus));
 	
 	// This event may come in async from GameInput from outside the game thread, so defer it until Tick so we can guarantee game thread access
 	IGameInputDeviceInterface::FDeferredDeviceConnectionChanges Event = {};
@@ -396,6 +467,122 @@ void IGameInputDeviceInterface::OnDeviceConnectionChanged(GameInputCallbackToken
 	Event.PreviousStatus = PreviousStatus;
 
 	DeferredDeviceConnectionChanges.Emplace(Event);
+
+	UE_LOGF(LogGameInput, Log, "%ls : Device Connection Changed from '%ls' to '%ls', deferring event processing to next game thread tick",
+		*UE::GameInput::LexToString(Device) ,*UE::GameInput::LexToString(PreviousStatus), *UE::GameInput::LexToString(CurrentStatus));
+}
+
+bool IGameInputDeviceInterface::IsSupportedDevice(IGameInputDevice* Device) const
+{
+	if (!Device)
+	{
+		return false;
+	}
+	
+	const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device);
+	
+	if (!Info)
+	{
+		return false;
+	}
+
+	const UGameInputDeveloperSettings* Settings = GetDefault<UGameInputDeveloperSettings>();
+
+	if (Settings && Settings->ShouldIgnoreDevice(Info))
+	{
+		return false;
+	}
+	
+	return true;
+}
+
+void IGameInputDeviceInterface::HandleHapticsReady(IGameInputDevice* Device, uint64 Timestamp)
+{
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	// TODO: Any shared haptic setup can be placed here
+	GameInputHapticInfo HapticInfo = {};
+	
+	HRESULT Res = Device->GetHapticInfo(&HapticInfo);
+	if (FAILED(Res))
+	{
+		UE_LOGF(LogGameInput, Error, "Failed to get haptic info for device %ls", *UE::GameInput::LexToString(Device));
+		return;
+	}
+	
+	HandleHapticsReady_Impl(Device, Timestamp, HapticInfo);
+#endif	// UE_GAME_INPUT_SUPPORTS_HAPTICS
+}
+
+void IGameInputDeviceInterface::HandleHapticsReady_Impl(IGameInputDevice* Device, uint64 Timestamp, GameInputHapticInfo& HapticInfo)
+{
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	FGameInputHapticEndpointFactory* HapticFactory = UE::GameInput::GetHapticEndpointFactory();
+	if (!HapticFactory)
+	{
+		return;
+	}
+
+	// Get the hardware device ID directly from the IGameInputDevice — this is
+	// available even if the engine hasn't assigned an FInputDeviceId yet.
+	const APP_LOCAL_DEVICE_ID DeviceId = UE::GameInput::GetDeviceAppLocalDeviceId(Device);
+
+	// We may receive multiple haptics-ready notifications for the same device.
+	// Skip if this device's haptic audio is already initialized.
+	if (HapticFactory->IsDeviceInitialized(DeviceId))
+	{
+		return;
+	}
+
+	FGameInputDeviceContainer* Container = GetDeviceData(Device);
+	if (!Container)
+	{
+		// The device container may not exist yet if the haptics-ready event arrived
+		// before the connected event. We'll be called again once the container is created.
+		return;
+	}
+
+	const FString AudioEndpointId(HapticInfo.audioEndpointId);
+	const int32 NumLocations = FMath::Clamp((int32)HapticInfo.locationCount, 0, (int32)GAMEINPUT_HAPTIC_MAX_LOCATIONS);
+
+	// Pass the haptic location GUID array through to the WASAPI renderer so it can
+	// build the correct WAVEFORMATEXTENSIBLE channel mask. Positionally indexed:
+	// locations[i] occupies output channel i.
+	const TArrayView<const GUID> HapticLocations(HapticInfo.locations, NumLocations);
+
+	UE_LOG(LogGameInput, Log,
+		TEXT("HandleHapticsReady_Impl: setting up haptic audio for endpoint='%s', locations=%d"),
+		*AudioEndpointId, NumLocations);
+
+	HapticFactory->InitializeDevice(DeviceId, AudioEndpointId, HapticLocations);
+#endif	// UE_GAME_INPUT_SUPPORTS_HAPTICS
+}
+
+void IGameInputDeviceInterface::TeardownHapticAudio(IGameInputDevice* Device)
+{
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	// This is a public dispatch function where, if in the future, there is some shared logic that we want to apply
+	// every time haptics are torn down, we can add it here a bit easier.
+	TeardownHapticAudio_Impl(Device);
+#endif	// UE_GAME_INPUT_SUPPORTS_HAPTICS
+}
+
+void IGameInputDeviceInterface::TeardownHapticAudio_Impl(IGameInputDevice* Device)
+{
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	FGameInputHapticEndpointFactory* HapticFactory = UE::GameInput::GetHapticEndpointFactory();
+	if (!HapticFactory)
+	{
+		return;
+	}
+
+	FGameInputDeviceContainer* Container = GetDeviceData(Device);
+	if (!Container)
+	{
+		return;
+	}
+
+	HapticFactory->RemoveDevice(Container->GetGameInputDeviceId());
+#endif	// UE_GAME_INPUT_SUPPORTS_HAPTICS
 }
 
 void IGameInputDeviceInterface::ProcessDeferredDeviceConnectionChanges()
@@ -405,8 +592,25 @@ void IGameInputDeviceInterface::ProcessDeferredDeviceConnectionChanges()
 	check(IsInGameThread());
 	if (!DeferredDeviceConnectionChanges.IsEmpty())
 	{
+		// A bit of pre-processing of the connection events to ensure a stable order of execution
+		CoalesceDeferredDeviceConnectionChanges();
+		
 		for (const FDeferredDeviceConnectionChanges& Event : DeferredDeviceConnectionChanges)
 		{
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+			// If this event was for a connection, we also need to check if there is Haptic info ready yet.
+			// We may receive an event after the initial connection from the device to handle haptics being ready.
+			const bool bCurrentlyHasHapticsReady = (Event.CurrentStatus & GameInputDeviceStatus::GameInputDeviceHapticInfoReady) != 0;
+			const bool bHadHapticsReady = (Event.PreviousStatus & GameInputDeviceStatus::GameInputDeviceHapticInfoReady) != 0;
+
+			// If the haptics were previously ready, and they no longer are, then we need to tear them down.
+			// This can happen when the device is connected or disconnected
+			if (bHadHapticsReady && !bCurrentlyHasHapticsReady)
+			{
+				TeardownHapticAudio(Event.Device);
+			}
+#endif	// #if UE_GAME_INPUT_SUPPORTS_HAPTICS
+			
 			// No status means that the device has been disconnected
 			if (Event.Status == EInputDeviceConnectionState::Disconnected)
 			{
@@ -414,15 +618,39 @@ void IGameInputDeviceInterface::ProcessDeferredDeviceConnectionChanges()
 			}
 			else if (Event.Status == EInputDeviceConnectionState::Connected)
 			{
-				HandleDeviceConnected(Event.Device, Event.Timestamp);
+				// It is possible that we receive multiple connection events for devices with haptic support
+				// on the same frame. In that case, we may have already run the actual device connection logic
+				// from a previous event. We can detect these by checking the actual game input connection status
+				// and ensuring that we only actually do any new platform user mapping when we need to.
+				// TLDR: This prevents us from "double connecting" if we receive multiple connect events per frame
+				if (!(Event.PreviousStatus & GameInputDeviceStatus::GameInputDeviceConnected))
+				{
+					HandleDeviceConnected(Event.Device, Event.Timestamp);
+				}
 			}
-			else
+
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+			// If the haptics are ready, and they weren't before, then we need to init them for a connected device.
+			if (bCurrentlyHasHapticsReady && !bHadHapticsReady)
 			{
-				UE_LOG(LogGameInput, Error, TEXT("Unexpected state change for device %s (%s -> %s"), *UE::GameInput::LexToString(Event.Device), *UE::GameInput::LexToString(Event.PreviousStatus), *UE::GameInput::LexToString(Event.CurrentStatus));
+				HandleHapticsReady(Event.Device, Event.Timestamp);
 			}
+#endif
 		}
+		
 		DeferredDeviceConnectionChanges.Reset();
 	}
+}
+
+void IGameInputDeviceInterface::CoalesceDeferredDeviceConnectionChanges()
+{
+	// Sort the connection events in their reported timestamp order from GameInput, which may not be the order which we received
+	// them in on the game thread. Process the oldest timestamps first.
+	DeferredDeviceConnectionChanges.StableSort(
+		[](const FDeferredDeviceConnectionChanges& A, const FDeferredDeviceConnectionChanges& B)
+			{
+				return A.Timestamp < B.Timestamp;
+			});
 }
 
 void IGameInputDeviceInterface::OnAppConstrained()
@@ -471,6 +699,7 @@ FGameInputDeviceContainer* IGameInputDeviceInterface::GetDeviceData(IGameInputDe
 			break;
 		}
 	}
+
 
 	return RetVal;
 }

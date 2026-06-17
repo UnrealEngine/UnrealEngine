@@ -196,7 +196,7 @@ class USoundClass;
 class ISoundClassAudioEditor
 {
 public:
-	virtual ~ISoundClassAudioEditor() {}
+	virtual ~ISoundClassAudioEditor() = default;
 
 	/** Refreshes the sound class graph links. */
 	virtual void RefreshGraphLinks(UEdGraph* SoundClassGraph) = 0;

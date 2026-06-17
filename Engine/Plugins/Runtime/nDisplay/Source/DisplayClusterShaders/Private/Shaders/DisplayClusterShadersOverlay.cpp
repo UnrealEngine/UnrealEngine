@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Shaders/DisplayClusterShadersOverlay.h"
+
+#include "PostProcess/DrawRectangle.h"
 #include "ShaderParameters/DisplayClusterShaderParameters_Overlay.h"
 
 #include "GlobalShader.h"
@@ -31,7 +33,8 @@ namespace UE::DisplayClusterShaders::Private
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D, TextureBase)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D, TextureOverlay)
-			SHADER_PARAMETER_SAMPLER(SamplerState, Sampler)
+			SHADER_PARAMETER_SAMPLER(SamplerState, SamplerBase)
+			SHADER_PARAMETER_SAMPLER(SamplerState, SamplerOverlay)
 			RENDER_TARGET_BINDING_SLOTS()
 		END_SHADER_PARAMETER_STRUCT()
 
@@ -45,7 +48,8 @@ namespace UE::DisplayClusterShaders::Private
 			// Input
 			Parameters->TextureBase    = InParameters.BaseTexture;
 			Parameters->TextureOverlay = InParameters.OverlayTexture;
-			Parameters->Sampler        = TStaticSamplerState<SF_Point>::GetRHI();
+			Parameters->SamplerBase    = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp>::GetRHI();
+			Parameters->SamplerOverlay = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp>::GetRHI();
 
 			// Output
 			Parameters->RenderTargets[0] = FRenderTargetBinding{ InParameters.OutputTexture, ERenderTargetLoadAction::ENoAction };
@@ -56,7 +60,6 @@ namespace UE::DisplayClusterShaders::Private
 
 	IMPLEMENT_SHADER_TYPE(, FDrawOverlayPS, *OverlayShadersPath, TEXT("DrawOverlay_PS"), SF_Pixel);
 }
-
 
 void FDisplayClusterShadersOverlay::AddOverlayBlendingPass(FRDGBuilder& GraphBuilder, const FDisplayClusterShaderParameters_Overlay& InParameters)
 {
@@ -74,17 +77,17 @@ void FDisplayClusterShadersOverlay::AddOverlayBlendingPass(FRDGBuilder& GraphBui
 	const TShaderMapRef<FDrawOverlayPS> PixelShader(GlobalShaderMap);
 
 	// Instantiate PS shader params
-	FDrawOverlayPS::FParameters* ShaderParams = PixelShader->AllocateAndSetParameters(GraphBuilder, InParameters);
+	FDrawOverlayPS::FParameters* PassParameters = PixelShader->AllocateAndSetParameters(GraphBuilder, InParameters);
 
 	// Add draw pass
 	AddDrawScreenPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("nDisplay.DrawOverlay_PS"),
 		FScreenPassViewInfo(),
-		FScreenPassTextureViewport{ InParameters.BaseTexture,    FIntRect({0, 0}, InParameters.BaseTexture->Desc.Extent) },
-		FScreenPassTextureViewport{ InParameters.OverlayTexture, FIntRect({0, 0}, InParameters.OverlayTexture->Desc.Extent) },
+		FScreenPassTextureViewport(FIntRect({ 0, 0 }, InParameters.OutputTexture->Desc.Extent)),
+		FScreenPassTextureViewport(FIntRect({ 0, 0 }, InParameters.BaseTexture->Desc.Extent)),
 		VertexShader,
 		PixelShader,
-		ShaderParams
+		PassParameters
 	);
 }

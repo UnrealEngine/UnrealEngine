@@ -57,16 +57,16 @@ void UGooglePADFunctionLibrary::Initialize()
 		{
 			ResumeHandle = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddStatic(&UGooglePADFunctionLibrary::HandleApplicationHasEnteredForeground);
 			PauseHandle = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddStatic(&UGooglePADFunctionLibrary::HandleApplicationWillEnterBackground);
-			UE_LOG(LogGooglePAD, Display, TEXT("AssetPackManager initialized."));
+			UE_LOGF(LogGooglePAD, Display, "AssetPackManager initialized.");
 		}
 		else
 		{
-			UE_LOG(LogGooglePAD, Error, TEXT("Unable to initialize AssetPackManager!"));
+			UE_LOGF(LogGooglePAD, Error, "Unable to initialize AssetPackManager!");
 		}
 	}
 	else
 	{
-		UE_LOG(LogGooglePAD, Display, TEXT("GooglePAD disabled."));
+		UE_LOGF(LogGooglePAD, Display, "GooglePAD disabled.");
 	}
 #endif
 }
@@ -323,7 +323,7 @@ EGooglePADErrorCode UGooglePADFunctionLibrary::GetDownloadState(const FString& N
 		{
 			if (++DownloadStateMapIndex == StartIndex)
 			{
-				UE_LOG(LogGooglePAD, Error, TEXT("Out of handles in UGooglePADFunctionLibrary::GetDownloadState; make sure these are released when done!"));
+				UE_LOGF(LogGooglePAD, Error, "Out of handles in UGooglePADFunctionLibrary::GetDownloadState; make sure these are released when done!");
 				return EGooglePADErrorCode::AssetPack_UNAVAILABLE;
 			}
 		}
@@ -398,7 +398,7 @@ EGooglePADErrorCode UGooglePADFunctionLibrary::ShowCellularDataConfirmation()
 {
 	EGooglePADErrorCode result = EGooglePADErrorCode::AssetPack_UNAVAILABLE;
 #if SUPPORTED_PLATFORM
-	UE_LOG(LogGooglePAD, Warning, TEXT("ShowCellularDataConfirmation is deprecated; redirecting to ShowConfirmationDialog!"));
+	UE_LOGF(LogGooglePAD, Warning, "ShowCellularDataConfirmation is deprecated; redirecting to ShowConfirmationDialog!");
 	result = ShowConfirmationDialog();
 #endif
 	return result;
@@ -410,7 +410,7 @@ EGooglePADErrorCode UGooglePADFunctionLibrary::GetShowCellularDataConfirmationSt
 	Status = EGooglePADCellularDataConfirmStatus::AssetPack_CONFIRM_UNKNOWN;
 #if SUPPORTED_PLATFORM
 	EGooglePADConfirmationDialogStatus ConfirmStatus;
-	UE_LOG(LogGooglePAD, Warning, TEXT("GetShowCellularDataConfirmation is deprecated; redirecting to GetShowConfirmationDialog!"));
+	UE_LOGF(LogGooglePAD, Warning, "GetShowCellularDataConfirmation is deprecated; redirecting to GetShowConfirmationDialog!");
 	result = GetShowConfirmationDialogStatus(ConfirmStatus);
 	Status = static_cast<EGooglePADCellularDataConfirmStatus>(ConfirmStatus);
 #endif
@@ -456,7 +456,7 @@ EGooglePADErrorCode UGooglePADFunctionLibrary::GetAssetPackLocation(const FStrin
 		{
 			if (++LocationMapIndex == StartIndex)
 			{
-				UE_LOG(LogGooglePAD, Error, TEXT("Out of handles in UGooglePADFunctionLibrary::GetAssetPackLocation; make sure these are released when done!"));
+				UE_LOGF(LogGooglePAD, Error, "Out of handles in UGooglePADFunctionLibrary::GetAssetPackLocation; make sure these are released when done!");
 				return EGooglePADErrorCode::AssetPack_UNAVAILABLE;
 			}
 		}

@@ -26,14 +26,14 @@ namespace EpicGames.Core
 
 			using (RSA algorithm = RSA.Create(2048))
 			{
-				X500DistinguishedName distinguishedName = new X500DistinguishedName($"CN={dnsName}");
-				CertificateRequest request = new CertificateRequest(distinguishedName, algorithm, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+				X500DistinguishedName distinguishedName = new($"CN={dnsName}");
+				CertificateRequest request = new(distinguishedName, algorithm, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
 
 				request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
 				request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyEncipherment | X509KeyUsageFlags.DigitalSignature, true));
 				request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], true));
 
-				SubjectAlternativeNameBuilder alternativeNameBuilder = new SubjectAlternativeNameBuilder();
+				SubjectAlternativeNameBuilder alternativeNameBuilder = new();
 				alternativeNameBuilder.AddDnsName(dnsName);
 				request.CertificateExtensions.Add(alternativeNameBuilder.Build(true));
 

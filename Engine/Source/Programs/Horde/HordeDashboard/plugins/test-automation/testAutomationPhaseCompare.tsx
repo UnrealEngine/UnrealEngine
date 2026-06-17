@@ -30,16 +30,18 @@ const onClickItem = (session: PhaseSessionResult) => {
 
 export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseKey: string, streamId?: string, focusedSessionId?: string, handler: TestDataHandler, onDismiss: () => void }> = observer(({test, meta, phaseKey, streamId, focusedSessionId, handler, onDismiss}) => {
     const hordeTheme = getHordeTheme();
+    const isFromGridView = !!handler.getSearchParam('grid');
 
     comparisonContext.subscribe();
     handler.subscribeToPhaseQueryLoading();
     handler.subscribeToSubPhaseQueryLoading();
     handler.subscribeToSubQueryLoading();
+    handler.subscribeToQueryLoading();
 
     comparisonContext.setStreamId(comparisonContext.streamId ?? streamId);
     const streamStatus = useMemo(
         () => !!comparisonContext.streamId? handler.getStatusStream(comparisonContext.streamId) : undefined
-        , [comparisonContext.streamId, handler.subQueryLoading]);
+        , [comparisonContext.streamId, handler.subQueryLoading, handler.queryLoading]);
     const phaseSessionMetaStatus = useMemo(
         () => new Map(streamStatus?.tests.get(test)?.sessions.entries().filter(([_, status]) => status.phaseHistories.get(phaseKey)?.length ?? 0 > 0))
         , [test, phaseKey, handler.phaseQueryLoading, handler.subPhaseQueryLoading, streamStatus]);
@@ -134,7 +136,7 @@ export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataR
                             if (!!test) {
                                 const phase = test.phases.find(p => p.key === phaseKey);
                                 if (!!phase) {
-                                    handler.queryPhase(phase, comparisonContext.streamId!, true)
+                                    handler.queryPhaseSessions([phase], comparisonContext.streamId!, true)
                                         .then(() => {
                                             // force auto selection once the stream is loaded
                                             comparisonContext.setLoadingPhase(false);
@@ -168,7 +170,7 @@ export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataR
                             comparisonContext.commitId = test.commitId;
                             const phase = test.phases.find(p => p.key === phaseKey);
                             if (!!phase) {
-                                handler.queryPhase(phase, comparisonContext.streamId!, true)
+                                handler.queryPhaseSessions([phase], comparisonContext.streamId!, true)
                                     .then(() => comparisonContext.setPhaseStatus(phase));
                                 return;
                             }
@@ -292,7 +294,7 @@ export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataR
                         {!!comparisonContext.metaKey && !!selectedMeta &&
                             <Stack style={{ paddingLeft: 3 }} horizontal verticalAlign="end">
                                 <Stack style={{ marginLeft: 30, marginBottom: 18, width: 10, cursor: "default" }} title="History">
-                                    <FontIcon style={{ fontSize: 15 }} iconName={"History"}/>
+                                    <FontIcon style={{ fontSize: 15 }} iconName="Timeline"/>
                                 </Stack>
                                 <PhaseHistoryGraphWidget
                                     test={test}
@@ -302,6 +304,7 @@ export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataR
                                     meta={selectedMeta}
                                     onClick={onClickItem}
                                     handler={handler}
+                                    reverse={isFromGridView}
                                 />
                                 <Stack grow horizontalAlign="end" style={{ marginBottom: 16, marginRight: 16}}>
                                     <FontIcon
@@ -318,11 +321,11 @@ export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataR
                 {!!comparisonContext.testSessionId && !!comparisonContext.phaseStatus &&
                     <PhaseEventsPane phase={comparisonContext.phaseStatus}/>
                 }
-                {!comparisonContext.phaseStatus && comparisonContext.isLoadingPhase &&
+                {!comparisonContext.phaseStatus && (comparisonContext.isLoadingPhase || handler.queryLoading) &&
                     <Stack horizontalAlign='center' style={{ padding: 12}} grow>
                         <Spinner size={SpinnerSize.medium} />
                     </Stack>
                 }
-                {!comparisonContext.isLoadingPhase && !options.length &&  <Stack horizontalAlign='center' style={{ padding: 12}} grow><Text>No phase matched in session history</Text></Stack>}
+                {!comparisonContext.isLoadingPhase && !handler.queryLoading && !options.length &&  <Stack horizontalAlign='center' style={{ padding: 12}} grow><Text>No phase matched in session history</Text></Stack>}
             </Stack>
 });

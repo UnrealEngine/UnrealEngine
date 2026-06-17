@@ -26,17 +26,17 @@ public:
 
     // Accessors
 
-    ULANG_FORCEINLINE void Invalidate()               { _Row = _Column = uint32_invalid; }
-    ULANG_FORCEINLINE void Reset()                    { _Row = _Column = 0u; }
-    ULANG_FORCEINLINE bool IsValid() const            { return _Row != uint32_invalid; }
-    ULANG_FORCEINLINE bool IsInvalid() const          { return _Row == uint32_invalid; }
+    void Invalidate()               { _Row = _Column = uint32_invalid; }
+    void Reset()                    { _Row = _Column = 0u; }
+    bool IsValid() const            { return _Row != uint32_invalid; }
+    bool IsInvalid() const          { return _Row == uint32_invalid; }
 
-    ULANG_FORCEINLINE bool operator==(const STextPosition& Other) const { return _Row == Other._Row && _Column == Other._Column; }
-    ULANG_FORCEINLINE bool operator!=(const STextPosition& Other) const { return _Row != Other._Row || _Column != Other._Column; }
-    ULANG_FORCEINLINE bool operator<=(const STextPosition& Other) const { return (_Row < Other._Row) || ((_Row == Other._Row) && (_Column <= Other._Column)); }
-    ULANG_FORCEINLINE bool operator< (const STextPosition& Other) const { return (_Row < Other._Row) || ((_Row == Other._Row) && (_Column <  Other._Column)); }
-    ULANG_FORCEINLINE bool operator>=(const STextPosition& Other) const { return (_Row > Other._Row) || ((_Row == Other._Row) && (_Column >= Other._Column)); }
-    ULANG_FORCEINLINE bool operator> (const STextPosition& Other) const { return (_Row > Other._Row) || ((_Row == Other._Row) && (_Column > Other._Column)); }
+    bool operator==(const STextPosition& Other) const { return _Row == Other._Row && _Column == Other._Column; }
+    bool operator!=(const STextPosition& Other) const { return _Row != Other._Row || _Column != Other._Column; }
+    bool operator<=(const STextPosition& Other) const { return (_Row < Other._Row) || ((_Row == Other._Row) && (_Column <= Other._Column)); }
+    bool operator< (const STextPosition& Other) const { return (_Row < Other._Row) || ((_Row == Other._Row) && (_Column <  Other._Column)); }
+    bool operator>=(const STextPosition& Other) const { return (_Row > Other._Row) || ((_Row == Other._Row) && (_Column >= Other._Column)); }
+    bool operator> (const STextPosition& Other) const { return (_Row > Other._Row) || ((_Row == Other._Row) && (_Column > Other._Column)); }
 };
 
 /**
@@ -72,46 +72,46 @@ public:
 
     // Construction
 
-    ULANG_FORCEINLINE STextRange() : _Begin{ uint32_invalid, uint32_invalid}, _End{ uint32_invalid, uint32_invalid}  {}
-    ULANG_FORCEINLINE STextRange(ENoInit)  {} // Do nothing - use with care!
-    ULANG_FORCEINLINE STextRange(uint32_t BeginRow, uint32_t BeginColumn, uint32_t EndRow, uint32_t EndColumn) : _Begin{BeginRow, BeginColumn}, _End{EndRow, EndColumn}  {}
-    ULANG_FORCEINLINE STextRange(const STextPosition& Begin, const STextPosition& End) : _Begin(Begin), _End(End)  {}
-    ULANG_FORCEINLINE STextRange(const STextPosition& BeginAndEnd) : _Begin(BeginAndEnd), _End(BeginAndEnd) {}
+    STextRange() : _Begin{ uint32_invalid, uint32_invalid}, _End{ uint32_invalid, uint32_invalid}  {}
+    STextRange(ENoInit)  {} // Do nothing - use with care!
+    STextRange(uint32_t BeginRow, uint32_t BeginColumn, uint32_t EndRow, uint32_t EndColumn) : _Begin{BeginRow, BeginColumn}, _End{EndRow, EndColumn}  {}
+    STextRange(const STextPosition& Begin, const STextPosition& End) : _Begin(Begin), _End(End)  {}
+    STextRange(const STextPosition& BeginAndEnd) : _Begin(BeginAndEnd), _End(BeginAndEnd) {}
 
     // Accessors
 
-    ULANG_FORCEINLINE STextPosition GetBegin() const                      { return _Begin; }
-    ULANG_FORCEINLINE STextPosition GetEnd() const                        { return _End; }
-    ULANG_FORCEINLINE void          SetBegin(const STextPosition& Begin)  { _Begin = Begin; }
-    ULANG_FORCEINLINE void          SetEnd(const STextPosition& End)      { _End = End; }
+    STextPosition GetBegin() const                      { return _Begin; }
+    STextPosition GetEnd() const                        { return _End; }
+    void          SetBegin(const STextPosition& Begin)  { _Begin = Begin; }
+    void          SetEnd(const STextPosition& End)      { _End = End; }
 
-    ULANG_FORCEINLINE void Invalidate()           { _Begin.Invalidate(); _End.Invalidate(); }
-    ULANG_FORCEINLINE void InvalidateEnd()        { _End.Invalidate(); }
-    ULANG_FORCEINLINE void Reset()                { _Begin.Reset(); _End.Reset(); }
-    ULANG_FORCEINLINE bool IsEmpty() const        { return (_Begin == _End); }
-    ULANG_FORCEINLINE bool IsOrdered() const      { return (_Begin <= _End); }
-    ULANG_FORCEINLINE bool IsRowSingle() const    { return _Begin._Row == _End._Row; }
-    ULANG_FORCEINLINE bool IsRowMulti() const     { return _Begin._Row != _End._Row; }
-    ULANG_FORCEINLINE bool IsInvalid() const      { return _Begin._Row == uint32_invalid; }
-    ULANG_FORCEINLINE bool IsValid() const        { return _Begin._Row != uint32_invalid; }
-    ULANG_FORCEINLINE bool IsInvalidEnd() const   { return _End._Row == uint32_invalid; }
-    ULANG_FORCEINLINE bool IsValidEnd() const     { return _End._Row != uint32_invalid; }
+    void Invalidate()           { _Begin.Invalidate(); _End.Invalidate(); }
+    void InvalidateEnd()        { _End.Invalidate(); }
+    void Reset()                { _Begin.Reset(); _End.Reset(); }
+    bool IsEmpty() const        { return (_Begin == _End); }
+    bool IsOrdered() const      { return (_Begin <= _End); }
+    bool IsRowSingle() const    { return _Begin._Row == _End._Row; }
+    bool IsRowMulti() const     { return _Begin._Row != _End._Row; }
+    bool IsInvalid() const      { return _Begin._Row == uint32_invalid; }
+    bool IsValid() const        { return _Begin._Row != uint32_invalid; }
+    bool IsInvalidEnd() const   { return _End._Row == uint32_invalid; }
+    bool IsValidEnd() const     { return _End._Row != uint32_invalid; }
 
     // Comparisons
 
-    ULANG_FORCEINLINE bool operator==(const STextRange & Other) const  { return (_Begin == Other._Begin && _End == Other._End); }
-    ULANG_FORCEINLINE bool operator!=(const STextRange & Other) const  { return (_Begin != Other._Begin || _End != Other._End); }
+    bool operator==(const STextRange & Other) const  { return (_Begin == Other._Begin && _End == Other._End); }
+    bool operator!=(const STextRange & Other) const  { return (_Begin != Other._Begin || _End != Other._End); }
 
-    ULANG_FORCEINLINE bool Overlaps(const STextRange& Other) const { return CMath::Max(_Begin, Other._Begin) < CMath::Min(_End, Other._End); } // = "there is at least one byte of overlap"
-    ULANG_FORCEINLINE bool IsContainedIn(const STextRange& ContainingRange) const { return _Begin >= ContainingRange._Begin && _Begin <= ContainingRange._End && _End >= ContainingRange._Begin && _End <= ContainingRange._End; } // = "no character of this is outside of ContainingRange"
+    bool Overlaps(const STextRange& Other) const { return CMath::Max(_Begin, Other._Begin) < CMath::Min(_End, Other._End); } // = "there is at least one byte of overlap"
+    bool IsContainedIn(const STextRange& ContainingRange) const { return _Begin >= ContainingRange._Begin && _Begin <= ContainingRange._End && _End >= ContainingRange._Begin && _End <= ContainingRange._End; } // = "no character of this is outside of ContainingRange"
 
-    ULANG_FORCEINLINE bool IsInRange(const STextPosition& Position) const { return _Begin <= Position && Position < _End; }
-    ULANG_FORCEINLINE bool IsInRangeInclusive(const STextPosition& Position) const { return _Begin <= Position && Position <= _End; }
+    bool IsInRange(const STextPosition& Position) const { return _Begin <= Position && Position < _End; }
+    bool IsInRangeInclusive(const STextPosition& Position) const { return _Begin <= Position && Position <= _End; }
 
     // Operations
 
     // Compute the union of two text ranges
-    ULANG_FORCEINLINE STextRange operator|(const STextRange& Other) const
+    STextRange operator|(const STextRange& Other) const
     {
         return STextRange(
             _Begin < Other._Begin ? _Begin : Other._Begin,
@@ -119,7 +119,7 @@ public:
     }
 
     // Make this text range the union of this and another
-    ULANG_FORCEINLINE STextRange& operator|=(const STextRange& Other)
+    STextRange& operator|=(const STextRange& Other)
     {
         if (Other._Begin < _Begin)
         {

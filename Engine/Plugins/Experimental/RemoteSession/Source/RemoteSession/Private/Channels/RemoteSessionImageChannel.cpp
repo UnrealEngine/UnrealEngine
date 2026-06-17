@@ -83,7 +83,7 @@ void FRemoteSessionImageChannel::FImageSender::SendRawImageToClients(int32 Width
 			Msg->Write(TEXT("ImageCount"), ++NumSentImages);
 			LocalConnection->SendPacket(Msg);
 
-			UE_LOG(LogRemoteSession, VeryVerbose, TEXT("Sent image %d in %.02f ms"),
+			UE_LOGF(LogRemoteSession, VeryVerbose, "Sent image %d in %.02f ms",
 				NumSentImages, (FPlatformTime::Seconds() - TimeNow) * 1000.0);
 		}
 	}
@@ -205,7 +205,7 @@ void FRemoteSessionImageChannel::Tick(const float InDeltaTime)
 
 				if (IncomingDecodedImages.Num() > 1)
 				{
-					UE_LOG(LogRemoteSession, Verbose, TEXT("GT: Image %d is ready, discarding %d earlier images"),
+					UE_LOGF(LogRemoteSession, Verbose, "GT: Image %d is ready, discarding %d earlier images",
 						QueuedImage->ImageIndex, IncomingDecodedImages.Num() - 1);
 				}
 
@@ -247,7 +247,7 @@ void FRemoteSessionImageChannel::Tick(const float InDeltaTime)
             const double ProcessTime = FPlatformTime::Seconds() - QueuedImage->TimeCreated;
             ReceiveStats.MaxImageProcessTime = FMath::Max(ReceiveStats.MaxImageProcessTime, ProcessTime);
 
-			UE_LOG(LogRemoteSession, VeryVerbose, TEXT("GT: Uploaded image %d"),
+			UE_LOGF(LogRemoteSession, VeryVerbose, "GT: Uploaded image %d",
 				QueuedImage->ImageIndex);
 		} //-V773
 
@@ -334,13 +334,13 @@ void FRemoteSessionImageChannel::ReceiveHostImage(IBackChannelPacket& Message)
 	if (ReceivedImage->Width == 0 ||
 		ReceivedImage->Height == 0)
 	{
-		UE_LOG(LogRemoteSession, Error, TEXT("FRemoteSessionImageChannel: Received zero width/height image. Ignoring!"));
+		UE_LOGF(LogRemoteSession, Error, "FRemoteSessionImageChannel: Received zero width/height image. Ignoring!");
 		return;
 	}
 
 	if (ReceivedImage->ImageData.Num() == 0)
 	{
-		UE_LOG(LogRemoteSession, Error, TEXT("FRemoteSessionImageChannel: Received empty image data. Ignoring!"));
+		UE_LOGF(LogRemoteSession, Error, "FRemoteSessionImageChannel: Received empty image data. Ignoring!");
 		return;
 	}
 
@@ -358,7 +358,7 @@ void FRemoteSessionImageChannel::ReceiveHostImage(IBackChannelPacket& Message)
 		ScreenshotEvent->Trigger();
 	}
 
-	UE_LOG(LogRemoteSession, VeryVerbose, TEXT("Received Next Image %d after %.03f secs. %d pending."),  Index, Delta, IncomingEncodedImages.Num());
+	UE_LOGF(LogRemoteSession, VeryVerbose, "Received Next Image %d after %.03f secs. %d pending.",  Index, Delta, IncomingEncodedImages.Num());
 }
 
 void FRemoteSessionImageChannel::ProcessIncomingTextures()
@@ -385,7 +385,7 @@ void FRemoteSessionImageChannel::ProcessIncomingTextures()
 
 		IncomingEncodedImages.Reset();
 
-		UE_LOG(LogRemoteSession, VeryVerbose, TEXT("Processing Image %d, discarding %d other pending images"),
+		UE_LOGF(LogRemoteSession, VeryVerbose, "Processing Image %d, discarding %d other pending images",
 			Image->ImageIndex, IncomingEncodedImages.Num() - 1);
 	}
 
@@ -415,7 +415,7 @@ void FRemoteSessionImageChannel::ProcessIncomingTextures()
 				}
 				IncomingDecodedImages.Add(MoveTemp(QueuedImage));
 
-				UE_LOG(LogRemoteSession, VeryVerbose, TEXT("finished decompressing image %d in %.02f ms (%d in queue)"),
+				UE_LOGF(LogRemoteSession, VeryVerbose, "finished decompressing image %d in %.02f ms (%d in queue)",
 					Image->ImageIndex,
 					(FPlatformTime::Seconds() - StartTime) * 1000.0,
 					IncomingEncodedImages.Num());
@@ -437,7 +437,7 @@ void FRemoteSessionImageChannel::CreateTexture(const int32 InSlot, const int32 I
 	DecodedTextures[InSlot]->AddToRoot();
 	DecodedTextures[InSlot]->UpdateResource();
 
-	UE_LOG(LogRemoteSession, Log, TEXT("Created texture in slot %d %dx%d for incoming image"), InSlot, InWidth, InHeight);
+	UE_LOGF(LogRemoteSession, Log, "Created texture in slot %d %dx%d for incoming image", InSlot, InWidth, InHeight);
 }
 
 void FRemoteSessionImageChannel::StartBackgroundThread()

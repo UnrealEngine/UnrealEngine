@@ -13,7 +13,6 @@
 #include "Misc/AssertionMacros.h"
 #include "MultiGPU.h"
 #include "PixelFormat.h"
-#include "ProfilingDebugging/CsvProfiler.h"
 #include "RHIBreadcrumbs.h"
 #include "RHIDefinitions.h"
 #include "RenderGraphAllocator.h"
@@ -26,11 +25,15 @@
 #include "RenderGraphValidation.h"
 #include "RendererInterface.h"
 #include "ShaderParameterMacros.h"
-#include "Stats/Stats.h"
 #include "Templates/RefCounting.h"
 #include "Templates/UnrealTemplate.h"
 #include "Tasks/Pipe.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "Stats/Stats.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 enum class ERenderTargetTexture : uint8;
 struct FParallelPassSet;
@@ -245,10 +248,6 @@ public:
 	/** Adds a user-defined dependency between two passes. This can be used to fine-tune async compute overlap by forcing a sync point. */
 	RENDERCORE_API void AddPassDependency(FRDGPass* Producer, FRDGPass* Consumer);
 
-	/** Sets the current command list stat for all subsequent passes. */
-	UE_DEPRECATED(5.5, "SetCommandListStat is deprecated. The underlying stats have been removed. Consider marking up rendering code with RDG event scopes.")
-	inline void SetCommandListStat(TStatId StatId) {}
-
 	/** A hint to the builder to flush work to the RHI thread after the last queued pass on the execution timeline. */
 	void AddDispatchHint();
 
@@ -434,7 +433,7 @@ public:
 	FRDGBlackboard Blackboard;
 
 #if RDG_DUMP_RESOURCES
-	static RENDERCORE_API FString BeginResourceDump(const TCHAR* Cmd);
+	static RENDERCORE_API FString BeginResourceDump(const TCHAR* Cmd = TEXT(""), const TCHAR* Context = TEXT(""));
 	static RENDERCORE_API bool IsDumpingFrame();
 #else
 	static bool IsDumpingFrame() { return false; }
@@ -447,18 +446,6 @@ public:
 		bForceCopyCrossGPU = true;
 	}
 #endif
-
-	UE_DEPRECATED(5.5, "This path is no longer supported.")
-	static void DumpDraw(const FRDGEventName& DrawEventName) {}
-
-	UE_DEPRECATED(5.5, "This path is no longer supported.")
-	static bool IsDumpingDraws() { return false; }
-
-	UE_DEPRECATED(5.6, "RemoveUnusedTextureWarning is no longer necessary.")
-	void RemoveUnusedTextureWarning(FRDGTextureRef Texture) {}
-
-	UE_DEPRECATED(5.6, "RemoveUnusedBufferWarning is no longer necessary.")
-	void RemoveUnusedBufferWarning(FRDGBufferRef Buffer) {}
 
 private:
 	static const char* const kDefaultUnaccountedCSVStat;
@@ -1187,17 +1174,14 @@ public:
 		// Deprecated
 	}
 
-	~FRDGAsyncComputeBudgetScopeGuard()
-	{
-		// Deprecated
-	}
+	~FRDGAsyncComputeBudgetScopeGuard() = default;
 
 private:
 	FRDGBuilder& GraphBuilder;
 };
 
 #define RDG_ASYNC_COMPUTE_BUDGET_SCOPE(GraphBuilder, AsyncComputeBudget) \
-	FRDGAsyncComputeBudgetScopeGuard PREPROCESSOR_JOIN(FRDGAsyncComputeBudgetScope, __LINE__)(GraphBuilder, AsyncComputeBudget)
+	FRDGAsyncComputeBudgetScopeGuard UE_JOIN(FRDGAsyncComputeBudgetScope, __LINE__)(GraphBuilder, AsyncComputeBudget)
 
 #if WITH_MGPU
 	#define RDG_GPU_MASK_SCOPE(GraphBuilder, GPUMask) SCOPED_GPU_MASK(GraphBuilder.RHICmdList, GPUMask)

@@ -28,6 +28,16 @@
 class SWidget;
 struct FSlateBrush;
 
+
+template <typename ItemType>
+class SAssetTagItemTableRow;
+
+template <typename ItemType>
+struct TWidgetTypeTraits<class SAssetTagItemTableRow<ItemType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Custom table row used to contain asset tag items within list and tree views */
 template <typename ItemType>
 class SAssetTagItemTableRow : public STableRow<ItemType>
@@ -96,6 +106,12 @@ private:
 	}
 
 	TAttribute<bool> IsDropTarget;
+};
+
+template <>
+struct TWidgetTypeTraits<class SAssetTagItem>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 /** A single asset tag item in the tags and collections tree. */
@@ -168,17 +184,17 @@ public:
 private:
 	FLinearColor GetAssetTagBrightColor() const
 	{
-		return BaseColor.Get().CopyWithNewOpacity(0.3f);
+		return BaseColor.Get(FLinearColor::White).CopyWithNewOpacity(0.3f);
 	}
 
 	FLinearColor GetAssetTagDullColor() const
 	{
-		return BaseColor.Get().CopyWithNewOpacity(0.1f);
+		return BaseColor.Get(FLinearColor::White).CopyWithNewOpacity(0.1f);
 	}
 
 	FLinearColor GetAssetTagDisabledColor() const
 	{
-		return BaseColor.Get().CopyWithNewOpacity(0.04f);
+		return BaseColor.Get(FLinearColor::White).CopyWithNewOpacity(0.04f);
 	}
 
 	FText GetCheckBoxTooltipText() const

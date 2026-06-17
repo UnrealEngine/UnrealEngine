@@ -36,5 +36,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMessageAttachment() { }
+	virtual ~IMessageAttachment() = default;
 };

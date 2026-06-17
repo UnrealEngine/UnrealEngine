@@ -255,7 +255,7 @@ void FImportProgressive3D::HandleHighAssetLoad(FAssetData HighAssetData, FString
 	UStaticMesh* SourceMesh = Cast<UStaticMesh>(HighAssetData.GetAsset());
 
 	/*SourceMesh->OnPostMeshBuild().AddLambda([this](UStaticMesh* StaticMesh) {
-		UE_LOG(LogTemp, Error, TEXT("Data build complete..."));
+		UE_LOGF(LogTemp, Error, "Data build complete...");
 	});*/
 
 	if (AssetMetaData.assetType != TEXT("3dplant"))

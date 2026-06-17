@@ -27,7 +27,7 @@ public:
 	FRigVMTrait()
 	{}
 
-	virtual ~FRigVMTrait() {}
+	virtual ~FRigVMTrait() = default;
 
 	// returns the name of the trait (the instance of it on the node)
 	FString GetName() const { return Name; }
@@ -60,6 +60,7 @@ public:
 		return InProperty->GetFName() != GET_MEMBER_NAME_CHECKED(FRigVMTrait, Name);
 	}
 
+	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const { return FRigVMStructUpgradeInfo(); }
 #endif
 
 private:

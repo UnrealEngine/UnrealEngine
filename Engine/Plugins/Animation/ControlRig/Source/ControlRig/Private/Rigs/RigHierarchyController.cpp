@@ -7,6 +7,7 @@
 #include "ModularRig.h"
 #include "HelperUtil.h"
 #include "Engine/SkeletalMesh.h"
+#include "Math/Axis.h"
 #include "Misc/ScopeLock.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 
@@ -42,7 +43,7 @@ public:
 
 	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Error Importing To Hierarchy: %s"), V);
+		UE_LOGF(LogControlRig, Error, "Error Importing To Hierarchy: %ls", V);
 		NumErrors++;
 	}
 };
@@ -82,7 +83,7 @@ void URigHierarchyController::SetHierarchy(URigHierarchy* InHierarchy)
 	}
 	else
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid API Usage, Called URigHierarchyController::SetHierarchy(...) with a Hierarchy that is not the outer of the controller"));
+		UE_LOGF(LogControlRig, Error, "Invalid API Usage, Called URigHierarchyController::SetHierarchy(...) with a Hierarchy that is not the outer of the controller");
 	}
 }
 
@@ -290,31 +291,57 @@ bool URigHierarchyController::SetHierarchySelection(const TArray<FRigHierarchyKe
 		}
 	}
 
-	TArray<FRigHierarchyKey> PreviousSelection = Hierarchy->GetSelectedHierarchyKeys();
 	bool bResult = true;
-
+	
+	const bool bShouldUpdateSelection = !(InKeys.IsEmpty() && Hierarchy->OrderedSelection.IsEmpty());
+	if (bShouldUpdateSelection)
 	{
 		// disable python printing here as we only want to print a single command instead of one per selected item
 		const TGuardValue<bool> Guard(bSuspendPythonPrinting, true);
+		constexpr bool bDoNotClearSelection = false;
+		
+		const TArray<FRigHierarchyKey> PreviousSelection(Hierarchy->OrderedSelection);
 
-		for(const FRigHierarchyKey& KeyToDeselect : PreviousSelection)
+		// unselect all
+		if (InKeys.IsEmpty())
 		{
-			if(!InKeys.Contains(KeyToDeselect))
+			constexpr bool bUnSelect = false;
+			for (const FRigHierarchyKey& KeyToDeselect : PreviousSelection)
 			{
-				if(!SelectHierarchyKey(KeyToDeselect, false, false, bSetupUndo))
+				if (!SelectHierarchyKey(KeyToDeselect, bUnSelect, bDoNotClearSelection, bSetupUndo))
 				{
 					bResult = false;
 				}
-			}
+			}			
 		}
-
-		for(const FRigHierarchyKey& KeyToSelect : InKeys)
+		else
 		{
-			if(!PreviousSelection.Contains(KeyToSelect))
+			// update selection
 			{
-				if(!SelectHierarchyKey(KeyToSelect, true, false, bSetupUndo))
+				constexpr bool bUnSelect = false;
+				for (const FRigHierarchyKey& KeyToDeselect : PreviousSelection)
 				{
-					bResult = false;
+					if (!InKeys.Contains(KeyToDeselect))
+					{
+						if (!SelectHierarchyKey(KeyToDeselect, bUnSelect, bDoNotClearSelection, bSetupUndo))
+						{
+							bResult = false;
+						}
+					}
+				}
+			}
+			
+			{
+				constexpr bool bSelect = true;
+				for(const FRigHierarchyKey& KeyToSelect : InKeys)
+				{
+					if(!PreviousSelection.Contains(KeyToSelect))
+					{
+						if (!SelectHierarchyKey(KeyToSelect, bSelect, bDoNotClearSelection, bSetupUndo))
+						{
+							bResult = false;
+						}
+					}
 				}
 			}
 		}
@@ -1577,10 +1604,9 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(USkeleton* InSkeleto
 #if WITH_EDITOR
 	if (!BoneKeys.IsEmpty() && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		if (UObject* Asset = GetHierarchy()->GetOuter())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+			RigVMPythonUtils::Print(Asset->GetFName().ToString(),
 				FString::Printf(TEXT("hierarchy_controller.import_bones_from_asset('%s', '%s', %s, %s, %s)"),
 				(InSkeleton != nullptr) ? *InSkeleton->GetPathName() : TEXT(""),
 				*InNameSpace.ToString(),
@@ -2070,6 +2096,19 @@ FString URigHierarchyController::ExportToText(TArray<FRigElementKey> InKeys) con
 			PerElementData.DirtyStates.Add(TransformElement->GetDirtyState().GetDirtyFlag(ERigTransformType::InitialGlobal));
 			PerElementData.DirtyStates.Add(TransformElement->GetDirtyState().GetDirtyFlag(ERigTransformType::CurrentGlobal));
 		}
+		
+		if (FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
+		{
+			PerElementData.Poses.Add(Hierarchy->GetControlOffsetTransform(ControlElement, ERigTransformType::InitialLocal));
+			PerElementData.Poses.Add(Hierarchy->GetControlOffsetTransform(ControlElement, ERigTransformType::CurrentLocal));
+			PerElementData.Poses.Add(Hierarchy->GetControlOffsetTransform(ControlElement, ERigTransformType::InitialGlobal));
+			PerElementData.Poses.Add(Hierarchy->GetControlOffsetTransform(ControlElement, ERigTransformType::CurrentGlobal));
+			
+			PerElementData.Poses.Add(Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::InitialLocal));
+			PerElementData.Poses.Add(Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal));
+			PerElementData.Poses.Add(Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::InitialGlobal));
+			PerElementData.Poses.Add(Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentGlobal));
+		}
 
 		switch (Key.Type)
 		{
@@ -2226,44 +2265,44 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 		{
 			case ERigElementType::Bone:
 			{
-				NewElement = MakeElement<FRigBoneElement>(true);
+				NewElement = MakeElement<FRigBoneElement>(true, true);
 				FRigBoneElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigBoneElement::StaticStruct()->GetName(), true);
 				CastChecked<FRigBoneElement>(NewElement)->BoneType = ERigBoneType::User;
 				break;
 			}
 			case ERigElementType::Null:
 			{
-				NewElement = MakeElement<FRigNullElement>(true);
+				NewElement = MakeElement<FRigNullElement>(true, true);
 				FRigNullElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigNullElement::StaticStruct()->GetName(), true);
 				break;
 			}
 			case ERigElementType::Control:
 			{
-				NewElement = MakeElement<FRigControlElement>(true);
+				NewElement = MakeElement<FRigControlElement>(true, true);
 				FRigControlElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigControlElement::StaticStruct()->GetName(), true);
 				break;
 			}
 			case ERigElementType::Curve:
 			{
-				NewElement = MakeElement<FRigCurveElement>(true);
+				NewElement = MakeElement<FRigCurveElement>(true, true);
 				FRigCurveElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigCurveElement::StaticStruct()->GetName(), true);
 				break;
 			}
 			case ERigElementType::Reference:
 			{
-				NewElement = MakeElement<FRigReferenceElement>(true);
+				NewElement = MakeElement<FRigReferenceElement>(true, true);
 				FRigReferenceElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigReferenceElement::StaticStruct()->GetName(), true);
 				break;
 			}
 			case ERigElementType::Connector:
 			{
-				NewElement = MakeElement<FRigConnectorElement>(true);
+				NewElement = MakeElement<FRigConnectorElement>(true, true);
 				FRigConnectorElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigConnectorElement::StaticStruct()->GetName(), true);
 				break;
 			}
 			case ERigElementType::Socket:
 			{
-				NewElement = MakeElement<FRigSocketElement>(true);
+				NewElement = MakeElement<FRigSocketElement>(true, true);
 				FRigSocketElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigSocketElement::StaticStruct()->GetName(), true);
 				break;
 			}
@@ -2272,6 +2311,18 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 				ensure(false);
 				break;
 			}
+		}
+
+		if (ErrorPipe.NumErrors > 0)
+		{
+#if WITH_EDITOR
+			if (bSetupUndo)
+			{
+				TransactionPtr->Cancel();
+			}
+#endif
+			Hierarchy->DestroyElement(NewElement);
+			return PastedKeys;
 		}
 
 		check(NewElement);
@@ -2383,6 +2434,21 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 			{
 				Hierarchy->SetTransform(TransformElement, PerElementData.Poses[0], ERigTransformType::InitialLocal, true, true);
 				Hierarchy->SetTransform(TransformElement, PerElementData.Poses[1], ERigTransformType::CurrentLocal, true, true);
+			}
+		}
+		
+		if (FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
+		{
+			if (PerElementData.Poses.Num() >= 6)
+			{
+				Hierarchy->SetControlOffsetTransform(ControlElement, PerElementData.Poses[4], ERigTransformType::InitialLocal, true, true);
+				Hierarchy->SetControlOffsetTransform(ControlElement, PerElementData.Poses[5], ERigTransformType::CurrentLocal, true, true);
+			}
+			
+			if (PerElementData.Poses.Num() >= 10)
+			{
+				Hierarchy->SetControlShapeTransform(ControlElement, PerElementData.Poses[8], ERigTransformType::InitialLocal, true, true);
+				Hierarchy->SetControlShapeTransform(ControlElement, PerElementData.Poses[9], ERigTransformType::CurrentLocal, true, true);
 			}
 		}
 	}
@@ -2993,7 +3059,12 @@ bool URigHierarchyController::RemoveElement(FRigBaseElement* InElement)
 
 	// make sure this element is part of this hierarchy
 	ensure(Hierarchy->FindChecked(InElement->Key) == InElement);
-	ensure(InElement->OwnedInstances == 1);
+
+	// OwnedInstances may be 0 (batch member) or >1 (batch head) for elements allocated in
+	// bulk by CopyHierarchy. Logical removal is allowed for all; memory is reclaimed later:
+	//   == 1 : destroyed immediately after removal.
+	//   == 0 : freed when the batch head is destroyed.
+	//   >  1 : tracked in OrphanedBatchHeads, freed during Reset_Impl.
 
 	// deselect if needed
 	if(InElement->IsSelected())
@@ -3101,8 +3172,17 @@ bool URigHierarchyController::RemoveElement(FRigBaseElement* InElement)
 
 	if (InElement->OwnedInstances == 1)
 	{
+		// Individually-allocated element — destroy and free immediately.
 		Hierarchy->DestroyElement(InElement);
 	}
+	else if (InElement->OwnedInstances > 1)
+	{
+		// Batch head removed from Elements. Track it so Reset_Impl can free the block
+		// once all sibling batch members are also torn down.
+		Hierarchy->OrphanedBatchHeads.Add(InElement);
+	}
+	// OwnedInstances == 0: non-owning batch member. Memory is owned by the batch head
+	// (still in Elements or in OrphanedBatchHeads) and will be freed via its DestroyElement.
 
 	Hierarchy->EnsureCacheValidity();
 
@@ -3739,7 +3819,8 @@ bool URigHierarchyController::AddParent(FRigBaseElement* InChild, FRigBaseElemen
 		if(ChildControlElement->IsAnimationChannel())
 		{
 			bMaintainGlobalTransform = false;
-			InWeight = 0.f;
+			InWeight = 1.f;
+			bRemoveAllParents = true;
 		}
 
 		if(ChildControlElement->Settings.bRestrictSpaceSwitching)
@@ -3755,7 +3836,9 @@ bool URigHierarchyController::AddParent(FRigBaseElement* InChild, FRigBaseElemen
 
 	if (!(bSuspendParentCycleCheck && Hierarchy->GetChildren(InChild).IsEmpty()))
 	{
-		if(Hierarchy->IsParentedTo(InParent, InChild))
+		FRigHierarchyDependencyChain* DummyDependencyChain = nullptr;
+		constexpr bool bConsiderInactiveParents = true;
+		if(Hierarchy->IsParentedTo(InParent, InChild, FEmptyRigDependenciesProvider(), DummyDependencyChain, bConsiderInactiveParents))
 		{
 			ReportErrorf(TEXT("Cannot parent '%s' to '%s' - would cause a cycle."), *InChild->Key.ToString(), *InParent->Key.ToString());
 			return false;

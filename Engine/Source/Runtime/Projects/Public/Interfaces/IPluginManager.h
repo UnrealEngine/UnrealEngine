@@ -111,7 +111,7 @@ class IPlugin : public TSharedFromThis<IPlugin>
 {
 public:
 	/* Virtual destructor */
-	virtual ~IPlugin(){}
+	virtual ~IPlugin()= default;
 
 	/**
 	 * Gets the plugin name.
@@ -235,6 +235,17 @@ public:
 	virtual bool IsSceneGraphEnabled() const = 0;
 
 	/**
+	 * Return whether Scene Graph Animation is enabled or not. This impacts which Verse asset digest is generated.
+	 */
+	virtual bool IsSceneGraphAnimationEnabled() const = 0;
+
+	/**
+	 * Returns true if this is a root plugin. A root plugin is meant as a collection of other plugins.
+	 * Root plugins should only have plugin dependencies and be used to designate some group of plugins.
+	 */
+	virtual bool IsRootPlugin() const = 0;
+
+	/**
 	 * Returns the plugin's location
 	 *
 	 * @return Where the plugin was loaded from
@@ -273,7 +284,7 @@ public:
 class IPluginManager
 {
 public:
-	virtual ~IPluginManager() { }
+	virtual ~IPluginManager() = default;
 
 	/** 
 	 * Updates the list of plugins.
@@ -638,6 +649,13 @@ public:
 	 */
 	UE_INTERNAL virtual void SuppressPluginUnloadGC() = 0;
 	UE_INTERNAL virtual void ResumePluginUnloadGC() = 0;
+
+	/**
+	 * Callback for when leaked packages in plugins have been found after unmount.
+	 */
+	using FLeakedPackageCountPerPluginMap = TMap<FString, int32>;
+	DECLARE_EVENT_OneParam(IPluginManager, FLeakedPackagesFoundEvent, const FLeakedPackageCountPerPluginMap& /*LeakedPackageCountPerPlugin*/);
+	virtual FLeakedPackagesFoundEvent& OnLeakedPackagesFound() = 0;
 
 public:
 

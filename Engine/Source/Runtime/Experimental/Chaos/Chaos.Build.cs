@@ -22,6 +22,7 @@ namespace UnrealBuildTool.Rules
                 "Voronoi",
 				"GeometryCore",
 				"ChaosVDRuntime",
+				"TraceBasedDebuggers",
 				"NNE",
 				}
 			);

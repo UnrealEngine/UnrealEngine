@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CookTypes.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
@@ -10,6 +9,8 @@
 #include "Containers/SortedMap.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
+#include "Cooker/CookTypes.h"
+#include "Cooker/FifoSet.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformMath.h"
@@ -638,6 +639,8 @@ public:
 	void CheckObjectCacheEmpty() const;
 	/** Populate CachedObjectsInOuter if not already populated. Invalid to call except when in the save state. */
 	void CreateObjectCache();
+	/** Populate OutBuffer with all objects from the given Package; filters out objects not relevant to the cook.  */
+	static void CreateObjectCache(TArray<FCachedObjectInOuter>& OutBuffer, UPackage* Package);
 	/**
 	 * Look for new Objects that were created during BeginCacheForCookedPlatformData calls, and if found add
 	 * them to the ObjectCache and set state so that we call BeginCacheForCookedPlatformData on the new objects.
@@ -825,6 +828,8 @@ public:
 	void ClearLogMessages();
 	bool HasReplayedLogMessages() const;
 	void SetHasReplayedLogMessages(bool bValue);
+	bool HasBeenLoadedForCooking() const;
+	void SetHasBeenLoadedForCooking(bool Value);
 
 	/**
 	 * Return the platforms for which the given Package has been marked reachable.
@@ -940,6 +945,7 @@ private:
 	static_assert(static_cast<uint32>(ICookPackageSplitter::EGeneratedRequiresGenerator::Count) <= 4, "We are storing Enum value in 2 bits");
 	uint32 DoesGeneratedRequireGeneratorValue : 2;
 	uint32 bHasReplayedLogMessages : 1;
+	uint32 bHasBeenLoadedForCooking : 1;
 };
 
 /**
@@ -1012,6 +1018,8 @@ struct FPendingCookedPlatformDataCancelManager
 	/** Decrement the reference count, and if it has reached 0, release the resources and delete *this. */
 	void Release(FPendingCookedPlatformData& Data);
 };
+
+using FPackageDataSortedSet = TFifoSet<FPackageData*>;
 
 /**
  * The container class for PackageData pointers that are InProgress in a CookOnTheFlyServer. These containers
@@ -1133,8 +1141,8 @@ public:
 	TRingBuffer<FDiscoveryQueueElement>& GetDiscoveryQueue();
 	TRingBuffer<FPackageData*>& GetBuildDependencyDiscoveryQueue();
 	TRingBuffer<TUniquePtr<FRequestCluster>>& GetRequestClusters();
-	FPackageDataSet& GetReadyRequestsUrgent();
-	FPackageDataSet& GetReadyRequestsNormal();
+	FPackageDataSortedSet& GetReadyRequestsUrgent();
+	FPackageDataSortedSet& GetReadyRequestsNormal();
 	/**
 	 * Add an FPackageData by name that will be notified when all packages that were present in the DiscoveryQueue
 	 * before the fence was created have been assigned or demoted to idle.
@@ -1149,8 +1157,8 @@ private:
 	TRingBuffer<FPackageData*> BuildDependencyDiscoveryQueue;
 	TRingBuffer<TUniquePtr<FRequestCluster>> RequestClusters; // Not trivially relocatable, so must be TUniquePtr
 	TSet<FName> RequestFencePackageListeners;
-	FPackageDataSet UrgentRequests;
-	FPackageDataSet NormalRequests;
+	FPackageDataSortedSet UrgentRequests;
+	FPackageDataSortedSet NormalRequests;
 };
 
 /** A wrapper around a TRefCountPtr<FPackagePreloader> that defines operator< for FPackagePreloaderPriorityQueue. */
@@ -1432,6 +1440,12 @@ public:
 	void ForEachPendingCookedPlatformData(const FunctionType& Function);
 	int32 GetPendingCookedPlatformDataNum() const;
 	void AddPendingCookedPlatformData(FPendingCookedPlatformData&& Data);
+	/**
+	 * Return pointers to the PendingCookedPlatformDatas for the given object, if any exist. These
+	 * pointers are to TArray elements and must not be dereferenced after any modifications to
+	 * PendingCookedPlatformData: e.g. AddPendingCookedPlatformData or PollPendingCookedPlatformDatas.
+	 */
+	TArray<FPendingCookedPlatformData*> GetPendingCookedPlatformDatas(UObject* Object);
 
 	/**
 	 * Iterate over all elements in PendingCookedPlatformDatas and check whether they have completed,
@@ -1978,6 +1992,16 @@ inline void FPackageData::SetHasReplayedLogMessages(bool Value)
 	bHasReplayedLogMessages = Value != 0;
 }
 
+inline bool FPackageData::HasBeenLoadedForCooking() const
+{
+	return static_cast<bool>(bHasBeenLoadedForCooking);
+}
+
+inline void FPackageData::SetHasBeenLoadedForCooking(bool Value)
+{
+	bHasBeenLoadedForCooking = Value != 0;
+}
+
 inline FWorkerId FPackageData::GetWorkerAssignment() const
 {
 	return WorkerAssignment;
@@ -2025,16 +2049,15 @@ inline TRingBuffer<TUniquePtr<FRequestCluster>>& FRequestQueue::GetRequestCluste
 	return RequestClusters;
 }
 
-inline FPackageDataSet& FRequestQueue::GetReadyRequestsUrgent()
+inline FPackageDataSortedSet& FRequestQueue::GetReadyRequestsUrgent()
 {
 	return UrgentRequests;
 }
 
-inline FPackageDataSet& FRequestQueue::GetReadyRequestsNormal()
+inline FPackageDataSortedSet& FRequestQueue::GetReadyRequestsNormal()
 {
 	return NormalRequests;
 }
-
 
 inline FPackageDataMonitor& FPackageDatas::GetMonitor()
 {

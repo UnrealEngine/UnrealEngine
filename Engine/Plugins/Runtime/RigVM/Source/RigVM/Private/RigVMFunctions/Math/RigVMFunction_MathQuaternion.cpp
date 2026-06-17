@@ -252,3 +252,7 @@ FRigVMFunction_MathQuaternionMirrorTransform_Execute()
 	Result = Transform.GetRotation();
 }
 
+FRigVMFunction_MathQuaternionFromXVector_Execute()
+{
+	Result = Value.ToOrientationQuat();
+}

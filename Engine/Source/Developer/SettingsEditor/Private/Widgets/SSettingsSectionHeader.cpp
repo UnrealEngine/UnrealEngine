@@ -26,6 +26,31 @@
 bool bHideSetAsDefaultButton = false;
 FAutoConsoleVariableRef CVarHideSetAsDefaultButton(TEXT("SettingsEditor.HideSetAsDefaultButton"), bHideSetAsDefaultButton, TEXT("Hide the Settings Editor button to save to default config."));
 
+void SSettingsSectionHeader::ShowNotification(const FText& InText, SNotificationItem::ECompletionState InCompletionState, FString InNavigateTo)
+{
+	FNotificationInfo Notification(InText);
+	Notification.ExpireDuration = 10.f;
+	Notification.bFireAndForget = true;
+	Notification.bUseSuccessFailIcons = false;
+
+	if (!InNavigateTo.IsEmpty())
+	{
+		Notification.Hyperlink = FSimpleDelegate::CreateLambda([InNavigateTo]()
+			{
+				IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+				if (PlatformFile.FileExists(*InNavigateTo) || PlatformFile.DirectoryExists(*InNavigateTo))
+				{
+					// Navigate in explorer
+					FPlatformProcess::ExploreFolder(*InNavigateTo);
+				}
+			}
+		);
+		Notification.HyperlinkText = LOCTEXT("NavigateToFile", "Navigate to file");
+	}
+
+	FSlateNotificationManager::Get().AddNotification(Notification)->SetCompletionState(InCompletionState);
+}
+
 void SSettingsSectionHeader::Construct(const FArguments& InArgs, const UObject* InSettingsObject, ISettingsEditorModelPtr InModel, TSharedPtr<IDetailsView> InDetailsView, const TSharedPtr<ITableRow>& InTableRow)
 {
 	Model = InModel;
@@ -117,23 +142,23 @@ void SSettingsSectionHeader::Construct(const FArguments& InArgs, const UObject* 
 					.AutoWidth()
 					.Padding(8.0f, 0.0f, 0.0f, 0.0f)
 					[
-						// export button
-						SNew(SButton)
-						.IsEnabled(this, &SSettingsSectionHeader::HandleExportButtonEnabled)
-						.OnClicked(this, &SSettingsSectionHeader::HandleExportButtonClicked)
-						.Text(LOCTEXT("ExportButtonText", "Export..."))
-						.ToolTipText(LOCTEXT("ExportButtonTooltip", "Export these settings to a file on your computer"))
-					]
-					+SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(8.0f, 0.0f, 0.0f, 0.0f)
-					[
 						// import button
 						SNew(SButton)
 						.IsEnabled(this, &SSettingsSectionHeader::HandleImportButtonEnabled)
 						.OnClicked(this, &SSettingsSectionHeader::HandleImportButtonClicked)
 						.Text(LOCTEXT("ImportButtonText", "Import..."))
 						.ToolTipText(LOCTEXT("ImportButtonTooltip", "Import these settings from a file on your computer"))
+					]
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(8.0f, 0.0f, 0.0f, 0.0f)
+					[
+						// export button
+						SNew(SButton)
+						.IsEnabled(this, &SSettingsSectionHeader::HandleExportButtonEnabled)
+						.OnClicked(this, &SSettingsSectionHeader::HandleExportButtonClicked)
+						.Text(LOCTEXT("ExportButtonText", "Export..."))
+						.ToolTipText(LOCTEXT("ExportButtonTooltip", "Export these settings to a file on your computer"))
 					]
 					+SHorizontalBox::Slot()
 					.AutoWidth()
@@ -219,7 +244,7 @@ FReply SSettingsSectionHeader::HandleExportButtonClicked()
 		{
 			if(SettingsSection->Export(OutFiles[0]))
 			{
-				ShowNotification(LOCTEXT("ExportSettingsSuccess", "Export settings succeeded"), SNotificationItem::CS_Success);
+				ShowNotification(LOCTEXT("ExportSettingsSuccess", "Export settings succeeded"), SNotificationItem::CS_Success, OutFiles[0]);
 			}
 			else
 			{
@@ -506,15 +531,6 @@ bool SSettingsSectionHeader::MakeDefaultConfigFileWritable()
 	return SettingsHelpers::MakeWritable(AbsoluteConfigFilePath, true);
 }
 
-void SSettingsSectionHeader::ShowNotification(const FText& Text, SNotificationItem::ECompletionState CompletionState) const
-{
-	FNotificationInfo Notification(Text);
-	Notification.ExpireDuration = 3.f;
-	Notification.bUseSuccessFailIcons = false;
-
-	FSlateNotificationManager::Get().AddNotification(Notification)->SetCompletionState(CompletionState);
-}
-
 /** Returns the config file name currently being edited. */
 FString SSettingsSectionHeader::HandleCheckoutNoticeConfigFilePath() const
 {
@@ -587,7 +603,7 @@ TSharedPtr<SWidget> FSettingsDetailRootObjectCustomization::CustomizeObjectHeade
 
 bool FSettingsDetailRootObjectCustomization::AreObjectsVisible(const FDetailsObjectSet& InRootObjectSet) const
 {
-	return SelectedSectionObject == nullptr || SelectedSectionObject == InRootObjectSet.RootObjects[0] || DetailsView.Pin()->HasActiveSearch();
+	return !SelectedSectionObject.IsValid() || (!InRootObjectSet.RootObjects.IsEmpty() && SelectedSectionObject == InRootObjectSet.RootObjects[0]);
 }
 
 bool FSettingsDetailRootObjectCustomization::ShouldDisplayHeader(const FDetailsObjectSet& InRootObjects) const

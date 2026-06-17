@@ -271,8 +271,7 @@ void UAvaMaskEditorMode::OnSelectionChanged(const UTypedElementSelectionSet* InS
 	if (InSelectionSet)
 	{
 		PreviewCanvasId.ResetToNone();
-		PreviewCanvasChannel = EGeometryMaskColorChannel::None;
-		
+
 		if (const UTypedElementSelectionSet* SelectionSet = WeakActorSelectionSet.Get())
 		{
 			TArray<UObject*> AllSelected = SelectionSet->GetSelectedObjects();
@@ -282,25 +281,27 @@ void UAvaMaskEditorMode::OnSelectionChanged(const UTypedElementSelectionSet* InS
 				SelectedMaskModifier = UAvaMask2DBaseModifier::FindMaskModifierOnActor(FirstActor);
 				if (SelectedMaskModifier.IsValid())
 				{
-					SelectedMaskCanvas = GetCanvasReferencedByActor(FirstActor);
-					for (const TWeakObjectPtr<AActor>& WeakWriterActor : WeakMaskWriterActors)
+					UGeometryMaskCanvas* const MaskCanvas = GetCanvasReferencedByActor(FirstActor);
+					SelectedMaskCanvas = MaskCanvas;
+					if (MaskCanvas)
 					{
-						if (const AActor* WriterActor = WeakWriterActor.Get())
+						for (const TWeakObjectPtr<AActor>& WeakWriterActor : WeakMaskWriterActors)
 						{
-							if (const IGeometryMaskWriteInterface* WriterObject = WriterActor->FindComponentByInterface<IGeometryMaskWriteInterface>())
+							if (const AActor* WriterActor = WeakWriterActor.Get())
 							{
-								if (UAvaGizmoComponent* GizmoComponent = WriterActor->GetComponentByClass<UAvaGizmoComponent>())
+								if (const IGeometryMaskWriteInterface* WriterObject = WriterActor->FindComponentByInterface<IGeometryMaskWriteInterface>())
 								{
-									FName WriterCanvasName = WriterObject->GetParameters().CanvasName;
-									GizmoComponent->SetsStencil(WriterCanvasName == SelectedMaskCanvas->GetCanvasName());
-									GizmoComponent->SetStencilId(WriterCanvasName != SelectedMaskCanvas->GetCanvasName() ? 0 : 150);
+									if (UAvaGizmoComponent* GizmoComponent = WriterActor->GetComponentByClass<UAvaGizmoComponent>())
+									{
+										FName WriterCanvasName = WriterObject->GetParameters().CanvasName;
+										GizmoComponent->SetsStencil(WriterCanvasName == MaskCanvas->GetCanvasName());
+										GizmoComponent->SetStencilId(WriterCanvasName != MaskCanvas->GetCanvasName() ? 0 : 150);
+									}
 								}
 							}
 						}
+						PreviewCanvasId = MaskCanvas->GetCanvasId();
 					}
-
-					PreviewCanvasId = SelectedMaskCanvas->GetCanvasId();
-					PreviewCanvasChannel = SelectedMaskCanvas->GetColorChannel();
 				}
 			}
 			else
@@ -342,7 +343,6 @@ void UAvaMaskEditorMode::UpdatePreviewWidget()
 	if (CanvasPreviewWidget.IsValid())
 	{
 		CanvasPreviewWidget->SetCanvasId(PreviewCanvasId);
-		CanvasPreviewWidget->SetColorChannel(PreviewCanvasChannel);
 	}
 }
 
@@ -371,7 +371,6 @@ bool UAvaMaskEditorMode::AddMaskToSelected(const TArray<AActor*>& InMaskingActor
 
 	const UGeometryMaskCanvas* ParentCanvas = GetCanvasReferencedByActor(ParentActor);
 	const FName ChannelName = ParentMaskReadModifier->GetChannel();
-	const EGeometryMaskColorChannel ColorChannel = ParentCanvas ? ParentCanvas->GetColorChannel() : EGeometryMaskColorChannel::Red;
 
 	for (AActor* PlacedActor : InMaskingActors)
 	{
@@ -391,7 +390,6 @@ bool UAvaMaskEditorMode::AddMaskToSelected(const TArray<AActor*>& InMaskingActor
 			}
 
 			PreviewCanvasId = FGeometryMaskCanvasId(ParentActor->GetLevel(), ChannelName);
-			PreviewCanvasChannel = ColorChannel;
 		}
 	}
 		
@@ -424,11 +422,11 @@ UAvaMask2DBaseModifier* UAvaMaskEditorMode::FindOrAddMaskModifier(AActor* InActo
 		{
 			if (InsertOp.FailReason)
 			{
-				UE_LOG(LogAvaMaskEditor, Error, TEXT("Error inserting Mask modifier: %s"), *InsertOp.FailReason->ToString());
+				UE_LOGF(LogAvaMaskEditor, Error, "Error inserting Mask modifier: %ls", *InsertOp.FailReason->ToString());
 			}
 			else
 			{
-				UE_LOG(LogAvaMaskEditor, Error, TEXT("Error inserting Mask modifier."));
+				UE_LOGF(LogAvaMaskEditor, Error, "Error inserting Mask modifier.");
 			}
 		}
 		else

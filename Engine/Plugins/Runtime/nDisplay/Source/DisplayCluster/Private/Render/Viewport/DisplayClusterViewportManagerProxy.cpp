@@ -12,24 +12,29 @@
 #include "IDisplayCluster.h"
 #include "IDisplayClusterCallbacks.h"
 #include "Render/IDisplayClusterRenderManager.h"
-#include "Render/Viewport/DisplayClusterViewportManager.h"
+
+#include "Render/Features/AutoExposure/DisplayClusterAutoExposure.h"
+
 #include "Render/Projection/IDisplayClusterProjectionPolicyFactory.h"
 #include "Render/Projection/IDisplayClusterProjectionPolicy.h"
+
+#include "Render/Viewport/DisplayClusterViewportManager.h"
+#include "Render/Viewport/DisplayClusterViewportManagerViewExtension.h"
+#include "Render/Viewport/DisplayClusterViewportProxy.h"
+
+#include "Render/Viewport/Containers/DisplayClusterViewportProxyData.h"
 
 #include "Render/Viewport/LightCard/DisplayClusterViewportLightCardManager.h"
 #include "Render/Viewport/LightCard/DisplayClusterViewportLightCardManagerProxy.h"
 
-#include "Render/Viewport/DisplayClusterViewportProxy.h"
-#include "Render/Viewport/DisplayClusterViewportManagerViewExtension.h"
+#include "Render/Viewport/Postprocess/DisplayClusterViewportPostProcessManager.h"
 
 #include "Render/Viewport/RenderTarget/DisplayClusterRenderTargetManager.h"
 #include "Render/Viewport/RenderTarget/DisplayClusterRenderTargetResource.h"
-#include "Render/Viewport/Postprocess/DisplayClusterViewportPostProcessManager.h"
-#include "Render/Viewport/Containers/DisplayClusterViewportProxyData.h"
+#include "Render/Viewport/DisplayClusterViewportStereoscopicPass.h"
 
 #include "Misc/DisplayClusterLog.h"
 
-#include "Render/Viewport/DisplayClusterViewportStrings.h"
 #include "RHIContext.h"
 
 // Enable/Disable ClearTexture for Frame RTT
@@ -51,6 +56,7 @@ FDisplayClusterViewportManagerProxy::FDisplayClusterViewportManagerProxy(const F
 	, RenderTargetManager(InViewportManager.RenderTargetManager)
 	, PostProcessManager(InViewportManager.PostProcessManager)
 	, LightCardManagerProxy(InViewportManager.LightCardManager->LightCardManagerProxy)
+	, AutoExposure(InViewportManager.AutoExposure)
 	, ViewportManagerViewExtension(InViewportManager.GetViewportManagerViewExtension())
 { }
 
@@ -146,7 +152,6 @@ void FDisplayClusterViewportManagerProxy::ImplUpdateViewportManagerProxy_GameThr
 		](FRHICommandListImmediate& RHICmdList)
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, nDisplay_ViewportManager_UpdateViewportManagerProxy, "nDisplay_ViewportManager_UpdateViewportManagerProxy");
-		SCOPED_GPU_STAT(RHICmdList, nDisplay_ViewportManager_UpdateViewportManagerProxy);
 
 		ViewportManagerProxy->ViewportManagerViewExtension = ViewExtension;
 
@@ -175,7 +180,6 @@ void FDisplayClusterViewportManagerProxy::ImplUpdateViewportProxies_GameThread(c
 		[ProxiesData = std::move(ViewportProxiesData)](FRHICommandListImmediate& RHICmdList)
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, nDisplay_ViewportManager_UpdateViewports, "nDisplay_ViewportManager_UpdateViewports");
-		SCOPED_GPU_STAT(RHICmdList, nDisplay_ViewportManager_UpdateViewports);
 
 		// Update game on rendering thread:
 		for (FDisplayClusterViewportProxyData* ProxyDataIt : ProxiesData)
@@ -197,19 +201,21 @@ void FDisplayClusterViewportManagerProxy::ImplRenderFrame_GameThread(FViewport* 
 		[InViewportManagerProxy = SharedThis(this)](FRHICommandListImmediate& RHICmdList)
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, nDisplay_ViewportManager_RenderFrame, "nDisplay_ViewportManager_RenderFrame");
-		SCOPED_GPU_STAT(RHICmdList, nDisplay_ViewportManager_RenderFrame);
 
 		const FDisplayClusterViewportManagerProxy* ViewportManagerProxy = &InViewportManagerProxy.Get();
 
 		// Handle render setup
 		ViewportManagerProxy->PostProcessManager->HandleRenderFrameSetup_RenderThread(RHICmdList, ViewportManagerProxy);
+
+		// Collects AutoExposure (Eye Adaptation) data from the viewports
+		ViewportManagerProxy->AutoExposure->GatherMeterViewportsAutoExposureDataAndSync_RenderThread(
+			ViewportManagerProxy->ImplGetCurrentRenderFrameViewportProxies_RenderThread());
 	});
 
 	ENQUEUE_RENDER_COMMAND(DisplayClusterRenderFrame_CrossGPUTransfer)(
 		[InViewportManagerProxy = SharedThis(this), OutputViewport = InViewport](FRHICommandListImmediate& RHICmdList)
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, nDisplay_ViewportManager_CrossGPUTransfer, "nDisplay_ViewportManager_CrossGPUTransfer");
-		SCOPED_GPU_STAT(RHICmdList, nDisplay_ViewportManager_CrossGPUTransfer);
 
 		const FDisplayClusterViewportManagerProxy* ViewportManagerProxy = &InViewportManagerProxy.Get();
 
@@ -236,7 +242,6 @@ void FDisplayClusterViewportManagerProxy::ImplRenderFrame_GameThread(FViewport* 
 		[ViewportManagerProxy = SharedThis(this)](FRHICommandListImmediate& RHICmdList)
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, nDisplay_ViewportManager_UpdateDeferredResources, "nDisplay_ViewportManager_UpdateDeferredResources");
-		SCOPED_GPU_STAT(RHICmdList, nDisplay_ViewportManager_UpdateDeferredResources);
 
 		// Update viewports resources: vp/texture overlay, OCIO, blur, nummips, etc
 		ViewportManagerProxy->UpdateDeferredResources_RenderThread(RHICmdList);
@@ -246,7 +251,6 @@ void FDisplayClusterViewportManagerProxy::ImplRenderFrame_GameThread(FViewport* 
 		[InViewportManagerProxy = SharedThis(this), OutputViewport = InViewport](FRHICommandListImmediate& RHICmdList)
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, nDisplay_ViewportManager_WarpBlend, "nDisplay_ViewportManager_WarpBlend");
-		SCOPED_GPU_STAT(RHICmdList, nDisplay_ViewportManager_WarpBlend);
 
 		const FDisplayClusterViewportManagerProxy* ViewportManagerProxy = &InViewportManagerProxy.Get();
 
@@ -598,7 +602,7 @@ bool FDisplayClusterViewportManagerProxy::ImplResolveFrameTargetToBackBuffer_Ren
 		{
 			if (!bHasLoggedBackbufferStereoUnsupported)
 			{
-				UE_LOG(LogDisplayClusterRender, Error, TEXT("Backbuffer does not support stereo rendering."));
+				UE_LOGF(LogDisplayClusterRender, Error, "Backbuffer does not support stereo rendering.");
 				bHasLoggedBackbufferStereoUnsupported = 1;
 			}
 
@@ -704,13 +708,13 @@ bool FDisplayClusterViewportManagerProxy::ResolveFrameTargetToBackBuffer_RenderT
 	return false;
 }
 
-void FDisplayClusterViewportManagerProxy::ReleaseTextures_RenderThread()
+void FDisplayClusterViewportManagerProxy::ReleaseAllResources_RenderThread()
 {
 	for (const TSharedPtr<FDisplayClusterViewportProxy, ESPMode::ThreadSafe>& ViewportProxyIt : ImplGetEntireClusterViewportProxies_RenderThread())
 	{
 		if (ViewportProxyIt.IsValid())
 		{
-			ViewportProxyIt->ReleaseTextures_RenderThread();
+			ViewportProxyIt->ReleaseAllResources_RenderThread();
 		}
 	}
 }
@@ -732,10 +736,7 @@ FDisplayClusterViewportProxy* FDisplayClusterViewportManagerProxy::ImplFindViewp
 {
 	check(IsInRenderingThread());
 	
-	// ViewIndex == eSSE_MONOSCOPIC(-1) is a special case called for ISR culling math.
-	// Since nDisplay is not ISR compatible, we ignore this request. This won't be neccessary once
-	// we stop using nDisplay as a stereoscopic rendering device (IStereoRendering).
-	if (StereoViewIndex < 0)
+	if (!FDisplayClusterViewportStereoscopicPass::IsValidStereoViewIndex(StereoViewIndex))
 	{
 		return nullptr;
 	}

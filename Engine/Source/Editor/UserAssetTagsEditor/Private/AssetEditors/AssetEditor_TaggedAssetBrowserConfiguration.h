@@ -6,22 +6,26 @@
 #include "Tools/UAssetEditor.h"
 #include "AssetEditor_TaggedAssetBrowserConfiguration.generated.h"
 
+#define UE_API USERASSETTAGSEDITOR_API
+
 /**
  * 
  */
-UCLASS(Transient)
-class USERASSETTAGSEDITOR_API UAssetEditor_TaggedAssetBrowserConfiguration : public UAssetEditor
+UCLASS(MinimalAPI, Transient)
+class UAssetEditor_TaggedAssetBrowserConfiguration : public UAssetEditor
 {
 	GENERATED_BODY()
 
 public:
-	void SetObjectToEdit(UObject* InObject);
+	UE_API void SetObjectToEdit(UObject* InObject);
 
 protected:
-	virtual void GetObjectsToEdit(TArray<UObject*>& OutObjectsToEdit) override;
-	virtual TSharedPtr<FBaseAssetToolkit> CreateToolkit() override;
+	UE_API virtual void GetObjectsToEdit(TArray<UObject*>& OutObjectsToEdit) override;
+	UE_API virtual TSharedPtr<FBaseAssetToolkit> CreateToolkit() override;
 
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> ObjectToEdit;
 };
+
+#undef UE_API

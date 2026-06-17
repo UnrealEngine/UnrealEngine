@@ -2397,7 +2397,7 @@ struct FRigElement
 		: Name(NAME_None)
 		, Index(INDEX_NONE)
 	{}
-	virtual ~FRigElement() {}
+	virtual ~FRigElement() = default;
 	
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = FRigElement)
 	FName Name;
@@ -2576,6 +2576,7 @@ private:
 	friend struct FRigUnit_GetCandidates;
 	friend struct FRigUnit_DiscardMatches;
 	friend struct FRigUnit_SetDefaultMatch;
+	friend struct FRigUnit_SetDefaultMatchArray;
 };
 
 /* 

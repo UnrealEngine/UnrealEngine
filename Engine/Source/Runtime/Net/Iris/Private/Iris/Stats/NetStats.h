@@ -6,6 +6,7 @@
 #include "HAL/CriticalSection.h"
 #include "Logging/LogMacros.h"
 #include "Containers/Array.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogNetStats, Log, All);
 
@@ -94,7 +95,7 @@ private:
 		int32 ReplicatingConnectionCount = 0;
 	};
 
-	FCriticalSection CS;
+	FTransactionallySafeCriticalSection CS;
 	FStats Stats;
 };
 
@@ -195,7 +196,7 @@ public:
 	int32 GetOrCreateTypeStats(FName Name);
 
 	/** Get parent context if stats is enabled. Should not be called when in a parallel phase, as the ChildContexts should be used instead. */
-	FNetStatsContext* GetNetStatsContext() { check(!bIsInParallelPhase); return IsEnabled() ?  ParentStatsContext : nullptr; }
+	FNetStatsContext* GetNetStatsContext() { ensure(!bIsInParallelPhase); return IsEnabled() ?  ParentStatsContext : nullptr; }
 
 	/** Updated every frame based on the state of the CSVProfiler */
 	bool IsEnabled() const { return bIsEnabled; }
@@ -232,7 +233,7 @@ private:
 	FNetStatsContext* ParentStatsContext = nullptr;
 
 	/** Critical Section used to prevent multiple threads from accessing ChildStatsContext array simultaneously */
-	FCriticalSection ChildStatsContextCS;
+	FTransactionallySafeCriticalSection ChildStatsContextCS;
 
 	/** NetStatsContexts that are used by sub tasks during a parallel phase. Are accumulated to ParentStatsContext at the end of a frame. */
 	TArray<FNetStatsContext*> ChildStatsContext;

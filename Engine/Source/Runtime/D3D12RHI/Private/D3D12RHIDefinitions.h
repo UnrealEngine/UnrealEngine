@@ -15,7 +15,6 @@
 #define RESIDENCY_PIPELINE_DEPTH	6
 
 #define DEBUG_RESOURCE_STATES	0
-#define DX12_RESOURCE_NAME_TO_LOG	""
 
 // Useful for debugging. Only flushes the default context though.
 #define D3D12RHI_IDLE_AFTER_EVERY_GPU_EVENT 0
@@ -46,10 +45,20 @@
 
 #define D3D12RHI_SUPPORTS_LEGACY_BARRIERS (D3D12RHI_ALLOW_LEGACY_BARRIERS)
 
+#ifndef D3D12RHI_BARRIER_LOGGING
+	#define D3D12RHI_BARRIER_LOGGING !(UE_BUILD_SHIPPING)
+#endif
+
 #if D3D12_MAX_DEVICE_INTERFACE >= 12
 	#define D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV 1
 #else
 	#define D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV 0
+#endif
+
+#if WITH_NVAPI && (D3D12_MAX_DEVICE_INTERFACE >= 5) && D3D12_RHI_RAYTRACING && !UE_BUILD_SHIPPING
+	#define WITH_NVAPI_RAYTRACING_VALIDATION 1
+#else
+	#define WITH_NVAPI_RAYTRACING_VALIDATION 0
 #endif
 
 // This value controls how many root constant buffers can be used per shader stage in a root signature.

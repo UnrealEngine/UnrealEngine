@@ -5,14 +5,11 @@
 #include "UbaProcessHandle.h"
 #include "UbaStats.h"
 
-#if PLATFORM_WINDOWS
-#include <tlhelp32.h>
-#include <psapi.h>
-#endif
-
 namespace uba
 {
 	constexpr u64 TraceMessageMaxSize = 256 * 1024;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	Trace::Trace(LogWriter& logWriter)
 	:	m_logger(logWriter)
@@ -86,7 +83,7 @@ namespace uba
 
 	void Trace::StartThread()
 	{
-		m_threadEvent.Create(true);
+		m_threadEvent.Create(EventResetType_Manual);
 		m_thread.Start([this]() { ThreadLoop(); return 0; }, TC("UbaTraceLoop"));
 	}
 
@@ -106,16 +103,22 @@ namespace uba
 	bool Trace::StartWrite(const tchar* namedTrace, u64 traceMemCapacity, const tchar* channelName)
 	{
 		m_memoryCapacity = traceMemCapacity;
-		m_memoryHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, m_memoryCapacity, namedTrace, TC("Trace"));
+		const tchar* mappingName = namedTrace;
+		#if !PLATFORM_WINDOWS
+		mappingName = nullptr;
+		#endif
+		m_memoryHandle = FileMapping_Create(m_logger, PAGE_READWRITE|SEC_RESERVE, m_memoryCapacity, mappingName, TC("Trace"));
 		if (!m_memoryHandle.IsValid())
 			return false;
 		if (GetLastError() != ERROR_ALREADY_EXISTS)
-			m_memoryBegin = MapViewOfFile(m_logger, m_memoryHandle, FILE_MAP_WRITE, 0, m_memoryCapacity);
+		{
+			m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_WRITE, 0, m_memoryCapacity);
+		}
 
 		if (!m_memoryBegin)
 		{
 			m_logger.Warning(TC("Failed to map view of trace mapping '%s' (%s)"), namedTrace, LastErrorToText().data);
-			CloseFileMapping(m_logger, m_memoryHandle, TC("Trace"));
+			FileMapping_Close(m_logger, m_memoryHandle, TC("Trace"));
 			m_memoryHandle = {};
 			return false;
 		}
@@ -139,6 +142,12 @@ namespace uba
 
 		if (namedTrace)
 		{
+			#if !PLATFORM_WINDOWS
+			StringBuffer<64> uidName;
+			GetMappingHandleName(uidName, m_memoryHandle.internal);
+			namedTrace = uidName.data;
+			#endif
+
 			m_namedTrace = namedTrace;
 			if (channelName && *channelName && m_channel.Init(channelName))
 				m_channel.Write(namedTrace);
@@ -299,12 +308,12 @@ namespace uba
 	{
 		if (m_memoryBegin)
 		{
-			UnmapViewOfFile(m_logger, m_memoryBegin, m_memoryCapacity, TC("Trace"));
+			FileMapping_Unmap(m_logger, m_memoryBegin, m_memoryCapacity, TC("Trace"));
 			m_memoryBegin = nullptr;
 		}
 		if (m_memoryHandle.IsValid())
 		{
-			CloseFileMapping(m_logger, m_memoryHandle, TC("Trace"));
+			FileMapping_Close(m_logger, m_memoryHandle, TC("Trace"));
 			m_memoryHandle = {};
 		}
 	}
@@ -318,8 +327,11 @@ namespace uba
 		if (m_memoryCommitted >= committedMemoryNeeded)
 			return true;
 
-		if (MapViewCommit(m_memoryBegin + m_memoryCommitted, committedMemoryNeeded - m_memoryCommitted))
+		void* address = m_memoryBegin + m_memoryCommitted;
+		u64 toCommit = committedMemoryNeeded - m_memoryCommitted;
+		if (FileMapping_Commit(m_logger, address, toCommit))
 		{
+			LockMemory(m_logger, address, toCommit, TC("Trace"));
 			m_memoryCommitted = committedMemoryNeeded;
 			return true;
 		}
@@ -423,12 +435,13 @@ namespace uba
 		writer.WriteLongString(breadcrumbs, 20);
 	}
 
-	void Trace::ProcessEnvironmentUpdated(u32 processId, StringView reason, const u8* data, u64 dataSize, StringView breadcrumbs)
+	void Trace::ProcessEnvironmentUpdated(u32 processId, StringView reason, u32 prevExitCode, const u8* prevStats, u64 prevStatsSize, StringView breadcrumbs)
 	{
 		BEGIN_TRACE_ENTRY(ProcessEnvironmentUpdated);
 		writer.WriteU32(processId);
 		writer.WriteString(reason);
-		writer.WriteBytes(data, dataSize);
+		//writer.WriteU32(prevExitCode); // TODO: Add this on next trace version update
+		writer.WriteBytes(prevStats, prevStatsSize);
 		writer.WriteLongString(breadcrumbs, 20);
 	}
 
@@ -475,6 +488,13 @@ namespace uba
 		writer.WriteU32(processId);
 		writer.WriteLongString(breadcrumbs, 20);
 		writer.WriteBool(deleteOld);
+	}
+
+	void Trace::ProcessRace(u32 processId, u32 remoteProcess)
+	{
+		BEGIN_TRACE_ENTRY(ProcessRace);
+		writer.WriteU32(processId);
+		writer.WriteU32(remoteProcess);
 	}
 
 	void Trace::ProxyCreated(u32 clientId, const tchar* proxyName)
@@ -590,6 +610,19 @@ namespace uba
 		writer.WriteString(statusLink);
 	}
 
+	u32 Trace::StringAdd(StringView string)
+	{
+		return AddString(string);
+	}
+
+	void Trace::StatusUpdate2(u32 statusRow, u32 statusColumn, u32 stringId)
+	{
+		BEGIN_TRACE_ENTRY(StatusUpdate2);
+		writer.Write7BitEncoded(statusRow);
+		writer.Write7BitEncoded(statusColumn);
+		writer.Write7BitEncoded(stringId);
+	}
+
 	void Trace::DriveUpdate(const tchar drive, u8 busyPercent, u32 readCount, u64 readBytes, u32 writeCount, u64 writeBytes)
 	{
 		BEGIN_TRACE_ENTRY_NOTIME(DriveUpdate);
@@ -612,10 +645,12 @@ namespace uba
 		writer.WriteBool(spawnPaused);
 	}
 
-	void Trace::SchedulerKillProcess(u32 processId)
+	void Trace::SchedulerKillProcess(u32 processId, StringView reason)
 	{
+		u32 stringIndex = AddString(reason);
 		BEGIN_TRACE_ENTRY(SchedulerKillProcess);
 		writer.WriteU32(processId);
+		writer.Write7BitEncoded(stringIndex);
 	}
 
 	void Trace::CacheBeginFetch(u32 fetchId, const tchar* description)
@@ -676,161 +711,16 @@ namespace uba
 		writer.WriteBool(success);
 	}
 
-	TraceChannel::TraceChannel(Logger& logger) : m_logger(logger)
+	void Trace::TableUpdate(u32 name, u32 rowCharWidth, u32 rowMaxCount, const u32* items, u32 itemCount)
 	{
+		BEGIN_TRACE_ENTRY(TableUpdate);
+		writer.Write7BitEncoded(name);
+		writer.Write7BitEncoded(rowCharWidth);
+		writer.Write7BitEncoded(rowMaxCount);
+		writer.Write7BitEncoded(itemCount);
+		for (u32 i=0; i!=itemCount; ++i)
+			writer.Write7BitEncoded(items[i]);
 	}
 
-	bool TraceChannel::Init(const tchar* channelName)
-	{
-		#if PLATFORM_WINDOWS
-		StringBuffer<245> channelMutex;
-		channelMutex.Append(TCV("Uba")).Append(channelName).Append(TCV("Channel"));
-		m_memHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, 256, channelName, TC("TraceChannel"));
-		if (!m_memHandle.IsValid())
-		{
-			m_logger.Error(TC("Failed to create file mapping %s for trace channel (%s)"), channelName, LastErrorToText().data);
-			return false;
-		}
-		bool isCreator = GetLastError() != ERROR_ALREADY_EXISTS;
-
-		auto mhg = MakeGuard([&]() { CloseFileMapping(m_logger, m_memHandle, TC("TraceChannel")); m_memHandle = {}; });
-
-		m_mem = MapViewOfFile(m_logger, m_memHandle, FILE_MAP_WRITE, 0, 256);
-		if (!m_mem)
-		{
-			m_logger.Error(TC("Failed to map file mapping for uba trace channel"));
-			return false;
-		}
-
-		if (isCreator)
-			*(tchar*)m_mem = 0;
-
-		auto mg = MakeGuard([&]() { UnmapViewOfFile(m_logger, m_mem, 256, channelMutex.data); m_mem = nullptr; });
-
-		channelMutex.Append(channelName).Append(TCV("Mutex"));
-		m_mutex = CreateMutexW(false, channelMutex.data);
-		if (m_mutex == InvalidMutexHandle)
-			return false;
-
-		mg.Cancel();
-		mhg.Cancel();
-		#endif
-		return true;
-	}
-
-	void TraceChannel::Deinit()
-	{
-		#if PLATFORM_WINDOWS
-		if (m_mem)
-			UnmapViewOfFile(m_logger, m_mem, 256, TC("TraceChannel"));
-		if (m_memHandle.IsValid())
-			CloseFileMapping(m_logger, m_memHandle, TC("TraceChannel"));
-		if (m_mutex != InvalidMutexHandle)
-			CloseMutex(m_mutex);
-		m_mem = nullptr;
-		m_memHandle = {};
-		m_mutex = InvalidMutexHandle;
-		#endif
-	}
-
-	TraceChannel::~TraceChannel()
-	{
-		Deinit();
-	}
-
-	bool TraceChannel::Write(const tchar* traceName, const tchar* ifMatching)
-	{
-		#if PLATFORM_WINDOWS
-		WaitForSingleObject((HANDLE)m_mutex, INFINITE);
-		auto g = MakeGuard([this]() { ReleaseMutex(m_mutex); });
-		if (ifMatching)
-			if (!Equals((tchar*)m_mem, ifMatching))
-				return true;
-		TStrcpy_s((tchar*)m_mem, 256, traceName);
-		#endif
-		return true;
-	}
-
-	bool TraceChannel::Read(StringBufferBase& outTraceName)
-	{
-		#if PLATFORM_WINDOWS
-		WaitForSingleObject((HANDLE)m_mutex, INFINITE);
-		outTraceName.Append((tchar*)m_mem);
-		ReleaseMutex(m_mutex);
-		#endif
-		return true;
-	}
-
-	bool TraceChannel::IsInitialized()
-	{
-		return m_mutex != InvalidMutexHandle;
-	}
-
-	static OwnerInfo InternalGetOwnerInfo()
-	{
-		static tchar buffer[260];
-		*buffer = 0;
-
-		OwnerInfo info { buffer, 0 };
-
-		StringBuffer<32> ownerPidStr;
-		ownerPidStr.count = GetEnvironmentVariableW(TC("UBA_OWNER_PID"), ownerPidStr.data, ownerPidStr.capacity);
-		if (ownerPidStr.count)
-		{
-			GetEnvironmentVariableW(TC("UBA_OWNER_ID"), buffer, sizeof_array(buffer));
-			ownerPidStr.Parse(info.pid);
-			return info;
-		}
-
-		#if PLATFORM_WINDOWS
-		HANDLE snapshotHandle = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-		if (snapshotHandle == INVALID_HANDLE_VALUE)
-			return info;
-
-		PROCESSENTRY32 pe = { 0 };
-		pe.dwSize = sizeof(PROCESSENTRY32);
-		UnorderedMap<u32, u32> pidToParent;
-		if (Process32First(snapshotHandle, &pe))
-		{
-			do
-			{
-				pidToParent[pe.th32ProcessID] = pe.th32ParentProcessID;
-			}
-			while (Process32Next(snapshotHandle, &pe));
-		}
-		CloseHandle(snapshotHandle);
-
-		u32 pid = ::GetCurrentProcessId();
-		while (true)
-		{
-			auto findIt = pidToParent.find(pid);
-			if (findIt == pidToParent.end())
-				break;
-			pid = findIt->second;
-			pidToParent.erase(findIt);
-
-			HANDLE parentHandle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid);
-			if (parentHandle == NULL)
-				break;
-			tchar moduleName[260];
-			DWORD len = GetModuleFileNameExW(parentHandle, 0, moduleName, MAX_PATH);
-			CloseHandle(parentHandle);
-			if (!len)
-				break;
-			if (!Contains(moduleName, L"devenv.exe"))
-				continue;
-			TStrcpy_s(buffer, MAX_PATH, L"vs");
-			info.pid = pid;
-			break;
-		}
-		#endif
-
-		return info;
-	}
-
-	const OwnerInfo& GetOwnerInfo()
-	{
-		static OwnerInfo info = InternalGetOwnerInfo();
-		return info;
-	}
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

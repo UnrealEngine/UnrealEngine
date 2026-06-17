@@ -96,8 +96,7 @@ private:
 
 	void OnVMScriptCompiled(UNiagaraScript* InScript, const FGuid& ScriptVersion);
 
-	void OnHierarchyChanged();
-	void OnHierarchyPropertiesChanged();
+	void OnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload);
 	
 	/** Spawns the tab with the update graph inside */
 	TSharedRef<SDockTab> SpawnTabNodeGraph(const FSpawnTabArgs& Args);

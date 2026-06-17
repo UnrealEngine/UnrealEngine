@@ -2,6 +2,7 @@
 
 namespace UnrealBuildTool.Rules
 {
+	[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 	public class UndoHistoryEditor : ModuleRules
 	{
 		public UndoHistoryEditor(ReadOnlyTargetRules Target) : base(Target)

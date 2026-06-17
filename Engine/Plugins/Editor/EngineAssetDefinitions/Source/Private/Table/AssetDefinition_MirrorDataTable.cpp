@@ -24,7 +24,7 @@ namespace MenuExtension_MirrorDataTable
 		FScopedTransaction Transaction(LOCTEXT("MirrorDataTable_FindReplace", "Update using Find Replace"));
 		for (UMirrorDataTable* MirrorDataTable : CBContext->LoadSelectedObjects<UMirrorDataTable>())
 		{
-			MirrorDataTable->FindReplaceMirroredNames(); 
+			MirrorDataTable->UpdateFromFindReplaceExpressions(UMirrorDataTable::FFindReplaceOptions::UpdateExisting().WithNotification()); 
 		}
 	}
 
@@ -40,7 +40,7 @@ namespace MenuExtension_MirrorDataTable
 						const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection);
 						{
 							const TAttribute<FText> Label = LOCTEXT("MirrorDataTable_FindReplace", "Update using Find Replace");
-							const TAttribute<FText> ToolTip = LOCTEXT("MirrorDataTable_FindReplaceTooltip", "Run find replace on all items, adding any new entries based on updated strings");
+							const TAttribute<FText> ToolTip = LOCTEXT("MirrorDataTable_FindReplaceTooltip", "Updates existing mirror pairs and disables stale ones. Missing entries are not added.");
 							const FSlateIcon Icon = FSlateIcon();
 
 							FToolUIAction UIAction;

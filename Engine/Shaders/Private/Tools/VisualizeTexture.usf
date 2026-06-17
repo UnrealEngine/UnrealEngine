@@ -150,9 +150,7 @@ void VisualizeTexturePS(
 		if (InputValueMapping == INPUT_MAPPING_DEPTH)
 		{
 			// current z buffer is negated (1 is near, 0 is far)
-#if HAS_INVERTED_Z_BUFFER
 			Depth = 1 - Depth;
-#endif
 
 #if FEATURE_LEVEL >= FEATURE_LEVEL_SM4
 			// map depth to nice colors

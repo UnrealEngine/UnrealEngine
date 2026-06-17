@@ -20,6 +20,7 @@
 #include "Misc/OutputDeviceConsole.h"
 #include "UnrealEngine.h"
 #include "UnrealEdMisc.h"
+#include "Selection.h"
 #include "EditorModes.h"
 #include "Framework/Application/SlateApplication.h"
 #include "DesktopPlatformModule.h"
@@ -34,7 +35,10 @@
 
 #include "GameProjectGenerationModule.h"
 
+#include "ActorFolders/TypedElements/ActorFolderTypedElementInterfaces.h"
+#include "ActorFolders/TypedElements/ActorFolderTypedElementSupport.h"
 #include "EditorActorFolders.h"
+#include "Elements/Framework/TypedElementRegistry.h"
 
 #include "IVREditorModule.h"
 
@@ -48,12 +52,85 @@ DEFINE_LOG_CATEGORY_STATIC(LogUnrealEd, Log, All);
 namespace Internal
 {
 	static TSharedPtr<FEditorModeTools> EditorModeToolsSingleton;
-};
+	class FLevelEditorModeTools : public FEditorModeTools
+	{
+	public:
+		FLevelEditorModeTools()
+		{
+			DefaultModeIDs = { FBuiltinEditorModes::EM_Default };
+			USelection::SelectNoneEvent.AddRaw(this, &FLevelEditorModeTools::OnEditorSelectNone);
+			USelection::SelectionChangedEvent.AddRaw(this, &FLevelEditorModeTools::OnEditorSelectionChanged);
+			USelection::SelectObjectEvent.AddRaw(this, &FLevelEditorModeTools::OnEditorSelectionChanged);
+		}
+		virtual ~FLevelEditorModeTools()
+		{
+			if (UObjectInitialized())
+			{
+				USelection::SelectObjectEvent.RemoveAll(this);
+				USelection::SelectionChangedEvent.RemoveAll(this);
+				USelection::SelectNoneEvent.RemoveAll(this);
+			}
+		}
+	private:
+		void OnEditorSelectionChanged(UObject* NewSelection)
+		{
+			if (NewSelection == GetSelectedActors())
+			{
+				// when actors are selected check if there is at least one component selected and cache that off
+				// Editor modes use this primarily to determine of transform gizmos should be drawn.  
+				// Performing this check each frame with lots of actors is expensive so only do this when selection changes
+				bSelectionHasSceneComponent = false;
+				for (FSelectionIterator It(*GetSelectedActors()); It; ++It)
+				{
+					AActor* Actor = Cast<AActor>(*It);
+					if (Actor != nullptr && Actor->FindComponentByClass<USceneComponent>() != nullptr)
+					{
+						bSelectionHasSceneComponent = true;
+						break;
+					}
+				}
 
-bool GLevelEditorModeToolsIsValid()
-{
-	return Internal::EditorModeToolsSingleton.IsValid();
-}
+			}
+			else
+			{
+				// If selecting an actor, move the pivot location.
+				AActor* Actor = Cast<AActor>(NewSelection);
+				if (Actor != nullptr)
+				{
+					if (Actor->IsSelected())
+					{
+						SetPivotLocation(Actor->GetActorLocation(), false);
+
+						// If this actor wasn't part of the original selection set during pie/sie, clear it now
+						if (GEditor->ActorsThatWereSelected.Num() > 0)
+						{
+							AActor* EditorActor = EditorUtilities::GetEditorWorldCounterpartActor(Actor);
+							if (!EditorActor || !GEditor->ActorsThatWereSelected.Contains(EditorActor))
+							{
+								GEditor->ActorsThatWereSelected.Empty();
+							}
+						}
+					}
+					else if (GEditor->ActorsThatWereSelected.Num() > 0)
+					{
+						// Clear the selection set
+						GEditor->ActorsThatWereSelected.Empty();
+					}
+				}
+			}
+
+			for (const auto& Pair : FEditorModeRegistry::Get().GetFactoryMap())
+			{
+				Pair.Value->OnSelectionChanged(*this, NewSelection);
+			}
+		}
+		void OnEditorSelectNone()
+		{
+			GEditor->SelectNone(false, true);
+			GEditor->ActorsThatWereSelected.Empty();
+		}
+	};
+};
 
 // @todo: Can remove after permanent switch to new style
 namespace UE::Editor::ContentBrowser
@@ -118,7 +195,7 @@ FEditorModeTools& GLevelEditorModeTools()
 	checkf(!IsRunningCommandlet(), TEXT("The global mode manager should not be created or accessed in a commandlet environment. Check that your mode or module is not accessing the global mode tools or that scriptable features of modes have been moved to subsystems."));
 	if (!ensureMsgf(Internal::EditorModeToolsSingleton.IsValid(), TEXT("The level editor is not started up yet. If you need to access the global mode manager early in the startup phase, please use FLevelEditorModule::OnLevelEditorCreated to gate the access.")))
 	{
-		Internal::EditorModeToolsSingleton = MakeShared<FEditorModeTools>();
+		Internal::EditorModeToolsSingleton = MakeShared<Internal::FLevelEditorModeTools>();
 	}
 	return *Internal::EditorModeToolsSingleton.Get();
 }
@@ -185,9 +262,22 @@ int32 EditorInit( IEngineLoop& EngineLoop )
 
 	// Set up the actor folders singleton
 	FActorFolders::Get();
+	
+	// Register the typed elements interfaces for actor folders
+	{
+		using namespace UE::Editor::ActorFolders;
+		if (UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance())
+		{
+			Registry->RegisterElementType<FActorFolderElementData, true>(NAME_ActorFolder);
+			Registry->RegisterElementInterface<ITypedElementSelectionInterface>(NAME_ActorFolder, NewObject<UActorFolderElementSelectionInterface>());
+			Registry->RegisterElementInterface<ITedsTypedElementBridgeInterface>(NAME_ActorFolder, NewObject<UActorFolderTypedElementBridgeInterface>());
+			Registry->RegisterElementInterface<ITypedElementWorldInterface>(NAME_ActorFolder, NewObject<UActorFolderElementWorldInterface>());
+		}
+	}
+	
 	if (!Internal::EditorModeToolsSingleton.IsValid())
 	{
-		Internal::EditorModeToolsSingleton = MakeShared<FEditorModeTools>();
+		Internal::EditorModeToolsSingleton = MakeShared<Internal::FLevelEditorModeTools>();
 	}
 
 	// Initialize the misc editor

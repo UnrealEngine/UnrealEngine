@@ -21,6 +21,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/TextProperty.h"
 #include "UObject/CoreRedirects.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/UnrealType.h"
 #include "Async/EventCount.h"
@@ -2398,6 +2399,10 @@ void PythonizeValueImpl(const FProperty* InProp, const void* InPropValue, const 
 		{
 			OutPythonDefaultValue += TEXT("None");
 		}
+		else if (const FOptionalProperty* OptionalProp = CastField<const FOptionalProperty>(InProp))
+		{
+			OutPythonDefaultValue += TEXT("None");
+		}
 		else if (const FStructProperty* StructProp = CastField<const FStructProperty>(InProp))
 		{
 			PythonizeStructValueImpl(StructProp->Struct, PropArrValue, InFlags, OutPythonDefaultValue);
@@ -3398,6 +3403,10 @@ FString GetPropertyTypePythonName(const FProperty* InProp, const bool InIncludeU
 		return (EnumHasAnyFlags(InPythonizeFlags, EPythonizeFlags::WithOptionalType))
 			? FString::Printf(TEXT("Optional[%s%s]"), UnrealNamespace, *GetClassPythonName(InterfaceProp->InterfaceClass)) // None can be assigned to Interface.
 			: FString::Printf(TEXT("%s%s"), UnrealNamespace, *GetClassPythonName(InterfaceProp->InterfaceClass));
+	}
+	if (const FOptionalProperty* OptionalProperty = CastField<const FOptionalProperty>(InProp))
+	{
+		return FString::Printf(TEXT("Optional[%s]"), *GetPropertyTypePythonName(OptionalProperty->GetValueProperty(), InIncludeUnrealNamespace, InIsForDocString, InPythonizeFlags));
 	}
 	if (const FStructProperty* StructProp = CastField<const FStructProperty>(InProp))
 	{

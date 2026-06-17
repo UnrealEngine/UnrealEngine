@@ -39,7 +39,7 @@ public:
 
 	const TArray<FTransform>& GetGlobalPose() const
 	{
-		return LocalPose;
+		return GlobalPose;
 	}
 
 	void CopyBonesFrom(const FCompactPose& InPose)
@@ -107,7 +107,7 @@ protected:
 		FRigLocalAndGlobalDirtyState* DirtyState;
 	};
 
-	TArray<int32> ParentPoseIndices;
+	TArray<FCompactPoseBoneIndex> ParentPoseIndices;
 	TArray<bool> RequiresHierarchyForSpaceConversion;
 	TArray<FTransform> LocalPose;
 	TArray<FTransform> GlobalPose;

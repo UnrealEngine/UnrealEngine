@@ -86,8 +86,7 @@ bool FNiagaraEmitterViewModel::Initialize(const FVersionedNiagaraEmitter& InEmit
 	SetEmitter(InEmitter);
 	SetSimulation(InSimulation);
 	SummaryViewHierarchyViewModel->Initialize(AsShared());
-	SummaryViewHierarchyViewModel->OnHierarchyChanged().AddSP(this, &FNiagaraEmitterViewModel::OnSummaryViewHierarchyChanged);
-	SummaryViewHierarchyViewModel->OnHierarchyPropertiesChanged().AddSP(this, &FNiagaraEmitterViewModel::OnSummaryViewHierarchyChanged);
+	SummaryViewHierarchyViewModel->GetOnHierarchyChangedDelegate().AddSP(this, &FNiagaraEmitterViewModel::OnSummaryViewHierarchyChanged);
 	GetEditorData().OnSummaryViewStateChanged().AddSP(this, &FNiagaraEmitterViewModel::UpdateSelectionOnSummaryViewStateChanged);
 	return true;
 }
@@ -95,8 +94,7 @@ bool FNiagaraEmitterViewModel::Initialize(const FVersionedNiagaraEmitter& InEmit
 void FNiagaraEmitterViewModel::Reset()
 {
 	SetEmitter(FVersionedNiagaraEmitter());
-	SummaryViewHierarchyViewModel->OnHierarchyChanged().RemoveAll(this);
-	SummaryViewHierarchyViewModel->OnHierarchyPropertiesChanged().RemoveAll(this);
+	SummaryViewHierarchyViewModel->GetOnHierarchyChangedDelegate().RemoveAll(this);
 	SetSimulation(nullptr);
 }
 
@@ -110,7 +108,7 @@ FNiagaraEmitterViewModel::~FNiagaraEmitterViewModel()
 	Cleanup();
 	UnregisterViewModelWithMap(RegisteredHandle);
 
-	//UE_LOG(LogNiagaraEditor, Warning, TEXT("Deleting Emitter view model %p"), this);
+	//UE_LOGF(LogNiagaraEditor, Warning, "Deleting Emitter view model %p", this);
 }
 
 void FNiagaraEmitterViewModel::SetEmitter(FVersionedNiagaraEmitter InEmitter)
@@ -449,7 +447,7 @@ void FNiagaraEmitterViewModel::OnVMCompiled(FVersionedNiagaraEmitter InEmitter)
 
 				for (int32 i = 0; i < Scripts.Num(); i++)
 				{
-					if (Scripts[i] != nullptr && CompileStatuses.Num() > i && CompileErrors.Num() > i && GPUScript->ContainsUsage(Scripts[i]->Usage))
+					if (CompileStatuses.Num() > i && CompileErrors.Num() > i && Scripts[i] != nullptr && GPUScript->ContainsUsage(Scripts[i]->Usage))
 					{
 						const TArray<FString>& NewErrors = ShaderScript->GetCompileErrors();
 						bool bErrors = false;
@@ -623,7 +621,7 @@ void FNiagaraEmitterViewModel::OnEmitterPropertiesChanged()
 	}
 }
 
-void FNiagaraEmitterViewModel::OnSummaryViewHierarchyChanged()
+void FNiagaraEmitterViewModel::OnSummaryViewHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload)
 {
 	GetEditorData().OnPersistentDataChanged().Broadcast();
 }

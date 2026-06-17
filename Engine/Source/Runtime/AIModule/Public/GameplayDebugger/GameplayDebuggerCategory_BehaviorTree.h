@@ -30,6 +30,20 @@ protected:
 		void Serialize(FArchive& Ar);
 	};
 	FRepData DataPack;
+
+private:
+
+	/** Bound on Shift- decrease the blackboard display starting index */
+	void ScrollUp();
+
+	/** Bound on Shift+ increase the blackboard display starting index */
+	void ScrollDown();
+
+	/** Current blackboard display starting index */
+	int32 DisplayStartingIndex = 0;
+
+	/** Offset used to move up or down the paging */
+	static constexpr int32 PagingOffset = 5;
 };
 
 #endif // WITH_GAMEPLAY_DEBUGGER_MENU

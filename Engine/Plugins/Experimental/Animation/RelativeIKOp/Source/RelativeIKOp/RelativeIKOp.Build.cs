@@ -40,12 +40,17 @@ namespace UnrealBuildTool.Rules
 				"CoreUObject",
 				"Engine",
 				"AnimationCore",
+				"GeometryCore",
+				"DynamicMesh",
+				"MeshConversion",
 				"MeshDescription",
 				"StaticMeshDescription",
 				"SkeletalMeshDescription",
 				"Renderer",
 				"IKRig",
-				"RelativeBodyAnimInfo"
+				"RelativeBodyAnimInfo",
+				"BodyIntersectIKOp",
+				"Eigen"
 				}
 				);
 

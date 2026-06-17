@@ -7,6 +7,10 @@
 #include "Engine/World.h"
 #include "Misc/ScopeLock.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TaskSyncManager)
 
 DEFINE_LOG_CATEGORY_STATIC(LogTaskSync, Log, All);
@@ -968,6 +972,10 @@ FTaskSyncManager::FTaskSyncManager()
 	{
 		GEngine->OnWorldContextDestroyed().AddRaw(this, &FTaskSyncManager::OnWorldContextRemove);
 	}
+	FWorldDelegates::OnPostWorldInitialization.AddRaw(this, &FTaskSyncManager::OnPostWorldInitialization);
+#if WITH_EDITOR	
+	FEditorDelegates::EndPIE.AddRaw(this, &FTaskSyncManager::EndPIE);
+#endif
 }
 
 FTaskSyncManager::~FTaskSyncManager()
@@ -976,6 +984,10 @@ FTaskSyncManager::~FTaskSyncManager()
 	{
 		GEngine->OnWorldContextDestroyed().RemoveAll(this);
 	}
+	FWorldDelegates::OnPostWorldInitialization.RemoveAll(this);
+#if WITH_EDITOR	
+	FEditorDelegates::EndPIE.RemoveAll(this);
+#endif
 }
 
 void FTaskSyncManager::RegisterSyncPointInternal(const FSyncPointDescription& InDescription)
@@ -1025,7 +1037,7 @@ void FTaskSyncManager::ReloadRegisteredData()
 		if (SyncPoint.EventType == ESyncPointEventType::Invalid || SyncPoint.ActivationRules == ESyncPointActivationRules::Invalid || !SyncPoint.IsValid())
 		{
 			// Only error outside the editor as this can happen while modifying the project settings
-			UE_CLOG(!GIsEditor, LogTaskSync, Error, TEXT("Cannot register invalid sync point %s from project settings!"), *SyncPoint.RegisteredName.ToString());
+			UE_CLOGF(!GIsEditor, LogTaskSync, Error, "Cannot register invalid sync point %ls from project settings!", *SyncPoint.RegisteredName.ToString());
 
 			continue;
 		}
@@ -1071,12 +1083,12 @@ bool FTaskSyncManager::RegisterNewSyncPoint(const FSyncPointDescription& NewDesc
 		}
 		else
 		{
-			UE_LOG(LogTaskSync, Error, TEXT("Cannot register sync point %s from source %s as it already exists!"), *NewDescription.RegisteredName.ToString(), *NewDescription.SourceName.ToString());
+			UE_LOGF(LogTaskSync, Error, "Cannot register sync point %ls from source %ls as it already exists!", *NewDescription.RegisteredName.ToString(), *NewDescription.SourceName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogTaskSync, Error, TEXT("Cannot register invalid sync point description %s from source %s!"), *NewDescription.RegisteredName.ToString(), *NewDescription.SourceName.ToString());
+		UE_LOGF(LogTaskSync, Error, "Cannot register invalid sync point description %ls from source %ls!", *NewDescription.RegisteredName.ToString(), *NewDescription.SourceName.ToString());
 	}
 
 	return false;
@@ -1092,7 +1104,7 @@ bool FTaskSyncManager::UnregisterSyncPoint(FName RegisteredName, FName SourceNam
 
 		if (!FoundId)
 		{
-			UE_LOG(LogTaskSync, Error, TEXT("Cannot unregister sync point %s from source %s as it does not exist!"), *RegisteredName.ToString(), *SourceName.ToString());
+			UE_LOGF(LogTaskSync, Error, "Cannot unregister sync point %ls from source %ls as it does not exist!", *RegisteredName.ToString(), *SourceName.ToString());
 			return false;
 		}
 		else
@@ -1101,26 +1113,32 @@ bool FTaskSyncManager::UnregisterSyncPoint(FName RegisteredName, FName SourceNam
 			{
 				if (FoundData->RegisteredPoint.SourceName == SourceName)
 				{
-					// TODO clear out active batch map properly
+					for (FBatchData& BatchData : BatchList)
+					{
+						DestroySyncPointIfValid(BatchData, *FoundId);
+					}
+
 					RegisteredDataMap.Remove(*FoundId);
 					RegisteredNameMap.Remove(RegisteredName);
 				}
 				else
 				{
-					UE_LOG(LogTaskSync, Error, TEXT("Cannot unregister sync point %s from source %s as it was added by source %s!"), *RegisteredName.ToString(), *SourceName.ToString(), *FoundData->RegisteredPoint.SourceName.ToString());
+					UE_LOGF(LogTaskSync, Error, "Cannot unregister sync point %ls from source %ls as it was added by source %ls!", *RegisteredName.ToString(), *SourceName.ToString(), *FoundData->RegisteredPoint.SourceName.ToString());
+
+					return false;
 				}
 
 				return true;
 			}
 			else
 			{
-				UE_LOG(LogTaskSync, Error, TEXT("Cannot unregister sync point %s from source %s as it does not exist!"), *RegisteredName.ToString(), *SourceName.ToString());
+				UE_LOGF(LogTaskSync, Error, "Cannot unregister sync point %ls from source %ls as it does not exist!", *RegisteredName.ToString(), *SourceName.ToString());
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogTaskSync, Error, TEXT("Cannot unregister invalid sync point %s from source %s!"), *RegisteredName.ToString(), *SourceName.ToString());
+		UE_LOGF(LogTaskSync, Error, "Cannot unregister invalid sync point %ls from source %ls!", *RegisteredName.ToString(), *SourceName.ToString());
 	}
 
 	return false;
@@ -1256,7 +1274,7 @@ FActiveSyncPoint* FTaskSyncManager::GetOrCreateSyncPoint(FBatchData& BatchData, 
 			NewTickFunction->bHighPriority = false;
 			break;
 		default:
-			ensureMsgf(0, TEXT("Invalid event type %d on sync point %s!"), Description.EventType, *Description.RegisteredName.ToString());
+			ensureMsgf(0, TEXT("Invalid event type %d on sync point %s!"), EnumToUnderlyingType(Description.EventType), *Description.RegisteredName.ToString());
 		}
 
 		switch (Description.ActivationRules)
@@ -1270,13 +1288,36 @@ FActiveSyncPoint* FTaskSyncManager::GetOrCreateSyncPoint(FBatchData& BatchData, 
 			NewTickFunction->bDispatchManually = true;
 			break;
 		default:
-			ensureMsgf(0, TEXT("Invalid activation rules %d on sync point %s!"), Description.ActivationRules, *Description.RegisteredName.ToString());
+			ensureMsgf(0, TEXT("Invalid activation rules %d on sync point %s!"), EnumToUnderlyingType(Description.ActivationRules), *Description.RegisteredName.ToString());
 		}
 
 		FoundData = &BatchData.SyncPointData.Add(SyncData.RegisteredId, MoveTemp(NewTickFunction));
 	}
 
 	return &FoundData->Get();
+}
+
+bool FTaskSyncManager::DestroySyncPointIfValid(FBatchData& BatchData, FSyncPointId::FInternalId SyncId)
+{
+	TSharedRef<FActiveSyncPoint>* FoundData = BatchData.SyncPointData.Find(SyncId);
+
+	if (FoundData)
+	{
+		// Unregister the tick function which will stop it from ticking if it's still pending
+		(*FoundData)->UnRegisterTickFunction();
+
+		if (IsTicking() && FWorldContextId(CurrentTickWorld) == BatchData.WorldContext)
+		{
+			// If we're currently ticking, we need to keep this alive for a frame
+			BatchData.SyncPointsToDelete.Add(FoundData->ToSharedPtr());
+		}
+
+		// Remove the shared ptr. If this is the only thing keeping it alive, this will destroy it immediately
+		BatchData.SyncPointData.Remove(SyncId);
+
+		return true;
+	}
+	return false;
 }
 
 FActiveSyncPoint* FTaskSyncManager::GetOrCreateTickGroupWork(FBatchData& BatchData, ETickingGroup TickGroup)
@@ -1390,7 +1431,52 @@ void FTaskSyncManager::EndFrame(const UWorld* InWorld)
 		if (BatchData.WorldContext == WorldContext)
 		{
 			BatchData.TemporaryWorkRequests.Reset();
+			BatchData.SyncPointsToDelete.Reset();
 		}
+	}
+}
+
+void FTaskSyncManager::InitializeForWorld(FWorldContextId WorldContext)
+{
+	check(IsInGameThread() && WorldContext.IsValid());
+
+	// The batch may already exist, if so just initialize it again
+	bool bFoundBatch = false;
+	for (FBatchData& BatchData : BatchList)
+	{
+		if (BatchData.WorldContext == WorldContext)
+		{
+			bFoundBatch = true;
+			InitializeBatchForNewWorld(BatchData);
+		}
+	}
+
+	// Add the default batch if there were 0
+	if (!bFoundBatch)
+	{
+		FBatchContextId BatchContext = CreateNewBatch(WorldContext);
+		check(BatchList.IsValidIndex(BatchContext.BatchId));
+		InitializeBatchForNewWorld(BatchList[BatchContext.BatchId]);
+	}
+}
+
+void FTaskSyncManager::InitializeBatchForNewWorld(FBatchData& BatchData)
+{
+	// Make sure all registered sync points are created.
+	for (TPair<FSyncPointId::FInternalId, FRegisteredSyncPointData>& DataPair : RegisteredDataMap)
+	{
+		GetOrCreateSyncPoint(BatchData, DataPair.Value);
+	}
+}
+
+void FTaskSyncManager::OnPostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS)
+{
+	check(World != nullptr);
+
+	FWorldContextId WorldContext(World);
+	if (WorldContext.IsValid())
+	{
+		InitializeForWorld(World);
 	}
 }
 
@@ -1416,6 +1502,20 @@ void FTaskSyncManager::OnWorldContextRemove(FWorldContext& InWorldContext)
 		ReleaseWorldContext(FWorldContextId(InWorldContext.World()));
 	}
 }
+
+#if WITH_EDITOR
+void FTaskSyncManager::EndPIE(bool bStartSimulate)
+{
+	// PIE shutdown doesn't properly call OnWorldContextDestroyed, so iterate the list ourselves
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		if (Context.WorldType == EWorldType::PIE)
+		{
+			OnWorldContextRemove(const_cast<FWorldContext&>(Context));
+		}
+	}
+}
+#endif
 
 FWorldContextId FTaskSyncManager::GetCurrentWorldContext() const
 {

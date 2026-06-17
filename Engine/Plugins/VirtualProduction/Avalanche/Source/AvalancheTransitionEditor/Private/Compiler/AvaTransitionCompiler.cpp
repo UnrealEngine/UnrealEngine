@@ -72,9 +72,6 @@ bool FAvaTransitionCompiler::Compile(EAvaTransitionEditorMode InCompileMode)
 
 	if (UAvaTransitionTreeEditorData* EditorData = Cast<UAvaTransitionTreeEditorData>(TransitionTree->EditorData))
 	{
-		// Update Tree's Transition Layer
-		TransitionTree->SetTransitionLayer(EditorData->GetTransitionLayer());
-
 		// Remove all invalid Sub Trees, if any
 		EditorData->SubTrees.RemoveAll(
 			[](const UStateTreeState* InState)
@@ -103,7 +100,6 @@ bool FAvaTransitionCompiler::Compile(EAvaTransitionEditorMode InCompileMode)
 	{
 		// Make sure not to leave stale data on failed compile.
 		TransitionTree->ResetCompiled();
-		TransitionTree->LastCompiledEditorDataHash = 0;
 		OnCompileFail.ExecuteIfBound();
 	}
 
@@ -141,7 +137,6 @@ FSlateIcon FAvaTransitionCompiler::GetCompileStatusIcon() const
 	static const FName CompileStatusUnknown("Blueprint.CompileStatus.Overlay.Unknown");
 	static const FName CompileStatusError("Blueprint.CompileStatus.Overlay.Error");
 	static const FName CompileStatusGood("Blueprint.CompileStatus.Overlay.Good");
-	static const FName CompileStatusWarning("Blueprint.CompileStatus.Overlay.Warning");
 
 	UAvaTransitionTree* TransitionTree = TransitionTreeWeak.Get();
 	if (!TransitionTree)
@@ -149,16 +144,13 @@ FSlateIcon FAvaTransitionCompiler::GetCompileStatusIcon() const
 		return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusUnknown);
 	}
 
-	const bool bCompiledDataResetDuringLoad = TransitionTree->LastCompiledEditorDataHash == EditorDataHash && !TransitionTree->IsReadyToRun();
-
-	if (!bLastCompileSucceeded || bCompiledDataResetDuringLoad)
-	{
-		return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusError);
-	}
-
-	if (TransitionTree->LastCompiledEditorDataHash != EditorDataHash)
+	if (TransitionTree->IsEditorDataDirty())
 	{
 		return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusUnknown);
+	}
+	else if (!TransitionTree->IsReadyToRun())
+	{
+		return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusError);
 	}
 
 	return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusGood);

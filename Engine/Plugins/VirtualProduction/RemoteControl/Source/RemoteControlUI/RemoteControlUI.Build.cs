@@ -10,6 +10,7 @@ public class RemoteControlUI : ModuleRules
         PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"ApplicationCore",
+				"AssetDefinition",
 				"AssetRegistry",
 				"AssetTools",
 				"BlueprintGraph",
@@ -44,7 +45,8 @@ public class RemoteControlUI : ModuleRules
 				"TypedElementFramework",
 				"TypedElementRuntime",
 				"UnrealEd",
-				"WidgetRegistration"
+				"WidgetRegistration",
+				"WorkspaceMenuStructure",
 			}
 		);
     }

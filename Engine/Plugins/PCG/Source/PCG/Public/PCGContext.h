@@ -9,6 +9,7 @@
 #include "Templates/SubclassOf.h"
 #include "Utils/PCGExtraCapture.h"
 
+#include "StructUtils/StructView.h"
 #include "UObject/GCObject.h"
 #include "UObject/GarbageCollection.h"
 
@@ -19,12 +20,14 @@
 class UPCGBasePointData;
 class UPCGComponent;
 class FPCGGraphExecutor;
+class UPCGComputeGraph;
 class UPCGGraphInterface;
 class UPCGSettingsInterface;
 class UPCGSpatialData;
 struct FPCGGetFromCacheParams;
 struct FPCGInitializeElementParams;
 struct FPCGSettingsOverridableParam;
+struct FPCGSourceDataContainer;
 struct FPCGStack;
 struct FPCGStoreInCacheParams;
 
@@ -105,9 +108,9 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPCGContext(FPCGContext&&) = default;
 	FPCGContext& operator=(const FPCGContext&) = default;
 	FPCGContext& operator=(FPCGContext&&) = default;
-UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	virtual ~FPCGContext();
+	UE_API virtual ~FPCGContext();
 
 	UE_API void InitFromParams(const FPCGInitializeElementParams& InParams);
 
@@ -133,6 +136,9 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TSet<FPCGTaskId> DynamicDependencies;
 
 	EPCGExecutionPhase CurrentPhase = EPCGExecutionPhase::NotExecuted;
+	/** Tracks whether the input conversion step has been done (inside of the PrepareData phase). */
+	bool bConvertInputsIfNeededDone : 1 = false;
+
 	TArray<TPair<FPCGDataCollection, FPCGDataCollection>> CachedInputToOutputInternalResults;
 
 	/** Get the current call stack. */
@@ -141,7 +147,8 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Access the stack via GetStack()")
 	const FPCGStack* Stack = nullptr;
 
-	bool CanExecuteOnlyOnMainThread() const { return bOverrideSettingsOnMainThread; } 
+	bool CanExecuteOnlyOnMainThread() const { return bMustRunOnMainThread; }
+	void RequestToRunOnMainThread() { bMustRunOnMainThread = true; }
 
 	UE_API const UPCGSettingsInterface* GetInputSettingsInterface() const;
 	
@@ -185,6 +192,14 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return SettingsWithOverride ? Cast<SettingsType>(SettingsWithOverride) : GetOriginalSettings<SettingsType>();
 	}
 
+	// Return the mutable settings casted in the wanted type.
+	// If there is no override, it returns null.
+	template<typename SettingsType>
+	SettingsType* GetMutableInputSettings()
+	{
+		return SettingsWithOverride ? Cast<SettingsType>(SettingsWithOverride) : nullptr;
+	}
+
 	UE_API FPCGTaskId GetGraphExecutionTaskId() const;
 
 	UE_API FString GetTaskName() const;
@@ -196,7 +211,16 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool ShouldStop() const { return AsyncState.ShouldStop(); }
 
+	// Will eventually be deprecated in favor of GetExecutionTarget/GetTypedExecutionTarget
 	UE_API AActor* GetTargetActor(const UPCGSpatialData* InSpatialData) const;
+
+	UE_API UObject* GetExecutionTarget() const;
+
+	template<class TargetType>
+	TargetType* GetTypedExecutionTarget() const
+	{
+		return Cast<TargetType>(GetExecutionTarget());
+	}
 
 	/** Time slicing is not enabled by default. */
 	virtual bool TimeSliceIsEnabled() const { return false; }
@@ -213,6 +237,9 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Whether the graph for the current frame in the execution stack is selected for debugging in the graph editor. */
 	UE_API bool IsExecutingGraphInspected() const;
+
+	/** Returns the proper actor to do debug visualization. */
+	UE_API AActor* GetDebugDisplayActor() const;
 #endif // WITH_EDITOR
 
 	/** Gathers references to objects to prevent them from being garbage collected. Extend resources to be collected with AddExtractStructReferencedObjects. */
@@ -274,14 +301,29 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API bool GetOutputData(FPCGTaskId InTaskId, FPCGDataCollection& OutData);
 	UE_API void ClearOutputData(FPCGTaskId InTaskId);
 
+	UE_API bool IsCacheEnabled();
 	UE_API void StoreInCache(const FPCGStoreInCacheParams& Params, const FPCGDataCollection& InOutput);
 	UE_API bool GetFromCache(const FPCGGetFromCacheParams& Params, FPCGDataCollection& OutOutput) const;
 
+	/**
+	 * Get the context setup for this thread, can be null. It is set within an element execution, but it is the responsibility of the
+	 * implementer to set this context (with FPCGContextScope) when starting new async tasks.
+	 */
+	UE_API static FPCGContext* GetContextForThread();
+
+	UE_API FPCGSourceDataContainer* GetSourceDataContainer();
+	UE_API const FPCGSourceDataContainer* GetSourceDataContainer() const;
+
 protected:
 	virtual UObject* GetExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }
+	virtual FStructView GetExternalStructContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return {}; }
+
+	UE_DEPRECATED(5.8, "You should use GetExternalStructContainerForOverridableParam for structs overrides.")
 	virtual void* GetUnsafeExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }
 	
 	UE_API void InitializeGraphExecutor(FPCGContext* InContext);
+
+	TWeakPtr<FPCGGraphExecutor> GetGraphExecutor() { return GraphExecutor; }
 
 private:
 	template<class T, typename... Args>
@@ -309,8 +351,8 @@ private:
 	// List of params that were in effect overriden
 	TArray<const FPCGSettingsOverridableParam*> OverriddenParams;
 
-	// If the settings need to be overridden on the main thread (because we have to load objects)
-	bool bOverrideSettingsOnMainThread = false;
+	// If the element must run on the main thread (like if the settings need to be overridden on the main thread, because we have to load objects))
+	bool bMustRunOnMainThread = false;
 
 	// List of objects created by the PCG Elements, we need to track them so we can remove their Async flags when storing results on main thread
 	// so that they can be considered as existing on the main thread (and get properly GCed)
@@ -325,10 +367,31 @@ private:
 	/** Handle for the current call stack. */
 	FPCGStackHandle StackHandle;
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 	friend class PCGUtils::FExtraCapture;
 	PCGUtils::FCallTime Timer;
 #endif
+};
+
+/**
+ * Allow to set the current context for the current thread. The context can then be queryable with "FPCGContext::GetContextForThread".
+ * Scopes can be nested, as we store the previous context to restore it on scope destruction.
+ * Be very careful in the scope nesting, scopes need to be destroyed in order (ScopeA ctor -> ScopeB ctor -> ScopeB dtor -> ScopeA dtor).
+ */
+struct FPCGContextScope
+{
+	PCG_API FPCGContextScope(FPCGContext* InContext);
+	PCG_API ~FPCGContextScope();
+
+	// Non-copyable, non-moveable
+	FPCGContextScope(const FPCGContextScope&) = delete;
+	FPCGContextScope(FPCGContextScope&&) = delete;
+	FPCGContextScope& operator=(const FPCGContextScope&) = delete;
+	FPCGContextScope& operator=(FPCGContextScope&&) = delete;
+	
+	// Keep this context to have some verification check that scopes are not destroyed in the wrong order.
+	FPCGContext* ThisContext = nullptr;
+	FPCGContext* PreviousContext = nullptr;
 };
 
 #undef UE_API

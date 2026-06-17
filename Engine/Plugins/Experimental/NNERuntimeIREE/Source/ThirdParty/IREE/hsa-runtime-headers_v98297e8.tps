@@ -7,9 +7,9 @@ TPS
     Download Link: https://github.com/iree-org/hsa-runtime-headers/tree/98297e8
     Version: 98297e8
         -->
-<Location></Location>
-<Function>It is part of IREE. The binaries are used to compile neural network models inside the Editor while the static libraries are used both in Editor as well as in games to load and run the models.</Function>
-<Eula>https://github.com/iree-org/hsa-runtime-headers/blob/98297e81ce23bbf302c296aa318fa66fbfd6200f/LICENSE.txt</Eula>
+<Location>Engine/Plugins/Experimental/NNERuntimeIREE/Source/ThirdParty/IREE/</Location>
+<Function>Part of IREE. Binaries are used as compiler inside the Editor. Static libraries are used in games to run the models.</Function>
+<Eula>https://github.com/iree-org/hsa-runtime-headers/blob/98297e8/LICENSE.txt</Eula>
   <RedistributeTo>
 <EndUserGroup></EndUserGroup>
     <EndUserGroup>P4</EndUserGroup>

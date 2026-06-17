@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TakeRecorderPlayerSource.h"
-#include "AssetRegistry/AssetData.h"
 #include "GameFramework/Pawn.h"
 #include "TakesUtils.h"
 
@@ -11,7 +10,6 @@
 #include "LevelSequence.h"
 #include "Engine/Engine.h"
 #include "GameFramework/PlayerController.h"
-#include "Modules/ModuleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderPlayerSource)
 
@@ -60,12 +58,8 @@ TArray<UTakeRecorderSource*> UTakeRecorderPlayerSource::PreRecording(ULevelSeque
 	}
 
 	UTakeRecorderActorSource* ActorSource = NewObject<UTakeRecorderActorSource>(Sources, UTakeRecorderActorSource::StaticClass(), NAME_None, RF_Transactional);
-	ActorSource->Target = CurrentPlayer;
+	ActorSource->SetSourceActor(CurrentPlayer);
 
-	// Send a PropertyChangedEvent so the class catches the callback and rebuilds the property map. We can't rely on the Actor rebuilding the map on PreRecording
-	// because that would wipe out any user adjustments from one added natively.
-	FPropertyChangedEvent PropertyChangedEvent(UTakeRecorderActorSource::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UTakeRecorderActorSource, Target)), EPropertyChangeType::ValueSet);
-	ActorSource->PostEditChangeProperty(PropertyChangedEvent);
 	NewSources.Add(ActorSource);
 
 	PlayerActorSource = ActorSource;

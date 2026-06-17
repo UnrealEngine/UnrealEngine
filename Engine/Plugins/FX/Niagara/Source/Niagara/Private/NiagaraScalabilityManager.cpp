@@ -58,7 +58,7 @@ static int32 GetMaxUpdatesPerFrame(const UNiagaraEffectType* EffectType, int32 I
 
 				if (!AlreadyAdded)
 				{
-					UE_LOG(LogNiagara, Verbose, TEXT("NiagaraScalabilityManager needs to process %d updates (will be clamped to %d) for EffectType - %s - (%d items, %f period (s), %f delta (s)"),
+					UE_LOGF(LogNiagara, Verbose, "NiagaraScalabilityManager needs to process %d updates (will be clamped to %d) for EffectType - %ls - (%d items, %f period (s), %f delta (s)",
 						UpdateCount,
 						GScalabilityMaxUpdatesPerFrame,
 						*EffectType->GetName(),
@@ -125,7 +125,7 @@ void FNiagaraScalabilityManager::PreGarbageCollectBeginDestroy()
 		UNiagaraComponent* Comp = ManagedComponents[CompIdx];
 		if (Comp == nullptr)
 		{
-			//UE_LOG(LogNiagara, Warning, TEXT("Unregister from PreGCBeginDestroy @%d/%d - %s"), CompIdx, ManagedComponents.Num(), *EffectType->GetName());
+			//UE_LOGF(LogNiagara, Warning, "Unregister from PreGCBeginDestroy @%d/%d - %ls", CompIdx, ManagedComponents.Num(), *EffectType->GetName());
 			UnregisterAt(CompIdx);
 		}
 		else if (!IsValidChecked(Comp) || Comp->IsUnreachable())
@@ -161,7 +161,7 @@ void FNiagaraScalabilityManager::Register(UNiagaraComponent* Component)
 	//Init System Data.
 	GetSystemData(Component->ScalabilityManagerHandle);
 
-	//UE_LOG(LogNiagara, Warning, TEXT("Registered Component %p at index %d"), Component, Component->ScalabilityManagerHandle);
+	//UE_LOGF(LogNiagara, Warning, "Registered Component %p at index %d", Component, Component->ScalabilityManagerHandle);
 }
 
 void FNiagaraScalabilityManager::Unregister(UNiagaraComponent* Component)
@@ -175,7 +175,7 @@ void FNiagaraScalabilityManager::Unregister(UNiagaraComponent* Component)
 
 void FNiagaraScalabilityManager::UnregisterAt(int32 IndexToRemove)
 {
-	//UE_LOG(LogNiagara, Warning, TEXT("Unregistering Component %p at index %d (Replaced with %p)"), ManagedComponents[IndexToRemove], IndexToRemove, ManagedComponents.Num() > 1 ? ManagedComponents.Last() : nullptr);
+	//UE_LOGF(LogNiagara, Warning, "Unregistering Component %p at index %d (Replaced with %p)", ManagedComponents[IndexToRemove], IndexToRemove, ManagedComponents.Num() > 1 ? ManagedComponents.Last() : nullptr);
 
 	check(ManagedComponents.Num() == State.Num());
 	if (ManagedComponents.IsValidIndex(IndexToRemove))
@@ -190,7 +190,7 @@ void FNiagaraScalabilityManager::UnregisterAt(int32 IndexToRemove)
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Attempting to unregister an invalid index from the Scalability Manager. Index: %d - Num: %d"), IndexToRemove, ManagedComponents.Num());
+		UE_LOGF(LogNiagara, Warning, "Attempting to unregister an invalid index from the Scalability Manager. Index: %d - Num: %d", IndexToRemove, ManagedComponents.Num());
 	}
 
 	//Redirect the component that is now at IndexToRemove to the correct index.
@@ -236,7 +236,7 @@ bool FNiagaraScalabilityManager::EvaluateCullState(FComponentIterationContext& C
 		UNiagaraSystem* System = Component->GetAsset();
 		if (System == nullptr)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Niagara System has been destroyed with components still registered to the scalability manager. Unregistering this component.\nComponent: 0x%p - %s\nEffectType: 0x%p - %s"),
+			UE_LOGF(LogNiagara, Warning, "Niagara System has been destroyed with components still registered to the scalability manager. Unregistering this component.\nComponent: 0x%p - %ls\nEffectType: 0x%p - %ls",
 				Component, *Component->GetName(), EffectType.Get(), *EffectType->GetName());
 			Unregister(Component);
 			return false;
@@ -460,7 +460,7 @@ bool FNiagaraScalabilityManager::ApplyScalabilityState(int32 ComponentIndex, ENi
 				CompState.Apply();
 				if (CullReaction == ENiagaraCullReaction::Deactivate || CullReaction == ENiagaraCullReaction::DeactivateImmediate)
 				{
-					UE_LOG(LogNiagara, Error, TEXT("Niagara Component is incorrectly still registered with the scalability manager. %d - %s "), (int32)CullReaction, *Component->GetAsset()->GetFullName());
+					UE_LOGF(LogNiagara, Error, "Niagara Component is incorrectly still registered with the scalability manager. %d - %ls ", (int32)CullReaction, *Component->GetAsset()->GetFullName());
 				}
 				else if (CullReaction == ENiagaraCullReaction::PauseResume)
 				{
@@ -762,19 +762,19 @@ void FNiagaraScalabilityManager::Dump()
 		DetailString += FString::Printf(TEXT("| %s | Sig: %2.4f | %p | %s | %s |\n"), *CulledStr, CompState.Significance, Comp, *Comp->GetAsset()->GetPathName(), *Comp->GetPathName());
 	}
 
-	UE_LOG(LogNiagara, Display, TEXT("-------------------------------------------------------------------------------"));
-	UE_LOG(LogNiagara, Display, TEXT("Effect Type: %s"), *EffectType->GetPathName());
-	UE_LOG(LogNiagara, Display, TEXT("-------------------------------------------------------------------------------"));
-	UE_LOG(LogNiagara, Display, TEXT("| Summary for managed systems of this effect type. Does NOT inclued all possible Niagara FX in scene. |"));
-	UE_LOG(LogNiagara, Display, TEXT("| Num Managed Components: %d |"), ManagedComponents.Num());
-	UE_LOG(LogNiagara, Display, TEXT("| Num Active: %d |"), ManagedComponents.Num() - Summary.NumCulled);
-	UE_LOG(LogNiagara, Display, TEXT("| Num Culled: %d |"), Summary.NumCulled);
-	UE_LOG(LogNiagara, Display, TEXT("| Num Culled By Distance: %d |"), Summary.NumCulledByDistance);
-	UE_LOG(LogNiagara, Display, TEXT("| Num Culled By Instance Count: %d |"), Summary.NumCulledByInstanceCount);
-	UE_LOG(LogNiagara, Display, TEXT("| Num Culled By Visibility: %d |"), Summary.NumCulledByVisibility);
-	UE_LOG(LogNiagara, Display, TEXT("-------------------------------------------------------------------------------"));
-	UE_LOG(LogNiagara, Display, TEXT("| Details |"));
-	UE_LOG(LogNiagara, Display, TEXT("-------------------------------------------------------------------------------\n%s"), *DetailString);
+	UE_LOGF(LogNiagara, Display, "-------------------------------------------------------------------------------");
+	UE_LOGF(LogNiagara, Display, "Effect Type: %ls", *EffectType->GetPathName());
+	UE_LOGF(LogNiagara, Display, "-------------------------------------------------------------------------------");
+	UE_LOGF(LogNiagara, Display, "| Summary for managed systems of this effect type. Does NOT inclued all possible Niagara FX in scene. |");
+	UE_LOGF(LogNiagara, Display, "| Num Managed Components: %d |", ManagedComponents.Num());
+	UE_LOGF(LogNiagara, Display, "| Num Active: %d |", ManagedComponents.Num() - Summary.NumCulled);
+	UE_LOGF(LogNiagara, Display, "| Num Culled: %d |", Summary.NumCulled);
+	UE_LOGF(LogNiagara, Display, "| Num Culled By Distance: %d |", Summary.NumCulledByDistance);
+	UE_LOGF(LogNiagara, Display, "| Num Culled By Instance Count: %d |", Summary.NumCulledByInstanceCount);
+	UE_LOGF(LogNiagara, Display, "| Num Culled By Visibility: %d |", Summary.NumCulledByVisibility);
+	UE_LOGF(LogNiagara, Display, "-------------------------------------------------------------------------------");
+	UE_LOGF(LogNiagara, Display, "| Details |");
+	UE_LOGF(LogNiagara, Display, "-------------------------------------------------------------------------------\n%ls", *DetailString);
 }
 
 #endif

@@ -26,14 +26,14 @@ namespace UE::StylusInput
 							return Instance;
 						}
 
-						UE_LOG(LogStylusInput, Error, TEXT("Stylus input instance for interface '%s' was not initialized successfully."),
+						UE_LOGF(LogStylusInput, Error, "Stylus input instance for interface '%ls' was not initialized successfully.",
 						       *Interface.GetName().ToString());
 
 						Interface.ReleaseInstance(Instance);
 					}
 					else
 					{
-						UE_LOG(LogStylusInput, Error, TEXT("Failed to create stylus input instance for interface '%s'."),
+						UE_LOGF(LogStylusInput, Error, "Failed to create stylus input instance for interface '%ls'.",
 							   *Interface.GetName().ToString());
 					}
 
@@ -55,7 +55,7 @@ namespace UE::StylusInput
 					}
 					else
 					{
-						UE_LOG(LogStylusInput, Warning, TEXT("Requested stylus input interface '%s' is not available."), *InterfaceName->ToString());
+						UE_LOGF(LogStylusInput, Warning, "Requested stylus input interface '%ls' is not available.", *InterfaceName->ToString());
 					}
 				}
 
@@ -74,7 +74,7 @@ namespace UE::StylusInput
 					}
 				}
 
-				UE_LOG(LogStylusInput, Warning, TEXT("No valid stylus input interface and/or instance available."));
+				UE_LOGF(LogStylusInput, Warning, "No valid stylus input interface and/or instance available.");
 				return nullptr;
 			}
 
@@ -110,7 +110,7 @@ namespace UE::StylusInput
 			{
 				if (!Interface)
 				{
-					UE_LOG(Private::LogStylusInput, Warning, TEXT("Nullptr passed into StylusInput::RegisterInterface()."));
+					UE_LOGF(Private::LogStylusInput, Warning, "Nullptr passed into StylusInput::RegisterInterface().");
 					return false;
 				}
 
@@ -118,7 +118,7 @@ namespace UE::StylusInput
 
 				if (Algo::AnyOf(Interfaces, [&InterfaceName](const IStylusInputInterface* I) { return I->GetName() == InterfaceName; }))
 				{
-					UE_LOG(Private::LogStylusInput, Error, TEXT("Interface with name '%s' has already been registered via StylusInput::RegisterInterface()."),
+					UE_LOGF(Private::LogStylusInput, Error, "Interface with name '%ls' has already been registered via StylusInput::RegisterInterface().",
 						   *InterfaceName.ToString())
 					return false;
 				}
@@ -139,7 +139,7 @@ namespace UE::StylusInput
 			{
 				if (!Interface)
 				{
-					UE_LOG(Private::LogStylusInput, Warning, TEXT("Nullptr passed into StylusInput::UnregisterInterface()."));
+					UE_LOGF(Private::LogStylusInput, Warning, "Nullptr passed into StylusInput::UnregisterInterface().");
 					return false;
 				}
 
@@ -150,7 +150,7 @@ namespace UE::StylusInput
 
 				if (!RegisteredInterface)
 				{
-					UE_LOG(Private::LogStylusInput, Error, TEXT("StylusInput::UnregisterInterface: Interface with name '%s' has not been previously registered."),
+					UE_LOGF(Private::LogStylusInput, Error, "StylusInput::UnregisterInterface: Interface with name '%ls' has not been previously registered.",
 						   *InterfaceName.ToString())
 					return false;
 				}
@@ -185,7 +185,7 @@ namespace UE::StylusInput
 	{
 		if (!Instance)
 		{
-			UE_LOG(Private::LogStylusInput, Warning, TEXT("Nullptr passed into StylusInput::ReleaseInstance()."));
+			UE_LOGF(Private::LogStylusInput, Warning, "Nullptr passed into StylusInput::ReleaseInstance().");
 			return false;
 		}
 

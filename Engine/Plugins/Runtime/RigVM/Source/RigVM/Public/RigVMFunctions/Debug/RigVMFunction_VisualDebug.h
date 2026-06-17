@@ -83,21 +83,27 @@ struct FRigVMFunction_VisualDebugVectorNoSpace : public FRigVMFunction_DebugBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The pass through vector to draw
 	UPROPERTY(meta = (Input, Output))
 	FVector Value;
 
+	// If set to False the debug drawing will be skipped
 	UPROPERTY(meta = (Input))
 	bool bEnabled;
 
+	// The mode to draw the vector with
 	UPROPERTY(meta = (Input, EditCondition = "bEnabled"))
 	ERigUnitVisualDebugPointMode Mode;
 
+	// The color to use for the debug draw
 	UPROPERTY(meta = (Input, EditCondition = "bEnabled"))
 	FLinearColor Color;
 
+	// The line thickness to use for the drawing
 	UPROPERTY(meta = (Input, EditCondition = "bEnabled"))
 	float Thickness;
 
+	// The scale to apply to the vector when drawing
 	UPROPERTY(meta = (Input, EditCondition = "bEnabled"))
 	float Scale;
 };
@@ -157,15 +163,19 @@ struct FRigVMFunction_VisualDebugQuatNoSpace : public FRigVMFunction_DebugBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The pass through rotation to draw
 	UPROPERTY(meta = (Input, Output))
 	FQuat Value;
 
+	// If set to False the debug drawing will be skipped
 	UPROPERTY(meta = (Input))
 	bool bEnabled;
 
+	// The line thickness to use for the drawing
 	UPROPERTY(meta = (Input, EditCondition = "bEnabled"))
 	float Thickness;
 
+	// The scale to apply to the axes drawn
 	UPROPERTY(meta = (Input, EditCondition = "bEnabled"))
 	float Scale;
 };
@@ -187,7 +197,7 @@ struct FRigVMFunction_VisualDebugTransform : public FRigVMFunction_DebugBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
-	UPROPERTY(meta = (Input, Output))
+	UPROPERTY(meta = (Input, Output, Constant))
 	FTransform Value;
 
 	UPROPERTY(meta = (Input))
@@ -225,15 +235,19 @@ struct FRigVMFunction_VisualDebugTransformNoSpace : public FRigVMFunction_DebugB
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
-	UPROPERTY(meta = (Input, Output))
+	// The pass through transform to draw
+	UPROPERTY(meta = (Input, Output, Constant))
 	FTransform Value;
 
+	// If set to False the debug drawing will be skipped
 	UPROPERTY(meta = (Input))
 	bool bEnabled;
 
+	// The line thickness to use for the drawing
 	UPROPERTY(meta = (Input, EditCondition = "bEnabled"))
 	float Thickness;
 
+	// The scale to apply to the axes drawn
 	UPROPERTY(meta = (Input, EditCondition = "bEnabled"))
 	float Scale;
 };

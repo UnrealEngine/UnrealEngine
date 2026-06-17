@@ -50,14 +50,7 @@ bool FAvaMaskMaterialInstanceHandle::SaveOriginalState(const FStructView& InHand
 		if (FHandleData* HandleData = InHandleData.GetPtr<FHandleData>())
 		{
 			HandleData->OriginalMaterial = ParentMaterial;
-			HandleData->OriginalMaskMaterialParameters.SetFromMaterial(
-				ParentMaterial
-				, UE::AvaMask::Internal::TextureParameterInfo
-				, UE::AvaMask::Internal::ChannelParameterInfo
-				, UE::AvaMask::Internal::InvertParameterInfo
-				, UE::AvaMask::Internal::BaseOpacityParameterInfo
-				, UE::AvaMask::Internal::PaddingParameterInfo
-				, UE::AvaMask::Internal::FeatherParameterInfo);
+			HandleData->OriginalMaskMaterialParameters.StoreFromMaterial(ParentMaterial);
 			HandleData->OriginalBlendMode = GetBlendMode();
 		}
 
@@ -74,10 +67,8 @@ bool FAvaMaskMaterialInstanceHandle::ApplyOriginalState(
 	if (const FHandleData* HandleData = InHandleData.GetPtr<FHandleData>())
 	{
 		SetBlendMode(HandleData->OriginalBlendMode);
-		SetMaskParameters(
-			HandleData->OriginalMaskMaterialParameters.Texture
+		SetMaskParameters(nullptr
 			, HandleData->OriginalMaskMaterialParameters.BaseOpacity
-			, HandleData->OriginalMaskMaterialParameters.Channel
 			, HandleData->OriginalMaskMaterialParameters.bInvert);
 		
 		if (UMaterialInterface* OriginalMaterial = HandleData->OriginalMaterial.Get())
@@ -106,10 +97,8 @@ bool FAvaMaskMaterialInstanceHandle::ApplyModifiedState(
 		if (UMaterialInterface* MaterialInstance = GetOrCreateMaterialInstance(InModifiedParameters.MaterialParameters.CanvasName, TargetBlendMode))
 		{
 			SetBlendMode(InModifiedParameters.MaterialParameters.BlendMode);
-			SetMaskParameters(
-				InModifiedParameters.MaterialParameters.Texture
+			SetMaskParameters(nullptr
 				, InModifiedParameters.MaterialParameters.BaseOpacity
-				, InModifiedParameters.MaterialParameters.Channel
 				, InModifiedParameters.MaterialParameters.bInvert
 			);
 

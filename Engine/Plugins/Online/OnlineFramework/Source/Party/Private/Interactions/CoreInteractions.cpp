@@ -19,9 +19,9 @@ FText FSocialInteraction_AddFriend::GetDisplayName(const USocialUser& User)
 {
 	if (User.IsFriend(ESocialSubsystem::Platform))
 	{
-		return LOCTEXT("AddEpicFriend", "Add Epic Friend");
+		return LOCTEXT("AddEpicFriend", "Add Epic friend");
 	}
-	return LOCTEXT("AddFriend", "Add Friend");
+	return LOCTEXT("AddFriend", "Add friend");
 }
 
 FString FSocialInteraction_AddFriend::GetSlashCommandToken()
@@ -82,7 +82,7 @@ DEFINE_SOCIAL_INTERACTION(RemoveFriend)
 
 FText FSocialInteraction_RemoveFriend::GetDisplayName(const USocialUser& User)
 {
-	return LOCTEXT("RemoveFriend", "Remove Friend");
+	return LOCTEXT("RemoveFriend", "Remove friend");
 }
 
 FString FSocialInteraction_RemoveFriend::GetSlashCommandToken()

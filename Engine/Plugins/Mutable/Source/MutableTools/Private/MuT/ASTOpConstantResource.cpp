@@ -5,237 +5,26 @@
 #include "MuT/CompilerPrivate.h"
 #include "MuR/Layout.h"
 #include "MuR/Mesh.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/ImagePrivate.h"
 #include "MuR/PhysicsBody.h"
 #include "MuR/Serialisation.h"
 #include "MuR/Skeleton.h"
 
 #include "Containers/Array.h"
-#include "HAL/PlatformMath.h"
-#include "HAL/PlatformFileManager.h"
 #include "Hash/CityHash.h"
 #include "Misc/AssertionMacros.h"
-#include "GenericPlatform/GenericPlatformFile.h"
-#include "Compression/OodleDataCompression.h"
 
 #include <inttypes.h> // Required for 64-bit printf macros
 
 namespace UE::Mutable::Private
 {
 
-	/** Proxy class for a temporary resource while compiling. 
-	* The resource may be stored in different ways:
-	* - as is, in memory with its own pointer.
-	* - in a compressed buffer
-	* - saved to a disk file compressed or uncompressed.
-	*/
-	template<class R>
-	class MUTABLETOOLS_API ResourceProxyTempFile : public TResourceProxy<R>
-	{
-	private:
-
-		/** Actual resource to store. If the pointer is valid, it wasn't worth dumping to disk or compressing. */
-		TSharedPtr<const R> Resource;
-
-		/** Temp filename used if it was necessary. */
-		FString FileName;
-
-		/** Size of the resource in memory. */
-		uint32 UncompressedSize = 0;
-
-		/** Size of the saved file. It may be the size of the resource in memory, or its compressed size. */
-		uint32 FileSize = 0;
-
-		/** Valid if the resource was compressed and stored in memory instead of dumped to disk. */
-		TArray<uint8> CompressedBuffer;
-
-		/** Shared context with cache settings and stats. */
-		FProxyFileContext& Options;
-
-		/** Prevent concurrent access to a signal resource. */
-		FCriticalSection Mutex;
-
-	public:
-
-		ResourceProxyTempFile(TSharedPtr<const R> InResource, FProxyFileContext& InOptions)
-			: Options(InOptions)
-		{
-			if (!InResource)
-			{
-				return;
-			}
-
-			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-
-			FOutputMemoryStream Stream(128*1024);
-			FOutputArchive Arch(&Stream);
-			R::Serialise(InResource.Get(), Arch);
-
-			UncompressedSize = Stream.GetBufferSize();
-
-			if (Stream.GetBufferSize() <= Options.MinProxyFileSize)
-			{
-				// Not worth compressing or caching to disk
-				Resource = InResource;
-			}
-			else
-			{
-				// Compress
-				int64 CompressedSize = 0;
-				constexpr bool bEnableCompression = true;
-				if (bEnableCompression)
-				{
-					int64 CompressedBufferSize = FOodleDataCompression::CompressedBufferSizeNeeded(Stream.GetBufferSize());
-					CompressedBufferSize = FMath::Max(CompressedBufferSize, int64(Stream.GetBufferSize() / 2));
-					CompressedBuffer.SetNumUninitialized(CompressedBufferSize);
-
-					CompressedSize = FOodleDataCompression::CompressParallel(
-						CompressedBuffer.GetData(), CompressedBufferSize,
-						Stream.GetBuffer(), Stream.GetBufferSize(),
-						FOodleDataCompression::ECompressor::Kraken,
-						FOodleDataCompression::ECompressionLevel::SuperFast,
-						true // CompressIndependentChunks
-					);
-				}
-
-				bool bCompressed = CompressedSize != 0;
-
-				if (bCompressed && uint64(CompressedSize) <= Options.MinProxyFileSize)
-				{
-					// Keep the compressed data, and don't store to file
-					CompressedBuffer.SetNum(CompressedSize,EAllowShrinking::Yes);
-				}
-				else
-				{
-					// Save
-					FString Prefix = FPlatformProcess::UserTempDir();
-
-					uint32 PID = FPlatformProcess::GetCurrentProcessId();
-					Prefix += FString::Printf(TEXT("mut.temp.%u"), PID);
-
-					FString FinalTempPath;
-					IFileHandle* ResourceFile = nullptr;
-					uint64 AttemptCount = 0;
-					while (!ResourceFile && AttemptCount < Options.MaxFileCreateAttempts)
-					{
-						uint64 ThisThreadFileIndex = Options.CurrentFileIndex.load();
-						while (!Options.CurrentFileIndex.compare_exchange_strong(ThisThreadFileIndex, ThisThreadFileIndex + 1));
-
-						FinalTempPath = Prefix + FString::Printf(TEXT(".%.16" PRIx64), ThisThreadFileIndex);
-						ResourceFile = PlatformFile.OpenWrite(*FinalTempPath);
-						++AttemptCount;
-					}
-
-					if (!ResourceFile)
-					{
-						UE_LOG(LogMutableCore, Error, TEXT("Failed to create temporary file. Disk full?"));
-						check(false);
-					}
-
-					if (bCompressed)
-					{
-						FileSize = CompressedSize;
-						ResourceFile->Write(CompressedBuffer.GetData(), FileSize);
-					}
-					else
-					{
-						FileSize = UncompressedSize;
-						ResourceFile->Write(Stream.GetBuffer(), FileSize);
-					}
-
-					CompressedBuffer.SetNum(0, EAllowShrinking::Yes);
-
-					delete ResourceFile;
-
-					FileName = FinalTempPath;
-					Options.FilesWritten++;
-					Options.BytesWritten += FileSize;
-				}
-			}
-		}
-
-		~ResourceProxyTempFile()
-		{
-			FScopeLock Lock(&Mutex);
-
-			if (!FileName.IsEmpty())
-			{
-				// Delete temp file
-				FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*FileName);
-				FileName.Empty();
-			}
-		}
-
-		TSharedPtr<const R> Get() override
-		{
-			FScopeLock Lock(&Mutex);
-
-			TSharedPtr<const R> Result;
-			if (Resource)
-			{
-				// Cached as is
-				Result = Resource;
-			}
-			else if (!CompressedBuffer.Num() && !FileName.IsEmpty())
-			{
-				IFileHandle* ResourceFile = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*FileName);
-				check(ResourceFile);
-
-				CompressedBuffer.SetNumUninitialized(FileSize);
-				ResourceFile->Read(CompressedBuffer.GetData(), FileSize);
-				delete ResourceFile;
-
-				bool bCompressed = FileSize != UncompressedSize;
-
-				if (!bCompressed)
-				{
-					FInputMemoryStream stream(CompressedBuffer.GetData(), FileSize);
-					FInputArchive arch(&stream);
-					Result = R::StaticUnserialise(arch);
-
-					CompressedBuffer.SetNum(0, EAllowShrinking::Yes);
-				}
-
-				Options.FilesRead++;
-				Options.BytesRead += FileSize;
-			}
-
-			if (CompressedBuffer.Num())
-			{
-				// Cached compressed
-				TArray<uint8> UncompressedBuf;
-				UncompressedBuf.SetNumUninitialized(UncompressedSize);
-
-				bool bSuccess = FOodleDataCompression::DecompressParallel(
-					UncompressedBuf.GetData(), UncompressedSize,
-					CompressedBuffer.GetData(), CompressedBuffer.Num());
-				check(bSuccess);
-
-				if (bSuccess)
-				{
-					FInputMemoryStream stream(UncompressedBuf.GetData(), UncompressedSize);
-					FInputArchive arch(&stream);
-					Result = R::StaticUnserialise(arch);
-				}
-
-				if (!FileName.IsEmpty())
-				{
-					CompressedBuffer.SetNum(0, EAllowShrinking::Yes);
-				}
-			}
-
-			return Result;
-		}
-
-	};
-
-
 	//-------------------------------------------------------------------------------------------------
 	void ASTOpConstantResource::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
 	{
 		/** Image Parameters are evaluated at runtime. */
-		for (TPair<FName, ASTChild >& Element : ImageOperations)
+		for (TPair<FParameterKey, ASTChild >& Element : ImageOperations)
 		{
 			f(Element.Value);
 		}
@@ -249,9 +38,9 @@ namespace UE::Mutable::Private
 		{
 			const ASTOpConstantResource* Other = static_cast<const ASTOpConstantResource*>(&OtherUntyped);
 			return Type == Other->Type && ValueHash == Other->ValueHash &&
-				LoadedValue == Other->LoadedValue && Proxy == Other->Proxy
-				&& SourceDataDescriptor == Other->SourceDataDescriptor
-				&& ImageOperations == Other->ImageOperations;
+				Value == Other->Value &&
+				SourceDataDescriptor == Other->SourceDataDescriptor	&&
+				ImageOperations == Other->ImageOperations;
 		}
 		return false;
 	}
@@ -262,12 +51,11 @@ namespace UE::Mutable::Private
 	{
 		Ptr<ASTOpConstantResource> n = new ASTOpConstantResource();
 		n->Type = Type;
-		n->Proxy = Proxy;
-		n->LoadedValue = LoadedValue;
+		n->Value = Value;
 		n->ValueHash = ValueHash;
 		n->SourceDataDescriptor = SourceDataDescriptor;
 
-		for (const TPair<FName, ASTChild>& ImageOperation : ImageOperations)
+		for (const TPair<FParameterKey, ASTChild>& ImageOperation : ImageOperations)
 		{
 			n->ImageOperations.Add(ImageOperation.Key, ASTChild(n, MapChild(ImageOperation.Value.child())));
 		}
@@ -277,24 +65,26 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint64 ASTOpConstantResource::Hash() const
+	uint32 ASTOpConstantResource::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(uint64(Type));
-		hash_combine(res, ValueHash);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(ValueHash));
+
+		return Result;
 	}
 
 
 	namespace
 	{
- 		/** Adds a constant mesh data to a program and returns its constant index. */
-		int32 AddConstantMesh(FProgram& Program, const TSharedPtr<const FMesh>& MeshData, FLinkerOptions& Options)
+ 		/** Adds a constant mesh data to a Program and returns its constant index. */
+		int32 AddConstantMesh(FProgram& Program, const TManagedPtr<const FMesh>& MeshData, FLinkerOptions& Options)
 		{
-			auto AddMeshToProgram = [&Options, &Program](const TSharedPtr<FMesh>& Mesh)
+			auto AddMeshToProgram = [&Options, &Program](const TManagedPtr<FMesh>& Mesh)
 			{
 				// Use a map-based deduplication
 				int32 MeshIndex = -1;
-				TSharedPtr<const FMesh> MeshKey = Mesh;
+				TManagedPtr<const FMesh> MeshKey = Mesh;
 				const int32* MeshIndexPtr = Options.MeshConstantMap.Find(MeshKey);
 				if (!MeshIndexPtr)
 				{
@@ -310,8 +100,8 @@ namespace UE::Mutable::Private
 				return Program.ConstantMeshContentIndices.Add(FConstantResourceIndex{(uint32)MeshIndex, 0});
 			};
 			
-			// Split generated mesh data in 4 parts. Geometry and Pose and Physiscs and Metadata.
-			// Inidices for a given rom are sorted by content flag value.
+			// Split generated mesh data in 4 parts. Geometry and Pose and Physics and Metadata.
+			// Indices for a given rom are sorted by content flag value.
 			static_assert(EMeshContentFlags::GeometryData < EMeshContentFlags::PoseData);
 			static_assert(EMeshContentFlags::PoseData     < EMeshContentFlags::PhysicsData);
 			static_assert(EMeshContentFlags::PhysicsData  < EMeshContentFlags::MetaData);
@@ -324,9 +114,12 @@ namespace UE::Mutable::Private
 						EMeshCopyFlags::WithSurfaces      | 
 						EMeshCopyFlags::WithVertexBuffers |
 						EMeshCopyFlags::WithIndexBuffers  |
-						EMeshCopyFlags::WithLayouts;
+						EMeshCopyFlags::WithLayouts       |
+						EMeshCopyFlags::WithClothData     |
+						EMeshCopyFlags::WithMorphData	  |
+						EMeshCopyFlags::WithSkinWeightProfileData;
 
-				TSharedPtr<FMesh> MeshGeometryData = MeshData->Clone(GeometryDataCopyFlags);
+				TManagedPtr<FMesh> MeshGeometryData = MeshData->Clone(GeometryDataCopyFlags);
 
 				// Copy geometry related additional buffers.
 				for (const TPair<EMeshBufferType, FMeshBufferSet>& AdditionalBuffer : MeshData->AdditionalBuffers)
@@ -343,22 +136,45 @@ namespace UE::Mutable::Private
 				}
 
 				MeshGeometryData->MeshIDPrefix = 0;
+				
+				if (MeshGeometryData->ClothSections.Num())
+				{
+					MeshGeometryData->ClothSections[0].ClothingAsset.Reset();
+				}
+				
 				AddMeshToProgram(MeshGeometryData);	
 				EnumAddFlags(MeshContentFlags, EMeshContentFlags::GeometryData);
 			}
 
 			// Pose Mesh
 			{
-				const EMeshCopyFlags PoseDataCopyFlags = 
-						EMeshCopyFlags::WithPoses  |
-						EMeshCopyFlags::WithBoneMap;
+				const EMeshCopyFlags PoseDataCopyFlags =
+					EMeshCopyFlags::WithPoses |
+					EMeshCopyFlags::WithBoneMap;
 
-				TSharedPtr<FMesh> MeshPoseData = MeshData->Clone(PoseDataCopyFlags);
+				TManagedPtr<FMesh> MeshPoseData = MeshData->Clone(PoseDataCopyFlags);
+
+				if (MeshData->Skeleton)
+				{
+					MUTABLE_CPUPROFILER_SCOPE(ConvertBoneNamesToIds_Pose);
+
+					const TArray<FName>& BoneNames = MeshData->Skeleton->BoneNames;
+
+					for (FBoneIdOrIndex& Bone : MeshPoseData->BoneMap)
+					{
+						Bone.Id = Program.AddConstant(BoneNames[Bone.Index]);
+					}
+
+					for (FMesh::FBonePose& BonePose : MeshPoseData->BonePoses)
+					{
+						BonePose.BoneId.Id = Program.AddConstant(BoneNames[BonePose.BoneId.Index]);
+					}
+				}
 
 				for (const TPair<EMeshBufferType, FMeshBufferSet>& AdditionalBuffer : MeshData->AdditionalBuffers)
 				{
-					const bool bIsPoseBufferType = 	
-							AdditionalBuffer.Key == EMeshBufferType::SkeletonDeformBinding;
+					const bool bIsPoseBufferType =
+						AdditionalBuffer.Key == EMeshBufferType::SkeletonDeformBinding;
 
 					if (bIsPoseBufferType)
 					{
@@ -367,7 +183,7 @@ namespace UE::Mutable::Private
 				}
 
 				MeshPoseData->MeshIDPrefix = 0;
-				AddMeshToProgram(MeshPoseData);	
+				AddMeshToProgram(MeshPoseData);
 				EnumAddFlags(MeshContentFlags, EMeshContentFlags::PoseData);
 			}
 
@@ -377,7 +193,19 @@ namespace UE::Mutable::Private
 						EMeshCopyFlags::WithAdditionalPhysics |
 						EMeshCopyFlags::WithPhysicsBody;
 
-				TSharedPtr<FMesh> MeshPhysicsData = MeshData->Clone(PhysicsDataCopyFlags);
+				TManagedPtr<FMesh> MeshPhysicsData = MeshData->Clone(PhysicsDataCopyFlags);
+
+				if (MeshPhysicsData->PhysicsBody)
+				{
+					TManagedPtr<FPhysicsBody> PhysicsBody = StaticCastManagedPtr<const FPhysicsBody>(MeshData->PhysicsBody)->Clone();
+					MeshPhysicsData->PhysicsBody = PhysicsBody;
+
+					PhysicsBody->BoneIds.Reset(PhysicsBody->GetBodyCount());
+					for (FName BoneName : PhysicsBody->BodiesBoneNames)
+					{
+						PhysicsBody->BoneIds.Add(Program.AddConstant(BoneName));
+					}
+				}
 			
 				// Copy components related additional buffers.
 				for (const TPair<EMeshBufferType, FMeshBufferSet>& AdditionalBuffer : MeshData->AdditionalBuffers)
@@ -401,12 +229,11 @@ namespace UE::Mutable::Private
 			// MetadataMesh Mesh
 			{
 				const EMeshCopyFlags MetadataDataCopyFlags = 
-						EMeshCopyFlags::WithSurfaces         |
-						EMeshCopyFlags::WithTags             |
-						EMeshCopyFlags::WithSkeletonIDs      |
-						EMeshCopyFlags::WithStreamedResources;
+						EMeshCopyFlags::WithSurfaces          |
+						EMeshCopyFlags::WithMorphMetaData     |
+						EMeshCopyFlags::WithSkinWeightProfileMetaData;
 
-				TSharedPtr<FMesh> MeshMetadataData = MeshData->Clone(MetadataDataCopyFlags);
+				TManagedPtr<FMesh> MeshMetadataData = MeshData->Clone(MetadataDataCopyFlags);
 			
 				// Add a descriptor MeshBufferSet to the metadata part to have formating info.
 				{
@@ -447,6 +274,13 @@ namespace UE::Mutable::Private
 					EnumAddFlags(MeshMetadataData->IndexBuffers.Flags, EMeshBufferSetFlags::IsDescriptor);
 				}
 
+				// Add the clothing metadata.
+				MeshMetadataData->ClothSections.SetNum(MeshData->ClothSections.Num());
+				for (int32 ClothSectionIndex = 0; ClothSectionIndex < MeshMetadataData->ClothSections.Num(); ++ClothSectionIndex)
+				{
+					MeshMetadataData->ClothSections[ClothSectionIndex].AssetLODIndex = MeshData->ClothSections[ClothSectionIndex].AssetLODIndex;
+				}
+
 				MeshMetadataData->MeshIDPrefix = 0;
 				AddMeshToProgram(MeshMetadataData);	
 				EnumAddFlags(MeshContentFlags, EMeshContentFlags::MetaData);
@@ -466,8 +300,8 @@ namespace UE::Mutable::Private
 			return Program.ConstantMeshes.Add(MeshContentRange);
 		}   
 
-		/** Adds a constant image data to a program and returns its constant index. */
-		uint32 AddConstantImage(FProgram& Program, const TSharedPtr<const FImage>& Image, FLinkerOptions& Options)
+		/** Adds a constant image data to a Program and returns its constant index. */
+		uint32 AddConstantImage(FProgram& Program, const TManagedPtr<const FImage>& Image, const FSourceDataDescriptor& SourceDataDescriptor, FLinkerOptions& Options)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(AddConstantImage);
 
@@ -495,7 +329,7 @@ namespace UE::Mutable::Private
 				return Program.ConstantImages.Add(LODRange);
 			}
 
-			auto AddImageToProgram = [&Program, &Options](const TSharedPtr<FImage>& Image) -> int32
+			auto AddImageToProgram = [&Program, &Options](const TManagedPtr<FImage>& Image) -> int32
 			{
 				MUTABLE_CPUPROFILER_SCOPE(Deduplicate);
 				const int32* FoundStoreIndex = Options.ImageConstantMipMap.Find(Image);
@@ -512,13 +346,19 @@ namespace UE::Mutable::Private
 				}
 			};
 
-			
 			// Compute number of LODs to store.
-			const int32 LODsToStore = Image->Flags & FImage::IF_CANNOT_BE_SCALED 
-					? Image->GetLODCount()
-					: FImage::GetMipmapCount(Image->GetSizeX(), Image->GetSizeY());
-
-			// If the image cannot be scaled prevent from storing LODs that are not present.
+			int32 LODsToStore = Image->GetLODCount();
+			if (SourceDataDescriptor.bNoMipmaps)
+			{
+				LODsToStore = FMath::Min(LODsToStore, 1);
+			}
+			else if (!(Image->Flags & FImage::IF_CANNOT_BE_SCALED))
+			{
+				LODsToStore = FImage::GetMipmapCount(Image->GetSizeX(), Image->GetSizeY());
+			}
+			
+			// If the image cannot be scaled or the image does not need to generate mips, 
+			// prevent from storing LODs that are not present.
 			const int32 FirstLODToStoreInTail = 
 					FMath::Min(LODsToStore, Image->DataStorage.ComputeFirstCompactedTailLOD());
 
@@ -528,7 +368,8 @@ namespace UE::Mutable::Private
 				.ImageSizeX    = Image->GetSizeX(),
 				.ImageSizeY    = Image->GetSizeY(),
 				.LODCount      = (uint8)LODsToStore,
-				.NumLODsInTail = (uint8)FMath::Max(0, LODsToStore - FirstLODToStoreInTail),
+				// The last image is always considered part of the tail.
+				.NumLODsInTail = (uint8)FMath::Max(1, LODsToStore - FirstLODToStoreInTail), 
 				.Flags         = Image->Flags,
 				.ImageFormat   = Image->GetFormat(),
 			};
@@ -543,199 +384,228 @@ namespace UE::Mutable::Private
 				AddImageToProgram(ImOp.ExtractMip(Image.Get(), LOD));
 			}
 
-			EImageFormat ImageUnCompressedFormat = GetUncompressedFormat(Image->GetFormat());
-
-			// Extract Mip does not support RGB images if it needs to resize.
-			ImageUnCompressedFormat = ImageUnCompressedFormat == EImageFormat::RGB_UByte
-					? EImageFormat::RGBA_UByte
-					: ImageUnCompressedFormat;
-
-			TSharedPtr<const FImage> RawImage = Image;
-			if (ImageUnCompressedFormat != Image->GetFormat())
-			{
-				int32 FirstLODToDecompress = FMath::Min(Image->GetLODCount() - 1, LOD);
-				RawImage = ImOp.ImagePixelFormat(MaxQuality, RawImage.Get(), ImageUnCompressedFormat, FirstLODToDecompress);
-				RawImage = ImOp.ExtractMip(RawImage.Get(), LOD - FirstLODToDecompress);
-			}
-			else
-			{
-				RawImage = ImOp.ExtractMip(RawImage.Get(), LOD);
-			}
-
-			// Store LODs that will be stored as a single rom per LOD and need to be generated.
-			for (; LOD < FirstLODToStoreInTail; ++LOD)
-			{
-				AddImageToProgram(ImOp.ImagePixelFormat(MaxQuality, RawImage.Get(), Image->GetFormat()));
-
-				// This is wrong, we are losing signal, but compilation performance gets badly affected on
-				// models with lots of images if we scale down from the original image.  
-				RawImage = ImOp.ExtractMip(RawImage.Get(), 1);
-			}
-
-			// Store LODs that will be stored together in a single rom.
-			const int32 RawImageLOD = LOD;
 			if (LOD < LODsToStore)
 			{
-				TSharedPtr<FImage> ImageToStore = ImOp.ExtractMip(RawImage.Get(), LOD - RawImageLOD);
-				ImageToStore->DataStorage.SetNumLODs(LODRange.NumLODsInTail);
-				++LOD;
-				
-				for (; LOD < LODsToStore; ++LOD)
+				EImageFormat ImageUnCompressedFormat = GetUncompressedFormat(Image->GetFormat());
+
+				// Extract Mip does not support RGB images if it needs to resize.
+				ImageUnCompressedFormat = ImageUnCompressedFormat == EImageFormat::RGB_UByte
+						? EImageFormat::RGBA_UByte
+						: ImageUnCompressedFormat;
+
+				TManagedPtr<const FImage> RawImage = Image;
+				if (ImageUnCompressedFormat != Image->GetFormat())
 				{
-					TSharedPtr<FImage> SrcLODImage = ImOp.ExtractMip(RawImage.Get(), LOD - RawImageLOD);
-
-					const int32 DestLOD = LOD - FirstLODToStoreInTail;
-					
-					// Some formats that are not block based will not allocate data when setting the number of LODs.
-					// NOTE: We are working with uncompressed formats, probably this is not needed.
-					if (ImageToStore->DataStorage.GetLOD(DestLOD).IsEmpty())
-					{
-						ImageToStore->DataStorage.ResizeLOD(DestLOD, SrcLODImage->DataStorage.GetLOD(0).Num());
-					}
-					
-					TArrayView<uint8> SrcView  = SrcLODImage->DataStorage.GetLOD(0);
-					TArrayView<uint8> DestView = ImageToStore->DataStorage.GetLOD(DestLOD);
-
-					check(DestView.Num() == SrcView.Num());
-					FMemory::Memcpy(DestView.GetData(), SrcView.GetData(), DestView.Num());	
+					int32 FirstLODToDecompress = FMath::Min(Image->GetLODCount() - 1, LOD);
+					RawImage = ImOp.ImagePixelFormat(MaxQuality, RawImage.Get(), ImageUnCompressedFormat, FirstLODToDecompress);
+					RawImage = ImOp.ExtractMip(RawImage.Get(), LOD - FirstLODToDecompress);
+				}
+				else
+				{
+					RawImage = ImOp.ExtractMip(RawImage.Get(), LOD);
 				}
 
-				AddImageToProgram(ImOp.ImagePixelFormat(MaxQuality, ImageToStore.Get(), Image->GetFormat()));
-			}
+				// Store LODs that will be stored as a single rom per LOD and need to be generated.
+				for (; LOD < FirstLODToStoreInTail; ++LOD)
+				{
+					AddImageToProgram(ImOp.ImagePixelFormat(MaxQuality, RawImage.Get(), Image->GetFormat()));
 
+					// This is wrong, we are losing signal, but compilation performance gets badly affected on
+					// models with lots of images if we scale down from the original image.  
+					RawImage = ImOp.ExtractMip(RawImage.Get(), 1);
+				}
+
+				// Store LODs that will be stored together in a single rom.
+				const int32 RawImageLOD = LOD;
+				if (LOD < LODsToStore)
+				{
+					TManagedPtr<FImage> ImageToStore = ImOp.ExtractMip(RawImage.Get(), LOD - RawImageLOD);
+					ImageToStore->DataStorage.SetNumLODs(LODRange.NumLODsInTail);
+					++LOD;
+					
+					for (; LOD < LODsToStore; ++LOD)
+					{
+						TManagedPtr<FImage> SrcLODImage = ImOp.ExtractMip(RawImage.Get(), LOD - RawImageLOD);
+
+						const int32 DestLOD = LOD - FirstLODToStoreInTail;
+						
+						// Some formats that are not block based will not allocate data when setting the number of LODs.
+						// NOTE: We are working with uncompressed formats, probably this is not needed.
+						if (ImageToStore->DataStorage.GetLOD(DestLOD).IsEmpty())
+						{
+							ImageToStore->DataStorage.ResizeLOD(DestLOD, SrcLODImage->DataStorage.GetLOD(0).Num());
+						}
+						
+						TArrayView<uint8> SrcView  = SrcLODImage->DataStorage.GetLOD(0);
+						TArrayView<uint8> DestView = ImageToStore->DataStorage.GetLOD(DestLOD);
+
+						check(DestView.Num() == SrcView.Num());
+						FMemory::Memcpy(DestView.GetData(), SrcView.GetData(), DestView.Num());	
+					}
+
+					AddImageToProgram(ImOp.ImagePixelFormat(MaxQuality, ImageToStore.Get(), Image->GetFormat()));
+				}
+			}
 			return Program.ConstantImages.Add(LODRange);
 		}
 	}
 
-	//-------------------------------------------------------------------------------------------------
 	void ASTOpConstantResource::Link(FProgram& Program, FLinkerOptions* Options)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ASTOpConstantResource_Link);
 
-		if (!linkedAddress && !bLinkedAndNull)
+		if (!LinkedAddress && !bLinkedAndNull)
 		{
-			if (Type == EOpType::ME_CONSTANT)
+			switch (Type)
 			{
-				OP::MeshConstantArgs Args;
+			case EOpType::ME_CONSTANT:
+			{
+				FOperation::MeshConstantArgs Args;
 				FMemory::Memzero(Args);
 
-				TSharedPtr<FMesh> MeshValue = StaticCastSharedPtr<const FMesh>(GetValue())->Clone();
+				TManagedPtr<const FMesh> MeshValue = StaticCastManagedPtr<const FMesh>(Value);
 				check(MeshValue);
 
 				Args.Skeleton = -1;
-				if (TSharedPtr<const FSkeleton> MeshSkeleton = MeshValue->GetSkeleton())
+				if (TManagedPtr<const FSkeleton> MeshSkeleton = MeshValue->GetSkeleton())
 				{
 					Args.Skeleton = Program.AddConstant(MeshSkeleton);
-					MeshValue->SetSkeleton(nullptr);
+					//MeshValue->Skeleton = nullptr;
 				}
 
+				check(!MeshValue->PassthroughObject);
+				
 				Args.Value = AddConstantMesh(Program, MeshValue, *Options);
+				Args.ClothID = MeshValue->ClothSections.Num() ? MeshValue->ClothSections[0].ClothingAsset.GetId() : PASSTHROUGH_ID_INVALID;
+
 				int32 DataDescIndex = Options->AdditionalData.SourceMeshPerConstant.Add(SourceDataDescriptor);
 				check(DataDescIndex == Args.Value);
 
-				linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-				Program.OpAddress.Add((uint32)Program.ByteCode.Num());
+				++Program.NumOps;
+				LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+				
 				AppendCode(Program.ByteCode, Type);
 				AppendCode(Program.ByteCode, Args);
+
+				break;
 			}
-			else
+
+			case EOpType::IM_CONSTANT:
 			{
-				OP::ResourceConstantArgs Args;
+				FOperation::ResourceConstantArgs Args;
 				FMemory::Memzero(Args);
+				
+				TManagedPtr<const FImage> pTyped = StaticCastManagedPtr<const FImage>(Value);
+				check(pTyped);
 
-				bool bValidData = true;
-
-				switch (Type)
+				if (pTyped->GetSizeX() * pTyped->GetSizeY() == 0)
 				{
-				case EOpType::IM_CONSTANT:
-				{
-					TSharedPtr<const FImage> pTyped = StaticCastSharedPtr<const FImage>(GetValue());
-					check(pTyped);
-
-					if (pTyped->GetSizeX() * pTyped->GetSizeY() == 0)
-					{
-						// It's an empty or degenerated image, return a null operation.
-						bValidData = false;
-					}
-					else
-					{
-						Args.value = AddConstantImage( Program, pTyped, *Options);
-
-						int32 DataDescIndex = Options->AdditionalData.SourceImagePerConstant.Add(SourceDataDescriptor);
-						check(DataDescIndex == Args.value);
-					}
-
-					break;
-				}
-				case EOpType::LA_CONSTANT:
-				{
-					TSharedPtr<const FLayout> pTyped = StaticCastSharedPtr<const FLayout>(GetValue());
-					check(pTyped);
-					Args.value = Program.AddConstant(pTyped);
-					break;
-				}
-				case EOpType::MI_CONSTANT:
-				{
-					TSharedPtr<FMaterial> MaterialValue = StaticCastSharedPtr<const FMaterial>(GetValue())->Clone();
-					check(MaterialValue);
-
-					// Store linked child images into the material constant
-					for (const TPair<FName, ASTChild>& ImageOperation : ImageOperations)
-					{
-						TVariant<OP::ADDRESS, TSharedPtr<const FImage>> NewImage;
-						NewImage.Set<OP::ADDRESS>(ImageOperation.Value->linkedAddress);
-
-						MaterialValue->ImageParameters.Add(FName(ImageOperation.Key), NewImage);
-					}
-
-					Args.value = Program.AddConstant(MaterialValue);
-					
-					break;
-				}
-				default:
-					check(false);
-				}
-
-				if (bValidData)
-				{
-					linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-					Program.OpAddress.Add((uint32)Program.ByteCode.Num());
-					AppendCode(Program.ByteCode, Type);
-					AppendCode(Program.ByteCode, Args);
+					// It's an empty or degenerated image, return a null operation.
+					// Null op
+					LinkedAddress = 0;
+					bLinkedAndNull = true;
 				}
 				else
 				{
-					// Null op
-					linkedAddress = 0;
-					bLinkedAndNull = true;
+					check(!pTyped->PassthroughObject);
+
+					Args.value = AddConstantImage(Program, pTyped, SourceDataDescriptor, *Options);
+					
+					int32 DataDescIndex = Options->AdditionalData.SourceImagePerConstant.Add(SourceDataDescriptor);
+					check(DataDescIndex == Args.value);
+					
+					++Program.NumOps;
+					LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+					
+					AppendCode(Program.ByteCode, Type);
+					AppendCode(Program.ByteCode, Args);
 				}
+
+				break;
+			}
+				
+			case EOpType::LA_CONSTANT:
+			{
+				FOperation::ResourceConstantArgs Args;
+				FMemory::Memzero(Args);
+				
+				TManagedPtr<const FLayout> pTyped = StaticCastManagedPtr<const FLayout>(Value);
+				check(pTyped);
+				Args.value = Program.AddConstant(pTyped);
+
+				++Program.NumOps;
+				LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+				
+				AppendCode(Program.ByteCode, Type);
+				AppendCode(Program.ByteCode, Args);
+				
+				break;
 			}
 
+			case EOpType::MI_CONSTANT:
+			{
+				FOperation::MaterialConstantArgs Args;
+				FMemory::Memzero(Args);
+
+				TManagedPtr<FMaterial> MaterialValue = StaticCastManagedPtr<const FMaterial>(Value)->Clone();
+				check(MaterialValue);
+
+				// Store linked child images into the material constant
+				for (const TPair<FParameterKey, ASTChild>& ImageOperation : ImageOperations)
+				{
+					TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> NewImage;
+					NewImage.Set<FOperation::ADDRESS>(ImageOperation.Value->LinkedAddress);
+
+					FMaterial::FImageParameterData ImageParameterData;
+					ImageParameterData.ImageParameter = NewImage;
+
+					MaterialValue->ImageParameters.Add(ImageOperation.Key, ImageParameterData);
+				}
+
+				Args.ID = MaterialValue->PassthroughObject.Reset(); // Not serialized but compared. Set to invalid to avoid duplicating it.
+				Args.Value = Program.AddConstant(MaterialValue);
+				
+				++Program.NumOps;
+				LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+				
+				AppendCode(Program.ByteCode, GetOpType());
+				AppendCode(Program.ByteCode, Args);
+				
+				break;
+			}
+			default:
+				unimplemented();
+			}
+			
 			// Clear stored value to reduce memory usage.
-			LoadedValue = nullptr;
-			Proxy = nullptr;
+			Value = nullptr;
 		}
 	}
 
-
-	//-------------------------------------------------------------------------------------------------
-	FImageDesc ASTOpConstantResource::GetImageDesc(bool, class FGetImageDescContext*) const
+	FImageDesc ASTOpConstantResource::GetImageDesc(bool, class FGetImageDescContext* Context) const
 	{
 		FImageDesc Result;
 
 		if (Type == EOpType::IM_CONSTANT)
 		{
 			// TODO: cache to avoid disk loading
-			TSharedPtr<const FImage> ConstImage = StaticCastSharedPtr<const FImage>(GetValue());
-			Result.m_format = ConstImage->GetFormat();
-			Result.m_lods = ConstImage->GetLODCount();
-			Result.m_size = ConstImage->GetSize();
+			TManagedPtr<const FImage> ConstImage = StaticCastManagedPtr<const FImage>(Value);
+			if (ensure(ConstImage))
+			{
+				Result.m_format = ConstImage->GetFormat();
+				Result.m_lods = ConstImage->GetLODCount();
+				Result.m_size = ConstImage->GetSize();
+			}
 		}
 		else if (Type == EOpType::MI_CONSTANT)
 		{
-			if (TMap<FName, ASTChild>::TConstIterator Iterator = ImageOperations.CreateConstIterator())
+			if (Context)
 			{
-				Result = Iterator.Value()->GetImageDesc();
+				if (const ASTChild* Image = ImageOperations.Find(Context->ParameterKey))
+				{
+					check(Image->Child);
+					Result = Image->Child->GetImageDesc();
+				}
 			}
 		}
 		else
@@ -753,7 +623,7 @@ namespace UE::Mutable::Private
 		{
 		case EOpType::LA_CONSTANT:
 		{
-			TSharedPtr<const FLayout> pLayout = StaticCastSharedPtr<const FLayout>(GetValue());
+			TManagedPtr<const FLayout> pLayout = StaticCastManagedPtr<const FLayout>(Value);
 			check(pLayout);
 
 			if (pLayout)
@@ -805,7 +675,7 @@ namespace UE::Mutable::Private
 		if (Type == EOpType::IM_CONSTANT)
 		{
 			// TODO: cache
-			TSharedPtr<const FImage> pMask = StaticCastSharedPtr<const FImage>(GetValue());
+			TManagedPtr<const FImage> pMask = StaticCastManagedPtr<const FImage>(Value);
 			pMask->GetNonBlackRect(maskUsage);
 			return true;
 		}
@@ -815,7 +685,7 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	bool ASTOpConstantResource::IsImagePlainConstant(FVector4f& colour) const
+	bool ASTOpConstantResource::IsImagePlainConstant(FVector4f& color) const
 	{
 		bool res = false;
 		switch (Type)
@@ -823,18 +693,18 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_CONSTANT:
 		{
-			TSharedPtr<const FImage> pImage = StaticCastSharedPtr<const FImage>(GetValue());
+			TManagedPtr<const FImage> pImage = StaticCastManagedPtr<const FImage>(Value);
 			if (pImage->GetSizeX() <= 0 || pImage->GetSizeY() <= 0)
 			{
 				res = true;
-				colour = FVector4f(0.0f,0.0f,0.0f,1.0f);
+				color = FVector4f(0.0f,0.0f,0.0f,1.0f);
 			}
-			else if (pImage->Flags & FImage::IF_IS_PLAIN_COLOUR_VALID)
+			else if (pImage->Flags & FImage::IF_IS_PLAIN_COLOR_VALID)
 			{
-				if (pImage->Flags & FImage::IF_IS_PLAIN_COLOUR)
+				if (pImage->Flags & FImage::IF_IS_PLAIN_COLOR)
 				{
 					res = true;
-					colour = pImage->Sample(FVector2f(0, 0));
+					color = pImage->Sample(FVector2f(0, 0));
 				}
 				else
 				{
@@ -843,13 +713,13 @@ namespace UE::Mutable::Private
 			}
 			else
 			{
-				if (pImage->IsPlainColour(colour))
+				if (pImage->IsPlainColor(color))
 				{
 					res = true;
-					pImage->Flags |= FImage::IF_IS_PLAIN_COLOUR;
+					pImage->Flags |= FImage::IF_IS_PLAIN_COLOR;
 				}
 
-				pImage->Flags |= FImage::IF_IS_PLAIN_COLOUR_VALID;
+				pImage->Flags |= FImage::IF_IS_PLAIN_COLOR_VALID;
 			}
 			break;
 		}
@@ -869,43 +739,21 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint64 ASTOpConstantResource::GetValueHash() const
+	uint32 ASTOpConstantResource::GetValueHash() const
 	{
 		return ValueHash;
 	}
 
 
 	//-------------------------------------------------------------------------------------------------
-	TSharedPtr<const FResource> ASTOpConstantResource::GetValue() const
+	TManagedPtr<const FResource> ASTOpConstantResource::GetValue() const
 	{
-		if (LoadedValue)
-		{
-			return LoadedValue;
-		}
-		else
-		{
-			switch (Type)
-			{
-
-			case EOpType::IM_CONSTANT:
-			{
-				Ptr<TResourceProxy<FImage>> typedProxy = static_cast<TResourceProxy<FImage>*>(Proxy.get());
-				TSharedPtr<const FImage> Resource = typedProxy->Get();
-				return Resource;
-			}
-
-			default:
-				check(false);
-				break;
-			}
-		}
-
-		return nullptr;
+		return Value;
 	}
 
 
 	//-------------------------------------------------------------------------------------------------
-	void ASTOpConstantResource::SetValue(const TSharedPtr<const FResource>& Value, FProxyFileContext* DiskCacheContext)
+	void ASTOpConstantResource::SetValue(const TManagedPtr<const FResource>& InValue)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ASTOpConstantResource_SetValue);
 
@@ -913,8 +761,8 @@ namespace UE::Mutable::Private
 		{
 		case EOpType::IM_CONSTANT:
 		{
-			TSharedPtr<const FImage> Resource = StaticCastSharedPtr<const FImage>(Value);
-
+			TManagedPtr<const FImage> Resource = StaticCastManagedPtr<const FImage>(InValue);
+			
 			FOutputHashStream stream;
 			{
 				MUTABLE_CPUPROFILER_SCOPE(Serialize);
@@ -923,21 +771,14 @@ namespace UE::Mutable::Private
 			}
 
 			ValueHash = stream.GetHash();
-
-			if (DiskCacheContext)
-			{
-				Proxy = new ResourceProxyTempFile<FImage>(Resource, *DiskCacheContext);
-			}
-			else
-			{
-				LoadedValue = Resource;
-			}
+			
+			Value = Resource;
 			break;
 		}
 
 		case EOpType::ME_CONSTANT:
 		{
-			TSharedPtr<const FMesh> Resource = StaticCastSharedPtr<const FMesh>(Value);
+			TManagedPtr<const FMesh> Resource = StaticCastManagedPtr<const FMesh>(InValue);
 
 			FOutputHashStream stream;
 			{
@@ -948,13 +789,13 @@ namespace UE::Mutable::Private
 
 			ValueHash = stream.GetHash();
 
-			LoadedValue = Resource;
+			Value = Resource;
 			break;
 		}
 
 		case EOpType::LA_CONSTANT:
 		{
-			TSharedPtr<const FLayout> Resource = StaticCastSharedPtr<const FLayout>(Value);
+			TManagedPtr<const FLayout> Resource = StaticCastManagedPtr<const FLayout>(InValue);
 
 			FOutputHashStream stream;
 			{
@@ -965,13 +806,13 @@ namespace UE::Mutable::Private
 
 			ValueHash = stream.GetHash();
 
-			LoadedValue = Resource;
+			Value = Resource;
 			break;
 		}
 		
 		case EOpType::MI_CONSTANT:
 		{
-			TSharedPtr<const FMaterial> Resource = StaticCastSharedPtr<const FMaterial>(Value);
+			TManagedPtr<const FMaterial> Resource = StaticCastManagedPtr<const FMaterial>(InValue);
 
 			FOutputHashStream stream;
 			{
@@ -981,13 +822,13 @@ namespace UE::Mutable::Private
 			}
 
 			ValueHash = stream.GetHash();
-			LoadedValue = Resource;
+			Value = Resource;
 
 			break;
 		}
 
 		default:
-			LoadedValue = Value;
+			Value = InValue;
 			break;
 		}
 	}
@@ -999,7 +840,7 @@ namespace UE::Mutable::Private
 		{
 			Ptr<ImageSizeExpression> Res = new ImageSizeExpression;
 			Res->type = ImageSizeExpression::ISET_CONSTANT;
-			TSharedPtr<const FImage> Const = StaticCastSharedPtr<const FImage>(GetValue());
+			TManagedPtr<const FImage> Const = StaticCastManagedPtr<const FImage>(Value);
 			Res->size = Const->GetSize();
 			return Res;
 		}
@@ -1028,7 +869,7 @@ namespace UE::Mutable::Private
 		ASTOp::EClosedMeshTest Result = EClosedMeshTest::Unknown;
 		if (Type == EOpType::ME_CONSTANT)
 		{
-			TSharedPtr<const FMesh> Mesh = StaticCastSharedPtr<const FMesh>(GetValue());
+			TManagedPtr<const FMesh> Mesh = StaticCastManagedPtr<const FMesh>(Value);
 			if (Mesh)
 			{
 				if (Mesh->IsClosed())

@@ -15,7 +15,7 @@ class IXRSystemIdentifier
 public:
 	/**
 	 * Returns a unique identifier that's supposed to represent the third party 
-	 * system that this object is part of (Vive, Oculus, PSVR, etc.).
+	 * system that this object is part of (Vive, Oculus, etc.).
 	 *
 	 * @return  A name unique to the system which this object belongs to.
 	 */

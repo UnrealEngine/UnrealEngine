@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaNetworkBackendTcp.h"
+#include "UbaProcessStartInfo.h"
 #include "UbaSessionServer.h"
 #include "UbaStorageServer.h"
+#include "UbaTest.h"
 
 namespace uba
 {
@@ -18,8 +20,7 @@ namespace uba
 
 		StringBuffer<> rootDir;
 		rootDir.Append(testRootDir).Append(TCV("Uba"));
-		if (!DeleteAllFiles(logger, rootDir.data))
-			return false;
+		CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
 
 		StorageServerCreateInfo storageServerInfo(networkServer, rootDir.data, logWriter);
 		storageServerInfo.casCapacityBytes = 1024ull * 1024 * 1024;
@@ -35,16 +36,12 @@ namespace uba
 
 		StringBuffer<> workingDir;
 		workingDir.Append(testRootDir).Append(TCV("WorkingDir"));
-		if (!DeleteAllFiles(logger, workingDir.data))
-			return false;
-		if (!storageServer.CreateDirectory(workingDir.data))
-			return false;
-		if (!DeleteAllFiles(logger, workingDir.data, false))
-			return false;
+		CHECK_TRUE(DeleteAllFiles(logger, workingDir.data));
+		CHECK_TRUE(storageServer.CreateDirectory(workingDir.data));
+		CHECK_TRUE(DeleteAllFiles(logger, workingDir.data, false));
 		workingDir.EnsureEndsWithSlash();
 
-		if (!networkServer.StartListen(networkBackend))
-			return logger.Error(TC("Failed to listen"));
+		CHECK_TRUEF(networkServer.StartListen(networkBackend), TC("Failed to listen"));
 
 		StringBuffer<> testApp;
 		if (!app)
@@ -66,8 +63,7 @@ namespace uba
 		pi.logFile = TC("Log");
 
 		auto ph = remote ? sessionServer.RunProcessRemote(pi) : sessionServer.RunProcess(pi);
-		if (!ph.WaitForExit(5000))
-			return logger.Error(TC("Timed out waiting for process"));
+		CHECK_TRUEF(ph.WaitForExit(5000), TC("Timed out waiting for process"));
 		if (auto ec = ph.GetExitCode())
 			return logger.Error(TC("Process exited with error code %u"), ec);
 
@@ -76,10 +72,8 @@ namespace uba
 		sessionServer.WaitOnAllTasks();
 
 		auto& logLines = ph.GetLogLines();
-		if (logLines.size() != 1)
-			return logger.Error(TC("Application %s produced %u log line(s) but expected 1"), app, u32(logLines.size()));
-		if (!Equals(logLines[0].text.c_str(), expectedOut))
-			return logger.Error(TC("Application %s produced non-matching log line: %s"), app, logLines[0].text.c_str());
+		CHECK_TRUEF(!(logLines.size() != 1), TC("Application %s produced %u log line(s) but expected 1"), app, u32(logLines.size()));
+		CHECK_TRUEF(Equals(logLines[0].text.c_str(), expectedOut), TC("Application %s produced non-matching log line: %s"), app, logLines[0].text.c_str());
 
 		return true;
 	}

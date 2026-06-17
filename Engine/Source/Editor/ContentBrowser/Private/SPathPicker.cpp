@@ -87,6 +87,11 @@ void SPathPicker::Construct( const FArguments& InArgs )
 
 void SPathPicker::OnItemSelectionChanged(const FContentBrowserItem& SelectedItem, ESelectInfo::Type SelectInfo)
 {
+	if (SelectInfo == ESelectInfo::Direct)
+	{
+		return;
+	}
+
 	FName SelectedPackagePath;
 	if (SelectedItem.IsFolder())
 	{

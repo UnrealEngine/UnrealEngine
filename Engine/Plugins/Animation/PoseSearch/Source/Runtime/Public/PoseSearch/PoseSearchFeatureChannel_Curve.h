@@ -49,8 +49,12 @@ public:
 	FName NormalizationGroup;
 #endif //WITH_EDITORONLY_DATA
 
+	UE_DEPRECATED(5.8, "Use BP_GetCurveValueFromContext instead")
 	UFUNCTION(BlueprintPure, BlueprintImplementableEvent, meta=(BlueprintThreadSafe, DisplayName = "Get World Curve"), Category = "Settings")
 	UE_API float BP_GetCurveValue(const UAnimInstance* AnimInstance) const;
+
+	UFUNCTION(BlueprintPure, BlueprintNativeEvent, meta=(BlueprintThreadSafe, DisplayName = "Get World Curve From Context"), Category = "Settings")
+	UE_API float BP_GetCurveValueFromContext(UPARAM(Ref) FChooserEvaluationContext& Context) const;
 
 	bool bUseBlueprintQueryOverride = false;
 
@@ -66,6 +70,10 @@ public:
 	UE_API virtual UE::PoseSearch::TLabelBuilder& GetLabel(UE::PoseSearch::TLabelBuilder& LabelBuilder, UE::PoseSearch::ELabelFormat LabelFormat = UE::PoseSearch::ELabelFormat::Full_Horizontal) const override;
 	virtual FName GetNormalizationGroup() const override { return NormalizationGroup; }
 #endif
+
+#if WITH_EDITORONLY_DATA
+	virtual FLinearColor GetDebugColor() const override { return DebugColor; }
+#endif // WITH_EDITORONLY_DATA
 };
 
 #undef UE_API

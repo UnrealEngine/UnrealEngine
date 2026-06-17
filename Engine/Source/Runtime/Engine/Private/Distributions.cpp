@@ -69,7 +69,6 @@ bool UDistribution::IsPostLoadThreadSafe() const
  */
 static void BuildConstantLookupTable( FDistributionLookupTable* OutTable, int32 ValuesPerEntry, const float* Values )
 {
-	check(IsInGameThread() || IsInAsyncLoadingThread());
 	check( OutTable != NULL );
 	check( Values != NULL );
 
@@ -562,7 +561,7 @@ static float ComputeLookupTableError( const FDistributionLookupTable& InTable1, 
 	const FDistributionLookupTable* Table1 = (InTable2.EntryCount > InTable1.EntryCount) ? &InTable2 : &InTable1;
 	const FDistributionLookupTable* Table2 = (Table1 == &InTable1) ? &InTable2 : &InTable1;
 	const int32 ValuesPerEntry = Table1->GetValuesPerEntry();
-	const float TimeStep = (MaxIn - MinIn) / (SampleCount-1);
+	const float TimeStep = (SampleCount > 1) ? ((MaxIn - MinIn) / (float)(SampleCount-1)) : 0.0f;
 
 	float Values1[4] = {0};
 	float Values2[4] = {0};
@@ -884,7 +883,7 @@ void FRawDistributionFloat::Initialize()
 	{
 		if (!Distribution->bIsDirty)
 		{
-			UE_LOG(LogDistributions,Log,TEXT("Somehow Distribution %s wasn't dirty, but its FRawDistribution wasn't ever initialized!"), *Distribution->GetFullName());
+			UE_LOGF(LogDistributions,Log,"Somehow Distribution %ls wasn't dirty, but its FRawDistribution wasn't ever initialized!", *Distribution->GetFullName());
 		}
 		bNeedsUpdating = true;
 	}
@@ -1159,7 +1158,7 @@ void FRawDistributionVector::Initialize()
 	{
 		if (!Distribution->bIsDirty)
 		{
-			UE_LOG(LogDistributions,Log,TEXT("Somehow Distribution %s wasn't dirty, but its FRawDistribution wasn't ever initialized!"), *Distribution->GetFullName());
+			UE_LOGF(LogDistributions,Log,"Somehow Distribution %ls wasn't dirty, but its FRawDistribution wasn't ever initialized!", *Distribution->GetFullName());
 		}
 		bNeedsUpdating = true;
 	}
@@ -3780,7 +3779,7 @@ FVector UDistributionVectorUniformCurve::GetMinValue() const
 
 // PVS-Studio notices that the implementation of GetMinValue is identical to this one
 // and warns us. In this case, it is intentional, so we disable the warning:
-FVector UDistributionVectorUniformCurve::GetMaxValue() const //-V524
+FVector UDistributionVectorUniformCurve::GetMaxValue() const
 {
 	check(!TEXT("Don't call me!"));
 	return FVector::ZeroVector;

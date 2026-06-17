@@ -19,19 +19,23 @@
 #include "Interfaces/IPluginManager.h"
 #include "Interfaces/IProjectManager.h"
 #include "Internationalization/TextPackageNamespaceUtil.h"
-#include "LocalizationDescriptor.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/PathViews.h"
 #include "Misc/Paths.h"
 #include "PackageTools.h"
-#include "PluginReferenceDescriptor.h"
 #include "SourceControlHelpers.h"
 #include "SubobjectDataSubsystem.h"
+#include "UnrealEdMisc.h"
+#include "Misc/CommandLine.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "UObject/UObjectIterator.h"
+
+#if COMPILE_PYTHON
+#include "IPythonScriptPlugin.h"
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogPluginUtils, Log, All);
 
@@ -41,18 +45,6 @@ namespace PluginUtils
 {
 	// The text macro to replace with the actual plugin name when copying files
 	const FString PLUGIN_NAME = TEXT("PLUGIN_NAME");
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FPluginUtils::FLoadPluginParams ConvertToLoadPluginParams(const FPluginUtils::FMountPluginParams& MountParams, FText* FailReason)
-	{
-		FPluginUtils::FLoadPluginParams LoadParams;
-		LoadParams.bSelectInContentBrowser = MountParams.bSelectInContentBrowser;
-		LoadParams.bEnablePluginInProject = MountParams.bEnablePluginInProject;
-		LoadParams.bUpdateProjectPluginSearchPath = MountParams.bUpdateProjectPluginSearchPath;
-		LoadParams.OutFailReason = FailReason;
-		return LoadParams;
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FString ConstructPackageName(const FString& RootPath, const TCHAR* Filename)
 	{
@@ -394,14 +386,17 @@ namespace PluginUtils
 								FAssetRenameData RenameData(AssetData.GetAsset(), AssetPath, AssetName);
 
 								AssetRenameData.Add(RenameData);
-
-								if (UObject* Asset = AssetData.GetAsset())
-								{
-									Asset->Modify();
-									TextNamespaceUtil::ClearPackageNamespace(Asset);
-									TextNamespaceUtil::EnsurePackageNamespace(Asset);
-								}
 							}
+
+#if USE_STABLE_LOCALIZATION_KEYS
+							// ANY assets created/duplicated from a plugin template should have its package localization ID reset to avoid conflicts.
+							if (UObject* Asset = AssetData.GetAsset())
+							{
+								Asset->Modify();
+								TextNamespaceUtil::ClearPackageNamespace(Asset);
+								TextNamespaceUtil::EnsurePackageNamespace(Asset);
+							}
+#endif // USE_STABLE_LOCALIZATION_KEYS
 						}
 					}
 
@@ -553,6 +548,10 @@ namespace PluginUtils
 	{
 		ExCreationParams.PluginIconPath = CreationParams.PluginIconPath;
 		ExCreationParams.TemplateFolders = CreationParams.TemplateFolders;
+		
+		ExCreationParams.PostCreatePythonScriptPath            = CreationParams.PostCreatePythonScriptPath;
+		ExCreationParams.PostCreatePythonScriptArguments       = CreationParams.PostCreatePythonScriptArguments;
+		ExCreationParams.PostCreatePythonScriptAdditionalArguments = CreationParams.PostCreatePythonScriptAdditionalArguments;
 
 		ExCreationParams.Descriptor.FriendlyName = CreationParams.FriendlyName.Len() > 0 ? CreationParams.FriendlyName : PluginName;
 		ExCreationParams.Descriptor.Version = 1;
@@ -569,6 +568,7 @@ namespace PluginUtils
 		ExCreationParams.Descriptor.VersePath = CreationParams.VersePath;
 		ExCreationParams.Descriptor.VerseVersion = CreationParams.VerseVersion;
 		ExCreationParams.Descriptor.bEnableSceneGraph = CreationParams.bEnableSceneGraph;
+		ExCreationParams.Descriptor.bEnableSceneGraphAnimation = CreationParams.bEnableSceneGraphAnimation;
 		ExCreationParams.Descriptor.bEnableVerseAssetReflection = CreationParams.bEnableVerseAssetReflection;
 		ExCreationParams.Descriptor.bEnableIAD = CreationParams.bEnableIAD;
 
@@ -576,6 +576,219 @@ namespace PluginUtils
 		{
 			ExCreationParams.Descriptor.Modules.Add(FModuleDescriptor(*PluginName, CreationParams.ModuleDescriptorType, CreationParams.LoadingPhase));
 		}
+	}
+	
+	FString GetTemplatePluginNames(const TArray<FString> TemplateFolders)
+    {
+    	FString PluginNames;
+    	for (const FString& TemplateFolder : TemplateFolders)
+    	{
+        	TArray<FString> UPluginFiles;
+        	IFileManager::Get().FindFiles(UPluginFiles, *TemplateFolder, TEXT("*.uplugin"));
+    
+    		for (const FString& UPluginFile : UPluginFiles)
+    		{
+				if (!PluginNames.IsEmpty())
+				{
+					PluginNames += ",";
+				}
+				// Strip the .uplugin extension from each file
+                PluginNames += FPaths::GetBaseFilename(UPluginFile);
+			}
+    	}
+        
+        return PluginNames;
+    }
+	
+	bool RunPostCreatePythonScript(const FString& PluginName, const FString& PluginFolder, const TArray<FString> TemplateFolders, const FString& ScriptPath, const FString& TemplateArgs, const FString& AdditionalArgs, const bool IsEnginePlugin, FText& OutFailReason)
+	{
+#if COMPILE_PYTHON
+		const TSharedPtr<IPlugin> PythonPlugin = IPluginManager::Get().FindPlugin(TEXT("PythonScriptPlugin"));
+		if (!PythonPlugin.IsValid() || !PythonPlugin->IsEnabled())
+		{
+			OutFailReason = LOCTEXT("PostCreatePythonNotAvailable", "PythonScriptPlugin not loaded and enabled. Post Create Python Script cannot run without it.");
+			return false;
+		}
+		
+		IPythonScriptPlugin* PythonScriptPlugin = IPythonScriptPlugin::Get();
+		if (!PythonScriptPlugin)
+		{
+			OutFailReason = LOCTEXT("PostCreatePythonModuleNotAvailable", "PythonScriptPlugin module not found. Post Create Python Script cannot run without it.");
+			return false;
+		}
+		
+		if (!PythonScriptPlugin->IsPythonAvailable())
+		{
+			OutFailReason = LOCTEXT("PostCreatePythonNotAvailableOnTarget", "Engine does not have Python support enabled. Python is required to run Post Create python scripts.");
+			return false;
+		}
+		
+		if (!PythonScriptPlugin->IsPythonInitialized())
+		{
+			OutFailReason = LOCTEXT("PostCreatePythonNotInitialized", "PythonScriptPlugin loaded and enabled but not initialized. Wait until it is initialized and try again.");
+			return false;
+		}
+		
+		const FString AbsScriptPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*ScriptPath);
+		if (!FPaths::FileExists(AbsScriptPath))
+		{
+			OutFailReason = FText::Format(LOCTEXT("PostCreateScriptNotFound", "Post Create Python Script not found in: {0}"), FText::FromString(AbsScriptPath));
+			return false;
+		}
+		
+		const FString PluginRoot = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*PluginFolder);
+		if (!FPaths::DirectoryExists(PluginRoot))
+		{
+			OutFailReason = FText::Format(LOCTEXT("PostCreatePluginNotFound", "Plugin {0} not found in: {1}"), FText::FromString(PluginName), FText::FromString(PluginRoot));
+			return false;
+		}
+		
+		auto ValidateArgsBlob = [](const FString& In, FText& OutError) -> bool
+			{
+				if (In.IsEmpty())
+				{
+					return true; // empty strings are valid
+				}
+				
+				// Unbalanced quotes
+				bool bInQuotes = false;
+				int32 BackslashCount = 0;
+				for (int32 i = 0; i < In.Len(); ++i)
+				{
+					const TCHAR Char = In[i];
+					
+					// Invalid characters
+					if (Char == '\0' || Char == '\r' || Char == '\n')
+					{
+						OutError = FText::Format(LOCTEXT("PostCreatePythonForbiddenCharsInArg", "Arguments passed in (\"{0}\") contain forbidden control characters."), FText::FromString(In));
+						return false;
+					}
+					
+					if (Char == '\\')
+					{
+						BackslashCount++;
+						continue;
+					}
+					
+					if (Char == '"')
+					{
+						if (BackslashCount % 2 == 0)
+						{
+							bInQuotes = !bInQuotes;
+						}
+					}
+					BackslashCount = 0;
+				}
+				
+				if (bInQuotes)
+				{
+					OutError = FText::Format(LOCTEXT("PostCreatePythonUnbalancedQuotes", "Arguments passed in (\"{0}\") contain unbalanced quotes."), FText::FromString(In));
+					return false;
+				}
+				
+				return true;
+			};
+		
+		if (!ValidateArgsBlob(TemplateArgs, OutFailReason) || !ValidateArgsBlob(AdditionalArgs, OutFailReason))
+		{
+			return false;
+		}
+		
+		TArray<FString> Argv;
+		Argv.Add(AbsScriptPath);
+		
+		Argv.Add(TEXT("--PluginName"));
+		Argv.Add(PluginName);
+		
+		Argv.Add(TEXT("--PluginRoot"));
+		Argv.Add(PluginRoot);
+		
+		Argv.Add(TEXT("--IsEnginePlugin"));
+		Argv.Add(IsEnginePlugin ? TEXT("1") : TEXT("0"));
+		
+		for (const FString& Folder : TemplateFolders)
+		{
+			Argv.Add(TEXT("--TemplatePath"));
+			Argv.Add(FPaths::ConvertRelativePathToFull(Folder));
+		}
+		
+		auto TokenizeArgsString = [](const FString& In, TArray<FString>& OutArgv) -> void
+			{
+				if (In.IsEmpty())
+				{
+					return; // nothing to do
+				}
+				
+				const TCHAR* Stream = *In;
+				FString Arg;
+				while(FParse::Token(Stream, Arg, /*bUseEscape=*/ true))
+				{
+					OutArgv.Add(Arg);
+				}
+			};
+			
+		TokenizeArgsString(TemplateArgs, Argv);
+		TokenizeArgsString(AdditionalArgs, Argv);
+		
+		auto EscapeAndQuote = [](const FString& In) -> FString
+			{
+				const bool bAlreadyQuoted = In.Len() >= 2 && In.StartsWith(TEXT("\"")) && In.EndsWith(TEXT("\""));
+				FString InternalString = bAlreadyQuoted ? In.Mid(1, In.Len() - 2) : In;
+				
+				// Escape content
+				InternalString = InternalString.Replace(TEXT("\\"), TEXT("\\\\"));
+				InternalString = InternalString.Replace(TEXT("\""), TEXT("\\\""));
+				
+				const bool bNeedsQuotes = InternalString.Contains(TEXT("\"")) || InternalString.Contains(TEXT(" ")) || InternalString.Contains(TEXT("\t"));				
+				return bNeedsQuotes ? FString::Printf(TEXT("\"%s\""), *InternalString) : InternalString;
+			};
+		
+		FString CommandLine;
+		for (const FString& Arg : Argv)
+		{
+			CommandLine += EscapeAndQuote(Arg) + TEXT(" ");
+		}
+		
+		FPythonCommandEx PythonCommand;
+		PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
+		PythonCommand.Flags |= EPythonCommandFlags::Unattended;
+		PythonCommand.Command = CommandLine;
+		
+		FScopedSlowTask Progress(/*InAmountOfWork=*/ 1.f, LOCTEXT("RunningPostCreatePython", "Running post-create Python script..."), /*bInEnabled=*/ true, *GWarn);
+		Progress.MakeDialog(/*bShowCancelButton=*/ false);
+		Progress.EnterProgressFrame(1.f);
+		
+		UE_LOGF(LogPluginUtils, Display, "Running python post-create script...");
+		const bool bSuccess = PythonScriptPlugin->ExecPythonCommandEx(PythonCommand);
+		UE_LOGF(LogPluginUtils, Display, "Python post-create script process completed.");
+		
+		for (const FPythonLogOutputEntry& LogOutputEntry : PythonCommand.LogOutput)
+		{
+			switch (LogOutputEntry.Type)
+			{
+			case EPythonLogOutputType::Error:
+				UE_LOGF(LogPluginUtils, Error, "[PythonPostCreate] %ls", *LogOutputEntry.Output);
+				break;
+			case EPythonLogOutputType::Warning:
+				UE_LOGF(LogPluginUtils, Warning, "[PythonPostCreate] %ls", *LogOutputEntry.Output);
+				break;
+			case EPythonLogOutputType::Info:
+				UE_LOGF(LogPluginUtils, Display, "[PythonPostCreate] %ls", *LogOutputEntry.Output);
+				break;
+			}
+		}
+		
+		if (!bSuccess)
+		{
+			OutFailReason = LOCTEXT("PostCreatePythonFailed", "Post Create Python Script failed. Check log for details.");
+			return false;
+		}
+		
+		return true;
+#else
+		OutFailReason = LOCTEXT("PostCreatePythonNotAvailableOnTarget", "Engine does not have Python support enabled. Python is required to run Post Create python scripts.");
+		return false;
+#endif
 	}
 
 	TSharedPtr<IPlugin> CreateAndLoadNewPluginInternal(const FString& PluginName, const FString& NameToReplace, const FString& PluginLocation, const FString& PluginFilePath, const FPluginUtils::FNewPluginParamsWithDescriptor& CreationParams, FPluginUtils::FLoadPluginParams& LoadParams)
@@ -757,12 +970,40 @@ namespace PluginUtils
 				USourceControlHelpers::MarkFilesForAdd(NewFilePaths);
 				GWarn->EndSlowTask();
 			}
+			
 		} while (false);
 
 		if (!CoreRedirectList.IsEmpty())
 		{
 			// Remove the package redirectors now that all the generated content has been saved.
 			FCoreRedirects::RemoveRedirectList(CoreRedirectList, TEXT("GenerateNewPlugin"));
+		}
+			
+		if (!CreationParams.PostCreatePythonScriptPath.IsEmpty())
+		{
+			const bool bIsEnginePlugin = FPaths::IsUnderDirectory(PluginFilePath, FPaths::EnginePluginsDir());
+				
+			FText OutPythonScriptFailReason;
+			const bool bPythonOk = RunPostCreatePythonScript(
+				PluginName,
+				PluginFolder,
+				CreationParams.TemplateFolders,
+				CreationParams.PostCreatePythonScriptPath,
+				CreationParams.PostCreatePythonScriptArguments,
+				CreationParams.PostCreatePythonScriptAdditionalArguments,
+				bIsEnginePlugin,
+				OutPythonScriptFailReason
+			);
+
+			if (!bPythonOk)
+			{
+				if (LoadParams.OutFailReason)
+				{
+					*LoadParams.OutFailReason = OutPythonScriptFailReason;
+				}
+					
+				bSucceeded = false;
+			}
 		}
 
 		if (!bSucceeded)
@@ -1017,22 +1258,6 @@ TSharedPtr<IPlugin> FPluginUtils::CreateAndLoadNewPlugin(const FString& PluginFi
 	return PluginUtils::CreateAndLoadNewPluginInternal(PluginName, !CreationParams.NameToReplace.IsEmpty() ? CreationParams.NameToReplace : PluginName, FString(), FullPluginFilePath, CreationParams, LoadParams);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TSharedPtr<IPlugin> FPluginUtils::CreateAndMountNewPlugin(const FString& PluginName, const FString& PluginLocation, const FNewPluginParams& CreationParams, const FMountPluginParams& MountParams, FText& FailReason)
-{
-	FLoadPluginParams LoadParams = PluginUtils::ConvertToLoadPluginParams(MountParams, &FailReason);
-	return CreateAndLoadNewPlugin(PluginName, PluginLocation, CreationParams, LoadParams);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TSharedPtr<IPlugin> FPluginUtils::CreateAndMountNewPlugin(const FString& PluginName, const FString& PluginLocation, const FNewPluginParamsWithDescriptor& CreationParams, const FMountPluginParams& MountParams, FText& FailReason)
-{
-	FLoadPluginParams LoadParams = PluginUtils::ConvertToLoadPluginParams(MountParams, &FailReason);
-	return CreateAndLoadNewPlugin(PluginName, PluginLocation, CreationParams, LoadParams);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 TSharedPtr<IPlugin> FPluginUtils::LoadPlugin(const FString& PluginName, const FString& PluginLocation, FLoadPluginParams& LoadParams)
 {
 	return LoadPlugin(FPluginUtils::GetPluginFilePath(PluginLocation, PluginName), LoadParams);
@@ -1059,14 +1284,6 @@ TSharedPtr<IPlugin> FPluginUtils::LoadPlugin(const FString& PluginFilePath, FLoa
 	const FString PluginLocation = FPaths::GetPath(FPaths::GetPath(PluginFilePath));
 	return PluginUtils::LoadPluginInternal(PluginName, PluginLocation, PluginFilePath, LoadParams, /*bIsNewPlugin*/ false);
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TSharedPtr<IPlugin> FPluginUtils::MountPlugin(const FString& PluginName, const FString& PluginLocation, const FMountPluginParams& MountParams, FText& FailReason)
-{
-	FLoadPluginParams LoadParams = PluginUtils::ConvertToLoadPluginParams(MountParams, &FailReason);
-	return LoadPlugin(PluginName, PluginLocation, LoadParams);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TSharedPtr<IPlugin> FPluginUtils::FindLoadedPlugin(const FString& PluginDescriptorFileName)
 {
@@ -1130,7 +1347,7 @@ bool FPluginUtils::UnloadPlugins(const TConstArrayView<TSharedRef<IPlugin>> Plug
 		if (!UnloadPluginsAssets(Plugins, &ErrorMsg))
 		{
 			// If some assets fail to unload, log an error, but unmount the plugins anyway
-			UE_LOG(LogPluginUtils, Error, TEXT("Failed to unload some assets prior to unmounting plugins\n%s"), *ErrorMsg.ToString());
+			UE_LOGF(LogPluginUtils, Error, "Failed to unload some assets prior to unmounting plugins\n%ls", *ErrorMsg.ToString());
 		}
 	}
 
@@ -1150,7 +1367,7 @@ bool FPluginUtils::UnloadPlugins(const TConstArrayView<TSharedRef<IPlugin>> Plug
 				FText FailReason;
 				if (!IPluginManager::Get().UnmountExplicitlyLoadedPlugin(Plugin->GetName(), &FailReason))
 				{
-					UE_LOG(LogPluginUtils, Error, TEXT("Plugin %s cannot be unloaded: %s"), *Plugin->GetName(), *FailReason.ToString());
+					UE_LOGF(LogPluginUtils, Error, "Plugin %ls cannot be unloaded: %ls", *Plugin->GetName(), *FailReason.ToString());
 					ErrorBuilder.AppendLine(FailReason);
 					bSuccess = false;
 				}
@@ -1247,7 +1464,7 @@ bool FPluginUtils::UnloadPluginsAssets(const TSet<FString>& PluginNames, FText* 
 			}
 		}
 
-		UE_LOG(LogPluginUtils, Log, TEXT("Unloading assets from %d plugins took %0.2f sec"), PluginNames.Num(), FPlatformTime::Seconds() - StartTime);
+		UE_LOGF(LogPluginUtils, Log, "Unloading assets from %d plugins took %0.2f sec", PluginNames.Num(), FPlatformTime::Seconds() - StartTime);
 	}
 	return bSuccess;
 }

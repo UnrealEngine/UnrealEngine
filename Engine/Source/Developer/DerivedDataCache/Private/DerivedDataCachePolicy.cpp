@@ -3,12 +3,14 @@
 #include "DerivedDataCachePolicy.h"
 
 #include "Algo/Accumulate.h"
+#include "Algo/AnyOf.h"
 #include "Algo/BinarySearch.h"
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
+#include "DerivedDataCacheRecord.h"
+#include "DerivedDataValue.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinary.h"
-#include "Serialization/CompactBinaryWriter.h"
 #include "String/ParseTokens.h"
 #include "Templates/Function.h"
 
@@ -42,6 +44,7 @@ static const FCachePolicyToText CachePolicyToText[]
 	{ ECachePolicy::SkipData,      ANSITEXTVIEW("SkipData") },
 	{ ECachePolicy::PartialRecord, ANSITEXTVIEW("PartialRecord") },
 	{ ECachePolicy::KeepAlive,     ANSITEXTVIEW("KeepAlive") },
+	{ ECachePolicy::NonDeterministic, ANSITEXTVIEW("NonDeterministic") },
 	// None must be last because it matches every policy.
 	{ ECachePolicy::None,          ANSITEXTVIEW("None") },
 };
@@ -51,7 +54,8 @@ static constexpr ECachePolicy CachePolicyKnownFlags
 	| ECachePolicy::SkipMeta
 	| ECachePolicy::SkipData
 	| ECachePolicy::PartialRecord
-	| ECachePolicy::KeepAlive;
+	| ECachePolicy::KeepAlive
+	| ECachePolicy::NonDeterministic;
 
 template <typename CharType>
 static TStringBuilderBase<CharType>& CachePolicyToString(TStringBuilderBase<CharType>& Builder, ECachePolicy Policy)
@@ -77,6 +81,8 @@ static TStringBuilderBase<CharType>& CachePolicyToString(TStringBuilderBase<Char
 template <typename CharType>
 static bool CachePolicyFromString(ECachePolicy& OutPolicy, const TStringView<CharType> String)
 {
+	OutPolicy = ECachePolicy::None;
+
 	if (String.IsEmpty())
 	{
 		return false;
@@ -124,7 +130,7 @@ namespace UE::DerivedData
 
 ECachePolicy CombineCachePolicy(const ECachePolicy A, const ECachePolicy B)
 {
-	constexpr ECachePolicy NegativeFlags = ECachePolicy::SkipData | ECachePolicy::SkipMeta;
+	constexpr ECachePolicy NegativeFlags = ECachePolicy::SkipData | ECachePolicy::SkipMeta | ECachePolicy::NonDeterministic;
 	return ((A | B) & ~NegativeFlags) | ((A & B) & NegativeFlags);
 }
 
@@ -138,39 +144,6 @@ bool TryLexFromString(ECachePolicy& OutPolicy, const FWideStringView String) { r
 ECachePolicy ParseCachePolicy(FAnsiStringView Text) { return Private::ParseCachePolicy(Text); }
 ECachePolicy ParseCachePolicy(FWideStringView Text) { return Private::ParseCachePolicy(Text); }
 ECachePolicy ParseCachePolicy(FUtf8StringView Text) { return Private::ParseCachePolicy(Text); }
-
-FCbWriter& operator<<(FCbWriter& Writer, const ECachePolicy Policy)
-{
-	Writer.AddString(WriteToUtf8String<64>(Policy));
-	return Writer;
-}
-
-bool LoadFromCompactBinary(FCbFieldView Field, ECachePolicy& OutPolicy, const ECachePolicy Default)
-{
-	if (TryLexFromString(OutPolicy, Field.AsString()))
-	{
-		return true;
-	}
-	OutPolicy = Default;
-	return false;
-}
-
-FCbWriter& operator<<(FCbWriter& Writer, const FCacheValuePolicy& Policy)
-{
-	Writer.BeginObject();
-	Writer << ANSITEXTVIEW("Id") << Policy.Id;
-	Writer << ANSITEXTVIEW("Policy") << Policy.Policy;
-	Writer.EndObject();
-	return Writer;
-}
-
-bool LoadFromCompactBinary(FCbFieldView Field, FCacheValuePolicy& OutPolicy)
-{
-	bool bOk = Field.IsObject();
-	bOk &= LoadFromCompactBinary(Field[ANSITEXTVIEW("Id")], OutPolicy.Id);
-	bOk &= LoadFromCompactBinary(Field[ANSITEXTVIEW("Policy")], OutPolicy.Policy);
-	return bOk;
-}
 
 class Private::FCacheRecordPolicyShared final : public Private::ICacheRecordPolicyShared
 {
@@ -265,48 +238,51 @@ FCacheRecordPolicy FCacheRecordPolicyBuilder::Build()
 	return Policy;
 }
 
-FCbWriter& operator<<(FCbWriter& Writer, const FCacheRecordPolicy& Policy)
+FValue ApplySkipPolicy(const FValue& Value, ECachePolicy Policy)
 {
-	Writer.BeginObject();
-	Writer << ANSITEXTVIEW("BasePolicy") << Policy.GetBasePolicy();
-	if (!Policy.IsUniform())
-	{
-		Writer.BeginArray(ANSITEXTVIEW("ValuePolicies"));
-		for (const FCacheValuePolicy& Value : Policy.GetValuePolicies())
-		{
-			Writer << Value;
-		}
-		Writer.EndArray();
-	}
-	Writer.EndObject();
-	return Writer;
+	return EnumHasAnyFlags(Policy, ECachePolicy::SkipData) ? Value.RemoveData() : Value;
 }
 
-bool LoadFromCompactBinary(FCbFieldView Field, FCacheRecordPolicy& OutPolicy)
+FValueWithId ApplySkipPolicy(const FValueWithId& Value, ECachePolicy Policy)
 {
-	ECachePolicy BasePolicy;
-	if (!LoadFromCompactBinary(Field[ANSITEXTVIEW("BasePolicy")], BasePolicy))
-	{
-		OutPolicy = {};
-		return false;
-	}
-	FCacheRecordPolicyBuilder Builder(BasePolicy);
+	return EnumHasAnyFlags(Policy, ECachePolicy::SkipData) ? Value.RemoveData() : Value;
+}
 
-	for (FCbFieldView Value : Field[ANSITEXTVIEW("ValuePolicies")])
+FCacheRecord ApplySkipPolicy(const FCacheRecord& Record, const FCacheRecordPolicy& Policy)
+{
+	const ECachePolicy RecordPolicy = Policy.GetRecordPolicy();
+	const bool bMightSkipMeta = EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipMeta);
+	const bool bMightSkipData = EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipData) || !Policy.IsUniform();
+
+	const FCbObject& Meta = Record.GetMeta();
+	const TConstArrayView<FValueWithId> Values = Record.GetValues();
+
+	const bool bSkippedMeta = bMightSkipMeta && Meta;
+	if (bSkippedMeta || (bMightSkipData && Algo::AnyOf(Values, &FValueWithId::HasData)))
 	{
-		FCacheValuePolicy ValuePolicy;
-		if (!LoadFromCompactBinary(Value, ValuePolicy) ||
-			ValuePolicy.Id.IsNull() ||
-			EnumHasAnyFlags(ValuePolicy.Policy, ~FCacheValuePolicy::PolicyMask))
+		FCbObject NewMeta;
+		if (!bMightSkipMeta && Meta)
 		{
-			OutPolicy = {};
-			return false;
+			NewMeta = Meta;
 		}
-		Builder.AddValuePolicy(ValuePolicy);
+
+		bool bSkippedData = false;
+		TArray<FValueWithId> NewValues;
+		NewValues.Reserve(Values.Num());
+		for (const FValueWithId& Value : Values)
+		{
+			const bool bSkipData = EnumHasAnyFlags(Policy.GetValuePolicy(Value.GetId()), ECachePolicy::SkipData);
+			NewValues.Add(bSkipData ? Value.RemoveData() : Value);
+			bSkippedData |= bSkipData && Value.HasData();
+		}
+
+		if ((bSkippedMeta | bSkippedData))
+		{
+			return FCacheRecord::CreateByMove(Record.GetKey(), MoveTemp(NewMeta), MoveTemp(NewValues));
+		}
 	}
 
-	OutPolicy = Builder.Build();
-	return true;
+	return Record;
 }
 
 } // UE::DerivedData

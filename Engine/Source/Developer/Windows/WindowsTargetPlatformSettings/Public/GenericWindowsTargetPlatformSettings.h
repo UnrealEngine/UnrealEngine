@@ -14,6 +14,7 @@
 #include "HAL/PlatformMisc.h"
 
 #define LOCTEXT_NAMESPACE "TGenericWindowsTargetPlatformSettings"
+#define WIN_SECTION_TEXT TEXT("/Script/WindowsTargetPlatform.WindowsTargetSettings")
 
 /**
  * Template for Windows target platforms settings
@@ -106,6 +107,12 @@ public:
 		return TSuper::SupportsFeature(Feature);
 	}
 
+	virtual bool IsRunningPlatform() const override
+	{
+		// Must be Windows platform as editor for this to be considered a running platform
+		return PLATFORM_WINDOWS && !UE_SERVER && !UE_GAME && WITH_EDITOR && TProperties::HasEditorOnlyData();
+	}
+
 	virtual void GetAllPossibleShaderFormats( TArray<FName>& OutFormats ) const override
 	{
 		// no shaders needed for dedicated server target
@@ -144,7 +151,7 @@ public:
 		for (const TCHAR* Name : RelevantSettings)
 		{
 			TArray<FString> NewTargetedShaderFormats;
-			ConfigSystem->GetArray(TEXT("/Script/WindowsTargetPlatform.WindowsTargetSettings"), Name, NewTargetedShaderFormats, GEngineIni);
+			ConfigSystem->GetArray(WIN_SECTION_TEXT, Name, NewTargetedShaderFormats, GEngineIni);
 
 			for (const FString& NewShaderFormat : NewTargetedShaderFormats)
 			{
@@ -257,7 +264,7 @@ public:
 	virtual bool ShouldStripNaniteFallbackMeshes() const override
 	{
 		bool bGenerateNaniteFallbackMeshes = true;
-		GConfig->GetBool(TEXT("/Script/WindowsTargetPlatform.WindowsTargetSettings"), TEXT("bGenerateNaniteFallbackMeshes"), bGenerateNaniteFallbackMeshes, GEngineIni);
+		GConfig->GetBool(WIN_SECTION_TEXT, TEXT("bGenerateNaniteFallbackMeshes"), bGenerateNaniteFallbackMeshes, GEngineIni);
 
 		return !bGenerateNaniteFallbackMeshes;
 	}
@@ -265,17 +272,24 @@ public:
 	virtual bool UsesDistanceFields() const override
 	{
 		bool bEnableDistanceFields = false;
-		GConfig->GetBool(TEXT("/Script/WindowsTargetPlatform.WindowsTargetSettings"), TEXT("bEnableDistanceFields"), bEnableDistanceFields, GEngineIni);
+		GConfig->GetBool(WIN_SECTION_TEXT, TEXT("bEnableDistanceFields"), bEnableDistanceFields, GEngineIni);
 
 		return bEnableDistanceFields && TSuper::UsesDistanceFields();
 	}
 
 	virtual bool UsesRayTracing() const override
 	{
-		bool bEnableRayTracing = false;
-		GConfig->GetBool(TEXT("/Script/WindowsTargetPlatform.WindowsTargetSettings"), TEXT("bEnableRayTracing"), bEnableRayTracing, GEngineIni);
+		return GetRayTracingMode() != ERayTracingRuntimeMode::Disabled;
+	}
 
-		return bEnableRayTracing && TSuper::UsesRayTracing();
+	virtual ERayTracingRuntimeMode GetRayTracingMode() const override
+	{
+		if (!TTargetPlatformSettingsBase<TProperties>::UsesRayTracing())
+		{
+			return ERayTracingRuntimeMode::Disabled;
+		}
+
+		return TTargetPlatformSettingsBase<TProperties>::ParseRuntimeRayTracingMode(WIN_SECTION_TEXT);
 	}
 
 	//~ End ITargetPlatform Interface

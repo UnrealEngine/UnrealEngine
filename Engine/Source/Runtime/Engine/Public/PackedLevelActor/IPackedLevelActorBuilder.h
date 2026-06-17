@@ -18,7 +18,7 @@ class IPackedLevelActorBuilder
 {
 public:
 	IPackedLevelActorBuilder(FPackedLevelActorBuilder& InOwner) : Owner(InOwner) {}
-	virtual ~IPackedLevelActorBuilder() {}
+	virtual ~IPackedLevelActorBuilder() = default;
 	virtual FPackedLevelActorBuilderID GetID() const = 0;
 	virtual void GetPackClusters(FPackedLevelActorBuilderContext& InContext, AActor* InActor) const = 0;
 	virtual uint32 PackActors(FPackedLevelActorBuilderContext& InBuilder, const FPackedLevelActorBuilderClusterID& InClusterID, const TArray<UActorComponent*>& InComponents) const = 0;

@@ -26,8 +26,8 @@ namespace NDIEmitterPropertiesLocal
 
 	struct FInstanceData_GameToRender
 	{
-		FBox	Bounds;
-		FBox	FixedBounds;
+		FBox	Bounds = FBox(EForceInit::ForceInit);
+		FBox	FixedBounds = FBox(EForceInit::ForceInit);
 	};
 
 	struct FInstanceData_GameThread
@@ -262,19 +262,19 @@ void UNiagaraDataInterfaceEmitterProperties::GetVMExternalFunction(const FVMExte
 
 	if ( BindingInfo.Name == GetLocalSpaceName )
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetLocalSpace(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceEmitterProperties::VMGetLocalSpace);
 	}
 	else if (BindingInfo.Name == GetBoundsName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetBounds(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceEmitterProperties::VMGetBounds);
 	}
 	else if (BindingInfo.Name == GetFixedBoundsName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetFixedBounds(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceEmitterProperties::VMGetFixedBounds);
 	}
 	else if (BindingInfo.Name == SetFixedBoundsName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMSetFixedBounds(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceEmitterProperties::VMSetFixedBounds);
 	}
 }
 

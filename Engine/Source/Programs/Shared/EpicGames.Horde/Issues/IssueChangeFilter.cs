@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Collections.Generic;
 
 namespace EpicGames.Horde.Issues
@@ -13,18 +12,18 @@ namespace EpicGames.Horde.Issues
 		/// <summary>
 		/// Filter exclude all changes
 		/// </summary>
-		public static IReadOnlyList<string> None { get; } = Array.Empty<string>();
+		public static IReadOnlyList<string> None { get; } = [];
 
 		/// <summary>
 		/// Filter including all changes
 		/// </summary>
-		public static IReadOnlyList<string> All { get; } = new[] { "..." };
+		public static IReadOnlyList<string> All { get; } = ["..."];
 
 		/// <summary>
 		/// Set of extensions to treat as code
 		/// </summary>
-		public static IReadOnlyList<string> Code { get; } = new[]
-		{
+		public static IReadOnlyList<string> Code { get; } =
+		[
 			"*.c",
 			"*.cc",
 			"*.cxx",
@@ -44,16 +43,16 @@ namespace EpicGames.Horde.Issues
 			"*.uplugin",
 			"*.sln",
 			"*.verse"
-		};
+		];
 
 		/// <summary>
 		/// Set of file extensions to treat as content
 		/// </summary>
-		public static IReadOnlyList<string> Content { get; } = new[]
-		{
+		public static IReadOnlyList<string> Content { get; } =
+		[
 			"*.uasset",
 			"*.umap",
 			"*.ini"
-		};
+		];
 	}
 }

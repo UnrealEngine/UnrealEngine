@@ -86,7 +86,6 @@ private:
 	TWeakObjectPtr<UMediaStreamLocalPlayer> PlayerWeak;
 };
 
-
 UMediaStreamLocalPlayer::~UMediaStreamLocalPlayer()
 {
 	if (!UObjectInitialized())
@@ -392,7 +391,7 @@ bool UMediaStreamLocalPlayer::ApplyRequestedSeekFrame()
 
 		if (FrameRate > 0.f)
 		{
-			bSuccess = Player->Seek(static_cast<float>(RequestedSeekFrame) / FrameRate);
+			bSuccess = Player->Seek(FTimespan::FromSeconds(static_cast<float>(RequestedSeekFrame) / FrameRate));
 		}
 	}
 
@@ -665,13 +664,6 @@ void UMediaStreamLocalPlayer::DeinitPlayer()
 
 void UMediaStreamLocalPlayer::OnMediaOpened(FString InOpenedUrl)
 {
-	// Connect the media texture's sample queue to the opened player.
-	// This ensures it doesn't get overriden by another player.
-	if (IsValid(Player) && IsValid(MediaTexture))
-	{
-		MediaTexture->SetMediaPlayer(Player);
-	}
-
 	ApplyPlayerConfig();
 }
 

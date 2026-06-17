@@ -423,6 +423,25 @@ void AAIController::ActorsPerceptionUpdated(const TArray<AActor*>& UpdatedActors
 
 DEFINE_LOG_CATEGORY_STATIC(LogTestAI, All, All);
 
+void AAIController::SetControlRotation(const FRotator& NewRotation)
+{
+	if (!IsValidControlRotation(NewRotation))
+	{
+		logOrEnsureNanError(TEXT("AAIController::SetControlRotation attempted to apply NaN-containing or NaN-causing rotation! (%s)"), *NewRotation.ToString());
+		return;
+	}
+
+	if (!ControlRotation.Equals(NewRotation, 1e-3f))
+	{
+		ControlRotation = NewRotation;
+
+		if (!bSkipRootComponentUpdate && RootComponent && RootComponent->IsUsingAbsoluteRotation())
+		{
+			RootComponent->SetWorldRotation(GetControlRotation());
+		}
+	}
+}
+
 void AAIController::UpdateControlRotation(float DeltaTime, bool bUpdatePawn)
 {
 	APawn* const MyPawn = GetPawn();
@@ -521,22 +540,22 @@ void AAIController::OnPossess(APawn* InPawn)
 
 void AAIController::OnUnPossess()
 {
-	APawn* CurrentPawn = GetPawn();
+	const bool bGameplayTaskCleanupRequired = (CachedGameplayTasksComponent && (CachedGameplayTasksComponent->GetOwner() == GetPawn()));
+
+	// End all tasks owned by the controller before calling OnUnPossess on the base class
+	// since those tasks might require access to the pawn's associated controller to exit properly.
+	// Also called before cleaning up the BrainComponent
+	// since it might need to update its resource lock (see OnGameplayTaskResourcesClaimed)
+	if (bGameplayTaskCleanupRequired)
+	{
+		CachedGameplayTasksComponent->EndAllResourceConsumingTasksOwnedBy(*this);
+	}
 
 	Super::OnUnPossess();
 
 	if (PathFollowingComponent)
 	{
 		PathFollowingComponent->Cleanup();
-	}
-
-	const bool bGameplayTaskCleanupRequired = (CachedGameplayTasksComponent && (CachedGameplayTasksComponent->GetOwner() == CurrentPawn));
-
-	// End all tasks owned by the controller before cleaning up the BrainComponent
-	// since it might need to update its resource lock (see OnGameplayTaskResourcesClaimed)
-	if (bGameplayTaskCleanupRequired)
-	{
-		CachedGameplayTasksComponent->EndAllResourceConsumingTasksOwnedBy(*this);
 	}
 
 	if (bStopAILogicOnUnposses)

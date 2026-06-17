@@ -36,12 +36,22 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
-#include "Framework/Commands/Genericcommands.h"
+#include "Framework/Commands/GenericCommands.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanToolkitBase"
 
 class STimeDisplayCombo : public SCompoundWidget
 {
+	typedef TSharedPtr<FString> FComboItemType;
+
+	const TPair<FComboItemType, FText> DisplayFormatLocTextMap[4]
+	{
+		{ MakeShared<FString>(TEXT("Frames")), LOCTEXT("TimelineSequencerDisplayFormat_Frames", "Frames") },  // Do not change order unless you also change OnSelectionChanged
+		{ MakeShared<FString>(TEXT("Seconds")), LOCTEXT("TimelineSequencerDisplayFormat_Seconds", "Seconds") },
+		{ MakeShared<FString>(TEXT("Timecode (NDF)")), LOCTEXT("TimelineSequencerDisplayFormat_Timecode_NDF", "Timecode (NDF)") },
+		{ MakeShared<FString>(TEXT("Timecode (DF)")), LOCTEXT("TimelineSequencerDisplayFormat_Timecode_DF", "Timecode (DF)") }
+	};
+
 public:
 	SLATE_BEGIN_ARGS(STimeDisplayCombo) :
 		_TimelineSequencer()
@@ -50,8 +60,6 @@ public:
 	SLATE_ATTRIBUTE(TWeakPtr<ISequencer>, TimelineSequencer)
 	SLATE_END_ARGS()
 
-	typedef TSharedPtr<FString> FComboItemType;
-
 	void Construct(const FArguments& InArgs)
 	{
 		if (InArgs._TimelineSequencer.IsSet())
@@ -59,16 +67,17 @@ public:
 			TimelineSequencer = InArgs._TimelineSequencer.Get();
 		}
 
-		Options.Add(MakeShareable(new FString("Frames"))); // Do not change order unless you also change OnSelectionChanged
-		Options.Add(MakeShareable(new FString("Seconds")));
-		Options.Add(MakeShareable(new FString("Timecode (NDF)")));
-		Options.Add(MakeShareable(new FString("Timecode (DF)")));
+		Options.Reserve(UE_ARRAY_COUNT(DisplayFormatLocTextMap));
+		for (const TPair<FComboItemType, FText>& SequencerDisplayOption : DisplayFormatLocTextMap)
+		{
+			Options.Add(SequencerDisplayOption.Key);
+		}
 
 		const FSlateFontInfo Font(FCoreStyle::GetDefaultFont(), 10, "Regular");
 
-		for (TSharedPtr<FString> Option : Options)
+		for (const FComboItemType& Option : Options)
 		{
-			const float Width = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(*Option.Get(), Font, 1.0).X + 10;
+			const float Width = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(*Option, Font, 1.0).X + 10;
 			if (Width > MinWidth)
 			{
 				MinWidth = Width;
@@ -94,7 +103,8 @@ public:
 
 	TSharedRef<SWidget> MakeWidgetForOption(FComboItemType InOption)
 	{
-		return SNew(STextBlock).Text(FText::FromString(*InOption));
+		const TPair<FComboItemType, FText>* OptionLocTextMapping = Algo::FindBy(DisplayFormatLocTextMap, InOption, [](const auto& Item) -> const FComboItemType& { return Item.Key; });
+		return SNew(STextBlock).Text(OptionLocTextMapping ? OptionLocTextMapping->Value : FText::FromString(*InOption));
 	}
 
 	void OnSelectionChanged(FComboItemType InNewValue, ESelectInfo::Type)
@@ -128,7 +138,8 @@ public:
 	{
 		if (CurrentItem.IsValid())
 		{
-			return FText::FromString(*CurrentItem);
+			const TPair<FComboItemType, FText>* CurrentItemLocTextMapping = Algo::FindBy(DisplayFormatLocTextMap, CurrentItem, [](const auto& Item) -> const FComboItemType& { return Item.Key; });
+			return CurrentItemLocTextMapping ? CurrentItemLocTextMapping->Value : FText::FromString(*CurrentItem);
 		}
 
 		return LOCTEXT("InvalidComboEntryText", "<<Invalid option>>");
@@ -154,6 +165,14 @@ FMetaHumanToolkitBase::FMetaHumanToolkitBase(UAssetEditor* InOwningAssetEditor)
 
 FMetaHumanToolkitBase::~FMetaHumanToolkitBase()
 {
+	// Unbind sequencer delegates to prevent callbacks on a partially-destroyed toolkit.
+	// These were bound via AddRaw in CreateSequencerTimeline(), which has no prevent-after-destroy protection.
+	if (TimelineSequencer)
+	{
+		TimelineSequencer->OnGlobalTimeChanged().RemoveAll(this);
+		TimelineSequencer->OnMovieSceneDataChanged().RemoveAll(this);
+	}
+
 	// Unregister Map Change Events
 	if (FLevelEditorModule* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
 	{
@@ -394,15 +413,18 @@ TRange<int32> FMetaHumanToolkitBase::GetSequencerPlaybackRange() const
 
 FFrameNumber FMetaHumanToolkitBase::GetCurrentFrameNumber() const
 {
-	if (UMovieScene* MovieScene = Sequence->GetMovieScene())
+	if (Sequence)
 	{
-		// TODO: Same as above, using display rate might not ideal because the user can change it at any point
-		const FFrameRate FrameRate = MovieScene->GetDisplayRate();
+		if (UMovieScene* MovieScene = Sequence->GetMovieScene())
+		{
+			// TODO: Same as above, using display rate might not ideal because the user can change it at any point
+			const FFrameRate FrameRate = MovieScene->GetDisplayRate();
 
-		// This will be the current frame number being displayed by sequencer
-		const FFrameTime CurrentFrameTime = TimelineSequencer->GetGlobalTime().ConvertTo(FrameRate);
+			// This will be the current frame number being displayed by sequencer
+			const FFrameTime CurrentFrameTime = TimelineSequencer->GetGlobalTime().ConvertTo(FrameRate);
 
-		return CurrentFrameTime.GetFrame();
+			return CurrentFrameTime.GetFrame();
+		}
 	}
 
 	return FFrameNumber{};
@@ -534,9 +556,16 @@ void FMetaHumanToolkitBase::SetMediaTrack(TSubclassOf<class UMovieSceneAudioTrac
 		AudioSection->TimecodeSource = InTimecode;
 		AudioSection->Modify();
 
-		// Audio tracks currently don't have a proper display rate associated with them, so we default to 30 fps
-		const FFrameRate AssumedAudioDisplayRate(30'000, 1'000);
-		RatchetMovieSceneDisplayRate(AssumedAudioDisplayRate);
+		// When a video track is present, its SetMediaTrack sets the display rate
+		// to the footage source rate. The audio track only needs to set a display
+		// rate in audio-only mode (no video track) to avoid the default 1fps.
+		if (ColourMediaTrack == nullptr)
+		{
+			// 30fps matches the processing rate used by the speech-to-animation
+			// solver in audio-only mode (UMetaHumanPerformance::GetFrameRate()).
+			const FFrameRate DefaultAudioDisplayRate(30, 1);
+			RatchetMovieSceneDisplayRate(DefaultAudioDisplayRate);
+		}
 	}
 }
 
@@ -668,7 +697,6 @@ void FMetaHumanToolkitBase::DestroyDepthMeshComponent()
 
 void FMetaHumanToolkitBase::CreatePreviewScene()
 {
-	constexpr float InitialFloorOffset = 250.0f;
 	PreviewScene = MakeShared<FAdvancedPreviewScene>(FPreviewScene::ConstructionValues(), InitialFloorOffset);
 	check(PreviewScene);
 

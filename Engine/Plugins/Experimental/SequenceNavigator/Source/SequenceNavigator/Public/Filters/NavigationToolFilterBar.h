@@ -43,8 +43,9 @@ public:
 	static const FName SharedIdentifier;
 
 	DECLARE_EVENT_TwoParams(ISequencerFilterBar, FNavigationToolFiltersChanged, const ENavigationToolFilterChange /*InChangeType*/, const TSharedRef<FNavigationToolFilter>& /*InFilter*/);
-	DECLARE_EVENT_TwoParams(ISequencerFilterBar, FNavigationToolCustomTextFiltersChanged, const ENavigationToolFilterChange /*InChangeType*/, const TSharedRef<FNavigationToolFilter_CustomText>& /*InFilter*/);
-
+	DECLARE_EVENT_OneParam(ISequencerFilterBar, FOnLayoutChanged, EFilterBarLayout /** InNewLayout */);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnVisibilityChanged, bool /*bIsVisible*/)
+	
 	static FCustomTextFilterData DefaultNewCustomTextFilterData(const FText& InFilterString);
 
 	FNavigationToolFilterBar(FNavigationTool& InTool);
@@ -68,8 +69,12 @@ public:
 	virtual void ResetFilters() override;
 
 	FNavigationToolFiltersChanged& OnFiltersChanged() { return FiltersChangedEvent; }
-	virtual FOnFilterBarStateChanged& OnStateChanged() override { return StateChangedEvent; }
+	FOnLayoutChanged& OnLayoutChanged() { return LayoutChangedEvent; }
+	FSimpleMulticastDelegate& OnActivationStateChanged() { return ActivationStateChangedEvent; }
+	FOnVisibilityChanged& OnVisibilityChanged() { return VisibilityChangedEvent; }
 	virtual FSimpleMulticastDelegate& OnRequestUpdate() override { return RequestUpdateEvent; }
+	virtual FSimpleMulticastDelegate& OnTextFilterTextChanged() override { return TextFilterTextChangedEvent; }
+	virtual FMuteStateChangedDelegate& OnMuteFiltersChanged() override { return MuteFiltersChangedEvent; }
 
 	TSharedRef<FNavigationToolFilter_Text> GetTextFilter() const;
 	FText GetFilterErrorText() const;
@@ -116,6 +121,7 @@ public:
 
 	virtual const FTextFilterExpressionEvaluator& GetTextFilterExpressionEvaluator() const override;
 	virtual TArray<TSharedRef<ISequencerTextFilterExpressionContext>> GetTextFilterExpressionContexts() const override;
+	virtual FString GenerateTextFilterStringFromEnabledFilters() const override;
 
 	//~ End ISequencerFilterBar
 
@@ -182,21 +188,18 @@ public:
 
 	const FNavigationToolFilterData& FilterNodes();
 
-	FString GenerateTextFilterStringFromEnabledFilters() const;
-
 	bool ShouldUpdateOnTrackValueChanged() const;
 
 	TSharedRef<SComboButton> MakeAddFilterButton();
 
-	virtual bool ShouldShowFilterBarWidget() const override;
+	bool ShouldShowFilterBarWidget() const;
+	bool IsFilterBarVisible() const;
+	void ToggleFilterBarVisibility();
 
-	virtual bool IsFilterBarVisible() const override;
-	virtual void ToggleFilterBarVisibility() override;
-
-	virtual bool IsFilterBarLayout(const EFilterBarLayout InLayout) const override;
-	virtual void SetToVerticalLayout() override;
-	virtual void SetToHorizontalLayout() override;
-	virtual void ToggleFilterBarLayout() override;
+	bool IsFilterBarLayout(const EFilterBarLayout InLayout) const;
+	void SetToVerticalLayout();
+	void SetToHorizontalLayout();
+	void ToggleFilterBarLayout();
 
 	virtual void CreateWindow_AddCustomTextFilter(const FCustomTextFilterData& InCustomTextFilterData = FCustomTextFilterData()) override;
 	virtual void CreateWindow_EditCustomTextFilter(const TSharedPtr<FNavigationToolFilter_CustomText>& InCustomTextFilter) override;
@@ -208,7 +211,16 @@ public:
 	virtual void SaveCurrentFilterSetAsCustomTextFilter() override;
 	virtual void CreateNewTextFilter() override;
 
+	virtual bool DoesCommonFilterPass(const Sequencer::TViewModelPtr<Sequencer::FViewModel>& InViewModel, const FString& InFilterName) const override;
+
+	virtual void GetCommonFilterKeySuggestions(TArray<FSequencerFilterSuggestion>& OutSuggestions) const override;
+	virtual void GetCommonFilterValueSuggestions(const FString& InKey, TArray<FSequencerFilterSuggestion>& OutSuggestions) const override;
+
+	virtual bool IsCommonFilterName(const FString& InFilterName) const override;
+
 protected:
+	virtual void GetCommonFiltersImpl(TArray<TSharedPtr<void>>& OutTypeErasedFilters) const override;
+
 	void CreateDefaultFilters();
 	void CreateCustomTextFiltersFromConfig();
 
@@ -221,7 +233,6 @@ protected:
 	void OnSearchTextCommitted(const FText& InFilterText, const ETextCommit::Type InCommitType);
 	void OnSearchTextSaved(const FText& InFilterText);
 
-	void BroadcastStateChanged();
 	void BroadcastFiltersChanged(const TSharedRef<FNavigationToolFilter>& InFilter, const ENavigationToolFilterChange InChangeType);
 
 	/** The Navigation Tool this filter bar is interacting with */
@@ -253,8 +264,12 @@ protected:
 	TSharedPtr<SNavigationToolFilterBar> FilterBarWidget;
 
 	FNavigationToolFiltersChanged FiltersChangedEvent;
-	FOnFilterBarStateChanged StateChangedEvent;
+	FOnLayoutChanged LayoutChangedEvent;
+	FSimpleMulticastDelegate ActivationStateChangedEvent;
+	FOnVisibilityChanged VisibilityChangedEvent;
 	FSimpleMulticastDelegate RequestUpdateEvent;
+	FSimpleMulticastDelegate TextFilterTextChangedEvent;
+	FMuteStateChangedDelegate MuteFiltersChangedEvent;
 
 private:
 	static int32 InstanceCount;
@@ -270,6 +285,8 @@ private:
 	bool TryCreateCustomTextFilter(const FCustomTextFilterData& InNewFilterData, const FString& InOldFilterName, const bool bInApply, FText& OutErrorText);
 	bool TryModifyCustomTextFilter(const FCustomTextFilterData& InNewFilterData, const FString& InOldFilterName, FText& OutErrorText);
 	bool TryDeleteCustomTextFilter(const FString& InFilterName, FText& OutErrorText);
+	
+	void HandleTextFilterChanged();
 };
 
 } // namespace UE::SequenceNavigator

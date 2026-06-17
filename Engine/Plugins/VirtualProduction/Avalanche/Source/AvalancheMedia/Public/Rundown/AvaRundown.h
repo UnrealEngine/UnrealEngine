@@ -514,9 +514,10 @@ public:
 	 * @remark If the play type is a preview, the default preview channel is used.
 	 * @param InPageIds Rundown's pages to play out.
 	 * @param InPlayType Either play on program or preview
+	 * @param InSource the source that requested to play pages
 	 * @return page Ids that where started.
 	 */
-	TArray<int32> PlayPages(const TArray<int32>& InPageIds, EAvaRundownPagePlayType InPlayType);
+	TArray<int32> PlayPages(const TArray<int32>& InPageIds, EAvaRundownPagePlayType InPlayType, EAvaRundownPagePlaySource InSource = EAvaRundownPagePlaySource::Default);
 
 	/**
 	 * @brief Start the playback of the asset defined in the given pages.
@@ -524,12 +525,13 @@ public:
 	 * @param InPageIds Rundown's pages to play out.
 	 * @param InPlayType Either play on program or preview
 	 * @param InPreviewChannelName Channel to use for preview. Only used if play type is preview.
+	 * @param InSource the source that requested to play pages
 	 * @return page Ids that where started.
 	 */
-	TArray<int32> PlayPages(const TArray<int32>& InPageIds, EAvaRundownPagePlayType InPlayType, const FName& InPreviewChannelName);
+	TArray<int32> PlayPages(const TArray<int32>& InPageIds, EAvaRundownPagePlayType InPlayType, const FName& InPreviewChannelName, EAvaRundownPagePlaySource InSource = EAvaRundownPagePlaySource::Default);
 
-	bool PlayPage(int32 InPageId, EAvaRundownPagePlayType InPlayType) { return !PlayPages({InPageId}, InPlayType).IsEmpty(); }
-	bool PlayPage(int32 InPageId, EAvaRundownPagePlayType InPlayType, const FName& InPreviewChannelName) { return !PlayPages({InPageId}, InPlayType, InPreviewChannelName).IsEmpty(); }
+	bool PlayPage(int32 InPageId, EAvaRundownPagePlayType InPlayType, EAvaRundownPagePlaySource InSource = EAvaRundownPagePlaySource::Default);
+	bool PlayPage(int32 InPageId, EAvaRundownPagePlayType InPlayType, const FName& InPreviewChannelName, EAvaRundownPagePlaySource InSource = EAvaRundownPagePlaySource::Default);
 
 	bool CanPlayPage(int32 InPageId, bool bInPreview) const;
 	bool CanPlayPage(int32 InPageId, bool bInPreview, const FName& InPreviewChannelName, FString* OutFailureReason) const;
@@ -688,6 +690,8 @@ protected:
 	bool IsChannelTypeCompatibleForRequest(const FAvaRundownPage& InSelectedPage, bool bInIsPreview, const FName& InPreviewChannelName, FString* OutFailureReason) const;
 
 private:
+	void OnPlayPages(const TArray<int32>& InPlayedPageIds, EAvaRundownPagePlayType InPlayType, FName InPreviewChannelName, EAvaRundownPagePlaySource InSource);
+
 	IAvaRundownPageLoadingManager& MakePageLoadingManager();
 
 	bool PlayPageWithTransition(FAvaRundownPageTransitionBuilder& InBuilder, const FAvaRundownPage& InPage, EAvaRundownPagePlayType InPlayType, bool bInIsPreview, const FName& InPreviewChannelName);

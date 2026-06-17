@@ -5,7 +5,6 @@
 #include "ClassIconFinder.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "Entries/AnimNextEventGraphEntry.h"
-#include "InstancedStruct.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
 #include "ISceneOutlinerTreeItem.h"
 #include "RigVMModel/RigVMGraph.h"
@@ -84,7 +83,7 @@ bool FAnimNextAssetItemDetails::HandleDoubleClick(const FToolMenuContext& ToolMe
 				const TSharedRef<SVariablesView> VariablesView = StaticCastSharedRef<SVariablesView>(VariableDockTab->GetContent());
 				VariablesView->SetExportDirectly(SharedVariablesExport);
 
-				return true;
+				return false;
 			}
 		}
 	}
@@ -128,13 +127,13 @@ void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
 		}
 
 		const FAnimNextRigVMAssetOutlinerData& OutlinerData = Data.Get<FAnimNextRigVMAssetOutlinerData>();
-		UAnimNextRigVMAsset* Asset = OutlinerData.GetAsset();
+		UUAFRigVMAsset* Asset = OutlinerData.GetAsset();
 		if(Asset == nullptr)
 		{
 			return;
 		}
 
-		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+		UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 		if(EditorData == nullptr)
 		{
 			return;
@@ -143,7 +142,7 @@ void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
 		FToolMenuSection& AssetSection = InMenu->AddSection("AnimNextAsset", LOCTEXT("AnimNextAssetSectionLabel", "AnimNext Asset"));
 
 		// Per sub-item type addition
-		TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> AllEntryClasses = EditorData->GetEntryClasses();
+		TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> AllEntryClasses = EditorData->GetEntryClasses();
 		for(UClass* SubEntryClass : AllEntryClasses)
 		{
 			static FTextFormat AddEntryLabelFormat(LOCTEXT("AddEntryLabelFormat", "Add {0}"));
@@ -186,7 +185,7 @@ void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
 								));
 						};
 
-						if(EditorData->IsA<UAnimNextModule_EditorData>())
+						if(EditorData->IsA<UUAFSystem_EditorData>())
 						{
 							for(TObjectIterator<UScriptStruct> It; It; ++It)
 							{
@@ -278,25 +277,6 @@ void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
 					FSlateIconFinder::FindIconForClass(SubEntryClass, "ClassIcon.Object"));
 			}
 		}
-
-		AssetSection.AddMenuEntry(
-			"AddFunction",
-			LOCTEXT("AddFunctionLabel", "Add Function"),
-			LOCTEXT("AddFunctionTooltip", "Add a function to this asset"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Function_16x"),
-			FUIAction(
-				FExecuteAction::CreateWeakLambda(WorkspaceItemContext, [WeakWorkspaceEditor = TWeakPtr<UE::Workspace::IWorkspaceEditor>(WorkspaceEditor), EditorData]()
-				{
-					URigVMLibraryNode* NewFunction = EditorData->AddFunction(TEXT("NewFunction"), true);
-
-					// Open the new function's graph
-					if(TSharedPtr<UE::Workspace::IWorkspaceEditor> PinnedWorkspaceEditor = WeakWorkspaceEditor.Pin())
-					{
-						UObject* EditorObject = EditorData->GetEditorObjectForRigVMGraph(NewFunction->GetContainedGraph());
-						PinnedWorkspaceEditor->OpenObjects({EditorObject});
-					}
-				})
-			));
 	}));
 }
 

@@ -212,8 +212,8 @@ void UBrownConradyUDLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuil
 	// Early out if the distortion map has invalid dimensions.
 	if (DistortionMapResolution.X <= 0 || DistortionMapResolution.Y <= 0)
 	{
-		UE_LOG(LogCameraCalibrationCore, Warning, 
-			TEXT("BrownConradyUDLensDistortionModelHandler: Skipping distortion shader execution due to invalid distortion map dimensions (%dx%d)"), 
+		UE_LOGF(LogCameraCalibrationCore, Warning, 
+			"BrownConradyUDLensDistortionModelHandler: Skipping distortion shader execution due to invalid distortion map dimensions (%dx%d)", 
 			DistortionMapResolution.X, DistortionMapResolution.Y);
 		return;
 	}
@@ -245,8 +245,8 @@ void UBrownConradyUDLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuil
 	}
 	else
 	{
-		UE_LOG(LogCameraCalibrationCore, Warning, 
-			TEXT("BrownConradyUDLensDistortionModelHandler: Invalid parameter count (%d), expected exactly 8. Using default values."), 
+		UE_LOGF(LogCameraCalibrationCore, Warning, 
+			"BrownConradyUDLensDistortionModelHandler: Invalid parameter count (%d), expected exactly 8. Using default values.", 
 			InCurrentState.DistortionInfo.Parameters.Num()
 		);
 

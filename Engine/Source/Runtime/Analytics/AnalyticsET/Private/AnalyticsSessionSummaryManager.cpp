@@ -18,7 +18,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAnalyticsSessionSummary, Verbose, All);
 namespace AnalyticsManagerProperties
 {
 	// Those values are added by the manager for internal usage. They are stripped before sending the summary.
-	static const FString InternalPropertyPrefix                        = TEXT("Internal.");
+	static const FString InternalPropertyPrefix                        = "Internal.";
 	static const TAnalyticsProperty<FString> InternalSessionUserId     = TEXT("Internal.UserId");
 	static const TAnalyticsProperty<FString> InternalSessionAppId      = TEXT("Internal.AppId");
 	static const TAnalyticsProperty<FString> InternalSessionAppVersion = TEXT("Internal.AppVersion");
@@ -52,8 +52,8 @@ namespace AnalyticsSessionUtils
 	static const FTimespan OrphanSessionCheckPeriod = FTimespan::FromMinutes(5);
 	static const FTimespan ProcessGroupDeathGracePeriod = FTimespan::FromHours(1);
 
-	static const FString OrphanSessionsOwnerCriticalSectionName = TEXT("UE_AnalyticsSessionSummaryManager_OrphanOwner");
-	static const FString OrphanSessionsOwnerFilename            = TEXT("8E1D46DBC38F4A789939D781E1B91520"); // A randomly generated GUID.
+	static const FString OrphanSessionsOwnerCriticalSectionName = "UE_AnalyticsSessionSummaryManager_OrphanOwner";
+	static const FString OrphanSessionsOwnerFilename            = "8E1D46DBC38F4A789939D781E1B91520"; // A randomly generated GUID.
 
 	FString GetDefaultSavedDir()
 	{
@@ -148,17 +148,20 @@ const TCHAR* LexToString(EAnalyticsSessionShutdownType ShutdownTypeCode)
 	case EAnalyticsSessionShutdownType::Shutdown:
 		return TEXT("Shutdown");
 
-	case EAnalyticsSessionShutdownType::Crashed:
-		return TEXT("Crashed");
-
 	case EAnalyticsSessionShutdownType::Terminated:
 		return TEXT("Terminated");
 
 	case EAnalyticsSessionShutdownType::Debugged:
 		return TEXT("Debugger");
 
+	case EAnalyticsSessionShutdownType::Crashed:
+		return TEXT("Crashed");
+
 	case EAnalyticsSessionShutdownType::Abnormal:
 		return TEXT("AbnormalShutdown");
+
+	case EAnalyticsSessionShutdownType::Hang:
+		return TEXT("Hang");
 
 	case EAnalyticsSessionShutdownType::Unknown:
 	default:
@@ -515,7 +518,7 @@ bool FAnalyticsSessionSummaryManager::AggregateSummaries(const FString& InProces
 			RenamedKey = FString::Printf(TEXT("%s_%d"), *KeyToRename, Index++);
 		} while (ExistingKeys.Contains(RenamedKey));
 
-		UE_LOG(LogAnalyticsSessionSummary, Warning, TEXT("Renamed key '%s' from process '%s' as '%s'. Reason: %s"), *KeyToRename, *FromProcess, *RenamedKey, Reason);
+		UE_LOGF(LogAnalyticsSessionSummary, Warning, "Renamed key '%ls' from process '%ls' as '%ls'. Reason: %ls", *KeyToRename, *FromProcess, *RenamedKey, Reason);
 		return RenamedKey;
 	};
 

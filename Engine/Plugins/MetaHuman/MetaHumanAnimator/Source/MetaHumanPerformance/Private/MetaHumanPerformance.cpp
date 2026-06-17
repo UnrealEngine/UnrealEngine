@@ -43,9 +43,11 @@
 #include "Nodes/AnimationUtilNodes.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Async/Async.h"
+#include "DNA.h"
 #include "DNAUtils.h"
 #include "DNAReader.h"
 #include "ControlRigBlueprintLegacy.h"
+#include "IControlRigEditorModule.h"
 #include "Sound/SoundWave.h"
 #include "EngineAnalytics.h"
 #include "Engine/AssetManager.h"
@@ -59,6 +61,7 @@
 #include "SoundWaveTimecodeUtils.h"
 #include "Features/IModularFeatures.h"
 #include "Misc/MessageDialog.h"
+#include "CaptureMetadata.h"
 
 #include "FramePathResolver.h"
 #include "MetaHumanCommonDataUtils.h"
@@ -94,7 +97,45 @@ namespace
 		TEXT("Enables writing values that range from 0 to 1 in the animation curves for debugging purposes"),
 		ECVF_Default
 	};
+}
 
+namespace UE::Private::CaptureDataUtils
+{
+	TOptional<FCameraCalibration> GetCalibrationForView(const TArray<FCameraCalibration>& InCameraCalibrations,
+														TObjectPtr<const UImgMediaSource> InView,
+														int32 InViewIndex)
+	{
+		check(InView);
+
+		UPackage* Package = InView->GetPackage();
+		check(Package);
+
+		FMetaData& MetaData = Package->GetMetaData();
+
+		FName CameraIdTag = GET_MEMBER_NAME_CHECKED(UCaptureMetadata, CameraId);
+		if (MetaData.HasValue(InView, CameraIdTag))
+		{
+			FString CameraId = MetaData.GetValue(InView, CameraIdTag);
+
+			const FCameraCalibration* Found =
+				InCameraCalibrations.FindByPredicate([CameraId](const FCameraCalibration& InCameraCalibration)
+													 {
+														 return InCameraCalibration.CameraId == CameraId;
+													 });
+
+			if (Found)
+			{
+				return *Found;
+			}
+		}
+
+		if (InCameraCalibrations.IsValidIndex(InViewIndex))
+		{
+			return InCameraCalibrations[InViewIndex];
+		}
+
+		return {};
+	}
 }
 
 UMetaHumanPerformance::UMetaHumanPerformance()
@@ -145,6 +186,8 @@ void UMetaHumanPerformance::PreEditChange(FEditPropertyChain& InPropertyAboutToC
 	Super::PreEditChange(InPropertyAboutToChange);
 
 	PreviousTimecodeAlignment = TimecodeAlignment;
+	PreviousFootageCaptureData = FootageCaptureData;
+	PreviousDefaultSolver = DefaultSolver;
 }
 
 bool UMetaHumanPerformance::HasFrameRateNominatorEqualZero()
@@ -159,7 +202,7 @@ bool UMetaHumanPerformance::HasFrameRateNominatorEqualZero()
 	
 	if (FMath::IsNearlyZero(FootageCaptureData->Metadata.FrameRate))
 	{
-		UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Capture data frame rate is zero. Please set a valid value before using this capture data."));
+		UE_LOGF(LogMetaHumanPerformance, Warning, "Capture data frame rate is zero. Please set a valid value before using this capture data.");
 		bNumeratorIsZero = true;
 	}
 
@@ -168,7 +211,7 @@ bool UMetaHumanPerformance::HasFrameRateNominatorEqualZero()
 		const TObjectPtr<UImgMediaSource>& ImageSequence = FootageCaptureData->ImageSequences[Index];
 		if (IsValid(ImageSequence) && ImageSequence->FrameRateOverride.Numerator == 0)
 		{	
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Image sequence with index=%d has frame rate numerator equal zero. Please set a valid value before using this sequence."), Index);
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Image sequence with index=%d has frame rate numerator equal zero. Please set a valid value before using this sequence.", Index);
 			bNumeratorIsZero |= true;
 		}
 	}
@@ -178,12 +221,347 @@ bool UMetaHumanPerformance::HasFrameRateNominatorEqualZero()
 		const TObjectPtr<UImgMediaSource>& DepthSequence = FootageCaptureData->DepthSequences[Index];
 		if (IsValid(DepthSequence) && DepthSequence->FrameRateOverride.Numerator == 0)
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Depth sequence with index=%d has frame rate numerator equal zero. Please set a valid value before using this sequence."), Index);
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Depth sequence with index=%d has frame rate numerator equal zero. Please set a valid value before using this sequence.", Index);
 			bNumeratorIsZero |= true;
 		}
 	}
 
 	return bNumeratorIsZero;
+}
+
+bool UMetaHumanPerformance::HasEmptyProcessingLimits() const
+{
+	return ProcessingLimitFrameRange.GetLowerBoundValue().Value
+		>= ProcessingLimitFrameRange.GetUpperBoundValue().Value;
+}
+
+void UMetaHumanPerformance::ApplySourceDataChange()
+{
+	const uint32 OldStart = StartFrameToProcess;
+	const uint32 OldEnd   = EndFrameToProcess;
+
+	UpdateFrameRanges();
+
+	const uint32 LimitLower = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
+	const uint32 LimitUpper = ProcessingLimitFrameRange.GetUpperBoundValue().Value;
+
+	// If the active source has just gone away (limits now empty) but the user
+	// had a non-empty range, preserve that range as a pending request so it
+	// survives until valid source data returns.
+	if (HasEmptyProcessingLimits() && OldEnd > OldStart && !bHasPendingProcessingRange)
+	{
+		bHasPendingProcessingRange = true;
+		PendingStartFrameToProcess = OldStart;
+		PendingEndFrameToProcess   = OldEnd;
+	}
+
+	if (bHasPendingProcessingRange && !HasEmptyProcessingLimits())
+	{
+		// A SetProcessingRange call was deferred because the limits were empty;
+		// the limits now define a real frame range, so apply that request. If
+		// the request has no overlap with the new limits, fall back to the
+		// full extent rather than producing a degenerate single-frame range
+		// clamped to a boundary.
+		const bool bRequestOverlapsLimits = (PendingStartFrameToProcess <= LimitUpper) && (PendingEndFrameToProcess >= LimitLower);
+		if (bRequestOverlapsLimits)
+		{
+			EndFrameToProcess   = FMath::Clamp(PendingEndFrameToProcess,   LimitLower, LimitUpper);
+			StartFrameToProcess = FMath::Clamp(PendingStartFrameToProcess, LimitLower, EndFrameToProcess);
+		}
+		else
+		{
+			StartFrameToProcess = LimitLower;
+			EndFrameToProcess   = LimitUpper;
+		}
+		bHasPendingProcessingRange = false;
+	}
+	else
+	{
+		StartFrameToProcess = LimitLower;
+		EndFrameToProcess   = LimitUpper;
+	}
+
+	// Guard against uint32 underflow: EndFrameToProcess - 1 wraps when End <= Start.
+	if (EndFrameToProcess > StartFrameToProcess)
+	{
+		HeadMovementReferenceFrame  = FMath::Clamp(HeadMovementReferenceFrame,  StartFrameToProcess, EndFrameToProcess - 1);
+		NeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
+	}
+
+	ResetOutput(true);
+	UserExcludedFrames.Reset();
+
+#if WITH_EDITOR
+	constexpr bool bResetRanges = true;
+	OnSourceDataChangedDelegate.Broadcast(FootageCaptureData, GetAudioForProcessing(), bResetRanges);
+	OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
+	OnIdentityChangedDelegate.Broadcast(Identity);
+#endif
+
+	UpdateCaptureDataConfigName();
+}
+
+void UMetaHumanPerformance::SubscribeFootageObserver(UFootageCaptureData* InFootage)
+{
+	if (!InFootage || SubscribedFootageCaptureData == InFootage)
+	{
+		return;
+	}
+	InFootage->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::OnCaptureDataInternalsChanged);
+	SubscribedFootageCaptureData = InFootage;
+}
+
+void UMetaHumanPerformance::UnsubscribeFootageObserver(UFootageCaptureData* InFootage)
+{
+	if (!InFootage)
+	{
+		return;
+	}
+	InFootage->OnCaptureDataInternalsChanged().RemoveAll(this);
+	if (SubscribedFootageCaptureData == InFootage)
+	{
+		SubscribedFootageCaptureData = nullptr;
+	}
+}
+
+void UMetaHumanPerformance::SetFootageCaptureData(UFootageCaptureData* InFootageCaptureData)
+{
+	UnsubscribeFootageObserver(FootageCaptureData);
+
+	FootageCaptureData = InFootageCaptureData;
+
+	Camera.Reset();
+	UFootageCaptureData::PopulateCameraNames(FootageCaptureData, Camera, CameraNames);
+	FocalLength = -1;
+
+	if (HasFrameRateNominatorEqualZero())
+	{
+		UE_LOGF(LogMetaHumanPerformance, Error, "SetFootageCaptureData: footage capture data has invalid frame rate; assignment rejected.");
+		FootageCaptureData = nullptr;
+		Camera.Reset();
+		CameraNames.Reset();
+		ApplySourceDataChange();
+		return;
+	}
+
+	SetFaceTrackingModels();
+
+	ApplySourceDataChange();
+
+	SubscribeFootageObserver(FootageCaptureData);
+}
+
+void UMetaHumanPerformance::SetFaceTrackingModels()
+{
+	if (bBodyTracking)
+	{
+		MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::SmallFace);
+	}
+	else if (FootageCaptureData && FootageCaptureData->Metadata.DeviceClass == EFootageDeviceClass::StereoHMC)
+	{
+		MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::StereoHMC);
+	}
+	else
+	{
+		MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::Default);
+	}
+}
+
+
+void UMetaHumanPerformance::SetInputType(EDataInputType InInputType)
+{
+	InputType = InInputType;
+
+	// Reset stale body tracker pipeline state so ProcessComplete's stage-skip logic
+	// does not malfunction when transitioning away from MonoFootage+BodyTracker.
+	// BodyTrackerMode itself is a user preference and is intentionally preserved.
+	BodyTrackerFinalPipelineStage = 0;
+
+	// Frame rate check only applies to footage types.
+	if (InputType != EDataInputType::Audio)
+	{
+		if (HasFrameRateNominatorEqualZero())
+		{
+			UE_LOGF(LogMetaHumanPerformance, Error, "SetInputType: footage capture data has invalid frame rate; resetting footage.");
+			UnsubscribeFootageObserver(FootageCaptureData);
+
+			FootageCaptureData = nullptr;
+			Camera.Reset();
+			CameraNames.Reset();
+			ApplySourceDataChange();
+#if WITH_EDITOR
+			OnDataInputTypeChangedDelegate.Broadcast(InputType);
+#endif
+			return;
+		}
+	}
+
+	ApplySourceDataChange();
+#if WITH_EDITOR
+	OnDataInputTypeChangedDelegate.Broadcast(InputType);
+#endif
+
+	UFootageCaptureData* const ShouldSubscribeTo =
+		(InputType != EDataInputType::Audio) ? FootageCaptureData.Get() : nullptr;
+	if (SubscribedFootageCaptureData != ShouldSubscribeTo)
+	{
+		UnsubscribeFootageObserver(SubscribedFootageCaptureData.Get());
+		SubscribeFootageObserver(ShouldSubscribeTo);
+	}
+}
+
+void UMetaHumanPerformance::SetAudio(USoundWave* InAudio)
+{
+	Audio = InAudio;
+
+	if (InputType != EDataInputType::Audio)
+	{
+		return;
+	}
+
+	ApplySourceDataChange();
+}
+
+void UMetaHumanPerformance::SetIdentity(UMetaHumanIdentity* InIdentity)
+{
+	Identity = InIdentity;
+	ResetOutput(true);
+#if WITH_EDITOR
+	OnIdentityChangedDelegate.Broadcast(Identity);
+#endif
+}
+
+void UMetaHumanPerformance::SetProcessingRange(int32 InStartFrame, int32 InEndFrame)
+{
+	const uint32 LimitLower = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
+	const uint32 LimitUpper = ProcessingLimitFrameRange.GetUpperBoundValue().Value;
+
+	// Blueprint has no unsigned integer type - clamp negatives to zero before converting.
+	const uint32 SafeStart = static_cast<uint32>(FMath::Max(0, InStartFrame));
+	const uint32 SafeEnd   = static_cast<uint32>(FMath::Max(0, InEndFrame));
+
+	// Limits are empty, so there is no real frame range to clamp into yet.
+	// Stash the request and let ApplySourceDataChange apply it later when
+	// valid limits arrive.
+	if (HasEmptyProcessingLimits())
+	{
+		bHasPendingProcessingRange = true;
+		PendingStartFrameToProcess = SafeStart;
+		PendingEndFrameToProcess   = SafeEnd;
+		return;
+	}
+
+	bHasPendingProcessingRange = false;
+
+	// If the requested range has no overlap with the current limits, fall back
+	// to the full extent rather than producing a degenerate range clamped to
+	// a boundary.
+	const bool bRequestOverlapsLimits = (SafeStart <= LimitUpper) && (SafeEnd >= LimitLower);
+	if (bRequestOverlapsLimits)
+	{
+		EndFrameToProcess   = FMath::Clamp(SafeEnd,   LimitLower, LimitUpper);
+		StartFrameToProcess = FMath::Clamp(SafeStart, LimitLower, EndFrameToProcess);
+	}
+	else
+	{
+		StartFrameToProcess = LimitLower;
+		EndFrameToProcess   = LimitUpper;
+	}
+
+#if WITH_EDITOR
+	OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
+#endif
+
+	// Guard against uint32 underflow: EndFrameToProcess - 1 wraps when End <= Start.
+	if (EndFrameToProcess > StartFrameToProcess)
+	{
+		const uint32 NewHMRF = FMath::Clamp(HeadMovementReferenceFrame, StartFrameToProcess, EndFrameToProcess - 1);
+		if (NewHMRF != HeadMovementReferenceFrame)
+		{
+			HeadMovementReferenceFrame = NewHMRF;
+#if WITH_EDITOR
+			OnHeadMovementReferenceFrameChangedDelegate.Broadcast(bAutoChooseHeadMovementReferenceFrame, NewHMRF);
+#endif
+		}
+
+		const uint32 NewNPCF = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
+		if (NewNPCF != NeutralPoseCalibrationFrame)
+		{
+			NeutralPoseCalibrationFrame = NewNPCF;
+#if WITH_EDITOR
+			OnNeutralPoseCalibrationChangedDelegate.Broadcast();
+#endif
+		}
+	}
+}
+
+void UMetaHumanPerformance::SetControlRigAssetReference(const FControlRigAssetStrongReference& InControlRigAssetReference)
+{
+	ControlRigAssetReference = InControlRigAssetReference;
+	if (!ControlRigAssetReference.IsValid())
+	{
+		LoadDefaultControlRig();
+	}
+#if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	OnControlRigClassChangedDelegate.Broadcast(ControlRigAssetReference.GetBlueprintClass());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	OnControlRigAssetReferenceChangedDelegate.Broadcast(ControlRigAssetReference);
+#endif
+}
+
+void UMetaHumanPerformance::SetDepthDistanceRange(float InMinDistance, float InMaxDistance)
+{
+	MaxDistance = FMath::Max(0.0f, InMaxDistance);
+	MinDistance = FMath::Clamp(InMinDistance, 0.0f, MaxDistance);
+}
+
+bool UMetaHumanPerformance::ShouldFilterControlRigAsset(const FAssetData& InAssetData)
+{
+	// Delegate to FControlRigClassFilter with inversion check enabled
+	constexpr bool bCheckSkeleton = false;
+	constexpr bool bCheckAnimatable = false;
+	constexpr bool bCheckInversion = true;
+	static FControlRigClassFilter Filter(bCheckSkeleton, bCheckAnimatable, bCheckInversion, nullptr);
+	return !Filter.MatchesFilter(InAssetData);
+}
+
+bool UMetaHumanPerformance::ShouldFilterVisualizationObject(const FAssetData& InAssetData)
+{
+	if (!bBodyTracking && InAssetData.AssetClassPath == USkeletalMesh::StaticClass()->GetClassPathName())
+	{
+		return false;
+	}
+
+	if (bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) && InAssetData.AssetClassPath == UBlueprint::StaticClass()->GetClassPathName())
+	{
+		FString NativeParent;
+		if (InAssetData.GetTagValue(FBlueprintTags::NativeParentClassPath, NativeParent))
+		{
+			static const FTopLevelAssetPath ParentAssetPath(TEXT("/Script/Engine"), TEXT("Actor"));
+
+			const FSoftClassPath SoftClass(NativeParent);
+			const FTopLevelAssetPath AsTopLevel = SoftClass.GetAssetPath();
+			if (ParentAssetPath == AsTopLevel)
+			{
+				const IAssetRegistry& Registry = IAssetRegistry::GetChecked();
+
+				TArray<FName> HardPackageDeps;
+
+				Registry.GetDependencies(InAssetData.PackageName, HardPackageDeps,
+										 UE::AssetRegistry::EDependencyCategory::Package,
+										 UE::AssetRegistry::FDependencyQuery { UE::AssetRegistry::EDependencyQuery::Hard });
+
+				const bool bDependsOnMHRuntime =
+					HardPackageDeps.Contains(FName(TEXT("/Script/MetaHumanSDKRuntime")));
+
+				return !bDependsOnMHRuntime;
+			}
+		}
+	}
+
+	// Returning true filters out the current Asset Data
+	return true;
 }
 
 void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
@@ -193,6 +571,12 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 	if (FProperty* Property = InPropertyChangedEvent.Property)
 	{
 		const FName PropertyName = *Property->GetName();
+		FName MemberPropertyName;
+
+		if (InPropertyChangedEvent.MemberProperty)
+		{
+			MemberPropertyName = *InPropertyChangedEvent.MemberProperty->GetName();
+		}
 
 		const bool bDataInputTypeChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, InputType);
 		const bool bFootageCaptureDataChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, FootageCaptureData);
@@ -200,11 +584,14 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		const bool bCameraChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Camera);
 		bool bTimecodeAlignmentChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, TimecodeAlignment);
 		const bool bIdentityChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Identity);
-		const bool bVisualizeMeshChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, VisualizationMesh);
+		const bool bVisualizeObjectChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, VisualizationObject);
+		const bool bShowSkeletonChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bShowSkeleton);
+		const bool bSkeletonOffsetChanged = MemberPropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, SkeletonOffset);
+		const bool bSkeletonColorChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, SkeletonColor);
 		const bool bStartFrameChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, StartFrameToProcess);
 		const bool bEndFrameChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, EndFrameToProcess);
 		const bool bRealtimeAudioChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bRealtimeAudio);
-		const bool bControlRigClassChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ControlRigClass);
+		const bool bControlRigClassChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ControlRigAssetReference);
 		const bool bDefaultSolverChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, DefaultSolver);
 		const bool bHeadMovementModeChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, HeadMovementMode);
 		const bool bAutoChooseHeadMovementReferenceFrameChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bAutoChooseHeadMovementReferenceFrame);
@@ -214,8 +601,10 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		const bool bNeutralPoseCalibrationAlphaChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, NeutralPoseCalibrationAlpha);
 		const bool bNeutralPoseCalibrationCurvesChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, NeutralPoseCalibrationCurves);
 		const bool bExcludedFrameChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, UserExcludedFrames);
+		const bool bBodyTrackingChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bBodyTracking);
+		const bool bDepthDistanceChanged = (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MinDistance) || PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MaxDistance));
 
-		if (bTimecodeAlignmentChanged && ContainsAnimationData() && (TimecodeAlignment == ETimecodeAlignment::None || PreviousTimecodeAlignment == ETimecodeAlignment::None))
+		if (bTimecodeAlignmentChanged && ContainsAnimationDataType(EFrameAnimationDataType::Any) && (TimecodeAlignment == ETimecodeAlignment::None || PreviousTimecodeAlignment == ETimecodeAlignment::None))
 		{
 			FSuppressableWarningDialog::FSetupInfo Info(
 						LOCTEXT("ChangePerformanceTimecodeAlignment", "Changing the timecode alignment will delete processed results"),
@@ -236,53 +625,40 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 			}
 		}
 
-		if (bFootageCaptureDataChanged)
-		{
-			Camera.Reset();
-			UFootageCaptureData::PopulateCameraNames(FootageCaptureData, Camera, CameraNames);
-			FocalLength = -1;
-		}
+		const FText InvalidFrameRateMessage = LOCTEXT(
+			"MetaHumanPerformance_InvalidFrameRateMessage",
+			"Selected capture data frame rate or image/depth sequence has invalid frame rate. Can't proceed. See log for more info."
+		);
 
-		if (bControlRigClassChanged && !ControlRigClass) // Covers the case where ControlRigClass is reset to default value
-		{
-			LoadDefaultControlRig();
-		}
+		const FText InvalidFrameRateTitle = LOCTEXT("MetaHumanPerformance_InvalidFrameRateTitle", "Invalid Frame Rate Error");
 
-		if (bDataInputTypeChanged|| bFootageCaptureDataChanged || bAudioChanged || (bTimecodeAlignmentChanged && (TimecodeAlignment == ETimecodeAlignment::None || PreviousTimecodeAlignment == ETimecodeAlignment::None)))
+		if (bDataInputTypeChanged)
 		{
-			if (HasFrameRateNominatorEqualZero())
+			const UFootageCaptureData* const CapturedFootage = FootageCaptureData;
+			SetInputType(InputType);
+			if (!FootageCaptureData && CapturedFootage)
 			{
-				FootageCaptureData = nullptr;
-				Camera.Reset();
-
-				FText MessageText = LOCTEXT("MetaHumanPerformance_InvalidFrameRateMessage", "Selected capture data frame rate or image/depth sequence has invalid frame rate. Can't proceed. See log for more info.");
-				FText TitleText = LOCTEXT("MetaHumanPerformance_InvalidFrameRateTitle", "Invalid Frame Rate Error");
-
-				FMessageDialog::Open(EAppMsgType::Ok, MessageText, TitleText);
-				return;
+				FMessageDialog::Open(EAppMsgType::Ok, InvalidFrameRateMessage, InvalidFrameRateTitle);
 			}
+		}
+		else if (bAudioChanged)
+		{
+			SetAudio(Audio);
+		}
+		else if (bFootageCaptureDataChanged)
+		{
+			// PECP fires after FootageCaptureData has already been mutated, so
+			// SetFootageCaptureData's internal Unsubscribe (which targets the
+			// current property value) would not reach the previous asset.
+			// Explicitly unsubscribe from PreviousFootageCaptureData first.
+			UnsubscribeFootageObserver(PreviousFootageCaptureData);
 
-			UpdateFrameRanges();
+			UFootageCaptureData* const CapturedFootage = FootageCaptureData;
+			SetFootageCaptureData(FootageCaptureData);
 
-			StartFrameToProcess = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
-			EndFrameToProcess = ProcessingLimitFrameRange.GetUpperBoundValue().Value;
-			HeadMovementReferenceFrame = FMath::Clamp(HeadMovementReferenceFrame, StartFrameToProcess, EndFrameToProcess - 1);
-			NeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
-
-			ResetOutput(true);
-			UserExcludedFrames.Reset();
-
-			const bool bResetRanges = true;
-			OnDataInputTypeChangedDelegate.Broadcast(InputType);
-			OnSourceDataChangedDelegate.Broadcast(FootageCaptureData, GetAudioForProcessing(), bResetRanges);
-			OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
-			OnIdentityChangedDelegate.Broadcast(Identity); // to wipe sequencer keys
-
-			UpdateCaptureDataConfigName();
-
-			if (FootageCaptureData)
+			if (!FootageCaptureData && CapturedFootage)
 			{
-				FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::UpdateCaptureDataConfigName);
+				FMessageDialog::Open(EAppMsgType::Ok, InvalidFrameRateMessage, InvalidFrameRateTitle);
 			}
 		}
 		else if (bCameraChanged)
@@ -293,8 +669,51 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 			const bool bResetRanges = false;
 			OnSourceDataChangedDelegate.Broadcast(FootageCaptureData, GetAudioForProcessing(), bResetRanges);
 			OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
-			OnVisualizeMeshChangedDelegate.Broadcast(VisualizationMesh); // to regenerate sequencer keys
+			OnVisualizeObjectChangedDelegate.Broadcast(VisualizationObject); // to regenerate sequencer keys
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			OnVisualizeMeshChangedDelegate.Broadcast(VisualizationMesh); // back compatibility
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
+		else if (bTimecodeAlignmentChanged
+			&& (TimecodeAlignment == ETimecodeAlignment::None || PreviousTimecodeAlignment == ETimecodeAlignment::None))
+		{
+			if (HasFrameRateNominatorEqualZero())
+			{
+				UnsubscribeFootageObserver(FootageCaptureData);
+				FootageCaptureData = nullptr;
+				Camera.Reset();
+				CameraNames.Reset();
+				PreviousFootageCaptureData = nullptr;
+				PreviousDefaultSolver = nullptr;
+				FMessageDialog::Open(EAppMsgType::Ok, InvalidFrameRateMessage, InvalidFrameRateTitle);
+				return;
+			}
+
+			UpdateFrameRanges();
+
+			StartFrameToProcess = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
+			EndFrameToProcess   = ProcessingLimitFrameRange.GetUpperBoundValue().Value;
+			if (EndFrameToProcess > StartFrameToProcess)   // guard against uint32 underflow
+			{
+				HeadMovementReferenceFrame  = FMath::Clamp(HeadMovementReferenceFrame,  StartFrameToProcess, EndFrameToProcess - 1);
+				NeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
+			}
+
+			ResetOutput(true);
+			UserExcludedFrames.Reset();
+
+			OnDataInputTypeChangedDelegate.Broadcast(InputType);
+			const bool bResetRanges = true;
+			OnSourceDataChangedDelegate.Broadcast(FootageCaptureData, GetAudioForProcessing(), bResetRanges);
+			OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
+			OnIdentityChangedDelegate.Broadcast(Identity);
+
+			UpdateCaptureDataConfigName();
+
+			SubscribeFootageObserver(FootageCaptureData);
+		}
+		// Timecode alignment changed but not to or from None - preserve frame offsets
+		// rather than resetting. Transitions involving None are handled above.
 		else if (bTimecodeAlignmentChanged)
 		{
 			const int32 StartFrameToProcessOffset = StartFrameToProcess - ProcessingLimitFrameRange.GetLowerBoundValue().Value;
@@ -330,44 +749,43 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 			const bool bResetRanges = true;
 			OnSourceDataChangedDelegate.Broadcast(FootageCaptureData, GetAudioForProcessing(), bResetRanges);
 			OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
-			OnVisualizeMeshChangedDelegate.Broadcast(VisualizationMesh); // to regenerate sequencer keys
+			OnVisualizeObjectChangedDelegate.Broadcast(VisualizationObject); // to regenerate sequencer keys
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			OnVisualizeMeshChangedDelegate.Broadcast(VisualizationMesh); // back compatability
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (bIdentityChanged)
 		{
-			ResetOutput(true);
+			SetIdentity(Identity);
+		}
+		else if (bVisualizeObjectChanged)
+		{
+			OnVisualizeObjectChangedDelegate.Broadcast(VisualizationObject);
 
-			OnIdentityChangedDelegate.Broadcast(Identity);
-		}
-		else if (bVisualizeMeshChanged)
-		{
-			OnVisualizeMeshChangedDelegate.Broadcast(VisualizationMesh);
-		}
-		else if (bStartFrameChanged || bEndFrameChanged)
-		{
-			if (bStartFrameChanged)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			if (VisualizationObject && VisualizationObject->IsA(USkeletalMesh::StaticClass()))
 			{
-				StartFrameToProcess = FMath::Clamp(StartFrameToProcess, ProcessingLimitFrameRange.GetLowerBoundValue().Value, EndFrameToProcess);
+				VisualizationMesh = Cast<USkeletalMesh>(VisualizationObject);
 			}
 			else
 			{
+				VisualizationMesh = nullptr;
+			}
+
+			OnVisualizeMeshChangedDelegate.Broadcast(VisualizationMesh);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+		else if (bShowSkeletonChanged || bSkeletonOffsetChanged || bSkeletonColorChanged)
+		{
+			OnSkeletonParamsChangedDelegate.Broadcast();
+		}
+		else if (bStartFrameChanged || bEndFrameChanged)
+		{
+			if (bEndFrameChanged)
+			{
 				EndFrameToProcess = FMath::Clamp(EndFrameToProcess, StartFrameToProcess, ProcessingLimitFrameRange.GetUpperBoundValue().Value);
 			}
-
-			OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
-			
-			uint32 NewHeadMovementReferenceFrame = FMath::Clamp(HeadMovementReferenceFrame, StartFrameToProcess, EndFrameToProcess - 1);
-			if (NewHeadMovementReferenceFrame != HeadMovementReferenceFrame)
-			{
-				HeadMovementReferenceFrame = NewHeadMovementReferenceFrame;
-				OnHeadMovementReferenceFrameChangedDelegate.Broadcast(bAutoChooseHeadMovementReferenceFrame, NewHeadMovementReferenceFrame);
-			}
-
-			uint32 NewNeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
-			if (NewNeutralPoseCalibrationFrame != NeutralPoseCalibrationFrame)
-			{
-				NeutralPoseCalibrationFrame = NewNeutralPoseCalibrationFrame;
-				OnNeutralPoseCalibrationChangedDelegate.Broadcast();
-			}
+			SetProcessingRange(StartFrameToProcess, EndFrameToProcess);
 		}
 		else if (bRealtimeAudioChanged)
 		{
@@ -375,10 +793,22 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		}
 		else if (bControlRigClassChanged)
 		{
-			OnControlRigClassChangedDelegate.Broadcast(ControlRigClass); 
+			if (!ControlRigAssetReference.IsValid())
+			{
+				LoadDefaultControlRig();
+			}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			OnControlRigClassChangedDelegate.Broadcast(ControlRigAssetReference.GetBlueprintClass());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			OnControlRigAssetReferenceChangedDelegate.Broadcast(ControlRigAssetReference); 
 		}
 		else if (bDefaultSolverChanged)
 		{
+			if (PreviousDefaultSolver)
+			{
+				PreviousDefaultSolver->OnInternalsChanged().RemoveAll(this);
+			}
+
 			UpdateCaptureDataConfigName();
 
 			if (DefaultSolver)
@@ -386,7 +816,7 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 				DefaultSolver->OnInternalsChanged().AddUObject(this, &UMetaHumanPerformance::UpdateCaptureDataConfigName);
 			}
 		}
-		else if (bHeadMovementModeChanged) 
+		else if (bHeadMovementModeChanged)
 		{
 			OnHeadMovementModeChangedDelegate.Broadcast(HeadMovementMode);
 			// make sure we update the control rig head reference frame if needed
@@ -397,18 +827,39 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		}
 		else if (bAutoChooseHeadMovementReferenceFrameChanged || bHeadMovementReferenceFrameChanged)
 		{
-			HeadMovementReferenceFrame = FMath::Clamp(HeadMovementReferenceFrame, StartFrameToProcess, EndFrameToProcess - 1);
+			if (EndFrameToProcess > StartFrameToProcess)
+			{
+				HeadMovementReferenceFrame = FMath::Clamp(HeadMovementReferenceFrame, StartFrameToProcess, EndFrameToProcess - 1);
+			}
 			OnHeadMovementReferenceFrameChangedDelegate.Broadcast(bAutoChooseHeadMovementReferenceFrame, HeadMovementReferenceFrame);
 		}
 		else if (bNeutralPoseCalibrationEnabledChanged || bNeutralPoseCalibrationFrameChanged || bNeutralPoseCalibrationAlphaChanged || bNeutralPoseCalibrationCurvesChanged)
 		{
-			NeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
+			if (EndFrameToProcess > StartFrameToProcess)
+			{
+				NeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
+			}
 			OnNeutralPoseCalibrationChangedDelegate.Broadcast();
 		}
 		else if (bExcludedFrameChanged)
 		{
 			OnExcludedFramesChangedDelegate.Broadcast();
 		}
+		else if (bBodyTrackingChanged)
+		{
+			EMetaHumanBodyTrackerMode Mode = bBodyTracking ? EMetaHumanBodyTrackerMode::Offline : EMetaHumanBodyTrackerMode::None;
+			
+			SetFaceTrackingModels();
+			
+			OnBodyTrackerModeChangedDelegate.Broadcast(Mode);
+		}
+		else if (bDepthDistanceChanged)
+		{
+			SetDepthDistanceRange(MinDistance, MaxDistance);
+		}
+
+		PreviousFootageCaptureData = nullptr;
+		PreviousDefaultSolver = nullptr;
 	}
 }
 
@@ -416,9 +867,22 @@ void UMetaHumanPerformance::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	UpdateFrameRanges();
+	// Reconcile delegate subscription with the restored FootageCaptureData
+	// (see SubscribedFootageCaptureData).
+	UFootageCaptureData* const SubscribedNow     = SubscribedFootageCaptureData.Get();
+	UFootageCaptureData* const ShouldSubscribeTo =
+		(InputType != EDataInputType::Audio) ? FootageCaptureData.Get() : nullptr;
+	if (SubscribedNow != ShouldSubscribeTo)
+	{
+		UnsubscribeFootageObserver(SubscribedNow);
+		SubscribeFootageObserver(ShouldSubscribeTo);
+	}
 
+	// ProcessingLimitFrameRange and CameraNames are not UPROPERTYs, so they did
+	// not roll back; recompute from the restored FootageCaptureData/Audio.
+	UpdateFrameRanges();
 	UFootageCaptureData::PopulateCameraNames(FootageCaptureData, Camera, CameraNames);
+	UpdateCaptureDataConfigName();
 }
 
 void UMetaHumanPerformance::PostInitProperties()
@@ -445,15 +909,34 @@ void UMetaHumanPerformance::PostLoad()
 
 	if (ControlRig_DEPRECATED)
 	{
-		ControlRigClass = ControlRig_DEPRECATED->GetControlRigClass();
+		ControlRigAssetReference.Set(ControlRig_DEPRECATED->GetControlRigAssetReference().GetRigClass());
 		ControlRig_DEPRECATED = nullptr;
 	}
 
+#if WITH_EDITORONLY_DATA
+	if (ControlRigClass_DEPRECATED)
+	{
+		ControlRigAssetReference.Set(ControlRigClass_DEPRECATED);
+		ControlRigClass_DEPRECATED = nullptr;
+	}
+#endif
+
 	if (OverrideVisualizationMesh_DEPRECATED)
 	{
-		VisualizationMesh = OverrideVisualizationMesh_DEPRECATED;
+		VisualizationObject = OverrideVisualizationMesh_DEPRECATED;
 		OverrideVisualizationMesh_DEPRECATED = nullptr;
 	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (VisualizationMesh)
+	{
+		VisualizationObject = VisualizationMesh;
+	}
+	else if (VisualizationObject && VisualizationObject->IsA(USkeletalMesh::StaticClass()))
+	{
+		VisualizationMesh = Cast<USkeletalMesh>(VisualizationObject);
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	LoadDefaultTracker();
 	LoadDefaultSolver();
@@ -462,9 +945,9 @@ void UMetaHumanPerformance::PostLoad()
 
 	UpdateCaptureDataConfigName();
 
-	if (FootageCaptureData)
+	if (InputType != EDataInputType::Audio)
 	{
-		FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::UpdateCaptureDataConfigName);
+		SubscribeFootageObserver(FootageCaptureData);
 	}
 
 	if (DefaultSolver)
@@ -503,7 +986,7 @@ void UMetaHumanPerformance::Serialize(FArchive& Ar)
 bool UMetaHumanPerformance::CanExportAnimation() const
 {
 	// Animation data must be present
-	return ContainsAnimationData();
+	return ContainsAnimationDataType(EFrameAnimationDataType::Any);
 }
 
 void UMetaHumanPerformance::ExportAnimation(EPerformanceExportRange InExportRange)
@@ -577,7 +1060,7 @@ void UMetaHumanPerformance::UpdateFrameRanges()
 			MediaFrameRanges.Add(AudioForProcessing, AudioFrameRange);
 		}
 	}
-	else if (FootageCaptureData && FootageCaptureData->IsInitialized(UFootageCaptureData::EInitializedCheck::ImageSequencesOnly))
+	else if (FootageCaptureData && FootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::ImageSequencesOnly))
 	{
 		FootageCaptureData->GetFrameRanges(FrameRate, TimecodeAlignment, true, MediaFrameRanges, ProcessingLimitFrameRange, MaxFrameRange);
 	}
@@ -595,12 +1078,16 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 	PipelineFrameRangesIndex = 0;
 	PipelineFrameRanges.Reset();
 	PipelineExcludedFrames.Reset();
+	RateMatchingExcludedFrames.Reset();
 	PipelineStage = 0;
 
 	if (!CanProcess())
 	{
 		return EStartPipelineErrorType::Disabled;
 	}
+
+	// Updating frame ranges before starting a pipeline to avoid any discrepancy
+	UpdateFrameRanges();
 
 	if (InputType == EDataInputType::DepthFootage || InputType == EDataInputType::MonoFootage)
 	{
@@ -632,13 +1119,11 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 
 				RateMatchingExcludedFrames = PackIntoFrameRanges(RateMatchingDropFrames);
 
-				UE_LOG(
+				UE_LOGF(
 					LogMetaHumanPerformance,
 					Warning,
-					TEXT(
-						"Detected mismatch in image media frame rates. We need to exclude some frames from processing to make sure everything "
-						"is paired up correctly (%s)"
-					),
+					"Detected mismatch in image media frame rates. We need to exclude some frames from processing to make sure everything "
+						"is paired up correctly (%ls)",
 					*GetPathName()
 				);
 			}
@@ -715,7 +1200,7 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 
 	if (PipelineFrameRanges.IsEmpty())
 	{
-		UE_LOG(LogMetaHumanPerformance, Warning, TEXT("No frame to process!"));
+		UE_LOGF(LogMetaHumanPerformance, Warning, "No frame to process!");
 		return EStartPipelineErrorType::NoFrames;
 	}
 
@@ -725,9 +1210,17 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 	// and while asset saving and garbage collection is not running. Doing it once here
 	// prevents problems.
 	SolverConfigData = DefaultSolver->GetSolverConfigData(FootageCaptureData);
+
+	// set the animator friendly curve constraints if needed
+	if (bEasyToEditControlCurves)
+	{
+		SolverConfigData = UMetaHumanFaceAnimationSolver::SetEasyToEditControlConstraints(SolverConfigData);
+	}
+
 	SolverTemplateData = DefaultSolver->GetSolverTemplateData(FootageCaptureData);
 	SolverDefinitionsData = DefaultSolver->GetSolverDefinitionsData(FootageCaptureData);
 	SolverHierarchicalDefinitionsData = DefaultSolver->GetSolverHierarchicalDefinitionsData(FootageCaptureData);
+	SolverHierarchicalDefinitionsPlusChinCompressData = DefaultSolver->GetSolverHierarchicalDefinitionsPlusChinCompressData(FootageCaptureData);
 
 	// Setup speech to anim or tongue solver node here since, like the above, it does a LoadObject so we need to
 	// avoid doing it in later, when the node is actually required, since asset saving and garbage
@@ -753,19 +1246,23 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 			SpeechToAnimSolver->SetOutputControls(AudioDrivenAnimationOutputControls);
 		}
 	}
-	else if ((InputType == EDataInputType::DepthFootage || InputType == EDataInputType::MonoFootage) && !bSkipTongueSolve && GetAudioForProcessing() != nullptr)
+	else if ((InputType == EDataInputType::DepthFootage || InputType == EDataInputType::MonoFootage) && bFaceTracking && !bSkipTongueSolve && GetAudioForProcessing() != nullptr)
 	{
 		TongueSolver = MakeShared<UE::MetaHuman::Pipeline::FTongueTrackerNode>("TongueSolver");
 		TongueSolver->LoadModels();
 	}
 
 	// Setup realtime mono solver node here since, like the above, it does a LoadObject
-	if (InputType == EDataInputType::MonoFootage)
+	if (InputType == EDataInputType::MonoFootage && bFaceTracking)
 	{
 		RealtimeMonoSolver = MakeShared<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode>("RealtimeMonoSolver");
-		RealtimeMonoSolver->LoadModels();
+		RealtimeMonoSolver->SetModels(MonocularAnimationPipelineModels);
+		// we just let the pipeline fail when it starts, not fail here
+		(void)RealtimeMonoSolver->LoadModels();
 		RealtimeMonoSolver->SetHeadStabilization(bHeadStabilization);
 		RealtimeMonoSolver->SetFocalLength(FocalLength);
+		RealtimeMonoSolver->SetHeadAllowedRotation(true, HeadAllowedRotationLeftRight, HeadAllowedRotationUpDown);
+		RealtimeMonoSolver->SetHeadRotationErrorHandler(HeadRotationHandler);
 	}
 
 	CurrentlyProcessedPerformance = this;
@@ -806,7 +1303,17 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 	return EStartPipelineErrorType::None;
 }
 
-static void WriteRigDNA(TWeakObjectPtr<UDNAAsset> InDNAAsset, const FString & InDebuggingFolder)
+static void WriteRigDNA(TSharedPtr<IDNAReader> InDNAReader, const FString & InDebuggingFolder)
+{
+	if (InDNAReader.IsValid())
+	{
+		const FString PathToDNAFile = InDebuggingFolder / FString(TEXT("tracking_rig.dna"));
+		WriteDNAToFile(InDNAReader.Get(), EDNADataLayer::All, PathToDNAFile);
+	}
+}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+// Pending removal, DNA Asset is deprecated, the function will be here for next 2 releases for fallback reasons
+static void WriteRigDNA(TWeakObjectPtr<UDNAAsset> InDNAAsset, const FString& InDebuggingFolder)
 {
 	if (InDNAAsset.Get())
 	{
@@ -816,7 +1323,7 @@ static void WriteRigDNA(TWeakObjectPtr<UDNAAsset> InDNAAsset, const FString & In
 		WriteDNAToFile(DNAReader.Get(), EDNADataLayer::All, PathToDNAFile);
 	}
 }
-
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void UMetaHumanPerformance::StartPipelineStage()
 {
 	Pipelines.Add(MakeShared<UE::MetaHuman::Pipeline::FPipeline>());
@@ -892,28 +1399,84 @@ void UMetaHumanPerformance::StartPipelineStage()
 
 		Pipeline.MakeConnection(DropFrame, Color);
 
-		TSharedPtr<UE::MetaHuman::Pipeline::FNeutralFrameNode> NeutralFrame = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FNeutralFrameNode>("Neutral Frame");
+		TSharedPtr<UE::MetaHuman::Pipeline::FNode> AnimationResultsNode = nullptr;
+		AnimationResultsPinName.Reset();
 
-		Pipeline.MakeConnection(Color, NeutralFrame);
-
-		Pipeline.AddNode(RealtimeMonoSolver);
-
-		Pipeline.MakeConnection(NeutralFrame, RealtimeMonoSolver);
-
-		AnimationResultsPinName = RealtimeMonoSolver->Name + ".Animation Out";
-
-		TSharedPtr<UE::MetaHuman::Pipeline::FNode> AnimationResultsNode = RealtimeMonoSolver;
-		AddTongueSolveToPipeline(Pipeline, TongueSolver, RealtimeMonoSolver, DropFrame, AnimationResultsNode, AnimationResultsPinName);
-
-		if (MonoSmoothingParams)
+		if (bFaceTracking)
 		{
-			TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode> Smoothing = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode>("Smoothing");
-			Smoothing->Parameters = MonoSmoothingParams->Parameters;
-			Smoothing->DeltaTime = GetFrameRate().AsInterval();
+			TSharedPtr<UE::MetaHuman::Pipeline::FNeutralFrameNode> NeutralFrame = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FNeutralFrameNode>("Neutral Frame");
 
-			Pipeline.MakeConnection(AnimationResultsNode, Smoothing);
+			Pipeline.MakeConnection(Color, NeutralFrame);
 
-			AnimationResultsPinName = Smoothing->Name + ".Animation Out";
+			Pipeline.AddNode(RealtimeMonoSolver);
+
+			Pipeline.MakeConnection(NeutralFrame, RealtimeMonoSolver);
+
+			AnimationResultsPinName = RealtimeMonoSolver->Name + ".Animation Out";
+
+			AnimationResultsNode = RealtimeMonoSolver;
+
+			if (MonoSmoothingParams)
+			{
+				TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode> Smoothing = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode>("Smoothing");
+				Smoothing->Parameters = MonoSmoothingParams->Parameters;
+				Smoothing->DeltaTime = GetFrameRate().AsInterval();
+
+				Pipeline.MakeConnection(AnimationResultsNode, Smoothing);
+
+				AnimationResultsNode = Smoothing;
+				AnimationResultsPinName = Smoothing->Name + ".Animation Out";
+			}
+
+			AddTongueSolveToPipeline(Pipeline, TongueSolver, AnimationResultsNode, DropFrame, AnimationResultsNode, AnimationResultsPinName);
+		}
+
+		if (bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+		{
+			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+
+			IMetaHumanBodyTrackerInterface::FBodyTrackerInputParams BodyTrackerInputParams;
+			BodyTrackerInputParams.BodyTrackerMode = EMetaHumanBodyTrackerMode::Offline;
+			BodyTrackerInputParams.PipelineStage = PipelineStage;
+			BodyTrackerInputParams.PipelineFrameRangesIndex = PipelineFrameRangesIndex;
+			BodyTrackerInputParams.PipelineFrameRanges = PipelineFrameRanges;
+			BodyTrackerInputParams.PipelineExcludedFrames = PipelineExcludedFrames;
+			BodyTrackerInputParams.ImageSrcNode = Color;
+			BodyTrackerInputParams.FaceAnimSrcNode = AnimationResultsNode;
+			BodyTrackerInputParams.AnimationData = AnimationData;
+			BodyTrackerInputParams.ImageSequenceRange.StartFrame = MediaFrameRanges[ImageSequence].GetLowerBoundValue().Value;
+			BodyTrackerInputParams.ImageSequenceRange.EndFrame = MediaFrameRanges[ImageSequence].GetUpperBoundValue().Value;
+			BodyTrackerInputParams.bSkipPreview = bSkipPreview;
+			BodyTrackerInputParams.bAutoBodyHeight = bAutoBodyHeight;
+			BodyTrackerInputParams.BodyHeight = BodyHeight;
+			BodyTrackerInputParams.Fps = GetFrameRate().AsDecimal();
+			BodyTrackerInputParams.Performance = this;
+			BodyTrackerInputParams.BodyTrackerData = BodyTrackerData;
+
+			IMetaHumanBodyTrackerInterface::FBodyTrackerOutputParams BodyTrackerOutputParams;
+			if (!BodyTracker.ExtendPipeline(BodyTrackerInputParams, Pipeline, BodyTrackerOutputParams))
+			{
+				TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+				FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
+				FailPipelineData->SetErrorMessage("Failed to setup body tracker");
+				CurrentlyProcessedPerformance.Reset();
+				OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
+				return;
+			}
+
+			AnimationResultsPinName = BodyTrackerOutputParams.AnimationPinName;
+			BodyTrackerData = BodyTrackerOutputParams.BodyTrackerData;
+			BodyTrackerFinalPipelineStage = BodyTrackerOutputParams.BodyTrackerFinalPipelineStage;
+		}
+
+		if (AnimationResultsPinName.IsEmpty())
+		{
+			TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+			FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
+			FailPipelineData->SetErrorMessage("Failed to setup setup animation");
+			CurrentlyProcessedPerformance.Reset();
+			OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
+			return;
 		}
 	}
 	else if (PipelineStage == 0)
@@ -924,13 +1487,10 @@ void UMetaHumanPerformance::StartPipelineStage()
 		check(!FootageCaptureData->CameraCalibrations[0]->CameraCalibrations.IsEmpty());
 
 		const int32 ViewIndex = FootageCaptureData->GetViewIndexByCameraName(Camera);
-		check(ViewIndex >= 0 && ViewIndex < FootageCaptureData->ImageSequences.Num() && ViewIndex < FootageCaptureData->DepthSequences.Num());
+		check(ViewIndex >= 0 && ViewIndex < FootageCaptureData->ImageSequences.Num());
 
 		const UImgMediaSource* ImageSequence = FootageCaptureData->ImageSequences[ViewIndex];
 		check(ImageSequence);
-
-		const UImgMediaSource* DepthSequence = FootageCaptureData->DepthSequences[ViewIndex];
-		check(DepthSequence);
 
 		const FFrameRate TargetFrameRate = GetFrameRate();
 
@@ -938,11 +1498,6 @@ void UMetaHumanPerformance::StartPipelineStage()
 		int32 ColorFrameOffset = 0;
 		int32 ColorNumFrames = 0;
 		FTrackingPathUtils::GetTrackingFilePathAndInfo(ImageSequence, ColorFilePath, ColorFrameOffset, ColorNumFrames);
-
-		FString DepthFilePath;
-		int32 DepthFrameOffset = 0;
-		int32 DepthNumFrames = 0;
-		FTrackingPathUtils::GetTrackingFilePathAndInfo(DepthSequence, DepthFilePath, DepthFrameOffset, DepthNumFrames);
 
 		TSharedPtr<UE::MetaHuman::Pipeline::FUEImageLoadNode> Color = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FUEImageLoadNode>("Color");
 		Color->bFailOnMissingFile = true;
@@ -978,21 +1533,40 @@ void UMetaHumanPerformance::StartPipelineStage()
 		TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseNode> OfflineTracker = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseNode>("GenericTracker");
 		GenericTracker = OfflineTracker;
 
-		bool bSetTrackersSuccessfully = OfflineTracker->SetTrackers(DefaultTracker->FullFaceTracker,
-			DefaultTracker->FaceDetector,
-			DefaultTracker->BrowsDenseTracker,
-			DefaultTracker->EyesDenseTracker,
-			DefaultTracker->MouthDenseTracker,
-			DefaultTracker->LipzipDenseTracker,
-			DefaultTracker->NasioLabialsDenseTracker,
-			DefaultTracker->ChinDenseTracker,
-			DefaultTracker->TeethDenseTracker,
-			DefaultTracker->TeethConfidenceTracker);
+		// Handle back-compatibility of GPU models stored in UMetaHumanFaceContourTrackerAsset.
+		// Define an effective IModelInstanceRunSync to use that is either the deprecated IModelInstanceGPU
+		// if set or the new IModelInstanceRunSync if not.
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#define EFFECTIVE_TRACKER(TRACKER) TSharedPtr<UE::NNE::IModelInstanceRunSync> TRACKER = DefaultTracker->TRACKER.IsValid() ? DefaultTracker->TRACKER : DefaultTracker->TRACKER##Model;
+		EFFECTIVE_TRACKER(FullFaceTracker)
+		EFFECTIVE_TRACKER(FaceDetector)
+		EFFECTIVE_TRACKER(BrowsDenseTracker)
+		EFFECTIVE_TRACKER(EyesDenseTracker)
+		EFFECTIVE_TRACKER(MouthDenseTracker)
+		EFFECTIVE_TRACKER(LipzipDenseTracker)
+		EFFECTIVE_TRACKER(NasioLabialsDenseTracker)
+		EFFECTIVE_TRACKER(ChinDenseTracker)
+		EFFECTIVE_TRACKER(TeethDenseTracker)
+		EFFECTIVE_TRACKER(TeethConfidenceTracker)
+#undef EFFECTIVE_TRACKER
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		bool bSetTrackersSuccessfully = OfflineTracker->SetTrackers(FullFaceTracker,
+			FaceDetector,
+			BrowsDenseTracker,
+			EyesDenseTracker,
+			MouthDenseTracker,
+			LipzipDenseTracker,
+			NasioLabialsDenseTracker,
+			ChinDenseTracker,
+			TeethDenseTracker,
+			TeethConfidenceTracker);
 		if (!bSetTrackersSuccessfully)
 		{
 			// a standard pipeline 'Failed to start' error will be triggered but we display this information in the log 
 			// so that the user can act (for example if a custom tracker asset has not been set up correctly)
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("%s"), *OfflineTracker->GetErrorMessage());
+			UE_LOGF(LogMetaHumanPerformance, Error, "%ls", *OfflineTracker->GetErrorMessage());
 		}
 
 		Pipeline.MakeConnection(Color, GenericTracker);
@@ -1001,34 +1575,132 @@ void UMetaHumanPerformance::StartPipelineStage()
 
 		TrackingResultsPinName = Tracker->Name + ".Contours Out";
 
-		TSharedPtr<UE::MetaHuman::Pipeline::FDepthLoadNode> Depth = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FDepthLoadNode>("Depth");
-		Depth->bFailOnMissingFile = true;
-
-		if (UE::MetaHuman::FrameRatesAreCompatible(DepthSequence->FrameRateOverride, TargetFrameRate))
+		TSharedPtr<UE::MetaHuman::Pipeline::FNode> DepthNode = nullptr;
+		if (FootageCaptureData->DepthSequences.IsValidIndex(ViewIndex))
 		{
-			const int32 FrameNumberOffset = DepthFrameOffset - MediaFrameRanges[DepthSequence].GetLowerBoundValue().Value;
-			UE::MetaHuman::FFrameNumberTransformer FrameNumberTransformer(DepthSequence->FrameRateOverride, TargetFrameRate, FrameNumberOffset);
-			Depth->FramePathResolver = MakeUnique<UE::MetaHuman::FFramePathResolver>(DepthFilePath, MoveTemp(FrameNumberTransformer));
+			const UImgMediaSource* DepthSequence = FootageCaptureData->DepthSequences[ViewIndex];
+			check(DepthSequence);
+
+			FString DepthFilePath;
+			int32 DepthFrameOffset = 0;
+			int32 DepthNumFrames = 0;
+			FTrackingPathUtils::GetTrackingFilePathAndInfo(DepthSequence, DepthFilePath, DepthFrameOffset, DepthNumFrames);
+
+			TSharedPtr<UE::MetaHuman::Pipeline::FDepthLoadNode> Depth = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FDepthLoadNode>("Depth");
+			Depth->bFailOnMissingFile = true;
+
+			DepthNode = Depth;
+
+			if (UE::MetaHuman::FrameRatesAreCompatible(DepthSequence->FrameRateOverride, TargetFrameRate))
+			{
+				const int32 FrameNumberOffset = DepthFrameOffset - MediaFrameRanges[DepthSequence].GetLowerBoundValue().Value;
+				UE::MetaHuman::FFrameNumberTransformer FrameNumberTransformer(DepthSequence->FrameRateOverride, TargetFrameRate, FrameNumberOffset);
+				Depth->FramePathResolver = MakeUnique<UE::MetaHuman::FFramePathResolver>(DepthFilePath, MoveTemp(FrameNumberTransformer));
+			}
+			else
+			{
+				TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+				FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
+				FailPipelineData->SetErrorMessage(
+					FString::Printf(
+						TEXT("Failed to create the frame path resolver for the depth node. The depth frame rate (%.2f) is incompatible with the target frame rate (%.2f)"),
+						DepthSequence->FrameRateOverride.AsDecimal(),
+						TargetFrameRate.AsDecimal()
+					)
+				);
+				FailPipelineData->SetErrorNodeName(Color->Name);
+				FailPipelineData->SetErrorNodeCode(UE::MetaHuman::Pipeline::FDepthLoadNode::ErrorCode::NoFramePathResolver);
+				CurrentlyProcessedPerformance.Reset();
+				OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
+				return;
+			}
+
+			Pipeline.MakeConnection(DropFrame, Depth);
 		}
 		else
 		{
-			TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
-			FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
-			FailPipelineData->SetErrorMessage(
-				FString::Printf(
-					TEXT("Failed to create the frame path resolver for the depth node. The depth frame rate (%.2f) is incompatible with the target frame rate (%.2f)"),
-					DepthSequence->FrameRateOverride.AsDecimal(),
-					TargetFrameRate.AsDecimal()
-				)
-			);
-			FailPipelineData->SetErrorNodeName(Color->Name);
-			FailPipelineData->SetErrorNodeCode(UE::MetaHuman::Pipeline::FDepthLoadNode::ErrorCode::NoFramePathResolver);
-			CurrentlyProcessedPerformance.Reset();
-			OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
-			return;
-		}
+			int32 OtherViewIndex = INDEX_NONE;
+			const UImgMediaSource* OtherImageSequence = nullptr;
+			for (int32 Index = 0; Index < FootageCaptureData->ImageSequences.Num(); ++Index)
+			{
+				if (Index != ViewIndex)
+				{
+					OtherImageSequence = FootageCaptureData->ImageSequences[Index];
+					OtherViewIndex = Index;
+					break;
+				}
+			}
+			
+			check(OtherImageSequence);
 
-		Pipeline.MakeConnection(DropFrame, Depth);
+			FString OtherColorFilePath;
+			int32 OtherColorFrameOffset = 0;
+			int32 OtherColorNumFrames = 0;
+			FTrackingPathUtils::GetTrackingFilePathAndInfo(OtherImageSequence, OtherColorFilePath, OtherColorFrameOffset, OtherColorNumFrames);
+
+			TSharedPtr<UE::MetaHuman::Pipeline::FUEImageLoadNode> OtherCamera = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FUEImageLoadNode>("OtherCamera");
+			OtherCamera->bFailOnMissingFile = true;
+
+			if (UE::MetaHuman::FrameRatesAreCompatible(OtherImageSequence->FrameRateOverride, TargetFrameRate))
+			{
+				const int32 FrameNumberOffset = OtherColorFrameOffset - MediaFrameRanges[OtherImageSequence].GetLowerBoundValue().Value;
+				UE::MetaHuman::FFrameNumberTransformer FrameNumberTransformer(OtherImageSequence->FrameRateOverride, TargetFrameRate, FrameNumberOffset);
+				OtherCamera->FramePathResolver = MakeUnique<UE::MetaHuman::FFramePathResolver>(OtherColorFilePath, MoveTemp(FrameNumberTransformer));
+			}
+			else
+			{
+				TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+				FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
+				FailPipelineData->SetErrorMessage(
+					FString::Printf(
+						TEXT("Failed to create the frame path resolver for the image load node. The image frame rate (%.2f) is incompatible with the target frame rate (%.2f)"),
+						OtherImageSequence->FrameRateOverride.AsDecimal(),
+						TargetFrameRate.AsDecimal()
+					)
+				);
+				FailPipelineData->SetErrorNodeName(OtherCamera->Name);
+				FailPipelineData->SetErrorNodeCode(UE::MetaHuman::Pipeline::FUEImageLoadNode::ErrorCode::NoFramePathResolver);
+				CurrentlyProcessedPerformance.Reset();
+				OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
+				return;
+			}
+
+			Pipeline.MakeConnection(DropFrame, OtherCamera);
+
+			TSharedPtr<UE::MetaHuman::Pipeline::FDepthGenerateNode> DepthGenerate = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FDepthGenerateNode>("DepthGenerate");
+			DepthNode = DepthGenerate;
+
+			TArray<FCameraCalibration> CameraCalibrations;
+			TArray<TPair<FString, FString>> StereoReconstructionPairs;
+			FootageCaptureData->CameraCalibrations[0]->ConvertToTrackerNodeCameraModels(CameraCalibrations, StereoReconstructionPairs);
+
+			TOptional<FCameraCalibration> CameraCalibration = 
+				UE::Private::CaptureDataUtils::GetCalibrationForView(CameraCalibrations, ImageSequence, ViewIndex);
+			TOptional<FCameraCalibration> OtherCameraCalibration = 
+				UE::Private::CaptureDataUtils::GetCalibrationForView(CameraCalibrations, OtherImageSequence, OtherViewIndex);
+
+			if (!CameraCalibration.IsSet() || !OtherCameraCalibration.IsSet())
+			{
+				TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+				FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
+				FailPipelineData->SetErrorMessage(TEXT("Failed to create a depth generate node. The calibration doesn't match the provided cameras"));
+				FailPipelineData->SetErrorNodeName(DepthGenerate->Name);
+				FailPipelineData->SetErrorNodeCode(UE::MetaHuman::Pipeline::FDepthGenerateNode::ErrorCode::FailedToInitialize);
+				CurrentlyProcessedPerformance.Reset();
+				OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
+				return;
+			}
+
+			DepthGenerate->Calibrations.Add(MoveTemp(CameraCalibration.GetValue()));
+			DepthGenerate->Calibrations.Add(MoveTemp(OtherCameraCalibration.GetValue()));
+
+			DepthGenerate->DistanceRange = FFloatRange::Inclusive(MinDistance, MaxDistance);
+
+			Pipeline.MakeConnection(Color, DepthGenerate, 0, 0);
+			Pipeline.MakeConnection(OtherCamera, DepthGenerate, 0, 1);
+
+			OtherCamera->Pins[0].bIsPassthrough = false;
+		}
 
 		TSharedPtr<UE::MetaHuman::Pipeline::FFlowNode> Flow = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FFlowNode>("Flow");
 		Flow->SolverConfigData = SolverConfigData;
@@ -1061,13 +1733,26 @@ void UMetaHumanPerformance::StartPipelineStage()
 		{
 			if (Face->RigComponent)
 			{
-				Solver->DNAAsset = USkelMeshDNAUtils::GetMeshDNA(Face->RigComponent->GetSkeletalMeshAsset());
+				// Use the Identity's own DNA buffer — this is the canonical, complete DNA        
+				// (Behavior + Geometry) that was used to build the rig, stored as BulkData. 
+				// This avoids depending on the UDNA asset attached to the skeletal mesh, 
+				// whose coordinate-system state depends on when/how it was created.  
+				TArray<uint8> DNABuffer = Face->GetDNABuffer();
+				if (!DNABuffer.IsEmpty())
+				{
+					Solver->DNAReader = ReadDNAFromBuffer(&DNABuffer);
+				}
+				if (!Solver->DNAReader.IsValid())
+				{
+					// Fallback: try getting from the skeletal mesh's attached UDNA
+					Solver->DNAReader = USkelMeshDNAUtils::GetDNAReader(Face->RigComponent->GetSkeletalMeshAsset());
+				}
 				Solver->BrowJSONData = Face->GetBrowsBuffer();
 				Solver->PCARigMemoryBuffer = Face->GetPCARig();
 
 				if ((!Face->HasPredictiveSolvers() && !Solver->bSkipPredictiveSolver) || !Face->HasPredictiveWithoutTeethSolver())
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Predictive solvers are not trained"));
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Predictive solvers are not trained");
 
 					// Ensure registered listeners (toolkit) is notified and gracefully handles any cancellation by the solver dialog
 					TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
@@ -1100,12 +1785,23 @@ void UMetaHumanPerformance::StartPipelineStage()
 				bool bCreatedFolder = PlatformFile.CreateDirectory(*Solver->DebuggingFolder);
 				if (!bCreatedFolder)
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to create folder to save debugging data during tracking"));
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to create folder to save debugging data during tracking");
 				}
 			}
 
 			// save the rig DNA file
-			WriteRigDNA(Solver->DNAAsset, *Solver->DebuggingFolder);
+			if (Solver->DNAReader.IsValid())
+			{
+				WriteRigDNA(Solver->DNAReader, *Solver->DebuggingFolder);
+			}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			else if (Solver->DNAAsset.IsValid())
+			{
+				// fallback
+				WriteRigDNA(Solver->DNAAsset, *Solver->DebuggingFolder);
+			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		}
 
 		if (!bSkipDiagnostics)
@@ -1116,13 +1812,13 @@ void UMetaHumanPerformance::StartPipelineStage()
 			DepthMapDiagnosticsResultsPinName = DepthMapDiagnostics->Name + ".DepthMap Diagnostics Out";
 
 			Pipeline.MakeConnection(Tracker, DepthMapDiagnostics);
-			Pipeline.MakeConnection(Depth, DepthMapDiagnostics);
+			Pipeline.MakeConnection(DepthNode, DepthMapDiagnostics);
 			Pipeline.MakeConnection(DepthMapDiagnostics, Solver);
 		}
 		else
 		{
 			Pipeline.MakeConnection(Tracker, Solver);
-			Pipeline.MakeConnection(Depth, Solver);
+			Pipeline.MakeConnection(DepthNode, Solver);
 		}
 
 		AnimationResultsPinName = Solver->Name + ".Animation Out";
@@ -1134,6 +1830,43 @@ void UMetaHumanPerformance::StartPipelineStage()
 			AddTongueSolveToPipeline(Pipeline, TongueSolver, Solver, DropFrame, AnimationResultsNode, AnimationResultsPinName);
 		}
 	}
+	else if (PipelineStage > 0 && InputType == EDataInputType::MonoFootage) // Further body anim processing passes
+	{
+		if (bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+		{
+			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+
+			IMetaHumanBodyTrackerInterface::FBodyTrackerInputParams BodyTrackerInputParams;
+			BodyTrackerInputParams.BodyTrackerMode = EMetaHumanBodyTrackerMode::Offline;
+			BodyTrackerInputParams.PipelineStage = PipelineStage;
+			BodyTrackerInputParams.PipelineFrameRangesIndex = PipelineFrameRangesIndex;
+			BodyTrackerInputParams.PipelineFrameRanges = PipelineFrameRanges;
+			BodyTrackerInputParams.PipelineExcludedFrames = PipelineExcludedFrames;
+			BodyTrackerInputParams.AnimationData = AnimationData;
+			BodyTrackerInputParams.bSkipPreview = bSkipPreview;
+			BodyTrackerInputParams.bAutoBodyHeight = bAutoBodyHeight;
+			BodyTrackerInputParams.BodyHeight = BodyHeight;
+			BodyTrackerInputParams.Fps = GetFrameRate().AsDecimal();
+			BodyTrackerInputParams.Performance = this;
+			BodyTrackerInputParams.BodyTrackerData = BodyTrackerData;
+			BodyTrackerInputParams.bEnableFootLocking = bEnableFootLocking;
+
+			IMetaHumanBodyTrackerInterface::FBodyTrackerOutputParams BodyTrackerOutputParams;
+			if (!BodyTracker.ExtendPipeline(BodyTrackerInputParams, Pipeline, BodyTrackerOutputParams))
+			{
+				TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+				FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
+				FailPipelineData->SetErrorMessage("Failed to setup body tracker");
+				CurrentlyProcessedPerformance.Reset();
+				OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
+				return;
+			}
+
+			AnimationResultsPinName = BodyTrackerOutputParams.AnimationPinName;
+			BodyTrackerData = BodyTrackerOutputParams.BodyTrackerData;
+			BodyTrackerFinalPipelineStage = BodyTrackerOutputParams.BodyTrackerFinalPipelineStage;
+		}
+	}
 	else if (PipelineStage == 1)
 	{
 		TSharedPtr<UE::MetaHuman::Pipeline::FFaceTrackerPostProcessingManagedNode> PostProcessing = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FFaceTrackerPostProcessingManagedNode>("PostProcessing");
@@ -1141,7 +1874,37 @@ void UMetaHumanPerformance::StartPipelineStage()
 		PostProcessing->ConfigData = SolverConfigData;
 		PostProcessing->DefinitionsData = SolverDefinitionsData;
 		PostProcessing->HierarchicalDefinitionsData = SolverHierarchicalDefinitionsData;
-		PostProcessing->bSolveForTweakers = SolveType == ESolveType::AdditionalTweakers;
+		PostProcessing->HierarchicalDefinitionsPlusChinCompressData = SolverHierarchicalDefinitionsPlusChinCompressData;
+
+		EMeshSolverDefinitionsType SolverDefinitionsType = EMeshSolverDefinitionsType::Standard;
+		switch (SolveType)
+		{
+		case ESolveType::Standard:
+		{
+			SolverDefinitionsType = EMeshSolverDefinitionsType::Standard;
+			break;
+		}
+
+		case ESolveType::AdditionalTweakers:
+		{
+			SolverDefinitionsType = EMeshSolverDefinitionsType::Hierarchical;
+			break;
+		}
+
+		case ESolveType::AdditionalTweakersPlusChinCompress:
+		{
+			SolverDefinitionsType = EMeshSolverDefinitionsType::HierarchicalPlusChinCompress;
+			break;
+		}
+
+		default:
+		{
+			UE_LOGF(LogMetaHumanPipeline, Error, "Unhandled Solver value");
+			break;
+		}
+		}
+
+		PostProcessing->MeshSolverDefinitionsType = SolverDefinitionsType;
 
 		if (CVarEnableExportTrackingDataSolverPass2.GetValueOnAnyThread())
 		{
@@ -1153,7 +1916,7 @@ void UMetaHumanPerformance::StartPipelineStage()
 				bool bCreatedFolder = PlatformFile.CreateDirectory(*PostProcessing->DebuggingFolder);
 				if (!bCreatedFolder)
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to create folder to save debugging data during tracking"));
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to create folder to save debugging data during tracking");
 				}
 			}
 		}
@@ -1166,13 +1929,27 @@ void UMetaHumanPerformance::StartPipelineStage()
 		{
 			if (Face->RigComponent)
 			{
-				PostProcessing->DNAAsset = USkelMeshDNAUtils::GetMeshDNA(Face->RigComponent->GetSkeletalMeshAsset());
+				// Use the Identity's own DNA buffer — this is the canonical, complete DNA        
+				// (Behavior + Geometry) that was used to build the rig, stored as BulkData. 
+				// This avoids depending on the UDNA asset attached to the skeletal mesh, 
+				// whose coordinate-system state depends on when/how it was created.  
+				TArray<uint8> DNABuffer = Face->GetDNABuffer();
+				if (!DNABuffer.IsEmpty())
+				{
+					PostProcessing->DNAReader = ReadDNAFromBuffer(&DNABuffer);
+				}
+				if (!PostProcessing->DNAReader.IsValid())
+				{
+					// Fallback: try getting from the skeletal mesh's attached UDNA
+					PostProcessing->DNAReader = USkelMeshDNAUtils::GetDNAReader(Face->RigComponent->GetSkeletalMeshAsset());
+				}
+
 				PostProcessing->PredictiveWithoutTeethSolver = Face->GetPredictiveWithoutTeethSolver();
 
 				for (int32 Frame = PipelineFrameRanges[PipelineFrameRangesIndex].StartFrame; Frame < PipelineFrameRanges[PipelineFrameRangesIndex].EndFrame; ++Frame)
 				{
 					int32 AnimationFrame = Frame - ProcessingLimitFrameRange.GetLowerBoundValue().Value;
-					if (AnimationData[AnimationFrame].ContainsData())
+					if (AnimationData[AnimationFrame].ContainsData(EFrameAnimationDataType::Face))
 					{
 						PostProcessing->TrackingData.Add(ContourTrackingResults[AnimationFrame]);
 						PostProcessing->FrameData.Add(AnimationData[AnimationFrame]);
@@ -1186,7 +1963,17 @@ void UMetaHumanPerformance::StartPipelineStage()
 		if (CVarEnableExportTrackingDataSolverPass2.GetValueOnAnyThread())
 		{
 			// save the rig DNA file
-			WriteRigDNA(PostProcessing->DNAAsset, *PostProcessing->DebuggingFolder);
+			if (PostProcessing->DNAReader.IsValid())
+			{
+				WriteRigDNA(PostProcessing->DNAReader, *PostProcessing->DebuggingFolder);
+			}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			else if (PostProcessing->DNAAsset.IsValid())
+			{
+				// fallback
+				WriteRigDNA(PostProcessing->DNAAsset, *PostProcessing->DebuggingFolder);
+			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		AnimationResultsPinName = PostProcessing->Name + ".Animation Out";
@@ -1204,7 +1991,37 @@ void UMetaHumanPerformance::StartPipelineStage()
 		PostProcessingFilter->ConfigData = SolverConfigData;
 		PostProcessingFilter->DefinitionsData = SolverDefinitionsData;
 		PostProcessingFilter->HierarchicalDefinitionsData = SolverHierarchicalDefinitionsData;
-		PostProcessingFilter->bSolveForTweakers = SolveType == ESolveType::AdditionalTweakers;
+		PostProcessingFilter->HierarchicalDefinitionsPlusChinCompressData = SolverHierarchicalDefinitionsPlusChinCompressData;
+		EMeshSolverDefinitionsType SolverDefinitionsType = EMeshSolverDefinitionsType::Standard;
+		switch (SolveType)
+		{
+		case ESolveType::Preview: // no post-processing solve took place; just use standard solve config
+		case ESolveType::Standard:
+		{
+			SolverDefinitionsType = EMeshSolverDefinitionsType::Standard;
+			break;
+		}
+
+		case ESolveType::AdditionalTweakers:
+		{
+			SolverDefinitionsType = EMeshSolverDefinitionsType::Hierarchical;
+			break;
+		}
+
+		case ESolveType::AdditionalTweakersPlusChinCompress:
+		{
+			SolverDefinitionsType = EMeshSolverDefinitionsType::HierarchicalPlusChinCompress;
+			break;
+		}
+
+		default:
+		{
+			UE_LOGF(LogMetaHumanPipeline, Error, "Unhandled Solver value");
+			break;
+		}
+		}
+
+		PostProcessingFilter->MeshSolverDefinitionsType = SolverDefinitionsType;
 
 		if (CVarEnableExportTrackingDataSolverPass2.GetValueOnAnyThread())
 		{
@@ -1217,12 +2034,26 @@ void UMetaHumanPerformance::StartPipelineStage()
 		{
 			if (Face->RigComponent)
 			{
-				PostProcessingFilter->DNAAsset = USkelMeshDNAUtils::GetMeshDNA(Face->RigComponent->GetSkeletalMeshAsset());
+				
+				// Use the Identity's own DNA buffer — this is the canonical, complete DNA        
+				// (Behavior + Geometry) that was used to build the rig, stored as BulkData. 
+				// This avoids depending on the UDNA asset attached to the skeletal mesh, 
+				// whose coordinate-system state depends on when/how it was created.  
+				TArray<uint8> DNABuffer = Face->GetDNABuffer();
+				if (!DNABuffer.IsEmpty())
+				{
+					PostProcessingFilter->DNAReader = ReadDNAFromBuffer(&DNABuffer);
+				}
+				if (!PostProcessingFilter->DNAReader.IsValid())
+				{
+					// Fallback: try getting from the skeletal mesh's attached UDNA
+					PostProcessingFilter->DNAReader = USkelMeshDNAUtils::GetDNAReader(Face->RigComponent->GetSkeletalMeshAsset());
+				}
 
 				for (int32 Frame = PipelineFrameRanges[PipelineFrameRangesIndex].StartFrame; Frame < PipelineFrameRanges[PipelineFrameRangesIndex].EndFrame; ++Frame)
 				{
 					int32 AnimationFrame = Frame - ProcessingLimitFrameRange.GetLowerBoundValue().Value;
-					if (AnimationData[AnimationFrame].ContainsData())
+					if (AnimationData[AnimationFrame].ContainsData(EFrameAnimationDataType::Face))
 					{
 						PostProcessingFilter->FrameData.Add(AnimationData[AnimationFrame]);
 					}
@@ -1250,7 +2081,29 @@ void UMetaHumanPerformance::StartPipelineStage()
 	PipelineRunParameters.SetOnFrameComplete(OnFrameComplete);
 	PipelineRunParameters.SetOnProcessComplete(OnProcessComplete);
 	PipelineRunParameters.SetGpuToUse(UE::MetaHuman::Pipeline::FPipeline::PickPhysicalDevice());
-	PipelineRunParameters.SetMode(bBlockingProcessing ? UE::MetaHuman::Pipeline::EPipelineMode::PushSyncNodes : UE::MetaHuman::Pipeline::EPipelineMode::PushAsyncNodes);
+
+	UE::MetaHuman::Pipeline::EPipelineMode Mode;
+	if (bBlockingProcessing)
+	{
+		if (bBodyTracking)
+		{
+			// Body tracking needs to create assets on the game thread. A simple way to achieve that when blocking
+			// (and the game thread is not ticking) is to run the nodes themselves in the game thread rather than
+			// in independent threads. In general this will have a performance impact but for body processing its
+			// minimal since the pipeline does not have many nodes running in parallel.
+			Mode = UE::MetaHuman::Pipeline::EPipelineMode::PushSync;
+		}
+		else
+		{
+			Mode = UE::MetaHuman::Pipeline::EPipelineMode::PushSyncNodes;
+		}
+	}
+	else
+	{
+		Mode = UE::MetaHuman::Pipeline::EPipelineMode::PushAsyncNodes;
+	}
+	PipelineRunParameters.SetMode(Mode);
+
 	//	PipelineRunParameters.SetVerbosity(ELogVerbosity::VeryVerbose); // uncomment for full logging
 
 	Pipeline.Run(PipelineRunParameters);
@@ -1262,7 +2115,6 @@ void UMetaHumanPerformance::StartPipelineStage()
 		if (PipelineIndex == 0)
 		{
 			Pipelines.Reset();
-			TongueSolver = nullptr;
 		}
 	}
 }
@@ -1309,6 +2161,8 @@ void UMetaHumanPerformance::SendTelemetryForProcessFootageRequest(TSharedPtr<con
 	  * @EventParam <SkipTongueSolve> <bool>
 	  * @EventParam <SkipPerVertexSolve> <bool>
 	  * @EventParam <SkipDiagnostics> <bool>
+	  * @EventParam <SkipFace> <bool>
+	  * @EventParam <BodyTrackingMode> <string>
 	  * @EventParam <MinimumDepthMapFaceCoverage> <float>
 	  * @EventParam <MinimumDepthMapFaceWidth> <float>
 	  * @EventParam <MaximumStereoBaselineDifferenceFromIdentity> <float>
@@ -1394,6 +2248,11 @@ void UMetaHumanPerformance::SendTelemetryForProcessFootageRequest(TSharedPtr<con
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SkipTongueSolve"), bSkipTongueSolve));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("HeadStabilization"), bHeadStabilization));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FocalLength"), FocalLength));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SkipPreview"), bSkipPreview));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SkipFace"), !bFaceTracking));
+
+		EMetaHumanBodyTrackerMode Mode = bBodyTracking ? EMetaHumanBodyTrackerMode::Offline : EMetaHumanBodyTrackerMode::None;
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("BodyTrackingMode"), UEnum::GetDisplayValueAsText(Mode).ToString()));
 	}
 
 	if (TObjectPtr<class USoundWave> AudioForProcessing = GetAudioForProcessing())
@@ -1549,6 +2408,9 @@ void UMetaHumanPerformance::AddTongueSolveToPipeline(UE::MetaHuman::Pipeline::FP
 
 		TSharedPtr<UE::MetaHuman::Pipeline::FAnimationMergeNode> AnimationMerge = InPipeline.MakeNode<UE::MetaHuman::Pipeline::FAnimationMergeNode>("AnimationMerge");
 
+		AnimationMerge->Animation0Name = "face";
+		AnimationMerge->Animation1Name = "tongue";
+
 		InPipeline.MakeConnection(InInputNode, AnimationMerge, 0, 0);
 		InPipeline.MakeConnection(InTongueSolveNode, AnimationMerge, 0, 1);
 
@@ -1629,7 +2491,12 @@ bool UMetaHumanPerformance::CanProcess() const
 
 		if (InputType == EDataInputType::MonoFootage)
 		{
-			if (!FootageCaptureData->IsInitialized(UCaptureData::EInitializedCheck::ImageSequencesOnly))
+			if (!FootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::ImageSequencesOnly))
+			{
+				return false;
+			}
+
+			if (!bFaceTracking && (!IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) || !bBodyTracking))
 			{
 				return false;
 			}
@@ -1642,7 +2509,22 @@ bool UMetaHumanPerformance::CanProcess() const
 				return false;
 			}
 
-			if (!FootageCaptureData->IsInitialized(UCaptureData::EInitializedCheck::Full))
+			if (!FootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::ImageSequences | ECaptureDataInitializedCheck::Metadata))
+			{
+				return false;
+			}
+
+			if (!FootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::Calibrations))
+			{
+				if (!(FootageCaptureData->DepthSequences.IsEmpty() && FootageCaptureData->ImageSequences.Num() >= 2))
+				{
+					return false;
+				}
+				// Allow processing without calibration when stereo depth generation is possible (>=2 RGB cameras, no depth sequences).
+				// The editor toolkit will prompt the user to assign a calibration before processing starts.
+			}
+
+			if (!FootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::DepthSequences) && FootageCaptureData->ImageSequences.Num() < 2)
 			{
 				return false;
 			}
@@ -1733,10 +2615,15 @@ FText UMetaHumanPerformance::GetCannotProcessTooltipText() const
 
 		if (InputType == EDataInputType::MonoFootage)
 		{
-			UFootageCaptureData::FVerifyResult VerifyResult = FootageCaptureData->VerifyData(UCaptureData::EInitializedCheck::ImageSequencesOnly);
+			UFootageCaptureData::FVerifyResult VerifyResult = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::ImageSequencesOnly);
 			if (VerifyResult.HasError())
 			{
 				return FText::Format(LOCTEXT("CannotProcessMonoFootageDataNotVerifiedTooltipText", "{0} set a valid Footage Capture Data property of this Performance in the Details panel. {1}."), ToEnableThisOption, FText::FromString(*VerifyResult.StealError()));
+			}
+
+			if (!bFaceTracking && (!IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) || !bBodyTracking))
+			{
+				return LOCTEXT("FaceAndBodyDisabled", "Enable either face or body solving");
 			}
 		}
 		else
@@ -1746,10 +2633,25 @@ FText UMetaHumanPerformance::GetCannotProcessTooltipText() const
 				return FText::Format(LOCTEXT("CannotProcessFootagePluginDisabledTooltipText", "{0} please make sure the Depth Processing plugin is enabled. (Available on Fab)"), ToEnableThisOption);
 			}
 
-			UFootageCaptureData::FVerifyResult VerifyResult = FootageCaptureData->VerifyData(UCaptureData::EInitializedCheck::Full);
+			UFootageCaptureData::FVerifyResult VerifyResult = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::ImageSequences | ECaptureDataInitializedCheck::Metadata);
 			if (VerifyResult.HasError())
 			{
 				return FText::Format(LOCTEXT("CannotProcessFootageDataNotVerifiedTooltipText", "{0} set a valid Footage Capture Data property of this Performance in the Details panel. {1}."), ToEnableThisOption, FText::FromString(*VerifyResult.StealError()));
+			}
+
+			VerifyResult = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::Calibrations);
+			if (VerifyResult.HasError())
+			{
+				if (!(FootageCaptureData->DepthSequences.IsEmpty() && FootageCaptureData->ImageSequences.Num() >= 2))
+				{
+					return FText::Format(LOCTEXT("CannotProcessFootageDataNotVerifiedTooltipText", "{0} set a valid Footage Capture Data property of this Performance in the Details panel. {1}."), ToEnableThisOption, FText::FromString(*VerifyResult.StealError()));
+				}
+			}
+
+			VerifyResult = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::DepthSequences);
+			if (VerifyResult.HasError() && FootageCaptureData->ImageSequences.Num() < 2)
+			{
+				return FText::Format(LOCTEXT("CannotProcessFootageDataNotVerifiedWithoutDepthTooltipText", "{0} set a valid Footage Capture Data property of this Performance in the Details panel. {1}."), ToEnableThisOption, FText::FromString(*VerifyResult.StealError()));
 			}
 
 			if (!Identity)
@@ -1829,6 +2731,16 @@ void UMetaHumanPerformance::SetBlockingProcessing(bool bInBlockingProcessing)
 	bBlockingProcessing = bInBlockingProcessing;
 }
 
+void UMetaHumanPerformance::SetBodyTracking(bool bInBodyTracking)
+{
+	bBodyTracking = bInBodyTracking;
+
+	SetFaceTrackingModels();
+
+	EMetaHumanBodyTrackerMode Mode = bBodyTracking ? EMetaHumanBodyTrackerMode::Offline : EMetaHumanBodyTrackerMode::None;
+	OnBodyTrackerModeChangedDelegate.Broadcast(Mode);
+}
+
 inline FVector CalcCameraLocation(const FMatrix& InCameraTransform)
 {
 	// the camera location is -R'T from the camera transform
@@ -1851,7 +2763,7 @@ bool UMetaHumanPerformance::DiagnosticsIndicatesProcessingIssue(FText& OutDiagno
 	const int32 ProcessingLimitStartFrame = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
 	for (uint32 FrameNumber = StartFrameToProcess - ProcessingLimitStartFrame; FrameNumber < EndFrameToProcess - ProcessingLimitStartFrame; ++FrameNumber)
 	{
-		if (AnimationData[FrameNumber].ContainsData() && (DepthMapDiagnosticResults[FrameNumber].NumFacePixels == 0 || static_cast<float>(DepthMapDiagnosticResults[FrameNumber].NumFaceValidDepthMapPixels) /
+		if (AnimationData[FrameNumber].ContainsData(EFrameAnimationDataType::Face) && (DepthMapDiagnosticResults[FrameNumber].NumFacePixels == 0 || static_cast<float>(DepthMapDiagnosticResults[FrameNumber].NumFaceValidDepthMapPixels) /
 			DepthMapDiagnosticResults[FrameNumber].NumFacePixels*100 < MinimumDepthMapFaceCoverage))
 		{
 			NumBadDepthMapFrames++;
@@ -1870,7 +2782,7 @@ bool UMetaHumanPerformance::DiagnosticsIndicatesProcessingIssue(FText& OutDiagno
 	int32 NumBadFaceWidthFrames = 0;
 	for (uint32 FrameNumber = StartFrameToProcess - ProcessingLimitStartFrame; FrameNumber < EndFrameToProcess - ProcessingLimitStartFrame; ++FrameNumber)
 	{
-		if (AnimationData[FrameNumber].ContainsData() && DepthMapDiagnosticResults[FrameNumber].FaceWidthInPixels < MinimumDepthMapFaceWidth)
+		if (AnimationData[FrameNumber].ContainsData(EFrameAnimationDataType::Face) && DepthMapDiagnosticResults[FrameNumber].FaceWidthInPixels < MinimumDepthMapFaceWidth)
 		{
 			NumBadFaceWidthFrames++;
 		}
@@ -1989,7 +2901,7 @@ void UMetaHumanPerformance::FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FP
 
 	const int32 FrameNumber = InPipelineData->GetFrameNumber();
 
-	UE_LOG(LogMetaHumanPerformance, Verbose, TEXT("Processed Frame %d (Frame range %i, Stage %i)"), FrameNumber, PipelineFrameRangesIndex + 1, PipelineStage + 1);
+	UE_LOGF(LogMetaHumanPerformance, Verbose, "Processed Frame %d (Frame range %i, Stage %i)", FrameNumber, PipelineFrameRangesIndex + 1, PipelineStage + 1);
 
 	const int32 AnimationFrameNumber = FrameNumber - ProcessingLimitFrameRange.GetLowerBoundValue().Value;
 	check(AnimationFrameNumber >= 0 && AnimationFrameNumber < ContourTrackingResults.Num());
@@ -2011,7 +2923,7 @@ void UMetaHumanPerformance::FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FP
 		}
 	}
 
-	if (PipelineStage == 0 || PipelineStage == 1 || PipelineStage == 2)
+	if (PipelineStage >= 0)
 	{
 		FFrameAnimationData& AnimationFrame = AnimationData[AnimationFrameNumber];
 		AnimationFrame = InPipelineData->MoveData<FFrameAnimationData>(AnimationResultsPinName);
@@ -2039,14 +2951,15 @@ void UMetaHumanPerformance::FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FP
 		}
 
 		// if first valid frame, get the estimated scale from the estimated scale pin
-		if (!bSkipDiagnostics && 
+		if (!bSkipDiagnostics &&
 			ScaleEstimate < 0 && 
 			PipelineStage == 0 && 
 			InputType == EDataInputType::DepthFootage &&
-			AnimationFrame.ContainsData())
+			AnimationFrame.ContainsData(EFrameAnimationDataType::Face))
 		{
 			ScaleEstimate = InPipelineData->MoveData<float>(ScaleDiagnosticsResultsPinName);
 		}
+
 	}
 
 	if (CVarEnableDebugAnimation.GetValueOnAnyThread())
@@ -2071,33 +2984,53 @@ void UMetaHumanPerformance::FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FP
 void UMetaHumanPerformance::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
 {
 	const double PipelineStageElapsedTime = FPlatformTime::Seconds() - PipelineStageStartTime;
-	UE_LOG(LogMetaHumanPerformance, Display, TEXT("Finished Pipeline (Frame range %i, Stage %i) in %f seconds"), PipelineFrameRangesIndex + 1, PipelineStage + 1, PipelineStageElapsedTime);
+	UE_LOGF(LogMetaHumanPerformance, Display, "Finished Pipeline (Frame range %i, Stage %i) in %f seconds", PipelineFrameRangesIndex + 1, PipelineStage + 1, PipelineStageElapsedTime);
 	PipelineStageStartTime = 0.0;
 
 	int32 CompletedPipeline = Pipelines.Num() - 1;
+	const int32 MaxStages = 999;
 
-	if (PipelineStage == 0 && SolveType == ESolveType::Preview)
+	if (!bBodyTracking)
 	{
-		PipelineStage++; // Skip 2nd stage - post processing
-	}
-	else if (PipelineStage == 0 && (InputType == EDataInputType::Audio || InputType == EDataInputType::MonoFootage))
-	{
-		PipelineStage += 2; // Single stage only. Skip 2nd and 3rd stages.
-	}
+		if (PipelineStage == 0 && SolveType == ESolveType::Preview)
+		{
+			PipelineStage++; // Skip 2nd stage - post processing
+		}
+		else if (PipelineStage == 0 && (InputType == EDataInputType::Audio || InputType == EDataInputType::MonoFootage))
+		{
+			PipelineStage += 2; // Single stage only. Skip 2nd and 3rd stages.
+		}
 
-	if (PipelineStage == 1 && bSkipFiltering)
-	{
-		PipelineStage++; // Skip 3rd stage - filtering
+		if (PipelineStage == 1 && bSkipFiltering)
+		{
+			PipelineStage++; // Skip 3rd stage - filtering. 
+		}
+
+		if (PipelineStage == 2)
+		{
+			PipelineStage = MaxStages; // End of depth based processing
+		}
+	}
+	else
+	{ 
+		if (PipelineStage == BodyTrackerFinalPipelineStage)
+		{
+			PipelineStage = MaxStages; // Skip all subsequent stages
+		}
 	}
 
 	PipelineStage++;
 
 	if (PipelineStage == 1)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		OnStage1ProcessingFinishedDelegate.Broadcast();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	if (PipelineStage == 3)
+	OnStageProcessingFinishedDelegate.Broadcast(PipelineStage);
+
+	if (PipelineStage >= MaxStages)
 	{
 		PipelineFrameRangesIndex++;
 		PipelineStage = 0;
@@ -2118,7 +3051,13 @@ void UMetaHumanPerformance::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::
 		SolverTemplateData.Reset();
 		SolverDefinitionsData.Reset();
 		SolverHierarchicalDefinitionsData.Reset();
+		SolverHierarchicalDefinitionsPlusChinCompressData.Reset();
 		TongueSolver.Reset();
+		SpeechToAnimSolver.Reset();
+		RealtimeMonoSolver.Reset();
+		RealtimeSpeechToAnimSolver.Reset();
+		BodyTrackerData.Reset();
+		BodyTrackerFinalPipelineStage = 0;
 
 		CurrentlyProcessedPerformance.Reset();
 		OnProcessingFinishedDelegate.Broadcast(InPipelineData);
@@ -2127,10 +3066,49 @@ void UMetaHumanPerformance::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::
 		{
 			Pipelines[CompletedPipeline]->Reset();
 			Pipelines.Reset();
-			TongueSolver = nullptr;
 		}
 
 		OnProcessingFinishedDynamic.Broadcast();
+
+		if (InPipelineData->GetExitStatus() == UE::MetaHuman::Pipeline::EPipelineExitStatus::Ok)
+		{
+			// Warn when a footage-based face solve was expected but no frame contains
+			// face-solver curves. Audio-only inputs have no face detection step and
+			// are excluded. Tongue animation will generate 20 curves, so for animation
+			// to be considered present there must be at least 21 curves. With no audio
+			// track the tongue solver cannot run, so any single curve indicates a face.
+			const int32 MinFaceCurveCount = (GetAudioForProcessing() != nullptr) ? 21 : 1;
+
+			const bool bFaceProcessingExpected =
+				InputType == EDataInputType::DepthFootage ||
+				(InputType == EDataInputType::MonoFootage && bFaceTracking);
+
+			constexpr float MissingFaceFractionThreshold = 0.5f;
+
+			if (bFaceProcessingExpected && EndFrameToProcess > StartFrameToProcess)
+			{
+				const uint32 ProcessingLimitStartFrame = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
+				int64 FramesWithoutFace = 0;
+				for (uint32 FrameNumber = StartFrameToProcess - ProcessingLimitStartFrame; FrameNumber < EndFrameToProcess - ProcessingLimitStartFrame; ++FrameNumber)
+				{
+					if (AnimationData[FrameNumber].AnimationData.Num() < MinFaceCurveCount)
+					{
+						++FramesWithoutFace;
+					}
+				}
+
+				const int64 NumProcessedFrames = static_cast<int64>(EndFrameToProcess - StartFrameToProcess);
+				const float MissingFraction = static_cast<float>(FramesWithoutFace) / static_cast<float>(NumProcessedFrames);
+				if (MissingFraction > MissingFaceFractionThreshold)
+				{
+					UE_LOGF(LogMetaHumanPerformance, Warning,
+						"No face was detected in %lld of %lld processed frames (%.1f%%) in range [%u, %u]. "
+						"See https://dev.epicgames.com/documentation/metahuman/facial-performance-capture-guidelines for guidance on capture and processing.",
+						FramesWithoutFace, NumProcessedFrames, MissingFraction * 100.0f,
+						StartFrameToProcess, EndFrameToProcess);
+				}
+			}
+		}
 
 		PipelineFrameRangesIndex = 0;
 		PipelineFrameRanges.Reset();
@@ -2145,10 +3123,21 @@ void UMetaHumanPerformance::ResetOutput(bool bInWholeSequence)
 	const int32 ProcessingLimitStartFrame = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
 	const int32 NumFrames = ProcessingLimitFrameRange.GetUpperBoundValue().Value - ProcessingLimitStartFrame;
 
+	// Inverted or empty range: NumFrames can be negative if UpdateFrameRanges
+	// produces upper < lower. Reset(NumFrames) would crash.
+	if (NumFrames <= 0)
+	{
+		ContourTrackingResults.Reset();
+		AnimationData.Reset();
+		DepthMapDiagnosticResults.Reset();
+		ProcessingExcludedFrames.Reset();
+		return;
+	}
+
 	if (!bInWholeSequence && (AnimationData.Num() != NumFrames || DepthMapDiagnosticResults.Num() != NumFrames))
 	{
 		bInWholeSequence = true;
-		UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Frame Range mismatch! Resetting animation data"));
+		UE_LOGF(LogMetaHumanPerformance, Warning, "Frame Range mismatch! Resetting animation data");
 	}
 
 	if (bInWholeSequence)
@@ -2210,9 +3199,14 @@ void UMetaHumanPerformance::ResetOutput(bool bInWholeSequence)
 
 bool UMetaHumanPerformance::ContainsAnimationData() const
 {
-	return Algo::AnyOf(AnimationData, [](const FFrameAnimationData& InAnimationData)
+	return ContainsAnimationDataType(EFrameAnimationDataType::Face);
+}
+
+bool UMetaHumanPerformance::ContainsAnimationDataType(EFrameAnimationDataType InDataType) const
+{
+	return Algo::AnyOf(AnimationData, [InDataType](const FFrameAnimationData& InAnimationData)
 	{
-		return InAnimationData.ContainsData();
+		return InAnimationData.ContainsData(InDataType);
 	});
 }
 
@@ -2289,6 +3283,7 @@ TRange<FFrameNumber> UMetaHumanPerformance::GetExportFrameRange(EPerformanceExpo
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 USkeletalMesh* UMetaHumanPerformance::GetVisualizationMesh() const
 {
 	if (VisualizationMesh != nullptr)
@@ -2309,10 +3304,74 @@ USkeletalMesh* UMetaHumanPerformance::GetVisualizationMesh() const
 
 	return nullptr;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+int32 UMetaHumanPerformance::GetTotalPipelineStage() const
+{
+	// Audio is always single-stage.
+	if (InputType == EDataInputType::Audio)
+	{
+		return 1;
+	}
+
+	// MonoFootage: single-stage by default; body tracker can extend to 2 or 3.
+	if (InputType == EDataInputType::MonoFootage)
+	{
+		if (!bBodyTracking)
+		{
+			return 1;
+		}
+
+		// Body tracker module reports its final stage (0-based) after the
+		// first pipeline run. Until then, assume the worst-case 5 stages.
+		return BodyTrackerFinalPipelineStage > 0 ? BodyTrackerFinalPipelineStage + 1 : 5;
+	}
+
+	// DepthFootage: 1, 2, or 3 stages depending on SolveType / bSkipFiltering.
+	//   Preview      + skip filter -> Stage 0 only            = 1
+	//   Preview      + keep filter -> Stage 0 + Stage 2       = 2
+	//   Standard-ish + skip filter -> Stage 0 + Stage 1       = 2
+	//   Standard-ish + keep filter -> Stage 0 + Stage 1 + 2   = 3
+	const bool bSkipPostProcessing = (SolveType == ESolveType::Preview);
+
+	int32 NumStages = 1; // Stage 0 always runs
+	if (!bSkipPostProcessing)
+	{
+		++NumStages; // Stage 1
+	}
+
+	if (!bSkipFiltering)
+	{
+		++NumStages; // Stage 2
+	}
+
+	return NumStages;
+}
+
+USkeletalMesh* UMetaHumanPerformance::GetHeadMesh() const
+{
+	if (VisualizationObject && OnGetHeadMeshDelegate.IsBound())
+	{
+		return OnGetHeadMeshDelegate.Execute(); // JGC Will this work in scripting if no editor is present???
+	}
+
+	if (Identity != nullptr)
+	{
+		if (UMetaHumanIdentityFace* Face = Identity->FindPartOfClass<UMetaHumanIdentityFace>())
+		{
+			if (Face->IsConformalRigValid())
+			{
+				return Face->RigComponent->GetSkeletalMeshAsset();
+			}
+		}
+	}
+
+	return nullptr;
+}
 
 bool UMetaHumanPerformance::HasValidAnimationPose() const
 {
-	if (ContainsAnimationData())
+	if (ContainsAnimationDataType(EFrameAnimationDataType::Face))
 	{
 		const FFrameAnimationData* FoundFrameWithValidPose = AnimationData.FindByPredicate([](const FFrameAnimationData& InAnimationData)
 			{
@@ -2327,7 +3386,7 @@ bool UMetaHumanPerformance::HasValidAnimationPose() const
 
 FTransform UMetaHumanPerformance::GetFirstValidAnimationPose() const
 {
-	if (ContainsAnimationData())
+	if (ContainsAnimationDataType(EFrameAnimationDataType::Face))
 	{
 		const FFrameAnimationData* FoundFrameWithValidPose = AnimationData.FindByPredicate([](const FFrameAnimationData& InAnimationData)
 			{
@@ -2347,13 +3406,13 @@ FTransform UMetaHumanPerformance::CalculateReferenceFramePose()
 {
 	FTransform ReferenceFrameRootPose = FTransform::Identity;
 
-	if (ContainsAnimationData())
+	if (ContainsAnimationDataType(EFrameAnimationDataType::Face))
 	{ 
 		// handle back-compatibility case where the new field HeadMovementReferenceFrame has been initialized to the default value of 0 but the 
 		// first processed frame is above this
 		if (HeadMovementReferenceFrame == 0 && HeadMovementReferenceFrame < uint32(GetProcessingLimitFrameRange().GetLowerBoundValue().Value) )
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Initializing new property HeadMovementReferenceFrame to the first valid frame number"));
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Initializing new property HeadMovementReferenceFrame to the first valid frame number");
 			HeadMovementReferenceFrame = GetProcessingLimitFrameRange().GetLowerBoundValue().Value;
 		}
 
@@ -2395,10 +3454,15 @@ TSet<FString> UMetaHumanPerformance::GetAnimationCurveNames() const
 {
 	TSet<FString> CurveNames;
 
-	if (ContainsAnimationData())
+	const FFrameAnimationData* FirstFrameContainsFaceAnim = 
+		AnimationData.FindByPredicate([](const FFrameAnimationData& InAnimationData)
 	{
-		const FFrameAnimationData& FirstAnimationFrame = AnimationData[0];
-		FirstAnimationFrame.AnimationData.GetKeys(CurveNames);
+		return InAnimationData.ContainsData(EFrameAnimationDataType::Face);
+	});
+
+	if (FirstFrameContainsFaceAnim)
+	{
+		FirstFrameContainsFaceAnim->AnimationData.GetKeys(CurveNames);
 	}
 
 	return CurveNames;
@@ -2408,11 +3472,7 @@ void UMetaHumanPerformance::LoadDefaultTracker()
 {
 	if (DefaultTracker == nullptr)
 	{
-		static constexpr const TCHAR* GenericTrackerPath = TEXT("/" UE_PLUGIN_NAME "/GenericTracker/GenericFaceContourTracker.GenericFaceContourTracker");
-		if (UMetaHumanFaceContourTrackerAsset* Tracker = LoadObject<UMetaHumanFaceContourTrackerAsset>(GetTransientPackage(), GenericTrackerPath))
-		{
-			DefaultTracker = Tracker;
-		}
+		DefaultTracker = UMetaHumanFaceContourTrackerAsset::LoadDefaultTracker();
 	}
 }
 
@@ -2432,22 +3492,12 @@ void UMetaHumanPerformance::LoadDefaultControlRig()
 {
 	if (!HasAnyFlags(EObjectFlags::RF_ClassDefaultObject)) // The compiler may not have been registered to handle the FaceboardControlRig blueprint class yet
 	{
-		if (ControlRigClass == nullptr)
+		if (!ControlRigAssetReference.IsValid())
 		{
-			const TSoftObjectPtr<UObject> FaceboardControlRigAsset = FMetaHumanCommonDataUtils::GetDefaultFaceControlRig(FMetaHumanCommonDataUtils::GetAnimatorPluginFaceControlRigPath());
-			UObject* LoadedObject = FaceboardControlRigAsset.LoadSynchronous();
-			if (UControlRigBlueprint* CRBlueprint = Cast<UControlRigBlueprint>(LoadedObject))
+			const TSoftObjectPtr<UObject> FaceboardControlRigAsset = FMetaHumanCommonDataUtils::GetDefaultControlRigFromRegistry(FMetaHumanCommonDataUtils::GetAnimatorPluginFaceControlRigPath());
+			if (UObject* LoadedObject = FaceboardControlRigAsset.LoadSynchronous())
 			{
-				ControlRigClass = CRBlueprint->GetControlRigClass();
-			}
-			// UEFN is going through this route
-			else if (UBlueprintGeneratedClass* CRBlueprintClass = Cast<UBlueprintGeneratedClass>(LoadedObject))
-			{
-				ControlRigClass = CRBlueprintClass;
-			}
-			else
-			{
-				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Loaded object is not a UControlRigBlueprint: %s"), *GetNameSafe(ControlRigClass));
+				ControlRigAssetReference = FControlRigAssetStrongReference(LoadedObject);
 			}
 		}
 	}
@@ -2485,6 +3535,85 @@ void UMetaHumanPerformance::UpdateCaptureDataConfigName()
 	{
 		CaptureDataConfig = TEXT("");
 	}
+}
+
+void UMetaHumanPerformance::OnCaptureDataInternalsChanged()
+{
+	UpdateCaptureDataConfigName();
+
+	// Re-populate camera names from the (potentially updated) calibration data
+	UFootageCaptureData::PopulateCameraNames(FootageCaptureData, Camera, CameraNames);
+
+#if WITH_EDITOR
+	// Notify listeners (e.g. the editor toolkit) so the UI refreshes
+	constexpr bool bResetRanges = false;
+	OnSourceDataChangedDelegate.Broadcast(FootageCaptureData, GetAudioForProcessing(), bResetRanges);
+#endif
+}
+
+bool UMetaHumanPerformance::HasDepthData() const
+{
+	if (!IsValid(FootageCaptureData))
+	{
+		return false;
+	}
+
+	if (FootageCaptureData->DepthSequences.IsEmpty())
+	{
+		return false;
+	}
+
+	if (FootageCaptureData->CameraCalibrations.IsEmpty())
+	{
+		return false;
+	}
+
+	const UCameraCalibration* CameraCalibration = FootageCaptureData->CameraCalibrations[0];
+
+	if (!IsValid(CameraCalibration))
+	{
+		return false;
+	}
+
+	TArray<TPair<FString, FString>> StereoReconstructionPairs;
+	TArray<FCameraCalibration> Calibrations;
+
+	CameraCalibration->ConvertToTrackerNodeCameraModels(Calibrations, StereoReconstructionPairs);
+
+	FCameraCalibration* DepthCalibration = Calibrations.FindByPredicate([](const FCameraCalibration& InCalibration)
+																		{
+																			return InCalibration.CameraType == FCameraCalibration::Depth;
+																		});
+
+	if (!DepthCalibration)
+	{
+		return false;
+	}
+	
+	return true;
+}
+
+bool UMetaHumanPerformance::NeedsCalibrationForDepthGeneration() const
+{
+	// Returns true when processing is otherwise ready but calibration is missing or invalid for stereo depth generation.
+	return CanProcess()
+		&& InputType == EDataInputType::DepthFootage
+		&& IsValid(FootageCaptureData)
+		&& FootageCaptureData->DepthSequences.IsEmpty()
+		&& FootageCaptureData->ImageSequences.Num() >= 2
+		&& !FootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::Calibrations);
+}
+
+bool UMetaHumanPerformance::ShouldShowDepthParameters() const
+{
+	if (FootageCaptureData && 
+		FootageCaptureData->DepthSequences.IsEmpty() &&
+		FootageCaptureData->ImageSequences.Num() >= 2)
+	{
+		return true;
+	}
+
+	return false;
 }
 
 bool UMetaHumanPerformance::DepthCameraConsistentWithRGBCameraOrDiagnosticsNotEnabled() const
@@ -2571,6 +3700,16 @@ FVector UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(USkeletalMeshCom
 	USkeletalMesh* SkelMesh = InSkelMeshComponent->GetSkeletalMeshAsset();
 	if (SkelMesh)
 	{
+		if (UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(SkelMesh))
+		{
+			DNAAsset->RestoreLegacyUEMHCCompatibility();
+		}
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		else if (UDNAAsset* OldDNAAsset = USkelMeshDNAUtils::GetMeshDNA(SkelMesh))
+		{
+			OldDNAAsset->RestoreLegacyUEMHCCompatibility();
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FReferenceSkeleton& RefSkel = SkelMesh->GetRefSkeleton();
 		int32 BoneIndex = RefSkel.FindBoneIndex(InBoneName);
 
@@ -2617,7 +3756,13 @@ bool UMetaHumanPerformance::EstimateFocalLength(FString &OutErrorMessage)
 		Pipeline.MakeConnection(Color, NeutralFrame);
 
 		RealtimeMonoSolver = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode>("RealtimeMonoSolver");
-		RealtimeMonoSolver->LoadModels();
+		RealtimeMonoSolver->SetModels(MonocularAnimationPipelineModels);
+		const bool bModelsLoaded = RealtimeMonoSolver->LoadModels();
+		if (!bModelsLoaded)
+		{
+			OutErrorMessage = FString::Printf(TEXT("Failed to load monocular pipeline models"));
+			return false;
+		}
 		RealtimeMonoSolver->SetHeadStabilization(bHeadStabilization);
 
 		Pipeline.MakeConnection(NeutralFrame, RealtimeMonoSolver);
@@ -2653,7 +3798,7 @@ bool UMetaHumanPerformance::EstimateFocalLength(FString &OutErrorMessage)
 
 	if (!bEstimateFocalLengthOK)
 	{
-		UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Can not estimate focal length - %s"), *EstimateFocalLengthErrorMessage);
+		UE_LOGF(LogMetaHumanPerformance, Warning, "Can not estimate focal length - %ls", *EstimateFocalLengthErrorMessage);
 	}
 
 	OutErrorMessage = EstimateFocalLengthErrorMessage;
@@ -2719,10 +3864,10 @@ bool UMetaHumanPerformance::FootageCaptureDataViewLookupsAreValid() const
 
 		const FString ProcessingMode = InputTypeEnum->GetNameStringByValue(static_cast<int64>(InputType));
 
-		UE_LOG(
+		UE_LOGF(
 			LogMetaHumanPerformance,
 			Error,
-			TEXT("Footage capture data is invalid (nullptr). We were expecting it to be valid for the %s processing mode"),
+			"Footage capture data is invalid (nullptr). We were expecting it to be valid for the %ls processing mode",
 			*ProcessingMode
 		);
 		return false;
@@ -2733,13 +3878,11 @@ bool UMetaHumanPerformance::FootageCaptureDataViewLookupsAreValid() const
 	// Check the view is valid for the image sequence
 	if (!FootageCaptureData->ImageSequences.IsValidIndex(ViewIndex))
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogMetaHumanPerformance,
 			Error,
-			TEXT(
-				"Failed to find an image sequence for camera \"%s\", please check that the camera names being used "
-				"for the processing match those found in the footage capture data calibration"
-			),
+			"Failed to find an image sequence for camera \"%ls\", please check that the camera names being used "
+				"for the processing match those found in the footage capture data calibration",
 			*Camera
 		);
 		return false;
@@ -2747,10 +3890,10 @@ bool UMetaHumanPerformance::FootageCaptureDataViewLookupsAreValid() const
 
 	if (!IsValid(FootageCaptureData->ImageSequences[ViewIndex]))
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogMetaHumanPerformance,
 			Error,
-			TEXT("Found an image sequence for camera \"%s\", but it was invalid (nullptr)"),
+			"Found an image sequence for camera \"%ls\", but it was invalid (nullptr)",
 			*Camera
 		);
 		return false;
@@ -2761,24 +3904,22 @@ bool UMetaHumanPerformance::FootageCaptureDataViewLookupsAreValid() const
 		// Check the view is valid for the depth sequence
 		if (!FootageCaptureData->DepthSequences.IsValidIndex(ViewIndex))
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogMetaHumanPerformance,
-				Error,
-				TEXT(
-					"Failed to find a depth sequence for camera \"%s\", please check that the camera names being used "
-					"for the processing match those found in the footage capture data calibration"
-				),
+				Warning,
+				"Failed to find a depth sequence for camera \"%ls\", please check that the camera names being used "
+					"for the processing match those found in the footage capture data calibration",
 				*Camera
 			);
-			return false;
+			return true;
 		}
 
 		if (!IsValid(FootageCaptureData->DepthSequences[ViewIndex]))
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogMetaHumanPerformance,
 				Error,
-				TEXT("Found a depth sequence for camera \"%s\", but it was invalid (nullptr)"),
+				"Found a depth sequence for camera \"%ls\", but it was invalid (nullptr)",
 				*Camera
 			);
 			return false;
@@ -2787,5 +3928,20 @@ bool UMetaHumanPerformance::FootageCaptureDataViewLookupsAreValid() const
 
 	return true;
 }
+
+#if WITH_EDITOR
+bool UMetaHumanPerformance::HasSolverHierarchicalDefinitionsPlusChinCompressConfig() const
+{
+	if (DefaultSolver)
+	{
+		return DefaultSolver->GetSolverHierarchicalDefinitionsPlusChinCompressData(FootageCaptureData).Len() > 0;
+	}
+	else
+	{
+		return false;
+	}
+}
+#endif
+
 
 #undef LOCTEXT_NAMESPACE

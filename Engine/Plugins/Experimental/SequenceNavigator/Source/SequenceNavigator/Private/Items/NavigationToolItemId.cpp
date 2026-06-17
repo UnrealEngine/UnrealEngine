@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Items/NavigationToolItemId.h"
 #include "ItemProxies/INavigationToolItemProxyFactory.h"
@@ -11,6 +11,7 @@
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/SequenceModel.h"
 #include "UObject/SoftObjectPath.h"
+#include "MVVM/ViewModels/ViewModelIterators.h"
 
 namespace UE::SequenceNavigator
 {

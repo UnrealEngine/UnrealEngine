@@ -192,16 +192,14 @@ This approach can lead to new, subtle transactional hazards:
 These hazards can be extraordinarily difficult to debug once they have occurred.
 
 To help identify writes made in the closed, and then within the same transaction, in the 
-open, you can enable a memory validator with the `AutoRTFMMemoryValidationLevel` flag 
-(see below).
+open, you can use the AutoRTFM sanitizer.
 
 ## Command line flags
 
 AutoRTFM can be controlled with the following `dpcvars`, which can be combined with a 
 comma. 
 
-NOTE: Be aware that these settings are ignored in Shipping builds! A Test build should 
-be used to run the memory validator.
+NOTE: Be aware that these settings are ignored in Shipping builds!
 
 | AutoRTFM mode  | Server Flags                                                                        |
 | :------------- | :---------------------------------------------------------------------------------- |
@@ -215,12 +213,6 @@ be used to run the memory validator.
 | Disable               | `-dpcvars=AutoRTFMRetryTransactions=0` |
 | Retry non-nested      | `-dpcvars=AutoRTFMRetryTransactions=1` |
 | Retry nested too      | `-dpcvars=AutoRTFMRetryTransactions=2` |
-
-| Memory Validation Mode | Server Flags                                                                                                 |
-| :--------------------- | :----------------------------------------------------------------------------------------------------------- |
-| Disable                | `-dpcvars=AutoRTFMRuntimeEnabled=1` *or* `-dpcvars=AutoRTFMRuntimeEnabled=1,AutoRTFMMemoryValidationLevel=1` |
-| Warn and continue      | `-dpcvars=AutoRTFMRuntimeEnabled=1,AutoRTFMMemoryValidationLevel=2`                                          |
-| Hard error             | `-dpcvars=AutoRTFMRuntimeEnabled=1,AutoRTFMMemoryValidationLevel=3`                                          |
 
 | AutoRTFM Enable Probability    | Server Flags                               |
 | :----------------------------- | :----------------------------------------- |

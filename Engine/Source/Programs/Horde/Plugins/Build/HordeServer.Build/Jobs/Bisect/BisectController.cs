@@ -7,7 +7,6 @@ using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
-using HordeServer.Commits;
 using HordeServer.Jobs.Graphs;
 using HordeServer.Streams;
 using HordeServer.Users;
@@ -263,27 +262,27 @@ namespace HordeServer.Jobs.Bisect
 		readonly IBisectTaskCollection _bisectTaskCollection;
 		readonly IJobCollection _jobCollection;
 		readonly JobService _jobService;
-		readonly ICommitService _commitService;
 		readonly IJobStepRefCollection _jobStepRefs;
 		readonly IGraphCollection _graphCollection;
 		readonly IUserCollection _userCollection;
 		readonly IOptionsSnapshot<BuildConfig> _buildConfig;
+		readonly IOptions<BuildServerConfig> _staticConfig;
 		private readonly ILogger<BisectTasksController> _logger;
 		readonly Tracer _tracer;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BisectTasksController(IBisectTaskCollection bisectTaskCollection, JobService jobService, ICommitService commitService, IJobCollection jobCollection, IJobStepRefCollection jobStepRefs, IGraphCollection graphCollection, IUserCollection userCollection, Tracer tracer, ILogger<BisectTasksController> logger, IOptionsSnapshot<BuildConfig> buildConfig)
+		public BisectTasksController(IBisectTaskCollection bisectTaskCollection, JobService jobService, IJobCollection jobCollection, IJobStepRefCollection jobStepRefs, IGraphCollection graphCollection, IUserCollection userCollection, Tracer tracer, ILogger<BisectTasksController> logger, IOptionsSnapshot<BuildConfig> buildConfig, IOptions<BuildServerConfig> staticConfig)
 		{
 			_bisectTaskCollection = bisectTaskCollection;
 			_jobService = jobService;
-			_commitService = commitService;
 			_jobCollection = jobCollection;
 			_jobStepRefs = jobStepRefs;
 			_graphCollection = graphCollection;
 			_userCollection = userCollection;
 			_buildConfig = buildConfig;
+			_staticConfig = staticConfig;
 			_tracer = tracer;
 			_logger = logger;
 		}
@@ -298,6 +297,11 @@ namespace HordeServer.Jobs.Bisect
 		[Route("/api/v1/bisect")]
 		public async Task<ActionResult<CreateBisectTaskResponse>> CreateAsync([FromBody] CreateBisectTaskRequest create, CancellationToken cancellationToken = default)
 		{
+			if (_staticConfig.Value.DisableBisection)
+			{
+				return BadRequest("Bisection is currently disabled");
+			}
+
 			IJob? job = await _jobCollection.GetAsync(create.JobId, cancellationToken);
 			if (job == null)
 			{
@@ -382,6 +386,11 @@ namespace HordeServer.Jobs.Bisect
 		[Route("/api/v1/bisect/{bisectTaskId}")]
 		public async Task<ActionResult<GetBisectTaskResponse>> GetAsync([FromRoute] BisectTaskId bisectTaskId, CancellationToken cancellationToken = default)
 		{
+			if (_staticConfig.Value.DisableBisection)
+			{
+				return BadRequest("Bisection is currently disabled");
+			}
+
 			IBisectTask? bisectTask = await _bisectTaskCollection.GetAsync(bisectTaskId, cancellationToken);
 			if (bisectTask == null)
 			{
@@ -412,6 +421,11 @@ namespace HordeServer.Jobs.Bisect
 		[Route("/api/v1/bisect/{bisectTaskId}")]
 		public async Task<ActionResult> UpdateAsync([FromRoute] BisectTaskId bisectTaskId, [FromBody] UpdateBisectTaskRequest request, CancellationToken cancellationToken)
 		{
+			if (_staticConfig.Value.DisableBisection)
+			{
+				return BadRequest("Bisection is currently disabled");
+			}
+
 			for (; ; )
 			{
 				IBisectTask? bisectTask = await _bisectTaskCollection.GetAsync(bisectTaskId, cancellationToken);
@@ -486,6 +500,11 @@ namespace HordeServer.Jobs.Bisect
 		[Route("/api/v1/bisect/job/{jobId}")]
 		public async Task<ActionResult<List<GetBisectTaskResponse>>> GetJobBisectTasksAsync([FromRoute] JobId jobId, CancellationToken cancellationToken = default)
 		{
+			if (_staticConfig.Value.DisableBisection)
+			{
+				return new List<GetBisectTaskResponse>();
+			}
+
 			IReadOnlyList<IBisectTask> tasks = await _bisectTaskCollection.FindAsync(null, jobId, null, null, null, null, null, cancellationToken);
 
 			List<GetBisectTaskResponse> response = new List<GetBisectTaskResponse>();
@@ -525,6 +544,11 @@ namespace HordeServer.Jobs.Bisect
 			[FromQuery] int count = 100,
 			CancellationToken cancellationToken = default)
 		{
+			if (_staticConfig.Value.DisableBisection)
+			{
+				return new List<GetBisectTaskResponse>();
+			}
+
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(BisectTasksController)}.{nameof(FindBisectTasksAsync)}");
 
 			List<GetBisectTaskResponse> responses = new List<GetBisectTaskResponse>();

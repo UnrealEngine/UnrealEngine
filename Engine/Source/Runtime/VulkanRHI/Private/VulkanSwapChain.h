@@ -50,10 +50,12 @@ public:
 	};
 	EStatus Present(FVulkanQueue* PresentQueue, FVulkanSemaphore* BackBufferRenderingDoneSemaphore);
 
-	void RenderThreadPacing();
 	inline int8 DoesLockToVsync() { return LockToVsync; }
 
 	inline VkSurfaceTransformFlagBitsKHR GetCachedSurfaceTransform() const { return PreTransform; }
+
+	/** Reset the current image index when a present is skipped (e.g. window destroyed). */
+	void ResetCurrentImageIndex() { CurrentImageIndex = -1; }
 
 protected:
 	const VkInstance Instance;
@@ -89,7 +91,7 @@ protected:
 
 	uint32 PresentID = 0;
 
-	int32 AcquireImageIndex(FVulkanSemaphore** OutSemaphore);
+	int32 AcquireImageIndex(TRefCountPtr<FVulkanSemaphore>* OutSemaphore);
 
 
 	friend class FVulkanViewport;

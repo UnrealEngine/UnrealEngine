@@ -6,12 +6,16 @@ import { NodeBotInterface } from './bot-interfaces';
 import { FailureKind } from './status-types';
 import { BotConfig, BranchBase, ApprovalOptions, EdgeOptions, NodeOptions, IntegrationWindowPane } from './branchdefs';
 import { BlockageNodeOpUrls } from './roboserver';
+import { PersistentConflict } from './conflict-interfaces';
 
 export type BranchArg = Branch | string
 export function resolveBranchArg(branchArg: BranchArg, toUpperCase?: boolean): string {
 	return toUpperCase ? 
 		(branchArg as Branch).upperName || (branchArg as string).toUpperCase() :
 		(branchArg as Branch).name || branchArg as string
+}
+export function getDisplayNameFromBranchArg(branchArg: BranchArg): string {
+	return (branchArg as Branch).displayName || branchArg as string
 }
 export function branchesMatch(branchArg1: BranchArg | null | undefined, branchArg2: BranchArg | null | undefined) {
 	return !branchArg1 || !branchArg2 || (typeof(branchArg1) === 'object' && typeof(branchArg2) === 'object') ?
@@ -47,8 +51,14 @@ export interface StompVerificationFile {
 	targetFileName : string
 }
 
+export enum StompRequestResult {
+	'Invalid',
+	'Valid',
+	'LimitedInfo'
+}
+
 export interface StompVerification extends OperationResult {
-	validRequest?: boolean
+	requestResult?: keyof typeof StompRequestResult
 	nonBinaryFilesResolved?: boolean // Warning to the user that non-binary files are included in changelist, but passed the first resolve
 	svFiles?: StompVerificationFile[] // Array of remaining files
 
@@ -64,7 +74,7 @@ export function GetStompVerificationResult(verifyResult: StompVerification): Ope
 		return { success: false, message: `stompChanges Request Failed Due to Bad Verification: ${verifyResult.message}` }
 	}
 
-	if (!verifyResult.validRequest) {
+	if (verifyResult.requestResult === 'Invalid') {
 		return { success: false, message: `stompChanges Request Cannot Be Completed: ${verifyResult.message}` }
 	}
 
@@ -126,6 +136,7 @@ export type EditableBranch = BranchBase & {
 
 	edgeProperties: Map<string, EdgeOptions>
 
+	displayName: string // computed from config.displayName or name
 	isMonitored: boolean // property
 }
 
@@ -137,7 +148,7 @@ export interface Target {
 	otherBot?: string
 }
 
-export type MergeMode = 'safe' | 'normal' | 'null' | 'clobber' | 'skip'
+export type MergeMode = 'safe' | 'normal' | 'null' | 'clobber' | 'skip' | 'manual'
 export interface MergeAction {
 	branch: Branch
 	mergeMode: MergeMode
@@ -175,6 +186,7 @@ export interface ChangeInfo extends TargetInfo {
 	source: string
 	description: string
 
+	defer?: boolean
 	propagatingNullMerge: boolean
 	forceCreateAShelf: boolean
 	edgeServerToHostShelf?: EdgeServer
@@ -202,6 +214,8 @@ export interface Blockage {
 	failure: Failure
 	owner: string
 	ownerEmail: Promise<string | null>
+	triager?: string
+	triagerEmail?: Promise<string | null>
 	approval?: {
 		settings: ApprovalOptions
 		shelfCl: number
@@ -220,6 +234,7 @@ export type ConflictKind = 'merge' | 'branch' | 'delete' | 'unknown'
 export interface AlreadyIntegrated {
 	change: ChangeInfo
 	action: MergeAction
+	reason?: 'already_integrated' | 'no_files'
 }
 
 export class ResolveResultAdditionalInfo {
@@ -251,8 +266,24 @@ export class ResolveResultAdditionalInfo {
 
 export interface MergeConflictAdditionalInformation {
 	resolveResult: ResolveResultAdditionalInfo,
-	describeResult: DescribeResult,
-	client?: string
+	describeResult?: DescribeResult,
+	disableStompReason?: string,
+	client?: string,
+
+	// Limited information mode for large changelists
+	limitedInfoMode?: boolean
+}
+
+export function isA_MergeConflictAdditionalInformation(obj: any): obj is MergeConflictAdditionalInformation {
+  return (
+    obj !== null &&
+    typeof obj === "object" &&
+    typeof obj.resolveResult === "object" &&
+    (obj.describeResult === undefined || typeof obj.describeResult === "object") &&
+    (obj.disableStompReason === undefined || typeof obj.disableStompReason === "string") &&
+    (obj.client === undefined || typeof obj.client === "string") &&
+    (obj.limitedInfoMode === undefined || typeof obj.limitedInfoMode === "boolean")
+  )
 }
 
 export interface ForcedCl {
@@ -263,6 +294,7 @@ export interface ForcedCl {
 	previousCl: number
 	culprit: string
 	reason: string
+	isSkip?: boolean
 }
 
 export type GateInfo = {
@@ -339,4 +371,20 @@ export type BeginIntegratingToGateEvent = {
 export type EndIntegratingToGateEvent = {
 	context: GateEventContext
 	targetCl: number
+}
+
+export type NagBlockageEvent = {
+	sourceBranch: Branch
+	conflict: PersistentConflict
+	triager: string
+	triagerEmail: Promise<string>
+	ownerEmail: Promise<string>
+}
+
+export type PauseEvent = {
+	nodeOrEdgeName: string
+	sourceBranchUpperName: string
+	targetBranchUpperName?: string
+	message?: string
+	owner: string
 }

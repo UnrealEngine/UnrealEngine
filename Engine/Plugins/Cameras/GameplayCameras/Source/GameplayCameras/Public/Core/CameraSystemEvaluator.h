@@ -134,8 +134,11 @@ struct FCameraSystemDebugUpdateParams
 	/** Whether the debug camera is enabled, giving an "outside" view of camera system. */
 	bool bIsDebugCameraEnabled = false;
 
-	/** Whether this camera system is run by the active camera manager or view target. */
-	bool bIsCameraManagerOrViewTarget = false;
+	/**
+	 * Whether this camera system should be considered the "default" one, such as when
+	 * running inside the active camera manager or the view target.
+	 */
+	bool bIsDefaultCameraSystem = false;
 
 	/** Whether to force drawing debug info for this camera system. */
 	bool bForceDraw = false;
@@ -298,10 +301,9 @@ private:
 	void UpdateCameraDirector(float DeltaTime, FCameraDirectorEvaluator* CameraDirectorEvaluator);
 	void GetCombinedCameraRigRequest(TConstArrayView<FCameraRigActivationDeactivationRequest> Requests, FCameraRigActivationDeactivationRequest& OutCombinedRequest);
 
-	void PreUpdateServices(float DeltaTime, ECameraEvaluationServiceFlags ExtraFlags);
-	void PostUpdateServices(float DeltaTime, ECameraEvaluationServiceFlags ExtraFlags);
-
-	void NotifyRootCameraNodeEvent(const FRootCameraNodeCameraRigEvent& InEvent);
+	void PreUpdateServices(float DeltaTime, ECameraNodeEvaluationType EvaluationType);
+	void PostCameraDirectorUpdateServices(float DeltaTime, ECameraNodeEvaluationType EvaluationType);
+	void PostUpdateServices(float DeltaTime, ECameraNodeEvaluationType EvaluationType);
 
 #if UE_GAMEPLAY_CAMERAS_DEBUG
 	static bool IsDebugTraceEnabled();

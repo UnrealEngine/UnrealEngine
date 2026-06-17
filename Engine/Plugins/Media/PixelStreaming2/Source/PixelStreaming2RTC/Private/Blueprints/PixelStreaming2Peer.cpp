@@ -172,6 +172,11 @@ bool UPixelStreaming2Peer::Subscribe(const FString& StreamerId)
 		._id = EpicRtcStringView{ ._ptr = reinterpret_cast<const char*>(*SubscribedStream), ._length = static_cast<uint64_t>(SubscribedStream.Len()) },
 		._connectionConfig = ConnectionConfig,
 		._ticket = EpicRtcStringView{ ._ptr = nullptr, ._length = 0 },
+		._joinParameters = EpicRtcSignallingJoinParameters{
+			._options = nullptr,
+			._reservedAudioStreamsMaxPoolSize = 0,
+			._audioOnly = false
+		},
 		._observer = RoomObserver,
 		._audioTrackObserverFactory = AudioTrackObserverFactory,
 		._dataTrackObserverFactory = DataTrackObserverFactory,
@@ -195,7 +200,7 @@ bool UPixelStreaming2Peer::Subscribe(const FString& StreamerId)
 
 ISoundGeneratorPtr UPixelStreaming2Peer::CreateSoundGenerator(const FSoundGeneratorInitParams& InParams)
 {
-	SoundGenerator->SetParameters(InParams);
+	SoundGenerator->Initialize(InParams);
 	Initialize(InParams.SampleRate);
 
 	return SoundGenerator;
@@ -211,31 +216,15 @@ void UPixelStreaming2Peer::OnEndGenerate()
 	SoundGenerator->bGeneratingAudio = false;
 }
 
-void UPixelStreaming2Peer::ConsumeRawPCM(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames)
+void UPixelStreaming2Peer::ConsumeRawPCM(const int16_t* AudioData, int SampleRate, size_t InNumChannels, size_t NumFrames)
 {
 	// Sound generator has not been initialized yet.
-	if (!SoundGenerator || SoundGenerator->GetSampleRate() == 0 || GetAudioComponent() == nullptr)
+	if (!SoundGenerator || !SoundGenerator->IsInitialized())
 	{
 		return;
 	}
 
-	// Set pitch multiplier as a way to handle mismatched sample rates
-	if (InSampleRate != SoundGenerator->GetSampleRate())
-	{
-		GetAudioComponent()->SetPitchMultiplier((float)InSampleRate / SoundGenerator->GetSampleRate());
-	}
-	else if (GetAudioComponent()->PitchMultiplier != 1.0f)
-	{
-		GetAudioComponent()->SetPitchMultiplier(1.0f);
-	}
-
-	Audio::TSampleBuffer<int16_t> Buffer(AudioData, NFrames, NChannels, InSampleRate);
-	if (NChannels != SoundGenerator->GetNumChannels())
-	{
-		Buffer.MixBufferToChannels(SoundGenerator->GetNumChannels());
-	}
-
-	SoundGenerator->AddAudio(Buffer.GetData(), InSampleRate, NChannels, Buffer.GetNumSamples());
+	SoundGenerator->AddAudio(AudioData, SampleRate, InNumChannels, NumFrames);
 }
 
 void UPixelStreaming2Peer::OnAudioConsumerAdded()
@@ -310,7 +299,7 @@ void UPixelStreaming2Peer::OnRoomStateUpdate(const EpicRtcRoomState State)
 void UPixelStreaming2Peer::OnRoomJoinedUpdate(EpicRtcParticipantInterface* Participant)
 {
 	FString ParticipantId{ (int32)Participant->GetId()._length, Participant->GetId()._ptr };
-	UE_LOG(LogPixelStreaming2RTC, Log, TEXT("Player (%s) joined"), *ParticipantId);
+	UE_LOGF(LogPixelStreaming2RTC, Log, "Player (%ls) joined", *ParticipantId);
 }
 
 void UPixelStreaming2Peer::OnRoomLeftUpdate(const EpicRtcStringView ParticipantId)
@@ -321,7 +310,7 @@ void UPixelStreaming2Peer::OnAudioTrackUpdate(EpicRtcParticipantInterface* Parti
 {
 	FString ParticipantId{ (int32)Participant->GetId()._length, Participant->GetId()._ptr };
 	FString VideoTrackId{ (int32)AudioTrack->GetId()._length, AudioTrack->GetId()._ptr };
-	UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("UPixelStreaming2Peer::OnAudioTrackUpdate(Participant [%s], VideoTrack [%s])"), *ParticipantId, *VideoTrackId);
+	UE_LOGF(LogPixelStreaming2RTC, VeryVerbose, "UPixelStreaming2Peer::OnAudioTrackUpdate(Participant [%ls], VideoTrack [%ls])", *ParticipantId, *VideoTrackId);
 
 	if (AudioTrack->IsRemote())
 	{
@@ -340,7 +329,7 @@ void UPixelStreaming2Peer::OnVideoTrackUpdate(EpicRtcParticipantInterface* Parti
 {
 	FString ParticipantId{ (int32)Participant->GetId()._length, Participant->GetId()._ptr };
 	FString VideoTrackId{ (int32)VideoTrack->GetId()._length, VideoTrack->GetId()._ptr };
-	UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("UPixelStreaming2Peer::OnVideoTrackUpdate(Participant [%s], VideoTrack [%s])"), *ParticipantId, *VideoTrackId);
+	UE_LOGF(LogPixelStreaming2RTC, VeryVerbose, "UPixelStreaming2Peer::OnVideoTrackUpdate(Participant [%ls], VideoTrack [%ls])", *ParticipantId, *VideoTrackId);
 
 	if (VideoTrack->IsRemote())
 	{
@@ -448,7 +437,7 @@ void UPixelStreaming2Peer::OnDataTrackState(EpicRtcDataTrackInterface* DataTrack
 {
 }
 
-void UPixelStreaming2Peer::OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack)
+void UPixelStreaming2Peer::OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack, const EpicRtcDataFrame& DataFrame)
 {
 }
 

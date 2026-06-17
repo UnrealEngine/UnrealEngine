@@ -17,7 +17,8 @@
 
 #if WITH_EDITOR
 	#include "OpenColorIOWrapper.h"
-	#include "DerivedDataCacheInterface.h"
+	#include "DerivedDataCache.h"
+	#include "DerivedDataRequestOwner.h"
 	#include "Interfaces/ITargetPlatformManagerModule.h"
 	#include "TickableEditorObject.h"
 #endif
@@ -84,15 +85,14 @@ void UpdateOpenColorIOShaderCompilingStats(const FOpenColorIOTransformResource* 
 }*/
 
 /** Hashes the color transform specific part of this shader map Id. */
-void FOpenColorIOShaderMapId::GetOpenColorIOHash(FSHAHash& OutHash) const
+uint64 FOpenColorIOShaderMapId::GetOpenColorIOHash() const
 {
-	FSHA1 HashState;
+	FXxHash64Builder HashState;
 
-	HashState.UpdateWithString(*ShaderCodeAndConfigHash, ShaderCodeAndConfigHash.Len());
+	HashState.Update(*ShaderCodeAndConfigHash, ShaderCodeAndConfigHash.Len() * sizeof(FMemoryImageString::ElementType));
 	HashState.Update((const uint8*)&FeatureLevel, sizeof(FeatureLevel));
 
-	HashState.Final();
-	HashState.GetHash(&OutHash.Hash[0]);
+	return HashState.Finalize().Hash;
 }
 
 /** 
@@ -159,7 +159,7 @@ void FOpenColorIOShaderType::BeginCompileShader(
 	FShaderTarget InTarget
 	)
 {
-	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(InShaderMapId, FShaderCompileJobKey(this), EShaderCompileJobPriority::Normal);
+	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(InShaderMapId, FShaderCompileJobKey(this, InPlatform), EShaderCompileJobPriority::Normal);
 	if (!NewJob)
 	{
 		return;
@@ -198,7 +198,7 @@ void FOpenColorIOShaderType::BeginCompileShader(
 }
 
 FShader* FOpenColorIOShaderType::FinishCompileShader(
-	const FSHAHash& InShaderMapHash,
+	uint64 InShaderMapHash,
 	const FShaderCompileJob& InCurrentJob,
 	const FString& InDebugDescription
 	) const
@@ -250,14 +250,14 @@ void OpenColorIOShaderMapAppendKeyString(EShaderPlatform InPlatform, FString& Ou
 }
 
 /** Creates a string key for the derived data cache given a shader map id. */
-static FString GetOpenColorIOShaderMapKeyString(const FOpenColorIOShaderMapId& InShaderMapId, EShaderPlatform InPlatform)
+static UE::DerivedData::FCacheKey GetOpenColorIOShaderMapKeyString(const FOpenColorIOShaderMapId& InShaderMapId, EShaderPlatform InPlatform)
 {
 	const FName Format = LegacyShaderPlatformToShaderFormat(InPlatform);
 	FString ShaderMapKeyString = Format.ToString() + TEXT("_") + FString(FString::FromInt(GetTargetPlatformManagerRef().ShaderFormatVersion(Format))) + TEXT("_");
 	OpenColorIOShaderMapAppendKeyString(InPlatform, ShaderMapKeyString);
 	ShaderMapAppendKeyString(InPlatform, ShaderMapKeyString);
 	InShaderMapId.AppendKeyString(ShaderMapKeyString);
-	return FDerivedDataCacheInterface::BuildCacheKey(TEXT("OCIOSM"), OPENCOLORIO_DERIVEDDATA_VER, *ShaderMapKeyString);
+	return UE::DerivedData::BuildLegacyCacheKey(TEXT("OCIOSM"), OPENCOLORIO_DERIVEDDATA_VER, ShaderMapKeyString);
 }
 
 void FOpenColorIOShaderMap::LoadFromDerivedDataCache(const FOpenColorIOTransformResource* InColorTransform, const FOpenColorIOShaderMapId& InShaderMapId, EShaderPlatform InPlatform, TRefCountPtr<FOpenColorIOShaderMap>& InOutShaderMap)
@@ -281,29 +281,36 @@ void FOpenColorIOShaderMap::LoadFromDerivedDataCache(const FOpenColorIOTransform
 			SCOPE_SECONDS_COUNTER(OpenColorIOShaderDDCTime);
 			COOK_STAT(auto Timer = OpenColorIOShaderCookStats::UsageStats.TimeSyncWork());
 
-			TArray<uint8> CachedData;
-			const FString DataKey = GetOpenColorIOShaderMapKeyString(InShaderMapId, InPlatform);
-
-			if (GetDerivedDataCacheRef().GetSynchronous(*DataKey, CachedData, InColorTransform->GetFriendlyName()))
+			using namespace UE::DerivedData;
+			const FCacheKey Key = GetOpenColorIOShaderMapKeyString(InShaderMapId, InPlatform);
+			FRequestOwner Owner(EPriority::Blocking);
+			GetCache().GetValue({{{InColorTransform->GetFriendlyName()}, Key}}, Owner, [InShaderMapId, InPlatform, &InOutShaderMap, &Timer](FCacheGetValueResponse&& Response)
 			{
-				COOK_STAT(Timer.AddHit(CachedData.Num()));
-				InOutShaderMap = new FOpenColorIOShaderMap();
-				FMemoryReader Ar(CachedData, true);
+				if (Response.Status == EStatus::Ok)
+				{
+					COOK_STAT(Timer.AddHit(Response.Value.GetRawSize()));
 
-				// Deserialize from the cached data
-				InOutShaderMap->Serialize(Ar);
+					FSharedBuffer CachedData = Response.Value.GetData().Decompress();
 
-				checkSlow(InOutShaderMap->GetShaderMapId() == InShaderMapId);
+					InOutShaderMap = new FOpenColorIOShaderMap();
+					FMemoryReaderView Ar(CachedData, true);
 
-				// Register in the global map
-				InOutShaderMap->Register(InPlatform);
-			}
-			else
-			{
-				// We should be build the data later, and we can track that the resource was built there when we push it to the DDC.
-				COOK_STAT(Timer.TrackCyclesOnly());
-				InOutShaderMap = nullptr;
-			}
+					// Deserialize from the cached data
+					InOutShaderMap->Serialize(Ar);
+
+					checkSlow(InOutShaderMap->GetShaderMapId() == InShaderMapId);
+
+					// Register in the global map
+					InOutShaderMap->Register(InPlatform);
+				}
+				else
+				{
+					// We should be build the data later, and we can track that the resource was built there when we push it to the DDC.
+					COOK_STAT(Timer.TrackCyclesOnly());
+					InOutShaderMap = nullptr;
+				}
+			});
+			Owner.Wait();
 		}
 		INC_FLOAT_STAT_BY(STAT_ShaderCompiling_DDCLoading,(float)OpenColorIOShaderDDCTime);
 	}
@@ -311,13 +318,22 @@ void FOpenColorIOShaderMap::LoadFromDerivedDataCache(const FOpenColorIOTransform
 
 void FOpenColorIOShaderMap::SaveToDerivedDataCache()
 {
-	COOK_STAT(auto Timer = OpenColorIOShaderCookStats::UsageStats.TimeSyncWork());
-	TArray<uint8> SaveData;
-	FMemoryWriter Ar(SaveData, true);
-	Serialize(Ar);
+	using namespace UE::DerivedData;
 
-	GetDerivedDataCacheRef().Put(*GetOpenColorIOShaderMapKeyString(GetContent()->ShaderMapId, GetShaderPlatform()), SaveData, FStringView(*GetFriendlyName()));
-	COOK_STAT(Timer.AddMiss(SaveData.Num()));
+	COOK_STAT(auto Timer = OpenColorIOShaderCookStats::UsageStats.TimeSyncWork());
+	FValue Value;
+	{
+		TArray<uint8> SaveData;
+		FMemoryWriter Ar(SaveData, true);
+		Serialize(Ar);
+		Value = FValue::Compress(MakeSharedBufferFromArray(MoveTemp(SaveData)));
+	}
+
+	const FCacheKey Key = GetOpenColorIOShaderMapKeyString(GetContent()->ShaderMapId, GetShaderPlatform());
+	FRequestOwner Owner(EPriority::Normal);
+	GetCache().PutValue({{{GetFriendlyName()}, Key, Value}}, Owner);
+	Owner.KeepAlive();
+	COOK_STAT(Timer.AddMiss(Value.GetRawSize()));
 }
 
 /**
@@ -336,7 +352,7 @@ void FOpenColorIOShaderMap::Compile(FOpenColorIOTransformResource* InColorTransf
 {
 	if (FPlatformProperties::RequiresCookedData())
 	{
-		UE_LOG(LogShaders, Fatal, TEXT("Trying to compile OpenColorIO shader %s at run-time, which is not supported on consoles!"), *InColorTransform->GetFriendlyName());
+		UE_LOGF(LogShaders, Fatal, "Trying to compile OpenColorIO shader %ls at run-time, which is not supported on consoles!", *InColorTransform->GetFriendlyName());
 	}
 	else
 	{
@@ -402,14 +418,14 @@ void FOpenColorIOShaderMap::Compile(FOpenColorIOTransformResource* InColorTransf
 				}
 				else if (ShaderType)
 				{
-					UE_LOG(LogShaders, Display, TEXT("Skipping compilation of %s as it isn't supported on this target type."), *InColorTransform->GetFriendlyName());
+					UE_LOGF(LogShaders, Display, "Skipping compilation of %ls as it isn't supported on this target type.", *InColorTransform->GetFriendlyName());
 					InColorTransform->RemoveOutstandingCompileId(CompilingId);
 				}
 			}
   
 			if (!CorrespondingTransform)
 			{
-				UE_LOG(LogShaders, Log, TEXT("		%u Shaders"), NumShaders);
+				UE_LOGF(LogShaders, Log, "		%u Shaders", NumShaders);
 			}
 
 			// Register this shader map in the global script->shadermap map
@@ -434,7 +450,7 @@ void FOpenColorIOShaderMap::Compile(FOpenColorIOTransformResource* InColorTransf
 	}
 }
 
-FShader* FOpenColorIOShaderMap::ProcessCompilationResultsForSingleJob(const TRefCountPtr<class FShaderCommonCompileJob>& SingleJob, const FSHAHash& InShaderMapHash)
+FShader* FOpenColorIOShaderMap::ProcessCompilationResultsForSingleJob(const TRefCountPtr<class FShaderCommonCompileJob>& SingleJob, uint64 InShaderMapHash)
 {
 	FShaderCompileJob* CurrentJob = SingleJob->GetSingleShaderJob();
 	check(CurrentJob->Id == CompilingId);
@@ -459,8 +475,7 @@ bool FOpenColorIOShaderMap::ProcessCompilationResults(const TArray<FShaderCommon
 
 	double StartTime = FPlatformTime::Seconds();
 
-	FSHAHash ShaderMapHash;
-	GetContent()->ShaderMapId.GetOpenColorIOHash(ShaderMapHash);
+	uint64 ShaderMapHash = GetContent()->ShaderMapId.GetOpenColorIOHash();
 
 	do
 	{
@@ -496,7 +511,7 @@ bool FOpenColorIOShaderMap::TryToAddToExistingCompilationTask(FOpenColorIOTransf
 	{
 		CorrespondingColorTransforms->AddUnique(InColorTransform);
 
-		UE_LOG(LogShaders, Log, TEXT("TryToAddToExistingCompilationTask %p %d"), InColorTransform, GetCompilingId());
+		UE_LOGF(LogShaders, Log, "TryToAddToExistingCompilationTask %p %d", InColorTransform, GetCompilingId());
 
 		return true;
 	}
@@ -513,7 +528,7 @@ bool FOpenColorIOShaderMap::IsOpenColorIOShaderComplete(const FOpenColorIOTransf
 	{
 		if (!bSilent)
 		{
-			UE_LOG(LogShaders, Warning, TEXT("Incomplete shader %s, missing FOpenColorIOShader %s."), *InColorTransform->GetFriendlyName(), InShaderType->GetName());
+			UE_LOGF(LogShaders, Warning, "Incomplete shader %ls, missing FOpenColorIOShader %ls.", *InColorTransform->GetFriendlyName(), InShaderType->GetName());
 		}
 		return false;
 	}
@@ -551,7 +566,7 @@ bool FOpenColorIOShaderMap::IsComplete(const FOpenColorIOTransformResource* InCo
 
 void FOpenColorIOShaderMap::GetShaderList(TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
 {
-	GetContent()->GetShaderList(*this, FSHAHash(), OutShaders);
+	GetContent()->GetShaderList(*this, 0u, OutShaders);
 }
 
 void FOpenColorIOShaderMap::GetShaderList(TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const

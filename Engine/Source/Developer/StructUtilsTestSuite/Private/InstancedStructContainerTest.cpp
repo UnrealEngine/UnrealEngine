@@ -181,6 +181,105 @@ struct FTest_RangedForInstancedStructContainer : FAITestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FTest_RangedForInstancedStructContainer, "System.StructUtils.InstancedStructContainer.RangedFor");
 
+// Test that FInstancedStructContainer serialization correctly preserves values both with explicit
+// Defaults and with nullptr DefaultsStruct / nullptr Defaults (C++ struct defaults fallback).
+// The same four-item layout is exercised for each path:
+//   Item 0: FTestStructSimpleNonZeroDefault, Float = 100.0f (== default 100.0f) — not written.
+//   Item 1: FTestStructSimpleNonZeroDefault, Float =   0.0f (!= default 100.0f) — written.
+//   Item 2: FTestStructSimple,               Float =   0.0f (== default   0.0f) — not written.
+//   Item 3: FTestStructSimple,               Float =  50.0f (!= default   0.0f) — written.
+struct FTest_SerializeInstancedStructContainerWithDefaults : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		// Helper lambda that builds a container with the four test items.
+		auto MakeContainer = [](FInstancedStructContainer& Container)
+		{
+			TArray<FInstancedStruct> TestInstanced;
+			TestInstanced.AddDefaulted_GetRef().InitializeAs<FTestStructSimpleNonZeroDefault>();                                          // Item 0: Float=100.0f
+			FTestStructSimpleNonZeroDefault& Item1 = TestInstanced.AddDefaulted_GetRef().InitializeAs<FTestStructSimpleNonZeroDefault>(); // Item 1
+			Item1.Float = 0.0f;
+			TestInstanced.AddDefaulted_GetRef().InitializeAs<FTestStructSimple>();                                                        // Item 2: Float=0.0f
+			FTestStructSimple& Item3 = TestInstanced.AddDefaulted_GetRef().InitializeAs<FTestStructSimple>();                             // Item 3
+			Item3.Float = 50.0f;
+			Container.Append(TestInstanced);
+		};
+
+		// Helper lambda that scrambles all four items so a subsequent load must actively restore them.
+		auto ScrambleItems = [](FInstancedStructContainer& Container)
+		{
+			Container[0].Get<FTestStructSimpleNonZeroDefault>().Float = 0.0f;   // was 100.0f
+			Container[1].Get<FTestStructSimpleNonZeroDefault>().Float = 100.0f; // was 0.0f
+			Container[2].Get<FTestStructSimple>().Float = 50.0f;                // was 0.0f
+			Container[3].Get<FTestStructSimple>().Float = 0.0f;                 // was 50.0f
+		};
+
+		// --- Pass 1: explicit DefaultContainer ---
+		{
+			// Build the defaults container — one entry per item, representing archetype/CDO values.
+			FInstancedStructContainer DefaultContainer;
+			{
+				TArray<FInstancedStruct> DefaultInstanced;
+				DefaultInstanced.AddDefaulted_GetRef().InitializeAs<FTestStructSimpleNonZeroDefault>(); // Float=100.0f
+				DefaultInstanced.AddDefaulted_GetRef().InitializeAs<FTestStructSimpleNonZeroDefault>(); // Float=100.0f
+				DefaultInstanced.AddDefaulted_GetRef().InitializeAs<FTestStructSimple>();               // Float=0.0f
+				DefaultInstanced.AddDefaulted_GetRef().InitializeAs<FTestStructSimple>();               // Float=0.0f
+				DefaultContainer.Append(DefaultInstanced);
+			}
+
+			FInstancedStructContainer Container;
+			MakeContainer(Container);
+			AITEST_EQUAL(TEXT("Explicit: Should have 4 items before save"), Container.Num(), 4);
+
+			TArray<uint8> Memory;
+			FMemoryWriter Writer(Memory);
+			FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/false);
+			AITEST_TRUE(TEXT("Explicit: saving should succeed"), Container.Serialize(WriterProxy, FInstancedStructContainer::StaticStruct(), &DefaultContainer));
+
+			ScrambleItems(Container);
+
+			FMemoryReader Reader(Memory);
+			FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
+			AITEST_TRUE(TEXT("Explicit: loading should succeed"), Container.Serialize(ReaderProxy, FInstancedStructContainer::StaticStruct(), &DefaultContainer));
+
+			AITEST_EQUAL(TEXT("Explicit: Should have 4 items after load"), Container.Num(), 4);
+			AITEST_EQUAL(TEXT("Explicit: Item 0 Float should be restored to default 100.0f"), 100.0f, Container[0].Get<FTestStructSimpleNonZeroDefault>().Float);
+			AITEST_EQUAL(TEXT("Explicit: Item 1 Float should be restored to saved zero 0.0f"),   0.0f, Container[1].Get<FTestStructSimpleNonZeroDefault>().Float);
+			AITEST_EQUAL(TEXT("Explicit: Item 2 Float should be restored to default 0.0f"),      0.0f, Container[2].Get<FTestStructSimple>().Float);
+			AITEST_EQUAL(TEXT("Explicit: Item 3 Float should be restored to saved value 50.0f"), 50.0f, Container[3].Get<FTestStructSimple>().Float);
+		}
+
+		// --- Pass 2: nullptr DefaultsStruct and nullptr Defaults ---
+		// The serializer falls back to a temporary C++ default instance per item, so results
+		// are identical to Pass 1 because the explicit defaults above equal the C++ defaults.
+		{
+			FInstancedStructContainer Container;
+			MakeContainer(Container);
+			AITEST_EQUAL(TEXT("Nullptr: Should have 4 items before save"), Container.Num(), 4);
+
+			TArray<uint8> Memory;
+			FMemoryWriter Writer(Memory);
+			FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/false);
+			AITEST_TRUE(TEXT("Nullptr: saving should succeed"), Container.Serialize(WriterProxy, nullptr, nullptr));
+
+			ScrambleItems(Container);
+
+			FMemoryReader Reader(Memory);
+			FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
+			AITEST_TRUE(TEXT("Nullptr: loading should succeed"), Container.Serialize(ReaderProxy, nullptr, nullptr));
+
+			AITEST_EQUAL(TEXT("Nullptr: Should have 4 items after load"), Container.Num(), 4);
+			AITEST_EQUAL(TEXT("Nullptr: Item 0 Float should be restored to C++ default 100.0f"), 100.0f, Container[0].Get<FTestStructSimpleNonZeroDefault>().Float);
+			AITEST_EQUAL(TEXT("Nullptr: Item 1 Float should be restored to saved zero 0.0f"),      0.0f, Container[1].Get<FTestStructSimpleNonZeroDefault>().Float);
+			AITEST_EQUAL(TEXT("Nullptr: Item 2 Float should be restored to C++ default 0.0f"),     0.0f, Container[2].Get<FTestStructSimple>().Float);
+			AITEST_EQUAL(TEXT("Nullptr: Item 3 Float should be restored to saved value 50.0f"),   50.0f, Container[3].Get<FTestStructSimple>().Float);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FTest_SerializeInstancedStructContainerWithDefaults, "System.StructUtils.InstancedStructContainer.SerializeWithDefaults");
+
 } // FInstancedStructContainerTest
 
 #undef LOCTEXT_NAMESPACE

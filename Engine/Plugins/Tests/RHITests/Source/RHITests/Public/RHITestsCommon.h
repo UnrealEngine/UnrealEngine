@@ -9,7 +9,8 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogRHIUnitTestCommandlet, Log, All);
 
-#define RUN_TEST(x) do { bool Ret = x; bResult = bResult && Ret; } while (false)
+bool ShouldRunRHITest(const TCHAR* Name);
+#define RUN_TEST(x) do { if (ShouldRunRHITest(TEXT(#x))) { bool Ret = x; bResult = bResult && Ret; } } while (false)
 
 bool IsZeroMem(const void* Ptr, uint32 Size);
 

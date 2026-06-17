@@ -18,15 +18,15 @@ public:
 	bool bInternalReference = false;
 
 	// File to use as the reference
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options", meta = (EditCondition = "!bInternalReference"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options", meta = (EditCondition = "!bInternalReference", EditConditionHides))
 	FFilePath TargetFile;
 
 	// Use the default prim of the target stage as the referenced/payload prim
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options", meta = (EditCondition = "!bInternalReference", EditConditionHides))
 	bool bUseDefaultPrim = true;
 
 	// Use a specific prim of the target stage as the referenced/payload prim
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options", meta = (EditCondition = "!bUseDefaultPrim"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options", meta = (EditCondition = "!bUseDefaultPrim || bInternalReference"))
 	FString TargetPrimPath;
 
 	// Offset to apply to the referenced/payload prim's time sampled attributes

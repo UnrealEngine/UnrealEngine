@@ -58,7 +58,7 @@ static AssetType* MakeNewAsset(const FString& BaseAssetPath, const FString& Base
 		return NewObject<AssetType>(Package, *AssetName, RF_Public | RF_Standalone);	
 	}
 
-	UE_LOG(LogAnimation, Error, TEXT("Couldnt create file for package %s"), *AssetPath);
+	UE_LOGF(LogAnimation, Error, "Couldnt create file for package %ls", *AssetPath);
 
 	return nullptr;
 }

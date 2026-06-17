@@ -119,10 +119,10 @@ FCollisionStructureManager::NewSimplicial(
 
 		Simplicial->UpdateAccelerationStructures();
 
-		UE_LOG(LogChaos, Log, TEXT("NewSimplicial: InitialSize: %d, ImplicitExterior: %d, FullCopy: %d, FinalSize: %d"), IndicesArray.Num(), LSVCounter, (int32)bFullCopy, NumParticles);
+		UE_LOGF(LogChaos, Log, "NewSimplicial: InitialSize: %d, ImplicitExterior: %d, FullCopy: %d, FinalSize: %d", IndicesArray.Num(), LSVCounter, (int32)bFullCopy, NumParticles);
 		return Simplicial;
 	}
-	UE_LOG(LogChaos, Log, TEXT("NewSimplicial::Empty"));
+	UE_LOGF(LogChaos, Log, "NewSimplicial::Empty");
 	return Simplicial;
 }
 

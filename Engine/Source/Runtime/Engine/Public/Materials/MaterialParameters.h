@@ -11,6 +11,7 @@
 #include "MaterialParameters.generated.h"
 
 class FShaderKeyGenerator;
+class FXxHash64Builder;
 class UTexture;
 class UTextureCollection;
 class UCurveLinearColor;
@@ -462,9 +463,6 @@ struct FMaterialParameterMetadata
 	/** Description of the parameter, typically taken from the 'Desc' field of the parameter's UMaterialExpression */
 	FString Description;
 
-	/** Path to the asset (UMaterial or UMaterialFunction) that introduced this parameter */
-	FString AssetPath;
-
 	/** Name of the parameter's group */
 	FName Group;
 
@@ -509,7 +507,7 @@ struct FSubstrateCompilationConfig
 	FString GetShaderMapKeyString() const;
 	void Append(FShaderKeyGenerator& KeyGen) const;
 
-	void UpdateHash(FSHA1& Hasher) const;
+	void UpdateHash(FXxHash64Builder& Hasher) const;
 
 	void Serialize(FArchive& Ar);
 #endif

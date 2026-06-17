@@ -46,15 +46,6 @@ static FAutoConsoleVariableRef CVarCpuWaitForFence(
 	ECVF_RenderThreadSafe
 );
 
-//disabled by default in swapchain creation if the extension frame pacer is available
-int32 GVulkanCPURenderThreadFramePacer = 1;
-static FAutoConsoleVariableRef CVarVulkanCPURenderThreadFramePacer(
-	TEXT("r.Vulkan.CPURenderthreadFramePacer"),
-	GVulkanCPURenderThreadFramePacer,
-	TEXT("Whether to enable the simple Render thread CPU Framepacer for Vulkan"),
-	ECVF_RenderThreadSafe
-);
-
 int32 GVulkanCPURHIFramePacer = 1;
 static FAutoConsoleVariableRef CVarVulkanCPURHIFramePacer(
 	TEXT("r.Vulkan.CPURHIThreadFramePacer"),
@@ -164,8 +155,21 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 #define VERIFYVULKANSURFACERESULT(VkFunction) \
 	{\
 		const VkResult ScopedResult = VkFunction; \
-		if (ScopedResult == VK_ERROR_SURFACE_LOST_KHR) \
+		/* Bail gracefully on the recoverable surface-state errors: \
+		 *  - SURFACE_LOST_KHR: the surface backing has gone away. \
+		 *  - INITIALIZATION_FAILED: on Linux X11/XWayland a destroyed underlying window \
+		 *    surfaces here (driver-translated X11 BadWindow). \
+		 *  - NATIVE_WINDOW_IN_USE_KHR: another swapchain still holds the surface, or \
+		 *    another API holds the native window. Common during rapid popup churn on \
+		 *    XWayland when an old viewport's swapchain is still being torn down. \
+		 * Returning null lets the caller retry next frame; fatal handling kills the \
+		 * editor mid-Slate-popup. */ \
+		if (ScopedResult == VK_ERROR_SURFACE_LOST_KHR || \
+		    ScopedResult == VK_ERROR_INITIALIZATION_FAILED || \
+		    ScopedResult == VK_ERROR_NATIVE_WINDOW_IN_USE_KHR) \
 		{ \
+			UE_LOGF(LogVulkanRHI, Warning, "Swapchain surface bail (%ls) at %ls; returning null for caller retry.", \
+				VK_TYPE_TO_STRING(VkResult, ScopedResult), TEXT(#VkFunction)); \
 			DestroyRecreateInfo(); \
 			VulkanRHI::vkDestroySurfaceKHR(InInstance, Surface, VULKAN_CPU_ALLOCATOR); \
 			return nullptr; \
@@ -224,12 +228,8 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 	VERIFYVULKANSURFACERESULT(VulkanRHI::vkGetPhysicalDeviceSurfaceFormatsKHR(Device.GetPhysicalHandle(), Surface, &NumFormats, nullptr));
 	if (NumFormats == 0)
 	{
-		UE_LOG(LogVulkanRHI, Warning, TEXT("vkGetPhysicalDeviceSurfaceFormatsKHR returned 0 formats! Handling as surface lost."));
+		UE_LOGF(LogVulkanRHI, Warning, "vkGetPhysicalDeviceSurfaceFormatsKHR returned 0 formats! Handling as surface lost.");
 		VERIFYVULKANSURFACERESULT(VK_ERROR_SURFACE_LOST_KHR);
-	}
-	else if (InOutDesiredNumBackBuffers && (NumFormats < *InOutDesiredNumBackBuffers))
-	{
-		// UE_LOG(LogVulkanRHI, Warning, TEXT("vkGetPhysicalDeviceSurfaceFormatsKHR returned %u formats, expected %u!"), NumFormats, *InOutDesiredNumBackBuffers);
 	}
 
 	TArray<VkSurfaceFormatKHR> Formats;
@@ -258,7 +258,7 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 				RequestedColorSpace = VK_COLOR_SPACE_HDR10_ST2084_EXT;
 				break;
 			default:
-				UE_LOG(LogVulkanRHI, Warning, TEXT("Requested color format %d not supported in Vulkan, falling back to sRGB. Please check the value of r.HDR.Display.OutputDevice."), int(OutputDevice));
+				UE_LOGF(LogVulkanRHI, Warning, "Requested color format %d not supported in Vulkan, falling back to sRGB. Please check the value of r.HDR.Display.OutputDevice.", int(OutputDevice));
 				RequestedColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
 				break;
 			}
@@ -271,13 +271,8 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 	VkSurfaceFormatKHR CurrFormat;
 	FMemory::Memzero(CurrFormat);
 	{
-		if (InOutPixelFormat == PF_Unknown)
-		{
-			static const auto* CVarDefaultBackBufferPixelFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultBackBufferPixelFormat"));
-			InOutPixelFormat = CVarDefaultBackBufferPixelFormat ? EDefaultBackBufferPixelFormat::Convert2PixelFormat(EDefaultBackBufferPixelFormat::FromInt(CVarDefaultBackBufferPixelFormat->GetValueOnGameThread())) : PF_Unknown;
-		}
+		check(InOutPixelFormat != PF_Unknown);
 
-		if (InOutPixelFormat != PF_Unknown)
 		{
 			bool bFound = false;
 			if (GPixelFormats[InOutPixelFormat].Supported)
@@ -304,14 +299,14 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 					if (!GPixelFormatNotSupportedWarning.Contains(InOutPixelFormat))
 					{
 						GPixelFormatNotSupportedWarning.Add(InOutPixelFormat);
-						UE_LOG(LogVulkanRHI, Display, TEXT("Requested PixelFormat %d not supported by this swapchain! Falling back to supported swapchain format..."), (uint32)InOutPixelFormat);
+						UE_LOGF(LogVulkanRHI, Display, "Requested PixelFormat %d not supported by this swapchain! Falling back to supported swapchain format...", (uint32)InOutPixelFormat);
 					}
 					InOutPixelFormat = PF_Unknown;
 				}
 			}
 			else
 			{
-				UE_LOG(LogVulkanRHI, Warning, TEXT("Requested PixelFormat %d not supported by this Vulkan implementation!"), (uint32)InOutPixelFormat);
+				UE_LOGF(LogVulkanRHI, Warning, "Requested PixelFormat %d not supported by this Vulkan implementation!", (uint32)InOutPixelFormat);
 				InOutPixelFormat = PF_Unknown;
 			}
 		}
@@ -328,7 +323,7 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 					{
 						InOutPixelFormat = (EPixelFormat)PFIndex;
 						CurrFormat = Formats[Index];
-						UE_LOG(LogVulkanRHI, Verbose, TEXT("No swapchain format requested, picking up VulkanFormat %s"), VK_TYPE_TO_STRING(VkFormat, CurrFormat.format));
+						UE_LOGF(LogVulkanRHI, Verbose, "No swapchain format requested, picking up VulkanFormat %ls", VK_TYPE_TO_STRING(VkFormat, CurrFormat.format));
 						break;
 					}
 				}
@@ -342,7 +337,7 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 
 		if (InOutPixelFormat == PF_Unknown)
 		{
-			UE_LOG(LogVulkanRHI, Warning, TEXT("Can't find a proper pixel format for the swapchain, trying to pick up the first available"));
+			UE_LOGF(LogVulkanRHI, Warning, "Can't find a proper pixel format for the swapchain, trying to pick up the first available");
 			VkFormat PlatformFormat = UEToVkTextureFormat(InOutPixelFormat, false);
 			bool bSupported = false;
 			for (int32 Index = 0; Index < Formats.Num(); ++Index)
@@ -377,13 +372,13 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 			{
 				Msg += TEXT(")");
 			}
-			UE_LOG(LogVulkanRHI, Fatal, TEXT("Unable to find a pixel format for the swapchain; swapchain returned %d Vulkan formats %s"), Formats.Num(), *Msg);
+			UE_LOGF(LogVulkanRHI, Fatal, "Unable to find a pixel format for the swapchain; swapchain returned %d Vulkan formats %ls", Formats.Num(), *Msg);
 		}
 	}
 
 	if (CurrFormat.colorSpace != RequestedColorSpace)
 	{
-		UE_LOG(LogVulkanRHI, Warning, TEXT("Requested color format %d not supported by this Vulkan implementation, falling back to %d. Please check the value of r.HDR.Display.OutputDevice."), (int32)RequestedColorSpace, (int32)CurrFormat.colorSpace);
+		UE_LOGF(LogVulkanRHI, Warning, "Requested color format %d not supported by this Vulkan implementation, falling back to %d. Please check the value of r.HDR.Display.OutputDevice.", (int32)RequestedColorSpace, (int32)CurrFormat.colorSpace);
 	}
 
 	VkFormat PlatformFormat = UEToVkTextureFormat(InOutPixelFormat, false);
@@ -405,7 +400,7 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 		FoundPresentModes.AddZeroed(NumFoundPresentModes);
 		VERIFYVULKANSURFACERESULT(VulkanRHI::vkGetPhysicalDeviceSurfacePresentModesKHR(Device.GetPhysicalHandle(), Surface, &NumFoundPresentModes, FoundPresentModes.GetData()));
 
-		UE_CLOG(bFirstTimeLog, LogVulkanRHI, Display, TEXT("Found %d Surface present modes:"), NumFoundPresentModes);
+		UE_CLOGF(bFirstTimeLog, LogVulkanRHI, Display, "Found %d Surface present modes:", NumFoundPresentModes);
 
 		bool bFoundPresentModeMailbox = false;
 		bool bFoundPresentModeImmediate = false;
@@ -417,21 +412,21 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 			{
 			case VK_PRESENT_MODE_MAILBOX_KHR:
 				bFoundPresentModeMailbox = true;
-				UE_CLOG(bFirstTimeLog, LogVulkanRHI, Display, TEXT("- VK_PRESENT_MODE_MAILBOX_KHR (%d)"), (int32)VK_PRESENT_MODE_MAILBOX_KHR);
+				UE_CLOGF(bFirstTimeLog, LogVulkanRHI, Display, "- VK_PRESENT_MODE_MAILBOX_KHR (%d)", (int32)VK_PRESENT_MODE_MAILBOX_KHR);
 				break;
 			case VK_PRESENT_MODE_IMMEDIATE_KHR:
 				bFoundPresentModeImmediate = true;
-				UE_CLOG(bFirstTimeLog, LogVulkanRHI, Display, TEXT("- VK_PRESENT_MODE_IMMEDIATE_KHR (%d)"), (int32)VK_PRESENT_MODE_IMMEDIATE_KHR);
+				UE_CLOGF(bFirstTimeLog, LogVulkanRHI, Display, "- VK_PRESENT_MODE_IMMEDIATE_KHR (%d)", (int32)VK_PRESENT_MODE_IMMEDIATE_KHR);
 				break;
 			case VK_PRESENT_MODE_FIFO_KHR:
 				bFoundPresentModeFIFO = true;
-				UE_CLOG(bFirstTimeLog, LogVulkanRHI, Display, TEXT("- VK_PRESENT_MODE_FIFO_KHR (%d)"), (int32)VK_PRESENT_MODE_FIFO_KHR);
+				UE_CLOGF(bFirstTimeLog, LogVulkanRHI, Display, "- VK_PRESENT_MODE_FIFO_KHR (%d)", (int32)VK_PRESENT_MODE_FIFO_KHR);
 				break;
 			case VK_PRESENT_MODE_FIFO_RELAXED_KHR:
-				UE_CLOG(bFirstTimeLog, LogVulkanRHI, Display, TEXT("- VK_PRESENT_MODE_FIFO_RELAXED_KHR (%d)"), (int32)VK_PRESENT_MODE_FIFO_RELAXED_KHR);
+				UE_CLOGF(bFirstTimeLog, LogVulkanRHI, Display, "- VK_PRESENT_MODE_FIFO_RELAXED_KHR (%d)", (int32)VK_PRESENT_MODE_FIFO_RELAXED_KHR);
 				break;
 			default:
-				UE_CLOG(bFirstTimeLog, LogVulkanRHI, Display, TEXT("- VkPresentModeKHR %d"), (int32)FoundPresentModes[i]);
+				UE_CLOGF(bFirstTimeLog, LogVulkanRHI, Display, "- VkPresentModeKHR %d", (int32)FoundPresentModes[i]);
 				break;
 			}
 		}
@@ -469,7 +464,7 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 
 			if (!bRequestSuccessful)
 			{
-				UE_CLOG(bFirstTimeLog, LogVulkanRHI, Warning, TEXT("Requested PresentMode (%d) is not handled or available, ignoring..."), RequestedPresentMode);
+				UE_CLOGF(bFirstTimeLog, LogVulkanRHI, Warning, "Requested PresentMode (%d) is not handled or available, ignoring...", RequestedPresentMode);
 				RequestedPresentMode = -1;
 			}
 		}
@@ -493,12 +488,12 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 			}
 			else
 			{
-				UE_LOG(LogVulkanRHI, Warning, TEXT("Couldn't find desired PresentMode! Using %s"), VK_TYPE_TO_STRING(VkPresentModeKHR, FoundPresentModes[0]));
+				UE_LOGF(LogVulkanRHI, Warning, "Couldn't find desired PresentMode! Using %ls", VK_TYPE_TO_STRING(VkPresentModeKHR, FoundPresentModes[0]));
 				PresentMode = FoundPresentModes[0];
 			}
 		}
 
-		UE_CLOG(bFirstTimeLog, LogVulkanRHI, Display, TEXT("Selected VkPresentModeKHR mode %s"), VK_TYPE_TO_STRING(VkPresentModeKHR, PresentMode));
+		UE_CLOGF(bFirstTimeLog, LogVulkanRHI, Display, "Selected VkPresentModeKHR mode %ls", VK_TYPE_TO_STRING(VkPresentModeKHR, PresentMode));
 		bFirstTimeLog = false;
 	}
 
@@ -520,6 +515,12 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 	}
 
 	// 0 means no limit, so use the requested number
+	if (((*InOutDesiredNumBackBuffers) < SurfProperties.minImageCount) || 
+		((SurfProperties.maxImageCount > 0) && ((*InOutDesiredNumBackBuffers) > SurfProperties.maxImageCount)))
+	{
+		UE_LOGF(LogVulkanRHI, Warning, "VkSurfaceCapabilitiesKHR returned [%u,%u] image count, requested %u", 
+			SurfProperties.minImageCount, SurfProperties.maxImageCount, *InOutDesiredNumBackBuffers);
+	}
 	const uint32 DesiredNumBuffers = SurfProperties.maxImageCount > 0 ? FMath::Clamp(*InOutDesiredNumBackBuffers, SurfProperties.minImageCount, SurfProperties.maxImageCount) : *InOutDesiredNumBackBuffers;
 
 	const uint32 SizeX = FVulkanPlatform::SupportsQuerySurfaceProperties() ? (SurfProperties.currentExtent.width == 0xFFFFFFFF ? Width : SurfProperties.currentExtent.width) : Width;
@@ -565,7 +566,7 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 	static bool bPrintSwapchainCreationInfo = true;
 	if (bPrintSwapchainCreationInfo)
 	{
-		UE_LOG(LogVulkanRHI, Log, TEXT("Creating new VK swapchain with %s, %s, %s, num images %d"),
+		UE_LOGF(LogVulkanRHI, Log, "Creating new VK swapchain with %ls, %ls, %ls, num images %d",
 			VK_TYPE_TO_STRING(VkPresentModeKHR, SwapChainInfo.presentMode), VK_TYPE_TO_STRING(VkFormat, SwapChainInfo.imageFormat),
 			VK_TYPE_TO_STRING(VkColorSpaceKHR, SwapChainInfo.imageColorSpace), static_cast<uint32>(SwapChainInfo.minImageCount));
 #if WITH_EDITOR
@@ -603,7 +604,7 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 	if (Device.GetOptionalExtensions().HasEXTFullscreenExclusive && Result == VK_ERROR_INITIALIZATION_FAILED)
 	{
 		// Unlink fullscreen
-		UE_LOG(LogVulkanRHI, Warning, TEXT("Create swapchain failed with Initialization error; removing FullScreen extension..."));
+		UE_LOGF(LogVulkanRHI, Warning, "Create swapchain failed with Initialization error; removing FullScreen extension...");
 		SwapChainInfo.pNext = FullScreenInfo.pNext;
 		Result = FVulkanPlatform::CreateSwapchainKHR(WindowContext, Device.GetPhysicalHandle(), Device.GetHandle(), &SwapChainInfo, VULKAN_CPU_ALLOCATOR, &SwapChain);
 	}
@@ -699,7 +700,7 @@ void FVulkanSwapChain::Destroy(FVulkanSwapChainRecreateInfo* RecreateInfo)
 	Surface = VK_NULL_HANDLE;
 }
 
-int32 FVulkanSwapChain::AcquireImageIndex(FVulkanSemaphore** OutSemaphore)
+int32 FVulkanSwapChain::AcquireImageIndex(TRefCountPtr<FVulkanSemaphore>* OutSemaphore)
 {
 	check(CurrentImageIndex == -1);
 
@@ -746,7 +747,10 @@ int32 FVulkanSwapChain::AcquireImageIndex(FVulkanSemaphore** OutSemaphore)
 	}
 
 	++NumAcquireCalls;
-	*OutSemaphore = ImageAcquiredSemaphore[SemaphoreIndex];
+	if (OutSemaphore)
+	{
+		*OutSemaphore = ImageAcquiredSemaphore[SemaphoreIndex];
+	}
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
 	if (Result == VK_ERROR_VALIDATION_FAILED_EXT)
@@ -754,7 +758,7 @@ int32 FVulkanSwapChain::AcquireImageIndex(FVulkanSemaphore** OutSemaphore)
 		extern TAutoConsoleVariable<int32> GValidationCvar;
 		if (GValidationCvar.GetValueOnRenderThread() == 0)
 		{
-			UE_LOG(LogVulkanRHI, Fatal, TEXT("vkAcquireNextImageKHR failed with Validation error. Try running with r.Vulkan.EnableValidation=1 to get information from the driver"));
+			UE_LOGF(LogVulkanRHI, Fatal, "vkAcquireNextImageKHR failed with Validation error. Try running with r.Vulkan.EnableValidation=1 to get information from the driver");
 		}
 	}
 	else
@@ -772,53 +776,6 @@ int32 FVulkanSwapChain::AcquireImageIndex(FVulkanSemaphore** OutSemaphore)
 	}
 #endif
 	return CurrentImageIndex;
-}
-
-void FVulkanSwapChain::RenderThreadPacing()
-{
-	check(IsInRenderingThread());
-	const int32 SyncInterval = (LockToVsync || GVulkanForcePacingWithoutVSync) ? RHIGetSyncInterval() : 0;
-
-	//very naive CPU side frame pacer.
-	if (GVulkanCPURenderThreadFramePacer && SyncInterval > 0)
-	{
-		double NowCPUTime = FPlatformTime::Seconds();
-		double DeltaCPUPresentTimeMS = (NowCPUTime - RTPacingPreviousFrameCPUTime) * 1000.0;
-
-
-		double TargetIntervalWithEpsilonMS = (double)SyncInterval * (1.0 / 60.0) * 1000.0;
-		const double IntervalThresholdMS = TargetIntervalWithEpsilonMS * 0.1;
-
-		RTPacingSampledDeltaTimeMS += DeltaCPUPresentTimeMS; RTPacingSampleCount++;
-
-		double SampledDeltaMS = (RTPacingSampledDeltaTimeMS / (double)RTPacingSampleCount) + IntervalThresholdMS;
-
-		if (RTPacingSampleCount > 1000)
-		{
-			RTPacingSampledDeltaTimeMS = SampledDeltaMS;
-			RTPacingSampleCount = 1;
-		}
-
-		if (SampledDeltaMS < (TargetIntervalWithEpsilonMS))
-		{
-			FRenderThreadIdleScope IdleScope(ERenderThreadIdleTypes::WaitingForGPUPresent);
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_StallForEmulatedSyncInterval);
-
-			FPlatformProcess::SleepNoStats((TargetIntervalWithEpsilonMS - SampledDeltaMS) * 0.001f);
-			if (GPrintVulkanVsyncDebug)
-			{
-				UE_LOG(LogVulkanRHI, Log, TEXT("CPU RT delta: %f, TargetWEps: %f, sleepTime: %f "), SampledDeltaMS, TargetIntervalWithEpsilonMS, TargetIntervalWithEpsilonMS - DeltaCPUPresentTimeMS);
-			}
-		}
-		else
-		{
-			if (GPrintVulkanVsyncDebug)
-			{
-				UE_LOG(LogVulkanRHI, Log, TEXT("CPU RT delta: %f"), DeltaCPUPresentTimeMS);
-			}
-		}
-		RTPacingPreviousFrameCPUTime = NowCPUTime;
-	}
 }
 
 FVulkanSwapChain::EStatus FVulkanSwapChain::Present(FVulkanQueue* PresentQueue, FVulkanSemaphore* BackBufferRenderingDoneSemaphore)
@@ -865,14 +822,14 @@ FVulkanSwapChain::EStatus FVulkanSwapChain::Present(FVulkanQueue* PresentQueue, 
 				FPlatformProcess::SleepNoStats(static_cast<float>(TimeToSleep));
 				if (GPrintVulkanVsyncDebug)
 				{
-					UE_LOG(LogVulkanRHI, Log, TEXT("CurrentID: %i, CPU TimeToSleep: %f, TargetWEps: %f"), PresentID, TimeToSleep * 1000.0, TargetIntervalWithEpsilon * 1000.0);
+					UE_LOGF(LogVulkanRHI, Log, "CurrentID: %i, CPU TimeToSleep: %f, TargetWEps: %f", PresentID, TimeToSleep * 1000.0, TargetIntervalWithEpsilon * 1000.0);
 				}
 			}
 			else
 			{
 				if (GPrintVulkanVsyncDebug)
 				{
-					UE_LOG(LogVulkanRHI, Log, TEXT("CurrentID: %i, CPU TimeToSleep: %f"), PresentID, TimeToSleep * 1000.0);
+					UE_LOGF(LogVulkanRHI, Log, "CurrentID: %i, CPU TimeToSleep: %f", PresentID, TimeToSleep * 1000.0);
 				}
 			}
 			NextPresentTargetTime = FMath::Max(NextPresentTargetTime + TargetIntervalWithEpsilon, NowCPUTime);
@@ -928,7 +885,7 @@ void FVulkanDevice::SetupPresentQueue(VkSurfaceKHR Surface)
 			VERIFYVULKANRESULT(VulkanRHI::vkGetPhysicalDeviceSurfaceSupportKHR(PhysicalDevice, FamilyIndex, Surface, &bSupportsPresent));
 			if (bSupportsPresent)
 			{
-				UE_LOG(LogVulkanRHI, Display, TEXT("Queue Family %d: Supports Present"), FamilyIndex);
+				UE_LOGF(LogVulkanRHI, Display, "Queue Family %d: Supports Present", FamilyIndex);
 			}
 			return (bSupportsPresent == VK_TRUE);
 		};

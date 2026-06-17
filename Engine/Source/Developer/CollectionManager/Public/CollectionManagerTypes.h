@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/EnumRange.h"
 #include "UObject/SoftObjectPath.h"
 #include "ISourceControlState.h"
 
@@ -190,6 +191,8 @@ struct ECollectionShareType
 	}
 };
 
+ENUM_RANGE_BY_COUNT(ECollectionShareType::Type, ECollectionShareType::CST_All);
+
 /** Controls how the collections manager will recurse when performing work against a given collection */
 struct ECollectionRecursionFlags
 {
@@ -310,7 +313,7 @@ struct FCollectionStatusInfo
 class ICollectionRedirectorFollower
 {
 public:
-	virtual ~ICollectionRedirectorFollower() {}
+	virtual ~ICollectionRedirectorFollower() = default;
 
 	/** Given an object path, will see if it needs to follow any redirectors, and if so, will populate OutNewObjectPath with the new name and return true */
 	virtual bool FixupObject(const FSoftObjectPath& InObjectPath, FSoftObjectPath& OutNewObjectPath) = 0;

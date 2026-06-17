@@ -29,10 +29,15 @@ namespace UE::DerivedData { class IRequestOwner; }
 namespace UE::DerivedData { struct FBuildKey; }
 namespace UE::DerivedData { struct FValueId; }
 
-namespace UE::DerivedData::Private
+namespace UE::DerivedData
 {
 
 DECLARE_LOG_CATEGORY_EXTERN(LogDerivedDataBuild, Log, All);
+
+} // UE::DerivedData
+
+namespace UE::DerivedData::Private
+{
 
 // Implemented in DerivedDataBuild.cpp
 IBuild* CreateBuild(ICache* Cache);

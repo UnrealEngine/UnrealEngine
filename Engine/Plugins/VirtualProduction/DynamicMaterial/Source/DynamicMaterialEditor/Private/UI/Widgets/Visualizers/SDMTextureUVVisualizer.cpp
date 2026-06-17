@@ -1041,7 +1041,7 @@ void SDMTextureUVVisualizer::SetScrubbingMode(EScrubbingMode InMode, EHandleAxis
 		case EScrubbingMode::Offset:
 			ValueStart = GetOffset();
 			TextureProperty = UDMTextureUV::StaticClass()->FindPropertyByName(UDMTextureUV::NAME_Offset);
-			UE_LOG(LogDynamicMaterialEditor, Verbose, TEXT("Started Offset mode"));
+			UE_LOGF(LogDynamicMaterialEditor, Verbose, "Started Offset mode");
 			break;
 
 		case EScrubbingMode::Rotation:
@@ -1054,20 +1054,20 @@ void SDMTextureUVVisualizer::SetScrubbingMode(EScrubbingMode InMode, EHandleAxis
 
 			TextureProperty = UDMTextureUV::StaticClass()->FindPropertyByName(UDMTextureUV::NAME_Rotation);
 
-			UE_LOG(LogDynamicMaterialEditor, Verbose, TEXT("Started Rotation mode"));
+			UE_LOGF(LogDynamicMaterialEditor, Verbose, "Started Rotation mode");
 			break;
 		}
 
 		case EScrubbingMode::Tiling:
 			ValueStart = GetTiling();
 			TextureProperty = UDMTextureUV::StaticClass()->FindPropertyByName(UDMTextureUV::NAME_Tiling);
-			UE_LOG(LogDynamicMaterialEditor, Verbose, TEXT("Started Tiling mode"));
+			UE_LOGF(LogDynamicMaterialEditor, Verbose, "Started Tiling mode");
 			break;
 
 		case EScrubbingMode::Pivot:
 			ValueStart = GetPivot();
 			TextureProperty = UDMTextureUV::StaticClass()->FindPropertyByName(UDMTextureUV::NAME_Pivot);
-			UE_LOG(LogDynamicMaterialEditor, Verbose, TEXT("Started Pivot mode"));
+			UE_LOGF(LogDynamicMaterialEditor, Verbose, "Started Pivot mode");
 			break;
 
 		default:

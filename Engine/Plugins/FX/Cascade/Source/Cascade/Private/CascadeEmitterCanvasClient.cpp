@@ -1918,7 +1918,7 @@ TSharedRef<SWidget> FCascadeEmitterCanvasClient::BuildMenuWidgetModule()
 				{
 					// See if there is a seeded version of this module...
 					FString ClassName = SelectedModule->GetClass()->GetName();
-					UE_LOG(LogCascade, Log, TEXT("Non-seeded module %s"), *ClassName);
+					UE_LOGF(LogCascade, Log, "Non-seeded module %ls", *ClassName);
 					// This only works if the seeded version is names <ClassName>_Seeded!!!!
 					FString SeededClassName = ClassName + TEXT("_Seeded");
 					if (UClass::TryFindTypeSlow<UClass>(SeededClassName) != nullptr)

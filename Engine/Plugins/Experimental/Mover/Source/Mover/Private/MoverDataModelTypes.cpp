@@ -96,7 +96,7 @@ void FCharacterDefaultInputs::ToString(FAnsiStringBuilderBase& Out) const
 {
 	Super::ToString(Out);
 
-	Out.Appendf("MoveInput: %s (Type %i)\n", TCHAR_TO_ANSI(*MoveInput.ToCompactString()), MoveInputType);
+	Out.Appendf("MoveInput: %s (Type %u)\n", TCHAR_TO_ANSI(*MoveInput.ToCompactString()), uint32{EnumToUnderlyingType(MoveInputType)});
 	Out.Appendf("OrientationIntent: X=%.2f Y=%.2f Z=%.2f\n", OrientationIntent.X, OrientationIntent.Y, OrientationIntent.Z);
 	Out.Appendf("ControlRotation: P=%.2f Y=%.2f R=%.2f\n", ControlRotation.Pitch, ControlRotation.Yaw, ControlRotation.Roll);
 	Out.Appendf("SuggestedMovementMode: %s\n", TCHAR_TO_ANSI(*SuggestedMovementMode.ToString()));
@@ -123,23 +123,59 @@ void FCharacterDefaultInputs::Interpolate(const FMoverDataStructBase& From, cons
 {
 	const FCharacterDefaultInputs& TypedFrom = static_cast<const FCharacterDefaultInputs&>(From);
 	const FCharacterDefaultInputs& TypedTo = static_cast<const FCharacterDefaultInputs&>(To);
-	
-	// Note, this ignores movement base as this is not used by the physics mover
-	const FCharacterDefaultInputs* ClosestInputs = Pct < 0.5f ? &TypedFrom : &TypedTo;
-	bIsJumpJustPressed = ClosestInputs->bIsJumpJustPressed;
+
+	const FCharacterDefaultInputs* ClosestInputs = Pct + UE_SMALL_NUMBER < 0.5f ? &TypedFrom : &TypedTo;
+
+	// Set bIsJumpJustPressed if previous input was not jumping while next input is jumping but not just pressed (just pressed needs to have happened between the two inputs)
+	bIsJumpJustPressed = (!TypedFrom.bIsJumpJustPressed && !TypedFrom.bIsJumpPressed) && (!ClosestInputs->bIsJumpJustPressed && ClosestInputs->bIsJumpPressed);
 	bIsJumpPressed = ClosestInputs->bIsJumpPressed;
+
+	// Note, this ignores movement base as this is not used by the physics mover
 	SuggestedMovementMode = ClosestInputs->SuggestedMovementMode;
 
 	SetMoveInput(ClosestInputs->GetMoveInputType(), FMath::Lerp(TypedFrom.GetMoveInput(), TypedTo.GetMoveInput(), Pct));
-	OrientationIntent = FMath::Lerp(TypedFrom.OrientationIntent, TypedTo.OrientationIntent, Pct);
-	ControlRotation = FMath::Lerp(TypedFrom.ControlRotation, TypedTo.ControlRotation, Pct);
+
+	// Slerp facing direction; preserve zero-vector "no intent" sentinel
+	if (!TypedFrom.OrientationIntent.IsNearlyZero() && !TypedTo.OrientationIntent.IsNearlyZero())
+	{
+		OrientationIntent = FQuat::Slerp(TypedFrom.OrientationIntent.ToOrientationQuat(), TypedTo.OrientationIntent.ToOrientationQuat(), Pct).GetForwardVector();
+	}
+	else
+	{
+		OrientationIntent = ClosestInputs->OrientationIntent;
+	}
+
+	ControlRotation = FQuat::Slerp(TypedFrom.ControlRotation.Quaternion(), TypedTo.ControlRotation.Quaternion(), Pct).Rotator();
 }
 
 void FCharacterDefaultInputs::Merge(const FMoverDataStructBase& From)
 {
 	const FCharacterDefaultInputs& TypedFrom = static_cast<const FCharacterDefaultInputs&>(From);
+
+	// Booleans: additive (true if either frame had it true)
 	bIsJumpJustPressed |= TypedFrom.bIsJumpJustPressed;
 	bIsJumpPressed |= TypedFrom.bIsJumpPressed;
+
+	// Vectors/rotators: average adjacent frames (*this is newer, TypedFrom is older)
+	if (GetMoveInputType() == TypedFrom.GetMoveInputType())
+	{
+		SetMoveInput(GetMoveInputType(), (GetMoveInput() + TypedFrom.GetMoveInput()) * 0.5);
+	}
+	// else: input types differ, keep the MoveInput from *this (newer)
+
+	// Slerp facing direction; keep *this if either frame has the zero "no intent" sentinel
+	if (!OrientationIntent.IsNearlyZero() && !TypedFrom.OrientationIntent.IsNearlyZero())
+	{
+		OrientationIntent = FQuat::Slerp(OrientationIntent.ToOrientationQuat(), TypedFrom.OrientationIntent.ToOrientationQuat(), 0.5f).GetForwardVector();
+	}
+
+	// Slerp so opposite yaws don't cancel like component-wise FRotator lerp does
+	ControlRotation = FQuat::Slerp(ControlRotation.Quaternion(), TypedFrom.ControlRotation.Quaternion(), 0.5f).Rotator();
+
+	// Discrete values: *this is the newer/accumulated frame, keep existing values unchanged.
+	// bUsingMovementBase, MovementBase, MovementBaseBoneName, SuggestedMovementMode - all kept from *this.
+	// Note: bUsingMovementBase is discrete (current state), not additive. OR-ing it can produce
+	// bUsingMovementBase=true with a null MovementBase when the newer frame left the base.
 }
 
 static float CharacterDefaultInputsDecayAmountMultiplier = 1.f;
@@ -153,9 +189,6 @@ void FCharacterDefaultInputs::Decay(float DecayAmount)
 	DecayAmount *= CharacterDefaultInputsDecayAmountMultiplier;
 
 	MoveInput *= (1.0f - DecayAmount);
-
-	// Single use inputs
-	bIsJumpJustPressed = FMath::IsNearlyZero(DecayAmount) ? bIsJumpJustPressed : false;
 }
 
 // FMoverDefaultSyncState //////////////////////////////////////////////////////////////
@@ -192,6 +225,7 @@ bool FMoverDefaultSyncState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& 
 	else if (Ar.IsLoading())
 	{
 		MovementBase = nullptr;
+		MovementBaseBoneName = NAME_None;
 	}
 
 	bOutSuccess = true;
@@ -330,7 +364,7 @@ void FMoverDefaultSyncState::SetTransforms_WorldSpace(FVector WorldLocation, FRo
 	{
 		if (Base)
 		{
-			UE_LOG(LogMover, Warning, TEXT("Failed to set base as %s. Falling back to world space movement"), *GetNameSafe(Base->GetOwner()));
+			UE_LOGF(LogMover, Warning, "Failed to set base as %ls. Falling back to world space movement", *GetNameSafe(Base->GetOwner()));
 		}
 
 		Location = WorldLocation;
@@ -520,4 +554,49 @@ FVector UMoverDataModelBlueprintLibrary::GetAngularVelocityDegreesFromSyncState(
 FRotator UMoverDataModelBlueprintLibrary::GetOrientationFromSyncState(const FMoverDefaultSyncState& SyncState)
 {
 	return SyncState.GetOrientation_WorldSpace();
+}
+
+
+//////////////////////////////////////////////////////////////////////////
+// FMoverAIInputs
+
+FMoverDataStructBase* FMoverAIInputs::Clone() const
+{
+	FMoverAIInputs* CopyPtr = new FMoverAIInputs(*this);
+	return CopyPtr;
+}
+
+bool FMoverAIInputs::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+{
+	Super::NetSerialize(Ar, Map, bOutSuccess);
+
+	Ar << RVOVelocityDelta;
+
+	bOutSuccess = true;
+	return true;
+}
+
+void FMoverAIInputs::ToString(FAnsiStringBuilderBase& Out) const
+{
+	Super::ToString(Out);
+
+	Out.Appendf("ROVVelDelta: X=%.2f Y=%.2f Z=%.2f\n", RVOVelocityDelta.X, RVOVelocityDelta.Y, RVOVelocityDelta.Z);
+}
+
+bool FMoverAIInputs::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
+{
+	const FMoverAIInputs& TypedAuthority = static_cast<const FMoverAIInputs&>(AuthorityState);
+	return TypedAuthority.RVOVelocityDelta != RVOVelocityDelta;
+}
+
+void FMoverAIInputs::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
+{
+	const FMoverAIInputs& TypedFrom = static_cast<const FMoverAIInputs&>(From);
+	const FMoverAIInputs& TypedTo = static_cast<const FMoverAIInputs&>(To);
+
+	RVOVelocityDelta = FMath::Lerp(TypedFrom.RVOVelocityDelta, TypedTo.RVOVelocityDelta, Pct);
+}
+
+void FMoverAIInputs::Merge(const FMoverDataStructBase& From)
+{
 }

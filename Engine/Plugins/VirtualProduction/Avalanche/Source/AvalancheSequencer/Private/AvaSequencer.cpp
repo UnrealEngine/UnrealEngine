@@ -1429,8 +1429,7 @@ UObject* FAvaSequencer::FindObjectToPossess(UObject* InParentObject, const FMovi
 	// If nothing was found via StaticFindObject, there is the possibility this is a nested subobject that just happens
 	// to be under the Parent Object (e.g. an Actor) to avoid nesting in outliner or limitations of how the sequence resolves bindings
 	TArray<UObject*> Objects;
-	constexpr bool bIncludeNestedObjects = true;
-	GetObjectsWithOuter(InParentObject, Objects, bIncludeNestedObjects);
+	GetObjectsWithOuter(InParentObject, Objects, EGetObjectsFlags::IncludeNestedObjects);
 
 	for (UObject* Object : Objects)
 	{
@@ -1618,8 +1617,8 @@ bool FAvaSequencer::FixPossessable(UAvaSequence& InSequence
 	{
 		if (!FixPossessable(InSequence, *PossessableParent, InPlaybackContext, InOutProcessedPossessables))
 		{
-			UE_LOG(LogAvaSequencer, Warning
-				, TEXT("Parent '%s' of Possessable '%s' could not be fixed.")
+			UE_LOGF(LogAvaSequencer, Warning
+				, "Parent '%ls' of Possessable '%ls' could not be fixed."
 				, *PossessableParent->GetName()
 				, *InPossessable.GetName());
 			return false;
@@ -1719,8 +1718,8 @@ void FAvaSequencer::FixBindingHierarchy()
 			// Parent Guid must be valid, as it was created in pass #1 if missing
 			if (!ParentGuid.IsValid())
 			{
-				UE_LOG(LogAvaSequencer, Error
-					, TEXT("Could not create handle to parent object %s for Possessable %s (GUID: %s)")
+				UE_LOGF(LogAvaSequencer, Error
+					, "Could not create handle to parent object %ls for Possessable %ls (GUID: %ls)"
 					, *InParentObject.GetName()
 					, *InPossessable.GetName()
 					, *InPossessable.GetGuid().ToString());
@@ -1940,8 +1939,10 @@ void FAvaSequencer::OnEditorSelectionChanged(const FAvaEditorSelection& InEditor
 	// Scroll Selected Node to View
 	if (TSharedPtr<SOutlinerView> OutlinerView = GetOutlinerView())
 	{
-		for (const TViewModelPtr<FViewModel>& SelectedNode : Sequencer->GetViewModel()->GetSelection()->Outliner)
+		FOutlinerSelection& Outliner = Sequencer->GetViewModel()->GetSelection()->Outliner;
+		if (Outliner.Num() > 0)
 		{
+			TViewModelPtr<FViewModel> SelectedNode = Outliner.GetSelected().FindArbitraryElement()->Pin();
 			TSharedPtr<FViewModel> Parent = SelectedNode->GetParent();
 			while (Parent.IsValid())
 			{
@@ -1949,7 +1950,6 @@ void FAvaSequencer::OnEditorSelectionChanged(const FAvaEditorSelection& InEditor
 				Parent = Parent->GetParent();
 			}
 			OutlinerView->RequestScrollIntoView(UE::Sequencer::CastViewModel<IOutlinerExtension>(SelectedNode));
-			break;
 		}
 	}
 }
@@ -2209,7 +2209,7 @@ void FAvaSequencer::ExtendSidebarMarkedFramesMenu(FMenuBuilder& OutMenuBuilder)
 
 void FAvaSequencer::OnSequencerClosed(const TSharedRef<ISequencer> InSequencer)
 {
-	if (InSequencer != GetSequencerPtr())
+	if (InSequencer != SequencerWeak)
 	{
 		return;
 	}
@@ -2218,6 +2218,9 @@ void FAvaSequencer::OnSequencerClosed(const TSharedRef<ISequencer> InSequencer)
 	{
 		SequencerAction->OnSequencerClosed();
 	}
+
+	// Reset as the sequencer object might still remain valid, but FAvaSequencer should no longer link to that sequencer weak instance.
+	SequencerWeak.Reset();
 }
 
 const TArray<TWeakObjectPtr<UAvaSequence>>& FAvaSequencer::GetRootSequences() const

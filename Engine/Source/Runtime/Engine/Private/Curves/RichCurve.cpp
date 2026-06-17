@@ -613,21 +613,25 @@ void FeaturePointMethod(T& Function , float StartTime,  float EndTime, float Sta
 	float PrevTangent = StartValue - Function.Eval(StartTime-Mu);
 	EndTime += Mu;
 
-	for (float f = StartTime + Mu;f < EndTime; f += Mu)
+	// Make sure to try and keep our iteration floats within a similar range to avoid incrementing a large float with a small one leading
+	// to an infinite loop
+	const float RelativeEndTime = EndTime - StartTime;
+	for (float f = Mu; f < RelativeEndTime; f += Mu)
 	{
-		float Value		 = Function.Eval(f);
+		const float CurrentTime = StartTime + f;
+		float Value		 = Function.Eval(CurrentTime);
 
 		MaxV   = FMath::Max(Value, MaxV);
 		MinVal = FMath::Min(Value, MinVal);
 
 		float CurTangent = Value - PrevValue;
-		
+
 		//Change direction? Examine this area closer
 		if (FMath::Sign(CurTangent) != FMath::Sign(PrevTangent))
 		{
 			//feature point centered around the previous tangent
-			float FeaturePointTime = f-Mu*2.0f;
-			FeaturePointMethod(Function, FeaturePointTime, f, Function.Eval(FeaturePointTime), Mu*0.4f,Depth+1, MaxDepth, MaxV, MinVal);
+			float FeaturePointTime = CurrentTime-Mu*2.0f;
+			FeaturePointMethod(Function, FeaturePointTime, CurrentTime, Function.Eval(FeaturePointTime), Mu*0.4f,Depth+1, MaxDepth, MaxV, MinVal);
 		}
 
 		PrevTangent = CurTangent;
@@ -2078,37 +2082,45 @@ FORCEINLINE_DEBUGGABLE static float InterpEval(float InTime, const KeyTimeAdapte
 	// which it is most of the time
 	const ERichCurveCompressionFormat KeyInterpMode0 = KeyDataAdapter.GetKeyInterpMode(First - 1);
 	float InterpolatedValue;
-	if (Diff > 0.0f && KeyInterpMode0 != RCCF_Constant)
+	if (Diff > 0.0f)
 	{
 		const KeyDataHandle KeyValueHandle1 = KeyDataAdapter.GetKeyDataHandle(First);
 		const float KeyValue1 = KeyDataAdapter.GetKeyValue(KeyValueHandle1);
 
 		const float Alpha = (InTime - KeyTime0) / Diff;
-		const float P0 = KeyValue0;
-		const float P3 = KeyValue1;
 
-		if (KeyInterpMode0 == RCCF_Linear)
-		{
-			InterpolatedValue = FMath::Lerp(P0, P3, Alpha);
+		if (KeyInterpMode0 != RCCF_Constant)
+        {
+		    const float P0 = KeyValue0;
+		    const float P3 = KeyValue1;
+    
+		    if (KeyInterpMode0 == RCCF_Linear)
+		    {
+			    InterpolatedValue = FMath::Lerp(P0, P3, Alpha);
+		    }
+		    else if (IsItNotWeighted(KeyValueHandle0, KeyValueHandle1))
+		    {
+			    const float OneThird = 1.0f / 3.0f;
+			    const float ScaledDiff = Diff * OneThird;
+			    const float KeyLeaveTangent0 = KeyDataAdapter.GetKeyLeaveTangent(KeyValueHandle0);
+			    const float KeyArriveTangent1 = KeyDataAdapter.GetKeyArriveTangent(KeyValueHandle1);
+			    const float P1 = P0 + (KeyLeaveTangent0 * ScaledDiff);
+			    const float P2 = P3 - (KeyArriveTangent1 * ScaledDiff);
+    
+			    InterpolatedValue = UE::Curves::BezierInterp(P0, P1, P2, P3, Alpha);
+		    }
+		    else // it's weighted
+		    {
+			    return UE::Curves::WeightedEvalForTwoKeys(
+				    KeyValue0, KeyTime0, KeyDataAdapter.GetKeyLeaveTangent(KeyValueHandle0), KeyDataAdapter.GetKeyLeaveTangentWeight(KeyValueHandle0), KeyDataAdapter.GetKeyTangentWeightMode(First - 1),
+				    KeyValue1, KeyTime1, KeyDataAdapter.GetKeyArriveTangent(KeyValueHandle1), KeyDataAdapter.GetKeyArriveTangentWeight(KeyValueHandle1), KeyDataAdapter.GetKeyTangentWeightMode(First),
+				    InTime);
+		    }
 		}
-		else if (IsItNotWeighted(KeyValueHandle0, KeyValueHandle1))
-		{
-			const float OneThird = 1.0f / 3.0f;
-			const float ScaledDiff = Diff * OneThird;
-			const float KeyLeaveTangent0 = KeyDataAdapter.GetKeyLeaveTangent(KeyValueHandle0);
-			const float KeyArriveTangent1 = KeyDataAdapter.GetKeyArriveTangent(KeyValueHandle1);
-			const float P1 = P0 + (KeyLeaveTangent0 * ScaledDiff);
-			const float P2 = P3 - (KeyArriveTangent1 * ScaledDiff);
-
-			InterpolatedValue = UE::Curves::BezierInterp(P0, P1, P2, P3, Alpha);
-		}
-		else // it's weighted
-		{
-			return UE::Curves::WeightedEvalForTwoKeys(
-				KeyValue0, KeyTime0, KeyDataAdapter.GetKeyLeaveTangent(KeyValueHandle0), KeyDataAdapter.GetKeyLeaveTangentWeight(KeyValueHandle0), KeyDataAdapter.GetKeyTangentWeightMode(First - 1),
-				KeyValue1, KeyTime1, KeyDataAdapter.GetKeyArriveTangent(KeyValueHandle1), KeyDataAdapter.GetKeyArriveTangentWeight(KeyValueHandle1), KeyDataAdapter.GetKeyTangentWeightMode(First),
-				InTime);
-		}
+        else
+        {
+			InterpolatedValue = InTime < KeyTime1 ? KeyValue0 : KeyValue1;
+        }
 	}
 	else
 	{

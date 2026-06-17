@@ -83,9 +83,9 @@ bool FPCGStack::CreateStackFramePath(FString& OutString, const UPCGNode* InNode,
 					return false;
 				}
 
-				if (Object->IsA<UPCGComponent>())
+				if (Object->Implements<UPCGGraphExecutionSource>())
 				{
-					StringBuilder << TEXT("COMPONENT:") << Object->GetFullName();
+					StringBuilder << TEXT("EXECUTION SOURCE:") << Object->GetFullName();
 				}
 				else if (Object->IsA<UPCGGraph>())
 				{

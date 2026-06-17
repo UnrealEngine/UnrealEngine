@@ -132,7 +132,7 @@ void SAvaRundownChannelLayerStatusList::RefreshList()
 			// If we're not a combo page, just add our id to the layer request
 			if (!TemplatePage.IsComboTemplate())
 			{
-				//UE_LOG(LogAvaRundown, Verbose, TEXT("Non-Template page playing on: %s: %s: %d"), *ChannelName.ToString(), *LayerName.ToString(), PageId);
+				//UE_LOGF(LogAvaRundown, Verbose, "Non-Template page playing on: %ls: %ls: %d", *ChannelName.ToString(), *LayerName.ToString(), PageId);
 				LayerPageRequest.FindOrAdd(ChannelName).FindOrAdd(LayerName).Add(PageId);
 			}
 			/**
@@ -157,7 +157,7 @@ void SAvaRundownChannelLayerStatusList::RefreshList()
 						continue;
 					}
 
-					//UE_LOG(LogAvaRundown, Warning, TEXT("Template page playing on: %s: %s: %d"), *ChannelName.ToString(), *TemplateLayerName.ToString(), PageId);
+					//UE_LOGF(LogAvaRundown, Warning, "Template page playing on: %ls: %ls: %d", *ChannelName.ToString(), *TemplateLayerName.ToString(), PageId);
 					LayerPageRequest.FindOrAdd(ChannelName).FindOrAdd(TemplateLayerName).Add(PageId);
 				}
 			}
@@ -211,7 +211,7 @@ void SAvaRundownChannelLayerStatusList::RefreshList()
 					// No conflict
 					if (LayerPair.Value.Num() == 1)
 					{
-						const int32 PageId = LayerPair.Value[LayerPair.Value.begin().GetId()];
+						const int32 PageId = *LayerPair.Value.FindArbitraryElement();
 
 						if (const FLinearColor* CurrentColor = ComboPageColors.Find(PageId))
 						{

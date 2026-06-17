@@ -21,8 +21,10 @@
 #include "WorldPartition/WorldPartitionConvertOptions.h"
 #include "WorldPartition/WorldPartitionEditorSettings.h"
 #include "WorldPartition/HLOD/HLODActor.h"
+#include "WorldPartition/HLOD/HLODCreationFilter.h"
 #include "WorldPartition/HLOD/SWorldPartitionBuildHLODsDialog.h"
 #include "WorldPartition/HLOD/HLODEditorSubsystem.h"
+#include "WorldPartition/HLOD/SHLODCompareWindow.h"
 #include "WorldPartition/WorldPartitionClassDescRegistry.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerUID.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
@@ -62,6 +64,8 @@
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
 #include "SourceControlOperations.h"
+#include "SceneOutlinerPublicTypes.h"
+#include "SceneOutlinerModule.h"
 
 #include "Styling/AppStyle.h"
 #include "WorldPartition/ContentBundle/SContentBundleBrowser.h"
@@ -122,7 +126,7 @@ static bool CanLoadUnloadSelectedVolumes(TArray<TWeakObjectPtr<AActor>> Volumes,
 	return false;
 }
 
-static void CreateLevelViewportContextMenuEntries(FMenuBuilder& MenuBuilder, TArray<TWeakObjectPtr<AActor>> Volumes, FBox SelectionBox)
+static void CreateLevelViewportContextMenuEntries(FMenuBuilder& MenuBuilder, TArray<TWeakObjectPtr<AActor>> Volumes, FBox SelectionBox, TSharedPtr<FHLODCreationVolumeFilter> VolumeFilter, TArray<TWeakObjectPtr<AWorldPartitionHLOD>> CompareHLODActors)
 {
 	MenuBuilder.BeginSection("WorldPartition", LOCTEXT("WorldPartition", "World Partition"));
 	
@@ -179,9 +183,66 @@ static void CreateLevelViewportContextMenuEntries(FMenuBuilder& MenuBuilder, TAr
 			})
 		);
 
+
+
 		MenuBuilder.AddMenuEntry(LOCTEXT("LoadRegionFromSelection", "Load Region From Selection"), LOCTEXT("LoadRegionFromSelection_Tooltip", "Load region from selected actor(s) bounds"), FSlateIcon(), LoadRegion);
 	}
-	
+
+	if (GCurrentLevelEditingViewportClient && VolumeFilter->IsActive())
+	{
+		TWeakObjectPtr<UWorld> World = GCurrentLevelEditingViewportClient->GetWorld();
+
+		FUIAction BuildHLODsFromSelection(
+			FExecuteAction::CreateLambda([World, VolumeFilter]()
+			{
+				if (World.IsValid())
+				{
+					UWorldPartitionHLODsBuilder::BuildWithFilters(World.Get(), { VolumeFilter });
+				}
+			}),
+			FCanExecuteAction::CreateLambda([World]()
+			{
+				if (World.IsValid())
+				{
+					TWeakObjectPtr<UWorldPartition> WorldPartition = World->GetWorldPartition();
+					return WorldPartition.IsValid() && WorldPartition->IsStreamingEnabled();
+				}
+				return false;
+			})
+		);
+
+		MenuBuilder.AddMenuEntry(LOCTEXT("BuildHLODsFromSelection", "Build HLODs From Selection"), LOCTEXT("BuildHLODSFromSelection_Tooltip", "Build HLODs from selected actor(s) bounds"), FSlateIcon(), BuildHLODsFromSelection);
+	}
+
+	// Compare HLOD against source actors (only when all selected actors are HLOD actors)
+	if (!CompareHLODActors.IsEmpty())
+	{
+		FUIAction CompareHLODAction(
+			FExecuteAction::CreateLambda([CompareHLODActors]()
+			{
+				FText WindowTitle = (CompareHLODActors.Num() == 1 && CompareHLODActors[0].IsValid())
+					? FText::Format(LOCTEXT("CompareWindowTitleSingle", "Compare HLOD: {0}"), FText::FromString(CompareHLODActors[0]->GetActorLabel()))
+					: FText::Format(LOCTEXT("CompareWindowTitleMulti", "Compare HLOD ({0} HLOD actors)"), FText::AsNumber(CompareHLODActors.Num()));
+
+				TSharedRef<SWindow> Window = SNew(SWindow)
+					.Title(WindowTitle)
+					.ClientSize(FVector2D(1280, 720))
+					.SizingRule(ESizingRule::UserSized)
+					.SupportsMinimize(true)
+					.SupportsMaximize(true);
+
+				Window->SetContent(
+					SNew(SHLODCompareWindow)
+					.HLODActors(CompareHLODActors)
+				);
+
+				FSlateApplication::Get().AddWindow(Window);
+			})
+		);
+
+		MenuBuilder.AddMenuEntry(LOCTEXT("CompareHLODAgainstSource", "Compare HLOD against source"), LOCTEXT("CompareHLODAgainstSource_Tooltip", "Open a wipe comparison of the selected HLODs against their source actors"), FSlateIcon(), CompareHLODAction);
+	}
+
 	MenuBuilder.EndSection();
 }
 
@@ -191,6 +252,7 @@ static TSharedRef<FExtender> OnExtendLevelEditorMenu(const TSharedRef<FUICommand
 
 	TArray<TWeakObjectPtr<AActor>> Volumes;
 	FBoxSphereBounds::Builder BoundsBuilder;
+	TArray<FBox> FilterVolumes;
 
 	for (AActor* Actor : SelectedActors)
 	{
@@ -202,15 +264,41 @@ static TSharedRef<FExtender> OnExtendLevelEditorMenu(const TSharedRef<FUICommand
 		FBoxSphereBounds ActorBounds;
 		Actor->GetActorBounds(false, ActorBounds.Origin, ActorBounds.BoxExtent);
 		BoundsBuilder += ActorBounds;
+
+		FBox RuntimeBounds;
+		FBox EditorBounds;
+		Actor->GetStreamingBounds(RuntimeBounds, EditorBounds);
+		FilterVolumes.Add(RuntimeBounds);
 	}
 
-	if (!Volumes.IsEmpty() || BoundsBuilder.IsValid())
+	TSharedPtr<FHLODCreationVolumeFilter> VolumeFilter = MakeShared<FHLODCreationVolumeFilter>(MoveTemp(FilterVolumes));
+
+	// Collect HLOD actors for the compare entry (only if ALL selected actors are HLOD actors)
+	TArray<TWeakObjectPtr<AWorldPartitionHLOD>> CompareHLODActors;
+	bool bAllAreHLOD = !SelectedActors.IsEmpty();
+	for (AActor* Actor : SelectedActors)
+	{
+		if (AWorldPartitionHLOD* HLODActor = Cast<AWorldPartitionHLOD>(Actor))
+		{
+			CompareHLODActors.Add(HLODActor);
+		}
+		else
+		{
+			bAllAreHLOD = false;
+		}
+	}
+	if (!bAllAreHLOD)
+	{
+		CompareHLODActors.Empty();
+	}
+
+	if (!Volumes.IsEmpty() || BoundsBuilder.IsValid() || VolumeFilter->IsActive() || !CompareHLODActors.IsEmpty())
 	{
 		Extender->AddMenuExtension(
 			"ActorTypeTools",
 			EExtensionHook::After,
 			nullptr,
-			FMenuExtensionDelegate::CreateStatic(&CreateLevelViewportContextMenuEntries, Volumes, FBoxSphereBounds(BoundsBuilder).GetBox()));
+			FMenuExtensionDelegate::CreateStatic(&CreateLevelViewportContextMenuEntries, Volumes, FBoxSphereBounds(BoundsBuilder).GetBox(), VolumeFilter, CompareHLODActors));
 	}
 
 	return Extender;
@@ -269,7 +357,10 @@ void FWorldPartitionEditorModule::StartupModule()
 			UEditorStateSubsystem::UnregisterEditorStateType<UWorldPartitionEditorState>();
 			GEditor->OnEditorClose().Remove(EditorCloseHandle);
 		});
-	});		
+	});	
+
+	FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
+	SceneOutlinerModule.OnCreateActorBrowserColumns().AddRaw(this, &FWorldPartitionEditorModule::OnCreateActorBrowserColumns);
 
 	IAssetReferenceFilter::OnIsCrossPluginReferenceAllowed().BindRaw(this, &FWorldPartitionEditorModule::OnIsCrossPluginReferenceAllowed);
 
@@ -280,6 +371,11 @@ void FWorldPartitionEditorModule::ShutdownModule()
 {
 	FWorldPartitionClassDescRegistry().Get().Uninitialize();
 	FWorldPartitionClassDescRegistry().Get().TearDown();
+
+	if (FSceneOutlinerModule* SceneOutlinerModule = FModuleManager::GetModulePtr<FSceneOutlinerModule>("SceneOutliner"))
+	{
+		SceneOutlinerModule->OnCreateActorBrowserColumns().RemoveAll(this);
+	}
 
 	IAssetReferenceFilter::OnIsCrossPluginReferenceAllowed().Unbind();
 
@@ -310,6 +406,15 @@ void FWorldPartitionEditorModule::ShutdownModule()
 	}
 
 	FEditorDelegates::OnEditorInitialized.Remove(EditorInitializedHandle);
+}
+
+void FWorldPartitionEditorModule::OnCreateActorBrowserColumns(FSceneOutlinerInitializationOptions& InitOptions, UWorld* World)
+{
+	// We don't want the pinned column in non wp levels
+	if (World && World->IsPartitionedWorld())
+	{
+		InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Pinned(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 5, FCreateSceneOutlinerColumn(), true, TOptional<float>(), FSceneOutlinerBuiltInColumnTypes::Pinned_Localized()));
+	}
 }
 
 bool FWorldPartitionEditorModule::OnIsCrossPluginReferenceAllowed(const FAssetData& ReferencingAssetData, const FAssetData& ReferencedAssetData)
@@ -554,12 +659,7 @@ bool FWorldPartitionEditorModule::IsHLODInEditorAllowed(UWorld* InWorld, FText* 
 
 bool FWorldPartitionEditorModule::WriteHLODStats(const FWriteHLODStatsParams& Params) const
 {
-	UWorldPartitionHLODEditorSubsystem* HLODEditorSubsystem = Params.World->GetSubsystem<UWorldPartitionHLODEditorSubsystem>();
-	if (ensure(HLODEditorSubsystem))
-	{
-		return HLODEditorSubsystem->WriteHLODStats(Params);
-	}
-	return false;
+	return UWorldPartitionHLODEditorSubsystem::WriteHLODStats(Params);
 }
 
 void FWorldPartitionEditorModule::OnConvertMap()
@@ -635,7 +735,7 @@ static void LoadMap(const FString& MapToLoad)
 	UWorld* World = GEditor->GetEditorWorldContext().World();
 	if (!World || World->GetPackage()->GetLoadedPath().GetPackageName() != MapToLoad)
 	{
-		UE_LOG(LogWorldPartitionEditor, Error, TEXT("Failed to reopen world."));
+		UE_LOGF(LogWorldPartitionEditor, Error, "Failed to reopen world.");
 	}
 }
 
@@ -685,7 +785,7 @@ void FWorldPartitionEditorModule::RunCommandletAsExternalProcess(const FString& 
 		Arguments += AdditionalArg;
 	}
 	
-	UE_LOG(LogWorldPartitionEditor, Display, TEXT("Running commandlet: %s %s"), *CurrentExecutableName, *Arguments);
+	UE_LOGF(LogWorldPartitionEditor, Display, "Running commandlet: %ls %ls", *CurrentExecutableName, *Arguments);
 
 	uint32 ProcessID;
 	const bool bLaunchDetached = false;
@@ -716,7 +816,7 @@ void FWorldPartitionEditorModule::RunCommandletAsExternalProcess(const FString& 
 		}
 
 		SlowTask.EnterProgressFrame(0);
-		FPlatformProcess::Sleep(0.1);
+		FPlatformProcess::Sleep(0.1f);
 	}
 
 	FPlatformProcess::GetProcReturnCode(ProcessHandle, &OutResult);
@@ -724,16 +824,16 @@ void FWorldPartitionEditorModule::RunCommandletAsExternalProcess(const FString& 
 
 	if (OutResult == 0)
 	{
-		UE_LOG(LogWorldPartitionEditor, Display, TEXT("Commandlet executed successfully."));
-		UE_LOG(LogWorldPartitionEditor, Display, TEXT("Detailed output can be found in %s"), *AbsLogFilePath);
+		UE_LOGF(LogWorldPartitionEditor, Display, "Commandlet executed successfully.");
+		UE_LOGF(LogWorldPartitionEditor, Display, "Detailed output can be found in %ls", *AbsLogFilePath);
 	}
 	else
 	{
-		UE_LOG(LogWorldPartitionEditor, Error, TEXT("#### Commandlet Failed ####"));
-		UE_LOG(LogWorldPartitionEditor, Error, TEXT("%s %s"), *CurrentExecutableName, *Arguments);
-		UE_LOG(LogWorldPartitionEditor, Error, TEXT("Return Code: %i"), OutResult);
+		UE_LOGF(LogWorldPartitionEditor, Error, "#### Commandlet Failed ####");
+		UE_LOGF(LogWorldPartitionEditor, Error, "%ls %ls", *CurrentExecutableName, *Arguments);
+		UE_LOGF(LogWorldPartitionEditor, Error, "Return Code: %i", OutResult);
 
-		UE_LOG(LogWorldPartitionEditor, Error, TEXT("#### BEGIN COMMANDLET OUTPUT (from %s) ####"), *AbsLogFilePath);
+		UE_LOGF(LogWorldPartitionEditor, Error, "#### BEGIN COMMANDLET OUTPUT (from %ls) ####", *AbsLogFilePath);
 
 		TArray<FString> OutputLines;
 		FFileHelper::LoadFileToStringArray(OutputLines, *AbsLogFilePath);
@@ -747,16 +847,16 @@ void FWorldPartitionEditorModule::RunCommandletAsExternalProcess(const FString& 
 				ELogVerbosity::Type Verbosity = ParseLogVerbosityFromString(VerbosityString);
 				switch (Verbosity)
 				{
-				case ELogVerbosity::Display: UE_LOG(LogWorldPartitionEditor, Display, TEXT("#### COMMANDLET OUTPUT >> %s"), *OutputLine); break;
-				case ELogVerbosity::Warning: UE_LOG(LogWorldPartitionEditor, Warning, TEXT("#### COMMANDLET OUTPUT >> %s"), *OutputLine); break;
-				case ELogVerbosity::Error:	 UE_LOG(LogWorldPartitionEditor, Error, TEXT("  #### COMMANDLET OUTPUT >> %s"), *OutputLine); break;
-				case ELogVerbosity::Fatal:	 UE_LOG(LogWorldPartitionEditor, Error, TEXT("  #### COMMANDLET OUTPUT >> %s"), *OutputLine); break; // Do not output as FATAL as it would crash the editor
+				case ELogVerbosity::Display: UE_LOGF(LogWorldPartitionEditor, Display, "#### COMMANDLET OUTPUT >> %ls", *OutputLine); break;
+				case ELogVerbosity::Warning: UE_LOGF(LogWorldPartitionEditor, Warning, "#### COMMANDLET OUTPUT >> %ls", *OutputLine); break;
+				case ELogVerbosity::Error:	 UE_LOGF(LogWorldPartitionEditor, Error, "  #### COMMANDLET OUTPUT >> %ls", *OutputLine); break;
+				case ELogVerbosity::Fatal:	 UE_LOGF(LogWorldPartitionEditor, Error, "  #### COMMANDLET OUTPUT >> %ls", *OutputLine); break; // Do not output as FATAL as it would crash the editor
 				default: break;	// Ignore the non displayable log lines, they can be found in the log file
 				}
 			}
 		}		
 
-		UE_LOG(LogWorldPartitionEditor, Error, TEXT("#### END COMMANDLET OUTPUT ####"));
+		UE_LOGF(LogWorldPartitionEditor, Error, "#### END COMMANDLET OUTPUT ####");
 	}
 }
 

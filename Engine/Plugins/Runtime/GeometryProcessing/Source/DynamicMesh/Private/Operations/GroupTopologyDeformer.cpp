@@ -129,7 +129,9 @@ void FGroupTopologyDeformer::SetActiveHandleFromSelection(const FGeometrySelecti
 		return;
 	}
 
-	TArray<int> Elements;
+	TArray<int> Faces;
+	TArray<int> Edges;
+	TArray<int> Verts;
 	if (Selection.ElementType == EGeometryElementType::Face)
 	{
 		for (uint64 Element : Selection.Selection)
@@ -137,10 +139,9 @@ void FGroupTopologyDeformer::SetActiveHandleFromSelection(const FGeometrySelecti
 			int32 GroupID = FGeoSelectionID(Element).TopologyID;
 			if (Topology->FindGroupByID(GroupID) != nullptr)
 			{
-				Elements.Add(GroupID);
+				Faces.Add(GroupID);
 			}
 		}
-		SetActiveHandleFaces(Elements);
 	}
 	else if (Selection.ElementType == EGeometryElementType::Edge)
 	{
@@ -149,10 +150,9 @@ void FGroupTopologyDeformer::SetActiveHandleFromSelection(const FGeometrySelecti
 			int32 GroupEdgeID = FGeoSelectionID(Element).TopologyID;
 			if (GroupEdgeID >= 0 && GroupEdgeID < Topology->Edges.Num())
 			{
-				Elements.Add(GroupEdgeID);
+				Edges.Add(GroupEdgeID);
 			}
 		}
-		SetActiveHandleEdges(Elements);
 	}
 	else if (Selection.ElementType == EGeometryElementType::Vertex)
 	{
@@ -161,14 +161,108 @@ void FGroupTopologyDeformer::SetActiveHandleFromSelection(const FGeometrySelecti
 			int32 CornerID = FGeoSelectionID(Element).TopologyID;
 			if (CornerID >= 0 && CornerID < Topology->Corners.Num())
 			{
-				Elements.Add(CornerID);
+				Verts.Add(CornerID);
 			}
 		}
-		SetActiveHandleCorners(Elements);
 	}
+	
+	for (const TPair<uint64, double>& WeightedVert : Selection.SoftSelectedVertices)
+	{
+		int32 CornerID = FGeoSelectionID(WeightedVert.Key).TopologyID;
+		if (CornerID >= 0 && CornerID < Topology->Corners.Num())
+		{
+			Verts.Add(CornerID);
+		}
+	}
+
+	SetActiveHandle(Faces, Edges, Verts);
 
 }
 
+
+void FGroupTopologyDeformer::SetActiveHandle(
+	const TArray<int>& FaceGroupIDs,
+	const TArray<int>& TopologyEdgeIDs,
+	const TArray<int>& TopologyCornerIDs
+	)
+{
+	Reset();
+
+	// Face
+	
+	// is this right? some HandleBoundaryVertices may also be interior if we do it per-face...
+	for (int GroupID : FaceGroupIDs)
+	{
+		Topology->CollectGroupVertices(GroupID, HandleVertices);
+		Topology->CollectGroupBoundaryVertices(GroupID, HandleBoundaryVertices);
+	}
+
+	// find neighbour group set
+	TArray<int> HandleGroups = FaceGroupIDs;
+	TArray<int> NbrGroups;
+	for (int GroupID : FaceGroupIDs)
+	{
+		const TArray<int>& CurGroupNbrGroups = Topology->GetGroupNbrGroups(GroupID);
+		for (int NbrGroupID : CurGroupNbrGroups)
+		{
+			if (HandleGroups.Contains(NbrGroupID) == false)
+			{
+				NbrGroups.AddUnique(NbrGroupID);
+			}
+		}
+	}
+
+	// Edge
+	for (int EdgeID : TopologyEdgeIDs)
+	{
+		const TArray<int>& EdgeVerts = Topology->GetGroupEdgeVertices(EdgeID);
+		for (int VertID : EdgeVerts)
+		{
+			HandleVertices.Add(VertID);
+			HandleBoundaryVertices.Add(VertID);
+		}
+	}
+
+	TArray<int> EdgeNbrGroups;
+	Topology->FindEdgeNbrGroups(TopologyEdgeIDs, EdgeNbrGroups);
+	for (int NbrGroupID : EdgeNbrGroups)
+	{
+		if (HandleGroups.Contains(NbrGroupID) == false)
+		{
+			NbrGroups.AddUnique(NbrGroupID);
+		}
+	}	
+
+	// Corner
+	for (int CornerID : TopologyCornerIDs)
+	{
+		int VertID = Topology->GetCornerVertexID(CornerID);
+		if (VertID >= 0)
+		{
+			HandleVertices.Add(VertID);
+			HandleBoundaryVertices.Add(VertID);
+		}
+	}
+
+
+	TArray<int> CornerNbrGroups;
+	Topology->FindCornerNbrGroups(TopologyCornerIDs, CornerNbrGroups);
+	for (int NbrGroupID : CornerNbrGroups)
+	{
+		if (HandleGroups.Contains(NbrGroupID) == false)
+		{
+			NbrGroups.AddUnique(NbrGroupID);
+		}
+	}	
+	
+	ModifiedVertices = HandleVertices;
+	
+	CalculateROI(HandleGroups, NbrGroups);
+
+	SaveInitialPositions();
+
+	ComputeEncoding();
+}
 
 
 void FGroupTopologyDeformer::SaveInitialPositions()

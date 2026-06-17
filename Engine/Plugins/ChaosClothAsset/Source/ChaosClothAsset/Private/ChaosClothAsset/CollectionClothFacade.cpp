@@ -63,6 +63,7 @@ namespace UE::Chaos::ClothAsset
 		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetPhysicsAssetSoftObjectPathName()));
 		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetSkeletalMeshSoftObjectPathName()));
 		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetReferenceBoneName()));
+		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetCopyAllUserAttributesToSimModel()));
 
 		//~ Solvers Group
 		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetSolverGravity()));
@@ -210,6 +211,11 @@ namespace UE::Chaos::ClothAsset
 	FName FCollectionClothConstFacade::GetReferenceBoneName() const
 	{
 		return ClothCollection->GetReferenceBoneName() && ClothCollection->GetNumElements(ClothCollectionGroup::Lods) > 0 ? (*ClothCollection->GetReferenceBoneName())[0] : NAME_None;
+	}
+
+	bool FCollectionClothConstFacade::GetCopyAllUserAttributesToSimModel() const
+	{
+		return ClothCollection->GetCopyAllUserAttributesToSimModel() && ClothCollection->GetNumElements(ClothCollectionGroup::Lods) > 0 ? (*ClothCollection->GetCopyAllUserAttributesToSimModel())[0] : false;
 	}
 
 	bool FCollectionClothConstFacade::HasSolverElement() const
@@ -774,6 +780,10 @@ namespace UE::Chaos::ClothAsset
 		{
 			SetReferenceBoneName(Other.GetReferenceBoneName());
 		}
+		if (GetCopyAllUserAttributesToSimModel() == false)
+		{
+			SetCopyAllUserAttributesToSimModel(Other.GetCopyAllUserAttributesToSimModel());
+		}
 
 		const bool bOtherHasResizingData = Other.IsValid(EClothCollectionExtendedSchemas::Resizing);
 		if (bOtherHasResizingData)
@@ -989,9 +999,9 @@ namespace UE::Chaos::ClothAsset
 		FClothCollection::CopyArrayViewData(GetPreResizedSimPosition3D().Right(Other.GetNumSimVertices3D()), Other.GetPreResizedSimPosition3D());
 
 		// Sim AccessoryMeshes
-		SetNumSimAccessoryMeshes(0);
+		SetNumSimAccessoryMeshes(0, bCookedOnly);
 		const int32 OtherNumSimAccessoryMeshes = Other.GetNumSimAccessoryMeshes();
-		SetNumSimAccessoryMeshes(OtherNumSimAccessoryMeshes);
+		SetNumSimAccessoryMeshes(OtherNumSimAccessoryMeshes, bCookedOnly);
 		for (int32 MeshIndex = 0; MeshIndex < OtherNumSimAccessoryMeshes; ++MeshIndex)
 		{
 			GetSimAccessoryMesh(MeshIndex).Initialize(Other.GetSimAccessoryMesh(MeshIndex));
@@ -1019,6 +1029,14 @@ namespace UE::Chaos::ClothAsset
 		if (ClothCollection->GetNumElements(ClothCollectionGroup::Lods))
 		{
 			(*GetClothCollection()->GetReferenceBoneName())[0] = BoneName;
+		}
+	}
+
+	void FCollectionClothFacade::SetCopyAllUserAttributesToSimModel(bool bValue)
+	{
+		if (ClothCollection->GetNumElements(ClothCollectionGroup::Lods) && GetClothCollection()->GetCopyAllUserAttributesToSimModel())
+		{
+			(*GetClothCollection()->GetCopyAllUserAttributesToSimModel())[0] = bValue;
 		}
 	}
 	

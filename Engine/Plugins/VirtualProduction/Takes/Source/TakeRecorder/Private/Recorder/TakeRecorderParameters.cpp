@@ -31,8 +31,16 @@ FTakeRecorderProjectParameters::FTakeRecorderProjectParameters()
 	, bRecordTimecode(false)
 	, bRecordSourcesIntoSubSequences(false)
 	, bRecordToPossessable(false)
+	, SpawnableOverwriteBehavior(ETakeRecorderSpawnableOverwriteBehavior::CreateNew)
+	, AttachRecordBehaviour(ETakeRecorderAttachRecordBehaviour::Hierarchy)
 	, bShowNotifications(true)
-{}
+{
+}
+
+FString FTakeRecorderProjectParameters::GetResolvedRootTakeSaveDir() const
+{
+	return UE::TakeRecorder::Private::ResolvePathToProject(RootTakeSaveDir.Path);  
+}
 
 FString FTakeRecorderProjectParameters::GetTakeAssetPath() const
 {

@@ -369,6 +369,19 @@ public:
 		return bIsSet;
 	}
 
+	/**
+	 * @return true if this overlay's per-triangle storage is large enough to cover every triangle
+	 *  in the parent mesh's ID space. When false, the overlay was not grown alongside the parent
+	 *  (e.g., triangles were added to the parent through a path that did not fire OnNewTriangle,
+	 *  or the on-disk data was deserialized with mismatched element-triangle counts) and any
+	 *  IsSetTriangle / GetTri* call for a triangle ID near MaxTriangleID() will read past the end
+	 *  of ElementTriangles.
+	 */
+	bool IsTriangleStorageValid() const
+	{
+		return ParentMesh != nullptr
+			&& static_cast<int32>(ElementTriangles.Num()) >= 3 * ParentMesh->MaxTriangleID();
+	}
 
 	/**
 	 * Build overlay topology from a predicate function, e.g. to build topology for sharp normals
@@ -382,8 +395,9 @@ public:
 	/**
 	 * Build overlay topology with one element per vertex.
 	 * Note: Faster-but-equivalent-to calling CreateFromPredicate() with a CanShareVertex predicate that always returns true
+	 * @param bExactMapIDs If true, ElementIDs will be constructed to exactly match the corresponding vertex IDs, even if the mesh is non-compact.
 	 */
-	void CreatePerVertex(RealType InitElementValue);
+	void CreatePerVertex(RealType InitElementValue, bool bExactMapIDs = false);
 
 	/**
 	 * Refine an existing overlay topology.  For any element on a given triangle, if the predicate returns true, it gets topologically split out so it isn't shared by any other triangle.
@@ -606,6 +620,15 @@ public:
 	 */
 	int GetElementIDAtVertex(int TriangleID, int VertexID) const;
 
+	/**
+	 * Find an element ID associated with the given VertexID
+	 * 
+	 * @param VertexID The vertex ID to search
+	 * @param OutElementID Will be set to the found element ID, or FDynamicMesh3::InvalidID if none found
+	 * @return true if an element ID was found, false otherwise
+	 */
+	bool FindAnyElementIDAtVertex(int32 VertexID, int32& OutElementID) const;
+
 	/** @return true if overlay has any interior seam edges. This requires an O(N) search unless it early-outs. */
 	bool HasInteriorSeamEdges() const;
 
@@ -709,11 +732,12 @@ protected:
  * a specific N-element Vector type to the template, and adds accessor functions
  * that convert between that N-element vector type and the N-element arrays used by TDynamicMeshOverlay.
  */
-template<typename RealType, int ElementSize, typename VectorType>
+template<typename RealType, int ElementSize, typename InVectorType>
 class TDynamicMeshVectorOverlay : public TDynamicMeshOverlay<RealType, ElementSize>
 {
 public:
 	using BaseType = TDynamicMeshOverlay<RealType, ElementSize>;
+	using VectorType = InVectorType;
 
 	TDynamicMeshVectorOverlay()
 		: TDynamicMeshOverlay<RealType, ElementSize>()

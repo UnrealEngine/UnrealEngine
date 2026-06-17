@@ -67,7 +67,7 @@ void UNiagaraOutliner::UpdateSystemSimCache(FName ComponentName, TObjectPtr<UNia
 	}
 	else
 	{
-		UE_LOG(LogNiagaraEditor, Warning, TEXT("Niagara Outliner received empty sim cache data."));
+		UE_LOGF(LogNiagaraEditor, Warning, "Niagara Outliner received empty sim cache data.");
 	}
 	OnChanged();
 }

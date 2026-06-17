@@ -6,6 +6,8 @@
 #include "UObject/Interface.h"
 #include "PropertyBindingBindingCollectionOwner.generated.h"
 
+#define UE_API PROPERTYBINDINGUTILS_API
+
 namespace UE::PropertyBinding
 {
 struct FPropertyCreationDescriptor;
@@ -16,7 +18,6 @@ struct FPropertyBindingBindingCollection;
 struct FPropertyBindingDataView;
 struct FPropertyBindingPath;
 template<typename BaseStructT> struct TInstancedStruct;
-
 
 UINTERFACE(MinimalAPI)
 class UPropertyBindingBindingCollectionOwner : public UInterface
@@ -98,15 +99,7 @@ public:
 	 * Called when a property is being promoted to a parameter.
 	 * @param PropertyDesc The newly created property descriptor
 	 */
-	virtual void OnPromotingToParameter(FPropertyBagPropertyDesc& PropertyDesc)
-	{
-		// By default, we create a descriptor based on the Target Property, but without the meta-data.
-		// This functionality mirrors the user action of adding a new property from the UI, where meta-data is not available.
-		// Additionally, meta-data like EditCondition is not desirable here.
-		// Derived classes can override this behavior.
-		PropertyDesc.MetaClass = nullptr;
-		PropertyDesc.MetaData.Reset();
-	}
+	UE_API virtual void OnPromotingToParameter(FPropertyBagPropertyDesc& PropertyDesc);
 
 	/**
 	 * Creates the given properties in the property bag of the struct matching the given struct ID
@@ -133,3 +126,5 @@ public:
 	}
 #endif // WITH_EDITOR
 };
+
+#undef UE_API

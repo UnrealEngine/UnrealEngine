@@ -31,9 +31,33 @@ ENUM_CLASS_FLAGS(EApplyRendertargetOption);
  */
 enum class EPSOPrecachePriority : uint8
 {
+	Low = 0,
 	Medium,
 	High,
 	Highest,
+	Num,
+	NotSet = Num,
+};
+
+/**
+ * PSO Precache InMemory mode
+ */
+enum class EPSOPrecacheInMemoryMode : uint8
+{
+	Cached,		//< Keep precached PSO in memory
+	Uncached,	//< Don't keep precached PSO in memory (release after async compile)
+};
+
+/**
+* PSO Precache parameters provided to the graphics and compute precache function
+*/
+struct FPSOPrecacheRequestParams
+{
+	EPSOPrecachePriority PrecachePriority = EPSOPrecachePriority::Medium;
+	EPSOPrecacheInMemoryMode InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;	
+	FString ResourceName;
+	const TCHAR* CollectorName = nullptr;
+	bool bForcePrecache = false;
 };
 
 enum class ERayTracingPipelineCacheFlags : uint8
@@ -136,21 +160,41 @@ struct FPSORuntimeCreationStats
 	bool bDriverCacheSuspectedUnhealthy = false;
 };
 
-extern RHI_API void SetComputePipelineState(FRHIComputeCommandList& RHICmdList, FRHIComputeShader* ComputeShader);
+extern RHI_API void SetComputePipelineState(FRHIComputeCommandList& RHICmdList, const FComputePipelineStateInitializer& Initializer);
 extern RHI_API void SetGraphicsPipelineStateCheckApply(FRHICommandList& RHICmdList, const FGraphicsPipelineStateInitializer& Initializer, uint32 StencilRef, bool bApplyAdditionalState = true);
 extern RHI_API void SetGraphicsPipelineState(FRHICommandList& RHICmdList, const FGraphicsPipelineStateInitializer& Initializer, uint32 StencilRef, EApplyRendertargetOption ApplyFlags = EApplyRendertargetOption::CheckApply, bool bApplyAdditionalState = true);
+
+//UE_DEPRECATED(5.8, "Identifying compute pipelines specifying only a shader is deprecated, use a FComputePipelineStateInitializer.")
+inline void SetComputePipelineState(FRHIComputeCommandList& RHICmdList, FRHIComputeShader* ComputeShader)
+{
+	SetComputePipelineState(RHICmdList, FComputePipelineStateInitializer(ComputeShader));
+}
 
 namespace PipelineStateCache
 {
 	extern RHI_API uint64					RetrieveGraphicsPipelineStateSortKey(const FGraphicsPipelineState* GraphicsPipelineState);
 
-	extern RHI_API FComputePipelineState*	GetAndOrCreateComputePipelineState(FRHIComputeCommandList& RHICmdList, FRHIComputeShader* ComputeShader, bool bFromFileCache);
+	extern RHI_API FComputePipelineState*	GetAndOrCreateComputePipelineState(FRHIComputeCommandList& RHICmdList, const FComputePipelineStateInitializer& Initializer);
+
+	//UE_DEPRECATED(5.8, "Identifying compute pipelines specifying only a shader is deprecated, use a FComputePipelineStateInitializer.")
+	inline FComputePipelineState* GetAndOrCreateComputePipelineState(FRHIComputeCommandList& RHICmdList, FRHIComputeShader* ComputeShader, bool bFromFileCache)
+	{
+		FComputePipelineStateInitializer ComputeInitializer(ComputeShader);
+		ComputeInitializer.bFromPSOFileCache = bFromFileCache;
+		return GetAndOrCreateComputePipelineState(RHICmdList, ComputeInitializer);
+	}
 
 	extern RHI_API FWorkGraphPipelineState* GetAndOrCreateWorkGraphPipelineState(FRHIComputeCommandList& RHICmdList, const FWorkGraphPipelineStateInitializer& Initializer);
 
 	extern RHI_API FGraphicsPipelineState*	GetAndOrCreateGraphicsPipelineState(FRHICommandList& RHICmdList, const FGraphicsPipelineStateInitializer& OriginalInitializer, EApplyRendertargetOption ApplyFlags);
 
-	extern RHI_API FComputePipelineState*	FindComputePipelineState(FRHIComputeShader* ComputeShader, bool bVerifyUse = true);
+	extern RHI_API FComputePipelineState*	FindComputePipelineState(const FComputePipelineStateInitializer& Initializer, bool bVerifyUse = true);
+
+	//UE_DEPRECATED(5.8, "Identifying compute pipelines specifying only a shader is deprecated, use a FComputePipelineStateInitializer.")
+	inline FComputePipelineState* FindComputePipelineState(FRHIComputeShader* ComputeShader, bool bVerifyUse)
+	{
+		return PipelineStateCache::FindComputePipelineState(FComputePipelineStateInitializer(ComputeShader), bVerifyUse);
+	}
 
 	extern RHI_API FWorkGraphPipelineState*	FindWorkGraphPipelineState(const FWorkGraphPipelineStateInitializer& Initializer, bool bVerifyUse = true);
 
@@ -194,16 +238,34 @@ namespace PipelineStateCache
 	extern RHI_API bool						IsPSOPrecachingEnabled();
 
 	/* Precache the compute shader and return a request ID if precached async */
-	extern RHI_API FPSOPrecacheRequestResult PrecacheComputePipelineState(FRHIComputeShader* ComputeShader, const TCHAR* Name = nullptr, bool bForcePrecache = false);
+	extern RHI_API FPSOPrecacheRequestResult PrecacheComputePipelineState(const FComputePipelineStateInitializer& ComputeInitializer, const FPSOPrecacheRequestParams& RequestParams);
 
-	/* Precache the graphic PSO and return an optional graph event if precached async */
-	extern RHI_API FPSOPrecacheRequestResult PrecacheGraphicsPipelineState(const FGraphicsPipelineStateInitializer& PipelineStateInitializer);
-
-	/* Retrieve the current PSO precache result state (slightly slower than IsPrecaching) */
-	extern RHI_API EPSOPrecacheResult		CheckPipelineStateInCache(const FGraphicsPipelineStateInitializer& PipelineStateInitializer);
+	/* Precache the graphics PSO and return an optional graph event if precached async */
+	extern RHI_API FPSOPrecacheRequestResult PrecacheGraphicsPipelineState(const FGraphicsPipelineStateInitializer& PipelineStateInitializer, const FPSOPrecacheRequestParams& RequestParams);
 
 	/* Retrieve the current PSO precache result state (slightly slower than IsPrecaching) */
-	extern RHI_API EPSOPrecacheResult		CheckPipelineStateInCache(FRHIComputeShader* ComputeShader);
+	extern RHI_API EPSOPrecacheResult		CheckPipelineStateInCache(const FGraphicsPipelineStateInitializer& PipelineStateInitializer, FGraphEventRef& OutCompletionEvent, FPSOPrecacheRequestID& OutPSOPrecacheRequestID);	
+	inline EPSOPrecacheResult CheckPipelineStateInCache(const FGraphicsPipelineStateInitializer& PipelineStateInitializer)
+	{
+		FGraphEventRef CompletionEvent;
+		FPSOPrecacheRequestID PSOPrecacheRequestID;
+		return CheckPipelineStateInCache(PipelineStateInitializer, CompletionEvent, PSOPrecacheRequestID);
+	}
+
+	/* Retrieve the current PSO precache result state (slightly slower than IsPrecaching) */
+	extern RHI_API EPSOPrecacheResult		CheckPipelineStateInCache(FRHIComputeShader* ComputeShader, FGraphEventRef& OutCompletionEvent, FPSOPrecacheRequestID& OutPSOPrecacheRequestID);
+	inline EPSOPrecacheResult CheckPipelineStateInCache(FRHIComputeShader* ComputeShader)
+	{
+		FGraphEventRef CompletionEvent;
+		FPSOPrecacheRequestID PSOPrecacheRequestID;
+		return CheckPipelineStateInCache(ComputeShader, CompletionEvent, PSOPrecacheRequestID);
+	}
+		
+	/* Release the precached PSOs - returns true when PSO is queued for deletion, otherwise only the refcount was decremented */
+	extern RHI_API bool						ReleasePrecachedPSO(const FPSOPrecacheRequestID& PSORequest);
+		
+	/* Retrieve the the time it took to compile this precache PSO */
+	extern RHI_API uint64					GetPrecachePSOCompilationTime(bool bGraphics, uint64 PSOPrecacheHash);
 
 	/* Is the given PSO still precaching? */
 	extern RHI_API bool						IsPrecaching(const FPSOPrecacheRequestID& PSOPrecacheRequestID);

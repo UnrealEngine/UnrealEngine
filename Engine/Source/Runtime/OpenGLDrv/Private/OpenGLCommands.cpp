@@ -120,11 +120,7 @@ namespace OpenGLConsoleVariables
 
 };
 
-#if PLATFORM_64BITS
 #define INDEX_TO_VOID(Index) (void*)((uint64)(Index))
-#else
-#define INDEX_TO_VOID(Index) (void*)((uint32)(Index))
-#endif
 
 enum EClearType
 {
@@ -596,7 +592,7 @@ void FOpenGLDynamicRHI::SetupTexturesForDraw(const StateType& ShaderState, int32
 							const bool bSameMaxMip = TextureStageMaxMip == OtherStageMaxMip;
 							if( bSameTarget && bSameResource && !bSameLimitMip && !bSameMaxMip )
 							{
-								UE_LOG(LogRHI, Warning, TEXT("Texture SRV fallback requires that each texture SRV be bound with the same mip-range restrictions. Expect rendering errors."));
+								UE_LOGF(LogRHI, Warning, "Texture SRV fallback requires that each texture SRV be bound with the same mip-range restrictions. Expect rendering errors.");
 							}
 						}
 					}
@@ -1505,7 +1501,7 @@ void FOpenGLDynamicRHI::SetPendingBlendStateForActiveRenderTargets()
 							)
 							)
 						)
-						UE_LOG(LogRHI, Fatal, TEXT("OpenGL state on draw requires setting different blend operation or factors to different render targets. This is not supported on Mac OS X!"));
+						UE_LOGF(LogRHI, Fatal, "OpenGL state on draw requires setting different blend operation or factors to different render targets. This is not supported on Mac OS X!");
 				}
 				else
 				{
@@ -1970,7 +1966,7 @@ void FOpenGLDynamicRHI::SetupVertexArrays(uint32 BaseVertexIndex, FOpenGLStream*
 			}
 			else
 			{
-				UE_LOG(LogRHI, Error, TEXT("Stream %d marked as in use, but vertex buffer provided is NULL (Mask = %x)"), StreamIndex, StreamMask);
+				UE_LOGF(LogRHI, Error, "Stream %d marked as in use, but vertex buffer provided is NULL (Mask = %x)", StreamIndex, StreamMask);
 				
 				FOpenGL::BindVertexBuffer(StreamIndex, 0, 0, 0);
 				CachedStream.VertexBufferResource = 0;
@@ -2227,9 +2223,6 @@ void FOpenGLDynamicRHI::RHIDrawPrimitive(uint32 BaseVertexIndex,uint32 NumPrimit
 	GLsizei NumElements = 0;
 	FindPrimitiveType(PrimitiveType, NumPrimitives, DrawMode, NumElements);
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(NumPrimitives * NumInstances, VertexCount * NumInstances);
-#endif
 	if (NumInstances == 1)
 	{
 		SCOPE_CYCLE_COUNTER_DETAILED(STAT_OpenGLDrawPrimitiveDriverTime);
@@ -2252,16 +2245,13 @@ void FOpenGLDynamicRHI::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBufferRHI, 
 {
 	if (!FOpenGL::SupportsDrawIndirect())
 	{
-		UE_LOG(LogRHI, Fatal, TEXT("OpenGL RHI does not yet support indirect draw calls."));
+		UE_LOGF(LogRHI, Fatal, "OpenGL RHI does not yet support indirect draw calls.");
 		return;
 	}
 
 	VERIFY_GL_SCOPE();
 
 	check(ArgumentBufferRHI);
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(0);
-#endif
 
 	// Zero-stride buffer emulation won't work here, need to use VAB with proper zero strides
 	SetupDraw(nullptr, 0, 1);
@@ -2276,44 +2266,6 @@ void FOpenGLDynamicRHI::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBufferRHI, 
 	{
 		CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_OpenGLShaderFirstDrawTime, PendingState.BoundShaderState->RequiresDriverInstantiation());
 		FOpenGL::DrawArraysIndirect( DrawMode, INDEX_TO_VOID(ArgumentOffset));
-	}
-
-	glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
-
-	KickHint.OnDrawCall();
-}
-
-void FOpenGLDynamicRHI::RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentsBufferRHI, int32 DrawArgumentsIndex, uint32 /*NumInstances*/)
-{
-	if (!FOpenGL::SupportsDrawIndirect())
-	{
-		UE_LOG(LogRHI, Fatal, TEXT("OpenGL RHI does not yet support indirect draw calls."));
-		return;
-	}
-
-	VERIFY_GL_SCOPE();
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(1);
-#endif
-
-	FOpenGLBuffer* IndexBuffer = ResourceCast(IndexBufferRHI);
-	SetupDraw(IndexBuffer, 0, 1);
-
-	GLenum DrawMode = GL_TRIANGLES;
-	GLsizei NumElements = 0;
-	FindPrimitiveType(PrimitiveType, 0, DrawMode, NumElements);
-
-	GLenum IndexType = IndexBuffer->GetStride() == sizeof(uint32) ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
-
-	check(ArgumentsBufferRHI);
-	FOpenGLBuffer* ArgumentsBuffer = ResourceCast(ArgumentsBufferRHI);
-	glBindBuffer(GL_DRAW_INDIRECT_BUFFER, ArgumentsBuffer->Resource);
-
-	{
-		CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_OpenGLShaderFirstDrawTime, PendingState.BoundShaderState->RequiresDriverInstantiation());
-	
-		// Offset is based on an index into the list of structures
-		FOpenGL::DrawElementsIndirect(DrawMode, IndexType, INDEX_TO_VOID(DrawArgumentsIndex * 5 * sizeof(uint32)));
 	}
 
 	glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
@@ -2338,10 +2290,6 @@ void FOpenGLDynamicRHI::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferRHI, int3
 
 	GLenum IndexType = IndexBuffer->GetStride() == sizeof(uint32) ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
 	StartIndex *= IndexBuffer->GetStride() == sizeof(uint32) ? sizeof(uint32) : sizeof(uint16);
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(NumPrimitives * NumInstances, NumElements * NumInstances);
-#endif
 
 	if (NumInstances > 1)
 	{
@@ -2370,16 +2318,13 @@ void FOpenGLDynamicRHI::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBufferR
 {
 	if (!FOpenGL::SupportsDrawIndirect())
 	{
-		UE_LOG(LogRHI, Fatal, TEXT("OpenGL RHI does not yet support indirect draw calls."));
+		UE_LOGF(LogRHI, Fatal, "OpenGL RHI does not yet support indirect draw calls.");
 		return;
 	}
 
 	VERIFY_GL_SCOPE();
 
 	FOpenGLBuffer* IndexBuffer = ResourceCast(IndexBufferRHI);
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(1);
-#endif
 
 	check(ArgumentBufferRHI);
 
@@ -2541,9 +2486,6 @@ void FOpenGLDynamicRHI::RHIClearMRT(const bool* bClearColorArray,int32 NumClearC
 	bool bPrevScissorEnabled = PendingState.bScissorEnabled;
 
 	bool bScissorChanged = false;
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(0);
-#endif
 
 	BindPendingFramebuffer();
 
@@ -2620,7 +2562,7 @@ void FOpenGLDynamicRHI::RHIClearMRT(const bool* bClearColorArray,int32 NumClearC
 void FOpenGLDynamicRHI::RHIBlockUntilGPUIdle()
 {
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-	RHICmdList.EnqueueLambda([&](FRHICommandListImmediate&)
+	RHICmdList.EnqueueLambda([](FRHICommandListImmediate&)
 	{
 		FOpenGL::Flush();
 	});
@@ -2724,10 +2666,6 @@ void FOpenGLDynamicRHI::RHIDispatchComputeShader(uint32 ThreadGroupCountX, uint3
 
 	VERIFY_GL_SCOPE();
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUDispatch(FIntVector(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ));
-#endif
-	
 	SetupDispatch();
 
 	FOpenGL::MemoryBarrier(GL_ALL_BARRIER_BITS);
@@ -2740,10 +2678,6 @@ void FOpenGLDynamicRHI::RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuf
 	RHI_DISPATCH_CALL_INC();
 
 	VERIFY_GL_SCOPE();
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUDispatch(FIntVector(1, 1, 1));
-#endif
 
 	SetupDispatch();
 	
@@ -2759,7 +2693,7 @@ void FOpenGLDynamicRHI::RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuf
 
 void FOpenGLDynamicRHI::RHISetMultipleViewports(uint32 Count, const FViewportBounds* Data)
 {
-	UE_LOG(LogRHI, Fatal, TEXT("OpenGL Render path does not support multiple Viewports!"));
+	UE_LOGF(LogRHI, Fatal, "OpenGL Render path does not support multiple Viewports!");
 }
 
 void FOpenGLDynamicRHI::RHIEnableDepthBoundsTest(bool bEnable)
@@ -2790,27 +2724,34 @@ IRHICommandContext* FOpenGLDynamicRHI::RHIGetDefaultContext()
 	return this;
 }
 
-IRHIComputeContext* FOpenGLDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask)
+IRHIComputeContext* FOpenGLDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
 {
-	UE_LOG(LogRHI, Fatal, TEXT("FOpenGLDynamicRHI::RHIGetCommandContext should never be called. OpenGL RHI does not implement parallel command list execution."));
+	UE_LOGF(LogRHI, Fatal, "FOpenGLDynamicRHI::RHIGetCommandContext should never be called. OpenGL RHI does not implement parallel command list execution.");
 	return nullptr;
 }
 
-void FOpenGLDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
+FDynamicRHI::FRHIFinalizeContextsResult FOpenGLDynamicRHI::RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args)
 {
-#if RHI_NEW_GPU_PROFILER
-	FlushProfilerStats();
-#endif
+	checkf(Args.UploadContext == nullptr, TEXT("OpenGL RHI does not implement upload contexts."));
 
-	for(IRHIComputeContext* Context : Args.Contexts)
+	FlushProfilerStats();
+
+#if DO_CHECK
+	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
 	{
-		// "Context" will always be the default context, since we don't implement parallel execution.
-		check(Context == this);
-	}
+	    if (IRHIComputeContext* Context = Args.Contexts[Pipeline])
+	    {
+		    // "Context" will always be the default graphics context, since we don't implement parallel execution.
+		    check(Pipeline == ERHIPipeline::Graphics && Context == this);
+	    }
+    }
+#endif
 
 	// Clear some context state
 	FMemory::Memset(PendingState.BoundUniformBuffers, 0, sizeof(PendingState.BoundUniformBuffers));
 	FMemory::Memset(PendingState.BoundUniformBuffersDynamicOffset, 0u, sizeof(PendingState.BoundUniformBuffersDynamicOffset));
+
+	return {};
 }
 
 void FOpenGLDynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)

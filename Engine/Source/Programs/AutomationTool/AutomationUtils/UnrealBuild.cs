@@ -560,8 +560,8 @@ namespace AutomationTool
 			//////////////////////////////////////
 
 			// make a set of unique platforms involved
-			var UniquePlatforms = new List<UnrealTargetPlatform>();
-			foreach (var Target in InAgenda.Targets)
+			List<UnrealTargetPlatform> UniquePlatforms = new List<UnrealTargetPlatform>();
+			foreach (BuildTarget Target in InAgenda.Targets)
 			{
 				if (!UniquePlatforms.Contains(Target.Platform))
 				{
@@ -664,7 +664,7 @@ namespace AutomationTool
 				CommandUtils.P4.ReconcileNoDeletes(WorkingCL, CommandUtils.MakePathSafeToUseWithCommandLine(File));
 
 				// Change file type on binary files to be always writeable.
-				var FileStats = CommandUtils.P4.FStat(File);
+				P4FileStat FileStats = CommandUtils.P4.FStat(File);
 
                 if (CommandUtils.IsProbablyAMacOrIOSExe(File))
                 {
@@ -766,7 +766,7 @@ namespace AutomationTool
 		}
 
 		public static FileReference UnrealBuildToolDll => 
-			FileReference.FromString(CommandUtils.CombinePaths(CommandUtils.CmdEnv.LocalRoot, "Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"));
+			new(CommandUtils.CombinePaths(CommandUtils.CmdEnv.LocalRoot, "Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"));
 
 		// List of everything we built so far
 		public readonly HashSet<string> BuildProductFiles = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);

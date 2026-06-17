@@ -17,6 +17,7 @@
 #include "LevelViewportTabContent.h"
 #include "SLevelEditorToolBox.h"
 #include "ActorDetailsSCSEditorUICustomization.h"
+#include "DataStorage/Handles.h"
 
 class IAssetEditorInstance;
 class IDetailsView;
@@ -26,6 +27,7 @@ class SDockTab;
 class SLevelEditorModeContent;
 class SLevelEditorToolBox;
 class UTypedElementSelectionSet;
+struct FSceneOutlinerInitializationOptions;
 namespace UE::WorldHierarchy { class IWorldHierarchy; }
 
 /**
@@ -76,6 +78,7 @@ public:
 	virtual void SummonLevelViewportViewOptionMenu(const ELevelViewportType ViewOption) override;
 	virtual const TArray< TSharedPtr< class IToolkit > >& GetHostedToolkits() const override;
 	virtual TArray< TSharedPtr< SLevelViewport > > GetViewports() const override;
+	virtual TMap< int32, TArray< TSharedPtr< SLevelViewport > > > GetViewportsByTab() const override;
 	virtual TSharedPtr<SLevelViewport> GetActiveViewportInterface() override;
 	virtual void AppendCommands( const TSharedRef<FUICommandList>& InCommandsToAppend ) override;
 	virtual void AddStandaloneLevelViewport( const TSharedRef<SLevelViewport>& LevelViewport ) override;
@@ -148,6 +151,9 @@ public:
 	
 	/** Attaches a sequencer asset editor used to animate objects in the level to this level editor */
 	TSharedPtr<SDockTab> AttachSequencer( TSharedPtr<SWidget> SequencerWidget, TSharedPtr<IAssetEditorInstance> NewSequencerAssetEditor );
+
+	/** Gets the default FSceneOutlinerInitializationOptions for this Level Editor's Scene Outliners */
+	virtual void GetSceneOutlinerInitializationOptions(const FName TabIdentifier, FSceneOutlinerInitializationOptions& OutInitOptions) override;
 
 	/** Get an array containing weak pointers to all 4 Scene Outliners which could be potentially active */
 	virtual TArray<TWeakPtr<ISceneOutliner>> GetAllSceneOutliners() const override;
@@ -277,7 +283,7 @@ private:
 	/** Sets the first available outliner as the most recent outliner */
 	void ResetMostRecentOutliner();
 
-	void RegisterViewportInteractions() const;
+	void RegisterViewportInteractions(UViewportInteractionsBehaviorSource* Source) const;
 
 private:
 
@@ -368,8 +374,11 @@ private:
 	/** A delegate which is called any time the LevelEditor's active viewport changes. */
 	FOnActiveViewportChanged OnActiveViewportChangedDelegate;
 
+	/** Context row for the Editor Scope Tree system */
+	UE::Editor::DataStorage::RowHandle LevelEditorScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
+
 	/** If this flag is raised we will force refresh on next selection update. */
-	bool bNeedsRefresh : 1;
+	std::atomic<bool> bNeedsRefresh;
 
 	TMap<FName, TSharedPtr<FLevelEditorModeUILayer>> ModeUILayers;
 

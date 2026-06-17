@@ -692,6 +692,11 @@ void FToolBarBuilder::AddToolBarButton(const FButtonArgs& Args)
 	NewToolBarButtonBlock->SetOnGetMenuContent(Args.OnGetMenuContent);
 	NewToolBarButtonBlock->SetGetDecoratedButtonDelegate( Args.GetDecoratedButtonDelegate );
 	
+	if (Args.VisibilityOverride.IsSet())
+	{
+		NewToolBarButtonBlock->SetVisibilityOverride(Args.VisibilityOverride);
+	}	
+
 	if (bHasUserInteractionType)
 	{
 		NewToolBarButtonBlock->SetStyleNameOverride(CurrentStyleOverride);
@@ -745,7 +750,7 @@ TSharedPtr<FToolBarButtonBlock> FToolBarBuilder::AddToolBarButton(
 	return NewToolBarButtonBlock;
 }
 
-void FToolBarBuilder::AddComboButton(
+TSharedPtr<FToolBarComboButtonBlock> FToolBarBuilder::AddComboButton(
 	const FUIAction& InAction,
 	const FOnGetContent& InMenuContentGenerator,
 	const TAttribute<FText>& InLabelOverride,
@@ -780,6 +785,8 @@ void FToolBarBuilder::AddComboButton(
 	UE::Slate::Private::ApplySectionOverridesToBlock(NewToolBarComboButtonBlock, CurrentSectionResizeParams);
 
 	MultiBox->AddMultiBlock( NewToolBarComboButtonBlock );
+
+	return NewToolBarComboButtonBlock;
 }
 
 void FToolBarBuilder::AddToolbarStackButton(const TSharedPtr< const FUICommandInfo > InCommand, FName InTutorialHighlightName)

@@ -2,6 +2,7 @@
 
 #include "Misc/Build.h"
 
+#include "ColorManagement/TransferFunctions.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/Platform.h"
 #include "ElectraTextureSample.h"
@@ -22,21 +23,30 @@ static TOptional<FTimecode> CreateTimecodeFromMPEGDefinition(TOptional<FFrameRat
 {
 	if (InMPEGTimecode->timing_info_present_flag)
 	{
-		const FTimespan ts(Electra::FTimeValue(InMPEGTimecode->clockTimestamp, InMPEGTimecode->time_scale).GetAsTimespan());
+		// Compute TotalSeconds directly as a double division to avoid precision loss from
+		// FTimeValue's intermediate conversion to hundred-nanosecond integer ticks (HNS).
+		// FTimeValue::SetFromND() truncates via integer division (clockTimestamp * 10000000 / time_scale),
+		// which for time_scale values that don't evenly divide 10000000 (e.g. 60) produces a systematic
+		// downward bias that manifests as near-1.0 subframe values on the resulting FTimecode.
+		const double TotalSeconds = static_cast<double>(InMPEGTimecode->clockTimestamp) / static_cast<double>(InMPEGTimecode->time_scale);
 		OutFramerate = FFrameRate(InMPEGTimecode->time_scale, InMPEGTimecode->num_units_in_tick);
-		return FTimecode::FromTimespan(ts, OutFramerate.GetValue(), InMPEGTimecode->ct_type > 1, false);
+		const FFrameTime FrameTime = OutFramerate.GetValue().AsFrameTime(TotalSeconds);
+		const bool bDropFrame = InMPEGTimecode->ct_type > 1;
+		return FTimecode::FromFrameTime(FrameTime, OutFramerate.GetValue(), bDropFrame);
 	}
 	return TOptional<FTimecode>();
 }
 
 }
 
-static TAutoConsoleVariable<float> CVarElectraHdrWhiteLevel(
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+static TAutoConsoleVariableDeprecated_NoReplace<float> CVarElectraHdrWhiteLevel(
 	TEXT("Electra.HDR.WhiteLevel"),
 	MediaTextureSample::kLinearToNitsScale_BT2408,
-	TEXT("White level as a linear to nits scale factor.\n")
-	TEXT("(default: 203.0)"),
-	ECVF_Default);
+	TEXT("5.8"),
+	EShadowCVarBehavior::Ensure,
+	TEXT("Electra.HDR.WhiteLevel has no effect: Electra HDR media normalizes BT.2408 Reference White (203 nits) to scene-linear 1.0. Any additional white-level adjustment should be applied in the consuming material."));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 static TAutoConsoleVariable<int32> CVarElectraHdrToneMapMethod(
 	TEXT("Electra.HDR.ToneMapMethod"),
@@ -404,14 +414,9 @@ UE::Color::EEncoding IElectraTextureSampleBase::GetEncodingType() const
 
 float IElectraTextureSampleBase::GetHDRNitsNormalizationFactor() const
 {
-	if (GetEncodingType() == UE::Color::EEncoding::sRGB || GetEncodingType() == UE::Color::EEncoding::Linear)
-	{
-		return 1.0f;
-	}
-	else
-	{
-		return 1.0f / CVarElectraHdrWhiteLevel->GetFloat();
-	}
+	// Electra HDR samples follow BT.2408 per MPEG transfer-characteristics conventions.
+	// Non-HDR encodings resolve to 1.0 (pass-through) via the helper.
+	return UE::Color::GetReferenceWhiteLinearScale(GetEncodingType(), UE::Color::EReferenceWhite::BT2408);
 }
 
 bool IElectraTextureSampleBase::GetDisplayMasteringLuminance(float& OutMin, float& OutMax) const

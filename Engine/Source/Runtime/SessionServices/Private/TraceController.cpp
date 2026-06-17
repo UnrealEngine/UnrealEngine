@@ -12,12 +12,12 @@ FTraceController::FTraceController(const TSharedRef<IMessageBus>& InMessageBus)
 	: MessageBus(InMessageBus)
 {
 	MessageEndpoint = FMessageEndpoint::Builder("FTraceController", InMessageBus)
-		.Handling<FTraceControlDiscovery>(this, &FTraceController::OnDiscoveryResponse)
-		.Handling<FTraceControlStatus>(this, &FTraceController::OnStatus)
-		.Handling<FTraceControlSettings>(this, &FTraceController::OnSettings)
-		.Handling<FTraceControlChannelsDesc>(this, &FTraceController::OnChannelsDesc)
-		.Handling<FTraceControlChannelsStatus>(this, &FTraceController::OnChannelsStatus)
-		.NotificationHandling(FOnBusNotification::CreateRaw(this, &FTraceController::OnNotification));
+	  .Handling<FTraceControlDiscovery>(this, &FTraceController::OnDiscoveryResponse)
+	  .Handling<FTraceControlStatus>(this, &FTraceController::OnStatus)
+	  .Handling<FTraceControlSettings>(this, &FTraceController::OnSettings)
+	  .Handling<FTraceControlChannelsDesc>(this, &FTraceController::OnChannelsDesc)
+	  .Handling<FTraceControlChannelsStatus>(this, &FTraceController::OnChannelsStatus)
+	  .NotificationHandling(FOnBusNotification::CreateRaw(this, &FTraceController::OnNotification));
 }
 
 FTraceController::~FTraceController()
@@ -31,6 +31,7 @@ void FTraceController::SendDiscoveryRequest(const FGuid& SessionId, const FGuid&
 	Message->InstanceId = InstanceId;
 	MessageEndpoint->Publish<FTraceControlDiscoveryPing>(Message);
 }
+
 void FTraceController::SendDiscoveryRequest()
 {
 	const auto Message = FMessageEndpoint::MakeMessage<FTraceControlDiscoveryPing>();
@@ -92,7 +93,7 @@ void FTraceController::OnDiscoveryResponse(const FTraceControlDiscovery& Message
 	if (!Instance)
 	{
 		// Create a new instance with default status
-		Instance = &Instances.Emplace(Context->GetSender(), {Bus.ToSharedRef(), Context->GetSender()});
+		Instance = &Instances.Emplace(Context->GetSender(), {Bus.ToSharedRef(), Context->GetSender(), this});
 		InstanceToAddress.Add(Message.InstanceId, Context->GetSender());
 	}
 	
@@ -102,6 +103,7 @@ void FTraceController::OnDiscoveryResponse(const FTraceControlDiscovery& Message
 	// same as trace session (maybe overridden by commandline)
 	Instance->Status.SessionId = Message.SessionId;
 	Instance->Status.InstanceId = Message.InstanceId;
+	Instance->LastMessageTimestamp = FDateTime::Now();
 
 	FTraceStatus::EUpdateType UpdateType = FTraceStatus::EUpdateType::ChannelsDesc | FTraceStatus::EUpdateType::ChannelsStatus | FTraceStatus::EUpdateType::Status;
 	StatusReceivedEvent.Broadcast(Instance->Status, UpdateType, Instance->Commands);
@@ -113,9 +115,11 @@ void FTraceController::OnStatus(const FTraceControlStatus& Message, const TShare
 	
 	if (FTracingInstance* Instance = Instances.Find(Context->GetSender()))
 	{
+		Instance->LastMessageTimestamp = FDateTime::Now();
+
 		FTraceStatus& Status = Instance->Status;
 		UpdateStatus(Message, Status);
-		
+
 		StatusReceivedEvent.Broadcast(Status, FTraceStatus::EUpdateType::Status, Instance->Commands);
 	}
 }
@@ -130,6 +134,8 @@ void FTraceController::OnChannelsDesc(const FTraceControlChannelsDesc& Message, 
 	{
 		return;
 	}
+
+	Instance->LastMessageTimestamp = FDateTime::Now();
 
 	FTraceStatus& Status = Instance->Status;
 	check(Message.Channels.Num() == Message.Ids.Num() && Message.Channels.Num() == Message.Descriptions.Num());
@@ -162,6 +168,8 @@ void FTraceController::OnChannelsStatus(const FTraceControlChannelsStatus& Messa
 	
 	if (const auto Instance = Instances.Find(Context->GetSender()))
 	{
+		Instance->LastMessageTimestamp = FDateTime::Now();
+
 		FTraceStatus& Status = Instance->Status;
 		for (auto& [Id, Channel] : Status.Channels)
 		{
@@ -178,11 +186,16 @@ void FTraceController::OnSettings(const FTraceControlSettings& Message, const TS
 	
 	if (const auto Instance = Instances.Find(Context->GetSender()))
 	{
+		Instance->LastMessageTimestamp = FDateTime::Now();
+
 		FTraceStatus& Status = Instance->Status;
 		FTraceStatus::FSettings& Settings = Status.Settings;
 		Settings.bUseImportantCache = Message.bUseImportantCache;
 		Settings.bUseWorkerThread = Message.bUseWorkerThread;
 		Settings.TailSizeBytes = Message.TailSizeBytes;
+		Algo::Transform(Message.Capabilities, Settings.Capabilities, [](const FTraceCapability& In) { 
+				return FTraceStatus::FCapability { In.Name }; 
+		});
 
 		Settings.ChannelPresets.Empty();
 		for (const FTraceChannelPreset& Preset : Message.ChannelPresets)
@@ -194,9 +207,63 @@ void FTraceController::OnSettings(const FTraceControlSettings& Message, const TS
 	}
 }
 
+void FTraceController::OnSecureResponse(const FTraceControlSecureResponse& Message, const TSharedRef<IMessageContext>& Context)
+{
+	FWriteScopeLock _(InstancesLock);
+	
+	if (const auto Instance = Instances.Find(Context->GetSender()))
+	{
+		FSecureConnection Connection;
+		Connection.Host = Message.Host;
+		Connection.Port = Message.Port;
+		Connection.AuthorizationToken = Message.AuthorizationToken;
+		if (Message.Mode == ETraceSecureMode::SelfSignedCertAndAuthToken)
+		{
+			Connection.CertificateAuthority = Message.CertificateAuthority;
+		}
+		else if (Message.Mode == ETraceSecureMode::AuthToken)
+		{
+			Connection.Identity = Message.Identity;
+		}
+		SecureResponse.Broadcast(Instance->Status, Connection);
+	}
+}
+
 bool FTraceController::HasAvailableInstance(const FGuid& InstanceId)
 {
 	return InstanceToAddress.Contains(InstanceId);
+}
+
+bool FTraceController::IsActive(FGuid InstanceId, double TimeoutSec) const
+{
+	if (const auto& InstanceAddress = InstanceToAddress.Find(InstanceId))
+	{
+		if (auto* Instance = Instances.Find(*InstanceAddress))
+		{
+			return (FDateTime::Now() - Instance->LastMessageTimestamp).GetTotalSeconds() <= TimeoutSec;
+		}
+	}
+
+	return false;
+}
+
+bool FTraceController::HasCapability(FGuid InstanceId, FStringView Name) 
+{
+	FReadScopeLock _(InstancesLock);
+	if (const auto& InstanceAddress = InstanceToAddress.Find(InstanceId))
+	{
+		if (auto* Instance = Instances.Find(*InstanceAddress))
+		{
+			for (const auto& Capability : Instance->Status.Settings.Capabilities)
+			{
+				if (Name.Equals(Capability.Name, ESearchCase::IgnoreCase))
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
 }
 
 void FTraceController::UpdateStatus(const FTraceControlStatus& Message, FTraceStatus& Status)
@@ -229,9 +296,9 @@ void FTraceController::WithInstance(FGuid InstanceId, FCallback Func)
 	}
 }
 
-FTraceController::FTracingInstance::FTracingInstance(const TSharedRef<IMessageBus>& InMessageBus, FMessageAddress InService)
+FTraceController::FTracingInstance::FTracingInstance(const TSharedRef<IMessageBus>& InMessageBus, FMessageAddress InService, FTraceController* Controller)
 	: Status()
-	, Commands(InMessageBus, InService)
+	, Commands(InMessageBus, InService, Controller)
 {
 }
 

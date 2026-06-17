@@ -289,8 +289,12 @@ void FSourceControlModule::Tick()
 		// don't allow background status updates when temporarily disabled for login
 		if (TemporarilyDisabledCount == 0)
 		{
+			// determine delay before processing pending requests
+			const int32 Delay = SourceControlCVars::CVarSourceControlIntervalBatchStatusUpdate.GetValueOnGameThread();
+
 			// check for any pending dispatches
-			if (PendingStatusUpdateFiles.Num() > 0)
+			const FDateTime Now = FDateTime::UtcNow();
+			if ((PendingStatusUpdateFiles.Num() > 0) && (PendingStatusUpdateQueuedTime + FTimespan::FromSeconds(Delay) < Now))
 			{
 				// get batch size
 				const int32 MaxStatusDispatchesPerRequest = GetSourceControlFileStatusMonitor().GetMaxFilePerRequestPolicy();
@@ -361,6 +365,7 @@ void FSourceControlModule::QueueStatusUpdate(const FString& InFilename)
 			if (TimeSinceLastUpdate > SourceControlConstants::StateRefreshInterval)
 			{
 				PendingStatusUpdateFiles.AddUnique(InFilename);
+				PendingStatusUpdateQueuedTime = FDateTime::UtcNow();
 			}
 		}
 	}
@@ -409,7 +414,7 @@ void FSourceControlModule::SetProvider( const FName& InName )
 		}
 	}
 
-	UE_LOG(LogSourceControl, Fatal, TEXT("Tried to set unknown revision control provider: %s"), *InName.ToString());
+	UE_LOGF(LogSourceControl, Fatal, "Tried to set unknown revision control provider: %ls", *InName.ToString());
 }
 
 void FSourceControlModule::ClearCurrentSourceControlProvider()
@@ -532,7 +537,7 @@ void FSourceControlModule::OnAssetsCanDelete(const TArray<UObject*>& InObjects, 
 				if (!SCCState->CanDelete())
 				{
 					OutCanDeleteAssetResult.Set(false);
-					UE_LOG(LogSourceControl, Warning, TEXT("Asset(s) can't be deleted because at least one is currently checked out by another user and/or not at latest."));
+					UE_LOGF(LogSourceControl, Warning, "Asset(s) can't be deleted because at least one is currently checked out by another user and/or not at latest.");
 					return;
 				}
 			}
@@ -569,32 +574,32 @@ void FSourceControlModule::UnregisterProviderChanged(FDelegateHandle Handle)
 	OnSourceControlProviderChanged.Remove(Handle);
 }
 
-void FSourceControlModule::RegisterPreSubmitChangelistValidation(const FSourceControlPreSubmitChangelistValidationDelegate& PreSubmitChangelistValidationDelegate)
+void FSourceControlModule::RegisterPreSubmitChangelistValidationEx(const FSourceControlPreSubmitChangelistValidationExDelegate& PreSubmitChangelistValidationDelegate)
 {
 	OnSourceControlPreSubmitChangelistValidation = PreSubmitChangelistValidationDelegate;
 }
 
 void FSourceControlModule::UnregisterPreSubmitChangelistValidation()
 {
-	OnSourceControlPreSubmitChangelistValidation = FSourceControlPreSubmitChangelistValidationDelegate();
+	OnSourceControlPreSubmitChangelistValidation = FSourceControlPreSubmitChangelistValidationExDelegate();
 }
 
-FSourceControlPreSubmitChangelistValidationDelegate FSourceControlModule::GetRegisteredPreSubmitChangelistValidation()
+FSourceControlPreSubmitChangelistValidationExDelegate FSourceControlModule::GetRegisteredPreSubmitChangelistValidationEx()
 {
 	return OnSourceControlPreSubmitChangelistValidation;
 }
 
-void FSourceControlModule::RegisterPreSubmitFilesValidation(const FSourceControlPreSubmitFilesValidationDelegate& PreSubmitFilesValidationDelegate)
+void FSourceControlModule::RegisterPreSubmitFilesValidationEx(const FSourceControlPreSubmitFilesValidationExDelegate& PreSubmitFilesValidationDelegate)
 {
 	OnSourceControlPreSubmitFilesValidation = PreSubmitFilesValidationDelegate;
 }
 
 void FSourceControlModule::UnregisterPreSubmitFilesValidation()
 {
-	OnSourceControlPreSubmitFilesValidation = FSourceControlPreSubmitFilesValidationDelegate();
+	OnSourceControlPreSubmitFilesValidation = FSourceControlPreSubmitFilesValidationExDelegate();
 }
 
-FSourceControlPreSubmitFilesValidationDelegate FSourceControlModule::GetRegisteredPreSubmitFilesValidation()
+FSourceControlPreSubmitFilesValidationExDelegate FSourceControlModule::GetRegisteredPreSubmitFilesValidationEx()
 {
 	return OnSourceControlPreSubmitFilesValidation;
 }

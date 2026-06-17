@@ -19,13 +19,13 @@ class FNetworkPredictionExtrasLatentLoadModule : public INetworkPredictionExtras
 
 void FNetworkPredictionExtrasLatentLoadModule::StartupModule()
 {
-	UE_LOG(LogNetworkPredictionExtrasLatentLoad, Display, TEXT("STARTUP FNetworkPredictionExtrasLatentLoadModule"));
+	UE_LOGF(LogNetworkPredictionExtrasLatentLoad, Display, "STARTUP FNetworkPredictionExtrasLatentLoadModule");
 }
 
 
 void FNetworkPredictionExtrasLatentLoadModule::ShutdownModule()
 {
-	UE_LOG(LogNetworkPredictionExtrasLatentLoad, Display, TEXT("SHUTDOWN FNetworkPredictionExtrasLatentLoadModule"));
+	UE_LOGF(LogNetworkPredictionExtrasLatentLoad, Display, "SHUTDOWN FNetworkPredictionExtrasLatentLoadModule");
 }
 
 IMPLEMENT_MODULE( FNetworkPredictionExtrasLatentLoadModule, NetworkPredictionExtrasLatentLoad )

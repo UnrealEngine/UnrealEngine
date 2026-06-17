@@ -11,18 +11,18 @@
 #pragma mark - Metal RHI Pixel Shader Class
 
 
-FMetalPixelShader::FMetalPixelShader(FMetalDevice& MetalDevice, TArrayView<const uint8> InCode)
+FMetalPixelShader::FMetalPixelShader(FMetalDevice& MetalDevice, const FRHICreateShaderDesc& CreateShaderDesc)
 	: TMetalBaseShader<FRHIPixelShader, SF_Pixel>(MetalDevice)
 {
 	FMetalCodeHeader Header;
-	Init(InCode, Header, MTLLibraryPtr());
+	Init(CreateShaderDesc, Header, MTLLibraryPtr());
 }
 
-FMetalPixelShader::FMetalPixelShader(FMetalDevice& MetalDevice, TArrayView<const uint8> InCode, MTLLibraryPtr InLibrary)
+FMetalPixelShader::FMetalPixelShader(FMetalDevice& MetalDevice, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary)
 	: TMetalBaseShader<FRHIPixelShader, SF_Pixel>(MetalDevice)
 {
 	FMetalCodeHeader Header;
-	Init(InCode, Header, InLibrary);
+	Init(CreateShaderDesc, Header, InLibrary);
 }
 
 MTLFunctionPtr FMetalPixelShader::GetFunction()

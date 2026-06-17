@@ -3,9 +3,12 @@
 #include "ComputeFramework/ComputeGraphComponent.h"
 
 #include "ComputeFramework/ComputeFramework.h"
+#include "ComputeFramework/ComputeDataProvider.h"
+#include "ComputeFramework/ComputeGraph.h"
 #include "ComputeFramework/ComputeGraphInstance.h"
 #include "ComputeWorkerInterface.h"
 #include "GameFramework/Actor.h"
+#include "UnrealEngine.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ComputeGraphComponent)
 
@@ -21,23 +24,55 @@ UComputeGraphComponent::UComputeGraphComponent()
 void UComputeGraphComponent::OnRegister()
 {
 	Super::OnRegister();
-	CreateDataProviders(0, this);
+
+	if (ComputeGraph != nullptr)
+	{
+		const int32 NumBindingObjects = ComputeGraph->GetNumBindingObjects();
+		for (int32 BindingObjectIndex = 0; BindingObjectIndex < NumBindingObjects; ++BindingObjectIndex)
+		{
+			ComputeGraphInstance.CreateDataProviders(ComputeGraph, BindingObjectIndex, GetBindingObject(BindingObjectIndex));
+		}
+	}
 }
 
 void UComputeGraphComponent::OnUnregister()
 {
-	DestroyDataProviders();
+	ComputeGraphInstance.DestroyDataProviders();
+	
 	Super::OnUnregister();
 }
 
-void UComputeGraphComponent::CreateDataProviders(int32 InBindingIndex, UObject* InBindingObject)
+void UComputeGraphComponent::InitializeProvider_Implementation(int32 InDataInterfaceIndex, UObject* InOutDataProvider)
 {
- 	ComputeGraphInstance.CreateDataProviders(ComputeGraph, InBindingIndex, InBindingObject);
+	if (InDataInterfaceIndex < 0)
+	{
+		return;
+	}
+	
+	UComputeDataProvider* Provider = Cast<UComputeDataProvider>(InOutDataProvider);
+	if (Provider == nullptr)
+	{
+		return;
+	}
+
+	if (!DataProviderTemplates.IsValidIndex(InDataInterfaceIndex))
+	{ 
+		DataProviderTemplates.SetNum(InDataInterfaceIndex + 1);
+	}
+	if (DataProviderTemplates[InDataInterfaceIndex] == nullptr)
+	{
+		DataProviderTemplates[InDataInterfaceIndex] = DuplicateObject<UComputeDataProvider>(Provider, this);
+	}
+	else if (DataProviderTemplates[InDataInterfaceIndex]->GetClass() == Provider->GetClass())
+	{
+		UEngine::CopyPropertiesForUnrelatedObjects(DataProviderTemplates[InDataInterfaceIndex], Provider);
+	}
 }
 
-void UComputeGraphComponent::DestroyDataProviders()
+UObject* UComputeGraphComponent::GetBindingObject_Implementation(int32 InBindingIndex)
 {
-	ComputeGraphInstance.DestroyDataProviders();
+	// By default use this as the binding object.
+	return this;
 }
 
 void UComputeGraphComponent::QueueExecute()
@@ -46,13 +81,6 @@ void UComputeGraphComponent::QueueExecute()
 	{
 		MarkRenderDynamicDataDirty();
 	}
-}
-
-void UComputeGraphComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
-{
-	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-
-	QueueExecute();
 }
 
 void UComputeGraphComponent::SendRenderDynamicData_Concurrent()

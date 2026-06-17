@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using EpicGames.Core;
 
 namespace EpicGames.Horde.Storage.Bundles.V2
@@ -20,19 +21,19 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		readonly BundleHandle _bundleHandle;
 		readonly PacketHandle _packetHandle;
 		readonly IMemoryAllocator<byte> _allocator;
-		readonly object _lockObject;
+		readonly Lock _lockObject;
 
 		IRefCountedHandle<Memory<byte>> _bufferHandle;
 		Memory<byte> _buffer;
 
 		int _length;
 
-		readonly List<BlobType> _types = new List<BlobType>();
-		readonly List<PacketImport> _imports = new List<PacketImport>();
-		readonly List<object> _importHandles = new List<object>();
-		readonly Dictionary<object, int> _importMap = new Dictionary<object, int>();
-		readonly List<int> _exportOffsets = new List<int>();
-		readonly HashSet<int> _bundleImportIndices = new HashSet<int>();
+		readonly List<BlobType> _types = [];
+		readonly List<PacketImport> _imports = [];
+		readonly List<object> _importHandles = [];
+		readonly Dictionary<object, int> _importMap = [];
+		readonly List<int> _exportOffsets = [];
+		readonly HashSet<int> _bundleImportIndices = [];
 
 		/// <summary>
 		/// Current length of the packet
@@ -48,7 +49,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public PacketWriter(BundleHandle bundleHandle, PacketHandle packetHandle, IMemoryAllocator<byte> allocator, object lockObject)
+		public PacketWriter(BundleHandle bundleHandle, PacketHandle packetHandle, IMemoryAllocator<byte> allocator, Lock lockObject)
 		{
 			_bundleHandle = bundleHandle;
 			_packetHandle = packetHandle;
@@ -69,7 +70,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 			_bufferHandle = RefCountedHandle.Create(_allocator.Alloc(1024, AllocationTag));
 			_buffer = _bufferHandle.Target;
 
-			BundleSignature signature = new BundleSignature(BundleVersion.LatestV2, 0);
+			BundleSignature signature = new(BundleVersion.LatestV2, 0);
 			signature.Write(_buffer.Span);
 
 			_length = BundleSignature.NumBytes + (sizeof(int) * 3);
@@ -154,10 +155,8 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 				int offset = _exportOffsets[exportIdx];
 				int length = _exportOffsets[exportIdx + 1] - offset;
 
-				PacketExport export = new PacketExport(_buffer.Slice(offset, length));
+				PacketExport export = new(_buffer.Slice(offset, length));
 				PacketExportHeader header = export.GetHeader();
-
-				BlobType type = _types[header.TypeIdx];
 
 				IBlobRef[] imports = new IBlobRef[header.Imports.Length];
 				for (int idx = 0; idx < header.Imports.Length; idx++)
@@ -189,7 +188,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 		int AddImport(int baseIdx, Utf8String fragment, object handle)
 		{
-			PacketImport import = new PacketImport(baseIdx, fragment);
+			PacketImport import = new(baseIdx, fragment);
 			int idx = _imports.Count;
 			_imports.Add(import);
 			_importMap.Add(handle, idx);
@@ -221,7 +220,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 			}
 			else if (handle is PacketHandle packetHandle)
 			{
-				Utf8StringBuilder builder = new Utf8StringBuilder();
+				Utf8StringBuilder builder = new();
 				if (!packetHandle.TryAppendIdentifier(builder))
 				{
 					throw new NotSupportedException("Referenced blob has not been flushed to storage yet");
@@ -268,7 +267,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		/// </summary>
 		public BlobLocator GetImportLocator(int importIdx)
 		{
-			Utf8StringBuilder builder = new Utf8StringBuilder();
+			Utf8StringBuilder builder = new();
 			BuildImportLocator(importIdx, builder);
 			return new BlobLocator(builder.ToUtf8String());
 		}

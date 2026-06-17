@@ -65,6 +65,11 @@ public: // Time data sync
 	/** Import time data from external source */
 	virtual void ImportTimeData(const double& InDeltaTime, const double& InGameTime, const TOptional<FQualifiedFrameTime>& InFrameTime) = 0;
 
+public: // Custom states
+
+	/** Custom states synchronization (procedure entry point) */
+	virtual void SyncStates() = 0;
+
 public: // Objects sync
 
 	/** Custom objects synchronization (procedure entry point) */
@@ -74,10 +79,10 @@ public: // Objects sync
 	virtual void CacheObjects(EDisplayClusterSyncGroup SyncGroup) = 0;
 
 	/** Exports objects data from this node */
-	virtual void ExportObjectsData(const EDisplayClusterSyncGroup InSyncGroup,       TMap<FString, FString>& OutObjectsData) = 0;
+	virtual void ExportObjectsData(const EDisplayClusterSyncGroup InSyncGroup,       TMap<FString, TArray<uint8>>& OutObjectsData) = 0;
 
 	/** Imports objects data from the primary node */
-	virtual void ImportObjectsData(const EDisplayClusterSyncGroup InSyncGroup, const TMap<FString, FString>& InObjectsData) = 0;
+	virtual void ImportObjectsData(const EDisplayClusterSyncGroup InSyncGroup, const TMap<FString, TArray<uint8>>& InObjectsData) = 0;
 
 public: // Cluster events sync
 
@@ -96,8 +101,8 @@ public: // Cluster events sync
 public: // Native input sync
 
 	/** Exports native input data from the local PlayerInput on the primary node */
-	virtual void ExportNativeInputData(TMap<FString, FString>& OutNativeInputData) = 0;
+	virtual void ExportNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData) = 0;
 
 	/** Imports and applies the native input data from the the primary node */
-	virtual void ImportNativeInputData(TMap<FString, FString>& InNativeInputData) = 0;
+	virtual void ImportNativeInputData(TMap<FString, TArray<uint8>>& InNativeInputData) = 0;
 };

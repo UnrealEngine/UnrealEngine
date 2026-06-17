@@ -5,16 +5,22 @@
 #include "PhysicsControlData.h"
 #include "RigPhysicsBodyComponent.h"
 
-#include "Rigs/RigPhysics.h"
-
 #include "RigPhysicsControlComponent.generated.h"
 
 #define UE_API CONTROLRIGPHYSICS_API
 
-/**
- * A component that can be added to hierarchy elements (joints) to add the data required to control 
- * the simulation of them
- */
+enum class ERigPhysicsControlComponentDirtyFlags : uint8
+{
+	None = 0,
+	Data = 1 << 0, // Strength etc (not target)
+	Target = 1 << 1,
+	All = Data | Target
+};
+ENUM_CLASS_FLAGS(ERigPhysicsControlComponentDirtyFlags);
+
+
+// A component that can be added to hierarchy elements (joints) to add the data required to control
+// the simulation of them
 USTRUCT(BlueprintType)
 struct FRigPhysicsControlComponent : public FRigBaseComponent
 {
@@ -36,9 +42,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)
 	FRigComponentKey ParentBodyComponentKey;
 
-	// If true, then if the parent body component key is not set, the the default parent body comes
-	// from the parent joint. If it is false, then this search is not done, so the control will be
-	// in simulation space.
+	// If true, and if the parent body component key is not set, the parent body takes a default
+	// value, obtained by searching upwards in the hierarchy until a bone with a suitable physics
+	// body is found (if there is no body found, then the control will be inactive). If it is false,
+	// then this search is not done, so the control will be in simulation space.
 	UPROPERTY(BlueprintReadOnly, DisplayName = "Use Parent Body", EditAnywhere, Category = Control)
 	bool bUseParentBodyAsDefault = false;
 
@@ -46,7 +53,7 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)
 	FRigComponentKey ChildBodyComponentKey;
 
-	/** Describes the initial strength etc of the new control */
+	// Describes the initial strength etc of the new control
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control)
 	FPhysicsControlData ControlData;
 
@@ -54,9 +61,12 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control)
 	FPhysicsControlMultiplier ControlMultiplier;
 
-	/** Describes the initial target for the new control */
+	// Describes the initial target for the new control
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control)
 	FPhysicsControlTarget ControlTarget;
+
+	// Flags indicating what has been changed and needs to be set in the physics representation
+	mutable ERigPhysicsControlComponentDirtyFlags DirtyFlags = ERigPhysicsControlComponentDirtyFlags::All;
 
 	UE_API virtual void Save(FArchive& A) override;
 	UE_API virtual void Load(FArchive& Ar) override;

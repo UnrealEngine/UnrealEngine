@@ -19,6 +19,8 @@
 #include "SceneStateBlueprintUtils.h"
 #include "SceneStateGeneratedClass.h"
 #include "SceneStateMachineGraph.h"
+#include "SceneStateVersion.h"
+#include "Tasks/SceneStateTaskMetadata.h"
 #include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "SceneStateBlueprint"
@@ -33,6 +35,9 @@ USceneStateBlueprint::USceneStateBlueprint(const FObjectInitializer& InObjectIni
 
 	OnGraphParametersChangedHandle = USceneStateMachineGraph::OnParametersChanged().AddUObject(this
 		, &USceneStateBlueprint::OnGraphParametersChanged);
+
+	OnStateParametersChangedHandle = USceneStateMachineStateNode::OnParametersChanged().AddUObject(this
+		, &USceneStateBlueprint::OnStateParametersChanged);
 
 #if WITH_EDITOR
 	BindingCollection.SetBindingsOwner(this);
@@ -83,6 +88,14 @@ void USceneStateBlueprint::GetBindingStructs(const FGetBindableStructsParams& In
 	{
 		GatherDefaultBindingDescs();
 		GetStateMachineBindingDescs(*this, *SceneStateMachine, OutBindingDescs);
+		return;
+	}
+
+	// Add State Bindable Structs if the Target Struct Id matches the state node parameters id
+	if (USceneStateMachineStateNode* StateNode = FindStateMatchingId(*this, InParams.TargetStructId))
+	{
+		GatherDefaultBindingDescs();
+		GetStateBindingDescs(StateNode, OutBindingDescs, FString());
 		return;
 	}
 
@@ -150,7 +163,6 @@ const FSceneStateBindingCollection& USceneStateBlueprint::GetBindingCollection()
 
 bool USceneStateBlueprint::ForEachBindableFunction(TFunctionRef<bool(const FSceneStateBindingDesc&, const UE::SceneState::FBindingFunctionInfo&)> InFunc) const
 {
-	const FName MD_Hidden = TEXT("Hidden");
 	const FName MD_Category = TEXT("Category");
 
 	const FText Section = LOCTEXT("BindingFunctionsSectionLabel", "Functions");
@@ -158,7 +170,7 @@ bool USceneStateBlueprint::ForEachBindableFunction(TFunctionRef<bool(const FScen
 	// Todo: cache functions for faster iteration
 	for (const UScriptStruct* Struct : TObjectRange<UScriptStruct>())
 	{
-		if (!Struct->IsChildOf<FSceneStateFunction>() || Struct->HasMetaData(MD_Hidden))
+		if (!Struct->IsChildOf<FSceneStateFunction>() || Struct->HasMetaData(UE::SceneState::Editor::MD_Hidden))
 		{
 			continue;
 		}
@@ -232,8 +244,8 @@ bool USceneStateBlueprint::CanCreateParameter(const FGuid InStructId) const
 {
 	using namespace UE::SceneState::Graph;
 
-	// Only support creating parameters in BP Variables and State machine parameters
-	return InStructId == GetRootId() || FindStateMachineMatchingId(*this, InStructId);
+	// Only support creating parameters in BP Variables, State machine parameters and state parameters.
+	return InStructId == GetRootId() || FindStateMachineMatchingId(*this, InStructId) || FindStateMatchingId(*this, InStructId);
 }
 
 void USceneStateBlueprint::CreateParametersForStruct(const FGuid InStructId, TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs)
@@ -249,6 +261,12 @@ void USceneStateBlueprint::CreateParametersForStruct(const FGuid InStructId, TAr
 	if (USceneStateMachineGraph* StateMachineGraph = FindStateMachineMatchingId(*this, InStructId))
 	{
 		CreateUniquelyNamedPropertiesInPropertyBag(InOutCreationDescs, StateMachineGraph->Parameters);
+		return;
+	}
+
+	if (USceneStateMachineStateNode* StateNode = FindStateMatchingId(*this, InStructId))
+	{
+		CreateUniquelyNamedPropertiesInPropertyBag(InOutCreationDescs, StateNode->Parameters);
 	}
 }
 
@@ -262,6 +280,16 @@ void USceneStateBlueprint::AppendBindablePropertyFunctionStructs(TArray<TInstanc
 		});
 }
 
+void USceneStateBlueprint::SetSceneStateSchema(TSubclassOf<USceneStateSchema> InSchemaClass)
+{
+	SceneStateSchemaClass = InSchemaClass;
+}
+
+TSubclassOf<USceneStateSchema> USceneStateBlueprint::GetSceneStateSchemaClass() const
+{
+	return SceneStateSchemaClass;
+}
+
 void USceneStateBlueprint::SetObjectBeingDebugged(UObject* InNewObject)
 {
 	using namespace UE::SceneState;
@@ -270,7 +298,7 @@ void USceneStateBlueprint::SetObjectBeingDebugged(UObject* InNewObject)
 
 	Graph::FBlueprintDebugObjectChange Change;
 	Change.Blueprint = this;
-	Change.DebugObject = InNewObject;
+	Change.DebugObject = CurrentObjectBeingDebugged.Get();
 
 	Graph::OnBlueprintDebugObjectChanged.Broadcast(Change);
 }
@@ -303,6 +331,31 @@ bool USceneStateBlueprint::IsValidForBytecodeOnlyRecompile() const
 	return false;
 }
 
+void USceneStateBlueprint::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	Ar.UsingCustomVersion(UE::SceneState::FVersion::Guid);
+}
+
+void USceneStateBlueprint::PostLoad()
+{
+	Super::PostLoad();
+
+	// Default previous versions to the motion design schema.
+	// If motion design isn't enabled, fall back to the gameplay schema.
+	if (GetLinkerCustomVersion(UE::SceneState::FVersion::Guid) < UE::SceneState::FVersion::Schema)
+	{
+		if (UClass* const MotionDesignSchemaClass = FindObject<UClass>(nullptr, TEXT("/Script/AvalancheSceneState.AvaSceneStateSchema")))
+		{
+			SetSceneStateSchema(MotionDesignSchemaClass);
+		}
+		else if (UClass* const GameplaySchemaClass = FindObject<UClass>(nullptr, TEXT("/Script/SceneStateGameplay.SceneStateGameplaySchema")))
+		{
+			SetSceneStateSchema(GameplaySchemaClass);
+		}
+	}
+}
+
 void USceneStateBlueprint::BeginDestroy()
 {
 	Super::BeginDestroy();
@@ -312,6 +365,9 @@ void USceneStateBlueprint::BeginDestroy()
 
 	USceneStateMachineGraph::OnParametersChanged().Remove(OnGraphParametersChangedHandle);
 	OnGraphParametersChangedHandle.Reset();
+
+	USceneStateMachineStateNode::OnParametersChanged().Remove(OnStateParametersChangedHandle);
+	OnStateParametersChangedHandle.Reset();
 }
 
 void USceneStateBlueprint::OnRenameVariableReferences(UBlueprint* InBlueprint, UClass* InVariableClass, const FName& InOldVariableName, const FName& InNewVariableName)
@@ -353,7 +409,7 @@ void USceneStateBlueprint::RenameVariableReferenceInPath(FPropertyBindingPath& I
 
 		Segment.SetName(InNewVariableName);
 
-		UE_LOG(LogSceneStateBlueprint, Log, TEXT("Renamed blueprint variable binding segment '%s' to '%s'. (OldPath: %s ---> New Path: %s)")
+		UE_LOGF(LogSceneStateBlueprint, Log, "Renamed blueprint variable binding segment '%ls' to '%ls'. (OldPath: %ls ---> New Path: %ls)"
 			, *InOldVariableName.ToString()
 			, *InNewVariableName.ToString()
 			, *OldPath
@@ -363,18 +419,38 @@ void USceneStateBlueprint::RenameVariableReferenceInPath(FPropertyBindingPath& I
 
 void USceneStateBlueprint::OnGraphParametersChanged(USceneStateMachineGraph* InGraph)
 {
+	if (!InGraph)
+	{
+		return;
+	}
+
 	BindingCollection.ForEachMutableBinding(
 		[This=this, InGraph](FPropertyBindingBinding& InBinding)
 		{
-			This->UpdateGraphParametersBindings(InBinding.GetMutableSourcePath(), InGraph);
-			This->UpdateGraphParametersBindings(InBinding.GetMutableTargetPath(), InGraph);
+			This->UpdateParametersBindings(InBinding.GetMutableSourcePath(), InGraph->ParametersId, InGraph->Parameters);
+			This->UpdateParametersBindings(InBinding.GetMutableTargetPath(), InGraph->ParametersId, InGraph->Parameters);
 		});
 }
 
-void USceneStateBlueprint::UpdateGraphParametersBindings(FPropertyBindingPath& InPath, USceneStateMachineGraph* InGraph)
+void USceneStateBlueprint::OnStateParametersChanged(USceneStateMachineStateNode* InStateNode)
+{
+	if (!InStateNode)
+	{
+		return;
+	}
+
+	BindingCollection.ForEachMutableBinding(
+		[This=this, InStateNode](FPropertyBindingBinding& InBinding)
+		{
+			This->UpdateParametersBindings(InBinding.GetMutableSourcePath(), InStateNode->ParametersId, InStateNode->Parameters);
+			This->UpdateParametersBindings(InBinding.GetMutableTargetPath(), InStateNode->ParametersId, InStateNode->Parameters);
+		});
+}
+
+void USceneStateBlueprint::UpdateParametersBindings(FPropertyBindingPath& InPath, const FGuid& InParametersId, const FInstancedPropertyBag& InParameters)
 {
 	// Only consider fixing paths that are set to the graph parameters
-	if (InPath.GetStructID() != InGraph->ParametersId)
+	if (InPath.GetStructID() != InParametersId)
 	{
 		return;
 	}
@@ -388,7 +464,7 @@ void USceneStateBlueprint::UpdateGraphParametersBindings(FPropertyBindingPath& I
 	// Only need to consider the first segment of the path (i.e. the segment that might've been renamed)
 	FPropertyBindingPathSegment& Segment = Segments[0];
 
-	if (const FPropertyBagPropertyDesc* Property = InGraph->Parameters.FindPropertyDescByID(Segment.GetPropertyGuid()))
+	if (const FPropertyBagPropertyDesc* Property = InParameters.FindPropertyDescByID(Segment.GetPropertyGuid()))
 	{
 		const FName SegmentName = Segment.GetName();
 
@@ -402,7 +478,7 @@ void USceneStateBlueprint::UpdateGraphParametersBindings(FPropertyBindingPath& I
 			const FString OldPath = InPath.ToString();
 			Segment.SetName(Property->Name);
 
-			UE_LOG(LogSceneStateBlueprint, Log, TEXT("Renamed parameter variable binding segment '%s' to '%s'. (OldPath: %s ---> New Path: %s)")
+			UE_LOGF(LogSceneStateBlueprint, Log, "Renamed parameter variable binding segment '%ls' to '%ls'. (OldPath: %ls ---> New Path: %ls)"
 				, *SegmentName.ToString()
 				, *Property->Name.ToString()
 				, *OldPath

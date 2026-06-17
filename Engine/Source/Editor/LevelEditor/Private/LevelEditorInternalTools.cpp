@@ -2,6 +2,9 @@
 
 #include "LevelEditorInternalTools.h"
 
+#include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Elements/Interfaces/TypedElementDetailsInterface.h"
+
 namespace InternalEditorLevelLibrary
 {
 	TSharedPtr<SLevelViewport> GetLevelViewport(const FName& ViewportConfigKey)
@@ -59,5 +62,30 @@ namespace InternalEditorLevelLibrary
 	bool IsActorEditorContextVisible(UWorld* InWorld)
 	{
 		return InWorld && (InWorld->GetCurrentLevel()->OwningWorld->GetLevels().Num() > 1 && (!InWorld->IsPartitionedWorld() || GetEditingLevelInstance(InWorld) != nullptr));
+	}
+
+	bool DoesDetailSelectionContainNonActorsOrComponents(const UTypedElementSelectionSet* SelectionSet)
+	{
+		if (!ensure(SelectionSet))
+		{
+			return false;
+		}
+	
+		bool bFoundNonActorOrComponent = false;
+		SelectionSet->ForEachSelectedElement<ITypedElementDetailsInterface>([&bFoundNonActorOrComponent](const TTypedElement<ITypedElementDetailsInterface>& InDetailsElement)
+		{
+			if (TUniquePtr<ITypedElementDetailsObject> ElementDetailsObject = InDetailsElement.GetDetailsObject())
+			{
+				UObject* Object = ElementDetailsObject->GetObject();
+				if (!Object || (!Object->IsA<AActor>() && !Object->IsA<UActorComponent>()))
+				{
+					bFoundNonActorOrComponent = true;
+					return false;
+				}
+			}
+			return true;
+		});
+
+		return bFoundNonActorOrComponent;
 	}
 }

@@ -60,11 +60,17 @@ protected:
 	/** This allows us to be notified when the owning GameplayEffect has had its inhibition changed (which can happen on the initial application). */
 	UE_API virtual void OnInhibitionChanged(FActiveGameplayEffectHandle ActiveGEHandle, bool bIsInhibited) const;
 
+	UE_DEPRECATED(5.8, "Use the version that takes an FActiveGameplayEffect (because they may be PendingRemove by now, so the Handle won't resolve)")
+	virtual void GrantAbilities(FActiveGameplayEffectHandle ActiveGEHandle) const {}
+
+	UE_DEPRECATED(5.8, "Use the version that takes an FActiveGameplayEffect (because they may be PendingRemove by now, so the Handle won't resolve)")
+	virtual void RemoveAbilities(FActiveGameplayEffectHandle ActiveGEHandle) const {}
+
 	/** We should grant the configured Gameplay Abilities */
-	UE_API virtual void GrantAbilities(FActiveGameplayEffectHandle ActiveGEHandle) const;
+	UE_API virtual void GrantAbilities(UAbilitySystemComponent& OwningASC, const FActiveGameplayEffect& ActiveGE) const;
 
 	/** We should remove the configured Gameplay Abilities */
-	UE_API virtual void RemoveAbilities(FActiveGameplayEffectHandle ActiveGEHandle) const;
+	UE_API virtual void RemoveAbilities(UAbilitySystemComponent& OwningASC, const FActiveGameplayEffect& ActiveGE) const;
 
 private:
 	/** We must undo all effects when removed */

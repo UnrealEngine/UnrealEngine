@@ -13,11 +13,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
-using EpicGames.Horde;
 using EpicGames.ProjectStore;
 using EpicGames.Serialization;
-using UnrealBuildTool;
 using Microsoft.Extensions.Logging;
+using UnrealBuildTool;
 
 namespace AutomationTool.Tasks
 {
@@ -441,10 +440,10 @@ namespace AutomationTool.Tasks
 
 		private static bool TryExportOplogCommand(string app, string commandLine)
 		{
-			int attemptLimit = 2;
 			int attempt = 0;
 			// increasingly long time to wait before retrying
-			int[] waitDurationWebSeconds = [60, 300, 900];
+			int[] waitDurationWebSeconds = [60, 300, 900, 3600];
+			int attemptLimit = waitDurationWebSeconds.Length;
 
 			while (attempt < attemptLimit)
 			{
@@ -453,7 +452,8 @@ namespace AutomationTool.Tasks
 					return true;
 				}
 
-				bool isGatewayError = exitCode is 502 or 504;
+				// 502 and 504 are the old exit codes for retries the new exit codes for retries that also work on mac and linux are 69, 92 and 93 see zen cli documentation of exit codes for more details
+				bool isGatewayError = exitCode is 502 or 504 or 69 or 92 or 93 or 84;
 				int waitDuration = isGatewayError ? waitDurationWebSeconds[attempt] : 0;
 				bool willRetry = attempt < (attemptLimit - 1);
 				Logger.LogWarning("Attempt {AttemptNum} of exporting the oplog failed, {Action}...", attempt + 1, willRetry ? $"retrying after {waitDuration}s" : "abandoning");
@@ -466,9 +466,65 @@ namespace AutomationTool.Tasks
 			return false;
 		}
 
+		private static bool IsValidCharacter(char character) => character <= 0x7f && IsValidCharacter((byte)character);
+
+		private static bool IsValidCharacter(byte character)
+		{
+			if (character >= 'a' && character <= 'z')
+			{
+				return true;
+			}
+			if (character >= '0' && character <= '9')
+			{
+				return true;
+			}
+			if (character == '-' || character == '_' || character == '.')
+			{
+				return true;
+			}
+			return false;
+		}
+
 		private static string SanitizeBucketName(string inString)
 		{
-			return StringId.Sanitize(inString).ToString();
+			// Originally matched StringId.Sanitize, but with a MaxLength of 256 instead of 64
+			const int MaxLength = 256;
+			StringBuilder result = new StringBuilder();
+			for (int idx = 0; idx < inString.Length && result.Length < MaxLength; idx++)
+			{
+				char character = (char)inString[idx];
+				if (character >= 'A' && character <= 'Z')
+				{
+					result.Append((char)('a' + (character - 'A')));
+				}
+				else if (character == '.')
+				{
+					if (result.Length > 0)
+					{
+						if (result[^1] == '-')
+						{
+							result[^1] = character;
+						}
+						else
+						{
+							result.Append(character);
+						}
+					}
+				}
+				else if (IsValidCharacter(character))
+				{
+					result.Append(character);
+				}
+				else if (result.Length > 0 && result[^1] != '-' && result[^1] != '.')
+				{
+					result.Append('-');
+				}
+			}
+			while (result.Length > 0 && (result[^1] == '-' || result[^1] == '.'))
+			{
+				result.Remove(result.Length - 1, 1);
+			}
+			return result.ToString();
 		}
 
 		/// <summary>

@@ -31,10 +31,9 @@ namespace
  *
  * @param	InArgs	The declaration data for this widget
  */
-void SMultiLineEditableTextBox::Construct( const FArguments& InArgs )
+void SMultiLineEditableTextBox::Construct(const FArguments& InArgs)
 {
 	check (InArgs._Style);
-	SetStyle(InArgs._Style);
 
 	PaddingOverride = InArgs._Padding;
 	HScrollBarPaddingOverride = InArgs._HScrollBarPadding;
@@ -76,7 +75,7 @@ void SMultiLineEditableTextBox::Construct( const FArguments& InArgs )
 	}
 
 	SBorder::Construct( SBorder::FArguments()
-		.BorderImage( this, &SMultiLineEditableTextBox::GetBorderImage )
+		.BorderImage( this, &SMultiLineEditableTextBox::DetermineBorderImage )
 		.BorderBackgroundColor( this, &SMultiLineEditableTextBox::DetermineBackgroundColor )
 		.ForegroundColor( this, &SMultiLineEditableTextBox::DetermineForegroundColor )
 		.Padding( this, &SMultiLineEditableTextBox::DeterminePadding )
@@ -136,6 +135,8 @@ void SMultiLineEditableTextBox::Construct( const FArguments& InArgs )
 					.TextFlowDirection(InArgs._TextFlowDirection)
 					.AllowContextMenu(InArgs._AllowContextMenu)
 					.OverflowPolicy(InArgs._OverflowPolicy)
+					.FontFacesLoadingPaintPolicy(InArgs._FontFacesLoadingPaintPolicy)
+					.OnAllFontFacesFinishLoading(InArgs._OnAllFontFacesFinishLoading)
 				]
 
 				+SVerticalBox::Slot()
@@ -160,6 +161,8 @@ void SMultiLineEditableTextBox::Construct( const FArguments& InArgs )
 			]
 		]
 	);
+
+	SetStyle(InArgs._Style);
 
 	ErrorReporting = InArgs._ErrorReporting;
 	if ( ErrorReporting.IsValid() )
@@ -213,12 +216,7 @@ void SMultiLineEditableTextBox::SetStyle(const FEditableTextBoxStyle* InStyle)
 
 void SMultiLineEditableTextBox::SetTextStyle(const FTextBlockStyle* InTextStyle)
 {
-	// The Construct() function will call this before EditableText exists,
-	// so we need a guard here to ignore that function call.
-	if (EditableText.IsValid())
-	{
-		EditableText->SetTextStyle(InTextStyle);
-	}
+	EditableText->SetTextStyle(InTextStyle);
 }
 
 FMargin SMultiLineEditableTextBox::DeterminePadding() const
@@ -315,19 +313,19 @@ FSlateColor SMultiLineEditableTextBox::DetermineForegroundColor() const
 	}
 }
 
-void SMultiLineEditableTextBox::SetText( const TAttribute< FText >& InNewText )
+void SMultiLineEditableTextBox::SetText(TAttribute<FText> InNewText)
 {
-	EditableText->SetText( InNewText );
+	EditableText->SetText(MoveTemp(InNewText));
 }
 
-void SMultiLineEditableTextBox::SetHintText( const TAttribute< FText >& InHintText )
+void SMultiLineEditableTextBox::SetHintText(TAttribute<FText> InHintText)
 {
-	EditableText->SetHintText( InHintText );
+	EditableText->SetHintText(MoveTemp(InHintText));
 }
 
-void SMultiLineEditableTextBox::SetSearchText(const TAttribute<FText>& InSearchText)
+void SMultiLineEditableTextBox::SetSearchText(TAttribute<FText> InSearchText)
 {
-	EditableText->SetSearchText(InSearchText);
+	EditableText->SetSearchText(MoveTemp(InSearchText));
 }
 
 FText SMultiLineEditableTextBox::GetSearchText() const
@@ -335,29 +333,29 @@ FText SMultiLineEditableTextBox::GetSearchText() const
 	return EditableText->GetSearchText();
 }
 
-void SMultiLineEditableTextBox::SetTextBoxForegroundColor(const TAttribute<FSlateColor>& InForegroundColor)
+void SMultiLineEditableTextBox::SetTextBoxForegroundColor(TAttribute<FSlateColor> InForegroundColor)
 {
-	ForegroundColorOverride = InForegroundColor;
+	ForegroundColorOverride = MoveTemp(InForegroundColor);
 }
 
-void SMultiLineEditableTextBox::SetTextBoxBackgroundColor(const TAttribute<FSlateColor>& InBackgroundColor)
+void SMultiLineEditableTextBox::SetTextBoxBackgroundColor(TAttribute<FSlateColor> InBackgroundColor)
 {
-	BackgroundColorOverride = InBackgroundColor;
+	BackgroundColorOverride = MoveTemp(InBackgroundColor);
 }
 
-void SMultiLineEditableTextBox::SetReadOnlyForegroundColor(const TAttribute<FSlateColor>& InReadOnlyForegroundColor)
+void SMultiLineEditableTextBox::SetReadOnlyForegroundColor(TAttribute<FSlateColor> InReadOnlyForegroundColor)
 {
-	ReadOnlyForegroundColorOverride = InReadOnlyForegroundColor;
+	ReadOnlyForegroundColorOverride = MoveTemp(InReadOnlyForegroundColor);
 }
 
-void SMultiLineEditableTextBox::SetMaximumLength(const TAttribute<int32>& InMaximumLength)
+void SMultiLineEditableTextBox::SetMaximumLength(TAttribute<int32> InMaximumLength)
 {
-	MaximumLength = InMaximumLength;
+	MaximumLength = MoveTemp(InMaximumLength);
 }
 
-void SMultiLineEditableTextBox::SetSelectWordOnMouseDoubleClick(const TAttribute<bool>& InSelectWordOnMouseDoubleClick)
+void SMultiLineEditableTextBox::SetSelectWordOnMouseDoubleClick(TAttribute<bool> InSelectWordOnMouseDoubleClick)
 {
-	EditableText->SetSelectWordOnMouseDoubleClick(InSelectWordOnMouseDoubleClick);
+	EditableText->SetSelectWordOnMouseDoubleClick(MoveTemp(InSelectWordOnMouseDoubleClick));
 }
 
 void SMultiLineEditableTextBox::SetTextShapingMethod(const TOptional<ETextShapingMethod>& InTextShapingMethod)
@@ -370,88 +368,116 @@ void SMultiLineEditableTextBox::SetTextFlowDirection(const TOptional<ETextFlowDi
 	EditableText->SetTextFlowDirection(InTextFlowDirection);
 }
 
-void SMultiLineEditableTextBox::SetWrapTextAt(const TAttribute<float>& InWrapTextAt)
+void SMultiLineEditableTextBox::SetWrapTextAt(TAttribute<float> InWrapTextAt)
 {
-	EditableText->SetWrapTextAt(InWrapTextAt);
+	EditableText->SetWrapTextAt(MoveTemp(InWrapTextAt));
 }
 
-void SMultiLineEditableTextBox::SetAutoWrapText(const TAttribute<bool>& InAutoWrapText)
+void SMultiLineEditableTextBox::SetAutoWrapText(TAttribute<bool> InAutoWrapText)
 {
-	EditableText->SetAutoWrapText(InAutoWrapText);
+	EditableText->SetAutoWrapText(MoveTemp(InAutoWrapText));
 }
 
-void SMultiLineEditableTextBox::SetWrappingPolicy(const TAttribute<ETextWrappingPolicy>& InWrappingPolicy)
+void SMultiLineEditableTextBox::SetWrappingPolicy(TAttribute<ETextWrappingPolicy> InWrappingPolicy)
 {
-	EditableText->SetWrappingPolicy(InWrappingPolicy);
+	EditableText->SetWrappingPolicy(MoveTemp(InWrappingPolicy));
 }
 
-void SMultiLineEditableTextBox::SetLineHeightPercentage(const TAttribute<float>& InLineHeightPercentage)
+void SMultiLineEditableTextBox::SetLineHeightPercentage(TAttribute<float> InLineHeightPercentage)
 {
-	EditableText->SetLineHeightPercentage(InLineHeightPercentage);
+	EditableText->SetLineHeightPercentage(MoveTemp(InLineHeightPercentage));
 }
 
-void SMultiLineEditableTextBox::SetApplyLineHeightToBottomLine(const TAttribute<bool>& InApplyLineHeightToBottomLine)
+void SMultiLineEditableTextBox::SetApplyLineHeightToBottomLine(TAttribute<bool> InApplyLineHeightToBottomLine)
 {
-	EditableText->SetApplyLineHeightToBottomLine(InApplyLineHeightToBottomLine);
+	EditableText->SetApplyLineHeightToBottomLine(MoveTemp(InApplyLineHeightToBottomLine));
 }
 
-void SMultiLineEditableTextBox::SetMargin(const TAttribute<FMargin>& InMargin)
+void SMultiLineEditableTextBox::SetMargin(TAttribute<FMargin> InMargin)
 {
-	EditableText->SetMargin(InMargin);
+	EditableText->SetMargin(MoveTemp(InMargin));
 }
 
-void SMultiLineEditableTextBox::SetJustification(const TAttribute<ETextJustify::Type>& InJustification)
+void SMultiLineEditableTextBox::SetJustification(TAttribute<ETextJustify::Type> InJustification)
 {
-	EditableText->SetJustification(InJustification);
+	EditableText->SetJustification(MoveTemp(InJustification));
 }
 
-void SMultiLineEditableTextBox::SetOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy)
+void SMultiLineEditableTextBox::SetOverflowPolicy(const TOptional<ETextOverflowPolicy>& InOverflowPolicy)
 {
 	EditableText->SetOverflowPolicy(InOverflowPolicy);
 }
 
-void SMultiLineEditableTextBox::SetAllowContextMenu(const TAttribute< bool >& InAllowContextMenu)
+void SMultiLineEditableTextBox::SetAllowContextMenu(TAttribute<bool> InAllowContextMenu)
 {
-	EditableText->SetAllowContextMenu(InAllowContextMenu);
+	EditableText->SetAllowContextMenu(MoveTemp(InAllowContextMenu));
 }
 
 void SMultiLineEditableTextBox::SetVirtualKeyboardDismissAction(TAttribute<EVirtualKeyboardDismissAction> InVirtualKeyboardDismissAction)
 {
-	EditableText->SetVirtualKeyboardDismissAction(InVirtualKeyboardDismissAction);
+	EditableText->SetVirtualKeyboardDismissAction(MoveTemp(InVirtualKeyboardDismissAction));
 }
 
-void SMultiLineEditableTextBox::SetIsReadOnly(const TAttribute<bool>& InIsReadOnly)
+void SMultiLineEditableTextBox::SetIsReadOnly(TAttribute<bool> InIsReadOnly)
 {
-	EditableText->SetIsReadOnly(InIsReadOnly);
+	EditableText->SetIsReadOnly(MoveTemp(InIsReadOnly));
 }
 
-void SMultiLineEditableTextBox::SetError( const FText& InError )
+void SMultiLineEditableTextBox::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
+{
+	EditableText->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
+}
+
+void SMultiLineEditableTextBox::SetError(const FText& InError)
 {
 	SetError( InError.ToString() );
 }
 
-void SMultiLineEditableTextBox::SetError( const FString& InError )
+void SMultiLineEditableTextBox::SetError(const FString& InError)
 {
 	const bool bHaveError = !InError.IsEmpty();
 
-	if ( !ErrorReporting.IsValid() )
+	if (!ErrorReporting)
 	{
-		// No error reporting was specified; make a default one
-		TSharedPtr<SPopupErrorText> ErrorTextWidget;
-		Box->AddSlot()
-		.AutoWidth()
-		.Padding(3,0)
-		[
-			SAssignNew( ErrorTextWidget, SPopupErrorText )
-		];
-		ErrorReporting = ErrorTextWidget;
+		// If we are clearing an error but none was set before, we can leave.
+		// If we have an active timer, we might have called this function previously, so we still need to register a timer
+		if (!bHaveError && !HasActiveTimers())
+		{
+			return;
+		}
+		RegisterActiveTimer( 0.f,
+			FWidgetActiveTimerDelegate::CreateLambda([this, InError](double, float)
+			{
+				if (!ErrorReporting) // SetError might have been called a few times, so ErrorReporting might be set
+				{
+					// No error reporting was specified; make a default one
+					TSharedPtr<SPopupErrorText> ErrorTextWidget;
+					Box->AddSlot()
+					.AutoWidth()
+					.Padding(3,0)
+					[
+						SAssignNew( ErrorTextWidget, SPopupErrorText )
+					];
+					ErrorReporting = ErrorTextWidget;
+				}
+				SetError(InError);
+				return EActiveTimerReturnType::Stop;
+			})
+		);
+		return;
 	}
 
-	ErrorReporting->SetError( InError );
+	ErrorReporting->AsWidget()->SetVisibility(bHaveError ? EVisibility::Visible : EVisibility::Collapsed);
+	ErrorReporting->SetError(InError);
+}
+
+bool SMultiLineEditableTextBox::HasError() const
+{
+	return ErrorReporting && ErrorReporting->HasError();
 }
 
 /** @return Border image for the text box based on the hovered and focused state */
-const FSlateBrush* SMultiLineEditableTextBox::GetBorderImage() const
+const FSlateBrush* SMultiLineEditableTextBox::DetermineBorderImage() const
 {
 	if ( EditableText->IsTextReadOnly() )
 	{
@@ -543,7 +569,7 @@ void SMultiLineEditableTextBox::InsertTextAtCursor(const FString& InString)
 
 void SMultiLineEditableTextBox::InsertRunAtCursor(TSharedRef<IRun> InRun)
 {
-	EditableText->InsertRunAtCursor(InRun);
+	EditableText->InsertRunAtCursor(MoveTemp(InRun));
 }
 
 void SMultiLineEditableTextBox::GoTo(const FTextLocation& NewLocation)
@@ -603,12 +629,12 @@ void SMultiLineEditableTextBox::Refresh()
 
 void SMultiLineEditableTextBox::SetOnKeyCharHandler(FOnKeyChar InOnKeyCharHandler)
 {
-	EditableText->SetOnKeyCharHandler(InOnKeyCharHandler);
+	EditableText->SetOnKeyCharHandler(MoveTemp(InOnKeyCharHandler));
 }
 
 void SMultiLineEditableTextBox::SetOnKeyDownHandler(FOnKeyDown InOnKeyDownHandler)
 {
-	EditableText->SetOnKeyDownHandler(InOnKeyDownHandler);
+	EditableText->SetOnKeyDownHandler(MoveTemp(InOnKeyDownHandler));
 }
 
 void SMultiLineEditableTextBox::ForceScroll(int32 UserIndex, float ScrollAxisMagnitude)

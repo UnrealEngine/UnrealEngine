@@ -2,7 +2,6 @@
 
 #include "TakeMetaData.h"
 
-#include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "ITakeRecorderNamingTokensModule.h"
@@ -15,6 +14,7 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Package.h"
 #include "Utils/NamingTokenUtils.h"
+#include "Misc/App.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeMetaData)
 
@@ -375,6 +375,8 @@ void UTakeMetaData::ExtendAssetRegistryTags(FAssetRegistryTagsContext Context) c
 										FAssetRegistryTag::ETagType::TT_Alphabetical,	FAssetRegistryTag::TD_None));
 }
 
+#if WITH_EDITOR
+
 void UTakeMetaData::ExtendAssetRegistryTagMetaData(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
 {
 	OutMetadata.Add(AssetRegistryTag_Slate, FAssetRegistryTagMetadata()
@@ -413,4 +415,5 @@ void UTakeMetaData::ExtendAssetRegistryTagMetaData(TMap<FName, FAssetRegistryTag
 	);
 }
 
+#endif // WITH_EDITOR
 

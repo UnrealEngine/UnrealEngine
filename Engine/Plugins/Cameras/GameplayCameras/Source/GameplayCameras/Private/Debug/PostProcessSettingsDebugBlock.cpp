@@ -152,6 +152,11 @@ void FPostProcessSettingsDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawPara
 		UE_DRAW_PP(LensFlareBokehSize);
 		UE_DRAW_PP(LensFlareThreshold);
 		UE_DRAW_PP(VignetteIntensity);
+		UE_DRAW_PP(VignetteType);
+		UE_DRAW_PP(VignetteCenter);
+		UE_DRAW_PP(VignetteColor);
+		UE_DRAW_PP(VignetteSize);
+		UE_DRAW_PP(VignetteSoftness);
 		UE_DRAW_PP(Sharpen);
 		UE_DRAW_PP(FilmGrainIntensity);
 		UE_DRAW_PP(FilmGrainIntensityShadows);
@@ -160,7 +165,7 @@ void FPostProcessSettingsDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawPara
 		UE_DRAW_PP(FilmGrainShadowsMax);
 		UE_DRAW_PP(FilmGrainHighlightsMin);
 		UE_DRAW_PP(FilmGrainHighlightsMax);
-		UE_DRAW_PP(FilmGrainTexelSize);
+		UE_DRAW_PP(FilmGrainScale);
 		UE_DRAW_PP(AmbientOcclusionIntensity);
 		UE_DRAW_PP(AmbientOcclusionStaticFraction);
 		UE_DRAW_PP(AmbientOcclusionRadius);
@@ -176,9 +181,8 @@ void FPostProcessSettingsDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawPara
 		UE_DRAW_PP(AmbientOcclusionTemporalBlendWeight);
 		UE_DRAW_PP(IndirectLightingColor);
 		UE_DRAW_PP(IndirectLightingIntensity);
-
+		UE_DRAW_PP(DepthOfFieldEnabled);
 		UE_DRAW_PP(DepthOfFieldFocalDistance);
-
 		UE_DRAW_PP(DepthOfFieldFstop);
 		UE_DRAW_PP(DepthOfFieldMinFstop);
 		UE_DRAW_PP(DepthOfFieldSensorWidth);
@@ -241,6 +245,7 @@ void FPostProcessSettingsDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawPara
 		UE_DRAW_PP(LumenMaxTraceDistance);
 
 		UE_DRAW_PP(LumenDiffuseColorBoost);
+		UE_DRAW_PP(LumenAmbientOcclusionIntensity);
 		UE_DRAW_PP(LumenSkylightLeaking);
 #if UE_VERSION_NEWER_THAN_OR_EQUAL(5,6,0)
 		UE_DRAW_PP(LumenSkylightLeakingTint);

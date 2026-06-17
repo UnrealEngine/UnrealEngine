@@ -16,7 +16,7 @@ namespace BuildPatchServices
 		/**
 		 * Virtual destructor.
 		 */
-		virtual ~IBuildInstallerThread() {}
+		virtual ~IBuildInstallerThread() = default;
 
 	public:
 		/**
@@ -35,7 +35,7 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~IBuildInstallerSharedContext() {}
+	virtual ~IBuildInstallerSharedContext() = default;
 
 	/**
 	 * Return an existing free thread or allocate one.

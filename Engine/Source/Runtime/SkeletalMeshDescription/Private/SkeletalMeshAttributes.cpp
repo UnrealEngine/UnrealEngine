@@ -10,7 +10,12 @@ namespace MeshAttribute
 		const FName SkinWeights("SkinWeights");
 		const FName ImportPointIndex("ImportPointIndex");
 	}
-	
+
+	namespace PolygonGroup
+	{
+		const FName ParentPolygonGroup("ParentPolygonGroup");
+	}
+
 	namespace Bone
 	{
 		const FName Name("Name");
@@ -105,9 +110,13 @@ bool FSkeletalMeshAttributes::RegisterImportPointIndexAttribute()
 
 void FSkeletalMeshAttributes::UnregisterImportPointIndexAttribute()
 {
-	return MeshDescription.VertexAttributes().UnregisterAttribute(MeshAttribute::Vertex::ImportPointIndex);	
+	MeshDescription.VertexAttributes().UnregisterAttribute(MeshAttribute::Vertex::ImportPointIndex);	
 }
 
+bool FSkeletalMeshAttributes::RegisterPolygonGroupParentAttribute()
+{
+	return MeshDescription.PolygonGroupAttributes().RegisterAttribute<int32>(MeshAttribute::PolygonGroup::ParentPolygonGroup, 1, INDEX_NONE).IsValid();	
+}
 
 bool FSkeletalMeshAttributes::RegisterSkinWeightAttribute(const FName InProfileName)
 {

@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.Horde.Storage;
 using Jupiter.Common;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson.Serialization.Attributes;
@@ -163,20 +162,6 @@ namespace Jupiter.Implementation
 			await foreach ((NamespaceId ns, BucketId bucket, RefId key, DateTime _) in GetRecordsAsync(cancellationToken))
 			{
 				yield return (ns, bucket, key);
-			}
-		}
-
-		public async IAsyncEnumerable<RefId> GetRecordsInBucketAsync(NamespaceId ns, BucketId bucket, [EnumeratorCancellation] CancellationToken cancellationToken)
-		{
-			IMongoCollection<MongoReferencesModelV0> collection = GetCollection<MongoReferencesModelV0>();
-			IAsyncCursor<MongoReferencesModelV0>? cursor = await collection.FindAsync(m => m.Ns == ns.ToString() && m.Bucket == bucket.ToString(), cancellationToken: cancellationToken);
-
-			while (await cursor.MoveNextAsync(cancellationToken))
-			{
-				foreach (MongoReferencesModelV0 model in cursor.Current)
-				{
-					yield return new RefId(model.Key);
-				}
 			}
 		}
 

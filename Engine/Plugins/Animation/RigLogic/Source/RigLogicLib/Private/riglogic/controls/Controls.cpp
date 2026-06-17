@@ -4,7 +4,6 @@
 
 #include "riglogic/conditionaltable/ConditionalTable.h"
 #include "riglogic/controls/ControlsInputInstance.h"
-#include "riglogic/controls/psdnet/PSDNet.h"
 
 #include <cassert>
 #include <cstdint>
@@ -12,11 +11,12 @@
 namespace rl4 {
 
 Controls::Controls(ConditionalTable&& guiToRawMapping_,
-                   PSDNet&& psds_,
                    Vector<ControlInitializer>&& initialValues_,
-                   ControlsInputInstance::Factory instanceFactory_) :
+                   ControlsInputInstance::Factory instanceFactory_,
+                   std::uint16_t lodCount,
+                   MemoryResource* memRes) :
+    registeredControls{lodCount, Vector<std::uint16_t>{memRes}, memRes},
     guiToRawMapping{std::move(guiToRawMapping_)},
-    psds{std::move(psds_)},
     initialValues{std::move(initialValues_)},
     instanceFactory{instanceFactory_} {
 }
@@ -26,11 +26,16 @@ ControlsInputInstance::Pointer Controls::createInstance(MemoryResource* instance
 }
 
 void Controls::registerControls(std::uint16_t lod, ConstArrayView<std::uint16_t> controlIndices) {
-    psds.registerControls(lod, controlIndices);
+    assert(lod < registeredControls.size());
+    auto& controlsForLOD = registeredControls[lod];
+    controlsForLOD.insert(controlsForLOD.end(), controlIndices.begin(), controlIndices.end());
+    std::sort(controlsForLOD.begin(), controlsForLOD.end());
+    controlsForLOD.erase(std::unique(controlsForLOD.begin(), controlsForLOD.end()), controlsForLOD.end());
 }
 
-ConstArrayView<std::uint16_t> Controls::getPSDIndicesForLOD(std::uint16_t lod) const {
-    return psds.getPSDOutputIndicesForLOD(lod);
+ConstArrayView<std::uint16_t> Controls::getRegisteredControls(std::uint16_t lod) const {
+    assert(lod < registeredControls.size());
+    return registeredControls[lod];
 }
 
 void Controls::mapGUIToRaw(ControlsInputInstance* instance) const {
@@ -45,10 +50,6 @@ void Controls::mapRawToGUI(ControlsInputInstance* instance) const {
     assert(guiControlBuffer.size() == guiToRawMapping.getInputCount());
     auto inputBuffer = instance->getInputBuffer();
     guiToRawMapping.calculateReverse(guiControlBuffer.data(), inputBuffer.data());
-}
-
-void Controls::calculate(ControlsInputInstance* instance, std::uint16_t lod) const {
-    psds.calculate(instance->getInputBuffer(), instance->getClampBuffer(), lod);
 }
 
 }  // namespace rl4

@@ -98,7 +98,12 @@ ECheckBoxState STaggedAssetBrowserSection::GetCheckState() const
 
 TSharedRef<SWidget> STaggedAssetBrowserSection::OnGetMenuContent()
 {
-	return OnGetMenuContentDelegate.Execute();
+	if (OnGetMenuContentDelegate.IsBound())
+	{
+		return OnGetMenuContentDelegate.Execute();
+	}
+	
+	return SNullWidget::NullWidget;
 }
 
 FSlateColor STaggedAssetBrowserSection::GetIconForegroundColor() const

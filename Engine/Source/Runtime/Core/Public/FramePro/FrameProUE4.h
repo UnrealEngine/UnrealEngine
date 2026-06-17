@@ -63,7 +63,7 @@
 #endif //@EPIC: end
 
 		// x64 or x32
-		#define FRAMEPRO_X64 PLATFORM_64BITS
+		#define FRAMEPRO_X64 1
 
 		#define FRAMEPRO_MAX_PATH 260
 
@@ -77,7 +77,7 @@
 		#if FRAMEPRO_LINUX_BASED_PLATFORM
 			#define MULTI_STATEMENT(s) do { s } while(false)
 		#else
-			#define MULTI_STATEMENT(s) do { s } while(true,false)
+			#define MULTI_STATEMENT(s) do { s } while(false)
 		#endif
 	
 		#if !defined(__clang__)

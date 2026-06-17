@@ -32,7 +32,7 @@ EPlatformCryptoResult FPlatformCryptoEncryptor_AES_Base_OpenSSL::Initialize(cons
 {
 	if (State != EEncryptorState::Uninitialized)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FPlatformCryptoEncryptor_AES_Base_OpenSSL::Update: Invalid state. Was %s, but should be Uninitialized"), LexToString(State));
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FPlatformCryptoEncryptor_AES_Base_OpenSSL::Update: Invalid state. Was %ls, but should be Uninitialized", LexToString(State));
 		return EPlatformCryptoResult::Failure;
 	}
 
@@ -42,7 +42,7 @@ EPlatformCryptoResult FPlatformCryptoEncryptor_AES_Base_OpenSSL::Initialize(cons
 	const int InitResult = EVP_EncryptInit_ex(EVPContext.Get(), Cipher, nullptr, KeyPtr, InitializationVectorPtr);
 	if (InitResult != OPENSSL_CIPHER_SUCCESS)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FPlatformCryptoEncryptor_AES_Base_OpenSSL::Initialize: EVP_EncryptInit_ex failed. Result=[%d]"), InitResult);
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FPlatformCryptoEncryptor_AES_Base_OpenSSL::Initialize: EVP_EncryptInit_ex failed. Result=[%d]", InitResult);
 		return EPlatformCryptoResult::Failure;
 	}
 
@@ -66,7 +66,7 @@ EPlatformCryptoResult FPlatformCryptoEncryptor_AES_Base_OpenSSL::GenerateAuthTag
 
 	if (State != EEncryptorState::Finalized)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FPlatformCryptoEncryptor_AES_Base_OpenSSL::GenerateAuthTag: Invalid state. Was %s, but should be Finalized"), LexToString(State));
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FPlatformCryptoEncryptor_AES_Base_OpenSSL::GenerateAuthTag: Invalid state. Was %ls, but should be Finalized", LexToString(State));
 		return EPlatformCryptoResult::Failure;
 	}
 
@@ -74,14 +74,14 @@ EPlatformCryptoResult FPlatformCryptoEncryptor_AES_Base_OpenSSL::GenerateAuthTag
 
 	if (OutAuthTag.Num() < AuthTagSizeBytes)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FPlatformCryptoDecryptor_AES_Base_OpenSSL::GenerateAuthTag: Invalid AuthTag Size. TagSize=[%d] Expected=[%d]"), OutAuthTag.Num(), AuthTagSizeBytes);
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FPlatformCryptoDecryptor_AES_Base_OpenSSL::GenerateAuthTag: Invalid AuthTag Size. TagSize=[%d] Expected=[%d]", OutAuthTag.Num(), AuthTagSizeBytes);
 		return EPlatformCryptoResult::Failure;
 	}
 
 	const int GenerateAuthTagResult = EVP_CIPHER_CTX_ctrl(EVPContext.Get(), EVP_CTRL_GCM_GET_TAG, OutAuthTag.Num(), OutAuthTag.GetData());
 	if (GenerateAuthTagResult != OPENSSL_CIPHER_SUCCESS)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FPlatformCryptoDecryptor_AES_Base_OpenSSL::GenerateAuthTag: EVP_CIPHER_CTX_ctrl failed. Result=[%d]"), GenerateAuthTagResult);
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FPlatformCryptoDecryptor_AES_Base_OpenSSL::GenerateAuthTag: EVP_CIPHER_CTX_ctrl failed. Result=[%d]", GenerateAuthTagResult);
 		return EPlatformCryptoResult::Failure;
 	}
 
@@ -96,21 +96,21 @@ EPlatformCryptoResult FPlatformCryptoEncryptor_AES_Base_OpenSSL::Update(const TA
 
 	if (State != EEncryptorState::Initialized)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FPlatformCryptoEncryptor_AES_Base_OpenSSL::Update: Invalid state. Was %s, but should be Initialized"), LexToString(State));
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FPlatformCryptoEncryptor_AES_Base_OpenSSL::Update: Invalid state. Was %ls, but should be Initialized", LexToString(State));
 		return EPlatformCryptoResult::Failure;
 	}
 
 	const int32 RequiredBufferSize = GetUpdateBufferSizeBytes(Plaintext);
 	if (OutCiphertext.Num() < RequiredBufferSize)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FPlatformCryptoEncryptor_AES_Base_OpenSSL::Update: Invalid buffer size. Was %d needed %d"), OutCiphertext.Num() ,RequiredBufferSize);
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FPlatformCryptoEncryptor_AES_Base_OpenSSL::Update: Invalid buffer size. Was %d needed %d", OutCiphertext.Num() ,RequiredBufferSize);
 		return EPlatformCryptoResult::Failure;
 	}
 
 	const int UpdateResult = EVP_EncryptUpdate(EVPContext.Get(), OutCiphertext.GetData(), &OutCiphertextBytesWritten, Plaintext.GetData(), Plaintext.Num());
 	if (UpdateResult != OPENSSL_CIPHER_SUCCESS)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FPlatformCryptoEncryptor_AES_Base_OpenSSL::Update: EVP_EncryptInit_ex failed. Result=[%d]"), UpdateResult);
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FPlatformCryptoEncryptor_AES_Base_OpenSSL::Update: EVP_EncryptInit_ex failed. Result=[%d]", UpdateResult);
 		return EPlatformCryptoResult::Failure;
 	}
 
@@ -123,7 +123,7 @@ EPlatformCryptoResult FPlatformCryptoEncryptor_AES_Base_OpenSSL::Finalize(const 
 
 	if (State != EEncryptorState::Initialized)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FPlatformCryptoEncryptor_AES_Base_OpenSSL::Update: Invalid state. Was %s, but should be Initialized"), LexToString(State));
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FPlatformCryptoEncryptor_AES_Base_OpenSSL::Update: Invalid state. Was %ls, but should be Initialized", LexToString(State));
 		return EPlatformCryptoResult::Failure;
 	}
 
@@ -135,7 +135,7 @@ EPlatformCryptoResult FPlatformCryptoEncryptor_AES_Base_OpenSSL::Finalize(const 
 	const int FinalizeResult = EVP_EncryptFinal_ex(EVPContext.Get(), OutCiphertext.GetData(), &OutCiphertextBytesWritten);
 	if (FinalizeResult != OPENSSL_CIPHER_SUCCESS)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FPlatformCryptoEncryptor_AES_Base_OpenSSL::Finalize: EVP_EncryptFinal_ex failed. Result=[%d]"), FinalizeResult);
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FPlatformCryptoEncryptor_AES_Base_OpenSSL::Finalize: EVP_EncryptFinal_ex failed. Result=[%d]", FinalizeResult);
 		return EPlatformCryptoResult::Failure;
 	}
 
@@ -147,14 +147,14 @@ EPlatformCryptoResult FPlatformCryptoEncryptor_AES_Base_OpenSSL::Reset(const TAr
 {
 	if (State != EEncryptorState::Initialized && State != EEncryptorState::Finalized)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FPlatformCryptoEncryptor_AES_Base_OpenSSL::Reset: Invalid state. Was %s, but should be Initialized or Finalized"), LexToString(State));
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FPlatformCryptoEncryptor_AES_Base_OpenSSL::Reset: Invalid state. Was %ls, but should be Initialized or Finalized", LexToString(State));
 		return EPlatformCryptoResult::Failure;
 	}
 
 	const int32 IVExpectedLength = EVP_CIPHER_CTX_iv_length(EVPContext.Get());
 	if (InitializationVector.Num() < IVExpectedLength)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FPlatformCryptoDecryptor_AES_Base_OpenSSL::Reset: Invalid InitializationVector Size. InitializationVectorSize=[%d] Expected=[%d]"), InitializationVector.Num(), IVExpectedLength);
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FPlatformCryptoDecryptor_AES_Base_OpenSSL::Reset: Invalid InitializationVector Size. InitializationVectorSize=[%d] Expected=[%d]", InitializationVector.Num(), IVExpectedLength);
 		return EPlatformCryptoResult::Failure;
 	}
 
@@ -162,7 +162,7 @@ EPlatformCryptoResult FPlatformCryptoEncryptor_AES_Base_OpenSSL::Reset(const TAr
 	const int InitResult = EVP_EncryptInit_ex(EVPContext.Get(), nullptr, nullptr, nullptr, InitializationVectorPtr);
 	if (InitResult != OPENSSL_CIPHER_SUCCESS)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FPlatformCryptoEncryptor_AES_Base_OpenSSL::Reset: EVP_EncryptInit_ex failed. Result=[%d]"), InitResult);
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FPlatformCryptoEncryptor_AES_Base_OpenSSL::Reset: EVP_EncryptInit_ex failed. Result=[%d]", InitResult);
 		return EPlatformCryptoResult::Failure;
 	}
 
@@ -175,7 +175,7 @@ EPlatformCryptoResult FPlatformCryptoEncryptor_AES_Base_OpenSSL::Reset()
 	const int ResetResult = EVP_CIPHER_CTX_reset(EVPContext.Get());
 	if (ResetResult != OPENSSL_CIPHER_SUCCESS)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FPlatformCryptoEncryptor_AES_Base_OpenSSL::Reset: EVP_CIPHER_CTX_reset failed. Result=[%d]"), ResetResult);
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FPlatformCryptoEncryptor_AES_Base_OpenSSL::Reset: EVP_CIPHER_CTX_reset failed. Result=[%d]", ResetResult);
 		return EPlatformCryptoResult::Failure;
 	}
 
@@ -192,7 +192,7 @@ TUniquePtr<IPlatformCryptoEncryptor> FPlatformCryptoEncryptor_AES_256_ECB_OpenSS
 	const int32 ExpectedKeyLength = EVP_CIPHER_key_length(Cipher);
 	if (Key.Num() != ExpectedKeyLength)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("Invalid Key Size, failed to create Encryptor. KeySize=[%d] Expected=[%d]"), Key.Num(), ExpectedKeyLength);
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "Invalid Key Size, failed to create Encryptor. KeySize=[%d] Expected=[%d]", Key.Num(), ExpectedKeyLength);
 		return nullptr;
 	}
 
@@ -235,14 +235,14 @@ TUniquePtr<IPlatformCryptoEncryptor> FPlatformCryptoEncryptor_AES_256_CBC_OpenSS
 	const int32 ExpectedKeyLength = EVP_CIPHER_key_length(Cipher);
 	if (Key.Num() != ExpectedKeyLength)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("Invalid Key Size, failed to create Encryptor. KeySize=[%d] Expected=[%d]"), Key.Num(), ExpectedKeyLength);
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "Invalid Key Size, failed to create Encryptor. KeySize=[%d] Expected=[%d]", Key.Num(), ExpectedKeyLength);
 		return nullptr;
 	}
 
 	const int32 IVExpectedLength = EVP_CIPHER_iv_length(Cipher);
 	if (InitializationVector.Num() < IVExpectedLength)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("Invalid InitializationVector Size, failed to create Encryptor. InitializationVectorSize=[%d] Expected=[%d]"), InitializationVector.Num(), IVExpectedLength);
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "Invalid InitializationVector Size, failed to create Encryptor. InitializationVectorSize=[%d] Expected=[%d]", InitializationVector.Num(), IVExpectedLength);
 		return nullptr;
 	}
 
@@ -284,14 +284,14 @@ TUniquePtr<IPlatformCryptoEncryptor> FPlatformCryptoEncryptor_AES_256_GCM_OpenSS
 	const int32 ExpectedKeyLength = EVP_CIPHER_key_length(Cipher);
 	if (Key.Num() != ExpectedKeyLength)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("Invalid Key Size, failed to create Encryptor. KeySize=[%d] Expected=[%d]"), Key.Num(), ExpectedKeyLength);
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "Invalid Key Size, failed to create Encryptor. KeySize=[%d] Expected=[%d]", Key.Num(), ExpectedKeyLength);
 		return nullptr;
 	}
 
 	const int32 IVExpectedLength = EVP_CIPHER_iv_length(Cipher);
 	if (InitializationVector.Num() < IVExpectedLength)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("Invalid InitializationVector Size, failed to create Decryptor. InitializationVectorSize=[%d] Expected=[%d]"), InitializationVector.Num(), IVExpectedLength);
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "Invalid InitializationVector Size, failed to create Decryptor. InitializationVectorSize=[%d] Expected=[%d]", InitializationVector.Num(), IVExpectedLength);
 		return nullptr;
 	}
 

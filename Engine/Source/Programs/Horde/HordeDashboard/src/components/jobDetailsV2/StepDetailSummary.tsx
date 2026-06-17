@@ -1,15 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Label, Stack, Text } from '@fluentui/react';
+import { FontIcon, Label, Stack, Text } from '@fluentui/react';
 import { observer } from 'mobx-react-lite';
 import React, { useEffect } from 'react';
-import { JobStepError, JobStepOutcome, JobStepState, ReportPlacement } from '../../backend/Api';
+import { GetReportResponse, JobStepError, JobStepOutcome, JobStepState } from '../../backend/Api';
 import { Markdown } from '../../base/components/Markdown';
 import { ISideRailLink } from '../../base/components/SideRail';
 import { getNiceTime, getStepElapsed, getStepETA, getStepFinishTime, getStepTimingDelta } from '../../base/utilities/timeUtils';
 import { getHordeStyling } from '../../styles/Styles';
 import { getBatchText } from '../JobDetailCommon';
 import { JobDataView, JobDetailsV2 } from './JobDetailsViewCommon';
+import dashboard, { StatusColor } from 'horde/backend/Dashboard';
+import { getStepMessageInfo } from './JobDetailsUtils';
 
 const sideRail: ISideRailLink = { text: "Summary", url: "rail_step_summary" };
 
@@ -240,6 +242,9 @@ export const StepSummaryPanel: React.FC<{ jobDetails: JobDetailsV2; stepId: stri
    const spawnedJobUrl = spawnedJobs.length > 0 ? `/job/${spawnedJobs[0]}` : undefined;
    const parentJobUrl = jobData.parentJobId && jobData.parentJobId ? `/job/${jobData.parentJobId}?step=${jobData.parentJobStepId}` : undefined;
 
+   const report = step?.reports?.find(r => !!r.message);
+   const { message: stepMessage, color: stepMessageColor } = getStepMessageInfo(report);
+
    return (<Stack id={sideRail.url} styles={{ root: { paddingTop: 0, paddingRight: 12 } }}>
       <Stack className={hordeClasses.raised}>
          <Stack tokens={{ childrenGap: 18 }}>
@@ -257,8 +262,15 @@ export const StepSummaryPanel: React.FC<{ jobDetails: JobDetailsV2; stepId: stri
                   <Markdown>{step.cancellationReason}</Markdown>
                </Stack>
                }
-               {!!parentJobUrl && <Stack style={{ paddingTop: 8}}><Markdown>{`This step was spawned by a [parent job](${parentJobUrl}).`}</Markdown></Stack>}
+               {!!parentJobUrl && <Stack style={{ paddingTop: 8 }}><Markdown>{`This step was spawned by a [parent job](${parentJobUrl}).`}</Markdown></Stack>}
                {!!spawnedJobUrl && <Stack style={{ paddingTop: 8 }}><Markdown>{`This step spawned a [new job](${spawnedJobUrl}).`}</Markdown></Stack>}
+               {!!stepMessage && <Stack verticalFill verticalAlign="center" style={{ paddingTop: 12 }} tokens={{ childrenGap: 6 }}>
+                  <Text variant='medium' style={{ fontWeight: "bolder" }}>Step Message:</Text>
+                  <Stack horizontal verticalFill verticalAlign="center" style={{ paddingLeft: 24, paddingTop: 2 }} tokens={{ childrenGap: 6 }}>
+                     {!!stepMessageColor && <FontIcon style={{ fontSize: 13, color: stepMessageColor }} iconName="Square" />}
+                     <Text>{stepMessage}</Text>
+                  </Stack>
+               </Stack>}
                {!!reportData && <Stack style={{ paddingTop: 8 }}> <Markdown>{reportData}</Markdown> </Stack>}
                {!!priceText && <Stack style={{ paddingTop: 8 }}>
                   <Text>{priceText}</Text>

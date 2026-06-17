@@ -161,7 +161,7 @@ namespace Metasound
 		FText InDescription,
 		FString InAuthor,
 		FText InPromptIfMissing,
-		FVertexInterface InDefaultInterface,
+		FClassInterface InDefaultInterface,
 		TArray<FText> InCategoryHierarchy,
 		TArray<FText> InKeywords,
 		FNodeDisplayStyle InDisplayStyle)
@@ -202,7 +202,7 @@ namespace Metasound
 
 #if WITH_EDITORONLY_DATA
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		bDeprecated = false;
+		bDeprecated = InOther.bDeprecated;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
@@ -226,7 +226,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITORONLY_DATA
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		bDeprecated = false;
+		bDeprecated = InOther.bDeprecated;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
@@ -315,7 +315,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		static bool bDidWarn = false;
 		if (!bDidWarn)
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Ignoring input default for vertex %s. Please implement INodeInterface::SetDefaultInput(...) for the class representing node %s. This method will become pure virtual in future releases. Define UE_METASOUND_PURE_VIRTUAL_SET_DEFAULT_INPUT in order to build with this method as a pure virtual on the interface."), *InVertexName.ToString(), *GetInstanceName().ToString());
+			UE_LOGF(LogMetaSound, Warning, "Ignoring input default for vertex %ls. Please implement INodeInterface::SetDefaultInput(...) for the class representing node %ls. This method will become pure virtual in future releases. Define UE_METASOUND_PURE_VIRTUAL_SET_DEFAULT_INPUT in order to build with this method as a pure virtual on the interface.", *InVertexName.ToString(), *GetInstanceName().ToString());
 			bDidWarn = true;
 		}
 	}
@@ -327,7 +327,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		static bool bDidWarn = false;
 		if (!bDidWarn)
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Please implement INodeInterface::GetOperatorData(...) for the class representing node %s. This method will become pure virtual in future releases. Define UE_METASOUND_PURE_VIRTUAL_GET_OPERATOR_DATA in order to build with this method as a pure virtual on the interface."), *GetInstanceName().ToString());
+			UE_LOGF(LogMetaSound, Warning, "Please implement INodeInterface::GetOperatorData(...) for the class representing node %ls. This method will become pure virtual in future releases. Define UE_METASOUND_PURE_VIRTUAL_GET_OPERATOR_DATA in order to build with this method as a pure virtual on the interface.", *GetInstanceName().ToString());
 			bDidWarn = true;
 		}
 		return {};

@@ -162,4 +162,7 @@ private:
 
 	/** Holds a delegate to be invoked when the widget ticks. */
 	FTSTicker::FDelegateHandle TickDelegateHandle;
+
+	/** Holds current ping interval. */
+	float PingInterval;
 };

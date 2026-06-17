@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using EpicGames.Core;
 using UnrealBuildBase;
 
@@ -84,7 +83,6 @@ namespace UnrealBuildTool
 		}
 	}
 
-
 	enum ProtocOutputType
 	{
 		Cpp,
@@ -122,8 +120,8 @@ namespace UnrealBuildTool
 
 	class ProtoExecution
 	{
-		public static readonly string ProtobufVersion = "30.0";
-		public static readonly string GrpcVersion = "1.72.1";
+		public const string ProtobufVersion = "30.0";
+		public const string GrpcVersion = "1.72.1";
 
 		public static ProtocOutput CompileProtoFiles(IEnumerable<FileItem> ProtoFiles, DirectoryReference ProtoModuleDir, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
@@ -140,7 +138,7 @@ namespace UnrealBuildTool
 				Result.HeaderFiles.Add(GetProducedFileItem(OutputDir, ProducedName, ProtocOutputType.Cpp, ".h"));
 				Result.CppFiles.Add(GetProducedFileItem(OutputDir, ProducedName, ProtocOutputType.Cpp, ".cc"));
 
-				if (FileReference.ReadAllText(ProtoFile.Location).Contains("service"))
+				if (FileReference.ReadAllText(ProtoFile.Location).Contains("service", StringComparison.Ordinal))
 				{
 					ProtoGrpcFiles.Add(ProtoFile);
 

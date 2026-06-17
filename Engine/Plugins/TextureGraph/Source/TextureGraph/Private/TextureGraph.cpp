@@ -111,6 +111,7 @@ bool UTextureGraphInstance::CheckOutputSettingsMatch(const TObjectPtr<UTextureGr
 }
 void UTextureGraphInstance::UpdateOutputSettingsFromGraph()
 {
+	OutputSettingsMap.Reset();
 	Graph()->CollectOutputSettings(OutputSettingsMap);
 	//TODO: Keep values if names match
 }
@@ -237,7 +238,7 @@ void UTextureGraphBase::Serialize(FArchive& Ar)
 
 	int32 Version = Ar.CustomVer(FTG_CustomVersion::GUID);
 
-	UE_LOG(LogTextureGraph, Verbose, TEXT("%s TextureGraph: %s >>>> %s"),
+	UE_LOGF(LogTextureGraph, Verbose, "%ls TextureGraph: %ls >>>> %ls",
 		(Ar.IsSaving() ? TEXT("Saved") : TEXT("Loaded")),
 		*GetName(),
 		*FString::FromInt(Version));
@@ -275,7 +276,7 @@ void UTextureGraphBase::PostLoad()
 void UTextureGraphBase::PreSave(FObjectPreSaveContext SaveContext)
 {
 	Super::PreSave(SaveContext);
-	UE_LOG(LogTextureGraph, Verbose, TEXT("PreSave Script: %s"), *GetName());
+	UE_LOGF(LogTextureGraph, Verbose, "PreSave Script: %ls", *GetName());
 }
 
 void UTextureGraphBase::Update(MixUpdateCyclePtr InCycle)

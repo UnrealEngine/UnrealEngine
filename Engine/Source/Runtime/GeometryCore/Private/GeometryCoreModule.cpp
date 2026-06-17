@@ -35,8 +35,8 @@ void FGeometryCoreModule::RegisterSplineTypes() const
 	 * Now, the implementation name of a multi-spline is in the form of "MultiSpline.[WrappedSplineName]".
 	 * This registered factory exists to allow for proper loading of multi-splines which were saved before this bug was fixed.
 	 */
-	const FString LegacyMultiSplineImplName = TEXT("MultiSpline");
-	const FString LegacyMultiSplineValueTypeName = TEXT("Vector");
+	const FString LegacyMultiSplineImplName = "MultiSpline";
+	const FString LegacyMultiSplineValueTypeName = "Vector";
 	const FSplineTypeId::IdType LegacyMultiSplineID = FSplineTypeId::GenerateTypeId(*LegacyMultiSplineImplName, *LegacyMultiSplineValueTypeName);
 	ensure (LegacyMultiSplineID == 0x54E3AD22);
 	FSplineTypeRegistry::RegisterType(LegacyMultiSplineID, LegacyMultiSplineImplName, LegacyMultiSplineValueTypeName, []() -> TUniquePtr<ISplineInterface>

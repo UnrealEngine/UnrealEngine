@@ -7,7 +7,9 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputDeveloperSettings.h"
 #include "EnhancedInputModule.h"
+#include "EnhancedInputSubsystemInterface.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerInputDebugging.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "InputMappingContext.h"
@@ -31,6 +33,53 @@ namespace UE::Input
 	static FAutoConsoleVariableRef CVarEnableListenerConsumption(TEXT("EnhancedInput.EnableListenerConsumption"),
 		bEnableListenerConsumption,
 		TEXT("If true, then bound listeners have the option to consume any Enhanced Input delegates on lower priority input components."));
+
+	static bool bDetectSubTickTapsForNonAxisInputs = true;
+	static FAutoConsoleVariableRef CVarDetectSubTickTapsForNonAxisInputs(TEXT("EnhancedInput.DetectSubTickTapsForNonAxisInputs"),
+		bDetectSubTickTapsForNonAxisInputs,
+		TEXT("If true, then vast press-release pairs that occur within a tick will trigger for non-axis inputs just as they already do for axis buttons."));
+	
+	static bool bCorrectTouchBoolActionKeys = true;
+	static FAutoConsoleVariableRef CVarCorrectTouchBoolActionKeys(TEXT("EnhancedInput.CorrectTouchBoolActionKeys"),
+		bCorrectTouchBoolActionKeys,
+		TEXT("If true, boolean input actions mapped to touch keys will apply a bug fix to correctly evaluate IsActuated. This will be removed in a future release."));
+
+	static bool bIgnoreHeldDigitalActionKeysOnFlush = true;
+	static FAutoConsoleVariableRef CVarIgnoreHeldKeysOnFlush(TEXT("EnhancedInput.IgnoreHeldDigitalActionKeysOnFlush"),
+		bIgnoreHeldDigitalActionKeysOnFlush,
+		TEXT("If true, keys that are physically held when FlushPressedKeys is called will be ignored until released and re-pressed. ")
+		TEXT("This prevents triggers like Pressed from re-firing after a flush when auto-reconcile restores the key state. This will be removed in a future release."));
+
+	static bool IsKeyValidForAnyKey(const FKey& Key)
+	{
+		return !Key.IsAnalog() && (Key.IsDigital() || Key.IsButtonAxis());
+	}
+
+	static bool IsAnyKeyStateConsideredPressed(const FKey& Key, const FKeyState& State)
+	{
+		if (!IsKeyValidForAnyKey(Key))
+		{
+			return false;
+		}
+
+		const bool bHasAnyPressedEvents = State.EventCounts[IE_Pressed].Num() > 0 || State.EventAccumulator[IE_Pressed].Num() > 0;
+
+		// Button axis keys may not have the IE_Pressed event set, so check their raw value as well
+		return bHasAnyPressedEvents || (Key.IsButtonAxis() && State.RawValue.Size() > 0.0);
+	}
+
+	static bool IsAnyKeyStateConsideredReleased(const FKey& Key, const FKeyState& State)
+	{
+		if (!IsKeyValidForAnyKey(Key))
+		{
+			return false;
+		}
+
+		const bool bHasAnyReleasedEvents = State.EventCounts[IE_Released].Num() > 0 || State.EventAccumulator[IE_Released].Num() > 0;
+
+		// Button axis keys may not have the IE_Released event set, so consider them 'released' if the value is zero
+		return bHasAnyReleasedEvents || (Key.IsButtonAxis() && State.RawValue.IsNearlyZero());
+	}
 }
 
 namespace UE::EnhancedInput
@@ -171,8 +220,7 @@ void UEnhancedPlayerInput::ProcessActionMappingEvent(
 
 	// Reset action data on the first event processed for the action this tick.
 	bool bResetActionData = !ActionsWithEventsThisTick.Contains(Action);
-	bool bMappingTriggersApplied = false;
-	
+
 	// If the key state is changing or the key is actuated and being held (and not coming back up this tick) recalculate its value and resulting trigger state.
 	if (KeyEvent != EKeyEvent::None || bHasAlwaysTickTrigger)
 	{
@@ -185,13 +233,13 @@ void UEnhancedPlayerInput::ProcessActionMappingEvent(
 		// Apply modifications to the raw value
 		EInputActionValueType ValueType = ActionData.Value.GetValueType();
 		FInputActionValue ModifiedValue = ApplyModifiers(Modifiers, FInputActionValue(ValueType, RawKeyValue.Get<FVector>()), DeltaTime);
-		//UE_CLOG(RawKeyValue.GetMagnitudeSq(), LogEnhancedInput, Warning, TEXT("Modified %s -> %s"), *RawKeyValue.ToString(), *ModifiedValue.ToString());
+		//UE_CLOGF(RawKeyValue.GetMagnitudeSq(), LogEnhancedInput, Warning, "Modified %ls -> %ls", *RawKeyValue.ToString(), *ModifiedValue.ToString());
 
 		// Derive an initial trigger state for this mapping using all applicable triggers
 		ETriggerState CalcedState = TriggerStateTracker.EvaluateTriggers(this, Triggers, ModifiedValue, DeltaTime);
 		// Do this only for no triggers?
 		TriggerStateTracker.SetStateForNoTriggers(ModifiedValue.IsNonZero() ? ETriggerState::Triggered : ETriggerState::None);	
-		bMappingTriggersApplied = Triggers.Num() > 0;
+		TriggerStateTracker.SetMappingTriggerApplied(Triggers.Num() > 0);
 
 		const EInputActionAccumulationBehavior AccumulationBehavior = ActionData.GetSourceAction()->AccumulationBehavior;
 
@@ -231,7 +279,6 @@ void UEnhancedPlayerInput::ProcessActionMappingEvent(
 
 	// Retain the most interesting/triggered tracker.
 	ActionData.TriggerStateTracker = FMath::Max(ActionData.TriggerStateTracker, TriggerStateTracker);
-	ActionData.TriggerStateTracker.SetMappingTriggerApplied(bMappingTriggersApplied);
 }
 
 void UEnhancedPlayerInput::InjectInputForAction(TObjectPtr<const UInputAction> Action, FInputActionValue RawValue, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers)
@@ -248,11 +295,35 @@ bool UEnhancedPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 {
 	const bool bResult = Super::InputKey(Params);
 
-	if (Params.Key.IsButtonAxis() && Params.Event == IE_Pressed)
+	if (Params.Event == IE_Pressed)
 	{
-		KeysPressedThisTick.FindOrAdd(Params.Key, FVector(Params.AmountDepressed, 0.0, 0.0));
+		if (Params.Key.IsButtonAxis())
+		{
+			KeysPressedThisTick.FindOrAdd(Params.Key, FVector(Params.AmountDepressed, 0.0, 0.0));
+		}
+		else if (UE::Input::bDetectSubTickTapsForNonAxisInputs && Params.Key.IsDigital())
+		{
+			KeysPressedThisTick.FindOrAdd(Params.Key, FVector(1.0f, 0.0, 0.0));
+		}
 	}
-	
+	else if (Params.Event == IE_Released && UE::Input::bIgnoreHeldDigitalActionKeysOnFlush)
+	{
+		// Clear bShouldBeIgnored as soon as the release event arrives instead of waiting one full
+		// tick (the lifecycle check at the top of EvaluateInputDelegates only clears it after the
+		// next tick observes bDown=false && bWasJustFlushed=false). That one-tick lag is the window
+		// where a fast re-press lands in the "ignored" state and is silently consumed — the
+		// "must press twice to toggle" symptom users see when a UI mapping rebuild flushes the key
+		// during the same press that opened the UI.
+		for (FEnhancedActionKeyMapping& Mapping : EnhancedActionMappings)
+		{
+			if (Mapping.bShouldBeIgnored && Mapping.Key == Params.Key)
+			{
+				Mapping.bShouldBeIgnored = false;
+				UE_LOGF(LogEnhancedInput, Verbose, "Key %ls is no longer ignored", *Mapping.Key.ToString());
+			}
+		}
+	}
+
 	return bResult;
 }
 
@@ -291,6 +362,11 @@ FString UEnhancedPlayerInput::GetUserSettingsSaveFileName() const
 	return GetDefault<UEnhancedInputDeveloperSettings>()->InputSettingsSaveSlotName;
 }
 
+TConstArrayView<const FEnhancedActionKeyMapping> UEnhancedPlayerInput::GetEnhancedActionMappingsView() const
+{
+	return { EnhancedActionMappings };
+}
+
 void UEnhancedPlayerInput::SetCurrentInputMode(const FGameplayTagContainer& NewMode)
 {
 	CurrentInputMode = NewMode;
@@ -310,7 +386,10 @@ void UEnhancedPlayerInput::EvaluateKeyMapState(const float DeltaTime, const bool
 		const FKeyState& KeyState = KeyPair.Value;
 		// TODO: Can't just use bDownPrevious as paired axis event edges may not fire due to axial deadzoning/missing axis properties. Need to change how this is detected in PlayerInput.cpp.
 		bool bWasDown = KeyState.bDownPrevious || KeyState.EventCounts[IE_Pressed].Num() || KeyState.EventCounts[IE_Repeat].Num();
-		bWasDown |= KeyPair.Key.IsAnalog() && KeyState.RawValue.SizeSquared() != 0;	// Analog inputs should pulse every (non-zero) tick to retain compatibility with UE4.
+
+		bWasDown |=
+			(KeyPair.Key.IsAnalog() || KeyPair.Key.IsButtonAxis()) &&
+			KeyState.RawValue.SizeSquared() != 0;	// Analog inputs should pulse every (non-zero) tick to retain compatibility with UE4.
 
 		// When UPlayerInput::FlushPressedKeys is called any keys that are down will have their RawValue set to 0, and their bDown/bDownPrevious state will be reset to false.
 		// However, their "Value" will not be reset until UPlayerInput::ProcessInputStack. We need to detect if this key was down previously after a flush
@@ -325,7 +404,11 @@ void UEnhancedPlayerInput::EvaluateKeyMapState(const float DeltaTime, const bool
 		bWasDown |= bKeyWasJustFlushed;
 			
 		// Keep track of the state of every key so that when we are done iterating we can have a meaningful value for EKeys::AnyKey
-		bWasAnyKeyDownLastFrame |= bWasDown;
+		// Any key does not support analog events, and we want to know if any non-analog key was pressed last frame at all.
+		if (UE::Input::IsAnyKeyStateConsideredPressed(KeyPair.Key, KeyState))
+		{
+			bWasAnyKeyDownLastFrame |= bWasDown;
+		}
 
 		KeyDownPrevious.Emplace(KeyPair.Key, bWasDown);
 	}
@@ -424,13 +507,13 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 			for (TPair<FKey, FKeyState>& KeyStatePair : KeyStateMap)
 			{
 				// EKeys::AnyKey will only use non-analog keys. the same as the legacy system.
-				if (!KeyStatePair.Key.IsDigital())
+				if (!UE::Input::IsKeyValidForAnyKey(KeyStatePair.Key))
 				{
 					continue;
 				}
 
 				// If we have no Substitute key, then we can simply use the key state of the first available key with pressed events.
-				if (CurrentlyInUseAnyKeySubstitute == NAME_None && KeyStatePair.Value.EventCounts[IE_Pressed].Num() > 0)
+				if (CurrentlyInUseAnyKeySubstitute == NAME_None && UE::Input::IsAnyKeyStateConsideredPressed(KeyStatePair.Key, KeyStatePair.Value))
 				{
 					KeyState = &KeyStatePair.Value;
 					CurrentlyInUseAnyKeySubstitute = KeyStatePair.Key.GetFName();
@@ -442,7 +525,7 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 				{
 					// If the substitute key was just released, then we can reset our currently in 
 					// use substitute key so that it can be replaced by something else on the next key press.					
-					if (KeyStatePair.Value.EventCounts[IE_Released].Num() > 0)
+					if (UE::Input::IsAnyKeyStateConsideredReleased(KeyStatePair.Key, KeyStatePair.Value))
 					{
 						CurrentlyInUseAnyKeySubstitute = NAME_None;
 					}
@@ -464,35 +547,62 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 		}
 		
 		FVector RawKeyValue = KeyState ? KeyState->RawValue : FVector::ZeroVector;
-		//UE_CLOG(RawKeyValue.SizeSquared(), LogEnhancedInput, Warning, TEXT("Key %s - state %s"), *Mapping.Key.GetDisplayName().ToString(), *RawKeyValue.ToString());
+		//UE_CLOGF(RawKeyValue.SizeSquared(), LogEnhancedInput, Warning, "Key %ls - state %ls", *Mapping.Key.GetDisplayName().ToString(), *RawKeyValue.ToString());
 
-		// Should this key be ignored because it was down during a context switch?
+		// UPlayerInput::InputTouch stores the screen position in RawValue for all touch events,
+		// including Ended. IsActuated() checks RawValue magnitude against the actuation threshold —
+		// screen coordinates always exceed it, so the action appears permanently actuated and
+		// Release/Hold/Tap triggers stay stuck.
+		// - Boolean actions: derive value from bDown so magnitude reflects press state (0 or 1).
+		// - Axis1D/2D/3D actions: zero the value once the touch is no longer held; while held the
+		//   screen position is the intended value.
+		if (UE::Input::bCorrectTouchBoolActionKeys &&
+			KeyState &&
+			Mapping.Key.IsTouch())
+		{
+			if (Mapping.Action->ValueType == EInputActionValueType::Boolean)
+			{
+				RawKeyValue.X = KeyState->bDown;
+				RawKeyValue.Y = 0.0f;
+			}
+			else if (!KeyState->bDown)
+			{
+				RawKeyValue = FVector::ZeroVector;
+			}
+		}
+
+		// Should this key be ignored because it was down during a context switch or flush?
 		// If so, check if it is back up, otherwise ignore it.
+		// bWasJustFlushed bridges the one-tick gap between a flush and the next OS event
+		// restoring bDown, preventing premature clearing of the ignore flag.
 		if(Mapping.bShouldBeIgnored && KeyState)
 		{
-			if(KeyState->bDown)
+			if(KeyState->bDown || KeyState->bWasJustFlushed)
 			{
-				continue;				
+				continue;
 			}
 			else
 			{
-				Mapping.bShouldBeIgnored = false;	
+				Mapping.bShouldBeIgnored = false;
+				UE_LOGF(LogEnhancedInput, Verbose, "Key %ls is no longer ignored", *Mapping.Key.ToString());
 			}
 		}
 		
 		// Establish update type.
-		bool bDownLastTick = KeyDownPrevious.FindRef(Mapping.Key);
+		bool bDownLastTick = KeyDownPrevious.FindRef(Mapping.Key.GetVirtualKey());
 		// TODO: Can't just use bDown as paired axis event edges may not fire due to axial deadzoning/missing axis properties. Need to change how this is detected in PlayerInput.cpp.
 		bool bKeyIsDown = KeyState && (KeyState->bDown || KeyState->EventCounts[IE_Pressed].Num() || KeyState->EventCounts[IE_Repeat].Num());
 		// Analog inputs should pulse every (non-zero) tick to retain compatibility with UE4. TODO: This would be better handled at the device level.
-		bKeyIsDown |= Mapping.Key.IsAnalog() && RawKeyValue.SizeSquared() > 0;
+		bKeyIsDown |= (Mapping.Key.IsAnalog() || Mapping.Key.IsButtonAxis()) && RawKeyValue.SizeSquared() > 0;
 
-		bool bKeyIsReleased = !bKeyIsDown && bDownLastTick;
-		bool bKeyIsHeld = bKeyIsDown && bDownLastTick;
+		const bool bKeyIsReleased = !bKeyIsDown && bDownLastTick;
+		const bool bKeyIsHeld = bKeyIsDown && bDownLastTick;
 
-		EKeyEvent KeyEvent = bKeyIsHeld ? EKeyEvent::Held : ((bKeyIsDown || bKeyIsReleased) ? EKeyEvent::Actuated : EKeyEvent::None);
+		const EKeyEvent KeyEvent = bKeyIsHeld ? EKeyEvent::Held : ((bKeyIsDown || bKeyIsReleased) ? EKeyEvent::Actuated : EKeyEvent::None);
 
-		FVector* PressedThisTickValue = KeysPressedThisTick.Find(Mapping.Key);
+		const FVector* PressedThisTickValue = (Mapping.Key == EKeys::AnyKey) ?
+			KeysPressedThisTick.Find(FKey(CurrentlyInUseAnyKeySubstitute)) :
+			KeysPressedThisTick.Find(Mapping.Key);
 		
 		// For keys that were pressed and released within the same frame, set their RawValue so that
 		// InputTriggers are aware that they have been pressed
@@ -610,6 +720,10 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* const InputComponent, const TArray<TPair<FKey, FKeyState*>>& KeysWithEvents, const float DeltaTime, const bool bGamePaused)
 {
 	bool bBlocksInput = false;
+	const bool bCheckConsumedKeys = IEnhancedInputSubsystemInterface::TrackingKeysForAllActionMappings();
+
+	static TArray<FKey> KeysToConsume;
+	static TArray<FKey> KeysToConsumeBeforeLegacy;
 
 #if DEV_ONLY_KEY_BINDINGS_AVAILABLE
 	// Cache modifier key states for debug key bindings
@@ -621,11 +735,60 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 	{
 		// Trigger bound event delegates
 		static TArray<TUniquePtr<FEnhancedInputActionEventBinding>> TriggeredDelegates;
+		const bool bShouldCheckForLegacyKeyConsumption = IC->ShouldCheckForLegacyKeyConsumption();
 		for (const TUniquePtr<FEnhancedInputActionEventBinding>& Binding : IC->GetActionEventBindings())
 		{
 			// PERF: Lots of map lookups! Group EnhancedActionBindings by Action?
 			if (const FInputActionInstance* ActionData = FindActionInstanceData(Binding->GetAction()))
 			{
+				const FKeyConsumptionOptions* const ConsumptionData = KeyConsumptionData.Find(ActionData->GetSourceAction());
+
+				if (bCheckConsumedKeys && bShouldCheckForLegacyKeyConsumption && (ActionData->LastTriggerState != ETriggerState::None || ActionData->TriggerEvent != ETriggerEvent::None))
+				{
+					// Don't do this action if its triggering keys were consumed elsewhere
+					if (ConsumptionData)
+					{
+						bool bHasActiveConsumedKey = false;
+						bool bHasActiveUnconsumedKey = false;
+
+						for (const FKey& KeyToConsume : ConsumptionData->KeysToConsume)
+						{
+							KeysToConsume.AddUnique(KeyToConsume);
+							// Skip any action whose triggering keys have already been consumed.
+							if (FKeyState* KeyState = KeyStateMap.Find(KeyToConsume))
+							{
+								if (KeyState->bDown || KeyState->bDownPrevious || KeyState->EventCounts[IE_Pressed].Num())
+								{
+									if (KeyState->bConsumed)
+									{
+										bHasActiveConsumedKey = true;
+									}
+									else
+									{
+										bHasActiveUnconsumedKey = true;
+									}
+								}
+							}
+						}
+
+						// We can't just skip an Action if we don't find any unconsumed Keys associated with it, because some actions may not have a key (eg: if they were Injected).
+						// Therefore, only skip this action if both:
+						//  1. It is associated with one or more Key that is or was pressed but has already been consumed -- this indicates that a conflict with a higher-in-the-stack component HAS occurred;
+						//  2. It is NOT associated with any Key that is or was pressed but has NOT already consumed -- as, despite any other conflicts that may have occurred, this would clearly show a non-conflicting request for this action has also occurred.
+						if (bHasActiveConsumedKey && !bHasActiveUnconsumedKey)
+						{
+							if (UE::Input::bEnableListenerConsumption)
+							{
+								ConsumedInputActions.Add(Binding->GetAction());
+							}
+							else
+							{
+								continue;
+							}
+						}
+					}
+				}
+
 				const ETriggerEvent BoundTriggerEvent = Binding->GetTriggerEvent();
 				// Raise appropriate delegate to report on event state
 				if (ActionData->TriggerEvent == BoundTriggerEvent ||
@@ -650,7 +813,7 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 				}
 
 				// If this delegate is bound to an action that has an event and is flagged to consume legacy keys, then mark it as such.
-				if (const FKeyConsumptionOptions* const ConsumptionData = KeyConsumptionData.Find(ActionData->GetSourceAction()))
+				if (ConsumptionData)
 				{
 					if (static_cast<uint8>(ConsumptionData->EventsToCauseConsumption & ActionData->TriggerEvent) != 0)
 					{
@@ -659,7 +822,7 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 						{
 							if (FKeyState* KeyState = KeyStateMap.Find(KeyToConsume))
 							{
-								KeyState->bConsumed = true;
+								KeysToConsumeBeforeLegacy.AddUnique(KeyToConsume);
 							}
 						}
 					}
@@ -676,7 +839,7 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 			// Skip input actions which have been marked for consumption by a higher priority UEnhancedInputComponent
 			if (UE::Input::bEnableListenerConsumption && ConsumedInputActions.Contains(DelegateAction))
 			{
-				UE_LOG(LogEnhancedInput, Verbose, TEXT("Input action '%s' was consumed by a higher priority input component listener. It will no longer fire"), *DelegateAction->GetName());
+				UE_LOGF(LogEnhancedInput, Verbose, "Input action '%ls' was consumed by a higher priority input component listener. It will no longer fire", *DelegateAction->GetName());
 				continue;
 			}
 
@@ -691,7 +854,7 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 						bCanTrigger &= !TriggeredActionsThisTick.Contains(DepAction.SourceAction);
 						if(!bCanTrigger)
 						{
-							UE_LOG(LogEnhancedInput, Verbose, TEXT("'%s' action was cancelled, its dependant on '%s'"), *DelegateAction->GetName(), *DepAction.SourceAction->GetName());
+							UE_LOGF(LogEnhancedInput, Verbose, "'%ls' action was cancelled, its dependant on '%ls'", *DelegateAction->GetName(), *DepAction.SourceAction->GetName());
 						}
 					}
 				}
@@ -720,7 +883,18 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 					else
 					{
 						Delegate->Execute(*ActionData);
-					}					
+					}
+
+#if UE_PLAYER_INPUT_INCLUDE_DEBUG
+					UE::Input::FPlayerInputDebugging::BroadcastPlayerInputDelegateExecuted(
+						this,
+						{
+							.InputComponent = InputComponent,
+							.ListeningObject = Delegate->GetUObject(),
+							.ActionName = GetPathNameSafe(ActionData->GetSourceAction()),
+							.InputValue = ActionData->GetValue().Get<FVector>(),
+						});
+#endif
 				}
 
 				// Keep track of any delegates which want to consume input away from other lower priority listeners
@@ -798,10 +972,35 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 		}
 		TriggeredDebugDelegates.Reset();
 #endif
+
+		bBlocksInput = IC->bBlockInput;
+	}
+
+	// Actions that specifically opt into consuming legacy keys need to do so before we process legacy bindings on this component
+	for (int32 KeyIndex = 0; KeyIndex < KeysToConsumeBeforeLegacy.Num(); ++KeyIndex)
+	{
+		if (FKeyState* KeyState = KeyStateMap.Find(KeysToConsumeBeforeLegacy[KeyIndex]))
+		{
+			KeyState->bConsumed = true;
+		}
 	}
 	
-	
 	const bool bLegacyBlocksInput = Super::EvaluateInputComponentDelegates(InputComponent, KeysWithEvents, DeltaTime, bGamePaused);
+
+	if (bCheckConsumedKeys && !bBlocksInput)
+	{
+		// Remaining keys to be consumed before we proceed down the stack
+		for (int32 KeyIndex = 0; KeyIndex < KeysToConsume.Num(); ++KeyIndex)
+		{
+			if (FKeyState* KeyState = KeyStateMap.Find(KeysToConsume[KeyIndex]))
+			{
+				KeyState->bConsumed = true;
+			}
+		}
+	}
+
+	KeysToConsume.Reset();
+	KeysToConsumeBeforeLegacy.Reset();
 
 	return bBlocksInput || bLegacyBlocksInput;
 }
@@ -821,6 +1020,46 @@ void UEnhancedPlayerInput::EvaluateBlockedInputComponent(UInputComponent* InputC
 
 void UEnhancedPlayerInput::FlushPressedKeys()
 {
+	// Before flushing, mark any mappings with currently-held keys as ignored until
+	// the key is physically released and re-pressed. Without this, the flush resets bDown=false
+	// and when auto-reconcile (bAutoReconcilePressedEventsOnFirstRepeat) later restores the key
+	// via IE_Repeat, triggers like Pressed see a fresh actuation edge and re-fire.
+	if (UE::Input::bIgnoreHeldDigitalActionKeysOnFlush)
+	{
+		for (FEnhancedActionKeyMapping& Mapping : EnhancedActionMappings)
+		{
+			// We only want to do this for digital keys which are mapped to boolean input actions
+			// because analog keys will not have a IE_Pressed/IE_Released, it will just report the next
+			// analog event value, and we dont want to ignore that. If we did ignore it, then it would make players
+			// "reset" their analog values back to zero, which is not desirable
+			if (Mapping.Action && 
+				Mapping.Key.IsDigital())
+			{
+				const FKeyState* KeyState = GetKeyState(Mapping.Key);
+				if (KeyState && (KeyState->bDown || KeyState->RawValue.SizeSquared() > 0))
+				{
+					// Don't mark as ignored if a release event is already queued for this tick.
+					// This covers fast taps (mobile touch button injections, scripted Press+Release
+					// pairs) where the key transiently appears held but the release is in flight.
+					// EventCounts holds events already swapped in by ProcessInputStack this tick;
+					// EventAccumulator holds events not yet swapped. Checking both keeps the fix
+					// correct regardless of whether the flush runs before or after the input swap.
+					const bool bReleaseQueuedThisTick =
+						!KeyState->EventCounts[IE_Released].IsEmpty() ||
+						!KeyState->EventAccumulator[IE_Released].IsEmpty();
+
+					if (bReleaseQueuedThisTick)
+					{
+						continue;
+					}
+
+					Mapping.bShouldBeIgnored = true;
+					UE_LOGF(LogEnhancedInput, Verbose, "Key %ls mapped to Input Action %ls will be ignored until released", *Mapping.Key.ToString(), *GetNameSafe(Mapping.Action));
+				}
+			}
+		}
+	}
+
 	Super::FlushPressedKeys();
 
 	bIsFlushingInputThisFrame = true;
@@ -830,7 +1069,7 @@ FInputActionValue UEnhancedPlayerInput::GetActionValue(TObjectPtr<const UInputAc
 {
 	if (!ForAction)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("[%hs] Attempting to get the value of an invalid Input action!"), __func__);
+		UE_LOGF(LogEnhancedInput, Error, "[%hs] Attempting to get the value of an invalid Input action!", __func__);
 		return FInputActionValue();
 	}
 
@@ -838,14 +1077,28 @@ FInputActionValue UEnhancedPlayerInput::GetActionValue(TObjectPtr<const UInputAc
 	return ActionData ? ActionData->GetValue() : FInputActionValue(ForAction->ValueType, FInputActionValue::Axis3D::ZeroVector);
 }
 
-
 int32 UEnhancedPlayerInput::AddMapping(const FEnhancedActionKeyMapping& Mapping)
 {
-	int32 MappingIndex = EnhancedActionMappings.AddUnique(Mapping);
+	// Keep track of what keys are bound in Enhanced Input so that we can query it with IsKeyHandledByAction if desired.
 	++EnhancedKeyBinds.FindOrAdd(Mapping.Key);
+
+	// Flag the key mappings as having changed and requiring a rebuild
 	bKeyMapsBuilt = false;
 
-	return MappingIndex;
+	// Before adding a new mapping, look for a FEnhancedActionKeyMapping that is the same as this newly requested mapping.
+	// We use the ".Equals" function here to compare instead of the raw FEnhancedActionKeyMapping::operator==()
+	// because we want to compare the triggers/modifiers by their object types, not their exact values.
+	// The exact values will never be the same because they are instanced.
+	for (int32 Index = 0; Index < EnhancedActionMappings.Num(); ++Index)
+	{
+		const FEnhancedActionKeyMapping& ExistingMapping = EnhancedActionMappings[Index];
+		if (ExistingMapping.Equals(Mapping))
+		{
+			return Index;
+		}
+	}
+	
+	return EnhancedActionMappings.Add(Mapping);
 }
 
 void UEnhancedPlayerInput::ClearAllMappings()
@@ -942,7 +1195,7 @@ void UEnhancedPlayerInput::NotifyInputActionsUnmapped(const TSet<const UInputAct
 			ActionInstanceData.Remove(Action);
 		}
 		
-		UE_LOG(LogEnhancedInput, VeryVerbose, TEXT("[%hs] EnhancedInput.ReconcileRemovedMappingDelegates is false! Using the legacy behavior to remove action instance data. Canceled events will not be fired."), __func__);
+		UE_LOGF(LogEnhancedInput, VeryVerbose, "[%hs] EnhancedInput.ReconcileRemovedMappingDelegates is false! Using the legacy behavior to remove action instance data. Canceled events will not be fired.", __func__);
 	}
 }
 

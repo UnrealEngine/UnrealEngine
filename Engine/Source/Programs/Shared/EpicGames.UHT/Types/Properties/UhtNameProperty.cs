@@ -30,6 +30,13 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.EngineClass;
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FNamePropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::Name";
+
+
 		/// <summary>
 		/// Construct a new property
 		/// </summary>
@@ -40,32 +47,28 @@ namespace EpicGames.UHT.Types
 				UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.SupportsRigVM;
 		}
 
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtNameProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+		}
+
 		/// <inheritdoc/>
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
 			builder.Append("NAME_None");
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
-		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FNamePropertyParams");
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
-		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FNamePropertyParams", "UECodeGen_Private::EPropertyGenFlags::Name");
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
-		{
-			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			AppendConstInitMemberDefEnd(builder, context);
 			return builder;
 		}
 
@@ -76,16 +79,9 @@ namespace EpicGames.UHT.Types
 			{
 				innerDefaultValue.Append("None");
 			}
-			else if (defaultValueReader.TryOptional("FName"))
-			{
-				defaultValueReader.Require('(');
-				StringView value = defaultValueReader.GetWrappedConstString();
-				defaultValueReader.Require(')');
-				innerDefaultValue.Append(value);
-			}
 			else
 			{
-				StringView value = defaultValueReader.GetWrappedConstString();
+				StringView value = defaultValueReader.GetTypedConstString("FName");
 				innerDefaultValue.Append(value);
 			}
 			return true;
@@ -101,7 +97,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "FName", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? NameProperty(UhtPropertyResolveArgs args)
+		private static UhtNameProperty? NameProperty(UhtPropertyResolveArgs args)
 		{
 			return new UhtNameProperty(args.PropertySettings);
 		}

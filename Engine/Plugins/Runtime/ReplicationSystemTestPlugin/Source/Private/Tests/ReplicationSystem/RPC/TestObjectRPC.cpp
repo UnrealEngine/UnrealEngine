@@ -542,6 +542,70 @@ namespace UE::Net::Private
 		}
 	}
 
+	UE_NET_TEST_FIXTURE(FRPCTestFixture, TestOverCommitReliableRPCDirtiesObjectWhenMoreAttachmentsCanBeSent)
+	{
+		// Add a client
+		FReplicationSystemTestClient* Client = CreateClient();
+
+		// Spawn object on server
+		UTestReplicatedObjectWithRPC* ServerObject = Server->CreateObject<UTestReplicatedObjectWithRPC>();
+
+		ServerObject->bIsServerObject = true;
+		ServerObject->ReplicationSystem = Server->GetReplicationSystem();
+		Server->ReplicationSystem->SetOwningNetConnection(ServerObject->NetRefHandle, 0x01);
+
+		// Send and deliver packet
+		Server->NetUpdate();
+		Server->SendAndDeliverTo(Client, true);
+		Server->PostSendUpdate();
+
+		UTestReplicatedObjectWithRPC* ClientObject = Cast<UTestReplicatedObjectWithRPC>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+		
+		// Verify that created server handle now also exists on client
+		UE_NET_ASSERT_TRUE(ClientObject != nullptr);
+
+		ClientObject->ReplicationSystem = Client->GetReplicationSystem();
+
+		// Explicitly set ReliableRPCQueueSize to avoid issues if it is changed as what we want to test is filling the reliable sequence window.
+		TGuardConsoleVariable<int32> CVarOverride(TEXT("net.ReliableRPCQueueSize"), 10000);
+		
+		// Issue enough RPCs to overshoot reliable send window
+		const int32 RPCCount = 10000;
+
+		for (int32 It = 0; It < RPCCount; ++It)
+		{
+			ServerObject->ClientRPC();
+		}
+
+		int32 PrevCallOrder = ClientObject->ClientRPCCallOrder;
+
+		// Send a bunch of packets to fill up Reliable send queue and still have rpcs in the PreQueue
+		int32 PacketFlightCount = 6;
+		for (int32 PacketIt = 0; PacketIt < PacketFlightCount; ++PacketIt)
+		{
+			Server->NetUpdate();
+			Server->SendTo(Client);
+			Server->PostSendUpdate();
+		}
+
+		for (int32 PacketIt = 0; PacketIt < PacketFlightCount; ++PacketIt)
+		{
+			// Deliver the packets in flight
+			Server->DeliverTo(Client, true);
+		}
+
+		// Verify that we delivered RPCs
+		UE_NET_ASSERT_GT(ClientObject->ClientRPCCallOrder, PrevCallOrder);
+		PrevCallOrder = ClientObject->ClientRPCCallOrder;
+
+		// Send and deliver more packets
+		Server->UpdateAndSend({Client}, true);
+
+		// Confirm that we can deliver more RPCs after getting packet notifications
+		UE_NET_ASSERT_GT(ClientObject->ClientRPCCallOrder, PrevCallOrder);
+		PrevCallOrder = ClientObject->ClientRPCCallOrder;
+	}
+
 #if UE_AUTORTFM
 	UE_NET_TEST_FIXTURE(FRPCTestFixture, AbortingRPCWithStompDectionDoesNotCrash)
 	{

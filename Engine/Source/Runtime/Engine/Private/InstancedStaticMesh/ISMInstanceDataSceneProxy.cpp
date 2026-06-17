@@ -8,7 +8,7 @@
 #include "Rendering/RenderingSpatialHash.h"
 #include "Rendering/MotionVectorSimulation.h"
 
-//UE_DISABLE_OPTIMIZATION
+// UE_DISABLE_OPTIMIZATION
 
 DEFINE_LOG_CATEGORY(LogInstanceProxy);
 
@@ -22,7 +22,7 @@ FISMCInstanceDataSceneProxy::FISMCInstanceDataSceneProxy(FStaticShaderPlatform I
 	: ShaderPlatform(InShaderPlatform)
 	, FeatureLevel(InFeatureLevel) 
 {
-	bUseLegacyRenderingPath = !UseGPUScene(ShaderPlatform, FeatureLevel);
+	bUseLegacyRenderingPath = !UseGPUScene(ShaderPlatform);
 }
 
 struct FReorderTableIndexRemap
@@ -339,7 +339,6 @@ void FISMCInstanceDataSceneProxy::Update(FISMInstanceUpdateChangeSet&& ChangeSet
 	FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
 	FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
 
-	ProxyData.Flags = ChangeSet.Flags;
 
 	int32 PostUpdateNumInstances = ChangeSet.PostUpdateNumInstances;
 
@@ -362,15 +361,16 @@ void FISMCInstanceDataSceneProxy::Update(FISMInstanceUpdateChangeSet&& ChangeSet
 				const int32 FromIndex =  InstanceIdIndexMap.IdToIndex(InstanceId);
 
 				ProxyData.InstanceToPrimitiveRelative[ToIndex] = ProxyData.InstanceToPrimitiveRelative[FromIndex];
-				CondMove(ChangeSet.Flags.bHasPerInstanceCustomData, ProxyData.InstanceCustomData, FromIndex, ToIndex, ChangeSet.NumCustomDataFloats);
-				CondMove(ChangeSet.Flags.bHasPerInstanceRandom, ProxyData.InstanceRandomIDs, FromIndex, ToIndex);
-				CondMove(ChangeSet.Flags.bHasPerInstanceLMSMUVBias, ProxyData.InstanceLightShadowUVBias, FromIndex, ToIndex);
+				CondMove(ProxyData.Flags.bHasPerInstanceCustomData, ProxyData.InstanceCustomData, FromIndex, ToIndex, ProxyData.NumCustomDataFloats);
+				CondMove(ProxyData.Flags.bHasPerInstanceRandom, ProxyData.InstanceRandomIDs, FromIndex, ToIndex);
+				CondMove(ProxyData.Flags.bHasPerInstanceLMSMUVBias, ProxyData.InstanceLightShadowUVBias, FromIndex, ToIndex);
 #if WITH_EDITOR
-				CondMove(ChangeSet.Flags.bHasPerInstanceEditorData, ProxyData.InstanceEditorData, FromIndex, ToIndex);
+				CondMove(ProxyData.Flags.bHasPerInstanceEditorData, ProxyData.InstanceEditorData, FromIndex, ToIndex);
 #endif
 			}
 		}
 	}
+	ProxyData.Flags = ChangeSet.Flags;
 
 	UpdateIdMapping(ChangeSet, FIdentityIndexRemap());
 	check(ChangeSet.PostUpdateNumInstances == InstanceIdIndexMap.GetMaxInstanceIndex());
@@ -429,13 +429,13 @@ void FISMCInstanceDataSceneProxyLegacyReordered::Update(FISMInstanceUpdateChange
 	// Use the index reorder table to scatter the data to the correct locations.
 	ApplyDataChanges(ChangeSet, IndexRemap, ChangeSet.PostUpdateNumInstances, ProxyData);
 	
-	if (bLegacyReordered && ChangeSet.PostUpdateNumInstances != LegacyInstanceReorderTable.Num())
+	if (bLegacyReordered && !LegacyInstanceReorderTable.IsEmpty())
 	{
 		// Make sure any instance no longer represented in the reorder table is hidden.
 		ProxyData.VisibleInstances.Init(false, ChangeSet.PostUpdateNumInstances);
 		for (int32 InstanceIndex : LegacyInstanceReorderTable)
 		{
-			if (IndexRemap.RemapDestIndex(InstanceIndex))
+			if (ProxyData.VisibleInstances.IsValidIndex(InstanceIndex))
 			{
 				ProxyData.VisibleInstances[InstanceIndex] = true;
 			}
@@ -832,7 +832,7 @@ void FISMCInstanceDataSceneProxyNoGPUScene::Build(FISMInstanceUpdateChangeSet&& 
 	InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
 
 	// Is there is a reorder table and it does not have the same number as the instances, some must be hidden
-	if (bLegacyReordered && ChangeSet.PostUpdateNumInstances != LegacyInstanceReorderTable.Num())
+	if (bLegacyReordered && !LegacyInstanceReorderTable.IsEmpty())
 	{
 		TBitArray<> HiddenInstances;
 		HiddenInstances.SetNum(ChangeSet.PostUpdateNumInstances, true);

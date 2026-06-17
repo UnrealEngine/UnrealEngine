@@ -17,6 +17,7 @@ namespace
  * OnlineDelegates.h static declarations
  */
 FOnlineSubsystemDelegates::FOnOnlineSubsystemCreated FOnlineSubsystemDelegates::OnOnlineSubsystemCreated;
+FOnlineSubsystemDelegates::FOnDefaultOnlineSubsystemPreReloaded FOnlineSubsystemDelegates::OnDefaultOnlineSubsystemPreReloaded;
 
 static inline FName GetOnlineModuleName(const FString& SubsystemName, const TMap<FString, FName>& ModuleRedirects)
 {
@@ -59,7 +60,7 @@ static IModuleInterface* LoadSubsystemModule(const FString& SubsystemName, const
 
 		if (!ModuleManager.IsModuleLoaded(ModuleName))
 		{
-			UE_CLOG(bPostStartupModule, LogOnline, Warning, TEXT("%hs attempting to load module \"%s\" after FOnlineSubsystemModule::StartupModule. This can result in shutdown issues due to the loaded module unloading before OSS itself. Please add the module to the [OnlineSubsystem] AdditionalModulesToLoad config array to fix."), __FUNCTION__, *ModuleName.ToString());
+			UE_CLOGF(bPostStartupModule, LogOnline, Warning, "%s attempting to load module \"%ls\" after FOnlineSubsystemModule::StartupModule. This can result in shutdown issues due to the loaded module unloading before OSS itself. Please add the module to the [OnlineSubsystem] AdditionalModulesToLoad config array to fix.", __FUNCTION__, *ModuleName.ToString());
 			// Attempt to load the module
 			ModuleManager.LoadModule(ModuleName);
 		}
@@ -77,11 +78,11 @@ void FOnlineSubsystemModule::StartupModule()
 	// We will always load these modules at the cost of extra modules loaded for the few OSS (like Null) that don't use it.
 	TArray<FString> AdditionalModulesToLoad;
 	GConfig->GetArray(TEXT("OnlineSubsystem"), TEXT("AdditionalModulesToLoad"), AdditionalModulesToLoad, GEngineIni);
-	for (const FString& AdditonalModule : AdditionalModulesToLoad)
+	for (const FString& AdditionalModule : AdditionalModulesToLoad)
 	{
-		if (FModuleManager::Get().ModuleExists(*AdditonalModule))
+		if (FModuleManager::Get().ModuleExists(*AdditionalModule))
 		{
-			FModuleManager::Get().LoadModule(*AdditonalModule);
+			FModuleManager::Get().LoadModule(*AdditionalModule);
 		}
 	}
 
@@ -141,7 +142,7 @@ void FOnlineSubsystemModule::ProcessConfigDefinedSubsystems()
 
 	for (TPair<FString, FString>& ServicePair : ServicePairs)
 	{
-		UE_LOG(LogOnline, Verbose, TEXT("ConfigDefinedPlatformServices: Associating OnlineSubsystem %s with identifier %s"), *ServicePair.Value, *ServicePair.Key);
+		UE_LOGF(LogOnline, Verbose, "ConfigDefinedPlatformServices: Associating OnlineSubsystem %ls with identifier %ls", *ServicePair.Value, *ServicePair.Key);
 		ConfigDefinedSubsystems.Add(MoveTemp(ServicePair.Key), FName(*ServicePair.Value));
 	}
 }
@@ -155,7 +156,7 @@ void FOnlineSubsystemModule::ProcessConfigDefinedModuleRedirects()
 
 	for (TPair<FString, FString>& RedirectPair : RedirectPairs)
 	{
-		UE_LOG(LogOnline, Verbose, TEXT("ProcessConfigDefinedModuleRedirects: Associating module %s with OnlineSubsystem %s"), *RedirectPair.Value, *RedirectPair.Key);
+		UE_LOGF(LogOnline, Verbose, "ProcessConfigDefinedModuleRedirects: Associating module %ls with OnlineSubsystem %ls", *RedirectPair.Value, *RedirectPair.Key);
 		ModuleRedirects.Emplace(MoveTemp(RedirectPair.Key), FName(*RedirectPair.Value));
 	}
 }
@@ -227,6 +228,10 @@ void FOnlineSubsystemModule::LoadDefaultSubsystem()
 
 void FOnlineSubsystemModule::ReloadDefaultSubsystem()
 {
+	if (IOnlineSubsystem* OSS = GetOnlineSubsystem(DefaultPlatformService))
+	{
+		FOnlineSubsystemDelegates::OnDefaultOnlineSubsystemPreReloaded.Broadcast(OSS);
+	}
 	DestroyOnlineSubsystem(DefaultPlatformService);
 	// Clear our InstanceNames cache so we can re-establish it in case the DefaultPlatformService
 	InstanceNames.Empty();
@@ -476,10 +481,8 @@ void FOnlineSubsystemModule::DestroyOnlineSubsystem(const FName InSubsystemName)
 
 bool FOnlineSubsystemModule::DoesInstanceExist(const FName InSubsystemName) const
 {
-	bool bIsLoaded = false;
-
 	FName SubsystemName, InstanceName;
-	FName KeyName = ParseOnlineSubsystemName(InSubsystemName, SubsystemName, InstanceName);
+	const FName KeyName = ParseOnlineSubsystemName(InSubsystemName, SubsystemName, InstanceName);
 	if (!SubsystemName.IsNone())
 	{
 		IOnlineSubsystemPtr OnlineSubsystem;

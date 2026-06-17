@@ -8,6 +8,7 @@
 #include "MeshOpPreviewHelpers.h"
 #include "CleaningOps/RemeshMeshOp.h"
 #include "Properties/RemeshProperties.h"
+#include "Properties/MeshWeightChannelProperties.h"
 #include "RemeshMeshTool.generated.h"
 
 #define UE_API MESHMODELINGTOOLS_API
@@ -136,6 +137,9 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<URemeshMeshToolProperties> BasicProperties;
+
+	UPROPERTY()
+	TObjectPtr<UMeshWeightChannelDensityProperties> WeightMapProperties;
 
 	UPROPERTY()
 	TObjectPtr<UMeshStatisticsProperties> MeshStatisticsProperties;

@@ -79,8 +79,11 @@ private:
 
 			static_assert(TIsDerivedFrom<MessageType, FStageProviderEventMessage>::IsDerived || TIsDerivedFrom<MessageType, FStageProviderPeriodicMessage>::IsDerived, "MessageType must be a FStageProviderEventMessage or FStageProviderPeriodicMessage derived UStruct.");
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			// Timestamp the outgoing message.
-			TOptional<FQualifiedFrameTime> CurrentFrameTime = FApp::GetCurrentFrameTime();
+			TOptional<FQualifiedFrameTime> CurrentFrameTime = FAppTime::Get_UnsafeNoCheck().CurrentFrameTime;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 			Message.DateTime = FDateTime::Now();
 
 			if (CurrentFrameTime.IsSet())

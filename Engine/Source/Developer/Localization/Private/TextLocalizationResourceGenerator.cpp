@@ -107,6 +107,15 @@ bool FTextLocalizationResourceGenerator::GenerateLocRes(const FLocTextHelper& In
 	const bool bIsNativeCulture = InCultureToGenerate == InLocTextHelper.GetNativeCulture();
 	FCulturePtr Culture = FInternationalization::Get().GetCulture(InCultureToGenerate);
 
+	if (!Culture)
+	{
+		UE_LOGFMT(LogTextLocalizationResourceGenerator, Warning, "'{cultureCode}' did not resolve to a known culture",
+			("cultureCode", InCultureToGenerate),
+			("id", TextLocalizationResourceGenerator::LocalizationLogIdentifier)
+		);
+		return false;
+	}
+
 	TArray<FString> InheritedCultures = Culture->GetPrioritizedParentCultureNames();
 	InheritedCultures.Remove(Culture->GetName());
 
@@ -119,9 +128,12 @@ bool FTextLocalizationResourceGenerator::GenerateLocRes(const FLocTextHelper& In
 			OutPerPlatformLocRes.Add(SplitPlatformFName, MakeShared<FTextLocalizationResource>());
 		}
 	}
-
+	
+	// calculate this ahead of time - we only need it once per InLocResID - this saves lots of wasted string manipulation and locking in FTextLocalizationResource::AddEntry
+	const int32 LocalizationTargetPathID = TextLocalizationResourceUtil::GetLocalizationTargetPathIdFromLocResId(InLocResID);
+	
 	// Add each manifest entry to the LocRes file
-	InLocTextHelper.EnumerateSourceTexts([&InLocTextHelper, &InCultureToGenerate, InGenerateFlags, &InLocResID, &OutPlatformAgnosticLocRes, &OutPerPlatformLocRes, InPriority, bIsNativeCulture, Culture, &InheritedCultures](TSharedRef<FManifestEntry> InManifestEntry) -> bool
+	InLocTextHelper.EnumerateSourceTexts([&InLocTextHelper, &InCultureToGenerate, InGenerateFlags, &InLocResID, LocalizationTargetPathID, &OutPlatformAgnosticLocRes, &OutPerPlatformLocRes, InPriority, bIsNativeCulture, Culture, &InheritedCultures](TSharedRef<FManifestEntry> InManifestEntry) -> bool
 	{
 		// For each context, we may need to create a different or even multiple LocRes entries.
 		for (const FManifestContext& Context : InManifestEntry->Contexts)
@@ -154,7 +166,7 @@ bool FTextLocalizationResourceGenerator::GenerateLocRes(const FLocTextHelper& In
 			if (bIsTranslated)
 			{
 				// Validate translations that look like they could be format patterns
-				if (EnumHasAnyFlags(InGenerateFlags, EGenerateLocResFlags::ValidateFormatPatterns) && Culture && TranslationText.Text.Contains(TEXT("{"), ESearchCase::CaseSensitive))
+				if (EnumHasAnyFlags(InGenerateFlags, EGenerateLocResFlags::ValidateFormatPatterns) && TranslationText.Text.Contains(TEXT("{"), ESearchCase::CaseSensitive))
 				{
 					const FTextFormat FmtPattern = FTextFormat::FromString(TranslationText.Text);
 
@@ -226,7 +238,7 @@ bool FTextLocalizationResourceGenerator::GenerateLocRes(const FLocTextHelper& In
 			check(LocResToUpdate);
 
 			// Add this entry to the LocRes
-			LocResToUpdate->AddEntry(InManifestEntry->Namespace.GetString(), Context.Key.GetString(), InManifestEntry->Source.Text, TranslationText.Text, InPriority, InLocResID);
+			LocResToUpdate->AddEntry(InManifestEntry->Namespace.GetString(), Context.Key.GetString(), InManifestEntry->Source.Text, TranslationText.Text, InPriority, InLocResID, LocalizationTargetPathID);
 		}
 
 		return true; // continue enumeration
@@ -342,9 +354,9 @@ bool FTextLocalizationResourceGenerator::GenerateLocResAndUpdateLiveEntriesFromC
 	FLocTextHelper LocTextHelper(SourcePath, ManifestName, ArchiveName, NativeCulture, CulturesToGenerate, nullptr);
 	{
 		FText LoadError;
-		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::LoadOrCreate, &LoadError))
+		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::Load, &LoadError))
 		{
-			UE_LOGFMT(LogTextLocalizationResourceGenerator, Error, "Load error: {error}",
+			UE_LOGFMT(LogTextLocalizationResourceGenerator, Warning, "Load error: {error}",
 				("error", *LoadError.ToString()),
 				("id", TextLocalizationResourceGenerator::LocalizationLogIdentifier)
 			);

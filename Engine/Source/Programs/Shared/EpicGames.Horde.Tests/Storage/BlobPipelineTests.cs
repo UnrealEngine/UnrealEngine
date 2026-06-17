@@ -15,14 +15,14 @@ namespace EpicGames.Horde.Tests.Storage
 	[TestClass]
 	public class BlobPipelineTests
 	{
-		static readonly BlobType s_blobType = new BlobType(Guid.Empty, 1);
+		static readonly BlobType s_blobType = new(Guid.Empty, 1);
 
 		[TestMethod]
 		public async Task TestAsync()
 		{
 			BundleStorageNamespace client = BundleStorageNamespace.CreateInMemory(NullLogger.Instance);
 
-			List<IHashedBlobRef> handles = new List<IHashedBlobRef>();
+			List<IHashedBlobRef> handles = [];
 			await using (IBlobWriter writer = client.CreateBlobWriter())
 			{
 				for (int idx = 0; idx < 4000; idx++)
@@ -32,7 +32,7 @@ namespace EpicGames.Horde.Tests.Storage
 				}
 			}
 
-			await using (BlobPipeline<IoHash> pipeline = new BlobPipeline<IoHash>())
+			await using (BlobPipeline<IoHash> pipeline = new())
 			{
 				foreach (IHashedBlobRef blobRef in handles)
 				{

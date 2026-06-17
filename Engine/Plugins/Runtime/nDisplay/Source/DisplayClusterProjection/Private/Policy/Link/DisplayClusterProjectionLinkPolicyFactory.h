@@ -3,17 +3,19 @@
 #pragma once
 
 #include "Render/Projection/IDisplayClusterProjectionPolicyFactory.h"
-
+#include "Policy/DisplayClusterProjectionPolicyFactoryBase.h"
 
 /**
- * Implements projection policy factory for the 'simple' policy
+ * Factory for the 'link' projection policy (internal use only).
+ * A linked viewport inherits its view and projection matrix from a designated parent viewport
+ * instead of computing them independently.
  */
 class FDisplayClusterProjectionLinkPolicyFactory
 	: public IDisplayClusterProjectionPolicyFactory
+	, protected FDisplayClusterProjectionPolicyFactoryBase
 {
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterProjectionPolicyFactory
-	//////////////////////////////////////////////////////////////////////////////////////////////
+	//~ Begin IDisplayClusterProjectionPolicyFactory
 	virtual TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> Create(const FString& ProjectionPolicyId, const FDisplayClusterConfigurationProjection* InConfigurationProjectionPolicy) override;
+	//~ End IDisplayClusterProjectionPolicyFactory
 };

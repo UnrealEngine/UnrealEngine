@@ -692,8 +692,8 @@ static void DispatchCulling(FRDGBuilder& GraphBuilder, TArrayView<const FSceneVi
 			const FVector ViewTileOffset = AbsoluteViewOrigin.GetTileOffset();
 			const FVector3f ViewTilePosition = AbsoluteViewOrigin.GetTile();
 						
-			LandscapeView.ViewToClip = FMatrix44f(ViewMatrices.GetProjectionMatrix());
-			LandscapeView.TranslatedWorldToClip = FMatrix44f(ViewMatrices.GetTranslatedViewProjectionMatrix());
+			LandscapeView.ViewToClip = FMatrix44f(ViewMatrices.GetViewToClip());
+			LandscapeView.TranslatedWorldToClip = FMatrix44f(ViewMatrices.GetTranslatedWorldToClip());
 			LandscapeView.RelativePreViewTranslation = FVector3f(ViewMatrices.GetPreViewTranslation() + ViewTileOffset);
 			LandscapeView.ViewTilePosition = ViewTilePosition;
 		}

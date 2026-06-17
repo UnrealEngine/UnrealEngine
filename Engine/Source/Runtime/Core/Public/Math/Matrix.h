@@ -58,7 +58,6 @@ public:
 		if (ContainsNaN())
 		{
 			logOrEnsureNanError(TEXT("FMatrix contains NaN: %s"), *ToString());
-			*const_cast<TMatrix<T>*>(static_cast<const TMatrix<T>*>(this)) = TMatrix<T>(ForceInitToZero);
 		}
 	}
 #else
@@ -379,7 +378,7 @@ public:
 	/** Output ToString */
 	void DebugPrint() const
 	{
-		UE_LOG(LogUnrealMath, Log, TEXT("%s"), *ToString());
+		UE_LOGF(LogUnrealMath, Log, "%ls", *ToString());
 	}
 
 	/** For debugging purpose, could be changed */
@@ -465,7 +464,7 @@ private:
 	 */
 	static void ErrorEnsure(const TCHAR* Message)
 	{
-		UE_LOG(LogUnrealMath, Error, TEXT("%s"), Message);
+		UE_LOGF(LogUnrealMath, Error, "%ls", Message);
 		ensureMsgf(false, TEXT("%s"), Message);
 	}
 };

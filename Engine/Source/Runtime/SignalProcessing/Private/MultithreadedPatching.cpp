@@ -155,6 +155,11 @@ namespace Audio
 		return InternalBuffer.Num();
 	}
 
+	int32 FPatchOutput::GetNumSamplesOverhead() const
+	{
+		return InternalBuffer.Remainder();
+	}
+
 	bool FPatchOutput::WaitUntilNumSamplesAvailable(int32 InNumSamplesToWaitFor, uint32 TimeOutMilliseconds)
 	{
 		// Samples are ready if there are enough of them available, or the input is stale.
@@ -312,6 +317,16 @@ namespace Audio
 		}
 
 		return OutputHandle->GetNumSamplesAvailable();
+	}
+
+	int32 FPatchInput::GetNumSamplesOverhead() const
+	{
+		if (!OutputHandle.IsValid())
+		{
+			return 0;
+		}
+
+		return OutputHandle->GetNumSamplesOverhead();
 	}
 
 	void FPatchInput::SetGain(float InGain)

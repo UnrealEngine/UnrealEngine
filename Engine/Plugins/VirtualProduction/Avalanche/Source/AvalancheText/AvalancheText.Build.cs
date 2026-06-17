@@ -11,18 +11,21 @@ public class AvalancheText : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AvalancheCore",
+				"AvalancheMaterial",
 				"Core",
 				"CoreUObject",
 				"Engine",
 				"SlateCore",
-				"Text3D"
+				"Text3D",
 			}
 		);
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"Avalanche"
+				"ActorModifierCore",
+				"Avalanche",
 			}
 		);
 

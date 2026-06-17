@@ -19,6 +19,7 @@
 #include "Serialization/Csv/CsvParser.h"
 #include "Templates/Tuple.h"
 #include "Trace/Detail/Channel.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 class UStringTable;
 
@@ -40,10 +41,17 @@ FStringTableEntry::FStringTableEntry()
 {
 }
 
+#if WITH_EDITORONLY_DATA
+FStringTableEntry::FStringTableEntry(FStringTableConstRef InOwnerTable, FString InSourceString, FTextId InDisplayStringId, FString InDevNotes)
+#else
 FStringTableEntry::FStringTableEntry(FStringTableConstRef InOwnerTable, FString InSourceString, FTextId InDisplayStringId)
+#endif
 	: OwnerTable(MoveTemp(InOwnerTable))
 	, SourceString(MoveTemp(InSourceString))
 	, DisplayStringId(MoveTemp(InDisplayStringId))
+#if WITH_EDITORONLY_DATA
+	, DevNotes(MoveTemp(InDevNotes))
+#endif
 {
 }
 
@@ -83,7 +91,7 @@ FTextId FStringTableEntry::GetDisplayStringId() const
 
 const FString& FStringTableEntry::GetPlaceholderSourceString()
 {
-	static const FString MissingSourceString = TEXT("<MISSING STRING TABLE ENTRY>");
+	static const FString MissingSourceString = "<MISSING STRING TABLE ENTRY>";
 	return MissingSourceString;
 }
 
@@ -150,7 +158,11 @@ void FStringTable::SetNamespace(const FTextKey& InNamespace)
 			FStringTableEntryPtr OldEntry = KeyToEntryPair.Value;
 			OldEntry->Disown();
 
+#if WITH_EDITORONLY_DATA
+			KeyToEntryPair.Value = FStringTableEntry::NewStringTableEntry(AsShared(), OldEntry->GetSourceString(), FTextId(TableNamespace, KeyToEntryPair.Key), OldEntry->GetDevNotes());
+#else
 			KeyToEntryPair.Value = FStringTableEntry::NewStringTableEntry(AsShared(), OldEntry->GetSourceString(), FTextId(TableNamespace, KeyToEntryPair.Key));
+#endif
 		}
 	}
 }
@@ -168,7 +180,11 @@ bool FStringTable::GetSourceString(const FTextKey& InKey, FString& OutSourceStri
 	return false;
 }
 
+#if WITH_EDITORONLY_DATA
+void FStringTable::SetSourceString(const FTextKey& InKey, const FString& InSourceString, const FString& InDevNotes)
+#else
 void FStringTable::SetSourceString(const FTextKey& InKey, const FString& InSourceString)
+#endif
 {
 	checkf(!InKey.IsEmpty(), TEXT("String table key cannot be empty!"));
 
@@ -180,7 +196,11 @@ void FStringTable::SetSourceString(const FTextKey& InKey, const FString& InSourc
 		TableEntry->Disown();
 	}
 	
+#if WITH_EDITORONLY_DATA
+	TableEntry = FStringTableEntry::NewStringTableEntry(AsShared(), InSourceString, FTextId(TableNamespace, InKey), InDevNotes);
+#else
 	TableEntry = FStringTableEntry::NewStringTableEntry(AsShared(), InSourceString, FTextId(TableNamespace, InKey));
+#endif
 	KeysToEntries.Emplace(InKey, TableEntry);
 }
 
@@ -196,6 +216,29 @@ void FStringTable::RemoveSourceString(const FTextKey& InKey)
 		ClearMetaData(InKey);
 	}
 }
+
+#if WITH_EDITORONLY_DATA
+void FStringTable::EnumerateSourceStrings(const TFunctionRef<bool(const FString&, const FString&, const FString&)>& InEnumerator) const
+{
+	EnumerateKeysAndSourceStrings([&InEnumerator](const FTextKey& InKey, const FString& InSourceString, const FString& InDevNotes) -> bool
+	{
+		return InEnumerator(InKey.ToString(), InSourceString, InDevNotes);
+	});
+}
+
+void FStringTable::EnumerateKeysAndSourceStrings(const TFunctionRef<bool(const FTextKey&, const FString&, const FString&)>& InEnumerator) const
+{
+	UE::TScopeLock KeyMappingLock(KeyMappingCS);
+
+	for (const auto& KeyToEntryPair : KeysToEntries)
+	{
+		if (!InEnumerator(KeyToEntryPair.Key, KeyToEntryPair.Value->GetSourceString(), KeyToEntryPair.Value->GetDevNotes()))
+		{
+			break;
+		}
+	}
+}
+#endif
 
 void FStringTable::EnumerateSourceStrings(const TFunctionRef<bool(const FString&, const FString&)>& InEnumerator) const
 {
@@ -337,6 +380,9 @@ void FStringTable::Serialize(FArchive& Ar)
 	UE::TScopeLock MetaDataLock(KeysToMetaDataCS);
 
 	TableNamespace.SerializeAsString(Ar);
+#if WITH_EDITORONLY_DATA
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+#endif
 
 	if (Ar.IsSaving())
 	{
@@ -352,6 +398,14 @@ void FStringTable::Serialize(FArchive& Ar)
 
 				FString SourceString = KeyToEntryPair.Value->GetSourceString();
 				Ar << SourceString;
+
+#if WITH_EDITORONLY_DATA
+				if (!Ar.IsCooking() && !Ar.IsFilterEditorOnly())
+				{
+					FString DevNotes = KeyToEntryPair.Value->GetDevNotes();
+					Ar << DevNotes;
+				}
+#endif
 			}
 		}
 
@@ -382,8 +436,17 @@ void FStringTable::Serialize(FArchive& Ar)
 
 				FString SourceString;
 				Ar << SourceString;
-
+#if WITH_EDITORONLY_DATA
+				FString DevNotes;
+				if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AddDevNotesToFText && !Ar.IsFilterEditorOnly())
+				{
+					Ar << DevNotes;
+				}
+				
+				FStringTableEntryRef TableEntry = FStringTableEntry::NewStringTableEntry(AsShared(), SourceString, FTextId(TableNamespace, Key), DevNotes);
+#else
 				FStringTableEntryRef TableEntry = FStringTableEntry::NewStringTableEntry(AsShared(), SourceString, FTextId(TableNamespace, Key));
+#endif
 				KeysToEntries.Emplace(Key, TableEntry);
 			}
 		}
@@ -410,6 +473,11 @@ void FStringTable::Serialize(FArchive& Ar)
 
 bool FStringTable::ExportStrings(const FString& InFilename) const
 {
+	return ExportStringsToCSVFile(InFilename);
+}
+
+FString FStringTable::ExportStringsToCSVString() const
+{
 	FString ExportedStrings;
 
 	{
@@ -428,6 +496,9 @@ bool FStringTable::ExportStrings(const FString& InFilename) const
 
 		// Write header
 		ExportedStrings += TEXT("Key,SourceString");
+#if WITH_EDITORONLY_DATA
+		ExportedStrings += TEXT(",DevNotes");
+#endif
 		for (const FName& MetaDataColumnName : MetaDataColumnNames)
 		{
 			ExportedStrings += TEXT(",");
@@ -455,6 +526,17 @@ bool FStringTable::ExportStrings(const FString& InFilename) const
 			ExportedStrings += ExportedSourceString;
 			ExportedStrings += TEXT("\"");
 
+#if WITH_EDITORONLY_DATA
+			FString ExportedDevNotes = KeyToEntryPair.Value->GetDevNotes().ReplaceCharWithEscapedChar();
+			ExportedDevNotes.ReplaceInline(TEXT("\""), TEXT("\"\""));
+			
+			ExportedStrings += TEXT(",");
+
+			ExportedStrings += TEXT("\"");
+			ExportedStrings += ExportedDevNotes;
+			ExportedStrings += TEXT("\"");
+#endif
+
 			for (const FName& MetaDataColumnName : MetaDataColumnNames)
 			{
 				FString ExportedMetaData = GetMetaData(KeyToEntryPair.Key, MetaDataColumnName);
@@ -471,30 +553,37 @@ bool FStringTable::ExportStrings(const FString& InFilename) const
 		}
 	}
 
+	return ExportedStrings;
+}
+
+bool FStringTable::ExportStringsToCSVFile(const FString& InFilename) const
+{
+	FString ExportedStrings = ExportStringsToCSVString();
 	return FFileHelper::SaveStringToFile(ExportedStrings, *InFilename);
 }
 
 bool FStringTable::ImportStrings(const FString& InFilename)
 {
-	FString ImportedStrings;
-	if (!FFileHelper::LoadFileToString(ImportedStrings, *InFilename))
-	{
-		UE_LOG(LogStringTable, Warning, TEXT("Failed to import string table from '%s'. Could not open file."), *InFilename);
-		return false;
-	}
+	return ImportStringsFromCSVFile(InFilename);
+}
 
-	const FCsvParser ImportedStringsParser(ImportedStrings);
+bool FStringTable::ImportStringsFromCSVString(const FString& InCSVString, const TCHAR* InErrorContext)
+{
+	const FCsvParser ImportedStringsParser(InCSVString);
 	const FCsvParser::FRows& Rows = ImportedStringsParser.GetRows();
 
 	// Must have at least 2 rows (header and content)
 	if (Rows.Num() <= 1)
 	{
-		UE_LOG(LogStringTable, Warning, TEXT("Failed to import string table from '%s'. Incorrect number of rows (must be at least 2)."), *InFilename);
+		UE_LOGF(LogStringTable, Warning, "Failed to import string table from '%ls'. Incorrect number of rows (must be at least 2).", InErrorContext);
 		return false;
 	}
 
 	int32 KeyColumn = INDEX_NONE;
 	int32 SourceStringColumn = INDEX_NONE;
+#if WITH_EDITORONLY_DATA
+	int32 DevNotesColumn = INDEX_NONE;
+#endif
 	TMap<FName, int32> MetaDataColumns;
 
 	// Validate header
@@ -512,6 +601,12 @@ bool FStringTable::ImportStrings(const FString& InFilename)
 			{
 				SourceStringColumn = CellIdx;
 			}
+#if WITH_EDITORONLY_DATA
+			else if(FCString::Stricmp(Cell, TEXT("DevNotes")) == 0 && DevNotesColumn == INDEX_NONE)
+			{
+				DevNotesColumn = CellIdx;
+			}
+#endif
 			else
 			{
 				const FName MetaDataName = Cell;
@@ -526,12 +621,12 @@ bool FStringTable::ImportStrings(const FString& InFilename)
 		if (KeyColumn == INDEX_NONE)
 		{
 			bValidHeader = false;
-			UE_LOG(LogStringTable, Warning, TEXT("Failed to import string table from '%s'. Failed to find required column 'Key'."), *InFilename);
+			UE_LOGF(LogStringTable, Warning, "Failed to import string table from '%ls'. Failed to find required column 'Key'.", InErrorContext);
 		}
 		if (SourceStringColumn == INDEX_NONE)
 		{
 			bValidHeader = false;
-			UE_LOG(LogStringTable, Warning, TEXT("Failed to import string table from '%s'. Failed to find required column 'SourceString'."), *InFilename);
+			UE_LOGF(LogStringTable, Warning, "Failed to import string table from '%ls'. Failed to find required column 'SourceString'.", InErrorContext);
 		}
 		if (!bValidHeader)
 		{
@@ -558,7 +653,14 @@ bool FStringTable::ImportStrings(const FString& InFilename)
 				FString SourceString = Cells[SourceStringColumn];
 				SourceString = SourceString.ReplaceEscapedCharWithChar();
 
+#if WITH_EDITORONLY_DATA
+				FString DevNotes = Cells.IsValidIndex(DevNotesColumn) ? Cells[DevNotesColumn] : TEXT("");
+				DevNotes = DevNotes.ReplaceEscapedCharWithChar();
+				
+				FStringTableEntryRef TableEntry = FStringTableEntry::NewStringTableEntry(AsShared(), SourceString, FTextId(TableNamespace, Key), MoveTemp(DevNotes));
+#else
 				FStringTableEntryRef TableEntry = FStringTableEntry::NewStringTableEntry(AsShared(), SourceString, FTextId(TableNamespace, Key));
+#endif
 				KeysToEntries.Emplace(Key, TableEntry);
 
 				for (const auto& MetaDataColumnPair : MetaDataColumns)
@@ -582,6 +684,17 @@ bool FStringTable::ImportStrings(const FString& InFilename)
 	return true;
 }
 
+bool FStringTable::ImportStringsFromCSVFile(const FString& InFilename)
+{
+	FString ImportedStrings;
+	if (!FFileHelper::LoadFileToString(ImportedStrings, *InFilename))
+	{
+		UE_LOGF(LogStringTable, Warning, "Failed to import string table from '%ls'. Could not open file.", *InFilename);
+		return false;
+	}
+	return ImportStringsFromCSVString(ImportedStrings, *InFilename);
+}
+
 
 void FStringTableRedirects::InitStringTableRedirects()
 {
@@ -592,7 +705,7 @@ void FStringTableRedirects::InitStringTableRedirects()
 	{
 		for (FConfigSection::TConstIterator It(*CoreStringTableSection); It; ++It)
 		{
-			static const FName StringTableRedirectsName = TEXT("StringTableRedirects");
+			static const FName StringTableRedirectsName = "StringTableRedirects";
 			if (It.Key() == StringTableRedirectsName)
 			{
 				const FString& ConfigValue = It.Value().GetValue();
@@ -606,7 +719,7 @@ void FStringTableRedirects::InitStringTableRedirects()
 				if (FParse::Value(*ConfigValue, TEXT("OldStringTable="), OldStringTable))
 				{
 					FParse::Value(*ConfigValue, TEXT("NewStringTable="), NewStringTable);
-					UE_CLOG(NewStringTable.IsNone(), LogStringTable, Warning, TEXT("Failed to parse string table redirect '%s'. Missing or empty 'NewStringTable'."), *ConfigValue);
+					UE_CLOGF(NewStringTable.IsNone(), LogStringTable, Warning, "Failed to parse string table redirect '%ls'. Missing or empty 'NewStringTable'.", *ConfigValue);
 
 					if (!NewStringTable.IsNone())
 					{
@@ -616,10 +729,10 @@ void FStringTableRedirects::InitStringTableRedirects()
 				else if (FParse::Value(*ConfigValue, TEXT("StringTable="), OldStringTable))
 				{
 					FParse::Value(*ConfigValue, TEXT("OldKey="), OldKey);
-					UE_CLOG(OldKey.IsEmpty(), LogStringTable, Warning, TEXT("Failed to parse string table redirect '%s'. Missing or empty 'OldKey'."), *ConfigValue);
+					UE_CLOGF(OldKey.IsEmpty(), LogStringTable, Warning, "Failed to parse string table redirect '%ls'. Missing or empty 'OldKey'.", *ConfigValue);
 
 					FParse::Value(*ConfigValue, TEXT("NewKey="), NewKey);
-					UE_CLOG(NewKey.IsEmpty(), LogStringTable, Warning, TEXT("Failed to parse string table redirect '%s'. Missing or empty 'NewKey'."), *ConfigValue);
+					UE_CLOGF(NewKey.IsEmpty(), LogStringTable, Warning, "Failed to parse string table redirect '%ls'. Missing or empty 'NewKey'.", *ConfigValue);
 
 					if (!OldKey.IsEmpty() && !NewKey.IsEmpty())
 					{
@@ -628,7 +741,7 @@ void FStringTableRedirects::InitStringTableRedirects()
 				}
 				else
 				{
-					UE_LOG(LogStringTable, Warning, TEXT("Failed to parse string table redirect '%s'. Expected 'OldStringTable' and 'NewStringTable' for a table ID redirect, or 'StringTable', 'OldKey', 'NewKey' for a key redirect."), *ConfigValue);
+					UE_LOGF(LogStringTable, Warning, "Failed to parse string table redirect '%ls'. Expected 'OldStringTable' and 'NewStringTable' for a table ID redirect, or 'StringTable', 'OldKey', 'NewKey' for a key redirect.", *ConfigValue);
 				}
 			}
 		}

@@ -288,12 +288,43 @@ void FEnvTraceData::OnPostLoad()
 //----------------------------------------------------------------------//
 namespace FEQSHelpers
 {
-	const ANavigationData* FindNavigationDataForQuery(FEnvQueryInstance& QueryInstance)
+	const ANavigationData* FindNavigationDataForQuery(FEnvQueryInstance& QueryInstance, TSubclassOf<UEnvQueryContext> NavDataOverrideContext)
 	{
 		const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(QueryInstance.World);
 		if (NavSys == nullptr)
 		{
 			return nullptr;
+		}
+
+		if (NavDataOverrideContext)
+		{
+			TArray<AActor*> NavDataCandidateActors;
+			if (QueryInstance.PrepareContext(NavDataOverrideContext, NavDataCandidateActors))
+			{
+				for (const AActor* NavDataCandidateActor : NavDataCandidateActors)
+				{
+					if (const ANavigationData* NavDataCandidate = Cast<ANavigationData>(NavDataCandidateActor))
+					{
+						// NavigationData found, we can stop here
+						return NavDataCandidate;
+					}
+					if (NavSys)
+					{
+						// Check if this actor use a NavData that could be used
+						if (const INavAgentInterface* NavAgent = Cast<INavAgentInterface>(QueryInstance.Owner.Get()))
+						{
+							const FNavAgentProperties& NavAgentProps = NavAgent->GetNavAgentPropertiesRef();
+							if (NavAgentProps.IsValid() || NavAgentProps.PreferredNavData.IsValid())	// test that to avoid GetNavDataForProps warning
+							{
+								if (const ANavigationData* AgentNavData = NavSys->GetNavDataForProps(NavAgent->GetNavAgentPropertiesRef()))
+								{
+									return AgentNavData;
+								}
+							}
+						}
+					}
+				}
+			}
 		}
 
 		// try to match navigation agent for querier

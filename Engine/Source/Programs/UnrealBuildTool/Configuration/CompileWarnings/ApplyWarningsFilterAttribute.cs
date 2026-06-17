@@ -46,6 +46,11 @@ namespace UnrealBuildTool
 		Version18Min,
 
 		/// <summary>
+		/// Filter ID for <see cref="ToolChainVersionConstrainedFilterAttribute"/>, specifically for <see cref="VersionNumber"/> 18.1 as a min, with no upper bound.
+		/// </summary>
+		Version18Point1Min,
+
+		/// <summary>
 		/// Filter ID for <see cref="ToolChainVersionConstrainedFilterAttribute"/>, specifically for <see cref="VersionNumber"/> 19.0 as a min, with no upper bound.
 		/// </summary>
 		Version19Min,

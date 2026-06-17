@@ -8,11 +8,14 @@
 namespace uLang
 {
 class CDefinition;
+class CScope;
 
 class CCaptureScope
 {
 public:
     virtual ~CCaptureScope() = default;
+
+    virtual CScope* AsScope() = 0;
 
     virtual CCaptureScope* GetParentCaptureScope() const = 0;
 
@@ -28,7 +31,7 @@ public:
 
     TArray<const CDefinition*> GetCaptures() const
     {
-        TArray<const CDefinition*> Captures(_Captures.Num());
+        TArray<const CDefinition*> Captures(static_cast<int32_t>(_Captures.Num()));
         for (auto [Definition, Index] : _Captures)
         {
             Captures[Index] = Definition;

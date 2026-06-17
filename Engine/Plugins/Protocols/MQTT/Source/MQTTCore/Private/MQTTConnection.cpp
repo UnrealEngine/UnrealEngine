@@ -53,7 +53,7 @@ FMQTTConnection::FMQTTConnection(
 	ThreadName = FString(TEXT("MQTTConnection_")) + InAddr->ToString(true);
 	Thread = FRunnableThread::Create(this, *ThreadName, 0, TPri_TimeCritical, FPlatformAffinity::GetPoolThreadMask());
 
-	UE_LOG(LogMQTTCore, VeryVerbose, TEXT("Created MQTTConnection for %s"), *EndpointInternetAddr->ToString(false));
+	UE_LOGF(LogMQTTCore, VeryVerbose, "Created MQTTConnection for %ls", *EndpointInternetAddr->ToString(false));
 }
 
 FMQTTConnection::~FMQTTConnection()
@@ -80,14 +80,14 @@ FMQTTConnection::~FMQTTConnection()
 		Socket = nullptr;
 	}
 
-	UE_LOG(LogMQTTCore, VeryVerbose, TEXT("Destroyed MQTTConnection at %s"), *EndpointInternetAddr->ToString(false));
+	UE_LOGF(LogMQTTCore, VeryVerbose, "Destroyed MQTTConnection at %ls", *EndpointInternetAddr->ToString(false));
 }
 
 TSharedPtr<FMQTTConnection, ESPMode::ThreadSafe> FMQTTConnection::TryCreate(const TSharedPtr<FInternetAddr>& InAddr)
 {
 	if(!InAddr.IsValid() || !InAddr->IsValid())
 	{
-		UE_LOG(LogMQTTCore, Error, TEXT("Cannot create MQTTConnection, the IP Address was invalid."));
+		UE_LOGF(LogMQTTCore, Error, "Cannot create MQTTConnection, the IP Address was invalid.");
 		return nullptr;		
 	}
 	
@@ -96,7 +96,7 @@ TSharedPtr<FMQTTConnection, ESPMode::ThreadSafe> FMQTTConnection::TryCreate(cons
 
 	if (!Socket)
 	{
-		UE_LOG(LogMQTTCore, Error, TEXT("Cannot create MQTTConnection: Error creating Socket for: %s: %s"), *InAddr->ToString(true), SocketSubsystem->GetSocketError(SocketSubsystem->GetLastErrorCode()));
+		UE_LOGF(LogMQTTCore, Error, "Cannot create MQTTConnection: Error creating Socket for: %ls: %ls", *InAddr->ToString(true), SocketSubsystem->GetSocketError(SocketSubsystem->GetLastErrorCode()));
 		return nullptr;
 	}
 
@@ -267,7 +267,7 @@ void FMQTTConnection::ProcessMessages()
 
 	TQueue<TUniquePtr<IMQTTOperation>, EQueueMode::Spsc> PendingOutgoingOperations;
 	{
-		UE_LOG(LogMQTTCore, Verbose, TEXT("Copy outgoing operations to buffer"));
+		UE_LOGF(LogMQTTCore, Verbose, "Copy outgoing operations to buffer");
 		
 		uint32 DeferredOperationCount = 0;
 		
@@ -294,7 +294,7 @@ void FMQTTConnection::ProcessMessages()
 			}
 		}
 
-		UE_LOG(LogMQTTCore, Verbose, TEXT("Operations deferred: %d"), DeferredOperationCount);
+		UE_LOGF(LogMQTTCore, Verbose, "Operations deferred: %d", DeferredOperationCount);
 
 		// Move deferred back into queue for future processing
 		while(DeferredOperations.Dequeue(Operation))
@@ -327,12 +327,12 @@ void FMQTTConnection::ProcessMessages()
 		else
 		{
 			ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-			UE_LOG(LogMQTTCore, Error, TEXT("Error sending MQTT packet: %s: %s"), *EndpointInternetAddr->ToString(true), SocketSubsystem->GetSocketError(SocketSubsystem->GetLastErrorCode()));
+			UE_LOGF(LogMQTTCore, Error, "Error sending MQTT packet: %ls: %ls", *EndpointInternetAddr->ToString(true), SocketSubsystem->GetSocketError(SocketSubsystem->GetLastErrorCode()));
 		}
 
 		if(ActualBytesSent != ExpectedBytesSent)
 		{
-			UE_LOG(LogMQTTCore, Error, TEXT("Packet size mismatch: expected %d, was %d"), ExpectedBytesSent, ActualBytesSent);
+			UE_LOGF(LogMQTTCore, Error, "Packet size mismatch: expected %d, was %d", ExpectedBytesSent, ActualBytesSent);
 		}
 
 		if(Operation->GetPendingPacketType() != EMQTTPacketType::None)
@@ -354,7 +354,7 @@ void FMQTTConnection::ProcessMessages()
 		while(PendingIncoming.Dequeue(Operation))
 		{
 #if UE_BUILD_DEBUG
-			UE_LOG(LogMQTTCore, Verbose, TEXT("Re-queue pending incoming operation: %s"), *Operation->GetTypeName());
+			UE_LOGF(LogMQTTCore, Verbose, "Re-queue pending incoming operation: %ls", *Operation->GetTypeName());
 #endif
 			const EMQTTPacketType MessageType = Operation->GetPacketType();
 			if(MessageType == EMQTTPacketType::Connect)
@@ -398,7 +398,7 @@ void FMQTTConnection::ProcessMessages()
 	uint32 Size = 0;
 	while (GetState() != EMQTTState::Stopping && Socket && Socket->HasPendingData(Size))
 	{
-		UE_LOG(LogMQTTCore, Verbose, TEXT("Processing incoming packets of size: %d"), Size);
+		UE_LOGF(LogMQTTCore, Verbose, "Processing incoming packets of size: %d", Size);
 		
 		TSharedRef<FArrayReader> Reader = MakeShared<FArrayReader>(true);
 		Reader->SetNumUninitialized(Size);
@@ -452,7 +452,7 @@ void FMQTTConnection::OpenSocket()
 			SocketState = EMQTTSocketState::Error;
 			ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 			const ESocketErrors LastErrorCode = SocketSubsystem->GetLastErrorCode();
-			UE_LOG(LogMQTTCore, Error, TEXT("Error connecting socket to: %s: %s, Connection state: %s"),
+			UE_LOGF(LogMQTTCore, Error, "Error connecting socket to: %ls: %ls, Connection state: %ls",
 				*EndpointInternetAddr->ToString(true),
 				SocketSubsystem->GetSocketError(LastErrorCode),
 				MQTT::GetSocketConnectionStateName(Socket->GetConnectionState()));
@@ -478,7 +478,7 @@ void FMQTTConnection::OpenSocket()
 
 void FMQTTConnection::AbandonOperations()
 {
-	UE_LOG(LogMQTTCore, Verbose, TEXT("Abandoning Operations"));
+	UE_LOGF(LogMQTTCore, Verbose, "Abandoning Operations");
 	
 	{
 		FScopeLock Lock(&OutgoingQueueLock);
@@ -561,13 +561,13 @@ void FMQTTConnection::HandleMessage(const EMQTTPacketType InMessageType, const T
 		
 	case EMQTTPacketType::None:
 		{
-			UE_LOG(LogMQTTCore, Error, TEXT("PacketType was None"));
+			UE_LOGF(LogMQTTCore, Error, "PacketType was None");
 		}
 		break;
 		
 	default:
 		{
-			UE_LOG(LogMQTTCore, Error, TEXT("Unhandled, unknown message type: %d (%s)"), int(InMessageType), MQTT::GetMQTTPacketTypeName(InMessageType));
+			UE_LOGF(LogMQTTCore, Error, "Unhandled, unknown message type: %d (%ls)", int(InMessageType), MQTT::GetMQTTPacketTypeName(InMessageType));
 		}
 	}
 }
@@ -585,7 +585,7 @@ void FMQTTConnection::HandleConnectAcknowledge(const TSharedRef<FArrayReader>& I
 			PendingConnectOperation.Reset();
 		}
 	}
-	UE_LOG(LogMQTTCore, VeryVerbose, TEXT("Handled ConnectAck message."));
+	UE_LOGF(LogMQTTCore, VeryVerbose, "Handled ConnectAck message.");
 }
 
 void FMQTTConnection::HandlePublishAcknowledge(const TSharedRef<FArrayReader>& InPacketReader)
@@ -605,7 +605,7 @@ void FMQTTConnection::HandlePublishAcknowledge(const TSharedRef<FArrayReader>& I
 			PushId(PacketId);
 		}
 	}
-	UE_LOG(LogMQTTCore, VeryVerbose, TEXT("Handled PublishAck message."));
+	UE_LOGF(LogMQTTCore, VeryVerbose, "Handled PublishAck message.");
 }
 
 void FMQTTConnection::HandlePublishReceived(const TSharedRef<FArrayReader>& InPacketReader)
@@ -630,7 +630,7 @@ void FMQTTConnection::HandlePublishReceived(const TSharedRef<FArrayReader>& InPa
 			}
 		}
 	}
-	UE_LOG(LogMQTTCore, VeryVerbose, TEXT("Handled PublishReceive message."));
+	UE_LOGF(LogMQTTCore, VeryVerbose, "Handled PublishReceive message.");
 }
 
 void FMQTTConnection::HandlePublishRelease(const TSharedRef<FArrayReader>& InPacketReader)
@@ -655,7 +655,7 @@ void FMQTTConnection::HandlePublishRelease(const TSharedRef<FArrayReader>& InPac
 			}
 		}
 	}
-	UE_LOG(LogMQTTCore, VeryVerbose, TEXT("Handled PublishRelease message."));
+	UE_LOGF(LogMQTTCore, VeryVerbose, "Handled PublishRelease message.");
 }
 
 void FMQTTConnection::HandlePublishComplete(const TSharedRef<FArrayReader>& InPacketReader)
@@ -675,7 +675,7 @@ void FMQTTConnection::HandlePublishComplete(const TSharedRef<FArrayReader>& InPa
 			PushId(PacketId);
 		}
 	}
-	UE_LOG(LogMQTTCore, VeryVerbose, TEXT("Handled PublishComplete message."));
+	UE_LOGF(LogMQTTCore, VeryVerbose, "Handled PublishComplete message.");
 }
 
 void FMQTTConnection::HandleSubscribeAcknowledge(const TSharedRef<FArrayReader>& InPacketReader)
@@ -694,7 +694,7 @@ void FMQTTConnection::HandleSubscribeAcknowledge(const TSharedRef<FArrayReader>&
 			PushId(Message.PacketId);
 		}
 	}
-	UE_LOG(LogMQTTCore, VeryVerbose, TEXT("Handled SubscribeAck message with PacketId %d."), Message.PacketId);
+	UE_LOGF(LogMQTTCore, VeryVerbose, "Handled SubscribeAck message with PacketId %d.", Message.PacketId);
 }
 
 void FMQTTConnection::HandleUnsubscribeAcknowledge(const TSharedRef<FArrayReader>& InPacketReader)
@@ -713,7 +713,7 @@ void FMQTTConnection::HandleUnsubscribeAcknowledge(const TSharedRef<FArrayReader
 			PushId(Message.PacketId);
 		}
 	}
-	UE_LOG(LogMQTTCore, VeryVerbose, TEXT("Handled UnsubscribeAck message."));
+	UE_LOGF(LogMQTTCore, VeryVerbose, "Handled UnsubscribeAck message.");
 }
 
 void FMQTTConnection::HandlePingResponse(const TSharedRef<FArrayReader>& InPacketReader)
@@ -728,7 +728,7 @@ void FMQTTConnection::HandlePingResponse(const TSharedRef<FArrayReader>& InPacke
 			CastMessageTask->Complete(MoveTemp(Message));
 		}
 	}
-	UE_LOG(LogMQTTCore, VeryVerbose, TEXT("Handled PingResponse message."));
+	UE_LOGF(LogMQTTCore, VeryVerbose, "Handled PingResponse message.");
 }
 
 void FMQTTConnection::HandlePublish(const TSharedRef<FArrayReader>& InPacketReader)
@@ -746,7 +746,7 @@ void FMQTTConnection::HandlePublish(const TSharedRef<FArrayReader>& InPacketRead
 		// 	CastMessageTask->Complete(MoveTemp(Message));
 		// }
 	}
-	UE_LOG(LogMQTTCore, VeryVerbose, TEXT("Handled Publish message."));
+	UE_LOGF(LogMQTTCore, VeryVerbose, "Handled Publish message.");
 }
 
 void FMQTTConnection::SetState(const EMQTTState InState)
@@ -757,7 +757,7 @@ void FMQTTConnection::SetState(const EMQTTState InState)
 		return;
 	}
 	
-	UE_LOG(LogMQTTCore, Verbose, TEXT("Set State to: %s"), MQTT::GetMQTTStateName(InState));
+	UE_LOGF(LogMQTTCore, Verbose, "Set State to: %ls", MQTT::GetMQTTStateName(InState));
 	MQTTState.store(InState);
 }
 

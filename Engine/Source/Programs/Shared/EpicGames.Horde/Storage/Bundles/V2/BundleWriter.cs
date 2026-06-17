@@ -55,7 +55,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		// Bundle that has not yet been written to storage.
 		internal sealed class PendingBundleHandle : BundleHandle, IDisposable
 		{
-			public readonly object LockObject = new object();
+			public readonly Lock LockObject = new();
 
 			readonly BundleWriter _outer;
 			readonly BundleStorageNamespace _storageNamespace;
@@ -68,7 +68,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 			PendingPacketHandle? _packetHandle;
 			List<(ExportHandle, AliasInfo)>? _pendingExportAliases;
 			RefCountedMemoryWriter? _encodedPacketWriter;
-			readonly HashSet<BlobLocator> _bundleImports = new HashSet<BlobLocator>();
+			readonly HashSet<BlobLocator> _bundleImports = [];
 
 			public Task? _lockTask;
 			public Task? _writeTask;
@@ -97,16 +97,10 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 			void ReleaseResources()
 			{
-				if (_packetWriter != null)
-				{
-					_packetWriter.Dispose();
-					_packetWriter = null;
-				}
-				if (_encodedPacketWriter != null)
-				{
-					_encodedPacketWriter.Dispose();
-					_encodedPacketWriter = null;
-				}
+				_packetWriter?.Dispose();
+				_packetWriter = null;
+				_encodedPacketWriter?.Dispose();
+				_encodedPacketWriter = null;
 
 				// Also clear out any arrays that can be GC'd
 				_packetHandle = null;
@@ -133,11 +127,11 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 				IoHash hash = IoHash.Compute(_packetWriter.GetOutputBuffer(size, size).Span);
 
 				int exportIdx = _packetWriter.CompleteExport(size, type, imports);
-				HashedExportHandle exportHandle = new HashedExportHandle(hash, _packetHandle, exportIdx);
+				HashedExportHandle exportHandle = new(hash, _packetHandle, exportIdx);
 
 				if (aliases.Count > 0)
 				{
-					_pendingExportAliases ??= new List<(ExportHandle, AliasInfo)>();
+					_pendingExportAliases ??= [];
 					_pendingExportAliases.AddRange(aliases.Select(x => ((ExportHandle)exportHandle, x)));
 				}
 
@@ -175,7 +169,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 					// Point the packet handle to the encoded data
 					lock (LockObject)
 					{
-						FlushedPacketHandle flushedPacketHandle = new FlushedPacketHandle(_storageNamespace, this, packetOffset, packetLength, _bundleCache);
+						FlushedPacketHandle flushedPacketHandle = new(_storageNamespace, this, packetOffset, packetLength, _bundleCache);
 						_packetHandle.CompletePacket(flushedPacketHandle);
 					}
 				}
@@ -217,7 +211,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 				// Write the bundle data
 				FlushedBundleHandle flushedHandle;
-				using (ReadOnlySequenceStream stream = new ReadOnlySequenceStream(_encodedPacketWriter.AsSequence()))
+				using (ReadOnlySequenceStream stream = new(_encodedPacketWriter.AsSequence()))
 				{
 					await _storageNamespace.Backend.WriteBlobAsync(Locator, stream, _bundleImports, cancellationToken);
 					flushedHandle = new FlushedBundleHandle(_storageNamespace, Locator);
@@ -262,7 +256,9 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 				{
 					lock (LockObject)
 					{
+#pragma warning disable CA1508 // Avoid dead conditional code - need to re-check after locking.
 						if (_flushedHandle == null)
+#pragma warning restore CA1508
 						{
 							Debug.Assert(_encodedPacketWriter != null);
 							int fetchLength = length ?? (_encodedPacketWriter.Length - offset);
@@ -289,7 +285,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 		PendingBundleHandle _currentBundle;
 
-		readonly object _lockObject = new object();
+		readonly Lock _lockObject = new();
 		Task _flushTask = Task.CompletedTask;
 
 		/// <summary>
@@ -311,7 +307,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 			{
 				_locatorPrefix = instanceSuffix;
 			}
-			else if (basePath.EndsWith("/", StringComparison.Ordinal))
+			else if (basePath.EndsWith('/'))
 			{
 				_locatorPrefix = $"{basePath}{instanceSuffix}";
 			}
@@ -324,7 +320,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		}
 
 		BlobLocator GetNextLocator()
-			=> new BlobLocator($"{_locatorPrefix}_{Interlocked.Increment(ref _locatorSuffix)}");
+			=> new($"{_locatorPrefix}_{Interlocked.Increment(ref _locatorSuffix)}");
 
 		/// <inheritdoc/>
 		public override async ValueTask DisposeAsync()
@@ -428,7 +424,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		/// <summary>
 		/// Helper method to check a precondition is valid at runtime, regardless of build configuration.
 		/// </summary>
-		static void RuntimeAssert([DoesNotReturnIf(false)] bool condition, [CallerArgumentExpression("condition")] string? message = null)
+		static void RuntimeAssert([DoesNotReturnIf(false)] bool condition, [CallerArgumentExpression(nameof(condition))] string? message = null)
 		{
 			if (!condition)
 			{

@@ -39,7 +39,7 @@ FControlRigLegacyEditor::~FControlRigLegacyEditor()
 			RigBlueprint->GetModularRigController()->OnModified().RemoveAll(this);
 			RigBlueprint->OnModularRigCompiled().RemoveAll(this);
 
-			RigBlueprint->IRigVMAssetInterface::OnSetObjectBeingDebugged().RemoveAll(&SchematicModel);
+			RigBlueprint->IRigVMEditorAssetInterface::OnSetObjectBeingDebugged().RemoveAll(&SchematicModel);
 			RigBlueprint->OnHierarchyModified().RemoveAll(&SchematicModel);
 			RigBlueprint->GetModularRigController()->OnModified().RemoveAll(&SchematicModel);
 		}
@@ -130,7 +130,7 @@ void FControlRigLegacyEditor::InitToolMenuContext(FToolMenuContext& MenuContext)
 {
 	FRigVMLegacyEditor::InitToolMenuContext(MenuContext);
 
-	if (FRigVMAssetInterfacePtr RigVMAsset = GetRigVMAssetInterface())
+	if (FRigVMEditorAssetInterfacePtr RigVMAsset = GetRigVMAssetInterface())
 	{
 		UControlRigContextMenuContext* ContextObject = NewObject<UControlRigContextMenuContext>();
 		ContextObject->Init(SharedThis(this));

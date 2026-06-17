@@ -37,6 +37,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "ComposureShared",
+			"Enabled": true
+		},
+		{
 			"Name": "CameraCalibrationCore",
 			"Enabled": true
 		},

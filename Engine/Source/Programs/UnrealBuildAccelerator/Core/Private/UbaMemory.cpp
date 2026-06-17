@@ -20,13 +20,15 @@ namespace uba
 	constexpr u64 MemoryBlock_ReserveAlign = 1 * 1024 * 1024;
 
 
-	MemoryBlock::MemoryBlock(u64 reserveSize_, void* baseAddress_)
+	MemoryBlock::MemoryBlock(const tchar* name_, u64 reserveSize_, void* baseAddress_)
 	{
+		name = name_;
 		Init(reserveSize_, baseAddress_, false);
 	}
 
-	MemoryBlock::MemoryBlock(u8* baseAddress_)
+	MemoryBlock::MemoryBlock(const tchar* name_, u8* baseAddress_)
 	{
+		name = name_;
 		memory = baseAddress_;
 	}
 
@@ -41,7 +43,7 @@ namespace uba
 		reserveSize = AlignUp(reserveSize_, MemoryBlock_ReserveAlign);
 		memory = (u8*)VirtualAlloc(baseAddress_, reserveSize, MEM_RESERVE, PAGE_READWRITE); // Max size of obj file?
 		if (!memory)
-			FatalError(1347, TC("Failed to reserve virtual memory (%u)"), GetLastError());
+			FatalError(1347, TC("Failed to reserve virtual memory in %s (%u)"), name, GetLastError());
 		#else
 
 		int flags = MAP_PRIVATE | MAP_ANONYMOUS;
@@ -61,12 +63,12 @@ namespace uba
 		{
 			if (useHugePages)
 				return false;
-			FatalError(1347, "mmap failed to reserve %llu bytes (asking for %llu): %s", reserveSize, reserveSize_, strerror(errno));
+			FatalError(1347, "mmap failed to reserve %llu bytes in %s (asking for %llu) (%s)", reserveSize, name, reserveSize_, strerror(errno));
 		}
 		#endif
 
 		if (baseAddress_ && baseAddress_ != memory)
-			FatalError(9881, TC("Failed to reserve virtual memory at address (%u)"), GetLastError());
+			FatalError(9881, TC("Failed to reserve virtual memory at specific address in %s (%u)"), name, GetLastError());
 		return true;
 	}
 
@@ -79,7 +81,7 @@ namespace uba
 		VirtualFree(memory, 0, MEM_RELEASE);
 		#else
 		if (munmap(memory, reserveSize) == -1)
-			FatalError(9885, "munmap failed to free %llu bytes: %s", reserveSize, strerror(errno));
+			FatalError(9885, "munmap failed to free %llu bytes in %s (%s)", reserveSize, name, strerror(errno));
 		#endif
 		memory = nullptr;
 	}
@@ -93,13 +95,13 @@ namespace uba
 		return AllocateNoLock(bytes, alignment, hint);
 	}
 
-	void* MemoryBlock::AllocateNoLock(u64 bytes, u64 alignment, const tchar* hint)
+	void* MemoryBlock::AllocateNoLock(u64 bytes, u64 alignment, const tchar* hint, bool lockMemory)
 	{
 		u64 startPos = AlignUp(writtenSize, alignment);
 		u64 newPos = startPos + bytes;
 		
 		if (newPos > reserveSize)
-			FatalError(9882, TC("Ran out of reserved virtual address space. Reserved %llu, Needed %llu (%s)"), reserveSize, newPos, hint);
+			FatalError(9882, TC("Ran out of reserved virtual address space in %s. Requesting %llu, Alignment %llu, Reserved %llu, Need %llu (%s)"), name, bytes, alignment, reserveSize, newPos, hint);
 
 		#if PLATFORM_WINDOWS
 		if (newPos > committedSize)
@@ -107,8 +109,11 @@ namespace uba
 			u64 toCommit = AlignUp(newPos - committedSize, MemoryBlock_ReserveAlign);
 			if (committedSize + toCommit > reserveSize)
 				toCommit = reserveSize - committedSize;
-			if (!VirtualAlloc(memory + committedSize, toCommit, MEM_COMMIT, PAGE_READWRITE))
-				FatalError(9883, TC("Failed to commit virtual memory for memory block. Total size %llu (%u) (%s)"), committedSize + toCommit, GetLastError(), hint);
+			void* addr = memory + committedSize;
+			if (!VirtualAlloc(addr, toCommit, MEM_COMMIT, PAGE_READWRITE))
+				FatalError(9883, TC("Failed to commit virtual memory for memory block in %s. Total size %llu (%u) (%s)"), name, committedSize + toCommit, GetLastError(), hint);
+			if (lockMemory)
+				VirtualLock(addr, toCommit);
 			committedSize += toCommit;
 		}
 		#endif
@@ -128,10 +133,46 @@ namespace uba
 		if (committedSize + toCommit > reserveSize)
 			toCommit = reserveSize - committedSize;
 		if (!VirtualAlloc(memory + committedSize, toCommit, MEM_COMMIT, PAGE_READWRITE))
-			FatalError(9883, TC("Failed to commit virtual memory for memory block. Total size %llu (%u) (%s)"), committedSize + toCommit, GetLastError(), hint);
+			FatalError(9883, TC("Failed to commit virtual memory for memory block in %s. Total size %llu (%u) (%s)"), name, committedSize + toCommit, GetLastError(), hint);
 		committedSize += toCommit;
 		#endif
 		return memory + writtenSize;
+	}
+
+	bool MemoryBlock::TryGrowTail(void* p, u64 oldBytes, u64 newBytes)
+	{
+		if (!memory)
+			return false;
+		SCOPED_FUTEX(lock, l);
+		return TryGrowTailNoLock(p, oldBytes, newBytes);
+	}
+
+	bool MemoryBlock::TryGrowTailNoLock(void* p, u64 oldBytes, u64 newBytes)
+	{
+		// Only succeed when the allocation ends exactly at the bump tail.
+		if ((u8*)p + oldBytes != memory + writtenSize)
+			return false;
+		if (newBytes <= oldBytes)
+			return true;
+		u64 delta = newBytes - oldBytes;
+		u64 newPos = writtenSize + delta;
+		if (newPos > reserveSize)
+			return false;
+
+		#if PLATFORM_WINDOWS
+		if (newPos > committedSize)
+		{
+			u64 toCommit = AlignUp(newPos - committedSize, MemoryBlock_ReserveAlign);
+			if (committedSize + toCommit > reserveSize)
+				toCommit = reserveSize - committedSize;
+			if (!VirtualAlloc(memory + committedSize, toCommit, MEM_COMMIT, PAGE_READWRITE))
+				return false;
+			committedSize += toCommit;
+		}
+		#endif
+
+		writtenSize = newPos;
+		return true;
 	}
 
 	void MemoryBlock::Free(void* p)

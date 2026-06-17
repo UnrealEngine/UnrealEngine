@@ -6,9 +6,37 @@
 #include "Engine/ChildConnection.h"
 #include "Engine/PackageMapClient.h"
 #include "GameFramework/OnlineReplStructs.h"
+#include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/NetObjectFactory.h"
 #include "IpNetDriver.h"
 #include "IpConnection.h"
+#include "UObject/SoftObjectPath.h"
 #include "MultiServerProxy.generated.h"
+
+namespace UE::MultiServerProxy::Private
+{
+
+	struct MULTISERVERREPLICATION_API FPendingBroadcastRPC
+	{
+		TObjectKey<const UFunction> Function;
+
+		TArray<uint8> Parms;
+
+		TObjectKey<const UObject> SubObject;
+
+		FPendingBroadcastRPC() = default;
+		FPendingBroadcastRPC(FPendingBroadcastRPC&& Other) = default;
+		FPendingBroadcastRPC& operator=(FPendingBroadcastRPC&& Other) = default;
+
+		FPendingBroadcastRPC(const UFunction* InFunction, const void* InParms, const UObject* InSubObject);
+		FPendingBroadcastRPC(const FPendingBroadcastRPC& Other);
+		FPendingBroadcastRPC& operator=(const FPendingBroadcastRPC& Other);
+		~FPendingBroadcastRPC();
+
+		void DestroyParms();
+	};
+
+} // namespace UE::MultiServerProxy::Private
 
 enum class EProxyConnectionState : uint8
 {
@@ -123,6 +151,9 @@ struct FMultiServerProxyInternalConnectionRoute
 	/** The player used to represent this route in the game systems. */
 	UPROPERTY()
 	TObjectPtr<class ULocalPlayer> Player;
+	
+	/** Queue to hold RPCs that will be broadcast to all game servers using BroadcastToAllClientConnectedGameServers(). */
+	TArray<UE::MultiServerProxy::Private::FPendingBroadcastRPC> PendingBroadcastRPCs;
 
 	/**
 	 * The player controller.
@@ -263,6 +294,10 @@ class MULTISERVERREPLICATION_API UProxyBackendChildNetConnection : public UChild
 public:
 
 	virtual void HandleClientPlayer(APlayerController* PC, UNetConnection* NetConnection);
+	
+protected:
+
+	virtual void RemoveLocalPlayer(UGameInstance* GameInstance, ULocalPlayer* LocalPlayer) override;
 };
 
 /** 
@@ -279,9 +314,9 @@ public:
 	TObjectPtr<UProxyNetDriver> GetProxyNetDriver();
 
 	virtual bool InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error);
+	virtual void Shutdown() override;
 	virtual void ForwardRemoteFunction(UObject* RootObject, UObject* SubObject, UFunction* Function, void* Parms) override;
 	virtual bool ShouldSkipRepNotifies() const override;
-	virtual void InternalProcessRemoteFunction(class AActor* Actor, class UObject* SubObject, class UNetConnection* Connection, class UFunction* Function, void* Parms, FOutParmRec* OutParms, FFrame* Stack, bool bIsServer) override;
 	virtual bool ShouldClientDestroyActor(AActor* Actor, EChannelCloseReason CloseReason) const;
 
 	virtual bool ShouldUpdateStats() const override;
@@ -289,8 +324,18 @@ public:
 
 private:
 
+	void OnIrisRootObjectPostInit(UE::Net::FNetRefHandle RootHandle, UObject* RootObject, UE::Net::FNetObjectFactoryId FactoryId);
+	void OnIrisRootObjectDetached(UE::Net::FNetRefHandle RootHandle, UObject* RootObject, UE::Net::EDetachReason Reason);
+	void OnIrisSubObjectPostInit(UE::Net::FNetRefHandle SubObjectHandle, UObject* SubObject, UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObject, UE::Net::FNetObjectFactoryId FactoryId);
+	void OnIrisSubObjectDetached(UE::Net::FNetRefHandle SubObjectHandle, UObject* SubObject, UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObject, UE::Net::EDetachReason Reason);
+
 	UPROPERTY()
 	TObjectPtr<UProxyNetDriver> ProxyNetDriver;
+
+	FDelegateHandle OnIrisRootObjectPostInitHandle;
+	FDelegateHandle OnIrisRootObjectDetachedHandle;
+	FDelegateHandle OnIrisSubObjectPostInitHandle;
+	FDelegateHandle OnIrisSubObjectDetachedHandle;
 };
 
 /**
@@ -330,6 +375,9 @@ public:
 	/** Register a game server. */
 	void RegisterGameServer(const FURL& GameServerURL);
 
+	/** Cycle through game servers as primary game servers each time a client connects to the proxy. */
+	void SetCyclePrimaryGameServer(bool bEnable);
+
 	/** Return true if all registered servers are connected. */
 	bool IsConnectedToAllGameServers() const;
 
@@ -346,14 +394,13 @@ public:
 	virtual bool InitConnect(class FNetworkNotify* InNotify, const FURL& ConnectURL, FString& Error) override;
 	virtual void ForwardRemoteFunction(UObject* RootObject, UObject* SubObject, UFunction* Function, void* Parms) override;
 	virtual bool ShouldReplicateFunction(AActor* Actor, UFunction* Function) const override;
-	virtual void NotifyActorChannelOpen(UActorChannel* Channel, AActor* Actor) override;
 	virtual void AddNetworkActor(AActor* Actor) override;
 	virtual void RemoveNetworkActor(AActor* Actor) override;
 	virtual bool ShouldCallRemoteFunction(UObject* Object, UFunction* Function, const FReplicationFlags& RepFlags) const;
-	virtual void InternalProcessRemoteFunction(class AActor* Actor, class UObject* SubObject, class UNetConnection* Connection, class UFunction* Function, void* Parms, FOutParmRec* OutParms, FFrame* Stack, bool bIsServer) override;
 	virtual int32 ServerReplicateActors(float DeltaSeconds) override;
 	virtual bool CanDowngradeActorRole(UNetConnection* ProxyConnection, AActor* Actor) const override;
 	virtual void Shutdown() override;
+	virtual void FinishDestroy() override;
 	virtual void TickFlush(float DeltaSeconds) override;
 	
 	/** Get the next identifier for outgoing connections to game servers. */
@@ -367,12 +414,21 @@ public:
 
 	/** Return a pointer to the shared NetGUID cache used by backend network connections. */
 	TSharedPtr<FNetGUIDCache> GetSharedBackendNetGuidCache();
-	
+
+	/** Forward an RPC to all primary and non-primary game servers for a proxy client connection using PlayerToProxyConnection. */
+	void BroadcastToAllClientConnectedGameServers(const ULocalPlayer* Player, const UFunction* Function, const void* Parms, const UObject* SubObject);
+
+	/** Return the proxy connection for a local player, or nullptr if not found. */
+	UNetConnection* GetProxyConnectionForPlayer(const ULocalPlayer* Player) const;
+
 	/** Called when an incoming proxy connection has been closed and closes connections to backend servers. */
 	void HandleClosedProxyConnection(UNetConnection* ProxyConnection);
 	
 	/** Send any split join requests that have been queued up to the game server. */
 	void FlushSplitJoinRequests(FGameServerConnectionState* GameServerConnectionState);
+
+	/** Flush any broadcast RPCs that were queued while a route was not yet connected. */
+	void FlushPendingBroadcastRPCs(FMultiServerProxyInternalConnectionRoute* Route);
 
 private:
 
@@ -382,7 +438,12 @@ private:
 	friend class FNetTestProxyConnectionRouting;
 	friend class FNetTestProxyCloseSecondClientBeforeConnectedToBackend;
 	friend class FNetTestProxyCloseFirstClientBeforeBackendParentConnected;
-	
+	friend class FNetTestProxyAllowListExecOnProxy;
+	friend class FNetTestProxyNonAllowListedSkipsProxy;
+	friend class FNetTestProxyNonBroadcastPrimaryOnly;
+	friend class FNetTestProxyBroadcastReachesAllServers;
+	friend class FNetTestProxyGCCleansPendingBroadcastRPCs;
+
 	friend class UProxyBackendNetDriver;
 
 	/** Close a route's connection and perform any clean up. */
@@ -404,6 +465,21 @@ private:
 	void UpdateProxyNetworkMetrics();
 	void AggregateBackendNetDriverMetrics();
 	void ResetProxyNetworkMetrics();
+
+	/** Clean up any internal data structures that hold weak object references that are now invalid. */
+	void PreGarbageCollect();
+	void PostGarbageCollect();
+
+	/** 
+	 * Send an RPC correct proxy connection based on the actor's owner and local player.
+	 *
+	 * This function won't perform logic to send the RPC; that logic is expected to be called as part of the function
+	 * argument RPCSendingFunction. RPCSendingFunction will be provided the derived proxy connection, if one can be found, as an argument.
+	 */
+	void RedirectRPCToProxyConnection(AActor* Actor, UFunction* Function, TFunction<void(UNetConnection*)> RPCSendingFunction);
+
+	/** (Iris only) Configure the connection to own this particular actor (required for replication conditionals and internal filtering logic). */
+	void SetProxyConnectionAsOwner(UNetConnection* ProxyConnection, const AActor* Actor);
 
 	/** 
 	 * Receive a new game player controller for an already open route.
@@ -454,6 +530,12 @@ private:
 	UPROPERTY()
 	TMap<TObjectPtr<class ULocalPlayer>, TObjectPtr<const APlayerController>> PlayerToPrimaryGameServerPlayerController;
 
+	/** Map a local player to it's proxy net connection. Multiple players will point to the same proxy net connection. */
+	TMap<TObjectKey<class ULocalPlayer>, TObjectPtr<UNetConnection>> PlayerToProxyConnection;
+
+	FDelegateHandle ProxyPostGarbageCollectHandle;
+	FDelegateHandle ProxyPreGarbageCollectHandle;
+
 	UPROPERTY()
 	TMap<TObjectPtr<UNetConnection>, FPlayerControllerReassignment> DeferredReassignment;
 
@@ -484,6 +566,12 @@ private:
 
 	// As a client connects to the proxy, randomize PrimaryGameServerForNextClient to one of the known game servers.
 	bool bRandomizePrimaryGameServerForNextClient = false;
+
+	/** RPCs from the client that must be forwarded to all game servers (not just the primary). */
+	TSet<FSoftObjectPath> BroadcastToAllGameServersFunctions;
+
+	/** RPCs that are allow-listed to be executed on the proxy when forwarding (both client->server and server->client). */
+	TSet<FSoftObjectPath> AllowListedProxyFunctions;
 };
 
 /** 

@@ -18,7 +18,7 @@ void UGameViewFunctionLibrary::ToggleGameView(EVCamTargetViewportID ViewportID)
 	}
 	else
 	{
-		UE_LOG(LogVirtualCamera, Warning, TEXT("Failed to ToggleGameView for viewport %s"), *UE::VCamCore::ViewportIdToString(ViewportID));
+		UE_LOGF(LogVirtualCamera, Warning, "Failed to ToggleGameView for viewport %ls", *UE::VCamCore::ViewportIdToString(ViewportID));
 	}
 #endif
 }

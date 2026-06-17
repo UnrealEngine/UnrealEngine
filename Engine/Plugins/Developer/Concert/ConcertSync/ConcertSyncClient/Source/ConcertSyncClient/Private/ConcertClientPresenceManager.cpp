@@ -171,7 +171,7 @@ void FConcertClientPresenceManager::HandleConcertClientPresenceUpdateEvent(const
 {
 	if (!ShouldProcessPresenceEvent(InSessionContext, PresenceUpdateEventType::StaticStruct(), InEvent))
 	{
-		UE_LOG(LogConcert, VeryVerbose, TEXT("Dropping presence update event for '%s' (index %d) as it arrived out-of-order"), *InSessionContext.SourceEndpointId.ToString(), InEvent.TransactionUpdateIndex);
+		UE_LOGF(LogConcert, VeryVerbose, "Dropping presence update event for '%ls' (index %d) as it arrived out-of-order", *InSessionContext.SourceEndpointId.ToString(), InEvent.TransactionUpdateIndex);
 		return;
 	}
 
@@ -420,7 +420,7 @@ AConcertClientPresenceActor* FConcertClientPresenceManager::SpawnPresenceActor(c
 	UWorld* World = GetWorld();
 	if (!World)
 	{
-		UE_LOG(LogConcert, Warning, TEXT("No world active. Presence will not be displayed"));
+		UE_LOGF(LogConcert, Warning, "No world active. Presence will not be displayed");
 		return nullptr;
 	}
 
@@ -447,7 +447,7 @@ AConcertClientPresenceActor* FConcertClientPresenceManager::SpawnPresenceActor(c
 
 	if (!PresenceActorClass)
 	{
-		UE_LOG(LogConcert, Warning, TEXT("Failed to load presence actor class '%s'. Presence will not be displayed"), !VRDevice.IsNone() ? *InClientInfo.VRAvatarActorClass : *InClientInfo.DesktopAvatarActorClass);
+		UE_LOGF(LogConcert, Warning, "Failed to load presence actor class '%ls'. Presence will not be displayed", !VRDevice.IsNone() ? *InClientInfo.VRAvatarActorClass : *InClientInfo.DesktopAvatarActorClass);
 		return nullptr;
 	}
 
@@ -472,7 +472,7 @@ AConcertClientPresenceActor* FConcertClientPresenceManager::SpawnPresenceActor(c
 
 	if (!PresenceActor)
 	{
-		UE_LOG(LogConcert, Warning, TEXT("Failed to spawn presence actor of class '%s'. Presence will not be displayed"), !VRDevice.IsNone() ? *InClientInfo.VRAvatarActorClass : *InClientInfo.DesktopAvatarActorClass);
+		UE_LOGF(LogConcert, Warning, "Failed to spawn presence actor of class '%ls'. Presence will not be displayed", !VRDevice.IsNone() ? *InClientInfo.VRAvatarActorClass : *InClientInfo.DesktopAvatarActorClass);
 		return nullptr;
 	}
 
@@ -822,7 +822,7 @@ void FConcertClientPresenceManager::OnJumpToPresence(FGuid InEndpointId, FTransf
 			}
 			else
 			{
-				UE_LOG(LogConcert, Log, TEXT("Unable to find a perspective viewport to jump presence."));
+				UE_LOGF(LogConcert, Log, "Unable to find a perspective viewport to jump presence.");
 			}
 		}
 	}

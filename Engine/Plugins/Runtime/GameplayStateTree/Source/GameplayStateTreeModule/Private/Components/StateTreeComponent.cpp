@@ -194,7 +194,7 @@ void UStateTreeComponent::StartTree()
 		Extension.Component = this;
 		const EStateTreeRunStatus CurrentRunStatus = Context.Start(FStateTreeExecutionContext::FStartParameters
 			{
-				.GlobalParameters = &StateTreeRef.GetParameters(),
+				.InitialGlobalParameters = StateTreeRef.GetGlobalParameters(),
 				.ExecutionExtension = TInstancedStruct<FStateTreeComponentExecutionExtension>::Make(MoveTemp(Extension))
 			});
 
@@ -420,7 +420,7 @@ void UStateTreeComponent::OnGameplayTaskInitialized(UGameplayTask& Task)
 		// this means that the task has either been created without specifying 
 		// UAITask::OwnerController's value (like via BP's Construct Object node)
 		// or it has been created in C++ with inappropriate function
-		UE_LOG(LogStateTree, Error, TEXT("Missing AIController in AITask %s"), *AITask->GetName());
+		UE_LOGF(LogStateTree, Error, "Missing AIController in AITask %ls", *AITask->GetName());
 	}
 }
 
@@ -451,6 +451,11 @@ TValueOrError<void, FString> UStateTreeComponent::HasValidStateTreeReference() c
 	if (!StateTreeRef.IsValid())
 	{
 		return MakeError(TEXT("The State Tree asset is not set."));
+	}
+
+	if (!StateTreeRef.GetStateTree()->IsReadyToRun())
+	{
+		return MakeError(TEXT("The State Tree schema is not ready to run."));
 	}
 
 	if (StateTreeRef.GetStateTree()->GetSchema() == nullptr

@@ -4,7 +4,7 @@
 
 #include "DataValidationModule.h"
 #include "Editor.h"
-#include "ICustomizableObjectEditorModulePrivate.h"
+#include "MuCOE/ICustomizableObjectEditorModulePrivate.h"
 #include "MutableValidationSettings.h"
 #include "AssetRegistry/AssetData.h"
 #include "Delegates/DelegateSignatureImpl.inl"
@@ -16,6 +16,7 @@
 #include "MuCO/CustomizableObjectCompilerTypes.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
+#include "MuCOE/CompilationOptions.h"
 #include "MuCOE/CompileRequest.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
@@ -93,7 +94,7 @@ EDataValidationResult UAssetValidator_CustomizableObjects::IsCustomizableObjectV
 {
 	EDataValidationResult Result = EDataValidationResult::NotValidated;
 
-	UE_LOG(LogMutable,Verbose,TEXT("Running data validation checks for %s CO."),*InCustomizableObject->GetName());
+	UE_LOGF(LogMutable,Verbose, "Running data validation checks for %ls CO.",*InCustomizableObject->GetName());
 
 	// Bind the post validation method to the post validation delegate if not bound already to be able to know when the validation
 	// operation (for all assets) concludes
@@ -118,7 +119,7 @@ EDataValidationResult UAssetValidator_CustomizableObjects::IsCustomizableObjectV
 	TArray<FCompilationOptions> CompilationOptionsToTest;
 
 	// Current configuration
-	CompilationOptionsToTest.Add(InCustomizableObject->GetPrivate()->GetCompileOptions());
+	CompilationOptionsToTest.Add(GetCompilationOptions(*InCustomizableObject));
 
 	// Configuration with LOD bias applied
 	// constexpr int32 MaxBias = 15;	

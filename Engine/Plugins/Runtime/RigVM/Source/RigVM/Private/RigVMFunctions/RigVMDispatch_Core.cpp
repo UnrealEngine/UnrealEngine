@@ -3,8 +3,10 @@
 #include "RigVMFunctions/RigVMDispatch_Core.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "EulerTransform.h"
+#include "RigVMTypeUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_Core)
+#define LOCTEXT_NAMESPACE "RigVMDispatch_Core"
 
 FName FRigVMDispatch_CoreEquals::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
 {
@@ -41,6 +43,27 @@ FRigVMTemplateTypeMap FRigVMDispatch_CoreEquals::OnNewArgumentType(const FName& 
 	Types.Add(ResultName, RigVMTypeUtils::TypeIndex::Bool);
 	return Types;
 }
+
+#if WITH_EDITOR
+
+FText FRigVMDispatch_CoreEquals::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+{
+	if (InArgumentName == AName)
+	{
+		return LOCTEXT("CoreEqualsAToolTip", "The first value to compare");
+	}
+	if (InArgumentName == BName)
+	{
+		return LOCTEXT("CoreEqualsBToolTip", "The second value to compare");
+	}
+	if (InArgumentName == ResultName)
+	{
+		return LOCTEXT("CoreEqualsResultToolTip", "The boolean result of the comparison");
+	}
+	return FRigVMDispatch_CoreBase::GetArgumentTooltip(InArgumentName, InTypeIndex);
+}
+
+#endif
 
 FRigVMFunctionPtr FRigVMDispatch_CoreEquals::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const
 {
@@ -111,7 +134,7 @@ void FRigVMDispatch_CoreEquals::Execute(FRigVMExtendedExecuteContext& InContext,
 	const FProperty* PropertyB = Handles[1].GetResolvedProperty(); 
 	check(PropertyA);
 	check(PropertyB);
-	check(PropertyA->SameType(PropertyB));
+	check(RigVMTypeUtils::AreCompatible(PropertyA, PropertyB));
 	check(Handles[2].IsBool());
 
 	const uint8* A = Handles[0].GetInputData();
@@ -137,3 +160,5 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CoreNotEquals::GetArgum
 	}
 	return CachedArgumentInfos;
 }
+
+#undef LOCTEXT_NAMESPACE

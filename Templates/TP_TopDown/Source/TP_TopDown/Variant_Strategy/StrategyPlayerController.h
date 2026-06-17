@@ -11,16 +11,10 @@ class UInputMappingContext;
 class UNiagaraSystem;
 struct FInputActionValue;
 class AStrategyHUD;
-class AStrategyNPC;
 class UInputAction;
-
-/** Enum to determine the last used input type */
-UENUM(BlueprintType)
-enum EStrategyInputMode : uint8
-{
-	SIM_Mouse	UMETA(DisplayName = "Mouse"),
-	SIM_Touch	UMETA(DisplayName = "Touch")
-};
+struct FInputActionInstance;
+class AStrategyUnit;
+class UStrategyTouchControls;
 
 /**
  *  Player Controller for a top-down strategy game.
@@ -35,14 +29,10 @@ class AStrategyPlayerController : public APlayerController
 protected:
 
 	/** Strategy Pawn associated with this controller */
-	TObjectPtr<AStrategyPawn> ControlledPawn;
+	TObjectPtr<AStrategyPawn> ControlledCameraPawn;
 
 	/** Strategy HUD associated with this controller */
 	TObjectPtr<AStrategyHUD> StrategyHUD;
-
-	/** Determines the chosen input type */
-	UPROPERTY(EditAnywhere, Category="Input")
-	TEnumAsByte<EStrategyInputMode> InputMode = SIM_Mouse;
 
 	/** Input mapping context to use with mouse input */
 	UPROPERTY(EditAnywhere, Category="Input")
@@ -73,9 +63,17 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* ResetCameraAction;
 
-	/** Input Action for select and click */
+	/** Input Action for select click */
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* SelectClickAction;
+
+	/** Input Action for additive select click */
+	UPROPERTY(EditAnywhere, Category="Input")
+	UInputAction* SelectClickAdditiveAction;
+
+	/** Input Action for select all double click */
+	UPROPERTY(EditAnywhere, Category="Input")
+	UInputAction* SelectAllDoubleClickAction;
 
 	/** Input Action for select press and hold */
 	UPROPERTY(EditAnywhere, Category="Input")
@@ -101,40 +99,39 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* TouchSecondaryAction;
 
+	/** Pointer to the mobile controls widget */
+	TObjectPtr<UStrategyTouchControls> MobileControlsWidget;
+
+	/** Touch controls widget class to spawn on mobile platforms */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TSubclassOf<UStrategyTouchControls> MobileControlsWidgetClass;
+
+	/** If true, the PC will be initialized with touchscreen controls */
+	UPROPERTY(EditAnywhere, Category="Input")
+	bool bForceTouchControls = false;
+
 	/** Max distance to look for nearby units when doing a click or touch interaction */
 	UPROPERTY(EditAnywhere, Category="Input", meta = (ClampMin = 0, ClampMax = 10000, Units = "cm"))
-	float InteractionRadius = 250.0f;
+	float SelectionRadius = 250.0f;
 
-	/** Max distance between the starting and current position of the second touch finger to be considered a box selection */
-	UPROPERTY(EditAnywhere, Category="Input", meta = (ClampMin = 0, ClampMax = 10000))
-	float MinSecondFingerDistanceForBoxSelect = 10.0f;
+	/** Cached starting position for camera drag scrolling */
+	FVector2D StartingDragScrollPosition;
 
-	/** Saves the world location of the last initiated interaction */
-	FVector CachedInteraction;
+	/** Cached starting position for box select */
+	FVector2D StartingBoxSelectionPosition;
 
-	/** Saves the world location of the last initiated unit selection */
-	FVector CachedSelection;
+	/** Last game time when a drag scroll was performed, so we can avoid spamming commands on drag scroll end */
+	float LastTouchDragScrollTime = 0.0f;
 
-	/** Saves the world location where the player started a press and hold interaction */
-	FVector2D StartingInteractionPosition;
-
-	/** Saves the current world location of the player's cursor in press and hold interaction */
-	FVector2D CurrentInteractionPosition;
-
-	/** Saves the starting world location of a player's cursor in a press and hold selection box */
-	FVector2D StartingSelectionPosition;
-
-	/** Saves the starting location of a two-finger touch interaction (pinch) */
-	FVector2D StartingSecondFingerPosition;
-
-	/** Saves the current location of a two-finger touch interaction (pinch) */
-	FVector2D CurrentSecondFingerPosition;
+	/** Time the finger needs to be held down to initiate a drag scroll */
+	UPROPERTY(EditAnywhere, Category="Input", meta = (ClampMin = 0, ClampMax = 1, Units = "s"))
+	float TouchDragScrollHoldTime = 0.15f;
 
 	/** Current camera zoom level */
-	float CameraZoom;
+	float CameraZoom = 0.0f;
 
 	/** Default camera zoom level */
-	float DefaultZoom;
+	float DefaultZoom = 1000.0f;
 
 	/** Minimum allowed camera zoom level */
 	UPROPERTY(EditAnywhere, Category = "Camera", meta = (ClampMin = 0, ClampMax = 10000))
@@ -156,39 +153,16 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Selection")
 	TEnumAsByte<ETraceTypeQuery> SelectionTraceChannel;
 
-	/** Currently selected unit */
-	AStrategyUnit* TargetUnit = nullptr;
-
 	/** Currently selected unit list */
 	TArray<AStrategyUnit*> ControlledUnits;
-
-	///////////////////////////////////
-	// Touchscreen enhanced input workaround
-
-	/** Game time when the player last started tapping the touchscreen */
-	float LastTapPressTime = 0.0f;
-
-	/** Game time when the player last ended tapping the touchscreen */
-	float LastTapReleaseTime = 0.0f;
-
-	/** Number of successive times the player has tapped the touchscreen */
-	int32 TapCount = 0;
-
-	/** Game time when the player last completed a box select on the touchscreen */
-	float LastBoxSelectTime = 0.0f;
-
-	/** Max time between touch press and release to be considered a tap */
-	UPROPERTY(EditAnywhere, Category = "Touch Input", meta = (ClampMin = 0, ClampMax = 1, Units="s"))
-	float TouchTapMaxAllowedTime = 0.15f;
-
-	/** Max time between touchscreen taps to be considered a double tap */
-	UPROPERTY(EditAnywhere, Category = "Touch Input", meta = (ClampMin = 0, ClampMax = 1, Units="s"))
-	float TouchDoubleTapMaxAllowedTime = 0.4f;
 
 public:
 
 	/** Constructor */
 	AStrategyPlayerController();
+
+	/** BeginPlay initialization */
+	virtual void BeginPlay() override;
 
 	/** Initialize input bindings */
 	virtual void SetupInputComponent() override;
@@ -203,6 +177,16 @@ public:
 
 	/** Passes the list of selected units */
 	const TArray<AStrategyUnit*>& GetSelectedUnits();
+
+	/** Returns the default camera zoom percentage value */
+	float GetDefaultZoomPercentage() const;
+
+protected:
+
+	/** Returns true if the PC should run using touchscreen controls */
+	bool ShouldUseTouchControls() const;
+
+	// mouse + keyboard input
 
 protected:
 
@@ -227,8 +211,11 @@ protected:
 	/** Select click action */
 	void SelectClick(const FInputActionValue& Value);
 
-	/** Presses or releases the selection modifier key */
-	void SelectionModifier(const FInputActionValue& Value);
+	/** Select Click Additive Action */
+	void SelectClickAdditive(const FInputActionValue& Value);
+
+	/** Select All Double Click Action */
+	void SelectAllDoubleClick(const FInputActionValue& Value);
 
 	/** Starts an interaction hold input */
 	void InteractHoldStarted(const FInputActionValue& Value);
@@ -237,22 +224,16 @@ protected:
 	void InteractHoldTriggered(const FInputActionValue& Value);
 
 	/** Interaction click input started */
-	void InteractClickStarted(const FInputActionValue& Value);
-
-	/** Interaction click input completed */
-	void InteractClickCompleted(const FInputActionValue& Value);
+	void InteractClick(const FInputActionValue& Value);
 
 	/** Touch primary finger hold started */
 	void TouchPrimaryHoldStarted(const FInputActionValue& Value);
 
 	/** Touch primary finger hold triggered */
-	void TouchPrimaryHoldTriggered(const FInputActionValue& Value);
+	void TouchPrimaryHoldTriggered(const FInputActionInstance& Instance);
 
 	/** Touch primary finger hold completed */
 	void TouchPrimaryHoldCompleted(const FInputActionValue& Value);
-
-	/** Touch secondary finger started */
-	void TouchSecondaryStarted(const FInputActionValue& Value);
 
 	/** Touch secondary finger triggered */
 	void TouchSecondaryTriggered(const FInputActionValue& Value);
@@ -260,44 +241,57 @@ protected:
 	/** Touch secondary finger completed */
 	void TouchSecondaryCompleted(const FInputActionValue& Value);
 
-	/** Attempt to select or deselect units at the cached location */
-	void DoSelectionCommand();
+	// commands
 
-	/** Select all units currently on screen */
-	void DoSelectAllOnScreenCommand();
+public:
 
-	/** Deselect all controlled units */
-	void DoDeselectAllCommand();
+	/** Attempt to select or deselect a unit near the given location. Supports additive selection modifier. */
+	bool DoSelectCommand(const FVector& SelectLocation, bool bAdditiveSelection);
 
-	/** Drag scroll the camera */
-	void DoDragScrollCommand();
+	/** Attempts to select all units on screen */
+	void DoSelectAllUnitsOnScreenCommand();
 
-	/** Move all selected units */
-	void DoMoveUnitsCommand();
+	/** Deselects any selected units */
+	void DoDeselectAllUnitsCommand();
 
-	/** Called when a unit move is completed */
-	UFUNCTION()
-	void OnMoveCompleted(AStrategyUnit* MovedUnit);
+	/** Toggles between selecting all units on screen and deselecting units */
+	void DoToggleSelectAllUnitsCommand();
+
+	/** Scrolls the camera based on a new screen coordinate */
+	void DoCameraDragScrollCommand(const FVector2D& CurrentCursorPosition);
+
+	/** Attempts to move all selected units to the given location */
+	void DoMoveUnitsCommand(const FVector& GoalLocation);
+
+	/** Applies a zoom change to the camera */
+	void DoCameraModifyZoomCommand(float ZoomDelta);
+
+	/** Resets the camera zoom to default */
+	void DoCameraResetZoomCommand();
+
+	/** Sets the camera zoom to a percentage between min and max zoom */
+	void DoCameraSetZoomPercentageCommand(float Percentage);
+
+protected:
 
 	/** Sorts all controlled units based on their distance to the provided world location */
 	AStrategyUnit* GetClosestSelectedUnitToLocation(FVector TargetLocation);
 
 	/** Calculates and returns the current mouse location */
-	FVector2D GetMouseLocation();
+	FVector2D GetMouseLocationForPlayer();
 
 	/** Attempts to get the world location under the cursor, returns true if successful */
 	bool GetLocationUnderCursor(FVector& Location);
 
+	/** Attempts to get the world location under the Touch 1 finger, returns true if successful */
+	bool GetLocationUnderFinger(FVector& Location);
+
 	/** Projects the current touch location into world space */
 	FVector ProjectTouchPointToWorldSpace();
+
+protected:
 
 	/** Spawns the positive cursor effect */
 	UFUNCTION(BlueprintImplementableEvent, Category="Cursor", meta = (DisplayName="Cursor Feedback"))
 	void BP_CursorFeedback(FVector Location, bool bPositive);
-
-	/** Resets the interaction flag */
-	void ResetInteraction();
-
-	/** Detects taps and double taps for mobile platforms. */
-	void CheckTouchTap(bool& bTapped, bool& bDoubleTapped);
 };

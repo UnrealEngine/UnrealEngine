@@ -73,13 +73,13 @@ void FSubtitleManager::QueueSubtitles(PTRINT SubtitleID, float Priority, bool bM
 
 	if (SoundDuration == 0.0f)
 	{
-		UE_LOG(LogSubtitle, Warning, TEXT("Received subtitle with no sound duration."));
+		UE_LOGF(LogSubtitle, Warning, "Received subtitle with no sound duration.");
 		return;
 	}
 
 	if (SubtitleID == 0)
 	{	// NOTE: This probably oughtn't happen, but since it does happen and this is correct handling of that case, it's verbose rather than a warning.
-		UE_LOG(LogSubtitle, Verbose, TEXT("Received subtitle with SubtitleID of 0, which likely means the sound associated with it is actually done.  Will not add this subtitle."));
+		UE_LOGF(LogSubtitle, Verbose, "Received subtitle with SubtitleID of 0, which likely means the sound associated with it is actually done.  Will not add this subtitle.");
 		return;
 	}
 
@@ -103,7 +103,7 @@ void FSubtitleManager::QueueSubtitles(PTRINT SubtitleID, float Priority, bool bM
 		if (Subtitle.Time > SoundDuration)
 		{
 			Subtitle.Time = SoundDuration;
-			UE_LOG(LogSubtitle, Warning, TEXT("Subtitle has time offset greater than length of sound - clamping"));
+			UE_LOGF(LogSubtitle, Warning, "Subtitle has time offset greater than length of sound - clamping");
 		}
 
 		Subtitle.Time -= InStartTime;
@@ -140,7 +140,7 @@ void FSubtitleManager::DisplaySubtitle(FCanvas* Canvas, FActiveSubtitle* Subtitl
 	// This can be NULL when there's an asset mixup (especially with localization)
 	if (!GEngine->GetSubtitleFont())
 	{
-		UE_LOG(LogSubtitle, Warning, TEXT("NULL GEngine->GetSubtitleFont() - subtitles not rendering!"));
+		UE_LOGF(LogSubtitle, Warning, "NULL GEngine->GetSubtitleFont() - subtitles not rendering!");
 		return;
 	}
 
@@ -341,14 +341,14 @@ void FSubtitleManager::SplitLinesToSafeZone(FCanvas* Canvas, FIntRect& SubtitleR
 			Temp.Time = StartTime + SoundDuration;
 		}
 
-		UE_LOG(LogAudio, Log, TEXT("Splitting subtitle:"));
+		UE_LOGF(LogAudio, Log, "Splitting subtitle:");
 
 		for (int32 SubtitleIndex = 0; SubtitleIndex < Subtitle.Subtitles.Num() - 1; ++SubtitleIndex)
 		{
 			FSubtitleCue& Cue = Subtitle.Subtitles[SubtitleIndex];
 			FSubtitleCue& NextCue = Subtitle.Subtitles[SubtitleIndex + 1];
 
-			UE_LOG(LogAudio, Log, TEXT(" ... '%s' at %g to %g"), *(Cue.Text.ToString()), Cue.Time, NextCue.Time);
+			UE_LOGF(LogAudio, Log, " ... '%ls' at %g to %g", *(Cue.Text.ToString()), Cue.Time, NextCue.Time);
 		}
 
 		// Mark it as split so it doesn't happen again
@@ -440,7 +440,7 @@ void FSubtitleManager::DisplaySubtitles(FCanvas* InCanvas, FIntRect& InSubtitleR
 
 		if (!GEngine->GetSubtitleFont())
 		{
-			UE_LOG(LogSubtitle, Warning, TEXT("NULL GEngine->GetSubtitleFont() - subtitles not rendering!"));
+			UE_LOGF(LogSubtitle, Warning, "NULL GEngine->GetSubtitleFont() - subtitles not rendering!");
 			return;
 		}
 

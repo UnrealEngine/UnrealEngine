@@ -160,6 +160,7 @@ void SCustomLaunchLaunchPanel::Construct(const FArguments& InArgs, const TShared
 				.AutoHeight()
 				[
 					SAssignNew(SubwayProgressBar, SSegmentedProgressBar)
+					.Style(FProjectLauncherStyle::GetProgressBarStyle())
 				]
 #endif
 
@@ -391,7 +392,7 @@ void SCustomLaunchLaunchPanel::HandleOutputReceived(const FString& InMessage)
 	{
 		Verbosity = ELogVerbosity::Fatal;
 	}
-	else if ( InMessage.Contains(TEXT("Error:"), ESearchCase::IgnoreCase) )
+	else if ( InMessage.Contains(TEXT("Error:"), ESearchCase::IgnoreCase) || InMessage.StartsWith(TEXT("Result: Failed "), ESearchCase::IgnoreCase ) )
 	{
 		Verbosity = ELogVerbosity::Error;
 	}
@@ -434,8 +435,9 @@ const FSlateBrush* SCustomLaunchLaunchPanel::GetProfileImage() const
 	ILauncherProfilePtr LauncherProfile = GetLauncherProfile();
 	if (LauncherProfile != nullptr)
 	{
-		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = Model->GetPlatformInfo(LauncherProfile);
-		return FProjectLauncherStyle::GetProfileBrushForPlatform(PlatformInfo, EPlatformIconSize::Large);
+		// @todo: should there be a dedicated icon for multi-platform?
+		TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos = Model->GetPlatformInfosForAllCommands(LauncherProfile);
+		return FProjectLauncherStyle::GetProfileBrushForPlatforms(PlatformInfos, EPlatformIconSize::Large);
 	}
 
 	return FStyleDefaults::GetNoBrush();
@@ -461,7 +463,7 @@ FText SCustomLaunchLaunchPanel::GetProfileDescription() const
 	{
 		if (Model->IsBasicLaunchProfile(LauncherProfile))
 		{
-			const TSharedPtr<ITargetDeviceProxy> DeviceProxy = Model->GetDeviceProxy(LauncherProfile.ToSharedRef());
+			const TSharedPtr<ITargetDeviceProxy> DeviceProxy = Model->GetDeviceProxy(Model->GetBasicLaunchProfile()->GetFirstBuildCookRun().ToSharedRef());
 			if (DeviceProxy.IsValid())
 			{
 				return FText::FromString(DeviceProxy->GetName());
@@ -490,9 +492,9 @@ FText SCustomLaunchLaunchPanel::GetProfileProjectName() const
 FText SCustomLaunchLaunchPanel::GetProfileConfigurationName() const
 {
 	ILauncherProfilePtr LauncherProfile = GetLauncherProfile();
-	if (LauncherProfile != nullptr)
+	if (LauncherProfile != nullptr && LauncherProfile->GetFirstBuildCookRun().IsValid())
 	{
-		return EBuildConfigurations::ToText(LauncherProfile->GetBuildConfiguration());
+		return EBuildConfigurations::ToText(LauncherProfile->GetFirstBuildCookRun()->GetBuildConfiguration());
 	}
 
 	return FText::GetEmpty();
@@ -500,16 +502,16 @@ FText SCustomLaunchLaunchPanel::GetProfileConfigurationName() const
 FText SCustomLaunchLaunchPanel::GetProfileTargetName() const
 {
 	ILauncherProfilePtr LauncherProfile = GetLauncherProfile();
-	if (LauncherProfile != nullptr)
+	if (LauncherProfile != nullptr && LauncherProfile->GetFirstBuildCookRun().IsValid())
 	{
-		FString BuildTarget = LauncherProfile->GetBuildTarget();
-		if (BuildTarget.IsEmpty())
+		TArray<FString> BuildTargets = LauncherProfile->GetFirstBuildCookRun()->GetBuildTargets();
+		if (BuildTargets.Num() == 0 || BuildTargets.Contains(FString()))
 		{
 			return LOCTEXT("DefaultTargetName", "Target Default");
 		}
 		else
 		{
-			return FText::FromString(BuildTarget);
+			return FText::FromString(FString::Join(BuildTargets, TEXT(", ")));
 		}
 	}
 
@@ -526,9 +528,20 @@ FText SCustomLaunchLaunchPanel::GetProfileContentSchemeName() const
 		{
 			return LOCTEXT("AdvancedProfileInfo", "Advanced/Legacy Profile");
 		}
+		else if (LauncherProfile->GetBuildCookRunCommands().Num() > 1)
+		{
+			return LOCTEXT("MultipleContentSchemeLabel", "Multiple"); // @todo: worth trying something fancy here? collecting all content schemes we're using
+		}
+		else if (LauncherProfile->GetFirstBuildCookRun().IsValid())
+		{
+			ProjectLauncher::EContentScheme ContentScheme = Model->DetermineProfileContentScheme(LauncherProfile->GetFirstBuildCookRun().ToSharedRef());
+			return ProjectLauncher::GetContentSchemeDisplayName(ContentScheme);
+		}
+		else if (LauncherProfile->GetUATCommands().Num() > 0)
+		{
+			return LOCTEXT("NoBuildCookRunsLabel", "Custom Profile");
+		}
 
-		ProjectLauncher::EContentScheme ContentScheme = Model->DetermineProfileContentScheme(LauncherProfile.ToSharedRef());
-		return ProjectLauncher::GetContentSchemeDisplayName(ContentScheme);
 	}
 
 	return FText::GetEmpty();

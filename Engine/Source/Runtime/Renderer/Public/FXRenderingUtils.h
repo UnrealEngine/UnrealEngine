@@ -4,10 +4,14 @@
 
 #include "HAL/Platform.h"
 #include "RenderGraphFwd.h"
+#include "Shader.h"
 #include "RHIDefinitions.h"
 #include "SceneRenderTargetParameters.h"
-#include "UObject/ObjectMacros.h"
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "UObject/ObjectMacros.h"
+#include "RendererUtils.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 class FMaterial;
 class FPrimitiveSceneProxy;
@@ -18,6 +22,11 @@ class FSceneView;
 class FSceneViewFamily;
 class FShaderParametersMetadata;
 class FSceneUniformBuffer;
+class FViewInfo;
+class FGlobalDistanceFieldParameterData;
+class FSceneTextureUniformParameters;
+class FSubstratePublicGlobalUniformParameters;
+class FMobileSceneTextureUniformParameters;
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 
 #if RHI_RAYTRACING
@@ -47,6 +56,10 @@ namespace UE::FXRenderingUtils
 		TConstStridedView<FSceneView> Views,
 		EMobileSceneTextureSetupMode SetupMode = EMobileSceneTextureSetupMode::All);
 
+	RENDERER_API TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> GetSubstratePublicGlobalUniformBuffer(
+		FRDGBuilder& GraphBuilder,
+		TConstStridedView<FSceneView> Views);
+
 	namespace DistanceFields
 	{
 		RENDERER_API const FShaderParametersMetadata* GetObjectBufferParametersMetadata();
@@ -73,6 +86,9 @@ namespace UE::FXRenderingUtils
 		RENDERER_API bool HasRayTracingScene(const FSceneInterface& Scene);
 		RENDERER_API FRHIRayTracingScene* GetRayTracingScene(const FSceneInterface& Scene, const FSceneView& View);
 		RENDERER_API FRHIShaderResourceView* GetRayTracingSceneView(FRHICommandListBase& RHICmdList, const FSceneInterface& Scene, const FSceneView& View);
+		RENDERER_API FRDGBufferSRVRef GetRayTracingSceneViewRDG(const FSceneInterface& Scene, const FSceneView& View);
+
+		RENDERER_API FRHIShaderResourceView* GetInlineRayTracingBindingDataBuffer(const FSceneInterface& Scene);
 
 		UE_DEPRECATED(5.7, "Please provide Scene reference instead.")
 		inline bool HasRayTracingScene(const FSceneInterface* Scene)
@@ -92,7 +108,7 @@ namespace UE::FXRenderingUtils
 			return nullptr;
 		}
 
-		RENDERER_API FShaderBindingTableRHIRef CreateShaderBindingTable(FRHICommandListBase& RHICmdList, const FSceneInterface* Scene,  uint32 LocalBindingDataSize);		
+		RENDERER_API FShaderBindingTableRHIRef CreateShaderBindingTable(FRHICommandListBase& RHICmdList, const FSceneInterface* Scene,  uint32 LocalBindingDataSize);
 		RENDERER_API TConstArrayView<FRayTracingShaderBindingData> GetVisibleRayTracingShaderBindings(const FSceneView& View);
 		RENDERER_API const FRayTracingMeshCommandStorage* GetRayTracingMeshCommands(const FSceneInterface* Scene);
 	}

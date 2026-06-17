@@ -9,6 +9,8 @@
 
 namespace Audio
 {
+	// UE_DEPRECATED(5.8, "Synchronized audio task queues are deprecated.")
+	// Commented out because UE_DEPRECATED cannot be applied to a using directive, but should be considered deprecated.
 	using AudioTaskQueueId = uint32;
 }
 
@@ -59,7 +61,11 @@ public:
 	// Returns the number of samples actually written. The remainder are untouched.
 	ENGINE_API int32 GetNextBuffer(float* OutAudio, int32 NumSamples, bool bRequireNumberSamples = false);
 
+	UE_DEPRECATED(5.8, "Synchronized audio task queues are deprecated.")
 	virtual Audio::AudioTaskQueueId GetSynchronizedRenderQueueId() const { return 0; }
+
+	// Currently only used by generator source rendering, must be implemented to be used with a generator source.
+	virtual int32 GetNumChannels() const { return 0; }
 
 protected:
 
@@ -89,3 +95,4 @@ public:
 };
 
 typedef TSharedPtr<ISoundGenerator, ESPMode::ThreadSafe> ISoundGeneratorPtr;
+typedef TSharedRef<ISoundGenerator, ESPMode::ThreadSafe> ISoundGeneratorRef;

@@ -3,6 +3,7 @@
 #include "PropertyEditorHelpers.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/SDeferredToolTip.h"
 #include "IDocumentation.h"
 
 #include "PropertyHandleImpl.h"
@@ -39,6 +40,21 @@ void SPropertyNameWidget::Construct( const FArguments& InArgs, TSharedPtr<FPrope
 {
 	PropertyEditor = InPropertyEditor;
 
+	TWeakPtr<FPropertyEditor> WeakPropertyEditor = PropertyEditor;
+	// Note : ToolTipText has to be captured immediately because FPropertyHandleBase::CreatePropertyNameWidget has a ToolTipOverride that cannot be deferred since 
+	//  it's restored to FText::Empty right after SPropertyNameWidget::Construct :
+	auto CreateDocumentationToolTipDeferred = [WeakPropertyEditor, ToolTipText = PropertyEditor->GetToolTipText()]() 
+	{
+		if (TSharedPtr<FPropertyEditor> PropertyEditorPinned = WeakPropertyEditor.Pin())
+		{
+			return IDocumentation::Get()->CreateToolTip(ToolTipText, NULL, PropertyEditorPinned->GetDocumentationLink(), PropertyEditorPinned->GetDocumentationExcerptName());
+		};
+
+		return SNew(SToolTip)
+		.Text(LOCTEXT("EditorDestroyedToolTip", "Invalid ToolTip, source editor closed."));
+	};
+	TSharedRef<SDeferredToolTip> DeferredDocumentationToolTip = MakeShared<SDeferredToolTip>(FOnGetDeferredToolTip::CreateLambda(CreateDocumentationToolTipDeferred));
+
 	TSharedPtr<SHorizontalBox> HorizontalBox;
 	ChildSlot
 	[
@@ -54,7 +70,7 @@ void SPropertyNameWidget::Construct( const FArguments& InArgs, TSharedPtr<FPrope
 			[
 				SNew( SPropertyEditorTitle, PropertyEditor.ToSharedRef() )
 				.OnDoubleClicked( InArgs._OnDoubleClicked )
-                .ToolTip( IDocumentation::Get()->CreateToolTip( PropertyEditor->GetToolTipText(), NULL, PropertyEditor->GetDocumentationLink(), PropertyEditor->GetDocumentationExcerptName() ) )
+                .ToolTip(DeferredDocumentationToolTip)
 			]
 		]
 	
@@ -1460,16 +1476,28 @@ namespace PropertyEditorHelpers
 			}
 			else
 			{
-				UE_LOG(LogPropertyNode, Error, TEXT("Found object '%s' instead of a class."), *Object->GetFullName());
+				UE_LOGF(LogPropertyNode, Error, "Found object '%ls' instead of a class.", *Object->GetFullName());
 			}
 		}
 		else
 		{
-			UE_LOG(LogPropertyNode, Error, TEXT("Unable to load class '%s'."), *ClassPath);
+			UE_LOGF(LogPropertyNode, Error, "Unable to load class '%ls'.", *ClassPath);
 		}
 
 		return nullptr;
 	}
+
+	FText GetNumElementsText(const FText& InContainerText, const FPropertyEditor& InPropertyEditor)
+	{
+		void* DummyValueAddress;
+		if (InPropertyEditor.GetPropertyHandle()->GetValueData(DummyValueAddress) == FPropertyAccess::MultipleValues)
+		{
+			return PropertyEditorConstants::DefaultUndeterminedText;
+		}
+
+		return FText::Format(LOCTEXT("NumItemsFmt", "{0} {1} {0}|plural(one=element,other=elements)"), FText::AsNumber(InPropertyEditor.GetPropertyNode()->GetNumChildNodes()), InContainerText);
+	}
+
 }
 
 #undef LOCTEXT_NAMESPACE

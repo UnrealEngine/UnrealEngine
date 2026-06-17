@@ -1359,19 +1359,19 @@ TFunction<TFuture<void>(TOnlineAsyncOp<OpType>&, typename SecondaryOpType::Param
 		TPromise<void> Promise;
 		auto Future = Promise.GetFuture();
 
-		UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::ConsumeStepResult] Starting secondary operation %s."), SecondaryOpType::Name);
+		UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::ConsumeStepResult] Starting secondary operation %ls.", SecondaryOpType::Name);
 
 		Func(MoveTempIfPossible(InParams))
 		.Then([Promise = MoveTemp(Promise), Op = InAsyncOp.AsShared()](TFuture<TOnlineResult<SecondaryOpType>>&& Future) mutable
 		{
 			if (Future.Get().IsError())
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::ConsumeStepResult] Failed secondary operation %s. Error: %s"), SecondaryOpType::Name, *Future.Get().GetErrorValue().GetLogString());
+				UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::ConsumeStepResult] Failed secondary operation %ls. Error: %ls", SecondaryOpType::Name, *Future.Get().GetErrorValue().GetLogString());
 				Op->SetError(Errors::RequestFailure(MoveTempIfPossible(Future.Get().GetErrorValue())));
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::ConsumeStepResult] Completed secondary operation %s."), SecondaryOpType::Name);
+				UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::ConsumeStepResult] Completed secondary operation %ls.", SecondaryOpType::Name);
 			}
 			Promise.EmplaceValue();
 		});
@@ -1388,19 +1388,19 @@ TFunction<TFuture<void>(TOnlineAsyncOp<OpType>&)> ConsumeStepResult(TOnlineAsync
 		TPromise<void> Promise;
 		auto Future = Promise.GetFuture();
 
-		UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::ConsumeStepResult] Starting secondary operation %s."), SecondaryOpType::Name);
+		UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::ConsumeStepResult] Starting secondary operation %ls.", SecondaryOpType::Name);
 
 		Func(MoveTempIfPossible(InParams))
 		.Then([Promise = MoveTemp(Promise), Op = InAsyncOp.AsShared()](TFuture<TOnlineResult<SecondaryOpType>>&& Future) mutable
 		{
 			if (Future.Get().IsError())
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::ConsumeStepResult] Failed secondary operation %s. Error: %s"), SecondaryOpType::Name, *Future.Get().GetErrorValue().GetLogString());
+				UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::ConsumeStepResult] Failed secondary operation %ls. Error: %ls", SecondaryOpType::Name, *Future.Get().GetErrorValue().GetLogString());
 				Op->SetError(Errors::RequestFailure(MoveTempIfPossible(Future.Get().GetErrorValue())));
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::ConsumeStepResult] Completed secondary operation %s."), SecondaryOpType::Name);
+				UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::ConsumeStepResult] Completed secondary operation %ls.", SecondaryOpType::Name);
 			}
 			Promise.EmplaceValue();
 		});
@@ -1417,19 +1417,19 @@ TFunction<TFuture<void>(TOnlineAsyncOp<OpType>&, typename SecondaryOpType::Param
 		TPromise<void> Promise;
 		auto Future = Promise.GetFuture();
 
-		UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::CaptureStepResult] Starting secondary operation %s."), SecondaryOpType::Name);
+		UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::CaptureStepResult] Starting secondary operation %ls.", SecondaryOpType::Name);
 
 		Func(MoveTempIfPossible(InParams))
 		.Then([Promise = MoveTemp(Promise), Op = InAsyncOp.AsShared(), ResultKey](TFuture<TOnlineResult<SecondaryOpType>>&& Future) mutable
 		{
 			if (Future.Get().IsError())
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::CaptureStepResult] Failed secondary operation %s. Error: %s"), SecondaryOpType::Name, *Future.Get().GetErrorValue().GetLogString());
+				UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::CaptureStepResult] Failed secondary operation %ls. Error: %ls", SecondaryOpType::Name, *Future.Get().GetErrorValue().GetLogString());
 				Op->SetError(Errors::RequestFailure(MoveTempIfPossible(Future.Get().GetErrorValue())));
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::CaptureStepResult] Captured secondary operation %s as %s"), SecondaryOpType::Name, *ResultKey);
+				UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::CaptureStepResult] Captured secondary operation %ls as %ls", SecondaryOpType::Name, *ResultKey);
 				Op->Data.Set(ResultKey, MoveTempIfPossible(Future.Get().GetOkValue()));
 			}
 			Promise.EmplaceValue();
@@ -1447,7 +1447,7 @@ TFunction<TFuture<void>(TOnlineAsyncOp<OpType>&)> CaptureStepResult(TOnlineAsync
 		TPromise<void> Promise;
 		auto Future = Promise.GetFuture();
 
-		UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::CaptureStepResult] Starting secondary operation %s."), SecondaryOpType::Name);
+		UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::CaptureStepResult] Starting secondary operation %ls.", SecondaryOpType::Name);
 
 		Func(MoveTempIfPossible(InParams))
 		.Then([Promise = MoveTemp(Promise), Op = InAsyncOp.AsShared(), ResultKey](TFuture<TOnlineResult<SecondaryOpType>>&& Future) mutable
@@ -1455,12 +1455,12 @@ TFunction<TFuture<void>(TOnlineAsyncOp<OpType>&)> CaptureStepResult(TOnlineAsync
 			TOnlineResult<SecondaryOpType> Result = Future.Consume();
 			if (Result.IsError())
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::CaptureStepResult] Failed secondary operation %s. Error: %s"), SecondaryOpType::Name, *Result.GetErrorValue().GetLogString());
+				UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::CaptureStepResult] Failed secondary operation %ls. Error: %ls", SecondaryOpType::Name, *Result.GetErrorValue().GetLogString());
 				Op->SetError(Errors::RequestFailure(MoveTempIfPossible(Result.GetErrorValue())));
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::CaptureStepResult] Captured secondary operation %s as %s"), SecondaryOpType::Name, *ResultKey);
+				UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::CaptureStepResult] Captured secondary operation %ls as %ls", SecondaryOpType::Name, *ResultKey);
 				Op->Data.Set(ResultKey, MoveTempIfPossible(Result.GetOkValue()));
 			}
 			Promise.EmplaceValue();
@@ -1478,19 +1478,19 @@ TFunction<TFuture<void>(TOnlineAsyncOp<OpType>&, typename SecondaryOpType::Param
 		auto Promise = MakeShared<TPromise<void>>();
 		auto Future = Promise->GetFuture();
 
-		UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::ConsumeOperationStepResult] Starting secondary operation %s."), SecondaryOpType::Name);
+		UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::ConsumeOperationStepResult] Starting secondary operation %ls.", SecondaryOpType::Name);
 
 		Func(MoveTempIfPossible(InParams))
 		.OnComplete([Promise, Op = InAsyncOp.AsShared()](const TOnlineResult<SecondaryOpType>& Result) mutable -> void
 		{
 			if (Result.IsError())
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::ConsumeOperationStepResult] Failed secondary operation %s. Error: %s"), SecondaryOpType::Name, *Result.GetErrorValue().GetLogString());
+				UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::ConsumeOperationStepResult] Failed secondary operation %ls. Error: %ls", SecondaryOpType::Name, *Result.GetErrorValue().GetLogString());
 				Op->SetError(Errors::RequestFailure(MoveTempIfPossible(Result.GetErrorValue())));
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::ConsumeOperationStepResult] Completed secondary operation %s."), SecondaryOpType::Name);
+				UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::ConsumeOperationStepResult] Completed secondary operation %ls.", SecondaryOpType::Name);
 			}
 			Promise->EmplaceValue();
 		});
@@ -1507,19 +1507,19 @@ TFunction<TFuture<void>(TOnlineAsyncOp<OpType>&)> ConsumeOperationStepResult(TOn
 		auto Promise = MakeShared<TPromise<void>>();
 		auto Future = Promise->GetFuture();
 
-		UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::ConsumeOperationStepResult] Starting secondary operation %s."), SecondaryOpType::Name);
+		UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::ConsumeOperationStepResult] Starting secondary operation %ls.", SecondaryOpType::Name);
 
 		Func(MoveTempIfPossible(InParams))
 		.OnComplete([Promise, Op = InAsyncOp.AsShared()](const TOnlineResult<SecondaryOpType>& Result) mutable
 		{
 			if (Result.IsError())
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::ConsumeOperationStepResult] Failed secondary operation %s. Error: %s"), SecondaryOpType::Name, *Result.GetErrorValue().GetLogString());
+				UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::ConsumeOperationStepResult] Failed secondary operation %ls. Error: %ls", SecondaryOpType::Name, *Result.GetErrorValue().GetLogString());
 				Op->SetError(Errors::RequestFailure(MoveTempIfPossible(Result.GetErrorValue())));
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::ConsumeOperationStepResult] Completed secondary operation %s."), SecondaryOpType::Name);
+				UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::ConsumeOperationStepResult] Completed secondary operation %ls.", SecondaryOpType::Name);
 			}
 			Promise->EmplaceValue();
 		});
@@ -1536,19 +1536,19 @@ TFunction<TFuture<void>(TOnlineAsyncOp<OpType>&, typename SecondaryOpType::Param
 		auto Promise = MakeShared<TPromise<void>>();
 		auto Future = Promise->GetFuture();
 
-		UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::CaptureOperationStepResult] Starting secondary operation %s."), SecondaryOpType::Name);
+		UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::CaptureOperationStepResult] Starting secondary operation %ls.", SecondaryOpType::Name);
 
 		Func(MoveTempIfPossible(InParams))
 		.OnComplete([Promise, Op = InAsyncOp.AsShared(), ResultKey](const TOnlineResult<SecondaryOpType>& Result) mutable -> void
 		{
 			if (Result.IsError())
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::CaptureOperationStepResult] Failed secondary operation %s. Error: %s"), SecondaryOpType::Name, *Result.GetErrorValue().GetLogString());
+				UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::CaptureOperationStepResult] Failed secondary operation %ls. Error: %ls", SecondaryOpType::Name, *Result.GetErrorValue().GetLogString());
 				Op->SetError(Errors::RequestFailure(MoveTempIfPossible(Result.GetErrorValue())));
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::CaptureOperationStepResult] Captured secondary operation %s as %s"), SecondaryOpType::Name, *ResultKey);
+				UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::CaptureOperationStepResult] Captured secondary operation %ls as %ls", SecondaryOpType::Name, *ResultKey);
 				Op->Data.Set(ResultKey, Result.GetOkValue());
 			}
 			Promise->EmplaceValue();
@@ -1566,19 +1566,19 @@ TFunction<TFuture<void>(TOnlineAsyncOp<OpType>&)> CaptureOperationStepResult(TOn
 		auto Promise = MakeShared<TPromise<void>>();
 		auto Future = Promise->GetFuture();
 
-		UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::CaptureOperationStepResult] Starting secondary operation %s."), SecondaryOpType::Name);
+		UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::CaptureOperationStepResult] Starting secondary operation %ls.", SecondaryOpType::Name);
 
 		Func(MoveTempIfPossible(InParams))
 		.OnComplete([Promise, Op = InAsyncOp.AsShared(), ResultKey](const TOnlineResult<SecondaryOpType>& Result) mutable
 		{
 			if (Result.IsError())
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::CaptureOperationStepResult] Failed secondary operation %s. Error: %s"), SecondaryOpType::Name, *Result.GetErrorValue().GetLogString());
+				UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::CaptureOperationStepResult] Failed secondary operation %ls. Error: %ls", SecondaryOpType::Name, *Result.GetErrorValue().GetLogString());
 				Op->SetError(Errors::RequestFailure(MoveTempIfPossible(Result.GetErrorValue())));
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("[LobbiesFunctionalTest::CaptureOperationStepResult] Captured secondary operation %s as %s"), SecondaryOpType::Name, *ResultKey);
+				UE_LOGF(LogOnlineServices, Log, "[LobbiesFunctionalTest::CaptureOperationStepResult] Captured secondary operation %ls as %ls", SecondaryOpType::Name, *ResultKey);
 				Op->Data.Set(ResultKey, Result.GetOkValue());
 			}
 			Promise->EmplaceValue();

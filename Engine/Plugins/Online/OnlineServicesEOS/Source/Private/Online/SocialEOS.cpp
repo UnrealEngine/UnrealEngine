@@ -401,7 +401,7 @@ void FSocialEOS::HandleFriendsUpdate(const EOS_Friends_OnFriendsUpdateInfo* Data
 	const FAccountId LocalAccountId = FindAccountId(Data->LocalUserId);
 	if (!LocalAccountId.IsValid())
 	{
-		UE_LOG(LogOnlineServices, Log, TEXT("%hs LocalUserId=%s not found."), __FUNCTION__, *LexToString(Data->LocalUserId));
+		UE_LOGF(LogOnlineServices, Log, "%s LocalUserId=%ls not found.", __FUNCTION__, *LexToString(Data->LocalUserId));
 		return;
 	}
 

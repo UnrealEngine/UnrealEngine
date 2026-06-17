@@ -7,6 +7,7 @@
 #include "MetaHumanCharacterPalette.h"
 
 #include "Misc/NotNull.h"
+#include "Tasks/Task.h"
 
 #include "MetaHumanItemEditorPipeline.generated.h"
 
@@ -15,6 +16,8 @@ struct FMetaHumanPaletteBuildCacheEntry;
 struct FMetaHumanPaletteBuiltData;
 struct FMetaHumanPinnedSlotSelection;
 class UMetaHumanItemPipeline;
+
+#define UE_API METAHUMANCHARACTERPALETTE_API
 
 /**
  * The editor-only component of a UMetaHumanItemPipeline.
@@ -44,25 +47,43 @@ public:
 	 * is excluded, BuildItem won't be called at all, so there is no need to search 
 	 * SortedItemsToExclude for this item.
 	 */
-	virtual void BuildItem(
+	struct FBuildItemParams
+	{
+		FMetaHumanPaletteItemPath ItemPath;
+		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem;
+		EMetaHumanCharacterPaletteBuildQuality Quality = EMetaHumanCharacterPaletteBuildQuality::Production;
+		TNotNull<UObject*> OuterForGeneratedObjects;
+		FInstancedStruct BuildInput;
+		TConstArrayView<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections;
+		TConstArrayView<FMetaHumanPaletteItemPath> SortedItemsToExclude;
+		FGuid BuildCacheGuid;
+	};
+
+	virtual UE::Tasks::TTask<FMetaHumanPaletteBuiltData> BuildItem(const FBuildItemParams& Params) const
+		PURE_VIRTUAL(UMetaHumanItemEditorPipeline::BuildItem, return {};);
+
+	UE_DEPRECATED(5.8, "TargetPlatform is no longer used at build time. Use the new BuildItem overload.")
+	UE_API void BuildItem(
 		const FMetaHumanPaletteItemPath& ItemPath,
 		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 		const FInstancedStruct& BuildInput,
-		TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
-		TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
+		TConstArrayView<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+		TConstArrayView<FMetaHumanPaletteItemPath> SortedItemsToExclude,
 		FMetaHumanPaletteBuildCacheEntry& BuildCache,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
 		TNotNull<UObject*> OuterForGeneratedObjects,
-		const FOnBuildComplete& OnComplete) const
-		PURE_VIRTUAL(UMetaHumanItemEditorPipeline::BuildItem,);
+		const FOnBuildComplete& OnComplete) const;
 
-	METAHUMANCHARACTERPALETTE_API virtual void BuildItemSynchronous(
+	UE_API virtual void BuildItemSynchronous(const FBuildItemParams& Params, FMetaHumanPaletteBuiltData& OutBuiltData) const;
+
+	UE_DEPRECATED(5.8, "TargetPlatform is no longer used at build time. Use the new BuildItemSynchronous overload.")
+	UE_API void BuildItemSynchronous(
 		const FMetaHumanPaletteItemPath& ItemPath,
 		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 		const FInstancedStruct& BuildInput,
-		TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
-		TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
+		TConstArrayView<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+		TConstArrayView<FMetaHumanPaletteItemPath> SortedItemsToExclude,
 		FMetaHumanPaletteBuildCacheEntry& BuildCache,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
@@ -77,17 +98,19 @@ public:
 	 * This base implementation should be good enough for most pipelines, but there is the option
 	 * to override it if any assets need special handling.
 	 */
-	METAHUMANCHARACTERPALETTE_API virtual bool TryUnpackItemAssets(
+	UE_API virtual bool TryUnpackItemAssets(
 		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 		const FMetaHumanPaletteItemPath& BaseItemPath,
-		TMap<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& ItemBuiltData,
+		FMetaHumanPipelineBuiltDataCollectionMutableView ItemBuiltData,
 		const FString& UnpackFolder,
 		const FTryUnpackObjectDelegate& TryUnpackObjectDelegate) const;
 
 	/** Returns the runtime pipeline instance corresponding to this editor pipeline instance. */
-	METAHUMANCHARACTERPALETTE_API virtual TNotNull<const UMetaHumanItemPipeline*> GetRuntimePipeline() const;
+	UE_API virtual TNotNull<const UMetaHumanItemPipeline*> GetRuntimePipeline() const;
 
 	/** Calls GetRuntimePipeline. No need for subclasses to implement this. */
-	METAHUMANCHARACTERPALETTE_API virtual TNotNull<const UMetaHumanCharacterPipeline*> GetRuntimeCharacterPipeline() const override;
+	UE_API virtual TNotNull<const UMetaHumanCharacterPipeline*> GetRuntimeCharacterPipeline() const override;
 #endif // WITH_EDITOR
 };
+
+#undef UE_API

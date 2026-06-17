@@ -8,7 +8,7 @@
 
 #define UE_API UAFUNCOOKEDONLY_API
 
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 enum class ERigVMGraphNotifType : uint8;
 enum class EAnimNextEditorDataNotifType : uint8;
 class URigVMGraph;
@@ -23,18 +23,18 @@ namespace UE::UAF::Editor
 
 /** Base class that defines an entry in a module, e.g. a parameter or a graph */
 UCLASS(MinimalAPI, BlueprintType, Abstract)
-class UAnimNextRigVMAssetEntry : public UObject
+class UUAFRigVMAssetEntry : public UObject
 {
 	GENERATED_BODY()
 public:
 	// Binds delegates to owning editor data
-	UE_API virtual void Initialize(UAnimNextRigVMAssetEditorData* InEditorData);
+	UE_API virtual void Initialize(UUAFRigVMAssetEditorData* InEditorData);
 
 	// Allow entries the opportunity to handle RigVM modification events
 	virtual void HandleRigVMGraphModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject) {}
 
 	// Get this entry's name
-	virtual FName GetEntryName() const PURE_VIRTUAL(UAnimNextRigVMAssetEntry::GetEntryName, return NAME_None;)
+	virtual FName GetEntryName() const PURE_VIRTUAL(UUAFRigVMAssetEntry::GetEntryName, return NAME_None;)
 
 	// Set this entry's name
 	virtual void SetEntryName(FName InName, bool bSetupUndoRedo = true) {}

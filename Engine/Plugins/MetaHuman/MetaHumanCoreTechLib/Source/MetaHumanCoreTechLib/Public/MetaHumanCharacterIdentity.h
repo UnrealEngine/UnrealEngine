@@ -13,6 +13,8 @@
 
 struct FMetaHumanRigEvaluatedState;
 
+namespace coretechlib { namespace titan {namespace api {class MetaHumanCreatorAPI; } }}
+
 namespace dna {
 	class Reader;
 }
@@ -56,15 +58,18 @@ struct FFitToTargetOptions
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conforming")
 	bool bDisableHighFrequencyDelta = true;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conforming")
+	bool bAdaptNeck = true;
 };
 
 //! the options used when performing Blend
 UENUM()
 enum class EBlendOptions : uint8
 {
-	Proportions,
-	Features,
-	Both
+	Proportions UMETA(ToolTip = "Blends shape-based characteristics while maintaining the core skeletal proportions."),
+	Features UMETA(ToolTip = "Only skeletal proportions are blended, while maintaining shaping."),
+	Both UMETA(ToolTip = "Both skeletal proportions and shaping (volume) are blended.")
 };
 
 class FMetaHumanCharacterIdentity
@@ -73,7 +78,11 @@ public:
 	UE_API FMetaHumanCharacterIdentity();
 	UE_API ~FMetaHumanCharacterIdentity();
 
+	UE_DEPRECATED(5.8, "This function is deprecated, use Init function that accepts DNAReader instead.")
 	UE_API bool Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, class UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient);
+
+
+	UE_API bool Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, TNotNull<dna::Reader*> InDNAReader, EMetaHumanCharacterOrientation InDNAAssetOrient);
 
 	class FState;
 
@@ -95,6 +104,9 @@ public:
 	UE_API int32 GetNumLOD0MeshVertices(EHeadFitToTargetMeshes InMeshType) const;
 
 private:
+	friend class FMetaHumanCharacterBodyIdentity;
+	const coretechlib::titan::api::MetaHumanCreatorAPI* GetMHCAPIPtr() const;	
+	
 	struct FImpl;
 	TPimplPtr<FImpl> Impl;
 };
@@ -111,12 +123,6 @@ public:
 
 	/** Set the global per vertex delta used when evaluating */
 	UE_API void SetGlobalVertexDeltaScale(float InGlobalVertexDeltaScale);
-
-	/** Return true if apply body delta when evaluating */
-	UE_API bool UseBodyDeltaInEvaluation() const;
-
-	/** Set whether or not we are applying body delta when evaluating */
-	UE_API void SetBodyDeltaInEvaluation(bool bInIsBodyDeltaInEvaluation);
 
 	/** Return true if compatibility evaluation is used*/
 	UE_API bool UseCompatibilityEvaluation() const;
@@ -160,9 +166,15 @@ public:
 
 	/** Get the raw bind pose (in DNA coord system) */
 	UE_API void GetRawBindPose(const TArray<FVector3f>& InVertices, TArray<float>& OutBindPose) const;
+	
+	/* Get the triangle indices from the state */
+	UE_API void GetTrianglesIndices(TArray<int32>& OutTriangleIndices) const;
 
 	/** Get the coefficients of the underlying model */
-	UE_API void GetCoefficients(TArray<float>& OutCoefficients) const;
+	UE_API void GetFaceModelCoefficients(TArray<float>& OutCoefficients) const;
+
+	/** Set the coefficients of the underlying model */
+	UE_API void SetFaceModelCoefficients(const TArray<float>& InCoefficients);
 
 	/** Get the identifier of the underlying model */
 	UE_API void GetModelIdentifier(FString& OutModelIdentifier) const;
@@ -242,11 +254,17 @@ public:
 	/** Returns the face scale relative to the body. */
 	UE_API float GetFaceScale() const;
 
+	/* Fits the face state to the supplied body joints and vertices, calculates the M2MH delta from NoDelta to WithDelta vertices */
+	UE_API bool FitWithVertexDeltasFromBody(const TArray<FMatrix44f>& InBodyJoints,
+		const TArray<FVector3f>& InBodyStateVerticesNoDelta,
+		const TArray<FVector3f>& InBodyStateVerticesWithDelta,
+		const TArray<FVector3f>& InBodyVertexNormals,
+		const TArray<int32>& InNumVerticesPerLod);
+
 	/* Update the face state from body (bind pose, vertices) */
 	UE_API void SetBodyJointsAndBodyFaceVertices(const TArray<FMatrix44f>& InBodyJoints, const TArray<FVector3f>& InVertices);
 
 	/* Set the body vertex normals, and an array giving the number of vertices for each lod */
-	// TODO perhaps combined this with the method above
 	UE_API void SetBodyVertexNormals(const TArray<FVector3f>& InVertexNormals, const TArray<int32>& InNumVerticesPerLod);
 
 	/** Reset the neck exclusion mask */
@@ -278,6 +296,28 @@ public:
 	 * Note that this leaves the Identity in a state where it needs autorigging. Returns true if successful, false if not
 	 */
 	UE_API bool FitToTarget(const TMap<int32, TArray<FVector3f>>& InPartsVertices, const FFitToTargetOptions& InFitToTargetOptions);
+	
+	/** 
+	 * Fit the Character Identity to the body state vertices, using the supplied options.
+	 * Note that this leaves the Identity in a state where it needs autorigging. Returns true if successful, false if not
+	 */
+	UE_API bool FitFromBodyVertices(const TArray<FVector3f>& InBodyStateVertices, const FFitToTargetOptions& InFitToTargetOptions);
+
+	/** Extract the head-mesh vertices from a combined body vertex array.
+	 *  Returns the leading face-vertex-count entries of InBodyStateVertices, matching
+	 *  the slice that FitFromBodyVertices feeds to the underlying MHC state.
+	 *  Returns an empty array if InBodyStateVertices has too few vertices. */
+	UE_API TArray<FVector3f> GetHeadPartVerticesFromBody(const TArray<FVector3f>& InBodyStateVertices) const;
+
+
+	/** Sets the runtime scale applied to the M2MH vertex delta during Evaluate */
+	UE_API void SetFromBodyVertexDeltaScale(float InFromBodyVertexDeltaScale);
+	
+	/** Clears the M2MH vertex delta applied during Evaluate */
+	UE_API void ClearFromBodyVertexDeltas();
+	
+	/** Gets the runtime scale applied to the M2MH vertex delta during Evaluate */
+	UE_API float GetFromBodyVertexDeltaScale() const;
 
 	/** 
 	 * Fit the Character Identity to the supplied DNA, using the supplied options.
@@ -299,7 +339,9 @@ public:
 	UE_API void Serialize(FSharedBuffer& OutArchive) const;
 	UE_API bool Deserialize(const FSharedBuffer& InArchive);
 
-	UE_API TSharedRef<class IDNAReader> StateToDna(dna::Reader* InDnaReader) const;
+	UE_API TSharedRef<class IDNAReader> StateToDna(TNotNull<dna::Reader*> InDnaReader) const;
+
+	UE_DEPRECATED(5.8, "Use StateToDna with reader as argument instead because old DNAAsset stored as asset user data is deprecated")
 	UE_API TSharedRef<class IDNAReader> StateToDna(class UDNAAsset* InFaceDNA) const;
 
 	friend class FMetaHumanCharacterIdentity;

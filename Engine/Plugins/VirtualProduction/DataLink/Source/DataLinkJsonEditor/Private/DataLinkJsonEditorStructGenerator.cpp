@@ -16,21 +16,22 @@
 
 #define LOCTEXT_NAMESPACE "DataLinkJsonEditorUtils"
 
-UE::DataLinkJsonEditor::FStructKey::FStructKey(FStructGenerator& InStructGenerator, const TMap<FString, TSharedPtr<FJsonValue>>& InJsonEntries)
+UE::DataLinkJsonEditor::FStructKey::FStructKey(FStructGenerator& InStructGenerator, const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& InJsonEntries)
 {
 	Hash = 0;
 	JsonTypeMap.Reserve(InJsonEntries.Num());
-	for (const TPair<FString, TSharedPtr<FJsonValue>>& JsonEntry : InJsonEntries)
+	for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonEntry : InJsonEntries)
 	{
 		FEdGraphPinType Type;
-		if (InStructGenerator.FromJsonValue(JsonEntry.Value, Type, JsonEntry.Key))
+		FString Key(JsonEntry.Key);
+		if (InStructGenerator.FromJsonValue(JsonEntry.Value, Type, Key))
 		{
-			Hash = HashCombine(Hash, GetTypeHash(JsonEntry.Key));
+			Hash = HashCombine(Hash, GetTypeHash(Key));
 			Hash = HashCombine(Hash, GetTypeHash(Type.PinCategory));
 			Hash = HashCombine(Hash, GetTypeHash(Type.PinSubCategoryObject));
 			Hash = HashCombine(Hash, GetTypeHash(Type.ContainerType));
 
-			JsonTypeMap.Add(JsonEntry.Key, Type);
+			JsonTypeMap.Add(Key, Type);
 		}
 	}
 }
@@ -59,7 +60,7 @@ bool UE::DataLinkJsonEditor::FStructGenerator::FromJsonValue(const TSharedPtr<FJ
 {
 	if (!InJsonValue.IsValid())
 	{
-		UE_LOG(LogDataLinkJsonEditor, Error, TEXT("Invalid Json Value '%s'"), *InNameToUse);
+		UE_LOGF(LogDataLinkJsonEditor, Error, "Invalid Json Value '%ls'", *InNameToUse);
 		return false;
 	}
 
@@ -84,7 +85,7 @@ bool UE::DataLinkJsonEditor::FStructGenerator::FromJsonValue(const TSharedPtr<FJ
 			const TArray<TSharedPtr<FJsonValue>>& JsonArray = InJsonValue->AsArray();
 			if (JsonArray.IsEmpty() || !JsonArray[0].IsValid())
 			{
-				UE_LOG(LogDataLinkJsonEditor, Error, TEXT("Empty array '%s' is not supported!"), *InNameToUse);
+				UE_LOGF(LogDataLinkJsonEditor, Error, "Empty array '%ls' is not supported!", *InNameToUse);
 				return false;
 			}
 
@@ -92,7 +93,7 @@ bool UE::DataLinkJsonEditor::FStructGenerator::FromJsonValue(const TSharedPtr<FJ
 			// A middle struct can be created, but the json utils to import/export structs would not produce same hierarchy as the imported json
 			if (JsonArray[0]->Type == EJson::Array)
 			{
-				UE_LOG(LogDataLinkJsonEditor, Error, TEXT("Nested array '%s' is not supported!"), *InNameToUse);
+				UE_LOGF(LogDataLinkJsonEditor, Error, "Nested array '%ls' is not supported!", *InNameToUse);
 				return false;
 			}
 
@@ -103,7 +104,7 @@ bool UE::DataLinkJsonEditor::FStructGenerator::FromJsonValue(const TSharedPtr<FJ
 				return true;
 			}
 		}
-		UE_LOG(LogDataLinkJsonEditor, Error, TEXT("Could not create a valid pin array type for '%s'"), *InNameToUse);
+		UE_LOGF(LogDataLinkJsonEditor, Error, "Could not create a valid pin array type for '%ls'", *InNameToUse);
 		return false;
 
 	case EJson::Object:
@@ -113,11 +114,11 @@ bool UE::DataLinkJsonEditor::FStructGenerator::FromJsonValue(const TSharedPtr<FJ
 			OutPinType.PinSubCategoryObject = Struct;
 			return true;
 		}
-		UE_LOG(LogDataLinkJsonEditor, Error, TEXT("Could not create a valid struct type for '%s'"), *InNameToUse);
+		UE_LOGF(LogDataLinkJsonEditor, Error, "Could not create a valid struct type for '%ls'", *InNameToUse);
 		return false;
 	}
 
-	UE_LOG(LogDataLinkJsonEditor, Error, TEXT("Unsupported Json type encountered at '%s'"), *InNameToUse);
+	UE_LOGF(LogDataLinkJsonEditor, Error, "Unsupported Json type encountered at '%ls'", *InNameToUse);
 	return false;
 }
 
@@ -144,7 +145,7 @@ UUserDefinedStruct* UE::DataLinkJsonEditor::FStructGenerator::CreateEmptyStruct(
 {
 	if (InNameToUse.IsEmpty())
 	{
-		UE_LOG(LogDataLinkJsonEditor, Error, TEXT("Could not create a valid struct. Empty name!"));
+		UE_LOGF(LogDataLinkJsonEditor, Error, "Could not create a valid struct. Empty name!");
 		return nullptr;
 	}
 
@@ -156,7 +157,7 @@ UUserDefinedStruct* UE::DataLinkJsonEditor::FStructGenerator::CreateEmptyStruct(
 	if (!FName::IsValidXName(InNameToUse, INVALID_OBJECTNAME_CHARACTERS))
 	{
 		const FString CleanName = MakeObjectNameFromDisplayLabel(InNameToUse, NAME_None).GetPlainNameString();
-		UE_LOG(LogDataLinkJsonEditor, Log, TEXT("Input Struct name '%s' is not valid. Cleaned name to '%s'"), *InNameToUse, *CleanName);
+		UE_LOGF(LogDataLinkJsonEditor, Log, "Input Struct name '%ls' is not valid. Cleaned name to '%ls'", *InNameToUse, *CleanName);
 		return CreateEmptyStruct(CleanName);
 	}
 
@@ -177,7 +178,7 @@ UUserDefinedStruct* UE::DataLinkJsonEditor::FStructGenerator::GetOrCreateStruct(
 {
 	if (!InJsonObject.IsValid() || InJsonObject->Values.IsEmpty())
 	{
-		UE_LOG(LogDataLinkJsonEditor, Error, TEXT("Could not create a valid struct. Json Object: '%s'"), *InNameToUse);
+		UE_LOGF(LogDataLinkJsonEditor, Error, "Could not create a valid struct. Json Object: '%ls'", *InNameToUse);
 		return nullptr;
 	}
 
@@ -199,9 +200,9 @@ UUserDefinedStruct* UE::DataLinkJsonEditor::FStructGenerator::GetOrCreateStruct(
 		return nullptr;
 	}
 
-	for (const TPair<FString, TSharedPtr<FJsonValue>>& JsonEntry : InJsonObject->Values)
+	for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonEntry : InJsonObject->Values)
 	{
-		AddVariable(Struct, JsonEntry.Key, JsonEntry.Value);
+		AddVariable(Struct, FString(JsonEntry.Key), JsonEntry.Value);
 	}
 
 	FStructureEditorUtils::CompileStructure(Struct);

@@ -31,6 +31,13 @@ public class OpenXR : ModuleRules
 			PublicAdditionalLibraries.Add(OpenXRPath);
 			RuntimeDependencies.Add(OpenXRPath);
 		}
+		else if (Target.Platform == UnrealTargetPlatform.LinuxArm64)
+		{
+			string OpenXRPath = "$(EngineDir)/Binaries/ThirdParty/OpenXR/LinuxArm64/aarch64-unknown-linux-gnueabi/libopenxr_loader.so";
+
+			PublicAdditionalLibraries.Add(OpenXRPath);
+			RuntimeDependencies.Add(OpenXRPath);
+		}
 		else if (Target.Platform == UnrealTargetPlatform.Android)
 		{
 			// toolchain will filter
@@ -41,10 +48,10 @@ public class OpenXR : ModuleRules
 				"x86_64",
 			};
 
-			string BasePath = "$(EngineDir)/Binaries/ThirdParty/OpenXR/Android/";
+			string BasePath = "$(EngineDir)/Binaries/ThirdParty/OpenXR/";
 			foreach (string Architecture in Architectures)
 			{
-				string OpenXRPath = Path.Combine(BasePath, Architecture, "libopenxr_loader.so");
+				string OpenXRPath = Path.Combine(BasePath, "Android", Architecture, "libopenxr_loader.so");
 				PublicAdditionalLibraries.Add(OpenXRPath);
 				RuntimeDependencies.Add(OpenXRPath);
 			}

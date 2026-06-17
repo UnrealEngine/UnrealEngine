@@ -7,7 +7,6 @@
 #include "ClothConfig.h"
 #include "HAL/RunnableThread.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-#include "Materials/MaterialInterface.h"
 #include "MessageLogModule.h"
 #include "GenerateMutableSource/GenerateMutableSourceComponent.h"
 #include "MuCO/CustomizableObject.h"
@@ -30,12 +29,14 @@
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCOE/CompileRequest.h"
 #include "MuR/Model.h"
-#include "MuR/ModelPrivate.h"
 #include "MuCOE/CustomizableObjectVersionBridge.h"
 
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataRequestOwner.h"
+#include "MuCO/ICustomizableObjectModule.h"
+#include "MuR/External/Operation.h"
+#include "MuR/MutableEditorLogger.h"
 
 class UTexture2D;
 
@@ -46,7 +47,7 @@ class UTexture2D;
 #define UE_MUTABLE_SAVEDD_REGION		TEXT("Mutable SaveDD")
 
 
-bool FCustomizableObjectCompiler::Tick(bool bBlocking)
+void FCustomizableObjectCompiler::Tick(bool bBlocking)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectCompiler::Tick);
 
@@ -125,22 +126,24 @@ bool FCustomizableObjectCompiler::Tick(bool bBlocking)
 
 	if (bFinished && CurrentRequest.IsValid())
 	{
-		bFinished = CompileRequests.IsEmpty();
-
 		CompleteRequest(ECompilationStatePrivate::Completed, GetCompilationResult());
 	}
 
 	if (CompileNotificationHandle.IsValid())
 	{
-		const int32 NumCompletedRequests = NumCompilationRequests - GetNumRemainingWork();
+		const int32 NumCompletedRequests = NumCompilationRequests - GetRemainingWork();
 		FSlateNotificationManager::Get().UpdateProgressNotification(CompileNotificationHandle, NumCompletedRequests, NumCompilationRequests);
 	}
-
-	return bFinished;
 }
 
 
-int32 FCustomizableObjectCompiler::GetNumRemainingWork() const
+int32 FCustomizableObjectCompiler::GetRemainingWork() const
+{
+	return GetNumCompileRequests();
+}
+
+
+int32 FCustomizableObjectCompiler::GetNumCompileRequests() const
 {
 	return static_cast<int32>(CurrentRequest.IsValid()) + CompileRequests.Num();
 }
@@ -149,7 +152,7 @@ int32 FCustomizableObjectCompiler::GetNumRemainingWork() const
 void FCustomizableObjectCompiler::PreloadReferencerAssets()
 {
 	TRACE_BEGIN_REGION(UE_MUTABLE_PRELOAD_REGION);
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Preload asynchronously assets start."), FPlatformTime::Seconds());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] Preload asynchronously assets start.", FPlatformTime::Seconds());
 
 	TArray<FAssetData> ReferencingAssets;
 	GetReferencingPackages(*CurrentObject, ReferencingAssets);
@@ -210,7 +213,7 @@ void FCustomizableObjectCompiler::PreloadingReferencerAssetsCallback(bool bAsync
 		AsynchronousStreamableHandlePtr = nullptr;
 	}
 
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Preload asynchronously assets end."), FPlatformTime::Seconds());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] Preload asynchronously assets end.", FPlatformTime::Seconds());
 	TRACE_END_REGION(UE_MUTABLE_PRELOAD_REGION);
 
 	CompileInternal(bAsync);
@@ -233,7 +236,7 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 	UCustomizableObject* Object = InCompileRequest->GetCustomizableObject();
 	if (!Object)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Failed to compile Customizable Object. Object is missing."));
+		UE_LOGF(LogMutable, Warning, "Failed to compile Customizable Object. Object is missing.");
 		
 		FCompileCallbackParams Params;
 		Params.bRequestFailed = true;
@@ -280,28 +283,57 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 	CurrentRequest = InCompileRequest.ToSharedPtr();
 	CurrentObject = Object;
 	CurrentOptions = InCompileRequest->Options;
+
+	// Add visual separation in States tab between Compilation Messages and Update Messages
+	if(CurrentObject->GetPrivate()->CompilationLogger)
+	{
+		TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Info, FText::FromString("=================== Object Compilation ==================="));
+		CurrentObject->GetPrivate()->CompilationLogger->LogMessage(Message);
+	}
 	
 	if (!UCustomizableObjectSystem::IsActive())
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Failed to compile Customizable Object [%s]. Mutable is disabled. To enable it set the CVar Mutable.Enabled to true."), *CurrentObject->GetName());
+		CompilerLog( LOCTEXT("CompilationFailure_MutableIsDisabled","Failed to compile Customizable Object. Mutable is disabled. To enable it set the CVar Mutable.Enabled to true."), CurrentObject, EMessageSeverity::Warning);
 		CompleteRequest(ECompilationStatePrivate::Completed, ECompilationResultPrivate::Errors);
 		return;
 	}
 
-	UCustomizableObject* RootObject = GraphTraversal::GetRootObject(CurrentObject);
-	check(RootObject);
+	TArray<const UObject*> VisitedCustomizableObjects;
+	const UCustomizableObject* RootObject = GraphTraversal::GetRootObject(CurrentObject, &VisitedCustomizableObjects); 
+	
+	// No root object means a cycle was found when looking for it
+	if (!RootObject)
+	{
+		CompilerLog(LOCTEXT("CompilationFailure_COCircularReferenceFound", "Failed to compile Customizable Object. Customizable Object circular reference found."), CurrentObject, EMessageSeverity::Warning);
+
+		// Report objects part of the cycle
+		check(VisitedCustomizableObjects.Num() >= 2);
+		if (VisitedCustomizableObjects.Num() >= 2)
+		{
+			const FString InvalidObjectName = "Unknown";
+				
+			const FText CycleStartObjectName =  FText::FromString( ensure(VisitedCustomizableObjects[0]) ? VisitedCustomizableObjects[0]->GetName() : InvalidObjectName );
+			const FText CycleClosureObjectName = FText::FromString( ensure(VisitedCustomizableObjects[VisitedCustomizableObjects.Num() - 1]) ? VisitedCustomizableObjects[VisitedCustomizableObjects.Num() - 1]->GetName() : InvalidObjectName );
+			const FText WarningText = FText::Format(LOCTEXT("CompilationFailure_COCircularReferenceFoundDetails", "Circular reference found starting at '{0}' CO and finishing at '{1}' CO. COs part of the cycle :"),  CycleStartObjectName,  CycleClosureObjectName);
+		
+			CompilerLog( WarningText , VisitedCustomizableObjects, EMessageSeverity::Warning);
+		}
+
+		CompleteRequest(ECompilationStatePrivate::Completed, ECompilationResultPrivate::Errors);
+		return;
+	}
 
 	if (RootObject->VersionBridge && !RootObject->VersionBridge->GetClass()->ImplementsInterface(UCustomizableObjectVersionBridgeInterface::StaticClass()))
 	{
-		UE_LOG(LogMutable, Warning, TEXT("In Customizable Object [%s], the VersionBridge asset [%s] does not implement the required UCustomizableObjectVersionBridgeInterface."),
-			*RootObject->GetName(), *RootObject->VersionBridge.GetName());
+		const FText WarningText = FText::Format(LOCTEXT("CompilationFailure_RootNotImplementingVersionBridgeInterface", "Failed to compile Customizable Object. The VersionBridge asset {0} does not implement the required UCustomizableObjectVersionBridgeInterface"),  FText::FromString(RootObject->VersionBridge.GetName()));
+		CompilerLog( WarningText, {RootObject, RootObject->VersionBridge}, EMessageSeverity::Warning);
 		CompleteRequest(ECompilationStatePrivate::Completed, ECompilationResultPrivate::Errors);
 		return;
 	}
 
 	if (!CurrentOptions.bIsCooking && IsRunningCookCommandlet())
 	{
-		UE_LOG(LogMutable, Display, TEXT("Editor compilation suspended for Customizable Object [%s]. Can not compile COs when the cook commandlet is running. "), *CurrentObject->GetName());
+		CompilerLog( LOCTEXT("CompilationSuspended_CookInProgress", "Editor compilation suspended. Can not compile COs when the cook commandlet is running."), CurrentObject, EMessageSeverity::Info);
 		CompleteRequest(ECompilationStatePrivate::Completed, ECompilationResultPrivate::Errors);
 		return;
 	}
@@ -320,7 +352,7 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 	if (!System->LockObject(CurrentObject))
 	{
 		FString Message = FString::Printf(TEXT("Customizable Object %s is already being compiled or updated. Please wait a few seconds and try again."), *CurrentObject->GetName());
-		UE_LOG(LogMutable, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogMutable, Warning, "%ls", *Message);
 		
 		FNotificationInfo Info(LOCTEXT("CustomizableObjectBeingCompilerOrUpdated", "Customizable Object compile and/or update still in process. Please wait a few seconds and try again."));
 		Info.bFireAndForget = true;
@@ -362,27 +394,26 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 
 		if (IsRunningCommandlet())
 		{
-			UE_LOG(LogMutable, Display, TEXT("%s"), *MutableCompilationStartMessage);
+			UE_LOGF(LogMutable, Display, "%ls", *MutableCompilationStartMessage);
 		}
 		else
 		{
 			const int32 MaxOptimizationLevelValue = ConvertOptimizationLevel(ECustomizableObjectOptimizationLevel::Maximum);
 			if (CurrentOptions.OptimizationLevel == MaxOptimizationLevelValue)
 			{
-				UE_LOG(LogMutable, Display, TEXT("%s The Compilation will take more time to run due to the chosen optimization level."), *MutableCompilationStartMessage);
+				UE_LOGF(LogMutable, Display, "%ls The Compilation will take more time to run due to the chosen optimization level.", *MutableCompilationStartMessage);
 			}
 			else
 			{
-				UE_LOG(LogMutable, Display, TEXT("%s"), *MutableCompilationStartMessage);
+				UE_LOGF(LogMutable, Display, "%ls", *MutableCompilationStartMessage);
 			}
 		}
 		
 	}
 
-	
 	if (CurrentOptions.bForceLargeLODBias)
 	{
-		UE_LOG(LogMutable, Display, TEXT("Compiling Customizable Object with %d LODBias."), CurrentOptions.DebugBias);
+		UE_LOGF(LogMutable, Display, "Compiling Customizable Object with %d LODBias.", CurrentOptions.DebugBias);
 	}
 
 	// Create and update compilation progress notification
@@ -393,7 +424,7 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 	}
 	else
 	{
-		const int32 NumCompletedRequests = NumCompilationRequests - GetNumRemainingWork();
+		const int32 NumCompletedRequests = NumCompilationRequests - GetRemainingWork();
 		FSlateNotificationManager::Get().UpdateProgressNotification(CompileNotificationHandle, NumCompletedRequests, NumCompilationRequests, UpdateMsg);
 	}
 
@@ -423,6 +454,12 @@ void FCustomizableObjectCompiler::EnqueueCompileRequest(const TSharedRef<FCompil
 		return;
 	}
 	
+	// Clear all previous log messages
+	if (TSharedPtr<class IMutableEditorLogger> Logger = CustomizableObject->GetPrivate()->CompilationLogger)
+	{
+		Logger->ClearLogMessageList();
+	}
+	
 	{
 		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
@@ -434,7 +471,7 @@ void FCustomizableObjectCompiler::EnqueueCompileRequest(const TSharedRef<FCompil
 			// Wait for the search to be completed if this new compilation is SYNC
 			if (AssetRegistry.IsGathering() && !CompileRequest->bAsync)
 			{
-				UE_LOG(LogMutable, Log, TEXT("Waiting for the AR scan to be completed before enqueueing the compilation of the %s CO."), *CustomizableObject->GetName());
+				UE_LOGF(LogMutable, Log, "Waiting for the AR scan to be completed before enqueueing the compilation of the %ls CO.", *CustomizableObject->GetName());
 				AssetRegistry.WaitForCompletion();
 			}
 		}
@@ -444,7 +481,7 @@ void FCustomizableObjectCompiler::EnqueueCompileRequest(const TSharedRef<FCompil
 			// In that case, force the search to be synchronous to ensure the compilation can proceed.
 			const bool bShouldSearchAssetsSync = (IsRunningCommandlet() && !IsRunningCookCommandlet()) ? true : !CompileRequest->bAsync;
 			
-			UE_LOG(LogMutable, Display, TEXT("Performing full %s Asset Registry search as required by the CO compilation process."), bShouldSearchAssetsSync ? *FString(TEXT("SYNC")) : *FString(TEXT("ASYNC")));
+			UE_LOGF(LogMutable, Display, "Performing full %s Asset Registry search as required by the CO compilation process.", "ASYNC");
 			
 			// Scan for all the assets async/sync based on the compilation options as the AR has not yet been scanned
 			AssetRegistry.SearchAllAssets(bShouldSearchAssetsSync);
@@ -475,32 +512,6 @@ void FCustomizableObjectCompiler::EnqueueCompileRequest(const TSharedRef<FCompil
 		++NumCompilationRequests;
 		CompileRequests.Add(CompileRequest);
 	}
-}
-
-
-bool FCustomizableObjectCompiler::IsTickable() const
-{
-	return NumCompilationRequests > 0 || CurrentRequest;
-}
-
-
-void FCustomizableObjectCompiler::Tick(float InDeltaTime)
-{
-	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectCompiler::Tick);
-	Tick();
-}
-
-
-TStatId FCustomizableObjectCompiler::GetStatId() const
-{
-	RETURN_QUICK_DECLARE_CYCLE_STAT(FCustomizableObjectCompiler, STATGROUP_Tickables);
-}
-
-
-void FCustomizableObjectCompiler::TickCook(float DeltaTime, bool bCookCompete)
-{
-	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectCompiler::TickCook);
-	Tick();
 }
 
 
@@ -554,6 +565,8 @@ void ProcessChildObjectsRecursively(const UCustomizableObject* ParentObject, FMu
 	FARFilter Filter;
 	Filter.PackageNames = MoveTemp(ReferencedObjectNames);
 	Filter.ClassPaths = { UCustomizableObject::StaticClass()->GetClassPathName() };
+	Filter.bIncludeOnlyOnDiskAssets = IsRunningCookCommandlet();	// When cooking, only enumerate on-disk assets- avoids indeterministic results
+
 	AssetRegistryModule.Get().GetAssets(Filter, AssetDataArray);
 
 	// Required to be deterministic.
@@ -587,7 +600,7 @@ void ProcessChildObjectsRecursively(const UCustomizableObject* ParentObject, FMu
 		{
 			if (!GenerationContext.RootVersionBridge)
 			{
-				UE_LOG(LogMutable, Warning, TEXT("The child Customizable Object [%s] defines its VersionStruct Property but its root CustomizableObject doesn't define the VersionBridge property. There's no way to verify the VersionStruct has to be included in this compilation, so the child CustomizableObject will be omitted."), 
+				UE_LOGF(LogMutable, Warning, "The child Customizable Object [%ls] defines its VersionStruct Property but its root CustomizableObject doesn't define the VersionBridge property. There's no way to verify the VersionStruct has to be included in this compilation, so the child CustomizableObject will be omitted.", 
 					*ChildObject->GetName());
 				continue;
 			}
@@ -644,7 +657,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableRoot(
 
 		if (IsRunningCookCommandlet() || IsRunningCookOnTheFly())
 		{
-			UE_LOG(LogMutable, Warning, TEXT("Compilation failed! Missing EDITORONLY data for Customizable Object [%s]. The object might have been loaded outside the Cooking context."), *Object->GetName());
+			UE_LOGF(LogMutable, Warning, "Compilation failed! Missing EDITORONLY data for Customizable Object [%ls]. The object might have been loaded outside the Cooking context.", *Object->GetName());
 		}
 
 		return nullptr;
@@ -657,9 +670,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableRoot(
 		return nullptr;
 	}
 	
-	const UCustomizableObject* RootObject = GraphTraversal::GetRootObject(Object);
-	check(RootObject);
-
+	const UCustomizableObject* RootObject = GenerationContext.CompilationContext->RootObject.Get();
+	
 	GenerationContext.RootVersionBridge = RootObject->VersionBridge;
 
 	UCustomizableObjectNodeObject* RootNodeObject = GetRootNode(RootObject);
@@ -685,14 +697,14 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableRoot(
 		}
 
 		// We cannot load while saving. This should only happen in cooking and all assets should have been preloaded.
-		if (!GIsSavingPackage)
+		if (!UE::IsSavingPackage())
 		{
-			UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Begin search for children."), FPlatformTime::Seconds());
+			UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] Begin search for children.", FPlatformTime::Seconds());
 
 			// The object doesn't reference a root object but is a root object, look for all the objects that reference it and get their root nodes
 			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 			ProcessChildObjectsRecursively(RootObject, GenerationContext);
-			UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] End search for children."), FPlatformTime::Seconds());
+			UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] End search for children.", FPlatformTime::Seconds());
 		}
 	}
 	else
@@ -753,7 +765,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableRoot(
 	// while the primary pass follows the Mutable Source structure (which may cut branches).
 	GraphTraversal::VisitNodes(*RootNodeObject, [&GenerationContext](UCustomizableObjectNode& Node)
 	{
-		if (UCustomizableObjectNodeComponentMesh* NodeComponentMesh = Cast<UCustomizableObjectNodeComponentMesh>(&Node))
+		if (UCONodeComponentSkeletalMesh* NodeComponentMesh = Cast<UCONodeComponentSkeletalMesh>(&Node))
 		{
 			FirstPass(*NodeComponentMesh, GenerationContext);
 		}
@@ -772,9 +784,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableRoot(
 	GenerationContext.bPartialCompilation = LocalRootNodeObject->ParentObject != nullptr;
 
 	// Generate the object expression
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] GenerateMutableSource start."), FPlatformTime::Seconds());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] GenerateMutableSource start.", FPlatformTime::Seconds());
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> MutableRoot = GenerateMutableSource(RootNodeObject->OutputPin(), GenerationContext);
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] GenerateMutableSource end."), FPlatformTime::Seconds());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] GenerateMutableSource end.", FPlatformTime::Seconds());
 
 	// Generate ReferenceSkeletalMeshes data;
 	PopulateReferenceSkeletalMeshesData(GenerationContext);
@@ -895,7 +907,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectCompiler::CompileInternal)
 	
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] FCustomizableObjectCompiler::Compile start."), FPlatformTime::Seconds());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] FCustomizableObjectCompiler::Compile start.", FPlatformTime::Seconds());
 	
 	// This is redundant but necessary to keep static analysis happy.
 	if (!CurrentObject)
@@ -904,7 +916,10 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		return;
 	}
 
-	CompilationContext = MakeShared<FMutableCompilationContext>(CurrentObject, SharedThis(this), CurrentOptions);
+	const UCustomizableObject* RootObject = GraphTraversal::GetRootObject(CurrentObject);
+	check(RootObject);
+	
+	CompilationContext = MakeShared<FMutableCompilationContext>(RootObject, SharedThis(this), CurrentOptions);
 	FMutableGraphGenerationContext GenerationContext(CompilationContext);
 
 	// Perform a first participating objects pass
@@ -913,6 +928,8 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 	// Clear Messages from previous Compilations
 	CompilationLogsContainer.ClearMessageCounters();
 	CompilationLogsContainer.ClearMessagesArray();
+
+	AddCompileNotification(LOCTEXT("GraphCompilationMessage", "Compiling Graph"));
 
 	// Generate the mutable node expression
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> MutableRoot = GenerateMutableRoot(CurrentObject, GenerationContext);
@@ -952,31 +969,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		ModelResources->CodeVersion = GetECustomizableObjectVersionEnumHash();
 
 		ModelResources->ReferenceSkeletalMeshesData = MoveTemp(GenerationContext.ReferenceSkeletalMeshesData);
-
-		ModelResources->Materials.Reserve(GenerationContext.ReferencedMaterials.Num());
-		for (const UMaterialInterface* Material : GenerationContext.ReferencedMaterials)
-		{
-			ModelResources->Materials.Emplace(const_cast<UMaterialInterface*>(Material));
-		}
-
-		for (const TPair<TSoftObjectPtr<UStreamableRenderAsset>, FMutableGraphGenerationContext::FGeneratedReferencedMesh>& Pair : GenerationContext.PassthroughMeshMap)
-		{
-			check(Pair.Value.ID == ModelResources->PassThroughMeshes.Num());
-			ModelResources->PassThroughMeshes.Add(Pair.Key);
-		}
-
-		for (const TPair<FMutableSourceMeshData, FMutableGraphGenerationContext::FGeneratedReferencedMesh>& Pair : GenerationContext.RuntimeReferencedMeshMap)
-		{
-			check(Pair.Value.ID == ModelResources->RuntimeReferencedMeshes.Num());
-			ModelResources->RuntimeReferencedMeshes.Add(Pair.Key.Mesh);
-		}
-
-		for (const TPair<TSoftObjectPtr<UTexture>, FMutableGraphGenerationContext::FGeneratedReferencedTexture>& Pair : GenerationContext.PassthroughTextureMap)
-		{
-			check(Pair.Value.ID == ModelResources->PassThroughTextures.Num());
-			ModelResources->PassThroughTextures.Add(Pair.Key);
-		}
-
+		
 		for (const TPair<TSoftObjectPtr<UTexture2D>, FMutableGraphGenerationContext::FGeneratedReferencedTexture>& Pair : GenerationContext.RuntimeReferencedTextureMap)
 		{
 			check(Pair.Value.ID == ModelResources->RuntimeReferencedTextures.Num());
@@ -986,10 +979,11 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		ModelResources->TextureParameterDefaultValues = MoveTemp(GenerationContext.TextureParameterDefaultValues);
 		ModelResources->SkeletalMeshParameterDefaultValues = MoveTemp(GenerationContext.SkeletalMeshParameterDefaultValues);
 		ModelResources->MaterialParameterDefaultValues = MoveTemp(GenerationContext.MaterialParameterDefaultValues);
+		ModelResources->ExternalTypeParameterDefaultValues = MoveTemp(GenerationContext.ExternalTypeParameterDefaultValues);
+
+		ModelResources->ExternalTypeParameterTypes = MoveTemp(GenerationContext.ExternalTypeParameterTypes);
 
 		ModelResources->AnimBPs = MoveTemp(GenerationContext.AnimBPAssets);
-
-		ModelResources->MaterialSlotNames = MoveTemp(GenerationContext.ReferencedMaterialSlotNames);
 
 		TArray<FGeneratedImageProperties> ImageProperties;
 		GenerationContext.ImageProperties.GenerateValueArray(ImageProperties);
@@ -1013,26 +1007,9 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 										ImageProp.AddressX, ImageProp.AddressY });
 		}
 
-		const TArray<FMutableComponentInfo>& ComponentInfos = GenerationContext.CompilationContext->ComponentInfos;
-		for (const FMutableComponentInfo& ComponentInfo : ComponentInfos)
-		{
-			if (!Cast<UCustomizableObjectNodeComponentMesh>(ComponentInfo.Node))
-			{
-				continue;
-			}
-
-			const FName ComponentName = ComponentInfo.ComponentName;
-			const FMutableLODSettings& ComponentLODSettings = ComponentInfo.LODSettings;
-
-			// Copy the LODSettings data found in the Component into the ModelResources
-			ModelResources->MinLODPerComponent.Add(ComponentName, ComponentLODSettings.MinLOD);
-			ModelResources->MinQualityLevelLODPerComponent.Add(ComponentName, ComponentLODSettings.MinQualityLevelLOD);
-		}
-		
 		ModelResources->ParameterUIDataMap = MoveTemp(GenerationContext.ParameterUIDataMap);
 		ModelResources->StateUIDataMap = MoveTemp(GenerationContext.StateUIDataMap);
 		ModelResources->IntParameterOptionDataTable = MoveTemp(GenerationContext.IntParameterOptionDataTable);
-
 
 		ModelResources->GroupNodeMap = GenerationContext.GroupNodeMap;
 
@@ -1043,9 +1020,6 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		ModelResources->bIsCompiledWithOptimization = CurrentOptions.OptimizationLevel == UE_MUTABLE_MAX_OPTIMIZATION;
 
 		ModelResources->bCompiledWithHDTextureCompression = CurrentOptions.TextureCompression == ECustomizableObjectTextureCompression::HighQuality;
-
-		ModelResources->AlwaysLoadedExtensionData = MoveTemp(GenerationContext.AlwaysLoadedExtensionData);
-		ModelResources->StreamedExtensionDataEditor = MoveTemp(GenerationContext.StreamedExtensionData);
 
 #if WITH_EDITORONLY_DATA
 		// Cache the tables that are used by more than one param so that CompileOnlySelected can work properly
@@ -1059,22 +1033,6 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		{
 			ModelResources->ReleaseVersion = VersionBridge->GetCurrentVersionAsString();
 		}
-
-		ModelResources->NumLODsAvailable = GenerationContext.NumLODs;
-
-		if (GenerationContext.bEnableLODStreaming)
-		{
-			ModelResources->NumLODsToStream = GenerationContext.NumMaxLODsToStream;
-		}
-		else
-		{
-			for (TTuple<FName, uint8>& Pair : ModelResources->NumLODsToStream)
-			{
-				Pair.Value = 0;
-			}
-		}
-
-		ModelResources->FirstLODAvailable = GenerationContext.FirstLODAvailable;
 		
 		ModelResources->ParticipatingObjects = MoveTemp(ParticipatingObjects);
 		
@@ -1107,7 +1065,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		}
 		else
 		{
-			AddCompileNotification(LOCTEXT("CustomizableObjectCompileInProgress", "Compiling"));
+			AddCompileNotification(LOCTEXT("CustomizableObjectCompileInProgress", "Compiling Object"));
 
 			// Even for async build, we spawn a thread, so that we can set a large stack. 
 			// Thread names need to be unique, apparently.
@@ -1153,7 +1111,7 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 
 		if (PlatformData->Model)
 		{
-			PlatformData->Model->GetPrivate()->UnloadRoms();
+			PlatformData->Model->RomManager.UnloadRoms();
 		}
 
 		if (!CurrentOptions.bIsCooking)
@@ -1162,19 +1120,19 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 			{
 				CurrentObject->GetPrivate()->SetModelResources(PlatformData->ModelResources.Get(), CurrentOptions.bIsCooking);
 				CurrentObject->GetPrivate()->SetModelStreamableBulkData(PlatformData->ModelStreamableBulkData, CurrentOptions.bIsCooking);
-				CurrentObject->GetPrivate()->SetModel(PlatformData->Model, GenerateIdentifier(*CurrentObject));
+				CurrentObject->GetPrivate()->SetModel(PlatformData->Model, GenerateIdentifier(*CurrentObject), CurrentOptions.bIsCooking);
 			}
 			else
 			{
 				CurrentObject->GetPrivate()->SetModelResources(nullptr, CurrentOptions.bIsCooking);
 				CurrentObject->GetPrivate()->SetModelStreamableBulkData(nullptr, CurrentOptions.bIsCooking);
-				CurrentObject->GetPrivate()->SetModel(nullptr, {});
+				CurrentObject->GetPrivate()->SetModel(nullptr, {}, CurrentOptions.bIsCooking);
 			}
 
 			CurrentObject->GetPrivate()->PostCompile();
 		}
 
-		UE_LOG(LogMutable, Display, TEXT("Finished compiling Customizable Object %s. Compilation took %5.3f seconds to complete."),
+		UE_LOGF(LogMutable, Display, "Finished compiling Customizable Object %ls. Compilation took %5.3f seconds to complete.",
 			*CurrentObject->GetName(), FPlatformTime::Seconds() - CompilationStartTime);
 	}
 
@@ -1184,6 +1142,12 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 	// Notifications
 	RemoveCompileNotification();
 	NotifyCompilationErrors();
+
+	if (CurrentObject && CurrentObject->GetPrivate()->CompilationLogger)
+	{
+		TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Info, FText::FromString("=========================================================="));
+		CurrentObject->GetPrivate()->CompilationLogger->LogMessage(Message);
+	}
 
 	// Update compilation progress notification
 	if (CompileNotificationHandle.IsValid())
@@ -1232,8 +1196,8 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 	PlatformData.Reset();
 	
 
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Completed compile request."), FPlatformTime::Seconds());
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: -----------------------------------------------------------"));
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] Completed compile request.", FPlatformTime::Seconds());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: -----------------------------------------------------------");
 }
 
 
@@ -1266,13 +1230,14 @@ bool FCustomizableObjectCompiler::TryPopCompileRequest()
 		UCustomizableObject* Object = CompileRequest->GetCustomizableObject();
 		if (!Object)
 		{
+			TSharedRef<FCompilationRequest> SelectedCompileRequest = CompileRequest;
 			It.RemoveCurrent();
-
+			
 			FCompileCallbackParams Params;
 			Params.bRequestFailed = true;
     	
-			CompileRequest->Callback.ExecuteIfBound(Params);
-			CompileRequest->CallbackNative.ExecuteIfBound(Params);
+			SelectedCompileRequest->Callback.ExecuteIfBound(Params);
+			SelectedCompileRequest->CallbackNative.ExecuteIfBound(Params);
 			continue;
 		}
 		
@@ -1423,11 +1388,6 @@ void FCustomizableObjectCompiler::FinishLoadingModelDataFromDDC()
 		{
 			PlatformData->ModelResources = TStrongObjectPtr<UModelResources>(LocalModelResources);
 
-			if (CurrentOptions.bIsCooking)
-			{
-				PlatformData->ModelResources->InitCookData(*CurrentObject);
-			}
-
 			FMemoryReaderView ModelStreamablesReader(DDCHeapMemory->ModelStreamablesBytesDDC.GetView());
 			PlatformData->ModelStreamableBulkData = LoadModelStreamableBulk_Internal(ModelStreamablesReader);
 			PlatformData->ModelStreamableBulkData->bIsStoredInDDC = true;
@@ -1517,22 +1477,6 @@ void FCustomizableObjectCompiler::FinishLoadingModelDataFromDDC()
 							}
 							break;
 						}
-						case UE::Mutable::Private::EStreamableDataType::RealTimeMorph:
-						{
-							for (const UE::Mutable::Private::FBlock& Block : File->Blocks)
-							{
-								PlatformData->MorphStreamableData.Set(Block.Id, TempData.GetData() + Block.Offset, Block.Size);
-							}
-							break;
-						}
-						case UE::Mutable::Private::EStreamableDataType::Clothing:
-						{
-							for (const UE::Mutable::Private::FBlock& Block : File->Blocks)
-							{
-								PlatformData->ClothingStreamableData.Set(Block.Id, TempData.GetData() + Block.Offset, Block.Size);
-							}
-							break;
-						}
 
 						default:
 							unimplemented();
@@ -1541,7 +1485,7 @@ void FCustomizableObjectCompiler::FinishLoadingModelDataFromDDC()
 					}
 
 					// Generate list of files and update streamable blocks ids and offsets
-					if (CVarMutableUseBulkData.GetValueOnAnyThread())
+					if (Options.bIsCooking)
 					{
 						const uint32 NumBulkDataFilesPerBucket = MAX_uint8;
 						UE::Mutable::Private::GenerateBulkDataFilesListWithFileLimit(GenerateDataDistributionIdentifier(*CustomizableObject), PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(),
@@ -1550,7 +1494,7 @@ void FCustomizableObjectCompiler::FinishLoadingModelDataFromDDC()
 					else
 					{
 						UE::Mutable::Private::GenerateBulkDataFilesListWithSizeLimit(PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(),
-							Options.TargetPlatform, Options.PackagedDataBytesLimit, PlatformData->BulkDataFiles);
+							Options.TargetPlatform, 0 /* unused */, PlatformData->BulkDataFiles);
 					}
 				}
 				else
@@ -1592,10 +1536,10 @@ void FCustomizableObjectCompiler::FinishLoadingStreamableDataFromDDC()
 			CachedPlatformData = MoveTemp(*PlatformData.Get());
 		}
 
-		UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Finishing Compilation task for CO [%s]."), FPlatformTime::Seconds(), *CurrentObject->GetName());
+		UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] Finishing Compilation task for CO [%ls].", FPlatformTime::Seconds(), *CurrentObject->GetName());
 		TRACE_END_REGION(UE_MUTABLE_COMPILE_REGION);
 
-		UE_LOG(LogMutable, Display, TEXT("Compiled data loaded from DDC"));
+		UE_LOGF(LogMutable, Display, "Compiled data loaded from DDC");
 		CompleteRequest(ECompilationStatePrivate::Completed, ECompilationResultPrivate::Success);
 	}
 	else
@@ -1611,22 +1555,15 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> FCustomizableObjectCompile
 	TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& OutRuntimeReferencedMeshes,
 	TArray<FMutableSourceMeshData>& OutCompilerReferencedMeshes)
 {
-	UE_LOG(LogMutable, Log, TEXT("Started Customizable Object Export %s."), *Object->GetName());
-
-	FNotificationInfo Info(LOCTEXT("CustomizableObjectExportInProgress", "Exported Customizable Object"));
-	Info.bFireAndForget = true;
-	Info.bUseThrobber = true;
-	Info.FadeOutDuration = 1.0f;
-	Info.ExpireDuration = 1.0f;
-	FSlateNotificationManager::Get().AddNotification(Info);
+	UE_LOGF(LogMutable, Log, "Started Customizable Object Export %ls.", *Object->GetName());
 
 	FCompilationOptions CompilerOptions = InCompilerOptions;
 	CompilerOptions.bRealTimeMorphTargetsEnabled = Object->GetPrivate()->IsRealTimeMorphTargetsEnabled();
-	CompilerOptions.bClothingEnabled = Object->GetPrivate()->IsClothingEnabled();
 	CompilerOptions.b16BitBoneWeightsEnabled = Object->GetPrivate()->Is16BitBoneWeightsEnabled();
 	CompilerOptions.bSkinWeightProfilesEnabled = Object->GetPrivate()->IsAltSkinWeightProfilesEnabled();
 	CompilerOptions.bPhysicsAssetMergeEnabled = Object->GetPrivate()->IsPhysicsAssetMergeEnabled();
 	CompilerOptions.bAnimBpPhysicsManipulationEnabled = Object->GetPrivate()->IsEnabledAnimBpPhysicsAssetsManipulation();
+	CompilerOptions.bUseLegacyLayouts = Object->GetPrivate()->ShouldUseLegacyLayouts();
 	
 	CompilationContext = MakeShared<FMutableCompilationContext>(Object, SharedThis(this), CompilerOptions);
 	FMutableGraphGenerationContext GenerationContext(CompilationContext);
@@ -1656,14 +1593,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> FCustomizableObjectCompile
 		OutCompilerReferencedTextures.Add(Tex);
 	}
 
-	// Pass out the referenced meshes
-	OutRuntimeReferencedMeshes.Empty();
-	for (const TPair<FMutableSourceMeshData, FMutableGraphGenerationContext::FGeneratedReferencedMesh>& Pair : GenerationContext.RuntimeReferencedMeshMap)
-	{
-		check(Pair.Value.ID == OutRuntimeReferencedMeshes.Num());
-		OutRuntimeReferencedMeshes.Add(Pair.Key.Mesh);
-	}
-
 	OutCompilerReferencedMeshes.Empty();
 	for (const TPair<FMutableSourceMeshData, FMutableGraphGenerationContext::FGeneratedReferencedMesh>& Pair : GenerationContext.CompileTimeMeshMap)
 	{
@@ -1689,7 +1618,7 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 	// At this point it is assumed that all data goes into a single file.
 	if (Model)
 	{
-		const int32 NumStreamingFiles = Model->GetRomCount();
+		const int32 NumStreamingFiles = Model->GetProgram().GetRomCount();
 
 		TMap<uint32, FMutableStreamableBlock>& ModelStreamables = PlatformData->ModelStreamableBulkData->ModelStreamables;
 		ModelStreamables.Empty(NumStreamingFiles);
@@ -1697,148 +1626,42 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 		uint64 Offset = 0;
 		for (int32 FileIndex = 0; FileIndex < NumStreamingFiles; ++FileIndex)
 		{
-			const uint32 ResourceSize = Model->GetRomSize(FileIndex);
-			EMutableFileFlags Flags = Model->IsRomHighRes(FileIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
+			const uint32 ResourceSize = Model->GetProgram().GetRomSize(FileIndex);
+			EMutableFileFlags Flags = Model->GetProgram().IsRomHighRes(FileIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
 			ModelStreamables.Add(FileIndex, FMutableStreamableBlock{ .FileId = 0, .Flags = uint16(Flags), .Offset = Offset });
 			Offset += ResourceSize;
 		}
+	}
+	else
+	{
+		CompilerLog(LOCTEXT("NoModel", "Unable to generate Model"), nullptr, EMessageSeverity::Error);
 	}
 
 	// Second part of model resources can be filled now.
 	{
 		TObjectPtr<UModelResources> ModelResources = PlatformData->ModelResources.Get();
 
-		ModelResources->Skeletons = MoveTemp(CompilationContext->ReferencedSkeletons);
+		ModelResources->PassthroughObjects = MoveTemp(CompilationContext->PassthroughObjectFactory.GetAll());
+		ModelResources->DuplicateObjects = MoveTemp(CompilationContext->PassthroughObjectFactory.GetDuplicate());
 
-		ModelResources->PhysicsAssets = MoveTemp(CompilationContext->PhysicsAssets);
+		ModelResources->ExternalOperations = MoveTemp(CompileTask->ExternalOperations);
+
+		for (TPair<UE::Mutable::Private::FOperation::ADDRESS, FInstancedStruct> ExternalOperation : ModelResources->ExternalOperations)
+		{
+			const uint32 Version = ExternalOperation.Value.GetPtr<UE::Mutable::FExternalOperation>()->GetVersion();
+			ModelResources->ExternalOperationVersions.Add(ExternalOperation.Value.GetScriptStruct(), Version);
+		}
+		
 		ModelResources->AnimBpOverridePhysiscAssetsInfo = MoveTemp(CompilationContext->AnimBpOverridePhysicsAssetsInfo);
 		
-		ModelResources->Sockets = MoveTemp(CompilationContext->Sockets);
-
-		const int32 NumBones = CompilationContext->UniqueBoneNames.Num() + CompilationContext->RemappedBoneNames.Num();
-		ModelResources->BoneNamesMap.Reserve(NumBones);
-
-		for (auto& It : CompilationContext->UniqueBoneNames)
-		{
-			ModelResources->BoneNamesMap.Add(It.Value, It.Key.Id);
-		}
-
-		for (auto& It : CompilationContext->RemappedBoneNames)
-		{
-			ModelResources->BoneNamesMap.Add(It.Key, It.Value.Id);
-		}
-
-		ModelResources->SkinWeightProfilesInfo = MoveTemp(CompilationContext->SkinWeightProfilesInfo);
-
-		ModelResources->StreamedResourceDataEditor = MoveTemp(CompilationContext->StreamedResourceData);
-
 		TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData = PlatformData->ModelStreamableBulkData;
-		ModelStreamableBulkData->RealTimeMorphStreamables.Empty(32);
-
-		uint64 RealTimeMorphDataOffsetInBytes = 0;
-		for (TPair<uint32, FRealTimeMorphMeshData>& MeshData : CompilationContext->RealTimeMorphTargetPerMeshData)
-		{
-			const uint32 DataSizeInBytes = (uint32)MeshData.Value.Data.Num() * sizeof(FMorphTargetVertexData);
-			FRealTimeMorphStreamable& ResourceMeshData = ModelStreamableBulkData->RealTimeMorphStreamables.FindOrAdd(MeshData.Key);
-
-			check(ResourceMeshData.NameResolutionMap.IsEmpty());
-			check(ResourceMeshData.Size == 0);
-
-			ResourceMeshData.NameResolutionMap = MeshData.Value.NameResolutionMap;
-			ResourceMeshData.Size = DataSizeInBytes;
-			EMutableFileFlags Flags = EMutableFileFlags::None;
-			ResourceMeshData.Block = FMutableStreamableBlock{ .FileId = uint32(0), .Flags = uint16(Flags), .Offset = RealTimeMorphDataOffsetInBytes };
-			ResourceMeshData.SourceId = MeshData.Value.SourceId;
-
-			RealTimeMorphDataOffsetInBytes += DataSizeInBytes;
-
-			PlatformData->MorphStreamableData.Set(
-				MeshData.Key,
-				reinterpret_cast<uint8*>(MeshData.Value.Data.GetData()),
-				DataSizeInBytes);
-
-			MeshData.Value.Data.Empty();
-		}
-
-		ModelStreamableBulkData->ClothingStreamables.Empty(32);
-
-		uint64 ClothingDataOffsetInBytes = 0;
-		for (TPair<uint32, FClothingMeshDataSource>& MeshData : CompilationContext->ClothingPerMeshData)
-		{
-			const uint32 DataSizeInBytes = (uint32)MeshData.Value.Data.Num() * sizeof(FCustomizableObjectMeshToMeshVertData);
-			FClothingStreamable& ResourceMeshData = ModelStreamableBulkData->ClothingStreamables.FindOrAdd(MeshData.Key);
-
-			check(ResourceMeshData.ClothingAssetIndex == INDEX_NONE);
-			check(ResourceMeshData.ClothingAssetLOD == INDEX_NONE);
-			check(ResourceMeshData.Size == 0);
-
-			ResourceMeshData.ClothingAssetIndex = MeshData.Value.ClothingAssetIndex;
-			ResourceMeshData.ClothingAssetLOD = MeshData.Value.ClothingAssetLOD;
-			ResourceMeshData.PhysicsAssetIndex = MeshData.Value.PhysicsAssetIndex;
-			ResourceMeshData.Size = DataSizeInBytes;
-			EMutableFileFlags Flags = EMutableFileFlags::None;
-			ResourceMeshData.Block = FMutableStreamableBlock{ .FileId = uint32(0), .Flags = uint16(Flags), .Offset = ClothingDataOffsetInBytes };
-			ResourceMeshData.SourceId = MeshData.Value.SourceId;
-
-			ClothingDataOffsetInBytes += DataSizeInBytes;
-
-			PlatformData->ClothingStreamableData.Set(
-				MeshData.Key,
-				reinterpret_cast<uint8*>(MeshData.Value.Data.GetData()),
-				DataSizeInBytes);
-
-			MeshData.Value.Data.Empty();
-		}
-
-		ModelResources->ClothingAssetsData = MoveTemp(CompilationContext->ClothingAssetsData);
-
-		// A clothing backend, e.g. Chaos cloth, can use 2 config files, one owned by the asset, and another that is shared 
-		// among all assets in a SkeletalMesh. When merging different assets in a skeletalmesh we need to make sure only one of 
-		// the shared is used. In that case we will keep the first visited of a type and will be stored separated from the asset.
-		// TODO: Shared configs, which typically controls the quality of the simulation (iterations, etc), probably should be specified 
-		// somewhere else to give more control with which config ends up used. 
-		auto IsSharedConfigData = [](const FCustomizableObjectClothConfigData& ConfigData) -> bool
-			{
-				const UClass* ConfigClass = FindObject<UClass>(nullptr, *ConfigData.ClassPath);
-				return ConfigClass ? static_cast<bool>(Cast<UClothSharedConfigCommon>(ConfigClass->GetDefaultObject())) : false;
-			};
-
-		// Find shared configs to be used (One of each type) 
-		for (FCustomizableObjectClothingAssetData& ClothingAssetData : ModelResources->ClothingAssetsData)
-		{
-			for (FCustomizableObjectClothConfigData& ClothConfigData : ClothingAssetData.ConfigsData)
-			{
-				if (IsSharedConfigData(ClothConfigData))
-				{
-					FCustomizableObjectClothConfigData* FoundConfig = ModelResources->ClothSharedConfigsData.FindByPredicate(
-						[Name = ClothConfigData.ConfigName](const FCustomizableObjectClothConfigData& Other)
-						{
-							return Name == Other.ConfigName;
-						});
-
-					if (!FoundConfig)
-					{
-						ModelResources->ClothSharedConfigsData.AddDefaulted_GetRef() = ClothConfigData;
-					}
-				}
-			}
-		}
-
-		// Remove shared configs
-		for (FCustomizableObjectClothingAssetData& ClothingAssetData : ModelResources->ClothingAssetsData)
-		{
-			ClothingAssetData.ConfigsData.RemoveAllSwap(IsSharedConfigData);
-		}
-
-		ModelResources->SurfaceMetadata = MoveTemp(CompilationContext->SurfaceMetadata);
-		ModelResources->MeshMetadata = MoveTemp(CompilationContext->MeshMetadata);
 	}
 
 	// Order matters
 	CompileThread.Reset();
 	CompileTask.Reset();
 
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Finishing Compilation task for CO [%s]."), FPlatformTime::Seconds(), *CurrentObject->GetName());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] Finishing Compilation task for CO [%ls].", FPlatformTime::Seconds(), *CurrentObject->GetName());
 	TRACE_END_REGION(UE_MUTABLE_COMPILE_REGION);
 
 	// Create SaveDD task
@@ -1865,15 +1688,13 @@ void FCustomizableObjectCompiler::FinishSavingDerivedDataTask()
 
 		UE::Mutable::Private::FMutableCachedPlatformData& Data = CurrentObject->GetPrivate()->CachedPlatformsData.Add(PlatformName);
 		Data = MoveTemp(*PlatformData.Get());
-
-		Data.ModelResources->InitCookData(*CurrentObject);
 	}
 
 	// Order matters
 	SaveDDThread.Reset();
 	SaveDDTask.Reset();
 
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Finished Saving Derived Data task for CO [%s]."), FPlatformTime::Seconds(), *CurrentObject->GetName());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] Finished Saving Derived Data task for CO [%ls].", FPlatformTime::Seconds(), *CurrentObject->GetName());
 
 	TRACE_END_REGION(UE_MUTABLE_SAVEDD_REGION);
 }
@@ -1900,7 +1721,7 @@ void FCustomizableObjectCompiler::ForceFinishCompilation()
 		CompileThread.Reset();
 		CompileTask.Reset();
 
-		UE_LOG(LogMutable, Verbose, TEXT("Force Finish Compilation task for Object."));
+		UE_LOGF(LogMutable, Verbose, "Force Finish Compilation task for Object.");
 		TRACE_END_REGION(UE_MUTABLE_COMPILE_REGION);
 	}
 
@@ -1912,7 +1733,7 @@ void FCustomizableObjectCompiler::ForceFinishCompilation()
 		SaveDDThread.Reset();
 		SaveDDTask.Reset();
 
-		UE_LOG(LogMutable, Verbose, TEXT("Forced Finish Saving Derived Data task."));
+		UE_LOGF(LogMutable, Verbose, "Forced Finish Saving Derived Data task.");
 		TRACE_END_REGION(UE_MUTABLE_SAVEDD_REGION);
 	}
 
@@ -1938,6 +1759,7 @@ void FCustomizableObjectCompiler::AddCompileNotification(const FText& Compilatio
 	.Notification(!CurrentRequest->bSilentCompilation)
 	.CustomNotification()
 	.FixNotification()
+	.CustomizableObject(CurrentObject)
 	.Log();
 }
 
@@ -1985,6 +1807,7 @@ void FCustomizableObjectCompiler::NotifyCompilationErrors() const
 	.Severity(Severity)
 	.Notification(!CurrentRequest->bSilentCompilation || !NoWarningsOrErrors)
 	.CustomNotification()
+	.CustomizableObject(CurrentObject)
 	.Log();
 }
 
@@ -1994,11 +1817,12 @@ void FCustomizableObjectCompiler::CompilerLog(const FText& Message, const TArray
 	if (CompilationLogsContainer.AddMessage(Message, Context, MessageSeverity, SpamBin)) // Cache the message for later reference
 	{
 		FCustomizableObjectEditorLogger::CreateLog(Message)
-			.Severity(MessageSeverity)
-			.Context(Context)
-			.BaseObject(bAddBaseObjectInfo)
-			.SpamBin(SpamBin)
-			.Log();
+		.Severity(MessageSeverity)
+		.Context(Context)
+		.BaseObject(bAddBaseObjectInfo)
+		.SpamBin(SpamBin)
+		.CustomizableObject(CurrentRequest ? CurrentRequest->GetCustomizableObject() : nullptr)
+		.Log(); 
 	}
 }
 
@@ -2018,25 +1842,24 @@ void FCustomizableObjectCompiler::UpdateCompilerLogData()
 {
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.RegisterLogListing(FName("Mutable"), LOCTEXT("MutableLog", "Mutable"));
-	const TArray<FCustomizableObjectCompileRunnable::FError>& ArrayCompileErrors = CompileTask->GetArrayErrors();
 
 	const FText ObjectName = CurrentObject ? FText::FromString(CurrentObject->GetName()) : LOCTEXT("Unknown Object", "Unknown Object");
 
+	const TArray<FCustomizableObjectCompileRunnable::FError>& ArrayCompileErrors = CompileTask->GetArrayErrors();
 	for (const FCustomizableObjectCompileRunnable::FError& CompileError : ArrayCompileErrors)
 	{
 		TArray<const UObject*> ObjectArray;
-		if (CompileError.Context)
+		ObjectArray.Reserve(CompileError.Contexts.Num());
+		for (const void* Context : CompileError.Contexts)
 		{
-			ObjectArray.Add(CompileError.Context);
-		}
-		if (CompileError.Context2)
-		{
-			ObjectArray.Add(CompileError.Context2);
+			ObjectArray.Add(static_cast<const UObject*>(Context));
 		}
 
-		if (CompileError.Context && CompileError.AttachedData)
+		const UObject* CompileErrorContext = ObjectArray.IsValidIndex(0) ? ObjectArray[0] : nullptr; 
+		
+		if (CompileErrorContext && CompileError.AttachedData)
 		{
-			if (const UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(CompileError.Context))
+			if (const UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(CompileErrorContext))
 			{
 				UCustomizableObjectNode::FAttachedErrorDataView ErrorDataView;
 				ErrorDataView.UnassignedUVs = { CompileError.AttachedData->UnassignedUVs.GetData(),

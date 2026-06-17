@@ -9,6 +9,10 @@
 #include "TexturePagePool.h"
 #include "VirtualTextureShared.h"
 #include "VirtualTexturing.h"
+#include "RenderGraphFwd.h"
+#include "RHIFwd.h"
+#include "RenderResource.h"
+#include "RenderUtils.h"
 
 class FRDGExternalAccessQueue;
 

@@ -30,7 +30,7 @@ public:
 
 	virtual bool IsTickable() const override
 	{
-		return !(IsGarbageCollecting() || GIsSavingPackage || ImportQueue.IsEmpty());
+		return !(IsGarbageCollecting() || UE::IsSavingPackage() || ImportQueue.IsEmpty());
 	}
 
 	virtual void Tick(float DeltaTime) override

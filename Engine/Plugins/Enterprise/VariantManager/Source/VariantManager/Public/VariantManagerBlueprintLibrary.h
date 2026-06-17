@@ -17,6 +17,17 @@ class UVariantSet;
 class UVariant;
 class UPropertyValue;
 
+UENUM(BlueprintType)
+enum class EVariantFunctionCallerSignature : uint8
+{
+	Static,
+	NoParameters,
+	OneParameter,
+	OneParameterWithArgs,
+	FourParameters,
+	FourParametersWithArgs
+};
+
 /**
 * Library of functions that can be used by the Python API to trigger VariantManager operations
 */
@@ -24,6 +35,9 @@ UCLASS(meta=(ScriptName="VariantManagerLibrary"))
 class UVariantManagerBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_UCLASS_BODY()
+
+	// Gets or initializes and returns Variant Manager
+	static FVariantManager& GetVariantManager();
 
 public:
 
@@ -71,6 +85,8 @@ public:
 	UFUNCTION(BlueprintCallable, meta=(ScriptMethod), Category="VariantManager")
 	static void DeleteDependency(UVariant* Variant, int32 Index);
 
+	UFUNCTION(BlueprintCallable, meta=(ScriptMethod), Category="VariantManager")
+	static TArray<FVariantDependency> GetDependencies(UVariant* Variant);
 
 
 	// Get functions are the ones exposed directly on the VariantSet/Variant types
@@ -211,6 +227,30 @@ public:
 
 	UFUNCTION(BlueprintCallable, meta=(ScriptMethod), Category = "VariantManager|PropertyAccessors")
 	static FIntPoint GetValueIntPoint(UPropertyValue* Property);
+
+	UFUNCTION(BlueprintCallable, meta=(ScriptMethod), Category = "VariantManager|FunctionCallers")
+	static UBlueprint* GetOrCreateDirectorBlueprint(UVariant* Variant);
+
+	UFUNCTION(BlueprintCallable, meta=(ScriptMethod), Category = "VariantManager|FunctionCallers")
+	static TArray<FName> GetFunctionCallerNames(UVariant* Variant, AActor* Actor);
+
+	UFUNCTION(BlueprintCallable, meta=(ScriptMethod), Category = "VariantManager|FunctionCallers")
+	static bool GetFunctionCallerArguments(UVariant* Variant, AActor* Actor, FName FunctionName, TMap<FName, FString>& Arguments);
+
+	UFUNCTION(BlueprintCallable, meta=(ScriptMethod), Category = "VariantManager|FunctionCallers")
+	static bool CreateFunctionCaller(UVariant* Variant, AActor* Actor, FName FunctionName, EVariantFunctionCallerSignature Signature);
+
+	UFUNCTION(BlueprintCallable, meta=(ScriptMethod), Category = "VariantManager|FunctionCallers")
+	static bool AddFunctionCaller(UVariant* Variant, AActor* Actor, FName FunctionName);
+
+	UFUNCTION(BlueprintCallable, meta=(ScriptMethod), Category = "VariantManager|FunctionCallers")
+	static bool UpdateFunctionCallerArguments(UVariant* Variant, AActor* Actor, FName FunctionName, const TMap<FName, FString>& Arguments);
+
+	UFUNCTION(BlueprintCallable, meta=(ScriptMethod), Category = "VariantManager|FunctionCallers")
+	static bool RemoveFunctionCaller(UVariant* Variant, AActor* Actor, FName FunctionName);
+
+private:
+	static bool CheckTheFunctionSignature(UVariant* Variant, AActor* BoundActor, FName FunctionName, EVariantFunctionCallerSignature Signature);
 
 private:
 	static TUniquePtr<FVariantManager> VariantManager;

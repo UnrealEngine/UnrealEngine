@@ -13,12 +13,6 @@ class FWorldPartitionActorDesc;
 
 struct FActorDescContainerInitParams
 {
-	UE_DEPRECATED(5.4, "Use constructor with no UWorld param instead")
-	FActorDescContainerInitParams(UWorld* InWorld, FName InPackageName)
-		: PackageName(InPackageName)
-		, ContainerName(InPackageName.ToString())
-	{}
-
 	FActorDescContainerInitParams(FName InPackageName)
 		: PackageName(InPackageName)
 		, ContainerName(InPackageName.ToString())
@@ -40,6 +34,9 @@ struct FActorDescContainerInitParams
 
 	/** If the container should bind to editor events */
 	bool bShouldRegisterEditorDeletages = true;
+	
+	/** Whether non-external actors should be gathered */
+	bool bShouldGatherInternalActors = true;
 
 	/** The associated External Data Layer Asset */
 	const UExternalDataLayerAsset* ExternalDataLayerAsset = nullptr;

@@ -75,6 +75,7 @@ void FUEWorkManagerNativeWrapper::FJavaClassInfo::Initialize()
 			{
 				JavaInterface_Method_CreateWorkRequestParameters = FJavaWrapper::FindStaticMethod(Env, UEWorkManagerJavaInterfaceClass, "AndroidThunkJava_CreateWorkRequestParameters", "()Lcom/epicgames/unreal/workmanager/UEWorkManagerJavaInterface$FWorkRequestParametersJavaInterface;", bIsOptional);
 				JavaInterface_Method_RegisterWork = FJavaWrapper::FindStaticMethod(Env, UEWorkManagerJavaInterfaceClass, "AndroidThunkJava_RegisterWork", "(Landroid/content/Context;Ljava/lang/String;Lcom/epicgames/unreal/workmanager/UEWorkManagerJavaInterface$FWorkRequestParametersJavaInterface;)Z", bIsOptional);
+				JavaInterface_Method_IsWorkActive = FJavaWrapper::FindStaticMethod(Env, UEWorkManagerJavaInterfaceClass, "AndroidThunkJava_IsWorkActive", "(Landroid/content/Context;Ljava/lang/String;)Z", bIsOptional);
 				JavaInterface_Method_CancelWork = FJavaWrapper::FindStaticMethod(Env, UEWorkManagerJavaInterfaceClass, "AndroidThunkJava_CancelWork", "(Landroid/content/Context;Ljava/lang/String;)V", bIsOptional);
 			}
 		}
@@ -343,6 +344,24 @@ bool FUEWorkManagerNativeWrapper::ScheduleBackgroundWork(FString UniqueWorkName,
 	return bWasSuccess;
 }
 
+TOptional<bool> FUEWorkManagerNativeWrapper::CheckIfBackgroundWorkerIsRunning(FString UniqueWorkName)
+{
+	TOptional<bool> bIsActive;
+
+	JNIEnv* Env = FAndroidApplication::GetJavaEnv();
+	if (ensureAlwaysMsgf(Env, TEXT("Invalid JNIEnv!")))
+	{
+		FUEWorkManagerNativeWrapper::JavaInfo.Initialize();
+
+		FScopedJavaObject<jobject> JavaAppContext = NewScopedJavaObject(Env, FJavaWrapper::CallObjectMethod(Env, FAndroidApplication::GetGameActivityThis(), JavaInfo.GetApplicationContextMethod));
+		FScopedJavaObject<jstring> JavaWorkName = FJavaHelper::ToJavaString(Env, UniqueWorkName);
+
+		bIsActive = (bool)Env->CallStaticBooleanMethod(FUEWorkManagerNativeWrapper::JavaInfo.UEWorkManagerJavaInterfaceClass, JavaInfo.JavaInterface_Method_IsWorkActive, *JavaAppContext, *JavaWorkName);
+	}
+
+	return bIsActive;
+}
+
 void FUEWorkManagerNativeWrapper::CancelBackgroundWork(FString UniqueWorkName)
 {
 	JNIEnv* Env = FAndroidApplication::GetJavaEnv();
@@ -436,7 +455,7 @@ void JNICALL UE::Jni::WorkManager::FUEWorker::nativeAndroidBackgroundServicesOnW
 {
 	FString UEWorkID = FJavaHelper::FStringFromParam(jenv, WorkID);
 	
-	UE_LOG(LogEngine, Display, TEXT("AndroidBackgroundServices called OnWorkerStart for %s"), *UEWorkID);
+	UE_LOGF(LogEngine, Display, "AndroidBackgroundServices called OnWorkerStart for %ls", *UEWorkID);
 	FAndroidBackgroundServicesDelegates::AndroidBackgroundServices_OnWorkerStart.Broadcast(UEWorkID, thiz);
 
 }
@@ -445,7 +464,7 @@ void JNICALL UE::Jni::WorkManager::FUEWorker::nativeAndroidBackgroundServicesOnW
 {
 	FString UEWorkID = FJavaHelper::FStringFromParam(jenv, WorkID);
 
-	UE_LOG(LogEngine, Display, TEXT("AndroidBackgroundServices called OnWorkerStop for %s"), *UEWorkID);
+	UE_LOGF(LogEngine, Display, "AndroidBackgroundServices called OnWorkerStop for %ls", *UEWorkID);
 	FAndroidBackgroundServicesDelegates::AndroidBackgroundServices_OnWorkerStop.Broadcast(UEWorkID, thiz);
 }
 

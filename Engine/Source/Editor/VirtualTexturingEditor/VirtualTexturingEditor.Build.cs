@@ -2,12 +2,14 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class VirtualTexturingEditor : ModuleRules
 {
 	public VirtualTexturingEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"AssetDefinition",
 				"AppFramework",
 				"AssetRegistry",
 				"ContentBrowser",
@@ -26,6 +28,7 @@ public class VirtualTexturingEditor : ModuleRules
 				"RHI",
 				"Slate",
 				"SlateCore",
+				"ToolMenus",
 				"UnrealEd",
 			}
 		);

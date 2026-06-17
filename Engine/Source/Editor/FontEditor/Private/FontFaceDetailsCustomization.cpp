@@ -42,6 +42,10 @@
 
 #define LOCTEXT_NAMESPACE "FontFaceDetailsCustomization"
 
+namespace Private
+{
+	static const FString FileTypes = TEXT("All Font Files (*.ttf, *.ttc, *.otf, *.otc)|*.ttf;*.ttc;*.otf;*.otc|TrueType fonts (*.ttf, *.ttc)|*.ttf;*.ttc|OpenType fonts (*.otf, *.otc)|*.otf;*.otc");
+}
 void FFontFaceDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	DetailBuilder.GetObjectsBeingCustomized(ObjectsBeingEdited);
@@ -92,6 +96,24 @@ void FFontFaceDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& Detai
 						.Text(FEditorFontGlyphs::Folder_Open)
 					]
 				]
+				+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SButton)
+							.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+							.ToolTipText(LOCTEXT("FontFileExportFontToolTip", "Export the font file to this computer"))
+							.OnClicked(this, &FFontFaceDetailsCustomization::OnExportFont)
+							.ContentPadding(2.0f)
+							.ForegroundColor(FSlateColor::UseForeground())
+							.IsFocusable(false)
+							[
+								SNew(STextBlock)
+									.Font(FAppStyle::Get().GetFontStyle("FontAwesome.10"))
+									.Text(FEditorFontGlyphs::File)
+							]
+					]
 			];
 	}
 
@@ -180,12 +202,49 @@ FReply FFontFaceDetailsCustomization::OnBrowseFontPath()
 			LOCTEXT("FontPickerTitle", "Choose a font file...").ToString(),
 			DefaultPath,
 			TEXT(""),
-			TEXT("All Font Files (*.ttf, *.ttc, *.otf, *.otc)|*.ttf;*.ttc;*.otf;*.otc|TrueType fonts (*.ttf, *.ttc)|*.ttf;*.ttc|OpenType fonts (*.otf, *.otc)|*.otf;*.otc"),
+			Private::FileTypes,
 			EFileDialogFlags::None,
 			OutFiles
 			))
 		{
 			OnFontPathPicked(OutFiles[0]);
+		}
+	}
+
+	return FReply::Handled();
+}
+
+FReply FFontFaceDetailsCustomization::OnExportFont()
+{
+	IDesktopPlatform* const DesktopPlatform = FDesktopPlatformModule::Get();
+	if (DesktopPlatform)
+	{
+		const void* ParentWindowWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
+
+		for (const TWeakObjectPtr<UObject>& ObjectBeingEdited : ObjectsBeingEdited)
+		{
+			UFontFace* FontFace = Cast<UFontFace>(ObjectBeingEdited.Get());
+			if (FontFace)
+			{
+				const FString CurrentFilename = FPaths::GetBaseFilename(FontFace->SourceFilename);
+				const FText Title = FText::Format(LOCTEXT("FontFace_ExportFontFileDialogTitle", "Export font '{0}'..."), FText::FromString(CurrentFilename));
+
+				TArray<FString> OutFilenames;
+				DesktopPlatform->SaveFileDialog(
+					ParentWindowWindowHandle,
+					Title.ToString(),
+					(FontFace->SourceFilename.IsEmpty()) ? TEXT("") : FPaths::GetPath(FontFace->SourceFilename),
+					(CurrentFilename.IsEmpty()) ? TEXT("") : CurrentFilename + TEXT(".ttf"),
+					Private::FileTypes,
+					EFileDialogFlags::None,
+					OutFilenames
+				);
+
+				if (!OutFilenames.IsEmpty())
+				{
+					FFileHelper::SaveArrayToFile(FontFace->FontFaceData.Get().GetData(), *OutFilenames[0]);
+				}
+			}
 		}
 	}
 

@@ -136,7 +136,7 @@ void UDestructibleComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTrans
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if( !MeshScale3D.IsUniform() )
 	{
-		UE_LOG(LogPhysics, Log, TEXT("UDestructibleComponent::SendPhysicsTransform : Non-uniform scale factor (%s) can cause physics to mismatch for %s  SkelMesh: %s"), *MeshScale3D.ToString(), *GetFullName(), GetSkinnedAsset() ? *GetSkinnedAsset()->GetFullName() : TEXT("NULL"));
+		UE_LOGF(LogPhysics, Log, "UDestructibleComponent::SendPhysicsTransform : Non-uniform scale factor (%ls) can cause physics to mismatch for %ls  SkelMesh: %ls", *MeshScale3D.ToString(), *GetFullName(), GetSkinnedAsset() ? *GetSkinnedAsset()->GetFullName() : TEXT("NULL"));
 	}
 #endif
 }
@@ -266,7 +266,7 @@ void UDestructibleComponent::SetSkeletalMesh(USkeletalMesh* InSkelMesh, bool bRe
 	if(InSkelMesh != NULL && !InSkelMesh->IsA(UDestructibleMesh::StaticClass()))
 	{
 		// Issue warning and do nothing if this is not actually a UDestructibleMesh
-		UE_LOG(LogPhysics, Log, TEXT("UDestructibleComponent::SetSkeletalMesh(): Passed-in USkeletalMesh (%s) must be a UDestructibleMesh.  SkeletalMesh not set."), *InSkelMesh->GetPathName() );
+		UE_LOGF(LogPhysics, Log, "UDestructibleComponent::SetSkeletalMesh(): Passed-in USkeletalMesh (%ls) must be a UDestructibleMesh.  SkeletalMesh not set.", *InSkelMesh->GetPathName() );
 		return;
 	}
 
@@ -387,7 +387,7 @@ void UDestructibleComponent::BeginPlay()
 
 #if WITH_DESTRUCTIBLE_DEPRECATION
 	// Deprecation message as of UE5.1
-	UE_LOG(LogDestructible, Warning, TEXT("(%s): DestructibleComponent is deprecated. Destruction is now supported by UGeometryCollection. Please update your assets before upgrading to the next release."), *GetPathName());
+	UE_LOGF(LogDestructible, Warning, "(%ls): DestructibleComponent is deprecated. Destruction is now supported by UGeometryCollection. Please update your assets before upgrading to the next release.", *GetPathName());
 #endif
 }
 

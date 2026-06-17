@@ -19,7 +19,7 @@ struct FDebugCameraControllerSettingsViewModeIndex
 	FDebugCameraControllerSettingsViewModeIndex() { ViewModeIndex = VMI_BrushWireframe; }
 	FDebugCameraControllerSettingsViewModeIndex(EViewModeIndex InViewModeIndex) : ViewModeIndex(InViewModeIndex) {}
 
-	virtual ~FDebugCameraControllerSettingsViewModeIndex() { }
+	virtual ~FDebugCameraControllerSettingsViewModeIndex() = default;
 
 	UPROPERTY(EditAnywhere, Category = General, meta = (DisplayName = "Cycle View Mode"))
 	TEnumAsByte<EViewModeIndex> ViewModeIndex;

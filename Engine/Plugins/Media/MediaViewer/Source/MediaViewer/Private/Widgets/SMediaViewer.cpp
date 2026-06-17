@@ -27,6 +27,8 @@
 #include "MediaViewerUtils.h"
 #include "Misc/MessageDialog.h"
 #include "PackageTools.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "Sidebar/ISidebarDrawerContent.h"
 #include "Sidebar/SSidebar.h"
 #include "Sidebar/SSidebarContainer.h"
 #include "TextureResource.h"
@@ -45,10 +47,57 @@
 
 #define LOCTEXT_NAMESPACE "SMediaViewer"
 
-extern ENGINE_API UEngine* GEngine;
-
 namespace UE::MediaViewer::Private
 {
+
+static const FLazyName DrawerId = "Library";
+
+class FLibraryDrawerConfig : public ISidebarDrawerContent
+{
+public:
+	FLibraryDrawerConfig(TSharedRef<SMediaViewerLibraryPrivate> InLibraryWidget)
+		: LibraryWidget(InLibraryWidget)
+	{
+	}
+
+	virtual FName GetUniqueId() const override
+	{
+		return DrawerId;
+	}
+
+	virtual FName GetSectionId() const
+	{
+		return DrawerId;
+	}
+
+	virtual FText GetSectionDisplayText() const
+	{
+		return LOCTEXT("Library", "Library");
+	}
+
+	virtual bool ShouldShowSection() const
+	{
+		return true;
+	}
+
+	virtual TOptional<float> GetSectionFillHeight() const
+	{
+		return 1.f;
+	}
+
+	virtual int32 GetSortOrder() const
+	{
+		return 0;
+	}
+
+	virtual TSharedRef<SWidget> CreateContentWidget()
+	{
+		return LibraryWidget;
+	}
+
+private:
+	TSharedRef<SMediaViewerLibraryPrivate> LibraryWidget;
+};
 
 const FSlateColorBrush SMediaViewer::BackgroundColorBrush(FLinearColor::Black);
 
@@ -78,6 +127,10 @@ void SMediaViewer::PrivateRegisterAttributes(FSlateAttributeDescriptor::FInitial
 void SMediaViewer::Construct(const FArguments& InArgs, const TSharedRef<SMediaViewerTab>& InTab, const FMediaViewerArgs& InMediaViewerArgs,
 	const TSharedRef<FMediaImageViewer>& InImageViewerFirst, const TSharedRef<FMediaImageViewer>& InImageViewerSecond)
 {
+	// Warm shader caches now so the editor isn't stalled the first time we render with
+	// these materials in user-facing paths. No-op after the first call.
+	UE::MediaViewer::Private::FMediaViewerUtils::PreloadMaterialAssets();
+
 	MediaViewerArgs = InMediaViewerArgs;
 	Tab = InTab;
 	ImageViewers[static_cast<int32>(EMediaImageViewerPosition::First)] = InImageViewerFirst;
@@ -146,17 +199,15 @@ void SMediaViewer::Construct(const FArguments& InArgs, const TSharedRef<SMediaVi
 
 	SidebarContainer->RebuildSidebar(Sidebar, SidebarState);
 
-	const FName DrawerId = "Library";
-
 	FSidebarDrawerConfig LibraryDrawerConfig;
 	LibraryDrawerConfig.UniqueId = DrawerId;
 	LibraryDrawerConfig.ButtonText = LOCTEXT("Library", "Library");
 	LibraryDrawerConfig.ToolTipText = LOCTEXT("LibraryTooltip", "Open the Library side bar.");
 	LibraryDrawerConfig.Icon = FAppStyle::GetBrush("Icons.FolderOpen");
-	LibraryDrawerConfig.InitialState = SidebarState.FindOrAddDrawerState(DrawerId);
-	LibraryDrawerConfig.OverrideContentWidget = Library;
+	LibraryDrawerConfig.InitialState = SidebarState.FindOrAddDrawerState(DrawerId.Resolve());
 
 	Sidebar->RegisterDrawer(MoveTemp(LibraryDrawerConfig));
+	Sidebar->RegisterDrawerSection(DrawerId, MakeShared<FLibraryDrawerConfig>(Library.ToSharedRef()));
 
 	ChildSlot
 	[
@@ -251,6 +302,21 @@ void SMediaViewer::BindCommands()
 	);
 
 	CommandList->MapAction(Commands.OpenNewTab, FExecuteAction::CreateSP(this, &SMediaViewer::OpenNewTab));
+
+	CommandList->MapAction(
+		Commands.MirrorHorizonal,
+		FExecuteAction::CreateSP(this, &SMediaViewer::Mirror, EMediaImageMirrorPlane::Horizontal)
+	);
+
+	CommandList->MapAction(
+		Commands.MirrorVertical,
+		FExecuteAction::CreateSP(this, &SMediaViewer::Mirror, EMediaImageMirrorPlane::Vertical)
+	);
+
+	CommandList->MapAction(
+		Commands.MirrorDepth,
+		FExecuteAction::CreateSP(this, &SMediaViewer::Mirror, EMediaImageMirrorPlane::Depth)
+	);
 
 	auto BindBookmark = [this](const TSharedPtr<FUICommandInfo>& InOpenCommand, const TSharedPtr<FUICommandInfo>& InSaveCommand, int32 InIndex)
 		{
@@ -584,6 +650,7 @@ void SMediaViewer::CreateDelegates()
 	Delegates->MultiplyScaleAroundCursorToAll.BindSP(this, &SMediaViewer::MultiplyScaleAroundCursorToAll);
 	Delegates->SetTransformToAll.BindSP(this, &SMediaViewer::SetTransformToAll);
 	Delegates->ResetTransformToAll.BindSP(this, &SMediaViewer::ResetTransformToAll);
+	Delegates->MirrorAll.BindSP(this, &SMediaViewer::MirrorAll);
 	Delegates->GetSecondImageViewerOpacity.BindSPLambda(this, [this] { return MediaViewerSettings.SecondImageOpacity; });
 	Delegates->SetSecondImageViewerOpacity.BindSPLambda(this, [this](float InValue) { MediaViewerSettings.SecondImageOpacity = InValue; });
 	Delegates->GetABSplitterLocation.BindSPLambda(this, [this] { return MediaViewerSettings.ABSplitterLocation; });
@@ -1015,6 +1082,14 @@ void SMediaViewer::CopyTransformToAll(EMediaImageViewerPosition InPosition) cons
 	}
 }
 
+void SMediaViewer::MirrorAll(EMediaImageMirrorPlane InPlane, bool bInSet)
+{
+	for (int32 Index = 0; Index < static_cast<int32>(EMediaImageViewerPosition::COUNT); ++Index)
+	{
+		ImageViewers[Index]->SetMirrored(InPlane, bInSet);
+	}
+}
+
 TSharedPtr<FUICommandList> SMediaViewer::GetOverlayCommandList(EMediaImageViewerPosition InPosition) const
 {
 	if (TSharedPtr<SMediaImageViewerOverlay> Overlay = GetOverlay(InPosition))
@@ -1259,7 +1334,7 @@ void SMediaViewer::TakeSnapshot()
 		return;
 	}
 
-	Texture->Rename(*AssetName, Package, REN_DontCreateRedirectors | REN_DoNotDirty | REN_ForceNoResetLoaders | REN_NonTransactional);
+	Texture->Rename(*AssetName, Package, REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch | REN_NonTransactional);
 
 	FAssetRegistryModule::AssetCreated(Package);
 
@@ -1373,7 +1448,7 @@ void SMediaViewer::OpenBookmark(int32 InIndex)
 {
 	LoadBookmark(InIndex);
 
-	UE_LOG(LogMediaViewer, Log, TEXT("Bookmark %i loaded."), InIndex + 1);
+	UE_LOGF(LogMediaViewer, Log, "Bookmark %i loaded.", InIndex + 1);
 
 	const FText MessageFormat = LOCTEXT("BookmarkIndexLoaded", "[Media Viewer] Bookmark {0} loaded.");
 
@@ -1393,7 +1468,7 @@ void SMediaViewer::SaveBookmark(int32 InIndex)
 {
 	SaveBookmark(InIndex, /* Save config */ true);
 
-	UE_LOG(LogMediaViewer, Log, TEXT("Bookmark %i saved."), InIndex + 1);
+	UE_LOGF(LogMediaViewer, Log, "Bookmark %i saved.", InIndex + 1);
 
 	const FText MessageFormat = LOCTEXT("BookmarkIndexSaved", "[Media Viewer] Bookmark {0} saved.");
 
@@ -1438,6 +1513,20 @@ void SMediaViewer::OnAssetsDeleted(const TArray<UObject*>& InAssets)
 	for (UObject* Asset : InAssets)
 	{
 		OnOwnerCleanup(Asset);
+	}
+}
+
+void SMediaViewer::Mirror(EMediaImageMirrorPlane InPlane)
+{
+	const FGuid& NullImageId = FNullImageViewer::GetNullImageViewer()->GetInfo().Id;
+
+	for (int32 Index = 0; Index < static_cast<int32>(EMediaImageViewerPosition::COUNT); ++Index)
+	{
+		if (TSharedPtr<SMediaImageViewerOverlay> Overlay = GetOverlay(static_cast<EMediaImageViewerPosition>(Index)))
+		{
+			Overlay->Try_Mirror(InPlane);
+			break;
+		}
 	}
 }
 

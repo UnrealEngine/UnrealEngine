@@ -10,7 +10,7 @@ namespace BuildPatchServices
 	class IPatchDataCompactifier
 	{
 	public:
-		virtual ~IPatchDataCompactifier() {}
+		virtual ~IPatchDataCompactifier() = default;
 		virtual bool Run() = 0;
 	};
 

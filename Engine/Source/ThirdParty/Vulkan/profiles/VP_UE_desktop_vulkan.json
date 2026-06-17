@@ -41,7 +41,8 @@
 				"VK_KHR_shader_atomic_int64" : 1,
 				"VK_EXT_shader_image_atomic_int64": 1,
 				"VK_KHR_synchronization2": 1,
-				"VK_KHR_timeline_semaphore": 1
+				"VK_KHR_timeline_semaphore": 1,
+				"VK_KHR_push_descriptor": 1
 			},
 			
             "features": {
@@ -69,8 +70,7 @@
                 },
 				"VkPhysicalDeviceMeshShaderFeaturesEXT": {
                     "meshShader": true,
-                    "taskShader": true,
-                    "multiviewMeshShader": true
+                    "taskShader": true
                 },				
 				"VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT": {
 					"mutableDescriptorType": true
@@ -98,23 +98,15 @@
             "properties": {
                 "VkPhysicalDeviceProperties": {
                     "limits": {
-                        "maxBoundDescriptorSets": 9,
+                        "maxBoundDescriptorSets": 4,
                         "timestampComputeAndGraphics": true
 					}
                 },
 				"VkPhysicalDeviceMeshShaderPropertiesEXT": {
 					"maxMeshWorkGroupInvocations": 128
-				}
-            },
-            
-            "formats": {
-                "VK_FORMAT_R64_UINT": {
-                    "VkFormatProperties": {
-                        "optimalTilingFeatures": [
-                            "VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
-                            "VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT"
-                        ]
-                    }
+				},
+				"VkPhysicalDevicePushDescriptorProperties": {
+					"maxPushDescriptors": 32
 				}
             }
 		},

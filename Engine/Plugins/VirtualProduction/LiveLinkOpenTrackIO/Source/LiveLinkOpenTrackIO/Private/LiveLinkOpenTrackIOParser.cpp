@@ -40,7 +40,7 @@ void FLiveLinkOpenTrackIOPayload::AddBytes(uint32 InOffset, TArrayView<const uin
 	if ((PayloadBytes.Num() + InOffset + InBytes.Num()) > PayloadLimitBytes)
 	{
 		bValidPayload = false;
-		UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Payload size limit exceeded %f MB. Use OpenTrackIO.PayloadSizeLimit to adjust this limit."), PayloadSizeLimitInMb);
+		UE_LOGF(LogLiveLinkOpenTrackIO, Error, "Payload size limit exceeded %f MB. Use OpenTrackIO.PayloadSizeLimit to adjust this limit.", PayloadSizeLimitInMb);
 		return;
 	}
 	Sections.Add(FSegmentSection{ InOffset, InBytes.Num() });
@@ -457,7 +457,7 @@ static bool IsHeaderValid(TArrayView<const uint8> Bytes)
 		Identifier = ByteSwap(Identifier);
 		if (Identifier != OpenTrackIOHeaderId)
 		{
-			UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Invalid OpenTrackIO header. It was %08X instead of %08X"),
+			UE_LOGF(LogLiveLinkOpenTrackIO, Error, "Invalid OpenTrackIO header. It was %08X instead of %08X",
 				Identifier, OpenTrackIOHeaderId
 			);
 
@@ -483,7 +483,7 @@ static TOptional<FLiveLinkOpenTrackIOData> ConvertPayloadToData(const FLiveLinkO
 	}
 	else
 	{
-		UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Unsupported encoding."));
+		UE_LOGF(LogLiveLinkOpenTrackIO, Error, "Unsupported encoding.");
 	}
 
 	return Data;
@@ -514,7 +514,7 @@ static TOptional<FLiveLinkOpenTrackIOData> TryEmitOpenTrackData(FLiveLinkOpenTra
 		// We successfully parsed a data packet but we were unable to support the protocol.
 		//
 		Data.Reset();
-		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Unsupported OpenTrackIO protocol."));
+		UE_LOGF(LogLiveLinkOpenTrackIO, Warning, "Unsupported OpenTrackIO protocol.");
 	}
 
 	return Data;
@@ -527,7 +527,7 @@ bool GetHeaderAndPayloadFromBytes(TArrayView<const uint8> Bytes, FOpenTrackIOHea
 	const uint32 HeaderSize = sizeof(FLiveLinkOpenTrackIODatagramHeader);
 	if (!IsHeaderValid(Bytes))
 	{
-		UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Invalid OpenTrackIO Header Received."));
+		UE_LOGF(LogLiveLinkOpenTrackIO, Error, "Invalid OpenTrackIO Header Received.");
 		return false;		
 	}
 
@@ -543,7 +543,7 @@ bool GetHeaderAndPayloadFromBytes(TArrayView<const uint8> Bytes, FOpenTrackIOHea
 	if (PayloadSize > Bytes.Num())
 	{
 		/** The header does not match the inbound data. Abort! */
-		UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Payload size does not match provided OpenTrackIO packet header."));
+		UE_LOGF(LogLiveLinkOpenTrackIO, Error, "Payload size does not match provided OpenTrackIO packet header.");
 		return false;
 	}
 
@@ -554,7 +554,7 @@ bool GetHeaderAndPayloadFromBytes(TArrayView<const uint8> Bytes, FOpenTrackIOHea
 	uint16_t Checksum = CalculateChecksum(HeaderMinusChecksum, Payload);
 	if (Checksum != Header.Checksum)
 	{
-		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Failed to verify packet checksum."));
+		UE_LOGF(LogLiveLinkOpenTrackIO, Warning, "Failed to verify packet checksum.");
 		return false;
 	}
 
@@ -563,7 +563,7 @@ bool GetHeaderAndPayloadFromBytes(TArrayView<const uint8> Bytes, FOpenTrackIOHea
 	FLiveLinkOpenTrackIOPayload& PayloadStorage = OutPayloadContainer.GetMutablePayload();
 	if (PayloadStorage.HasAnyPayloadData() && Header.SequenceNumber != PrevSequenceNumber)
 	{
-		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Invalid sequence number for segmented payload. Expected %d but received %d."), PrevSequenceNumber, Header.SequenceNumber);
+		UE_LOGF(LogLiveLinkOpenTrackIO, Warning, "Invalid sequence number for segmented payload. Expected %d but received %d.", PrevSequenceNumber, Header.SequenceNumber);
 		return false;
 	}
 	
@@ -580,7 +580,7 @@ TOptional<FLiveLinkOpenTrackIOData> ParsePayload(const FOpenTrackIOHeaderWithPay
 	const FLiveLinkOpenTrackIOPayload& Payload = HeaderAndPayload.GetPayload();
 	if (!Payload.IsComplete())
 	{
-		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Discarding a partial payload because of missing segments."));
+		UE_LOGF(LogLiveLinkOpenTrackIO, Warning, "Discarding a partial payload because of missing segments.");
 		return {};
 	}
 

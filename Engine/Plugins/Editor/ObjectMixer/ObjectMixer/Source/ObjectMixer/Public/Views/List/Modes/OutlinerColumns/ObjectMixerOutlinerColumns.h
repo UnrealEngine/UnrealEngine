@@ -27,7 +27,7 @@ public:
 		NotVisibleHoveredBrush = FAppStyle::Get().GetBrush(NotVisibleHoveredBrushName);
 		NotVisibleNotHoveredBrush = FAppStyle::Get().GetBrush(NotVisibleNotHoveredBrushName);
 	}
-	virtual ~FObjectMixerOutlinerVisibilityColumn() override {}
+	virtual ~FObjectMixerOutlinerVisibilityColumn() override = default;
 
 	//////////////////////////////////////////////////////////////////////////
 	// Begin ISceneOutlinerColumn Implementation
@@ -50,7 +50,7 @@ public:
 	{
 		WeakOutliner = StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared());
 	}
-	virtual ~FObjectMixerOutlinerSoloColumn() override {}
+	virtual ~FObjectMixerOutlinerSoloColumn() override = default;
 	static FName GetID();
 
 	static FText GetLocalizedColumnName();
@@ -83,7 +83,7 @@ public:
 		Property = InProperty;
 		WeakOutliner = StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared());
 	}
-	virtual ~FObjectMixerOutlinerPropertyColumn() override {}
+	virtual ~FObjectMixerOutlinerPropertyColumn() override = default;
 	static FName GetID(const FProperty* InProperty);
 
 	static FText GetDisplayNameText(const FProperty* InProperty);

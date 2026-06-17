@@ -17,22 +17,22 @@ FRigVMStructUpgradeInfo FRigVMFunction_MathDoubleMake::GetUpgradeInfo() const
 
 FRigVMFunction_MathDoubleConstPi_Execute()
 {
-	Value = PI;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathDoubleConstHalfPi_Execute()
 {
-	Value = HALF_PI;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathDoubleConstTwoPi_Execute()
 {
-	Value = PI * 2.0;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathDoubleConstE_Execute()
 {
-	Value = EULERS_NUMBER;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathDoubleAdd_Execute()
@@ -108,6 +108,11 @@ FRigVMFunction_MathDoubleAbs_Execute()
 	Result = FMath::Abs(Value);
 }
 
+FRigVMFunction_MathDoubleOneMinus_Execute()
+{
+	Result = 1.0 - Value;
+}
+
 FRigVMFunction_MathDoubleFloor_Execute()
 {
 	Result = FMath::FloorToDouble(Value);
@@ -144,6 +149,11 @@ FRigVMFunction_MathDoubleSign_Execute()
 FRigVMFunction_MathDoubleClamp_Execute()
 {
 	Result = FMath::Clamp<double>(Value, Minimum, Maximum);
+}
+
+FRigVMFunction_MathDoubleWrap_Execute()
+{
+	Result = FMath::Wrap<double>(Value, Minimum, Maximum);
 }
 
 FRigVMFunction_MathDoubleLerp_Execute()

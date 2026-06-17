@@ -2,25 +2,30 @@
 
 #include "MetaHumanCharacterEditorMode.h"
 
+#include "Features/IModularFeatures.h"
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorModeToolkit.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
-#include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
+#include "Tools/MetaHumanCharacterEditorMeshImportTool.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
-#include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorCostumeTools.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
+#include "Tools/MetaHumanCharacterEditorImportTools.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 #include "Tools/MetaHumanCharacterEditorPresetsTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
+#include "Tools/MetaHumanCharacterEditorTextureMaterialOverrideTool.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
+#include "Tools/MetaHumanCharacterEditorExportTools.h"
+#include "Tools/MetaHumanImportToolFeature.h"
 #include "ToolTargetManager.h"
-#include "ToolTargets/PrimitiveComponentToolTarget.h"
 #include "ToolTargets/SkeletalMeshComponentToolTarget.h"
 #include "MetaHumanCharacter.h"
+#include "ContextObjectStore.h"
+#include "Tools/MetaHumanCharacterEditorMeshImportContextObject.h"
 
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
@@ -42,6 +47,16 @@ void UMetaHumanCharacterEditorMode::Enter()
 	RegisterModeTools();
 	RegisterModeToolTargetFactories();
 
+	UEditorInteractiveToolsContext* Context = GetInteractiveToolsContext(EToolsContextScope::Editor);
+	if (ensure(Context))
+	{
+		Context->SetDeactivateToolsOnLevelChange(false);
+
+		// Create and register the mesh import context object so tools can find it via the context store.
+		MeshImportContextObject = NewObject<UMetaHumanCharacterEditorMeshImportContextObject>(this);
+		Context->ToolManager->GetContextObjectStore()->AddContextObject(MeshImportContextObject);
+	}
+
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	DownloadingTexturesStateChanged = MetaHumanCharacterSubsystem->OnDownloadingTexturesStateChanged.AddUObject(this, &UMetaHumanCharacterEditorMode::OnDownloadingTexturesStateChanged);
 }
@@ -52,11 +67,21 @@ void UMetaHumanCharacterEditorMode::Exit()
 	// inaccessible, so we end up having to do this to force the shutdown right now.
 	GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Cancel);
 
+	// Remove and clear the mesh import context object from the context store.
+	if (MeshImportContextObject)
+	{
+		GetToolManager()->GetContextObjectStore()->RemoveContextObject(MeshImportContextObject);
+		MeshImportContextObject = nullptr;
+	}
+
 	Character->OnRiggingStateChanged.Remove(CharacterRiggingStateChanged);
 	CharacterRiggingStateChanged.Reset();
 
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	MetaHumanCharacterSubsystem->OnDownloadingTexturesStateChanged.Remove(DownloadingTexturesStateChanged);
+	if (MetaHumanCharacterSubsystem)
+	{
+		MetaHumanCharacterSubsystem->OnDownloadingTexturesStateChanged.Remove(DownloadingTexturesStateChanged);
+	}
 
 	Super::Exit();
 }
@@ -81,6 +106,11 @@ void UMetaHumanCharacterEditorMode::SetCharacter(TNotNull<UMetaHumanCharacter*> 
 	OnRiggingStateChanged();
 }
 
+TObjectPtr<UMetaHumanCharacter> UMetaHumanCharacterEditorMode::GetCharacter() const
+{
+	return Character;
+}
+
 void UMetaHumanCharacterEditorMode::RestartCurrentlyActiveTool()
 {
 	if (UInteractiveToolManager* ToolManager = GetToolManager())
@@ -101,17 +131,20 @@ void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	if (MetaHumanCharacterSubsystem)
 	{
-		UpdateWarningText();
-
 		EMetaHumanCharacterRigState State = MetaHumanCharacterSubsystem->GetRiggingState(Character);	
 		if (State != EMetaHumanCharacterRigState::Unrigged)
 		{
 			// deactivate any tools which allow editting of the mesh in rigged state
 			if (GetInteractiveToolsContext()->HasActiveTool())
 			{
-				const TArray<FString> ToolsToDeactivate = { "BeginConformTools",  "BeginBodyConformTools", "BeginPresetsTool", "BeginBodyBlendTool", 
-					"BeginHeadModelTools", "BeginFaceMoveTool", "BeginFaceSculptTool", "BeginFaceBlendTool", "BeginSkinTool", "BeginBodyModelTool" };
+				TArray<FString> ToolsToDeactivate = { "BeginImportFromDNATool",  "BeginImportFromTemplateTool", "BeginImportFromIdentityTool", "BeginPresetsTool", 
+					"BeginHeadAndBodyBlendTool", "BeginHeadModelTools", "BeginFaceMoveTool", "BeginFaceSculptTool", "BeginSkinTool", "BeginBodyModelTool" };
 
+				// Only deactivate if we are autorigging, not if we are doing async conform
+				if (!MetaHumanCharacterSubsystem->IsAsyncConformPending(Character))
+				{
+					ToolsToDeactivate.Add("BeginImportFromCustomMeshTool");
+				}
 
 				if (ToolsToDeactivate.Contains(GetInteractiveToolsContext()->GetActiveToolName()))
 				{
@@ -120,6 +153,8 @@ void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
 
 			}
 		}
+		
+		UpdateWarningText();
 	}
 
 }
@@ -134,7 +169,7 @@ void UMetaHumanCharacterEditorMode::OnDownloadingTexturesStateChanged(TNotNull<c
 	{
 		if (GetInteractiveToolsContext()->HasActiveTool())
 		{
-			const TArray<FString> ToolsToDeactivate = { "BeginPresetsTool", "BeginSkinTool"};
+			const TArray<FString> ToolsToDeactivate = { "BeginPresetsTool" };
 			if (ToolsToDeactivate.Contains(GetInteractiveToolsContext()->GetActiveToolName()))
 			{
 				GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Accept);
@@ -143,32 +178,12 @@ void UMetaHumanCharacterEditorMode::OnDownloadingTexturesStateChanged(TNotNull<c
 	}
 }
 
-void UMetaHumanCharacterEditorMode::UpdateWarningText()
+void UMetaHumanCharacterEditorMode::UpdateWarningText() const
 {
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	if (MetaHumanCharacterSubsystem)
+	TSharedPtr<FMetaHumanCharacterEditorModeToolkit> MetaHumanCharacterEditorModeToolkit = StaticCastSharedPtr<FMetaHumanCharacterEditorModeToolkit>(Toolkit);
+	if (MetaHumanCharacterEditorModeToolkit.IsValid())
 	{
-		TSharedPtr<FMetaHumanCharacterEditorModeToolkit> MetaHumanCharacterEditorModeToolkit = StaticCastSharedPtr<FMetaHumanCharacterEditorModeToolkit>(Toolkit);
-
-		EMetaHumanCharacterRigState RiggingState = MetaHumanCharacterSubsystem->GetRiggingState(Character);
-		bool bIsDownloadingTextures = MetaHumanCharacterSubsystem->IsRequestingHighResolutionTextures(Character);
-
-		if (RiggingState == EMetaHumanCharacterRigState::Rigged)
-		{
-			MetaHumanCharacterEditorModeToolkit->PostWarning(LOCTEXT("RiggingStateChangedRigged", "The Asset you're editing is rigged. Preset and Material selections,\nand Modelling operations, require that the rig is deleted to unlock editing."));
-		}
-		else if (RiggingState == EMetaHumanCharacterRigState::RigPending)
-		{
-			MetaHumanCharacterEditorModeToolkit->PostWarning(LOCTEXT("RiggingStateChangedRigPending", "The Asset you're editing is rig-pending. Preset and Material selections,\nand Modelling operations, require that the rig is deleted to unlock editing."));	
-		}
-		else if (bIsDownloadingTextures)
-		{
-			MetaHumanCharacterEditorModeToolkit->PostWarning(LOCTEXT("DownloadingTexturesWarning", "The Asset you're editing is downloading high resolution textures. \nPreset and Material selections are unavailable while textures are downloading."));
-		}
-		else
-		{
-			MetaHumanCharacterEditorModeToolkit->ClearWarning();
-		}
+		MetaHumanCharacterEditorModeToolkit->UpdateWarningText();
 	}
 }
 
@@ -259,22 +274,29 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	UMetaHumanCharacterEditorPresetsToolBuilder* PresetsToolBuilder = NewObject<UMetaHumanCharacterEditorPresetsToolBuilder>(this);
 	RegisterToolHelper(ToolCommands.BeginPresetsTool, PresetsToolBuilder);
 
-	// Body Tools
-	UMetaHumanCharacterEditorBodyConformToolBuilder* BodyConformToolBuilder = NewObject<UMetaHumanCharacterEditorBodyConformToolBuilder>(this);
-	RegisterToolHelper(ToolCommands.BeginBodyConformTools, BodyConformToolBuilder);
+	// Import Tools
+	UMetaHumanCharacterEditorImportFromDNAToolBuilder* ImportFromDNAToolBuilder = NewObject<UMetaHumanCharacterEditorImportFromDNAToolBuilder>(this);
+	RegisterToolHelper(ToolCommands.BeginImportFromDNATool, ImportFromDNAToolBuilder);
 
+	UMetaHumanCharacterEditorImportFromIdentityToolBuilder* ImportFromIdentityToolBuilder = NewObject<UMetaHumanCharacterEditorImportFromIdentityToolBuilder>(this);
+	RegisterToolHelper(ToolCommands.BeginImportFromIdentityTool, ImportFromIdentityToolBuilder);
+
+	UMetaHumanCharacterEditorImportFromTemplateToolBuilder* ImportFromTemplateToolBuilder = NewObject<UMetaHumanCharacterEditorImportFromTemplateToolBuilder>(this);
+	RegisterToolHelper(ToolCommands.BeginImportFromTemplateTool, ImportFromTemplateToolBuilder);
+
+	UMetaHumanCharacterEditorMeshImportToolBuilder* ImportFromCustomMeshToolBuilder = NewObject<UMetaHumanCharacterEditorMeshImportToolBuilder>(this);
+	RegisterToolHelper(ToolCommands.BeginImportFromCustomMeshTool, ImportFromCustomMeshToolBuilder);
+
+	// Body Tools
 	UMetaHumanCharacterEditorBodyToolBuilder* BodyModelToolBuilder = NewObject<UMetaHumanCharacterEditorBodyToolBuilder>(this);
 	BodyModelToolBuilder->ToolType = EMetaHumanCharacterBodyEditingTool::Model;
 	RegisterToolHelper(ToolCommands.BeginBodyModelTool, BodyModelToolBuilder);
 
 	UMetaHumanCharacterEditorBodyToolBuilder* BlendBodyToolBuilder = NewObject<UMetaHumanCharacterEditorBodyToolBuilder>(this);
 	BlendBodyToolBuilder->ToolType = EMetaHumanCharacterBodyEditingTool::Blend;
-	RegisterToolHelper(ToolCommands.BeginBodyBlendTool, BlendBodyToolBuilder);
+	RegisterToolHelper(ToolCommands.BeginHeadAndBodyBlendTool, BlendBodyToolBuilder);
 
 	// Head Tools
-	UMetaHumanCharacterEditorConformToolBuilder* ConformToolBuilder = NewObject<UMetaHumanCharacterEditorConformToolBuilder>(this);
-	RegisterToolHelper(ToolCommands.BeginConformTools, ConformToolBuilder);
-
 	UMetaHumanCharacterEditorHeadModelToolBuilder* HeadModelToolBuilder = NewObject<UMetaHumanCharacterEditorHeadModelToolBuilder>(this);
 	HeadModelToolBuilder->ToolType = EMetaHumanCharacterHeadModelTool::Model;
 	RegisterToolHelper(ToolCommands.BeginHeadModelTools, HeadModelToolBuilder);
@@ -287,10 +309,6 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	FaceSculptToolBuilder->ToolType = EMetaHumanCharacterFaceEditingTool::Sculpt;
 	RegisterToolHelper(ToolCommands.BeginFaceSculptTool, FaceSculptToolBuilder);
 
-	UMetaHumanCharacterEditorFaceEditingToolBuilder* FaceBlendToolBuilder = NewObject<UMetaHumanCharacterEditorFaceEditingToolBuilder>(this);
-	FaceBlendToolBuilder->ToolType = EMetaHumanCharacterFaceEditingTool::Blend;
-	RegisterToolHelper(ToolCommands.BeginFaceBlendTool, FaceBlendToolBuilder);
-
 	// Materials Tools
 	UMetaHumanCharacterEditorSkinToolBuilder* SkinToolBuilder = NewObject<UMetaHumanCharacterEditorSkinToolBuilder>(this);
 	RegisterToolHelper(ToolCommands.BeginSkinTool, SkinToolBuilder);
@@ -300,6 +318,9 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 
 	UMetaHumanCharacterEditorMakeupToolBuilder* MakeupToolBuilder = NewObject<UMetaHumanCharacterEditorMakeupToolBuilder>(this);
 	RegisterToolHelper(ToolCommands.BeginMakeupTool, MakeupToolBuilder);
+
+	UMetaHumanCharacterEditorTextureMaterialOverrideToolBuilder* TextureMaterialOverrideToolBuilder = NewObject<UMetaHumanCharacterEditorTextureMaterialOverrideToolBuilder>(this);
+	RegisterToolHelper(ToolCommands.BeginTextureMaterialOverrideTool, TextureMaterialOverrideToolBuilder);
 
 	UMetaHumanCharacterEditorHeadModelToolBuilder* HeadMaterialsToolBuilder = NewObject<UMetaHumanCharacterEditorHeadModelToolBuilder>(this);
 	HeadMaterialsToolBuilder->ToolType = EMetaHumanCharacterHeadModelTool::Materials;
@@ -319,6 +340,31 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	UMetaHumanCharacterEditorPipelineToolBuilder* PipelineToolBuilder = NewObject<UMetaHumanCharacterEditorPipelineToolBuilder>(this);
 	PipelineToolBuilder->ToolType = EMetaHumanCharacterPipelineEditingTool::Pipeline;
 	RegisterToolHelper(ToolCommands.BeginPipelineTool, PipelineToolBuilder);
+
+	// Export Tools
+	auto MakeExportBuilder = [this](TSubclassOf<UMetaHumanCharacterEditorExportToolBase> InToolClass)
+	{
+		UMetaHumanCharacterEditorExportToolBuilder* Builder = NewObject<UMetaHumanCharacterEditorExportToolBuilder>(this);
+		Builder->ToolClass = InToolClass;
+		return Builder;
+	};
+
+	RegisterToolHelper(ToolCommands.BeginDCCExportTool, MakeExportBuilder(UMetaHumanCharacterEditorDCCExportTool::StaticClass()));
+	RegisterToolHelper(ToolCommands.BeginDNAExportTool, MakeExportBuilder(UMetaHumanCharacterEditorDNAExportTool::StaticClass()));
+	RegisterToolHelper(ToolCommands.BeginGeometryExportTool, MakeExportBuilder(UMetaHumanCharacterEditorGeometryExportTool::StaticClass()));
+	RegisterToolHelper(ToolCommands.BeginMaterialsExportTool, MakeExportBuilder(UMetaHumanCharacterEditorMaterialsExportTool::StaticClass()));
+	
+    // Externally-contributed import tools
+	for (IMetaHumanImportToolFeature* Feature :
+		IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanImportToolFeature>(
+			IMetaHumanImportToolFeature::GetModularFeatureName()))
+	{
+		if (TSharedPtr<FUICommandInfo> Cmd = Feature->GetCommand())
+		{
+			UInteractiveToolBuilder* ExternalBuilder = Feature->CreateBuilder(this);
+			RegisterToolHelper(Cmd, ExternalBuilder);
+		}
+	}
 }
 
 void UMetaHumanCharacterEditorMode::RegisterModeToolTargetFactories()

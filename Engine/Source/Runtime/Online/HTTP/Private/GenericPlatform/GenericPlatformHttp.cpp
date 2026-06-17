@@ -7,6 +7,9 @@
 #include "GenericPlatform/HttpRequestImpl.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/App.h"
@@ -398,10 +401,10 @@ FString FGenericPlatformHttp::UrlDecode(const FStringView EncodedString)
 				if (CharIdx <= Converter.Length() - 6)
 				{
 					// Treat all %uXXXX as code point
-					Value = FParse::HexDigit(UTF8Data[CharIdx + 2]) << 12;
-					Value += FParse::HexDigit(UTF8Data[CharIdx + 3]) << 8;
-					Value += FParse::HexDigit(UTF8Data[CharIdx + 4]) << 4;
-					Value += FParse::HexDigit(UTF8Data[CharIdx + 5]);
+					Value = FParse::HexDigit(static_cast<TCHAR>(UTF8Data[CharIdx + 2])) << 12;
+					Value += FParse::HexDigit(static_cast<TCHAR>(UTF8Data[CharIdx + 3])) << 8;
+					Value += FParse::HexDigit(static_cast<TCHAR>(UTF8Data[CharIdx + 4])) << 4;
+					Value += FParse::HexDigit(static_cast<TCHAR>(UTF8Data[CharIdx + 5]));
 					CharIdx += 6;
 
 					UTF8CHAR Buffer[8] = {};
@@ -422,8 +425,8 @@ FString FGenericPlatformHttp::UrlDecode(const FStringView EncodedString)
 			else if(CharIdx <= Converter.Length() - 3)
 			{
 				// Treat all %XX as straight byte
-				Value = FParse::HexDigit(UTF8Data[CharIdx + 1]) << 4;
-				Value += FParse::HexDigit(UTF8Data[CharIdx + 2]);
+				Value = FParse::HexDigit(static_cast<TCHAR>(UTF8Data[CharIdx + 1])) << 4;
+				Value += FParse::HexDigit(static_cast<TCHAR>(UTF8Data[CharIdx + 2]));
 				CharIdx += 3;
 				Data.Add((UTF8CHAR)(Value));
 			}
@@ -620,8 +623,38 @@ FString FGenericPlatformHttp::EscapeUserAgentString(const FString& UnescapedStri
 	}
 }
 
+TOptional<FString> FGenericPlatformHttp::GetProxyAddressFromConfig()
+{
+	FString ProxyAddress;
+	if (FParse::Value(FCommandLine::Get(), TEXT("httpproxy="), ProxyAddress))
+	{
+		return ProxyAddress;
+	}
+	if (GConfig->GetString(TEXT("HTTP"), TEXT("HttpProxyAddress"), ProxyAddress, GEngineIni))
+	{
+		return ProxyAddress;
+	}
+	return TOptional<FString>();
+}
+
+FString FGenericPlatformHttp::GetConfiguredProxyAddress()
+{
+	if (TOptional<FString> ConfigProxy = GetProxyAddressFromConfig())
+	{
+		return ConfigProxy.GetValue();
+	}
+	if (TOptional<FString> OsProxy = GetOperatingSystemProxyAddress())
+	{
+		return OsProxy.GetValue();
+	}
+	return FString();
+}
+
 TOptional<FString> FGenericPlatformHttp::GetOperatingSystemProxyAddress()
 {
+#if UE_HTTP_PLATFORM_SUPPORTS_OS_PROXY_ADDRESS
+	checkf(false, TEXT("Platform supports OS proxy address but did not override GetOperatingSystemProxyAddress()"));
+#endif
 	return TOptional<FString>();
 }
 
@@ -769,7 +802,7 @@ FString FGenericPlatformHttp::GetUrlPath(const FStringView Url, const bool bIncl
 	// If bIncludeQueryString is false, bIncludeFragment must be false as well
 	check(bIncludeQueryString || !bIncludeFragment);
 
-	FString PathString(TEXT("/"));
+	FString PathString("/");
 
 	// Remove scheme
 	FStringView Scheme;

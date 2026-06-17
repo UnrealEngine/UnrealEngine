@@ -55,7 +55,7 @@ namespace UE::Interchange::Utilities::Private
 		return FormatString;
 	}
 
-	bool FilePickerDialog(const FString& Extensions, FInterchangeFilePickerParameters& Parameters, TArray<FString>& OutFilenames)
+	bool FilePickerDialog(const FString& Extensions, const FInterchangeFilePickerParameters& Parameters, TArray<FString>& OutFilenames)
 	{
 		// First, display the file open dialog for selecting the file.
 		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
@@ -80,7 +80,7 @@ namespace UE::Interchange::Utilities::Private
 	}
 } //ns UE::Interchange::Utilities::Private
 
-bool UInterchangeFilePickerGeneric::FilePickerForTranslatorAssetType(const EInterchangeTranslatorAssetType TranslatorAssetType, FInterchangeFilePickerParameters& Parameters, TArray<FString>& OutFilenames)
+bool UInterchangeFilePickerGeneric::FilePickerForTranslatorAssetType(const EInterchangeTranslatorAssetType TranslatorAssetType, const FInterchangeFilePickerParameters& Parameters, TArray<FString>& OutFilenames)
 {
 	FString Extensions = UE::Interchange::Utilities::Private::GetOpenFileDialogExtensions
 	(
@@ -90,7 +90,7 @@ bool UInterchangeFilePickerGeneric::FilePickerForTranslatorAssetType(const EInte
 	return UE::Interchange::Utilities::Private::FilePickerDialog(Extensions, Parameters, OutFilenames);
 }
 
-bool UInterchangeFilePickerGeneric::FilePickerForTranslatorType(const EInterchangeTranslatorType TranslatorType, FInterchangeFilePickerParameters& Parameters, TArray<FString>& OutFilenames)
+bool UInterchangeFilePickerGeneric::FilePickerForTranslatorType(const EInterchangeTranslatorType TranslatorType, const FInterchangeFilePickerParameters& Parameters, TArray<FString>& OutFilenames)
 {
 	FString Extensions = UE::Interchange::Utilities::Private::GetOpenFileDialogExtensions
 	(

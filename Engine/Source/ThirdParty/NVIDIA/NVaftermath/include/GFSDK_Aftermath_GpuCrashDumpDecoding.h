@@ -42,8 +42,8 @@
  *
  */
 
-#ifndef GFSDK_Aftermath_CrashDumpDecoding_H
-#define GFSDK_Aftermath_CrashDumpDecoding_H
+#ifndef GFSDK_Aftermath_GpuCrashDumpDecoding_H
+#define GFSDK_Aftermath_GpuCrashDumpDecoding_H
 
 #include "GFSDK_Aftermath_Defines.h"
 
@@ -263,6 +263,21 @@ GFSDK_AFTERMATH_DECLARE_ENUM(Client){
 };
 
 ////////////////////////////////////////////////////////////////////////
+// GFSDK_Aftermath_ResourceResidency
+// ---------------------------------
+//
+// GPU crash dump - page fault resource residency
+//
+/////////////////////////////////////////////////////////////////////////
+GFSDK_AFTERMATH_DECLARE_ENUM(ResourceResidency){
+    GFSDK_Aftermath_ResourceResidency_Unknown = 0,
+    GFSDK_Aftermath_ResourceResidency_FullyResident,
+    GFSDK_Aftermath_ResourceResidency_Evicted,       // DX12 only
+    GFSDK_Aftermath_ResourceResidency_MemoryFreed,   // Vulkan only
+    GFSDK_Aftermath_ResourceResidency_MemoryUnbound, // Vulkan only
+};
+
+////////////////////////////////////////////////////////////////////////
 // GFSDK_Aftermath_GpuCrashDump_PageFaultInfo
 // ---------------------------------
 //
@@ -308,6 +323,7 @@ typedef struct GFSDK_Aftermath_GpuCrashDump_ResourceInfo
     GFSDK_AFTERMATH_DECLARE_BOOLEAN_MEMBER(bPlacedResource);
 
     GFSDK_AFTERMATH_DECLARE_BOOLEAN_MEMBER(bWasDestroyed);
+    GFSDK_Aftermath_ResourceResidency residency;
     uint32_t createDestroyTickCount;
 } GFSDK_Aftermath_GpuCrashDump_ResourceInfo;
 
@@ -352,7 +368,7 @@ typedef struct GFSDK_Aftermath_GpuCrashDump_ShaderInfo
     // NOTE: This shader hash value is not necessarily the same as the GFSDK_Aftermath_ShaderBinaryHash
     // value for this shader info, which must be calculated with GFSDK_Aftermath_GetShaderHashForShaderInfo.
     uint64_t shaderHash;
-    uint64_t shaderInstance;
+    uint64_t shaderDebugInfoUid;
     GFSDK_AFTERMATH_DECLARE_BOOLEAN_MEMBER(isInternal);
     GFSDK_Aftermath_ShaderType shaderType;
 } GFSDK_Aftermath_GpuCrashDump_ShaderInfo;
@@ -553,7 +569,9 @@ typedef void(GFSDK_AFTERMATH_CALL* PFN_GFSDK_Aftermath_ShaderSourceDebugInfoLook
 //      Size of GPU crash dump data in bytes.
 //
 // pDecoder;
-//      Pointer to a decoder object owned by the caller that is initialized.
+//      Pointer to receive the created decoder handle.
+//      On success, the caller owns the handle and must destroy it using
+//      'GFSDK_Aftermath_GpuCrashDump_DestroyDecoder'.
 //
 //// DESCRIPTION;
 //      Create a decoder object that can be used to query information about the
@@ -571,7 +589,8 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GpuCrashDump_CreateDecoder(
 // ---------------------------------
 //
 // decoder;
-//      A valid GPU crash dump decoder object.
+//      The decoder handle to be destroyed. After this call returns, the handle
+//      becomes invalid and must not be used.
 //
 //// DESCRIPTION;
 //      Free any data related to the passed in GPU crash dump decoder object.
@@ -585,7 +604,7 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GpuCrashDump_DestroyDecoder(
 // ---------------------------------
 //
 // decoder;
-//      A valid decoder object.
+//      A valid decoder handle.
 //
 // pBaseInfo;
 //      Pointer to data structure owned by the caller that is filled in with
@@ -604,7 +623,7 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GpuCrashDump_GetBaseInfo(
 // ---------------------------------
 //
 // decoder;
-//      A valid decoder object.
+//      A valid decoder handle.
 //
 // key;
 //      What value to query from the description section.
@@ -627,7 +646,7 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GpuCrashDump_GetDescriptionSize(
 // ---------------------------------
 //
 // decoder;
-//      A valid decoder object.
+//      A valid decoder handle.
 //
 // key;
 //      What value to query from the description section.
@@ -653,7 +672,7 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GpuCrashDump_GetDescription(
 // ---------------------------------
 //
 // decoder;
-//      A valid decoder object.
+//      A valid decoder handle.
 //
 // pDeviceInfo;
 //      Pointer to data structure owned by the caller that is filled in with
@@ -672,7 +691,7 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GpuCrashDump_GetDeviceInfo(
 // ---------------------------------
 //
 // decoder;
-//      A valid decoder object.
+//      A valid decoder handle.
 //
 //  pSystemInfo;
 //      Pointer to data structure owned by the caller that is filled in with
@@ -691,7 +710,7 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GpuCrashDump_GetSystemInfo(
 // ---------------------------------
 //
 // decoder;
-//      A valid decoder object.
+//      A valid decoder handle.
 //
 // pGpuCount;
 //      Populated with the number of GPU entries from the GPU crash dump.
@@ -709,7 +728,7 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GpuCrashDump_GetGpuInfoCount(
 // ---------------------------------
 //
 // decoder;
-//      A valid decoder object.
+//      A valid decoder handle.
 //
 // gpuInfoBufferCount;
 //      Number of elements in caller allocated array passed in 'pGpuInfo'.
@@ -732,7 +751,7 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GpuCrashDump_GetGpuInfo(
 // ---------------------------------
 //
 // decoder;
-//      A valid decoder object.
+//      A valid decoder handle.
 //
 // pPageFaultInfo;
 //      Pointer to data structure owned by the caller that is filled in with
@@ -751,7 +770,7 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GpuCrashDump_GetPageFaultInfo(
 // ---------------------------------
 //
 // decoder;
-//      A valid decoder object.
+//      A valid decoder handle.
 //
 // resourceInfoCount;
 //      Number of elements in caller allocated array passed in 'pResourceInfo'.
@@ -775,7 +794,7 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GpuCrashDump_GetPageFaultResourceInfo(
 // ---------------------------------
 //
 // decoder;
-//      A valid decoder object.
+//      A valid decoder handle.
 //
 // pShaderCount;
 //      Populated with the number of active shaders from the GPU crash dump.
@@ -793,7 +812,7 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GpuCrashDump_GetActiveShadersInfoCount(
 // ---------------------------------
 //
 // decoder;
-//      A valid decoder object.
+//      A valid decoder handle.
 //
 // shaderInfoBufferCount;
 //      Number of elements in caller allocated array passed in 'pShaderInfo'.
@@ -816,7 +835,7 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GpuCrashDump_GetActiveShadersInfo(
 // ---------------------------------
 //
 // decoder;
-//      A valid decoder object.
+//      A valid decoder handle.
 //
 // pMarkerCount;
 //      Populated with the number of event markers from the GPU crash dump.
@@ -835,7 +854,7 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GpuCrashDump_GetEventMarkersInfoCount(
 // ---------------------------------
 //
 // decoder;
-//      A valid decoder object.
+//      A valid decoder handle.
 //
 // markerInfoBufferCount;
 //      Number of elements in caller allocated array passed in 'pMarkerInfo'.
@@ -1010,7 +1029,7 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GpuCrashDump_GetEventMarkersInfo(
 //              spirv-remap --map all --strip-all --input full/shader.spv --output ./stripped/
 //
 //         Then pass the content of ./full/shader.spv and ./stripped/shader.spv to
-//         'GFSDK_Aftermath_GetDebugNameSpirv' to generate the debug name to use with
+//         'GFSDK_Aftermath_GetShaderDebugNameSpirv' to generate the debug name to use with
 //         'shaderSourceDebugInfoLookupCb'.
 //
 // pUserData;
@@ -1104,7 +1123,7 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GetShaderDebugInfoIdentifier(
 //      the computed shader hash.
 //
 //// DESCRIPTION;
-//      Computes a shader hash uniquely identifying the provided DXBC shader binary.
+//      Computes a shader hash uniquely identifying the provided DXBC/DXIL shader binary.
 //      This is, for example, required for comparison in the shader binary lookup by
 //      'GFSDK_Aftermath_ShaderLookupCb' or for matching a
 //      'GFSDK_Aftermath_GpuCrashDump_ShaderInfo' with a shader binary using
@@ -1164,10 +1183,10 @@ GFSDK_Aftermath_API GFSDK_Aftermath_GetShaderHashSpirv(
 //      the generated DebugName.
 //
 //// DESCRIPTION;
-//      Extracts the shader's DebugName (if available) from the provided DXBC shader
-//      binary. This is, for example, required for comparison in the shader debug
-//      data lookup by 'GFSDK_Aftermath_ShaderSourceDebugInfoLookupCb'. For more
-//      information about shader debug names please read:
+//      Extracts the shader's DebugName (if available) from the provided DXBC/DXIL
+//      shader binary. This is, for example, required for comparison in the shader
+//      debug data lookup by 'GFSDK_Aftermath_ShaderSourceDebugInfoLookupCb'.
+//      For more information about shader debug names please read:
 //      https://github.com/microsoft/DirectXShaderCompiler/blob/master/docs/SourceLevelDebuggingHLSL.rst#using-debug-names.
 //
 /////////////////////////////////////////////////////////////////////////
@@ -1281,4 +1300,4 @@ GFSDK_Aftermath_PFN(GFSDK_AFTERMATH_CALL* PFN_GFSDK_Aftermath_GetShaderDebugName
 
 #pragma pack(pop)
 
-#endif // GFSDK_Aftermath_CrashDumpDecoding_H
+#endif // GFSDK_Aftermath_GpuCrashDumpDecoding_H

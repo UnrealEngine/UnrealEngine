@@ -20,13 +20,18 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "NamingTokensUI",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "NamingTokensUncookedOnly",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "NamingTokensUI",
-			"Type": "Runtime",
+			"Name": "NamingTokensEditor",
+			"Type": "Editor",
 			"LoadingPhase": "Default"
 		}
 	],

@@ -16,7 +16,7 @@ namespace EpicGames.Horde.Compute
 	{
 		readonly Channel<string> _output;
 		readonly BackgroundTask _backgroundTask;
-		readonly TaskCompletionSource<int> _result = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+		readonly TaskCompletionSource<int> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		byte[] _buffer = new byte[1024];
 		int _bufferLength;
@@ -113,7 +113,7 @@ namespace EpicGames.Horde.Compute
 				else
 				{
 					AppendToBuffer(data.Slice(0, lineLen));
-					str = Encoding.UTF8.GetString(_buffer.AsSpan(0, _bufferLength + lineLen));
+					str = Encoding.UTF8.GetString(_buffer.AsSpan(0, _bufferLength));
 					_bufferLength = 0;
 				}
 

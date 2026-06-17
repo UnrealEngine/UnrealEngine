@@ -14,7 +14,7 @@ THIRD_PARTY_INCLUDES_END
 static int unreal_networking_client(struct lws *wsi, enum lws_callback_reasons reason, void *user, void *in, size_t len);
 static void lws_debugLogS(int level, const char *line)
 {
-	UE_LOG(LogWebSocketNetworking, Log, TEXT("client: %s"), ANSI_TO_TCHAR(line));
+	UE_LOGF(LogWebSocketNetworking, Log, "client: %ls", ANSI_TO_TCHAR(line));
 }
 
 #else
@@ -88,11 +88,11 @@ FWebSocket::FWebSocket(
 	SockFd = socket(PF_INET, SOCK_STREAM, IPPROTO_TCP);
 	if (SockFd == -1)
 	{
-		UE_LOG(LogWebSocketNetworking, Error, TEXT("Socket creation failed "));
+		UE_LOGF(LogWebSocketNetworking, Error, "Socket creation failed ");
 	}
 	else
 	{
-		UE_LOG(LogWebSocketNetworking, Warning, TEXT(" Socked %d created "), SockFd);
+		UE_LOGF(LogWebSocketNetworking, Warning, " Socked %d created ", SockFd);
 	}
 
 	fcntl(SockFd, F_SETFL, O_NONBLOCK);
@@ -108,13 +108,13 @@ FWebSocket::FWebSocket(
 	// Force ServerAddress into non-const array. API doesn't modify contents but old API still requires non-const string
 	if (WSAStringToAddress(ServerAddress.ToString(false).GetCharArray().GetData(), AF_INET, NULL, (sockaddr*)&RemoteAddr, &SizeOfRemoteAddr) != 0)
 	{
-		UE_LOG(LogWebSocketNetworking, Warning, TEXT("WSAStringToAddress failed "));
+		UE_LOGF(LogWebSocketNetworking, Warning, "WSAStringToAddress failed ");
 		return;
 	}
 #else
 	if (inet_pton(AF_INET, TCHAR_TO_ANSI(*ServerAddress.ToString(false)), &RemoteAddr.sin_addr) != 1)
 	{
-		UE_LOG(LogWebSocketNetworking, Warning, TEXT("inet_pton failed to %s"), *ServerAddress.ToString(false));
+		UE_LOGF(LogWebSocketNetworking, Warning, "inet_pton failed to %ls", *ServerAddress.ToString(false));
 		return;
 	}
 #endif
@@ -124,7 +124,7 @@ FWebSocket::FWebSocket(
 
 #if !USE_LIBWEBSOCKET // HTML5 uses BSD network API
 	int Ret = connect(SockFd, (struct sockaddr *)&RemoteAddr, sizeof(RemoteAddr));
-	UE_LOG(LogWebSocketNetworking, Warning, TEXT(" Connect socket returned %d to %s. Error Code: %d"), Ret, *ServerAddress.ToString(false), ((Ret != 0) ? errno : 0));
+	UE_LOGF(LogWebSocketNetworking, Warning, " Connect socket returned %d to %ls. Error Code: %d", Ret, *ServerAddress.ToString(false), ((Ret != 0) ? errno : 0));
 #endif
 }
 
@@ -294,7 +294,7 @@ void FWebSocket::HandlePacket()
 	Res = select(64, &Fdr, &Fdw, NULL, NULL);
 
 	if (Res == -1) {
-		UE_LOG(LogWebSocketNetworking, Warning, TEXT("Select Failed!"));
+		UE_LOGF(LogWebSocketNetworking, Warning, "Select Failed!");
 		return;
 	}
 
@@ -329,7 +329,7 @@ void FWebSocket::Flush()
 		HandlePacket();
 		if (PendingMesssages >= OutgoingBuffer.Num())
 		{
-			UE_LOG(LogWebSocketNetworking, Warning, TEXT("Unable to flush all of OutgoingBuffer in FWebSocket."));
+			UE_LOGF(LogWebSocketNetworking, Warning, "Unable to flush all of OutgoingBuffer in FWebSocket.");
 			break;
 		}
 	};
@@ -440,7 +440,7 @@ void FWebSocket::OnRawWebSocketWritable(WebSocketInternal* wsi)
 		}
 		if ((uint32)Sent < DataToSend)
 		{
-			UE_LOG(LogWebSocketNetworking, Warning, TEXT("Could not write all '%d' bytes to socket"), DataToSend);
+			UE_LOGF(LogWebSocketNetworking, Warning, "Could not write all '%d' bytes to socket", DataToSend);
 		}
 		DataToSend-=Sent;
 	}
@@ -458,7 +458,7 @@ void FWebSocket::OnRawWebSocketWritable(WebSocketInternal* wsi)
 		if (Result == -1)
 		{
 			// we are caught with our pants down. fail.
-			UE_LOG(LogWebSocketNetworking, Error, TEXT("Could not write %d bytes"), Packet.Num());
+			UE_LOGF(LogWebSocketNetworking, Error, "Could not write %d bytes", Packet.Num());
 			ErrorCallBack.ExecuteIfBound();
 			return;
 		}

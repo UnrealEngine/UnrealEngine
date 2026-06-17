@@ -92,6 +92,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="XR Creative|Tools")
 	void SetCurrentTransformGizmoMode(EToolContextTransformGizmoMode GizmoMode);
+	
+	UFUNCTION(BlueprintCallable, Category="XR Creative|Tools")
+	void RecreateActorPhysicsState(AActor* Actor);
 
 	UPROPERTY()
 	TWeakObjectPtr<AXRCreativeCombinedTransformGizmoActor> GizmoActor;

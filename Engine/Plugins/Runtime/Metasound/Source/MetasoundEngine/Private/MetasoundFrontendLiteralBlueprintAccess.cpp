@@ -41,7 +41,7 @@ namespace MetasoundFrontendLiteralBlueprintAccessPrivate
 
 		if (Result != EMetaSoundBuilderResult::Succeeded)
 		{
-			UE_LOGFMT(LogMetaSound, Warning, "Failed to get %s value from InLiteral.", *UEnum::GetValueAsString(ExpectedType));
+			UE_LOGFMT(LogMetaSound, Warning, "Failed to get {ExpectedType} value from InLiteral.", *UEnum::GetValueAsString(ExpectedType));
 			return DefaultValue;
 		}
 

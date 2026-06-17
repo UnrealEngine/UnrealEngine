@@ -22,6 +22,7 @@
 #include "Android/AndroidDynamicRHI.h"
 #include "PSOMetrics.h"
 #include "../VulkanContext.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
 
 #if USE_ANDROID_VULKAN_SWAPPY
 #undef VK_NO_PROTOTYPES
@@ -57,7 +58,6 @@ namespace AndroidVulkan
 #endif // #if USE_ANDROID_VULKAN_SWAPPY
 
 // From VulklanSwapChain.cpp
-extern int32 GVulkanCPURenderThreadFramePacer;
 extern int32 GPrintVulkanVsyncDebug;
 
 int32 GVulkanExtensionFramePacer = 1;
@@ -130,7 +130,7 @@ bool FVulkanAndroidPlatform::bRequiresDepthStencilFullWrite = false;
 bool FVulkanAndroidPlatform::bRequiresMergedRenderPassDepthStencilLayout = false;
 bool FVulkanAndroidPlatform::bRequiresWaitingForFrameCompletionEvent = false;
 
-#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogRHI, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOGF(LogRHI, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 
 
 #if VULKAN_SUPPORTS_GOOGLE_DISPLAY_TIMING
@@ -291,7 +291,7 @@ void FGDTimingFramePacer::PollPastFrameInfo()
 		// Reset LastScheduledPresentTime in that case to be able to schedule on proper time
 		if (PastPresentationTiming.actualPresentTime < PastPresentationTiming.desiredPresentTime)
 		{
-			UE_LOG(LogVulkanRHI, Warning, TEXT("PastPresentationTiming actualPresentTime is less than desiredPresentTime! Resetting LastScheduledPresentTime..."));
+			UE_LOGF(LogVulkanRHI, Warning, "PastPresentationTiming actualPresentTime is less than desiredPresentTime! Resetting LastScheduledPresentTime...");
 			LastScheduledPresentTime = 0;
 		}
 
@@ -363,7 +363,7 @@ bool FVulkanAndroidPlatform::LoadVulkanInstanceFunctions(VkInstance inInstance)
 	const bool bFoundRayTracingEntries = FVulkanRayTracingPlatform::CheckVulkanInstanceFunctions(inInstance);
 	if (!bFoundRayTracingEntries)
 	{
-		UE_LOG(LogVulkanRHI, Warning, TEXT("Vulkan RHI ray tracing is enabled, but failed to load instance functions."));
+		UE_LOGF(LogVulkanRHI, Warning, "Vulkan RHI ray tracing is enabled, but failed to load instance functions.");
 	}
 
 	if (!bFoundAllEntryPoints)
@@ -397,14 +397,6 @@ void FVulkanAndroidPlatform::FreeVulkanLibrary()
 }
 
 #undef CHECK_VK_ENTRYPOINTS
-
-bool FVulkanAndroidPlatform::HasCustomFrameTiming()
-{
-#if USE_ANDROID_VULKAN_SWAPPY
-	return FVulkanAndroidPlatform::bSwappyEnabledAtRHIInit;
-#endif
-	return false;
-}
 
 void FVulkanAndroidPlatform::InitDevice(FVulkanDevice* InDevice)
 {
@@ -587,7 +579,7 @@ void FVulkanAndroidPlatform::NotifyFoundDeviceLayersAndExtensions(VkPhysicalDevi
 
 			if (SwappyRequiredExtensionCount > 0)
 			{
-				UE_LOG(LogVulkanRHI, Log, TEXT("Swappy requires %d extensions:"), SwappyRequiredExtensionCount);
+				UE_LOGF(LogVulkanRHI, Log, "Swappy requires %d extensions:", SwappyRequiredExtensionCount);
 
 				SwappyRequiredExtensions.Empty(SwappyRequiredExtensionCount);
 				SwappyRequiredExtensions.AddDefaulted(SwappyRequiredExtensionCount);
@@ -611,12 +603,12 @@ void FVulkanAndroidPlatform::NotifyFoundDeviceLayersAndExtensions(VkPhysicalDevi
 			}
 			else
 			{
-				UE_LOG(LogVulkanRHI, Log, TEXT("Swappy didn't ask for any extensions"));
+				UE_LOGF(LogVulkanRHI, Log, "Swappy didn't ask for any extensions");
 			}
 		}
 		else
 		{
-			UE_LOG(LogVulkanRHI, Log, TEXT("No extensions available for Swappy"));
+			UE_LOGF(LogVulkanRHI, Log, "No extensions available for Swappy");
 		}
 	}
 #endif
@@ -627,7 +619,7 @@ void FVulkanAndroidPlatform::NotifyFoundDeviceLayersAndExtensions(VkPhysicalDevi
 		{
 			return Key && !FCStringAnsi::Strcmp(Key, VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
 		});
-	UE_LOG(LogVulkanRHI, Log, TEXT("bHasGoogleDisplayTiming = %d"), FVulkanAndroidPlatform::bHasGoogleDisplayTiming);
+	UE_LOGF(LogVulkanRHI, Log, "bHasGoogleDisplayTiming = %d", FVulkanAndroidPlatform::bHasGoogleDisplayTiming);
 #endif
 }
 
@@ -664,21 +656,25 @@ extern bool IsInAndroidEventThread();
 
 namespace AndroidVulkan
 {
+#if USE_ANDROID_STANDALONE
+	static std::atomic<bool> bWaitingForWindowCreated{false};
+#endif
+
 	static void OnLostWindow(TOptional<FAndroidWindow::FNativeAccessor> WindowContainer)
 	{
 		check(IsInAndroidEventThread());
 		check(FAndroidMisc::UseNewWindowBehavior());
-		UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow: Event thread"));
+		UE_LOGF(LogVulkanRHI, Log, "OnLostWindow: Event thread");
 		FVulkanPlatformWindowContext WindowContext(MoveTemp(WindowContainer));
 		FGraphEventRef OnComplete = FGraphEvent::CreateGraphEvent();
 
 		ENQUEUE_RENDER_COMMAND(OnAndroidLostWindow)([OnComplete, &WindowContext](FRHICommandListImmediate& RHICmdList) mutable
 		{
-				UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow: RT"));
+				UE_LOGF(LogVulkanRHI, Log, "OnLostWindow: RT");
 				RHICmdList.EnqueueLambda([&WindowContext](FRHICommandListImmediate& ExecutingCmdList) mutable
 					{
 						check(IsInRHIThread() || IsRunningRHIInSeparateThread());
-						UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow: RHI"));
+						UE_LOGF(LogVulkanRHI, Log, "OnLostWindow: RHI");
 
 						// cannot just throw out this command buffer (needs to be submitted or other checks fail)
 						FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(ExecutingCmdList);
@@ -690,28 +686,28 @@ namespace AndroidVulkan
 						{
 							if (Viewport->GetWindowHandle() == WindowContext.GetWindowHandle())
 							{
-								UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow: Destroying viewport swapchain (window %p -> null)"), WindowContext.GetANativeWindow() );
+								UE_LOGF(LogVulkanRHI, Log, "OnLostWindow: Destroying viewport swapchain (window %p -> null)", WindowContext.GetANativeWindow() );
 								Viewport->DestroySwapchain(nullptr);
-								UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow: Destroying viewport swapchain done."));
+								UE_LOGF(LogVulkanRHI, Log, "OnLostWindow: Destroying viewport swapchain done.");
 								bFound = true;
 								break;
 							}
 						}
 						check(bFound);
-						UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow: RHI done"));
+						UE_LOGF(LogVulkanRHI, Log, "OnLostWindow: RHI done");
 					});
 
 				// Swapchain creation pushes some commands - flush the command buffers now to begin with a fresh state
 				RHICmdList.RHIThreadFence(true);
 				RHICmdList.SubmitAndBlockUntilGPUIdle();
 
-				UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow:RT done"));
+				UE_LOGF(LogVulkanRHI, Log, "OnLostWindow:RT done");
 				OnComplete->DispatchSubsequents();
 			});
 
-		UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow: wait RT"));
+		UE_LOGF(LogVulkanRHI, Log, "OnLostWindow: wait RT");
 		OnComplete->Wait();
-		UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow: done"));
+		UE_LOGF(LogVulkanRHI, Log, "OnLostWindow: done");
 	}
 
 	static void OnFoundWindow(TOptional<FAndroidWindow::FNativeAccessor> WindowContainer)
@@ -721,15 +717,19 @@ namespace AndroidVulkan
 
 		FVulkanPlatformWindowContext WindowContext(MoveTemp(WindowContainer));
 
-		UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow:"));
+		UE_LOGF(LogVulkanRHI, Log, "OnFoundWindow:");
+
+#if USE_ANDROID_STANDALONE
+		bWaitingForWindowCreated.store(true);
+#endif
 		FGraphEventRef OnComplete = FGraphEvent::CreateGraphEvent();
 		ENQUEUE_RENDER_COMMAND(OnAndroidFoundWindow)([OnComplete, &WindowContext](FRHICommandListImmediate& RHICmdList) mutable
 			{
-				UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow: RT"));
+				UE_LOGF(LogVulkanRHI, Log, "OnFoundWindow: RT");
 				RHICmdList.EnqueueLambda([&WindowContext](FRHICommandListImmediate& ExecutingCmdList) mutable
 					{
 						check(IsInRHIThread() || IsRunningRHIInSeparateThread());
-						UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow: RHI"));
+						UE_LOGF(LogVulkanRHI, Log, "OnFoundWindow: RHI");
 
 						FVulkanDevice* Device = FVulkanDynamicRHI::Get().GetDevice();
 
@@ -743,28 +743,34 @@ namespace AndroidVulkan
 						{
 							if (Viewport->GetWindowHandle() == WindowContext.GetWindowHandle())
 							{
-								UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow: RHI RecreateSwapchain (window %p)"), WindowContext.GetANativeWindow());
+								UE_LOGF(LogVulkanRHI, Log, "OnFoundWindow: RHI RecreateSwapchain (window %p)", WindowContext.GetANativeWindow());
 								Viewport->RecreateSwapchain(Context, WindowContext);
-								UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow: RHI RecreateSwapchain done (window %p)"), WindowContext.GetANativeWindow());
+								UE_LOGF(LogVulkanRHI, Log, "OnFoundWindow: RHI RecreateSwapchain done (window %p)", WindowContext.GetANativeWindow());
 								bFound = true;
 								break;
 							}
 						}
 						check(bFound);
-						UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow: RHI done"));
+						UE_LOGF(LogVulkanRHI, Log, "OnFoundWindow: RHI done");
 					});
 				// Swapchain creation pushes some commands - flush the command buffers now to begin with a fresh state
 				RHICmdList.RHIThreadFence(true);
 				RHICmdList.SubmitAndBlockUntilGPUIdle();
-				UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow: RT done"));
+				UE_LOGF(LogVulkanRHI, Log, "OnFoundWindow: RT done");
 				OnComplete->DispatchSubsequents();
 			});
-		UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow: wait RT"));
+		UE_LOGF(LogVulkanRHI, Log, "OnFoundWindow: wait RT");
 		OnComplete->Wait();
-		UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow: done"));
+		UE_LOGF(LogVulkanRHI, Log, "OnFoundWindow: done");
 	}
 }
 
+#if USE_ANDROID_STANDALONE
+bool FVulkanAndroidPlatform::IsWaitingForWindowCreated()
+{
+	return AndroidVulkan::bWaitingForWindowCreated.load();
+}
+#endif
 
 // Old window behavior window recreate function.
 // Moved to platform specific code from VulkanRHI.cpp.
@@ -783,7 +789,7 @@ void FVulkanAndroidPlatform::RecreateSwapChain(void* NewNativeWindow)
 		ENQUEUE_RENDER_COMMAND(VulkanRecreateSwapChain)(
 			[Viewports = MoveTemp(Viewports), NewNativeWindow](FRHICommandListImmediate& RHICmdList) mutable
 		{
-			UE_LOG(LogVulkanRHI, Log, TEXT("Recreate swapchain ... "));
+			UE_LOGF(LogVulkanRHI, Log, "Recreate swapchain ... ");
 			RHICmdList.EnqueueLambda(TEXT("RecreateSwapchain"), [Viewports = MoveTemp(Viewports), NewNativeWindow](FRHICommandListImmediate& ExecutingCmdList)
 			{
 				for (FVulkanViewport* Viewport : Viewports)
@@ -818,7 +824,7 @@ void FVulkanAndroidPlatform::DestroySwapChain()
 	ENQUEUE_RENDER_COMMAND(VulkanDestroySwapChain)(
 		[Viewports = MoveTemp(Viewports)](FRHICommandListImmediate& RHICmdList) mutable
 		{
-			UE_LOG(LogVulkanRHI, Log, TEXT("Destroy swapchain ... "));
+			UE_LOGF(LogVulkanRHI, Log, "Destroy swapchain ... ");
 
 			RHICmdList.EnqueueLambda(TEXT("FVulkanDynamicRHI::DestroySwapChain"), [Viewports = MoveTemp(Viewports)](FRHICommandListBase& ExecutingCmdList)
 				{
@@ -845,6 +851,24 @@ void FVulkanAndroidPlatform::OverridePlatformHandlers(bool bInit)
 		{
 			UE::FAndroidPlatformDynamicRHI::SetRHIOnReleaseWindowCallback(AndroidVulkan::OnLostWindow);
 			UE::FAndroidPlatformDynamicRHI::SetRHIOnReInitWindowCallback(AndroidVulkan::OnFoundWindow);
+#if USE_ANDROID_STANDALONE
+			UE::FAndroidPlatformDynamicRHI::SetRHIOnWindowCreatedCallback(
+				[]()
+				{
+					// Enqueue on the render thread so this executes AFTER the viewport resize
+					// render command (triggered by OnWindowSizeChanged) has completed.
+					// Unblocking immediately here would race with the resize, allowing a frame
+					// to present with the old swapchain size.
+					ENQUEUE_RENDER_COMMAND(OnVulkanWindowCreated)([](FRHICommandListImmediate& RHICmdList)
+					{
+						RHICmdList.EnqueueLambda([](FRHICommandListImmediate&)
+						{
+							AndroidVulkan::bWaitingForWindowCreated.store(false);
+							UE_LOGF(LogVulkanRHI, Display, "OnWindowCreatedProcessed: rendering unblocked");
+						});
+					});
+				});
+#endif
 		}
 		else
 		{
@@ -859,6 +883,7 @@ void FVulkanAndroidPlatform::OverridePlatformHandlers(bool bInit)
 		FPlatformMisc::SetOnReleaseWindowCallback(nullptr);
 		UE::FAndroidPlatformDynamicRHI::SetRHIOnReleaseWindowCallback(nullptr);
 		UE::FAndroidPlatformDynamicRHI::SetRHIOnReInitWindowCallback(nullptr);
+		UE::FAndroidPlatformDynamicRHI::SetRHIOnWindowCreatedCallback(nullptr);
 
 		FPlatformMisc::SetOnPauseCallback(nullptr);
 	}
@@ -880,7 +905,7 @@ void FVulkanAndroidPlatform::SetupRequiresDepthStencilFullWriteWorkaround(const 
 		if (DriverVersion >= VK_MAKE_API_VERSION(0, 16, 0, 0) && DriverVersion < VK_MAKE_API_VERSION(0, 24, 0, 0))
 		{
 			bRequiresDepthStencilFullWrite = true;
-			UE_LOG(LogRHI, Display, TEXT("Enabling workaround that changes partial depth/stencil attachment stores into full depth/stencil stores."));
+			UE_LOGF(LogRHI, Display, "Enabling workaround that changes partial depth/stencil attachment stores into full depth/stencil stores.");
 		}
 	}
 }
@@ -894,7 +919,7 @@ void FVulkanAndroidPlatform::SetupRequiresMergedDepthStencilLayoutWorkaround(con
 		if (DriverVersion < VK_MAKE_API_VERSION(0, 54, 1, 0))
 		{
 			bRequiresMergedRenderPassDepthStencilLayout = true;
-			UE_LOG(LogRHI, Display, TEXT("Enabling workaround that avoids usage of dedicated stencil layout via VkAttachmentDescriptionStencilLayout."));
+			UE_LOGF(LogRHI, Display, "Enabling workaround that avoids usage of dedicated stencil layout via VkAttachmentDescriptionStencilLayout.");
 		}
 	}
 }
@@ -982,10 +1007,9 @@ VkResult FVulkanAndroidPlatform::CreateSwapchainKHR(FVulkanPlatformWindowContext
 				SwappyVk_setWindow(Device, *Swapchain, WindowHandle);	
 				SwappyVk_setAutoSwapInterval(false);
 				AndroidVulkan::SetSwappyPostWaitCallback();
-				UE_LOG(LogVulkanRHI, Log, TEXT("SwappyVk_initAndGetRefreshCycleDuration: %ull"), RefreshDuration);
+				UE_LOGF(LogVulkanRHI, Log, "SwappyVk_initAndGetRefreshCycleDuration: %llu", RefreshDuration);
 			}
 
-			GVulkanCPURenderThreadFramePacer = 0;
 			GVulkanExtensionFramePacer = 0;
 		}
 		else
@@ -994,7 +1018,6 @@ VkResult FVulkanAndroidPlatform::CreateSwapchainKHR(FVulkanPlatformWindowContext
 		if (GVulkanExtensionFramePacer && FVulkanAndroidPlatform::bHasGoogleDisplayTiming)
 		{
 			GDTimingFramePacer = MakeUnique<FGDTimingFramePacer>(Device, *Swapchain);
-			GVulkanCPURenderThreadFramePacer = 0;
 		}
 #else
 		{}
@@ -1009,7 +1032,7 @@ void FVulkanAndroidPlatform::DestroySwapchainKHR(VkDevice Device, VkSwapchainKHR
 	if (FVulkanAndroidPlatform::bSwappyEnabledAtRHIInit)
 	{
 		SwappyVk_destroySwapchain(Device, Swapchain);
-		UE_LOG(LogVulkanRHI, Log, TEXT("SwappyVk_destroySwapchain"));
+		UE_LOGF(LogVulkanRHI, Log, "SwappyVk_destroySwapchain");
 	}
 #endif
 		
@@ -1026,18 +1049,18 @@ bool FAndroidVulkanFramePacer::SupportsFramePaceInternal(int32 QueryFramePace, i
 	TArray<int32> RefreshRates = FAndroidMisc::GetSupportedNativeDisplayRefreshRates();
 	RefreshRates.Sort();
 
-	FString DebugString = TEXT("FAndroidVulkanFramePacer -> Supported Refresh Rates:");
+	FString DebugString = "FAndroidVulkanFramePacer -> Supported Refresh Rates:";
 	for (int32 RefreshRate : RefreshRates)
 	{
 		DebugString += FString::Printf(TEXT(" %d"), RefreshRate);
 	}
-	UE_LOG(LogRHI, Log, TEXT("%s"), *DebugString);
+	UE_LOGF(LogRHI, Log, "%ls", *DebugString);
 
 	for (int32 Rate : RefreshRates)
 	{
 		if ((Rate % QueryFramePace) == 0)
 		{
-			UE_LOG(LogRHI, Log, TEXT("Supports %d using refresh rate %d and sync interval %d"), QueryFramePace, Rate, Rate / QueryFramePace);
+			UE_LOGF(LogRHI, Log, "Supports %d using refresh rate %d and sync interval %d", QueryFramePace, Rate, Rate / QueryFramePace);
 			OutRefreshRate = Rate;
 			OutSyncInterval = Rate / QueryFramePace;
 			return true;
@@ -1051,7 +1074,7 @@ bool FAndroidVulkanFramePacer::SupportsFramePaceInternal(int32 QueryFramePace, i
 		{
 			if (Rate > QueryFramePace)
 			{
-				UE_LOG(LogRHI, Log, TEXT("Supports %d using refresh rate %d with CPU frame pacing"), QueryFramePace, Rate);
+				UE_LOGF(LogRHI, Log, "Supports %d using refresh rate %d with CPU frame pacing", QueryFramePace, Rate);
 				OutRefreshRate = Rate;
 				OutSyncInterval = 0;
 				return true;
@@ -1104,7 +1127,7 @@ void GetVKStructsFromPNext(const void* InNext, TMap<VkStructureType, const void*
 	{
 		if (!ValidTypes.Contains(Next->sType))
 		{
-			UE_LOG(LogRHI, Warning, TEXT("GetVKStructsFromPNext: Unexpected type found when reading pNext->sType %d, Valid Types: "), (uint32_t)Next->sType);
+			UE_LOGF(LogRHI, Warning, "GetVKStructsFromPNext: Unexpected type found when reading pNext->sType %d, Valid Types: ", (uint32_t)Next->sType);
 		}
 
 		VkStructs.FindOrAdd(Next->sType) = Next;
@@ -1216,6 +1239,28 @@ void HandleDepthStencilAttachmentPNext(const VkAttachmentReference2* Attachment,
 	check(HandledCount == VkStructs.Num());
 }
 
+void HandleAttachmentDescriptionPNext(const VkAttachmentDescription2& Description, TArray<char>& MemoryStream)
+{
+	TMap<VkStructureType, const void*> VkStructs;
+	GetVKStructsFromPNext(Description.pNext, VkStructs, { VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_STENCIL_LAYOUT });
+
+	int32_t HandledCount = 0;
+
+	const void** Struct = VkStructs.Find(VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_STENCIL_LAYOUT);
+	const bool bHasStencilLayout = Struct != nullptr;
+	COPY_TO_BUFFER(MemoryStream, &bHasStencilLayout, sizeof(bool));
+
+	if (bHasStencilLayout)
+	{
+		VkAttachmentDescriptionStencilLayout* StencilLayout = (VkAttachmentDescriptionStencilLayout*)*Struct;
+		check(StencilLayout->pNext == nullptr);
+		COPY_TO_BUFFER(MemoryStream, StencilLayout, sizeof(VkAttachmentDescriptionStencilLayout));
+		HandledCount++;
+	}
+
+	check(HandledCount == VkStructs.Num());
+}
+
 void PipelineToBinary(FVulkanDevice* Device, const VkGraphicsPipelineCreateInfo* PipelineInfo, const FGfxPipelineDesc* GfxEntry, const FVulkanRenderTargetLayout* RTLayout, TArray<char>& MemoryStream)
 {
 	static const unsigned int INITIAL_PSO_STREAM_SIZE = 64 * 1024;
@@ -1266,6 +1311,21 @@ void PipelineToBinary(FVulkanDevice* Device, const VkGraphicsPipelineCreateInfo*
 
 		COPY_TO_BUFFER(MemoryStream, &NameLength, sizeof(uint32_t));
 		COPY_TO_BUFFER(MemoryStream, PipelineInfo->pStages[Idx].pName, NameLength);
+
+		const bool bHasSpecializationInfo = PipelineInfo->pStages[Idx].pSpecializationInfo != nullptr;
+		COPY_TO_BUFFER(MemoryStream, &bHasSpecializationInfo, sizeof(bHasSpecializationInfo));
+		if (bHasSpecializationInfo)
+		{
+			const VkSpecializationInfo SpecializationInfo = {
+				.mapEntryCount = PipelineInfo->pStages[Idx].pSpecializationInfo->mapEntryCount,
+				.pMapEntries = nullptr,
+				.dataSize = PipelineInfo->pStages[Idx].pSpecializationInfo->dataSize,
+				.pData = nullptr
+			};
+			COPY_TO_BUFFER(MemoryStream, &SpecializationInfo, sizeof(VkSpecializationInfo));
+			COPY_TO_BUFFER(MemoryStream, PipelineInfo->pStages[Idx].pSpecializationInfo->pMapEntries, SpecializationInfo.mapEntryCount * sizeof(VkSpecializationMapEntry));
+			COPY_TO_BUFFER(MemoryStream, PipelineInfo->pStages[Idx].pSpecializationInfo->pData, SpecializationInfo.dataSize);
+		}
 	}
 
 	if (pipelineCreateInfo.bHasVkPipelineVertexInputStateCreateInfo)
@@ -1465,6 +1525,11 @@ void PipelineToBinary(FVulkanDevice* Device, const VkGraphicsPipelineCreateInfo*
 		if(RenderPassCreateInfo.attachmentCount > 0)
 		{
 			COPY_TO_BUFFER(MemoryStream, CreateInfo.pAttachments, sizeof(VkAttachmentDescription2) * RenderPassCreateInfo.attachmentCount);
+
+			for (uint32_t AttachmentIndex = 0; AttachmentIndex < RenderPassCreateInfo.attachmentCount; ++AttachmentIndex)
+			{
+				HandleAttachmentDescriptionPNext(CreateInfo.pAttachments[AttachmentIndex], MemoryStream);
+			}
 		}
 
 		if(RenderPassCreateInfo.dependencyCount > 0)
@@ -1645,6 +1710,8 @@ struct FVKRemoteProgramCompileJNI
 	jmethodID HaveServicesFailed = 0;
 	jmethodID AreProgramServicesReady = 0;	
 	jmethodID StopRemoteProgramLink = 0;
+	jmethodID SetProgramInitDataRetainLimit = 0;
+	jmethodID GetRetainedProgramInitDataPath = 0;
 	jclass ProgramResponseClass = 0;
 	jfieldID ProgramResponse_SuccessField = 0;
 	jfieldID ProgramResponse_ErrorField = 0;
@@ -1685,6 +1752,10 @@ struct FVKRemoteProgramCompileJNI
 			CHECK_JNI_EXCEPTIONS(Env);
 			StopRemoteProgramLink = FJavaWrapper::FindStaticMethod(Env, PSOServiceAccessor, "AndroidThunkJava_StopRemoteProgramLink", "()V", false);
 			CHECK_JNI_EXCEPTIONS(Env);
+			SetProgramInitDataRetainLimit = FJavaWrapper::FindStaticMethod(Env, PSOServiceAccessor, "AndroidThunkJava_SetProgramInitDataRetainLimit", "(I)V", false);
+			CHECK_JNI_EXCEPTIONS(Env);
+			GetRetainedProgramInitDataPath = FJavaWrapper::FindStaticMethod(Env, PSOServiceAccessor, "AndroidThunkJava_GetRetainedProgramInitDataPath", "()Ljava/lang/String;", false);
+			CHECK_JNI_EXCEPTIONS(Env);
 			ProgramResponseClass = AndroidJavaEnv::FindJavaClassGlobalRef("com/epicgames/unreal/psoservices/PSOProgramServiceAccessor$JNIProgramLinkResponse");
 			CHECK_JNI_EXCEPTIONS(Env);
 			ProgramResponse_SuccessField = FJavaWrapper::FindField(Env, ProgramResponseClass, "bCompileSuccess", "Z", true);
@@ -1699,8 +1770,9 @@ struct FVKRemoteProgramCompileJNI
 			CHECK_JNI_EXCEPTIONS(Env);
 		}
 
-		bAllFound = PSOServiceAccessor && DispatchPSOCompile && DispatchPSOCompileShm && StartRemoteProgramLink && HaveServicesFailed && AreProgramServicesReady && StopRemoteProgramLink && ProgramResponseClass && ProgramResponse_SuccessField && ProgramResponse_CompiledBinaryField && ProgramResponse_ErrorField && ProgramResponse_SHMOutputHandleField && ProgramResponse_CompilationDurationField;
-		UE_CLOG(!bAllFound, LogRHI, Fatal, TEXT("Failed to find JNI Vulkan remote program compiler."));
+		bAllFound = PSOServiceAccessor && DispatchPSOCompile && DispatchPSOCompileShm && StartRemoteProgramLink && HaveServicesFailed && AreProgramServicesReady && StopRemoteProgramLink && SetProgramInitDataRetainLimit && GetRetainedProgramInitDataPath
+			&& ProgramResponseClass && ProgramResponse_SuccessField && ProgramResponse_CompiledBinaryField && ProgramResponse_ErrorField && ProgramResponse_SHMOutputHandleField && ProgramResponse_CompilationDurationField;
+		UE_CLOGF(!bAllFound, LogRHI, Fatal, "Failed to find JNI Vulkan remote program compiler.");
 	}
 }VKRemoteProgramCompileJNI;
 
@@ -1717,7 +1789,7 @@ static bool AreAndroidVulkanRemoteCompileServicesAvailable()
 		RemoteCompileService = !bConfigRulesDisableProgramCompileServices && VKRemoteProgramCompileJNI.bAllFound && (CVarProgramLRU->GetInt() != 0) && (CVarNumRemoteProgramCompileServices->GetInt() > 0);
 		FGenericCrashContext::SetEngineData(TEXT("Android.PSOService"), RemoteCompileService == 0 ? TEXT("disabled") : TEXT("enabled"));
 
-		UE_LOG(LogRHI, Log, TEXT("External PSO compilers = %s"), RemoteCompileService == 0 ? TEXT("disabled") : TEXT("enabled"));
+		UE_LOGF(LogRHI, Log, "External PSO compilers = %ls", RemoteCompileService == 0 ? TEXT("disabled") : TEXT("enabled"));
 	}
 	return RemoteCompileService;
 }
@@ -1737,19 +1809,92 @@ bool FVulkanAndroidPlatform::AreRemoteCompileServicesActive()
 			{
 				if ((bool)Env->CallStaticBooleanMethod(VKRemoteProgramCompileJNI.PSOServiceAccessor, VKRemoteProgramCompileJNI.HaveServicesFailed))
 				{
-					UE_LOG(LogRHI, Error, TEXT("Remote compile services failed to start."));
+					UE_LOGF(LogRHI, Error, "Remote compile services failed to start.");
 					StopRemoteCompileServices();
 				}
 			}
 			else
 			{
-				UE_LOG(LogRHI, Log, TEXT("Remote compile services are active."));
+				UE_LOGF(LogRHI, Log, "Remote compile services are active.");
 			}
 		}
 		return AndroidVulkanService::GRemoteCompileServicesActive;
 	}
 	return false;
 }
+
+
+namespace AndroidVulkan
+{
+	namespace PSOCapture
+	{
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+		int32 GPSOInitHistoryLimit = 0;
+		static FAutoConsoleVariableRef CVarVulkanExtensionFramePacer(
+			TEXT("android.Vulkan.RetainLimitForPSOCreateCrashReport"),
+			GPSOInitHistoryLimit,
+			TEXT("Retain the PSO creation source data from the external compiler services when > 0. If a crash occurs the data is added to the crash report.\n")
+			TEXT(" 0 to disable (default)\n")
+			TEXT(" >0 == amount of history to retain per service."),
+			ECVF_RenderThreadSafe
+		);
+
+		static FString PSOCrashHistoryDir;
+
+		static void OnCrashDumpPSOHistoryInfo(FCrashContextExtendedWriter& Writer)
+		{
+			if (GPSOInitHistoryLimit > 0 && FVulkanAndroidPlatform::AreRemoteCompileServicesActive())
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("OnCrashDumpPSOHistoryInfo"));
+				IPlatformFile::GetPlatformPhysical().IterateDirectory(*PSOCrashHistoryDir, [&Writer](const TCHAR* Pathname, bool bIsDirectory)
+					{
+						if(!bIsDirectory)
+						{
+							FPlatformMisc::LowLevelOutputDebugStringf(TEXT("OnCrashDumpPSOHistoryInfo: %s -> %s"), Pathname, *FPaths::GetCleanFilename(Pathname));
+							Writer.MoveFile(Pathname);
+						}
+						return true;
+					});
+			}
+		}
+#endif
+		static void InitCrashDataCapture()
+		{
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+			UE_LOGF(LogRHI, Log, "Retaining remote compile services history, limit = %d", AndroidVulkan::PSOCapture::GPSOInitHistoryLimit);
+
+			if (AndroidVulkan::PSOCapture::GPSOInitHistoryLimit > 0)
+			{
+				check(IsInRenderingThread());
+				check(PSOCrashHistoryDir.IsEmpty());
+				JNIEnv* Env = FAndroidApplication::GetJavaEnv();
+				Env->CallStaticVoidMethod(VKRemoteProgramCompileJNI.PSOServiceAccessor, VKRemoteProgramCompileJNI.SetProgramInitDataRetainLimit, (jint)AndroidVulkan::PSOCapture::GPSOInitHistoryLimit);
+				PSOCrashHistoryDir = FJavaHelper::FStringFromLocalRef(Env, (jstring)Env->CallStaticObjectMethod(VKRemoteProgramCompileJNI.PSOServiceAccessor, VKRemoteProgramCompileJNI.GetRetainedProgramInitDataPath));
+				CHECK_JNI_EXCEPTIONS(Env);
+			}
+#endif
+		}
+	}
+}                                                                                                                                                                                                                                                                                                                                              
+
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+void FVulkanAndroidPlatform::OnCreatePipelineCrash(FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, TStringView<TCHAR> ExtraInfo, bool bIsPrecache)
+{
+	if(bIsPrecache)
+	{
+		// we've crashed during PSO compile of a precache PSO, dump all the retained history.
+		// just do this once.
+		static std::atomic_bool bDoneOnce = false;
+		if (bDoneOnce.exchange(true) == false)
+		{
+			AndroidVulkan::PSOCapture::OnCrashDumpPSOHistoryInfo(Writer);
+		}
+	}
+
+	// Call generic version to write out shader hashes
+	FVulkanGenericPlatform::OnCreatePipelineCrash(Writer, Shaders, ExtraInfo, bIsPrecache);
+}
+#endif //WITH_ADDITIONAL_CRASH_CONTEXTS
 
 bool FVulkanAndroidPlatform::StartRemoteCompileServices(int NumServices)
 {
@@ -1760,6 +1905,8 @@ bool FVulkanAndroidPlatform::StartRemoteCompileServices(int NumServices)
 	if (Env && AreAndroidVulkanRemoteCompileServicesAvailable() && !AndroidVulkanService::GRemoteCompileServicesStarted)
 	{
 		AndroidVulkanService::GRemoteCompileServicesStarted = (bool)Env->CallStaticBooleanMethod(VKRemoteProgramCompileJNI.PSOServiceAccessor, VKRemoteProgramCompileJNI.StartRemoteProgramLink, (jint)NumServices, /*bUseRobustEGLContext*/(jboolean)false, /*bUseVulkan*/(jboolean)true);
+
+		AndroidVulkan::PSOCapture::InitCrashDataCapture();
 	}
 
 	return AndroidVulkanService::GRemoteCompileServicesStarted;
@@ -1770,7 +1917,7 @@ void FVulkanAndroidPlatform::StopRemoteCompileServices()
 	bool bExpected = true;
 	if(AndroidVulkanService::GRemoteCompileServicesStarted.compare_exchange_strong(bExpected, false) )
 	{
-		UE_LOG(LogVulkanRHI, Log, TEXT("Stopping Remote Compile Services"));
+		UE_LOGF(LogVulkanRHI, Log, "Stopping Remote Compile Services");
 		AndroidVulkanService::GRemoteCompileServicesActive = false;
 		JNIEnv* Env = FAndroidApplication::GetJavaEnv();
 
@@ -1793,13 +1940,14 @@ FString FVulkanAndroidPlatform::GetCompiledPSOCacheTopFolderPath()
 
 VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
 		FVulkanDevice* Device, 
-		const TArrayView<uint8> OptionalPSOCacheData, 
+		const TArrayView<const uint8> ContextData,
+		const TArrayView<const uint8> OptionalPSOCacheData, 
 		FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType,
 		const VkGraphicsPipelineCreateInfo* PipelineInfo, 
 		const FGfxPipelineDesc* GfxEntry, 
 		const FVulkanRenderTargetLayout* RTLayout, 
-		TArrayView<uint32_t> VS, 
-		TArrayView<uint32_t> PS, 
+		TArrayView<const uint32_t> VS, 
+		TArrayView<const uint32_t> PS, 
 		size_t& AfterSize,
 		FString* FailureMessageOUT
 	)
@@ -1835,8 +1983,9 @@ VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
 		const uint64 PreSuppliedCacheSize = ArrayByteSize(OptionalPSOCacheData);
 		const uint64 TotalOutputSize = VSSize + PSSize + PSOParamsSize + PreSuppliedCacheSize;
 
-		auto ProgramKeyBuffer = NewScopedJavaObject(Env, Env->NewByteArray(4));
-		Env->SetByteArrayRegion(*ProgramKeyBuffer, 0, 4, reinterpret_cast<const jbyte*>("Test"));
+		auto ContextJavaArray = NewScopedJavaObject(Env, Env->NewByteArray(ContextData.Num()));
+		Env->SetByteArrayRegion(*ContextJavaArray, 0, ContextData.Num(), reinterpret_cast<const jbyte*>(ContextData.GetData()));
+		CHECK_JNI_EXCEPTIONS(Env);
 
 		// create a shared mem region for external process to access.
 		FScopedJavaObject<_jobject*> ProgramResponseObj;
@@ -1876,14 +2025,14 @@ VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
 					bool bEnableTimeOuts = !FPlatformMisc::IsDebuggerPresent();
 					{
 						QUICK_SCOPE_CYCLE_COUNTER(STAT_VulkanAndroid_PrecompilePSOJAVA);
-						ProgramResponseObj = NewScopedJavaObject(Env, Env->CallStaticObjectMethod(VKRemoteProgramCompileJNI.PSOServiceAccessor, VKRemoteProgramCompileJNI.DispatchPSOCompileShm, *ProgramKeyBuffer, PriorityInfo.GetPriorityInfo(), SharedMemFD, VSSize, PSSize, PSOParamsSize, PreSuppliedCacheSize, bEnableTimeOuts));
+						ProgramResponseObj = NewScopedJavaObject(Env, Env->CallStaticObjectMethod(VKRemoteProgramCompileJNI.PSOServiceAccessor, VKRemoteProgramCompileJNI.DispatchPSOCompileShm, *ContextJavaArray, PriorityInfo.GetPriorityInfo(), SharedMemFD, VSSize, PSSize, PSOParamsSize, PreSuppliedCacheSize, bEnableTimeOuts));
 					}
 					CHECK_JNI_EXCEPTIONS(Env);
 					munmap(SharedBuffer, memSize);
 				}
 				else
 				{
-					UE_LOG(LogRHI, Error, TEXT("Failed to alloc %d bytes for external PSO compile: %d"),
+					UE_LOGF(LogRHI, Error, "Failed to alloc %lld bytes for external PSO compile: %d",
 						TotalSHMSizeAligned,
 						errno
 						);
@@ -1892,7 +2041,7 @@ VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
 			}
 			else
 			{
-				UE_LOG(LogRHI, Error, TEXT("Failed to alloc %d bytes for external PSO compile: %d (%s)"),
+				UE_LOGF(LogRHI, Error, "Failed to alloc %lld bytes for external PSO compile: %d (%ls)",
 					TotalSHMSizeAligned,
 					errno,
 					(errno == EMFILE) ? TEXT("too many open file descriptors") : TEXT("unknown")
@@ -1984,7 +2133,7 @@ void FAndroidVulkanFramePacer::Init()
 #if !UE_BUILD_SHIPPING
 	FAndroidPlatformRHIFramePacer::CVarUseSwappyForFramePacing.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 	{
-		UE_LOG(LogRHI, Warning, TEXT("In Vulkan mode, changing a.UseSwappyForFramePacing after the RHI is initialized has no effect. Swappy is %s."), FVulkanAndroidPlatform::bSwappyEnabledAtRHIInit ? TEXT("Enabledd") : TEXT("Disabled"));
+		UE_LOGF(LogRHI, Warning, "In Vulkan mode, changing a.UseSwappyForFramePacing after the RHI is initialized has no effect. Swappy is %ls.", FVulkanAndroidPlatform::bSwappyEnabledAtRHIInit ? TEXT("Enabledd") : TEXT("Disabled"));
 	}));
 #endif
 #endif
@@ -2001,6 +2150,10 @@ void FVulkanAndroidPlatform::PostInitGPU(const FVulkanDevice& InDevice)
 	SetupImageMemoryRequirementWorkaround(InDevice);
 	SetupRequiresDepthStencilFullWriteWorkaround(InDevice);
 	SetupRequiresMergedDepthStencilLayoutWorkaround(InDevice);
+
+	// The Vulkan specification does not provide concrete guidance on anisotropic filtering for 3D textures, 
+	// and on some Android GPUs this results in undefined behavior
+	GRHIGlobals.SupportsTexture3DAnisotropicFiltering = false;
 
 	// start external compilers if precaching is specified.	
 	static const auto CVarChunkedPSOCache = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Vulkan.UseChunkedPSOCache"));
@@ -2082,7 +2235,7 @@ void FVulkanAndroidPlatform::SetupImageMemoryRequirementWorkaround(const FVulkan
 
 		if (AFBCWorkaroundOption != 0)
 		{
-			UE_LOG(LogRHI, Display, TEXT("Enabling workaround to reduce memory requirement for BGRA textures (%s flag). 128x128 - 8 Mips BGRA texture: %u KiB -> %u KiB"),
+			UE_LOGF(LogRHI, Display, "Enabling workaround to reduce memory requirement for BGRA textures (%ls flag). 128x128 - 8 Mips BGRA texture: %llu KiB -> %llu KiB",
 				AFBCWorkaroundOption == 1 ? TEXT("MUTABLE") : TEXT("STORAGE"),
 				Image0Mem.size / 1024,
 				AFBCWorkaroundOption == 1 ? ImageMutableMem.size / 1024 : ImageStorageMem.size / 1024
@@ -2122,7 +2275,7 @@ void FVulkanAndroidPlatform::SetupImageMemoryRequirementWorkaround(const FVulkan
 		{
 			ASTCWorkaroundOption = 1;
 
-			UE_LOG(LogRHI, Display, TEXT("Enabling workaround to reduce memory requirement for ASTC textures (VK_IMAGE_TILING_LINEAR). 128x128 - 8 Mips ASTC_8x8 texture: %u KiB -> %u KiB"),
+			UE_LOGF(LogRHI, Display, "Enabling workaround to reduce memory requirement for ASTC textures (VK_IMAGE_TILING_LINEAR). 128x128 - 8 Mips ASTC_8x8 texture: %llu KiB -> %llu KiB",
 				ImageOptimalMem_ASTC.size / 1024,
 				ImageLinearMem_ASTC.size / 1024
 			);
@@ -2172,5 +2325,5 @@ void FVulkanAndroidPlatform::OnGPUCrash(const TCHAR* Message)
 {
 	// trigger a fatal message which will make it visible to crash reporter.
 	GLog->Panic();
-	UE_LOG(LogVulkanRHI, Fatal, TEXT("%s"), Message);
+	UE_LOGF(LogVulkanRHI, Fatal, "%ls", Message);
 }

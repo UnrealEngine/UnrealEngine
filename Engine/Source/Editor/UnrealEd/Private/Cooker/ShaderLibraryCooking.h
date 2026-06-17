@@ -39,8 +39,9 @@ class FShaderLibraryCookArtifact : public ICookArtifact
 {
 public:
 	FShaderLibraryCookArtifact(UCookOnTheFlyServer& InCOTFS);
-	virtual FString GetArtifactName() const;
-	virtual void OnFullRecook(const ITargetPlatform* TargetPlatform);
+	virtual FString GetArtifactName() const override;
+	virtual void OnFullRecook(const ITargetPlatform* TargetPlatform) override;
+	virtual void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context) override;
 
 	void CleanIntermediateFiles(const ITargetPlatform* TargetPlatform);
 

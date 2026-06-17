@@ -29,6 +29,7 @@ namespace DisplayClusterConfigurationStrings
 		static constexpr const TCHAR* ChromaKeyCategory            = TEXT("Chromakey");
 		static constexpr const TCHAR* LightcardCategory            = TEXT("Light Cards");
 		static constexpr const TCHAR* OCIOCategory                 = TEXT("OCIO");
+		static constexpr const TCHAR* ExposureCategory             = TEXT("Exposure");
 		static constexpr const TCHAR* MediaCategory                = TEXT("Media");
 		static constexpr const TCHAR* TileCategory                 = TEXT("Tile Rendering");
 		static constexpr const TCHAR* OverrideCategory             = TEXT("Texture Replacement");
@@ -51,12 +52,6 @@ namespace DisplayClusterConfigurationStrings
 		static constexpr const TCHAR* ViewPointStereoCategory              = TEXT("Stereo");
 		static constexpr const TCHAR* ViewPointCameraPostProcessCategory   = TEXT("Camera Settings");
 		static constexpr const TCHAR* ViewPointInFrustumProjectionCategory = TEXT("Frustum Fit");
-	}
-
-	// Command line arguments
-	namespace args
-	{
-		static constexpr const TCHAR* Gpu    = TEXT("dc_gpu");
 	}
 
 	// Config file extensions

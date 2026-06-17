@@ -45,7 +45,7 @@ bool FDepthConverter::Open(const FString& InDepthFilePath, const FString& InExrS
 	if (!ReadHandle)
 	{
 		ErrorText = FText::Format(LOCTEXT("DepthFileOpenFailed", "Failed to open the depth file: {0}."), FText::FromString(InDepthFilePath));
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("%s"), *ErrorText.ToString());
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "%ls", *ErrorText.ToString());
 		return false;
 	}
 
@@ -55,7 +55,7 @@ bool FDepthConverter::Open(const FString& InDepthFilePath, const FString& InExrS
 		ErrorText = FText::Format(
 			LOCTEXT("DirectoryCreationFailed", "Failed to create the directory: {0}."),
 			FText::FromString(InExrSequencePath));
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("%s"), *ErrorText.ToString());
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "%ls", *ErrorText.ToString());
 		return false;
 	}
 
@@ -102,7 +102,7 @@ bool FDepthConverter::Next()
 			if (!ReadHandle->Read(CompressedDepthBuffer.GetData(), Header.PayloadLength))
 			{
 				ErrorText = FText::Format(LOCTEXT("DepthFileDepthDataReadFailed", "Failed to read the depth file: {0}."), FText::FromString(DepthFilePath));
-				UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("%s"), *ErrorText.ToString());
+				UE_LOGF(LogMetaHumanCaptureSource, Error, "%ls", *ErrorText.ToString());
 				return false;
 			}
 			return true;
@@ -112,7 +112,7 @@ bool FDepthConverter::Next()
 				ErrorText = FText::Format(
 					LOCTEXT("DepthFileReadFailed", "Failed to read from the depth file: {0}."),
 					FText::FromString(ExrSequencePath));
-				UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("%s"), *ErrorText.ToString());
+				UE_LOGF(LogMetaHumanCaptureSource, Error, "%ls", *ErrorText.ToString());
 			}
 		}
 	}
@@ -181,7 +181,7 @@ bool FDepthConverter::Decompress()
 		ErrorText = FText::Format(
 			LOCTEXT("DepthDataCorrupted", "Corrupted depth data: {0}."),
 			FText::FromString(DepthFilePath));
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("%s"), *ErrorText.ToString());
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "%ls", *ErrorText.ToString());
 		return false;
 	}
 

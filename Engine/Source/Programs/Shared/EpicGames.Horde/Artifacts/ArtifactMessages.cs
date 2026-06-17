@@ -132,8 +132,8 @@ namespace EpicGames.Horde.Artifacts
 		[JsonConstructor]
 		public GetArtifactResponse()
 		{
-			Keys = Array.Empty<string>();
-			Metadata = Array.Empty<string>();
+			Keys = [];
+			Metadata = [];
 		}
 
 		/// <summary>
@@ -164,7 +164,7 @@ namespace EpicGames.Horde.Artifacts
 		/// <summary>
 		/// List of artifacts matching the search criteria
 		/// </summary>
-		public List<GetArtifactResponse> Artifacts { get; set; } = new List<GetArtifactResponse>();
+		public List<GetArtifactResponse> Artifacts { get; set; } = [];
 	}
 
 	/// <summary>
@@ -253,6 +253,6 @@ namespace EpicGames.Horde.Artifacts
 		/// <summary>
 		/// Filter lines for the zip. Uses standard <see cref="FileFilter"/> syntax.
 		/// </summary>
-		public List<string> Filter { get; set; } = new List<string>();
+		public List<string> Filter { get; set; } = [];
 	}
 }

@@ -89,7 +89,7 @@ void UAvaDataLinkRCProcessor::OnProcessOutput(const FDataLinkExecutor& InExecuto
 	URemoteControlPreset* const Preset = GetRemoteControlPreset();
 	if (!Preset)
 	{
-		UE_LOG(LogAvaDataLink, Error, TEXT("[%.*s] Data Link execution finished, but Remote Control is invalid!")
+		UE_LOGF(LogAvaDataLink, Error, "[%.*ls] Data Link execution finished, but Remote Control is invalid!"
 			, InExecutor.GetContextName().Len()
 			, InExecutor.GetContextName().GetData());
 		return;
@@ -98,7 +98,7 @@ void UAvaDataLinkRCProcessor::OnProcessOutput(const FDataLinkExecutor& InExecuto
 	URCVirtualPropertyContainerBase* const ControllerContainer = Preset->GetControllerContainer();
 	if (!ControllerContainer)
 	{
-		UE_LOG(LogAvaDataLink, Error, TEXT("[%.*s] Data Link execution finished, but Remote Control '%s' has invalid Controller Container!")
+		UE_LOGF(LogAvaDataLink, Error, "[%.*ls] Data Link execution finished, but Remote Control '%ls' has invalid Controller Container!"
 			, InExecutor.GetContextName().Len()
 			, InExecutor.GetContextName().GetData()
 			, *Preset->GetName());
@@ -108,7 +108,7 @@ void UAvaDataLinkRCProcessor::OnProcessOutput(const FDataLinkExecutor& InExecuto
 	const FStructView TargetDataView = ControllerContainer->GetPropertyBagMutableValue();
 	if (!TargetDataView.IsValid())
 	{
-		UE_LOG(LogAvaDataLink, Error, TEXT("[%.*s] Data Link execution finished, but Remote Control '%s' has invalid Controller Container Data View!")
+		UE_LOGF(LogAvaDataLink, Error, "[%.*ls] Data Link execution finished, but Remote Control '%ls' has invalid Controller Container Data View!"
 			, InExecutor.GetContextName().Len()
 			, InExecutor.GetContextName().GetData()
 			, *Preset->GetName());
@@ -122,7 +122,7 @@ void UAvaDataLinkRCProcessor::OnProcessOutput(const FDataLinkExecutor& InExecuto
 	{
 		if (!OutputJson->JsonObject.IsValid())
 		{
-			UE_LOG(LogAvaDataLink, Warning, TEXT("[%.*s] Data Link output could not be applied to controllers. Json Object was not valid!")
+			UE_LOGF(LogAvaDataLink, Warning, "[%.*ls] Data Link output could not be applied to controllers. Json Object was not valid!"
 				, InExecutor.GetContextName().Len()
 				, InExecutor.GetContextName().GetData());
 			return;
@@ -151,7 +151,7 @@ void UAvaDataLinkRCProcessor::OnProcessOutput(const FDataLinkExecutor& InExecuto
 				const UE::DataLink::FConstPropertyView SourceView = UE::DataLink::ResolveConstPropertyView(InOutputDataView, InResolvedController.Mapping->OutputFieldName, &ErrorMessage);
 				if (!SourceView.Property)
 				{
-					UE_LOG(LogAvaDataLink, Warning, TEXT("[%.*s] Data Link output field name '%s' could not be applied: %s")
+					UE_LOGF(LogAvaDataLink, Warning, "[%.*ls] Data Link output field name '%ls' could not be applied: %ls"
 						, InExecutor.GetContextName().Len()
 						, InExecutor.GetContextName().GetData()
 						, *InResolvedController.Mapping->OutputFieldName
@@ -162,7 +162,7 @@ void UAvaDataLinkRCProcessor::OnProcessOutput(const FDataLinkExecutor& InExecuto
 				const UE::PropertyBinding::EPropertyCompatibility Compatibility = UE::PropertyBinding::GetPropertyCompatibility(SourceView.Property, InResolvedController.TargetProperty);
 				if (Compatibility == UE::PropertyBinding::EPropertyCompatibility::Incompatible)
 				{
-					UE_LOG(LogAvaDataLink, Warning, TEXT("[%.*s] Data Link output '%s' could not be applied to controller '%s' as types are incompatible")
+					UE_LOGF(LogAvaDataLink, Warning, "[%.*ls] Data Link output '%ls' could not be applied to controller '%ls' as types are incompatible"
 						, InExecutor.GetContextName().Len()
 						, InExecutor.GetContextName().GetData()
 						, *InResolvedController.Mapping->OutputFieldName
@@ -222,7 +222,7 @@ void UAvaDataLinkRCProcessor::ForEachResolvedController(const FDataLinkExecutor&
 		ResolvedMapping.Controller = Cast<URCController>(Mapping.TargetController.FindController(InPreset));
 		if (!ResolvedMapping.Controller)
 		{
-			UE_LOG(LogAvaDataLink, Warning, TEXT("[%.*s] Data Link output '%s' could not be applied to controller '%s'. Controller was not found in preset '%s'!")
+			UE_LOGF(LogAvaDataLink, Warning, "[%.*ls] Data Link output '%ls' could not be applied to controller '%ls'. Controller was not found in preset '%ls'!"
 				, InExecutor.GetContextName().Len()
 				, InExecutor.GetContextName().GetData()
 				, *Mapping.OutputFieldName
@@ -234,7 +234,7 @@ void UAvaDataLinkRCProcessor::ForEachResolvedController(const FDataLinkExecutor&
 		const UE::DataLink::FPropertyView TargetPropertyView = UE::DataLink::ResolvePropertyView(InTargetDataView, ResolvedMapping.Controller->PropertyName.ToString());
 		if (!TargetPropertyView.Property)
 		{
-			UE_LOG(LogAvaDataLink, Warning, TEXT("[%.*s] Data Link output '%s' could not be applied to controller '%s'. Controller property '%s' in preset '%s' was not found!")
+			UE_LOGF(LogAvaDataLink, Warning, "[%.*ls] Data Link output '%ls' could not be applied to controller '%ls'. Controller property '%ls' in preset '%ls' was not found!"
 				, InExecutor.GetContextName().Len()
 				, InExecutor.GetContextName().GetData()
 				, *Mapping.OutputFieldName

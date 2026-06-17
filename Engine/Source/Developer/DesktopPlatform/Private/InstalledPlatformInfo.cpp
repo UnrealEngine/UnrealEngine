@@ -60,14 +60,14 @@ void FInstalledPlatformInfo::ParsePlatformConfiguration(FString PlatformConfigur
 	EBuildConfiguration Configuration = EBuildConfiguration::Unknown;
 	if (!FParse::Value(*PlatformConfiguration, TEXT("Configuration="), ConfigurationName) || !LexTryParseString(Configuration, *ConfigurationName) || Configuration == EBuildConfiguration::Unknown)
 	{
-		UE_LOG(LogInstalledPlatforms, Warning, TEXT("Unable to read configuration from %s"), *PlatformConfiguration);
+		UE_LOGF(LogInstalledPlatforms, Warning, "Unable to read configuration from %ls", *PlatformConfiguration);
 		bCanCreateEntry = false;
 	}
 
 	FString	PlatformName;
 	if (!FParse::Value(*PlatformConfiguration, TEXT("PlatformName="), PlatformName))
 	{
-		UE_LOG(LogInstalledPlatforms, Warning, TEXT("Unable to read platform from %s"), *PlatformConfiguration);
+		UE_LOGF(LogInstalledPlatforms, Warning, "Unable to read platform from %ls", *PlatformConfiguration);
 		bCanCreateEntry = false;
 	}
 
@@ -95,7 +95,7 @@ void FInstalledPlatformInfo::ParsePlatformConfiguration(FString PlatformConfigur
 	}
 	if (ProjectType == EProjectType::Unknown)
 	{
-		UE_LOG(LogInstalledPlatforms, Warning, TEXT("Unable to read project type from %s"), *PlatformConfiguration);
+		UE_LOGF(LogInstalledPlatforms, Warning, "Unable to read project type from %ls", *PlatformConfiguration);
 		bCanCreateEntry = false;
 	}
 

@@ -26,7 +26,7 @@ extern TRACELOG_API uint32 volatile	GLogSerial;
 UE_AUTORTFM_ALWAYS_OPEN
 inline void FLogScope::Commit() const
 {
-	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->Cursor);
+	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->ReadCursor());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -35,7 +35,7 @@ inline void FLogScope::Commit(FWriteBuffer* __restrict LatestBuffer) const
 {
 	if (LatestBuffer != Buffer)
 	{
-		AtomicStoreRelease((uint8**) &(LatestBuffer->Committed), LatestBuffer->Cursor);
+		AtomicStoreRelease((uint8**) &(LatestBuffer->Committed), LatestBuffer->ReadCursor());
 	}
 
 	Commit();
@@ -46,16 +46,41 @@ template <uint32 Flags>
 UE_AUTORTFM_ALWAYS_OPEN
 inline auto FLogScope::EnterImpl(uint32 Uid, uint32 Size)
 {
-	TLogScope<(Flags & FEventInfo::Flag_MaybeHasAux) != 0> Ret;
-	if ((Flags & FEventInfo::Flag_NoSync) != 0)
+	constexpr bool bMaybeHasAux = (Flags & FEventInfo::Flag_MaybeHasAux) != 0;
+
+	if constexpr ((Flags & FEventInfo::Flag_MaybeImportant) != 0)
 	{
-		Ret.EnterNoSync(Uid, Size);
+		// If a on connect buffer queue is active this scope
+		// will redirect the event to this separate queue. If not
+		// it will act exactly like TLogScope.
+		TOnConnectLogScope<bMaybeHasAux> Ret;
+		if ((Flags & FEventInfo::Flag_NoSync) != 0)
+		{
+			Ret.EnterNoSync(Uid, Size);
+		}
+		else
+		{
+			// When the TOnConnectLogScope is active we're in an OnConnect
+			// callback and this event moved ahead of the tail which means 
+			// we don't set the serial number for synchronized events. 
+			const bool bSetSerial = Ret.bActive ? false : true;
+			Ret.Enter(Uid, Size, bSetSerial);
+		}
+		return Ret;
 	}
 	else
 	{
-		Ret.Enter(Uid, Size);
+		TLogScope<bMaybeHasAux> Ret;
+		if ((Flags & FEventInfo::Flag_NoSync) != 0)
+		{
+			Ret.EnterNoSync(Uid, Size);
+		}
+		else
+		{
+			Ret.Enter(Uid, Size);
+		}
+		return Ret;
 	}
-	return Ret;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -66,9 +91,9 @@ inline void FLogScope::EnterPrelude(uint32 Size)
 	uint32 AllocSize = sizeof(HeaderType) + Size;
 
 	Buffer = Writer_GetBuffer();
-	if (UNLIKELY(Buffer->Cursor + AllocSize > (uint8*)Buffer))
+	if (UNLIKELY(Buffer->ReadCursor() + AllocSize > (uint8*)Buffer))
 	{
-		Buffer = Writer_NextBuffer();
+		Buffer = Writer_NextBuffer(Buffer);
 	}
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
@@ -81,18 +106,18 @@ inline void FLogScope::EnterPrelude(uint32 Size)
 	}
 #endif
 
-	Ptr = Buffer->Cursor + sizeof(HeaderType);
-	Buffer->Cursor += AllocSize;
+	Ptr = Buffer->ReadCursor() + sizeof(HeaderType);
+	Buffer->MoveCursor((uint16)AllocSize);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 UE_AUTORTFM_ALWAYS_OPEN
-inline void FLogScope::Enter(uint32 Uid, uint32 Size)
+inline void FLogScope::Enter(uint32 Uid, uint32 Size, bool bSetSerial /* = true */)
 {
 	EnterPrelude<FEventHeaderSync>(Size);
 
 	uint16 Uid16 = uint16(Uid) | int32(EKnownEventUids::Flag_TwoByteUid);
-	uint32 Serial = uint32(AtomicAddRelaxed(&GLogSerial, 1u));
+	uint32 Serial = bSetSerial ? uint32(AtomicAddRelaxed(&GLogSerial, 1u)) : 0u;
 
 	// Event header FEventHeaderSync
 	memcpy(Ptr - 3, &Serial, sizeof(Serial)); /* FEventHeaderSync::SerialHigh,SerialLow */
@@ -120,8 +145,8 @@ inline void TLogScope<bMaybeHasAux>::operator += (const FLogScope&) const
 	if constexpr (bMaybeHasAux)
 	{
 		FWriteBuffer* LatestBuffer = Writer_GetBuffer();
-		LatestBuffer->Cursor[0] = uint8(EKnownEventUids::AuxDataTerminal << EKnownEventUids::_UidShift);
-		LatestBuffer->Cursor++;
+		*LatestBuffer->ReadCursor() = uint8(EKnownEventUids::AuxDataTerminal << EKnownEventUids::_UidShift);
+		LatestBuffer->MoveCursor(1u);
 
 		Commit(LatestBuffer);
 	}
@@ -152,15 +177,15 @@ inline void FScopedLogScope::Deinit()
 	uint8 LeaveUid = uint8(EKnownEventUids::LeaveScope << EKnownEventUids::_UidShift);
 
 	FWriteBuffer* Buffer = Writer_GetBuffer();
-	if (UNLIKELY(int32((uint8*)Buffer - Buffer->Cursor) < int32(sizeof(LeaveUid))))
+	if (UNLIKELY(int32((uint8*)Buffer - Buffer->ReadCursor()) < int32(sizeof(LeaveUid))))
 	{
-		Buffer = Writer_NextBuffer();
+		Buffer = Writer_NextBuffer(Buffer);
 	}
 
-	Buffer->Cursor[0] = LeaveUid;
-	Buffer->Cursor += sizeof(LeaveUid);
+	*Buffer->ReadCursor() = LeaveUid;
+	Buffer->MoveCursor(sizeof(LeaveUid));
 
-	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->Cursor);
+	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->ReadCursor());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -212,17 +237,17 @@ inline void FScopedStampedLogScope::Deinit()
 	uint64 Stamp = TimeGetTimestamp() - GStartCycle;
 
 	FWriteBuffer* Buffer = Writer_GetBuffer();
-	if (UNLIKELY(int32((uint8*)Buffer - Buffer->Cursor) < int32(sizeof(Stamp))))
+	if (UNLIKELY(int32((uint8*)Buffer - Buffer->ReadCursor()) < int32(sizeof(Stamp))))
 	{
-		Buffer = Writer_NextBuffer();
+		Buffer = Writer_NextBuffer(Buffer);
 	}
 
 	Stamp <<= 8;
 	Stamp += uint8(EKnownEventUids::LeaveScope_TB) << EKnownEventUids::_UidShift;
-	memcpy((uint64*)(Buffer->Cursor), &Stamp, sizeof(Stamp));
-	Buffer->Cursor += sizeof(Stamp);
+	memcpy(Buffer->ReadCursor(), &Stamp, sizeof(Stamp));
+	Buffer->MoveCursor(sizeof(Stamp));
 
-	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->Cursor);
+	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->ReadCursor());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -273,15 +298,15 @@ FORCENOINLINE auto FLogScope::ScopedEnter()
 	FWriteBuffer* Buffer = Writer_GetBuffer();
 	constexpr int32 EventHeaderSize = (EventType::EventFlags & FEventInfo::Flag_NoSync) != 0 ? sizeof(FEventHeader) : sizeof(FEventHeaderSync);
 	constexpr int32 RequiredSize = sizeof(EnterUid) + EventHeaderSize + EventType::GetSize();
-	if (UNLIKELY(int32((uint8*)Buffer - Buffer->Cursor) < RequiredSize))
+	if (UNLIKELY(int32((uint8*)Buffer - Buffer->ReadCursor()) < RequiredSize))
 	{
-		Buffer = Writer_NextBuffer();
+		Buffer = Writer_NextBuffer(Buffer);
 	}
 
-	Buffer->Cursor[0] = EnterUid;
-	Buffer->Cursor += sizeof(EnterUid);
+	*Buffer->ReadCursor() = EnterUid;
+	Buffer->MoveCursor(sizeof(EnterUid));
 
-	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->Cursor);
+	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->ReadCursor());
 
 	return Enter<EventType>();
 }
@@ -296,18 +321,18 @@ FORCENOINLINE auto FLogScope::ScopedStampedEnter()
 	FWriteBuffer* Buffer = Writer_GetBuffer();
 	constexpr int32 EventHeaderSize = (EventType::EventFlags & FEventInfo::Flag_NoSync) != 0 ? sizeof(FEventHeader) : sizeof(FEventHeaderSync);
 	constexpr int32 RequiredSize = sizeof(Stamp) + EventHeaderSize + EventType::GetSize();
-	if (UNLIKELY(int32((uint8*)Buffer - Buffer->Cursor) < RequiredSize))
+	if (UNLIKELY(int32((uint8*)Buffer - Buffer->ReadCursor()) < RequiredSize))
 	{
-		Buffer = Writer_NextBuffer();
+		Buffer = Writer_NextBuffer(Buffer);
 	}
 
 	Stamp = TimeGetTimestamp() - GStartCycle;
 	Stamp <<= 8;
 	Stamp += uint8(EKnownEventUids::EnterScope_TB) << EKnownEventUids::_UidShift;
-	memcpy((uint64*)(Buffer->Cursor), &Stamp, sizeof(Stamp));
-	Buffer->Cursor += sizeof(Stamp);
+	memcpy(Buffer->ReadCursor(), &Stamp, sizeof(Stamp));
+	Buffer->MoveCursor(sizeof(Stamp));
 
-	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->Cursor);
+	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->ReadCursor());
 
 	return Enter<EventType>();
 }
@@ -406,6 +431,26 @@ struct FLogScope::FFieldSet<FieldMeta, TEventRef<DefinitionType>>
 		FFieldSet<FieldMeta, DefinitionType>::Impl(Scope, Reference.Id);
 	}
 };
+
+////////////////////////////////////////////////////////////////////////////////
+template <bool bMaybeHasAux>
+TOnConnectLogScope<bMaybeHasAux>::TOnConnectLogScope()
+{
+	bActive = Writer_OnConnectActivate(PrevState);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+template <bool bMaybeHasAux>
+TOnConnectLogScope<bMaybeHasAux>::~TOnConnectLogScope()
+{
+	if (bActive)
+	{
+		Writer_OnConnectDeactivate(PrevState);
+	}
+}
+
+
+
 
 } // namespace Private
 } // namespace Trace

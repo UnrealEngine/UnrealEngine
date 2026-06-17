@@ -73,12 +73,12 @@ struct FHttpResponse
 
 struct FHttpConnection
 {
-	FHttpConnection(const std::string_view InHostAddress, uint16 InPort) : FHttpConnection(InHostAddress, InPort, ETlsRequirement::None, FTlsClientSettings{}) {}
-	FHttpConnection(const std::string_view InHostAddress, uint16 InPort, ETlsRequirement InTlsRequirement, const FTlsClientSettings& InTlsSettings);
+	FHttpConnection(const std::string_view InHostAddress, uint16 InPort, uint32 InRecvTimeoutSeconds) : FHttpConnection(InHostAddress, InPort, ETlsRequirement::None, FTlsClientSettings{}, InRecvTimeoutSeconds) {}
+	FHttpConnection(const std::string_view InHostAddress, uint16 InPort, ETlsRequirement InTlsRequirement, const FTlsClientSettings& InTlsSettings, uint32 InRecvTimeoutSeconds);
 	FHttpConnection(const FHttpConnection& Other);
 
-	[[nodiscard]] static FHttpConnection CreateDefaultHttp(const std::string_view InHostAddress, uint16 Port = 80);
-	[[nodiscard]] static FHttpConnection CreateDefaultHttps(const std::string_view InHostAddress, uint16 Port = 443);
+	[[nodiscard]] static FHttpConnection CreateDefaultHttp(const std::string_view InHostAddress, uint16 Port = 80, uint32 RecvTimeoutSeconds = 0);
+	[[nodiscard]] static FHttpConnection CreateDefaultHttps(const std::string_view InHostAddress, uint16 Port = 443, uint32 RecvTimeoutSeconds = 0);
 	[[nodiscard]] static FHttpConnection CreateDefaultHttps(const FRemoteDesc& RemoteDesc);
 
 	bool Open();
@@ -94,6 +94,8 @@ struct FHttpConnection
 	std::string				 TlsSubject;
 	bool					 bTlsVerifyCertificate = true;
 	std::shared_ptr<FBuffer> TlsCacert;
+
+	uint32 RecvTimeoutSeconds = 0;
 
 	uint64 NumActiveRequests = 0;
 

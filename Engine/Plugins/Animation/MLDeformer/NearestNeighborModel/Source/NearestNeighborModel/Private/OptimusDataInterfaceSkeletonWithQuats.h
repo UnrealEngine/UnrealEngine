@@ -4,12 +4,14 @@
 
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "PrimitiveComponentId.h"
 #include "RenderGraphFwd.h"
 
 #include "OptimusDataInterfaceSkeletonWithQuats.generated.h"
 
 #define UE_API NEARESTNEIGHBORMODEL_API
 
+class FSceneInterface;
 class FSkeletalMeshObject;
 class FSkeletonWithQuatsDataInterfaceParameters;
 class USkinnedMeshComponent;
@@ -73,7 +75,8 @@ private:
 	using FParameters = FSkeletonWithQuatsDataInterfaceParameters;
 	void CacheRefToLocalQuats(TArray<FQuat4f>& OutRefToLocalQuats) const;
 
-	FSkeletalMeshObject* SkeletalMeshObject;
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
 	uint32 BoneRevisionNumber = 0;
 	TArray<TArray<FQuat4f> > PerSectionRefToLocalQuats;
 	TArray<FRDGBufferSRVRef> PerSectionRefToLocalQuatsSRVs;

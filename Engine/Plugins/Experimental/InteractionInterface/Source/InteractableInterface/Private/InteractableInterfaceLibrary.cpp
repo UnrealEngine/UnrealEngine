@@ -35,7 +35,7 @@ void UInteractableInterfaceLibrary::AppendTargetConfiguration(TScriptInterface<I
 {
 	if (!Target)
 	{
-		UE_LOG(LogInteractions, Error, TEXT("[%hs] Invalid target! Exiting."), __func__);
+		UE_LOGF(LogInteractions, Error, "[%s] Invalid target! Exiting.", __func__);
 		return;
 	}
 	
@@ -46,7 +46,7 @@ void UInteractableInterfaceLibrary::BeginInteractionOnTarget(TScriptInterface<II
 {
 	if (!Target)
 	{
-		UE_LOG(LogInteractions, Error, TEXT("[%hs] Invalid target! Exiting."), __func__);
+		UE_LOGF(LogInteractions, Error, "[%s] Invalid target! Exiting.", __func__);
 		return;
 	}
 

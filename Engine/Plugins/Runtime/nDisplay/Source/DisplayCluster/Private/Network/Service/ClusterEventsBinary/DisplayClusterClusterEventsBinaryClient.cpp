@@ -64,7 +64,7 @@ EDisplayClusterCommResult FDisplayClusterClusterEventsBinaryClient::EmitClusterE
 	TSharedPtr<FDisplayClusterPacketBinary> Request = UE::nDisplay::DisplayClusterNetworkDataConversion::BinaryEventToBinaryPacket(const_cast<FDisplayClusterClusterEventBinary&>(Event));
 	if (!Request)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Couldn't convert binary cluster event data to net packet"));
+		UE_LOGF(LogDisplayClusterNetwork, Error, "Couldn't convert binary cluster event data to net packet");
 		return EDisplayClusterCommResult::WrongRequestData;
 	}
 
@@ -78,7 +78,7 @@ EDisplayClusterCommResult FDisplayClusterClusterEventsBinaryClient::EmitClusterE
 
 	if (!bResult)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Couldn't send binary cluster event"));
+		UE_LOGF(LogDisplayClusterNetwork, Error, "Couldn't send binary cluster event");
 		return EDisplayClusterCommResult::NetworkError;
 	}
 

@@ -58,8 +58,8 @@ void SLevelSnapshotsEditorInput::OverrideWorld(FSoftObjectPath InNewContextPath)
 	// Replace the Browser widget with new world context if world and builder pointer valid
 	if (!ensure(InNewContextPath.IsValid()))
 	{
-		UE_LOG(LogLevelSnapshots, Error,
-			TEXT("%hs: Unable to rebuild Snapshot Browser; InNewContext or BuilderPtr are invalid."), __FUNCTION__);
+		UE_LOGF(LogLevelSnapshots, Error,
+			"%s: Unable to rebuild Snapshot Browser; InNewContext or BuilderPtr are invalid.", __FUNCTION__);
 		return;
 	}
 	

@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "Containers/ContainersFwd.h"
 #include "CoreMinimal.h"
+#include "HAL/Platform.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/SecureHash.h"
@@ -78,6 +80,7 @@ public:
 
 	static NIAGARA_API FNiagaraTypeDefinition GetTypeForStruct(UScriptStruct* InStruct);
 	static NIAGARA_API void InvalidateTypesByPath(const FString& AssetPath);
+	static NIAGARA_API void InvalidateTypesByPaths(TConstArrayView<FString> AssetPaths);
 
 	/** LazySingleton interface */
 	static NIAGARA_API FNiagaraTypeRegistry& Get();
@@ -101,6 +104,13 @@ public:
 		Registry.ForAllSelectedRegisteredTypes(TrivialSelect, Func);
 	}
 
+	class FSuspendPluginUnmounting
+	{
+	public:
+		UE_NODISCARD_CTOR FSuspendPluginUnmounting() { SuspendPluginUnmount(); }
+		~FSuspendPluginUnmounting() { ResumePluginUnmount(); }
+	};
+
 private:
 	struct FQueuedRegistryEntry
 	{
@@ -112,6 +122,9 @@ private:
 
 	NIAGARA_API FNiagaraTypeRegistry();
 	NIAGARA_API virtual ~FNiagaraTypeRegistry();
+
+	static NIAGARA_API void SuspendPluginUnmount();
+	static NIAGARA_API void ResumePluginUnmount();
 
 	int32 RegisterTypeInternal(const FNiagaraTypeDefinition& NewType);
 	const FNiagaraTypeDefinition& GetRegisteredType(int32 TypeIndex) const;

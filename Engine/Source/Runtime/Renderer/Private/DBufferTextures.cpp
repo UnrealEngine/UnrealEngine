@@ -6,13 +6,13 @@
 #include "RendererUtils.h"
 #include "RenderGraphUtils.h"
 #include "SceneUtils.h"
-#include "ScenePrivate.h"
 #include "SystemTextures.h"
+#include "SceneRendering.h"
 
 bool FDBufferTextures::IsValid() const
 {
 	check((!DBufferA || (DBufferB && DBufferC)) || (!DBufferATexArray || (DBufferBTexArray && DBufferCTexArray)));
-	return HasBeenProduced(DBufferA) || HasBeenProduced(DBufferATexArray);
+	return bDBufferProduced || bDBufferTexArrayProduced;
 }
 
 EDecalDBufferMaskTechnique GetDBufferMaskTechnique(EShaderPlatform ShaderPlatform)

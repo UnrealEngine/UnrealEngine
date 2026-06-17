@@ -30,6 +30,7 @@ namespace uba
 		bool useStorage = true;
 		bool downloadDetoursLib = true;
 		bool useDependencyCrawler = false;	// Dependency crawler will go wide and try to prefetch all dependencies needed by the process
+		bool useKnownLocalBinaries = true; // Will use local binaries like sh, ln, cp etc if available
 		Function<void(const ProcessHandle&)> processFinished;
 	};
 
@@ -45,37 +46,38 @@ namespace uba
 		void SendSummary(const Function<void(Logger&)>& extraInfo);
 		void SetIsTerminating(const tchar* reason = TC("Terminating"), u64 delayMs = 0); // Session stores pointer directly. Can't be temporary
 		void SetMaxProcessCount(u32 count);
+		void SetMaxIdleTime(u32 seconds);
 		void SetAllowSpawn(bool allow);
 
 		u64 GetBestPing();
 		u32 GetMaxProcessCount();
+		u32 GetDesiredConnectionCount();
 
 		bool Exists(const StringView& path, u32& outAttributes);
 
+		void SendNotification(StringView text);
+
 	private:
-		bool RetrieveCasFile(CasKey& outNewKey, u64& outSize, const CasKey& casKey, const tchar* hint, bool storeUncompressed, bool allowProxy = true);
+		bool RetrieveCasFile(CasKey& outNewKey, u64& outSize, const CasKey& casKey, StringKey keyHint, const tchar* hint, bool storeUncompressed, bool allowProxy = true);
 
 		virtual bool PrepareProcess(ProcessImpl& process, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir) override;
-		virtual void* GetProcessEnvironmentVariables() override;
+		virtual Vector<tchar>& GetProcessEnvironmentVariables() override;
 		virtual bool ProcessThreadStart(ProcessImpl& process) override;
 		virtual bool CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, ProcessImpl& process, const ApplicationRules& rules) override;
 		virtual bool DeleteFile(DeleteFileResponse& out, const DeleteFileMessage& msg) override;
-		virtual bool CopyFile(CopyFileResponse& out, const CopyFileMessage& msg) override;
 		virtual bool MoveFile(MoveFileResponse& out, const MoveFileMessage& msg) override;
 		virtual bool Chmod(ChmodResponse& out, const ChmodMessage& msg) override;
-		virtual bool CreateDirectory(CreateDirectoryResponse& out, const CreateDirectoryMessage& msg) override;
-		virtual bool RemoveDirectory(RemoveDirectoryResponse& out, const RemoveDirectoryMessage& msg) override;
 		virtual bool GetFullFileName(GetFullFileNameResponse& out, const GetFullFileNameMessage& msg) override;
 		virtual bool GetLongPathName(GetLongPathNameResponse& out, const GetLongPathNameMessage& msg) override;
-		virtual bool GetListDirectoryInfo(ListDirectoryResponse& out, const StringView& dirName, const StringKey& dirKey) override;
+		virtual bool GetListDirectoryInfo(ListDirectoryResponse& out, const StringView& dirName, const StringKey& dirKey, DirectoryTableOverlay* overlay) override;
 		virtual bool WriteFilesToDisk(ProcessImpl& process, WrittenFile** files, u32 fileCount) override;
 		virtual bool AllocFailed(Process& process, const tchar* allocType, u32 error) override;
 		virtual void PrintSessionStats(Logger& logger) override;
-		virtual bool GetNextProcess(Process& process, bool& outNewProcess, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& statsReader) override;
+		virtual bool GetNextProcess(Process& process, bool& outNewProcess, bool& outShouldExit, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& statsReader, u32 timeoutMs) override;
 		virtual bool CustomMessage(Process& process, BinaryReader& reader, BinaryWriter& writer) override;
 		virtual bool SHGetKnownFolderPath(Process& process, BinaryReader& reader, BinaryWriter& writer) override;
 		virtual bool HostRun(BinaryReader& reader, BinaryWriter& writer) override;
-		virtual bool GetSymbols(const tchar* application, bool isArm, BinaryReader& reader, BinaryWriter& writer);
+		virtual bool GetSymbols(const tchar* application, bool isLinux, bool isArm, BinaryReader& reader, BinaryWriter& writer);
 		virtual bool FlushWrittenFiles(ProcessImpl& process) override;
 		virtual bool UpdateEnvironment(ProcessImpl& process, const StringView& reason, bool resetStats) override;
 		virtual bool LogLine(ProcessImpl& process, const tchar* line, LogEntryType logType) override;
@@ -86,10 +88,12 @@ namespace uba
 		struct ModuleInfo;
 
 		bool GetCasKeyForFile(CasKey& out, u32 processId, const StringView& fileName, const StringKey& fileNameKey);
-		bool ReadModules(List<ModuleInfo>& outModules, u32 processId, const tchar* application);
+		bool ReadModules(List<ModuleInfo>& outModules, bool& outIsShebang, StringBufferBase& outVirtualApplication, u32 processId, StringView application, StringView workingDir);
 		bool EnsureBinaryFile(StringBufferBase& out, StringBufferBase& outVirtual, u32 processId, StringView fileName, const StringKey& fileNameKey, StringView applicationDir, StringView workingDir, const u8* loaderPaths, u32 loaderPathsSize);
 		bool WriteBinFile(StringBufferBase& out, const StringView& binaryName, const CasKey& casKey, const KeyToString& applicationDir, u32 fileAttributes);
-		bool SendFiles(ProcessImpl& process, Timer& sendFiles);
+		bool ShouldSend(ProcessImpl& process, StringView path);
+		bool SendFileSystemOperations(ProcessImpl& process);
+		bool SendFiles(ProcessImpl& process);
 		bool SendFile(WrittenFile& file, u32 processId, bool keepMappingInMemory, bool compressed);
 		bool SendUpdateDirectoryTable(StackBinaryReader<SendMaxSize>& reader); // Note, reader is sent in to save stack space.
 		bool UpdateDirectoryTableFromServer(StackBinaryReader<SendMaxSize>& reader);
@@ -97,18 +101,22 @@ namespace uba
 		bool UpdateNameToHashTableFromServer(StackBinaryReader<SendMaxSize>& reader);
 		void Connect();
 		void BuildEnvironmentVariables(BinaryReader& reader);
-		bool SendProcessAvailable(Vector<InternalProcessStartInfo>& out, float availableWeight);
+		bool SendProcessAvailable(Vector<InternalProcessStartInfo>& outStartInfos, Vector<u32>& outCancelled, float availableWeight);
+		bool SendGetNextMessage();
+		void CancelGetNextMessageQueue();
+		bool HandleGetNextResponse(BinaryReader& reader, u32 processId, bool& outNewProcess, bool& outShouldExit, NextProcessInfo& outNextProcess);
 		void SendReturnProcess(u32 processId, const tchar* reason);
 		bool SendProcessInputs(ProcessImpl& process);
 		bool SendProcessFinished(ProcessImpl& process, u32 exitCode);
 		void SendPing(u64 memAvail, u64 memTotal);
-		void SendNotification(const StringView& text);
+		void SendLogEntry(StringView text, LogEntryType type = LogEntryType_Info, bool ack = false);
 		bool SendRootsHandle(RootsHandle rootsHandle);
 		void SendLogFileToServer(ProcessImpl& pi);
 		void GetLogFileName(StringBufferBase& out, const tchar* logFile, const tchar* arguments, u32 processId);
 		u32 WriteLogLines(BinaryWriter& writer, ProcessImpl& process);
 		bool ParseDirectoryTable();
-		bool EntryExists(const StringView& path, u32& outTableOffset);
+		bool EntryExists(StringView path, DirTableOffset& outTableOffset);
+		void RunSpeedTest(StringView args);
 
 		void ThreadCreateProcessLoop();
 
@@ -120,7 +128,7 @@ namespace uba
 		u32 m_sessionId = 0;
 		u32 m_uiLanguage = 0;
 		u32 m_defaultPriorityClass;
-		u32 m_maxIdleSeconds = ~0u;
+		Atomic<u32> m_maxIdleSeconds = ~0u;
 		u32 m_osVersion = 0;
 		u32 m_killRandomIndex = ~0u;
 		u32 m_killRandomCounter = 0;
@@ -135,13 +143,15 @@ namespace uba
 		bool m_shouldSendTraceToServer = false;
 		bool m_remoteExecutionEnabled = true;
 		bool m_useDependencyCrawler = false;
+		bool m_useKnownLocalBinaries = true;
 		
-		Atomic<const tchar*> m_terminationReason;
-		Atomic<u64> m_terminationTime;
-		Atomic<u32> m_maxProcessCount;
-		Atomic<float> m_cpuUsage;
+		Atomic<const tchar*> m_terminationReason = nullptr;
+		Atomic<u64> m_terminationTime = 0;
+		Atomic<u32> m_maxProcessCount = 0;
+		Atomic<u32> m_desiredConnectionCount = 0;
+		Atomic<float> m_cpuUsage = 0.0f;
 
-		struct ApplicationEnvironment { Futex lock; TString virtualApplication; TString realApplication; };
+		struct ApplicationEnvironment { Futex lock; TString virtualApplication; TString realApplication; bool isShebang = false; };
 		Futex m_handledApplicationEnvironmentsLock;
 		UnorderedMap<TString, ApplicationEnvironment> m_handledApplicationEnvironments;
 
@@ -166,21 +176,25 @@ namespace uba
 
 		Event m_waitToSendEvent;
 		Thread m_loopThread;
-		Atomic<bool> m_loop;
-		Atomic<bool> m_sendPing;
-		Atomic<bool> m_allowSpawn;
+		Atomic<bool> m_loop = true;
+		Atomic<bool> m_sendPing = false;
+		Atomic<bool> m_allowSpawn = true;
 
 		Function<void(const ProcessHandle&)> m_processFinished;
 
 		SessionSummaryStats m_stats;
 
-		Atomic<u64> m_bestPing;
-		Atomic<u64> m_lastPing;
+		struct GetNextEntry;
+		GetNextEntry* m_firstGetNextEntry = nullptr;
+		Futex m_getNextEntryLock;
+
+		Atomic<u64> m_bestPing = 0;
+		Atomic<u64> m_lastPing = 0;
 		u64 m_lastPingSendTime = 0;
 		u32 m_pingTimeoutSecondsPrintCallstacks = 0;
 
-		Atomic<u64> m_memAvail;
-		Atomic<u64> m_memTotal;
+		Atomic<u64> m_memAvail = 0;
+		Atomic<u64> m_memTotal = 0;
 
 		UnorderedMap<CasKey, Vector<u8>> m_hostRunCache;
 		Futex m_hostRunCacheLock;

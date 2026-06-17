@@ -120,6 +120,8 @@ public:
 	/** Do not call directly. Use ICustomizableObjectEditor functions instead. */
 	void ShowGizmoClipMesh(UCustomizableObjectNode& Node, FTransform* Transform, UObject& ClipMesh, int32 LODIndex, int32 SectionIndex, int32 MaterialSlotIndex) const;
 
+	void SetTransformWidgetVisibility(const EVisibility NewVisibilityState) const;
+	
 	/** Do not call directly. Use ICustomizableObjectEditor functions instead. */
 	void HideGizmoClipMesh() const;
 

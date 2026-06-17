@@ -7,9 +7,11 @@
 #include "LandscapeLayerInfoObject.h"
 #include "LandscapeProxy.h"
 #include "LandscapeEditTypes.h"
+#include "LandscapeGrassType.h"
 #include "Algo/Transform.h"
 #include "RenderGraphBuilder.h"
 #include "TextureResource.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "ShaderCore.h"
 #include "ShaderCompilerCore.h"
 
@@ -21,6 +23,7 @@
 #include "Editor/UnrealEdEngine.h"
 #include "EditorDirectories.h"
 #include "Engine/Texture2D.h"
+#include "MaterialCachedData.h"
 #include "MaterialDomain.h"
 #include "LandscapeComponent.h"
 #include "LandscapeMaterialInstanceConstant.h"
@@ -35,6 +38,9 @@
 extern const size_t ChannelOffsets[4];
 extern UNREALED_API UEditorEngine* GEditor;
 #endif // WITH_EDITOR
+
+extern int32 GGrassMapUseRuntimeGeneration;
+extern int32 GGrassMapAlwaysBuildRuntimeGenerationResources;
 
 static TAutoConsoleVariable<bool> CVarLandscapeDebugShaders(
 	TEXT("landscape.DebugShaders"),
@@ -65,6 +71,11 @@ void ModifyShaderCompilerEnvironmentForDebug(FShaderCompilerEnvironment& OutEnvi
 
 ELandscapeToolTargetTypeFlags GetLandscapeToolTargetTypeAsFlags(ELandscapeToolTargetType InTargetType)
 {
+	if (InTargetType == ELandscapeToolTargetType::Invalid)
+	{
+		return ELandscapeToolTargetTypeFlags::None;
+	}
+
 	uint8 TargetTypeValue = static_cast<uint8>(InTargetType);
 	check(TargetTypeValue < static_cast<uint8>(ELandscapeToolTargetType::Count));
 	return static_cast<ELandscapeToolTargetTypeFlags>(1 << TargetTypeValue);
@@ -72,7 +83,7 @@ ELandscapeToolTargetTypeFlags GetLandscapeToolTargetTypeAsFlags(ELandscapeToolTa
 
 ELandscapeToolTargetType GetLandscapeToolTargetTypeSingleFlagAsType(ELandscapeToolTargetTypeFlags InSingleFlag)
 {
-	check(FMath::CountBits(static_cast<uint64>(InSingleFlag)) == 1);
+	check(FMath::CountBits64(static_cast<uint64>(InSingleFlag)) == 1);
 	uint32 Index = FMath::FloorLog2(static_cast<uint8>(InSingleFlag));
 	check(Index < static_cast<uint32>(ELandscapeToolTargetType::Count));
 	return static_cast<ELandscapeToolTargetType>(Index);
@@ -86,6 +97,11 @@ FString GetLandscapeToolTargetTypeFlagsAsString(ELandscapeToolTargetTypeFlags In
 			return UEnum::GetDisplayValueAsText(GetLandscapeToolTargetTypeSingleFlagAsType(InTargetTypeFlag)).ToString(); 
 		});
 	return *FString::Join(TargetTypeStrings, TEXT(","));
+}
+
+bool SupportsRuntimeGrassMapGeneration()
+{
+	return GGrassMapUseRuntimeGeneration || GGrassMapAlwaysBuildRuntimeGenerationResources;
 }
 
 
@@ -256,12 +272,6 @@ FString GetLayerInfoObjectPackageName(const FName& InLayerName, const FString& I
 	}
 
 	return PackageName;
-}
-
-// Deprecated
-FString GetLayerInfoObjectPackageName(const ULevel* InLevel, const FName& InLayerName, FName& OutLayerObjectName)
-{
-	return GetLayerInfoObjectPackageName(InLayerName, GetSharedAssetsPath(InLevel), OutLayerObjectName);
 }
 
 ULandscapeLayerInfoObject* CreateTargetLayerInfo(const FName& InLayerName, const FString& InFilePath)
@@ -483,35 +493,10 @@ bool FBatchTextureCopy::ProcessTextureCopies()
 	return true;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FLayerInfoFinder::FLayerInfoFinder()
-{
-	const UClass* AssetClass = ULandscapeLayerInfoObject::StaticClass();
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	FARFilter Filter;
-	FName PackageName = *AssetClass->GetPackage()->GetName();
-	FName AssetName = AssetClass->GetFName();
-											
-	Filter.ClassPaths.Add(FTopLevelAssetPath(PackageName,AssetName));
-	AssetRegistryModule.Get().GetAssets(Filter, LayerInfoAssets);
-}
-
-ULandscapeLayerInfoObject* FLayerInfoFinder::Find(const FName& LayerName) const
-{
-	for (const FAssetData& LayerInfoAsset : LayerInfoAssets)
-	{
-		ULandscapeLayerInfoObject* LayerInfo = CastChecked<ULandscapeLayerInfoObject>(LayerInfoAsset.GetAsset());
-		if (LayerInfo && LayerInfo->LayerName == LayerName)
-		{
-			return LayerInfo;
-		}
-	}
-	return nullptr;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 UMaterialInstance* CreateToolLandscapeMaterialInstanceConstant(UMaterialInterface* BaseMaterial)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(CreateToolLandscapeMaterialInstanceConstant);
+
 	UObject* Outer = GetTransientPackage();
 	// Use the base material's name as the base of our MIC to help debug: 
 	FString MICName(FString::Format(TEXT("LandscapeMaterialInstanceConstant_{0}"), { *BaseMaterial->GetName() }));
@@ -554,8 +539,8 @@ ULandscapeMaterialInstanceConstant* CreateLandscapeLayerThumbnailMIC(FMaterialUp
 
 	FLinearColor Mask(1.0f, 0.0f, 0.0f, 0.0f);
 	MaterialInstance->SetVectorParameterValueEditorOnly(FName(*FString::Printf(TEXT("LayerMask_%s"), *LayerName.ToString())), Mask);
-	MaterialInstance->SetTextureParameterValueEditorOnly(FName(TEXT("Weightmap0")), ThumbnailWeightmap);
-	MaterialInstance->SetTextureParameterValueEditorOnly(FName(TEXT("Heightmap")), ThumbnailHeightmap);
+	MaterialInstance->SetTextureParameterValueEditorOnly(FName("Weightmap0"), ThumbnailWeightmap);
+	MaterialInstance->SetTextureParameterValueEditorOnly(FName("Heightmap"), ThumbnailHeightmap);
 
 	MaterialInstance->PostEditChange();
 
@@ -589,6 +574,26 @@ bool DeleteActors(const TArray<AActor*>& InActorsToDelete, UWorld* InWorld, bool
 	return bSuccess;
 }
 
+TArray<FName> RetrieveTargetLayerNamesFromMaterial(UMaterialInterface* InMaterial, bool bIncludeVisibilityLayer)
+{
+	TArray<FName> LayerNames;
+	if (InMaterial)
+	{
+		const FMaterialCachedExpressionData& CachedExpressionData = InMaterial->GetCachedExpressionData();
+		if (CachedExpressionData.EditorOnlyData)
+		{
+			LayerNames = CachedExpressionData.EditorOnlyData->LandscapeLayerNames;
+
+			const FName VisibilityLayerName = (ALandscapeProxy::VisibilityLayer != nullptr) ? ALandscapeProxy::VisibilityLayer->GetLayerName() : FName();
+			LayerNames.RemoveAll([bIncludeVisibilityLayer, &VisibilityLayerName](const FName& Name)
+				{
+					return Name.IsNone() || (!bIncludeVisibilityLayer && Name == VisibilityLayerName);
+				});
+		}
+	}
+	return LayerNames;
+}
+
 #endif // WITH_EDITOR
 
 bool LandscapeProxySortPredicate(const TWeakObjectPtr<ALandscapeProxy> APtr, const TWeakObjectPtr<ALandscapeProxy> BPtr)
@@ -614,3 +619,33 @@ bool LandscapeProxySortPredicate(const TWeakObjectPtr<ALandscapeProxy> APtr, con
 }
 
 } // end namespace UE::Landscape
+
+
+// ----------------------------------------------------------------------------------
+
+namespace UE::Landscape::Grass
+{
+
+TArray<TPair<FName, TObjectPtr<ULandscapeGrassType>>> ConvertToNamedGrassTypesList(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes)
+{
+	TArray<TPair<FName, TObjectPtr<ULandscapeGrassType>>> LocalNamedGrassTypes;
+	LocalNamedGrassTypes.Reserve(InNamedGrassTypes.Num());
+	Algo::Transform(InNamedGrassTypes, LocalNamedGrassTypes, [](const TPair<FName, TObjectPtr<ULandscapeGrassType>>& ItPair) { return ItPair; });
+	return LocalNamedGrassTypes;
+}
+
+TMap<FName, TObjectPtr<ULandscapeGrassType>> FilterValidNamedGrassTypes(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes)
+{
+	TMap<FName, TObjectPtr<ULandscapeGrassType>> ValidNamedGrassTypes;
+	ValidNamedGrassTypes.Reserve(InNamedGrassTypes.Num());
+	for (const TPair<FName, TObjectPtr<ULandscapeGrassType>>& ItPair : InNamedGrassTypes)
+	{
+		if (!ItPair.Key.IsNone() && (ItPair.Value != nullptr))
+		{
+			ValidNamedGrassTypes.Add(ItPair);
+		}
+	}
+	return ValidNamedGrassTypes;
+}
+
+} // namespace UE::Landscape::Grass

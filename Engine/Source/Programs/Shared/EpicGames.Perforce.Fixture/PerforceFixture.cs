@@ -68,11 +68,20 @@ public class ChangelistFixture
 	public void AssertDepotFiles(string clientRoot)
 	{
 		(FileSet actual, FileSet expected) = GetFileSets(clientRoot);
+		AssertFileSets(actual, expected);
+	}
 
+	/// <summary>
+	/// Assert directory contains exactly the specified file set
+	/// </summary>
+	/// <param name="actual">Actual file set on disk</param>
+	/// <param name="expected">Expected file set to exist on disk</param>
+	public static void AssertFileSets(FileSet actual, FileSet expected)
+	{
 		if (!expected.SetEquals(actual))
 		{
-			List<(string clientFile, long size, string digest)> expectedList = new(expected);
-			List<(string clientFile, long size, string digest)> actualList = new(actual);
+			List<(string clientFile, long size, string digest)> expectedList = [.. expected];
+			List<(string clientFile, long size, string digest)> actualList = [.. actual];
 
 			expectedList.Sort();
 			actualList.Sort();
@@ -102,8 +111,8 @@ public class ChangelistFixture
 	public async Task AssertHaveTableAsync(IPerforceConnection perforce, bool useHaveTable = true)
 	{
 		List<HaveRecord> haveRecords = await perforce.HaveAsync(new FileSpecList(), CancellationToken.None).ToListAsync();
-		HashSet<(string depotFile, int rev)> actual = new(haveRecords.Select((x) => (x.DepotFile, x.HaveRev)));
-		HashSet<(string depotFile, int rev)> expected = new(StreamFiles.Select((x) => (x.DepotFile, x.Revision)));
+		HashSet<(string depotFile, int rev)> actual = [.. haveRecords.Select((x) => (x.DepotFile, x.HaveRev))];
+		HashSet<(string depotFile, int rev)> expected = [.. StreamFiles.Select((x) => (x.DepotFile, x.Revision))];
 
 		if (!useHaveTable)
 		{
@@ -112,8 +121,8 @@ public class ChangelistFixture
 
 		if (!expected.SetEquals(actual))
 		{
-			List<(string depotFile, int rev)> expectedList = new(expected);
-			List<(string depotFile, int rev)> actualList = new(actual);
+			List<(string depotFile, int rev)> expectedList = [.. expected];
+			List<(string depotFile, int rev)> actualList = [.. actual];
 
 			expectedList.Sort();
 			actualList.Sort();
@@ -135,9 +144,9 @@ public class ChangelistFixture
 		}
 	}
 
-	private (FileSet localFiles, FileSet streamFiles) GetFileSets(string clientRoot)
+	public (FileSet localFiles, FileSet streamFiles) GetFileSets(string clientRoot)
 	{
-		FileSet streamFiles = new(StreamFiles.Select(x => (x.ClientFile, x.Size, x.Digest)));
+		FileSet streamFiles = [.. StreamFiles.Select(x => (x.ClientFile, x.Size, x.Digest))];
 		FileSet localFiles = GetLocalFileSet(clientRoot);
 		return (localFiles, streamFiles);
 	}
@@ -146,7 +155,7 @@ public class ChangelistFixture
 	{
 		EnumerationOptions options = new() { RecurseSubdirectories = true };
 
-		FileSet localFiles = new(Directory.EnumerateFiles(clientRoot, "*", options)
+		FileSet localFiles = [.. Directory.EnumerateFiles(clientRoot, "*", options)
 			.Select(x => Path.GetRelativePath(clientRoot, x))
 			.Select(x => x.Replace("\\", "/", StringComparison.Ordinal))
 			.Select(clientFile =>
@@ -159,7 +168,7 @@ public class ChangelistFixture
 				content = content.Replace("\r\n", "\n", StringComparison.Ordinal);
 				long size = content.Length;
 				return (clientFile, size, PerforceFixture.CalcMd5(content).ToUpperInvariant());
-			}));
+			})];
 
 		return localFiles;
 	}
@@ -167,11 +176,10 @@ public class ChangelistFixture
 	public (List<string> localFiles, List<string> streamFiles) GetFiles(string clientRoot)
 	{
 		EnumerationOptions options = new() { RecurseSubdirectories = true };
-		List<string> localFiles = Directory.EnumerateFiles(clientRoot, "*", options)
+		List<string> localFiles = [.. Directory.EnumerateFiles(clientRoot, "*", options)
 			.Select(x => Path.GetRelativePath(clientRoot, x))
-			.Select(x => x.Replace("\\", "/", StringComparison.Ordinal))
-			.ToList();
-		List<string> streamFiles = new(StreamFiles.Select(x => x.ClientFile));
+			.Select(x => x.Replace("\\", "/", StringComparison.Ordinal))];
+		List<string> streamFiles = [.. StreamFiles.Select(x => x.ClientFile)];
 
 		localFiles.Sort();
 		streamFiles.Sort();
@@ -189,12 +197,14 @@ public class StreamFixture
 {
 	public string Root { get; }
 	public IEnumerable<ChangelistFixture> Changelists => _changelists.Where(x => !x.IsShelved);
+	public ChangelistFixture Head { get; }
 	private readonly IReadOnlyList<ChangelistFixture> _changelists;
 
-	public StreamFixture(string root, IReadOnlyList<ChangelistFixture> changelists)
+	public StreamFixture(string root, int headCl, IReadOnlyList<ChangelistFixture> changelists)
 	{
 		Root = root;
 		_changelists = changelists;
+		Head = changelists.FirstOrDefault(x => x.Number == headCl) ?? throw new Exception($"Head CL {headCl} not found");
 	}
 
 	public ChangelistFixture LatestChangelist => Changelists.Last();
@@ -209,101 +219,110 @@ public class StreamFixture
 			}
 		}
 
-		// Ignore null check to make tests more readable
-		return null!;
+		throw new Exception($"Change {changeNum} not found in {Root}");
 	}
 }
 
 public class PerforceFixture
 {
-	public StreamFixture StreamFooMain { get; } = new("//Foo/Main",
-		new List<ChangelistFixture>
-		{
-			new(0, ChangelistFixture.Placeholder, new List<DepotFileFixture>()),
-			new(1, ChangelistFixture.Placeholder, new List<DepotFileFixture>()),
+	public StreamFixture StreamFooMain { get; } = new("//Foo/Main", 9,
+		[
+			new(0, ChangelistFixture.Placeholder, []),
+			new(1, ChangelistFixture.Placeholder, []),
 			new(2, "Initial import",
-				new List<DepotFileFixture>()
-				{
+				[
 					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #1\n", 1),
 					new("//Foo/Main/main.h", "main.h", "This is change main.h #1\n", 1),
 					new("//Foo/Main/common.h", "common.h", "This is change common.h #1\n", 1),
 					new("//Foo/Main/unused.cpp", "unused.cpp", "This is change unused.cpp #1\n", 1),
 					new("//Foo/Main/Data/data.txt", "Data/data.txt", "This is change data.txt #1\n", 1),
-				}),
+				]),
 			new(3, "Improvement to main.cpp",
-				new List<DepotFileFixture>()
-				{
+				[
 					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #2\n", 2),
 					new("//Foo/Main/main.h", "main.h", "This is change main.h #1\n", 1),
 					new("//Foo/Main/common.h", "common.h", "This is change common.h #1\n", 1),
 					new("//Foo/Main/unused.cpp", "unused.cpp", "This is change unused.cpp #1\n", 1),
 					new("//Foo/Main/Data/data.txt", "Data/data.txt", "This is change data.txt #1\n", 1),
-				}),
+				]),
 			new(4, "Delete an unused file",
-				new List<DepotFileFixture>()
-				{
+				[
 					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #2\n", 2),
 					new("//Foo/Main/main.h", "main.h", "This is change main.h #1\n", 1),
 					new("//Foo/Main/common.h", "common.h", "This is change common.h #1\n", 1),
 					new("//Foo/Main/Data/data.txt", "Data/data.txt", "This is change data.txt #1\n", 1),
-				}),
+				]),
 			new(5, "Rename common.h to shared.h",
-				new List<DepotFileFixture>()
-				{
+				[
 					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #2\n", 2),
 					new("//Foo/Main/main.h", "main.h", "This is change main.h #1\n", 1),
 					new("//Foo/Main/shared.h", "shared.h", "This is change common.h #1\n", 1),
 					new("//Foo/Main/Data/data.txt", "Data/data.txt", "This is change data.txt #1\n", 1),
-				}),
+				]),
 			new(6, "Some updates to main",
-				new List<DepotFileFixture>()
-				{
+				[
 					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #3\n", 3),
 					new("//Foo/Main/main.h", "main.h", "This is change main.h #2\n", 2),
 					new("//Foo/Main/shared.h", "shared.h", "This is change common.h #1\n", 1),
 					new("//Foo/Main/Data/data.txt", "Data/data.txt", "This is change data.txt #1\n", 1),
-				}),
+				]),
 			new(7, "Add more data",
-				new List<DepotFileFixture>()
-				{
+				[
 					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #3\n", 3),
 					new("//Foo/Main/main.h", "main.h", "This is change main.h #2\n", 2),
 					new("//Foo/Main/shared.h", "shared.h", "This is change common.h #1\n", 1),
 					new("//Foo/Main/Data/data.txt", "Data/data.txt", "This is change data.txt #1\n", 1),
 					new("//Foo/Main/Data/moredata.txt", "Data/moredata.txt", "This is change moredata.txt #1\n", 1),
-				}),
+				]),
 			new(8, "A shelved CL", // Assumes base CL is 7
-				new List<DepotFileFixture>()
-				{
+				[
 					new("//Foo/Main/main.h", "main.h", "This is change main.h #3\n", 3),
 					new("//Foo/Main/shared.h", "shared.h", "This is change common.h #1\n", 1),
 					new("//Foo/Main/shelved.cpp", "shelved.cpp", "This is change shelved.cpp #1\n", 1),
+					new("//Foo/Main/unused.cpp", "unused.cpp", "This is change unused.cpp #2\n", 1),
 					new("//Foo/Main/Data/data.txt", "Data/data.txt", "This is change data.txt #1\n", 1),
 					new("//Foo/Main/Data/moredata.txt", "Data/moredata.txt", "This is change moredata.txt #1\n", 1),
-				}, true),
-		});
+				], true),
+			new(9, "Did more changes to main",
+				[
+					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #4\n", 3),
+					new("//Foo/Main/main.h", "main.h", "This is change main.h #4\n", 2),
+					new("//Foo/Main/shared.h", "shared.h", "This is change common.h #1\n", 1),
+					new("//Foo/Main/Data/data.txt", "Data/data.txt", "This is change data.txt #1\n", 1),
+					new("//Foo/Main/Data/moredata.txt", "Data/moredata.txt", "This is change moredata.txt #1\n", 1),
+				])
+		]);
 
-	public StreamFixture StreamFooRelease { get; } = new("//Foo/Release",
-		new List<ChangelistFixture>
-		{
-			new(10, "Initial import",
-				new List<DepotFileFixture>()
-				{
+	public StreamFixture StreamFooRelease { get; } = new("//Foo/Release", 11,
+		[
+			new(11, "Initial import",
+				[
 					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #2\n", 1),
 					new("//Foo/Main/main.h", "main.h", "This is change main.h #1\n", 1),
 					new("//Foo/Main/shared.h", "shared.h", "This is change common.h #1\n", 1),
 					// data.txt is excluded in view
-				}),
-			new(11, "Initial import",
-				new List<DepotFileFixture>()
-				{
+				]),
+			new(12, "Initial import",
+				[
 					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #2 in //Foo/Release\n", 1),
 					new("//Foo/Main/main.h", "main.h", "This is change main.h #1\n", 1),
 					new("//Foo/Main/shared.h", "shared.h", "This is change common.h #1\n", 1),
 					new("//Foo/Main/release.cpp", "release.cpp", "This is change release.cpp #1 in //Foo/Release\n", 1),
 					// data.txt is excluded in view
-				}),
-		});
+				]),
+		]);
+
+	public StreamFixture StreamFooSparseDev { get; } = new("//Foo/Main-SparseDev", 13,
+		[
+			new(13, "Stream //Foo/Main-SparseDev saved.", // TODO: add action
+				[
+					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #4\n", 3),
+					new("//Foo/Main/main.h", "main.h", "This is change main.h #4\n", 2),
+					new("//Foo/Main/shared.h", "shared.h", "This is change common.h #1\n", 1),
+					new("//Foo/Main/Data/data.txt", "Data/data.txt", "This is change data.txt #1\n", 1),
+					new("//Foo/Main/Data/moredata.txt", "Data/moredata.txt", "This is change moredata.txt #1\n", 1),
+				])
+		]);
 
 	public static string CalcMd5(string content)
 	{
@@ -320,13 +339,13 @@ public class PerforceFixture
 	{
 		HashSet<(string cacheId, string digest, long fileSize)> cachedFiles = GetCachedFiles(cacheDir);
 
-		HashSet<string> actual = new(cachedFiles.Select(x => x.digest));
-		HashSet<string> expected = new(digests);
+		HashSet<string> actual = [.. cachedFiles.Select(x => x.digest)];
+		HashSet<string> expected = [.. digests];
 
 		if (!expected.SetEquals(actual))
 		{
-			List<string> expectedList = new(expected);
-			List<string> actualList = new(actual);
+			List<string> expectedList = [.. expected];
+			List<string> actualList = [.. actual];
 
 			expectedList.Sort();
 			actualList.Sort();
@@ -352,7 +371,7 @@ public class PerforceFixture
 	{
 		EnumerationOptions options = new() { RecurseSubdirectories = true };
 
-		return new(Directory.EnumerateFiles(cacheDir, "*", options)
+		return [.. Directory.EnumerateFiles(cacheDir, "*", options)
 			.Select(x => Path.GetRelativePath(cacheDir, x))
 			.Select(clientFile =>
 			{
@@ -370,6 +389,6 @@ public class PerforceFixture
 				// See cache ID implementation in ManagedWorkspace
 				Assert.AreEqual(fileName, digest[..16]);
 				return (fileName, digest, size);
-			}));
+			})];
 	}
 }

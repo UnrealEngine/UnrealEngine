@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenHardwareRayTracingCommon.h"
-#include "RendererPrivate.h"
-#include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -38,6 +36,14 @@ static TAutoConsoleVariable<int32> CVarLumenHardwareRayTracingLightingMode(
 	TEXT("0 - Use Lumen Surface Cache for ray hit lighting. This method gives the best GI and reflection performance, but quality will be limited by how well surface cache represents given scene.\n")
 	TEXT("1 - Calculate lighting at a ray hit point for GI and reflections. This will improve both GI and reflection quality, but greatly increases GPU cost, as full material and lighting will be evaluated at every hit point. Lumen Surface Cache will still be used for secondary bounces.\n")
 	TEXT("2 - Calculate lighting at a ray hit point for reflections. This will improve reflection quality, but increases GPU cost, as full material needs to be evaluated and shadow rays traced. Lumen Surface Cache will still be used for GI and secondary bounces, including GI seen in reflections."),
+	ECVF_RenderThreadSafe
+);
+
+// Scalability control which can disable HitLighting
+static TAutoConsoleVariable<int32> CVarLumenHardwareRayTracingHitLightingAllowed(
+	TEXT("r.Lumen.HardwareRayTracing.HitLighting.Allowed"),
+	1,
+	TEXT("Whether to allow HitLighting"),
 	ECVF_RenderThreadSafe | ECVF_Scalability
 );
 
@@ -117,8 +123,8 @@ static TAutoConsoleVariable<float> CVarLumenHardwareRayTracingPullbackBias(
 
 static TAutoConsoleVariable<float> CVarLumenHardwareRayTracingFarFieldBias(
 	TEXT("r.Lumen.HardwareRayTracing.FarFieldBias"),
-	200.0f,
-	TEXT("Determines bias for the far field traces. Default = 200"),
+	500.0f,
+	TEXT("Determines bias for the far field traces. Default = 500"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -140,13 +146,6 @@ static TAutoConsoleVariable<int32> CVarLumenRadiosityHardwareRayTracingAvoidSelf
 	TEXT("2 - Enabled. This mode uses AHS to skip any backface hits up to r.Lumen.HardwareRayTracing.SkipBackFaceHitDistance. Faster on platforms with inline AHS support.\n")
 	TEXT("3 - Enabled. Automatically chooses between mode 1 and 2 depending on platform for best performance."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<int32> CVarLumenHardwareRayTracingSurfaceCacheAlphaMasking(
-	TEXT("r.Lumen.HardwareRayTracing.SurfaceCacheAlphaMasking"),
-	0,
-	TEXT("Whether to support alpha masking based on the surface cache alpha channel. Disabled by default, as it slows down ray tracing performance."),
-	ECVF_RenderThreadSafe | ECVF_Scalability
 );
 
 static TAutoConsoleVariable<int32> CVarLumenHardwareRayTracingMeshSectionVisibilityTest(
@@ -209,11 +208,6 @@ LumenHardwareRayTracing::EAvoidSelfIntersectionsMode LumenHardwareRayTracing::Ge
 	}
 }
 
-bool LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking()
-{
-	return CVarLumenHardwareRayTracingSurfaceCacheAlphaMasking.GetValueOnAnyThread() != 0;
-}
-
 bool Lumen::IsUsingRayTracingLightingGrid(const FSceneViewFamily& ViewFamily, const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod)
 {
 	if (UseHardwareRayTracing(ViewFamily) 
@@ -261,7 +255,8 @@ LumenHardwareRayTracing::EHitLightingMode LumenHardwareRayTracing::GetHitLightin
 	int32 LightingModeInt = CVarLumenHardwareRayTracingLightingMode.GetValueOnAnyThread();
 
 	// Without ray tracing shaders (RayGen) support we can only use Surface Cache mode.
-	if (View.FinalPostProcessSettings.LumenRayLightingMode == ELumenRayLightingModeOverride::SurfaceCache || !LumenHardwareRayTracing::IsRayGenSupported())
+	if (View.FinalPostProcessSettings.LumenRayLightingMode == ELumenRayLightingModeOverride::SurfaceCache 
+		|| !Lumen::IsHardwareRayTracedHitLightingSupported())
 	{
 		LightingModeInt = static_cast<int32>(LumenHardwareRayTracing::EHitLightingMode::SurfaceCache);
 	}
@@ -331,6 +326,11 @@ bool Lumen::UseHardwareInlineRayTracing(const FSceneViewFamily& ViewFamily)
 #endif
 
 	return false;
+}
+
+bool Lumen::IsHardwareRayTracedHitLightingSupported()
+{
+	return LumenHardwareRayTracing::IsRayGenSupported() && CVarLumenHardwareRayTracingHitLightingAllowed.GetValueOnAnyThread() != 0;
 }
 
 bool LumenHardwareRayTracing::UseShaderExecutionReordering()
@@ -461,6 +461,7 @@ void SetLumenHardwareRayTracingSharedParameters(
 	SharedParameters->MinTraceDistanceToSampleSurfaceCache = CVarLumenHardwareRayTracingMinTraceDistanceToSampleSurfaceCache.GetValueOnRenderThread();
 	SharedParameters->SurfaceCacheSamplingDepthBias = CVarLumenHardwareRayTracingSurfaceCacheSamplingDepthBias.GetValueOnRenderThread();
 	SharedParameters->MeshSectionVisibilityTest = CVarLumenHardwareRayTracingMeshSectionVisibilityTest.GetValueOnRenderThread();
+	SharedParameters->FarFieldBias = LumenHardwareRayTracing::GetFarFieldBias();
 }
 
 #endif // RHI_RAYTRACING

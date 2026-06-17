@@ -7,12 +7,12 @@
 #include "AnimNextSharedVariablesFactory.generated.h"
 
 UCLASS(MinimalAPI)
-class UAnimNextSharedVariablesFactory : public UFactory
+class UUAFSharedVariablesFactory : public UFactory
 {
 	GENERATED_BODY()
 
 public:
-	UAnimNextSharedVariablesFactory();
+	UUAFSharedVariablesFactory();
 	
 	virtual bool ConfigureProperties() override;
 	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext) override;

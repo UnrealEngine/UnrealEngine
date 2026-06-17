@@ -14,10 +14,13 @@
 
 #define LOCTEXT_NAMESPACE "MetasoundExperimentalEditor"
 
-const FString StructIdentifierWithDelimiters =  TEXT(".Struct.");
+namespace MetasoundExampleNodeDetailsCustomizationPrivate
+{
+	const FString StructIdentifierWithDelimiters =  TEXT(".Struct.");
+}
 
 FExampleWidgetNodeConfigurationCustomization::FExampleWidgetNodeConfigurationCustomization(TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode)
-	: Metasound::Editor::FMetaSoundNodeConfigurationDataDetails(InStructProperty, InNode)
+	: Metasound::Editor::FMetaSoundNodeConfigurationCustomization(InStructProperty, InNode)
 {
 	if (InStructProperty && InStructProperty->IsValidHandle())
 	{
@@ -34,7 +37,8 @@ void FExampleWidgetNodeConfigurationCustomization::OnChildRowAdded(IDetailProper
 	}
 
 	const FString PropertyPath = ChildHandle->GeneratePathToProperty();
-	// Customize a specific member 
+	// Customize a specific member
+	using namespace MetasoundExampleNodeDetailsCustomizationPrivate;
 	if (PropertyPath == StructPropertyPath + StructIdentifierWithDelimiters + GET_MEMBER_NAME_CHECKED(FMetaSoundWidgetExampleNodeConfiguration, MyFloat).ToString())
 	{
 		MyFloatPropertyHandle = ChildHandle;
@@ -77,7 +81,7 @@ void FExampleWidgetNodeConfigurationCustomization::OnChildRowAdded(IDetailProper
 	ChildHandle->SetOnPropertyValueChangedWithData(OnValueChangedDelegate);
 
 	// Add base class on value changed
-	Metasound::Editor::FMetaSoundNodeConfigurationDataDetails::OnChildRowAdded(ChildRow);
+	Metasound::Editor::FMetaSoundNodeConfigurationCustomization::OnChildRowAdded(ChildRow);
 }
 
 void FExampleWidgetNodeConfigurationCustomization::OnChildPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent)

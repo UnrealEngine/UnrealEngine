@@ -6,8 +6,8 @@
 
 #include "AndroidEOSVoiceChatUser.h"
 
-FAndroidEOSVoiceChat::FAndroidEOSVoiceChat(IEOSSDKManager& InSDKManager, const IEOSPlatformHandlePtr& InPlatformHandle)
-	: FEOSVoiceChat(InSDKManager, InPlatformHandle)
+FAndroidEOSVoiceChat::FAndroidEOSVoiceChat(IEOSSDKManager& InSDKManager)
+	: FEOSVoiceChat(InSDKManager)
 {
 }
 

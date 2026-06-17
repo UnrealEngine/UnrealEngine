@@ -40,8 +40,7 @@ struct FSlateBrush;
 class FTargetReplaceReferences
 {
 public:
-	virtual ~FTargetReplaceReferences()
-	{}
+	virtual ~FTargetReplaceReferences() = default;
 
 	/** Returns a generated widget to represent this target item reference */
 	virtual TSharedRef<SWidget> CreateWidget() const = 0;

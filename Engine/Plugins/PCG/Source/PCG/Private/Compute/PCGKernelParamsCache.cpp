@@ -59,10 +59,10 @@ namespace PCGKernelParamsHelpers
 				switch (AttributeBase->GetTypeId())
 				{
 				case PCG::Private::MetadataTypes<float>::Id:
-					Value = static_cast<const FPCGMetadataAttribute<int32>*>(AttributeBase)->GetValueFromItemKey(PCGFirstEntryKey);
+					Value = static_cast<const FPCGMetadataAttribute<float>*>(AttributeBase)->GetValueFromItemKey(PCGFirstEntryKey);
 					break;
 				case PCG::Private::MetadataTypes<double>::Id:
-					Value = static_cast<const FPCGMetadataAttribute<int64>*>(AttributeBase)->GetValueFromItemKey(PCGFirstEntryKey);
+					Value = static_cast<const FPCGMetadataAttribute<double>*>(AttributeBase)->GetValueFromItemKey(PCGFirstEntryKey);
 					break;
 				default:
 					LogUnsupportedAttributeTypeError();
@@ -91,6 +91,38 @@ namespace PCGKernelParamsHelpers
 				NumericProperty->SetIntPropertyValue(OverrideValuePtr, Value);
 			}
 		}
+		else if (const FEnumProperty* EnumPropety = CastField<FEnumProperty>(OverrideProperty))
+		{
+			const FNumericProperty* UnderlyingNumericProperty = EnumPropety->GetUnderlyingProperty();
+
+			if (!ensure(UnderlyingNumericProperty))
+			{
+				PCG_KERNEL_VALIDATION_ERR(
+					InContext,
+					InSettings,
+					FText::Format(LOCTEXT("MissingUnderlyingNumericProperty", "Tried to override pin '{0}', but enum property '{1}' does not have a valid underlying numeric property."),
+						FText::FromName(InParamName),
+						FText::FromString(OverrideProperty->GetClass()->GetName())));
+				return;
+			}
+
+			int64 Value = 0;
+
+			switch (AttributeBase->GetTypeId())
+			{
+			case PCG::Private::MetadataTypes<int32>::Id:
+				Value = static_cast<const FPCGMetadataAttribute<int32>*>(AttributeBase)->GetValueFromItemKey(PCGFirstEntryKey);
+				break;
+			case PCG::Private::MetadataTypes<int64>::Id:
+				Value = static_cast<const FPCGMetadataAttribute<int64>*>(AttributeBase)->GetValueFromItemKey(PCGFirstEntryKey);
+				break;
+			default:
+				LogUnsupportedAttributeTypeError();
+				return;
+			}
+
+			UnderlyingNumericProperty->SetIntPropertyValue(OverrideValuePtr, Value);
+		}
 		else if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(OverrideProperty))
 		{
 			bool Value = false;
@@ -113,9 +145,53 @@ namespace PCGKernelParamsHelpers
 
 			BoolProperty->SetPropertyValue(OverrideValuePtr, Value);
 		}
+		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(OverrideProperty))
+		{
+			const UScriptStruct* Struct = StructProperty->Struct;
+
+			if (!ensure(Struct))
+			{
+				return;
+			}
+
+			bool bHandled = false;
+
+#define PCG_OVERRIDE_STRUCT_TYPE(Type) \
+			if (Struct == TBaseStructure<Type>::Get()) \
+			{ \
+				if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<Type>::Id) \
+				{ \
+					*static_cast<Type*>(OverrideValuePtr) = static_cast<const FPCGMetadataAttribute<Type>*>(AttributeBase)->GetValueFromItemKey(PCGFirstEntryKey); \
+					bHandled = true; \
+				} \
+				else \
+				{ \
+					LogUnsupportedAttributeTypeError(); \
+					return; \
+				} \
+			}
+
+			PCG_OVERRIDE_STRUCT_TYPE(FVector2D)
+			else PCG_OVERRIDE_STRUCT_TYPE(FVector)
+			else PCG_OVERRIDE_STRUCT_TYPE(FVector4)
+			else PCG_OVERRIDE_STRUCT_TYPE(FQuat)
+			else PCG_OVERRIDE_STRUCT_TYPE(FRotator)
+			else PCG_OVERRIDE_STRUCT_TYPE(FTransform)
+
+#undef PCG_OVERRIDE_STRUCT_TYPE
+
+			if (!bHandled)
+			{
+				PCG_KERNEL_VALIDATION_ERR(
+					InContext,
+					InSettings,
+					FText::Format(LOCTEXT("UnsupportedStructType", "Tried to override pin '{0}', but struct type '{1}' is not supported."),
+						FText::FromName(InParamName),
+						FText::FromString(Struct->GetName())));
+			}
+		}
 		else
 		{
-			// @todo_pcg: Broaden type support.
 			PCG_KERNEL_VALIDATION_ERR(
 				InContext,
 				InSettings,
@@ -147,21 +223,22 @@ bool FPCGKernelParams::GetValueBool(FName InParamName) const
 
 int FPCGKernelParams::GetValueInt(FName InParamName) const
 {
-	const FIntProperty* Property = nullptr;
+	// Use FNumericProperty so int8/16/32/64 (and unsigned variants) all work.
+	const FNumericProperty* Property = nullptr;
 	const void* ValuePtr = nullptr;
 
 	if (const FPropertyAndAddress* PropertyAndAddress = OverriddenProperties.Find(InParamName))
 	{
-		Property = CastField<FIntProperty>(PropertyAndAddress->Key);
+		Property = CastField<FNumericProperty>(PropertyAndAddress->Key);
 		ValuePtr = PropertyAndAddress->Value;
 	}
 	else if (const UPCGSettings* Settings = WeakSettings.Get())
 	{
-		Property = CastField<FIntProperty>(Settings->GetClass()->FindPropertyByName(InParamName));
+		Property = CastField<FNumericProperty>(Settings->GetClass()->FindPropertyByName(InParamName));
 		ValuePtr = Property ? Property->ContainerPtrToValuePtr<void>(Settings) : nullptr;
 	}
 
-	return ensure(Property && ValuePtr) ? Property->GetPropertyValue(ValuePtr) : 0;
+	return ensure(Property && ValuePtr && Property->IsInteger()) ? static_cast<int>(Property->GetSignedIntPropertyValue(ValuePtr)) : 0;
 }
 
 FName FPCGKernelParams::GetValueName(FName InParamName) const
@@ -181,6 +258,81 @@ FName FPCGKernelParams::GetValueName(FName InParamName) const
 	}
 
 	return ensure(Property && ValuePtr) ? Property->GetPropertyValue(ValuePtr) : NAME_None;
+}
+
+float FPCGKernelParams::GetValueFloat(FName InParamName) const
+{
+	return static_cast<float>(GetValueDouble(InParamName));
+}
+
+double FPCGKernelParams::GetValueDouble(FName InParamName) const
+{
+	// Use FNumericProperty so both FFloatProperty and FDoubleProperty work.
+	const FNumericProperty* Property = nullptr;
+	const void* ValuePtr = nullptr;
+
+	if (const FPropertyAndAddress* PropertyAndAddress = OverriddenProperties.Find(InParamName))
+	{
+		Property = CastField<FNumericProperty>(PropertyAndAddress->Key);
+		ValuePtr = PropertyAndAddress->Value;
+	}
+	else if (const UPCGSettings* Settings = WeakSettings.Get())
+	{
+		Property = CastField<FNumericProperty>(Settings->GetClass()->FindPropertyByName(InParamName));
+		ValuePtr = Property ? Property->ContainerPtrToValuePtr<void>(Settings) : nullptr;
+	}
+
+	return ensure(Property && ValuePtr && Property->IsFloatingPoint()) ? Property->GetFloatingPointPropertyValue(ValuePtr) : 0.0;
+}
+
+FVector2D FPCGKernelParams::GetValueVector2D(FName InParamName) const
+{
+	return GetStructValue<FVector2D>(InParamName);
+}
+
+FVector FPCGKernelParams::GetValueVector(FName InParamName) const
+{
+	return GetStructValue<FVector>(InParamName);
+}
+
+FVector4 FPCGKernelParams::GetValueVector4(FName InParamName) const
+{
+	return GetStructValue<FVector4>(InParamName);
+}
+
+FQuat FPCGKernelParams::GetValueQuat(FName InParamName) const
+{
+	return GetStructValue<FQuat>(InParamName);
+}
+
+FRotator FPCGKernelParams::GetValueRotator(FName InParamName) const
+{
+	return GetStructValue<FRotator>(InParamName);
+}
+
+FTransform FPCGKernelParams::GetValueTransform(FName InParamName) const
+{
+	return GetStructValue<FTransform>(InParamName);
+}
+
+uint32 FPCGKernelParams::GetValueEnumAsUint(FName InParamName) const
+{
+	const FEnumProperty* Property = nullptr;
+	const void* ValuePtr = nullptr;
+
+	if (const FPropertyAndAddress* PropertyAndAddress = OverriddenProperties.Find(InParamName))
+	{
+		Property = CastField<FEnumProperty>(PropertyAndAddress->Key);
+		ValuePtr = PropertyAndAddress->Value;
+	}
+	else if (const UPCGSettings* Settings = WeakSettings.Get())
+	{
+		Property = CastField<FEnumProperty>(Settings->GetClass()->FindPropertyByName(InParamName));
+		ValuePtr = Property ? Property->ContainerPtrToValuePtr<void>(Settings) : nullptr;
+	}
+
+	const FNumericProperty* NumericProperty = Property ? Property->GetUnderlyingProperty() : nullptr;
+	return static_cast<uint32>(ensure(NumericProperty && ValuePtr) ? NumericProperty->GetUnsignedIntPropertyValue(ValuePtr) : 0);
 }
 
 bool FPCGKernelParamsCache::Initialize(FPCGContext* InContext, UPCGDataBinding* InDataBinding)
@@ -212,8 +364,8 @@ const FPCGKernelParams* FPCGKernelParamsCache::GetCachedKernelParams(int32 InKer
 
 void FPCGKernelParamsCache::Reset()
 {
-	KernelParams.Reset();
-	OverridableParamDataIndices.Reset();
+	KernelParams.Empty();
+	OverridableParamDataIndices.Empty();
 }
 
 void FPCGKernelParamsCache::CacheOverridableParamDataIndices(FPCGContext* InContext, const UPCGDataBinding* InDataBinding)

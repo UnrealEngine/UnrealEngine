@@ -12,6 +12,7 @@
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration.h"
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationProxy.h"
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationHelpers_Tile.h"
+#include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationHelpers_ICVFX.h"
 
 #include "Render/Viewport/LightCard/DisplayClusterViewportLightCardManager.h"
 
@@ -28,7 +29,9 @@
 #include "Render/Viewport/Preview/DisplayClusterViewportPreview.h"
 
 #include "Render/DisplayDevice/Components/DisplayClusterDisplayDeviceBaseComponent.h"
-#include "Render/Upscaler/DisplayClusterUpscaler.h"
+
+#include "Render/Features/AutoExposure/DisplayClusterAutoExposure.h"
+#include "Render/Features/DisplayClusterUpscaler.h"
 
 #include "EngineUtils.h"
 #include "OpenColorIORendering.h"
@@ -53,31 +56,45 @@ static FAutoConsoleVariableRef CVarDisplayClusterMultiGPUEnable(
 	ECVF_Default
 );
 
-namespace UE::DisplayCluster::Viewport
-{
-	static inline void AdjustRect(FIntRect& InOutRect, const float multX, const float multY)
-	{
-		InOutRect.Min.X *= multX;
-		InOutRect.Max.X *= multX;
-		InOutRect.Min.Y *= multY;
-		InOutRect.Max.Y *= multY;
-	}
-};
-
 ///////////////////////////////////////////////////////////////////////////////////////
 //          FDisplayClusterViewport
 ///////////////////////////////////////////////////////////////////////////////////////
-FDisplayClusterViewport::FDisplayClusterViewport(const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration, const FString& InViewportId, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy)
+FDisplayClusterViewport::FDisplayClusterViewport(
+	const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration,
+	const FString& InViewportBaseId,
+	const EDisplayClusterViewportFlags InViewportFlags,
+	const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy,
+	const FIntPoint* InOptTilePos)
 	: Configuration(InConfiguration)
-	, ViewportPreview(MakeShared< FDisplayClusterViewportPreview, ESPMode::ThreadSafe>(InConfiguration, InViewportId))
-	, ViewportProxy(MakeShared<FDisplayClusterViewportProxy, ESPMode::ThreadSafe>(InConfiguration, InViewportId, InProjectionPolicy))
-	, ViewportId(InViewportId)
+	, ViewportBaseId(InViewportBaseId)
+	, ViewportFlags(InViewportFlags)
+	, ViewportId(InConfiguration->BuildViewportName(InViewportBaseId, InViewportFlags, InOptTilePos))
 	, ClusterNodeId(InConfiguration->GetClusterNodeId())
+	, ViewportProxy(MakeShared<FDisplayClusterViewportProxy, ESPMode::ThreadSafe>(
+		InConfiguration, ViewportBaseId, InViewportFlags, ViewportId, InProjectionPolicy))
+	, ViewportPreview(MakeShared< FDisplayClusterViewportPreview, ESPMode::ThreadSafe>(InConfiguration, ViewportId))
 	, UninitializedProjectionPolicy(InProjectionPolicy)
+	, Contexts(CurrentFrameData.Contexts)
 {
 	check(!ClusterNodeId.IsEmpty());
-	check(!ViewportId.IsEmpty());
+	check(!ViewportBaseId.IsEmpty());
 	check(UninitializedProjectionPolicy.IsValid());
+
+	// Initialize ICVFX viewport
+	if (EnumHasAnyFlags(InViewportFlags, EDisplayClusterViewportFlags::ICVFX_AnyRole))
+	{
+		// ICVFX viewports are not directly visible on the final frame texture (back buffer).
+		// They are composed using ICVFX shaders.
+		RenderSettings.bVisible = false;
+
+		// All ICVFX viewports should have a flag to manage it properly
+		// Mark as internal resource
+		EnumAddFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::InternalResource);
+
+		// Backward-compatibility bridge: derive legacy EDisplayClusterViewportRuntimeICVFXFlags
+		// from the new EDisplayClusterViewportFlags until the legacy runtime enum is removed.
+		FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateLegacyRuntimeICVFXFlagsFromViewportFlags(*this);
+	}
 
 	if (FDisplayClusterViewportManagerProxy* ViewportManagerProxy = Configuration->Proxy->GetViewportManagerProxyImpl())
 	{
@@ -129,6 +146,11 @@ IDisplayClusterViewportPreview& FDisplayClusterViewport::GetViewportPreview() co
 	return ViewportPreview.Get();
 }
 
+TSharedRef<IDisplayClusterViewportProxy, ESPMode::ThreadSafe> FDisplayClusterViewport::GetViewportProxy() const
+{
+	return ViewportProxy;
+}
+
 FDisplayClusterViewportProxyData* FDisplayClusterViewport::CreateViewportProxyData()
 {
 	FDisplayClusterViewportProxyData* OutViewportProxyData = new FDisplayClusterViewportProxyData(ViewportProxy);
@@ -151,7 +173,8 @@ FDisplayClusterViewportProxyData* FDisplayClusterViewport::CreateViewportProxyDa
 	OutViewportProxyData->RemapMesh = ViewportRemap.GetRemapMesh();
 
 	OutViewportProxyData->ProjectionPolicy = ProjectionPolicy;
-	OutViewportProxyData->Contexts = Contexts;
+	
+	OutViewportProxyData->CurrentFrameData = CurrentFrameData;
 
 	OutViewportProxyData->Resources = Resources;
 	OutViewportProxyData->ViewStates = ViewStates;
@@ -272,9 +295,17 @@ void FDisplayClusterViewport::Initialize()
 	ViewportPreview->Initialize(*this);
 }
 
-void FDisplayClusterViewport::ReleaseTextures()
+void FDisplayClusterViewport::ReleaseAllResources()
 {
+	// Release viewport-owned render resources (textures, RTT).
 	Resources.ReleaseAllResources();
+
+	// Release material/view-state references on the game thread.
+	CleanupViewState();
+
+	// Drop game-thread view state references held by this viewport.
+	// The viewport proxy keeps its own copy of these references.
+	ViewStates.Reset();
 }
 
 void FDisplayClusterViewport::OnHandleStartScene()
@@ -297,7 +328,7 @@ void FDisplayClusterViewport::OnHandleStartScene()
 			// No projection policy for this viewport
 			if (CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::HandleStartScene_InvalidProjectionPolicy))
 			{
-				UE_LOG(LogDisplayClusterViewport, Error, TEXT("No projection policy assigned for Viewports '%s'."), *GetId());
+				UE_LOGF(LogDisplayClusterViewport, Error, "No projection policy assigned for Viewports '%ls'.", *GetId());
 			}
 		}
 	}
@@ -348,7 +379,7 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 	if(RenderSettings.CaptureMode == EDisplayClusterViewportCaptureMode::MoviePipeline)
 	{
 		// Apply visibility settigns to view
-		VisibilitySettings.SetupSceneView(InOutView);
+		VisibilitySettings.SetupSceneView(*this, InOutView);
 
 		return;
 	}
@@ -380,13 +411,19 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 	}
 
 	// Apply visibility settigns to view
-	VisibilitySettings.SetupSceneView(InOutView);
+	VisibilitySettings.SetupSceneView(*this, InOutView);
 
 	// Handle Motion blur parameters
 	CameraMotionBlur.SetupSceneView(Contexts[ContextNum], InOutView);
 
 	// Handle depth of field parameters
 	CameraDepthOfField.SetupSceneView(InOutView);
+
+	// Handle AutoExposure for this viewport
+	if (FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
+	{
+		ViewportManager->AutoExposure->ConfigureAutoExposureForSceneView(*this, ContextNum, InOutView);
+	}
 
 	// Handle DisplayDevice
 	if (UDisplayClusterDisplayDeviceBaseComponent* InDisplayDeviceComponent = GetDisplayDeviceComponent(Configuration->GetPreviewSettings().DisplayDeviceRootActorType))
@@ -477,6 +514,12 @@ float FDisplayClusterViewport::GetCustomBufferRatio(const FDisplayClusterRenderF
 void FDisplayClusterViewport::ResetFrameContexts()
 {
 	Resources.ReleaseAllResources();
+
+	// Reset means this viewport is no longer rendering. Both current and previous frame data are cleared
+	// because if rendering resumes in a future frame it has no continuity with the old frame history
+	// (e.g. temporal effects such as motion blur must not bleed across the gap).
+	CurrentFrameData.Reset();
+	PreviousFrameData.Reset();
 }
 
 bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex)
@@ -492,11 +535,9 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 		return false;
 	}
 
-	FIntRect DesiredFrameTargetRect = RenderSettings.Rect;
-
-	// Apply desired frame mult
-	const FVector2D DesiredFrameMult = InFrameSettings.GetDesiredFrameMult();
-	UE::DisplayCluster::Viewport::AdjustRect(DesiredFrameTargetRect, DesiredFrameMult.X, DesiredFrameMult.Y);
+	// Scale desired frame rect
+	const FVector2D DesiredFrameMult = InFrameSettings.GetDesiredFrameMult() * InFrameSettings.RenderResolutionScale;
+	FIntRect DesiredFrameTargetRect = FDisplayClusterViewportHelpers::ScaleViewportRect(RenderSettings.Rect, DesiredFrameMult);
 
 	// Support preview in scene rendering
 	if (InFrameSettings.IsPreviewRendering())
@@ -542,8 +583,18 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 		return true;
 	}
 
-	// Release old contexts
-	Contexts.Empty();
+	// Snapshot the current contexts as the previous frame's contexts once per frame.
+	// The frame number guard prevents redundant copies when this function is called multiple times per frame.
+	const uint32 CurrentFrameNumber = Configuration->GetRenderFrameSettings().GetFrameNumber();
+	if (CurrentFrameData.FrameNumber != CurrentFrameNumber)
+	{
+		// Cache previous frame data.
+		PreviousFrameData = CurrentFrameData;
+	}
+
+	// Initialize new frame data
+	CurrentFrameData.Reset();
+	CurrentFrameData.FrameNumber = CurrentFrameNumber;
 
 	// Free all resources
 	Resources.ReleaseAllResources();
@@ -578,10 +629,46 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 	{
 		if (CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::UpdateFrameContexts_FrameTargetRectHasZeroSize))
 		{
-			UE_LOG(LogDisplayClusterViewport, Error, TEXT("The viewport '%s' FrameTarget rect has zero size %dx%d: Disabled"), *GetId(), FrameTargetRect.Size().X, FrameTargetRect.Size().Y);
+			UE_LOGF(LogDisplayClusterViewport, Error, "The viewport '%ls' FrameTarget rect has zero size %dx%d: Disabled", *GetId(), FrameTargetRect.Size().X, FrameTargetRect.Size().Y);
 		}
 
 		return false;
+	}
+
+	// When external overscan is enabled, bypass nDisplay's own overscan configuration
+	// and apply a symmetric overscan sourced from either the explicit override value or the camera view info.
+	if (Configuration->GetRenderFrameSettings().bUseExternalOverscan)
+	{
+		// External overscan applies to Outer and InnerFrustum viewports only.
+		// ChromaKey, LightCard, and UVLightCard are excluded.
+		const bool bViewportCanUseExternalOverscan = !EnumHasAnyFlags(GetViewportFlags(),
+			EDisplayClusterViewportFlags::ICVFX_ChromaKey |
+			EDisplayClusterViewportFlags::ICVFX_LightCard  |
+			EDisplayClusterViewportFlags::ICVFX_UVLightCard);
+
+		if (bViewportCanUseExternalOverscan)
+		{
+			float CameraOverscan = 0.f;
+			if (Configuration->GetRenderFrameSettings().ExternalOverscanOverride.IsSet())
+			{
+				CameraOverscan = Configuration->GetRenderFrameSettings().ExternalOverscanOverride.GetValue();
+			}
+			else
+			{
+				FMinimalViewInfo CameraViewInfo;
+				if (GetCameraViewPoint(CameraViewInfo))
+				{
+					CameraOverscan = CameraViewInfo.GetOverscan();
+				}
+			}
+
+			// CameraOverscan is a per-side fraction of the half-frustum (UE camera convention).
+			// nDisplay margin values are fractions of the full frustum extent, so divide by 2 to convert.
+			const float FrustumMargin = CameraOverscan * 0.5f;
+
+			// Apply overscan and enlarge the render target to match.
+			RenderSettings.OverscanSettings.SetSymmetricOverscan(FrustumMargin, Configuration->GetRenderFrameSettings().bExternalOverscanOversize);
+		}
 	}
 
 	// Scale context for rendering
@@ -634,7 +721,7 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 	{
 		if (CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::UpdateFrameContexts_RenderTargetRectHasZeroSize))
 		{
-			UE_LOG(LogDisplayClusterViewport, Error, TEXT("The viewport '%s' RenderTarget rect has zero size %dx%d: Disabled"), *GetId(), DesiredContextSize.X, DesiredContextSize.Y);
+			UE_LOGF(LogDisplayClusterViewport, Error, "The viewport '%ls' RenderTarget rect has zero size %dx%d: Disabled", *GetId(), DesiredContextSize.X, DesiredContextSize.Y);
 		}
 
 		return false;
@@ -657,7 +744,7 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 	{
 		if (CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::UpdateFrameContexts_TileSizeNotEqualContextSize))
 		{
-			UE_LOG(LogDisplayClusterViewport, Error, TEXT("The viewport '%s' context size [%dx%d] should be equal with tile size [%dx%d]: Disabled"), *GetId(), ContextSize.X, ContextSize.Y, TileContextSize.X, TileContextSize.Y);
+			UE_LOGF(LogDisplayClusterViewport, Error, "The viewport '%ls' context size [%dx%d] should be equal with tile size [%dx%d]: Disabled", *GetId(), ContextSize.X, ContextSize.Y, TileContextSize.X, TileContextSize.Y);
 		}
 
 		return false;
@@ -755,6 +842,15 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 		Context.TileDestRect = TileDestRect;
 		Context.ContextSize = ContextSize;
 
+		if (OverscanRuntimeSettings.bIsEnabled)
+		{
+			Context.OverscanInnerRenderTargetRect = OverscanRuntimeSettings.OverscanPixels.GetInnerRect(RenderTargetRect);
+		}
+		else
+		{
+			Context.OverscanInnerRenderTargetRect = RenderTargetRect;
+		}
+
 		// r.ScreenPercentage
 		switch (RenderSettings.CaptureMode)
 		{
@@ -771,6 +867,10 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 		Context.bDisableRender = !bEnableRender;
 
 		Contexts.Add(Context);
+
+		// Update internal caches for current frame
+		FMinimalViewInfo DummyViewInfo;
+		SetupViewPoint(ContextIt, DummyViewInfo);
 	}
 
 	// Reserve for resources

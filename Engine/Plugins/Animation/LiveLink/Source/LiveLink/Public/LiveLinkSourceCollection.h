@@ -90,15 +90,6 @@ public:
 
 public:
 
-	UE_DEPRECATED(5.5, "Use ForEachSource instead.")
-	TArray<FLiveLinkCollectionSourceItem>& GetSources() { return Sources; }
-
-	UE_DEPRECATED(5.5, "Use ForEachSource instead.")
-	const TArray<FLiveLinkCollectionSourceItem>& GetSources() const { return Sources; }
-
-	UE_DEPRECATED(5.5, "Use ForEachSubject instead.")
-	const TArray<FLiveLinkCollectionSubjectItem>& GetSubjects() const { return Subjects; }
-
 	UE_API void AddSource(FLiveLinkCollectionSourceItem Source);
 	UE_API void RemoveSource(FGuid SourceGuid);
 	UE_API void RemoveAllSources();

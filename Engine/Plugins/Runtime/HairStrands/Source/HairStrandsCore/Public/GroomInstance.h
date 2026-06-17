@@ -17,7 +17,6 @@
 class UMeshComponent;
 class UGroomComponent;
 class FHairCardsVertexFactory;
-class FHairStrandsVertexFactory;
 enum class EGroomCacheType : uint8;
 enum class EGroomViewMode : uint8;
 
@@ -139,6 +138,7 @@ struct FHairGroupInstance : public FHairStrandsInstance
 		// Resources - Raytracing data when enabling (expensive) raytracing method
 		#if RHI_RAYTRACING
 		FHairStrandsRaytracingResource* RenRaytracingResource = nullptr;
+		FHairStrandsRaytracingResource** RenRaytracingResourceShared = nullptr;
 		bool RenRaytracingResourceOwned = false;
 		EHairViewRayTracingMask ViewRayTracingMask = EHairViewRayTracingMask::None;
 		float CachedHairScaledRadius = 0;
@@ -151,7 +151,8 @@ struct FHairGroupInstance : public FHairStrandsInstance
 		FHairGroupInstanceModifer Modifier;
 
 		FHairStrandsUniformBuffer UniformBuffer;
-		FHairStrandsVertexFactory* VertexFactory = nullptr;
+		FHairStrandsVertexFactory*                   VertexFactory = nullptr;
+		FLinearSweptSpheresHairStrandsVertexFactory* LinearSweptSphereVertexFactory = nullptr;
 
 		EHairInterpolationType HairInterpolationType = EHairInterpolationType::NoneSkinning;		
 		bool bCullingEnable = false; // Indicates if culling is enabled for this hair strands data.

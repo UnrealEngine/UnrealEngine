@@ -14,7 +14,7 @@ namespace CSVTools
 {
     class Version
     {
-        private static string VersionString = "1.32";
+        private static string VersionString = "1.33";
 
         public static string Get() { return VersionString; }
     };
@@ -84,7 +84,13 @@ namespace CSVTools
             List<int> SourceFrameToDestFrameIndex = new List<int>();
             List<int> SourceFrameToDestCsvIndex = new List<int>();
 
-            for (int i = delay; i < switchStatSamples.samples.Count; i++)
+			for (int i = 0; i < delay; i++)
+			{
+				SourceFrameToDestFrameIndex.Add(0);
+				SourceFrameToDestCsvIndex.Add(0);
+			}
+
+			for (int i = delay; i < switchStatSamples.samples.Count; i++)
             {
                 float switchValue = switchStatSamples.samples[i - delay];
 
@@ -137,8 +143,8 @@ namespace CSVTools
                 {
                     int destCsvIndex = SourceFrameToDestCsvIndex[eventFrame];
                     CsvStats destStats = csvStatsOutList[destCsvIndex];
-                    CsvEvent newEvent = new CsvEvent(ev.Name, SourceFrameToDestFrameIndex[ev.Frame]);
-                    destStats.Events.Add(ev);
+                    CsvEvent newEvent = new CsvEvent(ev.Name, SourceFrameToDestFrameIndex[ev.Frame], ev.Timestamp);
+                    destStats.Events.Add(newEvent);
 
                     if (bVirtualEvents)
                     {
@@ -147,7 +153,7 @@ namespace CSVTools
                         {
                             if (j != destCsvIndex)
                             {
-                                CsvEvent newEvent2 = new CsvEvent(ev.Name + " [VIRTUAL]", newEvent.Frame);
+                                CsvEvent newEvent2 = new CsvEvent(ev.Name + " [VIRTUAL]", newEvent.Frame, ev.Timestamp);
                                 destStats.Events.Add(newEvent2);
                             }
                         }

@@ -3,6 +3,7 @@
 #include "Graph/AnimNextAnimationGraphSchema.h"
 #include "AnimGraphUncookedOnlyUtils.h"
 #include "TraitCore/TraitHandle.h"
+#include "Variables/AnimNextVariableReference.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimationGraphSchema)
 
@@ -57,6 +58,11 @@ bool UAnimNextAnimationGraphSchema::ShouldUnfoldStruct(URigVMController* InContr
 	}
 
 	if (InStruct->IsChildOf<FAnimNextTraitHandle>())
+	{
+		return false;
+	}
+
+	if (InStruct->IsChildOf<FAnimNextVariableReference>())
 	{
 		return false;
 	}

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ICineAssemblyToolsEditorModule.h"
+#include "Misc/AssetCategoryPath.h"
 #include "Modules/ModuleManager.h"
 #include "ProductionExtensions.h"
 #include "TakeRecorder/CineAssemblyTakeRecorderIntegration.h"
@@ -15,6 +16,11 @@ class SCineAssemblySchemaWindow;
 class UMoviePipelineExecutorJob;
 class ULevelSequence;
 struct FCinematicProduction;
+
+namespace UE::CineAssemblyTools
+{
+	extern FAssetCategoryPath CineAssemblyAssetCategory;
+}
 
 class FCineAssemblyToolsEditorModule : public ICineAssemblyToolsEditorModule
 {
@@ -86,7 +92,10 @@ private:
 
 	/** Generates the toolbar button widget. */
 	TSharedRef<SWidget> GenerateProductionLevelEditorToolbarMenu();
-	
+
+	/** Subscribe to CineAssemblySchema property changes in order to refresh Style brushes for Schema thumbnails */
+	void OnSchemaPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
+
 private:
 	/** Manages all integration of Cinematic Assembly Tools with Take Recorder. */
 	TUniquePtr<FCineAssemblyTakeRecorderIntegration> TakeRecorderIntegration;
@@ -104,4 +113,6 @@ private:
 	static const FString OpenTabSection;
 
 	FDelegateHandle OnSequenceSetHandle;
+	FDelegateHandle RegisterSubTrackEditorHandle;
+	FDelegateHandle SchemaPropertyChangedHandle;
 };

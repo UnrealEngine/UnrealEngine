@@ -78,14 +78,14 @@ void UMovieSceneTrack::PostLoad()
 		if (Section == nullptr)
 		{
 #if WITH_EDITOR
-			UE_LOG(LogMovieScene, Warning, TEXT("Removing null section from %s:%s"), *GetPathName(), *GetDisplayName().ToString());
+			UE_LOGF(LogMovieScene, Warning, "Removing null section from %ls:%ls", *GetPathName(), *GetDisplayName().ToString());
 #endif
 			RemoveSectionAt(SectionIndex);
 		}
 		else if (Section->GetRange().IsEmpty())
 		{
 #if WITH_EDITOR
-			//UE_LOG(LogMovieScene, Warning, TEXT("Removing section %s:%s with empty range"), *GetPathName(), *GetDisplayName().ToString());
+			//UE_LOGF(LogMovieScene, Warning, "Removing section %ls:%ls with empty range", *GetPathName(), *GetDisplayName().ToString());
 #endif
 			RemoveSectionAt(SectionIndex);
 		}
@@ -423,6 +423,32 @@ void UMovieSceneTrack::OnRowIndicesChanged(const TMap<int32, int32>& NewToOldRow
 		}
 	}
 	TrackRowMetadata = NewTrackRowMetadata;
+
+	// Remap persistent row-disabled state
+	{
+		TArray<int32> OldRowsDisabled = MoveTemp(RowsDisabled);
+		for (const TPair<int32, int32>& Pair : NewToOldRowIndices)
+		{
+			if (OldRowsDisabled.Contains(Pair.Value))
+			{
+				RowsDisabled.AddUnique(Pair.Key);
+			}
+		}
+	}
+
+#if WITH_EDITORONLY_DATA
+	// Remap local (transient) row-disabled state
+	{
+		TArray<int32> OldLocalRowsDisabled = MoveTemp(LocalRowsDisabled);
+		for (const TPair<int32, int32>& Pair : NewToOldRowIndices)
+		{
+			if (OldLocalRowsDisabled.Contains(Pair.Value))
+			{
+				LocalRowsDisabled.AddUnique(Pair.Key);
+			}
+		}
+	}
+#endif
 
 	if (UMovieSceneTrackRowDecoration* TrackRowDecoration = FindDecoration<UMovieSceneTrackRowDecoration>())
 	{

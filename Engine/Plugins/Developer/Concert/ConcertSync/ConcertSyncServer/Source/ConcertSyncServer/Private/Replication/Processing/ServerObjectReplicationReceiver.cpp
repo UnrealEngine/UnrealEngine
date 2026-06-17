@@ -32,8 +32,8 @@ namespace UE::ConcertSyncServer::Replication
 		
 		const bool bHasAuthority = AuthorityManager.HasAuthorityToChange(ReplicatedObjectInfo);
 		const bool bHasSyncControl = SyncControlManager.HasSyncControl(ReplicatedObjectInfo);
-		UE_CLOG(!bHasAuthority, LogConcert, Verbose, TEXT("Dropping %s because the client does not have authority over it."), *ReplicatedObjectInfo.ToString());
-		UE_CLOG(!bHasSyncControl, LogConcert, Verbose, TEXT("Dropping %s because the client does not have sync control over it."), *ReplicatedObjectInfo.ToString());
+		UE_CLOGF(!bHasAuthority, LogConcert, Verbose, "Dropping %ls because the client does not have authority over it.", *ReplicatedObjectInfo.ToString());
+		UE_CLOGF(!bHasSyncControl, LogConcert, Verbose, "Dropping %ls because the client does not have sync control over it.", *ReplicatedObjectInfo.ToString());
 
 		// Note: Having sync control logically implies that the sender should have authority but we check both conditions here for completeness.
 		return bHasAuthority && bHasSyncControl;

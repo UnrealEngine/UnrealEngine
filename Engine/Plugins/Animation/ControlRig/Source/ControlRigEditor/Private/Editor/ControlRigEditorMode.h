@@ -54,7 +54,7 @@ public:
 	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
 
 private:
-	TWeakInterfacePtr<IControlRigAssetInterface> ControlRigBlueprintPtr;
+	TWeakInterfacePtr<IControlRigEditorAssetInterface> ControlRigBlueprintPtr;
 };
 
 class FModularRigEditorMode : public FControlRigEditorMode

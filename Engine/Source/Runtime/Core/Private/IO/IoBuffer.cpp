@@ -50,13 +50,6 @@ FIoBuffer::BufCore::BufCore(ECloneTag, uint8* InData, uint64 InSize)
 }
 
 void
-FIoBuffer::BufCore::CheckRefCount() const
-{
-	// Verify that Release() is not being called on an object which is already at a zero refcount
-	check(NumRefs != 0);
-}
-
-void
 FIoBuffer::BufCore::SetDataAndSize(const uint8* InData, uint64 InSize)
 {
 	// This is intentionally not split into SetData and SetSize to enable different storage

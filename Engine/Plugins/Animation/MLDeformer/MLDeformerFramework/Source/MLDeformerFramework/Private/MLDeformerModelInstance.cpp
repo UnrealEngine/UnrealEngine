@@ -196,11 +196,6 @@ UMLDeformerComponent* UMLDeformerModelInstance::GetMLDeformerComponent() const
 	return Cast<UMLDeformerComponent>(GetOuter());
 }
 
-int32 UMLDeformerModelInstance::GetNeuralNetworkInferenceHandle() const
-{ 
-	return -1;
-}
-
 void UMLDeformerModelInstance::SetHasPostInitialized(bool bHasInitialized)
 { 
 	bHasPostInitialized = bHasInitialized;
@@ -235,7 +230,7 @@ void UMLDeformerModelInstance::Init(USkeletalMeshComponent* SkelMeshComponent)
 			const FSoftObjectPath& SkelMeshPath = Asset->GetModel()->GetInputInfo()->GetSkeletalMesh();
 			if (SkelMeshPath.IsValid())
 			{
-				UE_LOG(LogMLDeformer, Error, TEXT("ML Deformer '%s' is trained on skeletal mesh '%s', which cannot be found on actor!"), *Asset->GetName(), *SkelMeshPath.ToString());
+				UE_LOGF(LogMLDeformer, Error, "ML Deformer '%ls' is trained on skeletal mesh '%ls', which cannot be found on actor!", *Asset->GetName(), *SkelMeshPath.ToString());
 			}
 		}
 
@@ -286,7 +281,7 @@ FString UMLDeformerModelInstance::CheckCompatibility(USkeletalMeshComponent* InS
 		ErrorText += InputInfo->GenerateCompatibilityErrorString(InSkelMeshComponent);
 		if (bLogIssues)
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("ML Deformer '%s' isn't compatible with Skeletal Mesh '%s'.\nReason(s):\n%s\n"), 
+			UE_LOGF(LogMLDeformer, Error, "ML Deformer '%ls' isn't compatible with Skeletal Mesh '%ls'.\nReason(s):\n%ls\n", 
 				*Model->GetDeformerAsset()->GetName(), 
 				*SkelMesh->GetName(), 
 				*ErrorText);

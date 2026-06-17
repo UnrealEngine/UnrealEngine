@@ -25,14 +25,14 @@ UAITask_UseGameplayBehaviorSmartObject* UAITask_UseGameplayBehaviorSmartObject::
 {
 	if (Controller == nullptr)
 	{
-		UE_LOG(LogSmartObject, Error, TEXT("AI Controller required to use smart object."));
+		UE_LOGF(LogSmartObject, Error, "AI Controller required to use smart object.");
 		return nullptr;
 	}
 
 	const AActor* Pawn = Controller->GetPawn();
 	if (Pawn == nullptr)
 	{
-		UE_LOG(LogSmartObject, Error, TEXT("Pawn required on controller: %s."), *Controller->GetName());
+		UE_LOGF(LogSmartObject, Error, "Pawn required on controller: %ls.", *Controller->GetName());
 		return nullptr;
 	}
 
@@ -66,14 +66,14 @@ UAITask_UseGameplayBehaviorSmartObject* UAITask_UseGameplayBehaviorSmartObject::
 	AActor* Pawn = Controller.GetPawn();
 	if (Pawn == nullptr)
 	{
-		UE_LOG(LogSmartObject, Error, TEXT("Pawn required on controller: %s."), *Controller.GetName());
+		UE_LOGF(LogSmartObject, Error, "Pawn required on controller: %ls.", *Controller.GetName());
 		return nullptr;
 	}
 
 	USmartObjectSubsystem* SmartObjectSubsystem = USmartObjectSubsystem::GetCurrent(Pawn->GetWorld());
 	if (SmartObjectSubsystem == nullptr)
 	{
-		UE_LOG(LogSmartObject, Error, TEXT("No SmartObjectSubsystem in world: %s."), *GetNameSafe(Pawn->GetWorld()));
+		UE_LOGF(LogSmartObject, Error, "No SmartObjectSubsystem in world: %ls.", *GetNameSafe(Pawn->GetWorld()));
 		return nullptr;
 	}
 

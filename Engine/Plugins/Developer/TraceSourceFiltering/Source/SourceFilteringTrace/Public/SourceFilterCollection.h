@@ -18,7 +18,7 @@ class USourceFilterCollection : public UDataAsset
 {
 	GENERATED_BODY()
 public:
-	virtual ~USourceFilterCollection() {}
+	virtual ~USourceFilterCollection() = default;
 
 	/** Begin UDataAsset overrides */
 	UE_API virtual void Serialize(FArchive& Ar) override;

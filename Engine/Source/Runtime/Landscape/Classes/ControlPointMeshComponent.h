@@ -15,6 +15,9 @@ class UControlPointMeshComponent : public UStaticMeshComponent
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(transient)
 	uint32 bSelected:1;
+
+	UPROPERTY(EditAnywhere, Category = HLOD, AdvancedDisplay)
+	TObjectPtr<UHLODLayer> HLODLayerOverrideForSplinePartitioning;
 #endif
 
 	/** 
@@ -37,5 +40,6 @@ class UControlPointMeshComponent : public UStaticMeshComponent
 
 #if WITH_EDITOR
 	LANDSCAPE_API bool IsRelevantForSplinePartitioning() const;
+	LANDSCAPE_API UHLODLayer* GetHLODLayerForSplinePartitioning() const;
 #endif
 };

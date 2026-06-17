@@ -250,6 +250,8 @@ public:
 	bool bIncludeTagNameInBranchName = false;
 	bool bIsMakingBinaryConfig = false;
 	bool bIsFixingUpAfterBinaryConfig = false;
+	bool bCanRemoveBranchIfEmpty = false;
+	bool bIsSafeReloading = false;
 
 	DynamicLayerPriority PluginModificationPriority;
 

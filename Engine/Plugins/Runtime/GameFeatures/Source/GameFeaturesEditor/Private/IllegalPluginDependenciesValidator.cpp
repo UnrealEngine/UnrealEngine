@@ -10,25 +10,6 @@
 
 #define LOCTEXT_NAMESPACE "IllegalPluginDependenciesValidator"
 
-namespace IllegalPluginDependencies
-{
-	bool IsGameFeaturePlugin(const TSharedPtr<IPlugin> InPlugin)
-	{
-		const FString PluginsFolderRoot = (InPlugin->GetLoadedFrom() == EPluginLoadedFrom::Project) ? FPaths::ProjectPluginsDir() : FPaths::EnginePluginsDir();
-		FString PluginPathRelativeToDomain = InPlugin->GetBaseDir();
-		if (FPaths::MakePathRelativeTo(PluginPathRelativeToDomain, *PluginsFolderRoot))
-		{
-			PluginPathRelativeToDomain = TEXT("/") + PluginPathRelativeToDomain + TEXT("/");
-		}
-		else
-		{
-			PluginPathRelativeToDomain = FString();
-		}
-
-		return (PluginPathRelativeToDomain.StartsWith(TEXT("/GameFeatures/")));
-	}
-}
-
 bool UIllegalPluginDependenciesValidator::CanValidateAsset_Implementation(const FAssetData& AssetData, UObject* InAsset, FDataValidationContext& InContext) const
 {
 	return (InAsset->GetClass() == UDataValidationChangelist::StaticClass());
@@ -75,8 +56,13 @@ EDataValidationResult UIllegalPluginDependenciesValidator::ValidateLoadedAsset_I
 			TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(ModifiedPlugin);
 			if (Plugin.IsValid())
 			{
-				if (GFPs.Contains(ModifiedPlugin) || IllegalPluginDependencies::IsGameFeaturePlugin(Plugin))
+				if (GFPs.Contains(ModifiedPlugin) || UGameFeaturesSubsystem::IsGameFeaturePlugin(Plugin))
 				{
+					continue;
+				}
+				if (!FPaths::IsUnderDirectory(Plugin->GetDescriptorFileName(), FPaths::EnginePluginsDir()) && !FPaths::IsUnderDirectory(Plugin->GetDescriptorFileName(), FPaths::ProjectPluginsDir()))
+				{
+					// do not validate plugins outside of this project.
 					continue;
 				}
 

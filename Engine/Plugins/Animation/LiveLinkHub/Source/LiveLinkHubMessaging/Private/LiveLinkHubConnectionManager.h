@@ -92,12 +92,17 @@ namespace LiveLinkHubConnectionManager
 
 		const bool bSameHost = MachineName == FPlatformProcess::ComputerName();
 
-		bool bAutoConnectMatchResult = !bSameInstance &&
-			(AutoConnectMode == ELiveLinkHubAutoConnectMode::All || (AutoConnectMode == ELiveLinkHubAutoConnectMode::LocalOnly && bSameHost));
+		// An explicit connect request (the user picked this client in the LLH "Add Client" menu) bypasses the auto-connect filter.
+		const bool bExplicitConnect = Annotations.Contains(FLiveLinkHubMessageAnnotation::ExplicitConnectAnnotation);
+
+		const bool bAutoConnectMatchResult = !bSameInstance &&
+			(bExplicitConnect
+				|| AutoConnectMode == ELiveLinkHubAutoConnectMode::All
+				|| (AutoConnectMode == ELiveLinkHubAutoConnectMode::LocalOnly && bSameHost));
 		if (!bAutoConnectMatchResult)
 		{
 			const FText AutoConnectModeName = UEnum::GetDisplayValueAsText(AutoConnectMode);
-			UE_LOG(LogLiveLinkHubConnectionManager, Verbose, TEXT("Refusing connection from incoming instance since it was in mode: %s"), *AutoConnectModeName.ToString());
+			UE_LOGF(LogLiveLinkHubConnectionManager, Verbose, "Refusing connection from incoming instance since it was in mode: %ls", *AutoConnectModeName.ToString());
 		}
 
 		return bAutoConnectMatchResult;
@@ -121,7 +126,7 @@ namespace LiveLinkHubConnectionManager
 		
 		if (!bCompatibleModeResult)
 		{
-			UE_LOG(LogLiveLinkHubConnectionManager, Verbose, TEXT("Refusing connection from incoming instance in %s mode. This app is in %s mode."), *IncomingModeName.ToString(), *ModeName.ToString());
+			UE_LOGF(LogLiveLinkHubConnectionManager, Verbose, "Refusing connection from incoming instance in %ls mode. This app is in %ls mode.", *IncomingModeName.ToString(), *ModeName.ToString());
 		}
 
 		return bCompatibleModeResult && LiveLinkHubConnectionManager::CanConnectTo(InPollResult->MachineName, *InPollResult, InstanceId);
@@ -148,7 +153,7 @@ public:
 		, DiscoveryRequestDelegate(OnDiscoveryRequest)
 	{
 		FCoreUObjectDelegates::PostLoadMapWithWorld.AddRaw(this, &FLiveLinkHubConnectionManager::PostLoadMap);
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLiveLinkHubConnectionManager::StartDiscovery);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FLiveLinkHubConnectionManager::StartDiscovery);
 
 		bEnableReconnectingToStaleSource = GConfig->GetBoolOrDefault(TEXT("LiveLink"), TEXT("bEnableReconnectingToStaleSource"), true, GEngineIni);
 	}
@@ -203,7 +208,7 @@ private:
 	void LookForLiveLinkHubConnection()
 	{
 		// Only look for a source if we don't have a valid connection.
-		UE_LOG(LogLiveLinkHubConnectionManager, Verbose, TEXT("Polling discovery results."));
+		UE_LOGF(LogLiveLinkHubConnectionManager, Verbose, "Polling discovery results.");
 
 		TArray<FProviderPollResultPtr> PollResults = ILiveLinkModule::Get().GetMessageBusDiscoveryManager().GetDiscoveryResults();
 
@@ -234,7 +239,7 @@ private:
 	// Create a messagebus source 
 	void AddLiveLinkSource(const FProviderPollResultPtr& PollResult)
 	{
-		UE_LOG(LogLiveLinkHubConnectionManager, Verbose, TEXT("Discovered new source."));
+		UE_LOGF(LogLiveLinkHubConnectionManager, Verbose, "Discovered new source.");
 
 		IModularFeatures& ModularFeatures = IModularFeatures::Get();
 
@@ -254,7 +259,7 @@ private:
 					}
 					else
 					{
-						UE_LOG(LogLiveLinkHubConnectionManager, Verbose, TEXT("Rejecting poll result since source %s already exists."), *PollResult->Name);
+						UE_LOGF(LogLiveLinkHubConnectionManager, Verbose, "Rejecting poll result since source %ls already exists.", *PollResult->Name);
 						return;
 					}
 				}
@@ -268,7 +273,7 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkHubConnectionManager, Warning, TEXT("LiveLink modular feature was unavailable."));
+			UE_LOGF(LogLiveLinkHubConnectionManager, Warning, "LiveLink modular feature was unavailable.");
 		}
 	}
 

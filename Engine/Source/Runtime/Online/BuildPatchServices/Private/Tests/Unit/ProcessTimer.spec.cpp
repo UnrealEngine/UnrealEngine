@@ -2,7 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Tests/TestHelpers.h"
-#include "Tests/Mock/CyclesProvider.mock.h"
+#include "Tests/Mock/CyclesProvider.mock.inl"
 #include "Core/ProcessTimer.h"
 
 #if WITH_DEV_AUTOMATION_TESTS

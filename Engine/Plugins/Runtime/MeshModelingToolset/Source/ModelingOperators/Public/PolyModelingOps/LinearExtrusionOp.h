@@ -21,7 +21,7 @@ class FDynamicMesh3;
 class FLinearExtrusionOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FLinearExtrusionOp() {}
+	virtual ~FLinearExtrusionOp() = default;
 
 	//
 	// Inputs

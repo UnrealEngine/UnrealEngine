@@ -5,6 +5,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 
 namespace UE::CurveEditor
@@ -31,12 +33,12 @@ namespace UE::CurveEditor
  *		// ~FScopedSelectionChangeEventSuppression will now invoke FCurveEditorSelection::OnSelectionChanged once exactly.
  * }
  */
-class CURVEEDITOR_API FScopedSelectionChangeEventSuppression : public FNoncopyable
+class FScopedSelectionChangeEventSuppression : public FNoncopyable
 {
 public:
 
-	explicit FScopedSelectionChangeEventSuppression(const TSharedRef<FCurveEditor>& InCurveEditor);
-	~FScopedSelectionChangeEventSuppression();
+	UE_API explicit FScopedSelectionChangeEventSuppression(const TSharedRef<FCurveEditor>& InCurveEditor);
+	UE_API ~FScopedSelectionChangeEventSuppression();
 
 private:
 
@@ -45,3 +47,4 @@ private:
 };
 }
 
+#undef UE_API

@@ -35,6 +35,9 @@ public:
 	struct FDeviceTableColumnDesc
 	{
 		// TODO: Default show/hide, sorting hint, ?
+
+		// This is a global column, no header should be generated for it since it's present by default.
+		bool bGlobal = false;
 	};
 
 public:
@@ -88,6 +91,18 @@ protected:
 		const FName ColumnId = ExpandColumnShortName(InColumnShortName);
 		TableColumns.Emplace(ColumnId, {});
 		return ColumnId;
+	}
+
+	/**
+	 * Call this from your derived class to register a handler for one of the existing columns in the combined subjects/sources/devices view.
+	 * For example, this can be used by a capability to allow generating a widget for the status or action column.
+	 */
+	void RegisterGlobalTableColumnHandler(const FName InGlobalColumnName)
+	{
+		FDeviceTableColumnDesc ColumnDesc;
+		ColumnDesc.bGlobal = true;
+
+		TableColumns.Emplace(InGlobalColumnName, ColumnDesc);
 	}
 
 	FName ExpandColumnShortName(FName InShortName) const

@@ -18,6 +18,18 @@
 	"Plugins":
 	[
 		{
+			"Name": "Chooser",
+			"Enabled": true
+		},
+		{
+			"Name": "EvaluationNotifies",
+			"Enabled": true
+		},
+		{
+			"Name": "PoseSearch",
+			"Enabled": true
+		},
+		{
 			"Name": "UAF",
 			"Enabled": true
 		},
@@ -26,11 +38,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "PoseSearch",
-			"Enabled": true
-		},
-		{
-			"Name": "Chooser",
+			"Name": "UAFAnimNode",
 			"Enabled": true
 		}
 	],

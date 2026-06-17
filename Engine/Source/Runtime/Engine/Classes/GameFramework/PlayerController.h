@@ -53,6 +53,8 @@ struct FForceFeedbackEffectHistoryEntry;
 struct FInputKeyParams;
 struct FPlatformUserId;
 class UAsyncPhysicsInputComponent;
+enum class EGestureEvent : uint8;
+enum class EGesturePhase : uint8;
 
 /** Default delegate that provides an implementation for those that don't have special needs other than a toggle */
 DECLARE_DELEGATE_RetVal(bool, FCanUnpause);
@@ -100,7 +102,7 @@ struct FDynamicForceFeedbackDetails
 struct FInputModeDataBase
 {
 protected:
-	virtual ~FInputModeDataBase() { }
+	virtual ~FInputModeDataBase() = default;
 
 	/** Derived classes override this function to apply the necessary settings for the desired input mode */
 	virtual void ApplyInputMode(class FReply& SlateOperations, class UGameViewportClient& GameViewportClient) const = 0;
@@ -1539,6 +1541,9 @@ public:
 	UFUNCTION(reliable, server, WithValidation, SealedEvent)
 	ENGINE_API void ServerUpdateMultipleLevelsVisibility( const TArray<FUpdateLevelVisibilityLevelInfo>& LevelVisibilities );
 
+	UFUNCTION(Reliable, Server, SealedEvent)
+	ENGINE_API void ServerUpdateContainerVisibility(UObject* Container, bool bVisible);
+
 	/** Used by client to request server to confirm current viewtarget (server will respond with ClientSetViewTarget() ). */
 	UFUNCTION(reliable, server, WithValidation)
 	ENGINE_API void ServerVerifyViewTarget();
@@ -1679,6 +1684,13 @@ public:
 	/** Returns the list of netcondition groups we are part of. */
 	const TArray<FName>& GetNetConditionGroups() const { return NetConditionGroups; }
 
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	// The current input component stack which is built every frame in APlayerController::BuildInputStack.
+	// This is useful for building any external debug tools where you have access to the player controller
+	// It is not recommended to access this outside of debug tooling because this is re-built every frame.
+	TConstArrayView<TWeakObjectPtr<const UInputComponent>> Debug_GetMostRecentInputStack() const { return { LastUsedInputStack }; }
+#endif
+	
 private:
 	
 	/** List of netcondition groups we are currently a member of. */
@@ -1693,6 +1705,11 @@ protected:
 
 	/** Internal.  Current stack of InputComponents. */
 	TArray< TWeakObjectPtr<UInputComponent> > CurrentInputStack;
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	// Debug tracking of the most recent *complete* input stack.
+	TArray<TWeakObjectPtr<const UInputComponent>> LastUsedInputStack;
+#endif
 	
 	/** InputComponent we use when player is in Inactive state. */
 	UPROPERTY()
@@ -1774,25 +1791,44 @@ public:
 	ENGINE_API virtual bool InputKey(const FInputKeyEventArgs& Params);
 
 	/** Handles a touch screen action */
-	UE_DEPRECATED(5.6, "Use the version which takes in a DeviceId and Timestamp instead.")
-	ENGINE_API virtual bool InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex) final;
-
-	/** Handles a touch screen action */
+	UE_DEPRECATED(5.8, "Use the overload that uses FTouchId instead")
 	ENGINE_API virtual bool InputTouch(
 		const FInputDeviceId DeviceId,
-		uint32 Handle,
-		ETouchType::Type Type,
+		const uint32 Handle,
+		const ETouchType::Type Type,
 		const FVector2D& TouchLocation,
-		float Force,		
-		uint32 TouchpadIndex,
+		const float Force,
+		const uint32 TouchpadIndex,
+		const uint64 Timestamp) final;
+
+	/**
+	 * Allow the player-controller to process a touch event received by the viewport-client.
+	 * If the player-controller uses the event, it should return true.  If true is returned, the viewport-client will not offer it to the next
+	 * candidate.
+	 * 
+	 * @param	TouchId - Identifier unique to this ongoing touch (i.e. device + finger).
+	 * @param	Type - What kind of touch event this is (see ETouchType).
+	 * @param	TouchLocation - Viewport-relative position of the touch.
+	 * @param	Force - How hard the touch is.
+	 * @param	Timestamp - The timestamp of when this input event was originally polled in the form of CPU cycles.
+	 * @return	True to consume the event, false to pass it on.
+	 */
+	ENGINE_API virtual bool InputTouch(
+		const FTouchId TouchId,
+		const ETouchType::Type Type,
+		const FVector2D& TouchLocation,
+		const float Force,
 		const uint64 Timestamp);
-	
+
 	/** Handles motion control */
 	UE_DEPRECATED(5.6, "Use the version which takes in a DeviceId and Timestamp instead.")
 	ENGINE_API virtual bool InputMotion(const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration) final;
 
 	/** Handles motion control */
 	ENGINE_API virtual bool InputMotion(const FInputDeviceId DeviceId, const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration, const uint64 Timestamp);
+
+	/** Handles a gesture input event, maps EGestureEvent to FKey and forwards to PlayerInput */
+	ENGINE_API virtual bool InputGesture(const FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice, const uint64 Timestamp);
 
 	/** Associate a new UPlayer with this PlayerController. */
 	ENGINE_API virtual void SetPlayer(UPlayer* InPlayer);
@@ -1965,7 +2001,11 @@ protected:
 	ENGINE_API virtual bool IsInViewportClient(UGameViewportClient* ViewportClient) const;
 	ENGINE_API virtual int32 GetInputIndex() const;
 	ENGINE_API virtual ACameraActor* GetAutoActivateCameraForPlayer() const;
-	ENGINE_API virtual void ProcessTouchHitResult(const FInputDeviceId DeviceId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, const FHitResult& HitResult, const bool bHit);
+
+	UE_DEPRECATED(5.8, "Use the overload with FTouchId instead")
+	ENGINE_API virtual void ProcessTouchHitResult(const FInputDeviceId DeviceId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, const FHitResult& HitResult, bool bHit) final;
+
+	ENGINE_API virtual void ProcessTouchHitResult(const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation, const FHitResult& HitResult, bool bHit);
 
 	/** Allows the PlayerController to set up custom input bindings. */
 	ENGINE_API virtual void SetupInputComponent();
@@ -2106,12 +2146,6 @@ public:
 
 	/** returns whether the client has completely loaded the server's current world (valid on server only) */
 	ENGINE_API bool HasClientLoadedCurrentWorld();
-
-	/** forces a full replication check of the specified Actor on only the client that owns this PlayerController
-	 * this function has no effect if this PC is not a remote client or if the Actor is not relevant to that client
-	 */
-	UE_DEPRECATED(5.3, "Deprecated in favor of using ForceNetUpdate on the target actor instead.")
-	ENGINE_API void ForceSingleNetUpdateFor(class AActor* Target);
 
 	/** Set the view target
 	 * @param A - new actor to set as view target
@@ -2281,6 +2315,9 @@ private:
 	/** Tick Offset sync interval timer */
 	float TickOffsetSyncCountdown = 0.f;
 
+	/** Time to add to the tick offset, works as a buffer on the server to handle fluctuating network conditions */
+	float TickOffsetBufferTime;
+
 	/** Time that tick offset has been desynced for since it was last in sync, used to trigger a correction */
 	float NetworkPhysicsTickOffsetDesyncAccumulatedTime = 0.0f;
 
@@ -2321,6 +2358,12 @@ public:
 	/** True if the NetworkPhysicsTickOffset is setup, before this is setup the GetNetworkPhysicsTickOffset() and GetPhysicsTimestamp() functions will not return valid results */
 	bool GetNetworkPhysicsTickOffsetAssigned() const { return bNetworkPhysicsTickOffsetAssigned; }
 
+	/** Get the current buffer added to the physics tick-offset */
+	float GetTickOffsetBufferTime() const { return TickOffsetBufferTime; }
+
+	/** Set a new buffer time to add to the physics tick-offset */
+	void SetTickOffsetBufferTime(float NewBufferTime);
+
 	/** Return the handshake cookie of the connection this player controller is associated. */
 	ENGINE_API uint32 GetClientHandshakeId() const;
 
@@ -2360,6 +2403,9 @@ public:
 	virtual void PostInitializeComponents() override;
 	virtual class AActor* GetViewTarget() const override;
 	virtual class UNetConnection* GetNetConnection() const override;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ENGINE_API virtual FRemoteServerId GetPreferredRemoteServer() const override;
+#endif
 
 	/** Set a view target position for use in replication relevancy. */
 	UFUNCTION(Server, Unreliable)

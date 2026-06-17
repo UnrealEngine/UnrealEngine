@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Kismet/KismetStringTableLibrary.h"
+#include "Internationalization/StringTable.h"
 #include "Internationalization/StringTableCore.h"
 #include "Internationalization/StringTableRegistry.h"
 
@@ -8,9 +9,9 @@
 
 #define LOCTEXT_NAMESPACE "Kismet"
 
-UKismetStringTableLibrary::UKismetStringTableLibrary(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+FName UKismetStringTableLibrary::GetTableId(const UStringTable* StringTable)
 {
+	return StringTable ? StringTable->GetStringTableId() : FName();
 }
 
 
@@ -113,6 +114,51 @@ TArray<FName> UKismetStringTableLibrary::GetMetaDataIdsFromStringTableEntry(cons
 	}
 
 	return MetaDataIdsFromStringTable;
+}
+
+
+bool UKismetStringTableLibrary::ExportTableToCSVString(const FName TableId, FString& OutCSVString)
+{
+	if (FStringTableConstPtr StringTable = FStringTableRegistry::Get().FindStringTable(TableId))
+	{
+		OutCSVString = StringTable->ExportStringsToCSVString();
+		return true;
+	}
+
+	return false;
+}
+
+
+bool UKismetStringTableLibrary::ExportTableToCSVFile(const FName TableId, const FString& Filename)
+{
+	if (FStringTableConstPtr StringTable = FStringTableRegistry::Get().FindStringTable(TableId))
+	{
+		return StringTable->ExportStringsToCSVFile(Filename);
+	}
+
+	return false;
+}
+
+
+bool UKismetStringTableLibrary::ImportTableFromCSVString(const FName TableId, const FString& CSVString)
+{
+	if (FStringTablePtr StringTable = FStringTableRegistry::Get().FindMutableStringTable(TableId))
+	{
+		return StringTable->ImportStringsFromCSVString(CSVString, *TableId.ToString());
+	}
+
+	return false;
+}
+
+
+bool UKismetStringTableLibrary::ImportTableFromCSVFile(const FName TableId, const FString& Filename)
+{
+	if (FStringTablePtr StringTable = FStringTableRegistry::Get().FindMutableStringTable(TableId))
+	{
+		return StringTable->ImportStringsFromCSVFile(Filename);
+	}
+
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

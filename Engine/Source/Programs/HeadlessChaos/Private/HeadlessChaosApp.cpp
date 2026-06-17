@@ -521,24 +521,24 @@ class UEGTestPrinter : public ::testing::EmptyTestEventListener
 {
     virtual void OnTestStart(const ::testing::TestInfo& TestInfo)
     {
-        UE_LOG(LogHeadlessChaos, Verbose, TEXT("Test %s.%s Starting"), *FString(TestInfo.test_case_name()), *FString(TestInfo.name()));
+        UE_LOGF(LogHeadlessChaos, Verbose, "Test %ls.%ls Starting", *FString(TestInfo.test_case_name()), *FString(TestInfo.name()));
     }
 
     virtual void OnTestPartResult(const ::testing::TestPartResult& TestPartResult)
     {
         if (TestPartResult.failed())
         {
-            UE_LOG(LogHeadlessChaos, Error, TEXT("FAILED in %s:%d\n%s"), *FString(TestPartResult.file_name()), TestPartResult.line_number(), *FString(TestPartResult.summary()))
+            UE_LOGF(LogHeadlessChaos, Error, "FAILED in %ls:%d\n%ls", *FString(TestPartResult.file_name()), TestPartResult.line_number(), *FString(TestPartResult.summary()))
         }
         else
         {
-            UE_LOG(LogHeadlessChaos, Verbose, TEXT("Succeeded in %s:%d\n%s"), *FString(TestPartResult.file_name()), TestPartResult.line_number(), *FString(TestPartResult.summary()))
+            UE_LOGF(LogHeadlessChaos, Verbose, "Succeeded in %ls:%d\n%ls", *FString(TestPartResult.file_name()), TestPartResult.line_number(), *FString(TestPartResult.summary()))
         }
     }
 
     virtual void OnTestEnd(const ::testing::TestInfo& TestInfo)
     {
-        UE_LOG(LogHeadlessChaos, Verbose, TEXT("Test %s.%s Ending"), *FString(TestInfo.test_case_name()), *FString(TestInfo.name()));
+        UE_LOGF(LogHeadlessChaos, Verbose, "Test %ls.%ls Ending", *FString(TestInfo.test_case_name()), *FString(TestInfo.name()));
     }
 };
 

@@ -468,6 +468,12 @@ namespace UsdGeomMeshTranslatorImpl
 			return;
 		}
 
+		// Ignore meshes from disabled purposes
+		if (!EnumHasAllFlags(Options.PurposesToLoad, IUsdPrim::GetPurpose(MeshPrim)))
+		{
+			return;
+		}
+
 		UE::FUsdStage Stage = MeshPrim.GetStage();
 		UE::FSdfPath Path = MeshPrim.GetPrimPath();
 
@@ -1636,12 +1642,6 @@ FBuildStaticMeshTaskChain::FBuildStaticMeshTaskChain(
 
 void FBuildStaticMeshTaskChain::SetupTasks()
 {
-	// Ignore meshes from disabled purposes
-	if (!EnumHasAllFlags(Context->PurposesToLoad, IUsdPrim::GetPurpose(GetPrim())))
-	{
-		return;
-	}
-
 	// Create static mesh (Main thread)
 	Do(ESchemaTranslationLaunchPolicy::Sync,
 	   [this]()

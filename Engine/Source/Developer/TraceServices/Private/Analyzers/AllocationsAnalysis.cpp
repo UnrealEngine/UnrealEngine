@@ -113,7 +113,7 @@ bool FAllocationsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 			using namespace AllocationsAnalyzer::Private;
 			if (Version < MinSupportedVersion || Version > MaxSupportedVersion)
 			{
-				UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Version %u for Memory trace events is not supported by the current analyzer. Supported versions: [%u .. %u]"), Version, MinSupportedVersion, MaxSupportedVersion);
+				UE_LOGF(LogTraceServices, Error, "[MemAlloc] Version %u for Memory trace events is not supported by the current analyzer. Supported versions: [%u .. %u]", Version, MinSupportedVersion, MaxSupportedVersion);
 				break;
 			}
 
@@ -241,6 +241,7 @@ bool FAllocationsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 
 			FProviderEditScopeLock _(AllocationsProvider);
 			AllocationsProvider.EditUpdateAlloc(ThreadId, Time, CallstackId, Address, RootHeap);
+			break;
 		}
 
 		case RouteId_MemSwapOp: // added in UE 5.5

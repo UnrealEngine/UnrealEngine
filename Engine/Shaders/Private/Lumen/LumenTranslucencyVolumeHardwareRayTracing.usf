@@ -18,6 +18,7 @@
 #include "LumenTracingCommon.ush"
 #include "LumenRadianceCacheCommon.ush"
 #include "LumenTranslucencyVolumeLightingShared.ush"
+#include "LumenFloatQuantization.ush"
 
 #if LUMEN_HARDWARE_RAYTRACING
 #include "LumenHardwareRayTracingCommon.ush"
@@ -39,31 +40,6 @@ RWTexture3D<float3> RWVolumeTraceRadiance;
 RWTexture3D<float> RWVolumeTraceHitDistance;
 uint MaxTraversalIterations;
 uint MeshSectionVisibilityTest;
-
-// Applying an offset from the depth buffer helps with reducing self intersection with global distance field tracing.
-void ApplyDepthconstraintsToOffset(float3 GridCoordinate, inout float3 LocalFrameJitterOffset)
-{
-	if (GridCenterOffsetFromDepthBuffer >= 0.0)
-	{
-		float4 GridSampleClip	= mul(float4(ComputeCellTranslatedWorldPosition(GridCoordinate, LocalFrameJitterOffset), 1), View.TranslatedWorldToClip);
-		float3 GridSampleScreen	= GridSampleClip.xyz / GridSampleClip.w;
-		float3 GridSampleUVz	= float3(GridSampleScreen.xy * View.ScreenPositionScaleBias.xy + View.ScreenPositionScaleBias.wz, GridSampleScreen.z);
-		float GridSampleSceneDepth = ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.SampleLevel(SceneTexturesStruct_SceneDepthTextureSampler, GridSampleUVz.xy, 0).r);
-
-		float DepthGridCoordinateWithZOffset = ComputeZSliceFromDepth(GridSampleSceneDepth) - GridCenterOffsetFromDepthBuffer;
-
-		float3 GridCoordinateOffset = float3(GridCoordinate) + LocalFrameJitterOffset;
-		
-		const float DepthToSampleGridOffset = DepthGridCoordinateWithZOffset - GridCoordinateOffset.z;	// <0 if samples is in front of the depth buffer
-		if (DepthToSampleGridOffset < 0.0																// Move the sample forward only if the depth buffer grid coordinate is closer,
-			&& (-DepthToSampleGridOffset < GridCenterOffsetThresholdToAcceptDepthBufferOffset)			// But only if it is less than N slice away (to not bring all the sample behind forward)
-			)
-		{
-			// If the grid sample is further than the grid z for the depth buffer, adjust the offset 
-			LocalFrameJitterOffset.z += DepthToSampleGridOffset;
-		}
-	}
-}
 
 LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 {
@@ -89,8 +65,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 		if (IsFroxelVisible(GridCoordinate))
 		{
 			float3 LocalFrameJitterOffset = FrameJitterOffset.xyz;
-			ApplyDepthconstraintsToOffset(GridCoordinate, LocalFrameJitterOffset);
-			float3 WorldPosition = ComputeCellWorldPosition(GridCoordinate, LocalFrameJitterOffset);
+			ApplyDepthConstraintsToOffset(GridCoordinate, LocalFrameJitterOffset);
+			float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(GridCoordinate, LocalFrameJitterOffset);
 
 			float2 ProbeUV;
 			float ConeHalfAngle;
@@ -104,8 +80,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 			Coverage.bValid = false;
 
 			#if PROBE_SOURCE_MODE == PROBE_SOURCE_MODE_RADIANCE_CACHE
-				Coverage = GetRadianceCacheCoverage(WorldPosition, WorldConeDirection, .5f);
-				
+				Coverage = GetRadianceCacheCoverageWithClipmapBias(TranslatedWorldPosition, WorldConeDirection, RadianceCacheClipmapBias, .5f);
+
 				if (Coverage.bValid)
 				{
 					TraceDistance = min(TraceDistance, Coverage.MinTraceDistanceBeforeInterpolation);
@@ -113,7 +89,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 			#endif
 
 			FRayDesc Ray;
-			Ray.Origin = WorldPosition + DFHackToFloat(PrimaryView.PreViewTranslation); // LUMEN_LWC_TODO
+			Ray.Origin = TranslatedWorldPosition;
 			Ray.Direction = WorldConeDirection;
 			Ray.TMin = 0;
 			Ray.TMax = TraceDistance;
@@ -153,7 +129,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 			#if PROBE_SOURCE_MODE == PROBE_SOURCE_MODE_RADIANCE_CACHE
 				if (Coverage.bValid)
 				{
-					SampleRadianceCacheAndApply(Coverage, WorldPosition, WorldConeDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceLightingResult.Radiance, Transparency);
+					SampleRadianceCacheAndApply(Coverage, TranslatedWorldPosition, WorldConeDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceLightingResult.Radiance, Transparency, TraceLightingResult.TraceHitDistance);
 				}
 				else
 			#endif
@@ -166,6 +142,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 				}
 			}
 
+			TraceLightingResult.Radiance += GetSkylightLeaking(WorldConeDirection, TraceLightingResult.TraceHitDistance);
 			TraceLightingResult.Radiance *= View.PreExposure;
 
 			float MaxLighting = max3(TraceLightingResult.Radiance.x, TraceLightingResult.Radiance.y, TraceLightingResult.Radiance.z);
@@ -177,7 +154,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 		}
 
 		uint3 WriteCoord = uint3(GridCoordinate.xy * TranslucencyVolumeTracingOctahedronResolution + TraceTexelCoord, GridCoordinate.z);
-		RWVolumeTraceRadiance[WriteCoord] = TraceLightingResult.Radiance;
+		RWVolumeTraceRadiance[WriteCoord] = QuantizeForFloatRenderTarget(TraceLightingResult.Radiance, int3(WriteCoord.xy, WriteCoord.z * 8 + View.StateFrameIndexMod8));
 		RWVolumeTraceHitDistance[WriteCoord] = min(TraceLightingResult.TraceHitDistance, MaxHalfFloat);
 	}
 }

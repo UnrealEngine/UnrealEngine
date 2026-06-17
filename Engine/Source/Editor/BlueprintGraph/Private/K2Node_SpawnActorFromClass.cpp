@@ -349,7 +349,10 @@ FText UK2Node_SpawnActorFromClass::GetNodeTitle(ENodeTitleType::Type TitleType) 
 bool UK2Node_SpawnActorFromClass::IsCompatibleWithGraph(const UEdGraph* TargetGraph) const 
 {
 	UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(TargetGraph);
-	return Super::IsCompatibleWithGraph(TargetGraph) && (!Blueprint || (FBlueprintEditorUtils::FindUserConstructionScript(Blueprint) != TargetGraph && Blueprint->GeneratedClass->GetDefaultObject()->ImplementsGetWorld()));
+	const UClass* Class = Blueprint ? Blueprint->GeneratedClass.Get() : nullptr;
+	return Super::IsCompatibleWithGraph(TargetGraph) &&
+		(	!Blueprint || 
+			(FBlueprintEditorUtils::FindUserConstructionScript(Blueprint) != TargetGraph && Class && Class->GetDefaultObject()->ImplementsGetWorld()));
 }
 
 void UK2Node_SpawnActorFromClass::PostPlacedNewNode()
@@ -415,7 +418,7 @@ void UK2Node_SpawnActorFromClass::FixupScaleMethodPin()
         }
         else
         {
-	        UE_LOG(LogBlueprint, Warning, TEXT("Blueprint Node '%s' is missing '%s' pin. Proceeding as if it's default is SelectDefaultAtRuntime"),
+	        UE_LOGF(LogBlueprint, Warning, "Blueprint Node '%ls' is missing '%ls' pin. Proceeding as if it's default is SelectDefaultAtRuntime",
 	        	*GetNodeTitle(ENodeTitleType::FullTitle).ToString(),
 	        	*FK2Node_SpawnActorFromClassHelper::TransformScaleMethodPinName.ToString()
 	        )

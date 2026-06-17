@@ -58,6 +58,12 @@ UStateTreeFactory::UStateTreeFactory(const FObjectInitializer& ObjectInitializer
 
 bool UStateTreeFactory::ConfigureProperties()
 {
+	// If it is an overridden factory and the schema class has been specified by caller
+	if (StateTreeSchemaClass)
+	{
+		return true;
+	}
+
 	// Load the classviewer module to display a class picker
 	FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
 

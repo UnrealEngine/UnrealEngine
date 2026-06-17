@@ -166,7 +166,7 @@ void UNiagaraDataInterfaceMousePosition::GetVMExternalFunction(const FVMExternal
 	}
 	else
 	{
-		UE_LOG(LogTemp, Display, TEXT("Could not find data interface external function in %s. Received Name: %s"), *GetPathNameSafe(this), *BindingInfo.Name.ToString());
+		UE_LOGF(LogTemp, Display, "Could not find data interface external function in %ls. Received Name: %ls", *GetPathNameSafe(this), *BindingInfo.Name.ToString());
 	}
 }
 

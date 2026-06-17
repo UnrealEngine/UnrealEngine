@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_STATETREE_DEBUGGER
-
 #include "AvaTransitionStateDebugInstance.h"
+
+#if UE_AVA_WITH_TRANSITION_DEBUG
 
 namespace UE::AvaTransitionEditor::Private
 {
@@ -101,4 +101,4 @@ void FAvaTransitionStateDebugInstance::SetDebugState(EAvaTransitionStateDebugSta
 	}
 }
 
-#endif // WITH_STATETREE_DEBUGGER
+#endif // UE_AVA_WITH_TRANSITION_DEBUG

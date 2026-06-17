@@ -2,9 +2,13 @@
 
 #include "Dialog/SCustomDialog.h"
 
+#include "CoreGlobals.h"
 #include "Dialog/DialogCommands.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "Misc/App.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/FeedbackContext.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateBrush.h"
 #include "Widgets/Images/SImage.h"
@@ -82,10 +86,32 @@ void SCustomDialog::Construct(const FArguments& InArgs)
 	}
 }
 
-int32 SCustomDialog::ShowModal()
+int32 SCustomDialog::ShowModal(const int32 InDefaultReturnValue)
 {
-	FSlateApplication::Get().AddModalWindow(StaticCastSharedRef<SWindow>(this->AsShared()), FGlobalTabmanager::Get()->GetRootWindow());
-	return LastPressedButton;
+	int32 Result = InDefaultReturnValue;
+	if (!FApp::IsUnattended() && !GIsRunningUnattendedScript && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().AddModalWindow(StaticCastSharedRef<SWindow>(this->AsShared()), FGlobalTabmanager::Get()->GetRootWindow());
+		if (LastPressedButton != INDEX_NONE)
+		{
+			Result = LastPressedButton;
+		}
+	}
+	else
+	{
+		OnClosed.ExecuteIfBound();
+		if (GWarn)
+		{
+			GWarn->Logf(TEXT("Message dialog was triggered in unattended script mode, title: %s"), *Title.Get().ToString());
+		}
+	}
+
+	if (GWarn)
+	{
+		GWarn->Logf(TEXT("Message dialog closed, result: %d, title: %s"), Result, *Title.Get().ToString());
+	}
+
+	return Result;
 }
 
 void SCustomDialog::SetOnCancelHotkeyPressed(const FSimpleDelegate& InOnCancelHotkeyPressed)
@@ -140,10 +166,26 @@ bool SCustomDialog::OnIsActiveChanged(const FWindowActivateEvent& ActivateEvent)
 
 void SCustomDialog::Show()
 {
-	const TSharedRef<SWindow> Window = FSlateApplication::Get().AddWindow(StaticCastSharedRef<SWindow>(this->AsShared()), true);
-	if (OnClosed.IsBound())
+	if (!FApp::IsUnattended() && !GIsRunningUnattendedScript && FSlateApplication::IsInitialized())
 	{
-		Window->GetOnWindowClosedEvent().AddLambda([this](const TSharedRef<SWindow>&) { OnClosed.Execute(); });
+		const TSharedRef<SWindow> Window = FSlateApplication::Get().AddWindow(StaticCastSharedRef<SWindow>(this->AsShared()), true);
+		if (OnClosed.IsBound())
+		{
+			Window->GetOnWindowClosedEvent().AddSPLambda(this, [this](const TSharedRef<SWindow>&) { OnClosed.Execute(); });
+		}
+	}
+	else
+	{
+		OnClosed.ExecuteIfBound();
+		if (GWarn)
+		{
+			GWarn->Logf(TEXT("Message dialog was triggered in unattended script mode, title: %s"), *Title.Get().ToString());
+		}
+	}
+
+	if (GWarn)
+	{
+		GWarn->Logf(TEXT("Message dialog closed, title: %s"), *Title.Get().ToString());
 	}
 }
 
@@ -331,3 +373,49 @@ void SCustomDialog::ExecuteConfirm()
 	// Try using the Confirm function
 	OnConfirmHotkeyPressed.ExecuteIfBound();
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(SCustomDialogShowModalTest, "System.ToolWidgets.CustomDialog.ShowModalInvokesOnClosedWhenUnattended",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
+ 
+bool SCustomDialogShowModalTest::RunTest(const FString& Parameters)
+{
+	bool bClosed = false;
+	const TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+		.Title(FText::FromString("Test dialog."))
+		.OnClosed_Lambda([&bClosed] {	bClosed = true;	});
+	
+	Dialog->ShowModal();
+		
+	return bClosed == true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(SCustomDialogShowTest, "System.ToolWidgets.CustomDialog.ShowInvokesOnClosedWhenUnattended",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
+ 
+bool SCustomDialogShowTest::RunTest(const FString& Parameters)
+{
+	bool bClosed = false;
+	const TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+		.Title(FText::FromString("Test dialog."))
+		.OnClosed_Lambda([&bClosed] {	bClosed = true;	});
+	
+	Dialog->Show();
+		
+	return bClosed == true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(SCustomDialogShowModalReturnTest, "System.ToolWidgets.CustomDialog.ShowModalReturnsDefaultValueInUnattendedMode",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
+ 
+bool SCustomDialogShowModalReturnTest::RunTest(const FString& Parameters)
+{
+	const TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+		.Title(FText::FromString("Test dialog."));
+	
+	const int32 DefaultValue = 5;
+	return Dialog->ShowModal(DefaultValue) == DefaultValue;
+}
+
+#endif

@@ -15,6 +15,7 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "HAL/PlatformMath.h"
 #include "Internationalization/Text.h"
+#include "Kismet2/BlueprintImpl.h"
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
 #include "Misc/EnumClassFlags.h"
@@ -479,7 +480,7 @@ public:
 
 	//////////////////////////////////////////////////////////////////////////
 	// FPinTypeInfo
-	/** Class used for creating type tree selection info, which aggregates the various PC_* and PinSubtypes in the schema into a heirarchy */
+	/** Class used for creating type tree selection info, which aggregates the various PC_* and PinSubtypes in the schema into a hierarchy */
 	class FPinTypeTreeInfo
 	{
 	private:
@@ -1079,7 +1080,7 @@ public:
 	 * @param	TypeTree		The array that will contain the type tree hierarchy for this schema upon returning
 	 * @param	TypeTreeFilter	ETypeTreeFilter flags that determine how the TypeTree is populated.
 	 */
-	UE_API void GetVariableTypeTree(TArray< TSharedPtr<FPinTypeTreeInfo> >& TypeTree, ETypeTreeFilter TypeTreeFilter = ETypeTreeFilter::None) const;
+	UE_API virtual void GetVariableTypeTree(TArray< TSharedPtr<FPinTypeTreeInfo> >& TypeTree, ETypeTreeFilter TypeTreeFilter = ETypeTreeFilter::None) const;
 
 	/**
 	 * Returns whether or not the specified type has valid subtypes available
@@ -1158,9 +1159,6 @@ public:
 	/** Find a 'set value by name' function for the specified pin, if it exists */
 	static UE_API UFunction* FindSetVariableByNameFunction(const FEdGraphPinType& PinType);
 
-	UE_DEPRECATED(5.2, "Use the FSearchForAutocastFunctionResults variant.")
-	UE_API virtual bool SearchForAutocastFunction(const FEdGraphPinType& OutputPinType, const FEdGraphPinType& InputPinType, /*out*/ FName& TargetFunction, /*out*/ UClass*& FunctionOwner) const;
-
 	/** Find an appropriate function to call to perform an automatic cast operation */
 	struct FSearchForAutocastFunctionResults
 	{
@@ -1168,12 +1166,6 @@ public:
 		UClass* FunctionOwner = nullptr;
 	};
 	[[nodiscard]] UE_API virtual TOptional<FSearchForAutocastFunctionResults> SearchForAutocastFunction(const FEdGraphPinType& OutputPinType, const FEdGraphPinType& InputPinType) const;
-
-	UE_DEPRECATED(5.2, "Use the FFindSpecializedConversionNodeResults variant.")
-	UE_API virtual bool FindSpecializedConversionNode(const UEdGraphPin* OutputPin, const UEdGraphPin* InputPin, bool bCreateNode, /*out*/ class UK2Node*& TargetNode) const;
-	
-	UE_DEPRECATED(5.2, "Use the FFindSpecializedConversionNodeResults variant.")
-	UE_API virtual bool FindSpecializedConversionNode(const FEdGraphPinType& OutputPinType, const UEdGraphPin* InputPinType, bool bCreateNode, /*out*/ class UK2Node*& TargetNode) const;
 	
 	/** Find an appropriate node that can convert from one pin type to another (not a cast; e.g. "MakeLiteralArray" node) */
 	struct FFindSpecializedConversionNodeResults
@@ -1203,6 +1195,9 @@ public:
 
 	/** Calculates an estimated height for the specified node */
 	static UE_API float EstimateNodeHeight( UEdGraphNode* Node );
+
+	/** Calculates an estimated width for the specified node */
+	static UE_API float EstimateNodeWidth( const UEdGraphNode* Node );
 
 	/** 
 	 * Checks if the graph supports impure functions
@@ -1298,6 +1293,7 @@ private:
 
 	static UE_API const UScriptStruct* VectorStruct;
 	static UE_API const UScriptStruct* Vector3fStruct;
+	static UE_API const UScriptStruct* Vector2DStruct;
 	static UE_API const UScriptStruct* RotatorStruct;
 	static UE_API const UScriptStruct* TransformStruct;
 	static UE_API const UScriptStruct* LinearColorStruct;

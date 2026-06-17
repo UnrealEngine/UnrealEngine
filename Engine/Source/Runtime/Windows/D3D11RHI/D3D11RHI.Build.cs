@@ -8,7 +8,9 @@ public class D3D11RHI : ModuleRules
 {
 	public D3D11RHI(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateIncludePathModuleNames.AddRange(new string[] { "Shaders" });
+		PrivateIncludePathModuleNames.AddAll(
+			"Shaders"
+		);
 
 		PrivateDependencyModuleNames.AddAll(
 			"CoreUObject",
@@ -18,6 +20,10 @@ public class D3D11RHI : ModuleRules
 			"TraceLog"
 		);
 
+		PublicIncludePathModuleNames.AddAll(
+			"DX11"
+		);
+
 		PublicDependencyModuleNames.AddAll(
 			"Core",
 			"RHI"
@@ -25,6 +31,7 @@ public class D3D11RHI : ModuleRules
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
+			PublicDependencyModuleNames.Add("WindowsD3D");
 			PrivateDependencyModuleNames.Add("HeadMountedDisplay");
 		}
 

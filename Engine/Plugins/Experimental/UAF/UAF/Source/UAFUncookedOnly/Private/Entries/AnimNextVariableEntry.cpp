@@ -10,10 +10,11 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextVariableEntry)
 
-const FLazyName IAnimNextRigVMVariableInterface::ValueName("Value");
+const FLazyName IUAFRigVMVariableInterface::ValueName("Value");
 
 UAnimNextVariableEntry::UAnimNextVariableEntry()
 {
+	Guid = FGuid::NewGuid();
 }
 
 FAnimNextParamType UAnimNextVariableEntry::GetExportType() const
@@ -63,7 +64,7 @@ bool UAnimNextVariableEntry::SetType(const FAnimNextParamType& InType, bool bSet
 	Type = InType;
 
 	DefaultValue.Reset();
-	DefaultValue.AddProperties({ FPropertyBagPropertyDesc(IAnimNextRigVMVariableInterface::ValueName, Type.GetContainerType(), Type.GetValueType(), Type.GetValueTypeObject()) });
+	DefaultValue.AddProperties({ FPropertyBagPropertyDesc(IUAFRigVMVariableInterface::ValueName, Type.GetContainerType(), Type.GetValueType(), Type.GetValueTypeObject()) });
 
 	BroadcastModified(EAnimNextEditorDataNotifType::VariableTypeChanged);
 
@@ -79,7 +80,7 @@ bool UAnimNextVariableEntry::SetDefaultValue(TConstArrayView<uint8> InValue, boo
 		Modify();
 	}
 
-	const FPropertyBagPropertyDesc* Desc = DefaultValue.FindPropertyDescByName(IAnimNextRigVMVariableInterface::ValueName);
+	const FPropertyBagPropertyDesc* Desc = DefaultValue.FindPropertyDescByName(IUAFRigVMVariableInterface::ValueName);
 	if(Desc == nullptr)
 	{
 		UE_LOGFMT(LogAnimation, Error, "UAnimNextVariableEntry::SetDefaultValue: Could not find default value in property bag");
@@ -109,7 +110,7 @@ bool UAnimNextVariableEntry::SetDefaultValueFromString(const FString& InDefaultV
 		Modify();
 	}
 
-	if(DefaultValue.SetValueSerializedString(IAnimNextRigVMVariableInterface::ValueName, InDefaultValue) != EPropertyBagResult::Success)
+	if(DefaultValue.SetValueSerializedString(IUAFRigVMVariableInterface::ValueName, InDefaultValue) != EPropertyBagResult::Success)
 	{
 		UE_LOGFMT(LogAnimation, Error, "UAnimNextVariableEntry::SetDefaultValueFromString: Could not set value from string");
 		return false;
@@ -137,7 +138,7 @@ const FInstancedPropertyBag& UAnimNextVariableEntry::GetPropertyBag() const
 
 bool UAnimNextVariableEntry::GetDefaultValue(const FProperty*& OutProperty, TConstArrayView<uint8>& OutValue) const
 {
-	const FPropertyBagPropertyDesc* Desc = DefaultValue.FindPropertyDescByName(IAnimNextRigVMVariableInterface::ValueName);
+	const FPropertyBagPropertyDesc* Desc = DefaultValue.FindPropertyDescByName(IUAFRigVMVariableInterface::ValueName);
 	if(Desc == nullptr)
 	{
 		UE_LOGFMT(LogAnimation, Error, "UAnimNextVariableEntry::GetDefaultValue: Could not find default value in property bag");
@@ -153,7 +154,7 @@ bool UAnimNextVariableEntry::GetDefaultValue(const FProperty*& OutProperty, TCon
 
 bool UAnimNextVariableEntry::GetDefaultValueString(FString& OutValueString) const
 {
-	const FPropertyBagPropertyDesc* Desc = DefaultValue.FindPropertyDescByName(IAnimNextRigVMVariableInterface::ValueName);
+	const FPropertyBagPropertyDesc* Desc = DefaultValue.FindPropertyDescByName(IUAFRigVMVariableInterface::ValueName);
 	if(Desc == nullptr)
 	{
 		UE_LOGFMT(LogAnimation, Error, "UAnimNextVariableEntry::GetDefaultValueString: Could not find default value in property bag");
@@ -246,29 +247,38 @@ void UAnimNextVariableEntry::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	if (Ar.IsLoading())
+	{
+		if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextModuleRefactor)
+		{
+			// Add a property for this type
+			DefaultValue.Reset();
+			DefaultValue.AddProperties({ FPropertyBagPropertyDesc(IUAFRigVMVariableInterface::ValueName, Type.GetContainerType(), Type.GetValueType(), Type.GetValueTypeObject()) });
+
+			// Copy any default value from the module's defaults, if found
+			UUAFRigVMAsset* Asset = GetTypedOuter<UUAFRigVMAsset>();
+			FString FullName = Asset->GetPathName() + TEXT(":") + GetVariableName().ToString();
+			const FPropertyBagPropertyDesc* OldDesc = Asset->VariableDefaults.GetPropertyBagStruct() ? Asset->VariableDefaults.GetPropertyBagStruct()->FindPropertyDescByName(*FullName) : nullptr;
+			const FPropertyBagPropertyDesc* NewDesc = DefaultValue.GetPropertyBagStruct() ? DefaultValue.GetPropertyBagStruct()->FindPropertyDescByName(IUAFRigVMVariableInterface::ValueName) : nullptr;
+			if (OldDesc && NewDesc)
+			{
+				const void* OldValue = OldDesc->CachedProperty->ContainerPtrToValuePtr<void>(Asset->VariableDefaults.GetValue().GetMemory());
+				void* NewValue = NewDesc->CachedProperty->ContainerPtrToValuePtr<void>(DefaultValue.GetMutableValue().GetMemory());
+				NewDesc->CachedProperty->CopyCompleteValue(NewValue, OldValue);
+			}
+		}
+
+		if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFVariablesGuid)
+		{
+			Guid = FGuid::NewGuid();
+		}
+	}
 }
 
 void UAnimNextVariableEntry::PostLoad()
 {
 	Super::PostLoad();
-	if(GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextModuleRefactor)
-	{
-		// Add a property for this type
-		DefaultValue.Reset();
-		DefaultValue.AddProperties({ FPropertyBagPropertyDesc(IAnimNextRigVMVariableInterface::ValueName, Type.GetContainerType(), Type.GetValueType(), Type.GetValueTypeObject()) });
-
-		// Copy any default value from the module's defaults, if found
-		UAnimNextRigVMAsset* Asset = GetTypedOuter<UAnimNextRigVMAsset>();
-		FString FullName = Asset->GetPathName() + TEXT(":") + GetVariableName().ToString();
-		const FPropertyBagPropertyDesc* OldDesc = Asset->VariableDefaults.GetPropertyBagStruct() ? Asset->VariableDefaults.GetPropertyBagStruct()->FindPropertyDescByName(*FullName) : nullptr;
-		const FPropertyBagPropertyDesc* NewDesc = DefaultValue.GetPropertyBagStruct() ? DefaultValue.GetPropertyBagStruct()->FindPropertyDescByName(IAnimNextRigVMVariableInterface::ValueName) : nullptr;
-		if(OldDesc && NewDesc)
-		{
-			const void* OldValue = OldDesc->CachedProperty->ContainerPtrToValuePtr<void>(Asset->VariableDefaults.GetValue().GetMemory());
-			void* NewValue = NewDesc->CachedProperty->ContainerPtrToValuePtr<void>(DefaultValue.GetMutableValue().GetMemory());
-			NewDesc->CachedProperty->CopyCompleteValue(NewValue, OldValue);
-		}
-	}
 }
 
 #if WITH_EDITOR

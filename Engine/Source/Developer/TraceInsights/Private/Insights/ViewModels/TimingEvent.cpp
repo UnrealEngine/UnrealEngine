@@ -38,6 +38,28 @@ uint32 FTimingEvent::ComputeEventColor(const TCHAR* Str)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+uint32 FTimingEvent::ComputeEventColor(const TCHAR* Str, TConstArrayView<uint8> Metadata)
+{
+	uint32 Color = 0;
+	// Let the special event names (ex. "<unknown>", "<noname>", "<invalid>", etc.) to be colored in black.
+	if (Str != nullptr && *Str != TEXT('<'))
+	{
+		for (const TCHAR* c = Str; *c; ++c)
+		{
+			Color = (Color + *c) * 0x2c2c57ed;
+		}
+	}
+
+	for (int Index = 0; Index < Metadata.Num(); ++Index)
+	{
+		Color = (Color + Metadata[Index]) * 0x2c2c57ed;
+	}
+
+	return Color | 0xFF000000;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 // ITimingEventFilter, FTimingEventFilter, ...
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

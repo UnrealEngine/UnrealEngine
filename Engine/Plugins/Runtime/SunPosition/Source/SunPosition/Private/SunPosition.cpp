@@ -16,7 +16,7 @@ void USunPositionFunctionLibrary::GetSunPosition(float Latitude, float Longitude
 
 	if (!FDateTime::Validate(Year, Month, Day, Hours, Minutes, Seconds, 0))
 	{
-		UE_LOG(LogSunPosition, Warning, TEXT("invalid date"));
+		UE_LOGF(LogSunPosition, Warning, "invalid date");
 		return;
 	}
 
@@ -164,20 +164,20 @@ void TestExpectedValues(float Latitude, float Longitude, float TimeZone, bool bI
 	float ElevError = FMath::Abs(SunPositionData.Elevation - ExpectedElevation)/ ExpectedElevation * 100.0f;
 	if (ElevError > AcceptableError)
 	{
-		UE_LOG(LogSunPosition, Warning, TEXT("Elevation error above threshold %0.2f%%"), ElevError);
+		UE_LOGF(LogSunPosition, Warning, "Elevation error above threshold %0.2f%%", ElevError);
 	}
 
 	float CorrElevError = FMath::Abs(SunPositionData.CorrectedElevation - ExpectedCorrectedElevation)/ ExpectedCorrectedElevation * 100.0f;
 	if (CorrElevError > AcceptableError)
 	{
-		UE_LOG(LogSunPosition, Warning, TEXT("Corrected elevation error above threshold %0.2f%%"), CorrElevError);
+		UE_LOGF(LogSunPosition, Warning, "Corrected elevation error above threshold %0.2f%%", CorrElevError);
 	}
 
 	// Test azimuth values
 	float AzError = FMath::Abs(SunPositionData.Azimuth - ExpectedAzimuth)/ ExpectedAzimuth * 100.0f;
 	if (AzError > AcceptableError)
 	{
-		UE_LOG(LogSunPosition, Warning, TEXT("Azimuth error above threshold %0.2f%%"), AzError);
+		UE_LOGF(LogSunPosition, Warning, "Azimuth error above threshold %0.2f%%", AzError);
 	}
 }
 

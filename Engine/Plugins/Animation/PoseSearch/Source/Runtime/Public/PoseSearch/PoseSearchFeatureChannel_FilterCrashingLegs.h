@@ -74,6 +74,7 @@ public:
 	virtual const UE::PoseSearch::FRole GetDefaultRole() const override { return SampleRole; }
 #endif
 
+	// @todo: reimplement this using the new FPoseSearchFilter
 	// IPoseSearchFilter interface
 	UE_API virtual bool IsFilterActive() const override;
 	UE_API virtual bool IsFilterValid(TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, int32 PoseIdx, const UE::PoseSearch::FPoseMetadata& Metadata) const override;

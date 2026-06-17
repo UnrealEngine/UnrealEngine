@@ -73,7 +73,7 @@ DECLARE_DELEGATE_OneParam(FOnRejoinLastSessionComplete, ERejoinAttemptResult /**
 /**
  * Class responsible for maintaining the status/availability of a session already in progress for a client to join
  */
-UCLASS(MinimalAPI, abstract)
+UCLASS(MinimalAPI, abstract, Config=Engine)
 class URejoinCheck : public UObject
 {
 	GENERATED_BODY()
@@ -183,6 +183,10 @@ private:
 	/** Is a rejoin attempt in progress, prevents reentry */
 	UPROPERTY()
 	bool bAttemptingRejoin;
+
+	/** Defines our default behavior if a rejoin check is unsuccessful, namely, should we recheck? */
+	UPROPERTY(Config)
+	bool bShouldRecheckIfRejoinCheckUnsuccessful = true;
 
 	/** Cached value of the last session expected to rejoin */
 	FOnlineSessionSearchResult SearchResult;

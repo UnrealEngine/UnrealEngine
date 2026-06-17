@@ -8,13 +8,14 @@
 #include "MediaShaders.h"
 
 THIRD_PARTY_INCLUDES_START
-#include <vpx/vpx_decoder.h>
-#include <vpx/vp8dx.h>
+#include <vpx_decoder.h>
+#include <vp8dx.h>
 THIRD_PARTY_INCLUDES_END
 
 class IWebMSamplesSink;
 class FWebMMediaTextureSample;
 class FWebMMediaTextureSamplePool;
+struct FWebMFrameInfo;
 struct FWebMFrame;
 
 class FWebMVideoDecoder
@@ -25,30 +26,32 @@ public:
 
 public:
 	WEBMMEDIA_API bool Initialize(const char* CodecName);
-	WEBMMEDIA_API void DecodeVideoFramesAsync(const TArray<TSharedPtr<FWebMFrame>>& VideoFrames);
+	WEBMMEDIA_API void DecodeVideoFramesAsync(const TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>>& VideoFrames);
 	WEBMMEDIA_API bool IsBusy() const;
 
 private:
-	struct FConvertParams
+	enum class ECodec
 	{
-		TSharedPtr<FWebMMediaTextureSample, ESPMode::ThreadSafe> VideoSample;
-		const vpx_image_t* Image;
+		Unknown,
+		VP8,
+		VP9
 	};
 
 	vpx_codec_ctx_t Context;
+	vpx_codec_dec_cfg_t CodecConfig {};
 	TUniquePtr<FWebMMediaTextureSamplePool> VideoSamplePool;
-	TRefCountPtr<FRHITexture> DecodedY;
-	TRefCountPtr<FRHITexture> DecodedU;
-	TRefCountPtr<FRHITexture> DecodedV;
+	TArray<FWebMFrameInfo*> PendingFrameInfos;
 	FGraphEventRef VideoDecodingTask;
 	IWebMSamplesSink& Samples;
+	ECodec Codec;
+	int64 CurrentSequenceIndex;
 	bool bTexturesCreated;
 	bool bIsInitialized;
 
-	void ConvertYUVToRGBAndSubmit(FRHICommandListImmediate& RHICmdList, const FConvertParams& Params);
-	void DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame>>& VideoFrames);
-	void CreateTextures(FRHICommandListBase& RHICmdList, const vpx_image_t* Image);
+	bool InitializeInternal(FString InCodecName);
+	void DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>>& VideoFrames);
 	void Close();
+	void FlushPendingFrameInfos();
 };
 
 #endif // WITH_WEBM_LIBS

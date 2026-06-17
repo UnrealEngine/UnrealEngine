@@ -94,8 +94,8 @@ void FSetFleshDefaultPropertiesNode::Evaluate(UE::Dataflow::FContext& Context, c
 							SmallElementVolumeCount++;
 							if (SmallElementVolumeCount == 1)
 							{
-								UE_LOG(LogChaosFlesh, Error,
-									TEXT("'%s' - Example: tetrahedron %d has volume %f < %e."),
+								UE_LOGF(LogChaosFlesh, Error,
+									"'%ls' - Example: tetrahedron %d has volume %f < %e.",
 									*GetName().ToString(), e, ElementVolume[e], UE_SMALL_NUMBER);
 							}
 						}
@@ -103,14 +103,14 @@ void FSetFleshDefaultPropertiesNode::Evaluate(UE::Dataflow::FContext& Context, c
 					}
 					if (NegativeElementVolumeCount)
 					{
-						UE_LOG(LogChaosFlesh, Warning,
-							TEXT("'%s' - Flipped negative volume for %d tetrahedra."),
+						UE_LOGF(LogChaosFlesh, Warning,
+							"'%ls' - Flipped negative volume for %d tetrahedra.",
 							*GetName().ToString(), NegativeElementVolumeCount);
 					}
 					if (SmallElementVolumeCount)
 					{
-						UE_LOG(LogChaosFlesh, Error,
-							TEXT("'%s' - %d tetrahedra have volume < %e."),
+						UE_LOGF(LogChaosFlesh, Error,
+							"'%ls' - %d tetrahedra have volume < %e.",
 							*GetName().ToString(), SmallElementVolumeCount, UE_SMALL_NUMBER);
 					}
 					for (int32 e = 0; e < TetsNum; e++)
@@ -200,10 +200,10 @@ void FSetFleshDefaultPropertiesNode::Evaluate(UE::Dataflow::FContext& Context, c
 				Incompressibility.Fill(.5f * VertexIncompressibility);
 				Inflation.Fill(VertexInflation * 2.f);
 
-				UE_LOG(LogChaosFlesh, Display,
-					TEXT("'%s' - Set mass on %d nodes:\n"
-						"    method: %s\n"
-						"    min, avg, max: %f, %f, %f"),
+				UE_LOGF(LogChaosFlesh, Display,
+					"'%ls' - Set mass on %d nodes:\n"
+						"    method: %ls\n"
+						"    min, avg, max: %f, %f, %f",
 					*GetName().ToString(), NumSet, 
 					(Visited.Num() > 0 ? TEXT("connected tet volume") : TEXT("uniform")),
 					MinV, AvgV, MaxV);

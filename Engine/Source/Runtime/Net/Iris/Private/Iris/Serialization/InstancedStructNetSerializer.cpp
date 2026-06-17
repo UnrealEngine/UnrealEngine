@@ -237,7 +237,7 @@ void FInstancedStructNetSerializer::Deserialize(FNetSerializationContext& Contex
 		}
 		else
 		{
-			UE_LOG(LogIris, Error, TEXT("Unable to find struct using FQuantizedObjectReference %s when deserializing instanced struct."), ToCStr(StructType.ToString()));
+			UE_LOGF(LogIris, Error, "Unable to find struct using FQuantizedObjectReference %ls when deserializing instanced struct.", ToCStr(StructType.ToString()));
 			ensure(Struct != nullptr);
 
 			Context.SetError(GNetError_InvalidValue);
@@ -252,14 +252,97 @@ void FInstancedStructNetSerializer::Deserialize(FNetSerializationContext& Contex
 
 void FInstancedStructNetSerializer::SerializeDelta(FNetSerializationContext& Context, const FNetSerializeDeltaArgs& Args)
 {
-	// Skip DC support for now. Need to figure out how to gracefully handle missing UScriptStruct on the receiving end.
-	Serialize(Context, Args);
+	const QuantizedType& Value = *reinterpret_cast<const QuantizedType*>(Args.Source);
+	const QuantizedType& PrevValue = *reinterpret_cast<const QuantizedType*>(Args.Prev);
+
+	FNetBitStreamWriter* Writer = Context.GetBitStreamWriter();
+
+	// If the type has changed proceed with regular serialization.
+	if (Writer->WriteBool(Value.StructName != PrevValue.StructName))
+	{
+		Serialize(Context, Args);
+		return;
+	}
+	
+	// If the instance isn't set there's nothing to delta serialize
+	if (Value.StructName.IsNone())
+	{
+		return;
+	}
+
+	FInstancedStructNetSerializerConfig* Config = const_cast<FInstancedStructNetSerializerConfig*>(static_cast<const FInstancedStructNetSerializerConfig*>(Args.NetSerializerConfig));
+
+	FStructNetSerializerConfig StructConfig;
+	StructConfig.StateDescriptor = Config->DescriptorCache.FindOrAddDescriptor(Value.StructName);
+	ensureMsgf(StructConfig.StateDescriptor.IsValid(), TEXT("Struct type is no longer resolvable: %s. Sending FInstancedStruct as uninitialized."), ToCStr(Value.StructName.ToString()));
+
+	if (Writer->WriteBool(StructConfig.StateDescriptor.IsValid()))
+	{
+		// Delta serialize struct data
+		FNetSerializeDeltaArgs DeltaSerializeArgs = Args;
+		DeltaSerializeArgs.Source = NetSerializerValuePointer(Value.StructData.GetData());
+		DeltaSerializeArgs.Prev = NetSerializerValuePointer(PrevValue.StructData.GetData());
+		DeltaSerializeArgs.NetSerializerConfig = NetSerializerConfigParam(&StructConfig);
+		StructNetSerializer->SerializeDelta(Context, DeltaSerializeArgs);
+	}
 }
 
 void FInstancedStructNetSerializer::DeserializeDelta(FNetSerializationContext& Context, const FNetDeserializeDeltaArgs& Args)
 {
-	// Skip DC support for now. Need to figure out how to gracefully handle missing UScriptStruct on the receiving end.
-	Deserialize(Context, Args);
+	FNetBitStreamReader* Reader = Context.GetBitStreamReader();
+	if (const bool bTypeDiffers = Reader->ReadBool())
+	{
+		Deserialize(Context, Args);
+		return;
+	}
+
+	QuantizedType& Value = *reinterpret_cast<QuantizedType*>(Args.Target);
+	const QuantizedType& PrevValue = *reinterpret_cast<const QuantizedType*>(Args.Prev);
+
+	FInstancedStructNetSerializerConfig* Config = const_cast<FInstancedStructNetSerializerConfig*>(static_cast<const FInstancedStructNetSerializerConfig*>(Args.NetSerializerConfig));
+
+	// If the instance isn't set there's nothing to deserialize
+	if (PrevValue.StructName.IsNone())
+	{
+		Reset(Context, Config, Value);
+		return;
+	}
+
+	// The sender may not have succeeded in serializing the data due to struct type no longer existing.
+	if (!Reader->ReadBool())
+	{
+		Reset(Context, Config, Value);
+		return;
+	}
+	
+	// Delta deserialize
+	FStructNetSerializerConfig StructConfig;
+	StructConfig.StateDescriptor = Config->DescriptorCache.FindOrAddDescriptor(PrevValue.StructName);
+	if (!StructConfig.StateDescriptor.IsValid())
+	{
+		ensureMsgf(StructConfig.StateDescriptor.IsValid(), TEXT("Unable to create ReplicationStateDescriptor for struct %s."), ToCStr(PrevValue.StructName.ToString()));
+		Context.SetError(GNetError_InvalidValue);
+		return;
+	}
+
+	// Fix up struct info and allocations if the target value is changing types.
+	if (Value.StructName != PrevValue.StructName)
+	{
+		FreeStructInstance(Context, Config, Value);
+		Value.StructData.AdjustSize(Context, StructConfig.StateDescriptor->InternalSize, StructConfig.StateDescriptor->InternalAlignment);
+		Value.StructType = PrevValue.StructType;
+		Value.StructDescriptorTraits = PrevValue.StructDescriptorTraits;
+		Value.StructName = PrevValue.StructName;
+	}
+
+	// Delta deserialize struct data
+	{
+		FNetDeserializeDeltaArgs DeltaDeserializeArgs = Args;
+		DeltaDeserializeArgs.Target = NetSerializerValuePointer(Value.StructData.GetData());
+		DeltaDeserializeArgs.Prev = NetSerializerValuePointer(PrevValue.StructData.GetData());
+		DeltaDeserializeArgs.NetSerializerConfig = NetSerializerConfigParam(&StructConfig);
+		StructNetSerializer->DeserializeDelta(Context, DeltaDeserializeArgs);
+	}
 }
 
 void FInstancedStructNetSerializer::Quantize(FNetSerializationContext& Context, const FNetQuantizeArgs& Args)
@@ -269,7 +352,7 @@ void FInstancedStructNetSerializer::Quantize(FNetSerializationContext& Context, 
 
 	FInstancedStructNetSerializerConfig* Config = const_cast<FInstancedStructNetSerializerConfig*>(static_cast<const FInstancedStructNetSerializerConfig*>(Args.NetSerializerConfig));
 
-	if (Source.IsValid())
+	if (Source.IsValid() && !Context.IsInitializingDefaultState())
 	{
 		const UScriptStruct* Struct = Source.GetScriptStruct();
 
@@ -278,7 +361,7 @@ void FInstancedStructNetSerializer::Quantize(FNetSerializationContext& Context, 
 		{
 			const FString& PathNameString = Struct->GetPathName();
 			const FName PathName(PathNameString);
-			// If the struct type is the same as previous instance we don't need to free memory or adjust allocations.
+			// If the struct type is different from the previous instance we need adjust the memory allocation.
 			if (PathName != Target.StructName)
 			{
 				// We need to free the previous struct data prior to overwriting it. Doing this early.
@@ -322,7 +405,6 @@ void FInstancedStructNetSerializer::Quantize(FNetSerializationContext& Context, 
 	Reset(Context, Config, Target);
 }
 
-// $IRIS TODO : Consider implementing Apply to avoid unnecessary memory operations.
 void FInstancedStructNetSerializer::Dequantize(FNetSerializationContext& Context, const FNetDequantizeArgs& Args)
 {
 	const QuantizedType& Source = *reinterpret_cast<QuantizedType*>(Args.Source);
@@ -615,7 +697,7 @@ void FInstancedStructDescriptorCache::SetMaxCachedDescriptorCount(int32 MaxCount
 	else
 	{
 		// Clear DescriptorMap which is only used for unlimited MaxCount
-		UE_CLOG(!DescriptorMap.IsEmpty(), LogIris, Warning, TEXT("Clearing DescriptorMap from FIstancedStructDescriptorCache %s"), ToCStr(DebugName));
+		UE_CLOGF(!DescriptorMap.IsEmpty(), LogIris, Warning, "Clearing DescriptorMap from FIstancedStructDescriptorCache %ls", ToCStr(DebugName));
 		DescriptorMap.Empty();
 		DescriptorLruCache.Empty(MaxCount);
 		MaxCachedDescriptorCount = MaxCount;

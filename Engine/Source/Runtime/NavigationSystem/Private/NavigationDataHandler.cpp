@@ -31,7 +31,7 @@ FNavigationDataHandler::FNavigationDataHandler(FNavigationOctreeController& InOc
 
 void FNavigationDataHandler::ConstructNavOctree(const FVector& Origin, const double Radius, const ENavDataGatheringModeConfig DataGatheringMode, const float GatheringNavModifiersWarningLimitTime)
 {
-	UE_LOG(LogNavOctree, Log, TEXT("CREATE (Origin:%s Radius:%.2f)"), *Origin.ToString(), Radius);
+	UE_LOGF(LogNavOctree, Log, "CREATE (Origin:%ls Radius:%.2f)", *Origin.ToString(), Radius);
 
 	OctreeController.Reset();
 	OctreeController.NavOctree = MakeShareable(new FNavigationOctree(Origin, Radius));
@@ -39,12 +39,6 @@ void FNavigationDataHandler::ConstructNavOctree(const FVector& Origin, const dou
 #if !UE_BUILD_SHIPPING
 	OctreeController.NavOctree->SetGatheringNavModifiersTimeLimitWarning(GatheringNavModifiersWarningLimitTime);
 #endif // !UE_BUILD_SHIPPING
-}
-
-// Deprecated
-void FNavigationDataHandler::RemoveNavOctreeElementId(const FOctreeElementId2& ElementId, const int32 UpdateFlags)
-{
-	RemoveFromNavOctree(ElementId, UpdateFlags);
 }
 
 void FNavigationDataHandler::RemoveFromNavOctree(const FOctreeElementId2& ElementId, const int32 UpdateFlags)
@@ -71,13 +65,6 @@ void FNavigationDataHandler::RemoveFromNavOctree(const FOctreeElementId2& Elemen
 	}
 }
 
-// Deprecated
-FSetElementId FNavigationDataHandler::RegisterNavOctreeElement(UObject& ElementOwner, INavRelevantInterface& ElementInterface, int32 UpdateFlags)
-{
-	check(false);
-	return RegisterElementWithNavOctree(FNavigationElement::CreateFromNavRelevantInterface(ElementInterface), UpdateFlags);
-}
-
 FSetElementId FNavigationDataHandler::RegisterElementWithNavOctree(const TSharedRef<const FNavigationElement>& ElementRef, const int32 UpdateFlags)
 {
 	SCOPE_CYCLE_COUNTER(STAT_Navigation_RegisterNavOctreeElement);
@@ -87,19 +74,19 @@ FSetElementId FNavigationDataHandler::RegisterElementWithNavOctree(const TShared
 
 	if (OctreeController.IsValid() == false)
 	{
-		UE_LOG(LogNavOctree, VeryVerbose, TEXT("IGNORE(%hs) %s: octree not created yet"),
+		UE_LOGF(LogNavOctree, VeryVerbose, "IGNORE(%s) %ls: octree not created yet",
 			__FUNCTION__, *NavigationElement.GetPathName());
 		return SetId;
 	}
 
 	if (OctreeController.IsNavigationOctreeLocked())
 	{
-		UE_LOG(LogNavOctree, Log, TEXT("IGNORE(%hs) %s: navigation octree locked"),
+		UE_LOGF(LogNavOctree, Log, "IGNORE(%s) %ls: navigation octree locked",
 			__FUNCTION__, *NavigationElement.GetPathName());
 		return SetId;
 	}
 
-	UE_LOG(LogNavOctree, Log, TEXT("REG %s"), *NavigationElement.GetPathName());
+	UE_LOGF(LogNavOctree, Log, "REG %ls", *NavigationElement.GetPathName());
 
 	bool bCanAdd = false;
 	if (const TWeakObjectPtr<const UObject>& NavigationParent = NavigationElement.GetNavigationParent(); !NavigationParent.IsExplicitlyNull())
@@ -192,12 +179,12 @@ void FNavigationDataHandler::AddElementToNavOctree(const FNavigationDirtyElement
 		const FOctreeElementId2* ElementId = ParentId ? ParentId : OctreeController.GetNavOctreeIdForElement(ParentKey);
 		if (ElementId && ensure(OctreeController.IsValidElement(*ElementId)))
 		{
-			UE_LOG(LogNavOctree, Log, TEXT("ADD %s to %s"), *NavigationElement.GetPathName(), *GetNameSafe(NavigationParent.Get()));
+			UE_LOGF(LogNavOctree, Log, "ADD %ls to %ls", *NavigationElement.GetPathName(), *GetNameSafe(NavigationParent.Get()));
 			OctreeController.NavOctree->AppendToNode(*ElementId, DirtyElement.NavigationElement, ElementBounds, OctreeElement);
 		}
 		else
 		{
-			UE_LOG(LogNavOctree, Warning, TEXT("Can't add node [%s] - parent [%s] not found in octree!"),
+			UE_LOGF(LogNavOctree, Warning, "Can't add node [%ls] - parent [%ls] not found in octree!",
 				*NavigationElement.GetPathName(),
 				*GetNameSafe(NavigationParent.Get()));
 		}
@@ -245,12 +232,6 @@ void FNavigationDataHandler::AddElementToNavOctree(const FNavigationDirtyElement
 	}
 }
 
-// Deprecated
-bool FNavigationDataHandler::UnregisterNavOctreeElement(UObject& ElementOwner, INavRelevantInterface& ElementInterface, int32 UpdateFlags)
-{
-	return UnregisterElementWithNavOctree(FNavigationElement::CreateFromNavRelevantInterface(ElementInterface), UpdateFlags);
-}
-
 bool FNavigationDataHandler::UnregisterElementWithNavOctree(const TSharedRef<const FNavigationElement>& ElementRef, const int32 UpdateFlags)
 {
 	SCOPE_CYCLE_COUNTER(STAT_Navigation_UnregisterNavOctreeElement);
@@ -258,14 +239,14 @@ bool FNavigationDataHandler::UnregisterElementWithNavOctree(const TSharedRef<con
 	const FNavigationElement& NavRelevantElement = ElementRef.Get();
 	if (OctreeController.IsValid() == false)
 	{
-		UE_LOG(LogNavOctree, VeryVerbose, TEXT("IGNORE(%hs) %s: octree not created yet"),
+		UE_LOGF(LogNavOctree, VeryVerbose, "IGNORE(%s) %ls: octree not created yet",
 			__FUNCTION__, *NavRelevantElement.GetPathName());
 		return false;
 	}
 
 	if (OctreeController.IsNavigationOctreeLocked())
 	{
-		UE_LOG(LogNavOctree, Log, TEXT("IGNORE(%hs) %s: octree locked"),
+		UE_LOGF(LogNavOctree, Log, "IGNORE(%s) %ls: octree locked",
 			__FUNCTION__, *ElementRef.Get().GetPathName());
 		return false;
 	}
@@ -320,26 +301,20 @@ bool FNavigationDataHandler::UnregisterElementWithNavOctree(const TSharedRef<con
 	return bUnregistered;
 }
 
-// Deprecated
-void FNavigationDataHandler::UpdateNavOctreeElement(UObject& ElementOwner, INavRelevantInterface& ElementInterface, int32 UpdateFlags)
-{
-	UpdateNavOctreeElement(FNavigationElementHandle(&ElementOwner), FNavigationElement::CreateFromNavRelevantInterface(ElementInterface), UpdateFlags);
-}
-
 void FNavigationDataHandler::UpdateNavOctreeElement(FNavigationElementHandle ElementHandle, const TSharedRef<const FNavigationElement>& UpdatedElement, int32 UpdateFlags)
 {
 	INC_DWORD_STAT(STAT_Navigation_UpdateNavOctree);
 
 	if (OctreeController.IsValid() == false)
 	{
-		UE_LOG(LogNavOctree, VeryVerbose, TEXT("IGNORE(%hs) %s: octree not created yet"),
+		UE_LOGF(LogNavOctree, VeryVerbose, "IGNORE(%s) %ls: octree not created yet",
 			__FUNCTION__, *UpdatedElement.Get().GetPathName());
 		return;
 	}
 
 	if (OctreeController.IsNavigationOctreeLocked())
 	{
-		UE_LOG(LogNavOctree, Log, TEXT("IGNORE(%hs) %s: octree locked"),
+		UE_LOGF(LogNavOctree, Log, "IGNORE(%s) %ls: octree locked",
 			__FUNCTION__, *UpdatedElement.Get().GetPathName());
 		return;
 	}
@@ -383,15 +358,6 @@ void FNavigationDataHandler::UpdateNavOctreeElement(FNavigationElementHandle Ele
 	}
 
 	UpdateNavOctreeParentChain(UpdatedElement, /*bSkipElementOwnerUpdate=*/ true);
-}
-
-// Deprecated
-void FNavigationDataHandler::UpdateNavOctreeParentChain(UObject& ElementOwner, bool bSkipElementOwnerUpdate)
-{
-	if (const INavRelevantInterface* NavRelevantInterface = Cast<INavRelevantInterface>(&ElementOwner))
-	{
-		UpdateNavOctreeParentChain(FNavigationElement::CreateFromNavRelevantInterface(*NavRelevantInterface), bSkipElementOwnerUpdate);
-	}
 }
 
 void FNavigationDataHandler::UpdateNavOctreeParentChain(const TSharedRef<const FNavigationElement>& Element, const bool bSkipElementOwnerUpdate)
@@ -446,12 +412,6 @@ void FNavigationDataHandler::UpdateNavOctreeParentChain(const TSharedRef<const F
 	}
 }
 
-// Deprecated
-bool FNavigationDataHandler::UpdateNavOctreeElementBounds(UObject& ElementOwner, const FBox& NewBounds, const TConstArrayView<FBox> DirtyAreas)
-{
-	return UpdateNavOctreeElementBounds(FNavigationElementHandle(&ElementOwner), NewBounds, DirtyAreas);
-}
-
 bool FNavigationDataHandler::UpdateNavOctreeElementBounds(const FNavigationElementHandle ElementHandle, const FBox& NewBounds, const TConstArrayView<FBox> DirtyAreas)
 {
 	const FOctreeElementId2* ElementId = OctreeController.GetNavOctreeIdForElement(ElementHandle);
@@ -502,7 +462,7 @@ void FNavigationDataHandler::FindElementsInNavOctree(const FBox& QueryBox, const
 {
 	if (OctreeController.IsValid() == false)
 	{
-		UE_LOG(LogNavOctree, Warning, TEXT("FNavigationDataHandler::FindElementsInNavOctree gets called while NavOctree is null"));
+		UE_LOGF(LogNavOctree, Warning, "FNavigationDataHandler::FindElementsInNavOctree gets called while NavOctree is null");
 		return;
 	}
 
@@ -513,12 +473,6 @@ void FNavigationDataHandler::FindElementsInNavOctree(const FBox& QueryBox, const
 			Elements.Add(Element);
 		}
 	});
-}
-
-// Deprecated
-bool FNavigationDataHandler::ReplaceAreaInOctreeData(const UObject& Object, TSubclassOf<UNavArea> OldArea, TSubclassOf<UNavArea> NewArea, bool bReplaceChildClasses)
-{
-	return ReplaceAreaInOctreeData(FNavigationElementHandle(&Object), OldArea, NewArea, bReplaceChildClasses);
 }
 
 bool FNavigationDataHandler::ReplaceAreaInOctreeData(
@@ -604,7 +558,7 @@ void FNavigationDataHandler::AddLevelCollisionToOctree(ULevel& Level)
 					/*DirtyElement*/ nullptr,
 					"Add level");
 
-				UE_LOG(LogNavOctree, Log, TEXT("ADD %s"), *NavigationElement.Get().GetPathName());
+				UE_LOGF(LogNavOctree, Log, "ADD %ls", *NavigationElement.Get().GetPathName());
 			}
 		}
 	}
@@ -618,7 +572,7 @@ void FNavigationDataHandler::RemoveLevelCollisionFromOctree(ULevel& Level)
 		const FNavigationElementHandle NavigationElementHandle(&Level);
 		if (const FOctreeElementId2* OctreeElementId = OctreeController.GetNavOctreeIdForElement(NavigationElementHandle))
 		{
-			UE_LOG(LogNavOctree, Log, TEXT("UNREG %s %s"), *Level.GetPathName(), OctreeElementId ? TEXT("[exists]") : TEXT(""));
+			UE_LOGF(LogNavOctree, Log, "UNREG %ls %ls", *Level.GetPathName(), OctreeElementId ? TEXT("[exists]") : TEXT(""));
 			RemoveFromNavOctree(*OctreeElementId, FNavigationOctreeController::OctreeUpdate_Geometry);
 		}
 	}

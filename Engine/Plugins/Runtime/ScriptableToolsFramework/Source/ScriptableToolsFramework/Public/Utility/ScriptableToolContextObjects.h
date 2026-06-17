@@ -82,6 +82,8 @@ public:
 		ClearOverlayWidget();
 	}
 
+	TUniqueFunction<TSharedRef<SWidget>(TSharedRef<SWidget> Content)> MakeDraggableWidgetFunc;
+
 private:
 
 	TUniqueFunction<void(TSharedRef<SWidget> InOverlaidWidget)> ReplaceOverlaidWidgetFunc;

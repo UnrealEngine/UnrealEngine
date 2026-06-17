@@ -129,6 +129,14 @@ public:
 };
 
 
+UENUM(BlueprintType)
+enum class EGeometryScriptPerVertexNormalSource : uint8
+{
+	// Compute new per-vertex normals from the mesh geometry
+	Computed,
+	// Average existing overlay normals to compute per-vertex normals
+	AverageFromOverlay
+};
 
 
 USTRUCT(BlueprintType)
@@ -141,6 +149,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bApplyAlongNormal = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta=(EditCondition="bApplyAlongNormal"))
+	EGeometryScriptPerVertexNormalSource NormalSource = EGeometryScriptPerVertexNormalSource::Computed;
 
 	/** EmptyBehavior Defines how an empty input selection should be interpreted */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
@@ -157,7 +168,7 @@ public:
 	int NumIterations = 10;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float Alpha = 0.2;
+	float Alpha = 0.2f;
 
 	/** EmptyBehavior Defines how an empty input selection should be interpreted */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
@@ -192,8 +203,60 @@ public:
 	EGeometryScriptEmptySelectionBehavior EmptyBehavior = EGeometryScriptEmptySelectionBehavior::FullMeshSelection;
 };
 
+UENUM(BlueprintType)
+enum class EGeometryScriptTessellationErrorMode : uint8
+{
+	/**
+	* Target error specified in scene-units.
+	*/
+	Absolute,
 
+	/**
+	* Scale-invariant tessellation detail, relative to object bounds.
+	*/
+	Relative
+};
 
+USTRUCT(BlueprintType)
+struct FGeometryScriptAdaptiveTessellationOptions
+{
+	GENERATED_BODY()
+	
+public:
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bEnableTessellation = false;
+
+	/**
+	 * Primary parameter to controlling tessellation detail when using adaptive tessellation (lower values produce finer meshes). When mode is absolute, correspond to world units error.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float ErrorTolerance = 5.f;
+
+	/**
+	 * Control whether error criterion is related to world units (absolute) or object bounds (relative).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	EGeometryScriptTessellationErrorMode ErrorMode = EGeometryScriptTessellationErrorMode::Relative;
+
+	/**
+	 * Value between 0 and 1 to control the amount of curvature sensitive refinement for approximation of high-frequency details. 
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float FeatureSensitivity = 0.5f;
+
+	/**
+	 * Whether to apply some mesh regularization as a post-process, to counter stretching or skinny triangles.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bMeshOptimization = true;
+
+	/**
+	 *  Value between 0 and 1 to control how coplanar faces adjacent to an edge need to be to allow edge flips. This should rarely need to be modified. 
+	 */ 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float Coplanarity = 0.8f;
+};
 
 
 UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshDeformers"))
@@ -274,6 +337,13 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 	/**
+	 * Compute Perlin Noise at the requested positions
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta = (ScriptMethod))
+	static UE_API UPARAM(DisplayName = "Noise Values") FGeometryScriptScalarList
+	ComputePerlinNoise(FGeometryScriptVectorList Positions, FGeometryScriptPerlinNoiseOptions Options);
+
+	/**
 	* Applies a number of iterations of mesh smoothing to a Dynamic Mesh.
 	* @param Selection if non-empty, only the vertices identified by the selection will be subject to smoothing,  otherwise
 	* the Options' EmptyBehavior will be followed.
@@ -298,6 +368,7 @@ public:
 		UTexture2D* Texture,
 		FGeometryScriptMeshSelection Selection,
 		FGeometryScriptDisplaceFromTextureOptions Options,
+		FGeometryScriptAdaptiveTessellationOptions TessellationOptions,
 		UPARAM(DisplayName = "UV Channel") int32 UVLayer = 0,
 		UGeometryScriptDebug* Debug = nullptr);
 

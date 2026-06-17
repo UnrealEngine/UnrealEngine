@@ -11,20 +11,24 @@ namespace UE::Audio::Insights
 		}
 
 		const double MessageTimestamp = Message->Timestamp;
-		if (RangeStartTimestamp == INVALID_TIMESTAMP)
-		{
-			RangeStartTimestamp = MessageTimestamp;
-		}
-
-		if (RangeEndTimestamp < MessageTimestamp)
-		{
-			RangeEndTimestamp = MessageTimestamp;
-		}
-
-		CurrentChunkSize += Message->GetSizeOf();
-
+		
 		TSharedPtr<TraceServices::TPagedArray<TSharedPtr<IAudioCachedMessage>>>& CachedMessages = Messages.FindOrAdd(Message->GetMessageName(), MakeShared<TraceServices::TPagedArray<TSharedPtr<IAudioCachedMessage>>>(Allocator, 4096));
-		CachedMessages->EmplaceBack(Message);
+		if (CachedMessages->Num() == 0 || CachedMessages->Last()->Timestamp <= MessageTimestamp)
+		{
+			if (RangeStartTimestamp == INVALID_TIMESTAMP)
+			{
+				RangeStartTimestamp = MessageTimestamp;
+			}
+
+			if (RangeEndTimestamp < MessageTimestamp)
+			{
+				RangeEndTimestamp = MessageTimestamp;
+			}
+
+			CurrentChunkSize += Message->GetSizeOf();
+
+			CachedMessages->EmplaceBack(Message);
+		}
     }
 
 	void FAudioCachedMessageChunk::ClearChunk()

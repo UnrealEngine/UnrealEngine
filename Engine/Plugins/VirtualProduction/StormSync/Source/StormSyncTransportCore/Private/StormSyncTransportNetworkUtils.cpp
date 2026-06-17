@@ -35,7 +35,7 @@ FString FStormSyncTransportNetworkUtils::GetTcpEndpointAddress()
 	FIPv4Endpoint Endpoint;
 	if (!FIPv4Endpoint::Parse(ServerEndpoint, Endpoint))
 	{
-		UE_LOG(LogStormSyncTransportCore, Error, TEXT("UStormSyncTransportServerUtils::GetTcpEndpointAddress - Failed to parse endpoint '%s'"), *ServerEndpoint);
+		UE_LOGF(LogStormSyncTransportCore, Error, "UStormSyncTransportServerUtils::GetTcpEndpointAddress - Failed to parse endpoint '%ls'", *ServerEndpoint);
 		return TEXT("");
 	}
 
@@ -45,16 +45,25 @@ FString FStormSyncTransportNetworkUtils::GetTcpEndpointAddress()
 TArray<FString> FStormSyncTransportNetworkUtils::GetLocalAdapterAddresses()
 {
 	TArray<FString> AdapterAddresses;
-	
-	const UStormSyncTransportSettings* Settings = GetDefault<UStormSyncTransportSettings>();
-	check(Settings);
-	
-	const FString ServerEndpoint = Settings->GetServerEndpoint();
+
+	// Request the current server endpoint address in order to extract it's current port,
+	// which may be different from the configured port.
+	FString ServerEndpoint = GetCurrentTcpServerEndpointAddress();
+
+	// If the server is not currently running, fallback to the settings.
+	if (ServerEndpoint.IsEmpty())
+	{
+		const UStormSyncTransportSettings* Settings = GetDefault<UStormSyncTransportSettings>();
+		if (ensure(Settings))
+		{
+			ServerEndpoint = Settings->GetServerEndpoint();
+		}
+	}
 	
 	FIPv4Endpoint Endpoint;
 	if (!FIPv4Endpoint::Parse(ServerEndpoint, Endpoint))
 	{
-		UE_LOG(LogStormSyncTransportCore, Error, TEXT("UStormSyncTransportServerUtils::GetLocalAdapterAddresses - Failed to parse endpoint '%s'"), *ServerEndpoint);
+		UE_LOGF(LogStormSyncTransportCore, Error, "UStormSyncTransportServerUtils::GetLocalAdapterAddresses - Failed to parse endpoint '%ls'", *ServerEndpoint);
 		return AdapterAddresses;
 	}
 	

@@ -61,9 +61,8 @@ bool FMetaHumanIdentityTest::RunTest(const FString& InTestCommand)
 		UTEST_NULL("Newly created pose doesn't have a capture data scene component", Pose->CaptureDataSceneComponent);
 		UTEST_FALSE("Newly created pose has eye fitting disabled", Pose->bFitEyes);
 		UTEST_EQUAL("Newly create pose has identity pose transform", Pose->PoseTransform, FTransform::Identity);
-
-		static constexpr const TCHAR* GenericTrackerPath = TEXT("/" UE_PLUGIN_NAME "/GenericTracker/GenericFaceContourTracker.GenericFaceContourTracker");
-		UMetaHumanFaceContourTrackerAsset* DefaultTracker = LoadObject<UMetaHumanFaceContourTrackerAsset>(nullptr, GenericTrackerPath);
+		
+		UMetaHumanFaceContourTrackerAsset* DefaultTracker = UMetaHumanFaceContourTrackerAsset::LoadDefaultTracker();
 		UTEST_NOT_NULL("Default tracker is valid", DefaultTracker);
 
 		UTEST_TRUE("Newly created pose should load the default tracker", Pose->DefaultTracker == DefaultTracker);
@@ -87,12 +86,12 @@ bool FMetaHumanIdentityTest::RunTest(const FString& InTestCommand)
 		// Keep the capture data alive until we can add a GC visible reference to the neutral pose
 		TStrongObjectPtr<UMeshCaptureData> CaptureData(NewObject<UMeshCaptureData>());
 		UTEST_NOT_NULL("CaptureData should be valid", CaptureData.Get());
-		UTEST_FALSE("CaptureData is not initialized by default", CaptureData->IsInitialized(UCaptureData::EInitializedCheck::Full));
+		UTEST_FALSE("CaptureData is not initialized by default", CaptureData->IsInitialized(ECaptureDataInitializedCheck::Full));
 
 		// Load some static mesh to validate the capture data
 		CaptureData->TargetMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Script/Engine.StaticMesh'/Engine/BasicShapes/Cube.Cube'"));
 
-		UTEST_TRUE("CaptureData should be valid with a TargetMesh set", CaptureData->IsInitialized(UCaptureData::EInitializedCheck::Full));
+		UTEST_TRUE("CaptureData should be valid with a TargetMesh set", CaptureData->IsInitialized(ECaptureDataInitializedCheck::Full));
 
 		NeutralPose->SetCaptureData(CaptureData.Get());
 

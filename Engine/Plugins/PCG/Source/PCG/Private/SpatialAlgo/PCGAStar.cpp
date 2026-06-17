@@ -7,6 +7,54 @@
 
 namespace PCGSpatialAlgo::AStar
 {
+	struct FNode
+	{
+		explicit FNode(const FPointDescription* InPointDescription, const int32 InPreviousNodeIndex, const double InLocalCost, const double InEstimatedGoalCost)
+			: PointDescription(InPointDescription)
+			, PreviousNodeIndex(InPreviousNodeIndex)
+			, LocalCost(InLocalCost)
+			, EstimatedGoalCost(InEstimatedGoalCost)
+		{}
+
+		const FVector& GetLocation() const
+		{
+			return PointDescription->GetLocation();
+		}
+		
+		const FPointDescription* PointDescription = nullptr;
+
+		/** The currently assigned parent node with the least cost. */
+		int32 PreviousNodeIndex = INDEX_NONE;
+		/** Concrete cost from start to this node. */
+		double LocalCost = 0.0;
+		/** Current total cost when heuristic is added to the local cost. */
+		double EstimatedGoalCost = 0.0;
+	};
+	
+	struct FSearchState::FInternalSearchData
+	{
+		static uint32 constexpr PreAllocNodeCount = 1024u;
+		using FNodeList = TArray<FNode, TInlineAllocator<PreAllocNodeCount>>;
+		/** Storage of the current known node. Source of truth for the nodes, so it should not be resized after its initial reserve. */
+		FNodeList NodeList;
+		/** Used as a priority list of nodes, sorted by cost. */
+		TArray<int32, TInlineAllocator<PreAllocNodeCount>> OpenIndexList;
+		/** Nodes that are no longer viable. */
+		TArray<int32, TInlineAllocator<PreAllocNodeCount>> ClosedIndexList;
+		/** To track nodes to their corresponding points. */
+		TMap<const FPointDescription*, int32> PointDescriptionToNodeIndexMap;
+
+		TArray<FPointDescription> InternalOriginatingPointsDescriptions;
+		FPointDescription InternalStartPointDescription;
+		TArray<FPointDescription> InternalGoalPointsDescriptions; 
+	};
+	
+	FSearchState::FSearchState():
+		InternalSearchData{MakeUnique<FInternalSearchData>()}
+	{}
+
+	FSearchState::~FSearchState() = default;
+
 namespace Helpers
 {
 	bool CompareNodes(const FNode& Node1, const FNode& Node2)
@@ -14,7 +62,7 @@ namespace Helpers
 		return Node1.EstimatedGoalCost < Node2.EstimatedGoalCost;
 	}
 
-	void BuildFinalPath(const FSearchState& SearchState, const FNode& FinalNode, const bool bCopyOriginatingPoints, TArray<FPCGPoint>& OutPath)
+	void BuildFinalPath(const FSearchState& SearchState, const FNode& FinalNode, const bool bCopyOriginatingPoints, TArray<FPointDescription>& OutPath)
 	{
 		check(&FinalNode);
 
@@ -23,17 +71,9 @@ namespace Helpers
 		const FNode* Node = &FinalNode;
 		do // Build path from the goal backwards.
 		{
-			check(Node->PCGPoint);
-			if (bCopyOriginatingPoints)
-			{
-				OutPath.Emplace(*Node->PCGPoint);
-			}
-			else
-			{
-				OutPath.Emplace(Node->PCGPoint->Transform, /*InDensity=*/1, PCGHelpers::ComputeSeedFromPosition(Node->PCGPoint->Transform.GetLocation()));
-			}
+			OutPath.Emplace(*Node->PointDescription);
 
-			Node = Node->PreviousNodeIndex != INDEX_NONE ? &SearchState.NodeList[Node->PreviousNodeIndex] : nullptr;
+			Node = Node->PreviousNodeIndex != INDEX_NONE ? &SearchState.InternalSearchData->NodeList[Node->PreviousNodeIndex] : nullptr;
 		}
 		while (Node);
 
@@ -41,32 +81,34 @@ namespace Helpers
 		Algo::Reverse(OutPath);
 	}
 
-	TTuple<const FPCGPoint*, double> GetNearestGoalToLocation(const FVector& Location, const TConstArrayView<FPCGPoint>& GoalPoints)
+	TTuple<int32, double> GetNearestGoalToLocation(const FSearchState& SearchState, const FPointDescription& FromPosition)
 	{
-		check(!GoalPoints.IsEmpty());
+		check(SearchState.InternalSearchData->InternalGoalPointsDescriptions.Num() > 0);
 
-		double MinSquaredDistanceToGoal = std::numeric_limits<double>::max();
+		double MinCostToGoal = std::numeric_limits<double>::max();
 		int32 CurrentGoalIndex = INDEX_NONE;
-		for (int32 GoalIndex = 0; GoalIndex < GoalPoints.Num(); ++GoalIndex)
+		for (int32 GoalIndex = 0; GoalIndex < SearchState.InternalSearchData->InternalGoalPointsDescriptions.Num(); ++GoalIndex)
 		{
-			const double SquareDistanceToGoal = FVector::DistSquared(Location, GoalPoints[GoalIndex].Transform.GetLocation());
-			if (SquareDistanceToGoal < MinSquaredDistanceToGoal)
+			const FPointDescription& CurGoal = SearchState.InternalSearchData->InternalGoalPointsDescriptions[GoalIndex];
+			const double CurDistToGoalSqr = FVector::DistSquared(FromPosition.GetLocation(), CurGoal.GetLocation());
+			const double CurCostToGoal = SearchState.CostFunction(FromPosition, CurDistToGoalSqr, CurGoal);
+			if (CurCostToGoal < MinCostToGoal)
 			{
-				MinSquaredDistanceToGoal = SquareDistanceToGoal;
+				MinCostToGoal = CurCostToGoal;
 				CurrentGoalIndex = GoalIndex;
 			}
 		}
 		check(CurrentGoalIndex != INDEX_NONE);
 
-		return MakeTuple(&GoalPoints[CurrentGoalIndex], MinSquaredDistanceToGoal);
+		return MakeTuple(CurrentGoalIndex, MinCostToGoal);
 	}
 }
 
 namespace Cost
 {
-	double CalculateCost_EuclideanDistance(const double PreviousNodeCost, const FPCGPoint* PreviousNodePoint, const double DistanceToPreviousNodeSquared, const FPCGPoint* CurrentPoint)
+	double CalculateCost_EuclideanDistance(const FPointDescription& PreviousNodePoint, const double DistanceToPreviousNodeSquared, const FPointDescription& CurrentPoint)
 	{
-		return PreviousNodeCost + FMath::Sqrt(DistanceToPreviousNodeSquared);
+		return FMath::Sqrt(DistanceToPreviousNodeSquared);
 	}
 }
 
@@ -79,56 +121,74 @@ namespace Heuristic
 	}
 }
 
-/** Initialize the search state for AStar. Must be called before ExecuteSearchIteration. */
-void Initialize(const FPCGPoint* const StartPoint, FSearchState& OutSearchState)
-{
-	check(StartPoint);
 
+/** Initialize the search state for AStar. Must be called before ExecuteSearchIteration. */
+void Initialize(const FPCGPointInputRange& StartPoint, const FPCGPointInputRange& GoalPoints, FSearchState& OutSearchState)
+{
+	OutSearchState.GoalPoints = GoalPoints;
+	OutSearchState.InternalSearchData->InternalStartPointDescription = FPointDescription{StartPoint,0};
 	// Emplace the starting node on the open list. The costs will be 0 at the starting point.
-	OutSearchState.NodeList.Reset();
-	OutSearchState.NodeList.Emplace(StartPoint, /*InParent=*/INDEX_NONE, /*InCost=*/0.0, /*HeuristicCost=*/0.0);
-	OutSearchState.OpenIndexList.Reset();
+	OutSearchState.InternalSearchData->NodeList.Reset();
+	OutSearchState.InternalSearchData->NodeList.Emplace(&OutSearchState.InternalSearchData->InternalStartPointDescription, /*InParent=*/INDEX_NONE, /*InCost=*/0.0, /*HeuristicCost=*/0.0);
+	OutSearchState.InternalSearchData->OpenIndexList.Reset();
 	// Okay to add the first index this way, since it will be "heapified" by default with one element.
-	OutSearchState.OpenIndexList.Add(0);
-	OutSearchState.ClosedIndexList.Reset();
-	OutSearchState.PointToNodeIndexMap.Reset();
+	OutSearchState.InternalSearchData->OpenIndexList.Add(0);
+	OutSearchState.InternalSearchData->ClosedIndexList.Reset();
+	OutSearchState.InternalSearchData->PointDescriptionToNodeIndexMap.Reset();
+	
+	// Since we will use pointer to PontDescription, we should create them all in the array so their ptr is fixed.
+	int32 OrigNumPoint = OutSearchState.OriginatingPointData->GetNumPoints();
+	OutSearchState.InternalSearchData->InternalOriginatingPointsDescriptions.Empty();
+	OutSearchState.InternalSearchData->InternalOriginatingPointsDescriptions.Reserve(OrigNumPoint);
+	for (int32 Index = 0; Index < OrigNumPoint; ++Index)
+	{
+		OutSearchState.InternalSearchData->InternalOriginatingPointsDescriptions.Emplace(FPointDescription{{OutSearchState.OriginatingPointData, 0, OrigNumPoint}, Index});
+	}
+	
+	int32 GoalNumPoint = OutSearchState.GoalPoints.RangeSize;
+	OutSearchState.InternalSearchData->InternalGoalPointsDescriptions.Empty();
+	OutSearchState.InternalSearchData->InternalGoalPointsDescriptions.Reserve(GoalNumPoint);
+	for (int32 Index = 0; Index < GoalNumPoint; ++Index)
+	{
+		OutSearchState.InternalSearchData->InternalGoalPointsDescriptions.Emplace(FPointDescription{OutSearchState.GoalPoints, Index});
+	}
 }
 
 /** Runs a single iteration of the A* algorithm. Intended to be called multiple times, whereupon it will return true when the algorithm is finished. */
-ESearchResult ExecuteSearchIteration(const FSearchSettings& SearchSettings, FSearchState& SearchState, const TConstArrayView<FPCGPoint> GoalPoints, TArray<FPCGPoint>& OutPath)
+ESearchResult ExecuteSearchIteration(const FSearchSettings& SearchSettings, FSearchState& SearchState, TArray<FPointDescription>& OutPath)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGPathfindingElement::Algorithm::ExecuteSearchIteration);
 	check(SearchState.OriginatingPointData);
 
 	// The goal points should be guaranteed by the caller. Must call Initialize first to create the open index list.
-	if (GoalPoints.IsEmpty() || !ensure(!SearchState.OpenIndexList.IsEmpty()))
+	if ((SearchState.GoalPoints.RangeSize==0) || !ensure(!SearchState.InternalSearchData->OpenIndexList.IsEmpty()))
 	{
 		return ESearchResult::Invalid;
 	}
 
-	TArray<FNode, TInlineAllocator<FSearchState::PreAllocNodeCount>>& NodeList = SearchState.NodeList;
+	FSearchState::FInternalSearchData::FNodeList& NodeList = SearchState.InternalSearchData->NodeList;
 
-	auto HeapPredicate = [&SearchState](int32 Index1, int32 Index2) { return Helpers::CompareNodes(SearchState.NodeList[Index1], SearchState.NodeList[Index2]); };
+	auto HeapPredicate = [&SearchState](int32 Index1, int32 Index2) { return Helpers::CompareNodes(SearchState.InternalSearchData->NodeList[Index1], SearchState.InternalSearchData->NodeList[Index2]); };
 
 	// Get the lowest cost point on the list, which has been binary heap sorted.
 	int32 CurrentNodeIndex;
-	SearchState.OpenIndexList.HeapPop(CurrentNodeIndex, HeapPredicate, EAllowShrinking::No);
-	check(NodeList[CurrentNodeIndex].PCGPoint);
+	SearchState.InternalSearchData->OpenIndexList.HeapPop(CurrentNodeIndex, HeapPredicate, EAllowShrinking::No);
 
-	TTuple<const FPCGPoint*, double> GoalInfo = Helpers::GetNearestGoalToLocation(NodeList[CurrentNodeIndex].PCGPoint->Transform.GetLocation(), GoalPoints);
-	const FPCGPoint* CurrentGoal = GoalInfo.Get<0>();
-	const double MinSquaredDistanceToGoal = GoalInfo.Get<1>();
+	TTuple<int32, double> GoalInfo = Helpers::GetNearestGoalToLocation(SearchState, *NodeList[CurrentNodeIndex].PointDescription);
+	const int32 CurrentGoalIndex = (GoalInfo.Get<0>());
+	const double MinDistanceToGoal = GoalInfo.Get<1>();
+	const FVector& CurrentGoal = SearchState.InternalSearchData->InternalGoalPointsDescriptions[CurrentGoalIndex].GetLocation();
 
-	auto PerPointProcessing = [&NodeList, CurrentNodeIndex, CurrentGoal, &HeapPredicate, &SearchSettings, &SearchState, &GoalPoints](const FPCGPoint* Point, const double DistanceToPointSquared)
+	auto PerPointProcessing = [&NodeList, CurrentNodeIndex, &CurrentGoal, &HeapPredicate, &SearchSettings, &SearchState](const FPointDescription* PointDescription, const double DistanceToPointSquared)
 	{
-		const bool bTrackedPoint = SearchState.PointToNodeIndexMap.Contains(Point);
+		const bool bTrackedPoint = SearchState.InternalSearchData->PointDescriptionToNodeIndexMap.Contains(PointDescription);
 		// Node has already been ruled out.
-		if (bTrackedPoint && SearchState.ClosedIndexList.Contains(SearchState.PointToNodeIndexMap[Point]))
+		if (bTrackedPoint && SearchState.InternalSearchData->ClosedIndexList.Contains(SearchState.InternalSearchData->PointDescriptionToNodeIndexMap[PointDescription]))
 		{
 			return;
 		}
 
-		const double TentativeNewLocalCost = SearchState.CostFunction(NodeList[CurrentNodeIndex].LocalCost, NodeList[CurrentNodeIndex].PCGPoint, DistanceToPointSquared, Point);
+		const double TentativeNewLocalCost = NodeList[CurrentNodeIndex].LocalCost + SearchState.CostFunction(*NodeList[CurrentNodeIndex].PointDescription, DistanceToPointSquared, *PointDescription);
 
 		// Blocked paths don't need expansion here, and serve no purpose at this point (at least from that direction) from being visited.
 		if (TentativeNewLocalCost == std::numeric_limits<double>::max())
@@ -140,73 +200,71 @@ ESearchResult ExecuteSearchIteration(const FSearchSettings& SearchSettings, FSea
 		 * can not be changed during the pathfinding process, as neighbor evaluation is tied to the heuristic to the
 		 * current goal at any point. Nodes may be ruled out and added to the Closed List
 		 */
-		auto GetHeuristicCost = [&SearchSettings, &SearchState, &GoalPoints](const FPCGPoint* CurrentPoint, const FPCGPoint* GoalPoint) -> double
+		auto GetHeuristicCost = [&SearchSettings, &SearchState](const FVector& CurrentPoint, const FVector& GoalPoint) -> double
 		{
-			return (GoalPoints.Num() > 1) ? 0.0 : SearchSettings.HeuristicWeight * SearchState.HeuristicFunction(CurrentPoint->Transform.GetLocation(), GoalPoint->Transform.GetLocation());
+			return (SearchState.GoalPoints.RangeSize > 1) ? 0.0 : SearchSettings.HeuristicWeight * SearchState.HeuristicFunction(CurrentPoint, GoalPoint);
 		};
 
 		// Not tracking this point yet--add it to the node list and map it.
 		if (!bTrackedPoint)
 		{
-			const double HeuristicCost = GetHeuristicCost(Point, CurrentGoal);
-			NodeList.Emplace(Point, CurrentNodeIndex, TentativeNewLocalCost, TentativeNewLocalCost + HeuristicCost);
+			const double HeuristicCost = GetHeuristicCost(PointDescription->GetLocation(), CurrentGoal); 
+			NodeList.Emplace(PointDescription, CurrentNodeIndex, TentativeNewLocalCost, TentativeNewLocalCost + HeuristicCost);
+
 			const int32 NewNodeIndex = NodeList.Num() - 1;
-			SearchState.OpenIndexList.HeapPush(NewNodeIndex, HeapPredicate);
-			SearchState.PointToNodeIndexMap.Emplace(Point, NewNodeIndex);
+			SearchState.InternalSearchData->OpenIndexList.HeapPush(NewNodeIndex, HeapPredicate);
+			SearchState.InternalSearchData->PointDescriptionToNodeIndexMap.Emplace(PointDescription, NewNodeIndex);
 
 			return;
 		}
 
 		// Check if the path to this neighbor is a better path than its current one. If so, update accordingly.
-		const int32 NeighborIndex = SearchState.PointToNodeIndexMap[Point];
-		FNode& Neighbor = SearchState.NodeList[NeighborIndex];
+		const int32 NeighborIndex = SearchState.InternalSearchData->PointDescriptionToNodeIndexMap[PointDescription];
+		FNode& Neighbor = SearchState.InternalSearchData->NodeList[NeighborIndex];
 		if (TentativeNewLocalCost < Neighbor.LocalCost)
 		{
-			const int32 CurrentOpenListIndex = SearchState.OpenIndexList.Find(NeighborIndex);
+			const int32 CurrentOpenListIndex = SearchState.InternalSearchData->OpenIndexList.Find(NeighborIndex);
 			check(CurrentOpenListIndex != INDEX_NONE);
 
 			// The priority may have changed, so remove the index and add it again.
-			SearchState.OpenIndexList.HeapRemoveAt(CurrentOpenListIndex, HeapPredicate, EAllowShrinking::No);
+			SearchState.InternalSearchData->OpenIndexList.HeapRemoveAt(CurrentOpenListIndex, HeapPredicate, EAllowShrinking::No);
 
-			const double HeuristicCost = GetHeuristicCost(Point, CurrentGoal);
+			const double HeuristicCost = GetHeuristicCost(PointDescription->GetLocation(), CurrentGoal);
 			Neighbor.PreviousNodeIndex = CurrentNodeIndex;
 			Neighbor.LocalCost = TentativeNewLocalCost;
 			Neighbor.EstimatedGoalCost = TentativeNewLocalCost + HeuristicCost;
 
-			SearchState.OpenIndexList.HeapPush(NeighborIndex, HeapPredicate);
+			SearchState.InternalSearchData->OpenIndexList.HeapPush(NeighborIndex, HeapPredicate);
 		}
 	};
 
 	// Arrived at the goal.
-	if (FMath::IsNearlyZero(MinSquaredDistanceToGoal))
+	if (FMath::IsNearlyZero(MinDistanceToGoal))
 	{
-		Helpers::BuildFinalPath(SearchState, SearchState.NodeList[CurrentNodeIndex], SearchSettings.bCopyOriginatingPoints, OutPath);
+		Helpers::BuildFinalPath(SearchState, SearchState.InternalSearchData->NodeList[CurrentNodeIndex], SearchSettings.bCopyOriginatingPoints, OutPath);
 		return ESearchResult::Complete;
 	}
 	// Close enough to the goal we need to add it as a possibility.
-	else if (MinSquaredDistanceToGoal <= SearchSettings.SearchDistance * SearchSettings.SearchDistance)
+	else if (MinDistanceToGoal <= SearchSettings.SearchDistance)
 	{
-		PerPointProcessing(CurrentGoal, MinSquaredDistanceToGoal);
+		PerPointProcessing(&SearchState.InternalSearchData->InternalGoalPointsDescriptions[CurrentGoalIndex], MinDistanceToGoal*MinDistanceToGoal);
 	}
-
-	const TArray<FPCGPoint>& Points = SearchState.OriginatingPointData->GetPoints();
 
 	// Gather neighbors within the search radius.
 	UPCGOctreeQueries::ForEachPointInsideSphere(
 		SearchState.OriginatingPointData,
-		NodeList[CurrentNodeIndex].PCGPoint->Transform.GetLocation(),
+		NodeList[CurrentNodeIndex].GetLocation(),
  		SearchSettings.SearchDistance,
-		[&Points, &PerPointProcessing](const UPCGBasePointData* BasePointData, int32 PointIndex, const double DistanceToPointSquared)
+		[&PerPointProcessing, &OriginatingPointsDescriptions=SearchState.InternalSearchData->InternalOriginatingPointsDescriptions](const UPCGBasePointData* BasePointData, int32 PointIndex, const double DistanceToPointSquared)
 		{
-			const FPCGPoint* PCGPoint = &Points[PointIndex];
-			PerPointProcessing(PCGPoint, DistanceToPointSquared);
+			PerPointProcessing(&(OriginatingPointsDescriptions[PointIndex]), DistanceToPointSquared);
 		});
 
 	// This node has been completely evaluated.
-	SearchState.ClosedIndexList.Add(CurrentNodeIndex);
+	SearchState.InternalSearchData->ClosedIndexList.Add(CurrentNodeIndex);
 
 	// Final point to check, no path can be found.
-	if (SearchState.OpenIndexList.IsEmpty())
+	if (SearchState.InternalSearchData->OpenIndexList.IsEmpty())
 	{
 		OutPath.Reset();
 
@@ -214,20 +272,19 @@ ESearchResult ExecuteSearchIteration(const FSearchSettings& SearchSettings, FSea
 		{
 			// Find the closest point to any goal and walk back the path from there.
 			int32 ClosestNodeIndex = INDEX_NONE;
-			double ClosestSquaredDistance = std::numeric_limits<double>::max();
-			for (const int32 NodeIndex : SearchState.ClosedIndexList)
+			double ClosestDistance = std::numeric_limits<double>::max();
+			for (const int32 NodeIndex : SearchState.InternalSearchData->ClosedIndexList)
 			{
-				TTuple<const FPCGPoint*, double> ClosestGoalInfo = Helpers::GetNearestGoalToLocation(SearchState.NodeList[NodeIndex].PCGPoint->Transform.GetLocation(), GoalPoints);
-				const double SquaredDistance = ClosestGoalInfo.Get<1>();
-				if (SquaredDistance < ClosestSquaredDistance)
+				TTuple<int32, double> ClosestGoalInfo = Helpers::GetNearestGoalToLocation(SearchState, *SearchState.InternalSearchData->NodeList[NodeIndex].PointDescription);
+				const double CurGoalDistance = ClosestGoalInfo.Get<1>();
+				if (CurGoalDistance < ClosestDistance)
 				{
-					ClosestSquaredDistance = SquaredDistance;
+					ClosestDistance = CurGoalDistance;
 					ClosestNodeIndex = NodeIndex;
 				}
 			}
 
-			Helpers::BuildFinalPath(SearchState, SearchState.NodeList[ClosestNodeIndex], SearchSettings.bCopyOriginatingPoints, OutPath);
-
+			Helpers::BuildFinalPath(SearchState, SearchState.InternalSearchData->NodeList[ClosestNodeIndex], SearchSettings.bCopyOriginatingPoints, OutPath);
 			return ESearchResult::Partial;
 		}
 		else

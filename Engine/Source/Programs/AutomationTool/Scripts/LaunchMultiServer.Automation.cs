@@ -13,6 +13,8 @@ using System.Runtime.InteropServices;
 
 using Microsoft.VisualStudio.OLE.Interop;
 using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace AutomationTool
 {
@@ -242,6 +244,9 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 		public int BaseGameListenPort = 9000;
 		public int ProxyServerBasePort = -1;
 
+		// Stats port counter: each process gets a unique -statsPort starting at this value
+		private int NextStatsPort = 10100;
+
 		[CommandLine, Help("CustomConfig=<Section>", "Read a different section of the Project's GameConfig for default values")]
 		public string CustomConfig = "";
 
@@ -254,13 +259,19 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 		[CommandLine("-Client", ListSeparator = ','), Help("Client=<Type>", "Specify the client type to connect with (proxy or direct or proxy,direct)")]
 		public List<string> ClientType = new List<string>();
 
+		[CommandLine, Help("DirectClientCount=##", "Specify how many clients to launch in client=direct mode.  If 0 (default), will launch one for each server.")]
+		public int DirectClientCount = 0;
+
+		[CommandLine, Help("BotCount=##", "Specify how many client bots to launch. Client bots are launched with -bot it is up to the game to specify the implementation.")]
+		public int BotCount = 0;
+
 		[CommandLine, Help("ProxyServerCount=##", "Specify how many proxy servers to launch in client=proxy mode")]
 		public int ProxyServerCount = 1;
 
 		[CommandLine, Help("ProxyClientCount=##", "Specify how many clients to launch PER SERVER in client=proxy mode")]
 		public int ProxyClientCount = 1;
 
-		[CommandLine, Help("ProxyBotCount=##", "Specify how many bots to launch PER SERVER in client=proxy mode")]
+		[CommandLine, Help("ProxyBotCount=##", "Specify how many bots to launch PER SERVER in client=proxy mode. Prefer -BotCount=XX.")]
 		public int ProxyBotCount = 0;
 
 		[CommandLine, Help("ProxyClientPrimary=##", "Specify which game server to prefer as the initial proxy connection, as an integer or the string \"random\"")]
@@ -281,11 +292,17 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 		[CommandLine, Help("AttachToServers", "Force Visual Studio to attach to the servers when launched (requires VS be launched or it will hang)")]
 		public bool AttachToServers = false;
 
+		[CommandLine, Help("AttachToProxies", "Force Visual Studio to attach to the proxies when launched (requires VS be launched or it will hang)")]
+		public bool AttachToProxies = false;
+
 		[CommandLine, Help("AttachToClients", "Force Visual Studio to attach to the clients when launched (requires VS be launched or it will hang)")]
 		public bool AttachToClients = false;
 
 		[CommandLine, Help("CommonArgs", "Specify arguments that are run by all processes")]
 		public string CommonArgs = "";
+
+		[CommandLine, Help("EnableStatsPort", "Enable the -statsPort argument on all launched processes")]
+		public bool EnableStatsPort = false;
 
 		[CommandLine, Help("Matchmake", "Project will use a matchmaking service to connect servers instead of passing the -MultiServerPeers and -ProxyGameServers options to servers.")]
 		public bool Matchmake = false;
@@ -293,13 +310,20 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 		// We should only parse the commandline arguments once, since doing so multiple times will add entries to the List<> args.
 		bool bParsedCommandLineArguments = false;
 
+		public string GenerateRandomSessionString(int Length)
+		{
+			const string Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+			string RandString = RandomNumberGenerator.GetString(Chars, Length);
+			return RandString;
+		}
+
 		protected enum ProcessLaunchType
 		{
 			Server,
 			DirectClient,
 			ProxyServer,
 			ProxyClient,
-			ProxyBot
+			BotClient,
 		}
 
 		protected virtual void ParseCommandLineArguments()
@@ -341,27 +365,71 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 			string[] LocalGameServerAddresses = StartProcessesForDedicatedServers(NumLocalServers, NonLocalServerAddresses, CommonArgs);
 
 			// Generate all of the GameServerAddresses by merging the local & non-local servers
-			string[] AllGameServerAddresses = new string[TotalNumServers];
-			LocalGameServerAddresses.CopyTo(AllGameServerAddresses, 0);
-			NonLocalServerAddresses.CopyTo(AllGameServerAddresses, LocalGameServerAddresses.Length);
+			string[] AllGameServerAddresses = LocalGameServerAddresses.Concat(NonLocalServerAddresses).ToArray();
 
 			// Now start-up the clients
 			foreach (string ClientValue in ClientType)
 			{
 				if (ClientValue.ToLower() == "direct")
 				{
-					Logger.LogInformation("Starting direct client instances connecting to MultiServer instances");
-					StartProcessesForClients(ProcessLaunchType.DirectClient, AllGameServerAddresses, CommonArgs);
+					int MaxDirectClientCount = 0;
+					foreach (var GameServerAddressWithPortRange in AllGameServerAddresses)
+					{
+						string GameServerBaseAddress;
+						int StartPort, EndPort;
+						bool bValidAddress = ParseAddressAndPortRange(out GameServerBaseAddress, out StartPort, out EndPort, GameServerAddressWithPortRange);
+						if (bValidAddress)
+						{
+							MaxDirectClientCount += (EndPort - StartPort) + 1;
+						}
+					}
+
+					if (DirectClientCount != 0)
+					{
+						if (DirectClientCount > MaxDirectClientCount)
+						{
+							Logger.LogWarning($"Specified DirectClientCount=({DirectClientCount}) but only a maximum of {MaxDirectClientCount} addresses to connect to.");
+							DirectClientCount = MaxDirectClientCount;
+						}
+					}
+					else
+					{
+						DirectClientCount = MaxDirectClientCount;
+					}
+                    Logger.LogInformation($"Starting {DirectClientCount} direct client instances connecting to MultiServer instances");
+					StartProcessesForClients(ProcessLaunchType.DirectClient, AllGameServerAddresses, CommonArgs, 1, DirectClientCount);
+
+					if (BotCount > 0)
+					{
+						// NumBotsPerServer = Ceil(BotCount / ServerCount);
+						int ServerCount = CountServers(AllGameServerAddresses);
+						int NumBotsPerServer = (BotCount + ServerCount - 1) / ServerCount;
+
+						Logger.LogInformation($"Starting {BotCount} bots connecting to {string.Join(',', AllGameServerAddresses)}. Roughly {NumBotsPerServer} per server.");
+						StartProcessesForClients(ProcessLaunchType.BotClient, AllGameServerAddresses, $"{CommonArgs} -nullrhi -bot -nosound -unattended -nosplash", NumBotsPerServer, BotCount);
+					}
 				}
 				else if (ClientValue.ToLower() == "proxy")
 				{
-					Logger.LogInformation($"Starting {ProxyServerCount} Proxy Servers each with {ProxyClientCount} Clients and {ProxyBotCount} Bots");
+					Logger.LogInformation($"Starting {ProxyServerCount} Proxy Servers each with {ProxyClientCount} Clients");
 
 					string[] LocalProxyAddresses = GenerateLocalServerAddressRange(ProxyServerCount, ProxyServerBasePort);
 					StartProcessesForProxyServer(LocalProxyAddresses, AllGameServerAddresses, CommonArgs);
-
 					StartProcessesForClients(ProcessLaunchType.ProxyClient, LocalProxyAddresses, CommonArgs, ProxyClientCount);
-					StartProcessesForClients(ProcessLaunchType.ProxyBot, LocalProxyAddresses, $"{CommonArgs} -nullrhi -bot -nosound -unattended -nosplash", ProxyBotCount);
+
+					if (ProxyBotCount > 0)
+					{
+						Logger.LogInformation($"Starting {ProxyBotCount} bots for each proxy address: {string.Join(',', LocalProxyAddresses)}.");
+						StartProcessesForClients(ProcessLaunchType.BotClient, LocalProxyAddresses, $"{CommonArgs} -nullrhi -bot -nosound -unattended -nosplash", ProxyBotCount);
+					}
+
+					if (BotCount > 0)
+					{
+						// NumBotsPerProxy = Ceil(BotCount / ProxyServerCount);
+						int NumBotsPerProxy = (BotCount + ProxyServerCount - 1) / ProxyServerCount;
+						Logger.LogInformation($"Starting {BotCount} bots connecting to {string.Join(',', LocalProxyAddresses)}. Roughly {NumBotsPerProxy} per proxy.");
+						StartProcessesForClients(ProcessLaunchType.BotClient, LocalProxyAddresses, $"{CommonArgs} -nullrhi -bot -nosound -unattended -nosplash", NumBotsPerProxy, BotCount);
+					}
 				}
 				else
 				{
@@ -467,7 +535,7 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 				Logger.LogInformation("Starting Dedicated MultiServer for Game Port {0}", ServerGamePort);
 
 				string ServerArgs = ServerCommonArgs.Replace("{ServerId}", ServerId.ToString(), StringComparison.OrdinalIgnoreCase);
-				ServerArgs += String.Format(" -port={0} -log=MultiServer-{1}.log", ServerGamePort, ServerId);
+				ServerArgs += $" -port={ServerGamePort} -log={ProjectFullPath.GetFileNameWithoutAnyExtensions()}-Server-{ServerId}.log";
 
 				string AppTitle = $"Server ID {ServerId}";
 				ExecuteApp(ProcessLaunchType.Server, AppTitle, ServerArgs);
@@ -482,18 +550,20 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 			return LocalGameServerAddresses;
 		}
 
-		/// <summary>
-		/// Start the Client processes
-		/// </summary>
-		/// <param name="ClientType">What type of Client we're launching which will help set the titles properly</param>
-		/// <param name="GameServerAddresses">The game servers (or proxies) that a client will connect to.  The addresses may contain a port range (e.g. IpAddress:StartPort-EndPort).</param>
-		/// <param name="AdditionalClientArguments">What additional parameters we launch the client with</param>
-		/// <param name="ClientsPerServer">The number of clients to launch per-GameServerAddress entry</param>
-		virtual protected void StartProcessesForClients(ProcessLaunchType ClientType, string[] GameServerAddresses, string AdditionalClientArguments, int ClientsPerServer = 1)
+        /// <summary>
+        /// Start the Client processes
+        /// </summary>
+        /// <param name="ClientType">What type of Client we're launching which will help set the titles properly</param>
+        /// <param name="GameServerAddresses">The game servers (or proxies) that a client will connect to.  The addresses may contain a port range (e.g. IpAddress:StartPort-EndPort).</param>
+        /// <param name="AdditionalClientArguments">What additional parameters we launch the client with</param>
+        /// <param name="ClientsPerServer">The number of clients to launch per-GameServerAddress entry</param>
+        /// <param name="MaxClientCount">The maximum number of clients to launch.  Zero for no limit (one for each server address or proxy server port)</param>
+        virtual protected void StartProcessesForClients(ProcessLaunchType ClientType, string[] GameServerAddresses, string AdditionalClientArguments, int ClientsPerServer = 1, int MaxClientCount = 0)
 		{
-			for (int Idx= 0; Idx < GameServerAddresses.Length; ++Idx)
+			int TotalClientCount = 0;
+			for (int ServerAddressIdx= 0; ServerAddressIdx < GameServerAddresses.Length; ++ServerAddressIdx)
 			{
-				string GameServerAddressWithPortRange = GameServerAddresses[Idx];
+				string GameServerAddressWithPortRange = GameServerAddresses[ServerAddressIdx];
 				string GameServerBaseAddress;
 				int StartPort, EndPort;
 
@@ -507,18 +577,27 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 				for (int Port = StartPort; Port <= EndPort; ++Port)
 				{
 					string ClientArgs = $" -game {AdditionalClientArguments}";
+					ClientArgs += NoTimeouts ? " -notimeouts" : "";
 					ClientArgs += $" {GameServerBaseAddress}:{Port}";
-					ClientArgs += $" -log={ClientType}-{{ClientId}}.log -windowed -SaveWinPos={{ClientId}}";
+					ClientArgs += $" -windowed";
 
 					// Potentially launch multiple clients per server address
-					for (int InstanceNum = 0; InstanceNum < ClientsPerServer; ++InstanceNum)
+					for (int ClientInstanceNum = 0; ClientInstanceNum < ClientsPerServer; ++ClientInstanceNum)
 					{
-						int ClientId = (Idx + 1 + InstanceNum);
-						string InstanceArgs = ClientArgs.Replace("{ClientId}", ClientId.ToString(), StringComparison.OrdinalIgnoreCase);
+						int ClientId = (ServerAddressIdx + 1 + ClientInstanceNum);
 
-						string InstanceDetails = (ClientsPerServer > 1) ? $"(Srv {Idx + 1})" : string.Empty;
+						++TotalClientCount;
+						string InstanceArgs = ClientArgs + $" -log={ProjectFullPath.GetFileNameWithoutAnyExtensions()}-{ClientType}-{TotalClientCount}.log";
+						InstanceArgs += $" -SaveWinPos={TotalClientCount}";
+
+						string InstanceDetails = (ClientsPerServer > 1) ? $"(Srv {ServerAddressIdx + 1})" : string.Empty;
 						string AppTitle = $"{ClientType} {ClientId} {InstanceDetails}";
 						ExecuteApp(ClientType, AppTitle, InstanceArgs);
+
+						if (MaxClientCount != 0 && TotalClientCount >= MaxClientCount)
+						{
+							return;
+						}
 					}
 				}
 			}
@@ -527,7 +606,7 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 		virtual protected void StartProcessesForProxyServer(string[] LocalProxyServerAddresses, string[] AllGameServerAddresses, string AdditionalProxyArguments)
 		{
 			string CommonProxyServerArgs = AdditionalProxyArguments;
-			CommonProxyServerArgs += " -NetDriverOverrides=/Script/MultiServerReplication.ProxyNetDriver";
+			CommonProxyServerArgs += " -ini:Engine:[ConsoleVariables]:net.proxy.Enabled=1";
 			CommonProxyServerArgs += NoTimeouts ? " -notimeouts" : "";
 			CommonProxyServerArgs += IsAttachingDebugger(ProcessLaunchType.ProxyServer) ? " -WaitForDebuggerNoBreak" : "";
 			CommonProxyServerArgs += " -port={ProxyServerPort}"; // will be Replaced() below.
@@ -565,6 +644,8 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 					.Replace("{ProxyId}", ProxyIdx.ToString(), StringComparison.OrdinalIgnoreCase)
 					.Replace("{ProxyServerPort}", ProxyServerPort.ToString(), StringComparison.OrdinalIgnoreCase);
 
+				ProxyServerArgs += $" -log={ProjectFullPath.GetFileNameWithoutAnyExtensions()}-Proxy-{ProxyIdx}.log";
+
 				string AppTitle = $"ProxyServer {ProxyIdx}";
 				ExecuteApp(ProcessLaunchType.ProxyServer, AppTitle, ProxyServerArgs);
 			}
@@ -587,7 +668,7 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 				Command: this,
 				RawProjectPath: ProjectPath,
 				DedicatedServer: LaunchType == ProcessLaunchType.Server || LaunchType == ProcessLaunchType.ProxyServer,
-				Client: LaunchType == ProcessLaunchType.DirectClient || LaunchType == ProcessLaunchType.ProxyClient || LaunchType == ProcessLaunchType.ProxyBot
+				Client: LaunchType == ProcessLaunchType.DirectClient || LaunchType == ProcessLaunchType.ProxyClient || LaunchType == ProcessLaunchType.BotClient
 			);
 
 			var DeployContexts = AutomationScripts.Project.CreateDeploymentContext(Params, Params.DedicatedServer);
@@ -614,8 +695,13 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 			Args += NoConsole ? " -nodebugoutput -noconsole" : " -log";
 			Args += NoNewConsole ? "" : " -newconsole ";
 
-			Args += String.Format(" -ConsoleTitle=\"{0} {1}\" -SessionName=\"{0} {1}\"", Params.ShortProjectName, AppTitle);
+			Args += String.Format(" -ConsoleTitle=\"{0} {1}\" -SessionName=\"{0} {1}\" ", Params.ShortProjectName, AppTitle);
 			Args += AdditionalArguments;
+			if (EnableStatsPort)
+			{
+				Args += $" -statsPort={NextStatsPort}";
+				NextStatsPort++;
+			}
 			Args = Args.Trim();
 
 			PushDir(Path.GetDirectoryName(App));
@@ -696,13 +782,34 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 		}
 
 		/// <summary>
+		/// Counts the number of servers specified in the passed-in string array. We account for port ranges.
+		/// </summary>
+		/// <param name="ServerAddresses">The server addresses (IpAddress:StartPort-EndPort)</param>
+		/// <returns>The number of servers specified (taking into account port ranges)</returns>
+		protected int CountServers(string[] ServerAddresses)
+		{
+			int TotalCount = 0;
+			foreach (string AddressToParse in ServerAddresses)
+			{
+				string BaseAddress;
+				int StartPort, EndPort;
+				ParseAddressAndPortRange(out BaseAddress, out StartPort, out EndPort, AddressToParse);
+
+				TotalCount += EndPort - StartPort + 1;
+			}
+
+			return TotalCount;
+		}
+
+		/// <summary>
 		/// Are we requesting a debugger be attached to this particular process?
 		/// </summary>
 		/// <param name="LaunchType">The type of process we plan to launch</param>
 		/// <returns>true if the commandlet parameters have specified we attach a debugger to this process</returns>
 		protected bool IsAttachingDebugger(ProcessLaunchType LaunchType)
 		{
-			return (AttachToServers && (LaunchType == ProcessLaunchType.Server || LaunchType == ProcessLaunchType.ProxyServer)) ||
+			return (AttachToServers && (LaunchType == ProcessLaunchType.Server)) ||
+				 (AttachToProxies && (LaunchType == ProcessLaunchType.ProxyServer)) ||
 				(AttachToClients && (LaunchType == ProcessLaunchType.DirectClient || LaunchType == ProcessLaunchType.ProxyClient));
 		}
 

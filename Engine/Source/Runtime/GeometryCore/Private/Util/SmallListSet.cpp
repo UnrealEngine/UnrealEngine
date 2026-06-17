@@ -568,8 +568,8 @@ void FSmallListSet::Serialize(FArchive& Ar, bool bCompactData, bool bUseCompress
 
 				if (BufferIndex > BufferNum)
 				{
-					UE_LOG(LogGeometry, Warning,
-					       TEXT("Encountered corrupted data when deserializing FSMallListSet; tried to read %llu values from buffer with %llu elements."),
+					UE_LOGF(LogGeometry, Warning,
+					       "Encountered corrupted data when deserializing FSMallListSet; tried to read %llu values from buffer with %llu elements.",
 					       BufferIndex - 1, BufferNum);
 					Ar.SetError();
 				}

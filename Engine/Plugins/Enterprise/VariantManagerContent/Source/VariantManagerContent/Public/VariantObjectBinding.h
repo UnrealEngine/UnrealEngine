@@ -37,6 +37,7 @@ public:
 
 	UE_API void AddFunctionCallers(const TArray<FFunctionCaller>& InFunctionCallers);
 	UE_API TArray<FFunctionCaller>& GetFunctionCallers();
+	UE_API const TArray<FFunctionCaller>& GetFunctionCallers() const;
 	UE_API void RemoveFunctionCallers(const TArray<FFunctionCaller*>& InFunctionCallers);
 	UE_API void ExecuteTargetFunction(FName FunctionName);
 	UE_API void ExecuteAllTargetFunctions();
@@ -57,8 +58,10 @@ private:
 	UPROPERTY()
 	mutable FSoftObjectPath ObjectPtr;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
-	mutable TLazyObjectPtr<UObject> LazyObjectPtr;
+	mutable TLazyObjectPtr<UObject> LazyObjectPtr_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY()
 	TArray<TObjectPtr<UPropertyValue>> CapturedProperties;

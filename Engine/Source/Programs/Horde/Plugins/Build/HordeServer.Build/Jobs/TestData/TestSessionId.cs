@@ -49,6 +49,11 @@ namespace HordeServer.Jobs.TestData
 
 		/// <inheritdoc/>
 		public override string ToString() => Id.ToString();
+
+		/// <summary>
+		/// The creation time of the id (derived from timestamp)
+		/// </summary>
+		public DateTime CreationTime => Id.CreationTime;
 	}
 
 	/// <summary>

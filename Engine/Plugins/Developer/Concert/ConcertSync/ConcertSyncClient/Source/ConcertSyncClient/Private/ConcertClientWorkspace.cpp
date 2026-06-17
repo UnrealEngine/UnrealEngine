@@ -537,7 +537,9 @@ void FConcertClientWorkspace::BindSession(const UE::ConcertSyncClient::FSessionB
 	// Create Package Manager
 	if (EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::EnablePackages))
 	{
-		PackageManager = MakeUnique<FConcertClientPackageManager>(LiveSession.ToSharedRef(), SessionBindArgs.Bridges.PackageBridge, FileSharingService);
+		PackageManager = MakeUnique<FConcertClientPackageManager>(
+			LiveSession.ToSharedRef(), SessionBindArgs.Bridges.PackageBridge, FileSharingService, OwnerSyncClient->GetConcertClient()->GetRole()
+			);
 	}
 
 	// Create Lock Manager
@@ -640,17 +642,12 @@ void FConcertClientWorkspace::LoadSessionData()
 	if (SessionData.SessionIdentifier != LiveSession->GetSession().GetSessionServerEndpointId())
 	{
 		SessionData.SessionIdentifier.Invalidate();
-		SessionData.PersistedFiles.Empty();
 	}
 }
 
 void FConcertClientWorkspace::SaveSessionData()
 {
 	SessionData.SessionIdentifier = LiveSession->GetSession().GetSessionServerEndpointId();
-	if (PackageManager)
-	{
-		SessionData.PersistedFiles = PackageManager->GetPersistedFiles();
-	}
 	
 	FString ClientWorkspaceDataPath = LiveSession->GetSession().GetSessionWorkingDirectory() / TEXT("WorkspaceData.json");
 	if (TUniquePtr<FArchive> FileWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*ClientWorkspaceDataPath)))
@@ -667,6 +664,19 @@ void FConcertClientWorkspace::HandleConnectionChanged(IConcertClientSession& InS
 
 	if (Status == EConcertConnectionStatus::Connected)
 	{
+		if (FileSharingService)
+		{
+			const FConcertSessionInfo& SessionInfo = InSession.GetSessionInfo();
+			FileSharingService->SetEnabled(SessionInfo.FileSharing.bFileShareEnabled);
+			if (SessionInfo.FileSharing.bFileShareEnabled)
+			{
+				FString WorkspacePath = SessionInfo.FileSharing.FileShareRoot / SessionInfo.SessionName / LiveSession->GetSession().GetSessionClientEndpointId().ToString();
+				FileSharingService->SetPath(WorkspacePath);
+			}
+
+			UE_LOGF(LogConcert, Display, "File sharing is %ls for session workspace.", FileSharingService->IsEnabled() ? TEXT("enabled") : TEXT("disabled") );
+		}
+		
 		bHasSyncedWorkspace = false;
 		bFinalizeWorkspaceSyncRequested = false;
 		InitialSyncSlowTask = MakeUnique<FScopedSlowTask>(1.0f, LOCTEXT("SynchronizingSession", "Synchronizing Session..."));
@@ -703,7 +713,7 @@ void FConcertClientWorkspace::HandleConnectionChanged(IConcertClientSession& InS
 		if (GEditor == nullptr)
 		{
 			const bool bLevelInstanceEditorWorldMode = UE::ConcertWorkspace::Private::LevelInstanceForceEditorWorldMode.IsEnabled();
-			UE_CLOG( !bLevelInstanceEditorWorldMode, LogConcert, Warning, TEXT("Level Instance Editor World Mode is off. Ensure LevelInstance.ForceEditorWorldMode=1 on startup. Non-editor world mode in -game may cause issues with transaction playback on Level Instance Actors. Forcing this mode to be ON.") );
+			UE_CLOGF( !bLevelInstanceEditorWorldMode, LogConcert, Warning, "Level Instance Editor World Mode is off. Ensure LevelInstance.ForceEditorWorldMode=1 on startup. Non-editor world mode in -game may cause issues with transaction playback on Level Instance Actors. Forcing this mode to be ON." );
 		}
 
 		UE::ConcertWorkspace::Private::LevelInstanceForceEditorWorldMode.SetValueOnce(true);
@@ -717,6 +727,15 @@ void FConcertClientWorkspace::HandleConnectionChanged(IConcertClientSession& InS
 		FConcertSlowTaskStackWorkaround::Get().PopTask(MoveTemp(InitialSyncSlowTask));
 		UE::ConcertWorkspace::Private::LevelInstanceForceEditorWorldMode.Reset();
 		UE::ConcertWorkspace::Private::EditorPaths.Reset();
+
+		if (FileSharingService && FileSharingService->IsEnabled())
+		{
+			IConcertClientRef ConcertClient = OwnerSyncClient->GetConcertClient();
+			if (ConcertClient->GetConfiguration()->ClientSettings.bCleanSessionFilesOnDisconnect)
+			{
+				FileSharingService->Delete(FileSharingService->GetPath());
+			}
+		}
 	}
 }
 
@@ -775,7 +794,7 @@ void FConcertClientWorkspace::SaveLiveTransactionsToPackage(const FName PackageN
 				}
 				else
 				{
-					UE_LOG(LogConcert, Warning, TEXT("Failed to save package '%s' when persiting sandbox state!"), *PackageNameStr);
+					UE_LOGF(LogConcert, Warning, "Failed to save package '%ls' when persiting sandbox state!", *PackageNameStr);
 				}
 			}
 		}
@@ -888,7 +907,6 @@ void FConcertClientWorkspace::OnEndFrame()
 		}
 		if (PackageManager)
 		{
-			PackageManager->SynchronizePersistedFiles(SessionData.PersistedFiles);
 			PackageManager->QueueDirtyPackagesForReload();
 			PackageManager->ApplyAllHeadPackageData();
 			PackageManager->SynchronizeInMemoryPackages();
@@ -1033,7 +1051,7 @@ void FConcertClientWorkspace::SetEndpoint(const FGuid& InEndpointId, const FConc
 	// Update this endpoint
 	if (!LiveSession->GetSessionDatabase().SetEndpoint(InEndpointId, InEndpointData))
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to set endpoint '%s' on live session '%s': %s"), *InEndpointId.ToString(), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to set endpoint '%ls' on live session '%ls': %ls", *InEndpointId.ToString(), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 	}
 }
 
@@ -1046,7 +1064,7 @@ void FConcertClientWorkspace::SetConnectionActivity(const FConcertSyncConnection
 	}
 	else
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to set connection activity '%s' on live session '%s': %s"), *LexToString(InConnectionActivity.ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to set connection activity '%ls' on live session '%ls': %ls", *LexToString(InConnectionActivity.ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 	}
 }
 
@@ -1059,7 +1077,7 @@ void FConcertClientWorkspace::SetLockActivity(const FConcertSyncLockActivity& In
 	}
 	else
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to set lock activity '%s' on live session '%s': %s"), *LexToString(InLockActivity.ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to set lock activity '%ls' on live session '%ls': %ls", *LexToString(InLockActivity.ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 	}
 }
 
@@ -1080,7 +1098,7 @@ void FConcertClientWorkspace::SetTransactionActivity(const FConcertSyncTransacti
 	}
 	else
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to set transaction activity '%s' on live session '%s': %s"), *LexToString(InTransactionActivity.ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to set transaction activity '%ls' on live session '%ls': %ls", *LexToString(InTransactionActivity.ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 	}
 }
 
@@ -1108,7 +1126,7 @@ void FConcertClientWorkspace::SetPackageActivity(const FConcertSyncPackageActivi
 		}
 		else
 		{
-			UE_LOG(LogConcert, Error, TEXT("Failed to set package activity '%s' on live session '%s': %s"), *LexToString(InPackageActivity.ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+			UE_LOGF(LogConcert, Error, "Failed to set package activity '%ls' on live session '%ls': %ls", *LexToString(InPackageActivity.ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 		}
 	};
 
@@ -1139,7 +1157,7 @@ void FConcertClientWorkspace::SetReplicationActivity(const FConcertSyncReplicati
 	}
 	else
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to set replication activity '%s' on live session '%s': %s"), *LexToString(InReplicationActivity.ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to set replication activity '%ls' on live session '%ls': %ls", *LexToString(InReplicationActivity.ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 	}
 }
 
@@ -1156,7 +1174,7 @@ void FConcertClientWorkspace::PostActivityUpdated(const FConcertSyncActivity& In
 			{
 				check(ActivitySummary.GetStruct()->IsChildOf(FConcertSyncActivitySummary::StaticStruct()));
 				const FConcertSyncActivitySummary* ActivitySummaryPtr = (FConcertSyncActivitySummary*)ActivitySummary.GetStructMemory();
-				UE_LOG(LogConcert, Display, TEXT("Synced activity '%s' produced by endpoint '%s': %s"), *LexToString(InActivity.ActivityId), *InActivity.EndpointId.ToString(), *ActivitySummaryPtr->ToDisplayText(FText::AsCultureInvariant(EndpointData.ClientInfo.DisplayName)).ToString());
+				UE_LOGF(LogConcert, Display, "Synced activity '%ls' produced by endpoint '%ls': %ls", *LexToString(InActivity.ActivityId), *InActivity.EndpointId.ToString(), *ActivitySummaryPtr->ToDisplayText(FText::AsCultureInvariant(EndpointData.ClientInfo.DisplayName)).ToString());
 				OnActivityAddedOrUpdatedDelegate.Broadcast(EndpointData.ClientInfo, Activity, ActivitySummary);
 			}
 		}

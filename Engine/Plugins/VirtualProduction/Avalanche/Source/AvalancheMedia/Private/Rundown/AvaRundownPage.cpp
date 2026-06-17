@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AvaScene.h"
 #include "AvaTransitionTree.h"
+#include "Behavior/IAvaTransitionBehavior.h"
 #include "Broadcast/AvaBroadcast.h"
 #include "IAvaMediaModule.h"
 #include "Playable/AvaPlayableRemoteControl.h"
@@ -198,12 +199,12 @@ bool FAvaRundownPage::UpdatePageSummary(const UAvaRundown* InRundown, const TArr
 		InitialDescription.Reserve(OrderedDescription.Num());
 
 		constexpr int32 FinishDescriptionWhenExceedLimit = 50;
-		int32 CurrentLenght = 0;
+		int32 CurrentLength = 0;
 		for (const TPair<int32, FText>& OrderedValue : OrderedDescription)
 		{
 			InitialDescription.Add(OrderedValue.Value);
-			CurrentLenght += OrderedValue.Value.ToString().Len();
-			if (CurrentLenght >= FinishDescriptionWhenExceedLimit)
+			CurrentLength += OrderedValue.Value.ToString().Len();
+			if (CurrentLength >= FinishDescriptionWhenExceedLimit)
 			{
 				InitialDescription.Add(LOCTEXT("EndOfDescription", "..."));
 				break;
@@ -224,10 +225,10 @@ bool FAvaRundownPage::UpdateTransitionLogic()
 	{
 		if (const IAvaSceneInterface* SceneInterface = FAvaRundownPageAssetUtils::GetSceneInterface(LoadedSourceAsset))
 		{
-			const UAvaTransitionTree* TransitionTree = FAvaRundownPageAssetUtils::FindTransitionTree(SceneInterface);
-			bHasTransitionLogic = TransitionTree ? TransitionTree->IsEnabled() : false;
-			TransitionLayerTag = FAvaRundownPageAssetUtils::GetTransitionLayerTag(TransitionTree);
-			TransitionMode = TransitionTree ? TransitionTree->GetInstancingMode() : EAvaTransitionInstancingMode::New;
+			const IAvaTransitionBehavior* TransitionBehavior = FAvaRundownPageAssetUtils::FindTransitionBehavior(SceneInterface);
+			bHasTransitionLogic = TransitionBehavior ? TransitionBehavior->IsEnabled() : false;
+			TransitionLayerTag = TransitionBehavior ? TransitionBehavior->GetTransitionLayer() : FAvaTagHandle();
+			TransitionMode = TransitionBehavior ? TransitionBehavior->GetInstancingMode() : EAvaTransitionInstancingMode::New;
 		}
 	}
 	return false;
@@ -563,7 +564,7 @@ bool FAvaRundownPage::UpdateAsset(const FSoftObjectPath& InAssetPath, bool bInRe
 {
 	if (IsComboTemplate())
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("Can't update asset on a combo page directly."));
+		UE_LOGF(LogAvaRundown, Error, "Can't update asset on a combo page directly.");
 		return false;
 	}
 	
@@ -639,7 +640,7 @@ void FAvaRundownPage::SetChannelName(FName InChannelName)
 	OutputChannel = UAvaBroadcast::Get().GetChannelIndex(InChannelName);
 	if (OutputChannel == INDEX_NONE)
 	{
-		UE_LOG(LogAvaBroadcast, Error, TEXT("Channel %s was not found in broadcast channels, using %s instead."),
+		UE_LOGF(LogAvaBroadcast, Error, "Channel %ls was not found in broadcast channels, using %ls instead.",
 			*InChannelName.ToString(), *UAvaBroadcast::Get().GetChannelName(0).ToString());
 		OutputChannel = 0;
 	}
@@ -888,13 +889,13 @@ const FAvaRundownPage& FAvaRundownPage::GetTemplate(const UAvaRundown* InRundown
 				return OtherTemplate;
 			}
 			
-			UE_LOG(LogAvaRundown, Error,
-				TEXT("Internal error while accessing page %d's template (%d index %d): reference to template Id %d is not valid."),
+			UE_LOGF(LogAvaRundown, Error,
+				"Internal error while accessing page %d's template (%d index %d): reference to template Id %d is not valid.",
 				GetPageId(), Template.GetPageId(), InIndex, Template.CombinedTemplateIds[InIndex]);
 		}
 		
-		UE_LOG(LogAvaRundown, Error,
-			TEXT("Internal error while accessing page %d's template (%d): specified index %d is not valid."),
+		UE_LOGF(LogAvaRundown, Error,
+			"Internal error while accessing page %d's template (%d): specified index %d is not valid.",
 			GetPageId(), Template.GetPageId(), InIndex);
 	}
 	
@@ -912,8 +913,8 @@ const FAvaRundownPage& FAvaRundownPage::ResolveTemplate(const UAvaRundown* InRun
 	{
 		if (InRundown->GetTemplatePages().PageIndices.Contains(GetPageId()))
 		{
-			UE_LOG(LogAvaRundown, Warning,
-				TEXT("PageId %d is in the template list but has \"IsTemplate\" flag to false."), GetPageId());
+			UE_LOGF(LogAvaRundown, Warning,
+				"PageId %d is in the template list but has \"IsTemplate\" flag to false.", GetPageId());
 
 			// We're obviously a template, but there's been a mix-up...
 			return *this;
@@ -926,8 +927,8 @@ const FAvaRundownPage& FAvaRundownPage::ResolveTemplate(const UAvaRundown* InRun
 				return InRundown->GetTemplatePages().Pages[*TemplateIdxPtr];
 			}
 			
-			UE_LOG(LogAvaRundown, Error,
-				TEXT("PageId [%d] is an instanced page, has template id [%d], but that template doesn't exist."),
+			UE_LOGF(LogAvaRundown, Error,
+				"PageId [%d] is an instanced page, has template id [%d], but that template doesn't exist.",
 				GetPageId(), GetTemplateId());
 		}
 	}

@@ -73,7 +73,7 @@ void ISoundParameterControllerInterface::SetTriggerParameter(FName InName)
 					TArray<FAudioParameter> TempParam = { Param };
 					if (!Transmitter->SetParameters(MoveTemp(TempParam)))
 					{
-						UE_LOG(LogAudio, Warning, TEXT("Failed to execute trigger parameter '%s'"), *ParamName.ToString());
+						UE_LOGF(LogAudio, Warning, "Failed to execute trigger parameter '%ls'", *ParamName.ToString());
 					}
 				}
 			}, GET_STATID(STAT_AudioExecuteTriggerParameter));

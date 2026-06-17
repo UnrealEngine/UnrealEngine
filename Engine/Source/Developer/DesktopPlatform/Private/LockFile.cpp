@@ -21,6 +21,8 @@
 #if PLATFORM_UNIX || PLATFORM_MAC
 #	include <sys/file.h>
 #	include <sys/sem.h>
+#	include <sys/stat.h>
+#	include <unistd.h>
 #endif
 
 bool

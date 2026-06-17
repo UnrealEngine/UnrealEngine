@@ -45,18 +45,18 @@ namespace Audio {
 	}
 
 	// Indicates a platform-specific format
-	inline FName NAME_PLATFORM_SPECIFIC(TEXT("PLATFORM_SPECIFIC"));
-	inline FName NAME_PROJECT_DEFINED(TEXT("PROJECT_DEFINED"));
+	inline FName NAME_PLATFORM_SPECIFIC("PLATFORM_SPECIFIC");
+	inline FName NAME_PROJECT_DEFINED("PROJECT_DEFINED");
 
 	// Supported on all platforms:
-	inline FName NAME_BINKA(TEXT("BINKA"));
-	inline FName NAME_ADPCM(TEXT("ADPCM"));
-	inline FName NAME_PCM(TEXT("PCM"));
-	inline FName NAME_OPUS(TEXT("OPUS"));
-	inline FName NAME_RADA(TEXT("RADA"));
+	inline FName NAME_BINKA("BINKA");
+	inline FName NAME_ADPCM("ADPCM");
+	inline FName NAME_PCM("PCM");
+	inline FName NAME_OPUS("OPUS");
+	inline FName NAME_RADA("RADA");
 
 	// Not yet supported on all platforms as a selectable option so is included under "platform specific" enumeration for now. 
-	inline FName NAME_OGG(TEXT("OGG"));
+	inline FName NAME_OGG("OGG");
 }
 
 struct FAudioPlatformSettings

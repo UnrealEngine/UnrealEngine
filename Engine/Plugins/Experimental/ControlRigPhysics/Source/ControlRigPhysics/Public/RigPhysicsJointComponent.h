@@ -5,14 +5,18 @@
 #include "RigPhysicsData.h"
 #include "RigPhysicsBodyComponent.h"
 
-#include "PhysicsControlData.h"
-
-#include "Rigs/RigPhysics.h"
-#include "Rigs/RigHierarchyDefines.h"
-
 #include "RigPhysicsJointComponent.generated.h"
 
 #define UE_API CONTROLRIGPHYSICS_API
+
+enum class ERigPhysicsJointComponentDirtyFlags : uint8
+{
+	None  = 0,
+	Joint = 1 << 0,
+	Drive = 1 << 1,
+	All   = Joint | Drive
+};
+ENUM_CLASS_FLAGS(ERigPhysicsJointComponentDirtyFlags);
 
 USTRUCT(BlueprintType)
 struct FRigPhysicsJointComponent : public FRigBaseComponent
@@ -31,11 +35,13 @@ public:
 	}
 
 	// The parent body of the joint. If unset, then the system will try to find a suitable body by
-	// looking for a parent that contains a body that is in the same solver as the child body.
+	// looking for a parent/grandparent of the owner etc that contains a body that is in the same
+	// solver as the child body.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)
 	FRigComponentKey ParentBodyComponentKey;
 
 	// The child body of the joint. If unset, then the system will try to find a suitable body
+	// amongst the body components under owner.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)
 	FRigComponentKey ChildBodyComponentKey;
 
@@ -46,6 +52,9 @@ public:
 	// Optional motor/drive associated with the physics joint
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Physics, meta = (ShowOnlyInnerProperties))
 	FRigPhysicsDriveData DriveData;
+
+	// Flags indicating what has been changed and needs to be set in the physics representation
+	mutable ERigPhysicsJointComponentDirtyFlags DirtyFlags = ERigPhysicsJointComponentDirtyFlags::All;
 
 	UE_API virtual void Save(FArchive& Ar) override;
 	UE_API virtual void Load(FArchive& Ar) override;

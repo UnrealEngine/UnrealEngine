@@ -47,6 +47,7 @@ public:
 	/** Return the first available control rig */
 	UE_API UControlRig* GetFirstAvailableControlRig() const;
 
+	UFUNCTION(BlueprintPure, Category = "Animation|ControlRigLayer")
 	UE_API virtual UAnimInstance* GetSourceAnimInstance() override;
 	UE_API virtual void SetSourceAnimInstance(UAnimInstance* SourceAnimInstance) override;
 	virtual bool DoesSupportDifferentSourceAnimInstance() const override { return true; }

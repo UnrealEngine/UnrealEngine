@@ -4,7 +4,7 @@
 
 #include "RigVMCore/RigVMExternalVariable.h"
 #include "RigVMModel/RigVMNode.h"
-#include "RigVMModel/RigVMVariableDescription.h"
+#include "RigVMCore/RigVMVariableDescription.h"
 #include "RigVMVariableNode.generated.h"
 
 #define UE_API RIGVMDEVELOPER_API
@@ -48,6 +48,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMVariableNode)
 	UE_API bool IsInputArgument() const;
 
+	// Returns true if this variable is related to an input variable
+	UFUNCTION(BlueprintCallable, Category = RigVMVariableNode)
+	UE_API bool IsInputVariable() const;
+
 	// Returns the C++ data type of the variable
 	UFUNCTION(BlueprintCallable, Category = RigVMVariableNode)
 	UE_API FString GetCPPType() const;
@@ -66,7 +70,9 @@ public:
 
 	// Override of node title
 	virtual FLinearColor GetNodeColor() const override { return FLinearColor::Blue; }
+	
 	virtual bool IsDefinedAsVarying() const override { return true; }
+	UE_API virtual bool IsPure() const override;
 
 	// Get the variable name pin
 	UE_API URigVMPin* GetVariableNamePin() const;
@@ -76,8 +82,14 @@ public:
 
 	// Get the subtitle of the node
 	virtual FString GetNodeSubTitle() const override;
+	
+	// Get variable Guid
+	FGuid GetVariableGuid() const { return VariableGuid; }
 
 private:
+	
+	UPROPERTY()
+	FGuid VariableGuid;
 
 	static const inline TCHAR* VariableName = TEXT("Variable");
 	static const inline TCHAR* ValueName = TEXT("Value");

@@ -81,7 +81,20 @@ struct FPCGStaticMeshSpawnerContext : public FPCGContext
 	TArray<FPCGSoftISMComponentDescriptor> OverriddenDescriptors;
 
 	// Keeping track of all touched resources to allow for correct cleanup on abort
-	TArray<TWeakObjectPtr<UPCGManagedISMComponent>> TouchedResources;
+	TSet<TWeakObjectPtr<UPCGManagedISMComponent>> TouchedResources;
+	
+	// struct use to maintain the used resources and if those resources have been merged with another spawner
+	struct FResourceReuseInfo
+	{
+		bool bMergedResources = false;
+		TSet<TWeakObjectPtr<UPCGManagedISMComponent>> Resources;
+	};
+	
+	// information about all the resources used by this spawner for this execution
+	FResourceReuseInfo UsedResources;
+
+	// information about all the resources used per input (data crc) by this spawner for this execution
+	TMap<uint32, FResourceReuseInfo> DataCrcToUsedResources;
 
 	UE_API void ResetInputIterationData();
 };

@@ -14,6 +14,7 @@
 #include "EvaluationVM/EvaluationVM.h"
 #include "Factory/AnimGraphFactory.h"
 #include "Traits/SynchronizeUsingGroupsTraitData.h"
+#include "UAF/UAFAssetFactory.h"
 
 namespace UE::UAF
 {
@@ -35,14 +36,14 @@ namespace UE::UAF
 		TTraitBinding<IBlendStack> BlendStackBinding;
 		if (!Binding.GetStackInterface(BlendStackBinding))
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FPoseSearchResultEmulatorTrait::PreUpdate, missing IBlendStack"));
+			UE_LOGF(LogPoseSearch, Error, "FPoseSearchResultEmulatorTrait::PreUpdate, missing IBlendStack");
 			return;
 		}
 
 		TTraitBinding<ITimeline> TimelineTrait;
 		if (!Binding.GetStackInterface(TimelineTrait))
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FPoseSearchResultEmulatorTrait::PreUpdate, missing ITimeline"));
+			UE_LOGF(LogPoseSearch, Error, "FPoseSearchResultEmulatorTrait::PreUpdate, missing ITimeline");
 			return;
 		}
 
@@ -83,22 +84,25 @@ namespace UE::UAF
 			if (bHasValidActiveGraph)
 			{
 				CurrentAnim = ActiveGraphRequest->FactoryObject;
-				const FTimelineState TimelineState = TimelineTrait.GetState(Context);
-				float TimelinePosition = TimelineState.GetPosition();
-
-				const bool bCurrentAnimIsBlendSpace = CurrentAnim->IsA<UBlendSpace>();
-				if (bCurrentAnimIsBlendSpace)
+				FTimelineState TimelineState;
+				if(TimelineTrait.GetState(Context, TimelineState))
 				{
-					// Convert to normalized time.
-					const float TimelineDuration = TimelineState.GetDuration();
-					if (TimelineDuration > 0.0f)
-					{
-						// NOTE: This doesn't work because AnimNext normalized time does not match database indexing normalized time.
-						TimelinePosition /= TimelineState.GetDuration();
-					}
-				}
+					float TimelinePosition = TimelineState.GetPosition();
 
-				TimeDelta = FMath::Abs(TimelinePosition - SelectedTime);
+					const bool bCurrentAnimIsBlendSpace = CurrentAnim->IsA<UBlendSpace>();
+					if (bCurrentAnimIsBlendSpace)
+					{
+						// Convert to normalized time.
+						const float TimelineDuration = TimelineState.GetDuration();
+						if (TimelineDuration > 0.0f)
+						{
+							// NOTE: This doesn't work because AnimNext normalized time does not match database indexing normalized time.
+							TimelinePosition /= TimelineState.GetDuration();
+						}
+					}
+
+					TimeDelta = FMath::Abs(TimelinePosition - SelectedTime);
+				}
 			}
 
 			const float MaxTimeDeltaAllowed = SharedData->GetMaxTimeDeltaAllowed(Binding);
@@ -109,37 +113,54 @@ namespace UE::UAF
 
 			if (bDoBlend && AnimationAsset)
 			{
-				FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForClass(AnimationAsset->GetClass());
+				TInstancedStruct<FUAFGraphFactoryAsset> AssetHandle = FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFGraphFactoryAsset>(AnimationAsset);
+				FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForAsset(AssetHandle);
 				if (bIsBlendSpace)
 				{
-					FBlendSpacePlayerData BlendSpacePlayer;
-					BlendSpacePlayer.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
-					BlendSpacePlayer.XAxisSamplePoint = XAxisSamplePoint;
-					BlendSpacePlayer.YAxisSamplePoint = YAxisSamplePoint;
-					BlendSpacePlayer.PlayRate = WantedPlayRate;
-					BlendSpacePlayer.StartPosition =  SelectedTime;
-					BlendSpacePlayer.bLoop = bLoop;
-					FactoryParams.PushPublicTrait(BlendSpacePlayer);
+					FactoryParams.AddTraitStruct<FSynchronizeUsingGroupsData>(ETraitVariableMapping::All, 0);
+					FactoryParams.AddTraitStruct<FBlendSpacePlayerData>(ETraitVariableMapping::All, 0);
 
-					FSynchronizeUsingGroupsData SynchronizeUsingGroups;
-					// Tell blendspace samples to synchronize among themselves, but not with anything else.
-					SynchronizeUsingGroups.GroupName = NAME_None;
-					SynchronizeUsingGroups.GroupRole = EAnimGroupSynchronizationRole::AlwaysFollower;
-					SynchronizeUsingGroups.SyncMode = EAnimGroupSynchronizationMode::SynchronizeUsingUniqueGroupName;
-					SynchronizeUsingGroups.bMatchSyncPoint = true;
-					FactoryParams.PushPublicTrait(SynchronizeUsingGroups);
+					const EAnimAssetLoopMode LoopMode = bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
+
+					FactoryParams.AddInitializeTask([XAxisSamplePoint, YAxisSamplePoint, AnimationAsset, WantedPlayRate, SelectedTime, LoopMode](const FInstanceTaskContext& InInstance)
+					{
+						InInstance.AccessVariablesStruct<FSynchronizeUsingGroupsData>([](FSynchronizeUsingGroupsData& SynchronizeUsingGroups)
+						{
+							// Tell blendspace samples to synchronize among themselves, but not with anything else.
+							SynchronizeUsingGroups.GroupName = NAME_None;
+							SynchronizeUsingGroups.GroupRole = EAnimGroupSynchronizationRole::AlwaysFollower;
+							SynchronizeUsingGroups.SyncMode = EAnimGroupSynchronizationMode::SynchronizeUsingUniqueGroupName;
+							SynchronizeUsingGroups.bMatchSyncPoint = true;
+						});
+
+						InInstance.AccessVariablesStruct<FBlendSpacePlayerData>([AnimationAsset, XAxisSamplePoint, YAxisSamplePoint, WantedPlayRate, SelectedTime, LoopMode](FBlendSpacePlayerData& BlendSpacePlayer)
+						{
+							BlendSpacePlayer.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
+							BlendSpacePlayer.XAxisSamplePoint = XAxisSamplePoint;
+							BlendSpacePlayer.YAxisSamplePoint = YAxisSamplePoint;
+							BlendSpacePlayer.PlayRate = WantedPlayRate;
+							BlendSpacePlayer.StartPosition =  SelectedTime;
+							BlendSpacePlayer.LoopMode = LoopMode;
+						});
+					});
 				}
 				else
 				{
-					FSequencePlayerData AnimSequencePlayer;
-					AnimSequencePlayer.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
-					AnimSequencePlayer.PlayRate = WantedPlayRate;
-					AnimSequencePlayer.StartPosition =  SelectedTime;
-					AnimSequencePlayer.bLoop = bLoop;
-					FactoryParams.PushPublicTrait(AnimSequencePlayer);
+					const EAnimAssetLoopMode LoopMode = bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
+	
+					FactoryParams.AddInitializeTask([SelectedTime, LoopMode, AnimationAsset, WantedPlayRate](const FInstanceTaskContext& InInstance)
+					{
+						InInstance.AccessVariablesStruct<FSequencePlayerData>([SelectedTime, LoopMode, AnimationAsset, WantedPlayRate](FSequencePlayerData& AnimSequencePlayer)
+						{
+							AnimSequencePlayer.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
+							AnimSequencePlayer.PlayRate = WantedPlayRate;
+							AnimSequencePlayer.StartPosition = SelectedTime;
+							AnimSequencePlayer.LoopMode = LoopMode;
+						});
+					});
 				}
 
-				const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, AnimationAsset, FactoryParams);
+				const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, AssetHandle, FactoryParams);
 				if (AnimationGraph != nullptr)
 				{
 					IBlendStack::FGraphRequest NewGraphRequest;
@@ -193,10 +214,16 @@ void FAnimNextPoseSearchResultEmulatorTask::Execute(UE::UAF::FEvaluationVM& VM) 
 {
 	using namespace UE::UAF;
 
+	if (VM.GetActiveNamedSet())
+	{
+		// TODO: Implement with new attribute runtime
+		return;
+	}
+
 	const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
 	if (!RootMotionProvider)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FAnimNextPoseSearchResultEmulatorTask::Execute, missing RootMotionProvider"));
+		UE_LOGF(LogPoseSearch, Error, "FAnimNextPoseSearchResultEmulatorTask::Execute, missing RootMotionProvider");
 		return;
 	}
 

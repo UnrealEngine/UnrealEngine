@@ -7,9 +7,11 @@ import { projectStore } from 'horde/backend/ProjectStore';
 import backend from 'horde/backend';
 import { GetArtifactResponse } from 'horde/backend/Api';
 import { EventEntry } from './testEventsModel';
+import { IPhaseFilter } from './testAutomationCommon';
 
-const defaultQueryWeeks = 2;
+export const defaultQueryWeeks = 2;
 const filterRefreshMS = 200;
+export const consecutivePassesThreshold = 4;
 
 type StreamId = string;
 type TestId = string;
@@ -18,6 +20,9 @@ type TagId = string;
 type TestSessionId = string;
 type TestDataId = string;
 type PhaseKey = string;
+type TestRecipeId = string;
+type ErrorFingerprintId = string;
+type WorkflowId = string;
 
 // TestData Version registration
 export interface TestVersionFetcher {
@@ -34,10 +39,19 @@ export interface TestVersionFetcher {
     fetchTestData(testDataId: TestDataId): Promise<TestSessionDetails | undefined>;
 
     /// fetch test phase sessions and populate test status phase session
-    fetchPhaseSessions(streamRef: TestStreamRef, status: TestMetaStatus, phaseKey: string, weeks: number): Promise<boolean>;
+    fetchPhaseSessions(streamRef: TestStreamRef, status: TestMetaStatus, phaseKeys: string[], weeks: number): Promise<boolean>;
+
+    /// fetch test phases and populate test status phase
+    fetchTestPhases(status: TestMetaStatus, phaseKeys?: string[]): Promise<void>;
 
     /// fetch test data information from job and step id
     fetchJobStepTestData(jobId: string, stepId: string): Promise<JobStepTestDataItem[] | undefined>;
+
+    /// fetch test recipes and attached them to their associated test
+    fetchTestRecipes(testRef: TestNameRef, recipeIds: TestRecipeId[]): Promise<void>;
+
+    /// fetch test audits associated with a list of tests
+    fetchTestAudit(testRefs: TestNameRef[], auditMap: Map<TestNameRef, TestAuditRecords>, weeks?: number): Promise<void>;
 
 }
 
@@ -86,7 +100,8 @@ export class PhaseSessionResult {
     jobId?: string;
     stepId?: string;
     hasWarning?: boolean;
-    errorFingerprint?: string;
+    errorFingerprint?: ErrorFingerprintId;
+    tagIds?: TagId[];
 }
 
 export class TestSessionResult {
@@ -128,6 +143,9 @@ export class TestSessionResult {
     jobId?: string;
     stepId?: string;
     testDataId?: string;
+    tagIds?: TagId[];
+    recipeId?: TestRecipeId;
+    errorFingerprints?: Map<ErrorFingerprintId, PhaseKey[]>;
 
     private _artifactFactory?: ArtifactFactory;
 }
@@ -160,7 +178,13 @@ export class TestSessionStatus {
 
     sortSessions() {
         /// sort session history by commit order descending
-        this.history.sort((a, b) => b.commitOrder - a.commitOrder);
+        this.history.sort((a, b) => {
+            if (b.commitOrder !== a.commitOrder) {
+                return b.commitOrder - a.commitOrder;
+            }
+            // if commitOrder is equal, sort by date descending
+            return b.start.getTime() - a.start.getTime();
+        });
     }
 
     addPhaseSession(phaseKey: PhaseKey, session: PhaseSessionResult) {
@@ -178,8 +202,19 @@ export class TestSessionStatus {
     }
 
     sortPhaseSessions(phaseId: string) {
-        /// sort phase session history by commit order descending
-        this.phaseHistories.get(phaseId)?.sort((a, b) => b.commitOrder - a.commitOrder);
+        /// sort phase session history by commit order descending, then by date descending
+        this.phaseHistories.get(phaseId)?.sort((a, b) => {
+            if (b.commitOrder !== a.commitOrder) {
+                return b.commitOrder - a.commitOrder;
+            }
+            // if commitOrder is equal, sort by date descending
+            return b.start.getTime() - a.start.getTime();
+        });
+    }
+
+    includeTags(tags: TestTagRef[]): boolean {
+        const sessionTagIds = this.getLastSession()?.tagIds;
+        return !!sessionTagIds && tags.some(tag => sessionTagIds.some(tagId => tag.id === tagId));
     }
 
     history: TestSessionResult[];
@@ -196,6 +231,7 @@ type TestDataState = {
     tests?: string[];
     tags?: string[];
     metadata?: MetadataFilter;
+    testmeta?: MetadataFilter;
     weeks?: number;
 }
 
@@ -231,10 +267,20 @@ export class TestPhaseRef {
         return toMatch.charAt(0) === '@'? this.lowerName === toMatch.substring(1) : this.lowerName.includes(toMatch);
     }
 
+    updateTags(tags: TestTagRef[]) {
+        const newTags = new Set<TestTagRef>(tags);
+        this.tagRefs = this.tagRefs? this.tagRefs.union(newTags) : newTags;
+    }
+
+    includesTags(toMatch: string[]): boolean {
+        return toMatch.every(tag => this.tagRefs?.values().some(r => r.isMatch(tag)));
+    }
+
     id: string;
     name: string;
     key: string;
     version: number;
+    tagRefs?: Set<TestTagRef>;
 
     private lowerName: string;
 }
@@ -247,13 +293,29 @@ export class DeviceRef {
         this.metadata = metadata ?? {};
     }
 
-    name: MetaId;
+    isSame(other: DeviceRef): boolean {
+
+        if (this.name === other.name)
+        {
+            const metaKeys = new Set(Object.keys(this.metadata));
+            const otherMetaKeys = new Set(Object.keys(other.metadata));
+            if (metaKeys.size === otherMetaKeys.size && metaKeys.difference(otherMetaKeys).size === 0) {
+                const metaValues = new Set(Object.values(this.metadata));
+                const otherMetaValues = new Set(Object.values(other.metadata));
+                return metaValues.difference(otherMetaValues).size === 0;
+            }
+        }
+
+        return false;
+    }
+
+    name: string;
     version: number;
     logPath?: string;
     metadata: Metadata;
 }
 
-export abstract class TestPhaseStatus {
+export abstract class TestPhaseStatus implements IPhaseFilter {
     constructor (key: string, name: string, start: Date, duration: number, devices: DeviceRef[], outcome: TestPhaseOutcome, sessionDetails: TestSessionDetails) {
         this.key = key;
         this._name = name;
@@ -269,8 +331,12 @@ export abstract class TestPhaseStatus {
         this.session = phaseSessions?.find(s => s.sessionId === this.testSession!.id);
     }
 
-    isMatch(names: string[], outcomes?: Set<TestPhaseOutcome>) {
-        if (!!outcomes && !outcomes.has(this.outcome)) return false;
+    isMatch(names: string[], outcomes?: Set<TestPhaseOutcome>, tags?: string[]) {
+        if (!!outcomes && !outcomes.has(this.outcome)
+            && (!outcomes.has(TestPhaseOutcome.Warning) || this.outcome !== TestPhaseOutcome.Success || !this.hasWarning)) /** allow filtering of success but with warning */
+                return false;
+        const lowerTags = this.tags?.map(t => t.toLowerCase());
+        if (!!tags && (!lowerTags || !lowerTags.some((t) => tags.includes(t)))) return false;
         if (names.length === 0) return true;
 
         const lowerName = this.name.toLowerCase();
@@ -318,6 +384,8 @@ export abstract class TestPhaseStatus {
     session?: PhaseSessionResult;
     componentRef?: any;
     hasWarning?: boolean;
+    tags?: string[];
+    errorFingerprint?: string;
 
     private _name: string;
     private _start: Date;
@@ -338,6 +406,7 @@ export class TestSessionDetails {
         this.stepId = stepId;
         this.devices = new Map();
         this.phases = [];
+        makeObservable(this);
     }
 
     get start() {
@@ -395,8 +464,12 @@ export class TestSessionDetails {
     
     test?: TestNameRef;
     meta?: MetadataRef;
-    session?: TestSessionResult;
+    tags?: string[];
     preflightCommitId?: string;
+    commandline?: string;
+
+    @observable
+    session?: TestSessionResult;
 
     private _start: Date;
     private _duration: number;
@@ -427,7 +500,32 @@ export class TestNameRef {
     }
 
     includesTags(toMatch: string[]): boolean {
-        return toMatch.every(tag => this.tagRefs?.values().some(r => r.isMatch(tag)));
+        return toMatch.some(tag => this.tagRefs?.values().some(r => r.isMatch(tag)));
+    }
+
+    isMetaMatch(metaFilter: MetadataFilter): boolean {
+        // match test metadata (not session metadata)
+        for (const [key, values] of metaFilter.entries()) {
+            const thisValue = this[key];
+            if (!thisValue) {
+                // missing key
+                return false;
+            }
+            const toValidate = values.some((v) => v.indexOf('+') > -1) ? [thisValue.toLowerCase()] : thisValue.split('+').map((v) => v.toLowerCase());
+            if (!toValidate.some((v) => values.includes(v))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    updateRecipes(recipes: TestRecipeRef[]) {
+        const newRecipes = new Set<TestRecipeRef>(recipes);
+        this.recipeRefs = this.recipeRefs? this.recipeRefs.union(newRecipes) : newRecipes;
+    }
+
+    getRecipe(recipeId: TestRecipeId) {
+        return this.recipeRefs?.keys().find(r => r.id === recipeId);
     }
 
     id: TestId;
@@ -436,6 +534,11 @@ export class TestNameRef {
     version: number;
     tagRefs?: Set<TestTagRef>;
     phases?: Map<PhaseKey, TestPhaseRef>;
+    team?: string;
+    harness?: string;
+    profile?: string;
+    intent?: string;
+    recipeRefs?: Set<TestRecipeRef>;
 
     private lowerKey: string;
     private lowerName: string;
@@ -480,7 +583,10 @@ export class MetadataRef {
         return this.orderedKeys.filter((k) => commonKeys.includes(k)).map((k) => this.entries[k]!).filter((v) => !MetadataRef.valuesToIgnore.has(v));
     }
 
-    isMatch(metaFilter: MetadataFilter): boolean {
+    isMatch(metaFilter: MetadataFilter, extact?: boolean): boolean {
+        if (extact && Object.keys(this.entries).length !== metaFilter.size) {
+            return false;
+        }
         for (const [key, values] of metaFilter.entries()) {
             const thisValue = this.entries[key];
             if (!thisValue) {
@@ -488,7 +594,7 @@ export class MetadataRef {
                 return false;
             }
             const toValidate = values.some((v) => v.indexOf('+') > -1) ? [thisValue] : thisValue.split('+');
-            if (!toValidate.some((v) => values.includes(v))) {
+            if (!toValidate.some((v) => values.includes(v)) || (extact && values.length  !== toValidate.length)) {
                 return false;
             }
         }
@@ -505,7 +611,7 @@ export class MetadataRef {
     orderedKeys: string[];
     orderedValues: string[];
 
-    private static keysOrderPriority = ["Project", "BuildTarget", "Platform"]; // Should those be set from a config?
+    private static keysOrderPriority = ["Project", "Platform", "BuildTarget"]; // Should those be set from a config?
     private static valuesToIgnore = new Set(["default", "Default"]);
 
     static identifyCommonKeys(items: MetadataRef[]): string[] {
@@ -523,6 +629,104 @@ export class MetadataRef {
         }
         return Array.from(commonKeys);
     }
+}
+
+export class TestRecipeRef {
+    constructor(id: string, streamId: string, jobTemplateId: string, jobStep: string, nodeClass: string, testVersion: string, timeoutMinutes: number, version: number) {
+        this.id = id;
+        this.streamId = streamId;
+        this.jobTemplateId = jobTemplateId;
+        this.jobStep = jobStep;
+        this.nodeClass = nodeClass;
+        this.testVersion = testVersion;
+        this.timeoutMinutes = timeoutMinutes;
+        this.version = version;
+    }
+
+    isMatch(recipeId: string) {
+        return this.id === recipeId;
+    }
+
+    includeParams(paramKeys: string[]) {
+        return paramKeys.some(key => this.params?.has(key));
+    }
+
+    isParamValueMatch(key: string, value: any) {
+        return !!this.params && this.params.get(key) === value;
+    }
+
+    id: TestRecipeId;
+    version: number;
+    streamId: StreamId;
+    jobTemplateId: string;
+    jobStep: string;
+    nodeClass: string;
+    testVersion: string;
+    timeoutMinutes: number;
+
+    test?: TestNameRef;
+    workflowId?: string;
+    params?: Map<string, any>
+}
+
+export class TestAudit {
+    constructor(testId: string, userId: string, userInputDate: Date, enableSchedule: boolean) {
+        this.testId = testId;
+        this.userId = userId;
+        this.userInputDate = userInputDate;
+        this.enableSchedule = enableSchedule;
+    }
+
+    clone(): TestAudit {
+        return {
+            ...this,
+            customers: this.customers?.slice(),
+            notifications: this.notifications? new Map(this.notifications.entries()) : undefined
+        };
+    }
+
+    testId: TestId;
+    userId: string;
+    userInputDate: Date;
+    enableSchedule: boolean;
+    lastAuditDate?: Date;
+    isUnderAudit?: boolean;
+    owner?: string;
+    customers?: string[];
+    notifications?: Map<StreamId, WorkflowId>;
+    team?: string;
+    harness?: string;
+    intent?: string;
+    profile?: string;
+    notes?: string;
+}
+
+export abstract class TestAuditRecords {
+    constructor(test: TestNameRef) {
+        this.history = [];
+        this.test = test;
+    }
+
+    getLatest() {
+        if (!this.history.length) {
+            return;
+        }
+
+        return this.history[0];
+    }
+
+    appendRecord(audit: TestAudit) {
+        this.history.push(audit);
+    }
+
+    sortRecords() {
+        this.history.sort((a, b) => b.userInputDate.getTime() - a.userInputDate.getTime());
+    }
+
+    abstract post(entry: TestAudit): Promise<boolean>;
+
+    test: TestNameRef;
+    history: TestAudit[];
 }
 
 export class TestMetaStatus {
@@ -663,11 +867,26 @@ export class TestStreamRef {
         this.testNames = new Set();
         this.metadataMap = new Map();
         this.tagNames = new Set();
+        this.testmetaMap = new Map([
+            ['team', new Set()],
+            ['profile', new Set()],
+            ['harness', new Set()]
+        ]);
     }
 
     addTest(item: TestNameRef) {
         this.tests.push(item);
         this.testNames.add(item.name);
+        // test metadata
+        if (item.team) {
+            this.testmetaMap.get('team')!.add(item.team);
+        }
+        if (item.harness) {
+            this.testmetaMap.get('harness')!.add(item.harness);
+        }
+        if (item.profile) {
+            this.testmetaMap.get('profile')!.add(item.profile);
+        }
     }
 
     addMetadata(item: MetadataRef) {
@@ -699,18 +918,28 @@ export class TestStreamRef {
         return this.metadataMap.get(key)?.keys().toArray();
     }
 
+    getAllTestMetaKeys(): string[] {
+        return this.testmetaMap.keys().toArray();
+    }
+
+    getAllTestMetaValues(key: string): string[] | undefined {
+        return this.testmetaMap.get(key)?.keys().toArray();
+    }
+
     getAllTagNames(): string[] {
         return  this.tagNames.keys().toArray();
     }
 
-    getMatchingTests(toMatchNames?: string[], toMatchTags?: string[]): Set<TestNameRef> {
+    getMatchingTests(toMatchNames?: string[], toMatchTags?: string[], toMatchMeta?: MetadataFilter): Set<TestNameRef> {
         const lowerToMatchNames = toMatchNames?.map((i) => i.toLowerCase());
         const lowerToMatchTags = toMatchTags?.map((i) => i.toLowerCase());
+        const lowerToMatchMeta = toMatchMeta? new Map(toMatchMeta.entries().map(([key, values]) => [key, values.map((v) => v.toLowerCase())])) : undefined;
         const matches: Set<TestNameRef> = new Set();
         this.tests.forEach((test) => {
             const isMatchNames = !lowerToMatchNames || lowerToMatchNames.some((key) => test.isMatch(key));
             const isMatchTags = !lowerToMatchTags || test.includesTags(lowerToMatchTags);
-            if (isMatchNames && isMatchTags) {
+            const isMatchMeta = !lowerToMatchMeta || test.isMetaMatch(lowerToMatchMeta);
+            if (isMatchNames && isMatchTags && isMatchMeta) {
                 matches.add(test);
             }
         })
@@ -729,6 +958,18 @@ export class TestStreamRef {
         return matches;
     }
 
+    getMatchingTags(toMatchTags?: string[]): Set<TestTagRef> {
+        const lowerToMatchTags = toMatchTags?.map((i) => i.toLowerCase());
+        const matches: Set<TestTagRef> = new Set();
+        this.tags.forEach((tag) => {
+            if (!lowerToMatchTags || lowerToMatchTags.some((t) => tag.isMatch(t))) {
+                matches.add(tag);
+            }
+        });
+
+        return matches;
+    }
+
     id: StreamId;
     tests: TestNameRef[];
     meta: MetadataRef[];
@@ -737,6 +978,7 @@ export class TestStreamRef {
     private testNames: Set<string>;
     private metadataMap: Map<string, Set<string>>;
     private tagNames: Set<string>;
+    private testmetaMap: Map<string, Set<string>>;
 }
 
 export class TestDataFilterSearchParams {
@@ -754,7 +996,7 @@ export class TestDataFilterSearchParams {
     }
 
     private encodeValue(items: string | string[]): string {
-        if (typeof items === "string") {
+        if (!Array.isArray(items)) {
             return items;
         }
 
@@ -892,24 +1134,24 @@ export class TestDataHandler {
         }
     }
 
-    private checkSearchCallback(previous: string) {
+    private checkSearchCallback(previous: string): boolean {
         if (previous != this.search.toString()) {
             this.setCheckSearchUpdated();
+            return true;
         }
+        return false;
     }
 
-    setSearchParam(key: string, value: string, replace?: boolean) {
+    setSearchParam(key: string, value: string | string[], replace?: boolean) {
         const previous = this.search.toString();
         this.search.set(key, null, value);
-        replace && this.queueHistoryReplace();
-        this.checkSearchCallback(previous);
+        this.checkSearchCallback(previous) && replace && this.queueHistoryReplace();
     }
 
     removeSearchParam(key: string, replace?: boolean) {
         const previous = this.search.toString();
         this.search.delete(key);
-        replace && this.queueHistoryReplace();
-        this.checkSearchCallback(previous);
+        this.checkSearchCallback(previous) && replace && this.queueHistoryReplace();
     }
 
     getSearchParam(key: string): string | string[] | null | undefined {
@@ -972,6 +1214,49 @@ export class TestDataHandler {
         this.setFilterUpdated();
     }
 
+    addTestMeta(key: string, value: string) {
+
+        const state = this.filterState;
+        const meta = state.testmeta?.get(key);
+
+        if (!!meta && meta!.includes(value)) {
+            return;
+        }
+
+        if (!state.testmeta) {
+            state.testmeta = new Map();
+        }
+
+        if (!meta) {
+            state.testmeta!.set(key, [value]);
+        } else {
+            state.testmeta!.get(key)!.push(value);
+        }
+
+        this.setFilterUpdated();
+    }
+
+    removeTestMeta(key: string, value?: string) {
+
+        const state = this.filterState;
+        const meta = state.testmeta?.get(key);
+        if (!!value) {
+            const idx = meta?.indexOf(value!);
+
+            if (!meta || !isNumber(idx) || idx! < 0) {
+                return;
+            }
+
+            meta!.splice(idx!, 1);
+        }
+
+        if (!value || !meta!.length) {
+            state.testmeta!.delete(key);
+        }
+
+        this.setFilterUpdated();
+    }
+
     addTest(test: string) {
 
         const state = this.filterState;
@@ -1004,6 +1289,43 @@ export class TestDataHandler {
 
         if (!state.tests!.length) {
             state.tests = undefined;
+        }
+
+        this.setFilterUpdated();
+    }
+
+    addTag(tag: string) {
+
+        const state = this.filterState;
+
+        if (state.tags) {
+            if (state.tags.includes(tag)) {
+                return;
+            }
+        }
+
+        if (!state.tags) {
+            state.tags = [];
+        }
+
+        state.tags.push(tag);
+
+        this.setFilterUpdated();
+    }
+
+    removeTag(tag: string) {
+
+        const state = this.filterState;
+
+        const idx = state.tags?.indexOf(tag);
+        if (!isNumber(idx) || idx! < 0) {
+            return;
+        }
+
+        state.tags!.splice(idx!, 1);
+
+        if (!state.tags!.length) {
+            state.tags = undefined;
         }
 
         this.setFilterUpdated();
@@ -1092,6 +1414,38 @@ export class TestDataHandler {
         return testStreamRef.getAllMetadataValues(key)?.sort((a, b) => a.localeCompare(b)) ?? [];
     }
 
+    /// All test metadata keys from current stream
+    get allStreamTestMetaKeys(): string[] {
+
+        const state = this.filterState;
+        if (!state.stream) {
+            return [];
+        }
+
+        const testStreamRef = this.testStreams.get(state.stream);
+        if (!testStreamRef) {
+            return [];
+        }
+
+        return testStreamRef.getAllTestMetaKeys().sort((a, b) => a.localeCompare(b));
+    }
+
+    /// All test metadata values for a key from current stream
+    getAllStreamTestMetaValues(key: string): string[] {
+
+        const state = this.filterState;
+        if (!state.stream) {
+            return [];
+        }
+
+        const testStreamRef = this.testStreams.get(state.stream);
+        if (!testStreamRef) {
+            return [];
+        }
+
+        return testStreamRef.getAllTestMetaValues(key)?.sort((a, b) => a.localeCompare(b)) ?? [];
+    }
+
     /// Tests that match current filters
     get filteredTests(): TestNameRef[] {
 
@@ -1111,7 +1465,7 @@ export class TestDataHandler {
         }
 
         const metaRefs = testStreamRef!.getMatchingMeta(state.metadata);
-        const testNameRefs = testStreamRef!.getMatchingTests(state.tests, state.tags);
+        const testNameRefs = testStreamRef!.getMatchingTests(state.tests, state.tags, state.testmeta);
 
         return testStatus!.getMatchingTests(testNameRefs, metaRefs).sort((a, b) => a.name.localeCompare(b.name));
     }
@@ -1130,6 +1484,27 @@ export class TestDataHandler {
         }
 
         return testStreamRef!.getMatchingMeta(state.metadata).keys().toArray().sort((a, b) => a.orderedValues.join().localeCompare(b.orderedValues.join()));
+    }
+
+    /// Tags that match current tag filters, return undefined if no tag is selected
+    get selectedTags(): TestTagRef[] | undefined {
+
+        const state = this.filterState;
+        if (!state.stream) {
+            return undefined;
+        }
+
+        const testStreamRef = this.testStreams.get(state.stream);
+        if (!testStreamRef) {
+            return undefined;
+        }
+
+        if (!state.tags) {
+            return undefined;
+        }
+
+        const lowerTags = state.tags.map(t => t.toLowerCase());
+        return testStreamRef!.getMatchingTags(lowerTags).keys().toArray().sort((a, b) => a.name.localeCompare(b.name));
     }
 
     private queueHistoryReplace() {
@@ -1159,8 +1534,10 @@ export class TestDataHandler {
         const state = this.filterState;
         state.weeks = state.weeks ? state.weeks : undefined;
         state.stream = state.stream ? state.stream : undefined;
-        state.metadata = state.metadata && state.metadata.size > 0 ? state.metadata : undefined
+        state.metadata = state.metadata && state.metadata.size > 0 ? state.metadata : undefined;
+        state.testmeta = state.testmeta && state.testmeta.size > 0 ? state.testmeta : undefined;
         state.tests = state.tests?.sort((a, b) => a.localeCompare(b));
+        state.tags = state.tags?.sort((a, b) => a.localeCompare(b));
 
         let needUpdate = false;
         const search = this.search;
@@ -1180,10 +1557,21 @@ export class TestDataHandler {
             search.set("tests", null, state.tests);
         }
 
+        needUpdate = needUpdate || search.get('tags')?.toString() !== state.tags?.toString();
+        if (needUpdate) {
+            search.set("tags", null, state.tags);
+        }
+
         const metaKeys = new Set<string>(search.getGroup("meta")?.keys());
         metaKeys.union(new Set(state.metadata?.keys())).keys().forEach(key => {
             needUpdate = needUpdate || search.get('meta', key)?.toString() !== state.metadata?.get(key)?.toString();
             search.set("meta", key, state.metadata?.get(key));
+        });
+
+        const testMetaKeys = new Set<string>(search.getGroup("tmeta")?.keys());
+        testMetaKeys.union(new Set(state.testmeta?.keys())).keys().forEach(key => {
+            needUpdate = needUpdate || search.get('tmeta', key)?.toString() !== state.testmeta?.get(key)?.toString();
+            search.set("tmeta", key, state.testmeta?.get(key));
         });
 
         if (needUpdate) {
@@ -1202,12 +1590,16 @@ export class TestDataHandler {
 
         const stream = search.get("stream") ?? undefined;
         const metadata = search.getGroup("meta");
+        const testmeta = search.getGroup("tmeta");
         const tests = search.get("tests") ?? undefined;
+        const tags = search.get("tags") ?? undefined;
         const weeks = search.get("weeks") ?? undefined;
 
         state.stream = stream && stream.length > 0? stream[0] : undefined;
         state.metadata = metadata && metadata.size > 0 ? metadata : undefined;
+        state.testmeta = testmeta && testmeta.size > 0 ? testmeta : undefined;
         state.tests = tests;
+        state.tags = tags;
         state.weeks = weeks && weeks.length > 0 ? parseInt(weeks[0]) : defaultQueryWeeks;
         if (typeof (state.weeks) !== "number") {
             state.weeks = defaultQueryWeeks;
@@ -1274,10 +1666,11 @@ export class TestDataHandler {
             try {
                 const sessionDetails = await fetcherVersion.fetchTestData(testDataId);
                 if (sessionDetails) {
-                    await this.query(sessionDetails.streamId);
-                    const session = this.getStatusStream(sessionDetails.streamId)?.tests.get(sessionDetails.test!)?.sessions.get(sessionDetails.meta!)?.history.find(s => s.testDataId === testDataId);
-                    sessionDetails.session = session;
                     this.testTestData.set(testDataId, sessionDetails)
+                    this.query(sessionDetails.streamId).then(() => {
+                        const session = this.getStatusStream(sessionDetails.streamId)?.tests.get(sessionDetails.test!)?.sessions.get(sessionDetails.meta!)?.history.find(s => s.testDataId === testDataId);
+                        sessionDetails.session = session;
+                    });
                     /// stop fetching if a valid object was pulled
                     break;
                 }
@@ -1309,23 +1702,37 @@ export class TestDataHandler {
         }
     }
 
-    async queryPhase(phase: TestPhaseStatus, streamId: StreamId, isSubQuery: boolean = false) {
+    async queryPhaseSessions(phases: TestPhaseStatus[], streamId: StreamId, isSubQuery: boolean = false) {
 
-        const phaseKey = phase.key;
-        const test = phase.test!;
+        if (phases.length === 0) {
+            return;
+        }
+
+        const test = phases[0].test!;
+        if (!phases.every(phase => phase.test === test)) {
+            console.error('Phase sessions query is not for the same test');
+            return;
+        }
+
         const testStatus = this.testStatus.get(streamId)?.tests.get(test);
+        const phaseKeys = Array.from(new Set(phases.map(phase => phase.key)));
 
-        const associatePhaseSession = () => {
-            if (!phase.session && testStatus) {
-                /// associate the corresponding phase session with the phase status
-                phase.associateSession(testStatus.getPhaseSessions(phaseKey));
-                /// associate the corresponding phase reference
-                phase.phaseRef = test.phases?.get(phaseKey);
+        const associatePhaseSessions = () => {
+            if (testStatus) {
+                phases.forEach(phase => {
+                    if (!phase.session) {
+                        /// associate the corresponding phase session with the phase status
+                        phase.associateSession(testStatus.getPhaseSessions(phase.key, phase.testMetadata));
+                        /// associate the corresponding phase reference
+                        phase.phaseRef = test.phases?.get(phase.key);
+                    }
+                });
             }
         }
 
-        if (!testStatus || testStatus.hasPhaseSession(phaseKey)) {
-            associatePhaseSession();
+        // Check if all phases already have sessions
+        if (!testStatus || phaseKeys.every(phaseKey => testStatus.hasPhaseSession(phaseKey))) {
+            associatePhaseSessions();
             isSubQuery? this.setSubPhaseQueryLoading(false): this.setPhaseQueryLoading(false);
             return;
         }
@@ -1344,7 +1751,7 @@ export class TestDataHandler {
             if (fetcherVersion.version === test.version) {
                 console.debug(`Fetching from version ${fetcherVersion.version} test phase sessions`);
                 try {
-                    await fetcherVersion.fetchPhaseSessions(testStreamRef, testStatus, phaseKey, queryWeeks);
+                    await fetcherVersion.fetchPhaseSessions(testStreamRef, testStatus, phaseKeys, queryWeeks);
                 } catch (reason) {
                     /** ignore failure as getting the related phase sessions is optional to display content */
                     console.debug(`Failed to fetch from version ${fetcherVersion.version}: ${reason}`);
@@ -1353,13 +1760,105 @@ export class TestDataHandler {
             }
         }
 
-        /// sort phase session history by commit order descending
-        testStatus.sortPhaseSessions(phaseKey);
+        /// sort phase session history by commit order descending for all phases
+        phaseKeys.forEach(phaseKey => {
+            testStatus.sortPhaseSessions(phaseKey);
+        });
 
-        associatePhaseSession();
+        associatePhaseSessions();
 
         if (this.loaded) {
             isSubQuery? this.setSubPhaseQueryLoading(false): this.setPhaseQueryLoading(false);
+        }
+    }
+
+    async queryTestPhases(test: TestMetaStatus, phaseKeys?: string[]) {
+
+        if (!!phaseKeys && phaseKeys.every(phaseKey => test.test.phases?.get(phaseKey))) {
+            this.setPhaseQueryLoading(false);
+            return;
+        }
+
+        this.setPhaseQueryLoading(true);
+
+        for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
+            /// fetch only from the matching version
+            console.debug(`Fetching from version ${fetcherVersion.version} test phases`);
+            try {
+                await fetcherVersion.fetchTestPhases(test, phaseKeys);
+                break;
+            } catch (reason) {
+                /** ignore failed attempt to try with next version */
+                console.debug(`Failed to fetch phases from version ${fetcherVersion.version}: ${reason}`);
+            }
+        }
+
+        this.setPhaseQueryLoading(false)
+    }
+
+    async queryRecipes(test: TestNameRef, recipeIds: TestRecipeId[]) {
+
+        const missingRecipes = recipeIds.filter(r => !test.getRecipe(r));
+        if (missingRecipes.length === 0) {
+            this.setRecipeQueryLoading(false);
+            return;
+        }
+
+        this.setRecipeQueryLoading(true);
+
+        for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
+            /// fetch only from the matching version
+            if (fetcherVersion.version === test.version) {
+                console.debug(`Fetching from version ${fetcherVersion.version} test recipes`);
+                try {
+                    await fetcherVersion.fetchTestRecipes(test, missingRecipes);
+                } catch (reason) {
+                    console.debug(`Failed to fetch recipes from version ${fetcherVersion.version}: ${reason}`);
+                }
+                break;
+            }
+        }
+
+        if (this.loaded) {
+            this.setRecipeQueryLoading(false);
+        }
+    }
+
+    async queryAudits(tests: TestNameRef[], withHistory?: boolean) {
+
+        const missingTests = tests.filter(t => !this.testAudits.get(t) || (withHistory && this.testAudits.get(t)!.history.length === 1));
+
+        if (missingTests.length === 0) {
+            this.setAuditQueryLoading(false);
+            return;
+        }
+
+        let queryWeeks: number | undefined;
+        if (withHistory) {
+            const state = this.filterState;
+            queryWeeks = state.weeks && state.weeks > defaultQueryWeeks ? state.weeks : defaultQueryWeeks;
+        }
+
+        this.setAuditQueryLoading(true);
+
+        for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
+            console.debug(`Fetching from version ${fetcherVersion.version} test audits`);
+            try {
+                await fetcherVersion.fetchTestAudit(missingTests, this.testAudits, queryWeeks);
+            } catch (reason) {
+                console.debug(`Failed to fetch audits from version ${fetcherVersion.version}: ${reason}`);
+            }
+        }
+
+        if (withHistory) {
+            missingTests.forEach(test => {
+                const records = this.testAudits.get(test);
+                records?.sortRecords();
+            });
+        }
+
+        if (this.loaded) {
+            this.setAuditQueryLoading(false);
         }
     }
 
@@ -1426,6 +1925,16 @@ export class TestDataHandler {
         this.subPhaseQueryLoading = value;
     }
 
+    @action
+    setRecipeQueryLoading(value: boolean) {
+        this.queryRecipesLoading = value;
+    }
+
+    @action
+    setAuditQueryLoading(value: boolean) {
+        this.queryAuditsLoading = value;
+    }
+
     get stream(): StreamId | undefined {
         return this.filterState.stream;
     }
@@ -1473,6 +1982,12 @@ export class TestDataHandler {
     @observable
     subPhaseQueryLoading: boolean = false;
 
+    @observable
+    queryRecipesLoading: boolean = false;
+
+    @observable
+    queryAuditsLoading: boolean = false;
+
     subscribeToFilter() {
         if (this.filterUpdated) { }
     }
@@ -1501,6 +2016,14 @@ export class TestDataHandler {
         if (this.subPhaseQueryLoading) { }
     }
 
+    subscribeToRecipesLoading() {
+        if (this.queryRecipesLoading) { }
+    }
+
+    subscribeToAuditsLoading() {
+        if (this.queryAuditsLoading) { }
+    }
+
     private searchCallback?: (search: string, replace?: boolean) => void;
     private search: TestDataFilterSearchParams = new TestDataFilterSearchParams();
     filterState: TestDataState = {};
@@ -1510,6 +2033,8 @@ export class TestDataHandler {
     testStreams: Map<StreamId, TestStreamRef> = new Map();
 
     testTestData: Map<TestDataId, TestSessionDetails> = new Map();
+
+    testAudits: Map<TestNameRef, TestAuditRecords> = new Map();
 
     // quantized common commits to land at same time in the views
     commitIdDates = new Map<string, Date>();

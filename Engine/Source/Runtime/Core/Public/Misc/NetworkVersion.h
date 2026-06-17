@@ -66,16 +66,6 @@ struct FNetworkVersion
 	static CORE_API uint32 GetNetworkCompatibleChangelist();
 	static CORE_API uint32 GetReplayCompatibleChangelist();
 
-	UE_DEPRECATED(5.2, "Please use GetNetworkProtocolVersion instead.")
-	static CORE_API uint32 GetEngineNetworkProtocolVersion();
-	UE_DEPRECATED(5.2, "Please use GetNetworkProtocolVersion instead.")
-	static CORE_API uint32 GetGameNetworkProtocolVersion();
-
-	UE_DEPRECATED(5.2, "Please use GetCompatibleNetworkProtocolVersion instead.")
-	static CORE_API uint32 GetEngineCompatibleNetworkProtocolVersion();
-	UE_DEPRECATED(5.2, "Please use GetCompatibleNetworkProtocolVersion instead.")
-	static CORE_API uint32 GetGameCompatibleNetworkProtocolVersion();
-
 	static CORE_API uint32 GetNetworkProtocolVersion(const FGuid& VersionGuid);
 	static CORE_API uint32 GetCompatibleNetworkProtocolVersion(const FGuid& VersionGuid);
 
@@ -159,14 +149,4 @@ protected:
 
 	static CORE_API bool		bHasCachedReplayChecksum;
 	static CORE_API uint32	CachedReplayChecksum;
-
-	UE_DEPRECATED(5.2, "Now storing this value in NetworkCustomVersions, do not use directly.")
-	static CORE_API uint32	EngineNetworkProtocolVersion;
-	UE_DEPRECATED(5.2, "Now storing this value in NetworkCustomVersions, do not use directly.")
-	static CORE_API uint32	GameNetworkProtocolVersion;
-
-	UE_DEPRECATED(5.2, "Now storing this value in CompatibleNetworkCustomVersions, do not use directly.")
-	static CORE_API uint32	EngineCompatibleNetworkProtocolVersion;
-	UE_DEPRECATED(5.2, "Now storing this value in CompatibleNetworkCustomVersions, do not use directly.")
-	static CORE_API uint32	GameCompatibleNetworkProtocolVersion;
 };

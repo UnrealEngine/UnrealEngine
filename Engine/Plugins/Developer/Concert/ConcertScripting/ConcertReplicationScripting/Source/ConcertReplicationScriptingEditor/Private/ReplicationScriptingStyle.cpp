@@ -38,7 +38,7 @@ namespace UE::ConcertReplicationScriptingEditor
 		// This stuff is copied to look similar like the gameplay tag chips
 		const FLinearColor ChipColor = FStyleColors::Hover.GetSpecifiedColor();
 		const FLinearColor ChipColorHover = FStyleColors::Hover2.GetSpecifiedColor();
-		const FLinearColor ChipColorDisable = ChipColor.CopyWithNewOpacity(0.35);
+		const FLinearColor ChipColorDisable = ChipColor.CopyWithNewOpacity(0.35f);
 		FButtonStyle ChipButtonSelected = FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
 		ChipButtonSelected
 			.SetNormal(FSlateRoundedBoxBrush(ChipColor, 3.0f))

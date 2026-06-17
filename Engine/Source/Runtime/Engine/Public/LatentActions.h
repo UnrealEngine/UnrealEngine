@@ -76,9 +76,7 @@ public:
 	{
 	}
 
-	virtual ~FPendingLatentAction()
-	{
-	}
+	virtual ~FPendingLatentAction() = default;
 
 	// Return true when the action is completed
 	virtual void UpdateOperation(FLatentResponse& Response)

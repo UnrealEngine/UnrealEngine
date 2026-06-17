@@ -324,6 +324,8 @@ void SAnimationModifiersTab::OnRevertModifier(const TArray<TWeakObjectPtr<UAnima
 		ModifierInstances.Add(Instance);
 	}
 	
+	// if modifier has bReapplyPostOwnerChange=true, we need to stop that from re-applying
+	UE::Anim::FApplyModifiersScope Scope;
 	FScopedTransaction Transaction(LOCTEXT("RevertModifiersTransaction", "Reverting Animation Modifier(s)"));
 	RevertModifiers(ModifierInstances);
 	Refresh();
@@ -400,6 +402,8 @@ void SAnimationModifiersTab::OnRemoveModifier(const TArray<TWeakObjectPtr<UAnima
 
 	if (bShouldRevert)
 	{
+		// if modifier has bReapplyPostOwnerChange=true, we need to stop that from re-applying
+		UE::Anim::FApplyModifiersScope Scope;
 		TArray<UAnimationModifier*> ModifierInstances;
 		for (TWeakObjectPtr<UAnimationModifier> InstancePtr : Instances)
 		{

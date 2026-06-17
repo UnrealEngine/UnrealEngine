@@ -27,14 +27,7 @@
 
 namespace UE::Core::Private
 {
-	/** Allow GetData to called unqualified from a scope with its own overload of GetData. */
-	template <typename... ArgTypes>
-	constexpr inline auto StringViewGetData(ArgTypes&&... Args) -> decltype(GetData(Forward<ArgTypes>(Args)...))
-	{
-		return GetData(Forward<ArgTypes>(Args)...);
-	}
-
-	template<UE::CCharType CharType>
+	template <UE::CCharType CharType>
 	constexpr int32 StringLength(const CharType* InString)
 	{
 		int32 Count = 0;
@@ -55,6 +48,21 @@ namespace UE::Core::Private
 		return Count;
 	}
 } // UE::Core::Private
+
+template <typename T> inline constexpr bool TIsTStringView_V                 = false;
+template <typename T> inline constexpr bool TIsTStringView_V<TStringView<T>> = true;
+
+template <typename T> inline constexpr bool TIsTStringView_V<const          T> = TIsTStringView_V<T>;
+template <typename T> inline constexpr bool TIsTStringView_V<      volatile T> = TIsTStringView_V<T>;
+template <typename T> inline constexpr bool TIsTStringView_V<const volatile T> = TIsTStringView_V<T>;
+
+template <typename T>
+struct TIsTStringView
+{
+	static constexpr bool Value = TIsTStringView_V<T>;
+	static constexpr bool value = Value;
+};
+
 
 /**
  * A string view is a non-owning view of a range of characters.
@@ -90,7 +98,7 @@ namespace UE::Core::Private
  * @code
  *	void UseString(FStringView InString);
  *
- *	FString String(TEXT("ABC"));
+ *	FString String("ABC");
  *	const TCHAR* CString = *String;
  *	TStringBuilder<16> StringBuilder;
  *	StringBuilder.Append(TEXT("ABC"));
@@ -145,13 +153,67 @@ public:
 
 	/** Construct a view from a contiguous range of characters, such as FString or TStringBuilder. */
 	template <UE::CNotCVRefTo<ViewType> CharRangeType>
-		// !std::is_pointer is used here to force the pointer constructor to be used when passed an array or pointer.
-		requires (!std::is_pointer_v<std::decay_t<CharRangeType>> && UE::CCompatibleStringViewable<CharRangeType, CharType>)
+		// !std::is_pointer_v is used here to force the pointer constructor to be used when passed an array or pointer.
+		requires (!std::is_pointer_v<std::decay_t<CharRangeType>> && UE::CCompatibleStringViewable<CharRangeType, CharType> && !TIsTStringView_V<std::decay_t<CharRangeType>>)
 	[[nodiscard]] constexpr inline TStringView(const CharRangeType& InRange UE_LIFETIMEBOUND)
-		: DataPtr((const CharType*)UE::Core::Private::StringViewGetData(InRange))
+		: DataPtr((const CharType*)GetDataHelper(InRange))
 		, Size(IntCastChecked<int32>(GetNum(InRange)))
 	{
 	}
+
+	/** Construct a view from a contiguous range of characters, such as FString or TStringBuilder. */
+	template <UE::CNotCVRefTo<ViewType> CharRangeType>
+	// !std::is_pointer_v is used here to force the pointer constructor to be used when passed an array or pointer.
+		requires (!std::is_pointer_v<std::decay_t<CharRangeType>> && UE::CCompatibleStringViewable<CharRangeType, CharType> && TIsTStringView_V<std::decay_t<CharRangeType>>)
+	[[nodiscard]] constexpr inline TStringView(const CharRangeType& InRange)
+		: DataPtr((const CharType*)GetDataHelper(InRange))
+		, Size(IntCastChecked<int32>(GetNum(InRange)))
+	{
+	}
+
+	//////////////////////////////////
+	// Start - assignment operators //
+	//////////////////////////////////
+
+	/**
+	 * We need to explicitly implement assignment operators, even though they're equivalent to copying an implicitly-
+	 * constructed temporary, because UE_LIFETIMEBOUND isn't transitive across implicit construction.
+	 */
+
+	/** Construct a view of the null-terminated string pointed to by InData. */
+	UE_REWRITE constexpr TStringView& operator=(const CharType* InData UE_LIFETIMEBOUND)
+	{
+		return *this = TStringView(InData);
+	}
+
+	/** Construct a view of the null-terminated string pointed to by InData. */
+	template <UE::CCompatibleCharType<CharType> OtherCharType>
+	UE_REWRITE constexpr TStringView& operator=(const OtherCharType* InData UE_LIFETIMEBOUND)
+	{
+		return *this = TStringView(InData);
+	}
+
+	/** Construct a view from a contiguous range of characters, such as FString or TStringBuilder. */
+	template <UE::CNotCVRefTo<ViewType> CharRangeType>
+		// !std::is_pointer_v is used here to force the pointer constructor to be used when passed an array or pointer.
+		requires (!std::is_pointer_v<std::decay_t<CharRangeType>> && UE::CCompatibleStringViewable<CharRangeType, CharType> && !TIsTStringView_V<std::decay_t<CharRangeType>>)
+	UE_REWRITE constexpr TStringView& operator=(const CharRangeType& InRange UE_LIFETIMEBOUND)
+	{
+		return *this = TStringView(InRange);
+	}
+
+	/** Construct a view from a contiguous range of characters, such as FString or TStringBuilder. */
+	template <UE::CNotCVRefTo<ViewType> CharRangeType>
+	// !std::is_pointer_v is used here to force the pointer constructor to be used when passed an array or pointer.
+		requires (!std::is_pointer_v<std::decay_t<CharRangeType>> && UE::CCompatibleStringViewable<CharRangeType, CharType> && TIsTStringView_V<std::decay_t<CharRangeType>>)
+	UE_REWRITE constexpr TStringView& operator=(const CharRangeType& InRange)
+	{
+		return *this = TStringView(InRange);
+	}
+
+	////////////////////////////////
+	// End - assignment operators //
+	////////////////////////////////
 
 	/** Access the character at the given index in the view. */
 	[[nodiscard]] inline const CharType& operator[](int32 Index) const;
@@ -468,13 +530,13 @@ public:
 	}
 
 	template <UE::CConvertibleTo<TStringView> CharRangeType>
-	[[nodiscard]] UE_REWRITE auto UEOpLessThan(CharRangeType&& Rhs)
+	[[nodiscard]] UE_REWRITE auto UEOpLessThan(CharRangeType&& Rhs) const
 	{
 		return TStringView::PrivateLess(*this, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
 	}
 
 	template <UE::CConvertibleTo<TStringView> CharRangeType>
-	[[nodiscard]] UE_REWRITE auto UEOpGreaterThan(CharRangeType&& Rhs)
+	[[nodiscard]] UE_REWRITE auto UEOpGreaterThan(CharRangeType&& Rhs) const
 	{
 		return TStringView::PrivateGreater(*this, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
 	}
@@ -540,11 +602,9 @@ template <UE::CCharType CharType>
 	return FWideStringView(String, (int32)Size);
 }
 
-[[nodiscard]] /*constexpr*/ inline FUtf8StringView operator""_PrivateU8SV(const ANSICHAR* String, size_t Size)
+[[nodiscard]] constexpr inline FUtf8StringView operator""_PrivateU8SV(const UTF8CHAR* String, size_t Size)
 {
-	// Would like this operator to be constexpr, but cannot be until after this operator can take a UTF8CHAR*
-	// rather than an ANSICHAR*, which won't be until we have C++20 char8_t string literals.
-	return FUtf8StringView(reinterpret_cast<const UTF8CHAR*>(String), (int32)Size);
+	return FUtf8StringView(String, (int32)Size);
 }
 
 #if PLATFORM_TCHAR_IS_UTF8CHAR
@@ -553,8 +613,49 @@ template <UE::CCharType CharType>
 	#define TEXTVIEW(str) TEXT(str##_PrivateSV)
 #endif
 #define ANSITEXTVIEW(str) (str##_PrivateASV)
-#define WIDETEXTVIEW(str) PREPROCESSOR_JOIN(WIDETEXT(str), _PrivateWSV)
-#define UTF8TEXTVIEW(str) (str##_PrivateU8SV)
+#define WIDETEXTVIEW(str) UE_JOIN(WIDETEXT(str), _PrivateWSV)
+#define UTF8TEXTVIEW(str) UE_JOIN(UTF8TEXT(str), _PrivateU8SV)
+
+namespace UE::Core::Private
+{
+	template <typename CharType>
+	void CharTextViewStaticAssert()
+	{
+		static_assert(sizeof(CharType) == 0, "Unsupported char type passed to CHARTEXTVIEW");
+	}
+}
+
+// Expands out to ANSITEXTVIEW(x), TEXTVIEW(x), WIDETEXTVIEW(x) or UTF8TEXTVIEW(x) depending on CharType
+#define CHARTEXTVIEW(CharType, x) \
+	( \
+		[]() -> decltype(auto) \
+		{ \
+			/* We expect <type_traits> to already have been included any time the CHARTEXTVIEW macro is used */ \
+			using UnqualifiedCharType = std::remove_cv_t<CharType>; \
+			if constexpr (std::is_same_v<UnqualifiedCharType, ANSICHAR>) \
+			{ \
+				return ANSITEXTVIEW(x); \
+			} \
+			else if constexpr (std::is_same_v<UnqualifiedCharType, TCHAR>) \
+			{ \
+				return TEXTVIEW(x); \
+			} \
+			else if constexpr (std::is_same_v<UnqualifiedCharType, WIDECHAR>) \
+			{ \
+				return WIDETEXTVIEW(x); \
+			} \
+			else if constexpr (std::is_same_v<UnqualifiedCharType, UTF8CHAR>) \
+			{ \
+				return UTF8TEXTVIEW(x); \
+			} \
+			else \
+			{ \
+				/* We want a compile error, so forward to a templated function because of the static_assert(false) problem */ \
+				UE::Core::Private::CharTextViewStaticAssert<CharType>(); \
+				return x; \
+			} \
+		}() \
+	)
 
 //////////////////////////////////////////////////////////////////////////
 

@@ -21,6 +21,9 @@ struct FAnimNode_SequencerMixerTarget final : public FAnimNode_Base
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Setttings, meta=(CustomizePropery))
 	FName TargetName;
 
+	// We expose this so that the anim slot node can (through IAnimGraph_SequencerMixerTargetConnector) be backwards compatible with the mixer when the mixer plugin is enabled
+	static void ApplySequencerMixedPose(FPoseContext& Output, FName InTargetName);
+
 	// FAnimNode_Base overrides
 	MOVIESCENEANIMMIXER_API FAnimNode_SequencerMixerTarget();
 	MOVIESCENEANIMMIXER_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;

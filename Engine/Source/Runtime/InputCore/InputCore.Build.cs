@@ -6,6 +6,8 @@ public class InputCore : ModuleRules
 {
 	public InputCore(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject" });
 
 		if(Target.IsInPlatformGroup(UnrealPlatformGroup.IOS))

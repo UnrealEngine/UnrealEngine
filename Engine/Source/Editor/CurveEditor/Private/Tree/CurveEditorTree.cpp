@@ -171,22 +171,26 @@ const TMap<FCurveEditorTreeItemID, FCurveEditorTreeItem>& FCurveEditorTree::GetA
 
 FCurveEditorTreeItem* FCurveEditorTree::AddItem(FCurveEditorTreeItemID ParentID)
 {
-	FScopedCurveEditorTreeEventGuard EventGuard(this);
+	const FCurveEditorTreeItemID NewItemID = NextTreeItemID;
+	{
+		const FScopedCurveEditorTreeEventGuard EventGuard(this);
 
-	FCurveEditorTreeItemID NewItemID = NextTreeItemID;
+		FCurveEditorTreeItem& NewItem = Items.Add(NewItemID);
+		NewItem.ThisID   = NewItemID;
+		NewItem.ParentID = ParentID;
 
-	FCurveEditorTreeItem& NewItem = Items.Add(NewItemID);
-	NewItem.ThisID   = NewItemID;
-	NewItem.ParentID = ParentID;
+		FSortedCurveEditorTreeItems& ParentContainer = ParentID.IsValid() ? Items.FindChecked(ParentID).Children : RootItems;
+		ParentContainer.ChildIDs.Add(NewItemID);
+		ParentContainer.bRequiresSort = true;
 
-	FSortedCurveEditorTreeItems& ParentContainer = ParentID.IsValid() ? Items.FindChecked(ParentID).Children : RootItems;
-	ParentContainer.ChildIDs.Add(NewItemID);
-	ParentContainer.bRequiresSort = true;
+		++NextTreeItemID.Value;
+		++Events.OnItemsChanged.SerialNumber;
+	}
 
-	++NextTreeItemID.Value;
-	++Events.OnItemsChanged.SerialNumber;
-
-	return &NewItem;
+	// ~FScopedCurveEditorTreeEventGuard executes FCurveEditorTree::Compact, so NewItem may have been reallocated.
+	FCurveEditorTreeItem* Result = Items.Find(NewItemID);
+	ensure(Result);
+	return Result;
 }
 
 void FCurveEditorTree::RemoveItem(FCurveEditorTreeItemID ItemID, FCurveEditor* CurveEditor)
@@ -252,6 +256,16 @@ void FCurveEditorTree::Compact()
 void FCurveEditorTree::ToggleExpansionState(bool bRecursive)
 {
 	ToggleExpansionStateDelegate.Broadcast(bRecursive);
+}
+
+void FCurveEditorTree::ExpandAllNodes()
+{
+	ExpandAllNodesDelegate.Broadcast();
+}
+
+void FCurveEditorTree::CollapseAllNodes()
+{
+	CollapseAllNodesDelegate.Broadcast();
 }
 
 ECurveEditorTreeFilterState FCurveEditorTree::PerformFilterPass(TArrayView<const FCurveEditorTreeFilter* const> FilterPtrs, TArrayView<const FCurveEditorTreeItemID> ItemsToFilter, ECurveEditorTreeFilterState InheritedState)
@@ -412,9 +426,20 @@ ECurveEditorTreeFilterState FCurveEditorTree::GetFilterState(FCurveEditorTreeIte
 	return FilterStates.Get(InTreeItemID);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FCurveEditorTree::SetSortPredicate(FTreeItemSortPredicate InSortPredicate)
 {
-	SortPredicate = InSortPredicate;
+	SortPredicate = FCurveTreeItemSortPredicate::CreateLambda(
+		[InSortPredicate = MoveTemp(InSortPredicate)](const FCurveEditorTreeItem& ItemA, const FCurveEditorTreeItem& ItemB)
+		{
+			return InSortPredicate.Execute(ItemA.GetItem().Get(), ItemB.GetItem().Get());
+		});
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void FCurveEditorTree::SetSortPredicate(FCurveTreeItemSortPredicate InSortPredicate)
+{
+	SortPredicate = MoveTemp(InSortPredicate);
 }
 
 void FCurveEditorTree::SortTreeItems()
@@ -437,7 +462,10 @@ void FCurveEditorTree::SortTreeItems(FSortedCurveEditorTreeItems& TreeItemIDsToS
 	// If there is more than one item, sort the items and then repopulate the ChildIDs from the sorted list of items.
 	if (TreeItemIDsToSort.bRequiresSort && TreeItemsToSort.Num() > 1)
 	{
-		TreeItemsToSort.Sort([this](const FCurveEditorTreeItem& ItemA, const FCurveEditorTreeItem& ItemB) { return SortPredicate.Execute(ItemA.GetItem().Get(), ItemB.GetItem().Get()); });
+		TreeItemsToSort.Sort([this](const FCurveEditorTreeItem& ItemA, const FCurveEditorTreeItem& ItemB)
+		{
+			return SortPredicate.Execute(ItemA, ItemB);
+		});
 		for (int32 i = 0; i < TreeItemsToSort.Num(); ++i)
 		{
 			TreeItemIDsToSort.ChildIDs[i] = TreeItemsToSort[i]->GetID();

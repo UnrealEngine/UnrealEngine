@@ -164,7 +164,7 @@ namespace EpicGames.Horde.Compute
 				}
 
 				AgentMessageType type = (AgentMessageType)memory.Span[0];
-				AgentMessage message = new AgentMessage(type, memory.Slice(HeaderLength, messageLength));
+				AgentMessage message = new(type, memory.Slice(HeaderLength, messageLength));
 				// if (_logger.IsEnabled(LogLevel.Trace))
 				// {
 				// 	LogMessageInfo("RECV", message.Type, message.Data.Span);
@@ -179,7 +179,7 @@ namespace EpicGames.Horde.Compute
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Log calls disabled")]
 		void LogMessageInfo(string verb, AgentMessageType type, ReadOnlySpan<byte> data)
 		{
-			StringBuilder bytes = new StringBuilder();
+			StringBuilder bytes = new();
 			for (int offset = 0; offset < 16 && offset < data.Length; offset++)
 			{
 				bytes.Append($" {data[offset]:X2}");
@@ -234,7 +234,7 @@ namespace EpicGames.Horde.Compute
 		/// <param name="socket">Socket to create a channel for</param>
 		/// <param name="channelId">Identifier for the channel</param>
 		/// <param name="sendBufferSize">Size of the send buffer</param>
-		/// <param name="recvBufferSize">Size of the recieve buffer</param>
+		/// <param name="recvBufferSize">Size of the receive buffer</param>
 		public static AgentMessageChannel CreateAgentMessageChannel(this ComputeSocket socket, int channelId, int sendBufferSize, int recvBufferSize)
 		{
 			using ComputeBuffer sendBuffer = new PooledBuffer(sendBufferSize);

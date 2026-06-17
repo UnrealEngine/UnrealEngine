@@ -23,12 +23,15 @@ namespace UE::Editor::DataStorage
 			.HeaderRow(InArgs._HeaderRow)
 			.TreeItemsSource( InArgs._TopLevelRowsSource)
 			.OnGenerateRow(InArgs._OnGenerateRow)
+			.OnExpansionChanged(InArgs._OnExpansionChanged)
+			.OnSetExpansionRecursive(InArgs._OnSetExpansionRecursive)
 			.OnSelectionChanged(InArgs._OnSelectionChanged)
 			.SelectionMode(InArgs._SelectionMode)
 			.OnContextMenuOpening(Binder.BindEvent(&FWidgetContextMenuColumn::OnContextMenuOpening))
 			.OnItemScrolledIntoView(Binder.BindEvent(&FWidgetRowScrolledIntoView::OnItemScrolledIntoView))
 			.OnMouseButtonDoubleClick(Binder.BindEvent(&FWidgetDoubleClickedColumn::OnMouseButtonDoubleClick))
-			.OnGetChildren(this, &STedsTreeView::GetChildren_Internal));
+			.OnGetChildren(this, &STedsTreeView::GetChildren_Internal)
+			.AllowInvisibleItemSelection(InArgs._AllowInvisibleItemSelection));
 	}
 
 	void STedsTreeView::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
@@ -36,6 +39,10 @@ namespace UE::Editor::DataStorage
 		if (bDirty)
 		{
 			UpdateTreeMap();
+			// The list refresh will invalidate the layout in STableViewBase::RequestLayoutRefresh()
+			// and we want to defer that until after we update the tree map.
+			// We are still marking the base class for refresh here prior to it's next tick which we call below.
+			STreeView<TableViewerItemPtr>::RequestListRefresh();
 			bDirty = false;
 		}
 
@@ -46,7 +53,6 @@ namespace UE::Editor::DataStorage
 	void STedsTreeView::RequestListRefresh()
 	{
 		bDirty = true;
-		STreeView<TableViewerItemPtr>::RequestListRefresh();
 	}
 	
 	void STedsTreeView::UpdateTreeMap()

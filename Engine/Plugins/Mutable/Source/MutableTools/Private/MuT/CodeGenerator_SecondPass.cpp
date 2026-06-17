@@ -67,7 +67,7 @@ namespace UE::Mutable::Private
 			return *Found;
 		}
 		
-		Ptr<ASTOp> c;
+		Ptr<ASTOp> c = new ASTOpConstantBool(false);
 
 		// Condition expression for all the surfaces that activate the tag
 		for (int32 surfIndex : t.Surfaces)
@@ -91,7 +91,7 @@ namespace UE::Mutable::Private
 			auto PositiveTags = posTag;
 			PositiveTags.Add(tagIndex);
 
-			Ptr<ASTOp> surfCondition = GenerateDataCodition(surfIndex,
+			Ptr<ASTOp> SurfCondition = GenerateDataCodition(surfIndex,
 				FirstPass->Surfaces[surfIndex].PositiveTags,
 				FirstPass->Surfaces[surfIndex].NegativeTags,
 				posSurf,
@@ -99,40 +99,60 @@ namespace UE::Mutable::Private
 				PositiveTags,
 				negTag);
 
-			// If the surface is a constant false, we can skip adding it
-			if (surfCondition && surfCondition->GetOpType()==EOpType::BO_CONSTANT)
+			bool bSurfaceConstantValue = false;
+			bool bIsSurfaceConditionConstant = ASTOpConstantBool::IsConstantBool(SurfCondition, bSurfaceConstantValue);
+
+			if (bIsSurfaceConditionConstant)
 			{
-				const ASTOpConstantBool* constOp = static_cast<const ASTOpConstantBool*>(surfCondition.get());
-				if (constOp->bValue == false)
+				// If the surface is a constant false, we can skip adding it
+				if (!bSurfaceConstantValue)
 				{
 					continue;
 				}
+				
+				SurfCondition.reset();
 			}
 
-			Ptr<ASTOp> fullCondition;
-			if (surfCondition)
+			Ptr<ASTOp> ObjectCondition = surface.ObjectCondition;
+
+			bool bObjectConstantValue = false;
+			bool bIsObjectConditionConstant = ASTOpConstantBool::IsConstantBool(ObjectCondition, bObjectConstantValue);
+
+			if (bIsObjectConditionConstant)
+			{
+				// If the surface is a constant false, we can skip adding it
+				if (!bObjectConstantValue)
+				{
+					continue;
+				}
+
+				ObjectCondition.reset();
+			}
+
+			Ptr<ASTOp> FullCondition;
+			if (SurfCondition && ObjectCondition)
 			{
 				Ptr<ASTOpBoolAnd> f = new ASTOpBoolAnd;
-				f->A = surface.ObjectCondition;
-				f->B = surfCondition;
-				fullCondition = OpPool.Add(f);
+				f->A = ObjectCondition;
+				f->B = SurfCondition;
+				FullCondition = OpPool.Add(f);
 			}
 			else
 			{
-				fullCondition = OpPool.Add(surface.ObjectCondition);
+				FullCondition = SurfCondition ? SurfCondition : ObjectCondition;
 			}
-
-
-			if (!c)
-			{
-				c = fullCondition;
-			}
-			else
+			
+			if (FullCondition)
 			{
 				Ptr<ASTOpBoolOr> o = new ASTOpBoolOr();
-				o->A = fullCondition;
+				o->A = FullCondition;
 				o->B = c;
 				c = OpPool.Add(o);
+			}
+			else
+			{
+				// No condition means always true.
+				return OpPool.Add(new ASTOpConstantBool(true));
 			}
 
 			// Optimise the condition now.
@@ -165,7 +185,7 @@ namespace UE::Mutable::Private
 			return OpPool.Add(new ASTOpConstantBool(false));
 		}
 
-		Ptr<ASTOp> c;
+		Ptr<ASTOp> c = new ASTOpConstantBool(true);
 
 		for (const FString& PositiveTag : PositiveTags)
 		{
@@ -180,13 +200,13 @@ namespace UE::Mutable::Private
 			TSet<int32> positiveSurfacesVisited = posSurf;
 			positiveSurfacesVisited.Add(Index);
 
-			Ptr<ASTOp> tagCondition = GenerateTagCondition(PositiveTagIndex,
+			Ptr<ASTOp> TagCondition = GenerateTagCondition(PositiveTagIndex,
 				positiveSurfacesVisited,
 				negSurf,
 				posTag,
 				negTag);
 
-			if (!tagCondition)
+			if (!TagCondition)
 			{
 				// This tag is unconditionally activated, so there's no condition logic to add
 				continue;
@@ -195,41 +215,20 @@ namespace UE::Mutable::Private
 			// TODO: Optimise the tag condition here
 
 			// If the tag is a constant ...
-			bool isConstant = false;
-			bool constantValue = false;
-			if (tagCondition->GetOpType()==EOpType::BO_CONSTANT)
-			{
-				const ASTOpConstantBool* constOp = static_cast<const ASTOpConstantBool*>(tagCondition.get());
-				isConstant = true;
-				constantValue = constOp->bValue;
-			}
+			bool bConstantValue = false;
+			bool bIsConstantBool = ASTOpConstantBool::IsConstantBool(TagCondition, bConstantValue);
 
-			if (!isConstant)
+			if (!bIsConstantBool)
 			{
-				if (!c)
-				{
-					c = tagCondition;
-				}
-				else
-				{
-					Ptr<ASTOpBoolAnd> o = new ASTOpBoolAnd;
-					o->A = tagCondition;
-					o->B = c;
-					c = OpPool.Add(o);
-				}
+				Ptr<ASTOpBoolAnd> o = new ASTOpBoolAnd;
+				o->A = TagCondition;
+				o->B = c;
+				c = OpPool.Add(o);
 			}
-			else if (constantValue == true)
+			else if(bConstantValue == false)
 			{
-				// No need to add it to the AND
-			}
-			else //if (constantValue==false)
-			{
-				// Entire expression will be false
-				Ptr<ASTOpConstantBool> f = new ASTOpConstantBool(false);
-
-				// No need to evaluate anything else.
-				c = OpPool.Add(f);
-				break;
+				// Entire expression will be false. No need to evaluate anything else.
+				return OpPool.Add(new ASTOpConstantBool(false));
 			}
 		}
 
@@ -260,44 +259,22 @@ namespace UE::Mutable::Private
 				TagCondition = new ASTOpConstantBool(true);
 			}
 
-			// TODO: Optimise the tag condition here
-
 			// If the tag is a constant ...
-			bool bIsConstant = false;
-			bool bIsConstantValue = false;
-			if (TagCondition && TagCondition->GetOpType()== EOpType::BO_CONSTANT)
-			{
-				const ASTOpConstantBool* constOp = static_cast<const ASTOpConstantBool*>(TagCondition.get());
-				bIsConstant = true;
-				bIsConstantValue = constOp->bValue;
-			}
-
-
-			if (!bIsConstant && TagCondition)
+			bool bConstantValue = false;
+			if (!ASTOpConstantBool::IsConstantBool(TagCondition, bConstantValue))
 			{
 				Ptr<ASTOpBoolNot> n = new ASTOpBoolNot;
 				n->A = TagCondition;
 
-				if (!c)
-				{
-					c = OpPool.Add(n);
-				}
-				else
-				{
-					Ptr<ASTOpBoolAnd> o = new ASTOpBoolAnd;
-					o->A = n;
-					o->B = c;
-					c = OpPool.Add(o);
-				}
+				Ptr<ASTOpBoolAnd> o = new ASTOpBoolAnd;
+				o->A = n;
+				o->B = c;
+				c = OpPool.Add(o);
 			}
-			else if (bIsConstant && bIsConstantValue == true)
+			else if(bConstantValue == true)
 			{
-				// No expression here means always true which becomes always false
-				Ptr<ASTOpConstantBool> f = new ASTOpConstantBool(false);
-
-				// No need to evaluate anything else.
-				c = OpPool.Add(f);
-				break;
+				// Always true which becomes always false. No need to evaluate anything else.
+				return OpPool.Add(new ASTOpConstantBool(false));
 			}
 		}
 
@@ -398,11 +375,43 @@ namespace UE::Mutable::Private
 				Surface.NegativeTags,
 				Empty, Empty, Empty, Empty);
 
-			Ptr<ASTOpBoolAnd> ConditionOp = new ASTOpBoolAnd();
-			ConditionOp->A = Surface.ObjectCondition;
-			ConditionOp->B = c;
+			bool bDataConditionValue = false;
+			if (ASTOpConstantBool::IsConstantBool(c, bDataConditionValue))
+			{
+				if (!bDataConditionValue)
+				{
+					Surface.FinalCondition = c;
+					continue;
+				}
 
-			Surface.FinalCondition = ConditionOp;
+				c = nullptr;
+			}
+
+			Ptr<ASTOp> MeshCondition = Surface.MeshCondition;
+
+			bool bMeshConditionValue = false;
+			if (ASTOpConstantBool::IsConstantBool(MeshCondition, bMeshConditionValue))
+			{
+				if (!bMeshConditionValue)
+				{
+					Surface.FinalCondition = Surface.MeshCondition;
+					continue;
+				}
+
+				MeshCondition = nullptr;
+			}
+
+			if (c && MeshCondition)
+			{
+				Ptr<ASTOpBoolAnd> ConditionOp = new ASTOpBoolAnd();
+				ConditionOp->A = Surface.MeshCondition ? Surface.MeshCondition : new ASTOpConstantBool(true);
+				ConditionOp->B = c;
+				Surface.FinalCondition = ConditionOp;
+			}
+			else
+			{
+				Surface.FinalCondition = c ? c : MeshCondition;
+			}
 			
 			// TODO: Convert to modifiers that enable tags?
 			//for (int32 EditIndex = 0; EditIndex < Surface.Edits.Num(); ++EditIndex)
@@ -431,9 +440,9 @@ namespace UE::Mutable::Private
 				FirstPass->Modifiers[ModifierIndex].PositiveTags,
 				FirstPass->Modifiers[ModifierIndex].NegativeTags,
 				Empty, Empty, Empty, Empty);
-			
-			Ptr<ASTOpBoolAnd> ConditionOp = new ASTOpBoolAnd;
-			ConditionOp->A = FirstPass->Modifiers[ModifierIndex].ObjectCondition;
+
+			Ptr<ASTOpBoolAnd> ConditionOp = new ASTOpBoolAnd();
+			ConditionOp->A = FirstPass->Modifiers[ModifierIndex].ObjectCondition ? FirstPass->Modifiers[ModifierIndex].ObjectCondition : new ASTOpConstantBool(true);
 			ConditionOp->B = c;
 
 			FirstPass->Modifiers[ModifierIndex].FinalCondition = ConditionOp;

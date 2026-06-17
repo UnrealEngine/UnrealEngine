@@ -14,27 +14,12 @@ class UCustomizableObjectNodeRemapPins;
 
 void UCustomizableObjectNodeTextureFromFloats::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture, TEXT("Texture"), LOCTEXT("Texture", "Texture"));
 
-	FString PinName = TEXT("Texture");
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName));
-	OutputPin->bDefaultValueIsIgnored = true;
-
-	PinName = TEXT("R");
-	UEdGraphPin* RPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
-	RPin->bDefaultValueIsIgnored = true;
-
-	PinName = TEXT("G");
-	UEdGraphPin* GPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
-	GPin->bDefaultValueIsIgnored = true;
-
-	PinName = TEXT("B");
-	UEdGraphPin* BPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
-	BPin->bDefaultValueIsIgnored = true;
-
-	PinName = TEXT("A");
-	UEdGraphPin* APin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
-	APin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, TEXT("R"), LOCTEXT("R", "R"));
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, TEXT("G"), LOCTEXT("G", "G"));
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, TEXT("B"), LOCTEXT("B", "B"));
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, TEXT("A"), LOCTEXT("A", "A"));
 }
 
 

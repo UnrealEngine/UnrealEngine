@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuT/NodeModifierMeshClipWithMesh.h"
+#include "MuT/NodeSurfaceModifierMeshClipWithMesh.h"
 #include "MuT/Table.h"
 #include "Animation/AnimInstance.h"
 #include "UObject/SoftObjectPtr.h"
@@ -26,7 +26,7 @@ namespace UE::Mutable::Private
 }
 
 
-/** Returns the corrected LOD and Section Index when using Automatic LOD From Mesh strategy.
+/** Returns the corrected LOD and Section Index
  *
  * Do not confuse Section Index and Material Index, they are not the same.
  * 
@@ -35,8 +35,8 @@ namespace UE::Mutable::Private
  * @param SkeletalMesh 
  * @param OutLODIndex Corrected Skeletal Mesh LOD Index.
  * @param OutSectionIndex Corrected Skeletal Mesh Section Index.
- * @return When using Automatic LOD From Mesh, OutLODIndex and OutSectionIndex will return -1 if the section is not found in the currently compiling LOD. */
-void GetLODAndSectionForAutomaticLODs(const FMutableCompilationContext& Context, const FMutableSourceMeshData& Source, const USkeletalMesh& SkeletalMesh, int32& OutLODIndex, int32& OutSectionIndex);
+ * @return OutLODIndex and OutSectionIndex will return -1 if the section is not found in the currently compiling LOD. */
+void GetLODAndSection(const FMutableCompilationContext& Context, const FMutableSourceMeshData& Source, const USkeletalMesh& SkeletalMesh, int32& OutLODIndex, int32& OutSectionIndex);
 
 
 /** Converts an Unreal Skeletal Mesh to Mutable Mesh.
@@ -47,14 +47,14 @@ void GetLODAndSectionForAutomaticLODs(const FMutableCompilationContext& Context,
  * @param GenerationContext 
  * @param CurrentNode The node being compiled, can be a skeletal mesh or a table node.
  * @return Mutable Mesh. Nullptr if there has been an error. Empty mesh if the Skeletal Mesh does not contain the requested LOD + Section. */
-TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(FMutableSourceMeshData& Source,
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(FMutableSourceMeshData& Source,
                                          int32 LODIndex, int32 SectionIndex,
                                          FMutableGraphGenerationContext& GenerationContext,
                                          const UCustomizableObjectNode* CurrentNode, 
 										 bool bForceImmediateConversion = false );
 
 
-TSharedPtr<UE::Mutable::Private::FMesh> ConvertStaticMeshToMutable(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex,
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> ConvertStaticMeshToMutable(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex,
 	FMutableGraphGenerationContext& GenerationContext, const UCustomizableObjectNode* CurrentNode);
 
 
@@ -62,27 +62,29 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertStaticMeshToMutable(const UStatic
  * @param Source. Mesh data required to generate the mutable mesh
  * @param LODIndexConnected LOD which the pin is connected to.
  * @param SectionIndexConnected Section which the pin is connected to.
- * @param MeshUniqueTags
  * @param GenerationContext
  * @param CurrentNode The node being compiled, can be a skeletal mesh or a table node.
  * @param bOnlyConnectedLOD
  * @return Mutable Mesh. Nullptr if there has been an error. Empty mesh if the Skeletal Mesh does not contain the requested LOD + Section. */
-TSharedPtr<UE::Mutable::Private::FMesh> GenerateMutableSkeletalMesh(FMutableSourceMeshData& Source,
-                                int32 LODIndexConnected, int32 SectionIndexConnected,
-                                const FString& MeshUniqueTags, 
-                                FMutableGraphGenerationContext& GenerationContext, 
-								const UCustomizableObjectNode* CurrentNode,
-								const bool bOnlyConnectedLOD);
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMutableSkeletalMesh(
+	FMutableSourceMeshData& Source,
+	int32 LODIndexConnected,
+	int32 SectionIndexConnected,
+	FMutableGraphGenerationContext & GenerationContext, 
+	const UCustomizableObjectNode* CurrentNode,
+	const bool bOnlyConnectedLOD);
+
 
 /** */
-TSharedPtr<UE::Mutable::Private::FMesh> GenerateMutableStaticMesh(TSoftObjectPtr<UStreamableRenderAsset> Mesh, const TSoftClassPtr<UAnimInstance>& AnimBp,
-	int32 LODIndex, int32 SectionIndex, const FString& MeshUniqueTags,
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMutableStaticMesh(
+	TSoftObjectPtr<UStreamableRenderAsset> Mesh,
+	int32 LODIndex, 
+	int32 SectionIndex,
 	FMutableGraphGenerationContext& GenerationContext,
-	const UCustomizableObjectNode* CurrentNode, USkeletalMesh* TableReferenceSkeletalMesh,
-	bool bIsPassthrough);
+	const UCustomizableObjectNode* CurrentNode);
 
 
-TSharedPtr<UE::Mutable::Private::FMesh> BuildMorphedMutableMesh(const UEdGraphPin* BaseSourcePin, const FString& MorphTargetName,
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> BuildMorphedMutableMesh(const UEdGraphPin* BaseSourcePin, const FString& MorphTargetName,
 	FMutableGraphGenerationContext& GenerationContext, bool bOnlyConnectedLOD, const FName& RowName = "");
 
 

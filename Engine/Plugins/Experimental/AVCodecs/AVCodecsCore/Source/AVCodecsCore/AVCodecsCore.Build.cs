@@ -4,11 +4,13 @@ using UnrealBuildTool;
 using System.IO;
 using System;
 
-[SupportedPlatforms("Win64", "Linux", "Mac")]
+[SupportedPlatforms("Win64", "Linux", "Mac", "Android", "IOS")]
 public class AVCodecsCore : ModuleRules
 {
     public AVCodecsCore(ReadOnlyTargetRules Target) : base(Target)
     {
+		bRequiresPlatformSDK = true;
+		
         // Without these two compilation fails on VS2017 with D8049: command line is too long to fit in debug record.
         bLegacyPublicIncludePaths = false;
         DefaultBuildSettings = BuildSettingsVersion.Latest;

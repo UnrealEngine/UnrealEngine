@@ -10,6 +10,9 @@
 #include "CoreMinimal.h"
 #include "BaseGizmos/GizmoElementShared.h"
 #include "EditorGizmos/TransformGizmoInterfaces.h"
+#include "GizmoElementRotate.h"
+#include "GizmoElementScale.h"
+#include "GizmoElementTranslate.h"
 #include "InputState.h"
 #include "InteractiveGizmo.h"
 #include "InteractiveToolChange.h"
@@ -54,6 +57,7 @@ class UInteractiveGizmoManager;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UObject;
+class UTransformGizmo;
 class UTransformProxy;
 class UGizmoElementGimbal;
 
@@ -100,16 +104,192 @@ enum class ETransformGizmoPartIdentifier
 	Max
 };
 
-UENUM()
-namespace EAxisRotateMode
+ENUM_RANGE_BY_COUNT(ETransformGizmoPartIdentifier, ETransformGizmoPartIdentifier::Max);
+
+namespace UE::Editor::InteractiveToolsFramework
 {
-	enum Type : uint8
-	{
-		Pull = 0,
-		Arc = 1,
-		ScreenArc = 2, // Like Arc, but in screen space, rather than aligned to the associated axis
-	};
+	/** Friended class to access UTransformGizmo internals, used externally. */
+	struct FTransformGizmoAccessor;
 }
+
+/** Controls the (fixed) visibility of various visual elements in the TransformGizmo. */
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class ETransformGizmoShowFlags : uint32
+{
+	None = 0 UMETA(Hidden),
+	DeltaLabel = 1 << 0,
+	DeltaLine = 1 << 1,
+	DeltaArc = 1 << 2,
+	DeltaOrigin = 1 << 3,
+
+	All = DeltaLabel | DeltaLine | DeltaArc | DeltaOrigin
+};
+ENUM_CLASS_FLAGS(ETransformGizmoShowFlags);
+
+/** Contains all styling properties for TransformGizmo. */
+USTRUCT(MinimalAPI)
+struct FTransformGizmoStyle
+{
+	GENERATED_BODY()
+
+public:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_API FTransformGizmoStyle();
+	FTransformGizmoStyle(const FTransformGizmoStyle&) = default;
+	FTransformGizmoStyle& operator=(const FTransformGizmoStyle&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** Clamps and otherwise corrects values within the style. */
+	UE_API void MakeValid();
+
+public:
+	// Uniforms
+
+	UE_DEPRECATED(5.6, "Use AxisDisplayInfo::GetAxisColor(EAxisList::X) instead")
+	static constexpr FLinearColor AxisColorX = FLinearColor(0.594f, 0.0197f, 0.0f);
+	UE_DEPRECATED(5.6, "Use AxisDisplayInfo::GetAxisColor(EAxisList::Y) instead")
+	static constexpr FLinearColor AxisColorY = FLinearColor(0.1349f, 0.3959f, 0.0f);
+	UE_DEPRECATED(5.6, "Use AxisDisplayInfo::GetAxisColor(EAxisList::Z) instead")
+	static constexpr FLinearColor AxisColorZ = FLinearColor(0.0251f, 0.207f, 0.85f);
+
+public:
+	// Varying
+
+#pragma region Shared
+	/** Applies to axis lengths and radii. Use the GetModifiedAxisSizeMultiplier to account for various other project/editor settings. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.1f, DisplayPriority = -1))
+	float AxisSizeMultiplier = 1.0f;
+
+	/** Applies to arrow heads, planar and uniform handles. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f, DisplayPriority = -1))
+	float HandleSizeMultiplier = 1.0f;
+
+	/** Applies to both translate and scale planar handles. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f, DisplayPriority = -1))
+	float PlanarAxisOffsetFromOrigin = 50.0f;
+
+	/** Used to prevent sub-pixel line sizes. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f))
+	float MinLineThickness = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f))
+	float LineThicknessMultiplier = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f))
+	float HoverLineThicknessMultiplier = 1.5f;
+
+	/** The current color to use. */
+	UE_DEPRECATED(5.7, "Use HoverColor instead")
+	UPROPERTY(meta = (HideAlphaChannel, DeprecatedProperty, DeprecationMessage = "Use HoverColor instead."))
+	FLinearColor CurrentColor = FLinearColor(1.0f, 1.0f, 0.0f);
+
+	/** The color to use on hover. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (HideAlphaChannel))
+	FLinearColor HoverColor = FLinearColor(1.0f, 0.552619f, 0.024453f);
+
+	/** The color to use on select. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (HideAlphaChannel))
+	FLinearColor SelectColor = FLinearColor(0.8f, 0.8f, 0.0f);
+
+	/** The color to use on interact. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (HideAlphaChannel))
+	FLinearColor InteractColor = FLinearColor(1.0f, 1.0f, 0.0f);
+
+	/** The color to use on subdue. Depending on the effect, we may only use the alpha value. */
+	UPROPERTY(EditAnywhere, Category = "Shared")
+	FLinearColor SubdueColor = FLinearColor::Black.CopyWithNewOpacity(0.7f);
+
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (HideAlphaChannel))
+	FLinearColor GreyColor = FLinearColor(0.6f, 0.6f, 0.6f);
+
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (HideAlphaChannel))
+	FLinearColor WhiteColor = FLinearColor(0.9f, 0.9f, 0.9f);
+
+	/** Whether to show shading on the gizmo, or unlit (if false). */
+	UPROPERTY(EditAnywhere, Category = "Shared")
+	bool bUseShading = true;
+
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (EditCondition = "bUseShading", ClampMin = 0.0f, ClampMax = 2.0f))
+	float ShadingAmbient = 0.8f;
+
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (EditCondition = "bUseShading", ClampMin = 0.0f, ClampMax = 1.0f))
+	float ShadingSpecularGlossiness = 0.1f;
+
+	/* Pixel hit distance threshold - where the default is generally 7px. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.1f))
+	float PixelHitDistanceThreshold = 15.0f;
+
+	/* Minimum pixel hit distance threshold. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.0f))
+	float MinimumPixelHitDistanceThreshold = 0.0f;
+
+	/** Represents the background color for text labels. */
+	UPROPERTY(EditAnywhere, Category = "Shared")
+	FLinearColor DeltaTextBackgroundColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.65f);
+
+	/** Synchronizes the cursor size to that specified for the platform/OS. If false, CursorSize is used. */
+	UPROPERTY(EditAnywhere, Category = "Shared")
+	bool bUsePlatformCursorSize = true;
+
+	/** Defines the size of the custom cursor. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (EditCondition = "!bUsePlatformCursorSize"))
+	float CursorSize = 16.0f;
+
+	/** Sets the fixed visibility of various elements. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (Bitmask, BitmaskEnum = "/Script/EditorInteractiveToolsFramework.ETransformGizmoShowFlags"))
+	uint32 ShowFlags = static_cast<uint32>(ETransformGizmoShowFlags::All);
+#pragma endregion Shared
+
+#pragma region Translate
+	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ShowOnlyInnerProperties, DisplayPriority = 10))
+	FGizmoElementTranslateStyle TranslateStyle;
+#pragma endregion Translate
+
+#pragma region Rotate
+	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ShowOnlyInnerProperties, DisplayPriority = 11))
+	FGizmoElementRotateStyle RotateStyle;
+#pragma endregion Rotate
+
+#pragma region Scale
+	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ShowOnlyInnerProperties, DisplayPriority = 12))
+	FGizmoElementScaleStyle ScaleStyle;
+#pragma endregion Scale
+
+public:
+#pragma region Shared
+	/** Gets the AxisSizeMultiplier, modified by project/editor level settings, etc., or the given Modifier if specified. */
+	UE_API float GetModifiedAxisSizeMultiplier(const TOptional<TUniqueFunction<float(const float)>>& InModifierOverride = { }) const;
+#pragma endregion Shared
+};
+
+USTRUCT(MinimalAPI)
+struct FTransformGizmoInteraction
+{
+	GENERATED_BODY()
+
+	/** Whether to allow handle selection to persist and reference for indirect operations. */ 
+	UPROPERTY()
+	bool bPersistHandleSelection = false;
+
+	/** Stores additional coordinate systems enabled for this gizmo. By default, all are available. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (Bitmask, BitmaskEnum = "/Script/EditorFramework.ECoordSystem"))
+	int32 AdditionalCoordinateSystems = INDEX_NONE;
+
+	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ShowOnlyInnerProperties, DisplayPriority = 10))
+	FGizmoElementTranslateInteraction TranslateInteraction;
+
+	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ShowOnlyInnerProperties, DisplayPriority = 11))
+	FGizmoElementRotateInteraction RotateInteraction;
+
+	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ShowOnlyInnerProperties, DisplayPriority = 12))
+	FGizmoElementScaleInteraction ScaleInteraction;
+
+	/** Returns true if the given coordinate system is enabled for this gizmo. */
+	UE_API bool IsCoordinateSystemEnabled(const ECoordSystem InCoordinateSystem) const;
+
+	/** Sets whether the given coordinate system is enabled for this gizmo. */
+	UE_API void SetCoordinateSystemEnabled(const ECoordSystem InCoordinateSystem, const bool bInIsEnabled);
+};
 
 USTRUCT()
 struct FGizmosParameters
@@ -118,15 +298,37 @@ struct FGizmosParameters
 
 	/** Determines how dragging the rotate gizmo affects the selected objects */
 	UPROPERTY(EditAnywhere, Category = "Experimental")
-	TEnumAsByte<EAxisRotateMode::Type> RotateMode = EAxisRotateMode::Arc;
+	TEnumAsByte<EAxisRotateMode::Type> RotateMode = EAxisRotateMode::ScreenArc;
+	
+	/** Determines how scale is calculated when applied. */
+	UPROPERTY(EditAnywhere, Category = "Experimental")
+	EGizmoTransformScaleType ScaleType = EGizmoTransformScaleType::PercentageBased;
 
 	/**
-	 * When enabled, Ctrl+MMB activates the Y axis and Ctrl+RMB activates the Z axis.
-	 * When disabled, Ctrl+RMB activates the Y axis and Ctrl+LMB+RMB activates the Z axis.
+	 * When enabled, Ctrl+clicking multiple mouse buttons allows you to indirectly manipulate multiple axes at once. 
+	 */
+	UPROPERTY(EditAnywhere, Category = "Experimental", DisplayName = "Additive Indirect Manipulation")
+	bool bAdditiveIndirectAxes = false;
+
+	/**
+	 * When enabled and in an orthographic view, Ctrl+LMB-Drag will move or scale in screen space, and Ctrl+RMB-Drag will rotate in screen space.  
+	 */
+	UPROPERTY(EditAnywhere, Category = "Experimental", DisplayName = "Screen Space Indirect Orthographic Manipulation")
+	bool bScreenSpaceIndirectOrthographicManipulation = true;
+
+	/**
+	 * When disabled, Ctrl+LMB manipulates X, Ctrl+RMB manipulates Y, and Ctrl+LMB+RMB or Ctrl+MMB manipulates Z.
+	 * When enabled LMB is mapped to X, MMB is mapped to Y, and RMB is mapped to Z. 
 	 */
 	UPROPERTY(EditAnywhere, Category = "Experimental")
-	bool bCtrlMiddleDoesY = true;
+	bool bSequentialIndirectAxesButtons = false;
 
+	/**
+	 * When enabled, all indirect scale manipulations will trigger uniform scaling
+	 */
+	UPROPERTY(EditAnywhere, Category = "Experimental", DisplayName = "Indirect Scale is always Uniform")
+	bool bUniformIndirectScale = false;
+	
 	/**
 	 * When enabled, the list of coordinate spaces in the viewport toolbar offers rig space: a coordinate system that is
 	 * similar to parent space but uses gimbal rotations.
@@ -137,7 +339,45 @@ struct FGizmosParameters
 	/** Multiplies the values of TranslateAxisLength, ScaleAxisLength, and RotateAxisRadius. */
 	UPROPERTY()
 	float AxisSizeMultiplier = 1.0f;
+
+	/** Whether to allow persistent handle selection. If disabled, implicit indirect modification will also be disabled. Explicit (ctrl+mouse) will still work.  */
+	UPROPERTY(EditAnywhere, Category = "Experimental")
+	bool bPersistHandleSelection = false;
+
+	/** When enabled, drag duplication will work on both translation and rotation (currently Level Editor only). */
+	UPROPERTY(EditAnywhere, Category=GizmoInteraction)
+	bool bDragDuplicateOnRotation = false;
+
+	/** 
+	 * When enabled, translate and scale nudging will be done based on camera view angle (nudge to the right will try to match what's "right" on the screen). 
+	 * When option is disabled, controls will be axis-based: Left/Right will control X, Up/Down will control Y, secondary Up/Down will control Z.
+	 * Rotation nudging always does axis-based controls.
+	 */
+	UPROPERTY(EditAnywhere, Category=GizmoInteraction)
+	bool bScreenSpaceNudge = true;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Appearance")
+	FTransformGizmoStyle Style;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction")
+	FTransformGizmoInteraction Interaction;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Debug", meta=(HideInDetailPanel))
+	FGizmoDebugSettings Debug;
 };
+
+/**
+ * FGizmoInteractionDescription provides a way to pass some interaction description in and out before/after starting/ending a gizmo manipulation
+ */
+struct FGizmoInteractionDescription
+{
+	// ray based on the current input device
+	FInputDeviceRay Ray;
+	// whether the interaction is direct or indirect
+	bool bIndirect = false;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnGizmoInteraction, const FGizmoInteractionDescription&);
 
 /**
  * UTransformGizmo provides standard Transformation Gizmo interactions,
@@ -148,6 +388,9 @@ UCLASS(MinimalAPI)
 class UTransformGizmo : public UInteractiveGizmo, public IHoverBehaviorTarget, public IClickDragBehaviorTarget
 {
 	GENERATED_BODY()
+
+	friend UE::Editor::InteractiveToolsFramework::FTransformGizmoAccessor;
+	friend class UTransformGizmoDebug;
 
 public:
 
@@ -230,6 +473,9 @@ public:
 	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 	UE_API virtual void Tick(float DeltaTime) override;
 
+	/** Returns true if the gizmo should be rendered. */
+	UE_API virtual bool CanRender(IToolsContextRenderAPI* InRenderAPI) const;
+
 	// IHoverBehaviorTarget implementation
 	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& DevicePos) override;
 	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
@@ -281,7 +527,15 @@ public:
 	 * Handle user parameters changes
 	 */
 	UE_API virtual void OnParametersChanged(const FGizmosParameters& InParameters);
-	
+
+	/**
+	 * True if gizmo is being used for indirect manipulation
+	 */
+	bool IsIndirectManipulation() const
+	{
+		return bIndirectManipulation;
+	}
+
 public:
 
 	/** The active target object for the Gizmo */
@@ -702,10 +956,10 @@ protected:
 	UE_API virtual void OnClickReleaseRotateAxis(const FInputDeviceRay& InReleasePos);
 
 	/** Get screen-space axis for rotation drag */
-	UE_API FVector2D GetScreenRotateAxisDir(const FInputDeviceRay& InPressPos);
+	UE_API virtual FVector2D GetScreenRotateAxisDir(const FInputDeviceRay& InPressPos);
 	
 	/** Get screen-space axis for gimbal rotation drag */
-	UE_API FVector2D GetScreenGimbalRotateAxisDir(const FInputDeviceRay& InPressPos);
+	UE_API virtual FVector2D GetScreenGimbalRotateAxisDir(const FInputDeviceRay& InPressPos);
 
 	/** Get screen-space axis based on a world space axis */
 	UE_API FVector2D GetWorldToScreenRotateAxisDir(const FInputDeviceRay& InPressPos, const FVector& InWorldAxis);
@@ -717,11 +971,11 @@ protected:
 	UE_API virtual FQuat ComputeAxisRotateDelta(const double& InDeltaAngle);
 
 	/** Compute gimbal rotate delta based on screen-space start/end positions */
-	UE_API virtual FQuat ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos);
+	UE_API virtual FQuat ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos, const double InAngleSign = 1.0);
 
 	/** Prepares data for arc rotation. This will return false if this is not possible (the rotate handle is perpendicular to the view) */
-	UE_API bool OnClickPressRotateArc( const FInputDeviceRay& InPressPos,
-		const FVector& InPlaneNormal, const FVector& InPlaneAxis1, const FVector& InPlaneAxis2);
+	UE_API virtual bool OnClickPressRotateArc( const FInputDeviceRay& InPressPos,
+		const FVector& InPlaneNormal, const FVector& InPlaneAxis1, const FVector& InPlaneAxis2, const EAxis::Type InAxis = EAxis::None);
 
 	/**
 	 * Gimbal rotate interaction methods
@@ -860,7 +1114,7 @@ protected:
 	UE_API bool IsVisible(const EViewportContext InViewportContext = EViewportContext::Focused) const;
 
 	// Returns whether the gizmo can interact. Note that this can be true even if the gizmo is not visible to support indirect manipulation.
-	UE_API bool CanInteract(const EViewportContext InViewportContext = EViewportContext::Focused) const;
+	UE_API virtual bool CanInteract(const EViewportContext InViewportContext = EViewportContext::Focused) const;
 
 	// Returns the current rotation context.
 	UE_API const FRotationContext& GetRotationContext() const;
@@ -924,14 +1178,18 @@ protected:
 	
 	UE_API ETransformGizmoPartIdentifier GetCurrentModeLastHitPart() const;
 	UE_API void SetModeLastHitPart(const EGizmoTransformMode InMode, const ETransformGizmoPartIdentifier InIdentifier);
-	
+
+	UE_API EAxisList::Type GetInteractionAxisList() const;
+	UE_API virtual void SetInteractionAxisList(const EAxisList::Type InAxisList);
+
 	//
 	// The values below are used in the context of a single click-drag interaction, ie if bInInteraction = true
 	// They otherwise should be considered uninitialized
 	//
 
+	UE_DEPRECATED(5.8, "Direct access to InteractionAxisList is deprecated. Please use the getter/setter.")
 	/** Active axis type (only valid between state target BeginModify/EndModify) */
-	UPROPERTY()
+	UPROPERTY(Getter, Setter)
 	TEnumAsByte<EAxisList::Type> InteractionAxisList;
 
 	/** Active world space axis origin (only valid between state target BeginModify/EndModify) */
@@ -1032,22 +1290,49 @@ protected:
 	/** Pending drag function to be called if bDeferDrag is true */
 	TFunction<void()> PendingDragFunction;
 
-	/** Use Ctrl + MMB to do indirect manipulation on the Y axis */
+	/**
+	 * When disabled, Ctrl+LMB manipulates X, Ctrl+RMB manipulates Y, and Ctrl+LMB+RMB manipulates Z.
+	 * When enabled LMB is mapped to X, MMB is mapped to Y, and RMB is mapped to Z. 
+	 */
 	UPROPERTY()
-	bool bCtrlMiddleDoesY = true;
+	bool bSequentialIndirectAxesButtons = true;
+
+	/** When enabled, all indirect scale manipulations will trigger uniform scaling */
+	UPROPERTY()
+	bool bUniformIndirectScale = false;
+	
+	/**
+	 * When enabled and in an orthographic view, Ctrl+LMB-Drag will move or scale in screen space, and Ctrl+RMB-Drag will rotate in screen space.  
+	 */
+	UPROPERTY()
+	bool bScreenSpaceIndirectOrthographicManipulation = true;
 
 	/** Default rotate mode used when using axis rotation handles. */
 	UPROPERTY()
-	TEnumAsByte<EAxisRotateMode::Type> DefaultRotateMode = EAxisRotateMode::Arc;
+	TEnumAsByte<EAxisRotateMode::Type> DefaultRotateMode = EAxisRotateMode::ScreenArc;
 
 	/** Actual rotate mode used (based on view dependant information). */
-	TEnumAsByte<EAxisRotateMode::Type> RotateMode = EAxisRotateMode::Arc;
+	TEnumAsByte<EAxisRotateMode::Type> RotateMode = EAxisRotateMode::ScreenArc;
 
 	/** Switch from tangential to normal projection based on the first mouse drag. */
 	bool bTrySwitchingToNormalPull = false;
 
 	/** Used to check if the gimbal mode is currently active (this is updated when ticking the gizmo) */
 	bool bGimbalRotationMode = false;
+	
+	/** pre-click delegate called before a click & drag interaction can start. */
+	UE_INTERNAL FOnGizmoInteraction OnPreCanInteractDelegate;
+	
+	/** conditional post-release delegate after a click & drag interaction ends. */
+	UE_INTERNAL FOnGizmoInteraction OnPostInteractionDelegate;
+	
+public:
+	
+	/** Delegate to a pre-click called delegate before a click & drag interaction can start. */
+	UE_INTERNAL UE_API FOnGizmoInteraction& OnPreCanInteract();
+	
+	/** Delegate to a conditional post-release delegate after a click & drag interaction ends. */
+	UE_INTERNAL UE_API FOnGizmoInteraction& OnPostInteraction();
 	
 private:
 

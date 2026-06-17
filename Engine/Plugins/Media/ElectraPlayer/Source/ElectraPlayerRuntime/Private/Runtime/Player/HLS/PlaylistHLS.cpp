@@ -2084,24 +2084,7 @@ void FActiveHLSPlaylist::FTimelineMediaAsset::TransformIntoReplayEvent()
 	bool bStaticStart = false;
 	bool bDynamicStart = false;
 
-	// Get the replay base start time.
 	const TArray<FURL_RFC3986::FQueryParam>& frgs(ReplayEventParams.GetUrlFragmentParams());
-	for(int32 i=0,iMax=frgs.Num(); i<iMax; ++i)
-	{
-		if (frgs[i].Name.Equals(CustomOptions::Custom_EpicUTCNow))
-		{
-			if (!UnixEpoch::ParseFloatString(ReplayEvent.BaseStartTime, frgs[i].Value))
-			{
-				UE_LOG(LogElectraPlayer, Warning, TEXT("Could not parse the custom UTC now value, disabling replay event."));
-				return;
-			}
-			break;
-		}
-		else if (frgs[i].Name.Equals(CustomOptions::Custom_EpicUTCUrl))
-		{
-			UE_LOG(LogElectraPlayer, Warning, TEXT("Fetching UTC time from a custom URL for a replay event is not supported with HLS."));
-		}
-	}
 	// Which type of replay event?
 	for(int32 i=0,iMax=frgs.Num(); i<iMax; ++i)
 	{
@@ -2122,8 +2105,26 @@ void FActiveHLSPlaylist::FTimelineMediaAsset::TransformIntoReplayEvent()
 	// Cannot use playlists that contain an #EXT-X-PROGRAM-DATE-TIME tag.
 	if (bHasProgramDateTime)
 	{
-		UE_LOG(LogElectraPlayer, Warning, TEXT("HLS stream uses program-date-time, cannot use as replay event."));
+		UE_LOGF(LogElectraPlayer, Warning, "HLS stream uses program-date-time, cannot use as replay event.");
 		return;
+	}
+
+	// Get the replay base start time.
+	for(int32 i=0,iMax=frgs.Num(); i<iMax; ++i)
+	{
+		if (frgs[i].Name.Equals(CustomOptions::Custom_EpicUTCNow))
+		{
+			if (!UnixEpoch::ParseFloatString(ReplayEvent.BaseStartTime, frgs[i].Value))
+			{
+				UE_LOGF(LogElectraPlayer, Warning, "Could not parse the custom UTC now value, disabling replay event.");
+				return;
+			}
+			break;
+		}
+		else if (frgs[i].Name.Equals(CustomOptions::Custom_EpicUTCUrl))
+		{
+			UE_LOGF(LogElectraPlayer, Warning, "Fetching UTC time from a custom URL for a replay event is not supported with HLS.");
+		}
 	}
 
 	TArray<FString> Params;
@@ -2134,6 +2135,7 @@ void FActiveHLSPlaylist::FTimelineMediaAsset::TransformIntoReplayEvent()
 	}
 	if (Params.Num())
 	{
+		FTimeValue Start;
 		ReplayEvent.bIsReplay = true;
 		ReplayEvent.bIsStaticEvent = bStaticStart;
 		if (ReplayEvent.BaseStartTime.IsValid())
@@ -2146,22 +2148,29 @@ void FActiveHLSPlaylist::FTimelineMediaAsset::TransformIntoReplayEvent()
 		if (Time.StartsWith(TEXT("now")))
 		{
 			Time.RightChopInline(3);
+			Start = PlayerSessionServices->GetSynchronizedUTCTime()->GetTime();
 		}
 		if (!Time.IsEmpty())
 		{
 			FTimeValue Offset = FTimeValue().SetFromTimeFraction(FTimeFraction().SetFromFloatString(Time));
 			if (Offset.IsValid())
 			{
-				if (ReplayEvent.BaseStartTime.IsValid())
+				if (Start.IsValid())
 				{
-					ReplayEvent.BaseStartTime += Offset;
+					Start += Offset;
 				}
 				else
 				{
-					ReplayEvent.BaseStartTime = Offset;
+					Start = Offset;
 				}
 			}
 		}
+		if (!Start.IsValid())
+		{
+			ReplayEvent.Reset();
+			return;
+		}
+		ReplayEvent.BaseStartTime = Start;
 		ReplayEvent.OriginalBaseTimeOffset = BaseTimeOffset;
 		BaseTimeOffset = ReplayEvent.BaseStartTime;
 		if (Params.Num() > 1)
@@ -2380,6 +2389,27 @@ void FActiveHLSPlaylist::FTimelineMediaAsset::UpdateRunningMetaData(const FStrin
 }
 
 
+EMediaFormatType FActiveHLSPlaylist::GetMediaFormatType() const
+{
+	return EMediaFormatType::HLS;
+}
+
+bool FActiveHLSPlaylist::ReloadsPlaylistPeriodically() const
+{
+	// This is true even for VoD since each variant has its own playlist that gets loaded just in time.
+	return true;
+}
+
+bool FActiveHLSPlaylist::SupportsMultipleTracksPerKind() const
+{
+	return true;
+}
+
+bool FActiveHLSPlaylist::OrderOfTracksCanChangeDynamically() const
+{
+	return false;
+}
+
 
 IManifest::EType FActiveHLSPlaylist::GetPresentationType() const
 {
@@ -2525,7 +2555,7 @@ void FActiveHLSPlaylist::GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata, E
 	}
 }
 
-void FActiveHLSPlaylist::UpdateRunningMetaData(TSharedPtrTS<UtilsMP4::FMetadataParser> InUpdatedMetaData)
+void FActiveHLSPlaylist::UpdateRunningMetaData(TSharedPtrTS<FMetadataParser> InUpdatedMetaData)
 {
 	// Not used with HLS
 }
@@ -3094,7 +3124,7 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetStartingSegment(TSharedPt
 		}
 		else if (SegRes == FTimelineMediaAsset::ESegSearchResult::UnsupportedDRM)
 		{
-			return IManifest::FResult(IManifest::FResult::EType::NotFound).SetErrorDetail(TimelineMediaAsset->GetLastError());
+			return IManifest::FResult(IManifest::FResult::EType::Error).SetErrorDetail(TimelineMediaAsset->GetLastError());
 		}
 		else if (SegRes == FTimelineMediaAsset::ESegSearchResult::PastEOS || SegRes == FTimelineMediaAsset::ESegSearchResult::Ended)
 		{
@@ -3345,7 +3375,7 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetSegment(TSharedPtrTS<IStr
 	}
 	else if (SegRes == FTimelineMediaAsset::ESegSearchResult::UnsupportedDRM)
 	{
-		return IManifest::FResult(IManifest::FResult::EType::NotFound).SetErrorDetail(TimelineMediaAsset->GetLastError());
+		return IManifest::FResult(IManifest::FResult::EType::Error).SetErrorDetail(TimelineMediaAsset->GetLastError());
 	}
 	else if (SegRes == FTimelineMediaAsset::ESegSearchResult::PastEOS || SegRes == FTimelineMediaAsset::ESegSearchResult::Ended)
 	{

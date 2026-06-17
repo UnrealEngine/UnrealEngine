@@ -139,7 +139,7 @@ TSharedRef<SWidget> CreateOutputBoolColumnWidget(UChooserTable* Chooser, FChoose
 		SNew (SCheckBox)
 		.OnCheckStateChanged_Lambda([Chooser, BoolColumn,Row](ECheckBoxState State)
 		{
-			if (Row < BoolColumn->RowValues.Num())
+			if (BoolColumn->RowValues.IsValidIndex(Row))
 			{
 				const FScopedTransaction Transaction(LOCTEXT("Change Bool Value", "Change Bool Value"));
 				Chooser->Modify(true);
@@ -148,7 +148,7 @@ TSharedRef<SWidget> CreateOutputBoolColumnWidget(UChooserTable* Chooser, FChoose
 		})
 		.IsChecked_Lambda([BoolColumn, Row]()
 		{
-			const bool value = (Row < BoolColumn->RowValues.Num()) ? BoolColumn->RowValues[Row] : false;
+			const bool value = (BoolColumn->RowValues.IsValidIndex(Row)) ? BoolColumn->RowValues[Row] : false;
 			return value ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 		})
 	]
@@ -165,9 +165,16 @@ TSharedRef<SWidget> CreateBoolPropertyWidget(bool bReadOnly, UObject* Transactio
 	.PropertyBindingValue(&ContextProperty->Binding)
 	.OnValueChanged(ValueChanged);
 }
+			
+void CreateBoolPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
+{
+	CreatePropertyAccessMenus<FBoolContextProperty>("bool", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, BindingChanged);
+}
 	
 void RegisterBoolWidgets()
 {
+	FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterBoolBase::StaticStruct(), CreateBoolPropertyMenus);
+	
 	FObjectChooserWidgetFactories::RegisterWidgetCreator(FBoolContextProperty::StaticStruct(), CreateBoolPropertyWidget);
 	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FBoolColumn::StaticStruct(), CreateBoolColumnWidget);
 	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FOutputBoolColumn::StaticStruct(), CreateOutputBoolColumnWidget);

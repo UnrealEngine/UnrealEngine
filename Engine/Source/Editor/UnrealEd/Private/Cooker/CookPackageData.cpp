@@ -11,6 +11,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/ParallelFor.h"
 #include "CompactBinaryTCP.h"
+#include "Cooker/CookActivePackage.h"
 #include "Cooker/BuildResultDependenciesMap.h"
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookGenerationHelper.h"
@@ -44,6 +45,8 @@
 #include "UObject/ReferenceChainSearch.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
+
+#include <atomic>
 
 namespace UE::Cook
 {
@@ -113,7 +116,7 @@ FPackageData::FPackageData(FPackageDatas& PackageDatas, const FName& InPackageNa
 	, bGenerated(0), bKeepReferencedDuringGC(0)
 	, bWasCookedThisSession(0)
 	, DoesGeneratedRequireGeneratorValue(static_cast<uint32>(ICookPackageSplitter::EGeneratedRequiresGenerator::None))
-	, bHasReplayedLogMessages(0)
+	, bHasReplayedLogMessages(0), bHasBeenLoadedForCooking(0)
 {
 	SetState(EPackageState::Idle);
 	SetSaveSubState(ESaveSubState::StartSave);
@@ -257,8 +260,9 @@ void FPackageData::QueueAsDiscoveredInternal(FPackageData& PackageData, FInstiga
 		TRingBuffer<FDiscoveryQueueElement>& Queue = RequestQueue.GetDiscoveryQueue();
 		if (COTFS.GetCookPhase() == ECookPhase::BuildDependencies)
 		{
-			UE_LOG(LogCook, Warning, TEXT("Package was added to the runtime discovery queue after starting BuildDependencies phase.")
-				TEXT("\n\tPackage: %s"), *PackageData.GetPackageName().ToString());
+			UE_LOGF(LogCook, Warning,
+				"Package was added to the runtime discovery queue after starting BuildDependencies phase."
+				"\n\tPackage: %ls", *PackageData.GetPackageName().ToString());
 			constexpr int32 MaxCount = 5;
 			static int32 Count = 0;
 			if (Count++ < MaxCount)
@@ -487,6 +491,7 @@ void FPackageData::ClearCookResults()
 	}
 	SetSuppressCookReason(ESuppressCookReason::NotSuppressed);
 	bHasReplayedLogMessages = false;
+	bHasBeenLoadedForCooking = false;
 }
 
 void FPackageData::ClearCookResults(const ITargetPlatform* TargetPlatform)
@@ -512,6 +517,7 @@ void FPackageData::ClearCookResults(const ITargetPlatform* TargetPlatform)
 		bWasCookedThisSession = false;
 		PackageDatas.GetMonitor().OnLastCookedPlatformRemoved(*this);
 		bHasReplayedLogMessages = false;
+		bHasBeenLoadedForCooking = false;
 	}
 }
 
@@ -810,6 +816,44 @@ void FPackageData::SendToState(EPackageState NextState, ESendFlags SendFlags, ES
 		}
 	}
 
+	if (NextState != EPackageState::Idle && NextState != EPackageState::Request)
+	{
+		// Add more diagnostics for an unexpected edge case we have seen: retracted packages already have been
+		// committed. In-progress packages after the request state have a contract that they have a platform
+		// needing commit; give a warning if this contract is broken during a state transition.
+		int32 NumNeedCommitPlatforms = 0;
+		ECookPhase CookPhase = PackageDatas.GetCookOnTheFlyServer().GetCookPhase();
+		for (const TPair<const ITargetPlatform*, FPackagePlatformData>& PlatformPair : GetPlatformDatas())
+		{
+			if (PlatformPair.Key == CookerLoadingPlatformKey)
+			{
+				continue;
+			}
+			if (PlatformPair.Value.NeedsCommit(PlatformPair.Key, CookPhase))
+			{
+				++NumNeedCommitPlatforms;
+			}
+		}
+		if (NumNeedCommitPlatforms == 0)
+		{
+			TStringBuilder<256> PlatformDataText;
+			for (const TPair<const ITargetPlatform*, FPackagePlatformData>& PlatformPair : GetPlatformDatas())
+			{
+				PlatformDataText.Appendf(TEXT("{ %s: Reachable=%s, Committed=%s }, "),
+					PlatformPair.Key == CookerLoadingPlatformKey ? TEXT("CookerLoadingPlatform") : *PlatformPair.Key->PlatformName(),
+					PlatformPair.Value.IsReachable(CookPhase == ECookPhase::Cook
+						? EReachability::Runtime : EReachability::Build) ? TEXT("true") : TEXT("false"),
+					PlatformPair.Value.IsCommitted() ? TEXT("true") : TEXT("false"));
+			}
+			UE_LOGF(LogCook, Warning,
+				"InternalCookerError: Package %ls is entering InProgress state %ls, but already has no platforms needing commit. CookPhase = %ls. [ %ls ]",
+				*GetPackageName().ToString(), LexToString(NextState), LexToString(CookPhase), *PlatformDataText);
+			UE_CALL_ONCE([]()
+				{
+					FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
+				});
+		}
+	}
 
 	SetState(NextState);
 	switch (NextState)
@@ -951,7 +995,7 @@ void FPackageData::UnStall(ESendFlags SendFlags)
 		return;
 	}
 
-	UE_LOG(LogCook, Display, TEXT("Unstalling package %s; it will resume saving from the point at which it was retracted."),
+	UE_LOGF(LogCook, Display, "Unstalling package %ls; it will resume saving from the point at which it was retracted.",
 		*WriteToString<256>(GetPackageName()));
 	SendToState(TargetState, SendFlags, EStateChangeReason::Retraction);
 }
@@ -1289,20 +1333,7 @@ void FPackageData::CreateObjectCache()
 	UPackage* LocalPackage = GetPackage();
 	if (LocalPackage && LocalPackage->IsFullyLoaded())
 	{
-		PackageName = LocalPackage->GetFName();
-		TArray<UObject*> ObjectsInOuter;
-		// ignore RF_Garbage objects; they will not be serialized out so we don't need to call
-		// BeginCacheForCookedPlatformData on them
-		GetObjectsWithOuter(LocalPackage, ObjectsInOuter, true /* bIncludeNestedObjects */, RF_NoFlags,
-			EInternalObjectFlags::Garbage);
-		CachedObjectsInOuter.Reset(ObjectsInOuter.Num());
-		for (UObject* Object : ObjectsInOuter)
-		{
-			FWeakObjectPtr ObjectWeakPointer(Object);
-			// GetObjectsWithOuter with Garbage filtered out should only return valid-for-weakptr objects
-			check(ObjectWeakPointer.Get());
-			CachedObjectsInOuter.Emplace(ObjectWeakPointer);
-		}
+		CreateObjectCache(CachedObjectsInOuter, LocalPackage);
 
 		for (TPair<const ITargetPlatform*, FPackagePlatformData>& Pair : PlatformDatas)
 		{
@@ -1319,6 +1350,23 @@ void FPackageData::CreateObjectCache()
 	else
 	{
 		check(false);
+	}
+}
+
+void FPackageData::CreateObjectCache(TArray<FCachedObjectInOuter>& OutBuffer, UPackage* InPackage)
+{
+	TArray<UObject*> ObjectsInOuter;
+	// Ignore garbage objects; they will not be serialized out so we don't need to call
+	// BeginCacheForCookedPlatformData on them
+	GetObjectsWithOuter(InPackage, ObjectsInOuter, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags,
+		EInternalObjectFlags::Garbage);
+	OutBuffer.Reset(ObjectsInOuter.Num());
+	for (UObject* Object : ObjectsInOuter)
+	{
+		FWeakObjectPtr ObjectWeakPointer(Object);
+		// GetObjectsWithOuter with Garbage filtered out should only return valid-for-weakptr objects
+		check(ObjectWeakPointer.Get());
+		OutBuffer.Emplace(ObjectWeakPointer);
 	}
 }
 
@@ -1377,9 +1425,14 @@ EPollStatus FPackageData::RefreshObjectCache(bool& bOutFoundNewObjects)
 		}
 	}
 	TArray<UObject*> CurrentObjects;
-	GetObjectsWithOuter(Package.Get(), CurrentObjects, true /* bIncludeNestedObjects */, RF_NoFlags, 
+	GetObjectsWithOuter(Package.Get(), CurrentObjects, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags,
 		EInternalObjectFlags::Garbage);
 
+	// We add any new objects but do not remove any objects moved out of the package, and do not remove any objects
+	// deleted by garbage collection. FCookGenerationHelper relies on being able to store objects in the generator's
+	// object cache that it needs to call BeginCache/IsCached on but that might be in other packages such as
+	// ExternalActor packages that own the object on disk or generated packages the object has been moved into.
+	// Objects deleted by garbage collection are detected elsewhere and cause control flow decisions.
 	TArray<UObject*> NewObjects = SetDifference(CurrentObjects, OldObjects);
 	bOutFoundNewObjects = NewObjects.Num() > 0;
 	if (bOutFoundNewObjects)
@@ -1393,14 +1446,12 @@ EPollStatus FPackageData::RefreshObjectCache(bool& bOutFoundNewObjects)
 			CachedObjectsInOuter.Emplace(MoveTemp(ObjectWeakPointer));
 		}
 		// GetCookedPlatformDataNextIndex is already where it should be, pointing at the first of the objects we have
-		// added. Caller is respnsible for changing state back to calling BeginCacheForCookedPlatformData.
+		// added. Caller is responsible for changing state back to calling BeginCacheForCookedPlatformData.
 
 		if (++GetNumRetriesBeginCacheOnObjects() > FPackageData::GetMaxNumRetriesBeginCacheOnObjects())
 		{
-			UE_LOG(LogCook, Error,
-				TEXT("Cooker has repeatedly tried to call BeginCacheForCookedPlatformData on all objects in the package, but keeps finding new objects.\n")
-				TEXT("Aborting the save of the package; programmer needs to debug why objects keep getting added to the package.\n")
-				TEXT("Package: %s. Most recent created object: %s."),
+			UE_LOGF(LogCook, Error,
+				"Cooker has repeatedly tried to call BeginCacheForCookedPlatformData on all objects in the package, but keeps finding new objects.\n" "Aborting the save of the package; programmer needs to debug why objects keep getting added to the package.\n" "Package: %ls. Most recent created object: %ls.",
 				*GetPackageName().ToString(), *NewObjects[0]->GetFullName());
 			return EPollStatus::Error;
 		}
@@ -1455,7 +1506,7 @@ void FPackageData::SetSaveSubState(ESaveSubState Value)
 {
 	if (Value != ESaveSubState::StartSave && !IsInStateProperty(EPackageStateProperty::Saving))
 	{
-		UE_LOG(LogCook, Error, TEXT("SetSaveSubState(%s) called from invalid PackageState %s. The call will be ignored"),
+		UE_LOGF(LogCook, Error, "SetSaveSubState(%ls) called from invalid PackageState %ls. The call will be ignored",
 			LexToString(Value), LexToString(GetState()));
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return;
@@ -1573,7 +1624,7 @@ void FPackageData::UpdateSaveAfterGarbageCollect(bool& bOutDemote)
 			{
 				// Deleting a public object puts the package in an invalid state; demote back to request
 				// and load/save it again
-				bool bPublicDeleted = !!(CachedObjectInOuter.ObjectFlags & RF_Public);;
+				bool bPublicDeleted = !!(CachedObjectInOuter.ObjectFlags & RF_Public);
 				bOutDemote |= bPublicDeleted;
 			}
 		}
@@ -1967,30 +2018,36 @@ bool FPendingCookedPlatformData::PollIsComplete()
 	FName CurrentPackageName = LocalObject->GetPackage()->GetFName();
 	if (CurrentPackageName != PackageData.GetPackageName())
 	{
-		UE_LOG(LogCook, Display,
-			TEXT("We were waiting for IsCachedCookedPlatformData to return true for %s in package %s, but that object has been moved out of the package. We will stop waiting on it."),
-			*LocalObject->GetFullName(), *PackageData.GetPackageName().ToString());
-		Release();
-		return true;
+		// Exception: allow Generator packages to keep waiting on objects that they have moved into generated packages.
+		TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData.GetGenerationHelper();
+		if (!GenerationHelper ||
+			!GenerationHelper->ShouldKeepWaitingOnMovedPendingCookedPlatformData(*this, PackageData, LocalObject))
+		{
+			UE_LOGF(LogCook, Display,
+				"We were waiting for IsCachedCookedPlatformData to return true for %ls in package %ls, but that object has been moved out of the package. We will stop waiting on it.",
+				*LocalObject->GetFullName(), *PackageData.GetPackageName().ToString());
+			Release();
+			return true;
+		}
 	}
 	if (LocalObject->HasAnyFlags(EObjectFlags::RF_MirroredGarbage))
 	{
-		UE_LOG(LogCook, Display,
-			TEXT("We were waiting for IsCachedCookedPlatformData to return true for %s, but that object is now marked for garbage. We will stop waiting on it."),
+		UE_LOGF(LogCook, Display,
+			"We were waiting for IsCachedCookedPlatformData to return true for %ls, but that object is now marked for garbage. We will stop waiting on it.",
 			*LocalObject->GetFullName());
 		Release();
 		return true;
 	}
 
 #if DEBUG_COOKONTHEFLY
-	UE_LOG(LogCook, Display, TEXT("%s isn't cached yet"), *LocalObject->GetFullName());
+	UE_LOGF(LogCook, Display, "%ls isn't cached yet", *LocalObject->GetFullName());
 #endif
 	/*if ( LocalObject->IsA(UMaterial::StaticClass()) )
 	{
 		if (GShaderCompilingManager->HasShaderJobs() == false)
 		{
-			UE_LOG(LogCook, Warning,
-			TEXT("Shader compiler is in a bad state!  Shader %s is finished compile but shader compiling manager did not notify shader.  "),
+			UE_LOGF(LogCook, Warning,
+			"Shader compiler is in a bad state!  Shader %ls is finished compile but shader compiling manager did not notify shader.  ",
 				*LocalObject->GetPathName());
 		}
 	}*/
@@ -2281,7 +2338,7 @@ void FPackageDatas::SetBeginCookConfigSettings(FStringView CookShowInstigator)
 		if (!FPackageName::TryConvertToMountedPath(CookShowInstigator, &LocalPath, &PackageName,
 			nullptr, nullptr, nullptr))
 		{
-			UE_LOG(LogCook, Fatal, TEXT("-CookShowInstigator argument %.*s is not a mounted filename or packagename"),
+			UE_LOGF(LogCook, Fatal, "-CookShowInstigator argument %.*ls is not a mounted filename or packagename",
 				CookShowInstigator.Len(), CookShowInstigator.GetData());
 		}
 		else
@@ -2290,7 +2347,7 @@ void FPackageDatas::SetBeginCookConfigSettings(FStringView CookShowInstigator)
 			ShowInstigatorPackageData = TryAddPackageDataByPackageName(PackageFName);
 			if (!ShowInstigatorPackageData)
 			{
-				UE_LOG(LogCook, Fatal, TEXT("-CookShowInstigator argument %.*s could not be found on disk"),
+				UE_LOGF(LogCook, Fatal, "-CookShowInstigator argument %.*ls could not be found on disk",
 					CookShowInstigator.Len(), CookShowInstigator.GetData());
 			}
 		}
@@ -2324,17 +2381,67 @@ FPackageData& FPackageDatas::FindOrAddPackageData(const FName& PackageName, cons
 		FPackageData** PackageDataMapAddr = PackageNameToPackageData.Find(PackageName);
 		if (PackageDataMapAddr != nullptr)
 		{
+			FPackageData& ExistingPackageData = **PackageDataMapAddr;
 			FPackageData** FileNameMapAddr = FileNameToPackageData.Find(NormalizedFileName);
-			checkf(FileNameMapAddr,
-				TEXT("Package %s is being added with filename %s, but it already exists with filename %s, ")
-				TEXT("and it is not present in FileNameToPackageData map under the new name."),
-				*PackageName.ToString(), *NormalizedFileName.ToString(),
-				*(*PackageDataMapAddr)->GetFileName().ToString());
-			checkf(*FileNameMapAddr == *PackageDataMapAddr,
+			if (FileNameMapAddr == nullptr)
+			{
+				// Since we have an existing package, it should have registered its filename. Therefore the only
+				// way the current filename could be unregistered is if the existing package's filename is different.
+				FString ExistingFileNameStr = ExistingPackageData.GetFileName().ToString();
+				FString NewFileNameStr = NormalizedFileName.ToString();
+				FileNameMapAddr = FileNameToPackageData.Find(ExistingPackageData.GetFileName());
+				checkf(ExistingPackageData.GetFileName() != NormalizedFileName,
+					TEXT("InternalCookerError: FindOrAddPackageData found existing package at PackageName, and NormalizedFileName is not registered, and so we expected ExistingPackage.FileName != NormalizedFileName, but it is equal.")
+					TEXT("\n\tPackageName = %s, NormalizedFileName = %s"), *PackageName.ToString(), *NormalizedFileName.ToString());
+				checkf(FileNameMapAddr != nullptr,
+					TEXT("InternalCookerError: FindOrAddPackageData found existing package at PackageName with a different FileName, but that existing package's FileName is not registered.")
+					TEXT("\n\tPackageName = %s, NormalizedFileName = %s, ExistingFileName = %s"),
+					*PackageName.ToString(), *NewFileNameStr, *ExistingFileNameStr);
+
+				if (FPaths::GetBaseFilename(ExistingFileNameStr, false /* bRemovePath */)
+					!= FPaths::GetBaseFilename(NewFileNameStr, false /* bRemovePath */))
+				{
+					// If the filename's Path or BaseNameWithoutExtension are different, that's a discrepency we don't handle.
+					checkf(ExistingFileNameStr == NewFileNameStr,
+						TEXT("Package %s is being added with filename %s, but it already exists with filename with different path %s, ")
+						TEXT("and it is not present in FileNameToPackageData map under the new name."),
+						*PackageName.ToString(), *NewFileNameStr, *ExistingFileNameStr);
+				}
+				else
+				{
+					// We handle the extension being different, but only in the special case that the package does not need to be saved.
+					// If we are responsible for saving the package then we need to know which extension is correct, so we are broken.
+					bool bAllPreviouslyCooked = true;
+					for (const ITargetPlatform* TargetPlatform
+						: GetCookOnTheFlyServer().PlatformManager->GetSessionPlatforms())
+					{
+						if (ExistingPackageData.FindOrAddPlatformData(TargetPlatform).GetWhereCooked()
+							== EWhereCooked::ThisSession)
+						{
+							bAllPreviouslyCooked = false;
+						}
+					}
+					if (bAllPreviouslyCooked)
+					{
+						// Silently accept the existing extension; we will not need it since we are not cooking it.
+					}
+					else
+					{
+						// We don't handle different extensions when we need to cook the package, but it will probably
+						// not cause a crash elsewhere. Log it as an error and print the callstack.
+						UE_LOGF(LogCook, Error,
+							"Package %ls is being added with filename %ls, but it already exists with filename with different extension %ls. Keeping the old extension. This is unexpected and the output of the cook might be invalid.",
+							*PackageName.ToString(), *NewFileNameStr, *ExistingFileNameStr);
+						FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
+					}
+					// MPCook TODO: Send a correction to all CookWorkers?
+				}
+			}
+			checkf(*FileNameMapAddr == &ExistingPackageData,
 				TEXT("Package %s is being added with filename %s, but that filename maps to a different package %s."),
 				*PackageName.ToString(), *NormalizedFileName.ToString(),
 				*(*FileNameMapAddr)->GetPackageName().ToString());
-			return **PackageDataMapAddr;
+			return ExistingPackageData;
 		}
 
 		checkf(FileNameToPackageData.Find(NormalizedFileName) == nullptr,
@@ -2453,8 +2560,8 @@ FPackageData* FPackageDatas::TryAddPackageDataByStandardFileName(const FName& Fi
 				return *PackageDataMapAddr;
 			}
 		}
-		UE_LOG(LogCook, Warning,
-			TEXT("Unexpected failure to cook filename '%s'. It is mapped to PackageName '%s', but does not exist on disk and we cannot verify the extension."),
+		UE_LOGF(LogCook, Warning,
+			"Unexpected failure to cook filename '%ls'. It is mapped to PackageName '%ls', but does not exist on disk and we cannot verify the extension.",
 			*FileName.ToString(), *PackageName.ToString());
 		return nullptr;
 	}
@@ -2561,8 +2668,8 @@ bool FPackageDatas::TryLookupFileNameOnDisk(FName PackageName, FString& OutFileN
 			if (!FPackageName::TryConvertLongPackageNameToFilename(PackageNameStr, OutFileName,
 				FPackageName::GetAssetPackageExtension()))
 			{
-				UE_LOG(LogCook, Warning,
-					TEXT("Package %s exists in memory but its PackageRoot is not mounted. It will not be cooked."),
+				UE_LOGF(LogCook, Warning,
+					"Package %ls exists in memory but its PackageRoot is not mounted. It will not be cooked.",
 					*PackageNameStr);
 				return false;
 			}
@@ -2708,7 +2815,7 @@ FPackageData* FPackageDatas::UpdateFileName(FName PackageName)
 	}
 	if (NewFileName.IsNone())
 	{
-		UE_LOG(LogCook, Error, TEXT("Cannot update FileName for package %s because the package is no longer mounted."),
+		UE_LOGF(LogCook, Error, "Cannot update FileName for package %ls because the package is no longer mounted.",
 			*PackageName.ToString())
 			return PackageData;
 	}
@@ -2832,8 +2939,8 @@ void FPackageDatas::ClearCookResultsForPackages(const TSet<FName>& InPackages, c
 			}
 		});
 
-	UE_LOG(LogCook, Display,
-		TEXT("Cleared the cook results of %d packages because ClearCookResultsForPackages requested them to be recooked."),
+	UE_LOGF(LogCook, Display,
+		"Cleared the cook results of %d packages because ClearCookResultsForPackages requested them to be recooked.",
 		AffectedPackagesCount);
 	InOutNumBaseGamePackages -= AffectedPackagesCount;
 }
@@ -2858,6 +2965,21 @@ void FPackageDatas::AddPendingCookedPlatformData(FPendingCookedPlatformData&& Da
 	}
 	PendingCookedPlatformDataLists.First().Add(MoveTemp(Data));
 	++PendingCookedPlatformDataNum;
+}
+
+TArray<FPendingCookedPlatformData*> FPackageDatas::GetPendingCookedPlatformDatas(UObject* Object)
+{
+	check(Object);
+
+	TArray<FPendingCookedPlatformData*> Results;
+	ForEachPendingCookedPlatformData([&Results, Object](FPendingCookedPlatformData& Data)
+		{
+			if (Data.Object.GetEvenIfUnreachable() == Object)
+			{
+				Results.Add(&Data);
+			}
+		});
+	return Results;
 }
 
 void FPackageDatas::PollPendingCookedPlatformDatas(bool bForce, double& LastCookableObjectTickTime,
@@ -2906,26 +3028,38 @@ void FPackageDatas::PollPendingCookedPlatformDatas(bool bForce, double& LastCook
 		GShaderCompilingManager->ProcessAsyncResults(TimeSlice, false /* bBlockOnGlobalShaderCompletion */);
 	}
 
+	// Future proof as each callback thread gets its own thread_local scope so that the thread_local state
+	// (GCookActivePackageName, FInheritedContextExtensionScope) is always manipulated on the correct thread.
+	// The atomic counter tracks the total number of open scopes across all threads so we can assert they are
+	// all closed by the time ProcessAsyncTasks returns.
+	static thread_local TOptional<UE::Cook::FScopedCookActivePackage> ActivePackageScope;
+	std::atomic<int32> OpenScopeCount{ 0 };
 	FDelegateHandle EventHandle = FAssetCompilingManager::Get().OnPackageScopeEvent().AddLambda(
-		[this](UPackage* Package, bool bEntering)
+		[&OpenScopeCount](UPackage* Package, bool bEntering)
 		{
 			if (bEntering)
 			{
-				CookOnTheFlyServer.SetActivePackage(Package->GetFName(),
+				// We need the scope to always be properly balanced
+				check(!ActivePackageScope.IsSet());
+				ActivePackageScope.Emplace(Package->GetFName(),
 #if UE_WITH_OBJECT_HANDLE_TRACKING
 					PackageAccessTrackingOps::NAME_CookerBuildObject
 #else
 					FName()
 #endif
 				);
+				OpenScopeCount.fetch_add(1, std::memory_order_relaxed);
 			}
 			else
 			{
-				CookOnTheFlyServer.ClearActivePackage();
+				ActivePackageScope.Reset();
+				OpenScopeCount.fetch_sub(1, std::memory_order_relaxed);
 			}
 		});
 	FAssetCompilingManager::Get().ProcessAsyncTasks(true);
 	FAssetCompilingManager::Get().OnPackageScopeEvent().Remove(EventHandle);
+	// Validate that we don't have any open scopes left after exiting
+	check(OpenScopeCount.load(std::memory_order_relaxed) == 0);
 
 	if (LastCookableObjectTickTime + TickCookableObjectsFrameTime <= CurrentTime)
 	{
@@ -3018,20 +3152,8 @@ void FPackageDatas::DebugInstigator(FPackageData& PackageData)
 	if (ShowInstigatorPackageData == &PackageData)
 	{
 		TArray<FInstigator> Chain = CookOnTheFlyServer.GetInstigatorChain(PackageData.GetPackageName());
-		TStringBuilder<256> ChainText;
-		if (Chain.Num() == 0)
-		{
-			ChainText << TEXT("<NoInstigator>");
-		}
-		bool bFirst = true;
-		for (FInstigator& Instigator : Chain)
-		{
-			if (!bFirst) ChainText << TEXT(" <- ");
-			ChainText << TEXT("{ ") << Instigator.ToString() << TEXT(" }");
-			bFirst = false;
-		}
-		UE_LOG(LogCook, Display, TEXT("Instigator chain of %s: %s"),
-			*PackageData.GetPackageName().ToString(), ChainText.ToString());
+		UE_LOGF(LogCook, Display, "Instigator chain of %ls: %ls",
+			*PackageData.GetPackageName().ToString(), *UE::Cook::InstigatorChainToString(Chain));
 	}
 	UpdateThreadsafePackageData(PackageData);
 }
@@ -3126,16 +3248,14 @@ uint32 FRequestQueue::ReadyRequestsNum() const
 
 FPackageData* FRequestQueue::PopReadyRequest()
 {
-	if (auto Iterator = UrgentRequests.CreateIterator(); Iterator)
+	FPackageData* PackageData = UrgentRequests.Pop();
+	if (PackageData)
 	{
-		FPackageData* PackageData = *Iterator;
-		Iterator.RemoveCurrent();
 		return PackageData;
 	}
-	if (auto Iterator = NormalRequests.CreateIterator(); Iterator)
+	PackageData = NormalRequests.Pop();
+	if (PackageData)
 	{
-		FPackageData* PackageData = *Iterator;
-		Iterator.RemoveCurrent();
 		return PackageData;
 	}
 	return nullptr;

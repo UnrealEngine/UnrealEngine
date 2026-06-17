@@ -43,6 +43,37 @@ void FPrimaryAssetIdCustomization::CustomizeHeader(TSharedRef<class IPropertyHan
 		bShowThumbnail = ShowThumbnailString.Len() == 0 || ShowThumbnailString == TEXT("true");
 	}
 
+	TAttribute<bool> bAllowClear = MakeAttributeLambda([this]() -> bool
+		{
+			return !(StructPropertyHandle->GetMetaDataProperty()->PropertyFlags & CPF_NoClear);
+		});
+
+	AllowedClasses = PropertyCustomizationHelpers::GetClassesFromMetadataString(StructPropertyHandle->GetMetaData("AllowedClasses"));
+	DisallowedClasses = PropertyCustomizationHelpers::GetClassesFromMetadataString(StructPropertyHandle->GetMetaData("DisallowedClasses"));
+
+	TSharedRef OptionsBox = SNew(SHorizontalBox)
+		// Use Selected
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			PropertyCustomizationHelpers::MakeUseSelectedButton(FSimpleDelegate::CreateSP(this, &FPrimaryAssetIdCustomization::OnUseSelected))
+		]
+		// Browse To
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			PropertyCustomizationHelpers::MakeBrowseButton(FSimpleDelegate::CreateSP(this, &FPrimaryAssetIdCustomization::OnBrowseTo))
+		]
+		// Clear
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			PropertyCustomizationHelpers::MakeClearButton(FSimpleDelegate::CreateSP(this, &FPrimaryAssetIdCustomization::OnClear), LOCTEXT("ClearButtonToolTipText", "Clear"), bAllowClear)
+		];
+
 	TSharedRef<SHorizontalBox> ValueBox = SNew(SHorizontalBox);
 
 	if (bShowThumbnail)
@@ -51,6 +82,7 @@ void FPrimaryAssetIdCustomization::CustomizeHeader(TSharedRef<class IPropertyHan
 		AssetThumbnail = MakeShareable(new FAssetThumbnail(FAssetData(), ThumbnailSize, ThumbnailSize, StructCustomizationUtils.GetThumbnailPool()));
 		UpdateThumbnail();
 
+		// Thumbnail
 		ValueBox->AddSlot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
@@ -80,44 +112,78 @@ void FPrimaryAssetIdCustomization::CustomizeHeader(TSharedRef<class IPropertyHan
 					.Visibility(EVisibility::SelfHitTestInvisible)
 				]
 			];
+
+		TAttribute<FText> AssetNameAttribute = MakeAttributeSP(this, &FPrimaryAssetIdCustomization::GetAssetNameText);
+
+		// Use thumbnail vertical real-estate to show Asset Name on top of the ComboBox
+		ValueBox->AddSlot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SVerticalBox)
+					// Asset Name
+					+ SVerticalBox::Slot()
+					.VAlign(VAlign_Top)
+					.AutoHeight()
+					.Padding(FMargin(6.f, 6.f, 0.0f, 4.0f))
+					[
+						SNew(STextBlock)
+							.Text(AssetNameAttribute)
+							.ToolTipText(AssetNameAttribute)
+							.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.BoldFont")))
+					]
+					// PrimaryAssetIdSelector
+					+ SVerticalBox::Slot()
+					.VAlign(VAlign_Center)
+					.FillHeight(1.f)
+					[
+						IAssetManagerEditorModule::MakePrimaryAssetIdSelector(
+							FOnGetPrimaryAssetDisplayText::CreateSP(this, &FPrimaryAssetIdCustomization::GetDisplayText),
+							FOnSetPrimaryAssetId::CreateSP(this, &FPrimaryAssetIdCustomization::OnIdSelected), bAllowClear.Get(), AllowedTypes, AllowedClasses,
+							DisallowedClasses)
+					]
+					// Options
+					+ SVerticalBox::Slot()
+					.Padding(FMargin(4.f, 4.f))
+					.AutoHeight()
+					.VAlign(VAlign_Bottom)
+					[
+						OptionsBox
+					]
+			];
+	}
+	else // No thumbnail
+	{
+		// PrimaryAssetIdSelector
+		ValueBox->AddSlot()
+			.FillWidth(1.0f)
+			.Padding(2.0f)
+			.VAlign(VAlign_Center)
+			[
+					IAssetManagerEditorModule::MakePrimaryAssetIdSelector(
+						{
+							.OnGetDisplayText = FOnGetPrimaryAssetDisplayText::CreateSP(this, &FPrimaryAssetIdCustomization::GetFormattedAssetDisplayText),
+							.OnGetTooltipText = FOnGetPrimaryAssetDisplayText::CreateSP(this, &FPrimaryAssetIdCustomization::GetDisplayText),
+							.OnSetId = FOnSetPrimaryAssetId::CreateSP(this, &FPrimaryAssetIdCustomization::OnIdSelected),
+							.bAllowClear = bAllowClear.Get(),
+							.AllowedTypes = AllowedTypes,
+							.AllowedClasses = AllowedClasses,
+							.DisallowedClasses = DisallowedClasses
+						})
+			];
+
+		// Options
+		ValueBox->AddSlot()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Right)
+			.Padding(FMargin(4.0f, 0.0f))
+			.AutoWidth()
+			[
+				OptionsBox
+			];
 	}
 
-	// Can the field be cleared
-	const bool bAllowClear = !(StructPropertyHandle->GetMetaDataProperty()->PropertyFlags & CPF_NoClear);
-
-	AllowedClasses = PropertyCustomizationHelpers::GetClassesFromMetadataString(StructPropertyHandle->GetMetaData("AllowedClasses"));
-	DisallowedClasses = PropertyCustomizationHelpers::GetClassesFromMetadataString(StructPropertyHandle->GetMetaData("DisallowedClasses"));
-	
-	ValueBox->AddSlot()
-		.FillWidth(1.0f)
-		.VAlign(VAlign_Center)
-		[
-			IAssetManagerEditorModule::MakePrimaryAssetIdSelector(
-				FOnGetPrimaryAssetDisplayText::CreateSP(this, &FPrimaryAssetIdCustomization::GetDisplayText),
-				FOnSetPrimaryAssetId::CreateSP(this, &FPrimaryAssetIdCustomization::OnIdSelected),
-				bAllowClear, AllowedTypes, AllowedClasses, DisallowedClasses)
-		];
-
-	ValueBox->AddSlot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		[
-			PropertyCustomizationHelpers::MakeUseSelectedButton(FSimpleDelegate::CreateSP(this, &FPrimaryAssetIdCustomization::OnUseSelected))
-		];
-
-	ValueBox->AddSlot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		[
-			PropertyCustomizationHelpers::MakeBrowseButton(FSimpleDelegate::CreateSP(this, &FPrimaryAssetIdCustomization::OnBrowseTo))
-		];
-
-	ValueBox->AddSlot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		[
-			PropertyCustomizationHelpers::MakeClearButton(FSimpleDelegate::CreateSP(this, &FPrimaryAssetIdCustomization::OnClear))
-		];
 
 	HeaderRow
 	.NameContent()
@@ -150,19 +216,48 @@ void FPrimaryAssetIdCustomization::OnIdSelected(FPrimaryAssetId AssetId)
 	UpdateThumbnail();
 }
 
+FText FPrimaryAssetIdCustomization::GetAssetNameText() const
+{
+	FString StringReference;
+
+	FPrimaryAssetId PrimaryAssetId = GetCurrentPrimaryAssetId();
+	if (PrimaryAssetId.IsValid())
+	{
+		StructPropertyHandle->GetValueAsFormattedString(StringReference);
+
+		FAssetData AssetData;
+		if (UAssetManager::Get().GetPrimaryAssetData(PrimaryAssetId, AssetData))
+		{
+			StringReference = AssetData.AssetName.ToString();
+		}
+	}
+
+	return FText::AsCultureInvariant(StringReference);
+
+}
+
 FText FPrimaryAssetIdCustomization::GetDisplayText() const
 {
 	FString StringReference;
+
 	if (StructPropertyHandle.IsValid())
 	{
 		StructPropertyHandle->GetValueAsFormattedString(StringReference);
 	}
-	else
-	{
-		StringReference = FPrimaryAssetId().ToString();
-	}
 
-	return FText::AsCultureInvariant(StringReference);
+	return !StringReference.IsEmpty() ? FText::AsCultureInvariant(StringReference) : LOCTEXT("EmptyPlaceholderText", "None");
+}
+
+FText FPrimaryAssetIdCustomization::GetFormattedAssetDisplayText() const
+{
+	FText DisplayText = GetDisplayText();
+
+	return DisplayText.EqualTo(LOCTEXT("EmptyPlaceholderText", "None")) ? DisplayText :
+		FText::Format(
+			FText::AsCultureInvariant(TEXT("{0} ( {1} )")),
+			GetAssetNameText(),
+			DisplayText
+		);
 }
 
 FPrimaryAssetId FPrimaryAssetIdCustomization::GetCurrentPrimaryAssetId() const

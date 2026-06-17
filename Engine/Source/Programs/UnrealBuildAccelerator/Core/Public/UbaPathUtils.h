@@ -12,14 +12,19 @@ namespace uba
 	#define Local_GetLongPathNameW GetLongPathNameW
 	#endif
 
+	inline bool IsUncPath(const tchar* path) { return IsWindows ? (path[0] == '\\' && path[1] == '\\') : false; }
+	inline bool IsUncPath(StringView path) { return IsUncPath(path.data); }
 
-	inline bool FixPath2(const tchar* fileName, const tchar* workingDir, u64 workingDirCharLen, tchar* buffer, u64 bufferCharCapacity, u32* outBufferCharLen)
+	inline bool FixPath2(const tchar* fileName, u32 fileNameLen, const tchar* workingDir, u64 workingDirCharLen, tchar* buffer, u64 bufferCharCapacity, u32* outBufferCharLen)
 	{
 		buffer[1] = 0;
 		UBA_ASSERT(fileName);
 		UBA_ASSERTF(workingDir == nullptr || !*workingDir || workingDir[workingDirCharLen-1] == PathSeparator, TC("WorkingDir needs to end with path separator"));
 
 #if PLATFORM_WINDOWS
+
+		if (fileNameLen == ~0u)
+			fileNameLen = TStrlen(fileName);
 
 		const tchar* read = fileName;
 		tchar* write = buffer;
@@ -28,49 +33,52 @@ namespace uba
 		tchar lastChar = 0;
 		bool hasDotBeforeSlash = false;
 		bool hasDotDot = false;
-		//bool hasSlash = false;
 		bool seenNonBackslash = false;
 
 		if (fileName[0] == '\"')
+		{
 			++read;
+			--fileNameLen;
+		}
 
-		tchar fullName[1024];
+		StringBuffer<1024> fullName;
 		while (true)
 		{
 			tchar temp[1024];
-			if (read == fullName)
+			if (read == fullName.data)
 			{
 				TStrcpy_s(temp, sizeof_array(temp), read);
 				read = temp;
 			}
 
-			const tchar* tilde = TStrchr(read, '~');
-			if (!tilde)
+			StringView sv(read, fileNameLen);
+			u32 tildePos;
+			if (!sv.Contains('~', &tildePos))
 				break;
-
-			u64 fileNameLen = TStrlen(read);
-			if (fileNameLen >= 1024)
-				return false;
-
+			
 			// Since this might be a in memory file we can't use the actual full name, so let's find first slash after '~'
-			const tchar* backslash = TStrchr(tilde, '\\');
-			TStrcpy_s(fullName, sizeof_array(fullName), read);
-			if (backslash)
-				fullName[backslash - read] = 0;
-			u32 len = Local_GetLongPathNameW(fullName, fullName, sizeof_array(fullName));
+			StringView tilde = sv.Skip(tildePos);
+			u32 backslashAfterTilde = tilde.count;
+			bool hasBackslashAfterTilde = tilde.Contains('\\', &backslashAfterTilde);
+
+			fullName.Clear().Append(sv.data, tildePos + backslashAfterTilde);
+			u32 len = Local_GetLongPathNameW(fullName.data, fullName.data, sizeof_array(fullName));
 			if (!len)
 			{
 				if (outBufferCharLen)
 					*outBufferCharLen = 0;
 				return false;
 			}
-			if (backslash)
-				TStrcpy_s(fullName + len, sizeof_array(fullName) - len, backslash);
-			read = fullName;
+			fullName.count = len;
+			if (hasBackslashAfterTilde)
+				fullName.Append(tilde.Skip(backslashAfterTilde));
+			read = fullName.data;
+			fileNameLen = fullName.count;
 		}
 
 		if (read[0] == '\\')
 		{
+			const tchar* prevRead = read;
 			if (read[1] == '\\')
 			{
 				if (read[2] == '?' && read[3] == '\\')
@@ -97,12 +105,18 @@ namespace uba
 					read += 3;
 				}
 			}
+			fileNameLen -= u32(read - prevRead);
 		}
 
 		bool isAbsolute = false;
 
-		while (tchar c = *read++)
+		const tchar* readEnd = read + fileNameLen;
+		while (read < readEnd)
 		{
+			tchar c = *read++;
+			if (!c)
+				break;
+
 			if (c == '/')
 				c = '\\';
 			else if (c == '\"')
@@ -113,7 +127,11 @@ namespace uba
 			else if (c == '.' && lastChar == '.')
 				hasDotDot = true;
 			else if (c == ':')
+			{
+				if ((write - buffer) != 1) // colon must be on position 1
+					return false;
 				isAbsolute = true;
+			}
 			if (c == '\\')
 			{
 				if (lastChar == '.')
@@ -129,6 +147,7 @@ namespace uba
 			lastLastChar = lastChar;
 			lastChar = c;
 		}
+
 		if (lastChar == '.' && lastLastChar == '\\') // Fix path <path>\.
 			write -= 2;
 
@@ -360,14 +379,32 @@ namespace uba
 	inline bool FixPath(const tchar* fileName, const tchar* workingDir, u64 workingDirCharLen, StringBufferBase& buffer)
 	{
 		u32 count = buffer.count;
-		bool res = FixPath2(fileName, workingDir, workingDirCharLen, buffer.data + count, buffer.capacity - count, &buffer.count);
+		bool res = FixPath2(fileName, ~0u, workingDir, workingDirCharLen, buffer.data + count, buffer.capacity - count, &buffer.count);
 		buffer.count += count;
+		return res;
+	}
+
+	inline bool FixPath(StringBufferBase& out, StringView fileName, StringView workingDir)
+	{
+		u32 count = out.count;
+		bool res = FixPath2(fileName.data, fileName.count, workingDir.data, workingDir.count, out.data + count, out.capacity - count, &out.count);
+		out.count += count;
 		return res;
 	}
 
 	inline bool IsAbsolutePath(const tchar* path)
 	{
 		if (!path)
+			return false;
+		if constexpr (IsWindows)
+			return (path[0] && path[1] == ':') || IsUncPath(path);
+		else
+			return path[0] == '/';
+	}
+
+	inline bool IsAbsolutePath(StringView path)
+	{
+		if (!path.count)
 			return false;
 		if constexpr (IsWindows)
 			return (path[0] && path[1] == ':') || IsUncPath(path);

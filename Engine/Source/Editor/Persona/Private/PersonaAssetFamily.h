@@ -111,7 +111,7 @@ public:
 	FPersonaAssetFamily(const UObject* InFromObject);
 	FPersonaAssetFamily(const UObject* InFromObject, const TSharedRef<FPersonaAssetFamily> InFromFamily);
 
-	virtual ~FPersonaAssetFamily() {}
+	virtual ~FPersonaAssetFamily() = default;
 
 	/** IAssetFamily interface */
 	virtual void GetAssetTypes(TArray<UClass*>& OutAssetTypes) const override;
@@ -122,7 +122,7 @@ public:
 	virtual FSlateColor GetAssetTypeDisplayTint(UClass* InAssetClass) const override;
 	virtual bool IsAssetCompatible(const FAssetData& InAssetData) const override;
 	virtual UClass* GetAssetFamilyClass(UClass* InClass) const override;
-	virtual void RecordAssetOpened(const FAssetData& InAssetData) override;
+	void RecordAssetOpened(const FAssetData& InAssetData);
 	DECLARE_DERIVED_EVENT(FPersonaAssetFamily, IAssetFamily::FOnAssetOpened, FOnAssetOpened)
 	virtual FOnAssetOpened& GetOnAssetOpened() override { return OnAssetOpened;  }
 	DECLARE_DERIVED_EVENT(FPersonaAssetFamily, IAssetFamily::FOnAssetFamilyChanged, FOnAssetFamilyChanged)

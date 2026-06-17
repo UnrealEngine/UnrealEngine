@@ -2,8 +2,7 @@
 
 #include "WorldPartition/RuntimeHashSet/RuntimePartition.h"
 #include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
-#include "WorldPartition/DataLayer/DataLayerInstance.h"
-#include "Algo/AllOf.h"
+#include "WorldPartition/DataLayer/DataLayerUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RuntimePartition)
 
@@ -87,8 +86,7 @@ URuntimePartition::FCellDescInstance::FCellDescInstance(const FCellDesc& InCellD
 	, DataLayerInstances(InDataLayerInstances)
 	, ContentBundleID(InContentBundleID)
 {
-	const bool bAreClientOnlyDataLayers = DataLayerInstances.Num() && Algo::AllOf(DataLayerInstances, [](const UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->IsClientOnly(); });
-	bClientOnlyVisible = InCellDesc.bClientOnlyVisible || bAreClientOnlyDataLayers;
+	bClientOnlyVisible = InCellDesc.bClientOnlyVisible || FDataLayerUtils::IsClientOnlyFromDataLayers(DataLayerInstances);
 }
 
 #endif

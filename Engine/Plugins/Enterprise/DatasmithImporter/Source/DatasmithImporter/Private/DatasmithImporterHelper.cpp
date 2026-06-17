@@ -101,7 +101,7 @@ namespace DatasmithImporterHelperInternal
 						{
 							FMessageDialog::Open(EAppMsgType::Ok, Message);
 						}
-						UE_LOG(LogDatasmithImport, Warning, TEXT("%s"), *Message.ToString());
+						UE_LOGF(LogDatasmithImport, Warning, "%ls", *Message.ToString());
 					}
 				}
 			}

@@ -15,6 +15,8 @@
 namespace UE::Insights
 {
 
+FString FBaseFilterContext::EmptyString;
+
 INSIGHTS_IMPLEMENT_RTTI(FFilterState)
 INSIGHTS_IMPLEMENT_RTTI(FFilter)
 INSIGHTS_IMPLEMENT_RTTI(FFilterWithSuggestions)
@@ -43,10 +45,10 @@ FFilterStorage::FFilterStorage()
 	IntegerOperators->Add(MakeShared<FFilterOperator<int64>>(EFilterOperator::Gte, TEXT("\u2265"), std::greater_equal<>()));
 
 	StringOperators = MakeShared<TArray<TSharedPtr<IFilterOperator>>>();
-	StringOperators->Add(MakeShared<FFilterOperator<FString>>(EFilterOperator::Eq, TEXT("IS"), [](const FString& lhs, const FString& rhs) { return lhs.Equals(rhs); }));
-	StringOperators->Add(MakeShared<FFilterOperator<FString>>(EFilterOperator::NotEq, TEXT("IS NOT"), [](const FString& lhs, const FString& rhs) { return !lhs.Equals(rhs); }));
-	StringOperators->Add(MakeShared<FFilterOperator<FString>>(EFilterOperator::Contains, TEXT("CONTAINS"), [](const FString& lhs, const FString& rhs) { return lhs.Contains(rhs); }));
-	StringOperators->Add(MakeShared<FFilterOperator<FString>>(EFilterOperator::NotContains, TEXT("NOT CONTAINS"), [](const FString& lhs, const FString& rhs) { return !lhs.Contains(rhs); }));
+	StringOperators->Add(MakeShared<FFilterOperator<FStringView>>(EFilterOperator::Eq, TEXT("IS"), [](FStringView lhs, FStringView rhs) { return lhs.Equals(rhs, ESearchCase::IgnoreCase); }));
+	StringOperators->Add(MakeShared<FFilterOperator<FStringView>>(EFilterOperator::NotEq, TEXT("IS NOT"), [](FStringView lhs, FStringView rhs) { return !lhs.Equals(rhs, ESearchCase::IgnoreCase); }));
+	StringOperators->Add(MakeShared<FFilterOperator<FStringView>>(EFilterOperator::Contains, TEXT("CONTAINS"), [](FStringView lhs, FStringView rhs) { return lhs.Contains(rhs, ESearchCase::IgnoreCase); }));
+	StringOperators->Add(MakeShared<FFilterOperator<FStringView>>(EFilterOperator::NotContains, TEXT("NOT CONTAINS"), [](FStringView lhs, FStringView rhs) { return !lhs.Contains(rhs, ESearchCase::IgnoreCase); }));
 
 	FilterGroupOperators.Add(MakeShared<FFilterGroupOperator>(EFilterGroupOperator::And, LOCTEXT("AllOf", "All Of (AND)"), LOCTEXT("AllOfDesc", "All of the children must be true for the group to return true. Equivalent to an AND operation.")));
 	FilterGroupOperators.Add(MakeShared<FFilterGroupOperator>(EFilterGroupOperator::Or, LOCTEXT("AnyOf", "Any Of (OR)"), LOCTEXT("AnyOfDesc", "Any of the children must be true for the group to return true. Equivalent to an OR operation.")));
@@ -64,7 +66,7 @@ FFilterStorage::~FFilterStorage()
 
 TSharedPtr<FFilterService> FFilterService::Instance;
 
-FName const FFilterService::FilterConfiguratorTabId(TEXT("FilterConfigurator"));
+FName const FFilterService::FilterConfiguratorTabId(TEXT("InsightsFilterConfigurator"));
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -225,12 +227,12 @@ void FFilterState::SetFilterValue(FString InTextValue)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FFilterState::ApplyFilter(const FFilterContext& Context) const
+bool FFilterState::ApplyFilter(const FBaseFilterContext& Context) const
 {
-	if (!Context.HasFilterData(Filter->GetKey()))
+	if (!Context.HasData(Filter->GetKey()))
 	{
 		// If data is not set for this filter return the value specified in the Context.
-		return Context.GetReturnValueForUnsetFilters();
+		return Context.GetDefaultReturnValue();
 	}
 
 	bool Ret = true;
@@ -240,9 +242,7 @@ bool FFilterState::ApplyFilter(const FFilterContext& Context) const
 	case EFilterDataType::Double:
 	{
 		FFilterOperator<double>* Operator = (FFilterOperator<double>*) SelectedOperator.Get();
-		double Value = 0.0;
-		Context.GetFilterData<double>(Filter->GetKey(), Value);
-
+		double Value = Context.GetDataAsDouble(Filter->GetKey());
 		Ret = Operator->Apply(Value, FilterValue.Get<double>());
 		break;
 	}
@@ -250,18 +250,14 @@ bool FFilterState::ApplyFilter(const FFilterContext& Context) const
 	case EFilterDataType::StringInt64Pair:
 	{
 		FFilterOperator<int64>* Operator = (FFilterOperator<int64>*) SelectedOperator.Get();
-		int64 Value = 0;
-		Context.GetFilterData<int64>(Filter->GetKey(), Value);
-
+		int64 Value = Context.GetDataAsInt64(Filter->GetKey());
 		Ret = Operator->Apply(Value, FilterValue.Get<int64>());
 		break;
 	}
 	case EFilterDataType::String:
 	{
-		FFilterOperator<FString>* Operator = (FFilterOperator<FString>*) SelectedOperator.Get();
-		FString Value;
-		Context.GetFilterData<FString>(Filter->GetKey(), Value);
-
+		FFilterOperator<FStringView>* Operator = (FFilterOperator<FStringView>*) SelectedOperator.Get();
+		const FString& Value = Context.GetDataAsString(Filter->GetKey());
 		Ret = Operator->Apply(Value, FilterValue.Get<FString>());
 		break;
 	}

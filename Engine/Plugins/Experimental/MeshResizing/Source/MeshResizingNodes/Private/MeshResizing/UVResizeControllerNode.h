@@ -17,7 +17,6 @@ struct FUVResizeControllerNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FUVResizeControllerNode, "UVResizeController", "MeshResizing", "UV Resize Controller")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("UDataflowMesh"), "Mesh", "UVChannelIndex")
 
 public:
 	FUVResizeControllerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());

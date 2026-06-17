@@ -6,6 +6,7 @@ public class ApplicationCore : ModuleRules
 {
 	public ApplicationCore(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"Core"
@@ -26,7 +27,7 @@ public class ApplicationCore : ModuleRules
 			}
 		);
 
-		if ((Target.IsInPlatformGroup(UnrealPlatformGroup.Windows)))
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
 			AddEngineThirdPartyPrivateStaticDependencies(Target,
 				"XInput"
@@ -41,8 +42,9 @@ public class ApplicationCore : ModuleRules
 				PublicDefinitions.Add("UE_WINDOWS_USING_UIA=0");
 			}
 
-			// Uses DXGI to query GPU hardware prior to RHI startup
-			PublicSystemLibraries.Add("DXGI.lib");
+			PrivateDependencyModuleNames.Add("WindowsD3D");
+
+			PublicSystemLibraries.Add("shcore.lib");
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
@@ -56,6 +58,7 @@ public class ApplicationCore : ModuleRules
 			}
 			
 			PublicFrameworks.Add("GameController");
+			PublicFrameworks.Add("CoreHaptics");
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
 		{
@@ -77,12 +80,17 @@ public class ApplicationCore : ModuleRules
 			PublicIncludePaths.AddRange(new string[] {"Runtime/ApplicationCore/Private/Apple"});
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "SoundSwitch");
 
+			PublicFrameworks.Add("GameController");
+			PublicFrameworks.Add("CoreHaptics");
+
 			// export ApplicationCore symbols for embedded Dlls
 			ModuleSymbolVisibility = ModuleRules.SymbolVisibility.VisibileForDll;
 			
 			//Need to add this as BackgroundHTTP files can end up doing work directly from our AppDelegate in iOS and thus we need acccess to correct file locations to save these very early.
 			PrivateDependencyModuleNames.Add("BackgroundHTTPFileHash");
 			PrivateDependencyModuleNames.Add("CoreUObject");
+			PrivateDependencyModuleNames.Add("BuildSettings");
+			PrivateDependencyModuleNames.Add("BackgroundHttpIOS");
 			PublicIncludePathModuleNames.Add("BackgroundHTTP");
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Android)

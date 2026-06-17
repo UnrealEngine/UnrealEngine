@@ -39,8 +39,4 @@ public:
 	{
 		return FModuleManager::Get().IsModuleLoaded( "ChaosSolverEditorPlugin" );
 	}
-
-private:
-	class FAssetTypeActions_ChaosSolver* AssetTypeActions_ChaosSolver;
-
 };

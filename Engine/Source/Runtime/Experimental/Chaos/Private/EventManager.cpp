@@ -9,112 +9,139 @@ namespace Chaos
 		// This is required to be able to track continuous collisions (so that we can detect the "no collision" state)
 		bool bEventManagerDispatchEmptyEvents = true;
 		FAutoConsoleVariableRef CVarEventManagerDispatchEmptyEvent(TEXT("p.Chaos.EventManager.DispatchEmptyEvents"), bEventManagerDispatchEmptyEvents, TEXT("Whether to dispatch events even if the event buffers are empty"));
+
+		bool bUseTransactionallySafeSharedRecursiveMutex = true;
+		FAutoConsoleVariableRef CVarUseUseTransactionallySafeSharedRecursiveMutex(TEXT("Chaos.UseTransactionallySafeSharedMutex"), bUseTransactionallySafeSharedRecursiveMutex, TEXT("Sets the Event Manager to use TransactionallySafeSharedRecursiveMutexes to avoid a pontential recursive hang."));
+	}
+
+
+	FEventManager::FEventManager(const Chaos::EMultiBufferMode& BufferModeIn)
+		: BufferMode(BufferModeIn)
+	{
+		if (Private::bUseTransactionallySafeSharedRecursiveMutex)
+		{
+			ContainerLock.Emplace<UE::FTransactionallySafeSharedRecursiveMutex>();
+			ResourceLock.Emplace<UE::FTransactionallySafeSharedRecursiveMutex>();
+		}
+		else
+		{
+			ContainerLock.Emplace<FTransactionallySafeRWLock>();
+			ResourceLock.Emplace<FTransactionallySafeRWLock>();
+		}
 	}
 
 	void FEventManager::Reset()
 	{
-		ContainerLock.WriteLock();
+		FLockWriteScope ContainerWriteScope(ContainerLock);
 		for (FEventContainerBasePtr Container : EventContainers)
 		{
 			delete Container;
 			Container = nullptr;
 		}
 		EventContainers.Reset();
-		ContainerLock.WriteUnlock();
 	}
 
 	void FEventManager::UnregisterEvent(const EEventType& EventType)
 	{
 		const FEventID EventID = (FEventID)EventType;
-		ContainerLock.WriteLock();
+		FLockWriteScope ContainerWriteScope(ContainerLock);
 		if (EventID < EventContainers.Num())
 		{
 			delete EventContainers[EventID];
 			EventContainers.RemoveAt(EventID);
 		}
-		ContainerLock.WriteUnlock();
 	}
 
 	void FEventManager::UnregisterHandler(const EEventType& EventType, const void* InHandler)
 	{
 		const FEventID EventID = (FEventID)EventType;
-		ContainerLock.ReadLock();
+		FLockReadScope ContainerReadScope(ContainerLock);
 		checkf(EventID < EventContainers.Num(), TEXT("Unregistering event Handler for an event ID that does not exist"));
 		EventContainers[EventID]->UnregisterHandler(InHandler);
-		ContainerLock.ReadUnlock();
 	}
 
 	void FEventManager::FillProducerData(const Chaos::FPBDRigidsSolver* Solver, bool bResetData)
 	{
-		if (BufferMode == EMultiBufferMode::Double)
-		{
-			ResourceLock.ReadLock();
-		}
-		ContainerLock.ReadLock();
-		for (FEventContainerBasePtr EventContainer : EventContainers)
-		{
-			if (EventContainer)
+		auto ContainerLambda = [this, Solver, bResetData]()
 			{
-				EventContainer->InjectProducerData(Solver, bResetData);
-			}
-		}
-		ContainerLock.ReadUnlock();
+				FLockReadScope ContainerReadScope(ContainerLock);
+				for (FEventContainerBasePtr EventContainer : EventContainers)
+				{
+					if (EventContainer)
+					{
+						EventContainer->InjectProducerData(Solver, bResetData);
+					}
+				}
+			};
+
 		if (BufferMode == EMultiBufferMode::Double)
 		{
-			ResourceLock.ReadUnlock();
+			FLockReadScope ResourceReadScope(ResourceLock);
+			ContainerLambda();
+		}
+
+		else
+		{
+			ContainerLambda();
 		}
 	}
 
 	void FEventManager::FlipBuffersIfRequired()
 	{
+		auto ContainerLambda = [this]()
+			{
+				FLockReadScope ContainerReadScope(ContainerLock);
+				for (FEventContainerBasePtr EventContainer : EventContainers)
+				{
+					if (EventContainer)
+					{
+						EventContainer->ResetConsumerBuffer();
+						EventContainer->FlipBufferIfRequired();
+					}
+				}
+			};
+
 		if (BufferMode == EMultiBufferMode::Single)
 		{
 			return;
 		}
 		else if (BufferMode == EMultiBufferMode::Double)
 		{
-			ResourceLock.WriteLock();
+			FLockWriteScope ResourceWriteScope(ResourceLock);
+			ContainerLambda();
 		}
-
-		ContainerLock.ReadLock();
-		for (FEventContainerBasePtr EventContainer : EventContainers)
+		else
 		{
-			if (EventContainer)
-			{
-				EventContainer->ResetConsumerBuffer();
-				EventContainer->FlipBufferIfRequired();
-			}
-		}
-		ContainerLock.ReadUnlock();
-
-		if (BufferMode == EMultiBufferMode::Double)
-		{
-			ResourceLock.WriteUnlock();
+			ContainerLambda();
 		}
 	}
 
 	void FEventManager::DispatchEvents()
 	{
-		if (BufferMode == EMultiBufferMode::Double)
-		{
-			ResourceLock.ReadLock();
-		}
-
-		ContainerLock.ReadLock();
-		for (FEventContainerBasePtr EventContainer : EventContainers)
-		{
-			if (EventContainer)
+		auto ContainerLambda = [this]()
 			{
-				EventContainer->DispatchConsumerData();
-			}
-		}
-		ContainerLock.ReadUnlock();
+				FLockReadScope ContainerReadScope(ContainerLock);
+				for (FEventContainerBasePtr EventContainer : EventContainers)
+				{
+					if (EventContainer)
+					{
+						EventContainer->DispatchConsumerData();
+					}
+				}
+			};
 
 		if (BufferMode == EMultiBufferMode::Double)
 		{
-			ResourceLock.ReadUnlock();
-		} 
-		else if (BufferMode == EMultiBufferMode::Single)
+			FLockReadScope ResourceReadScope(ResourceLock);
+			ContainerLambda();
+		}
+		else
+		{
+			ContainerLambda();
+		}
+		
+
+		if (BufferMode == EMultiBufferMode::Single)
 		{
 			for (FEventContainerBasePtr EventContainer : EventContainers)
 			{

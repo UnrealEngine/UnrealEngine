@@ -1,18 +1,48 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Substrate.h"
-#include "SceneTextureParameters.h"
-#include "ScenePrivate.h"
-#include "SceneRendering.h"
-#include "ScreenPass.h"
-#include "ShaderCompiler.h"
-#include "PixelShaderUtils.h"
-#include "BasePassRendering.h"
+#include "CoreMinimal.h"
+#include "CanvasItem.h"
+#include "CanvasTypes.h"
+#include "Containers/Queue.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "Engine/Engine.h"
+#include "GlobalShader.h"
 #include "IndirectLightRendering.h"
+#include "Logging/LogMacros.h"
+#include "Math/Color.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "PixelShaderUtils.h"
 #include "PostProcess/PostProcessSubsurface.h"
+#include "ReflectionEnvironment.h"
+#include "RendererInterface.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "Rendering/SubstrateMaterialShared.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHIGPUReadback.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "SceneInterface.h"
+#include "SceneRendering.h"
+#include "SceneTextureParameters.h"
+#include "SceneTextures.h"
+#include "SceneView.h"
+#include "ScreenPass.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShaderPrintParameters.h"
+#include "ShadingEnergyConservation.h"
+#include "ShowFlags.h"
+#include "Stats/Stats.h"
+#include "Substrate/Substrate.h"
 #include "SubstrateVisualizationData.h"
 #include "SubstrateVisualizeDefinitions.h"
-#include "CanvasItem.h"
+#include "SystemTextures.h"
+#include "UnrealEngine.h"
+#include "SceneViewState.h"
+#include "Materials/MaterialInterface.h"
 
 namespace Substrate
 {
@@ -70,6 +100,11 @@ class FMaterialPrintInfoCS : public FGlobalShader
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		return IsSupported(Parameters.Platform, Parameters.Flags);
+	}
+	
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters) 
+	{ 
+		return EShaderPermutationPrecacheRequest::NotPrecached; 
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -243,6 +278,8 @@ class FMaterialDebugSubstrateTreePS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FReflectionCaptureShaderData, ReflectionCapture)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSkyDiffuseLightingParameters, SkyDiffuseLighting)
+		SHADER_PARAMETER_TEXTURE(Texture2D, PreIntegratedGF)
+		SHADER_PARAMETER_SAMPLER(SamplerState, PreIntegratedGFSampler)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -391,7 +428,7 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 				};
 				auto DispatchBatch = [&]()
 				{
-					Canvas.DrawTile(DrawPosXLeft - 10.0f, BatchMinMaxY.X, 1000.0f, BatchMinMaxY.Y - BatchMinMaxY.X, 0, 0, 1, 1, FLinearColor(0.0, 0.0, 0.0, 0.3));
+					Canvas.DrawTile(DrawPosXLeft - 10.0f, BatchMinMaxY.X, 1000.0f, BatchMinMaxY.Y - BatchMinMaxY.X, 0, 0, 1, 1, FLinearColor(0.0f, 0.0f, 0.0f, 0.3f));
 					for (auto& Item : TextItemsBatch)
 					{
 						Canvas.DrawItem(Item);
@@ -529,6 +566,9 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 						break;
 					case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:
 						Type = TEXT("SingleLayerWater");
+						break;
+					case SUBSTRATE_BSDF_TYPE_TOON:
+						Type = TEXT("Toon");
 						break;
 					case SUBSTRATE_BSDF_TYPE_EYE:
 						Type = TEXT("Eye");
@@ -837,7 +877,7 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 						PrintFColorSmall(DrawPosX + DataOffset, DrawPosY, Closure.SSSRescaledMFPR, Closure.SSSRescaledMFPG, Closure.SSSRescaledMFPB);// Aliased variable for Eye BSDF
 						NewLine();
 
-						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("SSSPRofileID"), Orange);
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("SSSProfileID"), Orange);
 						PrintI(DrawPosX + DataOffset, DrawPosY, Closure.SSSPRofileID);
 						NewLine();
 					}
@@ -862,6 +902,45 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("TopMatOpacity"), Orange);
 						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.SSSOpacity);
 						NewLine();
+					}
+					else if (Closure.Type == SUBSTRATE_BSDF_TYPE_TOON)
+					{
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("ToonProfileID"), Orange);
+						PrintI(DrawPosX + DataOffset, DrawPosY, Closure.SSSPRofileID);
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Diffuse Color"), Orange);
+						PrintFColorSmall(DrawPosX + DataOffset, DrawPosY, Closure.DiffuseR, Closure.DiffuseG, Closure.DiffuseB);
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Specular Color"), Orange);
+						PrintFColorSmall(DrawPosX + DataOffset, DrawPosY, Closure.F0R, Closure.F0G, Closure.F0B);
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Roughness"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.Roughness);
+						NewLine();
+
+						if (Closure.bHasAnisotropy)
+						{
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Anisotropy"), Orange);
+							PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.Anisotropy);
+							NewLine();
+						}
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Pattern UVs"), Orange);
+						PrintF2DAdapt(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].GlintUVDDXx, Data.Closures[i].GlintUVDDXy);
+						NewLine();
+
+						if (Closure.SSSType == SSS_TYPE_TRANSMITTANCE_SHADOW)
+						{
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Transmittance Shadow"), Orange);
+							NewLine();
+				
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - MFP"), Orange);
+							PrintFColorAdapt(DrawPosX + DataOffset, DrawPosY, Closure.SSSMFPR, Closure.SSSMFPG, Closure.SSSMFPB);
+							NewLine();
+						}
 					}
 
 					DispatchBatch();
@@ -1089,7 +1168,7 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 	SystemInformation.ViewsMaxBytesPerPixel = View.SubstrateViewData.SceneData->ViewsMaxBytesPerPixel;
 	SystemInformation.CurrentClosuresPerPixel = View.SubstrateViewData.SceneData->EffectiveMaxClosurePerPixel;
 	SystemInformation.ViewsMaxClosuresPerPixel = View.SubstrateViewData.SceneData->ViewsMaxClosurePerPixel;
-	SystemInformation.ProjectMaxClosuresPerPixel = GetClosurePerPixel(View.GetShaderPlatform());
+	SystemInformation.ProjectMaxClosuresPerPixel = GetClosurePerPixel(View.GetShaderPlatform(), GetCurrentMaterialQualityLevelChecked());
 	SystemInformation.MaterialBufferAllocationMode = GetMaterialBufferAllocationMode();
 	SystemInformation.ShadingQuality = Substrate::GetShadingQuality(View.GetShaderPlatform());
 	SystemInformation.bRoughDiffuse = View.SubstrateViewData.SceneData->bRoughDiffuse;
@@ -1161,7 +1240,7 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 				DrawPosY += 17;
 			};
 
-			Canvas.DrawTile(DrawPosX - 10.0f, DrawPosY - 10.0f, 350.0f, 800.0f, 0, 0, 1, 1, FLinearColor(0.0, 0.0, 0.0, 0.3));
+			Canvas.DrawTile(DrawPosX - 10.0f, DrawPosY - 10.0f, 350.0f, 800.0f, 0, 0, 1, 1, FLinearColor(0.0f, 0.0f, 0.0f, 0.3f));
 
 			const FLinearColor White = FLinearColor::White;
 			const FLinearColor Yellow = FLinearColor(1, 1, 0, 1);
@@ -1405,6 +1484,9 @@ static void AddVisualizeAdvancedMaterialPasses(FRDGBuilder& GraphBuilder, const 
 		const float DynamicBentNormalAO = 0.0f;
 		FSkyLightSceneProxy* NullSkyLight = nullptr;
 		PassParameters->SkyDiffuseLighting = GetSkyDiffuseLightingParameters(NullSkyLight, DynamicBentNormalAO);
+
+		PassParameters->PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();
+		PassParameters->PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
 		FMaterialDebugSubstrateTreePS::FPermutationDomain PermutationVector;
 		TShaderMapRef<FMaterialDebugSubstrateTreePS> PixelShader(View.ShaderMap, PermutationVector);

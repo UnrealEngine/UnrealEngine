@@ -30,6 +30,9 @@ public:
 	/** Is the pending private object referenced in memory by something other than the undo stack */
 	bool IsReferencedInMemoryByUndo() { return bIsReferencedInMemoryByUndo; }
 
+	/** Performs the privatization action */
+	void DoPrivatize();
+
 	/** The on disk references to this object that would be illegal if the object were made private */
 	TArray<FName> IllegalDiskReferences;
 

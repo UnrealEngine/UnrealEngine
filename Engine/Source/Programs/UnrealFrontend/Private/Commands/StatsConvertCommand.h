@@ -6,6 +6,7 @@
 #include "Stats/StatsData.h"
 #include "Stats/StatsFile.h"
 
+#if STATS && UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 
 class FStatsConvertCommand
 {
@@ -23,3 +24,5 @@ protected:
 	void InternalRun();
 
 };
+
+#endif // STATS && UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8

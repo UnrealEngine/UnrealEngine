@@ -88,6 +88,17 @@ bool UNodalOffsetTool::OnViewportClicked(const FGeometry& MyGeometry, const FPoi
 	return NodalOffsetAlgo->OnViewportClicked(MyGeometry, MouseEvent);
 }
 
+bool UNodalOffsetTool::OnViewportMarqueeSelect(FVector2D StartPosition, FVector2D EndPosition)
+{
+	if (!bIsActive || !NodalOffsetAlgo)
+	{
+		return false;
+	}
+
+	// Each algo has its own reaction to the marquee selection.
+	return NodalOffsetAlgo->OnViewportMarqueeSelect(StartPosition, EndPosition);
+}
+
 bool UNodalOffsetTool::OnViewportInputKey(const FKey& InKey, const EInputEvent& InEvent)
 {
 	if (!bIsActive)
@@ -358,7 +369,7 @@ void UNodalOffsetTool::DeleteExportedRow(const int32& RowIndex) const
 		{
 			const FString FullPath = PathName / File;
 			IFileManager::Get().Delete(*FullPath);
-			UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Nodal Offset Tool removed calibration dataset file: %s"), *FullPath);
+			UE_LOGF(LogCameraCalibrationEditor, Verbose, "Nodal Offset Tool removed calibration dataset file: %ls", *FullPath);
 		}
 	}
 }
@@ -389,7 +400,7 @@ void UNodalOffsetTool::ExportCalibrationRow(int32 RowIndex, const TSharedRef<FJs
 		FJsonSerializer::Serialize(RowObject, JsonWriter);
 		FileWriter->Close();
 
-		UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Nodal Offset Tool wrote to dataset row file: %s"), *JsonFileName);
+		UE_LOGF(LogCameraCalibrationEditor, Verbose, "Nodal Offset Tool wrote to dataset row file: %ls", *JsonFileName);
 	}
 
 	// If the row has an image to export, save it out to a file
@@ -437,7 +448,7 @@ void UNodalOffsetTool::ExportSessionData(const TSharedRef<FJsonObject>& SessionD
 		FJsonSerializer::Serialize(SessionDataObject, JsonWriter);
 		FileWriter->Close();
 
-		UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Nodal Offset Tool wrote to dataset session file: %s"), *SessionFileName);
+		UE_LOGF(LogCameraCalibrationEditor, Verbose, "Nodal Offset Tool wrote to dataset session file: %ls", *SessionFileName);
 	}
 }
 
@@ -521,7 +532,7 @@ void UNodalOffsetTool::ImportCalibrationDataset()
 				}
 				else
 				{
-					UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Nodal Offset Tool failed to deserialize the date/time from the session file: %s"), *SessionFile);
+					UE_LOGF(LogCameraCalibrationEditor, Verbose, "Nodal Offset Tool failed to deserialize the date/time from the session file: %ls", *SessionFile);
 				}
 
 				// Import the algo name so we can set the appropriate algo before importing the row data
@@ -546,14 +557,14 @@ void UNodalOffsetTool::ImportCalibrationDataset()
 				}
 				else
 				{
-					UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Nodal Offset Tool failed to deserialize the algo name from the session file: %s"), *SessionFile);
+					UE_LOGF(LogCameraCalibrationEditor, Verbose, "Nodal Offset Tool failed to deserialize the algo name from the session file: %ls", *SessionFile);
 				}
 
 				NodalOffsetAlgo->ImportSessionData(JsonSessionData.ToSharedRef());
 			}
 			else
 			{
-				UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Nodal Offset Tool failed to deserialize dataset session file: %s"), *SessionFile);
+				UE_LOGF(LogCameraCalibrationEditor, Verbose, "Nodal Offset Tool failed to deserialize dataset session file: %ls", *SessionFile);
 			}
 		}
 	}
@@ -589,7 +600,7 @@ void UNodalOffsetTool::ImportCalibrationDataset()
 			}
 			else
 			{
-				UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Nodal Offset Tool failed to deserialize the dataset row file: %s"), *JsonFileName);
+				UE_LOGF(LogCameraCalibrationEditor, Verbose, "Nodal Offset Tool failed to deserialize the dataset row file: %ls", *JsonFileName);
 			}
 		}
 	}

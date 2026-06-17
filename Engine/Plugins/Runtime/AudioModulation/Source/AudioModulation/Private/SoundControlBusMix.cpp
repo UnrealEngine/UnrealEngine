@@ -28,7 +28,7 @@ FSoundControlBusMixStage::FSoundControlBusMixStage()
 FSoundControlBusMixStage::FSoundControlBusMixStage(USoundControlBus* InBus, const float TargetValue)
 	: Bus(InBus)
 {
-	Value.TargetValue = FMath::Clamp(TargetValue, 0.0f, 1.0f);
+	Value.TargetValue = TargetValue;
 }
 
 USoundControlBusMix::USoundControlBusMix(const FObjectInitializer& ObjectInitializer)
@@ -40,21 +40,20 @@ void USoundControlBusMix::BeginDestroy()
 {
 	using namespace AudioModulation;
 
-	if (UWorld* World = GetWorld())
+	if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
 	{
-		FAudioDeviceHandle AudioDevice = World->GetAudioDevice();
-		if (AudioDevice.IsValid())
-		{
-			if (AudioDevice->IsModulationPluginEnabled())
+		DeviceManager->IterateOverAllDevices([this](::Audio::FDeviceId DeviceId, FAudioDevice* AudioDevice)
 			{
-				if (IAudioModulationManager* ModulationInterface = AudioDevice->ModulationInterface.Get())
+				if (AudioDevice->IsModulationPluginEnabled())
 				{
-					FAudioModulationManager* Modulation = static_cast<FAudioModulationManager*>(ModulationInterface);
-					check(Modulation);
-					Modulation->DeactivateBusMix(*this);
+					if (IAudioModulationManager* ModulationInterface = AudioDevice->ModulationInterface.Get())
+					{
+						FAudioModulationManager* Modulation = static_cast<FAudioModulationManager*>(ModulationInterface);
+						check(Modulation);
+						Modulation->DeactivateBusMix(*this);
+					}
 				}
-			}
-		}
+			});
 	}
 
 	// Call parent destroy at end to ensure object is in a valid state for the modulation manager to clean up first
@@ -132,10 +131,21 @@ void USoundControlBusMix::OnPropertyChanged(FProperty* Property, EPropertyChange
 				{
 					if (Stage.Bus)
 					{
-						Stage.Value.TargetValue = FMath::Clamp(Stage.Value.TargetValue, 0.0f, 1.0f);
 						float UnitValue = Stage.Value.TargetValue;
 						if (USoundModulationParameter* Parameter = Stage.Bus->Parameter)
 						{
+							// Clamp the normalized values--either to the normalized [0,1] range or to the parameter-specified "unclamped" range.
+							// The normalized value is not clamped in the ConvertNormalizedToUnit function below, so we do it here.
+							if (!Parameter->IsModulationParameterClamped())
+							{
+								const TRange<float> Range = Parameter->GetNormalizedLimits();
+								Stage.Value.TargetValue = FMath::Clamp(Stage.Value.TargetValue, Range.GetLowerBoundValue(), Range.GetUpperBoundValue());
+							}
+							else
+							{
+								Stage.Value.TargetValue = FMath::Clamp(Stage.Value.TargetValue, 0.0f, 1.0f);
+							}
+							
 							UnitValue = Parameter->ConvertNormalizedToUnit(Stage.Value.TargetValue);
 						}
 

@@ -19,6 +19,8 @@
 #include "SystemTextures.h"
 #include "ShaderPrint.h"
 #include "ScenePrivate.h"
+#include "SceneViewState.h"
+#include "GroomVisualizationData.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHairRendering, Log, All);
 
@@ -81,6 +83,11 @@ static TAutoConsoleVariable<int32> CVarHairStrandsVisibilityComputeRaster_Contin
 	TEXT("r.HairStrands.Visibility.ComputeRaster.ContinuousLOD"), 1,
 	TEXT("Enable Continuos LOD when using compute rasterization. Experimental"),
 	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarHairStrandsRaytracingEnableLinearSweptSpheres(
+	TEXT("r.HairStrands.Raytracing.EnableLinearSweptSpheres"), 1,
+	TEXT("Enable Linear Swept Spheres for hair strand raytracing (if the current hardware supports it)."),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Import/export utils function for hair resources
@@ -213,6 +220,12 @@ bool IsHairStrandsBindingEnable()
 bool IsHairStrandsSimulationEnable()
 {
 	return CVarHairStrandsSimulation.GetValueOnAnyThread() > 0;
+}
+
+bool IsHairStrandsLinearSweptSpheresEnabled()
+{
+	// Are LSS primitives supported on the currently running device and are they enable for hair strands in this project?
+	return GRHIGlobals.RayTracing.SupportsLinearSweptSpheres && CVarHairStrandsRaytracingEnableLinearSweptSpheres.GetValueOnAnyThread() != 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -569,9 +582,7 @@ bool IsHairStrandsVF(const FMeshBatch* Mesh)
 {
 	if (Mesh)
 	{
-		static const FHashedName& VFTypeRef = FVertexFactoryType::GetVFByName(TEXT("FHairStrandsVertexFactory"))->GetHashedName();
-		const FHashedName& VFType = Mesh->VertexFactory->GetType()->GetHashedName();
-		return VFType == VFTypeRef;
+		return IsHairStrandsVF(Mesh->VertexFactory->GetType());
 	}
 	return false;
 }
@@ -605,6 +616,21 @@ bool IsHairVisible(const FMeshBatchAndRelevance& MeshBatch, bool bCheckLengthSca
 		}
 	}
 	return false;
+}
+
+bool IsHairStrandsVF(const FVertexFactoryType* InVFType)
+{
+	// NOTE: The VF is defined in a different module, so we must search for it by name
+	static const FVertexFactoryType* VFTypeA = FVertexFactoryType::GetVFByName(TEXT("FHairStrandsVertexFactory"));
+	static const FVertexFactoryType* VFTypeB = FVertexFactoryType::GetVFByName(TEXT("FLinearSweptSpheresHairStrandsVertexFactory"));
+	#if !UE_BUILD_SHIPPING
+	if (IsGroomEnabled())
+	{
+		check(VFTypeA != nullptr);
+		check(VFTypeB != nullptr);
+	}
+	#endif
+	return InVFType == VFTypeA || InVFType == VFTypeB;
 }
 
 FHairGroupPublicData* GetHairData(const FMeshBatch* Mesh)

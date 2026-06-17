@@ -2,14 +2,12 @@
 
 #include "RivermaxMediaDetailsCustomization.h"
 
-#include "Customizations/RivermaxDeviceSelectionCustomization.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "DesktopPlatformModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IDesktopPlatform.h"
 #include "RivermaxMediaOutput.h"
-#include "RivermaxMediaSource.h"
 #include "Widgets/Input/SButton.h"
 
 
@@ -27,11 +25,6 @@ void FRivermaxMediaDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 	{
 		// For now, take care of Rivermax source to customize their interface field
 		const TWeakObjectPtr<UObject> Obj = CustomizedObjects[ObjectIndex];
-
-		if (URivermaxMediaSource* Source = Cast<URivermaxMediaSource>(Obj.Get()))
-		{
-			UE::RivermaxCore::Utils::SetupDeviceSelectionCustomization(ObjectIndex, Source->InterfaceAddress, DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(URivermaxMediaSource, InterfaceAddress)), DetailBuilder);
-		}
 
 		if (URivermaxMediaOutput* Output = Cast<URivermaxMediaOutput>(Obj.Get()))
 		{

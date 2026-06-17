@@ -12,7 +12,7 @@ enum class ENavigationToolItemFlags : uint8
 	None = 0,
 	/** Whether item should get the underlying UObject, ignoring if it's pending kill */
 	IgnorePendingKill = 1 << 0,
-	/** Item pending removal from the Navigation Tool */
+	/** Item pending removal */
 	PendingRemoval = 1 << 1,
 	/** Whether the item is in expanded state to show its child items */
 	Expanded = 1 << 2,
@@ -148,7 +148,7 @@ struct FNavigationToolViewSaveState
 {
 	GENERATED_BODY()
 
-	/** Items specific to this Navigation Tool Instance, rather than being shared across Navigation Tools (e.g. Expansion flags) */
+	/** Items specific to this tool instance, rather than being shared across all tool instances (e.g. Expansion flags) */
 	UPROPERTY()
 	TMap<FString, ENavigationToolItemFlags> ViewItemFlags;
 

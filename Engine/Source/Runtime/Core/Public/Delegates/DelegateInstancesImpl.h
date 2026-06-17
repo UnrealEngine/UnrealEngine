@@ -22,18 +22,6 @@
 #include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
-#if UE_DELEGATE_CHECK_LIFETIME
-#  ifdef UE_MODULE_NAME
-#    define INSTRUMENT_DELEGATE_MODULE() FTrackedDelegateInstanceExtras::SetModuleName(UE_MODULE_NAME)
-#  else
-#    define INSTRUMENT_DELEGATE_MODULE()
-#  endif // UE_MODULE_NAME
-#  define INSTRUMENT_DELEGATE_FUNCTION(Function) FTrackedDelegateInstanceExtras::SetBoundFunctionName(Function)
-#else
-#  define INSTRUMENT_DELEGATE_MODULE()
-#  define INSTRUMENT_DELEGATE_FUNCTION(Function)
-#endif // UE_DELEGATE_CHECK_LIFETIME
-
 namespace UE::Delegates::Private
 {
 	constexpr bool IsUObjectPtr(const volatile UObjectBase*) { return true; }
@@ -84,9 +72,6 @@ public:
 		, UserObjectPtr(InUserObject)
 	{
 		check(InFunctionName != NAME_None);
-
-		INSTRUMENT_DELEGATE_MODULE();
-		INSTRUMENT_DELEGATE_FUNCTION(*UserClass::StaticClass()->GetName());
 
 		if (InUserObject != nullptr)
 		{
@@ -150,19 +135,9 @@ public:
 
 	// IBaseDelegateInstance interface
 
-	void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const final
+	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseUFunctionDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseUFunctionDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseUFunctionDelegateInstance(*this);
+		new (Target) TBaseUFunctionDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -225,9 +200,6 @@ public:
 		// NOTE: Shared pointer delegates are allowed to have a null incoming object pointer.  Weak pointers can expire,
 		//       an it is possible for a copy of a delegate instance to end up with a null pointer.
 		checkSlow(MethodPtr != nullptr);
-
-		INSTRUMENT_DELEGATE_MODULE();
-		INSTRUMENT_DELEGATE_FUNCTION(__FUNCTION__);
 	}
 
 	// IDelegateInstance interface
@@ -253,11 +225,7 @@ public:
 
 	uint64 GetBoundProgramCounterForTimerManager() const final
 	{
-#if PLATFORM_64BITS
 		return *((uint64*)&MethodPtr);
-#else
-		return *((uint32*)&MethodPtr);
-#endif
 	}
 
 	// Deprecated
@@ -275,19 +243,9 @@ public:
 
 	// IBaseDelegateInstance interface
 
-	void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const final
+	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseSPMethodDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseSPMethodDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseSPMethodDelegateInstance(*this);
+		new (Target) TBaseSPMethodDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -358,8 +316,6 @@ public:
 		, ContextObject(InContextObject)
 		, Functor(Forward<InFunctorType>(InFunctor))
 	{
-		INSTRUMENT_DELEGATE_MODULE();
-		INSTRUMENT_DELEGATE_FUNCTION(__FUNCTION__);
 	}
 
 	// IDelegateInstance interface
@@ -403,19 +359,9 @@ public:
 
 public:
 	// IBaseDelegateInstance interface
-	void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const final
+	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseSPLambdaDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseSPLambdaDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseSPLambdaDelegateInstance(*this);
+		new (Target) TBaseSPLambdaDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -470,9 +416,6 @@ public:
 	{
 		// Non-expirable delegates must always have a non-null object pointer on creation (otherwise they could never execute.)
 		check(InUserObject != nullptr && MethodPtr != nullptr);
-
-		INSTRUMENT_DELEGATE_MODULE();
-		INSTRUMENT_DELEGATE_FUNCTION(__FUNCTION__);
 	}
 
 	// IDelegateInstance interface
@@ -498,11 +441,7 @@ public:
 
 	uint64 GetBoundProgramCounterForTimerManager() const final
 	{
-#if PLATFORM_64BITS
 		return *((uint64*)&MethodPtr);
-#else
-		return *((uint32*)&MethodPtr);
-#endif
 	}
 
 	// Deprecated
@@ -522,19 +461,9 @@ public:
 
 	// IBaseDelegateInstance interface
 
-	void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const final
+	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseRawMethodDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseRawMethodDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseRawMethodDelegateInstance(*this);
+		new (Target) TBaseRawMethodDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -599,9 +528,6 @@ public:
 		// NOTE: UObject delegates are allowed to have a null incoming object pointer.  UObject weak pointers can expire,
 		//       an it is possible for a copy of a delegate instance to end up with a null pointer.
 		checkSlow(MethodPtr != nullptr);
-
-		INSTRUMENT_DELEGATE_MODULE();
-		INSTRUMENT_DELEGATE_FUNCTION(*UserClass::StaticClass()->GetName());
 	}
 
 	// IDelegateInstance interface
@@ -627,11 +553,7 @@ public:
 
 	uint64 GetBoundProgramCounterForTimerManager() const final
 	{
-#if PLATFORM_64BITS
 		return *((uint64*)&MethodPtr);
-#else
-		return *((uint32*)&MethodPtr);
-#endif
 	}
 
 	// Deprecated
@@ -664,19 +586,9 @@ public:
 
 	// IBaseDelegateInstance interface
 
-	void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const final
+	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseUObjectMethodDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseUObjectMethodDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseUObjectMethodDelegateInstance(*this);
+		new (Target) TBaseUObjectMethodDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -743,8 +655,6 @@ public:
 		, StaticFuncPtr(InStaticFuncPtr)
 	{
 		check(StaticFuncPtr != nullptr);
-
-		INSTRUMENT_DELEGATE_MODULE();
 	}
 
 	// IDelegateInstance interface
@@ -770,11 +680,7 @@ public:
 
 	uint64 GetBoundProgramCounterForTimerManager() const final
 	{
-#if PLATFORM_64BITS
 		return *((uint64*)&StaticFuncPtr);
-#else
-		return *((uint32*)&StaticFuncPtr);
-#endif
 	}
 
 	// Deprecated
@@ -794,19 +700,9 @@ public:
 
 	// IBaseDelegateInstance interface
 
-	void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const final
+	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseStaticDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseStaticDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseStaticDelegateInstance(*this);
+		new (Target) TBaseStaticDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -849,7 +745,6 @@ public:
 		: Super  (Forward<InVarTypes>(Vars)...)
 		, Functor(Forward<InFunctorType>(InFunctor))
 	{
-		INSTRUMENT_DELEGATE_MODULE();
 	}
 
 	// IDelegateInstance interface
@@ -893,19 +788,9 @@ public:
 
 public:
 	// IBaseDelegateInstance interface
-	void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const final
+	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseFunctorDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseFunctorDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseFunctorDelegateInstance(*this);
+		new (Target) TBaseFunctorDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -950,8 +835,6 @@ public:
 		, ContextObject(InContextObject)
 		, Functor      (Forward< InFunctorType>(InFunctor))
 	{
-		INSTRUMENT_DELEGATE_MODULE();
-		INSTRUMENT_DELEGATE_FUNCTION(*InContextObject->GetName());
 	}
 
 	// IDelegateInstance interface
@@ -1008,19 +891,9 @@ public:
 
 public:
 	// IBaseDelegateInstance interface
-	void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const final
+	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (TWriteLockedDelegateAllocation{Base}) TWeakBaseFunctorDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TWeakBaseFunctorDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TWeakBaseFunctorDelegateInstance(*this);
+		new (Target) TWeakBaseFunctorDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final

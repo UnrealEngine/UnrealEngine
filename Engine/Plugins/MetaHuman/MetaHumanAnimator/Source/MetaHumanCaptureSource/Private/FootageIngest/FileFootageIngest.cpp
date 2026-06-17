@@ -17,7 +17,7 @@
 
 #define LOCTEXT_NAMESPACE "FootageIngest"
 
-static constexpr float WaitOnFutureTimeout = 0.3; // seconds
+static constexpr float WaitOnFutureTimeout = 0.3f; // seconds
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
@@ -159,7 +159,7 @@ void FFileFootageIngest::GetTakesProcessing(const TArray<TakeId>& InTakeIdList, 
 		const FMetaHumanTakeInfo TakeInfo = GetCachedTakeInfo(TakeId);
 		const FString& TakeName = TakeInfo.Name;
 
-		UE_LOG(LogMetaHumanCaptureSource, Display, TEXT("Processing take (%d of %d): %s"), TakeEntryIndex + 1, InTakeIdList.Num(), *TakeInfo.Name);
+		UE_LOGF(LogMetaHumanCaptureSource, Display, "Processing take (%d of %d): %ls", TakeEntryIndex + 1, InTakeIdList.Num(), *TakeInfo.Name);
 
 		{
 			FScopeLock Lock(&TakeProcessNameMutex);

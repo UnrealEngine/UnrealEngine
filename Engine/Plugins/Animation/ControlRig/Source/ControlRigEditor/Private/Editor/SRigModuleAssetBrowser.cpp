@@ -3,16 +3,18 @@
 #include "SRigModuleAssetBrowser.h"
 
 #include "AssetDefinitionRegistry.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "ContentBrowserModule.h"
 #include "ControlRigBlueprintLegacy.h"
 #include "IContentBrowserSingleton.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/AssetRegistryTagsContext.h"
-
 #include "ControlRigEditor.h"
+#include "ControlRigShowSchematicViewportOverride.h"
 #include "FrontendFilterBase.h"
 #include "Editor/RigVMEditorTools.h"
 #include "Styling/SlateIconFinder.h"
+#include "Toolkits/GlobalEditorCommonCommands.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/SRigVMVariantWidget.h"
@@ -37,13 +39,19 @@ namespace UE::Editor::ContentBrowser
 	}
 }
 
-typedef UE::RigVM::Editor::Tools::FFilterByAssetTag FRigVMFilterTag; 
-
 void SRigModuleAssetBrowser::Construct(
-	const FArguments& InArgs,
-	TSharedRef<IControlRigBaseEditor> InEditor)
+	const FArguments& InArgs)
 {
-	ControlRigEditor = InEditor;
+	bAllowDragging = InArgs._bAllowDragging;
+	AssetViewType = InArgs._AssetViewType;
+	CommandList = MakeShared<FUICommandList>();
+
+	const FGlobalEditorCommonCommands& GlobalCommands = FGlobalEditorCommonCommands::Get();
+	CommandList->MapAction(
+		GlobalCommands.FindInContentBrowser,
+		FExecuteAction::CreateSP(this, &SRigModuleAssetBrowser::ExecuteFindInContentBrowserAction),
+		FCanExecuteAction::CreateSP(this, &SRigModuleAssetBrowser::CanExecuteFindInContentBrowserAction)
+	);
 
 	ChildSlot
 	[
@@ -55,26 +63,66 @@ void SRigModuleAssetBrowser::Construct(
 	];
 
 	RefreshView();
+
+	// Register for Asset Registry events to auto-refresh
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+	OnAssetAddedHandle = AssetRegistry.OnAssetAdded().AddSP(this, &SRigModuleAssetBrowser::OnAssetAdded);
+	OnAssetRemovedHandle = AssetRegistry.OnAssetRemoved().AddSP(this, &SRigModuleAssetBrowser::OnAssetRemoved);
+	OnAssetRenamedHandle = AssetRegistry.OnAssetRenamed().AddSP(this, &SRigModuleAssetBrowser::OnAssetRenamed);
+}
+
+SRigModuleAssetBrowser::~SRigModuleAssetBrowser()
+{
+	// Unregister Asset Registry delegates
+	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
+	{
+		IAssetRegistry* AssetRegistry = AssetRegistryModule->TryGet();
+		if (AssetRegistry)
+		{
+			AssetRegistry->OnAssetAdded().Remove(OnAssetAddedHandle);
+			AssetRegistry->OnAssetRemoved().Remove(OnAssetRemovedHandle);
+			AssetRegistry->OnAssetRenamed().Remove(OnAssetRenamedHandle);
+		}
+	}
+	
+	if (GEditor)
+	{
+		GEditor->GetTimerManager()->ClearTimer(DeferredRefreshHandle);
+	}
 }
 
 void SRigModuleAssetBrowser::RefreshView()
 {
+	// Save the current filter states before recreating the picker
+	TMap<FString, bool> SavedFilterStates;
+	for (const TSharedRef<FRigVMFilterTag>& Filter : CurrentFilters)
+	{
+		SavedFilterStates.Add(Filter->GetName(), Filter->IsActive());
+	}
+
 	FAssetPickerConfig AssetPickerConfig;
 	
 	// setup filtering
-	AssetPickerConfig.Filter.ClassPaths.Add(UControlRigBlueprint::StaticClass()->GetClassPathName());
-	AssetPickerConfig.Filter.ClassPaths.Add(UControlRigBlueprintGeneratedClass::StaticClass()->GetClassPathName());
-	AssetPickerConfig.InitialAssetViewType = EAssetViewType::Tile;
+	AssetPickerConfig.Filter.ClassPaths.Add(UControlRigEditorAssetInterface::StaticClass()->GetClassPathName());
+	AssetPickerConfig.Filter.ClassPaths.Add(UControlRigRuntimeAssetInterface::StaticClass()->GetClassPathName());
+	AssetPickerConfig.Filter.bRecursiveClasses = true;
+	AssetPickerConfig.InitialAssetViewType = AssetViewType;
 	AssetPickerConfig.bAddFilterUI = true;
 	AssetPickerConfig.bShowPathInColumnView = true;
 	AssetPickerConfig.bShowTypeInColumnView = true;
-	AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateSP(this, &SRigModuleAssetBrowser::OnShouldFilterAsset);
+	AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateSP(this, &SRigModuleAssetBrowser::OnShouldFilterOutAsset);
 	AssetPickerConfig.DefaultFilterMenuExpansion = EAssetTypeCategories::Blueprint;
 	AssetPickerConfig.OnGetAssetContextMenu = FOnGetAssetContextMenu::CreateSP(this, &SRigModuleAssetBrowser::OnGetAssetContextMenu);
 	AssetPickerConfig.GetCurrentSelectionDelegates.Add(&GetCurrentSelectionDelegate);
 	AssetPickerConfig.bAllowNullSelection = false;
 	AssetPickerConfig.bFocusSearchBoxWhenOpened = false;
-	AssetPickerConfig.bAllowDragging = true;
+	AssetPickerConfig.bAllowDragging = bAllowDragging;
+	if (bAllowDragging)
+	{
+		AssetPickerConfig.OnAssetsDragged.BindSP(this, &SRigModuleAssetBrowser::OnAssetsDragged);
+	}
 	AssetPickerConfig.bAllowRename = false;
 	AssetPickerConfig.bForceShowPluginContent = true;
 	AssetPickerConfig.bForceShowEngineContent = true;
@@ -114,75 +162,77 @@ void SRigModuleAssetBrowser::RefreshView()
 	const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
 	AssetBrowserBox->SetContent(ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig));
 
+	// Update CurrentFilters and restore saved state
+	CurrentFilters.Empty();
 	for (TSharedRef<FRigVMFilterTag> Filter : Filters)
 	{
-		Filter->SetActive(Filter->ShouldBeMarkedAsInvalid());
+		CurrentFilters.Add(Filter);
+
+		// Check if we have saved state for this filter
+		const bool* SavedState = SavedFilterStates.Find(Filter->GetName());
+		if (SavedState != nullptr)
+		{
+			// Restore the saved state
+			Filter->SetActive(*SavedState);
+		}
+		else
+		{
+			// First time or no saved state, use default
+			Filter->SetActive(Filter->ShouldBeMarkedAsInvalid());
+		}
 	}
+}
+
+FReply SRigModuleAssetBrowser::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (CommandList && CommandList->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+	return SBox::OnKeyDown(InGeometry, InKeyEvent);
+}
+
+void SRigModuleAssetBrowser::ExecuteFindInContentBrowserAction()
+{
+	if (!GetCurrentSelectionDelegate.IsBound())
+	{
+		return;
+	}
+
+	const TArray<FAssetData> SelectedAssets = GetCurrentSelectionDelegate.Execute();
+	const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	ContentBrowserModule.Get().SyncBrowserToAssets(SelectedAssets);
+}
+
+bool SRigModuleAssetBrowser::CanExecuteFindInContentBrowserAction()
+{
+	return GetCurrentSelectionDelegate.IsBound() && !GetCurrentSelectionDelegate.Execute().IsEmpty();
 }
 
 TSharedPtr<SWidget> SRigModuleAssetBrowser::OnGetAssetContextMenu(const TArray<FAssetData>& SelectedAssets) const
 {
-	if (SelectedAssets.Num() <= 0)
+	if (SelectedAssets.IsEmpty())
 	{
 		return nullptr;
 	}
 
-	UObject* SelectedAsset = SelectedAssets[0].GetAsset();
-	if (SelectedAsset == nullptr)
-	{
-		return nullptr;
-	}
-	
-	FMenuBuilder MenuBuilder(true, MakeShared<FUICommandList>());
-
+	FMenuBuilder MenuBuilder(true, CommandList);
 	MenuBuilder.BeginSection(TEXT("Asset"), LOCTEXT("AssetSectionLabel", "Asset"));
 	{
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("Browse", "Browse to Asset"),
-			LOCTEXT("BrowseTooltip", "Browses to the associated asset and selects it in the most recently used Content Browser (summoning one if necessary)"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "SystemWideCommands.FindInContentBrowser.Small"),
-			FUIAction(
-				FExecuteAction::CreateLambda([SelectedAsset] ()
-				{
-					if (SelectedAsset)
-					{
-						const TArray<FAssetData>& Assets = { SelectedAsset };
-						const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-						ContentBrowserModule.Get().SyncBrowserToAssets(Assets);
-					}
-				}),
-				FCanExecuteAction::CreateLambda([] () { return true; })
-			)
-		);
+		const TSharedPtr<FUICommandInfo> FindInContentBrowserCommand = FGlobalEditorCommonCommands::Get().FindInContentBrowser;
+		checkf(FindInContentBrowserCommand.IsValid(), TEXT("FGlobalEditorCommonCommands::FindInContentBrowser command not found!"));
+		MenuBuilder.AddMenuEntry(FindInContentBrowserCommand);
 	}
 	MenuBuilder.EndSection();
 
 	return MenuBuilder.MakeWidget();
 }
 
-bool SRigModuleAssetBrowser::OnShouldFilterAsset(const struct FAssetData& AssetData)
+bool SRigModuleAssetBrowser::OnShouldFilterOutAsset(const struct FAssetData& AssetData)
 {
-	// is this an control rig blueprint asset?
-	if (!AssetData.IsInstanceOf(UControlRigBlueprint::StaticClass())
-		&& !AssetData.IsInstanceOf(UControlRigBlueprintGeneratedClass::StaticClass()))
-	{
-		return true;
-	}
-	
-	static const UEnum* ControlTypeEnum = StaticEnum<EControlRigType>();
-	const FString ControlRigTypeStr = AssetData.GetTagValueRef<FString>(TEXT("ControlRigType"));
-	if (ControlRigTypeStr.IsEmpty())
-	{
-		return true;
-	}
-
-	const EControlRigType ControlRigType = (EControlRigType)(ControlTypeEnum->GetValueByName(*ControlRigTypeStr));
-	if(ControlRigType != EControlRigType::RigModule)
-	{
-		return true;
-	}
-
-	return false;
+	// Return true to filter out (hide), false to keep (show)
+	// We want to show rig modules, so filter out anything that's NOT a rig module
+	return !IsRigModuleAsset(AssetData);
 }
 
 void SRigModuleAssetBrowser::OnAssetDoubleClicked(const FAssetData& AssetData)
@@ -191,6 +241,21 @@ void SRigModuleAssetBrowser::OnAssetDoubleClicked(const FAssetData& AssetData)
 	{
 		EditorSubsystem->OpenEditorForAsset(AssetData.ToSoftObjectPath());
 	}
+}
+
+void SRigModuleAssetBrowser::OnAssetsDragged(const TArray<FAssetData>& Assets)
+{	
+	// Show the schematic viewport during drag-dropping assets, 
+	// on the next tick when FSlateApplication::IsDragDropping is true
+	GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda(
+		[WeakThis = AsWeak(), this]()
+		{
+			if (WeakThis.IsValid())
+			{
+				constexpr bool bForceShowSchematicViewport = true;
+				ShowSchematicViewportOverride.OverrideDuringDragDrop(bForceShowSchematicViewport);
+			}
+		}));
 }
 
 TSharedRef<SToolTip> SRigModuleAssetBrowser::CreateCustomAssetToolTip(FAssetData& AssetData)
@@ -645,6 +710,80 @@ TSharedRef<SToolTip> SRigModuleAssetBrowser::CreateCustomAssetToolTipNewStyle(FA
 	];
 
 	return ToolTipWidget;
+}
+
+TArray<FAssetData> SRigModuleAssetBrowser::GetSelectedAssets() const
+{
+	if (GetCurrentSelectionDelegate.IsBound())
+	{
+		return GetCurrentSelectionDelegate.Execute();
+	}
+	return TArray<FAssetData>();
+}
+
+void SRigModuleAssetBrowser::RequestDeferredRefresh()
+{
+	// Defer refresh with a small delay to ensure asset metadata is fully populated
+	// One tick is not always enough for the asset registry to update metadata
+	GEditor->GetTimerManager()->SetTimer(
+		DeferredRefreshHandle, // Reusing handle cancels previous timer
+		FTimerDelegate::CreateSP(this, &SRigModuleAssetBrowser::RefreshView),
+		0.1f,
+		false);
+}
+
+void SRigModuleAssetBrowser::OnAssetAdded(const FAssetData& AssetData)
+{
+	// Check if this is a Control Rig asset (metadata about whether this asset is a rig module might not be fully populated yet)
+	if (AssetData.GetClass()->ImplementsInterface(UControlRigRuntimeAssetInterface::StaticClass())
+		|| AssetData.GetClass()->ImplementsInterface(UControlRigEditorAssetInterface::StaticClass()))
+	{
+		RequestDeferredRefresh();
+	}
+}
+
+void SRigModuleAssetBrowser::OnAssetRemoved(const FAssetData& AssetData)
+{
+	// For removal, metadata should be available, but defer anyway for consistency
+	if (IsRigModuleAsset(AssetData))
+	{
+		RequestDeferredRefresh();
+	}
+}
+
+void SRigModuleAssetBrowser::OnAssetRenamed(const FAssetData& AssetData, const FString& OldObjectPath)
+{
+	// For rename, metadata should be available, but defer anyway for consistency
+	if (IsRigModuleAsset(AssetData))
+	{
+		RequestDeferredRefresh();
+	}
+}
+
+bool SRigModuleAssetBrowser::IsRigModuleAsset(const FAssetData& AssetData) const
+{
+	if (AssetData.GetClass() == nullptr)
+	{
+		return false;
+	}
+	
+	// Check if this is a Control Rig asset
+	if (!AssetData.GetClass()->ImplementsInterface(UControlRigRuntimeAssetInterface::StaticClass())
+		&& !AssetData.GetClass()->ImplementsInterface(UControlRigEditorAssetInterface::StaticClass()))
+	{
+		return false;
+	}
+
+	// Check if it's a RigModule type
+	static const UEnum* ControlTypeEnum = StaticEnum<EControlRigType>();
+	const FString ControlRigTypeStr = AssetData.GetTagValueRef<FString>(TEXT("ControlRigType"));
+	if (ControlRigTypeStr.IsEmpty())
+	{
+		return false;
+	}
+
+	const EControlRigType ControlRigType = (EControlRigType)(ControlTypeEnum->GetValueByName(*ControlRigTypeStr));
+	return ControlRigType == EControlRigType::RigModule;
 }
 
 #undef LOCTEXT_NAMESPACE

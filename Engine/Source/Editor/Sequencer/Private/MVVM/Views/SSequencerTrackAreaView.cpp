@@ -3,11 +3,14 @@
 #include "MVVM/Views/SSequencerTrackAreaView.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
 #include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/Extensions/ITrackRowExtension.h"
 #include "MVVM/ViewModels/OutlinerSpacer.h"
 #include "MVVM/ViewModels/SequencerTrackAreaViewModel.h"
 #include "MVVM/Views/SOutlinerView.h"
 
 #include "ITimeSlider.h"
+#include "Misc/InputState.h"
+#include "SequencerCommands.h"
 #include "SequencerTimeSliderController.h"
 #include "Tools/SequencerEditTool_Selection.h"
 
@@ -32,22 +35,19 @@ void SSequencerTrackAreaView::Construct(const FArguments& InArgs, TWeakPtr<FTrac
 
 int32 SSequencerTrackAreaView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
-	TSharedPtr<FTrackAreaViewModel> ViewModel = WeakViewModel.Pin();
-	if (ViewModel)
-	{
-		FSequencerEditorViewModel* EditorViewModel = ViewModel->GetEditor()->CastThisChecked<FSequencerEditorViewModel>();
-		TSharedRef<FSequencer> Sequencer = StaticCastSharedRef<FSequencer>(EditorViewModel->GetSequencer().ToSharedRef());
+	return STrackAreaView::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+}
 
-		// Give track editors a chance to paint
-		// @todo_sequencer_mvvm: move track editors' code to viewmodels.
-		//const TArray<TSharedPtr<ISequencerTrackEditor>>& TrackEditors = Sequencer->GetTrackEditors();
-		//for (const TSharedPtr<ISequencerTrackEditor>& TrackEditor : TrackEditors)
-		//{
-		//	LayerId = TrackEditor->PaintTrackArea(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 1, InWidgetStyle);
-		//}
+FReply SSequencerTrackAreaView::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	const TSharedPtr<FTrackAreaViewModel> ViewModel = WeakViewModel.Pin();
+	if (ViewModel.IsValid() && CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+	{
+		ViewModel->SetHotspot(nullptr);
+		ViewModel->AttemptToActivateTool(FSequencerEditTool_Selection::Identifier);
 	}
 
-	return STrackAreaView::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+	return STrackAreaView::OnMouseButtonDown(MyGeometry, MouseEvent);
 }
 
 FReply SSequencerTrackAreaView::OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
@@ -58,9 +58,17 @@ FReply SSequencerTrackAreaView::OnMouseButtonUp( const FGeometry& MyGeometry, co
 
 void SSequencerTrackAreaView::UpdateHoverStates(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	const TSharedPtr<FTrackAreaViewModel> ViewModel = WeakViewModel.Pin();
+
+	if (ViewModel.IsValid() && CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+	{
+		ViewModel->SetHotspot(nullptr);
+		ViewModel->AttemptToActivateTool(FSequencerEditTool_Selection::Identifier);
+		return;
+	}
+
 	STrackAreaView::UpdateHoverStates(MyGeometry, MouseEvent);
 
-	TSharedPtr<FTrackAreaViewModel> ViewModel = WeakViewModel.Pin();
 	TSharedPtr<ITrackAreaHotspot>   Hotspot   = ViewModel ? ViewModel->GetHotspot() : nullptr;
 	if (!Hotspot && ViewModel)
 	{
@@ -117,10 +125,12 @@ FReply SSequencerTrackAreaView::OnDragOver(const FGeometry& MyGeometry, const FD
 
 	if (Sequencer && DroppedItem)
 	{
-		if (TSharedPtr<ITrackExtension> TrackDestination = DroppedItem.ImplicitCast())
+		TSharedPtr<ITrackExtension> TrackDestination = DroppedItem.ImplicitCast();
+		TSharedPtr<ITrackRowExtension> TrackRowDestination = DroppedItem.ImplicitCast();
+		if (TrackDestination || TrackRowDestination)
 		{
-			UMovieSceneTrack* Track    = TrackDestination->GetTrack();
-			const int32       TrackRow = TrackDestination->GetRowIndex();
+			UMovieSceneTrack* Track    = TrackDestination ? TrackDestination->GetTrack() : TrackRowDestination->GetParentTrack();
+			const int32       TrackRow = TrackRowDestination ? TrackRowDestination->GetRowIndex() : 0;
 
 			TSharedPtr<IObjectBindingExtension> BindingExtension = DroppedItem.AsModel()->FindAncestorOfType<IObjectBindingExtension>();
 			FGuid ObjectBinding = BindingExtension ? BindingExtension->GetObjectGuid() : FGuid();
@@ -170,10 +180,11 @@ FReply SSequencerTrackAreaView::OnDrop(const FGeometry& MyGeometry, const FDragD
 	if (Sequencer && DroppedItem)
 	{
 		ITrackExtension* TrackDestination = DroppedItem->CastThis<ITrackExtension>();
-		if (TrackDestination)
+		ITrackRowExtension* TrackRowDestination = DroppedItem->CastThis<ITrackRowExtension>();
+		if (TrackDestination || TrackRowDestination)
 		{
-			UMovieSceneTrack* Track    = TrackDestination->GetTrack();
-			const int32       TrackRow = TrackDestination->GetRowIndex();
+			UMovieSceneTrack* Track    = TrackDestination ? TrackDestination->GetTrack() : TrackRowDestination->GetParentTrack();
+			const int32       TrackRow = TrackRowDestination ? TrackRowDestination->GetRowIndex() : 0;
 
 			TSharedPtr<IObjectBindingExtension> BindingExtension = DroppedItem->FindAncestorOfType<IObjectBindingExtension>();
 			FGuid ObjectBinding = BindingExtension ? BindingExtension->GetObjectGuid() : FGuid();

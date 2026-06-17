@@ -176,6 +176,21 @@ void FSceneStateBindingCollection::VisitBindings(TFunctionRef<EVisitResult(const
 	}
 }
 
+void FSceneStateBindingCollection::VisitBindings(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd,
+	TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const
+{
+	checkf(InBegin.IsValid() && InEnd.IsValid(), TEXT("Begin and end indices are not valid!"));
+
+	for (int32 BindingIndex = InBegin.Get(); BindingIndex < InEnd.Get(); ++BindingIndex)
+	{
+		checkf(Bindings.IsValidIndex(BindingIndex), TEXT("Index %d out of bounds! Bindings Num: %d"), BindingIndex, Bindings.Num());
+		if (InFunction(Bindings[BindingIndex], BindingIndex) == EVisitResult::Break)
+		{
+			break;
+		}
+	}
+}
+
 void FSceneStateBindingCollection::VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction)
 {
 	for (FSceneStateBinding& Binding : Bindings)

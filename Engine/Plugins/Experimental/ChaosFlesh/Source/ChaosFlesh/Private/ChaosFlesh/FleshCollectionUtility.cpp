@@ -93,7 +93,7 @@ namespace ChaosFlesh
 					Tet[1] != Tet[3] &&
 					Tet[2] != Tet[3]))
 				{
-					UE_LOG(LogChaosFlesh, Display, TEXT("Skipping degenerate tet %d of %d."), Idx, Tets.Num());
+					UE_LOGF(LogChaosFlesh, Display, "Skipping degenerate tet %d of %d.", Idx, Tets.Num());
 					continue;
 				}
 
@@ -142,14 +142,47 @@ namespace ChaosFlesh
 						}
 						else if (FaceCount > 2)
 						{
-							//UE_LOG(LogChaosFlesh, Display, TEXT("WARNING: Non-manifold tetrahedral mesh detected (face [%d, %d, %d] use count %d)."), zcIt->second.second[0], zcIt->second.second[1], zcIt->second.second[2], FaceCount);
+							//UE_LOGF(LogChaosFlesh, Display, "WARNING: Non-manifold tetrahedral mesh detected (face [%d, %d, %d] use count %d).", zcIt->second.second[0], zcIt->second.second[1], zcIt->second.second[2], FaceCount);
 							nonManifold++;
 						}
 					}
 				}
 			}
 			if(nonManifold)
-				UE_LOG(LogChaosFlesh, Display, TEXT("WARNING: Encountered %d non-manifold tetrahedral mesh faces."), nonManifold);
+				UE_LOGF(LogChaosFlesh, Display, "WARNING: Encountered %zu non-manifold tetrahedral mesh faces.", nonManifold);
 		}
+	}
+
+	TArray<int32> CompactSurfaceVertices(const TArray<FVector3f>& Vertices, const TArray<FIntVector3>& SurfaceElements, TArray<FVector3f>& OutVertices, TArray<FIntVector3>& OutSurfaceElements)
+	{
+		TArray<int32> OldToNewVertexMap;
+		OldToNewVertexMap.Init(INDEX_NONE, Vertices.Num());
+		TArray<int32> NewToOldVertexMap;
+		OutVertices.Reset();
+		OutSurfaceElements.Reset();
+		for (int32 ElementIdx = 0; ElementIdx < SurfaceElements.Num(); ++ElementIdx)
+		{
+			const FIntVector3& Element = SurfaceElements[ElementIdx];
+			if (!Vertices.IsValidIndex(Element[0]) ||
+				!Vertices.IsValidIndex(Element[1]) ||
+				!Vertices.IsValidIndex(Element[2]))
+			{
+				continue;
+			}
+			for (int32 Corner = 0; Corner < 3; ++Corner)
+			{
+				const int32 VertexIdx = Element[Corner];
+				if (OldToNewVertexMap[VertexIdx] < 0)
+				{
+					OldToNewVertexMap[VertexIdx] = OutVertices.Add(Vertices[VertexIdx]);
+					NewToOldVertexMap.Add(VertexIdx);
+				}
+			}
+			OutSurfaceElements.Add(FIntVector3(
+				OldToNewVertexMap[Element[0]],
+				OldToNewVertexMap[Element[1]],
+				OldToNewVertexMap[Element[2]]));
+		}
+		return NewToOldVertexMap;
 	}
 }

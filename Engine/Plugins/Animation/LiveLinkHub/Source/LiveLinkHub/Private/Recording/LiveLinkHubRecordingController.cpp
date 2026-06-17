@@ -2,8 +2,8 @@
 
 #include "LiveLinkHubRecordingController.h"
 
-#include "ILiveLinkRecordingSessionInfo.h"
 #include "Implementations/LiveLinkUAssetRecorder.h"
+#include "LiveLinkHub/ILiveLinkRecordingSession.h"
 #include "LiveLinkRecorder.h"
 #include "SLiveLinkHubRecordingView.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -29,20 +29,20 @@ TSharedRef<SWidget> FLiveLinkHubRecordingController::MakeRecordToolbarEntry()
 
 void FLiveLinkHubRecordingController::StartRecording()
 {
-	ILiveLinkRecordingSessionInfo::Get().OnRecordingStarted().Broadcast();
+	ILiveLinkRecordingSession::Get().OnRecordingStarted().Broadcast();
 
 	RecorderImplementation->StartRecording();
 }
 	
 void FLiveLinkHubRecordingController::StopRecording()
 {
-	ILiveLinkRecordingSessionInfo::Get().OnRecordingStopped().Broadcast();
+	ILiveLinkRecordingSession::Get().OnRecordingStopped().Broadcast();
 
 	RecorderImplementation->StopRecording();
 
 	if (GetDefault<ULiveLinkHubSettings>()->bIncrementTakeOnRecordingEnd)
 	{
-		ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
+		ILiveLinkRecordingSession& SessionInfo = ILiveLinkRecordingSession::Get();
 		SessionInfo.SetTakeNumber(SessionInfo.GetTakeNumber() + 1);
 	}
 }
@@ -79,9 +79,9 @@ void FLiveLinkHubRecordingController::RecordFrameData(const FLiveLinkSubjectKey&
 	RecorderImplementation->RecordFrameData(SubjectKey, FrameData);
 }
 
-void FLiveLinkHubRecordingController::RecordFromExistingAndSave(const ULiveLinkUAssetRecording* InRecording, const FString& InFilePath)
+void FLiveLinkHubRecordingController::RecordFromExistingAndSave(ULiveLinkRecording* InRecording, const FString& InFilePath, bool bUpgradeInPlace)
 {
-	RecorderImplementation->SaveFromExistingRecording(InRecording, InFilePath);
+	RecorderImplementation->SaveFromExistingRecording(InRecording, InFilePath, bUpgradeInPlace);
 }
 
 bool FLiveLinkHubRecordingController::OpenSaveAsPrompt(FString& OutName, const FString& InInitialName) const

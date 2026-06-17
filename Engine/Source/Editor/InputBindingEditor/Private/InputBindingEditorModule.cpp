@@ -21,6 +21,10 @@
 #include "HAL/PlatformMisc.h"
 #include "IDetailCustomization.h"
 #include "IDetailGroup.h"
+#include "ISettingsContainer.h"
+#include "ISettingsEditorModule.h"
+#include "ISettingsEditorModule.h"
+#include "ISettingsEditorModule.h"
 #include "ISettingsModule.h"
 #include "ISettingsSection.h"
 #include "Interfaces/IInputBindingEditorModule.h"
@@ -225,14 +229,55 @@ public:
 	{
 		FInputBindingManager& InputBindingManager = FInputBindingManager::Get();
 
+		static const FText SearchKeyKeybindUnbound = LOCTEXT("SearchKeyKeybindUnbound", "Unbound");
+		static const FText SearchKeyKeybind = LOCTEXT("SearchKeyKeybind", "KeyBind:");
+		static const FText SearchKeyContext = LOCTEXT("SearchKeyContext", "Context:");
+		static const FTextFormat TokenCombineFormat = INVTEXT("{0} {1}");
+		static const FTextFormat TokenDelimiter = INVTEXT("\"{0}\""); // Use for strict search instead of partial...
+
+		ISettingsEditorModule::FSearchTerm* KeybindSearchTerm = nullptr;
+		ISettingsEditorModule::FSearchTerm* ContextSearchTerm = nullptr;
+		if (ISettingsEditorModule* SettingsEditorModule = FModuleManager::GetModulePtr<ISettingsEditorModule>(TEXT("SettingsEditor")))
+		{
+			if (const TSharedPtr<IDetailsView> DetailsView = DetailBuilder->GetDetailsViewSharedPtr())
+			{
+				const FName SearchContext = DetailsView->GetIdentifier();
+				
+				// Register first
+				const bool bKeybindRegistered = SettingsEditorModule->RegisterSearchTerm(SearchContext, SearchKeyKeybind.ToString());
+				const bool bContextRegistered = SettingsEditorModule->RegisterSearchTerm(SearchContext, SearchKeyContext.ToString());
+
+				if (bKeybindRegistered)
+				{
+					KeybindSearchTerm = SettingsEditorModule->FindSearchTerm(SearchContext, SearchKeyKeybind.ToString());
+					KeybindSearchTerm->Label = LOCTEXT("SearchKeyKeybindLabel", "Keybind");
+					KeybindSearchTerm->Tooltip = LOCTEXT("SearchKeyKeybindTooltip", "Filters by the pressed key combination");
+					KeybindSearchTerm->IconStyleSetName = FAppStyle::GetAppStyleSetName();
+					KeybindSearchTerm->IconStyleName = TEXT("GraphEditor.KeyEvent_16x");
+				}
+
+				if (bContextRegistered)
+				{
+					ContextSearchTerm = SettingsEditorModule->FindSearchTerm(SearchContext, SearchKeyContext.ToString());
+					ContextSearchTerm->Label = LOCTEXT("SearchKeyContextLabel", "Context");
+					ContextSearchTerm->Tooltip = LOCTEXT("SearchKeyContextTooltip", "Filters by the command context");
+					// Hide this option from being shown in filter buttons but allow it to be suggested
+					ContextSearchTerm->bShowFilter = false;
+				}
+			}
+		}
+
 		for (TSharedPtr<FChordTreeItem>& TreeItem : ContextList)
 		{
 			check(TreeItem->IsContext());
 
-			IDetailCategoryBuilder& CategoryBuilder = DetailBuilder->EditCategory(TreeItem->GetBindingContext()->GetContextName(), TreeItem->GetBindingContext()->GetContextDesc());
+			FName BindingContextName = TreeItem->GetBindingContext()->GetContextName();
+			const FText& BindingContextLabel = TreeItem->GetBindingContext()->GetContextDesc();
+
+			IDetailCategoryBuilder& CategoryBuilder = DetailBuilder->EditCategory(BindingContextName, BindingContextLabel);
 
 			TArray<TSharedPtr<FUICommandInfo>> Commands;
-			InputBindingManager.GetCommandInfosFromContext(TreeItem->GetBindingContext()->GetContextName(), Commands);
+			InputBindingManager.GetCommandInfosFromContext(BindingContextName, Commands);
 
 			// Filter to allowed bindings
 			Commands.RemoveAll([&InputBindingManager](const TSharedPtr<FUICommandInfo>& CommandInfo)
@@ -242,8 +287,13 @@ public:
 			
 			Commands.Sort(FChordSort(true, false));
 
-			TMap<FName, IDetailGroup*> BundleMap;
+			if (KeybindSearchTerm)
+			{
+				// Commands * 2 since there are primary and secondary keybinds
+				KeybindSearchTerm->Values.Reserve(KeybindSearchTerm->Values.Num() + (Commands.Num() * 2));
+			}
 
+			TMap<FName, IDetailGroup*> BundleMap;
 			for(TSharedPtr<FUICommandInfo>& CommandInfo : Commands)
 			{
 				FDetailWidgetRow* Row = nullptr;
@@ -276,38 +326,75 @@ public:
 					Row = &CategoryBuilder.AddCustomRow(CommandInfo->GetLabel());
 				}
 
-				// Set up search filter (for i.e. KeyBinding="F")
-				const TSharedRef<const FInputChord> FirstInputChord = CommandInfo->GetActiveChord(EMultipleKeyBindingIndex::Primary);
-				const TSharedRef<const FInputChord> SecondInputChord = CommandInfo->GetActiveChord(EMultipleKeyBindingIndex::Secondary);
-
-				const bool bFirstChordValid = FirstInputChord->IsValidChord();
-				const bool bSecondChordValid = SecondInputChord->IsValidChord();
-
-				if (bFirstChordValid || bSecondChordValid)
 				{
-					static const FTextFormat KeyFormat = LOCTEXT("SearchKeyFilter", "KeyBinding=\"{0}\"");
-					static const FTextFormat TokenCombineFormat = INVTEXT("{0} {1}");
+					// Set up search filter (for i.e. keybind: "F")
+					const TSharedRef<const FInputChord> FirstInputChord = CommandInfo->GetActiveChord(EMultipleKeyBindingIndex::Primary);
+					const TSharedRef<const FInputChord> SecondInputChord = CommandInfo->GetActiveChord(EMultipleKeyBindingIndex::Secondary);
+
+					const bool bFirstChordValid = FirstInputChord->IsValidChord();
+					const bool bSecondChordValid = SecondInputChord->IsValidChord();
 
 					FText FirstKeyFilter, SecondKeyFilter;
 					if (bFirstChordValid)
 					{
-						FirstKeyFilter = FText::FormatOrdered(KeyFormat, FirstInputChord->GetInputText());
+						FirstKeyFilter = FText::FormatOrdered(TokenDelimiter, FirstInputChord->GetInputText());
+
+						// Register search key and value for settings editor suggestions
+						if (KeybindSearchTerm)
+						{
+							KeybindSearchTerm->Values.Add(FirstInputChord->GetInputText().ToString());
+						}
 					}
 
 					if (bSecondChordValid)
 					{
-						SecondKeyFilter = FText::FormatOrdered(KeyFormat, FirstInputChord->GetInputText());
+						SecondKeyFilter = FText::FormatOrdered(TokenDelimiter, SecondInputChord->GetInputText());
+
+						// Register search key and value for settings editor suggestions
+						if (KeybindSearchTerm)
+						{
+							KeybindSearchTerm->Values.Add(SecondInputChord->GetInputText().ToString());
+						}
 					}
 
 					FText FilterText = bFirstChordValid && bSecondChordValid
 						? FText::FormatOrdered(TokenCombineFormat, FirstKeyFilter, SecondKeyFilter)
 						: (bFirstChordValid ? FirstKeyFilter : SecondKeyFilter);
 
+					// Allow search for unbound commands like this : keybind: "unbound"
+					if (FilterText.IsEmpty())
+					{
+						FilterText = FText::FormatOrdered(TokenDelimiter, SearchKeyKeybindUnbound.ToLower());
+
+						// Register search key and value for settings editor suggestions
+						if (KeybindSearchTerm)
+						{
+							KeybindSearchTerm->Values.Add(SearchKeyKeybindUnbound.ToString());
+						}
+					}
+
 					// Command label and similar string might already be stored
 					if (!Row->FilterTextString.IsEmpty())
 					{
 						FilterText = FText::FormatOrdered(TokenCombineFormat, Row->FilterTextString, FilterText);
 					}
+
+					// Append command binding context
+					{
+						FText BindingContext = FText::FormatOrdered(TokenDelimiter, FText::FromName(BindingContextName));
+
+						// Register search key and value for settings editor suggestions
+						if (ContextSearchTerm)
+						{
+							ContextSearchTerm->Values.Add(BindingContextName.ToString());
+						}
+
+						FilterText = FText::FormatOrdered(TokenCombineFormat, FilterText, BindingContext);
+					}
+
+					// Append keywords
+					FilterText = FText::FormatOrdered(TokenCombineFormat, FilterText, SearchKeyKeybind.ToLower());
+					FilterText = FText::FormatOrdered(TokenCombineFormat, FilterText, SearchKeyContext.ToLower());
 
 					Row->FilterString(FilterText);
 				}
@@ -316,33 +403,29 @@ public:
 				.MaxDesiredWidth(0)
 				.MinDesiredWidth(500)
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					[
-						SNew(STextBlock)
-						.Text(CommandInfo->GetLabel())
-						.ToolTipText_Lambda([CommandInfo]() -> FText
+					SNew(STextBlock)
+					.Text(CommandInfo->GetLabel())
+					.ToolTipText_Lambda([CommandInfo]() -> FText
+					{
+						FText CommandInfoTooltip = CommandInfo->GetDescription();
+
+						if (InputBindingEditorModule::bShowBindingNames)
 						{
-							FText CommandInfoTooltip = CommandInfo->GetDescription();
+							CommandInfoTooltip = FText::Format(LOCTEXT("CommandInfoDebugToolTip", "{0}\n\nBinding Context: {1}\nCommand Name: {2}"), CommandInfoTooltip, FText::FromName(CommandInfo->GetBindingContext()), FText::FromName(CommandInfo->GetCommandName()));
+						}
 
-							if (InputBindingEditorModule::bShowBindingNames)
-							{
-								CommandInfoTooltip = FText::Format(LOCTEXT("CommandInfoDebugToolTip", "{0}\n\nBinding Context: {1}\nCommand Name: {2}"), CommandInfoTooltip, FText::FromName(CommandInfo->GetBindingContext()), FText::FromName(CommandInfo->GetCommandName()));
-							}
+						// Show default chords	
+						const FInputChord& DefaultChord1 = CommandInfo->GetDefaultChord(EMultipleKeyBindingIndex::Primary);
+						const FInputChord& DefaultChord2 = CommandInfo->GetDefaultChord(EMultipleKeyBindingIndex::Secondary);
+						CommandInfoTooltip = FText::Format(
+							INVTEXT("{0}\n\nDefault Primary: \"{1}\"\nDefault Secondary: \"{2}\""),
+							CommandInfoTooltip,
+							DefaultChord1.GetInputText(),
+							DefaultChord2.GetInputText()
+						);
 
-							return CommandInfoTooltip;
-						})
-					]
-					+ SVerticalBox::Slot()
-					.Padding(0.0f, 3.0f, 0.0f, 3.0f)
-					.AutoHeight()
-					[
-						SNew(STextBlock)
-						.Font(IDetailLayoutBuilder::GetDetailFont())
-						.ColorAndOpacity(FLinearColor::Gray)
-						.Text(CommandInfo->GetDescription())
-					]
+						return CommandInfoTooltip;
+					})
 				];
 
 				Row->ValueContent()
@@ -364,8 +447,53 @@ public:
 						SNew(SChordEditBox, CommandInfo, EMultipleKeyBindingIndex::Secondary)
 					]
 				];
+				
+				Row->OverrideResetToDefault(
+					FResetToDefaultOverride::Create(
+						TAttribute<bool>::CreateSP(this, &FEditorKeyboardShortcutSettings::IsCommandResetToDefaultVisible, CommandInfo),
+						FSimpleDelegate::CreateSP(this, &FEditorKeyboardShortcutSettings::ResetToDefaultCommand, CommandInfo)
+					)
+				);
 			}
 		}
+	}
+
+	bool IsCommandResetToDefaultVisible(TSharedPtr<FUICommandInfo> InCommandInfo) const
+	{
+		if (!InCommandInfo)
+		{
+			return false;
+		}
+
+		const FInputChord& DefaultChord1 = InCommandInfo->GetDefaultChord(EMultipleKeyBindingIndex::Primary);
+		const TSharedRef<const FInputChord> ActiveChord1 = InCommandInfo->GetActiveChord(EMultipleKeyBindingIndex::Primary);
+		if (ActiveChord1.Get() != DefaultChord1)
+		{
+			return true;
+		}
+
+		const FInputChord& DefaultChord2 = InCommandInfo->GetDefaultChord(EMultipleKeyBindingIndex::Secondary);
+		const TSharedRef<const FInputChord> ActiveChord2 = InCommandInfo->GetActiveChord(EMultipleKeyBindingIndex::Secondary);
+		if (ActiveChord2.Get() != DefaultChord2)
+		{
+			return true;
+		}
+
+		return false;
+	}
+
+	void ResetToDefaultCommand(TSharedPtr<FUICommandInfo> InCommandInfo)
+	{
+		if (!InCommandInfo)
+		{
+			return;
+		}
+
+		const FInputChord& DefaultChord1 = InCommandInfo->GetDefaultChord(EMultipleKeyBindingIndex::Primary);
+		InCommandInfo->SetActiveChord(DefaultChord1, EMultipleKeyBindingIndex::Primary);
+
+		const FInputChord& DefaultChord2 = InCommandInfo->GetDefaultChord(EMultipleKeyBindingIndex::Secondary);
+		InCommandInfo->SetActiveChord(DefaultChord2, EMultipleKeyBindingIndex::Secondary);
 	}
 
 private:
@@ -391,11 +519,23 @@ public:
 		PropertyEditor.RegisterCustomClassLayout(EditorKeyboardShortcutSettingsName, FOnGetDetailCustomizationInstance::CreateStatic(&FEditorKeyboardShortcutSettings::MakeInstance));
 
 		// input bindings
-		ISettingsSectionPtr InputBindingSettingsSection = SettingsModule.RegisterSettings("Editor", "General", "InputBindings",
+		const FName ContainerName = "InputBinding";
+		const FName CategoryName = "Shortcuts";
+		const ISettingsSectionPtr InputBindingSettingsSection = SettingsModule.RegisterSettings(
+			ContainerName, 
+			CategoryName, 
+			"InputBindings",
 			LOCTEXT("InputBindingsSettingsName", "Keyboard Shortcuts"),
 			LOCTEXT("InputBindingsSettingsDescription", "Configure keyboard shortcuts to quickly invoke operations."),
 			GetMutableDefault<UEditorKeyboardShortcutSettings>()
 		);
+
+		if (const TSharedPtr<ISettingsContainer> EditorContainer = SettingsModule.GetContainer(ContainerName))
+		{
+			// Place it below "All Settings"
+			EditorContainer->SetCategorySortPriority(CategoryName, -1);
+			EditorContainer->DescribeCategory(CategoryName, LOCTEXT("EditorShortcutsCategoryName", "Shortcuts"), LOCTEXT("EditorShortcutsCategoryDescription", "Shortcuts settings for the editor"));
+		}
 
 		if(InputBindingSettingsSection.IsValid())
 		{

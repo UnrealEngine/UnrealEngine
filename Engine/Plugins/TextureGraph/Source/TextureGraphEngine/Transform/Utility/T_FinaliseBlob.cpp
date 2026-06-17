@@ -52,7 +52,7 @@ protected:
 	{
 		check(!OriginalJobObj->IsCulled());
 
-		UE_LOG(LogJob, VeryVerbose, TEXT("ExecAsync::%s"), *GetName());
+		UE_LOGF(LogJob, VeryVerbose, "ExecAsync::%ls", *GetName());
 
 		ThreadId = Util::GetCurrentThreadId();
 		Stats.BeginRunTime = Util::Time();

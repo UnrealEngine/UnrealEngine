@@ -483,9 +483,6 @@ public:
 
 	const TArray<TSoftObjectPtr<USkeleton>>& GetCompatibleSkeletons() const { return CompatibleSkeletons; }
 
-	UE_DEPRECATED(5.2, "Please use UE::Anim::FSkeletonRemappingRegistry::GetRemapping.")
-	ENGINE_API const FSkeletonRemapping* GetSkeletonRemapping(const USkeleton* SourceSkeleton) const;
-
 	ENGINE_API bool GetUseRetargetModesFromCompatibleSkeleton() const;
 	ENGINE_API void SetUseRetargetModesFromCompatibleSkeleton(bool bUse);
 
@@ -504,9 +501,11 @@ public:
 #endif
 
 protected:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.7, "SmartNames in Skeleton have been deprecated, use CurveMetaData instead.")
 	UPROPERTY()
 	FSmartNameContainer SmartNames_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	//Cached marker sync marker names (stripped for non editor)
 	TArray<FName> ExistingMarkerNames;
@@ -584,8 +583,6 @@ private:
 
 	/** rig property will be saved separately */
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
 public:
 
@@ -643,6 +640,7 @@ private:
 
 public:
 	/** A cached soft object pointer of this skeleton. This is done for performance reasons when searching for compatible skeletons when using IsCompatible(Skeleton). */
+	UE_DEPRECATED(5.7, "CachedSoftObjectPtr is no longer used and has been deprecated.")
 	TSoftObjectPtr<USkeleton> CachedSoftObjectPtr;
 
 	/** IInterface_PreviewMeshProvider interface */
@@ -651,9 +649,6 @@ public:
 	virtual void SetPreviewMesh(USkeletalMesh* PreviewMesh, bool bMarkAsDirty=true);
 
 #if WITH_EDITORONLY_DATA
-
-	UE_DEPRECATED(5.4, "Please do not use this function - notifies are stored collectively in the asset registry now rather than centrally on the skeleton")
-	ENGINE_API void CollectAnimationNotifies();
 
 	/*
 	 * Collect animation notifies that are referenced in all animations that use this skeleton (uses the asset registry).
@@ -848,17 +843,6 @@ public:
 #endif
 
 	/** 
-	 * Get Track index of InAnimSeq for the BoneTreeIndex of BoneTree
-	 * this is slow, and it's not supposed to be used heavily
-	 * @param	InBoneTreeIdx	BoneTree Index
-	 * @param	InAnimSeq		Animation Sequence to get track index for 
-	 *
-	 * @return	Index of Track of Animation Sequence
-	 */
-	UE_DEPRECATED(5.2, "GetRawAnimationTrackIndex has been deprecated, use tracks are referenced by name instead")
-	ENGINE_API int32 GetRawAnimationTrackIndex(const int32 InSkeletonBoneIndex, const UAnimSequence* InAnimSeq);
-
-	/** 
 	 * Get Bone Tree Index from Reference Bone Index
 	 * @param	InSkinnedAsset	SkinnedAsset for the ref bone idx
 	 * @param	InRefBoneIdx	Reference Bone Index to look for - index of USkinnedAsset.RefSkeleton
@@ -963,18 +947,29 @@ protected:
 	bool CreateReferenceSkeletonFromMesh(const USkinnedAsset* InSkinnedAsset, const TArray<int32> & RequiredRefBones);
 
 #if WITH_EDITOR
-	DECLARE_MULTICAST_DELEGATE( FOnSkeletonHierarchyChangedMulticaster );
+	DECLARE_TS_MULTICAST_DELEGATE( FOnSkeletonHierarchyChangedMulticaster );
 	FOnSkeletonHierarchyChangedMulticaster OnSkeletonHierarchyChanged;
+
+	DECLARE_TS_MULTICAST_DELEGATE( FOnReferenceSkeletonChangedMulticaster );
+	FOnReferenceSkeletonChangedMulticaster OnReferenceSkeletonChanged;
 
 	/** Call this when the skeleton has changed to fix dependent assets */
 	ENGINE_API void HandleSkeletonHierarchyChange(bool bShowProgress = true);
 
+	/** Call this when the reference skeleton has changed to fix dependent assets */
+	ENGINE_API void HandleReferenceSkeletonChange() const;
+
 public:
 	typedef FOnSkeletonHierarchyChangedMulticaster::FDelegate FOnSkeletonHierarchyChanged;
+	typedef FOnReferenceSkeletonChangedMulticaster::FDelegate FOnReferenceSkeletonChanged;
 
-	/** Registers a delegate to be called after notification has changed*/
+	/** Registers a delegate to be called after the skeleton hierarchy has changed */
 	ENGINE_API void RegisterOnSkeletonHierarchyChanged(const FOnSkeletonHierarchyChanged& Delegate);
 	ENGINE_API void UnregisterOnSkeletonHierarchyChanged(FDelegateUserObject Unregister);
+
+	/** Registers a delegate to be called after the reference skeleton has changed */
+	ENGINE_API void RegisterOnReferenceSkeletonChanged(const FOnReferenceSkeletonChanged& Delegate);
+	ENGINE_API void UnregisterOnReferenceSkeletonChanged(FDelegateUserObject Unregister);
 
 	/** Removes the supplied bones from the skeleton */
 	ENGINE_API void RemoveBonesFromSkeleton(const TArray<FName>& BonesToRemove, bool bRemoveChildBones);
@@ -1030,7 +1025,7 @@ protected:
 	TArray<TObjectPtr<UAssetUserData>> AssetUserDataEditorOnly;
 #endif
 
-
+	friend FReferenceSkeleton;
 	friend struct FReferenceSkeletonModifier;
 	friend class FEditableSkeleton;
 };

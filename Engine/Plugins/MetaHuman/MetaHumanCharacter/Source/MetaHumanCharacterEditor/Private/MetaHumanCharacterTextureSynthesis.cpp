@@ -130,13 +130,14 @@ namespace UE::MetaHuman
 		return false;
 	}
 
+	// this updates PlatformData NOT Source
 	static void CopySynthesizedDataToTexture2D(TConstArrayView<uint8> InSynthesizedRawData, UTexture2D* InOutTexture2D)
 	{
 		check(InOutTexture2D);
 		check(!InSynthesizedRawData.IsEmpty());
 
 		// Make sure the platform data and mips array is available to use
-		InOutTexture2D->FinishCachePlatformData();
+		InOutTexture2D->BlockOnAnyAsyncBuild();
 
 		checkf(InOutTexture2D->GetPlatformData(), TEXT("Invalid platform data for texture %s"), *InOutTexture2D->GetName());
 		checkf(!InOutTexture2D->GetPlatformData()->Mips.IsEmpty(), TEXT("Platform data for texture %s doesn't have Mips"), *InOutTexture2D->GetName());
@@ -227,6 +228,7 @@ void FMetaHumanCharacterTextureSynthesis::InitFaceTextureSynthesizer(FMetaHumanF
 		// Assume it is a valid model directory
 		if (FPaths::DirectoryExists(TextureSynthesisModelPath) && OutFaceTextureSynthesizer.Init(TextureSynthesisModelPath, Settings->TextureSynthesisThreadCount))
 		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Log, "Texture synthesis model loaded from settings override: {TextureSynthesisModelPath}", TextureSynthesisModelPath);
 			return;
 		}
 		else
@@ -240,7 +242,7 @@ void FMetaHumanCharacterTextureSynthesis::InitFaceTextureSynthesizer(FMetaHumanF
 	// Paths to find model data in order of priority
 	const FString DefaultModelPaths[] =
 	{
-		Plugin->GetContentDir() + TEXT("/Optional/TextureSynthesis/TS-1.3-E_UE_res-1024_nchr-153"),
+		Plugin->GetContentDir() / TEXT("Optional/TextureSynthesis/TS-1.3-F_UE_res-1024_nchr-153"),
 	};
 
 	bool bIsModelLoaded = false;
@@ -358,16 +360,25 @@ UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureEditable(EFace
 	return Texture;
 }
 
-UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(EFaceTextureType InTextureType, FImageView InTextureImage)
+UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(EFaceTextureType InTextureType, FImageView InTextureImage, bool bInMakeVirtualIfSupported)
 {
 	if (InTextureImage.SizeX == 0 || InTextureImage.SizeY == 0)
 	{
 		return nullptr;
 	}
 
+	const bool bIsVTSupported =
+		InTextureType == EFaceTextureType::Basecolor ||
+		InTextureType == EFaceTextureType::Normal ||
+		InTextureType == EFaceTextureType::Cavity;
+
+	const bool bShouldEnableVTStreaming = bIsVTSupported && bInMakeVirtualIfSupported;
+
+	const FString VTSuffix = bShouldEnableVTStreaming ? TEXT("_VT") : TEXT("");
+
 	// Create a sensible unique name for the texture to allow easy identification when debugging
 	const FString TextureName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue((int64)InTextureType);
-	const FString CandidateName = FString::Format(TEXT("T_Face_{0}"), { TextureName });
+	const FString CandidateName = FString::Format(TEXT("T_Face_{0}{1}"), { TextureName, VTSuffix });
 	const FName AssetName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), FName{ CandidateName }, EUniqueObjectNameOptions::GloballyUnique);
 
 	// Create a transient texture object
@@ -383,28 +394,22 @@ UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(EFa
 		Texture->PreEditChange(nullptr);
 
 		Texture->Source.Init(InTextureImage);
+		
+		Texture->SetModernSettingsForNewOrChangedTexture();
 
 		UE::MetaHuman::SetFaceTextureProperties(InTextureType, Texture);
 
 		// Enable Mips as the texture is being created from source
 		Texture->MipGenSettings = TMGS_FromTextureGroup;
 
-		if (InTextureType == EFaceTextureType::Basecolor ||
-			InTextureType == EFaceTextureType::Normal)
-		{
-			// EFaceTextureType::Cavity should also be added to the list of supported textures but due
-			// to MH-16284 it has been removed.
-			// TODO: Add EFaceTextureType::Cavity back to the list
+		// Enable virtual texture streaming for texture if needed
+		Texture->VirtualTextureStreaming = bShouldEnableVTStreaming;
 
-			// Enable virtual texture streaming for texture that can be set to virtual
-			const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-			Texture->VirtualTextureStreaming = Settings->ShouldUseVirtualTextures();
-		}
-
-		Texture->UpdateResource();
+		// no need to UpdateResource
 		Texture->PostEditChange();
 
-		FTextureCompilingManager::Get().FinishCompilation({ Texture });
+	
+		// to wait on the texture being done use Texture->BlockOnAnyAsyncBuild() at the consumer site
 	}
 
 	return Texture;

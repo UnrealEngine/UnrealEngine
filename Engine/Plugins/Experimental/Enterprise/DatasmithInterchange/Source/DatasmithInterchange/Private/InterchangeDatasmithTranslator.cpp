@@ -18,9 +18,11 @@
 #include "DatasmithUtils.h"
 #include "DatasmithVariantElements.h"
 #include "IDatasmithSceneElements.h"
+#ifdef NO_MONOLITHIC_BUILD
 #include "DatasmithParametricSurfaceData.h"
 
 #include "CADOptions.h"
+#endif
 #include "ExternalSourceModule.h"
 #include "SourceUri.h"
 #include "InterchangeCameraNode.h"
@@ -202,12 +204,14 @@ bool UInterchangeDatasmithTranslator::Translate(UInterchangeBaseNodeContainer& B
 
 	TSharedPtr<IDatasmithScene> DatasmithScene;
 	{
+#ifdef NO_MONOLITHIC_BUILD
 		TGuardValue<bool> EnableCADCache(CADLibrary::FImportParameters::bGEnableCADCache, true);
-
+#endif
 		if (GetSettings())
 		{
+#ifdef NO_MONOLITHIC_BUILD
 			CADLibrary::FImportParameters::bGEnableCADCache = true;
-
+#endif
 			const TSharedPtr<IDatasmithTranslator>& DatasmithTranslator = LoadedExternalSource->GetAssetTranslator();
 			if (DatasmithTranslator)
 			{
@@ -456,7 +460,7 @@ bool UInterchangeDatasmithTranslator::Translate(UInterchangeBaseNodeContainer& B
 
 	int ElapsedMin = int(ElapsedSeconds / 60.0);
 	ElapsedSeconds -= 60.0 * (double)ElapsedMin;
-	UE_LOG(LogInterchangeDatasmith, Log, TEXT("Translation of %s in[%d min %.3f s]"), *FileName, ElapsedMin, ElapsedSeconds);
+	UE_LOGF(LogInterchangeDatasmith, Log, "Translation of %ls in[%d min %.3f s]", *FileName, ElapsedMin, ElapsedSeconds);
 
 	return true;
 }
@@ -473,7 +477,7 @@ void UInterchangeDatasmithTranslator::HandleDatasmithActor(UInterchangeBaseNodeC
 	InterchangeSceneNode->SetAssetName(NodeName);
 
 	const FTransform ActorTransform = ActorElement->GetRelativeTransform();
-	InterchangeSceneNode->SetCustomLocalTransform(&BaseNodeContainer, ActorElement->GetRelativeTransform(), false);
+	InterchangeSceneNode->SetCustomLocalTransform(&BaseNodeContainer, ActorElement->GetRelativeTransform());
 	// TODO: Layer association + component actors
 
 	if (ActorElement->IsA(EDatasmithElementType::StaticMeshActor))
@@ -744,7 +748,7 @@ TOptional<UE::Interchange::FImportImage> UInterchangeDatasmithTranslator::GetTex
 		return TOptional<UE::Interchange::FImportImage>();
 	}
 
-	UE::Interchange::Private::FScopedTranslator ScopedTranslator(TextureElement->GetFile(), Results, AnalyticsHelper);
+	UE::Interchange::Private::FScopedTranslator ScopedTranslator(TextureElement->GetFile(), Results, AnalyticsHandler);
 	const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface< IInterchangeTexturePayloadInterface >();
 
 	if (!ensure(TextureTranslator))
@@ -765,7 +769,7 @@ TOptional<UE::Interchange::FImportLightProfile> UInterchangeDatasmithTranslator:
 	}
 
 	UInterchangeSourceData* PayloadSourceData = UInterchangeManager::GetInterchangeManager().CreateSourceData(PayloadKey);
-	UE::Interchange::Private::FScopedTranslator ScopedTranslator(PayloadKey, Results, AnalyticsHelper);
+	UE::Interchange::Private::FScopedTranslator ScopedTranslator(PayloadKey, Results, AnalyticsHandler);
 	const IInterchangeTextureLightProfilePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface< IInterchangeTextureLightProfilePayloadInterface >();
 	if (!ensure(TextureTranslator))
 	{
@@ -952,7 +956,7 @@ void UInterchangeDatasmithTranslator::ImportFinish()
 	int ElapsedMin = int(ElapsedSeconds / 60.0);
 	ElapsedSeconds -= 60.0 * (double)ElapsedMin;
 
-	UE_LOG(LogInterchangeDatasmith, Log, TEXT("Imported %s in [%d min %.3f s]"), *FileName, ElapsedMin, ElapsedSeconds);
+	UE_LOGF(LogInterchangeDatasmith, Log, "Imported %ls in [%d min %.3f s]", *FileName, ElapsedMin, ElapsedSeconds);
 
 	// Remove dependency on created static meshes
 	StaticMeshDataNode->AdditionalDataMap.Reset();
@@ -1063,6 +1067,7 @@ bool UInterchangeDatasmithTranslator::GetMeshDescription(const TSharedPtr<IDatas
 
 	if (DatasmithMeshPayload.LodMeshes.Num() > 0)
 	{
+#ifdef NO_MONOLITHIC_BUILD
 		for (UDatasmithAdditionalData* AdditionalData : DatasmithMeshPayload.AdditionalData)
 		{
 			if (UDatasmithParametricSurfaceData* ParametricSurfaceData = Cast<UDatasmithParametricSurfaceData>(AdditionalData))
@@ -1074,6 +1079,7 @@ bool UInterchangeDatasmithTranslator::GetMeshDescription(const TSharedPtr<IDatas
 				break;
 			}
 		}
+#endif
 
 		if (!FStaticMeshOperations::ValidateAndFixData(DatasmithMeshPayload.LodMeshes[0], MeshElement->GetName()))
 		{

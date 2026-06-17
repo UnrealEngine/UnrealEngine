@@ -27,8 +27,15 @@ UMovieGraphQuickRenderModeSettings* UMovieGraphQuickRenderSettings::GetSavedQuic
 	};
 	
 	UMovieGraphQuickRenderSettings* QuickRenderSettings = nullptr;
-	
-	if (const UPackage* QuickRenderSettingsPackage = LoadPackage(nullptr, *QuickRenderSettingsPackagePath, LOAD_None))
+
+	// Use FindPackage first to avoid triggering the async loading path on packages that are already in memory.
+	const UPackage* QuickRenderSettingsPackage = FindPackage(nullptr, *QuickRenderSettingsPackagePath);
+	if (!QuickRenderSettingsPackage)
+	{
+		QuickRenderSettingsPackage = LoadPackage(nullptr, *QuickRenderSettingsPackagePath, LOAD_None);
+	}
+
+	if (QuickRenderSettingsPackage)
 	{
 		QuickRenderSettings = Cast<UMovieGraphQuickRenderSettings>(FindObjectWithOuter(QuickRenderSettingsPackage, StaticClass()));
 	}
@@ -79,7 +86,7 @@ void UMovieGraphQuickRenderSettings::SaveSettings(const UMovieGraphQuickRenderSe
 	{
 		// SavePackageHelper() will emit warnings if the save was unsuccessful, but log a separate warning for movie pipeline in case warnings are
 		// being specifically filtered for LogMovieRenderPipeline.
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to save Quick Render settings. Could not save to destination file [%s]."), *PackageFileName);
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Unable to save Quick Render settings. Could not save to destination file [%ls].", *PackageFileName);
 	}
 }
 

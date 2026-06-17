@@ -21,6 +21,7 @@
 #include "CanvasTypes.h"
 #include "Camera/CameraComponent.h"
 #include "ComponentVisualizer.h"
+#include "EditorModeManager.h"
 #include "EngineUtils.h"
 #include "ISCSEditorCustomization.h"
 #include "SSubobjectEditor.h"
@@ -38,9 +39,15 @@
 #include "SnappingUtils.h"
 
 FDisplayClusterConfiguratorSCSEditorViewportClient::FDisplayClusterConfiguratorSCSEditorViewportClient(
-	TWeakPtr<FBlueprintEditor>& InBlueprintEditorPtr, FPreviewScene* InPreviewScene,
-	const TSharedRef<SDisplayClusterConfiguratorSCSEditorViewport>& InSCSEditorViewport): FEditorViewportClient(nullptr, InPreviewScene, StaticCastSharedRef<SEditorViewport>(InSCSEditorViewport)),
-	BlueprintEditorPtr(StaticCastSharedPtr<FDisplayClusterConfiguratorBlueprintEditor>(InBlueprintEditorPtr.Pin()))
+	TWeakPtr<FBlueprintEditor>& InBlueprintEditorPtr,
+	FPreviewScene* InPreviewScene,
+	const TSharedRef<SDisplayClusterConfiguratorSCSEditorViewport>& InSCSEditorViewport
+)
+	: FEditorViewportClient(
+		InBlueprintEditorPtr.Pin() ? &StaticCastSharedPtr<FDisplayClusterConfiguratorBlueprintEditor>(InBlueprintEditorPtr.Pin())->GetModeTools().Get() : nullptr,
+		InPreviewScene,
+		StaticCastSharedRef<SEditorViewport>(InSCSEditorViewport))
+	, BlueprintEditorPtr(StaticCastSharedPtr<FDisplayClusterConfiguratorBlueprintEditor>(InBlueprintEditorPtr.Pin()))
 	, PreviewActorBounds(ForceInitToZero)
 	, bIsManipulating(false)
 	, ScopedTransaction(nullptr)
@@ -740,6 +747,11 @@ bool FDisplayClusterConfiguratorSCSEditorViewportClient::EndTransform(const FGiz
 	return true;
 }
 
+bool FDisplayClusterConfiguratorSCSEditorViewportClient::OnTransformCanceled(const FGizmoState& InState)
+{
+	return EndTransform(InState);
+}
+
 UE::Widget::EWidgetMode FDisplayClusterConfiguratorSCSEditorViewportClient::GetWidgetMode() const
 {
 	// Default to not drawing the widget
@@ -1245,7 +1257,7 @@ void FDisplayClusterConfiguratorSCSEditorViewportClient::ToggleShowXformGizmos()
 
 void FDisplayClusterConfiguratorSCSEditorViewportClient::BeginTransaction(const FText& Description)
 {
-	//UE_LOG(LogSCSEditorViewport, Log, TEXT("FDisplayClusterConfiguratorSCSEditorViewportClient::BeginTransaction() pre: %s %08x"), SessionName, *((uint32*)&ScopedTransaction));
+	//UE_LOGF(LogSCSEditorViewport, Log, "FDisplayClusterConfiguratorSCSEditorViewportClient::BeginTransaction() pre: %ls %08x", SessionName, *((uint32*)&ScopedTransaction));
 
 	if (!ScopedTransaction)
 	{
@@ -1291,12 +1303,12 @@ void FDisplayClusterConfiguratorSCSEditorViewportClient::BeginTransaction(const 
 		}
 	}
 
-	//UE_LOG(LogSCSEditorViewport, Log, TEXT("FDisplayClusterConfiguratorSCSEditorViewportClient::BeginTransaction() post: %s %08x"), SessionName, *((uint32*)&ScopedTransaction));
+	//UE_LOGF(LogSCSEditorViewport, Log, "FDisplayClusterConfiguratorSCSEditorViewportClient::BeginTransaction() post: %ls %08x", SessionName, *((uint32*)&ScopedTransaction));
 }
 
 void FDisplayClusterConfiguratorSCSEditorViewportClient::EndTransaction()
 {
-	//UE_LOG(LogSCSEditorViewport, Log, TEXT("FDisplayClusterConfiguratorSCSEditorViewportClient::EndTransaction(): %08x"), *((uint32*)&ScopedTransaction));
+	//UE_LOGF(LogSCSEditorViewport, Log, "FDisplayClusterConfiguratorSCSEditorViewportClient::EndTransaction(): %08x", *((uint32*)&ScopedTransaction));
 
 	if (ScopedTransaction)
 	{

@@ -72,7 +72,7 @@ class FNiagaraBakerOutputRenderer
 {
 public:
 	FNiagaraBakerOutputRenderer() {}
-	virtual ~FNiagaraBakerOutputRenderer() {}
+	virtual ~FNiagaraBakerOutputRenderer() = default;
 
 	/**
 	Creates a list of all possible renderer bindings for the output, i.e. which sources you can pull from

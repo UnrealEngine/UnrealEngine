@@ -24,7 +24,7 @@ public:
 	 */
 	static FName GetModularFeatureName()
 	{
-		static const FName ModularFeatureName = FName(TEXT("MeshReconstructor"));
+		static const FName ModularFeatureName = FName("MeshReconstructor");
 		return ModularFeatureName;
 	}
 	

@@ -128,7 +128,7 @@ void FMutualInclusivityGraphCommandBuffer::CheckInvariants() const
 	auto TestShortCircuitIndex = [this](int32 Index)
 	{
 		checkf(Index != 0 && Index <= this->Commands.Num(),
-			TEXT("Invalid short circuit index %d for command buffer length"), Index, this->Commands.Num());
+			TEXT("Invalid short circuit index %d for command buffer length (%d)"), Index, this->Commands.Num());
 	};
 
 	for (int32 Index = 0; Index < Commands.Num(); ++Index)
@@ -327,7 +327,7 @@ void FMutualInclusivityGraph::ReconstructCommandBuffer() const
 		};
 
 		FDirectedGraphStringParameters Parameters{ TEXT("Mutual Includes") };
-		UE_LOG(LogMovieScene, Warning, TEXT("Printing Graph: \n %s"), *Graph.ToString(Parameters, EmitLabel));
+		UE_LOGF(LogMovieScene, Warning, "Printing Graph: \n %ls", *Graph.ToString(Parameters, EmitLabel));
 	}
 
 	// Step 3: Compute ordering constraints based on depth within the graph

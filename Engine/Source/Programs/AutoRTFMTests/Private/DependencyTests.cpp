@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
 
 // We can't use Catch2Includes.h here, because it #includes more Unreal headers.
 // Fortunately, we don't even need to run these tests; if this code compiles and links, 
@@ -31,7 +32,7 @@ void OnAbort_FunctionWorksWithNoAdditionalIncludes()
 
 void OnCommit_MacroWorksWithNoAdditionalIncludes()
 {
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		UE_AUTORTFM_ONCOMMIT()
 		{
@@ -41,7 +42,7 @@ void OnCommit_MacroWorksWithNoAdditionalIncludes()
 
 void OnCommit_FunctionWorksWithNoAdditionalIncludes()
 {
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		AutoRTFM::OnCommit([]
 		{

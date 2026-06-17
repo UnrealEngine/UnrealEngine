@@ -11,13 +11,13 @@
 
 namespace UE::Editor::DataStorage
 {
-	FMementoSystem::FMementoSystem(ICoreProvider& InDataStorage)
+	FMementoSystem::FMementoSystem(ICoreProvider& InDataStorage, FTableManager& TableManager)
 		: DataStorage(InDataStorage)
 	{
 		FScopedExclusiveLock Lock(EGlobalLockScope::Public);
 
 		// Register tables that will be used by reinstancing
-		MementoRowBaseTable = DataStorage.RegisterTable<FTypedElementMementoTag>(TEXT("MementoRowBaseTable"));
+		MementoRowBaseTable = TableManager.Register({ FTypedElementMementoTag::StaticStruct() }, TEXT("MementoRowBaseTable"));
 
 		// Discover all MementoTranslators
 		{
@@ -74,8 +74,8 @@ namespace UE::Editor::DataStorage
 						ColumnType.CopyScriptStruct(Destination, Source);
 					});
 
-				UE_LOG(LogEditorDataStorage, VeryVerbose,
-					TEXT("Column->Memento: %llu -> %llu"), SourceRow, MementoRow);
+				UE_LOGF(LogEditorDataStorage, VeryVerbose,
+					"Column->Memento: %llu -> %llu", SourceRow, MementoRow);
 			}
 		}
 	}
@@ -100,9 +100,14 @@ namespace UE::Editor::DataStorage
 					{
 						ColumnType.CopyScriptStruct(Destination, Source);
 					});
+				
+				if (const UScriptStruct* Tag = Translator->GetColumnToAddOnRestore())
+				{
+					DataStorage.AddColumn(TargetRow, Tag);
+				}
 
-				UE_LOG(LogEditorDataStorage, VeryVerbose, 
-					TEXT("Memento->Column: %llu -> %llu"), MementoRow, TargetRow);
+				UE_LOGF(LogEditorDataStorage, VeryVerbose, 
+					"Memento->Column: %llu -> %llu", MementoRow, TargetRow);
 			}
 		}
 	}

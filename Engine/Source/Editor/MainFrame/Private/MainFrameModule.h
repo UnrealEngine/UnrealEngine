@@ -12,10 +12,24 @@
 #include "Frame/MainFrameHandler.h"
 #include "Misc/CompilationResult.h"
 #include "Interfaces/IEditorMainFrameProvider.h"
+#include "Interfaces/IHomeScreenProvider.h"
 
-class SWebBrowser;
-class IWebBrowserWindow;
-class UHomeScreenWeb;
+/** 
+ * Utility class, which hooks into the editor's home screen tab and
+ * supply it with its own settings if it is the higher priority provider
+ */
+class FEditorHomeScreenProvider : public IHomeScreenProvider
+{
+public:
+	void Register();
+	void UnRegister();
+
+	//~ Begin IHomeScreenProvider interface
+	virtual bool IsRequestingHomeScreenPageControl() const override;
+	virtual int32 GetHomeScreenPriority() override;
+	virtual FHomeScreenWidgetSettings GetHomeScreenWidgetSettings() const override;
+	//~ End IHomeScreenProvider interface
+};
 
 /** 
  * Utility class, which hooks into the editor's main window startup and 
@@ -46,12 +60,14 @@ public:
 
 	virtual void CreateDefaultMainFrame(const bool bStartImmersive, const bool bStartPIE) override;
 	virtual void RecreateDefaultMainFrame(const bool bStartImmersive, const bool bStartPIE) override;
+	virtual void ReconstructDefaultMainFrameContent(const bool bStartImmersive, const bool bStartPIE) override;
 private:
 	/**
 	 * Shared code between CreateDefaultMainFrame and RecreateDefaultMainFrame
 	 * @param bIsBeingRecreated False if it is being called by first time (CreateDefaultMainFrame), and true if it is being recreated (RecreateDefaultMainFrame). If recreated, it will also display 
+	 * @param bIsJustCreatingContent False if it is being called by first time (CreateDefaultMainFrame), and true if the content is being reconstructed (ReconstructDefaultMainFrameContent).
 	 */
-	virtual void CreateDefaultMainFrameAuxiliary(const bool bStartImmersive, const bool bStartPIE, const bool bIsBeingRecreated);
+	virtual void CreateDefaultMainFrameAuxiliary(const bool bStartImmersive, const bool bStartPIE, const bool bIsBeingRecreated, const bool bIsJustCreatingContent = false);
 
 public:
 	virtual bool IsRecreatingDefaultMainFrame() const override;
@@ -205,7 +221,24 @@ public:
 		OutSectionName = EditorSettingsDefaultSectionOverride;
 	}
 
-public:
+	// Opens the project browser in a new window
+	virtual void ShowProjectBrowser(bool bAllowProjectOpening, bool bAllowProjectCreate) override;
+
+	// Overrides the functionality of ShowProjectBrowser with the provided delegate
+	virtual FDelegateHandle RegisterShowProjectBrowserOverride(const FShowProjectBrowser& InShowProjectBrowserOverride) override
+	{
+		ShowProjectBrowserOverride = InShowProjectBrowserOverride;
+		return ShowProjectBrowserOverride.GetHandle();
+	}
+
+	// Removes the override of ShowProjectBrowser if it matches the handle
+	virtual void UnregisterShowProjectBrowserOverride(FDelegateHandle InHandle) override
+	{
+		if (ShowProjectBrowserOverride.GetHandle() == InHandle)
+		{
+			ShowProjectBrowserOverride = FShowProjectBrowser{};
+		}
+	}
 
 	// IModuleInterface interface
 
@@ -224,13 +257,13 @@ public:
 	/** Get the size of the project browser window */
 	static FVector2D GetProjectBrowserWindowSize() { return FVector2D(1206, 822); }
 
-	// Spawns the home screen tab
-	static TSharedRef<SDockTab> SpawnHomeScreenWindow(const FSpawnTabArgs& InArgs);
-
 	// Create the home screen widget
-	static TSharedRef<SWidget> CreateHomeScreenWidget(const TSharedPtr<SDockTab>& InParentTab);
+	virtual TSharedRef<SWidget> CreateHomeScreenWidget(const TSharedPtr<SDockTab>& InParentTab, FHomeScreenWidgetSettings InSettings = FHomeScreenWidgetSettings()) override;
 
 private:
+
+	// Spawns the home screen tab
+	TSharedRef<SDockTab> SpawnHomeScreenWindow(const FSpawnTabArgs& InArgs);
 
 	// Handles the level editor module starting to recompile.
 	void HandleLevelEditorModuleCompileStarted( bool bIsAsyncCompile );
@@ -258,6 +291,9 @@ private:
 	{
 		DelayedShowMainFrameDelegate.Unbind();
 	}
+
+	// Destroy the given array of windows if they are regular windows and not the root one
+	void DestroyRegularAndNonRootWindows(TArray<TSharedRef<SWindow>> InWindowsToDestroy) const;
 
 	// Register HomeScreen file window menu
 	static void RegisterHomeScreenFileMenu();
@@ -326,19 +362,15 @@ private:
 	// Instantiation of the object responsible for spawning the editor's project dialog on startup
 	FProjectDialogProvider ProjectDialogProvider;
 
+	// Instantiation of the object responsible for getting the home screen settings to use if active
+	FEditorHomeScreenProvider HomeScreenProvider;
+
 	// Set to true if we are in the middle of recreating the default layout because a previous load attempt failed
 	bool bIsReCreatingDefaultLayoutAsFallback = false;
 
-	// Bridge object for browser navigation
-	static TStrongObjectPtr<UHomeScreenWeb> WebObject;
-
-	// Web browser window instance
-	static TSharedPtr<IWebBrowserWindow> WebBrowserWindow;
-
-	// Web browser widget instance
-	static TSharedPtr<SWebBrowser> WebBrowser;
-
 	// Holds the tab manager that manages the HomeScreen tab.
-    static TSharedPtr<FTabManager> HomeScreenTabManager;
+	TSharedPtr<FTabManager> HomeScreenTabManager = nullptr;
 
+	// Stores the delegate for the override of ShowProjectBrowser, if any
+	FShowProjectBrowser ShowProjectBrowserOverride;
 };

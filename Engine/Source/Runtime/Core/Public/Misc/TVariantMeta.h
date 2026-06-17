@@ -36,20 +36,6 @@ template <typename T> constexpr SIZE_T TVariantSize_V<const          T> = TVaria
 template <typename T> constexpr SIZE_T TVariantSize_V<      volatile T> = TVariantSize_V<T>;
 template <typename T> constexpr SIZE_T TVariantSize_V<const volatile T> = TVariantSize_V<T>;
 
-template <typename T>
-struct UE_DEPRECATED(5.4, "TIsVariant<T> has been deprecated, please use TIsVariant_V<std::remove_reference_t<T>> instead") TIsVariant
-{
-	static constexpr inline bool Value = TIsVariant_V<T>;
-};
-
-/** Determine the number of types in a TVariant */
-template <typename> struct TVariantSize;
-
-template <typename T>
-struct UE_DEPRECATED(5.4, "TVariantSize<T> has been deprecated, please use TVariantSize_V<std::remove_reference_t<T>> instead") TVariantSize
-{
-	static constexpr inline SIZE_T Value = TVariantSize_V<std::remove_reference_t<T>>;
-};
 
 namespace UE
 {
@@ -156,11 +142,6 @@ namespace Private
 		}
 
 		TAlignedBytes<SizeofValue, AlignofValue> Storage;
-
-#if !PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
-		/** Index into the template parameter pack for the type held. */
-		uint8 TypeIndex;
-#endif
 	};
 
 	/** Helper to lookup indices of each type in a template parameter pack */
@@ -281,7 +262,7 @@ namespace Private
 	{
 		using VariantType = TVariant<Ts...>;
 		static_assert((std::is_default_constructible_v<Ts> && ...), "Each type in TVariant template parameter pack must be default constructible in order to use FArchive serialization");
-		static_assert((TModels_V<CInsertable<FArchive&>, Ts> && ...), "Each type in TVariant template parameter pack must be able to use operator<< with an FArchive");
+		static_assert((UE::CInsertable<FArchive&, Ts> && ...), "Each type in TVariant template parameter pack must be able to use operator<< with an FArchive");
 
 		/** Load the type at the specified index from the FArchive and emplace it into the TVariant */
 		static void Load(SIZE_T TypeIndex, FArchive& Ar, VariantType& OutVariant)
@@ -382,19 +363,6 @@ namespace Private
 		static constexpr InvokeFn Invokers[] = { WrapperType::template FuncPtr<EncodedIndices>... };
 		return Invokers[EncodedIndex](Forward<Func>(Callable), Forward<Variants>(Args)...);
 	}
-
-#if !PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
-	template <typename T, typename... Ts>
-	struct TDestructibleVariantStorage : TVariantStorage<T, Ts...>
-	{
-	protected:
-		~TDestructibleVariantStorage()
-		{
-			UE::Core::Private::TDestructorLookup<T, Ts...>::Destruct(this->TypeIndex, this);
-		}
-	};
-#endif
-
 } // namespace Private
 } // namespace Core
 } // namespace UE

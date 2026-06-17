@@ -2,7 +2,7 @@
 
 #include "Trace/StoreClient.h"
 #include "Algo/Transform.h"
-#include "Asio/Asio.h"
+#include "Asio.h"
 #include "CborPayload.h"
 #include "DataStreamInternal.h"
 #include "Templates/UnrealTemplate.h"
@@ -464,6 +464,13 @@ FUtf8StringView FStoreClient::FTraceInfo::GetName() const
 	return Response->GetString("name", "nameless");
 }
 
+////////////////////////////////////////////////////////////////////////////////
+FUtf8StringView FStoreClient::FTraceInfo::GetMetadataUri() const
+{
+	const FResponse* Response = (const FResponse*)this;
+	return Response->GetString("metadata_uri", "");
+}
+
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -513,6 +520,22 @@ FStoreClient* FStoreClient::Connect(const TCHAR* Host, uint32 Port)
 	}
 
 	return (FStoreClient*)Impl;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+TUniquePtr<FStoreClient> FStoreClient::Create(const TCHAR* Host, uint32 Port)
+{
+	static asio::io_context IoContext;
+
+	FStoreCborClient* Impl = new FStoreCborClient(IoContext);
+	if (!Impl->Connect(Host, static_cast<uint16>(Port)))
+	{
+		delete Impl;
+		return nullptr;
+	}
+
+	FStoreClient* Ptr = (FStoreClient*)Impl;
+	return TUniquePtr<FStoreClient>(Ptr);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

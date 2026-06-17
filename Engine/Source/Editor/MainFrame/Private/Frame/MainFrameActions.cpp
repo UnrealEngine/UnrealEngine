@@ -66,6 +66,7 @@ DEFINE_LOG_CATEGORY_STATIC(MainFrameActions, Log, All);
 TSharedRef< FUICommandList > FMainFrameCommands::ActionList( new FUICommandList() );
 
 TWeakPtr<SNotificationItem> FMainFrameActionCallbacks::ChoosePackagesToCheckInNotification;
+TWeakPtr<SWindow> FMainFrameActionCallbacks::NewProjectWindowWeak;
 
 namespace
 {
@@ -108,8 +109,11 @@ void FMainFrameCommands::RegisterCommands()
 	UI_COMMAND( ViewChangelists, "View Changes", "Opens a dialog displaying current changes.", EUserInterfaceActionType::Button, FInputChord() );
 	ActionList->MapAction(ViewChangelists, FExecuteAction::CreateStatic( &FMainFrameActionCallbacks::ViewChangelists ), FCanExecuteAction::CreateStatic( &FMainFrameActionCallbacks::CanViewChangelists ) );
 
-	UI_COMMAND( ViewSnapshotHistory, "Open Snapshot History", "See all the changes that have been made to this project over time.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND( ViewSnapshotHistory, "Open Branch History", "See all the changes that have been made to this branch over time.", EUserInterfaceActionType::Button, FInputChord());
 	ActionList->MapAction( ViewSnapshotHistory, FExecuteAction::CreateStatic( &FMainFrameActionCallbacks::ViewSnapshotHistory ), FCanExecuteAction::CreateStatic( &FMainFrameActionCallbacks::CanViewSnapshotHistory ) );
+
+	UI_COMMAND( ViewBranchExplorer, "Open Branch Explorer (Beta)", "See all the branches which this project uses.", EUserInterfaceActionType::Button, FInputChord() );
+	ActionList->MapAction( ViewBranchExplorer, FExecuteAction::CreateStatic( &FMainFrameActionCallbacks::ViewBranchExplorer ), FCanExecuteAction::CreateStatic( &FMainFrameActionCallbacks::CanViewBranchExplorer ), FGetActionCheckState(), FIsActionButtonVisible::CreateStatic( &FMainFrameActionCallbacks::IsVisibleBranchExplorer ) );
 
 	UI_COMMAND( SubmitContent, "Submit Content", "Opens a dialog with check in options for content and levels.", EUserInterfaceActionType::Button, FInputChord() );
 	ActionList->MapAction( SubmitContent, FExecuteAction::CreateLambda([]() { FSourceControlWindows::ChoosePackagesToCheckIn(); }), FCanExecuteAction::CreateStatic( &FMainFrameActionCallbacks::CanSubmitContent ) );
@@ -326,11 +330,25 @@ bool FMainFrameActionCallbacks::CanViewSnapshotHistory()
 	return ISourceControlWindowsModule::Get().CanShowSnapshotHistoryTab();
 }
 
+void FMainFrameActionCallbacks::ViewBranchExplorer()
+{
+	ISourceControlWindowsModule::Get().ShowBranchExplorerTab();
+}
+
+bool FMainFrameActionCallbacks::CanViewBranchExplorer()
+{
+	return ISourceControlWindowsModule::Get().CanShowBranchExplorerTab();
+}
+
+bool FMainFrameActionCallbacks::IsVisibleBranchExplorer()
+{
+	return ISourceControlWindowsModule::Get().IsVisibleBranchExplorerTab();
+}
+
 void FMainFrameActionCallbacks::CheckOutModifiedFiles()
 {
 	TArray<UPackage*> PackagesToSave;
-	FEditorFileUtils::GetDirtyWorldPackages(PackagesToSave);
-	FEditorFileUtils::GetDirtyContentPackages(PackagesToSave);
+	FEditorFileUtils::GetDirtyPackages(PackagesToSave);
 
 	FEditorFileUtils::FPromptForCheckoutAndSaveParams SaveParams;
 	SaveParams.bCheckDirty = true;
@@ -346,11 +364,7 @@ bool FMainFrameActionCallbacks::CanCheckOutModifiedFiles()
 	if (ISourceControlModule::Get().IsEnabled() &&
 		ISourceControlModule::Get().GetProvider().IsAvailable())
 	{
-		TArray<UPackage*> PackagesToSave;
-		FEditorFileUtils::GetDirtyWorldPackages(PackagesToSave);
-		FEditorFileUtils::GetDirtyContentPackages(PackagesToSave);
-
-		return PackagesToSave.Num() > 0;
+		return FEditorFileUtils::HasDirtyPackages();
 	}
 
 	return false;
@@ -406,9 +420,19 @@ void FMainFrameActionCallbacks::NewProject( bool bAllowProjectOpening, bool bAll
 		return;
 	}
 
+	if (const TSharedPtr<SWindow> ExistingWindow = NewProjectWindowWeak.Pin())
+	{
+		ExistingWindow->ShowWindow();
+		ExistingWindow->BringToFront(/* bForce */ false);
+		ExistingWindow->FlashWindow();
+		return;
+	}
+
 	TSharedRef<SWindow> NewProjectWindow = CreateProjectBrowserWindow(bAllowProjectOpening, bAllowProjectCreate);
 
 	NewProjectWindow->SetContent( FGameProjectGenerationModule::Get().CreateGameProjectDialog(bAllowProjectOpening, bAllowProjectCreate) );
+
+	NewProjectWindowWeak = NewProjectWindow;
 
 	IMainFrameModule& MainFrameModule = FModuleManager::GetModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
 	if (MainFrameModule.GetParentWindow().IsValid())
@@ -824,12 +848,17 @@ TSharedRef<SWindow> FMainFrameActionCallbacks::CreateProjectBrowserWindow(bool b
 		Title = LOCTEXT("NewProjectWindowHeader", "New Project");
 	}
 
+	constexpr float MinWidthToAvoidOverlap = 900.f;
+	constexpr float MinHeightToAvoidOverlap = 640.f;
+
 	return SNew(SWindow)
 		.Title(Title)
 		.ClientSize(FMainFrameModule::GetProjectBrowserWindowSize())
 		.SizingRule(ESizingRule::UserSized)
 		.SupportsMinimize(false)
-		.SupportsMaximize(false);
+		.SupportsMaximize(false)
+		.MinWidth(MinWidthToAvoidOverlap)
+		.MinHeight(MinHeightToAvoidOverlap);
 }
 
 

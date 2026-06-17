@@ -90,7 +90,7 @@ struct FSkelMeshRecorderState
 {
 public:
 	FSkelMeshRecorderState() {}
-	~FSkelMeshRecorderState() {}
+	~FSkelMeshRecorderState() = default;
 
 	UE_API void Init(USkeletalMeshComponent* InComponent);
 	UE_API void FinishRecording();
@@ -214,9 +214,10 @@ public:
 	 * @param NewSequenceName The new sequence name.
 	 * @param NewSequencePath The new sequence path. 
 	 * @param SectionToDuplicate The section to duplicate.
+	 * @param SequenceClass The class of sequence. Used only if SectionToDuplicate is not provided.
 	 * @return The new subsequence.
 	 */
-	static UE_API UMovieSceneSequence* CreateSequence(FString& NewSequenceName, FString& NewSequencePath, UMovieSceneSubSection* SectionToDuplicate = nullptr);
+	static UE_API UMovieSceneSequence* CreateSequence(FString& NewSequenceName, FString& NewSequencePath, UMovieSceneSubSection* SectionToDuplicate = nullptr, TSubclassOf<UMovieSceneSequence> SequenceClass = nullptr);
 
 	/**
 	 * Gather takes - level sequence assets that have the same shot prefix and shot number in the same asset path (directory)
@@ -721,12 +722,12 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("GetChannelValues:: Invalid number of channels"));
+			UE_LOGF(LogMovieScene, Warning, "GetChannelValues:: Invalid number of channels");
 			return Values;
 		}
 		if (StartIndex < 0 || EndIndex >= NumChannels || EndIndex < StartIndex)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("GetChannelValues:: Invalid Start/End indices"));
+			UE_LOGF(LogMovieScene, Warning, "GetChannelValues:: Invalid Start/End indices");
 			return Values;
 		}
 		
@@ -859,7 +860,7 @@ public:
 	* @param SectionChannelIndex  The index of the channel of this type in the sections.
 	* @param Channels  Set of channels of this type that we will merge together onto the first specified one.
 	* @param Sections Set of corresponding sections for each channel specified.
-	* @param Range Range of time over which we will merge
+	* @param Range Minimal range of time over which we will merge, we will always extend to key extents if possible
 	* @param MergeAlgorithm The algorithm to use to blend the channels together
 	* @param TrackSections Sections in this track
 	* @param Increment Optional increment index, if specfied we bake over the range using the increment value, otherwise by default we just merge onto the existing keys
@@ -871,13 +872,13 @@ public:
 	{
 		if (Channels.Num() < 2 || Channels.Num() != Sections.Num())
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("MergeChannels:: Invalid number of channels"));
+			UE_LOGF(LogMovieScene, Warning, "MergeChannels:: Invalid number of channels");
 			return false;
 		}
 		//for overrides since the need to evaluate the full value we only support 2 sections
 		if (MergeAlgorithm == FChannelMergeAlgorithm::Override && Sections.Num() != 2)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("MergeChannels:: Can only do Override Blend with two sections"));
+			UE_LOGF(LogMovieScene, Warning, "MergeChannels:: Can only do Override Blend with two sections");
 			return false;
 		}
 		using ChannelValueType = typename ChannelType::ChannelValueType;
@@ -896,6 +897,13 @@ public:
 		//base channel we set values on
 		ChannelType* BaseChannel = Channels[0];
 		TMovieSceneChannelData<ChannelValueType> BaseChannelData = BaseChannel->GetData();
+
+		//use following to get key extents
+		TArray<FFrameNumber> KeyTimes;
+		TArray<FKeyHandle> Handles;
+		const FFrameNumber Min = TNumericLimits<FFrameNumber>::Lowest();
+		const FFrameNumber Max = TNumericLimits<FFrameNumber>::Max();
+		TRange<FFrameNumber> MaxRange(Min, Max);
 		//similar but slightly different implementations based upon whether or not doing per key or by frame.
 		//for performance we do this outside of the loop
 		if (Increment != nullptr && *Increment > 0)
@@ -903,8 +911,30 @@ public:
 			//iterate over each frame
 			if (UMovieScene* MovieScene = Sections[0]->GetTypedOuter<UMovieScene>())
 			{
+				TRange<FFrameNumber> RangeToUse = Range;
+				for (int32 ChannelIndex = 0; ChannelIndex < Channels.Num(); ++ChannelIndex)
+				{
+					KeyTimes.Reset();
+					Handles.Reset();
+					ChannelType* Channel = Channels[ChannelIndex];
+					Channel->GetKeys(MaxRange, &KeyTimes, &Handles);
+					if (KeyTimes.Num() > 0)
+					{
+						if (KeyTimes[0] < RangeToUse.GetLowerBoundValue())
+						{
+							RangeToUse.SetLowerBoundValue(KeyTimes[0]);
+						}
+						if (KeyTimes[KeyTimes.Num() - 1] > RangeToUse.GetUpperBoundValue())
+						{
+							RangeToUse.SetUpperBoundValue(KeyTimes[KeyTimes.Num() - 1]);
+						}
+					}
+					
+				}
 				TArray<FFrameNumber> Frames;
-				CalculateFramesBetween(MovieScene, Range.GetLowerBoundValue(), Range.GetUpperBoundValue(), *Increment, Frames);
+				CalculateFramesBetween(MovieScene, RangeToUse.GetLowerBoundValue(), RangeToUse.GetUpperBoundValue(), *Increment, Frames);
+				
+			
 				TArray<TPair< FFrameNumber, CurveValueType>> ValuesToSet;
 				for (int32 ChannelIndex = 0; ChannelIndex < Channels.Num(); ++ChannelIndex)
 				{
@@ -929,9 +959,6 @@ public:
 		}
 		else
 		{
-			//iterate over each key
-			TArray<FFrameNumber> KeyTimes;
-			TArray<FKeyHandle> Handles;
 			//cached set that we set at the end
 			TArray<TPair< FFrameNumber, ChannelValueType>> KeysToSet;
 			for (int32 ChannelIndex = 0; ChannelIndex < Channels.Num(); ++ChannelIndex)
@@ -939,7 +966,7 @@ public:
 				KeyTimes.Reset();
 				Handles.Reset();
 				ChannelType* Channel = Channels[ChannelIndex];
-				Channel->GetKeys(Range, &KeyTimes, &Handles);
+				Channel->GetKeys(MaxRange, &KeyTimes, &Handles);
 				for (int32 FrameIndex = 0; FrameIndex < KeyTimes.Num(); ++FrameIndex)
 				{
 					const FFrameNumber& Frame = KeyTimes[FrameIndex];
@@ -1014,24 +1041,24 @@ public:
 		TArrayView<ChannelType*> TopChannels = BT.TopSection->GetChannelProxy().GetChannels<ChannelType>();
 		if (TopChannels.Num() != BaseChannels.Num())
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid number of channels"));
+			UE_LOGF(LogMovieScene, Warning, "MergeSections:: Invalid number of channels");
 			return false;
 		}
 		if (BT.BaseStartIndex < 0 || BT.BaseEndIndex >= BaseChannels.Num() || BT.BaseEndIndex < BT.BaseStartIndex)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid Start/End indices"));
+			UE_LOGF(LogMovieScene, Warning, "MergeSections:: Invalid Start/End indices");
 			return false;
 		}
 
 		if (BT.TopStartIndex < 0 || BT.TopEndIndex >= BaseChannels.Num() || BT.TopEndIndex < BT.TopStartIndex)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid Start/End indices"));
+			UE_LOGF(LogMovieScene, Warning, "MergeSections:: Invalid Start/End indices");
 			return false;
 		}
 
 		if ((BT.BaseEndIndex - BT.BaseStartIndex) != (BT.TopEndIndex - BT.TopStartIndex))
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid Start/End indices"));
+			UE_LOGF(LogMovieScene, Warning, "MergeSections:: Invalid Start/End indices");
 			return false;
 		}
 
@@ -1063,7 +1090,7 @@ public:
 			if (MergeChannels(ChannelIndex, Channels, Sections, Range,
 				MergeAlgorithm, TrackSections, Increment) == false)
 			{
-				UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Could not merge channels"));
+				UE_LOGF(LogMovieScene, Warning, "MergeSections:: Could not merge channels");
 				return false;
 			}
 		}
@@ -1104,7 +1131,7 @@ public:
 		TArrayView<ChannelType*> BaseChannels = BaseSection->GetChannelProxy().GetChannels<ChannelType>();
 		if (StartIndex < 0 || EndIndex >= BaseChannels.Num() || EndIndex < StartIndex)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid Start/End indices"));
+			UE_LOGF(LogMovieScene, Warning, "MergeSections:: Invalid Start/End indices");
 			return false;
 		}
 		if (BaseChannels.Num() > 0)
@@ -1116,7 +1143,7 @@ public:
 				TArrayView<ChannelType*>Channels = AbsoluteSections[SectionIndex]->GetChannelProxy().GetChannels<ChannelType>();
 				if (Channels.Num() != BaseChannels.Num())
 				{
-					UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid number of channels"));
+					UE_LOGF(LogMovieScene, Warning, "MergeSections:: Invalid number of channels");
 					return false;
 				}
 			}
@@ -1125,7 +1152,7 @@ public:
 				TArrayView<ChannelType*>Channels = AdditiveSections[SectionIndex]->GetChannelProxy().GetChannels<ChannelType>();
 				if (Channels.Num() != BaseChannels.Num())
 				{
-					UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid number of channels"));
+					UE_LOGF(LogMovieScene, Warning, "MergeSections:: Invalid number of channels");
 					return false;
 				}
 			}
@@ -1136,7 +1163,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: No Owner Track"));
+				UE_LOGF(LogMovieScene, Warning, "MergeSections:: No Owner Track");
 				return false;
 			}
 			TArray<ChannelType*> Channels;
@@ -1157,7 +1184,7 @@ public:
 					if (MergeChannels(ChannelIndex, Channels, AbsoluteSections, Range,
 						FChannelMergeAlgorithm::Average, TrackSections, Increment) == false)
 					{
-						UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Could not merge channels"));
+						UE_LOGF(LogMovieScene, Warning, "MergeSections:: Could not merge channels");
 						return false;
 					}
 				}
@@ -1174,7 +1201,7 @@ public:
 					if (MergeChannels(ChannelIndex,Channels, AdditiveSections, Range,
 						FChannelMergeAlgorithm::Add, TrackSections, Increment) == false)
 					{
-						UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Could not merge channels"));
+						UE_LOGF(LogMovieScene, Warning, "MergeSections:: Could not merge channels");
 						return false;
 					}
 				}
@@ -1186,7 +1213,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid number of channels"));
+			UE_LOGF(LogMovieScene, Warning, "MergeSections:: Invalid number of channels");
 			return false;
 		}
 		return true;
@@ -1216,11 +1243,43 @@ public:
 		const TArray<FTransform>& InLocalTransforms,
 		const EMovieSceneTransformChannel& InChannels);
 
+	/**
+	* Adds transform keys to a specific object, using it's current transform
+
+	* @param Object The object to add keys to.
+	* @param ChannelToKey The channels to add keys to.
+*	*/
+	static UE_API void AddTransformKeysForObject(UObject* Object, EMovieSceneTransformChannel ChannelToKey);
+
 	/** Import an animation sequence's root transforms into a transform section */
 	static UE_API void ImportAnimSequenceTransforms(const TSharedRef<ISequencer>& Sequencer, const FAssetData& Asset, UMovieScene3DTransformTrack* TransformTrack);
 
 	/** Import an animation sequence's root transforms into a transform section */
 	static UE_API void ImportAnimSequenceTransformsEnterPressed(const TSharedRef<ISequencer>& Sequencer, const TArray<FAssetData>& Asset, UMovieScene3DTransformTrack* TransformTrack);
+
+	/* Executes tasks at specified times.
+	* @param Sequencer the sequencer to evaluate.
+	* @param World the world context (used to retrieve constraints, can be null).
+	* @param Frames the times at which the sequencer should be evaluated.
+	* @param Tasks the tasks executed at each frame.
+	*/
+	static UE_API void RunSequencerTasks(
+		ISequencer* Sequencer,
+		UWorld* World,
+		const TArray<FFrameNumber>& Frames,
+		const TArrayView<TFunction<void(int32)>>& Tasks);
+
+	/* Executes a task at specified times.
+	* @param Sequencer the sequencer to evaluate.
+	* @param World the world context (used to retrieve constraints, can be null).
+	* @param Frames the times at which the sequencer should be evaluated.
+	* @param Task the task executed at each frame.
+	*/
+	static UE_API void RunSequencerTask(
+		ISequencer* Sequencer,
+		UWorld* World,
+		const TArray<FFrameNumber>& Frames,
+		const TFunctionRef<void(int32)>& Task);
 };
 
 struct FSpawnableRestoreState

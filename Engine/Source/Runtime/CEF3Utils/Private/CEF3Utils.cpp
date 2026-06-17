@@ -12,12 +12,12 @@
 
 #if WITH_CEF3
 #  include "include/cef_version.h"
+#  define CEF_VERSION_DIR TEXT("/") TEXT(CEF_VERSION)
 #  if CEF3_USE_EXPERIMENTAL_VERSION
-#    define CEF_VERSION_DIR TEXT("/") TEXT(CEF_VERSION)
+#    define CEF_VERSION_SUFFIX TEXT("")
 #  else
-#    define CEF_VERSION_DIR TEXT("")
+#    define CEF_VERSION_SUFFIX TEXT("+v2")
 #  endif
-
 #  if PLATFORM_MAC
 #    include "include/wrapper/cef_library_loader.h"
 #    define CEF3_BIN_DIR TEXT("Binaries/ThirdParty/CEF3/Mac")
@@ -61,7 +61,7 @@ namespace CEF3Utils
 			int32 ErrorNum = FPlatformMisc::GetLastError();
 			TCHAR ErrorMsg[1024];
 			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, ErrorNum);
-			UE_LOG(LogCEF3Utils, Error, TEXT("Failed to get CEF3 DLL handle for %s: %s (%d)"), *Path, ErrorMsg, ErrorNum);
+			UE_LOGF(LogCEF3Utils, Error, "Failed to get CEF3 DLL handle for %ls: %ls (%d)", *Path, ErrorMsg, ErrorNum);
 		}
 		return Handle;
 	}
@@ -69,14 +69,10 @@ namespace CEF3Utils
 	bool LoadCEF3Modules(bool bIsMainApp)
 	{
 #if PLATFORM_WINDOWS
-	#if PLATFORM_64BITS
-		#if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
-			DllPath = FPaths::Combine(*FPaths::EngineDir(), TEXT("Binaries/ThirdParty/CEF3/WinArm64"), CEF_VERSION_DIR);
-		#else
-			DllPath = FPaths::Combine(*FPaths::EngineDir(), TEXT("Binaries/ThirdParty/CEF3/Win64"), CEF_VERSION_DIR);
-		#endif
+	#if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
+		DllPath = FPaths::Combine(*FPaths::EngineDir(), TEXT("Binaries/ThirdParty/CEF3/WinArm64"), CEF_VERSION_DIR);
 	#else
-		DllPath = FPaths::Combine(*FPaths::EngineDir(), TEXT("Binaries/ThirdParty/CEF3/Win32"), CEF_VERSION_DIR);
+		DllPath = FPaths::Combine(*FPaths::EngineDir(), TEXT("Binaries/ThirdParty/CEF3/Win64"), CEF_VERSION_DIR CEF_VERSION_SUFFIX);
 	#endif
 
 		FPlatformProcess::PushDllDirectory(*DllPath);
@@ -110,7 +106,7 @@ namespace CEF3Utils
 			bLoaderInitialized = CEFLibraryLoader->LoadInMain(TCHAR_TO_ANSI(*FrameworkPath));
 			if (!bLoaderInitialized)
 			{
-				UE_LOG(LogCEF3Utils, Error, TEXT("Chromium loader initialization failed"));
+				UE_LOGF(LogCEF3Utils, Error, "Chromium loader initialization failed");
 			}
 		}
 		else
@@ -118,7 +114,7 @@ namespace CEF3Utils
 			bLoaderInitialized = CEFLibraryLoader->LoadInHelper(TCHAR_TO_ANSI(*FrameworkPath));
 			if (!bLoaderInitialized)
 			{
-				UE_LOG(LogCEF3Utils, Error, TEXT("Chromium helper loader initialization failed"));
+				UE_LOGF(LogCEF3Utils, Error, "Chromium helper loader initialization failed");
 			}
 		}
 		return bLoaderInitialized;
@@ -181,7 +177,7 @@ namespace CEF3Utils
 			// do not retry resulting in an error if log still in use
 			if (!FileManager.Move(*BackupFilename, *Cef3LogFile, false, false, false, true))
 			{
-				UE_LOG(LogCEF3Utils, Warning, TEXT("Failed to backup cef3.log"));
+				UE_LOGF(LogCEF3Utils, Warning, "Failed to backup cef3.log");
 			}
 		}
 	}

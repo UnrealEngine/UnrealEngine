@@ -106,18 +106,21 @@ namespace UE::Workspace
 									DetailsViewArgs.bShowOptions = false;
 									DetailsViewArgs.bShowObjectLabel = false;
 									DetailsViewArgs.bHideSelectionTip = true;
+									
+									if (Context->SceneDescription)
+									{
+										const auto DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+										DetailsView->SetObject(Context->SceneDescription);
 
-									const auto DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
-									DetailsView->SetObject(Context->SceneDescription);
-							
-									Submenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitWidget(
-										"Details",
-										DetailsView,
-										FText::GetEmpty(),
-										true,
-										false,
-										true
-									));
+										Submenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitWidget(
+											"Details",
+											DetailsView,
+											FText::GetEmpty(),
+											true,
+											false,
+											true
+										));
+									}
 								}),
 							false,
 							FSlateIcon(FAppStyle::GetAppStyleSetName(), "AssetEditor.PreviewSceneSettings")));

@@ -242,7 +242,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The inner build version
 		/// </summary>
-		private BuildVersion Inner;
+		private readonly BuildVersion Inner;
 
 		/// <summary>
 		/// Cached copy of the current build version
@@ -310,7 +310,9 @@ namespace UnrealBuildTool
 		public string? BranchName => Inner.BranchName;
 
 		public string? BuildVersionString => Inner.BuildVersionString;
+#pragma warning disable CA1056 // URI properties should not be strings - can't break user API
 		public string? BuildURL => Inner.BuildURL;
+#pragma warning restore CA1056
 
 #pragma warning restore C1591
 		#endregion

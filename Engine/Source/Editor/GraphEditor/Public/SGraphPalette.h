@@ -97,7 +97,7 @@ public:
 	SLATE_END_ARGS()
 
 	UE_API void Construct(const FArguments& InArgs);
-	virtual ~SGraphPalette() {};
+	virtual ~SGraphPalette() = default;
 
 protected:
 	UE_API virtual TSharedRef<SWidget> OnCreateWidgetForAction(FCreateWidgetForActionData* const InCreateData);

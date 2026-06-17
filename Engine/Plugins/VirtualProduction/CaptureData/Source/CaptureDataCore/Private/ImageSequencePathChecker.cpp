@@ -35,20 +35,20 @@ void FImageSequencePathChecker::Check(const UFootageCaptureData& InCaptureData)
 
 	if (!InvalidImageSequences.IsEmpty())
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureDataCore,
 			Warning,
-			TEXT("%s contains image sequence(s) with missing data (see below): %s"),
+			"%ls contains image sequence(s) with missing data (see below): %ls",
 			*AssetDisplayName.ToString(),
 			*InCaptureData.GetPathName()
 		);
 
 		for (const UFootageCaptureData::FPathAssociation& InvalidImageSequence : InvalidImageSequences)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogCaptureDataCore,
 				Warning,
-				TEXT("Image sequence path does not exist or is not a folder: %s (%s)"),
+				"Image sequence path does not exist or is not a folder: %ls (%ls)",
 				*InvalidImageSequence.PathOnDisk,
 				*InvalidImageSequence.AssetPath
 			);

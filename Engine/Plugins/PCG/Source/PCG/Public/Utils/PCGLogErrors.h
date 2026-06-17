@@ -10,9 +10,16 @@ struct FPCGContext;
 
 namespace PCGLog
 {
-	/** Convenience function that would either log error on the graph if there is a context, or in the console if not. */
+	/**
+	 * Convenience function that would either log error on the graph if there is a context, or in the console if not.
+	 * Note that if the context is not set, it will look for the current context for this thread.
+	 */
 	PCG_API void LogErrorOnGraph(const FText& InMsg, const FPCGContext* InContext = nullptr);
-	/** Convenience function that would either log warning on the graph if there is a context, or in the console if not. */
+	
+	/**
+	 * Convenience function that would either log warning on the graph if there is a context, or in the console if not.
+	 * Note that if the context is not set, it will look for the current context for this thread.
+	 */
 	PCG_API void LogWarningOnGraph(const FText& InMsg, const FPCGContext* InContext = nullptr);
 
 	namespace InputOutput
@@ -56,17 +63,18 @@ namespace PCGLog
 		PCG_API void LogFailToCreateAccessorError(const FPCGAttributePropertySelector& Selector, const FPCGContext* InContext = nullptr);
 		PCG_API void LogInvalidMetadataDomain(const FPCGAttributePropertySelector& Selector, const FPCGContext* InContext = nullptr);
 		PCG_API void LogInvalidMetadata(const FPCGContext* InContext = nullptr);
+		PCG_API void LogFailToCreateAttributeError(const FPCGMetadataAttributeDesc& Desc, const FPCGContext* InContext = nullptr);
 
 		template <typename T>
 		void LogFailToCreateAttributeError(const FText& AttributeName, const FPCGContext* InContext = nullptr)
 		{
-			PCGLog::LogErrorOnGraph(FText::Format(Format::CreateAttributeFailure, AttributeName, PCG::Private::GetTypeNameText<T>()), InContext);
+			LogFailToCreateAttributeError(PCG::Private::MakeAttributeDesc<T>(FName(AttributeName.ToString())), InContext);
 		}
 
 		template <typename T>
 		void LogFailToCreateAttributeError(FName AttributeName, const FPCGContext* InContext = nullptr)
 		{
-			LogFailToCreateAttributeError<T>(FText::FromName(AttributeName), InContext);
+			LogFailToCreateAttributeError(PCG::Private::MakeAttributeDesc<T>(AttributeName), InContext);
 		}
 
 		PCG_API void LogFailToGetAttributeError(const FText& AttributeName, const FPCGContext* InContext = nullptr);

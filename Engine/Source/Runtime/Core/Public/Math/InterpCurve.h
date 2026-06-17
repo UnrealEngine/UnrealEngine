@@ -631,7 +631,7 @@ float FInterpCurve<T>::FindNearestOnSegment(const T& PointInSpace, int32 PtIdx, 
 		// Curve is closest to PointInSpace when (Curve - PointInSpace).Dot(CurveDerivative) == 0
 		// Since we pre-subtracted PointInSpace, this becomes Curve.Dot(CurveDerivative) == 0,
 		// which expands out to the degree-5 polynomial w/ the below coefficients
-		TStaticArray<double, 6> Coeffs;
+		double Coeffs[6];
 		Coeffs[5] = 3 * CubicCoeffs[3].Dot(CubicCoeffs[3]);
 		Coeffs[4] = 5 * CubicCoeffs[3].Dot(CubicCoeffs[2]);
 		Coeffs[3] = 4 * CubicCoeffs[3].Dot(CubicCoeffs[1]) + 2 * CubicCoeffs[2].Dot(CubicCoeffs[2]);

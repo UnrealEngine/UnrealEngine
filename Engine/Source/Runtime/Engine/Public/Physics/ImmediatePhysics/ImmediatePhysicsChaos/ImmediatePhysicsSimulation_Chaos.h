@@ -130,6 +130,8 @@ namespace ImmediatePhysics_Chaos
 		ENGINE_API void SetSimulationSpaceSettings(
 			const Chaos::FSimulationSpaceSettings& SimulationSpaceSettings);
 
+		ENGINE_API const Chaos::FPBDCollisionSolverSettings& GetCollisionSolverSettings() const;
+
 		ENGINE_API const Chaos::FCollisionDetectorSettings& GetCollisionDetectorSettings() const;
 
 		ENGINE_API void SetCollisionDetectorSettings(const Chaos::FCollisionDetectorSettings& Settings);

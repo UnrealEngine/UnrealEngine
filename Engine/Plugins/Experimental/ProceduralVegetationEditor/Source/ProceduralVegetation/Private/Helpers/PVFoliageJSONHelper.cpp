@@ -35,31 +35,31 @@ namespace PV
 		return true;
 	}
 
-	bool GetConditionFromString(const FString& InString, EFoliageDistributionCondition& OutCondition)
+	bool GetConditionFromString(const FString& InString, EPVDistributionCondition& OutCondition)
 	{
 		if (InString.Equals("light", ESearchCase::IgnoreCase))
 		{
-			OutCondition = EFoliageDistributionCondition::Light;
+			OutCondition = EPVDistributionCondition::Light;
 			return true;
 		}
 		else if (InString.Equals("scale", ESearchCase::IgnoreCase))
 		{
-			OutCondition = EFoliageDistributionCondition::Scale;
+			OutCondition = EPVDistributionCondition::Scale;
 			return true;
 		}
 		else if (InString.Equals("upAlignment", ESearchCase::IgnoreCase))
 		{
-			OutCondition = EFoliageDistributionCondition::UpAlignment;
+			OutCondition = EPVDistributionCondition::UpAlignment;
 			return true;
 		}
 		else if (InString.Equals("health", ESearchCase::IgnoreCase))
 		{
-			OutCondition = EFoliageDistributionCondition::Health;
+			OutCondition = EPVDistributionCondition::Health;
 			return true;
 		}
 		else if (InString.Equals("tip", ESearchCase::IgnoreCase))
 		{
-			OutCondition = EFoliageDistributionCondition::Tip;
+			OutCondition = EPVDistributionCondition::Tip;
 			return true;
 		}
 			
@@ -153,7 +153,7 @@ namespace PV
 							return false;
 						}
 
-						TMap<EFoliageDistributionCondition, Facades::FFoliageConditonInfo> FoliageDistributionConditions;
+						TMap<EPVDistributionCondition, Facades::FFoliageConditonInfo> FoliageDistributionConditions;
 						
 						for (TSharedPtr<FJsonValue> FoliageRule : *OutVariationRules)
 						{
@@ -167,13 +167,13 @@ namespace PV
 									continue;
 								}
 
-								EFoliageDistributionCondition OutCondition;
+								EPVDistributionCondition OutCondition;
 								
 								if (GetConditionFromString(RuleName, OutCondition))
 								{
 									Facades::FFoliageConditonInfo ConditionSettings;
 
-									const UEnum* EnumPtr = StaticEnum<EFoliageDistributionCondition>();
+									const UEnum* EnumPtr = StaticEnum<EPVDistributionCondition>();
 									ConditionSettings.Name = EnumPtr->GetNameStringByValue(static_cast<int64>(OutCondition));
 									
 									if (!Rule->TryGetNumberField(TEXT("weight"), ConditionSettings.Weight))
@@ -227,11 +227,11 @@ namespace PV
 
 		for (auto Mapping : OutFoliageVariationsMap)
 		{
-			UE_LOG(LogProceduralVegetation, Log, TEXT("Variation name : %s : Start"), *Mapping.Key);
+			UE_LOGF(LogProceduralVegetation, Log, "Variation name : %ls : Start", *Mapping.Key);
 
 			for (const FPVFoliageInfo& FoliageInfo : Mapping.Value.FoliageInfos)
 			{
-				UE_LOG(LogProceduralVegetation, Log, TEXT("FoliageInfo : Mesh : %s : Scale : %f : Light : %f : Tip : %i : UpAlignment :  %f : Health : %f"),
+				UE_LOGF(LogProceduralVegetation, Log, "FoliageInfo : Mesh : %ls : Scale : %f : Light : %f : Tip : %i : UpAlignment :  %f : Health : %f",
 					*FoliageInfo.Mesh.ToString(),
 					FoliageInfo.Attributes.Scale,
 					FoliageInfo.Attributes.Light,
@@ -242,10 +242,10 @@ namespace PV
 
 			for (const auto& ConditionEntry : Mapping.Value.Conditions)
 			{
-				UE_LOG(LogProceduralVegetation, Log, TEXT("FoliageCondition : %s"), *ConditionEntry.Value.ToString());	
+				UE_LOGF(LogProceduralVegetation, Log, "FoliageCondition : %ls", *ConditionEntry.Value.ToString());	
 			}
 
-			UE_LOG(LogProceduralVegetation, Log, TEXT("Variation name : %s : End"), *Mapping.Key);
+			UE_LOGF(LogProceduralVegetation, Log, "Variation name : %ls : End", *Mapping.Key);
 		}
 
 		return true;

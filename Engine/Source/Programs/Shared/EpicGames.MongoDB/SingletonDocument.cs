@@ -155,7 +155,7 @@ namespace EpicGames.MongoDB
 					return @object;
 				}
 
-				T newItem = new T();
+				T newItem = new();
 				newItem.Id = _objectId;
 				await _collection.InsertOneAsync(newItem);
 			}

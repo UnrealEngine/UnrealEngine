@@ -18,6 +18,7 @@
 #include "ResourcePool.h"
 #include "Matrix3x4.h"
 #include "SkeletalMeshTypes.h"
+#include "SkinningDefinitions.h"
 
 template <class T> class TConsoleVariableData;
 
@@ -68,6 +69,19 @@ struct FVertexBufferAndSRV
 	{
 		VertexBufferRHI = MoveTemp(RHS.VertexBufferRHI);
 		VertexBufferSRV = MoveTemp(RHS.VertexBufferSRV);
+		Size = RHS.Size;
+		return *this;
+	}
+
+	FVertexBufferAndSRV(const FVertexBufferAndSRV& RHS)
+	{
+		*this = RHS;
+	}
+
+	FVertexBufferAndSRV& operator=(const FVertexBufferAndSRV& RHS)
+	{
+		VertexBufferRHI = RHS.VertexBufferRHI;
+		VertexBufferSRV = RHS.VertexBufferSRV;
 		Size = RHS.Size;
 		return *this;
 	}
@@ -129,8 +143,58 @@ public:
 	/** Destructor */
 	virtual ~FBoneBufferPool();
 
+	uint32 GetBufferSize(uint32 NumBones);
+
 public: // From FTickableObjectRenderThread
 	virtual TStatId GetStatId() const override;
+};
+
+/** A unified bone buffer shared between vertex factories. */
+class FUnifiedBoneBuffer
+{
+public:
+	FUnifiedBoneBuffer(TConstArrayView<FBoneIndexType> BoneMap);
+	~FUnifiedBoneBuffer();
+
+	void Allocate(FRHICommandList& RHICmdList, bool bPrevious);
+
+	void Update(FRHICommandList& RHICmdList, const FName& AssetPathName, TConstArrayView<FMatrix44f> ReferenceToLocalMatrices, bool bPrevious);
+
+	void FlipBuffers()
+	{
+		CurrentIndex = 1 - CurrentIndex;
+	}
+
+	FVertexBufferAndSRV& GetBuffer(bool bPrevious)
+	{
+		return Buffers[CurrentIndex ^ (uint32)bPrevious];
+	}
+
+	const FVertexBufferAndSRV& GetBuffer(bool bPrevious) const
+	{
+		return Buffers[CurrentIndex ^ (uint32)bPrevious];
+	}
+
+	TConstArrayView<FBoneIndexType> GetBoneMap() const
+	{
+		return BoneMap;
+	}
+
+	uint32 GetNumBones() const
+	{
+		return BoneMap.Num();
+	}
+
+	uint32 GetBufferSize() const
+	{
+		return BufferSize;
+	}
+
+private:
+	TConstArrayView<FBoneIndexType> BoneMap;
+	TStaticArray<FVertexBufferAndSRV, 2> Buffers;
+	uint32 CurrentIndex = 0;
+	uint32 BufferSize = 0;
 };
 
 /** The policy for pooling bone vertex buffers */
@@ -218,11 +282,12 @@ public:
 			// BoneDataOffset and BoneTextureSize are not set as they are only valid if IsValidRef(BoneTexture)
 			MaxGPUSkinBones = GetMaxGPUSkinBones();
 			check(MaxGPUSkinBones <= GHardwareMaxGPUSkinBones);
+			FMemory::Memset(&SkinningHeader, 0, sizeof(FSkinningHeader));
 		}
 
-		static void AllocateBoneBuffer(FRHICommandList& RHICmdList, uint32 BufferSize, FVertexBufferAndSRV& OutBoneBuffer);
+		void AllocateBoneBuffer(FRHICommandList& RHICmdList, uint32 BufferSize, FVertexBufferAndSRV& OutBoneBuffer);
 
-		static void UpdateBoneData(
+		void UpdateBoneData(
 			FRHICommandList& RHICmdList,
 			const FName& AssetPathName,
 			TConstArrayView<FMatrix44f> ReferenceToLocalMatrices,
@@ -282,8 +347,18 @@ public:
 
 		int32 InputWeightIndexSize = 0;
 		FShaderResourceViewRHIRef InputWeightStream;
+
+		// References a bone map buffer to use as an indirection on the GPU.
+		FShaderResourceViewRHIRef SectionBoneMapBuffer;
+
+		// The current skinning header assigned by the scene extension.
+		FSkinningHeader SkinningHeader;
+
 		// Frame number of the bone data that is last updated
-		uint64 UpdatedFrameNumber = 0;
+		uint32 UpdatedFrameNumber = 0;
+
+		// Whether bone buffers are shared between all sections.
+		bool bUnifiedBoneBuffer = false;
 
 	private:
 		TStaticArray<FVertexBufferAndSRV, 2> BoneBuffer;
@@ -314,6 +389,7 @@ public:
 		uint32 NumVertices = 0;
 		uint32 BaseVertexIndex = 0;
 		bool bUsedForPassthroughVertexFactory = false;
+		bool bUnifiedBoneBuffer = false;
 	};
 
 	FGPUBaseSkinVertexFactory(const FInitializer& Initializer);
@@ -330,7 +406,7 @@ public:
 		})
 	{}
 
-	virtual ~FGPUBaseSkinVertexFactory() {}
+	virtual ~FGPUBaseSkinVertexFactory() = default;
 
 	/** accessor */
 	inline FShaderDataType& GetShaderData()
@@ -342,14 +418,6 @@ public:
 	{
 		return ShaderData;
 	}
-
-	/**
-	* An implementation of the interface used by TSynchronizedResource to
-	* update the resource with new data from the game thread.
-	* @param	InData - new stream component data
-	*/
-	UE_DEPRECATED(5.3, "Use SetData with a command list.")
-	void SetData(const FGPUSkinDataType* InData);
 
 	virtual void SetData(FRHICommandListBase& RHICmdList, const FGPUSkinDataType* InData);
 
@@ -431,7 +499,7 @@ public:
 		return GetPositionsSRV();
 	}
 
-	void UpdateUniformBuffer(FRHICommandListBase& RHICmdList);
+	void UpdateUniformBuffer(FRHICommandListBase& RHICmdList, const FSkinningHeader* SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV);
 
 	FRHIUniformBuffer* GetUniformBuffer() const
 	{

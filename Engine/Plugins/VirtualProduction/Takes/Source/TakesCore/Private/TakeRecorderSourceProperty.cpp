@@ -5,6 +5,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderSourceProperty)
 
+#if WITH_EDITOR
 void UActorRecorderPropertyMap::PostEditUndo()
 {
 	Super::PostEditUndo();
@@ -16,6 +17,7 @@ void UActorRecorderPropertyMap::PostEditChangeProperty(struct FPropertyChangedEv
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	UpdateCachedValues();
 }
+#endif // WITH_EDITOR
 
 void UActorRecorderPropertyMap::UpdateCachedValues()
 {

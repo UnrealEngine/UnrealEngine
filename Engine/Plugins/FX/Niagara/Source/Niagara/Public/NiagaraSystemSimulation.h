@@ -10,10 +10,9 @@
 
 class UNiagaraEffectType;
 class UWorld;
-class UNiagaraParameterCollection;
-class UNiagaraParameterCollectionInstance;
 class FNiagaraSystemSimulation;
 class FNiagaraGpuComputeDispatchInterface;
+struct FNiagaraParameterCollectionResolver;
 
 using FNiagaraSystemSimulationPtr = TSharedPtr<FNiagaraSystemSimulation, ESPMode::ThreadSafe>;
 
@@ -254,7 +253,7 @@ class FNiagaraSystemSimulation : public TSharedFromThis<FNiagaraSystemSimulation
 public:
 	FNiagaraSystemSimulation();
 	~FNiagaraSystemSimulation();
-	bool Init(UNiagaraSystem* InSystem, UWorld* InWorld, bool bInIsSolo, ETickingGroup TickGroup);
+	bool Init(UNiagaraSystem* InSystem, UWorld* InWorld, bool bInIsSolo, ETickingGroup InTickGroup, const FNiagaraParameterCollectionResolver& ParameterCollectionResolver);
 	void Destroy();
 
 	bool IsValid() const { return bCanExecute && World != nullptr && ::IsValid(System); }
@@ -291,8 +290,6 @@ public:
 	void UnpauseInstance(FNiagaraSystemInstance* Instance);
 
 	inline UNiagaraSystem* GetSystem() const { return System; }
-
-	UNiagaraParameterCollectionInstance* GetParameterCollectionInstance(UNiagaraParameterCollection* Collection);
 
 	/** Transfers a system instance from the current simulation into this one. */
 	void TransferInstance(FNiagaraSystemInstance* SystemInst);

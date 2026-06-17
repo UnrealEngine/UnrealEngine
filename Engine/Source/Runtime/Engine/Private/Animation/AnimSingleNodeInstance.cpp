@@ -38,7 +38,7 @@ void UAnimSingleNodeInstance::SetAnimationAsset(class UAnimationAsset* NewAsset,
 #endif
 		NewAsset && NewAsset->IsValidAdditive())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Setting an additive animation (%s) on an AnimSingleNodeInstance (%s) is not allowed. This will not function correctly in cooked builds!"), *NewAsset->GetName(), *GetFullName());
+		UE_LOGF(LogAnimation, Warning, "Setting an additive animation (%ls) on an AnimSingleNodeInstance (%ls) is not allowed. This will not function correctly in cooked builds!", *NewAsset->GetName(), *GetFullName());
 	}
 
 	USkeletalMeshComponent* MeshComponent = GetSkelMeshComponent();
@@ -166,6 +166,11 @@ void UAnimSingleNodeInstance::SetMontagePreviewSlot(FName PreviewSlot)
 
 void UAnimSingleNodeInstance::UpdateMontageWeightForTimeSkip(float TimeDifference)
 {
+	if (!ensureMsgf(TimeDifference >= 0, TEXT("Cannot update montage weights with a negative time difference [Passed in TimeDifference: %f]"), TimeDifference))
+	{
+		TimeDifference = 0.0f;
+	}
+	
 	Montage_UpdateWeight(TimeDifference);
 	if (UAnimMontage * Montage = Cast<UAnimMontage>(CurrentAsset))
 	{
@@ -371,6 +376,7 @@ void UAnimSingleNodeInstance::SetPositionWithPreviousTime(float InPosition, floa
 		if (SequenceBase)
 		{
 			FAnimTickRecord TickRecord;
+			TickRecord.TimeAccumulator = &InPosition;
 			FAnimNotifyContext NotifyContext(TickRecord);
 			NotifyQueue.Reset(GetSkelMeshComponent());
 

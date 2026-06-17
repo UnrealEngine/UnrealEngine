@@ -11,7 +11,7 @@ NiagaraGPUInstanceCountManager.h: GPU particle count handling
 #include "NiagaraDrawIndirect.h"
 #include "RHIGPUReadback.h"
 
-class FRHIGPUMemoryReadback;
+class FRHIGPUBufferReadback;
 class FNiagaraGpuComputeDispatchInterface;
 
 // The number of GPU renderers registered in the instance count manager.
@@ -98,7 +98,7 @@ public:
 	bool HasPendingGPUReadback() const;
 
 	/** Add a draw indirect task to generate the draw indirect args. Returns the draw indirect arg buffer offset. */
-	FIndirectArgSlot AddDrawIndirect(FRHICommandListBase& RHICmdList, uint32 InstanceCountBufferOffset, uint32 NumIndicesPerInstance, uint32 StartIndexLocation, bool bIsInstancedStereoEnabled, bool bCulled, ENiagaraGpuComputeTickStage::Type ReadyTickStage);
+	NIAGARA_API FIndirectArgSlot AddDrawIndirect(FRHICommandListBase& RHICmdList, uint32 InstanceCountBufferOffset, uint32 NumIndicesPerInstance, uint32 StartIndexLocation, bool bIsInstancedStereoEnabled, bool bCulled, ENiagaraGpuComputeTickStage::Type ReadyTickStage);
 
 	// Resize instance count and draw indirect buffers to ensure it is big enough to hold all draw indirect args.
 	void ResizeBuffers(FRHICommandListImmediate& RHICmdList, int32 ReservedInstanceCounts);
@@ -154,7 +154,7 @@ protected:
 	FRWBuffer CountBuffer;
 	FRWBuffer CulledCountBuffer;
 	TArray<uint32> FreeEntries;
-	FRHIGPUMemoryReadback* CountReadback = nullptr;
+	FRHIGPUBufferReadback* CountReadback = nullptr;
 	int32 CountReadbackSize = 0;
 
 	/** Mirrored copy of CountBuffer for multi-view rendering. */

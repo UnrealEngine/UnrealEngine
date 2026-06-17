@@ -205,7 +205,7 @@ void UMetaHumanTemplateMeshComponent::LoadMeshAssets()
 
 	if (!bLoadedTemplateMeshFromDNA)
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Failed to create a template mesh from the dna file:  %s"), *PathToDNA);
+		UE_LOGF(LogMetaHumanIdentity, Error, "Failed to create a template mesh from the dna file:  %ls", *PathToDNA);
 	}
 }
 
@@ -286,7 +286,7 @@ void UMetaHumanTemplateMeshComponent::SetPoseHeadMeshVertices(EIdentityPoseType 
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Mismatch in number of vertices when setting mesh for %s pose. %d vertices provided but %d are expected"), *UMetaHumanIdentityPose::PoseTypeAsString(InPoseType), InNewVertices.Num(), PoseHeadMesh->GetMeshRef().VertexCount());
+		UE_LOGF(LogMetaHumanIdentity, Error, "Mismatch in number of vertices when setting mesh for %ls pose. %d vertices provided but %d are expected", *UMetaHumanIdentityPose::PoseTypeAsString(InPoseType), InNewVertices.Num(), PoseHeadMesh->GetMeshRef().VertexCount());
 	}
 }
 
@@ -382,9 +382,9 @@ void UMetaHumanTemplateMeshComponent::SetEyeMeshesVertices(TConstArrayView<FVect
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanIdentity,
+		UE_LOGF(LogMetaHumanIdentity,
 			   Error,
-			   TEXT("Mismatch in number of vertices when setting mesh for eyes. Expected %d for left eye but %d provided. Expected %d for right eye but %d provided"),
+			   "Mismatch in number of vertices when setting mesh for eyes. Expected %d for left eye but %d provided. Expected %d for right eye but %d provided",
 			   LeftEyeComponent->GetMesh()->VertexCount(),
 			   InLeftEyeVertices.Num(),
 			   RightEyeComponent->GetMesh()->VertexCount(),
@@ -460,7 +460,7 @@ void UMetaHumanTemplateMeshComponent::SetTeethMeshVertices(TConstArrayView<FVect
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Mismatch in number of vertices when setting mesh for teeth. %d vertices provided but %d are expected"), InNewVertices.Num(), FittedTeethMesh->GetMeshRef().VertexCount());
+		UE_LOGF(LogMetaHumanIdentity, Error, "Mismatch in number of vertices when setting mesh for teeth. %d vertices provided but %d are expected", InNewVertices.Num(), FittedTeethMesh->GetMeshRef().VertexCount());
 	}
 }
 

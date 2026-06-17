@@ -4,11 +4,17 @@
 	SceneViewState.cpp: FSceneViewState and GetGPUSizeBytes implementation functions.
 =======================================================================================*/
 
+#include "SceneViewState.h"
 #include "Lumen/LumenSceneData.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "ScenePrivate.h"
+#include "LightComponentId.h"
 #include "SceneViewStateSystemMemory.h"
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
+#include "RenderTargetPool.h"
+#include "Algo/RemoveIf.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/Package.h"
 
 DECLARE_GPU_STAT_NAMED(SystemMemoryBackup, TEXT("SystemMemoryBackup"));
 DECLARE_GPU_STAT_NAMED(SystemMemoryRestore, TEXT("SystemMemoryRestore"));
@@ -18,7 +24,7 @@ static uint64 GetTextureGPUSizeBytes(const FTextureRHIRef& Target, bool bLogSize
 	uint64 Size = Target.IsValid() ? Target->GetDesc().CalcMemorySizeEstimate() : 0;
 	if (bLogSizes && Size)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("LogSizes\tTexture\t0x%p\t%s\t%llu"), Target.GetReference(), *Target->GetName().ToString(), Size);
+		UE_LOGF(LogRenderer, Log, "LogSizes\tTexture\t0x%p\t%ls\t%llu", Target.GetReference(), *Target->GetName().ToString(), Size);
 	}
 	return Size;
 }
@@ -28,7 +34,7 @@ static uint64 GetRenderTargetGPUSizeBytes(const TRefCountPtr<IPooledRenderTarget
 	uint64 Size = Target.IsValid() ? Target->ComputeMemorySize() : 0;
 	if (bLogSizes && Size)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("LogSizes\tRenderTarget\t0x%p\t%s\t%llu"), Target.GetReference(), Target->GetDesc().DebugName, Size);
+		UE_LOGF(LogRenderer, Log, "LogSizes\tRenderTarget\t0x%p\t%ls\t%llu", Target.GetReference(), Target->GetDesc().DebugName, Size);
 	}
 	return Size;
 }
@@ -39,7 +45,7 @@ static uint64 GetBufferGPUSizeBytes(const TRefCountPtr<FRDGPooledBuffer>& Buffer
 	if (bLogSizes && Size)
 	{
 		const TCHAR* Name = Buffer->GetName();
-		UE_LOG(LogRenderer, Log, TEXT("LogSizes\tBuffer\t0x%p\t%s\t%llu"), Buffer.GetReference(), Name ? Name : TEXT("UNKNOWN"), Size);
+		UE_LOGF(LogRenderer, Log, "LogSizes\tBuffer\t0x%p\t%ls\t%llu", Buffer.GetReference(), Name ? Name : TEXT("UNKNOWN"), Size);
 	}
 	return Size;
 }
@@ -49,7 +55,7 @@ static uint64 GetGPUSizeBytes(const TRefCountPtr<IPooledRenderTarget>& Target, b
 	uint64 Size = Target.IsValid() ? Target->ComputeMemorySize() : 0;
 	if (bLogSizes && Size)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("LogSizes\tRenderTarget\t0x%p\t%s\t%llu"), Target.GetReference(), Target->GetDesc().DebugName, Size);
+		UE_LOGF(LogRenderer, Log, "LogSizes\tRenderTarget\t0x%p\t%ls\t%llu", Target.GetReference(), Target->GetDesc().DebugName, Size);
 	}
 	return Size;
 }
@@ -60,7 +66,7 @@ static uint64 GetGPUSizeBytes(const TRefCountPtr<FRDGPooledBuffer>& Buffer, bool
 	if (bLogSizes && Size)
 	{
 		const TCHAR* Name = Buffer->GetName();
-		UE_LOG(LogRenderer, Log, TEXT("LogSizes\tBuffer\t0x%p\t%s\t%llu"), Buffer.GetReference(), Name ? Name : TEXT("UNKNOWN"), Size);
+		UE_LOGF(LogRenderer, Log, "LogSizes\tBuffer\t0x%p\t%ls\t%llu", Buffer.GetReference(), Name ? Name : TEXT("UNKNOWN"), Size);
 	}
 	return Size;
 }
@@ -70,7 +76,7 @@ static uint64 GetTextureReadbackGPUSizeBytes(const FRHIGPUTextureReadback* Textu
 	uint64 Size = TextureReadback ? TextureReadback->GetGPUSizeBytes() : 0;
 	if (bLogSizes && Size)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("LogSizes\tTextureReadback\t0x%p\t%s\t%llu"), TextureReadback, *TextureReadback->GetName().ToString(), Size);
+		UE_LOGF(LogRenderer, Log, "LogSizes\tTextureReadback\t0x%p\t%ls\t%llu", TextureReadback, *TextureReadback->GetName().ToString(), Size);
 	}
 	return Size;
 }
@@ -80,7 +86,7 @@ static uint64 GetBufferReadbackGPUSizeBytes(const FRHIGPUBufferReadback* BufferR
 	uint64 Size = BufferReadback ? BufferReadback->GetGPUSizeBytes() : 0;
 	if (bLogSizes && Size)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("LogSizes\tBufferReadback\t%p\t%s\t%llu"), BufferReadback, *BufferReadback->GetName().ToString(), Size);
+		UE_LOGF(LogRenderer, Log, "LogSizes\tBufferReadback\t%p\t%ls\t%llu", BufferReadback, *BufferReadback->GetName().ToString(), Size);
 	}
 	return Size;
 }
@@ -105,16 +111,10 @@ uint64 FPersistentSkyAtmosphereData::GetGPUSizeBytes(bool bLogSizes) const
 uint64 FSceneViewState::FEyeAdaptationManager::GetGPUSizeBytes(bool bLogSizes) const
 {
 	uint64 TotalSize = 0;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		for (int32 TargetIndex = 0; TargetIndex < UE_ARRAY_COUNT(PooledRenderTarget); TargetIndex++)
-		{
-			TotalSize += GetRenderTargetGPUSizeBytes(PooledRenderTarget[TargetIndex], bLogSizes);
-		}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		for (int32 BufferIndex = 0; BufferIndex < UE_ARRAY_COUNT(ExposureBufferData); BufferIndex++)
-		{
-			TotalSize += GetBufferGPUSizeBytes(ExposureBufferData[BufferIndex], bLogSizes);
-		}
+	for (int32 BufferIndex = 0; BufferIndex < UE_ARRAY_COUNT(ExposureBufferData); BufferIndex++)
+	{
+		TotalSize += GetBufferGPUSizeBytes(ExposureBufferData[BufferIndex], bLogSizes);
+	}
 	for (FRHIGPUBufferReadback* ReadbackBuffer : ExposureReadbackBuffers)
 	{
 		TotalSize += GetBufferReadbackGPUSizeBytes(ReadbackBuffer, bLogSizes);
@@ -188,6 +188,7 @@ uint64 FPreviousViewInfo::GetGPUSizeBytes(bool bLogSizes) const
 		SSRHistory.GetGPUSizeBytes(bLogSizes) +
 		WaterSSRHistory.GetGPUSizeBytes(bLogSizes) +
 		RoughRefractionHistory.GetGPUSizeBytes(bLogSizes) +
+		FSSSHistory.GetGPUSizeBytes(bLogSizes) +
 		HairHistory.GetGPUSizeBytes(bLogSizes) +
 #if UE_ENABLE_DEBUG_DRAWING
 		CompositePrimitiveDepthHistory.GetGPUSizeBytes(bLogSizes) +
@@ -204,7 +205,7 @@ uint64 FPreviousViewInfo::GetGPUSizeBytes(bool bLogSizes) const
 		GetRenderTargetGPUSizeBytes(MobileBloomSetup_EyeAdaptation, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(VisualizeMotionVectors, bLogSizes);
 
-	for (const TPair<const ULightComponent*, TSharedPtr<FScreenSpaceDenoiserHistory>>& ShadowHistoryIt : ShadowHistories)
+	for (const TPair<FLightComponentId, TSharedPtr<FScreenSpaceDenoiserHistory>>& ShadowHistoryIt : ShadowHistories)
 	{
 		if (ShadowHistoryIt.Value.IsValid())
 		{
@@ -217,7 +218,16 @@ uint64 FPreviousViewInfo::GetGPUSizeBytes(bool bLogSizes) const
 		TotalSize += ThirdPartyTemporalUpscalerHistory->GetGPUSizeBytes();
 		if (bLogSizes)
 		{
-			UE_LOG(LogRenderer, Log, TEXT("LogSizes\tThirdPartyTemporalUpscaler\t%s\t%llu"), ThirdPartyTemporalUpscalerHistory->GetDebugName(), ThirdPartyTemporalUpscalerHistory->GetGPUSizeBytes());
+			UE_LOGF(LogRenderer, Log, "LogSizes\tThirdPartyTemporalUpscaler\t%ls\t%llu", ThirdPartyTemporalUpscalerHistory->GetDebugName(), ThirdPartyTemporalUpscalerHistory->GetGPUSizeBytes());
+		}
+	}
+
+	if (MegaFiltersHistory)
+	{
+		TotalSize += MegaFiltersHistory->GetGPUSizeBytes();
+		if (bLogSizes)
+		{
+			UE_LOGF(LogRenderer, Log, "LogSizes\tMegaFiltersHistory\t%ls\t%llu", MegaFiltersHistory->GetDebugName(), MegaFiltersHistory->GetGPUSizeBytes());
 		}
 	}
 
@@ -241,9 +251,7 @@ uint64 FReflectionTemporalState::GetGPUSizeBytes(bool bLogSizes) const
 {
 	return
 		GetRenderTargetGPUSizeBytes(SpecularAndSecondMomentHistory, bLogSizes) +
-		GetRenderTargetGPUSizeBytes(NumFramesAccumulatedHistory, bLogSizes) +
-		GetRenderTargetGPUSizeBytes(LayerSceneDepthHistory, bLogSizes) +
-		GetRenderTargetGPUSizeBytes(LayerSceneNormalHistory, bLogSizes);
+		GetRenderTargetGPUSizeBytes(NumFramesAccumulatedHistory, bLogSizes);
 }
 
 uint64 FRadianceCacheState::GetGPUSizeBytes(bool bLogSizes) const
@@ -262,7 +270,9 @@ uint64 FRadianceCacheState::GetGPUSizeBytes(bool bLogSizes) const
 		GetBufferGPUSizeBytes(ProbeFreeList, bLogSizes) +
 		GetBufferGPUSizeBytes(ProbeLastUsedFrame, bLogSizes) +
 		GetBufferGPUSizeBytes(ProbeLastTracedFrame, bLogSizes) +
-		GetBufferGPUSizeBytes(ProbeWorldOffset, bLogSizes);
+		GetBufferGPUSizeBytes(ProbeWorldOffset, bLogSizes) +
+		GetBufferGPUSizeBytes(ProbeInterpolationMisses, bLogSizes) +
+		GetBufferGPUSizeBytes(ProbeAdaptiveIndices, bLogSizes);
 }
 
 uint64 FLumenViewState::GetGPUSizeBytes(bool bLogSizes) const
@@ -305,7 +315,6 @@ uint64 FLumenSceneData::GetGPUSizeBytes(bool bLogSizes) const
 		GetBufferGPUSizeBytes(CardPageLastUsedBuffer, bLogSizes) +
 		GetBufferGPUSizeBytes(CardPageHighResLastUsedBuffer, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(AlbedoAtlas, bLogSizes) +
-		GetRenderTargetGPUSizeBytes(OpacityAtlas, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(NormalAtlas, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(EmissiveAtlas, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(DepthAtlas, bLogSizes) +
@@ -325,6 +334,16 @@ uint64 FLumenSceneData::GetGPUSizeBytes(bool bLogSizes) const
 		PageTableUploadBuffer.GetNumBytes();
 }
 
+uint64 FMegaLightsViewState::GetGPUSizeBytes(bool bLogSizes) const
+{
+	uint64 Out = 0;
+	Out += GBuffer.GetGPUSizeBytes(bLogSizes);
+	Out += HairStrands.GetGPUSizeBytes(bLogSizes);
+	Out += FrontLayerTranslucency.GetGPUSizeBytes(bLogSizes);
+	Out += GetBufferGPUSizeBytes(PrevLightPower, bLogSizes);
+	return Out;
+}
+
 uint64 FMegaLightsViewState::FResources::GetGPUSizeBytes(bool bLogSizes) const
 {
 	return
@@ -333,15 +352,25 @@ uint64 FMegaLightsViewState::FResources::GetGPUSizeBytes(bool bLogSizes) const
 		+ GetRenderTargetGPUSizeBytes(LightingMomentsHistory, bLogSizes)
 		+ GetRenderTargetGPUSizeBytes(NumFramesAccumulatedHistory, bLogSizes)
 		+ GetBufferGPUSizeBytes(VisibleLightHashHistory, bLogSizes)
-		+ GetBufferGPUSizeBytes(VisibleLightMaskHashHistory, bLogSizes)
-		+ GetBufferGPUSizeBytes(VolumeVisibleLightHashHistory, bLogSizes);
+		+ GetBufferGPUSizeBytes(HiddenLightHashHistory, bLogSizes)
+		+ GetBufferGPUSizeBytes(VolumeVisibleLightHashHistory, bLogSizes)
+		+ GetBufferGPUSizeBytes(VolumeHiddenLightHashHistory, bLogSizes)
+		+ GetBufferGPUSizeBytes(TranslucencyVolume0VisibleLightHashHistory, bLogSizes)
+		+ GetBufferGPUSizeBytes(TranslucencyVolume1VisibleLightHashHistory, bLogSizes)
+		+ GetBufferGPUSizeBytes(TranslucencyVolume0HiddenLightHashHistory, bLogSizes)
+		+ GetBufferGPUSizeBytes(TranslucencyVolume1HiddenLightHashHistory, bLogSizes)
+		+ GetBufferGPUSizeBytes(FrozenLightData, bLogSizes)
+		+ GetBufferGPUSizeBytes(GeneralPurposeState, bLogSizes);
 }
 
 uint64 FStochasticLightingViewState::GetGPUSizeBytes(bool bLogSizes) const
 {
 	return
 		GetRenderTargetGPUSizeBytes(SceneDepthHistory, bLogSizes) +
-		GetRenderTargetGPUSizeBytes(SceneNormalHistory, bLogSizes);
+		GetRenderTargetGPUSizeBytes(SceneNormalHistory, bLogSizes) +
+		GetRenderTargetGPUSizeBytes(SceneClosureHistory, bLogSizes) +
+		GetRenderTargetGPUSizeBytes(FrontLayerTranslucencyDepthHistory, bLogSizes) +
+		GetRenderTargetGPUSizeBytes(FrontLayerTranslucencyNormalHistory, bLogSizes);
 }
 
 uint64 FTranslucencyLightingViewState::GetGPUSizeBytes(bool bLogSizes) const
@@ -354,6 +383,7 @@ uint64 FTranslucencyLightingViewState::GetGPUSizeBytes(bool bLogSizes) const
 		TotalSize += GetRenderTargetGPUSizeBytes(HistoryDirectional[Index], bLogSizes);
 
 		TotalSize += GetRenderTargetGPUSizeBytes(HistoryMark[Index], bLogSizes);
+		TotalSize += GetRenderTargetGPUSizeBytes(HistorySpecularDirection[Index], bLogSizes);
 	}
 
 	return TotalSize;
@@ -443,7 +473,7 @@ uint64 FSceneViewState::GetGPUSizeBytes(bool bLogSizes) const
 	TotalSize += GetRenderTargetGPUSizeBytes(CombinedLUTRenderTarget, bLogSizes);
 	TotalSize += PrevFrameViewInfo.GetGPUSizeBytes(bLogSizes);
 	TotalSize += LightShaftOcclusionHistory.GetGPUSizeBytes(bLogSizes);
-	for (const TPair<const ULightComponent*, TUniquePtr<FTemporalAAHistory>>& LightShaftBloomIt : LightShaftBloomHistoryRTs)
+	for (const TPair<FLightComponentId, TUniquePtr<FTemporalAAHistory>>& LightShaftBloomIt : LightShaftBloomHistoryRTs)
 	{
 		if (LightShaftBloomIt.Value.IsValid())
 		{
@@ -532,7 +562,7 @@ void FSceneViewState::AddLumenSceneData(FSceneInterface* InScene, float InSurfac
 
 					Scene->PerViewOrGPULumenSceneData.Emplace(ByViewKey, SceneData);
 				});
-		} //-V773
+		}
 		else if (LumenSurfaceCacheResolution != InSurfaceCacheResolution)
 		{
 			LumenSurfaceCacheResolution = InSurfaceCacheResolution;
@@ -823,6 +853,7 @@ static void SystemMemoryForEachTexture(FRHICommandListImmediate& RHICmdList, FSc
 
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.StochasticLighting.SceneDepthHistory);
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.StochasticLighting.SceneNormalHistory);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.StochasticLighting.SceneClosureHistory);
 
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.BloomFFTKernel.Spectral);
 }
@@ -830,20 +861,20 @@ static void SystemMemoryForEachTexture(FRHICommandListImmediate& RHICmdList, FSc
 void FSceneViewState::SystemMemoryMirrorBackup(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror)
 {
 	ENQUEUE_RENDER_COMMAND(ViewStateSystemMemoryBackup)([&](FRHICommandListImmediate& RHICmdList)
+	{
 		{
-			{
-				SCOPED_GPU_STAT(RHICmdList, SystemMemoryBackup);
-				SystemMemoryForEachTexture(RHICmdList, *SystemMemoryMirror, *this, SystemMemoryBackupTextureBegin);
-			}
+			RHI_BREADCRUMB_EVENT_STAT(RHICmdList, SystemMemoryBackup, "SystemMemoryBackup");
+			SystemMemoryForEachTexture(RHICmdList, *SystemMemoryMirror, *this, SystemMemoryBackupTextureBegin);
+		}
 
-			RHICmdList.BlockUntilGPUIdle();
-			RHICmdList.FlushResources();
+		constexpr bool bFlushResources = true;
+		RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
-			// Clear out any temporary textures used to copy depth
-			SystemMemoryMirror->TemporaryTextures.Reset();
+		// Clear out any temporary textures used to copy depth
+		SystemMemoryMirror->TemporaryTextures.Reset();
 
-			SystemMemoryForEachTexture(RHICmdList, *SystemMemoryMirror, *this, SystemMemoryBackupTextureEnd);
-		});
+		SystemMemoryForEachTexture(RHICmdList, *SystemMemoryMirror, *this, SystemMemoryBackupTextureEnd);
+	});
 
 	FlushRenderingCommands();
 }
@@ -851,10 +882,115 @@ void FSceneViewState::SystemMemoryMirrorBackup(FSceneViewStateSystemMemoryMirror
 void FSceneViewState::SystemMemoryMirrorRestore(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror)
 {
 	ENQUEUE_RENDER_COMMAND(ViewStateSystemMemoryRestore)([&](FRHICommandListImmediate& RHICmdList)
-		{
-			SCOPED_GPU_STAT(RHICmdList, SystemMemoryRestore);
-			SystemMemoryForEachTexture(RHICmdList, *SystemMemoryMirror, *this, SystemMemoryRestoreTexture);
-		});
+	{
+		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, SystemMemoryRestore, "SystemMemoryRestore");
+		SystemMemoryForEachTexture(RHICmdList, *SystemMemoryMirror, *this, SystemMemoryRestoreTexture);
+	});
 
 	FlushRenderingCommands();
 }
+
+void FSceneViewState::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObjects(MIDPool);
+}
+
+UMaterialInstanceDynamic* FSceneViewState::GetReusableMID(class UMaterialInterface* InSource)
+{		
+	check(IsInGameThread());
+	check(InSource);
+
+	// 0 or MID (MaterialInstanceDynamic) pointer
+	auto InputAsMID = Cast<UMaterialInstanceDynamic>(InSource);
+
+	// fixup MID parents as this is not allowed, take the next MIC or Material.
+	UMaterialInterface* ParentOfTheNewMID = InputAsMID ? ToRawPtr(InputAsMID->Parent) : InSource;
+
+	// this is not allowed and would cause an error later in the code
+	check(!ParentOfTheNewMID->IsA(UMaterialInstanceDynamic::StaticClass()));
+
+	UMaterialInstanceDynamic* NewMID = 0;
+
+	if(MIDUsedCount < (uint32)MIDPool.Num())
+	{
+		NewMID = MIDPool[MIDUsedCount];
+
+		if(NewMID->Parent != ParentOfTheNewMID)
+		{
+			// create a new one
+			// garbage collector will remove the old one
+			// this should not happen too often
+			NewMID = UMaterialInstanceDynamic::Create(ParentOfTheNewMID, 0);
+			MIDPool[MIDUsedCount] = NewMID;
+		}
+
+		// reusing an existing object means we need to clear out the Vector and Scalar parameters
+		NewMID->ClearParameterValues();
+	}
+	else
+	{
+		NewMID = UMaterialInstanceDynamic::Create(ParentOfTheNewMID, 0);
+		check(NewMID);
+
+		MIDPool.Add(NewMID);
+	}
+
+	if(InputAsMID)
+	{
+		// parent is an MID so we need to copy the MID Vector and Scalar parameters over
+		NewMID->CopyInterpParameters(InputAsMID);
+	}
+
+	check(!FApp::CanEverRender() || NewMID->GetRenderProxy());
+	MIDUsedCount++;
+	return NewMID;
+}
+
+void FSceneViewState::ClearMIDPool(FStringView MidParentRootPath)
+{
+	check(IsInGameThread());
+	if (MidParentRootPath.IsEmpty())
+	{
+		MIDPool.Empty();
+		return;
+	}
+
+	FNameBuilder PackagePath;
+	const int32 RemoveNum = Algo::RemoveIf(MIDPool, [&PackagePath, MidParentRootPath](UMaterialInstanceDynamic* MID) -> bool
+	{
+		if (MID->Parent)
+		{
+			MID->Parent->GetPackage()->GetFName().ToString(PackagePath);
+			return FStringView(PackagePath).StartsWith(MidParentRootPath);
+		}
+		return false;
+	});
+
+	MIDPool.SetNum(RemoveNum);
+}
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+void FSceneViewState::ActivateFrozenViewMatrices(FSceneView& SceneView)
+{
+	auto* ViewState = static_cast<FSceneViewState*>(SceneView.State);
+	if (ViewState->bIsFrozen)
+	{
+		check(ViewState->bIsFrozenViewMatricesCached);
+
+		Swap(SceneView.ViewMatrices, ViewState->CachedViewMatrices);
+		ViewState->bIsFrozenViewMatricesCached = false;
+	}
+}
+
+void FSceneViewState::RestoreUnfrozenViewMatrices(FSceneView& SceneView)
+{
+	auto* ViewState = static_cast<FSceneViewState*>(SceneView.State);
+	if (ViewState->bIsFrozen)
+	{
+		check(!ViewState->bIsFrozenViewMatricesCached);
+
+		Swap(SceneView.ViewMatrices, ViewState->CachedViewMatrices);
+		ViewState->bIsFrozenViewMatricesCached = true;
+	}
+}
+#endif

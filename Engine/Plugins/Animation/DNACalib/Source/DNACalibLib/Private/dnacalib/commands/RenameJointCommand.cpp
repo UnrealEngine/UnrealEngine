@@ -15,32 +15,33 @@ namespace dnac {
     #pragma clang diagnostic ignored "-Wweak-vtables"
 #endif
 class RenameJointCommand::Impl : public RenameResourceCommand<Impl> {
-    private:
-        using Super = RenameResourceCommand<Impl>;
+private:
+    using Super = RenameResourceCommand<Impl>;
 
-    public:
-        explicit Impl(MemoryResource* memRes_) : Super{memRes_} {
-        }
+public:
+    explicit Impl(MemoryResource* memRes_) :
+        Super{memRes_} {
+    }
 
-    private:
-        std::uint16_t getNameCount(const dna::Reader* input) const override {
-            return input->getJointCount();
-        }
+private:
+    std::uint16_t getNameCount(const dna::Reader* input) const override {
+        return input->getJointCount();
+    }
 
-        StringView getNameByIndex(const dna::Reader* input, std::uint16_t index_) const override {
-            return input->getJointName(index_);
-        }
+    StringView getNameByIndex(const dna::Reader* input, std::uint16_t index_) const override {
+        return input->getJointName(index_);
+    }
 
-        void setNameByIndex(dna::Writer* output, std::uint16_t index_, const char* name) override {
-            output->setJointName(index_, name);
-        }
-
+    void setNameByIndex(dna::Writer* output, std::uint16_t index_, const char* name) override {
+        output->setJointName(index_, name);
+    }
 };
 #ifdef __clang__
     #pragma clang diagnostic pop
 #endif
 
-RenameJointCommand::RenameJointCommand(MemoryResource* memRes) : pImpl{makeScoped<Impl>(memRes)} {
+RenameJointCommand::RenameJointCommand(MemoryResource* memRes) :
+    pImpl{makeScoped<Impl>(memRes)} {
 }
 
 RenameJointCommand::RenameJointCommand(std::uint16_t jointIndex, const char* newName, MemoryResource* memRes) :

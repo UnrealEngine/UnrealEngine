@@ -116,20 +116,6 @@ void FMatrixH::Inverse()
 	InverseMatrixN(Matrix, 4);
 }
 
-void FMatrixH::Print(EVerboseLevel level) const
-{
-	FMessage::Printf(level, TEXT(" - Matrix\n"));
-	for (int32 Row = 0; Row < 4; Row++)
-	{
-		FMessage::Printf(level, TEXT("	- "));
-		for (int32 Column = 0; Column < 4; Column++)
-		{
-			FMessage::Printf(level, TEXT("%f "), Get(Row, Column));
-		}
-		FMessage::Printf(level, TEXT("\n"));
-	}
-}
-
 void InverseMatrixN(double* Matrice, int32 Rank)
 {
 	const double One = 1.0;

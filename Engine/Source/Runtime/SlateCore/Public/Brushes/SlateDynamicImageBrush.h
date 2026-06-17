@@ -28,7 +28,7 @@ struct FSlateDynamicImageBrush
 		ESlateBrushTileType::Type InTiling = ESlateBrushTileType::NoTile, 
 		ESlateBrushImageType::Type InImageType = ESlateBrushImageType::FullColor
 	)
-		: FSlateBrush(ESlateBrushDrawType::Image, FName(TEXT("None")), FMargin(0.0f), InTiling, InImageType, InImageSize, InTint, (UObject*)InTexture)
+		: FSlateBrush(ESlateBrushDrawType::Image, FName("None"), FMargin(0.0f), InTiling, InImageType, InImageSize, InTint, (UObject*)InTexture)
 		, bRemoveResourceFromRootSet(false)
 		, bIsInitalized(true)
 	{
@@ -51,7 +51,7 @@ struct FSlateDynamicImageBrush
 		ESlateBrushTileType::Type InTiling = ESlateBrushTileType::NoTile, 
 		ESlateBrushImageType::Type InImageType = ESlateBrushImageType::FullColor
 	)
-		: FSlateBrush(ESlateBrushDrawType::Image, FName(TEXT("None")), FMargin(0.0f), InTiling, InImageType, InImageSize, InTint, (UObject*)InTexture)
+		: FSlateBrush(ESlateBrushDrawType::Image, FName("None"), FMargin(0.0f), InTiling, InImageType, InImageSize, InTint, (UObject*)InTexture)
 		, bRemoveResourceFromRootSet(false)
 		, bIsInitalized(true)
 	{

@@ -30,7 +30,6 @@
 #include "Virtualization/VirtualizationSystem.h"
 #include "Logging/MessageLog.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
-#include "Bookmarks/BookmarkScoped.h"
 #include "HAL/IConsoleManager.h"
 #include "Algo/AllOf.h"
 #include "ToolMenu.h"
@@ -84,13 +83,13 @@ bool TryToVirtualizeFilesToSubmit(const TArray<FSourceControlStateRef>& FileStat
 		{
 			if (State->IsDeleted())
 			{
-				UE_LOG(LogVirtualization, Verbose, TEXT("Ignoring package marked for delete '%s'"), *State->GetFilename());
+				UE_LOGF(LogVirtualization, Verbose, "Ignoring package marked for delete '%ls'", *State->GetFilename());
 				continue;
 			}
 
 			if (State->IsIgnored())
 			{
-				UE_LOG(LogVirtualization, Verbose, TEXT("Ignoring package marked for ignore '%s'"), *State->GetFilename());
+				UE_LOGF(LogVirtualization, Verbose, "Ignoring package marked for ignore '%ls'", *State->GetFilename());
 				continue;
 			}
 
@@ -178,6 +177,17 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 	for (const auto& Item : InArgs._Items.Get())
 	{
 		ListViewItems.Add(MakeShared<FFileTreeItem>(Item));
+	}
+
+	if (CanCheckOut() && !bAllowUncheckFiles)
+	{
+		for (const auto& Item : InArgs._Items.Get())
+		{
+			if (Item->IsCheckedOutOther() && !Item->CanCheckout()) // Is it an exclusive checkout?
+			{
+				CheckedOutByOther.Add(Item);
+			}
+		}
 	}
 
 	TSharedRef<SHeaderRow> HeaderRowWidget = SNew(SHeaderRow);
@@ -275,22 +285,19 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 	];
 
 	Contents->AddSlot()
-	.FillHeight(1.f)
+	.FillHeight(0.4f)
 	.Padding(FMargin(5, 0, 5, 5))
 	[
-		SNew(SBox)
-		.WidthOverride(520)
-		[
-			SAssignNew(ChangeListDescriptionTextCtrl, SMultiLineEditableTextBox)
-			.SelectAllTextWhenFocused(!bDescriptionIsReadOnly)
-			.Text(GSavedChangeListDescription)
-			.AutoWrapText(true)
-			.IsReadOnly(bDescriptionIsReadOnly)
-		]
+		SAssignNew(ChangeListDescriptionTextCtrl, SMultiLineEditableTextBox)
+		.SelectAllTextWhenFocused(!bDescriptionIsReadOnly)
+		.Text(GSavedChangeListDescription)
+		.AutoWrapText(true)
+		.IsReadOnly(bDescriptionIsReadOnly)
 	];
 
 	Contents->AddSlot()
 	.Padding(FMargin(5, 0))
+	.FillHeight(1.f)
 	[
 		SNew(SBorder)
 		[
@@ -320,7 +327,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 					{
 						if (IsWarningPanelVisible() == EVisibility::Visible)
 						{
-							return ChangeListDescriptionTextCtrl->GetText().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
+							return IsDescriptionWarningVisible() ? EVisibility::Visible : EVisibility::Collapsed;
 						}
 						else
 						{
@@ -343,7 +350,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 					{
 						if (IsWarningPanelVisible() == EVisibility::Visible)
 						{
-							return !ChangeListDescriptionTextCtrl->GetText().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
+							return IsValidationWarningVisible() ? EVisibility::Visible : EVisibility::Collapsed;
 						}
 						else
 						{
@@ -354,7 +361,30 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 				.Padding(5)
 				[
 					SNew(SErrorText)
-					.ErrorText(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListErrorWarning", "Errors need to be fixed to submit")) // Other errors exist and a better mechanism should be built in to display the right error. 
+					.ErrorText(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListErrorWarning", "Errors need to be fixed to submit"))
+				]
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SBorder)
+				.Visibility_Lambda(
+					[this]()
+					{
+						if (IsWarningPanelVisible() == EVisibility::Visible)
+						{
+							return IsCheckoutWarningVisible() ? EVisibility::Visible : EVisibility::Collapsed;
+						}
+						else
+						{
+							return EVisibility::Collapsed;
+						}
+					}
+				)
+				.Padding(5)
+				[
+					SNew(SErrorText)
+					.ErrorText(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListCheckedOutWarning", "Checkouts by other users need to be cleared to submit"))
 				]
 			]
 		];
@@ -413,6 +443,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 			if (!ChangelistResultErrorsText.IsEmpty())
 			{
 				Contents->AddSlot()
+				.FillHeight(1.f)
 				.Padding(FMargin(5))
 				[
 					SNew(SHorizontalBox)
@@ -436,6 +467,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 			if (!ChangelistResultWarningsText.IsEmpty())
 			{
 				Contents->AddSlot()
+				.FillHeight(1.f)
 				.Padding(FMargin(5))
 				[
 					SNew(SHorizontalBox)
@@ -501,6 +533,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 			SNew(SButton)
 			.HAlign(HAlign_Center)
 			.ContentPadding(FAppStyle::GetMargin("StandardDialog.ContentPadding"))
+			.ButtonStyle(&FAppStyle::GetWidgetStyle<FButtonStyle>("PrimaryButton"))
 			.IsEnabled(this, &SSourceControlSubmitWidget::IsSubmitEnabled)
 			.Text( NSLOCTEXT("SourceControl.SubmitPanel", "OKButton", "Submit") )
 			.OnClicked(this, &SSourceControlSubmitWidget::SubmitClicked)
@@ -688,15 +721,19 @@ void SSourceControlSubmitWidget::OnRevert()
 		return;
 	}
 
-	auto RemoveItemsFromListView = [this](TArray<FString>& ItemsToRemove)
+	auto RemoveItemsFromListView = [this](const TSet<FString>& ItemsToRemove)
 	{
 		ListViewItems.RemoveAll([&ItemsToRemove](const FChangelistTreeItemPtr& ListViewItem) -> bool
 			{
-				return ItemsToRemove.ContainsByPredicate([&ListViewItem](const FString& ItemToRemove) -> bool
-					{
-						return ItemToRemove == GetFileItem(ListViewItem)->GetFileName().ToString();
-					}
-				);
+				const FString FilePath = GetFileItem(ListViewItem)->GetFileName().ToString();
+				return ItemsToRemove.Contains(FilePath);
+			}
+		);
+
+		CheckedOutByOther.RemoveAll([&ItemsToRemove](const FSourceControlStateRef& StateItem) -> bool
+			{
+				const FString& FilePath = StateItem->GetFilename();
+				return ItemsToRemove.Contains(FilePath);
 			}
 		);
 	};
@@ -717,21 +754,16 @@ void SSourceControlSubmitWidget::OnRevert()
 	}
 
 	{
-		FBookmarkScoped BookmarkScoped;
-		FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "RevertAll", "Reverting change(s)..."));
-		SlowTaskScoped.MakeDialog();
-		SlowTaskScoped.EnterProgressFrame(1.f);
-
 		bool bAnyReverted = false;
 		if (PackagesToRevert.Num() > 0)
 		{
 			bAnyReverted = SourceControlHelpers::RevertAndReloadPackages(PackagesToRevert, /*bRevertAll=*/false, /*bReloadWorld=*/true);
-			RemoveItemsFromListView(PackagesToRevert);
+			RemoveItemsFromListView(TSet<FString>(PackagesToRevert));
 		}
 		if (FilesToRevert.Num() > 0)
 		{
 			bAnyReverted |= SourceControlHelpers::RevertFiles(FilesToRevert);
-			RemoveItemsFromListView(FilesToRevert);
+			RemoveItemsFromListView(TSet<FString>(FilesToRevert));
 		}
 		
 		if (bAnyReverted)
@@ -767,6 +799,23 @@ void SSourceControlSubmitWidget::Tick(const FGeometry& AllottedGeometry, const d
 	ISourceControlModule::Get().Tick();
 
 	FTSTicker::GetCoreTicker().Tick(InDeltaTime);
+
+	// The user can release locks in-widget, so need to check for lock status changes.
+	if (CheckedOutByOther.Num() > 0)
+	{
+		for (int32 Index = 0; Index < CheckedOutByOther.Num(); /* */)
+		{
+			const FSourceControlStateRef& State = CheckedOutByOther[Index];
+			if (State->IsCheckedOutOther() && !State->CanCheckout())
+			{
+				++Index;
+			}
+			else
+			{
+				CheckedOutByOther.RemoveAtSwap(Index);
+			}
+		}
+	}
 }
 
 ECheckBoxState SSourceControlSubmitWidget::GetToggleSelectedState() const
@@ -870,7 +919,7 @@ FReply SSourceControlSubmitWidget::SaveAndCloseClicked()
 
 bool SSourceControlSubmitWidget::IsSubmitEnabled() const
 {
-	return bAllowSubmit && !ChangeListDescriptionTextCtrl->GetText().IsEmpty() && ListViewItems.Num() > 0;
+	return bAllowSubmit && !ChangeListDescriptionTextCtrl->GetText().ToString().TrimStartAndEnd().IsEmpty() && ListViewItems.Num() > 0 && CheckedOutByOther.Num() == 0;
 }
 
 
@@ -878,6 +927,29 @@ EVisibility SSourceControlSubmitWidget::IsWarningPanelVisible() const
 {
 	return IsSubmitEnabled() ? EVisibility::Collapsed : EVisibility::Visible;
 }
+
+bool SSourceControlSubmitWidget::IsValidationWarningVisible() const
+{
+	const bool bValidationWarningVisible = !bAllowSubmit;
+	return bValidationWarningVisible;
+}
+
+bool SSourceControlSubmitWidget::IsCheckoutWarningVisible() const
+{
+	const bool bValidationWarningVisible = IsValidationWarningVisible();
+	const bool bCheckoutWarningVisible = CheckedOutByOther.Num() > 0;
+	return bCheckoutWarningVisible && !bValidationWarningVisible;
+}
+
+bool SSourceControlSubmitWidget::IsDescriptionWarningVisible() const
+{
+	const bool bValidationWarningVisible = IsValidationWarningVisible();
+	const bool bCheckoutWarningVisible = IsCheckoutWarningVisible();
+	const bool bDescriptionWarningVisible = ChangeListDescriptionTextCtrl->GetText().ToString().TrimStartAndEnd().IsEmpty();
+	return bDescriptionWarningVisible && !bValidationWarningVisible && !bCheckoutWarningVisible;
+}
+
+
 
 
 void SSourceControlSubmitWidget::OnCheckStateChanged_KeepCheckedOut(ECheckBoxState InState)

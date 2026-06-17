@@ -308,57 +308,6 @@ namespace UE::MLDeformer
 
 	void FMLDeformerMorphModelEditorModel::CalcMorphTargetNormals(
 		int32 LOD,
-		USkeletalMesh* SkelMesh,
-		int32 MorphTargetIndex,
-		TArrayView<const FVector3f> Deltas,
-		TArrayView<const FVector3f> BaseVertexPositions,
-		TArrayView<FVector3f> BaseNormals,
-		TArray<FVector3f>& OutDeltaNormals)
-	{
-		FSkeletalMeshRenderData* RenderData = SkelMesh->GetResourceForRendering();
-		check(RenderData);
-		check(!RenderData->LODRenderData.IsEmpty());
-		const FColorVertexBuffer& ColorBuffer = RenderData->LODRenderData[LOD].StaticVertexBuffers.ColorVertexBuffer;
-		const TArray<int32>& VertexMap = Model->GetVertexMap();
-		const TArray<float> GlobalMaskWeights = CalcGlobalMaskWeights(VertexMap, ColorBuffer, EMLDeformerMaskChannel::Disabled, false);
-
-		CalcMorphTargetNormals(
-			LOD,
-			SkelMesh,
-			MorphTargetIndex,
-			Deltas,
-			BaseVertexPositions,
-			BaseNormals,
-			TArray<int32>(),
-			ColorBuffer,
-			EMLDeformerMaskChannel::Disabled,
-			false,
-			GlobalMaskWeights,
-			OutDeltaNormals);
-	}
-
-	void FMLDeformerMorphModelEditorModel::CalcMorphTargetNormals(
-		int32 LOD,
-		const USkeletalMesh* SkelMesh,
-		int32 MorphTargetIndex,
-		const TArrayView<const FVector3f> Deltas,
-		const TArrayView<const FVector3f> BaseVertexPositions,
-		const TArrayView<const FVector3f> BaseNormals,
-		const TArrayView<const int32> ImportedVertexToRenderVertexMapping,
-		const FColorVertexBuffer& ColorBuffer,
-		EMLDeformerMaskChannel MaskChannel,
-		bool bInvertGlobalMaskChannel,
-		TArray<FVector3f>& OutDeltaNormals)
-	{
-		const TArray<int32>& VertexMap = Model->GetVertexMap();
-		TArray<float> GlobalMaskWeights = CalcGlobalMaskWeights(VertexMap, ColorBuffer, MaskChannel, bInvertGlobalMaskChannel);
-
-		CalcMorphTargetNormals(LOD, SkelMesh, MorphTargetIndex, Deltas, BaseVertexPositions, BaseNormals, 
-			ImportedVertexToRenderVertexMapping, ColorBuffer, MaskChannel, bInvertGlobalMaskChannel, GlobalMaskWeights, OutDeltaNormals);
-	}
-
-	void FMLDeformerMorphModelEditorModel::CalcMorphTargetNormals(
-		int32 LOD,
 		const USkeletalMesh* SkelMesh,
 		int32 MorphTargetIndex,
 		const TArrayView<const FVector3f> Deltas,
@@ -505,36 +454,6 @@ namespace UE::MLDeformer
 		return MoveTemp(OutWeights);
 	}
 
-	float FMLDeformerMorphModelEditorModel::CalcGlobalMaskWeight(int32 RenderVertexIndex, const FColorVertexBuffer& ColorBuffer, EMLDeformerMaskChannel MaskChannel, bool bInvertMaskChannel) const
-	{
-		float VertexWeight = 1.0f;
-		if (ColorBuffer.GetNumVertices() != 0 && MaskChannel != EMLDeformerMaskChannel::Disabled && RenderVertexIndex != INDEX_NONE)
-		{
-			const FLinearColor VertexColor = ColorBuffer.VertexColor(RenderVertexIndex);
-			switch (MaskChannel)
-			{
-				case EMLDeformerMaskChannel::VertexColorRed:	{ VertexWeight = VertexColor.R; break; }
-				case EMLDeformerMaskChannel::VertexColorGreen:	{ VertexWeight = VertexColor.G; break; }
-				case EMLDeformerMaskChannel::VertexColorBlue:	{ VertexWeight = VertexColor.B; break; }
-				case EMLDeformerMaskChannel::VertexColorAlpha:	{ VertexWeight = VertexColor.A; break; }
-				case EMLDeformerMaskChannel::VertexAttribute:
-				{ 
-					VertexWeight = 1.0f;
-					break; 
-				}
-				default: 
-					checkf(false, TEXT("Unexpected mask channel value."));
-					break;
-			};
-
-			if (bInvertMaskChannel)
-			{
-				VertexWeight = FMath::Clamp<float>(1.0f - VertexWeight, 0.0f, 1.0f);
-			}
-		}
-		return VertexWeight;
-	}
-
 	void FMLDeformerMorphModelEditorModel::CreateMorphTargets(
 		TArray<UMorphTarget*>& OutMorphTargets, 
 		const TArray<FVector3f>& Deltas, 
@@ -607,7 +526,7 @@ namespace UE::MLDeformer
 		const TArray<float> GlobalMaskWeights = CalcGlobalMaskWeights(VertexMap, ColorBuffer, MaskChannel, bInvertMaskChannel);
 
 		// Initialize an engine morph target for each model morph target.
-		UE_LOG(LogMLDeformer, Display, TEXT("Initializing %d engine morph targets of %d vertices each"), NumMorphTargets, Deltas.Num() / NumMorphTargets);
+		UE_LOGF(LogMLDeformer, Display, "Initializing %d engine morph targets of %d vertices each", NumMorphTargets, Deltas.Num() / NumMorphTargets);
 
 		for (int32 MorphTargetIndex = 0; MorphTargetIndex < NumMorphTargets; ++MorphTargetIndex)
 		{
@@ -953,7 +872,7 @@ namespace UE::MLDeformer
 		} // For each LOD to generate.
 
 		const double TotalTime = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogMLDeformer, Display, TEXT("Finished Morph Target LOD generation in %.2f seconds"), TotalTime);
+		UE_LOGF(LogMLDeformer, Display, "Finished Morph Target LOD generation in %.2f seconds", TotalTime);
 	}
 
 	void FMLDeformerMorphModelEditorModel::Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI)
@@ -995,7 +914,7 @@ namespace UE::MLDeformer
 				}
 				else
 				{
-					UE_LOG(LogMLDeformer, Warning, TEXT("Mask contains a bone named '%s', which cannot be found in the ref skeleton of skeletal mesh '%s'."),
+					UE_LOGF(LogMLDeformer, Warning, "Mask contains a bone named '%ls', which cannot be found in the ref skeleton of skeletal mesh '%ls'.",
 						*MaskBoneName.ToString(),
 						*SkeletalMesh->GetName());
 				}
@@ -1019,13 +938,13 @@ namespace UE::MLDeformer
 				}
 				else
 				{
-					UE_LOG(LogMLDeformer, Warning, TEXT("Mask references a vertex attribute '%s' which doesn't exist on skeletal mesh %s."), *VertexAttributeName.ToString(), *SkeletalMesh->GetName());
+					UE_LOGF(LogMLDeformer, Warning, "Mask references a vertex attribute '%ls' which doesn't exist on skeletal mesh %ls.", *VertexAttributeName.ToString(), *SkeletalMesh->GetName());
 					FillMaskValues(ItemMaskBuffer, 1.0f);
 				}
 			}
 			else
 			{
-				UE_LOG(LogMLDeformer, Warning, TEXT("Mask is set to use a vertex attribute, but none is specified."));
+				UE_LOGF(LogMLDeformer, Warning, "Mask is set to use a vertex attribute, but none is specified.");
 				FillMaskValues(ItemMaskBuffer, 1.0f);
 			}
 		}
@@ -1125,19 +1044,6 @@ namespace UE::MLDeformer
 		});		
 	}
 
-	void FMLDeformerMorphModelEditorModel::AddRequiredBones(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, const TArray<int32>& VirtualParentTable, TArray<int32>& OutBonesAdded)
-	{
-		// Add all bones virtually parented to this bone to the mask if we haven't already.
-		for (int32 Index = 0; Index < VirtualParentTable.Num(); ++Index)
-		{
-			const int32 VirtualParent = VirtualParentTable[Index];
-			if (VirtualParent == SkeletonBoneIndex && !OutBonesAdded.Contains(Index))
-			{
-				OutBonesAdded.Add(Index);
-			}
-		}
-	}
-
 	void FMLDeformerMorphModelEditorModel::RecursiveAddBoneToMaskUpwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth)
 	{
 		if (CurHierarchyDepth > MaxHierarchyDepth)
@@ -1157,11 +1063,6 @@ namespace UE::MLDeformer
 		{
 			RecursiveAddBoneToMaskUpwards(RefSkel, ParentSkeletonBoneIndex, MaxHierarchyDepth, OutBonesAdded, CurHierarchyDepth + 1);
 		}
-	}
-
-	void FMLDeformerMorphModelEditorModel::RecursiveAddBoneToMaskUpwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, const TArray<int32>& VirtualParentTable, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth)
-	{
-		RecursiveAddBoneToMaskUpwards(RefSkel, SkeletonBoneIndex, MaxHierarchyDepth, OutBonesAdded, CurHierarchyDepth);
 	}
 
 	void FMLDeformerMorphModelEditorModel::RecursiveAddBoneToMaskDownwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth)
@@ -1187,49 +1088,6 @@ namespace UE::MLDeformer
 		{
 			RecursiveAddBoneToMaskDownwards(RefSkel, ChildIndex, MaxHierarchyDepth, OutBonesAdded, CurHierarchyDepth + 1);
 		}
-	}
-
-	void FMLDeformerMorphModelEditorModel::RecursiveAddBoneToMaskDownwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, const TArray<int32>& VirtualParentTable, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth)
-	{
-		RecursiveAddBoneToMaskDownwards(RefSkel, SkeletonBoneIndex, MaxHierarchyDepth, OutBonesAdded, CurHierarchyDepth);
-	}
-
-	int32 FMLDeformerMorphModelEditorModel::FindVirtualParentIndex(const FReferenceSkeleton& RefSkel, int32 BoneIndex, const TArray<FName>& IncludedBoneNames) const
-	{
-		int32 CurBoneIndex = BoneIndex;
-		while (CurBoneIndex != INDEX_NONE)
-		{
-			const int32 ParentIndex = RefSkel.GetParentIndex(CurBoneIndex);
-			if (ParentIndex == INDEX_NONE)
-			{
-				break;
-			}
-
-			const FName ParentName = RefSkel.GetBoneName(ParentIndex);
-			if (IncludedBoneNames.Contains(ParentName))
-			{
-				return ParentIndex;
-			}
-
-			CurBoneIndex = ParentIndex;
-		}
-
-		return BoneIndex;
-	}
-
-	TArray<int32> FMLDeformerMorphModelEditorModel::BuildVirtualParentTable(const FReferenceSkeleton& RefSkel, const TArray<FName>& IncludedBoneNames) const
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-		TArray<int32> VirtualParentTable;
-		VirtualParentTable.SetNumUninitialized(RefSkel.GetNum());
-		for (int32 BoneIndex = 0; BoneIndex < RefSkel.GetNum(); ++BoneIndex)
-		{
-			VirtualParentTable[BoneIndex] = FindVirtualParentIndex(RefSkel, BoneIndex, IncludedBoneNames);
-		}
-		return MoveTemp(VirtualParentTable);
-
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void FMLDeformerMorphModelEditorModel::OnObjectModified(UObject* Object)

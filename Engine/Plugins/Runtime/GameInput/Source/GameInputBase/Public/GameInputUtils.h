@@ -2,6 +2,10 @@
 
 #pragma once
 
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+class FGameInputHapticEndpointFactory;
+#endif
+
 #if GAME_INPUT_SUPPORT
 
 #include "Containers/UnrealString.h"
@@ -11,6 +15,23 @@
 
 namespace UE::GameInput
 {
+	/**
+	 * @return True if there is a valid version of Game Input currently available
+	 */
+	GAMEINPUTBASE_API bool HasValidVersionOfGameInput();
+	
+	/**
+	* Returns a string which represents the version of Game Input that is installed on this machine.
+	* "Unknown" will be used if no valid version is found. 
+	*/
+	GAMEINPUTBASE_API FString GetInstalledGameInputVersionInfoString();
+	
+	/**
+	* Returns a string which represents the min required version of Game Input needed to run the engine. 
+	* "Unknown" will be used if no valid version is found.
+	*/
+	GAMEINPUTBASE_API FString GetMinVersionOfGameInputRedistString();
+	
 	GAMEINPUTBASE_API FString LexToString(IGameInputDevice* Device);
 	
 	GAMEINPUTBASE_API FString LexToString(GameInputDeviceStatus DeviceStatus);
@@ -18,6 +39,12 @@ namespace UE::GameInput
 	GAMEINPUTBASE_API FString LexToString(GameInputKind InputKind);
 
 	GAMEINPUTBASE_API FString LexToString(GameInputSwitchPosition SwitchPos);
+
+#if UE_GAMEINPUT_SUPPORTS_SENSORS
+	GAMEINPUTBASE_API FString LexToString(GameInputSensorsKind SensorKind);
+
+	GAMEINPUTBASE_API FString LexToString(GameInputSensorAccuracy SensorKind);
+#endif	// #if UE_GAMEINPUT_SUPPORTS_SENSORS
 
 	GAMEINPUTBASE_API FString LexToString(const APP_LOCAL_DEVICE_ID& DeviceId);
 
@@ -43,6 +70,22 @@ namespace UE::GameInput
 	GAMEINPUTBASE_API const TArray<FGamepadKeyNames::Type>* SwitchPositionToUnrealName(const GameInputSwitchPosition ButtonMask);
 
 	GAMEINPUTBASE_API const GameInputDeviceInfo* GetDeviceInfo(IGameInputDevice* Device);
+
+	GAMEINPUTBASE_API APP_LOCAL_DEVICE_ID GetDeviceAppLocalDeviceId(IGameInputDevice* Device);
+
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	/** Returns the haptic endpoint factory, or null if haptic support is disabled or GameInput is not the preferred input device. */
+	GAMEINPUTBASE_API ::FGameInputHapticEndpointFactory* GetHapticEndpointFactory();
+#endif
+
+	/** The FName which should be used to construct FInputDeviceScope's for game input devices. */
+	GAMEINPUTBASE_API FName GetDeviceScopeClassName();
+
+	/** 
+	* Returns the string hardware device identifier for the given input event params that can be used
+	* to create an FInputDeviceScope
+	*/
+	GAMEINPUTBASE_API FStringView GetHardwareDeviceIdentifierName(IGameInputDevice* Device);
 	
 	// Button flags assigned by GameInput
 	enum { GamingInputButtonMask = 0x3FFF };
@@ -67,6 +110,7 @@ namespace UE::GameInput
 	static constexpr float GamepadLeftStickDeadzone = (7849.0f / 32768.0f);
 	static constexpr float GamepadRightStickDeadzone = (8689.0f / 32768.0f);
 	static constexpr float GamepadTriggerDeadzone = (30.0f / 255.0f);
+	static constexpr float SensorMagneticNorthDeadzone = (30.0f / 255.0f);
 
 	static constexpr float InitialRepeatDelay = (0.2f);
 	static constexpr float SubsequentRepeatDelay = (0.1f);

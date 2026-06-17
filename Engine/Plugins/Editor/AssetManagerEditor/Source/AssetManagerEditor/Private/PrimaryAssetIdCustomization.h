@@ -30,7 +30,9 @@ private:
 	void OnBrowseTo();
 	void OnClear();
 	void OnUseSelected();
+	FText GetAssetNameText() const;
 	FText GetDisplayText() const;
+	FText GetFormattedAssetDisplayText() const;
 	FPrimaryAssetId GetCurrentPrimaryAssetId() const;
 	void UpdateThumbnail();
 	void OnOpenAssetEditor();

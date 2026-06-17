@@ -3,7 +3,7 @@
 #include "MuT/ASTOpImagePlainColor.h"
 
 #include "Containers/Map.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "MuT/ASTOpConditional.h"
@@ -46,15 +46,16 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImagePlainColor::Hash() const
+	uint32 ASTOpImagePlainColor::Hash() const
 	{
-		uint64 res = std::hash<EOpType>()(GetOpType());
-		hash_combine(res, Color.child().get());
-		hash_combine(res, Size[0]);
-		hash_combine(res, Size[1]);
-		hash_combine(res, Format);
-		hash_combine(res, LODs);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Color));
+		Result = HashCombineFast(Result, GetTypeHash(Size));
+		Result = HashCombineFast(Result, GetTypeHash(Format));
+		Result = HashCombineFast(Result, GetTypeHash(LODs));
+
+		return Result;
 	}
 
 
@@ -78,14 +79,14 @@ namespace UE::Mutable::Private
 	void ASTOpImagePlainColor::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImagePlainColorArgs Args;
+			FOperation::ImagePlainColorArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Color)
 			{
-				Args.Color = Color->linkedAddress;
+				Args.Color = Color->LinkedAddress;
 			}
 
 			Args.Format = Format;
@@ -93,8 +94,9 @@ namespace UE::Mutable::Private
 			Args.Size[1] = Size[1];
 			Args.LODs = LODs;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
@@ -130,10 +132,7 @@ namespace UE::Mutable::Private
 		check(Result.m_format != EImageFormat::None);
 
 		// Cache the result
-		if (Context)
-		{
-			Context->m_results.Add(this, Result);
-		}
+		Context->m_results.Add(this, Result);
 
 		return Result;
 	}
@@ -157,14 +156,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImagePlainColor::IsImagePlainConstant(FVector4f& OutColour) const
+	bool ASTOpImagePlainColor::IsImagePlainConstant(FVector4f& OutColor) const
 	{
 		bool bResult = true;
-		OutColour = FVector4f( 0, 0, 0, 1 );
+		OutColor = FVector4f( 0, 0, 0, 1 );
 
 		if (Color)
 		{
-			bResult = Color->IsColourConstant(OutColour);
+			bResult = Color->IsColorConstant(OutColor);
 		}
 
 		return bResult;

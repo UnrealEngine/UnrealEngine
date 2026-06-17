@@ -3,13 +3,18 @@
 using System.Text.Json;
 using EpicGames.Core;
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.TestData;
 using EpicGames.Horde.Streams;
+using EpicGames.Horde.Users;
+using HordeServer.Auditing;
 using HordeServer.Streams;
+using HordeServer.Users;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
@@ -34,6 +39,8 @@ namespace HordeServer.Jobs.TestData
 		/// </summary>
 		private readonly ITestDataCollection _testDataCollection;
 
+		private readonly IUserCollection _userCollection;
+
 		readonly TestDataService _testDataService;
 
 		readonly IOptionsSnapshot<BuildConfig> _buildConfig;
@@ -41,12 +48,13 @@ namespace HordeServer.Jobs.TestData
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public TestDataController(TestDataService testDataService, JobService jobService, ITestDataCollection testDataCollection, IOptionsSnapshot<BuildConfig> buildConfig)
+		public TestDataController(TestDataService testDataService, JobService jobService, ITestDataCollection testDataCollection, IOptionsSnapshot<BuildConfig> buildConfig, IUserCollection userCollection)
 		{
 			_jobService = jobService;
 			_testDataCollection = testDataCollection;
 			_testDataService = testDataService;
 			_buildConfig = buildConfig;
+			_userCollection = userCollection;
 		}
 
 		/// <summary>
@@ -535,11 +543,12 @@ namespace HordeServer.Jobs.TestData
 		/// Get stream test data for the provided ids
 		/// </summary>
 		/// <param name="request"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		[HttpPost]
 		[Route("/api/v3/testdata/streams")]
 		[ProducesResponseType(typeof(List<GetTestSessionStreamResponse>), 200)]
-		public async Task<ActionResult<List<GetTestSessionStreamResponse>>> GetTestStreamsV2Async([FromBody] GetStreamTestsRequest request)
+		public async Task<ActionResult<List<GetTestSessionStreamResponse>>> GetTestStreamsV2Async([FromBody] GetStreamTestsRequest request, CancellationToken cancellationToken = default)
 		{
 			StreamId[] streamIdValues = request.StreamIds.Select(x => new StreamId(x)).ToArray();
 
@@ -560,7 +569,7 @@ namespace HordeServer.Jobs.TestData
 				return responses;
 			}
 
-			IReadOnlyList<ITestSessionStream> streams = await _testDataService.FindTestSessionStreamsV2Async(queryStreams.ToArray());
+			IReadOnlyList<ITestSessionStream> streams = await _testDataService.FindTestSessionStreamsV2Async(queryStreams.ToArray(), cancellationToken);
 
 			// flatten requested streams to single service queries		
 			HashSet<TestId> testIds = new HashSet<TestId>();
@@ -577,21 +586,21 @@ namespace HordeServer.Jobs.TestData
 			IReadOnlyList<ITestNameRef> tests = new List<ITestNameRef>();
 			if (testIds.Count > 0)
 			{
-				tests = await _testDataService.FindTestNameRefsV2Async(testIds.ToArray());
+				tests = await _testDataService.FindTestNameRefsV2Async(testIds.ToArray(), null, cancellationToken);
 			}
 
 			// Gather all relevant metadata
 			IReadOnlyList<ITestMetaRef> metadata = new List<ITestMetaRef>();
 			if (metaIds.Count > 0)
 			{
-				metadata = await _testDataService.FindTestMetaV2Async(metaIds.ToArray());
+				metadata = await _testDataService.FindTestMetaV2Async(metaIds.ToArray(), null, cancellationToken);
 			}
 
 			// Gather all relevant tags
 			IReadOnlyList<ITestTagRef> tags = new List<ITestTagRef>();
 			if (tagIds.Count > 0)
 			{
-				tags = await _testDataService.FindTestTagsV2Async(tagIds.ToArray());
+				tags = await _testDataService.FindTestTagsV2Async(tagIds.ToArray(), null, cancellationToken);
 			}
 
 			// generate individual stream responses
@@ -608,7 +617,11 @@ namespace HordeServer.Jobs.TestData
 					{
 						Id = test.Id.ToString(),
 						Name = test.Name,
-						Key = test.Key
+						Key = test.Key,
+						Team = test.Team,
+						Harness = test.Harness,
+						Profile =  test.Profile
+						// we purposefully skip Intent has it is not going to be a search-able field for now
 					}).ToList(),
 					TestMetadata = filteredMetadata.Select(meta => new GetTestMetadataResponse
 					{
@@ -630,21 +643,26 @@ namespace HordeServer.Jobs.TestData
 		/// Get test names from provided ids
 		/// </summary>
 		/// <param name="request"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		[HttpPost]
 		[Route("/api/v3/testdata/tests")]
 		[ProducesResponseType(typeof(List<GetTestNameResponse>), 200)]
-		public async Task<ActionResult<List<GetTestNameResponse>>> GetTestNameRefV2Async([FromBody] GetTestsRequest request)
+		public async Task<ActionResult<List<GetTestNameResponse>>> GetTestNameRefV2Async([FromBody] GetTestsRequest request, CancellationToken cancellationToken = default)
 		{
 			HashSet<string> testIds = new HashSet<string>(request.TestIds);
 
-			IReadOnlyList<ITestNameRef> testValues = await _testDataService.FindTestNameRefsV2Async(testIds.Select(x => TestId.Parse(x)).ToArray());
+			IReadOnlyList<ITestNameRef> testValues = await _testDataService.FindTestNameRefsV2Async(testIds.Select(x => TestId.Parse(x)).ToArray(), null, cancellationToken);
 
 			return testValues.Select(x => new GetTestNameResponse
 			{
 				Id = x.Id.ToString(),
 				Name = x.Name,
-				Key = x.Key
+				Key = x.Key,
+				Team = x.Team,
+				Intent = x.Intent,
+				Harness = x.Harness,
+				Profile = x.Profile,
 			}).ToList();
 		}
 
@@ -652,15 +670,16 @@ namespace HordeServer.Jobs.TestData
 		/// Get test metadata from provided ids
 		/// </summary>
 		/// <param name="request"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		[HttpPost]
 		[Route("/api/v3/testdata/metadata")]
 		[ProducesResponseType(typeof(List<GetTestMetadataResponse>), 200)]
-		public async Task<ActionResult<List<GetTestMetadataResponse>>> GetTestMetadataV2Async([FromBody] GetMetadataRequest request)
+		public async Task<ActionResult<List<GetTestMetadataResponse>>> GetTestMetadataV2Async([FromBody] GetMetadataRequest request, CancellationToken cancellationToken = default)
 		{
 			TestMetaId[]? metaIds = request.MetadataIds?.Select(x => TestMetaId.Parse(x)).ToHashSet().ToArray();
 
-			IReadOnlyList<ITestMetaRef> metadataValues = await _testDataService.FindTestMetaV2Async(metaIds, request.Entries);
+			IReadOnlyList<ITestMetaRef> metadataValues = await _testDataService.FindTestMetaV2Async(metaIds, request.Entries, cancellationToken);
 
 			return metadataValues.Select(x => new GetTestMetadataResponse
 			{
@@ -673,15 +692,16 @@ namespace HordeServer.Jobs.TestData
 		/// Get test tags from provided ids
 		/// </summary>
 		/// <param name="request"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		[HttpPost]
 		[Route("/api/v3/testdata/tags")]
 		[ProducesResponseType(typeof(List<GetTestTagResponse>), 200)]
-		public async Task<ActionResult<List<GetTestTagResponse>>> GetTestTagRefV2Async([FromBody] GetTestTagRequest request)
+		public async Task<ActionResult<List<GetTestTagResponse>>> GetTestTagRefV2Async([FromBody] GetTestTagRequest request, CancellationToken cancellationToken = default)
 		{
 			TestTagId[]? tagIds = request.TagIds?.Select(x => TestTagId.Parse(x)).ToHashSet().ToArray();
 
-			IReadOnlyList<ITestTagRef> testValues = await _testDataService.FindTestTagsV2Async(tagIds, request.TagNames?.ToArray());
+			IReadOnlyList<ITestTagRef> testValues = await _testDataService.FindTestTagsV2Async(tagIds, request.TagNames?.ToArray(), cancellationToken);
 
 			return testValues.Select(x => new GetTestTagResponse
 			{
@@ -691,19 +711,54 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <summary>
+		/// Get test recipes from provided ids
+		/// </summary>
+		/// <param name="request"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		[HttpPost]
+		[Route("/api/v3/testdata/recipes")]
+		[ProducesResponseType(typeof(List<GetTestRecipeResponse>), 200)]
+		public async Task<ActionResult<List<GetTestRecipeResponse>>> GetTestRecipeRefV2Async([FromBody] GetTestRecipesRequest request, CancellationToken cancellationToken = default)
+		{
+			TestRecipeId[]? recipeIds = request.RecipeIds?.Select(x => TestRecipeId.Parse(x)).ToHashSet().ToArray();
+			TestId[]? testIds = request.TestIds?.Select(x => TestId.Parse(x)).ToHashSet().ToArray();
+			StreamId[]? streamIds = request.StreamIds?.Select(x => new StreamId(x)).ToHashSet().ToArray();
+
+			IReadOnlyList<ITestRecipeRef> testValues = await _testDataService.FindTestRecipesV2Async(recipeIds, testIds, streamIds, cancellationToken);
+
+			return testValues.Where(
+				x => _buildConfig.Value.TryGetStream(x.StreamId, out StreamConfig? streamConfig) && streamConfig.Authorize(JobAclAction.ViewJob, User)
+			).Select(x => new GetTestRecipeResponse
+			{
+				Id = x.Id.ToString(),
+				NameRef = x.NameRef.ToString(),
+				StreamId = x.StreamId.ToString(),
+				JobTemplateId = x.JobTemplateId.ToString(),
+				JobStep = x.JobStep,
+				NodeClass = x.NodeClass,
+				Version = x.Version,
+				TimeoutMinutes = x.TimeoutMinutes,
+				WorkflowId = x.WorkflowId?.ToString(),
+				Params = x.Params?.ToDictionary(i => i.Key, i => i.Value)
+			}).ToList();
+		}
+
+		/// <summary>
 		/// Get test phases from provide test keys and refs
 		/// </summary>
 		/// <param name="request"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		[HttpPost]
 		[Route("/api/v3/testdata/phases")]
 		[ProducesResponseType(typeof(List<GetTestPhaseResponse>), 200)]
-		public async Task<ActionResult<List<GetTestPhaseResponse>>> GetTestPhaseRefFromTestV2Async([FromBody] GetTestPhasesRequest request)
+		public async Task<ActionResult<List<GetTestPhaseResponse>>> GetTestPhaseRefFromTestV2Async([FromBody] GetTestPhasesRequest request, CancellationToken cancellationToken = default)
 		{
 			string[]? testKeys = request.TestKeys?.ToHashSet().ToArray();
 			TestId[]? testIds = request.TestIds?.Select(x => TestId.Parse(x)).ToHashSet().ToArray();
-			IReadOnlyList<ITestNameRef> testNameRefs = await _testDataService.FindTestNameRefsV2Async(testIds, testKeys);
-			IReadOnlyList<ITestPhaseRef> phaseValues = await _testDataService.FindTestPhasesV2Async(testNameRefs.Select(t => t.Id).ToArray());
+			IReadOnlyList<ITestNameRef> testNameRefs = await _testDataService.FindTestNameRefsV2Async(testIds, testKeys, cancellationToken);
+			IReadOnlyList<ITestPhaseRef> phaseValues = await _testDataService.FindTestPhasesV2Async(testNameRefs.Select(t => t.Id).ToArray(), null, cancellationToken);
 
 			List<GetTestPhaseResponse> response = new List<GetTestPhaseResponse>();
 
@@ -735,6 +790,7 @@ namespace HordeServer.Jobs.TestData
 		/// <param name="maxCreateTime"></param>
 		/// <param name="minChange"></param>
 		/// <param name="maxChange"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		[HttpPost]
 		[Route("/api/v3/testdata/session/tests")]
@@ -744,7 +800,8 @@ namespace HordeServer.Jobs.TestData
 			[FromQuery] DateTimeOffset? minCreateTime = null,
 			[FromQuery] DateTimeOffset? maxCreateTime = null,
 			[FromQuery] CommitId? minChange = null,
-			[FromQuery] CommitId? maxChange = null)
+			[FromQuery] CommitId? maxChange = null,
+			CancellationToken cancellationToken = default)
 		{
 			StreamId[] streamIdValues = request.StreamIds.Select(x => new StreamId(x)).ToArray();
 
@@ -768,7 +825,7 @@ namespace HordeServer.Jobs.TestData
 			TestMetaId[]? queryMetaIds = request.MetaIds?.Select(x => TestMetaId.Parse(x)).ToArray();
 			TestId[]? queryTestIds = request.TestIds?.Select(x => TestId.Parse(x)).ToArray();
 
-			IReadOnlyList<ITestSession> sessions = await _testDataService.FindTestSessionsV2Async(queryStreams.ToArray(), queryTestIds, queryMetaIds, minCreateTime?.UtcDateTime, maxCreateTime?.UtcDateTime, minChange, maxChange);
+			IReadOnlyList<ITestSession> sessions = await _testDataService.FindTestSessionsV2Async(queryStreams.ToArray(), queryTestIds, queryMetaIds, minCreateTime?.UtcDateTime, maxCreateTime?.UtcDateTime, minChange, maxChange, cancellationToken);
 			foreach (ITestSession testData in sessions)
 			{
 				responses.Add(new GetTestSessionResponse
@@ -783,13 +840,20 @@ namespace HordeServer.Jobs.TestData
 					CommitOrder = testData.BuildCommitId.Order,
 					MetadataId = testData.Metadata.ToString(),
 					NameRef = testData.NameRef.ToString(),
+					RecipeId = testData.Recipe?.ToString(),
 					TestDataId = testData.TestDataId.ToString(),
 					TagIds = testData.Tags?.Select(t => t.ToString()).ToArray(),
 					Outcome = testData.Outcome,
 					PhasesTotalCount = testData.PhasesTotalCount,
 					PhasesSucceededCount = testData.PhasesSucceededCount,
 					PhasesUndefinedCount = testData.PhasesUndefinedCount,
-					PhasesFailedCount = testData.PhasesFailedCount
+					PhasesFailedCount = testData.PhasesFailedCount,
+					ErrorFingerprints = testData.ErrorFingerprints?.Select(
+						e => new GetErrorFingerprintResponse()
+						{
+							Key = e.Key,
+							Phases = e.Phases.ToList()
+						} ).ToList()
 				});
 			}
 
@@ -804,6 +868,7 @@ namespace HordeServer.Jobs.TestData
 		/// <param name="maxCreateTime"></param>
 		/// <param name="minChange"></param>
 		/// <param name="maxChange"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		[HttpPost]
 		[Route("/api/v3/testdata/session/phases")]
@@ -813,7 +878,8 @@ namespace HordeServer.Jobs.TestData
 			[FromQuery] DateTimeOffset? minCreateTime = null,
 			[FromQuery] DateTimeOffset? maxCreateTime = null,
 			[FromQuery] CommitId? minChange = null,
-			[FromQuery] CommitId? maxChange = null)
+			[FromQuery] CommitId? maxChange = null,
+			CancellationToken cancellationToken = default)
 		{
 			StreamId[] streamIdValues = request.StreamIds.Select(x => new StreamId(x)).ToArray();
 
@@ -836,7 +902,7 @@ namespace HordeServer.Jobs.TestData
 
 			TestPhaseId[] queryPhaseIds = request.PhaseIds.Select(x => TestPhaseId.Parse(x)).ToArray();
 
-			IReadOnlyList<ITestPhaseSession> sessions = await _testDataService.FindTestPhaseSessionsV2Async(queryStreams.ToArray(), queryPhaseIds, minCreateTime?.UtcDateTime, maxCreateTime?.UtcDateTime, minChange, maxChange);
+			IReadOnlyList<ITestPhaseSession> sessions = await _testDataService.FindTestPhaseSessionsV2Async(queryStreams.ToArray(), queryPhaseIds, minCreateTime?.UtcDateTime, maxCreateTime?.UtcDateTime, minChange, maxChange, cancellationToken);
 			foreach (ITestPhaseSession testData in sessions)
 			{
 				responses.Add(new GetTestPhaseSessionResponse
@@ -861,6 +927,261 @@ namespace HordeServer.Jobs.TestData
 			}
 
 			return responses;
+		}
+
+		/// <summary>
+		/// Post a test audit
+		/// </summary>
+		/// <param name="request"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		[HttpPost]
+		[Route("/api/v3/testdata/audit/post")]
+		[ProducesResponseType(typeof(GetTestAuditResponse), 200)]
+		public async Task<ActionResult<GetTestAuditResponse>> AddTestAuditV2Async([FromBody] AddTestAuditRequest request, CancellationToken cancellationToken = default)
+		{
+			UserId? userId = User.GetUserId();
+			if (userId is null)
+			{
+				return BadRequest("No user logged in.");
+			}
+
+			TestId testId;
+			if (request.TestId is null || request.TestId.Length == 0 || !TestId.TryParse(request.TestId, out testId))
+			{
+				return BadRequest("Invalid test id.");
+			}
+
+			ITestAudit? prevAudit = (await _testDataService.FindTestAuditsV2Async([testId], null, cancellationToken)).ToList().FirstOrDefault();
+
+			// add notification settings hidden from user
+			Dictionary<string, string>? notificationsHiddenFromUser = prevAudit?.Notifications?
+				.Where(n => _buildConfig.Value.TryGetStream(n.Stream, out StreamConfig? streamConfig) && !streamConfig.Authorize(JobAclAction.ViewJob, User))
+				.ToDictionary(n => n.Stream.ToString(), n => n.Workflow.ToString());
+			if (notificationsHiddenFromUser is not null && notificationsHiddenFromUser.Count > 0)
+			{
+				request.Notifications = request.Notifications is null? notificationsHiddenFromUser : request.Notifications.Concat(notificationsHiddenFromUser).ToLookup(n => n.Key, n => n.Value).ToDictionary(n => n.Key, n => n.Last());
+			}
+
+			// add audit entry
+			TestAuditOptions options = new TestAuditOptions()
+			{
+				LastAuditDate = request.LastAuditDate?.UtcDateTime,
+				IsUnderAudit = request.IsUnderAudit,
+				EnableSchedule = request.EnableSchedule ?? true,
+				Owner = request.Owner == null || request.Owner.Length == 0 || !UserId.TryParse(request.Owner, out _) ? null : UserId.Parse(request.Owner),
+				Customers = request.Customers?.Where(u => u.Length > 0 && UserId.TryParse(u, out _)).Select(u => UserId.Parse(u)).ToList(),
+				Notifications = request.Notifications?.Select(
+					n => new TestNotificationSettingsOptions()
+					{
+						Stream = new StreamId(n.Key),
+						Workflow = new WorkflowId(n.Value)
+					}).ToList(),
+				Team = request.Team,
+				Harness = request.Harness,
+				Intent = request.Intent,
+				Profile = request.Profile,
+				Notes = request.Notes
+			};
+
+			ITestAudit audit = await _testDataService.AddTestAuditAsync(userId!.Value, testId, options, cancellationToken);
+
+			// log changes
+			await LogAuditChangesAsync(userId!.Value, testId, options, prevAudit, cancellationToken);
+
+			return GetNewTestAutditResponse(audit);
+		}
+
+		private async Task LogAuditChangesAsync(UserId userId, TestId testId, TestAuditOptions options, ITestAudit? prevAudit, CancellationToken cancellationToken = default)
+		{
+			string userName = (await _userCollection.GetCachedUserAsync(userId, cancellationToken))?.Name ?? userId.ToString();
+			IAuditLogChannel<TestId> logger = _testDataService.GetTestAuditLogger(testId);
+
+			if (options.Team != prevAudit?.Team)
+			{
+				logger.LogInformation("Team changed to {Team} by {UserName}", options.Team ?? "none", userName);
+			}
+			if (options.Intent != prevAudit?.Intent)
+			{
+				logger.LogInformation("Intent changed to {Intent} by {UserName}", options.Intent ?? "none", userName);
+			}
+			if (options.Harness != prevAudit?.Harness)
+			{
+				logger.LogInformation("Harness changed to {Harness} by {UserName}", options.Harness ?? "none", userName);
+			}
+			if (options.Profile != prevAudit?.Profile)
+			{
+				logger.LogInformation("Profile changed to {Profile} by {UserName}", options.Profile ?? "none", userName);
+			}
+			if (options.EnableSchedule != prevAudit?.EnableSchedule)
+			{
+				logger.LogInformation("Enable Schedule changed to {EnableSchedule} by {UserName}", options.EnableSchedule, userName);
+			}
+			if (options.LastAuditDate != prevAudit?.LastAuditDate)
+			{
+				logger.LogInformation("Last Audit Date changed to {LastAuditDate} by {UserName}", options.LastAuditDate?.ToString() ?? "none", userName);
+			}
+			if (options.IsUnderAudit != prevAudit?.IsUnderAudit)
+			{
+				logger.LogInformation("Is Under Audit changed to {IsUnderAudit} by {UserName}", options.IsUnderAudit?.ToString() ?? "none", userName);
+			}
+			if (options.Owner != prevAudit?.Owner)
+			{
+				string ownerName = options.Owner is null ? "none" : (await _userCollection.GetCachedUserAsync(options.Owner.Value, cancellationToken))?.Name ?? options.Owner.Value.ToString();
+				logger.LogInformation("Owner changed to {Owner} by {UserName}", ownerName, userName);
+			}
+			if (options.Customers is null && prevAudit?.Customers is not null)
+			{
+				logger.LogInformation("Customers changed to {Customers} by {UserName}", "none", userName);
+			}
+			else if (options.Customers is not null && (prevAudit?.Customers is null || !options.Customers.SequenceEqual(prevAudit.Customers)))
+			{
+				IEnumerable<Task<IUser?>> tasks = options.Customers.Select(c => _userCollection.GetCachedUserAsync(c, cancellationToken).AsTask());
+				string[] customerNames = (await Task.WhenAll(tasks)).OfType<IUser>().Select(c => c.Name).ToArray();
+				logger.LogInformation("Customers changed to {Customers} by {UserName}", String.Join(", ", customerNames), userName);
+			}
+			if (options.Notifications is null && prevAudit?.Notifications is not null)
+			{
+				logger.LogInformation("Notifications changed to {Notifications} by {UserName}", "none", userName);
+			}
+			else if (options.Notifications is not null
+					&& (
+						prevAudit?.Notifications is null
+						|| options.Notifications.Any(n => !prevAudit.Notifications.Any(p => p.Stream == n.Stream && p.Workflow == n.Workflow))
+						|| prevAudit.Notifications.Any(n => !options.Notifications.Any(p => p.Stream == n.Stream && p.Workflow == n.Workflow))
+						))
+			{
+				string[] notifications = options.Notifications.Select(n => $"[{n.Stream}: {n.Workflow}]").ToArray();
+				logger.LogInformation("Notifications changed to {Notifications} by {UserName}", String.Join(", ", notifications), userName);
+			}
+			if (options.Notes != prevAudit?.Notes)
+			{
+				logger.LogInformation("Notes changed by {UserName} to:\n{Notes}", userName, options.Notes ?? "<none>");
+			}
+		}
+
+		/// <summary>
+		/// Get test audit history
+		/// </summary>
+		/// <param name="request"></param>
+		/// <param name="minCreateTime"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		[HttpPost]
+		[Route("/api/v3/testdata/audit/history")]
+		[ProducesResponseType(typeof(List<GetTestAuditResponse>), 200)]
+		public async Task<ActionResult<List<GetTestAuditResponse>>> GetTestAuditsV2Async(
+			[FromBody] GetTestAuditRequest request,
+			[FromQuery] DateTimeOffset? minCreateTime = null,
+			CancellationToken cancellationToken = default)
+		{
+			TestId[] testIds = request.TestIds.Select(x => TestId.Parse(x)).ToHashSet().ToArray();
+
+			IReadOnlyList<ITestAudit> audits = await _testDataService.FindTestAuditsV2Async(testIds, minCreateTime?.UtcDateTime, cancellationToken);
+
+			return audits.Select(a => GetNewTestAutditResponse(a)).ToList();
+		}
+
+		private GetTestAuditResponse GetNewTestAutditResponse(ITestAudit audit)
+		{
+			return new GetTestAuditResponse()
+			{
+				TestId = audit.TestId.ToString(),
+				EnableSchedule = audit.EnableSchedule,
+				UserId = audit.UserId.ToString(),
+				UserInputDate = audit.UserInputDate,
+				LastAuditDate = audit.LastAuditDate,
+				IsUnderAudit = audit.IsUnderAudit,
+				Owner = audit.Owner?.ToString(),
+				Customers = audit.Customers == null ? null : audit.Customers.Select(c => c.ToString()).ToList(),
+				Notifications = audit.Notifications?.Where(
+						n => _buildConfig.Value.TryGetStream(n.Stream, out StreamConfig? streamConfig) && streamConfig.Authorize(JobAclAction.ViewJob, User)
+					).ToDictionary(n => n.Stream.ToString(), n => n.Workflow.ToString()),
+				Team = audit.Team?.ToString(),
+				Harness = audit.Harness?.ToString(),
+				Intent = audit.Intent?.ToString(),
+				Profile = audit.Profile?.ToString(),
+				Notes = audit.Notes?.ToString()
+			};
+		}
+
+		/// <summary>
+		/// Retrieve historical information about a specific test audit
+		/// </summary>
+		/// <param name="testId"></param>
+		/// <param name="minTime">Minimum time for records to return</param>
+		/// <param name="maxTime">Maximum time for records to return</param>
+		/// <param name="index">Offset of the first result</param>
+		/// <param name="count">Number of records to return</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Information about the requested test audit</returns>
+		[HttpGet]
+		[Route("/api/v3/testdata/audit/log/{testId}")]
+		public async Task<ActionResult> GetAuditLogHistoryAsync(string testId, [FromQuery] DateTime? minTime = null, [FromQuery] DateTime? maxTime = null, [FromQuery] int index = 0, [FromQuery] int count = 50, CancellationToken cancellationToken = default)
+		{
+			TestId test;
+			if (String.IsNullOrEmpty(testId) || !TestId.TryParse(testId, out test))
+			{
+				return BadRequest("Invalid test id");
+			}
+
+			Response.ContentType = "application/json";
+			Response.StatusCode = 200;
+			await Response.StartAsync(cancellationToken);
+			await _testDataService.GetTestAuditLogger(test).FindAsync(Response.BodyWriter, minTime, maxTime, index, count, cancellationToken);
+			await Response.CompleteAsync();
+
+			return Empty;
+		}
+
+		/// <summary>
+		/// Get test health reports
+		/// </summary>
+		/// <param name="request"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		[HttpPost]
+		[Route("/api/v3/testdata/health/reports")]
+		[ProducesResponseType(typeof(List<GetTestHealthReportResponse>), 200)]
+		public async Task<ActionResult<List<GetTestHealthReportResponse>>> GetTestHealthReportsV2Async([FromBody] GetTestHealthReportRequest request, CancellationToken cancellationToken = default)
+		{
+			StreamId[] streamIdValues = request.StreamIds.Select(x => new StreamId(x)).ToArray();
+
+			List<StreamId> queryStreams = new List<StreamId>();
+			List<GetTestHealthReportResponse> responses = new List<GetTestHealthReportResponse>();
+
+			// authorize streams
+			foreach (StreamId streamId in streamIdValues)
+			{
+				if (_buildConfig.Value.TryGetStream(streamId, out StreamConfig? streamConfig) && streamConfig.Authorize(JobAclAction.ViewJob, User))
+				{
+					queryStreams.Add(streamId);
+				}
+			}
+
+			if (queryStreams.Count == 0)
+			{
+				return responses;
+			}
+
+			TestId[]? queryTestIds = request.TestIds?.Select(x => TestId.Parse(x)).ToArray();
+
+			IReadOnlyList<ITestHealthReport> reports = await _testDataService.FindTestHealthReportsV2Async(queryStreams.ToArray(), queryTestIds, cancellationToken);
+
+			return reports.Select(report => new GetTestHealthReportResponse()
+			{
+				Id = report.Id.ToString(),
+				TestId = report.TestId.ToString(),
+				StreamId = report.StreamId.ToString(),
+				LastUpdateDate = report.LastUpdateDateUtc,
+				IsHealthy = report.IsHealthy,
+				State = report.State,
+				SuccessRate = report.SuccessRate,
+				FailureRate	= report.FailureRate,
+				CatastrophicFailureRate = report.CatastrophicFailureRate,
+				RedundantErrorRate = report.RedundantErrorRate,
+				NotificationLastDate = report.NotificationLastDateUtc
+			}).ToList();
 		}
 	}
 }

@@ -18,6 +18,9 @@ struct FCameraDataInterface_InstanceData
 	FNiagaraPosition CameraLocation = FVector::ZeroVector;
 	FRotator CameraRotation = FRotator::ZeroRotator;
 	float CameraFOV = 0.0f;
+	float ViewportSizeX = 0.0f;
+	float ViewportSizeY = 0.0f;
+	float NearClipPlane = 0.0f;
 	ESplitScreenType::Type SplitscreenMode = ESplitScreenType::Type::None;
 	FNiagaraLWCConverter LWCConverter;
 

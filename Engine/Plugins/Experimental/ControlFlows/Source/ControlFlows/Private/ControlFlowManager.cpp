@@ -152,7 +152,7 @@ bool FControlFlowStatics::IterateForInvalidFlows(float DeltaTime)
 		{
 			if (!UE::Private::OwningObjectIsValid(Completed[Idx]))
 			{
-				UE_LOG(LogControlFlows, Warning, TEXT("Owning Object for completed flow is not valid!"));
+				UE_LOGF(LogControlFlows, Warning, "Owning Object for completed flow is not valid!");
 			}
 			
 			TSharedRef<FControlFlow> CompletedFlow = Completed[Idx]->GetControlFlow();

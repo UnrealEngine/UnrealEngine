@@ -20,6 +20,15 @@ TSharedPtr<SEditorViewport> UUnrealEdViewportToolbarContext::GetEditorViewport(c
 	return nullptr;
 }
 
+TSharedPtr<FEditorViewportClient> UUnrealEdViewportToolbarContext::GetEditorViewportClient(const FToolMenuContext& Context)
+{
+	if (TSharedPtr<SEditorViewport> Viewport = GetEditorViewport(Context))
+	{
+		return Viewport->GetViewportClient();
+	}
+	return nullptr;
+}
+
 TSharedPtr<IPreviewProfileController> UUnrealEdViewportToolbarContext::GetPreviewProfileController() const
 {
 	if (const TSharedPtr<SEditorViewport> EditorViewport = Viewport.Pin())

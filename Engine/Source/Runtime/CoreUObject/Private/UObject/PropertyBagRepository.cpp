@@ -11,8 +11,10 @@
 #include "Serialization/ObjectWriter.h"
 #include "Serialization/ArchiveProxy.h"
 #include "Serialization/ArchiveCountMem.h"
+#include "UObject/CommonFNames.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/InstanceDataObjectUtils.h"
+#include "UObject/InstanceDataTransforms.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
@@ -22,12 +24,16 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectSerializeContext.h"
 #include "UObject/UObjectThreadContext.h"
+#include "UObject/OverridableManager.h"
+#include "UObject/PropertyPathNameTree.h"
 #include "Templates/UnrealTemplate.h"
+#include "VerseVM/VVMVerseClass.h"
 
 #if WITH_EDITOR
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #endif
+#include <UObject/InstanceDataTransforms.h>
 
 DEFINE_LOG_CATEGORY_STATIC(LogPropertyBagRepository, Log, All);
 
@@ -209,6 +215,12 @@ void FPropertyBagRepository::ReassociateObjects(const TMap<UObject*, UObject*>& 
 				// inferred some info. Like for example if an array type mismatch occured and the new array was auto-grown in the owner to match the
 				// old one. This array growth needs to be copied over to the IDO to maintain it
 				CopyTaggedProperties(Pair.Value, NewBagData->InstanceDataObject);
+
+#if !UE_BUILD_SHIPPING_WITH_EDITOR
+				// Run IDT operations on this instance to recover data
+				TObjectPtr<UObject> InOutInstance = const_cast<UObject*>(Pair.Value);
+				UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(NewBagData->InstanceDataObject, InOutInstance);
+#endif
 			}
 
 			OldBagData.Destroy();
@@ -225,14 +237,9 @@ void FPropertyBagRepository::ReassociateObjects(const TMap<UObject*, UObject*>& 
 
 static FProperty* FindPropertyByNameAndType(const UStruct* Struct, const FProperty* SourceProperty)
 {
-	// use property impersonation for SaveTypeName so that keys of IDOs and non-IDOs match
-	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-	TGuardValue<bool> ScopedImpersonateProperties(SerializeContext->bImpersonateProperties, true);
-
 	return FindPropertyByNameAndTypeName(Struct, SourceProperty->GetFName(), FPropertyTypeName(SourceProperty));
 }
 
-	
 static void CopyProperty(const FProperty* SourceProperty, const void* SourceValue, const FProperty* DestProperty, void* DestValue)
 {
 	check(SourceProperty->GetID() == DestProperty->GetID());
@@ -356,8 +363,8 @@ public:
 				SourceMemoryPtr = SourceMemoryPtr ? SourceField.Get<FProperty>()->ContainerPtrToValuePtr<void>(SourceMemoryPtr) : nullptr;
 				
 				ResolvedChainNode = ResolveCurChainNode(ResolvedStruct, SourceField.Get<FProperty>());
-				ResolvedField = ResolvedChainNode->GetValue();
-				ResolvedMemoryPtr = ResolvedMemoryPtr ? ResolvedField.Get<FProperty>()->ContainerPtrToValuePtr<void>(ResolvedMemoryPtr) : nullptr;
+				ResolvedField = ResolvedChainNode ? ResolvedChainNode->GetValue() : nullptr;
+				ResolvedMemoryPtr = (ResolvedChainNode && ResolvedMemoryPtr) ? ResolvedField.Get<FProperty>()->ContainerPtrToValuePtr<void>(ResolvedMemoryPtr) : nullptr;
 			}
 			else if (UObject* ResolvedObject = ResolvedField.Get<UObject>())
 			{
@@ -530,11 +537,11 @@ public:
 			}
 			if (SourceEvent.PropertyChain.GetActiveNode() == SourceChainNode)
 			{
-				PropertyChain.SetActivePropertyNode(ResolvedChainNode->GetValue());
+				PropertyChain.SetActivePropertyNode(ResolvedChainNode ? ResolvedChainNode->GetValue() : nullptr);
 			}
 			if (SourceEvent.PropertyChain.GetActiveMemberNode() == SourceChainNode)
 			{
-				PropertyChain.SetActiveMemberPropertyNode(ResolvedChainNode->GetValue());
+				PropertyChain.SetActiveMemberPropertyNode(ResolvedChainNode ? ResolvedChainNode->GetValue() : nullptr);
 			}
 		}
 
@@ -547,6 +554,11 @@ public:
 
 	bool ConstructionComplete() const
 	{
+		if (!ResolvedField)
+		{
+			// a field in the chain wasn't in the destination class. This is an unrecoverable failure to resolve.
+			return true;
+		}
 		if (FProperty* SourceProperty = SourceField.Get<FProperty>())
 		{
 			if (SourceEvent.GetArrayIndex(SourceProperty->GetName()) != INDEX_NONE && SourceProperty->Owner.Get<FProperty>() == SourceEvent.Property)
@@ -556,17 +568,17 @@ public:
 			return SourceProperty == SourceEvent.Property;
 		}
 		check(SourceField.IsValid());
-		check(ResolvedField.IsValid());
 		return SourceEvent.PropertyChain.GetActiveMemberNode() == nullptr;
 	}
 
 	FEditPropertyChain::TDoubleLinkedListNode* ResolveCurChainNode(const UStruct* ResolvedStruct, const FProperty* SourceProperty)
 	{
-		FProperty* FoundProperty = FindPropertyByNameAndType(ResolvedStruct, SourceProperty);
-		check(FoundProperty);
-		
-		PropertyChain.AddTail(FoundProperty);
-		return PropertyChain.GetTail();
+		if (FProperty* FoundProperty = FindPropertyByNameAndType(ResolvedStruct, SourceProperty))
+		{
+			PropertyChain.AddTail(FoundProperty);
+			return PropertyChain.GetTail();
+		}
+		return nullptr;
 	}
 
 	static UObject* GetObjectRefFromProperty(const FObjectProperty* Property, const void* Memory, const UObject* OwningObject)
@@ -616,21 +628,19 @@ void FPropertyBagRepository::PostEditChangeChainProperty(UObject* Object, const 
 	{
 		FRemappedChainEvent RemappedChainEvent(PropertyChangedEvent, Source, Dest);
 		
-		Dest->PreEditChange(RemappedChainEvent.PropertyChain);
 		
 		FProperty* SourceProperty = RemappedChainEvent.SourceField.Get<FProperty>();
 		FProperty* DestProperty = RemappedChainEvent.ResolvedField.Get<FProperty>();
 		if (SourceProperty && DestProperty && RemappedChainEvent.SourceMemoryPtr && RemappedChainEvent.ResolvedMemoryPtr)
 		{
+			Dest->PreEditChange(RemappedChainEvent.PropertyChain);
 			CopyProperty(
 				SourceProperty,
 				RemappedChainEvent.SourceMemoryPtr,
 				DestProperty,
 				RemappedChainEvent.ResolvedMemoryPtr);
-		}
-
-            
-		Dest->PostEditChangeChainProperty(RemappedChainEvent);
+			Dest->PostEditChangeChainProperty(RemappedChainEvent);
+		} 
 	};
 	
 	if (UObject* Ido = Get().FindInstanceDataObject(Object))
@@ -651,8 +661,12 @@ void FPropertyBagRepository::PostEditChangeChainProperty(UObject* Object, const 
 void FPropertyBagRepository::PostLoadInstanceDataObject(const UObject* Owner)
 {
 	// fixups may have been applied to the instance during PostLoad and they need to be copied to its IDO
-	FPropertyBagRepositoryLock LockRepo(this);
-	if (FPropertyBagAssociationData* BagData = AssociatedData.Find(Owner))
+	FPropertyBagAssociationData* BagData = nullptr;
+	{
+		FPropertyBagRepositoryLock LockRepo(this);
+		BagData = AssociatedData.Find(Owner);
+	}
+	if (BagData)
 	{
 		if (BagData->InstanceDataObject)
 		{
@@ -663,8 +677,7 @@ void FPropertyBagRepository::PostLoadInstanceDataObject(const UObject* Owner)
 			// that case, we look for any instanced subobjects that have already had their PostLoad() called, as those will
 			// not have a chance to get their IDO data fixed up to match changes potentially made by its owner's PostLoad().
 			TArray<UObject*> InstancedSubObjects;
-			constexpr bool bIncludeNestedObjects = false;
-			GetObjectsWithOuter(Owner, InstancedSubObjects, bIncludeNestedObjects);
+			GetObjectsWithOuter(Owner, InstancedSubObjects, EGetObjectsFlags::None);
 			for (UObject* InstancedSubObject : InstancedSubObjects)
 			{
 				if (!InstancedSubObject->HasAnyFlags(RF_NeedPostLoad))
@@ -672,6 +685,12 @@ void FPropertyBagRepository::PostLoadInstanceDataObject(const UObject* Owner)
 					PostLoadInstanceDataObject(InstancedSubObject);
 				}
 			}
+
+#if !UE_BUILD_SHIPPING_WITH_EDITOR && !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			// Run IDT operations on this instance to recover data
+			TObjectPtr<UObject> InOutInstance = const_cast<UObject*>(Owner);
+			UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(BagData->InstanceDataObject, InOutInstance);
+#endif
 		}
 	}
 }
@@ -685,35 +704,46 @@ void FPropertyBagRepository::DestroyOuterBag(const UObject* Owner)
 
 bool FPropertyBagRepository::RequiresFixup(const UObject* Object, bool bIncludeOuter) const
 {
-	FPropertyBagRepositoryLock LockRepo(this);
-
-	const FPropertyBagAssociationData* BagData = AssociatedData.Find(Object);
-	bool bResult = BagData ? BagData->bNeedsFixup : false;
+	TSharedPtr<FPropertyPathNameTree> UnknownPropertyTree = FUnknownPropertyTree(Object).Find();
+	bool bResult = UnknownPropertyTree ? !UnknownPropertyTree->IsEmpty() : false;
 	if (!bResult && bIncludeOuter)
 	{
 		ForEachObjectWithOuterBreakable(Object,
 			[&bResult, this](UObject* Object) 
 			{
-				if (const FPropertyBagAssociationData* BagData = AssociatedData.Find(Object); 
-					BagData && BagData->bNeedsFixup)
+				TSharedPtr<FPropertyPathNameTree> UnknownPropertyTree = FUnknownPropertyTree(Object).Find();
+				if (UnknownPropertyTree && !UnknownPropertyTree->IsEmpty())
 				{
 					bResult = true;
 					return false;
 				}
 				return true;
-			}, true);
+			}, EGetObjectsFlags::IncludeNestedObjects);
 	}
 	return bResult;
 }
 
-
-void FPropertyBagRepository::MarkAsFixedUp(const UObject* Object)
+bool FPropertyBagRepository::RequiresFixup(const UObject* Object, const FPropertyPathName& Path) const
 {
-	FPropertyBagRepositoryLock LockRepo(this);
-	if (FPropertyBagAssociationData* BagData = AssociatedData.Find(Object))
+	TSharedPtr<FPropertyPathNameTree> UnknownPropertyTree = FUnknownPropertyTree(Object).Find();
+	if (!UnknownPropertyTree || UnknownPropertyTree->IsEmpty())
 	{
-		BagData->bNeedsFixup = false;
+		return false;
 	}
+
+	// look for either the full path in the tree, or a leaf node in the tree that matches the beginning of the path.
+	// the latter scenario can occur because if a struct is a leaf, all it's child nodes are implicitly also unknown properties so they're not included in the tree
+	UE::FPropertyPathName SubPath = Path;
+	while (SubPath.GetSegmentCount() > 0)
+	{
+		if (UE::FPropertyPathNameTree::FNode Found = UnknownPropertyTree->Find(SubPath))
+		{
+			return (SubPath.GetSegmentCount() == Path.GetSegmentCount()) || (!Found.GetSubTree());
+		}
+		SubPath.Pop();
+	}
+
+	return false;
 }
 
 bool FPropertyBagRepository::RemoveAssociationUnsafe(const UObject* Owner)
@@ -759,7 +789,7 @@ void FPropertyBagRepository::FindNestedInstanceDataObject(const UObject* Owner, 
 	FPropertyBagRepositoryLock LockRepo(this);
 
 	if (const FPropertyBagAssociationData* BagData = AssociatedData.Find(Owner); 
-		BagData && BagData->InstanceDataObject && (!bRequiresFixupOnly || BagData->bNeedsFixup))
+		BagData && BagData->InstanceDataObject && (!bRequiresFixupOnly || RequiresFixup(Owner, false)))
 	{
 		Callback(BagData->InstanceDataObject);
 	}
@@ -768,11 +798,11 @@ void FPropertyBagRepository::FindNestedInstanceDataObject(const UObject* Owner, 
 		[this, bRequiresFixupOnly, Callback](UObject* Object)
 		{
 			if (const FPropertyBagAssociationData* BagData = AssociatedData.Find(Object);
-				BagData && BagData->InstanceDataObject && (!bRequiresFixupOnly || BagData->bNeedsFixup))
+				BagData && BagData->InstanceDataObject && (!bRequiresFixupOnly || RequiresFixup(Object, false)))
 			{
 				Callback(BagData->InstanceDataObject);
 			}
-		}, true);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 }
 
 void FPropertyBagRepository::AddReferencedInstanceDataObject(const UObject* Object, FReferenceCollector& Collector)
@@ -795,6 +825,54 @@ const UObject* FPropertyBagRepository::FindInstanceForDataObject(const UObject* 
 	FPropertyBagRepositoryLock LockRepo(this);
 	const UObject* const* Owner = InstanceDataObjectToOwner.Find(InstanceDataObject);
 	return Owner ? *Owner : nullptr;
+}
+
+UObject* FPropertyBagRepository::ReinstanceWithCachedUnknownPropertyTree(UObject* Owner)
+{
+	if (FPropertyBagRepositoryLock LockRepo(this); FPropertyBagAssociationData* BagData = AssociatedData.Find(Owner))
+	{
+		TSharedPtr<FPropertyPathNameTree> UnknownPropertyTree = FUnknownPropertyTree(Owner).FindOrCreate();
+		FUnknownEnumNames UnknownEnumNames = FUnknownEnumNames(Owner);
+
+		UObject* IDO = BagData->InstanceDataObject;
+		UClass* NewIdoClass = CreateInstanceDataObjectClass(UnknownPropertyTree.Get(), &UnknownEnumNames, Owner->GetClass(), IDO->GetClass()->GetOuter());
+
+		UObject* OwnerArchetype = nullptr;
+		if (FArchive* Archive = Owner->GetLinker())
+		{
+			OwnerArchetype = Archive->GetArchetypeFromLoader(Owner);
+		}
+		if (!OwnerArchetype)
+		{
+			OwnerArchetype = Owner->GetArchetype();
+		}
+		UObject* Template = GetTemplateForInstanceDataObject(Owner, OwnerArchetype, NewIdoClass);
+
+		// Construct the new IDO.
+		FStaticConstructObjectParameters ConstructParams(NewIdoClass);
+		ConstructParams.SetFlags |= EObjectFlags::RF_Transactional;
+		// Set the RF_ArchetypeObject flag on all IDO archetypes so that they can be identified as such.
+		if (IDO->HasAllFlags(EObjectFlags::RF_ArchetypeObject))
+		{
+			ConstructParams.SetFlags |= EObjectFlags::RF_ArchetypeObject;
+		}
+
+		ConstructParams.Name = MakeUniqueObjectName(IDO->GetOuter(), ConstructParams.Class, Owner->GetFName(), EUniqueObjectNameOptions::UniversallyUnique);
+		ConstructParams.Outer = IDO->GetOuter();
+		ConstructParams.Template = Template;
+
+		UObject* NewIDO = StaticConstructObject_Internal(ConstructParams);
+
+		CopyTaggedProperties(IDO, NewIDO);
+
+		// replace the old IDO with the new one in the repository
+		InstanceDataObjectToOwner.Remove(BagData->InstanceDataObject);
+		BagData->InstanceDataObject = NewIDO;
+		InstanceDataObjectToOwner.Add(NewIDO, Owner);
+
+		return NewIDO;
+	}
+	return nullptr;
 }
 
 UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchive& Archive, int64 StartOffset, int64 EndOffset, bool bIsArchetype)
@@ -825,6 +903,11 @@ UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchi
 	TSharedPtr<FPropertyPathNameTree> PropertyTree = FUnknownPropertyTree(Owner).Find();
 	const FUnknownEnumNames EnumNames(Owner);
 	const FUnknownEnumNames* EnumNamesPtr = !EnumNames.IsEmpty() ? &EnumNames : nullptr;
+	// Don't create Instance Data Objects if they're not needed to store unknown properties
+	if (!PropertyTree || PropertyTree->IsEmpty())
+	{
+		return nullptr;
+	}
 	const UClass* InstanceDataObjectClass = CreateInstanceDataObjectClass(PropertyTree.Get(), EnumNamesPtr, Owner->GetClass(), GetTransientPackage());
 
 	// Find the template for the IDO.
@@ -857,14 +940,19 @@ UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchi
 
 	FPropertyBagAssociationData& BagData = AssociatedData.Add(Owner);
 	BagData.InstanceDataObject = InstanceDataObject;
-	BagData.bNeedsFixup = StructContainsLooseProperties(InstanceDataObjectClass);
 
 	// Load the IDO.
 	if (StartOffset != EndOffset)
 	{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		// we don't need archetype matching and the FArchetypeMatchingArchive doesn't bounds
+		// check so is unsafe in universal placeholder contexts
+		FArchive& ArchiveWrapper = Archive;
+#else // !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		// We want to force the template we used as the archetype during SerializeScriptProperties. For this reason 
 		// we wrap the archive in a proxy that will return the correct archetype.
 		FArchetypeMatchingArchive ArchiveWrapper(Archive, InstanceDataObject, Template);
+#endif
 
 		const int64 OffsetToRestore = ArchiveWrapper.Tell();
 		FScopedObjectSerializeContext ObjectSerializeContext(InstanceDataObject, ArchiveWrapper);
@@ -945,6 +1033,8 @@ namespace Private
 	DEFINE_IDO_PLACEHOLDER_FEATURE_FLAG_CVAR(SerializeExportReferencesOnLoad);
 	DEFINE_IDO_PLACEHOLDER_FEATURE_FLAG_CVAR(ReplaceMissingReinstancedTypes);
 	DEFINE_IDO_PLACEHOLDER_FEATURE_FLAG_CVAR(ReplaceDeadClassInstanceTypes);
+	DEFINE_IDO_PLACEHOLDER_FEATURE_FLAG_CVAR(DoNotRestrictMissingTypeImports);
+	DEFINE_IDO_PLACEHOLDER_FEATURE_FLAG_CVAR(AllowSavingPlaceholderExports);
 #endif
 }
 
@@ -984,7 +1074,13 @@ UStruct* FPropertyBagRepository::CreatePropertyBagPlaceholderType(UObject* Outer
 	{
 		// Create and configure its CDO as if it were loaded - for non-native class types, this is required.
 		UObject* PlaceholderClassDefaults = PlaceholderTypeAsClass->GetDefaultObject();
-		PlaceholderTypeAsClass->PostLoadDefaultObject(PlaceholderClassDefaults);
+		// CDOs for UClasses themselves cannot typically be post loaded
+		// because they will attempt to bind to their native constructor
+		// and there may be none for placeholder types..
+		if(!PlaceholderClassDefaults->IsA<UClass>())
+		{
+			PlaceholderTypeAsClass->PostLoadDefaultObject(PlaceholderClassDefaults);
+		}
 
 		// This class is for internal use and should not be exposed for selection or instancing in the editor.
 		PlaceholderTypeAsClass->ClassFlags |= CLASS_Hidden | CLASS_HideDropDown;
@@ -992,12 +1088,38 @@ UStruct* FPropertyBagRepository::CreatePropertyBagPlaceholderType(UObject* Outer
 		// Required by garbage collection for class types.
 		PlaceholderTypeAsClass->AssembleReferenceTokenStream();
 	}
-
+	// Extra configuration needed for verse class types.
+	if (UVerseClass* PlaceholderTypeAsVerseClass = Cast<UVerseClass>(PlaceholderType))
+	{
+		PlaceholderTypeAsVerseClass->SolClassFlags |= VCLASS_FinalSuper | VCLASS_Castable | VCLASS_Concrete;
+	}
+	
 	// Use the property bag repository for now to register property bag placeholder types for query purposes.
 	// Note: Object lifetimes of this type and its instances depend on existing references that are serialized.
 	FPropertyBagPlaceholderTypeRegistry::Get().Add(PlaceholderType);
 
 	return PlaceholderType;
+}
+
+UObject* FPropertyBagRepository::FindFirstInstanceThatNeedsFixup(const UClass* Class)
+{
+	UObject* FoundInstance = nullptr;
+
+	ForEachObjectOfClass(Class, [this, &FoundInstance](UObject* Instance)
+		{
+			// Quickly return if already found (No breakable version of ForEachObjectOfClass).
+			if (FoundInstance != nullptr)
+			{
+				return;
+			}
+
+			if (RequiresFixup(Instance))
+			{
+				FoundInstance = Instance;
+			}
+		}, /*bIncludeDerivedClasses =*/ false);
+
+	return FoundInstance;
 }
 
 #if STATS
@@ -1020,7 +1142,7 @@ void FPropertyBagRepository::GatherStats(FPropertyBagRepositoryStats& Stats)
 			FArchiveCountMem MemoryCount(BagData.InstanceDataObject);
 			Stats.IDOMemoryBytes += MemoryCount.GetMax();
 
-			if (BagData.bNeedsFixup)
+			if (RequiresFixup(Pair.Key))
 			{
 				++Stats.NumIDOsWithLooseProperties;
 			}

@@ -11,11 +11,14 @@
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMFloat.h"
 #include "VerseVM/VVMGlobalProgram.h"
+#include "VerseVM/VVMInstantiationContext.h"
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMRational.h"
+#include "VerseVM/VVMRef.h"
+#include "VerseVM/VVMSession.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMValue.h"
 
@@ -31,7 +34,7 @@ void VIntrinsics::Initialize(FAllocationContext Context)
 	FUtf8StringView VersePackageName = "$BuiltIn";
 	FUtf8StringView RootPath = "/Verse.org/Verse";
 	VPackage& BuiltInPackage = VPackage::New(Context, VUniqueString::New(Context, VersePackageName), VUniqueString::New(Context, RootPath), 4);
-	GlobalProgram->AddPackage(Context, BuiltInPackage.GetName(), BuiltInPackage, false);
+	GlobalProgram->AddPackage(Context, BuiltInPackage.GetName(), BuiltInPackage);
 
 	// This only affects the cooker.
 	// Disabling it elsewhere enables VM tests to assume there are no UObject references.
@@ -51,32 +54,40 @@ void VIntrinsics::Initialize(FAllocationContext Context)
 VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
 	: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 {
-	Abs.Set(Context, VNativeFunction::New(Context, 1, &AbsImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)Abs"), GlobalFalse()));
+	auto MakeFunction = [](FAllocationContext Context, uint32 NumPositionalParameters, VNativeProcedure::FThunkFn Thunk, FUtf8StringView QualifiedName) -> VFunction& {
+		VNativeProcedure& NativeProcedure = VNativeProcedure::New(Context, NumPositionalParameters, Thunk, VUniqueString::New(Context, QualifiedName));
+		return VFunction::New(Context, NativeProcedure, GlobalFalse());
+	};
+
+	Abs.Set(Context, MakeFunction(Context, 1, &AbsImpl, "(/Verse.org/Verse:)Abs"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)Abs:)Native"), *Abs);
 
-	Ceil.Set(Context, VNativeFunction::New(Context, 1, &CeilImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)Ceil"), GlobalFalse()));
+	Ceil.Set(Context, MakeFunction(Context, 1, &CeilImpl, "(/Verse.org/Verse:)Ceil"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)Ceil:)Native"), *Ceil);
 
-	Floor.Set(Context, VNativeFunction::New(Context, 1, &FloorImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)Floor"), GlobalFalse()));
+	Floor.Set(Context, MakeFunction(Context, 1, &FloorImpl, "(/Verse.org/Verse:)Floor"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)Floor:)Native"), *Floor);
 
-	ConcatenateMaps.Set(Context, VNativeFunction::New(Context, 2, &ConcatenateMapsImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)ConcatenateMaps"), GlobalFalse()));
+	ConcatenateMaps.Set(Context, MakeFunction(Context, 2, &ConcatenateMapsImpl, "(/Verse.org/Verse:)ConcatenateMaps"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ConcatenateMaps:)Native"), *ConcatenateMaps);
 
-	WeakMapType.Set(Context, VNativeFunction::New(Context, 1, &WeakMapTypeImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)weak_map"), GlobalFalse()));
+	WeakMapType.Set(Context, MakeFunction(Context, 1, &WeakMapTypeImpl, "(/Verse.org/Verse:)weak_map"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)weak_map:)Native"), *WeakMapType);
 
-	FitsInPlayerMap.Set(Context, VNativeFunction::New(Context, 1, &FitsInPlayerMapImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)FitsInPlayerMap"), GlobalFalse()));
+	FitsInPlayerMap.Set(Context, MakeFunction(Context, 1, &FitsInPlayerMapImpl, "(/Verse.org/Verse:)FitsInPlayerMap"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)FitsInPlayerMap:)Native"), *FitsInPlayerMap);
 
-	MakePersistentMap.Set(Context, VNativeFunction::New(Context, 3, &MakePersistentMapImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)MakePersistentMap"), GlobalFalse()));
+	MakePersistentMap.Set(Context, MakeFunction(Context, 5, &MakePersistentMapImpl, "(/Verse.org/Verse:)MakePersistentMap"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)MakePersistentMap:)Native"), *MakePersistentMap);
 
-	NotifyPersistentMapMutation.Set(Context, VNativeFunction::New(Context, 3, &NotifyPersistentMapMutationImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)NotifyPersistentMapMutation"), GlobalFalse()));
+	MakeSessionVar.Set(Context, MakeFunction(Context, 1, &MakeSessionVarImpl, "(/Verse.org/Verse:)MakeSessionVar"));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)MakeSessionVar:)Native"), *MakeSessionVar);
+
+	NotifyPersistentMapMutation.Set(Context, MakeFunction(Context, 3, &NotifyPersistentMapMutationImpl, "(/Verse.org/Verse:)NotifyPersistentMapMutation"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)NotifyPersistentMapMutation:)Native"), *NotifyPersistentMapMutation);
 }
 
-FNativeCallResult VIntrinsics::AbsImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
+FNativeCallResult VIntrinsics::AbsImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
 {
 	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
@@ -85,7 +96,7 @@ FNativeCallResult VIntrinsics::AbsImpl(FRunningContext Context, VValue Self, VNa
 				 : VValue(VInt::Abs(Context, VInt(Arguments[0]))));
 }
 
-FNativeCallResult VIntrinsics::CeilImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
+FNativeCallResult VIntrinsics::CeilImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
 {
 	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
@@ -93,7 +104,7 @@ FNativeCallResult VIntrinsics::CeilImpl(FRunningContext Context, VValue Self, VN
 	V_RETURN(Argument.Ceil(Context));
 }
 
-FNativeCallResult VIntrinsics::FloorImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
+FNativeCallResult VIntrinsics::FloorImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
 {
 	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
@@ -101,7 +112,7 @@ FNativeCallResult VIntrinsics::FloorImpl(FRunningContext Context, VValue Self, V
 	V_RETURN(Argument.Floor(Context));
 }
 
-FNativeCallResult VIntrinsics::ConcatenateMapsImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
+FNativeCallResult VIntrinsics::ConcatenateMapsImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
 {
 	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
@@ -118,7 +129,7 @@ FNativeCallResult VIntrinsics::ConcatenateMapsImpl(FRunningContext Context, VVal
 	}));
 }
 
-FNativeCallResult VIntrinsics::WeakMapTypeImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
+FNativeCallResult VIntrinsics::WeakMapTypeImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
 {
 	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
@@ -126,7 +137,7 @@ FNativeCallResult VIntrinsics::WeakMapTypeImpl(FRunningContext Context, VValue S
 	V_RETURN(VWeakMapType::New(Context, MapType.GetValue(0), MapType.GetValue(1)));
 }
 
-FNativeCallResult VIntrinsics::FitsInPlayerMapImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
+FNativeCallResult VIntrinsics::FitsInPlayerMapImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
 {
 	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
@@ -134,22 +145,38 @@ FNativeCallResult VIntrinsics::FitsInPlayerMapImpl(FRunningContext Context, VVal
 	V_RETURN(VValue());
 }
 
-FNativeCallResult VIntrinsics::MakePersistentMapImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
+FNativeCallResult VIntrinsics::MakePersistentMapImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
 {
-	checkSlow(Arguments.Num() == 3); // The interpreter already checks this
+	checkSlow(Arguments.Num() == 5); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
 	V_REQUIRE_CONCRETE(Arguments[1]);
 	V_REQUIRE_CONCRETE(Arguments[2]);
+	V_REQUIRE_CONCRETE(Arguments[3]);
+	V_REQUIRE_CONCRETE(Arguments[4]);
 
 	VRef& Out = Arguments[0].StaticCast<VRef>();
-	VValue ValueType = Arguments[1];
-	FString Path = FString(Arguments[2].StaticCast<VUniqueString>().AsStringView());
-	Out.SetNonTransactionally(Context, VPersistentMap::New(Context, ::MoveTemp(Path), ValueType));
+	FString Path = FString(Arguments[1].StaticCast<VUniqueString>().AsStringView());
+	FString RelativePath = FString(Arguments[2].StaticCast<VUniqueString>().AsStringView());
+	EPersistenceExternalAccess ExternalAccess = static_cast<EPersistenceExternalAccess>(Arguments[3].AsInt32());
+	UObject* Outer = FInstantiationScope::Context.Outer;
+	VValue ValueType = Arguments[4];
+	Out.SetNonTransactionally(Context, VPersistentMap::Register(Context, ::MoveTemp(Path), ::MoveTemp(RelativePath), ExternalAccess, Outer, ValueType));
 
 	V_RETURN(VValue());
 }
 
-FNativeCallResult VIntrinsics::NotifyPersistentMapMutationImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
+FNativeCallResult VIntrinsics::MakeSessionVarImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
+{
+	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+
+	VRef& SessionVar = Arguments[0].StaticCast<VRef>();
+	FSession::GetSession().AddSessionMap(Context, SessionVar);
+
+	V_RETURN(VValue());
+}
+
+FNativeCallResult VIntrinsics::NotifyPersistentMapMutationImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
 {
 	checkSlow(Arguments.Num() == 3); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
@@ -173,6 +200,7 @@ void VIntrinsics::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(WeakMapType, TEXT("WeakMapType"));
 	Visitor.Visit(FitsInPlayerMap, TEXT("FitsInPlayerMap"));
 	Visitor.Visit(MakePersistentMap, TEXT("MakePersistentMap"));
+	Visitor.Visit(MakeSessionVar, TEXT("MakeSessionVar"));
 	Visitor.Visit(NotifyPersistentMapMutation, TEXT("NotifyPersistentMapMutation"));
 }
 

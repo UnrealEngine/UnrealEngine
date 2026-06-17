@@ -65,6 +65,9 @@ void FAnimNode_RetargetPoseFromMesh::Update_AnyThread(const FAnimationUpdateCont
 		// update pose input
 		Source.Update(Context);
 	}
+
+	// get the variable values from the input pins
+	CopyInputPropertiesToVariables(Context.AnimInstanceProxy->GetAnimInstanceObject());
 }
 
 void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
@@ -166,7 +169,7 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 		// convert to component space
 		FAnimationRuntime::FillUpComponentSpaceTransforms(TargetRefSkeleton, InputLocalTransforms, PoseToRetargetFromComponentSpace);
 
-		// scale it accorrding to the scale source op (if used)
+		// scale it according to the scale source op (if used)
 		Processor.ApplySourceScaleToPose(PoseToRetargetFromComponentSpace);
 	};
 	
@@ -198,7 +201,10 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 			const FCompactPoseBoneIndex CompactBoneIndex(Pair.Key);
 			if (Output.Pose.IsValidIndex(CompactBoneIndex))
 			{
-				Output.Pose[CompactBoneIndex].SetScale3D(RefPose[Pair.Value].GetScale3D());
+				const FVector ScaleFromRetarget = Output.Pose[CompactBoneIndex].GetScale3D();
+				const FVector ScaleFromSkeletalMesh = RefPose[Pair.Value].GetScale3D() - FVector::OneVector;
+				const FVector NewScale = ScaleFromRetarget + ScaleFromSkeletalMesh;
+				Output.Pose[CompactBoneIndex].SetScale3D(NewScale);
 			}
 		}
 	};
@@ -221,15 +227,22 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 	bool bForceIKOff = LODThresholdForIK != INDEX_NONE && CurrentLODLevel > LODThresholdForIK;
 	FRetargetProfile RetargetProfileToUse = GetMergedRetargetProfile(bForceIKOff);
 
+	// get the property overrides
+	const TArray<FName>* OverridesToUse = bUseCustomOverrideSets ? &OverrideSetsToApply : &IKRetargeterAsset->GetOverrideSetsToApply();
+
 	// give retarget ops a chance to access data from the anim graph before running
 	Processor.OnAnimGraphEvaluateAnyThread(Output);
 
 	// run the retargeter
-	const TArray<FTransform>& RetargetedPose = Processor.RunRetargeter(
-		PoseToRetargetFromComponentSpace,
-		RetargetProfileToUse,
-		DeltaTime,
-		CurrentLODLevel);
+	FRetargetRunParameters Params;
+	Params.SourceGlobalPose = &PoseToRetargetFromComponentSpace;
+	Params.Profile = &RetargetProfileToUse;
+	Params.OverrideSetsToApply = *OverridesToUse;
+	Params.Variables = &RuntimeVariables;
+	Params.BoundCurveValues = &BoundCurveValues;
+	Params.DeltaTime = DeltaTime;
+	Params.LOD = CurrentLODLevel;
+	const TArray<FTransform>& RetargetedPose = Processor.RunRetargeter(Params);
 
 	// reset delta time (it's accumulated)
 	DeltaTime = 0.f;
@@ -318,6 +331,14 @@ void FAnimNode_RetargetPoseFromMesh::PreUpdate(const UAnimInstance* InAnimInstan
 			Processor.OnAnimGraphPreUpdateMainThread(*SourceMeshComponent.Get(), *TargetMeshComponent);
 		}
 	}
+
+	// get the curve values used by property overrides that are bound to curves
+	const bool bCopyingFromOtherComponent = RetargetFrom != ERetargetSourceMode::SourcePosePin;
+	TWeakObjectPtr<USkeletalMeshComponent> ComponentWithCurves = bCopyingFromOtherComponent ? SourceMeshComponent : TargetMeshComponent;
+	if (ComponentWithCurves.IsValid())
+	{
+		CopyBoundCurveValues(ComponentWithCurves->GetAnimInstance());
+	}
 }
 
 FIKRetargetProcessor* FAnimNode_RetargetPoseFromMesh::GetRetargetProcessor()
@@ -385,10 +406,17 @@ bool FAnimNode_RetargetPoseFromMesh::EnsureProcessorIsInitialized(const USkeleta
 	// try initializing the processor
 	if (!Processor.WasInitializedWithTheseAssets(SourceMesh, TargetMesh, IKRetargeterAsset))
 	{
-		// initialize retarget processor with source and target skeletal meshes
-		bool bForceIKOff = false;
+		constexpr bool bForceIKOff = false;
 		FRetargetProfile RetargetProfileToUse = GetMergedRetargetProfile(bForceIKOff);
-		Processor.Initialize(SourceMesh, TargetMesh, IKRetargeterAsset, RetargetProfileToUse);
+		
+		// initialize retarget processor with source and target skeletal meshes
+		FRetargetInitParameters Params;
+		Params.SourceSkeletalMesh = SourceMesh;
+		Params.TargetSkeletalMesh = TargetMesh;
+		Params.RetargeterAsset = IKRetargeterAsset;
+		Params.CustomProfile = &RetargetProfileToUse;
+		Params.bSuppressWarnings = false;
+		Processor.Initialize(Params);
 	}
 
 	return Processor.IsInitialized();
@@ -434,4 +462,134 @@ double FAnimNode_RetargetPoseFromMesh::GetAverageExecutionTime() const
 	return AverageExecutionTime;
 }
 #endif
+
+void FAnimNode_RetargetPoseFromMesh::CopyInputPropertiesToVariables(const UObject* InSourceInstance)
+{
+	if (!InSourceInstance || !IKRetargeterAsset)
+	{
+		return;
+	}
+
+	// start the bag with the hardcoded values from the asset (possibly overridden by pin values)
+	RuntimeVariables = IKRetargeterAsset->GetVariables().Bag;
+
+	const UPropertyBag* BagStruct = RuntimeVariables.GetPropertyBagStruct();
+	if (!BagStruct)
+	{
+		return;
+	}
+
+	UClass* SourceClass = InSourceInstance->GetClass();
+
+	// get the mutable memory address of the Property Bag so we can write to it
+	uint8* BagMemory = RuntimeVariables.GetMutableValue().GetMemory();
+	if (!BagMemory)
+	{
+		return;
+	}
+
+	if (!ensure(SourcePropertyNames.Num() == DestPropertyNames.Num()))
+	{
+		return; // should not happen
+	}
+
+	// iterate through the compiler-generated mappings and copy pin values to the variables property bag
+	for (int32 PropIdx = 0; PropIdx < SourcePropertyNames.Num(); ++PropIdx)
+	{
+		const FName& SourceName = SourcePropertyNames[PropIdx];
+		const FName& DestName = DestPropertyNames[PropIdx]; 
+
+		FProperty* SourceProp = SourceClass->FindPropertyByName(SourceName);
+		FProperty* BagProp = BagStruct->FindPropertyByName(DestName);
+		if (!SourceProp || !BagProp)
+		{
+			continue;
+		}
+		
+		const void* SourceValuePtr = SourceProp->ContainerPtrToValuePtr<void>(InSourceInstance);
+		void* BagValuePtr = BagProp->ContainerPtrToValuePtr<void>(BagMemory);
+
+		// EXACT MATCH: fast mem copy (ie, bool to bool, int32 to int32)
+		if (SourceProp->SameType(BagProp))
+		{
+			SourceProp->CopyCompleteValue(BagValuePtr, SourceValuePtr);
+		}
+		// NUMERIC MISMATCH: safely coerce numbers...
+		else if (FNumericProperty* SourceNum = CastField<FNumericProperty>(SourceProp))
+		{
+			if (FNumericProperty* BagNum = CastField<FNumericProperty>(BagProp))
+			{
+				// handle float type bridging (double, float)
+				if (SourceNum->IsFloatingPoint() && BagNum->IsFloatingPoint())
+				{
+					double Val = SourceNum->GetFloatingPointPropertyValue(SourceValuePtr);
+					BagNum->SetFloatingPointPropertyValue(BagValuePtr, Val);
+				}
+				// handle integer type bridging (int64, int32, byte)
+				else if (SourceNum->IsInteger() && BagNum->IsInteger())
+				{
+					int64 Val = SourceNum->GetSignedIntPropertyValue(SourceValuePtr);
+					BagNum->SetIntPropertyValue(BagValuePtr, Val);
+				}
+			}
+		}
+		// COMPLEX MISMATCH: handle struct bridging (ie, FVector3d -> FVector3f)
+		else
+		{
+			// string export/import handles struct precision differences (ie, LWC vector to float vector etc)
+			FString TempStr;
+			SourceProp->ExportTextItem_Direct(TempStr, SourceValuePtr, nullptr, nullptr, PPF_None);
+			BagProp->ImportText_Direct(*TempStr, BagValuePtr, nullptr, PPF_None);
+		}
+	}
+}
+
+void FAnimNode_RetargetPoseFromMesh::CopyBoundCurveValues(const UObject* InSourceInstance)
+{
+	const UAnimInstance* AnimInstance = Cast<UAnimInstance>(InSourceInstance);
+	if (!AnimInstance)
+	{
+		return;
+	}
+	
+	if (!IKRetargeterAsset)
+	{
+		return;
+	}
+
+	// rebuild the TMap with the latest bound curve names
+	if (CachedOverrideVersion != IKRetargeterAsset->GetOverrideVersion())
+	{
+		BoundCurveValues.Reset();
+		
+		const TMap<FName, FRetargetOverrideSet>& AllOverrideSets = IKRetargeterAsset->GetOverrideSets();
+		for (const TTuple<FName, FRetargetOverrideSet>& OverrideSet : AllOverrideSets)
+		{
+			for (const FRetargetOpOverrides& OpOverrides : OverrideSet.Value.OpOverrides)
+			{
+				for (const FRetargetOpPropertyOverride& PropertyOverride : OpOverrides.PropertyOverrides)
+				{
+					const FName BoundCurveName = PropertyOverride.GetBoundCurveName();
+					if (BoundCurveName.IsNone())
+					{
+						continue;
+					}
+					BoundCurveValues.Emplace(BoundCurveName, 0.0f);
+				}
+			}
+		}
+		
+		CachedOverrideVersion = IKRetargeterAsset->GetOverrideVersion();
+	}
+
+	// fill the map with values from the curves
+	const TMap<FName, float>& AnimCurveList = AnimInstance->GetAnimationCurveList(EAnimCurveType::AttributeCurve);
+	for (TTuple<FName, float>& BoundCurve : BoundCurveValues)
+	{
+		if (const float* AnimCurveValue = AnimCurveList.Find(BoundCurve.Key))
+		{
+			BoundCurve.Value = *AnimCurveValue;
+		}
+	}
+}
 

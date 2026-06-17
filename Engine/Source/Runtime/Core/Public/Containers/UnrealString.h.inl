@@ -33,12 +33,16 @@
 struct FStringFormatArg;
 template<typename InKeyType,typename InValueType,typename SetAllocator ,typename KeyFuncs > class TMap;
 
-using PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatNamedArguments) = TMap<UE_STRING_CLASS, FStringFormatArg>;
+using UE_JOIN(UE_STRING_CLASS, FormatNamedArguments) = TMap<UE_STRING_CLASS, FStringFormatArg>;
 using FStringFormatOrderedArguments = TArray<FStringFormatArg>;
 
 [[nodiscard]] UE_STRING_CHARTYPE*       GetData(UE_STRING_CLASS&);
 [[nodiscard]] const UE_STRING_CHARTYPE* GetData(const UE_STRING_CLASS&);
 [[nodiscard]] int32                     GetNum(const UE_STRING_CLASS& String);
+
+#ifdef __OBJC__
+@class NSString;
+#endif
 
 /**
  * A dynamically sizeable string.
@@ -69,6 +73,10 @@ private:
 	DataType Data;
 
 public:
+
+	// Strings can be returned from AutoRTFM::Open() via a copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
+
 	[[nodiscard]] UE_STRING_CLASS() = default;
 	[[nodiscard]] explicit consteval UE_STRING_CLASS(EConstEval) 
 		: Data(ConstEval)
@@ -109,16 +117,16 @@ public:
 	[[nodiscard]] CORE_API UE_STRING_CLASS(const UTF32CHAR* Str);
 
 	/** Construct from null-terminated C substring or nullptr */
-	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(int32 Len, const ANSICHAR* Str);
-	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(int32 Len, const WIDECHAR* Str);
-	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(int32 Len, const UTF8CHAR* Str);
-	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(int32 Len, const UCS2CHAR* Str);
+	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " UE_STRINGIZE(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(int32 Len, const ANSICHAR* Str);
+	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " UE_STRINGIZE(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(int32 Len, const WIDECHAR* Str);
+	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " UE_STRINGIZE(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(int32 Len, const UTF8CHAR* Str);
+	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " UE_STRINGIZE(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(int32 Len, const UCS2CHAR* Str);
 
 	/** Construct from null-terminated C string or nullptr with extra slack on top of original string length */
-	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructWithSlack(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(const ANSICHAR* Str, int32 ExtraSlack);
-	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructWithSlack(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(const WIDECHAR* Str, int32 ExtraSlack);
-	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructWithSlack(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(const UTF8CHAR* Str, int32 ExtraSlack);
-	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructWithSlack(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(const UCS2CHAR* Str, int32 ExtraSlack);
+	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " UE_STRINGIZE(UE_STRING_CLASS) "::ConstructWithSlack(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(const ANSICHAR* Str, int32 ExtraSlack);
+	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " UE_STRINGIZE(UE_STRING_CLASS) "::ConstructWithSlack(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(const WIDECHAR* Str, int32 ExtraSlack);
+	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " UE_STRINGIZE(UE_STRING_CLASS) "::ConstructWithSlack(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(const UTF8CHAR* Str, int32 ExtraSlack);
+	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " UE_STRINGIZE(UE_STRING_CLASS) "::ConstructWithSlack(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(const UCS2CHAR* Str, int32 ExtraSlack);
 
 	/** Construct from null-terminated C string with extra slack on top of original string length. */
 	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructWithSlack(const ANSICHAR* Str, int32 ExtraSlack);
@@ -178,32 +186,7 @@ public:
 public:
 
 #if PLATFORM_APPLE && UE_STRING_CHARTYPE_IS_TCHAR
-	[[nodiscard]] inline UE_STRING_CLASS(const CFStringRef In)
-	{
-		uint32_t StringLength = In ? CFStringGetLength(In) : 0;
-
-		if (StringLength > 0)
-		{
-			// Convert the NSString data into the native TCHAR format for UE4
-			// This returns a buffer of bytes, but they can be safely cast to a buffer of TCHARs
-#if PLATFORM_TCHAR_IS_4_BYTES
-			const CFStringEncoding Encoding = kCFStringEncodingUTF32LE;
-#else
-			const CFStringEncoding Encoding = kCFStringEncodingUTF16LE;
-#endif
-
-			CFRange Range = CFRangeMake(0, StringLength);
-			CFIndex BytesNeeded;
-			if (CFStringGetBytes(In, Range, Encoding, '?', false, NULL, 0, &BytesNeeded) > 0)
-			{
-				const size_t Length = BytesNeeded / sizeof(TCHAR);
-				Data.Reserve(Length + 1);
-				Data.AddUninitialized(Length + 1);
-				CFStringGetBytes(In, Range, Encoding, '?', false, (uint8*)Data.GetData(), Length * sizeof(TCHAR) + 1, NULL);
-				Data[Length] = 0;
-			}
-		}
-	}
+	[[nodiscard]] CORE_API UE_STRING_CLASS(const CFStringRef In);
 #endif
 
 	////////////////////////////////////////////////////////
@@ -494,11 +477,6 @@ public:
 	 * @param AllowShrinking Whether or not to reallocate to shrink the storage after removal.
 	 */
 	CORE_API void RemoveAt(int32 Index, int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Default);
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAt")
-	UE_FORCEINLINE_HINT void RemoveAt(int32 Index, int32 Count, bool bAllowShrinking)
-	{
-		RemoveAt(Index, Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/**
 	 * Removes the text from the start of the string if it exists.
@@ -987,11 +965,6 @@ public:
 		Count = FMath::Clamp(Count, 0, Length);
 		RemoveAt(Count, Length-Count, AllowShrinking);
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("LeftInline")
-	UE_FORCEINLINE_HINT void LeftInline(int32 Count, bool bAllowShrinking)
-	{
-		LeftInline(Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/** Returns the left most characters from the string chopping the given number of characters from the end */
 	[[nodiscard]] inline UE_STRING_CLASS LeftChop(int32 Count) const &
@@ -1011,11 +984,6 @@ public:
 	{
 		const int32 Length = Len();
 		RemoveAt(FMath::Clamp(Length-Count, 0, Length), Count, AllowShrinking);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("LeftChopInline")
-	UE_FORCEINLINE_HINT void LeftChopInline(int32 Count, bool bAllowShrinking)
-	{
-		LeftChopInline(Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/** Returns the string to the right of the specified location, counting back from the right (end of the word). */
@@ -1037,11 +1005,6 @@ public:
 		const int32 Length = Len();
 		RemoveAt(0, Length-FMath::Clamp(Count,0,Length), AllowShrinking);
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RightInline")
-	UE_FORCEINLINE_HINT void RightInline(int32 Count, bool bAllowShrinking)
-	{
-		RightInline(Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/** Returns the string to the right of the specified location, counting forward from the left (from the beginning of the word). */
 	[[nodiscard]] CORE_API UE_STRING_CLASS RightChop(int32 Count) const &;
@@ -1056,11 +1019,6 @@ public:
 	UE_FORCEINLINE_HINT void RightChopInline(int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		RemoveAt(0, Count, AllowShrinking);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RightChopInline")
-	UE_FORCEINLINE_HINT void RightChopInline(int32 Count, bool bAllowShrinking)
-	{
-		RightChopInline(Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/** Returns the substring from Start position for Count characters. */
@@ -1079,11 +1037,6 @@ public:
 			LeftInline(Count + Start, EAllowShrinking::No);
 		}
 		RightChopInline(Start, AllowShrinking);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("MidInline")
-	UE_FORCEINLINE_HINT void MidInline(int32 Start, int32 Count, bool bAllowShrinking)
-	{
-		MidInline(Start, Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/**
@@ -1462,12 +1415,12 @@ public:
 	 * @param InNamedArguments		A map of named arguments that match the tokens specified in InExpression
 	 * @return A string containing the formatted text
 	 */
-	[[nodiscard]] static UE_STRING_CLASS Format(const FmtCharType* InFormatString, const PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments)
+	[[nodiscard]] static UE_STRING_CLASS Format(const FmtCharType* InFormatString, const UE_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments)
 	{
 		return FormatImpl((const ElementType*)InFormatString, InNamedArguments);
 	}
 #ifdef UE_STRING_PRINTF_FMT_CHARTYPE2
-	[[nodiscard]] static UE_STRING_CLASS Format(const FmtCharType2* InFormatString, const PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments)
+	[[nodiscard]] static UE_STRING_CLASS Format(const FmtCharType2* InFormatString, const UE_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments)
 	{
 		return FormatImpl((const ElementType*)InFormatString, InNamedArguments);
 	}
@@ -1491,7 +1444,7 @@ public:
 #endif
 
 private:
-	static CORE_API UE_STRING_CLASS FormatImpl(const ElementType* InFormatString, const PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments);
+	static CORE_API UE_STRING_CLASS FormatImpl(const ElementType* InFormatString, const UE_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments);
 	static CORE_API UE_STRING_CLASS FormatImpl(const ElementType* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments);
 public:
 
@@ -1634,10 +1587,10 @@ public:
 	/**
 	 * Searches this string for a given wild card
 	 *
-	 * @param Wildcard		*?-type wildcard
+	 * @param Wildcard		*?-type wildcard. '*' matches 0 or more arbitrary characters, '?' matches either an arbitrary character or nothing, all other characters match themselves.
 	 * @param SearchCase	Indicates whether the search is case sensitive or not (defaults to ESearchCase::IgnoreCase)
 	 * @return true if this string matches the *?-type wildcard given. 
-	 * @warning This is a simple, SLOW routine. Use with caution
+	 * @warning This is a simple, SLOW routine. Use with caution. Also note that '?' can match nothing (not common for wildcard patterns).
 	 */
 	template <
 		typename CharRangeType,
@@ -1658,10 +1611,10 @@ public:
 	/**
 	 * Searches this string for a given wild card
 	 *
-	 * @param Wildcard		*?-type wildcard
+	 * @param Wildcard		*?-type wildcard. '*' matches 0 or more arbitrary characters, '?' matches either an arbitrary character or nothing, all other characters match themselves.
 	 * @param SearchCase	Indicates whether the search is case sensitive or not (defaults to ESearchCase::IgnoreCase)
 	 * @return true if this string matches the *?-type wildcard given.
-	 * @warning This is a simple, SLOW routine. Use with caution
+	 * @warning This is a simple, SLOW routine. Use with caution. Also note that '?' can match nothing (not common for wildcard patterns).
 	 */
 	[[nodiscard]] bool MatchesWildcard(const ElementType* Wildcard, ESearchCase::Type SearchCase = ESearchCase::IgnoreCase) const
 	{
@@ -1671,10 +1624,10 @@ public:
 	/**
 	 * Searches this string for a given wild card
 	 *
-	 * @param Wildcard		*?-type wildcard
+	 * @param Wildcard		*?-type wildcard. '*' matches 0 or more arbitrary characters, '?' matches either an arbitrary character or nothing, all other characters match themselves.
 	 * @param SearchCase	Indicates whether the search is case sensitive or not (defaults to ESearchCase::IgnoreCase)
 	 * @return true if this string matches the *?-type wildcard given.
-	 * @warning This is a simple, SLOW routine. Use with caution
+	 * @warning This is a simple, SLOW routine. Use with caution. Also note that '?' can match nothing (not common for wildcard patterns).
 	 */
 	[[nodiscard]] bool MatchesWildcard(const UE_STRING_CLASS& Wildcard, ESearchCase::Type SearchCase = ESearchCase::IgnoreCase) const
 	{
@@ -1684,11 +1637,11 @@ public:
 	/**
 	 * Searches this string for a given wild card
 	 *
-	 * @param Wildcard     *?-type wildcard
+	 * @param Wildcard		*?-type wildcard. '*' matches 0 or more arbitrary characters, '?' matches either an arbitrary character or nothing, all other characters match themselves.
 	 * @param WildcardLen  The length of Wildcard
 	 * @param SearchCase   Indicates whether the search is case sensitive or not (defaults to ESearchCase::IgnoreCase)
 	 * @return true if this string matches the *?-type wildcard given.
-	 * @warning This is a simple, SLOW routine. Use with caution
+	 * @warning This is a simple, SLOW routine. Use with caution. Also note that '?' can match nothing (not common for wildcard patterns).
 	 */
 	[[nodiscard]] CORE_API bool MatchesWildcard(const ElementType* Wildcard, int32 WildcardLen, ESearchCase::Type SearchCase = ESearchCase::IgnoreCase) const;
 
@@ -2178,12 +2131,6 @@ public:
 		// This must match the GetTypeHash behavior of FStringView
 		return FCrc::Strihash_DEPRECATED(S.Len(), *S);
 	}
-
-	static void AutoRTFMAssignFromOpenToClosed(UE_STRING_CLASS& Closed, const UE_STRING_CLASS& Open)
-	{
-		const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Closed = Open; });
-		ensure(AutoRTFM::EContextStatus::OnTrack == Status);
-	}
 };
 
 template<> struct TIsZeroConstructType<UE_STRING_CLASS> { enum { Value = true }; };
@@ -2193,7 +2140,7 @@ struct TNameOf<UE_STRING_CLASS>
 {
 	[[nodiscard]] UE_FORCEINLINE_HINT static TCHAR const* GetName()
 	{
-		return TEXT(PREPROCESSOR_TO_STRING(UE_STRING_CLASS));
+		return TEXT(UE_STRINGIZE(UE_STRING_CLASS));
 	}
 };
 

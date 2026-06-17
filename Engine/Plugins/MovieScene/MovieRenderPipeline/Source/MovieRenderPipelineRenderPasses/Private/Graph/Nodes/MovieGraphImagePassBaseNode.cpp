@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
+
 #include "Graph/MovieGraphRenderLayerSubsystem.h" 
+#include "MoviePipelineQueue.h"
+#include "RenderingThread.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphImagePassBaseNode)
 
@@ -14,6 +17,12 @@ static TAutoConsoleVariable<bool> CVarMoviePipelineFlushRenderingPerLayerHack(
 	TEXT("as it effectively removes any parallelism between the Game Thread and Render Thread!\n")
 	TEXT(" 0 - Don't flush (default)\n")
 	TEXT(" 1 - Flush (but negatively impacts performance)"),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarMoviePipelineNumWarmUpFramesWithSpatialSampling(
+	TEXT("MovieRenderPipeline.NumWarmUpFramesWithSpatialSampling"),
+	5,
+	TEXT("The number of warm-up frames that should have spatial sampling applied to them.\n"),
 	ECVF_Default);
 
 FString UMovieGraphImagePassBaseNode::DefaultDepthAsset = TEXT("/MovieRenderPipeline/Materials/MovieRenderQueue_WorldDepth.MovieRenderQueue_WorldDepth");
@@ -77,7 +86,9 @@ void UMovieGraphImagePassBaseNode::RenderImpl(const FMovieGraphTraversalContext&
 			FlushRenderingCommands();
 		}
 
+		PreLayerRender(Instance, InFrameTraversalContext, InTimeData);
 		Instance->Render(InFrameTraversalContext, InTimeData);
+		PostLayerRender(Instance, InFrameTraversalContext, InTimeData);
 
 		// Revert all modifiers
 		if (LayerSubsystem)
@@ -101,6 +112,48 @@ void UMovieGraphImagePassBaseNode::GatherOutputPassesImpl(UMovieGraphEvaluatedCo
 	}
 }
 
+void UMovieGraphImagePassBaseNode::GatherRenderCameraSourcesImpl(TArray<TSharedRef<FMovieGraphRenderCameraSource>>& InOutSources) const
+{
+	// Note: InOutSources may already contain sources from other nodes; AddUnique() avoids duplicates.
+	
+	for (const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InstanceIt : CurrentInstances)
+	{
+		const TSharedPtr<FMovieGraphRenderCameraSource> CameraSource = InstanceIt.IsValid()
+			? InstanceIt->GetRenderCameraSource() : nullptr;
+
+		if (CameraSource)
+		{
+			InOutSources.AddUnique(CameraSource.ToSharedRef());
+		}
+	}
+}
+
+void UMovieGraphImagePassBaseNode::UpdateRenderPassTelemetryImpl(FMoviePipelineEndShotRenderTelemetryContext& InOutTelemetry) const
+{
+	for (const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InstanceIt : CurrentInstances)
+	{
+		if (InstanceIt.IsValid())
+		{
+			InstanceIt->UpdateRenderPassTelemetry(InOutTelemetry);
+		}
+	}
+}
+
+void UMovieGraphImagePassBaseNode::GetPreviewBannerMessagesImpl(const FMovieGraphRenderDataIdentifier& InIdentifier, TArray<FMovieGraphPreviewBannerMessage>& OutMessages) const
+{
+	// Forward to the pass instance that produced this preview tile. The renderer creates one instance per
+	// (branch, camera), so branch + camera uniquely identify the owning instance.
+	for (const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InstanceIt : CurrentInstances)
+	{
+		if (InstanceIt.IsValid()
+			&& InstanceIt->GetBranchName() == InIdentifier.RootBranchName
+			&& InstanceIt->GetCameraName() == InIdentifier.CameraName)
+		{
+			InstanceIt->GetPreviewBannerMessages(OutMessages);
+		}
+	}
+}
+
 EViewModeIndex UMovieGraphImagePassBaseNode::GetViewModeIndex() const
 {
 	return VMI_Lit;
@@ -114,6 +167,19 @@ FEngineShowFlags UMovieGraphImagePassBaseNode::GetShowFlags() const
 TArray<uint32> UMovieGraphImagePassBaseNode::GetDefaultShowFlags() const
 {
 	return TArray<uint32>();
+}
+
+int32 UMovieGraphImagePassBaseNode::GetNumSpatialSamplesDuringWarmUp(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) const
+{
+	if (InFrameTraversalContext.Shot)
+	{
+		if (InFrameTraversalContext.Shot->ShotInfo.NumEngineWarmUpFramesRemaining > CVarMoviePipelineNumWarmUpFramesWithSpatialSampling.GetValueOnGameThread())
+		{
+			return 1;
+		}
+	}
+	
+	return GetNumSpatialSamples();
 }
 
 void UMovieGraphImagePassBaseNode::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)

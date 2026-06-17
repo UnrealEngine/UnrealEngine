@@ -2,6 +2,7 @@
 
 #include "SInertializationDetailsView.h"
 #include "AnimationProvider.h"
+#include "Common/ProviderLock.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "GameplayProvider.h"
 #include "TraceServices/Model/Frames.h"
@@ -17,14 +18,13 @@ struct FInertializationDetailsNodeItem
 
 void SInertializationDetailsView::GetVariantsAtFrame(const TraceServices::FFrame& InFrame, TArray<TSharedRef<FVariantTreeNode>>& OutVariants) const
 {
-	const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
 	const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
 
 	TSortedMap<TTuple<int32, uint64>, FInertializationDetailsNodeItem, TInlineAllocator<8>> NodeMap;
 
-	if(GameplayProvider && AnimationProvider)
+	if (AnimationProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
 
 		// Find all inertialization nodes within window
 
@@ -54,7 +54,6 @@ void SInertializationDetailsView::GetVariantsAtFrame(const TraceServices::FFrame
 		});
 
 		// Fill in Node Trace Details
-
 		AnimationProvider->ReadAnimNodeValuesTimeline(ObjectId, [this, &NodeMap, &AnimationProvider, &InFrame](const FAnimationProvider::AnimNodeValuesTimeline& InTimeline)
 		{
 			InTimeline.EnumerateEvents(InFrame.StartTime, InFrame.EndTime, [this, &NodeMap, &AnimationProvider, &InFrame](double InStartTime, double InEndTime, uint32 InDepth, const FAnimNodeValueMessage& InMessage)
@@ -70,39 +69,39 @@ void SInertializationDetailsView::GetVariantsAtFrame(const TraceServices::FFrame
 				return TraceServices::EEventEnumerate::Continue;
 			});
 		});
+	}
 
-		// Make UI Variant Items
+	// Make UI Variant Items
 
-		for (TPair<TTuple<int32, uint64>, FInertializationDetailsNodeItem>& NodePair : NodeMap)
+	for (TPair<TTuple<int32, uint64>, FInertializationDetailsNodeItem>& NodePair : NodeMap)
+	{
+		bool bInertializationActive = false;
+
+		const int32 PropertyNum = NodePair.Value.PropertyNames.Num();
+
+		// Check if inertialization node is Active
+
+		for (int32 PropertyIdx = 0; PropertyIdx < PropertyNum; PropertyIdx++)
 		{
-			bool bInertializationActive = false;
+			if (FCString::Strcmp(NodePair.Value.PropertyNames[PropertyIdx], TEXT("State")) == 0 &&
+				FCString::Strcmp(NodePair.Value.PropertyValues[PropertyIdx].String.Value, TEXT("EInertializationState::Active")) == 0)
+			{
+				bInertializationActive = true;
+			}
+		}
 
-			const int32 PropertyNum = NodePair.Value.PropertyNames.Num();
+		// If node is active then add to details view
 
-			// Check if inertialization node is Active
+		if (bInertializationActive)
+		{
+			TSharedRef<FVariantTreeNode> Header = OutVariants.Add_GetRef(
+				FVariantTreeNode::MakeAnimNode(LOCTEXT("InertializationNode", "Inertialization Node"), NodePair.Key.Get<0>(), NodePair.Key.Get<1>()));
 
 			for (int32 PropertyIdx = 0; PropertyIdx < PropertyNum; PropertyIdx++)
 			{
-				if (FCString::Strcmp(NodePair.Value.PropertyNames[PropertyIdx], TEXT("State")) == 0 &&
-					FCString::Strcmp(NodePair.Value.PropertyValues[PropertyIdx].String.Value, TEXT("EInertializationState::Active")) == 0)
-				{
-					bInertializationActive = true;
-				}
-			}
-
-			// If node is active then add to details view
-
-			if (bInertializationActive)
-			{
-				TSharedRef<FVariantTreeNode> Header = OutVariants.Add_GetRef(
-					FVariantTreeNode::MakeAnimNode(LOCTEXT("InertializationNode", "Inertialization Node"), NodePair.Key.Get<0>(), NodePair.Key.Get<1>()));
-
-				for (int32 PropertyIdx = 0; PropertyIdx < PropertyNum; PropertyIdx++)
-				{
-					Header->AddChild(MakeShared<FVariantTreeNode>(
-						FText::FromString(NodePair.Value.PropertyNames[PropertyIdx]), 
-						NodePair.Value.PropertyValues[PropertyIdx], 0, INDEX_NONE));
-				}
+				Header->AddChild(MakeShared<FVariantTreeNode>(
+					FText::FromString(NodePair.Value.PropertyNames[PropertyIdx]), 
+					NodePair.Value.PropertyValues[PropertyIdx], 0, INDEX_NONE));
 			}
 		}
 	}

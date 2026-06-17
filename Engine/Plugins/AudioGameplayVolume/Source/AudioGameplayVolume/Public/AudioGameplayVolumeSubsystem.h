@@ -172,9 +172,12 @@ protected:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAudioGameplayVolumeProxy>> TransientProxyList;
 
-	// Components in our system
+	// Components in our system. This map should only be modified by the game thread.
 	UPROPERTY(Transient)
 	TMap<uint32, TObjectPtr<const UAudioGameplayVolumeComponent>> AGVComponents;
+
+	// Used to protect concurrent access to the AGVComponents map.
+	FCriticalSection AGVComponentsCriticalSection;
 
 	// List of Component IDs (for proxies) the audio thread is tracking
 	TArray<uint32> KnownProxyIDs;

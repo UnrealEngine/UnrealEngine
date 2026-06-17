@@ -21,6 +21,7 @@
 class UGeometryCollection;
 class UGeometryCollectionComponent;
 struct FGeometryCollectionSection;
+struct FGeometryCollectionMeshElement;
 
 namespace Nanite
 {
@@ -172,13 +173,34 @@ protected:
 		}
 	}
 
+	TConstArrayView<FGeometryCollectionMeshElement> GetSectionArray(bool bUsesSubSections, bool bRemoveInternalFaces) const;
+
+	/** Sets up a FMeshBatch for a specific LOD and section. */
+	void GetMeshElement(
+		int32 LODIndex,
+		int32 SectionIndex,
+		const FGeometryCollectionMeshElement& Section,
+		const FVertexFactory* InVertexFactory,
+		FMaterialRenderProxy* MaterialProxy,
+		uint8 InDepthPriorityGroup,
+		FRHIUniformBuffer* UniformBuffer,
+		bool bWireframe,
+		bool bReverseCulling,
+		FMeshBatch& OutMeshBatch) const;
+
+	using FMaterialArrayType = TArray<FMaterialRenderProxy*, TInlineAllocator<32>>;
+
+	void GetSectionMaterialProxies(TConstArrayView<FGeometryCollectionMeshElement> InSectionArray, FMaterialArrayType& OutMaterialProxies) const;
+
 #if RHI_RAYTRACING
 	void UpdatingRayTracingGeometry_RenderingThread(FRHICommandListBase& RHICmdList, TConstArrayView<FGeometryCollectionMeshElement> InSectionArray, bool bRayTracingGeometryPerSection);
 
 	bool IsRayTracingRelevant() const { return true; }
-	bool IsRayTracingStaticRelevant() const { return false; }
+	bool IsRayTracingStaticRelevant() const { return bUseStaticRayTracingInstances; }
 	bool HasRayTracingRepresentation() const { return bHasRayTracingRepresentation; }
 	void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector, const FMatrix& LocalToWorld, FRHIUniformBuffer* UniformBuffer, bool bAnyMaterialHasWorldPositionOffset);
+	void GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances, FRHIUniformBuffer* UniformBuffer);
+	RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const;
 #endif
 
 	uint32 GetAllocatedSize() const;
@@ -200,9 +222,15 @@ protected:
 
 	TArray<UMaterialInterface*> Materials;
 
+	TArray<int32> TransformToInstanceMapping;
+
 	int32 NumTransforms = 0;
 
 	FGeometryCollectionDynamicData* DynamicData = nullptr;
+
+#if RHI_RAYTRACING
+	bool bUseStaticRayTracingInstances = false;
+#endif
 
 private:
 
@@ -212,15 +240,19 @@ private:
 	FPositionVertexBuffer SkinnedPositionVertexBuffer;
 
 	int32 CurrentTransformBufferIndex = 0;
-	TArray<FGeometryCollectionTransformBuffer, TInlineAllocator<3>> TransformBuffers;
+	TArray<FGeometryCollectionTransformBuffer, TInlineAllocator<4>> TransformBuffers;
 
 	const bool bHasRayTracingRepresentation = false;
 
 #if RHI_RAYTRACING
+	const FGeometryCollectionRayTracingResources& RayTracingResources;
+	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
+
 	FRayTracingGeometry RayTracingGeometry;
 	FRWBuffer RayTracingDynamicVertexBuffer;
 
-	TArray<FRayTracingGeometry> PartRayTracingGeometries;
+	TArray<FMeshBatch> CachedPartRayTracingMaterials;
+	TArray<uint32> PrimitiveInstanceIndices;
 #endif
 
 	bool bRenderResourcesCreated = false;
@@ -288,12 +320,13 @@ public:
 		return (bEnableBoneSelection || bUsesSubSections) ? &HitProxyIdBuffer : nullptr;
  	}
 #endif
+	virtual void DrawStaticElements(FStaticPrimitiveDrawInterface* PDI) override;
 
 #if RHI_RAYTRACING
-	bool IsRayTracingRelevant() const override { return FGeometryCollectionSceneProxyBase::IsRayTracingRelevant(); }
-	bool IsRayTracingStaticRelevant() const override { return FGeometryCollectionSceneProxyBase::IsRayTracingStaticRelevant(); }
-	bool HasRayTracingRepresentation() const override { return FGeometryCollectionSceneProxyBase::HasRayTracingRepresentation(); }
-	void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override { return FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(Collector, GetLocalToWorld(), GetUniformBuffer(), bAnyMaterialHasWorldPositionOffset); }
+	virtual bool IsRayTracingRelevant() const override { return FGeometryCollectionSceneProxyBase::IsRayTracingRelevant(); }
+	virtual bool IsRayTracingStaticRelevant() const override { return FGeometryCollectionSceneProxyBase::IsRayTracingStaticRelevant(); }
+	virtual bool HasRayTracingRepresentation() const override { return FGeometryCollectionSceneProxyBase::HasRayTracingRepresentation(); }
+	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override { return FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(Collector, GetLocalToWorld(), GetUniformBuffer(), bAnyMaterialHasWorldPositionOffset); }
 #endif
 
 protected:
@@ -338,8 +371,6 @@ public:
 	/** Called on render thread to setup dynamic geometry for rendering */
 	void SetDynamicData_RenderThread(FRHICommandListBase& RHICmdList, FGeometryCollectionDynamicData* NewDynamicData, const FMatrix &PrimitiveLocalToWorld);
 
-	void ResetPreviousTransforms_RenderThread();
-
 	void FlushGPUSceneUpdate_GameThread();
 
 	FORCEINLINE void SetRequiresGPUSceneUpdate_RenderThread(bool bRequireUpdate)
@@ -359,10 +390,13 @@ public:
 	}
 
 #if RHI_RAYTRACING
-	bool IsRayTracingRelevant() const override { return FGeometryCollectionSceneProxyBase::IsRayTracingRelevant(); }
-	bool IsRayTracingStaticRelevant() const override { return FGeometryCollectionSceneProxyBase::IsRayTracingStaticRelevant(); }
-	bool HasRayTracingRepresentation() const override { return FGeometryCollectionSceneProxyBase::HasRayTracingRepresentation(); }
-	void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override { return FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(Collector, GetLocalToWorld(), GetUniformBuffer(), bAnyMaterialHasWorldPositionOffset); }
+	virtual bool IsRayTracingRelevant() const override { return FGeometryCollectionSceneProxyBase::IsRayTracingRelevant(); }
+	virtual bool IsRayTracingStaticRelevant() const override { return FGeometryCollectionSceneProxyBase::IsRayTracingStaticRelevant(); }
+	virtual bool HasRayTracingRepresentation() const override { return FGeometryCollectionSceneProxyBase::HasRayTracingRepresentation(); }
+	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override { return FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(Collector, GetLocalToWorld(), GetUniformBuffer(), bAnyMaterialHasWorldPositionOffset); }
+	virtual ERayTracingPrimitiveFlags GetRayTracingPrimitiveFlags() override;
+	virtual void GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances) override { return FGeometryCollectionSceneProxyBase::GetStaticRayTracingInstances(OutRayTracingInstances, GetUniformBuffer()); }
+	virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override { return FGeometryCollectionSceneProxyBase::GetRayTracingGeometryGroupHandle(); }
 #endif
 
 protected:

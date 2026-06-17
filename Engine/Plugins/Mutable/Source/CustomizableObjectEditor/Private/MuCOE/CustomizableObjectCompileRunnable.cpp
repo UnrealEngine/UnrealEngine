@@ -16,14 +16,11 @@
 #include "MuT/ErrorLog.h"
 #include "MuT/UnrealPixelFormatOverride.h"
 #include "Serialization/MemoryWriter.h"
-#include "Async/Async.h"
-#include "Containers/Ticker.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Trace/Trace.inl"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/ICookInfo.h"
-#include "Engine/AssetUserData.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimInstance.h"
 
@@ -36,13 +33,6 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 #define UE_MUTABLE_CORE_REGION	TEXT("Mutable Core")
-
-
-TAutoConsoleVariable<bool> CVarMutableCompilerDiskCache(
-	TEXT("mutable.ForceCompilerDiskCache"),
-	false,
-	TEXT("Force the use of disk cache to reduce memory usage when compiling CustomizableObjects both in editor and cook commandlets."),
-	ECVF_Default);
 
 TAutoConsoleVariable<bool> CVarMutableCompilerFastCompression(
 	TEXT("mutable.ForceFastTextureCompression"),
@@ -60,11 +50,11 @@ FCustomizableObjectCompileRunnable::FCustomizableObjectCompileRunnable(UE::Mutab
 }
 
 
-TSharedPtr<UE::Mutable::Private::FImage> FCustomizableObjectCompileRunnable::LoadImageResourceReferenced(int32 ID)
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> FCustomizableObjectCompileRunnable::LoadImageResourceReferenced(int32 ID)
 {
 	MUTABLE_CPUPROFILER_SCOPE(LoadResourceReferenced);
 
-	TSharedPtr<UE::Mutable::Private::FImage> Image;
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> Image;
 	if (!ReferencedTextures.IsValidIndex(ID))
 	{
 		// The id is not valid for this CO
@@ -76,15 +66,16 @@ TSharedPtr<UE::Mutable::Private::FImage> FCustomizableObjectCompileRunnable::Loa
 	FMutableSourceTextureData& TextureData = ReferencedTextures[ID];
 
 	// In the editor the src data can be directly accessed
-	Image = MakeShared<UE::Mutable::Private::FImage>();
-	int32 MipmapsToSkip = 0;
-	EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.Get(), TextureData, MipmapsToSkip);
+	Image = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>();
+	constexpr int32 MipmapsToSkip = 0;
+	constexpr bool bLoadMipTail = false;
+	EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.Get(), TextureData, MipmapsToSkip, bLoadMipTail);
 
 	if (Error != EUnrealToMutableConversionError::Success)
 	{
 		// This could happen in the editor, because some source textures may have changed while there was a background compilation.
 		// We just show a warning and move on. This cannot happen during cooks, so it is fine.
-		UE_LOG(LogMutable, Warning, TEXT("Failed to load some source texture data for texture ID [%d]. Some textures may be corrupted."), ID);
+		UE_LOGF(LogMutable, Warning, "Failed to load some source texture data for texture ID [%d]. Some textures may be corrupted.", ID);
 	}
 
 	return Image;
@@ -95,7 +86,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 {
 	TRACE_BEGIN_REGION(UE_MUTABLE_CORE_REGION);
 
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] FCustomizableObjectCompileRunnable::Run start."), FPlatformTime::Seconds());
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] FCustomizableObjectCompileRunnable::Run start.", FPlatformTime::Seconds());
 
 	uint32 Result = 1;
 	ErrorMsg = FString();
@@ -103,17 +94,9 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 	// Translate CO compile options into UE::Mutable::Private::CompilerOptions
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::CompilerOptions> CompilerOptions = new UE::Mutable::Private::CompilerOptions();
 
-	bool bUseDiskCache = Options.bUseDiskCompilation;
-	if (CVarMutableCompilerDiskCache->GetBool())
-	{
-		bUseDiskCache = true;
-	}
-
-	CompilerOptions->SetUseDiskCache(bUseDiskCache);
-
 	if (Options.OptimizationLevel > UE_MUTABLE_MAX_OPTIMIZATION)
 	{
-		UE_LOG(LogMutable, Log, TEXT("Mutable compile optimization level out of range. Clamping to maximum."));
+		UE_LOGF(LogMutable, Log, "Mutable compile optimization level out of range. Clamping to maximum.");
 		Options.OptimizationLevel = UE_MUTABLE_MAX_OPTIMIZATION;
 	}
 
@@ -157,12 +140,12 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 	}
 
 	CompilerOptions->SetReferencedResourceCallback(
-		[this](int32 ID, TSharedPtr<TSharedPtr<UE::Mutable::Private::FImage>> ResolvedImage, bool bRunImmediatlyIfPossible)
+		[this](int32 ID, TSharedPtr<UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage>> ResolvedImage, bool bRunImmediatlyIfPossible)
 		{
 			UE::Tasks::FTask LaunchTask = UE::Tasks::Launch(TEXT("LoadImageReferenceTasks"),
 				[ID,ResolvedImage,this]()
 				{
-					TSharedPtr<UE::Mutable::Private::FImage> Result = LoadImageResourceReferenced(ID);
+					UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> Result = LoadImageResourceReferenced(ID);
 					*ResolvedImage = Result;
 				},
 				LowLevelTasks::ETaskPriority::BackgroundLow
@@ -171,7 +154,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 			return LaunchTask;
 		},
 
-		[this](int32 ID, const FString& MorphNameRef, TSharedPtr<TSharedPtr<UE::Mutable::Private::FMesh>> ResolvedMesh, bool bRunImmediatlyIfPossible) -> UE::Tasks::FTask
+		[this](int32 ID, const FString& MorphNameRef, TSharedPtr<UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh>> ResolvedMesh, bool bRunImmediatlyIfPossible) -> UE::Tasks::FTask
 		{
 			MUTABLE_CPUPROFILER_SCOPE(LoadMeshReferenceTasks);
 
@@ -199,7 +182,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 					// If we are shutting down, we are not allowed to try to load anything.
 					if (IsEngineExitRequested())
 					{
-						*ResolvedMesh = MakeShared<UE::Mutable::Private::FMesh>();
+						*ResolvedMesh = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
 						CompletionEvent.Trigger();
 						return;
 					}
@@ -207,7 +190,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 					TSharedPtr<FCustomizableObjectCompiler> Compiler = WeakCompiler.Pin();
 					if (!Compiler)
 					{
-						*ResolvedMesh = MakeShared<UE::Mutable::Private::FMesh>();
+						*ResolvedMesh = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
 						CompletionEvent.Trigger();
 						return;
 					}
@@ -297,7 +280,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 						}
 						else
 						{
-							Streamable->RequestAsyncLoad(AssetsToStream, OnAssetLoadCallback, true);
+							Streamable->RequestAsyncLoad(AssetsToStream, OnAssetLoadCallback, FStreamableManager::AsyncLoadHighPriority - 1);
 						}
 					}
 				};
@@ -315,7 +298,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 				}
 				else
 				{
-					*ResolvedMesh = MakeShared<UE::Mutable::Private::FMesh>();
+					*ResolvedMesh = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
 					CompletionEvent.Trigger();
 				}
 			}
@@ -326,35 +309,36 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 	);
 
 	const int32 MinResidentMips = UTexture::GetStaticMinTextureResidentMipCount();
-	CompilerOptions->SetDataPackingStrategy( MinResidentMips, Options.EmbeddedDataBytesLimit, Options.PackagedDataBytesLimit );
+	CompilerOptions->SetDataPackingStrategy( MinResidentMips, Options.EmbeddedDataBytesLimit );
 
 	// We always compile for progressive image generation.
 	CompilerOptions->SetEnableProgressiveImages(true);
-	
-	CompilerOptions->SetImageTiling(Options.ImageTiling);
 
-	// On server builds we don't want the images to be generted.
+	// On server builds we don't want materials and images to be generted.
 	if (Options.TargetPlatform && Options.TargetPlatform->IsServerOnly())
 	{
-		CompilerOptions->SetDisableImageGeneration(true);
+		CompilerOptions->SetDisableMaterialGeneration(true);
 	}
 
-	TFunction<void()> WaitCallback = [WeakCompiler=WeakCompiler]()
+	TFunction<void()> WaitCallback = [WeakCompiler = WeakCompiler]()
+	{
+		TSharedPtr<FCustomizableObjectCompiler> Compiler = WeakCompiler.Pin();
+		if (Compiler)
 		{
-			if (IsInGameThread())
-			{
-				TSharedPtr<FCustomizableObjectCompiler> Compiler = WeakCompiler.Pin();
-				if (Compiler)
-				{
-					Compiler->Tick();
-				}
-			}
-		};
+			Compiler->Tick(true);
+		}
+			
+		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
+		if (System)
+		{
+			System->GetPrivate()->StreamableManager->Tick(true);
+		}
+	};
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::Compiler> Compiler = new UE::Mutable::Private::Compiler(CompilerOptions, WaitCallback);
 
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] FCustomizableObjectCompileRunnable Compile start."), FPlatformTime::Seconds());
-	Model = Compiler->Compile(MutableRoot);
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] FCustomizableObjectCompileRunnable Compile start.", FPlatformTime::Seconds());
+	Model = Compiler->Compile(MutableRoot, ExternalOperations);
 
 	// Dump all the log messages from the compiler
 	TSharedPtr<const UE::Mutable::Private::FErrorLog> pLog = Compiler->GetLog();
@@ -377,20 +361,22 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 			}
 			}();
 
-			if (MessageAttachedData.UnassignedUVs && MessageAttachedData.UnassignedUVsSize > 0) 
-			{			
-				TSharedPtr<FErrorAttachedData> ErrorAttachedData = MakeShared<FErrorAttachedData>();
-				ErrorAttachedData->UnassignedUVs.Reset();
-				ErrorAttachedData->UnassignedUVs.Append(MessageAttachedData.UnassignedUVs, MessageAttachedData.UnassignedUVsSize);
-				const UObject* Context = static_cast<const UObject*>(pLog->GetMessageContext(i));
-				ArrayErrors.Add(FError(Severity, FText::AsCultureInvariant(Message), ErrorAttachedData, Context, SpamBin));
-			}
-			else
+			const TArray<const void*, TInlineAllocator<4>>* MessageContexts = pLog->GetMessageContexts(i);
+			if (ensure(MessageContexts))
 			{
-				// TODO: Review, and probably propagate the UObject type into the runtime.
-				const UObject* Context = static_cast<const UObject*>(pLog->GetMessageContext(i));
-				const UObject* Context2 = static_cast<const UObject*>(pLog->GetMessageContext2(i));
-				ArrayErrors.Add(FError(Severity, FText::AsCultureInvariant(Message), Context, Context2, SpamBin));
+				if (MessageAttachedData.UnassignedUVs && MessageAttachedData.UnassignedUVsSize > 0) 
+				{			
+					TSharedPtr<FErrorAttachedData> ErrorAttachedData = MakeShared<FErrorAttachedData>();
+					ErrorAttachedData->UnassignedUVs.Reset();
+					ErrorAttachedData->UnassignedUVs.Append(MessageAttachedData.UnassignedUVs, MessageAttachedData.UnassignedUVsSize);
+				
+					const void* Context = MessageContexts->IsValidIndex(0) ? (*MessageContexts)[0] : nullptr;
+					ArrayErrors.Add(FError(Severity, FText::AsCultureInvariant(Message), Context, ErrorAttachedData, SpamBin));
+				}
+				else
+				{
+					ArrayErrors.Add(FError(Severity, FText::AsCultureInvariant(Message), *MessageContexts, SpamBin));
+				}
 			}
 		}
 	}
@@ -399,9 +385,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 
 	bThreadCompleted = true;
 
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] FCustomizableObjectCompileRunnable::Run end."), FPlatformTime::Seconds());
-
-	CompilerOptions->LogStats();
+	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] FCustomizableObjectCompileRunnable::Run end.", FPlatformTime::Seconds());
 
 	TRACE_END_REGION(UE_MUTABLE_CORE_REGION);
 
@@ -508,15 +492,14 @@ void FCustomizableObjectSaveDDRunnable::CachePlatformData()
 	// Cache ModelStreamables
 	{
 		// Generate list of files and update streamable blocks ids and offsets
-		if (Options.bUseBulkData)
+		if (Options.bIsCooking)
 		{
 			UE::Mutable::Private::GenerateBulkDataFilesListWithFileLimit(CustomizableObjectId, PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(), MAX_uint8, 
 				Options.bIsCooking, false, *Options.TargetPlatform, PlatformData->BulkDataFiles);
 		}
 		else
 		{
-			const uint64 PackageDataBytesLimit = Options.bIsCooking ? Options.PackagedDataBytesLimit : MAX_uint64;
-			UE::Mutable::Private::GenerateBulkDataFilesListWithSizeLimit(PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(), Options.TargetPlatform, PackageDataBytesLimit, PlatformData->BulkDataFiles);
+			UE::Mutable::Private::GenerateBulkDataFilesListWithSizeLimit(PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(), Options.TargetPlatform, MAX_uint64, PlatformData->BulkDataFiles);
 		}
 	}
 
@@ -704,7 +687,7 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataToDisk()
 		if (FileManager.FileExists(*FilePath)
 			&& !FileManager.Delete(*FilePath, true, false, true))
 		{
-			UE_LOG(LogMutable, Error, TEXT("Failed to delete file for data type [%d]."), DataType);
+			UE_LOGF(LogMutable, Error, "Failed to delete file for data type [%d].", DataType);
 			bSuccess = false;
 			break;
 		}
@@ -757,7 +740,7 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataToDisk()
 
 				if (!MemoryWriter->Close())
 				{
-					UE_LOG(LogMutable, Error, TEXT("Failed to write file to disk. File [%s]."), *MemoryWriter->GetArchiveName());
+					UE_LOGF(LogMutable, Error, "Failed to write file to disk. File [%ls].", *MemoryWriter->GetArchiveName());
 					bSuccess = false;
 					break;
 				}

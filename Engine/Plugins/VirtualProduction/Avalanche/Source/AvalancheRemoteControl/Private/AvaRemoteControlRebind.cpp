@@ -198,8 +198,8 @@ public:
 		const bool bBound = RebindComponentBasedOnClass(InBindingContext, InBindingToRebind, Cast<AActor>(InPotentialMatch));
 		if (bBound)
 		{
-			UE_LOG(LogAvaRemoteControlRebind, Warning,
-				TEXT("Binding \"%s\": Could not find component (\"%s\") by name nor by path (\"%s\"). Bound to \"%s\" by class instead."),
+			UE_LOGF(LogAvaRemoteControlRebind, Warning,
+				"Binding \"%ls\": Could not find component (\"%ls\") by name nor by path (\"%ls\"). Bound to \"%ls\" by class instead.",
 				*InBindingToRebind->Name, *InBindingContext->ComponentName.ToString(), *InBindingContext->SubObjectPath,
 				*InBindingToRebind->GetLastBoundObjectPath().ToString());
 		}
@@ -228,8 +228,8 @@ public:
 			{
 				if (TryRebindSubObject(InBindingContext, InBindingToRebind, Object))
 				{
-					UE_LOG(LogAvaRemoteControlRebind, Warning,
-						TEXT("Binding \"%s\": Could not bind actor by name (\"%s\"). Bound to \"%s\" by class instead."),
+					UE_LOGF(LogAvaRemoteControlRebind, Warning,
+						"Binding \"%ls\": Could not bind actor by name (\"%ls\"). Bound to \"%ls\" by class instead.",
 							*InBindingToRebind->Name, *InBindingContext->OwnerActorName.ToString(), *InBindingToRebind->GetLastBoundObjectPath().ToString());
 					return true;
 				}
@@ -307,8 +307,8 @@ public:
 			{
 				if (RebindUsingClass(InBindingToRebind, ObjectsWithSupportedClass))
 				{
-					UE_LOG(LogAvaRemoteControlRebind, Warning,
-						TEXT("Binding \"%s\": Could not bind actor by name (\"%s\"). Bound to \"%s\" by class instead."),
+					UE_LOGF(LogAvaRemoteControlRebind, Warning,
+						"Binding \"%ls\": Could not bind actor by name (\"%ls\"). Bound to \"%ls\" by class instead.",
 						*InBindingToRebind->Name, *BindingContext->OwnerActorName.ToString(), *InBindingToRebind->GetLastBoundObjectPath().ToString());
 					return true;
 				}
@@ -387,7 +387,7 @@ public:
 			URemoteControlLevelDependantBinding* LevelDependantBinding = Cast<URemoteControlLevelDependantBinding>(Binding);
 			if (!LevelDependantBinding)
 			{
-				UE_LOG(LogAvaRemoteControlRebind, Warning, TEXT("Binding \"%s\" is of type \"%s\" expected \"URemoteControlLevelDependantBinding\"."),
+				UE_LOGF(LogAvaRemoteControlRebind, Warning, "Binding \"%ls\" is of type \"%ls\" expected \"URemoteControlLevelDependantBinding\".",
 					*Binding->Name, *Binding->GetClass()->GetFName().ToString());
 				continue;
 			}
@@ -396,7 +396,7 @@ public:
 			if (!Rebind(LevelDependantBinding, InLevel, InPreset))
 			{
 				// Print why the binding failed.
-				UE_LOG(LogAvaRemoteControlRebind, Error, TEXT("Binding {%s} for entities {%s} failed: %s"),
+				UE_LOGF(LogAvaRemoteControlRebind, Error, "Binding {%ls} for entities {%ls} failed: %ls",
 					*GetBindingDescription(LevelDependantBinding), *ListEntitiesForBinding(InPreset, LevelDependantBinding), *BindFailureReason); 
 			}
 			
@@ -439,7 +439,7 @@ void FAvaRemoteControlRebind::ResolveAllFieldPathInfos(URemoteControlPreset* InP
 				{
 					// Logging unresolved fields.
 					using namespace UE::AvaRemoteControl::Private;
-					UE_LOG(LogAvaRemoteControlRebind, Error, TEXT("Unresolved Field \"%s\" of class \"%s\"."),
+					UE_LOGF(LogAvaRemoteControlRebind, Error, "Unresolved Field \"%ls\" of class \"%ls\".",
 						*RCField->FieldPathInfo.ToString(),
 						*GetSupportedClassPathFromBindings(RCField->GetBindings()).ToString());
 				}

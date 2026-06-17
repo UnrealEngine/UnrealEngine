@@ -206,7 +206,7 @@ public:
 	{
 		if( bLogTiming )
 		{
-			UE_LOG( LogDataprepEditor, Log, TEXT("%s ..."), *Text );
+			UE_LOGF( LogDataprepEditor, Log, "%ls ...", *Text );
 		}
 	}
 
@@ -219,7 +219,7 @@ public:
 
 			int ElapsedMin = int(ElapsedSeconds / 60.0);
 			ElapsedSeconds -= 60.0 * (double)ElapsedMin;
-			UE_LOG( LogDataprepEditor, Log, TEXT("%s took [%d min %.3f s]"), *Text, ElapsedMin, ElapsedSeconds );
+			UE_LOGF( LogDataprepEditor, Log, "%ls took [%d min %.3f s]", *Text, ElapsedMin, ElapsedSeconds );
 		}
 	}
 
@@ -950,7 +950,7 @@ void FDataprepEditor::OnCommitWorld()
 
 	if( !DataprepAssetInterfacePtr->RunConsumer( Context ) )
 	{
-		UE_LOG( LogDataprepEditor, Error, TEXT("Consumer failed...") );
+		UE_LOGF( LogDataprepEditor, Error, "Consumer failed..." );
 
 		// Restore Dataprep's import data
 		RestoreFromSnapshot();

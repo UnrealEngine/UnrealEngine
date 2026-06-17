@@ -207,10 +207,11 @@ void UOptimusDeformerInstanceSettings::InitializeSettings(UOptimusDeformer* InDe
 {
 	Deformer = InDeformer;
 
-	Bindings.SetNum(InDeformer->GetComponentBindings().Num());
+	const TArray<UOptimusComponentSourceBinding*>& ComponentBindings = InDeformer->GetComponentBindings();  
+	Bindings.SetNum(ComponentBindings.Num());
 	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
 	{
-		Bindings[BindingIndex].ProviderName = InDeformer->GetComponentBindings()[BindingIndex]->BindingName;
+		Bindings[BindingIndex].ProviderName = ComponentBindings[BindingIndex]->BindingName;
 		if (BindingIndex == 0)
 		{
 			Bindings[BindingIndex].ComponentName = FOptimusDeformerInstanceComponentBinding::GetSanitizedComponentName(InPrimaryComponent);
@@ -234,7 +235,56 @@ void UOptimusDeformerInstanceSettings::GetComponentBindings(
 		UActorComponent* Component = ActorComponent.Get();
 		ExistingBindings.Add(Binding.ProviderName, Component);
 	}
-	
+
+	auto GetMatchingComponent = [](const AActor* Actor, const UOptimusComponentSourceBinding* Binding) -> UActorComponent*
+	{
+		if (Actor && Binding)
+		{
+			const TSubclassOf<UActorComponent>& BindingSourceClass = Binding->GetComponentSource()->GetComponentClass();
+			if (!Binding->ComponentTags.IsEmpty())
+			{
+				TSet<UActorComponent*> TaggedComponents;
+				for (FName Tag : Binding->ComponentTags)
+				{
+					TArray<UActorComponent*> Components = Actor->GetComponentsByTag(BindingSourceClass, Tag);
+					for (UActorComponent* Component : Components)
+					{
+						TaggedComponents.Add(Component);
+					}
+				}
+
+				if (!TaggedComponents.IsEmpty())
+				{
+					TArray<UActorComponent*> RankedTaggedComponents = TaggedComponents.Array();
+
+					// Rank the components by the number of tags they match.
+					RankedTaggedComponents.Sort(
+						[Tags=TSet<FName>(Binding->ComponentTags)](const UActorComponent& InCompA, const UActorComponent& InCompB)
+					{
+						TSet<FName> TagsA(InCompA.ComponentTags);
+						TSet<FName> TagsB(InCompB.ComponentTags);
+
+						return Tags.Intersect(TagsA).Num() < Tags.Intersect(TagsB).Num();
+					});
+
+					if (!RankedTaggedComponents.IsEmpty())
+					{
+						return RankedTaggedComponents[0];
+					}
+				}
+			}
+
+			// Otherwise just use class matching on components owned by the actor.
+			TArray<UActorComponent*> Components;
+			Actor->GetComponents(BindingSourceClass, Components);
+			if (!Components.IsEmpty())
+			{
+				return Components[0];
+			}
+		}
+		return nullptr;
+	};
+
 	// Iterate component bindings and try to find a match.
 	TSet<UActorComponent*> ComponentsUsed;
 	const TArray<UOptimusComponentSourceBinding*>& ComponentBindings = InDeformer->GetComponentBindings();
@@ -264,45 +314,16 @@ void UOptimusDeformerInstanceSettings::GetComponentBindings(
 				}
 			}
 			
-			// If not, try to find a component owned by this actor that matches the tag and class.
-			if (!BoundComponent && Actor != nullptr && !Binding->ComponentTags.IsEmpty())
+			// If not, try the programmatic resolver delegate.
+			if (!BoundComponent && ComponentResolver.IsBound())
 			{
-				TSet<UActorComponent*> TaggedComponents;
-				for (FName Tag: Binding->ComponentTags)
-				{
-					TArray<UActorComponent*> Components = Actor->GetComponentsByTag(Binding->GetComponentSource()->GetComponentClass(), Tag);
-
-					for (UActorComponent* Component: Components)
-					{
-						TaggedComponents.Add(Component);
-					}
-				}
-				TArray<UActorComponent*> RankedTaggedComponents = TaggedComponents.Array();
-
-				// Rank the components by the number of tags they match.
-				RankedTaggedComponents.Sort([Tags=TSet<FName>(Binding->ComponentTags)](const UActorComponent& InCompA, const UActorComponent& InCompB)
-				{
-					TSet<FName> TagsA(InCompA.ComponentTags);
-					TSet<FName> TagsB(InCompB.ComponentTags);
-					
-					return Tags.Intersect(TagsA).Num() < Tags.Intersect(TagsB).Num();
-				});
-
-				if (!RankedTaggedComponents.IsEmpty())
-				{
-					BoundComponent = RankedTaggedComponents[0];
-				}
+				BoundComponent = ComponentResolver.Execute(BindingName);
 			}
-
-			// Otherwise just use class matching on components owned by the actor.
+			
+			// If not, try to find a component owned by this actor that matches the tag and class.
 			if (!BoundComponent && Actor != nullptr)
 			{
-				TArray<UActorComponent*> Components;
-				Actor->GetComponents(Binding->GetComponentSource()->GetComponentClass(), Components);
-				if (!Components.IsEmpty())
-				{
-					BoundComponent = Components[0];
-				}
+				BoundComponent = GetMatchingComponent(Actor, Binding);
 			}
 		}
 
@@ -537,6 +558,9 @@ void UOptimusDeformerInstance::EnqueueWork(UMeshDeformerInstance::FEnqueueWorkDe
 
 
 	
+	// Store the execution group name for data providers to use
+	CurrentExecutionGroupName = ExecutionGroupName;
+
 	// Enqueue work.
 	bool bIsWorkEnqueued = false;
 	if (bCanBeActive)

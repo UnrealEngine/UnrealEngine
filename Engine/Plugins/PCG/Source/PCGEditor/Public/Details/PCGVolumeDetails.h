@@ -13,7 +13,7 @@ public:
 
 protected:
 	/** ~Begin FPCGComponentDetails interface */
-	virtual void GatherPCGComponentsFromSelection(const TArray<TWeakObjectPtr<UObject>>& InObjectSelected) override;
+	virtual TArray<TWeakInterfacePtr<IPCGGraphExecutionSource>> GatherExecutionSourcesFromSelection(const TArray<TWeakObjectPtr<UObject>>& InObjectSelected) const override;
 	virtual bool AddDefaultProperties() const override { return false; }
 	/** ~End FPCGComponentDetails interface */
 };

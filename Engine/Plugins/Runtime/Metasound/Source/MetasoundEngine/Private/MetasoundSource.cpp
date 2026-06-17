@@ -7,7 +7,10 @@
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AudioDeviceManager.h"
+#include "AudioMixerDevice.h"
+#include "AudioMixerBlueprintLibrary.h"
 #include "Containers/Ticker.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
@@ -44,6 +47,11 @@
 #include "MetasoundTrace.h"
 #include "MetasoundTrigger.h"
 #include "MetasoundUObjectRegistry.h"
+#include "MetasoundWave.h"
+#include "MetasoundChannelAgnosticType.h"
+#include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
+#include "DSP/WavFormatUtils.h"
+#include "Sound/ISoundWaveContainer.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/ScriptInterface.h"
 
@@ -60,6 +68,18 @@
 #endif // WITH_EDITORONLY_DATA
 
 #define LOCTEXT_NAMESPACE "MetaSound"
+
+// Clamp a CAT format's channel count to the nearest mixer-compatible value (1, 2, 4, 6, 8).
+// The AudioMixer only supports these counts for buffer allocation and interleaving.
+// The actual CAT format identity is carried separately via SourceFormatName for transcoding.
+static int32 ClampToMixerChannelCount(int32 InChannels)
+{
+	if (InChannels <= 1) return 1;
+	if (InChannels <= 2) return 2;
+	if (InChannels <= 4) return 4;
+	if (InChannels <= 6) return 6;
+	return 8;
+}
 
 namespace Metasound
 {
@@ -231,21 +251,25 @@ namespace Metasound
 			FAudioParameter Params;
 			Params.ParamName = InParamName;
 			Params.TypeName = InTypeName;
+			const EMetasoundFrontendLiteralType InLiteralType = InLiteral.GetType(); 
 
-			switch (InLiteral.GetType())
+			if (Params.TypeName == TriggerName)
+			{
+				Params.ParamType = EAudioParameterType::Trigger;
+				check(InLiteralType == EMetasoundFrontendLiteralType::Boolean
+					|| InLiteralType == EMetasoundFrontendLiteralType::None);
+			}
+
+			switch (InLiteralType)
 			{
 				case EMetasoundFrontendLiteralType::Boolean:
 				{
-					if (Params.TypeName == TriggerName)
-					{
-						Params.ParamType = EAudioParameterType::Trigger;
-					}
-					else
+					if (Params.TypeName != TriggerName)
 					{
 						Params.ParamType = EAudioParameterType::Boolean;
 					}
-						
-					ensure(InLiteral.TryGet(Params.BoolParam));
+					
+					ensure(InLiteral.TryGet(Params.BoolParam));	
 				}
 				break;
 
@@ -387,22 +411,47 @@ public:
 	FAudioParameterCollector& operator=(FAudioParameterCollector&&) = delete;
 
 	// Merge in parameters from this preset.
-	void CollectPresetOverrides(const TSet<Metasound::FVertexName>& InInputsInheritingDefault, const Metasound::TSortedVertexNameMap<FRuntimeInput>& InInputMap)
+	void CollectPresetOverrides(const FMetasoundFrontendDocument& Document, const Metasound::TSortedVertexNameMap<FRuntimeInput>& InInputMap)
 	{
 		using namespace Metasound;
+		using namespace Metasound::Frontend;
+
+		const FPresetTemplate* PresetTemplate = Document.Template.GetPtr<FPresetTemplate>();
+		if (!PresetTemplate)
+		{
+			return;
+		}
+
+		if (InInputMap.IsEmpty())
+		{
+			return;
+		}
+
+		TArray<const FMetasoundFrontendClassInput*> ClassInputs;
+		Algo::Transform(Document.RootGraph.GetDefaultInterface().Inputs, ClassInputs, [](const FMetasoundFrontendClassInput& Input) { return &Input; });
 
 		for (const TPair<FVertexName, FRuntimeInput>& Pair : InInputMap)
 		{
 			// Avoid adding parameters which already exist in the ParameterArray
 			int32 InsertPos = Algo::LowerBoundBy(Parameters, Pair.Key, FProjection(), FSortPredicate());
-			const bool bDoesNotAlreadyExist = (InsertPos >= Parameters.Num()) || (Pair.Key != Parameters[InsertPos].ParamName);
 
+			const bool bDoesNotAlreadyExist = (InsertPos >= Parameters.Num()) || (Pair.Key != Parameters[InsertPos].ParamName);
 			if (bDoesNotAlreadyExist)
 			{
-				// Avoid adding parameters which are NOT overriding a default. 
-				if (!InInputsInheritingDefault.Contains(Pair.Key))
+				auto IsInput = [&Pair](const FMetasoundFrontendClassInput* Input) { return Input->Name == Pair.Key; };
+				const int32 ClassIndex = ClassInputs.IndexOfByPredicate(IsInput);
+				if (ClassIndex != INDEX_NONE)
 				{
-					Parameters.Insert(Pair.Value.DefaultParameter, InsertPos);
+					// Avoid adding parameters which are NOT overriding a default.
+					const FGuid& NodeID = ClassInputs[ClassIndex]->NodeID;
+					if (const FPresetVertexMetadata* VertexMetadata = PresetTemplate->FindConstVertexMetadata<FPresetVertexMetadata>(NodeID))
+					{
+						if (VertexMetadata->bOverrideInheritedDefault)
+						{
+							Parameters.Insert(Pair.Value.DefaultParameter, InsertPos);
+						}
+					}
+					ClassInputs.RemoveAtSwap(ClassIndex, EAllowShrinking::No);
 				}
 			}
 		}
@@ -426,6 +475,11 @@ UMetaSoundSource::UMetaSoundSource(const FObjectInitializer& ObjectInitializer)
 	bProcedural = true;
 	bRequiresStopFade = true;
 	NumChannels = 1;
+
+	// Note: Can't call FDiscreteChannelAgnosticType::GetDefaultCatFormat() here as the CDO
+	// constructor runs during module load before the channel registry is initialized.
+	static const FName DefaultDiscreteFormat(TEXT("Cat:Mono1Dot0"));
+	ChannelAgnosticCustomFormat = DefaultDiscreteFormat;
 }
 
 const UClass& UMetaSoundSource::GetBaseMetaSoundUClass() const
@@ -452,7 +506,9 @@ const FMetasoundFrontendDocument& UMetaSoundSource::GetConstDocument() const
 void UMetaSoundSource::PostEditUndo()
 {
 	Super::PostEditUndo();
-	Metasound::Engine::FAssetHelper::PostEditUndo(*this);
+
+	TScriptInterface<IMetaSoundDocumentInterface> DocInterface(this);
+	Metasound::Engine::FAssetHelper::PostEditUndo(DocInterface);
 }
 
 void UMetaSoundSource::PreDuplicate(FObjectDuplicationParameters& DupParams)
@@ -475,6 +531,25 @@ void UMetaSoundSource::PostEditChangeProperty(FPropertyChangedEvent& InEvent)
 	{
 		PostEditChangeOutputFormat();
 	}
+	// When the CAT custom format or format chooser changes, resolve NumChannels immediately
+	// so the mixer allocates the correct buffer size on the next play. (UE-370811)
+	// NumChannels must be mixer-compatible (1, 2, 4, 6, 8) — the CAT format identity is
+	// carried separately via SourceFormatName, and transcoding handles the conversion.
+	if (InEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaSoundSource, ChannelAgnosticCustomFormat) ||
+		InEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaSoundSource, ChannelAgnosticFormatChooser))
+	{
+		if (OutputFormat == EMetaSoundOutputAudioFormat::ChannelAgnostic &&
+			ChannelAgnosticFormatChooser == EMetasoundChannelAgnosticSourceFormatChooser::Custom &&
+			!ChannelAgnosticCustomFormat.IsNone())
+		{
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			if (const Audio::FChannelTypeFamily* Found = Audio::GetChannelRegistry().FindChannel(ChannelAgnosticCustomFormat))
+			{
+				NumChannels = ClampToMixerChannelCount(Found->NumChannels());
+			}
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		}
+	}
 	if (InEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaSoundSource, SampleRateOverride) ||
 		InEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaSoundSource, BlockRateOverride) ||
 		InEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaSoundSource, QualitySetting) )
@@ -495,7 +570,7 @@ bool UMetaSoundSource::CanEditChange(const FProperty* InProperty) const
 	{
 		const TArray<FName> Platforms = FDataDrivenPlatformInfoRegistry::GetSortedPlatformNames(EPlatformInfoType::AllPlatformInfos);
 		const int32 DefaultBlockRate = BlockRateOverride.GetDefault();
-		const float DefaultSampleRate = BlockRateOverride.GetDefault();
+		const float DefaultSampleRate = SampleRateOverride.GetDefault();
 
 		if (DefaultBlockRate > 0 && DefaultSampleRate > 0)
 		{
@@ -564,6 +639,7 @@ void UMetaSoundSource::PostEditChangeQualitySettings()
 }
 #endif // WITH_EDITOR
 
+
 bool UMetaSoundSource::ConformObjectToDocument()
 {
 	using namespace Metasound::Engine;
@@ -578,7 +654,33 @@ bool UMetaSoundSource::ConformObjectToDocument()
 	{
 		if (RootMetasoundDocument.Interfaces.Contains(Pair.Value.InterfaceVersion))
 		{
-			if ((OutputFormat != Pair.Key) || (NumChannels != Pair.Value.OutputVertexChannelOrder.Num()))
+			// Channel Agnostic (CAT) output: resolve NumChannels from the custom format
+			// if one is selected, otherwise default to 1 (mono). NumChannels here is the
+			// mixer-facing channel count, clamped to supported values (1,2,4,6,8).
+			if (Pair.Key == EMetaSoundOutputAudioFormat::ChannelAgnostic)
+			{
+				// Resolve NumChannels now if a custom format is selected and the registry is available.
+				// Previously this was hardcoded to 1 as a placeholder, causing a two-save sync bug (UE-370811).
+				int32 ResolvedChannels = 1;
+				if (ChannelAgnosticFormatChooser == EMetasoundChannelAgnosticSourceFormatChooser::Custom && !ChannelAgnosticCustomFormat.IsNone())
+				{
+					PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+					if (const Audio::FChannelTypeFamily* Found = Audio::GetChannelRegistry().FindChannel(ChannelAgnosticCustomFormat))
+					{
+						ResolvedChannels = ClampToMixerChannelCount(Found->NumChannels());
+					}
+					PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+				}
+
+				// Only mark altered if something actually changed (avoids unnecessary asset dirtying).
+				if (OutputFormat != Pair.Key || NumChannels != ResolvedChannels)
+				{
+					OutputFormat = Pair.Key;
+					NumChannels = ResolvedChannels;
+					bDidAlterObjectData = true;
+				}
+			}
+			else if ((OutputFormat != Pair.Key) || (NumChannels != Pair.Value.OutputVertexChannelOrder.Num()))
 			{
 				OutputFormat = Pair.Key;
 				NumChannels = Pair.Value.OutputVertexChannelOrder.Num();
@@ -637,12 +739,12 @@ bool UMetaSoundSource::GetQualitySettings(
 			// Allow partial applications of settings, if some are non-zero.
 			if (const float Value = Found->BlockRate.GetValueForPlatform(InPlatformName); Value > 0.f)
 			{
-				UE_LOG(LogMetaSound, VeryVerbose, TEXT("Metasound [%s] using Quality '%s', BlockRate=%3.3f" ), *GetName(), *QualitySetting.ToString(), Value);
+				UE_LOGF(LogMetaSound, VeryVerbose, "Metasound [%ls] using Quality '%ls', BlockRate=%3.3f", *GetName(), *QualitySetting.ToString(), Value);
 				OutQualitySettings.BlockRate = Value;
 			}
 			if (const int32 Value = Found->SampleRate.GetValueForPlatform(InPlatformName); Value > 0)
 			{
-				UE_LOG(LogMetaSound, VeryVerbose, TEXT("Metasound [%s] using Quality '%s', SampleRate=%d" ), *GetName(), *QualitySetting.ToString(), Value);
+				UE_LOGF(LogMetaSound, VeryVerbose, "Metasound [%ls] using Quality '%ls', SampleRate=%d", *GetName(), *QualitySetting.ToString(), Value);
 				OutQualitySettings.SampleRate = Value;
 			}
 		}
@@ -651,17 +753,17 @@ bool UMetaSoundSource::GetQualitySettings(
 	// Query overrides defined on this asset.
 	if (const float SerializedBlockRate = BlockRateOverride.GetValueForPlatform(InPlatformName); SerializedBlockRate > 0.0f)
 	{
-		UE_LOG(LogMetaSound, VeryVerbose, TEXT("Metasound [%s] BlockRate Override: %3.3f"), *GetName(), SerializedBlockRate);
+		UE_LOGF(LogMetaSound, VeryVerbose, "Metasound [%ls] BlockRate Override: %3.3f", *GetName(), SerializedBlockRate);
 		OutQualitySettings.BlockRate = SerializedBlockRate;
 	}
 	if (const int32 SerializedSampleRate = SampleRateOverride.GetValueForPlatform(InPlatformName); SerializedSampleRate > 0)
 	{
-		UE_LOG(LogMetaSound, VeryVerbose, TEXT("Metasound [%s] SampleRate Override: %d"), *GetName(), SerializedSampleRate);
+		UE_LOGF(LogMetaSound, VeryVerbose, "Metasound [%ls] SampleRate Override: %d", *GetName(), SerializedSampleRate);
 		OutQualitySettings.SampleRate = SerializedSampleRate;
 	}
 	
 	// Success.
-	UE_LOG(LogMetaSound, Verbose, TEXT("Metasound [%s] using SampleRate=%d, BlockRate=%2.3f (not-cooked)"),
+	UE_LOGF(LogMetaSound, Verbose, "Metasound [%ls] using SampleRate=%d, BlockRate=%2.3f (not-cooked)",
 	 	*GetName(), OutQualitySettings.SampleRate.GetValue(), OutQualitySettings.BlockRate.GetValue()) ;
 	
 	return true;
@@ -673,16 +775,16 @@ bool UMetaSoundSource::GetQualitySettings(
 	{
 		if (const float SerializedBlockRate = CookedQualitySettings->BlockRate.GetValue(); SerializedBlockRate > 0.0f)
 		{
-			UE_LOG(LogMetaSound, VeryVerbose, TEXT("Metasound [%s] BlockRate: %3.3f"), *GetName(), SerializedBlockRate);
+			UE_LOGF(LogMetaSound, VeryVerbose, "Metasound [%ls] BlockRate: %3.3f", *GetName(), SerializedBlockRate);
 			OutQualitySettings.BlockRate = SerializedBlockRate;
 		}
 		if (const int32 SerializedSampleRate = CookedQualitySettings->SampleRate.GetValue(); SerializedSampleRate > 0)
 		{
-			UE_LOG(LogMetaSound, VeryVerbose, TEXT("Metasound [%s] SampleRate: %d"), *GetName(), SerializedSampleRate);
+			UE_LOGF(LogMetaSound, VeryVerbose, "Metasound [%ls] SampleRate: %d", *GetName(), SerializedSampleRate);
 			OutQualitySettings.SampleRate = SerializedSampleRate;
 		}
 	
-		UE_LOG(LogMetaSound, Verbose, TEXT("Metasound [%s] using SampleRate=%d, BlockRate=%2.3f (cooked)"),
+		UE_LOGF(LogMetaSound, Verbose, "Metasound [%ls] using SampleRate=%d, BlockRate=%2.3f (cooked)",
 			*GetName(), OutQualitySettings.SampleRate.GetValue(), OutQualitySettings.BlockRate.GetValue()) ;
 		return true;
 	}
@@ -708,6 +810,71 @@ void UMetaSoundSource::SerializeCookedQualitySettings(const FName PlatformName, 
 	}
 }
 
+static TSharedPtr<const Audio::FDiscreteChannelTypeFamily> NumChannelsToFormat(const int32 NumChannels)
+{
+	return Audio::FChannelAgnosticUtils::FindDiscreteFormatFromNumChannels(NumChannels);
+}
+
+TSharedPtr<const Audio::FChannelTypeFamily> UMetaSoundSource::CalculateAutoSourceFormat(const TArray<FAudioParameter>& InParams) const
+{
+	using namespace Audio;
+
+	// This only applies if we're set to Channel Agnostic Output.
+	if (OutputFormat == EMetaSoundOutputAudioFormat::ChannelAgnostic)
+	{
+		// Default behavior for automatic channel format determination is to find
+		// the greatest channel count. In the future there may be additional controls
+		// to influence how this channel count is determined.
+		int32 GreatestNumChannels = 1;
+
+		checkf(RuntimeInputData.bIsValid.load(), TEXT("RuntimeInputData must be cached before calling CalculateAutoSourceFormat"));
+
+		// Iterate through all inputs 
+		for (const auto& Pair : RuntimeInputData.InputMap)
+		{
+			const FRuntimeInput& RuntimeInput = Pair.Value;
+			const FAudioParameter* Parameter = &RuntimeInput.DefaultParameter;
+			// Check for overrides from input parameters
+			if (const FAudioParameter* Found = InParams.FindByPredicate([&RuntimeInput](const FAudioParameter& Param) -> bool { return Param.ParamName == RuntimeInput.Name; }))
+			{
+				Parameter = Found;
+			}
+
+			// Update greatest channel count
+			if ((EAudioParameterType::Object == Parameter->ParamType) || (EAudioParameterType::ObjectArray == Parameter->ParamType))
+			{
+				for (const TSharedPtr<IProxyData>& ObjProxy : Parameter->ObjectProxies)
+				{
+					if (const ISoundWaveContainer* Container = QueryInterface<ISoundWaveContainer>(ObjProxy.Get()))
+					{
+						for (const FSoundWaveProxyPtr& SoundProxyPtr : Container->GetContainedWaveProxies())
+						{
+							if (SoundProxyPtr.IsValid())
+							{
+								GreatestNumChannels = FMath::Max(GreatestNumChannels, (int32)SoundProxyPtr->GetSoundWaveDataRef()->GetNumChannels());
+
+							}
+						}
+					}
+					else if (const FSoundWaveProxy* SoundProxy = QueryInterface<FSoundWaveProxy>(ObjProxy.Get()))
+					{
+						GreatestNumChannels = FMath::Max(GreatestNumChannels, (int32)SoundProxy->GetSoundWaveDataRef()->GetNumChannels());
+					}
+				}
+				
+			}
+		}
+
+		
+		// Convert to Format Name.
+		if (const TSharedPtr<const Audio::FDiscreteChannelTypeFamily> SP = NumChannelsToFormat(GreatestNumChannels))
+		{
+			return SP;	
+		}
+	}
+	return nullptr;
+}
+
 #if WITH_EDITOR
 void UMetaSoundSource::SetReferencedAssets(TSet<Metasound::Frontend::IMetaSoundAssetManager::FAssetRef>&& InAssetRefs)
 {
@@ -715,22 +882,17 @@ void UMetaSoundSource::SetReferencedAssets(TSet<Metasound::Frontend::IMetaSoundA
 }
 #endif // WITH_EDITOR
 
-TArray<FMetasoundAssetBase*> UMetaSoundSource::GetReferencedAssets()
+TArray<FMetasoundAssetBase*> UMetaSoundSource::GetReferencedAssets() const
 {
 	return Metasound::Engine::FAssetHelper::GetReferencedAssets(*this);
 }
 
-const TSet<FSoftObjectPath>& UMetaSoundSource::GetAsyncReferencedAssetClassPaths() const 
-{
-	return ReferenceAssetClassCache;
-}
-
+#if WITH_EDITORONLY_DATA
 void UMetaSoundSource::OnAsyncReferencedAssetsLoaded(const TArray<FMetasoundAssetBase*>& InAsyncReferences)
 {
 	Metasound::Engine::FAssetHelper::OnAsyncReferencedAssetsLoaded(*this, InAsyncReferences);
 }
 
-#if WITH_EDITORONLY_DATA
 void UMetaSoundSource::MigrateEditorGraph(FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -763,7 +925,12 @@ FText UMetaSoundSource::GetDisplayName() const
 void UMetaSoundSource::PostLoad()
 {
 	Super::PostLoad();
-	Metasound::Engine::FAssetHelper::PostLoad(*this);
+
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Metasound::Engine::FAssetHelper::PostLoad(*this, ReferenceAssetClassCache);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 
 	Duration = GetDuration();
 	bLooping = IsLooping();
@@ -820,19 +987,18 @@ void UMetaSoundSource::ResolveQualitySettings(const UMetaSoundSettings* Settings
 	auto FindByName = [&Name = QualitySetting](const FMetaSoundQualitySettings& Q) -> bool { return Q.Name == Name; };
 	Resolved = Settings->GetQualitySettings().FindByPredicate(FindByName);
 
-
 	// 2. If that failed, try by guid (if its been renamed in the settings, we can still find it).
 	if (!Resolved && QualitySettingGuid.IsValid())
 	{
 		auto FindByGuid = [&Guid = QualitySettingGuid](const FMetaSoundQualitySettings& Q) -> bool { return Q.UniqueId == Guid; };
-		Resolved = Settings->GetQualitySettings().FindByPredicate(FindByName);
+		Resolved = Settings->GetQualitySettings().FindByPredicate(FindByGuid);
 	}
 
 	// 3. If still failed to resolve, use defaults and warn.
 	if (!Resolved)
 	{
 		// Disable the warning for now.
-		//UE_LOG(LogMetaSound, Warning, TEXT("Failed to resolve Quality '%s', resetting to the default."), *QualitySetting.ToString());
+		//UE_LOGF(LogMetaSound, Warning, "Failed to resolve Quality '%ls', resetting to the default.", *QualitySetting.ToString());
 
 		// Reset to defaults. (and make sure they are sane)
 		QualitySetting = GetDefault<UMetaSoundSource>()->QualitySetting;
@@ -842,7 +1008,7 @@ void UMetaSoundSource::ResolveQualitySettings(const UMetaSoundSettings* Settings
 			// Default doesn't point to anything, use first one in the list.
 			QualitySetting = Settings->GetQualitySettings()[0].Name;
 			QualitySettingGuid = Settings->GetQualitySettings()[0].UniqueId;
-		}				
+		}
 	}
 
 	// Refresh the guid/name now we've resolved to correctly reflect.
@@ -851,7 +1017,6 @@ void UMetaSoundSource::ResolveQualitySettings(const UMetaSoundSettings* Settings
 		QualitySetting = Resolved->Name;
 		QualitySettingGuid = Resolved->UniqueId;
 	}
-
 #endif //WITH_EDITORONLY_DATA
 }
 
@@ -885,7 +1050,7 @@ void UMetaSoundSource::InitParameters(TArray<FAudioParameter>& ParametersToInit,
 			// that InitResources has been called before this method executes or else
 			// suffer the consequences of incurring significant performance losses 
 			// each time a parameter is set on the MetaSound. 
-			UE_CLOG(HasNotBeenLoggedForThisObject(*this, __LINE__), LogMetaSound, Warning, TEXT("Initializing parameters on uninitialized UMetaSoundSource %s will result in slower performance. UMetaSoundSource::InitResources should finish executing on the game thread before attempting to call UMetaSoundSource::InitParameters(...)"), *GetOwningAssetName());
+			UE_CLOGF(HasNotBeenLoggedForThisObject(*this, __LINE__), LogMetaSound, Warning, "Initializing parameters on uninitialized UMetaSoundSource %ls will result in slower performance. UMetaSoundSource::InitResources should finish executing on the game thread before attempting to call UMetaSoundSource::InitParameters(...)", *GetOwningAssetName());
 
 			// Do not create UObject proxies in the runtime input map because they proxies 
 			// stored there will not be used. The necessary proxies in the ParametersToInit 
@@ -916,7 +1081,7 @@ void UMetaSoundSource::InitResources()
 		const bool bIsInGCSafeThread = IsInAudioThread() || IsInAsyncLoadingThread(); // Audio Thread is safe from GC, so we can safely construct the TWeakObjectPtr<> to this.
 		if (!bIsInGCSafeThread)
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Attempt to call UMetaSoundSource::InitResources() on %s from thread which may not provide garbage collection safety of the UMetaSoundSource"), *GetOwningAssetName());
+			UE_LOGF(LogMetaSound, Warning, "Attempt to call UMetaSoundSource::InitResources() on %ls from thread which may not provide garbage collection safety of the UMetaSoundSource", *GetOwningAssetName());
 		}
 
 		ExecuteOnGameThread(
@@ -987,15 +1152,18 @@ float UMetaSoundSource::GetDuration() const
 	return IsOneShot() ? INDEFINITELY_LOOPING_DURATION - 1.0f : INDEFINITELY_LOOPING_DURATION;
 }
 
-Metasound::Frontend::FDocumentAccessPtr UMetaSoundSource::GetDocumentAccessPtr()
+Metasound::Frontend::FDocumentAccessPtr UMetaSoundSource::GetDocumentAccessPtr(bool bReloadBuilder)
 {
 	using namespace Metasound::Frontend;
 
 	// Mutation of a document via the soft deprecated access ptr/controller system is not tracked by
 	// the builder registry, so the document cache is invalidated here.
-	if (IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
+	if (bReloadBuilder)
 	{
-		BuilderRegistry->ReloadBuilder(RootMetasoundDocument.RootGraph.Metadata.GetClassName());
+		if (IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
+		{
+			BuilderRegistry->ReloadBuilder(RootMetasoundDocument.RootGraph.Metadata.GetClassName());
+		}
 	}
 
 	// Return document using FAccessPoint to inform the TAccessPtr when the 
@@ -1018,6 +1186,50 @@ bool UMetaSoundSource::ImplementsParameterInterface(Audio::FParameterInterfacePt
 	return GetConstDocument().Interfaces.Contains(Version);
 }
 
+UMetaSoundSource::FResolvedSourceFormat UMetaSoundSource::ResolveSourceFormatAndNumChannels(const FSoundGeneratorInitParams& InParams, const TArray<FAudioParameter>& InDefaultParameters, Metasound::FMetasoundEnvironment& InOutEnvironment)
+{
+	using namespace Metasound::Frontend;
+
+	FResolvedSourceFormat Result;
+	if (OutputFormat == EMetaSoundOutputAudioFormat::ChannelAgnostic)
+	{
+		// Priority: 1) user-specified custom format, 2) auto-detect from wave proxy assets,
+		// 3) return error condition for undetermined type
+		if (ChannelAgnosticFormatChooser == EMetasoundChannelAgnosticSourceFormatChooser::Custom && !ChannelAgnosticCustomFormat.IsNone())
+		{
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			if (const Audio::FChannelTypeFamily* Found = Audio::GetChannelRegistry().FindChannel(ChannelAgnosticCustomFormat))
+			{
+				Result.SourceFormatName = Found->GetName();
+				InOutEnvironment.SetValue<FName>(SourceInterface::Environment::SourceFormatName, Result.SourceFormatName);
+				Result.NumChannels = ClampToMixerChannelCount(Found->NumChannels());
+			}
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+			else
+			{
+				UE_LOGF(LogMetaSound, Warning, "Custom format '%ls' not found in channel registry", *ChannelAgnosticCustomFormat.ToString());
+				Result.NumChannels = ClampToMixerChannelCount(InParams.NumChannels);
+			}
+		}
+		else if (TSharedPtr<const Audio::FChannelTypeFamily> SP = CalculateAutoSourceFormat(InDefaultParameters); SP.IsValid())
+		{
+			Result.SourceFormatName = SP->GetName();
+			InOutEnvironment.SetValue<FName>(SourceInterface::Environment::SourceFormatName, Result.SourceFormatName);
+			Result.NumChannels = ClampToMixerChannelCount(SP->NumChannels());
+		}
+		else
+		{
+			UE_LOGF(LogMetaSound, Error, "Failed to determine concrete format for ChannelAgnotistic output on source \"%ls\"", *GetName()) ;
+		}
+	}
+	else
+	{
+		Result.NumChannels = GetOutputAudioChannelOrder().Num();
+	}
+
+	return Result;
+}
+
 ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorInitParams& InParams, TArray<FAudioParameter>&& InDefaultParameters)
 {
 	using namespace Metasound;
@@ -1033,6 +1245,15 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 	SampleRate = InSettings.GetSampleRate();
 
 	FMetasoundEnvironment Environment = CreateEnvironment(InParams);
+	const UMetaSoundSource::FResolvedSourceFormat ResolvedFormat = ResolveSourceFormatAndNumChannels(InParams, InDefaultParameters, Environment);
+	if (ResolvedFormat.NumChannels == INDEX_NONE)
+	{
+		// Failed to resolve number of channels. This should not happen, but if it does,
+		// do not attempt to render audio.
+		return nullptr;
+	}
+	NumChannels = ResolvedFormat.NumChannels;
+
 	FParameterRouter& Router = UMetaSoundSource::GetParameterRouter();
 	TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> DataChannel = Router.FindOrCreateDataChannelForReader(InParams.AudioDeviceID, InParams.InstanceID);
 
@@ -1042,10 +1263,11 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 		{
 			InDefaultParameters.Add({ SourceStartTimeInterface::Inputs::StartTime, InParams.StartTime });
 		}
-		else
+		else if(!bHasWarnedAboutStartTime)
 		{
 			const FString AssetName = GetName();
-			UE_LOG(LogMetaSound, Warning, TEXT("A non-zero StartTime (%.2f) was used in asset '%s' that doesn't implement the Start Time interface. StartTime will be ignored."), InParams.StartTime, *AssetName);
+			UE_LOGF(LogMetaSound, Warning, "A non-zero StartTime (%.2f) was used in asset '%ls' that doesn't implement the Start Time interface. StartTime will be ignored.", InParams.StartTime, *AssetName);
+			bHasWarnedAboutStartTime = true;
 		}
 	}
 
@@ -1090,7 +1312,8 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 				.DataChannel = DataChannel,
 				.GraphRenderCost = GraphRenderCost,
 				.ClassName = GetClass()->GetFName(),
-				.AssetPath = GetAssetPathChecked()
+				.AssetPath = GetAssetPathChecked(),
+				.SourceFormatName = ResolvedFormat.SourceFormatName
 			},
 			DynamicTransactor->CreateTransformQueue(InSettings, Environment, GraphRenderCost) // Create transaction queue
 		};
@@ -1129,7 +1352,8 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 				.DefaultParameters = MoveTemp(InDefaultParameters),
 				.bBuildSynchronous = bBuildSynchronous,
 				.DataChannel = DataChannel,
-				.ClassName = GetClass()->GetFName()
+				.ClassName = GetClass()->GetFName(),
+				.SourceFormatName = ResolvedFormat.SourceFormatName
 			};
 			InitParams.AssetPath = GetAssetPathChecked();
 			Generator = MakeShared<FMetasoundConstGraphGenerator>(MoveTemp(InitParams));
@@ -1151,6 +1375,25 @@ void UMetaSoundSource::OnEndGenerate(ISoundGeneratorPtr Generator)
 	ForgetGenerator(Generator);
 }
 
+TArray<UMetaSoundSource::FRuntimeInput> UMetaSoundSource::GatherVerseParameters() const
+{
+	using namespace Metasound;
+	using namespace Metasound::Frontend;
+	using namespace Metasound::Engine;
+
+	constexpr bool bCreateUObjectProxies = false;
+	TSortedVertexNameMap<FRuntimeInput> InputMap = CreateRuntimeInputMap(bCreateUObjectProxies, UMetaSoundSettings::GetPageOrder());
+
+	TArray<FRuntimeInput> OutParameters;
+	OutParameters.Reserve(InputMap.Num());
+	for(const TPair<FVertexName, FRuntimeInput>& Pair : InputMap)
+	{
+		OutParameters.Add(Pair.Value);
+	}
+
+	return OutParameters;
+}
+
 bool UMetaSoundSource::GetAllDefaultParameters(TArray<FAudioParameter>& OutParameters) const
 {
 	using namespace Metasound;
@@ -1163,7 +1406,7 @@ bool UMetaSoundSource::GetAllDefaultParameters(TArray<FAudioParameter>& OutParam
 		// cached as default parameters may be requested many times. 
 		if(!RuntimeInputData.bIsValid.load())
 		{
-			UE_CLOG(SourcePrivate::HasNotBeenLoggedForThisObject(*this, __LINE__), LogMetaSound, Warning, TEXT("Default parameters will be ommitted. Accessing invalid runtime data on MetaSound %s. Ensure that UMetaSoundSource::InitResources() is executed on the game thread before calling UMetaSoundSource::GetAllDefaultParameters(...)"), *GetOwningAssetName());
+			UE_CLOGF(SourcePrivate::HasNotBeenLoggedForThisObject(*this, __LINE__), LogMetaSound, Warning, "Default parameters will be ommitted. Accessing invalid runtime data on MetaSound %ls. Ensure that UMetaSoundSource::InitResources() is executed on the game thread before calling UMetaSoundSource::GetAllDefaultParameters(...)", *GetOwningAssetName());
 			return false;
 		}
 
@@ -1317,7 +1560,7 @@ void UMetaSoundSource::InitParametersInternal(const Metasound::TSortedVertexName
 			if (::Metasound::MetaSoundParameterEnableWarningOnIgnoredParameterCVar)
 			{
 				const FString AssetName = GetName();
-				UE_LOG(LogMetaSound, Warning, TEXT("Failed to set parameter '%s' in asset '%s': No name specified, no transmittable input found, or type mismatch."), *Parameter.ParamName.ToString(), *AssetName);
+				UE_LOGF(LogMetaSound, Warning, "Failed to set parameter '%ls' in asset '%ls': No name specified, no transmittable input found, or type mismatch.", *Parameter.ParamName.ToString(), *AssetName);
 			}
 #endif // !NO_LOGGING
 		}
@@ -1509,7 +1752,7 @@ TSharedPtr<Audio::IParameterTransmitter> UMetaSoundSource::CreateParameterTransm
 		if (!bIsBuilderActive)
 		{
 			// If we're not using a builder, that means the metasound cannot change and that the runtime input data should have been cached. 
-			UE_LOG(LogMetaSound, Warning, TEXT("Creating a Parameter Transmiiter on uninitialized UMetaSoundSource %s will result in slower performance. UMetaSoundSource::InitResources should finish executing on the game thread before attempting to call UMetaSoundSource::CreateParameterTransmitter(...)"), *GetOwningAssetName());
+			UE_LOGF(LogMetaSound, Warning, "Creating a Parameter Transmiiter on uninitialized UMetaSoundSource %ls will result in slower performance. UMetaSoundSource::InitResources should finish executing on the game thread before attempting to call UMetaSoundSource::CreateParameterTransmitter(...)", *GetOwningAssetName());
 		}
 
 		// Do not create UObject proxies in the runtime input map because they proxies 
@@ -1537,7 +1780,7 @@ Metasound::FOperatorSettings UMetaSoundSource::GetOperatorSettings(Metasound::FS
 	// Fetch our quality settings.
 	// If we are cooked these are baked, if we are editor these are queried from the project settings and this assets overrides.
 	const bool bFoundQualitySettings = GetQualitySettings(FPlatformProperties::IniPlatformName(), Settings);
-	UE_CLOG(!bFoundQualitySettings && IsAsset(), LogMetaSound, Error, TEXT("Could not retrieve quality settings for asset %s"), *GetOwningAssetName());
+	UE_CLOGF(!bFoundQualitySettings && IsAsset(), LogMetaSound, Error, "Could not retrieve quality settings for asset %ls", *GetOwningAssetName());
 	
 	// Query CVars. (Override with CVars if they are > 0)
 	using namespace Metasound::Frontend;
@@ -1559,7 +1802,7 @@ Metasound::FOperatorSettings UMetaSoundSource::GetOperatorSettings(Metasound::FS
 	Settings.BlockRate = FMath::Clamp(Settings.BlockRate.GetValue(), BlockRange.GetLowerBoundValue(), BlockRange.GetUpperBoundValue());
 	Settings.SampleRate = FMath::Clamp(Settings.SampleRate.GetValue(), RateRange.GetLowerBoundValue(), RateRange.GetUpperBoundValue());
 
-	UE_LOG(LogMetaSound, Verbose, TEXT("Metasound [%s] GetOperatorSettings: SampleRate: %d, BlockRate: %3.3f"),
+	UE_LOGF(LogMetaSound, Verbose, "Metasound [%ls] GetOperatorSettings: SampleRate: %d, BlockRate: %3.3f",
 		*GetName(), Settings.SampleRate.GetValue(), Settings.BlockRate.GetValue());
 	
 	return Metasound::FOperatorSettings(
@@ -1711,11 +1954,6 @@ void UMetaSoundSource::OnBeginActiveBuilder()
 {
 	using namespace Metasound::Frontend;
 
-	if (bIsBuilderActive)
-	{
-		UE_LOG(LogMetaSound, Error, TEXT("OnBeginActiveBuilder() call while prior builder is still active. This may indicate that multiple builders are attempting to modify the MetaSound %s concurrently."), *GetOwningAssetName())
-	}
-
 	// If a builder is activating, make sure any in-flight registration
 	// tasks have completed. Async registration tasks use the FMetasoundFrontendDocument
 	// that lives on this object. We need to make sure that registration task
@@ -1725,6 +1963,11 @@ void UMetaSoundSource::OnBeginActiveBuilder()
 	if (GraphKey.IsValid())
 	{
 		FMetasoundFrontendRegistryContainer::Get()->WaitForAsyncGraphRegistration(GraphKey);
+	}
+
+	if (bIsBuilderActive)
+	{
+		UE_LOGF(LogMetaSound, Error, "OnBeginActiveBuilder() call while prior builder is still active. This may indicate that multiple builders are attempting to modify the MetaSound %ls concurrently.", *GetOwningAssetName())
 	}
 
 	bIsBuilderActive = true;
@@ -1767,7 +2010,7 @@ TSharedPtr<Metasound::DynamicGraph::FDynamicOperatorTransactor> UMetaSoundSource
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Failed to get existing graph for dynamic metasound %s. Initializing to empty graph."), *GetOwningAssetName());
+					UE_LOGF(LogMetaSound, Warning, "Failed to get existing graph for dynamic metasound %ls. Initializing to empty graph.", *GetOwningAssetName());
 					DynamicTransactor = MakeShared<FDynamicOperatorTransactor>();
 				}
 			}
@@ -1795,30 +2038,37 @@ UMetaSoundSource::FRuntimeInput UMetaSoundSource::CreateRuntimeInput(const Metas
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
 
-	bool bIsTransmittable = false;
-	if (const IDataTypeRegistryEntry* RegistryEntry = Registry.FindDataTypeRegistryEntry(Input.TypeName))
-	{
-		bIsTransmittable = RegistryEntry->GetDataTypeInfo().bIsTransmittable;
-	}
-	else
-	{
-		UE_LOG(LogMetaSound, Warning, TEXT("Failed to find data type '%s' in registry. Assuming data type is not transmittable"), *Input.TypeName.ToString());
-	}
+	const TArray<FMetasoundFrontendClassInputDefault>& InputDefualts = Input.GetDefaults();
+	const bool bIsPaged = InputDefualts.Num() != 1 || InputDefualts.Last().PageID != Frontend::DefaultPageID;
 
-	if (const FMetasoundFrontendClassInputDefault* Default = FindPreferredPage(Input.GetDefaults(), InPageOrder))
-	{
-		FAudioParameter DefaultParameter = SourcePrivate::MakeAudioParameter(Registry, Input.Name, Input.TypeName, Default->Literal, bCreateUObjectProxies);
+	const IDataTypeRegistryEntry* RegistryEntry = Registry.FindDataTypeRegistryEntry(Input.TypeName);
+	const FMetasoundFrontendClassInputDefault* Default = FindPreferredPage(InputDefualts, InPageOrder);
 
-		return FRuntimeInput { Input.Name, Input.TypeName, Input.AccessType, DefaultParameter, bIsTransmittable };
-	}
-	else
+	UE_CLOGF(!RegistryEntry, LogMetaSound, Warning, "Failed to find data type '%ls' in registry. Assuming data type is not transmittable", *Input.TypeName.ToString());
+	UE_CLOGF(!Default, LogMetaSound, Error, "Failed to find default literal for parameter %ls", *Input.Name.ToString());
+
+	const bool bIsTransmittable = RegistryEntry? RegistryEntry->GetDataTypeInfo().bIsTransmittable : false;
+
+	const FAudioParameter DefaultParameter = SourcePrivate::MakeAudioParameter
+	(
+		  Registry
+		, Input.Name
+		, Input.TypeName
+		, (Default)? Default->Literal : FMetasoundFrontendLiteral(Registry.CreateDefaultLiteral(Input.TypeName))
+		, bCreateUObjectProxies
+	);
+
+	return FRuntimeInput
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("Failed to find default literal for parameter %s"), *Input.Name.ToString());
-		FMetasoundFrontendLiteral FrontendLiteral;
-		FrontendLiteral.SetFromLiteral(Registry.CreateDefaultLiteral(Input.TypeName));
-		FAudioParameter DefaultParameter = SourcePrivate::MakeAudioParameter(Registry, Input.Name, Input.TypeName, FrontendLiteral, bCreateUObjectProxies);
-		return FRuntimeInput { Input.Name, Input.TypeName, Input.AccessType, DefaultParameter, bIsTransmittable };
-	}
+		  Input.Name
+		, Input.TypeName
+		, Input.AccessType
+		, DefaultParameter
+		, bIsTransmittable
+#if WITH_EDITORONLY_DATA
+		, bIsPaged
+#endif // #if WITH_EDITORONLY_DATA
+	};
 }
 
 Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSource::CreateRuntimeInputMap(bool bCreateUObjectProxies, TArrayView<const FGuid> InPageOrder) const
@@ -1830,22 +2080,23 @@ Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSourc
 
 	auto GetInputName = [](const FMetasoundFrontendClassInput& InInput) { return InInput.Name; };
 
-	const IDataTypeRegistry& Registry = IDataTypeRegistry::Get();
-	const FMetasoundFrontendDocument& Doc = GetConstDocument();
+	const IDataTypeRegistry& DataTypeRegistry = IDataTypeRegistry::Get();
+	const IInterfaceRegistry& InterfaceRegistry = IInterfaceRegistry::Get();
 
-	TArray<const IInterfaceRegistryEntry*> Interfaces;
-	FMetaSoundFrontendDocumentBuilder::FindDeclaredInterfaces(Doc, Interfaces);
+	const FMetasoundFrontendDocument& Doc = GetConstDocument();
 
 	// Inputs which are controlled by an interface are private unless
 	// their router name is `Audio::IParameterTransmitter::RouterName`
 	TSet<FVertexName> PrivateInputs;
-	for (const IInterfaceRegistryEntry* InterfaceEntry : Interfaces)
+	for (const FMetasoundFrontendVersion& InterfaceVersion : Doc.Interfaces)
 	{
-		if (InterfaceEntry)
+		FName RouterName;
+		if (IInterfaceRegistry::Get().FindInterfaceRouter(InterfaceVersion, RouterName))
 		{
-			if (InterfaceEntry->GetRouterName() != Audio::IParameterTransmitter::RouterName)
+			if (RouterName != Audio::IParameterTransmitter::RouterName)
 			{
-				const FMetasoundFrontendInterface& Interface = InterfaceEntry->GetInterface();
+				FMetasoundFrontendInterface Interface;
+				InterfaceRegistry.FindInterface(InterfaceVersion, Interface);
 				Algo::Transform(Interface.Inputs, PrivateInputs, GetInputName);
 			}
 		}
@@ -1857,14 +2108,14 @@ Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSourc
 	{
 		if (!PrivateInputs.Contains(Input.Name))
 		{
-			PublicInputs.Add(Input.Name, CreateRuntimeInput(Registry, Input, bCreateUObjectProxies, InPageOrder));
+			PublicInputs.Add(Input.Name, CreateRuntimeInput(DataTypeRegistry, Input, bCreateUObjectProxies, InPageOrder));
 		}
 	}
 
-	// Add the parameter pack input that ALL Metasounds have
+	// Add the parameter pack input that ALL MetaSounds have
 	FMetasoundFrontendClassInput ParameterPackInput = UMetasoundParameterPack::GetClassInput();
 	const FMetasoundFrontendLiteral& DefaultLiteral = ParameterPackInput.FindConstDefaultChecked(Frontend::DefaultPageID);
-	FAudioParameter ParameterPackDefaultParameter = SourcePrivate::MakeAudioParameter(Registry, ParameterPackInput.Name, ParameterPackInput.TypeName, DefaultLiteral, bCreateUObjectProxies) ;
+	FAudioParameter ParameterPackDefaultParameter = SourcePrivate::MakeAudioParameter(DataTypeRegistry, ParameterPackInput.Name, ParameterPackInput.TypeName, DefaultLiteral, bCreateUObjectProxies) ;
 	PublicInputs.Add(ParameterPackInput.Name, FRuntimeInput{ParameterPackInput.Name, ParameterPackInput.TypeName, ParameterPackInput.AccessType, ParameterPackDefaultParameter, true /* bIsTransmittable */});
 	
 	return PublicInputs;
@@ -1873,8 +2124,9 @@ Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSourc
 void UMetaSoundSource::CacheRuntimeInputData(TArrayView<const FGuid> InPageOrder)
 {
 	using namespace Metasound;
+	using namespace Metasound::Frontend;
 
-	constexpr bool bCreateUObjectProxies = true; 
+	constexpr bool bCreateUObjectProxies = true;
 	RuntimeInputData.InputMap = CreateRuntimeInputMap(bCreateUObjectProxies, InPageOrder);
 
 	// Determine if preset graph inflation is possible 
@@ -1885,17 +2137,26 @@ void UMetaSoundSource::CacheRuntimeInputData(TArrayView<const FGuid> InPageOrder
 	// 
 	// Operator caching of base preset graphs fail when there are constructor inputs because
 	// constructor inputs set on the preset cannot be updated after the base operator is 
-	// cached. 
-	auto IsOverriddenConstructorInput = [&InputsInheritingDefault=RootMetasoundDocument.RootGraph.PresetOptions.InputsInheritingDefault](const TPair<FVertexName, FRuntimeInput>& Pair) 
-	{
-		if (Pair.Value.AccessType == EMetasoundFrontendVertexAccessType::Value)
-		{
-			return !InputsInheritingDefault.Contains(Pair.Key);
-		}
-		return false;
-	};
+	// cached.
 
-	bIsPresetGraphInflationSupported = RootMetasoundDocument.RootGraph.PresetOptions.bIsPreset && !Algo::AnyOf(RuntimeInputData.InputMap, IsOverriddenConstructorInput);
+	bIsPresetGraphInflationSupported = false;
+	if (const FPresetTemplate* PresetTemplate = RootMetasoundDocument.Template.GetPtr<FPresetTemplate>())
+	{
+		auto IsOverriddenConstructorInput = [this, &PresetTemplate](const FMetasoundFrontendClassInput& Input)
+		{
+			if (const FRuntimeInput* RuntimeInput = RuntimeInputData.InputMap.Find(Input.Name))
+			{
+				if (const FPresetVertexMetadata* VertexMetadata = PresetTemplate->FindConstVertexMetadata<FPresetVertexMetadata>(Input.NodeID))
+				{
+					return VertexMetadata->bOverrideInheritedDefault && RuntimeInput->AccessType == EMetasoundFrontendVertexAccessType::Value;
+				}
+			}
+			return false;
+		};
+
+		const TArray<FMetasoundFrontendClassInput>& Inputs = RootMetasoundDocument.RootGraph.GetDefaultInterface().Inputs;
+		bIsPresetGraphInflationSupported = !Algo::AnyOf(Inputs, IsOverriddenConstructorInput);
+	}
 
 	RuntimeInputData.bIsValid.store(true);
 }
@@ -1951,7 +2212,7 @@ const UMetaSoundSource& UMetaSoundSource::FindFirstNoninflatableSourceInternal(T
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Attempt to reference parent of metasound preset failed due to unexpected number of reference asses (%d) from MetaSound Preset %s"), ReferencedAssetClassObjects.Num(), *GetOwningAssetName());
+			UE_LOGF(LogMetaSound, Warning, "Attempt to reference parent of metasound preset failed due to unexpected number of reference asses (%d) from MetaSound Preset %ls", ReferencedAssetClassObjects.Num(), *GetOwningAssetName());
 		}
 	}
 
@@ -1965,7 +2226,7 @@ TSharedPtr<const Metasound::IGraph> UMetaSoundSource::FindFirstNoninflatableGrap
 	auto OnGraphInflation = [&InOutParameterCollector](const UMetaSoundSource& InInflatedSource)
 	{
 		// Any preset overrides on this object need to be baked in to the parameters
-		InOutParameterCollector.CollectPresetOverrides(InInflatedSource.RootMetasoundDocument.RootGraph.PresetOptions.InputsInheritingDefault, InInflatedSource.RuntimeInputData.InputMap);
+		InOutParameterCollector.CollectPresetOverrides(InInflatedSource.RootMetasoundDocument, InInflatedSource.RuntimeInputData.InputMap);
 	};
 
 	const UMetaSoundSource& NoninflatableSource = FindFirstNoninflatableSource(InOutEnvironment, OnGraphInflation);

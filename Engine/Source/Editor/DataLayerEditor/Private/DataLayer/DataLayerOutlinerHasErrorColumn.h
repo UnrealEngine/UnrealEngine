@@ -16,7 +16,7 @@ class FDataLayerOutlinerHasErrorsColumn : public ISceneOutlinerColumn
 {
 public:
 	FDataLayerOutlinerHasErrorsColumn(ISceneOutliner& SceneOutliner) : WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared())) {}
-	virtual ~FDataLayerOutlinerHasErrorsColumn() {}
+	virtual ~FDataLayerOutlinerHasErrorsColumn() = default;
 	static FName GetID();
 
 	//////////////////////////////////////////////////////////////////////////

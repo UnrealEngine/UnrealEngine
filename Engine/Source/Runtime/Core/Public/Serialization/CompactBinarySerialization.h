@@ -16,6 +16,7 @@ class FArchive;
 class FName;
 struct FDateTime;
 struct FGuid;
+enum class ECbValidateMode : uint32;
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -23,7 +24,7 @@ namespace UE::Serialization::Private
 {
 
 /** Utility for logging problems with FCbField. For internal use only */
-CORE_API void LogFieldTooLargeForArrayWarning(uint64 FieldLength);
+CORE_API void LogFieldTooLargeForArrayWarning(uint64 ArraySize);
 
 } // namespace UE::Serialization::Private
 
@@ -74,13 +75,31 @@ CORE_API bool TryMeasureCompactBinary(
  *
  * The field may be an array or an object, which the caller can convert to by using AsArray or
  * AsObject as appropriate. The buffer allocator is called to provide the buffer for the field
- * to load into once its size has been determined.
+ * to load into once its size has been determined. Validated with ECbValidateMode::Default.
  *
  * @param Ar Archive to read the field from. An error state is set on failure.
  * @param Allocator Allocator for the buffer that the field is loaded into.
  * @return A field with a reference to the allocated buffer, or a default field on failure.
  */
 CORE_API FCbField LoadCompactBinary(FArchive& Ar, FCbBufferAllocator Allocator = FUniqueBuffer::Alloc);
+/** Load a compact binary field view from an archive. Allocator must manage lifetime. */
+CORE_API FCbFieldView LoadCompactBinaryView(FArchive& Ar, FCbMemoryAllocator Allocator);
+
+/**
+ * Load a compact binary field from an archive.
+ *
+ * The field may be an array or an object, which the caller can convert to by using AsArray or
+ * AsObject as appropriate. The buffer allocator is called to provide the buffer for the field
+ * to load into once its size has been determined.
+ *
+ * @param Ar Archive to read the field from. An error state is set on failure.
+ * @param Allocator Allocator for the buffer that the field is loaded into. May be FUniqueBuffer::Alloc.
+ * @param ValidateMode Validation mode in which to validate the loaded field. May be None.
+ * @return A field with a reference to the allocated buffer, or a default field on failure.
+ */
+CORE_API FCbField LoadAndValidateCompactBinary(FArchive& Ar, FCbBufferAllocator Allocator, ECbValidateMode ValidateMode);
+/** Load a compact binary field view from an archive. Allocator must manage lifetime. */
+CORE_API FCbFieldView LoadAndValidateCompactBinaryView(FArchive& Ar, FCbMemoryAllocator Allocator, ECbValidateMode ValidateMode);
 
 /** Save a compact binary value to an archive. */
 CORE_API void SaveCompactBinary(FArchive& Ar, const FCbFieldView& Field);
@@ -198,20 +217,20 @@ inline bool LoadFromCompactBinary(FCbFieldView Field, FCbObjectId& OutValue, con
 template <typename T, typename Allocator>
 inline bool LoadFromCompactBinary(FCbFieldView Field, TArray<T, Allocator>& OutValue)
 {
-	const uint64 Length = Field.AsArrayView().Num();
-	if (Length <= MAX_int32)
+	const uint64 Size = Field.AsArrayView().Num();
+	if (Size <= MAX_int32)
 	{
-		OutValue.Reset((int32)Length);
+		OutValue.Reset((int32)Size);
 		bool bOk = !Field.HasError();
 		for (const FCbFieldView& ElementField : Field)
 		{
-			bOk = LoadFromCompactBinary(ElementField, OutValue.Emplace_GetRef()) & bOk;
+			bOk &= LoadFromCompactBinary(ElementField, OutValue.Emplace_GetRef());
 		}
 		return bOk;
 	}
 	else
 	{
-		UE::Serialization::Private::LogFieldTooLargeForArrayWarning(Length);
+		UE::Serialization::Private::LogFieldTooLargeForArrayWarning(Size);
 		return false;
 	}
 }

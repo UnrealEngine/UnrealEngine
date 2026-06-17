@@ -8,11 +8,15 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using EpicGames.Horde.Agents;
+using EpicGames.Horde.Agents.Pools;
+using EpicGames.Horde.Agents.Sessions;
 using EpicGames.Horde.Agents.Telemetry;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
@@ -20,12 +24,14 @@ using EpicGames.Horde.Dashboard;
 using EpicGames.Horde.Devices;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
+using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Logs;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Secrets;
 using EpicGames.Horde.Server;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Streams;
+using EpicGames.Horde.Telemetry;
 using EpicGames.Horde.Tools;
 using EpicGames.Horde.Ugs;
 
@@ -61,12 +67,12 @@ namespace EpicGames.Horde
 		/// Name of clients used for anonymous requests.
 		/// </summary>
 		public const string AnonymousHttpClientName = "HordeAnonymousHttpClient";
-		
+
 		/// <summary>
 		/// Name of clients created for storage operations
 		/// </summary>
 		public const string StorageHttpClientName = "HordeStorageHttpClient";
-		
+
 		/// <summary>
 		/// Name of clients created from the http client factory for handling upload redirects. Should not contain Horde auth headers.
 		/// </summary>
@@ -121,6 +127,85 @@ namespace EpicGames.Horde
 
 		#endregion
 
+		#region Agents
+
+		/// <summary>
+		/// Gets a list of agents matching the specified criteria
+		/// </summary>
+		/// <param name="poolId">Optional pool to filter by</param>
+		/// <param name="includeDeleted">Whether to include deleted agents</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public Task<List<GetAgentResponse>> GetAgentsAsync(PoolId? poolId = null, bool includeDeleted = false, CancellationToken cancellationToken = default)
+		{
+			QueryStringBuilder queryParams = new();
+			if (poolId != null)
+			{
+				queryParams.Add("poolId", poolId.Value.ToString());
+			}
+			queryParams.Add("includeDeleted", includeDeleted ? "true" : "false");
+			return GetAsync<List<GetAgentResponse>>(_httpClient, $"api/v1/agents?{queryParams}", cancellationToken);
+		}
+
+		/// <summary>
+		/// Gets information about a specific agent
+		/// </summary>
+		/// <param name="agentId">The agent identifier</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public Task<GetAgentResponse> GetAgentAsync(AgentId agentId, CancellationToken cancellationToken = default)
+		{
+			return GetAsync<GetAgentResponse>(_httpClient, $"api/v1/agents/{agentId}", cancellationToken);
+		}
+
+		#endregion
+
+		#region Leases
+
+		/// <summary>
+		/// Gets a list of leases matching the specified criteria
+		/// </summary>
+		/// <param name="agentId">Optional agent to filter by</param>
+		/// <param name="sessionId">Optional session to filter by</param>
+		/// <param name="startTime">Start of the time window</param>
+		/// <param name="finishTime">End of the time window</param>
+		/// <param name="minFinishTime">Minimum finish time filter</param>
+		/// <param name="maxFinishTime">Maximum finish time filter</param>
+		/// <param name="index">Starting index for pagination</param>
+		/// <param name="count">Maximum number of results</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public Task<List<GetAgentLeaseResponse>> GetLeasesAsync(AgentId? agentId = null, SessionId? sessionId = null, DateTime? startTime = null, DateTime? finishTime = null, DateTime? minFinishTime = null, DateTime? maxFinishTime = null, int index = 0, int count = 1000, CancellationToken cancellationToken = default)
+		{
+			QueryStringBuilder queryParams = new();
+			if (agentId != null)
+			{
+				queryParams.Add("agentId", agentId.Value.ToString());
+			}
+			if (sessionId != null)
+			{
+				queryParams.Add("sessionId", sessionId.Value.ToString());
+			}
+			if (startTime != null)
+			{
+				queryParams.Add("startTime", startTime.Value.ToString("o"));
+			}
+			if (finishTime != null)
+			{
+				queryParams.Add("finishTime", finishTime.Value.ToString("o"));
+			}
+			if (minFinishTime != null)
+			{
+				queryParams.Add("minFinishTime", minFinishTime.Value.ToString("o"));
+			}
+			if (maxFinishTime != null)
+			{
+				queryParams.Add("maxFinishTime", maxFinishTime.Value.ToString("o"));
+			}
+			queryParams.Add("index", index.ToString());
+			queryParams.Add("count", count.ToString());
+			return GetAsync<List<GetAgentLeaseResponse>>(_httpClient, $"api/v1/leases?{queryParams}", cancellationToken);
+		}
+
+		#endregion
+
 		#region Artifacts
 
 		/// <summary>
@@ -136,7 +221,7 @@ namespace EpicGames.Horde
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public Task<CreateArtifactResponse> CreateArtifactAsync(ArtifactName name, ArtifactType type, string? description, StreamId streamId, CommitId commitId, IEnumerable<string>? keys = null, IEnumerable<string>? metadata = null, CancellationToken cancellationToken = default)
 		{
-			return PostAsync<CreateArtifactResponse, CreateArtifactRequest>(_httpClient, $"api/v2/artifacts", new CreateArtifactRequest(name, type, description, streamId, keys?.ToList() ?? new List<string>(), metadata?.ToList() ?? new List<string>()) { CommitId = commitId }, cancellationToken);
+			return PostAsync<CreateArtifactResponse, CreateArtifactRequest>(_httpClient, $"api/v2/artifacts", new CreateArtifactRequest(name, type, description, streamId, keys?.ToList() ?? [], metadata?.ToList() ?? []) { CommitId = commitId }, cancellationToken);
 		}
 
 		/// <summary>
@@ -199,7 +284,7 @@ namespace EpicGames.Horde
 		/// <returns>Information about all the artifacts</returns>
 		public async Task<List<GetArtifactResponse>> FindArtifactsAsync(IEnumerable<ArtifactId>? ids, StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, ArtifactName? name = null, ArtifactType? type = null, IEnumerable<string>? keys = null, int maxResults = 100, CancellationToken cancellationToken = default)
 		{
-			QueryStringBuilder queryParams = new QueryStringBuilder();
+			QueryStringBuilder queryParams = new();
 
 			if (ids != null)
 			{
@@ -398,7 +483,7 @@ namespace EpicGames.Horde
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task<ReadRefResponse?> TryReadRefAsync(string path, RefCacheTime cacheTime = default, CancellationToken cancellationToken = default)
 		{
-			using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, path))
+			using (HttpRequestMessage request = new(HttpMethod.Get, path))
 			{
 				if (cacheTime.IsSet())
 				{
@@ -428,6 +513,63 @@ namespace EpicGames.Horde
 		#region Telemetry
 
 		/// <summary>
+		/// Posts telemetry to Horde.
+		/// </summary>
+		/// <param name="appId">The id of the App.</param>
+		/// <param name="appVersion">The version of the App.</param>
+		/// <param name="appEnvironment">The environment.</param>
+		/// <param name="payloads">A list of payloads to write as telemetry events.</param>
+		/// <param name="sessionId">The session id which this telemetry is a part of.</param>
+		/// <param name="cancellationToken">The cancellation token to use throughout.</param>
+		/// <returns>The HttpResponseMessage.</returns>
+		/// <remarks>BadRequest can be returned under circusmtances where the payload is not serializable (primitive or null payload, <see cref="NotSupportedException"/>, and <see cref="JsonException"/>).</remarks>
+		public async Task<HttpResponseMessage> PostTelemetryAsync(string appId, int appVersion, string appEnvironment, object[] payloads, string? sessionId = null, CancellationToken cancellationToken = default)
+		{
+			QueryStringBuilder queryParams = new();
+			queryParams.Add("appId", appId);
+			queryParams.Add("appVersion", appVersion.ToString());
+			queryParams.Add("appEnvironment", appEnvironment);
+			queryParams.Add("uploadType", "EtEventStream");
+
+			if (!String.IsNullOrEmpty(sessionId))
+			{
+				queryParams.Add("SessionId", sessionId);
+			}
+
+			PostTelemetryEventStreamRequest request = new();
+
+			try
+			{
+				for (int i = 0; i < payloads.Length; ++i)
+				{
+					object payload = payloads[i];
+					JsonElement element = JsonSerializer.SerializeToElement(payload, JsonSerializerOptions);
+
+					if (element.ValueKind == JsonValueKind.Object)
+					{
+						request.Events.Add(element);
+					}
+					else
+					{
+						return new HttpResponseMessage(HttpStatusCode.BadRequest);
+					}
+				}
+			}
+			catch (NotSupportedException) // The scenario where a type doesn't contain a JsonConverter.
+			{
+				return new HttpResponseMessage(HttpStatusCode.BadRequest);
+			}
+			catch (JsonException) // The scenario where a type encounters a json exception upon serialization.
+			{
+				return new HttpResponseMessage(HttpStatusCode.BadRequest);
+			}
+
+			HttpResponseMessage response = await PostAsync(_httpClient, $"/api/v1/telemetry?{queryParams}", request, cancellationToken);
+
+			return response;
+		}
+
+		/// <summary>
 		/// Gets telemetry for Horde within a given range
 		/// </summary>
 		/// <param name="endDate">End date for the range</param>
@@ -436,7 +578,7 @@ namespace EpicGames.Horde
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public Task<List<GetUtilizationDataResponse>> GetTelemetryAsync(DateTime endDate, int range, int? tzOffset = null, CancellationToken cancellationToken = default)
 		{
-			QueryStringBuilder queryParams = new QueryStringBuilder();
+			QueryStringBuilder queryParams = new();
 			queryParams.Add("Range", range.ToString());
 			if (tzOffset != null)
 			{
@@ -499,9 +641,64 @@ namespace EpicGames.Horde
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task<ToolDeploymentId> CreateToolDeploymentAsync(ToolId id, string? version, double? duration, bool? createPaused, HashedBlobRefValue target, CancellationToken cancellationToken = default)
 		{
-			CreateToolDeploymentRequest request = new CreateToolDeploymentRequest(version ?? String.Empty, duration, createPaused, target);
+			CreateToolDeploymentRequest request = new(version ?? String.Empty, duration, createPaused, target);
 			CreateToolDeploymentResponse response = await PostAsync<CreateToolDeploymentResponse, CreateToolDeploymentRequest>(_httpClient, $"api/v2/tools/{id}/deployments", request, cancellationToken);
 			return response.Id;
+		}
+
+		/// <summary>
+		/// Updates a tool deployment (e.g. changing its state)
+		/// </summary>
+		/// <param name="id">Id for the tool</param>
+		/// <param name="deploymentId">Id of the deployment to update</param>
+		/// <param name="request">The update request</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public Task UpdateToolDeploymentAsync(ToolId id, ToolDeploymentId deploymentId, UpdateDeploymentRequest request, CancellationToken cancellationToken = default)
+		{
+			return PatchAsync(_httpClient, $"api/v1/tools/{id}/deployments/{deploymentId}", request, cancellationToken);
+		}
+
+		/// <summary>
+		/// Creates a new tool deployment by uploading a zip file via multipart form data (v1 API)
+		/// </summary>
+		/// <param name="id">Id for the tool</param>
+		/// <param name="version">Version string for the new deployment</param>
+		/// <param name="content">Stream containing the zip file</param>
+		/// <param name="fileName">Name of the zip file</param>
+		/// <param name="duration">Duration over which to deploy the tool</param>
+		/// <param name="createPaused">Whether to create the deployment in a paused state</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public async Task<ToolDeploymentId> CreateToolDeploymentFromStreamAsync(ToolId id, string version, Stream content, string fileName, TimeSpan? duration = null, bool createPaused = false, CancellationToken cancellationToken = default)
+		{
+#pragma warning disable IDE0028 // Collection initialization can be simplified - conditional Add calls prevent collection expression
+			using MultipartFormDataContent formContent = new();
+#pragma warning restore IDE0028
+
+#pragma warning disable CA2000 // Disposed by MultipartFormDataContent
+			formContent.Add(new StreamContent(content), "file", fileName);
+			formContent.Add(new StringContent(version), "Version");
+			if (duration != null)
+			{
+				formContent.Add(new StringContent(duration.Value.TotalSeconds.ToString()), "Duration");
+			}
+			if (createPaused)
+			{
+				formContent.Add(new StringContent("true"), "CreatePaused");
+			}
+#pragma warning restore CA2000
+
+			using HttpResponseMessage response = await _httpClient.PostAsync($"api/v1/tools/{id}/deployments", formContent, cancellationToken);
+			if (!response.IsSuccessStatusCode)
+			{
+				string body = await response.Content.ReadAsStringAsync(cancellationToken);
+				throw new HttpRequestException(
+					$"Failed to create tool deployment for '{id}' (status: {(int)response.StatusCode} {response.StatusCode}, body: {body})",
+					inner: null,
+					statusCode: response.StatusCode);
+			}
+
+			CreateToolDeploymentResponse? result = await response.Content.ReadFromJsonAsync<CreateToolDeploymentResponse>(JsonSerializerOptions, cancellationToken);
+			return result?.Id ?? throw new InvalidOperationException("Expected non-null response from tool deployment upload");
 		}
 
 		#endregion
@@ -510,7 +707,7 @@ namespace EpicGames.Horde
 		/// <summary>
 		/// Gets job information for given job ID. Fail response if jobID does not exist.
 		/// </summary>
-		/// <param name="id">Id of the job to get infomation for</param>
+		/// <param name="id">Id of the job to get information for</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		public Task<GetJobResponse> GetJobAsync(JobId id, CancellationToken cancellationToken = default)
@@ -528,8 +725,73 @@ namespace EpicGames.Horde
 		/// <returns></returns>
 		public Task PutJobMetadataAsync(JobId id, IEnumerable<string>? jobMetaData = null, Dictionary<string, List<string>>? stepMetaData = null, CancellationToken cancellationToken = default)
 		{
-			return PutAsync(_httpClient, $"api/v1/jobs/{id}/metadata", new PutJobMetadataRequest() {JobMetaData = jobMetaData?.ToList(), StepMetaData = stepMetaData}, cancellationToken);
-		}		
+			return PutAsync(_httpClient, $"api/v1/jobs/{id}/metadata", new PutJobMetadataRequest() { JobMetaData = jobMetaData?.ToList(), StepMetaData = stepMetaData }, cancellationToken);
+		}
+
+		/// <summary>
+		/// Get a list of job information for given stream ID and template IDs. Returns maximum count results or fewer.
+		/// </summary>
+		/// <param name="streamId">Stream ID to filter jobs</param>
+		/// <param name="templateIds">List of job template IDs to filter by</param>
+		/// <param name="filters">A list of filter fields to return for each Job in the results. Defaults to id, name, change, preflightChange, createTime</param>
+		/// <param name="minChange">Minimum commit number</param>
+		/// <param name="maxChange">Maximum commit number</param>
+		/// <param name="minCreateTime">Minimum job creation time</param>
+		/// <param name="maxCreateTime">Maximum job creation time</param>
+		/// <param name="includePreflight">Whether to include preflight jobs</param>		
+		/// <param name="count">Maximum number of results to return</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>GetJobResponse List</returns>
+		public Task<List<GetJobResponse>> GetJobsAsync(
+			StreamId streamId,
+			IEnumerable<TemplateId>? templateIds = null,
+			List<string>? filters = null,
+			CommitId? minChange = null,
+			CommitId? maxChange = null,
+			DateTimeOffset? minCreateTime = null,
+			DateTimeOffset? maxCreateTime = null,
+			bool includePreflight = false,
+			int count = 100,
+			CancellationToken cancellationToken = default)
+		{
+			StringBuilder queryBuilder = new($"/api/v1/jobs?streamId={streamId}&count={count}&includePreflight={(includePreflight ? "true" : "false")}");
+
+			if (templateIds != null)
+			{
+				foreach (TemplateId templateId in templateIds)
+				{
+					queryBuilder.Append($"&t={templateId}");
+				}
+			}
+
+			if (minChange != null)
+			{
+				queryBuilder.Append($"&minChange={minChange}");
+			}
+
+			if (maxChange != null)
+			{
+				queryBuilder.Append($"&maxChange={maxChange}");
+			}
+
+			if (minCreateTime != null)
+			{
+				queryBuilder.Append($"&minCreateTime={Uri.EscapeDataString(minCreateTime.Value.ToString("o"))}");
+			}
+
+			if (maxCreateTime != null)
+			{
+				queryBuilder.Append($"&maxCreateTime={Uri.EscapeDataString(maxCreateTime.Value.ToString("o"))}");
+			}
+
+			filters ??= ["id", "name", "change", "preflightChange", "createTime"];
+			if (filters.Count > 0)
+			{
+				queryBuilder.Append($"&filter={Uri.EscapeDataString(String.Join(",", filters))}");
+			}
+
+			return GetAsync<List<GetJobResponse>>(_httpClient, queryBuilder.ToString(), cancellationToken);
+		}
 
 		#endregion
 
@@ -560,6 +822,18 @@ namespace EpicGames.Horde
 			return GetAsync<LogLinesResponse>(_httpClient, $"/api/v1/logs/{logId}/lines?index={startIndex}&count={count}", cancellationToken);
 		}
 
+		/// <summary>
+		/// Get events for multiple log files in a single request.
+		/// Set <see cref="GetBatchLogEventsRequest.Count"/> to 0 to retrieve only the per-log totals
+		/// without downloading any event payloads.
+		/// </summary>
+		/// <param name="request">Log IDs, optional severity filter, and optional per-log event count limit</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public Task<GetBatchLogEventsResponse> GetBatchLogEventsAsync(GetBatchLogEventsRequest request, CancellationToken cancellationToken = default)
+		{
+			return PostAsync<GetBatchLogEventsResponse, GetBatchLogEventsRequest>(_httpClient, "/api/v1/logs/events", request, cancellationToken);
+		}
+
 		#endregion
 
 		#region Graph
@@ -588,7 +862,7 @@ namespace EpicGames.Horde
 		/// <returns></returns>
 		public Task<GetUgsMetadataListResponse> GetUgsMetadataAsync(StreamId streamId, CommitId commitId, ProjectId projectId, CancellationToken cancellationToken = default)
 		{
-			Regex streamRe = new Regex(@"(.*?)\-(.*)");
+			Regex streamRe = new(@"(.*?)\-(.*)");
 			Match streamMatch = streamRe.Match(streamId.ToString());
 			if (streamMatch.Success)
 			{
@@ -597,7 +871,7 @@ namespace EpicGames.Horde
 			}
 			else
 			{
-				throw new ArgumentException($"StreamId '{streamId.ToString()} is invalid'");
+				throw new ArgumentException($"StreamId '{streamId} is invalid'");
 			}
 		}
 		#endregion

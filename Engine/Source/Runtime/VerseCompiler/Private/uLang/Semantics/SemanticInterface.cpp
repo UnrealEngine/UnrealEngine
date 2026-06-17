@@ -7,7 +7,7 @@
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/TypeVariable.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 
 namespace uLang
 {
@@ -16,6 +16,7 @@ CInterface::CInterface(CInterface* PositiveInterface)
     , CNominalType(StaticTypeKind, PositiveInterface->GetProgram())
     , CLogicalScope(CScope::EKind::Interface, PositiveInterface->GetParentScope(), PositiveInterface->GetProgram())
     , _SuperInterfaces(GetNegativeInterfaces(PositiveInterface->_SuperInterfaces))
+    , _ConstructorEffects(PositiveInterface->_ConstructorEffects)
     , _GeneralizedInterface(PositiveInterface->_GeneralizedInterface)
     , _NegativeInterface(PositiveInterface)
 {
@@ -76,32 +77,50 @@ CUTF8String CInterface::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, T
     return Builder.MoveToString();
 }
 
-SmallDefinitionArray CInterface::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+SmallDefinitionArray CInterface::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
-    SmallDefinitionArray Result = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitStamp);
+    SmallDefinitionArray Result = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet);
     if (Origin != EMemberOrigin::Original)
     {
-        Result.Append(FindInstanceMember(Name, EMemberOrigin::Inherited, Qualifier, ContextPackage, VisitStamp));
+        Result.Append(FindInstanceMember(Name, EMemberOrigin::Inherited, Qualifier, ContextPackage, VisitSet));
     }
     return Result;
 }
 
-SmallDefinitionArray CInterface::FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+void CInterface::ForAllDefinitions(
+    EMemberOrigin Origin,
+    const TFunction<void(const CDefinition&)>& Functor,
+    CVisitSet& VisitSet) const
+{
+    if (TryMarkVisited(VisitSet))
+    {
+        CLogicalScope::ForAllDefinitions(Origin, Functor, VisitSet);
+        if (Origin != EMemberOrigin::Original)
+        {
+            for (CInterface* SuperInterface : _SuperInterfaces)
+            {
+                SuperInterface->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitSet);
+            }
+        }
+    }
+}
+
+SmallDefinitionArray CInterface::FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
     SmallDefinitionArray Result;
-    if (Origin == EMemberOrigin::Inherited || TryMarkVisited(VisitStamp))
+    if (Origin == EMemberOrigin::Inherited || TryMarkVisited(VisitSet))
     {
         if (Origin != EMemberOrigin::Inherited)
         {
             // FindDefinition will filter on Qualifier
-            Result.Append(FindDefinitions(Name, EMemberOrigin::Original, Qualifier, ContextPackage, VisitStamp));
+            Result.Append(FindDefinitions(Name, EMemberOrigin::Original, Qualifier, ContextPackage, VisitSet));
         }
 
         if (Origin != EMemberOrigin::Original)
         {
             for (const CInterface* SuperInterface : _SuperInterfaces)
             {
-                Result.Append(SuperInterface->FindInstanceMember(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitStamp));
+                Result.Append(SuperInterface->FindInstanceMember(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitSet));
             }
         }
     }
@@ -111,12 +130,13 @@ SmallDefinitionArray CInterface::FindInstanceMember(const CSymbol& Name, EMember
 
 EComparability CInterface::GetComparability() const
 {
-    return GetComparability(GenerateNewVisitStamp());
+    CVisitSet VisitSet;
+    return GetComparability(VisitSet);
 }
 
-EComparability CInterface::GetComparability(VisitStampType VisitStamp) const
+EComparability CInterface::GetComparability(CVisitSet& VisitSet) const
 {
-    if (!TryMarkVisited(VisitStamp))
+    if (!TryMarkVisited(VisitSet))
     {
         return EComparability::Incomparable;
     }
@@ -132,7 +152,7 @@ EComparability CInterface::GetComparability(VisitStampType VisitStamp) const
 
     for (const CInterface* Interface : _SuperInterfaces)
     {
-        if (Interface->GetComparability(VisitStamp) == EComparability::ComparableAndHashable)
+        if (Interface->GetComparability(VisitSet) == EComparability::ComparableAndHashable)
         {
             return EComparability::ComparableAndHashable;
         }
@@ -141,15 +161,10 @@ EComparability CInterface::GetComparability(VisitStampType VisitStamp) const
     return EComparability::Incomparable;
 }
 
-void CInterface::CreateNegativeFunction(const CFunction& PositiveFunction) const
-{
-    CreateNegativeMemberFunction(*_NegativeInterface, PositiveFunction);
-}
-
 // Only callable Phase > Deferred_Attributes
 bool CInterface::IsUnique() const
 {
-    if (_EffectAttributable.HasAttributeClass(GetProgram()._uniqueClass, GetProgram()))
+    if (_GeneralizedInterface->_EffectAttributable.HasAttributeClass(GetProgram()._uniqueClass, GetProgram()))
     {
         return true;
     }
@@ -163,6 +178,29 @@ bool CInterface::IsUnique() const
         }
     }
 
+    return false;
+}
+
+bool CInterface::HasOrInheritsVar(CVisitSet& VisitSet) const
+{
+    if (!TryMarkVisited(VisitSet))
+    {
+        return false;
+    }
+    if (VerseFN::UploadedAtFNVersion::DisallowGlobalInstancesOfInterfaceVars(GetPackage()->_UploadedAtFNVersion))
+    {
+        if (CLogicalScope::HasVar())
+        {
+            return true;
+        }
+    }
+    for (CInterface* SuperInterface : _SuperInterfaces)
+    {
+        if (SuperInterface->HasOrInheritsVar(VisitSet))
+        {
+            return true;
+        }
+    }
     return false;
 }
 
@@ -233,14 +271,6 @@ static CInterface* FindInstantiatedInterface(const TURefArray<CInterface>& InstI
     return *I;
 }
 
-static void CreateNegativeInterfaceMemberDefinitions(const CInterface& PositiveInterface)
-{
-    for (const CFunction* PositiveFunction : PositiveInterface.GetDefinitionsOfKind<CFunction>())
-    {
-        PositiveInterface.CreateNegativeFunction(*PositiveFunction);
-    }
-}
-
 CInterface* InstantiatePositiveInterface(const CInterface& Interface, const TArray<STypeVariableSubstitution>& Substitutions)
 {
     if (Interface.GetParentScope()->GetKind() != CScope::EKind::Function)
@@ -263,19 +293,13 @@ CInterface* InstantiatePositiveInterface(const CInterface& Interface, const TArr
         *Interface.GetParentScope(),
         Interface.GetName(),
         InstantiatePositiveInterfaces(Interface._SuperInterfaces, Substitutions),
+        Interface._ConstructorEffects,
         GeneralizedInterface,
         Move(InstTypeVariables),
         Interface._bHasCyclesBroken);
     CInterface* InstInterface = InstInterfaces[I];
 
-    for (const CFunction* Function : Interface.GetDefinitionsOfKind<CFunction>())
-    {
-        InstantiatePositiveFunction(*InstInterface, *InstInterface, *Function, Substitutions);
-    }
-
-    CreateNegativeInterfaceMemberDefinitions(*InstInterface);
-
-    SetNegativeInterfaceMemberDefinitionTypes(*InstInterface);
+    Interface.InstantiateMembers(*InstInterface, *InstInterface->_NegativeInterface, *InstInterface, Substitutions);
 
     return InstInterface;
 }
@@ -336,77 +360,5 @@ TArray<CInterface*> GetNegativeInterfaces(const TArray<CInterface*>& Interfaces)
         NegativeInterfaces.Add(Interface->_NegativeInterface);
     }
     return NegativeInterfaces;
-}
-
-void SetInstantiatedOverriddenDefinition(CDefinition& InstDefinition, const CNormalType& InstType, const CDefinition& Definition)
-{
-    const CDefinition* OverriddenDefinition = Definition.GetOverriddenDefinition();
-    if (!OverriddenDefinition)
-    {
-        return;
-    }
-    for (const CDefinition* SuperDefinition : InstType.FindInstanceMember(Definition.GetName(), EMemberOrigin::Inherited, Definition._Qualifier))
-    {
-        if (OverriddenDefinition->GetPrototypeDefinition() != SuperDefinition->GetPrototypeDefinition())
-        {
-            continue;
-        }
-        InstDefinition.SetOverriddenDefinition(SuperDefinition);
-    }
-}
-
-void InstantiatePositiveFunction(
-    CLogicalScope& InstScope,
-    const CNormalType& InstType,
-    const CFunction& Function,
-    const TArray<STypeVariableSubstitution>& Substitutions)
-{
-    TSRef<CFunction> InstFunction = InstScope.CreateFunction(Function.GetName());
-    InstFunction->_ExtensionFieldAccessorKind = Function._ExtensionFieldAccessorKind;
-    InstFunction->SetPrototypeDefinition(*Function.GetPrototypeDefinition());
-    SetInstantiatedOverriddenDefinition(*InstFunction, InstType, Function);
-    const CFunctionType* NegativeFunctionType = Function._NegativeType;
-    const CFunctionType* FunctionType = Function._Signature.GetFunctionType();
-    NegativeFunctionType = &SemanticTypeUtils::Substitute(*NegativeFunctionType, ETypePolarity::Negative, Substitutions)->GetNormalType().AsChecked<CFunctionType>();
-    FunctionType = &SemanticTypeUtils::Substitute(*FunctionType, ETypePolarity::Positive, Substitutions)->GetNormalType().AsChecked<CFunctionType>();
-    InstFunction->_NegativeType = NegativeFunctionType;
-    InstFunction->SetSignature(
-        SSignature(
-            FunctionType->GetNormalType().AsChecked<CFunctionType>(),
-            TArray<CDataDefinition*>(Function._Signature.GetParams())),
-        Function.GetSignatureRevision());
-}
-
-TSRef<CFunction> CreateNegativeMemberFunction(CLogicalScope& NegativeScope, const CFunction& PositiveFunction)
-{
-    TSRef<CFunction> NegativeFunction = NegativeScope.CreateFunction(PositiveFunction.GetName());
-    NegativeFunction->_ExtensionFieldAccessorKind = PositiveFunction._ExtensionFieldAccessorKind;
-    NegativeFunction->SetPrototypeDefinition(*PositiveFunction.GetPrototypeDefinition());
-    return NegativeFunction;
-}
-
-void SetNegativeInterfaceMemberDefinitionTypes(const CInterface& PositiveInterface)
-{
-    CInterface* NegativeInterface = PositiveInterface._NegativeInterface;
-    const TArray<TSRef<CDefinition>>& PositiveDefinitions = PositiveInterface.GetDefinitions();
-    const TArray<TSRef<CDefinition>>& NegativeDefinitions = NegativeInterface ->GetDefinitions();
-    for (auto I = PositiveDefinitions.begin(), J = NegativeDefinitions.begin(), Last = PositiveDefinitions.end(); I != Last; ++I)
-    {
-        if (const CFunction* PositiveFunction = (*I)->AsNullable<CFunction>())
-        {
-            SetNegativeMemberDefinitionType((*J)->AsChecked<CFunction>(), *PositiveFunction);
-            ++J;
-        }
-    }
-}
-
-void SetNegativeMemberDefinitionType(CFunction& NegativeFunction, const CFunction& PositiveFunction)
-{
-    NegativeFunction._NegativeType = PositiveFunction._Signature.GetFunctionType();
-    NegativeFunction.SetSignature(
-        SSignature(
-            *PositiveFunction._NegativeType,
-            TArray<CDataDefinition*>(PositiveFunction._Signature.GetParams())),
-        PositiveFunction.GetSignatureRevision());
 }
 }

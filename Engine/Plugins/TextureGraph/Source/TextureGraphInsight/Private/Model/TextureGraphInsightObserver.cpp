@@ -45,7 +45,7 @@ TextureGraphInsightSchedulerObserver::~TextureGraphInsightSchedulerObserver()
 
 void TextureGraphInsightSchedulerObserver::Start()
 {
-	UE_LOG(LogTextureGraphInsight, Log, TEXT("TextureGraphInsightSchedulerObserver::Start"));
+	UE_LOGF(LogTextureGraphInsight, Log, "TextureGraphInsightSchedulerObserver::Start");
 }
 
 void TextureGraphInsightSchedulerObserver::UpdateIdle()
@@ -58,7 +58,7 @@ void TextureGraphInsightSchedulerObserver::UpdateIdle()
 
 void TextureGraphInsightSchedulerObserver::Stop()
 {
-	UE_LOG(LogTextureGraphInsight, Log, TEXT("TextureGraphInsightSchedulerObserver::Stop"));
+	UE_LOGF(LogTextureGraphInsight, Log, "TextureGraphInsightSchedulerObserver::Stop");
 }
 
 void TextureGraphInsightSchedulerObserver::BatchAdded(JobBatchPtr Batch)
@@ -87,7 +87,7 @@ void TextureGraphInsightSchedulerObserver::BatchJobsDone(JobBatchPtr Batch)
 
 TextureGraphInsightEngineObserver::TextureGraphInsightEngineObserver()
 {
-	UE_LOG(LogTextureGraphInsight, Log, TEXT("TextureGraphInsightEngineObserver::Constructor"));
+	UE_LOGF(LogTextureGraphInsight, Log, "TextureGraphInsightEngineObserver::Constructor");
 
 	for (int i = 0; i < (uint32)DeviceType::Count; ++i)
 	{
@@ -99,7 +99,7 @@ TextureGraphInsightEngineObserver::TextureGraphInsightEngineObserver()
 
 TextureGraphInsightEngineObserver::~TextureGraphInsightEngineObserver()
 {
-	UE_LOG(LogTextureGraphInsight, Log, TEXT("TextureGraphInsightEngineObserver::Destructor"));
+	UE_LOGF(LogTextureGraphInsight, Log, "TextureGraphInsightEngineObserver::Destructor");
 }
 
 void TextureGraphInsightEngineObserver::Created()
@@ -107,7 +107,7 @@ void TextureGraphInsightEngineObserver::Created()
 	if (TextureGraphEngine::IsTestMode())
 		return;
 
-	UE_LOG(LogTextureGraphInsight, Log, TEXT("TextureGraphInsightEngineObserver::Created"));
+	UE_LOGF(LogTextureGraphInsight, Log, "TextureGraphInsightEngineObserver::Created");
 
 	/// Engine is created when notified, this should be true
 	if (TextureGraphEngine::GetInstance())
@@ -132,7 +132,7 @@ void TextureGraphInsightEngineObserver::Destroyed()
 	if (TextureGraphEngine::IsTestMode())
 		return;
 
-	UE_LOG(LogTextureGraphInsight, Log, TEXT("TextureGraphInsightEngineObserver::Destroyed"));
+	UE_LOGF(LogTextureGraphInsight, Log, "TextureGraphInsightEngineObserver::Destroyed");
 
 	/// Engine is already destroyed when notified
 	if (TextureGraphEngine::GetInstance())

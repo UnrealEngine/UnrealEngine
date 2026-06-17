@@ -4,6 +4,8 @@
 
 #include "CompositeActor.h"
 #include "CompositeEditorStyle.h"
+#include "Components/CompositeViewProjectionComponent.h"
+#include "Customizations/CompositeCustomizationHelpers.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -11,9 +13,27 @@
 #include "IDetailCustomization.h"
 #include "LevelEditor.h"
 #include "SCompositePanelLayerTree.h"
+#include "SCompositePassTreePanel.h"
 #include "ScopedTransaction.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+#include "Customizations/CompositeLayerCustomization.h"
+#include "Customizations/CompositeLayerPlanarReflectionCustomization.h"
+#include "Customizations/CompositeLayerPlateCustomization.h"
+#include "Customizations/CompositeLayerSceneCaptureCustomization.h"
+#include "Customizations/CompositeLayerShadowReflectionCustomization.h"
+#include "Customizations/CompositeLayerSimplePassesCustomization.h"
+#include "Customizations/CompositeLayerSingleLightShadowCustomization.h"
+#include "Sequencer/CompositeDetailKeyframeHandler.h"
+#include "Layers/CompositeLayerBase.h"
+#include "Layers/CompositeLayerMainRender.h"
+#include "Layers/CompositeLayerPlanarReflection.h"
+#include "Layers/CompositeLayerPlate.h"
+#include "Layers/CompositeLayerProcessing.h"
+#include "Layers/CompositeLayerSceneCapture.h"
+#include "Layers/CompositeLayerShadowReflection.h"
+#include "Layers/CompositeLayerSingleLightShadow.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboBox.h"
@@ -36,301 +56,11 @@ namespace CompositingEditorPanel
 	}
 }
 
-class FResolutionTypeCustomization : public IPropertyTypeCustomization
-{
-private:
-	struct FNamedResolution
-	{
-		FText Name = FText::GetEmpty();
-		FIntPoint Resolution = FIntPoint::ZeroValue;
-		FText ToolTip = FText::GetEmpty();
-			
-		FNamedResolution(const FText& InName, const FIntPoint& InResolution, const FText& InToolTip)
-			: Name(InName)
-			, Resolution(InResolution)
-			, ToolTip(InToolTip)
-		{ }
-	};
-	using FNamedResolutionPtr = TSharedPtr<FNamedResolution>;
-	
-	static TArray<FNamedResolutionPtr> NamedResolutions;
-	
-public:
-	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InCustomizationUtils) override
-	{
-		PropertyHandle = InPropertyHandle;
-
-		XPropertyHandle = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIntPoint, X));
-		YPropertyHandle = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIntPoint, Y));
-
-		FIntPoint InitialResolution = FIntPoint::ZeroValue;
-		FPropertyAccess::Result XResult = XPropertyHandle->GetValue(InitialResolution.X);
-		FPropertyAccess::Result YResult = YPropertyHandle->GetValue(InitialResolution.Y);
-
-		int32 InitialResolutionIndex = NamedResolutions.IndexOfByPredicate([&InitialResolution](const FNamedResolutionPtr& NamedResolution)
-		{
-			return NamedResolution->Resolution == InitialResolution;
-		});
-
-		if (InitialResolutionIndex == INDEX_NONE)
-		{
-			InitialResolutionIndex = NamedResolutions.Num() - 1;
-		}
-		
-		InHeaderRow
-		.NameContent()
-		[
-			PropertyHandle->CreatePropertyNameWidget()
-		]
-		.ValueContent()
-		[
-			SAssignNew(ResolutionComboBox, SComboBox<FNamedResolutionPtr>)
-			.OptionsSource(&NamedResolutions)
-			.OnGenerateWidget_Lambda([](FNamedResolutionPtr InItem)
-			{
-				return SNew(STextBlock)
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-					.Text(InItem->Name)
-					.ToolTipText(InItem->ToolTip);
-			})
-			.OnSelectionChanged(this, &FResolutionTypeCustomization::SetResolution)
-			.InitiallySelectedItem(NamedResolutions[InitialResolutionIndex])
-			[
-				SNew(STextBlock)
-				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.Text(this, &FResolutionTypeCustomization::GetResolutionText)
-			]
-		];
-
-		InHeaderRow.OverrideResetToDefault(FResetToDefaultOverride::Create(
-			FIsResetToDefaultVisible::CreateLambda([this](TSharedPtr<IPropertyHandle>)
-			{
-				return ResolutionComboBox->GetSelectedItem() != NamedResolutions[1];
-			}), FResetToDefaultHandler::CreateLambda([this](TSharedPtr<IPropertyHandle>)
-			{
-				ResolutionComboBox->SetSelectedItem(NamedResolutions[1]);
-			})));
-	}
-
-	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& InChildBuilder, IPropertyTypeCustomizationUtils& InCustomizationUtils) override
-	{
-		InChildBuilder.AddCustomRow(InPropertyHandle->GetPropertyDisplayName())
-		.NameContent()
-		[
-			XPropertyHandle->CreatePropertyNameWidget()
-		]
-		.ValueContent()
-		[
-			XPropertyHandle->CreatePropertyValueWidget()
-		]
-		.ExtensionContent()
-		[
-			SNew(SButton)
-			.OnClicked_Lambda([this]()
-			{
-				if (LockedAspectRatio.IsSet())
-				{
-					LockedAspectRatio.Reset();
-				}
-				else
-				{
-					double AspectRatio;
-					if (GetAspectRatio(AspectRatio))
-					{
-						LockedAspectRatio = AspectRatio;
-					}
-				}
-				
-				return FReply::Handled();
-			})
-			.ContentPadding(FMargin(0, 0, 4, 0))
-			.ButtonStyle(FAppStyle::Get(), "NoBorder")
-			[
-				SNew(SImage)
-				.ColorAndOpacity(FSlateColor::UseForeground())
-				.Image_Lambda([this]
-				{
-					return LockedAspectRatio.IsSet() ? FAppStyle::GetBrush(TEXT("Icons.Link")) : FAppStyle::GetBrush(TEXT("Icons.Unlink"));
-				})
-				.ToolTipText_Lambda([this]
-				{
-					return LockedAspectRatio.IsSet() ?
-					FText::Format(LOCTEXT("LockedAspectRatioTooltipFormat", "Click to unlock Aspect Ratio ({0})"), FText::AsNumber(LockedAspectRatio.GetValue())) :
-					LOCTEXT("UnlockedAspectRatioTooltip", "Click to lock the Aspect Ratio");
-				})
-			]
-		];
-		
-		InChildBuilder.AddCustomRow(InPropertyHandle->GetPropertyDisplayName())
-		.NameContent()
-		[
-			YPropertyHandle->CreatePropertyNameWidget()
-		]
-		.ValueContent()
-		[
-			YPropertyHandle->CreatePropertyValueWidget()
-		];
-
-		XPropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([this]
-		{
-			if (!bSettingNamedResolution)
-			{
-				ResolutionComboBox->SetSelectedItem(NamedResolutions.Last());
-			}
-
-			if (LockedAspectRatio.IsSet())
-			{
-				SetDimensionFromAspectRatio(XPropertyHandle, YPropertyHandle, 1.0 / LockedAspectRatio.GetValue());
-			}
-		}));
-		
-		YPropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([this]
-		{
-			if (!bSettingNamedResolution)
-			{
-				ResolutionComboBox->SetSelectedItem(NamedResolutions.Last());
-			}
-
-			if (LockedAspectRatio.IsSet())
-			{
-				SetDimensionFromAspectRatio(YPropertyHandle, XPropertyHandle, LockedAspectRatio.GetValue());
-			}
-		}));
-	}
-	
-private:
-	FText GetResolutionText() const
-	{
-		FIntPoint Resolution;
-		FPropertyAccess::Result XResult = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIntPoint, X))->GetValue(Resolution.X);
-		FPropertyAccess::Result YResult = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIntPoint, Y))->GetValue(Resolution.Y);
-
-		if (XResult == FPropertyAccess::Fail || YResult == FPropertyAccess::Fail)
-		{
-			return FText::GetEmpty();
-		}
-
-		if (XResult == FPropertyAccess::MultipleValues || YResult == FPropertyAccess::MultipleValues)
-		{
-			return LOCTEXT("MultipleValues", "Multiple Values");
-		}
-
-		FNamedResolutionPtr SelectedResolution = ResolutionComboBox->GetSelectedItem();
-		if (SelectedResolution->Resolution != FIntPoint::ZeroValue)
-		{
-			return SelectedResolution->Name;
-		}
-
-		FNumberFormattingOptions FormattingOptions;
-		FormattingOptions.UseGrouping = false;
-		return FText::Format(LOCTEXT("CustomResolutionTextFormat", "Custom - {0}x{1}"),
-			FText::AsNumber(Resolution.X, &FormattingOptions),
-			FText::AsNumber(Resolution.Y, &FormattingOptions));
-	}
-
-	void SetResolution(FNamedResolutionPtr InNamedResolution, ESelectInfo::Type SelectInfo)
-	{
-		if (InNamedResolution->Resolution != FIntPoint::ZeroValue)
-		{
-			TGuardValue<bool> SettingNamedResolution(bSettingNamedResolution, true);
-			PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIntPoint, X))->SetValue(InNamedResolution->Resolution.X);
-			PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIntPoint, Y))->SetValue(InNamedResolution->Resolution.Y);
-		}
-	}
-
-	bool GetAspectRatio(double& OutAspectRatio) const
-	{
-		int32 X = 0;
-		int32 Y = 0;
-
-		if (XPropertyHandle->GetValue(X) != FPropertyAccess::Success)
-		{
-			return false;
-		}
-
-		if (YPropertyHandle->GetValue(Y) != FPropertyAccess::Success)
-		{
-			return false;
-		}
-
-		if (Y == 0)
-		{
-			return false;
-		}
-
-		OutAspectRatio = (double)X / (double)Y;
-		return true;
-	}
-
-	void SetDimensionFromAspectRatio(const TSharedPtr<IPropertyHandle>& SrcDimHandle, const TSharedPtr<IPropertyHandle>& DestDimHandle, double AspectRatio)
-	{
-		if (bAspectRatioRecursionGuard)
-		{
-			return;
-		}
-
-		TGuardValue<bool> RecursionGuard(bAspectRatioRecursionGuard, true);
-		
-		int32 SrcDim;
-		if (SrcDimHandle->GetValue(SrcDim) != FPropertyAccess::Success)
-		{
-			return;
-		}
-
-		const double ScaledSrcDim = SrcDim * AspectRatio;
-
-		// Round to the nearest even number
-		int32 DestDim = FMath::FloorToInt(ScaledSrcDim);
-		if (DestDim % 2 != 0)
-		{
-			DestDim = FMath::CeilToInt(ScaledSrcDim);
-		}
-
-		DestDimHandle->SetValue(DestDim);
-	}
-	
-private:
-	TSharedPtr<IPropertyHandle> PropertyHandle;
-	TSharedPtr<IPropertyHandle> XPropertyHandle;
-	TSharedPtr<IPropertyHandle> YPropertyHandle;
-
-	TSharedPtr<SComboBox<FNamedResolutionPtr>> ResolutionComboBox;
-	
-	TOptional<double> LockedAspectRatio = TOptional<double>();
-
-	bool bAspectRatioRecursionGuard = false;
-	bool bSettingNamedResolution = false;
-};
-
-TArray<TSharedPtr<FResolutionTypeCustomization::FNamedResolution>> FResolutionTypeCustomization::NamedResolutions =
-{
-	MakeShared<FNamedResolution>(LOCTEXT("720pResolutionName", "720p (HD) - 1280x720"), FIntPoint(1280, 720), LOCTEXT("Resolution720pToolTip", "High Definition")),
-	MakeShared<FNamedResolution>(LOCTEXT("1080pResolutionName", "1080p (FHD) - 1920x1080"), FIntPoint(1920, 1080), LOCTEXT("Resolution1080pToolTip", "Full high definition")),
-	MakeShared<FNamedResolution>(LOCTEXT("1440pResolutionName", "1440p (QHD) - 2560x1440"), FIntPoint(2560, 1440), LOCTEXT("Resolution1440pToolTip", "Quad high definition")),
-	MakeShared<FNamedResolution>(LOCTEXT("2160pResolutionName", "2160p (4K UHD) - 3840x2160"), FIntPoint(3840, 2160), LOCTEXT("Resolution2160pToolTip", "Ultra high definition (4k)")),
-	MakeShared<FNamedResolution>(LOCTEXT("CustomResolutionName", "Custom"), FIntPoint::ZeroValue, FText::GetEmpty())
-};
-
 class FCompositeActorPanelDetailCustomization : public IDetailCustomization
 {
-private:
-	class FResolutionPropertyIdentifier : public IPropertyTypeIdentifier
-	{
-		virtual bool IsPropertyTypeCustomized(const IPropertyHandle& PropertyHandle) const override
-		{
-			return PropertyHandle.GetProperty()->GetNameCPP() == GET_MEMBER_NAME_STRING_CHECKED(ACompositeActor, RenderResolution);
-		}
-	};
-	
 public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
 	{
-		DetailBuilder.RegisterInstancedCustomPropertyTypeLayout(NAME_IntPoint, FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
-			{
-				return MakeShared<FResolutionTypeCustomization>();
-			}),
-			MakeShared<FResolutionPropertyIdentifier>());
-		
 		DetailBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
 		
 		// Hide all categories besides the Composite category
@@ -393,12 +123,99 @@ public:
 		
 		DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(ACompositeActor, bIsActive));
 		DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
+
+		TSharedPtr<IPropertyHandle> CameraActorHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ACompositeActor, CameraActor));
+		CompositeCustomizationHelpers::CustomizeCameraActorProperty(DetailBuilder, CameraActorHandle);
+
+		// Surface the view projection component's bIsEnabled at the top of the Composite advanced section
+		// so users can toggle it without drilling into the component.
+		CompositeCategory.AddCustomRow(LOCTEXT("EnableCameraProjectionFilterText", "Enable Camera Projection"), /*bForAdvanced=*/ true)
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text(LOCTEXT("EnableCameraProjectionLabel", "Enable Camera Projection"))
+				.ToolTipText(LOCTEXT("EnableCameraProjectionTooltip", "Convenience toggle that drives the enabled state of the Composite Actor's Camera View Projection component.\nDisabling it detaches the projection source from the camera, freezing the Material Parameter Collection at its last value."))
+			]
+			.ValueContent()
+			[
+				SNew(SCheckBox)
+				.IsChecked(this, &FCompositeActorPanelDetailCustomization::GetCameraProjectionEnabledState)
+				.OnCheckStateChanged(this, &FCompositeActorPanelDetailCustomization::OnCameraProjectionEnabledChanged)
+			];
+	}
+
+private:
+	ECheckBoxState GetCameraProjectionEnabledState() const
+	{
+		TOptional<bool> Aggregate;
+		for (const TWeakObjectPtr<UObject>& WeakObject : ObjectsBeingCustomized)
+		{
+			ACompositeActor* Actor = Cast<ACompositeActor>(WeakObject.Get());
+			if (!Actor)
+			{
+				continue;
+			}
+
+			UCompositeViewProjectionComponent* Component = Actor->GetComponentByClass<UCompositeViewProjectionComponent>();
+			if (!Component)
+			{
+				continue;
+			}
+
+			if (!Aggregate.IsSet())
+			{
+				Aggregate = Component->bIsEnabled;
+			}
+			else if (Aggregate.GetValue() != Component->bIsEnabled)
+			{
+				return ECheckBoxState::Undetermined;
+			}
+		}
+
+		if (!Aggregate.IsSet())
+		{
+			return ECheckBoxState::Unchecked;
+		}
+		return Aggregate.GetValue() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	}
+
+	void OnCameraProjectionEnabledChanged(ECheckBoxState NewState)
+	{
+		if (NewState == ECheckBoxState::Undetermined || GetCameraProjectionEnabledState() == NewState)
+		{
+			return;
+		}
+
+		const bool bNewValue = (NewState == ECheckBoxState::Checked);
+
+		FProperty* Property = FindFProperty<FProperty>(UCompositeViewProjectionComponent::StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositeViewProjectionComponent, bIsEnabled));
+		FPropertyChangedEvent PropertyEvent(Property, EPropertyChangeType::ValueSet);
+
+		FScopedTransaction Transaction(LOCTEXT("SetEnableCameraProjection", "Set Enable Camera Projection"));
+
+		for (const TWeakObjectPtr<UObject>& WeakObject : ObjectsBeingCustomized)
+		{
+			ACompositeActor* Actor = Cast<ACompositeActor>(WeakObject.Get());
+			if (!Actor)
+			{
+				continue;
+			}
+
+			UCompositeViewProjectionComponent* Component = Actor->GetComponentByClass<UCompositeViewProjectionComponent>();
+			if (!Component || Component->bIsEnabled == bNewValue)
+			{
+				continue;
+			}
+
+			Component->PreEditChange(Property);
+			Component->bIsEnabled = bNewValue;
+			Component->PostEditChangeProperty(PropertyEvent);
+		}
 	}
 
 private:
 	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
-
-	TSharedPtr<IPropertyHandle> RenderResolutionHandle;
 };
 
 void SCompositeEditorPanel::RegisterTabSpawner()
@@ -423,6 +240,44 @@ void SCompositeEditorPanel::UnregisterTabSpawner()
 	}
 }
 
+void SCompositeEditorPanel::UpdateActivePanelSelection(const TArray<UObject*>& InSelection)
+{
+	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
+	if (TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager())
+	{
+		if (TSharedPtr<SDockTab> Tab = LevelEditorTabManager->FindExistingLiveTab(CompositingEditorPanel::CompositeEditorTabName))
+		{
+			if (TSharedPtr<SCompositeEditorPanel> CompositePanel = StaticCastSharedPtr<SCompositeEditorPanel>(Tab->GetContent().ToSharedPtr()))
+			{
+				CompositePanel->SelectObjects(InSelection);
+
+				// If the composure panel has a valid selection after selecting the objects, draw attention to the panel so it gets put into view
+				if (CompositePanel->GetSelectedObjects().Num() > 0)
+				{
+					LevelEditorTabManager->DrawAttention(Tab.ToSharedRef());
+				}
+			}
+		}
+	}
+}
+
+TArray<UObject*> SCompositeEditorPanel::GetActivePanelSelection()
+{
+	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
+	if (TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager())
+	{
+		if (TSharedPtr<SDockTab> Tab = LevelEditorTabManager->FindExistingLiveTab(CompositingEditorPanel::CompositeEditorTabName))
+		{
+			if (TSharedPtr<SCompositeEditorPanel> CompositePanel = StaticCastSharedPtr<SCompositeEditorPanel>(Tab->GetContent().ToSharedPtr()))
+			{
+				return CompositePanel->GetSelectedObjects();
+			}
+		}
+	}
+
+	return { };
+}
+
 void SCompositeEditorPanel::Construct(const FArguments& InArgs)
 {
 	FDetailsViewArgs DetailsViewArgs;
@@ -431,10 +286,28 @@ void SCompositeEditorPanel::Construct(const FArguments& InArgs)
 	DetailsViewArgs.bShowPropertyMatrixButton = false;
 	
 	DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
+	DetailsView->SetKeyframeHandler(MakeShared<FCompositeDetailKeyframeHandler>());
 	DetailsView->RegisterInstancedCustomPropertyLayout(ACompositeActor::StaticClass(), FOnGetDetailCustomizationInstance::CreateLambda([]
 	{
 		return MakeShared<FCompositeActorPanelDetailCustomization>();
 	}));
+
+	// Create instanced versions of all layer customizations so that pointers to them can be stored
+	// in InstancedCustomizations and accessed later for selected-pass aggregation in the panel.
+	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerPlate::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerPlate, FCompositeLayerPlateCustomization>));
+	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerSceneCapture::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerSceneCapture, FCompositeLayerSceneCaptureCustomization>));
+	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerPlanarReflection::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerPlanarReflection, FCompositeLayerPlanarReflectionCustomization>));
+	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerShadowReflection::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerShadowReflection, FCompositeLayerShadowReflectionCustomization>));
+	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerSingleLightShadow::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerSingleLightShadow, FCompositeLayerSingleLightShadowCustomization>));
+	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerMainRender::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerMainRender, FCompositeLayerSimplePassesCustomization>));
+	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerProcessing::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerProcessing, FCompositeLayerSimplePassesCustomization>));
 	
 	ChildSlot
 	[
@@ -447,6 +320,7 @@ void SCompositeEditorPanel::Construct(const FArguments& InArgs)
 		[
 			SAssignNew(LayerTree, SCompositePanelLayerTree)
 			.OnSelectionChanged(this, &SCompositeEditorPanel::OnLayerSelectionChanged)
+			.OnLayerStateChanged(this, &SCompositeEditorPanel::OnLayerStateChanged)
 		]
 
 		+SSplitter::Slot()
@@ -465,11 +339,143 @@ void SCompositeEditorPanel::SelectCompositeActors(const TArray<TWeakObjectPtr<AC
 	}
 }
 
+void SCompositeEditorPanel::SelectObjects(const TArray<UObject*>& InSelection)
+{
+	TArray<UObject*> CompositeActorsAndLayers;
+	TMap<UCompositeLayerBase*, TArray<UCompositePassBase*>> CompositePasses;
+
+	for (UObject* Object : InSelection)
+	{
+		if (!Object)
+		{
+			continue;
+		}
+		
+		if (Object->IsA<ACompositeActor>() || Object->IsA<UCompositeLayerBase>())
+		{
+			CompositeActorsAndLayers.Add(Object);
+		}
+
+		UCompositePassBase* Pass = Cast<UCompositePassBase>(Object);
+		if (Pass && !Pass->IsA<UCompositeLayerBase>())
+		{
+			if (UCompositeLayerBase* ParentLayer = Pass->GetTypedOuter<UCompositeLayerBase>())
+			{
+				CompositeActorsAndLayers.Add(ParentLayer);
+
+				if (!CompositePasses.Contains(ParentLayer))
+				{
+					CompositePasses.Add(ParentLayer);
+				}
+				
+				CompositePasses[ParentLayer].Add(Pass);
+			}
+		}
+	}
+	
+	if (LayerTree.IsValid())
+	{
+		LayerTree->SelectObjects(CompositeActorsAndLayers);
+	}
+
+	for (const TTuple<UClass*, TArray<TWeakPtr<IDetailCustomization>>>& CustomizationsForClass : InstancedCustomizations)
+	{
+		UClass* LayerClass = CustomizationsForClass.Key;
+		if (!LayerClass || !LayerClass->IsChildOf(UCompositeLayerBase::StaticClass()))
+		{
+			continue;
+		}
+
+		for (const TPair<UCompositeLayerBase*, TArray<UCompositePassBase*>>& PassesForLayer : CompositePasses)
+		{
+			UCompositeLayerBase* Layer = PassesForLayer.Key;
+			if (!Layer || !Layer->IsA(LayerClass))
+			{
+				continue;
+			}
+
+			TArray<UCompositePassBase*> Passes = PassesForLayer.Value;
+
+			for (const TWeakPtr<IDetailCustomization>& WeakCustomization : CustomizationsForClass.Value)
+			{
+				TSharedPtr<IDetailCustomization> Pinned = WeakCustomization.Pin();
+				if (!Pinned.IsValid())
+				{
+					continue;
+				}
+
+				// Customizations registered on UCompositeLayerBase-derived classes are guaranteed
+				// to derive from FCompositeLayerCustomization, so this static_cast is well-defined.
+				FCompositeLayerCustomization* Host = static_cast<FCompositeLayerCustomization*>(Pinned.Get());
+				if (!Host->IsCustomizingObject(Layer))
+				{
+					continue;
+				}
+
+				if (TSharedPtr<SCompositePassTreePanel> PassPanel = Host->GetPassPanelWidget())
+				{
+					PassPanel->SelectPasses(Passes);
+				}
+			}
+		}
+	}
+}
+
+TArray<UObject*> SCompositeEditorPanel::GetSelectedObjects() const
+{
+	TArray<UObject*> SelectedObjects;
+	if (LayerTree.IsValid())
+	{
+		SelectedObjects.Append(LayerTree->GetSelectedObjects());
+	}
+
+	for (const TTuple<UClass*, TArray<TWeakPtr<IDetailCustomization>>>& CustomizationsForClass : InstancedCustomizations)
+	{
+		UClass* LayerClass = CustomizationsForClass.Key;
+		if (!LayerClass || !LayerClass->IsChildOf(UCompositeLayerBase::StaticClass()))
+		{
+			continue;
+		}
+
+		for (const TWeakPtr<IDetailCustomization>& WeakCustomization : CustomizationsForClass.Value)
+		{
+			TSharedPtr<IDetailCustomization> Pinned = WeakCustomization.Pin();
+			if (!Pinned.IsValid())
+			{
+				continue;
+			}
+
+			// Customizations registered on UCompositeLayerBase-derived classes are guaranteed
+			// to derive from FCompositeLayerCustomization, so this static_cast is well-defined.
+			FCompositeLayerCustomization* Host = static_cast<FCompositeLayerCustomization*>(Pinned.Get());
+			if (TSharedPtr<SCompositePassTreePanel> PassPanel = Host->GetPassPanelWidget())
+			{
+				SelectedObjects.Append(PassPanel->GetSelectedPasses());
+			}
+		}
+	}
+
+	return SelectedObjects;
+}
+
 void SCompositeEditorPanel::OnLayerSelectionChanged(const TArray<UObject*>& SelectedLayers)
 {
 	if (DetailsView.IsValid())
 	{
+		// Clear all stored customizations before changing the details view's objects, as it will recreate any customizations it needs
+		InstancedCustomizations.Empty();
+
 		DetailsView->SetObjects(SelectedLayers);
+	}
+
+	GetOnSelectionChanged().Broadcast();
+}
+
+void SCompositeEditorPanel::OnLayerStateChanged()
+{
+	if (DetailsView.IsValid())
+	{
+		DetailsView->ForceRefresh();
 	}
 }
 

@@ -6,6 +6,7 @@ Field.h: Declares FField property system fundamentals
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Array.h"
 #include "Containers/LinkedListBuilder.h"
 #include "Containers/Map.h"
@@ -65,7 +66,7 @@ class UStruct;
 class FFieldClass
 {
 public:
-	using FConstructFunction = FField*(const FFieldVariant&, const FName&, EObjectFlags);
+	using FConstructFunction = FField*(const FFieldVariant&, const FName&);
 private:
 	UE_NONCOPYABLE(FFieldClass);
 
@@ -97,11 +98,11 @@ public:
 	static COREUOBJECT_API TMap<FName, FFieldClass*>& GetNameToFieldClassMap();
 
 	COREUOBJECT_API explicit FFieldClass(const TCHAR* InCPPName, uint64 InId, EClassCastFlags InCastFlags, FFieldClass* InSuperClass, FConstructFunction* InConstructFn);
-	COREUOBJECT_API ~FFieldClass();
+	COREUOBJECT_API virtual ~FFieldClass();
 
+#if UE_WITH_CONSTINIT_UOBJECT
 	consteval explicit FFieldClass(
 		EConstEval,
-		const TCHAR* InCPPName,
 		uint64 InId,
 		EClassCastFlags InCastFlags,
 		FFieldClass* InSuperClass,
@@ -116,6 +117,7 @@ public:
 		, ConstructFn(InConstructFn)
 	{
 	}
+#endif // UE_WITH_CONSTINIT_UOBJECT 
 
 #if UE_WITH_CONSTINIT_UOBJECT
 	bool IsFullyConstructed() const
@@ -161,10 +163,12 @@ public:
 	}
 	COREUOBJECT_API FString GetDescription() const;
 	COREUOBJECT_API FText GetDisplayNameText() const;
-	FField* Construct(const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags = RF_NoFlags) const
+	FField* Construct(const FFieldVariant& InOwner, const FName& InName) const
 	{
-		return ConstructFn(InOwner, InName, InFlags);
+		return ConstructFn(InOwner, InName);
 	}
+	UE_DEPRECATED(5.8, "FFieldClass::Construct with InFlags is deprecated, remove that parameter.")
+	FField* Construct(const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags) const { return Construct(InOwner, InName); }
 
 	FFieldClass* GetSuperClass() const
 	{
@@ -198,6 +202,11 @@ public:
 	}
 	COREUOBJECT_API friend FArchive& operator << (FArchive& Ar, FFieldClass*& InOutFieldClass);
 
+protected:
+#if UE_WITH_CONSTINIT_UOBJECT
+	virtual FFieldClass* GetSuperStaticClass() = 0;
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
 private:
 	bool IsChildOf_Walk(const FFieldClass* InBaseClass) const
 	{
@@ -215,6 +224,48 @@ private:
 	friend struct FRegisterFieldClass;
 #endif // UE_WITH_CONSTINIT_UOBJECT
 };
+
+/** 
+ * Helper subclass to initialize an FFieldClass singleton for a particular subtype of FField 
+ * e.g. helps with linking FFieldClass to its super for modular constinit-uobject builds.
+ * Some of this code could be removed if UHT generated some of the code for FField/FFieldClass
+ */
+#if UE_WITH_CONSTINIT_UOBJECT
+template<typename FieldType /* Type derived from FField */>
+class TFieldClass : public FFieldClass
+{
+public: 
+	consteval TFieldClass()
+		: FFieldClass(ConstEval, 
+			FieldType::StaticClassCastFlagsPrivate(),
+			FieldType::StaticClassCastFlags(),
+#if IS_MONOLITHIC
+			// FField::Super is FField, in that case put null for the super for termination condition
+			std::is_same_v<FieldType, typename FieldType::Super> ? nullptr : &FieldType::Super::ConstInitClass,
+#else
+			nullptr,
+#endif // IS_MONOLITHIC
+			&FieldType::Construct
+		)
+	{
+		// Only FField should have itself as Super
+		static_assert(std::is_same_v<FieldType, FField> || !std::is_same_v<FieldType, typename FieldType::Super>);
+	}
+
+protected:
+	FFieldClass* GetSuperStaticClass() override final
+	{
+		if constexpr (std::is_same_v<typename FieldType::Super, typename FieldType::ThisClass>)
+		{
+			return nullptr;
+		}
+		else
+		{
+			return &FieldType::Super::ConstInitClass;
+		}
+	}
+};
+#endif // UE_WITH_CONSTINIT_UOBJECT
 
 #if UE_WITH_CONSTINIT_UOBJECT
 struct FRegisterFieldClass
@@ -235,19 +286,14 @@ struct FRegisterFieldClass
 #endif
 
 #if UE_WITH_CONSTINIT_UOBJECT
-#define UE_DEFINE_GET_FIELD_CLASS_PRIVATE virtual FFieldClass* GetFieldClassPrivate() override { return &ConstInitClass; }
-#define UE_DECLARE_FIELD_CLASS_STATIC_CONSTINIT static constinit TNoDestroy<FFieldClass> ConstInitClass;
-#define UE_DEFINE_FIELD_CLASS_STATIC_CONSTINIT(TClass)                                               \
-	constinit TNoDestroy<FFieldClass> TClass::ConstInitClass{ NoDestroyConstEval,                    \
-		                                                      ConstEval,                             \
-		                                                      TEXT(PREPROCESSOR_TO_STRING(TClass)),  \
-		                                                      TClass::StaticClassCastFlagsPrivate(), \
-		                                                      TClass::StaticClassCastFlags(),        \
-		                                                      &TClass::Super::ConstInitClass,        \
-		                                                      &TClass::Construct };
+#define UE_DECLARE_GET_FIELD_CLASS_PRIVATE(TRequiredAPI) 				TRequiredAPI virtual FFieldClass* GetFieldClassPrivate() override;
+#define UE_DEFINE_GET_FIELD_CLASS_PRIVATE(TClass) 						FFieldClass* TClass::GetFieldClassPrivate() { return &TClass::ConstInitClass; }
+#define UE_DECLARE_FIELD_CLASS_STATIC_CONSTINIT(TClass, TRequiredAPI) 	TRequiredAPI static constinit TNoDestroy<TFieldClass<TClass>> ConstInitClass;
+#define UE_DEFINE_FIELD_CLASS_STATIC_CONSTINIT(TClass)					constinit TNoDestroy<TFieldClass<TClass>> TClass::ConstInitClass{NoDestroyConstEval};
 #else
-#define UE_DEFINE_GET_FIELD_CLASS_PRIVATE 
-#define UE_DECLARE_FIELD_CLASS_STATIC_CONSTINIT 
+#define UE_DECLARE_GET_FIELD_CLASS_PRIVATE(TRequiredAPI) 
+#define UE_DEFINE_GET_FIELD_CLASS_PRIVATE(TClass) 
+#define UE_DECLARE_FIELD_CLASS_STATIC_CONSTINIT(TClass, TRequiredAPI)
 #define UE_DEFINE_FIELD_CLASS_STATIC_CONSTINIT(...)
 #endif
 
@@ -258,22 +304,22 @@ struct FRegisterFieldClass
 private: \
 	TClass& operator=(TClass&&) = delete;   \
 	TClass& operator=(const TClass&) = delete;   \
-	UE_DEFINE_GET_FIELD_CLASS_PRIVATE \
+	UE_DECLARE_GET_FIELD_CLASS_PRIVATE(TRequiredAPI) \
 public: \
-	using Super = PREPROCESSOR_REMOVE_OPTIONAL_PARENS(TSuperClass);\
+	using Super = UE_REMOVE_OPTIONAL_PARENS(TSuperClass);\
 	using ThisClass = TClass;\
 	TClass(EInternal InInernal, FFieldClass* InClass) \
 		: Super(EC_InternalUseOnlyConstructor, InClass) \
 	{ \
 	} \
-	static TRequiredAPI FFieldClass* StaticClass(); \
-	UE_DECLARE_FIELD_CLASS_STATIC_CONSTINIT \
-	static TRequiredAPI FField* Construct(const FFieldVariant& InOwner, const FName& InName, EObjectFlags InObjectFlags); \
-	inline static constexpr EClassCastFlags StaticClassCastFlagsPrivate() \
+	UE_NODEBUG static TRequiredAPI FFieldClass* StaticClass(); \
+	UE_DECLARE_FIELD_CLASS_STATIC_CONSTINIT(TClass, TRequiredAPI) \
+	static TRequiredAPI FField* Construct(const FFieldVariant& InOwner, const FName& InName); \
+	UE_REWRITE static constexpr EClassCastFlags StaticClassCastFlagsPrivate() \
 	{ \
 		return TStaticFlags; \
 	} \
-	inline static constexpr EClassCastFlags StaticClassCastFlags() \
+	UE_REWRITE static constexpr EClassCastFlags StaticClassCastFlags() \
 	{ \
 		return TStaticFlags | Super::StaticClassCastFlags(); \
 	} \
@@ -304,7 +350,7 @@ public: \
 
 #if !CHECK_PUREVIRTUALS
 	#define IMPLEMENT_FIELD_CONSTRUCT_IMPLEMENTATION(TClass) \
-		FField* Instance = new TClass(InOwner, InName, InFlags); \
+		FField* Instance = new TClass(InOwner, InName); \
 		return Instance; 
 #else
 	#define IMPLEMENT_FIELD_CONSTRUCT_IMPLEMENTATION(TClass) \
@@ -312,29 +358,30 @@ public: \
 #endif
 
 #if UE_WITH_CONSTINIT_UOBJECT
-#define IMPLEMENT_FIELD(TClass)                                                                        \
-	FField* TClass::Construct(const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags) \
-	{                                                                                                  \
-		IMPLEMENT_FIELD_CONSTRUCT_IMPLEMENTATION(TClass)                                               \
-	}                                                                                                  \
-	UE_DEFINE_FIELD_CLASS_STATIC_CONSTINIT(TClass) 													   \
-	static FRegisterFieldClass Register_FieldClass_##TClass( 										   \
-		&TClass::ConstInitClass, TEXT(UE_STRINGIZE(TClass))); 				   						   \
-	FFieldClass* TClass::StaticClass()                                                                 \
-	{                                                                                                  \
-		checkf(ConstInitClass->IsFullyConstructed(), 				                				   \
+#define IMPLEMENT_FIELD(TClass)                                                                           \
+	FField* TClass::Construct(const FFieldVariant& InOwner, const FName& InName)    \
+	{                                                                                                     \
+		IMPLEMENT_FIELD_CONSTRUCT_IMPLEMENTATION(TClass)                                                  \
+	}                                                                                                     \
+	UE_DEFINE_GET_FIELD_CLASS_PRIVATE(TClass) 														      \
+	UE_DEFINE_FIELD_CLASS_STATIC_CONSTINIT(TClass)                                                        \
+	static FRegisterFieldClass Register_FieldClass_##TClass(                                              \
+		&TClass::ConstInitClass, TEXT(UE_STRINGIZE(TClass)));                                             \
+	FFieldClass* TClass::StaticClass()                                                                    \
+	{                                                                                                     \
+		checkf(ConstInitClass->IsFullyConstructed(),                                                      \
 			UE_STRINGIZE(TClass) TEXT(": FieldClass not fully constructed before ::StaticClass called")); \
-		return &ConstInitClass;                                                                        \
+		return &ConstInitClass;                                                                           \
 	}
 #else // UE_WITH_CONSTINIT_UOBJECT
 #define IMPLEMENT_FIELD(TClass) \
-FField* TClass::Construct(const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags) \
+FField* TClass::Construct(const FFieldVariant& InOwner, const FName& InName) \
 { \
 	IMPLEMENT_FIELD_CONSTRUCT_IMPLEMENTATION(TClass) \
 } \
 FFieldClass* TClass::StaticClass() \
 { \
-	static FFieldClass StaticFieldClass(TEXT(PREPROCESSOR_TO_STRING(TClass)), TClass::StaticClassCastFlagsPrivate(), TClass::StaticClassCastFlags(), TClass::Super::StaticClass(), &TClass::Construct); \
+	static FFieldClass StaticFieldClass(TEXT(UE_STRINGIZE(TClass)), TClass::StaticClassCastFlagsPrivate(), TClass::StaticClassCastFlags(), TClass::Super::StaticClass(), &TClass::Construct); \
 	return &StaticFieldClass; \
 } 
 #endif // UE_WITH_CONSTINIT_UOBJECT
@@ -579,7 +626,7 @@ public:
 
 	static COREUOBJECT_API FFieldClass* StaticClass();
 #if UE_WITH_CONSTINIT_UOBJECT
-	static constinit TNoDestroy<FFieldClass> ConstInitClass;
+	static constinit TNoDestroy<TFieldClass<FField>> ConstInitClass;
 #endif // UE_WITH_CONSTINIT_UOBJECT
 
 	virtual SIZE_T GetFieldSize() const
@@ -605,24 +652,28 @@ public:
 	/** Name of this field */
 	FName NamePrivate;
 
+#if !UE_STRIP_DEPRECATED_PROPERTIES
 	/** Object flags */
-	EObjectFlags FlagsPrivate;
+	UE_DEPRECATED(5.8, "FField::FlagsPrivate is deprecated, consider using FProperty::PropertyFlags instead.")
+	EObjectFlags FlagsPrivate = {};
+#endif
 
 	// Constructors.
 	COREUOBJECT_API FField(EInternal InInernal, FFieldClass* InClass);
-	COREUOBJECT_API FField(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	COREUOBJECT_API FField(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FField constructor with InObjectFlags is deprecated, remove that parameter.")
+	FField(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FField(InOwner, InName) {}
 #if WITH_EDITORONLY_DATA
 	COREUOBJECT_API explicit FField(UField* InField);
 #endif // WITH_EDITORONLY_DATA
 	COREUOBJECT_API virtual ~FField();
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FField(EConstEval, FFieldClass* InFieldClass, UE::CodeGen::ConstInit::FFieldOwnerParam InOwner, FField* InNext, EObjectFlags InFlags, const UTF8CHAR* InNameUTF8)
+	explicit consteval FField(EConstEval, UE::CodeGen::ConstInit::FFieldOwnerParam InOwner, FField* InNext, const UTF8CHAR* InNameUTF8)
 	: NameTempUTF8(InNameUTF8)
 	, Owner(InOwner.bIsObject ? FFieldVariant(ConstEval, InOwner.Value.Object) : FFieldVariant(ConstEval, InOwner.Value.Field))
 	, Next(InNext)
 	, NamePrivate()
-	, FlagsPrivate(InFlags)
 #if WITH_METADATA
 	, MetaDataMap(nullptr)
 #endif
@@ -632,9 +683,13 @@ public:
 
 	// Begin UObject interface: the following functions mimic UObject interface for easier transition from UProperties to FProperties
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar);
-	COREUOBJECT_API virtual void PostLoad();
+#if !UE_STRIP_DEPRECATED_PROPERTIES
+	UE_DEPRECATED(5.8, "FField::PostLoad is deprecated. It is never called.")
+	virtual void PostLoad() final {};
+	UE_DEPRECATED(5.8, "FField::BeginDestroy is deprecated. It is never called.")
+	virtual void BeginDestroy() final {};
+#endif
 	COREUOBJECT_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps);
-	COREUOBJECT_API virtual void BeginDestroy();	
 	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector);
 	COREUOBJECT_API bool IsRooted() const;
 	COREUOBJECT_API bool IsNative() const;
@@ -642,19 +697,31 @@ public:
 	COREUOBJECT_API bool IsIn(const UObject* InOwner) const;
 	COREUOBJECT_API bool IsIn(const FField* InOwner) const;
 	COREUOBJECT_API FLinkerLoad* GetLinker() const;	
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	COREUOBJECT_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End UObject interface
 
 	// Begin UField interface.
 	COREUOBJECT_API virtual void AddCppProperty(FProperty* Property);
-	COREUOBJECT_API virtual void Bind();
+#if !UE_STRIP_DEPRECATED_PROPERTIES
+	UE_DEPRECATED(5.8, "FField::Bind is deprecated. It is never called.")
+	virtual void Bind() final {};
+#endif
 	// End UField interface
 
 	/** Constructs a new field given its class */
-	static COREUOBJECT_API FField* Construct(const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags);
+	static COREUOBJECT_API FField* Construct(const FFieldVariant& InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FField::Construct with InFlags is deprecated, remove that parameter.")
+	static FField* Construct(const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags) { return Construct(InOwner, InName); };
 	/** Constructs a new field given the name of its class */
-	static COREUOBJECT_API FField* Construct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags);
+	static COREUOBJECT_API FField* Construct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FField::Construct with InFlags is deprecated, remove that parameter.")
+	static FField* Construct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags) {	return Construct(FieldTypeName, InOwner, InName); };
 	/** Tries to construct a new field given the name of its class. Returns null if the type does not exist. */
-	static COREUOBJECT_API FField* TryConstruct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags);
+	static COREUOBJECT_API FField* TryConstruct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FField::TryConstruct with InFlags is deprecated, remove that parameter.")
+	static FField* TryConstruct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags) { return TryConstruct(FieldTypeName, InOwner, InName);	};
 
 	/** Fixups after duplicating a Field */
 	COREUOBJECT_API virtual void PostDuplicate(const FField& InField);
@@ -666,58 +733,19 @@ public:
 #endif
 
 protected:
-	/**
-	* Set the object flags directly
-	**/
-	void SetFlagsTo(EObjectFlags NewFlags)
-	{
-		checkfSlow((NewFlags & ~RF_AllFlags) == 0, TEXT("%s flagged as 0x%x but is trying to set flags to RF_AllFlags"), *GetFName().ToString(), (int32)FlagsPrivate);
-		FlagsPrivate = NewFlags;
-	}
+	UE_DEPRECATED(5.8, "FField::SetFlagsTo is deprecated, for FProperties consider using PropertyFlags instead.")
+	void SetFlagsTo(EObjectFlags NewFlags) {}
 public:
-	/**
-	* Retrieve the object flags directly
-	*
-	* @return Flags for this object
-	**/
-	EObjectFlags GetFlags() const
-	{
-		checkfSlow((FlagsPrivate & ~RF_AllFlags) == 0, TEXT("%s flagged as RF_AllFlags"), *GetFName().ToString());
-		return FlagsPrivate;
-	}
-
-	void SetFlags(EObjectFlags NewFlags)
-	{
-		checkSlow(!(NewFlags & (RF_MarkAsNative | RF_MarkAsRootSet))); // These flags can't be used outside of constructors / internal code
-		SetFlagsTo(GetFlags() | NewFlags);
-	}
-	void ClearFlags(EObjectFlags NewFlags)
-	{
-		checkSlow(!(NewFlags & (RF_MarkAsNative | RF_MarkAsRootSet)) || NewFlags == RF_AllFlags); // These flags can't be used outside of constructors / internal code
-		SetFlagsTo(GetFlags() & ~NewFlags);
-	}
-	/**
-	* Used to safely check whether any of the passed in flags are set.
-	*
-	* @param FlagsToCheck	Object flags to check for.
-	* @return				true if any of the passed in flags are set, false otherwise  (including no flags passed in).
-	*/
-	bool HasAnyFlags(EObjectFlags FlagsToCheck) const
-	{
-		checkSlow(!(FlagsToCheck & (RF_MarkAsNative | RF_MarkAsRootSet)) || FlagsToCheck == RF_AllFlags); // These flags can't be used outside of constructors / internal code
-		return (GetFlags() & FlagsToCheck) != 0;
-	}
-	/**
-	* Used to safely check whether all of the passed in flags are set.
-	*
-	* @param FlagsToCheck	Object flags to check for
-	* @return true if all of the passed in flags are set (including no flags passed in), false otherwise
-	*/
-	bool HasAllFlags(EObjectFlags FlagsToCheck) const
-	{
-		checkSlow(!(FlagsToCheck & (RF_MarkAsNative | RF_MarkAsRootSet)) || FlagsToCheck == RF_AllFlags); // These flags can't be used outside of constructors / internal code
-		return ((GetFlags() & FlagsToCheck) == FlagsToCheck);
-	}
+	UE_DEPRECATED(5.8, "FField::GetFlags is deprecated, for FProperties consider using PropertyFlags instead.")
+	EObjectFlags GetFlags() const { return RF_NoFlags; }
+	UE_DEPRECATED(5.8, "FField::SetFlags is deprecated, for FProperties consider using PropertyFlags instead.")
+	void SetFlags(EObjectFlags NewFlags) {}
+	UE_DEPRECATED(5.8, "FField::ClearFlags is deprecated, for FProperties consider using PropertyFlags instead.")
+	void ClearFlags(EObjectFlags NewFlags) {}
+	UE_DEPRECATED(5.8, "FField::HasAnyFlags is deprecated, for FProperties consider using PropertyFlags instead.")
+	bool HasAnyFlags(EObjectFlags FlagsToCheck) const { return false; }
+	UE_DEPRECATED(5.8, "FField::HasAllFlags is deprecated, for FProperties consider using PropertyFlags instead.")
+	bool HasAllFlags(EObjectFlags FlagsToCheck) const { return false; }
 
 	inline FFieldClass* GetClass() const
 	{
@@ -745,18 +773,6 @@ public:
 		{
 			return GetClass()->IsChildOf(T::StaticClass());
 		}
-	}
-
-	UE_DEPRECATED(5.0, "HasAnyCastFlags is deprecated. Not all FField has CastFlag. Use IsA instead.")
-	inline bool HasAnyCastFlags(const uint64 InCastFlags) const
-	{
-		return !!(GetCastFlags() & InCastFlags);
-	}
-
-	UE_DEPRECATED(5.0, "HasAllCastFlags is deprecated. Not all FField has CastFlag. Use IsA instead.")
-	inline bool HasAllCastFlags(const uint64 InCastFlags) const
-	{
-		return (GetCastFlags() & InCastFlags) == InCastFlags;
 	}
 
 	void AppendName(FString& ResultString) const
@@ -1092,7 +1108,12 @@ public:
 
 public:
 	/** Duplicates an FField */
-	static COREUOBJECT_API FField* Duplicate(const FField* InField, FFieldVariant DestOwner, const FName DestName = NAME_None, EObjectFlags FlagMask = RF_AllFlags, EInternalObjectFlags InternalFlagsMask = EInternalObjectFlags_AllFlags);
+	static COREUOBJECT_API FField* Duplicate(const FField* InField, FFieldVariant DestOwner, const FName DestName = NAME_None);
+	UE_DEPRECATED(5.8, "FField::Duplicate with FlagMask and InternalFlagsMask is deprecated, remove those parameters.")
+	static FField* Duplicate(const FField* InField, FFieldVariant DestOwner, const FName DestName, EObjectFlags FlagMask, EInternalObjectFlags InternalFlagsMask = EInternalObjectFlags_AllFlags)
+	{ 
+		return Duplicate(InField, DestOwner, DestName);
+	}
 
 	/** Generates a name for a Field of a given type. Each generated name is unique in the current runtime */
 	static COREUOBJECT_API FName GenerateFFieldName(FFieldVariant InOwner, FFieldClass* InClass);
@@ -1190,7 +1211,7 @@ inline void SerializeSingleField(FArchive& Ar, FieldType*& Field, FFieldVariant 
 		Ar << PropertyTypeName;
 		if (PropertyTypeName != NAME_None)
 		{
-			Field = CastField<FieldType>(FField::Construct(PropertyTypeName, Owner, NAME_None, RF_NoFlags));
+			Field = CastField<FieldType>(FField::Construct(PropertyTypeName, Owner, NAME_None));
 			check(Field);
 			Field->Serialize(Ar);
 		}

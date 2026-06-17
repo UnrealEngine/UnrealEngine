@@ -35,7 +35,11 @@ protected:
 	ENGINE_API FWorldPartitionActorDescInstance();
 public:
 	ENGINE_API FWorldPartitionActorDescInstance(UActorDescContainerInstance* InContainerInstance, FWorldPartitionActorDesc* InActorDesc);
-	virtual ~FWorldPartitionActorDescInstance() {}
+	virtual ~FWorldPartitionActorDescInstance() = default;
+	
+	DECLARE_MULTICAST_DELEGATE_OneParam(FActorDescUpdatedEvent, FWorldPartitionActorDescInstance*);
+	UE_EXPERIMENTAL(5.8, "This new static delegate is experimental and the API is subject to change.")
+	static ENGINE_API FActorDescUpdatedEvent OnActorDescUpdated;
 
 	virtual const FGuid& GetGuid() const { return ActorDesc->GetGuid(); }
 	virtual FTopLevelAssetPath GetBaseClass() const { return ActorDesc->GetBaseClass(); }
@@ -50,7 +54,8 @@ public:
 	ENGINE_API virtual bool IsRuntimeRelevant() const;
 	ENGINE_API virtual bool IsEditorRelevant() const;
 
-	virtual bool IsUsingDataLayerAsset() const { return ActorDesc->IsUsingDataLayerAsset(); }
+	UE_DEPRECATED(5.8, "Actors no longer contain data layers without assets")
+	virtual bool IsUsingDataLayerAsset() const { return true; }
 	virtual TArray<FName> GetDataLayers() const { return ActorDesc->GetDataLayers(); }
 
 	virtual bool GetActorIsHLODRelevant() const { return ActorDesc->GetActorIsHLODRelevant(); }
@@ -124,9 +129,9 @@ public:
 	ENGINE_API const FString& GetActorNameString() const;
 	ENGINE_API const FString& GetActorLabelString() const;
 	ENGINE_API const FString& GetDisplayClassNameString() const;
-		
+
 protected:
-	virtual FBox GetLocalEditorBounds() const { return ActorDesc->GetEditorBounds(); }
+	virtual FBox GetLocalEditorBounds(bool bInForceComputeOnChildContainerInstance = false) const;
 
 	ENGINE_API bool StartAsyncLoad();
 	ENGINE_API void FlushAsyncLoad() const;
@@ -175,6 +180,11 @@ protected:
 	virtual ENGINE_API void UnregisterChildContainerInstance();
 	virtual ENGINE_API void UpdateChildContainerInstance();
 
+private:
+	/** Called by UActorDescContainerInstance::OnActorDescPreUpdate */
+	void OnPreUpdate();
+	void InvalidateCachedBounds();
+
 protected:
 	TObjectPtr<UActorDescContainerInstance>		ContainerInstance;
 
@@ -193,5 +203,7 @@ protected:
 	FWorldPartitionActorDesc*					ActorDesc;
 
 	TObjectPtr<UActorDescContainerInstance>		ChildContainerInstance;
+
+	mutable TOptional<FBox>						ChildContainerLocalEditorBoundsCache;
 #endif // WITH_EDITOR
 };

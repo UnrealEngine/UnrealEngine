@@ -102,45 +102,7 @@ struct FSavePackageArgs
 	FSavePackageArgs(FSavePackageArgs&&) = default;
 	FSavePackageArgs& operator=(const FSavePackageArgs&) = default;
 	FSavePackageArgs& operator=(FSavePackageArgs&&) = default;
-
-	UE_DEPRECATED(5.6, "Use the default constructor and assign elements individually.")
-	FSavePackageArgs(
-		const ITargetPlatform* InTargetPlatform,
-		FArchiveCookData* InArchiveCookData,
-		EObjectFlags InTopLevelFlags,
-		uint32 InSaveFlags,
-		bool bInForceByteSwapping,
-		bool bInWarnOfLongFilename,
-		bool bInSlowTask,
-		FDateTime InFinalTimeStamp,
-		FOutputDevice* InError,
-		FSavePackageContext* InSavePackageContext = nullptr
-	)
-	: ArchiveCookData(InArchiveCookData)
-	, TopLevelFlags(InTopLevelFlags)
-	, SaveFlags(InSaveFlags)
-	, bForceByteSwapping(bInForceByteSwapping)
-	, bWarnOfLongFilename(bInWarnOfLongFilename)
-	, bSlowTask(bInSlowTask)
-	, FinalTimeStamp(InFinalTimeStamp)
-	, Error(InError)
-	, SavePackageContext(InSavePackageContext)
-	{
-	}
 };
-
-/** Interface for SavePackage to test for caller-specific errors. */
-class UE_DEPRECATED(5.2, "Use a FSavePackageContext::ExternalValidationFunc if you need to run external validation") ISavePackageValidator;
-class ISavePackageValidator
-{
-public:
-	virtual ~ISavePackageValidator()
-	{
-	}
-
-	virtual ESavePackageResult ValidateImports(const UPackage* Package, const TSet<TObjectPtr<UObject>>& Imports) = 0;
-};
-
 
 /** Param struct for external import validation functions */
 struct FImportsValidationContext
@@ -166,11 +128,12 @@ struct FExportsValidationContext
 	};
 
 	FExportsValidationContext(const UPackage* InPackage, const TSet<UObject*>& InExports, const TMap<UObject*, FObjectSaveOverride>& InSaveOverrides, 
-		EFlags InFlags, FOutputDevice* InOutputDevice)
+		EFlags InFlags, const ITargetPlatform* InTargetPlatform, FOutputDevice* InOutputDevice)
 		: Package(InPackage)
 		, Exports(InExports)
 		, SaveOverrides(InSaveOverrides)
 		, Flags(InFlags)
+		, TargetPlatform(InTargetPlatform)
 		, OutputDevice(InOutputDevice)
 	{}
 
@@ -178,6 +141,7 @@ struct FExportsValidationContext
 	const TSet<UObject*>& Exports;
 	const TMap<UObject*, FObjectSaveOverride>& SaveOverrides;
 	const EFlags Flags;
+	const ITargetPlatform* TargetPlatform; // Null if not cooking
 	FOutputDevice* OutputDevice;
 };
 ENUM_CLASS_FLAGS(FExportsValidationContext::EFlags)
@@ -237,24 +201,7 @@ public:
 		}
 	}
 
-	UE_DEPRECATED(5.0, "bInForceLegacyOffsets is no longer supported; remove the variable from your constructor call")
-	FSavePackageContext(const ITargetPlatform* InTargetPlatform, IPackageWriter* InPackageWriter, bool InbForceLegacyOffsets)
-		: FSavePackageContext(InTargetPlatform, InPackageWriter)
-	{
-	}
-
 	COREUOBJECT_API ~FSavePackageContext();
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ISavePackageValidator* GetValidator()
-	{
-		return Validator.Get();	
-	}
-	void SetValidator(TUniquePtr<ISavePackageValidator>&& InValidator)
-	{
-		Validator = MoveTemp(InValidator);
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	const TArray<TFunction<FSavePackageSettings::ExternalImportValidationFunc>>& GetExternalImportValidations() const
 	{
@@ -271,14 +218,7 @@ public:
 	IPackageWriter::FCapabilities PackageWriterCapabilities;
 
 private:
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TUniquePtr<ISavePackageValidator> Validator;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FSavePackageSettings SavePackageSettings;
-public:
-
-	UE_DEPRECATED(5.0, "bForceLegacyOffsets is no longer supported; remove uses of the variable")
-	const bool bForceLegacyOffsets = false;
 };
 
 namespace UE::SavePackageUtilities
@@ -318,29 +258,6 @@ namespace UE::SavePackageUtilities
 
 	COREUOBJECT_API void ResetCookStats();
 	COREUOBJECT_API int32 GetNumPackagesSaved();
-
-	UE_DEPRECATED(5.6, "Functionality has moved into private cooker implementation; contact Epic if you need this functionality.")
-	COREUOBJECT_API void StartSavingEDLCookInfoForVerification();
-	using FEDLMessageCallback = TFunction<void(ELogVerbosity::Type, FStringView)>;
-	using FEDLLogRecordCallback = TFunction<void(UE::FLogRecord&& Record)>;
-	UE_DEPRECATED(5.6, "Functionality has moved into private cooker implementation; contact Epic if you need this functionality.")
-	COREUOBJECT_API void VerifyEDLCookInfo(bool bFullReferencesExpected = true);
-	UE_DEPRECATED(5.5, "Functionality has moved into private cooker implementation; contact Epic if you need this functionality.")
-	COREUOBJECT_API void VerifyEDLCookInfo(const FEDLMessageCallback& MessageCallback, bool bFullReferencesExpected = true);
-	UE_DEPRECATED(5.6, "Functionality has moved into private cooker implementation; contact Epic if you need this functionality.")
-	COREUOBJECT_API void VerifyEDLCookInfo(const FEDLLogRecordCallback& MessageCallback, bool bFullReferencesExpected = true);
-	UE_DEPRECATED(5.6, "Functionality has moved into private cooker implementation; contact Epic if you need this functionality.")
-	COREUOBJECT_API void EDLCookInfoAddIterativelySkippedPackage(FName LongPackageName);
-	UE_DEPRECATED(5.6, "Functionality has moved into private cooker implementation; contact Epic if you need this functionality.")
-	COREUOBJECT_API void EDLCookInfoMoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData);
-	UE_DEPRECATED(5.6, "Functionality has moved into private cooker implementation; contact Epic if you need this functionality.")
-	COREUOBJECT_API void EDLCookInfoMoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData, FName PackageName);
-	UE_DEPRECATED(5.6, "Functionality has moved into private cooker implementation; contact Epic if you need this functionality.")
-	COREUOBJECT_API bool EDLCookInfoAppendFromCompactBinary(FCbFieldView Field);
-
-	UE_DEPRECATED(5.5, "No longer used; skiponlyeditoronly is used instead and tracks editoronly references via savepackage results.")
-	inline bool CanSkipEditorReferencedPackagesWhenCooking() { return false; }
-
 
 #if WITH_EDITOR
 	/** void FAddResaveOnDemandPackage(FName SystemName, FName PackageName); */

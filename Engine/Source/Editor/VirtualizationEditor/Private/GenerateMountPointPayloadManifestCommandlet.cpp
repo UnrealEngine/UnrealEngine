@@ -6,20 +6,30 @@
 #include "CommandletUtils.h"
 #include "HAL/FileManager.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/PathViews.h"
 #include "UObject/PackageTrailer.h"
 #include "VirtualizationExperimentalUtilities.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GenerateMountPointPayloadManifestCommandlet)
 
 #if 1
-#define UE_OUTPUTBYTES(x) ((double)x / (1024.0 * 1024.0 * 1024.0))
+	#define UE_OUTPUTBYTES(x) ((double)x / (1024.0 * 1024.0 * 1024.0))
 #else
-#define UE_OUTPUTBYTES(x)
+	#define UE_OUTPUTBYTES(x)
 #endif
+
+enum class EOutputFlags : uint32
+{
+	None					= 0,
+	DetailedFilterReasons	= 1 << 0,
+	MountPointPaths			= 1 << 1
+};
+
+ENUM_CLASS_FLAGS(EOutputFlags);
 
 struct FMountPointStatistics
 {
-	FString Name;
+	FString RootPath;
 
 	uint64 TotalFileSize = 0;
 	uint64 NumFiles = 0;
@@ -102,12 +112,12 @@ struct FMountPointStatistics
 	}
 };
 
-FMountPointStatistics ProcessMountPoint(FStringView Name, const TArray<FString>& FilePaths)
+FMountPointStatistics ProcessMountPoint(FStringView RootPath, const TArray<FString>& FilePaths)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ProcessMountPoint);
 
 	FMountPointStatistics Stats;
-	Stats.Name = Name;
+	Stats.RootPath = RootPath;
 
 	TArray<FMountPointStatistics> ContextStats;
 
@@ -118,7 +128,7 @@ FMountPointStatistics ProcessMountPoint(FStringView Name, const TArray<FString>&
 			int64 FileSize = IFileManager::Get().FileSize(*FilePath);
 			if (FileSize == INDEX_NONE)
 			{
-				UE_LOG(LogVirtualization, Error, TEXT("Unable to find file '%s'"), *FilePath);
+				UE_LOGF(LogVirtualization, Error, "Unable to find file '%ls'", *FilePath);
 				return;
 			}
 
@@ -217,7 +227,7 @@ bool TryLexFromString(FStringView String, EByteFormatting& OutFormat)
 	}
 }
 
-bool OutputMountPointStatistics(const FString& OutputFilePath, const TArray<FMountPointStatistics>& Statistics, bool bDetailedFilterReasons, EByteFormatting ByteFormat)
+bool OutputMountPointStatistics(const FString& OutputFilePath, const TArray<FMountPointStatistics>& Statistics, EOutputFlags Flags, EByteFormatting ByteFormat)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(OutputMountPointStatistics);
 
@@ -232,12 +242,17 @@ bool OutputMountPointStatistics(const FString& OutputFilePath, const TArray<FMou
 		TAnsiStringBuilder<512> Heading;
 		Heading = "Name,NumFiles,NumFilesWithPayloads,PendingPayloadCount,FilteredPayloadCount,VirtualizedPercent,TotalFileSize,StructuredDataSize,PendingPayloadSize,FilteredPayloadSize";
 
-		if (bDetailedFilterReasons)
+		if (EnumHasAllFlags(Flags, EOutputFlags::DetailedFilterReasons))
 		{
 			for (uint16 FilterIdx = 1; FilterIdx < UE::Virtualization::NumPayloadFilterReasons; ++FilterIdx)
 			{
 				Heading << ",Filter (" << LexToString((UE::Virtualization::EPayloadFilterReason)(1 << (FilterIdx - 1))) << ") Size";
 			}
+		}
+
+		if (EnumHasAllFlags(Flags, EOutputFlags::MountPointPaths))
+		{
+			Heading << ",Path";
 		}
 
 		Heading << "\n";
@@ -253,11 +268,11 @@ bool OutputMountPointStatistics(const FString& OutputFilePath, const TArray<FMou
 
 	for (const FMountPointStatistics& Stats : Statistics)
 	{
-		const double VirtualizedPercent = ((double)(Stats.NumFiles - Stats.NumFilesWithPendingPayloads) / (double)Stats.NumFiles) * 100.0;
+		const double VirtualizedPercent = Stats.NumFiles > 0 ? ((double)(Stats.NumFiles - Stats.NumFilesWithPendingPayloads) / (double)Stats.NumFiles) * 100.0 : 0.0;
 		const uint64 StructuredDataSize = Stats.TotalFileSize - (Stats.LocalPendingSize + Stats.LocalFilteredSize);
 
 		TAnsiStringBuilder<256> Line;
-		Line << Stats.Name << ",";
+		Line << "\"" << FPathViews::GetPathLeaf(Stats.RootPath) << "\",";
 
 		Line << Stats.NumFiles << ",";
 		Line << Stats.NumFilesWithPayloads << ",";
@@ -272,13 +287,18 @@ bool OutputMountPointStatistics(const FString& OutputFilePath, const TArray<FMou
 		FormatByteOutput(Line, Stats.LocalPendingSize, ByteFormat) << ",";
 		FormatByteOutput(Line, Stats.LocalFilteredSize, ByteFormat);
 
-		if (bDetailedFilterReasons)
+		if (EnumHasAllFlags(Flags, EOutputFlags::DetailedFilterReasons))
 		{
 			for (uint16 FilterIdx = 1; FilterIdx < UE::Virtualization::NumPayloadFilterReasons; ++FilterIdx)
 			{
 				Line << ",";
 				FormatByteOutput(Line, Stats.FilteredDetails.GetTotalSize(FilterIdx), ByteFormat);
 			}
+		}
+
+		if (EnumHasAllFlags(Flags, EOutputFlags::MountPointPaths))
+		{
+			Line << ",\"" << Stats.RootPath << "\"";
 		}
 
 		Line << "\n";
@@ -309,21 +329,22 @@ int32 UGenerateMountPointPayloadManifestCommandlet::Main(const FString& Params)
 
 	if (!TryParseCmdline(Params))
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Failed to parse the command line correctly"));
+		UE_LOGF(LogVirtualization, Error, "Failed to parse the command line correctly");
 		return -1;
 	}
 
-	UE_LOG(LogVirtualization, Display, TEXT("Generating mount point summary for all files..."));
+	UE_LOGF(LogVirtualization, Display, "Generating mount point summary for all files...");
 
 	TArray<FString> PackageNames = UE::Virtualization::DiscoverPackages(Params, UE::Virtualization::EFindPackageFlags::ExcludeEngineContent);
 
-	UE_LOG(LogVirtualization, Display, TEXT("Found %d files to look in"), PackageNames.Num());
+	UE_LOGF(LogVirtualization, Display, "Found %d files to look in", PackageNames.Num());
 
+	// RootPath of the mount point, array of file paths under that mount point
 	TMap<FString, TArray<FString>> MountPointMap;
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SortingMountPoints);
-		UE_LOG(LogVirtualization, Display, TEXT("Sorting by mount point..."));
+		UE_LOGF(LogVirtualization, Display, "Sorting by mount point...");
 
 		for (FString& Path : PackageNames)
 		{
@@ -335,7 +356,7 @@ int32 UGenerateMountPointPayloadManifestCommandlet::Main(const FString& Params)
 				{
 					MountPointIndex++;
 
-					FStringView MountPoint = FStringView(Path).SubStr(MountPointIndex, ContentIndex - MountPointIndex);
+					FStringView MountPoint = FStringView(Path).SubStr(0, ContentIndex);
 
 					if (TArray<FString>* ExistingPaths = MountPointMap.FindByHash(GetTypeHash(MountPoint), MountPoint))
 					{
@@ -352,26 +373,37 @@ int32 UGenerateMountPointPayloadManifestCommandlet::Main(const FString& Params)
 			}
 			else
 			{
-				UE_LOG(LogVirtualization, Warning, TEXT("Package '%s' not under a valid content directory, skipping!"), *Path);
+				UE_LOGF(LogVirtualization, Warning, "Package '%ls' not under a valid content directory, skipping!", *Path);
 			}
 		}
 	}
 
-	UE_LOG(LogVirtualization, Display, TEXT("Found %d mountpoints"), MountPointMap.Num());
+	UE_LOGF(LogVirtualization, Display, "Found %d mountpoints", MountPointMap.Num());
 
 	TArray<FMountPointStatistics> Stats;
 	Stats.Reserve(MountPointMap.Num());
 
-	UE_LOG(LogVirtualization, Display, TEXT("Processing mountpoints..."), MountPointMap.Num());
+	UE_LOGF(LogVirtualization, Display, "Processing mountpoints...");
 	for (const TPair<FString, TArray<FString>>& It : MountPointMap)
 	{
 		FMountPointStatistics MountPointStats = ProcessMountPoint(It.Key, It.Value);
 		Stats.Add(MountPointStats);
 	}
 
-	UE_LOG(LogVirtualization, Display, TEXT("Processing mountpoints completed"), MountPointMap.Num());
+	UE_LOGF(LogVirtualization, Display, "Processing mountpoints completed");
 
-	if (!OutputMountPointStatistics(OutputFilePath, Stats, bDetailedFilterReasons, ByteFormat))
+	EOutputFlags Flags = EOutputFlags::None;
+	if (bDetailedFilterReasons)
+	{
+		Flags |= EOutputFlags::DetailedFilterReasons;
+	}
+
+	if (bOutputPaths)
+	{
+		Flags |= EOutputFlags::MountPointPaths;
+	}
+
+	if (!OutputMountPointStatistics(OutputFilePath, Stats, Flags, ByteFormat))
 	{
 		return -1;
 	}
@@ -389,6 +421,11 @@ bool UGenerateMountPointPayloadManifestCommandlet::TryParseCmdline(const FString
 	if (Switches.Contains(TEXT("DetailedFilterReasons")))
 	{
 		bDetailedFilterReasons = true;
+	}
+
+	if (Switches.Contains(TEXT("NoPaths")))
+	{
+		bOutputPaths = false;
 	}
 
 	FString ByteFormatString;

@@ -12,6 +12,7 @@
 #include "IInputDeviceModule.h"
 #include "IHapticDevice.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
 
 //
 // GameController thresholds
@@ -35,6 +36,31 @@ namespace
 		}
 
 		return Input & 0xFFFF;
+	}
+
+	// Returns the screen-absolute origin of an SDL window. SDL_GetWindowPosition reports
+	// parent-relative coordinates for popup-class windows, so walk up the popup chain until
+	// the first non-popup ancestor (whose own position is screen-absolute) and sum offsets.
+	void GetWindowScreenPosition(SDL_HWindow Window, int32& OutX, int32& OutY)
+	{
+		OutX = 0;
+		OutY = 0;
+		SDL_HWindow Current = Window;
+		while (Current)
+		{
+			int32 CurX = 0;
+			int32 CurY = 0;
+			SDL_GetWindowPosition(Current, &CurX, &CurY);
+			OutX += MaskAwayHigherBits(CurX);
+			OutY += MaskAwayHigherBits(CurY);
+
+			const SDL_WindowFlags Flags = SDL_GetWindowFlags(Current);
+			if (!(Flags & (SDL_WINDOW_POPUP_MENU | SDL_WINDOW_TOOLTIP)))
+			{
+				break;
+			}
+			Current = SDL_GetWindowParent(Current);
+		}
 	}
 }
 
@@ -71,7 +97,7 @@ FLinuxApplication* FLinuxApplication::CreateLinuxApplication()
 
 	if (!FLinuxPlatformApplicationMisc::InitSDL()) //	will not initialize more than once
 	{
-		UE_LOG(LogInit, Error, TEXT("FLinuxApplication::CreateLinuxApplication() : InitSDL() failed, cannot create application instance."));
+		UE_LOGF(LogInit, Error, "FLinuxApplication::CreateLinuxApplication() : InitSDL() failed, cannot create application instance.");
 		FLinuxPlatformMisc::RequestExitWithStatus(true, 1);
 		// unreachable
 		return nullptr;
@@ -82,7 +108,6 @@ FLinuxApplication* FLinuxApplication::CreateLinuxApplication()
 	check(InitializedSubsystems & SDL_INIT_EVENTS);
 	check(InitializedSubsystems & SDL_INIT_JOYSTICK);
 	check(InitializedSubsystems & SDL_INIT_GAMEPAD);
- 	check(InitializedSubsystems & SDL_INIT_HAPTIC);
 #endif // DO_CHECK
 
 	LinuxApplication = new FLinuxApplication();
@@ -108,8 +133,15 @@ FLinuxApplication* FLinuxApplication::CreateLinuxApplication()
 
 FLinuxApplication::FLinuxApplication() 
 	:	GenericApplication( MakeShareable( new FLinuxCursor() ) )
+	,	SDLDoubleClickTime(0)
+	,	SDLDoubleClickRadius(0)	
 	,	bIsMouseCursorLocked(false)
 	,	bIsMouseCaptureEnabled(false)
+	,	LastTitleBarClickX(0.0f)
+	,	LastTitleBarClickY(0.0f)
+	,	LastTitleBarClickTimestampNS(0ULL)
+	,	LastTitleBarClickWindow(nullptr)
+	,	LastHitTestTimestampNS(0ULL)
 	,	bHasLoadedInputPlugins(false)
 	,	bInsideOwnWindow(false)
 	,	bIsDragWindowButtonPressed(false)
@@ -146,11 +178,6 @@ void FLinuxApplication::DestroyApplication()
 		if(ControllerIt.Value().Controller != nullptr)
 		{
 			SDL_CloseGamepad(ControllerIt.Value().Controller);
-		}
-
-		if(ControllerIt.Value().Haptic != nullptr)
-		{
-			SDL_CloseHaptic(ControllerIt.Value().Haptic);
 		}
 	}
 	ControllerStates.Empty();
@@ -215,11 +242,22 @@ TSharedPtr< FLinuxWindow > FLinuxApplication::FindWindowBySDLWindow(SDL_Window *
 void FLinuxApplication::PumpMessages( const float TimeDelta )
 {
 	FPlatformApplicationMisc::PumpMessages( true );
+
+	// Check for netlink network change events and update status if needed.
+	FPlatformMisc::CheckNetworkConnectionEvents();
 }
 
 bool FLinuxApplication::IsCursorDirectlyOverSlateWindow() const
 {
 	return bInsideOwnWindow;
+}
+
+bool FLinuxApplication::RequiresPerWindowTooltips() const
+{
+	// Wayland needs per-toplevel pooling so xdg_popup gets the correct parent. X11 popups
+	// float over any window without that constraint, and the extra 1x1 SDL/Vulkan windows
+	// pooling produces have triggered NVIDIA WSI cascades there.
+	return FLinuxPlatformApplicationMisc::IsUsingWayland();
 }
 
 TSharedPtr<FGenericWindow> FLinuxApplication::GetWindowUnderCursor()
@@ -382,6 +420,28 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 					LinuxCursor->SetCachedPosition((float)(motionEvent.x + Props.Location.X + BorderSizeX), (float)(motionEvent.y + Props.Location.Y + BorderSizeY));
 				}
 
+				// Coordinate trace for diagnosing menu and tooltip cursor-offset issues. Logs
+				// the SDL window-local event coords, the cached window screen origin, and the
+				// SDL global cursor query side-by-side so a divergence is visible at a glance.
+				if (UE_LOG_ACTIVE(LogLinuxWindow, VeryVerbose))
+				{
+					float GlobalX = 0.0f;
+					float GlobalY = 0.0f;
+					SDL_GetGlobalMouseState(&GlobalX, &GlobalY);
+					int32 ParentX = 0;
+					int32 ParentY = 0;
+					SDL_GetWindowPosition(NativeWindow, &ParentX, &ParentY);
+					FVector2D Cached = LinuxCursor->GetPosition();
+					UE_LOGF(LogLinuxWindow, VeryVerbose,
+						"MOUSE_MOTION wid=%u local=(%.1f,%.1f) sdl_win_pos=(%d,%d) props_loc=(%.1f,%.1f) global=(%.1f,%.1f) cached=(%.1f,%.1f)",
+						motionEvent.windowID,
+						motionEvent.x, motionEvent.y,
+						ParentX, ParentY,
+						Props.Location.X, Props.Location.Y,
+						GlobalX, GlobalY,
+						Cached.X, Cached.Y);
+				}
+
 				if( !CurrentEventWindow->GetDefinition().HasOSWindowBorder )
 				{
 					if ( CurrentEventWindow->IsRegularWindow() )
@@ -442,7 +502,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			}
 			else
 			{
-				UE_LOG(LogLinuxWindowEvent, Verbose, TEXT("MOUSE_DOWN                                 : %d"), CurrentEventWindow->GetID());
+				UE_LOGF(LogLinuxWindowEvent, Verbose, "MOUSE_DOWN                                 : %d", CurrentEventWindow->GetID());
 				// User clicked any button. Is the application active? If not activate it.
 				if (!bActivateApp)
 				{
@@ -819,10 +879,33 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			int32 ClientScreenX = MaskAwayHigherBits(Event.window.data1);
 			int32 ClientScreenY = MaskAwayHigherBits(Event.window.data2);
 
+			// SDL3 reports parent-relative coordinates in WINDOW_MOVED for popup menus and
+			// tooltips. Walk the parent chain to convert back to screen-absolute for Slate.
+			const SDL_WindowFlags MovedFlags = SDL_GetWindowFlags(CurrentEventWindow->GetHWnd());
+			if (MovedFlags & (SDL_WINDOW_POPUP_MENU | SDL_WINDOW_TOOLTIP))
+			{
+				SDL_HWindow Parent = SDL_GetWindowParent(CurrentEventWindow->GetHWnd());
+				if (Parent)
+				{
+					int32 ParentScreenX = 0;
+					int32 ParentScreenY = 0;
+					GetWindowScreenPosition(Parent, ParentScreenX, ParentScreenY);
+					ClientScreenX += ParentScreenX;
+					ClientScreenY += ParentScreenY;
+				}
+			}
+
 			int32 BorderSizeX, BorderSizeY;
 			CurrentEventWindow->GetNativeBordersSize(BorderSizeX, BorderSizeY);
 			ClientScreenX += BorderSizeX;
 			ClientScreenY += BorderSizeY;
+
+			UE_LOGF(LogLinuxWindow, VeryVerbose,
+				"WINDOW_MOVED wid=%u event_xy=(%d,%d) screen_xy=(%d,%d)",
+				SDL_GetWindowID(CurrentEventWindow->GetHWnd()),
+				MaskAwayHigherBits(Event.window.data1),
+				MaskAwayHigherBits(Event.window.data2),
+				ClientScreenX, ClientScreenY);
 
 			MessageHandler->OnMovedWindow(CurrentEventWindow.ToSharedRef(), ClientScreenX, ClientScreenY);
 
@@ -845,7 +928,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 	case SDL_EVENT_WINDOW_MAXIMIZED:
 		{
 			MessageHandler->OnWindowAction(CurrentEventWindow.ToSharedRef(), EWindowAction::Maximize);
-			UE_LOG(LogLinuxWindowEvent, Verbose, TEXT("Window: '%d' got maximized"), CurrentEventWindow->GetID());
+			UE_LOGF(LogLinuxWindowEvent, Verbose, "Window: '%d' got maximized", CurrentEventWindow->GetID());
 
 			if (NotificationWindows.Num() > 0)
 			{
@@ -857,7 +940,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 	case SDL_EVENT_WINDOW_RESTORED:
 		{
 			MessageHandler->OnWindowAction(CurrentEventWindow.ToSharedRef(), EWindowAction::Restore);
-			UE_LOG(LogLinuxWindowEvent, Verbose, TEXT("Window: '%d' got restored"), CurrentEventWindow->GetID());
+			UE_LOGF(LogLinuxWindowEvent, Verbose, "Window: '%d' got restored", CurrentEventWindow->GetID());
 
 			if (NotificationWindows.Num() > 0)
 			{
@@ -872,13 +955,18 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			{
 				MessageHandler->OnCursorSet();
 
-				// Currently Tooltip windows will also get enter/leave events. depending on if this causes issues
-				// should avoid setting the window under cursor for tooltips and use the window under
-				CurrentUnderCursorWindow = CurrentEventWindow;
+				// Tooltip windows also receive enter/leave events as they map/raise, but they're
+				// decoration -- they should never be considered the window "under" the cursor for
+				// hit-testing.
+				if (!CurrentEventWindow->IsTooltipWindow())
+				{
+					CurrentUnderCursorWindow = CurrentEventWindow;
+					bInsideOwnWindow = true;
+				}
 
-				bInsideOwnWindow = true;
-
-				UE_LOG(LogLinuxWindow, Verbose, TEXT("Entered one of application windows. Cursor under Window: '%d'"), CurrentEventWindow->GetID());
+				UE_LOGF(LogLinuxWindow, Verbose, "Entered one of application windows. Cursor under Window: '%d'%hs",
+					CurrentEventWindow->GetID(),
+					CurrentEventWindow->IsTooltipWindow() ? " (tooltip -- cache not updated)" : "");
 			}
 		}
 		break;
@@ -892,15 +980,60 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 					UpdateMouseCaptureWindow((SDL_HWindow)GetCapture());
 				}
 
-					CurrentUnderCursorWindow = nullptr;
+				// Mirror of the MOUSE_ENTER filter: ignore leaves on tooltip windows -- if we never
+				// pointed the cache at the tooltip, we don't need to clear it when the tooltip
+				// unmaps.
+				if (CurrentEventWindow->IsTooltipWindow())
+				{
+					UE_LOGF(LogLinuxWindow, Verbose, "Left tooltip Window '%d'. Cache not touched.", CurrentEventWindow->GetID());
+					break;
+				}
+
+				SDL_Window* const SDLFocusWindow = SDL_GetMouseFocus();
+				if (SDLFocusWindow != nullptr)
+				{
+					TSharedPtr<FLinuxWindow> FocusedLinuxWindow = FindWindowBySDLWindow(SDLFocusWindow);
+					if (FocusedLinuxWindow.IsValid() && !FocusedLinuxWindow->IsTooltipWindow())
+					{
+						CurrentUnderCursorWindow = FocusedLinuxWindow;
+						bInsideOwnWindow = true;
+						UE_LOGF(LogLinuxWindow, Verbose, "Left Window '%d' but pointer is still inside Window '%d'. Keeping under-cursor cache.",
+							CurrentEventWindow->GetID(), FocusedLinuxWindow->GetID());
+						break;
+					}
+				}
+
+				CurrentUnderCursorWindow = nullptr;
 				bInsideOwnWindow = false;
-				UE_LOG(LogLinuxWindow, Verbose, TEXT("Left an application window we were hovering above."));
+				UE_LOGF(LogLinuxWindow, Verbose, "Left an application window we were hovering above.");
 			}
 		}
 		break;
 
 	case SDL_EVENT_WINDOW_HIT_TEST:
 		{
+			UE_LOGF(LogLinuxWindowEvent, Verbose, "SDL_EVENT_WINDOW_HIT_TEST received");
+
+			// SDL3 X11 XInput2 emits two XI_ButtonPress events per single
+			// Button1 press (one through the logical pointer aggregate, one
+			// direct from the physical pointer device), and
+			// X11_HandleButtonPress fires SDL_EVENT_WINDOW_HIT_TEST on each.
+			// SDL_PrivateSendMouseButton dedups the button events via
+			// per-source buttonstate tracking, but HIT_TEST bypasses that
+			// gate, so the editor receives two HIT_TEST events ~1ms apart
+			// for every single click in a draggable region -- which the
+			// title-bar double-click detector below would otherwise trip on
+			// every single click. Coalesce duplicates within 50 ms; real
+			// human double-clicks take >100 ms.
+			const uint64 HitTestEventTimeNS = Event.window.timestamp;
+			static constexpr uint64 HitTestDedupWindowNS = 50ULL * 1000000ULL;
+			if (LastHitTestTimestampNS != 0 && (HitTestEventTimeNS - LastHitTestTimestampNS) < HitTestDedupWindowNS)
+			{
+				UE_LOGF(LogLinuxWindowEvent, Verbose, "  ignoring duplicate HIT_TEST within %llu ns of previous", static_cast<unsigned long long>(HitTestEventTimeNS - LastHitTestTimestampNS));
+				break;
+			}
+			LastHitTestTimestampNS = HitTestEventTimeNS;
+
 			// The user clicked into the hit test area (Titlebar for example). Is the whole Application active?
 			// If not, first activate (ignore tooltips).
 			if (!bActivateApp && !CurrentEventWindow->IsTooltipWindow())
@@ -927,12 +1060,55 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			}
 
 			bFirstFrameOfWindowMove = true;
+
+			// Using the SDL_EVENT_WINDOW_HIT_TEST event as a replacement to a mouse click event.  Which SDL doesn't send for clicks 
+			// in the draggable hit test area (title bars in UE)
+			// If we see two of these close enough together, assume it's a double click on the titlebar area and maximize/restore the window
+
+			uint64 EventTimeNS;
+			float MouseX;
+			float MouseY;
+
+			// Get the event time from the event
+			const SDL_WindowEvent &WindowEvent = Event.window;
+			EventTimeNS = WindowEvent.timestamp;
+			// The event doesn't pass mouse coordinates, it always passes 0,0 so we are going to get them from the system
+			SDL_GetGlobalMouseState(&MouseX, &MouseY);
+
+			if (LastTitleBarClickTimestampNS > 0 && LastTitleBarClickWindow.IsValid() &&
+				LastTitleBarClickWindow == CurrentEventWindow &&
+				((EventTimeNS - LastTitleBarClickTimestampNS) <= (GetSDLDoubleClickTime() * 1000000ULL)) &&
+				(FMath::Abs(MouseX - LastTitleBarClickX) <= (float)GetSDLDoubleClickRadius()) &&
+				(FMath::Abs(MouseY - LastTitleBarClickY) <= (float)GetSDLDoubleClickRadius()))
+			{
+				// double clicked the title bar we need to maximize or restore the window
+				UE_LOGF(LogLinuxWindowEvent, Verbose, "MOUSE Double Click on Titlebar X:%f Y:%f", MouseX, MouseY);
+				if (CurrentEventWindow->IsMaximized())
+				{
+					CurrentEventWindow->Restore();
+				}
+				else
+				{
+					CurrentEventWindow->Maximize();
+				}
+				// reset the last click
+				LastTitleBarClickTimestampNS = 0;
+				LastTitleBarClickWindow = nullptr;
+			}
+			else
+			{
+				// remember this click and see if another one happens quickly
+				LastTitleBarClickTimestampNS = EventTimeNS;
+				LastTitleBarClickX = MouseX;
+				LastTitleBarClickY = MouseY;
+				LastTitleBarClickWindow = CurrentEventWindow;
+			}
 		}
 		break;
 
 	case SDL_EVENT_WINDOW_FOCUS_GAINED:
 		{
-			UE_LOG(LogLinuxWindowEvent, Verbose, TEXT("WM_SETFOCUS                                 : %d"), CurrentEventWindow->GetID());
+			UE_LOGF(LogLinuxWindowEvent, Verbose, "WM_SETFOCUS                                 : %d", CurrentEventWindow->GetID());
 
 			CurrentFocusWindow = CurrentEventWindow;
 
@@ -948,7 +1124,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 
 	case SDL_EVENT_WINDOW_FOCUS_LOST:
 		{
-			UE_LOG(LogLinuxWindowEvent, Verbose, TEXT("WM_KILLFOCUS                                : %d"), CurrentEventWindow->GetID());
+			UE_LOGF(LogLinuxWindowEvent, Verbose, "WM_KILLFOCUS                                : %d", CurrentEventWindow->GetID());
 
 			// OK, the active window lost focus. This could mean the app went completely out of
 			// focus. That means the app must be deactivated. To make sure that the user did
@@ -982,7 +1158,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 		{
 			FString tmp = StringUtility::UnescapeURI(UTF8_TO_TCHAR(Event.drop.data));
 			DragAndDropQueue.Add(tmp);
-			UE_LOG(LogLinuxWindowEvent, Verbose, TEXT("File dropped: %s"), *tmp);
+			UE_LOGF(LogLinuxWindowEvent, Verbose, "File dropped: %ls", *tmp);
 		}
 		break;
 
@@ -990,7 +1166,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 		{
 			FString tmp = UTF8_TO_TCHAR(Event.drop.data);
 			DragAndDropTextQueue.Add(tmp);
-			UE_LOG(LogLinuxWindowEvent, Verbose, TEXT("Text dropped: %s"), *tmp);
+			UE_LOGF(LogLinuxWindowEvent, Verbose, "Text dropped: %ls", *tmp);
 		}
 		break;
 
@@ -1012,13 +1188,13 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 				}
 				DragAndDropTextQueue.Empty();
 			}
-			UE_LOG(LogLinuxWindowEvent, Verbose, TEXT("DragAndDrop finished for Window              : %d"), CurrentEventWindow->GetID());
+			UE_LOGF(LogLinuxWindowEvent, Verbose, "DragAndDrop finished for Window              : %d", CurrentEventWindow->GetID());
 		}
 		break;
 
 	case SDL_EVENT_FINGER_DOWN:
 		{
-			UE_LOG(LogLinuxWindow, Verbose, TEXT("Finger %llu is down at (%f, %f)"), Event.tfinger.fingerID, Event.tfinger.x, Event.tfinger.y);
+			UE_LOGF(LogLinuxWindow, Verbose, "Finger %llu is down at (%f, %f)", Event.tfinger.fingerID, Event.tfinger.x, Event.tfinger.y);
 
 			// touch events can have no window associated with them, in that case ignore (with a warning)
 			if (LIKELY(!bWindowlessEvent))
@@ -1031,7 +1207,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 				{
 					TouchIds[TouchContext->TouchIndex] = TOptional<uint64>();
 					Touches.Remove(FingerId);
-					UE_LOG(LogLinuxWindow, Warning, TEXT("Received another SDL_FINGERDOWN for finger %llu which was already down."), FingerId);
+					UE_LOGF(LogLinuxWindow, Warning, "Received another SDL_FINGERDOWN for finger %llu which was already down.", FingerId);
 				}
 
 				FTouchContext NewTouch;
@@ -1041,19 +1217,19 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 				Touches.Add(FingerId, NewTouch);
 				TouchIds[NewTouch.TouchIndex] = TOptional<uint64>(FingerId);
 
-				UE_LOG(LogLinuxWindow, Verbose, TEXT("OnTouchStarted at (%f, %f), finger %d (system touch id %llu)"), NewTouch.Location.X, NewTouch.Location.Y, FingerId, NewTouch.TouchIndex);
+				UE_LOGF(LogLinuxWindow, Verbose, "OnTouchStarted at (%f, %f), finger %lld (system touch id %u)", NewTouch.Location.X, NewTouch.Location.Y, FingerId, NewTouch.TouchIndex);
 				MessageHandler->OnTouchStarted(CurrentEventWindow, NewTouch.Location, 1.0f, NewTouch.TouchIndex, 0);// NewTouch.DeviceId);
 			}
 			else
 			{
-				UE_LOG(LogLinuxWindow, Warning, TEXT("Ignoring touch event SDL_FINGERDOWN (finger: %llu, x=%f, y=%f) that doesn't have a window associated with it"),
+				UE_LOGF(LogLinuxWindow, Warning, "Ignoring touch event SDL_FINGERDOWN (finger: %llu, x=%f, y=%f) that doesn't have a window associated with it",
 					Event.tfinger.fingerID, Event.tfinger.x, Event.tfinger.y);
 			}
 		}
 		break;
 	case SDL_EVENT_FINGER_UP:
 		{
-			UE_LOG(LogLinuxWindow, Verbose, TEXT("Finger %llu is up at (%f, %f)"), Event.tfinger.fingerID, Event.tfinger.x, Event.tfinger.y);
+			UE_LOGF(LogLinuxWindow, Verbose, "Finger %llu is up at (%f, %f)", Event.tfinger.fingerID, Event.tfinger.x, Event.tfinger.y);
 
 			// touch events can have no window associated with them, in that case ignore (with a warning)
 			if (LIKELY(!bWindowlessEvent))
@@ -1062,7 +1238,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 				FTouchContext* TouchContext = Touches.Find(FingerId);
 				if (UNLIKELY(TouchContext == nullptr))
 				{
-					UE_LOG(LogLinuxWindow, Warning, TEXT("Received SDL_FINGERUP for finger %llu which was already up."), FingerId);
+					UE_LOGF(LogLinuxWindow, Warning, "Received SDL_FINGERUP for finger %llu which was already up.", FingerId);
 					// do not send a duplicate up
 				}
 				else
@@ -1070,7 +1246,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 					TouchContext->Location = GetTouchEventLocation(NativeWindow, Event);
 					// check touch device?
 
-					UE_LOG(LogLinuxWindow, Verbose, TEXT("OnTouchEnded at (%f, %f), finger %d (system touch id %llu)"), TouchContext->Location.X, TouchContext->Location.Y, FingerId, TouchContext->TouchIndex);
+					UE_LOGF(LogLinuxWindow, Verbose, "OnTouchEnded at (%f, %f), finger %lld (system touch id %u)", TouchContext->Location.X, TouchContext->Location.Y, FingerId, TouchContext->TouchIndex);
 					MessageHandler->OnTouchEnded(TouchContext->Location, TouchContext->TouchIndex, 0);// TouchContext->DeviceId);
 
 					// remove the touch
@@ -1080,7 +1256,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			}
 			else
 			{
-				UE_LOG(LogLinuxWindow, Warning, TEXT("Ignoring touch event SDL_FINGERUP (finger: %llu, x=%f, y=%f) that doesn't have a window associated with it"),
+				UE_LOGF(LogLinuxWindow, Warning, "Ignoring touch event SDL_FINGERUP (finger: %llu, x=%f, y=%f) that doesn't have a window associated with it",
 					Event.tfinger.fingerID, Event.tfinger.x, Event.tfinger.y);
 			}
 		}
@@ -1094,7 +1270,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 				FTouchContext* TouchContext = Touches.Find(FingerId);
 				if (UNLIKELY(TouchContext == nullptr))
 				{
-					UE_LOG(LogLinuxWindow, Warning, TEXT("Received SDL_FINGERMOTION for finger %llu which was not down."), FingerId);
+					UE_LOGF(LogLinuxWindow, Warning, "Received SDL_FINGERMOTION for finger %llu which was not down.", FingerId);
 					// ignore the event
 				}
 				else
@@ -1104,21 +1280,30 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 					if (LIKELY((Location - TouchContext->Location).IsNearlyZero() == false))
 					{
 						TouchContext->Location = Location;
-						UE_LOG(LogLinuxWindow, Verbose, TEXT("OnTouchMoved at (%f, %f), finger %d (system touch id %llu)"), TouchContext->Location.X, TouchContext->Location.Y, TouchContext->TouchIndex, FingerId);
+						UE_LOGF(LogLinuxWindow, Verbose, "OnTouchMoved at (%f, %f), finger %d (system touch id %llu)", TouchContext->Location.X, TouchContext->Location.Y, TouchContext->TouchIndex, FingerId);
 						MessageHandler->OnTouchMoved(TouchContext->Location, 1.0f, TouchContext->TouchIndex, 0);// TouchContext->DeviceId);
 					}
 				}
 			}
 			else
 			{
-				UE_LOG(LogLinuxWindow, Warning, TEXT("Ignoring touch event SDL_FINGERMOTION (finger: %llu, x=%f, y=%f) that doesn't have a window associated with it"),
+				UE_LOGF(LogLinuxWindow, Warning, "Ignoring touch event SDL_FINGERMOTION (finger: %llu, x=%f, y=%f) that doesn't have a window associated with it",
 					Event.tfinger.fingerID, Event.tfinger.x, Event.tfinger.y);
 			}
 		}
 		break;
 
+	case SDL_EVENT_QUIT:
+		{
+			// SDL sends this when the Wayland display connection is killed (e.g. protocol error)
+			// or when the user requests the application to quit. Request a clean engine exit.
+			UE_LOGF(LogLinuxWindow, Warning, "Received SDL_EVENT_QUIT, requesting engine exit.");
+			FLinuxPlatformMisc::RequestExitWithStatus(true, 0);
+		}
+		break;
+
 	default:
-		UE_LOG(LogLinuxWindow, Verbose, TEXT("Received unknown SDL event type=%d"), Event.type);
+		UE_LOGF(LogLinuxWindow, Verbose, "Received unknown SDL event type=%d", Event.type);
 		break;
 	}
 }
@@ -1203,10 +1388,7 @@ void FLinuxApplication::PollGameDeviceState( const float TimeDelta )
 		}
 		ControllerIt.Value().AxisEvents.Empty();
 
-		if (ControllerIt.Value().Haptic != nullptr)
-		{
-			ControllerIt.Value().UpdateHapticEffect();
-		}
+		ControllerIt.Value().UpdateHapticEffect();
 	}
 
 	if (!bHasLoadedInputPlugins)
@@ -1218,7 +1400,7 @@ void FLinuxApplication::PollGameDeviceState( const float TimeDelta )
 			TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDevice(MessageHandler);
 			if (Device.IsValid())
 			{
-				UE_LOG(LogInit, Log, TEXT("Adding external input plugin."));
+				UE_LOGF(LogInit, Log, "Adding external input plugin.");
 				ExternalInputDevices.Add(MoveTemp(Device));
 			}
 		}
@@ -1405,22 +1587,24 @@ void FLinuxApplication::SetHighPrecisionMouseMode( const bool Enable, const TSha
 
 void FLinuxApplication::RefreshDisplayCache()
 {
-	const double kCacheLifetime = 5.0;	// ask once in 5 seconds
+	const double kCacheLifetime = 5.0;
 
 	double CurrentTime = FPlatformTime::Seconds();
 	if (CurrentTime - LastTimeCachedDisplays > kCacheLifetime)
 	{
 		CachedDisplays.Empty();
 
-		int NumDisplays;
+		int NumDisplays = 0;
 		SDL_DisplayID* Displays = SDL_GetDisplays(&NumDisplays);
 
 		for (int DisplayIdx = 0; DisplayIdx < NumDisplays; ++DisplayIdx)
 		{
-			SDL_Rect UsableBounds;
-			SDL_GetDisplayUsableBounds(Displays[DisplayIdx], &UsableBounds);
-
-			CachedDisplays.Add(UsableBounds);
+			FCachedDisplay Entry;
+			Entry.Id = Displays[DisplayIdx];
+			if (SDL_GetDisplayUsableBounds(Entry.Id, &Entry.UsableBounds))
+			{
+				CachedDisplays.Add(Entry);
+			}
 		}
 		SDL_free(Displays);
 
@@ -1432,36 +1616,44 @@ FPlatformRect FLinuxApplication::GetWorkArea( const FPlatformRect& CurrentWindow
 {
 	(const_cast<FLinuxApplication *>(this))->RefreshDisplayCache();
 
-	// loop over all monitors to determine which one is the best
-	int NumDisplays = CachedDisplays.Num();
-	if (NumDisplays <= 0)
+	if (CachedDisplays.Num() <= 0)
 	{
-		// fake something
 		return CurrentWindow;
 	}
 
-	SDL_Rect BestDisplayBounds = CachedDisplays[0];
+	// Let SDL pick the display from full bounds. Usable bounds inherit the
+	// global _NET_WORKAREA panel offset and miscompare for rects above it.
+	SDL_Rect QueryRect;
+	QueryRect.x = CurrentWindow.Left;
+	QueryRect.y = CurrentWindow.Top;
+	QueryRect.w = FMath::Max(1, CurrentWindow.Right  - CurrentWindow.Left);
+	QueryRect.h = FMath::Max(1, CurrentWindow.Bottom - CurrentWindow.Top);
 
-	// see if any other are better (i.e. cover top left)
-	for (int DisplayIdx = 1; DisplayIdx < NumDisplays; ++DisplayIdx)
+	SDL_DisplayID PickedId = SDL_GetDisplayForRect(&QueryRect);
+
+	const SDL_Rect* PickedUsable = nullptr;
+	for (const FCachedDisplay& Cached : CachedDisplays)
 	{
-		const SDL_Rect & DisplayBounds = CachedDisplays[DisplayIdx];
-
-		// only check top left corner for "bestness"
-		if (DisplayBounds.x <= CurrentWindow.Left && DisplayBounds.x + DisplayBounds.w > CurrentWindow.Left &&
-			DisplayBounds.y <= CurrentWindow.Top && DisplayBounds.y + DisplayBounds.h > CurrentWindow.Bottom)
+		if (Cached.Id == PickedId)
 		{
-			BestDisplayBounds = DisplayBounds;
-			// there can be only one, as we don't expect overlapping displays
+			PickedUsable = &Cached.UsableBounds;
 			break;
 		}
 	}
+	if (PickedUsable == nullptr)
+	{
+		PickedUsable = &CachedDisplays[0].UsableBounds;
+	}
 
 	FPlatformRect WorkArea;
-	WorkArea.Left	= BestDisplayBounds.x;
-	WorkArea.Top	= BestDisplayBounds.y;
-	WorkArea.Right	= BestDisplayBounds.x + BestDisplayBounds.w;
-	WorkArea.Bottom	= BestDisplayBounds.y + BestDisplayBounds.h;
+	WorkArea.Left	= PickedUsable->x;
+	WorkArea.Top	= PickedUsable->y;
+	WorkArea.Right	= PickedUsable->x + PickedUsable->w;
+	WorkArea.Bottom	= PickedUsable->y + PickedUsable->h;
+
+	UE_LOGF(LogLinuxWindow, Verbose, "GetWorkArea: input=(L=%d,T=%d,R=%d,B=%d) -> WorkArea=(L=%d,T=%d,R=%d,B=%d)",
+		CurrentWindow.Left, CurrentWindow.Top, CurrentWindow.Right, CurrentWindow.Bottom,
+		WorkArea.Left, WorkArea.Top, WorkArea.Right, WorkArea.Bottom);
 
 	return WorkArea;
 }
@@ -1478,7 +1670,7 @@ void FDisplayMetrics::RebuildDisplayMetrics(FDisplayMetrics& OutDisplayMetrics)
 		{
 			if (!FLinuxPlatformApplicationMisc::InitSDL()) //	will not initialize more than once
 			{
-				UE_LOG(LogInit, Warning, TEXT("FDisplayMetrics::GetDisplayMetrics: InitSDL() failed, cannot get display metrics"));
+				UE_LOGF(LogInit, Warning, "FDisplayMetrics::GetDisplayMetrics: InitSDL() failed, cannot get display metrics");
 			}
 		}
 
@@ -1567,7 +1759,11 @@ void FDisplayMetrics::RebuildDisplayMetrics(FDisplayMetrics& OutDisplayMetrics)
 				OutDisplayMetrics.PrimaryDisplayWidth = DisplayBounds.w;
 				OutDisplayMetrics.PrimaryDisplayHeight = DisplayBounds.h;
 
-				OutDisplayMetrics.VirtualDisplayRect = OutDisplayMetrics.PrimaryDisplayWorkAreaRect;
+				// VirtualDisplayRect is the union of all monitors' full display bounds (matching
+				// the Windows and Mac platform layers). The non-primary branch below accumulates
+				// from DisplayBounds for the same reason; seed with the same rect here so the
+				// single-monitor case stays consistent with the multi-monitor case.
+				OutDisplayMetrics.VirtualDisplayRect = FPlatformRect(DisplayBounds.x, DisplayBounds.y, DisplayBounds.x + DisplayBounds.w, DisplayBounds.y + DisplayBounds.h);
 			}
 			else
 			{
@@ -1622,7 +1818,7 @@ void FLinuxApplication::RemoveRevertFocusWindow(SDL_HWindow HWnd)
 
 		if (Window->GetHWnd() == HWnd)
 		{
-			UE_LOG(LogLinuxWindow, Verbose, TEXT("Found Window that is going to be destroyed. Going to revert focus ..."), Window->GetID());
+			UE_LOGF(LogLinuxWindow, Verbose, "Found Window that is going to be destroyed. Going to revert focus ...");
 			RevertFocusStack.RemoveAt(WindowIndex);
 
 			if(Window->IsUtilityWindow() || Window->IsDialogWindow())
@@ -1635,7 +1831,7 @@ void FLinuxApplication::RemoveRevertFocusWindow(SDL_HWindow HWnd)
 				// Do not revert focus if the root window of the destroyed window is another one.
 				TSharedPtr<FLinuxWindow> RevertFocusToWindow = Window->GetParent(); 
 				TSharedPtr<FLinuxWindow> RootWindow = GetRootWindow(Window);
-				UE_LOG(LogLinuxWindow, Verbose, TEXT("CurrentlyActiveWindow: %d, RootParentWindow: %d "), 	CurrentlyActiveWindow.IsValid() ? CurrentlyActiveWindow->GetID() : -1,
+				UE_LOGF(LogLinuxWindow, Verbose, "CurrentlyActiveWindow: %d, RootParentWindow: %d ", 	CurrentlyActiveWindow.IsValid() ? CurrentlyActiveWindow->GetID() : -1,
 																											RootWindow.IsValid() ? RootWindow->GetID() : -1);
 
 				// Only do this if the destroyed window had a root and the currently active is neither itself nor the root window.
@@ -1644,7 +1840,7 @@ void FLinuxApplication::RemoveRevertFocusWindow(SDL_HWindow HWnd)
 				// so we can process normally.
 				if(CurrentlyActiveWindow.IsValid() && RootWindow.IsValid() && (CurrentlyActiveWindow != RootWindow) && (CurrentlyActiveWindow != Window) )
 				{
-					UE_LOG(LogLinuxWindow, Verbose, TEXT("Root Parent is different, going to set focus to CurrentlyActiveWindow: %d"), CurrentlyActiveWindow.IsValid() ? CurrentlyActiveWindow->GetID() : -1);
+					UE_LOGF(LogLinuxWindow, Verbose, "Root Parent is different, going to set focus to CurrentlyActiveWindow: %d", CurrentlyActiveWindow.IsValid() ? CurrentlyActiveWindow->GetID() : -1);
 					RevertFocusToWindow = CurrentlyActiveWindow;
 				}
 
@@ -1665,7 +1861,7 @@ void FLinuxApplication::RemoveRevertFocusWindow(SDL_HWindow HWnd)
 			{
 				ActivateWindow(Window->GetParent());
 
-				UE_LOG(LogLinuxWindowType, Verbose, TEXT("FLinuxWindow::Destroy: Going to revert focus to %d"), Window->GetParent()->GetID());
+				UE_LOGF(LogLinuxWindowType, Verbose, "FLinuxWindow::Destroy: Going to revert focus to %d", Window->GetParent()->GetID());
 			}
 			break;
 		}
@@ -1676,7 +1872,7 @@ void FLinuxApplication::ActivateApplication()
 {
 	MessageHandler->OnApplicationActivationChanged( true );
 	bActivateApp = true;
-	UE_LOG(LogLinuxWindowEvent, Verbose, TEXT("WM_ACTIVATEAPP, wParam = 1"));
+	UE_LOGF(LogLinuxWindowEvent, Verbose, "WM_ACTIVATEAPP, wParam = 1");
 }
 
 void FLinuxApplication::DeactivateApplication()
@@ -1685,7 +1881,7 @@ void FLinuxApplication::DeactivateApplication()
 	CurrentlyActiveWindow = nullptr;
 	CurrentFocusWindow = nullptr;
 	bActivateApp = false;
-	UE_LOG(LogLinuxWindowEvent, Verbose, TEXT("WM_ACTIVATEAPP, wParam = 0"));
+	UE_LOGF(LogLinuxWindowEvent, Verbose, "WM_ACTIVATEAPP, wParam = 0");
 }
 
 void FLinuxApplication::ActivateWindow(const TSharedPtr< FLinuxWindow >& Window)
@@ -1700,10 +1896,10 @@ void FLinuxApplication::ActivateWindow(const TSharedPtr< FLinuxWindow >& Window)
 	if(PreviousActiveWindow.IsValid())
 	{
 		MessageHandler->OnWindowActivationChanged(PreviousActiveWindow.ToSharedRef(), EWindowActivation::Deactivate);
-		UE_LOG(LogLinuxWindowEvent, Verbose, TEXT("WM_ACTIVATE,    wParam = WA_INACTIVE     : %d"), PreviousActiveWindow->GetID());
+		UE_LOGF(LogLinuxWindowEvent, Verbose, "WM_ACTIVATE,    wParam = WA_INACTIVE     : %d", PreviousActiveWindow->GetID());
 	}
 	MessageHandler->OnWindowActivationChanged(CurrentlyActiveWindow.ToSharedRef(), EWindowActivation::Activate);
-	UE_LOG(LogLinuxWindowEvent, Verbose, TEXT("WM_ACTIVATE,    wParam = WA_ACTIVE       : %d"), CurrentlyActiveWindow->GetID());
+	UE_LOGF(LogLinuxWindowEvent, Verbose, "WM_ACTIVATE,    wParam = WA_ACTIVE       : %d", CurrentlyActiveWindow->GetID());
 }
 
 void FLinuxApplication::ActivateRootWindow(const TSharedPtr< FLinuxWindow >& Window)
@@ -1792,9 +1988,7 @@ void FLinuxApplication::SaveWindowPropertiesForEventLoop(void)
 		int Width = 0;
 		int Height = 0;
 		SDL_HWindow NativeWindow = Window->GetHWnd();
-		SDL_GetWindowPosition(NativeWindow, &X, &Y);
-		X = MaskAwayHigherBits(X);
-		Y = MaskAwayHigherBits(Y);
+		GetWindowScreenPosition(NativeWindow, X, Y);
 		SDL_GetWindowSize(NativeWindow, &Width, &Height);
 
 		FWindowProperties Props;
@@ -1845,10 +2039,11 @@ void FLinuxApplication::GetWindowPropertiesInEventLoop(SDL_HWindow NativeWindow,
 	}
 	else if(NativeWindow)
 	{
-		int X, Y, Width, Height;
-		SDL_GetWindowPosition(NativeWindow, &X, &Y);
-		X = MaskAwayHigherBits(X);
-		Y = MaskAwayHigherBits(Y);
+		int X = 0;
+		int Y = 0;
+		int Width = 0;
+		int Height = 0;
+		GetWindowScreenPosition(NativeWindow, X, Y);
 		SDL_GetWindowSize(NativeWindow, &Width, &Height);
 		Properties.Location = FVector2D(static_cast<float>(X), static_cast<float>(Y));
 		Properties.Size = FVector2D(static_cast<float>(Width), static_cast<float>(Height));
@@ -1860,7 +2055,7 @@ void FLinuxApplication::GetWindowPropertiesInEventLoop(SDL_HWindow NativeWindow,
 	}
 	else
 	{
-		UE_LOG(LogLinuxWindowEvent, Error, TEXT("Tried to get the location of a non-existent window\n"));
+		UE_LOGF(LogLinuxWindowEvent, Error, "Tried to get the location of a non-existent window\n");
 		Properties.Location = FVector2D(0, 0);
 		Properties.Size = FVector2D(0, 0);
 	}
@@ -1898,23 +2093,20 @@ void FLinuxApplication::SetForceFeedbackChannelValue(int32 ControllerId, FForceF
 		int32 ControllerIndex = UE::Input::ConvertInputDeviceToInt(ControllerState.DeviceId);
 		if (ControllerIndex == ControllerId)
 		{
-			if (ControllerState.Haptic != nullptr)
+			switch (ChannelType)
 			{
-				switch (ChannelType)
-				{
-				case FForceFeedbackChannelType::LEFT_LARGE:
-					ControllerState.ForceFeedbackValues.LeftLarge = Value;
-					break;
-				case FForceFeedbackChannelType::LEFT_SMALL:
-					ControllerState.ForceFeedbackValues.LeftSmall = Value;
-					break;
-				case FForceFeedbackChannelType::RIGHT_LARGE:
-					ControllerState.ForceFeedbackValues.RightLarge = Value;
-					break;
-				case FForceFeedbackChannelType::RIGHT_SMALL:
-					ControllerState.ForceFeedbackValues.RightSmall = Value;
-					break;
-				}
+			case FForceFeedbackChannelType::LEFT_LARGE:
+				ControllerState.ForceFeedbackValues.LeftLarge = Value;
+				break;
+			case FForceFeedbackChannelType::LEFT_SMALL:
+				ControllerState.ForceFeedbackValues.LeftSmall = Value;
+				break;
+			case FForceFeedbackChannelType::RIGHT_LARGE:
+				ControllerState.ForceFeedbackValues.RightLarge = Value;
+				break;
+			case FForceFeedbackChannelType::RIGHT_SMALL:
+				ControllerState.ForceFeedbackValues.RightSmall = Value;
+				break;
 			}
 			break;
 		}
@@ -1939,10 +2131,7 @@ void FLinuxApplication::SetForceFeedbackChannelValues(int32 ControllerId, const 
 		int32 ControllerIndex = UE::Input::ConvertInputDeviceToInt(ControllerState.DeviceId);
 		if (ControllerIndex == ControllerId)
 		{
-			if (ControllerState.Haptic != nullptr)
-			{
-				ControllerState.ForceFeedbackValues = Values;
-			}
+			ControllerState.ForceFeedbackValues = Values;
 			break;
 		}
 	}
@@ -1975,76 +2164,21 @@ void FLinuxApplication::SetHapticFeedbackValues(int32 ControllerId, int32 Hand, 
 
 void FLinuxApplication::SDLControllerState::UpdateHapticEffect()
 {
-	if (Haptic == nullptr)
+	if (Controller == nullptr)
 	{
 		return;
 	}
 
-	float LargeValue = FMath::Max(ForceFeedbackValues.LeftLarge, ForceFeedbackValues.RightLarge);
-	float SmallValue = FMath::Max(ForceFeedbackValues.LeftSmall, ForceFeedbackValues.RightSmall);
+	const float LargeValue = FMath::Max(ForceFeedbackValues.LeftLarge, ForceFeedbackValues.RightLarge);
+	const float SmallValue = FMath::Max(ForceFeedbackValues.LeftSmall, ForceFeedbackValues.RightSmall);
 
-	if (FMath::IsNearlyEqual(SmallValue, 0.0f) && FMath::IsNearlyEqual(LargeValue, 0.0f))
-	{
-		if (EffectId >= 0 && bEffectRunning)
-		{
-			SDL_StopHapticEffect(Haptic, EffectId);
-			bEffectRunning = false;
-		}
-		return;
-	}
+	const uint16 LowFrequencyRumble  = (uint16)(FMath::Clamp(LargeValue, 0.0f, 1.0f) * 65535.0f);
+	const uint16 HighFrequencyRumble = (uint16)(FMath::Clamp(SmallValue, 0.0f, 1.0f) * 65535.0f);
 
-	SDL_HapticEffect Effect;
-	FMemory::Memzero(Effect);
-
-	if (SDL_GetHapticFeatures(Haptic) & SDL_HAPTIC_LEFTRIGHT)
+	if (!SDL_RumbleGamepad(Controller, LowFrequencyRumble, HighFrequencyRumble, 1000))
 	{
-		Effect.type = SDL_HAPTIC_LEFTRIGHT;
-		Effect.leftright.length = 1000;
-		Effect.leftright.large_magnitude = (uint16)(32767.0f * LargeValue);
-		Effect.leftright.small_magnitude = (uint16)(32767.0f * SmallValue);
+		UE_LOGF(LogLinux, Warning, "SDL_RumbleGamepad failed: %s", SDL_GetError());
 	}
-	else if (SDL_GetHapticFeatures(Haptic) & SDL_HAPTIC_SINE)
-	{
-		Effect.type = SDL_HAPTIC_SINE;
-		Effect.periodic.length = 1000;
-		Effect.periodic.period = 1000;
-		Effect.periodic.magnitude = (uint16)(32767.0f * FMath::Max(SmallValue, LargeValue));
-	}
-	else
-	{
-		UE_LOG(LogLinux, Warning, TEXT("No available haptic effects"));
-		SDL_CloseHaptic(Haptic);
-		Haptic = nullptr;
-		return;
-	}
-
-	if (EffectId < 0)
-	{
-		EffectId = SDL_CreateHapticEffect(Haptic, &Effect);
-		if (EffectId < 0)
-		{
-			UE_LOG(LogLinux, Warning, TEXT("Failed to create haptic effect: %s"), UTF8_TO_TCHAR(SDL_GetError()) );
-			SDL_CloseHaptic(Haptic);
-			Haptic = nullptr;
-			return;
-		}
-	}
-
-	if (SDL_UpdateHapticEffect(Haptic, EffectId, &Effect) < 0)
-	{
-		SDL_DestroyHapticEffect(Haptic, EffectId);
-		EffectId = SDL_CreateHapticEffect(Haptic, &Effect);
-		if (EffectId < 0)
-		{
-			UE_LOG(LogLinux, Warning, TEXT("Failed to update and recreate haptic effect: %s"), UTF8_TO_TCHAR(SDL_GetError()) );
-			SDL_CloseHaptic(Haptic);
-			Haptic = nullptr;
-			return;
-		}
-	}
-
-	SDL_RunHapticEffect(Haptic, EffectId, 1);
-	bEffectRunning = true;
 }
 
 void FLinuxApplication::AddGameController(SDL_JoystickID Id)
@@ -2057,7 +2191,7 @@ void FLinuxApplication::AddGameController(SDL_JoystickID Id)
 	auto Controller = SDL_OpenGamepad(Id);
 	if (Controller == nullptr)
 	{
-		UE_LOG(LogLinux, Warning, TEXT("Could not open gamecontroller %i: %s"), Id, UTF8_TO_TCHAR(SDL_GetError()) );
+		UE_LOGF(LogLinux, Warning, "Could not open gamecontroller %i: %ls", Id, UTF8_TO_TCHAR(SDL_GetError()) );
 		return;
 	}
 
@@ -2072,26 +2206,28 @@ void FLinuxApplication::AddGameController(SDL_JoystickID Id)
 
 	int32 FirstUnusedIndex = FMath::CountTrailingZeros(~UsedBits);
 
-	UE_LOG(LogLinux, Verbose, TEXT("Adding controller %i '%s'"), FirstUnusedIndex, UTF8_TO_TCHAR(SDL_GetGamepadName(Controller)));
+	UE_LOGF(LogLinux, Verbose, "Adding controller %i '%ls'", FirstUnusedIndex, UTF8_TO_TCHAR(SDL_GetGamepadName(Controller)));
 	auto& ControllerState = ControllerStates.Add(Id);
 	ControllerState.Controller = Controller;
+
+	const SDL_PropertiesID GamepadProps = SDL_GetGamepadProperties(Controller);
+	const bool bHasRumble = SDL_GetBooleanProperty(GamepadProps, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
+	const bool bHasTriggerRumble = SDL_GetBooleanProperty(GamepadProps, SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false);
+	UE_LOGF(LogLinux, Log, "Gamepad %i '%s' caps: rumble=%d trigger_rumble=%d",
+		FirstUnusedIndex, SDL_GetGamepadName(Controller),
+		bHasRumble ? 1 : 0, bHasTriggerRumble ? 1 : 0);
 
 	FPlatformUserId UserId = FPlatformUserId::CreateFromInternalId(FirstUnusedIndex);
 	DeviceMapper.RemapControllerIdToPlatformUserAndDevice(FirstUnusedIndex, UserId, ControllerState.DeviceId);
 
-	// Check for haptic support.
-	ControllerState.Haptic = SDL_OpenHapticFromJoystick(SDL_GetGamepadJoystick(Controller));
-
-	if (ControllerState.Haptic != nullptr)
 	{
-		if ((SDL_GetHapticFeatures(ControllerState.Haptic) & (SDL_HAPTIC_SINE | SDL_HAPTIC_LEFTRIGHT)) == 0)
-		{
-			UE_LOG(LogLinux, Warning, TEXT("No supported haptic effects for controller %i"), ControllerState.DeviceId.GetId());
-			SDL_CloseHaptic(ControllerState.Haptic);
-			ControllerState.Haptic = nullptr;
-		}
+		static const FName LinuxGamepadInputDeviceName(TEXT("FLinuxApplication"));
+		FInputDeviceDescriptor Desc;
+		Desc.HardwareDeviceHandle     = ControllerState.DeviceId;
+		Desc.InputDeviceName          = LinuxGamepadInputDeviceName;
+		Desc.HardwareDeviceIdentifier = FName(UTF8_TO_TCHAR(SDL_GetGamepadName(Controller)));
+		FInputDeviceRegistry::RegisterDevice(Desc);
 	}
-
 	DeviceMapper.Internal_MapInputDeviceToUser(ControllerState.DeviceId, UserId, EInputDeviceConnectionState::Connected);
 }
 
@@ -2103,21 +2239,16 @@ void FLinuxApplication::RemoveGameController(SDL_JoystickID Id)
 	}
 
 	SDLControllerState& ControllerState = ControllerStates[Id];
-	UE_LOG(LogLinux, Verbose, TEXT("Removing controller %i '%s'"), ControllerState.DeviceId.GetId(), UTF8_TO_TCHAR(SDL_GetGamepadName(ControllerState.Controller)));
-
-	if (ControllerState.Haptic != nullptr)
-	{
-		SDL_CloseHaptic(ControllerState.Haptic);
-	}
+	UE_LOGF(LogLinux, Verbose, "Removing controller %i '%ls'", ControllerState.DeviceId.GetId(), UTF8_TO_TCHAR(SDL_GetGamepadName(ControllerState.Controller)));
 
 	SDL_CloseGamepad(ControllerState.Controller);
-	ControllerStates.Remove(Id);
 
-	FPlatformUserId PlatformUserId = PLATFORMUSERID_NONE;
-	FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-
+	// Use the device/user we recorded at AddGameController time.
 	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
-	DeviceMapper.RemapControllerIdToPlatformUserAndDevice(Id, OUT PlatformUserId, OUT DeviceId);
+	FInputDeviceId DeviceId = ControllerState.DeviceId;
+	FPlatformUserId PlatformUserId = DeviceMapper.GetUserForInputDevice(DeviceId);
+
+	ControllerStates.Remove(Id);
 
 	DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, PlatformUserId, EInputDeviceConnectionState::Disconnected);
 }
@@ -2131,9 +2262,50 @@ void FLinuxApplication::OnInputDeviceModuleRegistered(const FName& Type, IModula
 		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
 		if (Device.IsValid())
 		{
-			UE_LOG(LogInit, Log, TEXT("Adding external input plugin."));
+			UE_LOGF(LogInit, Log, "Adding external input plugin.");
 			ExternalInputDevices.Add(MoveTemp(Device));
 		}
 	}
 }
 
+// These functions are duplicating how SDL3 works since it doesn't provide accessors to these values
+const uint32 FLinuxApplication::GetSDLDoubleClickTime()
+{
+	if (SDLDoubleClickTime == 0)
+	{
+		const char *hint = SDL_GetHint(SDL_HINT_MOUSE_DOUBLE_CLICK_TIME);
+		if (hint && *hint) 
+		{
+			int i = SDL_atoi(hint);
+
+			SDLDoubleClickTime = SDL_max(0, i);
+		}
+
+		if (SDLDoubleClickTime == 0)
+		{
+			SDLDoubleClickTime = 500;   // Linux defaults to 500 ms
+		}
+	}
+	return SDLDoubleClickTime;
+}
+
+const uint32 FLinuxApplication::GetSDLDoubleClickRadius()
+{
+	if (SDLDoubleClickRadius == 0)
+	{
+		const char *hint = SDL_GetHint(SDL_HINT_MOUSE_DOUBLE_CLICK_RADIUS);
+		if (hint && *hint) 
+		{
+			int i = SDL_atoi(hint);
+
+			SDLDoubleClickRadius = SDL_max(0, i);
+		}
+
+		if (SDLDoubleClickRadius == 0)
+		{
+			SDLDoubleClickRadius = 32;   // Linux defaults to 32 pixels
+		}
+	}
+
+	return SDLDoubleClickRadius;
+}

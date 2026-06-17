@@ -229,7 +229,7 @@ public:
 	typedef TMediaQueue<T, FMediaLockNone, M>	B;
 
 	TMediaQueueNoLock() : B() {}
-	~TMediaQueueNoLock() {}
+	~TMediaQueueNoLock() = default;
 
 	T& PushRef()
 	{
@@ -513,7 +513,7 @@ public:
 	typedef TMediaQueueFixedStatic<T, CAPACITY, FMediaLockNone>	B;
 
 	TMediaQueueFixedStaticNoLock() : B() {}
-	~TMediaQueueFixedStaticNoLock() {}
+	~TMediaQueueFixedStaticNoLock() = default;
 
 	T& PushRef()
 	{
@@ -800,7 +800,7 @@ public:
 	typedef TMediaQueueDynamic<T, FMediaLockNone, M>	B;
 
 	TMediaQueueDynamicNoLock() : B() {}
-	~TMediaQueueDynamicNoLock() {}
+	~TMediaQueueDynamicNoLock() = default;
 
 	const T& FrontRef() const
 	{

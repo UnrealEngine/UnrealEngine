@@ -38,6 +38,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ClearKeyboardFocusOnCommit = false;
 	SelectAllTextOnCommit = true;
 	KeyboardType = EVirtualKeyboardType::Number;
+	VirtualKeyboardDismissAction = EVirtualKeyboardDismissAction::TextChangeOnDismiss;
 
 	WidgetStyle = UE::Slate::Private::FDefaultStyleCache::GetRuntime().GetSpinBoxStyle();
 	
@@ -69,6 +70,7 @@ TSharedRef<SWidget> USpinBox::RebuildWidget()
 	.SelectAllTextOnCommit(SelectAllTextOnCommit)
 	.Justification(Justification)
 	.KeyboardType(EVirtualKeyboardType::AsKeyboardType(KeyboardType.GetValue()))
+	.VirtualKeyboardDismissAction(VirtualKeyboardDismissAction)
 	.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged))
 	.OnValueCommitted(BIND_UOBJECT_DELEGATE(FOnFloatValueCommitted, HandleOnValueCommitted))
 	.OnBeginSliderMovement(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnBeginSliderMovement))

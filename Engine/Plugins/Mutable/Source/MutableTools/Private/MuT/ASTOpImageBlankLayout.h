@@ -38,7 +38,7 @@ namespace UE::Mutable::Private
 		~ASTOpImageBlankLayout();
 
 		virtual EOpType GetOpType() const override { return EOpType::IM_BLANKLAYOUT; }
-		virtual uint64 Hash() const override;
+		virtual uint32 Hash() const override;
 		virtual bool IsEqual(const ASTOp&) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef ) const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
@@ -46,7 +46,7 @@ namespace UE::Mutable::Private
 		virtual FImageDesc GetImageDesc(bool bReturnBestOption, FGetImageDescContext*) const override;
 		virtual Ptr<ImageSizeExpression> GetImageSizeExpression() const override;
 		virtual void GetLayoutBlockSize(int* OutBlockX, int* OutBlockY) override;
-		virtual bool IsImagePlainConstant(FVector4f& colour) const override;
+		virtual bool IsImagePlainConstant(FVector4f& color) const override;
 
 	};
 

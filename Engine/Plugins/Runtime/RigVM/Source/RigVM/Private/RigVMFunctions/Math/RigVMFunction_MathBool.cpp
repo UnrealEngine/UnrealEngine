@@ -17,12 +17,12 @@ FRigVMStructUpgradeInfo FRigVMFunction_MathBoolMake::GetUpgradeInfo() const
 
 FRigVMFunction_MathBoolConstTrue_Execute()
 {
-	Value = true;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathBoolConstFalse_Execute()
 {
-	Value = false;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathBoolNot_Execute()
@@ -131,4 +131,28 @@ FRigVMFunction_MathBoolToFloat_Execute()
 FRigVMFunction_MathBoolToInteger_Execute()
 {
 	Result = Value ? 1 : 0;
+}
+
+FRigVMFunction_MathBoolAny_Execute()
+{
+	Result = false;
+	for (const bool& Item : Array)
+	{
+		if (Item)
+		{
+			Result = true;
+			break;
+		}
+	}
+	IsEmpty = Array.IsEmpty();
+}
+
+FRigVMFunction_MathBoolAll_Execute()
+{
+	Result = true;
+	for (const bool& Item : Array)
+	{
+		Result &= Item;
+	}
+	IsEmpty = Array.IsEmpty();
 }

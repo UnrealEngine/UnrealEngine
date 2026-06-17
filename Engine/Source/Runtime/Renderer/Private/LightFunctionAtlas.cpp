@@ -3,7 +3,6 @@
 #include "LightFunctionAtlas.h"
 
 #include "HAL/IConsoleManager.h"
-#include "RendererPrivate.h"
 #include "LightSceneProxy.h"
 #include "LightSceneInfo.h"
 #include "LightRendering.h"
@@ -21,6 +20,8 @@
 #include "RenderUtils.h"
 #include "VolumetricFog.h"
 #include "RectLightSceneProxy.h"
+#include "ScenePrivate.h"
+#include "UnrealEngine.h"
 
 DECLARE_GPU_STAT(LightFunctionAtlasGeneration);
 
@@ -193,7 +194,6 @@ class FLightFunctionAtlasSlotPS : public FMaterialShader
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const FMaterialRenderProxy* MaterialProxy)
 	{
 		const FMaterial& Material = MaterialProxy->GetMaterialWithFallback(View.GetFeatureLevel(), MaterialProxy);
-		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
 		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View);
 	}
 
@@ -720,7 +720,6 @@ void FLightFunctionAtlas::RenderAtlasSlots(FRDGBuilder& GraphBuilder, const TArr
 
 	SCOPED_NAMED_EVENT(LightFunctionAtlasGeneration, FColor::Emerald);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, LightFunctionAtlasGeneration, "LightFunctionAtlasGeneration");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, LightFunctionAtlasGeneration);
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, LightFunctionAtlasGeneration);
 	
 	FLightFunctionAtlasRenderParameters* PassParameters = GraphBuilder.AllocParameters<FLightFunctionAtlasRenderParameters>();
@@ -825,13 +824,34 @@ FString FLightFunctionAtlas::GetOutOfSlotWarningMessage()
 	return FString();
 }
 
-FScreenPassTexture FLightFunctionAtlas::AddDebugVisualizationPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor) const
+FScreenPassTexture FLightFunctionAtlas::AddDebugVisualizationPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor, FScreenPassRenderTarget& OverrideOutput) const
 {
+	FScreenPassRenderTarget OutputRT = OverrideOutput;
+
 #if WITH_EDITOR
 
 	if (!IsLightFunctionAtlasEnabled())
 	{
-		return ScreenPassSceneColor;
+		return MoveTemp(OutputRT);
+	}
+
+	if (!OutputRT.IsValid())
+	{
+		OutputRT = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, ScreenPassSceneColor, View.GetOverwriteLoadAction(), TEXT("VisualizeLightFunctionAtlas"));
+	}
+
+	if (ScreenPassSceneColor.Texture != OutputRT.GetRenderTargetBinding().GetTexture())
+	{
+		// Copy the scene color because below we do not write and copy all the view pixel. We only stamp the atlas and its tiles on top.
+		AddDrawTexturePass(
+			GraphBuilder,
+			View,
+			ScreenPassSceneColor.Texture,
+			OutputRT.GetRenderTargetBinding().GetTexture(),
+			FIntPoint::ZeroValue,
+			OutputRT.GetRenderTargetBinding().GetTexture()->Desc.Extent,
+			FIntPoint::ZeroValue,
+			OutputRT.GetRenderTargetBinding().GetTexture()->Desc.Extent);
 	}
 
 	const uint32 AtlasSlotResolution	= AtlasSetup.SlotResolution;
@@ -839,7 +859,7 @@ FScreenPassTexture FLightFunctionAtlas::AddDebugVisualizationPasses(FRDGBuilder&
 	const uint32 AtlasResolution		= AtlasSlotResolution * AtlasEdgeSize;
 
 	const FIntPoint SrcPoint			= FIntPoint::ZeroValue;
-	const FIntPoint SrcSize				= RDGAtlasTexture2D->Desc.Extent;
+	const FIntPoint SrcSize				= FIntPoint(1, 1);			// Size of MidGreyDummy, used for initial clear of the atlas to grey
 	const FIntPoint DstPoint			= FIntPoint(100, 100);
 	const FIntPoint DstSize				= FIntPoint(512, 512);
 
@@ -850,7 +870,7 @@ FScreenPassTexture FLightFunctionAtlas::AddDebugVisualizationPasses(FRDGBuilder&
 		GraphBuilder,
 		View,
 		GSystemTextures.GetMidGreyDummy(GraphBuilder),
-		ScreenPassSceneColor.Texture,
+		OutputRT.GetRenderTargetBinding().GetTexture(),
 		SrcPoint,
 		SrcSize,
 		DstPoint,
@@ -864,16 +884,15 @@ FScreenPassTexture FLightFunctionAtlas::AddDebugVisualizationPasses(FRDGBuilder&
 			GraphBuilder,
 			View,
 			RDGAtlasTexture2D,
-			ScreenPassSceneColor.Texture,
+			OutputRT.GetRenderTargetBinding().GetTexture(),
 			AtlasSlot.Min,
 			AtlasSlot.Max-AtlasSlot.Min,
 			SlotDstPoint,
 			SlotDstSize);
 	}
 
-
 	// Now debug print
-	AddDrawCanvasPass(GraphBuilder, {}, View, FScreenPassRenderTarget(ScreenPassSceneColor, ERenderTargetLoadAction::ELoad),
+	AddDrawCanvasPass(GraphBuilder, {}, View, FScreenPassRenderTarget(OutputRT, ERenderTargetLoadAction::ELoad),
 		[&View, this, DstPoint, DstSize, AtlasResolution, DisplayResolutionRatio](FCanvas& Canvas)
 	{
 		FString Text;
@@ -909,6 +928,7 @@ FScreenPassTexture FLightFunctionAtlas::AddDebugVisualizationPasses(FRDGBuilder&
 			const uint32 LFMaterialUniqueID = LightFunctionMaterial->GetMaterialInterface() ? MurmurFinalize32(MurmurFinalize32(LightFunctionMaterial->GetMaterialInterface()->GetUniqueID())) : 0xFFFFFFFF;
 
 			const FLinearColor MaterialColor(FColor(LFMaterialUniqueID & 0xFF, (LFMaterialUniqueID >> 8) & 0xFF, (LFMaterialUniqueID >> 16) & 0xFF));
+			const FLinearColor WarningColor(1.0f, 100.0f / 255.0f, 20.0f / 255.0f);
 
 			uint32 LightCountUsingThisMaterial = 0;
 			for (auto& LocalLight : EffectiveLocalLightSlotArray)
@@ -921,8 +941,29 @@ FScreenPassTexture FLightFunctionAtlas::AddDebugVisualizationPasses(FRDGBuilder&
 
 			Text = FString::Printf(TEXT("%2d"), LightCountUsingThisMaterial);
 			Canvas.DrawShadowedString(DrawPosX, DrawPosY, *Text, GEngine->GetLargeFont(), MaterialColor);
+
+			FString MaterialDetails;
+			const bool bDefaultMaterialSpecified = LightFunctionMaterial->GetFallback(View.GetFeatureLevel()) == nullptr;
+			if (bDefaultMaterialSpecified)
+			{
+				MaterialDetails = TEXT("[Default Material]   ");
+			}
+			const bool bMaterialCompilationFailed= !bDefaultMaterialSpecified && LightFunctionMaterial->GetIncompleteMaterialWithFallback(View.GetFeatureLevel()).IsDefaultMaterial();
+			if (bMaterialCompilationFailed)
+			{
+				MaterialDetails = TEXT("[Compilation Failed] ");
+			}
+
 			Text = FString::Printf(TEXT("lights - %s"), *MaterialName);
-			Canvas.DrawShadowedString(DrawPosX + 20, DrawPosY, *Text, GEngine->GetLargeFont(), MaterialColor);
+			if (!MaterialDetails.IsEmpty())
+			{
+				Canvas.DrawShadowedString(DrawPosX +  20, DrawPosY, *MaterialDetails, GEngine->GetLargeFont(), WarningColor);
+				Canvas.DrawShadowedString(DrawPosX + 140, DrawPosY, *Text, GEngine->GetLargeFont(), MaterialColor);
+			}
+			else
+			{
+				Canvas.DrawShadowedString(DrawPosX + 20, DrawPosY, *Text, GEngine->GetLargeFont(), MaterialColor);
+			}
 
 			// Draw a line around the corresponding atlas tile
 			auto OutLineAtlasSlot = [&](float X0, float Y0, float X1, float Y1)
@@ -969,7 +1010,7 @@ FScreenPassTexture FLightFunctionAtlas::AddDebugVisualizationPasses(FRDGBuilder&
 
 #endif // WITH_EDITOR
 
-	return MoveTemp(ScreenPassSceneColor);
+	return MoveTemp(OutputRT);
 }
 
 bool IsEnabled(const FViewInfo& InView, ELightFunctionAtlasSystem In)

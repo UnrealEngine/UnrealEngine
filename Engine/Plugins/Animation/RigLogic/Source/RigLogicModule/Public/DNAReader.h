@@ -28,6 +28,21 @@ public:
 	virtual dna::Reader* Unwrap() const = 0;
 	virtual void Unload(EDNADataLayer Layer) = 0;
 
+	/** Returns the FDNAConfig the reader was constructed with, with all per-platform
+	 *  fields resolved to scalar values for the host platform that built it.
+	 *  Use this to compare host config against a cook-target config without going
+	 *  through TPerPlatformProperty::GetValue() (which reads OnGetPreviewPlatform,
+	 *  an FNotThreadSafeDelegate that the cook server may rebind concurrently).
+	 */
+	virtual const FDNAConfig& GetConfig() const = 0;
+
+	/** Returns true if this reader is wrapped in the legacy adapter (FLegacyDNAReader),
+	 *  which applies the legacy Maya->UE coordinate swizzle on geometry queries regardless
+	 *  of FDNAConfig. Used by callers that must preserve UEMHC backwards-compatible behavior
+	 *  (e.g. RestoreLegacyUEMHCCompatibility) to detect when re-wrapping is required.
+	 */
+	virtual bool IsLegacyWrapped() const { return false; }
+
 };
 
 class IHeaderReader : public IDNAReaderBase
@@ -57,6 +72,9 @@ public:
 	virtual ETranslationUnit GetTranslationUnit() const = 0;
 	virtual ERotationUnit GetRotationUnit() const = 0;
 	virtual FCoordinateSystem GetCoordinateSystem() const = 0;
+	virtual ERotationSequence GetRotationSequence() const = 0;
+	virtual FRotationSign GetRotationSign() const = 0;
+	virtual EFaceWindingOrder GetFaceWindingOrder() const = 0;
 	virtual uint16 GetLODCount() const = 0;
 	virtual uint16 GetDBMaxLOD() const = 0;
 	virtual FString GetDBComplexity() const = 0;
@@ -259,10 +277,32 @@ public:
 
 };
 
+class IMachineLearnedBehaviorExtReader : public virtual IMachineLearnedBehaviorReader
+{
+protected:
+	virtual ~IMachineLearnedBehaviorExtReader() = default;
+
+public:
+	virtual uint16 GetMLTypeCount() const = 0;
+	virtual uint16 GetMLOperationSetCount(uint16 MLTypeIndex) const = 0;
+	virtual uint16 GetMLOperationCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const = 0;
+	virtual EMachineLearnedBehaviorOperationType GetMLOperationType(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const = 0;
+	virtual TArrayView<const uint32> GetMLOperationParameters(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const = 0;
+	virtual TArrayView<const uint16> GetMLOperationDependencyOperationSetIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const = 0;
+	virtual TArrayView<const uint16> GetMLOperationDependencyOperationIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const = 0;
+	virtual uint16 GetMLOperationIndexListCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const = 0;
+	virtual TArrayView<const uint16> GetMLOperationIndicesForLOD(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 LOD) const = 0;
+	virtual TArrayView<const uint16> GetMLJointsInputIndices() const = 0;
+	virtual TArrayView<const uint16> GetMLJointsOutputIndices() const = 0;
+	virtual TArrayView<const uint16> GetMLJointsParameterKeys() const = 0;
+	virtual TArrayView<const uint16> GetMLJointsParameterValues() const = 0;
+
+};
+
 /**
 	@brief UE interface for DNA Reader wrappers.
 */
-class IDNAReader : public IRBFBehaviorReader, public IGeometryReader, public IMachineLearnedBehaviorReader, public IJointBehaviorMetadataReader, public ITwistSwingBehaviorReader
+class IDNAReader : public IRBFBehaviorReader, public IGeometryReader, public IMachineLearnedBehaviorExtReader, public IJointBehaviorMetadataReader, public ITwistSwingBehaviorReader
 {
 public:
 	virtual ~IDNAReader() = default;

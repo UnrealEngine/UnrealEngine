@@ -107,7 +107,7 @@ void ADEPRECATED_LandscapePatchManager::SetTargetLandscape(ALandscape* InTargetL
 
 		if (InTargetLandscape->IsTemplate())
 		{
-			UE_LOG(LogLandscapePatch, Warning, TEXT("Landscape target for patch manager is a template. Unable to attach manager."));
+			UE_LOGF(LogLandscapePatch, Warning, "Landscape target for patch manager is a template. Unable to attach manager.");
 			SetOwningLandscape(nullptr);
 		}
 	}
@@ -205,11 +205,11 @@ void ADEPRECATED_LandscapePatchManager::MigrateToPrioritySystemAndDeleteInternal
 			Patch->FixBindings();
 		}
 
-		UE_LOG(LogLandscapePatch, Warning, TEXT("ALandscapePatchManager: %d landscape patches have been migrated from the legacy patch manager \"%s\" to be bound directly to a ULandscapePatchEditLayer"),
+		UE_LOGF(LogLandscapePatch, Warning, "ALandscapePatchManager: %d landscape patches have been migrated from the legacy patch manager \"%ls\" to be bound directly to a ULandscapePatchEditLayer",
 			PatchListCopy.Num(), *GetActorLabel(false));
 		if (PatchErrors > 0)
 		{
-			UE_LOG(LogLandscapePatch, Error, TEXT("ALandscapePatchManager: %d landscape patches failed to migrate successfully.  They may be restorable by running the command LandscapePatch.FixPatchBindings"), PatchErrors);
+			UE_LOGF(LogLandscapePatch, Error, "ALandscapePatchManager: %d landscape patches failed to migrate successfully.  They may be restorable by running the command LandscapePatch.FixPatchBindings", PatchErrors);
 		}
 
 		PatchComponents.Empty();

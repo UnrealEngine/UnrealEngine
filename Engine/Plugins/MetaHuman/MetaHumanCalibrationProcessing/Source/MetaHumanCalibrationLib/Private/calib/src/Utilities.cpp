@@ -6,10 +6,11 @@
 
 #include <calib/BeforeOpenCvHeaders.h>
 CARBON_DISABLE_EIGEN_WARNINGS
-#include <opencv2/opencv.hpp>
 #include <opencv2/core/eigen.hpp>
 CARBON_RENABLE_WARNINGS
 #include <calib/AfterOpenCvHeaders.h>
+
+#include <iostream>
 
 #define CV_REAL CV_64F
 
@@ -410,6 +411,8 @@ std::optional<Eigen::MatrixX<real_t>> triangulatePoints(const Eigen::MatrixX<rea
                                                  const Eigen::Matrix4<real_t>& T2)
 {
     Eigen::MatrixX<real_t> p3d(p2d1.rows(), 3);
+    bool success = false;
+
     for (int i = 0; i < p3d.rows(); i++)
     {
         Eigen::Vector2<real_t> p1, p2;
@@ -422,8 +425,15 @@ std::optional<Eigen::MatrixX<real_t>> triangulatePoints(const Eigen::MatrixX<rea
         {
             P = maybePoint.value();
             rowFromPoint3d(p3d, i, P);
+            success = true; // Could be partial success
         }
     }
+
+    if (!success)
+    {
+        return std::nullopt;
+    }
+
     return p3d;
 }
 

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UnsyncBuffer.h"
+#include "UnsyncCore.h"
 #include "UnsyncUtil.h"
 
 #include <algorithm>
@@ -158,6 +159,9 @@ struct FIOReader : virtual FIOBase
 	virtual uint64 Read(void* Dest, uint64 SourceOffset, uint64 Size) = 0;
 
 	virtual std::unique_ptr<FAsyncReader> CreateAsyncReader(uint32 MaxPipelineDepth = MAX_IO_PIPELINE_DEPTH);
+
+	// Get the actual reader, eg. for a deferred reader that has an inner file reader.
+	virtual FIOReader& ActualReader() { return *this; }
 };
 
 struct FDummyAsyncReader final : FAsyncReader
@@ -176,18 +180,54 @@ private:
 struct FIOWriter : virtual FIOBase
 {
 	virtual uint64 Write(const void* Data, uint64 DestOffset, uint64 Size) = 0;
+
+	// Write file data from Reader. File-backed writers may use block cloning to copy the data by reference.
+	// FileData.Size must equal CopyCommand.Size.
+	// NumBytesClonedPtr may be null. Otherwise the number of bytes cloned is added to the target variable.
+	virtual int64 WriteFrom(FIOReader& Reader, const FCopyCommand& CopyCommand, FBufferView FileData, uint64* NumBytesClonedPtr = nullptr);
 };
 
 struct FIOReaderWriter : FIOReader, FIOWriter
 {
 };
 
+// File reader/writer that uses CRTP to implement block-cloned copies.
+template <typename InFileType>
+class FFileReaderWriter : public FIOReaderWriter
+{
+public:
+	using FileType = InFileType;
+
+	virtual int64 WriteFrom(FIOReader& Reader, const FCopyCommand& CopyCommand, FBufferView FileData, uint64* NumBytesClonedPtr) override
+	{
+		FileType* FileReader = dynamic_cast<FileType*>(&Reader.ActualReader());
+		if (FileReader && FileReader->IsValid())
+		{
+			// Attempt block cloning
+			FileType* FileWriter = dynamic_cast<FileType*>(this);
+			UNSYNC_ASSERT(FileWriter);
+
+			if (CloneFileRange(*FileReader, *FileWriter, CopyCommand, FileData, NumBytesClonedPtr))
+			{
+				return CopyCommand.Size;
+			}
+		}
+
+		if (FileData.Size != CopyCommand.Size)
+		{
+			return -1;
+		}
+
+		return Write(FileData.Data, CopyCommand.TargetOffset, FileData.Size);
+	}
+};
+
 #if UNSYNC_PLATFORM_WINDOWS
-struct FWindowsFile : FIOReaderWriter
+struct FWindowsFile : FFileReaderWriter<FWindowsFile>
 {
 	friend struct FWindowsAsyncFileReader;
 
-	FWindowsFile(const FPath& Filename, EFileMode Mode = EFileMode::ReadOnly, uint64 InSize = 0);
+	explicit FWindowsFile(const FPath& Filename, EFileMode Mode = EFileMode::ReadOnly, uint64 InSize = 0);
 	~FWindowsFile();
 
 	// IOBase
@@ -226,18 +266,29 @@ private:
 	void								  RemoveAsyncReader(FWindowsAsyncFileReader* Reader);
 	std::vector<FWindowsAsyncFileReader*> AsyncReaders;
 };
+
+// Clone file blocks via ref counting if possible.
+// FileData optionally supplies an in-memory view of the file contents that's used for writing unaligned bytes at the beginning and end of the cloned range.
+bool CloneFileRange(FWindowsFile& SourceFile, FWindowsFile& DestFile, const FCopyCommand& CopyCommand, FBufferView FileData = FBufferView(), uint64* NumBytesClonedPtr = nullptr);
+
 using FNativeFile = FWindowsFile;
 #endif	// UNSYNC_PLATFORM_WINDOWS
 
 #if UNSYNC_PLATFORM_UNIX
-struct FUnixFile : FIOReaderWriter
+struct FUnixFile;
+
+// Copy file data using in-kernel copy, which also provides block cloning (reflinking) on filesystems that support it.
+// The `FileData` parameter is not used; it's only for API compatiblity with the Windows CloneFileRange() function.
+bool CloneFileRange(FUnixFile& SourceFile, FUnixFile& DestFile, const FCopyCommand& CopyCommand, FBufferView FileData = FBufferView(), uint64* NumReflinkedBytesPtr = nullptr);
+
+struct FUnixFile : FFileReaderWriter<FUnixFile>
 {
-	FUnixFile(const FPath& InFilename, EFileMode InMode = EFileMode::ReadOnly, uint64 InSize = 0);
+	explicit FUnixFile(const FPath& InFilename, EFileMode InMode = EFileMode::ReadOnly, uint64 InSize = 0);
 	~FUnixFile();
 
 	// IOBase
 	virtual uint64 GetSize() override { return FileSize; }
-	virtual bool   IsValid() override { return FileHandle != nullptr; }
+	virtual bool   IsValid() override { return FileDescriptor != -1 && LastError == 0; }
 	virtual void   Close() override;
 	virtual int32  GetError() override { return LastError; }
 
@@ -254,13 +305,11 @@ struct FUnixFile : FIOReaderWriter
 
 	static constexpr uint32 UNBUFFERED_READ_ALIGNMENT = 4096;
 
-private:
-	bool OpenFileHandle(EFileMode InMode);
+	friend bool CloneFileRange(FUnixFile& SourceFile, FUnixFile& DestFile, const FCopyCommand& CopyCommand, FBufferView FileData, uint64* NumReflinkedBytesPtr);
 
 private:
-	EFileMode Mode;
-	FILE*	  FileHandle	 = nullptr;
-	int		  FileDescriptor = 0;
+	EFileMode Mode			 = EFileMode::None;
+	int		  FileDescriptor = -1;
 };
 using FNativeFile = FUnixFile;
 #endif	// UNSYNC_PLATFORM_UNIX
@@ -394,6 +443,7 @@ struct FDeferredOpenReader : FIOReader
 	{
 		return GetOrOpenInner()->CreateAsyncReader(MaxPipelineDepth);
 	}
+	virtual FIOReader& ActualReader() override { return *GetOrOpenInner(); }
 
 	FIOReader* GetOrOpenInner()
 	{

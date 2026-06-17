@@ -14,6 +14,8 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
+	using static EpicGames.UHT.Exporters.CodeGen.UhtExpressionFactory;
+
 	/// <summary>
 	/// FStructProperty
 	/// </summary>
@@ -33,6 +35,12 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.TypeText;
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FStructPropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::Struct";
+
 		/// <summary>
 		/// USTRUCT referenced by the property
 		/// </summary>
@@ -51,6 +59,26 @@ namespace EpicGames.UHT.Types
 			PropertyCaps |= UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
 
 			UpdateCaps();
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtStructProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			ScriptStruct = (reader.ReadType() as UhtScriptStruct)!;
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteType(ScriptStruct);
 		}
 
 		/// <inheritdoc/>
@@ -103,7 +131,7 @@ namespace EpicGames.UHT.Types
 		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
 			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
-			collector.AddCrossModuleReference(ScriptStruct, UhtSingletonType.Registered);
+			collector.AddObjectReference(ScriptStruct, UhtSingletonType.Registered);
 			if (addForwardDeclarations && !ScriptStruct.IsCoreType)
 			{
 				collector.AddForwardDeclaration(ScriptStruct);
@@ -133,27 +161,16 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FStructPropertyParams");
+			return AppendParamsDefRef(builder, context, ScriptStruct, UhtSingletonType.Registered);
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
+		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FStructPropertyParams", "UECodeGen_Private::EPropertyGenFlags::Struct");
-			AppendMemberDefRef(builder, context, ScriptStruct, UhtSingletonType.Registered);
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
-		{
-			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
 			builder.Append($"(int32)Align(sizeof({ScriptStruct.Namespace.FullSourceName}{ScriptStruct.SourceName}), alignof({ScriptStruct.Namespace.FullSourceName}{ScriptStruct.SourceName})), ");
-			AppendMemberDefRef(builder, context, ScriptStruct, UhtSingletonType.ConstInit);
-			AppendConstInitMemberDefEnd(builder, context);
+			builder.Append($"{ConstInitSingletonRef(context, ScriptStruct, true)}, ");
 			return builder;
 		}
 
@@ -252,8 +269,7 @@ namespace EpicGames.UHT.Types
 						propPath = SourceName + " / " + property.SourceName;
 						return false;
 					}
-					string? innerPropPath;
-					if (!property.IsAllowedInOptionalClass(out innerPropPath))
+					if (!property.IsAllowedInOptionalClass(out string? innerPropPath))
 					{
 						propPath = SourceName + " / " + innerPropPath;
 						return false;
@@ -530,6 +546,28 @@ namespace EpicGames.UHT.Types
 			TemplateArgumentStruct = templateArgumentStruct;
 		}
 
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtTemplateStructProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			TemplateWrapperName = reader.ReadString();
+			TemplateArgumentStruct = (reader.ReadType() as UhtScriptStruct)!;
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteString(TemplateWrapperName);
+			writer.WriteType(TemplateArgumentStruct);
+		}
+
 		/// <inheritdoc/>
 		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
@@ -548,8 +586,11 @@ namespace EpicGames.UHT.Types
 		{
 			switch (textType)
 			{
-				default:
+				case UhtPropertyTextType.GetterSetterArg:
 					builder.Append(TemplateWrapperName).Append('<').Append(TemplateArgumentStruct.SourceName).Append('>');
+					break;
+				default:
+					builder.Append(TemplateWrapperName).Append('<').Append(TemplateArgumentStruct.FullyQualifiedSourceName).Append('>');
 					break;
 			}
 			return builder;
@@ -575,7 +616,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TInstancedStruct")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? InstancedStructProperty(UhtPropertyResolveArgs args)
+		private static UhtTemplateStructProperty? InstancedStructProperty(UhtPropertyResolveArgs args)
 		{
 			UhtScriptStruct? baseScriptStruct = args.ParseTemplateScriptStruct();
 			if (baseScriptStruct == null || baseScriptStruct.Session.FInstancedStruct == null)
@@ -595,10 +636,38 @@ namespace EpicGames.UHT.Types
 			return new UhtTemplateStructProperty(args.PropertySettings, baseScriptStruct.Session.FInstancedStruct, "TInstancedStruct", baseScriptStruct);
 		}
 
+		[UhtPropertyType(Keyword = "TSubScriptStructOf")]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtTemplateStructProperty? SubScriptStructOfProperty(UhtPropertyResolveArgs args)
+		{
+			UhtScriptStruct? baseScriptStruct = args.ParseTemplateScriptStruct();
+			if (baseScriptStruct == null || baseScriptStruct.Session.FSubScriptStructOf == null)
+			{
+				return null;
+			}
+
+			UhtPropertySettings rootSettings = args.PropertySettings.RootSettings;
+			if (rootSettings.MetaData.ContainsKey("MetaStruct"))
+			{
+				args.TokenReader.LogError("MetaStruct metadata is implicitly set from the TSubScriptStructOf template argument and should not be explicitly specified.");
+				return null;
+			}
+			if (rootSettings.MetaData.ContainsKey("BaseStruct"))
+			{
+				args.TokenReader.LogError("BaseStruct metadata is implicitly set from the TSubScriptStructOf template argument and should not be explicitly specified.");
+				return null;
+			}
+
+			// With TSubScriptStructOf, MetaStruct or BaseStruct is used as a type limiter.
+			rootSettings.MetaData.Add("MetaStruct", baseScriptStruct.PathName);
+			return new UhtTemplateStructProperty(args.PropertySettings, baseScriptStruct.Session.FSubScriptStructOf, "TSubScriptStructOf", baseScriptStruct);
+		}
+
 		[UhtPropertyType(Keyword = "TStateTreePropertyRef")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? StateTreePropertyRefProperty(UhtPropertyResolveArgs args)
+		private static UhtStructProperty? StateTreePropertyRefProperty(UhtPropertyResolveArgs args)
 		{
 			const string RefTypeName = "RefType";
 			const string IsRefToArrayName = "IsRefToArray";
@@ -630,10 +699,11 @@ namespace EpicGames.UHT.Types
 			}
 
 			tokenReader.Require('<');
-
+			//@todo support TObjectptr, TOptional and other container.
 			bool isRefToArray = tokenReader.TryOptional("TArray");
+			bool isByteEnum = tokenReader.TryOptional("TEnumAsByte");
 
-			if (isRefToArray)
+			if (isRefToArray || isByteEnum)
 			{
 				tokenReader.Require('<');
 			}
@@ -642,14 +712,14 @@ namespace EpicGames.UHT.Types
 			tokenReader
 				.Optional("struct")
 				.Optional("class")
-				.RequireCppIdentifier(UhtCppIdentifierOptions.None, (UhtTokenList token) => { identifier = token; });
+				.RequireCppIdentifier(UhtCppIdentifierOptions.None, token => { identifier = token; });
 			if (identifier == null)
 			{
 				throw new UhtIceException("Expected an identifier list");
 			}
 			identifier.RedirectTypeIdentifier(args.Config);
 
-			UhtStructProperty instancedStructProperty = new UhtStructProperty(propertySettings, args.Session.FStateTreePropertyRef!);
+			UhtStructProperty instancedStructProperty = new(propertySettings, args.Session.FStateTreePropertyRef!);
 
 			// TStateTreePropertyRef supports UStructs, UClasses, enums and primitive types.
 			UhtType? foundType = propertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.TypesMask, identifier);
@@ -663,7 +733,7 @@ namespace EpicGames.UHT.Types
 				// It's a UStruct or UClass
 				rootSettings.MetaData.Add(RefTypeName, foundStruct.PathName);
 			}
-			else if(foundType is UhtEnum foundEnum)
+			else if (foundType is UhtEnum foundEnum)
 			{
 				// It's an enum
 				rootSettings.MetaData.Add(RefTypeName, foundEnum.PathName);
@@ -674,9 +744,12 @@ namespace EpicGames.UHT.Types
 				rootSettings.MetaData.Add(RefTypeName, identifier.Join("::"));
 			}
 
-			if (isRefToArray)
+			if (isRefToArray || isByteEnum)
 			{
 				tokenReader.Require(">");
+			}
+			if (isRefToArray)
+			{
 				rootSettings.MetaData.Add(IsRefToArrayName, true);
 			}
 

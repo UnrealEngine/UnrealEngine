@@ -361,7 +361,7 @@ struct FNDIDataChannelWriteInstanceData
 								MissingParamsString += FString::Printf(TEXT("%s %s\n"), *MissingParam.GetType().GetName(), *MissingParam.GetName().ToString());
 							}
 
-							UE_LOG(LogNiagara, Warning, TEXT("Niagara Data Channel Writer Interface is trying to write parameters that do not exist in this channel.\nIt's likely that the Data Channel Definition has been changed and this system needs to be updated.\nData Channel: %s\nSystem: %s\nComponent:%s\nMissing Parameters:\n%s\n")
+							UE_LOGF(LogNiagara, Warning, "Niagara Data Channel Writer Interface is trying to write parameters that do not exist in this channel.\nIt's likely that the Data Channel Definition has been changed and this system needs to be updated.\nData Channel: %ls\nSystem: %ls\nComponent:%ls\nMissing Parameters:\n%ls\n"
 								, *DataChannel->GetDataChannel()->GetName()
 								, *Instance->GetSystem()->GetPathName()
 								, *Instance->GetAttachComponent()->GetPathName()
@@ -371,7 +371,7 @@ struct FNDIDataChannelWriteInstanceData
 					}
 					else
 					{
-						UE_LOG(LogNiagara, Warning, TEXT("Failed to find or add Naigara DataChannel Channel: %s"), *Interface->Channel.GetName());
+						UE_LOGF(LogNiagara, Warning, "Failed to find or add Naigara DataChannel Channel: %ls", *Interface->Channel.GetName());
 						return false;
 					}
 				}
@@ -454,7 +454,7 @@ struct FNDIDataChannelWriteInstanceData
 		//Verify our function info.
 		if(!ensure(Interface->GetCompiledData().GetFunctionInfo().Num() == FunctionToDatSetBindingInfo.Num()))
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Invalid Bindings for Niagara Data Interface Data Channel Write: %s"), *Interface->Channel.GetName());
+			UE_LOGF(LogNiagara, Warning, "Invalid Bindings for Niagara Data Interface Data Channel Write: %ls", *Interface->Channel.GetName());
 			return false;			
 		}
 
@@ -462,7 +462,7 @@ struct FNDIDataChannelWriteInstanceData
 		{
 			if(Binding.IsValid() == false)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Invalid Bindings for Niagara Data Interface Data Channel Write: %s"), *Interface->Channel.GetName());
+				UE_LOGF(LogNiagara, Warning, "Invalid Bindings for Niagara Data Interface Data Channel Write: %ls", *Interface->Channel.GetName());
 				return false;			
 			}
 		}
@@ -1210,28 +1210,50 @@ void UNiagaraDataInterfaceDataChannelWrite::GetVMExternalFunction(const FVMExter
 {
 	if (BindingInfo.Name == NDIDataChannelWriteLocal::GetFunctionSig_Num().Name)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->Num(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelWrite::Num);
 	}
 // 	else if (BindingInfo.Name == NDIDataChannelWriteLocal::GetFunctionSig_Allocate().Name)
 // 	{
-// 		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->Allocate(Context); });
+//		OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelWrite::Allocate);
 // 	}
 	else
 	{
 		int32 FuncIndex = CompiledData.FindFunctionInfoIndex(BindingInfo.Name, BindingInfo.VariadicInputs, BindingInfo.VariadicOutputs);
 		if (BindingInfo.Name == NDIDataChannelWriteLocal::GetFunctionSig_Write().Name)
 		{
-			OutFunc = FVMExternalFunction::CreateLambda([this, FuncIndex](FVectorVMExternalFunctionContext& Context) { this->Write(Context, FuncIndex); });
+			OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelWrite::Write, FuncIndex);
 		}
 		else 
 		if (BindingInfo.Name == NDIDataChannelWriteLocal::GetFunctionSig_Append().Name)
 		{
-			OutFunc = FVMExternalFunction::CreateLambda([this, FuncIndex](FVectorVMExternalFunctionContext& Context) { this->Append(Context, FuncIndex); });
+			OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelWrite::Append, FuncIndex);
 		}
 		else
 		{
-			UE_LOG(LogTemp, Display, TEXT("Could not find data interface external function in %s. Received Name: %s"), *GetPathNameSafe(this), *BindingInfo.Name.ToString());
+			UE_LOGF(LogTemp, Display, "Could not find data interface external function in %ls. Received Name: %ls", *GetPathNameSafe(this), *BindingInfo.Name.ToString());
 		}
+	}
+}
+
+void UNiagaraDataInterfaceDataChannelWrite::InitAccessContext()
+{
+	UNiagaraDataChannel* NDC = Channel ? Channel->Get() : nullptr;
+	if (NDC)
+	{
+		const UScriptStruct* CtxStruct = NDC->GetAccessContextType().Get();
+		//Special case legacy type. We avoid creating an access context for this type here and just use the old search params path.
+		if (CtxStruct == FNDCAccessContextLegacy::StaticStruct())
+		{
+			AccessContext.Reset();
+		}
+		else if (AccessContext.IsValid() == false || CtxStruct != AccessContext.GetScriptStruct())
+		{
+			AccessContext.Init(NDC->GetAccessContextType());
+		}
+	}
+	else
+	{
+		AccessContext.Reset();
 	}
 }
 
@@ -1607,11 +1629,11 @@ void UNiagaraDataInterfaceDataChannelWrite::Append(FVectorVMExternalFunctionCont
 bool UNiagaraDataInterfaceDataChannelWrite::AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const
 { 
 	bool bSuccess = Super::AppendCompileHash(InVisitor);
- 	bSuccess &= InVisitor->UpdateString(TEXT("UNiagaraDataInterfaceDataChannelCommon"), GetShaderFileHash(NDIDataChannelWriteLocal::CommonShaderFile, EShaderPlatform::SP_PCD3D_SM5).ToString());
-	bSuccess &= InVisitor->UpdateString(TEXT("UNiagaraDataInterfaceDataChannelTemplateCommon"), GetShaderFileHash(NDIDataChannelWriteLocal::TemplateShaderFile_Common, EShaderPlatform::SP_PCD3D_SM5).ToString());
-	bSuccess &= InVisitor->UpdateString(TEXT("UNiagaraDataInterfaceDataChannelWrite_WriteCommon"), GetShaderFileHash(NDIDataChannelWriteLocal::TemplateShaderFile_WriteCommon, EShaderPlatform::SP_PCD3D_SM5).ToString());
- 	//bSuccess &= InVisitor->UpdateString(TEXT("UNiagaraDataInterfaceDataChannelWrite_Write"), GetShaderFileHash(NDIDataChannelWriteLocal::TemplateShaderFile_Write, EShaderPlatform::SP_PCD3D_SM5).ToString());
- 	bSuccess &= InVisitor->UpdateString(TEXT("UNiagaraDataInterfaceDataChannelWrite_Append"), GetShaderFileHash(NDIDataChannelWriteLocal::TemplateShaderFile_Append, EShaderPlatform::SP_PCD3D_SM5).ToString());
+	bSuccess &= InVisitor->UpdateShaderFile(NDIDataChannelWriteLocal::CommonShaderFile);
+	bSuccess &= InVisitor->UpdateShaderFile(NDIDataChannelWriteLocal::TemplateShaderFile_Common);
+	bSuccess &= InVisitor->UpdateShaderFile(NDIDataChannelWriteLocal::TemplateShaderFile_WriteCommon);
+	//bSuccess &= InVisitor->UpdateShaderFile(NDIDataChannelWriteLocal::TemplateShaderFile_Write);
+	bSuccess &= InVisitor->UpdateShaderFile(NDIDataChannelWriteLocal::TemplateShaderFile_Append);
  
  	bSuccess &= InVisitor->UpdateShaderParameters<NDIDataChannelWriteLocal::FShaderParameters>();
  	return bSuccess;

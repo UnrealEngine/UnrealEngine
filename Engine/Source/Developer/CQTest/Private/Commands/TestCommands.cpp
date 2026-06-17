@@ -14,7 +14,7 @@ bool CQTEST_API FWaitUntil::Update()
 		bHasTimerStarted = true;
 		if (Description != nullptr)
 		{
-			UE_LOG(LogCqTest, Log, TEXT("Starting %s"), Description);
+			UE_LOGF(LogCqTest, Log, "Starting %ls", Description);
 		}
 	}
 	if (TestRunner.HasAnyErrors())
@@ -27,7 +27,7 @@ bool CQTEST_API FWaitUntil::Update()
 	{
 		if (Description)
 		{
-			UE_LOG(LogCqTest, Log, TEXT("Finished %s after %.0f milliseconds"), Description, Elapsed.GetTotalMilliseconds());
+			UE_LOGF(LogCqTest, Log, "Finished %ls after %.0f milliseconds", Description, Elapsed.GetTotalMilliseconds());
 		}
 		return true;
 	}
@@ -58,7 +58,7 @@ FTimespan FWaitUntil::MakeTimeout(TOptional<FTimespan> InTimeout)
 	}
 	else
 	{
-		UE_LOG(LogCqTest, Warning, TEXT("CVar '%s' was not found. Defaulting to %f seconds."), CQTestConsoleVariables::CommandTimeoutName, CQTestConsoleVariables::CommandTimeout);
+		UE_LOGF(LogCqTest, Warning, "CVar '%ls' was not found. Defaulting to %f seconds.", CQTestConsoleVariables::CommandTimeoutName, CQTestConsoleVariables::CommandTimeout);
 		return FTimespan::FromSeconds(CQTestConsoleVariables::CommandTimeout);
 	}
 }
@@ -71,7 +71,7 @@ bool CQTEST_API FWaitDelay::Update()
 		bHasTimerStarted = true;
 		if (Description != nullptr)
 		{
-			UE_LOG(LogCqTest, Log, TEXT("Starting %s"), Description);
+			UE_LOGF(LogCqTest, Log, "Starting %ls", Description);
 		}
 	}
 	if (TestRunner.HasAnyErrors())
@@ -83,7 +83,7 @@ bool CQTEST_API FWaitDelay::Update()
 	{
 		if (Description)
 		{
-			UE_LOG(LogCqTest, Log, TEXT("Finished %s"), Description);
+			UE_LOGF(LogCqTest, Log, "Finished %ls", Description);
 		}
 		return true;
 	}
@@ -95,7 +95,7 @@ bool CQTEST_API FExecute::Update()
 	bool bHasToRun = !TestRunner.HasAnyErrors() || FailureBehavior == ECQTestFailureBehavior::Run;
 	if (Description)
 	{
-		UE_LOG(LogCqTest, Log, TEXT("%s %s"), bHasToRun? TEXT("Running") : TEXT("Skipping"), Description);
+		UE_LOGF(LogCqTest, Log, "%ls %ls", bHasToRun? TEXT("Running") : TEXT("Skipping"), Description);
 	}
 	if (bHasToRun)
 	{

@@ -196,7 +196,7 @@ static void AuditDuplicatedCoreStyles(const ISlateStyle& EditorStyle)
 	DuplicatedNames.Sort(FNameLexicalLess());
 	for (FName& Name : DuplicatedNames)
 	{
-		UE_LOG(LogSlate, Log, TEXT("%s"), *Name.ToString());
+		UE_LOGF(LogSlate, Log, "%ls", *Name.ToString());
 	}
 }
 
@@ -339,9 +339,13 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 		Set("EULA.Header", FTextBlockStyle(FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("Log.Normal"))
 			.SetFont(FCoreStyle::GetDefaultFontStyle("Bold", 10)));
 
+		Set("EULA.Highlight", FTextBlockStyle(NormalText)
+			.SetFont(DEFAULT_FONT("Bold", FStarshipCoreStyle::RegularTextSize))
+			.SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f)));
+
 		Set("EULA.HighlightItalic", FTextBlockStyle(NormalText)
 			.SetFont(DEFAULT_FONT("Italic", FStarshipCoreStyle::RegularTextSize))
-			.SetColorAndOpacity(FLinearColor(1.0f,1.0f, 1.0f)));
+			.SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f)));
 
 		const FButtonStyle EulaHyperlinkButton = FButtonStyle()
 			.SetNormal(BORDER_BRUSH("Old/HyperlinkDotted", FMargin(0, 0, 0, 3 / 16.0f), FLinearColor(0.25f, 0.5f, 1.0f)))
@@ -458,6 +462,7 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 		Set("Icons.OpenInExternalEditor", new IMAGE_BRUSH_SVG("Starship/Common/OpenInExternalEditor", Icon16x16));
 		Set("Icons.OpenSourceLocation", new IMAGE_BRUSH_SVG("Starship/Common/OpenSourceLocation", Icon16x16));
 		Set("Icons.OpenInBrowser", new IMAGE_BRUSH_SVG("Starship/Common/WebBrowser", Icon16x16));
+		Set("Icons.OpenFile", new IMAGE_BRUSH_SVG("Starship/Common/OpenFile", Icon16x16));
 		Set("Icons.Find", new IMAGE_BRUSH_SVG("Starship/Common/Find", Icon16x16));
 		Set("Icons.Validate", new IMAGE_BRUSH_SVG("Starship/Common/validate", Icon16x16));
 		Set("Icons.Pinned", new IMAGE_BRUSH_SVG("Starship/Common/Pinned", Icon16x16));
@@ -468,6 +473,7 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 		Set("Icons.Heart", new IMAGE_BRUSH_SVG("Starship/Common/Heart", Icon16x16));
 		Set("Icons.RecentAssets", new IMAGE_BRUSH_SVG("Starship/Common/RecentAssets", Icon16x16));
 		Set("Icons.Scalability", new IMAGE_BRUSH_SVG("Starship/Common/Scalability_16", Icon20x20));
+		Set("Icons.EditHierarchy", new IMAGE_BRUSH_SVG("Starship/Common/EditHierarchy_16", Icon16x16));
 		Set("Icons.ViewportScalability", new IMAGE_BRUSH_SVG("Starship/Common/ViewportScalability_16", Icon16x16));
 		Set("Icons.ViewportScalabilityReset", new IMAGE_BRUSH_SVG("Starship/Common/ViewportScalabilityReset_16", Icon16x16));
 		Set("Icons.EllipsisVerticalNarrow",
@@ -714,7 +720,8 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 	Set( "GenericPause", new IMAGE_BRUSH( "Icons/generic_pause_16x", Icon16x16 ) );
 	Set( "GenericStop", new IMAGE_BRUSH( "Icons/generic_stop_16x", Icon16x16 ) );
 
-	Set( "SoftwareCursor_Grab", new IMAGE_BRUSH( "Icons/cursor_grab", Icon24x24 ) );
+	Set( "SoftwareCursor_Hand", new IMAGE_BRUSH_SVG( "Icons/HandOpen_24", Icon24x24 ) );
+	Set( "SoftwareCursor_Grab", new IMAGE_BRUSH_SVG( "Icons/HandGrab_24", Icon24x24 ) );
 	Set( "SoftwareCursor_CardinalCross", new IMAGE_BRUSH( "Icons/cursor_cardinal_cross", Icon24x24 ) );
 	Set( "SoftwareCursor_UpDown", new IMAGE_BRUSH( "Icons/cursor_updown", Icon16x20 ) );
 
@@ -865,8 +872,6 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 			.SetActiveHoveredBrush(FSlateNoResource())
 			.SetInactiveHoveredBrush(FSlateNoResource())
 			);
-	
-		Set("ListView.PinnedItemShadow", new IMAGE_BRUSH("Starship/ListView/PinnedItemShadow", FVector2f(16.f, 8.f)));
 	}
 	
 	// Spinboxes
@@ -1164,7 +1169,9 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 	// Editor Diagnostics
 	{
 		Set("EditorPerformance.Report.Panel", new IMAGE_BRUSH_SVG("Starship/Common/Diagnostics_16", Icon16x16));
-		Set("EditorPerformance.Report.Warning", new CORE_IMAGE_BRUSH_SVG("Starship/Common/alert-triangle", Icon16x16, EStyleColor::Warning));
+		Set("EditorPerformance.Report.Minor", new CORE_IMAGE_BRUSH_SVG("Starship/Common/alert-triangle", Icon16x16, EStyleColor::Warning));
+		Set("EditorPerformance.Report.Major", new CORE_IMAGE_BRUSH_SVG("Starship/Common/alert-triangle", Icon16x16, EStyleColor::AccentOrange));
+		Set("EditorPerformance.Report.Critical", new CORE_IMAGE_BRUSH_SVG("Starship/Common/alert-triangle", Icon16x16, EStyleColor::Error));
 
 		Set("EditorDiagnostics.StatusBar.Icon", new IMAGE_BRUSH_SVG("Starship/Common/Diagnostics_16", Icon16x16));
 		Set("EditorDiagnostics.StatusBar.BadgeBG", new IMAGE_BRUSH_SVG("Starship/Common/DiagnosticsBadgeBG_16", Icon16x16));
@@ -1172,6 +1179,20 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 
 		Set("EditorDiagnostics.SetShowActivityMonitor", new IMAGE_BRUSH_SVG("Starship/Common/Scalability_16", Icon20x20));
 		Set("EditorDiagnostics.SetShowStalls", new IMAGE_BRUSH_SVG("Starship/Common/Stall", Icon20x20));
+		Set("EditorDiagnostics.SetShowCrashes", new IMAGE_BRUSH_SVG("Starship/Common/Debug", Icon20x20));
+
+		Set("EditorDiagnostics.StatusBarButton", GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton"));
+
+		FButtonStyle StatusBarButtonAlert = GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton");
+		StatusBarButtonAlert
+					   .SetNormal(FSlateColorBrush(FStyleColors::Error))
+					   .SetNormalForeground(FStyleColors::ForegroundInverted)
+					   .SetHovered(FSlateColorBrush(FStyleColors::Error))
+					   .SetHoveredForeground(FStyleColors::ForegroundHover)
+					   .SetPressed(FSlateColorBrush(FStyleColors::Error))
+					   .SetPressedForeground(FStyleColors::ForegroundHover);
+
+		Set("EditorDiagnostics.StatusBarButtonAlert", StatusBarButtonAlert);
 	}
 
 	// Scene Outliner
@@ -1383,11 +1404,14 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 	// Editor preferences
 	{
 		Set("EditorPreferences.TabIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Preferences", Icon16x16));
+		Set("SystemWideCommands.OpenEditorPreferences", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Preferences", Icon16x16));
+		Set("SystemWideCommands.OpenKeyboardShortcuts", new IMAGE_BRUSH_SVG("Starship/Common/ViewportControls", Icon16x16));
 	}
 
 	// Project settings
 	{
 		Set("ProjectSettings.TabIcon", new IMAGE_BRUSH_SVG("Starship/Common/ProjectSettings", Icon16x16));
+		Set("SystemWideCommands.OpenProjectSettings", new IMAGE_BRUSH_SVG("Starship/Common/ProjectSettings", Icon16x16));
 	}
 
 	// Main frame
@@ -1694,6 +1718,35 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 		Set( "HardwareTargeting.ScalableQuality", new IMAGE_BRUSH( "/Icons/HardwareTargeting/ScalableQuality", Icon64x64) );
 		Set( "HardwareTargeting.GraphicsUnspecified", new IMAGE_BRUSH( "/Icons/HardwareTargeting/GraphicsUnspecified", Icon64x64) );
 	}
+	
+	// SettingsEditor
+	{
+		Set( "SettingsEditor.ListBorder", new FSlateRoundedBoxBrush(FStyleColors::Recessed, 4.0f) );
+
+		constexpr float PaddingAmount = 2.0f;
+		constexpr float ExtraTopPadding = 12.f;
+		constexpr float ExtraBottomPadding = 8.f;
+		constexpr float AllPluginsExtraTopPadding = 9.f;
+		constexpr float AllPluginsExtraBottomPadding = 7.f;
+
+		Set( "CategoryTreeItem.PaddingAmount", PaddingAmount);
+		Set( "CategoryTreeItem.Root.BackgroundBrush", new FSlateNoResource );
+		Set( "CategoryTreeItem.Root.BackgroundPadding", FMargin(PaddingAmount, PaddingAmount + ExtraTopPadding, PaddingAmount, PaddingAmount + ExtraBottomPadding) );
+		Set( "CategoryTreeItem.Root.AllBackgroundPadding", FMargin(PaddingAmount, PaddingAmount + AllPluginsExtraTopPadding, PaddingAmount, PaddingAmount + AllPluginsExtraBottomPadding) );
+
+		const FTextBlockStyle ButtonStyleText = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("PrimaryButtonText");
+		FTextBlockStyle Text = FTextBlockStyle(ButtonStyleText);
+		Text.ColorAndOpacity = FStyleColors::Foreground;
+		Text.TransformPolicy = ETextTransformPolicy::ToUpper;
+		Set( "CategoryTreeItem.Root.Text", Text );
+		Set( "CategoryTreeItem.BackgroundBrush", new FSlateNoResource );
+		Set( "CategoryTreeItem.BackgroundPadding", FMargin(PaddingAmount) );
+
+		const FTextBlockStyle NormalStyleText = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
+		FTextBlockStyle CategoryText = FTextBlockStyle(NormalStyleText);
+		CategoryText.ColorAndOpacity = FStyleColors::Foreground;
+		Set( "CategoryTreeItem.Text", CategoryText );
+	}
 
 #endif // WITH_EDITOR
 
@@ -1806,48 +1859,6 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 		
 	}
 
-{
-		FToolBarStyle FVerticalToolBarStyle = FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
-
-		FTextBlockStyle FVerticalToolBarLabelStyle = FTextBlockStyle(GetParentStyle()->GetWidgetStyle<FTextBlockStyle>("SmallText"));
-		FVerticalToolBarLabelStyle.SetOverflowPolicy(ETextOverflowPolicy::Ellipsis);
-		
-		FVerticalToolBarStyle.SetLabelStyle(FVerticalToolBarLabelStyle);
-		FVerticalToolBarStyle.SetLabelPadding(FMargin(4.0f, 2.0f, 4.0f, 4.0f));
-		FVerticalToolBarStyle.SetButtonContentMaxWidth( 64.0f );
-		FVerticalToolBarStyle.SetButtonContentFillWidth( 1.0f );
-
-		FVerticalToolBarStyle.SetButtonPadding(       FMargin(0.0f, 0.0f, 0.0f, 0.0f));
-		//not this
-		FVerticalToolBarStyle.SetCheckBoxPadding(     FMargin(0.0f, 0.0f));
-		FVerticalToolBarStyle.SetComboButtonPadding(  FMargin(0.0f, 0.0f));
-		FVerticalToolBarStyle.SetIndentedBlockPadding(FMargin(0.0f, 0.0f));	
-		FVerticalToolBarStyle.SetBackgroundPadding(   FMargin(6.0f, 4.0f));
-		FVerticalToolBarStyle.ButtonStyle.SetNormalPadding(FMargin(12.0f, 6.0f));
-		FVerticalToolBarStyle.ButtonStyle.SetPressedPadding(FMargin(12.0f, 6.0f));
-		FVerticalToolBarStyle.SetIconPadding(FMargin(8.0f, 8.0f));
-		FVerticalToolBarStyle.SetIconPaddingWithVisibleLabel(FMargin(8.0f, 8.0f, 8.0f, 2.0f));
- 
-		FVerticalToolBarStyle.WrapButtonStyle.SetExpandBrush(CORE_IMAGE_BRUSH_SVG("Starship/Common/ellipsis-horizontal-narrow", Icon16x16));
-		FCheckBoxStyle CheckBoxStyle = FCheckBoxStyle(FVerticalToolBarStyle.ToggleButton)
-			.SetCheckedImage(FSlateRoundedBoxBrush(FStyleColors::Primary, 4.f, FLinearColor(0.f, 0.f, 0.f, .8f), 0.5f))
-			.SetCheckedHoveredImage(FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, 4.f, FLinearColor(0.f, 0.f, 0.f, .8f), 0.5f))
-			.SetCheckedPressedImage(FSlateRoundedBoxBrush(FStyleColors::PrimaryPress, 4.f, FLinearColor(0.f, 0.f, 0.f, .8f), 0.5f))
-			.SetForegroundColor(FStyleColors::Foreground)
-			.SetPressedForegroundColor(FStyleColors::ForegroundHover)
-			.SetHoveredForegroundColor(FStyleColors::ForegroundHover)
-			.SetCheckedForegroundColor(FStyleColors::ForegroundHover)
-			.SetCheckedPressedForegroundColor(FStyleColors::ForegroundHover)
-			.SetCheckedHoveredForegroundColor(FStyleColors::ForegroundHover)
-			.SetPadding(0.f);
-
-		Set("FVerticalToolBar.ToggleButton", CheckBoxStyle);
-
-		FVerticalToolBarStyle.SetButtonPadding(FMargin(0.0f, 4.0f));
-		FVerticalToolBarStyle.SetToggleButtonStyle(CheckBoxStyle);
-		FVerticalToolBarStyle.SetSeparatorPadding(FMargin(-5.0f, 4.0f));
-		Set("FVerticalToolBar", FVerticalToolBarStyle);
-	}
 
 	{
 		// FCategoryDrivenContentBuilder vertical toolbar style
@@ -2362,6 +2373,19 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 		Set("Sequencer.AnimationOutliner.ItalicFont", DEFAULT_FONT("Italic", 10));
 
 		Set("Sequencer.Outliner.Indicators.TimeWarp", new IMAGE_BRUSH_SVG("Starship/Sequencer/TimeWarp_12", Icon12x12));
+		
+		FCheckBoxStyle BaseCheckBoxStyle = FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox");
+		Set("Sequencer.LinkedFilterToggleButton", BaseCheckBoxStyle
+			.SetUncheckedImage(FSlateRoundedBoxBrush(FStyleColors::Transparent, 4.0f))
+			.SetUncheckedHoveredImage(FSlateRoundedBoxBrush(FStyleColors::Hover, 4.0f))
+			.SetUncheckedPressedImage(FSlateRoundedBoxBrush(FStyleColors::Hover, 4.0f))
+			.SetCheckedImage(FSlateRoundedBoxBrush(FStyleColors::Primary, 4.0f))
+			.SetCheckedHoveredImage(FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, 4.0f))
+			.SetCheckedPressedImage(FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, 4.0f))
+			.SetPadding(FMargin(2, 2))
+		);
+		Set("Sequencer.LinkedFiltering.LinkedIcon", new IMAGE_BRUSH_SVG("Starship/Sequencer/FilteringLinked_16", Icon16x16));
+		Set("Sequencer.LinkedFiltering.InstancedIcon", new IMAGE_BRUSH_SVG("Starship/Sequencer/FilteringInstanced_16", Icon16x16));
 
 		Set("Sequencer.ShotFilter", new IMAGE_BRUSH("Sequencer/FilteredArea", FVector2f(74.f, 74.f), FLinearColor::White, ESlateBrushTileType::Both));
 		Set("Sequencer.KeyMark", new IMAGE_BRUSH("Sequencer/KeyMark", FVector2f(3.f, 21.f), FLinearColor::White, ESlateBrushTileType::NoTile));
@@ -2397,6 +2421,9 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 		Set("Sequencer.SpawnableDynamicBindingIconOverlay", new IMAGE_BRUSH(TEXT("Sequencer/SpawnableDynamicBindingIconOverlay"), Icon16x16));
 		Set("Sequencer.LockSequence", new IMAGE_BRUSH("Sequencer/Main_Icons/Icon_Sequencer_Locked_16x", Icon16x16));
 		Set("Sequencer.UnlockSequence", new IMAGE_BRUSH("Sequencer/Main_Icons/Icon_Sequencer_Unlocked_16x", Icon16x16));
+
+		Set("Sequencer.Bake", new IMAGE_BRUSH_SVG(TEXT("Sequencer/Bake_14"), Icon14x14));
+		Set("Sequencer.Weight", new IMAGE_BRUSH_SVG(TEXT("Sequencer/Weight_14"), Icon14x14));
 
 		Set("Sequencer.Actions", new IMAGE_BRUSH_SVG("Starship/Sequencer/Actions", Icon20x20));
 		Set("Sequencer.PlaybackOptions", new IMAGE_BRUSH_SVG("Starship/Sequencer/PlaybackOptions", Icon20x20));
@@ -2508,6 +2535,33 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 		Set("Sequencer.TrackIsolate", new IMAGE_BRUSH_SVG("Sequencer/TrackIsolate", Icon16x16));
 		Set("Sequencer.TrackHide", new IMAGE_BRUSH_SVG("Sequencer/TrackHide", Icon16x16));
 		Set("Sequencer.TrackShow", new IMAGE_BRUSH_SVG("Sequencer/TrackShow", Icon16x16));
+
+		constexpr float CommonPadding = 3;
+		Set("Sequencer.FilterAreaMargin", FMargin(2 * CommonPadding, CommonPadding));
+
+		Set("Sequencer.KeyTransform.TranslateLeft", new IMAGE_BRUSH_SVG("Sequencer/MoveKeysLeft_20", Icon20x20));
+		Set("Sequencer.KeyTransform.TranslateRight", new IMAGE_BRUSH_SVG("Sequencer/MoveKeysRight_20", Icon20x20));
+		Set("Sequencer.KeyTransform.ScaleMultiply", new IMAGE_BRUSH_SVG("Sequencer/MultiplySolid_20", Icon20x20));
+		Set("Sequencer.KeyTransform.ScaleDivide", new IMAGE_BRUSH_SVG("Sequencer/DivideSolid_20", Icon20x20));
+
+		Set("Sequencer.SimpleView.ToggleToSimpleView", new IMAGE_BRUSH_SVG("Sequencer/PanelTopOpen", Icon20x20));
+		Set("Sequencer.SimpleView.ToggleToFullView", new IMAGE_BRUSH_SVG("Sequencer/PanelBottomOpen", Icon20x20));
+
+		Set("Sequencer.SimpleView.KeyDisplay.SelectedAndPinned", new IMAGE_BRUSH_SVG("Sequencer/SelectedAndPinned", Icon20x20));
+		Set("Sequencer.SimpleView.KeyDisplay.Selected", new IMAGE_BRUSH("Icons/GeneralTools/Select_40x", Icon20x20));
+		{
+			FSlateBrush KeyDisplayAllBrush = *GetBrush("GenericCommands.SelectAll");
+			KeyDisplayAllBrush.SetImageSize(Icon20x20);
+			Set("Sequencer.SimpleView.KeyDisplay.All", new FSlateBrush(KeyDisplayAllBrush));
+		}
+
+		Set("Sequencer.SimpleView.DragHandleLeft", new IMAGE_BRUSH_SVG("Sequencer/DragHandleLeft_12", Icon12x12));
+		Set("Sequencer.SimpleView.DragHandleRight", new IMAGE_BRUSH_SVG("Sequencer/DragHandleRight_12", Icon12x12));
+		Set("Sequencer.SimpleView.DragHandleBoth", new IMAGE_BRUSH_SVG("Sequencer/DragHandleBoth_16", Icon16x16));
+
+		Set("Sequencer.SimpleView.FrameAllKeys", new IMAGE_BRUSH_SVG("Sequencer/FrameAllKeys_16", Icon16x16));
+		Set("Sequencer.SimpleView.ResetViewRange", new IMAGE_BRUSH_SVG("Sequencer/ResetViewRange_16", Icon16x16));
+		Set("Sequencer.SimpleView.GoToFrame", new IMAGE_BRUSH_SVG("Sequencer/GoToFrame_16", Icon16x16));
 	}
 
 
@@ -2547,412 +2601,452 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 
 void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 {
-	// New viewport toolbar.
+	SetupNewViewportToolbarStyles();
+	SetupOldViewportToolbarStyles();
+	SetupLegacyViewportToolbarStyles();
+
+	// Viewport actor preview's pin/unpin and attach/detach buttons
 	{
-		const FSlateRoundedBoxBrush TransparentBrush(FStyleColors::Transparent, 0.f, FStyleColors::Transparent, 0.f);
+		Set("ViewportActorPreview.Pinned", new IMAGE_BRUSH("Common/PushPin_Down", Icon16x16));
+		Set("ViewportActorPreview.Unpinned", new IMAGE_BRUSH("Common/PushPin_Up", Icon16x16));
+		Set("VRViewportActorPreview.Pinned", new IMAGE_BRUSH("Common/PushPin_Down_VR", Icon64x64));
+		Set("VRViewportActorPreview.Unpinned", new IMAGE_BRUSH("Common/PushPin_Up_VR", Icon64x64));
+		Set("VRViewportActorPreview.Attached", new IMAGE_BRUSH("Common/ScreenAttach_VR", Icon64x64));
+		Set("VRViewportActorPreview.Detached", new IMAGE_BRUSH("Common/ScreenDetach_VR", Icon64x64));
+	}
+}
+
+void FStarshipEditorStyle::FStyle::SetupNewViewportToolbarStyles()
+{
+	FSlateColor ToolbarBackgroundColor = FStyleColors::Dropdown;
+	const FSlateRoundedBoxBrush BackgroundBrush(ToolbarBackgroundColor, 5.f, ToolbarBackgroundColor, 1.0f);
+	const FSlateRoundedBoxBrush BackgroundBrushStart(ToolbarBackgroundColor, FVector4(5.f, 0.f, 0.f, 5.f), ToolbarBackgroundColor, 1.0f);
+	const FSlateRoundedBoxBrush BackgroundBrushMiddle(ToolbarBackgroundColor, FVector4(0.f, 0.f, 0.f, 0.f), ToolbarBackgroundColor, 1.0f);
+	const FSlateRoundedBoxBrush BackgroundBrushEnd(ToolbarBackgroundColor, FVector4(0.f, 5.f, 5.f, 0.f), ToolbarBackgroundColor, 1.0f);
+
+	FSlateColor ToolbarHoveredColor = FStyleColors::Hover;
+	const FSlateRoundedBoxBrush HoveredButtonBrush(ToolbarHoveredColor, 5.f, ToolbarHoveredColor, 1.0f);
+	const FSlateRoundedBoxBrush HoveredButtonBrushStart(ToolbarHoveredColor, FVector4(5.f, 0.f, 0.f, 5.f), ToolbarHoveredColor, 1.0f);
+	const FSlateRoundedBoxBrush HoveredButtonBrushMiddle(ToolbarHoveredColor, FVector4(0.f, 0.f, 0.f, 0.f), ToolbarHoveredColor, 1.0f);
+	const FSlateRoundedBoxBrush HoveredButtonBrushEnd(ToolbarHoveredColor, FVector4(0.f, 5.f, 5.f, 0.f), ToolbarHoveredColor, 1.0f);
+
+	FSlateColor ToolbarPressedColor = FStyleColors::Header;
+	const FSlateRoundedBoxBrush PressedButtonBrush(ToolbarPressedColor, 5.f, ToolbarPressedColor, 1.0f);
+	const FSlateRoundedBoxBrush PressedButtonBrushStart(ToolbarPressedColor, FVector4(5.f, 0.f, 0.f, 5.f), ToolbarPressedColor, 1.0f);
+	const FSlateRoundedBoxBrush PressedButtonBrushMiddle(ToolbarPressedColor, FVector4(0.f, 0.f, 0.f, 0.f), ToolbarPressedColor, 1.0f);
+	const FSlateRoundedBoxBrush PressedButtonBrushEnd(ToolbarPressedColor, FVector4(0.f, 5.f, 5.f, 0.f), ToolbarPressedColor, 1.0f);
+
+	FButtonStyle ButtonStyle;
+	{
+		ButtonStyle.SetNormal(BackgroundBrush)
+			.SetHovered(HoveredButtonBrush)
+			.SetPressed(PressedButtonBrush)
+			.SetNormalForeground(FStyleColors::ForegroundHeader)
+			.SetHoveredForeground(FStyleColors::ForegroundHover)
+			.SetPressedForeground(FStyleColors::ForegroundHover)
+			.SetDisabledForeground(FStyleColors::Hover2)
+			.SetNormalPadding(FMargin(6.0f, 4.0f))
+			.SetPressedPadding(FMargin(6.0f, 4.0f));
+	}
 	
-		FSlateColor ToolbarBackgroundColor = FStyleColors::Dropdown;
-		const FSlateRoundedBoxBrush BackgroundBrush(ToolbarBackgroundColor, 5.f, ToolbarBackgroundColor, 1.0f);
-		const FSlateRoundedBoxBrush BackgroundBrushStart(ToolbarBackgroundColor, FVector4(5.f, 0.f, 0.f, 5.f), ToolbarBackgroundColor, 1.0f);
-		const FSlateRoundedBoxBrush BackgroundBrushMiddle(ToolbarBackgroundColor, FVector4(0.f, 0.f, 0.f, 0.f), ToolbarBackgroundColor, 1.0f);
-		const FSlateRoundedBoxBrush BackgroundBrushEnd(ToolbarBackgroundColor, FVector4(0.f, 5.f, 5.f, 0.f), ToolbarBackgroundColor, 1.0f);
+	FButtonStyle ButtonStyleStart = FButtonStyle(ButtonStyle)
+		.SetNormal(BackgroundBrushStart)
+		.SetHovered(HoveredButtonBrushStart)
+		.SetPressed(PressedButtonBrushStart);
+	
+	FButtonStyle ButtonStyleMiddle = FButtonStyle(ButtonStyle)
+		.SetNormal(BackgroundBrushMiddle)
+		.SetHovered(HoveredButtonBrushMiddle)
+		.SetPressed(PressedButtonBrushMiddle);
+	
+	FButtonStyle ButtonStyleEnd = FButtonStyle(ButtonStyle)
+		.SetNormal(BackgroundBrushEnd)
+		.SetHovered(HoveredButtonBrushEnd)
+		.SetPressed(PressedButtonBrushEnd);
+	
 
-		FSlateColor ToolbarHoveredColor = FStyleColors::Hover;
-		const FSlateRoundedBoxBrush HoveredButtonBrush(ToolbarHoveredColor, 5.f, ToolbarHoveredColor, 1.0f);
-		const FSlateRoundedBoxBrush HoveredButtonBrushStart(ToolbarHoveredColor, FVector4(5.f, 0.f, 0.f, 5.f), ToolbarHoveredColor, 1.0f);
-		const FSlateRoundedBoxBrush HoveredButtonBrushMiddle(ToolbarHoveredColor, FVector4(0.f, 0.f, 0.f, 0.f), ToolbarHoveredColor, 1.0f);
-		const FSlateRoundedBoxBrush HoveredButtonBrushEnd(ToolbarHoveredColor, FVector4(0.f, 5.f, 5.f, 0.f), ToolbarHoveredColor, 1.0f);
+	const FToolBarStyle SlimToolBarStyle =
+		FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
 
-		FSlateColor ToolbarPressedColor = FStyleColors::Header;
-		const FSlateRoundedBoxBrush PressedButtonBrush(ToolbarPressedColor, 5.f, ToolbarPressedColor, 1.0f);
-		const FSlateRoundedBoxBrush PressedButtonBrushStart(ToolbarPressedColor, FVector4(5.f, 0.f, 0.f, 5.f), ToolbarPressedColor, 1.0f);
-		const FSlateRoundedBoxBrush PressedButtonBrushMiddle(ToolbarPressedColor, FVector4(0.f, 0.f, 0.f, 0.f), ToolbarPressedColor, 1.0f);
-		const FSlateRoundedBoxBrush PressedButtonBrushEnd(ToolbarPressedColor, FVector4(0.f, 5.f, 5.f, 0.f), ToolbarPressedColor, 1.0f);
+	FCheckBoxStyle ToggleButtonStyle = FCheckBoxStyle(SlimToolBarStyle.ToggleButton)
+		.SetCheckedImage(BackgroundBrush)
+		.SetUncheckedImage(BackgroundBrush)
+		.SetCheckedHoveredImage(HoveredButtonBrush)
+		.SetCheckedPressedImage(PressedButtonBrush)
+		.SetUncheckedPressedImage(PressedButtonBrush)
+		.SetCheckedForegroundColor(FStyleColors::AccentBlue)
+		.SetCheckedHoveredForegroundColor(FStyleColors::AccentBlue)
+		.SetCheckedPressedForegroundColor(FStyleColors::AccentBlue)
+		.SetPadding(FMargin(6.0f, 4.0f));
+	
+	FCheckBoxStyle ToggleButtonStyleStart = FCheckBoxStyle(ToggleButtonStyle)
+		.SetCheckedImage(BackgroundBrushStart)
+		.SetCheckedHoveredImage(HoveredButtonBrushStart)
+		.SetCheckedPressedImage(PressedButtonBrushStart)
+		.SetUncheckedImage(BackgroundBrushStart)
+		.SetUncheckedHoveredImage(HoveredButtonBrushStart)
+		.SetUncheckedPressedImage(PressedButtonBrushStart);
+	
+	FCheckBoxStyle ToggleButtonStyleMiddle = FCheckBoxStyle(ToggleButtonStyle)
+		.SetCheckedImage(BackgroundBrushMiddle)
+		.SetCheckedHoveredImage(HoveredButtonBrushMiddle)
+		.SetCheckedPressedImage(PressedButtonBrushMiddle)
+		.SetUncheckedImage(BackgroundBrushMiddle)
+		.SetUncheckedHoveredImage(HoveredButtonBrushMiddle)
+		.SetUncheckedPressedImage(PressedButtonBrushMiddle);
+	
+	FCheckBoxStyle ToggleButtonStyleEnd = FCheckBoxStyle(ToggleButtonStyle)
+		.SetCheckedImage(BackgroundBrushEnd)
+		.SetCheckedHoveredImage(HoveredButtonBrushEnd)
+		.SetCheckedPressedImage(PressedButtonBrushEnd)
+		.SetUncheckedImage(BackgroundBrushEnd)
+		.SetUncheckedHoveredImage(HoveredButtonBrushEnd)
+		.SetUncheckedPressedImage(PressedButtonBrushEnd);
 
-		FButtonStyle ButtonStyle;
-		{
-			ButtonStyle.SetNormal(BackgroundBrush)
-				.SetHovered(HoveredButtonBrush)
-				.SetPressed(PressedButtonBrush)
-				.SetNormalForeground(FStyleColors::ForegroundHeader)
-				.SetHoveredForeground(FStyleColors::ForegroundHover)
-				.SetPressedForeground(FStyleColors::ForegroundHover)
-				.SetDisabledForeground(FStyleColors::Hover2)
-				.SetNormalPadding(FMargin(6.0f, 4.0f))
-				.SetPressedPadding(FMargin(6.0f, 4.0f));
-		}
-		
-		FButtonStyle ButtonStyleStart = FButtonStyle(ButtonStyle)
-			.SetNormal(BackgroundBrushStart)
-			.SetHovered(HoveredButtonBrushStart)
-			.SetPressed(PressedButtonBrushStart);
-		
-		FButtonStyle ButtonStyleMiddle = FButtonStyle(ButtonStyle)
-			.SetNormal(BackgroundBrushMiddle)
-			.SetHovered(HoveredButtonBrushMiddle)
-			.SetPressed(PressedButtonBrushMiddle);
-		
-		FButtonStyle ButtonStyleEnd = FButtonStyle(ButtonStyle)
-			.SetNormal(BackgroundBrushEnd)
-			.SetHovered(HoveredButtonBrushEnd)
-			.SetPressed(PressedButtonBrushEnd);
-		
+	FComboButtonStyle ComboButtonStyle = SlimToolBarStyle.ComboButtonStyle;
+	{
+		FButtonStyle InnerButtonStyle = FButtonStyle(ButtonStyle).SetNormalPadding(0.f).SetPressedPadding(0.f);
 
-		const FToolBarStyle SlimToolBarStyle =
-			FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
-
-		FCheckBoxStyle ToggleButtonStyle = FCheckBoxStyle(SlimToolBarStyle.ToggleButton)
-			.SetCheckedImage(BackgroundBrush)
-			.SetUncheckedImage(BackgroundBrush)
-			.SetCheckedHoveredImage(HoveredButtonBrush)
-			.SetCheckedPressedImage(PressedButtonBrush)
-			.SetUncheckedPressedImage(PressedButtonBrush)
-			.SetCheckedForegroundColor(FStyleColors::AccentBlue)
-			.SetCheckedHoveredForegroundColor(FStyleColors::AccentBlue)
-			.SetCheckedPressedForegroundColor(FStyleColors::AccentBlue)
-			.SetPadding(FMargin(6.0f, 4.0f));
-		
-		FCheckBoxStyle ToggleButtonStyleStart = FCheckBoxStyle(ToggleButtonStyle)
-			.SetCheckedImage(BackgroundBrushStart)
-			.SetCheckedHoveredImage(HoveredButtonBrushStart)
-			.SetCheckedPressedImage(PressedButtonBrushStart)
-			.SetUncheckedImage(BackgroundBrushStart)
-			.SetUncheckedHoveredImage(HoveredButtonBrushStart)
-			.SetUncheckedPressedImage(PressedButtonBrushStart);
-		
-		FCheckBoxStyle ToggleButtonStyleMiddle = FCheckBoxStyle(ToggleButtonStyle)
-			.SetCheckedImage(BackgroundBrushMiddle)
-			.SetCheckedHoveredImage(HoveredButtonBrushMiddle)
-			.SetCheckedPressedImage(PressedButtonBrushMiddle)
-			.SetUncheckedImage(BackgroundBrushMiddle)
-			.SetUncheckedHoveredImage(HoveredButtonBrushMiddle)
-			.SetUncheckedPressedImage(PressedButtonBrushMiddle);
-		
-		FCheckBoxStyle ToggleButtonStyleEnd = FCheckBoxStyle(ToggleButtonStyle)
-			.SetCheckedImage(BackgroundBrushEnd)
-			.SetCheckedHoveredImage(HoveredButtonBrushEnd)
-			.SetCheckedPressedImage(PressedButtonBrushEnd)
-			.SetUncheckedImage(BackgroundBrushEnd)
-			.SetUncheckedHoveredImage(HoveredButtonBrushEnd)
-			.SetUncheckedPressedImage(PressedButtonBrushEnd);
-
-		FComboButtonStyle ComboButtonStyle = SlimToolBarStyle.ComboButtonStyle;
-		{
-			FButtonStyle InnerButtonStyle = FButtonStyle(ButtonStyle).SetNormalPadding(0.f).SetPressedPadding(0.f);
-
-			ComboButtonStyle
-				.SetButtonStyle(InnerButtonStyle)
-				.SetDownArrowImage(IMAGE_BRUSH_SVG("Starship/EditorViewport/small-chevron-down", FVector2f(6.f, 6.f)))
-				.SetDownArrowPadding(FMargin(4.0f, 0.f, 0.f, 0.f));
-		}
-		
-		FComboButtonStyle WrapButtonComboStyle = FComboButtonStyle(ComboButtonStyle)
-			.SetButtonStyle(FButtonStyle()
-				.SetNormal(FSlateColorBrush(FStyleColors::Dropdown))
-				.SetHovered(FSlateColorBrush(FStyleColors::Hover))
-				.SetPressed(FSlateColorBrush(FStyleColors::Header))
-				.SetNormalForeground(FStyleColors::Foreground)
-				.SetHoveredForeground(FStyleColors::ForegroundHover)
-				.SetPressedForeground(FStyleColors::ForegroundHover)
-				.SetDisabledForeground(FStyleColors::Hover2)
-				.SetNormalPadding(FMargin(6.0f, 4.0f))
-				.SetPressedPadding(FMargin(6.0f, 4.0f))
-			);
-
-		FToolBarStyle ViewportToolbarStyle = SlimToolBarStyle;
-		{
-			FSlateBrush SeparatorBrush;
-			SeparatorBrush.DrawAs = ESlateBrushDrawType::Box;
-			SeparatorBrush.TintColor = FStyleColors::Hover;
-
-			ViewportToolbarStyle.SetIconSize(Icon16x16)
-				.SetButtonStyle(ButtonStyle)
-				.SetToggleButtonStyle(ToggleButtonStyle)
-				.SetButtonPadding(FMargin(4.f, 0.f))
-				.SetComboButtonStyle(ComboButtonStyle)
-				.SetComboButtonPadding(FMargin(4.0f, 0.f))
-				.SetSeparatorBrush(SeparatorBrush)
-				.SetSeparatorThickness(1.0f)
-				.SetSeparatorPadding(FMargin(4.0f, 0.f))
-				.SetBackgroundPadding(FMargin(4.0f))
-				.SetWrapButtonStyle(
-					FWrapButtonStyle(SlimToolBarStyle.WrapButtonStyle)
-					.SetComboButtonStyle(WrapButtonComboStyle)
-					.SetWrapButtonIndex(-1)
-					.SetWrapButtonPadding(FMargin(4.f, -4.f, -4.f, -4.f))
-					.SetSeparatorBrush(SlimToolBarStyle.SeparatorBrush)
-					.SetSeparatorThickness(2.0f)
-				)
-				.SetRaisedChildrenRightPadding(16.0f);
-
-			Set("ViewportToolbar", ViewportToolbarStyle);
-			
-			Set("ViewportToolbar.Button.Start", ButtonStyleStart);
-			Set("ViewportToolbar.Button.Middle", ButtonStyleMiddle);
-			Set("ViewportToolbar.Button.End", ButtonStyleEnd);
-			
-			Set("ViewportToolbar.ToggleButton.Start", ToggleButtonStyleStart);
-			Set("ViewportToolbar.ToggleButton.Middle", ToggleButtonStyleMiddle);
-			Set("ViewportToolbar.ToggleButton.End", ToggleButtonStyleEnd);
-			
-			// Ensure split buttons don't have rounded corners on the inside
-			Set("ViewportToolbar.SplitToggleButton", ToggleButtonStyleStart);
-			FComboButtonStyle SplitComboButton = ViewportToolbarStyle.ComboButtonStyle;
-			SplitComboButton.ButtonStyle = ButtonStyleEnd;
-			Set("ViewportToolbar.SplitComboButton", SplitComboButton);
-		}
-
-		// Special styling for top-level raised buttons.
-		FToolBarStyle ViewportToolbarRaisedStyle = ViewportToolbarStyle;
-		{
-			const auto& ConvertButtonToRaised = [&TransparentBrush](const FButtonStyle& ButtonStyle)
-			{
-				return FButtonStyle(ButtonStyle)
-					.SetNormal(TransparentBrush)
-					.SetNormalForeground(FStyleColors::Foreground)
-					.SetNormalPadding(4.0f)
-					.SetPressedPadding(4.0f);
-			};
-		
-			FButtonStyle ButtonStyleRaised = ConvertButtonToRaised(ButtonStyle);
-			FButtonStyle ButtonStyleRaisedStart = ConvertButtonToRaised(ButtonStyleStart);
-			FButtonStyle ButtonStyleRaisedMiddle = ConvertButtonToRaised(ButtonStyleMiddle);
-			FButtonStyle ButtonStyleRaisedEnd = ConvertButtonToRaised(ButtonStyleEnd);
-			
-			const auto ConvertToggleButtonToRaised = [&TransparentBrush](const FCheckBoxStyle& ButtonStyle)
-			{
-				return FCheckBoxStyle(ButtonStyle)
-					.SetPadding(4.0f)
-					.SetForegroundColor(FStyleColors::Foreground)
-					.SetUncheckedImage(TransparentBrush)
-					.SetCheckedImage(TransparentBrush);
-			};
-			
-			FCheckBoxStyle ToggleButtonStyleRaised = ConvertToggleButtonToRaised(ToggleButtonStyle);
-			FCheckBoxStyle ToggleButtonStyleRaisedStart = ConvertToggleButtonToRaised(ToggleButtonStyleStart);
-			FCheckBoxStyle ToggleButtonStyleRaisedMiddle = ConvertToggleButtonToRaised(ToggleButtonStyleMiddle);
-			FCheckBoxStyle ToggleButtonStyleRaisedEnd = ConvertToggleButtonToRaised(ToggleButtonStyleEnd);
-
-			FComboButtonStyle ComboStyleRaised = FComboButtonStyle(ViewportToolbarStyle.ComboButtonStyle)
-				.SetDownArrowPadding(FMargin(2.0f, 0, 0, 0));
-
-			FComboButtonStyle SettingsComboStyleRaised = ViewportToolbarStyle.SettingsComboButton;
-			{
-				SettingsComboStyleRaised.ButtonStyle
-					.SetNormalPadding(FMargin(2.f, 0.f))
-					.SetPressedPadding(FMargin(2.f, 0.f))
-					.SetHovered(HoveredButtonBrush)
-					.SetHoveredForeground(FStyleColors::ForegroundHover);
-			}
-
-			ViewportToolbarRaisedStyle
-				.SetButtonStyle(ButtonStyleRaised)
-				.SetToggleButtonStyle(ToggleButtonStyleRaised)
-				.SetComboButtonStyle(ComboStyleRaised)
-				.SetBlockHovered(BackgroundBrush)
-				// The offset gap allows raised buttons to be 6px away from themselves & their top-level parents
-				.SetButtonPadding(FMargin(2.f, 0.f, 4.f, 0.f))
-				.SetComboButtonPadding(FMargin(2.f, 0.f, 4.f, 0.f))
-				.SetSettingsComboButtonStyle(SettingsComboStyleRaised);
-			
-			Set("ViewportToolbar.Raised", ViewportToolbarRaisedStyle);
-			
-			Set("ViewportToolbar.Raised.Button.Start", ButtonStyleRaisedStart);
-			Set("ViewportToolbar.Raised.Button.Middle", ButtonStyleRaisedMiddle);
-			Set("ViewportToolbar.Raised.Button.End", ButtonStyleRaisedEnd);
-			
-			Set("ViewportToolbar.Raised.ToggleButton.Start", ToggleButtonStyleRaisedStart);
-			Set("ViewportToolbar.Raised.ToggleButton.Middle", ToggleButtonStyleRaisedMiddle);
-			Set("ViewportToolbar.Raised.ToggleButton.End", ToggleButtonStyleRaisedEnd);
-			
-			// Ensure split buttons don't have rounded corners on the inside
-			Set("ViewportToolbar.Raised.SplitToggleButton", ToggleButtonStyleRaisedStart);
-			FComboButtonStyle SplitComboButton = ViewportToolbarRaisedStyle.ComboButtonStyle;
-			SplitComboButton.ButtonStyle = ButtonStyleRaisedEnd;
-			Set("ViewportToolbar.Raised.SplitComboButton", SplitComboButton);
-		}
-
-		// Special style for raised transform buttons
-		{
-			FToolBarStyle TransformToolsParent = FToolBarStyle(GetWidgetStyle<FToolBarStyle>("ViewportToolbar"))
-				// The raised children all have no padding, so the raised gap padding needs to be extended
-				// to make the sizing consistent.
-				// The design target is 24px from the last raised item to the next top-level item.
-				.SetRaisedChildrenRightPadding(20.f);
-		
-			FToolBarStyle RaisedTransformTools = FToolBarStyle(GetWidgetStyle<FToolBarStyle>("ViewportToolbar.Raised"))
-				.SetButtonPadding(0.f)
-				.SetComboButtonPadding(0.f);
-				
-			Set("ViewportToolbar.TransformTools", TransformToolsParent);
-			Set("ViewportToolbar.TransformTools.Raised", RaisedTransformTools);
-		}
-
-		// Special styling for warnings.
-		{
-			// Use normal styling for non-raised buttons.
-			Set("ViewportToolbarWarning", ViewportToolbarStyle);
-
-			{
-				FLinearColor WarningColor = FStyleColors::Warning.GetSpecifiedColor();
-				const FSlateRoundedBoxBrush WarningBrush(WarningColor, 5.0f, WarningColor, 1.0f);
-
-				FLinearColor WarningHoveredColor = FStyleColors::Warning.GetSpecifiedColor();
-				WarningHoveredColor.R = FMath::Min(1.0f, WarningHoveredColor.R * 1.5f);
-				WarningHoveredColor.G = FMath::Min(1.0f, WarningHoveredColor.G * 1.5f);
-				WarningHoveredColor.B = FMath::Min(1.0f, WarningHoveredColor.B * 1.5f);
-				const FSlateRoundedBoxBrush WarningHoveredBrush(WarningHoveredColor, 5.0f, WarningHoveredColor, 1.0f);
-
-				FLinearColor WarningPressedColor = FStyleColors::Warning.GetSpecifiedColor();
-				WarningPressedColor.A = .50f;
-				const FSlateRoundedBoxBrush WarningPressedBrush(WarningPressedColor, 5.0f, WarningPressedColor, 1.0f);
-
-				const FCheckBoxStyle ToggleButtonStyleRaisedWarning =
-					FCheckBoxStyle(ViewportToolbarRaisedStyle.ToggleButton)
-						.SetBackgroundImage(WarningBrush)
-						.SetBackgroundHoveredImage(WarningHoveredBrush)
-						.SetUncheckedImage(WarningBrush)
-						.SetUncheckedHoveredImage(WarningHoveredBrush)
-						.SetUncheckedPressedImage(WarningPressedBrush)
-						.SetCheckedImage(WarningBrush)
-						.SetCheckedHoveredImage(WarningHoveredBrush)
-						.SetCheckedPressedImage(WarningPressedBrush)
-						.SetForegroundColor(FStyleColors::ForegroundInverted)
-						.SetHoveredForegroundColor(FStyleColors::ForegroundInverted)
-						.SetUndeterminedForegroundColor(FStyleColors::ForegroundInverted)
-						.SetPressedForegroundColor(FStyleColors::ForegroundInverted);
-
-				const FButtonStyle ButtonStyleRaisedWarning = FButtonStyle(ViewportToolbarRaisedStyle.ButtonStyle)
-																  .SetHovered(WarningHoveredBrush)
-																  .SetPressed(WarningPressedBrush)
-																  .SetNormal(WarningBrush)
-																  .SetNormalForeground(FStyleColors::ForegroundInverted)
-																  .SetHoveredForeground(FStyleColors::ForegroundInverted)
-																  .SetPressedForeground(FStyleColors::ForegroundInverted);
-
-				const FToolBarStyle NewViewportToolbarTopLevelWarningRaisedStyle =
-					FToolBarStyle(ViewportToolbarRaisedStyle)
-						.SetToggleButtonStyle(ToggleButtonStyleRaisedWarning)
-						.SetButtonStyle(ButtonStyleRaisedWarning);
-
-				Set("ViewportToolbarWarning.Raised", NewViewportToolbarTopLevelWarningRaisedStyle);
-			}
-		}
-
-		// Special style for the "Viewport Sizing" submenu, with rounded corners on the left.
-		{
-			const FButtonStyle ViewportSizingButtonStyle =
-				FButtonStyle(ButtonStyleStart)
-					.SetNormalPadding(FMargin(0.f))
-					.SetPressedPadding(FMargin(0.f));
-
-			const FComboButtonStyle ViewportSizingComboButtonStyle =
-				FComboButtonStyle(ComboButtonStyle)
-					.SetDownArrowPadding(FMargin(5.f, 0.f, 5.f, 0.f))
-					.SetDownArrowImage(CORE_IMAGE_BRUSH_SVG("Starship/Common/ellipsis-vertical-narrow", FVector2f(6.f, 20.f)))
-					.SetButtonStyle(ViewportSizingButtonStyle);
-
-			const FToolBarStyle ViewportSizingStyle = FToolBarStyle(ViewportToolbarStyle)
-				.SetButtonStyle(ViewportSizingButtonStyle)
-				.SetComboButtonStyle(ViewportSizingComboButtonStyle)
-				.SetComboButtonPadding(FMargin(4.0f, 0, 1.0f, 0))
-				.SetSeparatorPadding(FMargin(0.f));
-
-			Set("ViewportToolbarViewportSizingSubmenu", ViewportSizingStyle);
-
-			// A raised button keeps the gray background here, with rounded corners on the right.
-			{
-				FCheckBoxStyle ToggleButtonStyleRaised = FCheckBoxStyle(ToggleButtonStyleEnd)
-					// The icon cannot be perfectly centered, so it needs a 1px shove to the right
-					// to match the design spec.
-					.SetPadding(FMargin(7.0f, 4.0f, 6.0f, 4.0f));
-					
-				const FToolBarStyle ViewportSizingRaisedStyle = FToolBarStyle(ViewportToolbarStyle)
-					.SetToggleButtonStyle(ToggleButtonStyleRaised)
-					.SetButtonPadding(FMargin(0.f, 0.f, 4.f, 0.f))
-					.SetComboButtonPadding(FMargin(2.0f, 0.f));
-
-				Set("ViewportToolbarViewportSizingSubmenu.Raised", ViewportSizingRaisedStyle);
-			}
-		}
-
-		// Viewport Toolbar Icons
-		{
-			Set("ViewportToolbar.CameraSpeed", new IMAGE_BRUSH_SVG("Starship/Common/CameraSpeed_16", Icon16x16));
-			Set("ViewportToolbar.EV100", new IMAGE_BRUSH_SVG("Starship/Common/EV100_16", Icon16x16));
-			Set("ViewportToolbar.ExactCameraView", new IMAGE_BRUSH_SVG("Starship/Common/ExactCameraView_16", Icon16x16));
-			Set("ViewportToolbar.Exposure", new IMAGE_BRUSH_SVG("Starship/Common/Exposure_16", Icon16x16));
-			Set("ViewportToolbar.FarViewPlane", new IMAGE_BRUSH_SVG("Starship/Common/FarViewPlane_16", Icon16x16));
-			Set("ViewportToolbar.FieldOfView", new IMAGE_BRUSH_SVG("Starship/Common/FieldOfView_16", Icon16x16));
-			Set("ViewportToolbar.GizmoScale", new IMAGE_BRUSH_SVG("Starship/Common/GizmoScale_16", Icon16x16));
-			Set("ViewportToolbar.NearViewPlane", new IMAGE_BRUSH_SVG("Starship/Common/NearViewPlane_16", Icon16x16));
-			Set("ViewportToolbar.PreviewSceneSettings", new IMAGE_BRUSH_SVG("Starship/AssetEditors/PreviewSceneSettings_16", Icon16x16));
-			Set("ViewportToolbar.SetShowGrid", new IMAGE_BRUSH_SVG("Starship/Common/Grid", Icon16x16));
-			Set("ViewportToolbar.Snap", new IMAGE_BRUSH_SVG("Starship/Common/Snap_16", Icon16x16));
-			Set("ViewportToolbar.SnapLocation", new IMAGE_BRUSH_SVG("Starship/Common/SnapLocation_16", Icon16x16));
-			Set("ViewportToolbar.SnapPlanar", new IMAGE_BRUSH_SVG("Starship/Common/SnapPlanar_16", Icon16x16));
-			Set("ViewportToolbar.SnapRotation", new IMAGE_BRUSH_SVG("Starship/Common/SnapRotation_16", Icon16x16));
-			Set("ViewportToolbar.SnapScale", new IMAGE_BRUSH_SVG("Starship/Common/SnapScale_16", Icon16x16));
-			Set("ViewportToolbar.SpeedScalar", new IMAGE_BRUSH_SVG("Starship/Common/SpeedScalar_16", Icon16x16));
-			Set("ViewportToolbar.SurfaceSnap", new IMAGE_BRUSH_SVG("Starship/Common/SurfaceSnap_16", Icon16x16));
-			Set("ViewportToolbar.SurfaceSnapRotateToNormal", new IMAGE_BRUSH_SVG("Starship/Common/SurfaceSnapRotateToNormal_16", Icon16x16));
-			Set("ViewportToolbar.TransformRotate", new IMAGE_BRUSH_SVG("Starship/Common/TransformRotate_16", Icon16x16));
-			Set("ViewportToolbar.TransformScale", new IMAGE_BRUSH_SVG("Starship/Common/TransformScale_16", Icon16x16));
-			Set("ViewportToolbar.TransformSelect", new IMAGE_BRUSH_SVG("Starship/Common/TransformSelect_16", Icon16x16));
-			Set("ViewportToolbar.TransformTranslate", new IMAGE_BRUSH_SVG("Starship/Common/TransformMove_16", Icon16x16));
-			Set("ViewportToolbar.VPCamera", new IMAGE_BRUSH_SVG("Starship/Common/VPCamera_16", Icon16x16));
-			Set("ViewportToolbar.VPCineCamera", new IMAGE_BRUSH_SVG("Starship/Common/VPCineCamera_16", Icon16x16));
-		}
+		ComboButtonStyle
+			.SetButtonStyle(InnerButtonStyle)
+			.SetDownArrowImage(IMAGE_BRUSH_SVG("Starship/EditorViewport/small-chevron-down", FVector2f(6.f, 6.f)))
+			.SetDownArrowPadding(FMargin(4.0f, 0.f, 0.f, 0.f));
 	}
 
-	// Old viewport toolbar.
+	FToolBarStyle ViewportToolbarStyle = SlimToolBarStyle;
 	{
-		FToolBarStyle ViewportToolbarStyle = FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
-
-		FMargin ViewportMarginLeft(6.f, 4.f, 3.f, 4.f);
-		FMargin ViewportMarginCenter(6.f, 4.f, 3.f, 4.f);
-		FMargin ViewportMarginRight(4.f, 4.f, 5.f, 4.f);
-
-		const FCheckBoxStyle ViewportToggleButton = FCheckBoxStyle()
-			.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
-			.SetCheckedImage(FSlateNoResource())
-			.SetCheckedHoveredImage(FSlateNoResource())
-			.SetCheckedPressedImage(FSlateNoResource())
-			.SetUncheckedImage(FSlateNoResource())
-			.SetUncheckedHoveredImage(FSlateNoResource())
-			.SetUncheckedPressedImage(FSlateNoResource())
-			.SetForegroundColor(FStyleColors::Foreground)
-			.SetHoveredForegroundColor(FStyleColors::ForegroundHover)
-			.SetPressedForegroundColor(FStyleColors::ForegroundHover)
-			.SetCheckedForegroundColor(FStyleColors::ForegroundHover)
-			.SetCheckedHoveredForegroundColor(FStyleColors::ForegroundHover)
-			.SetPadding(0);
-
-
-		FLinearColor ToolbarBackgroundColor = FStyleColors::Dropdown.GetSpecifiedColor();
-		ToolbarBackgroundColor.A = .80f;
-
-		FLinearColor ToolbarPressedColor = FStyleColors::Recessed.GetSpecifiedColor();
-		ToolbarPressedColor.A = .80f;
-
-		FSlateRoundedBoxBrush* ViewportGroupBrush = new FSlateRoundedBoxBrush(ToolbarBackgroundColor, 12.f, FLinearColor(0.f,0.f,0.f,.8f), 1.0f);
-		Set("EditorViewportToolBar.Group", ViewportGroupBrush);
-
-		FSlateRoundedBoxBrush* ViewportGroupPressedBrush = new FSlateRoundedBoxBrush(ToolbarPressedColor, 12.f, FLinearColor(0.f, 0.f, 0.f, .8f), 1.0f);
-		Set("EditorViewportToolBar.Group.Pressed", ViewportGroupPressedBrush);
-
-		FButtonStyle ViewportMenuButton = FButtonStyle()
-			.SetNormal(*ViewportGroupBrush)
-			.SetHovered(*ViewportGroupBrush)
-			.SetPressed(*ViewportGroupPressedBrush)
+		FSlateBrush SeparatorBrush;
+		SeparatorBrush.DrawAs = ESlateBrushDrawType::Box;
+		SeparatorBrush.TintColor = FStyleColors::Hover;
+		
+		FComboButtonStyle WrapButtonComboStyle = FComboButtonStyle(ComboButtonStyle)
+		.SetButtonStyle(FButtonStyle()
+			.SetNormal(FSlateColorBrush(FStyleColors::Dropdown))
+			.SetHovered(FSlateColorBrush(FStyleColors::Hover))
+			.SetPressed(FSlateColorBrush(FStyleColors::Header))
 			.SetNormalForeground(FStyleColors::Foreground)
 			.SetHoveredForeground(FStyleColors::ForegroundHover)
 			.SetPressedForeground(FStyleColors::ForegroundHover)
-			.SetDisabledForeground(FStyleColors::Foreground)
-			.SetNormalPadding(FMargin(4.0f, 4.0f, 3.0f, 4.0f))
-			.SetPressedPadding(FMargin(4.0f, 4.0f, 3.0f, 4.0f));
-		Set("EditorViewportToolBar.Button", ViewportMenuButton);
+			.SetDisabledForeground(FStyleColors::Hover2)
+			.SetNormalPadding(FMargin(6.0f, 4.0f))
+			.SetPressedPadding(FMargin(6.0f, 4.0f))
+		);
 
+		ViewportToolbarStyle.SetIconSize(Icon16x16)
+			.SetButtonStyle(ButtonStyle)
+			.SetToggleButtonStyle(ToggleButtonStyle)
+			.SetButtonPadding(FMargin(4.f, 0.f))
+			.SetComboButtonStyle(ComboButtonStyle)
+			.SetComboButtonPadding(FMargin(4.0f, 0.f))
+			.SetSeparatorBrush(SeparatorBrush)
+			.SetSeparatorThickness(1.0f)
+			.SetSeparatorPadding(FMargin(4.0f, 0.f))
+			.SetBackgroundPadding(FMargin(4.0f))
+			.SetWrapButtonStyle(
+				FWrapButtonStyle(SlimToolBarStyle.WrapButtonStyle)
+				.SetComboButtonStyle(WrapButtonComboStyle)
+				.SetWrapButtonIndex(-1)
+				.SetWrapButtonPadding(FMargin(4.f, -4.f, -4.f, -4.f))
+				.SetSeparatorBrush(SlimToolBarStyle.SeparatorBrush)
+				.SetSeparatorThickness(2.0f)
+			)
+			.SetRaisedChildrenRightPadding(16.0f);
+
+		Set("ViewportToolbar", ViewportToolbarStyle);
+		
+		Set("ViewportToolbar.Button.Start", ButtonStyleStart);
+		Set("ViewportToolbar.Button.Middle", ButtonStyleMiddle);
+		Set("ViewportToolbar.Button.End", ButtonStyleEnd);
+		
+		Set("ViewportToolbar.ToggleButton.Start", ToggleButtonStyleStart);
+		Set("ViewportToolbar.ToggleButton.Middle", ToggleButtonStyleMiddle);
+		Set("ViewportToolbar.ToggleButton.End", ToggleButtonStyleEnd);
+		
+		// Ensure split buttons don't have rounded corners on the inside
+		Set("ViewportToolbar.SplitToggleButton", ToggleButtonStyleStart);
+		FComboButtonStyle SplitComboButton = ViewportToolbarStyle.ComboButtonStyle;
+		SplitComboButton.ButtonStyle = ButtonStyleEnd;
+		Set("ViewportToolbar.SplitComboButton", SplitComboButton);
+	}
+
+	// Variant with no background
+	{
+		FToolBarStyle ViewportToolbarNoBackground(ViewportToolbarStyle);
+		ViewportToolbarNoBackground.SetBackground(FSlateNoResource());
+		ViewportToolbarNoBackground.BackgroundPadding = FMargin(0.f);
+		Set("NoBackgroundViewportToolbar", ViewportToolbarNoBackground);
+		Set("NoBackgroundViewportToolbar.Button.Start", ButtonStyleStart);
+        Set("NoBackgroundViewportToolbar.Button.Middle", ButtonStyleMiddle);
+        Set("NoBackgroundViewportToolbar.Button.End", ButtonStyleEnd);
+        
+        Set("NoBackgroundViewportToolbar.ToggleButton.Start", ToggleButtonStyleStart);
+        Set("NoBackgroundViewportToolbar.ToggleButton.Middle", ToggleButtonStyleMiddle);
+        Set("NoBackgroundViewportToolbar.ToggleButton.End", ToggleButtonStyleEnd);
+        
+        // Ensure split buttons don't have rounded corners on the inside
+        Set("NoBackgroundViewportToolbar.SplitToggleButton", ToggleButtonStyleStart);
+        FComboButtonStyle SplitComboButton = ViewportToolbarStyle.ComboButtonStyle;
+        SplitComboButton.ButtonStyle = ButtonStyleEnd;
+        Set("NoBackgroundViewportToolbar.SplitComboButton", SplitComboButton);
+	}
+
+	// Special styling for top-level raised buttons.
+	FToolBarStyle ViewportToolbarRaisedStyle = ViewportToolbarStyle;
+	{
+		const FSlateRoundedBoxBrush TransparentBrush(FStyleColors::Transparent, 0.f, FStyleColors::Transparent, 0.f);
+
+		const auto& ConvertButtonToRaised = [&TransparentBrush](const FButtonStyle& ButtonStyle)
+		{
+			return FButtonStyle(ButtonStyle)
+				.SetNormal(TransparentBrush)
+				.SetNormalForeground(FStyleColors::Foreground)
+				.SetNormalPadding(4.0f)
+				.SetPressedPadding(4.0f);
+		};
+	
+		FButtonStyle ButtonStyleRaised = ConvertButtonToRaised(ButtonStyle);
+		FButtonStyle ButtonStyleRaisedStart = ConvertButtonToRaised(ButtonStyleStart);
+		FButtonStyle ButtonStyleRaisedMiddle = ConvertButtonToRaised(ButtonStyleMiddle);
+		FButtonStyle ButtonStyleRaisedEnd = ConvertButtonToRaised(ButtonStyleEnd);
+		
+		const auto ConvertToggleButtonToRaised = [&TransparentBrush](const FCheckBoxStyle& ButtonStyle)
+		{
+			return FCheckBoxStyle(ButtonStyle)
+				.SetPadding(4.0f)
+				.SetForegroundColor(FStyleColors::Foreground)
+				.SetUncheckedImage(TransparentBrush)
+				.SetCheckedImage(TransparentBrush);
+		};
+		
+		FCheckBoxStyle ToggleButtonStyleRaised = ConvertToggleButtonToRaised(ToggleButtonStyle);
+		FCheckBoxStyle ToggleButtonStyleRaisedStart = ConvertToggleButtonToRaised(ToggleButtonStyleStart);
+		FCheckBoxStyle ToggleButtonStyleRaisedMiddle = ConvertToggleButtonToRaised(ToggleButtonStyleMiddle);
+		FCheckBoxStyle ToggleButtonStyleRaisedEnd = ConvertToggleButtonToRaised(ToggleButtonStyleEnd);
+
+		FComboButtonStyle ComboStyleRaised = FComboButtonStyle(ViewportToolbarStyle.ComboButtonStyle)
+			.SetDownArrowPadding(FMargin(2.0f, 0, 0, 0));
+
+		FComboButtonStyle SettingsComboStyleRaised = ViewportToolbarStyle.SettingsComboButton;
+		{
+			SettingsComboStyleRaised.ButtonStyle
+				.SetNormalPadding(FMargin(2.f, 0.f))
+				.SetPressedPadding(FMargin(2.f, 0.f))
+				.SetHovered(HoveredButtonBrush)
+				.SetHoveredForeground(FStyleColors::ForegroundHover);
+		}
+
+		ViewportToolbarRaisedStyle
+			.SetButtonStyle(ButtonStyleRaised)
+			.SetToggleButtonStyle(ToggleButtonStyleRaised)
+			.SetComboButtonStyle(ComboStyleRaised)
+			.SetBlockHovered(BackgroundBrush)
+			// The offset gap allows raised buttons to be 6px away from themselves & their top-level parents
+			.SetButtonPadding(FMargin(2.f, 0.f, 4.f, 0.f))
+			.SetComboButtonPadding(FMargin(2.f, 0.f, 4.f, 0.f))
+			.SetSettingsComboButtonStyle(SettingsComboStyleRaised);
+		
+		Set("ViewportToolbar.Raised", ViewportToolbarRaisedStyle);
+		
+		Set("ViewportToolbar.Raised.Button.Start", ButtonStyleRaisedStart);
+		Set("ViewportToolbar.Raised.Button.Middle", ButtonStyleRaisedMiddle);
+		Set("ViewportToolbar.Raised.Button.End", ButtonStyleRaisedEnd);
+		
+		Set("ViewportToolbar.Raised.ToggleButton.Start", ToggleButtonStyleRaisedStart);
+		Set("ViewportToolbar.Raised.ToggleButton.Middle", ToggleButtonStyleRaisedMiddle);
+		Set("ViewportToolbar.Raised.ToggleButton.End", ToggleButtonStyleRaisedEnd);
+		
+		// Ensure split buttons don't have rounded corners on the inside
+		Set("ViewportToolbar.Raised.SplitToggleButton", ToggleButtonStyleRaisedStart);
+		FComboButtonStyle SplitComboButton = ViewportToolbarRaisedStyle.ComboButtonStyle;
+		SplitComboButton.ButtonStyle = ButtonStyleRaisedEnd;
+		Set("ViewportToolbar.Raised.SplitComboButton", SplitComboButton);
+	}
+
+	// Special style for raised transform buttons
+	{
+		FToolBarStyle TransformToolsParent = FToolBarStyle(GetWidgetStyle<FToolBarStyle>("ViewportToolbar"))
+			// The raised children all have no padding, so the raised gap padding needs to be extended
+			// to make the sizing consistent.
+			// The design target is 24px from the last raised item to the next top-level item.
+			.SetRaisedChildrenRightPadding(20.f);
+	
+		FToolBarStyle RaisedTransformTools = FToolBarStyle(GetWidgetStyle<FToolBarStyle>("ViewportToolbar.Raised"))
+			.SetButtonPadding(0.f)
+			.SetComboButtonPadding(0.f);
+			
+		Set("ViewportToolbar.TransformTools", TransformToolsParent);
+		Set("ViewportToolbar.TransformTools.Raised", RaisedTransformTools);
+
+		// Reuse the same styling as the base ViewportToolbar for Raised.SplitToggleButton
+		Set("ViewportToolbar.TransformTools.Raised.SplitToggleButton", GetWidgetStyle<FCheckBoxStyle>("ViewportToolbar.Raised.SplitToggleButton"));
+	}
+
+	// Special styling for warnings.
+	{
+		// Use normal styling for non-raised buttons.
+		Set("ViewportToolbarWarning", ViewportToolbarStyle);
+
+		{
+			FLinearColor WarningColor = FStyleColors::Warning.GetSpecifiedColor();
+			const FSlateRoundedBoxBrush WarningBrush(WarningColor, 5.0f, WarningColor, 1.0f);
+
+			FLinearColor WarningHoveredColor = FStyleColors::Warning.GetSpecifiedColor();
+			WarningHoveredColor.R = FMath::Min(1.0f, WarningHoveredColor.R * 1.5f);
+			WarningHoveredColor.G = FMath::Min(1.0f, WarningHoveredColor.G * 1.5f);
+			WarningHoveredColor.B = FMath::Min(1.0f, WarningHoveredColor.B * 1.5f);
+			const FSlateRoundedBoxBrush WarningHoveredBrush(WarningHoveredColor, 5.0f, WarningHoveredColor, 1.0f);
+
+			FLinearColor WarningPressedColor = FStyleColors::Warning.GetSpecifiedColor();
+			WarningPressedColor.A = .50f;
+			const FSlateRoundedBoxBrush WarningPressedBrush(WarningPressedColor, 5.0f, WarningPressedColor, 1.0f);
+
+			const FCheckBoxStyle ToggleButtonStyleRaisedWarning =
+				FCheckBoxStyle(ViewportToolbarRaisedStyle.ToggleButton)
+					.SetBackgroundImage(WarningBrush)
+					.SetBackgroundHoveredImage(WarningHoveredBrush)
+					.SetUncheckedImage(WarningBrush)
+					.SetUncheckedHoveredImage(WarningHoveredBrush)
+					.SetUncheckedPressedImage(WarningPressedBrush)
+					.SetCheckedImage(WarningBrush)
+					.SetCheckedHoveredImage(WarningHoveredBrush)
+					.SetCheckedPressedImage(WarningPressedBrush)
+					.SetForegroundColor(FStyleColors::ForegroundInverted)
+					.SetHoveredForegroundColor(FStyleColors::ForegroundInverted)
+					.SetUndeterminedForegroundColor(FStyleColors::ForegroundInverted)
+					.SetPressedForegroundColor(FStyleColors::ForegroundInverted);
+
+			const FButtonStyle ButtonStyleRaisedWarning = FButtonStyle(ViewportToolbarRaisedStyle.ButtonStyle)
+															  .SetHovered(WarningHoveredBrush)
+															  .SetPressed(WarningPressedBrush)
+															  .SetNormal(WarningBrush)
+															  .SetNormalForeground(FStyleColors::ForegroundInverted)
+															  .SetHoveredForeground(FStyleColors::ForegroundInverted)
+															  .SetPressedForeground(FStyleColors::ForegroundInverted);
+
+			const FToolBarStyle NewViewportToolbarTopLevelWarningRaisedStyle =
+				FToolBarStyle(ViewportToolbarRaisedStyle)
+					.SetToggleButtonStyle(ToggleButtonStyleRaisedWarning)
+					.SetButtonStyle(ButtonStyleRaisedWarning);
+
+			Set("ViewportToolbarWarning.Raised", NewViewportToolbarTopLevelWarningRaisedStyle);
+		}
+	}
+
+	// Special style for the "Viewport Sizing" submenu, with rounded corners on the left.
+	{
+		const FButtonStyle ViewportSizingButtonStyle =
+			FButtonStyle(ButtonStyleStart)
+				.SetNormalPadding(FMargin(0.f))
+				.SetPressedPadding(FMargin(0.f));
+
+		const FComboButtonStyle ViewportSizingComboButtonStyle =
+			FComboButtonStyle(ComboButtonStyle)
+				.SetDownArrowPadding(FMargin(5.f, 0.f, 5.f, 0.f))
+				.SetDownArrowImage(CORE_IMAGE_BRUSH_SVG("Starship/Common/ellipsis-vertical-narrow", FVector2f(6.f, 20.f)))
+				.SetButtonStyle(ViewportSizingButtonStyle);
+
+		const FToolBarStyle ViewportSizingStyle = FToolBarStyle(ViewportToolbarStyle)
+			.SetButtonStyle(ViewportSizingButtonStyle)
+			.SetComboButtonStyle(ViewportSizingComboButtonStyle)
+			.SetComboButtonPadding(FMargin(4.0f, 0, 1.0f, 0))
+			.SetSeparatorPadding(FMargin(0.f));
+
+		Set("ViewportToolbarViewportSizingSubmenu", ViewportSizingStyle);
+
+		// A raised button keeps the gray background here, with rounded corners on the right.
+		{
+			FCheckBoxStyle ToggleButtonStyleRaised = FCheckBoxStyle(ToggleButtonStyleEnd)
+				// The icon cannot be perfectly centered, so it needs a 1px shove to the right
+				// to match the design spec.
+				.SetPadding(FMargin(7.0f, 4.0f, 6.0f, 4.0f));
+				
+			const FToolBarStyle ViewportSizingRaisedStyle = FToolBarStyle(ViewportToolbarStyle)
+				.SetToggleButtonStyle(ToggleButtonStyleRaised)
+				.SetButtonPadding(FMargin(0.f, 0.f, 4.f, 0.f))
+				.SetComboButtonPadding(FMargin(2.0f, 0.f));
+
+			Set("ViewportToolbarViewportSizingSubmenu.Raised", ViewportSizingRaisedStyle);
+		}
+	}
+
+	// Viewport Toolbar Icons
+	{
+		Set("ViewportToolbar.CameraSpeed", new IMAGE_BRUSH_SVG("Starship/Common/CameraSpeed_16", Icon16x16));
+		Set("ViewportToolbar.CameraSpeedReset", new IMAGE_BRUSH_SVG("Starship/Common/CameraSpeedReset_16", Icon16x16));
+		Set("ViewportToolbar.EV100", new IMAGE_BRUSH_SVG("Starship/Common/EV100_16", Icon16x16));
+		Set("ViewportToolbar.ExactCameraView", new IMAGE_BRUSH_SVG("Starship/Common/ExactCameraView_16", Icon16x16));
+		Set("ViewportToolbar.Exposure", new IMAGE_BRUSH_SVG("Starship/Common/Exposure_16", Icon16x16));
+		Set("ViewportToolbar.FarViewPlane", new IMAGE_BRUSH_SVG("Starship/Common/FarViewPlane_16", Icon16x16));
+		Set("ViewportToolbar.FieldOfView", new IMAGE_BRUSH_SVG("Starship/Common/FieldOfView_16", Icon16x16));
+		Set("ViewportToolbar.GizmoScale", new IMAGE_BRUSH_SVG("Starship/Common/GizmoScale_16", Icon16x16));
+		Set("ViewportToolbar.NearViewPlane", new IMAGE_BRUSH_SVG("Starship/Common/NearViewPlane_16", Icon16x16));
+		Set("ViewportToolbar.PreviewSceneSettings", new IMAGE_BRUSH_SVG("Starship/AssetEditors/PreviewSceneSettings_16", Icon16x16));
+		Set("ViewportToolbar.SetShowGrid", new IMAGE_BRUSH_SVG("Starship/Common/Grid", Icon16x16));
+		Set("ViewportToolbar.Snap", new IMAGE_BRUSH_SVG("Starship/Common/Snap_16", Icon16x16));
+		Set("ViewportToolbar.SnapLocation", new IMAGE_BRUSH_SVG("Starship/Common/SnapLocation_16", Icon16x16));
+		Set("ViewportToolbar.SnapPlanar", new IMAGE_BRUSH_SVG("Starship/Common/SnapPlanar_16", Icon16x16));
+		Set("ViewportToolbar.SnapRotation", new IMAGE_BRUSH_SVG("Starship/Common/SnapRotation_16", Icon16x16));
+		Set("ViewportToolbar.SnapScale", new IMAGE_BRUSH_SVG("Starship/Common/SnapScale_16", Icon16x16));
+		Set("ViewportToolbar.SpeedScalar", new IMAGE_BRUSH_SVG("Starship/Common/SpeedScalar_16", Icon16x16));
+		Set("ViewportToolbar.SurfaceSnap", new IMAGE_BRUSH_SVG("Starship/Common/SurfaceSnap_16", Icon16x16));
+		Set("ViewportToolbar.SurfaceSnapRotateToNormal", new IMAGE_BRUSH_SVG("Starship/Common/SurfaceSnapRotateToNormal_16", Icon16x16));
+		Set("ViewportToolbar.TransformRotate", new IMAGE_BRUSH_SVG("Starship/Common/TransformRotate_16", Icon16x16));
+		Set("ViewportToolbar.TransformScale", new IMAGE_BRUSH_SVG("Starship/Common/TransformScale_16", Icon16x16));
+		Set("ViewportToolbar.TransformSelect", new IMAGE_BRUSH_SVG("Starship/Common/TransformSelect_16", Icon16x16));
+		Set("ViewportToolbar.TransformTranslate", new IMAGE_BRUSH_SVG("Starship/Common/TransformMove_16", Icon16x16));
+		Set("ViewportToolbar.VPCamera", new IMAGE_BRUSH_SVG("Starship/Common/VPCamera_16", Icon16x16));
+		Set("ViewportToolbar.VPCineCamera", new IMAGE_BRUSH_SVG("Starship/Common/VPCineCamera_16", Icon16x16));
+	}
+}
+
+void FStarshipEditorStyle::FStyle::SetupOldViewportToolbarStyles()
+{
+	FToolBarStyle ViewportToolbarStyle = FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
+
+	FMargin ViewportMarginLeft(6.f, 4.f, 3.f, 4.f);
+	FMargin ViewportMarginCenter(6.f, 4.f, 3.f, 4.f);
+	FMargin ViewportMarginRight(4.f, 4.f, 5.f, 4.f);
+
+	const FCheckBoxStyle ViewportToggleButton = FCheckBoxStyle()
+		.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
+		.SetCheckedImage(FSlateNoResource())
+		.SetCheckedHoveredImage(FSlateNoResource())
+		.SetCheckedPressedImage(FSlateNoResource())
+		.SetUncheckedImage(FSlateNoResource())
+		.SetUncheckedHoveredImage(FSlateNoResource())
+		.SetUncheckedPressedImage(FSlateNoResource())
+		.SetForegroundColor(FStyleColors::Foreground)
+		.SetHoveredForegroundColor(FStyleColors::ForegroundHover)
+		.SetPressedForegroundColor(FStyleColors::ForegroundHover)
+		.SetCheckedForegroundColor(FStyleColors::ForegroundHover)
+		.SetCheckedHoveredForegroundColor(FStyleColors::ForegroundHover)
+		.SetPadding(0);
+
+	FLinearColor ToolbarBackgroundColor = FStyleColors::Dropdown.GetSpecifiedColor();
+	ToolbarBackgroundColor.A = .80f;
+
+	FLinearColor ToolbarPressedColor = FStyleColors::Recessed.GetSpecifiedColor();
+	ToolbarPressedColor.A = .80f;
+
+	FSlateRoundedBoxBrush* ViewportGroupBrush = new FSlateRoundedBoxBrush(ToolbarBackgroundColor, 12.f, FLinearColor(0.f,0.f,0.f,.8f), 1.0f);
+	Set("EditorViewportToolBar.Group", ViewportGroupBrush);
+
+	FSlateRoundedBoxBrush* ViewportGroupPressedBrush = new FSlateRoundedBoxBrush(ToolbarPressedColor, 12.f, FLinearColor(0.f, 0.f, 0.f, .8f), 1.0f);
+	Set("EditorViewportToolBar.Group.Pressed", ViewportGroupPressedBrush);
+
+	FButtonStyle ViewportMenuButton = FButtonStyle()
+		.SetNormal(*ViewportGroupBrush)
+		.SetHovered(*ViewportGroupBrush)
+		.SetPressed(*ViewportGroupPressedBrush)
+		.SetNormalForeground(FStyleColors::Foreground)
+		.SetHoveredForeground(FStyleColors::ForegroundHover)
+		.SetPressedForeground(FStyleColors::ForegroundHover)
+		.SetDisabledForeground(FStyleColors::Foreground)
+		.SetNormalPadding(FMargin(4.0f, 4.0f, 3.0f, 4.0f))
+		.SetPressedPadding(FMargin(4.0f, 4.0f, 3.0f, 4.0f));
+	Set("EditorViewportToolBar.Button", ViewportMenuButton);
+
+	{
 		FButtonStyle ViewportMenuButtonLeft = FButtonStyle(ViewportMenuButton)
 			.SetNormal(		BOX_BRUSH("Starship/EditorViewport/ToolBarLeftGroup", 12.f/25.f, FStyleColors::Dropdown))
 			.SetHovered(	BOX_BRUSH("Starship/EditorViewport/ToolBarLeftGroup", 12.f/25.f, FStyleColors::Hover))
@@ -2962,11 +3056,11 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 		Set("EditorViewportToolBar.Button.Start", ViewportMenuButtonLeft);
 
 		FButtonStyle ViewportMenuButtonMiddle = FButtonStyle(ViewportMenuButton)
-        	.SetNormal(		BOX_BRUSH("Starship/EditorViewport/ToolBarMiddleGroup", 12.f/25.f, FStyleColors::Dropdown))
-        	.SetHovered(	BOX_BRUSH("Starship/EditorViewport/ToolBarMiddleGroup", 12.f/25.f, FStyleColors::Hover))
-        	.SetPressed(	BOX_BRUSH("Starship/EditorViewport/ToolBarMiddleGroup", 12.f/25.f, FStyleColors::Recessed))
-        	.SetNormalPadding(ViewportMarginCenter)
-        	.SetPressedPadding(ViewportMarginCenter);
+			.SetNormal(		BOX_BRUSH("Starship/EditorViewport/ToolBarMiddleGroup", 12.f/25.f, FStyleColors::Dropdown))
+			.SetHovered(	BOX_BRUSH("Starship/EditorViewport/ToolBarMiddleGroup", 12.f/25.f, FStyleColors::Hover))
+			.SetPressed(	BOX_BRUSH("Starship/EditorViewport/ToolBarMiddleGroup", 12.f/25.f, FStyleColors::Recessed))
+			.SetNormalPadding(ViewportMarginCenter)
+			.SetPressedPadding(ViewportMarginCenter);
 		Set("EditorViewportToolBar.Button.Middle", ViewportMenuButtonMiddle);
 
 		FButtonStyle ViewportMenuButtonRight = FButtonStyle(ViewportMenuButton)
@@ -2976,9 +3070,11 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 			.SetNormalPadding(ViewportMarginRight)
 			.SetPressedPadding(ViewportMarginRight);
 		Set("EditorViewportToolBar.Button.End", ViewportMenuButtonRight);
+	}
 
-		Set("EditorViewportToolBar.StartToolbarImage", new BOX_BRUSH("Starship/EditorViewport/ToolBarLeftGroup", 12.f/25.f, FStyleColors::Dropdown));
+	Set("EditorViewportToolBar.StartToolbarImage", new BOX_BRUSH("Starship/EditorViewport/ToolBarLeftGroup", 12.f/25.f, FStyleColors::Dropdown));
 
+	{
 		const FCheckBoxStyle ViewportMenuToggleLeftButtonStyle = FCheckBoxStyle(ViewportToggleButton)
 			.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
 			.SetUncheckedImage(		  BOX_BRUSH("Starship/EditorViewport/ToolBarLeftGroup", 12.f/25.f, FStyleColors::Dropdown))
@@ -3011,7 +3107,9 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 			.SetCheckedImage(         BOX_BRUSH("Starship/EditorViewport/ToolBarRightGroup", 12.f/25.f, FStyleColors::Primary))
 			.SetPadding(ViewportMarginRight);
 		Set("EditorViewportToolBar.ToggleButton.End", ViewportMenuToggleRightButtonStyle);
+	}
 
+	{
 		// We want a background-less version as the ComboMenu has its own unified background
 		const FToolBarStyle& SlimCoreToolBarStyle = FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
 
@@ -3025,7 +3123,9 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 		Set("EditorViewportToolBar.ComboMenu.ButtonStyle", ComboMenuButtonStyle);
 		Set("EditorViewportToolBar.ComboMenu.ToggleButton", ViewportToggleButton);
 		Set("EditorViewportToolBar.ComboMenu.LabelStyle", SlimCoreToolBarStyle.LabelStyle);
+	}
 
+	{
 		FCheckBoxStyle MaximizeRestoreButton = FCheckBoxStyle(ViewportToolbarStyle.ToggleButton)
 			.SetUncheckedImage(*ViewportGroupBrush)
 			.SetUncheckedPressedImage(*ViewportGroupPressedBrush)
@@ -3040,15 +3140,10 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 			.SetCheckedPressedForegroundColor(FStyleColors::ForegroundHover)
 			.SetCheckedHoveredForegroundColor(FStyleColors::ForegroundHover)
 			.SetPadding(FMargin(4.0f, 4.0f, 3.0f, 4.0f));
+
 		Set("EditorViewportToolBar.MaximizeRestoreButton", MaximizeRestoreButton);
 
 		Set("EditorViewportToolBar.Heading.Padding", FMargin(4.f));
-
-
-		// SComboBox 
-		FComboButtonStyle ViewportComboButton = FComboButtonStyle()
-			.SetButtonStyle(ViewportMenuButton)
-			.SetContentPadding(ViewportMarginCenter);
 
 		// Non-grouped Toggle Button
 		FCheckBoxStyle SoloToggleButton = FCheckBoxStyle(ViewportToolbarStyle.ToggleButton)
@@ -3066,7 +3161,11 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 			.SetCheckedHoveredForegroundColor(FStyleColors::ForegroundHover)
 			.SetPadding(FMargin(6.0f, 4.0f, 6.0f, 4.0f));
 
-
+		// SComboBox 
+		FComboButtonStyle ViewportComboButton = FComboButtonStyle()
+			.SetButtonStyle(ViewportMenuButton)
+			.SetContentPadding(ViewportMarginCenter);
+	
 		ViewportToolbarStyle
 			.SetBackground(FSlateNoResource())
 			.SetIconSize(Icon16x16)
@@ -3082,16 +3181,19 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 			.SetButtonStyle(ViewportMenuButton)
 			.SetSeparatorBrush(FSlateNoResource())
 			.SetSeparatorPadding(FMargin(2.0f, 0.0f));
-		
+	
 		ViewportToolbarStyle.WrapButtonStyle.SetExpandBrush(IMAGE_BRUSH("Icons/toolbar_expand_16x", Icon8x8));
-		
+	
 		Set("EditorViewportToolBar", ViewportToolbarStyle);
+	}
 
+	{
 		FButtonStyle ViewportMenuWarningButton = FButtonStyle(ViewportMenuButton)
 			.SetNormalForeground(FStyleColors::AccentYellow)
 			.SetHoveredForeground(FStyleColors::ForegroundHover)
 			.SetPressedForeground(FStyleColors::ForegroundHover)
 			.SetDisabledForeground(FStyleColors::AccentYellow);
+
 		Set("EditorViewportToolBar.WarningButton", ViewportMenuWarningButton);
 
 		Set("EditorViewportToolBar.Background", new FSlateNoResource());
@@ -3105,7 +3207,6 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 			.SetPressed(BOX_BRUSH("Common/SmallRoundedButton", FMargin(7.f / 16.f)))
 		);
 
-		
 		Set("EditorViewportToolBar.MenuDropdown", new IMAGE_BRUSH("Common/ComboArrow", Icon8x8));
 		Set("EditorViewportToolBar.Maximize.Normal", new IMAGE_BRUSH_SVG("Starship/EditorViewport/square", Icon16x16));
 		Set("EditorViewportToolBar.Maximize.Checked", new IMAGE_BRUSH_SVG("Starship/EditorViewport/quad", Icon16x16));
@@ -3134,128 +3235,118 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 			.SetInactiveHoveredBrush(ActionableListViewBrush)
 		);
 	}
+}
 
-	// Legacy Viewport ToolbarBar
-	{
-		FToolBarStyle ViewportToolbarStyle =
-			FToolBarStyle()
-			.SetBackground(BOX_BRUSH("Old/Menu_Background", FMargin(8.0f / 64.0f), FLinearColor::Transparent))
-			.SetComboButtonPadding(FMargin(0.f))
-			.SetButtonPadding(FMargin(0.f))
-			.SetCheckBoxPadding(FMargin(4.f))
-			.SetSeparatorBrush(BOX_BRUSH("Old/Button", 8.0f / 32.0f, FLinearColor::Transparent))
-			.SetSeparatorPadding(FMargin(1.f, 0.f, 0.f, 0.f))
-			.SetIconSize(Icon16x16)
-			.SetLabelPadding(FMargin(0.0f, 0.0f, 3.0f, 0.0f))
-			.SetEditableTextStyle(FEditableTextBoxStyle(NormalEditableTextBoxStyle).SetFont(DEFAULT_FONT("Regular", 9)))
-			.SetIndentedBlockPadding(FMargin(0.f))
-			.SetBlockPadding(FMargin(0.f))
-			.SetLabelStyle(
-				FTextBlockStyle(NormalText)
-				.SetFont(DEFAULT_FONT("Bold", 9))
-				.SetColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f))
-			);
-			
-		ViewportToolbarStyle.WrapButtonStyle.SetExpandBrush(IMAGE_BRUSH("Icons/toolbar_expand_16x", Icon8x8));
+void FStarshipEditorStyle::FStyle::SetupLegacyViewportToolbarStyles()
+{
+	FToolBarStyle ViewportToolbarStyle =
+		FToolBarStyle()
+		.SetBackground(BOX_BRUSH("Old/Menu_Background", FMargin(8.0f / 64.0f), FLinearColor::Transparent))
+		.SetComboButtonPadding(FMargin(0.f))
+		.SetButtonPadding(FMargin(0.f))
+		.SetCheckBoxPadding(FMargin(4.f))
+		.SetSeparatorBrush(BOX_BRUSH("Old/Button", 8.0f / 32.0f, FLinearColor::Transparent))
+		.SetSeparatorPadding(FMargin(1.f, 0.f, 0.f, 0.f))
+		.SetIconSize(Icon16x16)
+		.SetLabelPadding(FMargin(0.0f, 0.0f, 3.0f, 0.0f))
+		.SetEditableTextStyle(FEditableTextBoxStyle(NormalEditableTextBoxStyle).SetFont(DEFAULT_FONT("Regular", 9)))
+		.SetIndentedBlockPadding(FMargin(0.f))
+		.SetBlockPadding(FMargin(0.f))
+		.SetLabelStyle(
+			FTextBlockStyle(NormalText)
+			.SetFont(DEFAULT_FONT("Bold", 9))
+			.SetColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f))
+		);
 		
-		const FString SmallRoundedButton(TEXT("Common/SmallRoundedButton"));
-		const FString SmallRoundedButtonStart(TEXT("Common/SmallRoundedButtonLeft"));
-		const FString SmallRoundedButtonMiddle(TEXT("Common/SmallRoundedButtonCentre"));
-		const FString SmallRoundedButtonEnd(TEXT("Common/SmallRoundedButtonRight"));
+	ViewportToolbarStyle.WrapButtonStyle.SetExpandBrush(IMAGE_BRUSH("Icons/toolbar_expand_16x", Icon8x8));
+	
+	const FString SmallRoundedButton(TEXT("Common/SmallRoundedButton"));
+	const FString SmallRoundedButtonStart(TEXT("Common/SmallRoundedButtonLeft"));
+	const FString SmallRoundedButtonMiddle(TEXT("Common/SmallRoundedButtonCentre"));
+	const FString SmallRoundedButtonEnd(TEXT("Common/SmallRoundedButtonRight"));
 
-		const FLinearColor NormalColor(1.f, 1.f, 1.f, 0.75f);
-		const FLinearColor PressedColor(1.f, 1.f, 1.f, 1.f);
+	const FLinearColor NormalColor(1.f, 1.f, 1.f, 0.75f);
+	const FLinearColor PressedColor(1.f, 1.f, 1.f, 1.f);
 
-		/* Create style for "LegacyViewportMenu.ToggleButton" ... */
-		const FCheckBoxStyle ViewportMenuToggleButtonStyle = FCheckBoxStyle()
-			.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
-			.SetUncheckedImage(BOX_BRUSH(*SmallRoundedButton, FMargin(7.f / 16.f), NormalColor))
-			.SetUncheckedPressedImage(BOX_BRUSH(*SmallRoundedButton, FMargin(7.f / 16.f), PressedColor))
-			.SetUncheckedHoveredImage(BOX_BRUSH(*SmallRoundedButton, FMargin(7.f / 16.f), PressedColor))
-			.SetCheckedHoveredImage(BOX_BRUSH(*SmallRoundedButton, FMargin(7.f / 16.f), SelectionColor_Pressed))
-			.SetCheckedPressedImage(BOX_BRUSH(*SmallRoundedButton, FMargin(7.f / 16.f), SelectionColor_Pressed))
-			.SetCheckedImage(BOX_BRUSH(*SmallRoundedButton, FMargin(7.f / 16.f), SelectionColor_Pressed));
-		/* ... and add new style */
-		ViewportToolbarStyle.SetToggleButtonStyle(ViewportMenuToggleButtonStyle);
+	/* Create style for "LegacyViewportMenu.ToggleButton" ... */
+	const FCheckBoxStyle ViewportMenuToggleButtonStyle = FCheckBoxStyle()
+		.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
+		.SetUncheckedImage(BOX_BRUSH(*SmallRoundedButton, FMargin(7.f / 16.f), NormalColor))
+		.SetUncheckedPressedImage(BOX_BRUSH(*SmallRoundedButton, FMargin(7.f / 16.f), PressedColor))
+		.SetUncheckedHoveredImage(BOX_BRUSH(*SmallRoundedButton, FMargin(7.f / 16.f), PressedColor))
+		.SetCheckedHoveredImage(BOX_BRUSH(*SmallRoundedButton, FMargin(7.f / 16.f), SelectionColor_Pressed))
+		.SetCheckedPressedImage(BOX_BRUSH(*SmallRoundedButton, FMargin(7.f / 16.f), SelectionColor_Pressed))
+		.SetCheckedImage(BOX_BRUSH(*SmallRoundedButton, FMargin(7.f / 16.f), SelectionColor_Pressed));
+	/* ... and add new style */
+	ViewportToolbarStyle.SetToggleButtonStyle(ViewportMenuToggleButtonStyle);
 
-		/* Create style for "LegacyViewportMenu.ToggleButton.Start" ... */
-		const FCheckBoxStyle ViewportMenuToggleStartButtonStyle = FCheckBoxStyle()
-			.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
-			.SetUncheckedImage(BOX_BRUSH(*SmallRoundedButtonStart, FMargin(7.f / 16.f), NormalColor))
-			.SetUncheckedPressedImage(BOX_BRUSH(*SmallRoundedButtonStart, FMargin(7.f / 16.f), PressedColor))
-			.SetUncheckedHoveredImage(BOX_BRUSH(*SmallRoundedButtonStart, FMargin(7.f / 16.f), PressedColor))
-			.SetCheckedHoveredImage(BOX_BRUSH(*SmallRoundedButtonStart, FMargin(7.f / 16.f), SelectionColor_Pressed))
-			.SetCheckedPressedImage(BOX_BRUSH(*SmallRoundedButtonStart, FMargin(7.f / 16.f), SelectionColor_Pressed))
-			.SetCheckedImage(BOX_BRUSH(*SmallRoundedButtonStart, FMargin(7.f / 16.f), SelectionColor_Pressed));
-		/* ... and add new style */
-		Set("LegacyViewportMenu.ToggleButton.Start", ViewportMenuToggleStartButtonStyle);
+	/* Create style for "LegacyViewportMenu.ToggleButton.Start" ... */
+	const FCheckBoxStyle ViewportMenuToggleStartButtonStyle = FCheckBoxStyle()
+		.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
+		.SetUncheckedImage(BOX_BRUSH(*SmallRoundedButtonStart, FMargin(7.f / 16.f), NormalColor))
+		.SetUncheckedPressedImage(BOX_BRUSH(*SmallRoundedButtonStart, FMargin(7.f / 16.f), PressedColor))
+		.SetUncheckedHoveredImage(BOX_BRUSH(*SmallRoundedButtonStart, FMargin(7.f / 16.f), PressedColor))
+		.SetCheckedHoveredImage(BOX_BRUSH(*SmallRoundedButtonStart, FMargin(7.f / 16.f), SelectionColor_Pressed))
+		.SetCheckedPressedImage(BOX_BRUSH(*SmallRoundedButtonStart, FMargin(7.f / 16.f), SelectionColor_Pressed))
+		.SetCheckedImage(BOX_BRUSH(*SmallRoundedButtonStart, FMargin(7.f / 16.f), SelectionColor_Pressed));
+	/* ... and add new style */
+	Set("LegacyViewportMenu.ToggleButton.Start", ViewportMenuToggleStartButtonStyle);
 
-		/* Create style for "LegacyViewportMenu.ToggleButton.Middle" ... */
-		const FCheckBoxStyle ViewportMenuToggleMiddleButtonStyle = FCheckBoxStyle()
-			.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
-			.SetUncheckedImage(BOX_BRUSH(*SmallRoundedButtonMiddle, FMargin(7.f / 16.f), NormalColor))
-			.SetUncheckedPressedImage(BOX_BRUSH(*SmallRoundedButtonMiddle, FMargin(7.f / 16.f), PressedColor))
-			.SetUncheckedHoveredImage(BOX_BRUSH(*SmallRoundedButtonMiddle, FMargin(7.f / 16.f), PressedColor))
-			.SetCheckedHoveredImage(BOX_BRUSH(*SmallRoundedButtonMiddle, FMargin(7.f / 16.f), SelectionColor_Pressed))
-			.SetCheckedPressedImage(BOX_BRUSH(*SmallRoundedButtonMiddle, FMargin(7.f / 16.f), SelectionColor_Pressed))
-			.SetCheckedImage(BOX_BRUSH(*SmallRoundedButtonMiddle, FMargin(7.f / 16.f), SelectionColor_Pressed));
-		/* ... and add new style */
-		Set("LegacyViewportMenu.ToggleButton.Middle", ViewportMenuToggleMiddleButtonStyle);
+	/* Create style for "LegacyViewportMenu.ToggleButton.Middle" ... */
+	const FCheckBoxStyle ViewportMenuToggleMiddleButtonStyle = FCheckBoxStyle()
+		.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
+		.SetUncheckedImage(BOX_BRUSH(*SmallRoundedButtonMiddle, FMargin(7.f / 16.f), NormalColor))
+		.SetUncheckedPressedImage(BOX_BRUSH(*SmallRoundedButtonMiddle, FMargin(7.f / 16.f), PressedColor))
+		.SetUncheckedHoveredImage(BOX_BRUSH(*SmallRoundedButtonMiddle, FMargin(7.f / 16.f), PressedColor))
+		.SetCheckedHoveredImage(BOX_BRUSH(*SmallRoundedButtonMiddle, FMargin(7.f / 16.f), SelectionColor_Pressed))
+		.SetCheckedPressedImage(BOX_BRUSH(*SmallRoundedButtonMiddle, FMargin(7.f / 16.f), SelectionColor_Pressed))
+		.SetCheckedImage(BOX_BRUSH(*SmallRoundedButtonMiddle, FMargin(7.f / 16.f), SelectionColor_Pressed));
+	/* ... and add new style */
+	Set("LegacyViewportMenu.ToggleButton.Middle", ViewportMenuToggleMiddleButtonStyle);
 
-		/* Create style for "LegacyViewportMenu.ToggleButton.End" ... */
-		const FCheckBoxStyle ViewportMenuToggleEndButtonStyle = FCheckBoxStyle()
-			.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
-			.SetUncheckedImage(BOX_BRUSH(*SmallRoundedButtonEnd, FMargin(7.f / 16.f), NormalColor))
-			.SetUncheckedPressedImage(BOX_BRUSH(*SmallRoundedButtonEnd, FMargin(7.f / 16.f), PressedColor))
-			.SetUncheckedHoveredImage(BOX_BRUSH(*SmallRoundedButtonEnd, FMargin(7.f / 16.f), PressedColor))
-			.SetCheckedHoveredImage(BOX_BRUSH(*SmallRoundedButtonEnd, FMargin(7.f / 16.f), SelectionColor_Pressed))
-			.SetCheckedPressedImage(BOX_BRUSH(*SmallRoundedButtonEnd, FMargin(7.f / 16.f), SelectionColor_Pressed))
-			.SetCheckedImage(BOX_BRUSH(*SmallRoundedButtonEnd, FMargin(7.f / 16.f), SelectionColor_Pressed));
-		/* ... and add new style */
-		Set("LegacyViewportMenu.ToggleButton.End", ViewportMenuToggleEndButtonStyle);
+	/* Create style for "LegacyViewportMenu.ToggleButton.End" ... */
+	const FCheckBoxStyle ViewportMenuToggleEndButtonStyle = FCheckBoxStyle()
+		.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
+		.SetUncheckedImage(BOX_BRUSH(*SmallRoundedButtonEnd, FMargin(7.f / 16.f), NormalColor))
+		.SetUncheckedPressedImage(BOX_BRUSH(*SmallRoundedButtonEnd, FMargin(7.f / 16.f), PressedColor))
+		.SetUncheckedHoveredImage(BOX_BRUSH(*SmallRoundedButtonEnd, FMargin(7.f / 16.f), PressedColor))
+		.SetCheckedHoveredImage(BOX_BRUSH(*SmallRoundedButtonEnd, FMargin(7.f / 16.f), SelectionColor_Pressed))
+		.SetCheckedPressedImage(BOX_BRUSH(*SmallRoundedButtonEnd, FMargin(7.f / 16.f), SelectionColor_Pressed))
+		.SetCheckedImage(BOX_BRUSH(*SmallRoundedButtonEnd, FMargin(7.f / 16.f), SelectionColor_Pressed));
+	/* ... and add new style */
+	Set("LegacyViewportMenu.ToggleButton.End", ViewportMenuToggleEndButtonStyle);
 
-		const FMargin NormalPadding = FMargin(4.0f, 4.0f, 4.0f, 4.0f);
-		const FMargin PressedPadding = FMargin(4.0f, 4.0f, 4.0f, 4.0f);
+	const FMargin NormalPadding = FMargin(4.0f, 4.0f, 4.0f, 4.0f);
+	const FMargin PressedPadding = FMargin(4.0f, 4.0f, 4.0f, 4.0f);
 
-		const FButtonStyle ViewportMenuButton = FButtonStyle(Button)
-		.SetNormal(BOX_BRUSH(*SmallRoundedButton, 7.0f / 16.0f, NormalColor))
-		.SetPressed(BOX_BRUSH(*SmallRoundedButton, 7.0f / 16.0f, PressedColor))
-		.SetHovered(BOX_BRUSH(*SmallRoundedButton, 7.0f / 16.0f, PressedColor))
-		.SetPressedPadding(PressedPadding)
-		.SetNormalPadding(NormalPadding);
+	const FButtonStyle ViewportMenuButton = FButtonStyle(Button)
+	.SetNormal(BOX_BRUSH(*SmallRoundedButton, 7.0f / 16.0f, NormalColor))
+	.SetPressed(BOX_BRUSH(*SmallRoundedButton, 7.0f / 16.0f, PressedColor))
+	.SetHovered(BOX_BRUSH(*SmallRoundedButton, 7.0f / 16.0f, PressedColor))
+	.SetPressedPadding(PressedPadding)
+	.SetNormalPadding(NormalPadding);
 
-		ViewportToolbarStyle.SetButtonStyle(ViewportMenuButton);
+	ViewportToolbarStyle.SetButtonStyle(ViewportMenuButton);
 
-		Set("LegacyViewportMenu.Button.Start", FButtonStyle(ViewportMenuButton)
-			.SetNormal(BOX_BRUSH(*SmallRoundedButtonStart, 7.0f / 16.0f, NormalColor))
-			.SetPressed(BOX_BRUSH(*SmallRoundedButtonStart, 7.0f / 16.0f, PressedColor))
-			.SetHovered(BOX_BRUSH(*SmallRoundedButtonStart, 7.0f / 16.0f, PressedColor))
-		);
+	Set("LegacyViewportMenu.Button.Start", FButtonStyle(ViewportMenuButton)
+		.SetNormal(BOX_BRUSH(*SmallRoundedButtonStart, 7.0f / 16.0f, NormalColor))
+		.SetPressed(BOX_BRUSH(*SmallRoundedButtonStart, 7.0f / 16.0f, PressedColor))
+		.SetHovered(BOX_BRUSH(*SmallRoundedButtonStart, 7.0f / 16.0f, PressedColor))
+	);
 
-		Set("LegacyViewportMenu.Button.Middle", FButtonStyle(ViewportMenuButton)
-			.SetNormal(BOX_BRUSH(*SmallRoundedButtonMiddle, 7.0f / 16.0f, NormalColor))
-			.SetPressed(BOX_BRUSH(*SmallRoundedButtonMiddle, 7.0f / 16.0f, PressedColor))
-			.SetHovered(BOX_BRUSH(*SmallRoundedButtonMiddle, 7.0f / 16.0f, PressedColor))
-		);
+	Set("LegacyViewportMenu.Button.Middle", FButtonStyle(ViewportMenuButton)
+		.SetNormal(BOX_BRUSH(*SmallRoundedButtonMiddle, 7.0f / 16.0f, NormalColor))
+		.SetPressed(BOX_BRUSH(*SmallRoundedButtonMiddle, 7.0f / 16.0f, PressedColor))
+		.SetHovered(BOX_BRUSH(*SmallRoundedButtonMiddle, 7.0f / 16.0f, PressedColor))
+	);
 
-		Set("LegacyViewportMenu.Button.End", FButtonStyle(ViewportMenuButton)
-			.SetNormal(BOX_BRUSH(*SmallRoundedButtonEnd, 7.0f / 16.0f, NormalColor))
-			.SetPressed(BOX_BRUSH(*SmallRoundedButtonEnd, 7.0f / 16.0f, PressedColor))
-			.SetHovered(BOX_BRUSH(*SmallRoundedButtonEnd, 7.0f / 16.0f, PressedColor))
-		);
+	Set("LegacyViewportMenu.Button.End", FButtonStyle(ViewportMenuButton)
+		.SetNormal(BOX_BRUSH(*SmallRoundedButtonEnd, 7.0f / 16.0f, NormalColor))
+		.SetPressed(BOX_BRUSH(*SmallRoundedButtonEnd, 7.0f / 16.0f, PressedColor))
+		.SetHovered(BOX_BRUSH(*SmallRoundedButtonEnd, 7.0f / 16.0f, PressedColor))
+	);
 
-		Set("LegacyViewportMenu", ViewportToolbarStyle);
-	}
-
-	// Viewport actor preview's pin/unpin and attach/detach buttons
-	{
-		Set("ViewportActorPreview.Pinned", new IMAGE_BRUSH("Common/PushPin_Down", Icon16x16));
-		Set("ViewportActorPreview.Unpinned", new IMAGE_BRUSH("Common/PushPin_Up", Icon16x16));
-		Set("VRViewportActorPreview.Pinned", new IMAGE_BRUSH("Common/PushPin_Down_VR", Icon64x64));
-		Set("VRViewportActorPreview.Unpinned", new IMAGE_BRUSH("Common/PushPin_Up_VR", Icon64x64));
-		Set("VRViewportActorPreview.Attached", new IMAGE_BRUSH("Common/ScreenAttach_VR", Icon64x64));
-		Set("VRViewportActorPreview.Detached", new IMAGE_BRUSH("Common/ScreenDetach_VR", Icon64x64));
-	}
+	Set("LegacyViewportMenu", ViewportToolbarStyle);
 }
 
 void FStarshipEditorStyle::FStyle::SetupDepthBarStyles()
@@ -3308,6 +3399,7 @@ void FStarshipEditorStyle::FStyle::SetupMenuBarStyles()
 void FStarshipEditorStyle::FStyle::SetupGeneralIcons()
 {
 	Set("Plus", new IMAGE_BRUSH("Icons/PlusSymbol_12x", Icon12x12));
+	Set("Minus", new IMAGE_BRUSH("Icons/MinusSymbol_12x", Icon12x12));
 	Set("Cross", new IMAGE_BRUSH("Icons/Cross_12x", Icon12x12));
 	Set("ArrowUp", new IMAGE_BRUSH("Icons/ArrowUp_12x", Icon12x12));
 	Set("ArrowDown", new IMAGE_BRUSH("Icons/ArrowDown_12x", Icon12x12));
@@ -4954,6 +5046,7 @@ void FStarshipEditorStyle::FStyle::SetupLevelEditorStyle()
 		Set( "EditorViewport.VisualizeBufferMode",    new IMAGE_BRUSH_SVG("Starship/Common/BufferVisualization", Icon16x16 ) );
 		Set( "EditorViewport.VisualizeNaniteMode",    new IMAGE_BRUSH_SVG("Starship/Common/Nanite_16", Icon16x16 ) );
 		Set( "EditorViewport.VisualizeLumenMode",     new IMAGE_BRUSH_SVG("Starship/Common/Lumen_16", Icon16x16 ) );
+		Set( "EditorViewport.VisualizeMegaLightsMode", new IMAGE_BRUSH_SVG("Starship/Common/MegaLights_16", Icon16x16 ) );
 		Set( "EditorViewport.VisualizeSubstrateMode", new IMAGE_BRUSH_SVG("Starship/Common/BufferVisualization", Icon16x16 ) );
 		Set( "EditorViewport.VisualizeGroomMode",     new IMAGE_BRUSH("Common/icon_ShowHair_16x", Icon16x16 ) );
 		Set( "EditorViewport.VisualizeVirtualShadowMapMode", new IMAGE_BRUSH_SVG("Starship/Common/VirtualShadowMap_16", Icon16x16 ) );
@@ -4961,6 +5054,13 @@ void FStarshipEditorStyle::FStyle::SetupLevelEditorStyle()
 		Set( "EditorViewport.VisualizeVirtualTextureMode", new IMAGE_BRUSH("Icons/AssetIcons/Texture2D_16x", Icon16x16));
 		Set( "EditorViewport.CollisionPawn",          new IMAGE_BRUSH_SVG("Starship/Common/PlayerCollision", Icon16x16 ) );
 		Set( "EditorViewport.CollisionVisibility",    new IMAGE_BRUSH_SVG("Starship/Common/VisibilityCollision", Icon16x16 ) );
+		Set( "EditorViewport.MeshEdges",              new IMAGE_BRUSH_SVG("Starship/Common/MeshEdges_16", Icon16x16 ) );
+
+		Set( "EditorViewport.AllChannelsMask",   new IMAGE_BRUSH_SVG("Starship/Common/ColorChannelRGB", Icon16x16 ) );
+		Set( "EditorViewport.RedChannelMask",   new IMAGE_BRUSH_SVG("Starship/Common/ColorChannelRed", Icon16x16 ) );
+		Set( "EditorViewport.GreenChannelMask", new IMAGE_BRUSH_SVG("Starship/Common/ColorChannelGreen", Icon16x16 ) );
+		Set( "EditorViewport.BlueChannelMask",  new IMAGE_BRUSH_SVG("Starship/Common/ColorChannelBlue", Icon16x16 ) );
+		Set( "EditorViewport.AlphaChannelMask", new IMAGE_BRUSH_SVG("Starship/Common/ColorChannelAlpha", Icon16x16 ) );
 
 		Set( "EditorViewport.Perspective", new IMAGE_BRUSH_SVG("Starship/Common/ViewPerspective", Icon16x16 ) );
 		Set( "EditorViewport.Top",         new IMAGE_BRUSH_SVG("Starship/Common/ViewTop", Icon16x16 ) );
@@ -4988,6 +5088,7 @@ void FStarshipEditorStyle::FStyle::SetupLevelEditorStyle()
 		Set("LevelViewport.HighResScreenshot", new IMAGE_BRUSH_SVG("Starship/Common/HighResolutionScreenshot", Icon16x16));
 		Set("LevelViewport.ToggleCinematicPreview", new IMAGE_BRUSH_SVG("Starship/Common/Cinematics", Icon16x16));
 		Set("LevelViewport.ToggleAllowConstrainedAspectRatioInPreview", new IMAGE_BRUSH_SVG("Starship/Common/ConstrainedAspectRatio_16", Icon16x16));
+		Set("LevelViewport.ToggleFlipConstrainedAspectRatioInPreview", new IMAGE_BRUSH_SVG("Starship/Common/RotationScreenspace_16", Icon16x16));
 		Set("LevelViewport.ToggleCameraShakePreview", new IMAGE_BRUSH_SVG("Starship/Common/CameraShake", Icon16x16));
 		Set("LevelViewport.AdvancedSettings", new CORE_IMAGE_BRUSH_SVG("Starship/Common/settings", Icon16x16));
 		Set("LevelViewport.PlaySettings", new CORE_IMAGE_BRUSH_SVG("Starship/Common/settings", Icon16x16));
@@ -5000,6 +5101,7 @@ void FStarshipEditorStyle::FStyle::SetupLevelEditorStyle()
 		{
 			Set( "LevelEditor.Tabs.Details",                new IMAGE_BRUSH_SVG("Starship/Common/Details", Icon16x16) ); // Use Icons.Details instead of this
 			Set( "LevelEditor.Tabs.Cinematics",             new IMAGE_BRUSH_SVG("Starship/Common/Cinematics", Icon16x16) );
+			Set( "LevelEditor.Tabs.Media",                  new IMAGE_BRUSH_SVG("Starship/AssetIcons/MediaPlayer_16", Icon16x16) );
 			Set( "LevelEditor.Tabs.VirtualProduction",      new IMAGE_BRUSH_SVG("Starship/Common/VirtualProduction", Icon16x16) );
 			Set( "LevelEditor.Tabs.EditorModes",            new IMAGE_BRUSH_SVG("Starship/Common/EditorModes", Icon16x16) );
 			Set( "LevelEditor.Tabs.Modes",                  new IMAGE_BRUSH_SVG("Starship/Common/EditorModes", Icon16x16) );
@@ -5438,6 +5540,7 @@ void FStarshipEditorStyle::FStyle::SetupLevelEditorStyle()
 		Set("ShowFlagsMenu.SubMenu.LightingComponents", new IMAGE_BRUSH_SVG("Starship/Common/LightingComponents", Icon16x16));
 		Set("ShowFlagsMenu.SubMenu.LightingFeatures", new IMAGE_BRUSH_SVG("Starship/Common/LightingFeatures", Icon16x16));
 		Set("ShowFlagsMenu.SubMenu.Lumen", new IMAGE_BRUSH_SVG("Starship/Common/LightingFeatures", Icon16x16));
+		Set("ShowFlagsMenu.SubMenu.MegaLights", new IMAGE_BRUSH_SVG("Starship/Common/LightingFeatures", Icon16x16));
 		Set("ShowFlagsMenu.SubMenu.Nanite", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Advanced", Icon16x16));
 		Set("ShowFlagsMenu.SubMenu.Developer", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Developer", Icon16x16));
 		Set("ShowFlagsMenu.SubMenu.Visualize", new IMAGE_BRUSH_SVG("Starship/Common/Visualize", Icon16x16));
@@ -6754,6 +6857,7 @@ void FStarshipEditorStyle::FStyle::SetupClassIconsAndThumbnails()
 			{TEXT("LightmassVolume")},
 			{TEXT("LiveLinkPreset")},
 			{TEXT("Material")},
+			{TEXT("MaterialCacheVirtualTextureTag")},
 			{TEXT("MaterialFunction")},
 			{TEXT("MaterialInstanceActor")},
 			{TEXT("MaterialInstanceConstant")},
@@ -6796,6 +6900,7 @@ void FStarshipEditorStyle::FStyle::SetupClassIconsAndThumbnails()
 			{TEXT("ReflectionCapture")},
 			{TEXT("ReverbEffect")},
 			{TEXT("RotatingMovementComponent")},
+			{TEXT("RuntimeVirtualTexture")},
 			{TEXT("SceneCapture2D")},
 			{TEXT("SceneCaptureCube")},
 			{TEXT("SceneComponent")},
@@ -6824,10 +6929,16 @@ void FStarshipEditorStyle::FStyle::SetupClassIconsAndThumbnails()
 			{TEXT("TemplateSequence")},
 			{TEXT("TextRenderActor")},
 			{TEXT("Texture2D")},
+			{TEXT("Texture2DArray")},
+			{TEXT("TextureCube")},
+			{TEXT("TextureCubeArray")},
 			{TEXT("TextureRenderTarget2D")},
+			{TEXT("TextureRenderTarget2DArray")},
 			{TEXT("TextureRenderTargetCube")},
+			{TEXT("TextureRenderTargetVolume")},
 			{TEXT("TimeCodeSynchronizer")},
 			{TEXT("TouchInterface")},
+			{TEXT("ToonProfile")},
 			{TEXT("TriggerBase")},
 			{TEXT("TriggerBox")},
 			{TEXT("TriggerCapsule")},
@@ -6839,7 +6950,9 @@ void FStarshipEditorStyle::FStyle::SetupClassIconsAndThumbnails()
 			{TEXT("UserWidget")},
 			{TEXT("VectorField")},
 			{TEXT("VectorFieldVolume")},
+			{TEXT("VirtualTextureBuilder")},
 			{TEXT("Volume")},
+			{TEXT("VolumeTexture")},
 			{TEXT("VolumetricCloud"), false},
 			{TEXT("VolumetricLightmapDensityVolume")},
 			{TEXT("WidgetBlueprint")},
@@ -6859,7 +6972,7 @@ void FStarshipEditorStyle::FStyle::SetupClassIconsAndThumbnails()
 				FString ClassIconName = FString::Printf(TEXT("ClassIcon.%s"), Info.Type);
 				if (GetOptionalBrush(*ClassIconName, nullptr, nullptr))
 				{
-					UE_LOG(LogSlate, Log, TEXT("%s already found"), *ClassIconName);
+					UE_LOGF(LogSlate, Log, "%ls already found", *ClassIconName);
 				}
 
 				Set(*FString::Printf(TEXT("ClassIcon.%s"), Info.Type), new IMAGE_BRUSH_SVG(FString::Printf(TEXT("Starship/AssetIcons/%s_%d"), Info.Type, 16), Icon16x16));
@@ -7294,6 +7407,9 @@ void FStarshipEditorStyle::FStyle::SetupLandscapeEditorStyle()
 		Set("LandscapeEditor.Brush.AffectsVisibilityLayer.Enabled", new IMAGE_BRUSH("Icons/icon_Landscape_Affects_VisibilityLayer_Enabled_16x", Icon16x16));
 		Set("LandscapeEditor.Brush.AffectsVisibilityLayer.Disabled", new IMAGE_BRUSH("Icons/icon_Landscape_Affects_VisibilityLayer_Disabled_16x", Icon16x16));
 
+		Set("LandscapeEditor.Brush.Action_Regular", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Brush_Action_Regular_16x", Icon16x16));
+		Set("LandscapeEditor.Brush.Action_Inverse", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Brush_Action_Inverse_16x", Icon16x16));
+
 		Set("LandscapeEditor.InspectedObjects.ShowDetails", new CORE_IMAGE_BRUSH_SVG("Starship/Common/settings", Icon16x16));
 
 		// Target List
@@ -7306,9 +7422,6 @@ void FStarshipEditorStyle::FStyle::SetupLandscapeEditorStyle()
 		Set("LandscapeEditor.Target_Weightmap",	 new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_Weightmap_64x",  Icon48x48));
 		Set("LandscapeEditor.Target_Visibility", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_Visibility_64x", Icon48x48));
 		Set("LandscapeEditor.Target_Unknown",    new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_Unknown_64x",    Icon48x48));
-
-		Set("LandscapeEditor.Target_Create",     new IMAGE_BRUSH("Icons/PlusSymbol_12x", Icon12x12));
-		Set("LandscapeEditor.Target_Delete",     new IMAGE_BRUSH("Icons/Cross_12x", Icon12x12));
 
 		Set("LandscapeEditor.Target_DisplayOrder.Default.Ascending", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_DisplayOrder_Default_Ascending_16x", Icon16x16));
 		Set("LandscapeEditor.Target_DisplayOrder.Default.Descending", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_DisplayOrder_Default_Descending_16x", Icon16x16));
@@ -7508,6 +7621,7 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 
 		Set( "MaterialEditor.SetCylinderPreview", new IMAGE_BRUSH_SVG("Icons/AssetIcons/ModelingCylinder_16", Icon16x16));
 		Set( "MaterialEditor.SetSpherePreview", new IMAGE_BRUSH_SVG("Icons/AssetIcons/ModelingSphereShaded_16", Icon16x16));
+		Set( "MaterialEditor.SetShaderBallPreview", new IMAGE_BRUSH_SVG("Icons/AssetIcons/ModelingShaderBall_16", Icon16x16));
 		Set( "MaterialEditor.SetPlanePreview", new IMAGE_BRUSH_SVG( "Icons/AssetIcons/ModelingPlane_16", Icon16x16) );
 		Set( "MaterialEditor.SetCubePreview", new IMAGE_BRUSH_SVG( "Icons/AssetIcons/ModelingBox_16", Icon16x16) );
 		Set( "MaterialEditor.SetPreviewMeshFromSelection", new IMAGE_BRUSH_SVG( "Starship/AssetIcons/StaticMesh_16", Icon16x16 ) );
@@ -7933,6 +8047,8 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		Set("GenericCurveEditor.Select", new IMAGE_BRUSH("GenericCurveEditor/Icons/SelectButton", Icon16x16));
 		
 		Set("GenericCurveEditor.Curves", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/CurveSettings_20", Icon20x20)); 
+
+		Set("GenericCurveEditor.SmartSnapKeys", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/SmartSnapKeys_16", Icon16x16));
 	}
 
 	// Generic Curve Editor Tools
@@ -7990,6 +8106,8 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		Set( "PhysicsAssetEditor.CreateBodyWithSphere", new IMAGE_BRUSH("PhysicsAssetEditor/icon_PhAT_Sphere_40x", Icon40x40));
 		Set( "PhysicsAssetEditor.CreateBodyWithSphyl", new IMAGE_BRUSH("PhysicsAssetEditor/icon_PhAT_Sphyl_40x", Icon40x40));
 		Set( "PhysicsAssetEditor.CreateBodyWithBox", new IMAGE_BRUSH("PhysicsAssetEditor/icon_PhAT_Box_40x", Icon40x40));
+		Set( "PhysicsAssetEditor.CreateBodyWithSingleConvex", new IMAGE_BRUSH("PhysicsAssetEditor/icon_PhAT_Convex_40x", Icon40x40));
+		Set( "PhysicsAssetEditor.CreateBodyWithMultiConvex", new IMAGE_BRUSH("PhysicsAssetEditor/icon_PhAT_MultiConvex_40x", Icon40x40));
 		Set( "PhysicsAssetEditor.CreateBodyWithTaperedCapsule", new IMAGE_BRUSH("PhysicsAssetEditor/icon_PhAT_TaperedCapsule_40x", Icon40x40));
 		Set( "PhysicsAssetEditor.CreateBodyShouldCreateConstraints", new IMAGE_BRUSH("PhysicsAssetEditor/Constraint_16x", Icon40x40));
 		Set( "PhysicsAssetEditor.AddNewBody", new IMAGE_BRUSH( "PhysicsAssetEditor/icon_PhAT_NewBody_40x", Icon40x40 ) );
@@ -8521,6 +8639,8 @@ void FStarshipEditorStyle::FStyle::SetupHomeScreenStyles()
 	Set("HomeScreen.Tutorial", new IMAGE_BRUSH_SVG("Starship/HomeScreen/Tutorial", Icon20x20));
 	Set("HomeScreen.Roadmap", new IMAGE_BRUSH_SVG("Starship/HomeScreen/Roadmap", Icon20x20));
 	Set("HomeScreen.ReleaseNotes", new IMAGE_BRUSH_SVG("Starship/HomeScreen/ReleaseNotes", Icon20x20));
+	Set("HomeScreen.CreatorRules", new IMAGE_BRUSH_SVG("Starship/HomeScreen/ParentChild", Icon20x20));
+	Set("HomeScreen.Support", new IMAGE_BRUSH_SVG("Starship/HomeScreen/HeadphonesMic", Icon20x20));
 	Set("HomeScreen.PlusCircle", new IMAGE_BRUSH_SVG("Starship/HomeScreen/PlusCircleEmpty", Icon16x16));
 	Set("HomeScreen.FolderOpen", new IMAGE_BRUSH_SVG("Starship/HomeScreen/FolderOpen", Icon16x16));
 
@@ -8544,7 +8664,7 @@ void FStarshipEditorStyle::FStyle::SetupHomeScreenStyles()
 	FSlateFontInfo DefaultBoldFontSize = DEFAULT_FONT("Bold", 12);
 	Set("HomeScreen.Font.DefaultBoldSize", DefaultBoldFontSize);
 
-	FSlateFontInfo RecentProjectFont = DEFAULT_FONT("Bold", 20);
+	FSlateFontInfo RecentProjectFont = DEFAULT_FONT("Bold", 18);
 	Set("HomeScreen.Font.RecentProject", RecentProjectFont);
 
 	FComboButtonStyle LoadOnStartupStyle = FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton");
@@ -8589,11 +8709,11 @@ void FStarshipEditorStyle::FStyle::SetupHomeScreenStyles()
 	Set("HomeScreen.MyFolderButton", MyFolderButton);
 
 	FButtonStyle SeeAllProjectsButton = FButtonStyle()
-		.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Transparent, 4.0f, COLOR("FFFFFF59"), 1.f))
-		.SetHovered(FSlateRoundedBoxBrush(COLOR("FFFFFF0D"), 4.0f, COLOR("FFFFFF59"), 1.f))
-		.SetPressed(FSlateRoundedBoxBrush(COLOR("FFFFFF1A"), 4.0f, COLOR("FFFFFF59"), 1.f))
+		.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Transparent, 8.0f, COLOR("565659FF"), 1.f))
+		.SetHovered(FSlateRoundedBoxBrush(COLOR("404044FF"), 8.0f, COLOR("FFFFFFFF"), 1.f))
+		.SetPressed(FSlateRoundedBoxBrush(COLOR("404044FF"), 8.0f, COLOR("FFFFFFFF"), 1.f))
 		.SetHoveredForeground(FStyleColors::White)
-		.SetNormalForeground(FStyleColors::White)
+		.SetNormalForeground(COLOR("EDEDEDFF"))
 		.SetPressedForeground(FStyleColors::White)
 		.SetNormalPadding(FMargin(0.f, 4.0f))
 		.SetPressedPadding(FMargin(0.f, 4.0f));

@@ -94,7 +94,7 @@ bool FLiveLinkCurveDebugUIModule::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutpu
 
 void FLiveLinkCurveDebugUIModule::DisplayLiveLinkCurveDebugUI(FString& LiveLinkSubjectName)
 {
-	UE_LOG(LogLiveLinkCurveDebugUI, Display, TEXT("Displaying LiveLinkCurveDebugUI for %s"), *LiveLinkSubjectName);
+	UE_LOGF(LogLiveLinkCurveDebugUI, Display, "Displaying LiveLinkCurveDebugUI for %ls", *LiveLinkSubjectName);
 
 	//Cache off the info we need to track in our UI
 	LiveLinkSubjectNameToTrack = *LiveLinkSubjectName;
@@ -115,7 +115,7 @@ void FLiveLinkCurveDebugUIModule::DisplayLiveLinkCurveDebugUI(FString& LiveLinkS
 
 void FLiveLinkCurveDebugUIModule::HideLiveLinkCurveDebugUI()
 {
-	UE_LOG(LogLiveLinkCurveDebugUI, Display, TEXT("Attempting to remove LiveLinkCurveDebugUI from viewport."));
+	UE_LOGF(LogLiveLinkCurveDebugUI, Display, "Attempting to remove LiveLinkCurveDebugUI from viewport.");
 
 	if (LiveLinkUserWidget.IsValid())
 	{
@@ -217,7 +217,7 @@ void FLiveLinkCurveDebugUIModule::DisplayThroughViewportAdd()
 		
 		if (!AddWidgetToViewport())
 		{
-			UE_LOG(LogLiveLinkCurveDebugUI, Warning, TEXT("Unable to add LiveLinkCurveDebug User Widget to the viewport!"));
+			UE_LOGF(LogLiveLinkCurveDebugUI, Warning, "Unable to add LiveLinkCurveDebug User Widget to the viewport!");
 		}
 	}
 }
@@ -263,13 +263,13 @@ void FLiveLinkCurveDebugUIModule::RemoveWidgetFromViewport()
                 ULocalPlayer* LP = World->GetFirstLocalPlayerFromController();
                 GameViewport->RemoveViewportWidgetForPlayer(LP, LiveLinkUserWidget.ToSharedRef());
                 
-                UE_LOG(LogLiveLinkCurveDebugUI, Display, TEXT("Successfully removed LiveLinkUserWidget from Player's Viewport!"));
+                UE_LOGF(LogLiveLinkCurveDebugUI, Display, "Successfully removed LiveLinkUserWidget from Player's Viewport!");
             }
             else
             {
                 GameViewport->RemoveViewportWidgetContent(LiveLinkUserWidget.ToSharedRef());
                 
-                UE_LOG(LogLiveLinkCurveDebugUI, Display, TEXT("Successfully removed LiveLinkUserWidget from Viewport! (No Player Supplied)"));
+                UE_LOGF(LogLiveLinkCurveDebugUI, Display, "Successfully removed LiveLinkUserWidget from Viewport! (No Player Supplied)");
             }
 		}
 	}

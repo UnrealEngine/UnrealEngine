@@ -161,5 +161,3 @@ private:
 	// need to store extra data to be able to recreate the placeable item in "recently placed"
 	TMap<FActorPlacementInfo, TWeakPtr<FPlaceableItem>> ManuallyCreatedPlaceableItems;
 };
-
-IMPLEMENT_MODULE(FPlacementModeModule, PlacementMode);

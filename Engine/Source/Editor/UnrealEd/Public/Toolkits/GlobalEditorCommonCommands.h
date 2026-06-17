@@ -38,6 +38,9 @@ protected:
 	static UE_API TSharedRef<SDockTab> SpawnAssetPicker(const FSpawnTabArgs& InArgs);
 
 	static UE_API TSharedPtr<IMenu> OpenPopupMenu(TSharedRef<SWidget> WindowContents, const FVector2D& PopupDesiredSize);
+	
+	static void OpenSettings(FName InContainerName, FName InCategoryName, FName InSectionName);
+	
 public:
 	TSharedPtr<FUICommandInfo> FindInContentBrowser;
 	TSharedPtr<FUICommandInfo> SummonControlTabNavigation;
@@ -55,6 +58,11 @@ public:
 
 	/** Level file commands */
 	TSharedPtr<FUICommandInfo> OpenLevel;
+	
+	/** Edit/Configuration commands */
+	TSharedPtr<FUICommandInfo> OpenEditorPreferences;
+	TSharedPtr<FUICommandInfo> OpenKeyboardShortcuts;
+	TSharedPtr<FUICommandInfo> OpenProjectSettings;
 };
 
 #undef UE_API

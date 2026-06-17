@@ -8,14 +8,14 @@
 namespace rl4 {
 
 struct Configuration;
-struct RigMetrics;
+struct RigMetadata;
 
 struct MachineLearnedBehaviorFactory {
     static MachineLearnedBehavior::Pointer create(const Configuration& config,
-                                                  const dna::MachineLearnedBehaviorReader* reader,
+                                                  RigMetadata* meta,
+                                                  const dna::Reader* reader,
                                                   MemoryResource* memRes);
-    static MachineLearnedBehavior::Pointer create(const Configuration& config, const RigMetrics& metrics, MemoryResource* memRes);
-
+    static MachineLearnedBehavior::Pointer create(const Configuration& config, RigMetadata* meta, MemoryResource* memRes);
 };
 
 }  // namespace rl4

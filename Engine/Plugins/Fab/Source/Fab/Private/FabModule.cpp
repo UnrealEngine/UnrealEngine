@@ -13,6 +13,7 @@
 
 #include "PropertyEditorModule.h"
 #include "Engine/RendererSettings.h"
+#include "Interfaces/IPluginManager.h"
 #include "Modules/ModuleManager.h"
 
 #include "Pipelines/Factories/InterchangeInstancedFoliageTypeFactory.h"
@@ -49,6 +50,15 @@ public:
 		
 		if (GIsEditor && !IsRunningCommandlet())
 		{
+			// In UEFN, the Emporium plugin provides its own Fab UI and tab spawner. Skip registering
+			// our entry points so Emporium's UI is the only one visible and all Fab invocations route
+			// through Emporium's tab.
+			const TSharedPtr<IPlugin> EmporiumPlugin = IPluginManager::Get().FindPlugin(TEXT("Emporium"));
+			if (EmporiumPlugin.IsValid() && EmporiumPlugin->IsEnabled())
+			{
+				return;
+			}
+
 			FFabBrowser::Init();
 			FabAuthentication::Init();
 
@@ -66,7 +76,21 @@ public:
 			}
 			else
 			{
-				FCoreDelegates::OnPostEngineInit.AddLambda(RegisterItems);
+				FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
+			}
+
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("Fab"));
+
+			if (Plugin.IsValid())
+			{
+				const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
+
+				UE_LOGF(LogFab, Log,
+					"Plugin initialized. VersionName: %ls (Version: %d) - Engine Version %ls",
+					*Descriptor.VersionName,
+					Descriptor.Version,
+					*FEngineVersion::Current().ToString()
+				);
 			}
 		}
 	}
@@ -75,6 +99,12 @@ public:
 	{
 		if (GIsEditor && !IsRunningCommandlet())
 		{
+			const TSharedPtr<IPlugin> EmporiumPlugin = IPluginManager::Get().FindPlugin(TEXT("Emporium"));
+			if (EmporiumPlugin.IsValid() && EmporiumPlugin->IsEnabled())
+			{
+				return;
+			}
+
 			if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 			{
 				FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");

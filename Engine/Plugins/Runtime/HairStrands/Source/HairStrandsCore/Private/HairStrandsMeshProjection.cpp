@@ -55,9 +55,11 @@ class FSkinUpdateCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, SectionVertexBaseIndex)
 		SHADER_PARAMETER(uint32, WeightIndexSize)
 		SHADER_PARAMETER(uint32, WeightStride)
+		SHADER_PARAMETER(uint32, BoneTransformOffset)
+		SHADER_PARAMETER(uint32, PrevBoneTransformOffset)
 		SHADER_PARAMETER_SRV(Buffer<uint>, WeightLookup)
-		SHADER_PARAMETER_SRV(Buffer<float4>, BoneMatrices)
-		SHADER_PARAMETER_SRV(Buffer<float4>, PrevBoneMatrices)
+		SHADER_PARAMETER_COMPRESSED_BONE_TRANSFORM_SRV(BoneMatrices)
+		SHADER_PARAMETER_COMPRESSED_BONE_TRANSFORM_SRV(PrevBoneMatrices)
 		SHADER_PARAMETER_SRV(Buffer<uint>, VertexWeights)
 		SHADER_PARAMETER_SRV(Buffer<float>, RestPositions)
 		SHADER_PARAMETER_SRV(Buffer<float4>, RestTangents)
@@ -128,6 +130,12 @@ void AddSkinUpdatePass(
 		Parameters->PrevDeformedPositions = GraphBuilder.CreateUAV(OutPrevDeformedPositionBuffer, PF_R32_FLOAT, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	}
 
+	// Set dummy tangent if not available and not used by the shaders
+	if (!Parameters->bWriteTangent && Parameters->RestTangents == nullptr)
+	{
+		Parameters->RestTangents = Parameters->RestPositions;
+	}
+
 	FSkinUpdateCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FSkinUpdateCS::FUnlimitedBoneInfluence>(SkinWeight->GetBoneInfluenceType() == GPUSkinBoneInfluenceType::UnlimitedBoneInfluence);
 	PermutationVector.Set<FSkinUpdateCS::FUseExtraInfluence>(SkinWeight->GetMaxBoneInfluences() > MAX_INFLUENCES_PER_STREAM);
@@ -150,10 +158,12 @@ void AddSkinUpdatePass(
 				Parameters->NumVertexToProcess 		= Section.NumVertexToProcess;
 				Parameters->SectionVertexBaseIndex 	= Section.SectionVertexBaseIndex;
 				Parameters->BoneMatrices 			= Section.BoneBuffer;
+				Parameters->BoneTransformOffset		= Section.BoneTransformOffset;
 				check(Parameters->BoneMatrices);
 				if (bPrevPosition)
 				{
 					Parameters->PrevBoneMatrices = Section.BonePrevBuffer;
+					Parameters->PrevBoneTransformOffset = Section.PrevBoneTransformOffset;
 					check(Parameters->PrevBoneMatrices);
 				}
 
@@ -458,6 +468,10 @@ void InternalAddHairRBFInterpolationPass(
 	// Copy current to previous position before update the current position. This allows to have correct motion vectors.
 	FRDGImportedBuffer DeformedPositionBuffer_Curr = Register(GraphBuilder, DeformedResources->GetBuffer(TDeformedResource::EFrameType::Current), ERDGImportedBufferFlags::CreateUAV);
 	FRDGImportedBuffer DeformedPositionBuffer_Prev = Register(GraphBuilder, DeformedResources->GetBuffer(TDeformedResource::EFrameType::Previous), ERDGImportedBufferFlags::CreateUAV);
+
+	// Take buffers out of external access mode so the copy + dispatch passes below can manage transitions.
+	GraphBuilder.UseInternalAccessMode({ DeformedPositionBuffer_Curr.Buffer, DeformedPositionBuffer_Prev.Buffer });
+
 	AddCopyBufferPass(GraphBuilder, DeformedPositionBuffer_Prev.Buffer, DeformedPositionBuffer_Curr.Buffer);
 
 	FHairStrandsLODRestRootResource& RestLODData = *RestRootResources->GetLOD(MeshLODIndex);
@@ -485,9 +499,8 @@ void InternalAddHairRBFInterpolationPass(
 		Parameters,
 		DispatchGroupCount);
 
-	GraphBuilder.SetBufferAccessFinal(DeformedPositionBuffer_Curr.Buffer, ERHIAccess::SRVMask);
-	GraphBuilder.SetBufferAccessFinal(DeformedPositionBuffer_Prev.Buffer, ERHIAccess::SRVMask);
-	
+	// Return buffers to external access mode so subsequent non-RDG vertex-factory binds (raw SRVs in static UBs) see them in SRV state.
+	GraphBuilder.UseExternalAccessMode({ DeformedPositionBuffer_Curr.Buffer, DeformedPositionBuffer_Prev.Buffer }, ERHIAccess::SRVMask);
 }
 
 void AddHairMeshesRBFInterpolationPass(
@@ -585,8 +598,9 @@ void AddHairStrandInitMeshSamplesPass(
 	FHairStrandsLODRestRootResource& RestLODData = *RestResources->GetLOD(LODIndex);
 
 	const uint32 TotalSectionCount = RestLODData.GetBulkData().Header.MeshSectionCount;
+	const uint32 UniqueSectionIndicesCount = RestLODData.GetBulkData().Header.UniqueSectionIndices.Num();
 	const uint32 EffectiveSectionCount = MeshData.Sections.Num();
-	if (EffectiveSectionCount == 0 || RestLODData.SampleCount == 0)
+	if (EffectiveSectionCount == 0 || RestLODData.SampleCount == 0 || UniqueSectionIndicesCount == 0)
 	{
 		return;
 	}
@@ -612,7 +626,7 @@ void AddHairStrandInitMeshSamplesPass(
 		uint32 bIsSwapped = 0;
 	};
 	TArray<FSectionData> SectionDatas;
-	SectionDatas.Init(FSectionData(), TotalSectionCount);
+	SectionDatas.Init(FSectionData(), FMath::Max(uint32(MeshData.Sections.Num()), TotalSectionCount));
 	for (const FCachedGeometry::Section& Section : MeshData.Sections)
 	{
 		const uint32 SectionIndex = Section.SectionIndex;

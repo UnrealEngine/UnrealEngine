@@ -6,16 +6,22 @@
 #include "PCGComponent.h"
 #include "PCGEdge.h"
 #include "PCGModule.h"
-#include "PCGPoint.h"
+#include "PCGParamData.h"
 #include "PCGSubsystem.h"
 #include "Compute/PCGComputeSource.h"
 #include "Compute/PCGKernelHelpers.h"
 #include "Compute/Elements/PCGCustomHLSLKernel.h"
+#include "Compute/Data/PCGRawBufferData.h"
+#include "Data/PCGTexture2DArrayData.h"
+#include "Data/PCGLandscapeData.h"
 #include "Data/PCGPointData.h"
+#include "Data/PCGTextureData.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
+#include "Helpers/PCGHelpers.h"
 
 #include "Internationalization/Regex.h"
 #include "Containers/StaticArray.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
@@ -56,6 +62,28 @@ void UPCGCustomHLSLSettings::PostLoad()
 		NumElements = PointCount_DEPRECATED;
 		PointCount_DEPRECATED = 0;
 	}
+
+	if (NumElements2D_DEPRECATED.X > 0 || NumElements2D_DEPRECATED.Y > 0)
+	{
+		NumElementsX = NumElements2D_DEPRECATED.X;
+		NumElementsY = NumElements2D_DEPRECATED.Y;
+		NumElements2D_DEPRECATED = FIntPoint(0, 0);
+	}
+
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGCustomHLSLAttributeCreationSettingsToggle)
+	{
+		// For old nodes: enable the toggle if any output pin already has manually authored attribute keys,
+		// so existing settings remain visible after the upgrade. New nodes default to false (hidden).
+		bPerPinAttributeCreationSettings = false;
+		for (const FPCGPinPropertiesGPU& OutputPin : OutputPins)
+		{
+			if (OutputPin.PropertiesGPU.CreatedKernelAttributeKeys.Num() > 0)
+			{
+				bPerPinAttributeCreationSettings = true;
+				break;
+			}
+		}
+	}
 #endif
 
 	// Note: We update here so that Custom HLSL nodes will have the correct pin settings & declarations on load.
@@ -67,6 +95,14 @@ void UPCGCustomHLSLSettings::PostLoad()
 void UPCGCustomHLSLSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
+
+	// Newly created kernels opt into the strict input/output split. Loaded assets keep the serialized value, which falls
+	// back to the CDO default (true) for assets authored before this flag existed. IsNewObjectAndNotDefault returns false
+	// during load (RF_NeedLoad still set), so we don't clobber existing serialized state.
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		bUseLegacyDataCollectionAPI = false;
+	}
 
 	// Note: We update here so that Custom HLSL nodes will have the correct pin settings & declarations on creation.
 	UpdatePinSettings();
@@ -94,26 +130,41 @@ void UPCGCustomHLSLSettings::PreEditChange(FProperty* PropertyAboutToChange)
 {
 	Super::PreEditChange(PropertyAboutToChange);
 
-	// If a pin label is about to change, cache all input label names to diff against in PostEditChangeProperty. We'll use this to fix-up pin label references.
-	if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(FPCGPinProperties, Label))
+	// If a pin label or type is about to change, snapshot all input pins to diff against in PostEditChangeProperty.
+	if (PropertyAboutToChange
+		&& (PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(FPCGPinProperties, Label)
+			|| PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(FPCGPinProperties, AllowedTypes)))
 	{
-		InputPinLabelsPreEditChange.Reset();
-
-		for (const FPCGPinProperties& PinProps : InputPins)
-		{
-			InputPinLabelsPreEditChange.Add(PinProps.Label);
-		}
+		InputPinsPreEditChange = InputPins;
 	}
 }
 
 void UPCGCustomHLSLSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	const FName MemberProperty = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
+	const FName Property = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+
+	// Warn if the user tried to change the type of a pin that is driven by the kernel.
+	if (Property == GET_MEMBER_NAME_CHECKED(FPCGPinProperties, AllowedTypes))
+	{
+		const FPCGDataTypeIdentifier ElementType = GetElementType();
+		const bool bIsOutputPin = (MemberProperty == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, OutputPins));
+		const bool bInputForced = !bIsOutputPin && IsProcessorKernel() && !InputPins.IsEmpty() && InputPins[0].AllowedTypes != ElementType;
+		const bool bOutputForced = bIsOutputPin && (IsGeneratorKernel() || IsProcessorKernel()) && !OutputPins.IsEmpty() && OutputPins[0].AllowedTypes != ElementType;
+
+		if (bInputForced || bOutputForced)
+		{
+			const FName PinLabel = bIsOutputPin ? OutputPins[0].Label : InputPins[0].Label;
+			UE_LOGF(LogPCG, Warning, "Custom HLSL: cannot change pin '%ls' type. Kernel type '%ls' forces this pin to '%ls'. Switch the kernel type to 'Custom' to author primary pin types manually.",
+				*PinLabel.ToString(),
+				*UEnum::GetValueAsString(KernelType),
+				*ElementType.ToString());
+		}
+	}
+
 	// Apply any pin setup before refreshing the node.
 	UpdatePinSettings();
 	UpdateAttributeKeys();
-
-	const FName MemberProperty = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
-	const FName Property = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 
 	if (MemberProperty == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, OutputPins)
 		&& Property == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, OutputPins)
@@ -129,14 +180,29 @@ void UPCGCustomHLSLSettings::PostEditChangeProperty(FPropertyChangedEvent& Prope
 		}
 	}
 	else if (MemberProperty == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, InputPins)
-		&& Property == GET_MEMBER_NAME_CHECKED(FPCGPinProperties, Label))
+		&& Property == GET_MEMBER_NAME_CHECKED(FPCGPinProperties, AllowedTypes)
+		&& InputPinsPreEditChange.Num() == InputPins.Num())
 	{
-		check(InputPinLabelsPreEditChange.Num() == InputPins.Num());
-
-		// Fix-up pin input pin label references if an input pin label changed.
-		for (int Index = 0; Index < InputPinLabelsPreEditChange.Num(); ++Index)
+		// When a pin's type changes from non-texture to texture, default bAllowMultipleData to false. General texture
+		// pins have no hard limit on data count, so the user can still toggle it back on via the UI if needed.
+		for (int32 PinIndex = 0; PinIndex < InputPins.Num(); ++PinIndex)
 		{
-			const FName InputLabelBeforeChange = InputPinLabelsPreEditChange[Index];
+			const bool bWasTexture = InputPinsPreEditChange[PinIndex].AllowedTypes.IsChildOf(EPCGDataType::BaseTexture);
+			const bool bIsTexture = InputPins[PinIndex].AllowedTypes.IsChildOf(EPCGDataType::BaseTexture);
+			if (!bWasTexture && bIsTexture)
+			{
+				InputPins[PinIndex].bAllowMultipleData = false;
+			}
+		}
+	}
+	else if (MemberProperty == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, InputPins)
+		&& Property == GET_MEMBER_NAME_CHECKED(FPCGPinProperties, Label)
+		&& InputPinsPreEditChange.Num() == InputPins.Num())
+	{
+		// Fix-up output pin initialization references if an input pin label changed.
+		for (int32 Index = 0; Index < InputPinsPreEditChange.Num(); ++Index)
+		{
+			const FName InputLabelBeforeChange = InputPinsPreEditChange[Index].Label;
 			const FName InputLabelAfterChange = InputPins[Index].Label;
 
 			if (InputLabelBeforeChange != InputLabelAfterChange)
@@ -154,6 +220,32 @@ void UPCGCustomHLSLSettings::PostEditChangeProperty(FPropertyChangedEvent& Prope
 
 				// TODO: Could also find/replace to fix-up the kernel source
 			}
+		}
+	}
+
+	// Sanitize pin labels to ensure they are valid HLSL identifiers.
+	if (Property == GET_MEMBER_NAME_CHECKED(FPCGPinProperties, Label))
+	{
+		auto SanitizePinLabel = [](FPCGPinProperties& PinProps)
+		{
+			if (!PCGComputeHelpers::IsValidHLSLPinLabel(PinProps.Label))
+			{
+				const FString OriginalLabel = PinProps.Label.ToString();
+				const FString SanitizedLabel = PCGComputeHelpers::SanitizePinLabelForHLSL(PinProps.Label);
+				PinProps.Label = FName(SanitizedLabel);
+
+				UE_LOGF(LogPCG, Warning, "Pin label '%ls' contained invalid HLSL characters and was sanitized to '%ls'.", *OriginalLabel, *SanitizedLabel);
+			}
+		};
+
+		for (FPCGPinProperties& PinProps : InputPins)
+		{
+			SanitizePinLabel(PinProps);
+		}
+
+		for (FPCGPinPropertiesGPU& PinProps : OutputPins)
+		{
+			SanitizePinLabel(PinProps);
 		}
 	}
 
@@ -191,6 +283,51 @@ EPCGChangeType UPCGCustomHLSLSettings::GetChangeTypeForProperty(const FName& InP
 }
 #endif
 
+bool UPCGCustomHLSLSettings::IsPinUsedByNodeExecution(const UPCGPin* InPin) const
+{
+	if (!Super::IsPinUsedByNodeExecution(InPin))
+	{
+		return false;
+	}
+
+	if (InPin)
+	{
+		const FName PinLabel = InPin->Properties.Label;
+
+		// Processor kernels never use the NumElements size override pins.
+		if (IsProcessorKernel()
+			&& (PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements)
+			|| PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsX)
+			|| PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsY)
+			|| PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsZ)))
+		{
+			return false;
+		}
+
+		// Generator kernels only use size override pins matching their dispatch dimension.
+		if (IsGeneratorKernel())
+		{
+			const EPCGElementDimension Dim = GetElementDimension();
+
+			if (PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements))
+			{
+				return Dim == EPCGElementDimension::One;
+			}
+			else if (PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsX)
+				|| PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsY))
+			{
+				return Dim > EPCGElementDimension::One;
+			}
+			else if (PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsZ))
+			{
+				return Dim > EPCGElementDimension::Two;
+			}
+		}
+	}
+
+	return true;
+}
+
 void UPCGCustomHLSLSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo)
 {
 	if (const UEnum* EnumPtr = StaticEnum<EPCGKernelType>())
@@ -221,6 +358,9 @@ void UPCGCustomHLSLSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredS
 
 #if WITH_EDITOR
 			UpdateDeclarations();
+
+			// Broadcast a Structural change here so the graph recompiles with the post-preconfigure pin layout (e.g. empty InputPins for generator kernels).
+			OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Structural);
 #endif
 		}
 	}
@@ -246,66 +386,124 @@ const FPCGPinPropertiesGPU* UPCGCustomHLSLSettings::GetFirstOutputPinProperties(
 	return !OutputPins.IsEmpty() ? &OutputPins[0] : nullptr;
 }
 
+EPCGElementDimension UPCGCustomHLSLSettings::GetElementDimension() const
+{
+	switch (KernelType)
+	{
+	case EPCGKernelType::PointGenerator:
+	case EPCGKernelType::PointProcessor:
+	case EPCGKernelType::AttributeSetProcessor:
+	case EPCGKernelType::AttributeSetGenerator:
+	case EPCGKernelType::Custom:
+		return EPCGElementDimension::One;
+	case EPCGKernelType::TextureGenerator:
+	case EPCGKernelType::TextureProcessor:
+		return EPCGElementDimension::Two;
+	case EPCGKernelType::TextureArrayGenerator:
+	case EPCGKernelType::TextureArrayProcessor:
+		return EPCGElementDimension::Three;
+	default:
+		checkNoEntry();
+		return EPCGElementDimension::One;
+	}
+}
+
+FPCGDataTypeIdentifier UPCGCustomHLSLSettings::GetElementType() const
+{
+	switch (KernelType)
+	{
+	case EPCGKernelType::PointGenerator:
+	case EPCGKernelType::PointProcessor:
+		return FPCGDataTypeInfoPoint::AsId();
+	case EPCGKernelType::TextureGenerator:
+	case EPCGKernelType::TextureProcessor:
+		return FPCGDataTypeInfoTexture2DSingleBase::AsId();
+	case EPCGKernelType::TextureArrayGenerator:
+	case EPCGKernelType::TextureArrayProcessor:
+		return FPCGDataTypeInfoTexture2DArray::AsId();
+	case EPCGKernelType::AttributeSetProcessor:
+	case EPCGKernelType::AttributeSetGenerator:
+		return FPCGDataTypeInfoParam::AsId();
+	default:
+		// Custom kernel has no primary type and returns None.
+		return EPCGDataType::None;
+	}
+}
+
 #if WITH_EDITOR
 FString UPCGCustomHLSLSettings::GetDeclarationsText() const
 {
 	return InputDeclarations + TEXT("\n\n") + OutputDeclarations + TEXT("\n\n") + HelperDeclarations;
 }
 
-FString UPCGCustomHLSLSettings::GetShaderFunctionsText() const
+FString UPCGCustomHLSLSettings::GetFunctionsText() const
 {
 	return ShaderFunctions;
 }
 
-FString UPCGCustomHLSLSettings::GetShaderText() const
+FString UPCGCustomHLSLSettings::GetSourceText() const
 {
 	return ShaderSource;
 }
 
-void UPCGCustomHLSLSettings::SetShaderFunctionsText(const FString& NewFunctionsText)
+void UPCGCustomHLSLSettings::SetFunctionsText(const FString& InText)
 {
 	const FName PropertyName = GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, ShaderFunctions);
 	FProperty* Property = FindFProperty<FProperty>(StaticClass(), PropertyName);
 	FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
 
 	{
-		FScopedTransaction Transaction(LOCTEXT("OnSetShaderFunctionsText", "Set Shader Functions Text"));
+		FScopedTransaction Transaction(LOCTEXT("OnSetShaderFunctionsText", "Set Functions Text"));
 	
 		PreEditChange(Property);
 		Modify();
-		ShaderFunctions = NewFunctionsText;
+		ShaderFunctions = InText;
 		PostEditChangeProperty(PropertyChangedEvent);
 	}
 	
 	OnSettingsChangedDelegate.Broadcast(this, GetChangeTypeForProperty(PropertyName));
 }
 
-void UPCGCustomHLSLSettings::SetShaderText(const FString& NewText)
+void UPCGCustomHLSLSettings::SetSourceText(const FString& InText)
 {
 	const FName PropertyName = GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, ShaderSource);
 	FProperty* Property = FindFProperty<FProperty>(StaticClass(), PropertyName);
 	FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
 	
 	{
-		FScopedTransaction Transaction(LOCTEXT("OnSetShaderSourceText", "Set Shader Source Text"));
+		FScopedTransaction Transaction(LOCTEXT("OnSetShaderSourceText", "Set Source Text"));
 
 		PreEditChange(Property);
 		Modify();
-		ShaderSource = NewText;
+		ShaderSource = InText;
 		PostEditChangeProperty(PropertyChangedEvent);
 	}
 
 	OnSettingsChangedDelegate.Broadcast(this, GetChangeTypeForProperty(PropertyName));
 }
 
-bool UPCGCustomHLSLSettings::IsShaderTextReadOnly() const
+bool UPCGCustomHLSLSettings::IsReadOnly() const
 {
 	return KernelSourceOverride != nullptr;
 }
 
-void UPCGCustomHLSLSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
+void UPCGCustomHLSLSettings::SetKernelType(EPCGKernelType InKernelType)
 {
-	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
+	KernelType = InKernelType;
+
+	// Generators don't use the default input pin; clear so UpdatePinSettings recreates it with the correct type.
+	if (IsGeneratorKernel())
+	{
+		InputPins.Empty();
+	}
+
+	UpdatePinSettings();
+	UpdateDeclarations();
+}
+
+void UPCGCustomHLSLSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
+{
+	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
 
 	CreateParams.NodeInputPinsToWire.Empty(InputPins.Num());
 	Algo::Transform(InputPins, CreateParams.NodeInputPinsToWire, [](const FPCGPinProperties& InProps) { return InProps.Label; });
@@ -313,9 +511,15 @@ void UPCGCustomHLSLSettings::CreateKernels(FPCGGPUCompilationContext& InOutConte
 	CreateParams.NodeOutputPinsToWire.Empty(OutputPins.Num());
 	Algo::Transform(OutputPins, CreateParams.NodeOutputPinsToWire, [](const FPCGPinProperties& InProps) { return InProps.Label; });
 
-	CreateParams.bRequiresOverridableParams = true;
+	UPCGCustomHLSLKernel* Kernel = PCGKernelHelpers::CreateKernel<UPCGCustomHLSLKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 
-	PCGKernelHelpers::CreateKernel<UPCGCustomHLSLKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
+	for (const FPCGPinPropertiesGPU& OutputPin : OutputPins)
+	{
+		if (OutputPin.PropertiesGPU.bInitializeToZero)
+		{
+			Kernel->SetOutputPinRequiresZeroInitialization(OutputPin.Label);
+		}
+	}
 }
 
 TArray<FPCGDataTypeIdentifier> UPCGCustomHLSLSettings::GetAllowedInputTypes()
@@ -357,15 +561,24 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 		if (IsGeneratorKernel())
 		{
 			InputDeclarations += TEXT("/*** INPUT CONSTANTS ***/\n\n");
-		}
 
-		if (KernelType == EPCGKernelType::PointGenerator)
-		{
-			InputDeclarations += TEXT("const uint NumElements;\n\n");
-		}
-		else if (KernelType == EPCGKernelType::TextureGenerator)
-		{
-			InputDeclarations += TEXT("const uint2 NumElements;\n\n");
+			switch (GetElementDimension())
+			{
+			case EPCGElementDimension::One:
+				InputDeclarations += TEXT("const uint NumElements;\n\n");
+				break;
+			case EPCGElementDimension::Two:
+				InputDeclarations += TEXT("const uint2 NumElements;\n\n");
+				break;
+			case EPCGElementDimension::Three:
+				InputDeclarations += TEXT("const uint3 NumElements;\n\n");
+				break;
+			case EPCGElementDimension::Four:
+				InputDeclarations += TEXT("const uint4 NumElements;\n\n");
+				break;
+			default:
+				checkNoEntry();
+			}
 		}
 
 		InputDeclarations += TEXT("/*** INPUT PER-THREAD CONSTANTS ***/\n\n");
@@ -381,7 +594,7 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 				InputDeclarations += FString::Format(TEXT(
 					"const uint {0}_DataIndex;\n"
 					"const uint {1}_DataIndex;\n"),
-					{ InputPin->Label.ToString(),  OutputPin->Label.ToString() });
+					{ InputPin->Label.ToString(), OutputPin->Label.ToString() });
 			}
 		}
 		else if (IsGeneratorKernel())
@@ -394,13 +607,26 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 			}
 		}
 
-		if (IsPointKernel())
+		if (!IsCustomKernel())
 		{
-			InputDeclarations += TEXT("const uint ElementIndex;\n");
-		}
-		else if (IsTextureKernel())
-		{
-			InputDeclarations += TEXT("const uint2 ElementIndex;\n");
+			switch (GetElementDimension())
+			{
+			case EPCGElementDimension::One:
+				InputDeclarations += TEXT("const uint ElementIndex;\n");
+				break;
+			case EPCGElementDimension::Two:
+				InputDeclarations += TEXT("const uint2 ElementIndex;\n");
+				break;
+			case EPCGElementDimension::Three:
+				InputDeclarations += TEXT("const uint3 ElementIndex;\n");
+				break;
+			case EPCGElementDimension::Four:
+				InputDeclarations += TEXT("const uint4 ElementIndex;\n");
+				break;
+			default:
+				ensure(false);
+				break;
+			}
 		}
 
 		InputDeclarations += TEXT("\n");
@@ -410,6 +636,7 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 	TArray<FString> PointDataPins;
 	TArray<FString> LandscapeDataPins;
 	TArray<FString> TextureDataPins;
+	TArray<FString> TextureArrayDataPins;
 	TArray<FString> VirtualTextureDataPins;
 	TArray<FString> RawBufferDataPins;
 	TArray<FString> StaticMeshDataPins;
@@ -436,9 +663,19 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 			TextureDataPins.Add(Pin.Label.ToString());
 		}
 
+		if (!!(Pin.AllowedTypes & FPCGDataTypeInfoTexture2DArray::AsId()))
+		{
+			TextureArrayDataPins.Add(Pin.Label.ToString());
+		}
+
 		if (!!(Pin.AllowedTypes & EPCGDataType::VirtualTexture))
 		{
 			VirtualTextureDataPins.Add(Pin.Label.ToString());
+		}
+
+		if (!!(Pin.AllowedTypes & FPCGDataTypeInfoRawBuffer::AsId()))
+		{
+			RawBufferDataPins.Add(Pin.Label.ToString());
 		}
 
 		if (!!(Pin.AllowedTypes & EPCGDataType::StaticMeshResource))
@@ -523,7 +760,7 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 
 	if (!TextureDataPins.IsEmpty())
 	{
-		InputDeclarations += TEXT("/*** INPUT TEXTURE DATA FUNCTIONS ***/\n\n");
+		InputDeclarations += TEXT("/*** INPUT TEXTURE 2D DATA FUNCTIONS ***/\n\n");
 
 		const bool bMultiPin = TextureDataPins.Num() > 1;
 
@@ -538,12 +775,48 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 			"// Computes an unclamped texture coordinate.\n"
 			"float2 {0}_GetTexCoords(uint DataIndex, float3 WorldPos);\n"
 			"float4 {0}_Sample(uint DataIndex, float2 TexCoords);\n"
-			"// Computes sample coordinates of the WorldPos relative to the texture data's bounds.\n"
+			"// Computes sample coordinates of the WorldPos relative to the texture data's transform.\n"
 			"float4 {0}_SampleWorldPos(uint DataIndex, float3 WorldPos);\n"
 			"float4 {0}_Load(uint DataIndex, uint2 ElementIndex);\n"
+			"float4 {0}_Load(uint DataIndex, uint2 ElementIndex, uint MipIndex);\n"
 			"float2 {0}_GetTexelSize(uint DataIndex);\n"
-			"float2 {0}_GetTexelSizeWorld(uint DataIndex);\n"),
+			"float2 {0}_GetTexelSizeWorld(uint DataIndex);\n"
+			"float4x4 {0}_GetTransform(uint DataIndex);\n"
+			"uint {0}_GetNumMips(uint DataIndex);\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureDataPins[0] });
+
+		InputDeclarations += TEXT("\n");
+	}
+
+	if (!TextureArrayDataPins.IsEmpty())
+	{
+		InputDeclarations += TEXT("/*** INPUT TEXTURE 2D ARRAY DATA FUNCTIONS ***/\n\n");
+
+		const bool bMultiPin = TextureArrayDataPins.Num() > 1;
+
+		if (bMultiPin)
+		{
+			InputDeclarations += TEXT("// Valid pins: ") + FString::Join(TextureArrayDataPins, TEXT(", ")) + TEXT("\n\n");
+		}
+
+		InputDeclarations += FString::Format(TEXT(
+			"uint {0}_GetNumData();\n"
+			"// NumElements: Size in XY, ArraySize in Z.\n"
+			"uint3 {0}_GetNumElements(uint DataIndex);\n"
+			"uint2 {0}_GetResolution(uint DataIndex);\n"
+			"uint {0}_GetArraySize(uint DataIndex);\n"
+			"// Computes an unclamped texture coordinate.\n"
+			"float2 {0}_GetTexCoords(uint DataIndex, float3 WorldPos);\n"
+			"float4 {0}_Sample(uint DataIndex, float2 TexCoords, uint InSliceIndex);\n"
+			"// Computes sample coordinates of the WorldPos relative to the texture data's transform.\n"
+			"float4 {0}_SampleWorldPos(uint DataIndex, float3 WorldPos, uint InSliceIndex);\n"
+			"float4 {0}_Load(uint DataIndex, uint3 ElementIndex);\n"
+			"float4 {0}_Load(uint DataIndex, uint3 ElementIndex, uint MipIndex);\n"
+			"float2 {0}_GetTexelSize(uint DataIndex);\n"
+			"float2 {0}_GetTexelSizeWorld(uint DataIndex);\n"
+			"float4x4 {0}_GetTransform(uint DataIndex);\n"
+			"uint {0}_GetNumMips(uint DataIndex);\n"),
+			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureArrayDataPins[0] });
 
 		InputDeclarations += TEXT("\n");
 	}
@@ -560,7 +833,7 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 		}
 
 		InputDeclarations += FString::Format(TEXT(
-			"// Samples a virtual texture and gets all values that are available. Otherwise returns default values."
+			"// Samples a virtual texture and gets all values that are available. Otherwise returns default values.\n"
 			"void {0}_SampleVirtualTexture(\n"
 			"	uint InDataIndex,\n"
 			"	float3 InWorldPos,\n"
@@ -590,8 +863,9 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 		}
 
 		InputDeclarations += FString::Format(TEXT(
-			"uint {0}_ReadNumValues();\n"
-			"uint {0}_ReadValue(uint Index);\n"),
+			"uint {0}_GetNumElements();\n"
+			"uint {0}_Load(uint ElementIndex);\n"
+			"uint4 {0}_Load4(uint FirstElementIndex);\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : RawBufferDataPins[0] });
 
 		InputDeclarations += TEXT("\n");
@@ -613,14 +887,14 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 			"int {0}_GetNumVertices(int DataIndex);\n"
 			"void {0}_GetVertex(int DataIndex, int VertexIndex, out float3 OutPosition, out float3 OutNormal, out float3 OutTangent, out float3 OutBitangent);\n"
 			"float4 {0}_GetVertexColor(int DataIndex, int VertexIndex);\n"
-			"float2 {0}_GetVertexUVs(int DataIndex, int VertexIndex, int UVSet);\n"
+			"float2 {0}_GetVertexUV(int DataIndex, int VertexIndex, int UVSet);\n"
 			"\n"
 			"// Triangle functions\n"
 			"int {0}_GetNumTriangles(int DataIndex);\n"
 			"void {0}_GetTriangleIndices(int DataIndex, int TriangleIndex, out int OutIndex0, out int OutIndex1, out int OutIndex2);\n"
 			"void {0}_SampleTriangle(int DataIndex, int TriangleIndex, float3 BaryCoords, out float3 OutPosition, out float3 OutNormal, out float3 OutTangent, out float3 OutBitangent);\n"
 			"float4 {0}_SampleTriangleColor(int DataIndex, int TriangleIndex, float3 BaryCoords);\n"
-			"float2 {0}_SampleTriangleUVs(int DataIndex, int TriangleIndex, float3 BaryCoords, int UVSet);\n"
+			"float2 {0}_SampleTriangleUV(int DataIndex, int TriangleIndex, float3 BaryCoords, int UVSet);\n"
 			"\n"
 			"// Get bounds extents of the static mesh.\n"
 			"float3 {0}_GetMeshBoundsExtents(int DataIndex);\n"),
@@ -639,6 +913,7 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 	TArray<FString> DataCollectionDataPins;
 	TArray<FString> PointDataPins;
 	TArray<FString> TextureDataPins;
+	TArray<FString> TextureArrayDataPins;
 	TArray<FString> RawBufferDataPins;
 
 	for (const FPCGPinProperties& Pin : OutputPinProperties())
@@ -657,6 +932,16 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 		{
 			TextureDataPins.Add(Pin.Label.ToString());
 		}
+
+		if (!!(Pin.AllowedTypes & FPCGDataTypeInfoTexture2DArray::AsId()))
+		{
+			TextureArrayDataPins.Add(Pin.Label.ToString());
+		}
+
+		if (!!(Pin.AllowedTypes & FPCGDataTypeInfoRawBuffer::AsId()))
+		{
+			RawBufferDataPins.Add(Pin.Label.ToString());
+		}
 	}
 
 	if (!DataCollectionDataPins.IsEmpty())
@@ -673,15 +958,23 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 		OutputDeclarations += FString::Format(TEXT(
 			"void {0}_GetElementCountMultiplier();\n"
 			"void {0}_CopyElementFrom_{input_pin}(uint TargetDataIndex, uint TargetElementIndex, uint SourceDataIndex, uint SourceElementIndex);\n"
+			"\n"
+			"uint {0}_GetNumData();\n"
+			"uint {0}_GetNumElements();\n"
+			"uint {0}_GetNumElements(uint DataIndex);\n"
+			"\n"
+			"// Valid types: bool, int, float, float2, float3, float4, Rotator (float3), Quat (float4), Transform (float4x4), StringKey (int), Name (int)\n"
+			"\n"
+			"{type} {0}_Get{type}(uint DataIndex, uint ElementIndex, 'AttributeName');\n"
 			"\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : DataCollectionDataPins[0] });
 
 		OutputDeclarations += FString::Format(TEXT(
 			"// Valid types: bool, int, float, float2, float3, float4, Rotator (float3), Quat (float4), Transform (float4x4), StringKey (int), Name (uint2)\n"
-			"\n"
+			"// Example: {0}_SetFloat({0}_DataIndex, ElementIndex, 'MyFloatAttr', MyValue);\n"
 			"void {0}_Set{type}(uint DataIndex, uint ElementIndex, 'AttributeName', {type} Value);\n"
-			"\n"
-			"// Example: {0}_SetFloat({0}_DataIndex, ElementIndex, 'MyFloatAttr', MyValue);\n"),
+			"int {0}_AtomicAddInt(uint DataIndex, uint ElementIndex, 'IntAttributeName', int ValueToAdd); // Returns value before it was incremented.\n"
+			"uint {0}_AtomicMaxUint(uint DataIndex, uint ElementIndex, 'IntAttributeName', uint ValueToMax); // Returns value before max operation.\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : DataCollectionDataPins[0] });
 
 		OutputDeclarations += TEXT("\n");
@@ -699,6 +992,18 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 		}
 
 		OutputDeclarations += FString::Format(TEXT(
+			"float3 {0}_GetPosition(uint DataIndex, uint ElementIndex);\n"
+			"float4 {0}_GetRotation(uint DataIndex, uint ElementIndex);\n"
+			"float3 {0}_GetScale(uint DataIndex, uint ElementIndex);\n"
+			"float3 {0}_GetBoundsMin(uint DataIndex, uint ElementIndex);\n"
+			"float3 {0}_GetBoundsMax(uint DataIndex, uint ElementIndex);\n"
+			"float4 {0}_GetColor(uint DataIndex, uint ElementIndex);\n"
+			"float {0}_GetDensity(uint DataIndex, uint ElementIndex);\n"
+			"int {0}_GetSeed(uint DataIndex, uint ElementIndex);\n"
+			"float {0}_GetSteepness(uint DataIndex, uint ElementIndex);\n"
+			"float4x4 {0}_GetPointTransform(uint DataIndex, uint ElementIndex);\n"
+			"bool {0}_IsPointRemoved(uint DataIndex, uint ElementIndex);\n"
+			"\n"
 			"void {0}_InitializePoint(uint DataIndex, uint ElementIndex);\n"
 			"bool {0}_RemovePoint(uint DataIndex, uint ElementIndex);\n"
 			"\n"
@@ -719,7 +1024,7 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 
 	if (!TextureDataPins.IsEmpty())
 	{
-		OutputDeclarations += TEXT("/*** OUTPUT TEXTURE DATA FUNCTIONS ***/\n\n");
+		OutputDeclarations += TEXT("/*** OUTPUT TEXTURE 2D DATA FUNCTIONS ***/\n\n");
 
 		const bool bMultiPin = TextureDataPins.Num() > 1;
 
@@ -734,8 +1039,39 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 			"float2 {0}_GetTexCoords(uint DataIndex, float3 WorldPos);\n"
 			"float2 {0}_GetTexelSize(uint DataIndex);\n"
 			"float2 {0}_GetTexelSizeWorld(uint DataIndex);\n"
+			"uint {0}_GetNumMips(uint DataIndex);\n"
+			"float4x4 {0}_GetTransform(uint DataIndex);\n"
+			"uint {0}_GetNumMips(uint DataIndex);\n"
 			"void {0}_Store(uint DataIndex, uint2 ElementIndex, float4 Value);\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureDataPins[0] });
+
+		OutputDeclarations += TEXT("\n");
+	}
+
+	if (!TextureArrayDataPins.IsEmpty())
+	{
+		OutputDeclarations += TEXT("/*** OUTPUT TEXTURE 2D ARRAY DATA FUNCTIONS ***/\n\n");
+
+		const bool bMultiPin = TextureArrayDataPins.Num() > 1;
+
+		if (bMultiPin)
+		{
+			OutputDeclarations += TEXT("// Valid pins: ") + FString::Join(TextureArrayDataPins, TEXT(", ")) + TEXT("\n\n");
+		}
+
+		OutputDeclarations += FString::Format(TEXT(
+			"uint {0}_GetNumData();\n"
+			"// NumElements: Size in XY, ArraySize in Z.\n"
+			"uint3 {0}_GetNumElements(uint DataIndex);\n"
+			"uint2 {0}_GetSize(uint DataIndex);\n"
+			"uint {0}_GetArraySize(uint DataIndex);\n"
+			"float2 {0}_GetTexCoords(uint DataIndex, float3 WorldPos);\n"
+			"float2 {0}_GetTexelSize(uint DataIndex);\n"
+			"float2 {0}_GetTexelSizeWorld(uint DataIndex);\n"
+			"float4x4 {0}_GetTransform(uint DataIndex);\n"
+			"uint {0}_GetNumMips(uint DataIndex);\n"
+			"void {0}_Store(uint DataIndex, uint3 ElementIndex, float4 Value);\n"),
+			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureArrayDataPins[0] });
 
 		OutputDeclarations += TEXT("\n");
 	}
@@ -752,7 +1088,13 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 		}
 
 		OutputDeclarations += FString::Format(TEXT(
-			"uint {0}_WriteValue(uint Index, uint Value);\n"),
+			"uint {0}_GetNumElements();\n"
+			"uint {0}_Load(uint ElementIndex);\n"
+			"uint4 {0}_Load4(uint FirstElementIndex);\n"
+			"void {0}_Store(uint ElementIndex, uint Value);\n"
+			"void {0}_Store4(uint FirstElementIndex, uint4 Value);\n"
+			"uint {0}_AtomicAdd(uint ElementIndex, uint ValueToAdd); // Returns value before add.\n"
+			"uint {0}_AtomicMax(uint ElementIndex, uint ValueToMax); // Returns value before max operation.\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : RawBufferDataPins[0] });
 
 		OutputDeclarations += TEXT("\n");
@@ -777,6 +1119,7 @@ void UPCGCustomHLSLSettings::UpdateHelperDeclarations()
 		{
 			TArray<FString> DataCollectionPinNames;
 			TArray<FString> TextureDataPinNames;
+			TArray<FString> TextureArrayDataPinNames;
 
 			for (const FPCGPinProperties& Properties : InputPinProperties())
 			{
@@ -788,6 +1131,11 @@ void UPCGCustomHLSLSettings::UpdateHelperDeclarations()
 				if (!!(Properties.AllowedTypes & EPCGDataType::BaseTexture))
 				{
 					TextureDataPinNames.Add(Properties.Label.ToString());
+				}
+
+				if (!!(Properties.AllowedTypes & FPCGDataTypeInfoTexture2DArray::AsId()))
+				{
+					TextureArrayDataPinNames.Add(Properties.Label.ToString());
 				}
 			}
 
@@ -801,6 +1149,11 @@ void UPCGCustomHLSLSettings::UpdateHelperDeclarations()
 				if (!!(Properties.AllowedTypes & EPCGDataType::BaseTexture))
 				{
 					TextureDataPinNames.Add(Properties.Label.ToString());
+				}
+
+				if (!!(Properties.AllowedTypes & FPCGDataTypeInfoTexture2DArray::AsId()))
+				{
+					TextureArrayDataPinNames.Add(Properties.Label.ToString());
 				}
 			}
 
@@ -839,6 +1192,24 @@ void UPCGCustomHLSLSettings::UpdateHelperDeclarations()
 
 				HelperDeclarations += TEXT("\n");
 			}
+
+			if (!TextureArrayDataPinNames.IsEmpty())
+			{
+				HelperDeclarations += TEXT("\n// Returns false if thread has no data to operate on.\n");
+
+				const bool bMultiPin = TextureArrayDataPinNames.Num() > 1;
+
+				if (bMultiPin)
+				{
+					HelperDeclarations += TEXT("// Valid pins: ") + FString::Join(TextureArrayDataPinNames, TEXT(", ")) + TEXT("\n");
+				}
+
+				HelperDeclarations += FString::Format(
+					TEXT("bool {0}_GetThreadData(uint ThreadIndex, out uint OutDataIndex, out uint3 OutElementIndex);\n"),
+					{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureArrayDataPinNames[0] });
+
+				HelperDeclarations += TEXT("\n");
+			}
 		}
 
 		HelperDeclarations += TEXT(
@@ -874,21 +1245,9 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 {
 	if (IsProcessorKernel() && InputPins.IsEmpty())
 	{
-		if (IsPointKernel())
+		if (FPCGDataTypeIdentifier ElementType = GetElementType(); ensure(ElementType != EPCGDataType::None))
 		{
-			InputPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point);
-		}
-		else if (IsTextureKernel())
-		{
-			InputPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::BaseTexture);
-		}
-		else if (KernelType == EPCGKernelType::AttributeSetProcessor)
-		{
-			InputPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Param);
-		}
-		else
-		{
-			ensure(false);
+			InputPins.Emplace(PCGPinConstants::DefaultInputLabel, ElementType);
 		}
 	}
 
@@ -904,36 +1263,29 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 		}
 
 		// Allow kernel type to drive the first pin type.
-		if (PinIndex == 0)
+		if (PinIndex == 0 && IsProcessorKernel())
 		{
-			if (KernelType == EPCGKernelType::PointProcessor)
-			{
-				Properties.AllowedTypes = EPCGDataType::Point;
-			}
-			else if (KernelType == EPCGKernelType::TextureProcessor)
-			{
-				Properties.AllowedTypes = EPCGDataType::BaseTexture;
+			Properties.AllowedTypes = GetElementType();
 
-				// Texture kernels are single-data for now.
+			if (IsTextureKernel())
+			{
+				// Texture kernels are single-data for now due to pressure from resource binding limits and sampler counts.
 				Properties.bAllowMultipleData = false;
 				Properties.bAllowEditMultipleData = false;
 			}
-			else if (KernelType == EPCGKernelType::AttributeSetProcessor)
-			{
-				Properties.AllowedTypes = EPCGDataType::Param;
-			}
 		}
 
-		if (!!(Properties.AllowedTypes & EPCGDataType::Landscape))
+		// Enforce single data on pin types that don't support a dynamic number of data.
+		if (Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoLandscape::AsId())
+			|| Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId())
+			|| Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoRawBuffer::AsId()))
 		{
-			// Don't allow multiple data on this pin because we do not support a dynamic number of landscapes bound to a
-			// compute kernel.
 			Properties.bAllowMultipleData = false;
-
 			Properties.bAllowEditMultipleData = false;
 		}
-		else
+		else if (!(PinIndex == 0 && IsTextureKernel()))
 		{
+			// Only re-enable editing here if the kernel-specific block above didn't already lock it.
 			Properties.bAllowEditMultipleData = true;
 		}
 
@@ -959,35 +1311,49 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 		bool bInitModeDrivenByKernel = false;
 		if (PinIndex == 0)
 		{
-			if (KernelType == EPCGKernelType::PointProcessor || KernelType == EPCGKernelType::PointGenerator)
+			if (!IsCustomKernel())
 			{
 				bInitModeDrivenByKernel = true;
-				Properties.AllowedTypes = EPCGDataType::Point;
-			}
-			else if (KernelType == EPCGKernelType::TextureProcessor || KernelType == EPCGKernelType::TextureGenerator)
-			{
-				bInitModeDrivenByKernel = true;
-				Properties.AllowedTypes = EPCGDataType::BaseTexture;
-			}
-			else if (KernelType == EPCGKernelType::AttributeSetProcessor)
-			{
-				bInitModeDrivenByKernel = true;
-				Properties.AllowedTypes = EPCGDataType::Param;
+
+				if (FPCGDataTypeIdentifier ElementType = GetElementType(); ElementType != EPCGDataType::None)
+				{
+					Properties.AllowedTypes = ElementType;
+				}
 			}
 
-			Properties.bShowPropertiesGPU = !IsTextureKernel();
+			Properties.bShowPropertiesGPU = true;
 		}
 
-		if (!!(Properties.AllowedTypes & EPCGDataType::BaseTexture))
+		// Enforce single data on pin types that don't support a dynamic number of data.
+		if (Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DSingleBase::AsId()))
 		{
-			// Texture outputs are single-data for now.
 			Properties.bAllowMultipleData = false;
 			Properties.bAllowEditMultipleData = false;
 			Properties.PropertiesGPU.bShowTexturePinSettings = true;
+
+			// Don't show texture array settings for non-array textures.
+			Properties.PropertiesGPU.bShowTextureArrayPinSettings = false;
+		}
+		else if (Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
+		{
+			Properties.bAllowMultipleData = false;
+			Properties.bAllowEditMultipleData = false;
+			Properties.PropertiesGPU.bShowTextureArrayPinSettings = true;
+
+			// Also show normal texture settings for texture arrays.
+			Properties.PropertiesGPU.bShowTexturePinSettings = true;
+		}
+		else if (Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoRawBuffer::AsId()))
+		{
+			Properties.bAllowMultipleData = false;
+			Properties.bAllowEditMultipleData = false;
+			Properties.PropertiesGPU.bShowTexturePinSettings = false;
+			Properties.PropertiesGPU.bShowTextureArrayPinSettings = false;
 		}
 		else
 		{
 			Properties.PropertiesGPU.bShowTexturePinSettings = false;
+			Properties.PropertiesGPU.bShowTextureArrayPinSettings = false;
 		}
 
 		Properties.PropertiesGPU.bAllowEditInitMode = !bInitModeDrivenByKernel;
@@ -999,12 +1365,23 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 
 		Properties.bAllowEditMultipleData = true;
 		Properties.PropertiesGPU.bAllowEditDataCount = true;
+
+		// Static initialization to zero is allowed for pins that the kernel is not controlling, and is not currently implemented for textures.
+		Properties.PropertiesGPU.bShowInitializeToZeroSetting = !bInitModeDrivenByKernel
+			&& (!!(Properties.AllowedTypes & EPCGDataType::Point) || !!(Properties.AllowedTypes & EPCGDataType::Param));
+
+		// Auto-initialize output from input is only relevant for the primary output pin of processors and generators.
+		Properties.PropertiesGPU.bShowAutoInitializeOutput = bInitModeDrivenByKernel;
+
+		// Show the legacy "Attributes to Create" array only when the user has explicitly opted in.
+		Properties.PropertiesGPU.bShowCreatedAttributesSettings = bPerPinAttributeCreationSettings;
 	}
 }
 
 void UPCGCustomHLSLSettings::UpdateAttributeKeys()
 {
-	// Make sure all the output attributes are up-to-date on their identifiers.
+	// Keep identifiers on manually-authored CreatedKernelAttributeKeys in sync with their selectors.
+	// These authored entries are still respected (as a base that HLSL inference augments).
 	bool bMarkedDirty = false;
 	for (FPCGPinPropertiesGPU& OutputPin : OutputPins)
 	{

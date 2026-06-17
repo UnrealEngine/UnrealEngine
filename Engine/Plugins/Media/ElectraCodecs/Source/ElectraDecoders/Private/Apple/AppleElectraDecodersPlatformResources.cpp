@@ -13,6 +13,8 @@
 
 #if PLATFORM_MAC || PLATFORM_IOS || PLATFORM_TVOS
 
+#include "IMetalDynamicRHI.h"
+
 bool FElectraDecodersPlatformResourcesApple::GetMetalDevice(void** OutMetalDevice)
 {
     *OutMetalDevice = nullptr;
@@ -25,7 +27,7 @@ bool FElectraDecodersPlatformResourcesApple::GetMetalDevice(void** OutMetalDevic
 	{
 		return false;
 	}
-	*OutMetalDevice = GDynamicRHI->RHIGetNativeDevice();
+	*OutMetalDevice = GetIMetalDynamicRHI()->RHIGetDevice();
 	return true;
 }
 

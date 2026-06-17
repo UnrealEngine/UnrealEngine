@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #include "MeshResizing/UVResizeControllerNode.h"
 #include "Dataflow/DataflowMesh.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Engine/Texture.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UVResizeControllerNode)
 

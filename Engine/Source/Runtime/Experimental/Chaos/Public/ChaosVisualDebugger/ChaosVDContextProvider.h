@@ -10,7 +10,9 @@
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "ChaosVDRuntimeModule.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 enum class EChaosVDContextType : int32
 {
@@ -35,15 +37,25 @@ struct FChaosVDContext
 	int32 Type = INDEX_NONE;
 	int32 Attributes = 0;
 
-	FORCEINLINE void SetDataChannel(const TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel>& NewDataChannel)
+	FORCEINLINE void SetDataChannel(const TWeakPtr<Chaos::VisualDebugger::FChaosVDOptionalDataChannel>& NewDataChannel)
 	{
 		CurrentDataChannel = NewDataChannel;
 	}
 
-	FORCEINLINE bool IsDataChannelEnabled() const { return CurrentDataChannel->IsChannelEnabled(); }
+	FORCEINLINE bool IsDataChannelEnabled() const
+	{
+		if (TSharedPtr<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> LockedCurrentDataChannel = CurrentDataChannel.Pin())
+		{
+			return LockedCurrentDataChannel->IsChannelEnabled();
+		}
+		else
+		{
+			return false;
+		}
+	}
 
 private:
-	TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> CurrentDataChannel = CVDDC_Default;
+	TWeakPtr<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> CurrentDataChannel = CVDDC_Default;
 };
 
 UE_DECLARE_THREAD_SINGLETON_TLS(class FChaosVDThreadContext, CHAOS_API)
@@ -53,13 +65,7 @@ class FChaosVDThreadContext : public TThreadSingleton<FChaosVDThreadContext>
 {
 public:
 
-	virtual ~FChaosVDThreadContext() override
-	{
-		if (RecordingStoppedHandle.IsValid())
-		{
-			FChaosVDRuntimeModule::RemoveRecordingStopCallback(RecordingStoppedHandle);
-		}
-	}
+	CHAOS_API virtual ~FChaosVDThreadContext() override;
 
 	/** Copies the Current CVD context data into the provided struct
 	 * @return true if the copy was successful
@@ -88,19 +94,7 @@ public:
 protected:
 	TArray<FChaosVDContext, TInlineAllocator<16>> LocalContextStack;
 
-	TArray<uint8>& GetTLSDataBufferRef()
-	{
-		checkf(BufferAccessCounter == 0, TEXT("The CVD buffer is already in use!"));
-
-		if (!RecordingStoppedHandle.IsValid())
-		{
-			// If we access the buffer, make sure we subscribe to the recording stop callback
-			// So we free any memory we keep allocated
-			RecordingStoppedHandle = FChaosVDRuntimeModule::RegisterRecordingStopCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateLambda([this](){ CVDDataBuffer.Empty(); }));
-		}
-		
-		return CVDDataBuffer;
-	}
+	CHAOS_API TArray<uint8>& GetTLSDataBufferRef();
 
 	FDelegateHandle RecordingStoppedHandle;
 
@@ -141,7 +135,7 @@ struct FChaosVDScopeContext
 
 struct FChaosCVDScopedDataChannelOverride
 {
-	FChaosCVDScopedDataChannelOverride(const TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel>& NewDataChannel)
+	FChaosCVDScopedDataChannelOverride(const TWeakPtr<Chaos::VisualDebugger::FChaosVDOptionalDataChannel>& NewDataChannel)
 	{
 		if (const FChaosVDContext* CVDContextData = FChaosVDThreadContext::Get().GetCurrentContext())
 		{

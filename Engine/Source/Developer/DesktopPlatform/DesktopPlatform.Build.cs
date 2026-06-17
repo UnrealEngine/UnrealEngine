@@ -6,6 +6,8 @@ public class DesktopPlatform : ModuleRules
 {
 	public DesktopPlatform(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
 				"DerivedDataCache",

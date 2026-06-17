@@ -29,6 +29,12 @@ UPhysicsSettings::UPhysicsSettings(const FObjectInitializer& ObjectInitializer)
 	, InitialAverageFrameRate(1.f / 60.f)
 	, PhysXTreeRebuildRate(10)
 	, MinDeltaVelocityForHitEvents(0.f)
+	, bPartialIslandSleep(false)
+	, MomentumPropagation(0.3f)
+	, PostStepWakeThreshold(20.0f)
+	, MinimumMotionless(0.1f)
+	, LinearWakeThresholdMultiplier(10.0f)
+	, AngularWakeThresholdMultiplier(10.0f)
 {
 }
 
@@ -37,7 +43,12 @@ void UPhysicsSettings::PostInitProperties()
 	Super::PostInitProperties();
 #if WITH_EDITOR
 	LoadSurfaceType();
-#endif
+
+	if (IsTemplate())
+	{
+		ImportConsoleVariableValues();
+	}
+#endif // #if WITH_EDITOR
 
 	if (PhysicsPrediction.bEnablePhysicsResimulation_DEPRECATED)
 	{
@@ -111,6 +122,11 @@ void UPhysicsSettings::PostEditChangeProperty(struct FPropertyChangedEvent& Prop
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
+	if (PropertyChangedEvent.Property)
+	{
+		ExportValuesToConsoleVariables(PropertyChangedEvent.Property);
+	}
+
 	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPhysicsSettings, FrictionCombineMode) || PropertyName == GET_MEMBER_NAME_CHECKED(UPhysicsSettings, RestitutionCombineMode))
 	{
@@ -150,9 +166,9 @@ void UPhysicsSettings::LoadSurfaceType()
 	// we need this Enum
 	check(Enum);
 
-	const FString KeyName = TEXT("DisplayName");
-	const FString HiddenMeta = TEXT("Hidden");
-	const FString UnusedDisplayName = TEXT("Unused");
+	const FString KeyName = "DisplayName";
+	const FString HiddenMeta = "Hidden";
+	const FString UnusedDisplayName = "Unused";
 
 	// remainders, set to be unused
 	for(int32 EnumIndex=1; EnumIndex<Enum->NumEnums(); ++EnumIndex)

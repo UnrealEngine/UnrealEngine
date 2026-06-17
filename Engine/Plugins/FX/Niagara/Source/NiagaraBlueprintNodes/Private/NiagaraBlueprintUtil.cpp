@@ -61,6 +61,11 @@ FEdGraphPinType FNiagaraBlueprintUtil::TypeDefinitionToBlueprintType(const FNiag
 		Category = UEdGraphSchema_K2::PC_Byte;
 		SubCategoryObject = TypeDef.GetEnum();
 	}
+	else if (TypeDef.IsUObject())
+	{
+		Category = UEdGraphSchema_K2::PC_Object;
+		SubCategoryObject = TypeDef.GetClass();
+	}
 	else if (TypeDef.GetStruct())
 	{
 		Category = UEdGraphSchema_K2::PC_Struct;

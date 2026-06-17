@@ -213,14 +213,14 @@ public:
 	FMotionTraiMovieScenelKeyTool(FMovieSceneTransformTrail* InOwningTrail)
 		: OwningTrail(InOwningTrail), SelectedKeysTransform(FTransform::Identity)
 	{}
-	~FMotionTraiMovieScenelKeyTool() {};
+	~FMotionTraiMovieScenelKeyTool() = default;
 
 	void Render(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI, bool bTrailIsEvaluating);
 	void DrawHUD(const FSceneView* View, FCanvas* Canvas);
 
 	bool HandleClick(const FGuid& Guid, FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, FInputClick Click);
 	void StartDragging() {};
-	bool IsSelected(FVector& OutVectorPosition) const;
+	bool IsSelected(FVector& OutVectorPosition, FQuat& OutRotation) const;
 	void GetSelectedKeyPositions(TArray<FVector>& OutPositions) const;
 	bool IsSelected() const;
 	void OnSectionChanged();

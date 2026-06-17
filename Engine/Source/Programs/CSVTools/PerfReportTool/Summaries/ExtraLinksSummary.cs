@@ -117,7 +117,7 @@ namespace PerfSummaries
 			// Output HTML
 			if (bWriteHtml)
 			{
-				htmlSection = new HtmlSection(title, bStartCollapsed);
+				htmlSection = new HtmlSection(title, bStartCollapsed, MakeSectionId(title));
 				htmlSection.WriteLine("  <ul>");
 				foreach (ExtraLink link in links)
 				{

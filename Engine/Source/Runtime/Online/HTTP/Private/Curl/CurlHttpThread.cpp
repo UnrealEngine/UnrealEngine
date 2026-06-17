@@ -52,13 +52,13 @@ void FCurlHttpThread::HttpThreadTick(float DeltaSeconds)
 						FCurlHttpRequest* CurlRequest = static_cast<FCurlHttpRequest*>(*Request);
 						CurlRequest->MarkAsCompleted(Message->data.result);
 
-						UE_LOG(LogHttp, Verbose, TEXT("Request %p (easy handle:%p) has completed (code:%d) and has been marked as such"), CurlRequest, CompletedHandle, (int32)Message->data.result);
+						UE_LOGF(LogHttp, Verbose, "Request %p (easy handle:%p) has completed (code:%d) and has been marked as such", CurlRequest, CompletedHandle, (int32)Message->data.result);
 
 						HandlesToRequests.Remove(CompletedHandle);
 					}
 					else
 					{
-						UE_LOG(LogHttp, Warning, TEXT("Could not find mapping for completed request (easy handle: %p)"), CompletedHandle);
+						UE_LOGF(LogHttp, Warning, "Could not find mapping for completed request (easy handle: %p)", CompletedHandle);
 					}
 				}
 			}
@@ -74,9 +74,9 @@ bool FCurlHttpThread::StartThreadedRequest(FHttpRequestCommon* Request)
 	CURL* EasyHandle = CurlRequest->GetEasyHandle();
 	ensure(!HandlesToRequests.Contains(EasyHandle));
 
-	if (!CurlRequest->SetupRequestHttpThread())
+	if (!FLegacyHttpThread::StartThreadedRequest(Request))
 	{
-		UE_LOG(LogHttp, Warning, TEXT("Could not set libcurl options for easy handle, processing HTTP request failed. Increase verbosity for additional information."));
+		UE_LOGF(LogHttp, Warning, "Could not set libcurl options for easy handle, processing HTTP request failed. Increase verbosity for additional information.");
 		return false;
 	}
 
@@ -85,13 +85,13 @@ bool FCurlHttpThread::StartThreadedRequest(FHttpRequestCommon* Request)
 
 	if (AddResult != CURLM_OK)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("Failed to add easy handle %p to multi handle with code %d"), EasyHandle, (int)AddResult);
+		UE_LOGF(LogHttp, Warning, "Failed to add easy handle %p to multi handle with code %d", EasyHandle, (int)AddResult);
 		return false;
 	}
 
 	HandlesToRequests.Add(EasyHandle, Request);
 
-	return FLegacyHttpThread::StartThreadedRequest(Request);
+	return true;
 }
 
 void FCurlHttpThread::CompleteThreadedRequest(FHttpRequestCommon* Request)

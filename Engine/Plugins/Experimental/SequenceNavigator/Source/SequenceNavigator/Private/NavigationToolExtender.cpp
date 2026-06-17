@@ -15,6 +15,8 @@
 #include "SequencerSettings.h"
 #include "SequencerToolMenuContext.h"
 
+#define LOCTEXT_NAMESPACE "NavigationToolExtender"
+
 namespace UE::SequenceNavigator
 {
 
@@ -225,7 +227,7 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<ISequencer>&
 
 	if (ToolId.IsNone())
 	{
-		UE_LOG(LogSequenceNavigator, Error, TEXT("Invalid tool instance name: %s")
+		UE_LOGF(LogSequenceNavigator, Error, "Invalid tool instance name: %ls"
 			, *ToolId.ToString());
 		return false;
 	}
@@ -234,14 +236,14 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<ISequencer>&
 
 	if (NewProviderId.IsNone())
 	{
-		UE_LOG(LogSequenceNavigator, Error, TEXT("Invalid provider name: %s")
+		UE_LOGF(LogSequenceNavigator, Error, "Invalid provider name: %ls"
 			, *NewProviderId.ToString());
 		return false;
 	}
 
 	if (const TSharedPtr<FNavigationToolProvider> ExistingProvider = FindToolProvider(ToolId, NewProviderId))
 	{
-		UE_LOG(LogSequenceNavigator, Warning, TEXT("Provider already registered: %s")
+		UE_LOGF(LogSequenceNavigator, Warning, "Provider already registered: %ls"
 			, *NewProviderId.ToString());
 		return true;
 	}
@@ -251,7 +253,7 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<ISequencer>&
 	FNavigationToolInstance* const ToolInstance = This.FindOrAddToolInstance_Internal(InSequencer);
 	if (!ToolInstance)
 	{
-		UE_LOG(LogSequenceNavigator, Error, TEXT("Tool instance could not be created for provider: %s")
+		UE_LOGF(LogSequenceNavigator, Error, "Tool instance could not be created for provider: %ls"
 			, *NewProviderId.ToString());
 		return true;
 	}
@@ -265,7 +267,7 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<ISequencer>&
 		AddSequencerToolBarExtension(*ToolInstance);
 	}
 
-	UE_LOG(LogSequenceNavigator, Log, TEXT("Tool instance '%s' provider '%s' registered")
+	UE_LOGF(LogSequenceNavigator, Log, "Tool instance '%ls' provider '%ls' registered"
 		, *ToolId.ToString(), *NewProviderId.ToString());
 
 	This.ProvidersChangedDelegate.Broadcast(ToolId, InProvider, ENavigationToolProvidersChangeType::Add);
@@ -301,7 +303,7 @@ bool FNavigationToolExtender::UnregisterToolProvider(const FName InToolId, const
 				}
 			}
 
-			UE_LOG(LogSequenceNavigator, Log, TEXT("Provider unregistered: %s")
+			UE_LOGF(LogSequenceNavigator, Log, "Provider unregistered: %ls"
 				, *Provider->GetIdentifier().ToString());
 
 			This.ProvidersChangedDelegate.Broadcast(InToolId, Provider, ENavigationToolProvidersChangeType::Remove);
@@ -420,7 +422,9 @@ void FNavigationToolExtender::AddSequencerToolBarExtension(const FNavigationTool
 
 	const FName ToolId = InToolInstance.ToolId;
 
-	FToolMenuSection& NavigationToolSection = ToolMenu->FindOrAddSection(TEXT("NavigationTool"));
+	FToolMenuSection& NavigationToolSection = ToolMenu->FindOrAddSection(TEXT("NavigationTool")
+		, LOCTEXT("SequenceNavigatorSectionDisplayName", "Sequence Navigator")
+		, FToolMenuInsert(TEXT("CurveEditor"), EToolMenuInsertType::After));
 
 	NavigationToolSection.AddDynamicEntry(TEXT("NavigationTool")
 		, FNewToolMenuSectionDelegate::CreateLambda([ToolId, ToolInstance = InToolInstance](FToolMenuSection& InSection)
@@ -542,3 +546,5 @@ TSharedPtr<INavigationToolIconCustomization> FNavigationToolExtender::GetCustomi
 }
 
 } // namespace UE::SequenceNavigator
+
+#undef LOCTEXT_NAMESPACE

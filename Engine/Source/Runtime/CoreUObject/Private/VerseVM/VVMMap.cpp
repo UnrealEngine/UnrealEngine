@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMMap.h"
+#include "Misc/PackageName.h"
 #include "Templates/TypeHash.h"
 #include "VerseVM/Inline/VVMEqualInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"
@@ -33,7 +34,13 @@ void VMapBase::VisitReferencesImpl(TVisitor& Visitor)
 
 	Visitor.VisitAux(Data.Get().GetPtr(), TEXT("Data")); // Visit the buffer we allocated for the array as Aux memory
 	Visitor.VisitAux(SequenceData.Get().GetPtr(), TEXT("SequenceData"));
-	Visitor.Visit(begin(), end(), TEXT("Elements"));
+
+	// Visit elements without RangedForIterator. The iterator follows placeholders, but the GC needs to mark them.
+	for (int32 Index = 0; Index < NumElements; ++Index)
+	{
+		PairType& Pair = GetPairTable()[GetSequenceTable()[Index]];
+		Visitor.Visit(Pair, TEXT(""));
+	}
 }
 
 ECompares VMapBase::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
@@ -112,7 +119,7 @@ void VMapBase::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilder
 	}
 }
 
-TSharedPtr<FJsonValue> VMapBase::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VMapBase::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TArray<TSharedPtr<FJsonValue>> Array;
 	Array.Reserve(Num());
@@ -143,9 +150,13 @@ void VMapBase::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisit
 {
 	if (Visitor.IsLoading())
 	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 		int32 ScratchNumElements = 0;
 		Visitor.Visit(ScratchNumElements, TEXT("NumElements"));
 		Visitor.VisitArray(TEXT("Elements"), [this, Context, &Visitor, ScratchNumElements] {
+			FCellUniqueLock Lock(Mutex);
+
 			Reserve(Context, ScratchNumElements * 2);
 			for (uint64 I = 0; I < ScratchNumElements; ++I)
 			{
@@ -164,7 +175,7 @@ void VMapBase::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisit
 	}
 }
 
-inline VValue FindInPairDataByHashWithSlot(FAllocationContext Context, VMapBase::PairType* PairData, uint32 Capacity, uint32 Hash, VValue Key, uint32* OutSlot)
+AUTORTFM_DISABLE inline VValue FindInPairDataByHashWithSlot(FAllocationContext Context, VMapBase::PairType* PairData, uint32 Capacity, uint32 Hash, VValue Key, uint32* OutSlot)
 {
 	check(Capacity > 0);
 	uint32 HashMask = Capacity - 1;
@@ -285,7 +296,7 @@ TPair<uint32, bool> VMapBase::AddWithoutLocking(FAllocationContext Context, uint
 
 	if (bTransactional && (bGrewCapacity || bAddedNewEntry))
 	{
-		const AutoRTFM::EContextStatus Status = AutoRTFM::Close([this, bAddedNewEntry, bGrewCapacity, OldCapacity, OldData, OldSequenceData] {
+		const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([this, bAddedNewEntry, bGrewCapacity, OldCapacity, OldData, OldSequenceData] {
 			// TODO: Check that `this` always lives long enough!
 			AutoRTFM::OnAbort([this, bAddedNewEntry, bGrewCapacity, OldCapacity, OldData, OldSequenceData] {
 				// It's safe to do this in a different critical section to reverting the
@@ -310,7 +321,7 @@ TPair<uint32, bool> VMapBase::AddWithoutLocking(FAllocationContext Context, uint
 			});
 		});
 
-		check(AutoRTFM::EContextStatus::OnTrack == Status);
+		check(AutoRTFM::ETransactionStatus::Executing == Status);
 	}
 
 	bool bReplacedExistingEntry = !bAddedNewEntry;
@@ -362,44 +373,36 @@ VValue VMapBase::MeltImpl(FAllocationContext Context)
 	});
 }
 
-FOpResult VMutableMap::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* AwaitPC)
+FOpResult VMutableMap::FreezeImpl(FAllocationContext Context, VTask* Task)
 {
 	VValue Result = TraverseImpl<VMap>(Context, [&](PairType& Pair) {
 		VValue Key = Pair.Key.Get();
 		VValue Value = Pair.Value.Get();
-		VValue UnwrappedValue = UnwrapTransparentRef(
-			Context,
-			Value,
-			Task,
-			AwaitPC,
-			[&](VValue Value) { Pair.Value.Set(Context, Value); });
-		FOpResult FrozenValue = VValue::Freeze(Context, UnwrappedValue, Task, AwaitPC);
+		VValue UnwrappedValue = UnwrapTransparentRef(Context, Value, Task, [&](VValue Value) {
+			AUTORTFM_SANITIZER_DISABLE_SCOPE();
+			Pair.Value.Set(Context, Value);
+		});
+		FOpResult FrozenValue = VValue::Freeze(Context, UnwrappedValue, Task);
 		V_DIE_UNLESS(FrozenValue.IsReturn());
 		return FrozenValue.Value;
 	});
 	V_RETURN(Result);
 }
 
-VPersistentMap& VPersistentMap::New(FAllocationContext Context)
+VPersistentMap& VPersistentMap::Register(FAllocationContext Context, FString Path, FString RelativePath, EPersistenceExternalAccess ExternalAccess, UObject* Outer, VValue ValueType)
 {
-	std::byte* Cell = Context.Allocate(FHeap::DestructorSpace, sizeof(VPersistentMap));
-	return *(new (Cell) VPersistentMap(Context));
-}
-
-VPersistentMap& VPersistentMap::New(FAllocationContext Context, FString Path, VValue ValueType)
-{
-	VPersistentMap& Ret = New(Context);
-	Ret.Path = Path;
-	Ret.ValueType.Set(Context, ValueType);
-	Ret.RegisterWithSaveService();
-	return Ret;
+	std::byte* Buffer = Context.Allocate(FHeap::DestructorSpace, sizeof(VPersistentMap));
+	VPersistentMap& Result = *new (Buffer) VPersistentMap(Context, Path, RelativePath, ExternalAccess, ValueType);
+	FString PackagePath = Outer->GetPackage()->GetName();
+	Result.RegisterWithSaveService(FPackageName::GetPackageMountPoint(PackagePath));
+	return Result;
 }
 
 void VPersistentMap::SerializeLayout(FAllocationContext Context, VPersistentMap*& This, FStructuredArchiveVisitor& Visitor)
 {
 	if (Visitor.IsLoading())
 	{
-		This = &VPersistentMap::New(Context);
+		This = new (Context.Allocate(FHeap::DestructorSpace, sizeof(VPersistentMap))) VPersistentMap(Context);
 	}
 }
 
@@ -410,22 +413,32 @@ void VPersistentMap::SerializeImpl(FAllocationContext Context, FStructuredArchiv
 
 	if (Visitor.IsLoading())
 	{
-		FUtf8String ScratchValue;
-		Visitor.Visit(ScratchValue, TEXT("Path"));
-		Path = FString(ScratchValue);
-
-		RegisterWithSaveService();
+		FUtf8String ScratchPath;
+		Visitor.Visit(ScratchPath, TEXT("Path"));
+		Path = FString(::MoveTemp(ScratchPath));
+		FUtf8String ScratchRelativePath;
+		Visitor.Visit(ScratchRelativePath, TEXT("RelativePath"));
+		RelativePath = FString(::MoveTemp(ScratchRelativePath));
+		uint8 ScratchExternalAccess;
+		Visitor.Visit(ScratchExternalAccess, TEXT("ExternalAccess"));
+		ExternalAccess = static_cast<EPersistenceExternalAccess>(ScratchExternalAccess);
+		FString PackagePath = Visitor.GetArchiveName();
+		RegisterWithSaveService(FPackageName::GetPackageMountPoint(PackagePath));
 	}
 	else
 	{
-		FUtf8String ScratchValue = FUtf8String(Path);
-		Visitor.Visit(ScratchValue, TEXT("Path"));
+		FUtf8String ScratchPath(Path);
+		Visitor.Visit(ScratchPath, TEXT("Path"));
+		FUtf8String ScratchRelativePath(RelativePath);
+		Visitor.Visit(ScratchRelativePath, TEXT("RelativePath"));
+		std::uint8_t ScratchExternalAccess = static_cast<uint8>(ExternalAccess);
+		Visitor.Visit(ScratchExternalAccess, TEXT("ExternalAccess"));
 	}
 }
 
 void VPersistentMap::NotifyKeyUpdate(FAllocationContext Context, VValue Key, VValue Value)
 {
-	const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+	const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] {
 		if (UpdatedPairs.IsEmpty())
 		{
 			AutoRTFM::OnCommit([this] {
@@ -433,7 +446,7 @@ void VPersistentMap::NotifyKeyUpdate(FAllocationContext Context, VValue Key, VVa
 				Pairs.Reserve(UpdatedPairs.Num());
 				for (auto It : UpdatedPairs)
 				{
-					Pairs.Add(FUpdatedPersistentPairVM(Path, It.Key, It.Value));
+					Pairs.Add(FUpdatedPersistentPairVM(Path, RelativePath, It.Key, It.Value));
 				}
 				VerseVM::GetEngineEnvironment()->GetPersistence()->UpdatePersistentPairs(
 					Pairs.GetData(), Pairs.GetData() + Pairs.Num());
@@ -443,19 +456,18 @@ void VPersistentMap::NotifyKeyUpdate(FAllocationContext Context, VValue Key, VVa
 		}
 		UpdatedPairs.Add(Key, Value);
 	});
-	check(AutoRTFM::EContextStatus::OnTrack == Status);
+	check(AutoRTFM::ETransactionStatus::Executing == Status);
 }
 
 template <typename TVisitor>
 void VPersistentMap::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(ValueType, TEXT("ValueType"));
-	V_DIE_UNLESS_MSG(UpdatedPairs.IsEmpty(), "GC run before updated pairs were cleared - was it not cleared in the transaction?");
 }
 
-void VPersistentMap::RegisterWithSaveService()
+void VPersistentMap::RegisterWithSaveService(FName MountPointName)
 {
-	VerseVM::GetEngineEnvironment()->GetPersistence()->AddPersistentMap(Path, *this);
+	VerseVM::GetEngineEnvironment()->GetPersistence()->AddPersistentMap(Path, RelativePath, ExternalAccess, MountPointName.ToString(), *this);
 }
 
 DEFINE_DERIVED_VCPPCLASSINFO(VMap);

@@ -27,6 +27,12 @@ static TAutoConsoleVariable<bool> CVarCacheFullPointDataCrc(
 	true,
 	TEXT("Enable fine-grained CRC of point data for change tracking on elements that request it, rather than using data UID."));
 
+namespace PCGPointDataConstants
+{
+	const FName ActorReferenceAttribute = TEXT("ActorReference");
+	const FName ElementsDomainName = "Points";
+}
+
 PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoPoint, UPCGBasePointData)
 
 namespace PCGPointHelpers
@@ -165,7 +171,7 @@ namespace PCGBasePointData
 		case EPCGPointNativeProperties::MetadataEntry:
 			return MakeUnique<FPCGNativePointPropertyEnumAccessor<EPCGPointNativeProperties::MetadataEntry>>(PointData);
 		default:
-			UE_LOG(LogPCG, Error, TEXT("EPCGPointNativeProperty value '%d' does not exist."), NativeProperty);
+			UE_LOGF(LogPCG, Error, "EPCGPointNativeProperty value '%d' does not exist.", EnumToUnderlyingType(NativeProperty));
 			return TUniquePtr<IPCGAttributeAccessor>();
 		}
 	}
@@ -191,7 +197,7 @@ namespace PCGBasePointData
 		case EPCGPointNativeProperties::MetadataEntry:
 			return MakeUnique<FPCGNativePointPropertyEnumConstAccessor<EPCGPointNativeProperties::MetadataEntry>>(PointData);
 		default:
-			UE_LOG(LogPCG, Error, TEXT("EPCGPointNativeProperty value '%d' does not exist."), NativeProperty);
+			UE_LOGF(LogPCG, Error, "EPCGPointNativeProperty value '%d' does not exist.", EnumToUnderlyingType(NativeProperty));
 			return TUniquePtr<IPCGAttributeAccessor>();
 		}
 	}
@@ -436,7 +442,7 @@ namespace PCGBasePointData
 	{
 		if (!Range.PointData)
 		{
-			UE_LOG(LogPCG, Error, TEXT("GetInputRangeValues '%s' called with invalid point data."), *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty));
+			UE_LOGF(LogPCG, Error, "GetInputRangeValues '%ls' called with invalid point data.", *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty));
 			return {};
 		}
 
@@ -444,7 +450,7 @@ namespace PCGBasePointData
 
 		if (!PCGBasePointData::IsValidRange<PointProperty>(Range, ValueRange))
 		{
-			UE_LOG(LogPCG, Error, TEXT("GetInputRangeValues '%s' called with input range [%d, %d[ when valid range is [0, %d]."), *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty), Range.RangeStartIndex, Range.RangeSize, Range.PointData->GetNumPoints()-1);
+			UE_LOGF(LogPCG, Error, "GetInputRangeValues '%ls' called with input range [%d, %d[ when valid range is [0, %d].", *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty), Range.RangeStartIndex, Range.RangeSize, Range.PointData->GetNumPoints()-1);
 			return {};
 		}
 
@@ -470,13 +476,13 @@ namespace PCGBasePointData
 	{
 		if (!IsValid(Range.PointData))
 		{
-			UE_LOG(LogPCG, Error, TEXT("SetOutputRangeValues '%s' called with invalid point data."), *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty));
+			UE_LOGF(LogPCG, Error, "SetOutputRangeValues '%ls' called with invalid point data.", *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty));
 			return;
 		}
 
 		if (!EnumHasAnyFlags(Range.PointData->GetAllocatedProperties(/*bWithInheritance=*/false), PointProperty))
 		{
-			UE_LOG(LogPCG, Error, TEXT("SetOutputRangeValues '%s' called on non-allocated property."), *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty));
+			UE_LOGF(LogPCG, Error, "SetOutputRangeValues '%ls' called on non-allocated property.", *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty));
 			return;
 		}
 
@@ -484,13 +490,13 @@ namespace PCGBasePointData
 
 		if (!PCGBasePointData::IsValidRange<PointProperty>(Range, ValueRange))
 		{
-			UE_LOG(LogPCG, Error, TEXT("SetOutputRangeValues '%s' called with output range [%d, %d[ when valid range is [0, %d]."), *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty), Range.RangeStartIndex, Range.RangeSize, Range.PointData->GetNumPoints()-1);
+			UE_LOGF(LogPCG, Error, "SetOutputRangeValues '%ls' called with output range [%d, %d[ when valid range is [0, %d].", *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty), Range.RangeStartIndex, Range.RangeSize, Range.PointData->GetNumPoints()-1);
 			return;
 		}
 
 		if (Values.Num() > Range.RangeSize)
 		{
-			UE_LOG(LogPCG, Error, TEXT("SetOutputRangeValues '%s' called with invalid values array size '%d' when max array size '%d'."), *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty), Values.Num(), Range.RangeSize);
+			UE_LOGF(LogPCG, Error, "SetOutputRangeValues '%ls' called with invalid values array size '%d' when max array size '%d'.", *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty), Values.Num(), Range.RangeSize);
 			return;
 		}
 
@@ -798,7 +804,7 @@ void UPCGBasePointData::SetPoints(const UPCGBasePointData* From, UPCGBasePointDa
 
 void UPCGBasePointData::RecomputeBounds() const
 {
-	FScopeLock Lock(&CachedDataLock);
+	PCG::TScopeLock Lock(CachedDataLock);
 	if (!bBoundsAreDirty)
 	{
 		return;
@@ -824,33 +830,45 @@ const PCGPointOctree::FPointOctree& UPCGBasePointData::GetPointOctree() const
 {
 	RebuildOctreeIfNeeded();
 	
-	return PCGPointOctree;
+	check(PCGPointOctree);
+	return *PCGPointOctree;
 }
 
 void UPCGBasePointData::RebuildOctree() const
 {
-	FScopeLock Lock(&CachedDataLock);
-	if (!bOctreeIsDirty)
+	PCG::TScopeLock Lock(CachedDataLock);
+	if (!bOctreeIsDirty && PCGPointOctree.IsValid())
 	{
 		return;
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGBasePointData::RebuildOctree)
 	
-	const FBox PointBounds = GetBounds();
-	PCGPointOctree::FPointOctree NewOctree(PointBounds.GetCenter(), PointBounds.GetExtent().Length());
+	FBox PointBounds = GetBounds();
+	const bool bHasInvalidBounds = PointBounds.ContainsNaN();
 
-	const TConstPCGValueRange<FTransform> TransformRange = GetConstTransformValueRange();
-	const TConstPCGValueRange<float> SteepnessRange = GetConstSteepnessValueRange();
-	const TConstPCGValueRange<FVector> BoundsMinRange = GetConstBoundsMinValueRange();
-	const TConstPCGValueRange<FVector> BoundsMaxRange = GetConstBoundsMaxValueRange();
-
-	for (int32 PointIndex = 0; PointIndex < GetNumPoints(); ++PointIndex)
+	if (bHasInvalidBounds)
 	{
-		NewOctree.AddElement(PCGPointOctree::FPointRef(PointIndex, PCGPointHelpers::GetDensityBounds(TransformRange[PointIndex], SteepnessRange[PointIndex], BoundsMinRange[PointIndex], BoundsMaxRange[PointIndex])));
+		UE_LOGF(LogPCG, Error, "Invalid bounds in the point data makes it impossible to create a valid Octree.");
+		PointBounds = FBox(EForceInit::ForceInit);
 	}
 
-	PCGPointOctree = MoveTemp(NewOctree);
+	PCGPointOctree::FPointOctree NewOctree(PointBounds.GetCenter(), PointBounds.GetExtent().Length());
+
+	if (!bHasInvalidBounds)
+	{
+		const TConstPCGValueRange<FTransform> TransformRange = GetConstTransformValueRange();
+		const TConstPCGValueRange<float> SteepnessRange = GetConstSteepnessValueRange();
+		const TConstPCGValueRange<FVector> BoundsMinRange = GetConstBoundsMinValueRange();
+		const TConstPCGValueRange<FVector> BoundsMaxRange = GetConstBoundsMaxValueRange();
+
+		for (int32 PointIndex = 0; PointIndex < GetNumPoints(); ++PointIndex)
+		{
+			NewOctree.AddElement(PCGPointOctree::FPointRef(PointIndex, PCGPointHelpers::GetDensityBounds(TransformRange[PointIndex], SteepnessRange[PointIndex], BoundsMinRange[PointIndex], BoundsMaxRange[PointIndex])));
+		}
+	}
+
+	PCGPointOctree = MakeUnique<PCGPointOctree::FPointOctree>(MoveTemp(NewOctree));
 	bOctreeIsDirty = false;
 }
 
@@ -1057,7 +1075,9 @@ void UPCGBasePointData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSiz
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);
 
-	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(PCGPointOctree.GetSizeBytes() + sizeof(Bounds));
+	const SIZE_T OctreeSize = PCGPointOctree.IsValid() ? sizeof(*PCGPointOctree) + PCGPointOctree->GetSizeBytes() : 0;
+
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(OctreeSize + sizeof(Bounds));
 }
 
 void UPCGBasePointData::InitializeFromActor(AActor* InActor, bool* bOutOptionalSanitizedTagAttributeName)
@@ -1202,6 +1222,7 @@ bool UPCGBasePointData::ProjectPoint(const FTransform& InTransform, const FBox& 
 {
 	//TRACE_CPUPROFILER_EVENT_SCOPE(UPCGBasePointData::ProjectPoint);
 	RebuildOctreeIfNeeded();
+	check(PCGPointOctree.IsValid());
 
 	TArray<TPair<int32, FVector::FReal>, TInlineAllocator<4>> Contributions;
 	const bool bSampleInVolume = (InBounds.GetExtent() != FVector::ZeroVector);
@@ -1217,7 +1238,7 @@ bool UPCGBasePointData::ProjectPoint(const FTransform& InTransform, const FBox& 
 	if (!bSampleInVolume)
 	{
 		const FVector InPosition = InTransform.GetLocation();
-		PCGPointOctree.FindElementsWithBoundsTest(FBoxCenterAndExtent(InPosition, FVector::Zero()), [this, &InPosition, &Contributions, &TransformRange, &BoundsMinRange, &BoundsMaxRange, &SteepnessRange](const PCGPointOctree::FPointRef& InPointRef)
+		PCGPointOctree->FindElementsWithBoundsTest(FBoxCenterAndExtent(InPosition, FVector::Zero()), [this, &InPosition, &Contributions, &TransformRange, &BoundsMinRange, &BoundsMaxRange, &SteepnessRange](const PCGPointOctree::FPointRef& InPointRef)
 		{
 			Contributions.Emplace(InPointRef.Index, PCGPointHelpers::InverseEuclidianDistance(TransformRange[InPointRef.Index], BoundsMinRange[InPointRef.Index], BoundsMaxRange[InPointRef.Index], SteepnessRange[InPointRef.Index], InPosition));
 		});
@@ -1227,7 +1248,7 @@ bool UPCGBasePointData::ProjectPoint(const FTransform& InTransform, const FBox& 
 		FBox TransformedBounds = InBounds.TransformBy(InTransform);
 		FMatrix InTransformInverseMatrix = InTransform.ToMatrixWithScale().Inverse();
 
-		PCGPointOctree.FindElementsWithBoundsTest(FBoxCenterAndExtent(TransformedBounds.GetCenter(), TransformedBounds.GetExtent()), 
+		PCGPointOctree->FindElementsWithBoundsTest(FBoxCenterAndExtent(TransformedBounds.GetCenter(), TransformedBounds.GetExtent()), 
 			[this, bUseBounds, &InBounds, &InTransformInverseMatrix, &Contributions, &TransformRange, &BoundsMinRange, &BoundsMaxRange, &SteepnessRange](const PCGPointOctree::FPointRef& InPointRef)
 			{
 				const FVector::FReal Contribution = bUseBounds ? PCGPointHelpers::VolumeOverlap(TransformRange[InPointRef.Index], BoundsMinRange[InPointRef.Index], BoundsMaxRange[InPointRef.Index], SteepnessRange[InPointRef.Index], InBounds, InTransformInverseMatrix) : 1.0;
@@ -1350,16 +1371,22 @@ bool UPCGBasePointData::ProjectPoint(const FTransform& InTransform, const FBox& 
 	OutPoint.Color = WeightedColor;
 	OutPoint.Steepness = WeightedSteepness;
 
-	if (OutMetadata)
+	// Can only compute the metadata if the output metadata supports elements.
+	if (FPCGMetadataDomain* OutDomain = OutMetadata ? OutMetadata->GetMetadataDomain(PCGMetadataDomainID::Elements) : nullptr)
 	{
 		//TRACE_CPUPROFILER_EVENT_SCOPE(UPCGBasePointData::SamplePoint::SetupMetadata);
-		// Initialise metadata entry for this temporary point
-		OutPoint.MetadataEntry = OutMetadata ? (OutMetadata->HasParent(Metadata) ? OutMetadata->AddEntry(MetadataEntryRange[MaxContributor]) : OutMetadata->AddEntry()) : PCGInvalidEntryKey;
+		// Initialize metadata entry for this temporary point
+		const FPCGMetadataDomain* ThisDomain = ConstMetadata() ? ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Elements) : nullptr;
+		OutPoint.MetadataEntry = OutDomain->HasParent(ThisDomain) ? OutDomain->AddEntry(MetadataEntryRange[MaxContributor]) : OutDomain->AddEntry();
 		
 		if (ContributionsForMetadata.Num() > 1)
 		{
-			OutMetadata->ComputeWeightedAttribute(OutPoint.MetadataEntry, MakeArrayView(ContributionsForMetadata), Metadata);
+			OutDomain->ComputeWeightedAttribute(OutPoint.MetadataEntry, MakeArrayView(ContributionsForMetadata), ThisDomain);
 		}
+	}
+	else
+	{
+		OutPoint.MetadataEntry = PCGInvalidEntryKey;
 	}
 
 	return true;
@@ -1566,19 +1593,19 @@ FPCGPoint UPCGBasePointData::GetPointFromRange(const FPCGPointInputRange& InputR
 {
 	if (InputRange.RangeStartIndex < 0)
 	{
-		UE_LOG(LogPCG, Error, TEXT("GetPointFromRange called with invalid InputRange RangeStartIndex '%d'."), InputRange.RangeStartIndex);
+		UE_LOGF(LogPCG, Error, "GetPointFromRange called with invalid InputRange RangeStartIndex '%d'.", InputRange.RangeStartIndex);
 		return FPCGPoint();
 	}
 
 	if (Index < 0 || Index >= InputRange.RangeSize)
 	{
-		UE_LOG(LogPCG, Error, TEXT("GetPointFromRange called with invalid Index '%d' when valid InputRange is [0, %d]."), Index, InputRange.RangeSize - 1);
+		UE_LOGF(LogPCG, Error, "GetPointFromRange called with invalid Index '%d' when valid InputRange is [0, %d].", Index, InputRange.RangeSize - 1);
 		return FPCGPoint();
 	}
 
 	if (!InputRange.PointData)
 	{
-		UE_LOG(LogPCG, Error, TEXT("GetPointFromRange called with invalid InputRange PointData."));
+		UE_LOGF(LogPCG, Error, "GetPointFromRange called with invalid InputRange PointData.");
 		return FPCGPoint();
 	}
 
@@ -1586,7 +1613,7 @@ FPCGPoint UPCGBasePointData::GetPointFromRange(const FPCGPointInputRange& InputR
 
 	if (FinalIndex < 0 || FinalIndex >= InputRange.PointData->GetNumPoints())
 	{
-		UE_LOG(LogPCG, Error, TEXT("GetPointFromRange called with invalid index '%d' when valid range is [0, %d]."), FinalIndex, InputRange.PointData->GetNumPoints()-1);
+		UE_LOGF(LogPCG, Error, "GetPointFromRange called with invalid index '%d' when valid range is [0, %d].", FinalIndex, InputRange.PointData->GetNumPoints()-1);
 		return FPCGPoint();
 	}
 
@@ -1598,19 +1625,19 @@ void UPCGBasePointData::SetPointOnRange(UPARAM(ref) FPCGPointOutputRange& Output
 {
 	if (OutputRange.RangeStartIndex < 0)
 	{
-		UE_LOG(LogPCG, Error, TEXT("SetPointOnRange called with invalid OutputRange RangeStartIndex '%d'."), OutputRange.RangeStartIndex);
+		UE_LOGF(LogPCG, Error, "SetPointOnRange called with invalid OutputRange RangeStartIndex '%d'.", OutputRange.RangeStartIndex);
 		return;
 	}
 
 	if (Index < 0 || Index >= OutputRange.RangeSize)
 	{
-		UE_LOG(LogPCG, Error, TEXT("SetPointOnRange called with invalid Index '%d' when valid OutputRange is [0, %d]."), Index, OutputRange.RangeSize-1);
+		UE_LOGF(LogPCG, Error, "SetPointOnRange called with invalid Index '%d' when valid OutputRange is [0, %d].", Index, OutputRange.RangeSize-1);
 		return;
 	}
 
 	if (!OutputRange.PointData)
 	{
-		UE_LOG(LogPCG, Error, TEXT("SetPointOnRange called with invalid OutputRange PointData."));
+		UE_LOGF(LogPCG, Error, "SetPointOnRange called with invalid OutputRange PointData.");
 		return;
 	}
 
@@ -1618,7 +1645,7 @@ void UPCGBasePointData::SetPointOnRange(UPARAM(ref) FPCGPointOutputRange& Output
 
 	if (FinalIndex < 0 || FinalIndex >= OutputRange.PointData->GetNumPoints())
 	{
-		UE_LOG(LogPCG, Error, TEXT("SetPointOnRange called with invalid index '%d' when valid range is [0, %d]."), FinalIndex, OutputRange.PointData->GetNumPoints()-1);
+		UE_LOGF(LogPCG, Error, "SetPointOnRange called with invalid index '%d' when valid range is [0, %d].", FinalIndex, OutputRange.PointData->GetNumPoints()-1);
 		return;
 	}
 

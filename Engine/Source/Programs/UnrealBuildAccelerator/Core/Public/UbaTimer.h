@@ -20,7 +20,6 @@ namespace uba
 	inline u64 TimeToMs(u64 time)					{ return TimeToMs(time, GetFrequency()); }
 	inline float TimeToS(u64 time)					{ return TimeToS(time, GetFrequency()); }
 
-	inline u64 TickToTime(u64 us)					{ return us * GetFrequency() / 10'000'000; }
 	inline u64 UsToTime(u64 us)						{ return us * GetFrequency() / 1'000'000; }
 	inline u64 MsToTime(u64 ms)						{ return ms * GetFrequency() / 1'000; }
 

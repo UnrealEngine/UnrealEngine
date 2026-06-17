@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IoStoreUtilities.h"
+#include "IoStoreUtilitiesCore.h"
 #include "IoStoreWriter.h"
+#include "IoStoreShaderLibraryProcessor.h"
 
 #include "IoStoreLooseFiles.h"
 #include "Algo/BinarySearch.h"
@@ -20,6 +22,7 @@
 #include "Hash/xxhash.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "IO/IoContainerMeta.h"
 #include "IO/IoDispatcher.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -92,6 +95,8 @@
 #include "Templates/Greater.h"
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, IoStoreUtilities);
+
+using namespace UE::IoStore::Private;
 
 #define IOSTORE_CPU_SCOPE(NAME) TRACE_CPUPROFILER_EVENT_SCOPE(IoStore##NAME);
 #define IOSTORE_CPU_SCOPE_DATA(NAME, DATA) TRACE_CPUPROFILER_EVENT_SCOPE(IoStore##NAME);
@@ -230,7 +235,7 @@ public:
 		TUniquePtr<FIoStoreReader> GlobalReader = CreateIoStoreReader(*GlobalFileName, InDecryptionKeychain);
 		if (GlobalReader.IsValid() == false)
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Failed to open reference chunk container %s"), *GlobalFileName);
+			UE_LOGF(LogIoStore, Warning, "Failed to open reference chunk container %ls", *GlobalFileName);
 			return false;
 		}
 
@@ -264,7 +269,7 @@ public:
 			TUniquePtr<FIoStoreReader> Reader = CreateIoStoreReader(*ContainerFilePath, InDecryptionKeychain);
 			if (Reader.IsValid() == false)
 			{
-				UE_LOG(LogIoStore, Error, TEXT("Failed to open reference chunk container %s"), *ContainerFilePath);
+				UE_LOGF(LogIoStore, Warning, "Failed to open reference chunk container %ls", *ContainerFilePath);
 				return false;
 			}
 
@@ -276,7 +281,7 @@ public:
 				FIoContainerId CheckContainerId = FIoContainerId::FromName(*FPaths::GetBaseFilename(ContainerFilePath));
 				if (CheckContainerId != ContainerId)
 				{
-					UE_LOG(LogIoStore, Display, TEXT("Reference Chunk: adjusting optional segment container id (0x%llx -> 0x%llx) for %s"), ContainerId.Value(), CheckContainerId.Value(), *ContainerFilePath);
+					UE_LOGF(LogIoStore, Display, "Reference Chunk: adjusting optional segment container id (0x%llx -> 0x%llx) for %ls", ContainerId.Value(), CheckContainerId.Value(), *ContainerFilePath);
 					ContainerId = CheckContainerId;
 				}
 			}
@@ -284,9 +289,9 @@ public:
 			TUniquePtr<FReaderChunks>* ExistingContainer = ChunkDatabase.Find(ContainerId);
 			if (ExistingContainer)
 			{
-				UE_LOG(LogIoStore, Error, TEXT("Reference chunk database loaded containers with the same id:"));
-				UE_LOG(LogIoStore, Error, TEXT("    %s"), *ExistingContainer[0]->ContainerPathAndFileName);
-				UE_LOG(LogIoStore, Error, TEXT("    %s"), *ContainerFilePath);
+				UE_LOGF(LogIoStore, Error, "Reference chunk database loaded containers with the same id:");
+				UE_LOGF(LogIoStore, Error, "    %ls", *ExistingContainer[0]->ContainerPathAndFileName);
+				UE_LOGF(LogIoStore, Error, "    %ls", *ContainerFilePath);
 				return false;
 			}
 
@@ -317,7 +322,7 @@ public:
 			}
 			else if (Reader->GetCompressionBlockSize() != CompressionBlockSize)
 			{
-				UE_LOG(LogIoStore, Error, TEXT("Reference chunk containers had different compression block sizes, failing to init reference db (%u and %u)"), CompressionBlockSize, Reader->GetCompressionBlockSize());
+				UE_LOGF(LogIoStore, Warning, "Reference chunk containers had different compression block sizes, failing to init reference db (%u and %u)", CompressionBlockSize, Reader->GetCompressionBlockSize());
 				return false;
 			}
 
@@ -328,7 +333,7 @@ public:
 			Readers.Add(MoveTemp(Reader));
 		}
 
-		UE_LOG(LogIoStore, Display, TEXT("Reference Chunk loaded %d containers and %s chunks, in %.1f seconds"), Readers.Num(), *FText::AsNumber(IoChunkCount).ToString(), FPlatformTime::Seconds() - StartTime);
+		UE_LOGF(LogIoStore, Display, "Reference Chunk loaded %d containers and %ls chunks, in %.1f seconds", Readers.Num(), *FText::AsNumber(IoChunkCount).ToString(), FPlatformTime::Seconds() - StartTime);
 		bValid = true;
 		return true;
 	}
@@ -342,6 +347,18 @@ public:
 			TUniquePtr<FMissingContainerInfo> MissingContainer = MakeUnique<FMissingContainerInfo>(InContainerName);
 			MissingContainers.Add(InContainerId, MoveTemp(MissingContainer));
 		}
+	}
+
+	virtual bool GetContainerFilePath(const FIoContainerId& InContainerId, FString& OutContainerFilePath) override
+	{
+		TUniquePtr<FReaderChunks>* ReaderChunksPtr = ChunkDatabase.Find(InContainerId);
+		if (ReaderChunksPtr == nullptr)
+		{
+			return false;
+		}
+
+		OutContainerFilePath = (*ReaderChunksPtr)->ContainerPathAndFileName;
+		return true;
 	}
 
 	virtual uint32 GetCompressionBlockSize() const override
@@ -373,7 +390,7 @@ public:
 
 			if (MissingContainerPtr == nullptr)
 			{
-				UE_LOG(LogIoStore, Warning, TEXT("We got a container that was never added! Id = 0x%llx"), InContainerId.Value());
+				UE_LOGF(LogIoStore, Warning, "We got a container that was never added! Id = 0x%llx", InContainerId.Value());
 			}
 			else
 			{
@@ -533,24 +550,24 @@ public:
 		uint64 TotalNonOptCandidateBytes = TotalCandidateBytes - TotalOptionalCandidateBytes;
 		uint64 TotalNonOptFulfillBytes = FulfillBytes - FulfillBytesOptional;
 
-		UE_LOG(LogIoStore, Display, TEXT("Reference Chunk Database:"));
-		UE_LOG(LogIoStore, Display, TEXT("    %s reused bytes out of %s candidate bytes - %.1f%% hit rate."),
+		UE_LOGF(LogIoStore, Display, "Reference Chunk Database:");
+		UE_LOGF(LogIoStore, Display, "    %ls reused bytes out of %ls candidate bytes - %.1f%% hit rate.",
 			*NumberString(FulfillBytes),
 			*NumberString(TotalCandidateBytes),
 			100.0 * FulfillBytes / (TotalCandidateBytes));
 		if (TotalOptionalCandidateBytes)
 		{
-			UE_LOG(LogIoStore, Display, TEXT("    %s reused non-optional bytes out of %s candidate non-optional bytes - %.1f%% hit rate."),
+			UE_LOGF(LogIoStore, Display, "    %ls reused non-optional bytes out of %ls candidate non-optional bytes - %.1f%% hit rate.",
 				*NumberString(TotalNonOptFulfillBytes),
 				*NumberString(TotalNonOptCandidateBytes),
 				100.0 * TotalNonOptFulfillBytes / (TotalNonOptCandidateBytes));
 		}
-		UE_LOG(LogIoStore, Display, TEXT("    %s candidate bytes out of %s io chunk bytes - %.1f%% coverage."),
+		UE_LOGF(LogIoStore, Display, "    %ls candidate bytes out of %ls io chunk bytes - %.1f%% coverage.",
 			*NumberString(TotalCandidateBytes),
 			*NumberString(TotalEntryBytes),
 			100.0 * TotalCandidateBytes / (TotalEntryBytes));
 
-		UE_LOG(LogIoStore, Display, TEXT("    %s chunks matched out of %s requests"), 
+		UE_LOGF(LogIoStore, Display, "    %ls chunks matched out of %ls requests", 
 			*NumberString(MatchCount.load(std::memory_order_relaxed)),
 			*NumberString(RequestCount.load(std::memory_order_relaxed)));
 
@@ -575,7 +592,7 @@ public:
 					Reader->NewChunksByType[i] ||
 					Reader->UsedChunksByType[i])
 				{
-					UE_LOG(LogIoStore, Display, TEXT("        %s[%s]:    %s changed, %s new, %s reused"),
+					UE_LOGF(LogIoStore, Display, "        %ls[%ls]:    %ls changed, %ls new, %ls reused",
 						*Reader->ContainerName,
 						*ChunkNames[i],
 						*NumberString(Reader->ChangedCountByType[i]),
@@ -587,10 +604,10 @@ public:
 
 		if (ContainerNotFound)
 		{
-			UE_LOG(LogIoStore, Display, TEXT("    %s containers were requested that weren't available. This means the "),
+			UE_LOGF(LogIoStore, Display, "    %ls containers were requested that weren't available. This means the ",
 				*NumberString(ContainerNotFound));
-			UE_LOG(LogIoStore, Display, TEXT("    previous release didn't have these containers. If that doesn't sound right verify"));
-			UE_LOG(LogIoStore, Display, TEXT("    that you used reference containers from the same project. Missing containers:"));
+			UE_LOGF(LogIoStore, Display, "    previous release didn't have these containers. If that doesn't sound right verify");
+			UE_LOGF(LogIoStore, Display, "    that you used reference containers from the same project. Missing containers:");
 
 			for (const TPair<FIoContainerId, TUniquePtr<FMissingContainerInfo>>& MissingContainer : MissingContainers)
 			{
@@ -598,7 +615,7 @@ public:
 				{
 					if (MissingContainer.Value->RequestedChunkCount[i])
 					{
-						UE_LOG(LogIoStore, Display, TEXT("        %s[%s]: %s requests"),
+						UE_LOGF(LogIoStore, Display, "        %ls[%ls]: %ls requests",
 							*MissingContainer.Value->ContainerName,
 							*ChunkNames[i],
 							*NumberString(MissingContainer.Value->RequestedChunkCount[i].load(std::memory_order_relaxed)));
@@ -607,12 +624,6 @@ public:
 			}
 		}
 	}
-};
-
-struct FReleasedPackages
-{
-	TSet<FName> PackageNames;
-	TMap<FPackageId, FName> PackageIdToName;
 };
 
 [[nodiscard]] static bool LoadKeyChain(const TCHAR* CmdLine, FKeyChain& OutCryptoSettings)
@@ -626,12 +637,12 @@ struct FReleasedPackages
 	{
 		if(IFileManager::Get().FileExists(*CryptoKeysCacheFilename))
 		{
-			UE_LOG(LogIoStore, Display, TEXT("Parsing crypto keys from a crypto key cache file '%s'"), *CryptoKeysCacheFilename);
+			UE_LOGF(LogIoStore, Display, "Parsing crypto keys from a crypto key cache file '%ls'", *CryptoKeysCacheFilename);
 			KeyChainUtilities::LoadKeyChainFromFile(CryptoKeysCacheFilename, OutCryptoSettings);
 		}
 		else
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Unable to parse crypto keys as the cache file '%s' does not exist!"), *CryptoKeysCacheFilename);
+			UE_LOGF(LogIoStore, Error, "Unable to parse crypto keys as the cache file '%ls' does not exist!", *CryptoKeysCacheFilename);
 			return false;
 		}
 	}
@@ -643,7 +654,7 @@ struct FReleasedPackages
 			&& FParse::Value(CmdLine, TEXT("enginedir="), EngineDir, false)
 			&& FParse::Value(CmdLine, TEXT("platform="), Platform, false))
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("A legacy command line syntax is being used for crypto config. Please update to using the -cryptokey parameter as soon as possible as this mode is deprecated"));
+			UE_LOGF(LogIoStore, Warning, "A legacy command line syntax is being used for crypto config. Please update to using the -cryptokey parameter as soon as possible as this mode is deprecated");
 
 			FConfigFile EngineConfig;
 
@@ -666,7 +677,7 @@ struct FReleasedPackages
 
 			if (ConfigFile.Num())
 			{
-				UE_LOG(LogIoStore, Display, TEXT("Using new format crypto.ini files for crypto configuration"));
+				UE_LOGF(LogIoStore, Display, "Using new format crypto.ini files for crypto configuration");
 
 				static const TCHAR* SectionName = TEXT("/Script/CryptoKeys.CryptoKeysSettings");
 
@@ -690,7 +701,7 @@ struct FReleasedPackages
 
 					OutCryptoSettings.SetSigningKey(FRSA::CreateKey(PublicExp, PrivateExp, Modulus));
 
-					UE_LOG(LogIoStore, Display, TEXT("Parsed signature keys from config files."));
+					UE_LOGF(LogIoStore, Display, "Parsed signature keys from config files.");
 				}
 
 				if (bEncryptPak)
@@ -708,7 +719,7 @@ struct FReleasedPackages
 						NewKey.Guid = FGuid();
 						FMemory::Memcpy(NewKey.Key.Key, &Key[0], sizeof(FAES::FAESKey::Key));
 						OutCryptoSettings.GetEncryptionKeys().Add(NewKey.Guid, NewKey);
-						UE_LOG(LogIoStore, Display, TEXT("Parsed AES encryption key from config files."));
+						UE_LOGF(LogIoStore, Display, "Parsed AES encryption key from config files.");
 					}
 				}
 			}
@@ -716,7 +727,7 @@ struct FReleasedPackages
 			{
 				static const TCHAR* SectionName = TEXT("Core.Encryption");
 
-				UE_LOG(LogIoStore, Display, TEXT("Using old format encryption.ini files for crypto configuration"));
+				UE_LOGF(LogIoStore, Display, "Using old format encryption.ini files for crypto configuration");
 
 				FConfigCacheIni::LoadExternalIniFile(ConfigFile, TEXT("Encryption"), *FPaths::Combine(EngineDir, TEXT("Config\\")), *FPaths::Combine(ProjectDir, TEXT("Config/")), true, *Platform);
 				ConfigFile.GetBool(SectionName, TEXT("SignPak"), bSignPak);
@@ -735,7 +746,7 @@ struct FReleasedPackages
 					//OutSigningKey.PublicKey.Exponent.Parse(RSAPublicExp);
 					//OutSigningKey.PublicKey.Modulus = OutSigningKey.PrivateKey.Modulus;
 
-					UE_LOG(LogIoStore, Display, TEXT("Parsed signature keys from config files."));
+					UE_LOGF(LogIoStore, Display, "Parsed signature keys from config files.");
 				}
 
 				if (bEncryptPak)
@@ -752,7 +763,7 @@ struct FReleasedPackages
 							NewKey.Key.Key[Index] = (uint8)EncryptionKeyString[Index];
 						}
 						OutCryptoSettings.GetEncryptionKeys().Add(NewKey.Guid, NewKey);
-						UE_LOG(LogIoStore, Display, TEXT("Parsed AES encryption key from config files."));
+						UE_LOGF(LogIoStore, Display, "Parsed AES encryption key from config files.");
 					}
 				}
 			}
@@ -760,14 +771,14 @@ struct FReleasedPackages
 	}
 	else
 	{
-		UE_LOG(LogIoStore, Display, TEXT("Using command line for crypto configuration"));
+		UE_LOGF(LogIoStore, Display, "Using command line for crypto configuration");
 
 		FString EncryptionKeyString;
 		FParse::Value(CmdLine, TEXT("aes="), EncryptionKeyString, false);
 
 		if (EncryptionKeyString.Len() > 0)
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("A legacy command line syntax is being used for crypto config. Please update to using the -cryptokey parameter as soon as possible as this mode is deprecated"));
+			UE_LOGF(LogIoStore, Warning, "A legacy command line syntax is being used for crypto config. Please update to using the -cryptokey parameter as soon as possible as this mode is deprecated");
 
 			FNamedAESKey NewKey;
 			NewKey.Name = TEXT("Default");
@@ -777,19 +788,19 @@ struct FReleasedPackages
 			// Error checking
 			if (EncryptionKeyString.Len() < RequiredKeyLength)
 			{
-				UE_LOG(LogIoStore, Error, TEXT("AES encryption key must be %d characters long"), RequiredKeyLength);
+				UE_LOGF(LogIoStore, Error, "AES encryption key must be %d characters long", RequiredKeyLength);
 				return false;
 			}
 
 			if (EncryptionKeyString.Len() > RequiredKeyLength)
 			{
-				UE_LOG(LogIoStore, Warning, TEXT("AES encryption key is more than %d characters long, so will be truncated!"), RequiredKeyLength);
+				UE_LOGF(LogIoStore, Warning, "AES encryption key is more than %d characters long, so will be truncated!", RequiredKeyLength);
 				EncryptionKeyString.LeftInline(RequiredKeyLength);
 			}
 
 			if (!FCString::IsPureAnsi(*EncryptionKeyString))
 			{
-				UE_LOG(LogIoStore, Error, TEXT("AES encryption key must be a pure ANSI string!"));
+				UE_LOGF(LogIoStore, Error, "AES encryption key must be a pure ANSI string!");
 				return false;
 			}
 
@@ -797,7 +808,7 @@ struct FReleasedPackages
 			check(AsAnsi.Length() == RequiredKeyLength);
 			FMemory::Memcpy(NewKey.Key.Key, AsAnsi.Get(), RequiredKeyLength);
 			OutCryptoSettings.GetEncryptionKeys().Add(NewKey.Guid, NewKey);
-			UE_LOG(LogIoStore, Display, TEXT("Parsed AES encryption key from command line."));
+			UE_LOGF(LogIoStore, Display, "Parsed AES encryption key from command line.");
 		}
 	}
 
@@ -805,361 +816,13 @@ struct FReleasedPackages
 	FGuid EncryptionKeyOverrideGuid;
 	if (FParse::Value(CmdLine, TEXT("EncryptionKeyOverrideGuid="), EncryptionKeyOverrideGuidString))
 	{
-		UE_LOG(LogIoStore, Display, TEXT("Using encryption key override '%s'"), *EncryptionKeyOverrideGuidString);
+		UE_LOGF(LogIoStore, Display, "Using encryption key override '%ls'", *EncryptionKeyOverrideGuidString);
 		FGuid::Parse(EncryptionKeyOverrideGuidString, EncryptionKeyOverrideGuid);
 	}
 	OutCryptoSettings.SetPrincipalEncryptionKey(OutCryptoSettings.GetEncryptionKeys().Find(EncryptionKeyOverrideGuid));
 
 	return true;
 }
-
-struct FContainerSourceFile 
-{
-	FString NormalizedPath;
-	FString DestinationPath;
-	bool bNeedsCompression = false;
-	bool bNeedsEncryption = false;
-};
-
-struct FContainerSourceSpec
-{
-	FName Name;
-	FString OutputPath;
-	FString OptionalOutputPath;
-	FString StageLooseFileRootPath;
-	TArray<FContainerSourceFile> SourceFiles;
-	FString PatchTargetFile;
-	TArray<FString> PatchSourceContainerFiles;
-	FString EncryptionKeyOverrideGuid;
-	bool bGenerateDiffPatch = false;
-	bool bOnDemand = false;
-};
-
-struct FCookedFileStatData
-{
-	enum EFileType
-	{
-		PackageHeader,
-		PackageData,
-		BulkData,
-		OptionalBulkData,
-		MemoryMappedBulkData,
-		ShaderLibrary,
-		Regions,
-		OptionalSegmentPackageHeader,
-		OptionalSegmentPackageData,
-		OptionalSegmentBulkData,
-		Invalid
-	};
-
-	int64 FileSize = 0;
-	EFileType FileType = Invalid;
-};
-
-/**
- * Finds where the extension starts in a path.
- * 
- * We can't just find the left most '.' in the file name because the path might
- * contain a bulkdata cooked index (@see FBulkDataCookedIndex) and we don't want
- * to include the index part. We are attempting to match up the extensions with
- * those found in the constructor of FCookedFileStatMap.
- * 
- * For example take the following filenames and the extensions we want to find:
- * <packagename>.m.ubulk   -> .m.ubulk
- * <packagename>.o.ubulk   -> .o.ubulk
- * <packagename>.001.ubulk ->.ubulk
- * 
- * So we want to find the left most '.' unless that is followed by only numeric
- * values in which case we have found a cooked index and we want to find the '.'
- * after those values.
-*/
-static int32 GetFullExtensionStartIndex(FStringView Path)
-{
-	int32 ExtensionStartIndex = -1;
-	for (int32 Index = Path.Len() - 1; Index >= 0; --Index)
-	{
-		// Check if we reached the end of the filename
-		if (FPathViews::IsSeparator(Path[Index]))
-		{
-			break;
-		}
-		else if (Path[Index] == '.')
-		{
-			if (ExtensionStartIndex != -1)
-			{
-				// As we have already found a '.' we need to check for the cooked index
-				FStringView Extension = Path.SubStr(Index + 1, (ExtensionStartIndex - Index) - 1);
-				if (UE::String::IsNumericOnlyDigits(Extension))
-				{
-					return ExtensionStartIndex;
-				}
-			}
-
-			ExtensionStartIndex = Index;
-		}
-	}
-	return ExtensionStartIndex;
-}
-
-static FStringView GetFullExtension(FStringView Path)
-{
-	int32 ExtensionStartIndex = GetFullExtensionStartIndex(Path);
-	if (ExtensionStartIndex < 0)
-	{
-		return FStringView();
-	}
-	else
-	{
-		return Path.RightChop(ExtensionStartIndex);
-	}
-}
-
-class FCookedFileStatMap
-{
-public:
-	FCookedFileStatMap()
-	{
-		Extensions.Emplace(TEXT(".umap"), FCookedFileStatData::PackageHeader);
-		Extensions.Emplace(TEXT(".uasset"), FCookedFileStatData::PackageHeader);
-		Extensions.Emplace(TEXT(".uexp"), FCookedFileStatData::PackageData);
-		Extensions.Emplace(TEXT(".ubulk"), FCookedFileStatData::BulkData);
-		Extensions.Emplace(TEXT(".uptnl"), FCookedFileStatData::OptionalBulkData);
-		Extensions.Emplace(TEXT(".m.ubulk"), FCookedFileStatData::MemoryMappedBulkData);
-		Extensions.Emplace(*FString::Printf(TEXT(".uexp%s"), FFileRegion::RegionsFileExtension), FCookedFileStatData::Regions);
-		Extensions.Emplace(*FString::Printf(TEXT(".uptnl%s"), FFileRegion::RegionsFileExtension), FCookedFileStatData::Regions);
-		Extensions.Emplace(*FString::Printf(TEXT(".ubulk%s"), FFileRegion::RegionsFileExtension), FCookedFileStatData::Regions);
-		Extensions.Emplace(*FString::Printf(TEXT(".m.ubulk%s"), FFileRegion::RegionsFileExtension), FCookedFileStatData::Regions);
-		Extensions.Emplace(TEXT(".ushaderbytecode"), FCookedFileStatData::ShaderLibrary);
-		Extensions.Emplace(TEXT(".o.umap"), FCookedFileStatData::OptionalSegmentPackageHeader);
-		Extensions.Emplace(TEXT(".o.uasset"), FCookedFileStatData::OptionalSegmentPackageHeader);
-		Extensions.Emplace(TEXT(".o.uexp"), FCookedFileStatData::OptionalSegmentPackageData);
-		Extensions.Emplace(TEXT(".o.ubulk"), FCookedFileStatData::OptionalSegmentBulkData);
-	}
-
-	int32 Num() const
-	{
-		return Map.Num();
-	}
-
-	void Add(const TCHAR* Path, int64 FileSize)
-	{
-		FString NormalizedPath(Path);
-		FPaths::NormalizeFilename(NormalizedPath);
-
-		FStringView NormalizePathView(NormalizedPath);
-		int32 ExtensionStartIndex = GetFullExtensionStartIndex(NormalizePathView);
-		if (ExtensionStartIndex < 0)
-		{
-			return;
-		}
-		FStringView Extension = NormalizePathView.RightChop(ExtensionStartIndex);
-		const FCookedFileStatData::EFileType* FindFileType = FindFileTypeFromExtension(Extension);
-		if (!FindFileType)
-		{
-			return;
-		}
-
-		FCookedFileStatData& CookedFileStatData = Map.Add(MoveTemp(NormalizedPath));
-		CookedFileStatData.FileType = *FindFileType;
-		CookedFileStatData.FileSize = FileSize;
-	}
-
-	const FCookedFileStatData* Find(FStringView NormalizedPath) const
-	{
-		return Map.FindByHash(GetTypeHash(NormalizedPath), NormalizedPath);
-	}
-
-private:
-	const FCookedFileStatData::EFileType* FindFileTypeFromExtension(const FStringView& Extension)
-	{
-		for (const auto& Pair : Extensions)
-		{
-			if (Pair.Key == Extension)
-			{
-				return &Pair.Value;
-			}
-		}
-		return nullptr;
-	}
-
-	TArray<TTuple<FString, FCookedFileStatData::EFileType>> Extensions;
-	TMap<FString, FCookedFileStatData> Map;
-};
-
-struct FContainerTargetSpec;
-
-struct FShaderInfo
-{
-	enum EShaderType { Normal, Global, Inline };
-
-	FIoChunkId ChunkId;
-	FIoBuffer CodeIoBuffer;
-	// the smaller the order, the more likely this will be loaded
-	uint32 LoadOrderFactor = MAX_uint32;
-	TSet<struct FCookedPackage*> ReferencedByPackages;
-	TMap<FContainerTargetSpec*, EShaderType> TypeInContainer;
-
-	// This is used to ensure build determinism and such must be stable
-	// across builds.
-	static bool Sort(const FShaderInfo* A, const FShaderInfo* B)
-	{
-		if (A->LoadOrderFactor == B->LoadOrderFactor)
-		{
-			// Shader chunk IDs are the hash of the shader so this is consistent across builds.
-			return FMemory::Memcmp(A->ChunkId.GetData(), B->ChunkId.GetData(), A->ChunkId.GetSize()) < 0;
-		}
-		return A->LoadOrderFactor < B->LoadOrderFactor;
-	}
-};
-
-struct FCookedPackage
-{
-	FPackageId GlobalPackageId;
-	FName PackageName;
-	FName SourcePackageName; // Source package name for redirected package
-	TArray<FShaderInfo*> Shaders;
-	TArray<FSHAHash> ShaderMapHashes;
-	uint64 UAssetSize = 0;
-	uint64 OptionalSegmentUAssetSize = 0;
-	uint64 UExpSize = 0;
-	uint64 TotalBulkDataSize = 0;
-	uint64 LoadOrder = MAX_uint64; // Ordered by dependencies
-	uint64 DiskLayoutOrder = MAX_uint64; // Final order after considering input order files
-	FPackageStoreEntryResource PackageStoreEntry;
-	int32 PreOrderNumber = -1; // Used for sorting in load order
-	bool bPermanentMark = false; // Used for sorting in load order
-	bool bIsLocalized = false;
-};
-
-struct FLegacyCookedPackage
-	: public FCookedPackage
-{
-	FString FileName;
-	FString OptionalSegmentFileName;
-	FPackageStorePackage* OptimizedPackage = nullptr;
-	FPackageStorePackage* OptimizedOptionalSegmentPackage = nullptr;
-};
-
-enum class EContainerChunkType
-{
-	ShaderCodeLibrary,
-	ShaderCode,
-	PackageData,
-	BulkData,
-	OptionalBulkData,
-	MemoryMappedBulkData,
-	OptionalSegmentPackageData,
-	OptionalSegmentBulkData,
-	Invalid
-};
-
-struct FContainerTargetFile
-{
-	FContainerTargetSpec* ContainerTarget = nullptr;
-	FCookedPackage* Package = nullptr;
-	FString NormalizedSourcePath;
-	TOptional<FIoBuffer> SourceBuffer;
-	FString DestinationPath;
-	uint64 SourceSize = 0;
-	uint64 IdealOrder = 0;
-	FIoChunkId ChunkId;
-	FIoHash ChunkHash;
-	FBulkDataCookedIndex BulkDataCookedIndex;
-	TArray<uint8> PackageHeaderData;
-	EContainerChunkType ChunkType;
-	bool bForceUncompressed = false;
-
-	TArray<FFileRegion> FileRegions;
-};
-
-struct FFileOrderMap
-{
-	TMap<FName, int64> PackageNameToOrder;
-	FString Name;
-	int32 Priority;
-	int32 Index;
-
-	FFileOrderMap(int32 InPriority, int32 InIndex)
-		: Priority(InPriority)
-		, Index(InIndex)
-	{
-	}
-};
-
-enum class EFallbackOrderMode
-{
-	LoadOrder, // Default fallback ordering. Uses LoadOrder dependency ordering
-	AlphabeticalClustered, // As above but clusters are sorted alphabetically at the end for improved patching stability
-	Alphabetical // Pure alphabetical fallback ordering. Best for patching stability but not optimized to reduce seeks
-};
-
-struct FIoStoreOrderingOptions
-{
-	bool bClusterByOrderFilePriority = false;
-	bool bAlphaSortClusterPackageLists = false;
-
-	EFallbackOrderMode FallbackOrderMode = EFallbackOrderMode::LoadOrder;
-};
-
-struct FIoStoreArguments
-{
-	FString GlobalContainerPath;
-	FString CookedDir;
-	TArray<FContainerSourceSpec> Containers;
-	FCookedFileStatMap CookedFileStatMap;
-	TArray<FFileOrderMap> OrderMaps;
-	FKeyChain KeyChain;
-	FKeyChain PatchKeyChain;
-	FString DLCPluginPath;
-	FString DLCName;
-	FString ReferenceChunkGlobalContainerFileName;
-	FString ReferenceChunkChangesCSVFileName;
-	FString ReferenceChunkAdditionalContainersPath;
-	FString CsvPath;
-	FKeyChain ReferenceChunkKeys;
-	FReleasedPackages ReleasedPackages;
-	TUniquePtr<FCookedPackageStore> PackageStore;
-	TUniquePtr<FIoBuffer> ScriptObjects;
-	FIoStoreOrderingOptions OrderingOptions;
-	bool bSign = false;
-	bool bRemapPluginContentToGame = false;
-	bool bCreateDirectoryIndex = true;
-	bool bFileRegions = false;
-	EAssetRegistryWritebackMethod WriteBackMetadataToAssetRegistry = EAssetRegistryWritebackMethod::Disabled;
-	bool bWritePluginSizeSummaryJsons = false; // Only valid if WriteBackMetadataToAssetRegistry != Disabled.
-
-	FOodleDataCompression::ECompressor ShaderOodleCompressor = FOodleDataCompression::ECompressor::Mermaid;
-	FOodleDataCompression::ECompressionLevel ShaderOodleLevel = FOodleDataCompression::ECompressionLevel::Normal;
-
-	bool IsDLC() const
-	{
-		return DLCPluginPath.Len() > 0;
-	}
-};
-
-struct FContainerTargetSpec
-{
-	FIoContainerId ContainerId;
-	FIoContainerId OptionalSegmentContainerId;
-	FIoContainerHeader Header;
-	FIoContainerHeader OptionalSegmentHeader;
-	FName Name;
-	FGuid EncryptionKeyGuid;
-	FString OutputPath;
-	FString OptionalSegmentOutputPath;
-	FString StageLooseFileRootPath;
-	TSharedPtr<IIoStoreWriter> IoStoreWriter;
-	TSharedPtr<IIoStoreWriter> OptionalSegmentIoStoreWriter;
-	TArray<FContainerTargetFile> TargetFiles;
-	TArray<TUniquePtr<FIoStoreReader>> PatchSourceReaders;
-	EIoContainerFlags ContainerFlags = EIoContainerFlags::None;
-	TArray<FCookedPackage*> Packages;
-	TSet<FShaderInfo*> GlobalShaders;
-	TSet<FShaderInfo*> SharedShaders;
-	TSet<FShaderInfo*> UniqueShaders;
-	TSet<FShaderInfo*> InlineShaders;
-	bool bGenerateDiffPatch = false;
-};
 
 using FPackageNameMap = TMap<FName, FCookedPackage*>;
 using FPackageIdMap = TMap<FPackageId, FCookedPackage*>;
@@ -1258,7 +921,7 @@ private:
 class FChunkEntryCsv
 {
 public:
-
+	FChunkEntryCsv() = default;
 	~FChunkEntryCsv()
 	{
 		if (OutputArchive.IsValid())
@@ -1268,12 +931,24 @@ public:
 		}
 	}
 
+	void SetPartitionSize(uint64 InPartitionSize)
+	{
+		if (InPartitionSize > 0)
+		{
+			PartitionSize = InPartitionSize;
+		}
+		else
+		{
+			PartitionSize = TNumericLimits<uint64>::Max();
+		}
+	}
+
 	void CreateOutputFile(const TCHAR* OutputFilename)
 	{
 		OutputArchive.Reset(IFileManager::Get().CreateFileWriter(OutputFilename));
 		if (OutputArchive.IsValid())
 		{
-			OutputArchive->Logf(TEXT("OrderInContainer, ChunkId, PackageId, PackageName, Filename, ContainerName, Offset, OffsetOnDisk, Size, CompressedSize, Hash, ChunkType, ClassType, PakChunk, Platform, InstallType, DeliveryType"));
+			OutputArchive->Logf(TEXT("OrderInContainer, ChunkId, PackageId, PackageName, Filename, ContainerName, Offset, OffsetOnDisk, Size, CompressedSize, Hash, ChunkType, ClassType, PakChunk, Platform, InstallType, DeliveryType, PartitionIndex, OffsetInPartition"));
 		}
 	}
 
@@ -1286,8 +961,9 @@ public:
 			FString InstallType = TEXT("Base");
 			FString DeliveryType = TEXT("Installed");
 
-			// Extract the PakChunk name and the Platform from the container name
-			ContainerName.Split(TEXT("-"), &PakChunk, &Platform);
+			// Extract the PakChunk name and the Platform from the container name. Have to go from end because
+			// named containers use - as a delimited and we want the last instance for the platform.
+			ContainerName.Split(TEXT("-"), &PakChunk, &Platform, ESearchCase::CaseSensitive, ESearchDir::FromEnd);
 
 			// Determine the Delivery Type Installed/IAS/IAD
 			if (ContainerName.Contains(TEXT("iad")))
@@ -1321,7 +997,7 @@ public:
 				InstallType = TEXT("Optional");
 			}
 			
-			OutputArchive->Logf(TEXT("%d, %s, 0x%s, %s, %s, %s, %lld, %lld, %lld, %lld, 0x%s, %s, %s, %s, %s, %s, %s"),
+			OutputArchive->Logf(TEXT("%d, %s, 0x%s, %s, %s, %s, %lld, %lld, %lld, %lld, 0x%s, %s, %s, %s, %s, %s, %s, %llu, %llu"),
 				Index,
 				*LexToString(Info.Id),
 				*LexToString(PackageId),
@@ -1338,12 +1014,15 @@ public:
 				*PakChunk,
 				*Platform,
 				*InstallType,
-				*DeliveryType
+				*DeliveryType,
+				Info.OffsetOnDisk / PartitionSize,
+				Info.OffsetOnDisk % PartitionSize 
 			);
 		}
 	}	
 
 private:
+	uint64 PartitionSize=TNumericLimits<uint64>::Max();
 	TUniquePtr<FArchive> OutputArchive;
 	FChunkDataSummary ChunkDataSummary;
 };
@@ -1493,7 +1172,6 @@ private:
 };
 FClusterStatsCsv ClusterStatsCsv;
 
-
 // If bClusterByOrderFilePriority is false
 //		Order packages by the order of OrderMaps with their associated priority 
 //		e.g. Order map 1 with priority 0 (A, B, C) 
@@ -1510,7 +1188,8 @@ static void AssignPackagesDiskOrder(
 	const TArray<FCookedPackage*>& Packages,
 	const TArray<FFileOrderMap>& OrderMaps,
 	const FPackageIdMap& PackageIdMap,
-	const FIoStoreOrderingOptions& OrderingOptions )
+	const FIoStoreOrderingOptions& OrderingOptions,
+	bool bAssignOverrideDiskLayoutOrder)
 {
 	IOSTORE_CPU_SCOPE(AssignPackagesDiskOrder);
 
@@ -1658,7 +1337,7 @@ static void AssignPackagesDiskOrder(
 		{
 			if( LastBlameOrderMap != nullptr )
 			{
-				UE_LOG(LogIoStore, Display, TEXT("Ordered %d/%d packages using order file %s. %.2fMB UExp data. %.2fmb bulk data."), 
+				UE_LOGF(LogIoStore, Display, "Ordered %d/%d packages using order file %ls. %.2fMB UExp data. %.2fmb bulk data.", 
 				AssignedPackages.Num() - LastAssignedCount, Packages.Num(), *LastBlameOrderMap->Name,
 				(AssignedUExpSize - LastAssignedUExpSize) / 1024.0 / 1024.0,
 				(AssignedBulkSize - LastAssignedBulkSize) / 1024.0 / 1024.0
@@ -1763,7 +1442,7 @@ static void AssignPackagesDiskOrder(
 			}
 		}
 	}
-	UE_LOG(LogIoStore, Display, TEXT("Ordered %d packages using fallback bundle order"), AssignedPackages.Num() - LastAssignedCount);
+	UE_LOGF(LogIoStore, Display, "Ordered %d packages using fallback bundle order", AssignedPackages.Num() - LastAssignedCount);
 
 	check(AssignedPackages.Num() == Packages.Num());
 	
@@ -1802,7 +1481,14 @@ static void AssignPackagesDiskOrder(
 	{
 		for (FCookedPackage* Package : Cluster->Packages)
 		{
-			Package->DiskLayoutOrder = LayoutIndex++;
+			if (bAssignOverrideDiskLayoutOrder)
+			{
+				Package->OverrideDiskLayoutOrder = LayoutIndex++;
+			}
+			else
+			{
+				Package->DiskLayoutOrder = LayoutIndex++;
+			}
 		}
 		delete Cluster;
 	}
@@ -1810,16 +1496,38 @@ static void AssignPackagesDiskOrder(
 	ClusterStatsCsv.Close();
 }
 
+using FOrderingOptionsToContainersMap = TMap<FIoStoreOrderingOptions, TArray<const FContainerTargetSpec*>>;
+
 static void CreateDiskLayout(
 	const TArray<FContainerTargetSpec*>& ContainerTargets,
 	const TArray<FCookedPackage*>& Packages,
 	const TArray<FFileOrderMap>& OrderMaps,
 	const FPackageIdMap& PackageIdMap,
-	const FIoStoreOrderingOptions& OrderingOptions)
+	const FIoStoreOrderingOptions& OrderingOptions,
+	const FOrderingOptionsToContainersMap& OrderingOptionsOverrides)
 {
 	IOSTORE_CPU_SCOPE(CreateDiskLayout);
 
-	AssignPackagesDiskOrder(Packages, OrderMaps, PackageIdMap, OrderingOptions);
+	{
+		const bool bAssignOverrideDiskLayoutOrder = false;
+		AssignPackagesDiskOrder(Packages, OrderMaps, PackageIdMap, OrderingOptions, bAssignOverrideDiskLayoutOrder);
+	}
+
+	for (const TPair<FIoStoreOrderingOptions, TArray<const FContainerTargetSpec*>>& Override : OrderingOptionsOverrides)
+	{
+		const bool bAssignOverrideDiskLayoutOrder = true;
+		const FIoStoreOrderingOptions& OverrideOrderingOptions = Override.Key;
+		AssignPackagesDiskOrder(Packages, OrderMaps, PackageIdMap, OverrideOrderingOptions, bAssignOverrideDiskLayoutOrder);
+
+		const TArray<const FContainerTargetSpec*>& ContainersToApplyTo = Override.Value;
+		for (const FContainerTargetSpec* Container : ContainersToApplyTo)
+		{
+			for (FCookedPackage* Package : Container->Packages)
+			{
+				Package->DiskLayoutOrder = Package->OverrideDiskLayoutOrder;
+			}
+		}
+	}
 
 	for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
 	{
@@ -1885,7 +1593,7 @@ static void CreateDiskLayout(
 					if (ShaderType && *ShaderType == FShaderInfo::Inline)
 					{
 						check(ContainerTarget->InlineShaders.Contains(Shader));
-						FContainerTargetFile* ShaderTargetFile = ShaderTargetFilesMap.FindRef(Shader->ChunkId);
+						FContainerTargetFile* ShaderTargetFile = ShaderTargetFilesMap.FindRef(Shader->ShaderGroupChunk.ChunkId);
 						check(ShaderTargetFile);
 						PackageInlineShaders.Add(ShaderTargetFile);
 					}
@@ -1915,7 +1623,7 @@ static void CreateDiskLayout(
 				ShaderTargetFiles.Reserve(SortedShaders.Num());
 				for (const FShaderInfo* ShaderInfo : SortedShaders)
 				{
-					FContainerTargetFile* ShaderTargetFile = ShaderTargetFilesMap.FindRef(ShaderInfo->ChunkId);
+					FContainerTargetFile* ShaderTargetFile = ShaderTargetFilesMap.FindRef(ShaderInfo->ShaderGroupChunk.ChunkId);
 					check(ShaderTargetFile);
 					ShaderTargetFiles.Add(ShaderTargetFile);
 				}
@@ -1928,6 +1636,23 @@ static void CreateDiskLayout(
 		AddShaderTargetFiles(ContainerTarget->UniqueShaders);
 
 		check(SortedTargetFiles.Num() == ContainerTarget->TargetFiles.Num());
+
+		if (OrderingOptions.bPlaceShadersAtEnd)
+		{
+			TArray<FContainerTargetFile*> NonShaders;
+			TArray<FContainerTargetFile*> Shaders;
+			NonShaders.Reserve(SortedTargetFiles.Num());
+			Shaders.Reserve(SortedTargetFiles.Num());
+			for (FContainerTargetFile* TargetFile : SortedTargetFiles)
+			{
+				const bool bIsShader =
+					TargetFile->ChunkType == EContainerChunkType::ShaderCode ||
+					TargetFile->ChunkType == EContainerChunkType::ShaderCodeLibrary;
+				(bIsShader ? Shaders : NonShaders).Add(TargetFile);
+			}
+			SortedTargetFiles = MoveTemp(NonShaders);
+			SortedTargetFiles.Append(Shaders);
+		}
 
 		uint64 IdealOrder = 0;
 		for (FContainerTargetFile* TargetFile : SortedTargetFiles)
@@ -1946,12 +1671,12 @@ FContainerTargetSpec* AddContainer(
 	{
 		if (ExistingContainer->Name == Name)
 		{
-			UE_LOG(LogIoStore, Fatal, TEXT("Duplicate container name: '%s'"), *Name.ToString());
+			UE_LOGF(LogIoStore, Fatal, "Duplicate container name: '%ls'", *Name.ToString());
 			return nullptr;
 		}
 		if (ExistingContainer->ContainerId == ContainerId)
 		{
-			UE_LOG(LogIoStore, Fatal, TEXT("Hash collision for container names: '%s' and '%s'"), *Name.ToString(), *ExistingContainer->Name.ToString());
+			UE_LOGF(LogIoStore, Fatal, "Hash collision for container names: '%ls' and '%ls'", *Name.ToString(), *ExistingContainer->Name.ToString());
 			return nullptr;
 		}
 	}
@@ -1976,12 +1701,12 @@ FCookedPackage& FindOrAddPackage(
 		FPackageId PackageId = FPackageId::FromName(PackageName);
 		if (FCookedPackage* FindById = PackageIdMap.FindRef(PackageId))
 		{
-			UE_LOG(LogIoStore, Fatal, TEXT("Package name hash collision \"%s\" and \"%s"), *FindById->PackageName.ToString(), *PackageName.ToString());
+			UE_LOGF(LogIoStore, Fatal, "Package name hash collision \"%ls\" and \"%ls", *FindById->PackageName.ToString(), *PackageName.ToString());
 		}
 
 		if (const FName* ReleasedPackageName = Arguments.ReleasedPackages.PackageIdToName.Find(PackageId))
 		{
-			UE_LOG(LogIoStore, Fatal, TEXT("Package name hash collision with base game package \"%s\" and \"%s"), *ReleasedPackageName->ToString(), *PackageName.ToString());
+			UE_LOGF(LogIoStore, Fatal, "Package name hash collision with base game package \"%ls\" and \"%ls", *ReleasedPackageName->ToString(), *PackageName.ToString());
 		}
 
 		Package = new FCookedPackage();
@@ -2014,12 +1739,12 @@ FLegacyCookedPackage* FindOrAddLegacyPackage(
 		FPackageId PackageId = FPackageId::FromName(PackageName);
 		if (FCookedPackage* FindById = PackageIdMap.FindRef(PackageId))
 		{
-			UE_LOG(LogIoStore, Fatal, TEXT("Package name hash collision \"%s\" and \"%s"), *FindById->PackageName.ToString(), *PackageName.ToString());
+			UE_LOGF(LogIoStore, Fatal, "Package name hash collision \"%ls\" and \"%ls", *FindById->PackageName.ToString(), *PackageName.ToString());
 		}
 
 		if (const FName* ReleasedPackageName = Arguments.ReleasedPackages.PackageIdToName.Find(PackageId))
 		{
-			UE_LOG(LogIoStore, Fatal, TEXT("Package name hash collision with base game package \"%s\" and \"%s"), *ReleasedPackageName->ToString(), *PackageName.ToString());
+			UE_LOGF(LogIoStore, Fatal, "Package name hash collision with base game package \"%ls\" and \"%ls", *ReleasedPackageName->ToString(), *PackageName.ToString());
 		}
 
 		Package = new FLegacyCookedPackage();
@@ -2035,7 +1760,7 @@ FLegacyCookedPackage* FindOrAddLegacyPackage(
 static void ParsePackageAssetsFromFiles(TArray<FCookedPackage*>& Packages, const FPackageStoreOptimizer& PackageStoreOptimizer)
 {
 	IOSTORE_CPU_SCOPE(ParsePackageAssetsFromFiles);
-	UE_LOG(LogIoStore, Display, TEXT("Parsing packages..."));
+	UE_LOGF(LogIoStore, Display, "Parsing packages...");
 
 	TAtomic<int32> ReadCount {0};
 	TAtomic<int32> ParseCount {0};
@@ -2056,7 +1781,7 @@ static void ParsePackageAssetsFromFiles(TArray<FCookedPackage*>& Packages, const
 	TArray<uint8*> OptionalSegmentPackageAssetBuffers;
 	OptionalSegmentPackageAssetBuffers.SetNum(TotalPackageCount);
 
-	UE_LOG(LogIoStore, Display, TEXT("Reading package assets..."));
+	UE_LOGF(LogIoStore, Display, "Reading package assets...");
 	{
 		IOSTORE_CPU_SCOPE(ReadUAssetFiles);
 
@@ -2098,11 +1823,11 @@ static void ParsePackageAssetsFromFiles(TArray<FCookedPackage*>& Packages, const
 				if (FileHandle)
 				{
 					bool bSuccess = FileHandle->Read(Buffer, Package->UAssetSize);
-					UE_CLOG(!bSuccess, LogIoStore, Warning, TEXT("Failed reading file '%s'"), *Package->FileName);
+					UE_CLOGF(!bSuccess, LogIoStore, Warning, "Failed reading file '%ls'", *Package->FileName);
 				}
 				else
 				{
-					UE_LOG(LogIoStore, Warning, TEXT("Couldn't open file '%s'"), *Package->FileName);
+					UE_LOGF(LogIoStore, Warning, "Couldn't open file '%ls'", *Package->FileName);
 				}
 			}
 			if (Package->OptionalSegmentUAssetSize)
@@ -2113,20 +1838,20 @@ static void ParsePackageAssetsFromFiles(TArray<FCookedPackage*>& Packages, const
 				if (FileHandle)
 				{
 					bool bSuccess = FileHandle->Read(Buffer, Package->OptionalSegmentUAssetSize);
-					UE_CLOG(!bSuccess, LogIoStore, Warning, TEXT("Failed reading file '%s'"), *Package->OptionalSegmentFileName);
+					UE_CLOGF(!bSuccess, LogIoStore, Warning, "Failed reading file '%ls'", *Package->OptionalSegmentFileName);
 				}
 				else
 				{
-					UE_LOG(LogIoStore, Warning, TEXT("Couldn't open file '%s'"), *Package->OptionalSegmentFileName);
+					UE_LOGF(LogIoStore, Warning, "Couldn't open file '%ls'", *Package->OptionalSegmentFileName);
 				}
 			}
 
 			uint64 LocalFileIndex = CurrentFileIndex.IncrementExchange() + 1;
-			UE_CLOG(LocalFileIndex % 1000 == 0, LogIoStore, Display, TEXT("Reading %d/%d: '%s'"), LocalFileIndex, Packages.Num(), *Package->FileName);
+			UE_CLOGF(LocalFileIndex % 1000 == 0, LogIoStore, Display, "Reading %lld/%d: '%ls'", LocalFileIndex, Packages.Num(), *Package->FileName);
 		}, EParallelForFlags::Unbalanced);
 
 		double EndTime = FPlatformTime::Seconds();
-		UE_LOG(LogIoStore, Display, TEXT("Packages read %s files in %.2f seconds, %s total bytes, %s bytes per second"), 
+		UE_LOGF(LogIoStore, Display, "Packages read %ls files in %.2f seconds, %ls total bytes, %ls bytes per second", 
 			*NumberString(TotalReadCount.Load()), 
 			EndTime - StartTime, 
 			*NumberString(TotalOptionalSegmentUAssetSize + TotalUAssetSize),
@@ -2154,7 +1879,7 @@ static void ParsePackageAssetsFromFiles(TArray<FCookedPackage*>& Packages, const
 			}
 			else
 			{
-				UE_LOG(LogIoStore, Display, TEXT("Including package %s without a .uasset file. Excluded by PakFileRules?"), *Package->PackageName.ToString());
+				UE_LOGF(LogIoStore, Display, "Including package %ls without a .uasset file. Excluded by PakFileRules?", *Package->PackageName.ToString());
 				Package->OptimizedPackage = PackageStoreOptimizer.CreateMissingPackage(Package->PackageName);
 			}
 			check(Package->OptimizedPackage->GetId() == Package->GlobalPackageId);
@@ -2192,7 +1917,7 @@ static TUniquePtr<FIoStoreReader> CreateIoStoreReader(const TCHAR* Path, const F
 	}
 	else
 	{
-		UE_LOG(LogIoStore, Warning, TEXT("Failed creating IoStore reader '%s' [%s]"), Path, *Status.ToString())
+		UE_LOGF(LogIoStore, Warning, "Failed creating IoStore reader '%ls' [%ls]", Path, *Status.ToString())
 		return nullptr;
 	}
 }
@@ -2205,591 +1930,14 @@ TArray<TUniquePtr<FIoStoreReader>> CreatePatchSourceReaders(const TArray<FString
 		TUniquePtr<FIoStoreReader> Reader = CreateIoStoreReader(*PatchSourceContainerFile, Arguments.PatchKeyChain);
 		if (Reader.IsValid())
 		{
-			UE_LOG(LogIoStore, Display, TEXT("Loaded patch source container '%s'"), *PatchSourceContainerFile);
+			UE_LOGF(LogIoStore, Display, "Loaded patch source container '%ls'", *PatchSourceContainerFile);
 			Readers.Add(MoveTemp(Reader));
 		}
 	}
 	return Readers;
 }
 
-static bool LoadShaderAssetInfo(const FString& Filename, FCookedPackageStore* PackageStore, TMap<FSHAHash, TSet<FName>>& OutShaderCodeToAssets)
-{
-	FString JsonText; 
-	if (PackageStore && PackageStore->HasZenStoreClient())
-	{
-		FIoChunkId ChunkId = PackageStore->GetChunkIdFromFileName(Filename);
-		if (!ChunkId.IsValid())
-		{
-			return false;
-		}
-		TIoStatusOr<FIoBuffer> Buffer = PackageStore->ReadChunk(ChunkId);
-		if (!Buffer.IsOk())
-		{
-			return false;
-		}
-		FFileHelper::BufferToString(JsonText, Buffer.ValueOrDie().GetData(), (int32)Buffer.ValueOrDie().GetSize());
-	}
-	else
-	{
-		if (!FFileHelper::LoadFileToString(JsonText, *Filename))
-		{
-			return false;
-		}
-	}
-
-	TSharedPtr<FJsonObject> JsonObject;
-	TSharedRef<TJsonReader<TCHAR>> Reader = TJsonReaderFactory<TCHAR>::Create(JsonText);
-
-	if (!FJsonSerializer::Deserialize(Reader, JsonObject) || !JsonObject.IsValid())
-	{
-		return false;
-	}
-
-	TSharedPtr<FJsonValue> AssetInfoArrayValue = JsonObject->Values.FindRef(TEXT("ShaderCodeToAssets"));
-	if (!AssetInfoArrayValue.IsValid())
-	{
-		return false;
-	}
-
-	TArray<TSharedPtr<FJsonValue>> AssetInfoArray = AssetInfoArrayValue->AsArray();
-	for (int32 IdxPair = 0, NumPairs = AssetInfoArray.Num(); IdxPair < NumPairs; ++IdxPair)
-	{
-		TSharedPtr<FJsonObject> Pair = AssetInfoArray[IdxPair]->AsObject();
-		if (Pair.IsValid())
-		{
-			TSharedPtr<FJsonValue> ShaderMapHashJson = Pair->Values.FindRef(TEXT("ShaderMapHash"));
-			if (!ShaderMapHashJson.IsValid())
-			{
-				continue;
-			}
-			FSHAHash ShaderMapHash;
-			ShaderMapHash.FromString(ShaderMapHashJson->AsString());
-
-			TSharedPtr<FJsonValue> AssetPathsArrayValue = Pair->Values.FindRef(TEXT("Assets"));
-			if (!AssetPathsArrayValue.IsValid())
-			{
-				continue;
-			}
-
-			TSet<FName>& Assets = OutShaderCodeToAssets.Add(ShaderMapHash);
-			TArray<TSharedPtr<FJsonValue>> AssetPathsArray = AssetPathsArrayValue->AsArray();
-			for (int32 IdxAsset = 0, NumAssets = AssetPathsArray.Num(); IdxAsset < NumAssets; ++IdxAsset)
-			{
-				Assets.Add(FName(*AssetPathsArray[IdxAsset]->AsString()));
-			}
-		}
-	}
-	return true;
-}
-
-static bool ConvertToIoStoreShaderLibrary(
-	const TCHAR* FileName,
-	FIoChunkId InChunkId,
-	FCookedPackageStore* PackageStore,
-	FOodleDataCompression::ECompressor InShaderOodleCompressor,
-	FOodleDataCompression::ECompressionLevel InShaderOodleLevel,
-	TTuple<FIoChunkId, FIoBuffer>& OutLibraryIoChunk,
-	TArray<TTuple<FIoChunkId, FIoBuffer, uint32>>& OutCodeIoChunks,
-	TArray<TTuple<FSHAHash, TArray<FIoChunkId>>>& OutShaderMaps,
-	TArray<TTuple<FSHAHash, TSet<FName>>>& OutShaderMapAssetAssociations)
-{
-	IOSTORE_CPU_SCOPE(ConvertShaderLibrary);
-	// ShaderArchive-MyProject-PCD3D.ushaderbytecode
-	FStringView BaseFileNameView = FPathViews::GetBaseFilename(FileName);
-	int32 FormatStartIndex = -1;
-	if (!BaseFileNameView.FindLastChar('-', FormatStartIndex))
-	{
-		UE_LOG(LogIoStore, Error, TEXT("Invalid shader code library file name '%s'."), FileName);
-		return false;
-	}
-	int32 LibraryNameStartIndex = -1;
-	if (!BaseFileNameView.FindChar('-', LibraryNameStartIndex) || FormatStartIndex - LibraryNameStartIndex <= 1)
-	{
-		UE_LOG(LogIoStore, Error, TEXT("Invalid shader code library file name '%s'."), FileName);
-		return false;
-	}
-	FString LibraryName(BaseFileNameView.Mid(LibraryNameStartIndex + 1, FormatStartIndex - LibraryNameStartIndex - 1));
-	FName FormatName(BaseFileNameView.RightChop(FormatStartIndex + 1));
-	
-	FIoBuffer LibraryBuffer;
-	if (PackageStore && PackageStore->HasZenStoreClient() && InChunkId.IsValid())
-	{
-		LibraryBuffer = PackageStore->ReadChunk(InChunkId).ConsumeValueOrDie();
-	}
-	else
-	{
-		TUniquePtr<FArchive> LibraryAr(IFileManager::Get().CreateFileReader(FileName));
-		if (!LibraryAr)
-		{
-			UE_LOG(LogIoStore, Error, TEXT("Missing shader code library file '%s'."), FileName);
-			return false;
-		}
-
-		LibraryBuffer = FIoBuffer(LibraryAr->TotalSize());
-		LibraryAr->Serialize(LibraryBuffer.GetData(), LibraryBuffer.GetSize());
-	}
-
-	FLargeMemoryReader LibraryAr(LibraryBuffer.GetData(), LibraryBuffer.GetSize());
-	uint32 Version;
-	LibraryAr << Version;
-
-	FSerializedShaderArchive SerializedShaders;
-	LibraryAr << SerializedShaders;
-	int64 OffsetToShaderCode = LibraryAr.Tell();
-
-	FString AssetInfoFileName = FPaths::GetPath(FileName) / FString::Printf(TEXT("ShaderAssetInfo-%s-%s.assetinfo.json"), *LibraryName, *FormatName.ToString());
-	TMap<FSHAHash, FShaderMapAssetPaths> ShaderCodeToAssets;
-	if (!LoadShaderAssetInfo(AssetInfoFileName, PackageStore && InChunkId.IsValid() ? PackageStore : nullptr, ShaderCodeToAssets))
-	{
-		UE_LOG(LogIoStore, Error, TEXT("Failed loading asset asset info file '%s'"), *AssetInfoFileName);
-		return false;
-	}
-
-	FIoStoreShaderCodeArchiveHeader IoStoreLibraryHeader;
-	FIoStoreShaderCodeArchive::CreateIoStoreShaderCodeArchiveHeader(FName(FormatName), SerializedShaders, IoStoreLibraryHeader);
-	checkf(SerializedShaders.ShaderEntries.Num() == IoStoreLibraryHeader.ShaderEntries.Num(), TEXT("IoStore header has different number of shaders (%d) than the original library (%d)"), 
-		IoStoreLibraryHeader.ShaderEntries.Num(), SerializedShaders.ShaderEntries.Num());
-	checkf(SerializedShaders.ShaderMapEntries.Num() == IoStoreLibraryHeader.ShaderMapEntries.Num(), TEXT("IoStore header has different number of shadermaps (%d) than the original library (%d)"),
-		IoStoreLibraryHeader.ShaderMapEntries.Num(), SerializedShaders.ShaderMapEntries.Num());
-
-	// Load all the shaders, decompress them and recompress into groups. Each code chunk is shader group chunk now.
-	// This also updates group's compressed size, the only value left to calculate.
-	int32 GroupCount = IoStoreLibraryHeader.ShaderGroupEntries.Num();
-	OutCodeIoChunks.SetNum(GroupCount);
-	FCriticalSection DiskArchiveAccess;
-	ParallelFor(OutCodeIoChunks.Num(),
-		[&OutCodeIoChunks, &IoStoreLibraryHeader, &DiskArchiveAccess, &LibraryBuffer, &SerializedShaders, &OffsetToShaderCode, InShaderOodleCompressor, InShaderOodleLevel](int32 GroupIndex)
-		{
-			FIoStoreShaderGroupEntry& Group = IoStoreLibraryHeader.ShaderGroupEntries[GroupIndex];
-			uint8* UncompressedGroupMemory = reinterpret_cast<uint8*>(FMemory::Malloc(Group.UncompressedSize));
-			check(UncompressedGroupMemory);
-
-			int32 SmallestShaderInGroupByOrdinal = MAX_int32;
-			uint8* ShaderStart = UncompressedGroupMemory;
-			// Not worth to special-case for group size of 1 (by converting to copy) - such groups are very fast to decompress and recompress.
-			for (uint32 IdxShaderInGroup = 0; IdxShaderInGroup < Group.NumShaders; ++IdxShaderInGroup)
-			{
-				int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShaderInGroup];
-				SmallestShaderInGroupByOrdinal = FMath::Min(SmallestShaderInGroupByOrdinal, ShaderIndex);
-				const FIoStoreShaderCodeEntry& Shader = IoStoreLibraryHeader.ShaderEntries[ShaderIndex];
-
-				checkf((reinterpret_cast<uint64>(ShaderStart) - reinterpret_cast<uint64>(UncompressedGroupMemory)) == Shader.UncompressedOffsetInGroup,
-					TEXT("Shader uncompressed offset in group does not agree with its actual placement: Shader.UncompressedOffsetInGroup=%llu, actual=%llu"),
-					Shader.UncompressedOffsetInGroup, (reinterpret_cast<uint64>(ShaderStart) - reinterpret_cast<uint64>(UncompressedGroupMemory))
-				);
-
-				// load and decompress the shader at the desired offset
-				const FShaderCodeEntry& IndividuallyCompressedShader = SerializedShaders.ShaderEntries[ShaderIndex];
-				{
-					// small shaders might be stored without compression, handle them here
-					if (IndividuallyCompressedShader.Size == IndividuallyCompressedShader.UncompressedSize)
-					{
-						FMemory::Memcpy(ShaderStart, LibraryBuffer.GetData() + OffsetToShaderCode + IndividuallyCompressedShader.Offset, IndividuallyCompressedShader.Size);
-					}
-					else
-					{
-						// This function will crash if decompression fails.
-						ShaderCodeArchive::DecompressShaderWithOodle(ShaderStart, IndividuallyCompressedShader.UncompressedSize, LibraryBuffer.GetData() + OffsetToShaderCode + IndividuallyCompressedShader.Offset, IndividuallyCompressedShader.Size);
-					}
-				}
-
-				ShaderStart += IndividuallyCompressedShader.UncompressedSize;
-			}
-
-			checkf((reinterpret_cast<uint64>(ShaderStart) - reinterpret_cast<uint64>(UncompressedGroupMemory)) == Group.UncompressedSize,
-				TEXT("Uncompressed shader group size does not agree with the actual results (Group.UncompressedSize=%llu, actual=%llu)"), 
-				Group.UncompressedSize, (reinterpret_cast<uint64>(ShaderStart) - reinterpret_cast<uint64>(UncompressedGroupMemory)));
-
-			// now compress the whole group
-			int64 CompressedGroupSize = 0;
-			uint8* CompressedShaderGroupMemory = nullptr;
-			ShaderCodeArchive::CompressShaderWithOodle(nullptr, CompressedGroupSize, UncompressedGroupMemory, Group.UncompressedSize, InShaderOodleCompressor, InShaderOodleLevel);
-			checkf(CompressedGroupSize > 0, TEXT("CompressedGroupSize estimate seems wrong (%lld)"), CompressedGroupSize);
-
-			CompressedShaderGroupMemory = reinterpret_cast<uint8*>(FMemory::Malloc(CompressedGroupSize));
-			bool bCompressed = ShaderCodeArchive::CompressShaderWithOodle(CompressedShaderGroupMemory, CompressedGroupSize, UncompressedGroupMemory, Group.UncompressedSize, InShaderOodleCompressor, InShaderOodleLevel);
-			checkf(bCompressed, TEXT("We could not compress the shader group after providing an estimated memory."));
-
-			TTuple<FIoChunkId, FIoBuffer, uint32>& OutCodeIoChunk = OutCodeIoChunks[GroupIndex];
-			OutCodeIoChunk.Get<0>() = IoStoreLibraryHeader.ShaderGroupIoHashes[GroupIndex];
-			// This value is the load order factor for the group (the smaller, the more likely), that IoStore will use to sort the chunks.
-			// We calculate it as the smallest shader index in the group, which shouldn't be bad. Arguably a better way would be to get the lowest-numbered shadermap that references _any_ shader in the group, 
-			// but it's much, much slower to calculate and the resulting order would be likely the same/similar most of the time
-			checkf(SmallestShaderInGroupByOrdinal >= 0 && SmallestShaderInGroupByOrdinal < IoStoreLibraryHeader.ShaderEntries.Num(), TEXT("SmallestShaderInGroupByOrdinal has an invalid value of %d (not within [0, %d) range as expected)"),
-				SmallestShaderInGroupByOrdinal, IoStoreLibraryHeader.ShaderEntries.Num());
-			OutCodeIoChunk.Get<2>() = static_cast<uint32>(SmallestShaderInGroupByOrdinal);
-
-			if (CompressedGroupSize < Group.UncompressedSize)
-			{
-				OutCodeIoChunk.Get<1>() = FIoBuffer(CompressedGroupSize);
-				FMemory::Memcpy(OutCodeIoChunk.Get<1>().GetData(), CompressedShaderGroupMemory, CompressedGroupSize);
-				Group.CompressedSize = CompressedGroupSize;
-			}
-			else
-			{
-				// store uncompressed (unlikely, but happens for a 200-byte sized shader that happens to get its own group)
-				OutCodeIoChunk.Get<1>() = FIoBuffer(Group.UncompressedSize);
-				FMemory::Memcpy(OutCodeIoChunk.Get<1>().GetData(), UncompressedGroupMemory, Group.UncompressedSize);
-				Group.CompressedSize = Group.UncompressedSize;
-			}
-			FMemory::Free(UncompressedGroupMemory);
-			FMemory::Free(CompressedShaderGroupMemory);
-		},
-		EParallelForFlags::Unbalanced
-	);
-
-	// calculate and log stats
-	int64 TotalUncompressedSizeViaGroups = 0;	// calculate total uncompressed size twice for a sanity check
-	int64 TotalUncompressedSizeViaShaders = 0;
-	int64 TotalIndividuallyCompressedSize = 0;
-	int64 TotalGroupCompressedSize = 0;
-	for (int32 IdxGroup = 0, NumGroups = IoStoreLibraryHeader.ShaderGroupEntries.Num(); IdxGroup < NumGroups; ++IdxGroup)
-	{
-		FIoStoreShaderGroupEntry& Group = IoStoreLibraryHeader.ShaderGroupEntries[IdxGroup];
-		TotalGroupCompressedSize += Group.CompressedSize;
-		TotalUncompressedSizeViaGroups += Group.UncompressedSize;
-
-		// now go via shaders
-		for (uint32 IdxShaderInGroup = 0; IdxShaderInGroup < Group.NumShaders; ++IdxShaderInGroup)
-		{
-			int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShaderInGroup];
-			const FShaderCodeEntry& IndividuallyCompressedShader = SerializedShaders.ShaderEntries[ShaderIndex];
-
-			TotalIndividuallyCompressedSize += IndividuallyCompressedShader.Size;
-			TotalUncompressedSizeViaShaders += IndividuallyCompressedShader.UncompressedSize;
-		}
-	}
-
-	checkf(TotalUncompressedSizeViaGroups == TotalUncompressedSizeViaShaders, TEXT("Sanity check failure: total uncompressed shader size differs if calculated via shader groups (%lld) or individual shaders (%lld)"),
-		TotalUncompressedSizeViaGroups, TotalUncompressedSizeViaShaders
-		);
-
-	UE_LOG(LogIoStore, Display, TEXT("%s(%s): Recompressed %d shaders as %d groups. Library size changed from %lld KB (%.2f : 1 ratio) to %lld KB (%.2f : 1 ratio), %.2f%% of previous."),
-		*LibraryName, *FormatName.ToString(),
-		SerializedShaders.ShaderEntries.Num(), IoStoreLibraryHeader.ShaderGroupEntries.Num(),
-		TotalIndividuallyCompressedSize / 1024, static_cast<double>(TotalUncompressedSizeViaShaders) / static_cast<double>(TotalIndividuallyCompressedSize),
-		TotalGroupCompressedSize / 1024, static_cast<double>(TotalUncompressedSizeViaShaders) / static_cast<double>(TotalGroupCompressedSize),
-		100.0 * static_cast<double>(TotalGroupCompressedSize) / static_cast<double>(TotalIndividuallyCompressedSize)
-		);
-
-	FLargeMemoryWriter IoStoreLibraryAr(0, true);
-	FIoStoreShaderCodeArchive::SaveIoStoreShaderCodeArchive(IoStoreLibraryHeader, IoStoreLibraryAr);
-	OutLibraryIoChunk.Key = FIoStoreShaderCodeArchive::GetShaderCodeArchiveChunkId(LibraryName, FormatName);
-	int64 TotalSize = IoStoreLibraryAr.TotalSize();
-	OutLibraryIoChunk.Value = FIoBuffer(FIoBuffer::AssumeOwnership, IoStoreLibraryAr.ReleaseOwnership(), TotalSize);
-
-	int32 ShaderMapCount = IoStoreLibraryHeader.ShaderMapHashes.Num();
-	OutShaderMaps.SetNum(ShaderMapCount);
-	ParallelFor(OutShaderMaps.Num(),
-		[&OutShaderMaps, &IoStoreLibraryHeader](int32 ShaderMapIndex)
-		{
-			TTuple<FSHAHash, TArray<FIoChunkId>>& OutShaderMap = OutShaderMaps[ShaderMapIndex];
-			OutShaderMap.Key = IoStoreLibraryHeader.ShaderMapHashes[ShaderMapIndex];
-			const FIoStoreShaderMapEntry& ShaderMapEntry = IoStoreLibraryHeader.ShaderMapEntries[ShaderMapIndex];
-			int32 LookupIndexEnd = ShaderMapEntry.ShaderIndicesOffset + ShaderMapEntry.NumShaders;
-			OutShaderMap.Value.Reserve(ShaderMapEntry.NumShaders);	// worst-case, 1 group == 1 shader
-			for (int32 ShaderLookupIndex = ShaderMapEntry.ShaderIndicesOffset; ShaderLookupIndex < LookupIndexEnd; ++ShaderLookupIndex)
-			{
-				int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[ShaderLookupIndex];
-				int32 GroupIndex = IoStoreLibraryHeader.ShaderEntries[ShaderIndex].ShaderGroupIndex;
-				OutShaderMap.Value.AddUnique(IoStoreLibraryHeader.ShaderGroupIoHashes[GroupIndex]);
-			}
-		},
-		EParallelForFlags::Unbalanced
-	);
-
-	OutShaderMapAssetAssociations.Reserve(ShaderCodeToAssets.Num());
-	for (auto& KV : ShaderCodeToAssets)
-	{
-		OutShaderMapAssetAssociations.Emplace(KV.Key, MoveTemp(KV.Value));
-	}
-
-	return true;
-}
-
-// Carries association between shaders and packages from shader processing to size assignment.
-struct FShaderAssociationInfo
-{
-	struct FShaderChunkInfo
-	{
-		enum EType 
-		{
-			// This shader is referenced by one or more packages and can assign its size to
-			// those packages
-			Package, 
-			// This shader is needed by the baseline engine in some manner and is a flat
-			// size cost.
-			Global, 
-			// This shader isn't global or referenced by packages - theoretically shouldn't
-			// exist.
-			Orphan
-		};
-
-		EType Type;
-		TArray<FName> ReferencedByPackages;
-		uint32 CompressedSize = 0;
-		UE::Cook::EPluginSizeTypes SizeType;
-
-		// If we are shared across plugins, this is our pseudo plugin name. This is generated during size assignment.
-		FString SharedPluginName;
-	};
-	
-	struct FShaderChunkInfoKey
-	{
-		FName PakChunkName;
-		FIoChunkId IoChunkId;
-
-		friend uint32 GetTypeHash(const FShaderChunkInfoKey& Key) { return GetTypeHash(Key.IoChunkId); }
-		friend bool operator == (const FShaderChunkInfoKey& LHS, const FShaderChunkInfoKey& RHS) { return LHS.PakChunkName == RHS.PakChunkName && LHS.IoChunkId == RHS.IoChunkId; }
-	};
-
-	TMap<FShaderChunkInfoKey, FShaderChunkInfo> ShaderChunkInfos;
-
-	// The list of shaders referenced by each package. This can be used to look up in to ContainerShaderInfos.
-	TMap<FName /* PackageName */, TArray<FShaderChunkInfoKey>> PackageShaderMap;
-};
-
-static void ProcessShaderLibraries(const FIoStoreArguments& Arguments, TArray<FContainerTargetSpec*>& ContainerTargets, TArray<FShaderInfo*> OutShaders, FShaderAssociationInfo& OutAssocInfo)
-{
-	IOSTORE_CPU_SCOPE(ProcessShaderLibraries);
-
-	double LibraryStart = FPlatformTime::Seconds();
-
-	TMap<FIoChunkId, FShaderInfo*> ChunkIdToShaderInfoMap;
-	TMap<FSHAHash, TArray<FIoChunkId>> ShaderChunkIdsByShaderMapHash;
-	TMap<FName, TSet<FSHAHash>> PackageNameToShaderMaps;
-	TMap<FContainerTargetSpec*, TSet<FShaderInfo*>> AllContainerShaderLibraryShadersMap;
-
-	{
-		IOSTORE_CPU_SCOPE(ConvertShaderLibraries);
-		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
-		{
-			for (FContainerTargetFile& TargetFile : ContainerTarget->TargetFiles)
-			{
-				if (TargetFile.ChunkType == EContainerChunkType::ShaderCodeLibrary)
-				{
-					TSet<FShaderInfo*>& ContainerShaderLibraryShaders = AllContainerShaderLibraryShadersMap.FindOrAdd(ContainerTarget);
-
-					TArray<TTuple<FSHAHash, TArray<FIoChunkId>>> ShaderMaps;
-					TTuple<FIoChunkId, FIoBuffer> LibraryChunk;
-					TArray<TTuple<FIoChunkId, FIoBuffer, uint32>> CodeChunks;
-					TArray<TTuple<FSHAHash, TSet<FName>>> ShaderMapAssetAssociations;
-				    if (!ConvertToIoStoreShaderLibrary(*TargetFile.NormalizedSourcePath, TargetFile.ChunkId, Arguments.PackageStore.Get(), Arguments.ShaderOodleCompressor, Arguments.ShaderOodleLevel, LibraryChunk, CodeChunks, ShaderMaps, ShaderMapAssetAssociations))
-					{
-						UE_LOG(LogIoStore, Warning, TEXT("Failed converting shader library '%s'"), *TargetFile.NormalizedSourcePath);
-						continue;
-					}
-					TargetFile.ChunkId = LibraryChunk.Key;
-					TargetFile.SourceBuffer.Emplace(LibraryChunk.Value);
-					TargetFile.SourceSize = LibraryChunk.Value.GetSize();
-
-					const bool bIsGlobalShaderLibrary = FPaths::GetCleanFilename(TargetFile.NormalizedSourcePath).StartsWith(TEXT("ShaderArchive-Global-"));
-					const FShaderInfo::EShaderType ShaderType = bIsGlobalShaderLibrary ? FShaderInfo::Global : FShaderInfo::Normal;
-					for (const TTuple<FIoChunkId, FIoBuffer, uint32>& CodeChunk : CodeChunks)
-					{
-						const FIoChunkId& ShaderChunkId = CodeChunk.Get<0>();
-						FShaderInfo* ShaderInfo = ChunkIdToShaderInfoMap.FindRef(ShaderChunkId);
-						if (!ShaderInfo)
-						{
-							ShaderInfo = new FShaderInfo();
-							ShaderInfo->ChunkId = ShaderChunkId;
-							ShaderInfo->CodeIoBuffer = CodeChunk.Get<1>();
-							ShaderInfo->LoadOrderFactor = CodeChunk.Get<2>();
-							OutShaders.Add(ShaderInfo);
-							ChunkIdToShaderInfoMap.Add(ShaderChunkId, ShaderInfo);
-						}
-						else
-						{
-							// first, make sure that the code is exactly the same
-							if (ShaderInfo->CodeIoBuffer != CodeChunk.Get<1>())
-							{
-								UE_LOG(LogIoStore, Error, TEXT("Collision of two shader code chunks, same Id (%s), different code. Packaged game will likely crash, not being able to decompress the shaders."), *LexToString(ShaderChunkId) );
-							}
-
-							// If we already exist, then we have two separate LoadOrderFactors,
-							// which one we got first affects build determinism. Take the lower.
-							if (CodeChunk.Get<2>() < ShaderInfo->LoadOrderFactor)
-							{
-								ShaderInfo->LoadOrderFactor = CodeChunk.Get<2>();
-							}
-						}
-
-
-						const FShaderInfo::EShaderType* CurrentShaderTypeInContainer = ShaderInfo->TypeInContainer.Find(ContainerTarget);
-						if (!CurrentShaderTypeInContainer || *CurrentShaderTypeInContainer != FShaderInfo::Global)
-						{
-							// If a shader is both global and shared consider it to be global
-							ShaderInfo->TypeInContainer.Add(ContainerTarget, ShaderType);
-						}
-						
-						ContainerShaderLibraryShaders.Add(ShaderInfo);
-					}
-					for (const TTuple<FSHAHash, TSet<FName>>& ShaderMapAssetAssociation : ShaderMapAssetAssociations)
-					{
-						for (const FName& PackageName : ShaderMapAssetAssociation.Value)
-						{
-							TSet<FSHAHash>& PackageShaderMaps = PackageNameToShaderMaps.FindOrAdd(PackageName);
-							PackageShaderMaps.Add(ShaderMapAssetAssociation.Key);
-						}
-					}
-
-					for (TTuple<FSHAHash, TArray<FIoChunkId>>& ShaderMap : ShaderMaps)
-					{
-						TArray<FIoChunkId>& ShaderMapChunkIds = ShaderChunkIdsByShaderMapHash.FindOrAdd(ShaderMap.Key);
-						ShaderMapChunkIds.Append(MoveTemp(ShaderMap.Value));
-					}
-				} // end if containerchunktype shadercodelibrary
-			} // end foreach targetfile
-		} // end foreach container
-	}
-
-	// 1. Update ShaderInfos with which packages we reference.
-	// 2. Add to packages which shaders we use.
-	// 3. Add to PackageStore what shaders we use.
-	{
-		IOSTORE_CPU_SCOPE(UpdatePackageStoreShaders);
-		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
-		{
-			for (FCookedPackage* Package : ContainerTarget->Packages)
-			{
-				TSet<FSHAHash>* FindShaderMapHashes = PackageNameToShaderMaps.Find(Package->PackageName);
-				if (FindShaderMapHashes)
-				{
-					for (const FSHAHash& ShaderMapHash : *FindShaderMapHashes)
-					{
-						const TArray<FIoChunkId>* FindChunkIds = ShaderChunkIdsByShaderMapHash.Find(ShaderMapHash);
-						if (!FindChunkIds)
-						{
-							UE_LOG(LogIoStore, Warning, TEXT("Package '%s' in '%s' referencing missing shader map '%s'"), *Package->PackageName.ToString(), *ContainerTarget->Name.ToString(), *ShaderMapHash.ToString());
-							continue;
-						}
-						Package->ShaderMapHashes.Add(ShaderMapHash);
-						for (const FIoChunkId& ShaderChunkId : *FindChunkIds)
-						{
-							FShaderInfo* ShaderInfo = ChunkIdToShaderInfoMap.FindRef(ShaderChunkId);
-							if (!ShaderInfo)
-							{
-								UE_LOG(LogIoStore, Warning, TEXT("Package '%s' in '%s' referencing missing shader with chunk id '%s'"), *Package->PackageName.ToString(), *ContainerTarget->Name.ToString(), *BytesToHex(ShaderChunkId.GetData(), ShaderChunkId.GetSize()));
-								continue;
-							}
-
-							check(ShaderInfo);
-							ShaderInfo->ReferencedByPackages.Add(Package);
-							Package->Shaders.AddUnique(ShaderInfo);
-						}
-					}
-				}
-				Algo::Sort(Package->ShaderMapHashes);
-			}
-		}
-	}
-
-	{
-		IOSTORE_CPU_SCOPE(AddShaderChunks);
-		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
-		{
-			auto AddShaderTargetFile = [&ContainerTarget](FShaderInfo* ShaderInfo)
-			{
-				FContainerTargetFile& ShaderTargetFile = ContainerTarget->TargetFiles.AddDefaulted_GetRef();
-				ShaderTargetFile.ContainerTarget = ContainerTarget;
-				ShaderTargetFile.ChunkId = ShaderInfo->ChunkId;
-				ShaderTargetFile.ChunkType = EContainerChunkType::ShaderCode;
-				ShaderTargetFile.bForceUncompressed = true;
-				ShaderTargetFile.SourceBuffer.Emplace(ShaderInfo->CodeIoBuffer);
-				ShaderTargetFile.SourceSize = ShaderInfo->CodeIoBuffer.DataSize();
-			};
-
-			const TSet<FShaderInfo*>* FindContainerShaderLibraryShaders = AllContainerShaderLibraryShadersMap.Find(ContainerTarget);
-			if (FindContainerShaderLibraryShaders)
-			{
-				for (FCookedPackage* Package : ContainerTarget->Packages)
-				{
-					for (FShaderInfo* ShaderInfo : Package->Shaders)
-					{
-						if (ShaderInfo->ReferencedByPackages.Num() == 1)
-						{
-							FShaderInfo::EShaderType* ShaderType = ShaderInfo->TypeInContainer.Find(ContainerTarget);
-							if (ShaderType && *ShaderType != FShaderInfo::Global)
-							{
-								*ShaderType = FShaderInfo::Inline;
-							}
-						}
-					}
-				}
-
-				for (FShaderInfo* ShaderInfo : *FindContainerShaderLibraryShaders)
-				{
-					FShaderAssociationInfo::FShaderChunkInfoKey ShaderChunkInfoKey = { ContainerTarget->Name, ShaderInfo->ChunkId };
-					FShaderAssociationInfo::FShaderChunkInfo& ShaderChunkInfo = OutAssocInfo.ShaderChunkInfos.Add(ShaderChunkInfoKey);
-
-					FShaderInfo::EShaderType* ShaderType = ShaderInfo->TypeInContainer.Find(ContainerTarget);
-					check(ShaderType);
-					if (*ShaderType == FShaderInfo::Global)
-					{
-						ContainerTarget->GlobalShaders.Add(ShaderInfo);
-						ShaderChunkInfo.Type = FShaderAssociationInfo::FShaderChunkInfo::Global;
-					}
-					else if (*ShaderType == FShaderInfo::Inline)
-					{
-						ContainerTarget->InlineShaders.Add(ShaderInfo);
-
-						ShaderChunkInfo.Type = FShaderAssociationInfo::FShaderChunkInfo::Package;
-						checkf(ShaderInfo->ReferencedByPackages.Num() == 1, TEXT("Inline shader chunks must be referenced by 1 package only, but shader chunk %s is referenced by %d"),
-							*LexToString(ShaderInfo->ChunkId), ShaderInfo->ReferencedByPackages.Num());
-
-						ShaderChunkInfo.ReferencedByPackages.Add(ShaderInfo->ReferencedByPackages[FSetElementId::FromInteger(0)]->PackageName);
-					}
-					else if (ShaderInfo->ReferencedByPackages.Num() > 1)
-					{
-						ContainerTarget->SharedShaders.Add(ShaderInfo);
-
-						ShaderChunkInfo.Type = FShaderAssociationInfo::FShaderChunkInfo::Package;
-						
-						for (FCookedPackage* Package : ShaderInfo->ReferencedByPackages)
-						{
-							ShaderChunkInfo.ReferencedByPackages.Add(Package->PackageName);
-
-							TArray<FShaderAssociationInfo::FShaderChunkInfoKey>& PackageShaders = OutAssocInfo.PackageShaderMap.FindOrAdd(Package->PackageName);
-							PackageShaders.Add(ShaderChunkInfoKey);
-						}
-					}
-					else
-					{
-						//
-						// Note that we can get here with shaders that get split off in to another container (e.g. sm6 shaders). 
-						// Since they are in a different pakChunk they can't get inlined or shared. However, they still "belong" to
-						// the referencing packages for association purposes.
-						//
-						if (ShaderInfo->ReferencedByPackages.Num())
-						{
-							ShaderChunkInfo.Type = FShaderAssociationInfo::FShaderChunkInfo::Package;
-
-							for (FCookedPackage* Package : ShaderInfo->ReferencedByPackages)
-							{
-								ShaderChunkInfo.ReferencedByPackages.Add(Package->PackageName);
-
-								TArray<FShaderAssociationInfo::FShaderChunkInfoKey>& PackageShaders = OutAssocInfo.PackageShaderMap.FindOrAdd(Package->PackageName);
-								PackageShaders.Add(ShaderChunkInfoKey);
-							}
-						}
-						else
-						{
-							ShaderChunkInfo.Type = FShaderAssociationInfo::FShaderChunkInfo::Orphan;
-						}
-
-						ContainerTarget->UniqueShaders.Add(ShaderInfo);
-					}
-					AddShaderTargetFile(ShaderInfo);
-				}
-			}
-		}
-	}
-
-	double LibraryEnd = FPlatformTime::Seconds();
-	UE_LOG(LogIoStore, Display, TEXT("Shaders processed in %.2f seconds"), LibraryEnd - LibraryStart);
-}
-
-void InitializeContainerTargetsAndPackages(
+static void InitializeContainerTargetsAndPackages(
 	const FIoStoreArguments& Arguments,
 	TArray<FCookedPackage*>& Packages,
 	FPackageNameMap& PackageNameMap,
@@ -2805,7 +1953,7 @@ void InitializeContainerTargetsAndPackages(
 		const FCookedFileStatData* OriginalCookedFileStatData = Arguments.CookedFileStatMap.Find(SourceFile.NormalizedPath);
 		if (!OriginalCookedFileStatData)
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("File not found: '%s'"), *SourceFile.NormalizedPath);
+			UE_LOGF(LogIoStore, Warning, "File not found: '%ls'", *SourceFile.NormalizedPath);
 			return false;
 		}
 
@@ -2820,7 +1968,7 @@ void InitializeContainerTargetsAndPackages(
 			CookedFileStatData = Arguments.CookedFileStatMap.Find(*UexpPath);
 			if (!CookedFileStatData)
 			{
-				UE_LOG(LogIoStore, Warning, TEXT("Couldn't find .uexp file for: '%s'"), *SourceFile.NormalizedPath);
+				UE_LOGF(LogIoStore, Warning, "Couldn't find .uexp file for: '%ls'", *SourceFile.NormalizedPath);
 				return false;
 			}
 			OutTargetFile.NormalizedSourcePath = UexpPath;
@@ -2835,7 +1983,7 @@ void InitializeContainerTargetsAndPackages(
 			CookedFileStatData = Arguments.CookedFileStatMap.Find(*UexpPath);
 			if (!CookedFileStatData)
 			{
-				UE_LOG(LogIoStore, Warning, TEXT("Couldn't find .o.uexp file for: '%s'"), *SourceFile.NormalizedPath);
+				UE_LOGF(LogIoStore, Warning, "Couldn't find .o.uexp file for: '%ls'", *SourceFile.NormalizedPath);
 				return false;
 			}
 			OutTargetFile.NormalizedSourcePath = UexpPath;
@@ -2856,7 +2004,7 @@ void InitializeContainerTargetsAndPackages(
 			OutTargetFile.Package = Package;
 			if (!OutTargetFile.Package)
 			{
-				UE_LOG(LogIoStore, Warning, TEXT("Failed to obtain package name from file name '%s'"), *SourceFile.NormalizedPath);
+				UE_LOGF(LogIoStore, Warning, "Failed to obtain package name from file name '%ls'", *SourceFile.NormalizedPath);
 				return false;
 			}
 
@@ -2898,7 +2046,7 @@ void InitializeContainerTargetsAndPackages(
 				OutTargetFile.ChunkId = CreateBulkDataIoChunkId(OutTargetFile.Package->GlobalPackageId.Value(), 1, OutTargetFile.BulkDataCookedIndex.GetValue(), EIoChunkType::BulkData);
 				break;
 			default:
-				UE_LOG(LogIoStore, Fatal, TEXT("Unexpected file type %d for file '%s'"), CookedFileStatData->FileType, *OutTargetFile.NormalizedSourcePath);
+				UE_LOGF(LogIoStore, Fatal, "Unexpected file type %d for file '%ls'", CookedFileStatData->FileType, *OutTargetFile.NormalizedSourcePath);
 				return false;
 			}
 
@@ -2909,7 +2057,7 @@ void InitializeContainerTargetsAndPackages(
 					Arguments.PackageStore->GetChunkInfoFromChunkId(OutTargetFile.ChunkId);
 				if (!ChunkInfo)
 				{
-					UE_LOG(LogIoStore, Warning, TEXT("File not found in manifest: '%s'"), *SourceFile.NormalizedPath);
+					UE_LOGF(LogIoStore, Warning, "File not found in manifest: '%ls'", *SourceFile.NormalizedPath);
 					return false;
 				}
 				// It is ok for the actual hash to be missing here, if so it will be calculated later
@@ -2930,7 +2078,7 @@ void InitializeContainerTargetsAndPackages(
 				TUniquePtr<FArchive> RegionsFile(IFileManager::Get().CreateFileReader(*RegionsFilePath));
 				if (!RegionsFile.IsValid())
 				{
-					UE_LOG(LogIoStore, Warning, TEXT("Failed reading file '%s'"), *RegionsFilePath);
+					UE_LOGF(LogIoStore, Warning, "Failed reading file '%ls'", *RegionsFilePath);
 				}
 				else
 				{
@@ -2969,20 +2117,20 @@ void InitializeContainerTargetsAndPackages(
 				OutTargetFile.ChunkId = ChunkInfo->ChunkId;
 				return true;
 			}
-			UE_LOG(LogIoStore, Warning, TEXT("File not found: '%s'"), *SourceFile.NormalizedPath);
+			UE_LOGF(LogIoStore, Warning, "File not found: '%ls'", *SourceFile.NormalizedPath);
 			return false;
 		}
 
 		const FCookedPackageStore::FChunkInfo* ChunkInfo = PackageStore.GetChunkInfoFromFileName(SourceFile.NormalizedPath);
 		if (!ChunkInfo)
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("File not found in manifest: '%s'"), *SourceFile.NormalizedPath);
+			UE_LOGF(LogIoStore, Warning, "File not found in manifest: '%ls'", *SourceFile.NormalizedPath);
 			return false;
 		}
 		OutTargetFile.ChunkId = ChunkInfo->ChunkId;
 		if (ChunkInfo->ChunkSize == 0)
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("Chunk size not found for: '%s'"), *SourceFile.NormalizedPath);
+			UE_LOGF(LogIoStore, Warning, "Chunk size not found for: '%ls'", *SourceFile.NormalizedPath);
 			return false;
 		}
 		OutTargetFile.SourceSize = ChunkInfo->ChunkSize;
@@ -2990,7 +2138,7 @@ void InitializeContainerTargetsAndPackages(
 
 		if (ChunkInfo->PackageName.IsNone())
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("Package name not found for: '%s'"), *SourceFile.NormalizedPath);
+			UE_LOGF(LogIoStore, Warning, "Package name not found for: '%ls'", *SourceFile.NormalizedPath);
 			return false;
 		}
 
@@ -2998,7 +2146,7 @@ void InitializeContainerTargetsAndPackages(
 		const FPackageStoreEntryResource* PackageStoreEntry = PackageStore.GetPackageStoreEntry(OutTargetFile.Package->GlobalPackageId);
 		if (!PackageStoreEntry)
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("Failed to find package store entry for package: '%s'"), *ChunkInfo->PackageName.ToString());
+			UE_LOGF(LogIoStore, Warning, "Failed to find package store entry for package: '%ls'", *ChunkInfo->PackageName.ToString());
 			return false;
 		}
 		OutTargetFile.Package->PackageStoreEntry = *PackageStoreEntry;
@@ -3037,7 +2185,7 @@ void InitializeContainerTargetsAndPackages(
 		}
 		else
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("Unexpected file: '%s'"), *SourceFile.NormalizedPath);
+			UE_LOGF(LogIoStore, Warning, "Unexpected file: '%ls'", *SourceFile.NormalizedPath);
 			return false;
 		}
 
@@ -3145,7 +2293,7 @@ void InitializeContainerTargetsAndPackages(
 				// that it contains the .o in the name - so make sure we have a separate id for this.
 				ContainerTarget->OptionalSegmentContainerId = FIoContainerId::FromName(*FPaths::GetCleanFilename(ContainerTarget->OptionalSegmentOutputPath));
 
-				UE_LOG(LogIoStore, Display, TEXT("Saving optional container to: '%s', id: 0x%llx (base container id: 0x%llx)"),
+				UE_LOGF(LogIoStore, Display, "Saving optional container to: '%ls', id: 0x%llx (base container id: 0x%llx)",
 					*ContainerTarget->OptionalSegmentOutputPath,
 					ContainerTarget->OptionalSegmentContainerId.Value(),
 					ContainerTarget->ContainerId.Value());
@@ -3159,7 +2307,30 @@ void InitializeContainerTargetsAndPackages(
 	});
 };
 
-void LogWriterResults(const TArray<FIoStoreWriterResult>& Results)
+struct FDetectDuplicatesStats
+{
+	uint64 DeduplicatedChunks = 0;     // chunks with DuplicateOfChunkId set (partial-package dedup)
+	uint64 Redirects = 0;              // full-package FPackageRedirectRequest entries emitted
+	uint64 PriorReleaseCanonicals = 0; // canonicals chosen from patch-in-place reference DB
+	uint64 SizedButNoHash = 0;         // chunks excluded from dedup due to missing zen hash
+	uint64 SizedButNoHashBytes = 0;    // sum of their SourceSize (missed-opportunity bytes)
+	// on-disk savings are tracked in FIoStoreWriterResult::DeduplicatedSavedBytes, which can only be computed post-compression.
+
+	FDetectDuplicatesStats& operator+=(const FDetectDuplicatesStats& O)
+	{
+		DeduplicatedChunks     += O.DeduplicatedChunks;
+		Redirects              += O.Redirects;
+		PriorReleaseCanonicals += O.PriorReleaseCanonicals;
+		SizedButNoHash         += O.SizedButNoHash;
+		SizedButNoHashBytes    += O.SizedButNoHashBytes;
+		return *this;
+	}
+};
+
+void LogWriterResults(
+	const FIoStoreWriterSettings& GeneralIoWriterSettings,
+	const TArray<FIoStoreWriterResult>& Results,
+	const TMap<FIoContainerId, FDetectDuplicatesStats>& PerWriterDedupStats)
 {
 	struct FContainerStats
 	{
@@ -3168,16 +2339,35 @@ void LogWriterResults(const TArray<FIoStoreWriterResult>& Results)
 		uint64 UncompressedContainerSize = 0;
 		uint64 CompressedContainerSize = 0;
 		uint64 PaddingSize = 0;
+		uint64 PatchInPlaceSizeBeforeLayout = 0;
+		uint64 PatchInPlacePinnedSizeBeforeDefrag = 0;
+		uint64 PatchInPlacePinnedSizeAfterDefrag = 0;
+		int64 PatchInPlaceLocalityChange = 0;
 	};
 
-	UE_LOG(LogIoStore, Display, TEXT(""));
-	UE_LOG(LogIoStore, Display, TEXT("Container Summary"));
-	UE_LOG(LogIoStore, Display, TEXT("=================="));
-	UE_LOG(LogIoStore, Display, TEXT(""));
-	UE_LOG(LogIoStore, Display, TEXT("%-50s %10s %15s %15s %20s %20s"),
-		TEXT("Container"), TEXT("Flags"), TEXT("Chunk(s) #"), TEXT("TOC (KiB)"), TEXT("Raw Size (MiB)"), TEXT("Size (MiB)"));
-	UE_LOG(LogIoStore, Display, TEXT("----------------------------------------------------------------------------------------------------------------------------------------------"));
+	// Container name length can vary wildly, so find the longest one so that we can correctly align the output grids
+	int32 ColumnWidth = 10;
+	for (const FIoStoreWriterResult& Result : Results)
+	{
+		int32 ContainerNamePadding = ((Result.ContainerName.Len() / 10) + 1) * 10;
+		ColumnWidth = FMath::Max(ColumnWidth, ContainerNamePadding);
+	}
 
+	
+	UE_LOGF(LogIoStore, Display, "");
+	UE_LOGF(LogIoStore, Display, "Container Summary");
+	UE_LOGF(LogIoStore, Display, "==================");
+	UE_LOGF(LogIoStore, Display, "");
+	FString PatchInPlaceHeader = TEXT("");
+	if (GeneralIoWriterSettings.bUsePatchInPlaceLayout)
+	{
+		PatchInPlaceHeader = FString::Printf(TEXT(" %20s %20s %20s %20s"), TEXT("PIP Pinned (MiB)"), TEXT("PIP Defrag (MiB)"), TEXT("PIP Locality (MiB)"), TEXT("PIP Overhead (MiB)"));
+	}
+	UE_LOGF(LogIoStore, Display, "%-*ls %10ls %15ls %15ls %20ls %20ls%ls", ColumnWidth, TEXT("Container"), TEXT("Flags"), TEXT("Chunk(s) #"), TEXT("TOC (KiB)"), TEXT("Raw Size (MiB)"), TEXT("Size (MiB)"), *PatchInPlaceHeader);
+
+	const int32 SummaryBorderLength = ColumnWidth + 5 + 10 + 15 + 15 + 20 + 20 + (GeneralIoWriterSettings.bUsePatchInPlaceLayout ? 4 + 20 + 20 + 20 + 20 : 0); // +5 to account for spaces between columns
+	UE_LOGF(LogIoStore, Display, "%ls", *FString::ChrN(SummaryBorderLength, '-'));
+	
 	FContainerStats TotalStats;
 	FContainerStats OnDemandStats;
 	for (const FIoStoreWriterResult& Result : Results)
@@ -3192,6 +2382,20 @@ void LogWriterResults(const TArray<FIoStoreWriterResult>& Results)
 				*Result.CompressionMethod.ToString());
 		}
 
+		FString PatchInPlaceInfo = TEXT("");
+		if (GeneralIoWriterSettings.bUsePatchInPlaceLayout)
+		{
+			const int64 Overhead = (int64)Result.CompressedContainerSize - Result.PatchInPlaceSizeBeforeLayout;
+			const int64 DefragUnpinned = (int64)Result.PatchInPlacePinnedSizeAfterDefrag - Result.PatchInPlacePinnedSizeBeforeDefrag;
+
+			PatchInPlaceInfo = FString::Printf(TEXT(" %20.2lf %20.2lf %20.2lf %20.2lf"),
+				(double)Result.PatchInPlacePinnedSizeAfterDefrag / 1024.0 / 1024.0,
+				(double)DefragUnpinned / 1024.0 / 1024.0,
+				(double)Result.PatchInPlaceLocalityChange / 1024.0 / 1024.0,
+				(double)Overhead / 1024.0 / 1024.0
+			);
+		}
+
 		FString ContainerSettings = FString::Printf(TEXT("%s/%s/%s/%s/%s"),
 			EnumHasAnyFlags(Result.ContainerFlags, EIoContainerFlags::Compressed) ? TEXT("C") : TEXT("-"),
 			EnumHasAnyFlags(Result.ContainerFlags, EIoContainerFlags::Encrypted) ? TEXT("E") : TEXT("-"),
@@ -3199,14 +2403,26 @@ void LogWriterResults(const TArray<FIoStoreWriterResult>& Results)
 			EnumHasAnyFlags(Result.ContainerFlags, EIoContainerFlags::Indexed) ? TEXT("I") : TEXT("-"),
 			EnumHasAnyFlags(Result.ContainerFlags, EIoContainerFlags::OnDemand) ? TEXT("O") : TEXT("-"));
 
-		UE_LOG(LogIoStore, Display, TEXT("%-50s %10s %15llu %15.2lf %20.2lf %20.2lf %s"),
+		FString DeduplicationInfo = TEXT("");
+		if (const FDetectDuplicatesStats* DedupEntry = PerWriterDedupStats.Find(Result.ContainerId);
+			DedupEntry && (DedupEntry->DeduplicatedChunks > 0 || DedupEntry->Redirects > 0))
+		{
+			DeduplicationInfo = FString::Printf(TEXT(" (Dedup: %llu chunks, %llu pkg redirects, %.2lf MiB saved)"),
+				DedupEntry->DeduplicatedChunks,
+				DedupEntry->Redirects,
+				(double)Result.DeduplicatedSavedBytes / 1024.0 / 1024.0);
+		}
+
+		UE_LOGF(LogIoStore, Display, "%-*ls %10ls %15llu %15.2lf %20.2lf %20.2lf%ls %ls%ls", ColumnWidth,
 			*Result.ContainerName,
 			*ContainerSettings,
 			Result.TocEntryCount,
 			(double)Result.TocSize / 1024.0,
 			(double)Result.UncompressedContainerSize / 1024.0 / 1024.0,
 			(double)Result.CompressedContainerSize / 1024.0 / 1024.0,
-			*CompressionInfo);
+			*PatchInPlaceInfo,
+			*CompressionInfo,
+			*DeduplicationInfo);
 
 		if (EnumHasAnyFlags(Result.ContainerFlags, EIoContainerFlags::OnDemand))
 		{
@@ -3221,13 +2437,17 @@ void LogWriterResults(const TArray<FIoStoreWriterResult>& Results)
 		TotalStats.UncompressedContainerSize += Result.UncompressedContainerSize;
 		TotalStats.CompressedContainerSize += Result.CompressedContainerSize;
 		TotalStats.PaddingSize += Result.PaddingSize;
+		TotalStats.PatchInPlaceSizeBeforeLayout += Result.PatchInPlaceSizeBeforeLayout;
+		TotalStats.PatchInPlacePinnedSizeBeforeDefrag += Result.PatchInPlacePinnedSizeBeforeDefrag;
+		TotalStats.PatchInPlacePinnedSizeAfterDefrag += Result.PatchInPlacePinnedSizeAfterDefrag;
+		TotalStats.PatchInPlaceLocalityChange += Result.PatchInPlaceLocalityChange;
 	}
-	UE_LOG(LogIoStore, Display, TEXT("----------------------------------------------------------------------------------------------------------------------------------------------"));
 
+	UE_LOGF(LogIoStore, Display, "%ls", *FString::ChrN(SummaryBorderLength, '-'));
 
 	if (OnDemandStats.TocCount > 0)
 	{
-		UE_LOG(LogIoStore, Display, TEXT("%-50s %10s %15llu %15.2lf %20.2lf %20.2lf"),
+		UE_LOGF(LogIoStore, Display, "%-*ls %10ls %15llu %15.2lf %20.2lf %20.2lf", ColumnWidth,
 			TEXT("Total On Demand"),
 			TEXT(""),
 			OnDemandStats.TocCount,
@@ -3236,40 +2456,93 @@ void LogWriterResults(const TArray<FIoStoreWriterResult>& Results)
 			(double)OnDemandStats.CompressedContainerSize / 1024.0 / 1024.0);
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("%-50s %10s %15llu %15.2lf %20.2lf %20.2lf"),
+	FString PatchInPlaceTotal = TEXT("");
+	if (GeneralIoWriterSettings.bUsePatchInPlaceLayout)
+	{
+		const int64 TotalOverhead = (int64)TotalStats.CompressedContainerSize - TotalStats.PatchInPlaceSizeBeforeLayout;
+		const int64 DefragUnpinned = (int64)TotalStats.PatchInPlacePinnedSizeAfterDefrag - TotalStats.PatchInPlacePinnedSizeBeforeDefrag;
+
+		PatchInPlaceTotal = FString::Printf(TEXT(" %20.2lf %20.2lf %20.2lf %20.2lf"),
+			(double)TotalStats.PatchInPlacePinnedSizeAfterDefrag / 1024.0 / 1024.0,
+			(double)DefragUnpinned / 1024.0 / 1024.0,
+			(double)TotalStats.PatchInPlaceLocalityChange / 1024.0 / 1024.0,
+			(double)TotalOverhead / 1024.0 / 1024.0
+		);
+	}
+
+	UE_LOGF(LogIoStore, Display, "%-*ls %10ls %15llu %15.2lf %20.2lf %20.2lf%ls", ColumnWidth,
 		TEXT("Total"),
 		TEXT(""),
 		TotalStats.TocCount,
 		(double)TotalStats.TocSize / 1024.0,
 		(double)TotalStats.UncompressedContainerSize / 1024.0 / 1024.0,
-		(double)TotalStats.CompressedContainerSize / 1024.0 / 1024.0);
+		(double)TotalStats.CompressedContainerSize / 1024.0 / 1024.0,
+		*PatchInPlaceTotal);
 
-	UE_LOG(LogIoStore, Display, TEXT(""));
-	UE_LOG(LogIoStore, Display, TEXT("** Flags: (C)ompressed / (E)ncrypted / (S)igned) / (I)ndexed) / (O)nDemand **"));
-	UE_LOG(LogIoStore, Display, TEXT(""));
-	UE_LOG(LogIoStore, Display, TEXT("Compression block padding: %8.2lf MiB"), (double)TotalStats.PaddingSize / 1024.0 / 1024.0);
-	UE_LOG(LogIoStore, Display, TEXT(""));
-
-	UE_LOG(LogIoStore, Display, TEXT("Container Directory Index"));
-	UE_LOG(LogIoStore, Display, TEXT("=========================="));
-	UE_LOG(LogIoStore, Display, TEXT(""));
-	UE_LOG(LogIoStore, Display, TEXT("%-45s %15s"), TEXT("Container"), TEXT("Size (KiB)"));
-	UE_LOG(LogIoStore, Display, TEXT("----------------------------------------------------------------------------------------------------------------------------------------------"));
-	for (const FIoStoreWriterResult& Result : Results)
 	{
-		UE_LOG(LogIoStore, Display, TEXT("%-45s %15.2lf"), *Result.ContainerName, double(Result.DirectoryIndexSize) / 1024.0);
+		uint64 TotalDeduplicatedChunks = 0;
+		uint64 TotalDeduplicatedRedirects = 0;
+		uint64 TotalDeduplicatedSavedBytes = 0;
+		for (const FIoStoreWriterResult& Result : Results)
+		{
+			TotalDeduplicatedSavedBytes += Result.DeduplicatedSavedBytes;
+			if (const FDetectDuplicatesStats* DedupEntry = PerWriterDedupStats.Find(Result.ContainerId))
+			{
+				TotalDeduplicatedChunks    += DedupEntry->DeduplicatedChunks;
+				TotalDeduplicatedRedirects += DedupEntry->Redirects;
+			}
+		}
+		if (TotalDeduplicatedChunks > 0 || TotalDeduplicatedRedirects > 0)
+		{
+			UE_LOGF(LogIoStore, Display, "Dedup total: %llu chunks, %llu pkg redirects, %.2lf MiB saved",
+				TotalDeduplicatedChunks, TotalDeduplicatedRedirects, (double)TotalDeduplicatedSavedBytes / 1024.0 / 1024.0);
+		}
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT(""));
-	UE_LOG(LogIoStore, Display, TEXT("Container Patch Report"));
-	UE_LOG(LogIoStore, Display, TEXT("========================"));
-	UE_LOG(LogIoStore, Display, TEXT(""));
-	UE_LOG(LogIoStore, Display, TEXT("%-44s %16s %16s %16s %16s %16s"), TEXT("Container"), TEXT("Total #"), TEXT("Modified #"), TEXT("Added #"), TEXT("Modified (MiB)"), TEXT("Added (MiB)"));
-	UE_LOG(LogIoStore, Display, TEXT("----------------------------------------------------------------------------------------------------------------------------------------------"));
+	UE_LOGF(LogIoStore, Display, "");
+	UE_LOGF(LogIoStore, Display, "** Flags: (C)ompressed / (E)ncrypted / (S)igned) / (I)ndexed) / (O)nDemand **");
+	UE_LOGF(LogIoStore, Display, "");
+	UE_LOGF(LogIoStore, Display, "Compression block padding: %8.2lf MiB", (double)TotalStats.PaddingSize / 1024.0 / 1024.0);
+	UE_LOGF(LogIoStore, Display, "");
+
+	UE_LOGF(LogIoStore, Display, "Container Directory Index");
+	UE_LOGF(LogIoStore, Display, "==========================");
+	UE_LOGF(LogIoStore, Display, "");
+	UE_LOGF(LogIoStore, Display, "%-*ls %15ls", ColumnWidth, TEXT("Container"), TEXT("Size (KiB)"));
+	UE_LOGF(LogIoStore, Display, "%ls", *FString::ChrN(ColumnWidth + 1 +15, '-')); // +1 to account for spaces between columns
+
 	for (const FIoStoreWriterResult& Result : Results)
 	{
-		UE_LOG(LogIoStore, Display, TEXT("%-44s %16d %16d %16d %16.2lf %16.2lf"), *Result.ContainerName, Result.TocEntryCount, Result.ModifiedChunksCount, Result.AddedChunksCount, Result.ModifiedChunksSize / 1024.0 / 1024.0, Result.AddedChunksSize / 1024.0 / 1024.0);
+		UE_LOGF(LogIoStore, Display, "%-*ls %15.2lf", ColumnWidth, *Result.ContainerName, double(Result.DirectoryIndexSize) / 1024.0);
 	}
+
+	UE_LOGF(LogIoStore, Display, "");
+	UE_LOGF(LogIoStore, Display, "Container Patch Report");
+	UE_LOGF(LogIoStore, Display, "========================");
+	UE_LOGF(LogIoStore, Display, "");
+	UE_LOGF(LogIoStore, Display, "%-*ls %16ls %16ls %16ls %16ls %16ls", ColumnWidth, TEXT("Container"), TEXT("Total #"), TEXT("Modified #"), TEXT("Added #"), TEXT("Modified (MiB)"), TEXT("Added (MiB)"));
+	
+	const int32 PatchReportBorderLength = ColumnWidth + 5 + 16 + 16 + 16 + 16 + 16; // +5 to account for spaces between columns
+	UE_LOGF(LogIoStore, Display, "%ls", *FString::ChrN(PatchReportBorderLength, '-'));
+
+	for (const FIoStoreWriterResult& Result : Results)
+	{
+		UE_LOGF(LogIoStore, Display, "%-*ls %16lld %16lld %16lld %16.2lf %16.2lf", ColumnWidth, *Result.ContainerName, Result.TocEntryCount, Result.ModifiedChunksCount, Result.AddedChunksCount, Result.ModifiedChunksSize / 1024.0 / 1024.0, Result.AddedChunksSize / 1024.0 / 1024.0);
+	}
+
+	if (GeneralIoWriterSettings.bUsePatchInPlaceLayout && GeneralIoWriterSettings.PatchInPlaceMaximumTotalGrowth > 0)
+	{
+		const int64 TotalOverhead = (int64)TotalStats.CompressedContainerSize - TotalStats.PatchInPlaceSizeBeforeLayout;
+
+		if (TotalOverhead > (int64)GeneralIoWriterSettings.PatchInPlaceMaximumTotalGrowth)
+		{
+			UE_LOGF(LogIoStore, Warning, "Patch-in-place total growth %.2f MiB exceeds limit %.2f MiB. Packaged data is valid.",
+				(double)TotalOverhead / 1024.0 / 1024.0,
+				(double)GeneralIoWriterSettings.PatchInPlaceMaximumTotalGrowth / 1024.0 / 1024.0);
+		}
+	}
+
+	UE_LOGF(LogIoStore, Display, "%ls", *FString::ChrN(PatchReportBorderLength, '-'));
 }
 
 void LogContainerPackageInfo(const TArray<FContainerTargetSpec*>& ContainerTargets)
@@ -3278,16 +2551,26 @@ void LogContainerPackageInfo(const TArray<FContainerTargetSpec*>& ContainerTarge
 	uint64 TotalPackageCount = 0;
 	uint64 TotalLocalizedPackageCount = 0;
 
-	UE_LOG(LogIoStore, Display, TEXT(""));
-	UE_LOG(LogIoStore, Display, TEXT("PackageStore"));
-	UE_LOG(LogIoStore, Display, TEXT("============="));
-	UE_LOG(LogIoStore, Display, TEXT(""));
-	UE_LOG(LogIoStore, Display, TEXT("%-45s %15s %15s %15s"),
+	// Container name length can vary wildly, so find the longest one so that we can correctly align the output grids
+	int32 ColumnWidth = 10;
+	for (const FContainerTargetSpec* ContainerTarget : ContainerTargets)
+	{
+		int32 ContainerNamePadding = ((ContainerTarget->Name.ToString().Len() / 10) + 1) * 10;
+		ColumnWidth = FMath::Max(ColumnWidth, ContainerNamePadding);
+	}
+
+	UE_LOGF(LogIoStore, Display, "");
+	UE_LOGF(LogIoStore, Display, "PackageStore");
+	UE_LOGF(LogIoStore, Display, "=============");
+	UE_LOGF(LogIoStore, Display, "");
+	UE_LOGF(LogIoStore, Display, "%-*ls %15ls %15ls %15ls", ColumnWidth,
 		TEXT("Container"),
 		TEXT("Size (KiB)"),
 		TEXT("Packages #"),
 		TEXT("Localized #"));
-	UE_LOG(LogIoStore, Display, TEXT("----------------------------------------------------------------------------------------------------------------------------------------------"));
+
+	const int32 BorderLength = ColumnWidth + 3 + 15 + 15 + 15; // +3 to account for spaces between columns
+	UE_LOGF(LogIoStore, Display, "%ls", *FString::ChrN(BorderLength, '-'));
 
 	for (const FContainerTargetSpec* ContainerTarget : ContainerTargets)
 	{
@@ -3295,7 +2578,7 @@ void LogContainerPackageInfo(const TArray<FContainerTargetSpec*>& ContainerTarge
 		uint64 PackageCount = ContainerTarget->Packages.Num();
 		uint64 LocalizedPackageCount = ContainerTarget->Header.LocalizedPackages.Num();
 
-		UE_LOG(LogIoStore, Display, TEXT("%-45s %15.0lf %15llu %15llu"),
+		UE_LOGF(LogIoStore, Display, "%-*ls %15.0lf %15llu %15llu", ColumnWidth,
 			*ContainerTarget->Name.ToString(),
 			(double)StoreSize / 1024.0,
 			PackageCount,
@@ -3305,15 +2588,16 @@ void LogContainerPackageInfo(const TArray<FContainerTargetSpec*>& ContainerTarge
 		TotalPackageCount += PackageCount;
 		TotalLocalizedPackageCount += LocalizedPackageCount;
 	}
-	UE_LOG(LogIoStore, Display, TEXT("----------------------------------------------------------------------------------------------------------------------------------------------"));
-	UE_LOG(LogIoStore, Display, TEXT("%-45s %15.0lf %15llu %15llu"),
+
+	UE_LOGF(LogIoStore, Display, "%ls", *FString::ChrN(BorderLength, '-'));
+	UE_LOGF(LogIoStore, Display, "%-*ls %15.0lf %15llu %15llu", ColumnWidth,
 		TEXT("Total"),
 		(double)TotalStoreSize / 1024.0,
 		TotalPackageCount,
 		TotalLocalizedPackageCount);
 
-	UE_LOG(LogIoStore, Display, TEXT(""));
-	UE_LOG(LogIoStore, Display, TEXT(""));
+	UE_LOGF(LogIoStore, Display, "");
+	UE_LOGF(LogIoStore, Display, "");
 }
 
 class FIoStoreWriteRequestManager
@@ -3332,7 +2616,7 @@ public:
 		MaxConcurrentSourceReads = uint32(FMath::Clamp(FPlatformMisc::NumberOfCoresIncludingHyperthreads()/2, 4, 32));
 		FParse::Value(FCommandLine::Get(), TEXT("MaxConcurrentSourceReads="), MaxConcurrentSourceReads);
 
-		UE_LOG(LogIoStore, Display, TEXT("Initialized WriteRequestManager with MaxConcurrentSourceReads=%d (%d cores), MaxSourceBufferMemory=%lluMiB"),
+		UE_LOGF(LogIoStore, Display, "Initialized WriteRequestManager with MaxConcurrentSourceReads=%d (%d cores), MaxSourceBufferMemory=%lluMiB",
 			MaxConcurrentSourceReads, FPlatformMisc::NumberOfCoresIncludingHyperthreads(), MaxSourceBufferMemory >> 20);
 	}
 
@@ -3342,6 +2626,13 @@ public:
 		RetirerQueue.CompleteAdding();
 		InitiatorThread.Wait();
 		RetirerThread.Wait();
+	}
+
+	void DisableMemoryThrottling()
+	{
+		MaxSourceBufferMemory = 0;
+		UE_LOGF(LogIoStore, Display, "Disabled WriteRequestManager memory throttling, MaxConcurrentSourceReads=%d (%d cores)",
+			MaxConcurrentSourceReads, FPlatformMisc::NumberOfCoresIncludingHyperthreads());
 	}
 
 	IIoStoreWriteRequest* Read(const FContainerTargetFile& InTargetFile)
@@ -3392,6 +2683,7 @@ private:
 		{
 			CompletionEvent.Emplace(InCompletionEvent);
 			Manager.ScheduleLoad(this);
+			bLoadScheduled = true;
 		}
 
 		virtual const FIoBuffer* GetSourceBuffer() override
@@ -3401,9 +2693,10 @@ private:
 		
 		virtual void FreeSourceBuffer() override
 		{
-			bSourceBufferValid = false;
-			if (SourceBuffer.DataSize() > 0)
+			if (bLoadScheduled)
 			{
+				bLoadScheduled = false;
+				bSourceBufferValid = false;
 				SourceBuffer = FIoBuffer();
 				Manager.OnBufferMemoryFreed(SourceBufferSize);
 			}
@@ -3446,6 +2739,7 @@ private:
 		TOptional<UE::Tasks::FTaskEvent> CompletionEvent;
 		FIoBuffer SourceBuffer;
 		FQueueEntry* QueueEntry = nullptr;
+		bool bLoadScheduled = false;
 		bool bSourceBufferValid = false;
 	};
 
@@ -3674,12 +2968,15 @@ private:
 			SourceReadCompletedEvent->Wait();
 		}
 
-		uint64 LocalUsedBufferMemory = UsedBufferMemory.Load();
-		while (LocalUsedBufferMemory > 0 && LocalUsedBufferMemory + SourceBufferSize > MaxSourceBufferMemory)
+		if (MaxSourceBufferMemory)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(WaitForBufferMemory);
-			MemoryAvailableEvent->Wait();
-			LocalUsedBufferMemory = UsedBufferMemory.Load();
+			uint64 LocalUsedBufferMemory = UsedBufferMemory.Load();
+			while (LocalUsedBufferMemory > 0 && LocalUsedBufferMemory + SourceBufferSize > MaxSourceBufferMemory)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(WaitForBufferMemory);
+				MemoryAvailableEvent->Wait();
+				LocalUsedBufferMemory = UsedBufferMemory.Load();
+			}
 		}
 
 		UsedBufferMemory.AddExchange(SourceBufferSize);
@@ -3993,7 +3290,7 @@ static void GeneratePluginGraph(const UE::Cook::FCookMetadataPluginHierarchy& In
 	}
 	double GeneratePluginGraphEnd = FPlatformTime::Seconds();
 
-	UE_LOG(LogIoStore, Log, TEXT("Generated plugin graph with %d nodes. Times: %.02f total %.02f setup, %.02f sort %.02f inclusive %.02f unique %.02f unrooted."),
+	UE_LOGF(LogIoStore, Log, "Generated plugin graph with %d nodes. Times: %.02f total %.02f setup, %.02f sort %.02f inclusive %.02f unique %.02f unrooted.",
 		OutPluginGraph.TopologicallySortedPlugins.Num(),
 		GeneratePluginGraphEnd - GeneratePluginGraphStart,
 		TopologicalSortStart - GeneratePluginGraphStart,
@@ -4120,7 +3417,7 @@ static void InsertShadersInPluginHierarchy(UE::Cook::FCookMetadataState& InCookM
 	{
 		if (PluginEntries[PluginIndex].Type == UE::Cook::ECookMetadataPluginType::Unassigned)
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("Found unassigned plugin type in cook metadata! %s"), *PluginEntries[PluginIndex].Name);
+			UE_LOGF(LogIoStore, Warning, "Found unassigned plugin type in cook metadata! %ls", *PluginEntries[PluginIndex].Name);
 		}
 		if (PluginEntries[PluginIndex].Type == UE::Cook::ECookMetadataPluginType::ShaderPseudo)
 		{
@@ -4149,7 +3446,7 @@ static void InsertShadersInPluginHierarchy(UE::Cook::FCookMetadataState& InCookM
 
 	if (IntFitsIn<uint16>(PluginEntries.Num()) == false)
 	{
-		UE_LOG(LogIoStore, Warning, TEXT("Post shared shader plugin count is > 65535 (%d)  - not updating cook metadata!"), PluginEntries.Num());
+		UE_LOGF(LogIoStore, Warning, "Post shared shader plugin count is > 65535 (%d)  - not updating cook metadata!", PluginEntries.Num());
 		return;
 	}
 
@@ -4176,7 +3473,7 @@ static void InsertShadersInPluginHierarchy(UE::Cook::FCookMetadataState& InCookM
 			}
 			else
 			{
-				UE_LOG(LogIoStore, Warning, TEXT("Couldn't find plugin %s when re-adding dependencies."), *DependentPlugin.Name);
+				UE_LOGF(LogIoStore, Warning, "Couldn't find plugin %ls when re-adding dependencies.", *DependentPlugin.Name);
 			}
 		}
 
@@ -4193,7 +3490,7 @@ static void InsertShadersInPluginHierarchy(UE::Cook::FCookMetadataState& InCookM
 				}
 				else
 				{
-					UE_LOG(LogIoStore, Warning, TEXT("Couldn't find shader pseudo plugin %s when adding dependencies."), *ShaderPluginName);
+					UE_LOGF(LogIoStore, Warning, "Couldn't find shader pseudo plugin %ls when adding dependencies.", *ShaderPluginName);
 				}
 			}
 		}
@@ -4212,7 +3509,7 @@ static void InsertShadersInPluginHierarchy(UE::Cook::FCookMetadataState& InCookM
 	{
 		if (Entry.Type == UE::Cook::ECookMetadataPluginType::Unassigned)
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("We caused an unassigned plugin type in shader pseudo plugin generation! %s"), *Entry.Name);
+			UE_LOGF(LogIoStore, Warning, "We caused an unassigned plugin type in shader pseudo plugin generation! %ls", *Entry.Name);
 		}
 	}
 }
@@ -4337,7 +3634,7 @@ static void UpdatePluginMetadataAndWriteJsons(
 				LoggedPluginNames.Add(AllocatedPluginName, &bAlreadyLogged);
 				if (bAlreadyLogged == false)
 				{
-					UE_LOG(LogIoStore, Warning, TEXT("Plugin for shader not found: %s"), *AllocatedPluginName);
+					UE_LOGF(LogIoStore, Warning, "Plugin for shader not found: %ls", *AllocatedPluginName);
 				}
 			}
 
@@ -4382,7 +3679,7 @@ static void UpdatePluginMetadataAndWriteJsons(
 		CookMetadata.SetShaderPseudoHieararchy(MoveTemp(PSH));
 
 		double TotalShaderSize = (double)(InlineShaderSize + CrossPluginShaderSize + SinglePluginShaderSize + GlobalShaderSize + OrphanShaderSize);
-		UE_LOG(LogIoStore, Display, TEXT("Shader total sizes: %s single package (%.0f%%), %s single root GFP (%.0f%%), %s cross root GFP (%.0f%%), %s global (%.0f%%), %s orphan (%.0f%%) - %s assigned (%.0f%%)"),
+		UE_LOGF(LogIoStore, Display, "Shader total sizes: %ls single package (%.0f%%), %ls single root GFP (%.0f%%), %ls cross root GFP (%.0f%%), %ls global (%.0f%%), %ls orphan (%.0f%%) - %ls assigned (%.0f%%)",
 			*NumberString(InlineShaderSize), 100.0 * InlineShaderSize / TotalShaderSize,
 			*NumberString(SinglePluginShaderSize), 100.0 * SinglePluginShaderSize / TotalShaderSize,
 			*NumberString(CrossPluginShaderSize), 100.0 * CrossPluginShaderSize / TotalShaderSize,
@@ -4492,7 +3789,7 @@ static void UpdatePluginMetadataAndWriteJsons(
 				LoggedPluginNames.Add(MoveTemp(PluginName), &bAlreadyLogged);
 				if (bAlreadyLogged == false)
 				{
-					UE_LOG(LogIoStore, Display, TEXT("Plugin for package not found: %s"), *AssetPackage.Key.ToString());
+					UE_LOGF(LogIoStore, Display, "Plugin for package not found: %ls", *AssetPackage.Key.ToString());
 				}
 			}
 		}
@@ -4721,7 +4018,7 @@ static void UpdatePluginMetadataAndWriteJsons(
 		FString JsonFilename = FPaths::GetPath(InAssetRegistryFileName) / TEXT("plugin_size_jsons.json");
 		if (WriteUtf8StringView(MakeStringView(PluginMetadataFullJson), JsonFilename) == false)
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Unable to write plugin json file: %s"), *JsonFilename);
+			UE_LOGF(LogIoStore, Error, "Unable to write plugin json file: %ls", *JsonFilename);
 			return;
 		}
 	}
@@ -4730,13 +4027,13 @@ static void UpdatePluginMetadataAndWriteJsons(
 		FString CsvFilename = FPaths::GetPath(InAssetRegistryFileName) / TEXT("plugin_sizes.csv");
 		if (WriteUtf8StringView(Csv.ToView(), CsvFilename) == false)
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Unable to write plugin csv file: %s"), *CsvFilename);
+			UE_LOGF(LogIoStore, Error, "Unable to write plugin csv file: %ls", *CsvFilename);
 			return;
 		}
 	}
 
 	double WritePluginEnd = FPlatformTime::Seconds();
-	UE_LOG(LogIoStore, Display, TEXT("Wrote plugin size jsons/csv in %.2f seconds [graph %.2f shaders %.2f sizes %.2f writes %.2f]"), 
+	UE_LOGF(LogIoStore, Display, "Wrote plugin size jsons/csv in %.2f seconds [graph %.2f shaders %.2f sizes %.2f writes %.2f]", 
 		WritePluginEnd - WritePluginStart, 
 		GeneratePluginGraphEnd - WritePluginStart, 
 		AssetPackageMapStart - GeneratePluginGraphEnd,
@@ -4832,14 +4129,14 @@ static void AddChunkInfoToAssetRegistry(TMap<FPackageId, TArray<FIoStoreChunkSou
 		PercentAssets = AssetsCompressedSize / (double)TotalCompressedSize;
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Added chunk metadata to %s assets."), *FText::AsNumber(UpdatedAssetCount).ToString());
-	UE_LOG(LogIoStore, Display, TEXT("Assets represent %s bytes of %s chunk bytes (%.1f%%)"), *FText::AsNumber(AssetsCompressedSize).ToString(), *FText::AsNumber(TotalCompressedSize).ToString(), 100 * PercentAssets);
-	UE_LOG(LogIoStore, Display, TEXT("Remaining data by chunk type:"));
+	UE_LOGF(LogIoStore, Display, "Added chunk metadata to %ls assets.", *FText::AsNumber(UpdatedAssetCount).ToString());
+	UE_LOGF(LogIoStore, Display, "Assets represent %ls bytes of %ls chunk bytes (%.1f%%)", *FText::AsNumber(AssetsCompressedSize).ToString(), *FText::AsNumber(TotalCompressedSize).ToString(), 100 * PercentAssets);
+	UE_LOGF(LogIoStore, Display, "Remaining data by chunk type:");
 	for (uint8 TypeIndex = 0; TypeIndex < (uint8)EIoChunkType::MAX; TypeIndex++)
 	{
 		if (RemainingByType[TypeIndex] != 0)
 		{
-			UE_LOG(LogIoStore, Display, TEXT("    %-24s%s"), *LexToString((EIoChunkType)TypeIndex), *FText::AsNumber(RemainingByType[TypeIndex]).ToString());
+			UE_LOGF(LogIoStore, Display, "    %-24ls%ls", *LexToString((EIoChunkType)TypeIndex), *FText::AsNumber(RemainingByType[TypeIndex]).ToString());
 		}
 	}
 }
@@ -4850,7 +4147,7 @@ static bool SaveAssetRegistry(const FString& InAssetRegistryFileName, FAssetRegi
 	FLargeMemoryWriter SerializedAssetRegistry;
 	if (InAssetRegistry.Save(SerializedAssetRegistry, FAssetRegistrySerializationOptions(UE::AssetRegistry::ESerializationTarget::ForDevelopment)) == false)
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Failed to serialize asset registry to memory."));
+		UE_LOGF(LogIoStore, Error, "Failed to serialize asset registry to memory.");
 		return false;
 	}
 
@@ -4864,7 +4161,7 @@ static bool SaveAssetRegistry(const FString& InAssetRegistryFileName, FAssetRegi
 	TUniquePtr<FArchive> Writer = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*OutputFileName));
 	if (!Writer)
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Failed to open destination asset registry. (%s)"), *OutputFileName);
+		UE_LOGF(LogIoStore, Error, "Failed to open destination asset registry. (%ls)", *OutputFileName);
 		return false;
 	}
 
@@ -4875,7 +4172,7 @@ static bool SaveAssetRegistry(const FString& InAssetRegistryFileName, FAssetRegi
 
 	if (Writer->IsError() || Writer->IsCriticalError())
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Failed to write asset registry to disk. (%s)"), *OutputFileName);
+		UE_LOGF(LogIoStore, Error, "Failed to write asset registry to disk. (%ls)", *OutputFileName);
 		return false;
 	}
 
@@ -4886,7 +4183,7 @@ static bool SaveAssetRegistry(const FString& InAssetRegistryFileName, FAssetRegi
 		return false;
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Saved asset registry to disk. (%s)"), *InAssetRegistryFileName);
+	UE_LOGF(LogIoStore, Display, "Saved asset registry to disk. (%ls)", *InAssetRegistryFileName);
 
 	return true;
 }
@@ -4910,7 +4207,7 @@ static bool DoAssetRegistryWritebackDuringStage(
 {
 	// This version called during container creation.
 	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateAssetRegistryWithSizeInfo);
-	UE_LOG(LogIoStore, Display, TEXT("Adding staging metadata to asset registry..."));
+	UE_LOGF(LogIoStore, Display, "Adding staging metadata to asset registry...");
 
 	// The overwhelming majority of time for the asset registry writeback is loading and saving.
 	FString AssetRegistryFileName;
@@ -5013,7 +4310,7 @@ static bool DoAssetRegistryWritebackDuringStage(
 		}
 	default:
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Invalid asset registry writeback method (should already be handled!) (%d)"), int(InMethod));
+			UE_LOGF(LogIoStore, Error, "Invalid asset registry writeback method (should already be handled!) (%d)", int(InMethod));
 			return false;
 		}
 	}
@@ -5037,7 +4334,7 @@ static bool DoAssetRegistryWritebackDuringStage(
 	}
 	else
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Failed to save temp file for write updated cook metadata file (%s"), *TempFileName);
+		UE_LOGF(LogIoStore, Error, "Failed to save temp file for write updated cook metadata file (%ls", *TempFileName);
 		return false;
 	}
 	
@@ -5316,11 +4613,11 @@ void CreateContainerHeader(FContainerTargetSpec& ContainerTarget, bool bIsOption
 			}
 
 			// ShaderMapHashes
-			const TArray<FSHAHash>& ShaderMapHashes = Package->ShaderMapHashes;
+			const TArray<FShaderHash>& ShaderMapHashes = Package->ShaderMapHashes;
 			SerializePackageEntryCArrayHeader(StoreEntriesWriter, ShaderMapHashes.Num());
-			for (const FSHAHash& ShaderMapHash : ShaderMapHashes)
+			for (const FShaderHash& ShaderMapHash : ShaderMapHashes)
 			{
-				StoreEntriesWriter.StoreDataArchive << const_cast<FSHAHash&>(ShaderMapHash);
+				StoreEntriesWriter.StoreDataArchive << const_cast<FShaderHash&>(ShaderMapHash);
 			}
 
 			// SoftPackageReferences
@@ -5329,13 +4626,425 @@ void CreateContainerHeader(FContainerTargetSpec& ContainerTarget, bool bIsOption
 
 		SoftRefsWriter.Flush(Header.SoftPackageReferences);
 	}
+
+	// Inject dedup-originated package redirects (see DetectDuplicatesForContainer).
+	const TArray<FPackageRedirectRequest>& DedupRedirects = bIsOptional
+		? ContainerTarget.OptionalSegmentPackageRedirects
+		: ContainerTarget.PackageRedirects;
+	for (const FPackageRedirectRequest& Req : DedupRedirects)
+	{
+		RedirectsNameMapBuilder.MarkNameAsReferenced(Req.SourcePackageName);
+		FMappedName Mapped = RedirectsNameMapBuilder.MapName(Req.SourcePackageName);
+		Header.PackageRedirects.Add({ Req.SourcePackageId, Req.TargetPackageId, Mapped });
+	}
+
 	Header.RedirectsNameMap = RedirectsNameMapBuilder.GetNameMap();
 
 	StoreEntriesWriter.Flush(Header.StoreEntries);
 	OptionalSegmentStoreEntriesWriter.Flush(Header.OptionalSegmentStoreEntries);
 }
 
-int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSettings& GeneralIoWriterSettings)
+static FIoChunkId GetEffectiveTargetFileChunkId(const FContainerTargetFile& TF, bool* bOutGoesToOptionalWriter = nullptr)
+{
+	switch (TF.ChunkType)
+	{
+	case EContainerChunkType::OptionalSegmentPackageData:
+	{
+		if (bOutGoesToOptionalWriter)
+		{
+			*bOutGoesToOptionalWriter = true;
+		}
+		if (TF.Package && TF.Package->PackageStoreEntry.IsAutoOptional())
+		{
+			return CreateIoChunkId(TF.Package->GlobalPackageId.Value(), 0, EIoChunkType::ExportBundleData);
+		}
+		return TF.ChunkId;
+	}
+	case EContainerChunkType::OptionalSegmentBulkData:
+	{
+		if (bOutGoesToOptionalWriter)
+		{
+			*bOutGoesToOptionalWriter = true;
+		}
+		if (TF.Package && TF.Package->PackageStoreEntry.IsAutoOptional())
+		{
+			return CreateBulkDataIoChunkId(TF.Package->GlobalPackageId.Value(), 0, TF.BulkDataCookedIndex.GetValue(), EIoChunkType::BulkData);
+		}
+		return TF.ChunkId;
+	}
+	default:
+	{
+		if (bOutGoesToOptionalWriter)
+		{
+			*bOutGoesToOptionalWriter = false;
+		}
+		return TF.ChunkId;
+	}
+	}
+}
+
+static void DetectDuplicatesForContainer(
+	FContainerTargetSpec& ContainerTarget,
+	FCookedPackageStore& PackageStore,
+	IIoStoreWriterReferenceChunkDatabase* ReferenceChunkDatabase,
+	TMap<FIoContainerId, FDetectDuplicatesStats>& OutPerWriterStats)
+{
+	if (!ContainerTarget.IoStoreWriter || ContainerTarget.TargetFiles.IsEmpty())
+	{
+		return;
+	}
+
+	// per-writer stats (main=0, optional=1)
+	OutPerWriterStats.FindOrAdd(ContainerTarget.ContainerId);
+	if (ContainerTarget.OptionalSegmentIoStoreWriter)
+	{
+		OutPerWriterStats.FindOrAdd(ContainerTarget.OptionalSegmentContainerId);
+	}
+	FDetectDuplicatesStats DiscardedOpt;
+	FDetectDuplicatesStats* Stats[2] = {
+		&OutPerWriterStats.FindChecked(ContainerTarget.ContainerId),
+		ContainerTarget.OptionalSegmentIoStoreWriter
+			? &OutPerWriterStats.FindChecked(ContainerTarget.OptionalSegmentContainerId)
+			: &DiscardedOpt
+	};
+
+	TMap<FIoHash, TArray<int32>> Groups[2]; // chunk hash -> targetfile[]
+	Groups[0].Reserve(ContainerTarget.TargetFiles.Num());
+
+	// collect chunks into groups of matching source data hash
+	for (int32 i = 0; i < ContainerTarget.TargetFiles.Num(); ++i)
+	{
+		const FContainerTargetFile& TF = ContainerTarget.TargetFiles[i];
+
+		if (TF.ChunkHash.IsZero() || TF.SourceSize == 0)
+		{
+			// count and report chunks that have size but no hash
+			if (TF.SourceSize > 0 && TF.ChunkHash.IsZero())
+			{
+				// TODO should we hash them ourselves?
+				++Stats[0]->SizedButNoHash;
+				Stats[0]->SizedButNoHashBytes += TF.SourceSize;
+			}
+
+			continue;
+		}
+
+		// skip target files with invalid or not-yet-assigned ChunkIds, e.g. ShaderCodeLibrary placeholders
+		if (!TF.ChunkId.IsValid() || TF.ChunkId.GetChunkType() == EIoChunkType::Invalid)
+		{
+			continue;
+		}
+
+		bool bGoesToOptional = false;
+		GetEffectiveTargetFileChunkId(TF, &bGoesToOptional);
+		if (bGoesToOptional && !ContainerTarget.OptionalSegmentIoStoreWriter)
+		{
+			continue;
+		}
+
+		Groups[bGoesToOptional ? 1 : 0].FindOrAdd(TF.ChunkHash).Add(i);
+	}
+
+	for (int32 WriterIdx = 0; WriterIdx < 2; ++WriterIdx)
+	{
+		const bool bGoesToOptional = (WriterIdx == 1);
+		FDetectDuplicatesStats& PassStats = *Stats[WriterIdx];
+		const FIoContainerId WriterContainerId = bGoesToOptional
+			? ContainerTarget.OptionalSegmentContainerId
+			: ContainerTarget.ContainerId;
+
+		// for each chunk in a group, select canonical chunk which bytes will stay in the container, deduplicate the rest
+		for (TPair<FIoHash, TArray<int32>>& Pair : Groups[WriterIdx])
+		{
+			TArray<int32>& Candidates = Pair.Value;
+
+			// skip hashes with no duplicates
+			if (Candidates.Num() < 2)
+			{
+				continue;
+			}
+
+			// order by chunkid to make it deterministic across builds
+			Candidates.Sort([&](int32 A, int32 B)
+			{
+				return ContainerTarget.TargetFiles[A].ChunkId < ContainerTarget.TargetFiles[B].ChunkId;
+			});
+
+			// canonical chunk must be as strict as any deduplicated chunk in independent dimensions:
+			// - mmap: if any member is mmap, the canonical must be mmap, non-mmap dups can safely read from an mmap-aligned offset
+			//         the reverse would leave mmap dups pointing at an unaligned offset
+			// - uncompressed: if any member is bForceUncompressed, the canonical must be stored uncompressed
+			const bool bGroupHasMmap = Algo::AnyOf(Candidates, [&](int32 Idx)
+			{
+				return ContainerTarget.TargetFiles[Idx].ChunkType == EContainerChunkType::MemoryMappedBulkData;
+			});
+			const bool bGroupHasForceUncompressed = Algo::AnyOf(Candidates, [&](int32 Idx)
+			{
+				return ContainerTarget.TargetFiles[Idx].bForceUncompressed;
+			});
+			auto IsEligibleCanonical = [&](int32 Idx)
+			{
+				const FContainerTargetFile& TF = ContainerTarget.TargetFiles[Idx];
+				const bool bTFIsMmap = TF.ChunkType == EContainerChunkType::MemoryMappedBulkData;
+
+				if (bGroupHasMmap && !bTFIsMmap) // must be mmap to be eligible
+				{
+					return false;
+				}
+
+				if (bGroupHasForceUncompressed
+					&& !TF.bForceUncompressed
+					&& !bTFIsMmap) // a mmaped entry will also be uncompressed
+				{
+					return false;
+				}
+
+				return true;
+			};
+
+			int32 CanonicalIdx = INDEX_NONE;
+
+			// prefer a chunk present in the previous release so patch-in-place deltas stay small
+			if (ReferenceChunkDatabase)
+			{
+				for (const int32 Idx : Candidates)
+				{
+					if (!IsEligibleCanonical(Idx))
+					{
+						continue;
+					}
+
+					const FContainerTargetFile& CandidateTargetFile = ContainerTarget.TargetFiles[Idx];
+					const FIoChunkId CandidateEffectiveId = GetEffectiveTargetFileChunkId(CandidateTargetFile);
+
+					int32 CandidateOutBlocks = 0;
+					if (ReferenceChunkDatabase->ChunkExists(WriterContainerId, CandidateTargetFile.ChunkHash, CandidateEffectiveId, CandidateOutBlocks))
+					{
+						CanonicalIdx = Idx;
+						++PassStats.PriorReleaseCanonicals;
+						break;
+					}
+				}
+			}
+
+			// otherwise pick first eligible
+			if (CanonicalIdx == INDEX_NONE)
+			{
+				for (const int32 Idx : Candidates)
+				{
+					if (IsEligibleCanonical(Idx))
+					{
+						CanonicalIdx = Idx;
+						break;
+					}
+				}
+			}
+
+			// ignore dedup if no eligible was found
+			if (CanonicalIdx == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const FIoChunkId CanonicalEffectiveId = GetEffectiveTargetFileChunkId(ContainerTarget.TargetFiles[CanonicalIdx]);
+
+			// memcmp every candidate against each other to ensure no hash collisions
+			FIoBuffer ReferenceBytes;
+			bool bGroupVerified = true;
+			for (const int32 Idx : Candidates)
+			{
+				const FContainerTargetFile& CandidateTargetFile = ContainerTarget.TargetFiles[Idx];
+				TIoStatusOr<FIoBuffer> CandidateRead = PackageStore.ReadChunk(CandidateTargetFile.ChunkId);
+				if (!CandidateRead.IsOk())
+				{
+					UE_LOGF(LogIoStore, Warning, "DetectDuplicates: failed to read candidate chunk (hash %ls): %ls - skipping whole group", *LexToString(Pair.Key), *CandidateRead.Status().ToString());
+					bGroupVerified = false;
+					break;
+				}
+
+				FIoBuffer CandidateBytes = CandidateRead.ConsumeValueOrDie();
+				if (ReferenceBytes.DataSize() == 0)
+				{
+					ReferenceBytes = CandidateBytes;
+					continue;
+				}
+
+				if (CandidateBytes.DataSize() != ReferenceBytes.DataSize() ||
+					FMemory::Memcmp(ReferenceBytes.Data(), CandidateBytes.Data(), CandidateBytes.DataSize()) != 0)
+				{
+					UE_LOGF(LogIoStore, Warning, "DetectDuplicates: hash collision on %ls - skipping whole group", *LexToString(Pair.Key));
+					bGroupVerified = false;
+					break;
+				}
+			}
+
+			if (!bGroupVerified)
+			{
+				continue;
+			}
+
+			// set DuplicateOfChunkId on deduplicated chunks
+			for (const int32 Idx : Candidates)
+			{
+				if (Idx == CanonicalIdx)
+				{
+					continue;
+				}
+
+				FContainerTargetFile& CandidateTargetFile = ContainerTarget.TargetFiles[Idx];
+				CandidateTargetFile.DuplicateOfChunkId = CanonicalEffectiveId;
+
+				PassStats.DeduplicatedChunks++;
+			}
+		}
+	}
+
+#if 0 // this code produces package redirects for optional containers where there shouldn't be any packages, disabled for now
+	// per package/target-file signature entry: positional bytes (ChunkIndex + Group + ChunkType) + content hash.
+	struct FSigEntry
+	{
+		uint8 ChunkIdTail[4]; // ChunkId bytes [8..11]: ChunkIndex (2) + Group (1) + Type (1)
+		FIoHash ChunkHash;
+
+		bool operator<(const FSigEntry& Other) const
+		{
+			const int32 IdCmp = FMemory::Memcmp(ChunkIdTail, Other.ChunkIdTail, sizeof(ChunkIdTail));
+			if (IdCmp != 0)
+			{
+				return IdCmp < 0;
+			}
+			else
+			{
+				return ChunkHash < Other.ChunkHash;
+			}
+		}
+
+		bool operator==(const FSigEntry& Other) const
+		{
+			return FMemory::Memcmp(ChunkIdTail, Other.ChunkIdTail, sizeof(ChunkIdTail)) == 0 && ChunkHash == Other.ChunkHash;
+		}
+	};
+
+	// emit full-package redirects via signature-based equivalence classes.
+	for (int32 WriterIdx = 0; WriterIdx < 2; ++WriterIdx)
+	{
+		const bool bGoesToOptional = (WriterIdx == 1);
+		if (bGoesToOptional && !ContainerTarget.OptionalSegmentIoStoreWriter)
+		{
+			continue;
+		}
+
+		TMap<FCookedPackage*, TArray<FSigEntry>> PackageEntries;
+		for (const FContainerTargetFile& TF : ContainerTarget.TargetFiles)
+		{
+			// look for ChunkId's that belong to a package with name, have size and hash, and are of valid type and of [package_id, bytes] structure
+			if (!TF.Package ||
+				TF.Package->PackageName.IsNone() ||
+				TF.ChunkHash.IsZero() ||
+				TF.SourceSize == 0 ||
+				!TF.ChunkId.IsValid() ||
+				TF.ChunkId.GetChunkType() == EIoChunkType::Invalid ||
+				TF.ChunkId.GetChunkType() == EIoChunkType::ExternalFile) // ExternalFile's ChunkId is a filename hash, not PackageId+position
+			{
+				continue;
+			}
+
+			bool bTFGoesToOptional = false;
+			const FIoChunkId EffectiveId = GetEffectiveTargetFileChunkId(TF, &bTFGoesToOptional);
+			if (bTFGoesToOptional != bGoesToOptional)
+			{
+				continue;
+			}
+
+			// signature construction assumes EffectiveId's first 8 bytes are the owning PackageId, e.g. CreateIoChunkId / CreateBulkDataIoChunkId
+			// sanity check that schema is correct
+			const uint64 ExpectedPackageId = TF.Package->GlobalPackageId.Value();
+			ensureMsgf(
+				FMemory::Memcmp(EffectiveId.GetData(), &ExpectedPackageId, sizeof(uint64)) == 0,
+				TEXT("EffectiveId prefix does not match owning PackageId for chunk %s"),
+				*LexToString(EffectiveId));
+
+			FSigEntry Entry = {};
+			FMemory::Memcpy(Entry.ChunkIdTail, EffectiveId.GetData() + 8, sizeof(Entry.ChunkIdTail));
+			Entry.ChunkHash = TF.ChunkHash;
+			PackageEntries.FindOrAdd(TF.Package).Add(Entry);
+		}
+
+		// sort each package's entries then hash to collapse equivalents into the same bucket
+		TMap<FIoHash, TArray<FCookedPackage*>> EquivalenceClasses;
+		for (TPair<FCookedPackage*, TArray<FSigEntry>>& KV : PackageEntries)
+		{
+			KV.Value.Sort(); // ensure stable hash between packages
+
+			FIoHashBuilder Builder = {};
+			for (const FSigEntry& E : KV.Value)
+			{
+				Builder.Update(E.ChunkIdTail, sizeof(E.ChunkIdTail));
+				Builder.Update(E.ChunkHash.GetBytes(), sizeof(FIoHash::ByteArray));
+			}
+
+			EquivalenceClasses.FindOrAdd(Builder.Finalize()).Add(KV.Key);
+		}
+
+		// for each class pick lowest PackageId as target to make it deterministic across builds, and redirect the rest 
+		for (TPair<FIoHash, TArray<FCookedPackage*>>& Class : EquivalenceClasses)
+		{
+			TArray<FCookedPackage*>& Packages = Class.Value;
+			if (Packages.Num() < 2)
+			{
+				continue;
+			}
+
+			Packages.Sort([](const FCookedPackage& A, const FCookedPackage& B)
+			{
+				return A.GlobalPackageId < B.GlobalPackageId;
+			});
+
+			FCookedPackage* TargetPackage = Packages[0];
+			const TArray<FSigEntry>& TargetEntries = PackageEntries.FindChecked(TargetPackage);
+			for (int32 i = 1; i < Packages.Num(); ++i)
+			{
+				FCookedPackage* SourcePackage = Packages[i];
+
+				// EquivalenceClasses hash collision check
+				const TArray<FSigEntry>& SourceEntries = PackageEntries.FindChecked(SourcePackage);
+				if (!ensureMsgf(SourceEntries == TargetEntries,
+						TEXT("DetectDuplicates: signature hash collision between %ls and %ls — skipping redirect"),
+						*SourcePackage->PackageName.ToString(), *TargetPackage->PackageName.ToString()))
+				{
+					continue;
+				}
+
+				FPackageRedirectRequest Redirect = {};
+				Redirect.SourcePackageId = SourcePackage->GlobalPackageId;
+				Redirect.TargetPackageId = TargetPackage->GlobalPackageId;
+				Redirect.SourcePackageName = SourcePackage->PackageName;
+
+				if (bGoesToOptional)
+				{
+					ContainerTarget.OptionalSegmentPackageRedirects.Add(Redirect);
+				}
+				else
+				{
+					ContainerTarget.PackageRedirects.Add(Redirect);
+				}
+
+				Stats[WriterIdx]->Redirects++;
+			}
+		}
+	}
+
+	// deterministic sorting of package redirects
+	auto SortPackageRedirects = [](const FPackageRedirectRequest& A, const FPackageRedirectRequest& B)
+	{
+		return A.SourcePackageId < B.SourcePackageId;
+	};
+	ContainerTarget.PackageRedirects.Sort(SortPackageRedirects);
+	ContainerTarget.OptionalSegmentPackageRedirects.Sort(SortPackageRedirects);
+#endif
+}
+
+static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSettings& GeneralIoWriterSettings)
 {
 	IOSTORE_CPU_SCOPE(CreateTarget);
 	TGuardValue<int32> GuardAllowUnversionedContentInEditor(GAllowUnversionedContentInEditor, 1);
@@ -5348,8 +5057,22 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 
 		if (ChunkDbPtr->Init(Arguments.ReferenceChunkGlobalContainerFileName, Arguments.ReferenceChunkAdditionalContainersPath, Arguments.ReferenceChunkKeys) == false)
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("Failed to initialize reference chunk store. Pak will continue."));
+			// broken reference database will likely result in a large patch size, treat it as error
+			UE_LOGF(LogIoStore, Error, "Failed to initialize reference chunk store. Pak will continue.");
 			ChunkDatabase.Reset();
+		}
+	}
+
+	TSharedPtr<IIoStoreWriterReferenceChunkDatabase> PatchInPlaceChunkDatabase;
+	if (Arguments.PatchInPlaceReferenceContainerPathOverride.Len())
+	{
+		PatchInPlaceChunkDatabase = MakeShared<FIoStoreChunkDatabase>();
+		FIoStoreChunkDatabase* ChunkDbPtr = (FIoStoreChunkDatabase*)PatchInPlaceChunkDatabase.Get();
+
+		if (ChunkDbPtr->Init(Arguments.PatchInPlaceReferenceContainerPathOverride, Arguments.PatchInPlaceReferenceAdditionalContainersPath, Arguments.PatchInPlaceReferenceChunkKeys) == false)
+		{
+			UE_LOGF(LogIoStore, Warning, "Failed to initialize patch-in-place reference chunk store. Pak will continue.");
+			PatchInPlaceChunkDatabase.Reset();
 		}
 	}
 
@@ -5361,7 +5084,7 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 	PackageStoreOptimizer.Initialize(*Arguments.ScriptObjects);
 
 	TArray<FContainerTargetSpec*> ContainerTargets;
-	UE_LOG(LogIoStore, Display, TEXT("Creating container targets..."));
+	UE_LOGF(LogIoStore, Display, "Creating container targets...");
 	{
 		IOSTORE_CPU_SCOPE(CreateContainerTargets);
 		InitializeContainerTargetsAndPackages(Arguments, Packages, PackageNameMap, PackageIdMap, ContainerTargets);
@@ -5390,6 +5113,7 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 				GlobalContainerSettings.ContainerFlags |= EIoContainerFlags::Signed;
 			}
 			GlobalIoStoreWriter = IoStoreWriterContext->CreateContainer(*Arguments.GlobalContainerPath, GlobalContainerSettings);
+			GlobalIoStoreWriter->SetReferenceChunkDatabase(ChunkDatabase, PatchInPlaceChunkDatabase);
 			IoStoreWriters.Add(GlobalIoStoreWriter);
 			IoStoreWriterInfos.Add({UE::Cook::EPluginSizeTypes::Installed, "global"});
 		}
@@ -5429,7 +5153,7 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 					}
 					else
 					{
-						UE_LOG(LogIoStore, Error, TEXT("Failed to find encryption key '%s'"), *ContainerTarget->EncryptionKeyGuid.ToString());
+						UE_LOGF(LogIoStore, Error, "Failed to find encryption key '%ls'", *ContainerTarget->EncryptionKeyGuid.ToString());
 						return -1;
 					}
 				}
@@ -5441,7 +5165,7 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 				ContainerSettings.bGenerateDiffPatch = ContainerTarget->bGenerateDiffPatch;
 				ContainerTarget->IoStoreWriter = IoStoreWriterContext->CreateContainer(*ContainerTarget->OutputPath, ContainerSettings);
 				ContainerTarget->IoStoreWriter->EnableDiskLayoutOrdering(ContainerTarget->PatchSourceReaders);
-				ContainerTarget->IoStoreWriter->SetReferenceChunkDatabase(ChunkDatabase);
+				ContainerTarget->IoStoreWriter->SetReferenceChunkDatabase(ChunkDatabase, PatchInPlaceChunkDatabase);
 				IoStoreWriters.Add(ContainerTarget->IoStoreWriter);
 
 				if (EnumHasAnyFlags(ContainerTarget->ContainerFlags, EIoContainerFlags::OnDemand))
@@ -5474,7 +5198,7 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 					ContainerTarget->OptionalSegmentIoStoreWriter = IoStoreWriterContext->CreateContainer(*ContainerTarget->OptionalSegmentOutputPath, ContainerSettings);
 					ContainerSettings.ContainerId = ContainerTarget->ContainerId;
 
-					ContainerTarget->OptionalSegmentIoStoreWriter->SetReferenceChunkDatabase(ChunkDatabase);
+					ContainerTarget->OptionalSegmentIoStoreWriter->SetReferenceChunkDatabase(ChunkDatabase, PatchInPlaceChunkDatabase);
 					IoStoreWriters.Add(ContainerTarget->OptionalSegmentIoStoreWriter);
 					IoStoreWriterInfos.Add({UE::Cook::EPluginSizeTypes::OptionalSegment, ContainerTarget->Name});
 				}
@@ -5518,12 +5242,46 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 		}
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Processing shader libraries, compressing with Oodle %s, level %d (%s)"), FOodleDataCompression::ECompressorToString(Arguments.ShaderOodleCompressor), (int32)Arguments.ShaderOodleLevel, FOodleDataCompression::ECompressionLevelToString(Arguments.ShaderOodleLevel));
-	TArray<FShaderInfo*> Shaders;
-	FShaderAssociationInfo ShaderAssocInfo;
-	ProcessShaderLibraries(Arguments, ContainerTargets, Shaders, ShaderAssocInfo);
+	UE_LOGF(LogIoStore, Display, "Processing shader libraries, compressing with Oodle %ls, level %d (%ls)", FOodleDataCompression::ECompressorToString(Arguments.ShaderOodleCompressor), (int32)Arguments.ShaderOodleLevel, FOodleDataCompression::ECompressionLevelToString(Arguments.ShaderOodleLevel));
+	FIoStoreShaderLibraryProcessor ShaderLibraryProcessor;
+	FIoStoreShaderLibraryOutput ShaderLibraryOutput;
+	ShaderLibraryProcessor.ProcessShaderLibraries(Arguments, ContainerTargets, ShaderLibraryOutput);
+	FShaderAssociationInfo& ShaderAssocInfo = ShaderLibraryOutput.AssocInfo;
 
 	FIoStoreWriteRequestManager WriteRequestManager(PackageStoreOptimizer, Arguments.PackageStore.Get());
+
+	TMap<FIoContainerId, FDetectDuplicatesStats> PerWriterDedupStats;
+
+	if (GeneralIoWriterSettings.bDeduplicateChunks && Arguments.PackageStore.IsValid() && Arguments.PackageStore->HasZenStoreClient())
+	{
+		IOSTORE_CPU_SCOPE(DetectDuplicates);
+		UE_LOGF(LogIoStore, Display, "Detecting duplicate chunks...");
+
+		FCookedPackageStore& PackageStore = *Arguments.PackageStore;
+		// use PatchInPlaceChunkDatabase if available
+		IIoStoreWriterReferenceChunkDatabase* RefDb = PatchInPlaceChunkDatabase.IsValid() ? PatchInPlaceChunkDatabase.Get() : ChunkDatabase.Get();
+		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		{
+			DetectDuplicatesForContainer(*ContainerTarget, PackageStore, RefDb, PerWriterDedupStats);
+		}
+
+		FDetectDuplicatesStats Totals = {};
+		for (const TPair<FIoContainerId, FDetectDuplicatesStats>& Entry : PerWriterDedupStats)
+		{
+			Totals += Entry.Value;
+		}
+
+		FString TotalExtra;
+		if (Totals.PriorReleaseCanonicals > 0)
+		{
+			TotalExtra += FString::Printf(TEXT(" [%llu canonicals matched prior release]"), Totals.PriorReleaseCanonicals);
+		}
+		if (Totals.SizedButNoHash > 0)
+		{
+			TotalExtra += FString::Printf(TEXT(" [%llu chunks missing hash, %.2f MiB skipped from dedup]"), Totals.SizedButNoHash, Totals.SizedButNoHashBytes / (1024.0 * 1024.0));
+		}
+		UE_LOGF(LogIoStore, Display, "DetectDuplicates total: %llu chunks, %llu pkg redirects%ls", Totals.DeduplicatedChunks, Totals.Redirects, *TotalExtra);
+	}
 
 	auto AppendTargetFileChunk = [&WriteRequestManager](FContainerTargetSpec* ContainerTarget, const FContainerTargetFile& TargetFile)
 	{
@@ -5532,39 +5290,24 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 		WriteOptions.bForceUncompressed = TargetFile.bForceUncompressed;
 		WriteOptions.bIsMemoryMapped = TargetFile.ChunkType == EContainerChunkType::MemoryMappedBulkData;
 		WriteOptions.FileName = TargetFile.DestinationPath;
-		FIoChunkId ChunkId = TargetFile.ChunkId;
+		WriteOptions.DuplicateOf = TargetFile.DuplicateOfChunkId;
 		bool bIsOptionalSegmentChunk = false;
-		switch (TargetFile.ChunkType)
-		{
-		case EContainerChunkType::OptionalSegmentPackageData:
-		{
-			if (TargetFile.Package->PackageStoreEntry.IsAutoOptional())
-			{
-				// Auto optional packages replace the non-optional part when the container is mounted
-				ChunkId = CreateIoChunkId(TargetFile.Package->GlobalPackageId.Value(), 0, EIoChunkType::ExportBundleData);
-			}
-			bIsOptionalSegmentChunk = true;
-			break;
-		}
-		case EContainerChunkType::OptionalSegmentBulkData:
-		{
-			if (TargetFile.Package->PackageStoreEntry.IsAutoOptional())
-			{
-				// Auto optional packages replace the non-optional part when the container is mounted
-				ChunkId = CreateBulkDataIoChunkId(TargetFile.Package->GlobalPackageId.Value(), 0, TargetFile.BulkDataCookedIndex.GetValue(), EIoChunkType::BulkData);
-			}
-			bIsOptionalSegmentChunk = true;
-			break;
-		}
-		}
+		const FIoChunkId ChunkId = GetEffectiveTargetFileChunkId(TargetFile, &bIsOptionalSegmentChunk);
 
 		if (bIsOptionalSegmentChunk)
 		{
-			ContainerTarget->OptionalSegmentIoStoreWriter->Append(ChunkId, WriteRequestManager.Read(TargetFile), WriteOptions);
+			if (ContainerTarget->OptionalSegmentIoStoreWriter.IsValid())
+			{ 
+				ContainerTarget->OptionalSegmentIoStoreWriter->Append(ChunkId, WriteRequestManager.Read(TargetFile), WriteOptions);
+			}
+			else
+			{
+				UE_LOGF(LogIoStore, Display, "Attempted to write to optionalSegmentIoStoreWriter, but optional segment was invalid for targetfile %ls", *TargetFile.DestinationPath);
+			}
 		}
 		else
 		{
-			ContainerTarget->IoStoreWriter->Append(TargetFile.ChunkId, WriteRequestManager.Read(TargetFile), WriteOptions);
+			ContainerTarget->IoStoreWriter->Append(ChunkId, WriteRequestManager.Read(TargetFile), WriteOptions);
 		}
 	};
 
@@ -5582,18 +5325,45 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 		}
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Processing redirects..."));
+	UE_LOGF(LogIoStore, Display, "Processing redirects...");
 	ProcessRedirects(Arguments, PackageIdMap);
 
-	UE_LOG(LogIoStore, Display, TEXT("Creating disk layout..."));
+	UE_LOGF(LogIoStore, Display, "Creating disk layout...");
 	FString ClusterCSVPath;
 	if (FParse::Value(FCommandLine::Get(), TEXT("ClusterCSV="), ClusterCSVPath))
 	{
 		IOSTORE_CPU_SCOPE(CreateClusterCSV);
 		ClusterStatsCsv.CreateOutputFile(ClusterCSVPath);
 	}
+
+	// Map and flip the relationship of the ordering options map
+	FOrderingOptionsToContainersMap OrderingOptionsOverrides;
+	for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+	{
+		const FString* PrevMatchedPrefix = nullptr;
+		const FString ContainerName = ContainerTarget->Name.ToString();
+		for (const TPair<FString, FIoStoreOrderingOptions>& OverridePair : Arguments.OrderingOptionsOverrides)
+		{
+			const FString& ContainerPrefix = OverridePair.Key;
+			const FIoStoreOrderingOptions& OrderingOptions = OverridePair.Value;
+			if (ContainerName.StartsWith(ContainerPrefix, ESearchCase::IgnoreCase))
+			{
+				if (PrevMatchedPrefix != nullptr)
+				{
+					UE_LOGF(LogIoStore, Fatal, "Found multiple ordering option overrides ('%ls' vs. '%ls') that match '%ls'.", **PrevMatchedPrefix, *ContainerPrefix, *ContainerName);
+				}
+
+				PrevMatchedPrefix = &ContainerPrefix;
+				UE_LOGF(LogIoStore, Display,
+					"Applying ordering options override for %ls (cluster-by-order: %d, alpha-sort-clusters: %d, fallback-mode: %d)",
+					*ContainerName, OrderingOptions.bClusterByOrderFilePriority, OrderingOptions.bAlphaSortClusterPackageLists, EnumToUnderlyingType(OrderingOptions.FallbackOrderMode));
+				OrderingOptionsOverrides.FindOrAdd(OrderingOptions).Add(ContainerTarget);
+			}
+		}
+	}
+
 	SortPackagesInLoadOrder(Packages, PackageIdMap);
-	CreateDiskLayout(ContainerTargets, Packages, Arguments.OrderMaps, PackageIdMap, Arguments.OrderingOptions);
+	CreateDiskLayout(ContainerTargets, Packages, Arguments.OrderMaps, PackageIdMap, Arguments.OrderingOptions, OrderingOptionsOverrides);
 
 	{
 		IOSTORE_CPU_SCOPE(AppendContainerHeaderChunks);
@@ -5644,20 +5414,25 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 		GlobalIoStoreWriter->Append(CreateIoChunkId(0, 0, EIoChunkType::ScriptObjects), ScriptObjectsBuffer, WriteOptions);
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Serializing container(s)..."));
-	{
-		IOSTORE_CPU_SCOPE(Serializing);
+	// Finalize the layout and disable memory throttling for source reads before IoStoreWriterContext->FinalizeWrites that 
+	// has its own memory throttling logic.
+	IoStoreWriterContext->FinalizeLayout();
+	WriteRequestManager.DisableMemoryThrottling();
 
-		TFuture<void> FlushTask = Async(EAsyncExecution::Thread, [&IoStoreWriterContext]()
+	UE_LOGF(LogIoStore, Display, "Writing container(s)...");
+	{
+		IOSTORE_CPU_SCOPE(WritingContainers);
+
+		TFuture<void> FinalizeTask = Async(EAsyncExecution::Thread, [&IoStoreWriterContext]()
 		{
-			IoStoreWriterContext->Flush();
+			IoStoreWriterContext->FinalizeWrites();
 		});
 
 		bool bPrintProgress = true;
 		while (bPrintProgress)
 		{
-			FlushTask.WaitFor(FTimespan::FromSeconds(2.0));
-			bPrintProgress = !FlushTask.IsReady();
+			FinalizeTask.WaitFor(FTimespan::FromSeconds(2.0));
+			bPrintProgress = !FinalizeTask.IsReady();
 
 			TStringBuilder<1024> ProgressStringBuilder;
 
@@ -5682,6 +5457,7 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 				{
 					ProgressStringBuilder.Appendf(TEXT(" [%llu compression tasks]"), Progress.ScheduledCompressionTasksCount);
 				}
+				ProgressStringBuilder.Appendf(TEXT(" [Scheduled: %llu MiB]"), Progress.ScheduledCompressionMemoryBytes >> 20);
 			}
 			else
 			{
@@ -5692,70 +5468,76 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 			ProgressStringBuilder.Appendf(TEXT(" [Physical: %llu MiB, Virtual: %llu MiB]"),
 				MemStats.UsedPhysical >> 20, MemStats.UsedVirtual >> 20);
 
-			UE_LOG(LogIoStore, Display, TEXT("%s"), *ProgressStringBuilder);
+			UE_LOGF(LogIoStore, Display, "%ls", *ProgressStringBuilder);
 		}
+
+		// When staging base game, all container metadata is aggregated into a single global.umeta file
+		const FString GlobalContainerMetaPath = FPaths::GetExtension(Arguments.GlobalContainerPath).IsEmpty()
+			? Arguments.GlobalContainerPath + FIoContainerMetaHeader::FileExtension
+			: FPaths::ChangeExtension(Arguments.GlobalContainerPath, FIoContainerMetaHeader::FileExtension);
+		IoStoreWriterContext->SaveContainerMeta(GlobalContainerMetaPath);
 	}
 
 	if (GeneralIoWriterSettings.bCompressionEnableDDC)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(WaitForDDC);
-		UE_LOG(LogIoStore, Display, TEXT(""));
-		UE_LOG(LogIoStore, Display, TEXT("Waiting for DDC..."));
+		UE_LOGF(LogIoStore, Display, "");
+		UE_LOGF(LogIoStore, Display, "Waiting for DDC...");
 		GetDerivedDataCacheRef().WaitForQuiescence(true);
 
 		FIoStoreWriterContext::FProgress Progress = IoStoreWriterContext->GetProgress();
 		const uint64 TotalDDCAttempts = Progress.CompressionDDCHitCount + Progress.CompressionDDCMissCount;
 		const double DDCHitRate = TotalDDCAttempts > 0 ? double(Progress.CompressionDDCHitCount) / TotalDDCAttempts * 100.0 : 0.0;
 		const double DDCPutRate = TotalDDCAttempts > 0 ? double(Progress.CompressionDDCPutCount) / TotalDDCAttempts * 100.0 : 0.0;
-		UE_LOG(LogIoStore, Display, TEXT("Compression DDC hits: %llu/%llu (%.2lf%%)"),
+		UE_LOGF(LogIoStore, Display, "Compression DDC hits: %llu/%llu (%.2lf%%)",
 			Progress.CompressionDDCHitCount, TotalDDCAttempts, DDCHitRate);
-		UE_LOG(LogIoStore, Display, TEXT("Compression DDC puts: %llu/%llu (%.2lf%%) [%llu failed]"),
+		UE_LOGF(LogIoStore, Display, "Compression DDC puts: %llu/%llu (%.2lf%%) [%llu failed]",
 			Progress.CompressionDDCPutCount, TotalDDCAttempts, DDCPutRate, Progress.CompressionDDCPutErrorCount);
-		UE_LOG(LogIoStore, Display, TEXT(""));
+		UE_LOGF(LogIoStore, Display, "");
 	}
 
 	{
 		FIoStoreWriterContext::FProgress Progress = IoStoreWriterContext->GetProgress();
 		if (Progress.HashDbChunksCount)
 		{
-			UE_LOG(LogIoStore, Display, TEXT("%s / %s hashes were loaded from the hash database, by type:"), *NumberString(Progress.HashDbChunksCount), *NumberString(Progress.TotalChunksCount));
+			UE_LOGF(LogIoStore, Display, "%ls / %ls hashes were loaded from the hash database, by type:", *NumberString(Progress.HashDbChunksCount), *NumberString(Progress.TotalChunksCount));
 		
 			for (uint8 i = 0; i < (uint8)EIoChunkType::MAX; i++)
 			{
 				if (Progress.HashDbChunksByType[i])
 				{
-					UE_LOG(LogIoStore, Display, TEXT("    %-26s %s"), *LexToString((EIoChunkType)i), *NumberString(Progress.HashDbChunksByType[i]));
+					UE_LOGF(LogIoStore, Display, "    %-26ls %ls", *LexToString((EIoChunkType)i), *NumberString(Progress.HashDbChunksByType[i]));
 				}
 			}
 		}
 		if (Progress.RefDbChunksCount)
 		{
 			FIoStoreChunkDatabase& TypedChunkDatabase = ((FIoStoreChunkDatabase&)*ChunkDatabase);
-			UE_LOG(LogIoStore, Display, TEXT("%s / %s chunks for %s bytes were loaded from the reference chunk database, by type:"), *NumberString(Progress.RefDbChunksCount), *NumberString(Progress.TotalChunksCount), *NumberString(TypedChunkDatabase.FulfillBytes));
+			UE_LOGF(LogIoStore, Display, "%ls / %ls chunks for %ls bytes were loaded from the reference chunk database, by type:", *NumberString(Progress.RefDbChunksCount), *NumberString(Progress.TotalChunksCount), *NumberString(TypedChunkDatabase.FulfillBytes));
 
 			for (uint8 i = 0; i < (uint8)EIoChunkType::MAX; i++)
 			{
 				if (Progress.RefDbChunksByType[i])
 				{
-					UE_LOG(LogIoStore, Display, TEXT("    %-26s: %s for %s bytes"), *LexToString((EIoChunkType)i), *NumberString(Progress.RefDbChunksByType[i]), *NumberString(TypedChunkDatabase.FulfillBytesPerChunk[i]));
+					UE_LOGF(LogIoStore, Display, "    %-26ls: %ls for %ls bytes", *LexToString((EIoChunkType)i), *NumberString(Progress.RefDbChunksByType[i]), *NumberString(TypedChunkDatabase.FulfillBytesPerChunk[i]));
 				}
 			}
 		}
 		if (Progress.CompressedChunksCount)
 		{
-			UE_LOG(LogIoStore, Display, TEXT("%s / %s chunks attempted to compress, by type:"), *NumberString(Progress.CompressedChunksCount), *NumberString(Progress.TotalChunksCount));
+			UE_LOGF(LogIoStore, Display, "%ls / %ls chunks attempted to compress, by type:", *NumberString(Progress.CompressedChunksCount), *NumberString(Progress.TotalChunksCount));
 
 			for (uint8 i = 0; i < (uint8)EIoChunkType::MAX; i++)
 			{
 				if (Progress.CompressedChunksByType[i] || Progress.BeginCompressChunksByType[i])
 				{
-					UE_LOG(LogIoStore, Display, TEXT("    %-26s %s / %s"), *LexToString((EIoChunkType)i), *NumberString(Progress.CompressedChunksByType[i]), *NumberString(Progress.BeginCompressChunksByType[i]));
+					UE_LOGF(LogIoStore, Display, "    %-26ls %ls / %ls", *LexToString((EIoChunkType)i), *NumberString(Progress.CompressedChunksByType[i]), *NumberString(Progress.BeginCompressChunksByType[i]));
 				}
 			}
 		}
 		if (Progress.CompressionDDCHitCount)
 		{
-			UE_LOG(LogIoStore, Display, TEXT("%s / %s chunks for %s bytes were loaded from DDC, by type:"),
+			UE_LOGF(LogIoStore, Display, "%ls / %ls chunks for %ls bytes were loaded from DDC, by type:",
 				*NumberString(Progress.CompressionDDCHitCount),
 				*NumberString(Progress.TotalChunksCount),
 				*NumberString(Progress.CompressionDDCGetBytes));
@@ -5764,7 +5546,7 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 			{
 				if (Progress.CompressionDDCHitsByType[i])
 				{
-					UE_LOG(LogIoStore, Display, TEXT("    %-26s %s / %s"), *LexToString((EIoChunkType)i),
+					UE_LOGF(LogIoStore, Display, "    %-26ls %ls / %ls", *LexToString((EIoChunkType)i),
 						*NumberString(Progress.CompressionDDCHitsByType[i]),
 						*NumberString(Progress.BeginCompressChunksByType[i]));
 				}
@@ -5772,7 +5554,7 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 		}
 		if (Progress.CompressionDDCPutCount)
 		{
-			UE_LOG(LogIoStore, Display, TEXT("%s / %s chunks for %s bytes were stored in DDC, by type:"),
+			UE_LOGF(LogIoStore, Display, "%ls / %ls chunks for %ls bytes were stored in DDC, by type:",
 				*NumberString(Progress.CompressionDDCPutCount),
 				*NumberString(Progress.TotalChunksCount),
 				*NumberString(Progress.CompressionDDCPutBytes));
@@ -5781,25 +5563,25 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 			{
 				if (Progress.CompressionDDCPutsByType[i])
 				{
-					UE_LOG(LogIoStore, Display, TEXT("    %-26s %s / %s"), *LexToString((EIoChunkType)i),
+					UE_LOGF(LogIoStore, Display, "    %-26ls %ls / %ls", *LexToString((EIoChunkType)i),
 						*NumberString(Progress.CompressionDDCPutsByType[i]),
 						*NumberString(Progress.BeginCompressChunksByType[i]));
 				}
 			}
 		}
-		UE_LOG(LogIoStore, Display, TEXT("Source bytes read:"));
+		UE_LOGF(LogIoStore, Display, "Source bytes read:");
 		uint64 ZenTotalBytes = 0;
 		for (uint64 b : WriteRequestManager.ZenSourceBytes)
 		{
 			ZenTotalBytes += b;
 		}
 
-		UE_LOG(LogIoStore, Display, TEXT("    Zen: %34s"), *NumberString(ZenTotalBytes));
+		UE_LOGF(LogIoStore, Display, "    Zen: %34ls", *NumberString(ZenTotalBytes));
 		for (uint8 i = 0; i < (uint8)EIoChunkType::MAX; i++)
 		{
 			if (WriteRequestManager.ZenSourceReads[i])
 			{
-				UE_LOG(LogIoStore, Display, TEXT("        %-22s %12s bytes over %s reads"), *LexToString((EIoChunkType)i), *NumberString(WriteRequestManager.ZenSourceBytes[i].Load()), *NumberString(WriteRequestManager.ZenSourceReads[i].Load()));
+				UE_LOGF(LogIoStore, Display, "        %-22ls %12ls bytes over %ls reads", *LexToString((EIoChunkType)i), *NumberString(WriteRequestManager.ZenSourceBytes[i].Load()), *NumberString(WriteRequestManager.ZenSourceReads[i].Load()));
 			}
 		}
 
@@ -5808,12 +5590,12 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 		{
 			LooseTotalBytes += b;
 		}
-		UE_LOG(LogIoStore, Display, TEXT("    Loose File: %27s"), *NumberString(LooseTotalBytes));
+		UE_LOGF(LogIoStore, Display, "    Loose File: %27ls", *NumberString(LooseTotalBytes));
 		for (uint8 i = 0; i < (uint8)EIoChunkType::MAX; i++)
 		{
 			if (WriteRequestManager.LooseFileSourceReads[i])
 			{
-				UE_LOG(LogIoStore, Display, TEXT("        %-22s %12s bytes over %s reads"), *LexToString((EIoChunkType)i), *NumberString(WriteRequestManager.LooseFileSourceBytes[i].Load()), *NumberString(WriteRequestManager.LooseFileSourceReads[i].Load()));
+				UE_LOGF(LogIoStore, Display, "        %-22ls %12ls bytes over %ls reads", *LexToString((EIoChunkType)i), *NumberString(WriteRequestManager.LooseFileSourceBytes[i].Load()), *NumberString(WriteRequestManager.LooseFileSourceReads[i].Load()));
 			}
 		}
 
@@ -5822,12 +5604,12 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 		{
 			MemoryTotalBytes += b;
 		}
-		UE_LOG(LogIoStore, Display, TEXT("    Memory: %31s"), *NumberString(MemoryTotalBytes));
+		UE_LOGF(LogIoStore, Display, "    Memory: %31ls", *NumberString(MemoryTotalBytes));
 		for (uint8 i = 0; i < (uint8)EIoChunkType::MAX; i++)
 		{
 			if (WriteRequestManager.MemorySourceReads[i])
 			{
-				UE_LOG(LogIoStore, Display, TEXT("        %-22s %12s bytes over %s reads"), *LexToString((EIoChunkType)i), *NumberString(WriteRequestManager.MemorySourceBytes[i].Load()), *NumberString(WriteRequestManager.MemorySourceReads[i].Load()));
+				UE_LOGF(LogIoStore, Display, "        %-22ls %12ls bytes over %ls reads", *LexToString((EIoChunkType)i), *NumberString(WriteRequestManager.MemorySourceBytes[i].Load()), *NumberString(WriteRequestManager.MemorySourceReads[i].Load()));
 			}
 		}
 	}
@@ -5858,12 +5640,13 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 	FGraphEventRef WriteCsvFileTask;
 	if (Arguments.CsvPath.Len() > 0)
 	{
-		WriteCsvFileTask = FFunctionGraphTask::CreateAndDispatchWhenReady([&Arguments, &IoStoreWriters, &IoStoreWriterResults]()
+		WriteCsvFileTask = FFunctionGraphTask::CreateAndDispatchWhenReady([&Arguments, &IoStoreWriters, &IoStoreWriterResults, MaxPartitionSize = GeneralIoWriterSettings.MaxPartitionSize]()
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(WriteCsvFiles);
 
 			bool bPerContainerCsvFiles = FPaths::DirectoryExists(Arguments.CsvPath);
 			FChunkEntryCsv AllContainersOutCsvFile;
+			AllContainersOutCsvFile.SetPartitionSize(MaxPartitionSize);
 			FChunkEntryCsv* Out = &AllContainersOutCsvFile;
 			if (!bPerContainerCsvFiles)
 			{
@@ -5900,6 +5683,7 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 				{
 					IOSTORE_CPU_SCOPE(WriteCsvFile);
 					FChunkEntryCsv PerContainerOutCsvFile;
+					PerContainerOutCsvFile.SetPartitionSize(MaxPartitionSize);
 					if (bPerContainerCsvFiles)
 					{
 						// When CsvPath is a dir, then create one unique .utoc.csv per container file
@@ -5936,7 +5720,7 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 
 	IOSTORE_CPU_SCOPE(OutputStats);
 
-	UE_LOG(LogIoStore, Display, TEXT("Calculating stats..."));
+	UE_LOGF(LogIoStore, Display, "Calculating stats...");
 	uint64 UExpSize = 0;
 	uint64 UAssetSize = 0;
 	uint64 UBulkSize = 0;
@@ -5974,53 +5758,53 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 		for (const FShaderInfo* ShaderInfo : ContainerTarget->GlobalShaders)
 		{
 			++GlobalShaderCount;
-			GlobalShaderSize += ShaderInfo->CodeIoBuffer.DataSize();
+			GlobalShaderSize += ShaderInfo->ShaderGroupChunk.CodeIoBuffer.DataSize();
 		}
 		for (const FShaderInfo* ShaderInfo : ContainerTarget->SharedShaders)
 		{
 			++SharedShaderCount;
-			SharedShaderSize += ShaderInfo->CodeIoBuffer.DataSize();
+			SharedShaderSize += ShaderInfo->ShaderGroupChunk.CodeIoBuffer.DataSize();
 		}
 		for (const FShaderInfo* ShaderInfo : ContainerTarget->UniqueShaders)
 		{
 			++UniqueShaderCount;
-			UniqueShaderSize += ShaderInfo->CodeIoBuffer.DataSize();
+			UniqueShaderSize += ShaderInfo->ShaderGroupChunk.CodeIoBuffer.DataSize();
 		}
 		for (const FShaderInfo* ShaderInfo : ContainerTarget->InlineShaders)
 		{
 			++InlineShaderCount;
-			InlineShaderSize += ShaderInfo->CodeIoBuffer.DataSize();
+			InlineShaderSize += ShaderInfo->ShaderGroupChunk.CodeIoBuffer.DataSize();
 		}
 	}
 
-	LogWriterResults(IoStoreWriterResults);
+	LogWriterResults(GeneralIoWriterSettings, IoStoreWriterResults, PerWriterDedupStats);
 	LogContainerPackageInfo(ContainerTargets);
 
-	UE_LOG(LogIoStore, Display, TEXT("Input:  %8d Packages"), Packages.Num());
-	UE_LOG(LogIoStore, Display, TEXT("Input:  %s UExp"),   *FormatMemoryString(UExpSize));
-	UE_LOG(LogIoStore, Display, TEXT("Input:  %s UAsset"), *FormatMemoryString(UAssetSize));
-	UE_LOG(LogIoStore, Display, TEXT("Input:  %s UBulk"),  *FormatMemoryString(UBulkSize));
-	UE_LOG(LogIoStore, Display, TEXT("Input:  %s for %d Global shaders"), *FormatMemoryString(GlobalShaderSize), GlobalShaderCount);
-	UE_LOG(LogIoStore, Display, TEXT("Input:  %s for %d Shared shaders"), *FormatMemoryString(SharedShaderSize), SharedShaderCount);
-	UE_LOG(LogIoStore, Display, TEXT("Input:  %s for %d Unique shaders"), *FormatMemoryString(UniqueShaderSize), UniqueShaderCount);
-	UE_LOG(LogIoStore, Display, TEXT("Input:  %s for %d Inline shaders"), *FormatMemoryString(InlineShaderSize), InlineShaderCount);
-	UE_LOG(LogIoStore, Display, TEXT(""));
+	UE_LOGF(LogIoStore, Display, "Input:  %8d Packages", Packages.Num());
+	UE_LOGF(LogIoStore, Display, "Input:  %ls UExp",   *FormatMemoryString(UExpSize));
+	UE_LOGF(LogIoStore, Display, "Input:  %ls UAsset", *FormatMemoryString(UAssetSize));
+	UE_LOGF(LogIoStore, Display, "Input:  %ls UBulk",  *FormatMemoryString(UBulkSize));
+	UE_LOGF(LogIoStore, Display, "Input:  %ls for %lld Global shaders", *FormatMemoryString(GlobalShaderSize), GlobalShaderCount);
+	UE_LOGF(LogIoStore, Display, "Input:  %ls for %lld Shared shaders", *FormatMemoryString(SharedShaderSize), SharedShaderCount);
+	UE_LOGF(LogIoStore, Display, "Input:  %ls for %lld Unique shaders", *FormatMemoryString(UniqueShaderSize), UniqueShaderCount);
+	UE_LOGF(LogIoStore, Display, "Input:  %ls for %lld Inline shaders", *FormatMemoryString(InlineShaderSize), InlineShaderCount);
+	UE_LOGF(LogIoStore, Display, "");
 
 	if (bIsLegacyStage)
 	{
-		UE_LOG(LogIoStore, Display, TEXT("Output: %8llu Name map entries"), NameMapCount);
+		UE_LOGF(LogIoStore, Display, "Output: %8llu Name map entries", NameMapCount);
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Output: %8llu Imported package entries"), ImportedPackagesCount);
-	UE_LOG(LogIoStore, Display, TEXT("Output: %8llu Packages without imports"), NoImportedPackagesCount);
-	UE_LOG(LogIoStore, Display, TEXT("Output: %8d Public runtime script objects"), PackageStoreOptimizer.GetTotalScriptObjectCount());
+	UE_LOGF(LogIoStore, Display, "Output: %8llu Imported package entries", ImportedPackagesCount);
+	UE_LOGF(LogIoStore, Display, "Output: %8llu Packages without imports", NoImportedPackagesCount);
+	UE_LOGF(LogIoStore, Display, "Output: %8lld Public runtime script objects", PackageStoreOptimizer.GetTotalScriptObjectCount());
 	
 	if (bIsLegacyStage)
 	{
-		UE_LOG(LogIoStore, Display, TEXT("Output: %s HeaderData"), *FormatMemoryString(HeaderSize));
+		UE_LOGF(LogIoStore, Display, "Output: %ls HeaderData", *FormatMemoryString(HeaderSize));
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Output: %s InitialLoadData"), *FormatMemoryString(InitialLoadSize));
+	UE_LOGF(LogIoStore, Display, "Output: %ls InitialLoadData", *FormatMemoryString(InitialLoadSize));
 
 	if (FStudioTelemetry::Get().IsSessionRunning() == true)
 	{
@@ -6059,11 +5843,11 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 		ChunkDbPtr->LogSummary(IoStoreWriterResults);	
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT(""));
+	UE_LOGF(LogIoStore, Display, "");
 	if (Arguments.CsvPath.Len() > 0)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(WaitForCsvFiles);
-		UE_LOG(LogIoStore, Display, TEXT("Writing csv file(s) to: %s (*.utoc.csv)"), *Arguments.CsvPath);
+		UE_LOGF(LogIoStore, Display, "Writing csv file(s) to: %ls (*.utoc.csv)", *Arguments.CsvPath);
 		FTaskGraphInterface::Get().WaitUntilTaskCompletes(WriteCsvFileTask);
 	}
 
@@ -6071,10 +5855,10 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 	{
 		// Change this to return 0 or re-run UAT stage run with "-pak -skippak" to
 		// force produce a local broken build that will crash upon loading any of the reported failed assets.
-		UE_LOG(LogIoStore, Display, TEXT("Failure - %d error(s)"), ErrorCount);
+		UE_LOGF(LogIoStore, Display, "Failure - %d error(s)", ErrorCount);
 		return -2;
 	}
-	UE_LOG(LogIoStore, Display, TEXT("Success"));
+	UE_LOGF(LogIoStore, Display, "Success");
 	return 0;
 }
 
@@ -6122,7 +5906,7 @@ void FIoStoreChunkDatabase::WriteCSV(const FString& InOutputFileName, const TArr
 	ChangeListArchive.Reset(IFileManager::Get().CreateFileWriter(*InOutputFileName));
 	if (ChangeListArchive.IsValid() == false)
 	{
-		UE_LOG(LogIoStore, Warning, TEXT("Unable to open reference chunk change list file %s"), *InOutputFileName);
+		UE_LOGF(LogIoStore, Warning, "Unable to open reference chunk change list file %ls", *InOutputFileName);
 		return;
 	}
 
@@ -6184,7 +5968,7 @@ void FIoStoreChunkDatabase::WriteCSV(const FString& InOutputFileName, const TArr
 			}
 			else
 			{
-				ChangeListArchive->Logf(TEXT("%s,%s,NOCONTAINER,%s,%s,%"),
+				ChangeListArchive->Logf(TEXT("%s,%s,NOCONTAINER,%s,%s,%s"),
 					*MissingContainer->ContainerName, *ChunkName, *LexToString(NoContainerChunk.Id), *LexToString(NoContainerChunk.ChunkHash), *FindPackageForChunk(NoContainerChunk.Id).ToString());
 			}
 		}
@@ -6199,26 +5983,26 @@ bool DumpIoStoreContainerInfo(const TCHAR* InContainerFilename, const FKeyChain&
 		return false;
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("IoStore Container File: %s"), InContainerFilename);
-	UE_LOG(LogIoStore, Display, TEXT("    Id: 0x%llX"), Reader->GetContainerId().Value());
-	UE_LOG(LogIoStore, Display, TEXT("    Version: %d"), Reader->GetVersion());
-	UE_LOG(LogIoStore, Display, TEXT("    Indexed: %d"), EnumHasAnyFlags(Reader->GetContainerFlags(), EIoContainerFlags::Indexed));
-	UE_LOG(LogIoStore, Display, TEXT("    Signed: %d"), EnumHasAnyFlags(Reader->GetContainerFlags(), EIoContainerFlags::Signed));
+	UE_LOGF(LogIoStore, Display, "IoStore Container File: %ls", InContainerFilename);
+	UE_LOGF(LogIoStore, Display, "    Id: 0x%llX", Reader->GetContainerId().Value());
+	UE_LOGF(LogIoStore, Display, "    Version: %d", Reader->GetVersion());
+	UE_LOGF(LogIoStore, Display, "    Indexed: %d", EnumHasAnyFlags(Reader->GetContainerFlags(), EIoContainerFlags::Indexed));
+	UE_LOGF(LogIoStore, Display, "    Signed: %d", EnumHasAnyFlags(Reader->GetContainerFlags(), EIoContainerFlags::Signed));
 	bool bIsEncrypted = EnumHasAnyFlags(Reader->GetContainerFlags(), EIoContainerFlags::Encrypted);
-	UE_LOG(LogIoStore, Display, TEXT("    Encrypted: %d"), bIsEncrypted);
+	UE_LOGF(LogIoStore, Display, "    Encrypted: %d", bIsEncrypted);
 	if (bIsEncrypted)
 	{
-		UE_LOG(LogIoStore, Display, TEXT("    EncryptionKeyGuid: %s"), *Reader->GetEncryptionKeyGuid().ToString());
+		UE_LOGF(LogIoStore, Display, "    EncryptionKeyGuid: %ls", *Reader->GetEncryptionKeyGuid().ToString());
 	}
 	bool bIsCompressed = EnumHasAnyFlags(Reader->GetContainerFlags(), EIoContainerFlags::Compressed);
-	UE_LOG(LogIoStore, Display, TEXT("    Compressed: %d"), bIsCompressed);
+	UE_LOGF(LogIoStore, Display, "    Compressed: %d", bIsCompressed);
 	if (bIsCompressed)
 	{
-		UE_LOG(LogIoStore, Display, TEXT("    CompressionBlockSize: %llu"), Reader->GetCompressionBlockSize());
-		UE_LOG(LogIoStore, Display, TEXT("    CompressionMethods:"));
+		UE_LOGF(LogIoStore, Display, "    CompressionBlockSize: %u", Reader->GetCompressionBlockSize());
+		UE_LOGF(LogIoStore, Display, "    CompressionMethods:");
 		for (FName Method : Reader->GetCompressionMethods())
 		{
-			UE_LOG(LogPakFile, Display, TEXT("        %s"), *Method.ToString());
+			UE_LOGF(LogPakFile, Display, "        %ls", *Method.ToString());
 		}
 	}
 
@@ -6227,7 +6011,7 @@ bool DumpIoStoreContainerInfo(const TCHAR* InContainerFilename, const FKeyChain&
 
 int32 CreateContentPatch(const FIoStoreArguments& Arguments, const FIoStoreWriterSettings& GeneralIoWriterSettings)
 {
-	UE_LOG(LogIoStore, Display, TEXT("Building patch..."));
+	UE_LOGF(LogIoStore, Display, "Building patch...");
 	TUniquePtr<FIoStoreWriterContext> IoStoreWriterContext(new FIoStoreWriterContext());
 	FIoStatus IoStatus = IoStoreWriterContext->Initialize(GeneralIoWriterSettings);
 	check(IoStatus.IsOk());
@@ -6238,7 +6022,7 @@ int32 CreateContentPatch(const FIoStoreArguments& Arguments, const FIoStoreWrite
 		TUniquePtr<FIoStoreReader> TargetReader = CreateIoStoreReader(*Container.PatchTargetFile, Arguments.KeyChain);
 		if (!TargetReader.IsValid())
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Failed loading target container"));
+			UE_LOGF(LogIoStore, Error, "Failed loading target container");
 			return -1;
 		}
 
@@ -6263,7 +6047,7 @@ int32 CreateContentPatch(const FIoStoreArguments& Arguments, const FIoStoreWrite
 			const FNamedAESKey* Key = Arguments.KeyChain.GetEncryptionKeys().Find(TargetReader->GetEncryptionKeyGuid());
 			if (!Key)
 			{
-				UE_LOG(LogIoStore, Error, TEXT("Missing encryption key for target container"));
+				UE_LOGF(LogIoStore, Error, "Missing encryption key for target container");
 				return -1;
 			}
 			ContainerSettings.EncryptionKeyGuid = Key->Guid;
@@ -6308,11 +6092,11 @@ int32 CreateContentPatch(const FIoStoreArguments& Arguments, const FIoStoreWrite
 					WriteOptions.FileName = *FindFileName;
 					if (FindSourceHash)
 					{
-						UE_LOG(LogIoStore, Display, TEXT("Modified: %s"), **FindFileName);
+						UE_LOGF(LogIoStore, Display, "Modified: %ls", **FindFileName);
 					}
 					else
 					{
-						UE_LOG(LogIoStore, Display, TEXT("Added: %s"), **FindFileName);
+						UE_LOGF(LogIoStore, Display, "Added: %ls", **FindFileName);
 					}
 				}
 				WriteOptions.bIsMemoryMapped = ChunkInfo.bIsMemoryMapped;
@@ -6323,14 +6107,15 @@ int32 CreateContentPatch(const FIoStoreArguments& Arguments, const FIoStoreWrite
 		});
 	}
 
-	IoStoreWriterContext->Flush();
+	IoStoreWriterContext->FinalizeLayout();
+	IoStoreWriterContext->FinalizeWrites();
 	TArray<FIoStoreWriterResult> Results;
 	for (TSharedPtr<IIoStoreWriter> IoStoreWriter : IoStoreWriters)
 	{
 		Results.Emplace(IoStoreWriter->GetResult().ConsumeValueOrDie());
 	}
 
-	LogWriterResults(Results);
+	LogWriterResults(GeneralIoWriterSettings, Results, TMap<FIoContainerId, FDetectDuplicatesStats>());
 
 	return 0;
 }
@@ -6392,7 +6177,7 @@ static TArray<FString> GetContainersFromPathOrWildcard(const FString& InContaine
 	return MoveTemp(ContainerFilePaths);
 }
 
-static void FindAndExtractPackages(
+static int32 FindAndExtractPackages(
 	const FKeyChain& KeyChain,
 	const FString& ContainerPathOrWildcard,
 	const FString& OutputPath,
@@ -6402,16 +6187,94 @@ static void FindAndExtractPackages(
 	TArray<FString> ContainerFilePaths = GetContainersFromPathOrWildcard(ContainerPathOrWildcard);
 	if (ContainerFilePaths.Num() == 0)
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Container '%s' doesn't exist and no container matches wildcard."), *ContainerPathOrWildcard);
-		return;
+		UE_LOGF(LogIoStore, Error, "Container '%ls' doesn't exist and no container matches wildcard.", *ContainerPathOrWildcard);
+		return 1;
 	}
 
+	bool bAllSucceeded = true;
 	for (const FString& ContainerFilePath : ContainerFilePaths)
 	{
-		ExtractFilesFromIoStoreContainer(
+		bool bSucceeded = ExtractFilesFromIoStoreContainer(
 			*ContainerFilePath, *OutputPath, KeyChain, &PackageFilter, nullptr, nullptr, nullptr);
+		bAllSucceeded = bSucceeded && bAllSucceeded;
+	}
+	return bAllSucceeded ? 0 : 1;
+}
+
+void IterateContainerFilesInternal(const FKeyChain& KeyChain, const TMap<FPackageId, TPair<FName, FName>>& AllChunksInfoMap, const FString& ContainerFilePath, FChunkEntryCsv* Out)
+{
+	FString TocFileName = FPaths::ChangeExtension(ContainerFilePath, TEXT("utoc"));
+
+	TMap<FGuid, FAES::FAESKey> DecryptionKeys;
+	for (const auto& KV : KeyChain.GetEncryptionKeys())
+	{
+		DecryptionKeys.Add(KV.Key, KV.Value.Key);
 	}
 
+	TUniquePtr<IIoStoreTocReader> TocReader;
+	{
+		IOSTORE_CPU_SCOPE(ReadToc);
+		TIoStatusOr<TUniquePtr<IIoStoreTocReader>> ReadResult = IIoStoreTocReader::ReadFromDisk(*TocFileName, DecryptionKeys);
+		if (!ReadResult.IsOk())
+		{
+			UE_LOGF(LogIoStore, Warning, "Failed to read container toc '%ls' for container '%ls': %ls", *TocFileName, *ContainerFilePath, *ReadResult.Status().ToString());
+			return;
+		}
+
+		TocReader = ReadResult.ConsumeValueOrDie();
+	}
+
+	Out->SetPartitionSize(TocReader->GetTocResource().Header.PartitionSize);
+	if (!EnumHasAnyFlags(TocReader->GetTocResource().Header.ContainerFlags, EIoContainerFlags::Indexed))
+	{
+		UE_LOGF(LogIoStore, Display, "No directory index for container '%ls'", *ContainerFilePath);
+	}
+
+	UE_LOGF(LogIoStore, Display, "Listing container '%ls'", *ContainerFilePath);
+
+	FString ContainerName = FPaths::GetBaseFilename(ContainerFilePath);
+	
+	TArray<FIoStoreTocChunkInfo> Chunks;
+	{
+		IOSTORE_CPU_SCOPE(EnumerateChunks);
+		for (int32 ChunkIndex = 0; ChunkIndex < TocReader->GetTocResource().ChunkIds.Num(); ++ChunkIndex)
+		{
+			Chunks.Add(TocReader->GetTocChunkInfo(ChunkIndex));
+		}
+	}
+
+	{
+		IOSTORE_CPU_SCOPE(SortChunks);
+		auto SortKey = [](const FIoStoreTocChunkInfo& ChunkInfo) { return ChunkInfo.OffsetOnDisk; };
+		Algo::SortBy(Chunks, SortKey);
+	}
+
+	{
+		IOSTORE_CPU_SCOPE(WriteCsvFile);
+		FString PackageName;
+		FString ClassType;
+		for (int32 Index = 0; Index < Chunks.Num(); ++Index)
+		{
+			const FIoStoreTocChunkInfo& ChunkInfo = Chunks[Index];
+
+			FPackageId PackageId = PackageIdFromChunkId(ChunkInfo.Id);
+			PackageName.Reset();
+			ClassType.Reset();
+			if (ChunkInfo.bHasValidFileName && FPackageName::TryConvertFilenameToLongPackageName(ChunkInfo.FileName, PackageName, nullptr))
+			{
+				PackageId = FPackageId::FromName(FName(*PackageName));
+			}
+
+			const TPair<FName, FName>* PackageInfo = AllChunksInfoMap.Find(PackageId);
+			if (PackageInfo)
+			{
+				PackageName = PackageInfo->Get<0>().ToString();
+				ClassType = PackageInfo->Get<1>().ToString();
+			}
+
+			Out->AddChunk(ContainerName, Index, ChunkInfo, PackageId, PackageName, ClassType);
+		}
+	}
 }
 
 int32 ListContainer(
@@ -6419,8 +6282,7 @@ int32 ListContainer(
 	const FString& ContainerPathOrWildcard,
 	const FString& CsvPath)
 {
-	IOSTORE_CPU_SCOPE(ListContainer);
-	
+	IOSTORE_CPU_SCOPE(ListContainer);	
 
 	FString AllChunksInfoFilename;
 	TMap<FPackageId, TPair<FName,FName>> AllChunksInfoMap;
@@ -6449,95 +6311,35 @@ int32 ListContainer(
 	TArray<FString> ContainerFilePaths = GetContainersFromPathOrWildcard(ContainerPathOrWildcard);
 	if (ContainerFilePaths.Num() == 0)
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Container '%s' doesn't exist and no container matches wildcard."), *ContainerPathOrWildcard);
+		UE_LOGF(LogIoStore, Error, "Container '%ls' doesn't exist and no container matches wildcard.", *ContainerPathOrWildcard);
 		return -1;
 	}
 	
 	// if CsvPath is a dir, not a file name, then write one csv per container to the dir
 	// otherwise, write all contents to one big csv
-	bool bPerContainerCsvFiles = IFileManager::Get().DirectoryExists(*CsvPath);
-
-	FChunkEntryCsv AllContainersOutCsvFile;
-	if (!bPerContainerCsvFiles)
+	if (IFileManager::Get().DirectoryExists(*CsvPath))
 	{
-		AllContainersOutCsvFile.CreateOutputFile(*CsvPath);
-	}
+		ParallelFor(ContainerFilePaths.Num(), [&ContainerFilePaths, &AllChunksInfoMap, &KeyChain, &CsvPath](int32 Idx)
+		{
+			const FString& ContainerFilePath = ContainerFilePaths[Idx];
 
-	for (const FString& ContainerFilePath : ContainerFilePaths)
-	{
-		TUniquePtr<FIoStoreReader> Reader = CreateIoStoreReader(*ContainerFilePath, KeyChain);
-		if (!Reader.IsValid())
-		{
-			UE_LOG(LogIoStore, Warning, TEXT("Failed to read container '%s'"), *ContainerFilePath);
-			continue;
-		}
-		
-		FChunkEntryCsv PerContainerOutCsvFile;
-		FChunkEntryCsv* Out;
-		
-		if (!bPerContainerCsvFiles)
-		{
-			Out = &AllContainersOutCsvFile;
-		}
-		else
-		{
-			// ContainerFilePath is a .utoc, add .csv and put in CsvPath
+			FChunkEntryCsv PerContainerOutCsvFile;
+
 			FString PerContainerCsvPath = CsvPath / FPaths::GetCleanFilename(ContainerFilePath) + TEXT(".csv");
 			PerContainerOutCsvFile.CreateOutputFile(*PerContainerCsvPath);
-			Out = &PerContainerOutCsvFile;
+
+			IterateContainerFilesInternal(KeyChain, AllChunksInfoMap, ContainerFilePath, &PerContainerOutCsvFile);
+		});
+	}
+	else
+	{
+		FChunkEntryCsv AllContainersOutCsvFile;
+		AllContainersOutCsvFile.CreateOutputFile(*CsvPath);
+		for (const FString& ContainerFilePath : ContainerFilePaths)
+		{			
+			IterateContainerFilesInternal(KeyChain, AllChunksInfoMap, ContainerFilePath, &AllContainersOutCsvFile);
 		}
-
-		if (!EnumHasAnyFlags(Reader->GetContainerFlags(), EIoContainerFlags::Indexed))
-		{
-			UE_LOG(LogIoStore, Display, TEXT("No directory index for container '%s'"), *ContainerFilePath);
-		}
-
-		UE_LOG(LogIoStore, Display, TEXT("Listing container '%s'"), *ContainerFilePath);
-
-		FString ContainerName = FPaths::GetBaseFilename(ContainerFilePath);
-		TArray<FIoStoreTocChunkInfo> Chunks;
-
-		{
-			IOSTORE_CPU_SCOPE(EnumerateChunks);
-			Reader->EnumerateChunks([&Chunks](FIoStoreTocChunkInfo&& ChunkInfo)
-			{
-				Chunks.Add(MoveTemp(ChunkInfo));
-				return true;
-			});
-		}
-
-		{
-			IOSTORE_CPU_SCOPE(EnumerateChunks);
-			auto SortKey = [](const FIoStoreTocChunkInfo& ChunkInfo) { return ChunkInfo.OffsetOnDisk; };
-			Algo::SortBy(Chunks, SortKey);
-		}
-
-		{
-			IOSTORE_CPU_SCOPE(WriteCsvFile);
-			FString PackageName;
-			FString ClassType;
-			for (int32 Index=0; Index < Chunks.Num(); ++Index)
-			{
-				const FIoStoreTocChunkInfo& ChunkInfo = Chunks[Index];
-
-				FPackageId PackageId = PackageIdFromChunkId(ChunkInfo.Id);
-				PackageName.Reset();
-				ClassType.Reset();
-				if (ChunkInfo.bHasValidFileName && FPackageName::TryConvertFilenameToLongPackageName(ChunkInfo.FileName, PackageName, nullptr))
-				{
-					PackageId = FPackageId::FromName(FName(*PackageName));
-				}
-
-				TPair<FName,FName>* PackageInfo = AllChunksInfoMap.Find(PackageId);
-				if (PackageInfo)
-				{
-					PackageName = PackageInfo->Get<0>().ToString();
-					ClassType = PackageInfo->Get<1>().ToString();
-				}
-
-				Out->AddChunk(ContainerName, Index, ChunkInfo, PackageId, PackageName, ClassType);
-			}
-		}
+		return 0;
 	}
 
 	return 0;
@@ -6554,14 +6356,14 @@ bool ListIoStoreContainer(const TCHAR* CmdLine)
 	FString ContainerPathOrWildcard;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("ListContainer="), ContainerPathOrWildcard))
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Missing argument -ListContainer=<ContainerFileOrWildCard>"));
+		UE_LOGF(LogIoStore, Error, "Missing argument -ListContainer=<ContainerFileOrWildCard>");
 		return false;
 	}
 
 	FString CsvPath;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("csv="), CsvPath))
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Missing argument -Csv=<Path>"));
+		UE_LOGF(LogIoStore, Error, "Missing argument -Csv=<Path>");
 		return false;
 	}
 
@@ -6592,7 +6394,7 @@ bool ListContainerBulkData(
 
 	if (ContainerFilePaths.Num() == 0)
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Container '%s' doesn't exist and no container matches wildcard."), *ContainerPathOrWildcard);
+		UE_LOGF(LogIoStore, Error, "Container '%ls' doesn't exist and no container matches wildcard.", *ContainerPathOrWildcard);
 		return false;
 	}
 
@@ -6607,7 +6409,7 @@ bool ListContainerBulkData(
 		TUniquePtr<FIoStoreReader> Reader = CreateIoStoreReader(*ContainerFilePath, KeyChain);
 		if (!Reader.IsValid())
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Failed to read container '%s'"), *ContainerFilePath);
+			UE_LOGF(LogIoStore, Error, "Failed to read container '%ls'", *ContainerFilePath);
 			continue;
 		}
 
@@ -6623,13 +6425,13 @@ bool ListContainerBulkData(
 				return true;
 			});
 
-		UE_LOG(LogIoStore, Display, TEXT("Listing bulk data in container '%s'"), *ContainerFilePath);
+		UE_LOGF(LogIoStore, Display, "Listing bulk data in container '%ls'", *ContainerFilePath);
 		FIoChunkId ChunkId = CreateIoChunkId(Reader->GetContainerId().Value(), 0, EIoChunkType::ContainerHeader);
 		TIoStatusOr<FIoBuffer> Status = Reader->Read(ChunkId, FIoReadOptions());
 
 		if (!Status.IsOk())
 		{
-			UE_LOG(LogIoStore, Display, TEXT("Failed to read container header '%s', reason '%s'"),
+			UE_LOGF(LogIoStore, Display, "Failed to read container header '%ls', reason '%ls'",
 				*ContainerFilePath, *Status.Status().ToString());
 			continue;
 		}
@@ -6651,7 +6453,7 @@ bool ListContainerBulkData(
 			Status = Reader->Read(ChunkId, FIoReadOptions());
 			if (!Status.IsOk())
 			{
-				UE_LOG(LogIoStore, Display, TEXT("Failed to package data"));
+				UE_LOGF(LogIoStore, Display, "Failed to package data");
 				continue;
 			}
 
@@ -6714,7 +6516,7 @@ bool ListContainerBulkData(
 		Writer->WriteArrayEnd();
 		Writer->Close();
 
-		UE_LOG(LogIoStore, Display, TEXT("Saving '%s'"), *OutFile);
+		UE_LOGF(LogIoStore, Display, "Saving '%ls'", *OutFile);
 		if (!FFileHelper::SaveStringToFile(Json, *OutFile))
 		{
 			return false;
@@ -6740,7 +6542,7 @@ bool ListContainerBulkData(
 			}
 		}
 
-		UE_LOG(LogIoStore, Display, TEXT("Saving '%s'"), *OutFile);
+		UE_LOGF(LogIoStore, Display, "Saving '%ls'", *OutFile);
 	}
 
 	return true;
@@ -6757,18 +6559,96 @@ bool ListIoStoreContainerBulkData(const TCHAR* CmdLine)
 	FString ContainerPathOrWildcard;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("ListContainerBulkData="), ContainerPathOrWildcard))
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Missing argument -ListContainerBulkData=<ContainerFileOrWildCard>"));
+		UE_LOGF(LogIoStore, Error, "Missing argument -ListContainerBulkData=<ContainerFileOrWildCard>");
 		return false;
 	}
 
 	FString OutFile;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("Out="), OutFile))
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Missing argument -Out=<Path.[json|csv]>"));
+		UE_LOGF(LogIoStore, Error, "Missing argument -Out=<Path.[json|csv]>");
 		return false;
 	}
 
 	return ListContainerBulkData(KeyChain, ContainerPathOrWildcard, OutFile) == 0;
+}
+
+bool ListIoStoreContainerMetadataFile(const FString& ContainerPathOrWildcard, const FString& OutFile)
+{
+	TArray<FString> ContainerFilePaths = GetContainersFromPathOrWildcard(ContainerPathOrWildcard);
+
+	if (ContainerFilePaths.Num() == 0)
+	{
+		UE_LOGF(LogIoStore, Error, "Container '%ls' doesn't exist and no container matches wildcard.", *ContainerPathOrWildcard);
+		return false;
+	}
+
+	TUniquePtr<FArchive> CsvAr;
+	if (OutFile.IsEmpty() == false)
+	{
+		CsvAr.Reset(IFileManager::Get().CreateFileWriter(*OutFile));
+		if (CsvAr.IsValid())
+		{
+			CsvAr->Logf(TEXT("ChunkId,ContainerName,Filename"));
+		}
+		else
+		{
+			UE_LOGF(LogIoStore, Error, "Failed to create CSV '%ls'", *OutFile);
+			return false;
+		}
+	}
+
+	for (const FString& ContainerFilePath : ContainerFilePaths)
+	{
+		FString MetaPath = FPaths::ChangeExtension(ContainerFilePath, FIoContainerMetaHeader::FileExtension);
+		TIoStatusOr<FIoContainerMetaReader> MaybeReader = FIoContainerMetaReader::Load(MetaPath);
+		if (MaybeReader.IsOk() == false)
+		{
+			UE_LOGF(LogIoStore, Error, "Failed load metadata file '%ls', reason: %ls", *MetaPath, *MaybeReader.Status().ToString());
+			continue;
+		}
+
+		FIoContainerMetaReader Reader = MaybeReader.ConsumeValueOrDie();
+		Reader.Iterate([&CsvAr](const FIoChunkId& ChunkId, FUtf8StringView ContainerName, FUtf8StringView Filename)
+		{
+			if (CsvAr.IsValid())
+			{
+				CsvAr->Logf(TEXT("%s, %s, %s"), *LexToString(ChunkId), *FString(ContainerName), *FString(Filename));
+			}
+			else
+			{
+				UE_LOGF(LogIoStore, Display, "%ls, %ls, %ls", *LexToString(ChunkId), *FString(ContainerName), *FString(Filename));
+			}
+
+			return true;
+		});
+	}
+
+	if (CsvAr.IsValid())
+	{
+		UE_LOGF(LogIoStore, Display, "Saving '%ls'", *OutFile);
+		CsvAr.Reset();
+	}
+
+	return true;
+}
+
+bool ListIoStoreContainerMetadataFile(const TCHAR* CmdLine)
+{
+	FString ContainerPathOrWildcard;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("ListContainerMetadataFile="), ContainerPathOrWildcard))
+	{
+		UE_LOGF(LogIoStore, Error, "Missing argument -ListContainerMetadataFile=<ContainerFileOrWildCard>");
+		return false;
+	}
+
+	FString OutFile;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("Out="), OutFile))
+	{
+		OutFile.Empty();
+	}
+
+	return ListIoStoreContainerMetadataFile(ContainerPathOrWildcard, OutFile);
 }
 
 bool LegacyListIoStoreContainer(
@@ -6785,7 +6665,7 @@ bool LegacyListIoStoreContainer(
 
 	if (!EnumHasAnyFlags(Reader->GetContainerFlags(), EIoContainerFlags::Indexed))
 	{
-		UE_LOG(LogIoStore, Fatal, TEXT("Missing directory index for container '%s'"), InContainerFilename);
+		UE_LOGF(LogIoStore, Fatal, "Missing directory index for container '%ls'", InContainerFilename);
 	}
 
 	int32 FileCount = 0;
@@ -6806,7 +6686,7 @@ bool LegacyListIoStoreContainer(
 		});
 
 	const FIoDirectoryIndexReader& IndexReader = Reader->GetDirectoryIndexReader();
-	UE_LOG(LogIoStore, Display, TEXT("Mount point %s"), *IndexReader.GetMountPoint());
+	UE_LOGF(LogIoStore, Display, "Mount point %ls", *IndexReader.GetMountPoint());
 
 	struct FEntry
 	{
@@ -6866,11 +6746,11 @@ bool LegacyListIoStoreContainer(
 
 		if (FFileHelper::SaveStringArrayToFile(Lines, *InCSVFilename) == false)
 		{
-			UE_LOG(LogIoStore, Display, TEXT("Failed to save CSV file %s"), *InCSVFilename);
+			UE_LOGF(LogIoStore, Display, "Failed to save CSV file %ls", *InCSVFilename);
 		}
 		else
 		{
-			UE_LOG(LogIoStore, Display, TEXT("Saved CSV file to %s"), *InCSVFilename);
+			UE_LOGF(LogIoStore, Display, "Saved CSV file to %ls", *InCSVFilename);
 		}
 	}
 
@@ -6878,7 +6758,7 @@ bool LegacyListIoStoreContainer(
 	{
 		if (Entry.Size >= InSizeFilter)
 		{
-			UE_LOG(LogIoStore, Display, TEXT("\"%s\" offset: %lld, size: %d bytes, hash: %s, compression: %s."),
+			UE_LOGF(LogIoStore, Display, "\"%ls\" offset: %lld, size: %lld bytes, hash: %ls, compression: %ls.",
 				*Entry.FileName,
 				Entry.Offset,
 				Entry.Size,
@@ -6887,7 +6767,7 @@ bool LegacyListIoStoreContainer(
 		}
 		FileSize += Entry.Size;
 	}
-	UE_LOG(LogIoStore, Display, TEXT("%d files (%lld bytes)."), FileCount, FileSize);
+	UE_LOGF(LogIoStore, Display, "%d files (%lld bytes).", FileCount, FileSize);
 
 	return true;
 }
@@ -6897,19 +6777,19 @@ int32 ProfileReadSpeed(const TCHAR* InCommandLine, const FKeyChain& InKeyChain)
 	FString ContainerPath;
 	if (FParse::Value(InCommandLine, TEXT("Container="), ContainerPath) == false)
 	{
-		UE_LOG(LogIoStore, Display, TEXT(""));
-		UE_LOG(LogIoStore, Display, TEXT("ProfileReadSpeed"));
-		UE_LOG(LogIoStore, Display, TEXT(""));
-		UE_LOG(LogIoStore, Display, TEXT("Reads the given utoc file using given a read method. This uses FIoStoreReader, which is not"));
-		UE_LOG(LogIoStore, Display, TEXT("the system the runtime uses to load and stream iostore containers! It's for utility/debug use only."));
-		UE_LOG(LogIoStore, Display, TEXT(""));
-		UE_LOG(LogIoStore, Display, TEXT("Arguments:"));
-		UE_LOG(LogIoStore, Display, TEXT(""));
-		UE_LOG(LogIoStore, Display, TEXT("    -Container=path/to/utoc                      [required] The .utoc file to read."));
-		UE_LOG(LogIoStore, Display, TEXT("    -ReadType={Read, ReadAsync, ReadCompressed}  What read function to use on FIoStoreReader. Default: Read"));
-		UE_LOG(LogIoStore, Display, TEXT("    -cryptokeys=path/to/crypto.json              [required if encrypted] The keys to decrypt the container."));
-		UE_LOG(LogIoStore, Display, TEXT("    -MaxJobCount=#                               The number of outstanding read tasks to maintain. Default: 512."));
-		UE_LOG(LogIoStore, Display, TEXT("    -Validate                                    Whether to hash the reads and verify they match. Invalid for ReadCompressed. Default: disabled"));
+		UE_LOGF(LogIoStore, Display, "");
+		UE_LOGF(LogIoStore, Display, "ProfileReadSpeed");
+		UE_LOGF(LogIoStore, Display, "");
+		UE_LOGF(LogIoStore, Display, "Reads the given utoc file using given a read method. This uses FIoStoreReader, which is not");
+		UE_LOGF(LogIoStore, Display, "the system the runtime uses to load and stream iostore containers! It's for utility/debug use only.");
+		UE_LOGF(LogIoStore, Display, "");
+		UE_LOGF(LogIoStore, Display, "Arguments:");
+		UE_LOGF(LogIoStore, Display, "");
+		UE_LOGF(LogIoStore, Display, "    -Container=path/to/utoc                      [required] The .utoc file to read.");
+		UE_LOGF(LogIoStore, Display, "    -ReadType={Read, ReadAsync, ReadCompressed}  What read function to use on FIoStoreReader. Default: Read");
+		UE_LOGF(LogIoStore, Display, "    -cryptokeys=path/to/crypto.json              [required if encrypted] The keys to decrypt the container.");
+		UE_LOGF(LogIoStore, Display, "    -MaxJobCount=#                               The number of outstanding read tasks to maintain. Default: 512.");
+		UE_LOGF(LogIoStore, Display, "    -Validate                                    Whether to hash the reads and verify they match. Invalid for ReadCompressed. Default: disabled");
 		return 1;
 	}
 
@@ -6968,28 +6848,28 @@ int32 ProfileReadSpeed(const TCHAR* InCommandLine, const FKeyChain& InKeyChain)
 		}
 		else
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Invalid -ReadType provided: %s. Valid are {Read, ReadAsync, ReadCompressed}"), *ReadTypeRaw);
+			UE_LOGF(LogIoStore, Error, "Invalid -ReadType provided: %ls. Valid are {Read, ReadAsync, ReadCompressed}", *ReadTypeRaw);
 			return 1;
 		}
 	}
 
 	if (MaxOutstandingJobs <= 0)
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Invalid -MaxJobCount provided: %d. Specify a positive integer"), MaxOutstandingJobs);
+		UE_LOGF(LogIoStore, Error, "Invalid -MaxJobCount provided: %d. Specify a positive integer", MaxOutstandingJobs);
 		return 1;
 	}
 
 	if (ReadType == EReadType::ReadCompressed && 
 		bValidate)
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Can't validate ReadCompressed as the data is not decompressed and thus can't be hashed"));
+		UE_LOGF(LogIoStore, Error, "Can't validate ReadCompressed as the data is not decompressed and thus can't be hashed");
 		return 1;
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("MaxJobCount:            %s"), *FText::AsNumber(MaxOutstandingJobs).ToString());
-	UE_LOG(LogIoStore, Display, TEXT("ReadType:               %s"), ReadTypeToString(ReadType));
-	UE_LOG(LogIoStore, Display, TEXT("Validation:             %s"), bValidate ? TEXT("Enabled") : TEXT("Disabled"));
-	UE_LOG(LogIoStore, Display, TEXT("Container Encrypted:    %s"), EnumHasAnyFlags(Reader->GetContainerFlags(), EIoContainerFlags::Encrypted) ? TEXT("Yes") : TEXT("No"));
+	UE_LOGF(LogIoStore, Display, "MaxJobCount:            %ls", *FText::AsNumber(MaxOutstandingJobs).ToString());
+	UE_LOGF(LogIoStore, Display, "ReadType:               %ls", ReadTypeToString(ReadType));
+	UE_LOGF(LogIoStore, Display, "Validation:             %ls", bValidate ? TEXT("Enabled") : TEXT("Disabled"));
+	UE_LOGF(LogIoStore, Display, "Container Encrypted:    %ls", EnumHasAnyFlags(Reader->GetContainerFlags(), EIoContainerFlags::Encrypted) ? TEXT("Yes") : TEXT("No"));
 	
 	// We need a resettable event, so we can't use any of the task system events.
 	FEvent* JustGotSpaceEvent = FPlatformProcess::GetSynchEventFromPool();
@@ -7000,7 +6880,7 @@ int32 ProfileReadSpeed(const TCHAR* InCommandLine, const FKeyChain& InKeyChain)
 	std::atomic_int64_t BytesRead = 0;
 
 	double StartTime = FPlatformTime::Seconds();
-	UE_LOG(LogIoStore, Display, TEXT("Dispatching %s chunk reads (%s max at one time)"), *FText::AsNumber(Chunks.Num()).ToString(), *FText::AsNumber(MaxOutstandingJobs).ToString());
+	UE_LOGF(LogIoStore, Display, "Dispatching %ls chunk reads (%ls max at one time)", *FText::AsNumber(Chunks.Num()).ToString(), *FText::AsNumber(MaxOutstandingJobs).ToString());
 
 	for (FIoChunkId& Id : Chunks)
 	{
@@ -7015,7 +6895,7 @@ int32 ProfileReadSpeed(const TCHAR* InCommandLine, const FKeyChain& InKeyChain)
 			}
 			else if (CurrentOutstanding > MaxOutstandingJobs)
 			{
-				UE_LOG(LogIoStore, Warning, TEXT("Synch error -- too many jobs oustanding %d"), CurrentOutstanding);
+				UE_LOGF(LogIoStore, Warning, "Synch error -- too many jobs oustanding %d", CurrentOutstanding);
 			}
 			break;
 		}
@@ -7069,7 +6949,7 @@ int32 ProfileReadSpeed(const TCHAR* InCommandLine, const FKeyChain& InKeyChain)
 				FIoHash CheckAgainstHash = Reader->GetChunkInfo(Id).ValueOrDie().ChunkHash;
 				if (ReadHash != CheckAgainstHash)
 				{
-					UE_LOG(LogIoStore, Warning, TEXT("Read hash mismatch: Chunk %s"), *LexToString(Id));
+					UE_LOGF(LogIoStore, Warning, "Read hash mismatch: Chunk %ls", *LexToString(Id));
 				}
 			}
 
@@ -7082,7 +6962,7 @@ int32 ProfileReadSpeed(const TCHAR* InCommandLine, const FKeyChain& InKeyChain)
 			int32 JobsRemaining = TotalJobsRemaining.fetch_add(-1);
 			if ((JobsRemaining % 1000) == 1)
 			{
-				UE_LOG(LogIoStore, Display, TEXT("Jobs Remaining: %d"), JobsRemaining - 1);
+				UE_LOGF(LogIoStore, Display, "Jobs Remaining: %d", JobsRemaining - 1);
 			}
 
 			// Were we the last job issued?
@@ -7096,7 +6976,7 @@ int32 ProfileReadSpeed(const TCHAR* InCommandLine, const FKeyChain& InKeyChain)
 	{
 		double WaitStartTime = FPlatformTime::Seconds();
 		CompletedEvent.Wait();
-		UE_LOG(LogIoStore, Display, TEXT("Waited %.1f seconds"), FPlatformTime::Seconds() - WaitStartTime);
+		UE_LOGF(LogIoStore, Display, "Waited %.1f seconds", FPlatformTime::Seconds() - WaitStartTime);
 	}
 
 	FPlatformProcess::ReturnSynchEventToPool(JustGotSpaceEvent);
@@ -7105,7 +6985,7 @@ int32 ProfileReadSpeed(const TCHAR* InCommandLine, const FKeyChain& InKeyChain)
 
 	int64 BytesPerSecond = int64(BytesRead.load() / TotalTime);
 
-	UE_LOG(LogIoStore, Display, TEXT("%s bytes in %.1f seconds; %s bytes per second"), *FText::AsNumber((int64)BytesRead.load()).ToString(), TotalTime, *FText::AsNumber(BytesPerSecond).ToString());
+	UE_LOGF(LogIoStore, Display, "%ls bytes in %.1f seconds; %ls bytes per second", *FText::AsNumber((int64)BytesRead.load()).ToString(), TotalTime, *FText::AsNumber(BytesPerSecond).ToString());
 	return 0;
 }
 
@@ -7142,7 +7022,7 @@ namespace DescribeUtils
 	{
 		FPackageDesc* Package = nullptr;
 		FName Name;
-		FName FullName;
+		FSoftObjectPath FullName;
 		uint64 PublicExportHash;
 		FPackageObjectIndex OuterIndex;
 		FPackageObjectIndex ClassIndex;
@@ -7162,7 +7042,7 @@ namespace DescribeUtils
 
 	struct FImportDesc
 	{
-		FName Name;
+		FSoftObjectPath Name;
 		FPackageObjectIndex GlobalImportIndex;
 		FExportDesc* Export = nullptr;
 	};
@@ -7170,7 +7050,7 @@ namespace DescribeUtils
 	struct FScriptObjectDesc
 	{
 		FName Name;
-		FName FullName;
+		FSoftObjectPath FullName;
 		FPackageObjectIndex GlobalImportIndex;
 		FPackageObjectIndex OuterIndex;
 	};
@@ -7276,23 +7156,23 @@ namespace DescribeUtils
 	{
 		if (!IFileManager::Get().FileExists(*GlobalContainerPath))
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Global container '%s' doesn't exist."), *GlobalContainerPath);
+			UE_LOGF(LogIoStore, Error, "Global container '%ls' doesn't exist.", *GlobalContainerPath);
 			return {};
 		}
 
 		TUniquePtr<FIoStoreReader> GlobalReader = CreateIoStoreReader(*GlobalContainerPath, KeyChain);
 		if (!GlobalReader.IsValid())
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("Failed reading global container '%s'"), *GlobalContainerPath);
+			UE_LOGF(LogIoStore, Warning, "Failed reading global container '%ls'", *GlobalContainerPath);
 			return {};
 		}
 
-		UE_LOG(LogIoStore, Display, TEXT("Loading script imports..."));
+		UE_LOGF(LogIoStore, Display, "Loading script imports...");
 
 		TIoStatusOr<FIoBuffer> ScriptObjectsBuffer = GlobalReader->Read(CreateIoChunkId(0, 0, EIoChunkType::ScriptObjects), FIoReadOptions());
 		if (!ScriptObjectsBuffer.IsOk())
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("Failed reading initial load meta chunk from global container '%s'"), *GlobalContainerPath);
+			UE_LOGF(LogIoStore, Warning, "Failed reading initial load meta chunk from global container '%ls'", *GlobalContainerPath);
 			return {};
 		}
 
@@ -7315,14 +7195,14 @@ namespace DescribeUtils
 		for (auto& KV : ScriptObjectByGlobalIdMap)
 		{
 			FScriptObjectDesc& ScriptObjectDesc = KV.Get<1>();
-			if (ScriptObjectDesc.FullName.IsNone())
+			if (ScriptObjectDesc.FullName.IsNull())
 			{
 				TArray<FScriptObjectDesc*> ScriptObjectStack;
 				FScriptObjectDesc* Current = &ScriptObjectDesc;
 				FString FullName;
 				while (Current)
 				{
-					if (!Current->FullName.IsNone())
+					if (!Current->FullName.IsNull())
 					{
 						FullName = Current->FullName.ToString();
 						break;
@@ -7334,7 +7214,7 @@ namespace DescribeUtils
 				{
 					Current = ScriptObjectStack.Pop();
 					FullName /= Current->Name.ToString();
-					Current->FullName = FName(FullName);
+					Current->FullName = FSoftObjectPath(FullName);
 				}
 			}
 		}
@@ -7350,7 +7230,7 @@ namespace DescribeUtils
 			ContainerFilePaths.Emplace(Directory / Filename);
 		}
 
-		UE_LOG(LogIoStore, Display, TEXT("Loading containers..."));
+		UE_LOGF(LogIoStore, Display, "Loading containers...");
 
 		TArray<TUniquePtr<FIoStoreReader>> Readers;
 
@@ -7371,7 +7251,7 @@ namespace DescribeUtils
 			TUniquePtr<FIoStoreReader> Reader = CreateIoStoreReader(*ContainerFilePath, KeyChain);
 			if (!Reader.IsValid())
 			{
-				UE_LOG(LogIoStore, Warning, TEXT("Failed to read container '%s'"), *ContainerFilePath);
+				UE_LOGF(LogIoStore, Warning, "Failed to read container '%ls'", *ContainerFilePath);
 				continue;
 			}
 
@@ -7589,7 +7469,7 @@ namespace DescribeUtils
 			}
 		}, EParallelForFlags::Unbalanced);
 
-		UE_LOG(LogIoStore, Display, TEXT("Connecting imports and exports..."));
+		UE_LOGF(LogIoStore, Display, "Connecting imports and exports...");
 		TMap<FPublicExportKey, FExportDesc*> ExportByKeyMap;
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ConnectImportsAndExports);
@@ -7611,7 +7491,7 @@ namespace DescribeUtils
 				FPackageDesc* PackageDesc = Packages[Index];
 				for (FExportDesc& ExportDesc : PackageDesc->Exports)
 				{
-					if (ExportDesc.FullName.IsNone())
+					if (ExportDesc.FullName.IsNull())
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(GenerateExportFullName);
 
@@ -7622,10 +7502,10 @@ namespace DescribeUtils
 						TCHAR NameBuffer[FName::StringBufferSize];
 						for (;;)
 						{
-							if (!Current->FullName.IsNone())
+							if (!Current->FullName.IsNull())
 							{
-								Current->FullName.ToString(NameBuffer);
-								FullNameBuilder.Append(NameBuffer);
+								// This can be optimized to avoid the temp string copy
+								FullNameBuilder.Append(Current->FullName.ToString());
 								break;
 							}
 							ExportStack.Push(Current);
@@ -7643,7 +7523,7 @@ namespace DescribeUtils
 							FullNameBuilder.Append(TEXT("."));
 							Current->Name.ToString(NameBuffer);
 							FullNameBuilder.Append(NameBuffer);
-							Current->FullName = FName(FullNameBuilder);
+							Current->FullName = FSoftObjectPath(FullNameBuilder);
 						}
 					}
 				}
@@ -7661,7 +7541,7 @@ namespace DescribeUtils
 							Import.Export = ExportByKeyMap.FindRef(Key);
 							if (!Import.Export)
 							{
-								UE_LOG(LogIoStore, Warning, TEXT("Missing import: 0x%llX in package 0x%s '%s'"),
+								UE_LOGF(LogIoStore, Warning, "Missing import: 0x%llX in package 0x%ls '%ls'",
 									Import.GlobalImportIndex.Value(), *LexToString(PackageDesc->PackageId), *PackageDesc->PackageName.ToString());
 							}
 							else
@@ -7678,7 +7558,7 @@ namespace DescribeUtils
 							}
 							else
 							{
-								UE_LOG(LogIoStore, Warning, TEXT("Missing Script Object for Import: 0x%llX in package 0x%s '%s'"), Import.GlobalImportIndex.Value(), *LexToString(PackageDesc->PackageId), *PackageDesc->PackageName.ToString());
+								UE_LOGF(LogIoStore, Warning, "Missing Script Object for Import: 0x%llX in package 0x%ls '%ls'", Import.GlobalImportIndex.Value(), *LexToString(PackageDesc->PackageId), *PackageDesc->PackageName.ToString());
 							}
 						}
 					}
@@ -7717,7 +7597,7 @@ int32 Describe(
 	const TMap<FPackageObjectIndex, FScriptObjectDesc>& ScriptObjectByGlobalIdMap = Info.ScriptObjectByGlobalIdMap;
 	const TMap<FPublicExportKey, FExportDesc*>& ExportByKeyMap = Info.ExportByKeyMap;
 
-	UE_LOG(LogIoStore, Display, TEXT("Collecting output packages..."));
+	UE_LOGF(LogIoStore, Display, "Collecting output packages...");
 	TArray<const FPackageDesc*> OutputPackages;
 	TSet<FPackageId> RelevantPackages;
 	TSet<FContainerDesc*> RelevantContainers;
@@ -7800,7 +7680,7 @@ int32 Describe(
 		}
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Generating report..."));
+	UE_LOGF(LogIoStore, Display, "Generating report...");
 
 	FOutputDevice* OutputOverride = GWarn;
 	FString OutputFilename;
@@ -7850,7 +7730,7 @@ int32 Describe(
 			}
 			else if (PackageObjectIndex.IsExport())
 			{
-				return FString::Printf(TEXT("%d"), PackageObjectIndex.Value());
+				return FString::Printf(TEXT("%lld"), PackageObjectIndex.Value());
 			}
 			else
 			{
@@ -8012,7 +7892,7 @@ int32 ValidateCrossContainerRefs(
 	FConfigFile ConfigFile;
 	if (!FConfigCacheIni::LoadLocalIniFile(ConfigFile, *ConfigPath, false))
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Failed to load config file %s"), *ConfigPath);
+		UE_LOGF(LogIoStore, Error, "Failed to load config file %ls", *ConfigPath);
 		return -1;
 	}
 
@@ -8038,13 +7918,13 @@ int32 ValidateCrossContainerRefs(
 
 	if (ValidEdges.Num() == 0)
 	{
-		UE_LOG(LogIoStore, Error, TEXT("No valid edges configured, nothing to validate"));
+		UE_LOGF(LogIoStore, Error, "No valid edges configured, nothing to validate");
 		return -1;
 	}
 
 	if (ValidEdges.FindPair(TEXT(""), TEXT("")))
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Configuration contains all-to-all edge (empty string to empty string), nothing to validate"));
+		UE_LOGF(LogIoStore, Error, "Configuration contains all-to-all edge (empty string to empty string), nothing to validate");
 		return -1;
 	}
 
@@ -8176,8 +8056,8 @@ int32 ValidateCrossContainerRefs(
 			FPackageDesc* ImportPackage = Import.Export ? Import.Export->Package : nullptr;
 			if (!ImportPackage) 
 			{
-				UE_CLOG(Import.Name != FName() && !FPackageName::IsScriptPackage(*Import.Name.ToString()),
-					LogIoStore, Error, TEXT("Unresolved import of package %s by package %s"), *Import.Name.ToString(), *Package->PackageName.ToString());
+				UE_CLOGF(Import.Name.IsValid() && !FPackageName::IsScriptPackage(*Import.Name.ToString()),
+					LogIoStore, Error, "Unresolved import of package %ls by package %ls", *Import.Name.ToString(), *Package->PackageName.ToString());
 				continue;
 			}
 
@@ -8305,12 +8185,12 @@ static int32 Diff(
 		for (const FString& ContainerFileName : ContainerFileNames)
 		{
 			FString ContainerFilePath = Directory / ContainerFileName;
-			UE_LOG(LogIoStore, Display, TEXT("Reading container '%s'"), *ContainerFilePath);
+			UE_LOGF(LogIoStore, Display, "Reading container '%ls'", *ContainerFilePath);
 
 			TUniquePtr<FIoStoreReader> Reader = CreateIoStoreReader(*ContainerFilePath, KeyChain);
 			if (!Reader.IsValid())
 			{
-				UE_LOG(LogIoStore, Warning, TEXT("Failed to read container '%s'"), *ContainerFilePath);
+				UE_LOGF(LogIoStore, Warning, "Failed to read container '%ls'", *ContainerFilePath);
 				continue;
 			}
 
@@ -8386,7 +8266,7 @@ static int32 Diff(
 
 	if (!OutPath.IsEmpty())
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Redirecting output to: '%s'"), *OutPath);
+		UE_LOGF(LogIoStore, Error, "Redirecting output to: '%ls'", *OutPath);
 
 		FileOutputDevice = MakeUnique<FOutputDeviceFile>(*OutPath, true);
 		FileOutputDevice->SetSuppressEventTag(true);
@@ -8397,21 +8277,21 @@ static int32 Diff(
 	TArray<FString> AddedContainers, ModifiedContainers, RemovedContainers;
 	TArray<FContainerDiff> ContainerDiffs;
 
-	UE_LOG(LogIoStore, Display, TEXT("Reading source container(s) from '%s':"), *SourcePath);
+	UE_LOGF(LogIoStore, Display, "Reading source container(s) from '%ls':", *SourcePath);
 	ReadContainers(SourcePath, SourceKeyChain, SourceContainers);
 
 	if (!SourceContainers.Num())
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Failed to read source container(s) from '%s':"), *SourcePath);
+		UE_LOGF(LogIoStore, Error, "Failed to read source container(s) from '%ls':", *SourcePath);
 		return -1;
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Reading target container(s) from '%s':"), *TargetPath);
+	UE_LOGF(LogIoStore, Display, "Reading target container(s) from '%ls':", *TargetPath);
 	ReadContainers(TargetPath, TargetKeyChain, TargetContainers);
 
 	if (!TargetContainers.Num())
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Failed to read target container(s) from '%s':"), *SourcePath);
+		UE_LOGF(LogIoStore, Error, "Failed to read target container(s) from '%ls':", *SourcePath);
 		return -1;
 	}
 
@@ -8583,24 +8463,24 @@ bool DiffIoStoreContainer(const TCHAR* CmdLine)
 
 	if (!FParse::Value(CmdLine, TEXT("DiffContainer="), SourcePath))
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Incorrect arguments. Expected: -DiffContainer=<Path> -Target=<Path>"));
+		UE_LOGF(LogIoStore, Error, "Incorrect arguments. Expected: -DiffContainer=<Path> -Target=<Path>");
 		return false;
 	}
 
 	if (!IFileManager::Get().DirectoryExists(*SourcePath))
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Source directory '%s' doesn't exist"), *SourcePath);
+		UE_LOGF(LogIoStore, Error, "Source directory '%ls' doesn't exist", *SourcePath);
 		return false;
 	}
 
 	if (!FParse::Value(CmdLine, TEXT("Target="), TargetPath))
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Incorrect arguments. Expected: -DiffContainer=<Path> -Target=<Path>"));
+		UE_LOGF(LogIoStore, Error, "Incorrect arguments. Expected: -DiffContainer=<Path> -Target=<Path>");
 	}
 
 	if (!IFileManager::Get().DirectoryExists(*TargetPath))
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Target directory '%s' doesn't exist"), *TargetPath);
+		UE_LOGF(LogIoStore, Error, "Target directory '%ls' doesn't exist", *TargetPath);
 		return false;
 	}
 
@@ -8609,13 +8489,13 @@ bool DiffIoStoreContainer(const TCHAR* CmdLine)
 	FString CryptoKeysCacheFilename;
 	if (FParse::Value(CmdLine, TEXT("CryptoKeys="), CryptoKeysCacheFilename))
 	{
-		UE_LOG(LogIoStore, Display, TEXT("Parsing source crypto keys from '%s'"), *CryptoKeysCacheFilename);
+		UE_LOGF(LogIoStore, Display, "Parsing source crypto keys from '%ls'", *CryptoKeysCacheFilename);
 		KeyChainUtilities::LoadKeyChainFromFile(CryptoKeysCacheFilename, SourceKeyChain);
 	}
 
 	if (FParse::Value(CmdLine, TEXT("TargetCryptoKeys="), CryptoKeysCacheFilename))
 	{
-		UE_LOG(LogIoStore, Display, TEXT("Parsing target crypto keys from '%s'"), *CryptoKeysCacheFilename);
+		UE_LOGF(LogIoStore, Display, "Parsing target crypto keys from '%ls'", *CryptoKeysCacheFilename);
 		KeyChainUtilities::LoadKeyChainFromFile(CryptoKeysCacheFilename, TargetKeyChain);
 	}
 	else
@@ -8639,7 +8519,7 @@ bool DiffIoStoreContainer(const TCHAR* CmdLine)
 bool LegacyDiffIoStoreContainers(const TCHAR* InContainerFilename1, const TCHAR* InContainerFilename2, bool bInLogUniques1, bool bInLogUniques2, const FKeyChain& InKeyChain1, const FKeyChain* InKeyChain2)
 {
 	TGuardValue DisableLogTimes(GPrintLogTimes, ELogTimes::None);
-	UE_LOG(LogIoStore, Display, TEXT("FileEventType, FileName, Size1, Size2"));
+	UE_LOGF(LogIoStore, Display, "FileEventType, FileName, Size1, Size2");
 
 	TUniquePtr<FIoStoreReader> Reader1 = CreateIoStoreReader(InContainerFilename1, InKeyChain1);
 	if (!Reader1.IsValid())
@@ -8649,7 +8529,7 @@ bool LegacyDiffIoStoreContainers(const TCHAR* InContainerFilename1, const TCHAR*
 
 	if (!EnumHasAnyFlags(Reader1->GetContainerFlags(), EIoContainerFlags::Indexed))
 	{
-		UE_LOG(LogIoStore, Warning, TEXT("Missing directory index for container '%s'"), InContainerFilename1);
+		UE_LOGF(LogIoStore, Warning, "Missing directory index for container '%ls'", InContainerFilename1);
 	}
 
 	TUniquePtr<FIoStoreReader> Reader2 = CreateIoStoreReader(InContainerFilename2, InKeyChain2 ? *InKeyChain2 : InKeyChain1);
@@ -8660,7 +8540,7 @@ bool LegacyDiffIoStoreContainers(const TCHAR* InContainerFilename1, const TCHAR*
 
 	if (!EnumHasAnyFlags(Reader2->GetContainerFlags(), EIoContainerFlags::Indexed))
 	{
-		UE_LOG(LogIoStore, Warning, TEXT("Missing directory index for container '%s'"), InContainerFilename2);
+		UE_LOGF(LogIoStore, Warning, "Missing directory index for container '%ls'", InContainerFilename2);
 	}
 
 	struct FEntry
@@ -8691,12 +8571,12 @@ bool LegacyDiffIoStoreContainers(const TCHAR* InContainerFilename1, const TCHAR*
 			{
 				if (FindContainer1Entry->Size != ChunkInfo.Size)
 				{
-					UE_LOG(LogIoStore, Display, TEXT("FilesizeDifferent, %s, %llu, %llu"), *ChunkInfo.FileName, FindContainer1Entry->Size, ChunkInfo.Size);
+					UE_LOGF(LogIoStore, Display, "FilesizeDifferent, %ls, %llu, %llu", *ChunkInfo.FileName, FindContainer1Entry->Size, ChunkInfo.Size);
 					++NumDifferentContents;
 				}
 				else if (FindContainer1Entry->ChunkHash != ChunkInfo.ChunkHash)
 				{
-					UE_LOG(LogIoStore, Display, TEXT("ContentsDifferent, %s, %llu, %llu"), *ChunkInfo.FileName, FindContainer1Entry->Size, ChunkInfo.Size);
+					UE_LOGF(LogIoStore, Display, "ContentsDifferent, %ls, %llu, %llu", *ChunkInfo.FileName, FindContainer1Entry->Size, ChunkInfo.Size);
 					++NumDifferentContents;
 				}
 				else
@@ -8710,7 +8590,7 @@ bool LegacyDiffIoStoreContainers(const TCHAR* InContainerFilename1, const TCHAR*
 				++NumUniqueContainer2;
 				if (bInLogUniques2)
 				{
-					UE_LOG(LogIoStore, Display, TEXT("UniqueToSecondContainer, %s, 0, %llu"), *ChunkInfo.FileName, ChunkInfo.Size);
+					UE_LOGF(LogIoStore, Display, "UniqueToSecondContainer, %ls, 0, %llu", *ChunkInfo.FileName, ChunkInfo.Size);
 				}
 			}
 			return true;
@@ -8722,12 +8602,12 @@ bool LegacyDiffIoStoreContainers(const TCHAR* InContainerFilename1, const TCHAR*
 		++NumUniqueContainer1;
 		if (bInLogUniques1)
 		{
-			UE_LOG(LogIoStore, Display, TEXT("UniqueToFirstContainer, %s, %llu, 0"), *Entry.FileName, Entry.Size);
+			UE_LOGF(LogIoStore, Display, "UniqueToFirstContainer, %ls, %llu, 0", *Entry.FileName, Entry.Size);
 		}
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Comparison complete"));
-	UE_LOG(LogIoStore, Display, TEXT("Unique to first container: %d, Unique to second container: %d, Num Different: %d, NumEqual: %d"), NumUniqueContainer1, NumUniqueContainer2, NumDifferentContents, NumEqualContents);
+	UE_LOGF(LogIoStore, Display, "Comparison complete");
+	UE_LOGF(LogIoStore, Display, "Unique to first container: %d, Unique to second container: %d, Num Different: %d, NumEqual: %d", NumUniqueContainer1, NumUniqueContainer2, NumDifferentContents, NumEqualContents);
 	return true;
 }
 
@@ -8737,7 +8617,7 @@ int32 Staged2Zen(const FString& BuildPath, const FKeyChain& KeyChain, const FStr
 	FString CookedOutputPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("Saved"), TEXT("Cooked"), PlatformName);
 	if (IFileManager::Get().DirectoryExists(*CookedOutputPath))
 	{
-		UE_LOG(LogIoStore, Error, TEXT("'%s' already exists"), *CookedOutputPath);
+		UE_LOGF(LogIoStore, Error, "'%ls' already exists", *CookedOutputPath);
 		return -1;
 	}
 
@@ -8745,7 +8625,7 @@ int32 Staged2Zen(const FString& BuildPath, const FKeyChain& KeyChain, const FStr
 	IFileManager::Get().FindFilesRecursive(ContainerFiles, *BuildPath, TEXT("*.utoc"), true, false);
 	if (ContainerFiles.IsEmpty())
 	{
-		UE_LOG(LogIoStore, Error, TEXT("No container files found"));
+		UE_LOGF(LogIoStore, Error, "No container files found");
 		return -1;
 	}
 
@@ -8753,11 +8633,11 @@ int32 Staged2Zen(const FString& BuildPath, const FKeyChain& KeyChain, const FStr
 	IFileManager::Get().FindFilesRecursive(PakFiles, *BuildPath, TEXT("*.pak"), true, false);
 	if (PakFiles.IsEmpty())
 	{
-		UE_LOG(LogIoStore, Error, TEXT("No pak files found"));
+		UE_LOGF(LogIoStore, Error, "No pak files found");
 		return -1;
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Extracting files from paks..."));
+	UE_LOGF(LogIoStore, Display, "Extracting files from paks...");
 	FPakPlatformFile PakPlatformFile;
 	for (const auto& KV : KeyChain.GetEncryptionKeys())
 	{
@@ -8839,7 +8719,7 @@ int32 Staged2Zen(const FString& BuildPath, const FKeyChain& KeyChain, const FStr
 		TArray<TTuple<FIoStoreReader*, FIoChunkId>> ContainerHeaderChunks;
 	} CollectedData;
 
-	UE_LOG(LogIoStore, Display, TEXT("Collecting chunks..."));
+	UE_LOGF(LogIoStore, Display, "Collecting chunks...");
 	TArray<TUniquePtr<FIoStoreReader>> IoStoreReaders;
 	IoStoreReaders.Reserve(ContainerFiles.Num());
 	for (const FString& ContainerFilePath : ContainerFiles)
@@ -8847,7 +8727,7 @@ int32 Staged2Zen(const FString& BuildPath, const FKeyChain& KeyChain, const FStr
 		TUniquePtr<FIoStoreReader> Reader = CreateIoStoreReader(*ContainerFilePath, KeyChain);
 		if (!Reader.IsValid())
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("Failed to read container '%s'"), *ContainerFilePath);
+			UE_LOGF(LogIoStore, Warning, "Failed to read container '%ls'", *ContainerFilePath);
 			continue;
 		}
 
@@ -8866,7 +8746,7 @@ int32 Staged2Zen(const FString& BuildPath, const FKeyChain& KeyChain, const FStr
 					ChunkType == EIoChunkType::MemoryMappedBulkData)
 				{
 					FString PackageNameStr;
-					UE_CLOG(!ChunkInfo.bHasValidFileName, LogIoStore, Fatal, TEXT("Missing file name for package chunk"));
+					UE_CLOGF(!ChunkInfo.bHasValidFileName, LogIoStore, Fatal, "Missing file name for package chunk");
 					if (FPackageName::TryConvertFilenameToLongPackageName(ChunkInfo.FileName, PackageNameStr, nullptr))
 					{
 						FName PackageName(PackageNameStr);
@@ -8899,7 +8779,7 @@ int32 Staged2Zen(const FString& BuildPath, const FKeyChain& KeyChain, const FStr
 					}
 					else
 					{
-						UE_LOG(LogIoStore, Warning, TEXT("Failed to convert file name '%s' to package name"), *ChunkInfo.FileName);
+						UE_LOGF(LogIoStore, Warning, "Failed to convert file name '%ls' to package name", *ChunkInfo.FileName);
 					}
 				}
 				else if (ChunkType == EIoChunkType::ContainerHeader)
@@ -8912,7 +8792,7 @@ int32 Staged2Zen(const FString& BuildPath, const FKeyChain& KeyChain, const FStr
 		IoStoreReaders.Emplace(MoveTemp(Reader));
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Reading container headers..."));
+	UE_LOGF(LogIoStore, Display, "Reading container headers...");
 	for (const auto& ContainerHeaderChunk : CollectedData.ContainerHeaderChunks)
 	{
 		FIoBuffer ContainerHeaderBuffer = ContainerHeaderChunk.Key->Read(ContainerHeaderChunk.Value, FIoReadOptions()).ValueOrDie();
@@ -8944,6 +8824,9 @@ int32 Staged2Zen(const FString& BuildPath, const FKeyChain& KeyChain, const FStr
 	
 	ICookedPackageWriter::FCookInfo CookInfo;
 	CookInfo.bFullBuild = true;
+	ZenStoreWriter->InitializeConnection();
+	// Reader InitializeConnection must come after writer InitializeConnection, it uses data written by that function.
+	ZenCookArtifactReader->InitializeConnection();
 	ZenStoreWriter->Initialize(CookInfo);
 	ZenStoreWriter->BeginCook(CookInfo);
 	int32 LocalPackageIndex = 0;
@@ -8985,10 +8868,10 @@ int32 Staged2Zen(const FString& BuildPath, const FKeyChain& KeyChain, const FStr
 		ZenStoreWriter->CommitPackage(MoveTemp(CommitInfo));
 
 		int32 LocalUploadCount = UploadCount.IncrementExchange() + 1;
-		UE_CLOG(LocalUploadCount % 1000 == 0, LogIoStore, Display, TEXT("Uploading package %d/%d"), LocalUploadCount, PackagesArray.Num());
+		UE_CLOGF(LocalUploadCount % 1000 == 0, LogIoStore, Display, "Uploading package %d/%d", LocalUploadCount, PackagesArray.Num());
 	}, EParallelForFlags::ForceSingleThread); // Single threaded for now to limit memory usage
 
-	UE_LOG(LogIoStore, Display, TEXT("Waiting for uploads to finish..."));
+	UE_LOGF(LogIoStore, Display, "Waiting for uploads to finish...");
 	ZenStoreWriter->EndCook(CookInfo);
 	return 0;
 }
@@ -9019,12 +8902,12 @@ bool ExtractFilesWriter(const FString& SrcFileName, const FString& DestFileName,
 	if (FileHandle)
 	{
 		FileHandle->Serialize(const_cast<uint8*>(Data), DataSize);
-		UE_CLOG(FileHandle->IsError(), LogIoStore, Error, TEXT("Failed writing to file \"%s\"."), *DestFileName);
+		UE_CLOGF(FileHandle->IsError(), LogIoStore, Error, "Failed writing to file \"%ls\".", *DestFileName);
 		return !FileHandle->IsError();
 	}
 	else
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Unable to create file \"%s\"."), *DestFileName);
+		UE_LOGF(LogIoStore, Error, "Unable to create file \"%ls\".", *DestFileName);
 		return false;
 	}
 };
@@ -9039,6 +8922,22 @@ bool ExtractFilesFromIoStoreContainer(
 	bool* bOutIsSigned)
 {
 	return ProcessFilesFromIoStoreContainer(InContainerFilename, InDestPath, InKeyChain, InFilter, ExtractFilesWriter, OutOrderMap, OutUsedEncryptionKeys, bOutIsSigned, -1);
+}
+
+FString MakeSafeDestEntry(const FString& NormalizedDestRoot, const FString& EntryFileName)
+{
+	FString DestFilename = FPaths::ConvertRelativePathToFull(NormalizedDestRoot / EntryFileName);
+	if (!FPaths::IsUnderDirectory(DestFilename, NormalizedDestRoot))
+	{
+		FString EntryPath = FPaths::GetPath(EntryFileName);
+		uint64 EntryHash = FXxHash64::HashBuffer(*EntryPath, EntryPath.Len() * sizeof(TCHAR)).Hash;
+		FString HashDir = FString::Printf(TEXT("%016llx"), EntryHash);
+		FString SafeDestFilename = FPaths::ConvertRelativePathToFull(NormalizedDestRoot / HashDir / FPaths::GetCleanFilename(EntryFileName));
+		UE_LOG(LogPakFile, Display, TEXT("Fixup extract path for \"%s\": from \"%s\" to \"%s\""),
+				*EntryFileName, *DestFilename, *SafeDestFilename);
+		DestFilename = SafeDestFilename;
+	}
+	return DestFilename;
 }
 
 bool ProcessFilesFromIoStoreContainer(
@@ -9062,7 +8961,7 @@ bool ProcessFilesFromIoStoreContainer(
 
 	if (!EnumHasAnyFlags(Reader->GetContainerFlags(), EIoContainerFlags::Indexed))
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Missing directory index for container '%s'"), InContainerFilename);
+		UE_LOGF(LogIoStore, Error, "Missing directory index for container '%ls'", InContainerFilename);
 		return false;
 	}
 	
@@ -9076,7 +8975,7 @@ bool ProcessFilesFromIoStoreContainer(
 		*bOutIsSigned = EnumHasAnyFlags(Reader->GetContainerFlags(), EIoContainerFlags::Signed);
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Extracting files from IoStore container '%s'..."), InContainerFilename);
+	UE_LOGF(LogIoStore, Display, "Extracting files from IoStore container '%ls'...", InContainerFilename);
 
 	struct FEntry
 	{
@@ -9090,8 +8989,8 @@ bool ProcessFilesFromIoStoreContainer(
 	};
 	TArray<FEntry> Entries;
 	const FIoDirectoryIndexReader& IndexReader = Reader->GetDirectoryIndexReader();
-	FString DestPath(InDestPath);
-	Reader->EnumerateChunks([&Entries, InFilter, &DestPath](const FIoStoreTocChunkInfo& ChunkInfo)
+	FString NormalizedDestRoot = FPaths::ConvertRelativePathToFull(InDestPath);
+	Reader->EnumerateChunks([&Entries, InFilter, &NormalizedDestRoot](const FIoStoreTocChunkInfo& ChunkInfo)
 		{
 			if (!ChunkInfo.bHasValidFileName)
 			{
@@ -9103,10 +9002,15 @@ bool ProcessFilesFromIoStoreContainer(
 				return true;
 			}
 
+			FString DestFileName = ChunkInfo.FileName;
+			FPaths::NormalizeFilename(DestFileName);
+			DestFileName.ReplaceInline(TEXT("../../../"), TEXT(""));
+			DestFileName = MakeSafeDestEntry(NormalizedDestRoot, DestFileName);
+
 			FEntry& Entry = Entries.AddDefaulted_GetRef();
 			Entry.ChunkId = ChunkInfo.Id;
 			Entry.SourceFileName = ChunkInfo.FileName;
-			Entry.DestFileName = DestPath / ChunkInfo.FileName.Replace(TEXT("../../../"), TEXT(""));
+			Entry.DestFileName = DestFileName;
 			Entry.Offset = ChunkInfo.Offset;
 			Entry.bIsCompressed = ChunkInfo.bIsCompressed;
 
@@ -9140,7 +9044,7 @@ bool ProcessFilesFromIoStoreContainer(
 					TIoStatusOr<FIoBuffer> ReadChunkResult = ReadTask.GetResult();
 					if (!ReadChunkResult.IsOk())
 					{
-						UE_LOG(LogIoStore, Error, TEXT("Failed reading chunk for file \"%s\" (%s)."), *Entry.SourceFileName, *ReadChunkResult.Status().ToString());
+						UE_LOGF(LogIoStore, Error, "Failed reading chunk for file \"%ls\" (%ls).", *Entry.SourceFileName, *ReadChunkResult.Status().ToString());
 						return false;
 					}
 
@@ -9190,7 +9094,7 @@ bool ProcessFilesFromIoStoreContainer(
 		EntryStartIdx += NumTasks;
 	}
 
-	UE_LOG(LogIoStore, Log, TEXT("Finished extracting %d chunks (including %d errors)."), Entries.Num(), ErrorCount);
+	UE_LOGF(LogIoStore, Log, "Finished extracting %d chunks (including %d errors).", Entries.Num(), ErrorCount);
 	return true;
 }
 
@@ -9211,13 +9115,13 @@ bool SignIoStoreContainer(const TCHAR* InContainerFilename, const FRSAKeyHandle 
 	FIoStatus Status = FIoStoreTocResource::Read(*TocFilePath, EIoStoreTocReadOptions::ReadAll, TocResource);
 	if (!Status.IsOk())
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Failed reading container file \"%s\"."), InContainerFilename);
+		UE_LOGF(LogIoStore, Error, "Failed reading container file \"%ls\".", InContainerFilename);
 		return false;
 	}
 
 	if (TocResource.ChunkBlockSignatures.Num() != TocResource.CompressionBlocks.Num())
 	{
-		UE_LOG(LogIoStore, Display, TEXT("Container is not signed, calculating block hashes..."));
+		UE_LOGF(LogIoStore, Display, "Container is not signed, calculating block hashes...");
 		TocResource.ChunkBlockSignatures.Empty();
 		TUniquePtr<FArchive> ContainerFileReader;
 		int32 LastPartitionIndex = -1;
@@ -9245,7 +9149,7 @@ bool SignIoStoreContainer(const TCHAR* InContainerFilename, const FRSAKeyHandle 
 				IFileHandle* ContainerFileHandle = Ipf.OpenRead(*UcasFilePath, /* allowwrite */ false);
 				if (!ContainerFileHandle)
 				{
-					UE_LOG(LogIoStore, Error, TEXT("Failed opening container file \"%s\"."), *UcasFilePath);
+					UE_LOGF(LogIoStore, Error, "Failed opening container file \"%ls\".", *UcasFilePath);
 					return false;
 				}
 				ContainerFileReader.Reset(new FArchiveFileReaderGeneric(ContainerFileHandle, *UcasFilePath, ContainerFileHandle->Size(), 256 << 10));
@@ -9268,7 +9172,7 @@ bool SignIoStoreContainer(const TCHAR* InContainerFilename, const FRSAKeyHandle 
 	TIoStatusOr<uint64> WriteStatus = FIoStoreTocResource::Write(*TempOutputPath, TocResource, TocResource.Header.CompressionBlockSize, TocResource.Header.PartitionSize, ContainerSettings);
 	if (!WriteStatus.IsOk())
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Failed writing new utoc file file \"%s\"."), *TocFilePath);
+		UE_LOGF(LogIoStore, Error, "Failed writing new utoc file file \"%ls\".", *TocFilePath);
 		return false;
 	}
 
@@ -9285,7 +9189,7 @@ static bool ParsePakResponseFile(const TCHAR* FilePath, TArray<FContainerSourceF
 	TArray<FString> ResponseFileContents;
 	if (!FFileHelper::LoadFileToStringArray(ResponseFileContents, FilePath))
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Failed to read response file '%s'."), FilePath);
+		UE_LOGF(LogIoStore, Error, "Failed to read response file '%ls'.", FilePath);
 		return false;
 	}
 
@@ -9315,7 +9219,7 @@ static bool ParsePakResponseFile(const TCHAR* FilePath, TArray<FContainerSourceF
 
 		if (SourceAndDest.Num() != 2)
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Invalid line in response file '%s'."), *ResponseLine);
+			UE_LOGF(LogIoStore, Error, "Invalid line in response file '%ls'.", *ResponseLine);
 			return false;
 		}
 
@@ -9347,12 +9251,12 @@ static bool ParsePakOrderFile(const TCHAR* FilePath, FFileOrderMap& Map, const F
 	TArray<FString> OrderFileContents;
 	if (!FFileHelper::LoadFileToStringArray(OrderFileContents, FilePath))
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Failed to read order file '%s'."), FilePath);
+		UE_LOGF(LogIoStore, Error, "Failed to read order file '%ls'.", FilePath);
 		return false;
 	}
 
 	Map.Name = FPaths::GetCleanFilename(FilePath);
-	UE_LOG(LogIoStore, Display, TEXT("Order file %s (short name %s) priority %d"), FilePath, *Map.Name, Map.Priority);
+	UE_LOGF(LogIoStore, Display, "Order file %ls (short name %ls) priority %d", FilePath, *Map.Name, Map.Priority);
 	int64 NextOrder = 0;
 	for (const FString& OrderLine : OrderFileContents)
 	{
@@ -9367,7 +9271,7 @@ static bool ParsePakOrderFile(const TCHAR* FilePath, FFileOrderMap& Map, const F
 
 		if (!FParse::Token(OrderLinePtr, PackageName, false))
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Invalid line in order file '%s'."), *OrderLine);
+			UE_LOGF(LogIoStore, Error, "Invalid line in order file '%ls'.", *OrderLine);
 			return false;
 		}
 
@@ -9389,7 +9293,7 @@ static bool ParsePakOrderFile(const TCHAR* FilePath, FFileOrderMap& Map, const F
 		}
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Order file %s (short name %s) contained %d valid entries"), FilePath, *Map.Name, Map.PackageNameToOrder.Num());
+	UE_LOGF(LogIoStore, Display, "Order file %ls (short name %ls) contained %d valid entries", FilePath, *Map.Name, Map.PackageNameToOrder.Num());
 	return true;
 }
 
@@ -9439,6 +9343,27 @@ static bool ParseSizeArgument(const TCHAR* CmdLine, const TCHAR* Argument, uint6
 	}
 }
 
+static EFallbackOrderMode ParseFallbackOrderMode(const FString& FallbackOrderStr)
+{
+	if (FallbackOrderStr == TEXT("LoadOrder"))
+	{
+		return EFallbackOrderMode::LoadOrder;
+	}
+	else if (FallbackOrderStr == TEXT("AlphabeticalClustered"))
+	{
+		return EFallbackOrderMode::AlphabeticalClustered;
+	}
+	else if (FallbackOrderStr == TEXT("Alphabetical"))
+	{
+		return EFallbackOrderMode::Alphabetical;
+	}
+	else
+	{
+		UE_LOGF(LogIoStore, Fatal, "Unrecognized fallback order '%ls'.", *FallbackOrderStr);
+		return EFallbackOrderMode::LoadOrder;
+	}
+}
+
 static bool ParseOrderFileArguments(FIoStoreArguments& Arguments)
 {
 	IOSTORE_CPU_SCOPE(ParseOrderFileArguments);
@@ -9454,14 +9379,14 @@ static bool ParseOrderFileArguments(FIoStoreArguments& Arguments)
 		FString LegacyParam;
 		if (FParse::Value(FCommandLine::Get(), TEXT("GameOrder="), LegacyParam, false))
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("-GameOrder= and -CookerOrder= are deprecated in favor of -Order"));
+			UE_LOGF(LogIoStore, Warning, "-GameOrder= and -CookerOrder= are deprecated in favor of -Order");
 			TArray<FString> LegacyPaths;
 			LegacyParam.ParseIntoArray(LegacyPaths, TEXT(","), true);
 			OrderFilePaths.Append(LegacyPaths);
 		}
 		if (FParse::Value(FCommandLine::Get(), TEXT("CookerOrder="), LegacyParam, false))
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("-CookerOrder is ignored by IoStore. -GameOrder= and -CookerOrder= are deprecated in favor of -Order."));
+			UE_LOGF(LogIoStore, Warning, "-CookerOrder is ignored by IoStore. -GameOrder= and -CookerOrder= are deprecated in favor of -Order.");
 		}
 
 		FString OrderPriorityString;
@@ -9471,7 +9396,7 @@ static bool ParseOrderFileArguments(FIoStoreArguments& Arguments)
 			OrderPriorityString.ParseIntoArray(PriorityStrings, TEXT(","), true);
 			if (PriorityStrings.Num() != OrderFilePaths.Num())
 			{
-				UE_LOG(LogIoStore, Error, TEXT("Number of parameters to -Order= and -OrderPriority= do not match"));
+				UE_LOGF(LogIoStore, Error, "Number of parameters to -Order= and -OrderPriority= do not match");
 				return false;
 			}
 
@@ -9505,25 +9430,42 @@ static bool ParseOrderFileArguments(FIoStoreArguments& Arguments)
 
 	Arguments.OrderingOptions.bClusterByOrderFilePriority = !FParse::Param(FCommandLine::Get(), TEXT("DoNotClusterByOrderPriority"));
 	Arguments.OrderingOptions.bAlphaSortClusterPackageLists = FParse::Param(FCommandLine::Get(), TEXT("AlphaSortClusterPackageLists"));
+	Arguments.OrderingOptions.bPlaceShadersAtEnd = FParse::Param(FCommandLine::Get(), TEXT("PlaceShadersAtEnd"));
 
 	FString FallbackOrderStr;
 	if (FParse::Value(FCommandLine::Get(), TEXT("-FallbackOrdering="), FallbackOrderStr))
 	{
-		if (FallbackOrderStr == TEXT("LoadOrder"))
+		Arguments.OrderingOptions.FallbackOrderMode = ParseFallbackOrderMode(FallbackOrderStr);
+	}
+
+	// Now apply the per-container-prefix overrides on top of the base configuration
+	FString PerContainerAlphaSortClusterPackageListsString;
+	if (FParse::Value(FCommandLine::Get(), TEXT("PerContainerAlphaSortClusterPackageLists="), PerContainerAlphaSortClusterPackageListsString, false))
+	{
+		TArray<FString> ContainerPrefixes;
+		PerContainerAlphaSortClusterPackageListsString.ParseIntoArray(ContainerPrefixes, TEXT(","), true);
+		for (FString& ContainerPrefix : ContainerPrefixes)
 		{
-			Arguments.OrderingOptions.FallbackOrderMode = EFallbackOrderMode::LoadOrder;
+			FIoStoreOrderingOptions& Options = Arguments.OrderingOptionsOverrides.FindOrAdd(MoveTemp(ContainerPrefix), Arguments.OrderingOptions);
+			Options.bAlphaSortClusterPackageLists = true;
 		}
-		else if (FallbackOrderStr == TEXT("AlphabeticalClustered"))
+	}
+	if (FParse::Value(FCommandLine::Get(), TEXT("PerContainerFallbackOrdering="), PerContainerAlphaSortClusterPackageListsString, false))
+	{
+		TArray<FString> ContainerOrderPairStrings;
+		PerContainerAlphaSortClusterPackageListsString.ParseIntoArray(ContainerOrderPairStrings, TEXT(","), true);
+		for (FString& ContainerOrderPairString : ContainerOrderPairStrings)
 		{
-			Arguments.OrderingOptions.FallbackOrderMode = EFallbackOrderMode::AlphabeticalClustered;
-		}
-		else if (FallbackOrderStr == TEXT("Alphabetical"))
-		{
-			Arguments.OrderingOptions.FallbackOrderMode = EFallbackOrderMode::Alphabetical;
-		}
-		else
-		{
-			UE_LOG(LogIoStore, Fatal, TEXT("Unrecognized fallback order '%s'."), *FallbackOrderStr);
+			TArray<FString> ContainerOrderPair;
+			if (ContainerOrderPairString.ParseIntoArray(ContainerOrderPair, TEXT(":"), true) != 2)
+			{
+				UE_LOGF(LogIoStore, Fatal, "Failed to parse per-container fallback order pair '%ls'.", *ContainerOrderPairString);
+			}
+
+			FString& ContainerPrefix = ContainerOrderPair[0];
+			const FString& OverrideFallbackOrderStr = ContainerOrderPair[1];
+			FIoStoreOrderingOptions& Options = Arguments.OrderingOptionsOverrides.FindOrAdd(MoveTemp(ContainerPrefix), Arguments.OrderingOptions);
+			Options.FallbackOrderMode = ParseFallbackOrderMode(OverrideFallbackOrderStr);
 		}
 	}
 	
@@ -9579,10 +9521,10 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 		Arguments.bSign = true;
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Container signing - %s"), Arguments.bSign ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOGF(LogIoStore, Display, "Container signing - %ls", Arguments.bSign ? TEXT("ENABLED") : TEXT("DISABLED"));
 
 	Arguments.bCreateDirectoryIndex = !FParse::Param(FCommandLine::Get(), TEXT("NoDirectoryIndex"));
-	UE_LOG(LogIoStore, Display, TEXT("Directory index - %s"), Arguments.bCreateDirectoryIndex ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOGF(LogIoStore, Display, "Directory index - %ls", Arguments.bCreateDirectoryIndex ? TEXT("ENABLED") : TEXT("DISABLED"));
 
 	WriterSettings.CompressionMethod = DefaultCompressionMethod;
 	WriterSettings.CompressionBlockSize = DefaultCompressionBlockSize;
@@ -9608,12 +9550,12 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 
 		if (WriterSettings.CompressionMethod == NAME_None)
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("Failed to find desired compression format(s) '%s'. Using falling back to '%s'"),
+			UE_LOGF(LogIoStore, Warning, "Failed to find desired compression format(s) '%ls'. Using falling back to '%ls'",
 				*DesiredCompressionFormats, *DefaultCompressionMethod.ToString());
 		}
 		else
 		{
-			UE_LOG(LogIoStore, Display, TEXT("Using compression format '%s'"), *WriterSettings.CompressionMethod.ToString());
+			UE_LOGF(LogIoStore, Display, "Using compression format '%ls'", *WriterSettings.CompressionMethod.ToString());
 		}
 	}
 
@@ -9643,18 +9585,18 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 		FString CryptoKeysCacheFilename;
 		if (FParse::Value(FCommandLine::Get(), TEXT("-ReferenceContainerCryptoKeys="), CryptoKeysCacheFilename))
 		{
-			UE_LOG(LogIoStore, Display, TEXT("Parsing reference container crypto keys from a crypto key cache file '%s'"), *CryptoKeysCacheFilename);
+			UE_LOGF(LogIoStore, Display, "Parsing reference container crypto keys from a crypto key cache file '%ls'", *CryptoKeysCacheFilename);
 			KeyChainUtilities::LoadKeyChainFromFile(CryptoKeysCacheFilename, Arguments.ReferenceChunkKeys);
 		}
 
 		if (FParse::Value(FCommandLine::Get(), TEXT("-ReferenceContainerChangesCSVFileName="), Arguments.ReferenceChunkChangesCSVFileName))
 		{
-			UE_LOG(LogIoStore, Display, TEXT("ReferenceCache will write the list of changed/new packages to %s"), *Arguments.ReferenceChunkChangesCSVFileName);
+			UE_LOGF(LogIoStore, Display, "ReferenceCache will write the list of changed/new packages to %ls", *Arguments.ReferenceChunkChangesCSVFileName);
 		}
 
 		if (FParse::Value(FCommandLine::Get(), TEXT("-ReferenceContainerAdditionalPath="), Arguments.ReferenceChunkAdditionalContainersPath))
 		{
-			UE_LOG(LogIoStore, Display, TEXT("ReferenceCache will read additional containers from %s"), *Arguments.ReferenceChunkAdditionalContainersPath);
+			UE_LOGF(LogIoStore, Display, "ReferenceCache will read additional containers from %ls", *Arguments.ReferenceChunkAdditionalContainersPath);
 		}
 	}
 
@@ -9716,8 +9658,8 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 	WriterSettings.bCompressionEnableDDC = FParse::Param(FCommandLine::Get(), TEXT("compressionEnableDDC"));
 	if (WriterSettings.bCompressionEnableDDC && !FPaths::IsProjectFilePathSet())
 	{
-		UE_LOG(LogIoStore, Warning,
-			TEXT("Ignoring -compressionEnableDDC due to missing .uproject file as the first unnamed argument."));
+		UE_LOGF(LogIoStore, Warning,
+			"Ignoring -compressionEnableDDC due to missing .uproject file as the first unnamed argument.");
 		WriterSettings.bCompressionEnableDDC = false;
 	}
 
@@ -9727,34 +9669,128 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 		WriterSettings.CompressionMinSizeToConsiderDDC = CompressionMinSizeToConsiderDDC;
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Using memory mapping alignment '%ld'"), WriterSettings.MemoryMappingAlignment);
-	UE_LOG(LogIoStore, Display, TEXT("Using compression block size '%ld'"), WriterSettings.CompressionBlockSize);
-	UE_LOG(LogIoStore, Display, TEXT("Using compression block alignment '%ld'"), WriterSettings.CompressionBlockAlignment);
-	UE_LOG(LogIoStore, Display, TEXT("Using compression min bytes saved '%d'"), WriterSettings.CompressionMinBytesSaved);
-	UE_LOG(LogIoStore, Display, TEXT("Using compression min percent saved '%d'"), WriterSettings.CompressionMinPercentSaved);
-	UE_LOG(LogIoStore, Display, TEXT("Using max partition size '%lld'"), WriterSettings.MaxPartitionSize);
+	WriterSettings.bContainerMetaEnabled = FParse::Param(FCommandLine::Get(), TEXT("ContainerMeta"));
+	WriterSettings.bPerContainerMeta = Arguments.IsDLC();
+
+	WriterSettings.bDeduplicateChunks = FParse::Param(FCommandLine::Get(), TEXT("DeduplicateChunks"));
+
+	WriterSettings.bUsePatchInPlaceLayout = FParse::Param(FCommandLine::Get(), TEXT("UsePatchInPlaceLayout"));
+
+	if (WriterSettings.bUsePatchInPlaceLayout)
+	{
+		// default values, chosen by experimentation
+		WriterSettings.PatchInPlaceParetoFrontCoarseSamples = 50;
+		WriterSettings.PatchInPlaceParetoFrontFineSamples = 1500;
+
+		// typical read granularity for QLC NAND is 16kb, TLC is 8KB
+		WriterSettings.PatchInPlaceReadGranularity = 16 * 1024;
+
+		ParseSizeArgument(FCommandLine::Get(), TEXT("-patchInPlaceMaximumTotalGrowth="), WriterSettings.PatchInPlaceMaximumTotalGrowth, 0);
+		ParseSizeArgument(FCommandLine::Get(), TEXT("-patchInPlaceMaximumPerContainerGrowth="), WriterSettings.PatchInPlaceMaximumPerContainerGrowth, 0);
+		FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceParetoFrontCoarseSamples="), WriterSettings.PatchInPlaceParetoFrontCoarseSamples);
+		FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceParetoFrontFineSamples="), WriterSettings.PatchInPlaceParetoFrontFineSamples);
+		FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceReadGranularity="), WriterSettings.PatchInPlaceReadGranularity);
+		FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceMaxChainSize="), WriterSettings.PatchInPlaceMaxChainSize);
+		FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceMaxChainLength="), WriterSettings.PatchInPlaceMaxChainLength);
+		FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceParetoFrontHeuristic="), WriterSettings.PatchInPlaceParetoFrontHeuristic);
+
+		if (FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceReferenceContainerPathOverride="), Arguments.PatchInPlaceReferenceContainerPathOverride))
+		{
+			FString CryptoKeysCacheFilename;
+			if (FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceReferenceContainerCryptoOverride="), CryptoKeysCacheFilename))
+			{
+				if (IFileManager::Get().FileExists(*CryptoKeysCacheFilename))
+				{
+					UE_LOGF(LogIoStore, Display, "Parsing reference container crypto keys from a crypto key cache file '%ls'", *CryptoKeysCacheFilename);
+					KeyChainUtilities::LoadKeyChainFromFile(CryptoKeysCacheFilename, Arguments.PatchInPlaceReferenceChunkKeys);
+				}
+				else
+				{
+					UE_LOGF(LogIoStore, Warning, "Patch-in-place reference container crypto key file '%ls' does not exist.", *CryptoKeysCacheFilename);
+				}
+
+				if (Arguments.PatchInPlaceReferenceChunkKeys.GetEncryptionKeys().Num() == 0)
+				{
+					UE_LOGF(LogIoStore, Warning, "No encryption keys available for patch-in-place reference containers. Disabling patch-in-place layout.");
+					WriterSettings.bUsePatchInPlaceLayout = false;
+				}
+			}
+
+			FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceReferenceAdditionalContainersPath="), Arguments.PatchInPlaceReferenceAdditionalContainersPath);
+		}
+	}
+
+	UE_LOGF(LogIoStore, Display, "Using memory mapping alignment '%lld'", WriterSettings.MemoryMappingAlignment);
+	UE_LOGF(LogIoStore, Display, "Using compression block size '%lld'", WriterSettings.CompressionBlockSize);
+	UE_LOGF(LogIoStore, Display, "Using compression block alignment '%lld'", WriterSettings.CompressionBlockAlignment);
+	UE_LOGF(LogIoStore, Display, "Using compression min bytes saved '%d'", WriterSettings.CompressionMinBytesSaved);
+	UE_LOGF(LogIoStore, Display, "Using compression min percent saved '%d'", WriterSettings.CompressionMinPercentSaved);
+	UE_LOGF(LogIoStore, Display, "Using max partition size '%lld'", WriterSettings.MaxPartitionSize);
 	for (const TPair<FString, uint64>& MaxPartitionSizeOverrideIter : WriterSettings.MaxPartitionSizeOverride)
 	{
-		UE_LOG(LogIoStore, Display, TEXT("Using max partition size override %s -> '%lld'"), *MaxPartitionSizeOverrideIter.Key, MaxPartitionSizeOverrideIter.Value);
+		UE_LOGF(LogIoStore, Display, "Using max partition size override %ls -> '%lld'", *MaxPartitionSizeOverrideIter.Key, MaxPartitionSizeOverrideIter.Value);
 	}
 
 	if (WriterSettings.bCompressionEnableDDC)
 	{
-		UE_LOG(LogIoStore, Display, TEXT("Using DDC for compression with min size '%d'"), WriterSettings.CompressionMinSizeToConsiderDDC);
+		UE_LOGF(LogIoStore, Display, "Using DDC for compression with min size '%d'", WriterSettings.CompressionMinSizeToConsiderDDC);
 	}
 	else
 	{
-		UE_LOG(LogIoStore, Display, TEXT("Not using DDC for compression"));
+		UE_LOGF(LogIoStore, Display, "Not using DDC for compression");
+	}
+
+	if (WriterSettings.bContainerMetaEnabled)
+	{
+		if (WriterSettings.bPerContainerMeta)
+		{
+			UE_LOGF(LogIoStore, Display, "Generating per container metadata file(s)");
+		}
+		else
+		{
+			UE_LOGF(LogIoStore, Display, "Generating global container metadata file");
+		}
+	}
+	else
+	{
+		UE_LOGF(LogIoStore, Display, "Container metadata disabled");
+	}
+
+	if (WriterSettings.bUsePatchInPlaceLayout)
+	{
+		UE_LOGF(LogIoStore, Display, "Using patch-in-place ordering");
+
+		if (WriterSettings.PatchInPlaceMaximumTotalGrowth > 0)
+		{
+			UE_LOGF(LogIoStore, Display, "Limiting patch-in-place total containers growth to '%llu' bytes",
+				WriterSettings.PatchInPlaceMaximumTotalGrowth);
+		}
+
+		if (WriterSettings.PatchInPlaceMaximumPerContainerGrowth > 0)
+		{
+			UE_LOGF(LogIoStore, Display, "Limiting patch-in-place per container growth to '%llu' bytes",
+				WriterSettings.PatchInPlaceMaximumPerContainerGrowth);
+			UE_LOGF(LogIoStore, Display, "Using patch-in-place Pareto front configuration %llu/%llu/%u",
+				WriterSettings.PatchInPlaceParetoFrontCoarseSamples,
+				WriterSettings.PatchInPlaceParetoFrontFineSamples,
+				WriterSettings.PatchInPlaceParetoFrontHeuristic
+			);
+		}
+
+		if (WriterSettings.CompressionBlockAlignment)
+		{
+			UE_LOGF(LogIoStore, Warning, "Ignoring CompressionBlockAlignment due to patch-in-place enabled");
+		}
 	}
 
 	FString CommandListFile;
 	if (FParse::Value(FCommandLine::Get(), TEXT("Commands="), CommandListFile))
 	{
-		UE_LOG(LogIoStore, Display, TEXT("Using command list file: '%s'"), *CommandListFile);
+		UE_LOGF(LogIoStore, Display, "Using command list file: '%ls'", *CommandListFile);
 		TArray<FString> Commands;
 		if (!FFileHelper::LoadFileToStringArray(Commands, *CommandListFile))
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Failed to read command list file '%s'."), *CommandListFile);
+			UE_LOGF(LogIoStore, Error, "Failed to read command list file '%ls'.", *CommandListFile);
 			return false;
 		}
 
@@ -9799,7 +9835,7 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 			{
 				if (!ParsePakResponseFile(*ResponseFilePath, ContainerSpec.SourceFiles))
 				{
-					UE_LOG(LogIoStore, Error, TEXT("Failed to parse Pak response file '%s'"), *ResponseFilePath);
+					UE_LOGF(LogIoStore, Error, "Failed to parse Pak response file '%ls'", *ResponseFilePath);
 					return false;
 				}
 				FParse::Value(*Command, TEXT("EncryptionKeyOverrideGuid="), ContainerSpec.EncryptionKeyOverrideGuid);
@@ -9811,7 +9847,7 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 	{
 		if (Container.Name.IsNone())
 		{
-			UE_LOG(LogIoStore, Error, TEXT("ContainerName argument missing for container '%s'"), *Container.OutputPath);
+			UE_LOGF(LogIoStore, Error, "ContainerName argument missing for container '%ls'", *Container.OutputPath);
 			return false;
 		}
 	}
@@ -9836,7 +9872,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 {
 	IOSTORE_CPU_SCOPE(CreateIoStoreContainerFiles);
 	
-	UE_LOG(LogIoStore, Display, TEXT("==================== IoStore Utils ===================="));
+	UE_LOGF(LogIoStore, Display, "==================== IoStore Utils ====================");
 
 	FIoStoreArguments Arguments;
 	FIoStoreWriterSettings WriterSettings;
@@ -9854,7 +9890,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		TargetPlatform = TPM.FindTargetPlatform(TargetPlatformName);
 		if (!TargetPlatform)
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Invalid TargetPlatform: '%s'"), *TargetPlatformName);
+			UE_LOGF(LogIoStore, Error, "Invalid TargetPlatform: '%ls'", *TargetPlatformName);
 			return 1;
 		}
 	}
@@ -9867,7 +9903,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		FString ContainerPathOrWildcard = MoveTemp(ArgumentValue);
 		if (Arguments.CsvPath.Len() == 0)
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Incorrect arguments. Expected: -list=<ContainerFile> -csv=<path>"));
+			UE_LOGF(LogIoStore, Error, "Incorrect arguments. Expected: -list=<ContainerFile> -csv=<path>");
 		}
 
 		return ListContainer(Arguments.KeyChain, ContainerPathOrWildcard, Arguments.CsvPath);
@@ -9883,7 +9919,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		FParse::Value(FCommandLine::Get(), TEXT("PackageFilter="), PackageFilter);
 		if (PackageFilter.Len() == 0)
 		{
-			UE_LOG(LogIoStore, Error, TEXT("-PackageFilter=<wildcard> is required, use * for all packages"));
+			UE_LOGF(LogIoStore, Error, "-PackageFilter=<wildcard> is required, use * for all packages");
 			return -1;
 		}
 
@@ -9891,11 +9927,11 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		FParse::Value(FCommandLine::Get(), TEXT("OutPath="), OutPath);
 		if (OutPath.Len() == 0)
 		{
-			UE_LOG(LogIoStore, Error, TEXT("-OutPath=/path/to/out is required"));
+			UE_LOGF(LogIoStore, Error, "-OutPath=/path/to/out is required");
 			return -1;
 		}
 
-		FindAndExtractPackages(Arguments.KeyChain, ContainerPathOrWildcard, OutPath, PackageFilter);
+		return FindAndExtractPackages(Arguments.KeyChain, ContainerPathOrWildcard, OutPath, PackageFilter);
 	}
 	else if (FParse::Value(FCommandLine::Get(), TEXT("Describe="), ArgumentValue))
 	{
@@ -9928,24 +9964,24 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 
 		if (!FParse::Value(FCommandLine::Get(), TEXT("Source="), SourcePath))
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Incorrect arguments. Expected: -Diff -Source=<Path> -Target=<path>"));
+			UE_LOGF(LogIoStore, Error, "Incorrect arguments. Expected: -Diff -Source=<Path> -Target=<path>");
 			return -1;
 		}
 
 		if (!IFileManager::Get().DirectoryExists(*SourcePath))
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Source directory '%s' doesn't exist"), *SourcePath);
+			UE_LOGF(LogIoStore, Error, "Source directory '%ls' doesn't exist", *SourcePath);
 			return -1;
 		}
 
 		if (!FParse::Value(FCommandLine::Get(), TEXT("Target="), TargetPath))
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Incorrect arguments. Expected: -Diff -Source=<Path> -Target=<path>"));
+			UE_LOGF(LogIoStore, Error, "Incorrect arguments. Expected: -Diff -Source=<Path> -Target=<path>");
 		}
 
 		if (!IFileManager::Get().DirectoryExists(*TargetPath))
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Target directory '%s' doesn't exist"), *TargetPath);
+			UE_LOGF(LogIoStore, Error, "Target directory '%ls' doesn't exist", *TargetPath);
 			return -1;
 		}
 
@@ -9955,13 +9991,13 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		if (FParse::Value(CmdLine, TEXT("CryptoKeys="), CryptoKeysCacheFilename) ||
 			FParse::Value(CmdLine, TEXT("SourceCryptoKeys="), CryptoKeysCacheFilename))
 		{
-			UE_LOG(LogIoStore, Display, TEXT("Parsing source crypto keys from '%s'"), *CryptoKeysCacheFilename);
+			UE_LOGF(LogIoStore, Display, "Parsing source crypto keys from '%ls'", *CryptoKeysCacheFilename);
 			KeyChainUtilities::LoadKeyChainFromFile(CryptoKeysCacheFilename, SourceKeyChain);
 		}
 
 		if (FParse::Value(CmdLine, TEXT("TargetCryptoKeys="), CryptoKeysCacheFilename))
 		{
-			UE_LOG(LogIoStore, Display, TEXT("Parsing target crypto keys from '%s'"), *CryptoKeysCacheFilename);
+			UE_LOGF(LogIoStore, Display, "Parsing target crypto keys from '%ls'", *CryptoKeysCacheFilename);
 			KeyChainUtilities::LoadKeyChainFromFile(CryptoKeysCacheFilename, TargetKeyChain);
 		}
 		else
@@ -9989,7 +10025,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 			!FParse::Value(FCommandLine::Get(), TEXT("ProjectName="), ProjectName) ||
 			!TargetPlatform)
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Incorrect arguments. Expected: -Staged2Zen -BuildPath=<Path> -ProjectName=<ProjectName> -TargetPlatform=<Platform>"));
+			UE_LOGF(LogIoStore, Error, "Incorrect arguments. Expected: -Staged2Zen -BuildPath=<Path> -ProjectName=<ProjectName> -TargetPlatform=<Platform>");
 			return -1;
 		}
 		return Staged2Zen(BuildPath, Arguments.KeyChain, ProjectName, TargetPlatform);
@@ -10005,7 +10041,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		{
 			if (Container.PatchTargetFile.IsEmpty())
 			{
-				UE_LOG(LogIoStore, Error, TEXT("PatchTarget argument missing for container '%s'"), *Container.OutputPath);
+				UE_LOGF(LogIoStore, Error, "PatchTarget argument missing for container '%ls'", *Container.OutputPath);
 				return -1;
 			}
 		}
@@ -10016,7 +10052,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 	{
 		if (!TargetPlatform)
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Incorrect arguments. Expected: -GenerateZenFileSystemManifest -TargetPlatform=<Platform>"));
+			UE_LOGF(LogIoStore, Error, "Incorrect arguments. Expected: -GenerateZenFileSystemManifest -TargetPlatform=<Platform>");
 			return -11;
 		}
 		return GenerateZenFileSystemManifest(TargetPlatform);
@@ -10039,7 +10075,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 				UE::Zen::FZenServiceInstance& ZenServiceInstance = UE::Zen::GetDefaultServiceInstance();
 				if (!ZenServiceInstance.IsServiceReady())
 				{
-					UE_LOG(LogIoStore, Error, TEXT("Failed to launch ZenServer."));
+					UE_LOGF(LogIoStore, Error, "Failed to launch ZenServer.");
 					return -1;
 				}
 
@@ -10049,7 +10085,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 				{
 					if (!ZenServiceInstance.AddSponsorProcessIDs(SponsorProcessIds))
 					{
-						UE_LOG(LogIoStore, Error, TEXT("Failed to add sponsor process IDs to launched ZenServer."));
+						UE_LOGF(LogIoStore, Error, "Failed to add sponsor process IDs to launched ZenServer.");
 						return -1;
 					}
 				}
@@ -10057,11 +10093,11 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 			}
 			else
 			{
-				UE_LOG(LogIoStore, Error, TEXT("Failed reading project store marker"));
+				UE_LOGF(LogIoStore, Error, "Failed reading project store marker");
 			}
 		}
 
-		UE_LOG(LogIoStore, Error, TEXT("Expected -PackageStoreManifest=<path to package store manifest> or -ProjectStore=<path to project store marker>"));
+		UE_LOGF(LogIoStore, Error, "Expected -PackageStoreManifest=<path to package store manifest> or -ProjectStore=<path to project store marker>");
 		return -1;
 	}
 	else if (FParse::Value(FCommandLine::Get(), TEXT("CreateDLCContainer="), Arguments.DLCPluginPath))
@@ -10074,14 +10110,14 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		Arguments.DLCName = FPaths::GetBaseFilename(*Arguments.DLCPluginPath);
 		Arguments.bRemapPluginContentToGame = FParse::Param(FCommandLine::Get(), TEXT("RemapPluginContentToGame"));
 
-		UE_LOG(LogIoStore, Display, TEXT("DLC: '%s'"), *Arguments.DLCPluginPath);
-		UE_LOG(LogIoStore, Display, TEXT("Remapping plugin content to game: '%s'"), Arguments.bRemapPluginContentToGame ? TEXT("True") : TEXT("False"));
+		UE_LOGF(LogIoStore, Display, "DLC: '%ls'", *Arguments.DLCPluginPath);
+		UE_LOGF(LogIoStore, Display, "Remapping plugin content to game: '%ls'", Arguments.bRemapPluginContentToGame ? TEXT("True") : TEXT("False"));
 
 		bool bAssetRegistryLoaded = false;
 		FString BasedOnReleaseVersionPath;
 		if (FParse::Value(FCommandLine::Get(), TEXT("BasedOnReleaseVersionPath="), BasedOnReleaseVersionPath))
 		{
-			UE_LOG(LogIoStore, Display, TEXT("Based on release version path: '%s'"), *BasedOnReleaseVersionPath);
+			UE_LOGF(LogIoStore, Display, "Based on release version path: '%ls'", *BasedOnReleaseVersionPath);
 			FString DevelopmentAssetRegistryPath = FPaths::Combine(BasedOnReleaseVersionPath, TEXT("Metadata"), GetDevelopmentAssetRegistryFilename());
 			FArrayReader SerializedAssetData;
 			if (FPaths::FileExists(*DevelopmentAssetRegistryPath) && FFileHelper::LoadFileToArray(SerializedAssetData, *DevelopmentAssetRegistryPath))
@@ -10090,7 +10126,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 				FAssetRegistrySerializationOptions Options;
 				if (ReleaseAssetRegistry.Serialize(SerializedAssetData, Options))
 				{
-					UE_LOG(LogIoStore, Display, TEXT("Loaded asset registry '%s'"), *DevelopmentAssetRegistryPath);
+					UE_LOGF(LogIoStore, Display, "Loaded asset registry '%ls'", *DevelopmentAssetRegistryPath);
 					bAssetRegistryLoaded = true;
 
 					TArray<FName> PackageNames;
@@ -10135,10 +10171,10 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 	}
 	else
 	{
-		UE_LOG(LogIoStore, Display, TEXT("Usage:"));
-		UE_LOG(LogIoStore, Display, TEXT(" -List=</path/to/[container.utoc|*.utoc]> -CSV=<list.csv> [-CryptoKeys=</path/to/crypto.json>]"));
-		UE_LOG(LogIoStore, Display, TEXT(" -Describe=</path/to/global.utoc> [-PackageFilter=<PackageNameWildcard>] [-DumpToFile=<describe.txt>] [-CryptoKeys=</path/to/crypto.json>]"));
-		UE_LOG(LogIoStore, Display, TEXT(" -FindAndExtract=</path/to/[container.utoc|*.utoc]> -PackageFilter=<PackageNameWildcard> -OutPath=</path/to/output> [-CryptoKeys=</path/to/crypto.json>]"));
+		UE_LOGF(LogIoStore, Display, "Usage:");
+		UE_LOGF(LogIoStore, Display, " -List=</path/to/[container.utoc|*.utoc]> -CSV=<list.csv> [-CryptoKeys=</path/to/crypto.json>]");
+		UE_LOGF(LogIoStore, Display, " -Describe=</path/to/global.utoc> [-PackageFilter=<PackageNameWildcard>] [-DumpToFile=<describe.txt>] [-CryptoKeys=</path/to/crypto.json>]");
+		UE_LOGF(LogIoStore, Display, " -FindAndExtract=</path/to/[container.utoc|*.utoc]> -PackageFilter=<PackageNameWildcard> -OutPath=</path/to/output> [-CryptoKeys=</path/to/crypto.json>]");
 		return -1;
 	}
 
@@ -10146,7 +10182,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 	FParse::Value(FCommandLine::Get(), TEXT("CookedDirectory="), Arguments.CookedDir);
 	if (Arguments.CookedDir.IsEmpty())
 	{
-		UE_LOG(LogIoStore, Error, TEXT("CookedDirectory must be specified"));
+		UE_LOGF(LogIoStore, Error, "CookedDirectory must be specified");
 		return -1;
 	}
 
@@ -10161,7 +10197,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 	{
 		if (FOodleDataCompression::ECompressionLevelFromString(*ShaderOodleLevel, Arguments.ShaderOodleLevel))
 		{
-			UE_LOG(LogIoStore, Display, TEXT("Selected Oodle level %d (%s) from command line for shaders"), (int)Arguments.ShaderOodleLevel, FOodleDataCompression::ECompressionLevelToString(Arguments.ShaderOodleLevel));
+			UE_LOGF(LogIoStore, Display, "Selected Oodle level %d (%ls) from command line for shaders", (int)Arguments.ShaderOodleLevel, FOodleDataCompression::ECompressionLevelToString(Arguments.ShaderOodleLevel));
 		}
 		
 	}
@@ -10186,8 +10222,8 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		}
 		else
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Invalid WriteBackMetdataToAssetRegistry value: %s - check setting in ProjectSettings -> Packaging"), *WriteBackMetadataToAssetRegistry);
-			UE_LOG(LogIoStore, Error, TEXT("Valid options are: AdjacentFile, OriginalFile, Disabled."), *WriteBackMetadataToAssetRegistry);
+			UE_LOGF(LogIoStore, Error, "Invalid WriteBackMetdataToAssetRegistry value: %ls - check setting in ProjectSettings -> Packaging", *WriteBackMetadataToAssetRegistry);
+			UE_LOGF(LogIoStore, Error, "Valid options are: AdjacentFile, OriginalFile, Disabled.");
 			return -1;
 		}
 
@@ -10205,7 +10241,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		}
 		else
 		{
-			UE_LOG(LogIoStore, Fatal, TEXT("Failed loading package store manifest '%s'"), *PackageStoreManifestFilename);
+			UE_LOGF(LogIoStore, Fatal, "Failed loading package store manifest '%ls'", *PackageStoreManifestFilename);
 		}
 	}
 	else
@@ -10221,12 +10257,12 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 			}
 			else
 			{
-				UE_LOG(LogIoStore, Fatal, TEXT("Failed loading project store '%s'"), *ProjectStoreFilename);
+				UE_LOGF(LogIoStore, Fatal, "Failed loading project store '%ls'", *ProjectStoreFilename);
 			}
 		}
 		else
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Expected -PackageStoreManifest=<path to package store manifest> or -ProjectStore=<path to project store marker>"));
+			UE_LOGF(LogIoStore, Error, "Expected -PackageStoreManifest=<path to package store manifest> or -ProjectStore=<path to project store marker>");
 			return -1;
 		}
 	}
@@ -10242,24 +10278,24 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		TArray<uint8> ScriptObjectsData;
 		if (!FFileHelper::LoadFileToArray(ScriptObjectsData, *ScriptObjectsFile))
 		{
-			UE_LOG(LogIoStore, Fatal, TEXT("Failed reading script objects file '%s'"), *ScriptObjectsFile);
+			UE_LOGF(LogIoStore, Fatal, "Failed reading script objects file '%ls'", *ScriptObjectsFile);
 		}
 		Arguments.ScriptObjects = MakeUnique<FIoBuffer>(FIoBuffer::Clone, ScriptObjectsData.GetData(), ScriptObjectsData.Num());
 	}
 	else
 	{
-		UE_CLOG(!Arguments.PackageStore->HasZenStoreClient(), LogIoStore, Fatal, TEXT("Expected -ScriptObjects=<path to script objects file> argument"));
+		UE_CLOGF(!Arguments.PackageStore->HasZenStoreClient(), LogIoStore, Fatal, "Expected -ScriptObjects=<path to script objects file> argument");
 		TIoStatusOr<FIoBuffer> Status = Arguments.PackageStore->ReadChunk(CreateIoChunkId(0, 0, EIoChunkType::ScriptObjects));
-		UE_CLOG(!Status.IsOk(), LogIoStore, Fatal, TEXT("Failed reading script objects chunk '%s'"), *Status.Status().ToString());
+		UE_CLOGF(!Status.IsOk(), LogIoStore, Fatal, "Failed reading script objects chunk '%ls'", *Status.Status().ToString());
 		Arguments.ScriptObjects = MakeUnique<FIoBuffer>(Status.ConsumeValueOrDie());
 	}
 
 	{
 		IOSTORE_CPU_SCOPE(FindCookedAssets);
-		UE_LOG(LogIoStore, Display, TEXT("Searching for cooked assets in folder '%s'"), *Arguments.CookedDir);
+		UE_LOGF(LogIoStore, Display, "Searching for cooked assets in folder '%ls'", *Arguments.CookedDir);
 		FCookedFileVisitor CookedFileVistor(Arguments.CookedFileStatMap);
 		IFileManager::Get().IterateDirectoryStatRecursively(*Arguments.CookedDir, CookedFileVistor);
-		UE_LOG(LogIoStore, Display, TEXT("Found '%d' files"), Arguments.CookedFileStatMap.Num());
+		UE_LOGF(LogIoStore, Display, "Found '%d' files", Arguments.CookedFileStatMap.Num());
 	}
 
 	return CreateTarget(Arguments, WriterSettings);

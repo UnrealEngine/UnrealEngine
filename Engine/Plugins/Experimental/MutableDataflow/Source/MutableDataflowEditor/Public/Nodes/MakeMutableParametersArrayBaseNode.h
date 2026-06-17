@@ -13,7 +13,7 @@ USTRUCT(meta = (Experimental))
 struct FMakeMutableParametersArrayBaseNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeMutableParametersArrayBaseNode, "MakeParametersArray", "Mutable", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeMutableParametersArrayBaseNode, "MakeParametersArray", "Mutable|Parameters", "")
 	
 public:
 	FMakeMutableParametersArrayBaseNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
@@ -79,15 +79,18 @@ template <typename T>
 void FMakeMutableParametersArrayBaseNode::EvaluateParameterNode(const TArray<T>& InputParameters, const TArray<T>& OutputParameters,  UE::Dataflow::FContext& Context,
 	const FDataflowOutput* Out) const
 {
-	// Grab the values from the inputs
-	TArray<T> Output;
-	for (const T& Parameter : InputParameters)
+	if (Out->IsA(&OutputParameters))
 	{
-		Output.Add(GetValue(Context, &Parameter));
-	}
+		// Grab the values from the inputs
+		TArray<T> Output;
+		for (const T& Parameter : InputParameters)
+		{
+			Output.Add(GetValue(Context, &Parameter));
+		}
 
-	// Provide the composed array as an output
-	SetValue(Context, Output, &OutputParameters);
+		// Provide the composed array as an output
+		SetValue(Context, Output, &OutputParameters);
+	}
 }
 
 

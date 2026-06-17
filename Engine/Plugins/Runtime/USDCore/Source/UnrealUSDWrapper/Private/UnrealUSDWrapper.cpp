@@ -51,6 +51,10 @@
 #include "pxr/usd/sdf/fileFormat.h"
 #include "pxr/usd/sdf/path.h"
 #include "pxr/usd/sdf/schema.h"
+#include "pxr/usd/sdf/usdFileFormat.h"
+#include "pxr/usd/sdf/usdaFileFormat.h"
+#include "pxr/usd/sdf/usdcFileFormat.h"
+#include "pxr/usd/sdf/usdzFileFormat.h"
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/common.h"
 #include "pxr/usd/usd/debugCodes.h"
@@ -60,10 +64,6 @@
 #include "pxr/usd/usd/schemaBase.h"
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usd/stageCacheContext.h"
-#include "pxr/usd/usd/usdaFileFormat.h"
-#include "pxr/usd/usd/usdcFileFormat.h"
-#include "pxr/usd/usd/usdFileFormat.h"
-#include "pxr/usd/usd/usdzFileFormat.h"
 #include "pxr/usd/usd/variantSets.h"
 #include "pxr/usd/usdGeom/mesh.h"
 #include "pxr/usd/usdGeom/metrics.h"
@@ -100,6 +100,9 @@ namespace UnrealIdentifiers
 	const TfToken SubdivisionAPI("SubdivisionAPI");
 	const TfToken SubdivisionLevel = TfToken("unreal:subdivisionLevel");
 
+	const FString StaticMeshBuildSettingsAPI(TEXT("StaticMeshBuildSettingsAPI"));
+	const FString NaniteBuildSettingsAPI(TEXT("NaniteBuildSettingsAPI"));
+
 	const TfToken MaterialAssignment = TfToken("unrealMaterial");
 	const TfToken Unreal = TfToken("unreal");
 
@@ -130,11 +133,18 @@ namespace UnrealIdentifiers
 	const TfToken Metallic = TfToken("metallic");
 	const TfToken Roughness = TfToken("roughness");
 	const TfToken Opacity = TfToken("opacity");
+	const TfToken OpacityMode = TfToken("opacityMode");
+	const TfToken OpacityThreshold = TfToken("opacityThreshold");
 	const TfToken Normal = TfToken("normal");
 	const TfToken Specular = TfToken("specular");
+	const TfToken SpecularColor = TfToken("specularColor");
+	const TfToken UseSpecularWorkflow = TfToken("useSpecularWorkflow");
+	const TfToken ClearCoat = TfToken("clearcoat");
+	const TfToken ClearCoatRoughness = TfToken("clearcoatRoughness");
 	const TfToken Anisotropy = TfToken("anisotropy");
 	const TfToken Tangent = TfToken("tangent");
 	const TfToken SubsurfaceColor = TfToken("subsurfaceColor");
+	const TfToken Displacement = TfToken("displacement");
 	const TfToken Occlusion = TfToken("occlusion");
 	const TfToken Refraction = TfToken("ior");
 
@@ -231,10 +241,6 @@ EUsdPurpose IUsdPrim::GetPurpose(const UsdPrim& Prim, bool bComputed)
 	UsdGeomImageable Geom(Prim);
 	if (Geom)
 	{
-		// Use compute purpose because it depends on the hierarchy:
-		// "If the purpose of </RootPrim> is set to "render", then the effective purpose
-		// of </RootPrim/ChildPrim> will be "render" even if that prim has a different
-		// authored value for purpose."
 		TfToken Purpose;
 		if (bComputed)
 		{
@@ -410,10 +416,9 @@ bool IUsdPrim::SetActiveLODIndex(const pxr::UsdPrim& Prim, int LODIndex)
 		{
 			vector<string> VariantNames = LODVariantSet.GetVariantNames();
 
-			bool bResult = false;
 			if (LODIndex < VariantNames.size())
 			{
-				bResult = LODVariantSet.SetVariantSelection(VariantNames[LODIndex]);
+				return LODVariantSet.SetVariantSelection(VariantNames[LODIndex]);
 			}
 		}
 	}
@@ -461,6 +466,11 @@ FName UnrealIdentifiers::TransformPropertyName = TEXT("Transform");	   // Fake F
 FName UnrealIdentifiers::HiddenInGamePropertyName = GET_MEMBER_NAME_CHECKED(USceneComponent, bHiddenInGame);
 FName UnrealIdentifiers::HiddenPropertyName = AActor::GetHiddenPropertyName();
 
+FName UnrealIdentifiers::AspectRatioPropertyName = GET_MEMBER_NAME_CHECKED(UCameraComponent, AspectRatio);
+FName UnrealIdentifiers::OrthoWidthPropertyName = GET_MEMBER_NAME_CHECKED(UCameraComponent, OrthoWidth);
+FName UnrealIdentifiers::OrthoFarClipPlanePropertyName = GET_MEMBER_NAME_CHECKED(UCameraComponent, OrthoFarClipPlane);
+FName UnrealIdentifiers::OrthoNearClipPlanePropertyName = GET_MEMBER_NAME_CHECKED(UCameraComponent, OrthoNearClipPlane);
+
 FName UnrealIdentifiers::CurrentFocalLengthPropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, CurrentFocalLength);
 FName UnrealIdentifiers::ManualFocusDistancePropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, FocusSettings.ManualFocusDistance);
 FName UnrealIdentifiers::CurrentAperturePropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, CurrentAperture);
@@ -470,9 +480,10 @@ FName UnrealIdentifiers::SensorHorizontalOffsetPropertyName = GET_MEMBER_NAME_CH
 FName UnrealIdentifiers::SensorVerticalOffsetPropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, Filmback.SensorVerticalOffset);
 FName UnrealIdentifiers::ExposureCompensationPropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, PostProcessSettings.AutoExposureBias);
 FName UnrealIdentifiers::ProjectionModePropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, ProjectionMode);
-FName UnrealIdentifiers::OrthoFarClipPlanePropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, OrthoFarClipPlane);
-FName UnrealIdentifiers::OrthoNearClipPlanePropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, OrthoNearClipPlane);
 FName UnrealIdentifiers::CustomNearClipppingPlanePropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, CustomNearClippingPlane);
+FName UnrealIdentifiers::DepthOfFieldFstopPropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, PostProcessSettings.DepthOfFieldFstop);
+FName UnrealIdentifiers::CameraISOPropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, PostProcessSettings.CameraISO);
+FName UnrealIdentifiers::CameraShutterSpeedPropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, PostProcessSettings.CameraShutterSpeed);
 
 FName UnrealIdentifiers::IntensityPropertyName = GET_MEMBER_NAME_CHECKED(ULightComponentBase, Intensity);
 FName UnrealIdentifiers::LightColorPropertyName = GET_MEMBER_NAME_CHECKED(ULightComponentBase, LightColor);
@@ -531,11 +542,11 @@ namespace UsdWrapperUtils
 	void CheckIfForceDisabled()
 	{
 #if USD_FORCE_DISABLED
-		UE_LOG(
+		UE_LOGF(
 			LogUsd,
 			Error,
-			TEXT("The USD SDK is disabled because the executable is not forcing the ansi C allocator (you need to set 'FORCE_ANSI_ALLOCATOR=1' as a "
-				 "global definition on your project *.Target.cs file). Read the comments at the end of UnrealUSDWrapper.Build.cs for more details.")
+			"The USD SDK is disabled because the executable is not forcing the ansi C allocator (you need to set 'FORCE_ANSI_ALLOCATOR=1' as a "
+				 "global definition on your project *.Target.cs file). Read the comments at the end of UnrealUSDWrapper.Build.cs for more details."
 		);
 #endif	  // USD_FORCE_DISABLED
 	}
@@ -639,18 +650,16 @@ namespace UE::UnrealUSDWrapper::Private
 		const FName ModuleName = TEXT("UnrealUSDWrapper");
 		if (!Manager.IsModuleLoaded(ModuleName))
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogUsd,
 				Log,
-				TEXT(
-					"Attempted to call a static function from UnrealUSDWrapper before the module is actually loaded! The module will be loaded now, but not all static functions have this check. In general, please ensure an Unreal module is loaded before calling any of its static functions, for example by calling 'FModuleManager::LoadModuleChecked<IUnrealUSDWrapperModule>(\"UnrealUSDWrapper\");' beforehand."
-				)
+				"Attempted to call a static function from UnrealUSDWrapper before the module is actually loaded! The module will be loaded now, but not all static functions have this check. In general, please ensure an Unreal module is loaded before calling any of its static functions, for example by calling 'FModuleManager::LoadModuleChecked<IUnrealUSDWrapperModule>(\"UnrealUSDWrapper\");' beforehand."
 			);
 
 			IModuleInterface* LoadedModule = Manager.LoadModule(ModuleName);
 			if (!LoadedModule)
 			{
-				UE_LOG(LogUsd, Warning, TEXT("Failed to load the UnrealUSDWrapper module!"));
+				UE_LOGF(LogUsd, Warning, "Failed to load the UnrealUSDWrapper module!");
 			}
 		}
 	}
@@ -702,7 +711,7 @@ TArray<FString> UnrealUSDWrapper::GetAllSupportedFileFormats() TSAN_SAFE
 	for (const std::string& Ext : Extensions)
 	{
 		// Ignore formats that don't target "usd"
-		pxr::SdfFileFormatConstPtr Format = pxr::SdfFileFormat::FindByExtension(Ext, pxr::UsdUsdFileFormatTokens->Target);
+		pxr::SdfFileFormatConstPtr Format = pxr::SdfFileFormat::FindByExtension(Ext, pxr::SdfUsdFileFormatTokens->Target);
 		if (Format == nullptr)
 		{
 			continue;
@@ -725,10 +734,10 @@ TArray<FString> UnrealUSDWrapper::GetNativeFileFormats() TSAN_SAFE
 	FScopedUsdAllocs Allocs;
 
 	const pxr::TfTokenVector NativeFormatIds{
-		pxr::UsdUsdFileFormatTokens->Id,
-		pxr::UsdUsdaFileFormatTokens->Id,
-		pxr::UsdUsdcFileFormatTokens->Id,
-		pxr::UsdUsdzFileFormatTokens->Id
+		pxr::SdfUsdFileFormatTokens->Id,
+		pxr::SdfUsdaFileFormatTokens->Id,
+		pxr::SdfUsdcFileFormatTokens->Id,
+		pxr::SdfUsdzFileFormatTokens->Id
 	};
 
 	std::set<std::string> FileExtensions;
@@ -764,7 +773,7 @@ void UnrealUSDWrapper::GetNativeFileFormats(TArray<FString>& OutTextFormats, TAr
 	FScopedUsdAllocs Allocs;
 
 	std::set<std::string> TextExtensions;
-	const pxr::SdfFileFormatConstPtr TextFormat = pxr::SdfFileFormat::FindById(pxr::UsdUsdaFileFormatTokens->Id);
+	const pxr::SdfFileFormatConstPtr TextFormat = pxr::SdfFileFormat::FindById(pxr::SdfUsdaFileFormatTokens->Id);
 	if (TextFormat)
 	{
 		for (const std::string& FileExtension : TextFormat->GetFileExtensions())
@@ -780,9 +789,9 @@ void UnrealUSDWrapper::GetNativeFileFormats(TArray<FString>& OutTextFormats, TAr
 	}
 
 	const static std::vector<pxr::TfToken> BinaryFormatIds{
-		pxr::UsdUsdFileFormatTokens->Id,
-		pxr::UsdUsdcFileFormatTokens->Id,
-		pxr::UsdUsdzFileFormatTokens->Id
+		pxr::SdfUsdFileFormatTokens->Id,
+		pxr::SdfUsdcFileFormatTokens->Id,
+		pxr::SdfUsdzFileFormatTokens->Id
 	};
 
 	std::set<std::string> PossiblyBinaryExtensions;
@@ -1172,9 +1181,12 @@ public:
 #if USE_USD_SDK
 		LLM_SCOPE_BYTAG(Usd);
 
+#if PLATFORM_WINDOWS
 #if !USE_USD_MEMORY_MANAGER
+		// Only Windows need to register the memory overloads when enabled in the USD SDK
 		pxr::MemoryOverloads::RegisterMallocFree(FMemory_Malloc, FMemory_Free);
 #endif
+#endif // PLATFORM_WINDOWS
 		
 		// Path to USD base plugins
 		FString UsdPluginsPath = FPaths::Combine(TEXT(".."), TEXT("ThirdParty"), TEXT("USD"), TEXT("UsdResources"));

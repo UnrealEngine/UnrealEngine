@@ -17,7 +17,7 @@ const FSceneOutlinerTreeItemType ISceneOutlinerTreeItem::Type;
 
 const FLinearColor FSceneOutlinerCommonLabelData::DarkColor(0.15f, 0.15f, 0.15f);
 
-TOptional<FLinearColor> FSceneOutlinerCommonLabelData::GetForegroundColor(const ISceneOutlinerTreeItem& TreeItem) const
+TOptional<FLinearColor> FSceneOutlinerCommonLabelData::GetForegroundColor(TWeakPtr<ISceneOutliner> WeakSceneOutliner, const ISceneOutlinerTreeItem& TreeItem)
 {
 	if (!TreeItem.IsValid())
 	{
@@ -30,8 +30,15 @@ TOptional<FLinearColor> FSceneOutlinerCommonLabelData::GetForegroundColor(const 
 		TSharedPtr<FDragDropOperation> DragDropOp = FSlateApplication::Get().GetDragDroppingContent();
 
 		FSceneOutlinerDragDropPayload DraggedObjects(*DragDropOp);
-		const auto Outliner = WeakSceneOutliner.Pin();
-		if (Outliner->GetMode()->ParseDragDrop(DraggedObjects, *DragDropOp) && !Outliner->GetMode()->ValidateDrop(TreeItem, DraggedObjects).IsValid())
+
+		if (const TSharedPtr<ISceneOutliner> Outliner = WeakSceneOutliner.Pin())
+		{
+			if (Outliner->GetMode()->ParseDragDrop(DraggedObjects, *DragDropOp) && !Outliner->GetMode()->ValidateDrop(TreeItem, DraggedObjects).IsValid())
+			{
+				return DarkColor;
+			}
+		}
+		else
 		{
 			return DarkColor;
 		}
@@ -68,6 +75,11 @@ TOptional<FLinearColor> FSceneOutlinerCommonLabelData::GetForegroundColor(const 
 	}
 	
 	return TOptional<FLinearColor>();
+}
+
+TOptional<FLinearColor> FSceneOutlinerCommonLabelData::GetForegroundColor(const ISceneOutlinerTreeItem& TreeItem) const
+{
+	return GetForegroundColor(WeakSceneOutliner, TreeItem);
 }
 
 bool FSceneOutlinerCommonLabelData::CanExecuteRenameRequest(const ISceneOutlinerTreeItem& Item) const

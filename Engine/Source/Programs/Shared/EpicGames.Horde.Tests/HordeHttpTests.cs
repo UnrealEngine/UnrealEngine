@@ -13,7 +13,6 @@ using EpicGames.Core;
 using EpicGames.Horde.Server;
 using EpicGames.OIDC;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace EpicGames.Horde.Tests;
@@ -30,8 +29,8 @@ public class FakeServerWithAuth : HttpMessageHandler
 {
 	public const string ServerUrl = "http://fake-server-test";
 	public const string SuccessResponse = "fakeServerSuccess";
-	
-	public List<HttpRequestMessage> HttpRequests { get; } = new();
+
+	public List<HttpRequestMessage> HttpRequests { get; } = [];
 	private readonly GetAuthConfigResponse? _authConfigResponse;
 	private readonly FakeOidcTokenManager _oidcTokenManager;
 
@@ -39,11 +38,13 @@ public class FakeServerWithAuth : HttpMessageHandler
 	{
 		_authConfigResponse = authConfigResponse ?? new GetAuthConfigResponse
 		{
-			Method = AuthMethod.OpenIdConnect, ServerUrl = ServerUrl, LocalRedirectUrls = new[] { ServerUrl }
+			Method = AuthMethod.OpenIdConnect,
+			ServerUrl = ServerUrl,
+			LocalRedirectUrls = [ServerUrl]
 		};
 		_oidcTokenManager = oidcTokenManager;
 	}
-	
+
 	/// <summary>
 	/// Get the access token used by a request received in the fake server
 	/// </summary>
@@ -66,7 +67,7 @@ public class FakeServerWithAuth : HttpMessageHandler
 		{
 			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(_authConfigResponse)) });
 		}
-		
+
 		Console.WriteLine($"Saving request {request.RequestUri} {request.Headers.Authorization}");
 		HttpRequests.Add(request);
 		try
@@ -99,50 +100,49 @@ public class HordeHttpAuthHandlerTests
 
 		await SendHttpRequestAsync(client);
 		Assert.AreEqual(_oidc.AccessToken, server.GetAccessTokenUsed(0));
-		
+
 		await SendHttpRequestAsync(client);
 		Assert.AreEqual(_oidc.AccessToken, server.GetAccessTokenUsed(1));
 		Assert.AreEqual(server.GetAccessTokenUsed(0), server.GetAccessTokenUsed(1));
 	}
-	
+
 	[TestMethod]
 	public async Task AccessToken_Expired_IsRefreshedAsync()
 	{
 		(HttpClient client, FakeServerWithAuth server) = CreateClientServer(_oidc);
-		
+
 		// Send a first request to obtain an access token then advance time so it expires
 		await SendHttpRequestAsync(client);
 		_clock.Advance(TimeSpan.FromMinutes(30));
-		
+
 		await SendHttpRequestAsync(client);
 		Assert.AreEqual(_oidc.AccessToken, server.GetAccessTokenUsed());
 		Assert.AreNotEqual(server.GetAccessTokenUsed(0), server.GetAccessTokenUsed(1));
 	}
 
 	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope")]
-	private static (HttpClient client, FakeServerWithAuth server) CreateClientServer(FakeOidcTokenManager oidcTokenManager, HordeOptions? hordeOptions = null)
+	private (HttpClient client, FakeServerWithAuth server) CreateClientServer(FakeOidcTokenManager oidcTokenManager)
 	{
-		FakeServerWithAuth server = new (oidcTokenManager);
+		FakeServerWithAuth server = new(oidcTokenManager);
 		using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
 		{
 			builder.SetMinimumLevel(LogLevel.Debug);
 			builder.AddSimpleConsole(options => { options.SingleLine = true; });
 		});
 
-		ILogger<HordeHttpAuthHandlerState> logger = loggerFactory.CreateLogger<HordeHttpAuthHandlerState>();
-		OptionsWrapper<HordeOptions> options = new (hordeOptions ?? new HordeOptions());
-		InMemoryTokenStore inMemoryTokenStore = new ();
-		HordeHttpAuthHandlerState state = new HordeHttpAuthHandlerState(server, new Uri("http://fake-server"), options, logger, inMemoryTokenStore, oidcTokenManager);
-		HordeHttpAuthHandler authHandler = new HordeHttpAuthHandler(server, state, options);
+		ILogger<OidcAuthState> logger = loggerFactory.CreateLogger<OidcAuthState>();
+		IOidcAuthStateConfig oidcAuthStateConfig = new OidcAuthStateConfig("Horde");
+		OidcAuthState state = new(oidcTokenManager, new NullStaticAccessTokenProvider(), _clock, oidcAuthStateConfig, logger);
+		HttpOidcAuthHandler authHandler = new(server, state, new HttpOidcAuthHandlerConfig("Horde-AllowInteractiveLogin"));
 
 		authHandler.InnerHandler = server;
 		HttpClient client = new(authHandler);
 		return (client, server);
 	}
-	
+
 	private static async Task SendHttpRequestAsync(HttpClient client)
 	{
-		using HttpRequestMessage req = new (HttpMethod.Get, FakeServerWithAuth.ServerUrl);
+		using HttpRequestMessage req = new(HttpMethod.Get, FakeServerWithAuth.ServerUrl);
 		HttpResponseMessage res = await client.SendAsync(req);
 		Assert.AreEqual(FakeServerWithAuth.SuccessResponse, await res.Content.ReadAsStringAsync());
 		Assert.AreEqual(HttpStatusCode.OK, res.StatusCode);

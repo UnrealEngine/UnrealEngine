@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Async/TaskGraphInterfaces.h"
+#include "Async/RecursiveMutex.h"
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
 #include "Materials/MaterialParameters.h"
@@ -13,6 +14,7 @@
 #include "UObject/Object.h"
 #include "Misc/Guid.h"
 #include "Misc/Optional.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/SharedPointer.h"
 #include "Engine/EngineTypes.h"
@@ -47,12 +49,12 @@ class UPhysicalMaterialMask;
 class USubsurfaceProfile;
 class USpecularProfile;
 class UNeuralProfile;
+class UToonProfile;
 class UTexture;
 class UMaterialInstance;
 struct FDebugShaderTypeInfo;
 struct FMaterialParameterInfo;
 struct FMaterialResourceLocOnDisk;
-class FMaterialCachedData;
 struct FMaterialCachedExpressionData;
 struct FMaterialCachedExpressionEditorOnlyData;
 #if WITH_EDITOR
@@ -65,35 +67,70 @@ enum EShaderPlatform : uint16;
 struct FSubstrateCompilationConfig;
 class UMaterialExpressionCustomOutput;
 struct FMaterialInsights;
+struct FStreamingRenderAssetPrimitiveInfo;
 
 typedef TArray<FMaterialResource*> FMaterialResourceDeferredDeletionArray;
 
+/** Enumeration of material usage types. */
 UENUM(BlueprintType)
 enum EMaterialUsage : int
 {
+	/** Indicates that the material and its instances can be used with skeletal meshes. */
 	MATUSAGE_SkeletalMesh,
+	/** Indicates that the material and its instances can be used with particle sprites. */
 	MATUSAGE_ParticleSprites,
+	/** Indicates that the material and its instances can be used with beam trails. */
 	MATUSAGE_BeamTrails,
+	/** Indicates that the material and its instances can be used with mesh particles. */
 	MATUSAGE_MeshParticles,
+	/** Indicates that the material and its instances can be used with static lighting. */
 	MATUSAGE_StaticLighting,
+	/** Indicates that the material and its instances can be used with morph targets. */
 	MATUSAGE_MorphTargets,
+	/** Indicates that the material and its instances can be used with spline meshes. */
 	MATUSAGE_SplineMesh,
+	/** Indicates that the material and its instances can be used with instanced static meshes. */
 	MATUSAGE_InstancedStaticMeshes,
+	/** Indicates that the material and its instances can be use with geometry collections. */
 	MATUSAGE_GeometryCollections,
+	/** Indicates that the material and its instances can be used with clothing. */
 	MATUSAGE_Clothing,
+	/** Indicates that the material and its instances can be used with Niagara sprites. */
 	MATUSAGE_NiagaraSprites,
+	/** Indicates that the material and its instances can be used with Niagara ribbons. */
 	MATUSAGE_NiagaraRibbons,
+	/** Indicates that the material and its instances can be used with Niagara meshes. */
 	MATUSAGE_NiagaraMeshParticles,
+	/** Indicates that the material and its instances can be use with geometry caches. */
 	MATUSAGE_GeometryCache,
+	/** Indicates that the material and its instances can be use with water. */
 	MATUSAGE_Water,
+	/** Indicates that the material and its instances can be use with hair strands. */
 	MATUSAGE_HairStrands,
+	/** Indicates that the material and its instances can be use with LiDAR Point Clouds. */
 	MATUSAGE_LidarPointCloud,
+	/** Indicates that the material and its instances can be used with Virtual Heightfield Mesh. (Deprecated). */
 	MATUSAGE_VirtualHeightfieldMesh,
+	/** Indicates that the material and its instances can be used with Nanite meshes. */
 	MATUSAGE_Nanite,
+	/** Indicates that the material and its instances can be used with Nanite voxel meshes. */
 	MATUSAGE_Voxels,
+	/** Indicates that the material and its instances with volumetric cloud. Without that flag, it can only be used on volumetric fog. */
 	MATUSAGE_VolumetricCloud,
+	/** Indicates that the material and its instances with heterogeneous volumes. Without that flag, it can only be used on volumetric fog. */
 	MATUSAGE_HeterogeneousVolumes,
+	/** Indicates that the material and its instances can be used on static meshes. */
 	MATUSAGE_StaticMesh,
+	/** Indicates that the material and its instances can be used with editor compositing. */
+	MATUSAGE_EditorCompositing,
+	/** Indicates that the material and its instances can be used with neural network engine. */
+	MATUSAGE_NeuralNetworks,
+	/** Indicates that the material and its instances can be used with mesh deformers. */
+	MATUSAGE_MeshDeformer,
+	/** Indicates that the material and its instances can be used with instanced skinned meshes. */
+	MATUSAGE_InstancedSkinnedMesh,
+	/** Indicates that the material and its instances can be used with Nanite curve meshes. */
+	MATUSAGE_Curves,
 
 	MATUSAGE_MAX,
 };
@@ -232,6 +269,9 @@ struct FMaterialAnalysisResult
 	/** Whether any vertex data is used */
 	bool bRequiresVertexData = false;
 
+	/** Whether the world position (excluding shader offsets) is used */
+	bool bRequiresWorldPosition = false;
+
 	/** If material translation was success, valid in AnalyzeMaterialTranslationOutput */
 	bool bTranslationSuccess = false;
 
@@ -242,32 +282,48 @@ struct FMaterialAnalysisResult
 	uint16 EstimatedNumTextureSamplesPS = 0;
 };
 
-USTRUCT()
 struct FTextureSamplingInfo
 {
-	GENERATED_BODY()
+	FTextureSamplingInfo()
+	{
+		for (uint32 Index = 0; Index < MAX_TEXCOORDS; ++Index)
+		{
+			ChannelMinSamplingScale[Index] = UE_MAX_FLT;
+		}
+	}
 
-	FTextureSamplingInfo(UTexture* InTexture = nullptr)
-		: bIsValid(false)
-		, Texture(InTexture)
-		, ChannelMinSamplingScale(InPlace, UE_MAX_FLT)
-	{}
+	explicit FTextureSamplingInfo(UTexture* InTexture)
+		: FTextureSamplingInfo()
+	{
+		Texture = InTexture;
+	}
 
-	bool bIsValid;
-	
-	UPROPERTY()
-	TObjectPtr<UTexture> Texture;
+	TObjectPtr<UTexture> Texture = nullptr;
 
-	TStaticArray<float, MAX_TEXCOORDS> ChannelMinSamplingScale;
+	float ChannelMinSamplingScale[MAX_TEXCOORDS] = { };
+
+	ENGINE_API float GetTextureDensity(const FMeshUVChannelInfo& UVChannelData) const;
+	bool operator==(const FTextureSamplingInfo&) const = default;
 };
 
-USTRUCT()
 struct FMaterialCachedTexturesSamplingInfo
 {
-	GENERATED_BODY()
+	struct FShaderPlatformMapping
+	{
+		TStaticArray<TArray<uint16>, EMaterialQualityLevel::Num> QualityMapping{};
+	};
 
-	UPROPERTY()
+	FShaderPlatformMapping ShaderPlatformMapping;
+
 	TArray<FTextureSamplingInfo> TextureSamplingInfos;
+
+	void AddReferencedObjects(FReferenceCollector& Collector);
+	void GetStreamingRenderAssetPrimitiveInfo(
+		const FBoxSphereBounds& ComponentBounds,
+		const float ComponentScaling,
+		const FMeshUVChannelInfo& InUVChannelData,
+		const EMaterialQualityLevel::Type& MaterialQualityLevel,
+		TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingTextures) const;
 };
 
 UCLASS(Optional)
@@ -312,13 +368,11 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 public:
-#if !WITH_EDITOR
-	const FMaterialCachedTexturesSamplingInfo* GetCachedTexturesSamplingInfo() const
-	{
-		return CachedTexturesSamplingInfo.GetPtrOrNull();
-	}
-	ENGINE_API virtual FTextureSamplingInfo CalculateTexturesSamplingInfo(UTexture* Texture);
-#endif
+	ENGINE_API TSharedPtr<const FMaterialCachedTexturesSamplingInfo> GetCachedTexturesSamplingInfo() const;
+	ENGINE_API virtual bool CalculateTexturesSamplingInfo(UTexture* Texture, FTextureSamplingInfo& OutTextureSamplingInfo) const;
+
+	UE_DEPRECATED(5.8, "CalculateTexturesSamplingInfo is now const, returns bool, and takes an FTextureSamplingInfo out-parameter. Override the new signature instead.")
+	virtual FTextureSamplingInfo CalculateTexturesSamplingInfo(UTexture* Texture) final { return FTextureSamplingInfo{}; }
 
 	/** SubsurfaceProfile, for Screen Space Subsurface Scattering.. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Material, meta = (DisplayName = "Subsurface Profile"))
@@ -333,6 +387,10 @@ public:
 	/** Specular Profile. For internal usage, not editable/visible */
 	UPROPERTY()
 	TArray<TObjectPtr<class USpecularProfile>> SpecularProfiles;
+
+	/** Toon Profile. For internal usage, not editable/visible */
+	UPROPERTY()
+	TArray<TObjectPtr<class UToonProfile>> ToonProfiles;
 
 	/** Neural network profile. For internal usage, not editable/visible */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = PostProcessMaterial, meta = (DisplayName = "Neural Profile"))
@@ -363,22 +421,142 @@ protected:
 	UPROPERTY()
 	TArray<FMaterialTextureInfo> TextureStreamingData;
 
+	/** Default Textures. At runtime, based on cook output, if ShouldStripUnusedDefaultTextures returns true. */
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> ReferencedDefaultTextures;
+
 	/** Array of user data stored with the asset */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Instanced, Category = Material)
 	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
 
-#if !WITH_EDITOR
 	ENGINE_API void CacheTexturesSamplingInfo();
 	ENGINE_API virtual bool CanCacheTexturesSamplingInfo() const;
-#endif
 
-	/** Pre-cached texture sampling information used for texture streaming (calculated on load) **/
-	UPROPERTY(Transient)
-	TOptional<FMaterialCachedTexturesSamplingInfo> CachedTexturesSamplingInfo;
+	/** Global gate for the texture-sampling cache, independent of any single material instance. Returns
+	 *  false while running the cook commandlet, otherwise true iff the cache is enabled by CVar or by
+	 *  FSimpleStreamableAssetManager. Both driving CVars are read-only, so this value is fixed for the
+	 *  lifetime of the process once engine init has run. CanCacheTexturesSamplingInfo() defers to this. */
+	ENGINE_API static bool IsTexturesSamplingCacheGloballyEnabled();
+
+	/** Build a fresh cache from GetUsedTextures + CalculateTexturesSamplingInfo. Stateless; holds no
+	 *  locks. Callable on GT/parallel-GT only; must not run on a generic worker. Shared between the
+	 *  proactive CacheTexturesSamplingInfo path and the lazy path inside GetCachedTexturesSamplingInfo. */
+	ENGINE_API TSharedPtr<FMaterialCachedTexturesSamplingInfo> ComputeCachedTexturesSamplingInfo() const;
+
+	/** Pre-cached texture sampling information used for texture streaming. Mutated on first lazy
+	 *  read from GetCachedTexturesSamplingInfo and on each proactive refresh, so the field is mutable
+	 *  to let the const read path populate it. Writes are serialized through CachedTexturesSamplingInfoLock. */
+	mutable TSharedPtr<FMaterialCachedTexturesSamplingInfo> CachedTexturesSamplingInfo = nullptr;
+
+	/** RW lock whose underlying platform primitive is only created when the texture-sampling cache is globally enabled. */
+	class FCacheRWLock
+	{
+	public:
+		explicit FCacheRWLock(bool bEnabled)
+		{
+			if (bEnabled)
+			{
+				Lock.Emplace();
+			}
+		}
+
+		void ReadLock()
+		{
+			if (Lock.IsSet())
+			{
+				Lock->ReadLock();
+			}
+		}
+
+		void ReadUnlock()
+		{
+			if (Lock.IsSet())
+			{
+				Lock->ReadUnlock();
+			}
+		}
+
+		void WriteLock()
+		{
+			if (Lock.IsSet())
+			{
+				Lock->WriteLock();
+			}
+		}
+
+		void WriteUnlock()
+		{
+			if (Lock.IsSet())
+			{
+				Lock->WriteUnlock();
+			}
+		}
+
+	private:
+		TOptional<FTransactionallySafeRWLock> Lock;
+	};
+
+	/** Guards CachedTexturesSamplingInfo publication so game-thread writers cannot tear against
+	 *  worker/render-thread readers that copy the shared pointer through GetCachedTexturesSamplingInfo.
+	 *  Only relevant when the cache is globally enabled; see FCacheRWLock. */
+	mutable FCacheRWLock CachedTexturesSamplingInfoLock{ IsTexturesSamplingCacheGloballyEnabled() };
+
+#if !WITH_EDITOR
+	/**
+	 * Cached material relevance for async worker-thread access (cooked builds only).
+	 * Populated on GameThread via WarmRelevanceCache(). Generic workers read from cache
+	 * instead of going through GetRelevance_Internal -> _GameThread() methods
+	 * which read GameThreadShaderMap which is not safe from generic workers.
+	 *
+	 * bUsesMotionVectorWorldOffset and bUsesTemporalResponsiveness are not part of
+	 * FMaterialRelevance because it is exactly 64 bits with no room for additional fields.
+	 */
+	struct FCachedMaterialRelevance
+	{
+		FMaterialRelevance Relevance;
+		uint8 bUsesMotionVectorWorldOffset : 1 = 0;
+		uint8 bUsesTemporalResponsiveness : 1 = 0;
+	};
+
+	/**
+	 * Thread-safe write-once wrapper. 
+	 * GameThread writes via Set(), workers read via TryGet(). 
+	 */
+	struct FAtomicCachedMaterialRelevance
+	{
+		void Set(const FCachedMaterialRelevance& InValue)
+		{
+			Value = InValue;
+			bReady.store(true, std::memory_order_release);
+		}
+
+		// Cached relevance is not keyed by shader platform. In cooked builds the shader platform
+		// is fixed at startup and cannot change at runtime, so this is safe.
+		const FCachedMaterialRelevance* TryGet() const
+		{
+			if (bReady.load(std::memory_order_acquire))
+			{
+				return &Value;
+			}
+			return nullptr;
+		}
+
+	private:
+		FCachedMaterialRelevance Value;
+		std::atomic<bool> bReady{false};
+	};
+
+	FAtomicCachedMaterialRelevance CachedMaterialRelevance;
+#endif
 
 private:
 	/** Feature levels to force to compile. */
 	uint32 FeatureLevelsToForceCompile;
+
+#if WITH_EDITOR
+	/** Used for multithread access of TextureStreamingData in SortTextureStreamingData in editor (called by GetTextureDensity). */
+	mutable UE::FRecursiveMutex TextureStreamingDataMutex;
+#endif
 
 public:
 
@@ -419,6 +597,12 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, Category = ImportSettings)
 	TObjectPtr<class UAssetImportData> AssetImportData;
 	
+protected:
+#if WITH_EDITOR
+		/** Material resources being cached for cooking. */
+		TMap<const ITargetPlatform*, TArray<FMaterialResourceForCooking>> CachedMaterialResourcesForCooking;
+#endif
+
 private:
 	/** Unique ID for this material, used for caching during distributed lighting */
 	UPROPERTY()
@@ -495,7 +679,20 @@ public:
 
 	ENGINE_API virtual const FMaterialCachedExpressionData& GetCachedExpressionData(TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) const;
 
+#if WITH_EDITORONLY_DATA
+	/** @return The Index at which the given texture is present in the editor only Default Textures array. */
+	ENGINE_API int32 GetDefaultTextureIdx(UObject* InTexture) const;
+
+	/** @return Whether the given texture is present in the editor only Default Textures. */
+	ENGINE_API bool ContainsDefaultTexture(UObject* InTexture) const;
+
+	/** @return The array of default textures. */
+	ENGINE_API const TArray<TObjectPtr<UObject>>& GetDefaultTextures() const;
+#endif
+
 	ENGINE_API bool IsUsingNewHLSLGenerator() const;
+	
+	UE_DEPRECATED(5.8, "Use IsUsingNewHLSLGenerator instead")
 	ENGINE_API bool IsUsingNewTranslatorPrototype() const;
 
 	ENGINE_API const FSubstrateCompilationConfig& GetSubstrateCompilationConfig() const;
@@ -580,6 +777,9 @@ public:
 	ENGINE_API virtual void GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, ERHIFeatureLevel::Type FeatureLevel) const final;
 	ENGINE_API virtual void GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, EShaderPlatform InShaderPlatform) const;
 
+	/** Returns the textures which are used by the Uniform Expressions of the given Material Resource. */
+	ENGINE_API virtual void GetTextureExpressionValues(const FMaterialResource* MaterialResource, TArray<UTexture*>& OutTextures, TArray<TArray<int32>>* OutIndices = nullptr, bool bIncludeTextureCollections = false, bool bAllowOverrides = false) const;
+
 	/**
 	 * Override a specific texture (transient)
 	 *
@@ -598,18 +798,40 @@ public:
 	virtual void SetNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, EShaderPlatform InShaderPlatform) PURE_VIRTUAL(UMaterialInterface::SetNumericParameterDefault, return;);
 	virtual void ClearNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, EShaderPlatform InShaderPlatform) PURE_VIRTUAL(UMaterialInterface::ClearNumericParameterDefault, return;);
 
+	/** @return the name of the given usage flag. */
+	ENGINE_API static FString GetUsageName(EMaterialUsage Usage);
+
+	/** Returns the bit mask of all usage flags for this material. */
+	virtual uint32 GetUsageFlags() const PURE_VIRTUAL(UMaterialInterface::GetUsageFlags, return 0;);
+
+	/** @return true if this material can be used with the given usage flag. */
+	virtual bool GetUsageByFlag(EMaterialUsage Usage) const PURE_VIRTUAL(UMaterialInterface::GetUsageByFlag, return false;);
+
+	/** 
+	 * Set the usage flag on this material. 
+	 * @return true if the material can be used for rendering with the given flag.
+     */
+	virtual bool SetMaterialUsage(EMaterialUsage Usage) PURE_VIRTUAL(UMaterialInterface::SetMaterialUsage, return false;);
+
 	/**
 	 * Checks if the material can be used with the given usage flag.  
-	 * If the flag isn't set in the editor, it will be set and the material will be recompiled with it.
-	 * @param Usage - The usage flag to check
-	 * @return bool - true if the material can be used for rendering with the given type.
+	 * In the editor, if the flag isn't set, it will be set and the material will be recompiled with it.
+	 * @return true if the material can be used for rendering with the given flag.
 	 */
-	virtual bool CheckMaterialUsage(const EMaterialUsage Usage) PURE_VIRTUAL(UMaterialInterface::CheckMaterialUsage,return false;);
-	/**
-	 * Same as above but is valid to call from any thread. In the editor, this might spin and stall for a shader compile
-	 */
-	virtual bool CheckMaterialUsage_Concurrent(const EMaterialUsage Usage) const PURE_VIRTUAL(UMaterialInterface::CheckMaterialUsage,return false;);
+	ENGINE_API bool CheckMaterialUsage(EMaterialUsage Usage);
 
+	/** 
+	 * Same as CheckMaterialUsage() but is valid to call from any thread. In the editor, this might spin and stall for a shader compile. 
+	 * @return true if the material can be used for rendering with the given flag.
+	 */
+	ENGINE_API bool CheckMaterialUsage_Concurrent(EMaterialUsage Usage) const;
+
+	/**
+	 * Tests to see if this material needs a usage flag update.
+	 * @return true if we need to call SetMaterialUsage.
+	 */
+	ENGINE_API bool NeedsSetMaterialUsage_Concurrent(bool &bOutHasUsage, EMaterialUsage Usage) const;
+	
 	/**
 	 * Get the static permutation resource if the instance has one
 	 * @return - the appropriate FMaterialResource if one exists, otherwise NULL
@@ -625,6 +847,12 @@ public:
 	UE_DEPRECATED(5.7, "Please use GetMaterialResource with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	virtual const FMaterialResource* GetMaterialResource(ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type QualityLevel = EMaterialQualityLevel::Num) const final { return NULL; }
 	virtual const FMaterialResource* GetMaterialResource(EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type QualityLevel = EMaterialQualityLevel::Num) const { return NULL; }
+
+	/**
+	 * Get the Material Resources created by the given Material, restricted to the given Quality Range and Shader Platform Range
+	 * @return - The appropriate FMaterialResources, if any exist
+	 */
+	static TArray<const FMaterialResource*, TInlineAllocator<4>> GetMaterialResources(const UMaterialInterface* InMaterial, const FInt32Range InQualityLevelRange, const FInt32Range InShaderPlatformRange);
 
 	/**
 	 * Get the material layers stack
@@ -759,8 +987,10 @@ public:
 	ENGINE_API virtual void GetReferencedTexturesAndOverrides(TSet<const UTexture*>& InOutTextures) const;
 #endif // WITH_EDITOR
 
-	/** Get textures referenced by expressions, including nested functions. */
 	ENGINE_API TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const;
+
+	/** @return The default texture relevant to the given Idx. At runtime, if ShouldStripUnusedDefaultTextures returns true, these are present based the compilation output. */
+	virtual TObjectPtr<UObject> GetDefaultTextureAtIdx(const int32 InIdx, TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) PURE_VIRTUAL(UMaterialInterface::GetDefaultTextureAtIdx, return nullptr;);
 
 	ENGINE_API TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const;
 
@@ -779,6 +1009,15 @@ public:
 	UE_DEPRECATED(5.7, "Please use GetRelevance_Concurrent with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	ENGINE_API FMaterialRelevance GetRelevance_Concurrent(ERHIFeatureLevel::Type InFeatureLevel) const;
 	ENGINE_API FMaterialRelevance GetRelevance_Concurrent(EShaderPlatform ShaderPlatform) const;
+
+#if !WITH_EDITOR
+	/**
+	 * Pre-warm the cached relevance on GT. No-op if already cached.
+	 * Generic workers (e.g., FastGeo async mode) use the cached value via GetRelevance_Concurrent
+	 * to avoid reading GameThreadShaderMap which is not safe from generic workers.
+	 */
+	void WarmRelevanceCache(EShaderPlatform InShaderPlatform);
+#endif
 
 	/** @return The material's relevance bUsesWorldPositionOffset, from concurrent render thread updates. */
 	UE_DEPRECATED(5.7, "Please use IsUsingWorldPositionOffset_Concurrent with EShaderPlatform argument and not ERHIFeatureLevel::Type")
@@ -1021,6 +1260,7 @@ public:
 	ENGINE_API virtual bool IsDeferredDecal() const;
 	ENGINE_API virtual bool IsUIMaterial() const;
 	ENGINE_API virtual bool IsPostProcessMaterial() const;
+	ENGINE_API virtual bool IsLightFunctionMaterial() const;
 	ENGINE_API virtual bool WritesToRuntimeVirtualTexture() const;
 	ENGINE_API virtual bool HasMeshPaintTexture() const;
 	ENGINE_API virtual bool HasCustomPrimitiveData() const;
@@ -1040,6 +1280,9 @@ public:
 	ENGINE_API virtual uint32 NumSpecularProfile_Internal() const;
 	ENGINE_API virtual USpecularProfile* GetSpecularProfile_Internal(uint32 Index) const;
 	ENGINE_API virtual USpecularProfile* GetSpecularProfileOverride_Internal() const;
+	ENGINE_API virtual uint32 NumToonProfile_Internal() const;
+	ENGINE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const;
+	ENGINE_API virtual UToonProfile* GetToonProfileOverride_Internal() const;
 	ENGINE_API virtual UNeuralProfile* GetNeuralProfile_Internal() const;
 	ENGINE_API virtual bool CastsRayTracedShadows() const;
 	ENGINE_API virtual bool IsTessellationEnabled() const;
@@ -1168,8 +1411,11 @@ public:
 	ENGINE_API static bool IsDefaultMaterialInitialized();
 
 	/**
-	 * Precache PSOs for all default materials.
+	 * Precache PSOs for fallback material usage.
 	 */
+	ENGINE_API static void PrecacheFallbackMaterialPSOs(UMaterialInterface* Material);
+
+	UE_DEPRECATED(5.8, "Please use PrecacheFallbackMaterialPSOs which provides a MaterialInterface")
 	ENGINE_API static void PrecacheDefaultMaterialPSOs();
 
 	/** Checks to see if an input property should be active, based on the state of the material */
@@ -1261,7 +1507,8 @@ public:
 	ENGINE_API virtual float GetTextureDensity(FName TextureName, const struct FMeshUVChannelInfo& UVChannelData) const;
 
 #if !WITH_EDITOR
-	ENGINE_API float GetTextureDensityWithCache(const FTextureSamplingInfo& TextureSamplingInfo, const FMeshUVChannelInfo& UVChannelData) const;
+    UE_DEPRECATED(5.8, "Use FTextureSamplingInfo::GetTextureDensity(const FMeshUVChannelInfo&) on the FTextureSamplingInfo directly.")
+    float GetTextureDensityWithCache(const FTextureSamplingInfo& TextureSamplingInfo, const FMeshUVChannelInfo& UVChannelData) const { return 0.0f; }
 #endif
 
 	ENGINE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
@@ -1289,6 +1536,12 @@ public:
 
 	/** Filter out ShadingModels field to a shader platform settings */
 	ENGINE_API static void FilterOutPlatformShadingModels(EShaderPlatform Platform, FMaterialShadingModelField& ShadingModels);
+
+	/** Helper function for building a Range from a given Quality Level */
+	static FInt32Range BuildQualityLevelRange(TOptional<EMaterialQualityLevel::Type> InQualityLevel);
+
+	/** Helper function for building a Range from a given Shader Platform */
+	static FInt32Range BuildShaderPlatformRange(TOptional<EShaderPlatform> InShaderPlatform);
 	
 #if WITH_EDITOR
 	TUniquePtr<FMaterialInsights> MaterialInsight;
@@ -1310,11 +1563,31 @@ protected:
 	 */
 	TUniquePtr<FMaterialCachedExpressionData> CachedExpressionData;
 
+	/** Bitfield to track which usage flags have triggered warnings so that we only warn once per usage. */
+	uint32 UsageFlagWarnings = 0;
+
+#if WITH_EDITOR
+	/* returns whether unused default textures should be removed during the cooking process. */
+	static bool ShouldStripUnusedDefaultTextures();
+
+	/* returns whether valid compilation output exists. Outputs all default textures used by the material, based on the compilation output. */
+	virtual bool TryGetUsedTexturesInCookCache(TArray<TObjectPtr<UObject>>& OutTextures) PURE_VIRTUAL(UMaterialInterface::TryGetUsedTexturesInCookCache, return false;);
+	
+	/** @return All FMaterialResources created during the cooking process. */
+	TArray<const FMaterialResource*, TInlineAllocator<4>> GetCookedCacheMaterialResources() const;
+
+	/** Removes all unused default textures based on the Cook Shader Compilation output. */
+	void StripUnusedDefaultTextures(const bool bInKeepProjectPrivateTextures);
+#endif
+
 private:
+	/** Bitfield to track game thread dispatch of usage flag checks. */
+	mutable std::atomic<uint32> UsageFlagCacheMiss { 0u };
+
 	/**
 	 * Post loads all default materials.
 	 */
-	static void PostLoadDefaultMaterials();
+	void PostLoadDefaultMaterials();
 
 	/**
 	* Cached type information for the sampler type enumeration. 

@@ -130,7 +130,7 @@ void FAvaLevelMaterialDesignerExtension::AddTextureToSene(FAssetData InAssetData
 
 	if (!AssetFactory->CanCreateActorFrom(InAssetData, ErrorMsg))
 	{
-		UE_LOG(AvaLog, Warning, TEXT("%s"), *ErrorMsg.ToString());
+		UE_LOGF(AvaLog, Warning, "%ls", *ErrorMsg.ToString());
 		return;
 	}
 

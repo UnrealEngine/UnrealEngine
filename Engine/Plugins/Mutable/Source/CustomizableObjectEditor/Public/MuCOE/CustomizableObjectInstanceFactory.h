@@ -18,7 +18,7 @@ class UCustomizableObjectInstanceFactory : public UActorFactory
 
 protected:
 	// UActorFactory interface
-	virtual void PostSpawnActor(UObject* Asset, AActor* NewActor) override;
+	virtual AActor* SpawnActor(UObject* InAsset, ULevel* InLevel, const FTransform& InTransform, const FActorSpawnParameters& InSpawnParams) override;
 	virtual UObject* GetAssetFromActorInstance(AActor* ActorInstance) override;
 	virtual bool CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg) override;
 	virtual FQuat AlignObjectToSurfaceNormal(const FVector& InSurfaceNormal, const FQuat& ActorRotation) const override;

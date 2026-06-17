@@ -23,9 +23,30 @@ FLayeredMove_LinearVelocity::FLayeredMove_LinearVelocity()
 {
 }
 
-bool FLayeredMove_LinearVelocity::GenerateMove(const FMoverTickStartData& SimState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
-{ 
-	const FMoverDefaultSyncState* SyncState = SimState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+bool FLayeredMove_LinearVelocity::GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+{
+	bool GeneratedAProposedMove = GenerateMove_Async(StartState, TimeStep, SimBlackboard, OutProposedMove);
+	
+	if (GeneratedAProposedMove && MagnitudeOverTime && DurationMs > 0)
+	{
+		const double TimeValue = FMath::Clamp((TimeStep.BaseSimTimeMs - StartSimTimeMs) / DurationMs, 0.0, 1.0);
+		const float TimeFactor = MagnitudeOverTime->GetFloatValue(TimeValue);
+		OutProposedMove.LinearVelocity *= TimeFactor;
+	}
+
+	return GeneratedAProposedMove;
+}
+
+bool FLayeredMove_LinearVelocity::GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+{
+	if (!ensureMsgf(IsInGameThread() || MagnitudeOverTime == nullptr, TEXT("MagnitudeOverTime is not thread safe and cannot be set in async mode")))
+	{
+		// Setting the duration to 0.0 to also end this move
+		DurationMs = 0.0f;
+		return false;
+	}
+
+	const FMoverDefaultSyncState* SyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	check(SyncState);
 
 	const float DeltaSeconds = TimeStep.StepMs * 0.001f;
@@ -40,19 +61,12 @@ bool FLayeredMove_LinearVelocity::GenerateMove(const FMoverTickStartData& SimSta
 
 	FVector VelocityThisFrame = Velocity;
 
-	// Put velocity into worldspace
+	// Put velocity into world space
 	if (SettingsFlags & (uint8)ELayeredMove_ConstantVelocitySettingsFlags::VelocityAlwaysRelative)
 	{
 		VelocityThisFrame = SyncState->GetOrientation_WorldSpace().RotateVector(Velocity);
 	}
 
-	if (MagnitudeOverTime && DurationMs > 0)
-	{
-		const double TimeValue = FMath::Clamp((TimeStep.BaseSimTimeMs - StartSimTimeMs) / DurationMs, 0.0, 1.0);
-		const float TimeFactor = MagnitudeOverTime->GetFloatValue(TimeValue);
-		VelocityThisFrame *= TimeFactor;
-	}
-	
 	OutProposedMove.LinearVelocity = VelocityThisFrame;
 
 	return true;
@@ -89,6 +103,71 @@ void FLayeredMove_LinearVelocity::AddReferencedObjects(class FReferenceCollector
 }
 
 
+// -------------------------------------------------------------------
+// FLinearVelocityMoveData
+// -------------------------------------------------------------------
+
+void FLinearVelocityMoveData::ActivateFromContext(const FLayeredMoveActivationParams* ActivationParams)
+{
+	if (ActivationParams)
+	{
+		const FLinearVelocityMoveActivationParams* Params = static_cast<const FLinearVelocityMoveActivationParams*>(ActivationParams);
+		DurationMs = Params->DurationMs;
+		Velocity = Params->Velocity;
+		SettingsFlags = Params->SettingsFlags;
+	}
+}
+
+void FLinearVelocityMoveData::NetSerialize(FArchive& Ar)
+{
+	Super::NetSerialize(Ar);
+
+	SerializePackedVector<10, 16>(Velocity, Ar);
+	Ar << SettingsFlags;
+}
+
+// -------------------------------------------------------------------
+// ULinearVelocityMoveLogic
+// -------------------------------------------------------------------
+
+ULinearVelocityMoveLogic::ULinearVelocityMoveLogic()
+{
+	MixMode = EMoveMixMode::AdditiveVelocity;
+	InstancedDataStructType = FLinearVelocityMoveData::StaticStruct();
+}
+
+bool ULinearVelocityMoveLogic::GenerateMove_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove)
+{
+	return GenerateMove_Async_Implementation(TimeStep, SimBlackboard, StartState, OutProposedMove);
+}
+
+bool ULinearVelocityMoveLogic::GenerateMove_Async_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove)
+{
+	const FMoverDefaultSyncState* SyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	check(SyncState);
+
+	FLinearVelocityMoveData& MoveData = AccessExecutionMoveData<FLinearVelocityMoveData>();
+
+	// On the first tick, convert a start-relative velocity into world space and clear the flag.
+	if (MoveData.SettingsFlags & (uint8)ELayeredMove_ConstantVelocitySettingsFlags::VelocityStartRelative &&
+		MoveData.StartSimTimeMs == TimeStep.BaseSimTimeMs)
+	{
+		MoveData.SettingsFlags &= ~(uint8)ELayeredMove_ConstantVelocitySettingsFlags::VelocityStartRelative;
+		MoveData.Velocity = SyncState->GetOrientation_WorldSpace().RotateVector(MoveData.Velocity);
+	}
+
+	FVector VelocityThisFrame = MoveData.Velocity;
+
+	if (MoveData.SettingsFlags & (uint8)ELayeredMove_ConstantVelocitySettingsFlags::VelocityAlwaysRelative)
+	{
+		VelocityThisFrame = SyncState->GetOrientation_WorldSpace().RotateVector(MoveData.Velocity);
+	}
+
+	OutProposedMove.MixMode = MixMode;
+	OutProposedMove.LinearVelocity = VelocityThisFrame;
+
+	return true;
+}
 
 
 // -------------------------------------------------------------------
@@ -118,7 +197,11 @@ bool FLayeredMove_JumpImpulseOverDuration::GenerateMove(const FMoverTickStartDat
 		const FVector PriorVelocityWS = SyncState->GetVelocity_WorldSpace();
 		const FVector StartingNonUpwardsVelocity = PriorVelocityWS - PriorVelocityWS.ProjectOnToNormal(UpDir);
 
-		OutProposedMove.LinearVelocity = StartingNonUpwardsVelocity + ImpulseVelocity;
+		// If we're leaving a movement base, include its current velocity in our initial airborne velocity
+		FVector MovementBaseVelocityWS;
+		UBasedMovementUtils::GetMovementBaseVelocityAtPoint(SyncState->GetMovementBase(), MoverComp->GetUpdatedComponent()->GetComponentLocation(), OUT MovementBaseVelocityWS);
+
+		OutProposedMove.LinearVelocity = StartingNonUpwardsVelocity + ImpulseVelocity + MovementBaseVelocityWS;
 	}
 	else
 	{

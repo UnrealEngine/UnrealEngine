@@ -260,7 +260,7 @@ void UKismetRenderingLibrary::ExportRenderTarget(UObject* WorldContextObject, UT
 			FBufferArchive Buffer;
 
 			bool bSuccess = false;
-			if (TextureRenderTarget->RenderTargetFormat == RTF_RGBA16f)
+			if ((TextureRenderTarget->RenderTargetFormat == RTF_RGBA16f) || (TextureRenderTarget->RenderTargetFormat == RTF_RGBA32f))
 			{
 				// Note == is case insensitive
 				if (FPaths::GetExtension(TotalFileName) == TEXT("HDR"))

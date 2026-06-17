@@ -440,7 +440,7 @@ FNiagaraCompilationDigestBridge::FParameterCollection FNiagaraCompilationDigestB
 {
 	if (ParamMapHistory.bParameterCollectionsSkipped)
 	{
-		UE_LOG(LogNiagaraEditor, Error, TEXT("NiagaraParameterCollection was skipped during history building.  History which require NPC data can not be generated during PostLoad()."));
+		UE_LOGF(LogNiagaraEditor, Error, "NiagaraParameterCollection was skipped during history building.  History which require NPC data can not be generated during PostLoad().");
 		return nullptr;
 	}
 

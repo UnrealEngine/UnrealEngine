@@ -10,6 +10,7 @@
 #include "Containers/Ticker.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ConfigContext.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
 #include "Framework/Docking/TabManager.h"
@@ -42,7 +43,14 @@ void FUserInterfaceCommand::Run(  )
 	// ensure target platform manager is referenced early as it must be created on the main thread
 	FModuleManager::Get().LoadModuleChecked("DesktopPlatform");
 	FConfigCacheIni::InitializeConfigSystem();
+
 	GetTargetPlatformManager();
+
+#if !WITH_EDITOR
+	// some items in Launcher Services need the editor ini settings - make sure they're loaded if they've not been done already
+	FConfigContext Context = FConfigContext::ReadIntoGConfig(); 
+	Context.Load(TEXT("Editor"), GEditorIni);
+#endif
 
 	// Crank up a normal Slate application using the platform's standalone renderer.
 	FSlateApplication::InitializeAsStandaloneApplication(GetStandardStandaloneRenderer());

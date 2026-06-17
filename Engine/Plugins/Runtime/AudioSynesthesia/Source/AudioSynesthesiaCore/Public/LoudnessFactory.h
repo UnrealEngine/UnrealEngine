@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "LoudnessAnalyzer.h"
+#include "DSP/LoudnessAnalyzer.h"
 #include "IAudioAnalyzerInterface.h"
 
 namespace Audio { template <typename InSampleType> class TSlidingBuffer; }

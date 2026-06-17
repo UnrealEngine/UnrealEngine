@@ -2,12 +2,18 @@
 
 #include "CommonUserWidget.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#endif
+
 #include "Engine/GameInstance.h"
 #include "CommonInputSubsystem.h"
 #include "CommonUISubsystemBase.h"
 #include "CommonWidgetPaletteCategories.h"
 #include "Input/CommonUIActionRouterBase.h"
 #include "Input/CommonUIInputTypes.h"
+#include "InputMappingContext.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CommonUserWidget)
 
@@ -97,6 +103,49 @@ FUIActionBindingHandle UCommonUserWidget::RegisterUIActionBinding(const FBindUIA
 	return FUIActionBindingHandle();
 }
 
+FUIActionBindingHandle UCommonUserWidget::RegisterUIAction(const UInputAction* EnhancedInputAction, bool ShouldDisplayInActionBar /* = true */)
+{
+	// Empty Callback are those are meant to be used as EnhancedInputAction. If we need we could add a callback in BP with the InputAction later.
+	return RegisterUIActionBinding(
+		FBindUIActionArgs(EnhancedInputAction, ShouldDisplayInActionBar, FSimpleDelegate::CreateLambda([]{})));
+}
+
+TArray<FUIActionBindingHandle> UCommonUserWidget::RegisterUIActionsFromMappingContext(const UInputMappingContext* MappingContext
+	, bool ShouldDisplayInActionBar)
+{
+	if (MappingContext == nullptr)
+	{
+		return {};
+	}
+
+	TArray<FUIActionBindingHandle> ReturnActionBindings;
+	for (const FEnhancedActionKeyMapping& Mapping : MappingContext->GetMappings())
+	{
+		ReturnActionBindings.Add(RegisterUIAction(Mapping.Action, ShouldDisplayInActionBar));
+	}
+	
+	return ReturnActionBindings;
+}
+
+void UCommonUserWidget::RemoveUIAction(FUIActionBindingHandle ActionBinding)
+{
+	ActionBinding.Unregister();
+	RemoveActionBinding(ActionBinding);
+}
+
+void UCommonUserWidget::RemoveAllUIActionBinding()
+{
+	if (UCommonUIActionRouterBase* ActionRouter = UCommonUIActionRouterBase::Get(*this))
+	{
+		for (FUIActionBindingHandle& ActionBinding : ActionBindings)
+		{
+			ActionBinding.Unregister();
+			ActionRouter->RemoveBinding(ActionBinding);
+		}
+	}
+	ActionBindings.Reset();
+}
+
 void UCommonUserWidget::RemoveActionBinding(FUIActionBindingHandle ActionBinding)
 {
 	ActionBindings.Remove(ActionBinding);
@@ -115,28 +164,28 @@ void UCommonUserWidget::AddActionBinding(FUIActionBindingHandle ActionBinding)
 	}
 }
 
-void UCommonUserWidget::RegisterScrollRecipient(const UWidget& AnalogScrollRecipient)
+void UCommonUserWidget::RegisterScrollRecipient(const UWidget& AnalogScrollRecipient, ECommonUIScrollRecipientOwningNodeSource OwningNodeSource)
 {
 	if (!ScrollRecipients.Contains(&AnalogScrollRecipient))
 	{
-		ScrollRecipients.Add(&AnalogScrollRecipient);
+		ScrollRecipients.AddUnique(&AnalogScrollRecipient);
 		if (GetCachedWidget())
 		{
 			if (UCommonUIActionRouterBase* ActionRouter = UCommonUIActionRouterBase::Get(*this))
 			{
-				ActionRouter->RegisterScrollRecipient(AnalogScrollRecipient);
+				ActionRouter->RegisterScrollRecipient(AnalogScrollRecipient, OwningNodeSource == ECommonUIScrollRecipientOwningNodeSource::RegisteringUserWidget ? this : nullptr);
 			}
 		}
 	}
 }
 
-void UCommonUserWidget::UnregisterScrollRecipient(const UWidget& AnalogScrollRecipient)
+void UCommonUserWidget::UnregisterScrollRecipient(const UWidget& AnalogScrollRecipient, ECommonUIScrollRecipientOwningNodeSource OwningNodeSource)
 {
 	if (ScrollRecipients.Remove(&AnalogScrollRecipient) && GetCachedWidget())
 	{
 		if (UCommonUIActionRouterBase* ActionRouter = UCommonUIActionRouterBase::Get(*this))
 		{
-			ActionRouter->UnregisterScrollRecipient(AnalogScrollRecipient);
+			ActionRouter->UnregisterScrollRecipient(AnalogScrollRecipient, OwningNodeSource == ECommonUIScrollRecipientOwningNodeSource::RegisteringUserWidget ? this : nullptr);
 		}
 	}
 }
@@ -211,5 +260,17 @@ void UCommonUserWidget::NativeDestruct()
 const FText UCommonUserWidget::GetPaletteCategory()
 {
 	return CommonWidgetPaletteCategories::Default;
+}
+
+UWorld* UCommonUserWidget::GetWorld() const
+{
+	UWorld* World = Super::GetWorld();
+
+	if (!World && (GEditor && !GEditor->PlayWorld) && !GIsPlayInEditorWorld)
+	{
+		return GWorld;
+	}
+
+	return World;
 }
 #endif // WITH_EDITOR

@@ -61,6 +61,7 @@ protected:
 
 	virtual bool IsMeshVisible(int32 MeshIndex) override;
 	virtual void GenerateBorderVertices(TArray<FVector2D>& BorderVertices) override;
+	virtual bool CanUpdateMeshInAnyThread() const override;
 
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Setter, Getter, Category="Shape", meta=(ClampMin="0.0", AllowPrivateAccess="true"))
 	float LineWidth;

@@ -12,6 +12,11 @@
 namespace Chaos
 {
 
+namespace Rigids::Async
+{
+	class FRigidShapeInstanceAsync;
+} // namespace Rigids::Async
+
 inline void TImplicitObjectTransformSerializeHelper(FChaosArchive& Ar, FImplicitObjectPtr& Obj)
 {
 	Ar << Obj;
@@ -154,7 +159,7 @@ public:
 		}
 	}
 	
-	~TImplicitObjectTransformed() {}
+	~TImplicitObjectTransformed() = default;
 
 	static constexpr EImplicitObjectType StaticType()
 	{
@@ -424,6 +429,7 @@ private:
 	TImplicitObjectTransformed() : FImplicitObject(EImplicitObject::HasBoundingBox, ImplicitObjectType::Transformed) {}
 
 	friend FImplicitObject;	//needed for serialization
+	friend Rigids::Async::FRigidShapeInstanceAsync;
 };
 
 namespace Utilities

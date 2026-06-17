@@ -15,6 +15,8 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemStats.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "HAL/PlatformTLS.h"
+#include "HAL/ThreadManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/App.h"
 #include "Misc/RemoteConfigIni.h"
@@ -33,15 +35,26 @@
 #include "Serialization/LargeMemoryReader.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
+#include "Async/SharedLock.h"
+#include "Async/UniqueLock.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Logging/MessageLog.h"
 #include <limits>
 
+// if set to 1, this will make sure FConfigCacheIni::GetString (and friends) is thread safe from dynamic layer loading, and SafeReload
+// if set to 0, this will behave as 2025 and before (no safety for GetString)
+// note that if you bypass FConfigCache::Get* and use FConfigFile::Get*, then it will not be threadsafe
+#define UE_THREAD_SAFETY_PROTECT_GETSTRING 1
+
+// if set to 1, GetString (GetInt, etc) will be slower, but SafeUnload will unload more memory
+// if set to 0, SafeUnload will free less memory, but Get* will be faster
+#define UE_THREAD_SAFETY_USE_WRITE_LOCKS 1
+
 namespace
 {
-	const FString CurrentIniVersionStr = TEXT("CurrentIniVersion");
-	const FName VersionSectionName = TEXT("Version");
-	const FString SectionsToSaveStr = TEXT("SectionsToSave");
+	const FString CurrentIniVersionStr = "CurrentIniVersion";
+	const FName VersionSectionName = "Version";
+	const FString SectionsToSaveStr = "SectionsToSave";
 
 	TMap<FString, FString> SectionRemap;
 	TMap<FString, TMap<FString, FString>> KeyRemap;
@@ -86,6 +99,12 @@ static FAutoConsoleVariableRef CVarConfigBranchesToNeverUnload(
 	GConfigBranchesToNeverUnload,
 	TEXT("A comma separated list of config branch names that should never be unloaded."));
 
+static int GSkipSaveIfPreSaveSucceeded = 1;
+static FAutoConsoleVariableRef CVarSkipSaveIfPreSaveSucceeded(
+	TEXT("ini.SkipSaveIfPreSaveSucceeded"),
+	GSkipSaveIfPreSaveSucceeded,
+	TEXT("If true, then the standard config file save will be skipped if the PreSave delegate indicates someone saved."));
+
 
 #if WITH_EDITOR
 // editor wants full replay - and we can't put this in a cvar since we need way too early for cvar processing!
@@ -95,6 +114,68 @@ static int GDefaultReplayMethod = 1;
 #endif
 
 static bool OverrideFileFromCommandline(FString & InOutFilename);
+
+/**
+ * Stores some values that are helpful for logging but would be cumbersome to pass around to every internal function.
+ */
+struct FConfigLogContext
+{
+	FConfigLogContext* OuterContext = nullptr;
+	int32 ContextDepth = 0;
+
+	const TCHAR* Action = nullptr;
+	const TCHAR* Section = nullptr;
+	const TCHAR* Key = nullptr;
+};
+
+thread_local static FConfigLogContext ConfigLogContext;
+
+/**
+ * Pushes a new set of logging context values for the current scope.
+ */
+struct FConfigLogContextScope
+{
+	FConfigLogContext PrevLogContext;
+
+	FConfigLogContextScope(const TCHAR* InAction, const TCHAR* InSection, const TCHAR* InKey)
+	{
+		PrevLogContext = ConfigLogContext;
+
+		// Only set the outer pointer if this isn't the first scope
+		if (ConfigLogContext.ContextDepth > 0)
+		{
+			ConfigLogContext.OuterContext = &PrevLogContext;
+		}
+
+		ConfigLogContext.ContextDepth++;
+		ConfigLogContext.Action = InAction;
+		ConfigLogContext.Section = InSection;
+		ConfigLogContext.Key = InKey;
+	}
+
+	~FConfigLogContextScope()
+	{
+		// Verify OuterContext pointer was not modified
+		check((ConfigLogContext.OuterContext == nullptr) || (ConfigLogContext.OuterContext == &PrevLogContext));
+
+		ConfigLogContext = PrevLogContext;
+	}
+};
+
+/**
+ * Gets the "outermost" log context. Useful for determining which function was called from outside code.
+ * e.g. FindConfigFile can be called directly, but is also called by Find and FindPlatformConfig.
+ */
+FConfigLogContext* GetOutermostConfigLogContext()
+{
+	FConfigLogContext* Result = &ConfigLogContext;
+	while (Result->OuterContext)
+	{
+		Result = Result->OuterContext;
+	}
+
+	return Result;
+}
 
 /*-----------------------------------------------------------------------------
 FConfigValue
@@ -293,16 +374,16 @@ static void CheckLongSectionNames(const TCHAR* Section, const FConfigFile* File)
 			// Section is a long name
 			if (File->FindSection(Section + 8))
 			{
-				UE_LOG(LogConfig, Fatal, TEXT("Short config section found while looking for %s"), Section);
+				UE_LOGF(LogConfig, Fatal, "Short config section found while looking for %ls", Section);
 			}
 		}
 		else
 		{
 			// Section is a short name
-			FString LongName = FString(TEXT("/Script/")) + Section;
+			FString LongName = FString("/Script/") + Section;
 			if (File->FindSection(*LongName))
 			{
-				UE_LOG(LogConfig, Fatal, TEXT("Short config section used instead of long %s"), Section);
+				UE_LOGF(LogConfig, Fatal, "Short config section used instead of long %ls", Section);
 			}
 		}
 	}
@@ -367,7 +448,7 @@ bool DoesConfigFileExistWrapper(const TCHAR* IniFile, const TSet<FString>* IniCa
 	}
 
 	// otherwise just look for the normal file to exist
-	UE_LOG(LogConfig, VeryVerbose, TEXT("Looking for a config file without a staged cache for %s"), IniFile);
+	UE_LOGF(LogConfig, VeryVerbose, "Looking for a config file without a staged cache for %ls", IniFile);
 	const bool bFileExistsCached = IFileManager::Get().FileExists(IniFile);
 	return bFileExistsCached;
 }
@@ -449,26 +530,28 @@ static bool SaveConfigFileWrapper(const TCHAR* IniFile, const FString& Contents)
 	int32 SavedCount = 0;
 	FCoreDelegates::TSPreSaveConfigFileDelegate().Broadcast(IniFile, Contents, SavedCount);
 
-	// save it even if a delegate did as well
+	// save if the delegate didn't, or it did and we don't want to skip the normal save
 	bool bLocalWriteSucceeded = false;
-
-	if (FConfigFile::WriteTempFileThenMove())
+	if (SavedCount == 0 || GSkipSaveIfPreSaveSucceeded == false)
 	{
-		const FString BaseFilename = FPaths::GetBaseFilename(IniFile);
-		const FString TempFilename = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), *BaseFilename.Left(32));
-		bLocalWriteSucceeded = FFileHelper::SaveStringToFile(Contents, *TempFilename, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-		if (bLocalWriteSucceeded)
+		if (FConfigFile::WriteTempFileThenMove())
 		{
-			if (!IFileManager::Get().Move(IniFile, *TempFilename))
+			const FString BaseFilename = FPaths::GetBaseFilename(IniFile);
+			const FString TempFilename = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), *BaseFilename.Left(32));
+			bLocalWriteSucceeded = FFileHelper::SaveStringToFile(Contents, *TempFilename, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+			if (bLocalWriteSucceeded)
 			{
-				IFileManager::Get().Delete(*TempFilename);
-				bLocalWriteSucceeded = false;
+				if (!IFileManager::Get().Move(IniFile, *TempFilename))
+				{
+					IFileManager::Get().Delete(*TempFilename);
+					bLocalWriteSucceeded = false;
+				}
 			}
 		}
-	}
-	else
-	{
-		bLocalWriteSucceeded = FFileHelper::SaveStringToFile(Contents, IniFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		else
+		{
+			bLocalWriteSucceeded = FFileHelper::SaveStringToFile(Contents, IniFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		}
 	}
 
 	// success is based on a delegate or file write working (or both)
@@ -1494,9 +1577,9 @@ const FConfigSection* FConfigFile::FindOrAddConfigSection(const FString& Section
 	return FindOrAddSectionInternal(SectionName);
 }
 
-bool FConfigFile::Combine(const FString& Filename)
+bool FConfigFile::Combine(const FString& Filename, bool bHandleSymbolCommands)
 {
-	return FillFileFromDisk(Filename, true);
+	return FillFileFromDisk(Filename, bHandleSymbolCommands);
 }
 
 void FConfigFile::Shrink()
@@ -1573,7 +1656,7 @@ void LogOrEditorWarning(const FText& Msg, const FString& PartialKey, const FStri
 	}
 
 	// always spit to log
-	UE_LOG(LogConfig, Warning, TEXT("%s"), *Msg.ToString());
+	UE_LOGF(LogConfig, Warning, "%ls", *Msg.ToString());
 }
 
 // warn about a section name that's deprecated
@@ -1687,7 +1770,7 @@ static bool OverrideFileFromCommandline(FString& InOutFilename)
 				if (NormalizedOverride.EndsWith(RelativePath))
 				{
 					InOutFilename = Files[Index];
-					UE_LOG(LogConfig, Warning, TEXT("Loading override ini file: %s "), *Files[Index]);
+					UE_LOGF(LogConfig, Warning, "Loading override ini file: %ls ", *Files[Index]);
 					return true;
 				}
 			}
@@ -1821,7 +1904,7 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 {
 	LLM_SCOPE(ELLMTag::ConfigSystem);
 
-	static const FName ConfigFileClassName = TEXT("ConfigFile");
+	static const FName ConfigFileClassName = "ConfigFile";
 	const FName FileName = FName(*FileHint);
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(FileName, ELLMTagSet::Assets);
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(ConfigFileClassName, ELLMTagSet::AssetClasses);
@@ -2007,7 +2090,7 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 						FConfigValue::EValueType* Lookup = CommandLookup.Find(Cmd);
 						if (Lookup == nullptr)
 						{
-							UE_LOG(LogConfig, Log, TEXT("Found unknown ini command %c in an ini"), Cmd);
+							UE_LOGF(LogConfig, Log, "Found unknown ini command %c in an ini", Cmd);
 							continue;
 						}
 						Command = *Lookup;
@@ -2115,9 +2198,9 @@ bool FConfigFile::FillFileFromDisk(const FString& Filename, bool bHandleSymbolCo
 	return ::FillFileFromDisk(this, Filename, bHandleSymbolCommands);
 }
 
-void FConfigFile::CombineFromBuffer(const FString& Buffer, const FString& FileHint)
+void FConfigFile::CombineFromBuffer(const FString& Buffer, const FString& FileHint, bool bHandleSymbolCommands)
 {
-	::FillFileFromBuffer(this, Buffer, true, FileHint);
+	::FillFileFromBuffer(this, Buffer, bHandleSymbolCommands, FileHint);
 }
 
 /**
@@ -2541,7 +2624,7 @@ bool FConfigFile::Write(const FString& Filename, bool bDoRemoteWrite/* = true*/,
 	{
 		SectionTexts.Add(FString(), PrefixText);
 	}
-	return WriteInternal(Filename, bDoRemoteWrite, SectionTexts, SectionOrder);
+	return WriteInternal(Filename, bDoRemoteWrite, SectionTexts, SectionOrder, nullptr);
 }
 
 void FConfigFile::WriteToString(FString& InOutText, const FString& SimulatedFilename /*= FString()*/, const FString& PrefixText /*= FString()*/)
@@ -2581,7 +2664,7 @@ bool FConfigFile::IsADefaultIniWrite(const FString& Filename, int32& OutIniCombi
 	return bIsADefaultIniWrite;
 }
 
-bool FConfigFile::WriteInternal(const FString& Filename, bool bDoRemoteWrite, TMap<FString, FString>& InOutSectionTexts, const TArray<FString>& InSectionOrder)
+bool FConfigFile::WriteInternal(const FString& Filename, bool bDoRemoteWrite, TMap<FString, FString>& InOutSectionTexts, const TArray<FString>& InSectionOrder, FString* OriginalContents)
 {
 	int32 IniCombineThreshold = MAX_int32;
 	bool bIsADefaultIniWrite = IsADefaultIniWrite(Filename, IniCombineThreshold);
@@ -2605,6 +2688,13 @@ bool FConfigFile::WriteInternal(const FString& Filename, bool bDoRemoteWrite, TM
 	{
 		// Write out the remote version (assuming it was loaded)
 		FRemoteConfig::Get()->Write(*Filename, Text);
+	}
+
+	// don't write anything out if it didn't actually change
+	if (OriginalContents != nullptr && Text == *OriginalContents)
+	{
+		Dirty = false;
+		return true;
 	}
 
 	bool bResult = SaveConfigFileWrapper(*Filename, Text);
@@ -2686,7 +2776,7 @@ void FConfigFile::WriteToStringInternal(FString& InOutText, bool bIsADefaultIniW
 				const FString ShortSectionName = SectionName.Replace(TEXT("/Script/"), TEXT(""));
 				if (Branch->FinalCombinedLayers.FindSection(ShortSectionName) != nullptr)
 				{
-					UE_LOG(LogConfig, Fatal, TEXT("Short config section found while looking for %s"), *SectionName);
+					UE_LOGF(LogConfig, Fatal, "Short config section found while looking for %ls", *SectionName);
 				}
 			}
 #endif
@@ -3152,7 +3242,7 @@ void FConfigFile::SaveSourceToBackupFile()
 
 	if(!SaveConfigFileWrapper(*Filename, Text))
 	{
-		UE_LOG(LogConfig, Warning, TEXT("Failed to saved backup for config[%s]"), *Filename);
+		UE_LOGF(LogConfig, Warning, "Failed to saved backup for config[%ls]", *Filename);
 	}
 }
 
@@ -3351,8 +3441,6 @@ FConfigBranch::FConfigBranch()
 	}
 
 	InitFiles();
-
-	InactiveTimer = -1;
 }
 
 FConfigBranch::FConfigBranch(const FConfigFile& ExistingFile)
@@ -3405,7 +3493,7 @@ void FConfigBranch::RunOnEachCommandStream(TFunction<void(FConfigCommandStream& 
 }
 
 
-bool FConfigBranch::AddDynamicLayerToHierarchy(const FString& Filename, FConfigModificationTracker* ModificationTracker, TSet<FString>* GlobalConfigFileCache, TSet<FString>* PluginConfigFileCache)
+bool FConfigBranch::AddDynamicLayerToHierarchy(const FString& Filename, FConfigModificationTracker* ModificationTracker, const TSet<FString>* GlobalConfigFileCache, const TSet<FString>* PluginConfigFileCache)
 {
 	if (!DoesConfigFileExistWrapper(*Filename, nullptr, GlobalConfigFileCache, PluginConfigFileCache))
 	{
@@ -3415,25 +3503,19 @@ bool FConfigBranch::AddDynamicLayerToHierarchy(const FString& Filename, FConfigM
 	return AddDynamicLayersToHierarchy({ { Filename, NAME_None, (uint16)DynamicLayerPriority::Unknown } }, ModificationTracker, GlobalConfigFileCache, PluginConfigFileCache);
 }
 
-bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FString>& Filenames, FName Tag, DynamicLayerPriority Priority, FConfigModificationTracker* ModificationTracker)
+bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>& Layers, FConfigModificationTracker* ModificationTracker, const TSet<FString>* GlobalConfigFileCache, const TSet<FString>* PluginConfigFileCache, bool bForceFullDynamicLayerUpdate)
 {
-	TArray<FDynamicLayerInfo> Layers;
-	Layers.Reserve(Filenames.Num());
-	for (const FString& Filename : Filenames)
-	{
-		Layers.Add( { Filename, Tag, (uint16)Priority } );
-	}
-	return AddDynamicLayersToHierarchy(Layers, ModificationTracker);
-}
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+	// don't allow a read while modifying it here
+	UE::TUniqueLock FileWriteLock(InMemoryFile.SharedMutex);
+#endif
 
-bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>& Layers, FConfigModificationTracker* ModificationTracker, TSet<FString>* GlobalConfigFileCache, TSet<FString>* PluginConfigFileCache, bool bForceFullDynamicLayerUpdate)
-{
 	LLM_SCOPE(ELLMTag::ConfigSystem);
 	if (bIsSafeUnloaded)
 	{
 		SafeReload();
 	}
-
+	
 	static bool bDumpIniLoadInfo = FParse::Param(FCommandLine::Get(), TEXT("dumpiniloads"));
 
 	bool bFoundAFile = false;
@@ -3449,22 +3531,23 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 	TArray<FConfigCommandStream*> AddedLayers;
 	for (const FDynamicLayerInfo& Layer : Layers)
 	{
-		UE_CLOG(bDumpIniLoadInfo, LogConfig, Display, TEXT("Looking for file: %s"), *Layer.Filename);
+		UE_CLOGF(bDumpIniLoadInfo, LogConfig, Display, "Looking for file: %ls", *Layer.Filename);
 
-		UE_LOG(LogConfig, Verbose, TEXT("Adding Dynamic layer %s to Branch %s"), *Layer.Filename, *IniName.ToString());
+		UE_LOGF(LogConfig, Verbose, "Adding Dynamic layer %ls to Branch %ls", *Layer.Filename, *IniName.ToString());
 
 		if (!DoesConfigFileExistWrapper(*Layer.Filename, nullptr, GlobalConfigFileCache, PluginConfigFileCache))
 		{
-			UE_LOG(LogConfig, Verbose, TEXT("  .. doesn't exist!"));
+			UE_LOGF(LogConfig, Verbose, "  .. doesn't exist!");
 			continue;
 		}
 
-		UE_CLOG(bDumpIniLoadInfo, LogConfig, Display, TEXT("   Found %s!"), *Layer.Filename);
+		bFoundAFile = true;
+		UE_CLOGF(bDumpIniLoadInfo, LogConfig, Display, "   Found %ls!", *Layer.Filename);
 
 		if (AddedLayers.Num() == 0 && !bForceFullDynamicLayerUpdate)
 		{
 			Patch = CalculateDiff(FinalCombinedLayers, InMemoryFile);
-			UE_LOG(LogConfig, Verbose, TEXT("  .. calculating diff on first file"));
+			UE_LOGF(LogConfig, Verbose, "  .. calculating diff on first file");
 		}
 		
 		// make and read in the layer
@@ -3477,10 +3560,11 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 		// remember in local array, then figure out how to remember it permanently
 		AddedLayers.Add(DynamicLayer);
 
+
 		// if we aren't caching dynamic layers, then we need a temp layer
 		if (ReplayMethod == EBranchReplayMethod::NoReplay)
 		{
-			UE_LOG(LogConfig, Verbose, TEXT("  .. no replay, so just adding at end"));
+			UE_LOGF(LogConfig, Verbose, "  .. no replay, so just adding at end");
 		}
 		else
 		{
@@ -3491,7 +3575,7 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 			{
 				if (Node->Priority > DynamicLayer->Priority)
 				{
-					UE_LOG(LogConfig, Verbose, TEXT("  .. inserted in middle of dynamic layers"));
+					UE_LOGF(LogConfig, Verbose, "  .. inserted in middle of dynamic layers");
 					DynamicLayers.InsertNode(DynamicLayer, Node.GetNode());
 					bInsertedBeforeEnd = true;
 					bInserted = true;
@@ -3500,7 +3584,7 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 			}
 			if (!bInserted)
 			{
-				UE_LOG(LogConfig, Verbose, TEXT("  .. inserting at end of layers"));
+				UE_LOGF(LogConfig, Verbose, "  .. inserting at end of layers");
 				DynamicLayers.AddTail(DynamicLayer);
 			}
 		}
@@ -3510,15 +3594,15 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 		{
 			if (ModificationTracker->bTrackModifiedSections)
 			{
-				UE_LOG(LogConfig, Verbose, TEXT("  .. tracking sections:"));
+				UE_LOGF(LogConfig, Verbose, "  .. tracking sections:");
 				for (const TPair<FString, FConfigCommandStreamSection>& Pair : *DynamicLayer)
 				{
 					TSet<FString>& ModifiedSections = ModificationTracker->ModifiedSectionsPerBranch.FindOrAdd(IniName);
 					ModifiedSections.Add(Pair.Key);
-					UE_LOG(LogConfig, Verbose, TEXT("  .. .. %s"), *Pair.Key);
+					UE_LOGF(LogConfig, Verbose, "  .. .. %ls", *Pair.Key);
 					if (FConfigModificationTracker::FCVarTracker* CVarTracker = ModificationTracker->CVars.Find(Pair.Key))
 					{
-						UE_LOG(LogConfig, Verbose, TEXT("  .. .. .. tracking cvars"), *Pair.Key);
+						UE_LOGF(LogConfig, Verbose, "  .. .. .. tracking cvars");
 						
 						TMap<FName, FConfigSection>& PerIniCVarSections = CVarTracker->CVarEntriesPerBranchPerTag.FindOrAdd(Layer.Tag);
 						FConfigSection& TrackedCVarSection = PerIniCVarSections.FindOrAdd(IniName);
@@ -3526,7 +3610,7 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 						const FConfigSectionMap& ModifiedCVars = (const FConfigSectionMap&)Pair.Value;  
 						for (const TPair<FName, FConfigValue>& CVarPair : ModifiedCVars)
 						{
-							UE_LOG(LogConfig, Verbose, TEXT("  .. .. .. .. %s = %s"), *CVarPair.Key.ToString(), *CVarPair.Value.GetSavedValue());
+							UE_LOGF(LogConfig, Verbose, "  .. .. .. .. %ls = %ls", *CVarPair.Key.ToString(), *CVarPair.Value.GetSavedValue());
 							TrackedCVarSection.Remove(CVarPair.Key);
 							TrackedCVarSection.Add(CVarPair.Key, CVarPair.Value);
 						}
@@ -3551,7 +3635,7 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 		{
 			for (FConfigCommandStream* NewLayer : AddedLayers)
 			{
-				UE_LOG(LogConfig, Verbose, TEXT("  .. reapplying layer with %d sections"), NewLayer->Num());
+				UE_LOGF(LogConfig, Verbose, "  .. reapplying layer with %d sections", NewLayer->Num());
 				FinalCombinedLayers.ApplyFile(NewLayer);
 				InMemoryFile.ApplyFile(NewLayer);
 			}
@@ -3560,7 +3644,7 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 		{
 			// rebuild
 			FinalCombinedLayers = CombinedStaticLayers;
-			UE_LOG(LogConfig, Verbose, TEXT("  .. reapplying all dynamic layers"));
+			UE_LOGF(LogConfig, Verbose, "  .. reapplying all dynamic layers");
 			for (DynamicLayerList::TIterator Node(DynamicLayers.GetHead()); Node; ++Node)
 			{
 				FinalCombinedLayers.ApplyFile(*Node);
@@ -3583,6 +3667,11 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 
 bool FConfigBranch::AddDynamicLayerStringToHierarchy(const FString& Filename, const FString& Contents, FName Tag, DynamicLayerPriority Priority, FConfigModificationTracker* ModificationTracker)
 {
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+	// don't allow a read while modifying it here
+	UE::TUniqueLock FileWriteLock(InMemoryFile.SharedMutex);
+#endif
+
 	LLM_SCOPE(ELLMTag::ConfigSystem);
 	if (bIsSafeUnloaded)
 	{
@@ -3695,6 +3784,11 @@ bool FConfigBranch::RemoveDynamicLayersFromHierarchy(const TArray<FString>& File
 {
 	LLM_SCOPE(ELLMTag::ConfigSystem);
 
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+	// this can modify InMemoryFile, so we need to protect it 
+	UE::TUniqueLock WriteFileLock(InMemoryFile.SharedMutex);
+#endif
+
 	if (bIsSafeUnloaded)
 	{
 		SafeReload();
@@ -3702,7 +3796,7 @@ bool FConfigBranch::RemoveDynamicLayersFromHierarchy(const TArray<FString>& File
 
 	if (ReplayMethod == EBranchReplayMethod::NoReplay)
 	{
-		UE_LOG(LogConfig, Warning, TEXT("Attempted to remove dynamic layer(s) from branch %s, but it is using NoReplay mode, so this cannot work. Skipping."), *IniName.ToString());
+		UE_LOGF(LogConfig, Warning, "Attempted to remove dynamic layer(s) from branch %ls, but it is using NoReplay mode, so this cannot work. Skipping.", *IniName.ToString());
 		return false;
 	}
 	
@@ -3754,13 +3848,20 @@ bool FConfigBranch::RemoveDynamicLayersFromHierarchy(const TArray<FString>& File
 
 void FConfigBranch::RemoveTagsFromHierarchy(const TArray<FName>& Tags, FConfigModificationTracker* ModificationTracker)
 {
-	// gather tagged layers
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+	// this can modify InMemoryFile, so we need to protect it 
+	UE::TUniqueLock WriteFileLock(InMemoryFile.SharedMutex);
+#endif
+
 	TArray<FString> LayersToRemove;
+
+	
+	// gather tagged layers
 	for (DynamicLayerList::TIterator Node(DynamicLayers.GetHead()); Node; ++Node)
 	{
 		if (Tags.Contains(Node->Tag))
 		{
-			UE_LOG(LogConfig, Verbose, TEXT("Removing dynamic layer %s from branch %s with tag %s"), *Node->Filename, *IniName.ToString(), *Node->Tag.ToString());
+			UE_LOGF(LogConfig, Verbose, "Removing dynamic layer %ls from branch %ls with tag %ls", *Node->Filename, *IniName.ToString(), *Node->Tag.ToString());
 			// @todo make a version that takes CommandStreams, not Filenames, for speed
 			LayersToRemove.Add(Node->Filename);
 		}
@@ -3775,12 +3876,27 @@ void FConfigBranch::RemoveTagsFromHierarchy(const TArray<FName>& Tags, FConfigMo
 
 void FConfigBranch::SafeUnload()
 {
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+	// this can modify InMemoryFile, so we need to protect it 
+	UE::TUniqueLock WriteLock(InMemoryFile.SharedMutex);
+#endif
+	
 	bIsSafeUnloaded = true;
+	InactiveTimer = 0;
 
+#if UE_THREAD_SAFETY_USE_WRITE_LOCKS
+	// if we are not using full Write Locks, then we we no longer unload the final combined data
+	// this makes thread safety much simpler at the expense of some memory. because we don't clear 
+	// the InMemoryFile, we don't actually need to SafeReload to get the final value, only when we 
+	// add/remove layers or similar. 
+	// This block is the low-memory, slower threading, mode
+	// advanced behavior
 	InMemoryFile.Cleanup();
+#endif
+	
 	CombinedStaticLayers.Cleanup();
 	FinalCombinedLayers.Cleanup();
-
+	
 	// empty the command streams for the static and dynamic layers, but leave any other streams alone
 	// note that we keep the dynamic list around, but without the section data, because we use the 
 	// dynamic layer filename, tag, and priority to load again
@@ -3792,6 +3908,8 @@ void FConfigBranch::SafeUnload()
 			Node->Empty();
 		}
 	}
+
+	FCoreDelegates::TSOnConfigBranchUnloaded().Broadcast(*IniName.ToString());
 }
 
 void FConfigBranch::SafeReload()
@@ -3800,21 +3918,32 @@ void FConfigBranch::SafeReload()
 
 	double StartTime = FPlatformTime::Seconds();
 
+	// read dynamic layers back in from disk
+	TArray<FDynamicLayerInfo> ReloadInfos;
+	
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+	UE::TUniqueLock FileWriteLock(InMemoryFile.SharedMutex);
+#endif
+
+	// in case another thread reloaded while we were blocked, skip this
+	if (!bIsSafeUnloaded)
+	{
+		return;
+	}
+	
 	// read static layers back in from disk
 	// @todo make sure we only Unload from GConfig
 	FConfigContext Context = FConfigContext::ReadIntoConfigSystem(GConfig, Platform.ToString());
 	Context.Branch = this;
 	Context.DestIniFilename = IniPath;
+	Context.bIsSafeReloading = true;
 	Context.Load(*IniName.ToString());
-
-	// read dynamic layers back in from disk
-	TArray<FDynamicLayerInfo> ReloadInfos;
-
+			
 	FConfigBranch::DynamicLayerList::TDoubleLinkedListNode* CurrentNode = DynamicLayers.GetHead(), * NextNode;
 	while (CurrentNode != nullptr)
 	{
 		NextNode = CurrentNode->GetNextNode();
-
+		
 		// any never unload layers we just leave in the stream
 		FConfigCommandStream& S = *CurrentNode->GetValue();
 		if (!S.bNeverSafeUnload)
@@ -3834,11 +3963,34 @@ void FConfigBranch::SafeReload()
 		AddDynamicLayersToHierarchy(ReloadInfos, nullptr, nullptr, nullptr, bForceFullDynamicLayerUpdate);
 	}
 
-	UE_LOG(LogConfig, Log, TEXT("Branch '%s' had been unloaded. Reloading on-demand took %.2fms"), *IniName.ToString(), (FPlatformTime::Seconds() - StartTime) * 1000.0f);
+	const FString IniNameStr = IniName.ToString();
+	const float ReloadTimeMs = (float)(FPlatformTime::Seconds() - StartTime) * 1000.0f;
+	UE_LOGF(LogConfig, Log, "Branch '%ls' had been unloaded. Reloading on-demand took %.2fms", *IniNameStr, ReloadTimeMs);
+
+	const FConfigLogContext* LogContext = GetOutermostConfigLogContext();
+	const TCHAR* ContextAction = LogContext->Action ? LogContext->Action : TEXT("");
+	const TCHAR* ContextSection = LogContext->Section ? LogContext->Section : TEXT("");
+	const TCHAR* ContextKey = LogContext->Key ? LogContext->Key : TEXT("");
+	UE_LOGF(LogConfig, Log, "Reload Context for thread %ls: Action=%ls Section=%ls Key=%ls", *FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId()), ContextAction, ContextSection, ContextKey);
+
+	FCoreDelegates::TSOnConfigBranchReloaded().Broadcast(*IniNameStr, ReloadTimeMs);
+}
+
+void FConfigBranch::UpdateInactiveTimer()
+{
+	if (InactiveTimer >= 0 && GTimeToUnloadConfig > 0)
+	{
+		InactiveTimer = FPlatformTime::Seconds();
+		UE_LOGF(LogConfig, Verbose, "Resetting InactiveTimer for %ls", *IniName.ToString());
+	}
 }
 
 void FConfigBranch::ReapplyLayers()
 {
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+	UE::TUniqueLock FileWriteLock(InMemoryFile.SharedMutex);
+#endif
+	
 	// calculate a patch so we don't lose in-memory changes
 	FConfigCommandStream Patch = CalculateDiff(FinalCombinedLayers, InMemoryFile);
 
@@ -4093,10 +4245,9 @@ void FConfigCacheIni::Tick(float DeltaSeconds)
 		{
 			if (Now - Branch->InactiveTimer > GTimeToUnloadConfig)
 			{
-				UE_LOG(LogConfig, Verbose, TEXT("Unloading %s due to inactivity"), *Branch->IniPath);
+				UE_LOGF(LogConfig, Log, "Unloading %ls due to inactivity", *Branch->IniPath);
 				
 				Branch->SafeUnload();
-				Branch->InactiveTimer = 0;
 			}
 		}
 	}
@@ -4107,7 +4258,7 @@ void FConfigCacheIni::Tick(float DeltaSeconds)
 FConfigBranch* FConfigCacheIni::FindBranchWithNoReload(FName BaseIniName, const FString& Filename)
 {
 	// look for a known file, if there's no ini extension
-	FConfigBranch* Branch = KnownFiles.GetBranch(BaseIniName);
+	FConfigBranch* Branch = BaseIniName == NAME_None ? nullptr : KnownFiles.GetBranch(BaseIniName);
 
 	if (Branch == nullptr)
 	{
@@ -4136,23 +4287,48 @@ FConfigBranch* FConfigCacheIni::FindBranchWithNoReload(FName BaseIniName, const 
 		Branch = nullptr;
 	}
 
+	if (Branch)
+	{
+		// track that this branch is being used, so re-set the time
+		Branch->UpdateInactiveTimer();
+	}
+
 	return Branch;
+}
+
+FConfigBranch* FConfigCacheIni::FindBranchWithDynamicLayerTag(FName BaseIniName, FName Tag)
+{
+	FConfigBranch* Branch = FindBranch(BaseIniName, "");
+
+	if (Branch)
+	{
+		for (FConfigBranch::DynamicLayerList::TIterator Node(Branch->DynamicLayers.GetHead()); Node; ++Node)
+		{
+			if (Node->Tag == Tag)
+			{
+				return Branch;
+			}
+		}
+	}
+
+	return nullptr;
 }
 
 FConfigBranch* FConfigCacheIni::FindBranch(FName BaseIniName, const FString& Filename)
 {
+	FConfigLogContextScope LogScope(TEXT("FindBranch"), nullptr, nullptr);
+
 	FConfigBranch* Branch = FindBranchWithNoReload(BaseIniName, Filename);
 
-	if (Branch && Branch->bIsSafeUnloaded)
+	if (Branch)
 	{
-		Branch->SafeReload();
-	}
+		if (Branch->bIsSafeUnloaded)
+		{
+			Branch->SafeReload();
+		}
 
-	// track that this branch is being used, so re-set the time
-	if (Branch && Branch->InactiveTimer >= 0 && GTimeToUnloadConfig > 0)
-	{
-		Branch->InactiveTimer = FPlatformTime::Seconds();
-		UE_LOG(LogConfig, Verbose, TEXT("Resetting InactiveTimer for %s"), *Branch->IniName.ToString());
+		// track that this branch is being used, so re-set the time
+		Branch->UpdateInactiveTimer();
 	}
 
 	return Branch;
@@ -4195,6 +4371,8 @@ int32 FConfigCacheIni::Remove(const FString& Filename)
 
 FConfigFile* FConfigCacheIni::FindConfigFile( const FString& Filename )
 {
+	FConfigLogContextScope LogScope(TEXT("FindConfigFile"), nullptr, nullptr);
+
 	FConfigBranch* Result;
 	if (!Filename.EndsWith(TEXT(".ini")))
 	{
@@ -4214,11 +4392,8 @@ FConfigFile* FConfigCacheIni::FindConfigFile( const FString& Filename )
 		}
 
 		// track that this branch is being used, so re-set the time
-		if (Result && Result->InactiveTimer >= 0 && GTimeToUnloadConfig > 0)
-		{
-			Result->InactiveTimer = FPlatformTime::Seconds();
-			UE_LOG(LogConfig, VeryVerbose, TEXT("Resetting InactiveTimer for %s"), *Result->IniName.ToString());
-		}
+		Result->UpdateInactiveTimer();
+
 		return &Result->InMemoryFile;
 	}
 
@@ -4227,6 +4402,8 @@ FConfigFile* FConfigCacheIni::FindConfigFile( const FString& Filename )
 
 FConfigFile* FConfigCacheIni::Find(const FString& Filename)
 {
+	FConfigLogContextScope LogScope(TEXT("Find"), nullptr, nullptr);
+
 	// check for non-filenames
 	if(Filename.Len() == 0)
 	{
@@ -4248,7 +4425,7 @@ FConfigFile* FConfigCacheIni::Find(const FString& Filename)
 			if (DoesConfigFileExistWrapper(*UnrealFileName))
 			{
 				Result = &Add(UnrealFileName, FConfigFile());
-				UE_LOG(LogConfig, Verbose, TEXT("GConfig::Find is looking for file:  %s"), *UnrealFileName);
+				UE_LOGF(LogConfig, Verbose, "GConfig::Find is looking for file:  %ls", *UnrealFileName);
 				{
 					// Files added through Find are treated the same as ReadSingleIntoConfigSystem contexts,
 					// and do not use a hierarchy so they do not use a generatedini and should never be saved.
@@ -4262,7 +4439,7 @@ FConfigFile* FConfigCacheIni::Find(const FString& Filename)
 					}
 #endif
 					Result->Read(UnrealFileName);
-					UE_LOG(LogConfig, Verbose, TEXT("GConfig::Find has loaded file:  %s"), *UnrealFileName);
+					UE_LOGF(LogConfig, Verbose, "GConfig::Find has loaded file:  %ls", *UnrealFileName);
 				}
 			}
 		}
@@ -4270,7 +4447,7 @@ FConfigFile* FConfigCacheIni::Find(const FString& Filename)
 		{
 			// We could normalize always normalize paths, but we don't want to always incur the penalty of that
 			// when callers can cache the strings ahead of time.
-			UE_LOG(LogConfig, Warning, TEXT("GConfig::Find attempting to access config with non-normalized path %s. Please use FConfigCacheIni::NormalizeConfigIniPath (which would make generate %s) before accessing INI files through ConfigCache."), *Filename, *UnrealFileName);
+			UE_LOGF(LogConfig, Warning, "GConfig::Find attempting to access config with non-normalized path %ls. Please use FConfigCacheIni::NormalizeConfigIniPath (which would make generate %ls) before accessing INI files through ConfigCache.", *Filename, *UnrealFileName);
 		}
 	}
 
@@ -4279,6 +4456,8 @@ FConfigFile* FConfigCacheIni::Find(const FString& Filename)
 
 FConfigFile* FConfigCacheIni::FindConfigFileWithBaseName(FName BaseName)
 {
+	FConfigLogContextScope LogScope(TEXT("FindConfigFileWithBaseName"), nullptr, nullptr);
+
 	FConfigBranch* Result = KnownFiles.GetBranch(BaseName);
 	if (Result == nullptr)
 	{
@@ -4299,12 +4478,10 @@ FConfigFile* FConfigCacheIni::FindConfigFileWithBaseName(FName BaseName)
 	{
 			Result->SafeReload();
 		}
+
 		// track that this branch is being used, so re-set the time
-		if (Result && Result->InactiveTimer >= 0 && GTimeToUnloadConfig > 0)
-		{
-			Result->InactiveTimer = FPlatformTime::Seconds();
-			UE_LOG(LogConfig, Verbose, TEXT("Resetting InactiveTimer for %s"), *Result->IniName.ToString());
-		}
+		Result->UpdateInactiveTimer();
+
 		return &Result->InMemoryFile;
 	}
 	return nullptr;
@@ -4382,11 +4559,11 @@ TArray<FString> FConfigCacheIni::GetFilenames()
 	return Result;
 }
 
-
-
-void FConfigCacheIni::Flush(bool bRemoveFromCache, const FString& Filename )
+bool FConfigCacheIni::Flush(bool bRemoveFromCache, const FString& Filename)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FConfigCacheIni::Flush);
+
+	bool bSuccess = true;
 
 	// never Flush temporary cache objects
 	if (Type != EConfigCacheType::Temporary)
@@ -4399,7 +4576,7 @@ void FConfigCacheIni::Flush(bool bRemoveFromCache, const FString& Filename )
 				// flush single file
 				if (FConfigBranch* Branch = FindBranch(*Filename, Filename))
 				{
-					SaveBranch(*Branch);
+					bSuccess = SaveBranch(*Branch) && bSuccess;
 				}
 			}
 			else
@@ -4408,11 +4585,11 @@ void FConfigCacheIni::Flush(bool bRemoveFromCache, const FString& Filename )
 				// flush all files
 				for (TPair<FString, FConfigBranch*>& Pair : OtherFiles)
 				{
-					SaveBranch(*Pair.Value);
+					bSuccess = SaveBranch(*Pair.Value) && bSuccess;
 				}
 				for (FConfigBranch& Branch : KnownFiles.Branches)
 				{
-					SaveBranch(Branch);
+					bSuccess = SaveBranch(Branch) && bSuccess;
 				}
 			}
 		}
@@ -4423,11 +4600,9 @@ void FConfigCacheIni::Flush(bool bRemoveFromCache, const FString& Filename )
 		// we can't read it back in if file operations are disabled
 		if (bAreFileOperationsDisabled)
 		{
-			UE_LOG(LogConfig, Warning, TEXT("Tried to flush the config cache and read it back in, but File Operations are disabled!!"));
-			return;
+			UE_LOGF(LogConfig, Warning, "Tried to flush the config cache and read it back in, but File Operations are disabled!!");
 		}
-
-		if (Filename.Len() != 0)
+		else if (Filename.Len() != 0)
 		{
 			Remove(Filename);
 		}
@@ -4442,6 +4617,8 @@ void FConfigCacheIni::Flush(bool bRemoveFromCache, const FString& Filename )
 			OtherFileNames.Empty();
 		}
 	}
+
+	return bSuccess;
 }
 
 /**
@@ -4488,6 +4665,8 @@ bool FConfigCacheIni::AreFileOperationsDisabled()
  */
 void FConfigCacheIni::Parse1ToNSectionOfNames(const TCHAR* Section, const TCHAR* KeyOne, const TCHAR* KeyN, TMap<FName, TArray<FName> >& OutMap, const FString& Filename)
 {
+	FConfigLogContextScope LogScope(TEXT("Parse1ToNSectionOfNames"), Section, KeyOne);
+
 	// find the config file object
 	FConfigFile* ConfigFile = Find(Filename);
 	if (!ConfigFile)
@@ -4553,6 +4732,8 @@ void FConfigCacheIni::Parse1ToNSectionOfNames(const TCHAR* Section, const TCHAR*
  */
 void FConfigCacheIni::Parse1ToNSectionOfStrings(const TCHAR* Section, const TCHAR* KeyOne, const TCHAR* KeyN, TMap<FString, TArray<FString> >& OutMap, const FString& Filename)
 {
+	FConfigLogContextScope LogScope(TEXT("Parse1ToNSectionOfStrings"), Section, KeyOne);
+
 	// find the config file object
 	FConfigFile* ConfigFile = Find(Filename);
 	if (!ConfigFile)
@@ -4605,16 +4786,16 @@ void FConfigCacheIni::LoadFile( const FString& Filename, const FConfigFile* Fall
 		bool bDoEmptyConfig = false;
 		bool bDoCombine = false;
 		ProcessIniContents(*Filename, *Filename, Result, bDoEmptyConfig, bDoCombine);
-		UE_LOG(LogConfig, Verbose, TEXT( "GConfig::LoadFile has loaded file:  %s" ), *Filename);
+		UE_LOGF(LogConfig, Verbose, "GConfig::LoadFile has loaded file:  %ls", *Filename);
 	}
 	else if( Fallback )
 	{
 		Add( *Filename, *Fallback );
-		UE_LOG(LogConfig, Verbose, TEXT( "GConfig::LoadFile associated file:  %s" ), *Filename);
+		UE_LOGF(LogConfig, Verbose, "GConfig::LoadFile associated file:  %ls", *Filename);
 	}
 	else
 	{
-		UE_LOG(LogConfig, Warning, TEXT( "FConfigCacheIni::LoadFile failed loading file as it was 0 size.  Filename was:  %s" ), *Filename);
+		UE_LOGF(LogConfig, Warning, "FConfigCacheIni::LoadFile failed loading file as it was 0 size.  Filename was:  %ls", *Filename);
 	}
 }
 
@@ -4646,19 +4827,67 @@ void FConfigCacheIni::Detach(const FString& Filename)
 		File->NoSave = 1;
 }
 
+static FConfigBranch* FindOrLoadNoSafeReload(FConfigCacheIni* ConfigSystem, const FString& Filename)
+{
+	// check for non-filenames
+	if(Filename.Len() == 0)
+	{
+		return nullptr;
+	}
+
+	// we need to get the branch without reloading here so that we can put the Reload and Get() be protected
+	// by the same block, which is held buy the the Branch/File we are looking up
+	FConfigBranch* Branch = ConfigSystem->FindBranchWithNoReload(NAME_None, Filename);
+	if (Branch == nullptr)
+	{
+		// this will load if possible, with Normalized path (and log a warning if it wasn't match)
+		ConfigSystem->Find(*Filename);
+		
+		// need to find with Normalized path
+		Branch = ConfigSystem->FindBranchWithNoReload(NAME_None, ConfigSystem->NormalizeConfigIniPath(Filename));
+	}
+
+	return Branch;
+}
+
 bool FConfigCacheIni::GetString( const TCHAR* Section, const TCHAR* Key, FString& Value, const FString& Filename )
 {
-	FRemoteConfig::Get()->FinishRead(*Filename); // Ensure the remote file has been loaded and processed
-	FConfigFile* File = Find(Filename);
-	if( !File )
+	FConfigLogContextScope LogScope(TEXT("GetString"), Section, Key);
+
+	// get the file without a SafeReload possible, so no lock is needed
+	FConfigBranch* Branch = FindOrLoadNoSafeReload(this, Filename);
+	if (Branch == nullptr)
 	{
 		return false;
 	}
-	const FConfigSection* Sec = File->FindSection( Section );
+	
+	// due to some rare-but-possible edge cases, we need to either keep InMemoryFile around when we 
+	// SafeUnload, and _not_ call SafeReload here, or we need a writelock around both the Unload and the
+	// GetString functionality (or we would Unload between the Reload call and the Get). A ReadLock isn't
+	// enough, and was causing deadlocks
+#if UE_THREAD_SAFETY_USE_WRITE_LOCKS
+	// don't read while something may be modifying the File (generally a Branch's InMmeoryFile)
+	// frustratingly we need 
+	UE::TUniqueLock WriteLock(Branch->InMemoryFile.SharedMutex);
+	
+	if (Branch->bIsSafeUnloaded)
+	{
+		Branch->SafeReload();
+	}
+#else
+	// we do need a ReadLock because dynamiclayers can still modify InMemoryFile
+	// (if we did a SafeReload, we would need a WriteLock which makes this function ~2-4x slower!)
+	UE::TSharedLock ReadLock(Branch->InMemoryFile.SharedMutex);	
+#endif
+	
+	FRemoteConfig::Get()->FinishRead(*Filename); // Ensure the remote file has been loaded and processed
+
+	
+	const FConfigSection* Sec = Branch->InMemoryFile.FindSection( Section );
 	if( !Sec )
 	{
 #if !UE_BUILD_SHIPPING
-		CheckLongSectionNames( Section, File );
+		CheckLongSectionNames( Section, &Branch->InMemoryFile );
 #endif
 		return false;
 	}
@@ -4676,17 +4905,41 @@ bool FConfigCacheIni::GetString( const TCHAR* Section, const TCHAR* Key, FString
 
 bool FConfigCacheIni::GetText( const TCHAR* Section, const TCHAR* Key, FText& Value, const FString& Filename )
 {
-	FRemoteConfig::Get()->FinishRead(*Filename); // Ensure the remote file has been loaded and processed
-	FConfigFile* File = Find(Filename);
-	if( !File )
+	FConfigLogContextScope LogScope(TEXT("GetText"), Section, Key);
+
+	// get the file without a SafeReload possible, so no lock is needed
+	FConfigBranch* Branch = FindOrLoadNoSafeReload(this, Filename);	
+	if (Branch == nullptr)
 	{
 		return false;
 	}
-	const FConfigSection* Sec = File->FindSection( Section );
+
+	// due to some rare-but-possible edge cases, we need to either keep InMemoryFile around when we 
+	// SafeUnload, and _not_ call SafeReload here, or we need a writelock around both the Unload and the
+	// GetString functionality (or we would Unload between the Reload call and the Get). A ReadLock isn't
+	// enough, and was causing deadlocks
+#if UE_THREAD_SAFETY_USE_WRITE_LOCKS
+	// don't read while something may be modifying the File (generally a Branch's InMmeoryFile)
+	// frustratingly we need 
+	UE::TUniqueLock WriteLock(Branch->InMemoryFile.SharedMutex);
+	
+	if (Branch->bIsSafeUnloaded)
+	{
+		Branch->SafeReload();
+	}
+#else
+	// we do need a ReadLock because dynamiclayers can still modify InMemoryFile
+	// (if we did a SafeReload, we would need a WriteLock which makes this function ~2-4x slower!)
+	UE::TSharedLock ReadLock(Branch->InMemoryFile.SharedMutex);	
+#endif
+
+	FRemoteConfig::Get()->FinishRead(*Filename); // Ensure the remote file has been loaded and processed
+	
+	const FConfigSection* Sec = Branch->InMemoryFile.FindSection( Section );
 	if( !Sec )
 	{
 #if !UE_BUILD_SHIPPING
-		CheckLongSectionNames( Section, File );
+		CheckLongSectionNames( Section, &Branch->InMemoryFile );
 #endif
 		return false;
 	}
@@ -4707,6 +4960,8 @@ bool FConfigCacheIni::GetText( const TCHAR* Section, const TCHAR* Key, FText& Va
 
 bool FConfigCacheIni::GetSection( const TCHAR* Section, TArray<FString>& Result, const FString& Filename )
 {
+	FConfigLogContextScope LogScope(TEXT("GetSection"), Section, nullptr);
+
 	FRemoteConfig::Get()->FinishRead(*Filename); // Ensure the remote file has been loaded and processed
 	Result.Reset();
 	FConfigFile* File = Find(Filename);
@@ -4732,6 +4987,8 @@ bool FConfigCacheIni::GetSection( const TCHAR* Section, TArray<FString>& Result,
 
 const FConfigSection* FConfigCacheIni::GetSection( const TCHAR* Section, const bool Force, const FString& Filename )
 {
+	FConfigLogContextScope LogScope(TEXT("GetSection"), Section, nullptr);
+
 	FRemoteConfig::Get()->FinishRead(*Filename); // Ensure the remote file has been loaded and processed
 	FConfigFile* File = Find(Filename);
 	if (!File)
@@ -4760,6 +5017,8 @@ const FConfigSection* FConfigCacheIni::GetSection( const TCHAR* Section, const b
 
 bool FConfigCacheIni::DoesSectionExist(const TCHAR* Section, const FString& Filename)
 {
+	FConfigLogContextScope LogScope(TEXT("DoesSectionExist"), Section, nullptr);
+
 	bool bReturnVal = false;
 
 	FRemoteConfig::Get()->FinishRead(*Filename); // Ensure the remote file has been loaded and processed
@@ -4887,13 +5146,21 @@ bool FConfigCacheIni::EmptySectionsMatchingString( const TCHAR* SectionString, c
 	{
 		bool bSaveOpsDisabled = bAreFileOperationsDisabled;
 		bAreFileOperationsDisabled = true;
-		for (FConfigFile::TIterator It(*File); It; ++It)
+
+		TArray<FString> SectionsToEmpty;
+		for (FConfigFile::TConstIterator It = File->CreateConstIterator(); It; ++It)
 		{
-			if (It.Key().Contains(SectionString) )
+			if (It.Key().Contains(SectionString))
 			{
-				bEmptied |= EmptySection(*(It.Key()), Filename);
+				SectionsToEmpty.Add(It.Key());
 			}
 		}
+				
+		for (const FString& SectionNameString : SectionsToEmpty)
+		{
+			bEmptied |= EmptySection(*SectionNameString, Filename);
+		}
+
 		bAreFileOperationsDisabled = bSaveOpsDisabled;
 	}
 	return bEmptied;
@@ -4934,6 +5201,8 @@ void FConfigCacheIni::GetConfigFilenames(TArray<FString>& ConfigFilenames)
  */
 bool FConfigCacheIni::GetSectionNames( const FString& Filename, TArray<FString>& out_SectionNames )
 {
+	FConfigLogContextScope LogScope(TEXT("GetSectionNames"), nullptr, nullptr);
+
 	bool bResult = false;
 
 	FConfigFile* File = Find(Filename);
@@ -4964,6 +5233,8 @@ bool FConfigCacheIni::GetSectionNames( const FString& Filename, TArray<FString>&
  */
 bool FConfigCacheIni::GetPerObjectConfigSections( const FString& Filename, const FString& SearchClass, TArray<FString>& out_SectionNames, int32 MaxResults )
 {
+	FConfigLogContextScope LogScope(TEXT("GetPerObjectConfigSections"), *SearchClass, nullptr);
+
 	bool bResult = false;
 
 	MaxResults = FMath::Max(0, MaxResults);
@@ -6129,8 +6400,7 @@ bool FConfigCacheIni::InitializeKnownConfigFiles(FConfigContext& Context)
 {
 	// check for scalability platform override.
 	FConfigContext* ScalabilityPlatformOverrideContext = nullptr;
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
-	if (Context.ConfigSystem == GConfig)
+#if WITH_EDITOR || IS_PROGRAM
 	{
 		FString ScalabilityPlatformOverrideCommandLine;
 		FParse::Value(FCommandLine::Get(), TEXT("ScalabilityIniPlatformOverride="), ScalabilityPlatformOverrideCommandLine);
@@ -6278,6 +6548,34 @@ bool FConfigCacheIni::CreateGConfigFromSaved(const TCHAR* Filename)
 	// get the already loaded file
 	int64 Size;
 	void* PreloadedData = GPreLoadConfigBin.TakeOwnershipOfLoadedData(&Size);
+
+	FString BinaryConfigScalabilityOverride;
+	FParse::Value(FCommandLine::Get(), TEXT("BinaryConfigScalabilityOverride="), BinaryConfigScalabilityOverride);
+	bool bIsConfigScalabilityOverride = !BinaryConfigScalabilityOverride.IsEmpty();
+	TArray<uint8> FileContent;
+	if (bIsConfigScalabilityOverride)
+	{
+		FString BinaryConfig = FString::Printf(TEXT("%sBinaryConfig%s.ini"), *FPaths::ProjectConfigDir(), *BinaryConfigScalabilityOverride);
+		if (FFileHelper::LoadFileToArray(FileContent, *BinaryConfig, FILEREAD_Silent))
+		{
+			// Free immediately the default Binary Config preloaded Data
+			if (PreloadedData != nullptr)
+			{
+				FMemory::Free(PreloadedData);
+			}
+
+			// Set the Preload Data to the Override Scalability Binary Config file
+			PreloadedData = FileContent.GetData();
+			Size = FileContent.Num();
+		}
+		else
+		{
+			UE_LOGF(LogConfig, Log, "BinaryConfigScalabilityOverride was set to %ls but BinaryConfig %ls could not be loaded. Reverting to default BinaryConfig.ini file.",
+				*BinaryConfigScalabilityOverride, *BinaryConfig);
+			bIsConfigScalabilityOverride = false;
+		}
+	}
+
 	if (PreloadedData == nullptr)
 	{
 		return false;
@@ -6317,9 +6615,11 @@ bool FConfigCacheIni::CreateGConfigFromSaved(const TCHAR* Filename)
 	// This Log is likely the first one happening in the engine and will trigger the creation of the log file
 	// It must be done after GConfig has been allocated and ready to use to ensure IFileHandle log wont be a 
 	// FManagedStorageFileWriteHandle (which might cause dead lock on some platforms when reporting a crash)
-	UE_LOG(LogInit, Display, TEXT("Loaded binary GConfig from %lld bytes of data..."), Size);
-
-	FMemory::Free(PreloadedData);
+	UE_LOGF(LogInit, Display, "Loaded binary GConfig from %lld bytes of data...", Size);
+	if (!bIsConfigScalabilityOverride)
+	{
+		FMemory::Free(PreloadedData);
+	}
 	return true;
 }
 
@@ -6470,6 +6770,7 @@ void FConfigCacheIni::InitializeConfigSystem()
 		// create GConfig
 		GConfig = new FConfigCacheIni(EConfigCacheType::DiskBacked, FPlatformProperties::IniPlatformName(), true /* bInGloballyRegistered */);
 
+	#if UE_ENABLE_CONFIG_SYSTEM
 		// create a context object that we will use for all of the main ini files
 		FConfigContext Context = FConfigContext::ReadIntoGConfig();
 
@@ -6495,12 +6796,13 @@ void FConfigCacheIni::InitializeConfigSystem()
 				{
 					exit(1);
 				}
-				UE_LOG(LogInit, Fatal, TEXT("%s"), *Message.ToString());
+				UE_LOGF(LogInit, Fatal, "%ls", *Message.ToString());
 			}
 		}
 
 		// load editor, etc config files
 		LoadRemainingConfigFiles(Context);
+	#endif // UE_ENABLE_CONFIG_SYSTEM
 	}
 
 	FCoreDelegates::TSOnConfigSectionsChanged().AddStatic(OnConfigSectionsChanged);
@@ -6534,23 +6836,23 @@ const FString& FConfigCacheIni::GetCustomConfigString()
 		if (FParse::Value(FCommandLine::Get(), CommandlineOverrideSpecifiers::CustomConfigIdentifier, CustomConfigString))
 		{
 			bCustomConfigOverrideApplied = true;
-			UE_LOG(LogConfig, Log, TEXT("Overriding CustomConfig from %s to %s using -customconfig cmd line param"), TEXT(CUSTOM_CONFIG), *CustomConfigString);
+			UE_LOGF(LogConfig, Log, "Overriding CustomConfig from %ls to %ls using -customconfig cmd line param", TEXT(CUSTOM_CONFIG), *CustomConfigString);
 		}
 #endif
 
 #ifdef UE_USE_COMMAND_LINE_PARAM_FOR_CUSTOM_CONFIG
-		FString CustomName = PREPROCESSOR_TO_STRING(UE_USE_COMMAND_LINE_PARAM_FOR_CUSTOM_CONFIG);
+		FString CustomName = UE_STRINGIZE(UE_USE_COMMAND_LINE_PARAM_FOR_CUSTOM_CONFIG);
 		if (!bCustomConfigOverrideApplied && FParse::Param(FCommandLine::Get(), *CustomName))
 		{
 			bCustomConfigOverrideApplied = true;
 			CustomConfigString = CustomName;
-			UE_LOG(LogConfig, Log, TEXT("Overriding CustomConfig from %s to %s using a custom cmd line param"), TEXT(CUSTOM_CONFIG), *CustomConfigString);
+			UE_LOGF(LogConfig, Log, "Overriding CustomConfig from %ls to %ls using a custom cmd line param", TEXT(CUSTOM_CONFIG), *CustomConfigString);
 		}
 #endif
 
 		if (!bCustomConfigOverrideApplied && !CustomConfigString.IsEmpty())
 		{
-			UE_LOG(LogConfig, Log, TEXT("Using compiled CustomConfig %s"), *CustomConfigString);
+			UE_LOGF(LogConfig, Log, "Using compiled CustomConfig %ls", *CustomConfigString);
 		}
 	}
 	return CustomConfigString;
@@ -6600,6 +6902,8 @@ bool FConfigCacheIni::LoadExternalIniFile(FConfigFile & ConfigFile, const TCHAR 
 
 FConfigFile* FConfigCacheIni::FindPlatformConfig(const TCHAR* IniName, const TCHAR* Platform)
 {
+	FConfigLogContextScope LogScope(TEXT("FindPlatformConfig"), nullptr, nullptr);
+
 	if (Platform != nullptr && FCString::Stricmp(Platform, ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName())) != 0)
 	{
 #if ALLOW_OTHER_PLATFORM_CONFIG
@@ -6619,6 +6923,8 @@ FConfigFile* FConfigCacheIni::FindPlatformConfig(const TCHAR* IniName, const TCH
 
 FConfigFile* FConfigCacheIni::FindOrLoadPlatformConfig(FConfigFile& LocalFile, const TCHAR* IniName, const TCHAR* Platform)
 {
+	FConfigLogContextScope LogScope(TEXT("FindOrLoadPlatformConfig"), nullptr, nullptr);
+
 	FConfigFile* File = FindPlatformConfig(IniName, Platform);
 	if (File == nullptr)
 	{
@@ -6819,7 +7125,8 @@ void FConfigFile::UpdateSections(const TCHAR* DiskFilename, const TCHAR* IniRoot
 		Branch->IniPath = TEXT("");
 	}
 
-	WriteInternal(DiskFilename, true, SectionTexts, SectionOrder);
+	// pass in DiskFile, so it will not touch the disk if nothing changes
+	WriteInternal(DiskFilename, true, SectionTexts, SectionOrder, &DiskFile);
 }
 
 
@@ -6907,7 +7214,7 @@ void FConfigCacheIni::AddPluginsToBranches(const TArray<FName>& PluginNames, FCo
 			PluginInfo = RegisteredPlugins.FindRef(PluginName);
 			if (PluginInfo == nullptr)
 			{
-				UE_LOG(LogConfig, Warning, TEXT("Attempting to load a dynamic plugin (%s) that was not registered ahead of time!"), *PluginName.ToString());
+				UE_LOGF(LogConfig, Warning, "Attempting to load a dynamic plugin (%ls) that was not registered ahead of time!", *PluginName.ToString());
 				return;
 			}
 		}
@@ -6941,13 +7248,6 @@ void FConfigCacheIni::AddPluginsToBranches(const TArray<FName>& PluginNames, FCo
 	
 			SlowPluginConfigs = TSet<FString>(LocalConfigs);
 		}
-		
-#if !UE_BUILD_SHIPPING
-		for (const FString& F : *PluginConfigs)
-		{
-			UE_LOG(LogConfig, Verbose, TEXT("Found config file %s in plugin dir %s"), *F, *PluginInfo->PluginDir);
-		}
-#endif // !UE_BUILD_SHIPPING
 
 		// make a single context that can be used for all the branches modified by this plugin
 		FConfigContext Context = FConfigContext::ReadIntoConfigSystem(this, PlatformNameStr);
@@ -6963,6 +7263,15 @@ void FConfigCacheIni::AddPluginsToBranches(const TArray<FName>& PluginNames, FCo
 		TSet<FName> LoadedBranches;
 		for (const FString& ConfigFilename : *PluginConfigs)
 		{
+			// make sure this file isn't in a subdir (like Tags), this will make the StagedPluginConfigCache case match the SlowPluginConfigs case
+			FString DirName = FPaths::GetCleanFilename(FPaths::GetPath(ConfigFilename));
+			if (!DirName.IsEmpty() && DirName != TEXT("Config") && DirName != PlatformNameStr)
+			{
+				UE_LOGF(LogConfig, Verbose, "Skipping config file %ls in plugin dir %ls, since it's in a subdirectory.", *ConfigFilename, *PluginInfo->PluginDir);
+				continue;
+			}
+			UE_LOGF(LogConfig, Verbose, "Found config file %ls in plugin dir %ls", *ConfigFilename, *PluginInfo->PluginDir);
+
 			FName BranchName = *FPaths::GetBaseFilename(ConfigFilename).Replace(*StrippedPart, TEXT("")).Replace(*PlatformNameStr, TEXT(""));
 			if (LoadedBranches.Contains(BranchName))
 			{
@@ -6971,12 +7280,12 @@ void FConfigCacheIni::AddPluginsToBranches(const TArray<FName>& PluginNames, FCo
 			LoadedBranches.Add(BranchName);
 			
 			// if we have been tracking loaded files, and we've already loaded this file, we can skip it (it would be the DefaultMyPlugin.ini type of file)
-			if (ModificationTracker && ModificationTracker->bTrackLoadedFiles)
+			if (ModificationTracker && ModificationTracker->bSkipLoadingAlreadyLoadedFiles)
 			{
 				FString FullPath = bNamesAreFullPaths ? ConfigFilename : FPaths::Combine(PluginConfigDir, ConfigFilename);
 				if (ModificationTracker->LoadedFiles.Contains(FullPath))
 				{
-					UE_LOG(LogConfig, Verbose, TEXT("Skipping already loaded file %s"), *FullPath);
+					UE_LOGF(LogConfig, Verbose, "Skipping already loaded file %ls", *FullPath);
 					continue;
 				}
 			}
@@ -6987,11 +7296,11 @@ void FConfigCacheIni::AddPluginsToBranches(const TArray<FName>& PluginNames, FCo
 			{
 				// don't log out for other platforms, because they are being loadd later and the ModificationTracker doesn't have full context
 				// @todo: removed this because it was causing the FilterPlugin.ini files to be logged _a lot_.
-				UE_CLOG(PlatformName == CurrentPlatform, LogConfig, Verbose, TEXT("Found unknown .ini file %s in plugindir %s"), *ConfigFilename, *PluginInfo->PluginDir);
+				UE_CLOGF(PlatformName == CurrentPlatform, LogConfig, Verbose, "Found unknown .ini file %ls in plugindir %ls", *ConfigFilename, *PluginInfo->PluginDir);
 				continue;
 			}
 			
-			UE_LOG(LogConfig, Verbose, TEXT("Modifying branch %s with plugin ini %s"), *BranchName.ToString(), *ConfigFilename);
+			UE_LOGF(LogConfig, Verbose, "Modifying branch %ls with plugin ini %ls", *BranchName.ToString(), *ConfigFilename);
 			
 			Context.ConfigFileTag = PluginName;
 			
@@ -7062,7 +7371,7 @@ void FConfigCacheIni::AsyncInitializeConfigForPlatforms()
 			FConfigContext Context = FConfigContext::ReadIntoConfigSystem(NewConfig, PlatformName.ToString());
 			InitializeKnownConfigFiles(Context);
 	
-			UE_LOG(LogConfig, Display, TEXT("Loading %s ini files took %.2f seconds"), *PlatformName.ToString(), FPlatformTime::Seconds() - Start);
+			UE_LOGF(LogConfig, Display, "Loading %ls ini files took %.2f seconds", *PlatformName.ToString(), FPlatformTime::Seconds() - Start);
 		});
 	}
 }
@@ -7125,6 +7434,8 @@ void FConfigCacheIni::PreInitializePlatformPlugins()
 
 FConfigCacheIni* FConfigCacheIni::ForPlatform(FName PlatformName)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FConfigCacheIni::ForPlatform);
+
 #if ALLOW_OTHER_PLATFORM_CONFIG
 	check(GConfig != nullptr && GConfig->bIsReadyForUse);
 
@@ -7165,7 +7476,7 @@ FConfigCacheIni* FConfigCacheIni::ForPlatform(FName PlatformName)
 		FConfigContext Context = FConfigContext::ReadIntoConfigSystem(PlatformConfig, PlatformName.ToString());
 		InitializeKnownConfigFiles(Context);
 
-		UE_LOG(LogConfig, Display, TEXT("Read in platform %s ini files took %.2f seconds"), *PlatformName.ToString(), FPlatformTime::Seconds() - Start);
+		UE_LOGF(LogConfig, Display, "Read in platform %ls ini files took %.2f seconds", *PlatformName.ToString(), FPlatformTime::Seconds() - Start);
 	}
 
 	PendingModificationPlugins = MoveTemp(PlatformConfig->PendingModificationPlugins);
@@ -7177,7 +7488,7 @@ FConfigCacheIni* FConfigCacheIni::ForPlatform(FName PlatformName)
 	return PlatformConfig;
 
 #else
-	UE_LOG(LogConfig, Error, TEXT("FConfigCacheIni::ForPlatform cannot be called when not in a developer tool"));
+	UE_LOGF(LogConfig, Error, "FConfigCacheIni::ForPlatform cannot be called when not in a developer tool");
 	return nullptr;
 #endif
 }
@@ -7210,6 +7521,7 @@ double GPrepareForLoadTime = 0;
 double GPerformLoadTime = 0;
 double GConfigShrinkTime = 0;
 
+#if !UE_BUILD_SHIPPING
 class FIniExec : public FSelfRegisteringExec
 {
 	virtual bool Exec_Dev(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override
@@ -7288,8 +7600,8 @@ class FIniExec : public FSelfRegisteringExec
 				UE::DynamicConfig::PerformDynamicConfig("TrackedDyn", [Branch, Filename](FConfigModificationTracker* ChangeTracker)
 					{
 						// set which sections to track for cvars, with their priority
-						ChangeTracker->CVars.Add(TEXT("ConsoleVariables")).CVarPriority = (int)ECVF_SetByPluginLowPriority;
-						ChangeTracker->CVars.Add(TEXT("ConsoleVariables_HighPriority")).CVarPriority = (int)ECVF_SetByPluginHighPriority;
+						ChangeTracker->CVars.Add(TEXT("PluginCVars_LowPriority")).CVarPriority = (int)ECVF_SetByPluginLowPriority;
+						ChangeTracker->CVars.Add(TEXT("PluginCVars_HighPriority")).CVarPriority = (int)ECVF_SetByPluginHighPriority;
 
 						FDynamicLayerInfo Info { Filename, "TrackedDyn", (uint16)DynamicLayerPriority::Unknown };
 						Branch->AddDynamicLayersToHierarchy({ Info }, ChangeTracker);
@@ -7798,6 +8110,6 @@ class FIniExec : public FSelfRegisteringExec
 	}
 	
 } GConfigExec;
-
+#endif // !UE_BUILD_SHIPPING
 
 #undef LOCTEXT_NAMESPACE

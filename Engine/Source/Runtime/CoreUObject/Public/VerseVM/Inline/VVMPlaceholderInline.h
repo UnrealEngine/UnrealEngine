@@ -8,12 +8,9 @@
 
 namespace Verse
 {
-inline void VPlaceholder::SetModeTrailed(FAllocationContext Context, EMode InMode)
+inline void VPlaceholder::SetModeTrailed(FAllocationContext Context, FTrail& Trail, EMode InMode)
 {
-	if (FTrail* Trail = Context.CurrentTrail())
-	{
-		Trail->LogBeforeWrite(Context, Mode());
-	}
+	Trail.LogBeforeWrite(Context, Mode());
 	Mode() = InMode;
 }
 } // namespace Verse

@@ -57,6 +57,8 @@
 #include "Factories/MaterialFunctionMaterialLayerBlendFactory.h"
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Curves/CurveLinearColor.h"
+#include "MaterialCachedData.h"
+#include "Engine/UserDefinedEnum.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialPropertyHelpers)
 
@@ -585,7 +587,7 @@ void FMaterialPropertyHelpers::ConfigurePropertyRowForParameter(IDetailPropertyR
 	PropertyRow
 		.DisplayName(FText::FromName(Parameter->ParameterInfo.Name))
 		.ToolTip(FMaterialPropertyHelpers::GetParameterTooltip(Parameter, MaterialEditorInstance))
-		.OverrideResetToDefault(FMaterialPropertyHelpers::CreateResetToDefaultOverride(Parameter, MaterialEditorInstance));
+		.OverrideResetToDefault(FMaterialPropertyHelpers::CreateResetToDefaultOverride(Parameter, MaterialEditorInstance, ParameterValueProperty));
 
 	// Set Visibility
 	if (RowOverrides.Visibility.IsSet())
@@ -1153,15 +1155,28 @@ FText FMaterialPropertyHelpers::GetParameterExpressionDescription(UDEditorParame
 
 FText FMaterialPropertyHelpers::GetParameterTooltip(UDEditorParameterValue* Parameter, UObject* MaterialEditorInstance)
 {
-	const FText AssetPath = FText::FromString(Parameter->AssetPath);
-	FText TooltipText;
+	return GetParameterTooltip(Parameter, static_cast<UMaterialEditorInstanceConstant*>(MaterialEditorInstance));
+}
 
-	// If the material instance disallows the creation of new shader permutations, prevent overriding the static parameter.
-	if (Parameter->IsStaticParameter() && static_cast<UMaterialEditorInstanceConstant*>(MaterialEditorInstance)->SourceInstance->bDisallowStaticParameterPermutations)
+FText FMaterialPropertyHelpers::GetParameterTooltip(UDEditorParameterValue* Parameter, UMaterial* Material)
+{
+	const FMaterialCachedExpressionData* CachedExpressionData = Material ? &Material->GetCachedExpressionData() : nullptr;
+
+	FText AssetPath;
+	if (CachedExpressionData)
 	{
-		return FText::FromString(TEXT("This material instance parent restricts the creation of new shader permutations. Overriding this parameter would result in the generation of additional shader permutations."));
+		const TSharedPtr<FMaterialCachedExpressionEditorOnlyData>& EditorOnlyData = CachedExpressionData->EditorOnlyData;
+		if (EditorOnlyData)
+		{
+			if (const FParameterAssetPathsEntry* Entry = EditorOnlyData->AssetPathsMap.Find(Parameter->ParameterInfo.Name))
+			{
+				AssetPath = FText::FromString(Entry->ToString());
+			}
+		}
 	}
-	else if (!Parameter->Description.IsEmpty())
+
+	FText TooltipText;
+	if (!Parameter->Description.IsEmpty())
 	{
 		TooltipText = FText::Format(LOCTEXT("ParameterInfoDescAndLocation", "{0} \nFound in: {1}"), FText::FromString(Parameter->Description), AssetPath);
 	}
@@ -1169,10 +1184,23 @@ FText FMaterialPropertyHelpers::GetParameterTooltip(UDEditorParameterValue* Para
 	{
 		TooltipText = FText::Format(LOCTEXT("ParameterInfoLocationOnly", "Found in: {0}"), AssetPath);
 	}
+
 	return TooltipText;
 }
 
-FResetToDefaultOverride FMaterialPropertyHelpers::CreateResetToDefaultOverride(UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance)
+FText FMaterialPropertyHelpers::GetParameterTooltip(UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance)
+{
+	// If the material instance disallows the creation of new shader permutations, prevent overriding the static parameter.
+	if (Parameter->IsStaticParameter() && MaterialEditorInstance->SourceInstance && MaterialEditorInstance->SourceInstance->bDisallowStaticParameterPermutations)
+	{
+		return FText::FromString(TEXT("This material instance parent restricts the creation of new shader permutations. Overriding this parameter would result in the generation of additional shader permutations."));
+	}
+	
+	// Otherwise, fallback to the generic material parameter tooltip 
+	return GetParameterTooltip(Parameter, MaterialEditorInstance->Parent ? MaterialEditorInstance->Parent->GetMaterial() : nullptr);
+}
+
+FResetToDefaultOverride FMaterialPropertyHelpers::CreateResetToDefaultOverride(UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance, TSharedPtr<IPropertyHandle> ParameterValueProperty)
 {
 	UDEditorScalarParameterValue* ScalarParam = Cast<UDEditorScalarParameterValue>(Parameter);
 	if (ScalarParam && ScalarParam->AtlasData.bIsUsedAsAtlasPosition)
@@ -1183,11 +1211,11 @@ FResetToDefaultOverride FMaterialPropertyHelpers::CreateResetToDefaultOverride(U
 	}
 
 	TAttribute<bool> IsResetVisible = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateStatic(&FMaterialPropertyHelpers::ShouldShowResetToDefault, Parameter, MaterialEditorInstance));
-	FSimpleDelegate ResetHandler = FSimpleDelegate::CreateStatic(&FMaterialPropertyHelpers::ResetToDefault, Parameter, MaterialEditorInstance);
+	FSimpleDelegate ResetHandler = FSimpleDelegate::CreateStatic(&FMaterialPropertyHelpers::ResetToDefault, Parameter, MaterialEditorInstance, ParameterValueProperty);
 	return FResetToDefaultOverride::Create(IsResetVisible, ResetHandler);
 }
 
-void FMaterialPropertyHelpers::ResetToDefault(class UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance)
+void FMaterialPropertyHelpers::ResetToDefault(class UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance, TSharedPtr<IPropertyHandle> ParameterValueProperty)
 {
 	const FScopedTransaction Transaction( LOCTEXT( "ResetToDefault", "Reset To Default" ) );
 	Parameter->Modify();
@@ -1198,7 +1226,10 @@ void FMaterialPropertyHelpers::ResetToDefault(class UDEditorParameterValue* Para
 		FMaterialParameterMetadata DefaultValue;
 		if (MaterialEditorInstance->SourceInstance->GetParameterDefaultValue(EditorValue.Value.Type, Parameter->ParameterInfo, DefaultValue))
 		{
+			ParameterValueProperty->NotifyPreChange();
 			Parameter->SetValue(DefaultValue.Value);
+			ParameterValueProperty->NotifyPostChange(EPropertyChangeType::ValueSet|EPropertyChangeType::ResetToDefault);
+
 			MaterialEditorInstance->CopyToSourceInstance();
 		}
 	}
@@ -1588,9 +1619,16 @@ TSharedRef<SWidget> FMaterialPropertyHelpers::CreateScalarEnumerationParameterVa
 		UObject* Enumeration = WeakEnumeration.Get();
 		if (UEnum* Enum = Cast<UEnum>(Enumeration))
 		{
-			for (int32 EnumIndex = 0; EnumIndex < Enum->NumEnums(); ++EnumIndex)
+			// UUserDefinedEnum always add a _MAX entry to the enum. We want to ignore that for populating the combo box.
+			// C++ UEnum usually use UMETA(Hidden) to hide any _MAX entry (and other entries too).
+			const bool bUserDefinedEnum = Enum->IsA<UUserDefinedEnum>();
+			const int32 NumEnums = bUserDefinedEnum ? Enum->NumEnums() - 1 : Enum->NumEnums();
+			for (int32 EnumIndex = 0; EnumIndex < NumEnums; ++EnumIndex)
 			{
-				OutStrings.Emplace(MakeShared<FString>(Enum->GetDisplayNameTextByIndex(EnumIndex).ToString()));
+				if (!Enum->HasMetaData(TEXT("Hidden"), EnumIndex))
+				{
+					OutStrings.Emplace(MakeShared<FString>(Enum->GetDisplayNameTextByIndex(EnumIndex).ToString()));
+				}
 			}
 		}
 		else if (IMaterialEnumerationProvider* EnumProvider = Cast<IMaterialEnumerationProvider>(Enumeration))

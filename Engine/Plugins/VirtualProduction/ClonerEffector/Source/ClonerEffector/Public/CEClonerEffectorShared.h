@@ -12,9 +12,10 @@ class ADynamicMeshActor;
 class AStaticMeshActor;
 class UCEClonerComponent;
 class UClass;
+class UDynamicMesh;
 class UNiagaraDataChannelReader;
 class UNiagaraDataChannelWriter;
-class UDynamicMesh;
+class UNiagaraDataInterfaceArrayMesh;
 class UNiagaraSystem;
 class USplineComponent;
 
@@ -463,6 +464,12 @@ struct FCEExtensionSection
 
 namespace UE::ClonerEffector
 {
+	/** Name for the mesh array data interface to use */
+	static const FLazyName MeshArrayName = TEXT("MeshArray"); 
+
+	/** Finds the 'MeshArray' data interface in the given cloner */
+	UNiagaraDataInterfaceArrayMesh* FindMeshArrayDataInterface(UCEClonerComponent* InClonerComponent);
+
 #if WITH_EDITOR
 	namespace EditorSection
 	{

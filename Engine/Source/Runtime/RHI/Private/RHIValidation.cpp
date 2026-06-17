@@ -332,7 +332,12 @@ namespace RHIValidation
 
 				if (!bFound)
 				{
-					check(UniqueIdentities.Num() < GRHIGlobals.MaxSimultaneousUAVs);
+					RHI_VALIDATION_CONTEXT_CHECK(UniqueIdentities.Num() < GRHIGlobals.MaxSimultaneousUAVs, 
+										BarrierTracker,
+										*FString::Printf(TEXT("Using too many unique UAV's, Max UAV count is %d, current index %d"),
+										GRHIGlobals.MaxSimultaneousUAVs,
+										UniqueIdentities.Num() - 1));
+					
 					UniqueIdentities.Add(Identity);
 
 					// Assert unique resources have the required state.
@@ -369,14 +374,6 @@ namespace RHIValidation
 		LifeTime = InInitializer.Lifetime;
 		ShaderBindingMode = InInitializer.ShaderBindingMode;
 		HitGroupIndexingMode = InInitializer.HitGroupIndexingMode;
-	}
-
-	void FShaderBindingTable::Clear()
-	{
-		WorkerData[0].SRVs.Empty();
-		WorkerData[0].UAVs.Empty();
-
-		bIsDirty = true;
 	}
 	
 	static void CollectShaderBindingTableResources(FRayTracingPipelineState* RayTracingPipelineState, FShaderBindingTable* ShaderTable, const FRayTracingLocalShaderBindings& LocalShaderBinding, ERayTracingBindingType BindingType, uint32 WorkerIndex)
@@ -574,7 +571,7 @@ FValidationRHI::FValidationRHI(FDynamicRHI* InRHI)
 	: RHI(InRHI)
 {
 	check(RHI);
-	UE_LOG(LogRHI, Log, TEXT("FValidationRHI on, intercepting %s RHI!"), InRHI && InRHI->GetName() ? InRHI->GetName() : TEXT("<NULL>"));
+	UE_LOGF(LogRHI, Log, "FValidationRHI on, intercepting %ls RHI!", InRHI && InRHI->GetName() ? InRHI->GetName() : TEXT("<NULL>"));
 	GRHIValidationEnabled = true;
 	SeenFailureHashes.Reserve(256);
 }
@@ -614,14 +611,28 @@ IRHICommandContext* FValidationRHI::RHIGetDefaultContext()
 
 struct FValidationCommandList : public IRHIPlatformCommandList
 {
-	ERHIPipeline Pipeline;
-	TRHIPipelineArray<IRHIPlatformCommandList*> InnerCommandLists;
+	const ERHIPipeline Pipeline = ERHIPipeline::None;
 	TArray<RHIValidation::FOperation> CompletedOpList;
+	IRHIPlatformCommandList* InnerCommandList = nullptr;
+
+	// Used for upload command lists
+	FValidationCommandList() = default;
+
+	// Used for regular pipeline command lists
+	FValidationCommandList(IRHIComputeContext* OuterContext)
+		: Pipeline       (OuterContext->GetPipeline())
+		, CompletedOpList(OuterContext->Tracker->Finalize())
+	{}
+
+	bool IsUpload() const
+	{
+		return Pipeline == ERHIPipeline::None;
+	}
 };
 
-IRHIComputeContext* FValidationRHI::RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask)
+IRHIComputeContext* FValidationRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
 {
-	IRHIComputeContext* InnerContext = RHI->RHIGetCommandContext(Pipeline, GPUMask);
+	IRHIComputeContext* InnerContext = RHI->RHIGetCommandContext(Pipeline);
 	check(InnerContext);
 
 	switch (Pipeline)
@@ -646,155 +657,120 @@ IRHIComputeContext* FValidationRHI::RHIGetCommandContext(ERHIPipeline Pipeline, 
 	}
 }
 
-void FValidationRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
+IRHICommandContext* FValidationRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass)
 {
-	FRHIFinalizeContextArgs FinalArgs;
-	
-	TRHIPipelineArray<IRHIPlatformCommandList*> FinalizedCommandLists { InPlace, nullptr };
+	FValidationContext* OuterContext = new FValidationContext(FValidationContext::EType::Parallel);
+	OuterContext->ValidateBeginRenderPass(ParallelRenderPass, ParallelRenderPass.PassName);
+
+	IRHICommandContext* InnerContext = RHI->RHIGetParallelCommandContext(ParallelRenderPass);
+	check(InnerContext);
+
+	OuterContext->LinkToContext(InnerContext);
+	return OuterContext;
+}
+
+FDynamicRHI::FRHIFinalizeContextsResult FValidationRHI::RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args)
+{
+	return RHI->RHIFinalizeContexts(MoveTemp(Args));
+}
+
+FDynamicRHI::FRHICloseTranslateChainResult FValidationRHI::RHICloseTranslateChain(FRHICloseTranslateChainArgs&& Args)
+{
 	TRHIPipelineArray<FValidationCommandList*> OuterCommandLists { InPlace, nullptr };
-	
-	// Re-combine the args so that the validation matches a normal call to RHIFinalizeContext
-	for(IRHIComputeContext* Context : Args.Contexts)
+
+	// Re-combine the args so that the validation matches a normal call to RHIFinalizeContexts
+	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
 	{
-		IRHIComputeContext& InnerContext = Context->GetLowestLevelContext();
-		
-		FValidationCommandList* OuterCommandList = new FValidationCommandList();
-		
-		// RHIFinalizeContext makes the context available to other threads, so finalize the tracker beforehand.
-		OuterCommandList->CompletedOpList = InnerContext.Tracker->Finalize();
-		OuterCommandList->Pipeline = Context->GetPipeline();
-		OuterCommandLists[OuterCommandList->Pipeline] = OuterCommandList;
-		
-		FinalArgs.Contexts.Add(&InnerContext);
-	}
-	FinalArgs.UploadContext = Args.UploadContext;
-	
-	RHI->RHIFinalizeContext(MoveTemp(FinalArgs), FinalizedCommandLists);
-	
-	for(IRHIComputeContext* Context : Args.Contexts)
-	{
-		FValidationCommandList* ValidationCmdList = OuterCommandLists[Context->GetPipeline()];
-		switch (ValidationCmdList->Pipeline)
+		if (IRHIComputeContext* OuterContext = Args.Contexts[Pipeline])
 		{
-		case ERHIPipeline::Graphics:
-			if (static_cast<FValidationContext*>(Context)->Type == FValidationContext::EType::Parallel)
-				delete Context;
-			break;
-			
-		case ERHIPipeline::AsyncCompute:
-			if (static_cast<FValidationComputeContext*>(Context)->Type == FValidationComputeContext::EType::Parallel)
-				delete Context;
-			break;
-			
-		default:
-			checkNoEntry();
-			break;
-		}
-		
-		ValidationCmdList->InnerCommandLists = FinalizedCommandLists[ValidationCmdList->Pipeline];
-		Output[ValidationCmdList->Pipeline] = ValidationCmdList;
-	}
-}
+			// RHIFinalizeContexts makes the context available to other threads, so finalize the tracker beforehand.
+			OuterCommandLists[OuterContext->GetPipeline()] = new FValidationCommandList(OuterContext);
 
-IRHIComputeContext* FValidationRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass, FRHIGPUMask GPUMask)
-{
-	// If a platform has a ChildWait or ParentWait it is expected that they will override RHIGetParallelCommandContext
-	// otherwise, we need to manually call RHIGetCommandContext and RHIBeginRenderPass seperately, because the default implementation
-	// calls one after another potentially crasing in GetHightestLevelContext (FRHICommandList_RecursiveHazardous)
-	// TODO: Remove this after implementing RHISetupParallelPass
-	if (GRHIParallelRHIExecuteChildWait || GRHIParallelRHIExecuteParentWait)
-	{
-		IRHIComputeContext* InnerContext = RHI->RHIGetParallelCommandContext(ParallelRenderPass, GPUMask);
-		check(InnerContext);
-
-		FValidationContext* OuterContext = new FValidationContext(FValidationContext::EType::Parallel);
-		OuterContext->LinkToContext(static_cast<IRHICommandContext*>(InnerContext));
-
-		// Parallel contexts are always inside a renderpass
-		OuterContext->State.bInsideBeginRenderPass = true;
-		OuterContext->State.RenderPassInfo = ParallelRenderPass;
-		if (ParallelRenderPass.PassName)
-		{
-			OuterContext->State.RenderPassName = ParallelRenderPass.PassName;
-		}
-
-		return OuterContext;
-	}
-	else
-	{
-		IRHICommandContext* Context = static_cast<IRHICommandContext*>(RHIGetCommandContext(ERHIPipeline::Graphics, GPUMask));
-		Context->RHIBeginRenderPass(ParallelRenderPass, ParallelRenderPass.PassName);
-		return Context;
-	}
-}
-
-void FValidationRHI::RHICloseTranslateChain(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output, bool bShouldFinalize)
-{
-	// If we aren't finalizing the context we need to finalize the tracking
-	if(!bShouldFinalize)
-	{
-		for(IRHIComputeContext* Context : Args.Contexts)
-		{
-			if(Context)
+			if (Args.bShouldFinalize)
 			{
-				check(Context->GetPipeline() == ERHIPipeline::Graphics);
-				
-				IRHIComputeContext& InnerContext = Context->GetLowestLevelContext();
-				
-				FValidationCommandList* OuterCommandList = new FValidationCommandList();
-				OuterCommandList->CompletedOpList = InnerContext.Tracker->Finalize();
-				OuterCommandList->Pipeline = ERHIPipeline::Graphics;
-				
-				Output[ERHIPipeline::Graphics] = OuterCommandList;
+				// Extract the inner platform RHI context to forward to RHIFinalizeContexts below.
+				Args.Contexts[Pipeline] = &OuterContext->GetLowestLevelContext();
+
+				switch (OuterContext->GetPipeline())
+				{
+				case ERHIPipeline::Graphics:
+					if (static_cast<FValidationContext*>(OuterContext)->Type == FValidationContext::EType::Parallel)
+						delete OuterContext;
+					break;
+
+				case ERHIPipeline::AsyncCompute:
+					if (static_cast<FValidationComputeContext*>(OuterContext)->Type == FValidationComputeContext::EType::Parallel)
+						delete OuterContext;
+					break;
+
+				default:
+					checkNoEntry();
+					break;
+				}
 			}
 		}
-		
-		return;
 	}
 
-	FDynamicRHI::RHICloseTranslateChain(MoveTemp(Args), Output, bShouldFinalize);
-}
+	FDynamicRHI::FRHICloseTranslateChainResult Result;
+	if (Args.bShouldFinalize)
+	{
+		Result = RHIFinalizeContexts(MoveTemp(Args));
+	}
 
-IRHIPlatformCommandList* FValidationRHI::RHIFinalizeParallelContext(IRHIComputeContext* Context)
-{
-	check(Context->GetPipeline() == ERHIPipeline::Graphics);
+	// Wrap the returned platform command lists in the validation type.
+	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
+	{
+		IRHIPlatformCommandList*& CommandList = Result.CommandLists[Pipeline];
 
-	IRHIComputeContext& InnerContext = Context->GetLowestLevelContext();
+		if (FValidationCommandList* OuterCommandList = OuterCommandLists[Pipeline])
+		{
+			check(OuterCommandList);
+			OuterCommandList->InnerCommandList = CommandList;
 
-	FValidationCommandList* OuterCommandList = new FValidationCommandList();
-	OuterCommandList->CompletedOpList = InnerContext.Tracker->Finalize();
-	OuterCommandList->Pipeline = ERHIPipeline::Graphics;
+			CommandList = OuterCommandList;
+		}
+		else
+		{
+			check(!CommandList);
+		}
+	}
 
-	IRHIPlatformCommandList* InnerCommandList = RHI->RHIFinalizeParallelContext(&InnerContext);
-	OuterCommandList->InnerCommandLists[ERHIPipeline::Graphics] = InnerCommandList;
+	if (Result.UploadCommandList)
+	{
+		// There is currently no validation on upload contexts / command lists, but we
+		// still need to wrap the type so that the casts in RHISubmitCommandLists are correct.
+		FValidationCommandList* UploadCommandList = new FValidationCommandList();
+		UploadCommandList->InnerCommandList = Result.UploadCommandList;
+		Result.UploadCommandList = UploadCommandList;
+	}
 
-	check(static_cast<FValidationContext*>(Context)->Type == FValidationContext::EType::Parallel);
-	delete Context;
-
-	return OuterCommandList;
+	return Result;
 }
 
 void FValidationRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
 {
+	SCOPED_NAMED_EVENT(RHIValidation_SubmitCommandLists, FColor::Purple);
+
 	FDynamicRHI::FRHISubmitCommandListsArgs InnerArgs;
 	InnerArgs.CommandLists.Reserve(Args.CommandLists.Num());
 
 	for (IRHIPlatformCommandList* CmdList : Args.CommandLists)
 	{
 		FValidationCommandList* OuterCommandList = static_cast<FValidationCommandList*>(CmdList);
-#if WITH_RHI_BREADCRUMBS
-		OuterCommandList->CompletedOpList.Insert(RHIValidation::FOperation::SetBreadcrumbRange(CmdList->BreadcrumbRange), 0);
-#endif
 
-		// Replay or queue any barrier operations to validate resource barrier usage.
-		RHIValidation::FTracker::SubmitValidationOps(OuterCommandList->Pipeline, MoveTemp(OuterCommandList->CompletedOpList));
-
-		for(IRHIPlatformCommandList* InnerCmdList : OuterCommandList->InnerCommandLists)
+		// We don't currently do validation on upload command lists.
+		if (!OuterCommandList->IsUpload())
 		{
-			if(!InnerCmdList)
-			{
-				continue;
-			}
+		#if WITH_RHI_BREADCRUMBS
+			OuterCommandList->CompletedOpList.Insert(RHIValidation::FOperation::SetBreadcrumbRange(CmdList->BreadcrumbRange), 0);
+		#endif
+
+			// Replay or queue any barrier operations to validate resource barrier usage.
+			RHIValidation::FTracker::SubmitValidationOps(OuterCommandList->Pipeline, MoveTemp(OuterCommandList->CompletedOpList));
+		}
+
+		if (IRHIPlatformCommandList* InnerCmdList = OuterCommandList->InnerCommandList)
+		{
 #if WITH_RHI_BREADCRUMBS
 			// Forward the breadcrumb range and allocators
 			InnerCmdList->BreadcrumbAllocators = MoveTemp(CmdList->BreadcrumbAllocators);
@@ -1156,6 +1132,80 @@ void FValidationRHI::RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, cons
 	return RHI->RHIUnlockTexture(RHICmdList, Arguments);
 }
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+inline ERHIDescriptorType GetDescriptorTypeFromDescriptorResource(const FRHIDescriptorResource& InResource)
+{
+	if (InResource.Resource)
+	{
+		switch (InResource.Type)
+		{
+		case FRHIDescriptorResource::EType::None:
+			return ERHIDescriptorType::Invalid;
+		case FRHIDescriptorResource::EType::Texture:
+			return static_cast<const FRHITexture*>(InResource.Resource)->GetDefaultBindlessHandle().GetType();
+		case FRHIDescriptorResource::EType::ResourceView:
+			return static_cast<const FRHIShaderResourceView*>(InResource.Resource)->GetBindlessHandle().GetType();
+		case FRHIDescriptorResource::EType::UnorderedAccessView:
+			return static_cast<const FRHIUnorderedAccessView*>(InResource.Resource)->GetBindlessHandle().GetType();
+		}
+	}
+
+	return ERHIDescriptorType::Invalid;
+}
+
+inline bool ValidateDescriptorGroups(ERHIDescriptorTypeMask TypeMask)
+{
+	for (ERHIDescriptorTypeMask ValidMaskGroup : GRHIGlobals.DescriptorTypeGroups)
+	{
+		// If we only have a subset of the flags, then we have flags used by different groups, which is invalid.
+		if (!EnumHasAllFlags(ValidMaskGroup, TypeMask) && EnumHasAnyFlags(ValidMaskGroup, TypeMask))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+inline FString GetAllDescriptorTypeGroupsAsString()
+{
+	TStringBuilder<128> Result;
+	for (ERHIDescriptorTypeMask GroupMask : GRHIGlobals.DescriptorTypeGroups)
+	{
+		if (Result.Len())
+		{
+			Result.Append(TEXT(", "));
+		}
+		Result.Append(GetDescriptorMaskString(GroupMask));
+	}
+	return FString(Result);
+}
+
+void FValidationRHI::ValidateDescriptorRangeResources(const FRHIDescriptorRangeDesc& RangeDesc, TConstArrayView<FRHIDescriptorResource> Resources)
+{
+	RHI_VALIDATION_CHECK(ValidateDescriptorGroups(RangeDesc.TypeMask),
+		*FString::Printf(TEXT("Invalid descriptor type mask \"%s\" overlaps type groups: %s"), *GetDescriptorMaskString(RangeDesc.TypeMask), *GetAllDescriptorTypeGroupsAsString()));
+
+	RHI_VALIDATION_CHECK(Resources.Num() <= (int32)RangeDesc.Count,
+		*FString::Printf(TEXT("Resources count (%d) exceeds descriptor range capacity (%d)."), Resources.Num(), (int32)RangeDesc.Count));
+
+	for (const FRHIDescriptorResource& Resource : Resources)
+	{
+		RHI_VALIDATION_CHECK(Resource.Type == FRHIDescriptorResource::EType::None || Resource.Resource != nullptr,
+			TEXT("Descriptor resource has a type set but a null resource pointer."));
+
+		if (Resource.Resource && Resource.Type != FRHIDescriptorResource::EType::None)
+		{
+			const ERHIDescriptorType DescriptorType = GetDescriptorTypeFromDescriptorResource(Resource);
+
+			RHI_VALIDATION_CHECK(DescriptorType != ERHIDescriptorType::Invalid, TEXT("Invalid descriptor type found."));
+			RHI_VALIDATION_CHECK(EnumHasAllFlags(RangeDesc.TypeMask, RHIDescriptorTypeMaskFromType(DescriptorType)),
+				*FString::Printf(TEXT("Unexpected descriptor type found: %s With expected type mask: %s"), GetDescriptorTypeString(DescriptorType), *GetDescriptorMaskString(RangeDesc.TypeMask)));
+		}
+	}
+}
+#endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
+
 class FRHIValidationQueueScope
 {
 	RHIValidation::FOpQueueState* Prev;
@@ -1228,7 +1278,22 @@ void FValidationRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FRHI
 	RHI->RHIBindDebugLabelName(RHICmdList, UnorderedAccessViewRHI, Name);
 }
 
-void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage)
+void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage, RHIValidation::FTracker* Tracker)
+{
+	ReportValidationFailure(InMessage, Tracker->GetExecutingCmdList());
+}
+
+void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage, FValidationComputeContext* Context)
+{
+	ReportValidationFailure(InMessage, &Context->RHIContext->GetExecutingCommandList());
+}
+
+void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage, FValidationContext* Context)
+{
+	ReportValidationFailure(InMessage, &Context->RHIContext->GetExecutingCommandList());
+}
+
+void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage, FRHICommandListBase* CmdList)
 {
 	// Report failures only once per session, since many of them will happen repeatedly. This is similar to what ensure() does, but
 	// ensure() looks at the source location to determine if it's seen the error before. We want to look at the actual message, since
@@ -1247,21 +1312,33 @@ void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage)
 	}
 
 	FString Message;
-	FString BreadcrumbPath = GetBreadcrumbPath();
-	if (!BreadcrumbPath.IsEmpty())
+	FString BreadcrumbPath;
+	
+	if (CmdList)
+	{
+		FRHIBreadcrumbNode* BreadcrumbNode = CmdList->GetCurrentBreadcrumbRef();
+		BreadcrumbPath = BreadcrumbNode ? BreadcrumbNode->GetFullPath() : TEXT("NoBreadcrumb");
+	}
+	else 
+	{
+		BreadcrumbPath = GetBreadcrumbPath();
+	}
+	
+	if(!BreadcrumbPath.IsEmpty())
 	{
 		Message = FString::Printf(
-			TEXT("%s")
-			TEXT("Breadcrumbs: %s\n")
-			TEXT("--------------------------------------------------------------------\n"),
-			InMessage, *BreadcrumbPath);
+					  TEXT("%s\n")
+					  TEXT("Breadcrumbs: %s\n")
+					  TEXT("--------------------------------------------------------------------\n"),
+					  InMessage, *BreadcrumbPath);
 	}
-	else
+	
+	if(Message.IsEmpty())
 	{
 		Message = InMessage;
 	}
 
-	UE_LOG(LogRHI, Error, TEXT("%s"), *Message);
+	UE_LOGF(LogRHI, Error, "%ls", *Message);
 
 	if (FPlatformMisc::IsDebuggerPresent() && RHIValidation::GBreakOnTransitionError)
 	{
@@ -1273,7 +1350,7 @@ void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage)
 	}
 }
 
-static void ValidateBoundUniformBuffers(FRHIShader* Shader, const RHIValidation::FStaticUniformBuffers& StaticUniformBuffers, const RHIValidation::FStageBoundUniformBuffers& BoundUniformBuffers)
+static void ValidateBoundUniformBuffers(FRHIShader* Shader, const RHIValidation::FStaticUniformBuffers& StaticUniformBuffers, const RHIValidation::FStageBoundUniformBuffers& BoundUniformBuffers, FRHICommandListBase* InCmdList)
 {
 	const TCHAR* FreqName = GetShaderFrequencyString(Shader->GetFrequency(), false);
 	const TArray<uint32>& LayoutHashes = Shader->GetShaderResourceTable().ResourceTableLayoutHashes;
@@ -1281,7 +1358,7 @@ static void ValidateBoundUniformBuffers(FRHIShader* Shader, const RHIValidation:
 	const TArray<FUniformBufferStaticSlot>& StaticSlots = Shader->GetStaticSlots();
 	if (LayoutHashes.Num() != StaticSlots.Num())
 	{
-		RHI_VALIDATION_CHECK(false, *FString::Printf(TEXT("Shader %s(%s): The number of layout hashes (%d) is different from the number of static slots (%d)."), Shader->GetShaderName(), FreqName, LayoutHashes.Num(), StaticSlots.Num()));
+		RHI_VALIDATION_CONTEXT_CHECK(false, InCmdList, *FString::Printf(TEXT("Shader %s(%s): The number of layout hashes (%d) is different from the number of static slots (%d)."), Shader->GetShaderName(), FreqName, LayoutHashes.Num(), StaticSlots.Num()));
 		return;
 	}
 
@@ -1315,12 +1392,12 @@ static void ValidateBoundUniformBuffers(FRHIShader* Shader, const RHIValidation:
 		{
 			const FRHIUniformBufferLayout& Layout = BoundBuffer->GetLayout();
 			uint32 UniformBufferHash = Layout.GetHash();
-			RHI_VALIDATION_CHECK(UniformBufferHash == ExpectedLayoutHash, *FString::Printf(TEXT("Shader %s(%s): Invalid layout hash %u for uniform buffer \"%s\" at bind index %d (static: %s). Expecting a buffer called \"%s\", hash %u.)"),
+			RHI_VALIDATION_CONTEXT_CHECK(UniformBufferHash == ExpectedLayoutHash, InCmdList, *FString::Printf(TEXT("Shader %s(%s): Invalid layout hash %u for uniform buffer \"%s\" at bind index %d (static: %s). Expecting a buffer called \"%s\", hash %u.)"),
 				Shader->GetShaderName(), FreqName, UniformBufferHash, *Layout.GetDebugName(), BindIndex, bIsStatic ? TEXT("yes") : TEXT("no"), *Shader->GetUniformBufferName(BindIndex), ExpectedLayoutHash));
 		}
 		else
 		{
-			RHI_VALIDATION_CHECK(false, *FString::Printf(TEXT("Shader %s(%s): missing uniform buffer \"%s\" at index %d."),
+			RHI_VALIDATION_CONTEXT_CHECK(false, InCmdList, *FString::Printf(TEXT("Shader %s(%s): missing uniform buffer \"%s\" at index %d."),
 				Shader->GetShaderName(), FreqName , *Shader->GetUniformBufferName(BindIndex), BindIndex));
 		}
 	}
@@ -1337,11 +1414,11 @@ void FValidationComputeContext::ValidateDispatch()
 {
 	if (State.BoundShader == nullptr)
 	{
-		RHI_VALIDATION_CHECK(false, TEXT("A compute PSO has to be set before dispatching a compute shader."));
+		RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A compute PSO has to be set before dispatching a compute shader."));
 		return;
 	}
 
-	ValidateBoundUniformBuffers(State.BoundShader, State.StaticUniformBuffers, State.BoundUniformBuffers);
+	ValidateBoundUniformBuffers(State.BoundShader, State.StaticUniformBuffers, State.BoundUniformBuffers, &GetExecutingCommandList());
 }
 
 void FValidationComputeContext::FState::Reset()
@@ -1387,7 +1464,7 @@ void FValidationContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, FRH
 	Tracker->Assert(SourceBufferRHI->GetWholeResourceIdentity(), ERHIAccess::CopySrc);
 	if (GRHIValidateBufferSourceCopy)
 	{
-		RHI_VALIDATION_CHECK(EnumHasAnyFlags(SourceBufferRHI->GetUsage(), BUF_SourceCopy), *GetReasonString_SourceCopyFlagMissing(SourceBufferRHI));
+		RHI_VALIDATION_CONTEXT_CHECK(EnumHasAnyFlags(SourceBufferRHI->GetUsage(), BUF_SourceCopy), this, *GetReasonString_SourceCopyFlagMissing(SourceBufferRHI));
 	}
 	RHIContext->RHICopyToStagingBuffer(SourceBufferRHI, DestinationStagingBufferRHI, InOffset, InNumBytes);
 }
@@ -1398,7 +1475,7 @@ void FValidationComputeContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferR
 	Tracker->Assert(SourceBufferRHI->GetWholeResourceIdentity(), ERHIAccess::CopySrc);
 	if (GRHIValidateBufferSourceCopy)
 	{
-		RHI_VALIDATION_CHECK(EnumHasAnyFlags(SourceBufferRHI->GetUsage(), BUF_SourceCopy), *GetReasonString_SourceCopyFlagMissing(SourceBufferRHI));
+		RHI_VALIDATION_CONTEXT_CHECK(EnumHasAnyFlags(SourceBufferRHI->GetUsage(), BUF_SourceCopy), this, *GetReasonString_SourceCopyFlagMissing(SourceBufferRHI));
 	}
 	RHIContext->RHICopyToStagingBuffer(SourceBufferRHI, DestinationStagingBufferRHI, InOffset, InNumBytes);
 }
@@ -1407,18 +1484,18 @@ void FValidationContext::ValidateDispatch()
 {
 	if (State.BoundShaders[SF_Compute] == nullptr)
 	{
-		RHI_VALIDATION_CHECK(false, TEXT("A compute PSO has to be set before dispatching a compute shader."));
+		RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A compute PSO has to be set before dispatching a compute shader."));
 		return;
 	}
 
-	ValidateBoundUniformBuffers(State.BoundShaders[SF_Compute], State.StaticUniformBuffers, State.BoundUniformBuffers.Get(SF_Compute));
+	ValidateBoundUniformBuffers(State.BoundShaders[SF_Compute], State.StaticUniformBuffers, State.BoundUniformBuffers.Get(SF_Compute), &RHIContext->GetExecutingCommandList());
 }
 
 void FValidationContext::ValidateDrawing()
 {
 	if (!State.bGfxPSOSet)
 	{
-		RHI_VALIDATION_CHECK(false, TEXT("A graphics PSO has to be set in order to be able to draw!"));
+		RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A graphics PSO has to be set in order to be able to draw!"));
 		return;
 	}
 
@@ -1427,7 +1504,7 @@ void FValidationContext::ValidateDrawing()
 		EShaderFrequency Frequency = (EShaderFrequency)FrequencyIndex;
 		if (IsValidGraphicsFrequency(Frequency) && State.BoundShaders[Frequency])
 		{
-			ValidateBoundUniformBuffers(State.BoundShaders[Frequency], State.StaticUniformBuffers, State.BoundUniformBuffers.Get(Frequency));
+			ValidateBoundUniformBuffers(State.BoundShaders[Frequency], State.StaticUniformBuffers, State.BoundUniformBuffers.Get(Frequency), & GetExecutingCommandList());
 		}
 	}
 }
@@ -2697,7 +2774,7 @@ namespace RHIValidation
 		if (bOutputBreadcrumbLog)
 		{
 			int32 Levels = CountLevels(Node);
-			FString Output = TEXT("");
+			FString Output;
 			for (int32 Index = 0; Index < Levels; ++Index)
 			{
 				Output += TEXT("\t");
@@ -2705,7 +2782,7 @@ namespace RHIValidation
 			FRHIBreadcrumb::FBuffer Buffer;
 			const TCHAR* Str = Node->GetTCHAR(Buffer);
 			Output += Str;
-			UE_LOG(LogRHI, Display, TEXT(" ## BC (0x%016p, 0x%08x) [%12s] [%s]: %s")
+			UE_LOGF(LogRHI, Display, " ## BC (0x%016p, 0x%08x) [%12ls] [%ls]: %ls"
 				, Node
 				, Node->ID
 				, *GetRHIPipelineName(Pipeline)
@@ -3024,7 +3101,7 @@ namespace RHIValidation
 
 		if (UniformBufferUsage != UniformBuffer_MultiFrame && AllocatedFrameID < ValidateRHI->RHIThreadFrameID)
 		{
-			FString ErrorMessage = TEXT("Non MultiFrame Uniform buffer has been allocated in a previous frame. The data could have been deleted already!");
+			FString ErrorMessage = "Non MultiFrame Uniform buffer has been allocated in a previous frame. The data could have been deleted already!";
 			if (AllocatedCallstack != nullptr)
 			{
 				ErrorMessage += FString::Printf(TEXT("\nAllocation callstack: (void**)0x%p,32"), AllocatedCallstack);
@@ -3119,6 +3196,11 @@ namespace RHIValidation
 			return Dimension == FRHIViewDesc::EDimension::TextureCubeArray;
 		}
 
+		if (Type == EShaderCodeResourceBindingType::Texture2DMultiView || Type == EShaderCodeResourceBindingType::RWTexture2DMultiView)
+		{
+			checkf(false, TEXT("Texture2DMultiView resource binding types should be parsed into Texture2D or Texture2DArray types during a shader's compilation, and so should not be added to the shader's debug type validation data."));
+		}
+
 		return false;
 	}
 
@@ -3153,6 +3235,11 @@ namespace RHIValidation
 		if (Type == EShaderCodeResourceBindingType::TextureCubeArray)
 		{
 			return Dimension == ETextureDimension::TextureCubeArray;
+		}
+
+		if (Type == EShaderCodeResourceBindingType::Texture2DMultiView || Type == EShaderCodeResourceBindingType::RWTexture2DMultiView)
+		{
+			checkf(false, TEXT("Texture2DMultiView resource binding types should be parsed into Texture2D or Texture2DArray types during a shader's compilation, and so should not be added to the shader's debug type validation data."));
 		}
 
 		return false;
@@ -3689,6 +3776,47 @@ void ValidateShaderParameters(FRHIShader* RHIShader, RHIValidation::FTracker* Tr
 						}
 						break;
 					default:
+						break;
+					}
+				}
+			}
+			break;
+		case FRHIShaderParameterResource::EType::DescriptorRange:
+			if (const FRHIDescriptorRange* DescriptorRange = static_cast<const FRHIDescriptorRange*>(Parameter.Resource))
+			{
+				if (GRHIValidationEnabled)
+				{
+					RHI_VALIDATION_CHECK(DescriptorRange->IsValid(),
+						TEXT("Descriptor range bound to shader is not valid. Allocation may have failed."));
+				}
+
+				for (int32 ResourceIndex = 0; ResourceIndex < DescriptorRange->GetNumResources(); ResourceIndex++)
+				{
+					const FRHIDescriptorResource Resource = DescriptorRange->GetResource(ResourceIndex);
+					switch (Resource.Type)
+					{
+					case FRHIDescriptorResource::EType::None:
+						break;
+					case FRHIDescriptorResource::EType::Texture:
+						if (FRHITexture* Texture = static_cast<FRHITexture*>(Resource.Resource))
+						{
+							Tracker->Assert(Texture->GetWholeResourceIdentitySRV(), InRequiredAccess);
+						}
+						break;
+					case FRHIDescriptorResource::EType::ResourceView:
+						if (FRHIShaderResourceView* SRV = static_cast<FRHIShaderResourceView*>(Resource.Resource))
+						{
+							Tracker->Assert(SRV->GetViewIdentity(), InRequiredAccess);
+						}
+						break;
+					case FRHIDescriptorResource::EType::UnorderedAccessView:
+						if (FRHIUnorderedAccessView* UAV = static_cast<FRHIUnorderedAccessView*>(Resource.Resource))
+						{
+							Tracker->AssertUAV(UAV, InRequiredUAVMode, Parameter.Index);
+						}
+						break;
+					default:
+						checkf(false, TEXT("Unhandled DescriptorRange resource type: %d"), static_cast<int32>(Resource.Type));
 						break;
 					}
 				}

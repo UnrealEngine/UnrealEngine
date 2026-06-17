@@ -154,8 +154,7 @@ namespace UE::CADKernel::MeshUtilities
 		// At least one edge is non-manifold
 		if (IsBoundary[0] == false || IsBoundary[1] == false || IsBoundary[2] == false)
 		{
-			// #cad_debug
-			ensure(false);
+			UE_LOGF(LogCADKernelEngine, Verbose, "FMeshDescriptionWrapper::GetVertexInstances: Detected a non-manifold edge");
 
 			bool bDuplicate[3]{ false, false, false };
 			if (IsBoundary[0] == false)
@@ -255,7 +254,7 @@ namespace UE::CADKernel::MeshUtilities
 
 		if (MaterialToPolygonGroupMapping.Num() >= NANITE_MAX_CLUSTER_MATERIALS)
 		{
-			UE_LOG(LogCADKernelEngine, Warning, TEXT("The main UE5 rendering systems do not support more than %d materials per mesh. Only the first %d materials are kept. The others are replaced by the last one"), NANITE_MAX_CLUSTER_MATERIALS, NANITE_MAX_CLUSTER_MATERIALS);
+			UE_LOGF(LogCADKernelEngine, Warning, "The main UE5 rendering systems do not support more than %d materials per mesh. Only the first %d materials are kept. The others are replaced by the last one", NANITE_MAX_CLUSTER_MATERIALS, NANITE_MAX_CLUSTER_MATERIALS);
 		}
 
 		// Add to the mesh, a polygon groups per material
@@ -299,9 +298,9 @@ namespace UE::CADKernel::MeshUtilities
 		}
 
 		// Fill up arrays associated with vertex instances
-		VertexInstanceUVs.Set(VertexInstanceIDs[0], 0/*UVChannel*/, FVector2f(InTexCoords[Orientation[0]] * ScaleUV));
-		VertexInstanceUVs.Set(VertexInstanceIDs[1], 0/*UVChannel*/, FVector2f(InTexCoords[Orientation[1]] * ScaleUV));
-		VertexInstanceUVs.Set(VertexInstanceIDs[2], 0/*UVChannel*/, FVector2f(InTexCoords[Orientation[2]] * ScaleUV));
+		VertexInstanceUVs.Set(VertexInstanceIDs[0], 0/*UVChannel*/, FVector2f(InTexCoords[Orientation[0]] * static_cast<float>(ScaleUV)));
+		VertexInstanceUVs.Set(VertexInstanceIDs[1], 0/*UVChannel*/, FVector2f(InTexCoords[Orientation[1]] * static_cast<float>(ScaleUV)));
+		VertexInstanceUVs.Set(VertexInstanceIDs[2], 0/*UVChannel*/, FVector2f(InTexCoords[Orientation[2]] * static_cast<float>(ScaleUV)));
 
 		VertexInstanceNormals[VertexInstanceIDs[0]] = FVector3f(InNormals[Orientation[0]]);
 		VertexInstanceNormals[VertexInstanceIDs[1]] = FVector3f(InNormals[Orientation[1]]);
@@ -382,9 +381,9 @@ namespace UE::CADKernel::MeshUtilities
 			// Fill up arrays associated with vertex instances
 			if (!TexCoords.IsEmpty())
 			{
-				VertexInstanceUVs.Set(VertexInstanceIDs[0], 0/*UVChannel*/, FVector2f(TexCoords[FaceTriangle.TexCoords[Orientation[0]]] * ScaleUV));
-				VertexInstanceUVs.Set(VertexInstanceIDs[1], 0/*UVChannel*/, FVector2f(TexCoords[FaceTriangle.TexCoords[Orientation[1]]] * ScaleUV));
-				VertexInstanceUVs.Set(VertexInstanceIDs[2], 0/*UVChannel*/, FVector2f(TexCoords[FaceTriangle.TexCoords[Orientation[2]]] * ScaleUV));
+				VertexInstanceUVs.Set(VertexInstanceIDs[0], 0/*UVChannel*/, FVector2f(TexCoords[FaceTriangle.TexCoords[Orientation[0]]] * static_cast<float>(ScaleUV)));
+				VertexInstanceUVs.Set(VertexInstanceIDs[1], 0/*UVChannel*/, FVector2f(TexCoords[FaceTriangle.TexCoords[Orientation[1]]] * static_cast<float>(ScaleUV)));
+				VertexInstanceUVs.Set(VertexInstanceIDs[2], 0/*UVChannel*/, FVector2f(TexCoords[FaceTriangle.TexCoords[Orientation[2]]] * static_cast<float>(ScaleUV)));
 			}
 
 			VertexInstanceNormals[VertexInstanceIDs[0]] = Normals[FaceTriangle.Normals[Orientation[0]]];

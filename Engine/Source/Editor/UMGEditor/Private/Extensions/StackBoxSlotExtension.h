@@ -12,7 +12,7 @@ class FStackBoxSlotExtension : public FDesignerExtension
 public:
 	FStackBoxSlotExtension();
 
-	virtual ~FStackBoxSlotExtension() {}
+	virtual ~FStackBoxSlotExtension() = default;
 
 	virtual bool CanExtendSelection(const TArray< FWidgetReference >& Selection) const override;
 	virtual void ExtendSelection(const TArray< FWidgetReference >& Selection, TArray< TSharedRef<FDesignerSurfaceElement> >& SurfaceElements) override;

@@ -2,9 +2,6 @@
 #pragma once
 
 #include "AsyncDetailViewDiff.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "DiffUtils.h"
 #include "IAssetTypeActions.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"

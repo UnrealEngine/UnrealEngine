@@ -18,7 +18,7 @@ namespace Audio
 	class IViterbiObservations
 	{
 		public:
-			virtual ~IViterbiObservations() {}
+			virtual ~IViterbiObservations() = default;
 			
 			/** Returns the number of states at a given states. */
 			virtual int32 GetNumStates() const = 0;
@@ -40,7 +40,7 @@ namespace Audio
 	class IViterbiInitialProbability
 	{
 		public:
-			virtual ~IViterbiInitialProbability() {}
+			virtual ~IViterbiInitialProbability() = default;
 
 			/** Returns the log probability of an initial state. 
 			 *
@@ -55,7 +55,7 @@ namespace Audio
 	class IViterbiTransitionProbability
 	{
 		public:
-			virtual ~IViterbiTransitionProbability() {}
+			virtual ~IViterbiTransitionProbability() = default;
 
 			/** Return the log probability of going from one state to another state at a specific time step.
 			 *

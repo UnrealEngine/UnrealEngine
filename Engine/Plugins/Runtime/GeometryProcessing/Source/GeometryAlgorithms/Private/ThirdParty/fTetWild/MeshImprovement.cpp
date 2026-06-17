@@ -666,7 +666,7 @@ void floatTetWild::check_envelope(Mesh& mesh, const AABBWrapper& tree) {//for de
                                          mesh.tet_vertices[t[(j + 3) % 4]].pos}}, ps, mesh.params.dd);
                 if(tree.is_out_sf_envelope(ps, mesh.params.eps_2)){
 					Scalar d = tree.dist_sf_envelope(ps, check_eps);
-                    UE_LOG(LogTemp, Warning, TEXT("fTetWild mesh face is too far from input mesh: %f > %f!"), d, check_eps);
+                    UE_LOGF(LogTemp, Warning, "fTetWild mesh face is too far from input mesh: %f > %f!", d, check_eps);
                 }
             }
         }
@@ -679,7 +679,7 @@ void floatTetWild::check_envelope(Mesh& mesh, const AABBWrapper& tree) {//for de
         std::vector<Vector3> ps = {Vector3(v.pos[0], v.pos[1], v.pos[2])};
         Scalar d = tree.dist_sf_envelope(ps, check_eps);
         if (d > mesh.params.eps_2) {
-            UE_LOG(LogTemp, Warning, TEXT("fTetWild mesh vertex is too far from input mesh: %f > %f!"), d, check_eps);
+            UE_LOGF(LogTemp, Warning, "fTetWild mesh vertex is too far from input mesh: %f > %f!", d, check_eps);
         }
     }
 }

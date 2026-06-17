@@ -91,7 +91,7 @@ public:
 		// Shift the mantissa to the right
 		Mantissa >>= MantissaShift;
 
-		//UE_LOG(LogFloatPacker, Log,  TEXT("fp: exp: %i (%i,%i)"), Exponent, (int32)MinExponent, (int32)MaxExponent );
+		//UE_LOGF(LogFloatPacker, Log,  "fp: exp: %i (%i,%i)", Exponent, (int32)MinExponent, (int32)MaxExponent );
 		if ( Exponent < MinExponent )
 		{
 			return (PackedType) 0;
@@ -159,7 +159,7 @@ public:
 		// Shift the mantissa to the right
 		Mantissa >>= MantissaShift;
 
-		//UE_LOG(LogFloatPacker, Log,  TEXT("fp: exp: %i (%i,%i)"), Exponent, (int32)MinExponent, (int32)MaxExponent );
+		//UE_LOGF(LogFloatPacker, Log,  "fp: exp: %i (%i,%i)", Exponent, (int32)MinExponent, (int32)MaxExponent );
 		if ( Exponent < MinExponent )
 		{
 			if ( Exponent < MinExponent-1 )

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -34,7 +33,7 @@ namespace UnrealBuildTool
 		public DirectoryReference? XCWorkspace;
 
 		// always seed the random number the same, so multiple runs of the generator will generate the same project
-		static Random Rand = new Random(0);
+		static readonly Random Rand = new Random(0);
 
 		// how to handle multiple platforms
 		public static XcodePerPlatformMode PerPlatformMode = XcodePerPlatformMode.OneWorkspacePerPlatform;
@@ -42,22 +41,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Mark for distribution builds
 		/// </summary>
-		bool bForDistribution = false;
+		readonly bool bForDistribution = false;
 
 		/// <summary>
 		/// Don't use entitlements
 		/// </summary>
-		bool bNoEntitlements = false;
+		readonly bool bNoEntitlements = false;
 
 		/// <summary>
 		/// Override BundleID
 		/// </summary>
-		string BundleIdentifier = "";
+		readonly string BundleIdentifier = "";
 
 		/// <summary>
 		/// Override AppName
 		/// </summary>
-		string AppName = "";
+		readonly string AppName = "";
 
 		/// <summary>
 		/// Store the single game project (when using -game -project=...) to a place that XcodeProjectLegacy can easily retrieve it
@@ -104,8 +103,8 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public XcodeProjectFileGenerator(FileReference? InOnlyGameProject, CommandLineArguments CommandLine)
-			: base(InOnlyGameProject)
+		public XcodeProjectFileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache, CommandLineArguments CommandLine)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 			SingleGameProject = InOnlyGameProject;
 			if (CommandLine.HasOption("-distribution"))
@@ -167,7 +166,9 @@ namespace UnrealBuildTool
 			byte[] Randoms = new byte[12];
 			lock(Rand)
 			{
-				Rand.NextBytes(Randoms);
+#pragma warning disable CA5394 // Random Guids need to be stable so Random is fine
+			Rand.NextBytes(Randoms);
+#pragma warning restore CA5394
 			}
 			for (int Index = 0; Index < 12; Index++)
 			{
@@ -219,7 +220,7 @@ namespace UnrealBuildTool
 			return new XcodeProjectXcconfig.XcodeProjectFile(InitFilePath, BaseDir, bForDistribution, bNoEntitlements, BundleIdentifier, AppName, bMakeProjectPerTarget, SingleTargetName);
 		}
 
-		private bool WriteWorkspaceSettingsFile(string Path, ILogger Logger)
+		private static bool WriteWorkspaceSettingsFile(string Path, ILogger Logger)
 		{
 			StringBuilder WorkspaceSettingsContent = new StringBuilder();
 			WorkspaceSettingsContent.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + ProjectFileGenerator.NewLine);
@@ -248,7 +249,7 @@ namespace UnrealBuildTool
 			return WriteFileIfChanged(Path, WorkspaceSettingsContent.ToString(), Logger, new UTF8Encoding());
 		}
 
-		private bool WriteWorkspaceSharedSettingsFile(string Path, ILogger Logger)
+		private static bool WriteWorkspaceSharedSettingsFile(string Path, ILogger Logger)
 		{
 			StringBuilder WorkspaceSettingsContent = new StringBuilder();
 			WorkspaceSettingsContent.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + ProjectFileGenerator.NewLine);
@@ -343,7 +344,7 @@ namespace UnrealBuildTool
 							IEnumerable<XcodeProjectXcconfig.XcodeProjectFile> SupportedProjects =
 									CurFolder.ChildProjects.Where(P => P.GetType() == typeof(XcodeProjectXcconfig.XcodeProjectFile))
 										.Select(P => (XcodeProjectXcconfig.XcodeProjectFile)P)
-										.Where(P => XcodeProjectXcconfig.XcodeUtils.ShouldIncludeProjectInWorkspace(P, Logger))
+										.Where(P => XcodeProjectXcconfig.XcodeUtils.ShouldIncludeProjectInWorkspace(P))
 										// @todo - still need to handle legacy project getting split up?
 										.Where(P => P.RootProjects.Count == 0 || P.RootProjects.ContainsValue(Platform))
 										.OrderBy(P => P.ProjectFilePath.GetFileName());
@@ -394,7 +395,7 @@ namespace UnrealBuildTool
 						return TypeA.CompareTo(TypeB);
 					}
 
-					return TargetA.Name.CompareTo(TargetB.Name);
+					return String.Compare(TargetA.Name, TargetB.Name, StringComparison.Ordinal);
 				});
 
 				foreach (XcodeProjectXcconfig.XcodeProjectFile XcodeProject in BuildableProjects)
@@ -403,7 +404,10 @@ namespace UnrealBuildTool
 					if (FileReference.Exists(SchemeManagementFile))
 					{
 						string SchemeManagementContent = FileReference.ReadAllText(SchemeManagementFile);
-						SchemeManagementContent = SchemeManagementContent.Replace("<key>orderHint</key>\n\t\t\t<integer>1</integer>", "<key>orderHint</key>\n\t\t\t<integer>" + SchemeIndex.ToString() + "</integer>");
+						SchemeManagementContent = SchemeManagementContent.Replace(
+							"<key>orderHint</key>\n\t\t\t<integer>1</integer>",
+							"<key>orderHint</key>\n\t\t\t<integer>" + SchemeIndex.ToString() + "</integer>",
+							StringComparison.Ordinal);
 						FileReference.WriteAllText(SchemeManagementFile, SchemeManagementContent);
 						SchemeIndex++;
 					}
@@ -411,7 +415,7 @@ namespace UnrealBuildTool
 
 				string ProjectName = PrimaryProjectNameForPlatform(Platform);
 				string WorkspaceDataFilePath = PrimaryProjectPath + "/" + ProjectName + ".xcworkspace/contents.xcworkspacedata";
-				Logger.LogInformation($"Writing xcode workspace {Path.GetDirectoryName(WorkspaceDataFilePath)}");
+				Logger.LogInformation("Writing xcode workspace {WorkspaceDataPath}", Path.GetDirectoryName(WorkspaceDataFilePath));
 				bSuccess = WriteFileIfChanged(WorkspaceDataFilePath, WorkspaceDataContent.ToString(), Logger, new UTF8Encoding());
 				if (bSuccess)
 				{
@@ -524,7 +528,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected override void AddAdditionalNativeTargetInformation(PlatformProjectGeneratorCollection PlatformProjectGenerators, List<Tuple<ProjectFile, ProjectTarget>> Targets, ILogger Logger)
+		protected override void AddAdditionalNativeTargetInformation(PlatformProjectGeneratorCollection PlatformProjectGenerators, List<(ProjectFile, ProjectTarget)> Targets, ILogger Logger)
 		{
 			using ITimelineEvent Timer = Timeline.ScopeEvent("Adding additional Xcode project info", Logger);
 			DateTime MainStart = DateTime.UtcNow;
@@ -536,7 +540,7 @@ namespace UnrealBuildTool
 			Parallel.ForEach(Targets, Options, TargetPair =>
 			{
 				// don't bother if we aren't interested in this target
-				if (SingleTargetName != null && !TargetPair.Item2.Name.Equals(SingleTargetName, StringComparison.InvariantCultureIgnoreCase))
+				if (SingleTargetName != null && !TargetPair.Item2.Name.Equals(SingleTargetName, StringComparison.OrdinalIgnoreCase))
 				{
 					return;
 				}
@@ -577,7 +581,8 @@ namespace UnrealBuildTool
 						List<ModuleRules.RuntimeDependency> Dylibs = new();
 						// Generate a compile environment for each module in the binary, and cache the one per Target, since that is the slowest one
 						CppCompileEnvironment GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger);
-						GlobalCompileEnvironmentCache.TryAdd(MakeGlobalCompileEnvironmentCacheKey(CurTarget.UnrealProjectFilePath, CurTarget.Name, Platform, UnrealTargetConfiguration.Development, new UnrealArchitectures(Arch)), GlobalCompileEnvironment);
+						string cacheKey = MakeGlobalCompileEnvironmentCacheKey(CurTarget.UnrealProjectFilePath, CurTarget.Name, Platform, UnrealTargetConfiguration.Development, new UnrealArchitectures(Arch));
+						GlobalCompileEnvironmentCache.TryAdd(cacheKey, GlobalCompileEnvironment);
 
 						foreach (UEBuildBinary Binary in Target.Binaries)
 						{
@@ -590,7 +595,7 @@ namespace UnrealBuildTool
 							// walk over CPP and External modules looking for dylibs that need to be copied into the .app directly (not in a framework)
 							foreach (UEBuildModule Module in Binary.Modules)
 							{
-								Dylibs.AddRange(Module.Rules.RuntimeDependencies.Inner.Where(x => x.Path.StartsWith("$(BinaryOutputDir)") && Path.GetExtension(x.SourcePath) == ".dylib"));
+								Dylibs.AddRange(Module.Rules.RuntimeDependencies.Inner.Where(x => x.Path.StartsWith("$(BinaryOutputDir)", StringComparison.Ordinal) && Path.GetExtension(x.SourcePath) == ".dylib"));
 								Bundles.AddRange(Module.Rules.AdditionalBundleResources.Select(x => new UEBuildBundleResource(x)));
 							}
 						}

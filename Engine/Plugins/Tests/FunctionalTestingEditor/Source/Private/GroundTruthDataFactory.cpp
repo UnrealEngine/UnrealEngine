@@ -23,11 +23,6 @@ UObject* UGroundTruthDataFactory::FactoryCreateNew(UClass* Class, UObject* InPar
 	return GroundTruthData;
 }
 
-uint32 UGroundTruthDataFactory::GetMenuCategories() const
-{
-	return EAssetTypeCategories::Misc;
-}
-
 FText UGroundTruthDataFactory::GetDisplayName() const
 {
 	return LOCTEXT("MenuEntry", "Ground Truth Data");

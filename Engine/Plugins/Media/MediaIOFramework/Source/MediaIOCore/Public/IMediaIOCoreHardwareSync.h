@@ -17,5 +17,5 @@ public:
 
 public:
 	/** Virtual destructor for the interface. */ 
-	virtual ~IMediaIOCoreHardwareSync() {}
+	virtual ~IMediaIOCoreHardwareSync() = default;
 };

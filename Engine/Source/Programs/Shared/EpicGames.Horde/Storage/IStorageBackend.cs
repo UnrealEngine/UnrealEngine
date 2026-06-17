@@ -154,7 +154,7 @@ namespace EpicGames.Horde.Storage
 		/// <returns>Unique name generated with the given prefix</returns>
 		public static BlobLocator CreateUniqueLocator(string? prefix)
 		{
-			StringBuilder builder = new StringBuilder(prefix);
+			StringBuilder builder = new(prefix);
 			if (builder.Length > 0 && builder[^1] != '/')
 			{
 				builder.Append('/');
@@ -211,7 +211,7 @@ namespace EpicGames.Horde.Storage
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public static async Task<BlobLocator> WriteBytesAsync(this IStorageBackend storageBackend, ReadOnlyMemory<byte> data, IReadOnlyCollection<BlobLocator> imports, string? prefix = null, CancellationToken cancellationToken = default)
 		{
-			using (ReadOnlyMemoryStream stream = new ReadOnlyMemoryStream(data))
+			using (ReadOnlyMemoryStream stream = new(data))
 			{
 				return await storageBackend.WriteBlobAsync(stream, imports, prefix, cancellationToken);
 			}

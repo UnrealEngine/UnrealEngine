@@ -45,7 +45,7 @@ namespace UE::PixelStreaming2
 	{
 		checkf(Instance == nullptr, TEXT("There should only ever been one PixelStreaming2 stats object."));
 
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FStats::RegisterEngineHooks);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FStats::RegisterEngineHooks);
 	}
 
 	void FStats::StorePeerStat(const FString& PlayerId, FName StatCategory, FStat Stat)

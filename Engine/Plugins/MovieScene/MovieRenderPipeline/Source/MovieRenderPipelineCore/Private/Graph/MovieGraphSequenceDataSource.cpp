@@ -108,7 +108,7 @@ void UMovieGraphSequenceDataSource::OverrideSequencePlaybackRangeFromGlobalOutpu
 	// Warn about zero length playback ranges, often happens because they set the Start/End frame to the same frame.
 	if (InSequence->GetMovieScene()->GetPlaybackRange().IsEmpty())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Playback Range was zero. End Frames are exclusive, did you mean [n, n+1]?"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Playback Range was zero. End Frames are exclusive, did you mean [n, n+1]?");
 	}
 }
 
@@ -169,7 +169,7 @@ void UMovieGraphSequenceDataSource::OnSequenceEvaluated(const UMovieSceneSequenc
 	// This callback exists for logging purposes. DO NOT HINGE LOGIC ON THIS CALLBACK
 	// because this may get called multiple times per frame and may be the result of
 	// a seek operation which is reverted before a frame is even rendered.
-	UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("Sequence Evaluated. CurrentTime: %s PreviousTime: %s"), *LexToString(CurrentTime), *LexToString(PreviousTime));
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "Sequence Evaluated. CurrentTime: %ls PreviousTime: %ls", *LexToString(CurrentTime), *LexToString(PreviousTime));
 }
 
 FFrameRate UMovieGraphSequenceDataSource::GetTickResolution() const
@@ -392,6 +392,9 @@ TArray<UE::MovieGraph::FMinimalCameraInfo> UMovieGraphSequenceDataSource::GetCam
 	}
 	else
 	{
+		// Keep one result per sidecar so caller indices match SidecarCameras.
+		OutInfo.SetNum(InShot->SidecarCameras.Num());
+
 		for (int32 Index = 0; Index < InShot->SidecarCameras.Num(); Index++)
 		{
 			const FGuid CameraBindingRef = InShot->SidecarCameras[Index].BindingId;
@@ -410,7 +413,7 @@ TArray<UE::MovieGraph::FMinimalCameraInfo> UMovieGraphSequenceDataSource::GetCam
 					UE::MovieGraph::FMinimalCameraInfo MinimalInfo;
 					MinimalInfo.ViewActor = BoundCamera->GetTypedOuter<AActor>();
 					MinimalInfo.ViewInfo = ViewInfo;
-					OutInfo.Add(MinimalInfo);
+					OutInfo[Index] = MinimalInfo;
 				}
 			}
 		}
@@ -419,12 +422,22 @@ TArray<UE::MovieGraph::FMinimalCameraInfo> UMovieGraphSequenceDataSource::GetCam
 	return OutInfo;
 }
 
+UMovieSceneSequencePlayer* UMovieGraphSequenceDataSource::GetSequencePlayer() const
+{
+	if (LevelSequenceActor)
+	{
+		return LevelSequenceActor->GetSequencePlayer();
+	}
+
+	return nullptr;
+}
+
 namespace UE::MovieGraph
 {
 	FFrameTime FMovieGraphSequenceTimeController::OnRequestCurrentTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate)
 	{
 		FFrameTime RequestTime = FFrameRate::TransformTime(TimeCache.Time, TimeCache.Rate, InCurrentTime.Rate);
-		UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("[%d] OnRequestCurrentTime: %d %f"), GFrameCounter, RequestTime.FloorToFrame().Value, RequestTime.GetSubFrame());
+		UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[%lld] OnRequestCurrentTime: %d %f", GFrameCounter, RequestTime.FloorToFrame().Value, RequestTime.GetSubFrame());
 
 		return RequestTime;
 	}

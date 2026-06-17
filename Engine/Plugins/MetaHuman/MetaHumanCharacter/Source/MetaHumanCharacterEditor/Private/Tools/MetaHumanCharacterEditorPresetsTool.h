@@ -18,12 +18,6 @@ public:
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
 	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
-
-protected:
-
-	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
-	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
 UENUM()
@@ -99,7 +93,6 @@ public:
 
 	//~Begin USingleTargetWithSelectionTool interface
 	virtual void Setup();
-	virtual void Shutdown(EToolShutdownType InShutdownType);
 
 	virtual bool HasCancel() const { return true; }
 	virtual bool HasAccept() const { return true; }

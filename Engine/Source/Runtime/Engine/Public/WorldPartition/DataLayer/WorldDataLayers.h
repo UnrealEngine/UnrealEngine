@@ -5,9 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "GameFramework/Info.h"
-#include "WorldPartition/DataLayer/ActorDataLayer.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
-#include "WorldPartition/DataLayer/DataLayer.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceProviderInterface.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
 #include "Net/Core/PushModel/PushModel.h"
@@ -16,7 +14,6 @@
 #include "ExternalPackageHelper.h"
 #include "WorldDataLayers.generated.h"
 
-class UDEPRECATED_DataLayer;
 class UDataLayerInstance;
 class UDataLayerInstanceWithAsset;
 class UDataLayerAsset;
@@ -110,7 +107,6 @@ public:
 	static ENGINE_API AWorldDataLayers* Create(const FActorSpawnParameters& SpawnParameters);
 
 	ENGINE_API bool IsEmpty() const;
-	bool HasDeprecatedDataLayers() const { return bHasDeprecatedDataLayers; }
 
 	template<class DataLayerInstanceType, typename ...CreationsArgs>
 	DataLayerInstanceType* CreateDataLayer(CreationsArgs... InCreationArgs);
@@ -136,7 +132,8 @@ public:
 
 	// Allows overriding of DataLayers with PlayFromHere
 	template<class T>
-	void OverwriteDataLayerRuntimeStates(const TArray<T>* InActiveDataLayers, const TArray<T>* InLoadedDataLayers );
+	UE_DEPRECATED(5.8, "Use SetDataLayerRuntimeState instead.")
+	void OverwriteDataLayerRuntimeStates(const TArray<T>* InActiveDataLayers, const TArray<T>* InLoadedDataLayers);
 
 	ENGINE_API bool IsReadOnly(FText* OutReason = nullptr) const;
 	ENGINE_API bool IsSubWorldDataLayers() const;
@@ -149,22 +146,13 @@ public:
 	ENGINE_API bool CanReferenceDataLayerAsset(const UDataLayerAsset* InDataLayerAsset, FText* OutFailureReason) const;
 #endif
 
-	UE_DEPRECATED(5.4, "Use GetWorldPartitionWorldDataLayersName() instead.")
-	static FName GetWorldPartionWorldDataLayersName() { return GetWorldPartitionWorldDataLayersName(); }
-
-	static FName GetWorldPartitionWorldDataLayersName() { return FName(TEXT("WorldDataLayers")); } // reserved for ULevel::WorldDataLayers
+	static FName GetWorldPartitionWorldDataLayersName() { return FName("WorldDataLayers"); } // reserved for ULevel::WorldDataLayers
 	
 	ENGINE_API void DumpDataLayers(FOutputDevice& OutputDevice) const;
 	ENGINE_API bool ContainsDataLayer(const UDataLayerInstance* InDataLayer) const;
 	ENGINE_API const UDataLayerInstance* GetDataLayerInstance(const FName& InDataLayerInstanceName) const;
 	ENGINE_API const UDataLayerInstance* GetDataLayerInstance(const UDataLayerAsset* InDataLayerAsset) const;
 	ENGINE_API const UDataLayerInstance* GetDataLayerInstanceFromAssetName(const FName& InDataLayerAssetPathName) const;
-
-	UE_DEPRECATED(5.4, "Use ForEachDataLayerInstance() instead.")
-	void ForEachDataLayer(TFunctionRef<bool(UDataLayerInstance*)> Func) { return ForEachDataLayerInstance(Func); }
-
-	UE_DEPRECATED(5.4, "Use ForEachDataLayerInstance() instead.")
-	void ForEachDataLayer(TFunctionRef<bool(UDataLayerInstance*)> Func) const { return ForEachDataLayerInstance(Func); }
 
 	ENGINE_API void ForEachDataLayerInstance(TFunctionRef<bool(UDataLayerInstance*)> Func);
 	ENGINE_API void ForEachDataLayerInstance(TFunctionRef<bool(UDataLayerInstance*)> Func) const;
@@ -182,49 +170,6 @@ public:
 	UFUNCTION(NetMulticast, Reliable)
 	ENGINE_API void OnDataLayerRuntimeStateChanged(const UDataLayerInstance* InDataLayer, EDataLayerRuntimeState InState);
 	int32 GetDataLayersStateEpoch() const { return DataLayersStateEpoch; }
-
-	//~ Begin Deprecated
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS // Suppress compiler warning on override of deprecated function
-
-	UE_DEPRECATED(5.0, "Use SetDataLayerRuntimeState() instead.")
-	void SetDataLayerState(FActorDataLayer InDataLayer, EDataLayerState InState) { SetDataLayerRuntimeState(GetDataLayerInstance(InDataLayer.Name), (EDataLayerRuntimeState)InState); }
-
-	UE_DEPRECATED(5.0, "Use GetDataLayerRuntimeStateByName() instead.")
-	EDataLayerState GetDataLayerStateByName(FName InDataLayerName) const { return (EDataLayerState)GetDataLayerRuntimeStateByName(InDataLayerName); }
-
-	UE_DEPRECATED(5.0, "Use GetEffectiveActiveDataLayerNames() instead.")
-	const TSet<FName>& GetActiveDataLayerNames() const { return GetEffectiveActiveDataLayerNames(); }
-
-	UE_DEPRECATED(5.0, "Use GetEffectiveLoadedDataLayerNames() instead.")
-	const TSet<FName>& GetLoadedDataLayerNames() const { return GetEffectiveLoadedDataLayerNames(); }
-
-#if WITH_EDITOR
-	UE_DEPRECATED(5.1, "Convert DataLayer using UDataLayerToAssetCommandlet and use UDataLayerInstance* overload instead.")
-	ENGINE_API bool RemoveDataLayer(const UDEPRECATED_DataLayer* InDataLayer);
-#endif
-
-	UE_DEPRECATED(5.1, "Convert DataLayer using UDataLayerToAssetCommandlet and use UDataLayerInstance* overload instead.")
-	ENGINE_API bool ContainsDataLayer(const UDEPRECATED_DataLayer* InDataLayer) const;
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.1, "Use GetDataLayerInstance with FName or UDataLayerAsset instead")
-	ENGINE_API const UDataLayerInstance* GetDataLayerInstance(const FActorDataLayer& InActorDataLayer) const;
-
-	UE_DEPRECATED(5.1, "Use GetDataLayerInstanceNames with UDataLayerAsset instead")
-	ENGINE_API TArray<FName> GetDataLayerInstanceNames(const TArray<FActorDataLayer>& InActorDataLayers) const;
-
-	UE_DEPRECATED(5.1, "Use GetDataLayerInstances with FName or UDataLayerAsset instead")
-	ENGINE_API TArray<const UDataLayerInstance*> GetDataLayerInstances(const TArray<FActorDataLayer>& InActorDataLayers) const;
-
-	UE_DEPRECATED(5.1, "Convert UDataLayers to UDataLayerAsset and UDataLayerInstance using DataLayerToAssetCommandLet")
-	ENGINE_API const UDataLayerInstance* GetDataLayerFromLabel(const FName& InDataLayerLabel) const;
-
-	UE_DEPRECATED(5.3, "This function has been deprecated.")
-	void GetUserLoadedInEditorStates(TArray<FName>& OutDataLayersLoadedInEditor, TArray<FName>& OutDataLayersNotLoadedInEditor) const {}
-
-	//~ End Deprecated
 
 protected:
 	ENGINE_API void InitializeDataLayerRuntimeStates();
@@ -283,8 +228,6 @@ private:
 	virtual bool ActorTypeIsMainWorldOnly() const override { return true; }
 
 	ENGINE_API void AddDataLayerInstance(UDataLayerInstance* InDataLayerInstance);
-	ENGINE_API void ConvertDataLayerToInstances();
-	ENGINE_API void UpdateContainsDeprecatedDataLayers();
 	ENGINE_API void ResolveActorDescContainers();
 	ENGINE_API void RemoveEditorDataLayers();
 	void UpdateCurrentColorizedDataLayerInstance();
@@ -332,13 +275,14 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UDataLayerInstance>> TransientDataLayerInstances;
 
-	static_assert(DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED, "DeprecatedDataLayerNameToDataLayerInstance Property is deprecated and needs to be deleted.");
+	UE_DEPRECATED(5.8, "DeprecatedDataLayerNameToDataLayerInstance Property is no longer used.")
 	UPROPERTY()
 	TMap<FName, TWeakObjectPtr<UDataLayerInstance>> DeprecatedDataLayerNameToDataLayerInstance;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Convert Data layers to DataLayerInstances and DataLayerAssets using DataLayerToAsset CommandLet and use DataLayerInstances instead."))
-	TSet<TObjectPtr<UDEPRECATED_DataLayer>> WorldDataLayers_DEPRECATED;
+	UE_DEPRECATED(all, "Convert Data layers to DataLayerInstances and DataLayerAssets using DataLayerToAsset CommandLet and use DataLayerInstances instead.")
+	UPROPERTY()
+	TSet<TObjectPtr<class UDEPRECATED_DataLayer>> WorldDataLayers_DEPRECATED;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY(Transient, Replicated, ReplicatedUsing=OnRep_ActiveDataLayerNames)
@@ -363,9 +307,6 @@ private:
 	FWorldDataLayersEffectiveStates EffectiveStates;
 
 	int32 DataLayersStateEpoch;
-
-	static_assert(DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED, "bHasDeprecatedDataLayers is deprecated and needs to be deleted.");
-	bool bHasDeprecatedDataLayers;
 
 	friend class UWorldPartition;
 	friend class UDataLayerManager;
@@ -437,17 +378,28 @@ DataLayerInstanceType* AWorldDataLayers::CreateDataLayer(CreationsArgs... InCrea
 	NewDataLayer->OnCreated(Forward<CreationsArgs>(InCreationArgs)...);
 	AddDataLayerInstance(NewDataLayer);
 
-	UpdateContainsDeprecatedDataLayers();
 	ResolveActorDescContainers();
 	return NewDataLayer;
 }
 
-//todo_ow: Remove this
 template<class IdentifierType>
 void AWorldDataLayers::OverwriteDataLayerRuntimeStates(const TArray<IdentifierType>* InActiveDataLayers, const TArray<IdentifierType>* InLoadedDataLayers)
 {
 	if (GetLocalRole() == ROLE_Authority)
 	{
+		// Handle Wrapper types
+		auto IdentifierToInstance = [this](const IdentifierType& Identifier) -> const UDataLayerInstance*
+		{
+			if constexpr (std::is_same_v<IdentifierType, TSoftObjectPtr<UDataLayerAsset>>)
+			{
+				return GetDataLayerInstance(Identifier.Get());
+			}
+			else
+			{
+				return GetDataLayerInstance(Identifier);
+			}
+		};
+
 		FlushNetDormancy();
 
 		// This should get called before game starts. It doesn't send out events
@@ -458,9 +410,7 @@ void AWorldDataLayers::OverwriteDataLayerRuntimeStates(const TArray<IdentifierTy
 			ActiveDataLayerNames.Empty(InActiveDataLayers->Num());
 			for (const IdentifierType& DataLayerIdentitier : *InActiveDataLayers)
 			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				const UDataLayerInstance* DataLayerInstance = GetDataLayerInstance(DataLayerIdentitier);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				const UDataLayerInstance* DataLayerInstance = IdentifierToInstance(DataLayerIdentitier);
 				if (DataLayerInstance && DataLayerInstance->IsRuntime())
 				{
 					ActiveDataLayerNames.Add(DataLayerInstance->GetDataLayerFName());
@@ -476,9 +426,7 @@ void AWorldDataLayers::OverwriteDataLayerRuntimeStates(const TArray<IdentifierTy
 			LoadedDataLayerNames.Empty(InLoadedDataLayers->Num());
 			for (const IdentifierType& DataLayerIdentitier : *InLoadedDataLayers)
 			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				const UDataLayerInstance* DataLayerInstance = GetDataLayerInstance(DataLayerIdentitier);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				const UDataLayerInstance* DataLayerInstance = IdentifierToInstance(DataLayerIdentitier);
 				if (DataLayerInstance && DataLayerInstance->IsRuntime())
 				{
 					LoadedDataLayerNames.Add(DataLayerInstance->GetDataLayerFName());

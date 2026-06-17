@@ -3,44 +3,68 @@
 #include "SCineAssemblySchemaWindow.h"
 
 #include "Algo/Contains.h"
+#include "Algo/Find.h"
+#include "AssetDefinitionRegistry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
 #include "AssetViewUtils.h"
+#include "Bindings/MovieSceneSpawnableBinding.h"
+#include "CineAssemblyEditorFunctionLibrary.h"
 #include "CineAssemblyNamingTokens.h"
 #include "CineAssemblySchemaFactory.h"
 #include "CineAssemblyToolsStyle.h"
+#include "ContentBrowserModule.h"
+#include "Editor.h"
+#include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "IContentBrowserSingleton.h"
+#include "ISequencerModule.h"
 #include "IStructureDetailsView.h"
+#include "LevelSequenceEditorSubsystem.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
-#include "NamingTokensEngineSubsystem.h"
+#include "MovieScene.h"
+#include "MovieSceneFolder.h"
+#include "MovieSceneSubAssemblySection.h"
+#include "MovieSceneSubAssemblyTrack.h"
+#include "ProductionSettings.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
+#include "Sections/MovieSceneSubSection.h"
+#include "Sequencer/CineAssemblySequencerUtilities.h"
+#include "Sequencer/CineAssemblySchemaSpawnRegister.h"
+#include "SequencerSettings.h"
 #include "Settings/ContentBrowserSettings.h"
+#include "SPositiveActionButton.h"
 #include "Styling/StyleColors.h"
+#include "TimerManager.h"
+#include "Tracks/MovieSceneCinematicShotTrack.h"
+#include "Tracks/MovieSceneCVarTrack.h"
+#include "Tracks/MovieSceneEventTrack.h"
 #include "UObject/Package.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SSplitter.h"
+#include "Widgets/SAssetMenuIcon.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SCineAssemblySchemaWindow"
 
-namespace UE::CineAssemblyTools::Private
-{
-	auto SortTreeItems = [](const TSharedPtr<FSchemaTreeItem>& A, const TSharedPtr<FSchemaTreeItem>& B) { return A->Path < B->Path; };
-};
-
 void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, const FString& InCreateAssetPath)
 {
 	// Create a new transient CineAssemblySchema to configure in the UI.
 	// If the configuration is successful, this will turn into the persistent object created by the factory.
-	SchemaToConfigure = TStrongObjectPtr<UCineAssemblySchema>(NewObject<UCineAssemblySchema>(GetTransientPackage(), NAME_None, RF_Transient));
+	NewSchemaObject.Reset(NewObject<UCineAssemblySchema>(GetTransientPackage(), NAME_None, RF_Transient));
+	SchemaToConfigure = NewSchemaObject.Get();
 	Mode = ESchemaConfigMode::CreateNew;
 
 	CreateAssetPath = InCreateAssetPath;
@@ -50,7 +74,7 @@ void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, const FStrin
 
 void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, UCineAssemblySchema* InSchema)
 {
-	SchemaToConfigure = TStrongObjectPtr<UCineAssemblySchema>(InSchema);
+	SchemaToConfigure = InSchema;
 	Mode = ESchemaConfigMode::Edit;
 
 	ChildSlot [ BuildUI() ];
@@ -89,8 +113,13 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::BuildUI()
 			];
 	}
 
-	// Initialize the content tree view with the current list of assets and folders saved in the schema
-	InitializeContentTree();
+	// Register a delegate to clean up this window before the schema asset being edited is destroyed.
+	// This is only a real concern when editing an existing Schema asset, not creating a new one.
+	// Guarded against re-registration in case BuildUI is ever called more than once with a valid schema (e.g. a future reload path).
+	if (!OnAssetsPreDeleteHandle.IsValid())
+	{
+		OnAssetsPreDeleteHandle = FEditorDelegates::OnAssetsPreDelete.AddSP(this, &SCineAssemblySchemaWindow::OnAssetsPreDelete);
+	}
 
 	// Check the UI config settings to determine whether or not to display engine/plugin content by default in this window
 	UContentBrowserSettings* ContentBrowserSettings = GetMutableDefault<UContentBrowserSettings>();
@@ -105,6 +134,12 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::BuildUI()
 
 	ContentBrowserSettings->SetDisplayEngineFolder(bShowEngineContent);
 	ContentBrowserSettings->SetDisplayPluginFolders(bShowPluginContent);
+	
+	// Validate and fix any invalid bindings or tracks in the Schema's TemplateSequence before opening it in the Sequencer widget
+	ValidateTemplateSequence();
+
+	// Construct the Sequencer widget to view and modify the Schema's TemplateSequence
+	InitializeSequencer();
 
 	return SNew(SBorder)
 		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
@@ -148,6 +183,8 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::BuildUI()
 
 SCineAssemblySchemaWindow::~SCineAssemblySchemaWindow()
 {
+	FEditorDelegates::OnAssetsPreDelete.Remove(OnAssetsPreDeleteHandle);
+
 	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
 	{
 		AssetRegistryModule->Get().OnFilesLoaded().RemoveAll(this);
@@ -170,6 +207,40 @@ SCineAssemblySchemaWindow::~SCineAssemblySchemaWindow()
 	}
 }
 
+void SCineAssemblySchemaWindow::InitializeSequencer()
+{
+	TSharedRef<FCineAssemblySchemaSpawnRegister> SpawnRegister = MakeShared<FCineAssemblySchemaSpawnRegister>();
+
+	FSequencerInitParams SequencerInitParams;
+	SequencerInitParams.RootSequence = SchemaToConfigure->TemplateSequence;
+	SequencerInitParams.bEditWithinLevelEditor = false;
+	SequencerInitParams.SpawnRegister = SpawnRegister;
+
+	SequencerInitParams.ViewParams.UniqueName = TEXT("CineAssemblySchemaTemplateSequencer");
+
+	SequencerInitParams.ViewParams.ToolbarExtender = MakeShared<FExtender>();
+	SequencerInitParams.ViewParams.ToolbarExtender->AddToolBarExtension("BaseCommands", EExtensionHook::First, nullptr, FToolBarExtensionDelegate::CreateRaw(this, &SCineAssemblySchemaWindow::ExtendSequencerToolbarBaseCommands));
+	SequencerInitParams.ViewParams.ToolbarExtender->AddToolBarExtension("Snapping", EExtensionHook::After, nullptr, FToolBarExtensionDelegate::CreateSP(this, &SCineAssemblySchemaWindow::AddSequencerToolbarExtension));
+
+	SequencerInitParams.HostCapabilities.bSupportsAddFromContentBrowser = true;
+	SequencerInitParams.HostCapabilities.bSupportsDragAndDrop = true;
+	SequencerInitParams.HostCapabilities.bSupportsSidebar = true;
+	SequencerInitParams.HostCapabilities.bSupportsSimpleView = false;
+
+	Sequencer = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer").CreateSequencer(SequencerInitParams);
+	Sequencer->OnActorAddedToSequencer().AddSP(this, &SCineAssemblySchemaWindow::OnActorAddedToSequencer);
+	Sequencer->OnMovieSceneDataChanged().AddSP(this, &SCineAssemblySchemaWindow::OnMovieSceneDataChanged);
+
+	// Force bAutoSetTrackDefaults to true
+	if (USequencerSettings* SequencerSettings = Sequencer->GetSequencerSettings())
+	{
+		if (!SequencerSettings->GetAutoSetTrackDefaults())
+		{
+			SequencerSettings->SetAutoSetTrackDefaults(true);
+		}
+	}
+}
+
 void SCineAssemblySchemaWindow::FindSchema(FGuid SchemaID)
 {
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
@@ -183,7 +254,7 @@ void SCineAssemblySchemaWindow::FindSchema(FGuid SchemaID)
 	// The Schema ID is unique, so at most one asset should ever be found
 	if (SchemaAssets.Num() > 0)
 	{
-		SchemaToConfigure = TStrongObjectPtr<UCineAssemblySchema>(Cast<UCineAssemblySchema>(SchemaAssets[0].GetAsset()));
+		SchemaToConfigure = Cast<UCineAssemblySchema>(SchemaAssets[0].GetAsset());
 
 		// Update the widget's UI
 		ChildSlot.DetachWidget();
@@ -202,6 +273,43 @@ FString SCineAssemblySchemaWindow::GetSchemaName()
 	return TEXT("CineAssemblySchema");
 }
 
+void SCineAssemblySchemaWindow::OnWindowClosed(const TSharedRef<SWindow>& InWindow)
+{
+	if (Sequencer)
+	{
+		Sequencer->Close();
+	}
+}
+
+void SCineAssemblySchemaWindow::OnAssetsPreDelete(const TArray<UObject*>& AssetsToDelete)
+{
+	// Defensive checks to be sure we are editing an existing Schema asset, and that asset is about to be deleted
+	if (Mode != ESchemaConfigMode::Edit || !SchemaToConfigure || !AssetsToDelete.Contains(SchemaToConfigure))
+	{
+		return;
+	}
+
+	// Close the Sequencer, because it currently holds a reference to the Schema's TemplateSequence, which will prevent it from being deleted cleanly.
+	if (Sequencer)
+	{
+		Sequencer->Close();
+		Sequencer.Reset();
+	}
+
+	TreeView.Reset();
+	SchemaToConfigure = nullptr;
+
+	// Detach the remaining UI widgets which may try to update the Schema properties after it is deleted, and replace with placeholder text until the window is automatically closed.
+	ChildSlot.DetachWidget();
+	ChildSlot.AttachWidget(
+		SNew(SBorder)
+			.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("Borders.PanelNoBorder"))
+			.Padding(8.0f)
+			[
+				SNew(STextBlock).Text(LOCTEXT("ClosingSchemaText", "Closing Cine Assembly Schema..."))
+			]
+	);
+}
 
 bool SCineAssemblySchemaWindow::DoesSchemaExistWithName(const FString& SchemaName) const
 {
@@ -217,6 +325,11 @@ bool SCineAssemblySchemaWindow::ValidateSchemaName(const FText& InText, FText& O
 	if (InText.IsEmpty())
 	{
 		OutErrorMessage = LOCTEXT("EmptyNameErrorMessage", "Please provide a name for the schema");
+		return false;
+	}
+
+	if (!SchemaToConfigure)
+	{
 		return false;
 	}
 
@@ -274,6 +387,12 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeMenuPanel()
 				.HAlign(HAlign_Left)
 
 				+ SSegmentedControl<int32>::Slot(2)
+				.Text(LOCTEXT("TimelineTab", "Timeline Template"))
+				.Icon(FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.Sequencer").GetIcon())
+				.HAlign(HAlign_Left)
+				.Visibility_Lambda([this]() { return SchemaToConfigure && SchemaToConfigure->bIsDataOnly ? EVisibility::Collapsed : EVisibility::Visible; })
+
+				+ SSegmentedControl<int32>::Slot(3)
 				.Text(LOCTEXT("HierarchyTab", "Content Hierarchy"))
 				.Icon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FolderClosed").GetIcon())
 				.HAlign(HAlign_Left)
@@ -291,6 +410,11 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeContentPanel()
 		+ SWidgetSwitcher::Slot()
 		[
 			MakeMetadataTabContent()
+		]
+
+		+ SWidgetSwitcher::Slot()
+		[
+			Sequencer->GetSequencerWidget()
 		]
 
 		+ SWidgetSwitcher::Slot()
@@ -336,12 +460,15 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeContentPanel()
 							SNew(SEditableTextBox)
 								.Text_Lambda([this]() -> FText 
 									{ 
-										return FText::FromString(SchemaToConfigure->SchemaName); 
+										return SchemaToConfigure ? FText::FromString(SchemaToConfigure->SchemaName) : FText::GetEmpty(); 
 									})
 								.OnVerifyTextChanged(this, &SCineAssemblySchemaWindow::ValidateSchemaName)
 								.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type InCommitType)
 									{
-										SchemaToConfigure->RenameAsset(InText.ToString());
+										if (SchemaToConfigure)
+										{
+											SchemaToConfigure->RenameAsset(InText.ToString());
+										}
 									})
 						]
 				]
@@ -372,13 +499,13 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeButtonsPanel()
 							.IsEnabled_Lambda([this]() -> bool
 								{
 									FText OutErrorMessage;
-									const FString SchemaPackageName = CreateAssetPath / SchemaToConfigure.Get()->SchemaName;
+									const FString SchemaPackageName = CreateAssetPath / SchemaToConfigure->SchemaName;
 									return AssetViewUtils::IsValidPackageForCooking(SchemaPackageName, OutErrorMessage);
 								})
 							.ToolTipText_Lambda([this]() -> FText
 								{
 									FText OutErrorMessage;
-									const FString SchemaPackageName = CreateAssetPath / SchemaToConfigure.Get()->SchemaName;
+									const FString SchemaPackageName = CreateAssetPath / SchemaToConfigure->SchemaName;
 									return !AssetViewUtils::IsValidPackageForCooking(SchemaPackageName, OutErrorMessage) ? OutErrorMessage : FText();
 								})
 					]
@@ -411,7 +538,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeDetailsWidget(bool bShowMetad
 
 	DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateSP(this, &SCineAssemblySchemaWindow::IsPropertyVisible, bShowMetadata));
 
-	DetailsView->SetObject(SchemaToConfigure.Get(), true);
+	DetailsView->SetObject(SchemaToConfigure, true);
 	DetailsView->OnFinishedChangingProperties().AddSP(this, &SCineAssemblySchemaWindow::OnSchemaPropertiesChanged);
 
 	return DetailsView;
@@ -419,6 +546,10 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeDetailsWidget(bool bShowMetad
 
 bool SCineAssemblySchemaWindow::IsPropertyVisible(const FPropertyAndParent& PropertyAndParent, bool bShowMetadata)
 {
+	if (PropertyAndParent.Property.GetFName() == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, DefaultLevel))
+	{
+		return bShowMetadata;
+	}
 	if (PropertyAndParent.Property.GetFName() == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, AssemblyMetadata))
 	{
 		return bShowMetadata;
@@ -501,17 +632,10 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeMetadataTabContent()
 
 TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeHierarchyTabContent()
 {
-	TreeView = SNew(STreeView<TSharedPtr<FSchemaTreeItem>>)
-		.TreeItemsSource(&TreeItems)
+	TreeView = SNew(SCineAssemblyAssetTreeView, SchemaToConfigure->TemplateSequence)
 		.SelectionMode(ESelectionMode::Single)
-		.OnGenerateRow(this, &SCineAssemblySchemaWindow::OnGenerateTreeRow)
-		.OnGetChildren(this, &SCineAssemblySchemaWindow::OnGetChildren)
-		.OnItemsRebuilt(this, &SCineAssemblySchemaWindow::OnTreeItemsRebuilt)
-		.OnContextMenuOpening(this, &SCineAssemblySchemaWindow::MakeContentTreeContextMenu)
-		.OnMouseButtonDoubleClick(this, &SCineAssemblySchemaWindow::OnTreeViewDoubleClick)
-		.OnKeyDownHandler(this, &SCineAssemblySchemaWindow::OnTreeViewKeyDown);
-
-	ExpandTreeRecursive(RootItem);
+		.ShouldEvaluateTokens(false)
+		.OnItemRemoved_Lambda([this]() { Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemRemoved); });
 
 	TSharedRef<SWidget> ContentHierarchyWidget = SNew(SVerticalBox)
 
@@ -520,27 +644,41 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeHierarchyTabContent()
 		.HAlign(HAlign_Left)
 		.Padding(0.0f, 0.0f, 0.0f, 8.0f)
 		[
-			SNew(SButton)
-				.ContentPadding(FMargin(2.0f))
-				.OnClicked(this, &SCineAssemblySchemaWindow::OnAddFolderClicked)
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+				.AutoWidth()
 				[
-					SNew(SHorizontalBox)
+					SNew(SPositiveActionButton)
+						.Text(LOCTEXT("AddAssetButton", "Add Asset"))
+						.OnGetMenuContent(this, &SCineAssemblySchemaWindow::OnGetAddAssetMenuContent)
+				]
 
-					+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				+ SHorizontalBox::Slot()
+				[
+					SNew(SButton)
+						.ContentPadding(FMargin(2.0f))
+						.OnClicked(this, &SCineAssemblySchemaWindow::OnAddFolderClicked)
 						[
-							SNew(SImage)
-								.Image(FAppStyle::Get().GetBrush("Icons.Plus"))
-								.ColorAndOpacity(FStyleColors::AccentGreen)
-						]
+							SNew(SHorizontalBox)
 
-					+ SHorizontalBox::Slot()
-						.AutoWidth()
-						[
-							SNew(STextBlock).Text(LOCTEXT("AddFolderButton", "Add Folder"))
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+								[
+									SNew(SImage)
+										.Image(FAppStyle::Get().GetBrush("Icons.Plus"))
+										.ColorAndOpacity(FStyleColors::AccentGreen)
+								]
+
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								[
+									SNew(STextBlock).Text(LOCTEXT("AddFolderButton", "Add Folder"))
+								]
 						]
-		]		]
+				]
+		]
 
 		+ SVerticalBox::Slot()
 		.FillHeight(1.0f)
@@ -549,52 +687,6 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeHierarchyTabContent()
 				.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.RecessedBackground"))
 				[
 					TreeView.ToSharedRef()
-				]
-		];
-
-	TSharedRef<SWidget> AssetListWidget = SNew(SVerticalBox)
-
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.HAlign(HAlign_Left)
-		.Padding(0.0f, 0.0f, 0.0f, 8.0f)
-		[
-			SNew(SButton)
-				.ContentPadding(FMargin(2.0f))
-				.OnClicked(this, &SCineAssemblySchemaWindow::OnAddAssetClicked)
-				[
-					SNew(SHorizontalBox)
-
-					+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.Padding(0.0f, 0.0f, 4.0f, 0.0f)
-						[
-							SNew(SImage)
-								.Image(FAppStyle::Get().GetBrush("Icons.Plus"))
-								.ColorAndOpacity(FStyleColors::AccentGreen)
-						]
-
-					+ SHorizontalBox::Slot()
-						.AutoWidth()
-						[
-							SNew(STextBlock).Text(LOCTEXT("AddAssetButton", "Add Asset"))
-						]
-		]		]
-
-		+ SVerticalBox::Slot()
-		.FillHeight(1.0f)
-		[
-			SNew(SBorder)
-				.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.RecessedBackground"))
-				[
-					SAssignNew(AssetListView, SListView<TSharedPtr<FSchemaAssetParameters>>)
-						.ListItemsSource(&AssetListItems)
-						.SelectionMode(ESelectionMode::Single)
-						.OnGenerateRow(this, &SCineAssemblySchemaWindow::OnGenerateAssetRow)
-						.OnItemsRebuilt(this, &SCineAssemblySchemaWindow::OnAssetListRebuilt)
-						.OnContextMenuOpening(this, &SCineAssemblySchemaWindow::MakeAssetListContextMenu)
-						.OnMouseButtonDoubleClick(this, &SCineAssemblySchemaWindow::EnterEditMode)
-						.OnKeyDownHandler(this, &SCineAssemblySchemaWindow::OnAssetListKeyDown)
 				]
 		];
 
@@ -619,754 +711,188 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeHierarchyTabContent()
 				[
 					SNew(STextBlock)
 						.AutoWrapText(true)
-						.Text(LOCTEXT("AssetListInstructions", "Add new named subsequences to the list on the left, then drag and drop them to a location in the folder tree on the right. "
-							"When a new Cine Assembly is created using this Schema, the subsequences will automatically be created and added as tracks to the Assembly."))
+						.Text(LOCTEXT("AssetListInstructions", "The assets and folders displayed in this content tree will be created each time a new Cine Assembly is created using this Schema."))
 				]
 
 			+ SVerticalBox::Slot()
 				.FillHeight(1.0f)
 				[
-					SNew(SHorizontalBox)
-
-					+ SHorizontalBox::Slot()
-						.FillWidth(0.5f)
-						.Padding(0.0f, 0.0f, 16.0f, 0.0f)
-						[
-							AssetListWidget
-						]
-
-					+ SHorizontalBox::Slot()
-						.AutoWidth()
-						[
-							SNew(SSeparator)
-								.Orientation(Orient_Vertical)
-								.Thickness(2.0f)
-						]
-
-					+ SHorizontalBox::Slot()
-						.FillWidth(0.5f)
-						.Padding(16.0f, 0.0f, 0.0f, 0.0f)
-						[
-							ContentHierarchyWidget
-						]
+					ContentHierarchyWidget
 				]
 		];
 }
 
-FReply SCineAssemblySchemaWindow::OnAddAssetClicked()
+TSharedRef<SWidget> SCineAssemblySchemaWindow::OnGetAddAssetMenuContent()
 {
-	// Add a new empty string to the list, which will be renamed by the user
-	AssetListItems.Add(MakeShared<FSchemaAssetParameters>(FSchemaAssetParameters()));
-	AssetListView->RequestListRefresh();
-	return FReply::Handled();
+	constexpr bool bCloseAfterMenuSelection = true;
+	FMenuBuilder MenuBuilder(bCloseAfterMenuSelection, nullptr);
+
+	// When adding a new Cine Assembly, add a new SubAssemblyTrack and Section to the TemplateSequence
+	AddAssetMenuRow(MenuBuilder, UCineAssembly::StaticClass(), FExecuteAction::CreateLambda([this]()
+		{
+			UCineAssemblyEditorFunctionLibrary::AddSubAssemblyTemplate(SchemaToConfigure, ESubAssemblyTrackType::SubsequenceTrack, TEXT("NewCineAssembly"));
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+			TreeView->Reinitialize();
+		})
+	);
+
+	MenuBuilder.AddSubMenu(MakeAssetMenuRowWidget(UWorld::StaticClass()), FNewMenuDelegate::CreateSP(this, &SCineAssemblySchemaWindow::PopulateAddLevelSubMenu));
+
+	return MenuBuilder.MakeWidget();
 }
 
-FString SCineAssemblySchemaWindow::MakeUniqueFolderPath(TSharedPtr<FSchemaTreeItem> InItem)
+void SCineAssemblySchemaWindow::PopulateAddLevelSubMenu(FMenuBuilder& MenuBuilder)
 {
-	// This implementation is based on a similar utility in AssetTools for creating a unique asset name.
-	const FString BaseName = InItem->Path / TEXT("NewFolder");
-
-	// Find the index in the string of the last non-numeric character
-	int32 CharIndex = BaseName.Len() - 1;
-	while (CharIndex >= 0 && BaseName[CharIndex] >= TEXT('0') && BaseName[CharIndex] <= TEXT('9'))
+	// Quick-pick entries point at the engine's stock template assets at known fixed paths.
+	// The existence check guards against an unlikely future engine relocation; we don't try to honor
+	// project-configured template overrides here (use the asset picker below for any other template).
+	auto AddQuickPickEntry = [this, &MenuBuilder](const TCHAR* PackagePath, const TCHAR* AssetName, const FText& EntryLabel)
 	{
-		--CharIndex;
+		if (!FPackageName::DoesPackageExist(PackagePath))
+		{
+			return;
+		}
+
+		const FSoftObjectPath SoftPath(FString::Printf(TEXT("%s.%s"), PackagePath, AssetName));
+		const TSoftObjectPtr<UObject> TemplatePath(SoftPath);
+
+		MenuBuilder.AddMenuEntry(
+			EntryLabel,
+			FText::Format(LOCTEXT("AddQuickPickTemplateTooltip", "Add a new Level by duplicating the {0} template"), EntryLabel),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([this, TemplatePath]()
+			{
+				AddAssociatedAsset(UWorld::StaticClass(), TemplatePath);
+			})),
+			NAME_None,
+			EUserInterfaceActionType::Button
+		);
+	};
+
+	MenuBuilder.BeginSection(TEXT("AddLevelSection"), LOCTEXT("AddLevelSectionHeader", "Add New Level"));
+	{
+		AddQuickPickEntry(TEXT("/Engine/Maps/Templates/Template_Default"), TEXT("Template_Default"), LOCTEXT("NewBasicLevel", "New Basic Level"));
+		AddQuickPickEntry(TEXT("/Engine/Maps/Templates/OpenWorld"), TEXT("OpenWorld"), LOCTEXT("NewOpenWorldLevel", "New Open World Level"));
+	}
+	MenuBuilder.EndSection();
+
+	MenuBuilder.BeginSection(TEXT("SelectFromTemplateSection"), LOCTEXT("SelectFromTemplateSectionHeader", "Select From Template"));
+	{
+		MenuBuilder.AddWidget(BuildLevelTemplateAssetPicker(), FText::GetEmpty());
+	}
+	MenuBuilder.EndSection();
+}
+
+TSharedRef<SWidget> SCineAssemblySchemaWindow::BuildLevelTemplateAssetPicker()
+{
+	FAssetPickerConfig AssetPickerConfig;
+	AssetPickerConfig.bAllowNullSelection = false;
+	AssetPickerConfig.bAddFilterUI = true;
+	AssetPickerConfig.bShowTypeInColumnView = false;
+	AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
+	AssetPickerConfig.Filter.bRecursiveClasses = true;
+	AssetPickerConfig.Filter.ClassPaths = { UWorld::StaticClass()->GetClassPathName() };
+	AssetPickerConfig.SaveSettingsName = TEXT("CineAssemblySchemaLevelTemplatePicker");
+
+	AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda([this](const FAssetData& AssetData)
+	{
+		AddAssociatedAsset(UWorld::StaticClass(), AssetData.GetAsset());
+		FSlateApplication::Get().DismissAllMenus();
+	});
+
+	AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateLambda([this](const TArray<FAssetData>& AssetDataArray)
+	{
+		if (!AssetDataArray.IsEmpty())
+		{
+			AddAssociatedAsset(UWorld::StaticClass(), AssetDataArray[0].GetAsset());
+		}
+		FSlateApplication::Get().DismissAllMenus();
+	});
+
+	constexpr float WidthOverride = 500.0f;
+	constexpr float HeightOverride = 400.0f;
+
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+
+	return SNew(SBox)
+		.WidthOverride(WidthOverride)
+		.HeightOverride(HeightOverride)
+		[
+			ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
+		];
+}
+
+void SCineAssemblySchemaWindow::AddAssetMenuRow(FMenuBuilder& MenuBuilder, const UClass* AssetClass, FExecuteAction OnClickAction)
+{
+	if (!OnClickAction.IsBound())
+	{
+		OnClickAction = FExecuteAction::CreateLambda([this, AssetClass]() { AddAssociatedAsset(AssetClass); });
 	}
 
-	// Trim the numeric characters off the end of the BaseName string, but remember the integer that was trimmed off to increment and append to the output
-	int32 IntSuffix = 1;
-	FString TrimmedBaseName = BaseName;
-	if (CharIndex >= 0 && CharIndex < BaseName.Len() - 1)
-	{
-		TrimmedBaseName = BaseName.Left(CharIndex + 1);
 
-		const FString TrailingInteger = BaseName.RightChop(CharIndex + 1);
-		IntSuffix = FCString::Atoi(*TrailingInteger) + 1;
+	const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(AssetClass);
+	const FText DisplayName = AssetDefinition ? AssetDefinition->GetAssetDisplayName() : AssetClass->GetDisplayNameText();
+	const FText Tooltip = FText::Format(LOCTEXT("AddAssetToSchemaTooltip", "Add a new {0} to the schema"), DisplayName);
+
+	MenuBuilder.AddMenuEntry(FUIAction(OnClickAction), MakeAssetMenuRowWidget(AssetClass), NAME_None, Tooltip);
+}
+
+TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeAssetMenuRowWidget(const UClass* AssetClass)
+{
+	const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(AssetClass);
+	const FText DisplayName = AssetDefinition ? AssetDefinition->GetAssetDisplayName() : AssetClass->GetDisplayNameText();
+
+	return SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+			[
+				SNew(SAssetMenuIcon, AssetClass)
+					.IconContainerSize(FVector2D(24.0f, 24.0f))
+					.IconSize(FVector2D(20.0f, 20.0f))
+			]
+
+		+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock).Text(DisplayName)
+			];
+}
+
+void SCineAssemblySchemaWindow::AddAssociatedAsset(const UClass* AssetClass, TSoftObjectPtr<UObject> InTemplateAsset)
+{
+	if (!SchemaToConfigure->TemplateSequence)
+	{
+		return;
 	}
 
-	FString WorkingName = TrimmedBaseName;
+	FAssemblyAssociatedAssetDesc NewAssetDesc;
+	NewAssetDesc.AssetClass = AssetClass;
+	NewAssetDesc.AssetID = FGuid::NewGuid();
+	NewAssetDesc.TemplateAsset = InTemplateAsset;
+	NewAssetDesc.AssetName.Template = UCineAssemblyEditorFunctionLibrary::GetDefaultAssetNameForClass(AssetClass);
+	NewAssetDesc.Label = UCineAssemblyEditorFunctionLibrary::MakeDefaultAssociatedAssetLabel(SchemaToConfigure, AssetClass);
 
-	while (Algo::ContainsBy(InItem->ChildFolders, WorkingName, &FSchemaTreeItem::Path))
-	{
-		WorkingName = FString::Printf(TEXT("%s%d"), *TrimmedBaseName, IntSuffix);
-		IntSuffix++;
-	}
-
-	return WorkingName;
+	SchemaToConfigure->TemplateSequence->Modify();
+	SchemaToConfigure->TemplateSequence->AssociatedAssets.Add(NewAssetDesc);
+	TreeView->Reinitialize();
 }
 
 FReply SCineAssemblySchemaWindow::OnAddFolderClicked()
 {
-	TSharedPtr<FSchemaTreeItem> NewFolder = MakeShared<FSchemaTreeItem>();
-	NewFolder->Type = FSchemaTreeItem::EItemType::Folder;
-
-	// Get the parent item for the new folder being added (this can be the root folder if no parent is currently selected)
-	// The TreeView uses single selection mode, so at most one item can ever be selected by the user
-	TSharedPtr<FSchemaTreeItem> SelectedTreeItem = RootItem;
-
-	TArray<TSharedPtr<FSchemaTreeItem>> SelectedNodes = TreeView->GetSelectedItems();
-	if (SelectedNodes.Num() == 1)
-	{
-		SelectedTreeItem = SelectedNodes[0];
-	}
-
-	const FString ParentPath = SelectedTreeItem->Path;
-	NewFolder->Path = MakeUniqueFolderPath(SelectedTreeItem);
-	NewFolder->Parent = SelectedTreeItem;
-
-	SelectedTreeItem->ChildFolders.Add(NewFolder);
-
-	// Sort the children alphabetically to maintain a good ordering with the new folder
-	SelectedTreeItem->ChildFolders.Sort(UE::CineAssemblyTools::Private::SortTreeItems);
-
-	// Save a reference to this item so that when the tree is rebuilt, we can immediately start editing its name
-	MostRecentlyAddedItem = NewFolder;
-
-	UpdateFolderList();
-
-	TreeView->SetItemExpansion(SelectedTreeItem, true);
-	TreeView->RequestTreeRefresh();
-
+	TreeView->AddFolder();
 	return FReply::Handled();
-}
-
-TSharedRef<ITableRow> SCineAssemblySchemaWindow::OnGenerateAssetRow(TSharedPtr<FSchemaAssetParameters> InItem, const TSharedRef<STableViewBase>& OwnerTable)
-{
-	TSharedRef<SSchemaAssetTableRow> Row = SNew(SSchemaAssetTableRow, OwnerTable)
-		.ShowSelection(true)
-		.Padding(FMargin(4.0f, 2.0f))
-		.OnDragDetected(this, &SCineAssemblySchemaWindow::OnAssetRowDragDetected)
-		.ToolTipText(LOCTEXT("AssetRowTooltip", "Set the name and template subsequence (optional) for this subsequence, then add it to the content tree on the right."));
-
-	// Store a reference to the editable textblock in the row to easily set it to edit mode for renaming
-	Row->TextBlock = SNew(SInlineEditableTextBlock)
-		.Text_Lambda([InItem]() 
-		{ 
-			return FText::FromString(InItem->Name); 
-		})
-		.OnVerifyTextChanged(this, &SCineAssemblySchemaWindow::ValidateAssetName)
-		.OnTextCommitted_Lambda([this, InItem](const FText& InText, ETextCommit::Type InCommitType) 
-		{ 
-			InItem->Name = InText.ToString();
-		});
-
-	Row->SetContent(SNew(SBorder)
-		.Padding(8.0f)
-		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
-		[
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
-				[
-					SNew(SImage).Image(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Sequencer"))
-				]
-
-			+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				.VAlign(VAlign_Center)
-				[
-					Row->TextBlock.ToSharedRef()
-				]
-
-			+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(SObjectPropertyEntryBox)
-						.AllowCreate(false)
-						.AllowClear(true)
-						.DisplayThumbnail(false)
-						.DisplayCompactSize(true)
-						.AllowedClass(ULevelSequence::StaticClass())
-						.ToolTipText(LOCTEXT("SchemaAssetTemplateSelectionTooltip", "(Optional) Select an existing level sequence to use as a template for this subsequence."))
-						.ObjectPath_Lambda([WeakInItem = TWeakPtr<FSchemaAssetParameters>(InItem)]() -> FString
-						{
-							if (TSharedPtr<FSchemaAssetParameters> ItemPtr = WeakInItem.Pin())
-							{
-								return ItemPtr->Template.ToString();
-							}
-							return FString();
-						})
-						.OnObjectChanged_Lambda([WeakInItem = TWeakPtr<FSchemaAssetParameters>(InItem)](const FAssetData& InAssetData)
-						{
-							if (TSharedPtr<FSchemaAssetParameters> ItemPtr = WeakInItem.Pin())
-							{
-								ItemPtr->Template = InAssetData.GetSoftObjectPath();
-							}
-						})
-				]
-
-			+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SImage).Image(FCineAssemblyToolsStyle::Get().GetBrush("Icons.DragHandle"))
-				]
-		]);
-
-	return Row;
-}
-
-void SCineAssemblySchemaWindow::OnAssetListRebuilt()
-{
-	if (AssetListView && AssetListView->GetItems().Num() > 0)
-	{
-		// Only trigger edit mode on the last item in the asset list, and only if it is an empty string so that it can be renamed
-		TSharedPtr<FSchemaAssetParameters> LastItem = AssetListView->GetItems().Last();
-		if (LastItem && LastItem->Name.IsEmpty())
-		{
-			LastItem->Name = TEXT("NewAsset");
-			EnterEditMode(LastItem);
-		}
-	}
-}
-
-TSharedPtr<SWidget> SCineAssemblySchemaWindow::MakeAssetListContextMenu()
-{
-	// The ListView uses single selection mode, so at most one item can ever be selected by the user
-	TArray<TSharedPtr<FSchemaAssetParameters>> SelectedItems = AssetListView->GetSelectedItems();
-	if (SelectedItems.Num() == 1)
-	{
-		constexpr bool bCloseAfterMenuSelection = true;
-		FMenuBuilder MenuBuilder(bCloseAfterMenuSelection, nullptr);
-
-		TSharedPtr<FSchemaAssetParameters>& SelectedItem = SelectedItems[0];
-
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("RenameAsset", "Rename"),
-			LOCTEXT("RenameAssetToolTip", "Rename"),
-			FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.AssetNaming"),
-			FUIAction(FExecuteAction::CreateSP(this, &SCineAssemblySchemaWindow::EnterEditMode, SelectedItem)),
-			NAME_None,
-			EUserInterfaceActionType::Button
-		);
-
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("DeleteAssetFromList", "Delete"),
-			LOCTEXT("DeleteAssetFromListToolTip", "Delete"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
-			FUIAction(FExecuteAction::CreateSP(this, &SCineAssemblySchemaWindow::DeleteAssetItem, SelectedItem)),
-			NAME_None,
-			EUserInterfaceActionType::Button
-		);
-
-		return MenuBuilder.MakeWidget();
-	}
-
-	return SNullWidget::NullWidget;
-}
-
-FReply SCineAssemblySchemaWindow::OnAssetListKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
-{
-	if (InKeyEvent.GetKey() == EKeys::Delete)
-	{
-		// The list view uses single selection mode, so at most one item can ever be selected by the user
-		TArray<TSharedPtr<FSchemaAssetParameters>> SelectedItems = AssetListView->GetSelectedItems();
-		if (SelectedItems.Num() == 1)
-		{
-			const TSharedPtr<FSchemaAssetParameters>& SelectedItem = SelectedItems[0];
-			DeleteAssetItem(SelectedItem);
-		}
-	}
-
-	return FReply::Handled();
-}
-
-TSharedRef<ITableRow> SCineAssemblySchemaWindow::OnGenerateTreeRow(TSharedPtr<FSchemaTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable)
-{
-	TSharedPtr<SImage> Icon = SNew(SImage);
-
-	if (TreeItem->Type == FSchemaTreeItem::EItemType::Folder)
-	{
-		Icon->SetImage(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Folder"));
-		Icon->SetColorAndOpacity(FAppStyle::Get().GetSlateColor("ContentBrowser.DefaultFolderColor"));
-	}
-	else
-	{
-		Icon->SetImage(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Sequencer"));
-		Icon->SetColorAndOpacity(FLinearColor::White);
-	}
-
-	return SNew(STableRow<TSharedPtr<FSchemaTreeItem>>, OwnerTable)
-		.ShowSelection(true)
-		.Padding(FMargin(8.0f, 2.0f, 8.0f, 0.0f))
-		.OnCanAcceptDrop_Lambda([](const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedPtr<FSchemaTreeItem> InItem)
-			{
-				// Only folder items can accept drops, and only onto to th item (not above or below)
-				return (InItem->Type == FSchemaTreeItem::EItemType::Folder) ? EItemDropZone::OntoItem : TOptional<EItemDropZone>();
-			})
-		.OnAcceptDrop(this, &SCineAssemblySchemaWindow::OnTreeRowAcceptDrop)
-		.OnDragDetected(this, &SCineAssemblySchemaWindow::OnTreeRowDragDetected)
-		.Content()
-		[
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(0.0f, 0.0f, 2.0f, 0.0f)
-				[
-					Icon.ToSharedRef()
-				]
-
-			+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				[
-					SAssignNew(TreeItem->NameWidget, SInlineEditableTextBlock)
-						.Text_Lambda([this, TreeItem]() -> FText
-							{
-								return (TreeItem == RootItem) ? LOCTEXT("RootPathName", "Root Folder") : FText::FromString(FPaths::GetPathLeaf(TreeItem->Path));
-							})
-						.IsReadOnly_Lambda([this, TreeItem]() -> bool
-							{
-								return (TreeItem == RootItem);
-							})
-						.OnVerifyTextChanged_Lambda([this, TreeItem](const FText& InText, FText& OutErrorMessage) -> bool
-							{
-								if (TreeItem->Type == FSchemaTreeItem::EItemType::Folder)
-								{
-									return ValidateFolderName(InText, OutErrorMessage, TreeItem);
-								}
-								return ValidateAssetName(InText, OutErrorMessage);
-							})
-						.OnTextCommitted(this, &SCineAssemblySchemaWindow::OnTreeItemTextCommitted, TreeItem)
-				]
-
-			+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SObjectPropertyEntryBox)
-						.AllowCreate(false)
-						.AllowClear(true)
-						.DisplayThumbnail(false)
-						.DisplayCompactSize(true)
-						.AllowedClass(ULevelSequence::StaticClass())
-						.ToolTipText(LOCTEXT("SchemaAssetTemplateSelectionTooltip", "(Optional) Select an existing level sequence to use as a template for this subsequence."))
-						.Visibility(TreeItem->Type == FSchemaTreeItem::EItemType::Asset ? EVisibility::Visible : EVisibility::Collapsed)
-						.ObjectPath_Lambda([WeakTreeItem = TWeakPtr<FSchemaTreeItem>(TreeItem)]() -> FString
-							{
-								if (TSharedPtr<FSchemaTreeItem> ItemPtr = WeakTreeItem.Pin())
-								{
-									return ItemPtr->AssetTemplate.ToString();
-								}
-								return FString();
-							})
-						.OnObjectChanged(this, &SCineAssemblySchemaWindow::OnTreeItemTemplateChanged, TreeItem)
-				]
-		];
-}
-
-void SCineAssemblySchemaWindow::OnGetChildren(TSharedPtr<FSchemaTreeItem> TreeItem, TArray<TSharedPtr<FSchemaTreeItem>>& OutNodes)
-{
-	// Display all of the child assets first, followed by all of the child folders
-	OutNodes.Append(TreeItem->ChildAssets);
-	OutNodes.Append(TreeItem->ChildFolders);
-}
-
-void SCineAssemblySchemaWindow::OnTreeItemsRebuilt()
-{
-	// Upon regenerating the tree view, allow the user to immediately interact with the name widget of the newly added folder in order to rename it
-	if (MostRecentlyAddedItem && MostRecentlyAddedItem->NameWidget)
-	{
-		FSlateApplication::Get().SetKeyboardFocus(MostRecentlyAddedItem->NameWidget.ToSharedRef());
-		MostRecentlyAddedItem->NameWidget->EnterEditingMode();
-		MostRecentlyAddedItem.Reset();
-	}
-}
-
-TSharedPtr<SWidget> SCineAssemblySchemaWindow::MakeContentTreeContextMenu()
-{
-	// The TreeView uses single selection mode, so at most one item can ever be selected by the user
-	TArray<TSharedPtr<FSchemaTreeItem>> SelectedNodes = TreeView->GetSelectedItems();
-	if (SelectedNodes.Num() == 1)
-	{
-		constexpr bool bCloseAfterMenuSelection = true;
-		FMenuBuilder MenuBuilder(bCloseAfterMenuSelection, nullptr);
-
-		TSharedPtr<FSchemaTreeItem>& SelectedTreeItem = SelectedNodes[0];
-
-		if (SelectedTreeItem->Type == FSchemaTreeItem::EItemType::Folder)
-		{
-			MenuBuilder.AddMenuEntry(
-				LOCTEXT("AddChildFolderAction", "Add Child Folder"),
-				LOCTEXT("AddChildFolderTooltip", "Add Child Folder"),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
-				FUIAction(FExecuteAction::CreateLambda([this]() { OnAddFolderClicked(); })),
-				NAME_None,
-				EUserInterfaceActionType::Button
-			);
-		}
-
-		if ((SelectedTreeItem != RootItem) && (SelectedTreeItem != TopLevelAssemblyItem)) 
-		{
-			MenuBuilder.AddMenuEntry(
-				LOCTEXT("RenameAction", "Rename"),
-				LOCTEXT("RenameActionToolTip", "Rename"),
-				FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.AssetNaming"),
-				FUIAction(
-					FExecuteAction::CreateLambda([SelectedTreeItem]()
-						{
-							FSlateApplication::Get().SetKeyboardFocus(SelectedTreeItem->NameWidget.ToSharedRef());
-							SelectedTreeItem->NameWidget->EnterEditingMode();
-						})),
-				NAME_None,
-				EUserInterfaceActionType::Button
-			);
-
-			MenuBuilder.AddMenuEntry(
-				LOCTEXT("DeleteAction", "Delete"),
-				LOCTEXT("DeleteActionToolTip", "Delete"),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
-				FUIAction(FExecuteAction::CreateSP(this, &SCineAssemblySchemaWindow::DeleteTreeItem, SelectedTreeItem)),
-				NAME_None,
-				EUserInterfaceActionType::Button
-			);
-		}
-
-		return MenuBuilder.MakeWidget();
-	}
-
-	return SNullWidget::NullWidget;
-}
-
-void SCineAssemblySchemaWindow::OnTreeViewDoubleClick(TSharedPtr<FSchemaTreeItem> TreeItem)
-{
-	// Get the row for the input item and put its textblock in edit mode so the user can rename the item
-	if (TreeItem && TreeItem->NameWidget)
-	{
-		if (TreeItem != TopLevelAssemblyItem)
-		{
-			FSlateApplication::Get().SetKeyboardFocus(TreeItem->NameWidget.ToSharedRef());
-			TreeItem->NameWidget->EnterEditingMode();
-		}
-	}
-}
-
-FReply SCineAssemblySchemaWindow::OnTreeViewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
-{
-	if (InKeyEvent.GetKey() == EKeys::Delete)
-	{
-		// The TreeView uses single selection mode, so at most one item can ever be selected by the user
-		TArray<TSharedPtr<FSchemaTreeItem>> SelectedItems = TreeView->GetSelectedItems();
-		if (SelectedItems.Num() == 1)
-		{
-			const TSharedPtr<FSchemaTreeItem>& SelectedItem = SelectedItems[0];
-			if ((SelectedItem != RootItem) && (SelectedItem != TopLevelAssemblyItem))
-			{
-				DeleteTreeItem(SelectedItem);
-			}
-		}
-	}
-
-	return FReply::Handled();
-}
-
-void SCineAssemblySchemaWindow::InitializeContentTree()
-{
-	// Create the content tree root
-	RootItem = MakeShared<FSchemaTreeItem>();
-	RootItem->Type = FSchemaTreeItem::EItemType::Folder;
-	RootItem->Path = TEXT("");
-
-	TreeItems.Add(RootItem);
-
-	auto AddItemsToTree = [this](TArray<FString>& ItemList, const TMap<FString, FSoftObjectPath>& Templates, FSchemaTreeItem::EItemType ItemType)
-		{
-			// Sort the list so that paths are added to the tree in the proper order
-			ItemList.Sort();
-
-			for (const FString& ItemName : ItemList)
-			{
-				const FString ParentPath = FPaths::GetPath(ItemName);
-
-				// Walk the tree until we find an item whose path matches the parent path. The new tree item will be created as one of its children
-				TSharedPtr<FSchemaTreeItem> ParentItem = FindItemAtPathRecursive(RootItem, ParentPath);
-				if (ParentItem)
-				{
-					TSharedPtr<FSchemaTreeItem> NewItem = MakeShared<FSchemaTreeItem>();
-					NewItem->Type = ItemType;
-					NewItem->Path = ItemName;
-					NewItem->Parent = ParentItem;
-
-					if (const FSoftObjectPath* FoundTemplate = Templates.Find(ItemName))
-					{
-						NewItem->AssetTemplate = *FoundTemplate;
-					}
-
-					if (ItemType == FSchemaTreeItem::EItemType::Folder)
-					{
-						ParentItem->ChildFolders.Add(NewItem);
-					}
-					else
-					{
-						ParentItem->ChildAssets.Add(NewItem);
-					}
-				}
-			}
-		};
-
-	AddItemsToTree(SchemaToConfigure->FoldersToCreate, {}, FSchemaTreeItem::EItemType::Folder);
-	AddItemsToTree(SchemaToConfigure->SubsequencesToCreate, SchemaToConfigure->SubsequenceTemplates, FSchemaTreeItem::EItemType::Asset);
-
-	// Add the top-level assembly node
-	TSharedPtr<FSchemaTreeItem> ParentItem = FindItemAtPathRecursive(RootItem, SchemaToConfigure->DefaultAssemblyPath);
-	if (ParentItem)
-	{
-		TopLevelAssemblyItem = MakeShared<FSchemaTreeItem>();
-		TopLevelAssemblyItem->Type = FSchemaTreeItem::EItemType::Asset;
-		TopLevelAssemblyItem->Path = TEXT("{assembly}");
-		TopLevelAssemblyItem->AssetTemplate = SchemaToConfigure->Template;
-		TopLevelAssemblyItem->Parent = ParentItem;
-
-		ParentItem->ChildAssets.Add(TopLevelAssemblyItem);
-	}
-}
-
-void SCineAssemblySchemaWindow::ExpandTreeRecursive(TSharedPtr<FSchemaTreeItem> TreeItem) const
-{
-	TreeView->SetItemExpansion(TreeItem, true);
-
-	for (const TSharedPtr<FSchemaTreeItem>& ChildItem : TreeItem->ChildFolders)
-	{
-		ExpandTreeRecursive(ChildItem);
-	}
-}
-
-void SCineAssemblySchemaWindow::GetFolderListRecursive(TSharedPtr<FSchemaTreeItem> TreeItem, TArray<FString>& FolderList) const
-{
-	for (const TSharedPtr<FSchemaTreeItem>& Child : TreeItem->ChildFolders)
-	{
-		FolderList.Add(Child->Path);
-		GetFolderListRecursive(Child, FolderList);
-	}
-}
-
-void SCineAssemblySchemaWindow::GetAssetListRecursive(TSharedPtr<FSchemaTreeItem> TreeItem, TArray<FString>& AssetPathList, TMap<FString, FSoftObjectPath>& Templates) const
-{
-	for (const TSharedPtr<FSchemaTreeItem>& Asset : TreeItem->ChildAssets)
-	{
-		if (Asset != TopLevelAssemblyItem)
-		{
-			AssetPathList.Add(Asset->Path);
-			Templates.Add(Asset->Path, Asset->AssetTemplate);
-		}
-	}
-
-	for (const TSharedPtr<FSchemaTreeItem>& Child : TreeItem->ChildFolders)
-	{
-		GetAssetListRecursive(Child, AssetPathList, Templates);
-	}
-}
-
-TSharedPtr<FSchemaTreeItem> SCineAssemblySchemaWindow::FindItemAtPathRecursive(TSharedPtr<FSchemaTreeItem> TreeItem, const FString& Path) const
-{
-	if (TreeItem->Path.Equals(Path))
-	{
-		return TreeItem;
-	}
-
-	for (const TSharedPtr<FSchemaTreeItem>& Child : TreeItem->ChildFolders)
-	{
-		if (const TSharedPtr<FSchemaTreeItem>& ItemAtPath = FindItemAtPathRecursive(Child, Path))
-		{
-			return ItemAtPath;
-		}
-	}
-
-	return nullptr;
-}
-
-void SCineAssemblySchemaWindow::SetChildrenPathRecursive(TSharedPtr<FSchemaTreeItem> TreeItem, const FString& NewPath)
-{
-	for (TSharedPtr<FSchemaTreeItem>& Asset : TreeItem->ChildAssets)
-	{
-		const FString OldAssetName = FPaths::GetPathLeaf(Asset->Path);
-
-		const FString NewAssetPath = NewPath / OldAssetName;
-		Asset->Path = NewAssetPath;
-	}
-
-	for (TSharedPtr<FSchemaTreeItem>& Child : TreeItem->ChildFolders)
-	{
-		const FString OldChildFolderName = FPaths::GetPathLeaf(Child->Path);
-
-		const FString NewChildPath = NewPath / OldChildFolderName;
-		Child->Path = NewChildPath;
-
-		SetChildrenPathRecursive(Child, NewChildPath);
-	}
-}
-
-void SCineAssemblySchemaWindow::EnterEditMode(TSharedPtr<FSchemaAssetParameters> ItemToRename)
-{
-	// Get the row for the input item and put its textblock in edit mode so the user can rename the item
-	if (TSharedPtr<SSchemaAssetTableRow> Widget = StaticCastSharedPtr<SSchemaAssetTableRow>(AssetListView->WidgetFromItem(ItemToRename)))
-	{
-		if (Widget->TextBlock)
-		{
-			FSlateApplication::Get().SetKeyboardFocus(Widget->TextBlock.ToSharedRef());
-			Widget->TextBlock->EnterEditingMode();
-		}
-	}
-}
-
-void SCineAssemblySchemaWindow::OnTreeItemTextCommitted(const FText& InText, ETextCommit::Type InCommitType, TSharedPtr<FSchemaTreeItem> TreeItem)
-{
-	// Early-out if the name has not actually changed
-	const FString OldPath = TreeItem->Path;
-	const FString OldName = FPaths::GetPathLeaf(OldPath);
-	if (OldName.Equals(InText.ToString()))
-	{
-		return;
-	}
-
-	const FString NewPath = FPaths::GetPath(OldPath) / InText.ToString();
-	TreeItem->Path = NewPath;
-
-	if (TreeItem->Type == FSchemaTreeItem::EItemType::Folder)
-	{
-		// If this is a folder item, update the path of all of its children (recursively)
-		SetChildrenPathRecursive(TreeItem, NewPath);
-
-		TreeItem->Parent->ChildFolders.Sort(UE::CineAssemblyTools::Private::SortTreeItems);
-	}
-	else
-	{
-		TreeItem->Parent->ChildAssets.Sort(UE::CineAssemblyTools::Private::SortTreeItems);
-	}
-
-	UpdateFolderList();
-	UpdateAssetList();
-
-	TreeView->RequestTreeRefresh();
-}
-
-void SCineAssemblySchemaWindow::OnTreeItemTemplateChanged(const FAssetData& InAssetData, TSharedPtr<FSchemaTreeItem> TreeItem)
-{
-	// Early-out if this is not an asset item
-	if (TreeItem->Type != FSchemaTreeItem::EItemType::Asset)
-	{
-		return;
-	}
-
-	const FSoftObjectPath OldSoftPath = TreeItem->AssetTemplate;
-	const FSoftObjectPath NewSoftPath = InAssetData.GetSoftObjectPath();
-	// Early-out if the name has not actually changed
-	if (OldSoftPath == NewSoftPath)
-	{
-		return;
-	}
-
-	TreeItem->AssetTemplate = NewSoftPath;
-	UpdateAssetList();
-	TreeView->RequestTreeRefresh();
-}
-
-bool SCineAssemblySchemaWindow::ValidateAssetName(const FText& InText, FText& OutErrorMessage) const
-{
-	// An empty name is invalid
-	if (InText.IsEmpty())
-	{
-		OutErrorMessage = LOCTEXT("EmptyAssetNameErrorMessage", "Please provide a name for the asset");
-		return false;
-	}
-
-	// Ensure that the name does not contain any characters that would be invalid for an asset name
-	// This matches the validation that would happen if the user was renaming an asset in the content browser
-	FString InvalidCharacters = INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS;
-
-	// These characters are actually valid, because we want to support naming tokens
-	InvalidCharacters = InvalidCharacters.Replace(TEXT("{}"), TEXT(""));
-	InvalidCharacters = InvalidCharacters.Replace(TEXT(":"), TEXT(""));
-
-	return FName::IsValidXName(InText.ToString(), InvalidCharacters, &OutErrorMessage);
-}
-
-bool SCineAssemblySchemaWindow::ValidateFolderName(const FText& InText, FText& OutErrorMessage, TSharedPtr<FSchemaTreeItem> TreeItem) const
-{
-	// Check for empty text string
-	if (InText.IsEmpty())
-	{
-		OutErrorMessage = LOCTEXT("EmptyFolderNameErrorMessage", "Please provide a name for this folder");
-		return false;
-	}
-
-	// These characters are actually valid, because we want to support naming tokens
-	const FString FolderNameWithoutTokenChars = InText.ToString().Replace(TEXT(":"), TEXT(""));
-
-	// Check for invalid characters
-	if (!AssetViewUtils::IsValidFolderName(FolderNameWithoutTokenChars, OutErrorMessage))
-	{
-		return false;
-	}
-
-	// Check for duplicate folder names
-	const FString ParentPath = FPaths::GetPath(TreeItem->Path);
-	TSharedPtr<FSchemaTreeItem> FoundItem = FindItemAtPathRecursive(RootItem, ParentPath / InText.ToString());
-
-	if (FoundItem && FoundItem != TreeItem)
-	{
-		OutErrorMessage = LOCTEXT("DuplicateFolderErrorMessage", "A folder already exists at this location with this name");
-		return false;
-	}
-
-	return true;
-}
-
-void SCineAssemblySchemaWindow::DeleteAssetItem(TSharedPtr<FSchemaAssetParameters> InItem)
-{
-	const int32 IndexToRemove = AssetListItems.IndexOfByKey(InItem);
-	if (AssetListItems.IsValidIndex(IndexToRemove))
-	{
-		AssetListItems.RemoveAt(IndexToRemove);
-	}
-	AssetListView->RequestListRefresh();
-}
-
-void SCineAssemblySchemaWindow::DeleteTreeItem(TSharedPtr<FSchemaTreeItem> TreeItem)
-{
-	if (TreeItem->Type == FSchemaTreeItem::EItemType::Folder)
-	{
-		if (ContainsRecursive(TreeItem, TopLevelAssemblyItem))
-		{
-			TreeItem->Parent->ChildAssets.Add(TopLevelAssemblyItem);
-			TopLevelAssemblyItem->Parent = TreeItem->Parent;
-		}
-
-		TreeItem->Parent->ChildFolders.Remove(TreeItem);
-	}
-	else
-	{
-		TreeItem->Parent->ChildAssets.Remove(TreeItem);
-	}
-
-	UpdateFolderList();
-	UpdateAssetList();
-
-	TreeView->RequestTreeRefresh();
-}
-
-bool SCineAssemblySchemaWindow::ContainsRecursive(TSharedPtr<FSchemaTreeItem> InParent, TSharedPtr<FSchemaTreeItem> InItem)
-{
-	if (InParent->ChildAssets.Contains(InItem))
-	{
-		return true;
-	}
-
-	bool bFoundRecursively = false;
-	for (TSharedPtr<FSchemaTreeItem> ChildFolder : InParent->ChildFolders)
-	{
-		bFoundRecursively |= ContainsRecursive(ChildFolder, InItem);
-	}
-
-	return bFoundRecursively;
 }
 
 void SCineAssemblySchemaWindow::OnSchemaPropertiesChanged(const FPropertyChangedEvent& PropertyChangedEvent)
 {
+	if (!SchemaToConfigure)
+	{
+		return;
+	}
+
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(FAssemblyMetadataDesc, Key))
@@ -1379,26 +905,32 @@ void SCineAssemblySchemaWindow::OnSchemaPropertiesChanged(const FPropertyChanged
 			CineAssemblyNamingTokens->AddMetadataToken(MetadataDesc.Key);
 		}
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, ThumbnailImage))
+	else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, AssemblyMetadata) && PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove)
 	{
-		// Update the schema's thumbnail brush in the style set to use the new thumbnail image
-		FCineAssemblyToolsStyle::Get().SetThumbnailBrushTextureForSchema(SchemaToConfigure->SchemaName, SchemaToConfigure->ThumbnailImage);
+		// Validate the current metadata links in case the metadata field that was removed had an active link
+		if (SchemaToConfigure->TemplateSequence)
+		{
+			SchemaToConfigure->TemplateSequence->ValidateMetadataLinks();
+		}
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, DefaultLevel))
+	{
+		// When bOverrideDefaultLevel is unchecked, remove any existing Level link
+		if (!SchemaToConfigure->bOverrideDefaultLevel && SchemaToConfigure->TemplateSequence)
+		{
+			const FString& LevelKey = UCineAssemblySchema::DefaultLevelMetadataKey;
+			if (SchemaToConfigure->TemplateSequence->MetadataLinks.Contains(LevelKey))
+			{
+				SchemaToConfigure->TemplateSequence->Modify();
+				SchemaToConfigure->TemplateSequence->MetadataLinks.Remove(LevelKey);
+			}
+		}
 	}
 }
 
 FReply SCineAssemblySchemaWindow::OnCreateAssetClicked()
 {
-	// Prevent the user from finishing creating the schema if there are still assets in the list view that have not been placed in the content hierarchy
-	if (AssetListItems.Num() > 0)
-	{
-		const FText DialogMessage = LOCTEXT("RemainingAssetDialog", "The Content Hierarchy tab contains named subsequences that have not yet been placed in the folder tree. "
-			"Please drag and drop the remaining subsequences, or delete them from the asset list if they are not needed.");
-		FMessageDialog::Open(EAppMsgType::Ok, DialogMessage);
-
-		return FReply::Unhandled();
-	}
-
-	UCineAssemblySchemaFactory::CreateConfiguredSchema(SchemaToConfigure.Get(), CreateAssetPath);
+	UCineAssemblySchemaFactory::CreateConfiguredSchema(SchemaToConfigure, CreateAssetPath);
 
 	TSharedPtr<SWindow> ContainingWindow = FSlateApplication::Get().FindWidgetWindow(AsShared());
 	if (ContainingWindow.IsValid())
@@ -1420,263 +952,377 @@ FReply SCineAssemblySchemaWindow::OnCancelClicked()
 	return FReply::Handled();
 }
 
-void SCineAssemblySchemaWindow::UpdateFolderList()
+void SCineAssemblySchemaWindow::OnMovieSceneDataChanged(EMovieSceneDataChangeType InChangeType)
 {
-	// Update the schema's folder list
-	const TArray<FString> CachedFolderList = SchemaToConfigure->FoldersToCreate;
+	MuteTracks();
 
-	TArray<FString> FolderList;
-	GetFolderListRecursive(RootItem, FolderList);
-
-	if (FolderList != CachedFolderList)
+	// Validate the current metadata links in case a SubAssembly track/section was recently modified/removed
+	if (SchemaToConfigure->TemplateSequence)
 	{
-		SchemaToConfigure->Modify();
-		SchemaToConfigure->FoldersToCreate = FolderList;
-	}
-}
-
-void SCineAssemblySchemaWindow::UpdateAssetList()
-{
-	// Update the schema's asset list and templates
-	const TArray<FString> CachedAssetList = SchemaToConfigure->SubsequencesToCreate;
-	const TMap<FString, FSoftObjectPath> CachedSubsequenceTemplates = SchemaToConfigure->SubsequenceTemplates;
-
-	TArray<FString> AssetList;
-	TMap<FString, FSoftObjectPath> Templates;
-	GetAssetListRecursive(RootItem, AssetList, Templates);
-
-	SchemaToConfigure->DefaultAssemblyPath = TopLevelAssemblyItem->Parent->Path;
-
-	if (AssetList != CachedAssetList)
-	{
-		SchemaToConfigure->Modify();
-		SchemaToConfigure->SubsequencesToCreate = AssetList;
+		SchemaToConfigure->TemplateSequence->ValidateMetadataLinks();
+		ValidateSubAssemblyLinks();
 	}
 
-	if (SchemaToConfigure->Template != TopLevelAssemblyItem->AssetTemplate)
+	if (TreeView)
 	{
-		SchemaToConfigure->Modify();
-		SchemaToConfigure->Template = TopLevelAssemblyItem->AssetTemplate;
+		TreeView->Reinitialize();
 	}
 
-	bool bSubsequenceTemplatesHaveChanged = Templates.Num() != CachedSubsequenceTemplates.Num();
-
-	if (!bSubsequenceTemplatesHaveChanged)
+	// Workaround for some outliner rows not appearing on freshly-added tracks/sections (like the channel groups on a new Transform track).
+	// MarkAsChanged() will trigger a layout refresh for each track/section to update the outliner rows.
+	if (InChangeType == EMovieSceneDataChangeType::MovieSceneStructureItemAdded && SchemaToConfigure->TemplateSequence)
 	{
-		for (auto Iter = Templates.CreateConstIterator(); Iter; ++Iter)
+		if (const UMovieScene* MovieScene = SchemaToConfigure->TemplateSequence->GetMovieScene())
 		{
-			if (const FSoftObjectPath* Found = CachedSubsequenceTemplates.Find(Iter->Key);
-				Found == nullptr || (Found != nullptr && *Found != Iter->Value))
+			for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
 			{
-				bSubsequenceTemplatesHaveChanged = true;
-				break;
-			}
-		}
-	}
-
-	if (bSubsequenceTemplatesHaveChanged)
-	{
-		SchemaToConfigure->Modify();
-		SchemaToConfigure->SubsequenceTemplates = Templates;
-	}
-}
-
-FReply SCineAssemblySchemaWindow::OnAssetRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
-	{
-		// The ListView uses single selection mode, so at most one item can ever be selected by the user
-		TArray<TSharedPtr<FSchemaAssetParameters>> SelectedItems = AssetListView->GetSelectedItems();
-		if (SelectedItems.Num() == 1)
-		{
-			const TSharedPtr<FSchemaAssetParameters>& SelectedItem = SelectedItems[0];
-			TSharedRef<FSchemaAssetDragDrop> Operation = FSchemaAssetDragDrop::New(*SelectedItem);
-
-			Operation->OnDropNotHandled.BindLambda([this, WeakSelectedItem = TWeakPtr<FSchemaAssetParameters>(SelectedItem)](const FString& AssetName)
+				for (UMovieSceneTrack* Track : Binding.GetTracks())
 				{
-					FSoftObjectPath RevertTemplate;
-					if (TSharedPtr<FSchemaAssetParameters> SelectedItemPtr = WeakSelectedItem.Pin())
+					Track->MarkAsChanged();
+				}
+			}
+
+			for (UMovieSceneTrack* Track : MovieScene->GetTracks())
+			{
+				Track->MarkAsChanged();
+			}
+		}
+	}
+}
+
+void SCineAssemblySchemaWindow::ValidateSubAssemblyLinks()
+{
+	UCineAssembly* TemplateSequence = SchemaToConfigure->TemplateSequence;
+	if (!TemplateSequence || TemplateSequence->MetadataLinks.IsEmpty())
+	{
+		return;
+	}
+
+	UMovieScene* MovieScene = TemplateSequence->GetMovieScene();
+	if (!MovieScene)
+	{
+		return;
+	}
+
+	for (auto It = TemplateSequence->MetadataLinks.CreateIterator(); It; ++It)
+	{
+		// Only check CineAssembly-type metadata fields with a schema filter
+		const FAssemblyMetadataDesc* MetadataDesc = Algo::FindBy(SchemaToConfigure->AssemblyMetadata, It->Key, &FAssemblyMetadataDesc::Key);
+		if (!MetadataDesc || MetadataDesc->Type != ECineAssemblyMetadataType::CineAssembly || MetadataDesc->SchemaType.IsNull())
+		{
+			continue;
+		}
+
+		// Find the linked SubAssembly section and check if its schema still matches
+		for (UMovieSceneSection* Section : MovieScene->GetAllSections())
+		{
+			if (UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(Section))
+			{
+				if (SubAssemblySection->GetSectionID() == It->Value)
+				{
+					const UCineAssemblySchema* TemplateSchema = SubAssemblySection->GetTemplateSchema();
+					if (!TemplateSchema || MetadataDesc->SchemaType != FSoftObjectPath(TemplateSchema))
 					{
-						RevertTemplate = SelectedItemPtr->Template;
+						TemplateSequence->Modify();
+						It.RemoveCurrent();
 					}
-					// If the asset item is not dropped in a valid place, restore it to the asset list
-					AssetListItems.Add(MakeShared<FSchemaAssetParameters>(AssetName, RevertTemplate));
-					AssetListView->RequestListRefresh();
-				});
+					break;
+				}
+			}
+		}
+	}
+}
 
-			// Remove this item from the asset list while it is being dragged
-			AssetListItems.Remove(SelectedItems[0]);
-			AssetListView->RequestListRefresh();
+void SCineAssemblySchemaWindow::OnActorAddedToSequencer(AActor* InActor, const FGuid InBinding)
+{
+	// Possessables in our template sequence may not actually bind to any actors in the world
+	if (InActor && InBinding.IsValid())
+	{
+		if (ULevelSequenceEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<ULevelSequenceEditorSubsystem>())
+		{
+			Subsystem->AddDefaultTracksForActor(Sequencer.ToSharedRef(), *InActor, InBinding);
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+		}
 
-			return FReply::Handled().BeginDragDrop(Operation);
+		// There are likely other delegates that are bound to OnActorAddedToSequencer, but we cannot control the order in which they execute.
+		// It might be dangerous to remove the actor from the newly created binding too early, before other delegates have a chance to do something with that binding.
+		// Therefore, we delay our action until the next tick to ensure that this do execute AFTER any other bound delegates. 
+		GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([this, InBinding]()
+			{
+				if (SchemaToConfigure && SchemaToConfigure->TemplateSequence)
+				{
+					SchemaToConfigure->TemplateSequence->UnbindPossessableObjects(InBinding);
+				}
+			}));
+	}
+}
+
+void SCineAssemblySchemaWindow::ValidateTemplateSequence()
+{
+	UMovieScene* MovieScene = SchemaToConfigure->TemplateSequence ? SchemaToConfigure->TemplateSequence->GetMovieScene() : nullptr;
+	if (!MovieScene)
+	{
+		return;
+	}
+
+	MuteTracks();
+
+	// Any bindings (other than spawnables) should be broken so that the template sequence cannot reference actors in the world
+	if (const FMovieSceneBindingReferences* BindingRefs = SchemaToConfigure->TemplateSequence->GetBindingReferences())
+	{
+		for (int32 PossessableIndex = 0; PossessableIndex < MovieScene->GetPossessableCount(); ++PossessableIndex)
+		{
+			const FGuid& BindingID = MovieScene->GetPossessable(PossessableIndex).GetGuid();
+			if (Algo::AnyOf(BindingRefs->GetReferences(BindingID), [](const FMovieSceneBindingReference& Ref) { return Ref.CustomBinding && Ref.CustomBinding->IsA<UMovieSceneSpawnableBindingBase>(); }))
+			{
+				continue;
+			}
+
+			SchemaToConfigure->TemplateSequence->UnbindPossessableObjects(BindingID);
 		}
 	}
 
-	return FReply::Unhandled();
-}
+	// Gather all folders in the template sequence MovieScene so we can find tracks in them
+	TArray<UMovieSceneFolder*> AllFolders;
+	GetMovieSceneFoldersRecursive(MovieScene->GetRootFolders(), AllFolders);
 
-FReply SCineAssemblySchemaWindow::OnTreeRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	// Associate each track found in a folder for quick lookup later if we need to remove or replace them
+	TMap<UMovieSceneTrack*, UMovieSceneFolder*> TracksInFolders;
+	for (UMovieSceneFolder* Folder : AllFolders)
 	{
-		TArray<TSharedPtr<FSchemaTreeItem>> SelectedTreeItems = TreeView->GetSelectedItems();
-		if (SelectedTreeItems.Num() == 1)
+		for (UMovieSceneTrack* Track : Folder->GetChildTracks())
 		{
-			TSharedPtr<FSchemaTreeItem> SelectedTreeItem = SelectedTreeItems[0];
-		
-			if (SelectedTreeItem == RootItem)
+			if (Track)
 			{
-				return FReply::Handled();
+				TracksInFolders.Add(Track, Folder);
 			}
-			
-			TSharedRef<FSchemaAssetDragDrop> Operation = FSchemaAssetDragDrop::New(FSchemaAssetParameters(FPaths::GetPathLeaf(SelectedTreeItem->Path), SelectedTreeItem->AssetTemplate));
-			Operation->SourceTreeItem = SelectedTreeItem;
-
-			if (SelectedTreeItem->Type == FSchemaTreeItem::EItemType::Asset)
-			{
-				Operation->OnDropNotHandled.BindLambda([this, SelectedTreeItem](const FString& AssetName)
-					{
-						// If the tree item is not dropped in a valid place, restore it to its original place in the tree
-						SelectedTreeItem->Parent->ChildAssets.Add(SelectedTreeItem);
-						TreeView->RequestTreeRefresh();
-					});
-
-				// Remove this item from the tree while it is being dragged
-				SelectedTreeItem->Parent->ChildAssets.Remove(SelectedTreeItem);
-			}
-			else
-			{
-				Operation->OnDropNotHandled.BindLambda([this, SelectedTreeItem](const FString& AssetName)
-					{
-						// If the tree item is not dropped in a valid place, restore it to its original place in the tree
-						SelectedTreeItem->Parent->ChildFolders.Add(SelectedTreeItem);
-						TreeView->RequestTreeRefresh();
-					});
-
-				// Remove this item from the tree while it is being dragged
-				SelectedTreeItem->Parent->ChildFolders.Remove(SelectedTreeItem);
-			}
-
-			TreeView->RequestTreeRefresh();
-			return FReply::Handled().BeginDragDrop(Operation);
 		}
 	}
 
-	return FReply::Unhandled();
-}
-
-FReply SCineAssemblySchemaWindow::OnTreeRowAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedPtr<FSchemaTreeItem> InItem)
-{
-	TSharedPtr<FSchemaAssetDragDrop> Operation = InDragDropEvent.GetOperationAs<FSchemaAssetDragDrop>();
-	if (Operation.IsValid())
+	// Find unsupported tracks
+	// SubTracks and ShotTracks will get replaced with SubAssemblyTracks
+	TArray<UMovieSceneEventTrack*> TracksToRemove;
+	TArray<UMovieSceneSubTrack*> SubTracks;
+	for (UMovieSceneTrack* Track : MovieScene->GetTracks())
 	{
-		TSharedPtr<FSchemaTreeItem> NewItem;
-		if (Operation->SourceTreeItem)
+		if (UMovieSceneEventTrack* EventTrack = Cast<UMovieSceneEventTrack>(Track))
 		{
-			NewItem = Operation->SourceTreeItem;
+			TracksToRemove.Add(EventTrack);
+		}
+
+		// This will catch SubTracks and ShotTracks, but not SubAssemblyTracks
+		if (UMovieSceneSubTrack* SubTrack = Cast<UMovieSceneSubTrack>(Track))
+		{
+			if (!Track->IsA<UMovieSceneSubAssemblyTrack>())
+			{
+				SubTracks.Add(SubTrack);
+			}
+		}
+	}
+
+	// Remove unsupported tracks, either from the root or from their owning folder
+	for (UMovieSceneEventTrack* Track : TracksToRemove)
+	{
+		if (UMovieSceneFolder* OwningFolder = TracksInFolders.FindRef(Track))
+		{
+			OwningFolder->RemoveChildTrack(Track);
+		}
+		MovieScene->RemoveTrack(*Track);
+	}
+
+	// Convert all SubTracks and ShotTracks to SubAssemblyTracks
+	for (UMovieSceneSubTrack* SubTrack : SubTracks)
+	{
+		UMovieSceneSubAssemblyTrack* NewTrack = MovieScene->AddTrack<UMovieSceneSubAssemblyTrack>();
+
+		if (SubTrack->IsA<UMovieSceneCinematicShotTrack>())
+		{
+			NewTrack->TrackType = ESubAssemblyTrackType::CinematicShotTrack;
 		}
 		else
 		{
-			// This must be a new item from the asset list, so we need to make a new tree item for it
-			NewItem = MakeShared<FSchemaTreeItem>();
-			NewItem->Type = FSchemaTreeItem::EItemType::Asset;
+			NewTrack->TrackType = ESubAssemblyTrackType::SubsequenceTrack;
 		}
 
-		// If an item with the same name already exists in the drop location, do not handle the drop (the dragged item will be reset to its original location)
-		if (NewItem->Type == FSchemaTreeItem::EItemType::Asset)
+		for (UMovieSceneSection* Section : SubTrack->GetAllSections())
 		{
-			if (Algo::ContainsBy(InItem->ChildAssets, InItem->Path / Operation->ItemName, &FSchemaTreeItem::Path))
+			UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section);
+			if (!SubSection)
 			{
-				return FReply::Unhandled();
+				continue;
 			}
+
+			UMovieSceneSubAssemblySection* NewSection = CastChecked<UMovieSceneSubAssemblySection>(NewTrack->CreateNewSection());
+			NewSection->SectionType = ESubAssemblySectionType::Reference;
+			NewSection->SetRange(SubSection->GetRange());
+			NewSection->SetSequence(SubSection->GetSequence());
+			NewSection->Parameters = SubSection->Parameters;
+			NewTrack->AddSection(*NewSection);
 		}
-		else if (NewItem->Type == FSchemaTreeItem::EItemType::Folder)
+
+		// If the original SubTrack belonged to a folder, remove it and add the new SubAssemblyTrack to that folder instead. 
+		if (UMovieSceneFolder* OwningFolder = TracksInFolders.FindRef(SubTrack))
 		{
-			if (Algo::ContainsBy(InItem->ChildFolders, InItem->Path / Operation->ItemName, &FSchemaTreeItem::Path))
-			{
-				return FReply::Unhandled();
-			}
+			OwningFolder->RemoveChildTrack(SubTrack);
+			OwningFolder->AddChildTrack(NewTrack);
 		}
 
-		const FString ParentPath = InItem->Path;
-		NewItem->Path = ParentPath / Operation->ItemName;
-		NewItem->AssetTemplate = Operation->Template;
-
-		NewItem->Parent = InItem;
-
-		if (NewItem->Type == FSchemaTreeItem::EItemType::Asset)
-		{
-			InItem->ChildAssets.Add(NewItem);
-			InItem->ChildAssets.Sort(UE::CineAssemblyTools::Private::SortTreeItems);
-		}
-		else
-		{
-			InItem->ChildFolders.Add(NewItem);
-
-			SetChildrenPathRecursive(NewItem, NewItem->Path);
-			InItem->ChildFolders.Sort(UE::CineAssemblyTools::Private::SortTreeItems);
-		}
-
-		UpdateFolderList();
-		UpdateAssetList();
-
-		TreeView->SetItemExpansion(InItem, true);
-		TreeView->RequestTreeRefresh();
+		MovieScene->RemoveTrack(*SubTrack);
 	}
-
-	return FReply::Handled();
 }
 
-TSharedRef<FSchemaAssetDragDrop> FSchemaAssetDragDrop::New(const FSchemaAssetParameters& InParameters)
+void SCineAssemblySchemaWindow::ExtendSequencerToolbarBaseCommands(FToolBarBuilder& Builder)
 {
-	TSharedRef<FSchemaAssetDragDrop> DragDropOp = MakeShared<FSchemaAssetDragDrop>();
-	DragDropOp->ItemName = InParameters.Name;
-	DragDropOp->Template = InParameters.Template;
-	DragDropOp->MouseCursor = EMouseCursor::GrabHandClosed;
-	DragDropOp->Construct();
+	Builder.BeginStyleOverride("SequencerToolbar");
 
-	return DragDropOp;
+	Builder.AddToolBarButton(
+		FUIAction(FExecuteAction::CreateLambda([this]() 
+			{
+				FCineAssemblySequencerUtilities::CreateCamera(Sequencer.ToSharedRef());
+			})),
+		"CreateCamera",
+		FText::GetEmpty(),
+		LOCTEXT("CreateCameraTooltipText", "Create a new camera and set it as the current camera cut"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.CreateCamera"),
+		EUserInterfaceActionType::Button
+	);
+
+	Builder.AddSeparator();
+
+	Builder.EndStyleOverride();
 }
 
-TSharedPtr<SWidget> FSchemaAssetDragDrop::GetDefaultDecorator() const
+void SCineAssemblySchemaWindow::AddSequencerToolbarExtension(FToolBarBuilder& Builder)
 {
-	return SNew(SBorder)
-		.Padding(8.0f)
-		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+	constexpr bool bShouldHaveSeparator = false;
+	Builder.BeginSection("CineAssemblySchemaExtensions", bShouldHaveSeparator);
+	Builder.BeginStyleOverride("SequencerToolbar");
+
+	Builder.AddToolBarButton(
+		FUIAction(FExecuteAction::CreateSP(this, &SCineAssemblySchemaWindow::OnImportSequenceClicked)),
+		"ImportSequence",
+		FText::GetEmpty(),
+		LOCTEXT("ImportSequenceTooltipText", "Import an existing Level Sequence or Cine Assembly to use as a template"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import")
+	);
+	Builder.EndStyleOverride();
+
+	TSharedPtr<SWidget> DisplayRateWarningWidget = SNew(SBox)
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		.ToolTipText(LOCTEXT("DisplayRateWarning", "New Cine Assemblies will be initialized with the Active Production's display rate, not the display rate of this template."))
+		.Visibility(this, &SCineAssemblySchemaWindow::GetDisplayRateWarningVisibility)
 		[
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
-				[
-					SNew(SImage).Image(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Sequencer"))
-				]
-
-			+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock).Text(FText::FromString(ItemName))
-				]
+			SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("Icons.Warning"))
+				.ColorAndOpacity(FStyleColors::Warning)
 		];
+
+	Builder.AddWidget(DisplayRateWarningWidget.ToSharedRef());
+	Builder.EndSection();
 }
 
-void FSchemaAssetDragDrop::OnDragged(const class FDragDropEvent& DragDropEvent)
+EVisibility SCineAssemblySchemaWindow::GetDisplayRateWarningVisibility() const
 {
-	if (CursorDecoratorWindow.IsValid())
+	if (const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>())
 	{
-		CursorDecoratorWindow->MoveWindowTo(DragDropEvent.GetScreenSpacePosition() - (CursorDecoratorWindow->GetSizeInScreen() * FVector2f(0.0f, 0.5f)));
+		TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
+		if (ActiveProduction.IsSet() && SchemaToConfigure && SchemaToConfigure->TemplateSequence && SchemaToConfigure->TemplateSequence->MovieScene)
+		{
+			const FFrameRate TemplateDisplayRate = SchemaToConfigure->TemplateSequence->MovieScene->GetDisplayRate();
+			const FFrameRate ActiveProductionDisplayRate = ActiveProduction.GetValue().DefaultDisplayRate;
+
+			if (TemplateDisplayRate != ActiveProductionDisplayRate)
+			{
+				return EVisibility::Visible;
+			}
+		}
+	}
+
+	return EVisibility::Collapsed;
+}
+
+void SCineAssemblySchemaWindow::MuteTracks()
+{
+	UMovieScene* MovieScene = SchemaToConfigure->TemplateSequence ? SchemaToConfigure->TemplateSequence->GetMovieScene() : nullptr;
+	if (!MovieScene)
+	{
+		return;
+	}
+
+	for (UMovieSceneTrack* Track : MovieScene->GetTracks())
+	{
+		// Mute relevant track types to prevent their evaluation from affecting the world
+		if (Track->IsA<UMovieSceneCVarTrack>() || Track->IsA<UMovieSceneSubAssemblyTrack>())
+		{
+			Track->SetLocalEvalDisabled(true);
+		}
 	}
 }
 
-void FSchemaAssetDragDrop::OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent)
+void SCineAssemblySchemaWindow::OnImportSequenceClicked()
 {
-	if (!bDropWasHandled)
+	FOpenAssetDialogConfig OpenAssetConfig;
+	OpenAssetConfig.DialogTitleOverride = LOCTEXT("ImportSequenceDialogTitle", "Import Sequence");
+	OpenAssetConfig.bAllowMultipleSelection = false;
+	OpenAssetConfig.DefaultPath = TEXT("/Game");
+	OpenAssetConfig.AssetClassNames.Add(ULevelSequence::StaticClass()->GetClassPathName());
+	OpenAssetConfig.AssetClassNames.Add(UCineAssembly::StaticClass()->GetClassPathName());
+
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+	TArray<FAssetData> SelectedAssets = ContentBrowserModule.Get().CreateModalOpenAssetDialog(OpenAssetConfig);
+
+	if (SelectedAssets.IsEmpty())
 	{
-		OnDropNotHandled.ExecuteIfBound(ItemName);
+		return;
 	}
+
+	ULevelSequence* SourceSequence = Cast<ULevelSequence>(SelectedAssets[0].GetAsset());
+	if (!SourceSequence || !SourceSequence->GetMovieScene())
+	{
+		return;
+	}
+
+	const FText ConfirmMessage = LOCTEXT("ImportSequenceConfirmMessage", 
+		"Importing will overwrite the current template with the contents of the selected sequence's MovieScene. This action cannot be undone.\n\nDo you want to continue?");
+
+	if (FMessageDialog::Open(EAppMsgType::YesNo, ConfirmMessage) != EAppReturnType::Yes)
+	{
+		return;
+	}
+
+	// The import process will trigger a refresh of the Sequencer widget, but the Import button is part of the Sequencer Toolbar.
+	// Defer the import and the Sequencer refresh to the next tick so that Slate can properly release its widget path references.
+	GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateSP(this, &SCineAssemblySchemaWindow::ImportSequence, SourceSequence));
+}
+
+void SCineAssemblySchemaWindow::ImportSequence(ULevelSequence* SourceSequence)
+{
+	if (!SourceSequence || !SourceSequence->GetMovieScene() || !SchemaToConfigure)
+	{
+		return;
+	}
+
+	SchemaToConfigure->TemplateSequence->Modify();
+	SchemaToConfigure->TemplateSequence->InitializeFromTemplate(SourceSequence);
+	ValidateTemplateSequence();
+
+	// The MovieScene pointer of the focused sequence in the Sequencer widget changed as a result of the import.
+	// Close the current Sequencer, then recreate it so that the UI refreshes to show the freshly imported MovieScene contents. 
+	const int32 ActiveWidgetIndex = MenuTabSwitcher->GetActiveWidgetIndex();
+
+	MenuTabSwitcher->RemoveSlot(Sequencer->GetSequencerWidget());
+	Sequencer->Close();
+	Sequencer.Reset();
+
+	InitializeSequencer();
+
+	MenuTabSwitcher->AddSlot(ActiveWidgetIndex)
+	[
+		Sequencer->GetSequencerWidget()
+	];
+
+	MenuTabSwitcher->SetActiveWidgetIndex(ActiveWidgetIndex);
 }
 
 #undef LOCTEXT_NAMESPACE

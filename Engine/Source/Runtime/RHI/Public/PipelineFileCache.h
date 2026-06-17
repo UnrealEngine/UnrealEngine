@@ -8,6 +8,7 @@
 #include "Containers/StringView.h"
 #include "RHI.h"
 #include "RHIShaderBindingLayout.h"
+#include "PipelineStateCache.h"
 
 DECLARE_STATS_GROUP(TEXT("ShaderPipelineCache"),STATGROUP_PipelineStateCache, STATCAT_Advanced);
 
@@ -16,6 +17,8 @@ DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(TEXT("Total Compute Pipeline State Count")
 DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(TEXT("Total RayTracing Pipeline State Count"), STAT_TotalRayTracingPipelineStateCount, STATGROUP_PipelineStateCache, RHI_API);
 
 #define PIPELINE_CACHE_DEFAULT_ENABLED (!WITH_EDITOR)
+
+enum class EPSOPrecacheResult;
 
 /**
  * PSO_COOKONLY_DATA
@@ -87,9 +90,7 @@ struct FPipelineStateStats
 	{
 	}
 	
-	~FPipelineStateStats()
-	{
-	}
+	~FPipelineStateStats() = default;
 
 	RHI_API static void UpdateStats(FPipelineStateStats* Stats);
 	
@@ -108,7 +109,7 @@ struct FPipelineCacheFileFormatPSO
 
 	struct ComputeDescriptor
 	{
-		FSHAHash ComputeShader;
+		FShaderHash ComputeShader;
 
 		RHI_API FString ToString() const;
 		void AddToReadableString(TReadableStringBuilder& OutBuilder) const;
@@ -117,11 +118,11 @@ struct FPipelineCacheFileFormatPSO
 	};
 	struct GraphicsDescriptor
 	{
-		FSHAHash VertexShader;
-		FSHAHash FragmentShader;
-		FSHAHash GeometryShader;
-		FSHAHash MeshShader;
-		FSHAHash AmplificationShader;
+		FShaderHash VertexShader;
+		FShaderHash FragmentShader;
+		FShaderHash GeometryShader;
+		FShaderHash MeshShader;
+		FShaderHash AmplificationShader;
 
 		FVertexDeclarationElementList VertexDescriptor;
 		FBlendStateInitializerRHI BlendState;
@@ -177,7 +178,7 @@ struct FPipelineCacheFileFormatPSO
 	};
 	struct FPipelineFileCacheRayTracingDesc
 	{
-		FSHAHash ShaderHash;
+		FShaderHash ShaderHash;
 		uint32 DeprecatedMaxPayloadSizeInBytes = 0;
 		EShaderFrequency Frequency = SF_RayGen;
 		FRHIShaderBindingLayout ShaderBindingLayout;
@@ -213,6 +214,7 @@ struct FPipelineCacheFileFormatPSO
 	ComputeDescriptor ComputeDesc;
 	GraphicsDescriptor GraphicsDesc;
 	FPipelineFileCacheRayTracingDesc RayTracingDesc;
+	EPSOPrecacheResult PSOPrecacheResult = EPSOPrecacheResult::Unknown;
 
 #if PSO_COOKONLY_DATA
 	uint64 UsageMask;
@@ -230,8 +232,8 @@ struct FPipelineCacheFileFormatPSO
 	friend RHI_API uint32 GetTypeHash(const FPipelineCacheFileFormatPSO &Key);
 	friend RHI_API FArchive& operator<<( FArchive& Ar, FPipelineCacheFileFormatPSO& Info );
 	
-	static bool Init(FPipelineCacheFileFormatPSO& PSO, FRHIComputeShader const* Init);
-	static bool Init(FPipelineCacheFileFormatPSO& PSO, FGraphicsPipelineStateInitializer const& Init);
+	static bool Init(FPipelineCacheFileFormatPSO& PSO, FComputePipelineStateInitializer const& Init, EPSOPrecacheResult PSOPrecacheResult);
+	static bool Init(FPipelineCacheFileFormatPSO& PSO, FGraphicsPipelineStateInitializer const& Init, EPSOPrecacheResult PSOPrecacheResult);
 	static bool Init(FPipelineCacheFileFormatPSO & PSO, FPipelineFileCacheRayTracingDesc const& Desc);
 
 	RHI_API static void SortVertexElements(FVertexDeclarationElementList& VertexElements);
@@ -280,7 +282,7 @@ struct FPipelineCacheFileFormatPSORead
 
 struct FPipelineCachePSOHeader
 {
-	TSet<FSHAHash> Shaders;
+	TSet<FShaderHash> Shaders;
 	uint32 Hash;
 };
 
@@ -348,16 +350,13 @@ public:
 
 	RHI_API static void CloseUserPipelineFileCache();
 
-	RHI_API static void CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPipelineStateInitializer const& Initializer, bool bWasPSOPrecached, FPipelineStateStats** OutStats = nullptr);
-	RHI_API static void CacheComputePSO(uint32 RunTimeHash, FRHIComputeShader const* Initializer, bool bWasPSOPrecached, FPipelineStateStats** OutStats = nullptr);
+	RHI_API static void CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPipelineStateInitializer const& Initializer, EPSOPrecacheResult PSOPrecacheResult, FPipelineStateStats** OutStats = nullptr);
+	RHI_API static void CacheComputePSO(uint32 RunTimeHash, FComputePipelineStateInitializer const& Initializer, EPSOPrecacheResult PSOPrecacheResult, FPipelineStateStats** OutStats = nullptr);
 	RHI_API static void CacheRayTracingPSO(const FRayTracingPipelineStateInitializer& Initializer, ERayTracingPipelineCacheFlags Flags);
 
 	// true if the named PSOFC is currently open.
 	RHI_API static bool HasPipelineFileCache(const FString& PSOCacheKey);
 
-	UE_DEPRECATED(5.6, "Do not call this function, please instead use the OutStats parameter in CacheGraphicsPSO/CacheComputePSO")
-	RHI_API static FPipelineStateStats* RegisterPSOStats(uint32 RunTimeHash);
-	
 	/*
 	 * This PSO has failed compile and is invalid - this cache should not return this invalid PSO from subsequent calls for PreCompile requests.
 	 * Note: Not implementated for Compute that has no flag to say it came from this cache - don't want to consume failures that didn't propagate from this cache.
@@ -418,8 +417,8 @@ private:
 	static bool IsBSSEquivalentPSOEntryCached(FPipelineCacheFileFormatPSO const& NewEntry);
 	static bool IsPSOEntryCached(FPipelineCacheFileFormatPSO const& NewEntry, FPSOUsageData* EntryData = nullptr);
 
-	static void LogNewGraphicsPSOToConsoleAndCSV(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, bool bWasPSOPrecached);
-	static void LogNewComputePSOToConsoleAndCSV(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, bool bWasPSOPrecached);
+	static void LogNewGraphicsPSOToConsoleAndCSV(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, EPSOPrecacheResult PSOPrecacheResult);
+	static void LogNewComputePSOToConsoleAndCSV(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, EPSOPrecacheResult PSOPrecacheResult);
 	static void LogNewRaytracingPSOToConsole(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, bool bIsNonBlockingPSO);
 
 	static FPipelineStateStats* RegisterPSOStatsInternal(class FRWScopeLock& Lock, uint32 RunTimeHash);
@@ -445,9 +444,8 @@ private:
 	static TMap<uint32, FPSOUsageData> RunTimeToPSOUsage;		// Fast check structure - Not saved (External state cache runtime hash to seen usage data)
 	static TMap<uint32, FPSOUsageData> NewPSOUsage;				// For mask or engine updates - Merged + Saved (Our internal PSO hash to latest usage data) - temp working scratch, only holds updates since last "save" so is not the authority on state
 	static TMap<uint32, FPipelineStateStats*> Stats;
-	static TSet<FPipelineCacheFileFormatPSO> NewPSOs;
+	static TMap<uint32, FPipelineCacheFileFormatPSO> NewPSOs;
 	static TMpscQueue<FPipelineCacheFileFormatPSO> NewPSOsToReport; // New PSOs that will be broadcast via a delegate (if bound). Cleared when the delegate is broadcast.
- 	static TSet<uint32> NewPSOHashes;
 	static uint32 NumNewPSOs;
 	static PSOOrder RequestedOrder;
 	static bool FileCacheEnabled;

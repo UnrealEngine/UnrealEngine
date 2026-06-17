@@ -65,6 +65,7 @@ void FSoundModulationParameterSettingsLayoutCustomization::CustomizeChildren(TSh
 	TSharedRef<IPropertyHandle> NormalizedValueHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FSoundModulationParameterSettings, ValueNormalized)).ToSharedRef();
 	TSharedRef<IPropertyHandle> UnitValueHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FSoundModulationParameterSettings, ValueUnit)).ToSharedRef();
 	TSharedRef<IPropertyHandle> UnitDisplayNameHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FSoundModulationParameterSettings, UnitDisplayName)).ToSharedRef();
+	TSharedRef<IPropertyHandle> ClampToNormalizedHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FSoundModulationParameterSettings, bClampToNormalizedRange)).ToSharedRef();
 
 	// Default Value Row (Unit)
 	USoundModulationParameter* Parameter = ModParamSettingsUtils::GetStructParameter(StructPropertyHandle);
@@ -166,8 +167,18 @@ void FSoundModulationParameterSettingsLayoutCustomization::CustomizeChildren(TSh
 			[
 				NormalizedValueHandle->CreatePropertyValueWidget()
 			];
-	}
+	}	
 
+	TAttribute<bool> EditCondition = TAttribute<bool>::Create([Parameter]()
+	{
+		if (Parameter)
+		{
+			return Parameter->Settings.bShowClampOption;
+		}
+		return false;
+	});
+	
 	ChildBuilder.AddProperty(UnitDisplayNameHandle);
+	ChildBuilder.AddProperty(ClampToNormalizedHandle).EditCondition(EditCondition, nullptr);
 }
 #undef LOCTEXT_NAMESPACE // SoundModulationFloat

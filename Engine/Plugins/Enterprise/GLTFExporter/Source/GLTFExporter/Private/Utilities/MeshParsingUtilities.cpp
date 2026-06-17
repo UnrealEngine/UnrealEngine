@@ -78,18 +78,6 @@ namespace UE::MeshParser
 		return !(Indices.Num() && Positions.Num());
 	}
 
-	void FMeshPrimitiveDescription::EmptyContainers()
-	{
-		Indices.Empty();
-		Positions.Empty();
-		VertexColors.Empty();
-		Normals.Empty();
-		Tangents.Empty();
-		UVs.Empty();
-		JointInfluences.Empty();
-		JointWeights.Empty();
-	}
-
 	//Except for Joint related containers
 	void FMeshPrimitiveDescription::PrepareContainers(const int32& IndexCount, const int32& AttributesCount, const int32& UVCount, bool bPrepareVertexColors, const int32& TargetCount)
 	{
@@ -103,9 +91,11 @@ namespace UE::MeshParser
 		{
 			UVs[UVIndex].SetNumZeroed(AttributesCount);
 		}
+
+		Targets.SetNum(TargetCount);
 		for (size_t TargetCounter = 0; TargetCounter < TargetCount; TargetCounter++)
 		{
-			FPrimitiveTargetDescription& TargetDescription = Targets.AddDefaulted_GetRef();
+			FPrimitiveTargetDescription& TargetDescription = Targets[TargetCounter];
 			TargetDescription.Positions.SetNumZeroed(AttributesCount);
 			TargetDescription.Normals.SetNumZeroed(AttributesCount);
 		}
@@ -237,19 +227,20 @@ namespace UE::MeshParser
 				continue;
 			}
 
-			MeshPrimitiveDescription.MaterialIndex = GetMaterialIndex(PolygonGroupID);
-
 			//VertexIDs of the TriangleIDs can be part of a bigger/unified container
 			//For exporting purposes we want to have the Primitives to have their own containers for Attributes+Indices.
 			//Which means we have still remap the Vertices to their own containers per Primitives.
 
 			if (!ParseVertexBased(TriangleIDs, MeshPrimitiveDescription, ExportConfigs))
 			{
-				//Emtpy all attribute storages in case the ParseVertexBased already started filling them:
-				MeshPrimitiveDescription.EmptyContainers();
+				//To Emtpy all attribute storages we re-initialize the FMeshPrimitiveDescription.
+				MeshPrimitiveDescription = FMeshPrimitiveDescription();
 
 				ParseVertexInstanceBased(TriangleIDs, MeshPrimitiveDescription, ExportConfigs);
 			}
+
+			//Material Index has to be set here as MeshPrimitiveDescription can be re-initialized if ParseVertexBased fails.
+			MeshPrimitiveDescription.MaterialIndex = GetMaterialIndex(PolygonGroupID);
 
 			if (MeshPrimitiveDescription.Tangents.Num() > 0 && DoesBufferHasZeroVector(MeshPrimitiveDescription.Tangents))
 			{
@@ -743,5 +734,61 @@ namespace UE::MeshParser
 	template struct FMeshDescriptionParser<FStaticMaterial>;
 	template struct FMeshDescriptionParser<FSkeletalMaterial>;
 }
+
+template <class T>
+int32 UE::MeshParser::Private::GetNumberOfValidPolygons(const T* Mesh/*either UStaticMesh or USkeletalMesh*/, const int32 LODIndex)
+{
+	if (!Mesh)
+	{
+		return 0;
+	}
+
+	FMeshDescription* MeshDescription = nullptr;
+	if constexpr (std::is_same_v<T, UStaticMesh>)
+	{
+		MeshDescription = Mesh->GetMeshDescription(LODIndex);
+	}
+	else if constexpr (std::is_same_v<T, USkeletalMesh>)
+	{
+		if (Mesh->GetNumSourceModels() <= LODIndex || !Mesh->IsSourceModelValid(LODIndex))
+		{
+			return 0;
+		}
+		const FSkeletalMeshSourceModel& MeshSourceModel = Mesh->GetSourceModel(LODIndex);
+		MeshDescription = MeshSourceModel.GetMeshDescription();
+	}
+	else
+	{
+		ensure(false);
+		return 0;
+	}
+
+	if (!MeshDescription)
+	{
+		return 0;
+	}
+
+	int PolygonCounter = 0;
+
+	//Iterate through all PolygonsGroups:
+	for (const FPolygonGroupID& PolygonGroupID : MeshDescription->PolygonGroups().GetElementIDs())
+	{
+		//Acquire the TriangleIDs for the current PolygonGroup:
+		const TArrayView<const FTriangleID>& TriangleIDs = MeshDescription->GetPolygonGroupTriangles(PolygonGroupID);
+
+		if (TriangleIDs.Num() == 0)
+		{
+			//Do not export empty primitives.
+			continue;
+		}
+
+		PolygonCounter++;
+	}
+
+	return PolygonCounter;
+}
+
+template int32 UE::MeshParser::Private::GetNumberOfValidPolygons<UStaticMesh>(const UStaticMesh*, const int32 LODIndex);
+template int32 UE::MeshParser::Private::GetNumberOfValidPolygons<USkeletalMesh>(const USkeletalMesh*, const int32 LODIndex);
 
 #endif

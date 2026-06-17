@@ -40,8 +40,9 @@ FGameplayTagContainer IGameplayTagAssetInterface::BP_GetOwnedGameplayTags() cons
 	// we can redirect this member function to the non-member function in the future once we allow the CoreRedirect
 	// of the 'self' pin.
 	TScriptInterface<IGameplayTagAssetInterface> GameplayTagAssetInterface;
-	GameplayTagAssetInterface.SetObject(_getUObject());
-	GameplayTagAssetInterface.SetInterface(const_cast<IGameplayTagAssetInterface*>(this));
+	IGameplayTagAssetInterface* NonConstThis = const_cast<IGameplayTagAssetInterface*>(this);
+	GameplayTagAssetInterface.SetObject(Cast<UObject>(NonConstThis));
+	GameplayTagAssetInterface.SetInterface(NonConstThis);
 
 	return UBlueprintGameplayTagLibrary::GetOwnedGameplayTags(GameplayTagAssetInterface);
 }

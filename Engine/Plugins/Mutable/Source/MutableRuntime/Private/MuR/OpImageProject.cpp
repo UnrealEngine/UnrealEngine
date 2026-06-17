@@ -11,7 +11,6 @@
 #include "MuR/MutableTrace.h"
 #include "MuR/OpMeshClipWithMesh.h"
 #include "MuR/Parameters.h"
-#include "MuR/ParametersPrivate.h"
 #include "MuR/Ptr.h"
 #include "MuR/Raster.h"
 
@@ -212,8 +211,8 @@ namespace Private
 
 			if constexpr (EnumHasAnyFlags(Features, EPixelProcessorFeatures::ProjectionPlanar))
 			{
-				const float FadeStartCos = FMath::Cos(FadeStart);
-				Context.FadeEndCos = FMath::Cos(FadeEnd);
+				const float FadeStartCos = FMath::Max(0.0f, FMath::Cos(FadeStart));
+				Context.FadeEndCos = FMath::Max(0.0f, FMath::Cos(FadeEnd));
 
 				const float FadeCosRangeSafeDiv =
 					FMath::IsNearlyZero(FadeStartCos - Context.FadeEndCos, UE_KINDA_SMALL_NUMBER)
@@ -290,7 +289,7 @@ namespace Private
 				if (Factor > UE_SMALL_NUMBER)
 				{
 					MaskFactor = ((MaskFactor > 0.0f) && Context.MaskData)
-							? static_cast<float>(Context.MaskData[(BufferPos - Context.TargetData) / PIXEL_SIZE]) //-V609
+							? static_cast<float>(Context.MaskData[(BufferPos - Context.TargetData) / PIXEL_SIZE])
 							: MaskFactor;
 					Factor = (Factor * MaskFactor) * (1.0f/255.0f);
 				}
@@ -489,7 +488,7 @@ namespace Private
 				if (Factor > 0)
 				{
 					MaskFactor = ((MaskFactor > 0) && Context.MaskData) 
-							? Context.MaskData[(BufferPos - Context.TargetData) / PIXEL_SIZE]  //-V609
+							? Context.MaskData[(BufferPos - Context.TargetData) / PIXEL_SIZE]
 							: MaskFactor;
 					Factor = (Factor * MaskFactor) / 255;
 				}
@@ -3055,6 +3054,7 @@ void MeshProject(FMesh* Result, const FMesh* pMesh, const FProjector& projector,
 	if (bOutSuccess)
 	{
 		Result->Surfaces.Empty();
+		Result->ClothSections.Empty();
 		Result->EnsureSurfaceData();
 		Result->ResetStaticFormatFlags();
 	}

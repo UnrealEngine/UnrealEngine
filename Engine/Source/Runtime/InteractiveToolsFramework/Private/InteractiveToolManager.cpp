@@ -304,11 +304,12 @@ void UInteractiveToolManager::DeactivateToolInternal(EToolSide Side, EToolShutdo
 
 		bInToolShutdown = true;
 
-		InputRouter->ForceTerminateSource(ActiveLeftTool);
-
+		// Note that the deregister is done because a tool that generates a modal window during Shutdown
+		// could otherwise re-trigger input recapture, since modals continue pumping input messages.
+		InputRouter->DeregisterSource(ActiveLeftTool);
+		
 		ActiveLeftTool->Shutdown(ShutdownType);
 
-		InputRouter->DeregisterSource(ActiveLeftTool);
 
 		UInteractiveTool* DoneTool = ActiveLeftTool;
 		ActiveLeftTool = nullptr;
@@ -460,7 +461,10 @@ void UInteractiveToolManager::EndUndoTransaction()
 	TransactionsAPI->EndUndoTransaction();
 }
 
-
+void UInteractiveToolManager::CancelUndoTransaction()
+{
+	TransactionsAPI->CancelUndoTransaction();
+}
 
 void UInteractiveToolManager::EmitObjectChange(UObject* TargetObject, TUniquePtr<FToolCommandChange> Change, const FText& Description)
 {
@@ -503,19 +507,19 @@ bool UInteractiveToolManager::PostActiveToolShutdownRequest(UInteractiveTool* To
 		{
 			if ( UnexpectedShutdownMessage.IsEmpty() )
 			{
-				FString ToolName = (Tool != nullptr) ? Tool->GetToolInfo().ToolDisplayName.ToString() : FString(TEXT("(Null Tool)"));
+				FString ToolName = (Tool != nullptr) ? Tool->GetToolInfo().ToolDisplayName.ToString() : FString("(Null Tool)");
 				if ( bInToolSetup )
 				{
-					UE_LOG(LogTemp, Error, TEXT("[InteractiveToolManager] Tool %s Could not be Initialized"), *ToolName);
+					UE_LOGF(LogTemp, Error, "[InteractiveToolManager] Tool %ls Could not be Initialized", *ToolName);
 				}
 				else
 				{
-					UE_LOG(LogTemp, Error, TEXT("[InteractiveToolManager] Tool %s was Shut Down Automatically, no message provided"), *ToolName);
+					UE_LOGF(LogTemp, Error, "[InteractiveToolManager] Tool %ls was Shut Down Automatically, no message provided", *ToolName);
 				}
 			}
 			else
 			{
-				UE_LOG(LogTemp, Error, TEXT("[InteractiveToolManager] %s"), *UnexpectedShutdownMessage.ToString());
+				UE_LOGF(LogTemp, Error, "[InteractiveToolManager] %ls", *UnexpectedShutdownMessage.ToString());
 			}
 		}
 		else
@@ -580,7 +584,7 @@ bool FBeginToolChange::HasExpired( UObject* Object ) const
 
 FString FBeginToolChange::ToString() const
 {
-	return FString(TEXT("Begin Tool"));
+	return FString("Begin Tool");
 }
 
 
@@ -629,7 +633,7 @@ bool FActivateToolChange::HasExpired(UObject* Object) const
 
 FString FActivateToolChange::ToString() const
 {
-	return FString(TEXT("Change Tool"));
+	return FString("Change Tool");
 }
 
 

@@ -384,6 +384,7 @@ public:
 
 	struct
 	{
+		FMovieSceneEntitySystemLinkerEvent          PreFlush;
 		FMovieSceneEntitySystemLinkerPostSpawnEvent PostSpawnEvent;
 		FMovieSceneEntitySystemLinkerEvent          TagGarbage;
 		FMovieSceneEntitySystemLinkerEvent          CleanTaggedGarbage;

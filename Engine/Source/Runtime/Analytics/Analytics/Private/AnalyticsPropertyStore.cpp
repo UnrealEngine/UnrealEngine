@@ -798,9 +798,6 @@ IAnalyticsPropertyStore::EStatusCode FAnalyticsPropertyStore::GetStringValueInte
 			Passthru.Get()[CharCountWithNull - 1] = '\0';
 			Passthru.Apply();
 
-			// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-			StringConv::InlineCombineSurrogates(OutValue);
-
 			return EStatusCode::Success;
 		}
 		return EStatusCode::BadType;

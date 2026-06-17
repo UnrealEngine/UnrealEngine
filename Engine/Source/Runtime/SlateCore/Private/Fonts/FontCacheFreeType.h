@@ -13,11 +13,6 @@
 #endif // WITH_FREETYPE
 
 
-#ifndef WITH_FREETYPE_V210
-	#define WITH_FREETYPE_V210	0
-#endif // WITH_FREETYPE_V210
-
-
 #if PLATFORM_COMPILER_HAS_GENERIC_KEYWORD
 	#define generic __identifier(generic)
 #endif	//PLATFORM_COMPILER_HAS_GENERIC_KEYWORD
@@ -29,9 +24,7 @@
 
 	// FreeType style include
 	#include FT_FREETYPE_H
-#if WITH_FREETYPE_V210
 	#include FT_DRIVER_H
-#endif	// WITH_FREETYPE_V210
 	#include FT_GLYPH_H
 	#include FT_MODULE_H
 	#include FT_BITMAP_H

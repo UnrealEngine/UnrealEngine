@@ -33,6 +33,11 @@ bool FChaosStanceModifier::HasGameplayTag(FGameplayTag TagToFind, bool bExactMat
 	return TagToFind.MatchesTag(Mover_IsCrouching);
 }
 
+void FChaosStanceModifier::GetGameplayTags(FGameplayTagContainer& InOutTags) const
+{
+	InOutTags.AddTag(Mover_IsCrouching);
+}
+
 const Chaos::FCapsule* FChaosStanceModifier::GetCapsule(Chaos::FPBDRigidParticleHandle* ParticleHandle) const
 {
 	const Chaos::FCapsule* FoundCapsule = nullptr;
@@ -62,72 +67,71 @@ const Chaos::FCapsule* FChaosStanceModifier::GetCapsule(Chaos::FPBDRigidParticle
 
 void FChaosStanceModifier::UpdateStance(const FMovementModifierParams_Async& AsyncParams, EStanceMode NewStance)
 {
-	if (NewStance == ActiveStance)
-	{
-		UE_LOG(LogChaosMover, Verbose, TEXT("Skipping stance change - not required"));
-		return;
-	}
-
 	if (!AsyncParams.IsValid())
 	{
 		return;
 	}
 
-	UChaosMoverSimulation* Sim = Cast<UChaosMoverSimulation>(AsyncParams.Simulation);
-	if (!Sim)
+	UChaosMoverSimulation* Simulation = Cast<UChaosMoverSimulation>(AsyncParams.Simulation);
+	if (!Simulation)
 	{
 		return;
 	}
 
 	FName ModeName = CurrentModeName.IsNone() ? AsyncParams.SyncState->MovementMode : CurrentModeName;
-	IChaosCharacterMovementModeInterface* CharacterMode = Cast<IChaosCharacterMovementModeInterface>(Sim->FindMovementModeByName_Mutable(ModeName));
+	IChaosCharacterMovementModeInterface* CharacterMode = Cast<IChaosCharacterMovementModeInterface>(Simulation->FindMovementModeByName_Mutable(ModeName));
 	if (!CharacterMode)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosStanceModifier only works with character modes"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosStanceModifier only works with character modes");
 		return;
 	}
 
-	const FChaosMoverSimulationDefaultInputs* SimInputs = Sim->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
+	const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!SimInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosStanceModifier requires FCharacterDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosStanceModifier requires FCharacterDefaultInputs");
 		return;
 	}
 
-	Chaos::FPhysicsSolver* Solver = nullptr;
-	if (SimInputs->World)
-	{
-		if (FPhysScene* Scene = SimInputs->World->GetPhysicsScene())
-		{
-			Solver = Scene->GetSolver();
-		}
-	}
-
+	FPhysScene* Scene = SimInputs->World ? SimInputs->World->GetPhysicsScene() : nullptr;
+	Chaos::FPhysicsSolver* Solver = Scene ? Scene->GetSolver() : nullptr;
 	if (!Solver)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosStanceModifier requires FPhysicsSolver"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosStanceModifier requires FPhysicsSolver");
 		return;
+	}
+
+	if (NewStance == ActiveStance)
+	{
+		// NewStance == ActiveStance can happen on the first resim frame after a rollback.
+		// This happens if we rollback to a frame where the modifier was active and already
+		// active on previous frames. In that case, ActiveStance was deserialized from the restored
+		// sync state and already reflects the rollback frame's stance before OnStart_Async runs. 
+		// We must still re-apply the capsule for physics correctness, so we fall through on that frame only.
+		// On any other frame (non-resim, or subsequent resim frames) this is a genuine no-op; skip it.
+		if (!AsyncParams.TimeStep->bIsResimulating || !AsyncParams.TimeStep->bIsFirstResimFrame)
+		{
+			UE_LOGF(LogChaosMover, Verbose, "Skipping stance change - not required");
+			return;
+		}
 	}
 
 	Chaos::FWritePhysicsObjectInterface_Internal WriteInterface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
 	Chaos::FPBDRigidParticleHandle* ParticleHandle = WriteInterface.GetRigidParticle(SimInputs->PhysicsObject);
-
 	if (!ParticleHandle)
 	{
 		return;
 	}
 
 	const Chaos::FCapsule* Capsule = GetCapsule(ParticleHandle);
-
 	if (!Capsule)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No capsule shape found in ChaosStanceModifier"));
+		UE_LOGF(LogChaosMover, Warning, "No capsule shape found in ChaosStanceModifier");
 		return;
 	}
 
 	// Invalidate the particle as we are about to change the collision geometry so need to clear contacts etc.
 	Solver->GetEvolution()->InvalidateParticle(ParticleHandle);
-
 
 	// Scale the capsule
 	float NewHalfHeight, NewRadius, NewGroundClearance;
@@ -176,26 +180,13 @@ void FChaosStanceModifier::UpdateStance(const FMovementModifierParams_Async& Asy
 	};
 
 	// Fire simulation event
-	Sim->AddEvent(MakeShared<FStanceModifiedEventData>(AsyncParams.TimeStep->BaseSimTimeMs, OldStance, ActiveStance, SetGeometryGTCallback));
+	Simulation->AddEvent(MakeShared<FStanceModifiedEventData>(*AsyncParams.TimeStep, OldStance, ActiveStance, SetGeometryGTCallback));
 }
 
 void FChaosStanceModifier::OnStart_Async(const FMovementModifierParams_Async& AsyncParams)
 {
 	UpdateStance(AsyncParams, EStanceMode::Crouch);
 	
-	// Propagate crouch state to GT if it's triggered on the PT (rollback or resim)
-	// TODO @Harsha this is not necessary if bWantsToCrouch is non-sticky, stale bWantsToCrouch will not matter then
-	if (UChaosMoverSimulation* Sim = Cast<UChaosMoverSimulation>(AsyncParams.Simulation))
-	{
-		auto EnableWantsToCrouch = [] (const FMoverSimulationEventData& Data, const FMoverSimEventGameThreadContext& GTContext) {
-			if (UCharacterMoverComponent* CharMoverComp = Cast<UCharacterMoverComponent>(GTContext.MoverComp))
-			{
-				CharMoverComp->Crouch();
-			}
-		};
-		Sim->AddEvent(MakeShared<FStanceModifierModeChangedEventData>(AsyncParams.TimeStep->BaseSimTimeMs, CurrentModeName, AsyncParams.SyncState->MovementMode, EnableWantsToCrouch));
-	}
-
 	// Set the current mode - this is used to check if the mode changes
 	CurrentModeName = AsyncParams.SyncState->MovementMode;
 }
@@ -204,19 +195,6 @@ void FChaosStanceModifier::OnEnd_Async(const FMovementModifierParams_Async& Asyn
 {
 	UpdateStance(AsyncParams, EStanceMode::Invalid);
 	
-	// Propagate uncrouch state to GT if it's triggered on the PT (rollback, resim or uncrouching on mode change)
-	// TODO @Harsha this is not necessary if bWantsToCrouch is non-sticky, stale bWantsToCrouch will not matter then
-	if (UChaosMoverSimulation* Sim = Cast<UChaosMoverSimulation>(AsyncParams.Simulation))
-	{
-		auto DisableWantsToCrouch = [](const FMoverSimulationEventData& Data, const FMoverSimEventGameThreadContext& GTContext) {
-			if (UCharacterMoverComponent* CharMoverComp = Cast<UCharacterMoverComponent>(GTContext.MoverComp))
-			{
-				CharMoverComp->UnCrouch();
-			}
-		};
-		Sim->AddEvent(MakeShared<FStanceModifierModeChangedEventData>(AsyncParams.TimeStep->BaseSimTimeMs, CurrentModeName, AsyncParams.SyncState->MovementMode, DisableWantsToCrouch));
-	}
-
 	CurrentModeName = NAME_None;
 }
 
@@ -261,6 +239,7 @@ void FChaosStanceModifier::NetSerialize(FArchive& Ar)
 	Ar << DefaultCapsuleGroundClearance;
 	Ar << AccelerationOverride;
 	Ar << MaxSpeedOverride;
+	Ar << CurrentModeName;
 }
 
 UScriptStruct* FChaosStanceModifier::GetScriptStruct() const

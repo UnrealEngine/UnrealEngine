@@ -51,7 +51,6 @@ class UMaterialExpressionRuntimeVirtualTextureSampleParameter : public UMaterial
 		OutMeta.ExpressionGuid = ExpressionGUID;
 		OutMeta.Group = Group;
 		OutMeta.SortPriority = SortPriority;
-		OutMeta.AssetPath = GetAssetPathName();
 		return true;
 	}
 	virtual bool SetParameterValue(const FName& Name, const FMaterialParameterMetadata& Meta, EMaterialExpressionSetParameterValueFlags Flags) override

@@ -63,9 +63,7 @@ namespace EpicGames.Perforce
 		{
 			string perforceFileName = GetExecutable();
 
-			List<string> fullArguments = new List<string>();
-			fullArguments.Add("-G");
-			fullArguments.AddRange(globalOptions);
+			List<string> fullArguments = ["-G", .. globalOptions];
 			if (fileArguments != null)
 			{
 				_tempFileName = Path.GetTempFileName();
@@ -96,11 +94,11 @@ namespace EpicGames.Perforce
 			string perforceFileName = "p4.exe";
 			if (!OperatingSystem.IsWindows())
 			{
-				string[] p4Paths = {
+				string[] p4Paths = [
 					"/usr/bin/p4", // Default path
 					"/opt/homebrew/bin/p4", // Apple Silicon Homebrew Path
 					"/usr/local/bin/p4", // Apple Intel Homebrew Path
-					"/home/linuxbrew/.linuxbrew/bin/p4" }; // Linux Homebrew path
+					"/home/linuxbrew/.linuxbrew/bin/p4" ]; // Linux Homebrew path
 				foreach (string path in p4Paths)
 				{
 					if (File.Exists(path))
@@ -108,6 +106,10 @@ namespace EpicGames.Perforce
 						perforceFileName = path;
 						break;
 					}
+				}
+				if (perforceFileName == "p4.exe")
+				{
+					perforceFileName = "p4"; // Fall back to PATH lookup
 				}
 			}
 			return perforceFileName;
@@ -189,7 +191,7 @@ namespace EpicGames.Perforce
 		/// <returns>Exit code and output from the process</returns>
 		public async Task<Tuple<bool, string>> TryReadToEndAsync(CancellationToken cancellationToken)
 		{
-			using MemoryStream stream = new MemoryStream();
+			using MemoryStream stream = new();
 
 			while (await ReadAsync(cancellationToken))
 			{

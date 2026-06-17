@@ -882,13 +882,6 @@ public:
 #define VER_MIN_SCRIPTVM_LICENSEEUE4							(VER_LIC_NONE)
 
 // Version access.
-
-UE_DEPRECATED(5.0, "Use GPackageFileUEVersion instead. See the @FPackageFileVersion documentation for further details")
-extern const CORE_API int32					GPackageFileUE4Version;				// Unreal4 Version Number.
-
-UE_DEPRECATED(5.0, "Use GPackageFileLicenseeUEVersion instead")
-extern const CORE_API int32					GPackageFileLicenseeUE4Version;		// Licensee Version Number.
-
 extern const CORE_API FPackageFileVersion	GPackageFileUEVersion;				// Unreal Version Number.
 extern const CORE_API FPackageFileVersion	GOldestLoadablePackageFileUEVersion;// The oldest Unreal Version number that we can load.
 extern const CORE_API int32					GPackageFileLicenseeUEVersion;		// Licensee Version Number.

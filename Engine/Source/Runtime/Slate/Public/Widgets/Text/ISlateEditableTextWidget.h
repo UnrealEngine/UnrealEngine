@@ -201,6 +201,9 @@ private:
 class ISlateEditableTextWidget
 {
 public:
+	/** Is the widget construction completed (did we called and returned from the Construct() function) */
+	virtual bool IsWidgetConstructed() const = 0;
+
 	/** Is the text currently read-only? */
 	virtual bool IsTextReadOnly() const = 0;
 

@@ -31,7 +31,7 @@ bool UGroundTruthData::CanModify() const
 
 UObject* UGroundTruthData::LoadObject()
 {
-	UE_LOG(GroundTruthLog, Log, TEXT("Loaded Ground Truth, '%s'."), *GetPathName());
+	UE_LOGF(GroundTruthLog, Log, "Loaded Ground Truth, '%ls'.", *GetPathName());
 	
 	return ObjectData;
 }
@@ -46,19 +46,19 @@ void UGroundTruthData::SaveObject(UObject* GroundTruth)
 #if WITH_EDITOR
 	if (!CanModify())
 	{
-		UE_LOG(GroundTruthLog, Warning, TEXT("Ground Truth, '%s' already set, unable to save changes.  Open and use bResetGroundTruth to reset the ground truth."), *GroundTruthPackageName);
+		UE_LOGF(GroundTruthLog, Warning, "Ground Truth, '%ls' already set, unable to save changes.  Open and use bResetGroundTruth to reset the ground truth.", *GroundTruthPackageName);
 		return;
 	}
 
 	if (GroundTruth == nullptr)
 	{
-		UE_LOG(GroundTruthLog, Error, TEXT("Ground Truth, '%s' can not store a null object."), *GroundTruthPackageName);
+		UE_LOGF(GroundTruthLog, Error, "Ground Truth, '%ls' can not store a null object.", *GroundTruthPackageName);
 		return;
 	}
 
 	if (GIsBuildMachine)
 	{
-		UE_LOG(GroundTruthLog, Error, TEXT("Ground Truth, '%s' can not be modified on the build machine."), *GroundTruthPackageName);
+		UE_LOGF(GroundTruthLog, Error, "Ground Truth, '%ls' can not be modified on the build machine.", *GroundTruthPackageName);
 		return;
 	}
 
@@ -82,13 +82,13 @@ void UGroundTruthData::SaveObject(UObject* GroundTruth)
 		*FPackageName::LongPackageNameToFilename(GroundTruthPackageName, FPackageName::GetAssetPackageExtension()),
 		SaveArgs))
 	{
-		UE_LOG(GroundTruthLog, Error, TEXT("Failed to save ground truth data! %s"), *GroundTruthPackageName);
+		UE_LOGF(GroundTruthLog, Error, "Failed to save ground truth data! %ls", *GroundTruthPackageName);
 	}
 
-	UE_LOG(GroundTruthLog, Log, TEXT("Saved Ground Truth, '%s'."), *GroundTruthPackageName);
+	UE_LOGF(GroundTruthLog, Log, "Saved Ground Truth, '%ls'.", *GroundTruthPackageName);
 
 #else
-	UE_LOG(GroundTruthLog, Error, TEXT("Can't save ground truth data outside of the editor, '%s'."), *GroundTruthPackageName);
+	UE_LOGF(GroundTruthLog, Error, "Can't save ground truth data outside of the editor, '%ls'.", *GroundTruthPackageName);
 #endif
 }
 
@@ -130,6 +130,6 @@ void UGroundTruthData::ResetObject()
 		FAssetData GroundTruthAssetData(this);
 		FString GroundTruthPackageName = GroundTruthAssetData.PackageName.ToString();
 
-		UE_LOG(GroundTruthLog, Error, TEXT("Can't reset ground truth data outside of the editor, '%s'."), *GroundTruthPackageName);
+		UE_LOGF(GroundTruthLog, Error, "Can't reset ground truth data outside of the editor, '%ls'.", *GroundTruthPackageName);
 	#endif
 }	

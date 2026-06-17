@@ -27,6 +27,8 @@ namespace IOSProfileConstants
 	const FString DLCName(TEXT("DLC1.0"));
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 static void SetupIOSAppProfile(ILauncherProfileRef& AppProfile, const FProfileParameters& Params, const FString& ProjectPath)
 {
 	AppProfile->SetProjectSpecified(true);
@@ -49,7 +51,7 @@ static void SetupIOSAppProfile(ILauncherProfileRef& AppProfile, const FProfilePa
 	// Release settings
 	AppProfile->SetCreateReleaseVersion(true);
 	AppProfile->SetCreateReleaseVersionName(IOSProfileConstants::AppReleaseName);
-	AppProfile->SetIncrementalCookMode(ELauncherProfileIncrementalCookMode::None);
+	AppProfile->SetIncrementalCooking(false);
 	AppProfile->SetCompressed(false);
 	AppProfile->SetDeployWithUnrealPak(true);
 
@@ -104,7 +106,7 @@ static void SetupIOSDLCProfile(ILauncherProfileRef& DLCProfile, const FProfilePa
 	DLCProfile->SetDLCName(IOSProfileConstants::DLCName);
 	DLCProfile->SetDLCIncludeEngineContent(true);
 		
-	DLCProfile->SetIncrementalCookMode(ELauncherProfileIncrementalCookMode::None);
+	DLCProfile->SetIncrementalCooking(false);
 	DLCProfile->SetCompressed(false);
 	DLCProfile->SetDeployWithUnrealPak(true);
 
@@ -170,6 +172,8 @@ static void CreateIOSProfiles(const FProfileParameters& Params, FString ProjectP
 	ProfileManager->ChangeProfileName(DLCProfile, DLCProfileNameUnique);
 	ProfileManager->SaveJSONProfile(DLCProfile);
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FIOSProfileWizard::HandleCreateLauncherProfile(const ILauncherProfileManagerRef& ProfileManager)
 {

@@ -337,7 +337,7 @@ void FNiagaraConvertNodeViewModel::RefreshConnectionViewModels()
 		}
 		else
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("Invalid connection!"));
+			UE_LOGF(LogNiagaraEditor, Warning, "Invalid connection!");
 			//if (SourceSocket.IsValid() == false)
 			//	SourceSocket = GetSocket(Connection.SourcePinId, Connection.SourcePath, EGPD_Input);
 			//if (DestinationSocket.IsValid() == false)

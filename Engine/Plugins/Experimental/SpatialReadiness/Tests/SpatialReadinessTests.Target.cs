@@ -9,5 +9,6 @@ public class SpatialReadinessTestsTarget : TestTargetRules
 	{
 		bUsePlatformFileStub = true;
 		bMockEngineDefaults = true;
+		TestTargetRules.bTestsRequireEngine = true;
 	}
 }

@@ -109,7 +109,7 @@ struct FTypedElementLevelColumn final : public FEditorDataStorageColumn
 * Tag to identify a row with a ULevel. If there's a FTypedElementUObjectColumn, the stored object will be
  * a ULevel if this tag is present.
  */
-USTRUCT(meta = (DisplayName = "World Tag"))
+USTRUCT(meta = (DisplayName = "Level Tag"))
 struct FEditorDataStorageLevelTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
@@ -161,10 +161,31 @@ struct FEditorDataStorageUObjectIdNameColumn final : public FEditorDataStorageCo
 	FName IdName;
 };
 
+/**
+ * Tag on a row that to denote this is a PIE specific row (e.g PIE actors, PIE folders)
+ */
+USTRUCT(meta = (DisplayName = "PIE Object"))
+struct FEditorDataStoragePieObjectTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Tag on a row that stores the editor only guid of the row
+ */
+USTRUCT(meta = (DisplayName = "Guid"))
+struct FEditorDataStorageGuidColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+	FGuid Guid;
+};
+
 namespace UE::Editor::DataStorage
 {
 	using FUObjectIdNameColumn = FEditorDataStorageUObjectIdNameColumn;
 	using FLevelColumn = FTypedElementLevelColumn;
 	using FLevelTag = FEditorDataStorageLevelTag;
 	using FWorldTag = FEditorDataStorageWorldTag;
+	using FPieObjectTag = FEditorDataStoragePieObjectTag;
+	using FGuidColumn = FEditorDataStorageGuidColumn;
 }  // namespace UE::Editor::DataStorage

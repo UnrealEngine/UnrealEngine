@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "UbaFunctional.h"
 #include "UbaLogWriter.h"
-#include "UbaMemory.h"
+#include "UbaString.h"
+#include "UbaVector.h"
 #include <stdarg.h>
 
 #define UBA_DEBUG_LOGGER 0
@@ -37,7 +39,7 @@ namespace uba
 		Logger& Info(const tchar* format, ...);
 		Logger& Detail(const tchar* format, ...);
 		Logger& Debug(const tchar* format, ...);
-		void Logf(LogEntryType type, const tchar* format, ...);
+		Logger& Logf(LogEntryType type, const tchar* format, ...);
 		void LogArg(LogEntryType type, const tchar* format, va_list& args);
 		void Log(LogEntryType type, const StringView& str);
 
@@ -72,7 +74,7 @@ namespace uba
 		MutableLogger(LogWriter& writer, const tchar* prefix) : LoggerWithWriter(writer, prefix) {}
 		virtual void Log(LogEntryType type, const tchar* str, u32 strLen) override { if (!isMuted) LoggerWithWriter::Log(type, str, strLen); }
 		using LoggerWithWriter::Log;
-		Atomic<u32> isMuted;
+		Atomic<u32> isMuted = false;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -160,6 +162,8 @@ namespace uba
 	#else
 	#define LOG_STALL_SCOPE(logger, timeSeconds, messageFormat)
 	#endif
+
+	void LogToConsoleNoLineFeed(LogEntryType type, const tchar* str, u32 strLen);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

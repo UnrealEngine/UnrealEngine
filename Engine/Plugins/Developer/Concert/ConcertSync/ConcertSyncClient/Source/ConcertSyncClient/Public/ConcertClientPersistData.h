@@ -14,9 +14,6 @@ struct FPersistParameters
 	/** Name of the packages to persist.*/
 	TArrayView<const FName> PackagesToPersist;
 
-	/** Pointer to the source control provider. */
-	ISourceControlProvider* SourceControlProvider;
-
 	/** Boolean to control if we will force the file writable when no source control provider is active. */
 	bool bShouldMakeWritableIfNoSourceControl = false;
 };

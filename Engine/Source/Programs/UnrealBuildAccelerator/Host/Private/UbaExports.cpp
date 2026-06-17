@@ -77,7 +77,7 @@ namespace uba
 	{
 	public:
 		CacheClientWithCounter(const CacheClientCreateInfo& info) : CacheClient(info) {}
-		Atomic<u32> active;
+		Atomic<u32> active = 0;
 	};
 
 	struct CacheClientActiveScope
@@ -126,6 +126,7 @@ namespace uba
 	MutexHandle g_exclusiveMutex = InvalidMutexHandle;
 
 	Trace* g_globalTrace;
+	LogWriter* g_globalLogWriter;
 }
 
 extern "C"
@@ -142,12 +143,23 @@ extern "C"
 
 	uba::LogWriter* LogWriter_CreateCallback(uba::CallbackLogWriter::BeginScopeCallback begin, uba::CallbackLogWriter::EndScopeCallback end, uba::CallbackLogWriter::LogCallback log)
 	{
+		using namespace uba;
 		#if !PLATFORM_LINUX
-		uba::AddExceptionHandler();
+		AddExceptionHandler();
 		#endif
-		uba::InitMemory();
+		InitMemory();
 
-		return new uba::CallbackLogWriter(begin, end, log);
+		LogWriter* writer = new CallbackLogWriter(begin, end, log);
+
+		LoggerWithWriter logger(*writer, TC(""));
+		SetMemoryWorkingSet(logger, DefaultMemoryWorkingSet);
+
+		return writer;
+	}
+
+	void LogWriter_SetGlobal(uba::LogWriter* writer)
+	{
+		uba::g_globalLogWriter = writer;
 	}
 
 	void LogWriter_DestroyCallback(uba::LogWriter* writer)
@@ -242,6 +254,7 @@ extern "C"
 		info.workerCount = workerCount;
 		info.sendSize = sendSize;
 		info.receiveTimeoutSeconds = receiveTimeoutSeconds;
+		info.useThreadedSend = !IsLinux; // Threaded send is turned off for linux since it is not needed (it improves perf/throughput on win and mac)
 		info.Apply(GetConfig());
 
 		bool success = true;
@@ -398,6 +411,11 @@ extern "C"
 		return handle->GetExitCode();
 	}
 
+	bool ProcessHandle_IsCancelled(const uba::ProcessHandle* handle)
+	{
+		return handle->GetExitCode() == uba::ProcessCancelExitCode;
+	}
+
 	uba::u8 ProcessHandle_GetExecutionType(const uba::ProcessHandle* handle)
 	{
 		return handle->GetExecutionType();
@@ -476,8 +494,8 @@ extern "C"
 	{
 		auto info = new uba::SessionServerCreateInfo(storage, client, writer);
 		info->Apply(uba::GetConfig());
-		info->rootDir = TStrdup(rootDir);
-		info->traceOutputFile = TStrdup(traceOutputFile);
+		info->rootDir = uba::TStrdup(rootDir);
+		info->traceOutputFile = uba::TStrdup(traceOutputFile);
 		info->allowCustomAllocator = !disableCustomAllocator;
 		info->launchVisualizer = launchVisualizer;
 		info->resetCas = resetCas;
@@ -509,7 +527,7 @@ extern "C"
 	}
 	void SessionServer_SetRemoteProcessAvailable(uba::SessionServer* server, SessionServer_RemoteProcessAvailableCallback* available, void* userData)
 	{
-		server->SetRemoteProcessSlotAvailableEvent([available, userData](bool isCrossArchitecture) { available(userData, isCrossArchitecture); });
+		server->SetRemoteProcessSlotAvailableEvent([available, userData](bool isCrossArchitecture, bool isCrossPlatform) { available(userData, isCrossArchitecture); });
 	}
 	void SessionServer_SetRemoteProcessReturned(uba::SessionServer* server, SessionServer_RemoteProcessReturnedCallback* returned, void* userData)
 	{
@@ -535,13 +553,13 @@ extern "C"
 	{
 		return server->RegisterVirtualFile(filename, sourceFile, sourceOffset, sourceSize);
 	}
-	bool SessionServer_CreateVirtualFile(uba::SessionServer* server, const uba::tchar* filename, const void* memory, uba::u64 memorySize, bool transient)
+	bool SessionServer_CreateVirtualFile(uba::SessionServer* server, const uba::tchar* filename, const void* memory, uba::u64 memorySize, bool transient, bool registerToDir)
 	{
-		return server->CreateVirtualFile(filename, memory, memorySize, transient);
+		return server->CreateVirtualFile(filename, memory, memorySize, transient, registerToDir);
 	}
-	bool SessionServer_DeleteVirtualFile(uba::SessionServer* server, const uba::tchar* filename)
+	bool SessionServer_DeleteVirtualFile(uba::SessionServer* server, const uba::tchar* filename, bool registerToDir)
 	{
-		return server->DeleteVirtualFile(filename);
+		return server->DeleteVirtualFile(filename, registerToDir);
 	}
 	bool SessionServer_GetOutputFileSize(uba::SessionServer* server, uba::u64& outSize, const uba::tchar* filename)
 	{
@@ -562,10 +580,6 @@ extern "C"
 	uba::ProcessHandle* SessionServer_RunProcessRemote(uba::SessionServer* server, uba::ProcessStartInfo& info, float weight, const void* knownInputs, uba::u32 knownInputsCount, bool allowCrossArchitecture)
 	{
 		return new uba::ProcessHandle(server->RunProcessRemote(info, weight, knownInputs, knownInputsCount, allowCrossArchitecture));
-	}
-	uba::ProcessHandle* SessionServer_RunProcessRacing(uba::SessionServer* server, uba::u32 raceAgainstRemoteProcessId)
-	{
-		return new uba::ProcessHandle(server->RunProcessRacing(raceAgainstRemoteProcessId));
 	}
 	uba::u64 SessionServer_RegisterRoots(uba::SessionServer* server, const void* rootsData, uba::u64 rootsDataSize)
 	{
@@ -670,6 +684,11 @@ extern "C"
 	void SessionServer_TaskEnd(uba::SessionServer* server, uba::u32 taskId, bool success)
 	{
 		server->GetTrace().TaskEnd(taskId, success);
+	}
+
+	bool SessionServer_DisableRemoteExecutionOnAgent(uba::SessionServer* server, const uba::tchar* agentName)
+	{
+		return server->DisableRemoteExecutionOnAgent(agentName);
 	}
 
 	void SessionServer_Destroy(uba::SessionServer* server)
@@ -804,6 +823,11 @@ extern "C"
 
 	uba::u32 Scheduler_EnqueueProcess3(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u32 memoryGroup, uba::u64 predictedMemoryUsage)
 	{
+		return Scheduler_EnqueueProcess4(scheduler, info, weight, canDetour, canExecuteRemotely, false, false, dependencies, dependencyCount, knownInputs, knownInputsBytes, knownInputsCount, cacheBucket, memoryGroup, predictedMemoryUsage);
+	}
+
+	uba::u32 Scheduler_EnqueueProcess4(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u32 memoryGroup, uba::u64 predictedMemoryUsage)
+	{
 		uba::EnqueueProcessInfo epi(info);
 		epi.weight = weight;
 		epi.dependencies = dependencies;
@@ -813,6 +837,8 @@ extern "C"
 		epi.knownInputsCount = knownInputsCount;
 		epi.canDetour = canDetour;
 		epi.canExecuteRemotely = canExecuteRemotely;
+		epi.canCrossArchitecture = canCrossArchitecture;
+		epi.canCrossPlatform = canCrossPlatform;
 		epi.cacheBucketId = cacheBucket;
 		epi.memoryGroupId = memoryGroup;
 		epi.predictedMemoryUsage = predictedMemoryUsage;
@@ -858,7 +884,16 @@ extern "C"
 
 	float Scheduler_GetProcessWeightThatCanRunRemotelyNow(uba::Scheduler* scheduler)
 	{
-		return scheduler->GetProcessWeightThatCanRunRemotelyNow();
+		float total;
+		float crossArchitecture;
+		float crossPlatform;
+		scheduler->GetProcessWeightThatCanRunRemotelyNow(total, crossArchitecture, crossPlatform);
+		return total;
+	}
+
+	void Scheduler_GetProcessWeightThatCanRunRemotelyNow2(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform)
+	{
+		scheduler->GetProcessWeightThatCanRunRemotelyNow(outTotal, outCrossArchitecture, outCrossPlatform);
 	}
 
 	void Scheduler_SetAllowDisableRemoteExecution(uba::Scheduler* scheduler, bool allow)
@@ -1059,7 +1094,7 @@ extern "C"
 	uba::Trace* Trace_Create(const uba::tchar* name, const uba::tchar* channel)
 	{
 		using namespace uba;
-		auto trace = new Trace(g_consoleLogWriter);
+		auto trace = new Trace(g_globalLogWriter ? *g_globalLogWriter : g_consoleLogWriter);
 
 		StringBuffer<256> fullName;
 
@@ -1071,6 +1106,10 @@ extern "C"
 		tm ti;
 		localtime_s(&ti, &rawtime);
 		fullName.Appendf(TC("%02i%02i%02i"), ti.tm_hour, ti.tm_min, ti.tm_sec);
+
+		OwnerInfo ownerInfo = GetOwnerInfo();
+		if (ownerInfo.pid)
+			fullName.Appendf(TC("_%s%u"), ownerInfo.id, ownerInfo.pid);
 
 		trace->StartWriteAndThread(fullName.data, 256*1024*1024, false, channel);
 		return trace;
@@ -1118,7 +1157,9 @@ extern "C"
 
 	void Uba_SetCustomAssertHandler(Uba_CustomAssertHandler* handler)
 	{
-		uba::SetCustomAssertHandler(handler);
+		using namespace uba;
+		static auto f = [](const tchar* text, u32 textLen, void* userData) { ((Uba_CustomAssertHandler*)userData)(text); };
+		SetCustomAssertHandler(f, (void*)handler);
 	}
 
 	void Uba_FindImports(const uba::tchar* binary, ImportFunc* func, void* userData)
@@ -1126,7 +1167,7 @@ extern "C"
 #if PLATFORM_WINDOWS
 		uba::StringBuffer<> errors;
 		uba::BinaryInfo info;
-		uba::ParseBinary(uba::ToView(binary), {}, info, [&](const uba::tchar* importName, bool isKnown, const char* const* importLoaderPaths) { func(importName, userData); }, errors);
+		uba::ParseBinary(uba::ToView(binary), {}, info, [&](const uba::tchar* importName, bool isKnown, const uba::tchar* const* importLoaderPaths) { func(importName, userData); }, errors);
 #else
 		UBA_ASSERT(false);
 #endif
@@ -1178,43 +1219,46 @@ extern "C"
 		GetCurrentDirectoryW(temp);
 		ubaInstance->workDir = temp.data;
 
-		if (auto coordinatorTable = config.GetTable(TC("Coordinator")))
-		{
-			const tchar* coordinatorName;
-			if (coordinatorTable->GetValueAsString(coordinatorName, TC("Name")))
+		auto createCoordinator = [&]()
 			{
-				auto& logger = sessionServer->GetLogger();
-				const tchar* rootDir = nullptr;
-				coordinatorTable->GetValueAsString(rootDir, TC("RootDir"));
-				if (!rootDir)
-					rootDir = sessionServer->GetRootDir();
-				StringBuffer<512> coordinatorWorkDir(rootDir);
-				coordinatorWorkDir.EnsureEndsWithSlash().Append(coordinatorName);
-				StringBuffer<512> binariesDir;
-				if (!GetDirectoryOfCurrentModule(logger, binariesDir))
-					return nullptr;
+				if (auto coordinatorTable = config.GetTable(TC("Coordinator")))
+				{
+					const tchar* coordinatorName;
+					if (coordinatorTable->GetValueAsString(coordinatorName, TC("Name")))
+					{
+						auto& logger = sessionServer->GetLogger();
+						const tchar* rootDir = nullptr;
+						coordinatorTable->GetValueAsString(rootDir, TC("RootDir"));
+						if (!rootDir)
+							rootDir = sessionServer->GetRootDir();
+						StringBuffer<512> coordinatorWorkDir(rootDir);
+						coordinatorWorkDir.EnsureEndsWithSlash().Append(coordinatorName);
+						StringBuffer<512> binariesDir;
+						if (!GetDirectoryOfCurrentModule(logger, binariesDir))
+							return;
 
-				CoordinatorCreateInfo cinfo;
-				cinfo.workDir = coordinatorWorkDir.data;
-				cinfo.binariesDir = binariesDir.data;
+						CoordinatorCreateInfo cinfo;
+						cinfo.workDir = coordinatorWorkDir.data;
+						cinfo.binariesDir = binariesDir.data;
 
-				coordinatorTable->GetValueAsString(cinfo.pool, TC("Pool"));
-				UBA_ASSERT(cinfo.pool);
+						u32 maxCoreCount = 0;
+						coordinatorTable->GetValueAsU32(maxCoreCount, TC("MaxCoreCount"));
 
-				cinfo.maxCoreCount = 500;
-				coordinatorTable->GetValueAsU32(cinfo.maxCoreCount, TC("MaxCoreCount"));
+						cinfo.logging = false;
+						coordinatorTable->GetValueAsBool(cinfo.logging, TC("Log"));
 
-				cinfo.logging = false;
-				coordinatorTable->GetValueAsBool(cinfo.logging, TC("Log"));
+						const tchar* uri = nullptr;
+						if (coordinatorTable->GetValueAsString(uri, TC("Uri")))
+							uba::SetEnvironmentVariableW(TC("UE_HORDE_URL"), uri);
 
-				const tchar* uri = nullptr;
-				if (coordinatorTable->GetValueAsString(uri, TC("Uri")))
-					uba::SetEnvironmentVariableW(TC("UE_HORDE_URL"), uri);
-
-				if (!ubaInstance->coordinator.Create(logger, coordinatorName, cinfo, *networkServer->backend, *networkServer, scheduler))
-					return nullptr;
-			}
-		}
+						if (!ubaInstance->coordinator.Create(logger, coordinatorName, cinfo, *networkServer->backend, *networkServer, sessionServer->GetTrace(), 0))
+							return;
+						ubaInstance->coordinator.SetScheduler(scheduler);
+						ubaInstance->coordinator.RequestHelpers(maxCoreCount);
+					}
+				}
+			};
+		createCoordinator();
 
 		return ubaInstance;
 	}

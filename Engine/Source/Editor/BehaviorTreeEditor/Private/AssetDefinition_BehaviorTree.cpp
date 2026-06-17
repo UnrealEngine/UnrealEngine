@@ -29,7 +29,7 @@ TSoftClassPtr<> UAssetDefinition_BehaviorTree::GetAssetClass() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_BehaviorTree::GetAssetCategories() const
 {
-	static const FAssetCategoryPath Categories[] = { EAssetCategoryPaths::AI };
+	static const FAssetCategoryPath Categories[] = { FAssetCategoryPath(EAssetCategoryPaths::AI, LOCTEXT("AssetDefinition_BehaviorTreeSubMenu", "NPC"), ECategoryMenuType::Section) };
 	return Categories;
 }
 

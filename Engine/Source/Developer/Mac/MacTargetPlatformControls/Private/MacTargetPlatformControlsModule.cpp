@@ -2,10 +2,16 @@
 
 #include "CoreMinimal.h"
 #include "GenericMacTargetPlatformControls.h"
+#include "LocalMacTargetDevice.h"
 #include "Modules/ModuleManager.h"
 #include "Interfaces/ITargetPlatformControlsModule.h"
 #include "Modules/ModuleManager.h"
 #include "IMacTargetPlatformSettingsModule.h"
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #if WITH_ENGINE
 #include "CookedEditorTargetPlatformControls.h"
 #endif
@@ -65,6 +71,16 @@ public:
 	// End IModuleInterface interface
 
 };
+
+bool FLocalMacTargetDevice::Reboot( bool bReconnect )
+{
+#if PLATFORM_MAC
+	NSAppleScript* Script = [[NSAppleScript alloc] initWithSource:@"tell application \"System Events\" to restart"];
+	NSDictionary* ErrorDict = [NSDictionary dictionary];
+	[Script executeAndReturnError: &ErrorDict];
+#endif
+	return true;
+}
 
 
 #undef LOCTEXT_NAMESPACE

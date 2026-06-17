@@ -16,7 +16,7 @@ namespace EpicGames.Horde.Jobs.Bisect
 	public readonly record struct BisectTaskId(BinaryId Id)
 	{
 		/// <inheritdoc cref="BinaryId.Parse(System.String)"/>
-		public static BisectTaskId Parse(string text) => new BisectTaskId(BinaryId.Parse(text));
+		public static BisectTaskId Parse(string text) => new(BinaryId.Parse(text));
 
 		/// <inheritdoc/>
 		public override string ToString() => Id.ToString();
@@ -28,7 +28,7 @@ namespace EpicGames.Horde.Jobs.Bisect
 	class BisectTaskIdConverter : BinaryIdConverter<BisectTaskId>
 	{
 		/// <inheritdoc/>
-		public override BisectTaskId FromBinaryId(BinaryId id) => new BisectTaskId(id);
+		public override BisectTaskId FromBinaryId(BinaryId id) => new(id);
 
 		/// <inheritdoc/>
 		public override BinaryId ToBinaryId(BisectTaskId value) => value.Id;

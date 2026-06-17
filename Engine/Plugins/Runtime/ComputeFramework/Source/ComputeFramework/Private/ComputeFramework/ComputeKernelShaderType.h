@@ -47,7 +47,7 @@ public:
 			const FParameters* InParameters,
 			int32 InPermutationId,
 			const FShaderCompilerOutput& CompilerOutput,
-			const FSHAHash& InComputeKernelShaderMapHash,
+			uint64 InComputeKernelShaderMapHash,
 			const FString& InDebugDescription
 			)
 			: FGlobalShaderType::CompiledShaderInitializerType(
@@ -71,10 +71,13 @@ public:
 		const TCHAR* InFunctionName,
 		uint32 InFrequency,					// ugly - ignored for but needed for IMPLEMENT_SHADER_TYPE macro magic
 		int32 InTotalPermutationCount,
+		int32 InTotalSpecializationCount,
 		ConstructSerializedType InConstructSerializedRef,
 		ConstructCompiledType InConstructCompiledRef,
 		ShouldCompilePermutationType InShouldCompilePermutationRef,
 		ShouldPrecachePermutationType InShouldPrecachePermutationRef,
+		GetUnspecializedIdType InGetUnspecializedIdRef,
+		GetSpecializationValuesType InGetSpecializationValuesRef,
 		GetRayTracingPayloadTypeType InGetRayTracingPayloadTypeRef,
 		GetShaderBindingLayoutType InGetShaderBindingLayoutTypeRef,
 #if WITH_EDITOR
@@ -96,10 +99,13 @@ public:
 			InFunctionName, 
 			SF_Compute, 
 			InTotalPermutationCount,
+			InTotalSpecializationCount,
 			InConstructSerializedRef,
 			InConstructCompiledRef,
 			InShouldCompilePermutationRef,
 			InShouldPrecachePermutationRef,
+			InGetUnspecializedIdRef,
+			InGetSpecializationValuesRef,
 			InGetRayTracingPayloadTypeRef,
 			InGetShaderBindingLayoutTypeRef,
 #if WITH_EDITOR
@@ -131,7 +137,7 @@ public:
 	 * Either creates a new instance of this type or returns an equivalent existing shader.
 	 */
 	FShader* FinishCompileShader(
-		const FSHAHash& InComputeKernelShaderMapHash,
+		uint64 InComputeKernelShaderMapHash,
 		const FShaderCompileJob& CurrentJob,
 		const FString& InDebugDescription
 		) const;

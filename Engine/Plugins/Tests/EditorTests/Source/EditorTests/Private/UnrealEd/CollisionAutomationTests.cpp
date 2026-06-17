@@ -104,7 +104,7 @@ namespace CollisionAutomationTests
 		const FVector Delta = ExpectedVector - ResultVector;
 		if (Delta.SizeSquared() > FMath::Square(Tolerance))
 		{
-			//UE_LOG(CollisionAutomationTestLog, Log, TEXT("%d:HitResult=(%s)"), iTest+1, *OutHits[iHits].ToString());
+			//UE_LOGF(CollisionAutomationTestLog, Log, "%d:HitResult=(%ls)", iTest+1, *OutHits[iHits].ToString());
 			TestBase->AddError(FString::Printf(TEXT("Test %d:%s %s mismatch. Should be %s but is actually %s."), TestIndex, *TestName, *ParameterName, *ExpectedVector.ToString(), *ResultVector.ToString()));
 		}
 	}
@@ -114,7 +114,7 @@ namespace CollisionAutomationTests
 		float Diff = ExpectedFloat - ResultFloat;
 		if (Diff > Tolerance)
 		{
-			//UE_LOG(CollisionAutomationTestLog, Log, TEXT("%d:HitResult=(%s)"), iTest+1, *OutHits[iHits].ToString());
+			//UE_LOGF(CollisionAutomationTestLog, Log, "%d:HitResult=(%ls)", iTest+1, *OutHits[iHits].ToString());
 			TestBase->AddError(FString::Printf(TEXT("Test %d:%s %s mismatch. Should be %f but is actually %f."), TestIndex, *TestName, *ParameterName, ExpectedFloat, ResultFloat));
 		}
 	}
@@ -204,7 +204,7 @@ bool FComponentSweepMultiTest::RunTest(const FString& Parameters)
 					{
 						BlockedBySpecified = true;	
 						// This generates a snippet you can copy/paste into the ini file for test validation
-						//UE_LOG(CollisionAutomationTestLog, Log, TEXT("%d:HitResult=(%s)"), iTest+1, *(CollisionAutomationTests::HitToString(OutHits[iHits])));
+						//UE_LOGF(CollisionAutomationTestLog, Log, "%d:HitResult=(%ls)", iTest+1, *(CollisionAutomationTests::HitToString(OutHits[iHits])));
 
 						CollisionAutomationTests::CheckVector( OutHits[iHits].ImpactNormal, OneElement.HitResult.ImpactNormal, TEXT("ComponentSweepMulti"), TEXT("ImpactNormal"), iTest );
 						CollisionAutomationTests::CheckVector( OutHits[iHits].Normal, OneElement.HitResult.Normal, TEXT("ComponentSweepMulti"), TEXT("Normal"), iTest );
@@ -275,7 +275,7 @@ bool FLineTraceSingleByChannel::RunTest(const FString& Parameters)
 				{
 					BlockedBySpecified = true;
 					// This generates a snippet you can copy/paste into the ini file for test validation
-					//UE_LOG(CollisionAutomationTestLog, Log, TEXT("%d:HitResult=(%s)"), iTest + 1, *(CollisionAutomationTests::HitToString(OutHit)));
+					//UE_LOGF(CollisionAutomationTestLog, Log, "%d:HitResult=(%ls)", iTest + 1, *(CollisionAutomationTests::HitToString(OutHit)));
 
 					CollisionAutomationTests::CheckVector(OutHit.ImpactNormal, OneElement.HitResult.ImpactNormal, TEXT("LineTraceSingleByChannel"), TEXT("ImpactNormal"), iTest);
 					CollisionAutomationTests::CheckVector(OutHit.Normal, OneElement.HitResult.Normal, TEXT("LineTraceSingleByChannel"), TEXT("Normal"), iTest);

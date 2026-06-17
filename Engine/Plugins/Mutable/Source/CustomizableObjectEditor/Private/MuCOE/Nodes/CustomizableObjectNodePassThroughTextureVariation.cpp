@@ -13,7 +13,7 @@
 // UCustomizableObjectNodeVariation interface
 FName UCustomizableObjectNodePassThroughTextureVariation::GetCategory() const
 {
-	return UEdGraphSchema_CustomizableObject::PC_PassthroughTexture;
+	return UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough;
 }
 
 
@@ -31,10 +31,5 @@ void UCustomizableObjectNodePassThroughTextureVariation::BackwardsCompatibleFixu
 	}
 }
 
-
-FText UCustomizableObjectNodePassThroughTextureVariation::GetNodeTitle(ENodeTitleType::Type TitleType) const
-{
-	return LOCTEXT("PassThrough_Texture_Variation", "PassThrough Texture Variation");
-}
 
 #undef LOCTEXT_NAMESPACE

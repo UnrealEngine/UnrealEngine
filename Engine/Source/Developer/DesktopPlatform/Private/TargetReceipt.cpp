@@ -25,6 +25,8 @@ bool TryParseBuildVersion(const FJsonObject& Object, FBuildVersion& OutVersion)
 
 bool FTargetReceipt::Read(const FString& FileName, bool bExpandVariables)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTargetReceipt::Read);
+
 	// Read the file from disk
 	FString FileContents;
 	if (!FFileHelper::LoadFileToString(FileContents, *FileName))

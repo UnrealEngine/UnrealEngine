@@ -15,8 +15,9 @@ class UPCGHiGenGridSizeSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
-	EPCGHiGenGrid GetGrid() const;
-	uint32 GetGridSize() const;
+	uint32 GetScaledGridSize() const;
+
+	bool ShouldOutputCellVolumeData() const;
 
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
@@ -32,13 +33,6 @@ public:
 	virtual bool HasDynamicPins() const override { return true; }
 	virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const override;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (DisplayName = "HiGen Grid Size"))
-	EPCGHiGenGrid HiGenGridSize = EPCGHiGenGrid::Grid256;
-
-	/** This property is hidden from the user and drives the behavior of the Grid Size node. */
-	UPROPERTY()
-	bool bShowInputPin = true;
-
 protected:
 #if WITH_EDITOR
 	virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
@@ -50,6 +44,13 @@ protected:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (DisplayName = "HiGen Grid Size"))
+	EPCGHiGenGrid HiGenGridSize = EPCGHiGenGrid::Grid256;
+
+	/** This property is hidden from the user and drives the behavior of the Grid Size node. */
+	UPROPERTY()
+	bool bShowInputPin = true;
 };
 
 class FPCGHiGenGridSizeElement : public IPCGElement

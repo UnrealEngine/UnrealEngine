@@ -8,8 +8,6 @@
 
 #include "PCGGenSourceComponent.generated.h"
 
-#define UE_API PCG_API
-
 namespace EEndPlayReason { enum Type : int; }
 
 class FPCGGenSourceManager;
@@ -27,24 +25,20 @@ class UPCGGenSourceComponent : public UActorComponent, public IPCGGenSourceBase
 
 public:
 	//~Begin UActorComponent Interface
-	UE_API virtual void BeginPlay() override;
-	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	UE_API virtual void OnRegister() override;
-	UE_API virtual void OnUnregister() override;
-	UE_API virtual void OnComponentCreated() override;
-	UE_API virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
+	PCG_API virtual void BeginPlay() override;
+	PCG_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	PCG_API virtual void OnRegister() override;
+	PCG_API virtual void OnUnregister() override;
+	PCG_API virtual void OnComponentCreated() override;
+	PCG_API virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 	//~End UActorComponent Interface
 
 	//~Begin IPCGGenSourceInterface
-	/** Returns the world space position of this gen source. */
-	UE_API virtual TOptional<FVector> GetPosition() const override;
-
-	/** Returns the normalized forward vector of this gen source. */
-	UE_API virtual TOptional<FVector> GetDirection() const override;
+	PCG_API virtual TOptional<FVector> GetPosition() const override;
+	PCG_API virtual TOptional<FVector> GetDirection() const override;
+	virtual FString GetDebugName() const override { return GetName(); }
 	//~End IPCGGenSourceInterface
 
 protected:
-	UE_API FPCGGenSourceManager* GetGenSourceManager() const;
+	PCG_API FPCGGenSourceManager* GetGenSourceManager() const;
 };
-
-#undef UE_API

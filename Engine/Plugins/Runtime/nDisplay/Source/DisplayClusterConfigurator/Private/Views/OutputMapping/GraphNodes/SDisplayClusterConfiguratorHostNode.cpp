@@ -161,6 +161,11 @@ public:
 			TSharedPtr<SGraphPanel> GraphPanel = ParentNode->GetOwnerPanel();
 			check(GraphPanel.IsValid());
 
+			if (!ParentNode->IsGraphNodeValid())
+			{
+				return FReply::Unhandled();
+			}
+
 			const float DPIScale = GetDPIScale();
 
 			FVector2D NewOrigin = MouseEvent.GetScreenSpacePosition() - ParentNode->GetTickSpaceGeometry().GetAbsolutePosition();
@@ -218,6 +223,11 @@ private:
 	{
 		TSharedPtr<SDisplayClusterConfiguratorHostNode> ParentNode = ParentNodePtr.Pin();
 		check(ParentNode.IsValid());
+
+		if (!ParentNode->IsGraphNodeValid())
+		{
+			return FText::GetEmpty();
+		}
 
 		UDisplayClusterConfiguratorHostNode* HostEdNode = ParentNode->GetGraphNodeChecked<UDisplayClusterConfiguratorHostNode>();
 		const FVector2D& Origin = HostEdNode->GetHostOrigin();
@@ -409,6 +419,11 @@ void SDisplayClusterConfiguratorHostNode::UpdateGraphNode()
 
 void SDisplayClusterConfiguratorHostNode::MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
 {
+	if (!IsGraphNodeValid())
+	{
+		return;
+	}
+
 	UDisplayClusterConfiguratorHostNode* HostEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorHostNode>();
 	if (!HostEdNode->CanUserMoveNode())
 	{
@@ -437,6 +452,11 @@ void SDisplayClusterConfiguratorHostNode::SetNodeSize(const FVector2D InLocalSiz
 
 bool SDisplayClusterConfiguratorHostNode::CanNodeBeResized() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return false;
+	}
+
 	UDisplayClusterConfiguratorHostNode* HostEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorHostNode>();
 	return HostEdNode->CanUserResizeNode();
 }
@@ -449,6 +469,11 @@ FMargin SDisplayClusterConfiguratorHostNode::GetBackgroundPosition() const
 
 FMargin SDisplayClusterConfiguratorHostNode::GetNodeOriginPosition() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return FMargin();
+	}
+
 	UDisplayClusterConfiguratorHostNode* HostEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorHostNode>();
 	const FVector2D GlobalOrigin = HostEdNode->GetHostOrigin(true);
 	
@@ -457,6 +482,11 @@ FMargin SDisplayClusterConfiguratorHostNode::GetNodeOriginPosition() const
 
 int32 SDisplayClusterConfiguratorHostNode::GetNodeOriginLayerOffset() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return 0;
+	}
+
 	UDisplayClusterConfiguratorHostNode* HostEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorHostNode>();
 	int32 NodeLayerIndex = HostEdNode->GetNodeLayer(ObjectPtrDecay(GetOwnerPanel()->SelectionManager.SelectedNodes));
 	int32 OrnamentLayerIndex = DisplayClusterConfiguratorGraphLayers::OrnamentLayerIndex;
@@ -466,6 +496,11 @@ int32 SDisplayClusterConfiguratorHostNode::GetNodeOriginLayerOffset() const
 
 EVisibility SDisplayClusterConfiguratorHostNode::GetHostNameVisibility() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return EVisibility::Collapsed;
+	}
+
 	UDisplayClusterConfiguratorHostNode* PCEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorHostNode>();
 	const FText HostName = PCEdNode->GetHostName();
 
@@ -474,12 +509,22 @@ EVisibility SDisplayClusterConfiguratorHostNode::GetHostNameVisibility() const
 
 FText SDisplayClusterConfiguratorHostNode::GetHostNameText() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return FText::GetEmpty();
+	}
+
 	UDisplayClusterConfiguratorHostNode* PCEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorHostNode>();
 	return PCEdNode->GetHostName();
 }
 
 FText SDisplayClusterConfiguratorHostNode::GetHostIPText() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return FText::GetEmpty();
+	}
+
 	UDisplayClusterConfiguratorHostNode* PCEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorHostNode>();
 	FString IPAddress = PCEdNode->GetNodeName();
 	return FText::FromString(*IPAddress);
@@ -487,6 +532,11 @@ FText SDisplayClusterConfiguratorHostNode::GetHostIPText() const
 
 FText SDisplayClusterConfiguratorHostNode::GetHostResolutionText() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return FText::GetEmpty();
+	}
+
 	UDisplayClusterConfiguratorHostNode* HostEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorHostNode>();
 	const FVector2D NodeSize = HostEdNode->GetNodeLocalSize();
 	return FText::Format(LOCTEXT("HostResolution_Formatted", "[{0} x {1}]"), FText::AsNumber(FMath::RoundToInt(NodeSize.X)), FText::AsNumber(FMath::RoundToInt(NodeSize.Y)));
@@ -494,6 +544,11 @@ FText SDisplayClusterConfiguratorHostNode::GetHostResolutionText() const
 
 FSlateColor SDisplayClusterConfiguratorHostNode::GetBorderColor() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return FSlateColor();
+	}
+
 	if (GetOwnerPanel()->SelectionManager.SelectedNodes.Contains(GraphNode))
 	{
 		// Selected Case
@@ -508,6 +563,11 @@ FSlateColor SDisplayClusterConfiguratorHostNode::GetBorderColor() const
 
 FSlateColor SDisplayClusterConfiguratorHostNode::GetTextColor() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return FSlateColor();
+	}
+
 	if (GetOwnerPanel()->SelectionManager.SelectedNodes.Contains(GraphNode))
 	{
 		// Selected Case

@@ -61,11 +61,16 @@ void UMoviePipeline::ProcessOutstandingFutures()
 		}
 
 		// Add the filepath to the renderpass data.
-		ShotOutputData->RenderPassData.FindOrAdd(FutureData.PassIdentifier).FilePaths.Add(FutureData.FilePath);
+		FMoviePipelineRenderPassOutputData& OutputData = ShotOutputData->RenderPassData.FindOrAdd(FutureData.PassIdentifier);
+		OutputData.FilePaths.Add(FutureData.FilePath);
+		OutputData.FrameTemplatedFilePaths.AddUnique(FutureData.FrameTemplatedFilePath);
+
+		FMoviePipelineStringArray& FilesFromSettingClass = OutputData.SettingTypeToFilePaths.FindOrAdd(FutureData.OriginSettingClass);
+		FilesFromSettingClass.Array.Add(FutureData.FilePath);
 
 		if (!OutputFuture.Get<0>().Get())
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Error exporting frame, canceling movie export."));
+			UE_LOGF(LogMovieRenderPipeline, Error, "Error exporting frame, canceling movie export.");
 			RequestShutdown(true);
 			break;
 		}
@@ -100,7 +105,7 @@ void UMoviePipeline::TickProducingFrames()
 
 	if (bShutdownRequested)
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("[GFrameCounter: %d] Async Shutdown Requested, abandoning remaining work and moving to Finalize."), GFrameCounter);
+		UE_LOGF(LogMovieRenderPipeline, Log, "[GFrameCounter: %lld] Async Shutdown Requested, abandoning remaining work and moving to Finalize.", GFrameCounter);
 		TransitionToState(EMovieRenderPipelineState::Finalize);
 		return;
 	}
@@ -148,7 +153,7 @@ void UMoviePipeline::TickProducingFrames()
 		CachedOutputState.ShotOutputFrameNumber = -1;
 		CachedOutputState.TemporalSampleCount = CurrentCameraCut->ShotInfo.NumTemporalSamples;
 
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("[%d] Initializing Camera Cut [%d/%d] in [%s] %s."), GFrameCounter,
+		UE_LOGF(LogMovieRenderPipeline, Log, "[%lld] Initializing Camera Cut [%d/%d] in [%ls] %ls.", GFrameCounter,
 			CurrentShotIndex + 1, ActiveShotList.Num(), *CurrentCameraCut->OuterName, *CurrentCameraCut->InnerName);
 		
 		CurrentCameraCut->ShotInfo.SetNextStateAfter(EMovieRenderShotState::Uninitialized);
@@ -243,7 +248,7 @@ void UMoviePipeline::TickProducingFrames()
 		SetupRenderingPipelineForShot(CurrentCameraCut);
 		
 		// We can safely fall through to the below states as they're OK to process the same frame we set up.
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("[%d] Finished initializing Camera Cut [%d/%d] in [%s] %s."), GFrameCounter,
+		UE_LOGF(LogMovieRenderPipeline, Log, "[%lld] Finished initializing Camera Cut [%d/%d] in [%ls] %ls.", GFrameCounter,
 			CurrentShotIndex + 1, ActiveShotList.Num(), *CurrentCameraCut->OuterName, *CurrentCameraCut->InnerName);
 	}
 	
@@ -259,12 +264,22 @@ void UMoviePipeline::TickProducingFrames()
 	// If the shot is warming up then we will just pass a reasonable amount of time this frame (no output data will be produced).
 	if (CurrentCameraCut->ShotInfo.State == EMovieRenderShotState::WarmingUp)
 	{
-		UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("[%d] Evaluating WarmUp frame %d. Remaining: %d"), GFrameCounter, CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining, CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining - 1);
+		UE_LOGF(LogMovieRenderPipeline, Verbose, "[%lld] Evaluating WarmUp frame %d. Remaining: %d", GFrameCounter, CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining, CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining - 1);
 
 		// This if block will get called the same frame that we transition into the Warm Up state. We should not be in the
 		// warm up state unless we have at least one frame. 
 		CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining--;
 		CurrentCameraCut->ShotInfo.WorkMetrics.EngineWarmUpFrameIndex++;
+
+		// On the last non-emulated warm-up frame, flag the shot so the renderer
+		// issues a sequencer jump to reset MetaSounds, whose internal state advanced 
+		// while the sequence was playing during warm-up.
+		// The emulated path already triggers a jump via the existing !IsPlaying() branch.
+		if (CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining == 0
+			&& !CurrentCameraCut->ShotInfo.bEmulateFirstFrameMotionBlur)
+		{
+			CurrentCameraCut->ShotInfo.bNeedsAudioResetOnRenderStart = true;
+		}
 		
 		// Warm up frames will discard the result and not contribute to output.
 		CachedOutputState.bDiscardRenderResult = true;
@@ -280,7 +295,7 @@ void UMoviePipeline::TickProducingFrames()
 		// Render the next frame at a reasonable frame rate to pass time in the world.
 		double FrameDeltaTime = GetPipelinePrimaryConfig()->GetEffectiveFrameRate(TargetSequence).AsInterval();
 
-		UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("[%d] Shot WarmUp set engine DeltaTime to %f seconds."), GFrameCounter, FrameDeltaTime);
+		UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[%lld] Shot WarmUp set engine DeltaTime to %f seconds.", GFrameCounter, FrameDeltaTime);
 		CustomTimeStep->SetCachedFrameTiming(MoviePipeline::FFrameTimeStepCache(FrameDeltaTime));
 
 		if (!CurrentCameraCut->ShotInfo.bEmulateFirstFrameMotionBlur)
@@ -384,7 +399,7 @@ void UMoviePipeline::TickProducingFrames()
 		// MotionBlur because the render tick needs to know that it is processing motion blur (it's a special case
 		// with many renders for a frame to fill history buffers).
 		CurrentCameraCut->ShotInfo.bHasEvaluatedMotionBlurFrame = true;
-		UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("[%d] Shot MotionBlur set engine DeltaTime to %f seconds."), GFrameCounter, FrameDeltaTime);
+		UE_LOGF(LogMovieRenderPipeline, Verbose, "[%lld] Shot MotionBlur set engine DeltaTime to %f seconds.", GFrameCounter, FrameDeltaTime);
 		TRACE_BOOKMARK(TEXT("MoviePipeline - MotionBlurEmulation"));
 
 		return;
@@ -593,7 +608,7 @@ void UMoviePipeline::TickProducingFrames()
 		FFrameTime UndilatedDeltaFrameTime = DeltaFrameTime;
 		if (!FMath::IsNearlyEqual(WorldTimeDilation, 1.f))
 		{
-			UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("[%d] Modified FrameDeltaTime by a factor of %f to account for World Time Dilation."), GFrameCounter, WorldTimeDilation);
+			UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[%lld] Modified FrameDeltaTime by a factor of %f to account for World Time Dilation.", GFrameCounter, WorldTimeDilation);
 
 			// This is technically always a frame behind as this function executes before Sequencer evaluates slow-mo tracks
 			// and sets the World Time Dilation, but it is close enough for now.
@@ -657,26 +672,36 @@ void UMoviePipeline::TickProducingFrames()
 		CurrentCameraCut->ShotInfo.CurrentTickInRoot += DeltaFrameTime.GetFrame();
 
 		FFrameTime FinalEvalTime = FrameMetrics.GetFinalEvalTime(CurrentCameraCut->ShotInfo.CurrentTickInRoot);
-		UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("[%d] FinalEvalTime: %s (Tick: %d SOffset: %d MOffset: %d)"), 
+		UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[%lld] FinalEvalTime: %ls (Tick: %d SOffset: %d MOffset: %d)", 
 			GFrameCounter, *LexToString(FinalEvalTime.FloorToFrame()),
 			CurrentCameraCut->ShotInfo.CurrentTickInRoot.Value, FrameMetrics.ShutterOffsetTicks.GetFrame().Value, FrameMetrics.MotionBlurCenteringOffsetTicks.GetFrame().Value);
 
 
-		if (!LevelSequenceActor->GetSequencePlayer()->IsPlaying())
+		if (!LevelSequenceActor->GetSequencePlayer()->IsPlaying()
+			|| CurrentCameraCut->ShotInfo.bNeedsAudioResetOnRenderStart)
 		{
 			// If the level sequence actor isn't playing then this is the first frame that we're trying to render for the shot.
 			// We want to trigger a jump and then a play (and then set the SetCachedFrameTiming below as normal). The jump is
 			// important because we're going backwards in time from the motion blur frame, and some tracks need to be notified
 			// of a jump when time goes backwards.
+			//
+			// bNeedsAudioResetOnRenderStart covers the non-emulated warm-up path where the sequence was already playing:
+			// the jump causes the audio system to issue StopAndPlay for all sounds, resetting procedural generators
+			// (e.g. MetaSound) whose state advanced during warm-up, before recording opens.
+			CurrentCameraCut->ShotInfo.bNeedsAudioResetOnRenderStart = false;
+
 			FFrameTime TimeInPlayRate = FFrameRate::TransformTime(FinalEvalTime, FrameMetrics.TickResolution, TargetSequence->GetMovieScene()->GetDisplayRate());
 			LevelSequenceActor->GetSequencePlayer()->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(TimeInPlayRate, EUpdatePositionMethod::Jump));
-			LevelSequenceActor->GetSequencePlayer()->Play();
+			if (!LevelSequenceActor->GetSequencePlayer()->IsPlaying())
+			{
+				LevelSequenceActor->GetSequencePlayer()->Play();
+			}
 		}
 
 		if (DeltaFrameTime.GetFrame() == FFrameNumber(0))
 		{
 			// Too many temporal samples for the given shutter angle.
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Too many temporal samples for the given shutter angle/tick rate combination. Temporal Samples: %d Shutter Angle: %f TicksPerOutputFrame: %s TicksPerSample: %s. Consider converting to Spatial Samples instead!"),
+			UE_LOGF(LogMovieRenderPipeline, Error, "Too many temporal samples for the given shutter angle/tick rate combination. Temporal Samples: %d Shutter Angle: %f TicksPerOutputFrame: %ls TicksPerSample: %ls. Consider converting to Spatial Samples instead!",
 				AntiAliasingSettings->TemporalSampleCount, FrameMetrics.ShutterAnglePercentage, *LexToString(FrameMetrics.TicksPerOutputFrame), *LexToString(FrameMetrics.TicksPerSample));
 			DeltaFrameTime = FFrameTime(FFrameNumber(1));
 		}
@@ -697,6 +722,14 @@ void UMoviePipeline::TickProducingFrames()
 		// camera cut. If it does, we don't want to produce this frame as that would produce an extra frame at the end!
 		if (CurrentCameraCut->ShotInfo.CurrentTickInRoot >= CurrentCameraCut->ShotInfo.TotalOutputRangeRoot.GetUpperBoundValue())
 		{
+			// If this output frame started but cannot reach its final temporal sample, don't let it consume an output frame number.
+			if (CachedOutputState.TemporalSampleIndex > 0 && CachedOutputState.ShotOutputFrameNumber >= 0)
+			{
+				CurrentCameraCut->ShotInfo.WorkMetrics.OutputFrameIndex--;
+				CachedOutputState.OutputFrameNumber--;
+				CachedOutputState.ShotOutputFrameNumber--;
+			}
+
 			// If this isn't the last shot, we'll immediately call this function again to just
 			// determine a new setup/seek/etc. on the same engine tick. Otherwise we would have
 			// used a random delta time that didn't actually correlate to anything.
@@ -706,10 +739,8 @@ void UMoviePipeline::TickProducingFrames()
 				CachedOutputState.TemporalSampleIndex = -1;
 				TickProducingFrames();
 			}
-			else
-			{
-				return;
-			}
+
+			return;
 		}
 
 		// If we've made it this far, we're going to produce a frame so we can check to see if we want to increment the output

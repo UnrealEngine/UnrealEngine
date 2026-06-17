@@ -555,17 +555,17 @@ void FDataprepCoreUtils::AddDataprepAssetUserData(UObject* Target, UDataprepAsse
 
 void FDataprepCoreUtils::FDataprepLogger::LogInfo(const FText& InLogText, const UObject& InObject)
 {
-	UE_LOG( LogDataprepCore, Log, TEXT("%s : %s"), *InObject.GetName(), *InLogText.ToString() );
+	UE_LOGF( LogDataprepCore, Log, "%ls : %ls", *InObject.GetName(), *InLogText.ToString() );
 }
 
 void FDataprepCoreUtils::FDataprepLogger::LogWarning(const FText& InLogText, const UObject& InObject)
 {
-	UE_LOG( LogDataprepCore, Warning, TEXT("%s : %s"), *InObject.GetName(), *InLogText.ToString() );
+	UE_LOGF( LogDataprepCore, Warning, "%ls : %ls", *InObject.GetName(), *InLogText.ToString() );
 }
 
 void FDataprepCoreUtils::FDataprepLogger::LogError(const FText& InLogText,  const UObject& InObject)
 {
-	UE_LOG( LogDataprepCore, Error, TEXT("%s : %s"), *InObject.GetName(), *InLogText.ToString() );
+	UE_LOGF( LogDataprepCore, Error, "%ls : %ls", *InObject.GetName(), *InLogText.ToString() );
 }
 
 void FDataprepCoreUtils::FDataprepProgressUIReporter::BeginWork( const FText& InTitle, float InAmountOfWork, bool bInterruptible )
@@ -608,7 +608,7 @@ FFeedbackContext* FDataprepCoreUtils::FDataprepProgressUIReporter::GetFeedbackCo
 
 void FDataprepCoreUtils::FDataprepProgressTextReporter::BeginWork( const FText& InTitle, float InAmountOfWork, bool /*bInterruptible*/ )
 {
-	UE_LOG( LogDataprepCore, Log, TEXT("Start: %s ..."), *InTitle.ToString() );
+	UE_LOGF( LogDataprepCore, Log, "Start: %ls ...", *InTitle.ToString() );
 	++TaskDepth;
 }
 
@@ -624,7 +624,7 @@ void FDataprepCoreUtils::FDataprepProgressTextReporter::ReportProgress( float Pr
 {
 	if( TaskDepth > 0 )
 	{
-		UE_LOG( LogDataprepCore, Log, TEXT("Doing %s ..."), *InMessage.ToString() );
+		UE_LOGF( LogDataprepCore, Log, "Doing %ls ...", *InMessage.ToString() );
 	}
 }
 

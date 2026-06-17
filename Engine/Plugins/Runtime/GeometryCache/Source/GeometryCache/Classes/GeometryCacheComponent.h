@@ -125,6 +125,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
 	UE_API void SetLooping( const bool bNewLooping);
 
+	/** Get whether this GeometryCache is interpolating frames. */
+	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
+	UE_API bool IsInterpolatingFrames() const;
+
+	/** Set whether this GeometryCache is interpolating frames. */
+	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
+	UE_API void SetInterpolateFrames(const bool bNewInterpolating);
+
 	/** Get whether this GeometryCache is extrapolating frames. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
 	UE_API bool IsExtrapolatingFrames() const;
@@ -298,6 +306,10 @@ protected:
 
 	UPROPERTY(EditAnywhere, Interp, Category = GeometryCache)
 	bool bLooping;
+
+	/** Enable frame interpolation for sub-frame sampling of constant topologies */
+	UPROPERTY(EditAnywhere, Category = GeometryCache, AdvancedDisplay)
+	bool bInterpolateFrames;
 
 	/** Enable frame extrapolation for sub-frame sampling of non-constant topologies with imported motion vectors */
 	UPROPERTY(EditAnywhere, Category = GeometryCache, AdvancedDisplay)

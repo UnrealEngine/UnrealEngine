@@ -23,7 +23,7 @@ namespace AutoRTFM
 //    {
 //        WrappedSharedPtr.Object->DoSomething();
 //    });
-template<typename ObjectType>
+template <typename ObjectType>
 class AUTORTFM_OPEN TOpenWrapper final
 {
 public:

@@ -220,7 +220,7 @@ class IXmppConnection
 public:
 
 	/** destructor */
-	virtual ~IXmppConnection() {}
+	virtual ~IXmppConnection() = default;
 
 	/**
 	 * Configure the connection with server details

@@ -16,10 +16,12 @@ public:
 	void	Add( uint32 Page, uint32 Count );
 
 	uint32	GetNum() const					{ return NumPages; }
-	uint32	GetPage( uint32 Index ) const	{ return Pages[ Index ]; }
-	uint32	GetCount( uint32 Index ) const	{ return Counts[ Index ]; }
+	uint32	GetPage(uint32 Index) const		{ checkSlow(Index < NumPages); const uint32 SortedIndex = bSorted ? SortOrder[Index] : Index; checkSlow(SortedIndex < NumPages); return Pages[SortedIndex]; }
+	uint32	GetCount(uint32 Index) const	{ checkSlow(Index < NumPages); const uint32 SortedIndex = bSorted ? SortOrder[Index] : Index; checkSlow(SortedIndex < NumPages); return Counts[SortedIndex]; }
 
 	void	MergePages(const FUniquePageList* RESTRICT Other);
+
+	void	SortPages();
 
 private:
 	enum
@@ -29,20 +31,23 @@ private:
 	};
 
 	bool bInitialized;
+	bool bSorted;
 	uint32 NumPages;
 	uint32 MaxNumCollisions;
 	uint16 HashIndices[HashSize];
 	uint32 Pages[ MaxUniquePages ];
 	uint16 Counts[ MaxUniquePages ];
+	uint16 SortOrder[ MaxUniquePages ];
 };
 
-FUniquePageList::FUniquePageList()
+inline FUniquePageList::FUniquePageList()
 	: bInitialized( false )
+	, bSorted( false )
 	, NumPages( 0 )
 	, MaxNumCollisions( 0 )
 {}
 
-void FUniquePageList::Initialize()
+inline void FUniquePageList::Initialize()
 {
 	if (!bInitialized)
 	{
@@ -51,7 +56,7 @@ void FUniquePageList::Initialize()
 	}
 }
 
-void FUniquePageList::Add( uint32 Page, uint32 Count )
+inline void FUniquePageList::Add( uint32 Page, uint32 Count )
 {
 	uint32 HashIndex = MurmurFinalize32(Page) & (HashSize - 1u);
 	uint32 NumCollisions = 0u;
@@ -78,15 +83,27 @@ void FUniquePageList::Add( uint32 Page, uint32 Count )
 		HashIndex = (HashIndex + 1u) & (HashSize - 1u);
 		++NumCollisions;
 	}
+	bSorted = false;
 #if DO_GUARD_SLOW
 	MaxNumCollisions = FMath::Max(MaxNumCollisions, NumCollisions);
 #endif // DO_GUARD_SLOW
 }
 
-void FUniquePageList::MergePages(const FUniquePageList* RESTRICT Other)
+inline void FUniquePageList::MergePages(const FUniquePageList* RESTRICT Other)
 {
 	for (uint32 Index = 0u; Index < Other->NumPages; ++Index)
 	{
 		Add(Other->Pages[Index], Other->Counts[Index]);
 	}
+}
+
+inline void FUniquePageList::SortPages()
+{
+	for (uint32 Index = 0; Index < NumPages; ++Index)
+	{
+		SortOrder[Index] = Index;
+	}
+	Algo::Sort(MakeArrayView(SortOrder, NumPages), [this](uint32 A, uint32 B) { return Counts[A] == Counts[B] ? A < B : Counts[A] > Counts[B]; });
+
+	bSorted = true;
 }

@@ -170,7 +170,7 @@ namespace UE::UAF
 
 		// Returns a typed graph instance component, creating it lazily the first time it is queried
 		template<class ComponentType>
-		ComponentType& GetComponent() const;
+		ComponentType& GetOrAddComponent() const;
 
 		// Returns a typed graph instance component pointer if found or nullptr otherwise
 		template<class ComponentType>
@@ -202,9 +202,8 @@ namespace UE::UAF
 		// Returns the bound root graph instance
 		FAnimNextGraphInstance& GetRootGraphInstance() const { return *RootGraphInstance; }
 
-		// Returns the skeletal mesh component associated to the graph execution
-		void SetBindingObject(const TWeakObjectPtr<const USkeletalMeshComponent>& InBindingObject) { BindingObject = InBindingObject; }
-		const TWeakObjectPtr<const USkeletalMeshComponent> GetBindingObject() const { return BindingObject; }
+		// Returns the skeletal mesh component associated to the graph execution, if any
+		UE_API TWeakObjectPtr<const USkeletalMeshComponent> GetBindingObject() const;
 
 		// Returns the local thread memstack
 		FMemStack& GetMemStack() const { return MemStack; }
@@ -213,6 +212,9 @@ namespace UE::UAF
 		// Get the debug draw interface
 		UE_API FRigVMDrawInterface* GetDebugDrawInterface() const;
 #endif
+		
+		UE_API void Log(ELogVerbosity::Type Verbosity, const FString& Message, const FString& TraitName) const;
+
 	private:
 		// No copy or move
 		FExecutionContext(const FExecutionContext&) = delete;
@@ -229,9 +231,6 @@ namespace UE::UAF
 		UE_API const FTrait* GetTrait(const FTraitTemplate& TraitDesc) const;
 
 	protected:
-		// The skeletal mesh component associated to the graph execution
-		TWeakObjectPtr<const USkeletalMeshComponent> BindingObject = nullptr;
-
 		// The memstack of the local thread
 		FMemStack& MemStack;
 
@@ -330,11 +329,11 @@ namespace UE::UAF
 	}
 
 	template<class ComponentType>
-	ComponentType& FExecutionContext::GetComponent() const
+	ComponentType& FExecutionContext::GetOrAddComponent() const
 	{
 		static_assert(std::is_base_of<FUAFGraphInstanceComponent, ComponentType>::value, "ComponentType type must derive from FGraphInstanceComponent");
 
-		return RootGraphInstance->GetComponent<ComponentType>();
+		return RootGraphInstance->GetOrAddComponent<ComponentType>();
 	}
 
 	template<class ComponentType>

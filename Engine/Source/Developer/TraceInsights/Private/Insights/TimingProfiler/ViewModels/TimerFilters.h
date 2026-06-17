@@ -13,7 +13,7 @@
 
 namespace TraceServices
 {
-	class ITimingProfilerTimerReader;
+	struct FMetadataSpec;
 }
 
 namespace UE::Insights::TimingProfiler
@@ -36,11 +36,11 @@ public:
 		FilterValue = Other.FilterValue;
 	}
 
-	virtual ~FTimerNameFilterState() {}
+	virtual ~FTimerNameFilterState() = default;
 
 	virtual void Update() override;
 
-	virtual bool ApplyFilter(const FFilterContext& Context) const override;
+	virtual bool ApplyFilter(const FBaseFilterContext& Context) const override;
 
 	virtual void SetFilterValue(FString InFilterValue) override { FilterValue = InFilterValue; }
 
@@ -61,11 +61,11 @@ class FTimerNameFilter : public FFilterWithSuggestions
 public:
 	FTimerNameFilter();
 
-	virtual ~FTimerNameFilter() {}
+	virtual ~FTimerNameFilter() = default;
 
 	virtual TSharedRef<FFilterState> BuildFilterState()
-	{ 
-		return MakeShared<FTimerNameFilterState>(SharedThis(this)); 
+	{
+		return MakeShared<FTimerNameFilterState>(SharedThis(this));
 	}
 
 	virtual TSharedRef<FFilterState> BuildFilterState(const FFilterState& Other)
@@ -109,11 +109,11 @@ class FMetadataFilterState : public FFilterState, public TSharedFromThis<FMetada
 public:
 	FMetadataFilterState(TSharedRef<FFilter> InFilter);
 
-	virtual ~FMetadataFilterState() {}
+	virtual ~FMetadataFilterState() = default;
 
 	virtual void Update() override;
 
-	virtual bool ApplyFilter(const FFilterContext& Context) const override;
+	virtual bool ApplyFilter(const FBaseFilterContext& Context) const override;
 
 	virtual void SetFilterValue(FString InFilterValue) override {}
 
@@ -138,7 +138,9 @@ private:
 	FText GetTermTextBoxValue() const;
 	void OnTermTextBoxValueCommitted(const FText& InNewText, ETextCommit::Type InTextCommit);
 
-	bool ApplyFilterToMetadata(TArrayView<const uint8>& Metadata) const;
+	bool ApplyFilterToMetadata(const TraceServices::FMetadataSpec* MetadataSpec, TArrayView<const uint8>& Metadata) const;
+
+	bool ShouldShowAllMetadataEvents() const { return bKeyAllowsAll && bTermAllowsAll; }
 
 private:
 	FString Key;
@@ -147,17 +149,16 @@ private:
 	typedef TVariant<double, int64, bool> ConvertedDataVariant;
 	ConvertedDataVariant ConvertedData;
 
-	bool bShowAllMetadataEvents = false;
-	
+	bool bKeyAllowsAll = false;
+	bool bTermAllowsAll = false;
+
 	TArray<TSharedPtr<FMetadataFilterDataTypeEntry>> AvailableDataTypes;
 	TSharedPtr<FMetadataFilterDataTypeEntry> SelectedDataType;
-	
+
 	TArray<TSharedPtr<IFilterOperator>> AvailableOperators;
 	TArray<TSharedPtr<IFilterOperator>> BoolOperators;
 
 	TSharedPtr<SComboBox<TSharedPtr<IFilterOperator>>> OperatorComboBox;
-
-	const TraceServices::ITimingProfilerTimerReader* TimerReader;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -169,7 +170,7 @@ class FMetadataFilter : public FFilter
 public:
 	FMetadataFilter();
 
-	virtual ~FMetadataFilter() {}
+	virtual ~FMetadataFilter() = default;
 
 	virtual TSharedRef<FFilterState> BuildFilterState()
 	{

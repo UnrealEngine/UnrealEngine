@@ -10,12 +10,11 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogCollisionProfile, Warning, All)
 
-#define MIN_CUSTOMIZABLE_COLLISIONCHANNEL	ECC_GameTraceChannel1
-#define MAX_CUSTOMIZABLE_COLLISIONCHANNEL	ECC_GameTraceChannel18
+constexpr uint32 MaxNumCollisionChannels = 64;
 #define IS_VALID_COLLISIONCHANNEL(x) ((x)> ECC_Destructible && (x) < ECC_OverlapAll_Deprecated)
 
 // do not chnage this name. This value is serialize to other object, if you change, it will mess up serialization, you'll need to fix up name by versioning
-FName UCollisionProfile::CustomCollisionProfileName = FName(TEXT("Custom"));
+FName UCollisionProfile::CustomCollisionProfileName = FName("Custom");
 
 //////////////////////////////////////////////////////////////////////////
 FCollisionResponseTemplate::FCollisionResponseTemplate()
@@ -39,13 +38,14 @@ bool FCollisionResponseTemplate::IsEqual(const TEnumAsByte<ECollisionEnabled::Ty
 
 //////////////////////////////////////////////////////////////////////////
 
-ENGINE_API const FName UCollisionProfile::NoCollision_ProfileName = FName(TEXT("NoCollision"));
-ENGINE_API const FName UCollisionProfile::BlockAll_ProfileName = FName(TEXT("BlockAll"));
-ENGINE_API const FName UCollisionProfile::PhysicsActor_ProfileName = FName(TEXT("PhysicsActor"));
-ENGINE_API const FName UCollisionProfile::BlockAllDynamic_ProfileName = FName(TEXT("BlockAllDynamic"));
-ENGINE_API const FName UCollisionProfile::Pawn_ProfileName = FName(TEXT("Pawn"));
-ENGINE_API const FName UCollisionProfile::Vehicle_ProfileName = FName(TEXT("Vehicle"));
-ENGINE_API const FName UCollisionProfile::DefaultProjectile_ProfileName = FName(TEXT("DefaultProjectile"));
+ENGINE_API const FName UCollisionProfile::NoCollision_ProfileName = FName("NoCollision");
+ENGINE_API const FName UCollisionProfile::BlockAll_ProfileName = FName("BlockAll");
+ENGINE_API const FName UCollisionProfile::OverlapAll_ProfileName = FName("OverlapAll");
+ENGINE_API const FName UCollisionProfile::PhysicsActor_ProfileName = FName("PhysicsActor");
+ENGINE_API const FName UCollisionProfile::BlockAllDynamic_ProfileName = FName("BlockAllDynamic");
+ENGINE_API const FName UCollisionProfile::Pawn_ProfileName = FName("Pawn");
+ENGINE_API const FName UCollisionProfile::Vehicle_ProfileName = FName("Vehicle");
+ENGINE_API const FName UCollisionProfile::DefaultProjectile_ProfileName = FName("DefaultProjectile");
 
 
 UCollisionProfile::UCollisionProfile(const FObjectInitializer& ObjectInitializer)
@@ -281,7 +281,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 		// make sure it doesn't have any 
 		if (Iter->Name == CustomCollisionProfileName)
 		{
-			UE_LOG(LogCollisionProfile, Error, TEXT("Profiles contain invalid name : %s is reserved for internal use"), *CustomCollisionProfileName.ToString());
+			UE_LOGF(LogCollisionProfile, Error, "Profiles contain invalid name : %ls is reserved for internal use", *CustomCollisionProfileName.ToString());
 			Profiles.RemoveAt(Iter.GetIndex());
 		}
 	}
@@ -289,8 +289,8 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 	// this can be used in #2, so had to fix up first
 
 	// this is to replace ECollisionChannel's DisplayName to be defined by users
-	FString EngineTraceChannel	= TEXT("EngineTraceChannel");
-	FString GameTraceChannel	= TEXT("GameTraceChannel");
+	FString EngineTraceChannel	= "EngineTraceChannel";
+	FString GameTraceChannel	= "GameTraceChannel";
 
 	// find the enum
 	UEnum* Enum = StaticEnum<ECollisionChannel>();
@@ -298,11 +298,11 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 	check (Enum);
 	UStruct* Struct = FCollisionResponseContainer::StaticStruct(); 
 	check (Struct);
-	static const FString DisplayNameKey = TEXT("DisplayName");
-	static const FString ScriptNameKey = TEXT("ScriptName");
-	static const FString TraceType = TEXT("TraceQuery");
-	static const FString TraceValue = TEXT("1");
-	static const FString HiddenMeta = TEXT("Hidden");
+	static const FString DisplayNameKey = "DisplayName";
+	static const FString ScriptNameKey = "ScriptName";
+	static const FString TraceType = "TraceQuery";
+	static const FString TraceValue = "1";
+	static const FString HiddenMeta = "Hidden";
 
 	// need to initialize displaynames separate
 	int32 NumEnum = Enum->NumEnums();
@@ -312,7 +312,24 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 	ObjectTypeMapping.Empty();
 
 	// first go through enum entry, and add suffix to displaynames
-	static const FString Prefix = TEXT("ECC_");
+	static const FString Prefix = "ECC_";
+
+	auto DisplayNameToScriptName = 
+		[](const FString& DisplayName, FStringView DeprecatedScriptName = FStringView())
+		{
+			FString ScriptName = DisplayName;
+			ScriptName.RemoveSpacesInline();
+			if (!ScriptName.StartsWith(Prefix))
+			{
+				ScriptName.InsertAt(0, Prefix);
+			}
+			if (!DeprecatedScriptName.IsEmpty())
+			{
+				ScriptName += TEXT(';');
+				ScriptName += DeprecatedScriptName;
+			}
+			return ScriptName;
+		};
 
 	// need to have mapping table between ECollisionChannel and EObjectTypeQuery/ETraceTypeQuery
 	UEnum* ObjectTypeEnum = StaticEnum<EObjectTypeQuery>();
@@ -334,7 +351,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 			if (!Field)
 			{
 				// error - this is bad. This means somebody changed variable name without changing channel enum
-				UE_LOG(LogCollisionProfile, Error, TEXT("Variable (%s) isn't found for Channel (%s). \nPlease make sure you name matches between ECollisionChannel and FCollisionResponseContainer."), *DisplayName.ToString(), *EnumName);
+				UE_LOGF(LogCollisionProfile, Error, "Variable (%ls) isn't found for Channel (%ls). \nPlease make sure you name matches between ECollisionChannel and FCollisionResponseContainer.", *DisplayName.ToString(), *EnumName);
 			}
 
 #if WITH_EDITOR
@@ -400,7 +417,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 
 				if (TraceTypeMapping.Contains(EnumIndex) || ObjectTypeMapping.Contains(EnumIndex))
 				{
-					UE_LOG(LogCollisionProfile, Warning, TEXT("Cannot map multiple responses to the same collision channel (%d); ignoring '%s' "), EnumIndex, *DisplayValue);
+					UE_LOGF(LogCollisionProfile, Warning, "Cannot map multiple responses to the same collision channel (%d); ignoring '%ls' ", EnumIndex, *DisplayValue);
 					DefaultChannelResponses.RemoveAt(ChannelResponseIndex);
 					// decrement iterator so this index gets processed again (since we just removed an entry)
 					--ChannelResponseIndex;
@@ -412,12 +429,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 
 #if WITH_EDITOR
 				// Create the name to use when exposing this channel for scripting
-				FString ScriptValue = DisplayValue;
-				ScriptValue.RemoveSpacesInline();
-				if (!ScriptValue.StartsWith(Prefix))
-				{
-					ScriptValue.InsertAt(0, Prefix);
-				}
+				FString ScriptValue = DisplayNameToScriptName(DisplayValue);
 
 				// set displayvalue for this enum entry
 				Enum->SetMetaData(*DisplayNameKey, *DisplayValue, EnumIndex);
@@ -463,7 +475,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 			else
 			{
 				// missing name
-				UE_LOG(LogCollisionProfile, Warning, TEXT("Name can't be empty for Channel (%d) "), EnumIndex );
+				UE_LOGF(LogCollisionProfile, Warning, "Name can't be empty for Channel (%d) ", EnumIndex );
 			}
 
 			// allow it to set default response
@@ -472,7 +484,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 		else
 		{
 			// you can't customize those channels
-			UE_LOG(LogCollisionProfile, Warning, TEXT("Default Setup doesn't allow for predefined engine channels (%d) "), EnumIndex);
+			UE_LOGF(LogCollisionProfile, Warning, "Default Setup doesn't allow for predefined engine channels (%d) ", EnumIndex);
 		}
 	}
 
@@ -501,7 +513,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 					{
 						TraceTypeEnum->RemoveMetaData(*HiddenMeta, TraceTypeIndex);
 						TraceTypeEnum->SetMetaData(*DisplayNameKey, *DisplayName, TraceTypeIndex);
-						TraceTypeEnum->SetMetaData(*ScriptNameKey, *ScriptName, TraceTypeIndex);
+						TraceTypeEnum->SetMetaData(*ScriptNameKey, ScriptName.IsEmpty() ? *DisplayNameToScriptName(DisplayName, TraceTypeEnum->GetNameStringByIndex(TraceTypeIndex)) : *ScriptName, TraceTypeIndex);
 						++TraceTypeMappingCount;
 					}
 				}
@@ -512,7 +524,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 					{
 						ObjectTypeEnum->RemoveMetaData(*HiddenMeta, ObjectTypeIndex);
 						ObjectTypeEnum->SetMetaData(*DisplayNameKey, *DisplayName, ObjectTypeIndex);
-						ObjectTypeEnum->SetMetaData(*ScriptNameKey, *ScriptName, ObjectTypeIndex);
+						ObjectTypeEnum->SetMetaData(*ScriptNameKey, ScriptName.IsEmpty() ? *DisplayNameToScriptName(DisplayName, ObjectTypeEnum->GetNameStringByIndex(ObjectTypeIndex)) : *ScriptName, ObjectTypeIndex);
 						++ObjectTypeMappingCount;
 					}
 				}
@@ -542,7 +554,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 		else
 		{
 			// print error 
-			UE_LOG(LogCollisionProfile, Warning, TEXT("CollisionChannel Redirects : Name Can't be none (%s: %s)"), *OldName.ToString(), *NewName.ToString());
+			UE_LOGF(LogCollisionProfile, Warning, "CollisionChannel Redirects : Name Can't be none (%ls: %ls)", *OldName.ToString(), *NewName.ToString());
 		}
 	}
 
@@ -574,7 +586,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 			else
 			{
 				// print error
-				UE_LOG(LogCollisionProfile, Warning, TEXT("ProfileRedirect (%s : %s) - New Name (\'%s\') isn't found "),
+				UE_LOGF(LogCollisionProfile, Warning, "ProfileRedirect (%ls : %ls) - New Name (\'%ls\') isn't found ",
 					*OldName.ToString(), *NewName.ToString(), *NewName.ToString());
 			}
 		}
@@ -641,7 +653,7 @@ void UCollisionProfile::FillProfileData(TArray<FCollisionResponseTemplate>& Prof
 				}
 				else
 				{
-					UE_LOG(LogCollisionProfile, Warning, TEXT("Profile (%s) ObjectTypeName (%s) is Trace Type. You can set Object Type Channel to Object Type."),
+					UE_LOGF(LogCollisionProfile, Warning, "Profile (%ls) ObjectTypeName (%ls) is Trace Type. You can set Object Type Channel to Object Type.",
 						*Template.Name.ToString(), *Template.ObjectTypeName.ToString());
 
 					ProfileList.RemoveAt(ProfileIndex);
@@ -651,7 +663,7 @@ void UCollisionProfile::FillProfileData(TArray<FCollisionResponseTemplate>& Prof
 			}
 			else
 			{
-				UE_LOG(LogCollisionProfile, Warning, TEXT("Profile (%s) ObjectTypeName (%s) is invalid. "), 
+				UE_LOGF(LogCollisionProfile, Warning, "Profile (%ls) ObjectTypeName (%ls) is invalid. ", 
 					*Template.Name.ToString(), *Template.ObjectTypeName.ToString());
 
 				ProfileList.RemoveAt(ProfileIndex);
@@ -700,7 +712,7 @@ int32 UCollisionProfile::LoadCustomResponses(FCollisionResponseTemplate& Templat
 		else
 		{
 			// print error
-			UE_LOG(LogCollisionProfile, Warning, TEXT("Profile (%s) - Custom Channel Name = \'%s\' hasn't been found"), 
+			UE_LOGF(LogCollisionProfile, Warning, "Profile (%ls) - Custom Channel Name = \'%ls\' hasn't been found", 
 				*Template.Name.ToString(), *Custom.Channel.ToString());
 		}
 	}
@@ -713,7 +725,7 @@ void UCollisionProfile::SaveCustomResponses(FCollisionResponseTemplate& Template
 	const FCollisionResponseContainer& DefaultContainer = FCollisionResponseContainer::GetDefaultResponseContainer();
 
 	Template.CustomResponses.Empty();
-	for(int32 Index=0; Index<32; ++Index)
+	for(int32 Index=0; Index<MaxNumCollisionChannels; ++Index)
 	{
 		//Save responses different from default
 		if(Template.ResponseToChannels.EnumArray[Index] != DefaultContainer.EnumArray[Index])

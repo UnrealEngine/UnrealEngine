@@ -20,6 +20,7 @@
 #include "UObject/UE5SpecialProjectStreamObjectVersion.h"
 #include "GPUSkinCache.h"
 #include "Serialization/MemoryWriter.h"
+#include "RHIResourceUtils.h"
 
 #if WITH_EDITOR
 #include "Modules/ModuleManager.h"
@@ -32,7 +33,6 @@ static FAutoConsoleVariableRef CVarStripSkeletalMeshLodsBelowMinLod(
 	GStripSkeletalMeshLodsDuringCooking,
 	TEXT("If set will strip skeletal mesh LODs under the minimum renderable LOD for the target platform during cooking.")
 );
-
 
 
 namespace
@@ -77,12 +77,6 @@ namespace
 	};
 }
 
-static bool IsMeshDeformerAvailable(EShaderPlatform InPlatform)
-{
-	static IMeshDeformerProvider* MeshDeformerProvider = IMeshDeformerProvider::Get();
-	return MeshDeformerProvider && MeshDeformerProvider->IsSupported(InPlatform);
-}
-
 /** 
  * This function returns true if the duplicate vertices should be cooked. 
  * The data is used to deal with seams along split vertices when recomputing normals at runtime.
@@ -116,7 +110,7 @@ static bool IsMeshDeformerSupportedByCookTargetPlatform(const ITargetPlatform& I
 	{
 		const EShaderPlatform LegacyShaderPlatform = ShaderFormatToLegacyShaderPlatform(TargetedShaderFormats[FormatIndex]);
 		
-		if (IsMeshDeformerAvailable(LegacyShaderPlatform))
+		if (AreMeshDeformersAvailable(LegacyShaderPlatform))
 		{
 			return true;
 		}
@@ -129,7 +123,7 @@ static bool IsMeshDeformerSupportedByCookTargetPlatform(const ITargetPlatform& I
 FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S)
 {
 	const uint8 DuplicatedVertices = 1;
-	
+
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FRecomputeTangentCustomVersion::GUID);
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
@@ -184,7 +178,21 @@ FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S)
 
 	Ar << S.BoneMap;
 	Ar << S.NumVertices;
-	Ar << S.MaxBoneInfluences;
+
+	if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) >= FUE5MainStreamObjectVersion::SkeletalMeshUnifiedBoneMap)
+	{
+		const uint32 UnifiedBoneMapBit = 1u << 31;
+		uint32 PackedBits = S.MaxBoneInfluences | (S.bUnifiedBoneMap ? UnifiedBoneMapBit : 0);
+		Ar << PackedBits;
+		S.bUnifiedBoneMap   = (PackedBits &  UnifiedBoneMapBit) != 0;
+		S.MaxBoneInfluences = (PackedBits & ~UnifiedBoneMapBit);
+	}
+	else
+	{
+		Ar << S.MaxBoneInfluences;
+		S.bUnifiedBoneMap = false;
+	}
+
 	Ar << S.CorrespondClothAssetIndex;
 	Ar << S.ClothingData;
 	if (!StripFlags.IsClassDataStripped(DuplicatedVertices))
@@ -315,7 +323,7 @@ void FSkeletalMeshLODRenderData::ReleaseResources()
 	DecrementMemoryStats();
 
 	MultiSizeIndexContainer.ReleaseResources();
-
+	
 	BeginReleaseResource(&StaticVertexBuffers.PositionVertexBuffer, &UE::RenderCommandPipe::SkeletalMesh);
 	BeginReleaseResource(&StaticVertexBuffers.StaticMeshVertexBuffer, &UE::RenderCommandPipe::SkeletalMesh);
 	SkinWeightVertexBuffer.BeginReleaseResources();
@@ -364,7 +372,6 @@ void FSkeletalMeshLODRenderData::IncrementMemoryStats(bool bNeedsVertexColors)
 void FSkeletalMeshLODRenderData::DecrementMemoryStats()
 {
 	DEC_DWORD_STAT_BY(STAT_SkeletalMeshIndexMemory, MultiSizeIndexContainer.IsIndexBufferValid() ? (MultiSizeIndexContainer.GetIndexBuffer()->Num() * MultiSizeIndexContainer.GetDataTypeSize()) : 0);
-
 	DEC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, StaticVertexBuffers.PositionVertexBuffer.GetStride() * StaticVertexBuffers.PositionVertexBuffer.GetNumVertices());
 	DEC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, StaticVertexBuffers.StaticMeshVertexBuffer.GetResourceSize());
 
@@ -381,12 +388,14 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 	)
 {
 	const ESkeletalMeshVertexFlags& BuildFlags = InBuildSettings.BuildFlags;
-	
+
 	const bool bUseFullPrecisionUVs = EnumHasAllFlags(BuildFlags, ESkeletalMeshVertexFlags::UseFullPrecisionUVs);
 	const bool bUseHighPrecisionTangentBasis = EnumHasAllFlags(BuildFlags, ESkeletalMeshVertexFlags::UseHighPrecisionTangentBasis);
 	const bool bHasVertexColors = EnumHasAllFlags(BuildFlags, ESkeletalMeshVertexFlags::HasVertexColors);
 	const bool bUseBackwardsCompatibleF16TruncUVs = EnumHasAllFlags(BuildFlags, ESkeletalMeshVertexFlags::UseBackwardsCompatibleF16TruncUVs);
 	const bool bUseHighPrecisionWeights = EnumHasAllFlags(BuildFlags, ESkeletalMeshVertexFlags::UseHighPrecisionWeights);
+
+	const FSkeletalMeshUnifiedBoneIndices UnifiedBoneIndices(InBuildSettings.UnifiedBoneMap);
 
 	// Copy required info from source sections
 	RenderSections.Empty();
@@ -411,10 +420,24 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 		NewRenderSection.ClothingData = ModelSection.ClothingData;
 		NewRenderSection.DuplicatedVerticesBuffer.Init(ModelSection.NumVertices, ModelSection.OverlappingVertices);
 		NewRenderSection.bDisabled = ModelSection.bDisabled;
+
+		if (UnifiedBoneIndices.IsValid())
+		{
+			NewRenderSection.BoneMap = UnifiedBoneIndices.GetBoneMap();
+			NewRenderSection.bUnifiedBoneMap = true;
+
+			// Assign the bone map up the chain to the LOD.
+			UnifiedBoneMap = NewRenderSection.BoneMap;
+		}
+		else
+		{
+			NewRenderSection.BoneMap = ModelSection.BoneMap;
+			NewRenderSection.bUnifiedBoneMap = false;
+		}
 	}
 
 	TArray<FSoftSkinVertex> Vertices;
-	InLODModel->GetVertices(Vertices);
+	InLODModel->GetVertices(Vertices, &UnifiedBoneIndices);
 
 	// match UV and tangent precision for mesh vertex buffer to setting from parent mesh
 	StaticVertexBuffers.StaticMeshVertexBuffer.SetUseFullPrecisionUVs(bUseFullPrecisionUVs);
@@ -467,7 +490,16 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 	// Init skin weight buffer
 	SkinWeightVertexBuffer.SetNeedsCPUAccess(true);
 	SkinWeightVertexBuffer.SetMaxBoneInfluences(InLODModel->GetMaxBoneInfluences());
-	SkinWeightVertexBuffer.SetUse16BitBoneIndex(InLODModel->DoSectionsUse16BitBoneIndex());
+
+	if (UnifiedBoneIndices.IsValid())
+	{
+		SkinWeightVertexBuffer.SetUse16BitBoneIndex(UnifiedBoneIndices.GetNumUnifiedBones() > 256);
+	}
+	else
+	{
+		SkinWeightVertexBuffer.SetUse16BitBoneIndex(InLODModel->DoSectionsUse16BitBoneIndex());
+	}
+
 	SkinWeightVertexBuffer.SetUse16BitBoneWeight(bUseHighPrecisionWeights);
 	SkinWeightVertexBuffer.Init(Vertices);
 
@@ -498,7 +530,7 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 	for (const auto& Pair : InLODModel->SkinWeightProfiles)
 	{
 		FRuntimeSkinWeightProfileData& Override = SkinWeightProfilesData.AddOverrideData(Pair.Key);
-		MeshUtilities.GenerateRuntimeSkinWeightData(InLODModel, Pair.Value.SkinWeights, bUseHighPrecisionWeights, Override);
+		MeshUtilities.GenerateRuntimeSkinWeightData(InLODModel, Pair.Value.SkinWeights, bUseHighPrecisionWeights, Override, &UnifiedBoneIndices);
 	}
 
 	for (const FSkeletalMeshVertexAttributeInfo& VertexAttributeInfo: InVertexAttributeInfos)
@@ -527,6 +559,71 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 	
 	ActiveBoneIndices = InLODModel->ActiveBoneIndices;
 	RequiredBones = InLODModel->RequiredBones;
+
+	if (UnifiedBoneIndices.IsValid())
+	{
+		// With unified bone maps, all sections share the cross-LOD unified BoneMap. This can
+		// introduce bones into this LOD's Section.BoneMap that aren't in RequiredBones (they
+		// came from other LODs or from alternate skin weight profiles, or from Nanite-encoded
+		// vertex references that survive reduction). The invariant Section.BoneMap ⊆ RequiredBones
+		// must hold for ASTP to write transforms for every vertex-referenced bone, otherwise
+		// those slots stay uninitialized and vertices reading them render with garbage transforms.
+		//
+		// Union any unified BoneMap entries that aren't already in RequiredBones, then re-sort.
+		bool bRequiredBonesChanged = false;
+
+		for (const FSkelMeshRenderSection& Section : RenderSections)
+		{
+			for (FBoneIndexType BoneIndex : Section.BoneMap)
+			{
+				if (!RequiredBones.Contains(BoneIndex))
+				{
+					RequiredBones.Add(BoneIndex);
+					ActiveBoneIndices.AddUnique(BoneIndex);
+					bRequiredBonesChanged = true;
+				}
+			}
+		}
+
+		if (bRequiredBonesChanged)
+		{
+			RequiredBones.Sort();
+			ActiveBoneIndices.Sort();
+		}
+	}
+
+	// When a unified bone map is active, every section must share the exact same BoneMap.
+	// That's the defining invariant of unified bone maps — all sections index into one
+	// shared set of bone transforms. If section BoneMaps diverge in size or contents,
+	// vertex bone indices reference different bones depending on which section they're in,
+	// defeating the purpose of unified maps and causing rendering artifacts.
+	if (UnifiedBoneIndices.IsValid() && RenderSections.Num() > 0)
+	{
+		const TArray<FBoneIndexType>& ReferenceBoneMap = RenderSections[0].BoneMap;
+		for (int32 SectionIndex = 1; SectionIndex < RenderSections.Num(); ++SectionIndex)
+		{
+			const TArray<FBoneIndexType>& SectionBoneMap = RenderSections[SectionIndex].BoneMap;
+			if (SectionBoneMap.Num() != ReferenceBoneMap.Num())
+			{
+				UE_LOG(LogSkeletalMesh, Error,
+					TEXT("Unified BoneMap invariant violated: section %d has BoneMap size %d but section 0 has size %d"),
+					SectionIndex, SectionBoneMap.Num(), ReferenceBoneMap.Num());
+				continue;
+			}
+
+			for (int32 BoneMapIndex = 0; BoneMapIndex < SectionBoneMap.Num(); ++BoneMapIndex)
+			{
+				if (SectionBoneMap[BoneMapIndex] != ReferenceBoneMap[BoneMapIndex])
+				{
+					UE_LOG(LogSkeletalMesh, Error,
+						TEXT("Unified BoneMap invariant violated: section %d BoneMap[%d] = %u, but section 0 BoneMap[%d] = %u"),
+						SectionIndex, BoneMapIndex, SectionBoneMap[BoneMapIndex],
+						BoneMapIndex, ReferenceBoneMap[BoneMapIndex]);
+					break; // One error per section is enough.
+				}
+			}
+		}
+	}
 }
 
 #endif // WITH_EDITOR
@@ -696,7 +793,6 @@ bool FSkeletalMeshLODRenderData::ShouldForceKeepCPUResources()
 bool FSkeletalMeshLODRenderData::ShouldKeepCPUResources(const USkinnedAsset* SkinnedAsset, int32 LODIdx, bool bForceKeep)
 {
 	return bForceKeep
-		|| SkinnedAsset->GetResourceForRendering()->RequiresCPUSkinning(GMaxRHIFeatureLevel)
 		|| SkinnedAsset->NeedCPUData(LODIdx);
 }
 
@@ -727,18 +823,22 @@ private:
 
 namespace SkeletalMeshResourceNames
 {
-	static const FName MultiSizeIndexContainerName(TEXT("FSkeletalMeshLODRenderData.MultiSizeIndexContainer"));
-	static const FName StaticPositionVertexBufferName(TEXT("FSkeletalMeshLODRenderData.StaticVertexBuffers.PositionVertexBuffer"));
-	static const FName StaticMeshVertexBufferName(TEXT("FSkeletalMeshLODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer"));
-	static const FName StaticColorVertexBufferName(TEXT("FSkeletalMeshLODRenderData.StaticVertexBuffers.ColorVertexBuffer"));
-	static const FName ClothVertexBufferName(TEXT("FSkeletalMeshLODRenderData.ClothVertexBuffer"));
-	static const FName SourceRayTracingGeometryName(TEXT("FSkeletalMeshLODRenderData.SourceRayTracingGeometry"));
-	static const FName MorphTargetVertexInfoBuffersName(TEXT("FSkeletalMeshLODRenderData.MorphTargetVertexInfoBuffers"));
-	static const FName HalfEdgeBufferName(TEXT("FSkeletalMeshLODRenderData.HalfEdgeBuffer"));
+	static const FName MultiSizeIndexContainerName("FSkeletalMeshLODRenderData.MultiSizeIndexContainer");
+	static const FName StaticPositionVertexBufferName("FSkeletalMeshLODRenderData.StaticVertexBuffers.PositionVertexBuffer");
+	static const FName StaticMeshVertexBufferName("FSkeletalMeshLODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer");
+	static const FName StaticColorVertexBufferName("FSkeletalMeshLODRenderData.StaticVertexBuffers.ColorVertexBuffer");
+	static const FName ClothVertexBufferName("FSkeletalMeshLODRenderData.ClothVertexBuffer");
+	static const FName SourceRayTracingGeometryName("FSkeletalMeshLODRenderData.SourceRayTracingGeometry");
+	static const FName MorphTargetVertexInfoBuffersName("FSkeletalMeshLODRenderData.MorphTargetVertexInfoBuffers");
+	static const FName HalfEdgeBufferName("FSkeletalMeshLODRenderData.HalfEdgeBuffer");
 } // SkeletalMeshResourceNames
 
 void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAsset* Owner, int32 LODIdx, uint8 ClassDataStripFlags, bool bNeedsCPUAccess, bool bForceKeepCPUResources)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE::TScopeLock Lock(RenderDataMutex);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	Ar.UsingCustomVersion(FUE5SpecialProjectStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
@@ -764,7 +864,7 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAss
 
 	if (Owner && Owner->GetHasVertexColors())
 	{
-		StaticVertexBuffers.ColorVertexBuffer.Serialize(Ar, bForceKeepCPUResources);
+		StaticVertexBuffers.ColorVertexBuffer.Serialize(Ar, bNeedsCPUAccess);
 		StaticVertexBuffers.ColorVertexBuffer.SetResourceName(SkeletalMeshResourceNames::StaticColorVertexBufferName);
 	}
 
@@ -869,8 +969,9 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAss
 
 #if DO_CHECK
 				const FSkeletalMeshLODInfo* SkeletalMeshLODInfo = Owner->GetLODInfo(LODIdx);
-				float PositionPrecision = UE::MorphTargetVertexCodec::ComputePositionPrecision(SkeletalMeshLODInfo->MorphTargetPositionErrorTolerance);
-				checkf(PositionPrecision == MorphTargetVertexInfoBuffers.GetPositionPrecision(), TEXT("Morph target render data position tollerance for the skeleton %s does not match the expected tolerance in the LOD info."), *Owner->GetName());
+				const float ExpectedPositionPrecision = UE::MorphTargetVertexCodec::ComputePositionPrecision(SkeletalMeshLODInfo->MorphTargetPositionErrorTolerance);
+				checkf(FMath::IsNearlyEqualByULP(ExpectedPositionPrecision, MorphTargetVertexInfoBuffers.GetPositionPrecision()), TEXT("Morph target render data position tollerance in the LOD info (%f) for the skeleton %s does not match the expected tolerance (%f)."),
+					MorphTargetVertexInfoBuffers.GetPositionPrecision(), *Owner->GetName(), ExpectedPositionPrecision);
 #endif
 			}
 		}
@@ -938,6 +1039,12 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 {
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FSkeletalMeshLODRenderData::Serialize"), STAT_SkeletalMeshLODRenderData_Serialize, STATGROUP_LoadTime);
 
+	// If we are loading in data, ensure the flag is set to false.
+	if (Ar.IsLoading())
+	{
+		SetIsDataReady(false);
+	}
+
 	USkinnedAsset* OwnerMesh = CastChecked<USkinnedAsset>(Owner);
 	
 	// Shouldn't needed but to make some static analyzers happy
@@ -995,7 +1102,7 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 	{
 		if (bNeedsCPUAccess)
 		{
-			UE_LOG(LogSkeletalMesh, Verbose, TEXT("[%s] Skeletal Mesh is marked for CPU read."), *OwnerMesh->GetName());
+			UE_LOGF(LogSkeletalMesh, Verbose, "[%ls] Skeletal Mesh is marked for CPU read.", *OwnerMesh->GetName());
 		}
 	}
 
@@ -1005,6 +1112,8 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 	{
 		Ar << RenderSections;
 		Ar << ActiveBoneIndices;
+
+		UnifiedBoneMap = !RenderSections.IsEmpty() && RenderSections[0].bUnifiedBoneMap ? RenderSections[0].BoneMap : TConstArrayView<FBoneIndexType>();
 
 #if WITH_EDITOR
 		if (Ar.IsSaving())
@@ -1018,12 +1127,7 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 #endif
 		Ar << BuffersSize;
 
-		if (bInlined)
-		{
-			SerializeStreamedData(Ar, OwnerMesh, Idx, ClassDataStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);
-			bIsLODOptional = false;
-		}
-		else if (Ar.IsFilterEditorOnly())
+		if (Ar.IsFilterEditorOnly())
 		{
 			bool bDiscardBulkData = false;
 
@@ -1043,22 +1147,28 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 					SerializeStreamedData(MemWriter, OwnerMesh, Idx, ClassDataStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);
 				}
 
-				bIsLODOptional = bIsBelowMinLOD;
-				const uint32 BulkDataFlags = (bDiscardBulkData ? 0 : BULKDATA_Force_NOT_InlinePayload)
-					| (bIsLODOptional ? BULKDATA_OptionalPayload : 0);
-				const uint32 OldBulkDataFlags = BulkData.GetBulkDataFlags();
-				BulkData.ClearBulkDataFlags(0xffffffffu);
-				BulkData.SetBulkDataFlags(BulkDataFlags);
+				const uint32 OldBulkDataFlags = StreamingBulkData.GetBulkDataFlags();
+				StreamingBulkData.ClearBulkDataFlags(0xffffffffu);
 				if (TmpBuff.Num() > 0)
 				{
-					BulkData.Lock(LOCK_READ_WRITE);
-					void* BulkDataMem = BulkData.Realloc(TmpBuff.Num());
+					StreamingBulkData.Lock(LOCK_READ_WRITE);
+					void* BulkDataMem = StreamingBulkData.Realloc(TmpBuff.Num());
 					FMemory::Memcpy(BulkDataMem, TmpBuff.GetData(), TmpBuff.Num());
-					BulkData.Unlock();
+					StreamingBulkData.Unlock();
 				}
-				BulkData.Serialize(Ar, Owner, Idx);
-				BulkData.ClearBulkDataFlags(0xffffffffu);
-				BulkData.SetBulkDataFlags(OldBulkDataFlags);
+
+				bIsLODOptional = bIsBelowMinLOD;
+
+				const uint32 BulkDataInlineFlags = bInlined ? BULKDATA_ForceInlinePayload | BULKDATA_SingleUse : BULKDATA_Force_NOT_InlinePayload;
+				const uint32 BulkDataFlags = (bDiscardBulkData ? 0 : BulkDataInlineFlags)
+					| (bIsLODOptional ? BULKDATA_OptionalPayload : 0);
+
+				StreamingBulkData.SetBulkDataFlags(BulkDataFlags);
+
+				StreamingBulkData.Serialize(Ar, Owner, Idx);
+				
+				StreamingBulkData.ClearBulkDataFlags(0xffffffffu);
+				StreamingBulkData.SetBulkDataFlags(OldBulkDataFlags);
 			}
 			else
 #endif
@@ -1093,7 +1203,26 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 			{
 				SerializeAvailabilityInfo(Ar, Idx, StripFlags.IsClassDataStripped(CDSF_AdjacencyData_DEPRECATED), bNeedsCPUAccess);
 			}
+
+			if (bInlined && Ar.IsLoading() && StreamingBulkData.GetBulkDataSize() > 0)
+			{
+				void* Data = StreamingBulkData.Lock(LOCK_READ_ONLY);
+				FMemoryReaderView MemReader(MakeMemoryView(Data, StreamingBulkData.GetBulkDataSize()), true);
+				MemReader.SetByteSwapping(Ar.IsByteSwapping());
+				SerializeStreamedData(MemReader, OwnerMesh, Idx, ClassDataStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);
+				StreamingBulkData.Unlock();
+			}
 		}
+		else if (bInlined)
+		{
+			SerializeStreamedData(Ar, OwnerMesh, Idx, ClassDataStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);
+			bIsLODOptional = false;
+		}
+	}
+
+	if(Ar.IsLoading())
+	{
+		SetIsDataReady(true);
 	}
 }
 
@@ -1133,6 +1262,40 @@ uint32 FSkeletalMeshLODRenderData::FindSectionIndex(const FSkelMeshRenderSection
 	}
 
 	return Ret;
+}
+
+FSkinWeightVertexBuffer* FSkeletalMeshLODRenderData::GetSkinWeightProfileVertexBuffer(const FSkinWeightProfileStack& InProfileStack)
+{
+	const FSkinWeightProfileStack ProfileStack = InProfileStack.Normalized();
+	if (!SkinWeightProfilesData.HasProfileStack(ProfileStack) && !ProfileStack.IsEmpty())
+	{
+		const bool bAllowCPU = FSkinWeightProfilesData::AllowCPU();
+		const bool bHandleDelayedLoads = FSkinWeightProfilesData::HandleDelayedLoads();
+		
+		// If we have CPU-side weights available, use them right away.
+		if (bAllowCPU &&
+			((bHandleDelayedLoads && SkinWeightVertexBuffer.GetDataVertexBuffer()->IsWeightDataValid()) ||
+			(!bHandleDelayedLoads && SkinWeightVertexBuffer.GetNeedsCPUAccess())))
+		{
+			SkinWeightProfilesData.InitialiseProfileBuffer(ProfileStack);
+		}
+		else
+		{	
+			using EReadbackStatus = FSkinWeightProfilesData::EReadbackStatus;
+			const EReadbackStatus Status = SkinWeightProfilesData.GetReadbackStatus();
+			SkinWeightProfilesData.PendingProfileStack = ProfileStack;
+			if (Status != EReadbackStatus::BufferInitialized)
+			{	
+				// Even though the skin weight profile buffer has not been created here,
+				// the GPU readback work is enqueued here. This function needs to be 
+				// pumped until the buffer has been initialized. 
+				SkinWeightProfilesData.PumpGPUReadback();
+
+			}
+		}
+	}
+
+	return SkinWeightProfilesData.GetOverrideBuffer(ProfileStack);
 }
 
 int32 FSkeletalMeshLODRenderData::GetTotalFaces() const

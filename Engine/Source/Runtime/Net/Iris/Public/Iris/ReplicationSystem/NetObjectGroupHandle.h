@@ -33,6 +33,7 @@ public:
 	{
 		InvalidNetObjectGroupIndex = 0,
 		NotReplicatedNetObjectGroupIndex,
+		AsyncStopReplicationNetObjectGroupIndex,
 		NetGroupOwnerNetObjectGroupIndex,
 		NetGroupReplayNetObjectGroupIndex
 	};
@@ -59,6 +60,9 @@ public:
 
 	/** Special group, NetHandles assigned to this group will be filtered out for all connections */
 	bool IsNotReplicatedNetObjectGroup() const { return Index == NotReplicatedNetObjectGroupIndex; }
+
+	/** Special group, NetHandles assigned to this group will be filtered out for all connections used for async end replication */
+	bool IsAsyncStopReplicationNetObjectGroup() const { return Index == AsyncStopReplicationNetObjectGroupIndex; }
 
 	/** Special group, SubObjects assigned to this group will replicate to owner of RootParent */
 	bool IsNetGroupOwnerNetObjectGroup() const { return Index == NetGroupOwnerNetObjectGroupIndex; }

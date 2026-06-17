@@ -126,7 +126,7 @@ class FLiveSessionTracker
 {
 public:
 	FLiveSessionTracker();
-	~FLiveSessionTracker() {}
+	~FLiveSessionTracker() = default;
 
 	void Update();
 	void StartQuery();

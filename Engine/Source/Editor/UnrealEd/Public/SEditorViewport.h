@@ -22,6 +22,7 @@ class UViewportInteractionsBehaviorSource;
 struct FSlateBrush;
 struct FToolMenuContext;
 class SDepthBar;
+class SEditorViewportGridPanel;
 
 class SEditorViewport
 	: public SCompoundWidget
@@ -93,6 +94,12 @@ public:
 	 * @return The current FSceneViewport shared pointer
 	 */
 	TSharedPtr<FSceneViewport> GetSceneViewport() { return SceneViewport; }
+
+	/** Adds a widget overlaid over the viewport */
+	UNREALED_API virtual void AddOverlayWidget(TSharedRef<SWidget> OverlaidWidget, int32 ZOrder = INDEX_NONE);
+
+	/** Removes a widget that was previously overlaid on to this viewport */
+	UNREALED_API virtual void RemoveOverlayWidget(TSharedRef<SWidget> OverlaidWidget);
 
 	/**
 	 * Controls the visibility of the widget transform toolbar, if there is an associated toolbar
@@ -268,6 +275,13 @@ protected:
 	UNREALED_API virtual void OnCycleWidgetMode();
 
 	/**
+	 * Manipulate gizmo size
+	 */
+	UNREALED_API virtual void OnIncreaseGizmoSize();
+	UNREALED_API virtual void OnDecreaseGizmoSize();
+	UNREALED_API virtual void OnResetGizmoSize();
+	
+	/**
 	 * Called when the user wants to focus the viewport to the current selection
 	 */
 	virtual void OnFocusViewportToSelection(){}
@@ -279,6 +293,7 @@ protected:
 	 * Override this function to add the desired viewport interactions for this editor.
 	 * Requires virtual function GetModeManagerInteractiveToolsContext to return a valid UModeManagerInteractiveToolsContext
 	 */
+	UE_DEPRECATED(5.8, "Viewport interactions should be managed from the mode manager layer rather than from individual viewports.")
 	virtual void OnRegisterViewportInteractions(UViewportInteractionsBehaviorSource* InBehaviorSource)
 	{
 	}
@@ -328,8 +343,14 @@ protected:
 	 */
 	static UNREALED_API TSharedPtr<SWidget> CreateViewportIndicatorWidget(const TAttribute<EVisibility>& InVisibility);
 
+	UNREALED_API void SetAspectRatio(float AspectRatioIn);
+	UNREALED_API void SetUsePlatformAspectRatio();
+	UNREALED_API void UnsetAspectRatio();
+
 protected:
 	TSharedPtr<SOverlay> ViewportOverlay;
+
+	TSharedPtr<SEditorViewportGridPanel> ViewportAspectRatioManager;
 
 	/** Viewport that renders the scene provided by the viewport client */
 	TSharedPtr<FSceneViewport> SceneViewport;
@@ -364,11 +385,6 @@ private:
 	/** Gets the visibility of the active viewport border */
 	UNREALED_API EVisibility GetActiveBorderVisibility() const;
 
-	/**
-	 * Will register ITF viewport interactions, if OnRegisterViewportInteractions is overridden in your SEditorViewport
-	 */
-	void RegisterViewportInteractions();
-	
 	/** Called when the user wants to focus the viewport to the current selection and clip the near plane to the bounds of that selection */
 	void OnFocusAndClipViewportToSelection();
 
@@ -435,4 +451,10 @@ private:
 	TWeakPtr<SWidget> AutoUpgradeWidgetChild = nullptr;
 	/** A flag indicating that the automatic toolbar upgrade has been approved */
 	bool bLegacyToolbarIsAutomaticallyUpgradable = false;
+
+	/**
+	 * Storing Interactive Tools Context so that we can unbind delegates in the class constructor. Once the new ITF
+	 * based gizmos, drag tools and viewport interactions will be the default, this can be removed.
+	 */
+	TWeakObjectPtr<UModeManagerInteractiveToolsContext> ModeManagerInteractiveToolsContextWeak;
 };

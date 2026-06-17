@@ -2,33 +2,63 @@
 
 #include "Widgets/STedsTableViewer.h"
 
-#include "TedsTableViewerColumn.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "DataStorage/Features.h"
+#include "DragAndDrop/Widgets/WidgetDropHandler.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
+#include "TedsTableViewerColumn.h"
+#include "TedsTableViewerUtils.h"
+#include "TedsTableViewerWidgetColumns.h"
 #include "Widgets/STedsTableViewerRow.h"
-#include "Widgets/Views/SListView.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SListView.h"
 
 #define LOCTEXT_NAMESPACE "STedsTableViewer"
 
 namespace UE::Editor::DataStorage
 {
+	STedsTableViewer::STedsTableViewer()
+	{
+	}
+
+	STedsTableViewer::~STedsTableViewer()
+	{
+		if(TedsWidget.IsValid() && Model.IsValid())
+		{
+			if (bPersistUIRowsOnClose)
+			{
+				TableViewerUtils::DeactivateAllTableViewerUIRows(Model->GetDataStorageInterface(), TedsWidget->GetRowHandle());
+			}
+			else
+			{
+				TableViewerUtils::RemoveAllTableViewerUIRows(Model->GetDataStorageInterface(), TedsWidget->GetRowHandle());
+			}
+		}
+	}
+	
 	void STedsTableViewer::Construct(const FArguments& InArgs)
 	{
 		OnSelectionChanged = InArgs._OnSelectionChanged;
+		GetCustomTableViewerRowMapping = InArgs._GetCustomTableViewerRowMapping;
+		bPersistUIRowsOnClose = InArgs._PersistUIRowsOnClose;
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
 		ItemHeight = InArgs._ItemHeight;
 		ItemPadding = InArgs._ItemPadding;
 
-		IUiProvider::FPurposeID CellWigetPurpose = InArgs._CellWidgetPurpose;
+		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
 
-		if (!CellWigetPurpose.IsSet())
+		IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+
+		if (!ensureMsgf(StorageUi, TEXT("Cannot use STedsTableViewer without TEDS UI being initialized")))
 		{
-			IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
-			CellWigetPurpose = StorageUi->GetGeneralWidgetPurposeID();
+			return;
+		}
+
+		if (!CellWidgetPurpose.IsSet())
+		{
+			CellWidgetPurpose = StorageUi->GetGeneralWidgetPurposeID();
 		}
 
 		IUiProvider::FPurposeID HeaderWidgetPurpose = InArgs._HeaderWidgetPurpose;
@@ -38,23 +68,30 @@ namespace UE::Editor::DataStorage
 			HeaderWidgetPurpose = IUiProvider::FPurposeInfo("General", "Header", NAME_None).GeneratePurposeID();
 		}
 		
-		Model = MakeShared<FTedsTableViewerModel>(InArgs._QueryStack, InArgs._Columns, CellWigetPurpose, HeaderWidgetPurpose,
-			FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTableViewer::IsItemVisible));
+		Model = MakeShared<FTedsTableViewerModel>(FTedsTableViewerModel::FArguments{
+			.RowQueryStack = InArgs._QueryStack,
+			.RequestedColumns = InArgs._Columns,
+			.GenericMetaData = InArgs._GenericMetaData,
+			.ColumnMetaData = InArgs._ColumnMetaData,
+			.CellWidgetPurpose = CellWidgetPurpose,
+			.HeaderWidgetPurpose = HeaderWidgetPurpose,
+			.IsItemVisibleDelegate = FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTableViewer::IsItemVisible),
+			.PrimaryColumn = InArgs._PrimaryColumn,
+			.bShowHiddenRows = InArgs._ShowHiddenRows
+		});
+
+		InstanceCounter++;
+		SetTableViewerIdentifier(InArgs._TableViewerIdentifier);
 		
 		HeaderRowWidget = SNew( SHeaderRow )
 							.CanSelectGeneratedColumn(InArgs._CanSelectGeneratedColumn);
-		
-		IUiProvider* StorageUi = Model->GetDataStorageUiProvider();
 
-		if (ensure(StorageUi))
-		{
-			TedsWidget = StorageUi->CreateContainerTedsWidget(InvalidRowHandle);
+		TedsWidget = StorageUi->CreateContainerTedsWidget(InvalidRowHandle);
 			
-			ChildSlot
-			[
-				TedsWidget->AsWidget()
-			];
-		}
+		ChildSlot
+		[
+			TedsWidget->AsWidget()
+		];
 		
 		AddWidgetColumns();
 
@@ -80,11 +117,67 @@ namespace UE::Editor::DataStorage
 		});
 
 		// Whenever the model changes, refresh the list to update the UI
-		Model->GetOnModelChanged().AddLambda([this]()
+		Model->GetOnModelChanged().AddRaw(this, &STedsTableViewer::OnModelChanged);
+	}
+
+	void STedsTableViewer::OnModelChanged()
+	{
+		// Check if the model hasn't been initialized yet, if so, run any Post initialization/deferred actions
+		if (!bModelInitialized)
 		{
-			ListView->RequestListRefresh();
-			CreateInternalWidget();
-		});
+			if (const TSharedPtr<QueryStack::IRowNode> RowNode = Model->GetRowNode())
+			{
+				if (RowNode->GetRevision() != QueryStack::INode::UninitializedRevisionId)
+				{
+					InitializeAllTableViewerUIRows();
+					bModelInitialized = true;
+				}
+			}
+		}
+		
+		ListView->RequestListRefresh();
+		CreateInternalWidget();
+	}
+
+	void STedsTableViewer::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+	{
+		if (DropHandler)
+		{
+			DropHandler->OnDragEnter(MyGeometry, DragDropEvent);
+		}
+	}
+
+	FReply STedsTableViewer::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+	{
+		return DropHandler ? DropHandler->OnDragOver(MyGeometry, DragDropEvent) : FReply::Unhandled();
+	}
+
+	void STedsTableViewer::OnDragLeave(const FDragDropEvent& DragDropEvent)
+	{
+		if (DropHandler)
+		{
+			DropHandler->OnDragLeave(DragDropEvent);
+		}
+		
+		if (ICoreProvider* DataStorage = Model->GetDataStorageInterface())
+		{
+			DataStorage->RemoveColumn<FTableViewerDropInfoColumn>(GetWidgetRowHandle());
+		}
+	}
+
+	FReply STedsTableViewer::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+	{
+		FReply Reply = DropHandler ? DropHandler->OnDrop(MyGeometry, DragDropEvent) : FReply::Unhandled();
+		if (ICoreProvider* DataStorage = Model->GetDataStorageInterface())
+		{
+			DataStorage->RemoveColumn<FTableViewerDropInfoColumn>(GetWidgetRowHandle());
+		}
+		return Reply;
+	}
+
+	void STedsTableViewer::SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler)
+	{
+		DropHandler = MoveTemp(InDropHandler);
 	}
 
 	void STedsTableViewer::AddWidgetColumns()
@@ -99,9 +192,9 @@ namespace UE::Editor::DataStorage
 				DataStorage->AddColumn(WidgetRowHandle, FHideRowFromUITag::StaticStruct());
 
 				// Columns we are going to bind to attributes on SListView
-				DataStorage->AddColumn(WidgetRowHandle, FWidgetContextMenuColumn::StaticStruct());
-				DataStorage->AddColumn(WidgetRowHandle, FWidgetRowScrolledIntoView::StaticStruct());
-				DataStorage->AddColumn(WidgetRowHandle, FWidgetDoubleClickedColumn::StaticStruct());
+				DataStorage->AddColumns<FTableViewerTag, FWidgetContextMenuColumn, FWidgetRowScrolledIntoView,
+					FWidgetDoubleClickedColumn, FTableViewerSelectionChangedColumn, FTableViewerRenameSelectionColumn>(WidgetRowHandle);
+				DataStorage->AddColumn(WidgetRowHandle, FTableViewerReferenceColumn{.TableViewerWeak = SharedThis(this)});
 			}
 		}
 	}
@@ -151,18 +244,57 @@ namespace UE::Editor::DataStorage
 
 		CreateInternalWidget();
 	}
-
 	void STedsTableViewer::OnListSelectionChanged(TableViewerItemPtr Item, ESelectInfo::Type SelectInfo)
 	{
 		if(OnSelectionChanged.IsBound())
 		{
-			OnSelectionChanged.Execute(Item);
+			OnSelectionChanged.Execute(Item, SelectInfo);
+		}
+
+		// Some systems can only access the table viewer by the row handle so also fire the selection changed event on the column
+		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
+		{
+			if (FTableViewerSelectionChangedColumn* Column = Storage->GetColumn<FTableViewerSelectionChangedColumn>(GetWidgetRowHandle()))
+			{
+				if (Column->OnSelectionChanged)
+				{
+					Column->OnSelectionChanged->Broadcast();
+				}
+			}
 		}
 	}
 
-	void STedsTableViewer::SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& Columns)
+	void STedsTableViewer::SetTableViewerIdentifier(const FName& NewIdentifier)
 	{
-		Model->SetColumns(Columns);
+		// Only use this function when it is necessary to get a name after initialization, the rows associated with the
+		// previous name will be removed regardless of the bRemoveTableViewerRowsOnClose argument and re-initialized.
+		// If the model hasn't been initialized yet, there are no rows to remove so we can skip this
+		if (bModelInitialized && TedsWidget.IsValid() && Model.IsValid())
+		{
+			// Remove while set to the old identifier rather than deactivating rows
+			TableViewerUtils::RemoveAllTableViewerUIRows(Model->GetDataStorageInterface(), GetWidgetRowHandle());
+		}
+ 
+		TableViewerIdentifier = NewIdentifier.IsNone() ?
+			FName("TEDSTableViewerID", InstanceCounter) :
+			NewIdentifier;
+		
+		// If the model hasn't been initialized yet, we can skip initializing the new rows as it will be done later
+		if (bModelInitialized)
+		{
+			// We want to reinitialize the current rows as table viewer row UI rows under the new mapping
+			InitializeAllTableViewerUIRows();
+		}
+	}
+
+	void STedsTableViewer::SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack)
+	{
+		Model->SetQueryStack(InRowQueryStack);
+	}
+
+	void STedsTableViewer::SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns)
+	{
+		Model->SetColumns(InColumns);
 		RefreshColumnWidgets();
 	}
 
@@ -225,13 +357,65 @@ namespace UE::Editor::DataStorage
 	{
 		return ListView->IsItemVisible(InItem);
 	}
+	
+	void STedsTableViewer::GetTableViewerRowMapping(const FName& InTableViewerIdentifier, const RowHandle InRow, FMapKey& OutMapKey) const
+	{
+		if(GetCustomTableViewerRowMapping.IsBound())
+		{
+			GetCustomTableViewerRowMapping.Execute(InTableViewerIdentifier, InRow, OutMapKey);
+			if (OutMapKey.IsSet())
+			{
+				return;
+			}
+		}
+		TableViewerUtils::CreateRowMappingKey(InTableViewerIdentifier, InRow, OutMapKey);
+	}
+
+	RowHandle STedsTableViewer::AddOrFindTableViewerUIRow(const TableViewerItemPtr InItem) const
+	{
+		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
+		{
+			FMapKey MappingKey;
+			GetTableViewerRowMapping(TableViewerIdentifier, InItem.RowHandle, MappingKey);
+			// If the row already existed but was removed from TreeView's SparseItemInfos (Searching, Filters, etc.), re-expand it
+			if (const RowHandle ExistingRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey); Storage->IsRowAvailable(ExistingRow))
+			{
+				Storage->RemoveColumns<FTedsTableViewerInactiveRowTag>(ExistingRow);
+				return ExistingRow;
+			}
+			else
+			{
+				const RowHandle AddedRow = Storage->AddRow(Storage->FindTable(TableViewerUtils::GetRowWidgetTableName()));
+				
+				Storage->SetParentRow(Storage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName()), AddedRow, GetWidgetRowHandle());
+				Storage->MapRow(TableViewerUIRowMappingDomain, MappingKey, AddedRow);
+				
+				return AddedRow;
+			}
+		}
+
+		return InvalidRowHandle;
+	}
+
+	void STedsTableViewer::InitializeAllTableViewerUIRows() const
+	{
+		TableViewerUtils::InitializeAllTableViewerUIRows(
+			Model->GetDataStorageInterface(),
+			Model->GetItems(), 
+			TableViewerUtils::FGetTableViewerRowMapping::CreateSP(this, &STedsTableViewer::GetTableViewerRowMapping), 
+			TableViewerIdentifier, 
+			GetWidgetRowHandle());
+	}
 
 	TSharedRef<ITableRow> STedsTableViewer::MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const
 	{
-		return SNew(STedsTableViewerRow, OwnerTable, Model.ToSharedRef())
+		const RowHandle TableViewerRowUIRow = AddOrFindTableViewerUIRow(InItem);
+		
+		return SNew(STedsTableViewerRow, OwnerTable, Model.ToSharedRef(), SharedThis(this))
 				.ItemHeight(ItemHeight)
 				.Padding(ItemPadding)
-				.ParentWidgetRowHandle(GetWidgetRowHandle())
+				.WidgetRowHandle(TableViewerRowUIRow)
+				.TableViewerWidgetRowHandle(GetWidgetRowHandle())
 				.Item(InItem);
 	}
 } // namespace UE::Editor::DataStorage

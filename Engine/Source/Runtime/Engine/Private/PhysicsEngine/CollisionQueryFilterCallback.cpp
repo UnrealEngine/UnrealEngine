@@ -8,79 +8,70 @@
 #include "Physics/Experimental/ChaosInterfaceWrapper.h"
 #include "Chaos/GeometryParticles.h"
 
-ECollisionQueryHitType FCollisionQueryFilterCallback::CalcQueryHitType(const FCollisionFilterData& QueryFilter, const FCollisionFilterData& ShapeFilter, bool bPreFilter)
+ECollisionQueryHitType ConvertToHitType(const Chaos::Filter::ENarrowFilterResult FilterResult)
 {
-	ECollisionQuery QueryType = (ECollisionQuery)QueryFilter.Word0;
-	FMaskFilter QuerierMaskFilter;
-	const ECollisionChannel QuerierChannel = GetCollisionChannelAndExtraFilter(QueryFilter.Word3, QuerierMaskFilter);
-
-	FMaskFilter ShapeMaskFilter;
-	const ECollisionChannel ShapeChannel = GetCollisionChannelAndExtraFilter(ShapeFilter.Word3, ShapeMaskFilter);
-
-	if ((QuerierMaskFilter & ShapeMaskFilter) != 0)	//If ignore mask hit something, ignore it
+	switch (FilterResult)
 	{
-		return ECollisionQueryHitType::None;
+		case Chaos::Filter::ENarrowFilterResult::None: return ECollisionQueryHitType::None;
+		case Chaos::Filter::ENarrowFilterResult::Overlap: return ECollisionQueryHitType::Touch;
+		case Chaos::Filter::ENarrowFilterResult::Block: return ECollisionQueryHitType::Block;
+		default: return ECollisionQueryHitType::None;
+	}
+}
+
+ECollisionQueryHitType FCollisionQueryFilterCallback::CalcQueryHitType(const FQueryFilterData& QueryFilter, const FShapeFilterData& ShapeFilter, bool bPreFilter)
+{
+	const ECollisionQueryHitType HitType = ConvertToHitType(QueryFilter.NarrowFilter(ShapeFilter));
+	if (HitType == ECollisionQueryHitType::None)
+	{
+		return HitType;
 	}
 
-	const uint32 ShapeBit = ECC_TO_BITFIELD(ShapeChannel);
-	if (QueryType == ECollisionQuery::ObjectQuery)
+	// There's some edge cases to handle...
+	const FQueryFilterData::EQueryType QueryType = QueryFilter.GetQueryType();
+	if (QueryType == FQueryFilterData::EQueryType::ObjectType)
 	{
-		const int32 MultiTrace = (int32)QuerierChannel;
-		// do I belong to one of objects of interest?
-		if (ShapeBit & QueryFilter.Word1)
+		// The regular object type filter logic just chooses None/Block.
+		// For pre-filtering we want all results, so convert block to touch in the multi case.
+		if (bPreFilter && QueryFilter.IsMultiQuery())
 		{
-			if (bPreFilter)	//In the case of an object query we actually want to return all object types (or first in single case). So in PreFilter we have to trick physx by not blocking in the multi case, and blocking in the single case.
-			{
-
-				return MultiTrace ? ECollisionQueryHitType::Touch: ECollisionQueryHitType::Block;
-			}
-			else
-			{
-				return ECollisionQueryHitType::Block;	//In the case where an object query is being resolved for the user we just return a block because object query doesn't have the concept of overlap at all and block seems more natural
-			}
+			return ECollisionQueryHitType::Touch;
 		}
 	}
 	else
 	{
-		// if query channel is Touch All, then just return touch
-		if (QuerierChannel == ECC_OverlapAll_Deprecated)
+		// If query channel is Touch All, then just return touch.
+		// Will have to figure out this special case when channel index is converted to registered channel masks...
+		if (QueryFilter.GetCollisionChannelIndex() == ECC_OverlapAll_Deprecated)
 		{
 			return ECollisionQueryHitType::Touch;
 		}
-		// @todo delete once we fix up object/trace APIs to work separate
-
-		uint32 const QuerierBit = ECC_TO_BITFIELD(QuerierChannel);
-		ECollisionQueryHitType QuerierHitType = ECollisionQueryHitType::None;
-		ECollisionQueryHitType ShapeHitType = ECollisionQueryHitType::None;
-
-		// check if Querier wants a hit
-		if ((QuerierBit & ShapeFilter.Word1) != 0)
-		{
-			QuerierHitType = ECollisionQueryHitType::Block;
-		}
-		else if ((QuerierBit & ShapeFilter.Word2) != 0)
-		{
-			QuerierHitType = ECollisionQueryHitType::Touch;
-		}
-
-		if ((ShapeBit & QueryFilter.Word1) != 0)
-		{
-			ShapeHitType = ECollisionQueryHitType::Block;
-		}
-		else if ((ShapeBit & QueryFilter.Word2) != 0)
-		{
-			ShapeHitType = ECollisionQueryHitType::Touch;
-		}
-
-		// return minimum agreed-upon interaction
-		return FMath::Min(QuerierHitType, ShapeHitType);
 	}
+	return HitType;
+}
 
-	return ECollisionQueryHitType::None;
+ECollisionQueryHitType FCollisionQueryFilterCallback::PostFilter(const FQueryFilterData& FilterData, const ChaosInterface::FQueryHit& Hit)
+{
+	return PostFilterImp(FilterData, Hit);
+}
+
+ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilter(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticle& Actor)
+{
+	return PreFilterImp(FilterData, Shape, Actor);
+}
+
+ECollisionQueryHitType FCollisionQueryFilterCallback::PostFilter(const FQueryFilterData& FilterData, const ChaosInterface::FPTQueryHit& Hit)
+{
+	return PostFilterImp(FilterData, Hit);
+}
+
+ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilter(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticleHandle& Actor)
+{
+	return PreFilterImp(FilterData, Shape, Actor);
 }
 
 template <typename TParticle>
-ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterBaseImp(const FCollisionFilterData& FilterData, const Chaos::FPerShapeData& Shape, const TParticle& Actor)
+ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterBaseImp(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const TParticle& Actor)
 {
 	//SCOPE_CYCLE_COUNTER(STAT_Collision_PreFilter);
 
@@ -89,16 +80,7 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterBaseImp(const FCo
 		return ECollisionQueryHitType::None;
 	}
 
-	const Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = ChaosInterface::GetCombinedShapeFilterData(Shape);
-	const Chaos::Filter::FInstanceData& InstanceData = CombinedShapeFilter.GetInstanceData();
-	FCollisionFilterData ShapeFilter = Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeQueryFilter(CombinedShapeFilter);
-
-	// We usually don't have ignore components so we try to avoid the virtual getSimulationFilterData() call below. 'word2' of shape sim filter data is componentID.
-	uint32 ComponentID = 0;
-	if (IgnoreComponents.Num() > 0)
-	{
-		ComponentID = InstanceData.GetComponentId();
-	}
+	const FCombinedShapeFilterData CombinedShapeFilter = ChaosInterface::GetCombinedShapeFilterData(Shape);
 
 	FBodyInstance* BodyInstance = nullptr;
 
@@ -109,20 +91,20 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterBaseImp(const FCo
 #endif // ENABLE_PREFILTER_LOGGING || DETECT_SQ_HITCHES
 	}
 
-	return PreFilterImp(FilterData, ShapeFilter, ComponentID, BodyInstance);
+	return PreFilterImp(FilterData, CombinedShapeFilter, BodyInstance);
 }
 
-ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FCollisionFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticle& Actor)
+ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticle& Actor)
 {
 	return PreFilterBaseImp(FilterData, Shape, Actor);
 }
 
-ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FCollisionFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticleHandle& Actor)
+ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticleHandle& Actor)
 {
 	return PreFilterBaseImp(FilterData, Shape, Actor);
 }
 
-ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FCollisionFilterData& FilterData, const FCollisionFilterData& ShapeFilter, uint32 ComponentID, const FBodyInstance* BodyInstance)
+ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FQueryFilterData& FilterData, const FCombinedShapeFilterData& CombinedShapeFilter, const FBodyInstance* BodyInstance)
 {
 #if DETECT_SQ_HITCHES
 	FPreFilterRecord* PreFilterRecord = nullptr;
@@ -141,6 +123,9 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FCollis
 	}
 #endif
 
+	const FInstanceData& ShapeInstanceData = CombinedShapeFilter.GetInstanceData();
+	const FShapeFilterData& ShapeFilter = CombinedShapeFilter.GetShapeFilterData();
+
 #if ENABLE_PREFILTER_LOGGING
 	static bool bLoggingEnabled = false;
 	if (bLoggingEnabled)
@@ -152,23 +137,24 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FCollis
 				*BodyInstance->OwnerComponent.Get()->GetName());
 		}
 
-		UE_LOG(LogCollision, Warning, TEXT("ShapeFilter : %x %x %x %x"), ShapeFilter.Word0, ShapeFilter.Word1, ShapeFilter.Word2, ShapeFilter.Word3);
-		UE_LOG(LogCollision, Warning, TEXT("FilterData : %x %x %x %x"), FilterData.Word0, FilterData.Word1, FilterData.Word2, FilterData.Word3);
+		UE_LOGF(LogCollision, Warning, "ShapeInstanceData : %ls", *ShapeInstanceData.ToString());
+		UE_LOGF(LogCollision, Warning, "ShapeFilter : %ls", *ShapeFilter.ToString());
+		UE_LOGF(LogCollision, Warning, "QueryFilter : %ls", *FilterData.ToString());
 	}
 #endif // ENABLE_PREFILTER_LOGGING
 
 	// Shape : shape's Filter Data
 	// Querier : filterData that owns the trace
-	uint32 ShapeFlags = ShapeFilter.Word3 & 0xFFFFFF;
-	uint32 QuerierFlags = FilterData.Word3 & 0xFFFFFF;
-	uint32 CommonFlags = ShapeFlags & QuerierFlags;
+	const Chaos::EFilterFlags ShapeFlags = ShapeFilter.GetFlags();
+	const Chaos::EFilterFlags QuerierFlags = FilterData.GetFlags();
+	const Chaos::EFilterFlags CommonFlags = ShapeFlags & QuerierFlags;
 
 	// First check complexity, none of them matches
-	if (!(CommonFlags & EPDF_SimpleCollision) && !(CommonFlags & EPDF_ComplexCollision))
+	if (!(CommonFlags & Chaos::EFilterFlags::SimpleCollision) && !(CommonFlags & Chaos::EFilterFlags::ComplexCollision))
 	{
 		return (PreFilterReturnValue = ECollisionQueryHitType::None);
 	}
-
+	
 	ECollisionQueryHitType Result = FCollisionQueryFilterCallback::CalcQueryHitType(FilterData, ShapeFilter, true);
 
 	if (Result == ECollisionQueryHitType::Touch && bIgnoreTouches)
@@ -185,15 +171,15 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FCollis
 	if (Result != ECollisionQueryHitType::None)
 	{
 		// See if we are ignoring the actor this shape belongs to (word0 of shape filterdata is actorID)
-		if (IgnoreActors.Contains(ShapeFilter.Word0))
+		if (IgnoreActors.Contains(ShapeInstanceData.GetOwnerId()))
 		{
-			//UE_LOG(LogTemp, Log, TEXT("Ignoring Actor: %d"), ShapeFilter.word0);
+			//UE_LOGF(LogTemp, Log, "Ignoring Actor: %d", ShapeFilter.word0);
 			Result = ECollisionQueryHitType::None;
 		}
 
-		if (IgnoreComponents.Contains(ComponentID))
+		if (IgnoreComponents.Contains(ShapeInstanceData.GetComponentId()))
 		{
-			//UE_LOG(LogTemp, Log, TEXT("Ignoring Component: %d"), shape->getSimulationFilterData().word2);
+			//UE_LOGF(LogTemp, Log, "Ignoring Component: %d", shape->getSimulationFilterData().word2);
 			Result = ECollisionQueryHitType::None;
 		}
 	}
@@ -201,8 +187,8 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FCollis
 #if ENABLE_PREFILTER_LOGGING
 	if (bLoggingEnabled)
 	{
-		ECollisionChannel QuerierChannel = GetCollisionChannel(FilterData.word3);
-		UE_LOG(LogCollision, Log, TEXT("[PREFILTER] Result for Querier [CHANNEL: %d, FLAG: %x] %s [%d]"), (int32)QuerierChannel, QuerierFlags, *ComponentName, (int32)Result);
+		uint32 QuerierChannel = FilterData.GetCollisionChannelIndex();
+		UE_LOGF(LogCollision, Log, "[PREFILTER] Result for Querier [CHANNEL: %d, FLAG: %x] [%d]", QuerierChannel, QuerierFlags, (int32)Result);
 	}
 #endif // ENABLE_PREFILTER_LOGGING
 
@@ -222,7 +208,7 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FCollis
 }
 
 
-ECollisionQueryHitType FCollisionQueryFilterCallback::PostFilterImp(const FCollisionFilterData& FilterData, bool bIsOverlap)
+ECollisionQueryHitType FCollisionQueryFilterCallback::PostFilterImp(const FQueryFilterData& FilterData, bool bIsOverlap)
 {
 	if (!bIsSweep)
 	{
@@ -245,7 +231,7 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::PostFilterImp(const FColli
 	}
 }
 
-ECollisionQueryHitType FCollisionQueryFilterCallback::PostFilterImp(const FCollisionFilterData& FilterData, const ChaosInterface::FQueryHit& Hit)
+ECollisionQueryHitType FCollisionQueryFilterCallback::PostFilterImp(const FQueryFilterData& FilterData, const ChaosInterface::FQueryHit& Hit)
 {
 	// Unused in non-sweeps
 	if (!bIsSweep)
@@ -259,7 +245,7 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::PostFilterImp(const FColli
 	return PostFilterImp(FilterData, bIsOverlap);
 }
 
-ECollisionQueryHitType FCollisionQueryFilterCallback::PostFilterImp(const FCollisionFilterData& FilterData, const ChaosInterface::FPTQueryHit& Hit)
+ECollisionQueryHitType FCollisionQueryFilterCallback::PostFilterImp(const FQueryFilterData& FilterData, const ChaosInterface::FPTQueryHit& Hit)
 {
 	// Unused in non-sweeps
 	if (!bIsSweep)

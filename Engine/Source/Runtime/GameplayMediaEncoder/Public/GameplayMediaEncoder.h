@@ -25,6 +25,7 @@ THIRD_PARTY_INCLUDES_END
 #include "MediaPacket.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/SharedPointerInternals.h"
+#include "Slate/SlateViewportProvider.h"
 #include "VideoEncoderInput.h"
 
 class SWindow;
@@ -107,7 +108,7 @@ private:
 	GAMEPLAYMEDIAENCODER_API FTimespan GetMediaTimestamp() const;
 
 	// Back buffer capture
-	GAMEPLAYMEDIAENCODER_API void OnFrameBufferReady(SWindow& SlateWindow, const FTextureRHIRef& FrameBuffer);
+	GAMEPLAYMEDIAENCODER_API void OnFrameBufferReady(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider);
 
 	// ISubmixBufferListener interface
 	GAMEPLAYMEDIAENCODER_API const FString& GetListenerName() const override;

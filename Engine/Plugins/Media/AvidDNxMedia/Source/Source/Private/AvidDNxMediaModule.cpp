@@ -45,20 +45,20 @@ class FAvidDNxMediaModule : public IModuleInterface
 
 		if (!FPaths::FileExists(DllPath))
 		{
-			UE_LOG(LogAvidDNxMedia, Error, TEXT("Failed to find the binary folder for %s. Plug-in will not be functional."), InDllName);
+			UE_LOGF(LogAvidDNxMedia, Error, "Failed to find the binary folder for %ls. Plug-in will not be functional.", InDllName);
 			return nullptr;
 		}
 
 		DllHandle = FPlatformProcess::GetDllHandle(*DllPath);
 		if (!DllHandle)
 		{
-			UE_LOG(LogAvidDNxMedia, Error, TEXT("Failed to load required library %s. Plug-in will not be functional."), *DllPath);
+			UE_LOGF(LogAvidDNxMedia, Error, "Failed to load required library %ls. Plug-in will not be functional.", *DllPath);
 		}
 #else
 		DllHandle = FPlatformProcess::GetDllHandle(InDllName);
 		if (!DllHandle)
 		{
-			UE_LOG(LogAvidDNxMedia, Error, TEXT("Failed to load required library %s. Plug-in will not be functional."), InDllName);
+			UE_LOGF(LogAvidDNxMedia, Error, "Failed to load required library %ls. Plug-in will not be functional.", InDllName);
 		}
 #endif
 

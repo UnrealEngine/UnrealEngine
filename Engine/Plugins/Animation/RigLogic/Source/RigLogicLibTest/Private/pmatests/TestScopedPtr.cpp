@@ -14,31 +14,32 @@ struct Counters {
 };
 
 class Client {
-    public:
-        static Client* create(Counters& counters) {
-            return new Client(counters);
-        }
+public:
+    static Client* create(Counters& counters) {
+        return new Client(counters);
+    }
 
-        static void destroy(Client* instance) {
-            delete instance;
-        }
+    static void destroy(Client* instance) {
+        delete instance;
+    }
 
-        Client(Counters& counters_) : counters{& counters_} {
-            counters->constructed += 1;
-        }
+    Client(Counters& counters_) :
+        counters{&counters_} {
+        counters->constructed += 1;
+    }
 
-        ~Client() {
-            counters->destructed += 1;
-        }
+    ~Client() {
+        counters->destructed += 1;
+    }
 
-        Client(const Client&) = default;
-        Client& operator=(const Client&) = default;
+    Client(const Client&) = default;
+    Client& operator=(const Client&) = default;
 
-        Client(Client&&) = default;
-        Client& operator=(Client&&) = default;
+    Client(Client&&) = default;
+    Client& operator=(Client&&) = default;
 
-    private:
-        Counters* counters;
+private:
+    Counters* counters;
 };
 
 struct Base {
@@ -54,7 +55,6 @@ struct Derived : public Base {
     static void destroy(Derived* ptr) {
         delete ptr;
     }
-
 };
 
 }  // namespace
@@ -86,7 +86,7 @@ TEST(ScopedPtrTest, MoveAssign) {
     ASSERT_EQ(counters.constructed, 0);
     ASSERT_EQ(counters.destructed, 0);
     {
-        pma::ScopedPtr<pmatests::Client, pma::FactoryDestroy<pmatests::Client> > sp;
+        pma::ScopedPtr<pmatests::Client, pma::FactoryDestroy<pmatests::Client>> sp;
         sp = pma::makeScoped<pmatests::Client, pma::FactoryCreate, pma::FactoryDestroy>(counters);
         ASSERT_EQ(counters.constructed, 1);
         ASSERT_EQ(counters.destructed, 0);
@@ -101,7 +101,7 @@ TEST(ScopedPtrTest, MoveConstruct) {
     ASSERT_EQ(counters.destructed, 0);
     {
         auto sp = pma::makeScoped<pmatests::Client, pma::FactoryCreate, pma::FactoryDestroy>(counters);
-        pma::ScopedPtr<pmatests::Client, pma::FactoryDestroy<pmatests::Client> > dest = std::move(sp);
+        pma::ScopedPtr<pmatests::Client, pma::FactoryDestroy<pmatests::Client>> dest = std::move(sp);
         ASSERT_EQ(counters.constructed, 1);
         ASSERT_EQ(counters.destructed, 0);
     }
@@ -154,10 +154,10 @@ TEST(ScopedPtrTest, UseNewDeleteForArrays) {
 TEST(ScopedPtrTest, CustomDestroyer) {
     std::size_t timesCalled = 0ul;
     {
-        pma::ScopedPtr<int, std::function<void(int*)> > sp{new int{}, [&timesCalled](int* ptr) {
-                                                               delete ptr;
-                                                               ++timesCalled;
-                                                           }};
+        pma::ScopedPtr<int, std::function<void(int*)>> sp{new int{}, [&timesCalled](int* ptr) {
+                                                              delete ptr;
+                                                              ++timesCalled;
+                                                          }};
         ASSERT_EQ(timesCalled, 0ul);
     }
     ASSERT_EQ(timesCalled, 1ul);
@@ -166,7 +166,7 @@ TEST(ScopedPtrTest, CustomDestroyer) {
 TEST(ScopedPtrTest, MoveAssignWithCustomDestroyer) {
     std::size_t timesCalled = 0ul;
     {
-        using PtrType = pma::ScopedPtr<pmatests::Base, std::function<void (pmatests::Base*)> >;
+        using PtrType = pma::ScopedPtr<pmatests::Base, std::function<void(pmatests::Base*)>>;
 
         PtrType sp;
         sp = PtrType{new pmatests::Derived{}, [&timesCalled](pmatests::Base* ptr) {
@@ -181,11 +181,11 @@ TEST(ScopedPtrTest, MoveAssignWithCustomDestroyer) {
 TEST(ScopedPtrTest, MoveConstructWithCustomDestroyer) {
     std::size_t timesCalled = 0ul;
     {
-        pma::ScopedPtr<pmatests::Base, std::function<void(pmatests::Base*)> > sp{new pmatests::Derived{},
-                                                                                 [&timesCalled](pmatests::Base* ptr) {
-                                                                                     delete ptr;
-                                                                                     ++timesCalled;
-                                                                                 }};
+        pma::ScopedPtr<pmatests::Base, std::function<void(pmatests::Base*)>> sp{new pmatests::Derived{},
+                                                                                [&timesCalled](pmatests::Base* ptr) {
+                                                                                    delete ptr;
+                                                                                    ++timesCalled;
+                                                                                }};
         ASSERT_EQ(timesCalled, 0ul);
     }
     ASSERT_EQ(timesCalled, 1ul);

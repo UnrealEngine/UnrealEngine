@@ -19,8 +19,8 @@
 class FMetalMeshShader : public TMetalBaseShader<FRHIMeshShader, SF_Mesh>
 {
 public:
-    FMetalMeshShader(FMetalDevice& Device, TArrayView<const uint8> InCode);
-    FMetalMeshShader(FMetalDevice& Device, TArrayView<const uint8> InCode, MTLLibraryPtr InLibrary);
+    FMetalMeshShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc);
+    FMetalMeshShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary);
 
     MTLFunctionPtr GetFunction();
 };

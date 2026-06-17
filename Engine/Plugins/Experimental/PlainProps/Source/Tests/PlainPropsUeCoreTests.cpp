@@ -47,7 +47,7 @@ struct FRuntimeIds
 	static FNameId				IndexName(FAnsiStringView Name)		{ return GNames.MakeName(FName(Name)); }
 	static FMemberId			IndexMember(FAnsiStringView Name)	{ return GNames.NameMember(FName(Name)); }
 	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)	{ return GNames.NameType(FName(Name)); }
-	static FScopeId				IndexScope(FAnsiStringView Name)	{ return GNames.MakeScope(FName(Name)); }
+	static FFlatScopeId			IndexScope(FAnsiStringView Name)	{ return GNames.NameScope(FName(Name)); }
 	static FEnumId				IndexEnum(FType Type)				{ return GNames.IndexEnum(Type); }
 	static FStructId			IndexStruct(FType Type)				{ return GNames.IndexStruct(Type); }
 	static FIdIndexerBase&		GetIndexer()						{ return GNames; }
@@ -76,16 +76,8 @@ struct FDeltaRuntime : FDefaultRuntime
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-template<typename Enum, EEnumMode Mode, class Runtime = FDefaultRuntime>
-struct TScopedEnumDeclaration
-{
-	using Ids = typename Runtime::Ids;
-	using Ctti = CttiOf<Enum>;
-
-	FEnumId Id;
-	TScopedEnumDeclaration() : Id(DeclareNativeEnum<Ctti, Ids>(Runtime::GetEnums(), Mode)) {}
-	~TScopedEnumDeclaration() { Runtime::GetEnums().Drop(Id); }
-};
+template<typename Enum, EEnumMode Mode>
+using TScopedDefaultEnumDeclaration = TScopedEnumDeclaration<Enum, Mode, FDefaultRuntime>;
 
 template<class T>
 using TScopedDefaultStructBinding = TScopedStructBinding<T, FDefaultRuntime>;
@@ -109,7 +101,7 @@ struct FNameBinding final : ICustomBinding
 		return PlainProps::Declare({Id, NoId, 0, EMemberPresence::RequireAll, {IdxName}, {Specify<int32>()}});
 	}
 
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void*, const FSaveContext& Ctx) override
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline, const FSaveContext& Ctx) override
 	{
 		FSetElementId Idx = Names.Add(*static_cast<const FName*>(Src));
 		Dst.Add(IdxName, Idx.AsInteger());
@@ -125,7 +117,7 @@ struct FNameBinding final : ICustomBinding
 	{
 		FName A = *static_cast<const FName*>(StructA);
 		FName B = *static_cast<const FName*>(StructB);
-		return A.IsEqual(B, ENameCase::CaseSensitive);
+		return !A.IsEqual(B, ENameCase::CaseSensitive);
 	}
 };
 
@@ -296,14 +288,14 @@ static void RoundtripText(const FBatchIds& BatchIds, TConstArrayView<FStructView
 
 	// Log yaml
 	auto Wide = StringCast<TCHAR>(YamlView.GetData(), YamlView.Len());
-	UE_LOG(LogPlainPropsUeCoreTests, Log, TEXT("Schemas with %s:\n%.*s"),
+	UE_LOGF(LogPlainPropsUeCoreTests, Log, "Schemas with %ls:\n%.*ls",
 		Format == ESchemaFormat::InMemoryNames ? TEXT("InMemoryNames") : TEXT("StableNames"),
 		Wide.Length(), Wide.Get());
 
 	// Parse yaml
 	TArray64<uint8> Data;
 	TArray<FStructView> ParsedObjects;
-	FSchemaBatchId ParsedBatch = ParseBatch(Data, ParsedObjects, YamlView);
+	FSchemaBatchId ParsedBatch = ParseYamlBatch(Data, ParsedObjects, YamlView);
 
 	if (Format == ESchemaFormat::StableNames)
 	{
@@ -341,7 +333,7 @@ static void PrintLoadStruct(const FBatchIds& BatchIds, FStructView StructView, i
 	}
 	FUtf8StringView YamlView = YamlString.ToView();
 	auto Wide = StringCast<TCHAR>(YamlView.GetData(), YamlView.Len());
-	UE_LOG(LogPlainPropsUeCoreTests, Log, TEXT("LoadStruct %d:\n%.*s"), LoadIdx, Wide.Length(), Wide.Get());
+	UE_LOGF(LogPlainPropsUeCoreTests, Log, "LoadStruct %d:\n%.*ls", LoadIdx, Wide.Length(), Wide.Get());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -382,7 +374,7 @@ public:
 			// Mount saved schemas as is
 			Batch = MountReadSchemas(SavedSchemas);	
 
-			TArray<FStructId> ExpectedRuntimeIds = IndexRuntimeIds(*SavedSchemas, GNames);
+			TArray<FStructId> ExpectedRuntimeIds = IndexStructRuntimeIds(*SavedSchemas, GNames);
 			check(EqualItems(ExpectedRuntimeIds, InRuntimeIds));
 		}
 		
@@ -553,7 +545,7 @@ PP_REFLECT_STRUCT(PlainProps::UE::Test, FInt, void, X);
 static bool operator==(FInt A, FInt B) { return A.X == B.X; }
 inline uint32 GetTypeHash(FInt I) { return ::GetTypeHash(I.X); }
 
-enum class EFlat1 : uint8 { A = 1, B = 3 };
+enum class EFlat1 : int8 { A = -1, B = 3 };
 enum class EFlat2 : uint8 { A, B };
 enum class EFlag1 : uint8 { A = 2, B = 8, AB = 10 };
 enum class EFlag2 : uint8 { A = 1, B = 2, AB = 3 };
@@ -572,6 +564,22 @@ struct FEnums
 	friend bool operator==(FEnums, FEnums) = default;
 };
 PP_REFLECT_STRUCT(PlainProps::UE::Test, FEnums, void, Flat1, Flat2, Flag1, Flag2);
+
+enum EByteFlat : int32 { EByteFlat_A = 1, EByteFlat_B = 3 };
+enum EByteFlag : uint8 { EByteFlag_A = 2, EByteFlag_B = 8, EByteFlag_AB = 10 };
+PP_REFLECT_ENUM(PlainProps::UE::Test, EByteFlat, EByteFlat_A, EByteFlat_B);
+PP_REFLECT_ENUM(PlainProps::UE::Test, EByteFlag, EByteFlag_A, EByteFlag_B);
+
+struct FEnumAsBytes
+{
+	EByteFlat Flat;
+	EByteFlag Flag;
+	TEnumAsByte<EByteFlat> FlatAsByte;
+	TEnumAsByte<EByteFlag> FlagAsByte;
+
+	friend bool operator==(FEnumAsBytes, FEnumAsBytes) = default;
+};
+PP_REFLECT_STRUCT(PlainProps::UE::Test, FEnumAsBytes, void, Flat, Flag, FlatAsByte, FlagAsByte);
 
 struct FLeafArrays
 {
@@ -887,6 +895,19 @@ struct FDelta
 };
 PP_REFLECT_STRUCT(PlainProps::UE::Test, FDelta, void, A, B, C, D, E);
 
+struct FDenseDelta
+{
+	int32 X = 0;
+	int32 Y = 0;
+	friend bool operator==(const FDenseDelta& A, const FDenseDelta& B) = default;
+};
+
+PP_REFLECT_STRUCT(PlainProps::UE::Test, FDenseDelta, void, X, Y);
+
+} namespace PlainProps {
+template<> struct TOccupancyOf<PlainProps::UE::Test::FDenseDelta> : FRequireAll {};
+} namespace PlainProps::UE::Test {
+
 //////////////////////////////////////////////////////////////////////////
 //
 //struct FObject
@@ -982,10 +1003,10 @@ TEST_CASE_NAMED(FPlainPropsUeCoreTest, "System::Core::Serialization::PlainProps:
 	
 	SECTION("Enum")
 	{
-		TScopedEnumDeclaration<EFlat1, EEnumMode::Flat> Flat1;
-		TScopedEnumDeclaration<EFlat2, EEnumMode::Flat> Flat2;
-		TScopedEnumDeclaration<EFlag1, EEnumMode::Flag> Flag1;
-		TScopedEnumDeclaration<EFlag2, EEnumMode::Flag> Flag2;
+		TScopedDefaultEnumDeclaration<EFlat1, EEnumMode::Flat> Flat1;
+		TScopedDefaultEnumDeclaration<EFlat2, EEnumMode::Flat> Flat2;
+		TScopedDefaultEnumDeclaration<EFlag1, EEnumMode::Flag> Flag1;
+		TScopedDefaultEnumDeclaration<EFlag2, EEnumMode::Flag> Flag2;
 		TScopedDefaultStructBinding<FEnums> Int;
 		Run([](FBatchSaver& Batch)
 			{
@@ -1002,6 +1023,29 @@ TEST_CASE_NAMED(FPlainPropsUeCoreTest, "System::Core::Serialization::PlainProps:
 				CHECK(Batch.Load<FEnums>() == FEnums{EFlat1::B, EFlat2::B, EFlag1::A, EFlag2::A});
 				CHECK(Batch.Load<FEnums>() == FEnums{EFlat1::B, EFlat2::B, EFlag1::B, EFlag2::B});
 				CHECK(Batch.Load<FEnums>() == FEnums{EFlat1::B, EFlat2::B, EFlag1::AB, EFlag2::AB});
+			});
+	}
+
+	SECTION("TEnumAsByte")
+	{
+		TScopedDefaultEnumDeclaration<EByteFlat, EEnumMode::Flat> Flat;
+		TScopedDefaultEnumDeclaration<EByteFlag, EEnumMode::Flag> Flag;
+		TScopedDefaultStructBinding<FEnumAsBytes> EnumAsBytes;
+		Run([](FBatchSaver& Batch)
+			{
+				Batch.Save(FEnumAsBytes{EByteFlat_A, EByteFlag_A,  EByteFlat_A,  EByteFlag_A});
+				Batch.Save(FEnumAsBytes{EByteFlat_B, EByteFlag_B,  EByteFlat_B,  EByteFlag_B});
+				Batch.Save(FEnumAsBytes{EByteFlat_A, EByteFlag_A,  EByteFlat_A,  EByteFlag_A});
+				Batch.Save(FEnumAsBytes{EByteFlat_B, EByteFlag_B,  EByteFlat_B,  EByteFlag_B});
+				Batch.Save(FEnumAsBytes{EByteFlat_B, EByteFlag_AB, EByteFlat_B,  EByteFlag_AB});
+			},
+			[](FBatchLoader& Batch)
+			{
+				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlat_A, EByteFlag_A,  EByteFlat_A, EByteFlag_A});
+				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlat_B, EByteFlag_B,  EByteFlat_B, EByteFlag_B});
+				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlat_A, EByteFlag_A,  EByteFlat_A, EByteFlag_A});
+				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlat_B, EByteFlag_B,  EByteFlat_B, EByteFlag_B});
+				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlat_B, EByteFlag_AB, EByteFlat_B, EByteFlag_AB});
 			});
 	}
 
@@ -1026,7 +1070,7 @@ TEST_CASE_NAMED(FPlainPropsUeCoreTest, "System::Core::Serialization::PlainProps:
 
 	SECTION("Nesting")
 	{
-		TScopedEnumDeclaration<EFlat1, EEnumMode::Flat> Flat1;
+		TScopedDefaultEnumDeclaration<EFlat1, EEnumMode::Flat> Flat1;
 		TScopedDefaultStructBinding<FLeafArrays> LeafArrays;
 		TScopedDefaultStructBinding<FComplexArrays> ComplexArrays;
 		Run([](FBatchSaver& Batch)
@@ -1182,7 +1226,7 @@ TEST_CASE_NAMED(FPlainPropsUeCoreTest, "System::Core::Serialization::PlainProps:
 				CHECK(!Same<ECompare::Order>(FSets{{'a','b'}}, FSets{{'b','a'}}));
 				CHECK(Same<ECompare::Order>(Batch.Load<FSets>(), FSets{{'a','b'}}));
 				CHECK(Same<ECompare::Order>(Batch.Load<FSets>(), FSets{{'b','a'}}));
-				CHECK(Same<ECompare::Order>(Batch.Load<FSets>(), FSets{{'z','a','?'}}));
+				CHECK(Same<ECompare::Content>(Batch.Load<FSets>(), FSets{{'z','a','?'}}));
 			});
 	}
 
@@ -1214,12 +1258,15 @@ TEST_CASE_NAMED(FPlainPropsUeCoreTest, "System::Core::Serialization::PlainProps:
 	{
 		TScopedDefaultStructBinding<FInt> Int;
 		TScopedDefaultStructBinding<FDelta> Delta;
+		TScopedDefaultStructBinding<FDenseDelta> DenseDelta;
 		Run([](FBatchSaver& Batch)
 			{
 				FDelta Zero = {false, 0, {}, {}, {}};
 				CHECK(!Batch.SaveDelta(FInt{123},FInt{123}));
 				CHECK(!Batch.SaveDelta(FDelta{},FDelta{}));
 				CHECK(!Batch.SaveDelta(Zero, Zero));
+				CHECK(!Batch.SaveDelta(FDenseDelta{}, FDenseDelta{}));
+				CHECK(!Batch.SaveDelta(FDenseDelta{1, 2}, FDenseDelta{1, 2}));
 					
 				Batch.SaveDelta({}, Zero);
 				Batch.SaveDelta(Zero, {});
@@ -1227,6 +1274,9 @@ TEST_CASE_NAMED(FPlainPropsUeCoreTest, "System::Core::Serialization::PlainProps:
 				Batch.SaveDelta(FDelta{.C = {321}}, {});
 				Batch.SaveDelta(FDelta{.D = {0}}, {});
 				Batch.SaveDelta(FDelta{.E = "!!"}, {});
+				Batch.SaveDelta(FDenseDelta{.X = 1}, {});
+				Batch.SaveDelta(FDenseDelta{.Y = 2}, {});
+				Batch.SaveDelta(FDenseDelta{1, 2}, {});
 			}, 
 			[](FBatchLoader& Batch)
 			{
@@ -1237,6 +1287,9 @@ TEST_CASE_NAMED(FPlainPropsUeCoreTest, "System::Core::Serialization::PlainProps:
 				CHECK(Batch.Load<FDelta>() == FDelta{.C = {321}});
 				CHECK(Batch.Load<FDelta>() == FDelta{.D = {0}});
 				CHECK(Batch.Load<FDelta>() == FDelta{.E = "!!"});
+				CHECK(Batch.Load<FDenseDelta>() == FDenseDelta{.X = 1});
+				CHECK(Batch.Load<FDenseDelta>() == FDenseDelta{.Y = 2});
+				CHECK(Batch.Load<FDenseDelta>() == FDenseDelta{1, 2});
 			});
 	}
 

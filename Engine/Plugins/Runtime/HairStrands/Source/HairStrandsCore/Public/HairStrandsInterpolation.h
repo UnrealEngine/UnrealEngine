@@ -10,7 +10,7 @@
 #include "HairStrandsInterface.h"
 #include "GroomResources.h"
 
-
+class FScene;
 class FGlobalShaderMap;
 class FRDGBuilder;
 class FSkeletalMeshRenderData;
@@ -119,6 +119,9 @@ void AddHairStrandsInterpolationPass(
 	const FHairGroupInstance* Instance,
 	const uint32 VertexCount,
 	const uint32 CurveCount,
+	const FHairStrandsRestResource* RenRestResource,
+	const FHairStrandsRestResource* SimRestResource,
+	const bool bSimDataValid,
 	const uint32 MaxPointPerCurve,
 	const int32 MeshLODIndex,
 	const float HairLengthScale,
@@ -192,8 +195,9 @@ void AddGenerateRaytracingGeometryPass(
 	FGlobalShaderMap* ShaderMap,
 	const FShaderPrintData* ShaderPrintData,
 	uint32 InstanceRegisteredIndex,
-	uint32 PointCount,
-	bool bProceduralPrimitive,
+	uint32 ActivePointCount,
+	uint32 TotalPointCount,
+	EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType,
 	int ProceduralSplits,
 	float HairRadius,
 	float RootScale,

@@ -14,6 +14,7 @@
 #include "Toolkits/AssetEditorToolkit.h"
 
 class UClass;
+class UCustomizableObject;
 class UCustomizableObjectNode;
 
 // Public interface to Customizable Object Editor
@@ -29,8 +30,20 @@ public:
 
 	/** Searches a node that contains the inserted word */
 	void OnEnterText(const FText& NewText, ETextCommit::Type TextType);
-	void FindProperty(const FProperty* Property, const void* InContainer, const FString& FindString, const UObject& Context, bool& bFound);
-	void LogSearchResult(const UObject& Context, const FString& Type, bool bIsFirst, const FString& Result) const;
+	/** Recursively find any property that its name or value contains the given string.
+	  * @param Property Root property.
+	  * @param Container Root property container (address of the property value).
+	  * @param FindString String to find for.
+	  * @param Context UObject Context where this string has been found.
+	  * @param bFound Mark as true if any property has been found. */
+	void FindProperty(const FProperty* Property, const void* InContainer, const FString& FindString, const UObject& Context, bool& bFound, UCustomizableObject* Object);
+	/** Logs the search results of the search
+	 * @param Context The UObject we have found to be related with the searched string.
+	 * @param Type The type of relation with the searched word. It is a node, a value or maybe a variable?
+	 * @param bIsFirst Is this the first time we encountered something during our search?
+	 * @param Result The string containing the search word we are looking for in Node
+	 */
+	void LogSearchResult(const UObject& Context, const FString& Type, bool& bIsFirst, const FString& Result, UCustomizableObject* Object) const;
 
 	/** Bind common graph commands */
 	void BindGraphCommands();

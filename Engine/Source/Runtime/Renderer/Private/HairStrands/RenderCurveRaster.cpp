@@ -595,7 +595,6 @@ void AddRenderCurveRasterPipeline(
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_CLM_CurveRasterPipeline);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, CurveRasterPipeline, "CurveRasterPipeline");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, CurveRasterPipeline);
 
 	const uint32 MaxVisibleClusterCount = 8u * 1024u * InstanceCount; // 1k cluster per instance in average?
 	const uint32 IndirectArgsSizeInBytes = FMath::Max(uint32(sizeof(FRHIDispatchIndirectParameters)), 16u); // Needs at least 4 elements

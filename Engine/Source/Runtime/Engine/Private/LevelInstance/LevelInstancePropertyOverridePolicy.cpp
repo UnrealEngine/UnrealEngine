@@ -4,6 +4,11 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LevelInstancePropertyOverridePolicy)
 
+ULevelInstancePropertyOverridePolicy::ULevelInstancePropertyOverridePolicy(FVTableHelper& Helper)
+	: Super(Helper)
+{
+}
+
 #if WITH_EDITOR
 
 #include "UObject/PropertyOptional.h"

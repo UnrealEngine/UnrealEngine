@@ -11,12 +11,24 @@
 #include "MediaShaders.h"
 #include "PixelCaptureInputFrameRHI.h"
 #include "ScreenPass.h"
+#include "SceneView.h"
+#include "RenderGraph.h"
+#include "RHI.h"
 
 namespace UE::PixelStreaming2
 {
-	EVideoProducerCapabilities FVideoProducerViewportBase::GetCapabilities() 
-	{ 
-		return EVideoProducerCapabilities::ProducesPreprocessedFrames; 
+	EVideoProducerCapabilities FVideoProducerViewportBase::GetCapabilities()
+	{
+#if PLATFORM_APPLE
+		// On Mac, we must not claim ProducesPreprocessedFrames so that the downstream
+		// capturer uses the fenced RHI/MediaCapture path, which creates its own CPUReadback
+		// output texture with proper GPU synchronization. The NoCopy path (triggered by
+		// ProducesPreprocessedFrames) passes our texture directly to the encoder without
+		// synchronization, causing flickering on Metal.
+		return EVideoProducerCapabilities::Default;
+#else
+		return EVideoProducerCapabilities::ProducesPreprocessedFrames;
+#endif
 	}
 	
 	bool FVideoProducerViewportBase::ShouldCaptureViewport()
@@ -54,7 +66,7 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FVideoProducerViewportBase::OnBackBufferReadyToPresent(SWindow& Window, const FTextureRHIRef& BackBuffer)
+	void FVideoProducerViewportBase::OnBackBufferReadyToPresent(SWindow& Window, ISlateViewportProvider& ViewportProvider)
 	{	
 		if (!ShouldCaptureViewport())
 		{
@@ -72,6 +84,8 @@ namespace UE::PixelStreaming2
 		{
 			return;
 		}
+
+		FRHITexture* BackBuffer = ViewportProvider.GetBackBufferResource();
 	
 		// Ensure the capture rect in the CopyInfo is in the bound of InputTexture.
 		FIntPoint VirtualPos{
@@ -83,7 +97,7 @@ namespace UE::PixelStreaming2
 			FMath::Min(CaptureRect.Height(), FMath::Max((BackBuffer->GetDesc().Extent.Y - VirtualPos.Y), 0))
 		};
 	
-		if (VirtualSize == FIntPoint::ZeroValue)
+		if (VirtualSize.X == 0 || VirtualSize.Y == 0)
 		{
 			return; // discard for copying nothing
 		}
@@ -130,20 +144,11 @@ namespace UE::PixelStreaming2
 				AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VideoProducerViewportBaseCropped"), View, OutputViewport, InputViewport, VertexShader, PixelShader, PixelShaderParameters);
 			}
 
-#if PLATFORM_MAC
-			// On Mac specifically, we need to add one more pass to render to a cpu readable texture for AVCodecs
-			FRDGTextureRef StagingTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(CroppedTexture->Desc.Extent, EPixelFormat::PF_B8G8R8A8, FClearValueBinding::None, ETextureCreateFlags::CPUReadback), TEXT("VideoProducerViewportBaseCropped Mac Staging"));
-
-			AddDrawTexturePass(GraphBuilder, GetGlobalShaderMap(GMaxRHIFeatureLevel), CroppedTexture, StagingTexture, FRDGDrawTextureInfo());
-
-			GraphBuilder.QueueTextureExtraction(StagingTexture, &OutTexture);
-#else
 			GraphBuilder.QueueTextureExtraction(CroppedTexture, &OutTexture);
-#endif
-		
+
 			GraphBuilder.Execute();
 		}
-		
+
 		PushFrame(FPixelCaptureInputFrameRHI(OutTexture->GetRHI()));
 	}
 } // namespace UE::PixelStreaming2

@@ -3,23 +3,31 @@
 #pragma once
 
 // This class will never be included from public headers
-#include "Net/Core/NetBitArray.h"
-#include "Iris/ReplicationSystem/NetRefHandleManager.h"
-#include "Iris/ReplicationSystem/ReplicationTypes.h"
-#include "Iris/ReplicationSystem/ReplicationRecord.h"
+
+#include "Containers/Array.h"
+#include "Containers/List.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
+
+#include "Iris/Core/BitTwiddling.h"
+
 #include "Iris/DataStream/DataStream.h"
+
 #include "Iris/ReplicationSystem/AttachmentReplication.h"
 #include "Iris/ReplicationSystem/NetBlob/NetBlob.h"
-#include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "Iris/ReplicationSystem/NetExports.h"
+#include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/ObjectReferenceCache.h"
 #include "Iris/ReplicationSystem/ReplicationDataStreamDebug.h"
+#include "Iris/ReplicationSystem/ReplicationRecord.h"
+#include "Iris/ReplicationSystem/ReplicationTypes.h"
+
 #include "Iris/Stats/NetStats.h"
-#include "Containers/Array.h"
-#include "Containers/Map.h"
-#include "Containers/List.h"
-#include "Containers/Set.h"
+
 #include "Misc/EnumClassFlags.h"
+
+#include "Net/Core/NetBitArray.h"
 
 // Forward declaration
 class UReplicationSystem;
@@ -60,6 +68,8 @@ public:
 	static constexpr float LostStatePriorityBump = 1.f;
 	static constexpr float SchedulingThresholdPriority = 1.f;
 
+	static constexpr uint32 PreAllocatedScheduledObjectCount = 2048U;
+
 	// When scheduling there is no point in scheduling more objects than we can fit in a packet
 	static const uint32 PartialSortObjectCount = 128u;
 
@@ -73,6 +83,7 @@ public:
 		// Special states
 		AttachmentToObjectNotInScope,	// Special state for object index used for sending attachments to remote owned objects
 		HugeObject,						// Special state for object index used for sending parts of huge object payloads
+		DebugObject,					// Special state for object index used for sending parts of debug object payloads
 
 		// Normal states
 		PendingCreate,					// Not yet created, no data in flight
@@ -90,7 +101,7 @@ public:
 		Count
 	};
 
-	static_assert((uint8)(EReplicatedObjectState::Count) <= 32, "EReplicatedObjectState must fit in 5 bits. See FReplicationInfo::State and FReplicationRecord::FRecordInfo::ReplicatedObjectState members.");
+	static_assert(UE::Net::GetBitsNeeded(EReplicatedObjectState::Count) <= 5, "EReplicatedObjectState must fit in 5 bits. See FReplicationInfo::State and FReplicationRecord::FRecordInfo::ReplicatedObjectState members.");
 
 	static const TCHAR* LexToString(const EReplicatedObjectState State);
 
@@ -134,6 +145,9 @@ public:
 				uint64 FlushFlags : 3;									// Flags indicating what we are waiting for when flushing
 				uint64 HasDirtyConditionals : 1;						// If this flag is set, we must update conditionals.
 				mutable uint64 HasCannotSendInfo : 1;					// If this flag is set, the object has been prevented from being sent at least once.
+				uint64 IsDebugObject : 1;								// If this flag is set, the object is a debugobject and is always sent using DebugObject attachments.
+				uint64 IsFilteredOutSubObjectPendingCreate : 1;			// If this flag is set, the object is a subobject that was filtered out while sending pending create which requires some extra attention
+				uint64 IsFilteredOutSubObjectTearOff : 1;				// If this flag is set, the object is a subobject confirmed as created that was filtered out while marked as tearoff which requires some extra attention
 			};
 		};
 
@@ -154,6 +168,7 @@ public:
 	};
 
 public:
+	FReplicationWriter();
 	~FReplicationWriter();
 
 	// Init
@@ -166,9 +181,6 @@ public:
 
 	// Force update DirtyChangeMasks and mark objects for flush and/or tearoff depending on flags
 	void ForceUpdateDirtyChangeMasks(const FChangeMaskCache& CachedChangeMasks, EFlushFlags ExtraFlushFlags, bool bMarkForTearOff) { InternalUpdateDirtyChangeMasks(CachedChangeMasks, ExtraFlushFlags, bMarkForTearOff); }
-
-	// Called if an object first being teared-off/flushed and then explicitly destroyed before it has been removed from scope
-	void NotifyDestroyedObjectPendingEndReplication(FInternalNetRefIndex ObjectInternalIndex);
 
 	// Called to propagate changes to global lifetime conditionals
 	void UpdateDirtyGlobalLifetimeConditionals(TArrayView<FInternalNetRefIndex> ObjectsWithDirtyConditionals);
@@ -195,6 +207,9 @@ public:
 	void SetReplicationEnabled(bool bInReplicationEnabled);
 	bool IsReplicationEnabled() const;
 
+	/** Is the object in a state where we can send data about it. It will be false when the object is about to be destroyed or we are waiting for destroy confirmation. */
+	bool IsInReplicatingState(FInternalNetRefIndex ObjectInternalIndex) const;
+
 	void SetNetExports(FNetExports& InNetExports);
 
 	// Attachments
@@ -202,6 +217,8 @@ public:
 	bool QueueNetObjectAttachments(FInternalNetRefIndex OwnerInternalIndex, FInternalNetRefIndex SubObjectInternalIndex, TArrayView<const TRefCountPtr<FNetBlob>> Attachments, ENetObjectAttachmentSendPolicyFlags SendFlags);
 
 	bool AreAllReliableAttachmentsSentAndAcked() const;
+
+	bool HasDebugDataToSend() const;
 
 	void Update(const UDataStream::FUpdateParameters& Params);
 
@@ -224,17 +241,45 @@ private:
 		float SortKey;
 	};
 
+	using FScheduledObjectInfosArray = TArray<FScheduleObjectInfo, TInlineAllocator<PreAllocatedScheduledObjectCount>>;
+
+	struct FExtraScheduleInfo
+	{
+		FExtraScheduleInfo(FInternalNetRefIndex InInternalIndex, bool bInAllowAppendCreationDependencies = true)
+		: InternalIndex(InInternalIndex) 
+		, bAppendCreationDependencies(bInAllowAppendCreationDependencies)
+		{
+		}
+
+		FInternalNetRefIndex InternalIndex = 0U;
+		bool bAppendCreationDependencies = false;
+	};
+
 	// We persist some information during write so that we can support writing multiple packets with data without re-doing scheduling work.
 	struct FWriteContext
 	{
 		FWriteContext() : bIsValid(0) {}
 
-		// Objects we have written in this packet batch to avoid sending same object multiple times
+		// Objects we have written in this packet to avoid sending same object multiple times
 		FNetBitArray ObjectsWrittenThisPacket;
-		// DependentObjets that we should try to write this packet batch, aka. allow overcommit if we have pending DependentObjects when the packet is full
-		TArray<uint32, TInlineAllocator<32>> DependentObjectsPendingSend;
+
+		// Push a list of objects to the AdditionalObjectSchedulingStack. It will be added in reverse to maintain order.
+		void PushAdditionalScheduledObjects(TArrayView<FExtraScheduleInfo> ObjectsToSchedule)
+		{ 
+			for (int32 It = ObjectsToSchedule.Num() - 1; It >= 0; It--)
+			{
+				AdditionalObjectSchedulingStack.Push(ObjectsToSchedule[It]);
+			}
+		}
+
+		// Additional objects that we have scheduled to be written, it could be dependencies, dependent objects.
+		TArray<FExtraScheduleInfo, TInlineAllocator<32>> AdditionalObjectSchedulingStack;
+
+		// Objects skipped this packet since they did not fit, that we want to retry next packet
+		TArray<FInternalNetRefIndex, TInlineAllocator<32>> ObjectsSkippedInThisPacket;
+
 		// Scheduled objects
-		FScheduleObjectInfo* ScheduledObjectInfos;
+		FScheduledObjectInfosArray ScheduledObjectInfos;
 		uint32 ScheduledObjectCount;
 
 		// For performance sake we do partial sorting so we need to track how many object we have sorted.
@@ -269,6 +314,9 @@ private:
 		uint32 bHasHugeObjectToSend : 1;
 		// Whether there are OOB attachments to send or not
 		uint32 bHasOOBAttachmentsToSend : 1;
+		// Whether there is at least one debug object to send or not
+		uint32 bHasDebugObjectToSend : 1;
+
 		// Whether this packet is mainly intended for OOB and HugeObject data
 		uint32 bIsOOBPacket : 1;
 		// Whether this context is valid or not
@@ -298,6 +346,7 @@ private:
 	{
 		Object,
 		HugeObject,
+		DebugObject,
 		OOBAttachment,
 		Internal,
 		// Currently unused as destruction infos don't create a BatchInfo.
@@ -352,7 +401,7 @@ private:
 	class FHugeObjectSendQueue
 	{
 	public:
-		FHugeObjectSendQueue();
+		FHugeObjectSendQueue(const TCHAR* QueueName, bool bInAllowMultipleBatchesPerRootObjectInTransit = false);
 		~FHugeObjectSendQueue();
 
 		// If the queue is full we can't start another send.
@@ -392,16 +441,17 @@ private:
 		const FNetDebugName* DebugName = nullptr;
 
 	private:
-		TSet<FInternalNetRefIndex> RootObjectsInTransit;
+		TMap<FInternalNetRefIndex, int32> RootObjectsInTransit;
 		TDoubleLinkedList<FHugeObjectContext> SendContexts;
+		bool bAllowMultipleBatchesPerRootObjectInTransit = false;
 	};
 
-	enum EWriteObjectFlag : unsigned
+	struct FWriteObjectTraits
 	{
-		WriteObjectFlag_State = 1U,
-		WriteObjectFlag_Attachments = WriteObjectFlag_State << 1U,
-		WriteObjectFlag_HugeObject = WriteObjectFlag_Attachments << 1U,
-		WriteObjectFlag_IsWritingHugeObjectBatch = WriteObjectFlag_HugeObject << 1U,
+		uint32 bWriteState : 1U = 0U;
+		uint32 bWriteAttachments : 1U = 0U;
+		uint32 OOBWriteAttachmentType : 2U = 0U;
+		uint32 bIsWritingHugeObjectBatch : 1U = 0U;
 	};
 
 	enum class EWriteObjectRetryMode : unsigned
@@ -475,9 +525,9 @@ private:
 
 	void CommitBatchRecord(const FBatchRecord& BatchRecord);
 
-	void ScheduleDependentObjects(uint32 Index, float ParentPriority, TArray<float>& LocalPriorities, FScheduleObjectInfo* ScheduledObjectIndices, uint32& OutScheduledObjectCount);
+	void ScheduleDependentObjects(uint32 Index, float ParentPriority, TArray<float>& LocalPriorities, FScheduledObjectInfosArray& ScheduledObjectIndices);
 
-	uint32 ScheduleObjects(FScheduleObjectInfo* ScheduledObjectIndices);
+	uint32 ScheduleObjects(FScheduledObjectInfosArray& ScheduledObjectIndices);
 	
 	// Partial sort of OutScheduledObjectIndices, will sort at most PartialSortObjectCount objects
 	uint32 SortScheduledObjects(FScheduleObjectInfo* ScheduledObjectIndices, uint32 ScheduledObjectCount, uint32 StartIndex);
@@ -494,10 +544,10 @@ private:
 	uint32 WriteRootObjectsPendingDestroy(FNetSerializationContext& Context);
 
 	// Write object and SubObjects
-	EWriteObjectStatus WriteObjectAndSubObjects(FNetSerializationContext& Context, uint32 InternalIndex, uint32 WriteObjectFlags, FBatchInfo& OutBatchInfo);
+	EWriteObjectStatus WriteObjectAndSubObjects(FNetSerializationContext& Context, uint32 InternalIndex, FWriteObjectTraits WriteObjectTraits, FBatchInfo& OutBatchInfo);
 
 	// Write objects recursive
-	EWriteObjectStatus WriteObjectInBatch(FNetSerializationContext& Context, uint32 InternalIndex, uint32 WriteObjectFlags, FBatchInfo& OutBatchInfo);
+	EWriteObjectStatus WriteObjectInBatch(FNetSerializationContext& Context, uint32 InternalIndex, FWriteObjectTraits WriteObjectTraits, FBatchInfo& OutBatchInfo);
 
 	enum class EWriteStatus : int32
 	{
@@ -505,8 +555,12 @@ private:
 		Abort = -1,
 		// Object was skipped and won't be retried again. Ex: failed dependency, waiting for creation confirmation or buffer won't fit the object and its the last packet to send.
 		Skipped = 0,
+		// Object was skipped due to not enough space but will be retried in next packet if we are allowed to write more data.
+		SkippedRetryNextPacket = 1,
 		// Object was successfully written
-		Written = 1,
+		Written = 2,
+		// Object is rescheduled due to creation dependency
+		RescheduledDueToCreationDependency = 3,
 	};
 
 	// Write destruction info for an object that should be destroyed
@@ -523,9 +577,9 @@ private:
 
 	// Write Object and any subobject(s) to stream as an atomic batch
 	// returns > 1 if Objects was written, 0 if the objects was skipped (failed dependency or waiting for creation confirmation) -1 if the stream is full and we should stop
-	FWriteBatchResult WriteObjectBatch(FNetSerializationContext& Context, FInternalNetRefIndex InternalIndex, uint32 WriteObjectFlags);
+	FWriteBatchResult WriteObjectBatch(FNetSerializationContext& Context, FInternalNetRefIndex InternalIndex, FWriteObjectTraits WriteObjectTraits);
 
-	EWriteStatus PrepareAndSendHugeObjectPayload(FNetSerializationContext& Context, FInternalNetRefIndex InternalIndex);
+	EWriteStatus PrepareAndSendHugeObjectPayload(FNetSerializationContext& Context, FInternalNetRefIndex InternalIndex, ENetObjectAttachmentType AttachmentType);
 
 	// Write OOBAttachments
 	uint32 WriteOOBAttachments(FNetSerializationContext& Context);
@@ -577,8 +631,9 @@ private:
 	bool IsObjectPartOfActiveHugeObject(uint32 InternalIndex) const;
 
 	bool CanQueueHugeObject() const;
+	bool CanQueueDebugObject() const;
 
-	void FreeHugeObjectSendQueue();
+	void FreeHugeObjectSendQueues();
 
 	bool HasDataToSend(const FWriteContext& Context) const;
 
@@ -643,6 +698,8 @@ private:
 	FWriteContext WriteContext;
 	FBitStreamInfo WriteBitStreamInfo;
 	FHugeObjectSendQueue HugeObjectSendQueue;
+	FHugeObjectSendQueue DebugObjectSendQueue;
+
 	// Features that can aid in tracking down bitstream errors etc.
 	EReplicationDataStreamDebugFeatures StreamDebugFeatures = EReplicationDataStreamDebugFeatures::None;
 

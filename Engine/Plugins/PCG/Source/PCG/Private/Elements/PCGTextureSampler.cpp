@@ -38,6 +38,18 @@ void UPCGTextureSamplerSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettings
 	OutKeysToSettings.FindOrAdd(Key).Emplace(this, /*bCulling=*/false);
 }
 
+EPCGChangeType UPCGTextureSamplerSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
+{
+	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyName);
+
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGTextureSamplerSettings, Texture))
+	{
+		ChangeType |= EPCGChangeType::Cosmetic;
+	}
+
+	return ChangeType;
+}
+
 void UPCGTextureSamplerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) 
 {
 	if (PropertyChangedEvent.Property)
@@ -77,12 +89,23 @@ FText UPCGTextureSamplerSettings::GetNodeTooltipText() const
 		"If the texture is CPU-accessible, the sampler will prefer the CPU version of the texture.\n"
 		"Otherwise, the texture will be read back from the GPU if one is present.");
 }
+
+TOptional<FPCGNodeThumbnailProxy> UPCGTextureSamplerSettings::GetNodeThumbnail() const
+{
+	if (Texture.IsNull())
+	{
+		return {};
+	}
+
+	return FPCGNodeThumbnailProxy::FromAssetPath(Texture.ToSoftObjectPath());
+}
 #endif // WITH_EDITOR
 
 TArray<FPCGPinProperties> UPCGTextureSamplerSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
-	Properties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::BaseTexture);
+	FPCGPinProperties& Pin = Properties.Emplace_GetRef(PCGPinConstants::DefaultOutputLabel, EPCGDataType::BaseTexture);
+	Pin.bAllowMultipleData = false;
 
 	return Properties;
 }
@@ -146,14 +169,19 @@ bool FPCGTextureSamplerElement::PrepareDataInternal(FPCGContext* InContext) cons
 bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGTextureSamplerElement::Execute);
+	check(InContext);
 
-	FPCGTextureSamplerContext* Context = static_cast<FPCGTextureSamplerContext*>(InContext);
-	check(Context);
-
-	if (Context->bIsPaused)
+	if (InContext->bIsPaused)
 	{
 		return false;
 	}
+
+	if (!InContext->ExecutionSource.IsValid())
+	{
+		return true;
+	}
+
+	FPCGTextureSamplerContext* Context = static_cast<FPCGTextureSamplerContext*>(InContext);
 
 	const UPCGTextureSamplerSettings* Settings = Context->GetInputSettings<UPCGTextureSamplerSettings>();
 	check(Settings);
@@ -207,31 +235,24 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 		else
 		{
-			const FTransform OriginalTransform = Context->ExecutionSource->GetExecutionState().GetOriginalTransform();
-			Context->Transform = Settings->Transform * OriginalTransform;
+			const FTransform Transform = Context->ExecutionSource->GetExecutionState().GetTransform();
+			Context->Transform = Settings->Transform * Transform;
 
-			const FBox OriginalActorLocalBounds = Context->ExecutionSource->GetExecutionState().GetOriginalLocalSpaceBounds();
-			Context->Transform.SetScale3D(Context->Transform.GetScale3D() * 0.5 * (OriginalActorLocalBounds.Max - OriginalActorLocalBounds.Min));
+			const FBox Bounds = Context->ExecutionSource->GetExecutionState().GetLocalSpaceBounds();
+			Context->Transform.SetScale3D(Context->Transform.GetScale3D() * Bounds.GetExtent());
 		}
 
 		Context->bTransformInitialized = true;
 	}
 
 	// The new texture data to add. Will be assigned the correct texture data based on the referenced texture.
-	UPCGBaseTextureData* BaseTextureData = nullptr;
+	UPCGTexture2DSingleBaseData* BaseTextureData = nullptr;
 
 	if (UTextureRenderTarget2D* RenderTarget = Cast<UTextureRenderTarget2D>(Texture))
 	{
 		UPCGRenderTargetData* RenderTargetData = FPCGContext::NewObject_AnyThread<UPCGRenderTargetData>(Context);
-		RenderTargetData->Initialize(RenderTarget, Context->Transform, Settings->bSkipReadbackToCPU);
+		RenderTargetData->Initialize(RenderTarget, Context->Transform);
 		BaseTextureData = RenderTargetData;
-
-#if WITH_EDITOR
-		if (!Settings->bSkipReadbackToCPU && Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
-		{
-			Context->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(Context->Node, Context->GetStack());
-		}
-#endif // WITH_EDITOR
 	}
 	else
 	{
@@ -262,14 +283,7 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 			const bool bForceEditorOnlyCPUSampling = false;
 #endif
 
-#if WITH_EDITOR
-			if (!Settings->bSkipReadbackToCPU && Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
-			{
-				Context->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(Context->Node, Context->GetStack());
-			}
-#endif
-
-			if (!TextureData->Initialize(Texture, TextureArrayIndex, Context->Transform, bForceEditorOnlyCPUSampling, Settings->bSkipReadbackToCPU))
+			if (!TextureData->Initialize(Texture, TextureArrayIndex, Context->Transform, bForceEditorOnlyCPUSampling))
 			{
 				// Initialization not complete. Could be waiting on async texture processing or for GPU readback. Sleep until next frame.
 				Context->bIsPaused = true;
@@ -306,6 +320,7 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 	const FString DataLabel = bIsTextureArray ? FString::Format(TEXT("{0}_{1}"), { Settings->Texture.GetAssetName(), TextureArrayIndex }) : Settings->Texture.GetAssetName();
 	OutTaggedData.Tags.Add(PCGComputeHelpers::GetPrefixedDataLabel(DataLabel));
 
+	BaseTextureData->bKeepZeroDensityPoints = Settings->bKeepZeroDensityPoints;
 	BaseTextureData->bUseDensitySourceChannel = Settings->bUseDensitySourceChannel;
 	BaseTextureData->ColorChannel = Settings->ColorChannel;
 	BaseTextureData->Filter = Settings->Filter;

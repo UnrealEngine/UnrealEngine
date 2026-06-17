@@ -12,9 +12,7 @@
 class FDerivedDataPluginInterface
 {
 public:
-	virtual ~FDerivedDataPluginInterface()
-	{
-	}
+	virtual ~FDerivedDataPluginInterface() = default;
 	/** 
 	* Get the plugin name, this is used as the first part of the cache key 
 	* @return	Name of the plugin

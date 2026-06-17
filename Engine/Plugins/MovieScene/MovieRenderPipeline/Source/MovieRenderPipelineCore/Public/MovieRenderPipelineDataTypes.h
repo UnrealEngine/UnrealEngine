@@ -178,7 +178,7 @@ namespace MoviePipeline
 	{
 	public:
 		FMoviePipelineFrameInfo() {}
-		virtual ~FMoviePipelineFrameInfo() {};
+		virtual ~FMoviePipelineFrameInfo() = default;
 
 		/**
 		 * We have to apply camera motion vectors manually. So we keep the current and previous fram'es camera view and rotation.
@@ -532,6 +532,7 @@ public:
 		, bHasEvaluatedMotionBlurFrame(false)
 		, NumEngineWarmUpFramesRemaining(0)
 		, NumEngineCoolDownFramesRemaining(0)
+		, bNeedsAudioResetOnRenderStart(false)
 		, VersionNumber(0)
 	{
 	}
@@ -606,6 +607,10 @@ public:
 
 	/** How many cool down frames for this shot. May be zero.*/
 	int32 NumEngineCoolDownFramesRemaining;
+
+	/** If true, the first rendering frame will issue a sequencer jump to reset procedural audio
+	    generators (e.g. MetaSound) that advanced their internal state during non-emulated warm-up. */
+	bool bNeedsAudioResetOnRenderStart;
 
 
 	/** What version number should this shot use when resolving format arguments. This is the highest version number found across all branches. */
@@ -1218,7 +1223,7 @@ struct FMoviePipelineMergerOutputFrame
 {
 public:
 	FMoviePipelineMergerOutputFrame() {}
-	virtual ~FMoviePipelineMergerOutputFrame() {};
+	virtual ~FMoviePipelineMergerOutputFrame() = default;
 
 	FMoviePipelineMergerOutputFrame& operator=(FMoviePipelineMergerOutputFrame&& InOther)
 	{
@@ -1303,9 +1308,7 @@ namespace MoviePipeline
 		virtual void AbandonOutstandingWork() = 0;
 		virtual int32 GetNumOutstandingFrames() const = 0;
 
-		virtual ~IMoviePipelineOutputMerger()
-		{
-		}
+		virtual ~IMoviePipelineOutputMerger() = default;
 	};
 
 	struct FAudioState
@@ -1320,6 +1323,8 @@ namespace MoviePipeline
 			FGuid Id;
 			FMoviePipelineFrameOutputState OutputState;
 
+			FString SubmixName;
+
 			float NumChannels;
 			float SampleRate;
 
@@ -1331,6 +1336,8 @@ namespace MoviePipeline
 			, PrevUnfocusedAudioMultiplier(1.f)
 			, PrevRenderEveryTickValue(1)
 			, PrevNeverMuteNRTAudioValue(0)
+			, PrevAudioLatencyCompensationFrames(0)
+			, bPrevAllowBackgroundAudio(false)
 		{}
 
 		bool bIsRecordingAudio;
@@ -1338,6 +1345,10 @@ namespace MoviePipeline
 		float PrevUnfocusedAudioMultiplier;
 		int32 PrevRenderEveryTickValue;
 		int32 PrevNeverMuteNRTAudioValue;
+		int32 PrevAudioLatencyCompensationFrames;
+
+		/** The previous value of ULevelEditorMiscSettings::bAllowBackgroundAudio. */
+		bool bPrevAllowBackgroundAudio;
 
 		/** Float Buffers for Movie Segments we've finished rendering. Stored until shutdown. Fully available during Finalize stage. */
 		TArray<FAudioSegment> FinishedSegments;
@@ -1347,6 +1358,16 @@ namespace MoviePipeline
 	};
 }
 
+/** A simple struct wrapper around a string array so it can be included in a TMap. */
+USTRUCT(BlueprintType)
+struct FMoviePipelineStringArray
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Movie Pipeline")
+	TArray<FString> Array;
+};
+
 USTRUCT(BlueprintType)
 struct FMoviePipelineRenderPassOutputData
 {
@@ -1354,6 +1375,18 @@ struct FMoviePipelineRenderPassOutputData
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Movie Pipeline")
 	TArray<FString> FilePaths;
+
+	/**
+	 * The "frame templated" file paths. This groups together a set of output frames by frame number, eg "Seq.Shot.{frame_placeholder}.exr".
+	 * If the render generated more than one output type (eg, EXR and JPEG), there may be more than one path here, but there should only
+	 * be one per output type.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Movie Pipeline")
+	TArray<FString> FrameTemplatedFilePaths;
+
+	/** Maps a setting type to all of the files that the setting generated. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Movie Pipeline")
+	TMap<FSoftClassPath, FMoviePipelineStringArray> SettingTypeToFilePaths;
 };
 
 USTRUCT(BlueprintType)
@@ -1379,11 +1412,18 @@ namespace MoviePipeline
 	{
 		FMoviePipelineOutputFutureData()
 			: Shot(nullptr)
+			, OriginSettingClass(nullptr)
 		{}
 
 		UMoviePipelineExecutorShot* Shot;
 		FString FilePath;
 		FMoviePipelinePassIdentifier PassIdentifier;
+
+		/** The "frame templated" filepath. This groups together a set of output frames by frame number, eg "Seq.Shot.{frame_placeholder}.exr". */
+		FString FrameTemplatedFilePath;
+
+		/** The setting class that this file originated from. */
+		UClass* OriginSettingClass;
 	};
 }
 
@@ -1457,6 +1497,22 @@ struct FMoviePipelineOutputData
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Movie Pipeline")
 	TArray<FMovieGraphRenderOutputData> GraphData;
 };
+
+/** The action that should be taken after finishing the render. */
+UENUM(BlueprintType)
+enum class EMoviePipelinePostRenderActionType : uint8
+{
+	/** Do nothing after the render. */
+	DoNothing				= 0,
+
+	/** Open the media that was generated from the render. The application used for this is defined in Editor Preferences for Movie Render Graph. */
+	PlayRenderOutput		= 1 << 0,
+
+	/** Open the directory that contains the files generated by the render. */
+	OpenOutputDirectory		= 1 << 1
+};
+// Note: The values above are treated as flags in the possible future scenario where multiple actions can be taken
+// at the same time (and the actions could be OR'd together).
 
 /**
  * A pixel preprocessor for use with FImageWriteTask::PixelPreProcessor that does a simple alpha blend of the provided image onto the

@@ -6,6 +6,7 @@
 #include "AnimNextStateTreeTypes.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "StateTreeTaskBase.h"
+#include "Traits/CallFunction.h"
 
 #include "AnimNextStateTreeRigVMTaskBase.generated.h"
 
@@ -18,10 +19,20 @@ struct FAnimNextStateTreeProgrammaticFunctionHeaderParams;
 struct FStateTreeBindableStructDesc;
 struct FStateTreeExecutionContext;
 struct FRigVMClient;
-struct FAnimNextStateTreeTraitContext;
+struct FUAFStateTreeContext;
+
+#define UE_API UAFSTATETREE_API
+
+UENUM()
+enum class EStateTreeFunctionCallFrequency
+{
+	OnEnter,
+	OnTick,
+	OnExit,
+};
 
 USTRUCT()
-struct UAFSTATETREE_API FAnimNextStateTreeRigVMTaskInstanceData
+struct UE_API FAnimNextStateTreeRigVMTaskInstanceData
 {
 	GENERATED_BODY()
 
@@ -36,8 +47,8 @@ struct UAFSTATETREE_API FAnimNextStateTreeRigVMTaskInstanceData
 /**
  * Wrapper for RigVM based Tasks. 
  */
-USTRUCT()
-struct UAFSTATETREE_API FAnimNextStateTreeRigVMTaskBase : public FAnimNextStateTreeTaskBase
+USTRUCT(MinimalAPI)
+struct FAnimNextStateTreeRigVMTaskBase : public FAnimNextStateTreeTaskBase
 {
 	GENERATED_BODY()
 
@@ -48,6 +59,8 @@ public:
 	//~ Begin FStateTreeTaskBase Interface
 	virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 	//~ End FStateTreeTaskBase Interface
 
 	//~ Begin FStateTreeNodeBase Interface
@@ -60,18 +73,35 @@ public:
 	
 #if WITH_EDITOR
 	/** Adds Task function headers to parent StateTree RigVM */
-	virtual void GetProgrammaticFunctionHeaders(FAnimNextStateTreeProgrammaticFunctionHeaderParams& InProgrammaticFunctionHeaderParams, const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc);
+	virtual void GetProgrammaticFunctionHeaders(FAnimNextStateTreeProgrammaticFunctionHeaderParams& InProgrammaticFunctionHeaderParams, UStateTreeState* State, FStateTreeDataView InstanceDataView, const FStateTreeBindableStructDesc& Desc);
+
+	/** Regenerates the instance data params */
+	void RegenerateInstanceDataFunctionParams(TNotNull<FInstanceDataType*> InstanceData);
 #endif
 
 public:
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Category = "Parameter", Meta = (GetOptions = "UAFStateTreeUncookedOnly.AnimNextStateTreeFunctionLibraryHelper.GetExposedAnimNextFunctionNames"))
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "RigVMFunctionHeader is deprecated, use CallFunctionInfo.FunctionHeader"))
+	FRigVMGraphFunctionHeader RigVMFunctionHeader = FRigVMGraphFunctionHeader();
+	
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "TaskFunctionName is deprecated, use CallFunctionInfo.Function"))
 	FName TaskFunctionName = NAME_None;
+	
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "InternalEventName is deprecated, use CallFunctionInfo.FunctionEvent"))
+	FName InternalEventName = NAME_None;
+
+	/** Bag to hold defaults for function signature. Used to perform manual delta serialization for defaults as InstancedPropertyBag doesn't support that */
+	UPROPERTY()
+	FInstancedPropertyBag DefaultValues;
 #endif
 
-	UPROPERTY(EditAnywhere, Category = "Parameters")
-	FRigVMGraphFunctionHeader RigVMFunctionHeader = FRigVMGraphFunctionHeader();
+	/** Info needed to call a UAF function. Also has a custom function picker. */
+	UPROPERTY(EditAnywhere, Category = "Call Function", meta = (Hidden))
+	FUAFCallFunctionInfo CallFunctionInfo;
+
+	UPROPERTY(EditAnywhere, Category = "Call Function")
+	EStateTreeFunctionCallFrequency CallFunctionFrequency = EStateTreeFunctionCallFrequency::OnEnter;
 
 	/** Owning state name, populated during programmatic graph creation */
 	UPROPERTY()
@@ -82,11 +112,31 @@ public:
 	FGuid NodeId = FGuid();
 
 	UPROPERTY()
-	FName InternalEventName = NAME_None;
-
-	UPROPERTY()
 	int32 ResultIndex = INDEX_NONE;
 
 public:
-	TStateTreeExternalDataHandle<FAnimNextStateTreeTraitContext> TraitContextHandle;
+
+	UE_API void PostSerialize(const FArchive& Ar);
+
+public:
+
+	TStateTreeExternalDataHandle<FUAFStateTreeContext> TraitContextHandle;
+
+protected:
+
+	/** Internal impl to call some RigVM function */
+	EStateTreeRunStatus CallFunction(FStateTreeExecutionContext& Context) const;
 };
+
+#if WITH_EDITORONLY_DATA
+template<>
+struct TStructOpsTypeTraits<FAnimNextStateTreeRigVMTaskBase> : public TStructOpsTypeTraitsBase2<FAnimNextStateTreeRigVMTaskBase>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
+};
+#endif // WITH_EDITORONLY_DATA
+
+#undef UE_API

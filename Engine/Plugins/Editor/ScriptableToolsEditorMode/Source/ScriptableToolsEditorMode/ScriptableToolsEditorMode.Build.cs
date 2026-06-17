@@ -68,7 +68,16 @@ public class ScriptableToolsEditorMode : ModuleRules
 
 			}
 			);
-
+		
+		if (Target.bBuildDeveloperTools)
+		{
+			PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"ToolWidgets"
+			}
+			);
+		}
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]

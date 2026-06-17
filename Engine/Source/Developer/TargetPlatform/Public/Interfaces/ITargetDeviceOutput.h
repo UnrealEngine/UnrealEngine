@@ -11,5 +11,5 @@ class ITargetDeviceOutput
 {
 public:
 	/** Virtual destructor. */
-	virtual ~ITargetDeviceOutput() { }
+	virtual ~ITargetDeviceOutput() = default;
 };

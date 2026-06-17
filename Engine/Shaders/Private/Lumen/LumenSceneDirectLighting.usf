@@ -143,7 +143,7 @@ void LumenCardBatchDirectLightingCS(
 			{
 				uint ViewIndex = HAS_MULTIPLE_VIEWS ? LightTile.ViewIndex : 0;
 				const FDFVector3 PreViewTranslation = GetPreViewTranslation(ViewIndex);
-				Irradiance += GetIrradianceForLight(LightTile.LightIndex, SurfaceCacheData, DFHackToFloat(PreViewTranslation), ViewExposure[ViewIndex], ShadowMaskRay.ShadowFactor);
+				Irradiance += GetIrradianceForLight(LightTile.LightIndex, SurfaceCacheData, DFHackToFloat(PreViewTranslation), GetViewExposure(ViewIndex), ShadowMaskRay.ShadowFactor);
 
 				//Irradiance += bShadowFactorValid ? float3(0, 1, 0) : float3(0.2f, 0.0f, 0.0f);
 			}

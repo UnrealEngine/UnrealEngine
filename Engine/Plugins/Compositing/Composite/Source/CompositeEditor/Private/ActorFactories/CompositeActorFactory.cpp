@@ -3,7 +3,7 @@
 #include "CompositeActorFactory.h"
 
 #include "CompositeActor.h"
-#include "EngineAnalytics.h"
+#include "CompositeAnalytics.h"
 #include "Layers/CompositeLayerMainRender.h"
 #include "Layers/CompositeLayerShadowReflection.h"
 #include "Layers/CompositeLayerPlate.h"
@@ -35,14 +35,8 @@ void UCompositeActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
 		NewLayers.Add(NewObject<UCompositeLayerShadowReflection>(CompositeActor, TEXT("ShadowReflectionLayer"), RF_Transactional));
 		NewLayers.Add(NewObject<UCompositeLayerPlate>(CompositeActor, TEXT("PlateLayer"), RF_Transactional));
 
-		// Assign default Name value to all layers
-		for (TObjectPtr<UCompositeLayerBase>& Layer : NewLayers)
-		{
-			Layer->Name = Layer->GetName();
-		}
-
 		// By default, we disable the shadow reflection catcher due to its significant added cost.
-		NewLayers[1]->SetEnabled(false);
+		NewLayers[1]->SetIsEnabled(false);
 
 		// No need to call Modify() on the spawned actor
 		CompositeActor->SetCompositeLayers(NewLayers);
@@ -53,10 +47,7 @@ void UCompositeActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
 		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(NewActor, LayersChangedEvent);
 
 		// Record analytics
-		if (FEngineAnalytics::IsAvailable())
-		{
-			FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.Composite.PostSpawnActor"));
-		}
+		Composite::Analytics::RecordActorAdded(*CompositeActor);
 	}
 }
 

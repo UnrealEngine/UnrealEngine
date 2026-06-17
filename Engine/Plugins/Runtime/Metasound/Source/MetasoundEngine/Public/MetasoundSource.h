@@ -7,6 +7,7 @@
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "Metasound.h"
 #include "MetasoundAssetBase.h"
+#include "MetasoundChannelAgnosticAutoFormat.h"
 #include "MetasoundFrontend.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendRegistries.h"
@@ -91,12 +92,23 @@ class UMetaSoundSource : public USoundWaveProcedural, public FMetasoundAssetBase
 
 	friend struct Metasound::Engine::FAssetHelper;
 	friend class UMetaSoundSourceBuilder;
-	
+
 	//Forward declare
 	class FAudioParameterCollector;
 
+public:
+	/** Result of ResolveSourceFormatAndNumChannels. */
+	struct FResolvedSourceFormat
+	{
+		/** The resolved source format name (NAME_None for discrete/non-CAT sources). */
+		FName SourceFormatName;
+
+		/** The resolved channel count, or INDEX_NONE on failure. */
+		int32 NumChannels = INDEX_NONE;
+	};
+
 	// FRuntimeInput represents an input to a MetaSound which can be manipulated.
-	struct FRuntimeInput
+	struct UE_INTERNAL FRuntimeInput
 	{
 		// Name of input vertex
 		FName Name;
@@ -108,12 +120,19 @@ class UMetaSoundSource : public USoundWaveProcedural, public FMetasoundAssetBase
 		FAudioParameter DefaultParameter;
 		// True if the data type is transmittable. False otherwise.
 		bool bIsTransmittable;
+#if WITH_EDITORONLY_DATA
+		// True if the data / default value deviates from the default page (graph)
+		bool bIsPaged = false;
+#endif // #if WITH_EDITORONLY_DATA
 	};
+private:
 
 	struct FRuntimeInputData
 	{
 		std::atomic<bool> bIsValid = false;
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
 		Metasound::TSortedVertexNameMap<FRuntimeInput> InputMap;
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
 	};
 
 protected:
@@ -126,14 +145,14 @@ protected:
 	UPROPERTY()
 	TSet<TObjectPtr<UObject>> ReferencedAssetClassObjects;
 
-	UPROPERTY()
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Soft reference cache is no longer supported"))
 	TSet<FSoftObjectPath> ReferenceAssetClassCache;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage = "Use EditorGraph instead as it is now transient and generated via the FrontendDocument dynamically."))
 	TObjectPtr<UMetasoundEditorGraphBase> Graph;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NonTransactional)
 	TObjectPtr<UMetasoundEditorGraphBase> EditorGraph;
 #endif // WITH_EDITORONLY_DATA
 
@@ -143,6 +162,14 @@ public:
 	// The output audio format of the metasound source.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Metasound)
 	EMetaSoundOutputAudioFormat OutputFormat;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Metasound, meta = (DisplayName = "Source Format (exp)", EditConditionHides, EditCondition = "OutputFormat == EMetaSoundOutputAudioFormat::ChannelAgnostic"))
+	EMetasoundChannelAgnosticSourceFormatChooser ChannelAgnosticFormatChooser = EMetasoundChannelAgnosticSourceFormatChooser::Auto;
+
+	// The custom channel-agnostic format name (e.g. "Cat:Discrete:Stereo"). Only used when ChannelAgnosticFormatChooser == Custom.
+	// Restricted to discrete (mixer-compatible) formats only — soundfield/ambisonics are not supported by AudioMixer.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Metasound, meta = (DisplayName = "Custom Format Name", GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions_AudioMixerOnly", EditConditionHides, EditCondition = "OutputFormat == EMetaSoundOutputAudioFormat::ChannelAgnostic && ChannelAgnosticFormatChooser == EMetasoundChannelAgnosticSourceFormatChooser::Custom"))
+	FName ChannelAgnosticCustomFormat;
 
 #if WITH_EDITORONLY_DATA
 	// The QualitySetting MetaSound will use, as defined in 'MetaSound' Settings.
@@ -240,9 +267,12 @@ public:
 	{
 		return ReferencedAssetClassKeys;
 	}
-	UE_API virtual TArray<FMetasoundAssetBase*> GetReferencedAssets() override;
-	UE_API virtual const TSet<FSoftObjectPath>& GetAsyncReferencedAssetClassPaths() const override;
+	UE_API virtual TArray<FMetasoundAssetBase*> GetReferencedAssets() const override;
+
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "This is deprecated behavior and will become UE_INTERNAL API in a future release for back compat.")
 	UE_API virtual void OnAsyncReferencedAssetsLoaded(const TArray<FMetasoundAssetBase*>& InAsyncReferences) override;
+#endif // WITH_EDITORONLY_DATA
 
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void PreSave(FObjectPreSaveContext InSaveContext) override;
@@ -321,11 +351,15 @@ public:
 	UE_API virtual const UClass& GetBuilderUClass() const final override;
 	UE_API virtual EMetasoundFrontendClassAccessFlags GetDefaultAccessFlags() const final override;
 
+	PRAGMA_DISABLE_INTERNAL_WARNINGS
+	UE_INTERNAL UE_API TArray<FRuntimeInput> GatherVerseParameters() const;
+	PRAGMA_ENABLE_INTERNAL_WARNINGS
+
 protected:
 	UE_DEPRECATED(5.6, "AccessPtrs are actively being deprecated. Writable access outside of the builder API "
 		"is particularly problematic as in so accessing, the builder's caches are reset which can cause major "
 		"editor performance regressions.")
-	UE_API Metasound::Frontend::FDocumentAccessPtr GetDocumentAccessPtr() override;
+	UE_API Metasound::Frontend::FDocumentAccessPtr GetDocumentAccessPtr(bool bReloadBuilder = true) override;
 	UE_API Metasound::Frontend::FConstDocumentAccessPtr GetDocumentConstAccessPtr() const override;
 
 	/** Gets all the default parameters for this Asset.  */
@@ -344,7 +378,9 @@ private:
 	UE_API virtual void OnBeginActiveBuilder() override;
 	UE_API virtual void OnFinishActiveBuilder() override;
 
+	PRAGMA_DISABLE_INTERNAL_WARNINGS
 	UE_API void InitParametersInternal(const Metasound::TSortedVertexNameMap<FRuntimeInput>& InputMap, TArray<FAudioParameter>& ParametersToInit, FName InFeatureName) const;
+	PRAGMA_ENABLE_INTERNAL_WARNINGS
 	UE_API bool IsParameterValidInternal(const FAudioParameter& InParameter, const FName& InTypeName, Metasound::Frontend::IDataTypeRegistry& InDataTypeRegistry) const;
 
 	static UE_API Metasound::SourcePrivate::FParameterRouter& GetParameterRouter();
@@ -352,6 +388,33 @@ private:
 public:
 	UE_API Metasound::FMetasoundEnvironment CreateEnvironment(const FSoundGeneratorInitParams& InParams) const;
 	UE_API const TArray<Metasound::FVertexName>& GetOutputAudioChannelOrder() const;
+
+	/**
+	 * Determines the "Auto" Channel Agnostic Format for this Source.
+	 * Consults the document layer and makes a best guess at the appropriate format
+	 * from wave proxy channel counts. Can be called before graph evaluation.
+	 * @param InParams - Audio parameters to inspect for wave proxies. Pass empty array to use defaults.
+	 * @return Shared pointer to the resolved channel type family, or nullptr if no format could be determined.
+	 */
+	UE_INTERNAL
+	UE_API TSharedPtr<const Audio::FChannelTypeFamily> CalculateAutoSourceFormat(const TArray<FAudioParameter>& InParams) const;
+
+	/**
+	 * Resolves SourceFormatName and NumChannels based on the current OutputFormat.
+	 * For ChannelAgnostic sources, determines format via Custom > Auto 
+	 * priority and populates the Environment. For discrete sources, derives
+	 * NumChannels from GetOutputAudioChannelOrder().
+	 *
+	 * Does NOT modify USoundWave::NumChannels -- the caller is responsible for
+	 * assigning the returned value where appropriate.
+	 *
+	 * @param InParams - Sound generator init params (used for fallback channel count).
+	 * @param InDefaultParameters - Audio parameters for auto-format detection (pass empty for precache).
+	 * @param InOutEnvironment - Environment to populate with SourceFormatName.
+	 * @return FResolvedSourceFormat containing the format name and channel count.
+	 */
+	UE_INTERNAL
+	UE_API FResolvedSourceFormat ResolveSourceFormatAndNumChannels(const FSoundGeneratorInitParams& InParams, const TArray<FAudioParameter>& InDefaultParameters, Metasound::FMetasoundEnvironment& InOutEnvironment);
 
 	/** Find the Source related to this Preset.
 	 * 
@@ -362,6 +425,7 @@ public:
 	 * 		AND/OR
 	 *  	- Has modified constructor pin overrides.
 	 */
+	UE_INTERNAL
 	UE_API const UMetaSoundSource& FindFirstNoninflatableSource(Metasound::FMetasoundEnvironment& InOutEnvironment, TFunctionRef<void(const UMetaSoundSource&)> OnTraversal) const;
 
 private:
@@ -374,10 +438,13 @@ private:
 	mutable FCriticalSection GeneratorMapCriticalSection;
 	TArray<Metasound::FGeneratorInstanceInfo> Generators;
 	UE_API void TrackGenerator(Metasound::FGeneratorInstanceInfo&& GeneratorInfo);
+
 	UE_API void ForgetGenerator(ISoundGeneratorPtr Generator);
 
+	PRAGMA_DISABLE_INTERNAL_WARNINGS
 	static UE_API FRuntimeInput CreateRuntimeInput(const Metasound::Frontend::IDataTypeRegistry& Registry, const FMetasoundFrontendClassInput& Input, bool bCreateUObjectProxies, TArrayView<const FGuid> InPageOrder);
 	UE_API Metasound::TSortedVertexNameMap<FRuntimeInput> CreateRuntimeInputMap(bool bCreateUObjectProxies, TArrayView<const FGuid> InPageOrder) const;
+	PRAGMA_ENABLE_INTERNAL_WARNINGS
 	UE_API void CacheRuntimeInputData(TArrayView<const FGuid> InPageOrder);
 	UE_API void InvalidateCachedRuntimeInputData();
 
@@ -406,6 +473,7 @@ private:
 	mutable Metasound::FSampleRate CachedAudioDeviceSampleRate = 0;
 	
 	bool bIsBuilderActive = false;
+	bool bHasWarnedAboutStartTime = false;
 
 	// Preset graph inflation is a performance optimization intended for use with the MetaSoundOperatorPool. If multiple presets 
 	// utilize the same base MetaSound, they may be able to share their operators in the operator pool. This makes for a more
@@ -417,6 +485,7 @@ private:
 	UE_API void ResolveQualitySettings(const UMetaSoundSettings* Settings);
 	UE_API void SerializeCookedQualitySettings(const FName PlatformName, FArchive& Ar);
 	TPimplPtr<Metasound::SourcePrivate::FCookedQualitySettings> CookedQualitySettings;
+	
 };
 
 #undef UE_API

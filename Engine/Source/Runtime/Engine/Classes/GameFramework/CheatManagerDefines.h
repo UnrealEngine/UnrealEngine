@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Misc/Build.h"
 
 /** If set to 0, cheat manager functionality will be entirely disabled. If cheats are desired in shipping mode this can be overridden in the target definitions */
 #ifndef UE_WITH_CHEAT_MANAGER

@@ -14,6 +14,7 @@ namespace BuildPatchServices
 	{
 	public:
 		typedef TTuple<double, FString, int32,  FString> FRecordChunkDownloadError;
+		typedef TTuple<double, FString, FString, FString> FRecordMissingDelta;
 		typedef TTuple<double, FString, double, double, double, double> FRecordChunkDownloadAborted;
 		typedef TTuple<double, FGuid, FString, int32, FString, FString> FRecordChunkCacheError;
 		typedef TTuple<double, FString, int32, FString> FRecordConstructionError;
@@ -24,6 +25,11 @@ namespace BuildPatchServices
 		virtual void RecordChunkDownloadError(const FString& ChunkUrl, int32 ResponseCode, const FString& ErrorString) override
 		{
 			RxRecordChunkDownloadError.Emplace(FStatsCollector::GetSeconds(), ChunkUrl, ResponseCode, ErrorString);
+		}
+
+		virtual void RecordMissingDelta(const FString& DeltaUrl, const FString& BaseVersion, const FString& PatchVersion) override
+		{
+			RxRecordMissingDelta.Emplace(FStatsCollector::GetSeconds(), DeltaUrl, BaseVersion, PatchVersion);
 		}
 
 		virtual void RecordChunkDownloadAborted(const FString& ChunkUrl, double ChunkTime, double ChunkMean, double ChunkStd, double BreakingPoint) override
@@ -58,6 +64,7 @@ namespace BuildPatchServices
 
 	public:
 		TArray<FRecordChunkDownloadError> RxRecordChunkDownloadError;
+		TArray<FRecordMissingDelta> RxRecordMissingDelta;
 		TArray<FRecordChunkDownloadAborted> RxRecordChunkDownloadAborted;
 		TArray<FRecordChunkCacheError> RxRecordChunkCacheError;
 		TArray<FRecordConstructionError> RxRecordConstructionError;

@@ -86,8 +86,7 @@ struct FInstanceUpdateStats
 	
 	double QueueTime = 0.0;
 	double UpdateTime = 0.0;
-	double TaskGetMeshTime = 0.0;
-	double TaskLockCacheTime = 0.0;
+	double TaskGetMeshesTime = 0.0;
 
 	double TaskGetImagesTime = 0.0;
 	double TaskConvertResourcesTime = 0.0;
@@ -99,6 +98,32 @@ struct FInstanceUpdateStats
 	double TaskUpdateImageTime = 0.0;
 	double TaskUpdateImagePeakMemory = 0.0;
 	double TaskUpdateImageRealPeakMemory = 0.0;
+};
+
+
+struct FStatistic
+{
+	double Min = +TNumericLimits<double>::Max();
+	double Max = -TNumericLimits<double>::Max();
+	double LowerBound = 0.0f;
+	double UpperBound = 0.0f;
+};
+
+
+struct FInstanceUpdateStatistics
+{
+	FStatistic TriangleCount;
+	FStatistic QueueTime;
+	FStatistic UpdateTime;
+	FStatistic TaskGetMeshTime;
+	FStatistic TaskGetImagesTime;
+	FStatistic TaskConvertResourcesTime;
+	FStatistic TaskCallbacksTime;
+	FStatistic UpdatePeakMemory;
+	FStatistic UpdateRealPeakMemory;
+	FStatistic TaskUpdateImageTime;
+	FStatistic TaskUpdateImagePeakMemory;
+	FStatistic TaskUpdateImageRealPeakMemory;
 };
 
 

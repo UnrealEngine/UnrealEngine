@@ -17,9 +17,9 @@ struct FAnimNextAnimationGraphOutlinerData : public FAnimNextRigVMAssetOutlinerD
 
 	FAnimNextAnimationGraphOutlinerData() = default;
 
-	UAnimNextAnimationGraph* GetAnimationGraph() const
+	UUAFAnimGraph* GetAnimationGraph() const
 	{
-		return Cast<UAnimNextAnimationGraph>(GetAsset());
+		return Cast<UUAFAnimGraph>(GetAsset());
 	}
 };
 

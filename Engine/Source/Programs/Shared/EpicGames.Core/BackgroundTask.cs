@@ -13,7 +13,7 @@ namespace EpicGames.Core
 	{
 		readonly Func<CancellationToken, Task> _runTask;
 		Task? _task;
-		readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
+		readonly CancellationTokenSource _cancellationTokenSource = new();
 
 		/// <summary>
 		/// Accessor for the underlying task
@@ -43,7 +43,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public static BackgroundTask StartNew(Func<CancellationToken, Task> runTask)
 		{
-			BackgroundTask task = new BackgroundTask(runTask);
+			BackgroundTask task = new(runTask);
 			task.Start();
 			return task;
 		}
@@ -55,7 +55,7 @@ namespace EpicGames.Core
 		/// <returns>New background task instance</returns>
 		public static BackgroundTask<T> StartNew<T>(Func<CancellationToken, Task<T>> runTask)
 		{
-			BackgroundTask<T> task = new BackgroundTask<T>(runTask);
+			BackgroundTask<T> task = new(runTask);
 			task.Start();
 			return task;
 		}
@@ -112,7 +112,7 @@ namespace EpicGames.Core
 	{
 		readonly Func<CancellationToken, Task<T>> _runTask;
 		Task<T>? _task;
-		readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
+		readonly CancellationTokenSource _cancellationTokenSource = new();
 
 		/// <summary>
 		/// Accessor for the underlying task

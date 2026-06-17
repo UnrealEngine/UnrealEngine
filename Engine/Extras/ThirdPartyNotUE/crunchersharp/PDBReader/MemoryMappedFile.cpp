@@ -10,7 +10,15 @@ MemoryMappedFile::Handle MemoryMappedFile::Open(const wchar_t* path)
 
 	if (file == INVALID_HANDLE_VALUE)
 	{
-		return Handle { INVALID_HANDLE_VALUE, INVALID_HANDLE_VALUE, nullptr };
+		return Handle { INVALID_HANDLE_VALUE, INVALID_HANDLE_VALUE, nullptr, 0 };
+	}
+
+	// Get file size
+	LARGE_INTEGER fileSize;
+	if (!GetFileSizeEx(file, &fileSize))
+	{
+		CloseHandle(file);
+		return Handle { INVALID_HANDLE_VALUE, INVALID_HANDLE_VALUE, nullptr, 0 };
 	}
 
 	void* fileMapping = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
@@ -19,7 +27,7 @@ MemoryMappedFile::Handle MemoryMappedFile::Open(const wchar_t* path)
 	{
 		CloseHandle(file);
 
-		return Handle { INVALID_HANDLE_VALUE, INVALID_HANDLE_VALUE, nullptr };
+		return Handle { INVALID_HANDLE_VALUE, INVALID_HANDLE_VALUE, nullptr, 0 };
 	}
 
 	void* baseAddress = MapViewOfFile(fileMapping, FILE_MAP_READ, 0, 0, 0);
@@ -29,10 +37,10 @@ MemoryMappedFile::Handle MemoryMappedFile::Open(const wchar_t* path)
 		CloseHandle(fileMapping);
 		CloseHandle(file);
 
-		return Handle { INVALID_HANDLE_VALUE, INVALID_HANDLE_VALUE, nullptr };
+		return Handle { INVALID_HANDLE_VALUE, INVALID_HANDLE_VALUE, nullptr, 0 };
 	}
 
-	return Handle { file, fileMapping, baseAddress };
+	return Handle { file, fileMapping, baseAddress, static_cast<long>(fileSize.QuadPart) };
 }
 
 

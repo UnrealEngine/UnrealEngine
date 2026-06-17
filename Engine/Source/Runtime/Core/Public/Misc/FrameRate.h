@@ -283,8 +283,8 @@ inline FFrameTime ConvertFrameTime(FFrameTime SourceTime, FFrameRate SourceRate,
 	double NewDenominator_d = double(NewDenominator);
 	//Now the IntegerPart may have a Float Part, and then the FloatPart may have an IntegerPart,
 	//So we add the extra Float from the IntegerPart to the FloatPart and then add back any extra Integer to IntegerPart
-	int64  IntegerPart = ( (int64)(SourceTime.GetFrame().Value) * NewNumerator ) / NewDenominator;
-	const double IntegerFloatPart = ((double(SourceTime.GetFrame().Value) * double(NewNumerator)) / double(NewDenominator)) - double(IntegerPart);
+	int64  IntegerPart = ( (int64)(SourceTime.GetFrame().Value) * NewNumerator ) / NewDenominator; //-V567
+	const double IntegerFloatPart = ((double(SourceTime.GetFrame().Value) * double(NewNumerator)) / double(NewDenominator)) - double(IntegerPart);  //-V567
 	const double FloatPart = ((SourceTime.GetSubFrame()    * NewNumerator_d) / NewDenominator_d) + IntegerFloatPart;
 	const double FloatPartFloored = FMath::FloorToDouble(FloatPart);
 	const int64 FloatAsInt = int64(FloatPartFloored);
@@ -332,7 +332,3 @@ CORE_API TValueOrError<FFrameRate, FExpressionError> ParseFrameRate(const TCHAR*
  * Common Lex::TryParseString overload for FFrameRate
  */
 CORE_API bool TryParseString(FFrameRate& OutFrameRate, const TCHAR* InString);
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-# include "ExpressionParserTypes.h"
-#endif

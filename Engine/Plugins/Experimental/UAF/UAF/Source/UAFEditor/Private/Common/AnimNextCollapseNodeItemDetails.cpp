@@ -59,7 +59,7 @@ bool FAnimNextCollapseNodeItemDetails::CanDelete(const FWorkspaceOutlinerItemExp
 
 void FAnimNextCollapseNodeItemDetails::Delete(TConstArrayView<FWorkspaceOutlinerItemExport> Exports) const
 {
-	TMap<UAnimNextRigVMAssetEditorData*, TArray<UAnimNextRigVMAssetEntry*>> EntriesToDelete;
+	TMap<UUAFRigVMAssetEditorData*, TArray<UUAFRigVMAssetEntry*>> EntriesToDelete;
 	for (const FWorkspaceOutlinerItemExport& Export : Exports)
 	{
 		const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = Export.GetData();
@@ -172,7 +172,7 @@ UPackage* FAnimNextCollapseNodeItemDetails::GetPackage(const FWorkspaceOutlinerI
 
 const FSlateBrush* FAnimNextCollapseNodeItemDetails::GetItemIcon(const FWorkspaceOutlinerItemExport& Export) const
 {
-	return FAppStyle::GetBrush(TEXT("GraphEditor.EventGraph_24x"));
+	return FAppStyle::GetBrush(TEXT("GraphEditor.SubGraph_24x"));
 }
 
 void FAnimNextCollapseNodeItemDetails::RegisterToolMenuExtensions()

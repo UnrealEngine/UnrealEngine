@@ -18,10 +18,10 @@ namespace UE::Core::Private::IsEnumClass
 }
 
 /**
- * Traits class which tests if a type is arithmetic.
+ * Traits class which tests if a type is an enum class.
  */
 template <typename T>
 struct TIsEnumClass
 { 
-	enum { Value = TAndValue<__is_enum(T), TNot<UE::Core::Private::IsEnumClass::TIsEnumConvertibleToInt<T>>>::Value };
+	enum { Value = ::TAndValue<__is_enum(T), ::TNot<::UE::Core::Private::IsEnumClass::TIsEnumConvertibleToInt<T>>>::Value };
 };

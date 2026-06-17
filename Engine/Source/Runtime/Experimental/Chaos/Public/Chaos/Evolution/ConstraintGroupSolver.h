@@ -5,6 +5,7 @@
 #include "Chaos/Evolution/IterationSettings.h"
 #include "Chaos/Evolution/SolverBodyContainer.h"
 #include "Containers/Array.h"
+#include "Tasks/Task.h"
 
 namespace Chaos
 {
@@ -126,6 +127,29 @@ namespace Chaos
 			CHAOS_API void ApplyProjectionConstraints(const FReal Dt);
 
 			/**
+			 * Calls the private pre-apply and apply constraints functions in the following order:
+			 *  PreApplyPositionConstraintsParallelTasks
+			 *  ApplyPositionConstraintsParallelTasks
+			 * 
+			 *  PreApplyVelocityConstraintsParallelTasks
+			 *  ApplyVelocityConstraintsParallelTasks
+			 * 
+			 *  PreApplyProjectionConstraintsParallelTasks
+			 *  ApplyProjectionConstraintsParallelTasks
+			 * 
+			 * This is equivalent to calling the public pre-apply and apply constraints functions,
+			 * however, it parallelizes the constraint solve by scheduling and executing tasks
+			 * provided their respective prerequisite tasks.
+			 * 
+			 * The function returns a TArray<UE::Tasks::FTask> of the tasks to be executed last.
+			 * The caller of this function must do one of the following:
+			 *   1) if there will be more tasks launched, use the returned tasks as a prerequisites for the next task
+			 *   2) if these were the last tasks and this is NOT called from within task, call UE::Tasks::Wait.
+			 *   3) if these were the last tasks and this IS called from within task, call UE::Tasks::AddNested.
+			*/
+			CHAOS_API TArray<UE::Tasks::FTask> ApplyConstraintsParallelTasks(const FReal Dt);
+
+			/**
 			 * Push results from all solver bodies back to their respective particles.
 			*/
 			CHAOS_API void ScatterBodies(const FReal Dt);
@@ -146,6 +170,17 @@ namespace Chaos
 			 * threads with different non-overlapping indices. The range covers all constraint types.
 			*/
 			CHAOS_API void ScatterConstraints(const FReal Dt, const int32 BeginConstraintIndex, const int32 EndConstraintIndex);
+
+			/**
+			 * Decides whether the constraint solver is called in parallel batches
+			*/
+			CHAOS_API const bool SolveInParallel() const;
+
+			/**
+			 * Returns the number of serial constraint batches for the given ContainerId.
+			 * Returns 0 if partitioning is disabled or the container doesn't exist in this group.
+			*/
+			UE_INTERNAL int32 GetNumSerialConstraintBatches(const int32 ContainerId) const;
 
 		protected:
 
@@ -179,7 +214,27 @@ namespace Chaos
 			// Sorted by priority for use in solve methods
 			TArray<FConstraintContainerSolver*> PrioritizedConstraintContainerSolvers;
 
+			// Parallelized solve only
+			int32 MaxSerialBatches;
+			TArray<TArray<UE::Tasks::FTask>> ConstraintSolvePrerequisites;
+
 			FIterationSettings Iterations;
+
+		private:
+			template<typename Lambda>
+			void DispatchUpdateSolverBodies(Lambda UpdateSolverBodies, const FReal Dt);
+
+			template<typename Lambda>
+			void DispatchApplyConstraints(Lambda ApplyConstraints, const FReal Dt, const int32 It, const int32 NumIts);
+
+			// Parallelized version of the public pre-apply and apply functions
+			// These functions are private because they must only be called by ApplyConstraintsParallelTasks.
+			void PreApplyPositionConstraintsParallelTasks(const FReal Dt);
+			void PreApplyVelocityConstraintsParallelTasks(const FReal Dt);
+			void PreApplyProjectionConstraintsParallelTasks(const FReal Dt);
+			void ApplyPositionConstraintsParallelTasks(const FReal Dt);
+			void ApplyVelocityConstraintsParallelTasks(const FReal Dt);
+			void ApplyProjectionConstraintsParallelTasks(const FReal Dt);
 		};
 
 

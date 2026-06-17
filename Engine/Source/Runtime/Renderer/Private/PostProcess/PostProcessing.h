@@ -2,18 +2,33 @@
 
 #pragma once
 
+#include "Templates/SharedPointer.h"
 #include "RenderGraphFwd.h"
-#include "RHIFwd.h"
+#include "RHIFeatureLevel.h"
+#include "ScreenPass.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "TranslucentRendering.h"
 #include "PathTracing.h"
 #include "PostProcess/PostProcessInputs.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 enum class EReflectionsMethod;
 enum class EDiffuseIndirectMethod;
 
 class FScreenPassVS;
+class FViewFamilyInfo;
 class FViewInfo;
 class FVirtualShadowMapArray;
+struct FLumenSceneFrameTemporaries;
+struct FMegaLightsFrameTemporaries;
+class FSceneUniformBuffer;
+struct FPostProcessingInputs;
+class FInstanceCullingManager;
+struct FSceneWithoutWaterTextures;
+class UMaterialInterface;
+class FMobileSceneTextureUniformParameters;
+class FScene;
 
 namespace Nanite
 {
@@ -41,7 +56,8 @@ void AddPostProcessingPasses(
 	const Nanite::FRasterResults* NaniteRasterResults,
 	FInstanceCullingManager& InstanceCullingManager,
 	FVirtualShadowMapArray* VirtualShadowMapArray,
-	struct FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+	const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 	const FSceneWithoutWaterTextures& SceneWithoutWaterTextures,
 	FScreenPassTexture TSRFlickeringInput,
 	FRDGTextureRef& InstancedEditorDepthTexture);
@@ -75,3 +91,5 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 void AddBasicPostProcessPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View);
 
 FRDGTextureRef AddProcessPlanarReflectionPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SceneColorTexture);
+
+void AddRuntimeReflectionCapturePostPass(FRDGBuilder& GraphBuilder, FViewFamilyInfo& ViewFamily, FRDGTextureRef ViewFamilyTexture, FRDGTextureRef ViewFamilyDepthTexture, TConstArrayView<FViewInfo> Views);

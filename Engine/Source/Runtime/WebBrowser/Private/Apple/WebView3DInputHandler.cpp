@@ -5,8 +5,11 @@
 #include "IWebBrowserWindow.h"
 
 #if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
 #include "HAL/PlatformInput.h"
 #endif
+
+#import <Foundation/Foundation.h>
 
 DEFINE_LOG_CATEGORY(LogWebView3DInputHandler);
 
@@ -201,7 +204,7 @@ void FWebView3DInputHandler::SendCharEventToJS(IWebBrowserWindow& InWindow,
 	}
 	else
 	{
-		UE_LOG(LogWebView3DInputHandler, Verbose, TEXT("Uninputable character received, ignoring"));
+		UE_LOGF(LogWebView3DInputHandler, Verbose, "Uninputable character received, ignoring");
 	}
 }
 

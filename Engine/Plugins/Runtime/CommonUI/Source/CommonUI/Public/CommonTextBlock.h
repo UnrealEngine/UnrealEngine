@@ -86,9 +86,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Common Text Style|Getters")
 	UE_API void GetStrikeBrush(FSlateBrush& OutStrikeBrush) const;
 
-	UE_API void ToTextBlockStyle(FTextBlockStyle& OutTextBlockStyle) const;
+	UE_API virtual void ToTextBlockStyle(FTextBlockStyle& OutTextBlockStyle) const;
 
-	UE_API void ApplyToTextBlock(const TSharedRef<STextBlock>& TextBlock) const;
+	UE_API virtual void ApplyToTextBlock(const TSharedRef<STextBlock>& TextBlock) const;
 };
 
 /* 

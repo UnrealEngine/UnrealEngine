@@ -37,14 +37,14 @@ namespace UnrealBuildTool
 		/// Whether the hybrid executor will be used (a remote executor and local executor). No longer supported.
 		/// </summary>
 		[XmlConfigFile(Deprecated = true)]
-		[Obsolete("HybridExecutor is no longer supported")]
+		[Obsolete("Deprecated in UE5.8. HybridExecutor is no longer supported")]
 		public bool bAllowHybridExecutor { get; set; } = false;
 
 		/// <summary>
 		/// Priority order for remote executors (XGE, SNDBS, FASTBuild, UBA)
 		/// </summary>
 		[XmlConfigFile]
-		public string[] RemoteExecutorPriority { get; set; } = ["XGE", "SNDBS", "FASTBuild", "UBA"];
+		public string[] RemoteExecutorPriority { get; set; } = [XGE.ExecutorName, SNDBS.ExecutorName, FASTBuild.ExecutorName, UBAExecutor.ExecutorName];
 
 		/// <summary>
 		/// Whether the UnrealBuildAccelerator executor will be used.
@@ -58,7 +58,7 @@ namespace UnrealBuildTool
 		/// Whether the UnrealBuildAccelerator (local only) executor will be used.
 		/// </summary>
 		[XmlConfigFile(Deprecated = true)]
-		[Obsolete("Replace with bAllowUBAExecutor")]
+		[Obsolete("Deprecated in UE5.8. Replace with bAllowUBAExecutor")]
 		public bool bAllowUBALocalExecutor
 		{
 			get => bAllowUBAExecutor;
@@ -134,9 +134,16 @@ namespace UnrealBuildTool
 		public bool bForceHeaderGeneration { get; set; } = false;
 
 		/// <summary>
+		/// If true, enable the UHT input cache for both reading and writing
+		/// </summary>
+		[CommandLine("-EnableUHTInputCache")]
+		[XmlConfigFile(Category = "UEBuildConfiguration")]
+		public bool bEnableUHTInputCache { get; set; } = false;
+
+		/// <summary>
 		/// If true, do not build UHT, assume it is already built.
 		/// </summary>
-		[Obsolete]
+		[Obsolete("Deprecated in UE5.8.")]
 		[XmlConfigFile(Category = "UEBuildConfiguration", Deprecated = true)]
 		public bool bDoNotBuildUHT { get; set; } = false;
 
@@ -157,21 +164,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// If true, the Debug version of UnrealHeaderTool will be built and run instead of the Development version.
 		/// </summary>
-		[Obsolete]
+		[Obsolete("Deprecated in UE5.8.")]
 		[XmlConfigFile(Category = "UEBuildConfiguration", Deprecated = true)]
 		public bool bForceDebugUnrealHeaderTool { get; set; } = false;
 
 		/// <summary>
 		/// If true, use C# UHT internal to UBT
 		/// </summary>
-		[Obsolete]
+		[Obsolete("Deprecated in UE5.8.")]
 		[XmlConfigFile(Category = "UEBuildConfiguration", Deprecated = true)]
 		public bool bUseBuiltInUnrealHeaderTool { get; set; } = true;
 
 		/// <summary>
 		/// If true, generate warnings when C++ UHT is used
 		/// </summary>
-		[Obsolete]
+		[Obsolete("Deprecated in UE5.8.")]
 		[XmlConfigFile(Category = "UEBuildConfiguration", Deprecated = true)]
 		public bool bWarnOnCppUnrealHeaderTool { get; set; } = true;
 
@@ -263,6 +270,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool? bForceUnityBuild { get; set; }
+
+		/// <summary>
+		/// Whether to generate target makefiles in parallel.
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public bool bParallelMakefileGeneration { get; set; } = true;
 
 		/// <summary>
 		/// Intermediate environment. Determines if the intermediates end up in a different folder than normal.

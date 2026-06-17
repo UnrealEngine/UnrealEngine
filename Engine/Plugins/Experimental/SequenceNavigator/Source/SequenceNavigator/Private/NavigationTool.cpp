@@ -498,14 +498,14 @@ FNavigationToolViewModelPtr FNavigationTool::FindItem(const FNavigationToolItemI
 
 TArray<FNavigationToolViewModelPtr> FNavigationTool::TryFindItems(const FViewModelPtr& InSequencerOutlinerViewModel) const
 {
-	if (const TViewModelPtr<FTrackModel> TrackModel = InSequencerOutlinerViewModel.ImplicitCast())
+	if (const TViewModelPtr<ITrackExtension> TrackExtension = InSequencerOutlinerViewModel.ImplicitCast())
 	{
-		return FindItemsFromMovieSceneObject(TrackModel->GetTrack());
+		return FindItemsFromMovieSceneObject(TrackExtension->GetTrack());
 	}
 
-	if (const TViewModelPtr<FTrackRowModel> TrackRowModel = InSequencerOutlinerViewModel.ImplicitCast())
+	if (const TViewModelPtr<ITrackRowExtension> TrackRowExtension = InSequencerOutlinerViewModel.ImplicitCast())
 	{
-		return FindItemsFromMovieSceneObject(TrackRowModel->GetTrack());
+		return FindItemsFromMovieSceneObject(TrackRowExtension->GetParentTrack());
 	}
 
 	if (const TViewModelPtr<FObjectBindingModel> ObjectBindingModel = InSequencerOutlinerViewModel.ImplicitCast())
@@ -1112,7 +1112,7 @@ void FNavigationTool::BindEvents()
 {
 	if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 	{
-		Sequencer->OnChannelChanged().AddSPLambda(this, [this](const FMovieSceneChannelMetaData*, UMovieSceneSection*)
+		Sequencer->OnChannelChangedWithTime().AddSPLambda(this, [this](const TArray<FFrameNumber>&,const FMovieSceneChannelMetaData*, UMovieSceneSection*)
 			{
 				OnTreeViewChanged();
 			});
@@ -1148,7 +1148,7 @@ void FNavigationTool::UnbindEvents()
 {
 	if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 	{
-		Sequencer->OnChannelChanged().RemoveAll(this);
+		Sequencer->OnChannelChangedWithTime().RemoveAll(this);
 		Sequencer->OnMovieSceneBindingsChanged().RemoveAll(this);
 		Sequencer->OnMovieSceneBindingsPasted().RemoveAll(this);
 		Sequencer->OnMovieSceneDataChanged().RemoveAll(this);

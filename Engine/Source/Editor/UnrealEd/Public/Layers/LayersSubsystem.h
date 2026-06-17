@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "EditorSubsystem.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 
 #include "LayersSubsystem.generated.h"
 
@@ -622,6 +624,19 @@ public:
 private:
 	UNREALED_API void AddActorToStats(ULayer* Layer, AActor* Actor);
 	UNREALED_API void RemoveActorFromStats(ULayer* Layer, AActor* Actor);
+	
+	// Update the layers column on the given actor's row in TEDS
+	void AddActorToLayerInTeds(ULayer* Layer, AActor* Actor);
+	void RemoveActorFromLayerInTeds(ULayer* Layer, AActor* Actor);
+	
+	// Internal function to update all actors visibility and also optionally update the TEDS state. This is only needed in specific 
+	// situations and not every time UpdateAllActorsVisibility is called, but we also don't want to iterate all actors twice so the internal function
+	// can be called manually after things like undo/redo when TEDS needs to be updated
+	bool UpdateAllActorsVisibility_Internal(const bool bNotifySelectionChange, const bool bRedrawViewports, bool bUpdateTedsState = false);
+	
+	// Force sync the layers state for the given actor from the world to TEDS (stomping the old state in TEDS)
+	void SyncActorLayersToTeds(AActor* Actor);
+
 
 	/**
 	 *	Checks to see if the named layer exists, and if it doesn't creates it.
@@ -642,4 +657,11 @@ private:
 	 * Note that UClasses objects do not allow broadcast, that is why we need this auxiliary class.
 	 */
 	TSharedPtr<class FLayersBroadcast> LayersBroadcast;
+	
+	/**	Cached Teds interfaces */
+	UE::Editor::DataStorage::ICoreProvider* DataStorage = nullptr;
+	UE::Editor::DataStorage::ICompatibilityProvider* DataStorageCompat = nullptr;
+	
+	/**	Delegate run when TEDS is first initialized */
+	FDelegateHandle OnDataStorageInitialized;
 };

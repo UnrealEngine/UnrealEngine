@@ -17,6 +17,10 @@
 #include "Net/Core/Misc/NetSubObjectRegistry.h"
 #include "Engine/ReplicatedState.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/RemoteObjectTypes.h"
+#endif
+
 #include <atomic>
 
 #if WITH_EDITOR
@@ -41,7 +45,6 @@ struct FNetworkObjectInfo;
 class FActorTransactionAnnotation;
 class FComponentInstanceDataCache;
 struct FWorldRenameFromRootContext;
-class UDEPRECATED_DataLayer;
 class UDataLayerAsset;
 class UExternalDataLayerAsset;
 class UDataLayerInstance;
@@ -149,7 +152,30 @@ struct FActorLastRenderTime
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
+	UE_DEPRECATED(5.8, "Use HasAlwaysVisibleComponents/IncrementAlwaysVisibleComponents/DecrementAlwaysVisibleComponents instead.")
 	std::atomic_int32_t NumAlwaysVisibleComponents = 0;
+
+	bool HasAlwaysVisibleComponents() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return NumAlwaysVisibleComponents.load(std::memory_order_relaxed) > 0;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	void IncrementAlwaysVisibleComponents()
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		NumAlwaysVisibleComponents.fetch_add(1, std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	/** Returns the previous count (before decrement). */
+	int32 DecrementAlwaysVisibleComponents()
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return NumAlwaysVisibleComponents.fetch_sub(1, std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 private:
 	static void Set(AActor* InActor, float LastRenderTime);
@@ -268,6 +294,13 @@ private:
 	/** Called from the constructor to initialize the class to its default settings */
 	ENGINE_API void InitializeDefaults();
 
+	enum class EAddComponentForReplicationBehavior : uint8
+	{
+		Immediate,
+		Deferred,
+		NeverAdd
+	};
+
 public:
 	/** Returns the properties used for network replication, this needs to be overridden by all actor classes with native replicated properties */
 	ENGINE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -305,6 +338,7 @@ public:
 
 #if WITH_EDITOR
 	virtual bool ShouldDuplicateInPIE() const { return !bIgnoreInPIE; }
+	virtual bool ShouldForceDuplicateInPIE() const { return bForceDuplicateInPIE; }
 #endif
 
 private:
@@ -360,6 +394,9 @@ public:
 	UPROPERTY(Transient)
 	uint8 bIgnoreInPIE : 1;
 
+	UPROPERTY(Transient)
+	uint8 bForceDuplicateInPIE : 1;
+
 private:
 #endif
 
@@ -383,12 +420,6 @@ public:
 	}
 
 #if WITH_EDITOR
-	/** Deprecated for a non virtual version. */
-	UE_DEPRECATED(5.4, "Call IsInEditLevelInstanceHierarchy/IsInEditLevelInstance instead.")
-	virtual bool IsInEditingLevelInstance() const
-	{
-		return IsInEditLevelInstance();
-	}
 
 	/** If true, the actor belongs to a level instance which is currently in an edit mode: edit or property override edit */
 	bool IsInAnyEditLevelInstance() const
@@ -399,38 +430,44 @@ public:
 	/** If true, the actor belongs to a level instance which is currently being edited */
 	bool IsInEditLevelInstance() const
 	{
-		return LevelInstanceType == ELevelInstanceType::LevelInstanceEdit;
+		return GetLevelInstanceType() == ELevelInstanceType::LevelInstanceEdit;
 	}
 
 	/** If true, the actor belongs to a level instance which is currently in property override edit */
 	bool IsInPropertyOverrideLevelInstance() const
 	{
-		return LevelInstanceType == ELevelInstanceType::LevelInstancePropertyOverride;
+		return GetLevelInstanceType() == ELevelInstanceType::LevelInstancePropertyOverride;
 	}
 
 	/** If true, the actor belongs to a level instance which is currently being edited or a parent level instance being edited. */
 	bool IsInEditLevelInstanceHierarchy() const
 	{
-		return EnumHasAnyFlags(LevelInstanceFlags, ELevelInstanceFlags::IsInEditHierarchy);
+		return EnumHasAnyFlags(GetLevelInstanceFlags(), ELevelInstanceFlags::IsInEditHierarchy);
 	}
 
 	/** If true, this actor or one of its components has property overrides applied. */
 	bool HasLevelInstancePropertyOverrides() const
 	{
-		return EnumHasAnyFlags(LevelInstanceFlags, ELevelInstanceFlags::HasPropertyOverrides);
+		return EnumHasAnyFlags(GetLevelInstanceFlags(), ELevelInstanceFlags::HasPropertyOverrides);
 	}
 
 	/** If true, this actor or one of its components has property overrides applied from an editable level instance (level instance is in a non readonly level) */
 	bool HasEditableLevelLevelInstancePropertyOverrides() const
 	{
-		return EnumHasAnyFlags(LevelInstanceFlags, ELevelInstanceFlags::HasEditablePropertyOverrides);
+		return EnumHasAnyFlags(GetLevelInstanceFlags(), ELevelInstanceFlags::HasEditablePropertyOverrides);
 	}
 
 	/** If true, the actor belongs to a level instance. */
 	bool IsInLevelInstance() const
 	{
-		return LevelInstanceType != ELevelInstanceType::None;
+		return GetLevelInstanceType() != ELevelInstanceType::None;
 	}
+
+	/** Whether this actor belongs to a level instance or not and what type of level instance. */
+	ENGINE_API ELevelInstanceType GetLevelInstanceType() const;
+
+	/** Flags related to level instances for this actor. */
+	ENGINE_API ELevelInstanceFlags GetLevelInstanceFlags() const;
 #endif
 
 	/** Networking - Server - TearOff this actor to stop replication to clients. Will set bTearOff to true. */
@@ -831,14 +868,6 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditDefaultsOnly, Category=Replication)
 	TEnumAsByte<enum ENetDormancy> NetDormancy;
 
-	/** Gives the actor a chance to pause replication to a player represented by the passed in actor - only called on server */
-	UE_DEPRECATED(5.3, "Replication pausing is deprecated.")
-	ENGINE_API virtual bool IsReplicationPausedForConnection(const FNetViewer& ConnectionOwnerNetViewer);
-
-	/** Called on the client when the replication paused value is changed */
-	UE_DEPRECATED(5.3, "Replication pausing is deprecated.")
-	ENGINE_API virtual void OnReplicationPausedChanged(bool bIsReplicationPaused);
-
 	/** Controls how to handle spawning this actor in a situation where it's colliding with something else. "Default" means AlwaysSpawn here. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Actor)
 	ESpawnActorCollisionHandlingMethod SpawnCollisionHandlingMethod;
@@ -1081,9 +1110,13 @@ protected:
 	UPROPERTY(BluePrintReadOnly, AdvancedDisplay, Category=Actor, TextExportTransient, NonTransactional)
 	FGuid ContentBundleGuid;
 
-	/** DataLayers the actor belongs to.*/
-	UPROPERTY(VisibleAnywhere, AdvancedDisplay, Category = DataLayers)
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use DataLayerAssets instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use DataLayerAssets instead."))
 	TArray<FActorDataLayer> DataLayers;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 
 	/** DataLayers assets the actor belongs to.*/
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = DataLayers, meta=(DisableLevelInstancePropertyOverride))
@@ -1445,9 +1478,6 @@ public:
 	//~=============================================================================
 	// DataLayers functions.
 #if WITH_EDITOR
-protected:
-	UE_DEPRECATED(5.4, "Use ActorTypeSupportsDataLayer instead.")
-	virtual bool IsDataLayerTypeSupported(TSubclassOf<UDataLayerInstance> DataLayerType) const final { return false; }
 private:
 	virtual bool ActorTypeIsMainWorldOnly() const { return false; }
 	ENGINE_API TArray<const UDataLayerAsset*> ResolveDataLayerAssets(const TArray<TSoftObjectPtr<UDataLayerAsset>>& InDataLayerAssets) const;
@@ -1455,6 +1485,7 @@ public:
 	ENGINE_API bool AddDataLayer(const UDataLayerInstance* DataLayerInstance);
 	ENGINE_API bool RemoveDataLayer(const UDataLayerInstance* DataLayerInstance);
 	ENGINE_API bool CanAddDataLayer(const UDataLayerInstance* InDataLayerInstance, FText* OutReason = nullptr) const;
+	ENGINE_API void ForceLoadDataLayerAssets() const;
 
 	ENGINE_API TArray<const UDataLayerInstance*> RemoveAllDataLayers();
 	ENGINE_API bool SupportsDataLayerType(TSubclassOf<UDataLayerInstance> DataLayerType) const;
@@ -1464,7 +1495,10 @@ public:
 	ENGINE_API bool IsPropertyChangedAffectingDataLayers(FPropertyChangedEvent& PropertyChangedEvent) const;
 	ENGINE_API void FixupDataLayers(bool bRevertChangesOnLockedDataLayer = false);
 	static const FName GetDataLayerAssetsPropertyName() { return GET_MEMBER_NAME_CHECKED(AActor, DataLayerAssets); }
-	static const FName GetDataLayerPropertyName() { return GET_MEMBER_NAME_CHECKED(AActor, DataLayers); }
+	static const FName GetExternalDataLayerAssetPropertyName() { return GET_MEMBER_NAME_CHECKED(AActor, ExternalDataLayerAsset); }
+
+	UE_DEPRECATED(5.8, "FActorDataLayer is no longer in use.")
+	static const FName GetDataLayerPropertyName() { return FName(); }
 
 	ENGINE_API TArray<const UDataLayerAsset*> GetDataLayerAssets(bool bIncludeExternalDataLayerAsset = true) const;
 	ENGINE_API bool HasExternalContent() const;
@@ -1472,46 +1506,12 @@ public:
 	virtual bool ActorTypeSupportsDataLayer() const { return true; }
 	virtual bool ActorTypeSupportsExternalDataLayer() const { return true; }
 
-	//~ Begin Deprecated
-
+	// This getter is kept solely to enable UDataLayerToAssetCommandlet for conversions of old data
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.1, "Convert DataLayer using UDataLayerToAssetCommandlet and use AddDataLayer(UDataLayerInstance*)")
-	ENGINE_API bool AddDataLayer(const UDEPRECATED_DataLayer* DataLayer);
-
-	UE_DEPRECATED(5.1, "Convert DataLayer using UDataLayerToAssetCommandlet and use RemoveDataLayer(UDataLayerInstance*)")
-	ENGINE_API bool RemoveDataLayer(const UDEPRECATED_DataLayer* DataLayer);
-
+	UE_DEPRECATED(all, "Convert DataLayer using UDataLayerToAssetCommandlet and use GetDataLayerAssets() instead")
+	TArray<FActorDataLayer> const& GetActorDataLayers() const { return DataLayers; }
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UE_DEPRECATED(5.3, "Use AActor::SupportsDataLayerType(TSubclassOf<UDataLayerInstance>) instead.")
-	ENGINE_API bool SupportsDataLayer() const;
-
-	UE_DEPRECATED(5.3, "Use UDataLayerInstance::AddActor(AActor*) instead.")
-	bool AddDataLayer(const UDataLayerAsset* DataLayerAsset) { return false; }
-
-	UE_DEPRECATED(5.3, "Use UDataLayerInstance::RemoveDataLayer(AActor*) instead.")
-	bool RemoveDataLayer(const UDataLayerAsset* DataLayerAsset) { return false; }
-
-	UE_DEPRECATED(5.1, "Convert DataLayer using UDataLayerToAssetCommandlet and use AddDataLayer(UDataLayerAsset*)")
-	ENGINE_API bool AddDataLayer(const FActorDataLayer& ActorDataLayer);
-
-	UE_DEPRECATED(5.1, "Convert DataLayer using UDataLayerToAssetCommandlet and use RemoveDataLayer(UDataLayerAsset*)")
-	ENGINE_API bool RemoveDataLayer(const FActorDataLayer& ActorDataLayer);
-
-	UE_DEPRECATED(5.1, "Convert DataLayer using UDataLayerToAssetCommandlet and use ContainsDataLayer(const UDataLayerAsset*)")
-	ENGINE_API bool ContainsDataLayer(const FActorDataLayer& ActorDataLayer) const;
-
-	UE_DEPRECATED(5.1, "Convert DataLayer using UDataLayerToAssetCommandlet and use GetDataLayerAssets() instead")
-	TArray<FActorDataLayer> const& GetActorDataLayers() const { return DataLayers; }
-
-	UE_DEPRECATED(5.1, "Use GetDataLayerInstances() with no parameters instead")
-	TArray<const UDataLayerInstance*> GetDataLayerInstances(const AWorldDataLayers* WorldDataLayers) const { return TArray<const UDataLayerInstance*>(); }
-
-	UE_DEPRECATED(5.1, "Use HasDataLayers() instead")
-	bool HasValidDataLayers() const { return HasDataLayers(); }
-
-	//~ End Deprecated
 #endif
 
 	ENGINE_API TArray<const UDataLayerInstance*> GetDataLayerInstances() const;
@@ -1533,11 +1533,8 @@ private:
 	}
 
 	/** Whether actor supports incremental pre-unregister of components. */
-	virtual bool SupportsIncrementalPreUnregisterComponents() const
-	{
-		return true;
-	}
-
+	ENGINE_API virtual bool SupportsIncrementalPreUnregisterComponents() const;
+	
 	/** Incrementally pre-registers components associated with this actor (used during level streaming). */
 	ENGINE_API void IncrementalPreRegisterComponents();
 
@@ -2353,11 +2350,23 @@ public:
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	ENGINE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
 	ENGINE_API virtual bool IsMigrationRoot() const override;
+
+	/**
+	 * Returns the server this actor should live on for push migration (ownership change).
+	 * Override for class-specific behavior (e.g., Controller follows Pawn).
+	 * Default:
+	 *  - If the Actor is local and movable, use GetPreferredServerDelegate for game-specific implementation.
+	 *  - Otherwise, report the current owner server (no change).
+	 */
+	ENGINE_API virtual FRemoteServerId GetPreferredRemoteServer() const;
+
+	/**
+	 * Static delegate for plugins or games to provide an implementation (typically a spatial-partition-based server lookup).
+	 * Called by the default GetPreferredRemoteServer() implementation.
+	 */
+	static ENGINE_API TDelegate<FRemoteServerId(const AActor*)> GetPreferredServerDelegate;
 #endif
 	ENGINE_API virtual void BeginDestroy() override;
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-	ENGINE_API virtual bool IsReadyForFinishDestroy() override;
-#endif
 	ENGINE_API virtual bool Rename( const TCHAR* NewName=nullptr, UObject* NewOuter=nullptr, ERenameFlags Flags=REN_None ) override;
 	ENGINE_API virtual void PostRename( UObject* OldOuter, const FName OldName ) override;
 	ENGINE_API virtual bool CanBeInCluster() const override;
@@ -2379,8 +2388,6 @@ public:
 #if WITH_EDITOR
 	ENGINE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	ENGINE_API virtual bool NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const;
 	ENGINE_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const;
@@ -2686,8 +2693,10 @@ public:
 	ENGINE_API virtual AActor* GetSceneOutlinerParent() const;
 
 	/** Returns the actor package that should be used in the scene outliner */
+#if !UE_STRIP_DEPRECATED_PROPERTIES 
 	UE_DEPRECATED(5.6, "Please use GetSceneOutlinerItemPackage or GetSceneOutlinerTopParentPackage instead.")
 	ENGINE_API virtual UPackage* GetSceneOutlinerPackage() const;
+#endif
 
 	/** Returns the actor item package that should be used in the scene outliner */
 	ENGINE_API virtual UPackage* GetSceneOutlinerItemPackage() const;
@@ -2699,15 +2708,7 @@ public:
 	virtual bool ShouldExport() { return true; }
 
 	/** Called before editor paste, true allow import */
-	UE_DEPRECATED(5.2, "Use the override that takes a StringView instead")
-	virtual bool ShouldImport(FString* ActorPropString, bool IsMovingLevel) { return ActorPropString ? ShouldImport(FStringView(*ActorPropString), IsMovingLevel) : ShouldImport(FStringView(), IsMovingLevel); }
-
-	/** Called before editor paste, true allow import */
 	virtual bool ShouldImport(FStringView ActorPropString, bool IsMovingLevel) { return true; }
-
-	/** Called by InputKey when an unhandled key is pressed with a selected actor */
-	UE_DEPRECATED(5.4, "Please use UI Commands and process your custom actors as necessary by extending the level editor modules' global command list.")
-	virtual void EditorKeyPressed(FKey Key, EInputEvent Event) {}
 
 	/** Called by ReplaceSelectedActors to allow a new actor to copy properties from an old actor when it is replaced */
 	ENGINE_API virtual void EditorReplacedActor(AActor* OldActor);
@@ -3283,10 +3284,6 @@ public:
 	/** Debug rendering to visualize the component tree for this actor. */
 	ENGINE_API void DrawDebugComponents(FColor const& BaseColor=FColor::White) const;
 
-	
-	UE_DEPRECATED(5.3, "Use MarkComponentsAsGarbage instead.")
-	virtual void MarkComponentsAsPendingKill() { MarkComponentsAsGarbage(); }
-
 	/** Called to mark all components as garbage when the actor is being destroyed
 	 *
 	 *  @param bModify if True, Modify will be called on actor before marking components
@@ -3489,24 +3486,27 @@ protected:
 	 */
 	ENGINE_API virtual void OnStopReplicationForIris(const FOnStopReplicationParams&);
 
+#if !UE_STRIP_DEPRECATED_PROPERTIES 
 	/**
 	* Called for all Actors set to replicate during BeginPlay, It will also be called if SetReplicates(true) is called and the object is not already replicating
 	*/
 	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Use OnReplicationStartedForIris or FillReplicationParams overrides instead.")
-	ENGINE_API virtual void BeginReplication();
+	virtual void BeginReplication() {}
 
 	/**
 	* Called when we want to end replication for this actor, typically called from EndPlay() for actors that should be replicated during their lifespan
 	*/
 	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Override OnStopReplicationForIris instead.")
-	ENGINE_API virtual void EndReplication(EEndPlayReason::Type EndPlayReason);
+	virtual void EndReplication(EEndPlayReason::Type EndPlayReason) {}
 
 	/**
 	* Helper to BeginReplication passing on additional parameters to the ReplicationSystem, typically called from code overriding normal BeginReplication()
 	* @param Params Additional parameters we want to pass on
 	*/
 	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Do not call directly override FillReplicationParams instead to provide custom parameters.")
-	ENGINE_API void BeginReplication(const FActorReplicationParams& Params);
+	void BeginReplication(const FActorReplicationParams& Params) {}
+	
+#endif
 
 	/**
 	 * Pushes the owning NetConnection for the actor and all of its children to the replication system.
@@ -3514,8 +3514,9 @@ protected:
 	 */
 	ENGINE_API void UpdateOwningNetConnection();
 
+	// Required by both these classes to call OnReplicationStartedForIris().
 	friend struct UE::Net::FReplicationSystemUtil;
-
+	friend class UEngineReplicationBridge;
 
 	/**
 	 * Updates the ReplicatePhysics condition. That information needs to be pushed to the ReplicationSystem.
@@ -4108,6 +4109,12 @@ public:
 	 */
 	ENGINE_API void ResetOwnedComponents();
 
+private:
+	
+	ENGINE_API void ResetOwnedComponents(EAddComponentForReplicationBehavior Type);
+
+public:
+
 	/** Called when the replicated state of a component changes to update the Actor's cached ReplicatedComponents array */
 	ENGINE_API void UpdateReplicatedComponent(UActorComponent* Component);
 
@@ -4304,6 +4311,7 @@ private:
 
 	/** Check if a new component is replicated by the actor and must be registered in the list */
 	ENGINE_API void AddComponentForReplication(UActorComponent* Component);
+	void AddComponentForReplication(UActorComponent* Component, EAddComponentForReplicationBehavior Type);
 
 	/** Remove a component from the replicated list */
 	ENGINE_API void RemoveReplicatedComponent(UActorComponent* Component);
@@ -4410,12 +4418,6 @@ public:
 #if !UE_BUILD_SHIPPING
 	/** Delegate for globally hooking ProccessEvent calls - used by a non-public testing plugin */
 	static ENGINE_API FOnProcessEvent ProcessEventDelegate;
-#endif
-
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-	/** A fence to track when the primitive is detached from the scene in the rendering thread. */
-	UE_DEPRECATED(5.1, "AActor::DetachFence has been deprecated. If you are relying on it for render thread synchronization in a subclass of actor, add your own fence to that class instead.")
-	FRenderCommandFence DetachFence;
 #endif
 
 private:
@@ -4821,6 +4823,7 @@ private:
 
 	friend class UEngine;
 	friend class FContentBundleEditor;
+	friend class UDataLayerEditorSubsystem;
 	friend class UDataLayerInstanceWithAsset;
 	friend class UDataLayerInstancePrivate;
 	friend class UExternalDataLayerInstance;

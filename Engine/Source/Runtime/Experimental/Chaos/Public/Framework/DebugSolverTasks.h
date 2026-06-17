@@ -21,7 +21,7 @@ class FPhysicsSolverBase;
 
 	public:
 		FDebugSolverTask(TFunction<void()> InStepFunction, FDebugSubstep& InDebugSubstep);
-		~FDebugSolverTask() {}
+		~FDebugSolverTask() = default;
 
 		/** Solver advances. */
 		void DoWork();
@@ -79,7 +79,7 @@ class FPhysicsSolverBase;
 	{
 	public:
 		FDebugSolverTasks() {}
-		~FDebugSolverTasks() {}
+		~FDebugSolverTasks() = default;
 
 		void Add(FPhysicsSolverBase* /*Solver*/) {}
 		void Remove(FPhysicsSolverBase* /*Solver*/) {}

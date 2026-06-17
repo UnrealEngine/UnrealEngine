@@ -445,20 +445,6 @@ public:
 	void TakeOwnership(FD3D11Buffer& Other);
 	void ReleaseOwnership();
 
-	// IRefCountedObject interface.
-	virtual uint32 AddRef() const
-	{
-		return FRHIResource::AddRef();
-	}
-	virtual uint32 Release() const
-	{
-		return FRHIResource::Release();
-	}
-	virtual uint32 GetRefCount() const
-	{
-		return FRHIResource::GetRefCount();
-	}
-
 	ID3D11Resource* GetResource() const
 	{
 		return Resource.GetReference();
@@ -485,27 +471,37 @@ private:
 	uint32 ShadowBufferSize;
 };
 
+class FD3D11Sync
+{
+	// The graph event to trigger when the sync is resolved.
+	FGraphEventRef Event;
+
+	// The D3D11 API query object to poll / wait on.
+	TRefCountPtr<ID3D11Query> Query;
+
+	FD3D11Sync() = default;
+	FD3D11Sync(FGraphEventRef&& Event, TRefCountPtr<ID3D11Query>&& Query)
+		: Event(MoveTemp(Event))
+		, Query(MoveTemp(Query))
+	{
+	}
+
+	static TSpscQueue<FD3D11Sync> ActiveSyncs;
+
+public:
+	static void EnqueueSync(FGraphEventRef Event);
+
+	static void PollSyncsUntil(FGraphEvent* Target);
+
+	static void PollSyncs()
+	{
+		PollSyncsUntil(nullptr);
+	}
+};
+
 class FD3D11GPUFence final : public FRHIGPUFence
 {
 private:
-	struct FD3D11Sync
-	{
-		// The graph event to trigger when the sync is resolved.
-		FGraphEventRef Event;
-
-		// The D3D11 API query object to poll / wait on.
-		TRefCountPtr<ID3D11Query> Query;
-
-		FD3D11Sync() = default;
-		FD3D11Sync(FGraphEventRef Event, TRefCountPtr<ID3D11Query> Query)
-			: Event(MoveTemp(Event))
-			, Query(MoveTemp(Query))
-		{}
-	};
-
-	static TQueue<FD3D11Sync, EQueueMode::SingleThreaded> ActiveSyncs;
-	static void PollFencesUntil(FGraphEvent* Target);
-
 	FGraphEventRef Event;
 
 public:
@@ -516,11 +512,6 @@ public:
 	void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const override;
 
 	void WriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList);
-
-	static void PollFences()
-	{
-		PollFencesUntil(nullptr);
-	}
 };
 
 namespace D3D11BufferStats

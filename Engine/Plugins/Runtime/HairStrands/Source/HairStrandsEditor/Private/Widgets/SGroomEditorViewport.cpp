@@ -158,14 +158,6 @@ void SGroomEditorViewport::Construct(const FArguments& InArgs)
 	UE::AdvancedPreviewScene::BindDefaultOnSettingsChangedHandler(AdvancedPreviewScene, Client);
 }
 
-SGroomEditorViewport::~SGroomEditorViewport()
-{
-	if (SystemViewportClient.IsValid())
-	{
-		SystemViewportClient->Viewport = NULL;
-	}
-}
-
 void SGroomEditorViewport::AddReferencedObjects( FReferenceCollector& Collector )
 {
 	if (GroomComponent != nullptr)

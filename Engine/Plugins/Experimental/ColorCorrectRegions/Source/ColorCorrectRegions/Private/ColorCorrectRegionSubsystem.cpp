@@ -103,7 +103,7 @@ namespace
 
 		if (TempCCRStateRenderThread->Inner == TempCCRStateRenderThread->Outer)
 		{
-			TempCCRStateRenderThread->Inner -= 0.0001;
+			TempCCRStateRenderThread->Inner -= 0.0001f;
 		}
 
 		TempCCRStateRenderThread->Falloff = InActor->Falloff;
@@ -169,6 +169,14 @@ void UColorCorrectRegionsSubsystem::Initialize(FSubsystemCollectionBase& Collect
 
 	// Initializing Scene view extension responsible for rendering regions.
 	PostProcessSceneViewExtension = FSceneViewExtensions::NewExtension<FColorCorrectRegionsSceneViewExtension>(GetWorld(), this);
+
+#if WITH_EDITOR
+	if (GetWorld()->WorldType == EWorldType::Editor)
+	{
+		MultiUserManager = MakeUnique<FCCRMultiUserManager>(this);
+	}
+#endif
+
 	Super::Initialize(Collection);
 }
 
@@ -177,6 +185,8 @@ void UColorCorrectRegionsSubsystem::Deinitialize()
 #if WITH_EDITOR
 	if (GetWorld()->WorldType == EWorldType::Editor)
 	{
+		MultiUserManager.Reset();
+
 		GEngine->OnLevelActorAdded().RemoveAll(this);
 		GEngine->OnLevelActorDeleted().RemoveAll(this);
 
@@ -242,19 +252,22 @@ void UColorCorrectRegionsSubsystem::Tick(float DeltaTime)
 		const float WaitTimeInSecs = 1.0;
 		if (TimeSinceLastValidityCheck >= WaitTimeInSecs)
 		{
-			for (TWeakObjectPtr<AColorCorrectRegion> Region : RegionsPriorityBased)
+			auto CheckRegion = [this](const TWeakObjectPtr<AColorCorrectRegion>& Region)
 			{
-				if (Region.IsValid())
+				if (!Region.IsValid())
 				{
-					CheckAssignedActorsValidity(Region.Get());
+					return;
 				}
+				CheckAssignedActorsValidity(Region.Get());
+			};
+
+			for (const TWeakObjectPtr<AColorCorrectRegion>& Region : RegionsPriorityBased)
+			{
+				CheckRegion(Region);
 			}
-			for (TWeakObjectPtr<AColorCorrectRegion> Region : RegionsDistanceBased)
+			for (const TWeakObjectPtr<AColorCorrectRegion>& Region : RegionsDistanceBased)
 			{
-				if (Region.IsValid())
-				{
-					CheckAssignedActorsValidity(Region.Get());
-				}
+				CheckRegion(Region);
 			}
 
 			TimeSinceLastValidityCheck = 0;
@@ -304,7 +317,7 @@ void UColorCorrectRegionsSubsystem::TransferStates()
 		if (!bNotifiedAboutCustomDepth && !bSupportsStencil)
 		{
 			FString InvalidCustomDepthSettingString = "Per Actor Color Correction requires Custom Depth Mode to be set to \"Enabled With Stencil\"";
-			UE_LOG(ColorCorrectRegions, Error, TEXT("%s"), *InvalidCustomDepthSettingString);
+			UE_LOGF(ColorCorrectRegions, Error, "%ls", *InvalidCustomDepthSettingString);
 
 #if WITH_EDITOR
 			FNotificationInfo Info(FText::FromString(InvalidCustomDepthSettingString));
@@ -417,6 +430,16 @@ void UColorCorrectRegionsSubsystem::ClearStencilIdsToPerActorCC(AColorCorrectReg
 void UColorCorrectRegionsSubsystem::CheckAssignedActorsValidity(AColorCorrectRegion* Region)
 {
 	FColorCorrectRegionsStencilManager::CheckAssignedActorsValidity(Region);
+}
+
+void UColorCorrectRegionsSubsystem::NotifyPerActorCCChanged(AColorCorrectRegion* Region)
+{
+#if WITH_EDITOR
+	if (MultiUserManager)
+	{
+		MultiUserManager->SendPerActorAssignmentEvent(Region);
+	}
+#endif
 }
 
 void UColorCorrectRegionsSubsystem::RefreshRegions()

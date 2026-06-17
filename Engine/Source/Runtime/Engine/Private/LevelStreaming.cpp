@@ -35,6 +35,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "WorldPartition/WorldPartition.h"
 #include "Misc/ScopeRWLock.h"
+#include "UObject/UObjectGlobalsInternal.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LevelStreaming)
 
@@ -45,6 +46,21 @@ DEFINE_LOG_CATEGORY(LogLevelStreaming);
 // CVars
 namespace LevelStreamingCVars
 {
+	static void OnVisibilityTransactionCVarChanged(IConsoleVariable* CVar)
+	{
+		if (GEngine)
+		{
+			for (const FWorldContext& Context : GEngine->GetWorldContexts())
+			{
+				UWorld* World = Context.World();
+				if (World && World->IsGameWorld())
+				{
+					World->InvalidateVisiblityTransactionRequestCachedVariables();
+				}
+			}
+		}
+	}
+
 	// There are cases where we might have multiple visibility requests (and data) in flight leading to the server 
 	// starting to replicate data based on an older visibility/streamingstatus update which can lead to broken channels
 	// to mitigate this problem we assign a TransactionId to each request/update to make sure that we are acting on the correct data
@@ -55,6 +71,7 @@ namespace LevelStreamingCVars
 		TEXT("Flag combined with world support to use making invisible transaction requests to the server\n")
 		TEXT("that determines whether the client should wait for the server to acknowledge visibility update before making streaming levels invisible.\n")
 		TEXT("0: Disable, 1: Enable"),
+		FConsoleVariableDelegate::CreateStatic(&*LevelStreamingCVars::OnVisibilityTransactionCVarChanged),
 		ECVF_Default);
 
 	static bool bDefaultAllowClientUseMakingVisibleTransactionRequests = false;
@@ -64,6 +81,7 @@ namespace LevelStreamingCVars
 		TEXT("Flag combined with world support to use making visible transaction requests to the server\n")
 		TEXT("that determines whether the client should wait for the server to acknowledge visibility update before making streaming levels visible.\n")
 		TEXT("0: Disable, 1: Enable"),
+		FConsoleVariableDelegate::CreateStatic(&*LevelStreamingCVars::OnVisibilityTransactionCVarChanged),
 		ECVF_Default);
 
 	static bool bShouldServerUseMakingVisibleTransactionRequest = true;
@@ -72,6 +90,7 @@ namespace LevelStreamingCVars
 		bShouldServerUseMakingVisibleTransactionRequest,
 		TEXT("Whether server should wait for client to acknowledge visibility update before treating streaming levels as visible by the client.\n")
 		TEXT("0: Disable, 1: Enable"),
+		FConsoleVariableDelegate::CreateStatic(&*LevelStreamingCVars::OnVisibilityTransactionCVarChanged),
 		ECVF_Default);
 
 	static bool bShouldReuseUnloadedButStillAroundLevels = true;
@@ -97,6 +116,14 @@ namespace LevelStreamingCVars
 		TEXT("PriorityBias added to level streaming priority when making async load requests"),
 		ECVF_Default
 	);
+
+	static bool bForceFlushLoadsBeforeAddToWorld = false;
+	FAutoConsoleVariableRef CVarForceFlushLoadsBeforeAddToWorld(
+		TEXT("LevelStreaming.ForceFlushLoadsBeforeAddToWorld"),
+		bForceFlushLoadsBeforeAddToWorld,
+		TEXT("Force a full FlushAsyncLoads() call before AddToWorld in MakingVisible.\n")
+		TEXT("0: Disable, 1: Enable"),
+		ECVF_Default);
 }
 
 bool ULevelStreaming::DefaultAllowClientUseMakingInvisibleTransactionRequests()
@@ -216,7 +243,7 @@ void FStreamLevelAction::UpdateOperation(FLatentResponse& Response)
 {
 	ULevelStreaming* LevelStreamingObject = Level.Get(); // to avoid confusion.
 	const bool bIsLevelValid = LevelStreamingObject != nullptr;
-	UE_LOG(LogLevelStreaming, Verbose, TEXT("FStreamLevelAction::UpdateOperation() LevelName %s, bIsLevelValid %d"), *LevelName.ToString(), (int32)bIsLevelValid);
+	UE_LOGF(LogLevelStreaming, Verbose, "FStreamLevelAction::UpdateOperation() LevelName %ls, bIsLevelValid %d", *LevelName.ToString(), (int32)bIsLevelValid);
 	if (bIsLevelValid)
 	{
 		bool bIsOperationFinished = UpdateLevel(LevelStreamingObject);
@@ -307,7 +334,7 @@ void FStreamLevelAction::ActivateLevel( ULevelStreaming* LevelStreamingObject )
 		// Loading.
 		if (bLoading)
 		{
-			UE_LOG(LogStreaming, Log, TEXT("Streaming in level %s (%s)..."),*LevelStreamingObject->GetName(),*LevelStreamingObject->GetWorldAssetPackageName());
+			UE_LOGF(LogStreaming, Log, "Streaming in level %ls (%ls)...",*LevelStreamingObject->GetName(),*LevelStreamingObject->GetWorldAssetPackageName());
 			LevelStreamingObject->SetShouldBeLoaded(true);
 			LevelStreamingObject->SetShouldBeVisible(LevelStreamingObject->GetShouldBeVisibleFlag()	|| bMakeVisibleAfterLoad);
 			LevelStreamingObject->bShouldBlockOnLoad = bShouldBlock;
@@ -315,7 +342,7 @@ void FStreamLevelAction::ActivateLevel( ULevelStreaming* LevelStreamingObject )
 		// Unloading.
 		else 
 		{
-			UE_LOG(LogStreaming, Log, TEXT("Streaming out level %s (%s)..."),*LevelStreamingObject->GetName(),*LevelStreamingObject->GetWorldAssetPackageName());
+			UE_LOGF(LogStreaming, Log, "Streaming out level %ls (%ls)...",*LevelStreamingObject->GetName(),*LevelStreamingObject->GetWorldAssetPackageName());
 			LevelStreamingObject->SetShouldBeLoaded(false);
 			LevelStreamingObject->SetShouldBeVisible(false);
 			LevelStreamingObject->bShouldBlockOnUnload = bShouldBlock;
@@ -327,7 +354,7 @@ void FStreamLevelAction::ActivateLevel( ULevelStreaming* LevelStreamingObject )
 				const bool bShouldBeLoaded = LevelStreamingObject->ShouldBeLoaded();
 				const bool bShouldBeVisible = LevelStreamingObject->ShouldBeVisible();
 
-			UE_LOG(LogLevel, Log, TEXT("ActivateLevel %s %i %i %i"),
+			UE_LOGF(LogLevel, Log, "ActivateLevel %ls %i %i %i",
 				*LevelStreamingObject->GetWorldAssetPackageName(),
 				bShouldBeLoaded,
 				bShouldBeVisible,
@@ -351,7 +378,7 @@ void FStreamLevelAction::ActivateLevel( ULevelStreaming* LevelStreamingObject )
 	}
 	else
 	{
-		UE_LOG(LogLevel, Warning, TEXT("Failed to find streaming level object associated with '%s'"), *LevelName.ToString() );
+		UE_LOGF(LogLevel, Warning, "Failed to find streaming level object associated with '%ls'", *LevelName.ToString() );
 	}
 }
 
@@ -452,7 +479,7 @@ void ULevelStreaming::PostLoad()
 		}
 		else
 		{
-			UE_LOG(LogLevelStreaming, Display, TEXT("Invalid streaming level package name (%s). Only long package names are supported. This streaming level may not load or save properly."), *DeprecatedPackageNameString);
+			UE_LOGF(LogLevelStreaming, Display, "Invalid streaming level package name (%ls). Only long package names are supported. This streaming level may not load or save properly.", *DeprecatedPackageNameString);
 		}
 	}
 #endif
@@ -460,7 +487,7 @@ void ULevelStreaming::PostLoad()
 	if (!IsValidStreamingLevel())
 	{
 		const FString WorldPackageName = GetWorldAssetPackageName();
-		UE_LOG(LogLevelStreaming, Display, TEXT("Failed to find streaming level package file: %s. This streaming level may not load or save properly."), *WorldPackageName);
+		UE_LOGF(LogLevelStreaming, Display, "Failed to find streaming level package file: %ls. This streaming level may not load or save properly.", *WorldPackageName);
 #if WITH_EDITOR
 		if (GIsEditor)
 		{
@@ -541,7 +568,7 @@ void ULevelStreaming::Serialize( FArchive& Ar )
 				ensure(Package);
 				const FString& PackageName = Package ? Package->GetName() : TEXT("Unknown package");
 
-				UE_LOG(LogLevelStreaming, Warning, TEXT("WorldAsset (%s) and PackageNameToLoad (%s) point to different streaming levels. PackageNameToLoad will be set to none. Resave this map (%s) to remove warnings."),
+				UE_LOGF(LogLevelStreaming, Warning, "WorldAsset (%ls) and PackageNameToLoad (%ls) point to different streaming levels. PackageNameToLoad will be set to none. Resave this map (%ls) to remove warnings.",
 					*WorldAsset.GetLongPackageName(),
 					*PackageNameToLoad.ToString(),
 					*PackageName);
@@ -796,12 +823,16 @@ void ULevelStreaming::ServerUpdateLevelVisibility(bool bIsVisible, bool bTryMake
 		UWorld* World = GetWorld();
 		for (FConstPlayerControllerIterator Iterator = World->GetPlayerControllerIterator(); Iterator; ++Iterator)
 		{
-			if (APlayerController* PlayerController = Iterator->Get())
+			APlayerController* PlayerController = Iterator->Get(); 
+			UNetConnection* NetConnection = IsValid(PlayerController) && !PlayerController->IsPendingKillPending() ? PlayerController->GetNetConnection() : nullptr;
+			if (NetConnection && NetConnection->GetUChildConnection() == nullptr && NetConnection->GetConnectionState() == USOCK_Open)
 			{
 				FUpdateLevelVisibilityLevelInfo LevelVisibility(LoadedLevel, bIsVisible, bTryMakeVisible);
 				LevelVisibility.PackageName = PlayerController->NetworkRemapPath(LevelVisibility.PackageName, false);
 				LevelVisibility.VisibilityRequestId = TransactionId;
 				PlayerController->ServerUpdateLevelVisibility(LevelVisibility);
+				// No need to loop on all player controllers as ServerUpdateLevelVisibility only needs to be done once per connection
+				break;
 			}
 		}
 	}
@@ -1052,6 +1083,12 @@ void ULevelStreaming::UpdateStreamingState(bool& bOutUpdateAgain, bool& bOutRede
 				{
 					check(!World->IsLevelMakingVisible(LoadedLevel))
 					break;
+				}
+
+				if (LevelStreamingCVars::bForceFlushLoadsBeforeAddToWorld)
+				{
+					// This is intended as a temporary workaround (CORO-8867). A proper fix is being tracked via CORO-8868.
+					FlushAsyncLoading();
 				}
 
 				World->AddToWorld(LoadedLevel, LevelTransform, !bShouldBlockOnLoad, InExternalTimeout, TransactionId, this);
@@ -1462,7 +1499,7 @@ void ULevelStreaming::PrepareLoadedLevel(ULevel* InLevel, UPackage* InLevelPacka
 		{
 			// We can't change current loaded level if it's still processing visibility request
 			// On next UpdateLevelStreaming call this loaded package will be found in memory by RequestLevel function in case visibility request has finished
-			UE_LOG(LogLevelStreaming, Verbose, TEXT("Delaying setting result of async load new level %s, because current loaded level still processing visibility request"), *InLevelPackage->GetName());
+			UE_LOGF(LogLevelStreaming, Verbose, "Delaying setting result of async load new level %ls, because current loaded level still processing visibility request", *InLevelPackage->GetName());
 		}
 		else
 		{
@@ -1539,7 +1576,7 @@ bool ULevelStreaming::ValidateUniqueWorldAsset(UWorld* PersistentWorld)
 			}
 			else
 			{
-				UE_LOG(LogLevelStreaming, Warning, TEXT("Streaming Level '%s' uses same destination for level ('%s') as '%s'. Level cannot be loaded again and this StreamingLevel will be flagged as failed to load."), *GetPathName(), *WorldAsset.GetLongPackageName(), *OtherLevel->GetPathName());
+				UE_LOGF(LogLevelStreaming, Warning, "Streaming Level '%ls' uses same destination for level ('%ls') as '%ls'. Level cannot be loaded again and this StreamingLevel will be flagged as failed to load.", *GetPathName(), *WorldAsset.GetLongPackageName(), *OtherLevel->GetPathName());
 				SetCurrentState(ELevelStreamingState::FailedToLoad);
 				return false;
 			}
@@ -1585,7 +1622,7 @@ bool ULevelStreaming::RequestLevel(UWorld* PersistentWorld, bool bAllowLevelLoad
 	// Can not load new level now either, we're still processing visibility for this one
     if (LoadedLevel && (PersistentWorld->IsLevelMakingVisible(LoadedLevel) || PersistentWorld->IsLevelMakingInvisible(LoadedLevel)))
     {
-		UE_LOG(LogLevelStreaming, Verbose, TEXT("Delaying load of new level %s, because %s still processing visibility request."), *DesiredPackageName.ToString(), *CachedLoadedLevelPackageName.ToString());
+		UE_LOGF(LogLevelStreaming, Verbose, "Delaying load of new level %ls, because %ls still processing visibility request.", *DesiredPackageName.ToString(), *CachedLoadedLevelPackageName.ToString());
 		return false;
 	}
 
@@ -1652,11 +1689,11 @@ bool ULevelStreaming::RequestLevel(UWorld* PersistentWorld, bool bAllowLevelLoad
 			{
 				if ( bAllowLevelLoadRequests )
 				{
-					UE_LOG(LogLevelStreaming, Log, TEXT("World to duplicate for PIE '%s' not found. Attempting load."), *NonPrefixedLevelName);
+					UE_LOGF(LogLevelStreaming, Log, "World to duplicate for PIE '%ls' not found. Attempting load.", *NonPrefixedLevelName);
 				}
 				else
 				{
-					UE_LOG(LogLevelStreaming, Warning, TEXT("Unable to duplicate PIE World: '%s'"), *NonPrefixedLevelName);
+					UE_LOGF(LogLevelStreaming, Warning, "Unable to duplicate PIE World: '%ls'", *NonPrefixedLevelName);
 				}
 			}
 		}
@@ -1671,15 +1708,15 @@ bool ULevelStreaming::RequestLevel(UWorld* PersistentWorld, bool bAllowLevelLoad
 			{
 				// We're trying to reload a level that has very recently been marked for garbage collection, it might not have been cleaned up yet
 				// So continue attempting to reload the package if possible
-				UE_LOG(LogLevelStreaming, Verbose, TEXT("RequestLevel: World is pending kill %s"), *DesiredPackageName.ToString());
+				UE_LOGF(LogLevelStreaming, Verbose, "RequestLevel: World is pending kill %ls", *DesiredPackageName.ToString());
 				return false;
 			}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (World->PersistentLevel == nullptr)
 			{
-				UE_LOG(LogLevelStreaming, Error, TEXT("World exists but PersistentLevel doesn't for %s, most likely caused by reference to world of unloaded level and GC setting reference to null while keeping world object"), *World->GetOutermost()->GetName());
-				UE_LOG(LogLevelStreaming, Error, TEXT("Most likely caused by reference to world of unloaded level and GC setting reference to null while keeping world object. Referenced by:"));
+				UE_LOGF(LogLevelStreaming, Error, "World exists but PersistentLevel doesn't for %ls, most likely caused by reference to world of unloaded level and GC setting reference to null while keeping world object", *World->GetOutermost()->GetName());
+				UE_LOGF(LogLevelStreaming, Error, "Most likely caused by reference to world of unloaded level and GC setting reference to null while keeping world object. Referenced by:");
 
 				FReferenceChainSearch::FindAndPrintStaleReferencesToObject(World, UObjectBaseUtility::IsGarbageEliminationEnabled() ? EPrintStaleReferencesOptions::Fatal : (EPrintStaleReferencesOptions::Error | EPrintStaleReferencesOptions::Ensure));
 
@@ -1695,8 +1732,8 @@ bool ULevelStreaming::RequestLevel(UWorld* PersistentWorld, bool bAllowLevelLoad
 			// In this scenario, a request to load the level will happen and the level package will be found in memory.
 			if (!ULevelStreaming::ShouldReuseUnloadedButStillAroundLevels(World->PersistentLevel))
 			{
-				UE_LOG(LogLevelStreaming, Verbose, TEXT("Trying to reuse level %s but ShouldReuseUnloadedButStillAroundLevels returns false. Trash the current package and reload."), *LevelPackage->GetName());
-				FLevelStreamingGCHelper::TrashPackage(LevelPackage);
+				UE_LOGF(LogLevelStreaming, Verbose, "Trying to reuse level %ls but ShouldReuseUnloadedButStillAroundLevels returns false. Trash the current package and reload.", *LevelPackage->GetName());
+				TrashObject(LevelPackage);
 				return false;
 			}
 
@@ -1730,8 +1767,8 @@ bool ULevelStreaming::RequestLevel(UWorld* PersistentWorld, bool bAllowLevelLoad
 
 		// Kick off async load request.
 		STAT_ADD_CUSTOMMESSAGE_NAME( STAT_NamedMarker, *(FString( TEXT( "RequestLevel - " ) + DesiredPackageName.ToString() )) );
-		TRACE_BOOKMARK(TEXT("RequestLevel - %s"), *DesiredPackageName.ToString());
-			
+		TRACE_BEGIN_REGION(*WriteToString<256>(TEXT("Load: "), FNameBuilder(DesiredPackageName)), TEXT("LevelStreaming"));
+
 		FLinkerInstancingContext* InstancingContextPtr = nullptr;
 #if WITH_EDITOR
 		FLinkerInstancingContext InstancingContext;
@@ -1779,7 +1816,7 @@ bool ULevelStreaming::RequestLevel(UWorld* PersistentWorld, bool bAllowLevelLoad
 		{
 			if (IsAsyncLoading())
 			{
-				UE_LOG(LogStreaming, Display, TEXT("ULevelStreaming::RequestLevel(%s) is flushing async loading"), *DesiredPackageName.ToString());
+				UE_LOGF(LogStreaming, Display, "ULevelStreaming::RequestLevel(%ls) is flushing async loading", *DesiredPackageName.ToString());
 			}
 
 			// Finish all async loading. Since we will clear our requests upon completion of all loads, 
@@ -1814,7 +1851,7 @@ void ULevelStreaming::AsyncLevelLoadComplete(const FName& InPackageName, UPackag
 			}
 			else
 			{
-				UE_LOG(LogLevelStreaming, Warning, TEXT("Couldn't find ULevel object in package '%s'"), *InPackageName.ToString() );
+				UE_LOGF(LogLevelStreaming, Warning, "Couldn't find ULevel object in package '%ls'", *InPackageName.ToString() );
 			}
 		}
 		else
@@ -1898,7 +1935,7 @@ void ULevelStreaming::AsyncLevelLoadComplete(const FName& InPackageName, UPackag
 			}
 			else
 			{
-				UE_LOG(LogLevelStreaming, Warning, TEXT("Failed to find a world in package '%s'"), *InPackageName.ToString());
+				UE_LOGF(LogLevelStreaming, Warning, "Failed to find a world in package '%ls'", *InPackageName.ToString());
 				SetCurrentState(ELevelStreamingState::FailedToLoad);
 				SetShouldBeLoaded(false);
 			}
@@ -1912,10 +1949,10 @@ void ULevelStreaming::AsyncLevelLoadComplete(const FName& InPackageName, UPackag
 	}
 	else
 	{
-		UE_LOG(LogLevelStreaming, Warning, TEXT("Failed to load package '%s'"), *InPackageName.ToString());
+		UE_LOGF(LogLevelStreaming, Warning, "Failed to load package '%ls'", *InPackageName.ToString());
 		if (!FPackageName::DoesPackageExist(PackagePath, &PackagePath))
 		{
-			UE_LOG(LogLevelStreaming, Error, TEXT("Couldn't find file for package %s."), *PackagePath.GetDebugName());
+			UE_LOGF(LogLevelStreaming, Error, "Couldn't find file for package %ls.", *PackagePath.GetDebugName());
 		}
 		SetCurrentState(ELevelStreamingState::FailedToLoad);
  		SetShouldBeLoaded(false);
@@ -1926,7 +1963,7 @@ void ULevelStreaming::AsyncLevelLoadComplete(const FName& InPackageName, UPackag
 	ULevel::StreamedLevelsOwningWorld.Remove(InPackageName);
 
 	STAT_ADD_CUSTOMMESSAGE_NAME( STAT_NamedMarker, *(FString( TEXT( "RequestLevelComplete - " ) + InPackageName.ToString() )) );
-	TRACE_BOOKMARK(TEXT("RequestLevelComplete - %s"), *InPackageName.ToString());
+	TRACE_END_REGION(*WriteToString<256>(TEXT("Load: "), FNameBuilder(InPackageName)));
 }
 
 bool ULevelStreaming::IsStreamingStatePending() const
@@ -2014,7 +2051,7 @@ ULevelStreaming* ULevelStreaming::CreateInstance(const FString& InstanceUniqueNa
 		}
 		else
 		{
-			UE_LOG(LogStreaming, Warning, TEXT("Provided streaming level instance name is not unique: %s"), *InstanceUniquePackageName.ToString());
+			UE_LOGF(LogStreaming, Warning, "Provided streaming level instance name is not unique: %ls", *InstanceUniquePackageName.ToString());
 		}
 	}
 	
@@ -2713,12 +2750,12 @@ ULevelStreamingDynamic* ULevelStreamingDynamic::LoadLevelInstance_Internal(const
 				StreamingLevel->SetShouldBeLoaded(true);
 				StreamingLevel->SetShouldBeVisible(Params.bInitiallyVisible);
 				StreamingLevel->SetIsRequestingUnloadAndRemoval(false);
-				UE_LOG(LogLevelStreaming, Verbose, TEXT("LoadLevelInstance found existing StreamingLevel for LevelPackageName:%s"), *ModifiedLevelPackageName.ToString());
+				UE_LOGF(LogLevelStreaming, Verbose, "LoadLevelInstance found existing StreamingLevel for LevelPackageName:%ls", *ModifiedLevelPackageName.ToString());
 				return StreamingLevel;
 			}
 			else
 			{
-				UE_LOG(LogLevelStreaming, Error, TEXT("LoadLevelInstance called with a name that already exists, returning nullptr. LevelPackageName:%s"), *ModifiedLevelPackageName.ToString());
+				UE_LOGF(LogLevelStreaming, Error, "LoadLevelInstance called with a name that already exists, returning nullptr. LevelPackageName:%ls", *ModifiedLevelPackageName.ToString());
 				return nullptr;
 			}
 		}

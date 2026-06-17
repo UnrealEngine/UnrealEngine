@@ -2,8 +2,6 @@
 
 #include "Graph/RigUnit_AnimNextRunAnimationGraph_v2.h"
 
-#include "AnimNextAnimGraphSettings.h"
-#include "AnimNextAnimGraphStats.h"
 #include "TraitInterfaces/IEvaluate.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "Module/AnimNextModuleInstance.h"
@@ -14,9 +12,13 @@
 #include "Injection/GraphInstanceInjectionComponent.h"
 #include "TraitCore/TraitEventList.h"
 #include "Injection/AnimNextModuleInjectionComponent.h"
-#include "TraceAnimNextGraphInstances.h"
-#include "UAFRigVMComponent.h"
+#include "Graph/UAFAnimGraphTrace.h"
 #include "Factory/AnimGraphFactory.h"
+#include "UAF/UAFSkeletonUserData.h"
+#include "UAFLogging.h"
+#include "Engine/SkeletalMesh.h"
+#include "Graph/RigUnit_UAFRunAsset.h"
+#include "Graph/UAFSystemOutputComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRunAnimationGraph_v2)
 
@@ -29,12 +31,23 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	const FAnimNextModuleContextData& ModuleContextData = ExecuteContext.GetContextData<FAnimNextModuleContextData>();
 	FAnimNextModuleInstance& ModuleInstance = ModuleContextData.GetModuleInstance();
 
-	if (!ReferencePose.ReferencePose.IsValid())
+	FDataHandle RefPoseDataHandle = ReferencePose.ReferencePose;
+
+	// Fall back to output pose ref pose
+	if (!RefPoseDataHandle.IsValid())
 	{
+		FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetOrAddComponent<FUAFSystemOutputComponent>();
+		RefPoseDataHandle = OutputPoseComponent.GetRefPose().ReferencePose;
+	}
+
+	if (!RefPoseDataHandle.IsValid())
+	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run graph - Ref Pose is invalid. [Asset: %s] [HostGraph: %s]"), 
+			*GetNameSafe(Graph.Asset), *GetNameSafe(Graph.HostGraph));
 		return;
 	}
 
-	const UE::UAF::FReferencePose& RefPose = ReferencePose.ReferencePose.GetRef<UE::UAF::FReferencePose>();
+	const UE::UAF::FReferencePose& RefPose = RefPoseDataHandle.GetRef<UE::UAF::FReferencePose>();
 
 	int32 DesiredLOD = LOD;
 	if (DesiredLOD == -1)
@@ -51,11 +64,13 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	ensure(Result.LODPose.LODLevel == DesiredLOD);
 
 	// Get a host to run this graph
-	const UAnimNextAnimationGraph* HostGraph = Graph.HostGraph ? Graph.HostGraph.Get() : FAnimGraphFactory::GetDefaultGraphHost();
-	FAnimNextModuleAnimGraphComponent& AnimationGraphComponent = ModuleInstance.GetComponent<FAnimNextModuleAnimGraphComponent>();
+	const UUAFAnimGraph* HostGraph = Graph.HostGraph ? Graph.HostGraph.Get() : FAnimGraphFactory::GetDefaultGraphHost();
+	FAnimNextModuleAnimGraphComponent& AnimationGraphComponent = ModuleInstance.GetOrAddComponent<FAnimNextModuleAnimGraphComponent>();
 	if(HostGraph == nullptr)
 	{
 		AnimationGraphComponent.ReleaseInstance(WorkData.WeakHost);
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run graph - No valid host graph could be found. [Asset: %s] [HostGraph: %s]"),
+			*GetNameSafe(Graph.Asset), *GetNameSafe(Graph.HostGraph));
 		return;
 	}
 
@@ -77,13 +92,15 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 		{
 			WorkData.WeakHost = NewGraphInstance;
 
-			FGraphInstanceInjectionComponent& HostInjectionComponent = NewGraphInstance->GetComponent<FGraphInstanceInjectionComponent>();
+			FGraphInstanceInjectionComponent& HostInjectionComponent = NewGraphInstance->GetOrAddComponent<FGraphInstanceInjectionComponent>();
 			WorkData.InjectedGraphReference = HostInjectionComponent.GetInjectionInfo().GetDefaultInjectionSite();
 		}
 	}
 
 	if(!WorkData.WeakHost.IsValid())
 	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run graph - Host Graph could not be allocated. [Asset: %s] [HostGraph: %s]"),
+			*GetNameSafe(Graph.Asset), *GetNameSafe(Graph.HostGraph));
 		return;
 	}
 
@@ -97,23 +114,14 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 		HostInstance.SetVariable(WorkData.InjectedGraphReference, Graph);
 	}
 
-	if (HostInstance.GetAnimationGraph()->GetRigVM())
-	{
-		// Propagate delta time
-		FUAFRigVMComponent& RigVMComponent = HostInstance.GetComponent<FUAFRigVMComponent>();
-		FAnimNextExecuteContext& AnimNextExecuteContext = RigVMComponent.GetExtendedExecuteContext().GetPublicDataSafe<FAnimNextExecuteContext>();
-		AnimNextExecuteContext.SetDeltaTime(ExecuteContext.GetDeltaTime());
-	}
-
 	// Every graph in a schedule will see the same input events (if they were queued before the schedule started)
 	FUpdateGraphContext UpdateGraphContext(HostInstance, ExecuteContext.GetDeltaTime());
-	UpdateGraphContext.SetBindingObject(RefPose.SkeletalMeshComponent);
 
 	FTraitEventList& InputEventList = UpdateGraphContext.GetInputEventList();
 
 	// A module can contain multiple graphs, we copy the input event list since it might be appended to during our update
 	{
-		FReadScopeLock ReadLock(ModuleInstance.EventListLock);
+		UE::TReadScopeLock ReadLock(ModuleInstance.EventListLock);
 		InputEventList = ModuleInstance.InputEventList;
 	}
 
@@ -131,17 +139,32 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	UpdateGraph(UpdateGraphContext);
 
 	FEvaluateGraphContext EvaluateGraphContext(HostInstance, RefPose, DesiredLOD);
-	EvaluateGraphContext.SetBindingObject(RefPose.SkeletalMeshComponent);
+
+	if (UseAbstractSkeletonRuntime())
+	{
+		FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetOrAddComponent<FUAFSystemOutputComponent>();
+		
+		USkeletalMesh* SkeletalMesh = OutputPoseComponent.GetSkeletalMesh();
+		
+		USkeleton* Skeleton = const_cast<USkeleton*>(RefPose.GetSkeletonAsset());
+		check(Skeleton);
+		
+		UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
+		UAbstractSkeletonSetBinding* Binding = UserData != nullptr ? UserData->GetSetBinding() : nullptr;
+
+		EvaluateGraphContext.SetSkeletonSet(Binding, SkeletalMesh, AttributeSet);
+	}
+
 	EvaluateGraph(EvaluateGraphContext, Result);
 
-	TRACE_ANIMNEXT_MODULE(ModuleInstance);
-	TRACE_ANIMNEXT_GRAPHINSTANCES(HostInstance);
+	TRACE_UAF_MODULE(ModuleInstance);
+	TRACE_UAF_GRAPHINSTANCES(HostInstance);
 
 	// We might have appended new input/output events, append them
 	{
 		const int32 NumInputEvents = InputEventList.Num();
 
-		FWriteScopeLock WriteLock(ModuleInstance.EventListLock);
+		UE::TWriteScopeLock WriteLock(ModuleInstance.EventListLock);
 
 		// Append the new input events
 		for (int32 EventIndex = NumOriginalInputEvents; EventIndex < NumInputEvents; ++EventIndex)
@@ -156,4 +179,15 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 		// Append our output events
 		ModuleInstance.OutputEventList.Append(UpdateGraphContext.GetOutputEventList());
 	}
+}
+
+FRigVMStructUpgradeInfo FRigUnit_AnimNextRunAnimationGraph_v2::GetUpgradeInfo() const
+{
+	FRigUnit_UAFRunAsset NewNode;
+	NewNode.Graph = Graph;
+	NewNode.Overrides = Overrides;
+	NewNode.AttributeSet = AttributeSet;
+
+	FRigVMStructUpgradeInfo Info(*this, NewNode);
+	return Info;
 }

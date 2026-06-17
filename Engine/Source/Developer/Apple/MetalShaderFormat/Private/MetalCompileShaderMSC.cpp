@@ -3,12 +3,13 @@
 #include "MetalCompileShaderMSC.h"
 #include "MetalShaderCompiler.h"
 
-#include "MetalShaderResources.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/Compression.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "MetalBackend.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "RHIDefinitions.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -16,10 +17,11 @@
 #include "SpirvReflectCommon.h"
 #include "ShaderParameterParser.h"
 #include "Containers/AnsiString.h"
+#include "ShaderCompilerCommonInternal.h"
+#include "RayTracingBuiltInResources.h"
+#include "ShaderSDCE.h"
 
 #include <regex>
-
-#if UE_METAL_USE_METAL_SHADER_CONVERTER
 
 #if PLATFORM_MAC || PLATFORM_WINDOWS
 THIRD_PARTY_INCLUDES_START
@@ -29,6 +31,7 @@ THIRD_PARTY_INCLUDES_END
 extern void BuildMetalShaderOutput(
 	FShaderCompilerOutput& ShaderOutput,
 	const FShaderCompilerInput& ShaderInput,
+	const FShaderParameterParser& ShaderParameterParser,
 	const ANSICHAR* InShaderSource,
 	uint32 SourceLen,
 	uint32 SourceCRCLen,
@@ -47,7 +50,8 @@ extern void BuildMetalShaderOutput(
 	uint32 MaxInputPrimitivesPerMeshThreadgroupGS,
 	const bool bUsesDiscard,
 	char const* ShaderReflectionJSON,
-	FMetalShaderBytecode const& CompiledShaderBytecode
+	FMetalShaderBytecode const& CompiledShaderBytecode,
+	FMetalBindlessShaderInfo* ShaderInfo
 );
 
 #include "ShaderConductorContext.h"
@@ -61,25 +65,6 @@ extern void BuildMetalShaderOutput(
 	#include <dxc/Support/dxcapi.use.h>
 #include "Windows/HideWindowsPlatformTypes.h"
 #endif
-
-inline IRShaderStage ShaderFrequencyToStage(const EShaderFrequency UEStage)
-{
-	switch (UEStage)
-	{
-	case SF_Vertex        : return IRShaderStageVertex;
-	case SF_Mesh          : return IRShaderStageMesh;
-	case SF_Amplification : return IRShaderStageAmplification;
-	case SF_Pixel         : return IRShaderStageFragment;
-	case SF_Geometry      : return IRShaderStageGeometry;
-	case SF_Compute       : return IRShaderStageCompute;
-	case SF_RayGen        : return IRShaderStageRayGeneration;
-	case SF_RayMiss       : return IRShaderStageMiss;
-	case SF_RayHitGroup   : return IRShaderStageAnyHit; // TODO: How to distinguish AnyHit/ClosestHit/etc.?
-	case SF_RayCallable   : return IRShaderStageCallable;
-	default               : checkNoEntry();
-	}
-	return IRShaderStageInvalid;
-}
 
 inline IRShaderVisibility ShaderFrequencyToVisibility(const EShaderFrequency UEStage)
 {
@@ -159,17 +144,63 @@ static IRDescriptorRange1 CreateDescriptorRange(const uint32 NumDescriptors)
 	return DescRange;
 }
 
-static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const uint32 BoundResources, const FShaderCompilerInput& Input, FShaderCompilerOutput& Output, CrossCompiler::FHlslccHeaderWriter& CCHeaderWriter, FMetalShaderOutputMetaData& OutputData, uint32& NumCBVs)
-{
-	NumCBVs = 0;
+static bool ProcessReflection(
+	ID3D12ShaderReflection* ShaderReflection,
+	const uint32 BoundResources,
+	const FShaderCompilerInput& Input,
+	const FShaderParameterParser& ShaderParameterParser,
+	FShaderCompilerOutput& Output,
+	CrossCompiler::FHlslccHeaderWriter& CCHeaderWriter,
+	FMetalShaderOutputMetaData& OutputData,
+	uint32& NumCBVs);
 
+// Alias register space macros for backward compatibility
+#define RAY_TRACING_REGISTER_SPACE_GLOBAL UE_HLSL_SPACE_RAY_TRACING_GLOBAL
+#define RAY_TRACING_REGISTER_SPACE_LOCAL UE_HLSL_SPACE_RAY_TRACING_LOCAL
+#define RAY_TRACING_REGISTER_SPACE_SYSTEM UE_HLSL_SPACE_RAY_TRACING_SYSTEM
+
+inline void AppendRayTracingSystemParams(TArray<IRRootParameter1>& SignatureParams)
+{
+	IRRootParameter1 RootParam;
+	RootParam.ShaderVisibility = IRShaderVisibilityAll;
+	RootParam.ParameterType = IRRootParameterType32BitConstants;
+	RootParam.Constants.Num32BitValues = 6;
+	RootParam.Constants.RegisterSpace = RAY_TRACING_REGISTER_SPACE_SYSTEM;
+	RootParam.Constants.ShaderRegister = RAY_TRACING_SYSTEM_ROOTCONSTANT_REGISTER;
+	SignatureParams.Add(RootParam);
+}
+
+inline uint32 GetAutoBindingSpace(EShaderFrequency ShaderFrequency)
+{
+	switch (ShaderFrequency)
+	{
+	case SF_RayGen:
+		return RAY_TRACING_REGISTER_SPACE_GLOBAL;
+	case SF_RayMiss:
+	case SF_RayHitGroup:
+	case SF_RayCallable:
+		return RAY_TRACING_REGISTER_SPACE_LOCAL;
+	default:
+		return 0;
+	}
+}
+
+template <class T>
+static bool ProcessReflection(T* ShaderReflection,
+							  const uint32 BoundResources,
+							  const FShaderCompilerInput& Input,
+							  const FShaderParameterParser& ShaderParameterParser,
+							  FShaderCompilerOutput& Output,
+							  CrossCompiler::FHlslccHeaderWriter& CCHeaderWriter,
+							  FMetalShaderOutputMetaData& OutputData,
+							  FMetalBindlessShaderInfo& ShaderInfo,
+							  IRShaderVisibility ShaderVisibility)
+{
 	uint32 NumSRVs = 0;
 	uint32 NumUAVs = 0;
 	uint32 NumSamplers = 0;
 
-	bool bFoundGlobalOrRoot = false;
-	bool bFoundGlobal = false;
-	bool bFoundRoot = false;
+	int32 AutoBindingSpace = GetAutoBindingSpace(Input.Target.GetFrequency());
 	
 	// Build output metadata and collect infos for each resource type ranges.
 	for (uint32 ResourceIndex = 0; ResourceIndex < BoundResources; ResourceIndex++)
@@ -177,12 +208,72 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 		D3D12_SHADER_INPUT_BIND_DESC BindDesc;
 		ShaderReflection->GetResourceBindingDesc(ResourceIndex, &BindDesc);
 
+		const FString BindDescName(BindDesc.Name);
+
 		IRResourceType ResourceType = QuantizeD3DResourceType(BindDesc.Type);
 		bool bIsResourceTyped = IsD3DResourceTypeTyped(BindDesc.Type);
 		const uint32 BindIndex = BindDesc.BindPoint;
 
-		const bool bRootConstantsCB = (FCStringAnsi::Strcmp(BindDesc.Name, "UERootConstants") == 0);
-		const bool bIsRootCB = FCString::Strcmp(ANSI_TO_TCHAR(BindDesc.Name), FShaderParametersMetadata::kRootUniformBufferBindingName) == 0;
+		// Reflect bindings for the input space only.
+		if (BindDesc.Space != AutoBindingSpace)
+		{
+			if (ResourceType == IRResourceTypeCBV)
+			{
+				// Edge case: it should be fine to have the Globals CBV at (b0, space0); as the current implementation for loose globals binding (via ShaderParameterCollection) assumes this is the default binding point for bindless handles too.
+				bool bGlobalCB = (FCStringAnsi::Strcmp(BindDesc.Name, "$Globals") == 0);
+				if (!bGlobalCB)
+				{
+					continue;
+				}
+				else
+				{
+					// Check that Globals only contains bindless handles.
+					ID3D12ShaderReflectionConstantBuffer* ConstantBuffer = ShaderReflection->GetConstantBufferByName(BindDesc.Name);
+
+					D3D12_SHADER_BUFFER_DESC CBDesc;
+					ConstantBuffer->GetDesc(&CBDesc);
+
+					TArray<D3D12_SHADER_VARIABLE_DESC> LooseGlobalsFound;
+					
+					// Track all of the variables in this constant buffer.
+					for (uint32 ConstantIndex = 0; ConstantIndex < CBDesc.Variables; ConstantIndex++)
+					{
+						ID3D12ShaderReflectionVariable* Variable = ConstantBuffer->GetVariableByIndex(ConstantIndex);
+						
+						D3D12_SHADER_VARIABLE_DESC VariableDesc;
+						Variable->GetDesc(&VariableDesc);
+						
+						if (VariableDesc.uFlags & D3D_SVF_USED)
+						{
+							if (FCStringAnsi::Strstr(VariableDesc.Name, "BindlessResource_") == nullptr && FCStringAnsi::Strstr(VariableDesc.Name, "BindlessSampler_") == nullptr)
+							{
+								LooseGlobalsFound.Add(VariableDesc);
+							}
+						}
+					}
+					
+					bool bOnlyContainsBindlessHandle = LooseGlobalsFound.IsEmpty();
+					if (!bOnlyContainsBindlessHandle)
+					{
+						FShaderCompilerError LooseGlobalsError(TEXT("Error: $Globals contains loose globals! Make sure that your shader pipeline is correctly setup, and all the loose globals are moved to the Root constant buffer. Loose globals found:"));
+						Output.Errors.Add(LooseGlobalsError);
+						
+						for (D3D12_SHADER_VARIABLE_DESC const& LooseGlobal : LooseGlobalsFound)
+						{
+							FShaderCompilerError Error(FString::Printf( TEXT("\t- %s (offset: %u size: %u)"), ANSI_TO_TCHAR(LooseGlobal.Name), LooseGlobal.StartOffset, LooseGlobal.Size));
+							Output.Errors.Add(Error);
+						}
+						Output.bSucceeded = false;
+						
+						return false;
+					}
+				}
+			}
+			else
+			{
+				continue;
+			}
+		}
 		
 		switch (ResourceType)
 		{
@@ -192,7 +283,7 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 			else
 				OutputData.InvariantBuffers |= (1 << BindIndex);
 
-			CCHeaderWriter.WriteSRV(ANSI_TO_TCHAR(BindDesc.Name), BindIndex, BindDesc.BindCount);
+			CCHeaderWriter.WriteSRV(*BindDescName, BindIndex, BindDesc.BindCount);
 			NumSRVs = FMath::Max(NumSRVs, BindIndex + BindDesc.BindCount);
 			break;
 
@@ -207,22 +298,50 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 				OutputData.InvariantBuffers |= (1 << BindIndex);
 			}
 
-			CCHeaderWriter.WriteUAV(ANSI_TO_TCHAR(BindDesc.Name), BindIndex, BindDesc.BindCount);
+			CCHeaderWriter.WriteUAV(*BindDescName, BindIndex, BindDesc.BindCount);
 			NumUAVs = FMath::Max(NumUAVs, BindIndex + BindDesc.BindCount);
 			break;
 
 		case IRResourceTypeSampler:
-			CCHeaderWriter.WriteSamplerState(ANSI_TO_TCHAR(BindDesc.Name), BindIndex);
+			CCHeaderWriter.WriteSamplerState(*BindDescName, BindIndex);
 			NumSamplers = FMath::Max(NumSamplers, BindIndex + BindDesc.BindCount);
 			break;
 
 		case IRResourceTypeCBV:
 		{
-			bool bIsGlobalCB = (FCStringAnsi::Strcmp(BindDesc.Name, "$Globals") == 0);
-			
+			const bool bIsGlobalCB = (FCStringAnsi::Strcmp(BindDesc.Name, "$Globals") == 0);
+			const bool bIsRootCB = (BindDescName == FShaderParametersMetadata::kRootUniformBufferBindingName);
+
 			int32 ConstantBufferSize = 0;
 			
 			OutputData.ConstantBuffers |= (1 << BindIndex);
+			
+			IRRootParameter1 RootParam;
+			RootParam.ParameterType = IRRootParameterTypeCBV;
+			RootParam.ShaderVisibility = ShaderVisibility;
+			RootParam.Descriptor.ShaderRegister = BindIndex;
+			RootParam.Descriptor.RegisterSpace = BindDesc.Space;
+			RootParam.Descriptor.Flags = IRRootDescriptorFlagDataStaticWhileSetAtExecute;
+
+			TMap<uint32, FString>& ShaderSpaceRootParams = ShaderInfo.RootParamsCache[BindDesc.Space];
+			FString* It = ShaderSpaceRootParams.Find(BindIndex);
+			if (!It)
+			{
+				if (Input.IsRayTracingShader() && BindDesc.Space == RAY_TRACING_REGISTER_SPACE_LOCAL)
+				{
+					ShaderInfo.UnsortedLocalRootParams.Add(RootParam);
+				}
+				else
+				{
+					ShaderInfo.GlobalRootParams.Add(RootParam);
+				}
+
+				ShaderSpaceRootParams.Add(BindIndex, FString(BindDesc.Name));
+			}
+			else
+			{
+				continue;
+			}
 			
 			// Global uniform buffer - handled specially as we care about the internal layout
 			if (bIsGlobalCB || bIsRootCB)
@@ -235,21 +354,19 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 				D3D12_SHADER_BUFFER_DESC CBDesc;
 				ConstantBuffer->GetDesc(&CBDesc);
 
-				const uint32 CBIndex = BindIndex;
-
-				FString MbrString;
-
 				// Track all of the variables in this constant buffer.
 				for (uint32 ConstantIndex = 0; ConstantIndex < CBDesc.Variables; ConstantIndex++)
 				{
 					ID3D12ShaderReflectionVariable* Variable = ConstantBuffer->GetVariableByIndex(ConstantIndex);
 
-					D3D12_SHADER_VARIABLE_DESC VariableDesc;
+					D3D12_SHADER_VARIABLE_DESC VariableDesc{};
 					Variable->GetDesc(&VariableDesc);
 
 					if (VariableDesc.uFlags & D3D_SVF_USED)
 					{
-						CCHeaderWriter.WritePackedUBField(ANSI_TO_TCHAR(VariableDesc.Name), VariableDesc.StartOffset, VariableDesc.Size);
+						const FString VariableName(VariableDesc.Name);
+
+						CCHeaderWriter.WritePackedUBField(*VariableName, VariableDesc.StartOffset, VariableDesc.Size);
 						
 						const uint32 MbrOffset = VariableDesc.StartOffset / sizeof(float);
 						const uint32 MbrSize = VariableDesc.Size / sizeof(float);
@@ -260,15 +377,37 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 						unsigned DestCBIndex = 0;
 						InsertRange(CBRanges, BindIndex, SourceOffset, DestSize, DestCBIndex, DestCBPrecision, DestOffset);
 						
+						if(bIsRootCB)
+						{
+							HandleReflectedRootConstantBufferMember(
+								Input,
+								ShaderParameterParser,
+								FString(VariableDesc.Name),
+								VariableDesc.StartOffset,
+								VariableDesc.Size,
+								Output);
+						}
+						else
 						{
 							HandleReflectedGlobalConstantBufferMember(
-													FString(VariableDesc.Name),
-													BindIndex,
-													VariableDesc.StartOffset,
-													VariableDesc.Size,
-													Output);
+								Input,
+								ShaderParameterParser,
+								VariableName,
+								BindIndex,
+								VariableDesc.StartOffset,
+								VariableDesc.Size,
+								Output);
 						}
-
+						
+						ConstantBufferSize = FMath::Max<int32>(ConstantBufferSize, VariableDesc.StartOffset + VariableDesc.Size);
+					}
+				}
+				
+				if (bIsRootCB)
+				{
+					if (ConstantBufferSize > 0)
+					{
+						HandleReflectedRootConstantBuffer(ConstantBufferSize, Output);
 					}
 				}
 			}
@@ -276,10 +415,11 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 			{
 				ID3D12ShaderReflectionConstantBuffer* ConstantBuffer = ShaderReflection->GetConstantBufferByName(BindDesc.Name);
 
-				D3D12_SHADER_BUFFER_DESC CBDesc;
+				D3D12_SHADER_BUFFER_DESC CBDesc{};
 				ConstantBuffer->GetDesc(&CBDesc);
 
 				const FString UniformBufferName(BindDesc.Name);
+
 				const EUniformBufferMemberReflectionReason Reason = ShouldReflectUniformBufferMembers(Input, UniformBufferName);
 				if (Reason != EUniformBufferMemberReflectionReason::None)
 				{
@@ -292,11 +432,14 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 
 						if (VariableDesc.uFlags & D3D_SVF_USED)
 						{
+							const FString VariableName(VariableDesc.Name);
+
 							HandleReflectedUniformBufferConstantBufferMember(
+								Input,
 								Reason,
 								UniformBufferName,
 								BindIndex,
-								FString(VariableDesc.Name),
+								VariableName,
 								VariableDesc.StartOffset,
 								VariableDesc.Size,
 								Output
@@ -307,9 +450,9 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 				
 				// Regular uniform buffer - we only care about the binding index
 				CCHeaderWriter.WriteUniformBlock(*UniformBufferName, BindIndex);
-				HandleReflectedUniformBuffer(UniformBufferName, BindIndex, Output);
+				HandleReflectedUniformBuffer(Input, UniformBufferName, BindIndex, Output);
 			}
-			NumCBVs = FMath::Max(NumCBVs, BindIndex + BindDesc.BindCount);
+			ShaderInfo.NumCBVs = FMath::Max(ShaderInfo.NumCBVs, BindIndex + BindDesc.BindCount);
 		}
 		break;
 		default:
@@ -318,7 +461,9 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 	}
 
 	// DXIL fetches resources from the resources heaps.
-	check(NumSRVs == 0 && NumUAVs == 0 && NumSamplers == 0);
+	check(NumSRVs == 0 && NumUAVs == 0);
+	
+	return true;
 }
 
 #if PLATFORM_WINDOWS
@@ -340,75 +485,16 @@ static dxc::DxcDllSupport& GetDxcDllHelper()
 	static DxcDllHelper DllHelper;
 	return DllHelper.DxcDllSupport;
 }
-
-class FDxcMalloc final : public IMalloc
-{
-	std::atomic<ULONG> RefCount{ 1 };
-
-public:
-
-	// IMalloc
-
-	void* STDCALL Alloc(SIZE_T cb) override
-	{
-		cb = FMath::Max(SIZE_T(1), cb);
-		return FMemory::Malloc(cb);
-	}
-
-	void* STDCALL Realloc(void* pv, SIZE_T cb) override
-	{
-		cb = FMath::Max(SIZE_T(1), cb);
-		return FMemory::Realloc(pv, cb);
-	}
-
-	void STDCALL Free(void* pv) override
-	{
-		return FMemory::Free(pv);
-	}
-
-	SIZE_T STDCALL GetSize(void* pv) override
-	{
-		return FMemory::GetAllocSize(pv);
-	}
-
-	int STDCALL DidAlloc(void* pv) override
-	{
-		return 1; // assume that all allocation queries coming from DXC belong to our allocator
-	}
-
-	void STDCALL HeapMinimize() override
-	{
-		// nothing
-	}
-
-	// IUnknown
-
-	ULONG STDCALL AddRef() override
-	{
-		return ++RefCount;
-	}
-
-	ULONG STDCALL Release() override
-	{
-		check(RefCount > 0);
-		return --RefCount;
-	}
-
-	HRESULT STDCALL QueryInterface(REFIID iid, void** ppvObject) override
-	{
-		checkNoEntry(); // We do not expect or support QI on DXC allocator replacement
-		return ERROR_NOINTERFACE;
-	}
-};
-
-static IMalloc* GetDxcMalloc()
-{
-	static FDxcMalloc Instance;
-	return &Instance;
-}
 #endif // PLATFORM_WINDOWS
 
-static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflection, const FShaderCompilerInput& Input, FShaderCompilerOutput& Output, CrossCompiler::FHlslccHeaderWriter& CCHeaderWriter, FMetalShaderOutputMetaData& OutputData, uint32& NumCBVs, uint32& NumInstructions)
+static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflection,
+												const FShaderCompilerInput& Input,
+												const FShaderParameterParser& ShaderParameterParser,
+												FShaderCompilerOutput& Output,
+												CrossCompiler::FHlslccHeaderWriter& CCHeaderWriter,
+												FMetalShaderOutputMetaData& OutputData,
+												FMetalBindlessShaderInfo& ShaderInfo,
+												IRShaderVisibility ShaderVisibility)
 {
 	// Reflect DXIL
 	TRefCountPtr<IDxcUtils> Utils;
@@ -416,11 +502,11 @@ static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflec
 	HRESULT Result = DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(Utils.GetInitReference()));
 #elif PLATFORM_WINDOWS
 	dxc::DxcDllSupport& DxcDllHelper = GetDxcDllHelper();
-	HRESULT Result = DxcDllHelper.CreateInstance2(GetDxcMalloc(), CLSID_DxcUtils, Utils.GetInitReference());
+	HRESULT Result = DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcUtils, Utils.GetInitReference());
 #endif
 	if (!SUCCEEDED(Result))
 	{
-		UE_LOG(LogShaders, Warning, TEXT("Failed to create DxcUtils"));
+		UE_LOGF(LogShaders, Warning, "Failed to create DxcUtils");
 		return false;
 	}
 
@@ -437,21 +523,33 @@ static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflec
 		Result = Utils->CreateReflection(&ReflBuffer, IID_PPV_ARGS(ShaderReflection.GetInitReference()));
 		if (!SUCCEEDED(Result))
 		{
-			UE_LOG(LogShaders, Warning, TEXT("Failed to create shader reflection (CreateReflection returned 0x%x)"), Result);
+			UE_LOGF(LogShaders, Warning, "Failed to create shader reflection (CreateReflection returned 0x%x)", Result);
 			return false;
 		}
 
 		D3D12_SHADER_DESC ShaderDesc = {};
 		ShaderReflection->GetDesc(&ShaderDesc);
 		
-		NumInstructions = ShaderDesc.InstructionCount;
+		// TODO: Carl - Fix this
+		ShaderInfo.NumInstructions = ShaderDesc.InstructionCount;
 		
 		// Return a fraction of the number of instructions as DXIL is more verbose than DXBC.
 		// Ratio 119:307 was estimated by gathering average instruction count for D3D11 and D3D12 shaders in ShooterGame with result being ~ 357:921.
 		constexpr uint32 DxbcToDxilInstructionRatio[2] = { 119, 307 };
-		NumInstructions = NumInstructions * DxbcToDxilInstructionRatio[0] / DxbcToDxilInstructionRatio[1];
-
-		ProcessReflection(ShaderReflection.GetReference(), ShaderDesc.BoundResources, Input, Output, CCHeaderWriter, OutputData, NumCBVs);
+		ShaderInfo.NumInstructions = ShaderInfo.NumInstructions * DxbcToDxilInstructionRatio[0] / DxbcToDxilInstructionRatio[1];
+		
+		if (!ProcessReflection<ID3D12ShaderReflection>(ShaderReflection.GetReference(),
+												  ShaderDesc.BoundResources,
+												  Input, 
+												  ShaderParameterParser,
+												  Output,
+												  CCHeaderWriter,
+												  OutputData,
+												  ShaderInfo,
+												  ShaderVisibility))
+		{
+			return false;
+		}
 
 		// Vertex Input
 		for (uint32 InputIndex = 0; InputIndex < ShaderDesc.InputParameters; InputIndex++)
@@ -510,7 +608,76 @@ static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflec
 	}
 	else
 	{
-		check (false);
+		TRefCountPtr<ID3D12LibraryReflection> LibraryReflection;
+		Result = Utils->CreateReflection(&ReflBuffer, IID_PPV_ARGS(LibraryReflection.GetInitReference()));
+		if (!SUCCEEDED(Result))
+		{
+			UE_LOGF(LogShaders, Error, "Failed to create library reflection (CreateReflection returned 0x%x)", Result);
+			return false;
+		}
+		
+		D3D12_LIBRARY_DESC LibraryDesc = {};
+		LibraryReflection->GetDesc(&LibraryDesc);
+
+		// MangledEntryPoints contains partial mangled entry point signatures in a the following form:
+		// ?QualifiedName@ (as described here: https://en.wikipedia.org/wiki/Name_mangling)
+		// Entry point parameters are currently not included in the partial mangling.
+		TArray<FString, TInlineAllocator<3>> MangledEntryPoints;
+		UE::ShaderCompilerCommon::ParseRayTracingEntryPoint(Input.EntryPointName, ShaderInfo.RayEntryPoint, ShaderInfo.RayAnyHitEntryPoint, ShaderInfo.RayIntersectionEntryPoint);
+		
+		if (!ShaderInfo.RayEntryPoint.IsEmpty())
+		{
+			MangledEntryPoints.Add(FString::Printf(TEXT("?%s@"), *ShaderInfo.RayEntryPoint));
+		}
+		if (!ShaderInfo.RayIntersectionEntryPoint.IsEmpty())
+		{
+			MangledEntryPoints.Add(FString::Printf(TEXT("?%s@"), *ShaderInfo.RayIntersectionEntryPoint));
+			ShaderInfo.bIsProcedural = true;
+		}
+		if (!ShaderInfo.RayAnyHitEntryPoint.IsEmpty())
+		{
+			MangledEntryPoints.Add(FString::Printf(TEXT("?%s@"), *ShaderInfo.RayAnyHitEntryPoint));
+		}
+		
+		uint32 NumFoundEntryPoints = 0;
+
+		for (uint32 FunctionIndex = 0; FunctionIndex < LibraryDesc.FunctionCount; ++FunctionIndex)
+		{
+			ID3D12FunctionReflection* FunctionReflection = LibraryReflection->GetFunctionByIndex(FunctionIndex);
+			
+			D3D12_FUNCTION_DESC FunctionDesc = {};
+			Result = FunctionReflection->GetDesc(&FunctionDesc);
+			if (!SUCCEEDED(Result))
+			{
+				UE_LOGF(LogShaders, Error, "Failed to get function reflection (ID3D12FunctionReflection::GetDesc returned 0x%x)", Result);
+				return false;
+			}
+			
+			for (const FString& MangledEntryPoint : MangledEntryPoints)
+			{
+				// Entry point parameters are currently not included in the partial mangling, therefore partial substring match is used here.
+				if (FCStringAnsi::Strstr(FunctionDesc.Name, TCHAR_TO_ANSI(*MangledEntryPoint)))
+				{
+					ProcessReflection<ID3D12FunctionReflection>(FunctionReflection,
+																FunctionDesc.BoundResources,
+																Input,
+																ShaderParameterParser,
+																Output,
+																CCHeaderWriter, 
+																OutputData,
+																ShaderInfo, 
+																ShaderVisibility);
+					NumFoundEntryPoints++;
+				}
+			}
+			ShaderInfo.NumInstructions = FunctionDesc.InstructionCount;
+		}
+
+		if (NumFoundEntryPoints != MangledEntryPoints.Num())
+		{
+			UE_LOGF(LogShaders, Error, "Failed to find required points in the shader library.");
+			return false;
+		}
 	}
 
 	return true;
@@ -518,28 +685,242 @@ static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflec
 
 struct FMetalShaderParameterParserPlatformConfiguration : public FShaderParameterParser::FPlatformConfiguration
 {
-	FMetalShaderParameterParserPlatformConfiguration()
+	FMetalShaderParameterParserPlatformConfiguration(const FShaderCompilerInput& Input)
 		: FShaderParameterParser::FPlatformConfiguration(TEXTVIEW("cbuffer"), EShaderParameterParserConfigurationFlags::UseStableConstantBuffer|EShaderParameterParserConfigurationFlags::SupportsBindless)
-	{
-	}
+		, bIsRayTracingShader(Input.IsRayTracingShader())
+		, HitGroupSystemIndexBufferName(FShaderParameterParser::kBindlessSRVPrefix + FString(TEXT("HitGroupSystemIndexBuffer")))
+		, HitGroupSystemVertexBufferName(FShaderParameterParser::kBindlessSRVPrefix + FString(TEXT("HitGroupSystemVertexBuffer")))
+	{}
 
 	virtual FString GenerateBindlessAccess(EBindlessConversionType BindlessType, FStringView FullTypeString, FStringView ArrayNameOverride, FStringView IndexString) const final
 	{
-		// GetSRVFromHeap(Type, Index) ResourceDescriptorHeap[Index]
-		// GetUAVFromHeap(Type, Index) ResourceDescriptorHeap[Index]
-		// GetSamplerFromHeap(Type, Index)  SamplerDescriptorHeap[Index]
-
 		const TCHAR* HeapString = BindlessType == EBindlessConversionType::Sampler ? TEXT("SamplerDescriptorHeap") : TEXT("ResourceDescriptorHeap");
 
+		if (bIsRayTracingShader)
+		{
+			if (BindlessType == EBindlessConversionType::SRV)
+			{
+				// Patch the HitGroupSystemIndexBuffer/HitGroupSystemVertexBuffer indices to use the ones contained in the shader record
+				if (IndexString == HitGroupSystemIndexBufferName)
+				{
+					IndexString = TEXTVIEW("MetalHitGroupSystemParameters.BindlessHitGroupSystemIndexBuffer");
+				}
+				else if (IndexString == HitGroupSystemVertexBufferName)
+				{
+					IndexString = TEXTVIEW("MetalHitGroupSystemParameters.BindlessHitGroupSystemVertexBuffer");
+				}
+			}
+
+			// Raytracing shaders need NonUniformResourceIndex because bindless index can be divergent in hit/miss/callable shaders
+			return FString::Printf(TEXT("%s[NonUniformResourceIndex(%.*s)]"),
+				HeapString,
+				IndexString.Len(), IndexString.GetData()
+			);
+		}
+		
 		return FString::Printf(TEXT("%s[%.*s]"),
 			HeapString,
 			IndexString.Len(), IndexString.GetData()
 		);
 	}
+	
+	bool bIsRayTracingShader = false;
+	const FString HitGroupSystemIndexBufferName;
+	const FString HitGroupSystemVertexBufferName;
+};
+
+extern bool ShouldStripIndividualMetalLib(const FShaderCompilerInput& InputCompilerEnvironment);
+
+void CompileToMetalLib(FMetalShaderBytecode& InMetalBytecode,
+					   IRShaderStage& ShaderStageOut,
+					   const FShaderCompilerInput& Input,
+					   FShaderCompilerOutput& Output,
+					   const char*& ReflectionJSON,
+					   bool bDumpDebugInfo,
+					   bool& bUsesDiscard,
+					   uint32& OutputSizeVS,
+					   uint32& MaxInputPrimitivesPerMeshThreadgroupGS,
+					   CrossCompiler::FHlslccHeaderWriter& CCHeaderWriter,
+					   auto CompileCallback)
+{
+	// Uncomment to enable IR validation.
+	//IRCompilerSetValidationFlags(CompilerInstance, IRCompilerValidationFlagAll);
+	
+	IRError* CompileError = nullptr;
+	IRObject* AirBytecode = CompileCallback(&CompileError);
+	ON_SCOPE_EXIT
+	{
+		if (AirBytecode)
+		{
+			IRObjectDestroy(AirBytecode);
+		}
+	};
+	
+	if (!AirBytecode || CompileError != nullptr)
+	{
+		Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to produce air bytecode for '%s' (%s)!"), *Input.EntryPointName, (CompileError ? ANSI_TO_TCHAR((const char*)IRErrorGetPayload(CompileError)) : TEXT("CompileError NULL")));
+		Output.bSucceeded = false;
+		
+		return;
+	}
+	ShaderStageOut = IRObjectGetMetalIRShaderStage(AirBytecode);
+	
+	// Reflect air
+	bool bNeedsAirReflection = (ShaderStageOut == IRShaderStageVertex || ShaderStageOut == IRShaderStageFragment || ShaderStageOut == IRShaderStageCompute
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+								|| ShaderStageOut == IRShaderStageGeometry
+#endif
+								);
+	
+	if (bNeedsAirReflection || bDumpDebugInfo)
+	{
+		IRShaderReflection* AirReflection = IRShaderReflectionCreate();
+		IRObjectGetReflection(AirBytecode, ShaderStageOut, AirReflection);
+		
+		if(bDumpDebugInfo)
+		{
+			ReflectionJSON = IRShaderReflectionCopyJSONString(AirReflection);
+			if(ReflectionJSON)
+			{
+				FString ReflectionString = ANSI_TO_TCHAR(ReflectionJSON);
+				DumpDebugShaderText(Input, ReflectionString, TEXT("reflection.json"));
+			}
+		}
+		
+		switch (ShaderStageOut)
+		{
+			case IRShaderStageVertex:
+			{
+				// Retrieve VS infos only if GS emulation is used (VS output size is useless otherwise).
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+				IRVersionedVSInfo Info;
+				bool bSuccessfulReflectionVS = IRShaderReflectionCopyVertexInfo(AirReflection, IRReflectionVersion_1_0, &Info);
+				check(bSuccessfulReflectionVS);
+				
+				OutputSizeVS = Info.info_1_0.vertex_output_size_in_bytes;
+				
+				IRShaderReflectionReleaseVertexInfo(&Info);
+#endif
+				
+				if(!ReflectionJSON)
+				{
+					// Serialize Reflection for vs (required to generate stage_in functions at PSO creation-time)
+					ReflectionJSON = IRShaderReflectionCopyJSONString(AirReflection);
+					checkSlow(ReflectionJSON);
+				}
+				break;
+			}
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+			case IRShaderStageGeometry:
+			{
+				IRVersionedGSInfo Info;
+				bool bSuccessfulReflectionGS = IRShaderReflectionCopyGeometryInfo(AirReflection, IRReflectionVersion_1_0, &Info);
+				check(bSuccessfulReflectionGS);
+				
+				MaxInputPrimitivesPerMeshThreadgroupGS = Info.info_1_0.max_input_primitives_per_mesh_threadgroup;
+				
+				IRShaderReflectionReleaseGeometryInfo(&Info);
+				break;
+			}
+#endif
+			case IRShaderStageFragment:
+			{
+				IRVersionedFSInfo Info;
+				bool bSuccessfulReflectionPS = IRShaderReflectionCopyFragmentInfo(AirReflection, IRReflectionVersion_1_0, &Info);
+				check(bSuccessfulReflectionPS);
+				
+				bUsesDiscard = Info.info_1_0.discards;
+				
+				IRShaderReflectionReleaseFragmentInfo(&Info);
+				break;
+			}	
+			case IRShaderStageCompute:
+			{
+				IRVersionedCSInfo Info;
+				bool bSuccessfulReflectionCS = IRShaderReflectionCopyComputeInfo(AirReflection, IRReflectionVersion_1_0, &Info);
+				check(bSuccessfulReflectionCS);
+				
+				CCHeaderWriter.WriteNumThreads(Info.info_1_0.tg_size[0], Info.info_1_0.tg_size[1], Info.info_1_0.tg_size[2]);
+				
+				IRShaderReflectionReleaseComputeInfo(&Info);
+				break;
+			}
+			default:
+				break;
+		}
+		IRShaderReflectionDestroy(AirReflection);
+	}
+	
+	// Retrieve the generated .metallib
+	IRMetalLibBinary* GeneratedMetalLib = IRMetalLibBinaryCreate();
+	ON_SCOPE_EXIT
+	{
+		IRMetalLibBinaryDestroy(GeneratedMetalLib);
+	};
+	if (!IRObjectGetMetalLibBinary(AirBytecode, ShaderStageOut, GeneratedMetalLib))
+	{
+		Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to produce a metallib for '%s'!"), *Input.EntryPointName);
+		Output.bSucceeded = false;
+		
+		return;
+	}
+	
+	size_t MetalLibSize = IRMetalLibGetBytecodeSize(GeneratedMetalLib);
+	InMetalBytecode.OutputFile.SetNum(MetalLibSize);
+	size_t OutMetalLibSize = IRMetalLibGetBytecode(GeneratedMetalLib, reinterpret_cast<uint8_t*>(InMetalBytecode.OutputFile.GetData()));
+	
+	const bool bUseNativeShaderLibrary = Input.Environment.CompilerFlags.Contains(CFLAG_Archive);
+	if (bUseNativeShaderLibrary)
+	{
+		// Copy the AIR (needed for native shader library)
+		InMetalBytecode.ObjectFile = InMetalBytecode.OutputFile;
+	}
+	else if (ShouldStripIndividualMetalLib(Input))
+	{
+		// For non-native shader library we need to strip the metallib now
+		// First serialize the metallib to disk and then strip it
+		const FString& TempDir = FMetalCompilerToolchain::Get()->GetLocalTempDir();
+		const FString MetalLibFilePath = FPaths::CreateTempFilename(*TempDir, TEXT("MSCLibrary-"), *FMetalCompilerToolchain::MetalLibraryExtension);
+		
+		ON_SCOPE_EXIT
+		{
+			// Clean up the .metallib file
+			IFileManager::Get().Delete(*MetalLibFilePath);
+		};
+		
+		// Serialize it back to the OutputFile
+		if (!FFileHelper::SaveArrayToFile(InMetalBytecode.OutputFile, *MetalLibFilePath))
+		{
+			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to write a metallib '%s'!"), *MetalLibFilePath);
+			Output.bSucceeded = false;
+
+			return;
+		}
+		
+		if (!FMetalCompilerToolchain::Get()->StripMetalLib(AppleSDKMac, MetalLibFilePath, MetalLibFilePath, false))
+		{
+			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to strip a metallib '%s'!"), *MetalLibFilePath);
+			Output.bSucceeded = false;
+
+			return;
+		}
+		
+		// Serialize it back to the OutputFile
+		if (!FFileHelper::LoadFileToArray(InMetalBytecode.OutputFile, *MetalLibFilePath))
+		{
+			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to read a metallib '%s'!"), *MetalLibFilePath);
+			Output.bSucceeded = false;
+
+			return;
+		}
+	}
+	
+	Output.bSucceeded = true;
 };
 
 void FMetalCompileShaderMSC::DoCompileMetalShader(
 	const FShaderCompilerInput& Input,
+	const FShaderParameterParser& InShaderParameterParser, // todo: why isn't this one used?
 	FShaderCompilerOutput& Output,
 	const FString& InPreprocessedShader,
 	uint32 VersionEnum,
@@ -548,7 +929,8 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 	EShaderFrequency Frequency,
 	bool bDumpDebugInfo,
 	const FString& Standard,
-	const FString& MinOSVersion)
+	const FString& MinOSVersion,
+	FMetalBindlessShaderInfo& ShaderInfo)
 {
 	int32 IABTier = VersionEnum >= 4 ? Input.Environment.GetCompileArgument(TEXT("METAL_INDIRECT_ARGUMENT_BUFFERS"), 0) : 0;
 
@@ -567,10 +949,6 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 	
 	FMetalShaderOutputMetaData OutputData;
 	
-	uint32 CRCLen = 0;
-	uint32 CRC = 0;
-	uint32 SourceLen = 0;
-	
 	struct FMetalResourceTableEntry : FUniformResourceEntry
 	{
 		FString Name;
@@ -582,15 +960,20 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 
 	FString PreprocessedShader = InPreprocessedShader;
 	
-	uint32 NumCBVs = 0;
 	const char* ReflectionJSON = nullptr;
 	bool bUsesDiscard = false;
 	uint32 OutputSizeVS = 0;
 	uint32 MaxInputPrimitivesPerMeshThreadgroupGS = 0;
 	
-	FMetalShaderBytecode MetalBytecode;
-
 #if PLATFORM_MAC || PLATFORM_WINDOWS
+	FMetalShaderParameterParserPlatformConfiguration PlatformConfiguration(Input);
+	FShaderParameterParser ShaderParameterParser(PlatformConfiguration);
+	if (!ShaderParameterParser.ParseAndModify(Input, Output.Errors, PreprocessedShader))
+	{
+		// The FShaderParameterParser will add any relevant errors.
+		return;
+	}
+
 	{
 		std::string EntryPointNameAnsi(TCHAR_TO_UTF8(*Input.EntryPointName));
 
@@ -598,17 +981,19 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 
 		// Initialize compilation options for ShaderConductor
 		CrossCompiler::FShaderConductorOptions Options(Input.Environment.CompilerFlags);
-
-		Options.TargetEnvironment = CrossCompiler::FShaderConductorOptions::ETargetEnvironment::Vulkan_1_2;
-
 		Options.bEnable16bitTypes = true;
-
-		FMetalShaderParameterParserPlatformConfiguration PlatformConfiguration;
-		FShaderParameterParser ShaderParameterParser(PlatformConfiguration);
-		if (!ShaderParameterParser.ParseAndModify(Input, Output.Errors, PreprocessedShader))
+		// Make sure int64 atomics and dynamic heap indexing are available.
+		Options.ShaderModel = {6, 6};
+		
+		if (Input.Environment.CompilerFlags.Contains(CFLAG_HLSL2021))
 		{
-			// The FShaderParameterParser will add any relevant errors.
-			return;
+			Options.HlslVersion = 2021;
+		}
+		
+		
+		if (Frequency == SF_Pixel)
+		{
+			ShaderInfo.bUsesDualSourceBlending = (PreprocessedShader.Find(TEXT("[[vk::location(0), vk::index(")) != INDEX_NONE);
 		}
 		
 		TArray<FString> ExtraArgs;
@@ -618,6 +1003,11 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 			ExtraArgs.Add(TEXT("-Zi"));
 			ExtraArgs.Add(TEXT("-Qembed_debug"));
 			ExtraArgs.Add(TEXT("--ignore-line-directives"));
+		}
+		else if (Input.IsRayTracingShader()) // This is required for RT shaders pending a discussion with Apple
+		{
+			ExtraArgs.Add(TEXT("-Zi"));
+			ExtraArgs.Add(TEXT("-Qembed_debug"));
 		}
 		
 		if (Input.Environment.CompilerFlags.Contains(CFLAG_Debug) || Input.Environment.CompilerFlags.Contains(CFLAG_SkipOptimizationsDXC))
@@ -632,6 +1022,22 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		else
 		{
 			ExtraArgs.Add(TEXT("-O3"));
+		}
+		
+		const uint32 AutoBindingSpace = GetAutoBindingSpace(Input.Target.GetFrequency());
+		{
+			ExtraArgs.Add(TEXT("-auto-binding-space"));
+			ExtraArgs.Add(FString::Printf(TEXT("%d"), AutoBindingSpace));
+		}
+		
+		if (Input.Environment.CompilerFlags.Contains(CFLAG_PreferFlowControl))
+		{
+			ExtraArgs.Add(TEXT("-Gfp"));
+		}
+		
+		if (Input.Environment.CompilerFlags.Contains(CFLAG_AvoidFlowControl))
+		{
+			ExtraArgs.Add(TEXT("-Gfa"));
 		}
 		
 		// Load shader source into compiler context
@@ -663,20 +1069,18 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		FString RTString;
 		uint32 IABOffsetIndex = 0;
 		uint64 BufferIndices = 0xffffffffffffffff;
-		// Make sure int64 atomics and dynamic heap indexing are available.
-		Options.ShaderModel = {6, 6};
 		
 		// Compile HLSL source to DXIL binary
 		TArray<uint32> DxilData;
 		
 		if (!CompilerContext.CompileHlslToDxil(Options, DxilData))
 		{
-			UE_LOG(LogShaders, Error, TEXT("Failed to produce DXIL bytecode for '%s' '%s'!"), *Input.EntryPointName, *Input.DumpDebugInfoPath);
+			UE_LOGF(LogShaders, Error, "Failed to produce DXIL bytecode for '%ls' '%ls'!", *Input.EntryPointName, *Input.DumpDebugInfoPath);
 			CompilerContext.FlushErrors(Output.Errors);
 			
 			for (const FShaderCompilerError& Error : Output.Errors)
 			{
-				UE_LOG(LogShaders, Error, TEXT("%s"), *Error.GetErrorStringWithLineMarker());
+				UE_LOGF(LogShaders, Error, "%ls", *Error.GetErrorStringWithLineMarker());
 			}
 			
 			Output.bSucceeded = false;
@@ -693,63 +1097,146 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 				Output.ShaderStatistics.Add(MoveTemp(ShaderCodeReflection));
 			}
 		}
-
+		
 		if (bDumpDebugInfo)
 		{
 			DumpDebugShaderBinary(Input, DxilData.GetData(), DxilData.Num() * sizeof(uint32), TEXT("dxil"));
 		}
 		
 		ANSICHAR MainCRC[25];
-		CRCLen = DxilData.Num() * sizeof( uint32_t );
-		CRC = FCrc::MemCrc_DEPRECATED(DxilData.GetData(), CRCLen);
-		FCStringAnsi::Snprintf(MainCRC, 25, "Main_%0.8x_%0.8x", CRCLen, CRC);
+		ShaderInfo.CRCLen = DxilData.Num() * sizeof( uint32_t );
+		ShaderInfo.CRC = FCrc::MemCrc_DEPRECATED(DxilData.GetData(), ShaderInfo.CRCLen);
+		FCStringAnsi::Snprintf(MainCRC, 25, "Main_%0.8x_%0.8x", ShaderInfo.CRCLen, ShaderInfo.CRC);
 		
-		// Build shader metadata and root signature parameters
-		bool bSuccessfulReflection = ReflectDXILAndBuildDescriptorRanges(DxilData, Input, Output, CCHeaderWriter, OutputData, NumCBVs, Output.NumInstructions);
-		check(bSuccessfulReflection);
-		
-		// Build root parameters
 		const IRShaderVisibility ShaderVisibility = ShaderFrequencyToVisibility(Frequency);
 		
-		// Bind CBVs as root parameters (this way, we avoid creating a descriptor table and an extra indirection at runtime).
-		TArray<IRRootParameter1> RootParams;
-		for (uint32 i = 0; i < NumCBVs; i++)
+		// Build shader metadata and root signature parameters
+		bool bSuccessfulReflection = ReflectDXILAndBuildDescriptorRanges(DxilData,
+																		 Input,
+																		 ShaderParameterParser,
+																		 Output,
+																		 CCHeaderWriter,
+																		 OutputData,
+																		 ShaderInfo,
+																		 ShaderVisibility);
+		check(bSuccessfulReflection);
+		
+		Output.NumInstructions = ShaderInfo.NumInstructions;
+		
+		// Build root parameters
+		
+		if (Input.IsRayTracingShader())
 		{
-			IRRootParameter1 RootParam;
-			RootParam.ParameterType = IRRootParameterTypeCBV;
-			RootParam.ShaderVisibility = ShaderVisibility;
-			RootParam.Descriptor.ShaderRegister = i;
-			RootParam.Descriptor.RegisterSpace = 0;
-			RootParam.Descriptor.Flags = IRRootDescriptorFlagDataStaticWhileSetAtExecute;
-			
-			RootParams.Add(RootParam);
+			if (Input.Target.Frequency != SF_RayGen)
+			{
+				AppendRayTracingSystemParams(ShaderInfo.LocalRootParams);
+			}
 		}
+		
+		// Append permutation CRC to the entrypoint name to guarantee its uniqueness (and avoid potential collision when we create metallibs later).
+		if (Input.IsRayTracingShader())
+		{
+			if (!ShaderInfo.RayEntryPoint.IsEmpty())
+			{
+				ShaderInfo.UniqueEntryPointName = ShaderInfo.RayEntryPoint;
+				ShaderInfo.UniqueEntryPointName += FString::Printf(TEXT("_%0.8x_%0.8x"), ShaderInfo.CRCLen, ShaderInfo.CRC);
+			}
+			
+			if (!ShaderInfo.RayAnyHitEntryPoint.IsEmpty())
+			{
+				ShaderInfo.UniqueRayAnyHitEntryPoint = ShaderInfo.RayAnyHitEntryPoint;
+				ShaderInfo.UniqueRayAnyHitEntryPoint += FString::Printf(TEXT("_%0.8x_%0.8x"), ShaderInfo.CRCLen, ShaderInfo.CRC);
+			}
+			
+			if (!ShaderInfo.RayIntersectionEntryPoint.IsEmpty())
+			{
+				ShaderInfo.UniqueRayIntersectionEntryPoint = ShaderInfo.RayIntersectionEntryPoint;
+				ShaderInfo.UniqueRayIntersectionEntryPoint += FString::Printf(TEXT("_%0.8x_%0.8x"), ShaderInfo.CRCLen, ShaderInfo.CRC);
+			}
+		}
+		else
+		{
+			ShaderInfo.UniqueEntryPointName = MainCRC;
+		}
+		
+		// If we are using Shader Binding Layouts, then add to the root signature when linking
+		TArray<IRRootParameter1> LinkingRootParams;
+		
+		if (Input.IsRayTracingShader())
+		{
+			for(uint32_t RegisterIdx = 0; RegisterIdx < FRHIShaderBindingLayout::MaxUniformBufferEntries; RegisterIdx++)
+			{
+				IRRootParameter1 RootParam;
+				RootParam.ParameterType = IRRootParameterTypeCBV;
+				RootParam.ShaderVisibility = IRShaderVisibility::IRShaderVisibilityAll;
+				RootParam.Descriptor.ShaderRegister = RegisterIdx;
+				RootParam.Descriptor.RegisterSpace = UE_HLSL_SPACE_STATIC_SHADER_BINDINGS;
+				RootParam.Descriptor.Flags = IRRootDescriptorFlagDataStaticWhileSetAtExecute;
+				
+				LinkingRootParams.Add(RootParam);
+			}
+		}
+		
+		LinkingRootParams.Append(ShaderInfo.GlobalRootParams);
 		
 		// Create the root signature for air generation.
 		IRVersionedRootSignatureDescriptor RootSignatureDesc;
 		RootSignatureDesc.version = IRRootSignatureVersion_1_1;
 		RootSignatureDesc.desc_1_1.Flags = IRRootSignatureFlagNone;
-		RootSignatureDesc.desc_1_1.pStaticSamplers = nullptr;
-		RootSignatureDesc.desc_1_1.NumStaticSamplers = 0;
-		RootSignatureDesc.desc_1_1.pParameters = RootParams.GetData();
-		RootSignatureDesc.desc_1_1.NumParameters = RootParams.Num();
+		RootSignatureDesc.desc_1_1.pStaticSamplers = StaticSamplerDescs;
+		RootSignatureDesc.desc_1_1.NumStaticSamplers = UE_ARRAY_COUNT(StaticSamplerDescs);
+		RootSignatureDesc.desc_1_1.pParameters = LinkingRootParams.GetData();
+		RootSignatureDesc.desc_1_1.NumParameters = LinkingRootParams.Num();
 		
 		IRError* RootSignatureCreationError = nullptr;
 		IRRootSignature* RootSignature = IRRootSignatureCreateFromDescriptor(&RootSignatureDesc, &RootSignatureCreationError);
 		if (RootSignature == nullptr || RootSignatureCreationError != nullptr)
 		{
-			FShaderCompilerError Error(FString::Printf(TEXT("Error: MetalShaderConverter failed to create a root signature for '%s' (%s)!"), *Input.EntryPointName, ANSI_TO_TCHAR((const char *)IRErrorGetPayload(RootSignatureCreationError))));
-			Output.Errors.Add(Error);
+			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to create a root signature for '%s' (%s)!"), *Input.EntryPointName, ANSI_TO_TCHAR((const char*)IRErrorGetPayload(RootSignatureCreationError)));
 			Output.bSucceeded = false;
 			
 			return;
+		}
+		
+		IRRootSignature* LocalRootSignature = nullptr;
+		if (Input.IsRayTracingShader())
+		{
+			Algo::Sort(ShaderInfo.UnsortedLocalRootParams, [](const IRRootParameter1& LHS, const IRRootParameter1& RHS) 
+			{
+				check(LHS.ParameterType == IRRootParameterTypeCBV && RHS.ParameterType == IRRootParameterTypeCBV);
+				return LHS.Descriptor.ShaderRegister < RHS.Descriptor.ShaderRegister;
+			});
+			
+			for (IRRootParameter1& RootParam : ShaderInfo.UnsortedLocalRootParams)
+			{
+				ShaderInfo.LocalRootParams.Add(RootParam);
+			}
+			
+			// Create the root signature for air generation.
+			IRVersionedRootSignatureDescriptor LocalRootSignatureDesc;
+			LocalRootSignatureDesc.version = IRRootSignatureVersion_1_1;
+			LocalRootSignatureDesc.desc_1_1.Flags = IRRootSignatureFlagLocalRootSignature;
+			LocalRootSignatureDesc.desc_1_1.pStaticSamplers = StaticSamplerDescs;
+			LocalRootSignatureDesc.desc_1_1.NumStaticSamplers = UE_ARRAY_COUNT(StaticSamplerDescs);
+			LocalRootSignatureDesc.desc_1_1.pParameters = ShaderInfo.LocalRootParams.GetData();
+			LocalRootSignatureDesc.desc_1_1.NumParameters = ShaderInfo.LocalRootParams.Num();
+			
+			IRError* LocalRootSignatureCreationError = nullptr;
+			LocalRootSignature = IRRootSignatureCreateFromDescriptor(&LocalRootSignatureDesc, &LocalRootSignatureCreationError);
+			if (LocalRootSignature == nullptr || LocalRootSignatureCreationError != nullptr)
+			{
+				FShaderCompilerError Error(FString::Printf(TEXT("Error: MetalShaderConverter failed to create a local root signature for '%s' (error code: %s)!"), *Input.EntryPointName, ANSI_TO_TCHAR((const char *)IRErrorGetPayload(LocalRootSignatureCreationError))));
+				Output.Errors.Add(Error);
+				Output.bSucceeded = false;
+				
+				return;
+			}
 		}
 		
 		// Convert DXIL to air
 		IRObject* DXILBytecode = IRObjectCreateFromDXIL(reinterpret_cast<const uint8_t*>(DxilData.GetData()), DxilData.Num() * sizeof(uint32), IRBytecodeOwnershipCopy);
 		
 		IRCompiler* CompilerInstance = IRCompilerCreate();
-		IRCompilerSetEntryPointName(CompilerInstance, MainCRC);
 		IRCompilerSetGlobalRootSignature(CompilerInstance, RootSignature);
 		IRCompilerSetStageInGenerationMode(CompilerInstance, IRStageInCodeGenerationModeUseSeparateStageInFunction);
 		IRCompilerSetCompatibilityFlags(CompilerInstance, (IRCompatibilityFlags)(IRCompatibilityFlagBoundsCheck | IRCompatibilityFlagPositionInvariance | IRCompatibilityFlagSampleNanToZero | IRCompatibilityFlagTexWriteRoundingRTZ));
@@ -759,141 +1246,106 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 		IRCompilerEnableGeometryAndTessellationEmulation(CompilerInstance, Input.Environment.CompilerFlags.Contains(CFLAG_VertexToGeometryShader));
 #endif
-		 
-		// TODO: Is there a flag we could check to avoid this string lookup?
-		bool bUsesDualSourceBlending = (SourceData.Find("vk::location") != INDEX_NONE);
-		if (bUsesDualSourceBlending)
+		
+		if (LocalRootSignature != nullptr)
+		{
+			IRCompilerSetLocalRootSignature(CompilerInstance, LocalRootSignature);
+			IRCompilerSetValidationFlags(CompilerInstance, IRCompilerValidationFlagNone);
+		}
+		
+		IRRayTracingPipelineConfiguration* PipelineConfig = nullptr;
+		
+		if (Input.IsRayTracingShader())
+		{	
+			PipelineConfig = IRRayTracingPipelineConfigurationCreate();
+			
+			IRRayTracingPipelineConfigurationSetPipelineFlags(PipelineConfig, IRRaytracingPipelineFlagNone);
+			IRRayTracingPipelineConfigurationSetIntrinsicMasks(PipelineConfig, IRIntrinsicMaskClosestHitAll, IRIntrinsicMaskMissShaderAll, IRIntrinsicMaskAnyHitShaderAll, IRIntrinsicMaskCallableShaderAll);
+			IRRayTracingPipelineConfigurationSetMaxRecursiveDepth(PipelineConfig, RAY_TRACING_MAX_ALLOWED_RECURSION_DEPTH);
+			IRRayTracingPipelineConfigurationSetRayGenerationCompilationMode(PipelineConfig, IRRayGenerationCompilationVisibleFunction);
+			IRRayTracingPipelineConfigurationSetIntersectionFunctionCompilationMode(PipelineConfig, IRIntersectionFunctionCompilationVisibleFunction);
+			IRRayTracingPipelineConfigurationSetMaxAttributeSizeInBytes(PipelineConfig, RAY_TRACING_MAX_ALLOWED_ATTRIBUTE_SIZE);
+			
+			IRCompilerSetRayTracingPipelineConfiguration(CompilerInstance, PipelineConfig);
+			
+			IRCompilerSetHitgroupType(CompilerInstance, ShaderInfo.bIsProcedural ? IRHitGroupTypeProceduralPrimitive : IRHitGroupTypeTriangles);
+		}
+		
+		if (ShaderInfo.bUsesDualSourceBlending)
 		{
 			IRCompilerSetDualSourceBlendingConfiguration(CompilerInstance, IRDualSourceBlendingConfigurationForceEnabled);
 		}
-		
-		// Uncomment to enable IR validation.
-		//IRCompilerSetValidationFlags(CompilerInstance, IRCompilerValidationFlagAll);
-		
-		IRError* CompileError = nullptr;
-		IRObject* AirBytecode = IRCompilerAllocCompileAndLink(CompilerInstance, nullptr, DXILBytecode, &CompileError);
-		if (!AirBytecode || CompileError != nullptr)
+
+		CompileToMetalLib(ShaderInfo.MetalBytecode, ShaderInfo.DefaultBytecodeShaderStage, Input, Output, ReflectionJSON,
+						  bDumpDebugInfo, bUsesDiscard, OutputSizeVS, MaxInputPrimitivesPerMeshThreadgroupGS, CCHeaderWriter, [&](IRError **CompileError) 
 		{
-			FShaderCompilerError Error(FString::Printf(TEXT("Error: MetalShaderConverter failed to produce air bytecode for '%s' (%s)!"), *Input.EntryPointName, ANSI_TO_TCHAR((const char *)IRErrorGetPayload(CompileError))));
-			Output.Errors.Add(Error);
-			Output.bSucceeded = false;
-			
+			IRCompilerSetEntryPointName(CompilerInstance, TCHAR_TO_ANSI(*ShaderInfo.UniqueEntryPointName));
+			return IRCompilerAllocCompileAndLink(CompilerInstance, (Input.IsRayTracingShader() && !ShaderInfo.RayEntryPoint.IsEmpty()) ? TCHAR_TO_ANSI(*ShaderInfo.RayEntryPoint) : TCHAR_TO_ANSI(*Input.EntryPointName), DXILBytecode, CompileError);
+		});
+		
+		if (!Output.bSucceeded)
+		{
+			if(PipelineConfig)
+			{
+				IRRayTracingPipelineConfigurationDestroy(PipelineConfig);
+			}
+			IRObjectDestroy(DXILBytecode);
+			IRCompilerDestroy(CompilerInstance);
 			return;
 		}
-		const IRShaderStage ShaderStage = ShaderFrequencyToStage(Frequency);
 		
-		// Reflect air
-		bool bNeedsAirReflection = (ShaderStage == IRShaderStageVertex || ShaderStage == IRShaderStageFragment || ShaderStage == IRShaderStageCompute
-#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-									|| ShaderStage == IRShaderStageGeometry
-#endif
-		);
-		
-		if (bNeedsAirReflection)
+		const bool bHasExtendedEntryPoint = (!ShaderInfo.RayAnyHitEntryPoint.IsEmpty() || !ShaderInfo.RayIntersectionEntryPoint.IsEmpty());
+		if (bHasExtendedEntryPoint)
 		{
-			IRShaderReflection* AirReflection = IRShaderReflectionCreate();
-			IRObjectGetReflection(AirBytecode, ShaderStage, AirReflection);
-			
-			if(bDumpDebugInfo)
+			check(Frequency == EShaderFrequency::SF_RayHitGroup);
+
+			CompileToMetalLib(ShaderInfo.MetalBytecodeExtended, ShaderInfo.ExtendedBytecodeShaderStage, Input, Output, ReflectionJSON,
+							  bDumpDebugInfo, bUsesDiscard, OutputSizeVS, MaxInputPrimitivesPerMeshThreadgroupGS, CCHeaderWriter, [&](IRError **CompileError) 
 			{
-				ReflectionJSON = IRShaderReflectionCopyJSONString(AirReflection);
-				FString ReflectionString = ANSI_TO_TCHAR(ReflectionJSON);
-				DumpDebugShaderText(Input, ReflectionString, TEXT("reflection.json"));
-				checkSlow(ReflectionJSON);
-			}
-			
-			switch (ShaderStage)
-			{
-				case IRShaderStageVertex:
+				if (!ShaderInfo.RayAnyHitEntryPoint.IsEmpty() && !ShaderInfo.RayIntersectionEntryPoint.IsEmpty())
 				{
-					// Retrieve VS infos only if GS emulation is used (VS output size is useless otherwise).
-#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-					IRVersionedVSInfo Info;
-					bool bSuccessfulReflectionVS = IRShaderReflectionCopyVertexInfo(AirReflection, IRReflectionVersion_1_0, &Info);
-					check(bSuccessfulReflectionVS);
-					
-					OutputSizeVS = Info.info_1_0.vertex_output_size_in_bytes;
-					
-					IRShaderReflectionReleaseVertexInfo(&Info);
-#endif
-					
-					if(!ReflectionJSON)
-					{
-						// Serialize Reflection for vs (required to generate stage_in functions at PSO creation-time)
-						ReflectionJSON = IRShaderReflectionCopyJSONString(AirReflection);
-						checkSlow(ReflectionJSON);
-					}
-					break;
+					check(ShaderInfo.bIsProcedural);
+					IRCompilerSetEntryPointName(CompilerInstance, TCHAR_TO_ANSI(*ShaderInfo.UniqueRayAnyHitEntryPoint));
+					return IRCompilerAllocCombineCompileAndLink(CompilerInstance,
+																TCHAR_TO_ANSI(*ShaderInfo.RayIntersectionEntryPoint), DXILBytecode, 
+																TCHAR_TO_ANSI(*ShaderInfo.RayAnyHitEntryPoint), DXILBytecode,
+																CompileError);
 				}
-#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-				case IRShaderStageGeometry:
-					{
-						IRVersionedGSInfo Info;
-						bool bSuccessfulReflectionGS = IRShaderReflectionCopyGeometryInfo(AirReflection, IRReflectionVersion_1_0, &Info);
-						check(bSuccessfulReflectionGS);
-						
-						MaxInputPrimitivesPerMeshThreadgroupGS = Info.info_1_0.max_input_primitives_per_mesh_threadgroup;
-						
-						IRShaderReflectionReleaseGeometryInfo(&Info);
-					}
-					break;
-#endif
-				case IRShaderStageFragment:
-					{
-						IRVersionedFSInfo Info;
-						bool bSuccessfulReflectionPS = IRShaderReflectionCopyFragmentInfo(AirReflection, IRReflectionVersion_1_0, &Info);
-						check(bSuccessfulReflectionPS);
-						
-						bUsesDiscard = Info.info_1_0.discards;
-						
-						IRShaderReflectionReleaseFragmentInfo(&Info);
-					}
-					break;
-					
-				case IRShaderStageCompute:
-					{
-						IRVersionedCSInfo Info;
-						bool bSuccessfulReflectionCS = IRShaderReflectionCopyComputeInfo(AirReflection, IRReflectionVersion_1_0, &Info);
-						check(bSuccessfulReflectionCS);
-						
-						CCHeaderWriter.WriteNumThreads(Info.info_1_0.tg_size[0], Info.info_1_0.tg_size[1], Info.info_1_0.tg_size[2]);
-						
-						IRShaderReflectionReleaseComputeInfo(&Info);
-					}
-					break;
-				default:
-					break;
+				else if (!ShaderInfo.RayAnyHitEntryPoint.IsEmpty())
+				{
+					IRCompilerSetEntryPointName(CompilerInstance, TCHAR_TO_ANSI(*ShaderInfo.UniqueRayAnyHitEntryPoint));
+					return IRCompilerAllocCompileAndLink(CompilerInstance, TCHAR_TO_ANSI(*ShaderInfo.RayAnyHitEntryPoint), DXILBytecode, CompileError);
+				}
+				else
+				{
+					IRCompilerSetEntryPointName(CompilerInstance, TCHAR_TO_ANSI(*ShaderInfo.UniqueRayIntersectionEntryPoint));
+					return IRCompilerAllocCompileAndLink(CompilerInstance, TCHAR_TO_ANSI(*ShaderInfo.RayIntersectionEntryPoint), DXILBytecode, CompileError);
+				}
+			});
+
+			if (!Output.bSucceeded)
+			{
+				if(PipelineConfig)
+				{
+					IRRayTracingPipelineConfigurationDestroy(PipelineConfig);
+				}
+				
+				IRRootSignatureDestroy(RootSignature);
+				IRObjectDestroy(DXILBytecode);
+				IRCompilerDestroy(CompilerInstance);
+				return;
 			}
-			IRShaderReflectionDestroy(AirReflection);
 		}
-		
-		// Retrieve the generated .metallib
-		IRMetalLibBinary* GeneratedMetalLib = IRMetalLibBinaryCreate();
-		if (!IRObjectGetMetalLibBinary(AirBytecode, ShaderStage, GeneratedMetalLib))
+		Output.bSucceeded = true;
+	
+		if(PipelineConfig)
 		{
-			FShaderCompilerError Error(FString::Printf(TEXT("Error: MetalShaderConverter failed to produce a metallib for '%s'!"), *Input.EntryPointName));
-			Output.Errors.Add(Error);
-			Output.bSucceeded = false;
-			
-			return;
+			IRRayTracingPipelineConfigurationDestroy(PipelineConfig);
 		}
 		
-		size_t MetalLibSize = IRMetalLibGetBytecodeSize(GeneratedMetalLib);
-		
-		MetalBytecode.OutputFile.Reserve(MetalLibSize);
-		MetalBytecode.OutputFile.SetNum(MetalLibSize);
-		
-		size_t OutMetalLibSize = IRMetalLibGetBytecode(GeneratedMetalLib, reinterpret_cast<uint8_t*>(MetalBytecode.OutputFile.GetData()));
-		//checkSlow(OutMetalLibSize != MetalLibSize);
-		
-		MetalBytecode.ObjectFile.SetNum(MetalLibSize);
-		
-		// Copy the AIR (needed for serialization below)
-		MetalBytecode.ObjectFile = MetalBytecode.OutputFile;
+		IRRootSignatureDestroy(LocalRootSignature);
 		IRRootSignatureDestroy(RootSignature);
 		
-		IRMetalLibBinaryDestroy(GeneratedMetalLib);
-		IRObjectDestroy(AirBytecode);
 		IRObjectDestroy(DXILBytecode);
 		IRCompilerDestroy(CompilerInstance);
 		
@@ -914,7 +1366,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		
 		if (bDumpDebugInfo)
 		{
-			DumpDebugShaderBinary(Input, MetalBytecode.ObjectFile.GetData(), MetalBytecode.ObjectFile.Num() * sizeof(uint8), TEXT("air"));
+			DumpDebugShaderBinary(Input, ShaderInfo.MetalBytecode.ObjectFile.GetData(), ShaderInfo.MetalBytecode.ObjectFile.Num() * sizeof(uint8), TEXT("air"));
 		}
 	}
 #endif
@@ -923,7 +1375,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 	const std::string ClangOptNoneString = "[[clang::optnone]]";
 	for (size_t Begin = 0, End = 0; (Begin = MetalSource.find(ClangOptNoneString, End)) != std::string::npos; End = Begin)
 	{
-		MetalSource.replace(Begin, ClangOptNoneString.length(), " ");
+		MetalSource.replace(Begin, ClangOptNoneString.length(), " ");  
 	}
 	
 	if (bDumpDebugInfo && !MetalSource.empty())
@@ -932,10 +1384,30 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 	}
 
 	Output.Target = Input.Target;
-	BuildMetalShaderOutput(Output, Input, MetalSource.c_str(), MetalSource.length(), CRCLen, CRC, VersionEnum, *Standard, *MinOSVersion, Output.Errors, OutputData.TypedBuffers, OutputData.InvariantBuffers, OutputData.TypedUAVs, OutputData.ConstantBuffers, bAllowFastIntrinsics
-		, NumCBVs, OutputSizeVS, MaxInputPrimitivesPerMeshThreadgroupGS, bUsesDiscard, ReflectionJSON, MetalBytecode
-	);
+	
+	BuildMetalShaderOutput(Output,
+		Input,
+		ShaderParameterParser,
+		MetalSource.c_str(),
+		MetalSource.length(),
+		ShaderInfo.CRCLen,
+		ShaderInfo.CRC,
+		VersionEnum,
+		*Standard,
+		*MinOSVersion,
+		Output.Errors,
+		OutputData.TypedBuffers,
+		OutputData.InvariantBuffers,
+		OutputData.TypedUAVs,
+		OutputData.ConstantBuffers,
+		bAllowFastIntrinsics,
+		ShaderInfo.NumCBVs,
+		OutputSizeVS,
+		MaxInputPrimitivesPerMeshThreadgroupGS,
+		bUsesDiscard,
+		ReflectionJSON,
+		{},
+		&ShaderInfo);
 }
 
 #endif // PLATFORM_MAC || PLATFORM_WINDOWS
-#endif // UE_METAL_USE_METAL_SHADER_CONVERTER

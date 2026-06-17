@@ -10,7 +10,6 @@
 #include "TraitInterfaces/IGarbageCollection.h"
 #include "TraitInterfaces/IHierarchy.h"
 #include "TraitInterfaces/IUpdate.h"
-#include "TraitInterfaces/IAttributeProvider.h"
 #include "TraitInterfaces/IInertializerBlend.h"
 #include "TraitInterfaces/ITimeline.h"
 #include "TraitInterfaces/ISmoothBlend.h"
@@ -75,7 +74,7 @@ struct FAnimNextBlendStackRequesterTraitSharedData : public FAnimNextTraitShared
 
 	/** Asset to use as a sub-graph */
 	UPROPERTY(EditAnywhere, Category = "Default")
-	TObjectPtr<const UObject> Object;
+	TObjectPtr<UObject> Object;
 
 	/** Blend time to use when sub-graph pin input changes */
 	UPROPERTY(EditAnywhere, Category = "Default")
@@ -102,7 +101,7 @@ namespace UE::UAF
 	 * 
 	 * Used as base trait in state machine-like setups where state machine is the additive trait that pushes graphs and blend settings to the blend stack.
 	 */
-	struct FBlendStackCoreTrait : FBaseTrait, IUpdate, IUpdateTraversal, IHierarchy, IDiscreteBlend, ISmoothBlend, IInertializerBlend, IAttributeProvider, ITimeline, IGarbageCollection, IBlendStack, ISmoothBlendPerBone
+	struct FBlendStackCoreTrait : FBaseTrait, IUpdate, IUpdateTraversal, IHierarchy, IDiscreteBlend, ISmoothBlend, IInertializerBlend, ITimeline, IGarbageCollection, IBlendStack, ISmoothBlendPerBone
 	{
 		DECLARE_ANIM_TRAIT(FBlendStackCoreTrait, FBaseTrait)
 
@@ -119,10 +118,6 @@ namespace UE::UAF
 
 			// The graph instance
 			TSharedPtr<FAnimNextGraphInstance> Instance;
-
-			// Our child handle
-			// Weak handle to the graph instance's root
-			FTraitPtr ChildPtr;
 
 			// The length of time this subgraph has been alive
 			float Lifetime;
@@ -147,6 +142,16 @@ namespace UE::UAF
 				}
 				return FWeakTraitPtr();
 			}
+
+			void SetChildPtr(FWeakTraitPtr InChildPtr)
+			{
+				ChildPtr = InChildPtr;
+			}
+
+		private:
+			// Our child handle
+			// Weak handle to the graph instance's root
+			FTraitPtr ChildPtr;
 		};
 
 		struct FInstanceData : FTrait::FInstanceData
@@ -157,9 +162,6 @@ namespace UE::UAF
 			// The index of the currently active graph
 			// All other graphs are blending out
 			int32 CurrentlyActiveGraphIndex = INDEX_NONE;
-
-			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
-			void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 		};
 
 		using FSharedData = FAnimNextBlendStackCoreTraitSharedData;
@@ -176,6 +178,7 @@ namespace UE::UAF
 		// IHierarchy impl
 		virtual uint32 GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const override;
 		virtual void GetChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding, FChildrenArray& Children) const override;
+		virtual FWeakTraitPtr GetStackForwardingChild(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const override;
 
 		// IDiscreteBlend impl
 		virtual float GetBlendWeight(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding, int32 ChildIndex) const override;
@@ -192,11 +195,8 @@ namespace UE::UAF
 		virtual EAlphaBlendOption GetBlendType(FExecutionContext& Context, const TTraitBinding<ISmoothBlend>& Binding, int32 ChildIndex) const override;
 		virtual UCurveFloat* GetCustomBlendCurve(FExecutionContext& Context, const TTraitBinding<ISmoothBlend>& Binding, int32 ChildIndex) const override;
 
-		// IAttributeProvider impl
-		virtual FOnExtractRootMotionAttribute GetOnExtractRootMotionAttribute(FExecutionContext& Context, const TTraitBinding<IAttributeProvider>& Binding) const override;
-
 		// ITimeline impl
-		virtual FTimelineState GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const override;
+		virtual bool GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineState& OutTimelineState) const override;
 
 		// IGarbageCollection impl
 		virtual void AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const override;
@@ -204,11 +204,12 @@ namespace UE::UAF
 		// IBlendStack impl
 		virtual int32 PushGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequest&& GraphRequest) const override;
 		virtual int32 GetActiveGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequestPtr& OutGraphRequest) const override;
+		virtual int32 GetActiveGraphInstance(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, FAnimNextGraphInstance*& OutGraphInstance) const override;
 		virtual IBlendStack::FGraphRequestPtr GetGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, int32 InChildIndex) const override;
 		virtual FAnimNextGraphInstance* GetGraphInstance(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, int32 InChildIndex) const override;
 
 		// ISmoothBlendPerBone impl
-		virtual TSharedPtr<const IBlendProfileInterface> GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const;
+		virtual const UUAFBlendProfile* GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const;
 
 #if WITH_EDITOR
 		virtual bool IsHidden() const override { return true; }
@@ -241,7 +242,7 @@ namespace UE::UAF
 	 * Example additive trait used to push graphs to a Blend Stack base trait.
 	 * Same behavior as FBlendStackTrait, but as additive (i.e. FBlendStackCoreTrait base + FBlendStackRequesterTrait as additive).
 	 */	
-	struct FBlendStackRequesterTrait : FAdditiveTrait, IUpdate
+	struct FBlendStackRequesterTrait : FAdditiveTrait, IUpdate, IGarbageCollection
 	{
 		DECLARE_ANIM_TRAIT(FBlendStackRequesterTrait, FAdditiveTrait)
 
@@ -249,5 +250,8 @@ namespace UE::UAF
 
 		// IUpdate impl
 		virtual void PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
+
+		// IGarbageCollection impl
+		virtual void AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const override;
 	};
 }

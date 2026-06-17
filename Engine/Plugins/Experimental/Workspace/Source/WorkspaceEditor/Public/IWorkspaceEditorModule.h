@@ -46,6 +46,7 @@ namespace WorkspaceTabs
 	WORKSPACEEDITOR_API extern const FName BottomMiddleDocumentArea;
 	WORKSPACEEDITOR_API extern const FName TopRightDocumentArea;
 	WORKSPACEEDITOR_API extern const FName BottomRightDocumentArea;
+	WORKSPACEEDITOR_API extern const FName RightSidebarDocumentArea;
 }
 
 struct FWorkspaceDocument
@@ -189,6 +190,8 @@ using FOnNodeDoubleClicked = TDelegate<void(const FWorkspaceEditorContext&, cons
 
 using FOnGraphDocumentCreated = TDelegate<void(const FWorkspaceEditorContext&, TSharedPtr<SWidget> InGraphWidget)>;
 
+using FOnCreateComment = TDelegate<void(const FWorkspaceEditorContext&, const FVector2f&)>;
+
 // Arguments used to make document widgets for graphs
 struct FGraphDocumentWidgetArgs
 {
@@ -225,6 +228,8 @@ struct FGraphDocumentWidgetArgs
 
 	FOnCanPerformActionOnSelectedNodes OnCanOpenInNewTab;
 	FOnPerformActionOnSelectedNodes OnOpenInNewTab;
+
+	FOnCreateComment OnCreateComment;
 };
 
 // Enum describing how to open a workspace

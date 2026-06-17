@@ -15,7 +15,7 @@ DEFINE_LOG_CATEGORY(LogMeshLODToolset);
 // This function will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
 void FMeshLODToolsetModule::StartupModule()
 {
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FMeshLODToolsetModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FMeshLODToolsetModule::OnPostEngineInit);
 }
 
 // This function may be called during shutdown to clean up your module.  For modules that support dynamic reloading,

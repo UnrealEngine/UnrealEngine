@@ -15,6 +15,7 @@
 #include "Dialogs/DlgPickPath.h"
 #include "Editor.h"
 #include "Engine/Selection.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "IContentBrowserDataModule.h"
 #include "IContentBrowserSingleton.h"
 #include "Interfaces/IMainFrameModule.h"
@@ -26,8 +27,11 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/HLOD/HLODActor.h"
+#include "WorldPartition/HLOD/SHLODCompareWindow.h"
+#include "Framework/Application/SlateApplication.h"
 
 #define LOCTEXT_NAMESPACE "FWorldPartitionHLODDetailsCustomization"
 
@@ -42,16 +46,30 @@ void FWorldPartitionHLODDetailsCustomization::CustomizeDetails(IDetailLayoutBuil
 
 	IDetailCategoryBuilder& PluginCategory = DetailLayoutBuilder.EditCategory("Tools");
 	PluginCategory.AddCustomRow(LOCTEXT("HLODTools", "HLOD Tools"), false)
+	.RowTag("HLOD_Tools")
 	[
 		SNew(SVerticalBox)
 		+SVerticalBox::Slot()
 		[
-			SNew(SButton)
-			.HAlign(EHorizontalAlignment::HAlign_Center)
-			.VAlign(EVerticalAlignment::VAlign_Center)
-			.Text(LOCTEXT("BuildHLODButtonText", "Build HLOD"))
-			.OnClicked(this, &FWorldPartitionHLODDetailsCustomization::OnBuildHLOD)
-			.IsEnabled(this, &FWorldPartitionHLODDetailsCustomization::CanBuildHLOD)
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			[
+				SNew(SButton)
+				.HAlign(EHorizontalAlignment::HAlign_Center)
+				.VAlign(EVerticalAlignment::VAlign_Center)
+				.Text(LOCTEXT("BuildHLODButtonText", "Build HLOD"))
+				.OnClicked(this, &FWorldPartitionHLODDetailsCustomization::OnBuildHLOD)
+				.IsEnabled(this, &FWorldPartitionHLODDetailsCustomization::CanBuildHLOD)
+			]
+			+ SHorizontalBox::Slot()
+			[
+				SNew(SButton)
+				.HAlign(EHorizontalAlignment::HAlign_Center)
+				.VAlign(EVerticalAlignment::VAlign_Center)
+				.Text(LOCTEXT("ForceBuildHLODButtonText", "Force Build HLOD"))
+				.OnClicked(this, &FWorldPartitionHLODDetailsCustomization::OnForceBuildHLOD)
+				.IsEnabled(this, &FWorldPartitionHLODDetailsCustomization::CanBuildHLOD)
+			]
 		]
 		+ SVerticalBox::Slot()
 		[
@@ -61,6 +79,16 @@ void FWorldPartitionHLODDetailsCustomization::CustomizeDetails(IDetailLayoutBuil
 			.Text(LOCTEXT("ExportAssetsButtonText", "Export HLOD Assets"))
 			.OnClicked(this, &FWorldPartitionHLODDetailsCustomization::OnExportAssets)
 			.IsEnabled(this, &FWorldPartitionHLODDetailsCustomization::CanExportAssets)
+		]
+		+ SVerticalBox::Slot()
+		[
+			SNew(SButton)
+			.HAlign(EHorizontalAlignment::HAlign_Center)
+			.VAlign(EVerticalAlignment::VAlign_Center)
+			.Text(LOCTEXT("CompareHLODButtonText", "Compare Against Source"))
+			.ToolTipText(LOCTEXT("CompareHLODButtonTooltip", "Open a wipe comparison of the HLOD against its source actors"))
+			.OnClicked(this, &FWorldPartitionHLODDetailsCustomization::OnCompareHLOD)
+			.IsEnabled(this, &FWorldPartitionHLODDetailsCustomization::CanCompareHLOD)
 		]
 	];
 }
@@ -104,6 +132,16 @@ bool FWorldPartitionHLODDetailsCustomization::CanBuildHLOD() const
 
 FReply FWorldPartitionHLODDetailsCustomization::OnBuildHLOD()
 {
+	return OnBuildHLODInternal(/*bForceBuild=*/false);
+}
+
+FReply FWorldPartitionHLODDetailsCustomization::OnForceBuildHLOD()
+{
+	return OnBuildHLODInternal(/*bForceBuild=*/true);
+}
+
+FReply FWorldPartitionHLODDetailsCustomization::OnBuildHLODInternal(bool bForceBuild)
+{
 	TArray<AWorldPartitionHLOD*> SelectedHLODActors = GetSelectedHLODActors();
 
 	// Gather all components
@@ -137,19 +175,33 @@ FReply FWorldPartitionHLODDetailsCustomization::OnBuildHLOD()
 	FScopedSlowTask Progress(SelectedHLODActors.Num(), LOCTEXT("BuildingHLODsforActors", "Building HLODs for actors..."));
 	Progress.MakeDialog(true);
 
+	int32 NumHLODActorsUpdated = 0;
+
 	// Build HLODs
 	for (int32 Index = 0; Index < SelectedHLODActors.Num(); ++Index)
 	{
-		Progress.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("BuildingHLODsforActorProgress", "Building HLODs ({0}/{1})"), Index+1, SelectedHLODActors.Num()));
+		Progress.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("BuildingHLODsforActorProgress", "Building HLODs ({0}/{1})"), Index + 1, SelectedHLODActors.Num()));
 		if (Progress.ShouldCancel())
 		{
 			break;
 		}
 
 		AWorldPartitionHLOD* HLODActor = SelectedHLODActors[Index];
-		HLODActor->BuildHLOD(true);
+		bool bUpdated = HLODActor->BuildHLOD(bForceBuild);
+		NumHLODActorsUpdated += bUpdated ? 1 : 0;
 	};
-	
+
+	// Toast
+	FNotificationInfo Notification(LOCTEXT("HLODBuildCompleted", "HLOD Build Completed"));
+	Notification.Image = FAppStyle::GetBrush(TEXT("Icons.Info"));
+	Notification.bFireAndForget = true;
+	Notification.ExpireDuration = 3.0f;
+	Notification.bUseThrobber = true;
+
+	FText NumHLODActorsUpdatedText = NumHLODActorsUpdated > 0 ? FText::AsNumber(NumHLODActorsUpdated) : LOCTEXT("NoHLODActorUpdated", "No");
+	Notification.SubText = FText::Format(LOCTEXT("NumHLODActorsUpdated", "{0} HLOD {1}|plural(one=actor,other=actors) updated"), NumHLODActorsUpdatedText, NumHLODActorsUpdated);
+	FSlateNotificationManager::Get().AddNotification(Notification);
+
 	// Force refresh the UI so that any change to the selected actors are properly shown to the user
 	GEditor->NoteSelectionChange();
 
@@ -168,8 +220,13 @@ bool FWorldPartitionHLODDetailsCustomization::CanExportHLODAssets(const AWorldPa
 		return false;
 	}
 
+	if (HLODActor->GetHLODResourcesPackage() == nullptr)
+	{
+		return false;
+	}
+
 	bool bHasPrivateStaticMesh = false;
-	ForEachObjectWithPackage(HLODActor->GetPackage(), [&bHasPrivateStaticMesh](UObject* InObject)
+	ForEachObjectWithPackage(HLODActor->GetHLODResourcesPackage(), [&bHasPrivateStaticMesh](UObject* InObject)
 	{
 		bHasPrivateStaticMesh = InObject->IsA<UStaticMesh>();
 		return !bHasPrivateStaticMesh; // Continue until we find a static mesh
@@ -191,9 +248,6 @@ bool FWorldPartitionHLODDetailsCustomization::CanExportAssets() const
 
 static EAppReturnType::Type EditExportHLODAssetsParams(FExportHLODAssetsParams& InOutParams, const TArray<AWorldPartitionHLOD*>& InHLODActorsToExport)
 {
-	// Work on a copy; commit only if user accepts.
-	FExportHLODAssetsParams WorkingCopy = InOutParams;
-
 	// Setup property editor for a struct
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
@@ -210,10 +264,9 @@ static EAppReturnType::Type EditExportHLODAssetsParams(FExportHLODAssetsParams& 
 	TSharedRef<IStructureDetailsView> StructDetails =
 		PropertyEditorModule.CreateStructureDetailView(DetailsArgs, StructArgs, nullptr);
 
-	TSharedRef<FStructOnScope> StructData = MakeShared<FStructOnScope>(
-		FExportHLODAssetsParams::StaticStruct(),
-		reinterpret_cast<uint8*>(&WorkingCopy) // valid: modal window blocks until closed
-	);
+	TSharedRef<FStructOnScope> StructData = MakeShared<FStructOnScope>(FExportHLODAssetsParams::StaticStruct());
+	FExportHLODAssetsParams& WorkingCopy = *reinterpret_cast<FExportHLODAssetsParams*>(StructData->GetStructMemory());
+	FExportHLODAssetsParams::StaticStruct()->CopyScriptStruct(&WorkingCopy, &InOutParams);
 	StructDetails->SetStructureData(StructData);
 	
 	auto CanExport = [&WorkingCopy, &InHLODActorsToExport](FText& OutExportErrorMessage) -> bool
@@ -425,4 +478,75 @@ FReply FWorldPartitionHLODDetailsCustomization::OnExportAssets()
 
 	return FReply::Handled();
 }
+
+bool FWorldPartitionHLODDetailsCustomization::CanCompareHLOD() const
+{
+	TArray<AWorldPartitionHLOD*> SelectedHLODActors = GetSelectedHLODActors();
+	if (SelectedHLODActors.IsEmpty())
+	{
+		return false;
+	}
+
+	AWorldPartitionHLOD* HLODActor = SelectedHLODActors[0];
+	if (!HLODActor || HLODActor->IsTemplate())
+	{
+		return false;
+	}
+
+	if (HLODActor->GetSourceActors() == nullptr)
+	{
+		return false;
+	}
+
+	if (HLODActor->GetInstanceComponents().Num() == 0)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+FReply FWorldPartitionHLODDetailsCustomization::OnCompareHLOD()
+{
+	TArray<AWorldPartitionHLOD*> SelectedHLODActors = GetSelectedHLODActors();
+	if (SelectedHLODActors.IsEmpty())
+	{
+		return FReply::Handled();
+	}
+
+	TArray<TWeakObjectPtr<AWorldPartitionHLOD>> WeakHLODActors;
+	for (AWorldPartitionHLOD* Actor : SelectedHLODActors)
+	{
+		if (Actor)
+		{
+			WeakHLODActors.Add(Actor);
+		}
+	}
+
+	if (WeakHLODActors.IsEmpty())
+	{
+		return FReply::Handled();
+	}
+
+	FText WindowTitle = (WeakHLODActors.Num() == 1)
+		? FText::Format(LOCTEXT("CompareWindowTitleSingle", "Compare HLOD: {0}"), FText::FromString(WeakHLODActors[0]->GetActorLabel()))
+		: FText::Format(LOCTEXT("CompareWindowTitleMulti", "Compare HLOD ({0} actors)"), FText::AsNumber(WeakHLODActors.Num()));
+
+	TSharedRef<SWindow> Window = SNew(SWindow)
+		.Title(WindowTitle)
+		.ClientSize(FVector2D(1280, 720))
+		.SizingRule(ESizingRule::UserSized)
+		.SupportsMinimize(true)
+		.SupportsMaximize(true);
+
+	Window->SetContent(
+		SNew(SHLODCompareWindow)
+		.HLODActors(WeakHLODActors)
+	);
+
+	FSlateApplication::Get().AddWindow(Window);
+
+	return FReply::Handled();
+}
+
 #undef LOCTEXT_NAMESPACE

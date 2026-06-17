@@ -13,7 +13,7 @@
 class FCommonNativeListItem : public TSharedFromThis<FCommonNativeListItem>
 {
 public:
-	virtual ~FCommonNativeListItem() {}
+	virtual ~FCommonNativeListItem() = default;
 	
 	template <typename ListItemT>
 	bool IsDerivedFrom() const

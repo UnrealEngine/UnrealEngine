@@ -2,13 +2,17 @@
 
 #pragma once
 
+#include "FilterBarInitArgs.h"
 #include "Filters/CustomTextFilters.h"
+#include "Filters/FilterBarDelegates.h"
 #include "Filters/ISequencerTrackFilters.h"
 #include "Filters/SequencerFilterData.h"
 #include "Filters/SequencerTrackFilterBase.h"
 
 class FSequencer;
 class FSequencerTrackFilter;
+class FSequencerTrackFilterCollection;
+class FSequencerTrackFilterMenu;
 class FSequencerTrackFilter_CustomText;
 class FSequencerTrackFilter_Group;
 class FSequencerTrackFilter_HideIsolate;
@@ -16,46 +20,55 @@ class FSequencerTrackFilter_Level;
 class FSequencerTrackFilter_Modified;
 class FSequencerTrackFilter_Selected;
 class FSequencerTrackFilter_Text;
-class FSequencerTrackFilterCollection;
-class FSequencerTrackFilterMenu;
 class FUICommandList;
 class SComboButton;
 class SFilterBarIsolateHideShow;
 class SSequencerFilterBar;
 class SSequencerSearchBox;
 enum class EFilterBarLayout : uint8;
-
-namespace UE::Sequencer
-{
-	class IOutlinerExtension;
-}
+namespace UE::Sequencer {
+struct FSequencerFilterOverrides;
+struct FSequencerFilterContext;
+class FSequencerTrackFilter_StickySelection;
+struct FRecursiveFilterOverrides;
+class IOutlinerExtension; }
+namespace UE::Sequencer { struct FFilterBarInitArgs; }
 
 enum class ESequencerFilterChange : uint8
 {
+	/** The filter shows up in the filter bar. In the combo menu, it is checked. */
 	Enable,
+	/** The filter does not show up in the filter bar. In the combo menu, it is unchecked. */
 	Disable,
+	/** The filter shows up in the filter bar and is currently filtering. In the combo menu, it is checked. */
 	Activate,
+	/** The filter shows up in the filter bar but is currently not filtering. In the combo menu, it is checked. */
 	Deactivate
 };
 
 /** Holds the Sequencer track filter collection, the current text filter, and hidden/isolated lists. */
 class FSequencerFilterBar : public ISequencerTrackFilters
 {
+	struct FPrivateToken { explicit FPrivateToken() = default; }; // Force construction through FSequencerFilterBar::Make.
 public:
-	/** An identifier shared by all filter bars, used to save and load settings common to every instance */
-	static const FName SharedIdentifier;
 	
 	DECLARE_EVENT_TwoParams(FSequencerFilterBar, FSequencerFiltersChanged, const ESequencerFilterChange /*InChangeType*/, const TSharedRef<FSequencerTrackFilter>& /*InFilter*/);
 	DECLARE_EVENT_TwoParams(FSequencerFilterBar, FSequencerCustomTextFiltersChanged, const ESequencerFilterChange /*InChangeType*/, const TSharedRef<FSequencerTrackFilter_CustomText>& /*InFilter*/);
-
-	FSequencerFilterBar(FSequencer& InSequencer);
+	
+	/** Creates a filter bar instance. */
+	static TSharedRef<FSequencerFilterBar> Make(UE::Sequencer::FFilterBarInitArgs InArgs);
+	
+	explicit FSequencerFilterBar(UE::Sequencer::FFilterBarInitArgs InArgs, FPrivateToken);
 	virtual ~FSequencerFilterBar() override;
 
-	void BindCommands();
-
 	TSharedPtr<ICustomTextFilter<FSequencerTrackFilterType>> CreateTextFilter();
-
-	TSharedRef<SSequencerFilterBar> GenerateWidget(const TSharedPtr<SSequencerSearchBox>& InSearchBox, const EFilterBarLayout InLayout);
+	
+	/**
+	 * Copies the activation and enabled state of all filters from InSource
+	 * to this filter bar. After the call, both instances contain identical
+	 * filter states.
+	 */
+	void CopyFiltersFrom(const FSequencerFilterBar& InSource);
 
 	virtual bool AreFiltersMuted() const override;
 	virtual void MuteFilters(const bool bInMute) override;
@@ -67,26 +80,19 @@ public:
 	FSequencerFiltersChanged& OnFiltersChanged() { return FiltersChangedEvent; }
 
 	TSharedRef<FSequencerTrackFilter_Text> GetTextFilter() const;
+	virtual TSharedRef<FSequencerTrackFilter_HideIsolate> GetHideIsolateFilter() const override;
 	FText GetFilterErrorText() const;
 
 	/** Hide/Isolate/Show Filter Functions */
-
-	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetHiddenTracks() const;
-	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetIsolatedTracks() const;
 
 	void HideTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks, const bool bInAddToExisting);
 	void UnhideTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks);
 
 	void IsolateTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks, const bool bInAddToExisting);
 	void UnisolateTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks);
-
-	void ShowAllTracks();
-
+	
 	bool HasHiddenTracks() const;
 	bool HasIsolatedTracks() const;
-
-	void EmptyHiddenTracks();
-	void EmptyIsolatedTracks();
 
 	TSharedPtr<FSequencerTrackFilter> FindFilterByDisplayName(const FString& InFilterName) const;
 	TSharedPtr<FSequencerTrackFilter_CustomText> FindCustomTextFilterByDisplayName(const FString& InFilterName) const;
@@ -144,6 +150,7 @@ public:
 
 	virtual const FTextFilterExpressionEvaluator& GetTextFilterExpressionEvaluator() const override;
 	virtual TArray<TSharedRef<ISequencerTextFilterExpressionContext>> GetTextFilterExpressionContexts() const override;
+	virtual FString GenerateTextFilterStringFromEnabledFilters() const override;
 
 	//~ End ISequencerTrackFilters
 
@@ -220,45 +227,45 @@ public:
 
 	/** Misc Functions */
 
-	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetSelectedTracksOrAll() const;
-
 	void SetTrackParentsExpanded(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode, const bool bInExpanded);
 
 	UWorld* GetWorld() const;
 
 	const FSequencerFilterData& FilterNodes();
 
-	FString GenerateTextFilterStringFromEnabledFilters() const;
+	/**
+	 * Monotonically incrementing serial that bumps once per FilterNodes() invocation. Lets cached
+	 * views (e.g. SChannelView's key renderer) detect that filter state has been re-evaluated and
+	 * the set of filtered-in descendants may have changed, without subscribing to per-item events.
+	 */
+	uint32 GetFilterSerial() const { return FilterSerial; }
 
 	bool ShouldUpdateOnTrackValueChanged() const;
-
-	TSharedRef<SFilterBarIsolateHideShow> MakeIsolateHideShowPanel();
-	TSharedRef<SComboButton> MakeAddFilterButton();
-
-	virtual bool ShouldShowFilterBarWidget() const override;
-
-	virtual bool IsFilterBarVisible() const override;
-	virtual void ToggleFilterBarVisibility() override;
-
-	virtual bool IsFilterBarLayout(const EFilterBarLayout InLayout) const override;
-	virtual void SetToVerticalLayout() override;
-	virtual void SetToHorizontalLayout() override;
-	virtual void ToggleFilterBarLayout() override;
-
-	/** Attempts to get the filter bar widget from the Sequencer widget */
-	TSharedPtr<SSequencerFilterBar> GetWidget() const;
 
 	bool IsFilterSupported(const TSharedRef<FSequencerTrackFilter>& InFilter) const;
 	bool IsFilterSupported(const FString& InFilterName) const;
 
-	virtual FOnFilterBarStateChanged& OnStateChanged() override { return StateChangedEvent; }
 	virtual FSimpleMulticastDelegate& OnRequestUpdate() override { return RequestUpdateEvent; }
-
+	virtual FSimpleMulticastDelegate& OnTextFilterTextChanged() override { return OnTextFilterTextChangedEvent; }
+	virtual FMuteStateChangedDelegate& OnMuteFiltersChanged() override { return OnMuteFiltersChangedEvent; }
+	UE::Sequencer::FChangeOutlinerExtensionFilterState& OnChangeOutlinerExtensionFilterState() { return ChangeOutlinerExtensionFilterStateEvent; }
+	
 	virtual void OpenTextExpressionHelp() override;
 	virtual void SaveCurrentFilterSetAsCustomTextFilter() override;
 	virtual void CreateNewTextFilter() override;
 
+	virtual bool DoesCommonFilterPass(const UE::Sequencer::TViewModelPtr<UE::Sequencer::FViewModel>& InViewModel, const FString& InFilterName) const override;
+
+	virtual void GetCommonFilterKeySuggestions(TArray<FSequencerFilterSuggestion>& OutSuggestions) const override;
+	virtual void GetCommonFilterValueSuggestions(const FString& InKey, TArray<FSequencerFilterSuggestion>& OutSuggestions) const override;
+
+	virtual bool IsCommonFilterName(const FString& InFilterName) const override;
+	
+	TArray<TSharedRef<FSequencerTrackFilter>> GetFilterList(const bool bInIncludeCustomTextFilters = false) const;
+
 protected:
+	virtual void GetCommonFiltersImpl(TArray<TSharedPtr<void>>& OutTypeErasedFilters) const override;
+
 	void CreateDefaultFilters();
 	void CreateCustomTextFiltersFromConfig();
 
@@ -266,44 +273,95 @@ protected:
 	bool PassesAllInternalFilters(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode);
 	bool PassesAllCustomTextFilters(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode);
 
-	TArray<TSharedRef<FSequencerTrackFilter>> GetFilterList(const bool bInIncludeCustomTextFilters = false) const;
+	/** Calls the event before nodes are filtered to give filters a chance to pre-process */
+	void PreFilter() const;
 
 	/** The Sequencer this filter bar is interacting with */
 	FSequencer& Sequencer;
+	
+	FSequencerFiltersChanged FiltersChangedEvent;
+	FSimpleMulticastDelegate RequestUpdateEvent;
+	FSimpleMulticastDelegate OnTextFilterTextChangedEvent;
+	FMuteStateChangedDelegate OnMuteFiltersChangedEvent;
+	/** Broadcasts when the filter state of IOutlinerExtension is changed. */
+	UE::Sequencer::FChangeOutlinerExtensionFilterState ChangeOutlinerExtensionFilterStateEvent;
+	
+	/** Caches the applied filter state. */
+	FSequencerFilterData FilterData;
 
-	TSharedRef<FUICommandList> CommandList;
+	/** Bumped once per FilterNodes() call. See GetFilterSerial(). */
+	uint32 FilterSerial = 0;
+
+	/** Binds the commands that the filters handle. */
+	const TSharedRef<FUICommandList> CommandList;
 
 	/** Global override to enable/disable all filters */
 	bool bFiltersMuted = false;
 
-	TSharedRef<FFilterCategory> ClassTypeCategory;
-	TSharedRef<FFilterCategory> ComponentTypeCategory;
-	TSharedRef<FFilterCategory> MiscCategory;
-	TSharedRef<FFilterCategory> TransientCategory;
+	// As C++ destroys in reverse declaration order, put filters last. This will cause them to be destroyed before the above members. 
+	// The filters' destructors cause the above members to be accessed, e.g. RequestUpdateEvent.
+	const TSharedRef<FFilterCategory> ClassTypeCategory;
+	const TSharedRef<FFilterCategory> ComponentTypeCategory;
+	const TSharedRef<FFilterCategory> MiscCategory;
+	const TSharedRef<FFilterCategory> TransientCategory;
 
-	TSharedPtr<FSequencerTrackFilterCollection> CommonFilters;
-	TSharedPtr<FSequencerTrackFilterCollection> InternalFilters;
+	const TSharedRef<FSequencerTrackFilterCollection> CommonFilters;
+	const TSharedRef<FSequencerTrackFilterCollection> InternalFilters;
 
-	TSharedRef<FSequencerTrackFilter_Text> TextFilter;
-	TSharedRef<FSequencerTrackFilter_HideIsolate> HideIsolateFilter;
-	TSharedRef<FSequencerTrackFilter_Level> LevelFilter;
-	TSharedRef<FSequencerTrackFilter_Group> GroupFilter;
-	TSharedRef<FSequencerTrackFilter_Selected> SelectedFilter;
-	TSharedRef<FSequencerTrackFilter_Modified> ModifiedFilter;
+	const TSharedRef<FSequencerTrackFilter_Text> TextFilter;
+	const TSharedRef<FSequencerTrackFilter_HideIsolate> HideIsolateFilter;
+	const TSharedRef<FSequencerTrackFilter_Level> LevelFilter;
+	const TSharedRef<FSequencerTrackFilter_Group> GroupFilter;
+	const TSharedRef<FSequencerTrackFilter_Selected> SelectedFilter;
+	const TSharedRef<UE::Sequencer::FSequencerTrackFilter_StickySelection> MultiSelectFilter;
+	const TSharedRef<FSequencerTrackFilter_Modified> ModifiedFilter;
 	
 	TArray<TSharedRef<FSequencerTrackFilter_CustomText>> CustomTextFilters;
 
-	TSharedPtr<FSequencerTrackFilterMenu> FilterMenu;
-
-	FSequencerFilterData FilterData;
-
-	FSequencerFiltersChanged FiltersChangedEvent;
-	FOnFilterBarStateChanged StateChangedEvent;
-	FSimpleMulticastDelegate RequestUpdateEvent;
-
 private:
+	
 	static int32 InstanceCount;
+	
+	/**
+	 * Used for per-filter bar instance config.
+	 * This is relevant for the settings to use for reading and saving config.
+	 * @see FSequencerFilterBarConfig, USequencerSettings::FindTrackFilterBar, FSequencerFilterBar::GetIdentifier.
+	 */
+	const FString SubIdentifier;
 
+	/** Affects how filtering is performed. */
+	const UE::Sequencer::EFilterFlags Flags;
+
+	/**
+	 * ID used to look up the filter area config (FSequencerFilterAreaConfig).
+	 * When set, enables the ToggleFilterBarVisibility command binding.
+	 * @see USequencerSettings::FindOrAddTrackFilterArea
+	 */
+	FName FilterAreaConfigId;
+
+	bool IsFilterBarVisible() const;
+	void ToggleFilterBarVisibilityCommand();
+	
+	/** @return Gets the selected IOutlinerExtensions, or all of them if nothing is selected. */
+	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetSelectedTracksOrAll() const;
+
+	/** @return Gets the selected IOutlinerExtensions. */
+	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetSelectedTracks() const;
+
+	/** Binds all commands that the filter bar or its filters handle. */
+	void BindCommands();
+	
+	/** New algorithm for filtering nodes. */
+	void EvaluateFilters();
+	/** @return Filter that are active and should be evaluated. */
+	UE::Sequencer::FSequencerFilterContext BuildActiveFilters();
 	/** Do not call directly! Should only be called by FilterNodes(). */
-	bool FilterNodesRecursive(const bool bInHasActiveFilter, const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InStartNode);
+	bool FilterNodesRecursive(
+		const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InStartNode,
+		const UE::Sequencer::FSequencerFilterContext& InFilters,
+		const UE::Sequencer::FRecursiveFilterOverrides& InOverrides
+		);
+	
+	/** Invoked when the text filter changes. */
+	void HandleTextFilterChanged();
 };

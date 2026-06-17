@@ -208,7 +208,7 @@ namespace UnrealGameSync
 				}
 			}
 
-			HordeHttpAuthHandlerState? hordeAuthState = _serviceProvider.GetService<HordeHttpAuthHandlerState>();
+			IHordeClient? hordeAuthState = _serviceProvider.GetService<IHordeClient>();
 			_startupTask = Task.Run(() => WaitForStartupTasks(startupTasks, hordeAuthState));
 
 			_startupWindow = new ModalTaskWindow("Opening Projects", "Opening projects, please wait...", FormStartPosition.CenterScreen, _startupTask, _startupCancellationSource);
@@ -253,7 +253,7 @@ namespace UnrealGameSync
 			}
 		}
 
-		static async Task WaitForStartupTasks(List<(UserSelectedProjectSettings, ModalTask<OpenProjectInfo>)> startupTasks, HordeHttpAuthHandlerState? hordeAuthState)
+		static async Task WaitForStartupTasks(List<(UserSelectedProjectSettings, ModalTask<OpenProjectInfo>)> startupTasks, IHordeClient? hordeClient)
 		{
 			foreach ((_, ModalTask<OpenProjectInfo> modalTask) in startupTasks)
 			{
@@ -276,9 +276,9 @@ namespace UnrealGameSync
 				}
 			}
 
-			if (hordeAuthState != null)
+			if (hordeClient != null)
 			{
-				await hordeAuthState.GetAccessTokenAsync(false, CancellationToken.None);
+				await hordeClient.GetAccessTokenAsync(false, CancellationToken.None);
 			}
 		}
 

@@ -43,7 +43,7 @@ namespace Chaos::Softs
 			InitColor(InParticles);
 		}
 
-		virtual ~FXPBDVolumeConstraints() {}
+		virtual ~FXPBDVolumeConstraints() = default;
 
 
 		void Init() const

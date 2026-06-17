@@ -18,15 +18,14 @@ enum ERotationGridMode : int;
 
 namespace UE::UnrealEd
 {
+	DECLARE_DELEGATE_RetVal_OneParam(bool, IsViewModeSupportedDelegate, EViewModeIndex);
 
-DECLARE_DELEGATE_RetVal_OneParam(bool, IsViewModeSupportedDelegate, EViewModeIndex);
-
-enum EHidableViewModeMenuSections : uint8;
-DECLARE_DELEGATE_RetVal_OneParam(bool, DoesViewModeMenuShowSectionDelegate, EHidableViewModeMenuSections);
-
+	enum EHidableViewModeMenuSections : uint8;
+	DECLARE_DELEGATE_RetVal_OneParam(bool, DoesViewModeMenuShowSectionDelegate, EHidableViewModeMenuSections);
 }
 
 class SEditorViewport;
+class FEditorViewportClient;
 struct FToolMenuContext;
 
 UCLASS(MinimalAPI)
@@ -35,7 +34,10 @@ class UUnrealEdViewportToolbarContext : public UObject
 	GENERATED_BODY()
 
 public:
+	/** Actual viewport for context */
 	TWeakPtr<SEditorViewport> Viewport;
+
+	/** View mode filters for context menu */
 	UE::UnrealEd::IsViewModeSupportedDelegate IsViewModeSupported;
 	UE::UnrealEd::DoesViewModeMenuShowSectionDelegate DoesViewModeMenuShowSection;
 
@@ -50,6 +52,11 @@ public:
 	TArray<FEngineShowFlags::EShowFlag> ExcludedShowMenuFlags;
 
 	/**
+	 * Add flags to this array to remove them from the Show Menu (Group)
+	 */
+	TArray<EShowFlagGroup> ExcludedShowMenuGroupFlags;
+
+	/**
 	 * Can be used to retrieve data e.g. TabManager
 	 */
 	TWeakPtr<FAssetEditorToolkit> AssetEditorToolkit;
@@ -60,6 +67,7 @@ public:
 	FTabId PreviewSettingsTabId;
 	
 	static UE_API TSharedPtr<SEditorViewport> GetEditorViewport(const FToolMenuContext& Context);
+	static UE_API TSharedPtr<FEditorViewportClient> GetEditorViewportClient(const FToolMenuContext& Context);
 	
 	UE_API virtual TSharedPtr<IPreviewProfileController> GetPreviewProfileController() const;
 	

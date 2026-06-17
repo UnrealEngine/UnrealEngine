@@ -59,6 +59,8 @@
 
 #define LOCTEXT_NAMESPACE "PlacementMode"
 
+IMPLEMENT_MODULE(FPlacementModeModule, PlacementMode);
+
 namespace PlacementModeModuleLocals
 {
 	FActorPlacementInfo MakePlacementInfo(const FPlaceableItem& Item)
@@ -105,16 +107,19 @@ void FPlacementModeModule::StartupModule()
 		RecentlyPlaced.Add(FActorPlacementInfo(RecentlyPlacedAsStrings[Index]));
 	}
 
-	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	AssetRegistry.OnAssetRemoved().AddRaw(this, &FPlacementModeModule::OnAssetRemoved);
-	AssetRegistry.OnAssetRenamed().AddRaw(this, &FPlacementModeModule::OnAssetRenamed);
-	if (AssetRegistry.IsLoadingAssets())
+	if (!IsRunningCommandlet())
 	{
-		AssetRegistry.OnFilesLoaded().AddRaw(this, &FPlacementModeModule::OnInitialAssetsScanComplete);
-	}
-	else
-	{
-		AssetRegistry.OnAssetAdded().AddRaw(this, &FPlacementModeModule::OnAssetAdded);
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		AssetRegistry.OnAssetRemoved().AddRaw(this, &FPlacementModeModule::OnAssetRemoved);
+		AssetRegistry.OnAssetRenamed().AddRaw(this, &FPlacementModeModule::OnAssetRenamed);
+		if (AssetRegistry.IsLoadingAssets())
+		{
+			AssetRegistry.OnFilesLoaded().AddRaw(this, &FPlacementModeModule::OnInitialAssetsScanComplete);
+		}
+		else
+		{
+			AssetRegistry.OnAssetAdded().AddRaw(this, &FPlacementModeModule::OnAssetAdded);
+		}
 	}
 
 	TOptional<FLinearColor> BasicShapeColorOverride = GetBasicShapeColorOverride();
@@ -514,7 +519,7 @@ void FPlacementModeModule::OnInitialAssetsScanComplete()
 	AssetRegistry.OnFilesLoaded().RemoveAll(this);
 	
 	RegenerateItemsForCategory(FBuiltInPlacementCategories::AllClasses());
-	UE_LOG(LogPlacementMode, Display, TEXT("The Asset Registry is done with its initial scan, the list of placeable classes has been updated."))
+	UE_LOGF(LogPlacementMode, Display, "The Asset Registry is done with its initial scan, the list of placeable classes has been updated.")
 	AllPlaceableAssetsChanged.Broadcast();
 }
 
@@ -816,7 +821,7 @@ void FPlacementModeModule::RefreshAllPlaceableClasses()
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 	if (AssetRegistry.IsLoadingAssets())
 	{
-		UE_LOG(LogPlacementMode, Display, TEXT("The Asset Registry is not yet fully loaded so some placeable classes might be missing."))
+		UE_LOGF(LogPlacementMode, Display, "The Asset Registry is not yet fully loaded so some placeable classes might be missing.")
 	}
 	
 	Category->Items.Reset();

@@ -10,6 +10,7 @@
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
+#include "Settings/ControlRigSettings.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateIconFinder.h"
 
@@ -52,15 +53,16 @@ class FSequencerTrackFilter_ControlRigControls : public FSequencerTrackFilter
 public:
 	FSequencerTrackFilter_ControlRigControls(ISequencerTrackFilters& InOutFilterInterface, TSharedPtr<FFilterCategory> InCategory = nullptr)
 		: FSequencerTrackFilter(InOutFilterInterface, MoveTemp(InCategory))
-		, BindingCount(0)
 	{
-		FSequencerTrackFilter_ControlRigControlsCommands::Register();
+		if (++BindingCount == 1)
+		{
+			FSequencerTrackFilter_ControlRigControlsCommands::Register();
+		}
 	}
 
 	virtual ~FSequencerTrackFilter_ControlRigControls() override
 	{
-		BindingCount--;
-		if (BindingCount < 1)
+		if (ensure(BindingCount > 0) && --BindingCount == 0)
 		{
 			FSequencerTrackFilter_ControlRigControlsCommands::Unregister();
 		}
@@ -74,8 +76,7 @@ public:
 	{
 		FSequencerFilterData& FilterData = GetFilterInterface().GetFilterData();
 		const UMovieSceneTrack* const TrackObject = FilterData.ResolveMovieSceneTrackObject(InItem);
-		const UMovieSceneControlRigParameterTrack* const Track = Cast<UMovieSceneControlRigParameterTrack>(TrackObject);
-		return IsValid(Track);
+		return TrackObject && TrackObject->IsA<UMovieSceneControlRigParameterTrack>();
 	}
 
 	//~ End IFilter
@@ -105,8 +106,10 @@ public:
 	//~ End FSequencerTrackFilter
 
 private:
-	mutable uint32 BindingCount;
+	static int32 BindingCount;
 };
+
+int32 FSequencerTrackFilter_ControlRigControls::BindingCount = 0;
 
 //////////////////////////////////////////////////////////////////////////
 //
@@ -141,15 +144,16 @@ class FSequencerTrackFilter_ControlRigSelectedControls : public FSequencerTrackF
 public:
 	FSequencerTrackFilter_ControlRigSelectedControls(ISequencerTrackFilters& InOutFilterInterface, TSharedPtr<FFilterCategory> InCategory = nullptr)
 		:  FSequencerTrackFilter(InOutFilterInterface, MoveTemp(InCategory))
-		, BindingCount(0)
 	{
-		FSequencerTrackFilter_ControlRigSelectedControlsCommands::Register();
+		if (++BindingCount == 1)
+		{
+			FSequencerTrackFilter_ControlRigSelectedControlsCommands::Register();
+		}
 	}
 
 	virtual ~FSequencerTrackFilter_ControlRigSelectedControls() override
 	{
-		BindingCount--;
-		if (BindingCount < 1)
+		if (ensure(BindingCount > 0) && --BindingCount == 0)
 		{
 			FSequencerTrackFilter_ControlRigSelectedControlsCommands::Unregister();
 		}
@@ -166,7 +170,7 @@ public:
 		UMovieSceneTrack* const TrackObject = FilterData.ResolveMovieSceneTrackObject(InItem);
 		URigHierarchy* const ControlRigHierarchy = GetControlRigHierarchyFromTrackObject(TrackObject);
 
-		if (!IsValid(ControlRigHierarchy))
+		if (!ControlRigHierarchy)
 		{
 			return false;
 		}
@@ -178,31 +182,31 @@ public:
 		}
 
 		const FString ControlTrackLabel = OutlinerExtension->GetLabel().ToString();
+		const EElementNameDisplayMode ElementNameDisplayMode = UControlRigEditorSettings::Get()->ElementNameDisplayMode;
 
-		const TArray<const FRigBaseElement*> BaseRigElements = ControlRigHierarchy->GetSelectedElements(ERigElementType::Control);
-		for (const FRigBaseElement* const BaseRigElement : BaseRigElements)
+		auto ShouldShowElement = [ControlRigHierarchy, &ControlTrackLabel, ElementNameDisplayMode](const FRigBaseElement* const InElement)
 		{
-			const FString ElementDisplayName = ControlRigHierarchy->GetDisplayNameForUI(BaseRigElement).ToString();
-			if (ElementDisplayName.Equals(ControlTrackLabel))
+			const FText ElementDisplayName = ControlRigHierarchy->GetDisplayNameForUI(InElement, ElementNameDisplayMode);
+			return ElementDisplayName.ToString().StartsWith(ControlTrackLabel);
+		};
+
+		const TArray<const FRigBaseElement*> SelectedControls = ControlRigHierarchy->GetSelectedElements(ERigElementType::Control);
+		for (const FRigBaseElement* const SelectedControl : SelectedControls)
+		{
+			if (ShouldShowElement(SelectedControl))
 			{
 				return true;
 			}
 
-			if (const FRigControlElement* const ControlElement = Cast<FRigControlElement>(BaseRigElement))
+			const FRigControlElement* const ControlElement = Cast<FRigControlElement>(SelectedControl);
+			if (ControlElement && ControlElement->CanDriveControls())
 			{
-				if (ControlElement->CanDriveControls())
+				for (const FRigElementKey& DrivenKey : ControlElement->Settings.DrivenControls)
 				{
-					const TArray<FRigElementKey>& DrivenControls = ControlElement->Settings.DrivenControls;
-					for (const FRigElementKey& DrivenKey : DrivenControls)
+					const FRigBaseElement* const DrivenKeyElement = ControlRigHierarchy->Find(DrivenKey);
+					if (DrivenKeyElement && ShouldShowElement(DrivenKeyElement))
 					{
-						if (const FRigBaseElement* const DrivenKeyElement = ControlRigHierarchy->Find(DrivenKey))
-						{
-							const FString DrivenKeyElementDisplayName = ControlRigHierarchy->GetDisplayNameForUI(DrivenKeyElement).ToString();
-							if (DrivenKeyElementDisplayName.Equals(ControlTrackLabel))
-							{
-								return true;
-							}
-						}
+						return true;
 					}
 				}
 			}
@@ -240,13 +244,13 @@ public:
 	static URigHierarchy* GetControlRigHierarchyFromTrackObject(UMovieSceneTrack* const InTrackObject)
 	{
 		const UMovieSceneControlRigParameterTrack* const Track = Cast<UMovieSceneControlRigParameterTrack>(InTrackObject);
-		if (!IsValid(Track))
+		if (!Track)
 		{
 			return nullptr;
 		}
 
 		UControlRig* const ControlRig = Track->GetControlRig();
-		if (!IsValid(ControlRig))
+		if (!ControlRig)
 		{
 			return nullptr;
 		}
@@ -255,19 +259,10 @@ public:
 	}
 
 private:
-	mutable uint32 BindingCount;
+	static int32 BindingCount;
 };
 
-/*
-
-	Bool,
-	Float,
-	Vector2D,
-	Position,
-	Scale,
-	Rotator,
-	Transform
-*/
+int32 FSequencerTrackFilter_ControlRigSelectedControls::BindingCount = 0;
 
 //////////////////////////////////////////////////////////////////////////
 //
@@ -277,7 +272,10 @@ void UControlRigTrackFilter::AddTrackFilterExtensions(ISequencerTrackFilters& In
 	, TArray<TSharedRef<FSequencerTrackFilter>>& InOutFilterList) const
 {
 	InOutFilterList.Add(MakeShared<FSequencerTrackFilter_ControlRigControls>(InOutFilterInterface, InPreferredCategory));
-	InOutFilterList.Add(MakeShared<FSequencerTrackFilter_ControlRigSelectedControls>(InOutFilterInterface, InPreferredCategory));
+	/** Removing this since FSequencerTrackFilter_Selected will now include selected control rig controls.
+	 * If there are no use cases for this in the future and no users are missing it, we could remove this eventually,
+	 * along with its class definition above. */
+	//InOutFilterList.Add(MakeShared<FSequencerTrackFilter_ControlRigSelectedControls>(InOutFilterInterface, InPreferredCategory));
 }
 
 #undef LOCTEXT_NAMESPACE

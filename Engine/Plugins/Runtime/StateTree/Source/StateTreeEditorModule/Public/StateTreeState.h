@@ -76,7 +76,7 @@ struct FStateTreeTransitionDelegateListener
 /**
  * Editor representation of a transition in StateTree
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FStateTreeTransition
 {
 	GENERATED_BODY()
@@ -93,6 +93,16 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	template<typename T, typename... TArgs>
+	TStateTreeEditorNode<T>& AddConditionWithOuter(TNotNull<UStateTreeState*> InState, TArgs&&... InArgs)
+	{
+		FStateTreeEditorNode& CondNode = Conditions.AddDefaulted_GetRef();
+		CondNode.InitializeAs<T>(InState, Forward<TArgs>(InArgs)...);
+		OnNodeAdded(InState, CondNode);
+		return static_cast<TStateTreeEditorNode<T>&>(CondNode);
+	}
+
+	template<typename T, typename... TArgs>
+	UE_DEPRECATED(5.8, "Use AddConditionWithOuter that takes a TNotNull<UStateTreeState*> Outer.")
 	TStateTreeEditorNode<T>& AddCondition(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& CondNode = Conditions.AddDefaulted_GetRef();
@@ -115,10 +125,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return FGuid::Combine(ID, FGuid::NewDeterministicGuid(TEXT("Event")));
 	}
 
+	bool operator==(const FStateTreeTransition& Other) const
+	{
+		return ID == Other.ID;
+	}
+
 	UE_API void PostSerialize(const FArchive& Ar);
 
+private:
+	UE_API void OnNodeAdded(TNotNull<UStateTreeState*> InState, FStateTreeEditorNode& EditorNode);
+
+public:
 	/** When to try trigger the transition. */
-	UPROPERTY(EditDefaultsOnly, Category = "Transition")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transition")
 	EStateTreeTransitionTrigger Trigger = EStateTreeTransitionTrigger::OnStateCompleted;
 
 	/** Defines the event required to be present during state selection for the transition to trigger. */
@@ -126,7 +145,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FStateTreeEventDesc RequiredEvent; 
 
 	/** Transition target state. */
-	UPROPERTY(EditDefaultsOnly, Category = "Transition", meta=(DisplayName="Transition To"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transition", meta=(DisplayName="Transition To"))
 	FStateTreeStateLink State;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Transition")
@@ -157,11 +176,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	float DelayRandomVariance = 0.0f;
 
 	/** Expression of conditions that need to evaluate to true to allow transition to be triggered. */
-	UPROPERTY(EditDefaultsOnly, Category = "Transition", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeConditionBase", BaseClass = "/Script/StateTreeModule.StateTreeConditionBlueprintBase"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transition", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeConditionBase", BaseClass = "/Script/StateTreeModule.StateTreeConditionBlueprintBase"))
 	TArray<FStateTreeEditorNode> Conditions;
 
+	/** 
+	 * The target state and all the following states will be reactivated. Their instance data will be reinstantiated and will receive EnterState. 
+	 * Note: Only enabled when target state is within the nested state (Parent or self). As this only changes behavior for nested states.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Transition", meta = (HideEditConditionToggle))
+	EStateTreeTransitionChangeTypeRules ReactivateTargetState = EStateTreeTransitionChangeTypeRules::Default;
+
 	/** True if the Transition is Enabled (i.e. not explicitly disabled in the asset). */
-	UPROPERTY(EditDefaultsOnly, Category = "Debug")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Debug")
 	bool bTransitionEnabled = true;
 
 #if WITH_EDITORONLY_DATA
@@ -230,8 +256,8 @@ public:
 	UE_API void OnTreeCompiled(const UStateTree& StateTree);
 
 	UE_API const UStateTreeState* GetRootState() const;
-	UE_API const UStateTreeState* GetNextSiblingState() const;
-	UE_API const UStateTreeState* GetNextSelectableSiblingState() const;
+	UE_API UStateTreeState* GetNextSiblingState() const;
+	UE_API UStateTreeState* GetNextSelectableSiblingState() const;
 
 	/** @return the path of the state as string. */
 	UE_API FString GetPath() const;
@@ -253,16 +279,7 @@ public:
 	UE_API FStateTreeStateLink GetLinkToState() const;
 	
 	/** Adds child state with specified name. */
-	UStateTreeState& AddChildState(const FName ChildName, const EStateTreeStateType StateType = EStateTreeStateType::State)
-	{
-		UStateTreeState* ChildState = NewObject<UStateTreeState>(this, FName(), RF_Transactional);
-		check(ChildState);
-		ChildState->Name = ChildName;
-		ChildState->Parent = this;
-		ChildState->Type = StateType;
-		Children.Add(ChildState);
-		return *ChildState;
-	}
+	UE_API UStateTreeState& AddChildState(const FName ChildName, const EStateTreeStateType StateType = EStateTreeStateType::State);
 
 	/**
 	 * Adds enter condition of specified type.
@@ -272,20 +289,24 @@ public:
 	TStateTreeEditorNode<T>& AddEnterCondition(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& CondNode = EnterConditions.AddDefaulted_GetRef();
-		CondNode.ID = FGuid::NewGuid();
-		CondNode.Node.InitializeAs<T>(Forward<TArgs>(InArgs)...);
-		const FStateTreeNodeBase& Node = CondNode.Node.GetMutable<FStateTreeNodeBase>();
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetInstanceDataType()))
-		{
-			CondNode.Instance.InitializeAs(InstanceType);
-		}
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetExecutionRuntimeDataType()))
-		{
-			CondNode.ExecutionRuntimeData.InitializeAs(InstanceType);
-		}
+		CondNode.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
+		OnNodeAdded(CondNode);
 		return static_cast<TStateTreeEditorNode<T>&>(CondNode);
 	}
 
+	/**
+	 * Adds enter utility consideration of specified type.
+	 * @return reference to the new consideration.
+	 */
+	template<typename T, typename... TArgs>
+	TStateTreeEditorNode<T>& AddConsideration(TArgs&&... InArgs)
+	{
+		FStateTreeEditorNode& ConsiderationNode = Considerations.AddDefaulted_GetRef();
+		ConsiderationNode.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
+		OnNodeAdded(ConsiderationNode);
+		return static_cast<TStateTreeEditorNode<T>&>(ConsiderationNode);
+	}
+	
 	/**
 	 * Adds Task of specified type.
 	 * @return reference to the new Task.
@@ -294,20 +315,15 @@ public:
 	TStateTreeEditorNode<T>& AddTask(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& TaskItem = Tasks.AddDefaulted_GetRef();
-		TaskItem.ID = FGuid::NewGuid();
-		TaskItem.Node.InitializeAs<T>(Forward<TArgs>(InArgs)...);
-		const FStateTreeNodeBase& Node = TaskItem.Node.GetMutable<FStateTreeNodeBase>();
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetInstanceDataType()))
-		{
-			TaskItem.Instance.InitializeAs(InstanceType);
-		}
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetExecutionRuntimeDataType()))
-		{
-			TaskItem.ExecutionRuntimeData.InitializeAs(InstanceType);
-		}
+		TaskItem.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
+		OnNodeAdded(TaskItem);
 		return static_cast<TStateTreeEditorNode<T>&>(TaskItem);
 	}
 
+private:
+	UE_API void OnNodeAdded(FStateTreeEditorNode& EditorNode);
+
+public:
 	/** Sets linked state and updates parameters to match the linked state. */
 	UE_API void SetLinkedState(FStateTreeStateLink InStateLink);
 
@@ -318,18 +334,56 @@ public:
 	 * Adds Transition.
 	 * @return reference to the new Transition.
 	 */
-	FStateTreeTransition& AddTransition(const EStateTreeTransitionTrigger InTrigger, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr)
-	{
-		FStateTreeTransition& Transition = Transitions.Emplace_GetRef(InTrigger, InType, InState);
-		Transition.ID = FGuid::NewGuid();
-		return Transition;
-	}
+	UE_API FStateTreeTransition& AddTransition(const EStateTreeTransitionTrigger InTrigger, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr);
+	/**
+	 * Adds Transition.
+	 * @return reference to the new Transition.
+	 */
+	UE_API FStateTreeTransition& AddTransition(const EStateTreeTransitionTrigger InTrigger, const FGameplayTag InEventTag, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr);
 
-	FStateTreeTransition& AddTransition(const EStateTreeTransitionTrigger InTrigger, const FGameplayTag InEventTag, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr)
+private:
+	void AddTransitionImpl(FStateTreeTransition& Transition);
+
+public:
+
+	const FStateTreeTransition* GetTransitionByID(const FGuid TransitionID) const
 	{
-		FStateTreeTransition& Transition = Transitions.Emplace_GetRef(InTrigger, InEventTag, InType, InState);
-		Transition.ID = FGuid::NewGuid();
-		return Transition;
+		return Transitions.FindByPredicate([TransitionID](const FStateTreeTransition& Other)
+			{
+				return Other.ID == TransitionID;
+			});
+	}
+	
+	const FStateTreeEditorNode* GetNodeByID(const FGuid NodeID) const
+	{
+		for (const FStateTreeEditorNode& EnterCondition : EnterConditions)
+		{
+			if (EnterCondition.ID == NodeID)
+			{
+				return &EnterCondition;
+			}
+		}
+		for (const FStateTreeEditorNode& Task : Tasks)
+		{
+			if (Task.ID == NodeID)
+			{
+				return &Task;
+			}
+		}
+		for (const FStateTreeEditorNode& Consideration : Considerations)
+		{
+			if (Consideration.ID == NodeID)
+			{
+				return &Consideration;
+			}
+		}
+		
+		if (SingleTask.ID == NodeID)
+		{
+			return &SingleTask;
+		}
+		
+		return nullptr;
 	}
 
 	FGuid GetEventID() const
@@ -346,7 +400,7 @@ public:
 	//~ Note: these properties are customized out in FStateTreeStateDetails, adding a new property might require to adjust the customization.
 	
 	/** Display name of the State */
-	UPROPERTY(EditDefaultsOnly, Category = "State")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "State")
 	FName Name;
 
 	/** Description of the State */
@@ -354,7 +408,7 @@ public:
 	FString Description;
 
 	/** GameplayTag describing the State */
-	UPROPERTY(EditDefaultsOnly, Category = "State")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "State")
 	FGameplayTag Tag;
 
 	/** Display color of the State */
@@ -362,7 +416,7 @@ public:
 	FStateTreeEditorColorRef ColorRef;
 
 	/** Type the State, allows e.g. states to be linked to other States. */
-	UPROPERTY(EditDefaultsOnly, Category = "State")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "State")
 	EStateTreeStateType Type = EStateTreeStateType::State;
 
 	/** How to treat child states when this State is selected.  */
@@ -378,7 +432,7 @@ public:
 	FStateTreeStateLink LinkedSubtree;
 
 	/** Another State Tree asset to run as extension of this State. */
-	UPROPERTY(EditDefaultsOnly, Category = "State")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "State")
 	TObjectPtr<UStateTree> LinkedAsset = nullptr;
 
 	/** 
@@ -394,6 +448,13 @@ public:
 	/** Activate the CustomTickRate. */
 	UPROPERTY(EditDefaultsOnly, Category = "State", meta=(InlineEditConditionToggle))
 	bool bHasCustomTickRate = false;
+
+	/**
+	 * If true, state parameter bindings are copied each task tick, not only when the state is entered or exited.
+	 * Has no effect on ScheduledTick.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "State")
+	bool bCopyParameterBindingsOnTick = false;
 
 	/** Parameters of this state. If the state is linked to another state or asset, the parameters are for the linked state. */
 	UPROPERTY(EditDefaultsOnly, Category = "State")
@@ -415,13 +476,13 @@ public:
 	float Weight = 1.f;
 
 	/** Expression of enter conditions that needs to evaluate true to allow the state to be selected. */
-	UPROPERTY(EditDefaultsOnly, Category = "Enter Conditions", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeConditionBase", BaseClass = "/Script/StateTreeModule.StateTreeConditionBlueprintBase"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enter Conditions", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeConditionBase", BaseClass = "/Script/StateTreeModule.StateTreeConditionBlueprintBase"))
 	TArray<FStateTreeEditorNode> EnterConditions;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Tasks", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTaskBase", BaseClass = "/Script/StateTreeModule.StateTreeTaskBlueprintBase"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tasks", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTaskBase", BaseClass = "/Script/StateTreeModule.StateTreeTaskBlueprintBase"))
 	TArray<FStateTreeEditorNode> Tasks;
 
-	/** Expression of enter conditions that needs to evaluate true to allow the state to be selected. */
+	/** Expression used to calculate a selection utility score for state weighing. */
 	UPROPERTY(EditDefaultsOnly, Category = "Utility", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeConsiderationBase", BaseClass = "/Script/StateTreeModule.StateTreeConsiderationBlueprintBase"))
 	TArray<FStateTreeEditorNode> Considerations;
 
@@ -429,10 +490,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Task", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTaskBase", BaseClass = "/Script/StateTreeModule.StateTreeTaskBlueprintBase"))
 	FStateTreeEditorNode SingleTask;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Transitions")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transitions")
 	TArray<FStateTreeTransition> Transitions;
 
-	UPROPERTY(Instanced)
+	UPROPERTY(Instanced, BlueprintReadOnly, Category = "State")
 	TArray<TObjectPtr<UStateTreeState>> Children;
 
 	UPROPERTY(EditDefaultsOnly, Category = "State", meta = (IgnoreForMemberInitializationTest))
@@ -446,6 +507,13 @@ public:
 
 	UPROPERTY(meta = (ExcludeFromHash))
 	TObjectPtr<UStateTreeState> Parent = nullptr;
+
+private:
+
+	/** Transaction temporary. Transitions we captured in PreEdit for remove / move comparision */
+	TArray<FStateTreeTransition> PreEditTransitions;
+	/** Handle for the UE::StateTree::Delegates::OnPostCompile delegate */
+	FDelegateHandle PostCompileHandle;
 };
 
 #undef UE_API

@@ -68,7 +68,7 @@ namespace EpicGames.Perforce
 		/// 
 		/// </summary>
 		[PerforceRecordList]
-		public List<AnnotateLineRecord> LineRecord { get; } = new List<AnnotateLineRecord>();
+		public List<AnnotateLineRecord> LineRecord { get; } = [];
 
 		/// <summary>
 		/// Private constructor for serialization

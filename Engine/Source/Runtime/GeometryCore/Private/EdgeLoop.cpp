@@ -30,7 +30,7 @@ void FEdgeLoop::InitializeFromEdges(const TArray<int>& EdgesIn)
 	FIndex2i prev_ev = start_ev;
 	for (int i = 1; i < NumEdges; ++i)
 	{
-		FIndex2i next_ev = Mesh->GetEdgeV(Edges[i % NumEdges]);
+		FIndex2i next_ev = Mesh->GetEdgeV(Edges[i]);
 		Vertices[i] = IndexUtil::FindSharedEdgeVertex(prev_ev, next_ev);
 		prev_ev = next_ev;
 	}

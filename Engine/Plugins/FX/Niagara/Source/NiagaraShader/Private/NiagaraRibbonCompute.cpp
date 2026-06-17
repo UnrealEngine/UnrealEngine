@@ -2,6 +2,7 @@
 
 
 #include "NiagaraRibbonCompute.h"
+#include "ShaderCompilerCore.h"
 
 constexpr uint32 FNiagaraRibbonComputeCommon::VertexGenReductionInitializationThreadSize;
 constexpr uint32 FNiagaraRibbonComputeCommon::VertexGenReductionPropagationThreadSize;
@@ -19,6 +20,9 @@ void FNiagaraRibbonComputeCommon::ModifyCompilationEnvironment(const FGlobalShad
 	{
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 	}
+
+	// Precompile all NiagaraRibbon shaders with DXC, because FXC does not support the enum type in NiagaraRibbonShared.h
+	OutEnvironment.CompilerFlags.Add(CFLAG_PrecompileWithDXC);
 }
 
 void FNiagaraRibbonSortPhase1CS::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)

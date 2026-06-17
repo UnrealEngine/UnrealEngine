@@ -10,17 +10,17 @@
 #include "Common.ush"
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
+#include "/Engine/Private/BasePassCommonFunctions.ush"
 
 // Whether HitProxy IDs are provided per instance or not
 #define PER_INSTANCE_HITPROXY_ID	(USE_INSTANCING || USE_PER_VERTEX_HITPROXY_ID || USE_VERTEXFACTORY_HITPROXY_ID)
 
 float4 HitProxyId;
+float WriteInstanceHitProxyId; // 1.0 or 0.0 to select whether or not per-instance ID is added to the output
 
 void Main(
 	FVertexFactoryInterpolantsVSToPS Interpolants,
-#if PER_INSTANCE_HITPROXY_ID || USE_INSTANCE_CULLING
 	float4 InstanceHitProxyId : HIT_PROXY_ID,
-#endif
 	float4 PixelPosition	: TEXCOORD6,
 #if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS
 	float3 PixelPositionExcludingWPO : TEXCOORD7,
@@ -51,9 +51,5 @@ void Main(
 
 	GetMaterialCoverageAndClipping(MaterialParameters, PixelMaterialInputs);
 
-#if PER_INSTANCE_HITPROXY_ID || USE_INSTANCE_CULLING
-	OutColor = HitProxyId + InstanceHitProxyId;
-#else
-	OutColor = HitProxyId;
-#endif
+	OutColor = HitProxyId + InstanceHitProxyId * WriteInstanceHitProxyId;
 }

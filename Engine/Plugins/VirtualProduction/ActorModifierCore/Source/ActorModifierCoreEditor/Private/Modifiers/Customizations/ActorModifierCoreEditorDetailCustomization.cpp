@@ -24,6 +24,11 @@ void FActorModifierCoreEditorDetailCustomization::CustomizeDetails(IDetailLayout
 		UActorModifierCoreBase::StaticClass()
 	);
 
+	const TSharedPtr<IPropertyHandle> FreezePropertyHandle = InDetailBuilder.GetProperty(
+		GET_MEMBER_NAME_CHECKED(UActorModifierCoreStack, bModifierStackFrozen),
+		UActorModifierCoreStack::StaticClass()
+	);
+
 	const TSharedPtr<IPropertyHandle> ProfilingPropertyHandle = InDetailBuilder.GetProperty(
 		GET_MEMBER_NAME_CHECKED(UActorModifierCoreStack, bModifierProfiling),
 		UActorModifierCoreStack::StaticClass()
@@ -37,6 +42,7 @@ void FActorModifierCoreEditorDetailCustomization::CustomizeDetails(IDetailLayout
 	
 	if (!ModifiersPropertyHandle.IsValid()
 		|| !EnablePropertyHandle.IsValid()
+		|| !FreezePropertyHandle.IsValid()
 		|| !ProfilingPropertyHandle.IsValid()
 		|| !KeyframeHandler.IsValid()
 		|| !OperatorStackSubsystem)
@@ -45,6 +51,7 @@ void FActorModifierCoreEditorDetailCustomization::CustomizeDetails(IDetailLayout
 	}
 
 	InDetailBuilder.HideProperty(EnablePropertyHandle);
+	InDetailBuilder.HideProperty(FreezePropertyHandle);
 	InDetailBuilder.HideProperty(ProfilingPropertyHandle);
 	
 	IDetailPropertyRow* ModifiersRow = InDetailBuilder.EditDefaultProperty(ModifiersPropertyHandle);

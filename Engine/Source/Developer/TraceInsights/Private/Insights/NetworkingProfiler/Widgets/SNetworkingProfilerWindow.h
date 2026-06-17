@@ -9,6 +9,7 @@
 #include "TraceServices/Model/NetProfiler.h"
 
 // TraceInsights
+#include "Insights/Common/CommandUtils.h"
 #include "Insights/Widgets/SMajorTabWindow.h"
 
 namespace UE::Insights::NetworkingProfiler
@@ -20,6 +21,7 @@ class SPacketView;
 class SPacketContentView;
 class SNetStatsView;
 class SNetStatsCountersView;
+class FNetworkingProfilerCommands;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -142,25 +144,16 @@ private:
 
 	//////////////////////////////////////////////////
 
+	const FNetworkingProfilerCommands& GetCommands() const;
 	void BindCommands();
 
 	//////////////////////////////////////////////////
 	// Toggle Commands
 
-#define DECLARE_TOGGLE_COMMAND(CmdName)\
-public:\
-	void Map_##CmdName(); /**< Maps UI command info CmdName with the specified UI command list. */\
-	const FUIAction CmdName##_Custom(); /**< UI action for CmdName command. */\
-private:\
-	void CmdName##_Execute(); /**< Handles FExecuteAction for CmdName. */\
-	bool CmdName##_CanExecute() const; /**< Handles FCanExecuteAction for CmdName. */\
-	ECheckBoxState CmdName##_GetCheckState() const; /**< Handles FGetActionCheckState for CmdName. */
-
-	DECLARE_TOGGLE_COMMAND(TogglePacketViewVisibility)
-	DECLARE_TOGGLE_COMMAND(TogglePacketContentViewVisibility)
-	DECLARE_TOGGLE_COMMAND(ToggleNetStatsViewVisibility)
-	DECLARE_TOGGLE_COMMAND(ToggleNetStatsCountersViewVisibility)
-#undef DECLARE_TOGGLE_COMMAND
+	INSIGHTS_DECLARE_TOGGLE_COMMAND(TogglePacketViewVisibility)
+	INSIGHTS_DECLARE_TOGGLE_COMMAND(TogglePacketContentViewVisibility)
+	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleNetStatsViewVisibility)
+	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleNetStatsCountersViewVisibility)
 
 	//////////////////////////////////////////////////
 
@@ -212,7 +205,7 @@ private:
 
 	/** The NetStatsCounters widget */
 	TSharedPtr<SNetStatsCountersView> NetStatsCountersView;
-	
+
 	TSharedPtr<SComboBox<TSharedPtr<FGameInstanceItem>>> GameInstanceComboBox;
 	TArray<TSharedPtr<FGameInstanceItem>> AvailableGameInstances;
 	TSharedPtr<FGameInstanceItem> SelectedGameInstance;

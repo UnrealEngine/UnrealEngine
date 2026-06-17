@@ -24,6 +24,8 @@
 #include "RigEditor/IKRigEditorController.h"
 #include "RigEditor/IKRigMode.h"
 
+#include "Misc/ITransaction.h"
+
 #define LOCTEXT_NAMESPACE "IKRigEditorToolkit"
 
 const FName IKRigEditorModes::IKRigEditorMode("IKRigEditorMode");
@@ -236,6 +238,22 @@ void FIKRigEditorToolkit::HandleOnPreviewSceneSettingsCustomized(IDetailLayoutBu
 	DetailBuilder.HideCategory("Physics");
 	DetailBuilder.HideCategory("Mesh");
 	DetailBuilder.HideCategory("Animation Blueprint");
+}
+
+bool FIKRigEditorToolkit::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
+{
+	if (InContext.PrimaryObject == EditorController->AssetController)
+	{
+		return true;
+	}
+	for (const TPair<UObject*, FTransactionObjectEvent>& ObjectTransactionPair : TransactionObjectContexts)
+	{
+		if (ObjectTransactionPair.Get<0>() == EditorController->AssetController)
+		{
+			return true;
+		}
+	}	
+	return false;
 }
 
 void FIKRigEditorToolkit::PostUndo(bool bSuccess)

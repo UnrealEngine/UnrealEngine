@@ -53,6 +53,22 @@ public:
 	/** Adds a new animation to this track on the next available/non-overlapping row */
 	 virtual UMovieSceneSection* AddNewAnimation(FFrameNumber KeyTime, UAnimSequenceBase* AnimSequence) { return AddNewAnimationOnRow(KeyTime, AnimSequence, INDEX_NONE); }
 
+	/** Adds a section to the track with automatically computed row index. For mixer tracks, computes row based on existing sections and child tracks. */
+	UE_API virtual void AddSectionWithAutoRow(UMovieSceneSection* Section);
+
+	/** Computes the next available row index. For mixer tracks, considers both sections and child tracks. */
+	UE_API virtual int32 ComputeNextAvailableRowIndex() const;
+
+	/** Adds a child track of the specified class at the given row index. Only valid for mixer tracks. */
+	virtual UMovieSceneTrack* AddChildTrack(FGuid ObjectBinding, TSubclassOf<UMovieSceneTrack> TrackClass, int32 RowIndex)
+	{
+		checkf(false, TEXT("AddChildTrack is only valid for UMovieSceneAnimationMixerTrack"));
+		return nullptr;
+	}
+
+	/** Gets all child tracks. Only valid for mixer tracks. Base implementation returns empty array. */
+	virtual void GetAllChildTracks(TArray<TObjectPtr<UMovieSceneTrack>>& OutChildTracks) const {}
+
 	UE_API virtual const TArray<UMovieSceneSection*>& GetAllSections() const override;
 	UE_API virtual UMovieSceneSection* CreateNewSection() override;
 	UE_API virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;
@@ -81,7 +97,7 @@ public:
 	UE_API void SetRootMotionsDirty();
 	UE_API void SetUpRootMotions(bool bForce);
 	UE_API TOptional<FTransform>  GetRootMotion(FFrameTime CurrentTime);
-	UE_API void MatchSectionByBoneTransform(bool bMatchWithPrevious, USkeletalMeshComponent* SkelMeshComp, UMovieSceneSkeletalAnimationSection* CurrentSection, FFrameTime CurrentFrame, FFrameRate FrameRate,
+	UE_API void MatchSectionByBoneTransform(bool bMatchWithPrevious, USkeletalMeshComponent* SkelMeshComp, UMovieSceneSkeletalAnimationSection* CurrentSection, FFrameTime CurrentFrame, FFrameRate InTickResolution,
 		const FName& BoneName, FTransform& SecondSectionRootDiff, FVector& TranslationDiff, FQuat& RotationDiff); //add options for z and for rotation.
 #if WITH_EDITORONLY_DATA
 	UE_API void ToggleShowRootMotionTrail();
@@ -107,13 +123,13 @@ public:
 	FMovieSceneSkeletalAnimRootMotionTrackParams RootMotionParams;
 
 	/** Whether to blend and adjust the first child node with animation instead of the root, this should be true for blending when the root is static, false if the animations have proper root motion*/
-	UPROPERTY(EditAnywhere, Category = "Root Motions")
+	UPROPERTY(EditAnywhere, Category = "RootMotions")
 	bool bBlendFirstChildOfRoot;
 
 #if WITH_EDITORONLY_DATA
 
 	/** Whether to show the position of the root for this sections */
-	UPROPERTY(EditAnywhere, Category = "Root Motions")
+	UPROPERTY(EditAnywhere, Category = "RootMotions")
 	bool bShowRootMotionTrail;
 
 #endif

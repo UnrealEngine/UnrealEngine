@@ -11,6 +11,8 @@
 #include "NiagaraGpuComputeDispatchInterface.h"
 
 #include "NiagaraDataSetReadback.h"
+#include "NiagaraTrace.h"
+
 #include "RenderGraphUtils.h"
 #include "Engine/World.h"
 
@@ -228,7 +230,7 @@ int32 FNiagaraDataChannelData::ConsumePublishRequests(UNiagaraDataChannelHandler
 		if(PublishSourceTG > FinalWriteTG)
 		{
 			static UEnum* TGEnum = StaticEnum<ETickingGroup>();
-			UE_LOG(LogNiagara, Warning, TEXT("Data Channel %s is being written to in Tick Group %s which is after it's final write tick group %s. This may cause incorrect read / write ordering and missed data.")
+			UE_LOGF(LogNiagara, Warning, "Data Channel %ls is being written to in Tick Group %ls which is after it's final write tick group %ls. This may cause incorrect read / write ordering and missed data."
 			, *DataChannel->GetAsset()->GetName()
 			, *TGEnum->GetDisplayNameTextByValue((int32)PublishSourceTG).ToString()
 			, *TGEnum->GetDisplayNameTextByValue((int32)FinalWriteTG).ToString());
@@ -380,13 +382,16 @@ FNiagaraDataChannelGameData* FNiagaraDataChannelData::GetGameData()
 
 void FNiagaraDataChannelData::Publish(const FNiagaraDataChannelPublishRequest& Request)
 {
-	FScopeLock Lock(&PublishCritSec);
+	FNiagaraInsights::NotifyDataChannelPublish(Request, false);
 
+	FScopeLock Lock(&PublishCritSec);
 	PublishRequests.Add(Request);
 }
 
 void FNiagaraDataChannelData::PublishFromGPU(const FNiagaraDataChannelPublishRequest& Request)
 {
+	FNiagaraInsights::NotifyDataChannelPublish(Request, true);
+
 	check(IsInGameThread());
 	PublishRequestsFromGPU.Add(Request);
 }
@@ -847,17 +852,19 @@ void FNiagaraDataChannelDataProxy::AddTransition(FRDGBuilder& GraphBuilder, ERHI
 {
 	if (Buffer)
 	{
-		TArray<FRHITransitionInfo, TInlineAllocator<6>> Transitions;
-		Transitions.Reserve(3);
-
-		Transitions.Emplace(Buffer->GetGPUBufferFloat().UAV, AccessBefore, AccessAfter);
-		Transitions.Emplace(Buffer->GetGPUBufferInt().UAV, AccessBefore, AccessAfter);
-		//TODO: Half Support | Transitions.Emplace(Buffer->GetGPUBufferHalf().UAV, AccessBefore, AccessAfter);
-
-		TArray<FRHIUnorderedAccessView*> UAVsToOverlap;
-		UAVsToOverlap.Emplace(Buffer->GetGPUBufferFloat().UAV);
-		UAVsToOverlap.Emplace(Buffer->GetGPUBufferInt().UAV);
-		//TODO: Half Support | UAVsToOverlap.Emplace(Buffer->GetGPUBufferHalf().UAV);
+		TArray<FRHITransitionInfo, TInlineAllocator<3>> Transitions;
+		TArray<FRHIUnorderedAccessView*, TInlineAllocator<2>> UAVsToOverlap;
+		if (Buffer->GetGPUBufferFloat().UAV)
+		{
+			Transitions.Emplace(Buffer->GetGPUBufferFloat().UAV, AccessBefore, AccessAfter);
+			UAVsToOverlap.Emplace(Buffer->GetGPUBufferFloat().UAV);
+		}
+		if (Buffer->GetGPUBufferInt().UAV)
+		{
+			Transitions.Emplace(Buffer->GetGPUBufferInt().UAV, AccessBefore, AccessAfter);
+			UAVsToOverlap.Emplace(Buffer->GetGPUBufferInt().UAV);
+		}
+		//TODO: Half Support
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("NDC Proxy - Transition Buffers"),

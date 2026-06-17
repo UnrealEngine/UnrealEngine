@@ -38,18 +38,20 @@ struct ArchiveSize {
         ArchiveSize* target;
         Anchor<TOffset>* base;
 
-        Proxy(ArchiveSize& size, Anchor<TOffset>& offset) : target{std::addressof(size)}, base{std::addressof(offset)} {
-            #if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
-                #pragma GCC diagnostic push
-                #pragma GCC diagnostic ignored "-Wdangling-pointer"
-            #endif
-            #if !defined(__clang_analyzer__)
-                target->proxy = this;
-                base->onMove(onBaseMoved, this);
-            #endif
-            #if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
-                #pragma GCC diagnostic pop
-            #endif
+        Proxy(ArchiveSize& size, Anchor<TOffset>& offset) :
+            target{std::addressof(size)},
+            base{std::addressof(offset)} {
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wdangling-pointer"
+#endif
+#if !defined(__clang_analyzer__)
+            target->proxy = this;
+            base->onMove(onBaseMoved, this);
+#endif
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
+    #pragma GCC diagnostic pop
+#endif
         }
 
         ~Proxy() {
@@ -64,43 +66,44 @@ struct ArchiveSize {
         Proxy(const Proxy&) = delete;
         Proxy& operator=(const Proxy&) = delete;
 
-        Proxy(Proxy&& rhs) : target{nullptr}, base{nullptr} {
+        Proxy(Proxy&& rhs) :
+            target{nullptr},
+            base{nullptr} {
             std::swap(target, rhs.target);
             std::swap(base, rhs.base);
-            #if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
-                #pragma GCC diagnostic push
-                #pragma GCC diagnostic ignored "-Wdangling-pointer"
-            #endif
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wdangling-pointer"
+#endif
             target->proxy = this;
             base->onMove(onBaseMoved, this);
-            #if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
-                #pragma GCC diagnostic pop
-            #endif
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
+    #pragma GCC diagnostic pop
+#endif
         }
 
         Proxy& operator=(Proxy&& rhs) {
             std::swap(target, rhs.target);
             std::swap(base, rhs.base);
-            #if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
-                #pragma GCC diagnostic push
-                #pragma GCC diagnostic ignored "-Wdangling-pointer"
-            #endif
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wdangling-pointer"
+#endif
             target->proxy = this;
             base->onMove(onBaseMoved, this);
-            #if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
-                #pragma GCC diagnostic pop
-            #endif
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
+    #pragma GCC diagnostic pop
+#endif
             return *this;
         }
 
-        private:
-            static void onBaseMoved(Anchor<TOffset>* anchor, void* data) {
-                if (data != nullptr) {
-                    auto proxy = static_cast<Proxy*>(data);
-                    proxy->base = anchor;
-                }
+    private:
+        static void onBaseMoved(Anchor<TOffset>* anchor, void* data) {
+            if (data != nullptr) {
+                auto proxy = static_cast<Proxy*>(data);
+                proxy->base = anchor;
             }
-
+        }
     };
 
     // The position of the marker itself in the stream (this is a runtime-only value
@@ -112,7 +115,10 @@ struct ArchiveSize {
     // When size is moved, it's associated proxy must be updated about the new address
     Proxy* proxy;
 
-    ArchiveSize() : position{}, value{}, proxy{nullptr} {
+    ArchiveSize() :
+        position{},
+        value{},
+        proxy{nullptr} {
     }
 
     ~ArchiveSize() = default;
@@ -120,7 +126,10 @@ struct ArchiveSize {
     ArchiveSize(const ArchiveSize&) = delete;
     ArchiveSize& operator=(const ArchiveSize&) = delete;
 
-    ArchiveSize(ArchiveSize&& rhs) : position{}, value{}, proxy{nullptr} {
+    ArchiveSize(ArchiveSize&& rhs) :
+        position{},
+        value{},
+        proxy{nullptr} {
         std::swap(position, rhs.position);
         std::swap(value, rhs.value);
         std::swap(proxy, rhs.proxy);
@@ -140,7 +149,6 @@ struct ArchiveSize {
         }
         return *this;
     }
-
 };
 
 template<typename TSize, typename TOffset>

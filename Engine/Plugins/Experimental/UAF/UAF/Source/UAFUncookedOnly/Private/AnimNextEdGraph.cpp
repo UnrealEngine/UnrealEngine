@@ -9,12 +9,12 @@ void UAnimNextEdGraph::PostLoad()
 {
 	Super::PostLoad();
 
-	UAnimNextRigVMAssetEditorData* EditorData = GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+	UUAFRigVMAssetEditorData* EditorData = GetTypedOuter<UUAFRigVMAssetEditorData>();
 	check(EditorData);
 	Initialize(EditorData);
 }
 
-void UAnimNextEdGraph::Initialize(UAnimNextRigVMAssetEditorData* InEditorData)
+void UAnimNextEdGraph::Initialize(UUAFRigVMAssetEditorData* InEditorData)
 {
 	Schema = InEditorData->GetRigVMEdGraphSchemaClass();
 
@@ -26,7 +26,7 @@ void UAnimNextEdGraph::Initialize(UAnimNextRigVMAssetEditorData* InEditorData)
 
 FRigVMClient* UAnimNextEdGraph::GetRigVMClient() const
 {
-	if (const UAnimNextRigVMAssetEditorData* EditorData = GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+	if (const UUAFRigVMAssetEditorData* EditorData = GetTypedOuter<UUAFRigVMAssetEditorData>())
 	{
 		return const_cast<FRigVMClient*>(EditorData->GetRigVMClient());
 	}

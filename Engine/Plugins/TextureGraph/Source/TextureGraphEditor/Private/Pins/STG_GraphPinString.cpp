@@ -13,7 +13,7 @@
 #include "PropertyEditorUtils.h"
 #include "Misc/Attribute.h"
 #include "ScopedTransaction.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
 #include "Types/SlateStructs.h"

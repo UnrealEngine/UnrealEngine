@@ -2,7 +2,6 @@
 #pragma once
 
 #include "Math/NumericLimits.h"
-#include "Chaos/ChaosUserEntity.h"
 #include "Chaos/ISpatialAcceleration.h"
 #include "Chaos/PBDRigidClusteredParticles.h"
 #include "Chaos/PBDGeometryCollectionParticles.h"
@@ -14,10 +13,14 @@
 #include "Chaos/ChaosDebugDrawDeclares.h"
 #include "Chaos/AsyncInitBodyHelper.h"
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
-#include "PhysicsInterfaceTypesCore.h"
 #if CHAOS_DEBUG_DRAW
 #include "Chaos/ChaosDebugDraw.h"
 #endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "Chaos/ChaosUserEntity.h"
+#include "PhysicsInterfaceTypesCore.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 #ifndef UE_DEBUG_DANGLING_HANDLES
 #define UE_DEBUG_DANGLING_HANDLES 0 // Will deliberately cause a memory leak
@@ -86,7 +89,7 @@ void GeometryParticleDefaultConstruct(FConcrete& Concrete, const FGeometryPartic
 	Concrete.SetX(TVector<T, d>(0));
 	Concrete.SetR(TRotation<T, d>::Identity);
 	Concrete.SetSpatialIdx(FSpatialAccelerationIdx{ 0,0 });
-	Concrete.SetResimType(EResimType::FullResim);
+	Concrete.SetResimType(EResimType::FrozenDuringResim);
 	Concrete.SetEnabledDuringResim(true);
 }
 
@@ -113,8 +116,8 @@ void PBDRigidParticleDefaultConstruct(FConcrete& Concrete, const FPBDRigidPartic
 	Concrete.SetCollisionGroup(0);
 	Concrete.SetLinearImpulseVelocity(TVector<T, d>(0));
 	Concrete.SetAngularImpulseVelocity(TVector<T, d>(0));
-	Concrete.SetMaxLinearSpeedSq(TNumericLimits<T>::Max());
-	Concrete.SetMaxAngularSpeedSq(TNumericLimits<T>::Max());
+	Concrete.SetMaxLinearSpeedSq(TNumericLimits<float>::Max());
+	Concrete.SetMaxAngularSpeedSq(TNumericLimits<float>::Max());
 	Concrete.SetInitialOverlapDepenetrationVelocity(-1.0f);
 	Concrete.SetSleepThresholdMultiplier(1.0f);
 	Concrete.SetM(1);
@@ -158,6 +161,7 @@ bool GeometryParticleSleeping(const FConcrete& Concrete)
 
 //Used to filter out at the acceleration structure layer using Query data
 //Returns true when there is no way a later PreFilter will succeed. Avoid virtuals etc..
+UE_DEPRECATED(5.8, "Use FShapeUnionFilterData::BroadFilter(const FQueryFilterData&) instead")
 FORCEINLINE_DEBUGGABLE bool PrePreQueryFilterImp(const FCollisionFilterData& QueryFilterData, const FCollisionFilterData& UnionFilterData)
 {
 	//HACK: need to replace all these hard-coded values with proper enums, bad modules are not setup for it right now
@@ -180,6 +184,7 @@ FORCEINLINE_DEBUGGABLE bool PrePreQueryFilterImp(const FCollisionFilterData& Que
 	return false;
 }
 
+UE_DEPRECATED(5.8, "Use the member functions on FShapeFilterData instead")
 FORCEINLINE_DEBUGGABLE uint32 GetChaosCollisionChannelAndExtraFilter(uint32 Word3, uint8& OutMaskFilter)
 {
 	uint32 ChannelMask = (Word3 << ChaosNumExtraFilterBits) >> (32 - ChaosNumCollisionChannelBits);
@@ -189,15 +194,18 @@ FORCEINLINE_DEBUGGABLE uint32 GetChaosCollisionChannelAndExtraFilter(uint32 Word
 
 //Used to filter out at the acceleration structure layer using Simdata
 //Returns true when there is no way a later PreFilter will succeed. Avoid virtuals etc..
+UE_DEPRECATED(5.8, "Use FShapeUnionFilterData::BroadFilter(const FShapeFilterData&) instead")
 FORCEINLINE_DEBUGGABLE bool PrePreSimFilterImp(const FCollisionFilterData& SimFilterData, const FCollisionFilterData& OtherSimFilterData)
 {
 	//HACK: need to replace all these hard-coded values with proper enums, bad modules are not setup for it right now
 	//since we're taking the union of shapes we can only support trace channel
 	//const ECollisionChannel QuerierChannel = GetCollisionChannel(QueryFilter.Word3);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	uint8  QuerierMaskFilter;
 	const uint32 QuerierChannel = GetChaosCollisionChannelAndExtraFilter(SimFilterData.Word3, QuerierMaskFilter);
 	uint8  OtherMaskFilter;
 	const uint32 OtherChannel = GetChaosCollisionChannelAndExtraFilter(OtherSimFilterData.Word3, OtherMaskFilter);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	//uint32 const QuerierBit = ECC_TO_BITFIELD(QuerierChannel);
 	const uint32 QuerierBit = (1 << (QuerierChannel));
@@ -245,61 +253,70 @@ public:
 		return CachedUniqueIdx;
 	}
 
+	UE_DEPRECATED(5.8, "This has been deprecated in favor of PrePreFilter")
 	bool PrePreQueryFilter(const void* QueryData) const
 	{
 		if(bCanPrePreFilter)
 		{
 			if (const FCollisionFilterData* QueryFilterData = static_cast<const FCollisionFilterData*>(QueryData))
 			{
-				return PrePreQueryFilterImp(*QueryFilterData, UnionQueryFilterData);
+				PRAGMA_DISABLE_INTERNAL_WARNINGS
+				const Chaos::Filter::FQueryFilterData QuerierFilter = Chaos::Filter::FQueryFilterBuilder::BuildFromLegacyQueryFilter(*QueryFilterData);
+				PRAGMA_ENABLE_INTERNAL_WARNINGS
+				return UnionFilter.BroadFilter(QuerierFilter) == Chaos::Filter::EBroadFilterResult::Reject;
 			}
 		}
 		
 		return false;
 	}
 
-
+	UE_DEPRECATED(5.8, "This has been deprecated in favor of PrePreFilter")
 	bool PrePreSimFilter(const void* SimData) const
 	{
 		if (bCanPrePreFilter)
 		{
 			if (const FCollisionFilterData* SimFilterData = static_cast<const FCollisionFilterData*>(SimData))
 			{
-				return PrePreSimFilterImp(*SimFilterData, UnionSimFilterData);
+				PRAGMA_DISABLE_INTERNAL_WARNINGS
+				const Chaos::Filter::FShapeFilterData ShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildFromLegacySimFilter(*SimFilterData);
+				PRAGMA_ENABLE_INTERNAL_WARNINGS
+				Chaos::Filter::FShapeUnionFilterData SimUnionFilter;
+				SimUnionFilter.Combine(ShapeFilter);
+				return UnionFilter.BroadFilter(SimUnionFilter) == Chaos::Filter::EBroadFilterResult::Reject;
 			}
 		}
 
 		return false;
 	}
 
-	UE_INTERNAL bool PrePreSimFilter(const FCollisionFilterData& QuerierFilterData) const
+	bool PrePreFilter(const Chaos::Filter::FQueryFilterData& QueryFilterData) const
 	{
 		if (bCanPrePreFilter)
 		{
-			const uint32 QuerierBlockMask = QuerierFilterData.Word1;
-			const uint32 QuerierChannelMask = QuerierFilterData.Word2;
-			const uint32 SimBlockMask = UnionSimFilterData.Word1;
-			const uint32 SimChannelMask = UnionSimFilterData.Word2;
-
-			// check if they can collide ( same logic as DoCollide in CollisionResolution.cpp )
-			const bool CanCollide = (QuerierChannelMask & SimBlockMask) && (SimChannelMask & QuerierBlockMask);
-			return !CanCollide;
+			return UnionFilter.BroadFilter(QueryFilterData) == Chaos::Filter::EBroadFilterResult::Reject;
 		}
 
 		return false;
 	}
 
+	bool PrePreFilter(const Chaos::Filter::FShapeUnionFilterData& QuerierFilterData) const
+	{
+		if (bCanPrePreFilter)
+		{
+			return UnionFilter.BroadFilter(QuerierFilterData) == Chaos::Filter::EBroadFilterResult::Reject;
+		}
+
+		return false;
+	}
+
+	bool PrePreFilter(const FAccelerationStructureHandle& OtherHandle) const
+	{
+		return PrePreFilter(OtherHandle.UnionFilter);
+	}
+
 	void UpdateFrom(const FAccelerationStructureHandle& InOther)
 	{
-		UnionQueryFilterData.Word0 = InOther.UnionQueryFilterData.Word0;
-		UnionQueryFilterData.Word1 = InOther.UnionQueryFilterData.Word1;
-		UnionQueryFilterData.Word2 = InOther.UnionQueryFilterData.Word2;
-		UnionQueryFilterData.Word3 = InOther.UnionQueryFilterData.Word3;
-
-		UnionSimFilterData.Word0 = InOther.UnionSimFilterData.Word0;
-		UnionSimFilterData.Word1 = InOther.UnionSimFilterData.Word1;
-		UnionSimFilterData.Word2 = InOther.UnionSimFilterData.Word2;
-		UnionSimFilterData.Word3 = InOther.UnionSimFilterData.Word3;
+		UnionFilter = InOther.UnionFilter;
 	}
 
 public:
@@ -308,25 +325,20 @@ public:
 	* NOTE: may not initialize OutQueryFilterData, so it must be cleared before calling if necessary (e.g., when changing overlapping channels)
 	**/
 	template <typename TParticle>
+	UE_DEPRECATED(5.8, "Use ComputeFilterDataFromShapes instead")
 	static void ComputeParticleQueryFilterDataFromShapes(const TParticle& Particle, FCollisionFilterData& OutQueryFilterData);
 
-	/**
-	* compute the aggregated sim collision filter from all associated shapes
-	* NOTE: may not initialize OutSimFilterData, so it must be cleared before calling if necessary (e.g., when changing blocking channels).
-	* NOTE: This sim filter is slightly different than the individual filters as word2 is stolen to be the decompressed channel bitmask instead of the component ID.
-	**/
+	// Computes union filter data from the associated shapes.
 	template <typename TParticle>
-	UE_INTERNAL static void ComputeParticleSimFilterDataFromShapes(const TParticle& Particle, FCollisionFilterData& OutSimFilterData);
+	static void ComputeFilterDataFromShapes(const TParticle& Particle, Chaos::Filter::FShapeUnionFilterData& OutFilter);
 
 private:
 	FGeometryParticle* ExternalGeometryParticle;
 	FGeometryParticleHandle* GeometryParticleHandle;
 
 	FUniqueIdx CachedUniqueIdx;
-	FCollisionFilterData UnionQueryFilterData;
-	// Note: The union data is a binary or of all of the shapes in the particle. Some data in the normal sim filter is not valid if or'd, such as the channel index in word3, the component id in word2, and the body index in word0.
-	// In order to make pre-pre filtering work, the sim filter's word2 is replaced with the unpacked collision channel mask which can be or'd.
-	FCollisionFilterData UnionSimFilterData;
+	Chaos::Filter::FShapeUnionFilterData UnionFilter;
+
 	bool bCanPrePreFilter;
 
 	template <typename TParticle>
@@ -374,9 +386,7 @@ public:
 
 	//NOTE: this is not virtual and only acceptable because we know the children have no extra data that requires destruction. 
 	//You must modify the union to extend this class and do not add any member variables
-	~TParticleHandleBase()
-	{
-	}
+	~TParticleHandleBase() = default;
 
 	void Serialize(FChaosArchive& Ar)
 	{
@@ -824,11 +834,17 @@ public:
 		return GeometryParticles->WeakParticleHandle(ParticleIdx);
 	}
 
+	/**
+	 * Only contains persistent constraints (joints, etc.), not transient constraints (collisions)
+	*/
 	FConstraintHandleArray& ParticleConstraints()
 	{
 		return GeometryParticles->ParticleConstraints(ParticleIdx);
 	}
 
+	/**
+	 * Only contains persistent constraints (joints, etc.), not transient constraints (collisions)
+	*/
 	const FConstraintHandleArray& ParticleConstraints() const
 	{
 		return GeometryParticles->ParticleConstraints(ParticleIdx);
@@ -1621,7 +1637,7 @@ public:
 	const TPBDRigidClusteredParticleHandleImp<T, d, true>* Handle() const { return PBDRigidClusteredParticles->Handle(ParticleIdx); }
 	TPBDRigidClusteredParticleHandleImp<T, d, true>* Handle() { return PBDRigidClusteredParticles->Handle(ParticleIdx); }
 
-	static constexpr EParticleType StaticType() { return EParticleType::Rigid; }
+	static constexpr EParticleType StaticType() { return EParticleType::Clustered; }
 
 	int32 TransientParticleIndex() const { return ParticleIdx; }
 
@@ -2907,12 +2923,33 @@ public:
 		}
 	}
 
+	UE_DEPRECATED(5.8, "Use SetShapeFilterData instead")
 	void SetShapeSimData(int32 InShapeIndex,const FCollisionFilterData& SimData)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const FCollisionFilterData& Current = MShapesArray[InShapeIndex]->GetSimData();
 		if(Current != SimData)
 		{
 			MShapesArray[InShapeIndex]->SetSimData(SimData);
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	void SetShapeFilterData(int32 InShapeIndex, const Chaos::Filter::FShapeFilterData& FilterData)
+	{
+		const Chaos::Filter::FShapeFilterData& Current = MShapesArray[InShapeIndex]->GetShapeFilterData();
+		if (Current != FilterData)
+		{
+			MShapesArray[InShapeIndex]->SetShapeFilterData(FilterData);
+		}
+	}
+
+	void SetShapeFilterInstanceData(int32 InShapeIndex, const Chaos::Filter::FInstanceData& InstanceData)
+	{
+		const Chaos::Filter::FInstanceData& Current = MShapesArray[InShapeIndex]->GetFilterInstanceData();
+		if (Current != InstanceData)
+		{
+			MShapesArray[InShapeIndex]->SetFilterInstanceData(InstanceData);
 		}
 	}
 
@@ -3044,6 +3081,11 @@ public:
 	}
 
 	const FDirtyChaosPropertyFlags& DirtyFlags() const
+	{
+		return MDirtyFlags;
+	}
+
+	FDirtyChaosPropertyFlags& DirtyFlags()
 	{
 		return MDirtyFlags;
 	}
@@ -3262,16 +3304,9 @@ void UpdateParticleShapes(const TArray<ParticleType*>& ShapesParticles, const FI
 				}
     
 				{
-					FCollisionFilterData Data = TemplateShape->GetQueryData();
-					Data.Word0 = ActorId;
-					ShapeData->SetQueryData(Data);
-				}
-    
-				{
-					FCollisionFilterData Data = TemplateShape->GetSimData();
-					Data.Word0 = 0;
-					Data.Word2 = ComponentID;
-					ShapeData->SetSimData(Data);
+					const Chaos::Filter::FInstanceData InstanceData(ActorId, ComponentID);
+					ShapeData->SetFilterInstanceData(InstanceData);
+					ShapeData->SetShapeFilterData(TemplateShape->GetShapeFilterData());
 				}
     
 				ShapeData->SetSimEnabled(TemplateShape->GetSimEnabled());
@@ -3968,7 +4003,9 @@ template <typename TParticle>
 		// For queries we can ignore any shapes that are not query-enabled (e.g., sim- and probe-only)
 		if (Shape->GetQueryEnabled())
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const FCollisionFilterData& ShapeQueryData = Shape->GetQueryData();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			OutQueryFilterData.Word0 |= ShapeQueryData.Word0;
 			OutQueryFilterData.Word1 |= ShapeQueryData.Word1;
 			OutQueryFilterData.Word2 |= ShapeQueryData.Word2;
@@ -3978,38 +4015,22 @@ template <typename TParticle>
 }
 
 template <typename TParticle>
-/* static */ void FAccelerationStructureHandle::ComputeParticleSimFilterDataFromShapes(const TParticle& Particle, FCollisionFilterData& OutSimFilterData)
+/* static */ void FAccelerationStructureHandle::ComputeFilterDataFromShapes(const TParticle& Particle, Chaos::Filter::FShapeUnionFilterData& OutFilter)
 {
-	const auto& Shapes = Particle.ShapesArray();
-	OutSimFilterData.Word2 = 0;
+	const FShapesArray& Shapes = Particle.ShapesArray();
+	OutFilter = Chaos::Filter::FShapeUnionFilterData();
 	for (const auto& Shape : Shapes)
 	{
-		// In the simulation we can ignore query-only shapes, but need to know about sim- and probe-enabled shapes
-		if (Shape->GetSimEnabled() || Shape->GetIsProbe())
-		{
-			const FCollisionFilterData& ShapeSimData = Shape->GetSimData();
-
-			// Word3 contains the channel index, this cannot be or'd together. Instead, expand the index to the bitmask and or that. 
-			// No one currently uses word2 (the component ID) which would also be invalid to or, so re-use that memory.
-			uint8 UnusedMaskFilter;
-			const uint32 ShapeChannel = GetChaosCollisionChannelAndExtraFilter(ShapeSimData.Word3, UnusedMaskFilter);
-			const uint32 ShapeChannelMask = 1 << ShapeChannel;
-
-			OutSimFilterData.Word0 |= ShapeSimData.Word0;
-			OutSimFilterData.Word1 |= ShapeSimData.Word1;
-			OutSimFilterData.Word2 |= ShapeChannelMask;
-			OutSimFilterData.Word3 |= ShapeSimData.Word3;
-		}
+		const bool bSimEnabled = Shape->GetSimEnabled() || Shape->GetIsProbe();
+		const bool bQueryEnabled = Shape->GetQueryEnabled();
+		OutFilter.Combine(Shape->GetShapeFilterData(), bQueryEnabled, bSimEnabled);
 	}
 }
 
 template <typename TParticle>
 FORCEINLINE_DEBUGGABLE void FAccelerationStructureHandle::UpdatePrePreFilter(const TParticle& Particle)
 {
-	ComputeParticleQueryFilterDataFromShapes(Particle, UnionQueryFilterData);
-	PRAGMA_DISABLE_INTERNAL_WARNINGS
-	ComputeParticleSimFilterDataFromShapes(Particle, UnionSimFilterData);
-	PRAGMA_ENABLE_INTERNAL_WARNINGS
+	ComputeFilterDataFromShapes(Particle, UnionFilter);
 	bCanPrePreFilter = true;
 }
 

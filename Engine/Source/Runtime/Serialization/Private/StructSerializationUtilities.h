@@ -19,7 +19,7 @@ namespace StructSerializationUtilities
 										, NAME_Box
 										, NAME_Box2D
 										, NAME_BoxSphereBounds
-										, FName(TEXT("OrientedBox"))};
+										, FName("OrientedBox")};
 		if (Type)
 		{
 			const FName StructName = Type->GetFName();

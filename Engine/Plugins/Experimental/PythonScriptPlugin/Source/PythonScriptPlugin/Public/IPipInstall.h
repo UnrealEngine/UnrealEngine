@@ -14,7 +14,7 @@ struct ICmdProgressNotifier
 	virtual void UpdateProgress(float UpdateWorkDone, float UpdateTotalWork, const FText& Status) = 0;
 	virtual void Completed(bool bSuccess) = 0;
 
-	virtual ~ICmdProgressNotifier(){};
+	virtual ~ICmdProgressNotifier()= default;
 };
 
 /**
@@ -40,5 +40,5 @@ public:
 	// Register the site-packages path with embedded python env
 	virtual bool RegisterPipSitePackagesPath() const = 0;
 	
-	virtual ~IPipInstall(){};
+	virtual ~IPipInstall()= default;
 };

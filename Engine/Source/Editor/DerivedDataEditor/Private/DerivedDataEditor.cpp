@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DerivedDataEditor.h"
-#include "DerivedDataCacheNotifications.h"
-#include "IDerivedDataCacheNotifications.h"
 #include "DerivedDataInformation.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Modules/ModuleManager.h"
@@ -49,8 +47,6 @@ void FDerivedDataEditor::StartupModule()
 #endif // WITH_RELOAD
 
 	FDerivedDataEditorMenuCommands::Register();
-
-	DerivedDataCacheNotifications.Reset(new FDerivedDataCacheNotifications);
 }
 
 void FDerivedDataEditor::ShutdownModule()

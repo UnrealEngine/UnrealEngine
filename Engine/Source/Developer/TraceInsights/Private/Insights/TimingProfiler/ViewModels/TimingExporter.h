@@ -25,6 +25,11 @@ namespace TraceServices
 	struct FTimingProfilerEvent;
 }
 
+namespace UE::Insights
+{
+	class FUtf8FileWriter;
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 namespace UE::Insights::TimingProfiler
@@ -59,6 +64,11 @@ public:
 		 * If nullptr, it uses the default list of columns.
 		 */
 		const TArray<FName>* Columns = nullptr;
+
+		/**
+		 *  When enabled, the format will be appended to the timers static name for events with metadata specs.
+		 */
+		bool bShowFormatInTimerNames = true;
 	};
 
 	struct FExportTimingEventsParams
@@ -140,6 +150,11 @@ public:
 		using FExportTimingEventsParams::Region;
 
 		TSet<uint32> TimerIds;
+
+		/**
+		 *  When enabled, the format will be appended to the timers static name for events with metadata specs.
+		 */
+		bool bShowFormatInTimerNames = true;
 	};
 
 	struct FExportCountersParams
@@ -190,61 +205,12 @@ public:
 	};
 
 private:
-	static constexpr int32 StringBuilderBufferSize = 32 * 1024;
-	typedef TUtf8StringBuilder<StringBuilderBufferSize> FUtf8StringBuilder;
-
-	class FUtf8Writer
-	{
-	public:
-		FUtf8Writer(IFileHandle* InFileHandle, bool bIsCSV)
-			: FileHandle(InFileHandle)
-			, Separator(bIsCSV ? UTF8CHAR(',') : UTF8CHAR('\t'))
-		{
-			check(FileHandle);
-		}
-
-		~FUtf8Writer()
-		{
-		}
-
-		FUtf8StringBuilder& GetStringBuilder() { return StringBuilder; }
-		UTF8CHAR GetSeparator() const { return Separator; }
-		UTF8CHAR GetLineEnd() const { return UTF8CHAR('\n'); }
-
-		void AppendSeparator()
-		{
-			StringBuilder.AppendChar(Separator);
-		}
-
-		void AppendLineEnd()
-		{
-			StringBuilder.AppendChar(UTF8CHAR('\n'));
-			WriteStringBuilder(StringBuilderBufferSize - 1024);
-		}
-
-		void AppendString(const TCHAR* InString);
-		void Append(const FString& InString) { StringBuilder.Append(InString); }
-
-		void Flush()
-		{
-			WriteStringBuilder(0);
-		}
-
-	private:
-		void WriteStringBuilder(int32 CacheLen);
-
-	private:
-		IFileHandle* FileHandle;
-		FUtf8StringBuilder StringBuilder;
-		UTF8CHAR Separator;
-	};
-
 	struct FExportTimingEventsInternalParams
 	{
 		const FTimingExporter& Exporter;
 		const FExportTimingEventsParams& UserParams;
 		const TArray<FName>& Columns;
-		FUtf8Writer& Writer;
+		FUtf8FileWriter& Writer;
 		uint32 ThreadId;
 		const TCHAR* ThreadName;
 	};
@@ -337,6 +303,7 @@ private:
 	int32 ExportTimerCalleesByRegions(const FString& FilenamePattern, const FExportTimerCalleesParams& Params) const;
 	int32 ExportCounterAsTextByRegions(const FString& Filename, uint32 CounterId, FExportCounterParams& Params) const;
 	static uint32 GetNonCollidingId(uint32 QueueId);
+	static uint32 GetFrameTypeNonCollidingId(uint32 FrameType);
 
 private:
 	const TraceServices::IAnalysisSession& Session;

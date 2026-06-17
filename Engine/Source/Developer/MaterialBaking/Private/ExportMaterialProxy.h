@@ -210,11 +210,11 @@ struct FExportMaterialCompiler : public FProxyMaterialCompiler
 	virtual EMaterialCompilerType GetCompilerType() const override { return EMaterialCompilerType::MaterialProxy; }
 };
 
-class FExportMaterialProxy : public FMaterial, public FMaterialRenderProxy
+class FExportMaterialProxy : public FEditorMaterialResourceBase, public FMaterialRenderProxy
 {
 public:
 	FExportMaterialProxy(UMaterialInterface* InMaterialInterface, EMaterialProperty InPropertyToCompile, const FString& InCustomOutputToCompile = TEXT(""), bool bInSynchronousCompilation = true, bool bTangentSpaceNormal = false, EBlendMode ProxyBlendMode = BLEND_Opaque, bool bAllowPixelDepthOffset = true)
-		: FMaterial()
+		: FEditorMaterialResourceBase()
 		, FMaterialRenderProxy(GetPathNameSafe(InMaterialInterface->GetMaterial()))
 		, MaterialInterface(InMaterialInterface)
 		, PropertyToCompile(InPropertyToCompile)
@@ -225,7 +225,7 @@ public:
 	{
 		SetQualityLevelProperties(GMaxRHIShaderPlatform);
 		Material = InMaterialInterface->GetMaterial();
-		ReferencedTextures = InMaterialInterface->GetReferencedTextures();
+		ReferencedTextures = InMaterialInterface->GetDefaultTextures();
 		ReferencedTextureCollections = InMaterialInterface->GetReferencedTextureCollections();
 
 		const FMaterialResource* Resource = InMaterialInterface->GetMaterialResource(GMaxRHIShaderPlatform);
@@ -298,16 +298,6 @@ public:
 		const bool bPCPlatform = !IsConsolePlatform(GetShaderPlatform());
 		const bool bCorrectFrequency = ShaderType->GetFrequency() == SF_Vertex || ShaderType->GetFrequency() == SF_Pixel;
 		return bCorrectVertexFactory && bPCPlatform && bCorrectFrequency;
-	}
-
-	virtual TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const override
-	{
-		return ReferencedTextures;
-	}
-
-	virtual TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const override
-	{
-		return ReferencedTextureCollections;
 	}
 
 	virtual void GetStaticParameterSet(FStaticParameterSet& OutSet) const override
@@ -462,7 +452,7 @@ public:
 		else if (Property == MP_WorldPositionOffset || Property == MP_Displacement)
 		{
 			//This property MUST return 0 as a default or during the process of rendering textures out for lightmass to use, pixels will be off by 1.
-			return Compiler->Constant(0.0f);
+			return Compiler->Constant3(0.0f, 0.0f, 0.0f);
 		}
 		else if (Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7)
 		{
@@ -500,7 +490,9 @@ public:
 				// This is because we do not only compile EmissiveColor only anymore since we use the specified shading model (see GetShadingModels below).
 				return Compiler->Constant(0.5f);
 			}
-			return Compiler->Constant(1.0f);
+			// Return the proper default value for each property so the translator doesn't
+			// falsely detect usage of features like WPO, anisotropy, etc.
+			return FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Property);
 		}
 	}
 
@@ -726,8 +718,6 @@ private:
 	/** The material interface for this proxy */
 	UMaterialInterface* MaterialInterface;
 	UMaterial* Material;
-	TArray<TObjectPtr<UObject>> ReferencedTextures;
-	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;
 	/** The property to compile for rendering the sample */
 	EMaterialProperty PropertyToCompile;
 	/** Stores which exported attribute this proxy is compiling for. */

@@ -16,6 +16,10 @@ class UAnimGraphNode_BlendProfileLayeredBlend : public UAnimGraphNode_BlendListB
 	UPROPERTY(EditAnywhere, Category=Settings)
 	FAnimNode_BlendProfileLayeredBlend Node;
 
+	// UObject interface
+	virtual void Serialize(FArchive& Ar) override;
+	// End of UObject interface
+
 	// UEdGraphNode interface
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetTooltipText() const override;

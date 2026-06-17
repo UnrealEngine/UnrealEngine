@@ -25,7 +25,19 @@ namespace UE::Core::Private
 	[[noreturn]] CORE_API void OnInvalidSetNum(unsigned long long NewNum);
 }
 
-#define TSETPRIVATEFRIEND PREPROCESSOR_JOIN(UE_TCOMPACT_SET, PrivateFriend)
+// Array view is a unique feature for compact sets since the data is not allowed to have holes like sparse set
+// However to maintain compatibilty with sparse set this feature is not available by default
+#if !defined(UE_TCOMPACT_SET_ARRAY_VIEW)
+#define UE_TCOMPACT_SET_ARRAY_VIEW 0
+#endif
+
+#if UE_TCOMPACT_SET_ARRAY_VIEW || defined(UE_TCOMPACT_SET_FORCE_ARRAY_VIEW)
+#define UE_TCOMPACT_SET_ARRAY_VIEW_ENABLED 1
+#else
+#define UE_TCOMPACT_SET_ARRAY_VIEW_ENABLED 0
+#endif
+
+#define TSETPRIVATEFRIEND UE_JOIN(UE_TCOMPACT_SET, PrivateFriend)
 
 /**
  * A set with an optional KeyFuncs parameters for customizing how the elements are compared and searched.  
@@ -42,14 +54,15 @@ namespace UE::Core::Private
  *    the cache misses of reading key data and doing the hashing *before* acquiring the lock.
  *
  * Here's a visual example of the data layout for the compact set
- *  ____________ ___________ ________________ ____________
- * |            |           |                |            |
- * | Data Array | Hash Size | Collision List | Hash Table |
- * |____________|___________|________________|____________|
+ *  ____________ ___________ ________________ _____________ ____________
+ * |            |           |                | (Optional)  |            |
+ * | Data Array | Hash Size | Collision List | Key Storage | Hash Table |
+ * |____________|___________|________________|_____________|____________|
  * 
  * Data Array - Payload of the set. This is a just a regular array of items without any empty spots
  * Hash Size - 4 byte integer to reference how big the hash table is. Storing this is significantly faster than trying to recalculate it
  * Collision List - For each entry in the Data Array there is an entry in this list that may contain a valid index to the next item to consider for hash table collisions
+ * (Optional) Key Storage - If enabled, stores "GetHashKey(Item) % (HashSize - 1)" so we can remove an item without having to rehash it.
  * Hash Table - Power of 2 table to lookup the first index of a given hash value
  *
  **/
@@ -86,12 +99,12 @@ private:
 	public:
 		using ElementItType = std::conditional_t<bConst, const ElementType, ElementType>;
 
-		[[nodiscard]] UE_FORCEINLINE_HINT TBaseIterator(SetType& InSet)
+		[[nodiscard]] explicit UE_FORCEINLINE_HINT TBaseIterator(SetType& InSet)
 		: TBaseIterator(InSet, 0)
 		{
 		}
 
-		[[nodiscard]] inline TBaseIterator(SetType& InSet, SizeType StartIndex)
+		[[nodiscard]] explicit inline TBaseIterator(SetType& InSet, SizeType StartIndex)
 		: Set(InSet)
 		, Index(StartIndex)
 #if DO_CHECK
@@ -105,11 +118,17 @@ private:
 
 		[[nodiscard]] UE_FORCEINLINE_HINT ElementItType & operator*() const
 		{
+#if DO_CHECK
+			checkf(LastRemoved == INDEX_NONE, TEXT("Accessing iterator after it was removed from the set and before it was incremented to the next valid elements."));
+#endif
 			return Set[FSetElementId::FromInteger(Index)];
 		}
 
 		[[nodiscard]] UE_FORCEINLINE_HINT ElementItType* operator->() const
 		{
+#if DO_CHECK
+			checkf(LastRemoved == INDEX_NONE, TEXT("Accessing iterator after it was removed from the set and before it was incremented to the next valid elements."));
+#endif
 			return &Set[FSetElementId::FromInteger(Index)];
 		}
 
@@ -118,6 +137,7 @@ private:
 #if DO_CHECK
 			const int32 SetNum = Set.Num();
 			checkf(SetNum >= InitialNum, TEXT("Sets/Maps should never have elements removed during iteration outside of Iterator.RemoveCurrent(). InitialNum %d CurrentNum %d"), InitialNum, SetNum);
+			LastRemoved = INDEX_NONE;
 #endif
 			++Index;
 			return *this;
@@ -151,6 +171,7 @@ private:
 		SizeType Index;
 #if DO_CHECK
 		SizeType InitialNum;
+		SizeType LastRemoved = INDEX_NONE;
 #endif
 	};
 
@@ -171,7 +192,7 @@ private:
 		>;
 
 		/** Initialization constructor. */
-		[[nodiscard]] inline TBaseKeyIterator(SetType& InSet, KeyArgumentType InKey)
+		[[nodiscard]] explicit inline TBaseKeyIterator(SetType& InSet, KeyArgumentType InKey)
 		: Set  (InSet)
 		, Key  (InKey)
 		, HashTable(InSet.Num() ? Set.GetConstHashTableView() : FConstCompactHashTableView())
@@ -191,6 +212,7 @@ private:
 			// Note: Adding new elements is safe, however they will be guaranteed to be missed by the current iteration
 #if DO_CHECK
 			checkf(SetNum >= InitialNum, TEXT("Sets/Maps should never have elements removed during iteration outside of Iterator.RemoveCurrent(). InitialNum %d CurrentNum %d"), InitialNum, SetNum);
+			LastRemoved = INDEX_NONE;
 #endif
 
 			Index = NextIndex;
@@ -242,6 +264,7 @@ private:
 
 #if DO_CHECK
 		SizeType InitialNum;
+		SizeType LastRemoved = INDEX_NONE;
 #endif
 	};
 
@@ -262,11 +285,14 @@ public:
 		/** Removes the current element from the set. */
 		inline void RemoveCurrent()
 		{
-			this->Set.Remove(this->GetId());
-			--this->Index;
 #if DO_CHECK
+			checkf(this->LastRemoved == INDEX_NONE, TEXT("RemoveCurrent was already called for the current iteration index of %d"), this->LastRemoved);
+			this->LastRemoved = this->Index;
 			--this->InitialNum;
 #endif
+
+			this->Set.Remove(this->GetId());
+			--this->Index;
 		}
 	};
 
@@ -286,15 +312,18 @@ public:
 		/** Removes the current element from the set. */
 		inline void RemoveCurrent()
 		{
-			this->Set.Remove(this->GetId());
 #if DO_CHECK
+			checkf(this->LastRemoved == INDEX_NONE, TEXT("RemoveCurrent was already called for the current iteration index of %d"), this->LastRemoved);
+			this->LastRemoved = this->Index;
 			--this->InitialNum;
 #endif
 
+			this->Set.Remove(this->GetId());
+
 			// If the next element was the last in the set then it will get remapped to the current index, so fix that up
-			if (this->NextIndex == TBaseKeyIterator<false>::Set.Num())
+			if (this->NextIndex == this->Set.Num())
 			{
-				this->NextIndex = TBaseKeyIterator<false>::Index;
+				this->NextIndex = this->Index;
 			}
 
 			this->Index = INDEX_NONE;
@@ -399,6 +428,7 @@ public:
 	{
 		if (this != &Other)
 		{
+			DestructItems(GetData(), this->NumElements);
 			this->Elements.MoveToEmpty(Other.Elements);
 			this->NumElements = Other.NumElements;
 			this->MaxElements = Other.MaxElements;
@@ -485,6 +515,7 @@ public:
 		this->NumElements = 0;
 
 		ResizeAllocation(ExpectedNumElements);
+
 		if (this->MaxElements > 0)
 		{
 			GetHashTableView().Reset();
@@ -496,10 +527,39 @@ public:
 	{
 		if (this->NumElements > 0)
 		{
+			FCompactHashTableView HashTable = GetHashTableView();
+
+			#if UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+			if (this->NumElements < (SizeType)(HashTable.GetHashCount() / UE_SET_UNHASH_THRESHOLD_STORED_KEY))
+			{
+				for (int32 Index = 0; Index < this->NumElements; ++Index)
+				{
+					HashTable.RemoveHashElement(HashTable.GetStoredKey(Index, this->NumElements));
+				}
+			}
+			#else
+			if (this->NumElements < (SizeType)(HashTable.GetHashCount() / UE_SET_UNHASH_THRESHOLD_CALCULATE_KEY))
+			{
+				// if we've only used a portion of the full allocated size then it can be faster
+				// to only clear out the used hash elements instead of memsetting the whole of the memory
+				// The exact number can be hard to determine since we have to recalculate the hash value to clear it
+
+				for (const ElementType& Element : *this)
+				{
+					const KeyInitType Key = KeyFuncs::GetSetKey(Element);
+					const uint32 KeyHash = KeyFuncs::GetKeyHash(Key);
+
+					HashTable.RemoveHashElement(KeyHash);
+				}
+			}
+			#endif
+			else
+			{
+				HashTable.Reset();
+			}
+
 			DestructItems(GetData(), this->NumElements);
 			this->NumElements = 0;
-			
-			GetHashTableView().Reset();
 		}
 	}
 
@@ -535,25 +595,12 @@ public:
 		}
 	}
 
-	/** Deprecated - default behavior now, keeping this here so UE_TCOMPACT_SET can be swapped with TSet without changing code */
+	/** Deprecated */
 	void Compact()
 	{
-	}
-
-	/** Deprecated - use sparse array if this behavior is required, keeping this here so UE_TCOMPACT_SET can be swapped with TSet without changing code */
-	void CompactStable()
-	{
-		ensureMsgf(false, TEXT("Compact sets are always compact so CompactStable will not do anything. If you hit this then you likely need to use a different pattern to maintain order, see RemoveStable"));
-	}
-
-	/** Deprecated - unnecessary, keeping this here so UE_TCOMPACT_SET can be swapped with TSet without changing code */
-	void SortFreeList()
-	{
-	}
-
-	/** Deprecated - default behavior now, keeping this here so UE_TCOMPACT_SET can be swapped with TSet without changing code */
-	void Relax()
-	{
+		// Data is always compacted, but this is useful to be able to more easily swap between sparse and compact sets
+		// We can at least perform a shrink here to maintain memory parity with sparse set
+		Shrink();
 	}
 
 	/** 
@@ -610,7 +657,7 @@ public:
 		// Template property, branch will be optimized out
 		if constexpr (AllocatorType::RequireRangeCheck)
 		{
-			checkf(IsValidId(Id), TEXT("Array index out of bounds: %d into an array of size %lld"), Id.AsInteger(), (long long)this->NumElements); // & for one branch
+			checkf(IsValidId(Id), TEXT("Array index out of bounds: %d into an array of size %d"), Id.AsInteger(), this->NumElements);
 		}
 	}
 
@@ -651,11 +698,11 @@ public:
 	 */
 	UE_FORCEINLINE_HINT FSetElementId Add(const ElementType&  InElement, bool* bIsAlreadyInSetPtr = nullptr)
 	{
-		return EmplaceByHash(KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(InElement)), InElement, bIsAlreadyInSetPtr);
+		return Emplace(InElement, bIsAlreadyInSetPtr);
 	}
 	UE_FORCEINLINE_HINT FSetElementId Add(ElementType && InElement, bool* bIsAlreadyInSetPtr = nullptr)
 	{
-		return EmplaceByHash(KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(InElement)), MoveTempIfPossible(InElement), bIsAlreadyInSetPtr);
+		return Emplace(MoveTempIfPossible(InElement), bIsAlreadyInSetPtr);
 	}
 
 	/**
@@ -808,7 +855,8 @@ public:
 	}
 	UE_FORCEINLINE_HINT ElementType& FindOrAdd(InElementType && InElement, bool* bIsAlreadyInSetPtr = nullptr)
 	{
-		return FindOrAddByHash(KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(InElement)), MoveTempIfPossible(InElement), bIsAlreadyInSetPtr);
+		const uint32 KeyHash = KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(InElement));
+		return FindOrAddByHash(KeyHash, MoveTempIfPossible(InElement), bIsAlreadyInSetPtr);
 	}
 
 	/**
@@ -1142,13 +1190,13 @@ public:
 	{
 		if (this->MaxElements == 0)
 		{
-			Ar.Logf(TEXT("UE_TCOMPACT_SET: empty"), this->NumElements, this->MaxElements);
+			Ar.Log(TEXT("UE_TCOMPACT_SET: empty"));
 		}
 		else if (this->MaxElements > 0)
 		{
 			FConstCompactHashTableView HashTable = this->GetConstHashTableView();
 
-			Ar.Logf(TEXT("UE_TCOMPACT_SET: %i elements, %i max elements, %i hash slots"), this->NumElements, this->MaxElements, HashTable.GetHashCount());
+			Ar.Logf(TEXT("UE_TCOMPACT_SET: %d elements, %d max elements, %d hash slots"), this->NumElements, this->MaxElements, HashTable.GetHashCount());
 
 			for (uint32 HashIndex = 0; HashIndex < HashTable.GetHashCount(); ++HashIndex)
 			{
@@ -1221,6 +1269,33 @@ public:
 		}
 		return Result;
 	}
+	
+	/** @return the symmetric difference of two sets. (A not in B and B not in A where A is this and B is Other) */
+	[[nodiscard]] UE_TCOMPACT_SET SymmetricDifference(const UE_TCOMPACT_SET& OtherSet) const
+	{
+		UE_TCOMPACT_SET Result;
+		Result.Reserve(this->NumElements + OtherSet.NumElements); // Worst case: no overlap
+
+		// Add all elements from A that are not in B
+		for (const ElementType& Element : *this)
+		{
+			if (!OtherSet.Contains(KeyFuncs::GetSetKey(Element)))
+			{
+				Result.Add(Element);
+			}
+		}
+
+		// Add all elements from B that are not in A
+		for (const ElementType& Element : OtherSet)
+		{
+			if (!this->Contains(KeyFuncs::GetSetKey(Element)))
+			{
+				Result.Add(Element);
+			}
+		}
+
+		return Result;
+	}
 
 	/**
 	 * Determine whether the specified set is entirely included within this set
@@ -1251,17 +1326,19 @@ public:
 		return bIncludesSet;
 	}
 
-	/** @return a TArray that's a copy of all the elements in this set, prefer using ArrayView where possible. */
+	/** @return a TArray that's a copy of all the elements in this set, prefer using ArrayView if available. */
 	[[nodiscard]] TArray<ElementType> Array() const
 	{
 		return TArray<ElementType>(GetData(), this->NumElements);
 	}
 
+#if UE_TCOMPACT_SET_ARRAY_VIEW_ENABLED
 	/** @return a readonly TArrayView of the elements */
 	[[nodiscard]] TArrayView<const ElementType> ArrayView() const
 	{
 		return TArrayView<const ElementType>(GetData(), this->NumElements);
 	}
+#endif
 
 	/** Creates an iterator for the contents of this set */
 	[[nodiscard]] UE_FORCEINLINE_HINT TIterator CreateIterator()
@@ -1471,7 +1548,7 @@ private:
 		// Inlining this can save up to 40% perf compared to GetHashTableView().Find()
 		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) \
 				const Type* NextIndices = (const Type *)NextIndicesData; \
-				const Type* HashIndices = NextIndices + this->MaxElements; \
+				const Type* HashIndices = NextIndices + this->MaxElements * this->KeyStorageMultiplier; \
 				for (Type Index = HashIndices[KeyHash & (HashCount-1)]; Index != (Type)INDEX_NONE; Index = NextIndices[Index]) \
 				{ \
 					checkSlow((SizeType)Index < this->NumElements); \
@@ -1490,43 +1567,53 @@ private:
 	template <bool IsStable = false>
 	void RemoveByIndex(const SizeType ElementIndex)
 	{
-		checkf(ElementIndex >= 0 && ElementIndex < this->NumElements, TEXT("Invalid ElementIndex passed to UE_TCOMPACT_SET::RemoveByIndex"));
-		RemoveByIndexAndHash<IsStable>(ElementIndex, KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(GetData()[ElementIndex])));
-	}
-
-	template <bool IsStable = false>
-	void RemoveByIndexAndHash(const SizeType ElementIndex, const uint32 KeyHash)
-	{
-		checkf(ElementIndex >= 0 && ElementIndex < this->NumElements, TEXT("Invalid ElementIndex passed to UE_TCOMPACT_SET::RemoveByIndex"));
+		checkf(ElementIndex >= 0 && ElementIndex < this->NumElements, TEXT("Invalid ElementIndex (%d) passed to UE_TCOMPACT_SET::RemoveByIndex. NumElements=%d"), ElementIndex, this->NumElements);
 
 		ElementType* ElementsData = GetData();
 		FCompactHashTableView HashTable = GetHashTableView();
 
+		#if UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+		RemoveByIndexAndHash<IsStable>(ElementIndex, HashTable.GetStoredKey(ElementIndex, this->NumElements), ElementsData, HashTable);
+		#else
+		RemoveByIndexAndHash<IsStable>(ElementIndex, KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(ElementsData[ElementIndex])), ElementsData, HashTable);
+		#endif
+	}
+
+	template <bool IsStable = false>
+	SizeType RemoveByIndexAndHash(const SizeType ElementIndex, const uint32 KeyHash, ElementType* ElementsData, FCompactHashTableView& HashTable)
+	{
 		const SizeType LastElementIndex = this->NumElements - 1;
+		SizeType NextIndex; 
+		
+		// Note: Destructing/moving elements for better debugability
 		if (ElementIndex == LastElementIndex)
 		{
-			HashTable.Remove(ElementIndex, KeyHash, ElementIndex, KeyHash);
+			NextIndex = HashTable.Remove(ElementIndex, KeyHash, ElementIndex, KeyHash);
+			
 			ElementsData[LastElementIndex].~ElementType();
+		}
+		else if constexpr (IsStable)
+		{
+			NextIndex = HashTable.RemoveStable(ElementIndex, KeyHash);
+
+			ElementsData[ElementIndex].~ElementType();
+			RelocateConstructItems<ElementType>(ElementsData + ElementIndex, ElementsData + ElementIndex + 1, LastElementIndex - ElementIndex);
 		}
 		else
 		{
-			if constexpr (IsStable)
-			{
-				HashTable.RemoveStable(ElementIndex, KeyHash);
-
-				ElementsData[ElementIndex].~ElementType();
-				RelocateConstructItems<ElementType>(ElementsData + ElementIndex, ElementsData + ElementIndex + 1, LastElementIndex - ElementIndex);
-			}
-			else
-			{
-				const uint32 LastElementHash = KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(ElementsData[LastElementIndex]));
-				HashTable.Remove(ElementIndex, KeyHash, LastElementIndex, LastElementHash);
-
-				MoveByRelocate(ElementsData[ElementIndex], ElementsData[LastElementIndex]);
-			}
+			#if UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+			const uint32 LastElementHash = HashTable.GetStoredKey(LastElementIndex, this->NumElements);
+			#else
+			const uint32 LastElementHash = KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(ElementsData[LastElementIndex]));
+			#endif
+			NextIndex = HashTable.Remove(ElementIndex, KeyHash, LastElementIndex, LastElementHash);
+			
+			MoveByRelocate(ElementsData[ElementIndex], ElementsData[LastElementIndex]);
 		}
 
 		--this->NumElements;
+
+		return NextIndex;
 	}
 
 	template<typename ComparableKey, bool IsStable = false>
@@ -1535,45 +1622,31 @@ private:
 		checkSlow(this->NumElements > 0);
 		int32 NumRemovedElements = 0;
 
-		const ElementType* ElementsData = GetData();
+		ElementType* ElementsData = GetData();
 		FCompactHashTableView HashTable = GetHashTableView();
 
-		SizeType LastElementIndex = INDEX_NONE;
 		SizeType ElementIndex = HashTable.GetFirst(KeyHash);
 
 		while (ElementIndex != INDEX_NONE)
 		{
+			checkf(ElementIndex >= 0 && ElementIndex < this->NumElements, TEXT("Invalid ElementIndex (%d) passed to UE_TCOMPACT_SET::RemoveByIndexAndHash. NumElements=%d"), ElementIndex, this->NumElements);
 			if (KeyFuncs::Matches(KeyFuncs::GetSetKey(ElementsData[ElementIndex]), Key))
 			{
-				RemoveByIndexAndHash<IsStable>(ElementIndex, KeyHash);
-				NumRemovedElements++;
-
 				if constexpr (!KeyFuncs::bAllowDuplicateKeys)
 				{
+					RemoveByIndexAndHash<IsStable>(ElementIndex, KeyHash, ElementsData, HashTable);
 					// If the hash disallows duplicate keys, we're done removing after the first matched key.
-					break;
+					return 1;
 				}
 				else
 				{
-					if (LastElementIndex == INDEX_NONE)
-					{
-						ElementIndex = HashTable.GetFirst(KeyHash);
-					}
-					else
-					{
-						if (LastElementIndex == this->NumElements) // Would have been remapped to ElementIndex
-						{
-							LastElementIndex = ElementIndex;
-						}
-
-						ElementIndex = HashTable.GetNext(LastElementIndex, this->NumElements);
-					}
+					ElementIndex = RemoveByIndexAndHash<IsStable>(ElementIndex, KeyHash, ElementsData, HashTable);
+					NumRemovedElements++;
 				}
 			}
 			else
 			{
-				LastElementIndex = ElementIndex;
-				ElementIndex = HashTable.GetNext(LastElementIndex, this->NumElements);
+				ElementIndex = HashTable.GetNext(ElementIndex, this->NumElements);
 			}
 		}
 
@@ -1648,6 +1721,15 @@ struct TSETPRIVATEFRIEND
 			{
 				Ar << Element;
 			}
+
+			// Modifying refs is similar to load, in that we need to rehash the values after serializing.
+			// Ex: See FArchiveReplaceObjectRef, which is often used to patch references via serialization.
+			// This is reflecting the same logic being used in TScriptSparseSet for now to ensure correctness.
+			// @todo - Maybe this could be optimized later to only rehash when the elements are pointer types.
+			if (Ar.IsModifyingWeakAndStrongReferences() && !Ar.IsSaving())
+			{
+				Set.Rehash();
+			}
 		}
 		return Ar;
 	}
@@ -1659,7 +1741,8 @@ struct TSETPRIVATEFRIEND
 		int32 NumElements = Set.Num();
 		FStructuredArchive::FArray Array = Slot.EnterArray(NumElements);
 
-		if (Slot.GetUnderlyingArchive().IsLoading())
+		FArchive& Ar = Slot.GetUnderlyingArchive();
+		if (Ar.IsLoading())
 		{
 			// We can skip the reset on Empty and do it once at the end with Rehash
 			DestructItems(Set.GetData(), Set.Num());
@@ -1682,6 +1765,15 @@ struct TSETPRIVATEFRIEND
 			{
 				FStructuredArchive::FSlot ElementSlot = Array.EnterElement();
 				ElementSlot << Element;
+			}
+
+			// Modifying refs is similar to load, in that we need to rehash the values after serializing.
+			// Ex: See FArchiveReplaceObjectRef, which is often used to patch references via serialization.
+			// This is reflecting the same logic being used in TScriptSparseSet for now to ensure correctness.
+			// @todo - Maybe this could be optimized later to only rehash when the elements are pointer types.
+			if (Ar.IsModifyingWeakAndStrongReferences() && !Ar.IsSaving())
+			{
+				Set.Rehash();
 			}
 		}
 	}
@@ -1720,9 +1812,8 @@ template<typename ElementType, typename KeyFuncs, typename Allocator>
 	return !TSETPRIVATEFRIEND::LegacyCompareEqual(A, B);
 }
 
-template <typename ElementType, typename KeyFuncs, typename Allocator> struct TIsTSet<               UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>> { enum { Value = true }; };
-template <typename ElementType, typename KeyFuncs, typename Allocator> struct TIsTSet<const          UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>> { enum { Value = true }; };
-template <typename ElementType, typename KeyFuncs, typename Allocator> struct TIsTSet<      volatile UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>> { enum { Value = true }; };
-template <typename ElementType, typename KeyFuncs, typename Allocator> struct TIsTSet<const volatile UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>> { enum { Value = true }; };
+template <typename ElementType, typename KeyFuncs, typename Allocator>
+inline constexpr bool TIsTSet_V<UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>> = true;
 
 #undef TSETPRIVATEFRIEND
+#undef UE_TCOMPACT_SET_ARRAY_VIEW_ENABLED

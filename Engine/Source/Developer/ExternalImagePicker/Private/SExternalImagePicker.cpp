@@ -298,7 +298,7 @@ TSharedPtr< FSlateDynamicImageBrush > SExternalImagePicker::LoadImageAsBrush( co
 
 		if (!bSucceeded)
 		{
-			UE_LOG(LogSlate, Log, TEXT("External Image Picker: DecompressImage failed"));
+			UE_LOGF(LogSlate, Log, "External Image Picker: DecompressImage failed");
 			ErrorHintWidget->SetError(LOCTEXT("BadFormatHint", "Unsupported image format"));
 		}
 		else
@@ -320,7 +320,7 @@ TSharedPtr< FSlateDynamicImageBrush > SExternalImagePicker::LoadImageAsBrush( co
 	}
 	else
 	{
-		UE_LOG(LogSlate, Log, TEXT("Could not find file for image: %s"), *ImagePath);
+		UE_LOGF(LogSlate, Log, "Could not find file for image: %ls", *ImagePath);
 	}
 
 	return Brush;
@@ -367,7 +367,7 @@ FReply SExternalImagePicker::OnPickFile()
 				{
 					// can fail due to source control and other things
 					
-					UE_LOG(LogSlate, Warning, TEXT("OnExternalImagePicked.Execute failed : %s, %s"), *SourceImagePath, *TargetImagePath);
+					UE_LOGF(LogSlate, Warning, "OnExternalImagePicked.Execute failed : %ls, %ls", *SourceImagePath, *TargetImagePath);
 				}
 				else
 				{

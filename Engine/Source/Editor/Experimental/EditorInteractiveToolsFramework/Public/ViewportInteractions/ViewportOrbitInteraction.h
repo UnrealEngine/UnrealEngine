@@ -20,16 +20,20 @@ class UViewportOrbitInteraction
 public:
 	UE_API UViewportOrbitInteraction();
 
-	//~ Begin IClickDragBehaviorTarget
-	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
-	UE_API virtual void OnClickPress(const FInputDeviceRay& InPressPos) override;
-	UE_API virtual void OnClickRelease(const FInputDeviceRay& InReleasePos) override;
-	//~ End IClickDragBehaviorTarget
+	//~ Begin IViewportClickDragBehaviorTarget
+	UE_API virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override;
+	UE_API virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override;
+	//~ End IViewportClickDragBehaviorTarget
 
 	//~ Begin UViewportDragInteraction
+	UE_API virtual bool CanBeActivated() const override;
 	UE_API virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY) override;
-	UE_API virtual bool CanBeActivated(const FInputDeviceState& InInputDeviceState = FInputDeviceState()) const override;
 	//~ End UViewportDragInteraction
+	
+private:
+	UE::Editor::ViewportInteractions::FButtonBindings NormalBindings;
+	UE::Editor::ViewportInteractions::FButtonBindings CameraLockedBindings;
+	const UE::Editor::ViewportInteractions::FButtonBindings& GetBindings() const; 
 };
 
 #undef UE_API

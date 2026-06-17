@@ -188,6 +188,34 @@ bool FRegexMatcher::FindNext()
 	return ICURegexMatcher.IsValid() && ICURegexMatcher->find() != 0;
 }
 
+FString FRegexMatcher::ReplaceFirst(FStringView Replacement)
+{
+	TSharedPtr<icu::RegexMatcher> ICURegexMatcher = Implementation->GetInternalRegexMatcher();
+	if (ICURegexMatcher.IsValid())
+	{
+		UErrorCode ICUStatus = U_ZERO_ERROR;
+		icu::UnicodeString ReplacementString = ICUUtilities::ConvertString(Replacement);
+		icu::UnicodeString Result = ICURegexMatcher->replaceFirst(ReplacementString, ICUStatus);
+		return ICUUtilities::ConvertString(Result);
+	}
+
+	return FString(Replacement);
+}
+
+FString FRegexMatcher::ReplaceAll(FStringView Replacement)
+{
+	TSharedPtr<icu::RegexMatcher> ICURegexMatcher = Implementation->GetInternalRegexMatcher();
+	if (ICURegexMatcher.IsValid())
+	{
+		UErrorCode ICUStatus = U_ZERO_ERROR;
+		icu::UnicodeString ReplacementString = ICUUtilities::ConvertString(Replacement);
+		icu::UnicodeString Result = ICURegexMatcher->replaceAll(ReplacementString, ICUStatus);
+		return ICUUtilities::ConvertString(Result);
+	}
+
+	return FString(Replacement);
+}
+
 int32 FRegexMatcher::GetMatchBeginning()
 {
 	UErrorCode ICUStatus = U_ZERO_ERROR;

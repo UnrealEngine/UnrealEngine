@@ -300,7 +300,7 @@ void UInterchangeImportTestPlan::SetupLevelForImport()
 			.SetTransactional(false)
 		);
 
-		UE_LOG(LogTemp, Display, TEXT("Test Plan World Path Name: %s"), *(TransientWorld.Get()->GetPathName()));
+		UE_LOGF(LogTemp, Display, "Test Plan World Path Name: %ls", *(TransientWorld.Get()->GetPathName()));
 	}
 }
 

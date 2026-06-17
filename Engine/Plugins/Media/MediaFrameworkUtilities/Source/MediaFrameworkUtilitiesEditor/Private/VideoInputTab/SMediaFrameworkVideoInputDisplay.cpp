@@ -194,7 +194,7 @@ void SMediaFrameworkVideoInputDisplay::OnMediaClosed()
 
 			if (MediaPlayer == MediaTexture->GetMediaPlayer())
 			{
-				UE_LOG(LogMediaFrameworkUtilitiesEditor, Warning, TEXT("The MediaTexture '%s' doesn't reference the MediaPlayer '%s' anymore."), *MediaTexture->GetName(), *MediaPlayer->GetName());
+				UE_LOGF(LogMediaFrameworkUtilitiesEditor, Warning, "The MediaTexture '%ls' doesn't reference the MediaPlayer '%ls' anymore.", *MediaTexture->GetName(), *MediaPlayer->GetName());
 			}
 
 			if (GEditor)
@@ -415,7 +415,7 @@ void SMediaFrameworkVideoInputMediaSourceDisplay::Construct(const FArguments& In
 		{
 			if (MediaPlayer->AffectedByPIEHandling)
 			{
-				UE_LOG(LogMediaFrameworkUtilitiesEditor, Warning, TEXT("The MediaPlayer '%s' will be closed when a PIE session starts or stop. You should uncheck 'Affected By PIE Handling' on the MediaPlayer."), *MediaPlayer->GetName());
+				UE_LOGF(LogMediaFrameworkUtilitiesEditor, Warning, "The MediaPlayer '%ls' will be closed when a PIE session starts or stop. You should uncheck 'Affected By PIE Handling' on the MediaPlayer.", *MediaPlayer->GetName());
 			}
 
 			if (GetDefault<UMediaFrameworkVideoInputSettings>()->bReopenMediaSources)
@@ -427,7 +427,7 @@ void SMediaFrameworkVideoInputMediaSourceDisplay::Construct(const FArguments& In
 		}
 		else
 		{
-			UE_LOG(LogMediaFrameworkUtilitiesEditor, Error, TEXT("There is not MediaPlayer associated with the MediaTexture '%s'."), *MediaTexture->GetName());
+			UE_LOGF(LogMediaFrameworkUtilitiesEditor, Error, "There is not MediaPlayer associated with the MediaTexture '%ls'.", *MediaTexture->GetName());
 		}
 
 		SMediaFrameworkVideoInputDisplay::Construct(MediaSource->GetName());

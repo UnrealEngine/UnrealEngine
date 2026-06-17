@@ -11,6 +11,7 @@
 #define ST_RoundedBox		7
 #define ST_SdfFont			8
 #define ST_MsdfFont			9
+#define ST_Dynamic			10 // Special variant that uses dynamic branches for all of the above shader types
 
 #if USE_MATERIALS
 #include "/Engine/Generated/Material.ush"

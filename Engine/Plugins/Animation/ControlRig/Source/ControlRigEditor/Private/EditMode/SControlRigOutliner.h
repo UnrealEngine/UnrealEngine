@@ -11,7 +11,7 @@
 #include "ControlRig.h"
 #include "ISequencer.h"
 #include "Rigs/RigHierarchy.h"
-#include "Editor/SRigHierarchyTreeView.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
 #include "Widgets/SBoxPanel.h"
 
 #define UE_API CONTROLRIGEDITOR_API
@@ -19,7 +19,7 @@
 
 class ISequencer;
 class SExpandableArea;
-class SSearchableRigHierarchyTreeView;
+class SRigHierarchySearchableTreeView;
 
 class SMultiRigHierarchyTreeView;
 class SMultiRigHierarchyItem;
@@ -53,7 +53,7 @@ struct FMultiRigTreeDelegates
 	}
 
 
-	const FRigTreeDisplaySettings& GetDisplaySettings() const
+	const FRigHierarchyTreeDisplaySettings& GetDisplaySettings() const
 	{
 		if (OnGetDisplaySettings.IsBound())
 		{
@@ -81,7 +81,7 @@ struct FMultiRigTreeDelegates
 		OnSelectionChanged.ExecuteIfBound(Selection, SelectInfo);
 	}
 
-	static UE_API FRigTreeDisplaySettings DefaultDisplaySettings;
+	static UE_API FRigHierarchyTreeDisplaySettings DefaultDisplaySettings;
 	bool bIsChangingRigHierarchy;
 };
 
@@ -106,9 +106,9 @@ public:
 	FMultiRigData(UControlRig* InControlRig, FRigElementKey InKey) : WeakControlRig(InControlRig), Type(EMultiRigDataType_Element), Key(InKey) {};
 	FMultiRigData(UControlRig* InControlRig, EMultiRigDataType InType, FName InName) : WeakControlRig(InControlRig), Type(InType), Name(InName) {};
 	FText GetName() const;
-	FText GetDisplayName(const FRigTreeDisplaySettings& DisplaySettings) const;
+	FText GetDisplayName(const FRigHierarchyTreeDisplaySettings& DisplaySettings) const;
 	void InvalidateDisplayName() const;
-	FText GetToolTipText(const FRigTreeDisplaySettings& Settings) const;
+	FText GetToolTipText(const FRigHierarchyTreeDisplaySettings& Settings) const;
 	bool operator == (const FMultiRigData & Other) const;
 	bool IsValid() const;
 	void Reset() { Type = EMultiRigDataType_Invalid; }
@@ -151,9 +151,9 @@ public:
 	FMultiRigData Data;
 	TArray<TSharedPtr<FMultiRigTreeElement>> Children;
 
-	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FMultiRigTreeElement> InRigTreeElement, TSharedPtr<SMultiRigHierarchyTreeView> InTreeView, const FRigTreeDisplaySettings& InSettings, bool bPinned);
+	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FMultiRigTreeElement> InRigTreeElement, TSharedPtr<SMultiRigHierarchyTreeView> InTreeView, const FRigHierarchyTreeDisplaySettings& InSettings, bool bPinned);
 
-	void RefreshDisplaySettings(const URigHierarchy* InHierarchy, const FRigTreeDisplaySettings& InSettings);
+	void RefreshDisplaySettings(const URigHierarchy* InHierarchy, const FRigHierarchyTreeDisplaySettings& InSettings);
 	bool AreControlsVisible() const;
 
 	/** The current filter result */
@@ -180,7 +180,7 @@ class SMultiRigHierarchyItem : public SMultiColumnTableRow<TSharedPtr<FMultiRigT
 {
 public:
 
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FMultiRigTreeElement> InRigTreeElement, TSharedPtr<SMultiRigHierarchyTreeView> InTreeView, const FRigTreeDisplaySettings& InSettings, bool bPinned);
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FMultiRigTreeElement> InRigTreeElement, TSharedPtr<SMultiRigHierarchyTreeView> InTreeView, const FRigHierarchyTreeDisplaySettings& InSettings, bool bPinned);
 	static TPair<const FSlateBrush*, FSlateColor> GetBrushForElementType(const URigHierarchy* InHierarchy, const FMultiRigData& InData);
 	virtual const FSlateBrush* GetBorder() const override;
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& InColumnName ) override;
@@ -308,9 +308,9 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
-	virtual ~SSearchableMultiRigHierarchyTreeView() {}
+	virtual ~SSearchableMultiRigHierarchyTreeView() = default;
 	TSharedRef<SMultiRigHierarchyTreeView> GetTreeView() const { return TreeView.ToSharedRef(); }
-	const FRigTreeDisplaySettings& GetDisplaySettings();
+	const FRigHierarchyTreeDisplaySettings& GetDisplaySettings();
 	TSharedRef<SWidget> OnGetOptionsMenu();
 	void BindCommands();
 	void OnSettingChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
@@ -339,7 +339,7 @@ private:
 	FOnGetRigTreeDisplaySettings SuperGetRigTreeDisplaySettings;
 	FOnMultiRigTreeGetEditMode GetEditMode;
 	FText FilterText;
-	FRigTreeDisplaySettings Settings;
+	FRigHierarchyTreeDisplaySettings Settings;
 	TSharedPtr<SMultiRigHierarchyTreeView> TreeView;
 };
 
@@ -373,8 +373,8 @@ private:
 
 	/** Hierarchy picker for controls*/
 	TSharedPtr<SSearchableMultiRigHierarchyTreeView> HierarchyTreeView;
-	FRigTreeDisplaySettings DisplaySettings;
-	const FRigTreeDisplaySettings& GetDisplaySettings() const { return DisplaySettings; }
+	FRigHierarchyTreeDisplaySettings DisplaySettings;
+	const FRigHierarchyTreeDisplaySettings& GetDisplaySettings() const { return DisplaySettings; }
 	bool bIsChangingRigHierarchy = false;
 
 	//set of control rigs we are bound too and need to clear delegates from

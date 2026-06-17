@@ -21,12 +21,12 @@ namespace HordeServer
 		Initial,
 
 		/// <summary>
-		/// Ability to add/remove pools via the REST API is removed. Pools should be configured through globals.json instead.
+		/// All pools are managed through config files. Database pool reads are disabled.
 		/// </summary>
 		PoolsInConfigFiles,
 
 		/// <summary>
-		/// One after the l`ast defined version number
+		/// One after the last defined version number
 		/// </summary>
 		LatestPlusOne,
 

@@ -20,9 +20,7 @@ public:
 	{
 	}
 
-	virtual ~FGlobalEditorNotification()
-	{
-	}
+	virtual ~FGlobalEditorNotification() = default;
 
 private:
 	/** FTickableEditorObject interface */

@@ -43,7 +43,7 @@ constexpr const TCHAR* OpenXRReferenceSpaceTypeToString(XrReferenceSpaceType e)
 // Define a macro with one parameter, intended to be an openxr api call and parameters, eg: "xrStringToPath(Instance, PathString, &Path)".
 // Define a lamba with no parameters, implicit capture by reference, returning a bool.
 // In the body of the lambda ensureMsgf with the condition of the ensure calling the function and assigning its return to XRES_Result then use the comma operator and test the result.  This means that the function is in the
-// condition of the ensure, which appears in the log before the message. Because of the implicit capture the paramters of x are available.  Then we build the message of the ensure including both x and the XRES_Result. Then return the result of the ensure.
+// condition of the ensure, which appears in the log before the message. Because of the implicit capture the parameters of x are available.  Then we build the message of the ensure including both x and the XRES_Result. Then return the result of the ensure.
 // Call this lambda immediately, thats the last two parentheses.
 // Sample Usage: if (XR_ENSURE(xrStringToPath(Instance, PathString, &Path))) {...}
 // Sample Usage 2: XrResult ResultForLater = XR_ERROR_VALIDATION_FAILURE; if (XR_ENSURE(ResultForLater = xrStringToPath(Instance, PathString, &Path))) {...}
@@ -167,6 +167,7 @@ union FXrCompositionLayerUnion
 	XrCompositionLayerCylinderKHR Cylinder;
 	XrCompositionLayerEquirectKHR Equirect;
 	XrCompositionLayerEquirect2KHR Equirect2;
+	XrCompositionLayerCubeKHR Cube;
 };
 
 enum class EOpenXRLayerCreationFlags : uint32

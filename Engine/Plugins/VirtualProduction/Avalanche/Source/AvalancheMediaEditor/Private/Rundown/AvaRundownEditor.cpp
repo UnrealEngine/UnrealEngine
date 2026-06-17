@@ -593,6 +593,48 @@ void FAvaRundownEditor::PlayNextPage()
 	}
 }
 
+bool FAvaRundownEditor::CanLoadAllPages() const
+{
+	const TSharedPtr<SAvaRundownInstancedPageList> ActivePageList = GetActiveListWidget();
+	return ActivePageList && ActivePageList->CanLoadAllPages();
+}
+
+void FAvaRundownEditor::LoadAllPages()
+{
+	if (const TSharedPtr<SAvaRundownInstancedPageList> ActivePageList = GetActiveListWidget())
+	{
+		ActivePageList->LoadAllPages();
+	}
+}
+
+bool FAvaRundownEditor::CanLoadNextPages() const
+{
+	const TSharedPtr<SAvaRundownInstancedPageList> ActivePageList = GetActiveListWidget();
+	return ActivePageList && ActivePageList->CanLoadNextPages();
+}
+
+void FAvaRundownEditor::LoadNextPages()
+{
+	if (const TSharedPtr<SAvaRundownInstancedPageList> ActivePageList = GetActiveListWidget())
+	{
+		ActivePageList->LoadNextPages();
+	}
+}
+
+bool FAvaRundownEditor::CanLoadSelectedPages() const
+{
+	const TSharedPtr<SAvaRundownInstancedPageList> ActivePageList = GetActiveListWidget();
+	return ActivePageList && ActivePageList->CanLoadSelectedPages();
+}
+
+void FAvaRundownEditor::LoadSelectedPages()
+{
+	if (const TSharedPtr<SAvaRundownInstancedPageList> ActivePageList = GetActiveListWidget())
+	{
+		ActivePageList->LoadSelectedPages();
+	}
+}
+
 bool FAvaRundownEditor::CanPreviewPlaySelectedPage() const
 {
 	const TSharedPtr<SAvaRundownInstancedPageList> ActiveWidget = GetActiveListWidget();
@@ -1020,8 +1062,8 @@ void FAvaRundownEditor::HandleOnPagePlayerAdded(UAvaRundown* InRundown, UAvaRund
 			}
 			else if (InPagePlayer->ChannelFName != UE::AvaMedia::Playback::DefaultPreviewChannelName)
 			{
-				UE_LOG(LogAvaBroadcast, Warning,
-					TEXT("Start Broadcast failed: Channel \"%s\" of Profile \"%s\" is not valid."),
+				UE_LOGF(LogAvaBroadcast, Warning,
+					"Start Broadcast failed: Channel \"%ls\" of Profile \"%ls\" is not valid.",
 					*InPagePlayer->ChannelFName.ToString(), *GetCurrentProfileName().ToString());
 			}
 		}
@@ -1145,6 +1187,18 @@ void FAvaRundownEditor::CreateRundownCommands()
 			FExecuteAction::CreateSP(this, &FAvaRundownEditor::PlayNextPage),
 			FCanExecuteAction::CreateSP(this, &FAvaRundownEditor::CanPlayNextPage));
 
+		ToolkitCommands->MapAction(RundownCommands.LoadAllPages,
+			FExecuteAction::CreateSP(this, &FAvaRundownEditor::LoadAllPages),
+			FCanExecuteAction::CreateSP(this, &FAvaRundownEditor::CanLoadAllPages));
+
+		ToolkitCommands->MapAction(RundownCommands.LoadNextPages,
+			FExecuteAction::CreateSP(this, &FAvaRundownEditor::LoadNextPages),
+			FCanExecuteAction::CreateSP(this, &FAvaRundownEditor::CanLoadNextPages));
+
+		ToolkitCommands->MapAction(RundownCommands.LoadSelectedPages,
+			FExecuteAction::CreateSP(this, &FAvaRundownEditor::LoadSelectedPages),
+			FCanExecuteAction::CreateSP(this, &FAvaRundownEditor::CanLoadSelectedPages));
+
 		ToolkitCommands->MapAction(RundownCommands.PreviewFrame,
 			FExecuteAction::CreateSP(this, &FAvaRundownEditor::PreviewPlaySelectedPage, true),
 			FCanExecuteAction::CreateSP(this, &FAvaRundownEditor::CanPreviewPlaySelectedPage));
@@ -1212,7 +1266,7 @@ TSharedRef<SWidget> FAvaRundownEditor::MakeProfileComboButton()
 void FAvaRundownEditor::StartAutoPlayCommand(const TArray<FString>& InArgs)
 {
 	const double PlayInterval = (InArgs.Num() > 0) ? FCString::Atod(*InArgs[0]) : FAutoPlayTicker::DefaultPlayInterval;
-	UE_LOG(LogAvaRundown, Log, TEXT("Rundown auto play started, interval: %f seconds."), PlayInterval);
+	UE_LOGF(LogAvaRundown, Log, "Rundown auto play started, interval: %f seconds.", PlayInterval);
 	AutoPlayTicker = MakeUnique<FAutoPlayTicker>(SharedThis(this), PlayInterval);
 }
 
@@ -1246,7 +1300,7 @@ void FAvaRundownEditor::LoadPageCommand(const TArray<FString>& InArgs)
 
 	if (!Errors.IsEmpty())
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("Errors in Load Page command: %s"), *Errors);
+		UE_LOGF(LogAvaRundown, Error, "Errors in Load Page command: %ls", *Errors);
 	}
 
 	UAvaRundown* Rundown = AvaRundown.Get();
@@ -1256,7 +1310,7 @@ void FAvaRundownEditor::LoadPageCommand(const TArray<FString>& InArgs)
 	{
 		if (Rundown->GetPageLoadingManager().RequestLoadPage(InPageId, bInIsPreview, InChannelName))
 		{
-			UE_LOG(LogAvaRundown, Display, TEXT("Loaded page %d for channel \"%s\"."), InPageId, *InChannelName.ToString());
+			UE_LOGF(LogAvaRundown, Display, "Loaded page %d for channel \"%ls\".", InPageId, *InChannelName.ToString());
 		}
 	};
 
@@ -1283,7 +1337,7 @@ void FAvaRundownEditor::UnloadPageCommand(const TArray<FString>& InArgs)
 
 	if (!Errors.IsEmpty())
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("Errors in Unload Page command: %s"), *Errors);
+		UE_LOGF(LogAvaRundown, Error, "Errors in Unload Page command: %ls", *Errors);
 	}
 
 	UAvaRundown* Rundown = AvaRundown.Get();
@@ -1293,7 +1347,7 @@ void FAvaRundownEditor::UnloadPageCommand(const TArray<FString>& InArgs)
 	{
 		if (Rundown->UnloadPage(InPageId, InChannelName.ToString()))
 		{
-			UE_LOG(LogAvaRundown, Display, TEXT("Unloaded page %d for channel \"%s\"."), InPageId, *InChannelName.ToString());
+			UE_LOGF(LogAvaRundown, Display, "Unloaded page %d for channel \"%ls\".", InPageId, *InChannelName.ToString());
 		}
 	};
 
@@ -1313,21 +1367,23 @@ void FAvaRundownEditor::UnloadPageCommand(const TArray<FString>& InArgs)
 	}
 }
 
-void FAvaRundownEditor::PlayPageCommand(const TArray<FString>& InArgs, bool bInPreview)
+void FAvaRundownEditor::PlayPageCommand(const TArray<FString>& InArgs, EAvaRundownPagePlayType InPlayType)
 {
-	FString Errors;	
-	const TArray<int32> PageIds = ArgumentsToPageIds(InArgs, bInPreview, Errors);
+	const bool bPreview = UE::AvaRundown::IsPreviewPlayType(InPlayType);
+
+	FString Errors;
+	const TArray<int32> PageIds = ArgumentsToPageIds(InArgs, bPreview, Errors);
 
 	if (!Errors.IsEmpty())
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("Errors in Play Page command: %s"), *Errors);
+		UE_LOGF(LogAvaRundown, Error, "Errors in Play Page command: %ls", *Errors);
 	}
 
 	UAvaRundown* Rundown = AvaRundown.Get();
 
 	if (Rundown && !PageIds.IsEmpty())
 	{
-		Rundown->PlayPages(PageIds, bInPreview ? EAvaRundownPagePlayType::PreviewFromFrame : EAvaRundownPagePlayType::PlayFromStart);
+		Rundown->PlayPages(PageIds, InPlayType, EAvaRundownPagePlaySource::Editor);
 	}
 }
 
@@ -1338,7 +1394,7 @@ void FAvaRundownEditor::ContinuePageCommand(const TArray<FString>& InArgs, bool 
 
 	if (!Errors.IsEmpty())
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("Errors in Continue Page command: %s"), *Errors);
+		UE_LOGF(LogAvaRundown, Error, "Errors in Continue Page command: %ls", *Errors);
 	}
 
 	UAvaRundown* Rundown = AvaRundown.Get();
@@ -1357,7 +1413,7 @@ void FAvaRundownEditor::PlayNextPageCommand(const TArray<FString>& InArgs, bool 
 	UAvaRundown* Rundown = AvaRundown.Get();
 	if (!AvaRundown.IsValid())
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("Errors in Continue Page command: invalid rundown."));
+		UE_LOGF(LogAvaRundown, Error, "Errors in Continue Page command: invalid rundown.");
 		return;
 	}
 
@@ -1366,7 +1422,7 @@ void FAvaRundownEditor::PlayNextPageCommand(const TArray<FString>& InArgs, bool 
 
 	if (FAvaRundownPlaybackUtils::IsPageIdValid(NextPageId))
 	{
-		Rundown->PlayPage(NextPageId, bInPreview ? EAvaRundownPagePlayType::PreviewFromFrame : EAvaRundownPagePlayType::PlayFromStart);
+		Rundown->PlayPage(NextPageId, bInPreview ? EAvaRundownPagePlayType::PreviewFromFrame : EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Editor);
 	}
 }
 
@@ -1377,7 +1433,7 @@ void FAvaRundownEditor::StopPageCommand(const TArray<FString>& InArgs, bool bInP
 
 	if (!Errors.IsEmpty())
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("Errors in \"Stop Page\" command: %s"), *Errors);
+		UE_LOGF(LogAvaRundown, Error, "Errors in \"Stop Page\" command: %ls", *Errors);
 	}
 
 	UAvaRundown* Rundown = AvaRundown.Get();
@@ -1397,7 +1453,7 @@ void FAvaRundownEditor::StopLayersCommand(const TArray<FString>& InArgs, bool bI
 	// Validate arguments
 	if (InArgs.Num() < 2)
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("Errors in \"Stop Layers\" command: Too few arguments, need at least ChannelName and one layer name"));
+		UE_LOGF(LogAvaRundown, Error, "Errors in \"Stop Layers\" command: Too few arguments, need at least ChannelName and one layer name");
 		return;
 	}
 
@@ -1451,7 +1507,7 @@ void FAvaRundownEditor::StopLayersCommand(const TArray<FString>& InArgs, bool bI
 
 	for (TPair<FName, TArray<FAvaTagHandle>>& Layers : AllLayers)
 	{
-		UE_LOG(LogAvaRundown, Log, TEXT("Stopping layers: %s in channel %s."), *FString::JoinBy(Layers.Value, TEXT(", "), [](const FAvaTagHandle& InTag){return InTag.ToString();}), *Layers.Key.ToString());
+		UE_LOGF(LogAvaRundown, Log, "Stopping layers: %ls in channel %ls.", *FString::JoinBy(Layers.Value, TEXT(", "), [](const FAvaTagHandle& InTag){return InTag.ToString();}), *Layers.Key.ToString());
 		Rundown->StopLayers(Layers.Key, Layers.Value, StopOptions);
 	}
 }
@@ -1463,7 +1519,7 @@ void FAvaRundownEditor::TakeToProgramCommand(const TArray<FString>& InArgs)
 
 	if (!Errors.IsEmpty())
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("Errors in \"Take To Program\" command: %s"), *Errors);
+		UE_LOGF(LogAvaRundown, Error, "Errors in \"Take To Program\" command: %ls", *Errors);
 	}
 
 	UAvaRundown* Rundown = AvaRundown.Get();
@@ -1476,7 +1532,7 @@ void FAvaRundownEditor::TakeToProgramCommand(const TArray<FString>& InArgs)
 
 	if (!PageIdsToPlay.IsEmpty())
 	{
-		Rundown->PlayPages(PageIdsToPlay, EAvaRundownPagePlayType::PlayFromStart);
+		Rundown->PlayPages(PageIdsToPlay, EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Editor);
 	}
 }
 
@@ -1485,7 +1541,7 @@ void FAvaRundownEditor::StopPageTransitionCommand(const TArray<FString>& InArgs)
 	UAvaRundown* Rundown = AvaRundown.Get();
 	if (!Rundown)
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("No valid rundown available."));
+		UE_LOGF(LogAvaRundown, Error, "No valid rundown available.");
 		return;
 	}
 
@@ -1507,7 +1563,7 @@ void FAvaRundownEditor::StopPageTransitionCommand(const TArray<FString>& InArgs)
 				const int32 NumTransitionsStopped = Rundown->StopPageTransitionsForChannel(FName(*ChannelName)); 
 				if (NumTransitionsStopped > 0)
 				{
-					UE_LOG(LogAvaRundown, Log, TEXT("Stopped %d transition(s) on channel %s."), NumTransitionsStopped, *ChannelName);
+					UE_LOGF(LogAvaRundown, Log, "Stopped %d transition(s) on channel %ls.", NumTransitionsStopped, *ChannelName);
 				}
 			}
 		}
@@ -1532,7 +1588,7 @@ void FAvaRundownEditor::StartChannelCommand(const TArray<FString>& InArgs)
 		}
 		else
 		{
-			UE_LOG(LogAvaRundown, Error, TEXT("Argument \"%s\" is not a valid channel name."), *Argument);
+			UE_LOGF(LogAvaRundown, Error, "Argument \"%ls\" is not a valid channel name.", *Argument);
 		}
 	}
 }
@@ -1555,7 +1611,7 @@ void FAvaRundownEditor::StopChannelCommand(const TArray<FString>& InArgs)
 		}
 		else
 		{
-			UE_LOG(LogAvaRundown, Error, TEXT("Argument \"%s\" is not a valid channel name."), *Argument);
+			UE_LOGF(LogAvaRundown, Error, "Argument \"%ls\" is not a valid channel name.", *Argument);
 		}
 	}
 }
@@ -1638,12 +1694,12 @@ const FAvaRundownEditor::FBindableMacroCommands& FAvaRundownEditor::GetBindableM
 		using namespace UE::AvaRundownEditor::Private;
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::LoadPage), [this](const TArray<FString>& InArgs){LoadPageCommand(InArgs);});
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::UnloadPage), [this](const TArray<FString>& InArgs){UnloadPageCommand(InArgs);});
-		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::TakeIn), [this](const TArray<FString>& InArgs){PlayPageCommand(InArgs, /*bInPreview*/ false);});
+		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::TakeIn), [this](const TArray<FString>& InArgs){PlayPageCommand(InArgs, EAvaRundownPagePlayType::PlayFromStart);});
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::TakeOut), [this](const TArray<FString>& InArgs){StopPageCommand(InArgs, /*bInPreview*/ false, /*bInForce*/ false);});
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::ForceTakeOut), [this](const TArray<FString>& InArgs){StopPageCommand(InArgs, /*bInPreview*/ false, /*bInForce*/ true);});
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::TakeNext), [this](const TArray<FString>& InArgs){PlayNextPageCommand(InArgs, /*bInPreview*/ false);});
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::Continue), [this](const TArray<FString>& InArgs){ContinuePageCommand(InArgs, /*bInPreview*/ false);});
-		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::PreviewIn), [this](const TArray<FString>& InArgs){PlayPageCommand(InArgs, /*bInPreview*/ true);});
+		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::PreviewIn), [this](const TArray<FString>& InArgs){PlayPageCommand(InArgs, EAvaRundownPagePlayType::PreviewFromStart);});
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::PreviewOut), [this](const TArray<FString>& InArgs){StopPageCommand(InArgs, /*bInPreview*/ true, /*bInForce*/ false);});
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::ForcePreviewOut), [this](const TArray<FString>& InArgs){StopPageCommand(InArgs, /*bInPreview*/ true, /*bInForce*/ true);});
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::PreviewNext), [this](const TArray<FString>& InArgs){PlayNextPageCommand(InArgs, /*bInPreview*/ true);});
@@ -1652,6 +1708,7 @@ const FAvaRundownEditor::FBindableMacroCommands& FAvaRundownEditor::GetBindableM
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::StopPageTransition), [this](const TArray<FString>& InArgs){StopPageTransitionCommand(InArgs);});
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::StartChannel), [this](const TArray<FString>& InArgs){StartChannelCommand(InArgs);});
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::StopChannel), [this](const TArray<FString>& InArgs){StopChannelCommand(InArgs);});
+		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::PreviewFrame), [this](const TArray<FString>& InArgs){PlayPageCommand(InArgs, EAvaRundownPagePlayType::PreviewFromFrame);});
 	}
 	return BindableMacroCommands;
 }
@@ -1722,7 +1779,7 @@ FAvaRundownEditor::FAutoPlayTicker::FAutoPlayTicker(TWeakPtr<FAvaRundownEditor> 
 
 			for (const TPair<FName, int32> PageId : PageIdsToPlay)
 			{
-				Rundown->PlayPage(PageId.Value, EAvaRundownPagePlayType::PlayFromStart);
+				Rundown->PlayPage(PageId.Value, EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Editor);
 			}
 		}
 	}
@@ -1739,7 +1796,7 @@ void FAvaRundownEditor::FAutoPlayTicker::Tick(float DeltaTime)
 	const UAvaRundown* Rundown = RundownEditor->GetRundown();
 	if (!Rundown)
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("Invalid rundown. Cancelling auto play."));
+		UE_LOGF(LogAvaRundown, Error, "Invalid rundown. Cancelling auto play.");
 		RundownEditor->CancelAutoPlay();
 		return;
 	}
@@ -1773,7 +1830,7 @@ void FAvaRundownEditor::FAutoPlayTicker::Tick(float DeltaTime)
 					}
 					else if (Status.Status == EAvaRundownPageStatus::Error)
 					{
-						UE_LOG(LogAvaRundown, Error, TEXT("Playback error. Cancelling auto play."));
+						UE_LOGF(LogAvaRundown, Error, "Playback error. Cancelling auto play.");
 						RundownEditor->CancelAutoPlay();
 						return;
 					}
@@ -1781,7 +1838,7 @@ void FAvaRundownEditor::FAutoPlayTicker::Tick(float DeltaTime)
 			}
 			else
 			{
-				UE_LOG(LogAvaRundown, Error, TEXT("Current Page is Invalid. Cancelling auto play."));
+				UE_LOGF(LogAvaRundown, Error, "Current Page is Invalid. Cancelling auto play.");
 				RundownEditor->CancelAutoPlay();
 				return;
 			}

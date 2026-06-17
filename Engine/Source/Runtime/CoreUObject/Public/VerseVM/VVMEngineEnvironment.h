@@ -28,12 +28,14 @@ struct SBuildParams;
 
 namespace Verse
 {
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 struct FAllocationContext;
 struct VClass;
 struct VPackage;
 struct VPropertyType;
 struct VTupleType;
 class CSymbolToResult;
+#endif
 
 // This interface must be implemented if Verse needs to create UObject instances.
 class IEngineEnvironment
@@ -55,9 +57,6 @@ public:
 	// Add session vars
 	virtual void AddSessionVars(UObject* Object, const TArray<FVerseSessionVar>& Vars) = 0;
 
-	// Initialize Predicts state
-	virtual void InitPredictsState(UObject* Object) = 0;
-
 	virtual void ArchiveType(FStructuredArchive::FSlot Slot, UE::Verse::FRuntimeType*& Type) = 0;
 	virtual UE::Verse::FRuntimeType* ImportRuntimeTypeFromText(const TCHAR*& InputCursor, FOutputDevice* ErrorText) = 0;
 	virtual void ExportRuntimeTypeToText(FString& OutputString, UE::Verse::FRuntimeType& Type) = 0;
@@ -71,7 +70,7 @@ public:
 	virtual FProperty* CreateLegacyProperty(FAllocationContext Context, FVRestValueProperty* Property) = 0;
 
 	// Validate property information during code generation
-	virtual bool ValidateProperty(FAllocationContext Context, const FName& Name, VType* Type, const FProperty* ExistingProperty, bool bIsInstanced) = 0;
+	virtual bool ValidateProperty(FAllocationContext Context, const FName& Name, VType* Type, const FProperty* ExistingProperty, bool bIsNative, bool bIsInstanced) = 0;
 
 	// Bind a native structure
 	virtual void TryBindVniType(VPackage* Scope, UStruct* Struct) = 0;

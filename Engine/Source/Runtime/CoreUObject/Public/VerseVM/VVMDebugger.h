@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMLocation.h"
 #include "VerseVM/VVMUniqueString.h"
@@ -22,6 +23,7 @@ struct FDebugger
 	virtual void Notify(FRunningContext, const FOp&, VFrame&, VTask&) = 0;
 	virtual void AddLocation(FAllocationContext, VUniqueString& FilePath, const FLocation&) = 0;
 	virtual void AddTask(FAccessContext, VTask&) = 0;
+	virtual bool HasConnectedClient() = 0;
 };
 
 COREUOBJECT_API FDebugger* GetDebugger();
@@ -59,13 +61,13 @@ struct FFrame
 	FRegisters Registers;
 };
 
-COREUOBJECT_API void ForEachStackFrame(
+AUTORTFM_DISABLE COREUOBJECT_API void ForEachStackFrame(
 	FRunningContext,
-	const FOp&,
-	VFrame&,
-	VTask&,
+	const FOp*,
+	VFrame*,
+	VTask*,
 	const FNativeFrame*,
-	TFunctionRef<void(const FLocation*, FFrame)>);
+	AUTORTFM_IMPLICIT_DISABLE TFunctionRef<void(const FLocation*, FFrame)>);
 } // namespace Debugger
 } // namespace Verse
 

@@ -180,7 +180,7 @@ namespace PerfSummaries
 			// Output HTML
 			if (bWriteHtml)
 			{
-				htmlSection = new HtmlSection(title, bStartCollapsed);
+				htmlSection = new HtmlSection(title, bStartCollapsed, MakeSectionId(title));
 				htmlSection.WriteLine("  <table border='0' style='width:400'>");
 				htmlSection.WriteLine("  <tr><th>Stat</th><th>Value (Avg)</th><th>Budget</th></tr>");
 				foreach (StatInfo statInfo in statInfoList)

@@ -783,18 +783,18 @@ template<typename SolverParticlesOrRange>
 void FXPBDStretchBiasElementConstraints::ApplyHelper(SolverParticlesOrRange& Particles, const FSolverReal Dt, const int32 ConstraintIndex, const FSolverVec3& ExpStiffnessValue, const FSolverReal DampingRatioValue, const FSolverReal WarpScaleValue, const FSolverReal WeftScaleValue) const
 {
 	const TVec3<int32>& Constraint = Constraints[ConstraintIndex];
-	const int32 i0 = Constraint[0];
-	const int32 i1 = Constraint[1];
-	const int32 i2 = Constraint[2];
-	if (Particles.InvM(i0) == (FSolverReal)0. && Particles.InvM(i1) == (FSolverReal)0. && Particles.InvM(i2) == (FSolverReal)0.)
+	const int32 Idx0 = Constraint[0];
+	const int32 Idx1 = Constraint[1];
+	const int32 Idx2 = Constraint[2];
+	if (Particles.InvM(Idx0) == (FSolverReal)0. && Particles.InvM(Idx1) == (FSolverReal)0. && Particles.InvM(Idx2) == (FSolverReal)0.)
 	{
 		return;
 	}
 
-	const FSolverReal CombinedInvMass = Particles.InvM(i0) + Particles.InvM(i1) + Particles.InvM(i2);
+	const FSolverReal CombinedInvMass = Particles.InvM(Idx0) + Particles.InvM(Idx1) + Particles.InvM(Idx2);
 
 	FSolverVec3 DXDu, DXDv;
-	CalculateUVStretch(ConstraintIndex, Particles.P(i0), Particles.P(i1), Particles.P(i2), DXDu, DXDv);
+	CalculateUVStretch(ConstraintIndex, Particles.P(Idx0), Particles.P(Idx1), Particles.P(Idx2), DXDu, DXDv);
 
 	const FSolverReal DXDuLength = DXDu.Length();
 	const FSolverReal DXDvLength = DXDv.Length();
@@ -829,9 +829,9 @@ void FXPBDStretchBiasElementConstraints::ApplyHelper(SolverParticlesOrRange& Par
 	const FSolverVec3 GradCs2 = (DXDvNormalized * OneOverDXDuLen * DeltaUVInv.M[1] + DXDuNormalized * OneOverDXDvLen * DeltaUVInv.M[3]);
 	const FSolverVec3 GradCs0 = -GradCs1 - GradCs2;
 
-	const FSolverVec3 V0TimesDt = Particles.GetP(i0) - Particles.GetX(i0);
-	const FSolverVec3 V1TimesDt = Particles.GetP(i1) - Particles.GetX(i1);
-	const FSolverVec3 V2TimesDt = Particles.GetP(i2) - Particles.GetX(i2);
+	const FSolverVec3 V0TimesDt = Particles.GetP(Idx0) - Particles.GetX(Idx0);
+	const FSolverVec3 V1TimesDt = Particles.GetP(Idx1) - Particles.GetX(Idx1);
+	const FSolverVec3 V2TimesDt = Particles.GetP(Idx2) - Particles.GetX(Idx2);
 
 	// These scale factors make everything resolution independent
 	const FSolverVec3 FinalStiffnesses = StiffnessScales[ConstraintIndex] * ExpStiffnessValue;
@@ -841,49 +841,54 @@ void FXPBDStretchBiasElementConstraints::ApplyHelper(SolverParticlesOrRange& Par
 
 	FSolverVec3& Lambda = Lambdas[ConstraintIndex];
 	FSolverVec3 DLambda;
-	DLambda[0] = CalcDLambda(FinalStiffnesses[0], Dt, Lambda[0], Damping[0], Particles.InvM(i0), Particles.InvM(i1), Particles.InvM(i2),
+	DLambda[0] = CalcDLambda(FinalStiffnesses[0], Dt, Lambda[0], Damping[0], Particles.InvM(Idx0), Particles.InvM(Idx1), Particles.InvM(Idx2),
 		V0TimesDt, V1TimesDt, V2TimesDt, Cu, GradCu0, GradCu1, GradCu2);
-	DLambda[1] = CalcDLambda(FinalStiffnesses[1], Dt, Lambda[1], Damping[1], Particles.InvM(i0), Particles.InvM(i1), Particles.InvM(i2),
+	DLambda[1] = CalcDLambda(FinalStiffnesses[1], Dt, Lambda[1], Damping[1], Particles.InvM(Idx0), Particles.InvM(Idx1), Particles.InvM(Idx2),
 		V0TimesDt, V1TimesDt, V2TimesDt, Cv, GradCv0, GradCv1, GradCv2);
-	DLambda[2] = CalcDLambda(FinalStiffnesses[2], Dt, Lambda[2], Damping[2], Particles.InvM(i0), Particles.InvM(i1), Particles.InvM(i2),
+	DLambda[2] = CalcDLambda(FinalStiffnesses[2], Dt, Lambda[2], Damping[2], Particles.InvM(Idx0), Particles.InvM(Idx1), Particles.InvM(Idx2),
 		V0TimesDt, V1TimesDt, V2TimesDt, Cs, GradCs0, GradCs1, GradCs2);
 
-	Particles.P(i0) -= Particles.InvM(i0) * (DLambda[0] * GradCu0 + DLambda[1] * GradCv0 + DLambda[2] * GradCs0);
-	Particles.P(i1) -= Particles.InvM(i1) * (DLambda[0] * GradCu1 + DLambda[1] * GradCv1 + DLambda[2] * GradCs1);
-	Particles.P(i2) -= Particles.InvM(i2) * (DLambda[0] * GradCu2 + DLambda[1] * GradCv2 + DLambda[2] * GradCs2);
+	Particles.P(Idx0) -= Particles.InvM(Idx0) * (DLambda[0] * GradCu0 + DLambda[1] * GradCv0 + DLambda[2] * GradCs0);
+	Particles.P(Idx1) -= Particles.InvM(Idx1) * (DLambda[0] * GradCu1 + DLambda[1] * GradCv1 + DLambda[2] * GradCs1);
+	Particles.P(Idx2) -= Particles.InvM(Idx2) * (DLambda[0] * GradCu2 + DLambda[1] * GradCv2 + DLambda[2] * GradCs2);
 
 	Lambda += DLambda;
 }
 
 
-void FXPBDStretchBiasElementConstraints::InitializeDmInvAndMeasures(const FSolverParticles& Particles)
+void FXPBDStretchBiasElementConstraints::InitializeDmInvAndMeasures(const FSolverParticlesRange& Particles)
 {
 	Measure.SetNum(Constraints.Num());
 	DmInverse.Init(PMatrix<FSolverReal, 2, 2>(0.f, 0.f, 0.f), Constraints.Num());
 	DmArray.Init(PMatrix<FSolverReal, 2, 2>(0.f, 0.f, 0.f),Constraints.Num());
 	RestDmArray.Init(PMatrix<FSolverReal, 3, 2>(0.f),Constraints.Num());
-	for (int32 e = 0; e < Constraints.Num(); e++)
+	for (int32 ElemIdx = 0; ElemIdx < Constraints.Num(); ElemIdx++)
 	{
-		const TVec3<FSolverReal> X1X0 = Particles.GetX(Constraints[e][1]) - Particles.GetX(Constraints[e][0]);
-		const TVec3<FSolverReal> X2X0 = Particles.GetX(Constraints[e][2]) - Particles.GetX(Constraints[e][0]);
+		const TVec3<FSolverReal> X1X0 = Particles.GetX(Constraints[ElemIdx][1]) - Particles.GetX(Constraints[ElemIdx][0]);
+		const TVec3<FSolverReal> X2X0 = Particles.GetX(Constraints[ElemIdx][2]) - Particles.GetX(Constraints[ElemIdx][0]);
 		PMatrix<FSolverReal, 3, 2> RestDm(0.f);
 		PMatrix<FSolverReal, 2, 2> Dm(0.f, 0.f, 0.f);
 		Dm.M[0] = X1X0.Size();
 		Dm.M[2] = X1X0.Dot(X2X0) / Dm.M[0];
 		Dm.M[3] = Chaos::TVector<FSolverReal, 3>::CrossProduct(X1X0, X2X0).Size() / Dm.M[0];
-		Measure[e] = Chaos::TVector<FSolverReal, 3>::CrossProduct(X1X0, X2X0).Size() / 2.f;
-		ensureMsgf(Measure[e] > 0.f, TEXT("Degenerate triangle detected"));
+		Measure[ElemIdx] = Chaos::TVector<FSolverReal, 3>::CrossProduct(X1X0, X2X0).Size() / 2.f;
+		ensureMsgf(Measure[ElemIdx] > 0.f, TEXT("Degenerate triangle detected"));
 
-		PMatrix<FSolverReal, 2, 2> DmInv = Dm.Inverse();
-		DmInverse[e] = DmInv;
-		DmArray[e] = Dm;
-		RestDmArray[e] = Chaos::PMatrix<FSolverReal, 3, 2>(X1X0, X2X0);
+		const PMatrix<FSolverReal, 2, 2> DmInv = Dm.Inverse();
+		DmInverse[ElemIdx] = DmInv;
+		DmArray[ElemIdx] = Dm;
+		RestDmArray[ElemIdx] = Chaos::PMatrix<FSolverReal, 3, 2>(X1X0, X2X0);
 	}
 
 	bDmInitialized = true;
 }
 
-void FXPBDStretchBiasElementConstraints::AddStretchBiasElementResidualAndHessian(const FSolverParticles& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
+void FXPBDStretchBiasElementConstraints::InitializeDmInvAndMeasures(const FSolverParticles& Particles)
+{
+	InitializeDmInvAndMeasures(FSolverParticlesRange(Particles));
+}
+
+void FXPBDStretchBiasElementConstraints::AddStretchBiasElementResidualAndHessian(const FSolverParticlesRange& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 {
 	const bool StiffnessWarpHasWeightMap = StiffnessWarp.HasWeightMap();
 	const bool StiffnessWeftHasWeightMap = StiffnessWeft.HasWeightMap();
@@ -903,16 +908,16 @@ void FXPBDStretchBiasElementConstraints::AddStretchBiasElementResidualAndHessian
 	const FSolverMatrix22& DeltaUVInv = DeltaUVInverse[ConstraintIndex];
 
 	const TVec3<int32>& Constraint = Constraints[ConstraintIndex];
-	const int32 i0 = Constraint[0];
-	const int32 i1 = Constraint[1];
-	const int32 i2 = Constraint[2];
-	if (Particles.InvM(i0) == (FSolverReal)0. && Particles.InvM(i1) == (FSolverReal)0. && Particles.InvM(i2) == (FSolverReal)0.)
+	const int32 Idx0 = Constraint[0];
+	const int32 Idx1 = Constraint[1];
+	const int32 Idx2 = Constraint[2];
+	if (Particles.InvM(Idx0) == (FSolverReal)0. && Particles.InvM(Idx1) == (FSolverReal)0. && Particles.InvM(Idx2) == (FSolverReal)0.)
 	{
 		return;
 	}
 
 	FSolverVec3 DXDu, DXDv;
-	CalculateUVStretch(ConstraintIndex, Particles.P(i0), Particles.P(i1), Particles.P(i2), DXDu, DXDv);
+	CalculateUVStretch(ConstraintIndex, Particles.P(Idx0), Particles.P(Idx1), Particles.P(Idx2), DXDu, DXDv);
 
 	const FSolverReal DXDuLength = DXDu.Length();
 	const FSolverReal DXDvLength = DXDv.Length();
@@ -1022,10 +1027,10 @@ void FXPBDStretchBiasElementConstraints::AddStretchBiasElementResidualAndHessian
 		{
 			ResContribution[Alpha] += Coeffs * GradCs[Alpha];
 			//original uv constraint residuals:
-			for (int32 s = 0; s < 2; s++)
+			for (int32 Col = 0; Col < 2; Col++)
 			{
-				ResContribution[Alpha] -= Coeffu * DXDu[Alpha] * DeltaUVInv.M[s];
-				ResContribution[Alpha] -= Coeffv * DXDv[Alpha] * DeltaUVInv.M[s + 2];
+				ResContribution[Alpha] -= Coeffu * DXDu[Alpha] * DeltaUVInv.M[Col];
+				ResContribution[Alpha] -= Coeffv * DXDv[Alpha] * DeltaUVInv.M[Col + 2];
 			}
 		}
 	}
@@ -1056,14 +1061,14 @@ void FXPBDStretchBiasElementConstraints::AddStretchBiasElementResidualAndHessian
 			HessianContribution.SetRow(Alpha, HessianContribution.GetRow(Alpha) + HessianCoeffs * GradCs[Alpha] * GradCs);
 		}
 		//code for stiffness padding:
-		FSolverReal DmInvsum = 0.f;
-		for (int32 nu = 0; nu < 2; nu++)
+		FSolverReal DmInvSum = 0.f;
+		for (int32 Col = 0; Col < 2; Col++)
 		{
-			DmInvsum += DmInvMat.GetAt(ConstraintIndexLocal - 1, nu) * DmInvMat.GetAt(ConstraintIndexLocal - 1, nu);
+			DmInvSum += DmInvMat.GetAt(ConstraintIndexLocal - 1, Col) * DmInvMat.GetAt(ConstraintIndexLocal - 1, Col);
 		}
-		for (int32 alpha = 0; alpha < 3; alpha++)
+		for (int32 Alpha = 0; Alpha < 3; Alpha++)
 		{
-			HessianContribution.SetAt(alpha, alpha, HessianContribution.GetAt(alpha, alpha) + PaddingCoeff * StiffnessPadding * DmInvsum);
+			HessianContribution.SetAt(Alpha, Alpha, HessianContribution.GetAt(Alpha, Alpha) + PaddingCoeff * StiffnessPadding * DmInvSum);
 		}
 	}
 	else
@@ -1072,34 +1077,34 @@ void FXPBDStretchBiasElementConstraints::AddStretchBiasElementResidualAndHessian
 		{
 			for (int32 Beta = 0; Beta < 3; Beta++)
 			{
-				for (int32 s = 0; s < 2; s++)
+				for (int32 Col = 0; Col < 2; Col++)
 				{
-					for (int32 n = 0; n < 2; n++)
+					for (int32 Row = 0; Row < 2; Row++)
 					{
-						//constraint u (definitely could be simplified by adding u[s] first):
-						HessianContribution.SetAt(Alpha, Beta, HessianContribution.GetAt(Alpha, Beta) + RankOneuCoeff * DeltaUVInv.M[s] * DeltaUVInv.M[n] * DXDu[Alpha] * DXDu[Beta]);
-						
-						//constraint v (definitely could be simplified by adding v[s] first):
-						HessianContribution.SetAt(Alpha, Beta, HessianContribution.GetAt(Alpha, Beta) + RankOnevCoeff * DeltaUVInv.M[s+2] * DeltaUVInv.M[n+2] * DXDv[Alpha] * DXDv[Beta]);
+						//constraint u (definitely could be simplified by adding u[Col] first):
+						HessianContribution.SetAt(Alpha, Beta, HessianContribution.GetAt(Alpha, Beta) + RankOneuCoeff * DeltaUVInv.M[Col] * DeltaUVInv.M[Row] * DXDu[Alpha] * DXDu[Beta]);
+
+						//constraint v (definitely could be simplified by adding v[Col] first):
+						HessianContribution.SetAt(Alpha, Beta, HessianContribution.GetAt(Alpha, Beta) + RankOnevCoeff * DeltaUVInv.M[Col+2] * DeltaUVInv.M[Row+2] * DXDv[Alpha] * DXDv[Beta]);
 					}
 				}
 			}
 			HessianContribution.SetRow(Alpha, HessianContribution.GetRow(Alpha) + HessianCoeffs * GradCs[Alpha] * GradCs);
 		}
 		//code for stiffness padding:
-		FSolverReal DmInvsum = 0.f;
-		for (int32 nu = 0; nu < 2; nu++) 
+		FSolverReal DmInvSum = 0.f;
+		for (int32 Row = 0; Row < 2; Row++)
 		{
-			FSolverReal localDmsum = 0.f;
-			for (int32 k = 0; k < 2; k++) 
+			FSolverReal LocalDmSum = 0.f;
+			for (int32 Col = 0; Col < 2; Col++)
 			{
-				localDmsum += DmInvMat.M[nu * 2 + k];
+				LocalDmSum += DmInvMat.M[Row * 2 + Col];
 			}
-			DmInvsum += localDmsum * localDmsum;
+			DmInvSum += LocalDmSum * LocalDmSum;
 		}
-		for (int32 alpha = 0; alpha < 3; alpha++) 
+		for (int32 Alpha = 0; Alpha < 3; Alpha++)
 		{
-			HessianContribution.SetAt(alpha, alpha, HessianContribution.GetAt(alpha, alpha) + PaddingCoeff * StiffnessPadding * DmInvsum);
+			HessianContribution.SetAt(Alpha, Alpha, HessianContribution.GetAt(Alpha, Alpha) + PaddingCoeff * StiffnessPadding * DmInvSum);
 		}
 
 	}
@@ -1108,8 +1113,13 @@ void FXPBDStretchBiasElementConstraints::AddStretchBiasElementResidualAndHessian
 	ParticleHessian += HessianContribution;
 }
 
+void FXPBDStretchBiasElementConstraints::AddStretchBiasElementResidualAndHessian(const FSolverParticles& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
+{
+	AddStretchBiasElementResidualAndHessian(FSolverParticlesRange(Particles), ConstraintIndex, ConstraintIndexLocal, Dt, ParticleResidual, ParticleHessian);
+}
 
-void FXPBDStretchBiasElementConstraints::AddInternalForceDifferential(const FSolverParticles& InParticles, const TArray<TVector<FSolverReal, 3>>& DeltaParticles, TArray<TVector<FSolverReal, 3>>& ndf)
+
+void FXPBDStretchBiasElementConstraints::AddInternalForceDifferential(const FSolverParticlesRange& InParticles, const TArray<TVector<FSolverReal, 3>>& DeltaParticles, TArray<TVector<FSolverReal, 3>>& Ndf)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosCGAnisoBiasElementAddInternalForceDifferential);
 	const FSolverReal StiffnessWarpNoMap = (FSolverReal)StiffnessWarp;
@@ -1120,10 +1130,9 @@ void FXPBDStretchBiasElementConstraints::AddInternalForceDifferential(const FSol
 	const FSolverReal WeftScaleNoMap = (FSolverReal)WeftScale;
 	const FSolverVec3 ExpStiffnessValue(StiffnessWeftNoMap, StiffnessWarpNoMap, StiffnessBiasNoMap);
 
-	int32 ParticleStart = 0; 
-	int32 ParticleNum = InParticles.Size();
+	const int32 ParticleStart = 0;
 
-	check(ndf.Num() == InParticles.Size());
+	check(Ndf.Num() == InParticles.Size());
 
 	const int32 ConstraintColorNum = ConstraintsPerColorStartIndex.Num() - 1;
 
@@ -1135,17 +1144,17 @@ void FXPBDStretchBiasElementConstraints::AddInternalForceDifferential(const FSol
 			{
 				const int32 ConstraintIndex = ColorStart + Index;
 				const TVec3<int32>& Constraint = Constraints[ConstraintIndex];
-				const int32 i0 = Constraint[0];
-				const int32 i1 = Constraint[1];
-				const int32 i2 = Constraint[2];
+				const int32 Idx0 = Constraint[0];
+				const int32 Idx1 = Constraint[1];
+				const int32 Idx2 = Constraint[2];
 
-				if (InParticles.InvM(i0) == (FSolverReal)0. && InParticles.InvM(i1) == (FSolverReal)0. && InParticles.InvM(i2) == (FSolverReal)0.)
+				if (InParticles.InvM(Idx0) == (FSolverReal)0. && InParticles.InvM(Idx1) == (FSolverReal)0. && InParticles.InvM(Idx2) == (FSolverReal)0.)
 				{
 					return;
 				}
 
 				FSolverVec3 DXDu, DXDv;
-				CalculateUVStretch(ConstraintIndex, InParticles.P(i0), InParticles.P(i1), InParticles.P(i2), DXDu, DXDv);
+				CalculateUVStretch(ConstraintIndex, InParticles.P(Idx0), InParticles.P(Idx1), InParticles.P(Idx2), DXDu, DXDv);
 
 				const FSolverReal DXDuLength = DXDu.Length();
 				const FSolverReal DXDvLength = DXDv.Length();
@@ -1183,22 +1192,22 @@ void FXPBDStretchBiasElementConstraints::AddInternalForceDifferential(const FSol
 
 				FSolverReal DeltaCu = 0.f, DeltaCv = 0.f, DeltaCs = 0.f;
 
-				const FSolverVec3 DeltaP01 = DeltaParticles[i1 - ParticleStart] - DeltaParticles[i0 - ParticleStart];
-				const FSolverVec3 DeltaP02 = DeltaParticles[i2 - ParticleStart] - DeltaParticles[i0 - ParticleStart];
-				for (int32 i = 0; i < 3; i++)
+				const FSolverVec3 DeltaP01 = DeltaParticles[Idx1 - ParticleStart] - DeltaParticles[Idx0 - ParticleStart];
+				const FSolverVec3 DeltaP02 = DeltaParticles[Idx2 - ParticleStart] - DeltaParticles[Idx0 - ParticleStart];
+				for (int32 Alpha = 0; Alpha < 3; Alpha++)
 				{
-					DeltaCu += DXDuNormalized[i] * DeltaP01[i] * DeltaUVInv.M[0];
-					DeltaCu += DXDuNormalized[i] * DeltaP02[i] * DeltaUVInv.M[1];
-					DeltaCv += DXDvNormalized[i] * DeltaP01[i] * DeltaUVInv.M[2];
-					DeltaCv += DXDvNormalized[i] * DeltaP02[i] * DeltaUVInv.M[3];
-					DeltaCs += GradCs1[i] * DeltaP01[i];
-					DeltaCs += GradCs2[i] * DeltaP02[i];
+					DeltaCu += DXDuNormalized[Alpha] * DeltaP01[Alpha] * DeltaUVInv.M[0];
+					DeltaCu += DXDuNormalized[Alpha] * DeltaP02[Alpha] * DeltaUVInv.M[1];
+					DeltaCv += DXDvNormalized[Alpha] * DeltaP01[Alpha] * DeltaUVInv.M[2];
+					DeltaCv += DXDvNormalized[Alpha] * DeltaP02[Alpha] * DeltaUVInv.M[3];
+					DeltaCs += GradCs1[Alpha] * DeltaP01[Alpha];
+					DeltaCs += GradCs2[Alpha] * DeltaP02[Alpha];
 				}
 
 				const FSolverVec3 FinalStiffnesses = StiffnessScales[ConstraintIndex] * ExpStiffnessValue;
 
 				FSolverVec3 DeltaDXDu, DeltaDXDv;
-				CalculateUVStretch(ConstraintIndex, DeltaParticles[i0 - ParticleStart], DeltaParticles[i1 - ParticleStart], DeltaParticles[i2 - ParticleStart], DeltaDXDu, DeltaDXDv);
+				CalculateUVStretch(ConstraintIndex, DeltaParticles[Idx0 - ParticleStart], DeltaParticles[Idx1 - ParticleStart], DeltaParticles[Idx2 - ParticleStart], DeltaDXDu, DeltaDXDv);
 				const FSolverVec3 DeltaDXDuOverDxDuNorm = DeltaDXDu * OneOverDXDuLen;
 				const FSolverVec3 DeltaDXDvOverDxDvNorm = DeltaDXDv * OneOverDXDvLen;
 				FSolverVec3 DeltaGradCu0 = DeltaDXDuOverDxDuNorm * DeltaUVInv.M[0];
@@ -1209,17 +1218,22 @@ void FXPBDStretchBiasElementConstraints::AddInternalForceDifferential(const FSol
 				FSolverVec3 DeltaGradCv2 = -DeltaGradCv0 - DeltaGradCv1;
 
 
-				ndf[i0] += FinalStiffnesses[0] * DeltaCu * GradCu0 + FinalStiffnesses[0] * Cu * DeltaGradCu0;
-				ndf[i0] += FinalStiffnesses[1] * DeltaCv * GradCv0 + FinalStiffnesses[0] * Cu * DeltaGradCu1;
-				ndf[i0] += FinalStiffnesses[2] * DeltaCs * GradCs0 + FinalStiffnesses[0] * Cu * DeltaGradCu2;
-				ndf[i1] += FinalStiffnesses[0] * DeltaCu * GradCu1 + FinalStiffnesses[1] * Cv * DeltaGradCv0;
-				ndf[i1] += FinalStiffnesses[1] * DeltaCv * GradCv1 + FinalStiffnesses[1] * Cv * DeltaGradCv1;
-				ndf[i1] += FinalStiffnesses[2] * DeltaCs * GradCs1 + FinalStiffnesses[1] * Cv * DeltaGradCv2;
-				ndf[i2] += FinalStiffnesses[0] * DeltaCu * GradCu2;
-				ndf[i2] += FinalStiffnesses[1] * DeltaCv * GradCv2;
-				ndf[i2] += FinalStiffnesses[2] * DeltaCs * GradCs2;
+				Ndf[Idx0] += FinalStiffnesses[0] * DeltaCu * GradCu0 + FinalStiffnesses[0] * Cu * DeltaGradCu0;
+				Ndf[Idx0] += FinalStiffnesses[1] * DeltaCv * GradCv0 + FinalStiffnesses[0] * Cu * DeltaGradCu1;
+				Ndf[Idx0] += FinalStiffnesses[2] * DeltaCs * GradCs0 + FinalStiffnesses[0] * Cu * DeltaGradCu2;
+				Ndf[Idx1] += FinalStiffnesses[0] * DeltaCu * GradCu1 + FinalStiffnesses[1] * Cv * DeltaGradCv0;
+				Ndf[Idx1] += FinalStiffnesses[1] * DeltaCv * GradCv1 + FinalStiffnesses[1] * Cv * DeltaGradCv1;
+				Ndf[Idx1] += FinalStiffnesses[2] * DeltaCs * GradCs1 + FinalStiffnesses[1] * Cv * DeltaGradCv2;
+				Ndf[Idx2] += FinalStiffnesses[0] * DeltaCu * GradCu2;
+				Ndf[Idx2] += FinalStiffnesses[1] * DeltaCv * GradCv2;
+				Ndf[Idx2] += FinalStiffnesses[2] * DeltaCs * GradCs2;
 			});
 	}
+}
+
+void FXPBDStretchBiasElementConstraints::AddInternalForceDifferential(const FSolverParticles& InParticles, const TArray<TVector<FSolverReal, 3>>& DeltaParticles, TArray<TVector<FSolverReal, 3>>& Ndf)
+{
+	AddInternalForceDifferential(FSolverParticlesRange(InParticles), DeltaParticles, Ndf);
 }
 
 

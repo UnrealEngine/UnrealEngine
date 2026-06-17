@@ -45,5 +45,11 @@
               "Linux"
             ]
         } 
+	],
+	"Plugins": [
+		{
+			"Name": "EngineAssetDefinitions",
+			"Enabled": true
+		}
 	]
 }

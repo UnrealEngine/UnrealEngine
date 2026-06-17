@@ -153,17 +153,17 @@ public:
 					}
 					else
 					{
-						UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("No generated class for: %s"), *BlueprintPath.ToString());
+						UE_LOGF(LogEditorUtilityBlueprint, Warning, "No generated class for: %ls", *BlueprintPath.ToString());
 					}
 				}
 				else
 				{
-					UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Expected object of class EditorUtilityWidgetBlueprint: %s"), *BlueprintPath.ToString());
+					UE_LOGF(LogEditorUtilityBlueprint, Warning, "Expected object of class EditorUtilityWidgetBlueprint: %ls", *BlueprintPath.ToString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Could not load: %s"), *BlueprintPath.ToString());
+				UE_LOGF(LogEditorUtilityBlueprint, Warning, "Could not load: %ls", *BlueprintPath.ToString());
 			}
 		}
 
@@ -254,11 +254,6 @@ public:
 		return ScriptedEditorWidgetsGroup;
 	}
 
-	virtual EAssetTypeCategories::Type GetAssetCategory() const override
-	{
-		return EditorUtilityAssetCategory;
-	}
-
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
 		static const TArray<FAssetCategoryPath, TFixedAllocator<1>> Categories = {
@@ -312,7 +307,7 @@ protected:
 			ForEachObjectWithOuter(InObject, [&PurgingReferenceCollector](UObject* InInnerObject)
 			{
 				PurgingReferenceCollector.AddObjectToPurge(InInnerObject);
-			}, true);
+			}, EGetObjectsFlags::IncludeNestedObjects);
 
 			// Run the purge for each Editor Utility instance
 			FReferenceCollectorArchive& PurgingReferenceCollectorArchive = PurgingReferenceCollector.GetVerySlowReferenceCollectorArchive();

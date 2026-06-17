@@ -157,10 +157,10 @@ FGenerateSkeletalBindings::Evaluate(UE::Dataflow::FContext& Context, const FData
 				Weights.SetNum(CurrentIndex, EAllowShrinking::No);
 				IndexKey.SetNum(CurrentIndex, EAllowShrinking::No);
 
-				UE_LOG(LogSkeletalBindings, Display,
-					   TEXT("'%s' - Generated mesh bindings between tet mesh index %d and skeletal mesh - stats:\n"
+				UE_LOGF(LogSkeletalBindings, Display,
+					   "'%ls' - Generated mesh bindings between tet mesh index %d and skeletal mesh - stats:\n"
 					   "    Skeletal transforms num: %d\n"
-					   "    Transforms in tetrahedra: %d"),
+					   "    Transforms in tetrahedra: %d",
 					   *(SkeletalMeshName.ToString()), TetMeshIdx, Indices.Num(), CurrentIndex);
 
 				// Store bindings in the collection

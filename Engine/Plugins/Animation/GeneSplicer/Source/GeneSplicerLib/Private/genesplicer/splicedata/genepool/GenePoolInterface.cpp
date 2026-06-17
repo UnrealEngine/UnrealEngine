@@ -1,21 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "genesplicer/splicedata/genepool/GenePoolInterface.h"
-#include "genesplicer/splicedata/genepool/NullGenePoolImpl.h"
 #include "genesplicer/splicedata/genepool/GenePoolImpl.h"
+#include "genesplicer/splicedata/genepool/NullGenePoolImpl.h"
 #include "genesplicer/splicedata/genepool/stream/FilteredInputArchive.h"
 #include "genesplicer/splicedata/genepool/stream/FilteredOutputArchive.h"
 
 namespace gs4 {
 
-namespace  {
+namespace {
 
 FORCE_INLINE bool compatible(const Reader* lhs, const Reader* rhs) {
     if ((lhs == nullptr) || (rhs == nullptr)) {
         return false;
     }
-    if ((lhs->getDBName() != rhs->getDBName()) ||
-        (lhs->getDBMaxLOD() != rhs->getDBMaxLOD()) ||
+    if ((lhs->getDBName() != rhs->getDBName()) || (lhs->getDBMaxLOD() != rhs->getDBMaxLOD()) ||
         (lhs->getDBComplexity() != rhs->getDBComplexity())) {
         return false;
     }
@@ -37,8 +36,7 @@ FORCE_INLINE bool compatible(const Reader* lhs, const Reader* rhs) {
     return true;
 }
 
-}  // namesapce
-
+}  // namespace
 
 const StatusCode GenePool::DNAMismatch{1001, "DNA with index %zu is incompatible with delta archetype.\n"};
 const StatusCode GenePool::DNAsEmpty{1002, "DNA list is empty.\n"};
@@ -59,12 +57,7 @@ GenePool::GenePool(const Reader* deltaArchetype,
                    std::uint16_t dnaCount,
                    GenePoolMask genePoolMask,
                    MemoryResource* memRes) :
-    pImpl{makeScoped<GenePoolInterface>(deltaArchetype,
-                                        dnas,
-                                        dnaCount,
-                                        genePoolMask,
-                                        memRes)} {
-
+    pImpl{makeScoped<GenePoolInterface>(deltaArchetype, dnas, dnaCount, genePoolMask, memRes)} {
 }
 
 GenePool::GenePool(BoundedIOStream* stream, GenePoolMask mask, MemoryResource* memRes) :
@@ -157,7 +150,6 @@ GenePoolInterface* GenePoolInterface::create(const Reader* deltaArchetype,
     }
     PolyAllocator<GenePoolImpl> alloc{memRes};
     return alloc.newObject(deltaArchetype, ConstArrayView<const Reader*>{dnas, dnaCount}, genePoolMask, memRes);
-
 }
 
 GenePoolInterface* GenePoolInterface::create(MemoryResource* memRes) {

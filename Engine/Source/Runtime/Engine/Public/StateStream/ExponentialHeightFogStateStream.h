@@ -45,6 +45,10 @@ struct FExponentialHeightFogDynamicState
 	UPROPERTY()
 	TObjectPtr<UTextureCube> InscatteringColorCubemap;
 	UPROPERTY()
+	float SkyLightCaptureAffectsHeightFogRoughness = 0.0f;
+	UPROPERTY()
+	float SkyLightCaptureAffectsHeightFogStrength = 0.0f;
+	UPROPERTY()
 	float InscatteringColorCubemapAngle = 0.0f;
 	UPROPERTY()
 	FLinearColor InscatteringTextureTint = FLinearColor::White;
@@ -87,6 +91,16 @@ struct FExponentialHeightFogDynamicState
 	UPROPERTY()
 	bool bOverrideLightColorsWithFogInscatteringColors = false;
 	UPROPERTY()
+	bool bEnableFSSS = false;
+	UPROPERTY()
+	float FSSSSceneColorScatteringAmountScale = 1.0f;
+	UPROPERTY()
+	float FSSSSceneColorScatteringAmountPower = 1.0f;
+	UPROPERTY()
+	float FSSSSpreadScale = 0.1f;
+	UPROPERTY()
+	float FSSSBlurControl = 0.5f;
+	UPROPERTY()
 	uint8 bHoldout : 1 = false;
 	UPROPERTY()
 	uint8 bRenderInMainPass : 1 = false;
@@ -109,7 +123,7 @@ class IExponentialHeightFogStateStream
 {
 public:
 	DECLARE_STATESTREAM(ExponentialHeightFog)
-	virtual FExponentialHeightFogHandle Game_CreateInstance(const FExponentialHeightFogStaticState& Ss, const FExponentialHeightFogDynamicState& Ds) = 0;
+	virtual FExponentialHeightFogHandle Game_CreateInstance(const FExponentialHeightFogStaticState& Ss, const FExponentialHeightFogDynamicState& Ds, uint32 LaneId = DefaultLaneId) = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/Future.h"
+#include "AudioMixerChannel.h"
 #include "AudioMixerLog.h"
 #include "AudioMixerNullDevice.h"
 #include "AudioMixerTypes.h"
@@ -76,65 +77,6 @@ DECLARE_STATS_GROUP(TEXT("AudioMixer"), STATGROUP_AudioMixer, STATCAT_Advanced);
 // Tracks the time for the full render block 
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Render Audio"), STAT_AudioMixerRenderAudio, STATGROUP_AudioMixer, AUDIOMIXERCORE_API);
 
-namespace EAudioMixerChannel
-{
-	/** Enumeration values represent sound file or speaker channel types. */
-	enum Type
-	{
-		FrontLeft,
-		FrontRight,
-		FrontCenter,
-		LowFrequency,
-		BackLeft,
-		BackRight,
-		FrontLeftOfCenter,
-		FrontRightOfCenter,
-		BackCenter,
-		SideLeft,
-		SideRight,
-		TopCenter,
-		TopFrontLeft,
-		TopFrontCenter,
-		TopFrontRight,
-		TopBackLeft,
-		TopBackCenter,
-		TopBackRight,
-		Unknown,
-		ChannelTypeCount,
-		DefaultChannel = FrontLeft
-	};
-
-	inline constexpr int32 MaxSupportedChannel = EAudioMixerChannel::TopCenter;
-
-	inline const TCHAR* ToString(EAudioMixerChannel::Type InType)
-	{
-		switch (InType)
-		{
-		case FrontLeft:				return TEXT("FrontLeft");
-		case FrontRight:			return TEXT("FrontRight");
-		case FrontCenter:			return TEXT("FrontCenter");
-		case LowFrequency:			return TEXT("LowFrequency");
-		case BackLeft:				return TEXT("BackLeft");
-		case BackRight:				return TEXT("BackRight");
-		case FrontLeftOfCenter:		return TEXT("FrontLeftOfCenter");
-		case FrontRightOfCenter:	return TEXT("FrontRightOfCenter");
-		case BackCenter:			return TEXT("BackCenter");
-		case SideLeft:				return TEXT("SideLeft");
-		case SideRight:				return TEXT("SideRight");
-		case TopCenter:				return TEXT("TopCenter");
-		case TopFrontLeft:			return TEXT("TopFrontLeft");
-		case TopFrontCenter:		return TEXT("TopFrontCenter");
-		case TopFrontRight:			return TEXT("TopFrontRight");
-		case TopBackLeft:			return TEXT("TopBackLeft");
-		case TopBackCenter:			return TEXT("TopBackCenter");
-		case TopBackRight:			return TEXT("TopBackRight");
-		case Unknown:				return TEXT("Unknown");
-
-		default:
-			return TEXT("UNSUPPORTED");
-		}
-	}
-}
 
 class FSoundWaveData;
 class FSoundWaveProxy;
@@ -227,6 +169,25 @@ namespace Audio
 
 	enum class EDeviceEndpointType { Unknown, Render, Capture };
 
+	enum class EAudioDeviceRole
+	{
+		Console,
+		Multimedia,
+		Communications,
+
+		COUNT,
+	};
+
+	enum class EAudioDeviceState
+	{
+		Active,
+		Disabled,
+		NotPresent,
+		Unplugged,
+
+		COUNT,
+	};
+
 	// Interface for Caching Device Info.
 	class IAudioPlatformDeviceInfoCache
 	{
@@ -234,6 +195,7 @@ namespace Audio
 		// Pure Interface. 
 		virtual ~IAudioPlatformDeviceInfoCache() = default;
 			
+		virtual FName GetDefaultOutputDevice(EAudioDeviceRole InRole) const = 0;
 		virtual TOptional<FAudioPlatformDeviceInfo> FindActiveOutputDevice(FName InDeviceID) const = 0;
 		virtual TArray<FAudioPlatformDeviceInfo> GetAllActiveOutputDevices() const = 0;
 		virtual TOptional<FAudioPlatformDeviceInfo> FindDefaultOutputDevice() const = 0;
@@ -243,6 +205,12 @@ namespace Audio
 
 		/** Returns an array of logical audio devices which, when combined, form an aggregate device. */
 		virtual TArray<FAudioPlatformDeviceInfo> GetLogicalAggregateDevices(const FName InHardwareId, const EDeviceEndpointType InEndpointType) const = 0;
+
+		/** Refresh the data in the cache */
+		virtual void Refresh() = 0;
+
+		/** Mark a device inactive after a caller observed it unreachable at the OS level. */
+		virtual void InvalidateDevice(FName InDeviceId) = 0;
 	};
 
 	/** Defines parameters needed for opening a new audio stream to device. */
@@ -311,10 +279,7 @@ namespace Audio
 			Reset();
 		}
 
-		~FAudioOutputStreamInfo()
-		{
-
-		}
+		~FAudioOutputStreamInfo() = default;
 
 		void Reset()
 		{
@@ -325,25 +290,6 @@ namespace Audio
 			NumBuffers = 2;
 			NumOutputFrames = 0;
 		}
-	};
-
-	enum class EAudioDeviceRole
-	{
-		Console,
-		Multimedia,
-		Communications,
-
-		COUNT,
-	};
-
-	enum class EAudioDeviceState
-	{
-		Active,
-		Disabled,
-		NotPresent,
-		Unplugged,
-
-		COUNT,
 	};
 
 	/** Struct used to store render time analysis data. */
@@ -545,6 +491,12 @@ namespace Audio
 		/** Sends a command to swap which output device is being used */
 		virtual bool RequestDeviceSwap(const FString& DeviceID, bool bInForce, const TCHAR* InReason = nullptr) { return false; }
 
+		/** Protects device swap related resources during device swaps */
+		virtual void LockDeviceSwap() {}
+
+		/** Unprotects device swap resources. Balance with LockDeviceSwap() */
+		virtual void UnlockDeviceSwap() {}
+
 		/** Returns the platform device info of the currently open audio stream. */
 		virtual FAudioPlatformDeviceInfo GetPlatformDeviceInfo() const = 0;
 
@@ -659,35 +611,35 @@ namespace Audio
 				switch (InVerbosity)
 				{
 					case ELogVerbosity::Fatal:
-						UE_LOG(LogAudioMixer, Fatal, TEXT("%s"), *Message);
+						UE_LOGF(LogAudioMixer, Fatal, "%ls", *Message);
 						break;
 
 					case ELogVerbosity::Error:
-						UE_LOG(LogAudioMixer, Error, TEXT("%s"), *Message);
+						UE_LOGF(LogAudioMixer, Error, "%ls", *Message);
 						break;
 
 					case ELogVerbosity::Warning:
-						UE_LOG(LogAudioMixer, Warning, TEXT("%s"), *Message);
+						UE_LOGF(LogAudioMixer, Warning, "%ls", *Message);
 						break;
 
 					case ELogVerbosity::Display:
-						UE_LOG(LogAudioMixer, Display, TEXT("%s"), *Message);
+						UE_LOGF(LogAudioMixer, Display, "%ls", *Message);
 						break;
 
 					case ELogVerbosity::Log:
-						UE_LOG(LogAudioMixer, Log, TEXT("%s"), *Message);
+						UE_LOGF(LogAudioMixer, Log, "%ls", *Message);
 						break;
 
 					case ELogVerbosity::Verbose:
-						UE_LOG(LogAudioMixer, Verbose, TEXT("%s"), *Message);
+						UE_LOGF(LogAudioMixer, Verbose, "%ls", *Message);
 						break;
 
 					case ELogVerbosity::VeryVerbose:
-						UE_LOG(LogAudioMixer, VeryVerbose, TEXT("%s"), *Message);
+						UE_LOGF(LogAudioMixer, VeryVerbose, "%ls", *Message);
 						break;
 
 					default:
-						UE_LOG(LogAudioMixer, Error, TEXT("%s"), *Message);
+						UE_LOGF(LogAudioMixer, Error, "%ls", *Message);
 						{
 							static_assert(static_cast<uint8>(ELogVerbosity::NumVerbosity) == 8, "Missing ELogVerbosity case coverage");
 						}
@@ -706,6 +658,15 @@ namespace Audio
 
 		/** Stops the render thread from generating audio. */
 		AUDIOMIXERCORE_API void StopGeneratingAudio();
+
+		/** Non-blocking: signals the render thread to stop (sets Stopping state, triggers event)
+		 *  without waiting for the thread to exit. Use TryFinishStopGeneratingAudio() to complete cleanup. */
+		AUDIOMIXERCORE_API void SignalStopGeneratingAudio();
+
+		/** Checks if the render thread has stopped after SignalStopGeneratingAudio() was called.
+		 *  If the thread has stopped (or a timeout is reached), cleans up thread/events and returns true.
+		 *  If the thread is still running, returns false. */
+		AUDIOMIXERCORE_API bool TryFinishStopGeneratingAudio();
 
 		// Deprecated - use ApplyPrimaryAttenuation
 		UE_DEPRECATED(5.1, "ApplyMasterAttenuation is deprecated, please use ApplyPrimaryAttenuation instead.")
@@ -737,6 +698,9 @@ namespace Audio
 
 		/** Whether or not we warned of buffer underrun. */
 		bool bWarnedBufferUnderrun;
+		int32 UnderrunCount = 0;
+		int32 CurrentUnderrunCount = 0;
+		uint64 TimeLastWarningCycles = 0;
 
 		/** The audio render thread. */
 		//FRunnableThread* AudioRenderThread;
@@ -783,6 +747,9 @@ namespace Audio
 		FThreadSafeBool bIsUsingNullDevice;
 		FThreadSafeBool bIsGeneratingAudio;
 
+		/** Timestamp (seconds) when SignalStopGeneratingAudio was called, for timeout detection. */
+		double StopGeneratingAudioSignalTime = 0.0;
+
 		/** A Counter to provide the next unique id. */
 		AUDIOMIXERCORE_API static FThreadSafeCounter NextInstanceID;
 
@@ -806,6 +773,8 @@ namespace Audio
 
 		//~ Begin IAudioMixerPlatformInterface
 		UE_API virtual bool RequestDeviceSwap(const FString& DeviceID, const bool bInForce, const TCHAR* InReason) override;
+		virtual void LockDeviceSwap() override { DeviceSwapCriticalSection.Lock(); }
+		virtual void UnlockDeviceSwap() override { DeviceSwapCriticalSection.Unlock(); }
 		UE_API virtual bool CheckAudioDeviceChange() override;
 		UE_API virtual bool MoveAudioStreamToNewAudioDevice() override;
 		UE_API virtual void ResumePlaybackOnNewDevice() override;
@@ -856,8 +825,43 @@ namespace Audio
 		
 		/** Used to rate limit device swap attempts to ignore multiple requests */
 		double LastDeviceSwapTime = 0.0;
+
+		/** True when we've signaled the render thread to stop but haven't finished cleanup yet.
+		 *  Only read/written on the audio thread (inside CheckThreadedDeviceSwap). */
+		bool bWaitingForRenderThreadStop = false;
+
+		/** If a force device swap is requested while bWaitingForRenderThreadStop is true, the
+		 *  request is deferred here so it can be replayed after the current swap completes.
+		 *  Empty string means no deferred swap; non-empty or explicit default ("") is stored
+		 *  as a TOptional to distinguish "no request" from "request for default device". */
+		TOptional<FString> DeferredDeviceSwapId;
+		FString DeferredDeviceSwapReason;
 	};
 
+	class FScopedDeviceSwapLock final
+	{
+	public:
+		FScopedDeviceSwapLock() = delete;
+		explicit FScopedDeviceSwapLock(IAudioMixerPlatformInterface* InPlatform)
+			: AudioMixerPlatform(InPlatform)
+		{
+			if (AudioMixerPlatform)
+			{
+				AudioMixerPlatform->LockDeviceSwap();
+			}
+		}
+
+		~FScopedDeviceSwapLock()
+		{
+			if (AudioMixerPlatform)
+			{
+				AudioMixerPlatform->UnlockDeviceSwap();
+			}
+		}
+
+	private:
+		IAudioMixerPlatformInterface* AudioMixerPlatform = nullptr;
+	};
 }
 
 /**

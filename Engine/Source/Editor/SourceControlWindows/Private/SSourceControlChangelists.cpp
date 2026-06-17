@@ -99,6 +99,26 @@ bool AreWorldReloadsAllowed()
 	}
 }
 
+bool AnyUncontrolledChangelistContainsFilename(const FString& Filename)
+{
+	FUncontrolledChangelistsModule& UncontrolledChangelistsModule = FUncontrolledChangelistsModule::Get();
+
+	if (UncontrolledChangelistsModule.IsEnabled())
+	{
+		TArray<TSharedRef<FUncontrolledChangelistState>> UncontrolledChangelistStates = UncontrolledChangelistsModule.GetChangelistStates();
+
+		for (const TSharedRef<FUncontrolledChangelistState>& UncontrolledChangelistState : UncontrolledChangelistStates)
+		{
+			if (UncontrolledChangelistState->ContainsFilename(Filename))
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 /**
  * Returns a new changelist description if needed, appending validation tag.
  * 
@@ -1795,7 +1815,15 @@ void SSourceControlChangelistsWidget::GetSelectedFiles(TArray<FString>& OutContr
 				else if (Parent->GetTreeItemType() == IChangelistTreeItem::UnsavedAssets)
 				{
 					const FString& Filename = StaticCastSharedPtr<FOfflineFileTreeItem>(Item)->GetFullPathname();
-					OutControlledFiles.Add(Filename);
+
+					if (AnyUncontrolledChangelistContainsFilename(Filename))
+					{
+						OutUncontrolledFiles.Add(Filename);
+					}
+					else
+					{
+						OutControlledFiles.Add(Filename);
+					}
 				}
 			}
 		}
@@ -2337,25 +2365,23 @@ void SSourceControlChangelistsWidget::OnDeleteShelvedFiles()
 
 static bool GetChangelistValidationResult(FSourceControlChangelistPtr InChangelist, FString& OutValidationTitleText, FString& OutValidationWarningsText, FString& OutValidationErrorsText)
 {
-	FSourceControlPreSubmitChangelistValidationDelegate ValidationDelegate = ISourceControlModule::Get().GetRegisteredPreSubmitChangelistValidation();
+	FSourceControlPreSubmitChangelistValidationExDelegate ValidationDelegate = ISourceControlModule::Get().GetRegisteredPreSubmitChangelistValidationEx();
 
-	EDataValidationResult ValidationResult = EDataValidationResult::NotValidated;
-	TArray<FText> ValidationErrors;
-	TArray<FText> ValidationWarnings;
+	FSourceControlValidationDelegateResult ValidationResult;
 
 	bool bValidationResult = true;
 
-	if (ValidationDelegate.ExecuteIfBound(InChangelist, ValidationResult, ValidationErrors, ValidationWarnings))
+	if (ValidationDelegate.ExecuteIfBound(InChangelist, ValidationResult))
 	{
 		EMessageSeverity::Type MessageSeverity = EMessageSeverity::Info;
 
-		if (ValidationResult == EDataValidationResult::Invalid || ValidationErrors.Num() > 0)
+		if (ValidationResult.Result == EDataValidationResult::Invalid || ValidationResult.Errors.Num() > 0)
 		{
 			OutValidationTitleText = LOCTEXT("SourceControl.Submit.ChangelistValidationError", "Changelist validation failed!").ToString();
 			bValidationResult = false;
 			MessageSeverity = EMessageSeverity::Error;
 		}
-		else if (ValidationResult == EDataValidationResult::NotValidated || ValidationWarnings.Num() > 0)
+		else if (ValidationResult.Result == EDataValidationResult::NotValidated || ValidationResult.Warnings.Num() > 0)
 		{
 			OutValidationTitleText = LOCTEXT("SourceControl.Submit.ChangelistValidationWarning", "Changelist validation has warnings!").ToString();
 			MessageSeverity = EMessageSeverity::Warning;
@@ -2398,8 +2424,8 @@ static bool GetChangelistValidationResult(FSourceControlChangelistPtr InChangeli
 				}
 			};
 
-		AppendInfo(ValidationErrors, LOCTEXT("ValidationErrorsHeader", "Encountered {Count} {Count}|plural(one=error,other=errors):"), LOCTEXT("ValidationErrorsOverflow", "See log for complete list of errors"), OutValidationErrorsText);
-		AppendInfo(ValidationWarnings, LOCTEXT("ValidationWarningsHeader", "Encountered {Count} {Count}|plural(one=warning,other=warnings):"), LOCTEXT("ValidationWarningsOverflow", "See log for complete list of warnings"), OutValidationWarningsText);
+		AppendInfo(ValidationResult.Errors, LOCTEXT("ValidationErrorsHeader", "Encountered {Count} {Count}|plural(one=error,other=errors):"), LOCTEXT("ValidationErrorsOverflow", "See log for complete list of errors"), OutValidationErrorsText);
+		AppendInfo(ValidationResult.Warnings, LOCTEXT("ValidationWarningsHeader", "Encountered {Count} {Count}|plural(one=warning,other=warnings):"), LOCTEXT("ValidationWarningsOverflow", "See log for complete list of warnings"), OutValidationWarningsText);
 	}
 
 	return bValidationResult;
@@ -2509,10 +2535,18 @@ void SSourceControlChangelistsWidget::OnSubmitChangelist()
 	// The description once edited by the user in the Submit window.
 	FText UserEditChangelistDescription = ChangelistDescriptionToSubmit;
 
+	// The title from the window
+	FSubmitTitleOverrideParameters SubmitTitleOverrideParameters;
+	SubmitTitleOverrideParameters.ToSubmit.SetSubtype<FString>(ChangelistState->GetChangelist()->GetIdentifier());
+
+	const FText Title = ISourceControlWindowsModule::Get().SubmitTitleOverrideDelegate.IsBound()
+		? ISourceControlWindowsModule::Get().SubmitTitleOverrideDelegate.Execute(SubmitTitleOverrideParameters)
+		: NSLOCTEXT("SourceControl.ConfirmSubmit", "Title", "Confirm Submit");
+
 	TSharedRef<SWindow> NewWindow = SNew(SWindow)
-		.Title(NSLOCTEXT("SourceControl.ConfirmSubmit", "Title", "Confirm Submit"))
+		.Title(Title)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(800, 600))
+		.ClientSize(FVector2D(800, 700))
 		.SupportsMaximize(true)
 		.SupportsMinimize(false);
 
@@ -2915,10 +2949,17 @@ TValueOrError<void, void> SSourceControlChangelistsWidget::TryMoveFiles()
 			{
 				UncontrolledChangelistsModule.MoveFilesToUncontrolledChangelist(SelectedControlledFileStates, SelectedUnControlledFileStates, NewUncontrolledChangelist.GetValue());
 			}
-			// SelectedControlledFiles can contain UnsavedAssets when offline even if both sets of states are empty.
-			else if (!SelectedControlledFiles.IsEmpty())
+			// SelectedControlledFiles and/or SelectedUncontrolledFiles can contain UnsavedAssets (IChangelistTreeItem::OfflineFile)
+			else
 			{
-				UncontrolledChangelistsModule.MoveFilesToUncontrolledChangelist(SelectedControlledFiles, NewUncontrolledChangelist.GetValue());
+				if (!SelectedControlledFiles.IsEmpty())
+				{
+					UncontrolledChangelistsModule.MoveFilesToUncontrolledChangelist(SelectedControlledFiles, NewUncontrolledChangelist.GetValue());
+				}
+				if (!SelectedUncontrolledFiles.IsEmpty())
+				{
+					UncontrolledChangelistsModule.MoveFilesToUncontrolledChangelist(SelectedUncontrolledFiles, NewUncontrolledChangelist.GetValue());
+				}
 			}
 		});
 	}
@@ -2964,7 +3005,7 @@ TValueOrError<void, void> SSourceControlChangelistsWidget::TryMoveFiles()
 						}
 					}));
 			}
-			else if (!SelectedUncontrolledFiles.IsEmpty())
+			if (!SelectedUncontrolledFiles.IsEmpty())
 			{
 				ExecuteUncontrolledChangelistOperation(LOCTEXT("Moving_Uncontrolled_Files_To_Changelist", "Moving uncontrolled files..."), [&]()
 				{
@@ -2987,10 +3028,17 @@ TValueOrError<void, void> SSourceControlChangelistsWidget::TryMoveFiles()
 				{
 					FUncontrolledChangelistsModule::Get().MoveFilesToUncontrolledChangelist(SelectedControlledFileStates, SelectedUnControlledFileStates, UncontrolledChangelist);
 				}
-				// SelectedControlledFiles can contain UnsavedAssets when offline even if both sets of states are empty.
-				else if (!SelectedControlledFiles.IsEmpty())
+				// SelectedControlledFiles and/or SelectedUncontrolledFiles can contain UnsavedAssets (IChangelistTreeItem::OfflineFile)
+				else
 				{
-					FUncontrolledChangelistsModule::Get().MoveFilesToUncontrolledChangelist(SelectedControlledFiles, UncontrolledChangelist);
+					if (!SelectedControlledFiles.IsEmpty())
+					{
+						FUncontrolledChangelistsModule::Get().MoveFilesToUncontrolledChangelist(SelectedControlledFiles, UncontrolledChangelist);
+					}
+					if (!SelectedUncontrolledFiles.IsEmpty())
+					{
+						FUncontrolledChangelistsModule::Get().MoveFilesToUncontrolledChangelist(SelectedUncontrolledFiles, UncontrolledChangelist);
+					}
 				}
 			});
 		}
@@ -3037,6 +3085,56 @@ void SSourceControlChangelistsWidget::OnDiffAgainstWorkspace()
 bool SSourceControlChangelistsWidget::CanDiffAgainstWorkspace()
 {
 	return FileListView->GetNumItemsSelected() == 1 && HasShelvedFilesSelected();
+}
+
+void SSourceControlChangelistsWidget::OnSaveAssetsInChangelist()
+{
+	TArray<TSharedPtr<IChangelistTreeItem>> Files = FileListNodes;
+
+	TArray<UPackage*> Packages;
+	Packages.Reserve(Files.Num()); 
+	{
+		for (const TSharedPtr<IChangelistTreeItem>& File : Files)
+		{
+			if (TSharedPtr<IFileViewTreeItem> FileItem = StaticCastSharedPtr<IFileViewTreeItem>(File); FileItem.IsValid())
+			{
+				FString Filename = FileItem->GetFullPathname();
+				FString PackageName = UPackageTools::FilenameToPackageName(Filename);
+
+				if (UPackage* Package = FindPackage(nullptr, *PackageName); Package && Package->IsDirty())
+				{
+					Packages.Add(Package);
+				}
+			}
+		}
+	}
+	const bool bOnlyDirty = false;
+	const bool bPromptToSave = false;
+	FEditorFileUtils::PromptForCheckoutAndSave(Packages, bOnlyDirty, bPromptToSave);
+
+	bShouldRefresh = true;
+}
+
+bool SSourceControlChangelistsWidget::CanSaveAssetsInChangelist()
+{
+	TArray<TSharedPtr<IChangelistTreeItem>> Files = FileListNodes;
+
+	for (const TSharedPtr<IChangelistTreeItem>& File : Files)
+	{
+		if (TSharedPtr<IFileViewTreeItem> FileItem = StaticCastSharedPtr<IFileViewTreeItem>(File); FileItem.IsValid())
+		{
+			FString Filename = FileItem->GetFullPathname();
+			FString PackageName = UPackageTools::FilenameToPackageName(Filename);
+
+			if (UPackage* Package = FindPackage(nullptr, *PackageName); Package && Package->IsDirty())
+			{
+				return true;
+			}
+		}
+	}
+
+
+	return false;
 }
 
 TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
@@ -3107,7 +3205,8 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 					}
 				}
 				const bool bOnlyDirty = false;
-				UEditorLoadingAndSavingUtils::SavePackages(Packages, bOnlyDirty);
+				const bool bPromptToSave = false;
+				FEditorFileUtils::PromptForCheckoutAndSave(Packages, bOnlyDirty, bPromptToSave);
 
 				// Request a changelists refresh in the next tick
 				bShouldRefresh = true;
@@ -3165,7 +3264,8 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 					}
 				}
 				const bool bOnlyDirty = false;
-				UEditorLoadingAndSavingUtils::SavePackages(Packages, bOnlyDirty);
+				const bool bPromptToSave = false;
+				FEditorFileUtils::PromptForCheckoutAndSave(Packages, bOnlyDirty, bPromptToSave);
 
 				// Move the files only after saving the packages.
 				// If we are moving files to an uncontrolled changelist, they will be reverted from source control during the move.
@@ -3352,6 +3452,19 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 			LOCTEXT("SourceControl_ReconcileAssets_Tooltip", "Look for uncontrolled modification in currently added assets."),
 			FSlateIcon(),
 			FUIAction(FExecuteAction::CreateLambda([]() { FUncontrolledChangelistsModule::Get().OnReconcileAssets(); })));
+	}
+
+	if (bHasSelectedChangelist || bHasSelectedUncontrolledChangelist)
+	{
+		Section.AddSeparator("SaveAssets");
+
+		Section.AddMenuEntry(
+			"Save assets",
+			LOCTEXT("SourceControl_SaveAssets", "Save All"),
+			LOCTEXT("SourceControl_SaveAssets_Tooltip", "Save all unsaved assets in the selected changelist."),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::OnSaveAssetsInChangelist), 
+				FCanExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::CanSaveAssetsInChangelist)));
 	}
 
 	return ToolMenus->GenerateWidget(Menu);

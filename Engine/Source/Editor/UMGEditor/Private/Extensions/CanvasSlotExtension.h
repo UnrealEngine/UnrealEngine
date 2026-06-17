@@ -39,7 +39,7 @@ class FCanvasSlotExtension : public FDesignerExtension
 public:
 	FCanvasSlotExtension();
 
-	virtual ~FCanvasSlotExtension() {}
+	virtual ~FCanvasSlotExtension() = default;
 
 	virtual bool CanExtendSelection(const TArray< FWidgetReference >& Selection) const override;
 	

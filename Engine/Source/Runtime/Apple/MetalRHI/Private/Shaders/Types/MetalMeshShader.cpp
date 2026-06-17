@@ -11,18 +11,18 @@
 #pragma mark - Metal RHI Mesh Shader Class
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-FMetalMeshShader::FMetalMeshShader(FMetalDevice& MetalDevice, TArrayView<const uint8> InCode)
+FMetalMeshShader::FMetalMeshShader(FMetalDevice& MetalDevice, const FRHICreateShaderDesc& CreateShaderDesc)
 	: TMetalBaseShader<FRHIMeshShader, SF_Mesh>(MetalDevice)
 {
 	FMetalCodeHeader Header;
-	Init(InCode, Header, MTLLibraryPtr());
+	Init(CreateShaderDesc, Header, MTLLibraryPtr());
 }
 
-FMetalMeshShader::FMetalMeshShader(FMetalDevice& MetalDevice, TArrayView<const uint8> InCode, MTLLibraryPtr InLibrary)
+FMetalMeshShader::FMetalMeshShader(FMetalDevice& MetalDevice, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary)
 	: TMetalBaseShader<FRHIMeshShader, SF_Mesh>(MetalDevice)
 {
 	FMetalCodeHeader Header;
-	Init(InCode, Header, InLibrary);
+	Init(CreateShaderDesc, Header, InLibrary);
 }
 
 MTLFunctionPtr FMetalMeshShader::GetFunction()

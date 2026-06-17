@@ -107,19 +107,29 @@ namespace UE
 			return StoreCompressedBinariesCVar->GetInt() != 0;
 		}
 
-		static const uint32 GBinaryProgramFileVersion = 6;
+		static const uint32 GBinaryProgramFileVersion = 7;
 		struct FBinaryCacheFileHeader
 		{
 			uint32 Version = 0xFFFFFFFF;
+			uint32 CapabilitiesCRC = 0;
 			FGuid BinaryCacheGuid;
 			bool bCacheUsesCompressedBinaries;
 			uint32 ProgramCount = 0;
 			uint32 ValidSize = 0;
 
+			static uint32 GetCapabilitiesCRC()
+			{
+				FOpenGLShaderDeviceCapabilities Capabilities;
+				GetCurrentOpenGLShaderDeviceCapabilities(Capabilities);
+				uint32 crc = FCrc::MemCrc32(&Capabilities, sizeof(Capabilities));
+				return crc;
+			}
+
 			static FBinaryCacheFileHeader CreateHeader(const FGuid& BinaryCacheGuidIn, uint32 NumPrograms, uint32 ValidSize)
 			{
 				FBinaryCacheFileHeader NewHeader;
 				NewHeader.Version = GBinaryProgramFileVersion;
+				NewHeader.CapabilitiesCRC = GetCapabilitiesCRC();
 				NewHeader.BinaryCacheGuid = BinaryCacheGuidIn;
 				NewHeader.bCacheUsesCompressedBinaries = UE::OpenGL::AreBinaryProgramsCompressed();
 				NewHeader.ProgramCount = NumPrograms;
@@ -133,6 +143,7 @@ namespace UE
 				check(Ar.IsLoading() || Header.IsValidVersion()); // This should always be correct when saving.
 				if (Header.IsValidVersion())
 				{
+					Ar << Header.CapabilitiesCRC;
 					Ar << Header.BinaryCacheGuid;
 					Ar << Header.bCacheUsesCompressedBinaries;
 					Ar << Header.ProgramCount;
@@ -150,6 +161,7 @@ namespace UE
 			bool IsValid(const FGuid* OptionalWantedGuid) const
 			{
 				return IsValidVersion()
+					&& CapabilitiesCRC == GetCapabilitiesCRC()
 					&& (UE::OpenGL::AreBinaryProgramsCompressed() == bCacheUsesCompressedBinaries)
 					&& (OptionalWantedGuid == nullptr || (*OptionalWantedGuid == BinaryCacheGuid))
 					&& (ProgramCount > 0);
@@ -157,7 +169,7 @@ namespace UE
 
 			FString ToString() const
 			{
-				return FString::Format(TEXT("{0}, {1}, {2}, {3}"), { Version, bCacheUsesCompressedBinaries, *BinaryCacheGuid.ToString(), ProgramCount });
+				return FString::Format(TEXT("{0}, {1}, {2}, {3}, {4}"), { Version, bCacheUsesCompressedBinaries, *BinaryCacheGuid.ToString(), CapabilitiesCRC, ProgramCount });
 			}
 		};
 	}
@@ -165,7 +177,7 @@ namespace UE
 
 // This contains the mapping for a binary program cache file.
 // It also contains a list of programs that the cache contains.
-class FOpenGLProgramBinaryMapping : public FThreadSafeRefCountedObject
+class FOpenGLProgramBinaryMapping : public FRefCountedObject
 {
 public:
 	FOpenGLProgramBinaryMapping(TUniquePtr<IMappedFileHandle> MappedCacheFileIn, uint32 ProgramCountIfKnown) : MappedCacheFile(MoveTemp(MappedCacheFileIn)) { Content.Reserve(ProgramCountIfKnown); }
@@ -269,8 +281,8 @@ FOpenGLProgramBinaryCache::FOpenGLProgramBinaryCache(const FString& InCachePathR
 			{
 				bSuccess = PlatformFile.DeleteFile(*FullPath);
 			}
-			UE_LOG(LogRHI, Verbose, TEXT("FOpenGLProgramBinaryCache Deleting %s %s"), bIsDir ? TEXT("dir") : TEXT("file"), *FullPath );
-			UE_CLOG(!bSuccess, LogRHI, Warning, TEXT("FOpenGLProgramBinaryCache Failed to delete %s"), *FullPath);
+			UE_LOGF(LogRHI, Verbose, "FOpenGLProgramBinaryCache Deleting %ls %ls", bIsDir ? TEXT("dir") : TEXT("file"), *FullPath );
+			UE_CLOGF(!bSuccess, LogRHI, Warning, "FOpenGLProgramBinaryCache Failed to delete %ls", *FullPath);
 		}
 	}
 }
@@ -322,13 +334,13 @@ void FOpenGLProgramBinaryCache::Initialize()
 
 	if (CVarPBCEnable.GetValueOnAnyThread() == 0)
 	{
-		UE_LOG(LogRHI, Log, TEXT("FOpenGLProgramBinaryCache disabled by r.ProgramBinaryCache.Enable=0"));
+		UE_LOGF(LogRHI, Log, "FOpenGLProgramBinaryCache disabled by r.ProgramBinaryCache.Enable=0");
 		return;
 	}
 
 	if (!FOpenGL::SupportsProgramBinary())
 	{
-		UE_LOG(LogRHI, Warning, TEXT("FOpenGLProgramBinaryCache disabled as devices does not support program binaries"));
+		UE_LOGF(LogRHI, Warning, "FOpenGLProgramBinaryCache disabled as devices does not support program binaries");
 		return;
 	}
 
@@ -337,7 +349,7 @@ void FOpenGLProgramBinaryCache::Initialize()
 	{
 		if (FOpenGL::SupportsProgramBinary())
 		{
-			UE_LOG(LogRHI, Warning, TEXT("FOpenGLProgramBinaryCache: Device has failed to emit program binary despite SupportsProgramBinary == true. Disabling binary cache."));
+			UE_LOGF(LogRHI, Warning, "FOpenGLProgramBinaryCache: Device has failed to emit program binary despite SupportsProgramBinary == true. Disabling binary cache.");
 			return;
 		}
 	}
@@ -355,16 +367,16 @@ void FOpenGLProgramBinaryCache::Initialize()
 	CacheFolderPathRoot = FPaths::ProjectSavedDir() / TEXT("RHICache") / TEXT("ProgramBinaryCache");
 #endif
 
-	// Remove entire ProgramBinaryCache folder if -ClearOpenGLBinaryProgramCache is specified on command line
-	if (FParse::Param(FCommandLine::Get(), TEXT("ClearOpenGLBinaryProgramCache")))
+	// Remove entire ProgramBinaryCache folder if either -ClearOpenGLBinaryProgramCache or -clearPSODriverCache are specified on command line
+	if (FParse::Param(FCommandLine::Get(), TEXT("ClearOpenGLBinaryProgramCache")) || FParse::Param(FCommandLine::Get(), TEXT("clearPSODriverCache")))
 	{
-		UE_LOG(LogRHI, Log, TEXT("ClearOpenGLBinaryProgramCache specified, deleting binary program cache folder: %s"), *CacheFolderPathRoot);
+		UE_LOGF(LogRHI, Log, "ClearOpenGLBinaryProgramCache specified, deleting binary program cache folder: %ls", *CacheFolderPathRoot);
 		FPlatformFileManager::Get().GetPlatformFile().DeleteDirectoryRecursively(*CacheFolderPathRoot);
 	}
 
 	if (FPlatformFileManager::Get().GetPlatformFile().DirectoryExists(*OldCacheFolderPathRoot))
 	{
-		UE_LOG(LogRHI, Log, TEXT("Moving program binary cache: %s -> %s"), *OldCacheFolderPathRoot, *CacheFolderPathRoot);
+		UE_LOGF(LogRHI, Log, "Moving program binary cache: %ls -> %ls", *OldCacheFolderPathRoot, *CacheFolderPathRoot);
 		
 		// Note: have to copy and delete as TManagedStoragePlatformFile prevents moving of directories.
 		// FPlatformFileManager::Get().GetPlatformFile().MoveFile(*CacheFolderPathRoot, *OldCacheFolderPathRoot);
@@ -374,7 +386,7 @@ void FOpenGLProgramBinaryCache::Initialize()
 	}
 
 	CachePtr = new FOpenGLProgramBinaryCache(CacheFolderPathRoot);
-	UE_LOG(LogRHI, Log, TEXT("Enabling program binary cache dir at %s"), *CachePtr->GetProgramBinaryCacheDir());
+	UE_LOGF(LogRHI, Log, "Enabling program binary cache dir at %ls", *CachePtr->GetProgramBinaryCacheDir());
 
 
 	if (IsPrecachingEnabled())
@@ -384,7 +396,7 @@ void FOpenGLProgramBinaryCache::Initialize()
 	else
 	{
 		// Add delegates for the ShaderPipelineCache precompile.
-		UE_LOG(LogRHI, Log, TEXT("FOpenGLProgramBinaryCache will be initialized when ShaderPipelineCache opens its file"));
+		UE_LOGF(LogRHI, Log, "FOpenGLProgramBinaryCache will be initialized when ShaderPipelineCache opens its file");
 		CachePtr->OnShaderPipelineCacheOpenedDelegate = FShaderPipelineCache::GetCacheOpenedDelegate().AddRaw(CachePtr, &FOpenGLProgramBinaryCache::OnShaderPipelineCacheOpened);
 		CachePtr->OnShaderPipelineCachePrecompilationCompleteDelegate = FShaderPipelineCache::GetPrecompilationCompleteDelegate().AddRaw(CachePtr, &FOpenGLProgramBinaryCache::OnShaderPipelineCachePrecompilationComplete);
 	}
@@ -432,11 +444,11 @@ namespace UE
 					// we could validate file content.
 					return true;
 				}
-				UE_CLOG(bLogWhenInvalid, LogRHI, Warning, TEXT("FOpenGLProgramBinaryCache: %s is an invalid binary cache (%s)"), *CachePath, *BinaryCacheHeader.ToString());
+				UE_CLOGF(bLogWhenInvalid, LogRHI, Warning, "FOpenGLProgramBinaryCache: %ls is an invalid binary cache (%ls)", *CachePath, *BinaryCacheHeader.ToString());
 			}
 			else
 			{
-				UE_CLOG(bLogWhenInvalid, LogRHI, Warning, TEXT("FOpenGLProgramBinaryCache: %s not found."), *CachePath);
+				UE_CLOGF(bLogWhenInvalid, LogRHI, Warning, "FOpenGLProgramBinaryCache: %ls not found.", *CachePath);
 			}
 
 			return false;
@@ -448,11 +460,11 @@ FShaderPipelineCache::FShaderCachePrecompileContext GShaderCachePrecompileContex
 
 void FOpenGLProgramBinaryCache::InitPrecaching()
 {
-	UE_LOG(LogRHI, Log, TEXT("FOpenGLProgramBinaryCache: using precache system."));
+	UE_LOGF(LogRHI, Log, "FOpenGLProgramBinaryCache: using precache system.");
 
 	FScopeLock Lock(&GProgramBinaryFileCacheCS);
 
-	const FString PreCacheName(TEXT("PrecacheBinaries"));
+	const FString PreCacheName("PrecacheBinaries");
 
 	const FString RootDir = CachePathRoot / CacheSubDir;
 
@@ -493,7 +505,7 @@ void FOpenGLProgramBinaryCache::InitPrecaching()
 	FGuid CacheGuid = PrecacheBinaryHeader.IsValid(nullptr) ? PrecacheBinaryHeader.BinaryCacheGuid : FGuid::NewGuid();
 	GShaderCachePrecompileContext = FShaderPipelineCache::FShaderCachePrecompileContext(PreCacheName);
 
-	UE_LOG(LogRHI, Log, TEXT("InitPrecaching : Beginning new cache = %s"), *GShaderCachePrecompileContext.GetCacheName());
+	UE_LOGF(LogRHI, Log, "InitPrecaching : Beginning new cache = %ls", *GShaderCachePrecompileContext.GetCacheName());
 	OnShaderPipelineCacheOpened(
 		PreCacheName,
 		GetFeatureLevelShaderPlatform(FOpenGL::GetFeatureLevel()),
@@ -510,8 +522,13 @@ void FOpenGLProgramBinaryCache::UpdatePrecacheMapping()
 	FScopeLock Lock(&GProgramBinaryFileCacheCS);
 	FArchive& DestAr = *BinaryCacheWriteFileHandle;
 	int64 DestPos = DestAr.Tell();
+	bool bBinaryCacheFileInitiallyValid = !(DestAr.IsError() || DestAr.IsCriticalError());
 
-	if (DestPos >= CurrentShaderPipelineProperties.LastMappedPosition + (GBinaryCacheMMapAfterEveryMB * 1024 * 1024))
+	static bool bOneTime = true;
+	UE_CLOGF(!bBinaryCacheFileInitiallyValid && bOneTime, LogRHI, Error, "UpdatePrecacheMapping : archive failed (%d, %d)", DestAr.IsError(), DestAr.IsCriticalError());
+	bOneTime = bOneTime && bBinaryCacheFileInitiallyValid;
+
+	if (bBinaryCacheFileInitiallyValid && DestPos >= CurrentShaderPipelineProperties.LastMappedPosition + (GBinaryCacheMMapAfterEveryMB * 1024 * 1024))
 	{
 		int32 ProgramCount = ProgramsInCurrentCache.Num();
 		MarkValidContent(ProgramCount);
@@ -519,10 +536,26 @@ void FOpenGLProgramBinaryCache::UpdatePrecacheMapping()
 		UE_LOG(LogRHI, Log, TEXT("UpdatePrecacheMapping : Mapping program cache from %" INT64_FMT " to %" INT64_FMT " "), CurrentShaderPipelineProperties.LastMappedPosition, DestPos);
 
 		TUniquePtr<FArchive> BinaryProgramReader = TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*GetProgramBinaryCacheFilePath()));
- 		BinaryProgramReader->Seek(CurrentShaderPipelineProperties.LastMappedPosition);
-		int32 ProgramsToRead = ProgramCount - CurrentShaderPipelineProperties.MappedPrograms;
- 		bool bSuccess = ReadProgramFile_Internal(ProgramsToRead, DestPos, GetProgramBinaryCacheFilePath(), *BinaryProgramReader);
-		CurrentShaderPipelineProperties.MappedPrograms = ProgramCount;
+		bool bSuccess = BinaryProgramReader.IsValid();
+		if(bSuccess)
+		{
+			BinaryProgramReader->Seek(CurrentShaderPipelineProperties.LastMappedPosition);
+			int32 ProgramsToRead = ProgramCount - CurrentShaderPipelineProperties.MappedPrograms;
+			bSuccess = ReadProgramFile_Internal(ProgramsToRead, DestPos, GetProgramBinaryCacheFilePath(), *BinaryProgramReader);
+			if(bSuccess)
+			{
+				CurrentShaderPipelineProperties.MappedPrograms = ProgramCount;
+			}
+			else
+			{
+				UE_LOGF(LogRHI, Log, "UpdatePrecacheMapping : failed to re-read from program cache.");
+			}
+		}
+		else
+		{
+			UE_LOGF(LogRHI, Log, "UpdatePrecacheMapping : Mapping failed to open %ls", *GetProgramBinaryCacheFilePath());
+		}
+
 		check(bSuccess);
 	}
 }
@@ -538,11 +571,11 @@ void FOpenGLProgramBinaryCache::OnShaderPipelineCacheOpened(FString const& Name,
 	if (Count == 0)
 	{		
 		check(CurrentBinaryFileState == EBinaryFileState::Uninitialized);
-		UE_LOG(LogRHI, Verbose, TEXT("OnShaderPipelineCacheOpened, Ignoring empty PSO cache. %s (%s)"), *CurrentShaderPipelineProperties.PipelineCacheName, *CurrentShaderPipelineProperties.CacheVersionGuid.ToString());
+		UE_LOGF(LogRHI, Verbose, "OnShaderPipelineCacheOpened, Ignoring empty PSO cache. %ls (%ls)", *CurrentShaderPipelineProperties.PipelineCacheName, *CurrentShaderPipelineProperties.CacheVersionGuid.ToString());
 		return;
 	}
 	 
-	UE_LOG(LogRHI, Log, TEXT("Scanning Binary program cache, using Shader Pipeline Cache %s (%s)"), *CurrentShaderPipelineProperties.PipelineCacheName, *CurrentShaderPipelineProperties.CacheVersionGuid.ToString());
+	UE_LOGF(LogRHI, Log, "Scanning Binary program cache, using Shader Pipeline Cache %ls (%ls)", *CurrentShaderPipelineProperties.PipelineCacheName, *CurrentShaderPipelineProperties.CacheVersionGuid.ToString());
 
 	ScanProgramCacheFile();
 	if (IsBuildingCache_internal())
@@ -589,7 +622,7 @@ void FOpenGLProgramBinaryCache::OnShaderPipelineCachePrecompilationComplete(uint
 		:
 		(Count == 0 ? TEXT("ignored empty cache") : TEXT("cache loaded"));
 
-	UE_LOG(LogRHI, Log, TEXT("OnShaderPipelineCachePrecompilationComplete: %s(%s) - %s %d program binaries (%d requested)"), *CurrentShaderPipelineProperties.PipelineCacheName, *CurrentShaderPipelineProperties.CacheVersionGuid.ToString(), CacheStatusText, ProgramsCached, Count );
+	UE_LOGF(LogRHI, Log, "OnShaderPipelineCachePrecompilationComplete: %ls(%ls) - %ls %d program binaries (%d requested)", *CurrentShaderPipelineProperties.PipelineCacheName, *CurrentShaderPipelineProperties.CacheVersionGuid.ToString(), CacheStatusText, ProgramsCached, Count );
 
 	if (bIsBuildingCache)
 	{
@@ -620,7 +653,7 @@ void FOpenGLProgramBinaryCache::OnShaderPipelineCachePrecompilationComplete(uint
 			check(!IsBuildingCache_internal());
 			if (IsBuildingCache_internal())
 			{
-				UE_LOG( LogRHI, Error, TEXT("Failed to load just completed cache! : %s(%s)"), *CurrentShaderPipelineProperties.PipelineCacheName, *CurrentShaderPipelineProperties.CacheVersionGuid.ToString());
+				UE_LOGF( LogRHI, Error, "Failed to load just completed cache! : %ls(%ls)", *CurrentShaderPipelineProperties.PipelineCacheName, *CurrentShaderPipelineProperties.CacheVersionGuid.ToString());
 				// The cache we've just written is invalid. This is extremely unlikely.
 				CloseCacheWriteHandle(ProgramsInCurrentCache.Num());
 			}
@@ -684,7 +717,7 @@ void FOpenGLProgramBinaryCache::ScanProgramCacheFile()
 {
 	//FScopedDurationTimeLogger Timer(TEXT("ScanProgramCacheFile"));
 
-	UE_LOG(LogRHI, Log, TEXT("OnShaderScanProgramCacheFile"));
+	UE_LOGF(LogRHI, Log, "OnShaderScanProgramCacheFile");
 	FString ProgramCacheFilename = GetProgramBinaryCacheFilePath();
 	FString ProgramCacheFilenameTemp = ProgramCacheFilename + TEXT(".scan");
 
@@ -704,7 +737,7 @@ void FOpenGLProgramBinaryCache::ScanProgramCacheFile()
 
 	if (!BinaryProgramReader)
 	{
-		UE_LOG(LogRHI, Log, TEXT("OnShaderScanProgramCacheFile : %s was not found, recreating."), *ProgramCacheFilename);
+		UE_LOGF(LogRHI, Log, "OnShaderScanProgramCacheFile : %ls was not found, recreating.", *ProgramCacheFilename);
 	}
 	else
 	{
@@ -717,7 +750,7 @@ void FOpenGLProgramBinaryCache::ScanProgramCacheFile()
 		bBinaryFileIsValid = BinaryCacheHeader.IsValid(&CurrentShaderPipelineProperties.CacheVersionGuid);
 		if (!bBinaryFileIsValid)
 		{
-			UE_LOG(LogRHI, Warning, TEXT("ScanProgramCacheFile - invalid binary cache file encountered (%s, %d). Rebuilding binary program cache."), *BinaryCacheHeader.ToString(), Ar.TotalSize());
+			UE_LOGF(LogRHI, Warning, "ScanProgramCacheFile - invalid binary cache file encountered (%ls, %lld). Rebuilding binary program cache.", *BinaryCacheHeader.ToString(), Ar.TotalSize());
 			BinaryProgramReader->Close();
 			PlatformFile.DeleteFile(*ProgramCacheFilenameTemp);
 		}
@@ -747,7 +780,7 @@ void FOpenGLProgramBinaryCache::ScanProgramCacheFile()
 			// Binary cache file cannot be used, failed to open output file.
 			CurrentBinaryFileState = EBinaryFileState::Uninitialized;
 			RHIGetPanicDelegate().ExecuteIfBound(FName("FailedBinaryProgramArchiveOpen"));
-			UE_LOG(LogRHI, Fatal, TEXT("ScanProgramCacheFile - Failed to open binary cache."));
+			UE_LOGF(LogRHI, Fatal, "ScanProgramCacheFile - Failed to open binary cache.");
 		}
 	}
 	else
@@ -780,7 +813,7 @@ bool FOpenGLProgramBinaryCache::ReadProgramFile_Internal(uint32 ProgramsToRead, 
 	int64 MappingSize = EndOffset - CurrentShaderPipelineProperties.LastMappedPosition;
 	TRefCountPtr<FOpenGLProgramBinaryMapping> CurrentMapping = GetOrAddFileMapping(ProgramCacheFilename, ProgramsToRead, CurrentShaderPipelineProperties.LastMappedPosition, MappingSize);
 
-	UE_LOG(LogRHI, Log, TEXT("OnShaderScanProgramCacheFile : %s %s"), CurrentMapping->HasValidMapping() ? TEXT("mapped") : TEXT("opened"), *ProgramCacheFilename);
+	UE_LOGF(LogRHI, Log, "OnShaderScanProgramCacheFile : %ls %ls", CurrentMapping->HasValidMapping() ? TEXT("mapped") : TEXT("opened"), *ProgramCacheFilename);
 
 	while (Ar.Tell() < EndOffset)
 	{
@@ -795,7 +828,7 @@ bool FOpenGLProgramBinaryCache::ReadProgramFile_Internal(uint32 ProgramsToRead, 
 			uint32 ProgramBinaryOffset = Ar.Tell();
 			CurrentMapping->AddProgramKey(ProgramKey);
 
-			UE_LOG(LogRHI, VeryVerbose, TEXT(" scan found PSO %s - %d"), *ProgramKey.ToString(), ProgramBinarySize);
+			UE_LOGF(LogRHI, VeryVerbose, " scan found PSO %ls - %d", *ProgramKey.ToString(), ProgramBinarySize);
 
 			ProgramsInCurrentCache.Add(ProgramKey);
 
@@ -821,8 +854,8 @@ bool FOpenGLProgramBinaryCache::ReadProgramFile_Internal(uint32 ProgramsToRead, 
 
 	CurrentShaderPipelineProperties.LastMappedPosition = Ar.Tell();
 
-	UE_LOG(LogRHI, VeryVerbose, TEXT("Program Binary cache: Found %d cached programs"), ProgramIndex);
-	UE_CLOG(ProgramIndex != ProgramsToRead, LogRHI, Error, TEXT("Program Binary cache: Mismatched program count! expected: %d"), ProgramsToRead);
+	UE_LOGF(LogRHI, VeryVerbose, "Program Binary cache: Found %d cached programs", ProgramIndex);
+	UE_CLOGF(ProgramIndex != ProgramsToRead, LogRHI, Error, "Program Binary cache: Mismatched program count! expected: %d", ProgramsToRead);
 	return true;
 }
 
@@ -831,9 +864,9 @@ bool FOpenGLProgramBinaryCache::OpenCacheWriteHandle(const FString& ProgramCache
 	check(BinaryCacheWriteFileHandle == nullptr);
 
 	BinaryCacheWriteFileHandle = IFileManager::Get().CreateFileWriter(*ProgramCacheFilenameToWrite, EFileWrite::FILEWRITE_AllowRead | (bAppendToExisting ? EFileWrite::FILEWRITE_Append : EFileWrite::FILEWRITE_None));
-	UE_CLOG(BinaryCacheWriteFileHandle, LogRHI, Log, TEXT("Opened binary cache for write (%s)"), *ProgramCacheFilenameToWrite);
-	UE_CLOG(BinaryCacheWriteFileHandle == nullptr, LogRHI, Warning, TEXT("Failed to open OGL binary cache output file. (%s)"), *ProgramCacheFilenameToWrite);
-	UE_CLOG(BinaryCacheWriteFileHandle && (BinaryCacheWriteFileHandle->IsError() || BinaryCacheWriteFileHandle->IsCriticalError()), LogRHI, Error, TEXT("OGL binary cache output archive error (%s, %d,%d)"), *ProgramCacheFilenameToWrite, BinaryCacheWriteFileHandle->IsError(), BinaryCacheWriteFileHandle->IsCriticalError());
+	UE_CLOGF(BinaryCacheWriteFileHandle, LogRHI, Log, "Opened binary cache for write (%ls)", *ProgramCacheFilenameToWrite);
+	UE_CLOGF(BinaryCacheWriteFileHandle == nullptr, LogRHI, Warning, "Failed to open OGL binary cache output file. (%ls)", *ProgramCacheFilenameToWrite);
+	UE_CLOGF(BinaryCacheWriteFileHandle && (BinaryCacheWriteFileHandle->IsError() || BinaryCacheWriteFileHandle->IsCriticalError()), LogRHI, Error, "OGL binary cache output archive error (%ls, %d,%d)", *ProgramCacheFilenameToWrite, BinaryCacheWriteFileHandle->IsError(), BinaryCacheWriteFileHandle->IsCriticalError());
 	return BinaryCacheWriteFileHandle != nullptr;
 }
 
@@ -850,10 +883,11 @@ bool FOpenGLProgramBinaryCache::MarkValidContent(int32 NumPrograms)
 	if (FailCode == 0)
 	{
 		FArchive& Ar = *BinaryCacheWriteFileHandle;
+		Ar.Flush();
 		int64 CurrPos = Ar.Tell();
 		Ar.Seek(0);
 		UE::OpenGL::FBinaryCacheFileHeader OutHeader = UE::OpenGL::FBinaryCacheFileHeader::CreateHeader(CurrentShaderPipelineProperties.CacheVersionGuid, NumPrograms, (int32)CurrPos);
-		UE_LOG(LogRHI, Verbose, TEXT("MarkValidContent, file valid at %d Programs, %d bytes."), NumPrograms, CurrPos);
+		UE_LOGF(LogRHI, Verbose, "MarkValidContent, file valid at %d Programs, %lld bytes.", NumPrograms, CurrPos);
 		Ar << OutHeader;
 		Ar.Seek(CurrPos);
 		Ar.Flush();
@@ -864,7 +898,7 @@ bool FOpenGLProgramBinaryCache::MarkValidContent(int32 NumPrograms)
 	if (FailCode != 0)
 	{
 		RHIGetPanicDelegate().ExecuteIfBound(FName("FailedBinaryProgramArchiveWrite"));
-		UE_LOG(LogRHI, Fatal, TEXT("MarkValidContent - FArchive error bit set, failed to write binary cache. %d, %d"), NumPrograms, FailCode);
+		UE_LOGF(LogRHI, Fatal, "MarkValidContent - FArchive error bit set, failed to write binary cache. %d, %d", NumPrograms, FailCode);
 	}
 	CurrentShaderPipelineProperties.NumProgramsFlushed = NumPrograms;
 
@@ -898,7 +932,7 @@ bool FOpenGLProgramBinaryCache::CloseCacheWriteHandle(int32 NumProgramsAdded)
 	if (FailCode != 0)
 	{
 		RHIGetPanicDelegate().ExecuteIfBound(FName("FailedBinaryProgramArchiveWrite"));
-		UE_LOG(LogRHI, Fatal, TEXT("CloseCacheWriteHandle - FArchive error bit set, failed to write binary cache. %d"), FailCode);
+		UE_LOGF(LogRHI, Fatal, "CloseCacheWriteHandle - FArchive error bit set, failed to write binary cache. %d", FailCode);
 	}
 
 	if (bCacheFileIsEmpty)
@@ -935,7 +969,7 @@ void FOpenGLProgramBinaryCache::AddProgramBinaryDataToBinaryCache(const FOpenGLP
 	check(IsBuildingCache_internal());
 	check(BinaryProgramData.IsValid());
 	FArchive& Ar = *BinaryCacheWriteFileHandle;
-	bool bInitiallyValid = !(Ar.IsError() || Ar.IsCriticalError());
+	const bool bBinaryCacheFileInitiallyValid = !(Ar.IsError() || Ar.IsCriticalError());
 	// Serialize to output file:
 	FOpenGLProgramKey SerializedProgramKey = ProgramKey;
 	const TArrayView<const uint8> BinaryProgramDataView = BinaryProgramData.GetDataView();
@@ -950,8 +984,9 @@ void FOpenGLProgramBinaryCache::AddProgramBinaryDataToBinaryCache(const FOpenGLP
 	Ar.Serialize(const_cast<uint8*>(ProgramBinaryBytes), ProgramBinarySize);
 	uint32 End = Ar.Tell();
 
-	UE_CLOG(Ar.IsError() || Ar.IsCriticalError(), LogRHI, Error, TEXT("AddProgramBinaryDataToBinaryCache : archive failed (%d, %d, %d, %d, %d, %d)"), Ar.IsError(), Ar.IsCriticalError(), Start, End, ProgramBinarySize, bInitiallyValid);
-	UE_LOG(LogRHI, VeryVerbose, TEXT("AddProgramBinaryDataToBinaryCache : added %d bytes to cache"), End-Start);
+	const bool bBinaryCacheValidAfterwards = !(Ar.IsError() || Ar.IsCriticalError());
+	UE_CLOGF(!bBinaryCacheValidAfterwards, LogRHI, Error, "AddProgramBinaryDataToBinaryCache : archive failed (%d, %d, %d, %d, %d, %d, %d)", Ar.IsError(), Ar.IsCriticalError(), Start, End, ProgramBinarySize, bBinaryCacheFileInitiallyValid, FPlatformMisc::GetLastError());
+	UE_LOGF(LogRHI, VeryVerbose, "AddProgramBinaryDataToBinaryCache : added %d bytes to cache", End-Start);
 
 	if (UE::OpenGL::AreBinaryProgramsCompressed())
 	{
@@ -962,13 +997,13 @@ void FOpenGLProgramBinaryCache::AddProgramBinaryDataToBinaryCache(const FOpenGLP
 		TotalUncompressed += Header->UncompressedSize;
 		TotalCompressed += ProgramBinarySize;
 
-		UE_LOG(LogRHI, Verbose, TEXT("AddProgramBinaryDataToBinaryCache: total Uncompressed: %d, total Compressed %d, Total saved so far: %d"), TotalUncompressed, TotalCompressed, TotalUncompressed - TotalCompressed);
+		UE_LOGF(LogRHI, Verbose, "AddProgramBinaryDataToBinaryCache: total Uncompressed: %d, total Compressed %d, Total saved so far: %d", TotalUncompressed, TotalCompressed, TotalUncompressed - TotalCompressed);
 	}
-	UE_LOG(LogRHI, VeryVerbose, TEXT("AddProgramBinaryDataToBinaryCache: written Program %s to cache (%d bytes)"), *ProgramKey.ToString(), BinaryProgramDataView.Num());
+	UE_LOGF(LogRHI, VeryVerbose, "AddProgramBinaryDataToBinaryCache: written Program %ls to cache (%d bytes)", *ProgramKey.ToString(), BinaryProgramDataView.Num());
 
 	ProgramsInCurrentCache.Add(ProgramKey);
 
- 	if (IsPrecachingEnabled())
+ 	if (IsPrecachingEnabled() && bBinaryCacheValidAfterwards)
  	{
 		int32 NumProgramsStored = ProgramsInCurrentCache.Num();
 		if (NumProgramsStored >= CurrentShaderPipelineProperties.NumProgramsFlushed + GBinaryCachePeriodicFlushProgramCount)
@@ -1056,7 +1091,7 @@ void FOpenGLProgramBinaryCache::CheckPendingGLProgramCreateRequests_internal()
 			It.RemoveCurrent();
 		}
 		float TimeTaken = (float)GMaxBinaryProgramLoadTimeMS - (TimeRemainingS * 1000.0f);
-		UE_LOG(LogRHI, Verbose, TEXT("CheckPendingGLProgramCreateRequests : iter count = %d, time taken = %f ms (remaining %d)"), Count, TimeTaken, PendingGLContainerPrograms.Num());
+		UE_LOGF(LogRHI, Verbose, "CheckPendingGLProgramCreateRequests : iter count = %d, time taken = %f ms (remaining %d)", Count, TimeTaken, PendingGLContainerPrograms.Num());
 	}
 }
 

@@ -34,6 +34,12 @@ public:
 	GENERATED_BODY()
 
 	UE_API UTakeRecorderSource(const FObjectInitializer& ObjInit);
+	
+	// ~Begin UObject
+#if WITH_EDITOR
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+	// ~End UObject
 
 	/** True if this source is cued for recording or not */
 	UPROPERTY(BlueprintReadWrite, Category="Source")
@@ -80,6 +86,9 @@ public:
 	*/
 	UE_API virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer);
 
+	/** Called after all sources have had PreRecording run. */
+	virtual void OnAllSourcesPreRecordingFinished() { }
+	
 	/**
 	* This is called when the UTakeRecorderSources starts a recording, after all sources have had PreRecording called on them.
 	* Implementations should avoid blocking on this call (instead place that in PreRecording) so that the sources all get
@@ -163,11 +172,29 @@ public:
 	*/
 	virtual void AddContentsToFolder(class UMovieSceneFolder* InFolder) {}
 
+	/**
+	 * Optional function to allow sources to decide if they want to create folders for their contents or not.
+	 */
+	virtual bool ShouldCreateFolderForContents() const { return true; }
+
 
 	/**
 	 * Whether this source can be added (some sources should only exist once) 
 	 */
 	virtual bool CanAddSource(UTakeRecorderSources* InSources) const { return true; }
+
+	/**
+	 * Whether this source should overwrite existing track data, or leave it, or potentially create new data.
+	 * This is primarily used in response to Spawnables, such as we if we want to overwrite subsequence data
+	 * or clear existing data in non-subsequence tracks.
+	 */
+	UE_API virtual bool OverwriteExistingTrackData() const;
+
+	/**
+	 * Called by UTakeRecorderSources right before a Source is removed from its internal map.
+	 * Allows for any cleanup or logic the Source needs to do when being removed.
+	 */
+	virtual void PreRemove() {}
 
 public:
 
@@ -195,7 +222,7 @@ public:
 		FText Result = GetAddSourceDisplayTextImpl();
 		if (Result.IsEmpty())
 		{
-			ensureMsgf(false, TEXT("You must provide localized source name."));
+			ensureMsgf(IsTemplate(RF_ClassDefaultObject) /* This can be called on the CDO. */, TEXT("You must provide localized source name."));
 			return GetDisplayText();
 		}
 		return Result;
@@ -221,6 +248,12 @@ public:
 	 * Whether or the source can be referenced via take number
 	 */
 	virtual bool SupportsTakeNumber() const { return true; }
+	
+	/** If this source implements the IMovieSceneTrackRecorderHost interface. This is used to avoid RTTI. */
+	virtual const class IMovieSceneTrackRecorderHost* AsTrackRecorderHost() const { return nullptr; }
+	
+	/** If this source is an actor source for the given actor. Used for cross-module communication. */
+	virtual bool IsActorSourceForActor(const AActor* Actor) const { return false; }
 
 private:
 

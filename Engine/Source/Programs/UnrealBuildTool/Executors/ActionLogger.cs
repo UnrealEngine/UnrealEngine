@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool
 {
@@ -20,9 +20,24 @@ namespace UnrealBuildTool
 	/// <param name="PeakMemoryUsed">Peak Memory Used</param>
 	/// <param name="Action">Action</param>
 	/// <param name="AdditionalDescription">Additional description of action</param>
-	record ExecuteResults(List<string> LogLines, int ExitCode, TimeSpan ExecutionTime, TimeSpan ProcessorTime, long PeakMemoryUsed, LinkedAction Action, string? AdditionalDescription = null);
+	record ExecuteResults(List<string> LogLines, int ExitCode, TimeSpan ExecutionTime, TimeSpan ProcessorTime, ulong PeakMemoryUsed, LinkedAction Action, string? AdditionalDescription = null)
+	{
+		public string GetDescription()
+		{
+			string commandDescription = Action.CommandDescription ?? Action.CommandPath.GetFileNameWithoutExtension();
+			string status = Action.bShouldOutputStatusDescription || (LogLines.Count == 0) ? Action.StatusDescription : LogLines[0];
+			string description = $"{commandDescription} {status}".Trim();
 
-	class ActionLogger
+			if (!String.IsNullOrEmpty(AdditionalDescription))
+			{
+				description = $"{description} {AdditionalDescription}";
+			}
+
+			return description;
+		}
+	}
+
+	class ActionLogger : IDisposable
 	{
 		/// <summary>
 		/// Add target names for each action executed
@@ -114,6 +129,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected readonly ExecuteResults?[] Results;
 
+		private bool _disposedValue;
+
 		public ActionLogger(int actionCount, string progressWriterText, Action<string> writeToolOutput, System.Action flushToolOutput, ILogger logger)
 		{
 			Results = new ExecuteResults[actionCount];
@@ -136,38 +153,24 @@ namespace UnrealBuildTool
 			}
 		}
 
-
 		private static int s_previousLineLength = -1;
 
 		/// <summary>
 		/// Log an action that has completed
 		/// </summary>
-		/// <param name="action">Action that has completed</param>
 		/// <param name="executeTaskResult">Results of the action</param>
 		/// <param name="totalActions">Number of total actions</param>
-		public void LogAction(LinkedAction action, ExecuteResults? executeTaskResult, int totalActions)
+		private void LogAction(ExecuteResults executeTaskResult, int totalActions)
 		{
-			List<string>? logLines = executeTaskResult?.LogLines ?? null;
-			int exitCode = executeTaskResult?.ExitCode ?? Int32.MaxValue;
-			TimeSpan executionTime = executeTaskResult?.ExecutionTime ?? TimeSpan.Zero;
-			TimeSpan processorTime = executeTaskResult?.ProcessorTime ?? TimeSpan.Zero;
-			long peakMemory = executeTaskResult?.PeakMemoryUsed ?? 0;
-			string? additionalDescription = executeTaskResult?.AdditionalDescription;
+			List<string>? logLines = executeTaskResult.LogLines;
+			int exitCode = executeTaskResult.ExitCode;
+			TimeSpan executionTime = executeTaskResult.ExecutionTime;
+			TimeSpan processorTime = executeTaskResult.ProcessorTime;
+			ulong peakMemory = executeTaskResult.PeakMemoryUsed;
 
 			// Write it to the log
-			string description = String.Empty;
-			if (action.bShouldOutputStatusDescription || (logLines != null && logLines.Count == 0))
-			{
-				description = $"{(action.CommandDescription ?? action.CommandPath.GetFileNameWithoutExtension())} {action.StatusDescription}".Trim();
-			}
-			else if (logLines != null && logLines.Count > 0)
-			{
-				description = $"{(action.CommandDescription ?? action.CommandPath.GetFileNameWithoutExtension())} {logLines[0]}".Trim();
-			}
-			if (!String.IsNullOrEmpty(additionalDescription))
-			{
-				description = $"{description} {additionalDescription}";
-			}
+			string description = executeTaskResult.GetDescription();
+			LinkedAction action = executeTaskResult.Action;
 
 			lock (ProgressWriter)
 			{
@@ -384,6 +387,26 @@ namespace UnrealBuildTool
 			}
 		}
 
+		public void Dispose()
+		{
+			Dispose(disposing: true);
+			GC.SuppressFinalize(this);
+		}
+
+		protected virtual void Dispose(bool disposing)
+		{
+			if (!_disposedValue)
+			{
+				if (disposing)
+				{
+					ProgressWriter.Dispose();
+					ProcessGroup.Dispose();
+				}
+
+				_disposedValue = true;
+			}
+		}
+
 		private void LogActions2()
 		{
 			for (; ; )
@@ -410,7 +433,7 @@ namespace UnrealBuildTool
 				foreach (int index in actionsToLog)
 				{
 					ExecuteResults result = Results[index]!;
-					LogAction(result.Action, result, Results.Length);
+					LogAction(result, Results.Length);
 				}
 			}
 		}

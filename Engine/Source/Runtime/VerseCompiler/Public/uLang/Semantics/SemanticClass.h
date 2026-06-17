@@ -15,7 +15,7 @@
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/StructOrClass.h"
 #include "uLang/Semantics/TypeVariable.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 
 #define UE_API VERSECOMPILER_API
 
@@ -57,7 +57,34 @@ public:
 
     TArray<STypeVariableSubstitution> _TypeVariableSubstitutions;
 
-    TURefArray<CClass> _InstantiatedClasses;
+    struct Key final
+    {
+        const TArray<STypeVariableSubstitution>& _TypeVariableSubstitutions;
+
+        friend bool operator==(const Key& Left, const Key& Right)
+        {
+            return
+                Left._TypeVariableSubstitutions == Right._TypeVariableSubstitutions;
+        }
+
+        friend bool operator!=(const Key& Left, const Key& Right)
+        {
+            return
+                Left._TypeVariableSubstitutions != Right._TypeVariableSubstitutions;
+        }
+
+        friend bool operator<(const Key& Left, const Key& Right)
+        {
+            return Left._TypeVariableSubstitutions < Right._TypeVariableSubstitutions;
+        }
+    };
+
+    operator Key() const
+    {
+        return { _TypeVariableSubstitutions };
+    }
+
+    TURefSet<CClass, CClass::Key> _InstantiatedClasses;
 
     TUPtr<CClass> _OwnedNegativeClass;
 
@@ -120,7 +147,17 @@ public:
 
     UE_API bool IsPersistent() const;
 
+    UE_API bool IsModuleScopedVarWeakMapKey() const;
+
     UE_API bool IsUnique() const;
+
+    UE_API bool HasOrInheritsVar(CVisitSet& VisitSet) const;
+
+    bool HasOrInheritsVar() const
+    {
+        CVisitSet VisitSet; 
+        return HasOrInheritsVar(VisitSet);
+    }
 
     /// Does this class hold a concrete attribute?
     UE_API bool HasConcreteAttribute() const;
@@ -154,22 +191,26 @@ public:
     virtual const CTypeBase* ScopeAsType() const override { return this; }
     virtual const CDefinition* ScopeAsDefinition() const override { return Definition(); }
     UE_API virtual SAccessLevel GetDefaultDefinitionAccessLevel() const override;
-    UE_API virtual void CreateNegativeDataDefinition(const CDataDefinition& PositiveDataDefinition) const override;
-    UE_API virtual void CreateNegativeFunction(const CFunction& PositiveFunction) const override;
+    virtual CScope* GetNegativeScope() const override { return _NegativeClass; }
 
     // CLogicalScope interface.
     UE_API virtual SmallDefinitionArray FindDefinitions(
         const CSymbol& Name,
-        EMemberOrigin Origin = EMemberOrigin::InheritedOrOriginal,
-        const SQualifier& Qualifier = SQualifier::Unknown(),
-        const CAstPackage* ContextPackage = nullptr,
-        VisitStampType VisitStamp = GenerateNewVisitStamp()) const override;
+        EMemberOrigin Origin,
+        const SQualifier& Qualifier,
+        const CAstPackage* ContextPackage,
+        CVisitSet& VisitSet) const override;
+
+    UE_API virtual void ForAllDefinitions(
+        EMemberOrigin Origin,
+        const TFunction<void(const CDefinition&)>& Functor,
+        CVisitSet& VisitSet) const override;
 
     // CTypeBase interface.
     UE_API virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const override;
-    UE_API virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier = SQualifier::Unknown(), const CAstPackage* ContextPackage = nullptr, VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const override;
+    UE_API virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const override;
     UE_API virtual EComparability GetComparability() const override;
-    UE_API EComparability GetComparability(VisitStampType) const;
+    UE_API EComparability GetComparability(CVisitSet&) const;
     UE_API bool IsPersistable() const override;
     virtual void SetRevision(SemanticRevision Revision) override;
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
@@ -191,16 +232,21 @@ public:
         }
     }
 
-    bool HasAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program) const;
-    bool HasAttributeSubclass(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    const CAttributable& GetAttributes() const;
+    CAttributable& GetAttributes();
 
-    UE_API void AddAttribute(SAttribute) const;
-    TOptional<SAttribute> FindAttribute(const CClass* AttributeClass, const CSemanticProgram& Program) const;
     bool HasCyclesBroken() const;
+    
     bool IsParametric() const
     {
         return !!(_OwnedNegativeClass ? _TypeVariableSubstitutions : _NegativeClass->_TypeVariableSubstitutions).Num();
     }
+
+    UE_API bool IsPersonaConstructible() const;
+
+private:
+    // The slow-path for `IsClass`, used when `HasCyclesBroken` is false.
+    UE_API bool IsClassSlowPath(const CClass& Class) const;
 };  // CClass
 
 class CClassDefinition : public CDefinition, public CClass
@@ -218,10 +264,7 @@ public:
         , CClass(this, EnclosingScope, Superclass, Move(SuperInterfaces), StructOrClass)
     {}
 
-    using CAttributable::HasAttributeClass;
-    using CAttributable::HasAttributeSubclass;
-    using CAttributable::AddAttribute;
-    using CAttributable::FindAttribute;
+    using CDefinition::GetAttributes;
 
     SAccessLevel DerivedConstructorAccessLevel() const
     {
@@ -237,9 +280,19 @@ public:
 
     virtual const CLogicalScope* DefinitionAsLogicalScopeNullable() const override { return this; }
 
-    virtual bool IsPersistenceCompatConstraint() const override { return IsPersistable(); }
-
     UE_API TArray<TSRef<CExpressionBase>> FindMembersWithPredictsAttribute(bool bIncludeSupers = false) const;
+
+    bool IsPersistenceCompatConstraint() const override { return _bPersistenceCompatConstraint; }
+
+    UE_API void MarkPersistenceCompatConstraint() const;
+
+    bool IsEntitlementCompatConstraint() const override { return _bEntitlementCompatConstraint; }
+
+    UE_API void MarkEntitlementCompatConstraint() const;
+
+private:
+    mutable bool _bPersistenceCompatConstraint{false};
+    mutable bool _bEntitlementCompatConstraint{false};
 };
 
 class CInstantiatedClass : public CInstantiatedType
@@ -263,8 +316,6 @@ private:
 // Eagerly instantiate a class.
 VERSECOMPILER_API CClass* InstantiateClass(const CClass&, ETypePolarity, const TArray<STypeVariableSubstitution>&);
 
-VERSECOMPILER_API void SetNegativeClassMemberDefinitionTypes(const CClass& PositiveClass);
-
 //=======================================================================================
 // CClass Inline Methods
 //=======================================================================================
@@ -276,42 +327,28 @@ inline const CDefinition* CClass::Definition() const
 }
 
 //---------------------------------------------------------------------------------------
-ULANG_FORCEINLINE void CClass::SetSuperclass(CClass* Superclass)
+inline void CClass::SetSuperclass(CClass* Superclass)
 {
     // TODO-Verse: add _Subclasses
     _Superclass = Superclass;
 }
 
 //---------------------------------------------------------------------------------------
-ULANG_FORCEINLINE bool CClass::IsClass(const CClass& Class) const
+inline bool CClass::IsClass(const CClass& Class) const
 {
-    TArrayG<const CClass*, TInlineElementAllocator<16>> SeenClasses;
-    const CClass* RelatedClass = this;
-
-    do
+    if (ULANG_LIKELY(HasCyclesBroken()))
     {
-        if (SeenClasses.Contains(RelatedClass))
-        {
-            return false;
-        }
-        SeenClasses.Push(RelatedClass);
-
-        if (RelatedClass == &Class)
-        {
-            return true;
-        }
-
-        RelatedClass = RelatedClass->_Superclass;
-    } while (RelatedClass);
-
-    return false;
+        return (this == &Class) || this->IsSubclassOf(Class);
+    }
+    else
+    {
+        return IsClassSlowPath(Class);
+    }
 }
 
 //---------------------------------------------------------------------------------------
-ULANG_FORCEINLINE bool CClass::IsSubclassOf(const CClass& Superclass) const
+inline bool CClass::IsSubclassOf(const CClass& Superclass) const
 {
-    ULANG_ASSERT(HasCyclesBroken());
-
     const CClass* RelatedClass = _Superclass;
 
     while (RelatedClass)
@@ -328,7 +365,7 @@ ULANG_FORCEINLINE bool CClass::IsSubclassOf(const CClass& Superclass) const
 }
 
 //---------------------------------------------------------------------------------------
-ULANG_FORCEINLINE bool CClass::IsSuperclassOf(const CClass& Subclass) const
+inline bool CClass::IsSuperclassOf(const CClass& Subclass) const
 {
     const CClass* RelatedClass = Subclass._Superclass;
 
@@ -346,7 +383,7 @@ ULANG_FORCEINLINE bool CClass::IsSuperclassOf(const CClass& Subclass) const
 }
 
 //---------------------------------------------------------------------------------------
-ULANG_FORCEINLINE void CClass::SetRevision(SemanticRevision Revision)
+inline void CClass::SetRevision(SemanticRevision Revision)
 {
     CClass* Class = this;
     do
@@ -362,24 +399,14 @@ ULANG_FORCEINLINE void CClass::SetRevision(SemanticRevision Revision)
     } while (Class);
 }
 
-inline bool CClass::HasAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program) const
+inline const CAttributable& CClass::GetAttributes() const
 {
-    return _Definition->HasAttributeClass(AttributeClass, Program);
+    return _Definition->GetAttributes();
 }
 
-inline bool CClass::HasAttributeSubclass(const CClass* AttributeClass, const CSemanticProgram& Program) const
+inline CAttributable& CClass::GetAttributes()
 {
-    return _Definition->HasAttributeSubclass(AttributeClass, Program);
-}
-
-inline void CClass::AddAttribute(SAttribute Attribute) const
-{
-    return _Definition->AddAttribute(Move(Attribute));
-}
-
-inline TOptional<SAttribute> CClass::FindAttribute(const CClass* AttributeClass, const CSemanticProgram& Program) const
-{
-    return _Definition->FindAttribute(AttributeClass, Program);
+    return _Definition->GetAttributes();
 }
 
 inline bool CClass::HasCyclesBroken() const

@@ -130,7 +130,7 @@ UComputeDataProvider* UOptimusDebugDrawDataInterface::CreateDataProvider(TObject
 
 	if (!bIsSupported)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Deformer Graph aborted because it relies on unsupported DebugDraw DataInterface. Either remove the data interface or make sure DirectX 12 and Shader Model 6 is enabled in project settings for DebugDraw Data Interface to function, since DXC is required for shader compilation."));
+		UE_LOGF(LogOptimusCore, Error, "Deformer Graph aborted because it relies on unsupported DebugDraw DataInterface. Either remove the data interface or make sure DirectX 12 and Shader Model 6 is enabled in project settings for DebugDraw Data Interface to function, since DXC is required for shader compilation.");
 	}
 	
 	return Provider;

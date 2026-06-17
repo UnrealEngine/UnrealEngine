@@ -6,6 +6,7 @@
 #include "Styling/StyleColors.h"
 #include "Styling/SlateTypes.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/Paths.h"
 
 #define EDITOR_IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush(FPaths::EngineContentDir() / "Editor/Slate" / RelativePath + TEXT(".png"), __VA_ARGS__ )
 
@@ -16,6 +17,7 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	check(Plugin.IsValid());
 
 	SetContentRoot(Plugin->GetContentDir());
+	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
 	const FVector2D Icon6{ 6.0, 6.0 };
 	const FVector2D Icon12{ 12.0, 12.0 };
@@ -38,6 +40,7 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.ActiveToolLabel"), new FSlateColorBrush(FLinearColor(.03f, .03f, .03f, 1.f)));
 	Set(TEXT("MetaHumanCharacterEditorTools.Rounded.BlackBrush"), new FSlateRoundedBoxBrush(FLinearColor::Black, 4.f));
 	Set(TEXT("MetaHumanCharacterEditorTools.Rounded.DefaultBrush"), new FSlateRoundedBoxBrush(FLinearColor(.04f, .04f, .04f, 1.f), 4.f));
+	Set(TEXT("MetaHumanCharacterEditorTools.Rounded.Transparency.DefaultBrush"), new FSlateRoundedBoxBrush(FLinearColor(.04f, .04f, .04f, .7f), 4.f));
 	Set(TEXT("MetaHumanCharacterEditorTools.Rounded.SelectedBrush"), new FSlateRoundedBoxBrush(SelectionColor, 4.f));
 	Set(TEXT("MetaHumanCharacterEditorTools.Rounded.WhiteBrush"), new FSlateRoundedBoxBrush(FLinearColor::White, 4.f));
 	Set(TEXT("MetaHumanCharacterEditorTools.DropShadow"), new EDITOR_IMAGE_BRUSH("Starship/ContentBrowser/drop-shadow", Icon16));
@@ -50,6 +53,7 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.ThumbnailAreaBackground"), new FSlateRoundedBoxBrush(FStyleColors::Recessed, 4.0f));
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadedLayer"), new IMAGE_BRUSH("UI/Icons/LoadedLayer", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.AssetViewSlot"), new IMAGE_BRUSH_SVG("UI/Icons/AssetView_Slot", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.ThumbnailType"), new IMAGE_BRUSH_SVG("UI/Icons/ThumbnailType", Icon16));
 
 	// Tile View
 	Set("MetaHumanCharacterEditorTools.TableViewRow", FTableRowStyle()
@@ -90,35 +94,35 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadPresetsTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Library", Icon16));
 
+	Set(TEXT("MetaHumanCharacterEditorTools.LoadMeshImportTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Import", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromDNATool"), new IMAGE_BRUSH("UI/Icons/Tools_Import_FromDNA", Icon32));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromIdentityTool"), new IMAGE_BRUSH("UI/Icons/Tools_Import_FromIdentity", Icon32));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromTemplateTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Import_FromTemplate", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromCustomMeshTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Import_FromCustomMesh", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromImageTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Import_FromImage", Icon6));
+
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginAddRemoveLandmarkTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_16", Icon16));
-
-	Set(TEXT("MetaHumanCharacterEditorTools.LoadHeadTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Face", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Conform", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformImportDNATool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformImportIdentityTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformImportTemplateTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Model", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelEyelashesTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTeethTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceBlendTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Blend", Icon16));
-
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceMoveTool"), new IMAGE_BRUSH_SVG("UI/Icons/ScreenSpaceMove", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceSculptTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_SculptHead", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.ResetFaceTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_ResetHead", Icon16));
-
-	Set(TEXT("MetaHumanCharacterEditorTools.LoadBodyTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Body", Icon16));
+	
+	Set(TEXT("MetaHumanCharacterEditorTools.LoadHeadAndBodyTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Body", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Body_Conform", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformImportBodyDNATool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformImportBodyTemplateTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyModelTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Body_Model", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyModelParametricTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyFixedCompatibilityTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyBlendTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Body_Blend", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadAndBodyBlendTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Body_Blend", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Model", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelEyelashesTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTeethTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceMoveTool"), new IMAGE_BRUSH_SVG("UI/Icons/ScreenSpaceMove", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceSculptTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_SculptHead", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.ResetFaceTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_ResetHead", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadMaterialsTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Materials", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginSkinTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Materials_Skin", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginEyesTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Materials_Eyes", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginMakeupTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Model", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginTextureMaterialOverrideTool"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Materials", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadMaterialsTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Model", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadMaterialsTeethTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadMaterialsEyelashesTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
@@ -128,6 +132,12 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginCostumeDetailsTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_HnC_Details", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadPipelineTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Assembly", Icon16));
+
+	Set(TEXT("MetaHumanCharacterEditorTools.LoadExportTools"), new CORE_IMAGE_BRUSH_SVG("Starship/Common/export", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginDCCExportTool"), new CORE_IMAGE_BRUSH_SVG("Starship/Common/export", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginDNAExportTool"), new CORE_IMAGE_BRUSH_SVG("Starship/Common/export", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginGeometryExportTool"), new CORE_IMAGE_BRUSH_SVG("Starship/Common/export", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginMaterialsExportTool"), new CORE_IMAGE_BRUSH_SVG("Starship/Common/export", Icon6));
 
 	//Toolbar
 	Set(TEXT("MetaHumanCharacterEditor.DownloadTextureSources"), new IMAGE_BRUSH_SVG("UI/Icons/Toolbar_DownloadTextureSources", Icon16));
@@ -193,12 +203,12 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 
 	// Eyelashes
 	Set(TEXT("Eyelashes.None"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/None"), Icon512));
-	Set(TEXT("Eyelashes.Sparse"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/Sparse"), Icon512));
+	Set(TEXT("Eyelashes.ShortSparse"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/Sparse"), Icon512));
 	Set(TEXT("Eyelashes.ShortFine"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/ShortFine"), Icon512));
-	Set(TEXT("Eyelashes.Thin"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/Thin"), Icon512));
-	Set(TEXT("Eyelashes.SlightCurl"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/SlightCurl"), Icon512));
+	Set(TEXT("Eyelashes.ShortThin"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/Thin"), Icon512));
+	Set(TEXT("Eyelashes.LongSlightCurl"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/SlightCurl"), Icon512));
 	Set(TEXT("Eyelashes.LongCurl"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/LongCurl"), Icon512));
-	Set(TEXT("Eyelashes.ThickCurl"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/ThickCurl"), Icon512));
+	Set(TEXT("Eyelashes.LongThickCurl"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/ThickCurl"), Icon512));
 
 	// Makeup
 	Set(TEXT("Makeup.Eyes.None"), new IMAGE_BRUSH(TEXT("UI/EyeMakeup/None"), Icon512));
@@ -266,6 +276,8 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 
 	// Blend
 	Set(TEXT("MetaHumanCharacterEditorTools.BlendTool.Circle"), new IMAGE_BRUSH("UI/Common/BlendTool_Circle", Icon512));
+	Set(TEXT("MetaHumanCharacterEditorTools.BlendTool.Human"), new IMAGE_BRUSH_SVG("UI/Common/BlendTool_Human", FVector2D(197.f, 310.f)));
+	Set(TEXT("MetaHumanCharacterEditorTools.BlendTool.Camera"), new IMAGE_BRUSH_SVG("UI/Common/Camera", Icon24));
 
 	SetSkinAccentRegionStyle(FSkinAccentRegionStyleParams
 	{

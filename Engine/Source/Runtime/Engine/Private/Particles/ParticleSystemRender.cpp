@@ -207,11 +207,11 @@ void FDynamicSpriteEmitterDataBase::SortSpriteParticles(int32 SortMode, bool bLo
 			float InZ;
 			if (bLocalSpace)
 			{
-				InZ = View->ViewMatrices.GetViewProjectionMatrix().TransformPosition(LocalToWorld.TransformPosition(Particle.Location)).W;
+				InZ = View->ViewMatrices.GetWorldToClip().TransformPosition(LocalToWorld.TransformPosition(Particle.Location)).W;
 			}
 			else
 			{
-				InZ = View->ViewMatrices.GetViewProjectionMatrix().TransformPosition(Particle.Location).W;
+				InZ = View->ViewMatrices.GetWorldToClip().TransformPosition(Particle.Location).W;
 			}
 			ParticleOrder[ParticleIndex].ParticleIndex = ParticleIndex;
 
@@ -271,7 +271,7 @@ void FDynamicSpriteEmitterDataBase::RenderDebug(const FParticleSystemSceneProxy*
 
 	const FMatrix& LocalToWorld = SpriteSource.bUseLocalSpace ? Proxy->GetLocalToWorld() : FMatrix::Identity;
 
-	FMatrix CameraToWorld = View->ViewMatrices.GetInvViewMatrix();
+	FMatrix CameraToWorld = View->ViewMatrices.GetViewToWorld();
 	FVector CamX = CameraToWorld.TransformVector(FVector(1,0,0));
 	FVector CamY = CameraToWorld.TransformVector(FVector(0,1,0));
 
@@ -317,7 +317,7 @@ void FDynamicSpriteEmitterDataBase::BuildViewFillData(
 
 	if (DynamicVertexBuffer.IsRenderAlarmLoggingEnabled())
 	{
-		UE_LOG(LogParticles, Warning, TEXT("Panic logging.  Allocated %u bytes for Resource: %s, Owner: %s"), InVertexCount * InVertexSize, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString())
+		UE_LOGF(LogParticles, Warning, "Panic logging.  Allocated %u bytes for Resource: %ls, Owner: %ls", InVertexCount * InVertexSize, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString())
 	}
 
 	Data.VertexData = DynamicVertexAllocation.Buffer;
@@ -341,7 +341,7 @@ void FDynamicSpriteEmitterDataBase::BuildViewFillData(
 
 		if (DynamicVertexBuffer.IsRenderAlarmLoggingEnabled())
 		{
-			UE_LOG(LogParticles, Warning, TEXT("Panic logging.  Allocated %u bytes for Resource: %s, Owner: %s"), InVertexCount * InDynamicParameterVertexStride, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString())
+			UE_LOGF(LogParticles, Warning, "Panic logging.  Allocated %u bytes for Resource: %ls, Owner: %ls", InVertexCount * InDynamicParameterVertexStride, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString())
 		}
 
 		Data.DynamicParameterData = DynamicParameterAllocation->Buffer;
@@ -701,7 +701,7 @@ void FDynamicSpriteEmitterData::GetDynamicMeshElementsEmitter(const FParticleSys
 			}
 
 			const int32 NumVerticesPerParticleInBuffer = 1;
-			const uint32 InstanceFactor = View->IsInstancedStereoPass() ? 2 : 1;
+			const uint32 InstanceFactor = View->IsInstancedStereo() ? 2 : 1;
 
 			check(NumVerticesPerParticle == 4 || NumVerticesPerParticle == 8);
 			const FVertexBuffer* TexCoordBuffer = (NumVerticesPerParticle == 4) ? (const FVertexBuffer*)&GParticleTexCoordVertexBuffer : (const FVertexBuffer*)&GParticleEightTexCoordVertexBuffer;
@@ -726,7 +726,7 @@ void FDynamicSpriteEmitterData::GetDynamicMeshElementsEmitter(const FParticleSys
 			Allocation = DynamicVertexBuffer.Allocate( InstanceFactor * ParticleCount * VertexSize * NumVerticesPerParticleInBuffer );
 			if (DynamicVertexBuffer.IsRenderAlarmLoggingEnabled())
 			{
-				UE_LOG(LogParticles, Warning, TEXT("Panic logging.  Allocated %u bytes for Resource: %s, Owner: %s"), InstanceFactor * ParticleCount * VertexSize * NumVerticesPerParticleInBuffer, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString())
+				UE_LOGF(LogParticles, Warning, "Panic logging.  Allocated %u bytes for Resource: %ls, Owner: %ls", InstanceFactor * ParticleCount * VertexSize * NumVerticesPerParticleInBuffer, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString())
 			}
 
 			if (bUsesDynamicParameter)
@@ -735,7 +735,7 @@ void FDynamicSpriteEmitterData::GetDynamicMeshElementsEmitter(const FParticleSys
 
 				if (DynamicVertexBuffer.IsRenderAlarmLoggingEnabled())
 				{
-					UE_LOG(LogParticles, Warning, TEXT("Panic logging.  Allocated %u bytes for Resource: %s, Owner: %s"), InstanceFactor * ParticleCount * DynamicParameterVertexSize * NumVerticesPerParticleInBuffer, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString())
+					UE_LOGF(LogParticles, Warning, "Panic logging.  Allocated %u bytes for Resource: %ls, Owner: %ls", InstanceFactor * ParticleCount * DynamicParameterVertexSize * NumVerticesPerParticleInBuffer, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString())
 				}
 			}
 
@@ -1227,7 +1227,7 @@ void FDynamicMeshEmitterData::GetDynamicMeshElementsEmitter(const FParticleSyste
 														  (Source.MeshMotionBlurOffset || IsOpenGLPlatform(ShaderPlatform) || IsMetalPlatform(ShaderPlatform) || FDataDrivenShaderPlatformInfo::GetRequiresGeneratePrevTransformBuffer(ShaderPlatform));
 
 
-			const uint32 InstanceFactor = View->IsInstancedStereoPass() ? 2 : 1;
+			const uint32 InstanceFactor = View->IsInstancedStereo() ? 2 : 1;
 			FGlobalDynamicVertexBuffer& DynamicVertexBuffer = Collector.GetDynamicVertexBuffer();
 			FGlobalDynamicVertexBuffer::FAllocation Allocation = DynamicVertexBuffer.Allocate(InstanceFactor * ParticleCount * InstanceVertexStride);
 			FGlobalDynamicVertexBuffer::FAllocation DynamicParameterAllocation;
@@ -1239,7 +1239,7 @@ void FDynamicMeshEmitterData::GetDynamicMeshElementsEmitter(const FParticleSyste
 
 				if (DynamicVertexBuffer.IsRenderAlarmLoggingEnabled())
 				{
-					UE_LOG(LogParticles, Warning, TEXT("Panic logging.  Allocated %u bytes for Resource: %s, Owner: %s"), InstanceFactor * ParticleCount * DynamicParameterVertexStride, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString());
+					UE_LOGF(LogParticles, Warning, "Panic logging.  Allocated %u bytes for Resource: %ls, Owner: %ls", InstanceFactor * ParticleCount * DynamicParameterVertexStride, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString());
 				}
 			}
 
@@ -1320,13 +1320,13 @@ void FDynamicMeshEmitterData::GetDynamicMeshElementsEmitter(const FParticleSyste
 					if (Section.NumTriangles == 0)
 					{
 						//@todo. This should never occur, but it does occasionally.
-						UE_LOG(LogParticles, Warning, TEXT("Mesh section %i has 0 triangles (LOD %i)"), SectionIndex, GetMeshLODIndexFromProxy(Proxy));
+						UE_LOGF(LogParticles, Warning, "Mesh section %i has 0 triangles (LOD %i)", SectionIndex, GetMeshLODIndexFromProxy(Proxy));
 						continue;
 					}
 
 					if (MaterialProxy == nullptr)
 					{
-						UE_LOG(LogParticles, Warning, TEXT("Mesh section %i has a null material proxy (LOD %i)"), SectionIndex, GetMeshLODIndexFromProxy(Proxy));
+						UE_LOGF(LogParticles, Warning, "Mesh section %i has a null material proxy (LOD %i)", SectionIndex, GetMeshLODIndexFromProxy(Proxy));
 						continue;
 					}
 
@@ -1390,7 +1390,7 @@ void FDynamicMeshEmitterData::GetDynamicMeshElementsEmitter(const FParticleSyste
 
 				if (TotalTriangles == 0)
 				{
-					UE_LOG(LogParticles, Warning, TEXT("WARNING: particle mesh LOD %i has no triangles, but is reported as a valid LOD!"), GetMeshLODIndexFromProxy(Proxy));
+					UE_LOGF(LogParticles, Warning, "WARNING: particle mesh LOD %i has no triangles, but is reported as a valid LOD!", GetMeshLODIndexFromProxy(Proxy));
 				}
 			}
 		}
@@ -1482,7 +1482,7 @@ void FDynamicMeshEmitterData::GetParticlePrevTransform(
 	const FViewMatrices& PreviousViewMatrices = GetRendererModule().GetPreviousViewMatrices(*View);
 
 	const FVector PreviousViewOrigin = PreviousViewMatrices.GetViewOrigin();
-	const FVector PreviousViewDirection = PreviousViewMatrices.GetViewMatrix().GetColumn(2);
+	const FVector PreviousViewDirection = PreviousViewMatrices.GetWorldToView().GetColumn(2);
 
 	FVector CameraPayloadCameraOffset = FVector::ZeroVector;
 	if (Source.CameraPayloadOffset != 0)
@@ -2180,8 +2180,8 @@ FParticleBeamTrailUniformBufferRef CreateBeamTrailUniformBuffer(
 	const EParticleAxisLock LockAxisFlag = (EParticleAxisLock)SourceData->LockAxisFlag;
 	if (LockAxisFlag == EPAL_NONE)
 	{
-		CameraUp	= -View->ViewMatrices.GetInvViewProjectionMatrix().TransformVector(FVector(1.0f,0.0f,0.0f)).GetSafeNormal();
-		CameraRight	= -View->ViewMatrices.GetInvViewProjectionMatrix().TransformVector(FVector(0.0f,1.0f,0.0f)).GetSafeNormal();
+		CameraUp	= -View->ViewMatrices.GetClipToWorld().TransformVector(FVector(1.0f,0.0f,0.0f)).GetSafeNormal();
+		CameraRight	= -View->ViewMatrices.GetClipToWorld().TransformVector(FVector(0.0f,1.0f,0.0f)).GetSafeNormal();
 	}
 	else
 	{
@@ -2376,7 +2376,7 @@ void FDynamicBeam2EmitterData::RenderLines(const FParticleSystemSceneProxy* Prox
 
 		FMatrix WorldToLocal = Proxy->GetWorldToLocal();
 		FMatrix LocalToWorld = Proxy->GetLocalToWorld();
-		FMatrix CameraToWorld = View->ViewMatrices.GetInvViewMatrix();
+		FMatrix CameraToWorld = View->ViewMatrices.GetViewToWorld();
 		FVector	ViewOrigin = CameraToWorld.GetOrigin();
 
 		// NoiseTessellation is the amount of tessellation that should occur between noise points.
@@ -2721,7 +2721,7 @@ void FDynamicBeam2EmitterData::RenderLines(const FParticleSystemSceneProxy* Prox
 
 	if (Source.InterpolationPoints > 1)
 	{
-		FMatrix CameraToWorld = View->ViewMatrices.GetInvViewMatrix();
+		FMatrix CameraToWorld = View->ViewMatrices.GetViewToWorld();
 		FVector	ViewOrigin = CameraToWorld.GetOrigin();
 		int32 TessFactor = Source.InterpolationPoints ? Source.InterpolationPoints : 1;
 
@@ -2952,7 +2952,7 @@ int32 FDynamicBeam2EmitterData::FillVertexData_NoNoise(FAsyncBufferFillData& Me)
 	int32	TrianglesToRender = 0;
 
 	FParticleBeamTrailVertex* Vertex = (FParticleBeamTrailVertex*)Me.VertexData;
-	FMatrix CameraToWorld = Me.View->ViewMatrices.GetInvViewMatrix();
+	FMatrix CameraToWorld = Me.View->ViewMatrices.GetViewToWorld();
 	FVector	ViewOrigin = CameraToWorld.GetOrigin();
 	int32 TessFactor = Source.InterpolationPoints ? Source.InterpolationPoints : 1;
 
@@ -3370,7 +3370,7 @@ int32 FDynamicBeam2EmitterData::FillData_Noise(FAsyncBufferFillData& Me) const
 	}
 
 	FParticleBeamTrailVertex* Vertex = (FParticleBeamTrailVertex*)Me.VertexData;
-	FMatrix CameraToWorld = Me.View->ViewMatrices.GetInvViewMatrix();
+	FMatrix CameraToWorld = Me.View->ViewMatrices.GetViewToWorld();
 
 	FVector	ViewOrigin	= CameraToWorld.GetOrigin();
 
@@ -4331,7 +4331,7 @@ int32 FDynamicBeam2EmitterData::FillData_InterpolatedNoise(FAsyncBufferFillData&
 	check(Source.Frequency > 0);
 
 	FParticleBeamTrailVertex* Vertex = (FParticleBeamTrailVertex*)Me.VertexData;
-	FMatrix CameraToWorld = Me.View->ViewMatrices.GetInvViewMatrix();
+	FMatrix CameraToWorld = Me.View->ViewMatrices.GetViewToWorld();
 	
 	FVector	ViewOrigin	= CameraToWorld.GetOrigin();
 
@@ -5067,7 +5067,7 @@ void FDynamicTrailsEmitterData::GetDynamicMeshElementsEmitter(const FParticleSys
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (OutTriangleCount != SourcePointer->PrimitiveCount)
 		{
-			UE_LOG(LogParticles, Log, TEXT("Data.OutTriangleCount = %4d vs. SourcePrimCount = %4d"), OutTriangleCount, SourcePointer->PrimitiveCount);
+			UE_LOGF(LogParticles, Log, "Data.OutTriangleCount = %4d vs. SourcePrimCount = %4d", OutTriangleCount, SourcePointer->PrimitiveCount);
 
 			int32 CheckTrailCount = 0;
 			int32 CheckTriangleCount = 0;
@@ -5081,12 +5081,12 @@ void FDynamicTrailsEmitterData::GetDynamicMeshElementsEmitter(const FParticleSys
 					continue;
 				}
 
-				UE_LOG(LogParticles, Log, TEXT("Trail %2d has %5d triangles"), TrailPayload->TrailIndex, TrailPayload->TriangleCount);
+				UE_LOGF(LogParticles, Log, "Trail %2d has %5d triangles", TrailPayload->TrailIndex, TrailPayload->TriangleCount);
 				CheckTriangleCount += TrailPayload->TriangleCount;
 				CheckTrailCount++;
 			}
-			UE_LOG(LogParticles, Log, TEXT("Total 'live' trail count = %d"), CheckTrailCount);
-			UE_LOG(LogParticles, Log, TEXT("\t%5d triangles total (not counting degens)"), CheckTriangleCount);
+			UE_LOGF(LogParticles, Log, "Total 'live' trail count = %d", CheckTrailCount);
+			UE_LOGF(LogParticles, Log, "\t%5d triangles total (not counting degens)", CheckTriangleCount);
 		}
 #endif
 		checkf(OutTriangleCount <= SourcePointer->PrimitiveCount, TEXT("Data.OutTriangleCount = %4d vs. SourcePrimCount = %4d"), OutTriangleCount, SourcePointer->PrimitiveCount);
@@ -5419,7 +5419,7 @@ int32 FDynamicRibbonEmitterData::FillVertexData(struct FAsyncBufferFillData& Dat
 	FParticleBeamTrailVertex* Vertex;
 	FParticleBeamTrailVertexDynamicParameter* DynParamVertex;
 
-	FMatrix CameraToWorld = Data.View->ViewMatrices.GetInvViewMatrix();
+	FMatrix CameraToWorld = Data.View->ViewMatrices.GetViewToWorld();
 	FVector CameraUp = CameraToWorld.TransformVector(FVector(0,0,1));
 	FVector	ViewOrigin	= CameraToWorld.GetOrigin();
 
@@ -5506,8 +5506,8 @@ int32 FDynamicRibbonEmitterData::FillVertexData(struct FAsyncBufferFillData& Dat
 				FVector CurrUp = WorkingUp;
 				FLinearColor CurrColor = PackingParticle->Color;
 
-				FVector PrevPosition = PrevParticle->Location; //-V522
-				FVector PrevTangent = (FVector)PrevTrailPayload->Tangent; //-V522
+				FVector PrevPosition = PrevParticle->Location;
+				FVector PrevTangent = (FVector)PrevTrailPayload->Tangent;
 				FVector PrevUp = PrevWorkingUp;
 				FLinearColor PrevColor = PrevParticle->Color;
 				float PrevSize = PrevParticle->Size.X * Source.Scale.X;

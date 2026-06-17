@@ -17,7 +17,25 @@ uint32 FVerseStringProperty::GetValueTypeHashInternal(const void* Src) const
 	return GetTypeHash(*(const Verse::FNativeString*)Src);
 }
 
-void FVerseStringProperty::ExportText_Internal(FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
+FField* FVerseStringProperty::GetInnerFieldByName(const FName& InName)
+{
+	if (Inner && Inner->GetFName() == InName)
+	{
+		return Inner;
+	}
+	return nullptr;
+}
+
+void FVerseStringProperty::GetInnerFields(TArray<FField*>& OutFields)
+{
+	if (Inner)
+	{
+		OutFields.Add(Inner);
+		Inner->GetInnerFields(OutFields);
+	}
+}
+
+void FVerseStringProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	Verse::FNativeString VerseString;
 	if (PropertyPointerType == EPropertyPointerType::Container && HasGetter())
@@ -45,7 +63,7 @@ void FVerseStringProperty::ExportText_Internal(FString& ValueStr, const void* Pr
 	}
 }
 
-const TCHAR* FVerseStringProperty::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FVerseStringProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	FString ImportedText;
 	if (!(PortFlags & PPF_Delimited))
@@ -105,6 +123,13 @@ void FVerseStringProperty::AddReferencedObjects(FReferenceCollector& Collector)
 	}
 }
 
+void FVerseStringProperty::PostDuplicate(const FField& InField)
+{
+	const FVerseStringProperty* Source = CastFieldChecked<FVerseStringProperty>(&InField);
+	Inner = CastFieldChecked<FProperty>(FField::Duplicate(Source->Inner, this));
+	Super::PostDuplicate(InField);
+}
+
 void FVerseStringProperty::AddCppProperty(FProperty* Property)
 {
 	check(Property);
@@ -119,7 +144,7 @@ bool FVerseStringProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPrope
 		return false;
 	}
 
-	Inner = new FByteProperty(this, GetFName(), RF_NoFlags);
+	Inner = new FByteProperty(this, GetFName());
 	return true;
 }
 

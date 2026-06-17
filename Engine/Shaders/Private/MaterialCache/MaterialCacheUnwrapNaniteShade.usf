@@ -26,7 +26,7 @@ FMaterialCacheABufferTag ShadeAttributes(in FPackedNaniteView PackedView, uint2 
 	FVertexFactoryInterpolantsVSToPS Interpolants = (FVertexFactoryInterpolantsVSToPS)0;
 	Interpolants.PixelPos  = VisBufferPixelPos;
 	Interpolants.ViewIndex = ViewIndex;
-
+	
 	FNaniteView NaniteView = UnpackNaniteView(PackedView);
 	PatchViewState(NaniteView, ResolvedView);
 

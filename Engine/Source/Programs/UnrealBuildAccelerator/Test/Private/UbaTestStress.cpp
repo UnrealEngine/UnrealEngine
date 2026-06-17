@@ -6,6 +6,7 @@
 #include "UbaScheduler.h"
 #include "UbaSessionServer.h"
 #include "UbaStorageServer.h"
+#include "UbaTest.h"
 
 namespace uba
 {
@@ -21,8 +22,7 @@ namespace uba
 
 		StringBuffer<> rootDir;
 		rootDir.Append(testRootDir).Append(TCV("Uba"));
-		if (!DeleteAllFiles(logger, rootDir.data))
-			return false;
+		CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
 
 		StorageServerCreateInfo storageServerInfo(networkServer, rootDir.data, logWriter);
 		storageServerInfo.casCapacityBytes = 1024ull * 1024 * 1024;
@@ -38,12 +38,9 @@ namespace uba
 
 		StringBuffer<> workingDir;
 		workingDir.Append(testRootDir).Append(TCV("WorkingDir"));
-		if (!DeleteAllFiles(logger, workingDir.data))
-			return false;
-		if (!storageServer.CreateDirectory(workingDir.data))
-			return false;
-		if (!DeleteAllFiles(logger, workingDir.data, false))
-			return false;
+		CHECK_TRUE(DeleteAllFiles(logger, workingDir.data));
+		CHECK_TRUE(storageServer.CreateDirectory(workingDir.data));
+		CHECK_TRUE(DeleteAllFiles(logger, workingDir.data, false));
 		workingDir.EnsureEndsWithSlash();
 
 		SchedulerCreateInfo info(sessionServer);
@@ -53,8 +50,7 @@ namespace uba
 		Scheduler scheduler(info);
 		scheduler.Start();
 
-		if (!networkServer.StartListen(networkBackend))
-			return logger.Error(TC("Failed to listen"));
+		CHECK_TRUEF(networkServer.StartListen(networkBackend), TC("Failed to listen"));
 
 		CoordinatorWrapper coordinator;
 
@@ -66,20 +62,15 @@ namespace uba
 			StringBuffer<512> coordinatorWorkDir(testRootDir);
 			coordinatorWorkDir.EnsureEndsWithSlash().Append(TCV("Horde"));
 			StringBuffer<512> binariesDir;
-			if (!GetDirectoryOfCurrentModule(logger, binariesDir))
-				return false;
+			CHECK_TRUE(GetDirectoryOfCurrentModule(logger, binariesDir));
 
 			CoordinatorCreateInfo cinfo;
 			cinfo.workDir = coordinatorWorkDir.data;
 			cinfo.binariesDir = binariesDir.data;
 
-			cinfo.pool = TC("PoolToUse");
-
-
 			cinfo.maxCoreCount = 400;
 			cinfo.logging = true;
-			if (!coordinator.Create(logger, TC("Horde"), cinfo, networkBackend, networkServer))
-				return false;
+			CHECK_TRUE(coordinator.Create(logger, TC("Horde"), cinfo, networkBackend, networkServer, sessionServer.GetTrace()));
 		}
 		auto cg = MakeGuard([&]() { coordinator.Destroy(); });
 
@@ -88,8 +79,8 @@ namespace uba
 
 		u32 counter = 0;
 
-		Atomic<u32> activeCount;
-		Atomic<bool> error;
+		Atomic<u32> activeCount = 0;
+		Atomic<bool> error = false;
 		while (true)
 		{
 			StringBuffer<512> fileName;

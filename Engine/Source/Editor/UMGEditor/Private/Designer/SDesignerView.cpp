@@ -70,6 +70,7 @@
 
 #include "Math/TransformCalculus2D.h"
 #include "Input/HittestGrid.h"
+#include "Internationalization/Culture.h"
 
 #include "Fonts/FontMeasure.h"
 #include "WidgetEditingProjectSettings.h"
@@ -81,6 +82,7 @@
 #include "Styling/ToolBarStyle.h"
 #include "UMGEditorProjectSettings.h"
 #include "Types/InvisibleToWidgetReflectorMetaData.h"
+#include "SequencerCommands.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -481,15 +483,6 @@ TSharedRef<SWidget> SDesignerView::CreateOverlayUI()
 				.ColorAndOpacity(this, &SDesignerView::GetZoomTextColorAndOpacity)
 				.Visibility(EVisibility::SelfHitTestInvisible)
 			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(STextBlock)
-				.TextStyle(FAppStyle::Get(), TEXT("Graph.ZoomText"))
-				.Text(LOCTEXT("SequencerSelectionLimited", "Sequencer Selection Limited"))
-				.ColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 0.25f))
-				.Visibility(this, &SDesignerView::GetSelectionLimitedTextVisibility)
-			]
 		]
 
 		+ SHorizontalBox::Slot()
@@ -691,7 +684,7 @@ TSharedRef<SWidget> SDesignerView::CreateOverlayUI()
 		[
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.10, 0.10, 0.10, 0.75))
+			.BorderBackgroundColor(FLinearColor(0.10f, 0.10f, 0.10f, 0.75f))
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			.Padding(FMargin(0.0f, 5.0f))
@@ -846,6 +839,13 @@ void SDesignerView::BindCommands()
 		FExecuteAction::CreateSP(this, &SDesignerView::ToggleRespectingLocks),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &SDesignerView::IsRespectingLocks)
+	);
+
+	CommandList->MapAction(
+		FSequencerCommands::Get().ToggleLimitViewportSelection,
+		FExecuteAction::CreateSP(this, &SDesignerView::ToggleViewportSelectionLimited),
+		FCanExecuteAction::CreateSP(this, &SDesignerView::CanToggleViewportSelectionLimited),
+		FIsActionChecked::CreateSP(this, &SDesignerView::IsViewportSelectionLimited)
 	);
 }
 
@@ -2396,6 +2396,19 @@ void SDesignerView::Tick( const FGeometry& AllottedGeometry, const double InCurr
 	const bool bForceUpdate = false;
 	UpdatePreviewWidget(bForceUpdate);
 
+	// Update the preview flow direction based on the active game preview language (if any)
+	{
+		TOptional<EFlowDirectionPreference> FlowDirectionOverride;
+		if (FTextLocalizationManager::Get().IsGameLocalizationPreviewEnabled())
+		{
+			if (FCulturePtr PreviewLanguage = FInternationalization::Get().GetCulture(FTextLocalizationManager::Get().GetConfiguredGameLocalizationPreviewLanguage()))
+			{
+				FlowDirectionOverride = PreviewLanguage->IsRightToLeft() ? EFlowDirectionPreference::RightToLeft : EFlowDirectionPreference::LeftToRight;
+			}
+		}
+		PreviewSizeConstraint->SetFlowDirectionPreference(FlowDirectionOverride.Get(EFlowDirectionPreference::Inherit));
+	}
+
 	// Perform an arrange children pass to cache the geometry of all widgets so that we can query it later.
 	{
 		CachedWidgetGeometry.Reset();
@@ -2457,21 +2470,28 @@ void SDesignerView::Tick( const FGeometry& AllottedGeometry, const double InCurr
 	}
 }
 
-void SDesignerView::OnPaintBackground(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
+int32 SDesignerView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	// In order to get material parameter collections to function properly, we need the editor preview world's Scene
-	// properly propagated through to any widgets that depend on that functionality. 
+	// SDesignerView defines a relationship between a UWorld and a portion of the Slate hierarchy (its superclass and children), therefore it is
+	// responsible for pushing its scene onto the stack so that any child widgets that use Material Parameter Collection will resolve to the MPC
+	// instance associated with that scene.
+	UE::Slate::FSceneRegistrationScope SceneScope;
 	if (TSharedPtr<FWidgetBlueprintEditor> BlueprintEditorPtr = BlueprintEditor.Pin())
 	{
 		if (FPreviewScene* Preview = BlueprintEditorPtr->GetPreviewScene())
 		{
 			if (FSceneInterface* Scene = Preview->GetWorld()->Scene)
 			{
-				FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(Scene);
+				SceneScope = FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(Scene);
 			}
 		}
 	}
 
+	return SDesignSurface::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+}
+
+void SDesignerView::OnPaintBackground(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
+{
 	// Set a UI scale for materials to use as reference, done on a per-window basis since don't want to change global uniforms per element
 	if (SWindow* ParentWindow = OutDrawElements.GetPaintWindow())
 	{
@@ -3392,7 +3412,7 @@ FSlateColor SDesignerView::GetDesignerOutlineColor() const
 {
 	if ( GEditor->bIsSimulatingInEditor || GEditor->PlayWorld != nullptr )
 	{
-		FLinearColor SimulatingIndicatorColor = FLinearColor(0.863f, 0.407, 0.0f);
+		FLinearColor SimulatingIndicatorColor = FLinearColor(0.863f, 0.407f, 0.0f);
 		return SimulatingIndicatorColor;
 	}
 
@@ -3564,7 +3584,13 @@ void SDesignerView::HandleOnCommonResolutionSelected(const FPlayScreenResolution
 		MarkDesignModifed(/*bRequiresRecompile*/ false);
 	}
 
-	BroadcastDesignerChanged();
+	// Recreate the preview widget so PreConstruct fires with the new preview dimensions.
+	// UpdatePreviewWidget (on next Tick) will call BroadcastDesignerChanged once the
+	// new preview and its child widget trees are fully initialized.
+	if (TSharedPtr<FWidgetBlueprintEditor> Editor = BlueprintEditor.Pin())
+	{
+		Editor->RefreshPreview();
+	}
 
 	ResolutionTextFade.Play(this->AsShared());
 }
@@ -3855,7 +3881,13 @@ FReply SDesignerView::HandleSwapAspectRatioClicked()
 		MarkDesignModifed(/*bRequiresRecompile*/ false);
 	}
 
-	BroadcastDesignerChanged();
+	// Recreate the preview widget so PreConstruct fires with the new preview dimensions.
+	// UpdatePreviewWidget (on next Tick) will call BroadcastDesignerChanged once the
+	// new preview and its child widget trees are fully initialized.
+	if (TSharedPtr<FWidgetBlueprintEditor> Editor = BlueprintEditor.Pin())
+	{
+		Editor->RefreshPreview();
+	}
 
 	ResolutionTextFade.Play(this->AsShared());
 
@@ -3989,22 +4021,55 @@ void SDesignerView::DeselectNonSequencerWidgets()
 	WidgetBlueprintEditor->SelectWidgets(NewSelection, false);
 }
 
-EVisibility SDesignerView::GetSelectionLimitedTextVisibility() const
+void SDesignerView::ToggleViewportSelectionLimited()
 {
 	const TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = BlueprintEditor.Pin();
-	if (!WidgetBlueprintEditor.IsValid())
+	if (!WidgetBlueprintEditor.IsValid() || WidgetBlueprintEditor->GetCurrentAnimation() == UWidgetAnimation::GetNullAnimation())
 	{
-		return EVisibility::Collapsed;
+		return;
 	}
 
 	const TSharedPtr<ISequencer>& ActiveSequencer = WidgetBlueprintEditor->GetSequencer();
-	if (!ActiveSequencer.IsValid() || !ActiveSequencer->IsViewportSelectionLimited())
+	if (!ActiveSequencer.IsValid())
 	{
-		return EVisibility::Collapsed;
+		return;
 	}
 
-	return (WidgetBlueprintEditor->GetCurrentAnimation() == UWidgetAnimation::GetNullAnimation())
-		? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible;
+	ActiveSequencer->SetViewportSelectionLimited(!ActiveSequencer->IsViewportSelectionLimited());
+}
+
+bool SDesignerView::CanToggleViewportSelectionLimited() const
+{
+	const TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = BlueprintEditor.Pin();
+	if (!WidgetBlueprintEditor.IsValid() || WidgetBlueprintEditor->GetCurrentAnimation() == UWidgetAnimation::GetNullAnimation())
+	{
+		return false;
+	}
+
+	const TSharedPtr<ISequencer>& ActiveSequencer = WidgetBlueprintEditor->GetSequencer();
+	if (!ActiveSequencer.IsValid())
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool SDesignerView::IsViewportSelectionLimited() const
+{
+	const TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = BlueprintEditor.Pin();
+	if (!WidgetBlueprintEditor.IsValid() || WidgetBlueprintEditor->GetCurrentAnimation() == UWidgetAnimation::GetNullAnimation())
+	{
+		return false;
+	}
+
+	const TSharedPtr<ISequencer>& ActiveSequencer = WidgetBlueprintEditor->GetSequencer();
+	if (!ActiveSequencer.IsValid())
+	{
+		return false;
+	}
+
+	return ActiveSequencer->IsViewportSelectionLimited();
 }
 
 #undef LOCTEXT_NAMESPACE

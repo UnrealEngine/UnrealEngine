@@ -23,9 +23,7 @@ public:
 	{
 	}
 
-	virtual ~FAudioEffectParameters()
-	{
-	}
+	virtual ~FAudioEffectParameters() = default;
 
 	// Interpolates between one set of parameters and another and stores result in local copy
 	virtual bool Interpolate(const FAudioEffectParameters& InStart, const FAudioEffectParameters& InEnd)

@@ -235,8 +235,8 @@ void UAssetRegistryHelpers::GetBlueprintAssets(const FARFilter& InFilter, TArray
 
 	FARFilter Filter(InFilter);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	UE_CLOG(!InFilter.ClassNames.IsEmpty(), LogCore, Error,
-		TEXT("ARFilter.ClassNames is not supported by UAssetRegistryHelpers::GetBlueprintAssets and will be ignored."));
+	UE_CLOGF(!InFilter.ClassNames.IsEmpty(), LogCore, Error,
+		"ARFilter.ClassNames is not supported by UAssetRegistryHelpers::GetBlueprintAssets and will be ignored.");
 	Filter.ClassNames.Empty();
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
@@ -258,7 +258,7 @@ void UAssetRegistryHelpers::GetBlueprintAssets(const FARFilter& InFilter, TArray
 
 	// Search for all blueprints and then check BlueprintParentClassPaths in the results
 	Filter.ClassPaths.Reset(1);
-	Filter.ClassPaths.Add(FTopLevelAssetPath(FName(TEXT("/Script/Engine")), FName(TEXT("BlueprintCore"))));
+	Filter.ClassPaths.Add(FTopLevelAssetPath(FName("/Script/Engine"), FName("BlueprintCore")));
 	Filter.bRecursiveClasses = true;
 
 	auto FilterLambda = [&OutAssetData, &BlueprintParentClassPaths](const FAssetData& AssetData)
@@ -325,10 +325,6 @@ void UAssetRegistryHelpers::GetDerivedClassAssetData(const TArray<FTopLevelAsset
 				FSoftObjectPath{FTopLevelAssetPath{PackageName, FName(*AssetName)}, FString()}, 
 				bIncludeOnlyOnDiskAssets, 
 				bSkipARFilteredAssets);
-
-			ensureMsgf(!AssetData.PackageName.IsNone(), 
-				TEXT("Failed to find asset data for package: %s.%s"), 
-				*PackageName.ToString(), *AssetName);
 		}
 
 		// AssetData very likely is set, no known cases where we fail to find asset data
@@ -401,7 +397,7 @@ void UAssetRegistryHelpers::FixupRedirectedAssetPath(FSoftObjectPath& InOutSoftO
 
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 	FoundRedirection = AssetRegistry.GetRedirectedObjectPath(InOutSoftObjectPath.GetWithoutSubPath());
-	InOutSoftObjectPath = FSoftObjectPath(FoundRedirection.GetAssetPath(), InOutSoftObjectPath.GetSubPathString());
+	InOutSoftObjectPath = FSoftObjectPath(FoundRedirection.GetAssetPath(), InOutSoftObjectPath.GetSubPathUtf8String());
 }
 
 void UAssetRegistryHelpers::FixupRedirectedAssetPath(FName& InOutAssetPath)
@@ -417,7 +413,7 @@ void UAssetRegistryHelpers::FixupRedirectedAssetPath(FName& InOutAssetPath)
 }
 
 #if WITH_EDITOR
-TArray<FAssetData> UAssetRegistryHelpers::GetAssetsWithOuterForPaths(const TArray<FName>& InPackagePaths, FName InOuterPath, bool bInRecursivePaths, bool bInIncludeOnlyOnDiskAssets, bool bInExactOuter)
+TArray<FAssetData> UAssetRegistryHelpers::GetAssetsWithOuterForPaths(TConstArrayView<FName> InPackagePaths, FName InOuterPath, bool bInRecursivePaths, bool bInIncludeOnlyOnDiskAssets, bool bInExactOuter)
 {
 	EAssetsWithOuterForPathsFlags Flags = EAssetsWithOuterForPathsFlags::ScanPaths;
 	if (bInRecursivePaths)
@@ -439,35 +435,41 @@ TArray<FAssetData> UAssetRegistryHelpers::GetAssetsWithOuterForPaths(const TArra
 }
 
 
-TArray<FAssetData> UAssetRegistryHelpers::GetAssetsWithOuterForPaths(const TArray<FName>& InPackagePaths, FName InOuterPath, EAssetsWithOuterForPathsFlags InFlags)
+TArray<FAssetData> UAssetRegistryHelpers::GetAssetsWithOuterForPaths(TConstArrayView<FName> InPackagePaths, FName InOuterPath, EAssetsWithOuterForPathsFlags InFlags)
 {
 	FARFilter Filter;
 	Filter.PackagePaths = InPackagePaths;
 	Filter.bRecursivePaths = EnumHasAnyFlags(InFlags, EAssetsWithOuterForPathsFlags::RecursivePaths);
 	Filter.bIncludeOnlyOnDiskAssets = EnumHasAnyFlags(InFlags, EAssetsWithOuterForPathsFlags::IncludeOnlyOnDiskAsset);
 
-	TArray<FString> PathsToScan;
-	PathsToScan.Reserve(Filter.PackagePaths.Num());
-	Algo::Transform(Filter.PackagePaths, PathsToScan, [](FName InPackagePath) { return InPackagePath.ToString(); });
-
-	TArray<FAssetData> Assets;
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	
 	if (EnumHasAnyFlags(InFlags, EAssetsWithOuterForPathsFlags::ScanPaths))
 	{
+		TArray<FString> PathsToScan;
+		PathsToScan.Reserve(Filter.PackagePaths.Num());
+		Algo::Transform(Filter.PackagePaths, PathsToScan, [](FName InPackagePath) { return InPackagePath.ToString(); });
+
 		AssetRegistry.ScanSynchronous(PathsToScan, TArray<FString>());
 	}
+
+	TArray<FAssetData> Assets;
 	AssetRegistry.GetAssets(Filter, Assets);
 
-	bool bInExactOuter = EnumHasAnyFlags(InFlags, EAssetsWithOuterForPathsFlags::ExactOuter);
+	FNameBuilder PartialOuterRoot;
+	if (!EnumHasAnyFlags(InFlags, EAssetsWithOuterForPathsFlags::ExactOuter))
+	{
+		InOuterPath.AppendString(PartialOuterRoot);
+	}
 	Assets.SetNum(
-		Algo::RemoveIf(Assets, [InOuterPath, bInExactOuter](const FAssetData& InAssetData)
+		Algo::RemoveIf(Assets, [InOuterPath, &PartialOuterRoot](const FAssetData& InAssetData)
 		{
 			if (InAssetData.GetOptionalOuterPathName() == InOuterPath)
 			{
 				return false;
 			}
 
-			if (!bInExactOuter && InAssetData.GetOptionalOuterPathName().ToString().StartsWith(InOuterPath.ToString()))
+			if (PartialOuterRoot.Len() > 0 && FNameBuilder(InAssetData.GetOptionalOuterPathName()).ToView().StartsWith(PartialOuterRoot.ToView(), ESearchCase::IgnoreCase))
 			{
 				return false;
 			}

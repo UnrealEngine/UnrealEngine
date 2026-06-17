@@ -12,16 +12,30 @@
 #include "Misc/EnumClassFlags.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/RefCounting.h"
 
 #define UE_API IOSTOREONDEMANDCORE_API
 
 UE_API DECLARE_LOG_CATEGORY_EXTERN(LogHttpIoDispatcher, Log, All);
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+#if !defined(UE_HTTP_METADATA_ENABLED)
+	#if !UE_BUILD_SHIPPING
+		#define UE_HTTP_METADATA_ENABLED UE_TRACE_ENABLED
+	#else
+		#define UE_HTTP_METADATA_ENABLED 0
+	#endif
+#endif
+
+class FIoChunkId;
+
 namespace UE
 {
 
-/** Internal request handle type. */
-using FIoHttpRequestHandle = UPTRINT;
+namespace IoStore { class FOnDemandHttpStats; }
+using FOnDemandHttpStats = IoStore::FOnDemandHttpStats;
+
+class IIoHttpRequestHandle;
 
 /** Flags for controlling the behavior of an HTTP request. */
 enum class EIoHttpFlags
@@ -40,22 +54,23 @@ ENUM_CLASS_FLAGS(EIoHttpFlags);
 /** Represents a range within a resource. */
 struct FIoHttpRange
 {
-								FIoHttpRange() = default;
-	explicit inline				FIoHttpRange(uint32 InMin, uint32 InMax);
+										FIoHttpRange() = default;
+	explicit inline						FIoHttpRange(uint32 InMin, uint32 InMax);
 
-	bool						IsValid()	const	{ return Min <= Max; }
-	uint32						GetMin()	const	{ return Min; }
-	uint32						GetMax()	const	{ return Max; }
-	uint32						GetSize()	const	{ return (Max - Min); }
-	inline FIoHttpRange&		Expand(const FIoHttpRange& Other);
+	[[nodiscard]] bool					IsValid()	const	{ return Min <= Max; }
+	[[nodiscard]] uint32				GetMin()	const	{ return Min; }
+	[[nodiscard]] uint32				GetMax()	const	{ return Max; }
+	[[nodiscard]] uint32				GetSize()	const	{ return (Max - Min); }
+	[[nodiscard]] inline FIoHttpRange	Expand(const FIoHttpRange& Other) const;
+	inline FIoHttpRange&				ExpandInline(const FIoHttpRange& Other);
 
-	inline FIoOffsetAndLength	ToOffsetAndLength() const;
-	static inline FIoHttpRange	FromOffsetAndLength(const FIoOffsetAndLength& OffsetAndLength);
+	[[nodiscard]] inline FIoOffsetAndLength ToOffsetAndLength() const;
+	static inline FIoHttpRange			FromOffsetAndLength(const FIoOffsetAndLength& OffsetAndLength);
 
-	bool						operator==(const FIoHttpRange& Other)	{ return Min == Other.Min && Max == Other.Max; }
-	bool						operator!=(const FIoHttpRange& Other)	{ return Min != Other.Min || Max != Other.Max; }
-	FIoHttpRange&				operator+(const FIoHttpRange& Other)	{ return Expand(Other); }
-	FIoHttpRange&				operator+=(const FIoHttpRange& Other)	{ return Expand(Other); }
+	[[nodiscard]] bool					operator==(const FIoHttpRange& Other)	const	{ return Min == Other.Min && Max == Other.Max; }
+	[[nodiscard]] bool					operator!=(const FIoHttpRange& Other)	const	{ return Min != Other.Min || Max != Other.Max; }
+	[[nodiscard]] FIoHttpRange			operator+(const FIoHttpRange& Other)	const	{ return Expand(Other); }
+	FIoHttpRange&						operator+=(const FIoHttpRange& Other)			{ return ExpandInline(Other); }
 
 private:
 	uint32 Min = MAX_uint32;
@@ -68,7 +83,7 @@ FIoHttpRange::FIoHttpRange(uint32 InMin, uint32 InMax)
 {
 }
 
-FIoHttpRange& FIoHttpRange::Expand(const FIoHttpRange& Other)
+FIoHttpRange& FIoHttpRange::ExpandInline(const FIoHttpRange& Other)
 {
 	if (IsValid())
 	{
@@ -82,6 +97,13 @@ FIoHttpRange& FIoHttpRange::Expand(const FIoHttpRange& Other)
 	}
 
 	return *this;
+}
+
+FIoHttpRange FIoHttpRange::Expand(const FIoHttpRange& Other) const
+{
+	FIoHttpRange Expanded(*this);
+	Expanded.ExpandInline(Other);
+	return Expanded;
 }
 
 FIoOffsetAndLength FIoHttpRange::ToOffsetAndLength() const
@@ -101,36 +123,80 @@ FIoHttpRange FIoHttpRange::FromOffsetAndLength(const FIoOffsetAndLength& OffsetA
 	return FIoHttpRange(IntCastChecked<uint32>(OffsetAndLength.GetOffset()), IntCastChecked<uint32>(End));
 }
 
+/** Non shipping metadata about an HTTP request. */
+class FIoHttpMetadata
+{
+public:
+	UE_API						FIoHttpMetadata();
+	UE_API						FIoHttpMetadata(const FIoChunkId& ChunkId);
+	UE_API						~FIoHttpMetadata();
+	UE_API void					SetChunkId(const FIoChunkId& ChunkId);
+	UE_API const FIoChunkId&	GetChunkId() const;
+
+private:
+#if UE_HTTP_METADATA_ENABLED
+	struct FMetadata;
+	TSharedPtr<FMetadata>		Metadata;
+#endif
+};
+
 /** Options for controlling the behavior of an HTTP request. */
 struct FIoHttpOptions
 {
 public:
+	inline						FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange, const FIoHash& CacheKey, FIoHttpMetadata Metadata);
+	inline						FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange, const FIoHash& CacheKey);
 	inline						FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange);
 	inline						FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags);
 	inline						FIoHttpOptions(int32 InPriority, int32 InRetryCount);
 	inline explicit				FIoHttpOptions(int32 InPriority);
 								FIoHttpOptions() = default;
 
+	const FIoHash				GetCacheKey()	const { return CacheKey; }
 	const FIoHttpRange&			GetRange()		const { return Range; }
 	int32						GetPriority()	const { return Priority; }
 	int32						GetRetryCount()	const { return RetryCount; }
 	EIoHttpFlags				GetFlags()		const { return Flags; }
 	uint8						GetCategory()	const { return Category; }
+	const FIoHttpMetadata&		GetMetadata()	const { return Metadata; }
 
+	void						SetCacheKey(const FIoHash& InCacheKey)	{ CacheKey = InCacheKey; }
 	void						SetRange(const FIoHttpRange InRange)	{ Range = InRange; }
 	void						SetPriority(int32 InPriority)			{ Priority = InPriority; }
 	void						SetRetryCount(int32 InRetryCount)		{ RetryCount = InRetryCount; }
 	void						SetCategory(uint8 InCategory)			{ Category = InCategory; }
+	void						SetMetadata(FIoHttpMetadata&& InMeta)	{ Metadata = MoveTemp(InMeta); }
 
 	UE_API static const FIoHttpOptions Default;
 
 private:
+	FIoHash			CacheKey = FIoHash::Zero;
 	FIoHttpRange	Range;
 	int32			Priority = 0;
 	int32			RetryCount = 0;
 	EIoHttpFlags	Flags = EIoHttpFlags::Default;
 	uint8			Category = 0;
+	FIoHttpMetadata	Metadata;
 };
+
+FIoHttpOptions::FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange, const FIoHash& InCacheKey, FIoHttpMetadata InMetadata)
+	: CacheKey(InCacheKey)
+	, Range(InRange)
+	, Priority(InPriority)
+	, RetryCount(InRetryCount)
+	, Flags(InFlags)
+	, Metadata(InMetadata)
+{
+}
+
+FIoHttpOptions::FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange, const FIoHash& InCacheKey)
+	: CacheKey(InCacheKey)
+	, Range(InRange)
+	, Priority(InPriority)
+	, RetryCount(InRetryCount)
+	, Flags(InFlags)
+{
+}
 
 FIoHttpOptions::FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange)
 	: Range(InRange)
@@ -223,24 +289,25 @@ class FIoHttpRequest
 {
 public:
 							FIoHttpRequest() = default;
-	explicit 				FIoHttpRequest(FIoHttpRequestHandle InHandle)
+	explicit 				FIoHttpRequest(IIoHttpRequestHandle* InHandle)
 								: Handle(InHandle) { }
 							FIoHttpRequest(FIoHttpRequest&& Other)
-								: Handle(Other.Handle) { Other.Handle = 0; }
-							FIoHttpRequest(const FIoHttpRequest&) = delete;
-	UE_API					~FIoHttpRequest();
+								: Handle(MoveTemp(Other.Handle)) { }
 
-	bool					IsValid() const { return Handle != 0; }
+	bool					IsValid() const { return Handle.IsValid(); }
 	UE_API void				Cancel();
 	UE_API void				UpdatePriorty(int32 NewPriority);
 	UE_API EIoErrorCode		Status() const;
+	IIoHttpRequestHandle*	GetHandle() { return Handle.GetReference(); }
 
 	FIoHttpRequest&			operator=(const FIoHttpRequest&) = delete;
 	UE_API FIoHttpRequest&	operator=(FIoHttpRequest&& Other);
 
 private:
-	void					Release();
-	FIoHttpRequestHandle	Handle = 0;
+							FIoHttpRequest(const FIoHttpRequest& Other)
+								: Handle(Other.Handle) { }
+
+	TRefCountPtr<IIoHttpRequestHandle> Handle;
 };
 
 /** Flags describing a HTTP response. */
@@ -257,9 +324,11 @@ ENUM_CLASS_FLAGS(EIoHttpResponseFlags);
 class FIoHttpResponse
 {
 public:
-							FIoHttpResponse() = default;
+							FIoHttpResponse() = delete;
+							~FIoHttpResponse() = default;
+
 	inline					FIoHttpResponse(const FIoHash& InCacheKey, const FIoBuffer& InBody, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags);
-	inline					FIoHttpResponse(const FIoHash& InCacheKey, FIoHttpHeaders&& InHeaders, const FIoBuffer& InBody, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags);
+	inline					FIoHttpResponse(const FIoHash& InCacheKey, FIoHttpHeaders&& InHeaders, FIoBuffer&& InBody, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags);
 							FIoHttpResponse(EIoErrorCode InErrorCode, uint32 InStatusCode)
 								: ErrorCode(InErrorCode)
 								, StatusCode(InStatusCode) { }
@@ -292,10 +361,10 @@ FIoHttpResponse::FIoHttpResponse(const FIoHash& InCacheKey, const FIoBuffer& InB
 {
 }
 
-FIoHttpResponse::FIoHttpResponse(const FIoHash& InCacheKey, FIoHttpHeaders&& InHeaders, const FIoBuffer& InBody, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags)
+FIoHttpResponse::FIoHttpResponse(const FIoHash& InCacheKey, FIoHttpHeaders&& InHeaders, FIoBuffer&& InBody, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags)
 	: CacheKey(InCacheKey)
 	, Headers(MoveTemp(InHeaders))
-	, Body(InBody)
+	, Body(MoveTemp(InBody))
 	, ErrorCode(InErrorCode)
 	, StatusCode(InStatusCode)
 	, Flags(InFlags)
@@ -309,79 +378,89 @@ using FIoHttpRequestCompleted = TUniqueFunction<void(FIoHttpResponse&&)>;
 class FIoHttpBatch
 {
 public:
-							FIoHttpBatch(const FIoHttpRequest&) = delete;
-							FIoHttpBatch(FIoHttpBatch&& Other)
-								: First(Other.First), Last(Other.Last)
-							{
-								Other.First = 0;
-								Other.Last = 0;
-							}
+										FIoHttpBatch(const FIoHttpRequest&) = delete;
+										FIoHttpBatch(FIoHttpBatch&& Other)
+											: First(Other.First), Last(Other.Last)
+										{
+											Other.First = 0;
+											Other.Last = 0;
+										}
 
-	UE_API					~FIoHttpBatch();
+	[[nodiscard]] UE_API FIoHttpRequest	Get(const FName& HostGroup,
+											const FIoRelativeUrl& RelativeUrl,
+											FIoHttpHeaders&& Headers,
+											const FIoHttpOptions& Options,
+											const FIoHash& ChunkHash,
+											FIoHttpRequestCompleted&& OnCompleted);
+	[[nodiscard]] UE_API FIoHttpRequest	Get(const FName& HostGroup,
+											const FIoRelativeUrl& RelativeUrl,
+											FIoHttpHeaders&& Headers,
+											const FIoHttpOptions& Options,
+											FIoHttpRequestCompleted&& OnCompleted);
+	[[nodiscard]] UE_API FIoHttpRequest	Get(const FName& HostGroup,
+											const FIoRelativeUrl& RelativeUrl,
+											FIoHttpHeaders&& Headers,
+											FIoHttpRequestCompleted&& OnCompleted);
+	[[nodiscard]] UE_API FIoHttpRequest	Get(const FName& HostGroup,
+											const FIoRelativeUrl& RelativeUrl,
+											FIoHttpRequestCompleted&& OnCompleted);
+	UE_API void							Issue();
 
-	UE_API FIoHttpRequest	Get(const FName& HostGroup,
-								const FIoRelativeUrl& RelativeUrl,
-								FIoHttpHeaders&& Headers,
-								const FIoHttpOptions& Options,
-								const FIoHash& ChunkHash,
-								FIoHttpRequestCompleted&& OnCompleted);
-	UE_API FIoHttpRequest	Get(const FName& HostGroup,
-								const FIoRelativeUrl& RelativeUrl,
-								FIoHttpHeaders&& Headers,
-								const FIoHttpOptions& Options,
-								FIoHttpRequestCompleted&& OnCompleted);
-	UE_API FIoHttpRequest	Get(const FName& HostGroup,
-								const FIoRelativeUrl& RelativeUrl,
-								FIoHttpHeaders&& Headers,
-								FIoHttpRequestCompleted&& OnCompleted);
-	UE_API FIoHttpRequest	Get(const FName& HostGroup,
-								const FIoRelativeUrl& RelativeUrl,
-								FIoHttpRequestCompleted&& OnCompleted);
-	UE_API void				Issue();
-
-	FIoHttpBatch&			operator=(const FIoHttpBatch&) = delete;
-	FIoHttpBatch&			operator=(FIoHttpBatch&& Other) = delete;
+	FIoHttpBatch&						operator=(const FIoHttpBatch&) = delete;
+	FIoHttpBatch&						operator=(FIoHttpBatch&& Other) = delete;
 
 private:
-							friend class FHttpIoDispatcher;
-							FIoHttpBatch() = default;
-	FIoHttpRequestHandle	First = 0;
-	FIoHttpRequestHandle 	Last = 0;
+										friend class FHttpIoDispatcher;
+										FIoHttpBatch() = default;
+
+	// The batch relies and the caller keeping a reference to each handle
+	IIoHttpRequestHandle* First = nullptr;
+	IIoHttpRequestHandle* Last = nullptr;
 };
 
 /** HTTP I/O dispatcher . */
 class FHttpIoDispatcher
 {
 public:
-	UE_API static bool				IsInitialized();
-	UE_API static FIoStatus			Initialize(TSharedPtr<class IHttpIoDispatcher> Dispatcher);
-	UE_API static FIoStatus			Shutdown();
+	[[nodiscard]] UE_API static bool			IsInitialized();
+	[[nodiscard]] UE_API static FIoStatus		Initialize(TSharedPtr<class IHttpIoDispatcher> Dispatcher);
+	[[nodiscard]] UE_API static FIoStatus		Shutdown();
 
-	UE_API static FIoStatus			RegisterHostGroup(const FName& HostGroup, TConstArrayView<FAnsiString> HostNames, FAnsiStringView TestUrl);
-	UE_API static FIoStatus			RegisterHostGroup(const FName& HostGroup, FAnsiStringView HostName, FAnsiStringView TestUrl);
-	UE_API static bool				IsHostGroupRegistered(const FName& HostGroup);
-	UE_API static bool				IsHostGroupOk(const FName& HostGroup);
+				  UE_API static void			GetHttpStats(FOnDemandHttpStats& Out);
+	[[nodiscard]] UE_API static FIoStatus		RegisterHostGroup(const FName& HostGroup, TConstArrayView<FAnsiString> HostNames, FAnsiStringView TestUrl);
+	[[nodiscard]] UE_API static FIoStatus		RegisterHostGroup(const FName& HostGroup, TConstArrayView<FAnsiString> HostNames);
+	[[nodiscard]] UE_API static FIoStatus		RegisterHostGroup(const FName& HostGroup, FAnsiStringView HostName, FAnsiStringView TestUrl);
+	[[nodiscard]] UE_API static FIoStatus		RegisterHostGroup(const FName& HostGroup, FAnsiStringView HostName);
+	[[nodiscard]] UE_API static bool			IsHostGroupRegistered(const FName& HostGroup);
+	[[nodiscard]] UE_API static bool			IsHostGroupOk(const FName& HostGroup);
 
-	UE_API static FIoHttpBatch		NewBatch();
-	UE_API static FIoHttpRequest	Get(const FName& HostGroup,
-										const FIoRelativeUrl& RelativeUrl,
-										FIoHttpHeaders&& Headers,
-										const FIoHttpOptions& Options,
-										FIoHttpRequestCompleted&& OnCompleted);
-	UE_API static FIoHttpRequest	Get(const FName& HostGroup,
-										const FIoRelativeUrl& RelativeUrl,
-										FIoHttpHeaders&& Headers,
-										FIoHttpRequestCompleted&& OnCompleted);
-	UE_API static FIoHttpRequest	Get(const FName& HostGroup,
-										const FIoRelativeUrl& RelativeUrl,
-										FIoHttpRequestCompleted&& OnCompleted);
+	[[nodiscard]] UE_API static FIoHttpBatch	NewBatch();
+	[[nodiscard]] UE_API static FIoHttpRequest	Get(const FName& HostGroup,
+													const FIoRelativeUrl& RelativeUrl,
+													FIoHttpHeaders&& Headers,
+													const FIoHttpOptions& Options,
+													FIoHttpRequestCompleted&& OnCompleted);
+	[[nodiscard]] UE_API static FIoHttpRequest	Get(const FName& HostGroup,
+													const FIoRelativeUrl& RelativeUrl,
+													FIoHttpHeaders&& Headers,
+													FIoHttpRequestCompleted&& OnCompleted);
+	[[nodiscard]] UE_API static FIoHttpRequest	Get(const FName& HostGroup,
+													const FIoRelativeUrl& RelativeUrl,
+													FIoHttpRequestCompleted&& OnCompleted);
 
-	/** */
-	UE_API static FIoStatus			CacheResponse(const FIoHttpResponse& Response);
-	UE_API static FIoStatus			EvictFromCache(const FIoHttpResponse& Response);
+	[[nodiscard]] UE_API static FIoStatus		CacheResponse(const FIoHttpResponse& Response);
+	[[nodiscard]] UE_API static FIoStatus		EvictFromCache(const FIoHttpResponse& Response);
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FHostGroupRegistered, const FName&);
-	UE_API static FHostGroupRegistered& OnHostGroupRegistered();
+	UE_API static FHostGroupRegistered&			OnHostGroupRegistered();
+};
+
+/** A reference counted HTTP I/O dispatcher request handle. */
+class IIoHttpRequestHandle
+	: public IRefCountedObject
+{
+public: 
+	virtual EIoErrorCode GetStatus() const = 0;
 };
 
 /** HTTP I/O dispatcher interface. */
@@ -393,25 +472,24 @@ public:
 	virtual							~IHttpIoDispatcher() = default;
 	virtual void					Shutdown() = 0;
 	
+	virtual void					GetHttpStats(FOnDemandHttpStats& Out) const = 0;
 	virtual FIoStatus				RegisterHostGroup(const FName& HostGroup, TConstArrayView<FAnsiString> HostNames, FAnsiStringView TestUrl) = 0;
 	virtual bool					IsHostGroupRegistered(const FName& HostGroup) = 0;
 	virtual bool					IsHostGroupOk(const FName& HostGroup) = 0;
 	virtual FHostGroupRegistered&	OnHostGroupRegistered() = 0;
 
-	virtual FIoHttpRequestHandle	CreateRequest(
-										FIoHttpRequestHandle& First,
-										FIoHttpRequestHandle& Last,
+	virtual FIoHttpRequest			CreateRequest(
+										IIoHttpRequestHandle*& First,
+										IIoHttpRequestHandle*& Last,
 										const FName& HostGroup,
 										const FIoRelativeUrl& RelativeUrl,
 										const FIoHttpOptions& Options,
 										FIoHttpHeaders&& Headers,
 										FIoHttpRequestCompleted&& OnCompleted,
 										const FIoHash* ChunkHash = nullptr) = 0;
-	virtual void					IssueRequest(FIoHttpRequestHandle RequestHandle) = 0;
-	virtual void					CancelRequest(FIoHttpRequestHandle Handle) = 0;
-	virtual void					UpdateRequestPriority(FIoHttpRequestHandle Handle, int32 NewPriority) = 0;
-	virtual EIoErrorCode			GetRequestStatus(FIoHttpRequestHandle Handle) = 0;
-	virtual void					ReleaseRequest(FIoHttpRequestHandle Handle) = 0;
+	virtual void					IssueRequest(IIoHttpRequestHandle& Handle) = 0;
+	virtual void					CancelRequest(FIoHttpRequest Handle) = 0;
+	virtual void					UpdateRequestPriority(FIoHttpRequest Handle, int32 NewPriority) = 0;
 
 	virtual FIoStatus				CacheResponse(const FIoHttpResponse& Response) = 0;
 	virtual FIoStatus				EvictFromCache(const FIoHttpResponse& Response) = 0;

@@ -25,7 +25,7 @@ namespace UE::Mutable::Private
 		~ASTOpLayoutPack();
 
 		EOpType GetOpType() const override { return EOpType::LA_PACK; }
-		uint64 Hash() const override;
+		uint32 Hash() const override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
 		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;

@@ -213,7 +213,7 @@ struct FOodleDataCompressionFormat : ICompressionFormat
 		{
 			return false;
 		}
-		checkf(CompressedBufferSize >= CheckCompressedBufferSize, TEXT("The compressed buffer size (%ld) must be larger than %ld"), CompressedBufferSize, CheckCompressedBufferSize);
+		checkf(CompressedBufferSize >= CheckCompressedBufferSize, TEXT("The compressed buffer size (%lld) must be larger than %lld"), CompressedBufferSize, CheckCompressedBufferSize);
 
 		if ( Flags & COMPRESS_ForPackaging )
 		{
@@ -257,7 +257,7 @@ struct FOodleDataCompressionFormat : ICompressionFormat
 			}
 
 			// verbose log all compresses :
-			//UE_LOG(OodleDataCompression, Display, TEXT("Oodle Compress : %d -> %d"), UncompressedSize, Result);
+			//UE_LOGF(OodleDataCompression, Display, "Oodle Compress : %d -> %d", UncompressedSize, Result);
 		
 			if (Result <= 0)
 			{
@@ -428,8 +428,8 @@ ICompressionFormat * CreateOodleDataCompressionFormat()
 		};
 
 		// override from command line :
-		FString Method = "";
-		FString Level = "";
+		FString Method;
+		FString Level;
 
 		// let commandline override
 		//FParse::Value does not change output fields if they are not found
@@ -456,7 +456,7 @@ ICompressionFormat * CreateOodleDataCompressionFormat()
 
 		if ( bUseCompressionFormatOodle )			
 		{
-			UE_LOG(OodleDataCompression, Display, TEXT("Oodle v%s format for pak/iostore with method=%s, level=%d=%s"), TEXT(OodleVersion), **MethodMap.FindKey(UsedCompressor), (int)UsedLevel, **LevelMap.FindKey(UsedLevel) );
+			UE_LOGF(OodleDataCompression, Display, "Oodle v%ls format for pak/iostore with method=%ls, level=%d=%ls", TEXT(OodleVersion), **MethodMap.FindKey(UsedCompressor), (int)UsedLevel, **LevelMap.FindKey(UsedLevel) );
 		
 			// OodleCompressDLL to use an earlier *encoder* to maintain identical bit streams
 			// mainly for shipped games to avoid patches
@@ -464,7 +464,7 @@ ICompressionFormat * CreateOodleDataCompressionFormat()
 
 			// NOTE : we get OodleCompressDLL from Engine.ini for the platform we are running *on* not the platform we are packaging *for*
 			// the ProjectPackaging settings we get on the command line from Game.ini come from the *target* platform
-			FString OodleDLL = TEXT("");
+			FString OodleDLL;
 
 			// do NOT read OodleCompressDLL from GConfig here; it is passed on command line from CopyBuildToStagingDirectory.Automation.cs : 
 			FParse::Value(FCommandLine::Get(), TEXT("OodleCompressDLL="), OodleDLL);
@@ -477,7 +477,7 @@ ICompressionFormat * CreateOodleDataCompressionFormat()
 			
 			if ( ! OodleDLL.IsEmpty() )
 			{
-				UE_LOG(OodleDataCompression, Display, TEXT("OodleCompressDLL=%s"), *OodleDLL);
+				UE_LOGF(OodleDataCompression, Display, "OodleCompressDLL=%ls", *OodleDLL);
 				
 				// just load from default locations :
 				//  the DLL you want here should be added in RuntimeDependencies.Add in a build.cs
@@ -486,7 +486,7 @@ ICompressionFormat * CreateOodleDataCompressionFormat()
 
 				if ( OodleDLLHandle == nullptr )
 				{
-					UE_LOG(OodleDataCompression, Warning, TEXT("OodleCompressDLL %s requested but could not be loaded"), *OodleDLL);
+					UE_LOGF(OodleDataCompression, Warning, "OodleCompressDLL %ls requested but could not be loaded", *OodleDLL);
 				}
 				else
 				{
@@ -494,7 +494,7 @@ ICompressionFormat * CreateOodleDataCompressionFormat()
 					OodleCompressFuncPtr = FPlatformProcess::GetDllExport( OodleDLLHandle, TEXT("OodleLZ_Compress") );
 					if ( OodleCompressFuncPtr == nullptr )
 					{
-						UE_LOG(OodleDataCompression, Warning, TEXT("OodleCompressDLL %s loaded but no OodleLZ_Compress !?"), *OodleDLL);
+						UE_LOGF(OodleDataCompression, Warning, "OodleCompressDLL %ls loaded but no OodleLZ_Compress !?", *OodleDLL);
 					}
 					OodleSetAllocatorsFuncPtr = FPlatformProcess::GetDllExport( OodleDLLHandle, TEXT("OodlePlugins_SetAllocators") );
 				}

@@ -10,10 +10,12 @@
 #include "UObject/NameTypes.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/SMediaImage.h"
 
 #define UE_API MEDIAPLAYEREDITOR_API
 
 class FMenuBuilder;
+class FUICommandList;
 class SEditableTextBox;
 class SMediaPlayerEditorViewport;
 class UMediaPlayer;
@@ -38,6 +40,8 @@ public:
 
 		/** If the url should be shown. */
 		SLATE_ARGUMENT(bool, bShowUrl)
+		/** Command list for executing keybinds and mouse clicks. */
+		SLATE_ARGUMENT(TSharedPtr<FUICommandList>, Commands)
 
 	SLATE_END_ARGS()
 
@@ -64,10 +68,36 @@ public:
 		UMediaTexture* InMediaTexture, const TSharedRef<ISlateStyle>& InStyle,
 		bool bInIsSoundEnabled);
 
+	UE_API UMediaPlayer* GetMediaPlayer() const;
+
 	/**
 	 * Enables/disables using the mouse to control the viewport.
 	 */
 	UE_API void EnableMouseControl(bool bIsEnabled);
+
+	/**
+	 * Returns the active mask.
+	 */
+	UE_API MediaPlayerEditor::MediaImage::ETextureChannelMask GetChannelMask() const;
+
+	/**
+	 * Returns true if all the given channel mask is enabled.
+	 */
+	bool IsChannelMasked(MediaPlayerEditor::MediaImage::ETextureChannelMask InChannel) const;
+
+	/**
+	 * Sets a channel-based mask for the image.
+	 *
+	 * If only a single channel is displayed, it will show in greyscale.
+	 *
+	 * @param InMask to display.
+	 */
+	UE_API void SetChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InMask);
+
+	/**
+	 * Toggles the given mask in the channel mask.
+	 */
+	void ToggleChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InChannelToToggle);
 
 public:
 
@@ -120,6 +150,12 @@ private:
 	/** Callback for getting the tool tip of the timer text block. */
 	UE_API FText HandleTimerTextBlockToolTipText() const;
 
+	/** Callback for creating the Background sub-menu. */
+	UE_API void HandleBackgroundMenuNewMenu(FMenuBuilder& MenuBuilder);
+
+	/** Callback for creating the timer units sub-menu. */
+	UE_API void HandleTimerUnitMenuNewMenu(FMenuBuilder& MenuBuilder);
+	
 	/** Callback for creating a track sub-menu. */
 	UE_API void HandleTrackMenuNewMenu(FMenuBuilder& MenuBuilder, EMediaPlayerTrack TrackType);
 
@@ -128,6 +164,9 @@ private:
 
 	/** Callback for creating the video capture devices sub-menu. */
 	UE_API void HandleVideoCaptureDevicesMenuNewMenu(FMenuBuilder& MenuBuilder);
+
+	/** Creates controls for the media */
+	UE_API TSharedRef<SWidget> CreatePlayerControls();
 
 private:
 
@@ -151,6 +190,9 @@ private:
 
 	/** The viewport that shows the media. */
 	TSharedPtr<SMediaPlayerEditorViewport> PlayerViewport;
+
+	/** The controls that can be executed by this viewer. */
+	TWeakPtr<FUICommandList> CommandListWeak;
 };
 
 #undef UE_API

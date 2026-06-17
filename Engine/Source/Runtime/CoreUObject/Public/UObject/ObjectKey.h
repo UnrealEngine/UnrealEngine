@@ -150,12 +150,6 @@ public:
 		return WeakPtr.Get(bEvenIfGarbage);
 	}
 
-	UE_DEPRECATED(5.4, "Use ResolveObjectPtrEvenIfGarbage().")
-	UObject* ResolveObjectPtrEvenIfPendingKill() const
-	{
-		return ResolveObjectPtrEvenIfGarbage();
-	}
-
 	/**
 	 * Attempt to access the object from which this key was constructed, even if it is RF_PendingKill or RF_Unreachable
 	 * @return The object used to construct this key, or nullptr if it is no longer valid
@@ -278,6 +272,12 @@ public:
 		return ObjectKey >= Other.ObjectKey;
 	}
 
+	/** @return the object key */
+	UE_REWRITE operator FObjectKey() const
+	{
+		return ObjectKey;
+	}
+
 	//** Hash function */
 	[[nodiscard]] friend uint32 GetTypeHash(const TObjectKey& Key)
 	{
@@ -298,12 +298,6 @@ public:
 	 * @return The object used to construct this key, or nullptr if it is no longer valid
 	 */
 	InElementType* ResolveObjectPtrEvenIfGarbage() const
-	{
-		return static_cast<InElementType*>(ObjectKey.ResolveObjectPtrEvenIfGarbage());
-	}
-
-	UE_DEPRECATED(5.4, "Use ResolveObjectPtrEvenIfGarbage().")
-	InElementType* ResolveObjectPtrEvenIfPendingKill() const
 	{
 		return static_cast<InElementType*>(ObjectKey.ResolveObjectPtrEvenIfGarbage());
 	}

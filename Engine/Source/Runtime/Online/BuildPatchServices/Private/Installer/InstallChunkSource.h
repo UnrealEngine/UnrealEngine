@@ -24,7 +24,7 @@ namespace BuildPatchServices
 	class IConstructorInstallChunkSource : public IConstructorChunkSource
 	{
 	public:
-		virtual ~IConstructorInstallChunkSource() {}
+		virtual ~IConstructorInstallChunkSource() = default;
 
 		// Return the chunks this source can provide.
 		virtual const TSet<FGuid>& GetAvailableChunks() const = 0;
@@ -34,7 +34,7 @@ namespace BuildPatchServices
 
 		// Return the list of chunks for a file so that the constructor can harvest them before the file
 		// is deleted
-		virtual void GetChunksForFile(const FString& FilePath, TSet<FGuid>& OutChunks) const = 0;
+		virtual void GetChunksForFile(const FString& InstallationDirectory, const FString& FilenameInManifest, TSet<FGuid>& OutChunks) const = 0;
 
 		// Call the lambda on each file the chunk needs to load bits from.
 		virtual void EnumerateFilesForChunk(const FGuid& DataId, TUniqueFunction<void(const FString& NormalizedInstallDirectory, const FString& NormalizedFileName)>&& Callback) const = 0;
@@ -51,7 +51,9 @@ namespace BuildPatchServices
 			IFileSystem* FileSystem, 
 			IInstallChunkSourceStat* InstallChunkSourceStat, 
 			const TMultiMap<FString, FBuildPatchAppManifestRef>& InstallationSources,
-			const TSet<FGuid>& ChunksThatWillBeNeeded);
+			const TSet<FGuid>& ChunksThatWillBeNeeded, 
+			bool bAllowLoadingAnyChunk,
+			const TMap<FString, FString>& InPerFileSubdirectories);
 	};
 
 	/**
@@ -91,7 +93,7 @@ namespace BuildPatchServices
 		};
 
 	public:
-		virtual ~IInstallChunkSourceStat() {}
+		virtual ~IInstallChunkSourceStat() = default;
 
 		/**
 		 * Called when a batch of chunks are going to be loaded.

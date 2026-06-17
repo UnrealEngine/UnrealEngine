@@ -22,11 +22,16 @@ struct FActorRecordingSettings;
 
 DECLARE_LOG_CATEGORY_EXTERN(TransformSerialization, Verbose, All);
 
+namespace UE::TakesCore
+{
+class FActorSequenceInformation;
+} // namespace UE::TakesCore
+
 
 class FMovieScene3DTransformTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
 {
 public:
-	virtual ~FMovieScene3DTransformTrackRecorderFactory() {}
+	virtual ~FMovieScene3DTransformTrackRecorderFactory() = default;
 
 	UE_API virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
 	UE_API virtual UMovieSceneTrackRecorder* CreateTrackRecorderForObject() const override;
@@ -177,7 +182,7 @@ struct FBufferedTransformKeys
 			else
 			{
 				//shouldn't ever happen.
-				UE_LOG(LogTakesCore, Log, TEXT("Error When Collapsing Animation and Transform"));
+				UE_LOGF(LogTakesCore, Log, "Error When Collapsing Animation and Transform");
 
 			}
 		}
@@ -335,6 +340,15 @@ private:
 
 	/**Serializer */
 	FTransformSerializer TransformSerializer;
+
+	/** Active attach parent. Can be nullptr */
+	TWeakObjectPtr<USceneComponent> ActiveAttachParent;
+
+	/** Cached sequence information about the attach parent. */
+	TSharedPtr<class UE::TakesCore::FActorSequenceInformation> AttachParentSequenceInformation;
+
+	/** An array of UMovieSceneSections that may need removal one finalize. Weak pointers as they may expire earlier. */
+	TArray<TWeakObjectPtr<UMovieSceneSection>> SectionsToRemoveOnFinalize;
 };
 
 #undef UE_API

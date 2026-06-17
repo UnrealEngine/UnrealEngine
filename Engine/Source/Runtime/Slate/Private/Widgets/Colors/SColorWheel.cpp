@@ -2,6 +2,7 @@
 
 #include "Widgets/Colors/SColorWheel.h"
 #include "Rendering/DrawElements.h"
+#include "Application/SlateApplicationBase.h"
 
 SColorWheel::SColorWheel()
 	: SelectedColor(*this, FLinearColor(ForceInit))
@@ -22,6 +23,8 @@ void SColorWheel::Construct(const FArguments& InArgs)
 	OnMouseCaptureBegin = InArgs._OnMouseCaptureBegin;
 	OnMouseCaptureEnd = InArgs._OnMouseCaptureEnd;
 	OnValueChanged = InArgs._OnValueChanged;
+	bPreventThrottling = InArgs._PreventThrottling;
+	bProcessMouseMoveImmediate = InArgs._ProcessMouseMoveImmediate;
 
 	CtrlMultiplier = InArgs._CtrlMultiplier;
 }
@@ -47,6 +50,7 @@ FReply SColorWheel::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointe
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		OnMouseCaptureBegin.ExecuteIfBound();
+		bHighPrecision = MouseEvent.IsControlDown();
 
 		if (!ProcessMouseAction(MyGeometry, MouseEvent, false))
 		{
@@ -54,7 +58,19 @@ FReply SColorWheel::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointe
 			return FReply::Unhandled();
 		}
 
-		return FReply::Handled().CaptureMouse(SharedThis(this)).UseHighPrecisionMouseMovement(SharedThis(this)).SetUserFocus(SharedThis(this), EFocusCause::Mouse);
+		FReply ReturnReply = FReply::Handled().CaptureMouse(SharedThis(this)).SetUserFocus(SharedThis(this), EFocusCause::Mouse);
+
+		if (bHighPrecision)
+		{
+			ReturnReply = ReturnReply.UseHighPrecisionMouseMovement(SharedThis(this));
+		}
+
+		if (bPreventThrottling)
+		{
+			ReturnReply.PreventThrottling();
+		}
+
+		return ReturnReply;
 	}
 
 	return FReply::Unhandled();
@@ -66,6 +82,7 @@ FReply SColorWheel::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerE
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && HasMouseCapture())
 	{
 		bDragging = false;
+		bHighPrecision = false;
 
 		OnMouseCaptureEnd.ExecuteIfBound();
 
@@ -93,11 +110,34 @@ FReply SColorWheel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 		LastWheelPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 	}
 
-	ProcessMouseAction(MyGeometry, MouseEvent, true);
+	if (bProcessMouseMoveImmediate)
+	{
+		ProcessMouseAction(MyGeometry, MouseEvent, true);
+	}
+	else
+	{
+		LastGeometry = MyGeometry;
+		LastMouseEvent = MouseEvent;
+	}
+
+	bHighPrecision = MouseEvent.IsControlDown();
+	if (bHighPrecision && !FSlateApplicationBase::Get().GetPlatformApplication()->IsUsingHighPrecisionMouseMode())
+	{
+		return FReply::Handled().UseHighPrecisionMouseMovement(SharedThis(this));
+	}
 
 	return FReply::Handled();
 }
 
+void SColorWheel::OnFinishedPointerInput()
+{
+	if (bDragging && !LastMouseEvent.GetCursorDelta().IsNearlyZero() && !bProcessMouseMoveImmediate)
+	{
+		ProcessMouseAction(LastGeometry, LastMouseEvent, true);
+		LastGeometry = FGeometry();
+		LastMouseEvent = FPointerEvent();
+	}
+}
 
 int32 SColorWheel::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
@@ -154,11 +194,13 @@ UE::Slate::FDeprecateVector2DResult SColorWheel::CalcRelativePositionFromCenter(
 bool SColorWheel::ProcessMouseAction(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, bool bProcessWhenOutsideColorWheel)
 {
 	FVector2f LocalMouseCoordinate;
+
 	if (bDragging)
 	{
 		constexpr float WheelSensitivity = 0.35f;
 		FVector2f Delta = MouseEvent.GetCursorDelta() * WheelSensitivity;
-		if (MouseEvent.IsControlDown())
+
+		if (bHighPrecision)
 		{
 			Delta *= CtrlMultiplier.Get();
 		}

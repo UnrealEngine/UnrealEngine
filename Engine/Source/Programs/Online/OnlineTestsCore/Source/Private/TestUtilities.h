@@ -2,6 +2,8 @@
 #pragma once
 
 #include "TestHarness.h"
+#include "Containers/UnrealString.h"
+#include "Misc/Guid.h"
 
 class FTestUtilities
 {

@@ -4,6 +4,7 @@ import { DEFAULT_BOT_SETTINGS, EdgeProperties, FunctionalTest, getRootDataClient
 import * as bent from 'bent'
 import { Perforce } from './test-perforce'
 import { GenericTargetTest } from './GenericTargetTest'
+import { Approval, ApprovalNonBlocking } from './tests/approval'
 import { BlockAssets } from './tests/block-assets'
 import { BlockIgnore } from './tests/block-ignore'
 import { BranchspecTest } from './tests/branchspec'
@@ -43,6 +44,8 @@ import { StompWithAdd } from './tests/stomp-with-add'
 import { StompWithBranch } from './tests/stomp-with-branch'
 import { StompWithDelete } from './tests/stomp-with-delete'
 import { SyntaxErrorOnUnknownBranch } from './tests/syntax-error-on-unknown-branch'
+import { SyntaxErrDeferDefaultBot, SyntaxErrDeferNonDefaultBot } from './tests/syntax-error-deferred-multibot'
+import { ManualEdgeMerges } from './tests/manual-edge-merges'
 import { TestChain } from './tests/test-chain'
 import { TestEdgeBlockAssetsReconsider } from './tests/test-edge-block-assets-reconsider'
 import { TestEdgeGate } from './tests/test-edge-gate'
@@ -230,7 +233,14 @@ async function go() {
 
 		new ExcludeDescriptionsPerEdge(p4),
 		new SkipIfUnchanged(p4),
-		new TestEdgeBlockAssetsReconsider(p4)
+		new TestEdgeBlockAssetsReconsider(p4),
+		new Approval(p4),
+		new ApprovalNonBlocking(p4),  //55
+
+		new SyntaxErrDeferDefaultBot(p4),
+		new SyntaxErrDeferNonDefaultBot(p4),
+		new ManualEdgeMerges(p4)
+
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

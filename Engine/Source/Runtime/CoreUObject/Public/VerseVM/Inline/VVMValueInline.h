@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMIntInline.h"
 #include "VerseVM/VVMEnumerator.h"
@@ -23,6 +24,7 @@ V_FORCEINLINE VValue VRestValue::Get(FAllocationContext Context)
 {
 	if (UNLIKELY(Value.Get().IsRoot()))
 	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		return GetSlow(Context);
 	}
 	return Value.Get().Follow();
@@ -193,7 +195,7 @@ inline uint32 GetTypeHash(const VPlaceholder& Placeholder)
 
 inline uint32 GetTypeHash(VRestValue RestValue)
 {
-	return GetTypeHash(RestValue.Value.Get());
+	return GetTypeHash(RestValue.Value.Follow());
 }
 
 inline VValue VValue::Melt(FAllocationContext Context, VValue Value)
@@ -205,7 +207,7 @@ inline VValue VValue::Melt(FAllocationContext Context, VValue Value)
 	return Value;
 }
 
-inline FOpResult VValue::Freeze(FAllocationContext Context, VValue Value, VTask* Task, FOp* AwaitPC)
+inline FOpResult VValue::Freeze(FAllocationContext Context, VValue Value, VTask* Task)
 {
 	if (Value.IsPlaceholder())
 	{
@@ -213,7 +215,7 @@ inline FOpResult VValue::Freeze(FAllocationContext Context, VValue Value, VTask*
 	}
 	else if (Value.IsCell() && Value.AsCell().IsDeeplyMutable())
 	{
-		return Value.AsCell().Freeze(Context, Task, AwaitPC);
+		return Value.AsCell().Freeze(Context, Task);
 	}
 	V_RETURN(Value);
 }

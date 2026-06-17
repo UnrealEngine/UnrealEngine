@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Ticker/AvaSceneStateSpawnerTickerTask.h"
+#include "AvaSceneStateSchema.h"
 #include "Framework/Ticker/AvaTickerComponent.h"
 #include "GameFramework/Actor.h"
 

@@ -258,11 +258,13 @@ protected:
 	TObjectPtr<UTextureRenderTarget2D> PlaceholderRenderTargetTmp;
 
 	/** Profile name owning this channel. */
+	UPROPERTY(Transient)
 	FName ProfileName;
 
 	/** Broadcast object owning this channel. */
+	UPROPERTY(Transient)
 	TWeakObjectPtr<UAvaBroadcast> ParentBroadcastWeak;
-	
+
 	/**
 	 * Last Active Playable group associated with the current render target.
 	 * In the current design, there can be only one playable group associated

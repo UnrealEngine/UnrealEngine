@@ -102,7 +102,7 @@ private:
 	TArray<FString> AggregatePins;
 
 	// sets the default values from the new struct.
-	UE_API void SetDefaultValues(const FRigVMStruct* InNewStructMemory);
+	UE_API void SetDefaultValues(const void* InNewStructMemory);
 
 	friend class URigVMController;
 };

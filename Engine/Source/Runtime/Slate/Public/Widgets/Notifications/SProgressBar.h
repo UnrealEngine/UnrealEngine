@@ -57,10 +57,17 @@ namespace EProgressBarFillStyle
 	};
 }
 
+
+template <>
+struct TWidgetTypeTraits<class SProgressBar>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A progress bar widget.*/
 class SProgressBar : public SLeafWidget
 {
-
+	SLATE_DECLARE_WIDGET_API(SProgressBar, SLeafWidget, SLATE_API)
 public:
 	SLATE_BEGIN_ARGS(SProgressBar)
 		: _Style( &FAppStyle::Get().GetWidgetStyle<FProgressBarStyle>("ProgressBar") )
@@ -105,9 +112,12 @@ public:
 		SLATE_ARGUMENT(const FSlateBrush*, MarqueeImage)
 
 		/** Rate at which this widget is ticked when sleeping in seconds */
-		SLATE_ARGUMENT(float, RefreshRate)
+		SLATE_ARGUMENT_DEPRECATED(float, RefreshRate, 5.8, "RefreshRate will be ignored as the ProgressBar does not need to tick when sleeping anymore.")
 
 	SLATE_END_ARGS()
+
+	SLATE_API SProgressBar();
+	SLATE_API ~SProgressBar();
 
 	/**
 	 * Construct the widget
@@ -118,7 +128,6 @@ public:
 
 	SLATE_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
 	SLATE_API virtual FVector2D ComputeDesiredSize(float) const override;
-	SLATE_API virtual bool ComputeVolatility() const override;
 
 	/** See attribute Percent */
 	SLATE_API void SetPercent(TAttribute< TOptional<float> > InPercent);
@@ -149,9 +158,6 @@ public:
 	
 private:
 
-	/** Controls the speed at which the widget is ticked when in slate sleep mode */
-	void SetActiveTimerTickRate(float TickRate);
-
 	void UpdateMarqueeActiveTimer();
 
 	/** Widgets active tick */
@@ -170,7 +176,7 @@ private:
 	const FProgressBarStyle* Style;
 
 	/** The text displayed over the progress bar */
-	TAttribute< TOptional<float> > Percent;
+	TSlateAttribute< TOptional<float> > Percent;
 
 	EProgressBarFillType::Type BarFillType;
 
@@ -186,10 +192,10 @@ private:
 	const FSlateBrush* MarqueeImage;
 
 	/** Fill Color and Opacity */
-	TAttribute<FSlateColor> FillColorAndOpacity;
+	TSlateAttribute<FSlateColor> FillColorAndOpacity;
 
 	/** Border Padding */
-	TAttribute<FVector2D> BorderPadding;
+	TSlateAttribute<FVector2D> BorderPadding;
 
 	/** Value to drive progress bar animation */
 	float MarqueeOffset;
@@ -197,10 +203,6 @@ private:
 	/** Reference to the widgets current active timer */
 	TWeakPtr<FActiveTimerHandle> ActiveTimerHandle;
 
-	/** Rate at which the widget is currently ticked when slate sleep mode is active */
-	float CurrentTickRate;
-
-	/** The slowest that this widget can tick when in slate sleep mode */
-	float MinimumTickRate;
+	bool bNeedsMarqueeTimerUpdate;
 };
 

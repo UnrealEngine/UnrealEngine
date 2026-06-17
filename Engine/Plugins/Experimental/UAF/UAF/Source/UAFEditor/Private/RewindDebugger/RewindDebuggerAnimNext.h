@@ -1,21 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "RewindDebugger/AnimNextTrace.h"
+#include "RewindDebugger/UAFTrace.h"
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 #include "CoreMinimal.h"
 #include "IRewindDebugger.h"
 #include "IRewindDebuggerExtension.h"
 
 // Rewind debugger extension for Chooser support
 
-class FRewindDebuggerAnimNext : public IRewindDebuggerExtension
+class FRewindDebuggerUAF : public IRewindDebuggerExtension
 {
 public:
-	FRewindDebuggerAnimNext();
-	virtual ~FRewindDebuggerAnimNext() {};
+	FRewindDebuggerUAF();
+	virtual ~FRewindDebuggerUAF() {};
 
 	virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger) override;
 };
-#endif //ANIMNEXT_TRACE_ENABLED
+#endif //UAF_TRACE_ENABLED

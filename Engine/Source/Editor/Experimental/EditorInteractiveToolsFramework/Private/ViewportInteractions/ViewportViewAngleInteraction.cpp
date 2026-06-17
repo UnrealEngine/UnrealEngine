@@ -2,37 +2,42 @@
 
 #include "ViewportInteractions/ViewportViewAngleInteraction.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
-#include "BaseBehaviors/SingleClickOrDragBehavior.h"
 #include "EditorViewportClient.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "ViewportClientNavigationHelper.h"
+#include "Framework/Application/SlateApplication.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 UViewportViewAngleInteraction::UViewportViewAngleInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::CameraDrag;
-
-	InteractionName = TEXT("View Angle");
-
-	SetClickOrDragPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_AFTER_GIZMOS_PRIORITY);
+	InteractionName = UE::Editor::ViewportInteractions::PerspectiveViewAngle;
+	Groups = {
+		UE::Editor::ViewportInteractions::CameraDrag,
+		UE::Editor::ViewportInteractions::CameraFly
+	};
+	
+	ViewportClickDragBehavior->SetBindings({
+		EKeys::RightMouseButton
+	});
 }
 
-FInputRayHit UViewportViewAngleInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
+bool UViewportViewAngleInteraction::CanBeActivated() const
 {
-	bool bSuccess = CanBeActivated();
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+	// TODO: Trackpad view angle adjustment is still driven by `FEditorViewportClient::InputGesture()`
+	// Trackpad right click & drag is intended to be a pan and is handled by `UViewportTrackpadPanInteraction`
+	if (Super::CanBeActivated() && !FSlateApplication::Get().IsUsingTrackpad())
 	{
-		bSuccess &= EditorViewportClient->IsPerspective();
+		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+		{
+			return EditorViewportClient->IsPerspective() && !EditorViewportClient->IsCameraLocked();
+		}
 	}
-
-	return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
+	return false;
 }
 
-void UViewportViewAngleInteraction::OnClickPress(const FInputDeviceRay& PressPos)
+void UViewportViewAngleInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("VIEW ANGLE 1"));
-
-	UViewportDragInteraction::OnClickPress(PressPos);
+	UViewportDragInteraction::OnDragStart(InDragStartPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
@@ -40,11 +45,9 @@ void UViewportViewAngleInteraction::OnClickPress(const FInputDeviceRay& PressPos
 	}
 }
 
-void UViewportViewAngleInteraction::OnClickRelease(const FInputDeviceRay& ReleasePos)
+void UViewportViewAngleInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("VIEW ANGLE 0"));
-
-	UViewportDragInteraction::OnClickRelease(ReleasePos);
+	UViewportDragInteraction::OnDragEnd(InDragEndPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
@@ -73,14 +76,4 @@ void UViewportViewAngleInteraction::OnDragDelta(float InMouseDeltaX, float InMou
 		FRotator& ViewportRotationDelta = EditorViewportClient->GetViewportNavigationHelper()->RotationDelta;
 		ViewportRotationDelta += RotDelta;
 	}
-}
-
-FDeviceButtonState UViewportViewAngleInteraction::GetActiveMouseButtonState(const FInputDeviceState& Input)
-{
-	return Input.Mouse.Right;
-}
-
-void UViewportViewAngleInteraction::OnUpdateModifierState(int ModifierID, bool bIsOn)
-{
-	Super::OnUpdateModifierState(ModifierID, bIsOn);
 }

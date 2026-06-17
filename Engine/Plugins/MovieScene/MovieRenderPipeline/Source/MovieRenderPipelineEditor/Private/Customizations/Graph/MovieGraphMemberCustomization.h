@@ -138,31 +138,6 @@ protected:
 			const UMovieGraphInterfaceBase* InterfaceBase = Cast<UMovieGraphInterfaceBase>(CustomizedObject);
 			TWeakObjectPtr WeakInterfaceBase(InterfaceBase);
 			
-			// Enable/disable the value property for inputs/outputs based on whether it is specified as a branch or not
-			if (InterfaceBase)
-			{
-				const TSharedRef<IPropertyHandle> ValueProperty = DetailBuilder.GetProperty("Value", UMovieGraphValueContainer::StaticClass());
-				if (ValueProperty->IsValidHandle())
-				{
-					const TAttribute<bool> IsEnabledAttribute = TAttribute<bool>::CreateLambda([WeakInterfaceBase]()
-					{
-						return WeakInterfaceBase.IsValid() ? !WeakInterfaceBase->bIsBranch : false;
-					});
-					
-					DetailBuilder.EditDefaultProperty(ValueProperty)->IsEnabled(IsEnabledAttribute);
-				}
-			}
-
-			// Enable/disable the value property for variables based on the editable state
-			if (const UMovieGraphVariable* Variable = Cast<UMovieGraphVariable>(CustomizedObject))
-			{
-				const TSharedRef<IPropertyHandle> ValueProperty = DetailBuilder.GetProperty("Value", UMovieGraphValueContainer::StaticClass());
-				if (ValueProperty->IsValidHandle())
-				{
-					DetailBuilder.EditDefaultProperty(ValueProperty)->IsEnabled(Variable->IsEditable());
-				}
-			}
-
 			UMovieGraphMember* MemberObject = Cast<UMovieGraphMember>(CustomizedObject);
 			if (!MemberObject)
 			{
@@ -253,25 +228,60 @@ protected:
 			]
 			.ValueContent()
 			[
-				SNew(SPinTypeSelector, FGetPinTypeTree::CreateLambda(GetFilteredVariableTypeTree))
-				.TargetPinType_Lambda([WeakMemberObject]()
-				{
-					// The SPinTypeSelector popup might outlive this details view, so the member could be invalid
-					if (!WeakMemberObject.IsValid())
+				SNew(SBox)
+				.Padding(FMargin(6.f, 0.f))
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SPinTypeSelector, FGetPinTypeTree::CreateLambda(GetFilteredVariableTypeTree))
+					.TargetPinType_Lambda([WeakMemberObject]()
 					{
-						return FEdGraphPinType();
+						// The SPinTypeSelector popup might outlive this details view, so the member could be invalid
+						if (!WeakMemberObject.IsValid())
+						{
+							return FEdGraphPinType();
+						}
+
+						constexpr bool bIsBranch = false;
+						constexpr bool bIsWildcard = false;
+						return UMoviePipelineEdGraphNodeBase::GetPinType(WeakMemberObject->GetValueType(), bIsBranch, bIsWildcard, WeakMemberObject->GetValueTypeObject());
+					})
+					.OnPinTypeChanged_Lambda(PinInfoChanged, WeakMemberObject)
+					.Schema(GetDefault<UPropertyBagSchema>())
+					.bAllowArrays(false)
+					.TypeTreeFilter(ETypeTreeFilter::None)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+				]
+			];
+
+			// Display the property bag Value property. Needs to be added manually so it doesn't display in a multi-nested hierarchy.
+			const TSharedRef<IPropertyHandle> ValueProperty = DetailBuilder.GetProperty("MultiValueContainer", UMovieGraphValueContainer::StaticClass());
+			if (ValueProperty->IsValidHandle())
+			{
+				// Get the underlying "Values" property
+				const TSharedPtr<IPropertyHandle> ValuesProperty = ValueProperty->GetChildHandle("Values");
+				if (ValuesProperty.IsValid() && ValuesProperty->IsValidHandle())
+				{
+					DetailBuilder.HideProperty(ValueProperty);
+					IDetailPropertyRow& ValuePropertyRow = DetailBuilder.EditCategory("Value").AddProperty(ValuesProperty);
+
+					// Enable/disable the value property for inputs/outputs based on whether it is specified as a branch or not
+					if (InterfaceBase)
+					{
+						ValuePropertyRow.IsEnabled(
+							TAttribute<bool>::CreateLambda([WeakInterfaceBase]()
+							{
+								return WeakInterfaceBase.IsValid() ? !WeakInterfaceBase->bIsBranch : false;
+							}));
 					}
 
-					constexpr bool bIsBranch = false;
-					constexpr bool bIsWildcard = false;
-					return UMoviePipelineEdGraphNodeBase::GetPinType(WeakMemberObject->GetValueType(), bIsBranch, bIsWildcard, WeakMemberObject->GetValueTypeObject());
-				})
-				.OnPinTypeChanged_Lambda(PinInfoChanged, WeakMemberObject)
-				.Schema(GetDefault<UPropertyBagSchema>())
-				.bAllowArrays(false)
-				.TypeTreeFilter(ETypeTreeFilter::None)
-				.Font(IDetailLayoutBuilder::GetDetailFont())
-			];
+					// Enable/disable the value property for variables based on the editable state
+					if (const UMovieGraphVariable* Variable = Cast<UMovieGraphVariable>(CustomizedObject))
+					{
+						ValuePropertyRow.IsEnabled(Variable->IsEditable());
+					}
+				}
+			}
 		}
 	}
 	//~ End IDetailCustomization interface

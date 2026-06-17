@@ -163,15 +163,15 @@ public:
 	/** Get the current read position from the start of the stream */
 	CORE_API int32 GetPosition() const;
 
-	const CharType* GetStart() const
+	FORCEINLINE const CharType* GetStart() const
 	{
 		return Start;
 	}
-	const CharType* GetRead() const
+	FORCEINLINE const CharType* GetRead() const
 	{
 		return ReadPos;
 	}
-	const CharType* GetEnd() const
+	FORCEINLINE const CharType* GetEnd() const
 	{
 		return End;
 	}
@@ -636,9 +636,5 @@ extern template class TExpressionTokenConsumer<WIDECHAR>;
 extern template class TTokenDefinitions<ANSICHAR>;
 extern template class TTokenDefinitions<WIDECHAR>;
 extern template class TTokenDefinitions<UTF8CHAR>;
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Templates/PointerIsConvertibleFromTo.h"
-#endif
 
 #include "Misc/ExpressionParserTypes.inl" // IWYU pragma: export

@@ -2,12 +2,13 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
+#include "Concepts/UObject.h"
 #include "Misc/TVariant.h"
 #include "Templates/Requires.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
-#include "UnrealTypeTraits.h"
 #include "UnrealTemplate.h"
 
 #include <type_traits>
@@ -73,15 +74,12 @@ namespace UE::Core::Private
 		{
 		}
 
-		template <
-			typename DerivedType
-			UE_REQUIRES(std::is_convertible_v<DerivedType*, BaseType*> && (std::is_base_of_v<UObject, DerivedType> || IsDerivedFromSharedFromThis<DerivedType>()))
-		>
+		/** Constructs from a raw pointer, either UObject or shareable-from-this. */
+		template<CPointerConvertibleTo<BaseType> DerivedType>
+		requires (CUObject<DerivedType> || IsDerivedFromSharedFromThis<DerivedType>())
 		constexpr TPtrVariantBase(DerivedType* InDerived)
-		{   
-			// TODO:	Look for a way to move this "smart pointer selection" logic outside of the constructor; then we can remove "TVariant" as a dependency
-			//			The problem is that "DerivedType" is defined in the constructor; We don't want TWeakPtrVariant or TStrongPtrVariant to have "DerivedType" as part of their template args
-			if constexpr (std::is_base_of_v<UObject, DerivedType>)
+		{
+			if constexpr (CUObject<DerivedType>)
 			{
 				PtrVariant.template Emplace<FObjectPtrWrapper>(Cast<const UObject>(InDerived), Cast<BaseType>(InDerived));
 			}
@@ -96,6 +94,11 @@ namespace UE::Core::Private
 					PtrVariant.template Emplace<SharedType>(StaticCastSharedRef<BaseType>(StaticCastSharedRef<DerivedType>(InDerived->AsShared())).ToWeakPtr());
 				}
 			}
+		}
+
+		UE_REWRITE constexpr TPtrVariantBase(SharedType&& InSharedPtr)
+			: PtrVariant(TInPlaceType<SharedType>(), MoveTemp(InSharedPtr))
+		{
 		}
 
 		TPtrVariantBase& operator=(TYPE_OF_NULLPTR)
@@ -136,6 +139,12 @@ namespace UE::Core::Private
 				}, PtrVariant);
 		}
 
+		/** Returns true if this variant holds a UObject pointer (as opposed to a TSharedPtr). */
+		bool IsUObject() const
+		{
+			return PtrVariant.template IsType<FObjectPtrWrapper>();
+		}
+
 	private:
 		template <typename LhsType, bool bLhsStrength, typename RhsType, bool bRhsStrength
 			UE_REQUIRES_FRIEND(UE_REQUIRES_EXPR((LhsType*)nullptr == (RhsType*)nullptr))
@@ -152,7 +161,6 @@ namespace UE::Core::Private
 		>
 		friend bool operator==(const TPtrVariantBase<LhsType, bLhsStrength>& Lhs, RhsType* Rhs);
 
-	private:
 		const BaseType* GetRawPtrValue_Internal() const
 		{
 			return ::Visit([this](auto& StoredValue)
@@ -176,7 +184,6 @@ namespace UE::Core::Private
 					}, PtrVariant);
 		}
 
-	private:
 		TVariant<SharedType, FObjectPtrWrapper> PtrVariant;
 	};
 
@@ -229,6 +236,24 @@ struct TStrongPtrVariant : public UE::Core::Private::TPtrVariantBase<BaseType, t
 	using Super = UE::Core::Private::TPtrVariantBase<BaseType, true>;
 	using Super::Super;
 
+	template<UE::CPointerConvertibleTo<BaseType> DerivedType>
+	UE_REWRITE constexpr TStrongPtrVariant(TSharedPtr<DerivedType>&& SharedPtr)
+		: Super(MoveTemp(SharedPtr))
+	{
+	}
+
+	template<UE::CPointerConvertibleTo<BaseType> DerivedType>
+	UE_REWRITE constexpr TStrongPtrVariant(const TSharedPtr<DerivedType>& SharedPtr)
+		: Super(CopyTemp(SharedPtr))
+	{
+	}
+
+	template<UE::CPointerConvertibleTo<BaseType> DerivedType>
+	UE_REWRITE constexpr TStrongPtrVariant(const TSharedRef<DerivedType>& SharedPtr)
+		: Super(SharedPtr.ToSharedPtr())
+	{
+	}
+
 	BaseType* Get() const
 	{
 		return ::Visit([](const auto& StoredValue)
@@ -243,6 +268,11 @@ struct TStrongPtrVariant : public UE::Core::Private::TPtrVariantBase<BaseType, t
 					return StoredValue.CastedPtr;
 				}
 			}, Super::PtrVariant);
+	}
+
+	UE_REWRITE BaseType& operator*() const
+	{
+		return *Get();
 	}
 
 	TWeakPtrVariant<BaseType> ToWeakVariant() const
@@ -278,6 +308,18 @@ struct TWeakPtrVariant : public UE::Core::Private::TPtrVariantBase<BaseType, fal
 {
 	using Super = UE::Core::Private::TPtrVariantBase<BaseType, false>;
 	using Super::Super;
+
+	template<UE::CPointerConvertibleTo<BaseType> DerivedType>
+	UE_REWRITE constexpr TWeakPtrVariant(TWeakPtr<DerivedType>&& SharedPtr)
+		: Super(MoveTemp(SharedPtr))
+	{
+	}
+
+	template<UE::CPointerConvertibleTo<BaseType> DerivedType>
+	UE_REWRITE constexpr TWeakPtrVariant(const TWeakPtr<DerivedType>& SharedPtr)
+		: Super(CopyTemp(SharedPtr))
+	{
+	}
 
 	TStrongPtrVariant<BaseType> Pin() const
 	{

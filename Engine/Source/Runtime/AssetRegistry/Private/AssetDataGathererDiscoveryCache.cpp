@@ -94,8 +94,8 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 	{
 		const TCHAR* MissingOperation = (!bReadEnabled && WriteEnabled == EFeatureEnabled::Never) ? TEXT("read or written") :
 			(!bReadEnabled ? TEXT("read") : TEXT("written"));
-		UE_LOG(LogAssetRegistry, Display,
-			TEXT("PlatformFileJournal is not available on volume '%s' of project directory '%s', so AssetDiscovery cache will not be %s. Unavailability reason:\n\t%s"),
+		UE_LOGF(LogAssetRegistry, Display,
+			"PlatformFileJournal is not available on volume '%ls' of project directory '%ls', so AssetDiscovery cache will not be %ls. Unavailability reason:\n\t%ls",
 			*TestVolumeName, *FPaths::ConvertRelativePathToFull(ProjectDir), MissingOperation, *TestError);
 
 		UE::Telemetry::AssetRegistry::FFileJournalErrorTelemetry Telemetry;
@@ -120,6 +120,7 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 		return;
 	}
 
+	bool bReportCacheErrorDiagnostics = false;
 	for (TPair<FString, FCachedVolumeInfo>& VolumePair : CachedVolumes)
 	{
 		FString& VolumeName = VolumePair.Key;
@@ -133,9 +134,19 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 			FCachedDirScanDir& DirData = DirIter->Value;
 			// If not valid, we cannot remove the DirData yet because we will need it to get the list of
 			// its child directories that exist in the tree, at the point when we rescan it
-			if (DirData.bCacheValid && DirData.JournalHandle != FileJournalFileHandleInvalid)
+			if (DirData.bCacheValid)
 			{
-				KnownDirectories.Add(DirData.JournalHandle, DirName);
+				if (DirData.JournalHandle != FileJournalFileHandleInvalid)
+				{
+					KnownDirectories.Add(DirData.JournalHandle, DirName);
+				}
+				else
+				{
+					// We have serialized DirData that doesn't have a valid handle and thus we can't check
+					// if the directory has been modified. Mark it as invalid so it can be rescanned (same 
+					// effect as appending to ModifiedDirectories but avoids the overhead)
+					DirData.bCacheValid = false;
+				}
 			}
 		}
 
@@ -143,8 +154,8 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 		bool bReadModifiedSucceeded = false;
 		if (!VolumeInfo.bJournalAvailable)
 		{
-			UE_LOG(LogAssetRegistry, Warning,
-				TEXT("PlatformFileJournal is not available on volume '%s'. AssetRegistry discovery of files on this volume will be uncached. Unavailability reason:\n\t%s"),
+			UE_LOGF(LogAssetRegistry, Warning,
+				"PlatformFileJournal is not available on volume '%ls'. AssetRegistry discovery of files on this volume will be uncached. Unavailability reason:\n\t%ls",
 				*VolumeName, *VolumeInfo.LastError);
 
 			UE::Telemetry::AssetRegistry::FFileJournalErrorTelemetry MissingJournalTelemetry;
@@ -164,9 +175,8 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 				break;
 			case EFileJournalResult::JournalWrapped:
 			{
-				UE_LOG(LogAssetRegistry, Display,
-					TEXT("PlatformFileJournal journal has wrapped for volume '%s'. AssetRegistry discovery of files on this volume will be uncached. Notes on wrapping:")
-					TEXT("\r\n%s"),
+				UE_LOGF(LogAssetRegistry, Display,
+					"PlatformFileJournal journal has wrapped for volume '%ls'. AssetRegistry discovery of files on this volume will be uncached. Notes on wrapping:" "\r\n%ls",
 					*VolumeName, *VolumeInfo.LastError);
 
 				UE::Telemetry::AssetRegistry::FFileJournalWrappedTelemetry WrappedJournalTelemetry;
@@ -177,10 +187,10 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 			}
 			default:
 			{
-				UE_LOG(LogAssetRegistry, Warning,
-					TEXT("PlatformFileJournal is not available for volume '%s'. AssetRegistry discovery of files on this volume will be uncached. Unavailability reason:")
-					TEXT("\n\t%s"),
+				UE_LOGF(LogAssetRegistry, Warning,
+					"PlatformFileJournal is not available for volume '%ls'. AssetRegistry discovery of files on this volume will be uncached. Unavailability reason:" "\n\t%ls",
 					*VolumeName, *VolumeInfo.LastError);
+				bReportCacheErrorDiagnostics = true;
 
 				UE::Telemetry::AssetRegistry::FFileJournalErrorTelemetry MissingJournalTelemetry;
 				MissingJournalTelemetry.Directory = VolumeName;
@@ -196,19 +206,6 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 			VolumeInfo.JournalId = VolumeInfo.JournalIdOnDisk;
 			VolumeInfo.NextJournalEntryToScan = VolumeInfo.NextJournalEntryOnDisk;
 			VolumeInfo.Dirs.Empty();
-
-#if WITH_EDITOR
-			// Rename the discovery cache so it may remain on disk for inspection
-			FString CachePath = GetCacheFileName();
-			FStringView CacheDir, CacheFileName, CacheExtension;
-			FPathViews::Split(CachePath, CacheDir, CacheFileName, CacheExtension);
-			FString NewCacheFileName = FString::Printf(TEXT("%.*s-%s.%.*s"), CacheFileName.Len(), CacheFileName.GetData(), *FDateTime::Now().ToString(), CacheExtension.Len(), CacheExtension.GetData());
-			FString NewCachePath = FPaths::Combine(CacheDir, NewCacheFileName);
-			if (!IFileManager::Get().Move(*NewCachePath, *CachePath, true /*Replace*/, true /*EvenIfReadOnly*/))
-			{
-				UE_LOG(LogAssetRegistry, Warning, TEXT("Failed creating a copy of %s at %s"), *CachePath, *NewCachePath);
-			}
-#endif
 		}
 		else
 		{
@@ -230,6 +227,23 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 				}
 			}
 		}
+	}
+
+	if (bReportCacheErrorDiagnostics)
+	{
+#if WITH_EDITOR
+		// Rename the discovery cache so it may remain on disk for inspection
+		FString CachePath = GetCacheFileName();
+		FStringView CacheDir, CacheFileName, CacheExtension;
+		FPathViews::Split(CachePath, CacheDir, CacheFileName, CacheExtension);
+		FString NewCacheFileName = FString::Printf(TEXT("%.*s-%s.%.*s"), CacheFileName.Len(), CacheFileName.GetData(), *FDateTime::Now().ToString(), CacheExtension.Len(), CacheExtension.GetData());
+		FString NewCachePath = FPaths::Combine(CacheDir, NewCacheFileName);
+		UE_LOGF(LogAssetRegistry, Warning, "Saving a copy of %ls to %ls for debug diagnostics.", *CachePath, *NewCachePath);
+		if (!IFileManager::Get().Move(*NewCachePath, *CachePath, true /*Replace*/, true /*EvenIfReadOnly*/))
+		{
+			UE_LOGF(LogAssetRegistry, Warning, "Failed creating a copy of %ls at %ls", *CachePath, *NewCachePath);
+		}
+#endif
 	}
 }
 
@@ -255,7 +269,7 @@ void FAssetDataDiscoveryCache::SaveCache()
 	TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*Filename));
 	if (!Ar)
 	{
-		UE_LOG(LogAssetRegistry, Warning, TEXT("Could not write to DiscoveryCacheFile %s."), *Filename);
+		UE_LOGF(LogAssetRegistry, Warning, "Could not write to DiscoveryCacheFile %ls.", *Filename);
 		return;
 	}
 	Compressed.Save(*Ar);
@@ -308,20 +322,20 @@ bool FAssetDataDiscoveryCache::TryReadCacheFile()
 	{
 		if (bCacheVersionMismatch)
 		{
-			UE_LOG(LogAssetRegistry, Display,
-				TEXT("Version mismatch for AssetDiscovery cache %s. AssetRegistry discovery of files will be uncached."),
+			UE_LOGF(LogAssetRegistry, Display,
+				"Version mismatch for AssetDiscovery cache %ls. AssetRegistry discovery of files will be uncached.",
 				*Filename);
 		}
 		else if (bCacheCorrupt)
 		{
-			UE_LOG(LogAssetRegistry, Warning,
-				TEXT("Corrupt AssetDiscovery cache %s. AssetRegistry discovery of files will be uncached."),
+			UE_LOGF(LogAssetRegistry, Warning,
+				"Corrupt AssetDiscovery cache %ls. AssetRegistry discovery of files will be uncached.",
 				*Filename);
 		}
 		else
 		{
-			UE_LOG(LogAssetRegistry, Display,
-				TEXT("No AssetDiscovery cache present at %s. AssetRegistry discovery of files will be uncached."),
+			UE_LOGF(LogAssetRegistry, Display,
+				"No AssetDiscovery cache present at %ls. AssetRegistry discovery of files will be uncached.",
 				*Filename);
 		}
 		CachedVolumes.Empty();
@@ -556,9 +570,10 @@ void FAssetDataDiscoveryCache::QueueConsume()
 		// These values get set in FindOrAddIsReparsePoint, make sure they dont get lost here
 		ScanDir.bIsReparsePoint = Existing.bIsReparsePoint;
 		ScanDir.bIsInsideReparsePoint = Existing.bIsInsideReparsePoint;
+		// Confirm our handle is valid otherwise mark the cache as invalid
+		ScanDir.bCacheValid = ScanDir.JournalHandle != FileJournalFileHandleInvalid;
 
 		Existing = MoveTemp(ScanDir);
-		Existing.bCacheValid = true;
 	}
 }
 
@@ -593,6 +608,7 @@ void FCachedVolumeInfo::ConditionalConstruct(const FString& InVolumeName)
 void FCachedVolumeInfo::PreSave()
 {
 	RemoveDirs(MoveTemp(DirsToRemove));
+	RemoveInvalidDirs();
 }
 
 void FCachedVolumeInfo::InitializePlatformData()
@@ -655,6 +671,18 @@ void FCachedVolumeInfo::RemoveDirs(TArray<FString>&& InPaths)
 		}
 	}
 	InPaths.Empty(); // Free allocated memory
+}
+
+void FCachedVolumeInfo::RemoveInvalidDirs()
+{
+	for (TMap<FString, FCachedDirScanDir>::TIterator It = Dirs.CreateIterator(); It; ++It)
+	{
+		const FCachedDirScanDir& ScanDir = It->Value;
+		if (!ScanDir.bCacheValid || ScanDir.JournalHandle == FileJournalFileHandleInvalid)
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 FCachedDirScanDir* FCachedVolumeInfo::FindDir(FStringView Path)

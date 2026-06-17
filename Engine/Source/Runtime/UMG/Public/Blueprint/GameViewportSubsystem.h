@@ -60,6 +60,8 @@ public:
 	//~ End Subsystem
 
 	static UMG_API UGameViewportSubsystem* Get();
+
+	UE_DEPRECATED(5.8, "Use the Get function which takes no arguments instead.")
 	static UMG_API UGameViewportSubsystem* Get(UWorld* World);
 	
 public:

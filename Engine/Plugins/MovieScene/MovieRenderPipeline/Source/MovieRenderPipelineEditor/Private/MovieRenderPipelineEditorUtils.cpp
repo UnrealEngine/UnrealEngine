@@ -24,7 +24,17 @@ namespace UE::MovieRenderPipelineEditor::Private
 		const TSubclassOf<UMoviePipelineExecutorBase> ExecutorClass = ProjectSettings->DefaultLocalExecutor.TryLoadClass<UMoviePipelineExecutorBase>();
 		check(ExecutorClass != nullptr);
 		
-		Subsystem->RenderQueueWithExecutor(ExecutorClass);
+		UMoviePipelineExecutorBase* Executor = Subsystem->RenderQueueWithExecutor(ExecutorClass);
+
+		// If the executor encountered an error (like trying to use an unsaved map), then the executor may be null at this point.
+		if (!IsValid(Executor))
+		{
+			return false;
+		}
+
+		// Tell the executor to run the post-render action. Some executors may not support this.
+		const UMoviePipelineQueueProjectSettings* QueueProjectSettings = GetDefault<UMoviePipelineQueueProjectSettings>();
+		Executor->SetPostRenderAction(QueueProjectSettings->PostRenderActionType);
 
 		constexpr bool bIsLocal = true;
 		FMoviePipelineTelemetry::SendRendersRequestedTelemetry(bIsLocal, Subsystem->GetQueue()->GetJobs());

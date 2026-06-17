@@ -41,13 +41,13 @@ UObject* UMovieGraphConfigFactory::FactoryCreateNew(UClass* Class, UObject* InPa
 	const FSoftObjectPath DefaultGraphPath(UMovieRenderPipelineProjectSettings::GetDefaultGraphPath());
 	if (const UMovieGraphConfig* DefaultGraph = Cast<UMovieGraphConfig>(DefaultGraphPath.TryLoad()))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Could not load the default graph [%s] specified in Project Settings. Falling back to MRQ-supplied default."), *DefaultGraphPath.GetAssetPathString());
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Could not load the default graph [%ls] specified in Project Settings. Falling back to MRQ-supplied default.", *DefaultGraphPath.GetAssetPathString());
 		
 		return DuplicateObject<UMovieGraphConfig>(DefaultGraph, InParent, Name);
 	}
 
 	// This should never happen, but create an empty graph as a last resort (which is most likely just an Input node and an Output node).
-	UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Could not load the default graph [%s] supplied by MRQ. Falling back to an empty graph."), *DefaultGraphPath.GetAssetPathString());
+	UE_LOGF(LogMovieRenderPipeline, Warning, "Could not load the default graph [%ls] supplied by MRQ. Falling back to an empty graph.", *DefaultGraphPath.GetAssetPathString());
 	
 	return NewObject<UMovieGraphConfig>(InParent, Class, Name, Flags);
 }

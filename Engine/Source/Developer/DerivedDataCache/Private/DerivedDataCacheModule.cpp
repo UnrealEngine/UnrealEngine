@@ -2,18 +2,31 @@
 
 #include "DerivedDataCacheModule.h"
 
+#include "Async/RecursiveMutex.h"
+#include "Async/UniqueLock.h"
 #include "CoreGlobals.h"
 #include "DerivedDataBuild.h"
 #include "DerivedDataBuildPrivate.h"
 #include "DerivedDataCache.h"
+#include "DerivedDataCacheInterface.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataPrivate.h"
-#include "HAL/CriticalSection.h"
-#include "Misc/ScopeLock.h"
+#include "DerivedDataThreadPoolTask.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/QueuedThreadPool.h"
 #include "Modules/ModuleManager.h"
 
 namespace UE::DerivedData::Private
 {
+
+FQueuedThreadPool* GCacheThreadPool;
+
+// Implemented in DerivedDataCache.cpp
+void CreateCache(ICache*& OutCache, FDerivedDataCacheInterface*& OutLegacyCache);
+
+// Implemented in DerivedDataBackends.cpp
+ICache* TryCreateCache(FStringView GraphNameOrConfig);
 
 static FDerivedDataCacheInterface* GDerivedDataLegacyCache;
 static ICache* GDerivedDataCache;
@@ -34,19 +47,37 @@ public:
 		return &GDerivedDataLegacyCache;
 	}
 
+	void CreateThreadPoolOnce()
+	{
+		TUniqueLock Lock(CreateMutex);
+		if (!GCacheThreadPool && FPlatformProcess::SupportsMultithreading())
+		{
+			GCacheThreadPool = FQueuedThreadPool::Allocate();
+			const int32 ThreadCount = FPlatformMisc::NumberOfIOWorkerThreadsToSpawn();
+		#if WITH_EDITOR
+			// Use normal priority in the editor to avoid preempting GT/RT/RHI and other more important threads
+			// with CPU processing (i.e. compression) that happens on these IO Threads in the editor.
+			verify(GCacheThreadPool->Create(ThreadCount, 96 * 1024, TPri_Normal, TEXT("DDC IO ThreadPool")));
+		#else
+			verify(GCacheThreadPool->Create(ThreadCount, 96 * 1024, TPri_AboveNormal, TEXT("DDC IO ThreadPool")));
+		#endif
+		}
+	}
+
 	void CreateCacheOnce()
 	{
-		FScopeLock Lock(&CreateLock);
+		TUniqueLock Lock(CreateMutex);
 		if (!GDerivedDataCache)
 		{
-			GDerivedDataCache = CreateCache(&GDerivedDataLegacyCache);
+			CreateCache(GDerivedDataCache, GDerivedDataLegacyCache);
 			check(GDerivedDataCache);
+			check(GDerivedDataLegacyCache);
 		}
 	}
 
 	void CreateBuildOnce()
 	{
-		FScopeLock Lock(&CreateLock);
+		TUniqueLock Lock(CreateMutex);
 		if (!GDerivedDataBuild)
 		{
 			GDerivedDataBuild = CreateBuild(GDerivedDataCache);
@@ -56,22 +87,29 @@ public:
 
 	void StartupModule() final
 	{
+		FModuleManager& ModuleManager = FModuleManager::Get();
+
 		// Required to guarantee that SSL shuts down after DDC. Without this, waiting for active
 		// cache requests on shutdown can crash when accessing SSL.
-		FModuleManager::Get().LoadModuleChecked(TEXT("SSL"));
+		ModuleManager.LoadModuleChecked("SSL");
+
+		// Required to guarantee that DesktopPlatform shuts down after DDC. Without this,
+		// waiting for active cache requests on shutdown can fail to reauthenticate.
+		// DesktopPlatform is an *optional* dependency and this load may fail.
+		ModuleManager.LoadModule("DesktopPlatform");
 	}
 
 	void ShutdownModule() final
 	{
 		delete GDerivedDataBuild;
 		GDerivedDataBuild = nullptr;
-		delete GDerivedDataCache;
+		delete GDerivedDataLegacyCache;
 		GDerivedDataCache = nullptr;
 		GDerivedDataLegacyCache = nullptr;
 	}
 
 private:
-	FCriticalSection CreateLock;
+	FRecursiveMutex CreateMutex;
 };
 
 static FDerivedDataCacheModule* GetModule()
@@ -84,6 +122,11 @@ static FDerivedDataCacheModule* GetModule()
 		}
 	}
 	return nullptr;
+}
+
+void LaunchTaskInCacheThreadPool(IRequestOwner& Owner, TUniqueFunction<void ()>&& TaskBody)
+{
+	LaunchTaskInThreadPool(0, TEXT("LaunchTaskInCacheThreadPool"), Owner, GCacheThreadPool, MoveTemp(TaskBody));
 }
 
 } // UE::DerivedData::Private
@@ -101,9 +144,10 @@ ICache& GetCache()
 	{
 		return *Cache;
 	}
-	checkf(IsInGameThread(), TEXT("The derived data cache must be created on the main thread."));
+	check(IsInGameThread());
 	if (Private::FDerivedDataCacheModule* Module = Private::GetModule())
 	{
+		Module->CreateThreadPoolOnce();
 		Module->CreateCacheOnce();
 	}
 	ICache* Cache = Private::GDerivedDataCache;
@@ -116,13 +160,24 @@ ICache* TryGetCache()
 	return Private::GDerivedDataCache;
 }
 
+ICache* CreateCache(FStringView GraphNameOrConfig)
+{
+	check(IsInGameThread());
+	if (Private::FDerivedDataCacheModule* Module = Private::GetModule())
+	{
+		Module->CreateThreadPoolOnce();
+		return Private::TryCreateCache(GraphNameOrConfig);
+	}
+	return nullptr;
+}
+
 IBuild& GetBuild()
 {
 	if (IBuild* Build = Private::GDerivedDataBuild)
 	{
 		return *Build;
 	}
-	checkf(IsInGameThread(), TEXT("The derived data build system must be created on the main thread."));
+	check(IsInGameThread());
 	if (Private::FDerivedDataCacheModule* Module = Private::GetModule())
 	{
 		Module->CreateBuildOnce();

@@ -4,6 +4,7 @@
 
 #include "Component/AnimNextComponent.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Module/UAFWeakSystemReference.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextActorComponentReferenceComponent)
 
@@ -14,30 +15,33 @@ void FAnimNextActorComponentReferenceComponent::OnInitializeHelper(UScriptStruct
 	FAnimNextModuleInstance* ModuleInstance = GetModuleInstancePtr();
 	if (ModuleInstance == nullptr)
 	{
+		UE_LOGF(LogAnimation, Warning, "FAnimNextActorComponentReferenceComponent: Could not retrieve component reference of type [%ls] - Module Instance is not valid.", *GetNameSafe(ComponentType));
 		return;
 	}
 
-	UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ModuleInstance->GetObject());
+	UUAFComponent* AnimNextComponent = Cast<UUAFComponent>(ModuleInstance->GetObject());
 
 	FAnimNextModuleInstance::RunTaskOnGameThread(
-		[WeakAnimNextComponent = TWeakObjectPtr<UAnimNextComponent>(AnimNextComponent), ComponentType = ComponentType, InScriptStruct]()
+		[Reference = ModuleInstance->GetReference(), WeakAnimNextComponent = TWeakObjectPtr<UUAFComponent>(AnimNextComponent), ComponentType = ComponentType, InScriptStruct]()
 		{
-			UAnimNextComponent* PinnedAnimNextComponent = WeakAnimNextComponent.Get();
+			UUAFComponent* PinnedAnimNextComponent = WeakAnimNextComponent.Get();
 			if(PinnedAnimNextComponent == nullptr)
 			{
+				UE_LOGF(LogAnimation, Warning, "FAnimNextActorComponentReferenceComponent: Could not retrieve component reference of type [%ls] - UAF Component is not valid.", *GetNameSafe(ComponentType));
 				return;
 			}
 
 			AActor* Owner = PinnedAnimNextComponent->GetOwner();
 			if(Owner == nullptr)
 			{
+				UE_LOGF(LogAnimation, Warning, "FAnimNextActorComponentReferenceComponent: Could not retrieve component reference of type [%ls] - Owner of UAF Component is not valid.", *GetNameSafe(ComponentType));
 				return;
 			}
 
 			UActorComponent* FoundComponent = Owner->FindComponentByClass(ComponentType);
-			PinnedAnimNextComponent->QueueTask(NAME_None, [FoundComponent, InScriptStruct](const UE::UAF::FModuleTaskContext& InContext)
+			Reference.QueueTask(NAME_None, [FoundComponent, InScriptStruct](const UE::UAF::FModuleTaskContext& InContext)
 			{
-				InContext.TryAccessComponent(InScriptStruct, [FoundComponent](FUAFModuleInstanceComponent& InComponent)
+				InContext.TryAccessComponent(InScriptStruct, [FoundComponent](FUAFAssetInstanceComponent& InComponent)
 				{
 					static_cast<FAnimNextActorComponentReferenceComponent&>(InComponent).Component = FoundComponent;
 				});

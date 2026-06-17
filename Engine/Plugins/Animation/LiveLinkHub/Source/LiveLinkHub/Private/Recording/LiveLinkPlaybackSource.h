@@ -18,7 +18,30 @@ public:
 
 	FLiveLinkPlaybackSource(const FString& OriginalSourceName)
 	{
-		SourceName = *FString::Printf(TEXT("Playback (%s)"), *OriginalSourceName);
+		// Upgrading a recording has a side effect of re-saving the source with "Playback (SourceName)"
+		// We want to strip the Playback prefix and only retain the source name, since "Playback" will be displayed in a different column.
+
+		static const FString PlaybackPrefix = TEXT("Playback (");
+		const int32 NameStartIndex = PlaybackPrefix.Len();
+
+		if (OriginalSourceName.StartsWith(PlaybackPrefix))
+		{
+			int32 LastParenthesisIndex = 0;
+			OriginalSourceName.FindLastChar(TEXT(')'), LastParenthesisIndex);
+			
+			if (LastParenthesisIndex - NameStartIndex > 0)
+			{
+				SourceName = *OriginalSourceName.Mid(NameStartIndex, LastParenthesisIndex - NameStartIndex);
+			}
+			else
+			{
+				SourceName = "Unnamed Source";
+			}
+		}
+		else
+		{
+			SourceName = *OriginalSourceName;
+		}
 	}
 
 	virtual ~FLiveLinkPlaybackSource() = default;

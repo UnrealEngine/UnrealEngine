@@ -140,7 +140,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FString FStateTreeBindableStructDesc::ToString() const
 {
-	FStringBuilderBase Result;
+	TStringBuilder<256> Result;
 
 	Result += *UEnum::GetDisplayValueAsText(DataSource).ToString();
 	Result += TEXT(" '");
@@ -151,7 +151,7 @@ FString FStateTreeBindableStructDesc::ToString() const
 	Result += Name.ToString();
 	Result += TEXT("'");
 
-	return Result.ToString();
+	return FString(Result);
 }
 
 //----------------------------------------------------------------//
@@ -269,7 +269,7 @@ void FStateTreePropertyBindings::ForEachBinding(TFunctionRef<void(const FPropert
 void FStateTreePropertyBindings::ForEachBinding(const FPropertyBindingIndex16 InBegin, const FPropertyBindingIndex16 InEnd
 	, const TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const
 {
-	ensureMsgf(InBegin.IsValid() && InEnd.IsValid(), TEXT("%hs expects valid indices."), __FUNCTION__);
+	checkf(InBegin.IsValid() && InEnd.IsValid(), TEXT("%hs expects valid indices."), __FUNCTION__);
 
 	for (int32 BindingIndex = InBegin.Get(); BindingIndex < InEnd.Get(); ++BindingIndex)
 	{
@@ -290,6 +290,20 @@ void FStateTreePropertyBindings::VisitBindings(TFunctionRef<EVisitResult(const F
 	for (const FStateTreePropertyPathBinding& Binding : PropertyPathBindings)
 	{
 		if (InFunction(Binding) == EVisitResult::Break)
+		{
+			break;
+		}
+	}
+}
+
+void FStateTreePropertyBindings::VisitBindings(const FPropertyBindingIndex16 InBegin, const FPropertyBindingIndex16 InEnd,
+	TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const
+{
+	checkf(InBegin.IsValid() && InEnd.IsValid(), TEXT("%hs expects valid indices."), __FUNCTION__);
+
+	for (int32 BindingIndex = InBegin.Get(); BindingIndex < InEnd.Get(); ++BindingIndex)
+	{
+		if (InFunction(PropertyPathBindings[BindingIndex], BindingIndex) == EVisitResult::Break)
 		{
 			break;
 		}
@@ -337,11 +351,6 @@ const FPropertyBindingBinding* FStateTreePropertyBindings::FindBindingInternal(T
 }
 #endif // WITH_EDITOR
 
-bool FStateTreePropertyBindings::ResetObjects(const FStateTreeIndex16 TargetBatchIndex, FStateTreeDataView TargetStructView) const
-{
-	return Super::ResetObjects(TargetBatchIndex, TargetStructView);
-}
-
 const FStateTreePropertyAccess* FStateTreePropertyBindings::GetPropertyAccess(const FStateTreePropertyRef& InPropertyReference) const
 {
 	if (!InPropertyReference.GetRefAccessIndex().IsValid())
@@ -356,72 +365,3 @@ const FStateTreePropertyAccess* FStateTreePropertyBindings::GetPropertyAccess(co
 
 	return &PropertyAccesses[InPropertyReference.GetRefAccessIndex().Get()];
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-int32 FStateTreePropertyBindings::GetSourceStructNum() const
-{
-	return SourceStructs.Num();
-}
-
-const FStateTreePropertyCopyBatch& FStateTreePropertyBindings::GetBatch(const FStateTreeIndex16 TargetBatchIndex) const
-{
-	check(TargetBatchIndex.IsValid());
-	static FStateTreePropertyCopyBatch Batch;
-	return Batch;
-}
-
-TConstArrayView<FStateTreePropertyCopy> FStateTreePropertyBindings::GetBatchCopies(const FStateTreeIndex16 TargetBatchIndex) const
-{
-	return GetBatchCopies(GetBatch(TargetBatchIndex));
-}
-
-TConstArrayView<FStateTreePropertyCopy> FStateTreePropertyBindings::GetBatchCopies(const FStateTreePropertyCopyBatch& Batch) const
-{
-	return {};
-}
-
-bool FStateTreePropertyBindings::ResolveCopyType(const FStateTreePropertyPathIndirection& SourceIndirection, const FStateTreePropertyPathIndirection& TargetIndirection, FStateTreePropertyCopy& OutCopy)
-{
-	return false;
-}
-
-bool FStateTreePropertyBindings::ResolveCopyType(const FPropertyBindingPathIndirection& SourceIndirection, const FPropertyBindingPathIndirection& TargetIndirection, FStateTreePropertyCopy& OutCopy)
-{
-	return false;
-}
-
-EStateTreePropertyAccessCompatibility FStateTreePropertyBindings::GetPropertyCompatibility(const FProperty* FromProperty, const FProperty* ToProperty)
-{
-	// Temporary using cast as this method is no longer used and will be removed so we don't care about matching values in both enums
-	//const UE::PropertyBinding::EPropertyCompatibility Value = UE::PropertyBinding::GetPropertyCompatibility(FromProperty, ToProperty);
-	//check(UEnum::GetValueAsName<EStateTreePropertyAccessCompatibility>((EStateTreePropertyAccessCompatibility)Value) ==
-	//	  UEnum::GetValueAsName<UE::PropertyBinding::EPropertyCompatibility>(Value));
-	return static_cast<EStateTreePropertyAccessCompatibility>(UE::PropertyBinding::GetPropertyCompatibility(FromProperty, ToProperty));
-}
-
-bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FPropertyBindingPath& Path
-	, FStateTreePropertyIndirection& OutFirstIndirection, FPropertyBindingPathIndirection& OutLeafIndirection)
-{
-	return false;
-}
-
-const FStateTreeBindableStructDesc* FStateTreePropertyBindings::GetSourceDescByHandle(const FStateTreeDataHandle SourceDataHandle)
-{
-	return nullptr;
-}
-
-void FStateTreePropertyBindings::PerformCopy(const FStateTreePropertyCopy& Copy, uint8* SourceAddress, uint8* TargetAddress) const
-{
-}
-
-void FStateTreePropertyBindings::PerformResetObjects(const FStateTreePropertyCopy& Copy, uint8* TargetAddress) const
-{
-}
-
-uint8* FStateTreePropertyBindings::GetAddress(FStateTreeDataView InStructView, const FStateTreePropertyIndirection& FirstIndirection
-	, const FProperty* LeafProperty) const
-{
-	return nullptr;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

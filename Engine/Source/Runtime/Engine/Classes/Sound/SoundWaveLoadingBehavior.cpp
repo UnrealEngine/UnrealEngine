@@ -184,7 +184,7 @@ private:
 			TArray<FName> SoundCueReferences;
 			if (!AssetRegistry.GetDependencies(CueAsset.PackageName, SoundCueReferences))
 			{
-				UE_LOG(LogAudio, Warning, TEXT("Failed to query SoundCue '%s' for it's dependencies."),
+				UE_LOGF(LogAudio, Warning, "Failed to query SoundCue '%ls' for it's dependencies.",
 					*CueAsset.PackagePath.ToString());
 				continue;
 			}
@@ -202,7 +202,7 @@ private:
 			TArray<FAssetData> ReferencedSoundClasses;
 			if (!AssetRegistry.GetAssets(ClassFilter, ReferencedSoundClasses))
 			{
-				UE_LOG(LogAudio, Warning, TEXT("Failed to filter for Soundclasses from the SoundCue dependencies for '%s'"), *CueAsset.PackagePath.ToString());
+				UE_LOGF(LogAudio, Warning, "Failed to filter for Soundclasses from the SoundCue dependencies for '%ls'", *CueAsset.PackagePath.ToString());
 				continue;
 			}
 			for (FAssetData& SoundClass : ReferencedSoundClasses)
@@ -231,7 +231,7 @@ private:
 		// Disallow during startup of registry (cookers will have already done this)
 		if (bIsAssetRegistryStartup)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("FindOwningLoadingBehavior called before AssetRegistry is ready. SoundWave=%s"), *InWave->GetName());
+			UE_LOGF(LogAudio, Warning, "FindOwningLoadingBehavior called before AssetRegistry is ready. SoundWave=%ls", *InWave->GetName());
 			return {};
 		}
 	

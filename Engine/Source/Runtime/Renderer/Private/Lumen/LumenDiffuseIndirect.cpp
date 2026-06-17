@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RendererPrivate.h"
-#include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -14,6 +12,7 @@
 #include "GlobalDistanceField.h"
 #include "LumenTracingUtils.h"
 #include "ComponentRecreateRenderStateContext.h"
+#include "LumenViewState.h"
 
 extern int32 GLumenSceneGlobalSDFSimpleCoverageBasedExpand;
 
@@ -304,7 +303,7 @@ bool ShouldRenderLumenDirectLighting(const FScene* Scene, const FSceneView& View
 {
 	return ShouldRenderLumenDiffuseGI(Scene, View)
 		&& GLumenGatherCvars.DirectLighting
-		&& !GLumenIrradianceFieldGather;
+		&& !Lumen::UseIrradianceFieldGather();
 }
 
 bool ShouldRenderAOWithLumenGI()

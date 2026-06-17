@@ -5,7 +5,6 @@
 =============================================================================*/
 
 #include "AutoRTFM.h"
-#include "UObject/UObjectArchetypeInternal.h"
 #include "CoreMinimal.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/Object.h"
@@ -93,8 +92,7 @@ FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, co
 	}
 	else
 	{
-		if (Outer
-			&& Outer->GetClass() != UPackage::StaticClass()) // packages cannot have subobjects
+		if (Outer && Cast<UPackage>(Outer) == nullptr) // packages cannot have subobjects
 		{
 			// Get a lock on the UObject hash tables for the duration of the GetArchetype operation
 			FScopedUObjectHashTablesLock HashTablesLock;
@@ -119,9 +117,8 @@ FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, co
 				{
 					ArchetypeToSearch = FEditorCacheArchetypeManager::Get().GetCachedArchetype(Outer);
 				}
-#endif
-
 				if (!ArchetypeToSearch)
+#endif
 				{
 					ArchetypeToSearch = FindArchetypeFromRequiredInfoImpl<bUseImmutableArchetype, bUseArchetypeCache>(Outer->GetClass(), Outer->GetOuter(), Outer->GetFName(), Outer->GetFlags(), bUseUpToDateClass, Policy);
 				}
@@ -139,13 +136,6 @@ FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, co
 					SuperClassArchetype && SuperClassArchetype->HasAllClassFlags(CLASS_CompiledFromBlueprint);
 					SuperClassArchetype = SuperClassArchetype->GetSuperClass())
 				{
-					if (GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
-					{
-						if (SuperClassArchetype->HasAnyFlags(RF_NeedLoad))
-						{
-							UE_LOG(LogClass, Fatal, TEXT("%s had RF_NeedLoad when searching supers for an archetype of %s in %s"), *GetFullNameSafe(ArchetypeToSearch), *GetFullNameSafe(Class), *GetFullNameSafe(Outer));
-						}
-					}
 					Result = static_cast<UObject*>(FindObjectWithOuter(SuperClassArchetype, Class, Name));
 					// We can have invalid archetypes halfway through the hierarchy, keep looking if it's pending kill or transient
 					if (IsValid(Result) && !Result->HasAnyFlags(RF_Transient))
@@ -156,22 +146,34 @@ FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, co
 			}
 			else
 			{
-				if (GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
+				Result = ArchetypeToSearch->GetClass()->FindArchetype(Class, Name);
+			}
+
+			if (!Result)
+			{
+				// No archetype found yet - but the ICH mangles the DefaultSceneRoot name *and* 
+				// tries to cull unused templates so do a relaxed compare to find the real default 
+				// scene root - see UInheritableComponentHandler::SCSDefaultSceneRootOverrideNamePrefix:
+				static const FName DefaultSceneRootSCS("DefaultSceneRoot_GEN_VARIABLE");
+				static const FName ICHDefaultSceneRoot("ICH-DefaultSceneRoot_GEN_VARIABLE");
+
+				if (Name == DefaultSceneRootSCS || Name == ICHDefaultSceneRoot)
 				{
-					if (ArchetypeToSearch->HasAnyFlags(RF_NeedLoad))
+					if (const UClass* OuterClass = Cast<UClass>(Outer))
 					{
-						UE_LOG(LogClass, Fatal, TEXT("%s had RF_NeedLoad when searching for an archetype of %s in %s"), *GetFullNameSafe(ArchetypeToSearch), *GetFullNameSafe(Class), *GetFullNameSafe(Outer));
+						if (const UClass* SuperClass = OuterClass->GetSuperClass())
+						{
+							Result = SuperClass->FindArchetype(Class, Name);
+						}
 					}
 				}
-
-				Result = ArchetypeToSearch->GetClass()->FindArchetype(Class, Name);
 			}
 		}
 
 		if (!Result)
 		{
 			// nothing found, I am not a CDO, so this is just the class CDO
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_IMMUTABLE_CDO
 			if (bUseImmutableArchetype)
 			{
 				Result = const_cast<UObject*>(Class->GetImmutableDefaultObject());
@@ -184,18 +186,10 @@ FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, co
 		}
 	}
 
-	if (GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
-	{
-		if (Result && Result->HasAnyFlags(RF_NeedLoad))
-		{
-			UE_LOG(LogClass, Fatal, TEXT("%s had RF_NeedLoad when being set up as an archetype of %s in %s"), *GetFullNameSafe(Result), *GetFullNameSafe(Class), *GetFullNameSafe(Outer));
-		}
-	}
-
 	return Result;
 }
 
-void CacheArchetypeForObject(UObject* Object, UObject* Archetype)
+void FObjectArchetypeHelper::CacheArchetypeForObject(UObject* Object, UObject* Archetype)
 {
 #if UE_CACHE_ARCHETYPE
 #if UE_VERIFY_CACHED_ARCHETYPE
@@ -267,7 +261,7 @@ UObject* GetArchetypeImpl(const UObject* InObject, const FObjectArchetypeHelper:
 		UObject* ExpectedArchetype = FindArchetypeFromRequiredInfoImpl(InObject->GetClass(), InObject->GetOuter(), InObject->GetFName(), InObject->GetFlags(), bUseUpToDateClass, Policy);
 		if (ExpectedArchetype != Archetype)
 		{
-			UE_LOG(LogClass, Fatal, TEXT("Cached archetype mismatch, expected: %s, cached: %s"), *GetFullNameSafe(ExpectedArchetype), *GetFullNameSafe(Archetype));
+			UE_LOGF(LogClass, Fatal, "Cached archetype mismatch, expected: %ls, cached: %ls", *GetFullNameSafe(ExpectedArchetype), *GetFullNameSafe(Archetype));
 		}
 #endif // UE_VERIFY_CACHED_ARCHETYPE
 	}
@@ -290,11 +284,17 @@ UObject* FObjectArchetypeHelper::GetArchetype(const UObject* InObject, const FOb
 	return GetArchetypeImpl(InObject, Policy);
 }
 
-/** Removes all cached archetypes to avoid doing it in static exit where it may cause crashes */
-void CleanupCachedArchetypes()
+void FObjectArchetypeHelper::CleanupCachedArchetypes()
 {
 #if UE_CACHE_ARCHETYPE
 	ArchetypeAnnotation.RemoveAllAnnotations();
+#endif
+}
+
+void FObjectArchetypeHelper::InvalidateArchetypeCache(const UObject* Object)
+{
+#if UE_CACHE_ARCHETYPE
+	ArchetypeAnnotation.RemoveAnnotation(Object);
 #endif
 }
 

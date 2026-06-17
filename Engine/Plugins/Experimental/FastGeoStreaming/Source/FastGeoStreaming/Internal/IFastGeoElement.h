@@ -9,7 +9,7 @@ class IFastGeoElement
 public:
 	/** Default constructor */
 	IFastGeoElement(FFastGeoElementType InType) : ElementType(InType) {}
-	virtual ~IFastGeoElement() {}
+	virtual ~IFastGeoElement() = default;
 
 	/** Attempt to cast this element to another type if it is of that type. Returns nullptr if it fails */
 	template <typename T>

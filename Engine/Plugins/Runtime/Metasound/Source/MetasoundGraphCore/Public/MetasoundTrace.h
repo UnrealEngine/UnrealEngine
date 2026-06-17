@@ -19,7 +19,7 @@
 // Copied from SCOPED_NAMED_EVENT but modified
 // to accommodate event names containing ::
 #define METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_COND(Name, Cond)\
-	FScopedNamedEventConditionalStatic PREPROCESSOR_JOIN(MetaSound_NamedEvent_,__LINE__)(FColor::Green, NAMED_EVENT_STR(#Name), GCycleStatsShouldEmitNamedEvents > 0 && (Cond));\
+	FScopedNamedEventConditionalStatic UE_JOIN(MetaSound_NamedEvent_,__LINE__)(FColor::Green, NAMED_EVENT_STR(#Name), GCycleStatsShouldEmitNamedEvents > 0 && (Cond));\
 	TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(Name, Cond);
 
 #define METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Name)\
@@ -35,7 +35,7 @@
 // Uses cached Insights SpecId to avoid string lookup
 #define METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_FAST(TraceSpecId, Name) \
 	FScopedNamedEventConditional ANONYMOUS_VARIABLE(NamedEvent_)(FColor::Green, Name, GCycleStatsShouldEmitNamedEvents > 0);\
-	TRACE_CPUPROFILER_EVENT_SCOPE_USE(TraceSpecId, Name, PREPROCESSOR_JOIN(MetaSound_NamedEventScope_, __LINE__), true)
+	TRACE_CPUPROFILER_EVENT_SCOPE_USE(TraceSpecId, Name, UE_JOIN(MetaSound_NamedEventScope_, __LINE__), true)
 
 #else
 // Metasound CPU profiler trace *not* enabled

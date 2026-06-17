@@ -34,6 +34,7 @@ namespace NDISimCacheReaderLocal
 	static const FName GetInstanceQuat("GetInstanceQuat");
 	static const FName GetInstancePosition("GetInstancePosition");
 	static const FName GetInstanceID("GetInstanceID");
+	static const FName GetInstanceIndexFromID("GetInstanceIndexFromID");
 
 	static const FName NAME_Attribute("Attribute");
 
@@ -108,6 +109,11 @@ namespace NDISimCacheReaderLocal
 			{
 				return GetFuncInfo.TypeDef;
 			}
+		}
+
+		if (FunctionName == GetInstanceIndexFromID)
+		{
+			return FNiagaraTypeDefinition::GetIDDef();
 		}
 
 		check(false);
@@ -375,6 +381,22 @@ void UNiagaraDataInterfaceSimCacheReader::GetFunctionsInternal(TArray<FNiagaraFu
 		Sig.Name = GenFuncInfo.FunctionName;
 		Sig.Outputs.Emplace(GenFuncInfo.TypeDef, TEXT("Value"));
 	}
+
+	// Index from ID
+	{
+		FNiagaraFunctionSignature& Sig = OutFunctions.Add_GetRef(DefaultSignature);
+		Sig.Name = GetInstanceIndexFromID;
+		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("FrameIndex"));
+		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetIDDef(), TEXT("ID"));
+		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Valid"));
+		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("InstanceIndex"));
+		Sig.FunctionSpecifiers.Emplace(NAME_Attribute);
+		Sig.bExperimental = true;
+	#if WITH_EDITORONLY_DATA
+		Sig.ExperimentalMessage = LOCTEXT("GetInstanceIndexFromIDExperimental", "This functions is experimental and not optimal as it may perform a linear search.");
+	#endif
+		Sig.SetDescription(LOCTEXT("GetInstanceIndexFromIDDesc", "Returns the Instance Index if the ID was found otherwise -1."));
+	}
 }
 #endif
 
@@ -443,8 +465,14 @@ void UNiagaraDataInterfaceSimCacheReader::GetVMExternalFunction(const FVMExterna
 	else if (BindingInfo.Name == GetInstanceID)
 	{
 		const int32 AttributeIndex = AttributeIndexFromVariable(InstanceSimCache, BindingInfo.Name, BindingInfo.FunctionSpecifiers[0].Value, InstanceData->EmitterIndex);
-		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceSimCacheReader::VMGetInstanceID, AttributeIndex, false);
+		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceSimCacheReader::VMGetInstanceID, AttributeIndex);
 	}
+	else if (BindingInfo.Name == GetInstanceIndexFromID)
+	{
+		const int32 AttributeIndex = AttributeIndexFromVariable(InstanceSimCache, BindingInfo.Name, BindingInfo.FunctionSpecifiers[0].Value, InstanceData->EmitterIndex);
+		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceSimCacheReader::VMGetInstanceIndexFromID, AttributeIndex);
+	}
+	
 }
 
 #if WITH_EDITORONLY_DATA
@@ -489,6 +517,16 @@ bool UNiagaraDataInterfaceSimCacheReader::GetFunctionHLSL(const FNiagaraDataInte
 			OutHLSL.Append(TEXT("}\n"));
 			return true;
 		}
+	}
+
+	if (FunctionInfo.DefinitionName == GetInstanceIndexFromID)
+	{
+		OutHLSL.Appendf(TEXT("void %s(int FrameIndex, NiagaraID ID, out bool bValid, out int Value)\n"), *FunctionInfo.InstanceName);
+		OutHLSL.Append(TEXT("{\n"));
+		OutHLSL.Appendf(TEXT("	int AttributeIndex = %s_ComponentOffsets[%d][%d];\n"), *ParamInfo.DataInterfaceHLSLSymbol, Float4Index, ElementIndex);
+		OutHLSL.Appendf(TEXT("	GetInstanceIndexFromID_%s(FrameIndex, %s_EmitterIndex, AttributeIndex, ID, bValid, Value);\n"), *ParamInfo.DataInterfaceHLSLSymbol, *ParamInfo.DataInterfaceHLSLSymbol);
+		OutHLSL.Append(TEXT("}\n"));
+		return true;
 	}
 
 	return true;
@@ -705,10 +743,62 @@ void UNiagaraDataInterfaceSimCacheReader::VMGetInstancePosition(FVectorVMExterna
 	VMInstanceGetFunction<FVector3f>(Context, FVector3f::ZeroVector, AttributeIndex, [](FNiagaraSimCacheAttributeReaderHelper& AttributeReader, int32 InstanceIndex) { return AttributeReader.ReadFloat3f(InstanceIndex); });
 }
 
-void UNiagaraDataInterfaceSimCacheReader::VMGetInstanceID(FVectorVMExternalFunctionContext& Context, int AttributeIndex, bool bRebase)
+void UNiagaraDataInterfaceSimCacheReader::VMGetInstanceID(FVectorVMExternalFunctionContext& Context, int AttributeIndex)
 {
 	using namespace NDISimCacheReaderLocal;
 	VMInstanceGetFunction<FNiagaraID>(Context, FNiagaraID(), AttributeIndex, [](FNiagaraSimCacheAttributeReaderHelper& AttributeReader, int32 InstanceIndex) { return AttributeReader.ReadID(InstanceIndex); });
+}
+
+void UNiagaraDataInterfaceSimCacheReader::VMGetInstanceIndexFromID(FVectorVMExternalFunctionContext& Context, int AttributeIndex)
+{
+	using namespace NDISimCacheReaderLocal;
+
+	VectorVM::FUserPtrHandler<FInstanceData_GameThread> InstanceData_GT(Context);
+	FNDIInputParam<int32>		InFrameIndex(Context);
+	FNDIInputParam<FNiagaraID>	InID(Context);
+	FNDIOutputParam<bool>		OutValid(Context);
+	FNDIOutputParam<int32>		OutValue(Context);
+
+	if (UNiagaraSimCache* InstanceSimCache = InstanceData_GT->WeakSimCache.Get())
+	{
+		FNiagaraSimCacheAttributeReaderHelper AttributeReader;
+		int CachedFrameIndex = INDEX_NONE;
+
+		for (int32 i = 0; i < Context.GetNumInstances(); ++i)
+		{
+			const int32 FrameIndex = InFrameIndex.GetAndAdvance();
+			const FNiagaraID ID = InID.GetAndAdvance();
+
+			if (CachedFrameIndex != FrameIndex)
+			{
+				CachedFrameIndex = FrameIndex;
+				AttributeReader.Initialize(InstanceSimCache, InstanceData_GT->EmitterIndex, AttributeIndex, FrameIndex);
+			}
+
+			int32 InstanceIndex = INDEX_NONE;
+			if (AttributeReader.IsValid())
+			{
+				for (int32 j = 0; j < AttributeReader.GetNumInstances(); ++j)
+				{
+					if (AttributeReader.ReadID(j) == ID)
+					{
+						InstanceIndex = j;
+						break;
+					}
+				}
+			}
+			OutValid.SetAndAdvance(InstanceIndex != INDEX_NONE);
+			OutValue.SetAndAdvance(InstanceIndex);
+		}
+	}
+	else
+	{
+		for (int32 i = 0; i < Context.GetNumInstances(); ++i)
+		{
+			OutValid.SetAndAdvance(false);
+			OutValue.SetAndAdvance(INDEX_NONE);
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -18,6 +18,12 @@ template <typename ItemType> class SListView;
 /** A delegate type invoked when a selection changes somewhere. */
 DECLARE_DELEGATE_RetVal_OneParam(FText, FGetComboItemDisplayString, int32);
 
+template <>
+struct TWidgetTypeTraits<class SPinComboBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 //Class implementation to create combo box
 class SPinComboBox : public SCompoundWidget
 {

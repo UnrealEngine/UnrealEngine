@@ -206,9 +206,9 @@ public:
 	UE_API void Show();
 
 	/** Show a modal dialog. Will block until an input is received.
-	 * Returns the index of the button that was pressed.
+	 * Returns the index of the button that was pressed or InDefaultReturnValue if in unattended mode.
 	 */
-	UE_API int32 ShowModal();
+	UE_API int32 ShowModal(const int32 InDefaultReturnValue = INDEX_NONE);
 
 	/** Assigns a function to the Cancel hotkey */
 	UE_API void SetOnCancelHotkeyPressed(const FSimpleDelegate& InOnCancelHotkeyPressed);
@@ -238,7 +238,7 @@ private:
 	void ExecuteConfirm();
 	
 	/** The index of the button that was pressed last. */
-	int32 LastPressedButton = -1;
+	int32 LastPressedButton = INDEX_NONE;
 
 	FSimpleDelegate OnClosed;
 

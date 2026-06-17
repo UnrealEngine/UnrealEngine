@@ -82,8 +82,8 @@ void UBTService_BlueprintBase::OnCeaseRelevant(UBehaviorTreeComponent& OwnerComp
 	}
 	else
 	{
-		UE_LOG(LogBehaviorTree, Warning,
-			TEXT("OnCeaseRelevant called on Blueprint service %s with invalid owner.  OwnerComponent: %s, OwnerComponent Owner: %s.  %s")
+		UE_LOGF(LogBehaviorTree, Warning,
+			"OnCeaseRelevant called on Blueprint service %ls with invalid owner.  OwnerComponent: %ls, OwnerComponent Owner: %ls.  %ls"
 			, *GetNameSafe(this), *OwnerComp.GetName(), *GetNameSafe(OwnerComp.GetOwner())
 			, OwnerComp.HasAnyFlags(RF_BeginDestroyed) ? TEXT("OwnerComponent has BeginDestroyed flag") : TEXT("")
 		);

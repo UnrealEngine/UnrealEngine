@@ -3,6 +3,7 @@
 #include "SceneStateBlueprintEditor.h"
 #include "AppModes/SceneStateAppModes.h"
 #include "AppModes/SceneStateBlueprintEditorMode.h"
+#include "Debug/SceneStateDebugger.h"
 #include "DetailsView/SceneStateBindingsChildrenCustomization.h"
 #include "DetailsView/SceneStateMachineTaskNodeCustomization.h"
 #include "DetailsView/SceneStatePropertyBindingExtension.h"
@@ -10,10 +11,12 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Nodes/SceneStateMachineTaskNode.h"
 #include "SceneStateBlueprint.h"
+#include "SceneStateBlueprintDelegates.h"
 #include "SceneStateBlueprintEditorCommands.h"
 #include "SceneStateBlueprintExtension.h"
 #include "SceneStateBlueprintFactory.h"
 #include "SceneStateMachineGraph.h"
+#include "SceneStateObject.h"
 #include "SceneStateTransitionGraph.h"
 #include "ScopedTransaction.h"
 #include "Tools/BaseAssetToolkit.h"
@@ -24,13 +27,26 @@
 namespace UE::SceneState::Editor
 {
 
-const FName FSceneStateBlueprintEditor::SelectionState_StateMachine(TEXT("StateMachine"));
+const FLazyName FSceneStateBlueprintEditor::SelectionState_StateMachine(TEXT("StateMachine"));
+
+FSceneStateBlueprintEditor::FSceneStateBlueprintEditor()
+	: Debugger(MakeShared<FDebugger>())
+{
+}
+
+FSceneStateBlueprintEditor::~FSceneStateBlueprintEditor()
+{
+	Graph::OnBlueprintDebugObjectChanged.Remove(OnDebugObjectChangedHandle);
+	OnDebugObjectChangedHandle.Reset();
+}
 
 void FSceneStateBlueprintEditor::Init(USceneStateBlueprint* InBlueprint, const FAssetOpenArgs& InOpenArgs)
 {
 	check(InBlueprint);
 
 	AddBlueprintExtensions(*InBlueprint);
+
+	OnDebugObjectChangedHandle = Graph::OnBlueprintDebugObjectChanged.AddSP(this, &FSceneStateBlueprintEditor::OnDebugObjectChanged);
 
 	Super::InitBlueprintEditor(InOpenArgs.GetToolkitMode()
 		, InOpenArgs.ToolkitHost
@@ -65,6 +81,17 @@ void FSceneStateBlueprintEditor::AddBlueprintExtensions(USceneStateBlueprint& In
 	}
 }
 
+void FSceneStateBlueprintEditor::OnDebugObjectChanged(const Graph::FBlueprintDebugObjectChange& InDebugObjectChange)
+{
+	Debugger.Reset();
+
+	if (USceneStateObject* Object = Cast<USceneStateObject>(InDebugObjectChange.DebugObject))
+	{
+		Debugger = MakeShared<FDebugger>();
+		Debugger->AttachTo(Object);
+	}
+}
+
 void FSceneStateBlueprintEditor::RefreshEditors(ERefreshBlueprintEditorReason::Type InReason)
 {
 	Super::RefreshEditors(InReason);
@@ -87,8 +114,23 @@ void FSceneStateBlueprintEditor::RefreshMyBlueprint()
 
 void FSceneStateBlueprintEditor::JumpToHyperlink(const UObject* InObjectReference, bool bInRequestRename)
 {
-	if (Cast<USceneStateMachineGraph>(InObjectReference) || Cast<USceneStateTransitionGraph>(InObjectReference))
+	if (!InObjectReference)
 	{
+		return;
+	}
+
+	const bool bIsStateMachineObject = InObjectReference->IsA<USceneStateMachineGraph>()
+		|| InObjectReference->IsA<USceneStateTransitionGraph>()
+		|| InObjectReference->IsA<USceneStateMachineNode>();
+
+	if (bIsStateMachineObject)
+	{
+		const USceneStateMachineNode* const TargetNode = Cast<USceneStateMachineNode>(InObjectReference);
+		if (TargetNode)
+		{
+			InObjectReference = TargetNode->GetTypedOuter<UEdGraph>();
+		}
+
 		// Default to navigate the same document
 		FDocumentTracker::EOpenDocumentCause OpenMode = FDocumentTracker::NavigatingCurrentDocument;
 
@@ -99,11 +141,38 @@ void FSceneStateBlueprintEditor::JumpToHyperlink(const UObject* InObjectReferenc
 		}
 
 		OpenDocument(InObjectReference, OpenMode);
+
+		if (TargetNode)
+		{
+			JumpToNode(TargetNode);
+		}
 	}
 	else
 	{
 		Super::JumpToHyperlink(InObjectReference, bInRequestRename);
 	}
+}
+
+bool FSceneStateBlueprintEditor::InEditingMode() const
+{
+	// Always in editing mode when not in PIE
+	if (!IsPlayInEditorActive())
+	{
+		return true;
+	}
+
+	// Never in editing mode when debugging in bp
+	if (FSlateApplication::Get().InKismetDebuggingMode())
+	{
+		return false;
+	}
+
+	// By default, disallow editing while in PIE unless the blueprint allows it. 
+	if (const UBlueprint* Blueprint = GetBlueprintObj())
+	{
+		return Blueprint->CanAlwaysRecompileWhilePlayingInEditor();
+	}
+	return false;
 }
 
 void FSceneStateBlueprintEditor::CreateDefaultTabContents(const TArray<UBlueprint*>& InBlueprints)

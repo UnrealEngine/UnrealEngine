@@ -15,6 +15,7 @@
 
 #include "LiveLinkSourceFactory.generated.h"
 
+struct FLiveLinkSourcePreset;
 class ILiveLinkClient;
 class ILiveLinkSource;
 class SWidget;
@@ -64,6 +65,9 @@ public:
 
 	/** Create a new source from a ConnectionString */
 	virtual TSharedPtr<ILiveLinkSource> CreateSource(const FString& ConnectionString) const PURE_VIRTUAL(ULiveLinkSourceFactory::CreateSource, return TSharedPtr<ILiveLinkSource>(); );
+
+	/** Override this method in child classes to allow creating a source with more context from the source preset. */
+	LIVELINKINTERFACE_API virtual TSharedPtr<ILiveLinkSource> CreateSource(const FLiveLinkSourcePreset& SourcePreset);
 
 	/** Whether this factory is enabled. Can be overriden to disable it in certain configurations. */
 	virtual bool IsEnabled() const { return true; }

@@ -21,6 +21,8 @@
 #include "HairStrandsInterface.h"
 #include "HairStrandsData.h"
 
+struct FMegaLightsFrameTemporaries;
+
 FHairTransientResources* AllocateHairTransientResources(FRDGBuilder& GraphBuilder, FScene* Scene, const TArray<FViewInfo>& Views);
 
 void RenderHairPrePass(
@@ -36,7 +38,8 @@ void RenderHairBasePass(
 	FScene* Scene,
 	const FSceneTextures& SceneTextures,
 	TArray<FViewInfo>& Views,
-	FInstanceCullingManager& InstanceCullingManager);
+	FInstanceCullingManager& InstanceCullingManager,
+	TSharedPtr<FMegaLightsFrameTemporaries> MegaLightsContext);
 
 void RunHairStrandsBookmark(
 	FRDGBuilder& GraphBuilder, 

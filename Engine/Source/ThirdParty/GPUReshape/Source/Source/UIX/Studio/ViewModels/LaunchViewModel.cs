@@ -32,7 +32,6 @@ using System.Linq;
 using System.Reactive;
 using System.Reactive.Linq;
 using System.Windows.Input;
-using Avalonia;
 using Avalonia.Threading;
 using Bridge.CLR;
 using Discovery.CLR;
@@ -40,6 +39,7 @@ using DynamicData;
 using Message.CLR;
 using ReactiveUI;
 using Runtime.ViewModels.Workspace.Properties;
+using Studio.App;
 using Studio.Models.Environment;
 using Studio.Models.Workspace;
 using Studio.Services;
@@ -48,6 +48,7 @@ using Studio.Utils.Workspace;
 using Studio.ViewModels.Controls;
 using Studio.ViewModels.Traits;
 using Studio.ViewModels.Workspace;
+using Studio.ViewModels.Workspace.Configurations;
 using Studio.ViewModels.Workspace.Properties;
 using Studio.ViewModels.Workspace.Properties.Config;
 
@@ -151,6 +152,16 @@ namespace Studio.ViewModels
         {
             get => _suspendDeferredInitialization;
             set => this.RaiseAndSetIfChanged(ref _suspendDeferredInitialization, value);
+        }
+
+        /// <summary>
+        /// Launch and wait for the debugger?
+        /// </summary>
+        [DataMember]
+        public bool WaitForDebugger
+        {
+            get => _waitForDebugger;
+            set => this.RaiseAndSetIfChanged(ref _waitForDebugger, value);
         }
         
         /// <summary>
@@ -305,6 +316,24 @@ namespace Studio.ViewModels
         public Interaction<Unit, bool> AcceptLaunch { get; }
 
         /// <summary>
+        /// Current history keys
+        /// </summary>
+        public string[] SuspensionHistoryKeys
+        {
+            get => _suspensionHistoryKeys;
+            set => this.RaiseAndSetIfChanged(ref _suspensionHistoryKeys, value);
+        }
+
+        /// <summary>
+        /// Selected history key
+        /// </summary>
+        public string SelectedHistoryKey
+        {
+            get => _selectedHistoryKey;
+            set => this.RaiseAndSetIfChanged(ref _selectedHistoryKey, value);
+        }
+
+        /// <summary>
         /// Can a launch be performed now?
         /// </summary>
         public bool CanLaunch
@@ -361,13 +390,23 @@ namespace Studio.ViewModels
                 .OnItemRemoved(x => Configurations.Remove(x))
                 .Subscribe();
 
-            // Suspension
-            this.BindTypedSuspension();
-
-            // Try getting configuration from suspension
-            if (!string.IsNullOrEmpty(SelectedConfigurationName))
+            // App suspension
+            if (!CliApp.IsActive)
             {
-                SelectedConfiguration = Configurations.FirstOrDefault(x => x.Name == SelectedConfigurationName);
+                // Suspension
+                this.BindTypedSuspension();
+
+                // Get history
+                SuspensionHistoryKeys = this.GetSuspensionHistory();
+
+                // Bind on key changes
+                this.WhenAnyValue(x => x.SelectedHistoryKey).Skip(1).Subscribe(this.RecoverSuspendedHistory);
+
+                // Try getting configuration from suspension
+                if (!string.IsNullOrEmpty(SelectedConfigurationName))
+                {
+                    SelectedConfiguration = Configurations.FirstOrDefault(x => x.Name == SelectedConfigurationName);
+                }
             }
             
             // Default selection
@@ -459,11 +498,8 @@ namespace Studio.ViewModels
             // Install on new workspace
             SelectedConfiguration.Install(WorkspaceViewModel);
 
-            // Force recording state?
-            if (SelectedConfiguration.Flags.HasFlag(WorkspaceConfigurationFlag.RequiresSynchronousRecording))
-            {
-                SynchronousRecording = true;
-            }
+            // Update all the flags
+            ApplyAndResetFlags();
             
             // Re-apply properties
             OnDetailChanged();
@@ -476,6 +512,48 @@ namespace Studio.ViewModels
             
             // Set name for suspension
             SelectedConfigurationName = SelectedConfiguration.Name;
+        }
+
+        /// <summary>
+        /// Applies all implicit flags and handles configuration resets
+        /// </summary>
+        private void ApplyAndResetFlags()
+        {
+            if (SelectedConfiguration == null)
+            {
+                return;
+            }
+            
+            // If this is a custom workspace, reset misc states
+            if (SelectedConfiguration is CustomConfigurationViewModel)
+            {
+                SynchronousRecording = false;
+                Coverage = false;
+            }
+            
+            // Force recording state?
+            if (SelectedConfiguration.Flags.HasFlag(WorkspaceConfigurationFlag.RequiresSynchronousRecording))
+            {
+                SynchronousRecording = true;
+            }
+
+            // If safe-guarding isn't exposed, reset it
+            if (!SelectedConfiguration.Flags.HasFlag(WorkspaceConfigurationFlag.CanSafeGuard))
+            {
+                SafeGuard = false;
+            }
+            
+            // If detail isn't exposed, reset it
+            if (!SelectedConfiguration.Flags.HasFlag(WorkspaceConfigurationFlag.CanDetail))
+            {
+                Detail = false;
+            }
+            
+            // If texel addressing isn't exposed, reset it
+            if (!SelectedConfiguration.Flags.HasFlag(WorkspaceConfigurationFlag.CanUseTexelAddressing))
+            {
+                TexelAddressing = false;
+            }
         }
 
         /// <summary>
@@ -541,6 +619,16 @@ namespace Studio.ViewModels
             {
                 return;
             }
+            
+            // App suspension
+            if (!CliApp.IsActive)
+            {
+                // Suspend all properties for this one
+                this.SuspendHistory(_applicationPath);
+
+                // Get history
+                SuspensionHistoryKeys = this.GetSuspensionHistory();
+            }
 
             // Prevent launches for now
             _canLaunch = false;
@@ -557,6 +645,7 @@ namespace Studio.ViewModels
             processInfo.captureChildProcesses = _captureChildProcesses;
             processInfo.attachAllDevices = _attachAllDevices;
             processInfo.suspendDeferredInitialization = _suspendDeferredInitialization;
+            processInfo.waitForDebugger = _waitForDebugger;
             processInfo.redirectPipes = RedirectPipes;
 
             // Parse environment
@@ -758,13 +847,30 @@ namespace Studio.ViewModels
                 // Create workspace
                 var workspace = new ViewModels.Workspace.WorkspaceViewModel()
                 {
-                    Connection = _connectionViewModel
+                    Connection = _connectionViewModel,
+                    Configuration = SelectedConfiguration,
+                    LaunchState = CreateLaunchState()
                 };
                 
                 // Configure and register workspace
                 provider?.Install(workspace);
                 provider?.Add(workspace, true);
             });
+        }
+
+        /// <summary>
+        /// Create a launch state
+        /// </summary>
+        public WorkspaceLaunchState? CreateLaunchState()
+        {
+            return new()
+            {
+                Coverage = Coverage,
+                Detail = Detail,
+                SafeGuard = SafeGuard,
+                SynchronousRecording = SynchronousRecording,
+                TexelAddressing = TexelAddressing
+            };
         }
 
         /// <summary>
@@ -941,6 +1047,11 @@ namespace Studio.ViewModels
         /// Internal suspend state
         /// </summary>
         private bool _suspendDeferredInitialization;
+
+        /// <summary>
+        /// Internal wait state
+        /// </summary>
+        private bool _waitForDebugger;
         
         /// <summary>
         /// Internal safe guard state
@@ -976,5 +1087,15 @@ namespace Studio.ViewModels
         /// Instantiated process info
         /// </summary>
         private DiscoveryProcessInfo _discoveryProcessInfo = new();
+
+        /// <summary>
+        /// Internal history keys
+        /// </summary>
+        private string[] _suspensionHistoryKeys;
+        
+        /// <summary>
+        /// Internal key selection
+        /// </summary>
+        private string _selectedHistoryKey;
     }
 }

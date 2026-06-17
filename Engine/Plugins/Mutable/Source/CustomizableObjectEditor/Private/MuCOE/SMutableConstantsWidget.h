@@ -5,7 +5,7 @@
 #include "MuR/Image.h"
 #include "MuR/Mesh.h"
 #include "MuR/Operations.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/STileView.h"
 
@@ -35,7 +35,7 @@ struct FMutableConstantElement
 */
 struct FMutableConstantImageElement : public FMutableConstantElement
 {
-	TSharedPtr<const UE::Mutable::Private::FImage> ImagePtr;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> ImagePtr;
 };
 
 /**
@@ -43,7 +43,7 @@ struct FMutableConstantImageElement : public FMutableConstantElement
 */
 struct FMutableConstantMeshElement : public FMutableConstantElement
 {
-	TSharedPtr<const UE::Mutable::Private::FMesh> MeshPtr;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MeshPtr;
 };
 
 /**
@@ -59,7 +59,7 @@ struct FMutableConstantStringElement : public FMutableConstantElement
 */
 struct FMutableConstantLayoutElement : public FMutableConstantElement
 {
-	TSharedPtr<const UE::Mutable::Private::FLayout> Layout;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLayout> Layout;
 };
 
 /**
@@ -67,7 +67,7 @@ struct FMutableConstantLayoutElement : public FMutableConstantElement
 */
 struct FMutableConstantSkeletonElement : public FMutableConstantElement
 {
-	TSharedPtr<const UE::Mutable::Private::FSkeleton> Skeleton;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton> Skeleton;
 };
 
 /**
@@ -75,7 +75,15 @@ struct FMutableConstantSkeletonElement : public FMutableConstantElement
 */
 struct FMutableConstantPhysicsElement : public FMutableConstantElement
 {
-	TSharedPtr<const UE::Mutable::Private::FPhysicsBody> Physics;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FPhysicsBody> Physics;
+};
+
+/**
+* Cache object used for the generation of the ui elements related to the constant materials found on the model
+*/
+struct FMutableConstantMaterialElement : public FMutableConstantElement
+{
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial> MutableMaterial;
 };
 
 /**
@@ -126,7 +134,7 @@ public:
 	 * @param InMutableProgramPtr - Pointer to the UE::Mutable::Private::FProgram object that holds the constants data.
 	 * @param  InMutableCodeViewerPtr - Pointer to the MutableCodeViewer tasked with the previewing of the constant values
 	 */
-	void Construct(const FArguments& InArgs, const UE::Mutable::Private::FProgram*  InMutableProgramPtr ,  TSharedPtr<SMutableCodeViewer> InMutableCodeViewerPtr);
+	void Construct(const FArguments& InArgs, TSharedPtr<UE::Mutable::Private::FModel> InModel,  TSharedPtr<SMutableCodeViewer> InMutableCodeViewerPtr);
 
 	/** It clears the selected element for all constant view slates (SListView and STileView) except the one that shows the data of the provided type
 	 * @param ExceptionDataType The type of data of the slate container that we want to skip when clearing the selected elements.
@@ -138,8 +146,8 @@ public:
 private:
 
 	/** Mutable object containing the constants data */
-	const UE::Mutable::Private::FProgram* MutableProgramPtr = nullptr;
-
+	TSharedPtr<UE::Mutable::Private::FModel> MutableModel;
+	
 	/** Slate capable of accessing the previewer object */
 	TSharedPtr<SMutableCodeViewer> MutableCodeViewerPtr = nullptr;
 	
@@ -147,7 +155,7 @@ private:
 	 *Sets the back end for the operation of this widget. Each time this is done the ui backend gets updated
 	 * @param InProgram - Mutable program object holding all the constants data
 	 */
-	void SetProgram(const UE::Mutable::Private::FProgram* InProgram);
+	void SetModel(const TSharedPtr<UE::Mutable::Private::FModel>& InModel);
 
 	/*
 	 * Pointers to all slates showing the constants
@@ -173,6 +181,9 @@ private:
 	TSharedPtr<SMutableMultiPageListView<TSharedPtr<FMutableConstantMeshElement>>> MeshListViewHandler;
 	TSharedPtr<TArray<TSharedPtr<FMutableConstantMeshElement>>> ConstantMeshElements;
 	
+	TSharedPtr<SMutableMultiPageListView<TSharedPtr<FMutableConstantMaterialElement>>> MaterialistViewHandler;
+	TSharedPtr<TArray<TSharedPtr<FMutableConstantMaterialElement>>> ConstantMaterialElements;
+	
 	TArray<TSharedPtr<FMutableConstantStringElement>> ConstantStringElements;
 	TArray<TSharedPtr<FMutableConstantLayoutElement>> ConstantLayoutElements;
 	TArray<TSharedPtr<FMutableConstantProjectorElement>> ConstantProjectorElements;
@@ -197,6 +208,7 @@ private:
 	void LoadConstantCurves();
 	void LoadConstantSkeletons();
 	void LoadConstantPhysics();
+	void LoadConstantMaterials();
 
 	/*
 	 * Proxy slates operation objects 
@@ -205,6 +217,7 @@ private:
 	void OnSelectedStringChanged(TSharedPtr<FMutableConstantStringElement> MutableConstantStringElement, ESelectInfo::Type SelectionType) const;
 	void OnSelectedImageChanged(TSharedPtr<FMutableConstantImageElement> MutableConstantImageElement, ESelectInfo::Type SelectionType) const;
 	void OnSelectedMeshChanged(TSharedPtr<FMutableConstantMeshElement> MutableConstantMeshElement, ESelectInfo::Type SelectionType) const;
+	void OnSelectedMaterialChanged(TSharedPtr<FMutableConstantMaterialElement> MutableConstantMaterialElement, ESelectInfo::Type SelectionType) const;
 	void OnSelectedLayoutChanged(TSharedPtr<FMutableConstantLayoutElement> MutableConstantLayoutElement, ESelectInfo::Type SelectionType) const;
 	void OnSelectedProjectorChanged(TSharedPtr<FMutableConstantProjectorElement> MutableConstantProjectorElement, ESelectInfo::Type SelectionType) const;
 	void OnSelectedMatrixChanged(TSharedPtr<FMutableConstantMatrixElement> MutableConstantMatrixElement, ESelectInfo::Type SelectionType) const;
@@ -212,6 +225,7 @@ private:
 	void OnSelectedCurveChanged(TSharedPtr<FMutableConstantCurveElement> MutableConstantCurveElement, ESelectInfo::Type SelectionType) const;
 	void OnSelectedSkeletonChanged(TSharedPtr<FMutableConstantSkeletonElement> MutableConstantSkeletonElement, ESelectInfo::Type SelectionType) const;
 	void OnSelectedPhysicsChanged(TSharedPtr<FMutableConstantPhysicsElement> MutableConstantPhysicsElement, ESelectInfo::Type SelectionType) const;
+	
 	/*
 	* UI updating methods
 	*/
@@ -219,6 +233,7 @@ private:
 	TSharedRef<ITableRow> OnGenerateStringRow(TSharedPtr<FMutableConstantStringElement> MutableConstantStringElement, const TSharedRef<STableViewBase>& OwnerTable) const;
 	TSharedRef<ITableRow> OnGenerateImageRow(TSharedPtr<FMutableConstantImageElement> MutableConstantImageElement, const TSharedRef<STableViewBase>& OwnerTable) const;
 	TSharedRef<ITableRow> OnGenerateMeshRow(TSharedPtr<FMutableConstantMeshElement> MutableConstantMeshElement, const TSharedRef<STableViewBase>& OwnerTable) const;
+	TSharedRef<ITableRow> OnGenerateMaterialRow(TSharedPtr<FMutableConstantMaterialElement> MutableConstantMaterialElement, const TSharedRef<STableViewBase>& OwnerTable) const;
 	TSharedRef<ITableRow> OnGenerateLayoutRow(TSharedPtr<FMutableConstantLayoutElement> MutableConstantLayoutElement, const TSharedRef<STableViewBase>& OwnerTable) const;
 	TSharedRef<ITableRow> OnGenerateProjectorRow(TSharedPtr<FMutableConstantProjectorElement> MutableConstantProjectorElement, const TSharedRef<STableViewBase>& OwnerTable)const;
 	TSharedRef<ITableRow> OnGenerateMatrixRow(TSharedPtr<FMutableConstantMatrixElement> MutableConstantMatrixElement, const TSharedRef<STableViewBase>& OwnerTable) const;
@@ -252,8 +267,19 @@ private:
 	void OnMeshTableSortRequested(EColumnSortPriority::Type ColumnSortPriority, const FName& ColumnID, EColumnSortMode::Type ColumnSortMode);
 	EColumnSortMode::Type GetMeshListColumnSortMode(FName ColumnName) const;
 
+	/**
+	 * Materials List sorting methods
+	 */
+	
+	FName MaterialConstantsLastSortedColumnID = "";
+	EColumnSortMode::Type MaterialListSortMode = EColumnSortMode::Type::None;
+	
+	void OnMaterialsTableSortRequested(EColumnSortPriority::Type ColumnSortPriority, const FName& ColumnID, EColumnSortMode::Type ColumnSortMode);
+	EColumnSortMode::Type GetMaterialListColumnSortMode(FName ColumnName) const;
+
+	
 	/*
-	 * Expandable areas objects and behaviours
+	 * Expandable areas objects and behaviors
 	 */
 
 	// Pointers to all expandable areas part of this slate 
@@ -267,6 +293,7 @@ private:
 	TSharedPtr<SExpandableArea> CurvesExpandableArea;
 	TSharedPtr<SExpandableArea> SkeletonsExpandableArea;
 	TSharedPtr<SExpandableArea> PhysicsExpandableArea;
+	TSharedPtr<SExpandableArea> MaterialsExpandableArea;
 
 	/** Array with all expandable areas set on this object. Used for dynamic expansion/contraction */
 	TArray<TSharedPtr<SExpandableArea>> ExpandableAreas;
@@ -285,7 +312,8 @@ private:
 	void OnCurvesRegionExpansionChanged(bool bExpanded);
 	void OnSkeletonsRegionExpansionChanged(bool bExpanded);
 	void OnPhysicsRegionExpansionChanged(bool bExpanded);
-	
+	void OnMaterialsRegionExpansionChanged(bool bExpanded);
+
 	/** Method called each time one expandable area changes expansion state
 	 * @param InException - Pointer to the expandable area that will not be contracted while all the others will
 	 */
@@ -306,7 +334,8 @@ private:
 	FText ConstantCurvesFormattedSize;
 	FText ConstantSkeletonsFormattedSize;
 	FText ConstantPhysicsFormattedSize;
-	
+	FText ConstantMaterialsFormattedSize;
+
 	/*
 	 * Callback methods used for drawing the titles of each of the constant expandable areas
 	 */
@@ -321,7 +350,8 @@ private:
 	FText OnDrawCurvesAreaTitle() const;
 	FText OnDrawSkeletonsAreaTitle() const;
 	FText OnDrawPhysicsAreaTitle() const;
-	
+	FText OnDrawMaterialsAreaTitle() const;
+
 };
 
 

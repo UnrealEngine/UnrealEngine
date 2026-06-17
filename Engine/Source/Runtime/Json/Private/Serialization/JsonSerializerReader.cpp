@@ -198,9 +198,9 @@ void FJsonSerializerReader::SerializeMap(FStringView Name, FJsonSerializableKeyV
 	{
 		TSharedPtr<FJsonObject> JsonMap = JsonObject->GetObjectField(Name);
 		// Iterate all of the keys and their values
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
 		{
-			Map.Add(Pair.Key, Pair.Value->AsString());
+			Map.Add(FString(Pair.Key), Pair.Value->AsString());
 		}
 	}
 }
@@ -211,10 +211,10 @@ void FJsonSerializerReader::SerializeMap(FStringView Name, FJsonSerializableKeyV
 	{
 		TSharedPtr<FJsonObject> JsonMap = JsonObject->GetObjectField(Name);
 		// Iterate all of the keys and their values
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
 		{
 			const int32 Value = (int32)Pair.Value->AsNumber();
-			Map.Add(Pair.Key, Value);
+			Map.Add(FString(Pair.Key), Value);
 		}
 	}
 }
@@ -225,7 +225,7 @@ void FJsonSerializerReader::SerializeMap(FStringView Name, FJsonSerializableKeyV
 	{
 		TSharedPtr<FJsonObject> JsonMap = JsonObject->GetObjectField(Name);
 		// Iterate all of the keys and their values
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
 		{
 			FJsonSerializableArrayInt TempArray;
 			for (const TSharedPtr<FJsonValue>& ArrayValue : Pair.Value->AsArray())
@@ -236,7 +236,7 @@ void FJsonSerializerReader::SerializeMap(FStringView Name, FJsonSerializableKeyV
 					TempArray.Add(IntValue);
 				}
 			}
-			Map.Add(Pair.Key, TempArray);
+			Map.Add(FString(Pair.Key), TempArray);
 		}
 	}
 }
@@ -247,10 +247,10 @@ void FJsonSerializerReader::SerializeMap(FStringView Name, FJsonSerializableKeyV
 	{
 		TSharedPtr<FJsonObject> JsonMap = JsonObject->GetObjectField(Name);
 		// Iterate all of the keys and their values
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
 		{
 			const int64 Value = (int64)Pair.Value->AsNumber();
-			Map.Add(Pair.Key, Value);
+			Map.Add(FString(Pair.Key), Value);
 		}
 	}
 }
@@ -261,10 +261,10 @@ void FJsonSerializerReader::SerializeMap(FStringView Name, FJsonSerializableKeyV
 	{
 		TSharedPtr<FJsonObject> JsonMap = JsonObject->GetObjectField(Name);
 		// Iterate all of the keys and their values
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
 		{
 			const float Value = (float)Pair.Value->AsNumber();
-			Map.Add(Pair.Key, Value);
+			Map.Add(FString(Pair.Key), Value);
 		}
 	}
 }
@@ -275,11 +275,11 @@ void FJsonSerializerReader::SerializeMap(FStringView Name, FJsonSerializableKeyS
 	{
 		TSharedPtr<FJsonObject> JsonMap = JsonObject->GetObjectField(Name);
 		// Iterate all of the keys and their values
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
 		{
 			if (Pair.Value.IsValid())
 			{
-				Map.Add(Pair.Key, UE::Json::ToSimpleJsonVariant(*Pair.Value));
+				Map.Add(FString(Pair.Key), UE::Json::ToSimpleJsonVariant(*Pair.Value));
 			}
 		}
 	}
@@ -293,7 +293,7 @@ void FJsonSerializerReader::SerializeSimpleMap(FJsonSerializableKeyValueMap& Map
 		FString Value;
 		if (KeyValueIt.Value()->TryGetString(Value))
 		{
-			Map.Add(KeyValueIt.Key(), MoveTemp(Value));
+			Map.Add(FString(KeyValueIt.Key()), MoveTemp(Value));
 		}
 	}
 }
@@ -304,12 +304,12 @@ void FJsonSerializerReader::SerializeMapSafe(FStringView Name, FJsonSerializable
 	{
 		// Iterate all of the keys and their values, only taking simple types (not array/object), all in string form
 		TSharedPtr<FJsonObject> JsonMap = JsonObject->GetObjectField(Name);
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
 		{
 			FString Value;
 			if (Pair.Value->TryGetString(Value))
 			{
-				Map.Add(Pair.Key, MoveTemp(Value));
+				Map.Add(FString(Pair.Key), MoveTemp(Value));
 			}
 		}
 	}

@@ -96,7 +96,7 @@ struct FSoundBaseEditorData
 
 public:
 	/** Override the Editor Preference to use submixes on preview playback */
-	UPROPERTY(EditAnywhere, Transient, SkipSerialization, Category = Developer, meta = (DisplayName = "Use Submixes on preview"))
+	UPROPERTY(EditAnywhere, Transient, SkipSerialization, Category = "Developer", meta = (DisplayName = "Use Submixes on preview"))
 	EUseSubmixOnPreviewMode OverrideUseSubmixesOnPreview = EUseSubmixOnPreviewMode::UseEditorPreference;
 };
 
@@ -113,7 +113,7 @@ private:
 
 public:
 	/** Sound class this sound belongs to */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Sound, meta = (DisplayName = "Class"), AssetRegistrySearchable)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sound", meta = (DisplayName = "Sound Class"), AssetRegistrySearchable)
 	TObjectPtr<USoundClass> SoundClassObject;
 
 #if WITH_EDITORONLY_DATA
@@ -123,11 +123,11 @@ public:
 #endif //WITH_EDITORONLY_DATA
 
 	/** When "au.3dVisualize.Attenuation" has been specified, draw this sound's attenuation shape when the sound is audible. For debugging purposes only. */
-	UPROPERTY(EditAnywhere, Category = Developer, meta = (DisplayName = "Enable Attenuation Debug"))
+	UPROPERTY(EditAnywhere, Category = "Developer", meta = (DisplayName = "Enable Attenuation Debug"))
 	uint8 bDebug : 1;
 
 	/** Whether or not to override the sound concurrency object with local concurrency settings. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice Management|Concurrency")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice Management", meta=(InlineEditConditionToggle))
 	uint8 bOverrideConcurrency : 1;
 
 #if WITH_EDITORONLY_DATA
@@ -137,15 +137,15 @@ public:
 #endif //WITH_EDITORONLY_DATA
 
 	/** Whether or not to enable sending this audio's output to buses.  */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Effects|Source")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Routing", meta = (InlineEditConditionToggle))
 	uint8 bEnableBusSends : 1;
 
 	/** If enabled, sound will route to the Master Submix by default or to the Base Submix if defined. If disabled, sound will route ONLY to the Submix Sends and/or Bus Sends */
-	UPROPERTY(EditAnywhere, Category = "Effects|Submix")
+	UPROPERTY(EditAnywhere, Category = "Routing", meta = (InlineEditConditionToggle))
 	uint8 bEnableBaseSubmix : 1;
 
 	/** Whether or not to enable Submix Sends other than the Base Submix. */
-	UPROPERTY(EditAnywhere, Category = "Effects|Submix", meta = (DisplayAfter = "SoundSubmixObject"))
+	UPROPERTY(EditAnywhere, Category = "Routing", meta = (InlineEditConditionToggle))
 	uint8 bEnableSubmixSends : 1;
 
 	/** Whether or not this sound has a delay node */
@@ -162,7 +162,7 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 	/** Bypass volume weighting priority upon evaluating whether sound should remain active when max channel count is met (See platform Audio Settings). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice Management|Priority")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice Management")
 	uint8 bBypassVolumeScaleForPriority : 1;
 
 	/** Virtualization behavior, determining if a sound may revive and how it continues playing when culled or evicted (limited to looping sounds). */
@@ -184,11 +184,11 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 	/** Set of concurrency settings to observe (if override is set to false).  Sound must pass all concurrency settings to play. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice Management|Concurrency", meta = (EditCondition = "!bOverrideConcurrency"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice Management", meta = (EditCondition = "!bOverrideConcurrency"))
 	TSet<TObjectPtr<USoundConcurrency>> ConcurrencySet;
 
 	/** If Override Concurrency is true, concurrency settings to use. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice Management|Concurrency", meta = (EditCondition = "bOverrideConcurrency"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice Management", meta = (EditCondition = "bOverrideConcurrency"))
 	FSoundConcurrencySettings ConcurrencyOverrides;
 
 #if WITH_EDITORONLY_DATA
@@ -198,56 +198,60 @@ public:
 #endif
 
 	/** Duration of sound in seconds. */
-	UPROPERTY(Category = Developer, AssetRegistrySearchable, VisibleAnywhere, BlueprintReadOnly)
+	UPROPERTY(Category = "Info|Format", AssetRegistrySearchable, VisibleAnywhere, BlueprintReadOnly)
 	float Duration;
 
 	/** The MaxDistance property is calculated statically on load or at asset edit time, but is not reliable at runtime.
 	  * the GetMaxDistance function should be used to determine the applied max distance based on runtime behavior. */
-	UPROPERTY(Category = Developer, AssetRegistrySearchable, VisibleAnywhere, BlueprintReadOnly)
+	UPROPERTY(Category = "Developer", AssetRegistrySearchable, VisibleAnywhere, BlueprintReadOnly)
 	float MaxDistance;
 
 	/** Total number of samples (in the thousands). Useful as a metric to analyze the relative size of a given sound asset in content browser. */
-	UPROPERTY(Category = Developer, AssetRegistrySearchable, VisibleAnywhere, BlueprintReadOnly)
+	UPROPERTY(Category = "Info|Format", AssetRegistrySearchable, VisibleAnywhere, BlueprintReadOnly)
 	float TotalSamples;
 
 	/** Used to determine whether sound can play or remain active if channel limit is met, where higher value is higher priority
 	  * (see platform's Audio Settings 'Max Channels' property). Unless bypassed, value is weighted with the final volume of the
 	  * sound to produce final runtime priority value.
 	  */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice Management|Priority", meta = (ClampMin = "0.0", UIMin = "0.0", ClampMax = "100.0", UIMax = "100.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice Management", meta = (ClampMin = "0.0", UIMin = "0.0", ClampMax = "100.0", UIMax = "100.0", DisplayPriority=-1))
 	float Priority;
 
 	/** Attenuation settings package for the sound */
-	UPROPERTY(EditAnywhere, Category = Attenuation, meta = (EditCondition = "IsAttenuationSettingsEditable"))
+	UPROPERTY(EditAnywhere, Category = "Sound", meta = (EditCondition = "IsAttenuationSettingsEditable"))
 	TObjectPtr<USoundAttenuation> AttenuationSettings;
 
 	/** Submix to route sound output to. If unset, falls back to referenced SoundClass submix.
 	  * If SoundClass submix is unset, sends to the 'Master Submix' as set in the 'Audio' category of Project Settings'. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Effects|Submix", meta = (DisplayName = "Base Submix", EditCondition = "bEnableBaseSubmix"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Routing", meta = (DisplayName = "Base Submix", EditCondition = "bEnableBaseSubmix"))
 	TObjectPtr<USoundSubmixBase> SoundSubmixObject;
 
 	/** Array of submix sends to which a prescribed amount (see 'Send Level') of this sound is sent. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Effects|Submix", meta = (DisplayName = "Submix Sends", EditCondition = "bEnableSubmixSends"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Routing", meta = (DisplayName = "Submix Sends", EditCondition = "bEnableSubmixSends"))
 	TArray<FSoundSubmixSendInfo> SoundSubmixSends;
 
 	/** The source effect chain to use for this sound. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Effects|Source")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
 	TObjectPtr<USoundEffectSourcePresetChain> SourceEffectChain;
 
 	/** This sound will send its audio output to this list of buses if there are bus instances playing after source effects are processed. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Effects|Source", meta = (DisplayName = "Post-Effect Bus Sends", EditCondition = "bEnableBusSends"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Routing", meta = (DisplayName = "Post-Effect Bus Sends", EditCondition = "bEnableBusSends"))
 	TArray<FSoundSourceBusSendInfo> BusSends;
 
 	/** This sound will send its audio output to this list of buses if there are bus instances playing before source effects are processed. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Effects|Source", meta = (DisplayName = "Pre-Effect Bus Sends", EditCondition = "bEnableBusSends"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Routing", meta = (DisplayName = "Pre-Effect Bus Sends", EditCondition = "bEnableBusSends"))
 	TArray<FSoundSourceBusSendInfo> PreEffectBusSends;
 
+	/** This sound will send its audio output to this list of buses if there are bus instances playing after attenuation is applied */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Routing", meta = (DisplayName = "Post-Attenuation Bus Sends", EditCondition = "bEnableBusSends"))
+	TArray<FSoundSourceBusSendInfo> PostAttenuationBusSends;
+
 	/** Array of user data stored with the asset */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Instanced, Category = Advanced)
+	UPROPERTY(EditAnywhere, Instanced, Category = "Advanced")
 	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
 
 #if WITH_EDITORONLY_DATA	
-	UPROPERTY(EditAnywhere, Category = AudioProperties)
+	UPROPERTY(EditAnywhere, Category = "Sound")
 	TObjectPtr<UAudioPropertiesSheetAssetBase> AudioPropertiesSheet;
 
 	// //~ Begin IAudioPropertiesSheetAssetUserInterface

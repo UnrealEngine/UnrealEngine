@@ -16,6 +16,8 @@
 #include "Chaos/SkinnedTriangleMesh.h"
 #include "Chaos/WeightedLatticeImplicitObject.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "BuoyancyField.h"
+
 #if INTEL_ISPC
 #include "ChaosClothingSimulationSolver.ispc.generated.h"
 #endif
@@ -207,6 +209,10 @@ FClothingSimulationSolver::FClothingSimulationSolver(FClothingSimulationConfig* 
 		Evolution->AddGroupArray(&ReferenceSpaceLocations);
 		Evolution->AddGroupArray(&AppliedReferenceSpaceVelocities);
 		Evolution->AddGroupArray(&AppliedReferenceSpaceAngularVelocities);
+#if CHAOS_DEBUG_DRAW
+		Evolution->AddGroupArray(&OriginalReferenceSpaceVelocities);
+		Evolution->AddGroupArray(&OriginalReferenceSpaceAngularVelocities);
+#endif
 
 		Evolution->AddParticleArray(&Normals);
 		Evolution->AddParticleArray(&OldAnimationPositions);
@@ -300,6 +306,10 @@ FClothingSimulationSolver::FClothingSimulationSolver(FClothingSimulationConfig* 
 		PBDEvolution->AddArray(&ReferenceSpaceLocations);
 		PBDEvolution->AddArray(&AppliedReferenceSpaceVelocities);
 		PBDEvolution->AddArray(&AppliedReferenceSpaceAngularVelocities);
+#if CHAOS_DEBUG_DRAW
+		PBDEvolution->AddArray(&OriginalReferenceSpaceVelocities);
+		PBDEvolution->AddArray(&OriginalReferenceSpaceAngularVelocities);
+#endif
 
 		PBDEvolution->Particles().AddArray(&Normals);
 		PBDEvolution->Particles().AddArray(&OldAnimationPositions);
@@ -533,11 +543,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
+void FClothingSimulationSolver::SetSolverLOD(int32 LODIndex)
+{
+	checkfSlow(Config && Config->GetNumLODs(), TEXT("Config must be initialized first."));
+	SolverLOD = FMath::Min(LODIndex, Config->GetNumLODs() - 1);
+}
+
 void FClothingSimulationSolver::Reset()
 {
 	if (Evolution)
 	{
-		Evolution->Reset();
+		constexpr bool bResetGlobalRules = false;
+		Evolution->Reset(bResetGlobalRules);
 		ClothsConstraints.Reset();
 	}
 	else
@@ -1123,7 +1140,7 @@ void FClothingSimulationSolver::SetReferenceVelocityScale(uint32 GroupId,
 	FRealSingle MaxAngularAcceleration,
 	FRealSingle FictitiousAngularScale,
 	FRealSingle MaxVelocityScale,
-	bool bDisableFictitiousForces
+	EFictitiousForcesModel FictitiousForcesModel
 )
 {
 	FRigidTransform3 OldRootBoneLocalTransform = OldReferenceSpaceTransform;
@@ -1306,15 +1323,36 @@ void FClothingSimulationSolver::SetReferenceVelocityScale(uint32 GroupId,
 		Softs::FSolverRotation3(PreSimulationTransform.GetRotation()));
 
 	// Fictitious angular scale only applied for PBDEvolution. It's applied by ExternalForces for Evolution.
-	const FReal AppliedFictitiousAngularScale = bDisableFictitiousForces ? (FReal)0.f : (PBDEvolution ? FMath::Min((FReal)2., (FReal)FictitiousAngularScale) : (FReal)1.);
+	const FReal AppliedFictitiousAngularScale = (FictitiousForcesModel == EFictitiousForcesModel::None) ? (FReal)0.f : (PBDEvolution ? FMath::Min((FReal)2., (FReal)FictitiousAngularScale) : (FReal)1.);
+
+	FVec3 FictitiousAngularDisplacement;
+	switch (FictitiousForcesModel)
+	{
+	default:
+	case EFictitiousForcesModel::None:
+		FictitiousAngularDisplacement = FVec3(0);
+		break;
+	case EFictitiousForcesModel::Legacy:
+		FictitiousAngularDisplacement = ReferenceSpaceTransform.TransformVector(DeltaRotation) * AppliedFictitiousAngularScale;
+		break;
+	case EFictitiousForcesModel::AppliedScale:
+		FictitiousAngularDisplacement = ReferenceSpaceTransform.TransformVector(AppliedDeltaRotation) * AppliedFictitiousAngularScale;
+		break;
+	case EFictitiousForcesModel::FullScale:
+		FictitiousAngularDisplacement = ReferenceSpaceTransform.TransformVector(FullDeltaRotation) * AppliedFictitiousAngularScale;
+		break;
+	}
 
 	// Save the reference bone relative angular velocity for calculating the fictitious forces
-	const FVec3 FictitiousAngularDisplacement = ReferenceSpaceTransform.TransformVector(DeltaRotation)
-		* AppliedFictitiousAngularScale;
-	FictitiousAngularVelocities[GroupId] = DeltaTime > (Softs::FSolverReal)0.f ? Softs::FSolverVec3(FictitiousAngularDisplacement) / DeltaTime : Softs::FSolverVec3(0.f);
+	const bool bHasNonZeroDeltaTime = (DeltaTime > (Softs::FSolverReal)0.f);
+	FictitiousAngularVelocities[GroupId] = bHasNonZeroDeltaTime ? Softs::FSolverVec3(FictitiousAngularDisplacement) / DeltaTime : Softs::FSolverVec3(0.f);
 	ReferenceSpaceLocations[GroupId] = LocalSpaceScaleInv * (ReferenceSpaceTransform.GetLocation() - LocalSpaceLocation);
-	AppliedReferenceSpaceVelocities[GroupId] = DeltaTime > (Softs::FSolverReal)0.f ? FSolverVec3(LocalSpaceScaleInv * InOutAppliedReferenceVelocity) : Softs::FSolverVec3(0.f);
-	AppliedReferenceSpaceAngularVelocities[GroupId] = DeltaTime > (Softs::FSolverReal)0.f ? FSolverVec3(InOutAppliedReferenceAngularVelocity) : Softs::FSolverVec3(0.f);
+	AppliedReferenceSpaceVelocities[GroupId] = bHasNonZeroDeltaTime ? FSolverVec3(LocalSpaceScaleInv * InOutAppliedReferenceVelocity) : Softs::FSolverVec3(0.f);
+	AppliedReferenceSpaceAngularVelocities[GroupId] = bHasNonZeroDeltaTime ? FSolverVec3(InOutAppliedReferenceAngularVelocity) : Softs::FSolverVec3(0.f);
+#if CHAOS_DEBUG_DRAW
+	OriginalReferenceSpaceVelocities[GroupId] = bHasNonZeroDeltaTime ? FSolverVec3(LocalSpaceScaleInv * WorldDeltaTranslation / DeltaTime) : Softs::FSolverVec3(0.f);
+	OriginalReferenceSpaceAngularVelocities[GroupId] = bHasNonZeroDeltaTime ? FSolverVec3(FullDeltaRotation / DeltaTime) : Softs::FSolverVec3(0.f);
+#endif
 }
 
 Softs::FSolverReal FClothingSimulationSolver::SetParticleMassPerArea(Softs::FSolverParticlesRange& Particles, const FTriangleMesh& Mesh)
@@ -1340,7 +1378,7 @@ Softs::FSolverReal FClothingSimulationSolver::SetParticleMassPerArea(Softs::FSol
 		Particles.M(Tri[2]) += ThirdTriArea;
 	}
 
-	UE_LOG(LogChaosCloth, Verbose, TEXT("Total area: %f, SI total area: %f"), TotalArea, TotalArea / FMath::Square(ClothingSimulationSolverConstant::WorldScale));
+	UE_LOGF(LogChaosCloth, Verbose, "Total area: %f, SI total area: %f", TotalArea, TotalArea / FMath::Square(ClothingSimulationSolverConstant::WorldScale));
 	return TotalArea;
 
 }
@@ -1356,7 +1394,7 @@ void FClothingSimulationSolver::ParticleMassUpdateDensity(Softs::FSolverParticle
 		TotalMass += Particles.M(Vertex);
 	}
 
-	UE_LOG(LogChaosCloth, Verbose, TEXT("Total mass: %f, "), TotalMass);
+	UE_LOGF(LogChaosCloth, Verbose, "Total mass: %f, ", TotalMass);
 }
 
 void FClothingSimulationSolver::ParticleMassClampAndKinematicStateUpdate(Softs::FSolverParticlesRange& Particles, Softs::FSolverReal MinPerParticleMass, const TFunctionRef<bool(int32)>& KinematicPredicate)
@@ -1394,7 +1432,7 @@ Softs::FSolverReal FClothingSimulationSolver::SetParticleMassPerArea(int32 Offse
 		Particles.M(Tri[2]) += ThirdTriArea;
 	}
 
-	UE_LOG(LogChaosCloth, Verbose, TEXT("Total area: %f, SI total area: %f"), TotalArea, TotalArea / FMath::Square(ClothingSimulationSolverConstant::WorldScale));
+	UE_LOGF(LogChaosCloth, Verbose, "Total area: %f, SI total area: %f", TotalArea, TotalArea / FMath::Square(ClothingSimulationSolverConstant::WorldScale));
 	return TotalArea;
 }
 
@@ -1412,7 +1450,7 @@ void FClothingSimulationSolver::ParticleMassUpdateDensity(const FTriangleMesh& M
 		TotalMass += Particles.M(Vertex);
 	}
 
-	UE_LOG(LogChaosCloth, Verbose, TEXT("Total mass: %f, "), TotalMass);
+	UE_LOGF(LogChaosCloth, Verbose, "Total mass: %f, ", TotalMass);
 }
 
 void FClothingSimulationSolver::ParticleMassClampAndKinematicStateUpdate(int32 Offset, int32 Size, Softs::FSolverReal MinPerParticleMass, const TFunctionRef<bool(int32)>& KinematicPredicate)
@@ -2087,7 +2125,7 @@ void FClothingSimulationSolver::Update(Softs::FSolverReal InDeltaTime)
 		static int32 HitchCounter = 0;
 		if (--HitchCounter < 0)
 		{
-			UE_LOG(LogChaosCloth, Warning, TEXT("Hitching for %dms"), ClothSolverDebugHitchLength);
+			UE_LOGF(LogChaosCloth, Warning, "Hitching for %dms", ClothSolverDebugHitchLength);
 			FPlatformProcess::Sleep((float)ClothSolverDebugHitchLength * 0.001f);
 			HitchCounter = ClothSolverDebugHitchInterval;
 		}
@@ -2227,7 +2265,7 @@ void FClothingSimulationSolver::Update(Softs::FSolverReal InDeltaTime)
 			}
 
 			Time = Evolution ? Evolution->GetTime() : PBDEvolution->GetTime();
-			UE_LOG(LogChaosCloth, VeryVerbose, TEXT("DeltaTime: %.6f, Time = %.6f"), DeltaTime, Time);
+			UE_LOGF(LogChaosCloth, VeryVerbose, "DeltaTime: %.6f, Time = %.6f", DeltaTime, Time);
 		}
 	}
 
@@ -2482,6 +2520,29 @@ FBoxSphereBounds FClothingSimulationSolver::CalculateBounds() const
 		}
 
 		return FBoxSphereBounds(LocalSpaceLocation, FVector(0.f), 0.f);
+	}
+}
+
+
+bool FClothingSimulationSolver::UsesBuoyancy()
+{
+	static IConsoleVariable* const UsesBuoyancy = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Cloth.EnableBuoyancy"));
+	return UsesBuoyancy ? UsesBuoyancy->GetBool() && !IsLegacySolver() : false;
+}
+
+void FClothingSimulationSolver::PreSimulateBuoyancyField_GameThread(float dt, const UWorld* World, const FBox BoundingBox)
+{
+	auto& AllConstraints = ClothsConstraints;
+
+	for (auto& Pair : AllConstraints)
+	{
+		int32 Key = Pair.Key;
+		::Chaos::FClothConstraints* Constraints = Pair.Value.Get();
+
+		if (Buoyancy::FBuoyancyField *BuoyancyField = Constraints->GetBuoyancyField().Get())
+		{
+			BuoyancyField->PreSimulate_GameThread(dt, World, BoundingBox);
+		}
 	}
 }
 

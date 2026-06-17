@@ -2,10 +2,13 @@
 
 #include "PackageDataValidator.h"
 
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Misc/StringOutputDevice.h"
 #include "Models/ModelInterface.h"
 #include "UObject/PackageTrailer.h"
 #include "VirtualizationUtilities.h"
+
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::PackageDataValidator, FPackageDataValidator)
 
 FPackageDataValidator::FPackageDataValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition)
 	: FValidatorBaseAsync(InNameId, InParameters, InServiceProvider, InDefinition)
@@ -24,12 +27,12 @@ void FPackageDataValidator::ParseDefinition(const FString& InDefinition)
 
 	if (!Errors.IsEmpty())
 	{
-		UE_LOG(LogSubmitTool, Error, TEXT("[%s] Error loading parameter file %s"), *GetValidatorName(), *Errors);
+		UE_LOGF(LogSubmitTool, Error, "[%ls] Error loading parameter file %ls", *GetValidatorName(), *Errors);
 		FModelInterface::SetErrorState();
 	}
 }
 
-void FPackageDataValidator::StartAsyncWork(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
+void FPackageDataValidator::StartAsyncWork(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
 	this->StartAsyncTask([this, InFilteredFilesInCL](const UE::Tasks::FCancellationToken& InCancellationToken) -> bool
 	{
@@ -38,7 +41,7 @@ void FPackageDataValidator::StartAsyncWork(const FString& InCLDescription, const
 
 		bool bValid = true;
 
-		for (const FSourceControlStateRef& FileState : InFilteredFilesInCL)
+		for (const FSCFileRef& FileState : InFilteredFilesInCL)
 		{
 			for (const FString& Extension : TypedDefinition->ExcludedExtensions)
 			{

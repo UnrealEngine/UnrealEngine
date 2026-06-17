@@ -11,7 +11,7 @@ public:
 	/**
 	 * Call if we've likely modified the availability of the source code accessor. 
 	 */
-	virtual void RefreshAvailability() override {}
+	virtual void RefreshAvailability() override;
 
 	/**
 	 * Can we access source code.
@@ -86,21 +86,27 @@ public:
 
 private:
 
+	struct FLocation
+	{
+		bool IsValid() const
+		{
+			return URL.Len() > 0;
+		}
+
+		FString URL;
+	};
+
+	/** Location instance */
+	FLocation Location;
+
 	/** String storing the solution path obtained from the module manager to avoid having to use it on a thread */
 	mutable FString CachedSolutionPath;
 
-	/** Tests if CodeLite is present and returns path to it */
-	bool CanRunCodeLite(FString& OutPath) const;
-
-	/** Check if CodeLite is already running */
-	bool IsIDERunning();
+	/** Critical section for updating SolutionPath */
+	mutable FCriticalSection CachedSolutionPathCriticalSection;
 
 	/** Gets solution path */
 	FString GetSolutionPath() const;
 
-	// TODO Well, change that as soon as possible.
-#if PLATFORM_LINUX
-	pid_t FindProcess(const char* name);
-#endif
-
+	bool Launch(const TArray<FString>& InArgs);
 };

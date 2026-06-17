@@ -18,7 +18,6 @@ public:
 	UE_API UChaosCharacterFallingCheck(const FObjectInitializer& ObjectInitializer);
 
 	UE_API virtual void OnRegistered() override;
-	UE_API virtual void OnUnregistered() override;
 
 	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
 	UE_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
@@ -34,7 +33,7 @@ public:
 	float MaxUnsupportedTimeBeforeFalling = 0.06f;
 
 protected:
-	TObjectPtr<const class USharedChaosCharacterMovementSettings> SharedSettings;
+	TWeakObjectPtr<const class USharedChaosCharacterMovementSettings> SharedSettingsWeakPtr;
 };
 
 #undef UE_API

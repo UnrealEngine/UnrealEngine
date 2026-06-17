@@ -23,14 +23,14 @@ bool FDisplayClusterConfiguratorMPCDIImporter::ImportMPCDIIntoBlueprint(const FS
 	const FString MPCDIFileFullPath = DisplayClusterHelpers::filesystem::GetFullPathForConfigResource(InFilePath);
 	if (MPCDIFileFullPath.IsEmpty())
 	{
-		UE_LOG(DisplayClusterConfiguratorLog, Error, TEXT("Could not find the MPCDI file '%s'."), *InFilePath);
+		UE_LOGF(DisplayClusterConfiguratorLog, Error, "Could not find the MPCDI file '%ls'.", *InFilePath);
 		return false;
 	}
 
 	TMap<FString, TMap<FString, FDisplayClusterWarpMPCDIAttributes>> MPCDIFile;
 	if (!IDisplayClusterWarp::Get().ReadMPCDFileStructure(InFilePath, MPCDIFile))
 	{
-		UE_LOG(DisplayClusterConfiguratorLog, Error, TEXT("Could not read the data from the MPCDI file '%s'."), *InFilePath);
+		UE_LOGF(DisplayClusterConfiguratorLog, Error, "Could not read the data from the MPCDI file '%ls'.", *InFilePath);
 		return false;
 	}
 

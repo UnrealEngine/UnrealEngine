@@ -33,7 +33,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~ISourceControlRevision() {}
+	virtual ~ISourceControlRevision() = default;
 
 	/** 
 	 * Get this revision of the file & store it in a temp file.

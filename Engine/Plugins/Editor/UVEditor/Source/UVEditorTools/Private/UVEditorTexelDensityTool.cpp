@@ -448,11 +448,11 @@ void UUVEditorTexelDensityTool::UpdateHover()
 
 	FTransform3d Transform = Targets[HoverMeshIndex]->AppliedPreview->PreviewMesh->GetTransform();
 
-	//UE_LOG(UVEditorLog, Log, TEXT("Mesh: %d; Transform: %f %f %f;"), HoverMeshIndex, Transform.GetTranslation().X, Transform.GetTranslation().Y, Transform.GetTranslation().Z);
+	//UE_LOGF(UVEditorLog, Log, "Mesh: %d; Transform: %f %f %f;", HoverMeshIndex, Transform.GetTranslation().X, Transform.GetTranslation().Y, Transform.GetTranslation().Z);
 
 	Targets[HoverMeshIndex]->AppliedCanonical->GetTriVertices(HoverTid, VertA, VertB, VertC);
 
-	//UE_LOG(UVEditorLog, Log, TEXT("VECA: %f %f %f;"), VertA.X, VertA.Y, VertA.Z);
+	//UE_LOGF(UVEditorLog, Log, "VECA: %f %f %f;", VertA.X, VertA.Y, VertA.Z);
 
 	AppliedTriangleSet->AddTriangle(FRenderableTriangle(
 		TriangleSetMaterial,
@@ -506,7 +506,6 @@ void UUVEditorTexelDensityTool::Shutdown(EToolShutdownType ShutdownType)
 	{
 		// TODO: Arguably the live preview input router should do this for us before Shutdown(), but
 		// we don't currently have support for that...
-		LivePreviewInputRouter->ForceTerminateSource(LivePreviewBehaviorSource);
 		LivePreviewInputRouter->DeregisterSource(LivePreviewBehaviorSource);
 	}
 

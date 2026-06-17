@@ -57,8 +57,8 @@ class FSSChannel : public UE::Trace::FChannel
 };
 #endif
 
-UE_TRACE_CHANNEL_CUSTOM_DEFINE(ContextSwitchChannel, FCSChannel, "CPU context switches", false)
-UE_TRACE_CHANNEL_CUSTOM_DEFINE(StackSamplingChannel, FSSChannel, "Stack sampling", false)
+UE_TRACE_CHANNEL_CUSTOM_DEFINE(ContextSwitchChannel, FCSChannel, "Trace CPU context switches. On Windows, game/editor runtime should be run as administrator", false)
+UE_TRACE_CHANNEL_CUSTOM_DEFINE(StackSamplingChannel, FSSChannel, "Trace stack sampling events. On Windows, game/editor runtime should be run as administrator", false)
 
 /////////////////////////////////////////////////////////////////////
 
@@ -98,7 +98,7 @@ UE_TRACE_EVENT_END()
 
 void FPlatformEventsTrace::OutputSettings(uint32 SamplingIntervalUsec)
 {
-	bool bShouldTrace = UE_TRACE_CHANNELEXPR_IS_ENABLED(StackSamplingChannel) || UE_TRACE_CHANNELEXPR_IS_ENABLED(ContextSwitchChannel);
+	bool bShouldTrace = UE_TRACE_CHANNELEXPR_IS_ENABLED(StackSamplingChannel) || UE_TRACE_CHANNELEXPR_IS_ENABLED(ContextSwitchChannel); //-V501
 	UE_TRACE_LOG(PlatformEvent, Settings, bShouldTrace)
 		<< Settings.SamplingInterval(SamplingIntervalUsec);
 }
@@ -128,7 +128,7 @@ void FPlatformEventsTrace::OutputStackSample(uint64 Time, uint32 ThreadId, const
 
 void FPlatformEventsTrace::OutputThreadName(uint32 ThreadId, uint32 ProcessId, const TCHAR* Name, uint32 NameLen)
 {
-	bool bShouldTrace = UE_TRACE_CHANNELEXPR_IS_ENABLED(StackSamplingChannel) || UE_TRACE_CHANNELEXPR_IS_ENABLED(ContextSwitchChannel);
+	bool bShouldTrace = UE_TRACE_CHANNELEXPR_IS_ENABLED(StackSamplingChannel) || UE_TRACE_CHANNELEXPR_IS_ENABLED(ContextSwitchChannel); //-V501
 	UE_TRACE_LOG(PlatformEvent, ThreadName, bShouldTrace)
 		<< ThreadName.ThreadId(ThreadId)
 		<< ThreadName.ProcessId(ProcessId)

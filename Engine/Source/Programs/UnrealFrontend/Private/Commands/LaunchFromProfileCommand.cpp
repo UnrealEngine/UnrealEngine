@@ -9,11 +9,9 @@
 #include "ILauncher.h"
 #include "ILauncherServicesModule.h"
 #include "ITargetDeviceServicesModule.h"
-#include "UserInterfaceCommand.h"
+#include "UnrealFrontendMain.h"
 #include "Misc/CommandLine.h"
 #include "Misc/OutputDeviceRedirector.h"
-
-DEFINE_LOG_CATEGORY_STATIC(LogUFECommands, All, All);
 
 void FLaunchFromProfileCommand::Run(const FString& Params)
 {
@@ -22,7 +20,7 @@ void FLaunchFromProfileCommand::Run(const FString& Params)
 	FParse::Value(FCommandLine::Get(), TEXT("-PROFILENAME="), ProfileName);
 	if (ProfileName.IsEmpty())
 	{
-		UE_LOG(LogUFECommands, Warning, TEXT("Profile name was found.  Please use '-PROFILENAME=' in your command line."));
+		UE_LOGF(LogUFECommands, Warning, "Profile name was found.  Please use '-PROFILENAME=' in your command line.");
 		return;
 	}
 	
@@ -35,7 +33,7 @@ void FLaunchFromProfileCommand::Run(const FString& Params)
 	ITargetDeviceServicesModule& DeviceServiceModule = FModuleManager::LoadModuleChecked<ITargetDeviceServicesModule>(TEXT("TargetDeviceServices"));
 	TSharedRef<ITargetDeviceProxyManager> DeviceProxyManager = DeviceServiceModule.GetDeviceProxyManager();
 
-	UE_LOG(LogUFECommands, Display, TEXT("Begin the process of launching a project using the provided profile."));
+	UE_LOGF(LogUFECommands, Display, "Begin the process of launching a project using the provided profile.");
 	ILauncherRef LauncherRef = LauncherServicesModule.CreateLauncher();
 	ILauncherWorkerPtr LauncherWorkerPtr = LauncherRef->Launch(DeviceProxyManager, Profile.ToSharedRef());
 
@@ -47,7 +45,7 @@ void FLaunchFromProfileCommand::Run(const FString& Params)
 
 	TArray<ILauncherTaskPtr> TaskList;
 	int32 NumOfTasks = LauncherWorkerPtr->GetTasks(TaskList);	
-	UE_LOG(LogUFECommands, Display, TEXT("There are '%i' tasks to be completed."), NumOfTasks);
+	UE_LOGF(LogUFECommands, Display, "There are '%i' tasks to be completed.", NumOfTasks);
 
 	// Holds the current element in the TaskList array.
 	int32 TaskIndex = 0;
@@ -66,7 +64,7 @@ void FLaunchFromProfileCommand::Run(const FString& Params)
 			if (CurrentTask->GetDesc() == TriggeredTask) continue;
 
 			TriggeredTask = *CurrentTask->GetDesc();
-			UE_LOG(LogUFECommands, Display, TEXT("Current Task is %s"), *TriggeredTask);
+			UE_LOGF(LogUFECommands, Display, "Current Task is %ls", *TriggeredTask);
 			TaskIndex++;
 		}
 	}
@@ -79,12 +77,12 @@ void FLaunchFromProfileCommand::MessageReceived(const FString& InMessage)
 
 void FLaunchFromProfileCommand::LaunchCompleted(bool Outcome, double ExecutionTime, int32 ReturnCode)
 {
-	UE_LOG(LogUFECommands, Log, TEXT("Profile launch command %s."), Outcome ? TEXT("is SUCCESSFUL") : TEXT("has FAILED"));
+	UE_LOGF(LogUFECommands, Log, "Profile launch command %ls.", Outcome ? TEXT("is SUCCESSFUL") : TEXT("has FAILED"));
 	bTestRunning = false;
 }
 
 void FLaunchFromProfileCommand::LaunchCanceled(double ExecutionTime)
 {
-	UE_LOG(LogUFECommands, Log, TEXT("Profile launch command was canceled."));
+	UE_LOGF(LogUFECommands, Log, "Profile launch command was canceled.");
 	bTestRunning = false;
 }

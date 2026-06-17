@@ -8,6 +8,7 @@
 #include "USDListener.h"
 #include "USDMemory.h"
 #include "USDPrimConversion.h"
+#include "USDSetUtils.h"
 #include "USDStageActor.h"
 #include "USDTypesConversion.h"
 #include "USDValueConversion.h"
@@ -201,6 +202,15 @@ namespace UsdUtils
 						*ObjectPath,
 						*ConvertedChange.PrimTypeName,
 						*FString::Join(ConvertedChange.PrimAppliedSchemas, TEXT(", "))
+					);
+				}
+
+				if (Prim && ConvertedChange.Flags.bDidRename)
+				{
+					USD_LOG_INFO(
+						TEXT("Recorded the rename of prim '%s' into '%s'"),
+						*ConvertedChange.OldPath,
+						*ObjectPath
 					);
 				}
 
@@ -673,7 +683,7 @@ namespace UsdUtils
 	}
 
 	/** Applies the field value pairs to all prims on the stage, and returns a list of prim paths for modified prims */
-	TSet<FString> ApplyFieldMapToStage(const FTransactorEditStorage& EditStorage, EApplicationDirection Direction, AUsdStageActor* StageActor)
+	UsdUtils::FCaseSensitiveStringSet ApplyFieldMapToStage(const FTransactorEditStorage& EditStorage, EApplicationDirection Direction, AUsdStageActor* StageActor)
 	{
 		UE::FUsdStage& Stage = StageActor->GetOrOpenUsdStage();
 		if (!Stage)
@@ -681,7 +691,7 @@ namespace UsdUtils
 			return {};
 		}
 
-		TSet<FString> PrimsChanged;
+		UsdUtils::FCaseSensitiveStringSet PrimsChanged;
 
 		int32 Start = 0;
 		int32 End = 0;
@@ -968,7 +978,7 @@ namespace UsdUtils
 			// transaction buffer.
 			FScopedBlockNotices BlockNotices(StageActor->GetUsdListener());
 
-			TSet<FString> PrimsChanged = UsdUtils::ApplyFieldMapToStage(	//
+			UsdUtils::FCaseSensitiveStringSet PrimsChanged = UsdUtils::ApplyFieldMapToStage(	//
 				Values,
 				UsdUtils::EApplicationDirection::Reverse,
 				StageActor
@@ -1021,7 +1031,7 @@ namespace UsdUtils
 
 			UE::FUsdStage& Stage = StageActor->GetOrOpenUsdStage();
 
-			TSet<FString> PrimsChanged;
+			UsdUtils::FCaseSensitiveStringSet PrimsChanged;
 			if (bIsApplyingConcertSync && ReceivedValuesBeforeUndo.IsSet())
 			{
 				// If we're applying a received ConcertSync transaction that actually is an undo on the source client then we want to use it's

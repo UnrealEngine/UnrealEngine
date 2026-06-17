@@ -52,7 +52,7 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void Candidates()
 		{
-			Random random = new Random(0);
+			Random random = new(0);
 
 			byte[] bytes = new byte[16 * 1024 * 1024];
 			random.NextBytes(bytes);
@@ -73,7 +73,7 @@ namespace EpicGames.Core.Tests
 				{
 					Assert.AreEqual(lastOffset + MaxSize, expected[idx].Offset);
 					idx++;
-					lastOffset = lastOffset + MaxSize;
+					lastOffset += MaxSize;
 				}
 				if (offset >= lastOffset + MinSize)
 				{

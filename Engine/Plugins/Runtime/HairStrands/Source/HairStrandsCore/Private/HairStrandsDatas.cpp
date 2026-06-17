@@ -296,7 +296,12 @@ void FHairStrandsBulkCommon::FQuery::Add(FHairBulkContainer& In, const TCHAR* In
 			InOffset = 0;
 			InSize = In.Data.GetBulkDataSize();
 		}
-		check (InSize >= InOffset);
+
+		// If the offset is incorrect (tracking issue?) reload the whole requested size
+		if (InSize < InOffset)
+		{
+			InOffset = 0;
+		}
 
 		check(StreamingRequest);
 
@@ -538,8 +543,8 @@ void FHairStreamingRequest::Request(uint32 InRequestedCurveCount, uint32 InReque
 			{
 				FHairStreamingRequest::FChunk& Chunk = *(FHairStreamingRequest::FChunk*)Response.UserData;
 				Chunk.Status = FHairStreamingRequest::FChunk::Failed;
-				UE_CLOG(bLogErrors, LogHairStrands, Error,
-					TEXT("[Groom] DDC request failed for '%s' (Key:%s) "), *InOwnerName.ToString(), *In.DerivedDataKey);
+				UE_CLOGF(bLogErrors, LogHairStrands, Error,
+					"[Groom] DDC request failed for '%ls' (Key:%ls) ", *InOwnerName.ToString(), *In.DerivedDataKey);
 			}
 		});
 
@@ -585,6 +590,26 @@ void FHairStreamingRequest::FChunk::Release()
 /////////////////////////////////////////////////////////////////////////////////////////
 // Rest bulk data
 
+uint32 FHairStrandsBulkData::ConvertDataFlagsToHairStrandsFlags(uint32 In)
+{
+	uint32 Out = 0;
+	Out |= !!(In & EDataFlags::DataFlags_HasTrimmedPoint) 		? uint32(EHairStrandsFlags::HasTrimmedPoint)	: 0u;
+	Out |= !!(In & EDataFlags::DataFlags_HasTrimmedCurve) 		? uint32(EHairStrandsFlags::HasTrimmedCurve)	: 0u;
+	Out |= !!(In & EDataFlags::DataFlags_HasShuffledCurves) 	? uint32(EHairStrandsFlags::HasShuffledCurve)	: 0u;
+	Out |= !!(In & EDataFlags::DataFlags_HasExtraEndingPoint) 	? uint32(EHairStrandsFlags::HasExtraEndingPoint): 0u;
+	return Out;
+}
+
+uint32 FHairStrandsBulkData::ConvertDataFlagsFromHairStrandsFlags(uint32 In)
+{
+	uint32 Out = 0;
+	Out |= !!(In & uint32(EHairStrandsFlags::HasTrimmedPoint)) 		? EDataFlags::DataFlags_HasTrimmedPoint		: 0u;
+	Out |= !!(In & uint32(EHairStrandsFlags::HasTrimmedCurve)) 		? EDataFlags::DataFlags_HasTrimmedCurve		: 0u;
+	Out |= !!(In & uint32(EHairStrandsFlags::HasShuffledCurve)) 	? EDataFlags::DataFlags_HasShuffledCurves	: 0u;
+	Out |= !!(In & uint32(EHairStrandsFlags::HasExtraEndingPoint)) 	? EDataFlags::DataFlags_HasExtraEndingPoint	: 0u;
+	return Out;
+}
+
 void FHairStrandsBulkData::SerializeHeader(FArchive& Ar, UObject* Owner)
 {
 	GetResourceVersion(Ar);
@@ -598,6 +623,9 @@ void FHairStrandsBulkData::SerializeHeader(FArchive& Ar, UObject* Owner)
 	Ar << Header.MaxPointPerCurve;
 	Ar << Header.AvgPointPerCurve;
 	Ar << Header.Flags;
+	Ar << Header.Hash.PositionHash;
+	Ar << Header.Hash.CurveCountHash;
+	Ar << Header.Hash.CurveOffsetHash;
 	for (uint8 AttributeIt = 0; AttributeIt < HAIR_CURVE_ATTRIBUTE_COUNT; ++AttributeIt)
 	{
 		Ar << Header.CurveAttributeOffsets[AttributeIt];
@@ -1020,6 +1048,10 @@ void FHairStrandsRootBulkData::SerializeHeader(FArchive& Ar, UObject* Owner)
 		Ar << Header.SampleCount;
 		Ar << Header.UniqueSectionIndices;
 		Ar << Header.MeshSectionCount;
+		Ar << Header.Flags;
+		Ar << Header.Hash.PositionHash;
+		Ar << Header.Hash.CurveCountHash;
+		Ar << Header.Hash.CurveOffsetHash;
 	}
 
 	// Strides

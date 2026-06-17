@@ -21,33 +21,60 @@ namespace UE::PCG::EditorMode::Tool
 	extern TAutoConsoleVariable<bool> CVarCommitPropertyChangedEventOnTimer;
 }
 
+/**
+* Base class for interactive tool settings in PCG.
+* It is useful to derive from this class instead of UPCGInteractiveToolSettings when the tool does not require to create an actor,
+* use a graph or a PCG component.
+*/
 UCLASS(Abstract)
-class UPCGInteractiveToolSettings : public UInteractiveToolPropertySet, public FTickableEditorObject, public IKeyInputBehaviorTarget
+class UPCGInteractiveToolBaseSettings : public UInteractiveToolPropertySet
+{
+	GENERATED_BODY()
+
+public:
+	virtual TValueOrError<bool, FText> Initialize(UInteractiveTool* InTool);
+	virtual void Apply(UInteractiveTool* OwningTool) {}
+	virtual void Cancel(UInteractiveTool* OwningTool) {}
+	virtual void Shutdown() {}
+	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const { return true; }
+
+	/** Tool tag for use with filtering compatible graphs. */
+	virtual FName GetToolTag() const PURE_VIRTUAL(UPCGInteractiveToolBaseSettings::GetToolTag, return NAME_None;);
+};
+
+/**
+* Base class for tools that need to manage creating an actor, a pcg component and graph tool settings in PCG.
+*/
+UCLASS(Abstract)
+class UPCGInteractiveToolSettings : public UPCGInteractiveToolBaseSettings, public FTickableEditorObject, public IKeyInputBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
 	UPCGInteractiveToolSettings();
-	virtual ~UPCGInteractiveToolSettings() override {}
+	virtual ~UPCGInteractiveToolSettings() override = default;
 
-	virtual TValueOrError<bool, FText> Initialize(UInteractiveTool* InTool);
-	virtual void Apply(UInteractiveTool* OwningTool);
-	virtual void Cancel(UInteractiveTool* OwningTool);
-	virtual void Shutdown();
+	virtual TValueOrError<bool, FText> Initialize(UInteractiveTool* InTool) override;
+	virtual void Apply(UInteractiveTool* OwningTool) override;
+	virtual void Cancel(UInteractiveTool* OwningTool) override;
+	virtual void Shutdown() override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	//~Begin interface UInteractiveToolPropertySet
 	virtual void RestoreProperties(UInteractiveTool* RestoreToTool, const FString& CacheIdentifier = TEXT("")) override;
 	//~End interface UInteractiveToolPropertySet
 
 	/** By default, when a tool is active, we can only select the Edit Actor in the Outliner. */
-	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const;
+	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const override;
 
 	/** Whether tool data can be reset. Controls visibility of the Reset button in the UI. */
 	virtual bool CanResetToolData(FName DataInstanceIdentifier);
 	
 	/** Register property watchers and callbacks in here. */
 	virtual void RegisterPropertyWatchers();
-	
+
+	virtual bool CanHandleMultipleActorSelection() const { return false; }
+
 	/** Initializes or finds the working data associated with the data instance identifier.
 	 * If NAME_None, the ToolTag is used as identifier.
 	 * If bAllowRetryAfterInit is true, if the data was properly initialized, it will retry (once) after. Otherwise, it will not.
@@ -63,9 +90,6 @@ public:
 	/** A soft object path to the graph asset to load by default for this tool. */
 	virtual FSoftObjectPath GetDefaultGraph() const;
 	
-	/** Tool tag for use with filtering compatible graphs. */
-	virtual FName GetToolTag() const PURE_VIRTUAL(UPCGInteractiveToolSettings::GetToolTag, return NAME_None;);
-
 	/** The working data type for this settings class. */
 	virtual const UScriptStruct* GetWorkingDataType() const PURE_VIRTUAL(UPCGInteractiveToolSettings::GetWorkingDataType, return FPCGInteractiveToolWorkingData::StaticStruct(););
 	
@@ -280,4 +304,13 @@ private:
 	TSet<FName> WorkingDataToolStartSet;
 
 	TWeakObjectPtr<UInteractiveTool> Tool = nullptr;
+};
+
+UCLASS(Abstract)
+class UPCGInteractiveTool : public UInteractiveTool
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool RequiresSettings() const { return true; }
 };

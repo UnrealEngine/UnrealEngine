@@ -4,6 +4,9 @@
 
 #include "Modules/ModuleManager.h"
 
+#include "ID3D11DynamicRHI.h"
+#include "ID3D12DynamicRHI.h"
+
 IMPLEMENT_MODULE(FReflexModule, Reflex);
 
 void FReflexModule::StartupModule()
@@ -46,4 +49,15 @@ void FReflexModule::ShutdownModule()
 	{
 		IModularFeatures::Get().UnregisterModularFeature(ReflexStatsLatencyMarker->GetModularFeatureName(), ReflexStatsLatencyMarker.Get());
 	}
+}
+
+IUnknown* FReflexModule::GetD3DDevice()
+{
+	switch (RHIGetInterfaceType())
+	{
+	case ERHIInterfaceType::D3D11: return GetID3D11DynamicRHI()->RHIGetDevice();
+	case ERHIInterfaceType::D3D12: return GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU();
+	}
+
+	return nullptr;
 }

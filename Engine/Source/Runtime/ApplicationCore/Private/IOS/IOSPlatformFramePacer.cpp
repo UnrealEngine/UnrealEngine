@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IOS/IOSPlatformFramePacer.h"
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
 #include "Containers/Array.h"
 #include "HAL/ThreadingBase.h"
 #include "HAL/IConsoleManager.h"
@@ -67,7 +72,8 @@ namespace IOSDisplayConstants
 			NextEvent->Trigger();
 		}
 		
-		ListeningEvents.Empty();
+		// Allow ListeningEvents to keep firing indefinitely during Engine Exit so that the
+		// RHIThread never hangs waiting due to frame limiting in FMetalDevice::EndDrawingViewport
 
 		return;
 	};

@@ -340,6 +340,9 @@ void GetMaterialPayload(
 		SSSData, TopLayerData, OpaqueRoughRefractionData
 	);
 
+	// Thin surface tracking
+	Payload.bIsThinSurface = SubstratePixelHeader.SubstrateGetBSDFType() == SUBSTRATE_BSDF_TYPE_SLAB && BSDF_GETISTHIN(SubstrateData.InlinedBSDF);
+
 	// Sky lighting and lightmap
 	Payload.IndirectIrradiance = 0;
 	if (bIsEnableSkyLightContribution)
@@ -499,8 +502,14 @@ void GetMaterialPayload(
 
 	Payload.Ior = IOR;
 	Payload.CustomData = CustomData;
+#if MATERIAL_SHADINGMODEL_TWOSIDED_FOLIAGE
+	if (Payload.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE)
+	{
+		Payload.CustomData = half4(SubsurfaceData.rgb, Opacity);
+	}
+#endif
 
-#if !SUBSTRATE_ENABLED	// Not need to do that since the SubstrateExport already handle the CustomData all at once.
+#if !SUBSTRATE_ENABLED || SUBSTRATE_GBUFFER_FORMAT == 0	// Not need to do that since the SubstrateExport already handle the CustomData all at once.
 #if MATERIAL_SHADINGMODEL_CLEAR_COAT
 	#if CLEAR_COAT_BOTTOM_NORMAL
 	if (Payload.ShadingModelID == SHADINGMODELID_CLEAR_COAT)
@@ -647,9 +656,9 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 
 #if VF_SUPPORTS_RAYTRACING_PREPARE_MATERIAL_PIXEL_PARAMETERS
 	float3 GeoNormal = 0;
-	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(TranslatedWorldRayOrigin(), WorldRayDirection(), RayTCurrent(), PrimitiveIndex(), Attributes, HitKind(), SvPosition, GeoNormal);
+	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(TranslatedWorldRayOrigin(), WorldRayDirection(), RayTCurrent(), PrimitiveIndex(), GetClusterID(), Attributes, HitKind(), SvPosition, GeoNormal);
 #else
-	float3 GeoNormal = GetGeometryNormalFromTriangleBaseAttributes(PrimitiveIndex());
+	float3 GeoNormal = GetGeometryNormalFromTriangleBaseAttributes(PrimitiveIndex(), GetClusterID());
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Interpolants, SvPosition);
 #endif
 
@@ -687,7 +696,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 		float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
 		float3 TranslatedWorldPosition = TranslatedWorldRayOrigin() + WorldRayDirection() * RayTCurrent();
 		
-		bool bIsFrontFace = HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
+		const bool bIsFrontFace = IsFrontFaceHit();
 
 		// #dxr_todo: UE-72130 support world position offset 
 		// #if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS
@@ -724,7 +733,8 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	Payload.PrimitiveLightingChannelMask = GetPrimitive_LightingChannelMask_FromFlags(PrimitiveFlags);
 
 	Payload.HitT = RayTCurrent();
-	if (HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE)
+
+	if (IsFrontFaceHit())
 	{
 		Payload.SetFrontFace();
 	}
@@ -749,8 +759,6 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 		Payload.SubstrateData = (FSubstrateRaytracingPayload)0;
 		Payload.ShadingModelID = SHADINGMODELID_UNLIT;
 		Payload.Radiance = 0.0;
-		Payload.Opacity = 1.0;
-		Payload.TransmittancePreCoverage = 0.0;
 #else
 		Payload.ShadingModelID = SHADINGMODELID_UNLIT;
 		Payload.Radiance = 0.0;
@@ -848,7 +856,7 @@ RAY_TRACING_ENTRY_ANY_HIT(MaterialAHS,
 
 #if VF_SUPPORTS_RAYTRACING_PREPARE_MATERIAL_PIXEL_PARAMETERS
 	float3 GeoNormal = 0;
-	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(TranslatedWorldRayOrigin(), WorldRayDirection(), RayTCurrent(), PrimitiveIndex(), Attributes, HitKind(), SvPosition, GeoNormal);
+	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(TranslatedWorldRayOrigin(), WorldRayDirection(), RayTCurrent(), PrimitiveIndex(), GetClusterID(), Attributes, HitKind(), SvPosition, GeoNormal);
 #else
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Interpolants, SvPosition);
 #endif
@@ -860,8 +868,8 @@ RAY_TRACING_ENTRY_ANY_HIT(MaterialAHS,
 	{
 		float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
 		float3 TranslatedWorldPosition = TranslatedWorldRayOrigin() + WorldRayDirection() * RayTCurrent();
-		
-		bool bIsFrontFace = HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
+
+		const bool bIsFrontFace = IsFrontFaceHit();
 
 		MaterialParameters.CameraVector = -WorldRayDirection();
 		

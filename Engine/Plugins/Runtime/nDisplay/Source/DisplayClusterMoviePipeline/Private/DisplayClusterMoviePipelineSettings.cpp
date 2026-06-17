@@ -8,22 +8,85 @@
 ///////////////////////////////////////////////////////////////////////////////////////////
 // UDisplayClusterMoviePipelineSettings
 ///////////////////////////////////////////////////////////////////////////////////////////
-ADisplayClusterRootActor* UDisplayClusterMoviePipelineSettings::GetRootActor(const UWorld* InWorld) const
+#if WITH_EDITOR
+void UDisplayClusterMoviePipelineSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if (InWorld)
+	static const FName PropName_Configuration = GET_MEMBER_NAME_CHECKED(UDisplayClusterMoviePipelineSettings, Configuration);
+	static const FName PropMemberName_RootActor = GET_MEMBER_NAME_CHECKED(FDisplayClusterMoviePipelineConfiguration, DCRootActor);
+
+	if (PropertyChangedEvent.Property
+		&& PropertyChangedEvent.Property->GetFName() == PropMemberName_RootActor
+		&& PropertyChangedEvent.MemberProperty
+		&& PropertyChangedEvent.MemberProperty->GetFName() == PropName_Configuration)
 	{
-		for (const TWeakObjectPtr<ADisplayClusterRootActor> RootActorRef : TActorRange<ADisplayClusterRootActor>(InWorld))
+		if (Configuration.DCRootActor.IsValid())
 		{
-			if (ADisplayClusterRootActor* RootActorPtr = RootActorRef.Get())
-			{
-				if (!Configuration.DCRootActor.IsValid() || RootActorPtr->GetFName() == Configuration.DCRootActor->GetFName())
-				{
-					return RootActorPtr;
-				}
-			}
+			Configuration.DCRootActorClass = Configuration.DCRootActor->GetClass();      // stores a soft ref to the class
+		}
+		else
+		{
+			Configuration.DCRootActorClass = nullptr;
 		}
 	}
 
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+#endif /** WITH_EDITOR */
+
+ADisplayClusterRootActor* UDisplayClusterMoviePipelineSettings::GetRootActor(const UWorld* InWorld) const
+{
+	if (!InWorld)
+	{
+		return nullptr;
+	}
+
+	const TSoftObjectPtr<ADisplayClusterRootActor>& RootActorRef = Configuration.DCRootActor;
+	const TSoftClassPtr<ADisplayClusterRootActor>& RootActorClassRef = Configuration.DCRootActorClass;
+
+	UClass* TargetClass = nullptr;
+
+	if (RootActorRef.IsValid())
+	{
+		// If DCRootActor points to a live actor in this world, just return it.
+		if (RootActorRef->GetWorld() == InWorld)
+		{
+			return RootActorRef.Get();
+		}
+
+		// Try DCRootActor if still valid (even if it's in another world)
+		TargetClass = RootActorRef->GetClass();
+	}
+	else if (!RootActorClassRef.IsNull())
+	{
+		// Optionally load it synchronously if it's not in memory
+		TargetClass = RootActorClassRef.LoadSynchronous();
+	}
+
+	// If we have a class, return any actor of that class from this world
+	if (TargetClass)
+	{
+		for (const TWeakObjectPtr<ADisplayClusterRootActor> RootActorIt : TActorRange<ADisplayClusterRootActor>(InWorld))
+		{
+			if (RootActorIt.IsValid() && RootActorIt->IsA(TargetClass))
+			{
+				return RootActorIt.Get();
+			}
+		}
+
+		// There is no actor in the world with this class, returning nullptr
+		return nullptr;
+	}
+
+	// DCRootActor==None, just return the first DCRA of any class.
+	for (const TWeakObjectPtr<ADisplayClusterRootActor> RootActorIt : TActorRange<ADisplayClusterRootActor>(InWorld))
+	{
+		if (RootActorIt.IsValid())
+		{
+			return RootActorIt.Get();
+		}
+	}
+
+	// There is no instance of DCRA (of any class) in the world, so nullptr is returned.
 	return nullptr;
 }
 
@@ -39,7 +102,7 @@ bool UDisplayClusterMoviePipelineSettings::GetViewports(const UWorld* InWorld, T
 	{
 		if (const UDisplayClusterConfigurationData* InConfigurationData = RootActorPtr->GetConfigData())
 		{
-			if (const UDisplayClusterConfigurationCluster* InClusterCfg =  InConfigurationData->Cluster)
+			if (const UDisplayClusterConfigurationCluster* InClusterCfg = InConfigurationData->Cluster)
 			{
 				for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& NodeIt : InClusterCfg->Nodes)
 				{

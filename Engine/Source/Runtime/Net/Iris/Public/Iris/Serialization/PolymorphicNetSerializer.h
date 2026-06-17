@@ -5,7 +5,8 @@
 #include "NetSerializer.h"
 #include "UObject/ObjectMacros.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"
-#include "Containers/Array.h"
+#include "Containers/Map.h"
+#include "UObject/NameTypes.h"
 
 #include "PolymorphicNetSerializer.generated.h"
 
@@ -15,28 +16,36 @@ namespace UE::Net
 	struct FReplicationStateDescriptor;
 }
 
+namespace UE::Net::Private
+{
+	class FTestPolymorphicArrayStructNetSerializerFixture;
+}
+
 namespace UE::Net
 {
 
 struct FPolymorphicNetSerializerScriptStructCache
 {
-	enum : uint32 { RegisteredTypeBits = 5U };
-	enum : uint32 { MaxRegisteredTypeCount = (1U << RegisteredTypeBits) - 1U };
-	enum : uint32 { InvalidTypeIndex = 0U };
-
 	struct FTypeInfo
 	{
-		const UScriptStruct* ScriptStruct;
+		FName StructName;
+		const UScriptStruct* ScriptStruct = nullptr;
 		TRefCountPtr<const FReplicationStateDescriptor> Descriptor;
 	};
 
 	IRISCORE_API void InitForType(const UScriptStruct* InScriptStruct);
-	inline const uint32 GetTypeIndex(const UScriptStruct* ScriptStruct) const;
-	inline const FTypeInfo* GetTypeInfo(uint32 TypeIndex) const;
+
+	inline const FTypeInfo* GetTypeInfo(const UScriptStruct* ScriptStruct) const;
+	inline const FTypeInfo* GetTypeInfo(FName StructName) const;
 	inline bool CanHaveNetReferences() const { return EnumHasAnyFlags(CommonTraits, EReplicationStateTraits::HasObjectReference); }
 
+	/** Identity name used on the wire for the given ScriptStruct. Uses GetPathName() so it stays unique across modules. */
+	IRISCORE_API static FName MakeStructName(const UScriptStruct* ScriptStruct);
+
 private:
-	TArray<FTypeInfo> RegisteredTypes;
+	friend class UE::Net::Private::FTestPolymorphicArrayStructNetSerializerFixture;
+
+	TMap<FName, FTypeInfo> RegisteredTypes;
 	EReplicationStateTraits CommonTraits = EReplicationStateTraits::None;
 	int32 EstimatedScriptStructCount = 4096;
 };
@@ -60,28 +69,18 @@ struct FPolymorphicArrayStructNetSerializerConfig : public FPolymorphicStructNet
 namespace UE::Net
 {
 
-const FPolymorphicNetSerializerScriptStructCache::FTypeInfo* FPolymorphicNetSerializerScriptStructCache::GetTypeInfo(uint32 TypeIndex) const
+inline const FPolymorphicNetSerializerScriptStructCache::FTypeInfo* FPolymorphicNetSerializerScriptStructCache::GetTypeInfo(FName StructName) const
 {
-	static_assert(InvalidTypeIndex == 0U, "Expected InvalidTypeIndex to be 0");
-	if ((TypeIndex - 1U) >= static_cast<uint32>(RegisteredTypes.Num()))
+	if (StructName.IsNone())
 	{
 		return nullptr;
 	}
-	return &RegisteredTypes.GetData()[TypeIndex - 1U];
+	return RegisteredTypes.Find(StructName);
 }
 
-const uint32 FPolymorphicNetSerializerScriptStructCache::GetTypeIndex(const UScriptStruct* ScriptStruct) const
+inline const FPolymorphicNetSerializerScriptStructCache::FTypeInfo* FPolymorphicNetSerializerScriptStructCache::GetTypeInfo(const UScriptStruct* ScriptStruct) const
 {
-	if (ScriptStruct)
-	{
-		const int32 ArrayIndex =  RegisteredTypes.IndexOfByPredicate([&ScriptStruct](const FTypeInfo& TypeInfo) { return TypeInfo.ScriptStruct == ScriptStruct; } );
-		if (ArrayIndex != INDEX_NONE)
-		{
-			return static_cast<uint32>(ArrayIndex + 1);
-		}
-	}
-
-	return InvalidTypeIndex;
+	return GetTypeInfo(MakeStructName(ScriptStruct));
 }
 
 }

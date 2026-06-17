@@ -159,6 +159,11 @@ FVector2D SDisplayClusterConfiguratorBaseNode::ComputeDesiredSize(float) const
 
 void SDisplayClusterConfiguratorBaseNode::MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
 {
+	if (!IsGraphNodeValid())
+	{
+		return;
+	}
+
 	if (!IsNodeUnlocked())
 	{
 		NodeFilter.Add(SharedThis(this));
@@ -363,6 +368,11 @@ void SDisplayClusterConfiguratorBaseNode::BeginUserInteraction() const
 		return;
 	}
 
+	if (!IsGraphNodeValid())
+	{
+		return;
+	}
+
 	UDisplayClusterConfiguratorBaseNode* EdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorBaseNode>();
 
 	bool bIsInteractingDirectly = false;
@@ -396,6 +406,11 @@ void SDisplayClusterConfiguratorBaseNode::BeginUserInteraction() const
 
 void SDisplayClusterConfiguratorBaseNode::SetNodeSize(const FVector2D InLocalSize, bool bFixedAspectRatio)
 {
+	if (!IsGraphNodeValid())
+	{
+		return;
+	}
+
 	TSharedPtr<FDisplayClusterConfiguratorBlueprintEditor> Toolkit = ToolkitPtr.Pin();
 	check(Toolkit.IsValid());
 
@@ -457,18 +472,33 @@ void SDisplayClusterConfiguratorBaseNode::SetNodeSize(const FVector2D InLocalSiz
 
 bool SDisplayClusterConfiguratorBaseNode::IsNodeVisible() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return false;
+	}
+
 	UDisplayClusterConfiguratorBaseNode* EdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorBaseNode>();
 	return EdNode->IsNodeVisible();
 }
 
 bool SDisplayClusterConfiguratorBaseNode::IsNodeEnabled() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return false;
+	}
+
 	UDisplayClusterConfiguratorBaseNode* EdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorBaseNode>();
 	return EdNode->IsNodeEnabled();
 }
 
 bool SDisplayClusterConfiguratorBaseNode::IsNodeUnlocked() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return false;
+	}
+
 	UDisplayClusterConfiguratorBaseNode* EdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorBaseNode>();
 	return EdNode->IsNodeUnlocked();
 }
@@ -510,12 +540,22 @@ TOptional<EMouseCursor::Type> SDisplayClusterConfiguratorBaseNode::GetCursor() c
 
 int32 SDisplayClusterConfiguratorBaseNode::GetNodeLogicalLayer() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return 0;
+	}
+
 	UDisplayClusterConfiguratorBaseNode* EdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorBaseNode>();
 	return EdNode->GetNodeLayer(ObjectPtrDecay(GetOwnerPanel()->SelectionManager.SelectedNodes));
 }
 
 int32 SDisplayClusterConfiguratorBaseNode::GetNodeVisualLayer() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return 0;
+	}
+
 	UDisplayClusterConfiguratorBaseNode* EdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorBaseNode>();
 	return EdNode->GetNodeLayer(ObjectPtrDecay(GetOwnerPanel()->SelectionManager.SelectedNodes));
 }
@@ -625,4 +665,9 @@ void SDisplayClusterConfiguratorBaseNode::AddAlignmentRulerToOverlay(TArray<FOve
 	AlignmentRulerInfo.Widget = RulerWidget;
 
 	OverlayWidgets.Add(AlignmentRulerInfo);
+}
+
+bool SDisplayClusterConfiguratorBaseNode::IsGraphNodeValid() const
+{
+	return IsValid(GraphNode) && !GraphNode->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed);
 }

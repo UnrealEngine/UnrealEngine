@@ -6,6 +6,12 @@
 #include "Math/NumericLimits.h"
 #include "Misc/CString.h"
 
+// TraceAnalysis
+#include "TraceAnalysisDebug.h"
+
+#include <limits>
+#include <cmath>
+
 namespace UE
 {
 namespace TraceAnalyzer
@@ -86,6 +92,82 @@ void FTextSerializer::WriteValueUInt64Auto(uint64 Value)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void FTextSerializer::WriteValueFloatAuto(float Value)
+{
+	if (Value == std::numeric_limits<float>::min())
+	{
+		Append("MIN_flt");
+	}
+	else if (Value == std::numeric_limits<float>::max())
+	{
+		Append("MAX_flt");
+	}
+	else if (Value == std::numeric_limits<float>::lowest())
+	{
+		Append("LOWEST_flt");
+	}
+	else if (Value == std::numeric_limits<float>::denorm_min())
+	{
+		Append("DENORM_MIN_flt");
+	}
+	else if (Value == -std::numeric_limits<float>::infinity())
+	{
+		Append("-INF_flt");
+	}
+	else if (Value == std::numeric_limits<float>::infinity())
+	{
+		Append("INF_flt");
+	}
+	else if (std::isnan(Value))
+	{
+		Append("NAN_flt");
+	}
+	else
+	{
+		Appendf("%g", Value);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTextSerializer::WriteValueDoubleAuto(double Value)
+{
+	if (Value == std::numeric_limits<double>::min())
+	{
+		Append("MIN_dbl");
+	}
+	else if (Value == std::numeric_limits<double>::max())
+	{
+		Append("MAX_dbl");
+	}
+	else if (Value == std::numeric_limits<double>::lowest())
+	{
+		Append("LOWEST_dbl");
+	}
+	else if (Value == std::numeric_limits<double>::denorm_min())
+	{
+		Append("DENORM_MIN_dbl");
+	}
+	else if (Value == -std::numeric_limits<double>::infinity())
+	{
+		Append("-INF_dbl");
+	}
+	else if (Value == std::numeric_limits<double>::infinity())
+	{
+		Append("INF_dbl");
+	}
+	else if (std::isnan(Value))
+	{
+		Append("NAN_dbl");
+	}
+	else
+	{
+		Appendf("%g", Value);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FTextSerializer::WriteValueBinary(const void* Data, uint32 Size)
 {
 	AppendChar('<');
@@ -119,8 +201,11 @@ void FTextSerializer::WriteValueBinary(const void* Data, uint32 Size)
 
 FStdoutTextSerializer::FStdoutTextSerializer()
 {
-#if UE_TRACE_ANALYSIS_DEBUG && (UE_TRACE_ANALYSIS_DEBUG_LOG_IMPL <= 2) && (UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2)
-	bWriteEventHeader = false;
+#if UE_TRACE_ANALYSIS_DEBUG && (UE_TRACE_ANALYSIS_DEBUG_LOG_IMPL <= 2)
+	if (UE::Trace::Analysis::GDebugLevel >= 2)
+	{
+		bWriteEventHeader = false;
+	}
 #endif
 }
 
@@ -172,10 +257,10 @@ bool FStdoutTextSerializer::Commit()
 FFileTextSerializer::FFileTextSerializer(FileHandle InHandle)
 	: Handle(InHandle)
 {
-	Buffer = new uint8[BufferSize];
+	Buffer = FMemory::Malloc(BufferSize);
 	check(Buffer);
 
-	FormatBuffer = new uint8[FormatBufferSize];
+	FormatBuffer = FMemory::Malloc(FormatBufferSize);
 	check(FormatBuffer);
 }
 
@@ -183,8 +268,8 @@ FFileTextSerializer::FFileTextSerializer(FileHandle InHandle)
 
 FFileTextSerializer::~FFileTextSerializer()
 {
-	delete[] FormatBuffer;
-	delete[] Buffer;
+	FMemory::Free(FormatBuffer);
+	FMemory::Free(Buffer);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

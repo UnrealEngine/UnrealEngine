@@ -8,6 +8,7 @@
 
 #include "CoreMinimal.h"
 #include "AudioDefines.h"
+#include "Audio/AudioSpeakers.h"
 #include "Stats/Stats.h"
 #include "HAL/ThreadSafeBool.h"
 #include "Sound/AudioOutputTarget.h"
@@ -66,25 +67,6 @@ class UAudioLinkSettingsAbstract;
 struct FActiveSound;
 struct FWaveInstance;
 struct FSoundSourceBusSendInfo;
-
-/**
- * Channel definitions for multistream waves
- *
- * These are in the sample order OpenAL expects for a 7.1 sound
- * 
- */
-enum EAudioSpeakers : int
-{							//	4.0	5.1	6.1	7.1
-	SPEAKER_FrontLeft,		//	*	*	*	*
-	SPEAKER_FrontRight,		//	*	*	*	*
-	SPEAKER_FrontCenter,	//		*	*	*
-	SPEAKER_LowFrequency,	//		*	*	*
-	SPEAKER_LeftSurround,	//	*	*	*	*
-	SPEAKER_RightSurround,	//	*	*	*	*
-	SPEAKER_LeftBack,		//			*	*		If there is no BackRight channel, this is the BackCenter channel
-	SPEAKER_RightBack,		//				*
-	SPEAKER_Count
-};
 
 // Forward declarations.
 class UAudioComponent;
@@ -169,6 +151,7 @@ enum class EBusSendType : uint8
 {
 	PreEffect,
 	PostEffect,
+	PostAttenuation,
 	Count
 };
 
@@ -900,6 +883,10 @@ public:
 
 		/** Relative cost to render wave. */
 		float RelativeRenderCost = 1.f;
+
+		/** Max relative render cost already logged for this sound 
+		(used to limit log spam from RelativeRenderCostLogThresholdCVar) */
+		float MaxLoggedRelativeRenderCost = 0.f;
 
 		/** Basic CS so we can pass this around safely. */
 		FCriticalSection CS;

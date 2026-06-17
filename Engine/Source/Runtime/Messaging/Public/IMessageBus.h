@@ -312,5 +312,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMessageBus() { }
+	virtual ~IMessageBus() = default;
 };

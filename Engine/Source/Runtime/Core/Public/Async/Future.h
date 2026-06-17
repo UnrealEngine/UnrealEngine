@@ -12,24 +12,11 @@
 #include "HAL/Event.h"
 #include "HAL/PooledSyncEvent.h"
 #include "Misc/ScopeLock.h"
-#include "Templates/Models.h"
 #include <type_traits>
 
 template<typename ResultType> class TFuture;
 template<typename ResultType> class TSharedFuture;
 template<typename ResultType> class TPromise;
-
-namespace UE::Core::Private
-{
-	// A concept check for a type being callable
-	struct CIntCallable
-	{
-		template <typename Type>
-		auto Requires(Type& Callable, int32 Val) -> decltype(
-			Callable(Val)
-		);
-	};
-}
 
 /**
  * Base class for the internal state of asynchronous return values (futures).
@@ -656,24 +643,6 @@ private:
 /* TFuture::Then
 *****************************************************************************/
 
-namespace FutureDetail
-{
-	/**
-	* Template for setting a promise value from a continuation.
-	*/
-	template<typename Func, typename ParamType, typename ResultType>
-	inline void SetPromiseValue(TPromise<ResultType>& Promise, Func& Function, TFuture<ParamType>&& Param)
-	{
-		Promise.SetValue(Function(MoveTemp(Param)));
-	}
-	template<typename Func, typename ParamType>
-	inline void SetPromiseValue(TPromise<void>& Promise, Func& Function, TFuture<ParamType>&& Param)
-	{
-		Function(MoveTemp(Param));
-		Promise.SetValue();
-	}
-}
-
 // Then implementation
 template<typename ResultType>
 template<typename Func>
@@ -686,7 +655,15 @@ auto TFutureBase<ResultType>::Then(Func Continuation) //-> TFuture<decltype(Cont
 	TFuture<ReturnValue> FutureResult = Promise.GetFuture();
 	TUniqueFunction<void()> Callback = [PromiseCapture = MoveTemp(Promise), ContinuationCapture = MoveTemp(Continuation), StateCapture = this->State]() mutable
 	{
-		FutureDetail::SetPromiseValue(PromiseCapture, ContinuationCapture, TFuture<ResultType>(MoveTemp(StateCapture)));
+		if constexpr (std::is_void_v<ReturnValue>)
+		{
+			ContinuationCapture(TFuture<ResultType>(MoveTemp(StateCapture)));
+			PromiseCapture.SetValue();
+		}
+		else
+		{
+			PromiseCapture.SetValue(ContinuationCapture(TFuture<ResultType>(MoveTemp(StateCapture))));
+		}
 	};
 
 	// This invalidate this future.
@@ -705,15 +682,7 @@ auto TFutureBase<ResultType>::Next(Func Continuation) //-> TFuture<decltype(Cont
 		if constexpr (std::is_void_v<ResultType>)
 		{
 			Self.Consume();
-			if constexpr (TModels_V<UE::Core::Private::CIntCallable, Func>)
-			{
-				UE_STATIC_DEPRECATE(5.6, true, "Passing continuations to TFuture<void>::Next which take int parameters has been deprecated - please remove the parameter.");
-				return Continuation(1);
-			}
-			else
-			{
-				return Continuation();
-			}
+			return Continuation();
 		}
 		else
 		{
@@ -733,4 +702,8 @@ TPromise<ResultType> MakeFulfilledPromise(ArgTypes&&... Args)
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "Templates/Requires.h"
+#endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "Templates/Models.h"
 #endif

@@ -16,15 +16,38 @@ struct FCapturableProperty
 {
 	GENERATED_USTRUCT_BODY()
 
-	FCapturableProperty(){};
+	FCapturableProperty()
+		: Checked(false)
+		, Favorite(false)
+		, CaptureType(EPropertyValueCategory::Undefined)
+	{
+	};
 	FCapturableProperty(const FString& InDisplayName, const FPropertyPath& InPropPath, const TArray<FString>& InComponentNames, bool InChecked, FName InPropertySetterName, EPropertyValueCategory InCaptureType)
 		: DisplayName(InDisplayName)
 		, Prop(InPropPath)
 		, Checked(InChecked)
+		, Favorite(false)
 		, CaptureType(InCaptureType)
 		, ComponentNames(InComponentNames)
 		, PropertySetterName(InPropertySetterName)
 	{
+		int32 Index = INDEX_NONE;
+		PropertyName = InDisplayName;
+
+		if (InDisplayName.FindLastChar(TEXT('/'), Index))
+		{
+			if (Index >= 1 && InDisplayName.Len() > Index)
+			{
+				SubPath = InDisplayName.Left(Index).TrimStartAndEnd();
+				PropertyName = InDisplayName.Right(InDisplayName.Len() - Index - 1);
+			}
+		}
+
+		if (SubPath.IsEmpty())
+		{
+			SubPath = TEXT("Actor");
+			bIsActor = true;
+		}
 	}
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="VariantManager")
@@ -32,9 +55,14 @@ struct FCapturableProperty
 
 	FPropertyPath Prop;
 	bool Checked;
+	bool Favorite;
+	bool bIsActor = false;
 	EPropertyValueCategory CaptureType;
-	TArray<FString> ComponentNames; // Same length as Prop, but will be empty for non component ObjectProperties
+	TArray<FString> ComponentNames; // Same length as Prop, but will be empty for non-component ObjectProperties
 	FName PropertySetterName;
+	
+	FString SubPath;		// Path without property name
+	FString PropertyName;	// Just property name
 
 	TArray<FCapturedPropSegment> ToCapturedPropSegmentArray()
 	{

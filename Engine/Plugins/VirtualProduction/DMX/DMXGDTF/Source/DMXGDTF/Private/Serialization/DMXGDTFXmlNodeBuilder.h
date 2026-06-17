@@ -132,7 +132,7 @@ namespace UE::DMX::GDTF
 			}
 			else
 			{
-				UE_LOG(LogDMXGDTF, Warning, TEXT("Failed to convert UEnum value to string with UEnum '%s'"), *EnumClass->GetName());
+				UE_LOGF(LogDMXGDTF, Warning, "Failed to convert UEnum value to string with UEnum '%ls'", *EnumClass->GetName());
 			}
 
 			return *this;
@@ -150,7 +150,7 @@ namespace UE::DMX::GDTF
 			}
 			else
 			{
-				UE_LOG(LogDMXGDTF, Warning, TEXT("Invalid non-optional child node '%s' in '%s'. Generating a default node instead."), ChildTag, *Parent.GetTag());
+				UE_LOGF(LogDMXGDTF, Warning, "Invalid non-optional child node '%ls' in '%ls'. Generating a default node instead.", ChildTag, *Parent.GetTag());
 				Parent.AppendChildNode(ChildTag);
 			}
 

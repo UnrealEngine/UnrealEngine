@@ -25,14 +25,14 @@ void FDiscoveryBeaconReceiver::Startup()
 	FIPv4Address DiscoveryAddress;
 	if (!GetDiscoveryAddress(DiscoveryAddress))
 	{
-		UE_LOG(LogDiscoveryBeaconReceiver, Warning, TEXT("No discovery address provided for %s"), *Description);
+		UE_LOGF(LogDiscoveryBeaconReceiver, Warning, "No discovery address provided for %ls", *Description);
 		return;
 	}
 
 	const int32 DiscoveryPort = GetDiscoveryPort();
 	if (DiscoveryPort < 0)
 	{
-		UE_LOG(LogDiscoveryBeaconReceiver, Warning, TEXT("No valid discovery port provided for %s (got %d)"), *Description, DiscoveryPort);
+		UE_LOGF(LogDiscoveryBeaconReceiver, Warning, "No valid discovery port provided for %ls (got %d)", *Description, DiscoveryPort);
 		return;
 	}
 
@@ -45,7 +45,7 @@ void FDiscoveryBeaconReceiver::Startup()
 
 	if (!Socket)
 	{
-		UE_LOG(LogDiscoveryBeaconReceiver, Warning, TEXT("%s failed to create multicast socket"), *Description);
+		UE_LOGF(LogDiscoveryBeaconReceiver, Warning, "%ls failed to create multicast socket", *Description);
 		return;
 	}
 
@@ -70,14 +70,14 @@ void FDiscoveryBeaconReceiver::Startup()
 
 			if (bJoinedGroup)
 			{
-				UE_LOG(LogDiscoveryBeaconReceiver, Log,
-					TEXT("%s joined multicast group '%s' on detected local interface '%s'"),
+				UE_LOGF(LogDiscoveryBeaconReceiver, Log,
+					"%ls joined multicast group '%ls' on detected local interface '%ls'",
 					*Description, *DiscoveryAddress.ToString(), *LocalIp->ToString(false));
 			}
 			else
 			{
-				UE_LOG(LogDiscoveryBeaconReceiver, Warning,
-					TEXT("%s failed to join multicast group '%s' on detected local interface '%s'"),
+				UE_LOGF(LogDiscoveryBeaconReceiver, Warning,
+					"%ls failed to join multicast group '%ls' on detected local interface '%ls'",
 					*Description, *DiscoveryAddress.ToString(), *LocalIp->ToString(false));
 			}
 		}

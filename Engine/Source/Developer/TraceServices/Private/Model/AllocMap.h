@@ -132,7 +132,7 @@ private:
 	};
 
 private:
-	TMap<uint64, FAllocationItem*, FDefaultSetAllocator, TAddressKeyFuncs<FAllocationItem* >> AllocsMap;
+	TSparseMap<uint64, FAllocationItem*, FDefaultSparseSetAllocator, TAddressKeyFuncs<FAllocationItem*>> AllocsMap;
 };
 
 } // namespace TraceServices

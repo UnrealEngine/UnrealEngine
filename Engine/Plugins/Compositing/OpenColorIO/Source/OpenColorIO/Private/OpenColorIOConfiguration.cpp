@@ -19,6 +19,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 
 #include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/ObjectSaveContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OpenColorIOConfiguration)
@@ -78,19 +79,6 @@ bool UOpenColorIOConfiguration::GetRenderResources(ERHIFeatureLevel::Type InFeat
 	if (IsValid(Transform))
 	{
 		return Transform->GetRenderResources(InFeatureLevel, OutShaderResource, OutTextureResources);
-	}
-
-	return false;
-}
-
-bool UOpenColorIOConfiguration::GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, const FOpenColorIOColorConversionSettings& InSettings, FOpenColorIOTransformResource*& OutShaderResource, TSortedMap<int32, TWeakObjectPtr<UTexture>>& OutTextureResources)
-{
-	TObjectPtr<const UOpenColorIOColorTransform> Transform = FindTransform(InSettings);
-	if (IsValid(Transform))
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return Transform->GetRenderResources(InFeatureLevel, OutShaderResource, OutTextureResources);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	return false;
@@ -215,7 +203,7 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 				if (ColorSpaceIndex < 0)
 				{
 					// Name not found, therefore we don't need to re-add this colorspace.
-					UE_LOG(LogOpenColorIO, Display, TEXT("Removing %s, not found."), *ExistingColorSpace.ToString());
+					UE_LOGF(LogOpenColorIO, Display, "Removing %ls, not found.", *ExistingColorSpace.ToString());
 					continue;
 				}
 
@@ -247,13 +235,13 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 
 				if (!bDisplayViewFound)
 				{
-					UE_LOG(LogOpenColorIO, Display, TEXT("Removing %s, not found."), *ExistingDisplayView.ToString());
+					UE_LOGF(LogOpenColorIO, Display, "Removing %ls, not found.", *ExistingDisplayView.ToString());
 				}
 			}
 
 			const UOpenColorIOSettings* Settings = GetDefault<UOpenColorIOSettings>();
 
-			// Genereate new shaders.
+			// Generate new shaders.
 			for (int32 indexTop = 0; indexTop < DesiredColorSpaces.Num(); ++indexTop)
 			{
 				const FOpenColorIOColorSpace& TopColorSpace = DesiredColorSpaces[indexTop];
@@ -279,7 +267,7 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 		}
 		else
 		{
-			UE_LOG(LogOpenColorIO, Verbose, TEXT("Reload skipped, no differences identified."));
+			UE_LOGF(LogOpenColorIO, Verbose, "Reload skipped, no differences identified.");
 		}
 	}
 	else
@@ -292,7 +280,7 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 
 	if (!MarkPackageDirty())
 	{
-		UE_LOG(LogOpenColorIO, Display, TEXT("%s should be resaved for faster loads. Changes in the config or the library version were detected."), *GetPathName());
+		UE_LOGF(LogOpenColorIO, Display, "%ls should be resaved for faster loads. Changes in the config or the library version were detected.", *GetPathName());
 	}
 #endif
 }
@@ -434,7 +422,7 @@ void UOpenColorIOConfiguration::CreateColorTransform(const FString& InSourceColo
 
 	if (HasTransform(InSourceColorSpace, InDestinationColorSpace))
 	{
-		UE_LOG(LogOpenColorIO, Log, TEXT("OCIOConfig already contains %s to %s transform."), *InSourceColorSpace, *InDestinationColorSpace);
+		UE_LOGF(LogOpenColorIO, Log, "OCIOConfig already contains %ls to %ls transform.", *InSourceColorSpace, *InDestinationColorSpace);
 		return;
 	}
 
@@ -447,7 +435,7 @@ void UOpenColorIOConfiguration::CreateColorTransform(const FString& InSourceColo
 	}
 	else
 	{
-		UE_LOG(LogOpenColorIO, Warning, TEXT("Could not create color space transform from %s to %s. Verify your OCIO config file, it may have errors in it."), *InSourceColorSpace, *InDestinationColorSpace);
+		UE_LOGF(LogOpenColorIO, Warning, "Could not create color space transform from %ls to %ls. Verify your OCIO config file, it may have errors in it.", *InSourceColorSpace, *InDestinationColorSpace);
 	}
 }
 
@@ -460,7 +448,7 @@ void UOpenColorIOConfiguration::CreateColorTransform(const FString& InSourceColo
 
 	if (HasTransform(InSourceColorSpace, InDisplay, InView, InDirection))
 	{
-		UE_LOG(LogOpenColorIO, Log, TEXT("OCIOConfig already contains %s to %s-%s transform."), *InSourceColorSpace, *InDisplay, *InView);
+		UE_LOGF(LogOpenColorIO, Log, "OCIOConfig already contains %ls to %ls-%ls transform.", *InSourceColorSpace, *InDisplay, *InView);
 		return;
 	}
 
@@ -473,7 +461,7 @@ void UOpenColorIOConfiguration::CreateColorTransform(const FString& InSourceColo
 	}
 	else
 	{
-		UE_LOG(LogOpenColorIO, Warning, TEXT("Could not create color space transform from %s to %s - %s. Verify your OCIO config file, it may have errors in it."), *InSourceColorSpace, *InDisplay, *InView);
+		UE_LOGF(LogOpenColorIO, Warning, "Could not create color space transform from %ls to %ls - %ls. Verify your OCIO config file, it may have errors in it.", *InSourceColorSpace, *InDisplay, *InView);
 	}
 }
 
@@ -536,11 +524,32 @@ void UOpenColorIOConfiguration::PostInitProperties()
 #endif //WITH_EDITOR
 }
 
+void UOpenColorIOConfiguration::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+}
+
 void UOpenColorIOConfiguration::PostLoad()
 {
 	Super::PostLoad();
 
 #if WITH_EDITOR
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::OpenColorIOv251)
+	{
+		// Since ACES 2.0 transforms are significant breaking change, we ease the transition by keeping old configs at the previous version.
+		// TODO: Refactor configuration assets so that the external config is no longer "live" and instead only used on import.
+		if (ConfigurationFile.FilePath == TEXT("ocio://default") || ConfigurationFile.FilePath == TEXT("ocio://cg-config-latest"))
+		{
+			ConfigurationFile.FilePath = TEXT("ocio://cg-config-v2.2.0_aces-v1.3_ocio-v2.4");
+		}
+		else if (ConfigurationFile.FilePath == TEXT("ocio://studio-config-latest"))
+		{
+			ConfigurationFile.FilePath = TEXT("ocio://studio-config-v2.2.0_aces-v1.3_ocio-v2.4");
+		}
+	}
+
 	// In non-editor modes, the shader & texture resources are already baked.
 	// For CPU transforms, the config is lazily-loaded.
 	ReloadExistingColorspaces();
@@ -644,11 +653,11 @@ void UOpenColorIOConfiguration::LoadConfiguration()
 			StartDirectoryWatch(FilePath);
 		}
 
-		UE_LOG(LogOpenColorIO, Verbose, TEXT("Loaded OCIO configuration file %s"), *FilePath);
+		UE_LOGF(LogOpenColorIO, Verbose, "Loaded OCIO configuration file %ls", *FilePath);
 	}
 	else
 	{
-		UE_LOG(LogOpenColorIO, Error, TEXT("Could not load OCIO configuration file %s. Verify that the path is good or that the file is valid."), *FilePath);
+		UE_LOGF(LogOpenColorIO, Error, "Could not load OCIO configuration file %ls. Verify that the path is good or that the file is valid.", *FilePath);
 	}
 #endif //WITH_OCIO
 }
@@ -661,7 +670,7 @@ bool UOpenColorIOConfiguration::GetHash(FString& OutHash) const
 		const FString CacheID = Config->GetCacheID();
 		if (CacheID.IsEmpty())
 		{
-			UE_LOG(LogOpenColorIO, Warning, TEXT("Failed to get cache ID: forcing constant transform recreation. Please fix invalid config."));
+			UE_LOGF(LogOpenColorIO, Warning, "Failed to get cache ID: forcing constant transform recreation. Please fix invalid config.");
 			return false;
 		}
 
@@ -699,9 +708,9 @@ bool UOpenColorIOConfiguration::GetHash(FString& OutHash) const
 			}
 		}
 		
-		FStringBuilderBase StringBuilder;
+		TStringBuilder<32> StringBuilder;
 		StringBuilder << HashBuilder.Finalize();
-		OutHash = StringBuilder.ToString();
+		OutHash = FString(StringBuilder);
 
 		return true;
 	}
@@ -719,7 +728,7 @@ void UOpenColorIOConfiguration::PostEditChangeProperty(FPropertyChangedEvent& Pr
 	if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, ConfigurationFile))
 	{
 		// Note: Reload calls LoadConfiguration() internally.
-		ReloadExistingColorspaces();
+		SetConfigurationFile(ConfigurationFile);
 	}
 	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, DesiredColorSpaces))
 	{
@@ -805,5 +814,19 @@ void UOpenColorIOConfiguration::OnToastCallback(bool bInReloadColorspaces)
 
 #endif //WITH_EDITOR
 
+void UOpenColorIOConfiguration::SetConfigurationFile(const FFilePath& InFilePath)
+{
+	ConfigurationFile = InFilePath;
+
+	const FString EngineFullPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir());
+
+	if (!EngineFullPath.IsEmpty() && ConfigurationFile.FilePath.Contains(EngineFullPath))
+	{
+		// Automatically replace the engine path with its {Engine} token for better compatilibilty across different machines.
+		ConfigurationFile.FilePath = ConfigurationFile.FilePath.Replace(*EngineFullPath, TEXT("{Engine}/"));
+	}
+
+	ReloadExistingColorspaces();
+}
 
 #undef LOCTEXT_NAMESPACE

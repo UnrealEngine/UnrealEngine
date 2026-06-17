@@ -10,7 +10,7 @@ class UEditorCompElementContainer;
 class AActor;
 class UPackage;
 class UEditorEngine;
-class FCompositingViewportClient;
+class FCompositingViewport;
 class ULevel;
 
 /** Management class for interfacing with editor compositing element objects. */
@@ -102,7 +102,7 @@ private:
 	/** UObject in charge of tracking all editor element actors. Separated as a UObject to more easily facilitate undo/redo actions. */
 	TObjectPtr<UEditorCompElementContainer> ElementsContainer;
 	/** Hidden editor viewport, in charge on enqueuing compositing render commands. */
-	TSharedPtr<FCompositingViewportClient> EditorCompositingViewport;
+	TSharedPtr<FCompositingViewport> EditorCompositingViewport;
 	
 	/** 
 	 * List which tracks elements queued for delete - used to circumvent broken 

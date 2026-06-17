@@ -7,6 +7,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineGlobals.h"
+#include "IMovieScenePlaybackClient.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieSceneInstanceRegistry.h"
 #include "EntitySystem/MovieSceneSharedPlaybackState.h"
@@ -24,6 +25,7 @@
 #include "TrackInstances/MovieSceneCameraCutEditorHandler.h"
 #include "TrackInstances/MovieSceneCameraCutGameHandler.h"
 #include "TrackInstances/MovieSceneCameraCutViewportPreviewer.h"
+#include "Tracks/IMovieSceneTransformOrigin.h"
 #include "Tracks/MovieSceneCameraCutTrack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneCameraCutTrackInstance)
@@ -128,6 +130,7 @@ struct FBlendedCameraCut
 
 	float PreviewBlendFactor = -1.f;
 	bool bCanBlend = false;
+	bool bSavePreAnimatedValue = false;
 
 	FBlendedCameraCut()
 	{}
@@ -202,6 +205,21 @@ public:
 		if (Params.bHasCutTransform)
 		{
 			FVector Location = Params.CutTransform.GetLocation();
+			
+			TSharedRef<FSharedPlaybackState> SharedPlaybackState = SequenceInstance.GetSharedPlaybackState(); 
+
+			const IMovieScenePlaybackClient*  Client       = SharedPlaybackState->FindCapability<IMovieScenePlaybackClient>();
+			const UObject*                    InstanceData = Client ? Client->GetInstanceData() : nullptr;
+			const IMovieSceneTransformOrigin* RawInterface = Cast<const IMovieSceneTransformOrigin>(InstanceData);
+			
+			const bool bHasInterface = RawInterface || (InstanceData && InstanceData->GetClass()->ImplementsInterface(UMovieSceneTransformOrigin::StaticClass()));
+			if (bHasInterface)
+			{
+				// Retrieve the current origin
+				FTransform TransformOrigin = RawInterface ? RawInterface->GetTransformOrigin() : IMovieSceneTransformOrigin::Execute_BP_GetTransformOrigin(InstanceData);
+				Location = TransformOrigin.TransformPosition(Location);
+			}
+				
 			IStreamingManager::Get().AddViewLocation(Location);
 		}
 		else
@@ -232,11 +250,17 @@ public:
 
 		// Save pre-animated state only now, because we don't want to start tracking this camera cut
 		// unless we know it actually resolves to a camera actor (see above) and will actually do something.
-		FScopedPreAnimatedCaptureSource CaptureSource(Linker, Params.Input);
-		FCameraCutGameHandler::CachePreAnimatedValue(Linker, SequenceInstance);
+		if (Params.bSavePreAnimatedValue)
+		{
+			FScopedPreAnimatedCaptureSource CaptureSource(Linker, Params.Input);
+			if (Linker->PreAnimatedState.IsCapturingGlobalState() || CaptureSource.WantsRestoreState())
+			{
+				FCameraCutGameHandler::CachePreAnimatedValue(Linker, SequenceInstance);
 #if WITH_EDITOR
-		FCameraCutEditorHandler::CachePreAnimatedValue(Linker, SequenceInstance);
+				FCameraCutEditorHandler::CachePreAnimatedValue(Linker, SequenceInstance);
 #endif
+			}
+		}
 
 		// We do a straight cut if we have jumped in time and we either (1) always cut on loops or (2) it's not a loop.
 		UMovieSceneSequence* RootSequence = SequenceInstance.GetSharedPlaybackState()->GetRootSequence();
@@ -432,6 +456,7 @@ void UMovieSceneCameraCutTrackInstance::OnAnimate()
 			FBlendedCameraCut Params(Input, CameraBindingID, SequenceInstance.GetSequenceID());
 			Params.LocalDirection = Context.GetDirection();
 			Params.bCanBlend = Track->bCanBlend;
+			Params.bSavePreAnimatedValue = InputInfo.bSavePreAnimatedValue;
 
 			// Get start/current/end time.
 			Params.LocalContextTime = Context.GetTime();
@@ -565,6 +590,8 @@ void UMovieSceneCameraCutTrackInstance::OnAnimate()
 			// Fully active.
 			FinalCameraCut = PriorityCameraCut;
 		}
+
+		FinalCameraCut.bSavePreAnimatedValue = (CameraCutParams[0].bSavePreAnimatedValue || CameraCutParams[1].bSavePreAnimatedValue);
 	}
 	else if (CameraCutParams.Num() == 1)
 	{
@@ -591,6 +618,12 @@ void UMovieSceneCameraCutTrackInstance::OnAnimate()
 	{
 		const FSequenceInstance& SequenceInstance = InstanceRegistry->GetInstance(FinalCameraCut.Input.InstanceHandle);
 		Animator.AnimateBlendedCameraCut(FinalCameraCut, Linker, SequenceInstance);
+	}
+
+	// Mark all existing inputs as not needing to have their pre-animated state saved anymore.
+	for (FCameraCutInputInfo& InputInfo : SortedInputInfos)
+	{
+		InputInfo.bSavePreAnimatedValue = false;
 	}
 }
 
@@ -631,6 +664,9 @@ void UMovieSceneCameraCutTrackInstance::OnEndUpdateInputs()
 					InputInfo.GlobalStartTime = WorldTime;
 				}
 			}
+
+			// This is a new input, we may need to save its pre-animated state.
+			InputInfo.bSavePreAnimatedValue = true;
 		}
 
 		SortedInputInfos.Add(InputInfo);

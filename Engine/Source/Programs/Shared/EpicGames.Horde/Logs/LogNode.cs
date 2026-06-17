@@ -73,7 +73,7 @@ namespace EpicGames.Horde.Logs
 			Format = format;
 			LineCount = lineCount;
 			Length = length;
-			TextChunkRefs = textChunkRefs.ToArray();
+			TextChunkRefs = [.. textChunkRefs];
 			IndexRef = indexRef;
 			Complete = complete;
 		}
@@ -149,7 +149,7 @@ namespace EpicGames.Horde.Logs
 		readonly LogChunkSequenceBuilder _indexTextBuilder;
 
 		// Lock object for access to the fields above
-		readonly object _lockObject = new object();
+		readonly Lock _lockObject = new();
 
 		// Inner log device; used for messaging encoding errors.
 		readonly ILogger _logger;
@@ -273,17 +273,17 @@ namespace EpicGames.Horde.Logs
 			lock (_lockObject)
 			{
 				_textBuilder.Flush();
-				writeTextChunks = _textBuilder.Chunks.ToArray();
+				writeTextChunks = [.. _textBuilder.Chunks];
 
 				_indexTextBuilder.Flush();
-				writeIndexTextChunks = _indexTextBuilder.Chunks.ToArray();
+				writeIndexTextChunks = [.. _indexTextBuilder.Chunks];
 			}
 
 			// Flush any complete chunks to storage
 			LogIndexNode newIndex = await _index.AppendAsync(writer, writeIndexTextChunks, cancellationToken);
 			IHashedBlobRef<LogIndexNode> newIndexRef = await writer.WriteBlobAsync(newIndex, cancellationToken);
 
-			List<LogChunkRef> newJsonChunkRefs = new List<LogChunkRef>(_root?.TextChunkRefs ?? Array.Empty<LogChunkRef>());
+			List<LogChunkRef> newJsonChunkRefs = [.. _root?.TextChunkRefs ?? []];
 			int lineCount = _root?.LineCount ?? 0;
 			long length = _root?.Length ?? 0;
 			foreach (LogChunkNode writeTextChunk in writeTextChunks)
@@ -294,7 +294,7 @@ namespace EpicGames.Horde.Logs
 				length += writeTextChunk.Length;
 			}
 
-			LogNode newRoot = new LogNode(_format, lineCount, length, newJsonChunkRefs, newIndexRef, complete);
+			LogNode newRoot = new(_format, lineCount, length, newJsonChunkRefs, newIndexRef, complete);
 			IHashedBlobRef<LogNode> newRootRef = await writer.WriteBlobAsync(newRoot, cancellationToken);
 
 			await writer.FlushAsync(cancellationToken);

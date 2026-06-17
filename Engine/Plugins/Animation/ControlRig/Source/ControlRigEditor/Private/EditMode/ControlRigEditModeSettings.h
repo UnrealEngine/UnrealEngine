@@ -10,6 +10,18 @@
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FGizmoScaleSet, float /* GizmoScale */);
 
+/** Specifies the selection policy applied when using click-and-drag interactions. */
+UENUM(MinimalAPI, meta=(Experimental))
+enum class EClickAndDragBehavior : uint8
+{
+	// click-and-drag interaction is disabled.
+	Disabled = 0,
+	// temporarily selects the hovered element during the interaction (if nothing is already selected).
+	TransientSelection,
+	// selects the hovered element and preserves the selection after the interaction ends.
+	PersistentSelection
+};
+
 /** Settings object used to show useful information in the details panel */
 UCLASS(config=EditorPerProjectUserSettings, MinimalAPI, meta=(DisplayName="Control Rig Edit Mode"))
 class UControlRigEditModeSettings : public UDeveloperSettings
@@ -23,12 +35,11 @@ class UControlRigEditModeSettings : public UDeveloperSettings
 		, bHideControlShapes(false)
 		, bShowAllProxyControls(false)
 		, bShowControlsAsOverlay(false)
-		, bDisplayAxesOnSelection(true)
+		, bDisplayAxesOnSelection(false)
 		, AxisScale(10.f)
 		, bCoordSystemPerWidgetMode(true)
 		, bOnlySelectRigControls(false)
 		, bLocalTransformsInEachLocalSpace(true)
-		, GizmoScale(1.0f)
 	{
 		DrivenControlColor = FLinearColor::White * FLinearColor(FVector::OneVector * 0.8f);
 	}
@@ -90,10 +101,6 @@ public:
 	/** If true when we transform multiple selected objects in the viewport they each transforms along their own local transform space */
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
 	bool bLocalTransformsInEachLocalSpace;
-	
-	/** The scale for Gizmos */
-	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
-	float GizmoScale;
 
 	/** Data to restore the UI state control rig had last time it was open. */
 	UPROPERTY(config)
@@ -110,9 +117,22 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Tween")
 	bool bIndirectSliderMovementShouldSnapSliderToMouse = false;
 
-	/** Delegate broadcasted whenever GizmoScale is modified */
-	FGizmoScaleSet GizmoScaleDelegate;
-
+	/**
+	 * Enables the tab menu customization so that users can register contextual utility actions.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Workflow")
+	bool bSupportUtilityActions = true;
+	
+	/**
+	 * Enables or disables click-and-drag selection and defines how it behaves.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Interaction", meta=(Experimental))
+	EClickAndDragBehavior ClickAndDragBehavior = EClickAndDragBehavior::Disabled;
+	
+	/** Hovered color used when hovering a control shape. */
+    UPROPERTY(config, EditAnywhere, Category = "Animation Settings", meta = (EditCondition = "!bHideControlShapes"))
+    FLinearColor HoveredColor = FLinearColor(0.5f, 0.5f, 0.5f, 0.25f);
+	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnUpdateSettings, const UControlRigEditModeSettings*);
 	static FOnUpdateSettings OnSettingsChange;
 };

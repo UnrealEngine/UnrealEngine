@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Threading.Tasks;
-using EpicGames.Horde.Storage;
+using Jupiter.Common;
 using Jupiter.Implementation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -20,9 +20,9 @@ namespace Jupiter.Controllers
 	public class ReplicationController : ControllerBase
 	{
 		private readonly ReplicationService _replicationService;
-		private readonly RequestHelper _requestHelper;
+		private readonly IRequestHelper _requestHelper;
 
-		public ReplicationController(ReplicationService replicationService, RequestHelper requestHelper)
+		public ReplicationController(ReplicationService replicationService, IRequestHelper requestHelper)
 		{
 			_replicationService = replicationService;
 			_requestHelper = requestHelper;
@@ -34,10 +34,10 @@ namespace Jupiter.Controllers
 			[Required] NamespaceId ns
 		)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadTransactionLog });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.ReadTransactionLog });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			IEnumerable<IReplicator>? replicators = _replicationService.GetReplicators(ns);
@@ -77,10 +77,10 @@ namespace Jupiter.Controllers
 			[Required] long offset
 		)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteTransactionLog });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.WriteTransactionLog });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			IEnumerable<IReplicator>? replicators = _replicationService.GetReplicators(ns);
@@ -115,10 +115,10 @@ namespace Jupiter.Controllers
 			[Required][FromBody] NewReplicationState replicationState
 		)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteTransactionLog });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.WriteTransactionLog });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			IEnumerable<IReplicator>? replicators = _replicationService.GetReplicators(ns);
@@ -158,10 +158,10 @@ namespace Jupiter.Controllers
 			[Required] NamespaceId ns
 		)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteTransactionLog });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.WriteTransactionLog });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			List<IReplicator> replicators = _replicationService.GetReplicators(ns).ToList();

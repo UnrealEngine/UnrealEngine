@@ -22,7 +22,7 @@ TSoftClassPtr<> UAssetDefinition_DirectoryPlaceholder::GetAssetClass() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_DirectoryPlaceholder::GetAssetCategories() const
 {
-	static const FAssetCategoryPath Categories[] = { EAssetCategoryPaths::Misc };
+	static const FAssetCategoryPath Categories[] = { FAssetCategoryPath(EAssetCategoryPaths::Misc, LOCTEXT("DirectoryPlaceholder_CategorySection", "Other"), ECategoryMenuType::Section) };
 	return Categories;
 }
 

@@ -8,5 +8,9 @@
 
 #include <calib/Defs.h>
 
+#ifdef WITH_EDITOR
+#include "PreOpenCVHeaders.h"
+#else
 CALIB_PUSH_MACRO("check")
 #undef check
+#endif

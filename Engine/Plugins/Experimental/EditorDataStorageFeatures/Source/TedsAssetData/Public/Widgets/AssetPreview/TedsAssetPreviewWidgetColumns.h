@@ -4,6 +4,7 @@
 
 #include "DataStorage/CommonTypes.h"
 #include "Framework/SlateDelegates.h"
+#include "Templates/SharedPointer.h"
 
 #include "TedsAssetPreviewWidgetColumns.generated.h"
 
@@ -19,5 +20,5 @@ struct FExternalWidgetOnClickedColumn_Experimental : public FEditorDataStorageCo
 	/** Delegate to execute during the On Click of the widget */
 	// TODO: BindEvent currently do not support custom return value, since FReply do not have a default constructor it will fail
 	// FOnClicked OnClicked;
-	TDelegate<void()> OnClicked;
+	TSharedPtr<TDelegate<void()>> OnClicked;
 };

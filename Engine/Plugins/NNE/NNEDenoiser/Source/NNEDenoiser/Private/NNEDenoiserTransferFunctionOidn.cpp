@@ -3,6 +3,7 @@
 #include "NNEDenoiserTransferFunctionOidn.h"
 #include "NNEDenoiserShadersTransferFunctionOidnCS.h"
 #include "Algo/Transform.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 DECLARE_GPU_STAT_NAMED(FNNEDenoiserTransferFunctionOidn, TEXT("NNEDenoiser.TransferFunctionOidn"));
 
@@ -85,7 +86,6 @@ void ApplyTransferFunction(
 	TShaderMapRef<FTransferFunctionOidnCS> Shader(GlobalShaderMap, PermutationVector);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEDenoiserTransferFunctionOidn, "NNEDenoiser.TransferFunctionOidn");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEDenoiserTransferFunctionOidn);
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,

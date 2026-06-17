@@ -306,7 +306,7 @@ namespace Chaos
 			: FConstraintContainerSolver(InPriority)
 			, ConstraintContainer(InConstraintContainer)
 			, NumConstraints(0)
-			, AppliedShockPropagation(1)
+			, AppliedShockPropagation()
 			, bPerIterationCollisionDetection(false)
 		{
 	#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST && INTEL_ISPC
@@ -324,10 +324,9 @@ namespace Chaos
 		{
 		}
 
-		void FPBDCollisionContainerSolverSimd::Reset(const int32 MaxCollisions)
+		void FPBDCollisionContainerSolverSimd::ResetImpl(const int32 MaxCollisions)
 		{
 			NumConstraints = 0;
-			AppliedShockPropagation = FSolverReal(1);
 
 			ConstraintSolverIds.Reset(MaxCollisions);
 
@@ -336,6 +335,7 @@ namespace Chaos
 			SimdData.SimdSolvers.Reset(MaxCollisions);
 			SimdData.SimdManifoldPoints.Reset(MaxCollisions);
 			SimdData.SimdConstraints.Reset(MaxCollisions);
+			AppliedShockPropagation.Init(1, MaxCollisions);
 
 			SimdData.SimdNumConstraints.SetValues(0);
 		}
@@ -361,6 +361,7 @@ namespace Chaos
 			}
 
 			// Make sure we have enough constraint rows for these constraints (space is pre-allocated)
+			// @todo(chaos): If there are many sleeping constraints, we will be overallocating here.
 			if (SimdData.SimdConstraints.Num() < IslandLaneNumConstraints + IslandConstraints.Num())
 			{
 				SimdData.SimdConstraints.SetNumZeroed(IslandLaneNumConstraints + IslandConstraints.Num(), EAllowShrinking::No);
@@ -369,12 +370,18 @@ namespace Chaos
 			// Add all the constraints in the island to the selected lane
 			int32 NumActiveConstraints = 0;
 			for (Private::FPBDIslandConstraint* IslandConstraint : IslandConstraints)
-			{				
-				FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
+			{
+				// Validate the constraint sleep state matches between the FPBDIslandConstraint and FConstraintHandle
+				ensureMsgf(IslandConstraint->IsSleeping() == IslandConstraint->GetConstraint()->IsSleeping(),
+					TEXT("Mismatch in constraint sleep state. Particle 0: %s, Particle 1: %s."),
+					*(IslandConstraint->GetConstraint()->GetConstrainedParticles()[0]->GetDebugName()),
+					*(IslandConstraint->GetConstraint()->GetConstrainedParticles()[1]->GetDebugName()));
 
 				// Filter out sleeping constraints in any partially sleeping island
-				if (!Constraint->IsSleeping())
+				if (!IslandConstraint->IsSleeping())
 				{
+					FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
+
 					// NOTE: We will only ever be given constraints from our container (asserts in non-shipping)
 					FPBDCollisionConstraint& CollisionConstraint = Constraint->AsUnsafe<FPBDCollisionConstraintHandle>()->GetContact();
 
@@ -392,6 +399,22 @@ namespace Chaos
 			}
 
 			NumConstraints += NumActiveConstraints;
+		}
+
+		bool FPBDCollisionContainerSolverSimd::SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum)
+		{
+			//@todo(Chaos): Implement constraint color sorting for the SIMD solver
+			// This requires sorting constraints before the SIMD lanes are allocated 
+			// so that only constraints with the same partition index are sharing SIMD data.
+			return false;
+		}
+
+		void FPBDCollisionContainerSolverSimd::GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const
+		{
+			//@todo(Chaos): Implement constraint color sorting for the SIMD solver
+			// This requires sorting constraints before the SIMD lanes are allocated 
+			// so that only constraints with the same partition index are sharing SIMD data.
+			ParticleHandles.Reset();
 		}
 
 		void FPBDCollisionContainerSolverSimd::CreateSolvers()
@@ -552,6 +575,11 @@ namespace Chaos
 
 		void FPBDCollisionContainerSolverSimd::ApplyPositionConstraints(const FReal InDt, const int32 It, const int32 NumIts)
 		{
+			ApplyPositionConstraints(InDt, It, NumIts, 0, SimdData.SimdSolvers.Num());
+		}
+
+		void FPBDCollisionContainerSolverSimd::ApplyPositionConstraints(const FReal InDt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
+		{
 			SCOPE_CYCLE_COUNTER(STAT_Collisions_Apply);
 			if (!CVars::bChaos_PBDCollisionSolver_Position_SolveEnabled)
 			{
@@ -561,7 +589,7 @@ namespace Chaos
 			const FPBDCollisionSolverSettings& SolverSettings = ConstraintContainer.GetSolverSettings();
 			const FSolverReal Dt = FSolverReal(InDt);
 
-			UpdatePositionShockPropagation(It, NumIts, SolverSettings);
+			UpdatePositionShockPropagation(It, NumIts, BeginIndex, EndIndex, SolverSettings);
 
 			// We run collision detection here under two conditions (normally it is run after Integration and before the constraint solver phase):
 			// 1) When deferring collision detection until the solver phase for better joint-collision behaviour (RBAN). In this case, we only do this on the first iteration.
@@ -569,7 +597,7 @@ namespace Chaos
 			const bool bRunDeferredCollisionDetection = (It == 0) && ConstraintContainer.GetDetectorSettings().bDeferNarrowPhase;
 			if (bRunDeferredCollisionDetection || bPerIterationCollisionDetection)
 			{
-				UpdateCollisions(Dt);
+				UpdateCollisions(Dt, BeginIndex, EndIndex);
 			}
 
 			// Only apply friction for the last few (tunable) iterations
@@ -581,24 +609,29 @@ namespace Chaos
 			if (bApplyStaticFriction)
 			{
 				Private::FPBDCollisionSolverHelperSimd::SolvePositionWithFriction(
-					MakeArrayView(SimdData.SimdSolvers),
-					MakeArrayView(SimdData.SimdManifoldPoints),
-					MakeArrayView(SimdData.SimdSolverBodies),
+					MakeArrayView(&SimdData.SimdSolvers[BeginIndex], EndIndex - BeginIndex),
+					MakeArrayView(&SimdData.SimdManifoldPoints[BeginIndex], EndIndex - BeginIndex),
+					MakeArrayView(&SimdData.SimdSolverBodies[BeginIndex], EndIndex - BeginIndex),
 					Dt,
 					MaxPushOut);
 			}
 			else
 			{
 				Private::FPBDCollisionSolverHelperSimd::SolvePositionNoFriction(
-					MakeArrayView(SimdData.SimdSolvers),
-					MakeArrayView(SimdData.SimdManifoldPoints),
-					MakeArrayView(SimdData.SimdSolverBodies),
+					MakeArrayView(&SimdData.SimdSolvers[BeginIndex], EndIndex - BeginIndex),
+					MakeArrayView(&SimdData.SimdManifoldPoints[BeginIndex], EndIndex - BeginIndex),
+					MakeArrayView(&SimdData.SimdSolverBodies[BeginIndex], EndIndex - BeginIndex),
 					Dt,
 					MaxPushOut);
 			}
 		}
 
 		void FPBDCollisionContainerSolverSimd::ApplyVelocityConstraints(const FReal InDt, const int32 It, const int32 NumIts)
+		{
+			ApplyVelocityConstraints(InDt, It, NumIts, 0, SimdData.SimdSolvers.Num());
+		}
+
+		void FPBDCollisionContainerSolverSimd::ApplyVelocityConstraints(const FReal InDt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_Collisions_ApplyPushOut);
 			if (!CVars::bChaos_PBDCollisionSolver_Velocity_SolveEnabled)
@@ -608,7 +641,7 @@ namespace Chaos
 
 			const FPBDCollisionSolverSettings& SolverSettings = ConstraintContainer.GetSolverSettings();
 
-			UpdateVelocityShockPropagation(It, NumIts, SolverSettings);
+			UpdateVelocityShockPropagation(It, NumIts, BeginIndex, EndIndex, SolverSettings);
 
 			const FSolverReal Dt = FSolverReal(InDt);
 			const bool bApplyDynamicFriction = (It >= NumIts - SolverSettings.NumVelocityFrictionIterations);
@@ -616,32 +649,37 @@ namespace Chaos
 			if (bApplyDynamicFriction)
 			{
 				Private::FPBDCollisionSolverHelperSimd::SolveVelocityWithFriction(
-					MakeArrayView(SimdData.SimdSolvers),
-					MakeArrayView(SimdData.SimdManifoldPoints),
-					MakeArrayView(SimdData.SimdSolverBodies),
+					MakeArrayView(&SimdData.SimdSolvers[BeginIndex], EndIndex - BeginIndex),
+					MakeArrayView(&SimdData.SimdManifoldPoints[BeginIndex], EndIndex - BeginIndex),
+					MakeArrayView(&SimdData.SimdSolverBodies[BeginIndex], EndIndex - BeginIndex),
 					Dt);
 			}
 			else
 			{
 				Private::FPBDCollisionSolverHelperSimd::SolveVelocityNoFriction(
-					MakeArrayView(SimdData.SimdSolvers),
-					MakeArrayView(SimdData.SimdManifoldPoints),
-					MakeArrayView(SimdData.SimdSolverBodies),
+					MakeArrayView(&SimdData.SimdSolvers[BeginIndex], EndIndex - BeginIndex),
+					MakeArrayView(&SimdData.SimdManifoldPoints[BeginIndex], EndIndex - BeginIndex),
+					MakeArrayView(&SimdData.SimdSolverBodies[BeginIndex], EndIndex - BeginIndex),
 					Dt);
 			}
 		}
 
 		void FPBDCollisionContainerSolverSimd::ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
 		{
+			ApplyProjectionConstraints(Dt, It, NumIts, 0, SimdData.SimdSolvers.Num());
+		}
+
+		void FPBDCollisionContainerSolverSimd::ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
+		{
 			// Not supported for collisions
 		}
 
-		void FPBDCollisionContainerSolverSimd::ApplyShockPropagation(const FSolverReal ShockPropagation)
+		void FPBDCollisionContainerSolverSimd::ApplyShockPropagation(const FSolverReal ShockPropagation, const int32 BeginIndex, const int32 EndIndex)
 		{
 			// @todo(chaos): cache the mass scales so we don't have to look in the constraint again
-			if (ShockPropagation != AppliedShockPropagation)
+			for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
 			{
-				for (int32 SolverIndex = 0; SolverIndex < SimdData.SimdSolvers.Num(); ++SolverIndex)
+				if (ShockPropagation != AppliedShockPropagation[SolverIndex])
 				{
 					for (int32 LaneIndex = 0; LaneIndex < 4; ++LaneIndex)
 					{
@@ -666,33 +704,32 @@ namespace Chaos
 							}
 						}
 					}
+					AppliedShockPropagation[SolverIndex] = ShockPropagation;
 				}
-
-				AppliedShockPropagation = ShockPropagation;
 			}
 		}
 
-		void FPBDCollisionContainerSolverSimd::UpdatePositionShockPropagation(const int32 It, const int32 NumIts, const FPBDCollisionSolverSettings& SolverSettings)
+		void FPBDCollisionContainerSolverSimd::UpdatePositionShockPropagation(const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings)
 		{
 			const bool bEnableShockPropagation = (It >= NumIts - SolverSettings.NumPositionShockPropagationIterations);
 			const FSolverReal ShockPropagation = (bEnableShockPropagation) ? CVars::Chaos_PBDCollisionSolver_Position_MinInvMassScale : FSolverReal(1);
-			ApplyShockPropagation(ShockPropagation);
+			ApplyShockPropagation(ShockPropagation, BeginIndex, EndIndex);
 		}
 
-		void FPBDCollisionContainerSolverSimd::UpdateVelocityShockPropagation(const int32 It, const int32 NumIts, const FPBDCollisionSolverSettings& SolverSettings)
+		void FPBDCollisionContainerSolverSimd::UpdateVelocityShockPropagation(const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings)
 		{
 			const bool bEnableShockPropagation = (It >= NumIts - SolverSettings.NumVelocityShockPropagationIterations);
 			const FSolverReal ShockPropagation = (bEnableShockPropagation) ? CVars::Chaos_PBDCollisionSolver_Velocity_MinInvMassScale : FSolverReal(1);
-			ApplyShockPropagation(ShockPropagation);
+			ApplyShockPropagation(ShockPropagation, BeginIndex, EndIndex);
 		}
 
-		void FPBDCollisionContainerSolverSimd::UpdateCollisions(const FSolverReal InDt)
+		void FPBDCollisionContainerSolverSimd::UpdateCollisions(const FSolverReal InDt, const int32 BeginIndex, const int32 EndIndex)
 		{
 			//const FSolverReal Dt = FSolverReal(InDt);
 			//const bool bDeferredCollisionDetection = ConstraintContainer.GetDetectorSettings().bDeferNarrowPhase;
 
 			//bool bNeedsAnotherIteration = false;
-			//for (int32 SolverIndex = 0; SolverIndex < Solvers.Num(); ++SolverIndex)
+			//for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
 			//{
 			//	if (bDeferredCollisionDetection || bCollisionConstraintPerIterationCollisionDetection[SolverIndex])
 			//	{

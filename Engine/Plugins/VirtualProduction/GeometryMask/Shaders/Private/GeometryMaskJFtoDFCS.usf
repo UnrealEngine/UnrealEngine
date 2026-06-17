@@ -7,8 +7,7 @@
 uint2 InputDimensions;
 float2 OneOverInputDimensions;
 float2 UVRatioAdjustment;
-uint4 ChannelMap; // ChannelNum to ChannelIdx (ie. 0 -> Y)
-float4 StepDistanceMultipliers; // To normalize
+float StepDistanceMultiplier; // To normalize
 Texture2D OriginalInputTexture;
 SamplerState OriginalInputSampler;
 Buffer<float4> InputBuffer;
@@ -26,8 +25,8 @@ void MainCS(
 		return;
 	}
 
-	const uint RowLength = InputDimensions.x * NUM_CHANNELS;	
-	const uint PixelCoord1D = (PixelCoord.y * RowLength) + (PixelCoord.x * NUM_CHANNELS);
+	const uint RowLength = InputDimensions.x;	
+	const uint PixelCoord1D = (PixelCoord.y * RowLength) + (PixelCoord.x);
 
 	float X = (float)PixelCoord.x + 0.5;
 	float Y = (float)PixelCoord.y + 0.5;
@@ -40,30 +39,16 @@ void MainCS(
 	float4 Sample = InputBuffer[PixelCoord1D];
 	Outline.x = saturate(distance(UV, Sample.xy));
 #else
-	// Perform on each of R,G,B,A
-	[unroll]
-	for (int ChannelIdx = 0; ChannelIdx < NUM_CHANNELS; ++ChannelIdx)
-	{
-		const uint OutputChannelIdx = ChannelMap[ChannelIdx];
-		
-		float4 Sample = InputBuffer[PixelCoord1D + ChannelIdx];
+	float4 Sample = InputBuffer[PixelCoord1D];
 
-		float MaskValue = (Sample.x + Sample.y + Sample.a > 0.001);
+	float MaskValue = (Sample.x + Sample.y + Sample.a > 0.001);
 
-		float OutlineValue = saturate(distance(UV, Sample.xy) * StepDistanceMultipliers[OutputChannelIdx]);
+	float OutlineValue = saturate(distance(UV, Sample.xy) * StepDistanceMultiplier);
 
-		// Set range such that inner goes from 0.0-0.5, outer goes from 0.5-1.0
-		OutlineValue = mad(OutlineValue, 0.5, 0.5);
-		OutlineValue = 1.0 - abs(OutlineValue - saturate(Sample.a));
-
-		switch (OutputChannelIdx)
-		{
-		case 0: Mask.x = MaskValue; Outline.x = OutlineValue; break;
-		case 1: Mask.y = MaskValue; Outline.y = OutlineValue; break;
-		case 2: Mask.z = MaskValue; Outline.z = OutlineValue; break;
-		case 3: Mask.w = MaskValue; Outline.w = OutlineValue; break;
-		}
-	}
+	// Set range such that inner goes from 0.0-0.5, outer goes from 0.5-1.0
+	OutlineValue = mad(OutlineValue, 0.5, 0.5);
+	OutlineValue = 1.0 - abs(OutlineValue - saturate(Sample.a));
+	Mask.x = MaskValue; Outline.x = OutlineValue;
 #endif
 
 	Outline = lerp(0, Outline, Mask);

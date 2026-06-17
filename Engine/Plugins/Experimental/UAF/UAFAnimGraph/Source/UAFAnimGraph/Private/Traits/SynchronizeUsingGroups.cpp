@@ -6,6 +6,7 @@
 #include "Factory/AnimNextFactoryParams.h"
 #include "Graph/SyncGroup_GraphInstanceComponent.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_SynchronizeUsingGroups.h"
+#include "UAFLogging.h"
 
 namespace UE::UAF
 {
@@ -23,7 +24,7 @@ namespace UE::UAF
 
 	void FSynchronizeUsingGroupsTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
 	{
-		SyncGroupComponent = &Context.GetComponent<FSyncGroupGraphInstanceComponent>();
+		SyncGroupComponent = &Context.GetOrAddComponent<FSyncGroupGraphInstanceComponent>();
 
 		// If our timeline can't advance, we can't synchronize; assume we have no timeline
 		// We only check the base trait since it is the one that would own the timeline
@@ -56,6 +57,7 @@ namespace UE::UAF
 		if (!InstanceData->bHasTimelinePlayer)
 		{
 			// If we don't have a timeline player beneath us on the trait stack, there is nothing to synchronize
+			UAF_TRAIT_LOG(Warning, TEXT("FSynchronizeUsingGroupsTrait::PreUpdate: Could not synchronize - No valid timeline player beneath us on the trait stack."));
 			IUpdate::PreUpdate(Context, Binding, TraitState);
 			return;
 		}
@@ -161,9 +163,9 @@ namespace UE::UAF
 		ITimelinePlayer::AdvanceBy(Context, Binding, DeltaTime, bDispatchEvents);
 	}
 
-	void FSynchronizeUsingGroupsTrait::GetFactoryParams(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextFactoryParams& InOutParams) const
+	void FSynchronizeUsingGroupsTrait::GetFactoryParams(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, FGraphAssetHandleConstView InAssetData, FAnimNextFactoryParams& InOutParams) const
 	{
-		IGraphFactory::GetFactoryParams(Context, Binding, InObject, InOutParams);
+		IGraphFactory::GetFactoryParams(Context, Binding, InAssetData, InOutParams);
 
 		TTraitBinding<IGroupSynchronization> GroupSyncTrait;
 		Binding.GetStackInterface(GroupSyncTrait);
@@ -178,7 +180,7 @@ namespace UE::UAF
 			SynchronizeUsingGroups.GroupRole = GroupParameters.GroupRole;
 			SynchronizeUsingGroups.SyncMode = GroupParameters.SyncMode;
 			SynchronizeUsingGroups.bMatchSyncPoint = GroupParameters.bMatchSyncPoint;
-			InOutParams.PushPublicTrait(SynchronizeUsingGroups);
+			InOutParams.AddTrait(ETraitVariableMapping::All, 0, SynchronizeUsingGroups);
 		}
 	}
 }

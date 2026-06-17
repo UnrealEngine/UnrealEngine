@@ -4,6 +4,7 @@
 
 #include "CurveEditor.h"
 #include "CurveEditorTrace.h"
+#include "ITimeSlider.h"
 #include "SCurveEditor.h"
 #include "Selection/ScopedSelectionChangeEventSuppression.h"
 
@@ -53,7 +54,7 @@ ECleanseResult CleanseSelection(
 {
 	SCOPED_CURVE_EDITOR_TRACE(CleanseSelection);
 	// Minor optimization to reduce selection changed calls
-	const FScopedSelectionChangeEventSuppression SupressSelectionEvents(InCurveEditor);
+	const FScopedSelectionChangeEventSuppression SuppressSelectionEvents(InCurveEditor);
 
 	bool bHadStaleCurvesOrKeys = false;
 	TMap<FCurveModelID, FKeyHandleSet> SelectionSet = InSelection.GetAll();
@@ -71,7 +72,7 @@ ECleanseResult CleanseSelection(
 {
 	SCOPED_CURVE_EDITOR_TRACE(CleanseSelection);
 	// Minor optimization to reduce selection changed calls
-	const FScopedSelectionChangeEventSuppression SupressSelectionEvents(InCurveEditor);
+	const FScopedSelectionChangeEventSuppression SuppressSelectionEvents(InCurveEditor);
 	
 	bool bHadStaleCurvesOrKeys = false;
 	for (const FCurveModelID& CurveId : InOnlyTheseCurves)
@@ -84,4 +85,60 @@ ECleanseResult CleanseSelection(
 	
 	return bHadStaleCurvesOrKeys ? ECleanseResult::HadStaleKeys : ECleanseResult::NoStaleKeys;
 }
+
+TMap<FCurveModelID, FKeyHandleSet> ResolveSelectedOrRelativeKeys(const FCurveEditor& InCurveEditor)
+{
+	TMap<FCurveModelID, FKeyHandleSet> CurvesToKeys = InCurveEditor.GetSelection().GetAll();
+	if (!CurvesToKeys.IsEmpty())
+	{
+		return CurvesToKeys;
+	}
+
+	const TSharedPtr<ITimeSliderController> TimeSliderController = InCurveEditor.GetTimeSliderController();
+	if (!TimeSliderController.IsValid())
+	{
+		return CurvesToKeys;
+	}
+
+	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
+	const double CurrentTime = TickResolution.AsSeconds(TimeSliderController->GetScrubPosition());
+
+	for (const FCurveModelID CurveID : InCurveEditor.GetEditedCurves())
+	{
+		const FCurveModel* const Curve = InCurveEditor.FindCurve(CurveID);
+		if (!Curve)
+		{
+			continue;
+		}
+
+		const TArray<FKeyHandle> AllKeyHandles = Curve->GetAllKeys();
+		if (AllKeyHandles.IsEmpty())
+		{
+			continue;
+		}
+
+		TArray<FKeyPosition> KeyPositions;
+		KeyPositions.SetNum(AllKeyHandles.Num());
+		Curve->GetKeyPositions(AllKeyHandles, KeyPositions);
+
+		TArray<FKeyHandle> RelativeKeyHandles;
+
+		for (int32 KeyIndex = 0; KeyIndex < KeyPositions.Num(); ++KeyIndex)
+		{
+			if (KeyPositions[KeyIndex].InputValue > CurrentTime)
+			{
+				RelativeKeyHandles.Add(AllKeyHandles[KeyIndex]);
+			}
+		}
+
+		if (!RelativeKeyHandles.IsEmpty())
+		{
+			FKeyHandleSet& KeyHandleSet = CurvesToKeys.Add(CurveID);
+			KeyHandleSet.Replace(RelativeKeyHandles, ECurvePointType::Key);
+		}
+	}
+
+	return CurvesToKeys;
 }
+
+} // namespace UE::CurveEditor

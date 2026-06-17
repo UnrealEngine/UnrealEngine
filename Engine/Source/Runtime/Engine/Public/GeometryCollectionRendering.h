@@ -58,10 +58,9 @@ struct FGeometryCollectionVertexFactory : public FVertexFactory
 	DECLARE_VERTEX_FACTORY_TYPE_API(FGeometryCollectionVertexFactory, ENGINE_API);
 
 public:
-	FGeometryCollectionVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, bool EnableLooseParameter = false)
+	FGeometryCollectionVertexFactory(ERHIFeatureLevel::Type InFeatureLevel)
 	: FVertexFactory(InFeatureLevel)
 	, LooseParameterUniformBuffer(nullptr)
-	, EnableLooseParameter(EnableLooseParameter)
 	{
 	}
 
@@ -193,7 +192,6 @@ public:
 	}
 
 	FUniformBufferRHIRef LooseParameterUniformBuffer;
-	bool EnableLooseParameter;
 
 	static ENGINE_API bool UseShaderBoneTransform(EShaderPlatform ShaderPlatform);
 

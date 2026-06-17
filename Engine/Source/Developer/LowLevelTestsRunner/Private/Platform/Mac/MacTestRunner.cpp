@@ -3,6 +3,7 @@
 #if PLATFORM_MAC
 
 #include "TestRunner.h"
+#include "Mac/MacSystemIncludes.h"
 #include "Platform/Apple/AppleTestRunnerHelper.h"
 #include <mach-o/dyld.h>
 

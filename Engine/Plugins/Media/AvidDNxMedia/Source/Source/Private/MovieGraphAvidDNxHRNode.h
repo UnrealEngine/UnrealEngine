@@ -25,6 +25,10 @@ public:
 	virtual FText GetKeywords() const override;
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+
+	// UMovieGraphFileOutputNode Interface
+	virtual FText GetBasicConfigShortDisplayName() const override;
+	// ~UMovieGraphFileOutputNode Interface
 #endif
 
 protected:
@@ -115,6 +119,6 @@ public:
 	bool bCompositeOntoFinalImage = true;
 
 	/** The file name format used for writing out the burn-in video (if not composited). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat", MrgTokenAutocomplete))
 	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.{renderer_name}");
 };

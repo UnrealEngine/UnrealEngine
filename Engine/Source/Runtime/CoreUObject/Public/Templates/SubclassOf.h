@@ -2,25 +2,12 @@
 
 #pragma once
 
+#include "Traits/IsTSubclassOf.h"
 #include "UObject/Class.h"
 
 #include <type_traits>
 
 class FStructuredArchiveSlot;
-
-template <typename T>
-class TSubclassOf;
-
-template <typename T>
-struct TIsTSubclassOf
-{
-	enum { Value = false };
-};
-
-template <typename T> struct TIsTSubclassOf<               TSubclassOf<T>> { enum { Value = true }; };
-template <typename T> struct TIsTSubclassOf<const          TSubclassOf<T>> { enum { Value = true }; };
-template <typename T> struct TIsTSubclassOf<      volatile TSubclassOf<T>> { enum { Value = true }; };
-template <typename T> struct TIsTSubclassOf<const volatile TSubclassOf<T>> { enum { Value = true }; };
 
 /**
  * Template to allow UClass types to be passed around with type safety

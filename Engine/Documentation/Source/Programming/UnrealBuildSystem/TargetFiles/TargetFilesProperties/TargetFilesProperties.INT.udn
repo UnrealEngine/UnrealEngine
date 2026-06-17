@@ -2,7 +2,7 @@ Availability: NoPublish
 Title: Build Configuration Properties Page
 Crumbs:
 Description: This is a procedurally generated markdown page.
-Version: 5.7
+Version: 5.8
 
 ### Read-Only Properties
 
@@ -50,6 +50,8 @@ $ GlobalDefinitions (List&lt;String&gt;): Macros to define globally across the w
 
 $ ProjectDefinitions (List&lt;String&gt;): Macros to define across all macros in the project.
 
+$ BuildSettingsVariables (Dictionary&lt;String, String&gt;): Variables that will be stored in BuildSettings module. Can be fetched with BuildSettings::GetVariable
+
 $ AdditionalProperties (AdditionalProperties): Environment variables. Should be used instead of Environment.Set/GetEnvironmentVariable in .build.cs
 
 $ ExtraModuleNames (List&lt;String&gt;): List of additional modules to be compiled into the target.
@@ -92,6 +94,8 @@ $ DisableMergingModuleAndGeneratedFilesInUnityFiles (String[]): List of modules 
 
 $ bShowIncludes (Boolean): Print out files that are included by each source file
 
+$ StaticAnalyzerPVSConfigs (List&lt;String&gt;): Paths to PVS-Studio .pvsconfig configuration files
+
 $ DisableUnityBuildForModules (String[]): List of modules to disable unity builds for
 
 $ EnableOptimizeCodeForModules (String[]): List of modules to enable optimizations for
@@ -103,6 +107,8 @@ $ OptimizeForSizeModules (String[]): List of modules to optimize for size. This 
 $ OptimizeForSizeAndSpeedModules (String[]): List of modules to optimize for size and speed. This allows the target to override module optimization level Note that this may disable PCH usage if a private PCH is not provided
 
 $ Name (String): The name of this target
+
+$ SelectedTestModuleNames (List&lt;String&gt;): The selection of test modules to be exclusively included in compilation (no other modules tests will be included).
 
 $ Logger (ILogger): Logger for output relating to this target. Set before the constructor is run from
 
@@ -188,11 +194,17 @@ $ bAutoRTFMVerify (Boolean): Whether to run LLVM verification after the AutoRTFM
 
 $ bAutoRTFMClosedStaticLinkage (Boolean): Whether to link closed function declarations statically.
 
+$ bAutoRTFMRedirectionInstrumentation (Boolean): Whether to instrument all memory accesses for redirection.
+
 $ bUseChaosChecked (Boolean): Whether to compile in checked chaos features for debugging
 
 $ bUseChaosMemoryTracking (Boolean): Whether to compile in chaos memory tracking features
 
 $ bCompileChaosVisualDebuggerSupport (Boolean): Whether to compile in Chaos Visual Debugger (CVD) support features to record the state of the physics simulation
+
+$ bCompileRewindDebuggerSupport (Boolean): Whether to compile in RewindDebugger (RWD) support features to record traces for debug primitives and logs
+
+$ bCompileAsioSSLSupport (Boolean): Whether to compile in ssl support in the third party asio module
 
 $ bCompileICU (Boolean): Whether to include ICU unicode/i18n support in Core.
 
@@ -201,6 +213,10 @@ $ bCompileCEF3 (Boolean): Whether to compile CEF3 support.
 $ bCompileISPC (Boolean): Whether to compile using ISPC.
 
 $ bCompilePython (Boolean): Whether to compile in python support
+
+$ bEnableConfigSystem (Boolean): Whether to enable the config system (GConfig)
+
+$ bMultiViewPerSlateWindowSupport (Boolean): Whether to compile with support for multiple platform-native views per slate window (right now only implemented on macOS)
 
 $ bUseGameplayDebugger (Boolean): Whether to compile with WITH_GAMEPLAY_DEBUGGER enabled with all Engine's default gameplay debugger categories.
 
@@ -244,6 +260,8 @@ $ bEnableTrace (Boolean): Enabled for builds that want to use against the Trace 
 
 $ bForceEnableTrace (Boolean): Force enable tracing - used to allow testing programs to verify tracing works as intended.
 
+$ bEnableTraceSecureConnection (Boolean): Enables secure socket connection support for Trace.
+
 $ bCompileAgainstEditor (Boolean): Enabled for editor builds (TargetType.Editor). Can be overridden for programs (TargetType.Program) that would need to compile against editor code. Not available for other target types. Mainly drives the value of WITH_EDITOR.
 
 $ bCompileRecast (Boolean): Whether to compile Recast navmesh generation.
@@ -275,6 +293,8 @@ $ bWithServerCode (Boolean): Compile server-only code.
 $ bFNameOutlineNumber (Boolean): Compile with FName storing the number part in the name table. Saves memory when most names are not numbered and those that are are referenced multiple times. The game and engine must ensure they reuse numbered names similarly to name strings to avoid leaking memory.
 
 $ bWithPushModel (Boolean): When enabled, Push Model Networking support will be compiled in. This can help reduce CPU overhead of networking, at the cost of more memory. Always enabled in editor builds.
+
+$ bExcludeParallelIrisSupport (Boolean): When enabled, certain thread safety mechanisms will be removed from Iris code this may result in a small cpu perf gain if running a single-threaded server
 
 $ bCompileWithStatsWithoutEngine (Boolean): Whether to include stats support even without the engine.
 
@@ -317,6 +337,12 @@ $ bUseExecCommandsInShipping (Boolean): Whether to turn allow exec commands for 
 $ OptimizationLevel (OptimizationMode): Allows to fine tune optimizations level for speed and\or code size
 
 $ bDefineForceInlineHintToInline (Boolean): By default UE_FORCEINLINE_HINT is defined to FORCEINLINE. If this flag is true it will instead be defined to 'inline'. This flag should only be true for targets where code size is a concern and/or is being compiled with PGO or LTO. Note that if this flag is true when PGOOptimize is enabled, it should also be true when PGOProfile is enabled.
+
+$ bUseSparseSetStrictMode (Boolean): If enabled sparse set will have additional runtime checks against usage that conflicts with compact sets. This can be used to catch
+
+$ bUseCompactSetAsDefault (Boolean): By default TSparseSet is used as the underlying TSet container. Use this flag to change that to use TCompactSet instead.
+
+$ bUseAndroidJni (Boolean): Whether to use Android Java Native Interface.
 
 $ FPSemantics (FPSemanticsMode): Allows setting the FP semantics.
 
@@ -363,6 +389,8 @@ $ bAlwaysUseUnityForGeneratedFiles (Boolean): Whether to force generated files t
 $ bUseAdaptiveUnityBuild (Boolean): Use a heuristic to determine which files are currently being iterated on and exclude them from unity blobs. This results in faster incremental compile times. For Perforce repositories, the current implementation uses the read-only flag to distinguish the working set, assuming that files will be made writable by the source control system if they are being modified. For Git repositories, the implementation uses the git status command. Source code archives downloaded from Git as .zip files are not supported.
 
 $ bAdaptiveUnityDisablesOptimizations (Boolean): Disable optimization for files that are in the adaptive non-unity working set.
+
+$ AdaptiveUnityDisablesOptimizationsConfigurations (UnrealTargetConfiguration[]): Disable optimizations for files that are in the adaptive non-unity working set for the given configurations.
 
 $ bAdaptiveUnityDisablesPCH (Boolean): Disables force-included PCHs for files that are in the adaptive non-unity working set.
 
@@ -424,7 +452,7 @@ $ bUseVFS (Boolean): Experimental work in progress: Set flags to use toolchain v
 
 $ CacheSalt (String): Salt value to modify cache bucket calculation, can be used to invalidate cached actions outputs
 
-$ bChainPCHs (Boolean): Whether PCHs should be chained when compiling with clang.
+$ bChainPCHs (Boolean): Whether PCHs should be chained when compiling with clang. Note: The earliest PCH a header is included in the chain will be included, so if there is a mismatch in preprocessor state this can cause an unexpected version of a header to be included. Currently disabled as this is the case.
 
 $ bForceIncludePCHHeadersForGenCppFilesWhenPCHIsDisabled (Boolean): Whether PCH headers should be force included for gen.cpp files when PCH is disabled.
 
@@ -432,7 +460,7 @@ $ bPreprocessOnly (Boolean): Whether to just preprocess source files for this ta
 
 $ bWithAssembly (Boolean): Whether to generate assembly data while compiling this target. Works exclusively on MSVC for now.
 
-$ bAllowUbaCompression (Boolean): Experimental: Store object (.obj) compressed on disk. Requires UBA to link, currently MSVC only. Toggling this flag will invalidate MSVC actions. Warning, this option is not currently compatitable with PGO or the the cl-clang linker as those are not detoured and linking will fail.
+$ bAllowUbaCompression (Boolean): Experimental: Store object (.obj) compressed on disk. Requires UBA to link. Toggling this flag will invalidate actions.
 
 $ StaticAnalyzer (StaticAnalyzer): Whether static code analysis should be enabled.
 
@@ -549,6 +577,8 @@ $ CppStandard (CppStandardVersion): Which C++ standard to use for compiling this
 $ CStandard (CStandardVersion): Which C standard to use for compiling this target
 
 $ MinCpuArchX64 (MinimumCpuArchitectureX64): Direct the compiler to generate AVX instructions wherever SSE or AVX intrinsics are used, on the x64 platforms that support it. Ignored for arm64. Note that by enabling this you are changing the minspec for the target platform, and the resultant executable will crash on machines without AVX support.
+
+$ bMinCpuArchAPX (Boolean): Direct the compiler to compile with APX support for X64. Note that by enabling this you are changing the minspec for the PC platform, and the resultant executable will crash on machines without APX support.
 
 $ MinArm64CpuTarget (Arm64TargetCpuType): Select a minimum ARM64 target CPU. This will change what ARMv8(9)-A ISA + extension code will be compiled for. Changing it from default will guarantee not to work on all ARM64 CPUs. Currently supported by clang compiler only
 

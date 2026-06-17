@@ -5,6 +5,7 @@
 #include "AssetToolsModule.h"
 #include "CalibrationPointComponent.h"
 #include "Camera/CameraActor.h"
+#include "CameraCalibrationCharucoBoard.h"
 #include "CameraCalibrationCheckerboard.h"
 #include "CameraCalibrationEditorLog.h"
 #include "CameraCalibrationSettings.h"
@@ -30,6 +31,18 @@
 #include "SLensDistortionToolPanel.h"
 
 #define LOCTEXT_NAMESPACE "LensDistortionTool"
+
+
+// Console variable to control whether to generate object points in local space for Charuco calibration
+static TAutoConsoleVariable<bool> CVarCharucoUseLocalSpaceObjectPoints(
+	TEXT("CameraCalibration.Charuco.UseLocalSpaceObjectPoints"),
+	true,
+	TEXT("If true, generate object points in local space for Charuco calibration instead of using world space points.\n")
+	TEXT("The solvers don't require object points in a canonical plane anymore, but can yield less accurate results otherwise.\n")
+	TEXT("Default: true"),
+	ECVF_Default
+);
+
 
 namespace UE::CameraCalibration::Private::LensDistortionTool
 {
@@ -186,19 +199,27 @@ bool ULensDistortionTool::OnViewportClicked(const FGeometry& MyGeometry, const F
 
 bool ULensDistortionTool::OnViewportMarqueeSelect(FVector2D StartPosition, FVector2D EndPosition)
 {
-	// Marquee select currently only supports providing an ROI for checkerboard detection
-	if (CaptureSettings.CalibrationPattern != ECalibrationPattern::Checkerboard)
+	// Marquee select supports ROI for checkerboard and Charuco detection
+	if (CaptureSettings.CalibrationPattern != ECalibrationPattern::Checkerboard && 
+	    CaptureSettings.CalibrationPattern != ECalibrationPattern::Charuco)
 	{
 		return false;
 	}
 
+	// Normalize the marquee selection to ensure Min <= Max for both axes
 	FIntRect MarqueeSelection;
-	MarqueeSelection.Min = FIntPoint(FMath::Floor(StartPosition.X), FMath::Floor(StartPosition.Y));
-	MarqueeSelection.Max = FIntPoint(FMath::Floor(EndPosition.X), FMath::Floor(EndPosition.Y));
+	MarqueeSelection.Min = FIntPoint(
+		FMath::Min(FMath::Floor(StartPosition.X), FMath::Floor(EndPosition.X)),
+		FMath::Min(FMath::Floor(StartPosition.Y), FMath::Floor(EndPosition.Y))
+	);
+	MarqueeSelection.Max = FIntPoint(
+		FMath::Max(FMath::Floor(StartPosition.X), FMath::Floor(EndPosition.X)),
+		FMath::Max(FMath::Floor(StartPosition.Y), FMath::Floor(EndPosition.Y))
+	);
 
-	// These are unused by the checkerboard detection
 	const FGeometry MyGeometryUnused;
 	const FPointerEvent MouseEventUnused;
+
 	return CaptureCalibrationData(MyGeometryUnused, MouseEventUnused, MarqueeSelection);
 }
 
@@ -255,6 +276,15 @@ bool ULensDistortionTool::CaptureCalibrationData(const FGeometry& MyGeometry, co
 		else if (CaptureSettings.CalibrationPattern == ECalibrationPattern::Aruco)
 		{
 			bDetectionResult = DetectArucoPattern(Pixels, ImageSize, NewRow);
+		}
+		else if (CaptureSettings.CalibrationPattern == ECalibrationPattern::Charuco)
+		{
+			// If no ROI was provided, use the full image size
+			if (RegionOfInterest.IsEmpty())
+			{
+				RegionOfInterest = FIntRect(FIntPoint(0), ImageSize);
+			}
+			bDetectionResult = DetectCharucoPattern(Pixels, ImageSize, RegionOfInterest, NewRow);
 		}
 
 		if (!bDetectionResult)
@@ -463,6 +493,170 @@ bool ULensDistortionTool::DetectArucoPattern(TArray<FColor>& Pixels, FIntPoint S
 	return true;
 }
 
+bool ULensDistortionTool::DetectCharucoPattern(TArray<FColor>& Pixels, FIntPoint Size, FIntRect RegionOfInterest, TSharedPtr<FCalibrationRow> OutRow)
+{
+	const FText ErrorTitle = LOCTEXT("CaptureError", "Capture Error");
+
+	AActor* CalibratorActor = CaptureSettings.Calibrator.Get();
+	if (!CalibratorActor)
+	{
+		const FText ErrorMessage = LOCTEXT("NoCalibratorError", "Please select a valid calibrator actor.");
+		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, ErrorMessage, ErrorTitle);
+		return false;
+	}
+
+	ACameraCalibrationCharucoBoard* CharucoBoard = Cast<ACameraCalibrationCharucoBoard>(CalibratorActor);
+	if (!CharucoBoard)
+	{
+		const FText ErrorMessage = LOCTEXT("NoCharucoBoardError", "The selected calibrator is not a Charuco board.");
+		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, ErrorMessage, ErrorTitle);
+		return false;
+	}
+
+	// Setup board configuration
+
+	FCharucoBoardConfig BoardConfig;
+
+	BoardConfig.SquaresX = CharucoBoard->NumCornerCols + 1;
+	BoardConfig.SquaresY = CharucoBoard->NumCornerRows + 1;
+	BoardConfig.SquareSize = CharucoBoard->SquareSideLength;
+	BoardConfig.MarkerSize = CharucoBoard->SquareSideLength * CharucoBoard->MarkerSizeRatio;
+	BoardConfig.Dictionary = UE::CameraCalibration::Private::ShadowToOpenCV(CharucoBoard->ArucoDictionary);
+
+	// Handle ROI by cropping the image (if needed)
+
+	TArray<FColor> ProcessedPixels;
+	FIntPoint ProcessedSize;
+	FVector2D ROIOffset(0, 0);
+	
+	if (!RegionOfInterest.IsEmpty() && RegionOfInterest != FIntRect(FIntPoint(0), Size))
+	{
+		// Crop the image to the ROI
+
+		const int32 ROIWidth = RegionOfInterest.Width();
+		const int32 ROIHeight = RegionOfInterest.Height();
+
+		ProcessedPixels.Reserve(ROIWidth * ROIHeight);
+		
+		for (int32 Y = RegionOfInterest.Min.Y; Y < RegionOfInterest.Max.Y; ++Y)
+		{
+			for (int32 X = RegionOfInterest.Min.X; X < RegionOfInterest.Max.X; ++X)
+			{
+				if (X >= 0 && X < Size.X && Y >= 0 && Y < Size.Y)
+				{
+					ProcessedPixels.Add(Pixels[Y * Size.X + X]);
+				}
+				else
+				{
+					ProcessedPixels.Add(FColor::Black);
+				}
+			}
+		}
+		
+		ProcessedSize = FIntPoint(ROIWidth, ROIHeight);
+		ROIOffset = FVector2D(RegionOfInterest.Min.X, RegionOfInterest.Min.Y);
+	}
+	else
+	{
+		// Use the full image
+		ProcessedPixels = Pixels;
+		ProcessedSize = Size;
+	}
+
+	// Detect Charuco corners
+	FCharucoCorners DetectedCorners;
+	bool bResult = FOpenCVHelper::IdentifyCharucoCorners(ProcessedPixels, ProcessedSize, BoardConfig, DetectedCorners);
+	
+	// Adjust detected coordinates by ROI offset
+	if (bResult && ROIOffset != FVector2D::ZeroVector)
+	{
+		for (FVector2f& Corner : DetectedCorners.Corners)
+		{
+			Corner.X += ROIOffset.X;
+			Corner.Y += ROIOffset.Y;
+		}
+		for (FArucoMarker& Marker : DetectedCorners.Markers)
+		{
+			for (int32 CornerIdx = 0; CornerIdx < 4; ++CornerIdx)
+			{
+				Marker.Corners[CornerIdx].X += ROIOffset.X;
+				Marker.Corners[CornerIdx].Y += ROIOffset.Y;
+			}
+		}
+	}
+
+	if (!bResult || DetectedCorners.Corners.IsEmpty())
+	{
+		const FText ErrorMessage = FText::FromString(FString::Printf(TEXT(
+			"Failed to detect Charuco corners in the image. "
+			"Make sure the board is clearly visible and well-lit. "
+			"Expected board: %dx%d squares with ArUco dictionary %s"),
+			BoardConfig.SquaresX, BoardConfig.SquaresY,
+			*UEnum::GetValueAsString(BoardConfig.Dictionary)
+		));
+
+		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, ErrorMessage, ErrorTitle);
+
+		return false;
+	}
+
+	// Convert detected corners to calibration row format
+	//
+
+	// Corners and CornerIds arrays must have the same size
+	if (DetectedCorners.Corners.Num() != DetectedCorners.CornerIds.Num())
+	{
+		const FText ErrorMessage = FText::Format(LOCTEXT("CornerDataMismatchError", 
+			"Charuco detection data is corrupted: {0} corners but {1} corner IDs. Data integrity check failed."),
+			DetectedCorners.Corners.Num(), DetectedCorners.CornerIds.Num());
+		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, ErrorMessage, ErrorTitle);
+		return false;
+	}
+
+	for (int32 CornerIdx = 0; CornerIdx < DetectedCorners.Corners.Num(); ++CornerIdx)
+	{
+		int32 CornerId = DetectedCorners.CornerIds[CornerIdx];
+		FVector2f ImageCorner = DetectedCorners.Corners[CornerIdx];
+		
+		// Get the 3D position of this corner from the board
+		FVector WorldCorner = CharucoBoard->GetCornerPosition(CornerId);
+				
+		OutRow->ObjectPoints.Points.Add(WorldCorner);
+		OutRow->ImagePoints.Points.Add(FVector2D(ImageCorner.X, ImageCorner.Y));
+	}
+
+	// Set target pose from the board transform
+	OutRow->TargetPose = CharucoBoard->GetActorTransform();
+
+	// Rescale corners to match overlay texture size before drawing
+	if (OverlayTexture)
+	{
+		const FIntPoint OverlayTextureSize = FIntPoint(OverlayTexture->GetSizeX(), OverlayTexture->GetSizeY());
+		const FVector2D TopLeftCorner = (OverlayTextureSize - Size) / 2.0f;
+		
+		// Create a copy of detected corners with rescaled positions
+		FCharucoCorners RescaledCorners = DetectedCorners;
+		for (FVector2f& Corner : RescaledCorners.Corners)
+		{
+			Corner.X += TopLeftCorner.X;
+			Corner.Y += TopLeftCorner.Y;
+		}
+		for (FArucoMarker& Marker : RescaledCorners.Markers)
+		{
+			for (int32 CornerIdx = 0; CornerIdx < 4; ++CornerIdx)
+			{
+				Marker.Corners[CornerIdx].X += TopLeftCorner.X;
+				Marker.Corners[CornerIdx].Y += TopLeftCorner.Y;
+			}
+		}
+		
+		// Draw the rescaled corners on overlay
+		FOpenCVHelper::DrawCharucoCorners(RescaledCorners, OverlayTexture);
+	}
+
+	return true;
+}
+
 bool ULensDistortionTool::DetectPoint(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, TSharedPtr<FCalibrationRow> OutRow)
 {
 	TSharedPtr<FCameraCalibrationStepsController> StepsController = WeakStepsController.Pin();
@@ -594,6 +788,14 @@ void ULensDistortionTool::CalibrateLens()
 	{
 		GenerateDummyCheckerboardPoints(Samples3d, Dataset.CalibrationRows.Num(), Dataset.CalibrationRows[0]->CheckerboardDimensions);
 	}
+	else if (CaptureSettings.CalibrationPattern == ECalibrationPattern::Charuco)
+	{
+		// The solvers don't require object points in a canonical plane anymore, but can yield less accurate results otherwise.
+		if (CVarCharucoUseLocalSpaceObjectPoints.GetValueOnGameThread())
+		{
+			GenerateObjectPointsInLocalSpace(Samples3d);
+		}
+	}
 
 	if (CaptureSettings.bIsCalibratorTracked && CaptureSettings.CalibrationPattern != ECalibrationPattern::Points)
 	{
@@ -631,27 +833,42 @@ void ULensDistortionTool::CalibrateLens()
 
 	CalibrationTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [InSolver = this->Solver, Model, Samples3d, Samples2d, ImageSize, FocalLength, ImageCenter, DistortionGuess, CameraPoses, TargetPoses, PixelAspect, SolverFlags, LensFileEvalInputs]() mutable
 		{
-			FDistortionCalibrationResult Result = InSolver->Solve(
-				Samples3d,
-				Samples2d,
-				ImageSize,
-				FocalLength,
-				ImageCenter,
-				DistortionGuess.Parameters,
-				CameraPoses,
-				TargetPoses,
-				Model,
-				PixelAspect,
-				SolverFlags
-			);
+			FDistortionCalibrationResult Result;
+			
+			try
+			{
+				Result = InSolver->Solve(
+					Samples3d,
+					Samples2d,
+					ImageSize,
+					FocalLength,
+					ImageCenter,
+					DistortionGuess.Parameters,
+					CameraPoses,
+					TargetPoses,
+					Model,
+					PixelAspect,
+					SolverFlags
+				);
 
-			// CalibrateCamera() returns focal length and image center in pixels, but the result is expected to be normalized by the image size
-			Result.FocalLength.FxFy = Result.FocalLength.FxFy / ImageSize;
-			Result.ImageCenter.PrincipalPoint = Result.ImageCenter.PrincipalPoint / ImageSize;
+				// CalibrateCamera() returns focal length and image center in pixels, but the result is expected to be normalized by the image size
+				Result.FocalLength.FxFy = Result.FocalLength.FxFy / ImageSize;
+				Result.ImageCenter.PrincipalPoint = Result.ImageCenter.PrincipalPoint / ImageSize;
 
-			// FZ inputs to LUT
-			Result.EvaluatedFocus = LensFileEvalInputs.Focus;
-			Result.EvaluatedZoom = LensFileEvalInputs.Zoom;
+				// FZ inputs to LUT
+				Result.EvaluatedFocus = LensFileEvalInputs.Focus;
+				Result.EvaluatedZoom = LensFileEvalInputs.Zoom;
+			}
+			catch (const std::exception& Exception)
+			{
+				Result.ErrorMessage = FText::FromString(FString::Printf(TEXT("Calibration solver reported the error: %s"), ANSI_TO_TCHAR(Exception.what())));
+				UE_LOGF(LogCameraCalibrationEditor, Error, "LensDistortionTool: Solver crashed with std::exception: %ls", ANSI_TO_TCHAR(Exception.what()));
+			}
+			catch (...)
+			{
+				Result.ErrorMessage = FText::FromString(TEXT("Calibration solver returned with an unspecified error"));
+				UE_LOGF(LogCameraCalibrationEditor, Error, "LensDistortionTool: Solver crashed with unknown exception");
+			}
 
 			return Result;
 		});
@@ -696,7 +913,7 @@ void ULensDistortionTool::SaveCalibrationResult()
 		if (LensFile->DataMode != ELensDataMode::Parameters)
 		{
 			LensFile->DataMode = ELensDataMode::Parameters;
-			UE_LOG(LogCameraCalibrationEditor, Log, TEXT("The LensFile's data mode was set to ST Map, but the latest calibration result returned distortion parameters. Data mode will change to Parameters."));
+			UE_LOGF(LogCameraCalibrationEditor, Log, "The LensFile's data mode was set to ST Map, but the latest calibration result returned distortion parameters. Data mode will change to Parameters.");
 		}
 
 		FScopedTransaction Transaction(LOCTEXT("SaveCurrentDistortionData", "Save Calibrated Distortion to Lens Asset"));
@@ -710,7 +927,7 @@ void ULensDistortionTool::SaveCalibrationResult()
 		if (LensFile->DataMode != ELensDataMode::STMap)
 		{
 			LensFile->DataMode = ELensDataMode::STMap;
-			UE_LOG(LogCameraCalibrationEditor, Log, TEXT("The LensFile's data mode was set to Parameters, but the latest calibration result returned an ST Map. Data mode will change to ST Map."));
+			UE_LOGF(LogCameraCalibrationEditor, Log, "The LensFile's data mode was set to Parameters, but the latest calibration result returned an ST Map. Data mode will change to ST Map.");
 		}
 
 		FScopedTransaction Transaction(LOCTEXT("SaveCurrentDistortionData", "Save Calibrated Distortion to Lens Asset"));
@@ -882,9 +1099,10 @@ void ULensDistortionTool::RescalePoints(TArray<FVector2D>& Points, FIntPoint Deb
 
 void ULensDistortionTool::GenerateDummyCheckerboardPoints(TArray<FObjectPoints>& Samples3d, int32 NumImages, FIntPoint CheckerboardDimensions)
 {
-	// If the camera is not tracked, the distortion solver must initialize the camera pose for each image using linear algebra techniques.
-	// However, it struggles to do so when "real" tracking data is used for the calibrator. So in this case, we replace the tracked calibrator data 
+	// If the camera is not tracked, the distortion solver must initialize the camera pose for each image.
+	// However, it may struggle when "real" tracking data is used for the calibrator. So in this case, we replace the tracked calibrator data 
 	// with a set of dummy points for the 3D checkerboard corners. The board is assumed to lie in the YZ plane with the TopLeft corner at (0, 0, 0) in world space.
+
 	Samples3d.Empty();
 	for (int32 ImageIndex = 0; ImageIndex < NumImages; ++ImageIndex)
 	{
@@ -897,6 +1115,31 @@ void ULensDistortionTool::GenerateDummyCheckerboardPoints(TArray<FObjectPoints>&
 			}
 		}
 
+		Samples3d.Add(Points3d);
+	}
+}
+
+void ULensDistortionTool::GenerateObjectPointsInLocalSpace(TArray<FObjectPoints>& Samples3d)
+{
+	Samples3d.Empty();
+		
+	for (const TSharedPtr<FCalibrationRow>& Row : Dataset.CalibrationRows)
+	{
+		FObjectPoints Points3d;
+		
+		// Get the inverse of the calibrator transform that was used for this capture
+		const FTransform InverseTargetPose = Row->TargetPose.Inverse();
+		
+		for (int32 PointIdx = 0; PointIdx < Row->ObjectPoints.Points.Num(); ++PointIdx)
+		{
+			const FVector& WorldPoint = Row->ObjectPoints.Points[PointIdx];
+			
+			// Transform back to local space using the stored target pose
+			const FVector LocalPoint = InverseTargetPose.TransformPosition(WorldPoint);
+			
+			Points3d.Points.Add(LocalPoint);
+		}
+		
 		Samples3d.Add(Points3d);
 	}
 }
@@ -995,7 +1238,7 @@ void ULensDistortionTool::DeleteExportedRow(const int32& RowIndex) const
 		{
 			const FString FullPath = PathName / File;
 			IFileManager::Get().Delete(*FullPath);
-			UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Lens Distortion Tool removed calibration dataset file: %s"), *FullPath);
+			UE_LOGF(LogCameraCalibrationEditor, Verbose, "Lens Distortion Tool removed calibration dataset file: %ls", *FullPath);
 		}
 	}
 }
@@ -1081,7 +1324,7 @@ void ULensDistortionTool::ImportCalibrationDataset()
 				}
 				else
 				{
-					UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Lens Distortion Tool failed to deserialize the date/time from the session file: %s"), *SessionFile);
+					UE_LOGF(LogCameraCalibrationEditor, Verbose, "Lens Distortion Tool failed to deserialize the date/time from the session file: %ls", *SessionFile);
 				}
 
 				int32 Version = 0;
@@ -1113,7 +1356,7 @@ void ULensDistortionTool::ImportCalibrationDataset()
 			}
 			else
 			{
-				UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Lens Distortion Tool failed to deserialize dataset session file: %s"), *SessionFile);
+				UE_LOGF(LogCameraCalibrationEditor, Verbose, "Lens Distortion Tool failed to deserialize dataset session file: %ls", *SessionFile);
 			}
 		}
 	}
@@ -1149,7 +1392,7 @@ void ULensDistortionTool::ImportCalibrationDataset()
 			}
 			else
 			{
-				UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Lens Distortion Tool failed to deserialize the dataset row file: %s"), *JsonFileName);
+				UE_LOGF(LogCameraCalibrationEditor, Verbose, "Lens Distortion Tool failed to deserialize the dataset row file: %ls", *JsonFileName);
 			}
 		}
 	}
@@ -1214,7 +1457,7 @@ void ULensDistortionTool::ExportSessionData()
 		FJsonSerializer::Serialize(JsonSessionData.ToSharedRef(), JsonWriter);
 		FileWriter->Close();
 
-		UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Lens Distortion Tool wrote to dataset session file: %s"), *SessionFileName);
+		UE_LOGF(LogCameraCalibrationEditor, Verbose, "Lens Distortion Tool wrote to dataset session file: %ls", *SessionFileName);
 	}
 }
 
@@ -1246,7 +1489,7 @@ void ULensDistortionTool::ExportCalibrationRow(TSharedPtr<FCalibrationRow> Row)
 			FJsonSerializer::Serialize(RowObject.ToSharedRef(), JsonWriter);
 			FileWriter->Close();
 
-			UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Lens Distortion Tool wrote to dataset row file: %s"), *JsonFileName);
+			UE_LOGF(LogCameraCalibrationEditor, Verbose, "Lens Distortion Tool wrote to dataset row file: %ls", *JsonFileName);
 		}
 
 		// If the row has an image to export, save it out to a file
@@ -1447,7 +1690,7 @@ int32 ULensDistortionTool::ImportCalibrationRow(const TSharedRef<FJsonObject>& C
 		}
 		else
 		{
-			UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to import calibration row because at least one field could not be deserialized from the json file."));
+			UE_LOGF(LogCameraCalibrationEditor, Warning, "Failed to import calibration row because at least one field could not be deserialized from the json file.");
 		}
 	}
 

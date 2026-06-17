@@ -7,6 +7,7 @@
 #include "SystemTextures.h"
 #include "PixelShaderUtils.h"
 #include "PostProcess/SceneRenderTargets.h"
+#include "NaniteCullRaster.h"
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDummyDepthDecompressParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, SceneDepth)

@@ -2,6 +2,7 @@
 
 #include "RHIPoolAllocator.h"
 #include "HAL/IConsoleManager.h"
+#include "Async/Async.h"
 
 static float GRHIPoolAllocatorDefragSizeFraction = 0.9f;
 static FAutoConsoleVariableRef CVarRHIPoolAllocatorDefragSizeFraction(
@@ -320,7 +321,17 @@ void FRHIMemoryPool::Init()
 		AllocationDataPool.Add(AllocationData);
 	}
 
+	// Async allocated pool will not have a proper index at Init time
+	if (PoolIndex != InvalidPoolIndex)
+	{
+		InitFreeBlocks();
+	}
+}
+
+void FRHIMemoryPool::InitFreeBlocks()
+{
 	// Setup the special start and free block
+	check(PoolIndex != InvalidPoolIndex);
 	HeadBlock.InitAsHead(PoolIndex);
 	FRHIPoolAllocationData* FreeBlock = GetNewAllocationData();
 	FreeBlock->InitAsFree(PoolIndex, PoolSize, PoolAlignment, 0);
@@ -593,6 +604,9 @@ void FRHIMemoryPool::Validate()
 	if (GRHIPoolAllocatorValidateLinkList <= 0)
 		return;
 
+	if (PoolIndex == InvalidPoolIndex)
+		return;
+
 	uint64 TotalFreeSize = 0;
 	uint64 TotalAllocatedSize = 0;
 	uint64 CurrentOffset = 0;
@@ -650,14 +664,17 @@ void FRHIMemoryPool::Validate()
 //	Pool Allocator
 //-----------------------------------------------------------------------------
 
-FRHIPoolAllocator::FRHIPoolAllocator(uint64 InDefaultPoolSize, uint32 InPoolAlignment, uint32 InMaxAllocationSize, FRHIMemoryPool::EFreeListOrder InFreeListOrder, bool InDefragEnabled) :
+FRHIPoolAllocator::FRHIPoolAllocator(uint64 InDefaultPoolSize, uint32 InPoolAlignment, uint32 InMaxAllocationSize, FRHIMemoryPool::EFreeListOrder InFreeListOrder, 
+	bool InDefragEnabled, ERHIPoolAllocationStrategy InPoolAllocationStrategy, uint16 InOverFlowPoolsCount):
 	DefaultPoolSize(InDefaultPoolSize),
 	PoolAlignment(InPoolAlignment),
 	MaxAllocationSize(InMaxAllocationSize),
 	FreeListOrder(InFreeListOrder),
 	bDefragEnabled(InDefragEnabled),
 	LastDefragPoolIndex(0),
-	TotalAllocatedBlocks(0)
+	TotalAllocatedBlocks(0),
+	PoolAllocationStrategy(InPoolAllocationStrategy),
+	OverFlowPoolsCount(InOverFlowPoolsCount)
 {}
 
 
@@ -667,13 +684,35 @@ FRHIPoolAllocator::~FRHIPoolAllocator()
 }
 
 
-void FRHIPoolAllocator::Initialize()
-{	
+void FRHIPoolAllocator::Initialize(ERHIPoolResourceTypes InAsyncAllocationResourceType)
+{
+	if (PoolAllocationStrategy == ERHIPoolAllocationStrategy::Async)
+	{
+		check(Pools.Num() == 0);
+
+		Pools.Add(CreateNewPool(0, 16, InAsyncAllocationResourceType));
+		PoolAllocationOrder.Add(0);
+
+		check(OverFlowPoolsCount > 0);
+
+		PoolAllocationStatus = ERHIPoolAllocationStatus::Allocating;
+
+		AsyncTask(ENamedThreads::AnyBackgroundHiPriTask, [this, InAsyncAllocationResourceType]()
+			{
+				PoolAsyncAllocate(DefaultPoolSize, 16, InAsyncAllocationResourceType);
+			});
+	}
 }
 
 
 void FRHIPoolAllocator::Destroy()
 {
+	if (PoolAllocationStrategy == ERHIPoolAllocationStrategy::Async)
+	{
+		FScopeLock Lock(&CS);
+		PoolAllocationStatus = ERHIPoolAllocationStatus::ShutDown;
+	}
+
 	for (int32 i = (Pools.Num() - 1); i >= 0; i--)
 	{
 		if (Pools[i] != nullptr)
@@ -683,8 +722,18 @@ void FRHIPoolAllocator::Destroy()
 		}
 	}
 
+	for (int32 c = 0; c < OverFlowPools.Num(); c++)
+	{
+		if (OverFlowPools[c] != nullptr)
+		{
+			OverFlowPools[c]->Destroy();
+			delete(OverFlowPools[c]);
+		}
+	}
+	
 	Pools.Empty();
 	PoolAllocationOrder.Empty();
+	OverFlowPools.Empty();
 }
 
 
@@ -692,42 +741,181 @@ bool FRHIPoolAllocator::TryAllocateInternal(uint32 InSizeInBytes, uint32 InAlloc
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRHIPoolAllocator::TryAllocateInternal);
 
-	FScopeLock Lock(&CS);
-
-	check(PoolAllocationOrder.Num() == Pools.Num())
-	for (int32 PoolIndex : PoolAllocationOrder)
+	if (PoolAllocationStrategy == ERHIPoolAllocationStrategy::Async)
 	{
-		FRHIMemoryPool* Pool = Pools[PoolIndex];
-		if (Pool != nullptr && Pool->IsResourceTypeSupported(InAllocationResourceType) && !Pool->IsFull() && Pool->TryAllocate(InSizeInBytes, InAllocationAlignment, InAllocationResourceType, AllocationData))
+		CS.Lock();
+
+		check(PoolAllocationOrder.Num() == Pools.Num())
+
+		bool bResourceAllocated = false;
+
+		for (int32 PoolIndex : PoolAllocationOrder)
 		{
-			return true;
+			FRHIMemoryPool* Pool = Pools[PoolIndex];
+			if (Pool != nullptr && Pool->IsResourceTypeSupported(InAllocationResourceType) && !Pool->IsFull() && Pool->TryAllocate(InSizeInBytes, InAllocationAlignment, InAllocationResourceType, AllocationData))
+			{
+				bResourceAllocated = true;
+				break;
+			}
 		}
-	}
+		uint32 AlignedSize = 0;
+		// No pool available, grab an overflow pool or we need to allocate a new pool right now
+		if (!bResourceAllocated)
+		{ 
+			// Find a free pool index
+			int16 NewPoolIndex = -1;
+			for (int32 PoolIndex = 0; PoolIndex < Pools.Num(); PoolIndex++)
+			{
+				if (Pools[PoolIndex] == nullptr)
+				{
+					NewPoolIndex = PoolIndex;
+					break;
+				}
+			}
 
-	// Find a free pool index
-	int16 NewPoolIndex = -1;
-	for (int32 PoolIndex = 0; PoolIndex < Pools.Num(); PoolIndex++)
-	{
-		if (Pools[PoolIndex] == nullptr)
+			int16 PoolIndexForInit = (NewPoolIndex >= 0) ? NewPoolIndex : Pools.Num();
+
+			AlignedSize = FRHIMemoryPool::GetAlignedSize(InSizeInBytes, PoolAlignment, InAllocationAlignment);
+
+			FRHIMemoryPool* ReadyPool = nullptr;
+			for (int32 OverFlowPoolIndex = 0; OverFlowPoolIndex < OverFlowPools.Num(); OverFlowPoolIndex++)
+			{
+				if ((OverFlowPools[OverFlowPoolIndex]->IsResourceTypeSupported(InAllocationResourceType)) 
+					&& (OverFlowPools[OverFlowPoolIndex]->GetPoolAlignment() == PoolAlignment)
+					&& (OverFlowPools[OverFlowPoolIndex]->GetPoolSize() >= AlignedSize))
+				{
+					ReadyPool = OverFlowPools[OverFlowPoolIndex];
+
+					check(PoolIndexForInit != -1);
+					
+					// Pool needs correct PoolIndex for FreeBlocks
+					ReadyPool->SetPoolIndex(PoolIndexForInit);
+					ReadyPool->InitFreeBlocks();
+
+					check(OverFlowPools[OverFlowPoolIndex]->IsEmpty());
+					OverFlowPools.RemoveAtSwap(OverFlowPoolIndex);
+					break;
+				}
+			}
+
+			// No overflow pools ready, need to allocate inline a new pool
+			if (ReadyPool == nullptr)
+			{
+				ReadyPool = CreateNewPool(PoolIndexForInit, AlignedSize, InAllocationResourceType);
+			}
+
+			if (NewPoolIndex >= 0)
+			{
+				Pools[NewPoolIndex] = ReadyPool;
+			}
+			else
+			{
+				NewPoolIndex = Pools.Num();
+				Pools.Add(ReadyPool);
+				PoolAllocationOrder.Add(NewPoolIndex);
+			}
+
+			check(NewPoolIndex == ReadyPool->GetPoolIndex());
+
+			bResourceAllocated = Pools[NewPoolIndex]->TryAllocate(InSizeInBytes, InAllocationAlignment, InAllocationResourceType, AllocationData);
+		}
+
+		// Test if we have enough overflow pools available
+		int32 FreePoolsCount = 0;
+
+		for (int32 OverFlowPoolIndex = 0; OverFlowPoolIndex < OverFlowPools.Num(); OverFlowPoolIndex++)
 		{
-			NewPoolIndex = PoolIndex;
-			break;
+			if ((OverFlowPools[OverFlowPoolIndex]->IsResourceTypeSupported(InAllocationResourceType))
+				&& (OverFlowPools[OverFlowPoolIndex]->GetPoolAlignment() == PoolAlignment)
+				&& (OverFlowPools[OverFlowPoolIndex]->GetPoolSize() >= AlignedSize))
+			{
+				FreePoolsCount++;
+			}
 		}
-	}
 
-	uint32 AlignedSize = FRHIMemoryPool::GetAlignedSize(InSizeInBytes, PoolAlignment, InAllocationAlignment);
-	if (NewPoolIndex >= 0)
-	{
-		Pools[NewPoolIndex] = CreateNewPool(NewPoolIndex, AlignedSize, InAllocationResourceType);
+		if ((FreePoolsCount < OverFlowPoolsCount) && (PoolAllocationStatus == ERHIPoolAllocationStatus::Idle))
+		{
+			PoolAllocationStatus = ERHIPoolAllocationStatus::Allocating;
+
+			CS.Unlock();
+
+			AsyncTask(ENamedThreads::AnyBackgroundHiPriTask, [this, /*DefaultPoolSize, PoolAlignment,*/ InAllocationResourceType]()
+			{
+				PoolAsyncAllocate(DefaultPoolSize, PoolAlignment, InAllocationResourceType);
+			});
+		}
+		else
+		{
+			CS.Unlock();
+		}
+
+		return bResourceAllocated;
 	}
 	else
 	{
-		NewPoolIndex = Pools.Num();		
-		Pools.Add(CreateNewPool(NewPoolIndex, AlignedSize, InAllocationResourceType));
-		PoolAllocationOrder.Add(NewPoolIndex);
-	}
+		FScopeLock Lock(&CS);
 
-	return Pools[NewPoolIndex]->TryAllocate(InSizeInBytes, InAllocationAlignment, InAllocationResourceType, AllocationData);
+		check(PoolAllocationOrder.Num() == Pools.Num())
+
+		for (int32 PoolIndex : PoolAllocationOrder)
+		{
+			FRHIMemoryPool* Pool = Pools[PoolIndex];
+			if (Pool != nullptr && Pool->IsResourceTypeSupported(InAllocationResourceType) && !Pool->IsFull() && Pool->TryAllocate(InSizeInBytes, InAllocationAlignment, InAllocationResourceType, AllocationData))
+			{
+				return true;
+			}
+		}
+
+		// Find a free pool index
+		int16 NewPoolIndex = -1;
+		for (int32 PoolIndex = 0; PoolIndex < Pools.Num(); PoolIndex++)
+		{
+			if (Pools[PoolIndex] == nullptr)
+			{
+				NewPoolIndex = PoolIndex;
+				break;
+			}
+		}
+
+		uint32 AlignedSize = FRHIMemoryPool::GetAlignedSize(InSizeInBytes, PoolAlignment, InAllocationAlignment);
+		if (NewPoolIndex >= 0)
+		{
+			Pools[NewPoolIndex] = CreateNewPool(NewPoolIndex, AlignedSize, InAllocationResourceType);
+		}
+		else
+		{
+			NewPoolIndex = Pools.Num();
+			Pools.Add(CreateNewPool(NewPoolIndex, AlignedSize, InAllocationResourceType));
+			PoolAllocationOrder.Add(NewPoolIndex);
+		}
+
+		return Pools[NewPoolIndex]->TryAllocate(InSizeInBytes, InAllocationAlignment, InAllocationResourceType, AllocationData);
+	}
+}
+
+void FRHIPoolAllocator::PoolAsyncAllocate(uint32 InSizeInBytes, uint32 InAllocationAlignment, ERHIPoolResourceTypes InAllocationResourceType)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRHIPoolAllocator::PoolAsyncAllocate);
+
+	uint32 AlignedSize = FRHIMemoryPool::GetAlignedSize(InSizeInBytes, PoolAlignment, InAllocationAlignment);
+	FRHIMemoryPool* NewPool = CreateNewPool(FRHIMemoryPool::InvalidPoolIndex, AlignedSize, InAllocationResourceType);
+
+	{
+		FScopeLock Lock(&CS);
+		check(PoolAllocationStrategy == ERHIPoolAllocationStrategy::Async);
+		
+		if (PoolAllocationStatus == ERHIPoolAllocationStatus::Allocating)
+		{
+			// Allocate the pool without knowing the correct Index, it will be initialized later when used for allocations
+			OverFlowPools.Add(NewPool);
+		}
+		else
+		{
+			delete NewPool;
+		}
+
+		PoolAllocationStatus = ERHIPoolAllocationStatus::Idle;
+	}
 }
 
 

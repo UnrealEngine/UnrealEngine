@@ -17,7 +17,9 @@ Name | Description
 `pools` | [PoolConfig](#poolconfig)`[]`<br>List of pools for this project
 `categories` | [ProjectCategoryConfig](#projectcategoryconfig)`[]`<br>Categories to include in this project
 `jobOptions` | [JobOptions](#joboptions)<br>Default settings for executing jobs
+`retentionOptions` | [RetentionOptions](#retentionoptions)<br>Default storage retention options for all streams in this project
 `workspaceTypes` | `string` `->` [WorkspaceConfig](#workspaceconfig)<br>Default workspace types for streams These are added to the list of each stream's workspace types.
+`ignorePatternFiles` | `string[]`<br>Additional ignore pattern files applied to all streams in this project. Streams can append additional files via their own IgnorePatternFiles property. Paths are relative to workspace root.
 `telemetryStoreId` | `string`<br>Telemetry store for Horde data for this project
 `streams` | [StreamConfig](Streams.md)`[]`<br>List of streams
 `artifactTypes` | [ArtifactTypeConfig](#artifacttypeconfig)`[]`<br>Permissions for artifact types
@@ -192,6 +194,16 @@ Name | Description
 `imageUrl` | `string`<br>Image URL to container, such as "quay.io/podman/hello"
 `containerEngineExecutable` | `string`<br>Container engine executable (docker or with full path like /usr/bin/podman)
 `extraArguments` | `string`<br>Additional arguments to pass to container engine
+
+## RetentionOptions
+
+Options controlling storage retention and GC behavior for a stream. Boolean flags are safety valves: only false is meaningful (disables behavior). null means "not disabled" (default). Setting true is identical to null.
+
+Name | Description
+---- | -----------
+`enableJobExpiration` | `boolean`<br>Whether job expiration is enabled for this stream. When null (default), expiration runs normally if ExpireAfterDays is greater than 0. When explicitly false, disables expiration regardless of ExpireAfterDays (safety valve).
+`enableArtifactExpiration` | `boolean`<br>Override for artifact retention behavior. When false, artifact expiry is paused for this stream (useful during investigations).
+`maxJobDeletionsPerTick` | `integer`<br>Maximum number of jobs to delete per hourly expiration tick, per stream. Prevents thundering-herd behavior when ExpireAfterDays is first enabled on a stream with a large backlog. Default null, treated as 1000 by consumers via null-coalescing (safe-by-default cap). Set to 0 for unlimited.
 
 ## WorkspaceConfig
 

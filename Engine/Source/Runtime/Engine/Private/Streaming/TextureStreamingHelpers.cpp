@@ -408,8 +408,8 @@ float GShadowmapStreamingFactor = 0.09f;
 bool GNeverStreamOutRenderAssets = false;
 
 #if STATS
-extern int64 GUITextureMemory;
-extern int64 GNeverStreamTextureMemory;
+extern TAtomic<int64> GUITextureMemory;
+extern TAtomic<int64> GNeverStreamTextureMemory;
 extern volatile int64 GPending2DUpdateCount;
 
 int64 GRequiredPoolSizeSum = 0;
@@ -471,8 +471,8 @@ void FRenderAssetStreamingStats::Apply()
 	SET_MEMORY_STAT(STAT_StreamingOverview03_Cached, CachedMips); 
 	SET_MEMORY_STAT(STAT_StreamingOverview04_StreamingOverbudget, FMath::Max<int64>(RequiredPool - StreamingPool, 0)); 
 	SET_MEMORY_STAT(STAT_StreamingOverview05_UnstreamableRenderAssets, NonStreamingMips);
-	SET_MEMORY_STAT(STAT_StreamingOverview06_NeverStream, GNeverStreamTextureMemory);
-	SET_MEMORY_STAT(STAT_StreamingOverview07_UIGroup, GUITextureMemory);
+	SET_MEMORY_STAT(STAT_StreamingOverview06_NeverStream, GNeverStreamTextureMemory.Load(EMemoryOrder::Relaxed));
+	SET_MEMORY_STAT(STAT_StreamingOverview07_UIGroup, GUITextureMemory.Load(EMemoryOrder::Relaxed));
 	SET_MEMORY_STAT(STAT_StreamingOverview08_AverageRequiredPool, GAverageRequiredPool); 
 
 	SET_DWORD_STAT(STAT_StreamingOverview09_NumStreamedMeshes, NumStreamedMeshes);

@@ -391,7 +391,7 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 				FOpenXRPath Path = FOpenXRPath(PathChars);
 				if (XR_NULL_PATH == Path.ToXRPath())
 				{
-					UE_LOG(LogHMD, Warning, TEXT("BuildActions tried to AddProfile: '%s' Path: '%s', but it looks like the path creation failed. Profile not added. Look above for path related error messages."), ANSI_TO_TCHAR(Profile), ANSI_TO_TCHAR(PathChars));
+					UE_LOGF(LogHMD, Warning, "BuildActions tried to AddProfile: '%ls' Path: '%ls', but it looks like the path creation failed. Profile not added. Look above for path related error messages.", ANSI_TO_TCHAR(Profile), ANSI_TO_TCHAR(PathChars));
 					return;
 				}
 				Profiles.Add(Profile, FInteractionProfile(Path, HasHaptics));
@@ -428,12 +428,6 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 			FString KeyPrefix;
 			XrPath Path = XR_NULL_PATH;
 			bool HasHaptics = false;
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (Plugin->GetInteractionProfile(Instance, KeyPrefix, Path, HasHaptics) && Path != XR_NULL_PATH)
-			{
-				Profiles.Add(KeyPrefix, FInteractionProfile(Path, HasHaptics));
-			}
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 			KeyPrefixes.Reset();
 			Paths.Reset();
@@ -464,7 +458,7 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 			}
 			else
 			{
-				UE_LOG(LogHMD, Warning, TEXT("Default Mapping Contexts contains an Input Mapping Context set to \"None\", ignoring while building OpenXR actions."));
+				UE_LOGF(LogHMD, Warning, "Default Mapping Contexts contains an Input Mapping Context set to \"None\", ignoring while building OpenXR actions.");
 			}
 		}
 	}
@@ -475,7 +469,7 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 	}
 	else
 	{
-		UE_LOG(LogHMD, Warning, TEXT("No mapping context provided in the OpenXR Input project settings, action bindings will not be visible to the OpenXR runtime. Action/Axis mappings from the Input configuration are deprecated for XR in favor of Enhanced Input."));
+		UE_LOGF(LogHMD, Warning, "No mapping context provided in the OpenXR Input project settings, action bindings will not be visible to the OpenXR runtime. Action/Axis mappings from the Input configuration are deprecated for XR in favor of Enhanced Input.");
 
 		BuildLegacyActions(Profiles);
 	}
@@ -659,7 +653,7 @@ void FOpenXRInputPlugin::FOpenXRInput::BuildEnhancedActions(TMap<FString, FInter
 			FName* ExistingMappingContextName = MappingContextDescriptionMap.Find(NewMappingContextDescription);
 			if (ExistingMappingContextName != nullptr)
 			{
-				UE_LOG(LogHMD, Warning, TEXT("Input Mapping Context %s has a Description, \"%s\", which exactly matches the Description already used by Input Mapping Context %s.  Identical localized descriptions are not allowed by OpenXR.  The FName of this mapping context %s, which is unique, will replace the duplicated localized string so the Input Mapping Context functions but it will not localize correctly.")
+				UE_LOGF(LogHMD, Warning, "Input Mapping Context %ls has a Description, \"%ls\", which exactly matches the Description already used by Input Mapping Context %ls.  Identical localized descriptions are not allowed by OpenXR.  The FName of this mapping context %ls, which is unique, will replace the duplicated localized string so the Input Mapping Context functions but it will not localize correctly."
 					, *NewMappingContextName.ToString(), *NewMappingContextDescription, *ExistingMappingContextName->ToString(), *NewMappingContextName.ToString());
 				NewMappingContextDescription = NewMappingContextName.ToString();
 			}
@@ -690,14 +684,19 @@ void FOpenXRInputPlugin::FOpenXRInput::BuildEnhancedActions(TMap<FString, FInter
 			if (ActionIndex == INDEX_NONE)
 			{
 				// No action found, create a new one
-				FString NewActionDescription = Mapping.Action->ActionDescription.ToString();
 
-				// Handle any description string duplicates
+				if (!ensureMsgf(!NewActionName.GetDisplayNameEntry()->IsWide(), TEXT("Input Action %s has wide characters in its name, This name will be passed to OpenXR which does not support wide characters in path names (see spec).  Ignoring this action, it will not function."), *NewActionName.ToString()))
 				{
+					continue;
+				}
+
+				FString NewActionDescription = Mapping.Action->ActionDescription.ToString();
+				{
+					// Handle any description string duplicates
 					FName* ExistingActionName = ActionDescriptionMap.Find(NewActionDescription);
 					if (ExistingActionName != nullptr)
 					{
-						UE_LOG(LogHMD, Warning, TEXT("Input Action %s has a Description, \"%s\", which exactly matches the Description already used by Action %s.  Identical localized descriptions are not allowed by OpenXR.  The FName of this action %s, which is unique, will replace the localized string so that the input Action functions but it will not localize correctly.")
+						UE_LOGF(LogHMD, Warning, "Input Action %ls has a Description, \"%ls\", which exactly matches the Description already used by Action %ls.  Identical localized descriptions are not allowed by OpenXR.  The FName of this action %ls, which is unique, will replace the localized string so that the input Action functions but it will not localize correctly."
 							, *NewActionName.ToString(), *NewActionDescription, *ExistingActionName->ToString(), *NewActionName.ToString());
 						NewActionDescription = NewActionName.ToString();
 					}
@@ -816,6 +815,21 @@ bool FOpenXRInputPlugin::FOpenXRInput::SuggestBindingForKey(TMap<FString, FInter
 	if (Identifier == "grip")
 	{
 		Identifier = "squeeze";
+	}
+	else if(Identifier.StartsWith(TEXT("dpad")))
+	{
+		if(bDirectionalBindingSupported)
+		{
+			// dpad inputs are specified as <ProfileName>_<Hand>_DPad<Direction>_<action>.  Normally, we'd have a _ between
+			// "dpad" and the direction of the button, but in order to match the hard NUM_XR_KEY_TOKENS
+			// formatting requirement, we detect if the third Token starts with "dpad," and extract the direction in order
+			// to form the longer path required.
+			Identifier = "dpad_" + Identifier.Mid(4);
+		}
+		else
+		{
+			return false;
+		}
 	}
 	Path += "/input/" + Identifier;
 
@@ -1553,7 +1567,7 @@ bool FOpenXRInputPlugin::FOpenXRInput::SetEnhancedInputUserSettings(TObjectPtr<c
 {
 	if (bActionsAttached)
 	{
-		UE_LOG(LogHMD, Error, TEXT("Attempted to attach a set of enhanced user input settings when actions are already attached for the current session."));
+		UE_LOGF(LogHMD, Error, "Attempted to attach a set of enhanced user input settings when actions are already attached for the current session.");
 
 		return false;
 	}
@@ -1571,7 +1585,7 @@ bool FOpenXRInputPlugin::FOpenXRInput::AttachInputMappingContexts(const TSet<TOb
 {
 	if (bActionsAttached)
 	{
-		UE_LOG(LogHMD, Error, TEXT("Attempted to attach input mapping contexts when action sets are already attached for the current session."));
+		UE_LOGF(LogHMD, Error, "Attempted to attach input mapping contexts when action sets are already attached for the current session.");
 
 		return false;
 	}

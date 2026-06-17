@@ -6,7 +6,6 @@
 #include "genesplicer/splicedata/genepool/GenePoolImpl.h"
 #include "genesplicer/splicedata/genepool/NeutralMeshPool.h"
 
-
 #ifdef _MSC_VER
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
@@ -20,7 +19,6 @@
 #endif
 
 namespace gs4 {
-
 
 FilteredInputArchive::FilteredInputArchive(BoundedIOStream* stream_, GenePoolMask mask_, MemoryResource* memRes_) :
     BaseArchive{this, stream_},
@@ -74,4 +72,4 @@ void FilteredInputArchive::process(JointBehaviorPool& dest) {
     BaseArchive::process(dest);
 }
 
-}  // namespace dna
+}  // namespace gs4

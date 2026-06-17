@@ -84,7 +84,7 @@ TSharedPtr<FTrackModel> FTrackModelStorageExtension::CreateModelForTrack(UMovieS
 
 	FObjectKey TrackAsKey(InTrack);
 
-	TSharedPtr<FTrackModel> TrackModel = TrackToModel.FindRef(TrackAsKey).Pin();
+	TSharedPtr<FTrackModel> TrackModel = TrackToModel.FindRef(TrackAsKey).Pin().ImplicitCast();
 	if (TrackModel)
 	{
 		// If we already have a track model, just ensure it's added to the correct parent
@@ -126,7 +126,21 @@ TSharedPtr<FTrackModel> FTrackModelStorageExtension::CreateModelForTrack(UMovieS
 TSharedPtr<FTrackModel> FTrackModelStorageExtension::FindModelForTrack(UMovieSceneTrack* InTrack) const
 {
 	FObjectKey TrackAsKey(InTrack);
+	TWeakViewModelPtr<ITrackExtension> WeakModel = TrackToModel.FindRef(TrackAsKey);
+	TViewModelPtr<ITrackExtension> Model = WeakModel.Pin();
+	return Model.ImplicitCast();
+}
+
+TViewModelPtr<ITrackExtension> FTrackModelStorageExtension::FindTrackExtensionForTrack(UMovieSceneTrack* InTrack) const
+{
+	FObjectKey TrackAsKey(InTrack);
 	return TrackToModel.FindRef(TrackAsKey).Pin();
+}
+
+void FTrackModelStorageExtension::RegisterTrackExtensionForTrack(UMovieSceneTrack* InTrack, TViewModelPtr<ITrackExtension> InModel)
+{
+	FObjectKey TrackAsKey(InTrack);
+	TrackToModel.Add(TrackAsKey, InModel);
 }
 
 void FTrackModelStorageExtension::OnTrackAdded(UMovieSceneTrack* InTrack)
@@ -138,12 +152,15 @@ void FTrackModelStorageExtension::OnTrackRemoved(UMovieSceneTrack* InTrack)
 {
 	FObjectKey TrackAsKey(InTrack);
 
-	TSharedPtr<FTrackModel> Model = TrackToModel.FindRef(TrackAsKey).Pin();
-
-	if (Model)
+	if (TViewModelPtr<ITrackExtension> Model = TrackToModel.FindRef(TrackAsKey).Pin())
 	{
-		Model->RemoveFromParent();
+		if (TSharedPtr<FViewModel> ViewModel = Model.AsModel())
+		{
+			ViewModel->RemoveFromParent();
+		}
 	}
+
+	TrackToModel.Remove(TrackAsKey);
 }
 
 } // namespace Sequencer

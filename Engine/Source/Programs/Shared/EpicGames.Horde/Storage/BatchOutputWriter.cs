@@ -173,7 +173,7 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Sink for write requests
 		/// </summary>
-		public ChannelWriter<OutputChunk[]> RequestWriter 
+		public ChannelWriter<OutputChunk[]> RequestWriter
 			=> _channel.Writer;
 
 		/// <summary>
@@ -343,7 +343,7 @@ namespace EpicGames.Horde.Storage
 		{
 			try
 			{
-				MemoryMappedView view = new MemoryMappedView(memoryMappedFile, 0, file.FileEntry.Length);
+				MemoryMappedView view = new(memoryMappedFile, 0, file.FileEntry.Length);
 				return view;
 			}
 			catch (Exception ex)

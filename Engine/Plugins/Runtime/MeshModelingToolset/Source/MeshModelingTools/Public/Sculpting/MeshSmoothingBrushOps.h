@@ -16,7 +16,10 @@ class UBaseSmoothBrushOpProps : public UMeshSculptBrushOpProps
 	GENERATED_BODY()
 public:
 	virtual bool GetPreserveUVFlow() { return false; }
+	// @return a float value in the [0,1] range controlling the desired relative weight of PolyGroup edges in smoothing (1 = maximally favor PolyGroup edges, 0 = ignore PolyGroup edges)
+	virtual float GetPolyGroupEdgesWeight() { return 0.f; }
 	virtual bool SupportsStrengthPressure() override { return true; }
+	virtual int32 GetIterations() { return 1; }
 };
 
 
@@ -33,14 +36,23 @@ public:
 	UPROPERTY(EditAnywhere, Category = SmoothBrush, meta = (DisplayName = "Falloff", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float Falloff = 0.5;
 
+	UPROPERTY(EditAnywhere, Category = SmoothBrush, meta = (ClampMin = 1, UIMax = 50))
+	int32 Iterations = 1;
+
 	/** If true, try to preserve the shape of the UV/3D mapping. This will limit Smoothing and Remeshing in some cases. */
 	UPROPERTY(EditAnywhere, Category = SmoothBrush)
-	bool bPreserveUVFlow = false;
+	bool bPreserveUVFlow = true;
+
+	/** If true, favor smoothing along PolyGroup edges where they are present. Can help to preserve quads. No effect where PolyGroups are not defined. */
+	UPROPERTY(EditAnywhere, Category = SmoothBrush)
+	bool bFavorPolyGroupEdges = false;
 
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
 	virtual bool GetPreserveUVFlow() override { return bPreserveUVFlow; }
+	virtual float GetPolyGroupEdgesWeight() override { return (float)bFavorPolyGroupEdges; }
+	virtual int32 GetIterations() { return Iterations; }
 };
 
 
@@ -58,14 +70,23 @@ public:
 	UPROPERTY(EditAnywhere, Category = ShiftSmoothBrush, meta = (DisplayName = "Falloff", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float Falloff = 0.5;
 
+	UPROPERTY(EditAnywhere, Category = ShiftSmoothBrush, meta = (ClampMin = 1, UIMax = 50))
+	int32 Iterations = 1;
+
 	/** If true, try to preserve the shape of the UV/3D mapping. This will limit Smoothing and Remeshing in some cases. */
 	UPROPERTY(EditAnywhere, Category = ShiftSmoothBrush)
-	bool bPreserveUVFlow = false;
+	bool bPreserveUVFlow = true;
+
+	/** If true, favor smoothing along PolyGroup edges where they are present. Can help to preserve quads. No effect where PolyGroups are not defined. */
+	UPROPERTY(EditAnywhere, Category = ShiftSmoothBrush)
+	bool bFavorPolyGroupEdges = false;
 
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
 	virtual bool GetPreserveUVFlow() override { return bPreserveUVFlow; }
+	virtual float GetPolyGroupEdgesWeight() override { return (float)bFavorPolyGroupEdges; }
+	virtual int32 GetIterations() { return Iterations; }
 };
 
 
@@ -75,32 +96,88 @@ class FSmoothBrushOp : public FMeshSculptBrushOp
 
 public:
 
+	static void ApplyIterativeStamp(const FDynamicMesh3* Mesh, const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut, int32 NumIters,
+		TFunctionRef<FVector3d(int32 Iter, FVector3d OrigPos, int32 VID, TFunctionRef<FVector3d(int32)> GetVertexFn)> GetStampVertPos)
+	{
+		TMap<int32, int32> VIDToIdx;
+		if (NumIters > 0)
+		{
+			// We need this map for iterations after the first, to go from neighbor vertex ID -> index in NewPositionsOut
+			// (otherwise we'd use stale positions for the neighbor vertices)
+			VIDToIdx.Reserve(Vertices.Num());
+			for (int32 Idx = 0; Idx < Vertices.Num(); ++Idx)
+			{
+				VIDToIdx.Add(Vertices[Idx], Idx);
+			}
+		}
+
+		auto MeshVertPos = [&Mesh](int32 VID) { return Mesh->GetVertex(VID); };
+		auto BufferVertPos = [&Mesh, &VIDToIdx, &NewPositionsOut](int32 VID)
+		{
+			if (int32* Idx = VIDToIdx.Find(VID))
+			{
+				return NewPositionsOut[*Idx];
+			}
+			else
+			{
+				return Mesh->GetVertex(VID);
+			}
+		};
+		for (int32 Iter = 0; Iter < NumIters; ++Iter)
+		{
+			ParallelFor(Vertices.Num(), [&](int32 k)
+			{
+				int32 VertIdx = Vertices[k];
+
+				FVector3d OrigPos = Iter > 0 ? NewPositionsOut[k] : Mesh->GetVertex(VertIdx);
+				TFunctionRef<FVector3d(int32)> GetVertexFn = Iter == 0 ?
+					TFunctionRef<FVector3d(int32)>(MeshVertPos) :
+					TFunctionRef<FVector3d(int32)>(BufferVertPos);
+				NewPositionsOut[k] = GetStampVertPos(Iter, OrigPos, VertIdx, GetVertexFn);
+			});
+		}
+	}
+
 	virtual void ApplyStamp(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut) override
 	{
 		const FVector3d& StampPos = Stamp.LocalFrame.Origin;
 		bool bPreserveUVFlow = GetPropertySetAs<UBaseSmoothBrushOpProps>()->GetPreserveUVFlow();
-
-		ParallelFor(Vertices.Num(), [&](int32 k)
+		int32 NumIters = GetPropertySetAs<UBaseSmoothBrushOpProps>()->GetIterations();
+		ApplyIterativeStamp(Mesh, Vertices, NewPositionsOut, NumIters,
+		[&](int32 Iter, FVector3d OrigPos, int32 VID, TFunctionRef<FVector3d(int32)> GetVertexFn)->FVector3d
 		{
-			int32 VertIdx = Vertices[k];
-
-			FVector3d OrigPos = Mesh->GetVertex(VertIdx);
-
 			double Falloff = GetFalloff().Evaluate(Stamp, OrigPos);
-
 			FVector3d SmoothedPos = OrigPos;
 			if (bPreserveUVFlow)
 			{
-				SmoothedPos = UE::Geometry::FMeshWeights::CotanCentroidSafe(*Mesh, VertIdx, 10.0);
+				SmoothedPos = UE::Geometry::FMeshWeights::CotanCentroidSafe(*Mesh, VID, GetVertexFn, 10.0);
 			}
 			else
 			{
-				SmoothedPos = UE::Geometry::FMeshWeights::UniformCentroid(*Mesh, VertIdx);
+				SmoothedPos = UE::Geometry::FMeshWeights::UniformCentroid(*Mesh, VID, GetVertexFn);
 			}
-
-			FVector3d NewPos = UE::Geometry::Lerp(OrigPos, SmoothedPos, Falloff * Stamp.Power);
-
-			NewPositionsOut[k] = NewPos;
+			double PolyGroupEdgesWeight = (double)GetPropertySetAs<UBaseSmoothBrushOpProps>()->GetPolyGroupEdgesWeight();
+			if (PolyGroupEdgesWeight > 0 && Mesh->HasTriangleGroups())
+			{
+				FVector3d PolyGroupNbrSum = FVector3d::Zero();
+				int32 FoundGroupEdges = 0;
+				Mesh->EnumerateVertexEdges(VID, [&PolyGroupNbrSum, &FoundGroupEdges, &Mesh, &GetVertexFn, VID](int32 EID)
+				{
+					const FDynamicMesh3::FEdge& Edge = Mesh->GetEdgeRef(EID);
+					if (Mesh->GetTriangleGroup(Edge.Tri.A) != Mesh->GetTriangleGroup(Edge.Tri.B))
+					{
+						FoundGroupEdges++;
+						PolyGroupNbrSum += GetVertexFn(Edge.Vert.OtherElement(VID));
+					}
+				});
+				if (FoundGroupEdges > 0)
+				{
+					double UseGroupEdgeWeight = FMath::Min(1., PolyGroupEdgesWeight);
+					SmoothedPos = UE::Geometry::Lerp(SmoothedPos, PolyGroupNbrSum / (double)FoundGroupEdges, UseGroupEdgeWeight);
+				}
+			}
+			
+			return UE::Geometry::Lerp(OrigPos, SmoothedPos, Falloff * Stamp.Power);
 		});
 	}
 };
@@ -150,6 +227,7 @@ public:
 			int32 VertIdx = Vertices[k];
 
 			FVector3d OrigPos = Mesh->GetVertex(VertIdx);
+			// TODO: If adding Iterations option to this brush, need to also make a ComputeVertexNormals that takes a TFunctionRef for getting vertex positions
 			FVector3d Normal = UE::Geometry::FMeshNormals::ComputeVertexNormal(*Mesh, VertIdx);
 
 			double Falloff = GetFalloff().Evaluate(Stamp, OrigPos);
@@ -195,10 +273,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = FlattenBrush, meta = (DisplayName = "Falloff", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float Falloff = 0.5;
 
-	/** Depth of Brush into surface along surface normal */
-	UPROPERTY(EditAnywhere, Category = FlattenBrush, meta = (UIMin = "-0.5", UIMax = "0.5", ClampMin = "-1.0", ClampMax = "1.0"))
-	float Depth = 0;
-
 	/** Control whether effect of brush should be limited to one side of the Plane  */
 	UPROPERTY(EditAnywhere, Category = FlattenBrush)
 	EPlaneBrushSideMode WhichSide = EPlaneBrushSideMode::BothSides;
@@ -206,7 +280,6 @@ public:
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
-	virtual float GetDepth() override { return Depth; }
 	virtual bool SupportsStrengthPressure() override { return true; }
 };
 
@@ -215,7 +288,7 @@ class FFlattenBrushOp : public FMeshSculptBrushOp
 {
 
 public:
-	double BrushSpeedTuning = 1.0;
+	double BrushSpeedTuning = 5.0;
 
 	virtual void ApplyStamp(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut) override
 	{
@@ -224,7 +297,10 @@ public:
 
 		const FVector3d& StampPos = Stamp.LocalFrame.Origin;
 
-		double UseSpeed = Stamp.Power * Stamp.Radius * Stamp.DeltaTime * BrushSpeedTuning;
+		// Note that (unlike w/ other brushes) we don't multiply by a Stamp.Radius factor here, 
+		// because we make speed proportional to distance from target plane, which already gives an implicit ~Stamp.Radius factor
+		// (as distance from plane tends to increase proportionally to distance from brush center, for a surface that isn't already plane-aligned)
+		double UseSpeed = Stamp.Power * Stamp.DeltaTime * BrushSpeedTuning;
 		const FFrame3d& FlattenPlane = Stamp.RegionPlane;
 		FVector3d PlaneZ = FlattenPlane.Z();
 

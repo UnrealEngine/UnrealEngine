@@ -16,6 +16,7 @@ public:
 private:
 
 	static const TCHAR* LocalHostVariable;
+	static const TCHAR* LocalHostsVariable;
 	static const TCHAR* ProjectNameVariable;
 	static const TCHAR* ProjectPathVariable;
 	static const TCHAR* TargetNameVariable;
@@ -29,4 +30,5 @@ public:
 	virtual TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> CreateInstanceForProfile( ProjectLauncher::FLaunchExtensionInstance::FArgs& InArgs ) override;
 	virtual const TCHAR* GetInternalName() const override;
 	virtual FText GetDisplayName() const override;
+	virtual bool IsAlwaysCreated(ILauncherProfileRef InProfile, TSharedRef<ProjectLauncher::FModel> InModel) const { return true; }
 };

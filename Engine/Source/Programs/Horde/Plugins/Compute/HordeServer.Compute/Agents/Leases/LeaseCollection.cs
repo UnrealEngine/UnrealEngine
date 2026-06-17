@@ -8,6 +8,7 @@ using EpicGames.Horde.Logs;
 using EpicGames.Horde.Streams;
 using HordeServer.Server;
 using HordeServer.Utilities;
+using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
 using OpenTelemetry.Trace;
@@ -24,6 +25,41 @@ namespace HordeServer.Agents.Leases
 	/// </summary>
 	public class LeaseCollection : ILeaseCollection
 	{
+		record LeaseMetricsDocument(
+			[property: BsonElement("setup")] int SetupTimeMs,
+			[property: BsonElement("teardown")] int TeardownTimeMs,
+			[property: BsonElement("cpus")] int CpuCount,
+			[property: BsonElement("cpuUtil")] double GlobalCpuUtilization,
+			[property: BsonElement("cpuUsr")] long GlobalCpuUserMs,
+			[property: BsonElement("cpuSys")] long GlobalCpuSystemMs,
+			[property: BsonElement("cpuIdl")] long GlobalCpuIdleMs
+		)
+		{
+			public LeaseMetrics ToLeaseMetrics()
+			{
+				return new LeaseMetrics(
+					TimeSpan.FromMilliseconds(SetupTimeMs),
+					TimeSpan.FromMilliseconds(TeardownTimeMs),
+					CpuCount,
+					GlobalCpuUtilization,
+					new LeaseCpuTime(TimeSpan.FromMilliseconds(GlobalCpuUserMs), TimeSpan.FromMilliseconds(GlobalCpuSystemMs), TimeSpan.FromMilliseconds(GlobalCpuIdleMs))
+				);
+			}
+
+			public static LeaseMetricsDocument FromLeaseMetrics(LeaseMetrics metrics)
+			{
+				return new LeaseMetricsDocument(
+					(int)metrics.SetupTime.TotalMilliseconds,
+					(int)metrics.TeardownTime.TotalMilliseconds,
+					metrics.CpuCount,
+					metrics.GlobalCpuUtilization,
+					(long)metrics.GlobalCpuTime.User.TotalMilliseconds,
+					(long)metrics.GlobalCpuTime.System.TotalMilliseconds,
+					(long)metrics.GlobalCpuTime.Idle.TotalMilliseconds
+				);
+			}
+		}
+		
 		/// <summary>
 		/// Concrete implementation of a lease document
 		/// </summary>
@@ -44,12 +80,17 @@ namespace HordeServer.Agents.Leases
 			public DateTime? FinishTime { get; set; }
 			public byte[] Payload { get; set; }
 			public LeaseOutcome Outcome { get; set; }
+			public LeaseMetricsDocument? Metrics { get; set; }
+			
+			[BsonRepresentation(BsonType.Int64)]
+			public LeaseOutcomeReason OutcomeReason { get; set; } = LeaseOutcomeReason.None;
 
 			[BsonIgnoreIfNull]
 			public byte[]? Output { get; set; }
 
 			ReadOnlyMemory<byte> ILease.Payload => Payload;
 			ReadOnlyMemory<byte> ILease.Output => Output ?? Array.Empty<byte>();
+			LeaseMetrics? ILease.Metrics => Metrics?.ToLeaseMetrics();
 
 			[BsonConstructor]
 			private LeaseDocument()
@@ -193,17 +234,25 @@ namespace HordeServer.Agents.Leases
 		}
 
 		/// <inheritdoc/>
-		public async Task<bool> TrySetOutcomeAsync(LeaseId leaseId, DateTime finishTime, LeaseOutcome outcome, byte[]? output, CancellationToken cancellationToken)
+		public async Task<bool> TrySetOutcomeAsync(LeaseId leaseId, DateTime finishTime, LeaseOutcome outcome, LeaseOutcomeReason outcomeReason, byte[]? output, LeaseMetrics? metrics, CancellationToken cancellationToken)
 		{
 			FilterDefinitionBuilder<LeaseDocument> filterBuilder = Builders<LeaseDocument>.Filter;
 			FilterDefinition<LeaseDocument> filter = filterBuilder.Eq(x => x.Id, leaseId) & filterBuilder.Eq(x => x.FinishTime, null);
 
 			UpdateDefinitionBuilder<LeaseDocument> updateBuilder = Builders<LeaseDocument>.Update;
-			UpdateDefinition<LeaseDocument> update = updateBuilder.Set(x => x.FinishTime, finishTime).Set(x => x.Outcome, outcome);
+			UpdateDefinition<LeaseDocument> update = updateBuilder
+				.Set(x => x.FinishTime, finishTime)
+				.Set(x => x.Outcome, outcome)
+				.Set(x => x.OutcomeReason, outcomeReason);
 
-			if (output != null && output.Length > 0)
+			if (output is { Length: > 0 })
 			{
 				update = update.Set(x => x.Output, output);
+			}
+
+			if (metrics != null)
+			{
+				update = update.Set(x => x.Metrics, LeaseMetricsDocument.FromLeaseMetrics(metrics));
 			}
 
 			LeaseDocument? document = await _leases.FindOneAndUpdateAsync(filter, update, new FindOneAndUpdateOptions<LeaseDocument, LeaseDocument> { ReturnDocument = ReturnDocument.After }, cancellationToken: cancellationToken);
@@ -214,6 +263,21 @@ namespace HordeServer.Agents.Leases
 
 			OnLeaseComplete?.Invoke(document);
 			return true;
+		}
+
+		/// <inheritdoc/>
+		public async Task<bool> TryAddOutcomeReasonsAsync(LeaseId leaseId, LeaseOutcomeReason outcomeReason, CancellationToken cancellationToken)
+		{
+			if (outcomeReason == LeaseOutcomeReason.None)
+			{
+				return true; // Nothing to add
+			}
+
+			FilterDefinition<LeaseDocument> filter = Builders<LeaseDocument>.Filter.Eq(x => x.Id, leaseId);
+			UpdateDefinition<LeaseDocument> update = Builders<LeaseDocument>.Update.BitwiseOr(x => x.OutcomeReason, outcomeReason);
+
+			UpdateResult result = await _leases.UpdateOneAsync(filter, update, cancellationToken: cancellationToken);
+			return result.MatchedCount > 0;
 		}
 	}
 }

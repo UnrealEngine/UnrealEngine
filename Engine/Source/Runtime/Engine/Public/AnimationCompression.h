@@ -605,7 +605,7 @@ inline void DecompressRotation(FQuat4f& Out, const uint8* RESTRICT TopOfStream, 
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Fatal, TEXT("%i: unknown or unsupported animation compression format"), (int32)FORMAT );
+		UE_LOGF(LogAnimation, Fatal, "%i: unknown or unsupported animation compression format", (int32)FORMAT );
 		Out = FQuat4f::Identity;
 	}
 }
@@ -641,7 +641,7 @@ inline void DecompressTranslation(FVector3f& Out, const uint8* RESTRICT TopOfStr
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Fatal, TEXT("%i: unknown or unsupported animation compression format"), (int32)FORMAT );
+		UE_LOGF(LogAnimation, Fatal, "%i: unknown or unsupported animation compression format", (int32)FORMAT );
 		// Silence compilers warning about a value potentially not being assigned.
 		Out = FVector3f::ZeroVector;
 	}
@@ -678,7 +678,7 @@ inline void DecompressScale(FVector3f& Out, const uint8* RESTRICT TopOfStream, c
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Fatal, TEXT("%i: unknown or unsupported animation compression format"), (int32)FORMAT );
+		UE_LOGF(LogAnimation, Fatal, "%i: unknown or unsupported animation compression format", (int32)FORMAT );
 		// Silence compilers warning about a value potentially not being assigned.
 		Out = FVector3f::ZeroVector;
 	}
@@ -938,7 +938,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Fatal, TEXT("%i: unknown or unsupported animation compression format"), (int32)Format );
+			UE_LOGF(LogAnimation, Fatal, "%i: unknown or unsupported animation compression format", (int32)Format );
 			// Silence compilers warning about a value potentially not being assigned.
 			Out = FVector3f::ZeroVector;
 		}
@@ -1012,7 +1012,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Fatal, TEXT("%i: unknown or unsupported animation compression format"), (int32)Format );
+			UE_LOGF(LogAnimation, Fatal, "%i: unknown or unsupported animation compression format", (int32)Format );
 			Out = FQuat4f::Identity;
 		}
 	}
@@ -1121,7 +1121,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Fatal, TEXT("%i: unknown or unsupported animation compression format"), (int32)Format );
+			UE_LOGF(LogAnimation, Fatal, "%i: unknown or unsupported animation compression format", (int32)Format );
 			// Silence compilers warning about a value potentially not being assigned.
 			Out = FVector3f::ZeroVector;
 		}

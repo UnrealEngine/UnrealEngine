@@ -29,12 +29,12 @@ class UCameraShakeCameraNode
 protected:
 
 	// UCameraNode interface.
-	virtual void OnPreBuild(FCameraBuildLog& BuildLog) override;
+	virtual void OnPreBuild(FCameraBuildContext& BuildContext) override;
 	virtual void OnBuild(FCameraObjectBuildContext& BuildContext) override;
 	virtual FCameraNodeEvaluatorPtr OnBuildEvaluator(FCameraNodeEvaluatorBuilder& Builder) const override;
 
 	// ICustomCameraNodeParameterProvider interface.
-	virtual void GetCustomCameraNodeParameters(FCustomCameraNodeParameterInfos& OutParameterInfos) override;
+	virtual void GetCustomCameraNodeParameters(FCameraNodeParameterInfos& OutParameterInfos) override;
 
 	// UObject interface.
 #if WITH_EDITOR

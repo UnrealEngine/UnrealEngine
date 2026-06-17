@@ -108,7 +108,7 @@ public:
     
     virtual void Initialize( bool bMicrophoneEnabled = false, bool bCameraEnabled = false )
     {
-        UE_LOG(LogIOSReplayKit, Display, TEXT("ReplayKit not available on this platform"));
+        UE_LOGF(LogIOSReplayKit, Display, "ReplayKit not available on this platform");
     }
     
     virtual void StartRecording() override {}

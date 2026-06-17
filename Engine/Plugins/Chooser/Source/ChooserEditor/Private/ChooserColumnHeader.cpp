@@ -5,22 +5,111 @@
 #include "ChooserEditorStyle.h"
 #include "ObjectChooserWidgetFactories.h"
 #include "ChooserTableEditor.h"
-#include "ChooserEditorStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "GraphEditorSettings.h"
 #include "ScopedTransaction.h"
+#include "SPropertyAccessChainWidget.h"
+#include "Widgets/Input/SComboButton.h"
+#include "UObject/FastReferenceCollector.h"
+#include "DetailLayoutBuilder.h"
 
 #define LOCTEXT_NAMESPACE "ChooserColumnHeader"
 
 namespace UE::ChooserEditor
 {
+	TSharedRef<SWidget> GetPropertyMenu(UChooserTable* Chooser, FChooserColumnBase* Column)
+	{
+		FMenuBuilder MenuBuilder(true, MakeShared<FUICommandList>());
+
+		if (UStruct* ColumnInputType = Column->GetInputBaseType())
+		{
+			FObjectChooserWidgetFactories::CreateParametersMenu(ColumnInputType,Chooser, Chooser->GetContextOwner(), Column->GetInputValuePtr(), MenuBuilder,
+				[Column](){
+					Column->InputValueChanged();
+				});
+		}
+
+		return MenuBuilder.MakeWidget();
+	}
+	
 
 	TSharedRef<SWidget> MakeColumnHeaderWidget(UChooserTable* Chooser, FChooserColumnBase* Column, const FText& ColumnName,const FText& ColumnTooltip, const FSlateBrush* ColumnIcon, TSharedPtr<SWidget> DebugWidget, FChooserWidgetValueChanged ValueChanged)
 	{
 		TSharedPtr<SWidget> InputValueWidget = nullptr;
-		if (FChooserParameterBase* InputValue = Column->GetInputValue())
+		
+		if (Column->HasPrimaryInput())
 		{
-			InputValueWidget = FObjectChooserWidgetFactories::CreateWidget(false, Chooser, InputValue, Column->GetInputType(), Chooser->OutputObjectType,ValueChanged);
+			InputValueWidget = SNew(SComboButton)
+			.ButtonContent()
+			[
+				SNew(SHorizontalBox)
+				.Clipping(EWidgetClipping::ClipToBounds)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SBox)
+					.HeightOverride(16.0f)
+					[
+						SNew(SImage)
+						.Image_Lambda([Column]()
+						{
+							static FName PropertyIcon(TEXT("Kismet.Tabs.Variables"));
+							
+							FName IconName = PropertyIcon;
+								
+							if (FChooserParameterBase* InputValue = Column->GetInputValue())
+							{
+								IconName = InputValue->GetIconName();						
+							}
+								
+							return FAppStyle::GetBrush(IconName);
+						})
+						.ColorAndOpacity_Lambda([Column]()
+						{
+							if (FChooserParameterBase* InputValue = Column->GetInputValue())
+							{
+								return InputValue->GetIconColor();
+						 	}
+							return FLinearColor::Gray;
+						})
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4, 0, 0, 0)
+				[
+					SNew(STextBlock)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.Text_Lambda([Column]()
+						{
+							if (FChooserParameterBase* InputValue = Column->GetInputValue())
+							{
+								FText DisplayName;
+								InputValue->GetDisplayName(DisplayName);
+								return DisplayName;
+							}
+							return LOCTEXT("Bind Input Value", "[None]");
+						})
+				]
+			]
+			.ToolTipText_Lambda([Column]()
+			{
+				bool bHasErrors = false;
+				FText ErrorMessage;
+					
+				if (FChooserParameterBase* InputValue = Column->GetInputValue())
+				{
+					bHasErrors = InputValue->HasCompileErrors(ErrorMessage);
+				}
+					
+				return bHasErrors ?  ErrorMessage : LOCTEXT("Select value to Bind", "Select value to Bind");
+			})
+			.OnGetMenuContent_Lambda([Chooser, Column]()
+				{
+					return GetPropertyMenu(Chooser, Column);
+				});
 		}
 	
 		TSharedRef<SVerticalBox> ColumnHeaderWidget =

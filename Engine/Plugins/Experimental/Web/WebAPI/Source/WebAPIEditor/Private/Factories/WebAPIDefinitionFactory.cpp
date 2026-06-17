@@ -285,7 +285,7 @@ EReimportResult::Type UWebAPIDefinitionFactory::Reimport(UObject* InObj)
 	// Ensure that the file provided by the path exists
 	if (IFileManager::Get().FileSize(*ImportedFilename) == INDEX_NONE)
 	{
-		UE_LOG(LogWebAPIEditor, Warning, TEXT("UWebAPIDefinitionFactory::Reimport(): Cannot reimport, source file cannot be found."));
+		UE_LOGF(LogWebAPIEditor, Warning, "UWebAPIDefinitionFactory::Reimport(): Cannot reimport, source file cannot be found.");
 		return EReimportResult::Failed;
 	}
 
@@ -301,7 +301,7 @@ EReimportResult::Type UWebAPIDefinitionFactory::Reimport(UObject* InObj)
 		EReimportResult::Type ReimportResult = EReimportResult::Succeeded;
 		if(!bInSuccessful)
 		{
-			UE_LOG(LogWebAPIEditor, Warning, TEXT("UWebAPIDefinitionFactory::Reimport(): Load failed."));
+			UE_LOGF(LogWebAPIEditor, Warning, "UWebAPIDefinitionFactory::Reimport(): Load failed.");
 			ReimportResult = EReimportResult::Failed;
 		}
 
@@ -329,7 +329,7 @@ FString UWebAPIDefinitionFactory::ReadFileContents(const FString& InFileName) co
 	FString FileContents;
 	if (!FFileHelper::LoadFileToString(FileContents, *InFileName))
 	{
-		UE_LOG(LogWebAPIEditor, Error, TEXT("UWebAPIDefinitionFactory::ReadFileContents(): File contents failed to load."));
+		UE_LOGF(LogWebAPIEditor, Error, "UWebAPIDefinitionFactory::ReadFileContents(): File contents failed to load.");
 		return TEXT("");
 	}
 

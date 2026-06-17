@@ -7,6 +7,7 @@
 #include "uLang/SourceProject/SourceProjectUtils.h"
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/JSON/JSON.h"
+#include "uLang/SourceProject/VerseScope.h"
 
 namespace uLang
 {
@@ -170,12 +171,6 @@ bool CSourceProjectWriter::WritePackage(const CSourcePackage& Package, const CUT
             OutPackageDesc->_DirPath = NewPackageDir;
             OutPackageDesc->_Name = Package.GetName();
             OutPackageDesc->_Settings = Package.GetSettings();
-
-            if (OutPackageDesc->_Settings._VerseScope ==
-                uLang::Cases<uLang::EVerseScope::PublicUser, uLang::EVerseScope::InternalUser>)
-            {
-                OutPackageDesc->_Settings._Role = EPackageRole::Source;
-            }
         }
     };
 
@@ -195,7 +190,7 @@ bool CSourceProjectWriter::WritePackage(const CSourcePackage& Package, const CUT
 
     // Build directory for new package
     const CUTF8String NewPackageDir = FilePathUtils::CombinePaths(DestinationDir, FlatPackageName);
-    
+
     if (WriteFlags == EWriteFlags::UserSources &&
         Package.GetSettings()._VerseScope != Cases<EVerseScope::PublicUser, EVerseScope::InternalUser>)
     {
@@ -337,6 +332,15 @@ bool CSourceProjectWriter::WriteProject(const CSourceProject& Project, const CUT
             return false;
         }
 
+        // NOTE: (yiliang.siew) For any user-scoped package, we are forcing its role to be a source package -
+        // because there is no use case today for the project descriptor to treat the user package as cooked alongside
+        // its digest.
+        if (PackageDesc._Settings._VerseScope ==
+            uLang::Cases<uLang::EVerseScope::InternalUser, uLang::EVerseScope::PublicUser>)
+        {
+            PackageDesc._Settings._Role = uLang::EPackageRole::Source;
+        }
+
         // Keep track in project descriptor
         ProjectDesc._Packages.Add({ 
             ._FilePath=EResult::Unspecified,
@@ -379,14 +383,6 @@ SProjectDesc CSourceProjectWriter::GetProjectDesc(const CSourceProject& Project)
         else
         {
             PackageRef._Desc = SPackageDesc{ Package._Package->GetName(), Package._Package->GetDirPath(), {}, Package._Package->GetSettings() };
-
-            // If we've run with the -ValkyrieSource command line switch then we always use Role=Source
-            // Otherwise, all PublicUser and InternalUser code is always Role=Source
-            if (Package._bValkyrieSource ||
-				Package._Package->GetSettings()._VerseScope == uLang::Cases<uLang::EVerseScope::PublicUser, uLang::EVerseScope::InternalUser>)
-            {
-                PackageRef._Desc->_Settings._Role = uLang::EPackageRole::Source;
-            }
         }
         PackageRef._ReadOnly = Package._bReadonly;
         ProjectDesc._Packages.Add(PackageRef);

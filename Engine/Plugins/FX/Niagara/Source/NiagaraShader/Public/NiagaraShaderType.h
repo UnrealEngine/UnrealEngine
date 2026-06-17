@@ -72,7 +72,7 @@ public:
 			const FParameters* InParameters,
 			int32 InPermutationId,
 			const FShaderCompilerOutput& CompilerOutput,
-			const FSHAHash& InNiagaraShaderMapHash
+			uint64 InNiagaraShaderMapHash
 		)
 			: FShaderCompiledShaderInitializerType(InType, InParameters, InPermutationId, CompilerOutput, InNiagaraShaderMapHash, nullptr, nullptr)
 		{
@@ -86,10 +86,13 @@ public:
 		const TCHAR* InFunctionName,
 		uint32 InFrequency,					// ugly - ignored for Niagara shaders but needed for IMPLEMENT_SHADER_TYPE macro magic
 		int32 InTotalPermutationCount,
+		int32 InTotalSpecializationCount,
 		ConstructSerializedType InConstructSerializedRef,
 		ConstructCompiledType InConstructCompiledRef,
 		ShouldCompilePermutationType InShouldCompilePermutationRef,
 		ShouldPrecachePermutationType InShouldPrecachePermutationRef,
+		GetUnspecializedIdType InGetUnspecializedIdRef,
+		GetSpecializationValuesType InGetSpecializationValuesRef,
 		GetRayTracingPayloadTypeType InGetRayTracingPayloadTypeRef,
 		GetShaderBindingLayoutType InGetShaderBindingLayoutTypeRef,
 #if WITH_EDITOR
@@ -103,11 +106,13 @@ public:
 		, GetPermutationIdStringType InGetPermutationIdStringRef = nullptr
 #endif // WITH_EDITOR
 	)
-		: FShaderType(EShaderTypeForDynamicCast::Niagara, InTypeLayout, InName, InSourceFilename, InFunctionName, SF_Compute, InTotalPermutationCount,
+		: FShaderType(EShaderTypeForDynamicCast::Niagara, InTypeLayout, InName, InSourceFilename, InFunctionName, SF_Compute, InTotalPermutationCount, InTotalSpecializationCount,
 			InConstructSerializedRef,
 			InConstructCompiledRef,
 			InShouldCompilePermutationRef,
 			InShouldPrecachePermutationRef,
+			InGetUnspecializedIdRef,
+			InGetSpecializationValuesRef,
 			InGetRayTracingPayloadTypeRef,
 			InGetShaderBindingLayoutTypeRef,
 #if WITH_EDITOR
@@ -155,11 +160,11 @@ public:
 
 	/**
 	 * Either creates a new instance of this type or returns an equivalent existing shader.
-	 * @param script - The script to link the shader with.
+	 * @param NiagaraShaderMapHash - The hash computed for the owning shadermap
 	 * @param CurrentJob - Compile job that was enqueued by BeginCompileShader.
 	 */
 	FShader* FinishCompileShader(
-		const FSHAHash& NiagaraShaderMapHash,
+		uint64 NiagaraShaderMapHash,
 		const FShaderCompileJob& CurrentJob
 		) const;
 #endif // WITH_EDITOR

@@ -34,12 +34,7 @@
 	"Plugins": [
 		{
 			"Name": "OpenXR",
-			"Enabled": true,
-			"PlatformAllowList": [
-				"Win64",
-				"Linux",
-				"Android"
-			]
+			"Enabled": true
 		}
 	]
 }

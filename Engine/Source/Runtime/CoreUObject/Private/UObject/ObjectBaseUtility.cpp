@@ -136,7 +136,7 @@ COREUOBJECT_API FName GetClassTraceScope(const UObjectBaseUtility* Object)
 	}
 	else
 	{
-		static const FName NAME_Blueprint(TEXT("Blueprint"));
+		static const FName NAME_Blueprint("Blueprint");
 		return NAME_Blueprint;
 	}
 }
@@ -165,9 +165,10 @@ void FScopeCycleCounterUObject::StartObjectTrace(const UObjectBaseUtility* Objec
 }
 #endif
 
+#define UE_GARBAGE_ELIMINATION_ALLOWED !UE_USE_COMPACT_SET_AS_DEFAULT || UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
 
 // Console variable so that GarbageCollectorSettings work in the editor but we don't want to use it in runtime as we can't support changing its value from console
-int32 GGarbageEliminationEnabled = 1;
+int32 GGarbageEliminationEnabled = UE_GARBAGE_ELIMINATION_ALLOWED;
 static FAutoConsoleVariableRef CVarGarbageEliminationEnabled(
 	TEXT("gc.GarbageEliminationEnabled"),
 	GGarbageEliminationEnabled,
@@ -179,12 +180,12 @@ bool UObjectBaseUtility::bGarbageEliminationEnabled = !!GGarbageEliminationEnabl
 void InitGarbageElimination()
 {
 	check(GConfig);
-	bool bGarbageEliminationEnabled = true;
+	bool bGarbageEliminationEnabled = UObjectBaseUtility::IsGarbageEliminationEnabled();
 	if (GConfig->GetBool(TEXT("/Script/Engine.GarbageCollectionSettings"), TEXT("gc.PendingKillEnabled"), bGarbageEliminationEnabled, GEngineIni))
 	{
 		// The old gc.PendingKillEnabled will always take precedence over gc.GarbageEliminationEnabled because the new setting is always present in BaseEngine.ini
 		// so until the project-level setting is renamed we assume the upgrade hasn't happened yet and the old setting should be used
-		UE_LOG(LogObj, Warning, TEXT("Deprecated ini setting [/Script/Engine.GarbageCollectionSettings] gc.PendingKillEnabled=%s found. Please rename it to gc.GarbageEliminationEnabled"),
+		UE_LOGF(LogObj, Warning, "Deprecated ini setting [/Script/Engine.GarbageCollectionSettings] gc.PendingKillEnabled=%ls found. Please rename it to gc.GarbageEliminationEnabled",
 			bGarbageEliminationEnabled ? TEXT("true") : TEXT("false"));
 	}
 	else
@@ -201,7 +202,25 @@ void InitGarbageElimination()
 	{
 		bGarbageEliminationEnabled = true;
 	}
+
+	UObjectBaseUtility::SetGarbageEliminationEnabled(bGarbageEliminationEnabled);
+}
+
+void UObjectBaseUtility::SetGarbageEliminationEnabled(bool bEnabled)
+{
+#if UE_GARBAGE_ELIMINATION_ALLOWED
 	// Try to sync even though we're not gonna use the console var
-	UObjectBaseUtility::bGarbageEliminationEnabled = bGarbageEliminationEnabled;
-	GGarbageEliminationEnabled = bGarbageEliminationEnabled;
+	UObjectBaseUtility::bGarbageEliminationEnabled = bEnabled;
+	GGarbageEliminationEnabled = bEnabled;
+#else
+	if (bEnabled)
+	{
+		// Garbage elimination is not compatible when compact sets are default since it can modify key data which invalidates
+		// the lookup table used to manage the set which can lead to crashes or infinite loops on subsequent operations.
+		UE_LOGF(LogObj, Warning, "Request made to enable Garbage Elimination, however this feature is not currently compatible with compact sets. Leaving it disabled.");
+	}
+
+	UObjectBaseUtility::bGarbageEliminationEnabled = false;
+	GGarbageEliminationEnabled = 0;
+#endif
 }

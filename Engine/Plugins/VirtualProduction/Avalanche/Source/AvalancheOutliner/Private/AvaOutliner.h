@@ -27,6 +27,7 @@ class IAvaOutlinerProvider;
 class IAvaOutlinerView;
 class UAvaOutlinerSubsystem;
 class ULevelStreaming;
+enum class EAvaOutlinerHierarchyChangeType : uint8;
 enum class EItemDropZone;
 struct FAttachmentTransformRules;
 struct FAvaOutlinerSaveState;
@@ -261,6 +262,8 @@ public:
 	/** Marks the Outliner dirty. This triggers IAvaOutlinerProvider::OnOutlinerModified on next tick */
 	void SetOutlinerModified();
 
+	void QueueActorHierarchyChange(AActor* InActor, const AActor* InParentActor, EAvaOutlinerHierarchyChangeType InChangeType);
+
 private:
 	/** Binds a given worlds delegates to the outliner, unbinding the previous bound world's */
 	void BindWorldDelegates(UWorld* InWorld);
@@ -310,6 +313,14 @@ private:
 
 	/** List of Outliner View Ids in order from least recent to most recent (i.e. Index 0 is least recent) */
 	TArray<int32> RecentOutlinerViews;
+
+	struct FActorHierarchyChange
+	{
+		TWeakObjectPtr<AActor> ActorWeak;
+		TWeakObjectPtr<const AActor> ParentWeak;
+		EAvaOutlinerHierarchyChangeType ChangeType;
+	};
+	TArray<FActorHierarchyChange> QueuedActorHierarchyChanges;
 
 	/** the current events to ignore and not handle automatically */
 	EAvaOutlinerIgnoreNotifyFlags IgnoreNotifyFlags = EAvaOutlinerIgnoreNotifyFlags::None;

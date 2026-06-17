@@ -17,21 +17,13 @@ struct FRISContext
 	bool Accept(float Weight)
 	{
 		WeightSum += Weight;
-		if (Weight > 0)
-		{
-			const float OneMinusEpsilon = 0.99999994; // 32-bit float just before 1.0
-			RandSample *= WeightSum;
-			if (RandSample < Weight)
-			{
-				RandSample = min(RandSample / Weight, OneMinusEpsilon);
-				return true;
-			}
-			else
-			{
-				RandSample = min((RandSample - Weight) / (WeightSum - Weight), OneMinusEpsilon);
-			}
-		}
-		return false;
+        float Sum = WeightSum > 0 ? WeightSum : 1; // Avoid changing RandSample if we haven't accumulated anything yet
+        RandSample *= Sum;
+        bool Keep = RandSample < Weight;           // Should we accept this sample?
+        RandSample -= Keep ? 0 : Weight;           // Rescale RandSample for re-use
+        RandSample /= Keep ? Weight : Sum - Weight;
+        RandSample = min(RandSample, 0.99999994);  // Make sure we stay in [0,1)
+        return Keep;
 	}
 
 	bool HasSample()

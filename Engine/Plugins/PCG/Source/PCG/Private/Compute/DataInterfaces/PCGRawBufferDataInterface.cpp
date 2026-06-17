@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PCGRawBufferDataInterface.h"
+#include "Compute/DataInterfaces/PCGRawBufferDataInterface.h"
 
 #include "PCGCommon.h"
 #include "PCGModule.h"
@@ -42,53 +42,75 @@ namespace PCGRawBufferDataInterface
 	
 		return TotalDataSizeBytes;
 	}
+
+	/** Adds function definitions common to both SRV (input) and UAV (output) views. */
+	static void AddCommonFunctions(TArray<FShaderFunctionDefinition>& OutFunctions)
+	{
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetNumElements"))
+			.AddReturnType(EShaderFundamentalType::Uint);
+	}
 }
 
-void UPCGRawBufferDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
+void UPCGRawBufferDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("GetNumData"))
-		.AddReturnType(EShaderFundamentalType::Uint); // Num data
+#if WITH_EDITOR
+	PCGRawBufferDataInterface::AddCommonFunctions(OutFunctions);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("GetNumElements"))
-		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
-		.AddReturnType(EShaderFundamentalType::Uint); // Size in bytes
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("Load"))
-		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
+		.SetName(PCGComputeHelpers::GetSRVFunction(TEXT("Load")))
 		.AddParam(EShaderFundamentalType::Uint) // InElementIndex
 		.AddReturnType(EShaderFundamentalType::Uint);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("Load4"))
-		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
+		.SetName(PCGComputeHelpers::GetSRVFunction(TEXT("Load4")))
+		.AddParam(EShaderFundamentalType::Uint) // InFirstElementIndex
+		.AddReturnType(EShaderFundamentalType::Uint, 4);
+#endif // WITH_EDITOR
+}
+
+void UPCGRawBufferDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
+{
+#if WITH_EDITOR
+	PCGRawBufferDataInterface::AddCommonFunctions(OutFunctions);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(PCGComputeHelpers::GetUAVFunction(TEXT("Load")))
+		.AddParam(EShaderFundamentalType::Uint) // InElementIndex
+		.AddReturnType(EShaderFundamentalType::Uint);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(PCGComputeHelpers::GetUAVFunction(TEXT("Load4")))
 		.AddParam(EShaderFundamentalType::Uint) // InFirstElementIndex
 		.AddReturnType(EShaderFundamentalType::Uint, 4);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("Store"))
-		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
+		.SetName(PCGComputeHelpers::GetUAVFunction(TEXT("Store")))
 		.AddParam(EShaderFundamentalType::Uint) // InElementIndex
 		.AddParam(EShaderFundamentalType::Uint); // InValue
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("Store4"))
-		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
+		.SetName(PCGComputeHelpers::GetUAVFunction(TEXT("Store4")))
 		.AddParam(EShaderFundamentalType::Uint) // InFirstElementIndex
 		.AddParam(EShaderFundamentalType::Uint, 4); // InValue
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("AtomicAdd"))
-		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
+		.SetName(PCGComputeHelpers::GetUAVFunction(TEXT("AtomicAdd")))
 		.AddParam(EShaderFundamentalType::Uint) // InElementIndex
 		.AddParam(EShaderFundamentalType::Uint) // InValueToAdd
 		.AddReturnType(EShaderFundamentalType::Uint); // Value before add
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(PCGComputeHelpers::GetUAVFunction(TEXT("AtomicMax")))
+		.AddParam(EShaderFundamentalType::Uint) // InElementIndex
+		.AddParam(EShaderFundamentalType::Uint) // InValueToMax
+		.AddReturnType(EShaderFundamentalType::Uint); // Value before max
+#endif // WITH_EDITOR
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGRawBufferDataInterfaceParameters,)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, Data)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, DataSRV)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, DataUAV)
 	SHADER_PARAMETER(uint32, SizeBytes)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -109,16 +131,22 @@ void UPCGRawBufferDataInterface::GetShaderHash(FString& InOutKey) const
 
 void UPCGRawBufferDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
 {
+#if WITH_EDITOR
+	FString TemplateFile;
+	if (!ensure(LoadShaderSourceFile(PCGRawBufferDataInterface::TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr)))
+	{
+		return;
+	}
+
+	// Expand the {{BeginDuplicateForSRVUAV}} / {{EndDuplicateForSRVUAV}} region into parallel SRV and UAV variants.
+	const FString ExpandedTemplate = PCGComputeHelpers::ExpandShaderTemplateForSRVUAV(TemplateFile);
+
 	TMap<FString, FStringFormatArg> TemplateArgs =
 	{
 		{ TEXT("DataInterfaceName"), InDataInterfaceName },
 	};
-
-	FString TemplateFile;
-	if (ensure(LoadShaderSourceFile(PCGRawBufferDataInterface::TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr)))
-	{
-		OutHLSL += FString::Format(*TemplateFile, TemplateArgs);
-	}
+	OutHLSL += FString::Format(*ExpandedTemplate, TemplateArgs);
+#endif // WITH_EDITOR
 }
 
 UComputeDataProvider* UPCGRawBufferDataInterface::CreateDataProvider() const
@@ -189,17 +217,24 @@ FComputeDataProviderRenderProxy* UPCGRawBufferDataProvider::GetRenderProxy()
 
 	ensure(ReadbackState);
 
-	Params.AsyncReadbackCallback_RenderThread = [ReadbackState=ReadbackState, DataProviderWeakPtr=ThisWeak, GenerationCount=GetGenerationCounter(), ExportMode=GetExportMode(), OutputPinLabel = GetOutputPinLabel(), OutputPinLabelAlias = GetOutputPinLabelAlias(), BindingWeakPtr = TWeakObjectPtr<UPCGDataBinding>(GetDataBinding())](const void* InData, int InNumBytes)
+	TSharedPtr<const FPCGDataCollectionDesc> PinDesc = GetPinDescription();
+	ensure(PinDesc);
+
+	Params.AsyncReadbackCallback_RenderThread = [ReadbackState=ReadbackState, DataProviderWeakPtr=ThisWeak, GenerationCount=GetGenerationCounter(), ExportMode=GetExportMode(), OutputPinLabel=GetOutputPinLabel(), OutputPinLabelAlias = GetOutputPinLabelAlias(), BindingWeakPtr=TWeakObjectPtr<UPCGDataBinding>(GetDataBinding()), PinDesc](const void* InData, int InNumBytes)
 	{
-		if (!InData || !ReadbackState)
+		if (!InData || !ReadbackState || !PinDesc || PinDesc->GetDataDescriptions().IsEmpty())
 		{
 			return;
 		}
 
+		LLM_SCOPE_BYTAG(PCG);
+
 		ReadbackState->Data.Append(static_cast<const uint32*>(InData), InNumBytes / sizeof(uint32));
 
-		ExecuteOnGameThread(UE_SOURCE_LOCATION, [ReadbackState, DataProviderWeakPtr, GenerationCount, ExportMode, OutputPinLabel, OutputPinLabelAlias, BindingWeakPtr]()
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [ReadbackState, DataProviderWeakPtr, GenerationCount, ExportMode, OutputPinLabel, OutputPinLabelAlias, BindingWeakPtr, PinDesc]()
 		{
+			LLM_SCOPE_BYTAG(PCG);
+
 			UPCGDataBinding* Binding = BindingWeakPtr.Get();
 			if (!Binding)
 			{
@@ -209,7 +244,7 @@ FComputeDataProviderRenderProxy* UPCGRawBufferDataProvider::GetRenderProxy()
 			UPCGRawBufferDataProvider* DataProvider = DataProviderWeakPtr.Get();
 			if (!DataProvider)
 			{
-				UE_LOG(LogPCG, Error, TEXT("Could not resolve UPCGRawBufferDataProvider pointer to pass back buffer handle."));
+				UE_LOGF(LogPCG, Error, "Could not resolve UPCGRawBufferDataProvider pointer to pass back buffer handle.");
 				return;
 			}
 
@@ -222,7 +257,7 @@ FComputeDataProviderRenderProxy* UPCGRawBufferDataProvider::GetRenderProxy()
 			UPCGRawBufferData* RawBufferData = NewObject<UPCGRawBufferData>();
 			RawBufferData->SetData(MoveTemp(ReadbackState->Data));
 
-			Binding->ReceiveDataFromGPU_GameThread(RawBufferData, DataProvider->GetProducerSettings(), ExportMode, OutputPinLabel, OutputPinLabelAlias);
+			Binding->ReceiveDataFromGPU_GameThread(RawBufferData, DataProvider->GetProducerSettings(), ExportMode, OutputPinLabel, OutputPinLabelAlias, PinDesc->GetDataDescriptions()[0]);
 
 			DataProvider->OnDataExported_GameThread().Broadcast();
 		});
@@ -262,7 +297,7 @@ bool FPCGRawBufferDataProviderProxy::IsValid(FValidationData const& InValidation
 {
 	if ((SizeBytes % sizeof(uint32)) != 0)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("FPCGRawBufferDataProviderProxy not valid due to invalid size: %d bytes."), SizeBytes);
+		UE_LOGF(LogPCG, Warning, "FPCGRawBufferDataProviderProxy not valid due to invalid size: %d bytes.", SizeBytes);
 		return false;
 	}
 
@@ -280,6 +315,7 @@ void FPCGRawBufferDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder
 	}
 
 	Data = GraphBuilder.CreateBuffer(Desc, TEXT("PCGRawBuffer"));
+	DataSRV = GraphBuilder.CreateSRV(Data);
 	DataUAV = GraphBuilder.CreateUAV(Data);
 
 	if (!DataToUpload.IsEmpty())
@@ -315,7 +351,10 @@ void FPCGRawBufferDataProviderProxy::GatherDispatchData(FDispatchData const& InD
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.Data = DataUAV;
+		// Both views target the same physical buffer. ValidateShaderParameters requires every slot filled; shader
+		// DCE drops whichever view the shader doesn't reference, so the unused side consumes no GPU register.
+		Parameters.DataSRV = DataSRV;
+		Parameters.DataUAV = DataUAV;
 		Parameters.SizeBytes = SizeBytes;
 	}
 }

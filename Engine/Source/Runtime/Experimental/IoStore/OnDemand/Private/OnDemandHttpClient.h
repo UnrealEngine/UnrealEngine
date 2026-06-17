@@ -27,10 +27,7 @@
 namespace UE::IoStore
 {
 
-namespace HTTP { class FTicketStatus; }
-
-/** Utility function to join two FIoBuffers together and return the combined result as a new FIoBuffer */
-FIoBuffer JoinIoBuffers(const FIoBuffer& LHS, const FIoBuffer& RHS);
+class FOnDemandHttpStats;
 
 FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded);
 
@@ -68,9 +65,6 @@ struct FMultiEndpointHttpClientConfig
 	bool						bAllowChunkedTransfer = true;
 	/** When true the client will return the response body for requests outside of the 2XX range. When false only requests within the 2XX range will return the response body */
 	bool						bResponseBodyOnError = false;
-	/** Logging will be disabled if this is set to a nullptr, it is up to the calling system to assign a LogCategory */
-	const UE_LOG_CATEGORY_TYPE*	LogCategory = nullptr;
-	ELogVerbosity::Type			LogVerbosity = ELogVerbosity::Log;
 };
 
 enum class EMultiEndpointRequestFlags : uint8
@@ -79,6 +73,83 @@ enum class EMultiEndpointRequestFlags : uint8
 	ResponseHeaders
 };
 ENUM_CLASS_FLAGS(EMultiEndpointRequestFlags);
+
+struct FResponseBody
+{
+public:
+	FResponseBody() = default;
+
+	FResponseBody(const FIoBuffer& InBody)
+		: Body(InBody)
+	{
+	}
+
+	FResponseBody(FIoBuffer&& InBody)
+		: Body(MoveTemp(InBody))
+	{
+	}
+
+	FResponseBody(FIoBuffer&& InBody, const FIoOffsetAndLength& Range);
+
+	FIoStatus Parse(FIoBuffer&& Body, FAnsiStringView Boundary);
+
+	/** 
+	 * Returns the total length of the body that was downloaded.
+	 * 
+	 * Note that if the request was multi-part range then the body will include additional
+	 * overhead as each range has it's own small header and so the  size will be larger
+	 * than the sum of the requested ranged.
+	 */
+	uint64 GetSize() const
+	{
+		return Body.GetSize();
+	}
+
+	/**
+	 * Returns the entire body in a single buffer as it was returned from the CDN.
+	 * 
+	 * Note that if the request was multi-part range then this buffer will include
+	 * the headers for each range. It is up to the caller to manage that.
+	 */
+	FIoBuffer GetBody() const
+	{
+		return Body;
+	}
+
+	/**
+	 * Returns a view of the data for the given range.
+	 * 
+	 * The requested range must be within the ranges for the initial request.
+	 */
+	FIoBuffer GetData(const FIoOffsetAndLength& Range) const;
+
+private:
+
+	void Reset()
+	{
+		Body = FIoBuffer();
+		DataRanges.Empty();
+	}
+
+	FIoBuffer					Body;		// The full body from the response
+
+	/**
+	 * 
+	 *
+	 */
+	struct FRange
+	{
+		/* Offset into the Body buffer to where this range begins */
+		uint32 BodyOffset	= MAX_uint32;
+
+		/** */
+		uint32 StartByte	= MAX_uint32;
+		/** */
+		uint32 EndByte		= 0;
+	};
+
+	TArray<FRange> DataRanges; // Views into the body of the originally requested ranges
+};
 
 struct FMultiEndpointHttpClientResponse
 {
@@ -92,11 +163,11 @@ struct FMultiEndpointHttpClientResponse
 		return bCanceled;
 	}
 
-	FIoBuffer					Body;
+	FResponseBody				Body;
+
 	TArray<FAnsiString>			Headers;
 	FString						Reason;
 	HTTP::FTicketPerf::FSample	Sample;
-	uint64						DurationMilliseconds = 0;
 	uint32						StatusCode = 0;
 	uint32						RetryCount = 0;
 	int32						HostIndex = INDEX_NONE;
@@ -130,8 +201,8 @@ public:
 	[[nodiscard]] static TIoStatusOr<FMultiEndpointHttpClientResponse> Get(FAnsiStringView Url, const FMultiEndpointHttpClientConfig& Config);
 
 	[[nodiscard]] FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse);
-	[[nodiscard]] FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, FOnHttpResponse&& OnResponse);
-	[[nodiscard]] FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, TArray<FAnsiString>&& Headers, EMultiEndpointRequestFlags Flags, FOnHttpResponse&& OnResponse);
+	[[nodiscard]] FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, TArray<FIoOffsetAndLength>&& ChunkRanges, FOnHttpResponse&& OnResponse);
+	[[nodiscard]] FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, TArray<FIoOffsetAndLength>&& ChunkRanges, TArray<FAnsiString>&& Headers, EMultiEndpointRequestFlags Flags, FOnHttpResponse&& OnResponse);
 
 	/**
 	 * Process the underlying http client.
@@ -152,6 +223,12 @@ public:
 
 	void UpdateConnections();
 
+	/**
+	 * Samples the underlying http client for performance statistics and stores them in the provided FOnDemandHttpStats.
+	 * Can be called from any thread, not just the http thread.
+	 */
+	void GetHttpStats(FOnDemandHttpStats& Out) const;
+
 private:
 	using FHttpConnectionPools = TArray<TUniquePtr<HTTP::FConnectionPool>, TInlineAllocator<4>>;
 
@@ -168,7 +245,8 @@ private:
 		TArray<FAnsiString>			RequestHeaders;
 		TArray<FAnsiString>			ResponseHeaders;
 		FAnsiString					RelativeUrl;
-		FIoOffsetAndLength			Range;
+		TArray<FIoOffsetAndLength>	Ranges; // Consider inline storage?
+		FAnsiString					MultiRangeBoundary;
 		FHttpTicketId				TicketId = 0;
 		FConnection&				Connection;
 		/** Stored the response body */
@@ -190,8 +268,17 @@ private:
 
 #if DO_CHECK
 		/** Used to make sure that the sink is only called with a completed state one per request attempt */
-		int32				SinkCounter = 0;
+		int32						SinkCounter = 0;
 #endif // DO_CHECK
+
+		/** Returns the total length of all the ranges in the provided request */
+		uint64 GetTotalRangeLength() const;
+
+		/**
+		 * Builds the value for a http 'range' header based on the ranges from the provided request.
+		 * Returns true if a valid range exists and false if not.
+		 */
+		bool BuildRangeHeaderValue(FAnsiStringBuilderBase& OutString)const;
 	};
 
 										FMultiEndpointHttpClient(const FMultiEndpointHttpClientConfig& Config);
@@ -200,6 +287,7 @@ private:
 	void								CompleteRequest(FRequest&& Request, const UE::IoStore::HTTP::FTicketStatus& TicketStatus);
 	void								RetryRequest(FRequest&& Request);
 
+	void								ProcessFailedRequests();
 	void								ProcessRetryAttempts(uint32 TicketCount);
 
 	TUniquePtr<HTTP::FConnectionPool>	CreateConnection(FAnsiStringView HostUrl) const;
@@ -208,12 +296,16 @@ private:
 
 	uint32								GetRetryLimitForRequest(const FRequest& Request) const;
 
-	void								Log(const FRequest& Request, const HTTP::FTicketStatus& TicketStatus) const;
+	void								Log(const FMultiEndpointHttpClientResponse& Response, const FRequest& Request) const;
+	void								LogError(const FRequest& Request, const FString& ErrorReason) const;
 
 	FMultiEndpointHttpClientConfig		Config;
 	TArray<TUniquePtr<FConnection>>		Connections;
 	HTTP::FEventLoop					EventLoop;
 	TArray<FRequest>					Retries;
+	/** Stores the response for requests that failed to be issued, to be flushed in the next Tick */
+	TArray<FRequest>					FailedRequests;
+
 	struct FTicketInfo
 	{
 		HTTP::FTicket HttpTicket;

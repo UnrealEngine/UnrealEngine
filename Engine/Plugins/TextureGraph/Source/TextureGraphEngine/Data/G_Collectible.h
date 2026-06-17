@@ -45,7 +45,7 @@ protected:
 
 public:
 	UE_API virtual void					UpdateAccessInfo(uint64 BatchId = 0);
-	virtual							~G_Collectible() {}
+	virtual							~G_Collectible() = default;
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions

@@ -38,30 +38,27 @@ public class UEWorker extends Worker
 			InitWorker();
 			doWork_Internal(GetWorkID());
 		}
-		catch(Exception exp)
+		catch (Throwable exp)
 		{
 			Log.error("Exception hit during doWork for Worker:" + GetWorkID() + " : " + exp);
-
-			//Only want to fail on exception if we haven't already recieved a result from UE4.
-			//Want to honor the UE4 result even if we hit an exception after it finished since it represents expected behavior
-            if (!bReceivedResult)
-            {
-                SetWorkResult_Failure();
-            }
 
 			//Always print stack trace for exception
 			exp.printStackTrace();
 		}
-		finally
+		
+		//There must be some sort of error if we haven't already received a result
+		if (!bReceivedResult)
 		{
-			Log.debug("doWork ending for Worker:" + GetWorkID() + " with CachedResult:" + CachedResult);
-
-			//bubble up to UE that our Worker is finished working
-			CallNativeOnWorkerStop(GetWorkID());
-
-			//Should be set by either the exception or through a callback to this object from the UE native code
-			return CachedResult;
+			SetWorkResult_Failure();
 		}
+		
+        Log.debug("doWork ending for Worker:" + GetWorkID() + " with CachedResult:" + CachedResult);
+
+        //bubble up to UE that our Worker is finished working
+        CallNativeOnWorkerStop(GetWorkID());
+
+        //Should be set by either the exception or through a callback to this object from the UE native code
+        return CachedResult;
 	}
 
 	private void doWork_Internal(String WorkID)

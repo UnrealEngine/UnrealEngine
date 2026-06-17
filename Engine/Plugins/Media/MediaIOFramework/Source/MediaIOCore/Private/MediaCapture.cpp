@@ -5,14 +5,16 @@
 #include "Application/ThrottleManager.h"
 #include "Async/Async.h"
 #include "Engine/GameEngine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "EngineModule.h"
 #include "Engine/RendererSettings.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/ThreadManager.h"
 #include "MediaCaptureHelper.h"
 #include "MediaCaptureRenderPass.h"
 #include "MediaCaptureSceneViewExtension.h"
-#include "MediaCaptureSources.h"
+#include "MediaCaptureSources.inl"
 #include "MediaCaptureSyncPointWatcher.h"
 #include "MediaIOFrameManager.h"
 #include "MediaIOCoreModule.h"
@@ -24,6 +26,7 @@
 #include "RendererInterface.h"
 #include "RenderGraphResources.h"
 #include "ScreenPass.h"
+#include "Slate/SlateViewportProvider.h"
 #include "Slate/SceneViewport.h"
 #include "TextureResource.h"
 #include "ProfilingDebugging/ScopedTimers.h"
@@ -74,7 +77,6 @@ FAutoConsoleCommand FMediaIOSetErrorState
 			bSimulateError = true;
 		})
 );
-
 
 DECLARE_GPU_STAT(MediaCapture_ProcessCapture);
 DECLARE_CYCLE_STAT(TEXT("MediaCapture RenderThread LockResource"), STAT_MediaCapture_RenderThread_LockResource, STATGROUP_Media);
@@ -151,6 +153,44 @@ FString FMediaCaptureOptions::GetColorConversionSettingsString() const
 	return ColorConversionSettings.ToString();
 }
 
+float FMediaCaptureTransform::GetRotationValue(bool bInDegrees) const
+{
+	float RotationValue;
+	switch (Rotation)
+	{
+	case EMediaCaptureRotation::CW90:
+		RotationValue = -90.0f;
+		break;
+	case EMediaCaptureRotation::CCW90:
+		RotationValue = 90.0f;
+		break;
+	case EMediaCaptureRotation::CW180:
+		RotationValue = 180.0f;
+		break;
+	case EMediaCaptureRotation::None:
+	default: 
+		RotationValue = 0.0f;
+		break;
+	}
+	
+	return bInDegrees ? RotationValue : FMath::DegreesToRadians(RotationValue);
+}
+
+FVector2f FMediaCaptureTransform::GetScaleValue() const
+{
+	FVector2f Scale = FVector2f::UnitVector;
+	if (bFlipHorizontal)
+	{
+		Scale.X *= -1.0f;
+	}
+	if (bFlipVertical)
+	{
+		Scale.Y *= -1.0f;
+	}
+	
+	return Scale;
+}
+
 /* UMediaCapture
 *****************************************************************************/
 
@@ -213,7 +253,7 @@ void UMediaCapture::BeginDestroy()
 {
 	if (GetState() == EMediaCaptureState::Capturing || GetState() == EMediaCaptureState::Preparing)
 	{
-		UE_LOG(LogMediaIOCore, Warning, TEXT("%s will be destroyed and the capture was not stopped."), *GetName());
+		UE_LOGF(LogMediaIOCore, Warning, "%ls will be destroyed and the capture was not stopped.", *GetName());
 	}
 	StopCapture(false);
 
@@ -238,7 +278,7 @@ bool UMediaCapture::CaptureActiveSceneViewport(FMediaCaptureOptions CaptureOptio
 	TSharedPtr<FSceneViewport> FoundSceneViewport;
 	if (!MediaCaptureDetails::FindSceneViewportAndLevel(FoundSceneViewport) || !FoundSceneViewport.IsValid())
 	{
-		UE_LOG(LogMediaIOCore, Warning, TEXT("Can not start the capture. No viewport could be found."));
+		UE_LOGF(LogMediaIOCore, Warning, "Can not start the capture. No viewport could be found.");
 		return false;
 	}
 
@@ -263,6 +303,12 @@ bool UMediaCapture::CaptureTextureRenderTarget2D(UTextureRenderTarget2D* RenderT
 	return StartSourceCapture(MakeShared<FRenderTargetCaptureSource>(this, CaptureOptions, RenderTarget));
 }
 
+bool UMediaCapture::CaptureMediaTexture(UMediaTexture* InMediaTexture, FMediaCaptureOptions CaptureOptions, float Rotation, const FVector2f& Scale)
+{
+	using namespace UE::MediaCapture::Private;
+	return StartSourceCapture(MakeShared<FMediaTextureCaptureSource>(this, CaptureOptions, InMediaTexture, Rotation, Scale));
+}
+
 bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCaptureSource> InSource)
 {
 	StopCapture(false);
@@ -276,6 +322,13 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 	check(IsInGameThread());
 
 	DesiredCaptureOptions = InSource->CaptureOptions;
+
+	// BackBufferReady captures the final composited frame including UI, so alpha is not meaningful.
+	// Force it to one to avoid outputting garbage alpha values.
+	if (DesiredCaptureOptions.CapturePhase == EMediaCapturePhase::BackBufferReady)
+	{
+		DesiredCaptureOptions.bForceAlphaToOneOnConversion = true;
+	}
 
 	if (!ValidateMediaOutput())
 	{
@@ -309,6 +362,13 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 	if (bInitialized)
 	{
 		bInitialized = InSource->PostInitialize();
+		
+#if WITH_EDITOR
+		if (ShouldAutoRecordCaptureStartedEvent())
+		{
+			RecordCaptureStartedEvent();
+		}
+#endif
 	}
 
 	// This could have been updated by the initialization done by the implementation
@@ -327,8 +387,11 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 	{
 		//no lock required the command on the render thread is not active yet
 		CaptureSource = MoveTemp(InSource);
+		CaptureSource->ApplyShowFlagChanges();
 
-		if (DesiredCaptureOptions.CapturePhase != EMediaCapturePhase::EndFrame)
+		CaptureSource->AddPasses(*CaptureRenderPipeline);
+		
+		if (DesiredCaptureOptions.CapturePhase != EMediaCapturePhase::EndFrame && DesiredCaptureOptions.CapturePhase != EMediaCapturePhase::BackBufferReady)
 		{
 			/** If we are running with color conversion, we need our extension to be executed before the OCIO extension is applied to the viewport. */
 			const int32 Priority =  DesiredCaptureOptions.ColorConversionSettings.IsValid() ? OPENCOLORIO_SCENE_VIEW_EXTENSION_PRIORITY + 1 : 0;
@@ -336,7 +399,7 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 			FRenderTarget* RenderTarget = nullptr;
 			if (CaptureSource->GetSceneViewport())
 			{
-				RenderTarget = CaptureSource->GetSceneViewport()->GetViewport();
+				RenderTarget = CaptureSource->GetSceneViewport().Get();
 			}
 			else if (CaptureSource->GetRenderTarget())
 			{
@@ -349,7 +412,7 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 			}
 			else
 			{
-				UE_LOG(LogMediaIOCore, Warning, TEXT("Could not acquire a render target to initialize the scene view extension. Consider changing the capture phase to End Frame."));
+				UE_LOGF(LogMediaIOCore, Warning, "Could not acquire a render target to initialize the scene view extension. Consider changing the capture phase to End Frame.");
 			}
 		}
 
@@ -360,6 +423,14 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 
 		if (CaptureSource->GetCaptureType() == UE::MediaCapture::Private::ECaptureType::Immediate)
 		{
+			if (DesiredCaptureOptions.CapturePhase == EMediaCapturePhase::BackBufferReady)
+			{
+				if (FSlateApplication::Get().GetRenderer())
+				{
+					FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddUObject(this, &UMediaCapture::OnBackBufferReadyToPresent);
+				}
+			}
+
 			// Immediate capture requires us to prepare frame info in OnBeginFrame
 			FCoreDelegates::OnBeginFrame.AddUObject(this, &UMediaCapture::OnBeginFrame_GameThread);
 
@@ -369,6 +440,7 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 		else
 		{
 			FCoreDelegates::OnEndFrame.AddUObject(this, &UMediaCapture::OnEndFrame_GameThread);
+			UGameViewportClient::OnViewportRendered().AddUObject(this, &UMediaCapture::OnViewportRendered_GameThread);
 		}
 	}
 	else
@@ -384,11 +456,11 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 
 	if (!GRHISupportsMultithreading)
 	{
-		UE_LOG(LogMediaIOCore, Display, TEXT("Experimental scheduling and AnyThread Capture was disabled because the current RHI does not support Multithreading."));
+		UE_LOGF(LogMediaIOCore, Display, "Experimental scheduling and AnyThread Capture was disabled because the current RHI does not support Multithreading.");
 	}
 	else if (!SupportsAnyThreadCapture())
 	{
-		UE_LOG(LogMediaIOCore, Display, TEXT("AnyThread Capture was disabled because the media capture implementation does not have a AnyThread callback or explicitly disabled AnyThread capture."));
+		UE_LOGF(LogMediaIOCore, Display, "AnyThread Capture was disabled because the media capture implementation does not have a AnyThread callback or explicitly disabled AnyThread capture.");
 	}
 
 	return bInitialized;
@@ -533,6 +605,31 @@ bool UMediaCapture::UseExperimentalScheduling() const
 	return GRHISupportsMultithreading && CVarMediaIOEnableExperimentalScheduling.GetValueOnAnyThread() == 1;
 }
 
+#if WITH_EDITOR
+void UMediaCapture::GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const
+{
+	const FIntPoint Resolution = GetDesiredSize();
+
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("CaptureType"), GetCaptureSourceType()));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), Resolution.X)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), Resolution.Y)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesOCIO"), DesiredCaptureOptions.ColorConversionSettings.IsValid() ? TEXT("Yes") : TEXT("No")));
+}
+
+void UMediaCapture::RecordCaptureStartedEvent() const
+{
+	if (FEngineAnalytics::IsAvailable())
+	{
+		const FString EventName = TEXT("CaptureStarted");
+
+		TArray<FAnalyticsEventAttribute> EventAttributes;
+		GetAnalyticsEventAttributes(EventName, EventAttributes);
+
+		FEngineAnalytics::GetProvider().RecordEvent(GetAnalyticsEventPrefix() + EventName, EventAttributes);
+	}
+}
+#endif
+
 bool UMediaCapture::UseAnyThreadCapture() const
 {
 	return GRHISupportsMultithreading
@@ -601,6 +698,14 @@ void UMediaCapture::StopCapture_Callback(bool bAllowPendingFrameToBeProcess, FSi
 	}
 	else
 	{
+		if (FSlateApplication::IsInitialized())
+		{
+			if (FSlateApplication::Get().GetRenderer())
+			{
+				FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().RemoveAll(this);
+			}
+		}
+
 		if (FrameManager)
 		{
 			FrameManager->ForEachFrame([](const TSharedPtr<UE::MediaCaptureData::FFrame> InFrame)
@@ -625,6 +730,7 @@ void UMediaCapture::StopCapture_Callback(bool bAllowPendingFrameToBeProcess, FSi
 
 			FCoreDelegates::OnBeginFrame.RemoveAll(this);
 			FCoreDelegates::OnEndFrame.RemoveAll(this);
+			UGameViewportClient::OnViewportRendered().RemoveAll(this);
 
 			while (WaitingForRenderCommandExecutionCounter.load() > 0 || bPendingOutputResourcesInitialized)
 			{
@@ -693,7 +799,7 @@ void UMediaCapture::CaptureImmediate_RenderThread(FRDGBuilder& GraphBuilder, FRH
 	bool bCaptureSucceeded = TryCaptureImmediate_RenderThread(GraphBuilder, InSourceTexture, SourceViewRect);
 	if (!bCaptureSucceeded)
 	{
-		UE_LOG(LogMediaIOCore, VeryVerbose, TEXT("[%s] - Failed to capture resource."), *MediaOutputName);
+		UE_LOGF(LogMediaIOCore, VeryVerbose, "[%ls] - Failed to capture resource.", *MediaOutputName);
 	}
 }
 
@@ -713,7 +819,7 @@ void UMediaCapture::CaptureImmediate_RenderThread(FRDGBuilder& GraphBuilder, FRD
 	bool bCaptureSucceeded = TryCaptureImmediate_RenderThread(GraphBuilder, InSourceTextureRef, SourceViewRect);
 	if (!bCaptureSucceeded)
 	{
-		UE_LOG(LogMediaIOCore, VeryVerbose, TEXT("[%s] - Failed to capture resource."), *MediaOutputName);
+		UE_LOGF(LogMediaIOCore, VeryVerbose, "[%ls] - Failed to capture resource.", *MediaOutputName);
 	}
 }
 
@@ -753,7 +859,7 @@ bool UMediaCapture::CaptureImmediate_RenderThread(const UE::MediaCaptureData::FC
 	// This could happen if the capture immediate is called before our resources were initialized. We can't really flush as we are in a command.
 	if (bPendingOutputResourcesInitialized)
 	{
-		UE_LOG(LogMediaIOCore, VeryVerbose, TEXT("Could not capture frame. Output resources haven't been initialized"));
+		UE_LOGF(LogMediaIOCore, VeryVerbose, "Could not capture frame. Output resources haven't been initialized");
 		return false;
 	}
 
@@ -769,7 +875,7 @@ bool UMediaCapture::CaptureImmediate_RenderThread(const UE::MediaCaptureData::FC
 
 	if (CaptureSource && CaptureSource->GetCaptureType() != UE::MediaCapture::Private::ECaptureType::Immediate)
 	{
-		UE_LOG(LogMediaIOCore, Error, TEXT("[%s] - Trying to capture a RHI resource with another capture type."), *MediaOutputName);
+		UE_LOGF(LogMediaIOCore, Error, "[%ls] - Trying to capture a RHI resource with another capture type.", *MediaOutputName);
 		SetState(EMediaCaptureState::Error);
 	}
 
@@ -785,7 +891,7 @@ bool UMediaCapture::CaptureImmediate_RenderThread(const UE::MediaCaptureData::FC
 
 	if (CaptureSource.IsValid() == false)
 	{
-		UE_LOG(LogMediaIOCore, Error, TEXT("[%s] - Trying to capture a RHI resource with an invalid source."), *MediaOutputName);
+		UE_LOGF(LogMediaIOCore, Error, "[%ls] - Trying to capture a RHI resource with an invalid source.", *MediaOutputName);
 		SetState(EMediaCaptureState::Error);
 		return false;
 	}
@@ -821,7 +927,7 @@ bool UMediaCapture::CaptureImmediate_RenderThread(const UE::MediaCaptureData::FC
 	}
 	if (bFoundMatchingData == false)
 	{
-		UE_LOG(LogMediaIOCore, Warning, TEXT("Can't capture frame. Could not find the matching game frame %llu."), GFrameCounterRenderThread);
+		UE_LOGF(LogMediaIOCore, Warning, "Can't capture frame. Could not find the matching game frame %llu.", GFrameCounterRenderThread);
 		return false;
 	}
 
@@ -849,7 +955,7 @@ bool UMediaCapture::CaptureImmediate_RenderThread(const UE::MediaCaptureData::FC
 
 			if (!CapturingFrame)
 			{
-				UE_LOG(LogMediaIOCore, Error, TEXT("[%s] - No frames available for capture for frame %llu. This should not happen."),
+				UE_LOGF(LogMediaIOCore, Error, "[%ls] - No frames available for capture for frame %llu. This should not happen.",
 					*MediaOutputName, GFrameCounterRenderThread);
 
 				SetState(EMediaCaptureState::Error);
@@ -859,7 +965,7 @@ bool UMediaCapture::CaptureImmediate_RenderThread(const UE::MediaCaptureData::FC
 		else
 		{
 			//In case we are skipping frames, just keep capture frame as invalid
-			UE_LOG(LogMediaIOCore, Warning, TEXT("[%s] - No frames available for capture of frame %llu. Skipping"),
+			UE_LOGF(LogMediaIOCore, Warning, "[%ls] - No frames available for capture of frame %llu. Skipping",
 				*MediaOutputName, GFrameCounterRenderThread);
 		}
 	}
@@ -871,7 +977,7 @@ bool UMediaCapture::CaptureImmediate_RenderThread(const UE::MediaCaptureData::FC
 		TRACE_CPUPROFILER_EVENT_SCOPE(UMediaCapture::Capture_Invalid);
 	}
 
-	UE_LOG(LogMediaIOCore, Verbose, TEXT("[%s - %s] - Capturing frame %d"), *MediaOutputName, *FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId()), CapturingFrame ? CapturingFrame->FrameId : -1);
+	UE_LOGF(LogMediaIOCore, Verbose, "[%ls - %ls] - Capturing frame %d", *MediaOutputName, *FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId()), CapturingFrame ? CapturingFrame->FrameId : -1);
 
 	bool bCaptureSucceeded = false;
 	if (CapturingFrame)
@@ -891,7 +997,7 @@ bool UMediaCapture::CaptureImmediate_RenderThread(const UE::MediaCaptureData::FC
 	{
 		if (TSharedPtr<FCaptureFrame> NextPending = FrameManager->PeekNextPending<FCaptureFrame>())
 		{
-			UE_LOG(LogMediaIOCore, Verbose, TEXT("[%s - %s] - Processing pending frame %d"), *MediaOutputName, *FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId()), NextPending ? NextPending->FrameId : -1);
+			UE_LOGF(LogMediaIOCore, Verbose, "[%ls - %ls] - Processing pending frame %d", *MediaOutputName, *FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId()), NextPending ? NextPending->FrameId : -1);
 			bCaptureSucceeded = ProcessReadyFrame_RenderThread(Args.GraphBuilder.RHICmdList, this, NextPending);
 		}
 	}
@@ -952,7 +1058,7 @@ void UMediaCapture::RestartCapture()
 {
 	check(IsInGameThread());
 
-	UE_LOG(LogMediaIOCore, Log, TEXT("Media Capture restarting for new size %dx%d"), CaptureSource->GetSize().X, CaptureSource->GetSize().Y);
+	UE_LOGF(LogMediaIOCore, Log, "Media Capture restarting for new size %dx%d", CaptureSource->GetSize().X, CaptureSource->GetSize().Y);
 
 	if (FrameManager)
 	{
@@ -1074,6 +1180,19 @@ void UMediaCapture::WaitForPendingTasks()
 	WaitForAllExperimentalSchedulingTasksToComplete();
 }
 
+void UMediaCapture::OnBackBufferReadyToPresent(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider)
+{
+	if (GetState() != EMediaCaptureState::Stopped)
+	{
+		if (CaptureSource->GetTargetWindow().Get() == &SlateWindow)
+		{
+			FRDGBuilder GraphBuilder(FRHICommandListImmediate::Get());
+			TryCaptureImmediate_RenderThread(GraphBuilder, ViewportProvider.GetBackBufferResource());
+			GraphBuilder.Execute();
+		}
+	}
+}
+
 void UMediaCapture::ProcessCapture_GameThread()
 {
 	using namespace UE::MediaCaptureData;
@@ -1091,7 +1210,7 @@ void UMediaCapture::ProcessCapture_GameThread()
 		if (DesiredCaptureOptions.OverrunAction == EMediaCaptureOverrunAction::Flush)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(MediaCapture::FlushRenderingCommands);
-			UE_LOG(LogMediaIOCore, VeryVerbose, TEXT("[%s] - Flushing commands."), *MediaOutputName);
+			UE_LOGF(LogMediaIOCore, VeryVerbose, "[%ls] - Flushing commands.", *MediaOutputName);
 
 			FlushRenderingCommands();
 
@@ -1102,7 +1221,7 @@ void UMediaCapture::ProcessCapture_GameThread()
 
 			if (!CapturingFrame)
 			{
-				UE_LOG(LogMediaIOCore, Error, TEXT("[%s] - Flushing commands didn't give us back available frames to process.") , *MediaOutputName);
+				UE_LOGF(LogMediaIOCore, Error, "[%ls] - Flushing commands didn't give us back available frames to process." , *MediaOutputName);
 				StopCapture(false);
 				return;
 			}
@@ -1110,7 +1229,7 @@ void UMediaCapture::ProcessCapture_GameThread()
 		else if (DesiredCaptureOptions.OverrunAction == EMediaCaptureOverrunAction::Skip)
 		{
 			// Selected options is to skip capturing a frame if overrun happens
-			UE_LOG(LogMediaIOCore, Verbose, TEXT("[%s] - No frames available for capture. Skipping"), *MediaOutputName);
+			UE_LOGF(LogMediaIOCore, Verbose, "[%ls] - No frames available for capture. Skipping", *MediaOutputName);
 		}
 	}
 
@@ -1139,7 +1258,7 @@ void UMediaCapture::PrepareAndDispatchCapture_GameThread(const TSharedPtr<UE::Me
 
 			TWeakObjectPtr<UMediaCapture> WeakThis = this;
 
-			UE_LOG(LogMediaIOCore, Verbose, TEXT("[%s] - Queuing frame to capture %d"), *MediaOutputName, CapturingFrame ? CapturingFrame->FrameId : -1);
+			UE_LOGF(LogMediaIOCore, Verbose, "[%ls] - Queuing frame to capture %d", *MediaOutputName, CapturingFrame ? CapturingFrame->FrameId : -1);
 
 			// RenderCommand to be executed on the RenderThread
 			ENQUEUE_RENDER_COMMAND(FMediaOutputCaptureFrameCreateTexture)(
@@ -1171,7 +1290,7 @@ void UMediaCapture::PrepareAndDispatchCapture_GameThread(const TSharedPtr<UE::Me
 					CaptureArgs.ResourceToCapture = MoveTemp(SourceTexture);
 
 					This->ProcessCapture_RenderThread(CapturingFrame, CaptureArgs);
-					UE_LOG(LogMediaIOCore, Verbose, TEXT("[%s] - Captured frame %d"), *This->MediaOutputName, CapturingFrame ? CapturingFrame->FrameId : -1);
+					UE_LOGF(LogMediaIOCore, Verbose, "[%ls] - Captured frame %d", *This->MediaOutputName, CapturingFrame ? CapturingFrame->FrameId : -1);
 					
 					GraphBuilder.Execute();
 				}
@@ -1179,7 +1298,7 @@ void UMediaCapture::PrepareAndDispatchCapture_GameThread(const TSharedPtr<UE::Me
 				if (!This->UseExperimentalScheduling())
 				{
 					//Process the next pending frame
-					UE_LOG(LogMediaIOCore, Verbose, TEXT("[%s] - Processing pending frame %d"), *This->MediaOutputName, NextPending ? NextPending->FrameId : -1);
+					UE_LOGF(LogMediaIOCore, Verbose, "[%ls] - Processing pending frame %d", *This->MediaOutputName, NextPending ? NextPending->FrameId : -1);
 					if (NextPending)
 					{
 						This->ProcessReadyFrame_RenderThread(RHICmdList, This.Get(), NextPending);
@@ -1217,7 +1336,7 @@ void UMediaCapture::InitializeOutputResources(int32 InNumberOfBuffers)
 
 	if (DesiredOutputSize.X <= 0 || DesiredOutputSize.Y <= 0)
 	{
-		UE_LOG(LogMediaIOCore, Error, TEXT("Can't start the capture. The size requested is negative or zero."));
+		UE_LOGF(LogMediaIOCore, Error, "Can't start the capture. The size requested is negative or zero.");
 		SetState(EMediaCaptureState::Error);
 		return;
 	}
@@ -1281,7 +1400,7 @@ void UMediaCapture::InitializeOutputResources(int32 InNumberOfBuffers)
 					}
 					else
 					{
-						UE_LOG(LogMediaIOCore, Error, TEXT("Can't start the capture. Trying to allocate buffer resource but number of elements to allocate was 0."));
+						UE_LOGF(LogMediaIOCore, Error, "Can't start the capture. Trying to allocate buffer resource but number of elements to allocate was 0.");
 						This->SetState(EMediaCaptureState::Error);
 					}
 				}
@@ -1342,20 +1461,20 @@ bool UMediaCapture::ValidateMediaOutput() const
 {
 	if (MediaOutput == nullptr)
 	{
-		UE_LOG(LogMediaIOCore, Error, TEXT("Can not start the capture. The Media Output is invalid."));
+		UE_LOGF(LogMediaIOCore, Error, "Can not start the capture. The Media Output is invalid.");
 		return false;
 	}
 
 	FString FailureReason;
 	if (!MediaOutput->Validate(FailureReason))
 	{
-		UE_LOG(LogMediaIOCore, Error, TEXT("Can not start the capture. %s."), *FailureReason);
+		UE_LOGF(LogMediaIOCore, Error, "Can not start the capture. %ls.", *FailureReason);
 		return false;
 	}
 
 	if(DesiredCaptureOptions.bAutostopOnCapture && DesiredCaptureOptions.NumberOfFramesToCapture < 1)
 	{
-		UE_LOG(LogMediaIOCore, Error, TEXT("Can not start the capture. Please set the Number Of Frames To Capture when using Autostop On Capture in the Media Capture Options"));
+		UE_LOGF(LogMediaIOCore, Error, "Can not start the capture. Please set the Number Of Frames To Capture when using Autostop On Capture in the Media Capture Options");
 		return false;
 	}
 
@@ -1424,6 +1543,14 @@ void UMediaCapture::OnBeginFrame_GameThread()
 	}
 }
 
+void UMediaCapture::OnViewportRendered_GameThread(FViewport* Viewport)
+{
+	if (CaptureSource.IsValid() && CaptureSource->GetSceneViewport().Get() == Viewport)
+	{
+		ProcessCapture_GameThread();
+	}
+}
+
 void UMediaCapture::OnEndFrame_GameThread()
 {
 	using namespace UE::MediaCaptureData;
@@ -1468,7 +1595,11 @@ void UMediaCapture::OnEndFrame_GameThread()
 		return;
 	}
 
-	ProcessCapture_GameThread();
+	// Scene viewport captures are processed during viewport rendering (via OnViewportRendered_GameThread).
+	if (!CaptureSource.IsValid() || !CaptureSource->GetSceneViewport().IsValid())
+	{
+		ProcessCapture_GameThread();
+	}
 }
 
 bool UMediaCapture::ProcessCapture_RenderThread(const TSharedPtr<UE::MediaCaptureData::FCaptureFrame>& CapturingFrame, UE::MediaCaptureData::FCaptureFrameArgs Args)
@@ -1484,8 +1615,6 @@ bool UMediaCapture::ProcessCapture_RenderThread(const TSharedPtr<UE::MediaCaptur
 	}
 
 	RDG_EVENT_SCOPE_STAT(Args.GraphBuilder, MediaCapture_ProcessCapture, "MediaCapture_ProcessCapture", FrameNumber % 10);
-	RDG_GPU_STAT_SCOPE(Args.GraphBuilder, MediaCapture_ProcessCapture);
-
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Process Capture Render Thread Frame %d"), FrameNumber % 10));
 
 	if (bSimulateError)
@@ -1525,12 +1654,12 @@ bool UMediaCapture::ProcessCapture_RenderThread(const TSharedPtr<UE::MediaCaptur
 			if (!CapturingFrame->bPrerollFrame && !bIsReadyToStartOutput && !bLoggedOutputNotReady)
 			{
 				bLoggedOutputNotReady = true;
-				UE_LOG(LogMediaIOCore, Display, TEXT("Skipping frame since capture implementation is not ready to output yet."));
+				UE_LOGF(LogMediaIOCore, Display, "Skipping frame since capture implementation is not ready to output yet.");
 			}
 
 			if (!CapturingFrame->bPrerollFrame && bIsReadyToStartOutput)
 			{
-				UE_LOG(LogMediaIOCore, Verbose, TEXT("Capturing %s frame (%d)"), FApp::GetTimecode().Frames % 2 == 0 ? TEXT("Even") : TEXT("Odd"), FApp::GetTimecode().Frames);
+				UE_LOGF(LogMediaIOCore, Verbose, "Capturing %ls frame (%d)", FApp::GetTimecode().Frames % 2 == 0 ? TEXT("Even") : TEXT("Odd"), FApp::GetTimecode().Frames);
 
 				if (Args.MediaCapture->ShouldCaptureThisFrame(CapturingFrame->CaptureBaseData))
 				{
@@ -1544,7 +1673,7 @@ bool UMediaCapture::ProcessCapture_RenderThread(const TSharedPtr<UE::MediaCaptur
 						else
 						{
 							bBeforeCaptureSuccess = false;
-							UE_LOG(LogMediaIOCore, Error, TEXT("The capture will stop for '%s'. Capture frame was expected to use Texture resource but wasn't."), *Args.MediaCapture->MediaOutputName);
+							UE_LOGF(LogMediaIOCore, Error, "The capture will stop for '%ls'. Capture frame was expected to use Texture resource but wasn't.", *Args.MediaCapture->MediaOutputName);
 						}
 					}
 					else
@@ -1556,7 +1685,7 @@ bool UMediaCapture::ProcessCapture_RenderThread(const TSharedPtr<UE::MediaCaptur
 						else
 						{
 							bBeforeCaptureSuccess = false;
-							UE_LOG(LogMediaIOCore, Error, TEXT("The capture will stop for '%s'. Capture frame was expected to use Buffer resource but wasn't."), *Args.MediaCapture->MediaOutputName);
+							UE_LOGF(LogMediaIOCore, Error, "The capture will stop for '%ls'. Capture frame was expected to use Buffer resource but wasn't.", *Args.MediaCapture->MediaOutputName);
 						}
 					}
 
@@ -1571,7 +1700,7 @@ bool UMediaCapture::ProcessCapture_RenderThread(const TSharedPtr<UE::MediaCaptur
 					bHasCaptureSuceeded = true;
 					FrameManager->MarkAvailable(*CapturingFrame);
 
-					UE_LOG(LogMediaIOCore, Verbose, TEXT("=============================================================== Skipping frame %d"), FApp::GetTimecode().Frames);
+					UE_LOGF(LogMediaIOCore, Verbose, "=============================================================== Skipping frame %d", FApp::GetTimecode().Frames);
 				}
 			}
 			else
@@ -1583,7 +1712,7 @@ bool UMediaCapture::ProcessCapture_RenderThread(const TSharedPtr<UE::MediaCaptur
 		}
 		else
 		{
-			UE_LOG(LogMediaIOCore, Error, TEXT("The capture will stop for '%s'. No texture was acquired for the capture."), *Args.MediaCapture->MediaOutputName);
+			UE_LOGF(LogMediaIOCore, Error, "The capture will stop for '%ls'. No texture was acquired for the capture.", *Args.MediaCapture->MediaOutputName);
 		}
 		
 		if (bHasCaptureSuceeded == false)
@@ -1648,7 +1777,7 @@ bool UMediaCapture::ProcessReadyFrame_RenderThread(FRHICommandListImmediate& RHI
 			}
 			else
 			{
-				UE_LOG(LogMediaIOCore, VeryVerbose, TEXT("[%s] - Readback %d not ready. Skipping."), *InMediaCapture->MediaOutputName, ReadyFrame->FrameId);
+				UE_LOGF(LogMediaIOCore, VeryVerbose, "[%ls] - Readback %d not ready. Skipping.", *InMediaCapture->MediaOutputName, ReadyFrame->FrameId);
 				bWasFrameProcessed = false;
 			}
 
@@ -1656,7 +1785,7 @@ bool UMediaCapture::ProcessReadyFrame_RenderThread(FRHICommandListImmediate& RHI
 			{
 				{
 					SCOPE_CYCLE_COUNTER(STAT_MediaCapture_RenderThread_RHI_CaptureCallback)
-					TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MediaCapture Output Frame %d"), ReadyFrame->CaptureBaseData.SourceFrameNumberRenderThread % 10));
+					TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MediaCapture Output Frame %lld"), ReadyFrame->CaptureBaseData.SourceFrameNumberRenderThread % 10));
 
 					// The Width/Height of the surface may be different then the DesiredOutputSize : Some underlying implementations enforce a specific stride, therefore
 					// there may be padding at the end of each row.
@@ -1668,7 +1797,7 @@ bool UMediaCapture::ProcessReadyFrame_RenderThread(FRHICommandListImmediate& RHI
 
 			if (bIsReadbackReady)
 			{
-				UE_LOG(LogMediaIOCore, Verbose, TEXT("[%s - %s] - Completed pending frame %d."), *InMediaCapture->MediaOutputName, *FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId()), ReadyFrame->FrameId);
+				UE_LOGF(LogMediaIOCore, Verbose, "[%ls - %ls] - Completed pending frame %d.", *InMediaCapture->MediaOutputName, *FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId()), ReadyFrame->FrameId);
 				ReadyFrame->bReadbackRequested = false;
 				--PendingFrameCount;
 				InMediaCapture->FrameManager->CompleteNextPending(*ReadyFrame);
@@ -1684,7 +1813,7 @@ bool UMediaCapture::ProcessReadyFrame_RenderThread(FRHICommandListImmediate& RHI
 				}
 
 				TRACE_CPUPROFILER_EVENT_SCOPE(UMediaCapture::RHIResourceCaptured);
-				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MediaCapture Output Frame %d"), ReadyFrame->CaptureBaseData.SourceFrameNumberRenderThread % 10));
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MediaCapture Output Frame %lld"), ReadyFrame->CaptureBaseData.SourceFrameNumberRenderThread % 10));
 				SCOPE_CYCLE_COUNTER(STAT_MediaCapture_RenderThread_CaptureCallback)
 					InMediaCapture->OnRHIResourceCaptured_RenderingThread(RHICmdList, ReadyFrame->CaptureBaseData, ReadyFrame->UserData, ReadyFrame->GetTextureResource());
 			}
@@ -1694,7 +1823,7 @@ bool UMediaCapture::ProcessReadyFrame_RenderThread(FRHICommandListImmediate& RHI
 				InMediaCapture->OnRHIResourceCaptured_RenderingThread(RHICmdList, ReadyFrame->CaptureBaseData, ReadyFrame->UserData, ReadyFrame->GetBufferResource());
 			}
 
-			UE_LOG(LogMediaIOCore, Verbose, TEXT("[%s - %s] - Completed pending frame %d."), *InMediaCapture->MediaOutputName, *FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId()), ReadyFrame->FrameId);
+			UE_LOGF(LogMediaIOCore, Verbose, "[%ls - %ls] - Completed pending frame %d.", *InMediaCapture->MediaOutputName, *FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId()), ReadyFrame->FrameId);
 			ReadyFrame->bDoingGPUCopy = false;
 			InMediaCapture->FrameManager->CompleteNextPending(*ReadyFrame);
 			--PendingFrameCount;
@@ -1706,7 +1835,7 @@ bool UMediaCapture::ProcessReadyFrame_RenderThread(FRHICommandListImmediate& RHI
 
 void UMediaCapture::PrintFrameState()
 {
-	UE_LOG(LogMediaIOCore, VeryVerbose, TEXT("%s"), *FrameManager->GetFramesState());
+	UE_LOGF(LogMediaIOCore, VeryVerbose, "%ls", *FrameManager->GetFramesState());
 }
 
 int32 UMediaCapture::GetBytesPerPixel(EPixelFormat InPixelFormat)
@@ -1787,6 +1916,7 @@ void UMediaCapture::PostCaptureCleanup()
 
 	if (CaptureSource)
 	{
+		CaptureSource->RestoreShowFlags();
 		constexpr bool bFlushRenderingCommands = false;
 		CaptureSource->ResetSourceBufferSize(bFlushRenderingCommands);
 		CaptureSource.Reset();

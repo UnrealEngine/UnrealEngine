@@ -162,6 +162,9 @@ void FAvaRundownPageContextMenu::PopulatePageContextMenu(UToolMenu& InMenu, UAva
 		Section.AddMenuEntry(RundownCommands.Stop);
 		Section.AddMenuEntry(RundownCommands.ForceStop);
 		Section.AddMenuEntry(RundownCommands.PlayNext);
+		Section.AddMenuEntry(RundownCommands.LoadAllPages);
+		Section.AddMenuEntry(RundownCommands.LoadNextPages);
+		Section.AddMenuEntry(RundownCommands.LoadSelectedPages);
 	}
 
 	// Preview Actions

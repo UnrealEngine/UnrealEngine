@@ -482,14 +482,14 @@ namespace HarmonixMetasound::Nodes::StepSequencePlayer
 		if (SequenceTable)
 		{
 			ResizeCellStatesForTable();
-			UE_LOG(LogStepSequencePlayer, Verbose, TEXT("Got a Sequence: %d pages, %d rows, %d columns"),
+			UE_LOGF(LogStepSequencePlayer, Verbose, "Got a Sequence: %d pages, %d rows, %d columns",
 				SequenceTable->Pages.Num(),
 				SequenceTable->Pages.IsEmpty() ? 0 : SequenceTable->Pages[0].Rows.Num(),
 				SequenceTable->Pages.IsEmpty() || SequenceTable->Pages[0].Rows.IsEmpty() ? 0 : SequenceTable->Pages[0].Rows[0].Cells.Num());
 		}
 		else
 		{
-			UE_LOG(LogStepSequencePlayer, Verbose, TEXT("No Sequence Provided!"));
+			UE_LOGF(LogStepSequencePlayer, Verbose, "No Sequence Provided!");
 		}
 	}
 
@@ -816,7 +816,7 @@ namespace HarmonixMetasound::Nodes::StepSequencePlayer
 						MidiEvent.CurrentMidiTick = ProcessedThruTick;
 						MidiEvent.TrackIndex = 1;
 						MidiOutPin->AddNoteOffEventOrCancelPendingNoteOn(MidiEvent);
-						UE_LOG(LogStepSequencePlayer, Verbose, TEXT("0x%x Note-Off %d at %d"), (uint32)(size_t)this, SequenceTable->Notes[NoteIdx].NoteNumber + AdditionalOctaveNotes, BlockFrameIndex);
+						UE_LOGF(LogStepSequencePlayer, Verbose, "0x%x Note-Off %d at %d", (uint32)(size_t)this, SequenceTable->Notes[NoteIdx].NoteNumber + AdditionalOctaveNotes, BlockFrameIndex);
 						CurrentCellNotes[NoteIdx] = FMidiVoiceId::None();
 						CurrentTransposedNotes[NoteIdx] = 0u;
 					}
@@ -845,7 +845,7 @@ namespace HarmonixMetasound::Nodes::StepSequencePlayer
 							MidiEvent.CurrentMidiTick = ProcessedThruTick;
 							MidiEvent.TrackIndex = 1;
 							MidiOutPin->AddMidiEvent(MidiEvent);
-							UE_LOG(LogStepSequencePlayer, Verbose, TEXT("0x%x Note-On %d at %d"), (uint32)(size_t)this, SequenceTable->Notes[NoteIdx].NoteNumber + AdditionalOctaveNotes, BlockFrameIndex);
+							UE_LOGF(LogStepSequencePlayer, Verbose, "0x%x Note-On %d at %d", (uint32)(size_t)this, SequenceTable->Notes[NoteIdx].NoteNumber + AdditionalOctaveNotes, BlockFrameIndex);
 							CurrentCellNotes[NoteIdx] = MidiEvent.GetVoiceId();
 							CurrentTransposedNotes[NoteIdx] = TransposedNote;
 						}
@@ -878,7 +878,7 @@ namespace HarmonixMetasound::Nodes::StepSequencePlayer
 			{
 				SequenceTable = Table->GetUpdate();
 				ResizeCellStatesForTable();
-				UE_LOG(LogStepSequencePlayer, Verbose, TEXT("Got a NEW Sequence: %d pages, %d rows, %d columns"),
+				UE_LOGF(LogStepSequencePlayer, Verbose, "Got a NEW Sequence: %d pages, %d rows, %d columns",
 					SequenceTable->Pages.Num(),
 					SequenceTable->Pages.IsEmpty() ? 0 : SequenceTable->Pages[0].Rows.Num(),
 					SequenceTable->Pages.IsEmpty() || SequenceTable->Pages[0].Rows.IsEmpty() ? 0 : SequenceTable->Pages[0].Rows[0].Cells.Num());
@@ -905,7 +905,7 @@ namespace HarmonixMetasound::Nodes::StepSequencePlayer
 					MidiEvent.AuthoredMidiTick       = 0;
 					MidiEvent.CurrentMidiTick        = 0;
 					MidiEvent.TrackIndex             = 1;
-					UE_LOG(LogStepSequencePlayer, Verbose, TEXT("0x%x Note-Off %d (during resize)"), (uint32)(size_t)this, NoteIdx);
+					UE_LOGF(LogStepSequencePlayer, Verbose, "0x%x Note-Off %d (during resize)", (uint32)(size_t)this, NoteIdx);
 					MidiOutPin->AddMidiEvent(MidiEvent);
 				}
 			}
@@ -934,7 +934,7 @@ namespace HarmonixMetasound::Nodes::StepSequencePlayer
 				MidiEvent.CurrentMidiTick        = AbsMidiTick;
 				MidiEvent.TrackIndex             = 1;
 				MidiOutPin->AddMidiEvent(MidiEvent);
-				UE_LOG(LogStepSequencePlayer, Verbose, TEXT("0x%x Note-Off %d (during all notes off)"), (uint32)(size_t)this, NoteIdx);
+				UE_LOGF(LogStepSequencePlayer, Verbose, "0x%x Note-Off %d (during all notes off)", (uint32)(size_t)this, NoteIdx);
 				CurrentCellNotes[NoteIdx] = FMidiVoiceId::None();
 				CurrentTransposedNotes[NoteIdx] = 0u;
 			}

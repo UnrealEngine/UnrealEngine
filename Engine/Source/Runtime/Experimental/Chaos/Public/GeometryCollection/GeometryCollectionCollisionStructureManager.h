@@ -26,7 +26,7 @@ class FCollisionStructureManager
 {
 public:
 	CHAOS_API FCollisionStructureManager();
-	virtual ~FCollisionStructureManager() {}
+	virtual ~FCollisionStructureManager() = default;
 
 	typedef TArray<Chaos::FVec3> FPoints;
 	typedef Chaos::FBVHParticles FSimplicial;

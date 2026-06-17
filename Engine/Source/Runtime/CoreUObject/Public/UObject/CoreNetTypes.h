@@ -3,10 +3,7 @@
 #pragma once
 
 #include "UObject/ObjectMacros.h"
-
-#if WITH_ENGINE 
-	#include "CoreNetTypes.generated.h"
-#endif
+#include "CoreNetTypes.generated.h"
 
 /** Whether or not caching of actor/subobject names to the stack should be enabled, for async demo recording crashdumps */
 #ifndef UE_NET_REPACTOR_NAME_DEBUG

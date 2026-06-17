@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Blueprint/BlueprintSectionID.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
@@ -12,6 +13,7 @@
 #include "Framework/Commands/UICommandList.h"
 #include "K2Node_EditablePinBase.h"
 #include "Math/Vector2D.h"
+#include "Misc/Optional.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
@@ -50,6 +52,42 @@ class UUserDefinedStruct;
 class UUserDefinedStruct;
 struct FBlueprintDebugger;
 struct Rect;
+
+namespace UE::BlueprintEditor
+{
+
+/**
+ * Describes a Blueprint category that should always be visible, even when it contains no entries.
+ * Registered programmatically via FBlueprintEditorModule.
+ */
+struct FAdditionalCategory
+{
+	/** Display name of the category. */
+	FText Category;
+
+	/**
+	 * Only apply this category for blueprints whose ParentClass is a child of one of these classes.
+	 * If empty, applies to all blueprints.
+	 */
+	TArray<FSoftClassPath> ClassFilters;
+
+	struct FPlaceholder
+	{
+		/** Display text of the placeholder entry. */
+		FText MenuDescription;
+
+		/** Tooltip of the placeholder entry. */
+		FText Tooltip;
+
+		/** Section of the placeholder entry. */
+		NodeSectionID::Type SectionID = NodeSectionID::NONE;
+	};
+
+	/** Show placeholder row when the category is empty. */
+	TArray<FPlaceholder> Placeholders;
+};
+
+} // namespace UE::BlueprintEditor
 
 /** Delegate used to customize variable display */
 DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<IDetailCustomization>, FOnGetVariableCustomizationInstance, TSharedPtr<IBlueprintEditor> /*BlueprintEditor*/);
@@ -140,10 +178,6 @@ public:
 	/** Return the class viewer filter associated with the current set of imported namespaces within this editor context. Default is NULL (no filter). */
 	virtual TSharedPtr<class IClassViewerFilter> GetImportedClassViewerFilter() const { return nullptr; }
 
-	/** Return the pin type selector filter associated with the current set of imported namespaces within this editor context. Default is NULL (no filter). */
-	UE_DEPRECATED(5.1, "Please use GetPinTypeSelectorFilters")
-	virtual TSharedPtr<class IPinTypeSelectorFilter> GetImportedPinTypeSelectorFilter() const { return nullptr; }
-
 	/** Get all the the pin type selector filters within this editor context. */
 	virtual void GetPinTypeSelectorFilters(TArray<TSharedPtr<class IPinTypeSelectorFilter>>& OutFilters) const {}
 	
@@ -152,11 +186,6 @@ public:
 
 	/** Return whether the given object (referenced by path) falls outside the scope of the current set of imported namespaces within this editor context. Default is FALSE (imported). */
 	virtual bool IsNonImportedObject(const FSoftObjectPath& InObject) const { return false; }
-
-	UE_DEPRECATED(5.0, "GetSelectedSCSEditorTreeNodes has been deprecated. Use GetSelectedSubobjectEditorTreeNodes instead.")
-	virtual TArray<TSharedPtr<class FSCSEditorTreeNode> >  GetSelectedSCSEditorTreeNodes() const = 0;
-	UE_DEPRECATED(5.0, "FindAndSelectSCSEditorTreeNode has been deprecated. Use FindAndSelectSubobjectEditorTreeNode instead.")
-	virtual TSharedPtr<class FSCSEditorTreeNode> FindAndSelectSCSEditorTreeNode(const class UActorComponent* InComponent, bool IsCntrlDown) = 0;
 };
 
 DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<class ISCSEditorCustomization>, FSCSEditorCustomizationBuilder, TSharedRef< IBlueprintEditor > /* InBlueprintEditor */);
@@ -261,13 +290,6 @@ public:
 	 */
 	virtual FDelegateHandle RegisterVariableCustomization(FFieldClass* InFieldClass, FOnGetVariableCustomizationInstance InOnGetVariableCustomization);
 
-	/** 
-	 * Unregister a previously registered customization for BP variables
-	 * @param	InStruct				The type to create the customization for
-	 */
-	UE_DEPRECATED(5.1, "UnregisterVariableCustomization without a delegate handle is deprecated.")
-	virtual void UnregisterVariableCustomization(FFieldClass* InFieldClass);
-
 	/**
 	 * Unregister a previously registered customization for BP variables
 	 * @param	InStruct				The type to create the customization for
@@ -281,13 +303,6 @@ public:
 	 * @param	InOnGetLocalVariableCustomization	The delegate used to create customization instances
 	 */
 	virtual FDelegateHandle RegisterLocalVariableCustomization(FFieldClass* InFieldClass, FOnGetLocalVariableCustomizationInstance InOnGetLocalVariableCustomization);
-
-	/** 
-	* Unregister a previously registered customization for BP local variables
-	* @param	InFieldClass				The type to create the customization for
-	 */
-	UE_DEPRECATED(5.1, "UnregisterLocalVariableCustomization without a delegate handle is deprecated.")
-	virtual void UnregisterLocalVariableCustomization(FFieldClass* InFieldClass);
 
 	/** 
 	 * Unregister a previously registered customization for BP local variables
@@ -359,6 +374,44 @@ public:
 	/** Returns a reference to the Blueprint Debugger state object */
 	const TUniquePtr<FBlueprintDebugger>& GetBlueprintDebugger() const { return BlueprintDebugger; }
 
+	/** Opaque handle returned by RegisterAdditionalBlueprintCategory. Pass to Unregister to remove. */
+	struct FAdditionalCategoryHandle
+	{
+		FAdditionalCategoryHandle() = default;
+
+		bool IsValid() const
+		{
+			return Value != InvalidValue;
+		}
+
+		bool operator==(const FAdditionalCategoryHandle& Other) const
+		{
+			return Other.Value == Value;
+		}
+
+	private:
+		friend class FBlueprintEditorModule;
+
+		static constexpr uint32 InvalidValue = MAX_uint32;
+		explicit FAdditionalCategoryHandle(uint32 InValue)
+			: Value(InValue)
+		{}
+
+		uint32 Value = InvalidValue;
+	};
+
+	/** Register an additional category. Returns a handle for unregistration. */
+	UE_API FAdditionalCategoryHandle RegisterAdditionalBlueprintCategory(UE::BlueprintEditor::FAdditionalCategory InCategory);
+
+	/** Unregister a previously registered category by handle. */
+	UE_API void UnregisterAdditionalBlueprintCategory(FAdditionalCategoryHandle Handle);
+
+	/** Returns all additional categories. */
+	UE_API TArray<UE::BlueprintEditor::FAdditionalCategory> GetAdditionalBlueprintCategories() const;
+
+	/** Returns the additional categories for the Blueprint. */
+	UE_API TArray<UE::BlueprintEditor::FAdditionalCategory> GetAdditionalBlueprintCategories(TNotNull<const UBlueprint*> Blueprint) const;
+
 private:
 	/** Loads from ini a list of all events that should be auto created for Blueprints of a specific class */
 	void PrepareAutoGeneratedDefaultEvents();
@@ -417,6 +470,10 @@ private:
 
 	/** Blueprint debugger state - refactor into SBlueprintDebugger if needed */
 	TUniquePtr<FBlueprintDebugger> BlueprintDebugger;
+
+	/** Programmatically registered additional Blueprint categories. */
+	TArray<TTuple<FAdditionalCategoryHandle, UE::BlueprintEditor::FAdditionalCategory>> RegisteredAdditionalCategories;
+	uint32 NextAdditionalCategoryHandle = 0;
 };
 
 #undef UE_API

@@ -101,14 +101,14 @@ int32 SMutableExpanderArrow::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 
 FLinearColor SMutableExpanderArrow::GetLevelColor(const int32 Level) const
 {
-	constexpr float Alpha = 0.6;
+	constexpr float Alpha = 0.6f;
 	constexpr int32 ArraySize = 4;
 	constexpr FLinearColor AvailableColors[ArraySize] =
 	{
-		FLinearColor(0.40784313725490196,0.5098039215686274,0.08627450980392157,Alpha),
-		FLinearColor(0.6549019607843137,0.3176470588235294,0.0784313725490196,Alpha),
-		FLinearColor(0.6666666666666666,0.10196078431372549,0.3803921568627451,Alpha),
-		FLinearColor(0.2,0.25098039215686274,0.6392156862745098, Alpha)
+		FLinearColor(0.40784313725490196f,0.5098039215686274f,0.08627450980392157f,Alpha),
+		FLinearColor(0.6549019607843137f,0.3176470588235294f,0.0784313725490196f,Alpha),
+		FLinearColor(0.6666666666666666f,0.10196078431372549f,0.3803921568627451f,Alpha),
+		FLinearColor(0.2f,0.25098039215686274f,0.6392156862745098f, Alpha)
 	};
 	
 	const int ColorIndex = Level % ArraySize;

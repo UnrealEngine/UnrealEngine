@@ -12,7 +12,7 @@ public:
 	virtual bool Open(const FString& InDirPath) = 0;
 	virtual bool Append(IMediaTextureSample* InDirPath) = 0;
 	virtual void Close() = 0;
-	virtual ~IImageSequenceWriter() {}
+	virtual ~IImageSequenceWriter() = default;
 
 	static TSharedPtr<IImageSequenceWriter, ESPMode::ThreadSafe> Create();
 };

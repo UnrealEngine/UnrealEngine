@@ -78,7 +78,7 @@ namespace UE::VCamCore
 void UInputVCamSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-	UE_LOG(LogVCamCore, Log, TEXT("Initializing UInputVCamSubsystem..."));
+	UE_LOGF(LogVCamCore, Log, "Initializing UInputVCamSubsystem...");
 	
 	PlayerInput = NewObject<UVCamPlayerInput>(this);
 	
@@ -107,7 +107,7 @@ void UInputVCamSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 void UInputVCamSubsystem::Deinitialize()
 {
 	Super::Deinitialize();
-	UE_LOG(LogVCamCore, Log, TEXT("De-initializing UInputVCamSubsystem..."));
+	UE_LOGF(LogVCamCore, Log, "De-initializing UInputVCamSubsystem...");
 
 	if (FSlateApplication::IsInitialized())
 	{
@@ -225,7 +225,7 @@ bool UInputVCamSubsystem::PopInputComponent(UInputComponent* InInputComponent)
 const FVCamInputDeviceConfig& UInputVCamSubsystem::GetInputSettings() const
 {
 	// Undefined behaviour returning from dereferenced nullptr, let's make sure to assert.
-	UE_CLOG(PlayerInput == nullptr, LogVCamCore, Fatal, TEXT("PlayerInput is designed to exist for the lifetime of UInputVCamSubsystem. Investigate!"));
+	UE_CLOGF(PlayerInput == nullptr, LogVCamCore, Fatal, "PlayerInput is designed to exist for the lifetime of UInputVCamSubsystem. Investigate!");
 	return PlayerInput->GetInputSettings();
 }
 

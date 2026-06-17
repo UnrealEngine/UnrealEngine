@@ -39,8 +39,13 @@ namespace Chaos
 		 */
 		CHAOSCLOTH_API void Initialize(const UChaosClothConfig* ClothConfig, const UChaosClothSharedSimConfig* ClothSharedConfig, bool bUseLegacyConfig = false);
 
-		/** Initialize config from an array of property collections (one per LOD). */
-		CHAOSCLOTH_API void Initialize(const TArray<TSharedPtr<const FManagedArrayCollection>>& InPropertyCollections);
+		/**
+		 * Initialize config from an array of property collections (one per LOD).
+		 * @param InPropertyCollections The cloth source property collections to initialize from.
+		 * @param bForceDirty Whether to force the initialization even if the source property collections haven't changed.
+		 * @param LODIndex The index of the LOD to replace, or INDEX_NONE to replace all LODs.
+		 */
+		CHAOSCLOTH_API void Initialize(const TArray<TSharedPtr<const FManagedArrayCollection>>& InPropertyCollections, bool bForceDirty = false, int32 LODIndex = INDEX_NONE);
 
 		/** Return a property collection facade for reading properties from this configuration. */
 		CHAOSCLOTH_API const Softs::FCollectionPropertyConstFacade& GetProperties(int32 LODIndex) const;

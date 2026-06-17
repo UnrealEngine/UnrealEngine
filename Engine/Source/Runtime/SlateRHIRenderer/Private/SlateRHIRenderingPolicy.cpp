@@ -30,12 +30,15 @@
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "Types/SlateConstants.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RenderGraphUtils.h"
 #include "SceneRenderTargetParameters.h"
 #include "SceneInterface.h"
 #include "Containers/StaticBitArray.h"
 #include "MeshPassProcessor.h"
 #include "PSOPrecacheValidation.h"
+#include "PSOPrecacheSettings.h"
+#include "PSOPrecacheComponent.h"
 #include "VT/VirtualTextureFeedbackResource.h"
 
 extern void UpdateNoiseTextureParameters(FViewUniformShaderParameters& ViewUniformShaderParameters);
@@ -50,12 +53,50 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("Num Vertices"), STAT_SlateVertexCount, STATGROU
 DECLARE_DWORD_COUNTER_STAT(TEXT("Clips (Scissor)"), STAT_SlateScissorClips, STATGROUP_Slate);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Clips (Stencil)"), STAT_SlateStencilClips, STATGROUP_Slate);
 
-static int32 GSlateMaterialPSOPrecache = 1;
-static FAutoConsoleVariableRef CVarGSlateMaterialPSOPrecache(
-	TEXT("r.PSOPrecache.SlateMaterials"), 
-	GSlateMaterialPSOPrecache, 
-	TEXT("Precache all possible required PSOs for loaded Slate Materials."),
+static TAutoConsoleVariable<int32> CVarSlateMaterialShaderMode(
+	TEXT("slate.MaterialShaderMode"),
+	0,
+	TEXT("Whether to compile fully specialized slate material shaders or use dynamic branches. Changing this variable affects which shaders are compiled during a cook and are available at runtime.")
+	TEXT(" 0: Fully static specialized shaders (best GPU performance, default)\n")
+	TEXT(" 1: Hybrid approach, with specialization for Default shader type and dynamic branch for the rest (balance between performance and shader count)\n")
+	TEXT(" 2: Only use dynamic branch version of the shaders (lowest shader count)\n"),
 	ECVF_ReadOnly);
+
+static TAutoConsoleVariable<int32> CVarSlateMobileMaterialShaderMode(
+	TEXT("slate.Mobile.MaterialShaderMode"),
+	-1,
+	TEXT("Mobile renderer specific override for slate.MaterialShaderMode.")
+	TEXT(" -1: No mobile override. Uses value from slate.MaterialShaderMode (default).\n")
+	TEXT(" [0-2]: See mode descriptions from slate.MaterialShaderMode.\n"),
+	ECVF_ReadOnly);
+
+static int32 GetSlateMaterialShaderMode(EShaderPlatform ShaderPlatform)
+{
+	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("slate.MaterialShaderMode"));
+	const int32 Mode = PerPlatformCVar.Get(ShaderPlatform);
+	static FShaderPlatformCachedIniValue<int32> MobilePerPlatformCVar(TEXT("slate.Mobile.MaterialShaderMode"));
+	const int32 MobileMode = MobilePerPlatformCVar.Get(ShaderPlatform);
+
+	const bool bIsMobile = IsMobilePlatform(ShaderPlatform);
+	return bIsMobile && MobileMode >= 0 ? MobileMode : Mode;
+}
+
+bool IsValidSlateMaterialShaderType(ESlateShader ShaderType, EShaderPlatform ShaderPlatform)
+{
+	const int32 SlateMaterialShaderMode = GetSlateMaterialShaderMode(ShaderPlatform);
+	switch (ESlateMaterialShaderMode(SlateMaterialShaderMode))
+	{
+	case ESlateMaterialShaderMode::Static:
+		return ShaderType != ESlateShader::Dynamic;
+	case ESlateMaterialShaderMode::Hybrid:
+		return  ShaderType == ESlateShader::Default
+			 || ShaderType == ESlateShader::Dynamic;
+	case ESlateMaterialShaderMode::Dynamic:
+		return ShaderType == ESlateShader::Dynamic;
+	default:
+		return true;
+	}
+}
 
 static const TCHAR* SlateGlobalPSOCollectorName = TEXT("SlateGlobalPSOCollector");
 static const TCHAR* SlateMaterialPSOCollectorName = TEXT("SlateMaterialPSOCollector");
@@ -429,33 +470,54 @@ TShaderRef<FSlateElementPS> GetTexturePixelShader(FGlobalShaderMap* ShaderMap, E
 	return PixelShader;
 }
 
-bool ChooseMaterialShaderTypes(ESlateShader ShaderType, bool bUseInstancing, FMaterialShaderTypes& OutShaderTypes)
+bool ChooseMaterialShaderTypes(ESlateShader ShaderType, EShaderPlatform ShaderPlatform, bool bUseInstancing, FMaterialShaderTypes& OutShaderTypes)
 {
-	switch (ShaderType)
+	const int32 SlateMaterialShaderMode = GetSlateMaterialShaderMode(ShaderPlatform);
+	switch (ESlateMaterialShaderMode(SlateMaterialShaderMode))
 	{
-	case ESlateShader::Default:
-		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::Default>>();
+	case ESlateMaterialShaderMode::Static:
+		switch (ShaderType)
+		{
+		case ESlateShader::Default:
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::Default>>();
+			break;
+		case ESlateShader::Border:
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::Border>>();
+			break;
+		case ESlateShader::GrayscaleFont:
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::GrayscaleFont>>();
+			break;
+		case ESlateShader::ColorFont:
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::ColorFont>>();
+			break;
+		case ESlateShader::Custom:
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::Custom>>();
+			break;
+		case ESlateShader::RoundedBox:
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::RoundedBox>>();
+			break;
+		case ESlateShader::SdfFont:
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::SdfFont>>();
+			break;
+		case ESlateShader::MsdfFont:
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::MsdfFont>>();
+			break;
+		default:
+			return false;
+		}
 		break;
-	case ESlateShader::Border:
-		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::Border>>();
+	case ESlateMaterialShaderMode::Hybrid:
+		if (ShaderType == ESlateShader::Default)
+		{
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::Default>>();
+		}
+		else
+		{
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::Dynamic>>();
+		}
 		break;
-	case ESlateShader::GrayscaleFont:
-		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::GrayscaleFont>>();
-		break;
-	case ESlateShader::ColorFont:
-		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::ColorFont>>();
-		break;
-	case ESlateShader::Custom:
-		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::Custom>>();
-		break;
-	case ESlateShader::RoundedBox:
-		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::RoundedBox>>();
-		break;
-	case ESlateShader::SdfFont:
-		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::SdfFont>>();
-		break;
-	case ESlateShader::MsdfFont:
-		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::MsdfFont>>();
+	case ESlateMaterialShaderMode::Dynamic:
+		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::Dynamic>>();
 		break;
 	default:
 		return false;
@@ -490,7 +552,7 @@ FRHIBlendState* GetMaterialBlendState(FSlateShaderResource* TextureMaskResource,
 	if (TextureMaskResource && IsOpaqueOrMaskedBlendMode(*Material))
 	{
 		// Font materials require some form of translucent blending
-		return TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_InverseDestAlpha, BF_One>::GetRHI();
+		return TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
 	}
 	else
 	{
@@ -502,7 +564,7 @@ FRHIBlendState* GetMaterialBlendState(FSlateShaderResource* TextureMaskResource,
 		case BLEND_Masked:
 			return TStaticBlendState<>::GetRHI();
 		case BLEND_Translucent:
-			return TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_InverseDestAlpha, BF_One>::GetRHI();
+			return TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
 		case BLEND_Additive:
 			// Add to the existing scene color
 			return TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
@@ -1077,6 +1139,7 @@ FSlateRenderBatchOp* CreateSlateRenderBatchOp(
 
 		const FSlateSceneView* SceneView = Inputs.SceneViewAllocator->BeginAllocateSceneView(GraphBuilder, RenderBatch->SceneIndex);
 		const ERHIFeatureLevel::Type SceneFeatureLevel = SceneView->FeatureLevel;
+		const EShaderPlatform SceneShaderPlatform = GetFeatureLevelShaderPlatform(SceneFeatureLevel);
 		const FSceneInterface* Scene = SceneView->Scene;
 		const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer = Inputs.SceneViewAllocator->GetViewUniformBuffer(SceneView);
 
@@ -1084,7 +1147,7 @@ FSlateRenderBatchOp* CreateSlateRenderBatchOp(
 		TShaderRef<FSlateMaterialShaderPS> PixelShader;
 
 		FMaterialShaderTypes ShaderTypesToGet;
-		if (!ChooseMaterialShaderTypes(ShaderType, bUseInstancing, ShaderTypesToGet))
+		if (!ChooseMaterialShaderTypes(ShaderType, SceneShaderPlatform, bUseInstancing, ShaderTypesToGet))
 		{
 			checkf(false, TEXT("Unsupported Slate shader type for use with materials"));
 			return nullptr;
@@ -1123,13 +1186,17 @@ FSlateRenderBatchOp* CreateSlateRenderBatchOp(
 		PixelBindings = FSlateDrawShaderBindings::Create(GraphBuilder, PixelShader);
 		PixelShader->SetMaterialShaderParameters(*PixelBindings, Scene, ViewUniformBuffer, MaterialRenderProxy, EffectiveMaterial, ShaderParams);
 		PixelShader->SetDisplayGammaAndContrast(*PixelBindings, FinalGamma, FinalContrast);
-		PixelShader->SetDrawFlags(*PixelBindings, bDrawDisabled);
+		PixelShader->SetDrawFlags(*PixelBindings, ShaderType, bDrawDisabled);
 
 		auto* MaskResource = static_cast<TSlateTexture<FTextureRHIRef>*>(MaterialShaderResource->GetTextureMaskResource());
 
 		if (MaskResource)
 		{
 			PixelShader->SetAdditionalTexture(*PixelBindings, MaskResource->GetTypedResource(), TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+		}
+		else
+		{
+			PixelShader->SetAdditionalTexture(*PixelBindings, GBlackTexture->TextureRHI, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
 		}
 
 		BlendState = GetMaterialBlendState(MaskResource, EffectiveMaterial);
@@ -1317,17 +1384,41 @@ void DrawSlateRenderBatch(
 	check(RenderBatch.NumIndices > 0);
 	const uint32 PrimitiveCount = RenderBatch.DrawPrimitiveType == ESlateDrawPrimitive::LineList ? RenderBatch.NumIndices / 2 : RenderBatch.NumIndices / 3;
 
+	State.GraphicsPSOInit.StatePrecachePSOHash = 0;
 	if (RenderBatchOp.ShaderResourceType == ESlateShaderResource::Material)
 	{
 		SLATE_DRAW_EVENTF(RHICmdList, MaterialBatch, TEXT("Slate Material: %s"), *RenderBatchOp.MaterialName);
 
 		State.GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = RenderBatchOp.InstanceBuffer ? GSlateInstancedVertexDeclaration.VertexDeclarationRHI : GSlateVertexDeclaration.VertexDeclarationRHI;
-		State.GraphicsPSOInit.BoundShaderState.VertexShaderRHI = RenderBatchOp.VertexBindings->Shader.GetVertexShader();
-		State.GraphicsPSOInit.BoundShaderState.PixelShaderRHI  = RenderBatchOp.PixelBindings->Shader.GetPixelShader();
+		const bool bIsRequired = false; //TODO FORT-1096704: Setting bIsRequired to false is necessary to avoid triggering a fatal log in FShaderMapResource_SharedCode::CreateRHIShaderOrCrash, until the bug is fixed properly.
+		State.GraphicsPSOInit.BoundShaderState.VertexShaderRHI = RenderBatchOp.VertexBindings->Shader.GetVertexShader(bIsRequired);
+		State.GraphicsPSOInit.BoundShaderState.PixelShaderRHI  = RenderBatchOp.PixelBindings->Shader.GetPixelShader(bIsRequired);
 		State.GraphicsPSOInit.PrimitiveType = GetRHIPrimitiveType(RenderBatch.DrawPrimitiveType);
 		
+		if (!State.GraphicsPSOInit.BoundShaderState.VertexShaderRHI || !State.GraphicsPSOInit.BoundShaderState.PixelShaderRHI)
+		{
+			static bool bLoggedOnce = false;
+			UE_CLOGF(!bLoggedOnce, LogSlate, Error, "Unable to create shaders to render a Slate material");
+			bLoggedOnce = true;
+			return;
+		}
+
+		if (UPSOPrecacheSettingsManager::GetSettings().bSkipSlateMaterialDrawOnPSOTooLate && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+		{
+			// Early out draw when slate material PSO is still compiling for Precache
+			State.GraphicsPSOInit.StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(State.GraphicsPSOInit);
+			FGraphEventRef CompletionEvent;
+			FPSOPrecacheRequestID PSOPrecacheRequestID;
+			EPSOPrecacheResult PSOPrecacheResult = PipelineStateCache::CheckPipelineStateInCache(State.GraphicsPSOInit, CompletionEvent, PSOPrecacheRequestID);
+			if (PSOPrecacheResult == EPSOPrecacheResult::Active)
+			{
+				PipelineStateCache::BoostPrecachePriority(EPSOPrecachePriority::Highest, PSOPrecacheRequestID);
+				return;
+			}
+		}
+
 #if PSO_PRECACHING_VALIDATE
-		if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+		if (PSOCollectorStats::IsFullPrecachingValidationEnabled() && UPSOPrecacheSettingsManager::GetSettings().bSlateMaterials)
 		{
 			static const int32 MaterialPSOCollectorIndex = FPSOCollectorCreateManager::GetIndex(GetFeatureLevelShadingPath(GMaxRHIFeatureLevel), SlateMaterialPSOCollectorName);
 			// Material Render Proxy is not cached in the state, but could be done for better debugging if needed
@@ -1377,7 +1468,7 @@ void DrawSlateRenderBatch(
 		State.GraphicsPSOInit.PrimitiveType = GetRHIPrimitiveType(RenderBatch.DrawPrimitiveType);
 
 #if PSO_PRECACHING_VALIDATE
-		if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+		if (PSOCollectorStats::IsFullPrecachingValidationEnabled() && UPSOPrecacheSettingsManager::GetSettings().GlobalShaderMode > 0)
 		{			
 			static const int32 GlobalPSOCollectorIndex = FGlobalPSOCollectorManager::GetIndex(SlateGlobalPSOCollectorName);
 			PSOCollectorStats::CheckGlobalGraphicsPipelineStateInCache(State.GraphicsPSOInit, GlobalPSOCollectorIndex);
@@ -1406,7 +1497,8 @@ void AddSlateDrawElementsPass(
 	const FSlateRHIRenderingPolicy& RenderingPolicy,
 	const FSlateDrawElementsPassInputs& Inputs,
 	TConstArrayView<FSlateRenderBatch> RenderBatches,
-	int32 FirstBatchIndex)
+	int32 FirstBatchIndex,
+    TInterval<int32> LayerRange)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(AddSlateDrawElements);
 	
@@ -1529,12 +1621,10 @@ void AddSlateDrawElementsPass(
 			DrawState.GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 
 			const FSlateRenderBatchOp* RenderBatchOp = RenderBatchHeadOp;
-			const FSlateRenderBatchOp* LastRenderBatchOp = nullptr;
-
+			
 			for (; RenderBatchOp != nullptr; RenderBatchOp = RenderBatchOp->Next)
 			{
 				DrawSlateRenderBatch(RHICmdList, DrawState, *Inputs, *RenderBatchOp);
-				LastRenderBatchOp = RenderBatchOp;
 			}
 		});
 
@@ -1548,8 +1638,14 @@ void AddSlateDrawElementsPass(
 	while (NextRenderBatchIndex != INDEX_NONE)
 	{
 		const FSlateRenderBatch& NextRenderBatch = RenderBatches[NextRenderBatchIndex];
-
+		int32 NextRenderBatchLayer = NextRenderBatch.GetLayer();
+		
 		NextRenderBatchIndex = NextRenderBatch.NextBatchIndex;
+		
+		if(NextRenderBatchLayer < LayerRange.Min || (NextRenderBatchLayer >= LayerRange.Max && LayerRange.Max != std::numeric_limits<int32_t>::max()))
+		{
+			continue;
+		}
 
 		FSlateRenderBatchParameters* NextPassParameters  = LastPassParameters;
 		const FSlateClippingState*   NextClippingState   = NextRenderBatch.ClippingState;
@@ -1648,6 +1744,7 @@ void AddSlateDrawElementsPass(
 			BlurInputs.Strength = ShaderParams.PixelParams2.Y;
 			BlurInputs.DownsampleAmount = ShaderParams.PixelParams2.Z;
 			BlurInputs.CornerRadius = ShaderParams.PixelParams3;
+			BlurInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
 
 			AddSlatePostProcessBlurPass(GraphBuilder, BlurInputs);
 			break;
@@ -1708,14 +1805,41 @@ void AddSlateDrawElementsPass(
 	INC_DWORD_STAT_BY(STAT_SlateStencilClips, ClippingCreateContext.NumStencils);
 }
 
-static TArray<ESlateShader> SlateShaderTypesToPrecache =
+TConstArrayView<ESlateShader> GetSlateShaderTypesToPrecache(EShaderPlatform ShaderPlatform)
 {
-	ESlateShader::Default,
-	ESlateShader::Border,
-	ESlateShader::GrayscaleFont,
-	ESlateShader::Custom,
-	ESlateShader::RoundedBox
-};
+	static const ESlateShader StaticShaderTypes[] =
+	{
+		ESlateShader::Default,
+		ESlateShader::Border,
+		ESlateShader::GrayscaleFont,
+		ESlateShader::Custom,
+		ESlateShader::RoundedBox
+	};
+
+	static const ESlateShader HybridShaderTypes[] =
+	{
+		ESlateShader::Default,
+		ESlateShader::Dynamic
+	};
+
+	static const ESlateShader DynamicShaderTypes[] =
+	{
+		ESlateShader::Dynamic
+	};
+
+	const int32 SlateMaterialShaderMode = GetSlateMaterialShaderMode(ShaderPlatform);
+	switch (ESlateMaterialShaderMode(SlateMaterialShaderMode))
+	{
+	case ESlateMaterialShaderMode::Static:
+		return TConstArrayView<ESlateShader>(StaticShaderTypes);
+	case ESlateMaterialShaderMode::Hybrid:
+		return TConstArrayView<ESlateShader>(HybridShaderTypes);
+	case ESlateMaterialShaderMode::Dynamic:
+		return TConstArrayView<ESlateShader>(DynamicShaderTypes);
+	default:
+		return TConstArrayView<ESlateShader>();
+	}
+}
 
 static EPixelFormat GetDefaultBackBufferPixelFormat()
 {
@@ -1731,38 +1855,48 @@ void AddSlatePSOInitializer(
 	FRHIPixelShader* PixelShaderRHI,
 	const FSceneTexturesConfig& SceneTexturesConfig, 
 	int32 PSOCollectorIndex, 
+	const FMaterial* Material,
 	TArray<FPSOPrecacheData>& PSOInitializers)
 {
 	check(VertexShaderRHI && PixelShaderRHI);
 
-	FGraphicsPipelineStateInitializer GraphicsPSOInit;	
+	auto AddPSOInitializer = [&](EPixelFormat RenderTargetFormat)
+	{
+		FGraphicsPipelineStateInitializer GraphicsPSOInit;	
 
-	GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-	GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid>::GetRHI();
-	GraphicsPSOInit.BlendState = BlendState;
+		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+		GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid>::GetRHI();
+		GraphicsPSOInit.BlendState = BlendState;
 
-	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = bInstanced ? GSlateInstancedVertexDeclaration.VertexDeclarationRHI : GSlateVertexDeclaration.VertexDeclarationRHI;
-	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShaderRHI;
-	GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShaderRHI;
-	GraphicsPSOInit.PrimitiveType = GetRHIPrimitiveType(DrawPrimitiveType);
+		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = bInstanced ? GSlateInstancedVertexDeclaration.VertexDeclarationRHI : GSlateVertexDeclaration.VertexDeclarationRHI;
+		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShaderRHI;
+		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShaderRHI;
+		GraphicsPSOInit.PrimitiveType = GetRHIPrimitiveType(DrawPrimitiveType);
 
-	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
-	AddRenderTargetInfo(GetDefaultBackBufferPixelFormat(), ETextureCreateFlags::RenderTargetable, RenderTargetsInfo);
-	RenderTargetsInfo.NumSamples = 1;
+		FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
+		AddRenderTargetInfo(RenderTargetFormat, ETextureCreateFlags::RenderTargetable, RenderTargetsInfo);
+		RenderTargetsInfo.NumSamples = 1;
 
-	GraphicsPSOInit.StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(GraphicsPSOInit);		
-	ApplyTargetsInfo(GraphicsPSOInit, RenderTargetsInfo);
+		GraphicsPSOInit.StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(GraphicsPSOInit);		
+		ApplyTargetsInfo(GraphicsPSOInit, RenderTargetsInfo);
 
-	FPSOPrecacheData PSOPrecacheData;
-	PSOPrecacheData.bRequired = true;
-	PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
-	PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
-#if PSO_PRECACHING_VALIDATE
-	PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
-	PSOPrecacheData.VertexFactoryType = nullptr;
-#endif // PSO_PRECACHING_VALIDATE
+		FPSOPrecacheData PSOPrecacheData;
+		PSOPrecacheData.bRequired = true;
+		PSOPrecacheData.Priority = EPSOPrecachePriority::High;
+		PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
+		PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
+		PSOPrecacheData.InMemoryMode = UPSOPrecacheSettingsManager::GetSettings().bKeepSlatePSOsInMemoryForActiveMaterials ? EPSOPrecacheInMemoryMode::Cached : EPSOPrecacheInMemoryMode::Uncached;
+		#if PSO_PRECACHING_VALIDATE
+		PSOPrecacheData.ResourceName = Material ? Material->GetAssetName() : FString(TEXT(""));
+		PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
+		PSOPrecacheData.VertexFactoryType = nullptr;
+		#endif // PSO_PRECACHING_VALIDATE
 
-	PSOInitializers.Add(MoveTemp(PSOPrecacheData));
+		PSOInitializers.Add(MoveTemp(PSOPrecacheData));
+	};
+
+	AddPSOInitializer(GetDefaultBackBufferPixelFormat());
+	AddPSOInitializer(PF_B8G8R8A8); //< For render to texture
 }
 
 void SlateGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesConfig, int32 GlobalPSOCollectorIndex, TArray<FPSOPrecacheData>& PSOInitializers)
@@ -1774,12 +1908,12 @@ void SlateGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesConfig, in
 
 	// Collect all possible permutations of the FSlateElementPS (out of 5K possible permutations only 10 unique Pixel shaders are found)	
 	TSet<FRHIPixelShader*> SlateElementPixelShaders;
-	for (int32 ShaderTypeIndex = 0; ShaderTypeIndex <= (int32)ESlateShader::MsdfFont; ++ShaderTypeIndex)
+	for (int32 ShaderTypeIndex = 0; ShaderTypeIndex <= (int32)ESlateShader::Dynamic; ++ShaderTypeIndex)
 	{
 		ESlateShader ShaderType = (ESlateShader) ShaderTypeIndex;
 		for (int32 DrawEffectsIndex = 0; DrawEffectsIndex <= (int32)ESlateDrawEffect::ReverseGamma; ++DrawEffectsIndex)
 		{
-			ESlateDrawEffect DrawEffects = (ESlateDrawEffect) ShaderTypeIndex;
+			ESlateDrawEffect DrawEffects = (ESlateDrawEffect) DrawEffectsIndex;
 			for (int32 UseTextureGreyScaleIndex = 0; UseTextureGreyScaleIndex < 2; ++UseTextureGreyScaleIndex)
 			{
 				bool bUseTextureGrayscale = UseTextureGreyScaleIndex > 0;
@@ -1811,7 +1945,8 @@ void SlateGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesConfig, in
 		for (FBlendStateRHIRef& BlendState : SlateElementBlendStates)
 		{
 			bool bInstanced = false;
-			AddSlatePSOInitializer(BlendState, bInstanced, ESlateDrawPrimitive::TriangleList, RHIVertexShader, SlateElementPixelShader, SceneTexturesConfig, GlobalPSOCollectorIndex, PSOInitializers);
+			AddSlatePSOInitializer(BlendState, bInstanced, ESlateDrawPrimitive::TriangleList, RHIVertexShader, SlateElementPixelShader, SceneTexturesConfig, GlobalPSOCollectorIndex, nullptr, PSOInitializers);
+			AddSlatePSOInitializer(BlendState, bInstanced, ESlateDrawPrimitive::LineList, RHIVertexShader, SlateElementPixelShader, SceneTexturesConfig, GlobalPSOCollectorIndex, nullptr, PSOInitializers);
 		}
 	}
 }
@@ -1820,9 +1955,12 @@ FRegisterGlobalPSOCollectorFunction RegisterSlateGlobalPSOCollector(&SlateGlobal
 
 class FSlateMaterialPSOCollector : public IPSOCollector
 {
+	ERHIFeatureLevel::Type FeatureLevel;
+
 public:
 	FSlateMaterialPSOCollector(ERHIFeatureLevel::Type InFeatureLevel) : 
-		IPSOCollector(FPSOCollectorCreateManager::GetIndex(GetFeatureLevelShadingPath(InFeatureLevel), SlateMaterialPSOCollectorName))
+		IPSOCollector(FPSOCollectorCreateManager::GetIndex(GetFeatureLevelShadingPath(InFeatureLevel), SlateMaterialPSOCollectorName)),
+		FeatureLevel(InFeatureLevel)
 	{
 	}
 
@@ -1843,13 +1981,15 @@ void FSlateMaterialPSOCollector::CollectPSOInitializers(
 	TArray<FPSOPrecacheData>& PSOInitializers
 )
 {
-	if (!Material.IsUIMaterial() || GSlateMaterialPSOPrecache == 0)
+	if (!Material.IsUIMaterial() || !UPSOPrecacheSettingsManager::GetSettings().bSlateMaterials)
 	{
 		return;
 	}
 
-	bool bRequired = false;	
-	for (ESlateShader ShaderType : SlateShaderTypesToPrecache)
+	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
+
+	const bool bRequired = false;
+	for (ESlateShader ShaderType : GetSlateShaderTypesToPrecache(ShaderPlatform))
 	{
 		int32 UseInstancingCount = ShaderType == ESlateShader::Custom ? 2 : 1;
 		for (int32 UseInstancingIndex = 0; UseInstancingIndex < UseInstancingCount; ++UseInstancingIndex)
@@ -1857,7 +1997,7 @@ void FSlateMaterialPSOCollector::CollectPSOInitializers(
 			bool bUseInstancing = UseInstancingIndex > 0;
 
 			FMaterialShaderTypes ShaderTypesToGet;
-			if (!ChooseMaterialShaderTypes(ShaderType, bUseInstancing, ShaderTypesToGet))
+			if (!ChooseMaterialShaderTypes(ShaderType, ShaderPlatform, bUseInstancing, ShaderTypesToGet))
 			{
 				continue;
 			}
@@ -1870,8 +2010,8 @@ void FSlateMaterialPSOCollector::CollectPSOInitializers(
 			
 			TShaderRef<FSlateMaterialShaderVS> VertexShader;
 			TShaderRef<FSlateMaterialShaderPS> PixelShader;
-			Shaders.TryGetVertexShader(VertexShader); 
-			Shaders.TryGetPixelShader(PixelShader);						
+			Shaders.TryGetVertexShader(VertexShader);
+			Shaders.TryGetPixelShader(PixelShader);
 			if (!VertexShader.IsValid() || !PixelShader.IsValid())
 			{
 				continue;
@@ -1889,7 +2029,7 @@ void FSlateMaterialPSOCollector::CollectPSOInitializers(
 			FRHIBlendState* BlendState = GetMaterialBlendState(MaskResource, &Material);
 
 			// Only precache TriangleList
-			AddSlatePSOInitializer(BlendState, bUseInstancing, ESlateDrawPrimitive::TriangleList, RHIVertexShader, RHIPixelShader, SceneTexturesConfig, PSOCollectorIndex, PSOInitializers);
+			AddSlatePSOInitializer(BlendState, bUseInstancing, ESlateDrawPrimitive::TriangleList, RHIVertexShader, RHIPixelShader, SceneTexturesConfig, PSOCollectorIndex, &Material, PSOInitializers);
 		}
 	}
 }

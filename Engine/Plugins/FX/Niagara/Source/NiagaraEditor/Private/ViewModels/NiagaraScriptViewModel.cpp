@@ -120,7 +120,7 @@ FNiagaraScriptViewModel::~FNiagaraScriptViewModel()
 	{
 		UnregisterViewModelWithMap(RegisteredHandle);
 	}
-	//UE_LOG(LogNiagaraEditor, Warning, TEXT("Deleting script view model %p"), this);
+	//UE_LOGF(LogNiagaraEditor, Warning, "Deleting script view model %p", this);
 
 }
 

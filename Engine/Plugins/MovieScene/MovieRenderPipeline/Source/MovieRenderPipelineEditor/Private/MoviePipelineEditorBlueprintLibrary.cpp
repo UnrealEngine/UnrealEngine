@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MoviePipelineEditorBlueprintLibrary.h"
+
+#include "ContentBrowserModule.h"
 #include "UObject/Package.h"
 #include "Misc/PackageName.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "FileHelpers.h"
+#include "IContentBrowserSingleton.h"
 #include "ObjectTools.h"
 #include "PackageTools.h"
 #include "LevelSequence.h"
@@ -17,12 +20,19 @@
 #include "Misc/FileHelper.h"
 #include "Settings/EditorLoadingSavingSettings.h"
 #include "Editor.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
+#include "Graph/MovieRenderGraphEditorSettings.h"
+#include "ScopedTransaction.h"
 #include "SequencerUtilities.h"
 #include "MoviePipelineBlueprintLibrary.h"
 #include "MoviePipelineOutputSetting.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
+#include "Graph/MovieGraphConfig.h"
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
+#include "MoviePipelineBasicConfig.h"
+#include "Styling/AppStyle.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelineEditorBlueprintLibrary)
 
@@ -192,8 +202,85 @@ UMoviePipelineExecutorJob* UMoviePipelineEditorBlueprintLibrary::CreateJobFromSe
 	return NewJob;
 }
 
-void UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(UMoviePipelineExecutorJob* NewJob)
+void UMoviePipelineEditorBlueprintLibrary::ApplyDefaultConfigurationTypeToJob(UMoviePipelineExecutorJob* InJob)
 {
+	if (!InJob)
+	{
+		return;
+	}
+
+	const UMovieRenderGraphEditorSettings* EditorSettings = GetDefault<UMovieRenderGraphEditorSettings>();
+	switch (EditorSettings->DefaultConfigType)
+	{
+	case EMoviePipelineDefaultConfigType::Basic:
+		InJob->SetupBasicConfiguration();
+		break;
+	case EMoviePipelineDefaultConfigType::MovieRenderGraph:
+		AssignDefaultGraphPresetToJob(InJob, /*bCreateTransaction=*/false);
+		break;
+	case EMoviePipelineDefaultConfigType::LegacyPreset:
+	{
+		const UMovieRenderPipelineProjectSettings* ProjectSettings = GetDefault<UMovieRenderPipelineProjectSettings>();
+		if (ProjectSettings->LastPresetOrigin.IsValid())
+		{
+			InJob->SetPresetOrigin(ProjectSettings->LastPresetOrigin.Get());
+		}
+		EnsureJobHasDefaultSettings(InJob);
+		break;
+	}
+	default:
+		checkNoEntry();
+		break;
+	}
+}
+
+void UMoviePipelineEditorBlueprintLibrary::AssignDefaultGraphPresetToJob(UMoviePipelineExecutorJob* InJob, const bool bCreateTransaction)
+{
+	if (!InJob)
+	{
+		return;
+	}
+
+	TOptional<FScopedTransaction> Transaction;
+	if (bCreateTransaction)
+	{
+		Transaction.Emplace(LOCTEXT("SetJobGraphConfig_Transaction", "Set Graph Config on Job"));
+	}
+	InJob->Modify();
+
+	const UMovieRenderPipelineProjectSettings* ProjectSettings = GetDefault<UMovieRenderPipelineProjectSettings>();
+	const TSoftObjectPtr<UMovieGraphConfig> ProjectDefaultGraph = ProjectSettings->DefaultGraph;
+	if (const UMovieGraphConfig* DefaultGraph = ProjectDefaultGraph.LoadSynchronous())
+	{
+		InJob->SetGraphPreset(DefaultGraph);
+	}
+	else
+	{
+		FNotificationInfo Info(LOCTEXT("UpdateJobGraphConfig_InvalidGraphNotification", "Unable to Set Graph Config on Job"));
+		Info.SubText = LOCTEXT("UpdateJobGraphConfig_InvalidGraphNotificationSubtext", "The Graph Asset specified in Project Settings (Movie Render Pipeline > Default Graph) could not be loaded.");
+		Info.Image = FAppStyle::GetBrush(TEXT("Icons.Warning"));
+		Info.ExpireDuration = 5.0f;
+
+		FSlateNotificationManager::Get().AddNotification(Info);
+	}
+}
+
+void UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(UMoviePipelineExecutorJob* NewJob, bool bForce)
+{
+	if (!NewJob || !NewJob->GetConfiguration())
+	{
+		return;
+	}
+
+	// Skip if defaults have already been applied to this job, unless the caller is explicitly
+	// forcing a re-apply (typically after resetting the Configuration to a fresh empty state).
+	// This prevents settings the user has deliberately removed from being resurrected on
+	// subsequent Basic/Graph -> Preset switches.
+	if (!bForce && NewJob->HasInitializedLegacyDefaults())
+	{
+		return;
+	}
+
 	const UMovieRenderPipelineProjectSettings* ProjectSettings = GetDefault<UMovieRenderPipelineProjectSettings>();
 	for (FSoftClassPath SettingClassPath : ProjectSettings->DefaultClasses)
 	{
@@ -215,6 +302,8 @@ void UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(UMoviePip
 			NewJob->GetConfiguration()->FindOrAddSettingByClass(SettingClass);
 		}
 	}
+
+	NewJob->MarkLegacyPresetDefaultsAsInitialized();
 }
 
 bool UMoviePipelineEditorBlueprintLibrary::GetDisplayOutputPathFromJob(UMoviePipelineExecutorJob* InJob, FString& OutOutputPath)
@@ -247,6 +336,20 @@ bool UMoviePipelineEditorBlueprintLibrary::GetDisplayOutputPathFromJob(UMoviePip
 
 FString UMoviePipelineEditorBlueprintLibrary::ResolveOutputDirectoryFromJob(UMoviePipelineExecutorJob* InJob)
 {
+	FText DiscardedError;
+	return TryResolveOutputDirectoryFromJob(InJob, DiscardedError);
+}
+
+FString UMoviePipelineEditorBlueprintLibrary::TryResolveOutputDirectoryFromJob(UMoviePipelineExecutorJob* InJob, FText& OutError)
+{
+	OutError = FText::GetEmpty();
+
+	if (!InJob)
+	{
+		OutError = LOCTEXT("ResolveOutputDir_NullJob", "No job was provided.");
+		return FString();
+	}
+
 	UMovieGraphEvaluatedConfig* EvaluatedGraph = nullptr;
 	FString FormatString;
 	
@@ -256,15 +359,34 @@ FString UMoviePipelineEditorBlueprintLibrary::ResolveOutputDirectoryFromJob(UMov
 	// continuously from the UI, we can take a slower approach here and ensure that the fully correct path is fetched. This needs the evaluated graph.
 	if (InJob->IsUsingGraphConfiguration())
 	{
+		UMovieGraphConfig* GraphPreset = InJob->GetGraphPreset();
+		if (!GraphPreset)
+		{
+			OutError = LOCTEXT("ResolveOutputDir_MissingGraphPreset", "The job is set to use a Movie Render Graph but no graph asset is assigned.");
+			return FString();
+		}
+
 		FString OutTraversalError;
 		FMovieGraphTraversalContext TraversalContext;
 		TraversalContext.Job = InJob;
 
-		EvaluatedGraph = InJob->GetGraphPreset()->CreateFlattenedGraph(TraversalContext, OutTraversalError);
+		EvaluatedGraph = GraphPreset->CreateFlattenedGraph(TraversalContext, OutTraversalError);
+		if (!EvaluatedGraph)
+		{
+			// Traversal failed (e.g. an invalid connection in the graph, a node from an unloaded plugin exists, etc).
+			OutError = FText::Format(LOCTEXT("ResolveOutputDir_TraversalFailed", "Could not evaluate the Movie Render Graph for this job: {0}"),
+				FText::FromString(OutTraversalError));
+			return FString();
+		}
 
 		constexpr bool bIncludeCDOs = true;
 		constexpr bool bExactMatch = true;
 		UMovieGraphGlobalOutputSettingNode* OutputSettings = EvaluatedGraph->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs, bExactMatch);
+		if (!OutputSettings)
+		{
+			OutError = LOCTEXT("ResolveOutputDir_MissingOutputSettings", "Could not find the Global Output Settings node in the evaluated graph.");
+			return FString();
+		}
 		FormatString = OutputSettings->OutputDirectory.Path;
 	}
 	else
@@ -338,5 +460,81 @@ FString UMoviePipelineEditorBlueprintLibrary::ResolveOutputDirectoryFromJob(UMov
 	return OutResolvedPath;
 }
 
+bool UMoviePipelineEditorBlueprintLibrary::SaveBasicConfigAsGraphConfig(UMoviePipelineExecutorJob* InJob)
+{
+	if (!InJob || !InJob->IsUsingBasicConfiguration())
+	{
+		return false;
+	}
+
+	UMoviePipelineBasicConfig* BasicConfig = InJob->GetBasicConfig();
+	if (!BasicConfig)
+	{
+		return false;
+	}
+
+	UMovieGraphConfig* GeneratedGraph = UMoviePipelineBasicConfig::GenerateGraph(BasicConfig, GetTransientPackage());
+	if (!GeneratedGraph)
+	{
+		return false;
+	}
+
+	// Show Save As dialog for the user to choose asset path/name
+	FSaveAssetDialogConfig SaveDialogConfig;
+	SaveDialogConfig.DialogTitleOverride = LOCTEXT("SaveAsGraph_DialogTitle", "Save As Movie Render Graph Config");
+	SaveDialogConfig.DefaultPath = TEXT("/Game/");
+	SaveDialogConfig.DefaultAssetName = TEXT("NewMovieRenderGraphConfig");
+	SaveDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::AllowButWarn;
+
+	const FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	const FString SaveObjectPath = ContentBrowserModule.Get().CreateModalSaveAssetDialog(SaveDialogConfig);
+	if (SaveObjectPath.IsEmpty())
+	{
+		return false; // User canceled
+	}
+
+	// Create package, duplicate generated graph into it, save
+	const FString NewPackageName = FPackageName::ObjectPathToPackageName(SaveObjectPath);
+	const FString NewAssetName = FPaths::GetBaseFilename(NewPackageName);
+
+	UPackage* NewPackage = CreatePackage(*NewPackageName);
+	NewPackage->MarkAsFullyLoaded();
+
+	// The generated graph was built by programmatically modifying a duplicate of the default graph via
+	// UMovieGraphConfig APIs (InsertBefore, AddLabeledEdge, etc.). These APIs only update the runtime
+	// representation; the duplicated PipelineEdGraph still reflects the original default graph's connections.
+	// Clear it so the editor rebuilds a fresh editor graph from the authoritative runtime data when opened.
+	// See UMoviePipelineEdGraph::InitFromRuntimeGraph() for the stale GraphNode cleanup that complements this.
+	if (GeneratedGraph->PipelineEdGraph)
+	{
+		GeneratedGraph->PipelineEdGraph->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+		GeneratedGraph->PipelineEdGraph = nullptr;
+	}
+
+	UMovieGraphConfig* SavedGraph = Cast<UMovieGraphConfig>(
+		StaticDuplicateObject(GeneratedGraph, NewPackage, FName(*NewAssetName)));
+	if (!SavedGraph)
+	{
+		return false;
+	}
+	SavedGraph->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
+	SavedGraph->MarkPackageDirty();
+
+	TArray<UPackage*> PackagesToSave;
+	PackagesToSave.Add(NewPackage);
+	if (!UEditorLoadingAndSavingUtils::SavePackages(PackagesToSave, true))
+	{
+		return false;
+	}
+
+	FAssetRegistryModule::AssetCreated(SavedGraph);
+
+	// Switch the job to Graph mode using the saved asset
+	FScopedTransaction Transaction(LOCTEXT("SaveBasicAsGraph_Transaction", "Save Basic Config as Graph Config"));
+	InJob->Modify();
+	InJob->SetGraphPreset(SavedGraph);
+
+	return true;
+}
 
 #undef LOCTEXT_NAMESPACE // "MoviePipelineEditorBlueprintLibrary"

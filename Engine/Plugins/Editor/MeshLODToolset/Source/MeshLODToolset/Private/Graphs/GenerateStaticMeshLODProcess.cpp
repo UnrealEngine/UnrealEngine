@@ -129,6 +129,10 @@ namespace GenerateStaticMeshLODProcessHelpers
 			{
 				MaterialIndex = PolygonGroupID.GetValue();
 			}
+			if (!MaterialSet.IsValidIndex(MaterialIndex))
+			{
+				MaterialIndex = 0;
+			}
 			PolygonGroupToMaterialIndex.Add(PolygonGroupID, MaterialIndex);
 		}
 
@@ -207,7 +211,7 @@ bool UGenerateStaticMeshLODProcess::Initialize(UStaticMesh* StaticMeshIn, FProgr
 			{
 				FText WarningText = FText::Format(LOCTEXT("UnusedMaterialWarning", "Found an unused material ({0}). Consider removing it before using this tool."),
 					                              FText::FromName(MaterialInterface->GetFName()));
-				UE_LOG(LogMeshLODToolset, Warning, TEXT("%s"), *WarningText.ToString());
+				UE_LOGF(LogMeshLODToolset, Warning, "%ls", *WarningText.ToString());
 				Progress->AddWarning(WarningText, FProgressCancel::EMessageLevel::UserWarning);
 			}
 		}
@@ -266,7 +270,7 @@ bool UGenerateStaticMeshLODProcess::Initialize(UStaticMesh* StaticMeshIn, FProgr
 			{
 				FText WarningText = FText::Format(LOCTEXT("NonParameterTextureWarning", "Non-parameter texture sampler detected in input material [{0}]. Output materials may have unexpected behaviour."),
 												  FText::FromString(Material->GetName()));
-				UE_LOG(LogMeshLODToolset, Warning, TEXT("%s"), *WarningText.ToString());
+				UE_LOGF(LogMeshLODToolset, Warning, "%ls", *WarningText.ToString());
 				if (Progress)
 				{
 					Progress->AddWarning(WarningText, FProgressCancel::EMessageLevel::UserWarning);

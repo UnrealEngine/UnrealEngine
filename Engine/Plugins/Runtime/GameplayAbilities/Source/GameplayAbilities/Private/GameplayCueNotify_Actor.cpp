@@ -65,7 +65,7 @@ void AGameplayCueNotify_Actor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		UWorld* World = GetWorld();
 		if (World && !World->IsPlayingReplay() && (World->WorldType == EWorldType::Game))
 		{
-			UE_LOG(LogGameplayCueNotify, Error, TEXT("GameplayCueNotify [%s] is calling EndPlay(). This should not happen since they are recycled through the GameplayCueManager."), *GetName());
+			UE_LOGF(LogGameplayCueNotify, Error, "GameplayCueNotify [%ls] is calling EndPlay(). This should not happen since they are recycled through the GameplayCueManager.", *GetName());
 		}
 	}
 
@@ -81,7 +81,7 @@ void AGameplayCueNotify_Actor::K2_DestroyActor()
 {
 	if (UGameplayCueManager::IsGameplayCueRecylingEnabled())
 	{
-		UE_LOG(LogGameplayCueNotify, Warning, TEXT("GameplayCueNotify [%s] is calling DesotryActor(). This is not necessary as GCs will be cleaned up and recycled automatically."), *GetName());
+		UE_LOGF(LogGameplayCueNotify, Warning, "GameplayCueNotify [%ls] is calling DesotryActor(). This is not necessary as GCs will be cleaned up and recycled automatically.", *GetName());
 	}
 	else
 	{
@@ -96,7 +96,7 @@ void AGameplayCueNotify_Actor::Destroyed()
 		UWorld* World = GetWorld();
 		if (World && !World->IsPlayingReplay() && (World->WorldType == EWorldType::Game))
 		{
-			UE_LOG(LogGameplayCueNotify, Error, TEXT("GameplayCueNotify [%s] is calling Destroyed(). This should not happen since they are recycled through the GameplayCueManager."), *GetName());
+			UE_LOGF(LogGameplayCueNotify, Error, "GameplayCueNotify [%ls] is calling Destroyed(). This should not happen since they are recycled through the GameplayCueManager.", *GetName());
 		}
 	}
 

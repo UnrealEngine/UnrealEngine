@@ -112,7 +112,7 @@ void FChaosVDQueryVisitDataCustomization::ReplaceParticleIndexWithParticleName(I
 
 	if (!ensure(StructsCustomized.Num() == 1))
 	{
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%hs] Multiple struct selection is not supported yet. The first one will be customized"), __func__);
+		UE_LOGF(LogChaosVDEditor, Warning, "[%s] Multiple struct selection is not supported yet. The first one will be customized", __func__);
 		return;
 	}
 		
@@ -120,7 +120,7 @@ void FChaosVDQueryVisitDataCustomization::ReplaceParticleIndexWithParticleName(I
 
 	if (!StructScope || StructScope->GetStruct() != FChaosVDQueryVisitStep::StaticStruct())
 	{
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%hs] attempted to customize an invalid struct "), __func__);
+		UE_LOGF(LogChaosVDEditor, Warning, "[%s] attempted to customize an invalid struct ", __func__);
 	}
 		
 	const FChaosVDQueryVisitStep* SQVisitData = reinterpret_cast<const FChaosVDQueryVisitStep*>(StructScope->GetStructMemory());
@@ -286,7 +286,10 @@ ECollisionResponse FChaosVDCollisionResponseParamsCustomization::GetCurrentColli
 
 	if (FChaosVDCollisionResponseParams* Data = CurrentPropertyDataHandle ? CurrentPropertyDataHandle->GetDataInstance() : nullptr)
 	{
-		return static_cast<ECollisionResponse>(Data->FlagsPerChannel[ChannelIndex]);
+		if (ensure(ChannelIndex < Data->FlagsPerChannel.Num()))
+		{
+			return static_cast<ECollisionResponse>(Data->FlagsPerChannel[ChannelIndex]);
+		}
 	}
 
 	return ECollisionResponse::ECR_MAX;
@@ -344,7 +347,7 @@ void FChaosVDCollisionResponseParamsCustomization::CustomizeChildren(TSharedRef<
 	CollisionChannelStateGetter.BindSP(this, &FChaosVDCollisionResponseParamsCustomization::GetCurrentCollisionResponseForChannel);
 	
 	FChaosVDDetailsCustomizationUtils::BuildCollisionChannelMatrix(CollisionChannelStateGetter,
-																	{ CachedCollisionChannelInfos->CustomChannelsNames, UE_ARRAY_COUNT(CachedCollisionChannelInfos->CustomChannelsNames)},
+																	CachedCollisionChannelInfos->CollisionChannelInfos,
 																	CollisionGroup);
 }
 
@@ -374,10 +377,9 @@ void FChaosVDCollisionObjectParamsCustomization::CustomizeChildren(TSharedRef<IP
 	IDetailGroup& CollisionGroup = StructBuilder.AddGroup(TEXT("CollisionObjectResponseParams"), LOCTEXT("CollisionObjectResponseQueryParamsLabel", "Collision Response Query Params") );
 	CollisionGroup.EnableReset(false);
 
-	constexpr int32 MaxChannels = FChaosVDDetailsCustomizationUtils::GetMaxCollisionChannelIndex();
-	for (int32 ChannelIndex = 0 ; ChannelIndex < MaxChannels; ChannelIndex++)
+	for (int32 ChannelIndex = 0 ; ChannelIndex < CachedCollisionChannelInfos->CollisionChannelInfos.Num(); ChannelIndex++)
 	{
-		FChaosVDCollisionChannelInfo& ChannelInfo = CachedCollisionChannelInfos->CustomChannelsNames[ChannelIndex];
+		FChaosVDCollisionChannelInfo& ChannelInfo = CachedCollisionChannelInfos->CollisionChannelInfos[ChannelIndex];
 
 		if (ChannelInfo.bIsTraceType)
 		{
@@ -391,7 +393,7 @@ void FChaosVDCollisionObjectParamsCustomization::CustomizeChildren(TSharedRef<IP
 		.NameContent()
 		[
 			SNew(STextBlock)
-			.Text(FText::FromString(CachedCollisionChannelInfos->CustomChannelsNames[ChannelIndex].DisplayName))
+			.Text(FText::FromString(ChannelInfo.DisplayName))
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		]
 		.ValueContent()
@@ -416,7 +418,7 @@ ECheckBoxState FChaosVDCollisionObjectParamsCustomization::GetCurrentObjectFlag(
 		return ECheckBoxState::Undetermined;
 	}
 
-	return (CollisionObjectResponseParams->ObjectTypesToQuery & ECC_TO_BITFIELD(ChannelIndex)) != 0 ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	return (CollisionObjectResponseParams->ObjectTypesToQuery64 & ECC_TO_BITFIELD(ChannelIndex)) != 0 ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 #undef LOCTEXT_NAMESPACE

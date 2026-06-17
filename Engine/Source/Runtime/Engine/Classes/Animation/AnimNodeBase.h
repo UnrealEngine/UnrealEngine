@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "UObject/ObjectKey.h"
 #include "UObject/Class.h"
 #include "Engine/EngineTypes.h"
 #include "Animation/AnimTypes.h"
@@ -23,10 +22,6 @@
 #define DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Method) \
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-#ifndef UE_ANIM_REMOVE_DEPRECATED_ANCESTOR_TRACKER
-	#define UE_ANIM_REMOVE_DEPRECATED_ANCESTOR_TRACKER 0
-#endif
-
 class IAnimClassInterface;
 class UAnimBlueprint;
 class UAnimInstance;
@@ -35,96 +30,6 @@ struct FAnimNode_Base;
 class UProperty;
 struct FPropertyAccessLibrary;
 struct FAnimNodeConstantData;
-
-/**
- * DEPRECATED - This system is now supplanted by UE::Anim::FMessageStack
- * Utility container for tracking a stack of ancestor nodes by node type during graph traversal
- * This is not an exhaustive list of all visited ancestors. During Update nodes must call
- * FAnimationUpdateContext::TrackAncestor() to appear in the tracker.
- */
-struct FAnimNodeTracker
-{
-	using FKey = FObjectKey;
-	using FNodeStack = TArray<FAnimNode_Base*, TInlineAllocator<4>>;
-	using FMap = TMap<FKey, FNodeStack, TInlineSetAllocator<4>>;
-
-	FMap Map;
-
-	template<typename NodeType>
-	static FKey GetKey()
-	{
-		return FKey(NodeType::StaticStruct());
-	}
-
-	template<typename NodeType>
-	FKey Push(NodeType* Node)
-	{
-		FKey Key(GetKey<NodeType>());
-		FNodeStack& Stack = Map.FindOrAdd(Key);
-		Stack.Push(Node);
-		return Key;
-	}
-
-	template<typename NodeType>
-	NodeType* Pop()
-	{
-		FNodeStack* Stack = Map.Find(GetKey<NodeType>());
-		return Stack ? static_cast<NodeType*>(Stack->Pop()) : nullptr;
-	}
-
-	FAnimNode_Base* Pop(FKey Key)
-	{
-		FNodeStack* Stack = Map.Find(Key);
-		return Stack ? Stack->Pop() : nullptr;
-	}
-
-	template<typename NodeType>
-	NodeType* Top() const
-	{
-		const FNodeStack* Stack = Map.Find(GetKey<NodeType>());
-		return (Stack && Stack->Num() != 0) ? static_cast<NodeType*>(Stack->Top()) : nullptr;
-	}
-
-	void CopyTopsOnly(const FAnimNodeTracker& Source)
-	{
-		Map.Reset();
-		Map.Reserve(Source.Map.Num());
-		for (const auto& Iter : Source.Map)
-		{
-			if (Iter.Value.Num() != 0)
-			{
-				FNodeStack& Stack = Map.Add(Iter.Key);
-				Stack.Push(Iter.Value.Top());
-			}
-		}
-	}
-};
-
-
-/** DEPRECATED - This system is now supplanted by UE::Anim::FMessageStack - Helper RAII object to cleanup a node added to the node tracker */
-class FScopedAnimNodeTracker
-{
-public:
-	FScopedAnimNodeTracker() = default;
-
-	FScopedAnimNodeTracker(FAnimNodeTracker* InTracker, FAnimNodeTracker::FKey InKey)
-		: Tracker(InTracker)
-		, TrackedKey(InKey)
-	{}
-
-	~FScopedAnimNodeTracker()
-	{
-		if (Tracker && TrackedKey != FAnimNodeTracker::FKey())
-		{
-			Tracker->Pop(TrackedKey);
-		}
-	}
-
-private:
-	FAnimNodeTracker* Tracker = nullptr;
-	FAnimNodeTracker::FKey TrackedKey;
-};
-
 
 /** Persistent state shared during animation tree update  */
 struct FAnimationUpdateSharedContext
@@ -135,21 +40,11 @@ struct FAnimationUpdateSharedContext
 	FAnimationUpdateSharedContext(FAnimationUpdateSharedContext& ) = delete;
 	FAnimationUpdateSharedContext& operator=(const FAnimationUpdateSharedContext&) = delete;
 
-#if !UE_ANIM_REMOVE_DEPRECATED_ANCESTOR_TRACKER
-	UE_DEPRECATED(5.0, "Please use the message & tagging system in UE::Anim::FMessageStack")
-	FAnimNodeTracker AncestorTracker;
-#endif
-
 	// Message stack used for storing scoped messages and tags during execution
 	UE::Anim::FMessageStack MessageStack;
 
 	void CopyForCachedUpdate(FAnimationUpdateSharedContext& Source)
 	{
-#if !UE_ANIM_REMOVE_DEPRECATED_ANCESTOR_TRACKER
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		AncestorTracker.CopyTopsOnly(Source.AncestorTracker);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
 		MessageStack.CopyForCachedUpdate(Source.MessageStack);
 	}
 };
@@ -191,34 +86,6 @@ public:
 	// Note: This can return NULL, so check the result.
 	ENGINE_API UAnimBlueprint* GetAnimBlueprint() const;
 #endif //WITH_EDITORONLY_DATA
-
-#if !UE_ANIM_REMOVE_DEPRECATED_ANCESTOR_TRACKER
-	template<typename NodeType>
-	UE_DEPRECATED(5.0, "Please use the message & tagging system in UE::Anim::FMessageStack")
-	FScopedAnimNodeTracker TrackAncestor(NodeType* Node) const {
-		if (ensure(SharedContext != nullptr))
-		{
-			FAnimNodeTracker::FKey Key = SharedContext->AncestorTracker.Push<NodeType>(Node);
-			return FScopedAnimNodeTracker(&SharedContext->AncestorTracker, Key);
-		}
-
-		return FScopedAnimNodeTracker();
-	}
-#endif
-
-#if !UE_ANIM_REMOVE_DEPRECATED_ANCESTOR_TRACKER
-	template<typename NodeType>
-	UE_DEPRECATED(5.0, "Please use the message & tagging system in UE::Anim::FMessageStack")
-	NodeType* GetAncestor() const {
-		if (ensure(SharedContext != nullptr))
-		{
-			FAnimNode_Base* Node = SharedContext->AncestorTracker.Top<NodeType>();
-			return static_cast<NodeType*>(Node);
-		}
-		
-		return nullptr;
-	}
-#endif
 
 	// Get the innermost scoped message of the specified type
 	template<typename TGraphMessageType>
@@ -515,9 +382,6 @@ public:
 		Curve.InitFrom(InRequiredBones);
 	}
 
-	UE_DEPRECATED(5.2, "This function will be made private. It should never be called externally, use the constructor instead.")
-	void Initialize(FAnimInstanceProxy* InAnimInstanceProxy) { InitializeImpl(InAnimInstanceProxy); }
-
 	// Log evaluation message
 	void LogMessage(const TSharedRef<FTokenizedMessage>& InMessage) const { LogMessageInternal("Evaluate", InMessage); }
 	void LogMessage(EMessageSeverity::Type InSeverity, FText InMessage) const { LogMessage(FTokenizedMessage::Create(InSeverity, InMessage)); }
@@ -623,6 +487,10 @@ public:
 
 	// Note: this copy assignment operator copies the whole object but the copy constructor only copies part of the object.
 	FComponentSpacePoseContext& operator=(const FComponentSpacePoseContext&) = default;
+
+	// Log evaluation message
+	void LogMessage(const TSharedRef<FTokenizedMessage>& InMessage) const { LogMessageInternal("Evaluate", InMessage); }
+	void LogMessage(EMessageSeverity::Type InSeverity, FText InMessage) const { LogMessage(FTokenizedMessage::Create(InSeverity, InMessage)); }
 
 	ENGINE_API void ResetToRefPose();
 
@@ -942,24 +810,14 @@ struct FAnimNode_Base
 	 */
 	virtual bool NeedsOnInitializeAnimInstance() const { return false; }
 
-	virtual ~FAnimNode_Base() {}
+	virtual ~FAnimNode_Base() = default;
 
 	/** Deprecated functions */
 	UE_DEPRECATED(4.20, "Please use ResetDynamics with an ETeleportPhysics flag instead")
 	virtual void ResetDynamics() {}
-	UE_DEPRECATED(5.0, "Please use IGraphMessage instead")
-	virtual bool WantsSkippedUpdates() const { return false; }
-	UE_DEPRECATED(5.0, "Please use IGraphMessage instead")
-	virtual void OnUpdatesSkipped(TArrayView<const FAnimationUpdateContext*> SkippedUpdateContexts) {}
-	UE_DEPRECATED(5.0, "Please use the OverrideAssets API on UAnimGraphNode_Base to opt-in to child anim BP override functionality, or per-node specific asset override calls.")
-	virtual void OverrideAsset(class UAnimationAsset* NewAsset) {}
-	
+
 	// The default handler for graph-exposed inputs:
 	ENGINE_API const FExposedValueHandler& GetEvaluateGraphExposedInputs() const;
-
-	// Initialization function for the default handler for graph-exposed inputs, used only by instancing code:
-	UE_DEPRECATED(5.0, "Exposed value handlers are now accessed via FAnimNodeConstantData")
-	void SetExposedValueHandler(const FExposedValueHandler* Handler) { }
 
 	// Get this node's index. The node index provides a unique key into its location within the class data
 	int32 GetNodeIndex() const

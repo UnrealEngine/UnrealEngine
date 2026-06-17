@@ -258,7 +258,7 @@ bool FPCGExecutePythonScriptElement::ExecuteInternal(FPCGContext* InContext) con
 		.Flags = EPythonCommandFlags::None,
 	};
 
-	FStringBuilderBase CommandBuilder;
+	TStringBuilder<0> CommandBuilder;
 
 	if (Settings->ScriptInputMethod == EPCGPythonScriptInputMethod::Input)
 	{
@@ -314,7 +314,7 @@ bool FPCGExecutePythonScriptElement::ExecuteInternal(FPCGContext* InContext) con
 		CommandBuilder = Settings->ScriptPath.FilePath;
 	}
 
-	PythonSource.Command = CommandBuilder.ToString();
+	PythonSource.Command = CommandBuilder;
 
 	if (!IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonSource))
 	{
@@ -324,13 +324,13 @@ bool FPCGExecutePythonScriptElement::ExecuteInternal(FPCGContext* InContext) con
 			switch (LogOutputEntry.Type)
 			{
 				case EPythonLogOutputType::Info:
-					UE_LOG(LogPCGPython, Log, TEXT("Python [Log]: [%s]"), *LogOutputEntry.Output);
+					UE_LOGF(LogPCGPython, Log, "Python [Log]: [%ls]", *LogOutputEntry.Output);
 					break;
 				case EPythonLogOutputType::Warning:
-					UE_LOG(LogPCGPython, Warning, TEXT("Python [Warning]: [%s]"), *LogOutputEntry.Output);
+					UE_LOGF(LogPCGPython, Warning, "Python [Warning]: [%ls]", *LogOutputEntry.Output);
 					break;
 				case EPythonLogOutputType::Error:
-					UE_LOG(LogPCGPython, Error, TEXT("Python [Error]: [%s]"), *LogOutputEntry.Output);
+					UE_LOGF(LogPCGPython, Error, "Python [Error]: [%ls]", *LogOutputEntry.Output);
 					break;
 			}
 		}
@@ -350,7 +350,7 @@ bool FPCGExecutePythonScriptElement::ExecuteInternal(FPCGContext* InContext) con
 	}
 
 #else // WITH_EDITOR
-	UE_LOG(LogPCG, Error, LOCTEXT("NodeIsEditorOnly", "The Execute Python Script node is currently Editor-only and should not be used at runtime."));
+	PCGLog::LogErrorOnGraph(LOCTEXT("NodeIsEditorOnly", "The Execute Python Script node is currently Editor-only and should not be used at runtime."), InContext);
 #endif // WITH_EDITOR
 
 	return true;

@@ -2,8 +2,13 @@
 
 #pragma once
 
+#include "Algo/Transform.h"
+#include "UObject/ObjectPtr.h"
 
 #include "PCGMetadataCommon.generated.h"
+
+class FScriptMapHelper;
+class FScriptSetHelper;
 
 typedef int64 PCGMetadataEntryKey;
 typedef int32 PCGMetadataAttributeKey;
@@ -109,16 +114,15 @@ struct FPCGMetadataDomainID
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
 	int32 CustomFlag = -1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
 	FName DebugName = NAME_None;
 };
 
 namespace PCGMetadataDomainID
 {
-	static const FPCGMetadataDomainID Default{EPCGMetadataDomainFlag::Default, -1, TEXT("Default")};
-	static const FPCGMetadataDomainID Elements{EPCGMetadataDomainFlag::Elements, -1, TEXT("Elements")};
-	static const FPCGMetadataDomainID Data{EPCGMetadataDomainFlag::Data, -1, TEXT("Data")};
-	static const FPCGMetadataDomainID Invalid{EPCGMetadataDomainFlag::Invalid, -1, TEXT("Invalid")};
+	extern PCG_API const FPCGMetadataDomainID Default;
+	extern PCG_API const FPCGMetadataDomainID Elements;
+	extern PCG_API const FPCGMetadataDomainID Data;
+	extern PCG_API const FPCGMetadataDomainID Invalid;
 }
 
 USTRUCT(BlueprintType)
@@ -217,3 +221,157 @@ struct FPCGAttributeIdentifier
 	FPCGMetadataDomainID MetadataDomain;
 };
 
+UENUM(BlueprintType)
+enum class EPCGMetadataTypes : uint8
+{
+	Float = 0,
+	Double,
+	Integer32,
+	Integer64,
+	Vector2,
+	Vector,
+	Vector4,
+	Quaternion,
+	Transform,
+	String,
+	Boolean,
+	Rotator,
+	Name,
+	SoftObjectPath,
+	SoftClassPath,
+	
+	EndLegacyTypes UMETA(Hidden),
+	
+	// Hide all the new types for now, so they are not selectable in the UI
+	Byte UMETA(Hidden),
+	Text UMETA(Hidden),
+	Enum UMETA(Hidden),
+	Struct UMETA(Hidden),
+	Object UMETA(Hidden),
+	SoftObject UMETA(Hidden),
+	Class UMETA(Hidden),
+	SoftClass UMETA(Hidden),
+
+	Count UMETA(Hidden),
+
+	Unknown = 255 UMETA(Hidden),
+};
+
+UENUM()
+enum class EPCGMetadataAttributeContainerTypes
+{
+	None,
+	Array,
+	Set,
+	Map
+};
+
+USTRUCT()
+struct FPCGMetadataAttributeDesc
+{
+	GENERATED_BODY();
+	
+	UPROPERTY()
+	FName Name;
+	
+	UPROPERTY()
+	EPCGMetadataTypes ValueType = EPCGMetadataTypes::Unknown;
+	
+	UPROPERTY()
+	TArray<EPCGMetadataAttributeContainerTypes> ContainerTypes;
+		
+	// Struct/Object/Enum Specific
+	UPROPERTY()
+	TObjectPtr<const UObject> ValueTypeObject = nullptr;
+		
+	// Map specific
+	UPROPERTY()
+	EPCGMetadataTypes KeyType = EPCGMetadataTypes::Unknown;
+	
+	UPROPERTY()
+	TObjectPtr<const UObject> KeyTypeObject = nullptr;
+	
+	PCG_API bool IsSameType(const FPCGMetadataAttributeDesc& Other) const;
+	
+	/** Return true if we can write this descriptor type into the other descriptor type. (i.e. if this is a AActor*, it is compatible to UObject*) */
+	PCG_API bool IsCompatible(const FPCGMetadataAttributeDesc& Other) const;
+	
+	PCG_API bool IsValid() const;
+
+	/** Same type and same name */
+	PCG_API bool operator==(const FPCGMetadataAttributeDesc& Other) const;
+
+	PCG_API friend int32 GetTypeHash(const FPCGMetadataAttributeDesc& Desc);
+	
+	// For already predefined structs, replace `EPCGMetadataTypes::Struct` by its predefined type.
+	PCG_API void FixLegacyTypeId();
+	
+	/** Returns true if the attribute is not a container (Array/Set/Map). */
+	PCG_API bool IsSingleValue() const;
+
+	/** Returns true if the attribute is an array. */
+	PCG_API bool IsArray() const;
+
+	/** Returns true if the attribute is a set. */
+	PCG_API bool IsSet() const;
+
+	/** Returns true if the attribute is a map. */
+	PCG_API bool IsMap() const;
+	
+	/** Returns true if the attribute contains an object type. */
+	PCG_API bool ContainsObject() const;
+
+	/** Returns the string representing the type of this descriptor. */
+	PCG_API FString GetTypeString() const;
+	
+	/** Convert to an array descriptor. */
+	PCG_API FPCGMetadataAttributeDesc ConvertToArray() const;
+
+	/** Convert to a single value descriptor. */
+	PCG_API FPCGMetadataAttributeDesc ConvertToSingleValue() const;
+
+	FText GetTypeText() const { return FText::FromString(GetTypeString()); }
+
+	/** Operation to transform a desc that contains objects into their SoftPath counterpart. */
+	PCG_API void ConvertObjectsToSoftPath();
+
+	/** Create a descriptor from a Property. */
+	static PCG_API FPCGMetadataAttributeDesc CreateFromProperty(const FProperty* InProperty);
+};
+
+struct FPCGAttributeProperty
+{
+public:
+	PCG_API FPCGAttributeProperty(const FPCGMetadataAttributeDesc& InAttributeDesc);
+	PCG_API ~FPCGAttributeProperty();
+
+	// Can't copy, can move.
+	FPCGAttributeProperty(const FPCGAttributeProperty& Other) = delete;
+	FPCGAttributeProperty(FPCGAttributeProperty&& Other) = default;
+
+	FPCGAttributeProperty& operator=(const FPCGAttributeProperty& Other) = delete;
+	FPCGAttributeProperty& operator=(FPCGAttributeProperty&& Other) = default;
+
+	PCG_API void Copy(void* DestPtr, const void* SrcPtr, int32 Count = 1) const;
+	PCG_API bool IsValid() const;
+	const FArrayProperty* GetProperty() const { return Property.Get(); }
+	bool CompressData() const { return bCompressData; }
+	bool IsPlainOldData() const { return bIsPlainOldData; }
+	size_t GetInnerElementSize() const { return InnerElementCachedSize; }
+
+	/** Unsafe method that will apply pointer arithmetic to get to the element in the array at the specified index. */
+	PCG_API const void* GetPtrInArray(const void* InArrayStart, int32 Index) const;
+
+private:
+	TUniquePtr<FArrayProperty> Property;
+	size_t InnerElementCachedSize = 0;
+	bool bCompressData = false;
+	bool bIsPlainOldData = false;
+};
+
+namespace PCG::Private
+{
+	void CopyArray(const FArrayProperty* InProperty, void* DestPtr, const void* SrcPtr, int32 Count);
+	TOptional<int32> ComputeHash(const FProperty* InProperty, const void* InValuePtr, const int32 InCount);
+	bool CompareArrays(const FProperty* InProperty, const void* LHSPtr, const int32 LHSCount, const void* RHSPtr, const int32 RHSCount);
+}

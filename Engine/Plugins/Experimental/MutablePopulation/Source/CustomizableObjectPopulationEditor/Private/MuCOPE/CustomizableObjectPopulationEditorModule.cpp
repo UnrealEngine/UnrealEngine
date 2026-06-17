@@ -49,14 +49,14 @@ IMPLEMENT_MODULE( FCustomizableObjectPopulationEditorModule, CustomizableObjectP
 static void LogWarning(const char* msg)
 {
 	// Can be called from any thread.
-	UE_LOG(LogMutable, Warning, TEXT("%s"), StringCast<TCHAR>(msg).Get() );
+	UE_LOGF(LogMutable, Warning, "%ls", StringCast<TCHAR>(msg).Get() );
 }
 
 
 static void LogError(const char* msg)
 {
 	// Can be called from any thread.
-	UE_LOG(LogMutable, Error, TEXT("%s"), StringCast<TCHAR>(msg).Get());
+	UE_LOGF(LogMutable, Error, "%ls", StringCast<TCHAR>(msg).Get());
 }
 
 

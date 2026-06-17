@@ -167,8 +167,8 @@ FNavigationMethodProximity::FCellSearchResult FNavigationMethodProximity::FindBe
 				
 		if (!IsOutsideNavigationEdge(Direction, SearchInfo.CurrentSearchRect, CandidateRect))
 		{
-#if WITH_SLATE_DEBUGGING
-			AddDebugIntermediateResult(Candidate, FDebuggingText::DoesNotIntersect);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+			AddDebugIntermediateResult(Candidate, HittestGridDebuggingText::DoesNotIntersect);
 #endif
 			return false;
 		}
@@ -182,8 +182,18 @@ FNavigationMethodProximity::FCellSearchResult FNavigationMethodProximity::FindBe
 		// If this found widget isn't closer then the previously found widget then keep looking.
 		if (CellResult.Widget.IsValid() && Distance >= CellResult.Distance)
 		{
-#if WITH_SLATE_DEBUGGING
-			AddDebugIntermediateResult(Candidate, FDebuggingText::PreviousWidgetIsBetter);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+			AddDebugIntermediateResult(Candidate, HittestGridDebuggingText::PreviousWidgetIsBetter);
+#endif
+			return false;
+		}
+
+		// If the candidate is better, ensure its hierarchy is valid
+		if (!IsParentsEnabled(Candidate.Get()))
+		{
+			DisabledDestinations.Add(Candidate);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+			AddDebugIntermediateResult(Candidate, HittestGridDebuggingText::ParentDisabled);
 #endif
 			return false;
 		}
@@ -330,7 +340,7 @@ void FNavigationMethodProximity::PopulateCellsToSearch(const FSlateRect& SourceR
 
 	bool CheckCellPointMin = true;
 	bool CheckCellPointMax = true;
-	while (CheckCellPointMin && CheckCellPointMax)
+	while (CheckCellPointMin || CheckCellPointMax)
 	{
 		CheckCellPointMin = IsValidCellCoordinate(CellPointMin.X, CellPointMin.Y);
 		CheckCellPointMax = IsValidCellCoordinate(CellPointMax.X, CellPointMax.Y);
@@ -398,7 +408,7 @@ void FNavigationMethodProximity::GetSearchPoints(const EUINavigation Direction, 
 		OutCellSearchPointMax = FVector2f(SourceRect.Right, SourceRect.Bottom);
 		break;
 	case EUINavigation::Up:
-		OutCellSearchPointMax = FVector2f(SourceRect.Left, SourceRect.Top);
+		OutCellSearchPointMin = FVector2f(SourceRect.Left, SourceRect.Top);
 		OutCellSearchPointMax = FVector2f(SourceRect.Right, SourceRect.Top);
 		break;
 	case EUINavigation::Down:
@@ -413,13 +423,13 @@ float FNavigationMethodProximity::GetSearchDirectionRadians(const EUINavigation 
 	switch (Direction)
 	{
 	case EUINavigation::Left:
-		return PI;
+		return static_cast<float>(PI);
 	case EUINavigation::Right:
 		return 0.0f;
 	case EUINavigation::Up:
-		return -PI / 2.0f;
+		return static_cast<float>(-PI) / 2.0f;
 	case EUINavigation::Down:
-		return PI / 2.0f;
+		return static_cast<float>(PI) / 2.0f;
 	default:
 		check(false);
 	}
@@ -584,7 +594,7 @@ void FNavigationMethodProximity::DrawDebug(int32 InLayer, const FGeometry& Allot
 	{
 		const float Distance = DrawDebugData.Distances[Index];
 		const FVector2f LabelPosition = DrawDebugData.LabelPositions[Index];
-		const FLinearColor Color = FLinearColor(0, 0.89, 0.05, 1); // Greenish
+		const FLinearColor Color = FLinearColor(0, 0.89f, 0.05f, 1); // Greenish
 		const FText Label = FText::Format(LOCTEXT("NavigationLabel", "{0}"), Distance);
 		const FPaintGeometry LabelGeometry = AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(LabelPosition));
 		FSlateDrawElement::MakeText(WindowElementList, InLayer, LabelGeometry, Label, FontInfo, ESlateDrawEffect::None, Color);

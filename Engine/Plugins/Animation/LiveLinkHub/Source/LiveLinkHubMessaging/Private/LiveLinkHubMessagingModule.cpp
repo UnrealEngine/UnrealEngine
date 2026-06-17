@@ -55,7 +55,7 @@ void FLiveLinkHubMessagingModule::StartupModule()
 
 	ControlChannel = MakeShared<FLiveLinkHubControlChannel>(FLiveLinkHubControlChannel::EChannelMode::Global);
 	ControlChannel->OnAuxRequest.BindRaw(this, &FLiveLinkHubMessagingModule::OnAuxRequest);
-	FCoreDelegates::OnPostEngineInit.AddLambda([this]() { ControlChannel->Initialize(); });
+	FCoreDelegates::GetOnPostEngineInit().AddLambda([this]() { ControlChannel->Initialize(); });
 
 #endif
 

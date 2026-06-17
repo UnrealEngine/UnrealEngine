@@ -21,6 +21,7 @@ using Microsoft.Extensions.Options;
 namespace HordeServer.Tests.Fleet
 {
 	[TestClass]
+	[DoNotParallelize] // Possibly due to ConfigService being global
 	public class JobQueueStrategyTest : BuildTestSetup
 	{
 		[TestMethod]
@@ -160,7 +161,7 @@ namespace HordeServer.Tests.Fleet
 				await job.TryUpdateBatchAsync(job.Batches[0].Id, null, JobStepBatchState.Ready, null);
 			}
 
-			return (new JobQueueStrategy(JobCollection, GraphCollection, StreamCollection, Clock, Cache, isDowntimeActive, ServiceProvider.GetRequiredService<IOptionsMonitor<BuildConfig>>()), poolSize, pool, agents);
+			return (new JobQueueStrategy(JobCollection, GraphCollection, Clock, Cache, isDowntimeActive, ServiceProvider.GetRequiredService<IOptionsMonitor<BuildConfig>>()), poolSize, pool, agents);
 		}
 
 		private async Task<IJob> AddPlaceholderJobAsync(IGraph graph, StreamId streamId, string nodeNameToExecute)

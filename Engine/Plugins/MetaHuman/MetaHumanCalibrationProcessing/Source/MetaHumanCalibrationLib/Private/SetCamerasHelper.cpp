@@ -6,13 +6,13 @@ namespace UE
 {
 	namespace Wrappers
 	{
-		void SetCamerasHelper(const TArray<FCameraCalibration>& InCalibrations, std::map<std::string, TITAN_API_NAMESPACE::OpenCVCamera>& OutCameras)
+		void SetCamerasHelper(const TArray<FCameraCalibration>& InCalibrations, std::map<std::string, TITAN_API_NAMESPACE::OpenCVCameraD>& OutCameras)
 		{
 			OutCameras.clear();
 
 			for (const FCameraCalibration& Calibration : InCalibrations)
 			{
-				TITAN_API_NAMESPACE::OpenCVCamera Camera;
+				TITAN_API_NAMESPACE::OpenCVCameraD Camera;
 				Camera.width = Calibration.ImageSize.X;
 				Camera.height = Calibration.ImageSize.Y;
 				Camera.fx = Calibration.FocalLength.X;
@@ -38,10 +38,10 @@ namespace UE
 			}
 		}
 
-		void GetCalibrationsHelper(const std::map<std::string, TITAN_API_NAMESPACE::OpenCVCamera>& InCameras, TArray<FCameraCalibration>& OutCalibrations)
+		void GetCalibrationsHelper(const std::map<std::string, TITAN_API_NAMESPACE::OpenCVCameraD>& InCameras, TArray<FCameraCalibration>& OutCalibrations)
 		{
 			OutCalibrations.Empty();
-			for (const std::pair<const std::string, TITAN_API_NAMESPACE::OpenCVCamera>& InCamera : InCameras)
+			for (const std::pair<const std::string, TITAN_API_NAMESPACE::OpenCVCameraD>& InCamera : InCameras)
 			{
 				FCameraCalibration Calibration;
 				Calibration.CameraId = FString(InCamera.first.c_str());

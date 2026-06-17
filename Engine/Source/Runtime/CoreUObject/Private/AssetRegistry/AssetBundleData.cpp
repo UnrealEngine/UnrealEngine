@@ -340,75 +340,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 }
 
-void FAssetBundleData::AddBundleAsset(FName BundleName, const FSoftObjectPath& AssetPath)
-{
-	if (!AssetPath.IsValid())
-	{
-		return;
-	}
-
-	FAssetBundleEntry* FoundEntry = FindEntry(BundleName);
-
-	if (!FoundEntry)
-	{
-		FoundEntry = &Bundles.Emplace_GetRef(BundleName);
-	}
-
-#if WITH_EDITORONLY_DATA
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FoundEntry->BundleAssets.AddUnique(AssetPath);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
-	FoundEntry->AssetPaths.AddUnique(AssetPath.GetAssetPath());
-}
-
-void FAssetBundleData::AddBundleAssets(FName BundleName, const TArray<FSoftObjectPath>& AssetPaths)
-{
-	FAssetBundleEntry* FoundEntry = FindEntry(BundleName);
-
-	for (const FSoftObjectPath& Path : AssetPaths)
-	{
-		if (Path.IsValid())
-		{
-			// Only create if required
-			if (!FoundEntry)
-			{
-				FoundEntry = &Bundles.Emplace_GetRef(BundleName);
-			}
-
-#if WITH_EDITORONLY_DATA
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			FoundEntry->BundleAssets.AddUnique(Path);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
-			FoundEntry->AssetPaths.AddUnique(Path.GetAssetPath());
-		}
-	}
-}
-
-void FAssetBundleData::SetBundleAssets(FName BundleName, TArray<FSoftObjectPath>&& AssetPaths)
-{
-	FAssetBundleEntry* FoundEntry = FindEntry(BundleName);
-
-	if (!FoundEntry)
-	{
-		FoundEntry = &Bundles.Emplace_GetRef(BundleName);
-	}
-
-	FoundEntry->AssetPaths.Reset(AssetPaths.Num());
-	for( const FSoftObjectPath& Path : AssetPaths )
-	{	
-		FoundEntry->AssetPaths.Add(Path.GetAssetPath());
-	}
-
-#if WITH_EDITORONLY_DATA
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FoundEntry->BundleAssets.Reset();
-	Algo::Transform(FoundEntry->AssetPaths, FoundEntry->BundleAssets, [](FTopLevelAssetPath Path) { return FSoftObjectPath(Path, {}); });
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
-}
-
 void FAssetBundleData::AddBundleAssetTruncated(FName BundleName, const FSoftObjectPath& AssetPath)
 {
 	if (!AssetPath.IsValid())
@@ -598,19 +529,19 @@ bool FAssetBundleEntryImportExportTextTest::RunTest(const FString& Parameters)
 
 	FAssetBundleEntry EmptyEntry;
 	EmptyEntry.BundleName = "Empty";
-	FString EmptyEntryString = TEXT("(BundleName=\"Empty\",AssetPaths=)");
+	FString EmptyEntryString = "(BundleName=\"Empty\",AssetPaths=)";
 
 	FAssetBundleEntry SingleAssetEntry;
 	SingleAssetEntry.BundleName = "Single";
 	SingleAssetEntry.AssetPaths.Add(FTopLevelAssetPath(TEXT("/Game/Characters/Steve.Steve")));
-	FString SingleAssetEntryString = TEXT("(BundleName=\"Single\",AssetPaths=(\"/Game/Characters/Steve.Steve\"))");
+	FString SingleAssetEntryString = "(BundleName=\"Single\",AssetPaths=(\"/Game/Characters/Steve.Steve\"))";
 
 	FAssetBundleEntry MultiAssetEntry;
 	MultiAssetEntry.BundleName = "Multi";
 	MultiAssetEntry.AssetPaths.Add(FTopLevelAssetPath(TEXT("/Game/Meshes/ConcreteWall.ConcreteWall")));
 	MultiAssetEntry.AssetPaths.Add(FTopLevelAssetPath(TEXT("/Game/Meshes/GarbageCan.GarbageCan")));
 	MultiAssetEntry.AssetPaths.Add(FTopLevelAssetPath(TEXT("/Game/Blueprints/Widget.Widget_C")));
-	FString MultiAssetEntryString = TEXT("(BundleName=\"Multi\",AssetPaths=(\"/Game/Meshes/ConcreteWall.ConcreteWall\",\"/Game/Meshes/GarbageCan.GarbageCan\",\"/Game/Blueprints/Widget.Widget_C\"))");
+	FString MultiAssetEntryString = "(BundleName=\"Multi\",AssetPaths=(\"/Game/Meshes/ConcreteWall.ConcreteWall\",\"/Game/Meshes/GarbageCan.GarbageCan\",\"/Game/Blueprints/Widget.Widget_C\"))";
 
 	FString EmptyExported;
 	TestTrue(TEXT("Empty asset bundle exports to text"), EmptyEntry.ExportTextItem(EmptyExported, FAssetBundleEntry{}, nullptr, PPF_Delimited, nullptr));
@@ -640,35 +571,35 @@ bool FAssetBundleEntryImportExportTextTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Multi-asset asset bundle imports correctly"), MultiImported, MultiAssetEntry);
 
 	AddExpectedError(TEXT("FAssetBundleEntry::ImportTextItem - Asset bundle entries should all be top level objects"));
-	FString SubobjectEntryString = TEXT("(BundleName=\"Subobject\",AssetPaths=(\"/Game/Characters/Steve.Steve:Hat\"))");
+	FString SubobjectEntryString = "(BundleName=\"Subobject\",AssetPaths=(\"/Game/Characters/Steve.Steve:Hat\"))";
 	const TCHAR* SubobjectBuffer = *SubobjectEntryString;
 	FAssetBundleEntry SubobjectImported;
 	TestFalse(TEXT("Subobject bundle does not import from text"), SubobjectImported.ImportTextItem(SubobjectBuffer, PPF_Delimited, nullptr, GLog->Get()));
 	TestEqual(TEXT("Subobject bundle does not import from text"), SubobjectImported, DefaultEntry);
 
 	AddExpectedError(TEXT("FAssetBundleEntry::ImportTextItem - Unterminated BundleName string"));
-	FString UnterminatedBundleNameString = TEXT("(BundleName=\"TestUnterminated,BundleAssets=))");
+	FString UnterminatedBundleNameString = "(BundleName=\"TestUnterminated,BundleAssets=))";
 	const TCHAR* UnterminatedBundleNameBuffer = *UnterminatedBundleNameString;
 	FAssetBundleEntry UnterminatedEntry;
 	TestFalse(TEXT("Unterminated asset bundle name fails import"), UnterminatedEntry.ImportTextItem(UnterminatedBundleNameBuffer, PPF_Delimited, nullptr, GLog->Get()));
 	TestEqual(TEXT("Unterminated asset bundle name fails import"), UnterminatedEntry, DefaultEntry);
 
 	AddExpectedError(TEXT("AssetBundleEntry::ImportTextItem - Ill-formed asset bundle entry"));
-	FString MismatchedQuotesString = TEXT("(BundleName=\"TestUnterminated,BundleAssets=(\"/Game/Characters/Steve.Steve\")))");
+	FString MismatchedQuotesString = "(BundleName=\"TestUnterminated,BundleAssets=(\"/Game/Characters/Steve.Steve\")))";
 	const TCHAR* MismatchedQuotesBuffer = *MismatchedQuotesString;
 	FAssetBundleEntry MismatchedQuotesEntry;
 	TestFalse(TEXT("Mismatched quotes asset bundle name fails import"), MismatchedQuotesEntry.ImportTextItem(MismatchedQuotesBuffer, PPF_Delimited, nullptr, GLog->Get()));
 	TestEqual(TEXT("Mismatched quotes asset bundle name fails import"), MismatchedQuotesEntry, DefaultEntry);
 
 	AddExpectedError(TEXT("FAssetBundleEntry::ImportTextItem - Text does not start with expected prefix"));
-	FString UnsupportedOrderString = TEXT("(BundleAssets=(\"/Game/Characters/Steve.Steve\"), BundleName=\"UnsupportedOrder\")");
+	FString UnsupportedOrderString = "(BundleAssets=(\"/Game/Characters/Steve.Steve\"), BundleName=\"UnsupportedOrder\")";
 	const TCHAR* UnsupportedOrderBuffer = *UnsupportedOrderString;
 	FAssetBundleEntry UnsupportedOrderEntry;
 	TestFalse(TEXT("Unsupported order fails import"), UnsupportedOrderEntry.ImportTextItem(UnsupportedOrderBuffer, PPF_Delimited, nullptr, GLog->Get()));
 	TestEqual(TEXT("Unsupported order fails import"), UnsupportedOrderEntry, DefaultEntry);
 
 	AddExpectedError(TEXT("FAssetBundleEntry::ImportTextItem - Encountered key BundleAssets twice"));
-	FString DuplicateKeysString = TEXT("(BundleName=\"DuplicateKeys\",BundleAssets=(\"/Game/Characters/Steve.Steve\"),BundleAssets=(\"/Game/Characters/Will.Will\"))");
+	FString DuplicateKeysString = "(BundleName=\"DuplicateKeys\",BundleAssets=(\"/Game/Characters/Steve.Steve\"),BundleAssets=(\"/Game/Characters/Will.Will\"))";
 	const TCHAR* DuplicateKeysBuffer = *DuplicateKeysString;
 	FAssetBundleEntry DuplicateKeysEntry;
 	TestFalse(TEXT("Duplicate keys fails import"), DuplicateKeysEntry.ImportTextItem(DuplicateKeysBuffer, PPF_Delimited, nullptr, GLog->Get()));
@@ -687,25 +618,25 @@ bool FLegacyAssetBundleEntryTest::RunTest(const FString& Parameters)
 
 	FAssetBundleEntry EmptyEntry;
 	EmptyEntry.BundleName = "Empty";
-	FString EmptyEntryString = TEXT("(BundleName=\"Empty\",AssetPaths=())");
-	FString EmptyEntryString2 = TEXT("(BundleName=\"Empty\",AssetPaths=)");
+	FString EmptyEntryString = "(BundleName=\"Empty\",AssetPaths=())";
+	FString EmptyEntryString2 = "(BundleName=\"Empty\",AssetPaths=)";
 
 	FAssetBundleEntry SingleAssetEntry;
 	SingleAssetEntry.BundleName = "Single";
 	SingleAssetEntry.AssetPaths.Add(FTopLevelAssetPath(TEXT("/Game/Characters/Steve.Steve")));
-	FString SingleAssetEntryString = TEXT("(BundleName=\"Single\",BundleAssets=(\"/Game/Characters/Steve.Steve\"))");
+	FString SingleAssetEntryString = "(BundleName=\"Single\",BundleAssets=(\"/Game/Characters/Steve.Steve\"))";
 
 	FAssetBundleEntry MultiAssetEntry;
 	MultiAssetEntry.BundleName = "Multi";
 	MultiAssetEntry.AssetPaths.Add(FTopLevelAssetPath(TEXT("/Game/Meshes/ConcreteWall.ConcreteWall")));
 	MultiAssetEntry.AssetPaths.Add(FTopLevelAssetPath(TEXT("/Game/Meshes/GarbageCan.GarbageCan")));
 	MultiAssetEntry.AssetPaths.Add(FTopLevelAssetPath(TEXT("/Game/Blueprints/Widget.Widget_C")));
-	FString MultiAssetEntryString = TEXT("(BundleName=\"Multi\",BundleAssets=(\"/Game/Meshes/ConcreteWall.ConcreteWall\",\"/Game/Meshes/GarbageCan.GarbageCan\",\"/Game/Blueprints/Widget.Widget_C\"))");
+	FString MultiAssetEntryString = "(BundleName=\"Multi\",BundleAssets=(\"/Game/Meshes/ConcreteWall.ConcreteWall\",\"/Game/Meshes/GarbageCan.GarbageCan\",\"/Game/Blueprints/Widget.Widget_C\"))";
 
 	FAssetBundleEntry SubobjectEntry;
 	SubobjectEntry.BundleName = "Subobject";
 	SubobjectEntry.AssetPaths.Add(FTopLevelAssetPath(TEXT("/Game/Characters/Steve.Steve")));
-	FString SubobjectEntryString = TEXT("(BundleName=\"Subobject\",BundleAssets=(\"/Game/Characters/Steve.Steve:Hat\"))");
+	FString SubobjectEntryString = "(BundleName=\"Subobject\",BundleAssets=(\"/Game/Characters/Steve.Steve:Hat\"))";
 
 	const TCHAR* EmptyBuffer = *EmptyEntryString;
 	FAssetBundleEntry EmptyImported;
@@ -737,7 +668,7 @@ bool FLegacyAssetBundleEntryTest::RunTest(const FString& Parameters)
 	MixedFormatEntry.AssetPaths.Add(FTopLevelAssetPath(TEXT("/Game/Meshes/ConcreteWall.ConcreteWall")));
 	MixedFormatEntry.AssetPaths.Add(FTopLevelAssetPath(TEXT("/Game/Meshes/GarbageCan.GarbageCan")));
 	MixedFormatEntry.AssetPaths.Add(FTopLevelAssetPath(TEXT("/Game/Blueprints/Widget.Widget_C")));
-	FString MixedFormatString = TEXT("(BundleName=\"MixedFormat\",AssetPaths=(\"/Game/Meshes/ConcreteWall.ConcreteWall\"),BundleAssets=(\"/Game/Meshes/GarbageCan.GarbageCan\",\"/Game/Blueprints/Widget.Widget_C\"))");
+	FString MixedFormatString = "(BundleName=\"MixedFormat\",AssetPaths=(\"/Game/Meshes/ConcreteWall.ConcreteWall\"),BundleAssets=(\"/Game/Meshes/GarbageCan.GarbageCan\",\"/Game/Blueprints/Widget.Widget_C\"))";
 	const TCHAR* MixedFormatBuffer = *MixedFormatString;
 	FAssetBundleEntry MixedFormatImported;
 	TestTrue(TEXT("Mixed format asset bundle imports from text"), MixedFormatImported.ImportTextItem(MixedFormatBuffer, PPF_Delimited, nullptr, GLog->Get()));

@@ -6,18 +6,20 @@
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/GCObject.h"
 #include "UObject/SoftObjectPath.h"
 
 class UPackage;
+class UStreamableRenderAsset;
 struct FAssetData;
 
 class AVALANCHEMEDIA_API FAvaPlaybackUtils
 {
 public:
 	/**
-	 * Reset the loaders of any loaded packages so the client can overwrite the files.
+	 * Flushes loaded packages so the client can write to the files.
 	*/
-	static void FlushPackageLoading(UPackage* InPackage);
+	static void FlushPackageLoading(UPackage* InPackage, bool bInResetLoaders=false);
 
 	/**
 	 * Checks if the given packages has been deleted on disk.
@@ -69,24 +71,47 @@ namespace UE::AvaPlayback::Utils
 	}
 
 	/**
+	 * Streams in the given object if it's a streamable asset.
+	 * returns a valid pointer to the object as a render asset if the asset was streamable
+	 */
+	UStreamableRenderAsset* StreamRenderAsset(UObject* InObject);
+
+	/** 
+	 * Caches the materials of the given object using the material bridge api
+	 * @param InObject the object to gather and cache materials for
+	 * @param InShaderProfile the shader profile to use for caching
+	 */
+	bool CacheObjectMaterials(UObject* InObject, FName InShaderProfile);
+
+	/**
 	 * Utility class to perform async load of assets. 
 	 */
-	class AVALANCHEMEDIA_API FAsyncAssetLoader : public TSharedFromThis<FAsyncAssetLoader>
+	class FAsyncAssetLoader : public FGCObject, public TSharedFromThis<FAsyncAssetLoader>
 	{
 	public:
+		void ProcessLoadedObject(UObject* InObject, FName InShaderProfile);
+
 		/**
 		 * @brief Issue the async load command. Returns immediately.
 		 * @param InAssetsToLoad Assets to load.
 		 *
 		 * The specified asset to load will added to the current set of pending assets.
 		 */
-		void BeginLoadingAssets(const TArray<FSoftObjectPath>& InAssetsToLoad);
+		AVALANCHEMEDIA_API void BeginLoadingAssets(const TArray<FSoftObjectPath>& InAssetsToLoad);
 
 		/** Returns true when all the requested assets have finished loading. */
-		bool IsLoadingCompleted() const
-		{
-			return PendingAssets.IsEmpty();
-		}
+		AVALANCHEMEDIA_API bool IsLoadingCompleted() const;
+
+		/** Removes objects that have all their materials completed */
+		void CleanupObjectsWithCompleteMaterials() const;
+
+		/** Removes streamable render assets that have fully been streamed in */
+		void CleanupStreamingAssets() const;
+
+		//~ Begin FGCObject
+		AVALANCHEMEDIA_API virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
+		AVALANCHEMEDIA_API virtual FString GetReferencerName() const override;
+		//~ End FGCObject
 
 		/** Delegate called when all assets have finished loading. */
 		DECLARE_MULTICAST_DELEGATE(FOnLoadingCompleted);
@@ -94,5 +119,7 @@ namespace UE::AvaPlayback::Utils
 
 	private:
 		TSet<FSoftObjectPath> PendingAssets;
+		mutable TArray<TObjectPtr<UObject>> PendingMaterialCompletionObjects;
+		mutable TArray<TObjectPtr<UStreamableRenderAsset>> PendingStreamingAssets;
 	};
 }

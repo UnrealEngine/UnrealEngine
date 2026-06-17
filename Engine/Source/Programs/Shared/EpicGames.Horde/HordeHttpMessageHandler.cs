@@ -30,7 +30,7 @@ namespace EpicGames.Horde
 		/// <param name="logger"></param>
 		public HordeHttpMessageHandler(ILogger<HordeHttpMessageHandler> logger)
 		{
-			_instance = new SocketsHttpHandler();
+			_instance = HttpMessageHandlers.CreateDefaultHandler();
 			_instance = new PolicyHttpMessageHandler(request => CreateDefaultTimeoutRetryPolicy(request, logger)) { InnerHandler = _instance };
 			_instance = new PolicyHttpMessageHandler(request => CreateHordeTransientErrorPolicy(request, logger)) { InnerHandler = _instance };
 		}
@@ -59,7 +59,7 @@ namespace EpicGames.Horde
 				logger.LogWarning(KnownLogEvents.Horde_BuildHealth_Ignore, ex, "{Method} {Url} retrying after {Time}s.", request.Method, request.RedactedRequestUri(), timespan.TotalSeconds);
 			}
 
-			TimeSpan[] retryTimes = new[] { TimeSpan.FromSeconds(5.0), TimeSpan.FromSeconds(10.0), TimeSpan.FromSeconds(15.0) };
+			TimeSpan[] retryTimes = [TimeSpan.FromSeconds(5.0), TimeSpan.FromSeconds(10.0), TimeSpan.FromSeconds(15.0)];
 			AsyncRetryPolicy retryPolicy = Policy.Handle<TimeoutRejectedException>().WaitAndRetryAsync(retryTimes, OnRetry);
 			return retryPolicy.WrapAsync(timeoutPolicy);
 		}
@@ -75,7 +75,7 @@ namespace EpicGames.Horde
 				return Task.CompletedTask;
 			}
 
-			TimeSpan[] retryTimes = new[] { TimeSpan.FromSeconds(1.0), TimeSpan.FromSeconds(5.0), TimeSpan.FromSeconds(10.0), TimeSpan.FromSeconds(30.0), TimeSpan.FromSeconds(30.0) };
+			TimeSpan[] retryTimes = [TimeSpan.FromSeconds(1.0), TimeSpan.FromSeconds(5.0), TimeSpan.FromSeconds(10.0), TimeSpan.FromSeconds(30.0), TimeSpan.FromSeconds(30.0)];
 
 			// Policy for transient errors is the same as HttpPolicyExtensions.HandleTransientHttpError(), but excludes HttpStatusCode.ServiceUnavailable (which is used as a response
 			// when allocating compute resources when none are available). This pathway is handled explicitly on the application side.
@@ -84,7 +84,7 @@ namespace EpicGames.Horde
 				.OrResult(x => (x.StatusCode >= HttpStatusCode.InternalServerError && x.StatusCode != HttpStatusCode.ServiceUnavailable) || x.StatusCode == HttpStatusCode.RequestTimeout)
 				.WaitAndRetryAsync(retryTimes, OnTimeoutAsync);
 		}
-		
+
 		/// <summary>
 		/// Create a default retry policy 
 		/// </summary>
@@ -92,8 +92,11 @@ namespace EpicGames.Horde
 		{
 			return HttpPolicyExtensions
 				.HandleTransientHttpError()
+				.Or<TaskCanceledException>(ex =>
+					ex.InnerException is TimeoutException &&
+					ex.InnerException.Message.Contains("ConnectTimeout", StringComparison.Ordinal))
 				.OrResult(response => response.StatusCode == HttpStatusCode.ServiceUnavailable)
-				.WaitAndRetryAsync(3, retryAttempt => TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)));
+				.WaitAndRetryAsync(6, retryAttempt => TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)));
 		}
 	}
 }

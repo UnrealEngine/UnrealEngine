@@ -196,7 +196,7 @@ void FSlateOpenGLContext::Initialize( void* InWindow, const FSlateOpenGLContext*
 	if (SDL_GL_LoadLibrary(nullptr) == false)
 	{
 		FString SdlError(ANSI_TO_TCHAR(SDL_GetError()));
-		UE_LOG(LogInit, Fatal, TEXT("FSlateOpenGLContext::Initialize - Unable to dynamically load libGL: %s\n."), *SdlError);
+		UE_LOGF(LogInit, Fatal, "FSlateOpenGLContext::Initialize - Unable to dynamically load libGL: %ls\n.", *SdlError);
 	}
 
 	int OpenGLMajorVersionToUse = 2;
@@ -226,7 +226,7 @@ void FSlateOpenGLContext::Initialize( void* InWindow, const FSlateOpenGLContext*
 		SDL_GL_SetAttribute( SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0 );
 	}
 
-	UE_LOG(LogInit, Log, TEXT("FSlateOpenGLContext::Initialize - creating OpenGL %d.%d context"), OpenGLMajorVersionToUse, OpenGLMinorVersionToUse);
+	UE_LOGF(LogInit, Log, "FSlateOpenGLContext::Initialize - creating OpenGL %d.%d context", OpenGLMajorVersionToUse, OpenGLMinorVersionToUse);
 	Context = SDL_GL_CreateContext( WindowHandle );
 	if (Context == nullptr)
 	{
@@ -238,7 +238,7 @@ void FSlateOpenGLContext::Initialize( void* InWindow, const FSlateOpenGLContext*
 		SDL_GL_GetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, &OpenGLMajorVersion );
 		SDL_GL_GetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, &OpenGLMinorVersion );
 
-		UE_LOG(LogInit, Fatal, TEXT("FSlateOpenGLContext::Initialize - Could not create OpenGL %d.%d context, SDL error: '%s'"), 
+		UE_LOGF(LogInit, Fatal, "FSlateOpenGLContext::Initialize - Could not create OpenGL %d.%d context, SDL error: '%ls'", 
 				OpenGLMajorVersion, OpenGLMinorVersion,
 				*SdlError
 			);
@@ -267,7 +267,7 @@ void FSlateOpenGLContext::Initialize( void* InWindow, const FSlateOpenGLContext*
 		#ifdef GL_KHR_debug
 				glDebugMessageControlARB(GL_DEBUG_SOURCE_API_ARB, GL_DEBUG_TYPE_OTHER_ARB, GL_DEBUG_SEVERITY_NOTIFICATION, 0, NULL, GL_FALSE);
 		#endif
-				UE_LOG(LogStandaloneRenderer,Verbose,TEXT("disabling reporting back of debug groups and markers to the OpenGL debug output callback"));
+				UE_LOGF(LogStandaloneRenderer,Verbose,"disabling reporting back of debug groups and markers to the OpenGL debug output callback");
 			}
 		#endif // GL_ARB_debug_output || GL_KHR_debug
 		}

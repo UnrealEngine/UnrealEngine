@@ -150,6 +150,7 @@ class FThreadHeartBeat : public FRunnable
 
 	CORE_API void FORCENOINLINE OnHang(double HangDuration, uint32 ThreadThatHung);
 	CORE_API void FORCENOINLINE OnPresentHang(double HangDuration);
+	CORE_API void FORCENOINLINE OnGPUHang(double HangDuration);
 
 	CORE_API bool IsEnabled();
 

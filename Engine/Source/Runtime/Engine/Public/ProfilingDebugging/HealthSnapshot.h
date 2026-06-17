@@ -69,7 +69,7 @@ public:
 	*/
 	ENGINE_API FHealthSnapshot(const TCHAR* Title, const FPerformanceTrackingChart* GameplayFPSChart);
 
-	virtual ~FHealthSnapshot() {}
+	virtual ~FHealthSnapshot() = default;
 
 	/**
 	* Dumps a text blob describing all stats captured by the snapshot to the given output device. Outputs to the LogHealthSnapshot log category.

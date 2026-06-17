@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 using EpicGames.Perforce;
 
 using UnrealGameSync;
-using UnrealGameSyncCmd.Utils;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace UnrealGameSyncCmd.Commands
 {
@@ -16,18 +16,23 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
+			ILogger logger = context.Logger ?? NullLogger.Instance;
+			if (context.PerforceClient == null || context.WorkspaceState == null || context.Arguments == null || context.UserWorkspaceSettings == null)
+			{
+				logger.LogWarning("Unable to determine status due to invalid CommandContext");
+				return;
+			}
+			IPerforceConnection perforceClient = context.PerforceClient;
+			WorkspaceStateWrapper state = context.WorkspaceState;
+
 			bool update = context.Arguments.HasOption("-Update");
 			context.Arguments.CheckAllArgumentsUsed();
 
-			UserWorkspaceSettings settings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
+			UserWorkspaceSettings settings = context.UserWorkspaceSettings;
 			logger.LogInformation("User: {UserName}", settings.UserName);
 			logger.LogInformation("Server: {ServerAndPort}", settings.ServerAndPort);
 			logger.LogInformation("Project: {ClientProjectPath}", settings.ClientProjectPath);
 
-			using IPerforceConnection perforceClient = await PerforceConnectionUtils.ConnectAsync(settings, context.LoggerFactory);
-
-			WorkspaceStateWrapper state = await WorkspaceStateUtils.ReadWorkspaceState(perforceClient, settings, context.UserSettings, logger);
 			if (update)
 			{
 				ProjectInfo newProjectInfo = await ProjectInfo.CreateAsync(perforceClient, settings, CancellationToken.None);

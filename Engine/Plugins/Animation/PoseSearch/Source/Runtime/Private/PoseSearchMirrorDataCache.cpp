@@ -41,7 +41,7 @@ void FMirrorDataCache::Init(const UMirrorDataTable* InMirrorDataTable)
 		}
 		else
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FMirrorDataCache::Init - UMirrorDataTable '%s' Skeleton is not set!"), *InMirrorDataTable->GetName());
+			UE_LOGF(LogPoseSearch, Error, "FMirrorDataCache::Init - UMirrorDataTable '%ls' Skeleton is not set!", *InMirrorDataTable->GetName());
 			Reset();
 		}
 	}
@@ -63,7 +63,7 @@ void FMirrorDataCache::Init(const UMirrorDataTable* InMirrorDataTable, const FBo
 		}
 		else
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FMirrorDataCache::Init - UMirrorDataTable '%s' Skeleton is not set!"), *InMirrorDataTable->GetName());
+			UE_LOGF(LogPoseSearch, Error, "FMirrorDataCache::Init - UMirrorDataTable '%ls' Skeleton is not set!", *InMirrorDataTable->GetName());
 			Reset();
 		}
 	}

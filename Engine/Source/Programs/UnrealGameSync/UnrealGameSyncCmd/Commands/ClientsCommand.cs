@@ -3,10 +3,9 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Logging;
-
+using EpicGames.Core;
 using EpicGames.Perforce;
-
+using Microsoft.Extensions.Logging;
 using UnrealGameSyncCmd.Options;
 using UnrealGameSyncCmd.Utils;
 
@@ -16,16 +15,15 @@ namespace UnrealGameSyncCmd.Commands
 	{
 	}
 
-	internal class ClientsCommand : Command
+	internal class ClientsCommand : ICommand
 	{
-		public override async Task ExecuteAsync(CommandContext context)
+		public static async Task ExecuteAsync(ILogger logger, CommandLineArguments args, ILoggerFactory loggerFactory)
 		{
-			ILogger logger = context.Logger;
+			ClientsCommandOptions options = args.ApplyTo<ClientsCommandOptions>(logger);
+			args.CheckAllArgumentsUsed();
 
-			ClientsCommandOptions options = context.Arguments.ApplyTo<ClientsCommandOptions>(logger);
-			context.Arguments.CheckAllArgumentsUsed();
+			using IPerforceConnection perforceClient = await PerforceConnectionUtils.ConnectAsync(options.ServerAndPort, options.UserName, null, loggerFactory);
 
-			using IPerforceConnection perforceClient = await PerforceConnectionUtils.ConnectAsync(options.ServerAndPort, options.UserName, null, context.LoggerFactory);
 			InfoRecord info = await perforceClient.GetInfoAsync(InfoOptions.ShortOutput);
 
 			List<ClientsRecord> clients = await perforceClient.GetClientsAsync(EpicGames.Perforce.ClientsOptions.None, perforceClient.Settings.UserName);

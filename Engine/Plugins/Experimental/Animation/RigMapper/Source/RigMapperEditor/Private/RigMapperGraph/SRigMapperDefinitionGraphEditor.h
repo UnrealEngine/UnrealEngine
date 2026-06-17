@@ -11,6 +11,7 @@
 class URigMapperDefinitionEditorGraphNode;
 class URigMapperDefinition;
 class URigMapperDefinitionEditorGraph;
+class SRigMapperValidationBanner;
 
 /**
  * 
@@ -33,18 +34,49 @@ public:
 
 	UE_API void SelectNodes(const TArray<FString>& Inputs, const TArray<FString>& Features, const TArray<FString>& Outputs, const TArray<FString>& NullOutputs);
 	UE_API void RebuildGraph();
+	UE_API void RefreshGraphNode(URigMapperDefinitionEditorGraphNode* InNode);
+	UE_API void CaptureKeyboard();
+
+	TSharedPtr<SRigMapperValidationBanner> GetValidationBanner() const 
+	{ 
+		return ValidationBanner; 
+	}
+
+	TObjectPtr<URigMapperDefinitionEditorGraph> GetEditorGraphObject() const
+	{
+		return GraphObj;
+	}
 
 private:
 	UE_API void ZoomToFitNodes(const TArray<URigMapperDefinitionEditorGraphNode*>& SelectedNodes) const;
 	static UE_API void GetAllLinkedNodes(const URigMapperDefinitionEditorGraphNode* BaseNode, TArray<URigMapperDefinitionEditorGraphNode*>& LinkedNodes, bool bDescend);
 	UE_API void HandleSelectionChanged(const TSet<UObject*>& Nodes);
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
+	void BindCommands();
+	void OnDeleteSelectedNodes();
+	bool CanDeleteNodes();
+
+	void SetFocusOnNode(URigMapperDefinitionEditorGraphNode* InNode);
+	void ClearFocusMode();
+	void ApplyFocusOpacity();
+	void OnToggleFocusMode();
+	void OnCreateComment();
 
 public:
-	SGraphEditor::FOnSelectionChanged OnSelectionChanged;
+	SGraphEditor::FOnSelectionChanged OnSelectionChanged;	
 	
 private:
 	TSharedPtr<SGraphEditor> GraphEditor;
 	TObjectPtr<URigMapperDefinitionEditorGraph> GraphObj;
+	/** Commands that are bound to delegates*/
+	TSharedPtr<FUICommandList> UICommandList;
+	TSharedPtr<SRigMapperValidationBanner> ValidationBanner;
+
+	/** Designates if focus mode is on*/
+	bool bFocusMode = false;
+	/** Nodes connected in the single chain focused by the user*/
+	TSet<URigMapperDefinitionEditorGraphNode*> FocusedNodes;
 
 	bool bSelectingNodes = false;
 

@@ -26,8 +26,14 @@ struct SSubmitOverrideParameters
 	FString Description;
 };
 
-DECLARE_DELEGATE_RetVal_TwoParams(FSubmitOverrideReply, FCanSubmitOverrideDelegate, const SSubmitOverrideParameters& InParameters /*InParameters*/, FText* ErrorMessageOut);
-DECLARE_DELEGATE_RetVal_OneParam(FSubmitOverrideReply, FSubmitOverrideDelegate, const SSubmitOverrideParameters& InParameters /*InParameters*/);
+struct FSubmitTitleOverrideParameters
+{
+	TUnion<FString, TArray<FString>> ToSubmit;
+};
+
+DECLARE_DELEGATE_RetVal_TwoParams(FSubmitOverrideReply, FCanSubmitOverrideDelegate, const SSubmitOverrideParameters& /*InParameters*/, FText* /*ErrorMessageOut*/);
+DECLARE_DELEGATE_RetVal_OneParam(FSubmitOverrideReply, FSubmitOverrideDelegate, const SSubmitOverrideParameters& /*InParameters*/);
+DECLARE_DELEGATE_RetVal_OneParam(FText, FSubmitTitleOverrideDelegate, const FSubmitTitleOverrideParameters& /*InParameters*/);
 
 class ISourceControlWindowsModule : public IModuleInterface
 {
@@ -54,6 +60,10 @@ public:
 	virtual void ShowConflictResolutionTab() = 0;
 	virtual bool CanShowConflictResolutionTab() const = 0;
 
+	virtual void ShowBranchExplorerTab() = 0;
+	virtual bool CanShowBranchExplorerTab() const = 0;
+	virtual bool IsVisibleBranchExplorerTab() const = 0;
+
 	virtual void SelectFiles(const TArray<FString>& Filenames) = 0;
 
 	DECLARE_EVENT_OneParam(ISourceControlWindowsModule, FChangelistFileDoubleClickedEvent, const FString&);
@@ -61,4 +71,6 @@ public:
 
 	FCanSubmitOverrideDelegate CanSubmitOverrideDelegate;
 	FSubmitOverrideDelegate SubmitOverrideDelegate;
+
+	FSubmitTitleOverrideDelegate SubmitTitleOverrideDelegate;
 };

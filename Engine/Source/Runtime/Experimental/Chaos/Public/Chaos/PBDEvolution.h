@@ -6,9 +6,6 @@
 #include "Chaos/PBDActiveView.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Chaos/KinematicGeometryParticles.h"
-#endif
 #include "Chaos/SoftsSolverCollisionParticles.h"
 #include "Chaos/VelocityField.h"
 
@@ -31,7 +28,7 @@ class FPBDEvolution : public TArrayCollection
 		FSolverReal LocalDamping = (FSolverReal)0.,
 		bool bDoQuasistatics = false, 
 		bool InbUsePerParticleDamping = false);
-	~FPBDEvolution() {}
+	~FPBDEvolution() = default;
 
 	// Advance one time step. Filter the input time step if specified.
 	CHAOS_API void AdvanceOneTimeStep(const FSolverReal Dt);

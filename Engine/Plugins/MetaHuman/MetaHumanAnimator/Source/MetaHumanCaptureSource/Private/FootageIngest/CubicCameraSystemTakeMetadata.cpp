@@ -44,7 +44,7 @@ static FString WrapLogMessage(const FString InMessage, const FCubicTakeInfo& InT
 static void ReportIssue(FText InMessage, const FCubicTakeInfo& InTakeInfo, FMetaHumanTakeInfo& OutTakeInfo)
 {
 	// Log and register as an issue, it's important to do both so the user has a reference log that can be sent, rather than just screenshots.
-	UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("%s"), *WrapLogMessage(InMessage.ToString(), InTakeInfo));
+	UE_LOGF(LogMetaHumanCaptureSource, Warning, "%ls", *WrapLogMessage(InMessage.ToString(), InTakeInfo));
 	OutTakeInfo.Issues.Emplace(MoveTemp(InMessage));
 }
 
@@ -103,7 +103,7 @@ static void ReportResolutionAddError(
 
 	case FResolutionResolver::EAddError::InvalidImageWrapper:
 		// Log detailed message but don't display that to the user (they don't know what the image wrapper is)
-		UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("%s"),
+		UE_LOGF(LogMetaHumanCaptureSource, Warning, "%ls",
 			*WrapLogMessage(FString::Format(TEXT("Image wrapper is in an invalid state for camera: {0}"), { CameraId, }), InCubicTakeInfo)
 		);
 		Message = FailedToDetermineCameraResolution;
@@ -187,12 +187,12 @@ static void LoadThumbnail(const FCubicTakeInfo& InCubicTakeInfo, FMetaHumanTakeI
 	{
 		if (!FFileHelper::LoadFileToArray(OutTakeInfo.RawThumbnailData, *InCubicTakeInfo.ThumbnailPath))
 		{
-			UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("Failed to load thumbnail: %s"), *InCubicTakeInfo.ThumbnailPath);
+			UE_LOGF(LogMetaHumanCaptureSource, Warning, "Failed to load thumbnail: %ls", *InCubicTakeInfo.ThumbnailPath);
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("Thumbnail not found: %s"), *InCubicTakeInfo.ThumbnailPath);
+		UE_LOGF(LogMetaHumanCaptureSource, Warning, "Thumbnail not found: %ls", *InCubicTakeInfo.ThumbnailPath);
 	}
 }
 
@@ -297,7 +297,7 @@ static void CheckForNonANSICharacters(const FCubicTakeInfo& InCubicTakeInfo, FMe
 	{
 		const FText Message = FText::Format(LOCTEXT("UnsupportedCharactersWithinTakeInfo", "Take '{0}' contains unsupported text characters"), FText::FromString(NonANSIContainingProperty));
 		OutTakeInfo.Issues.Add(Message);
-		UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("InCubicTakeInfo property '%s' contains unsupported non-ansi text characters."), *NonANSIContainingProperty);
+		UE_LOGF(LogMetaHumanCaptureSource, Warning, "InCubicTakeInfo property '%ls' contains unsupported non-ansi text characters.", *NonANSIContainingProperty);
 	}
 }
 
@@ -312,7 +312,7 @@ bool FCubicCameraSystemTakeParser::ParseCalibrationFile(const FString& InFileNam
 
 	if (CalibrationJson.IsEmpty())
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("Calibration file is empty: %s"), *InFileName);
+		UE_LOGF(LogMetaHumanCaptureSource, Warning, "Calibration file is empty: %ls", *InFileName);
 		return false;
 	}
 
@@ -395,7 +395,7 @@ TOptional<FCubicTakeInfo> FCubicCameraSystemTakeParser::ParseTakeMetadataFile(co
 
 			if (!FDateTime::ParseIso8601(*Date, CubicTakeInfo.Date))
 			{
-				UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("Failed to parse date string '%s' as an ISO8601 date"), *Date);
+				UE_LOGF(LogMetaHumanCaptureSource, Warning, "Failed to parse date string '%ls' as an ISO8601 date", *Date);
 			}
 
 			FString CalibrationFilePath;

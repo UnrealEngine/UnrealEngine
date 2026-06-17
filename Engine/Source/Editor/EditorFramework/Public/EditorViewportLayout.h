@@ -16,7 +16,7 @@ class IEditorViewportLayoutEntity : public TSharedFromThis<IEditorViewportLayout
 {
 public:
 	/** Virtual destruction */
-	virtual ~IEditorViewportLayoutEntity() {};
+	virtual ~IEditorViewportLayoutEntity() = default;
 
 	/** Return a widget that is represents this entity */
 	virtual TSharedRef<SWidget> AsWidget() const = 0;

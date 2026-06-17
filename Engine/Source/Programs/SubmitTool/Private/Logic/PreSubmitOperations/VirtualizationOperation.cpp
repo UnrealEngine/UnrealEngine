@@ -5,9 +5,12 @@
 #include "AnalyticsEventAttribute.h"
 #include "Configuration/Configuration.h"
 #include "Logic/Validators/ValidatorDefinition.h"
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Misc/Paths.h"
 #include "Misc/StringOutputDevice.h"
 #include "Models/ModelInterface.h"
+
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::VirtualizationToolOp, FVirtualizationOperation)
 
 const TCHAR* LexToString(FVirtualizationOperation::EVirtualizationErrorCode ErrorCode)
 {
@@ -52,7 +55,7 @@ void FVirtualizationOperation::ParseDefinition(const FString& InDefinition)
 
 	if(!Errors.IsEmpty())
 	{
-		UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+		UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 		FModelInterface::SetErrorState();
 	}
 }
@@ -66,7 +69,7 @@ bool FVirtualizationOperation::Activate()
 	return bIsValidSetup;
 }
 
-bool FVirtualizationOperation::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
+bool FVirtualizationOperation::Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
 	const FVirtualizationToolDefinition* TypedDefinition = GetTypedDefinition<FVirtualizationToolDefinition>();
 	check(TypedDefinition != nullptr);
@@ -161,8 +164,8 @@ bool FVirtualizationOperation::StartBuildingTool()
 		return false;
 	}
 
-	UE_LOG(LogValidators, Log, TEXT("[%s] Building Virtualization Tool"), *ValidatorName);
-	UE_LOG(LogValidatorsResult, Log, TEXT("[%s] Building Virtualization Tool"), *ValidatorName);
+	UE_LOGF(LogValidators, Log, "[%ls] Building Virtualization Tool", *ValidatorName);
+	UE_LOGF(LogValidatorsResult, Log, "[%ls] Building Virtualization Tool", *ValidatorName);
 
 	this->BuildProcessHandle = MakeUnique<FProcHandle>(
 		FPlatformProcess::CreateProc(
@@ -251,8 +254,8 @@ void FVirtualizationOperation::Tick(float InDeltatime)
 
 			if (CompileResult == 0)
 			{
-				UE_LOG(LogValidators, Log, TEXT("[%s] Virtualization Tool built successfully - %.1f(s)"), *ValidatorName, TotalCompileTime);
-				UE_LOG(LogValidatorsResult, Log, TEXT("[%s] Virtualization built successfully - %.1f(s)"), *ValidatorName, TotalCompileTime);
+				UE_LOGF(LogValidators, Log, "[%ls] Virtualization Tool built successfully - %.1f(s)", *ValidatorName, TotalCompileTime);
+				UE_LOGF(LogValidatorsResult, Log, "[%ls] Virtualization built successfully - %.1f(s)", *ValidatorName, TotalCompileTime);
 
 				bLaunchProcess = true;
 			}
@@ -291,11 +294,11 @@ void FVirtualizationOperation::ProcessOutput(const FString& InOutput)
 			&& !Line.Contains(" Warning: ")
 			&& !Line.Contains(" Log: "))
 		{
-			UE_LOG(LogValidators, Warning, TEXT("[%s]: %s"), *ValidatorName, *Line);
+			UE_LOGF(LogValidators, Warning, "[%ls]: %ls", *ValidatorName, *Line);
 		}
 		else
 		{
-			UE_LOG(LogValidators, Log, TEXT("[%s]: %s"), *ValidatorName, *Line);
+			UE_LOGF(LogValidators, Log, "[%ls]: %ls", *ValidatorName, *Line);
 		}
 	}
 }

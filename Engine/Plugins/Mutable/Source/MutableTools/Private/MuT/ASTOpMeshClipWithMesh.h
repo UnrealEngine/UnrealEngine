@@ -4,6 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "MuR/Operations.h"
+#include "MuR/Types.h"
 #include "MuR/Ptr.h"
 #include "MuT/AST.h"
 
@@ -19,7 +20,8 @@ namespace UE::Mutable::Private
 
 		ASTChild Source;
 		ASTChild ClipMesh;
-
+		EFaceCullStrategy FaceCullStrategy = EFaceCullStrategy::AllVerticesCulled;
+		
 	public:
 
 		ASTOpMeshClipWithMesh();
@@ -28,7 +30,7 @@ namespace UE::Mutable::Private
 
 		// ASTOp interface
 		virtual EOpType GetOpType() const override { return EOpType::ME_CLIPWITHMESH; }
-		virtual uint64 Hash() const override;
+		virtual uint32 Hash() const override;
 		virtual bool IsEqual(const ASTOp&) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef) const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;

@@ -23,7 +23,12 @@ namespace HordeServer
 			if (response is GetDashboardFeaturesResponse featuresResponse)
 			{
 				ComputeConfig computeConfig = _computeConfig.CurrentValue;
-				featuresResponse.ShowPoolEditor = computeConfig.VersionEnum < ConfigVersion.PoolsInConfigFiles && (computeConfig.Authorize(PoolAclAction.CreatePool, context.User) || computeConfig.Authorize(PoolAclAction.UpdatePool, context.User));
+
+				bool hasDbPools = computeConfig.VersionEnum < ConfigVersion.PoolsInConfigFiles;
+				featuresResponse.ShowPoolEditor = hasDbPools
+					&& (computeConfig.Authorize(PoolAclAction.CreatePool, context.User)
+						|| computeConfig.Authorize(PoolAclAction.UpdatePool, context.User));
+
 				featuresResponse.ShowRemoteDesktop = computeConfig.Authorize(AgentAclAction.UpdateAgent, context.User);
 			}
 		}

@@ -45,7 +45,7 @@ FCustomVersionRegistration GRegisterShapeComponentCustomVersion(FShapeComponentC
 UShapeComponent::UShapeComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	static const FName CollisionProfileName(TEXT("OverlapAllDynamic"));
+	static const FName CollisionProfileName("OverlapAllDynamic");
 	SetCollisionProfileName(CollisionProfileName);
 	BodyInstance.bAutoWeld = true;	//UShapeComponent by default has auto welding
 
@@ -68,7 +68,7 @@ UShapeComponent::UShapeComponent(const FObjectInitializer& ObjectInitializer)
 #endif // WITH_EDITOR
 
 	// Ignore streaming updates since GetUsedMaterials() is not implemented.
-	bIgnoreStreamingManagerUpdate = true;
+	SetIgnoreStreamingManagerUpdate(true);
 
 	bUseSystemDefaultObstacleAreaClass = true;
 	AreaClassOverride = nullptr;
@@ -114,7 +114,7 @@ void UShapeComponent::Serialize(FArchive& Ar)
 		// So null it out here so we don't end up with that runtime CDO SubObject from another server.
 		// If we migrated, it would show up as a RemoteObject and crash since its Outer is the CDO.
 		// Note: We should ban CDO mutation on runtime objects. This is never safe due to delta serialization.
-		if (ShapeBodySetup.IsRemote())
+		if (ShapeBodySetup.GetResidence() == EResidence::Remote)
 		{
 			ShapeBodySetup = nullptr;
 		}

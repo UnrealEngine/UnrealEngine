@@ -40,13 +40,6 @@ static TAutoConsoleVariable<int32> CVarMeshStreaming(
 	TEXT("When enabled mesh LODs will stream in based on what is visible on screen."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
-static int32 GNaniteCoarseMeshStreamingEnabled = 0;
-static FAutoConsoleVariableRef CVarNaniteCoarseMeshStreaming(
-	TEXT("r.Nanite.CoarseMeshStreaming"),
-	GNaniteCoarseMeshStreamingEnabled,
-	TEXT("Generates 2 Nanite coarse mesh LODs and dynamically streams in the higher quality LOD depending on TLAS usage of the proxy.\n"),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe);
-
 /** Collection of views that need to be taken into account for streaming. */
 TArray<FStreamingViewInfo> IStreamingManager::CurrentViewInfos;
 
@@ -292,7 +285,7 @@ bool TrackRenderAssetEvent(FStreamingRenderAsset* StreamingRenderAsset, UStreama
 						NewEvent.WantedMips				= LastEvent->WantedMips			= WantedMips;
 						NewEvent.Timestamp				= LastEvent->Timestamp			= float(FPlatformTime::Seconds() - GStartTime);
 						NewEvent.BoostFactor			= LastEvent->BoostFactor		= BoostFactor;
-						UE_LOG(LogContentStreaming, Log, TEXT("%s: \"%s\", ResidentMips: %d/%d, RequestedMips: %d, WantedMips: %d, Boost: %.1f (%s)"),
+						UE_LOGF(LogContentStreaming, Log, "%ls: \"%ls\", ResidentMips: %d/%d, RequestedMips: %d, WantedMips: %d, Boost: %.1f (%ls)",
 							FStreamingRenderAsset::GetStreamingAssetTypeStr(AssetType),
 							AssetName, LastEvent->NumResidentMips, ResourceState.MaxNumLODs, bIsDestroying ? 0 : LastEvent->NumRequestedMips, LastEvent->WantedMips, 
 							BoostFactor, bIsDestroying ? TEXT("DESTROYED") : TEXT("updated") );
@@ -557,7 +550,7 @@ void IStreamingManager::SetupViewInfos( float DeltaTime )
 			}
 			if ( !bFound )
 			{
-				UE_LOG(LogContentStreaming, Log, TEXT("Adding location: X=%.1f, Y=%.1f, Z=%.1f (override=%d, boost=%.1f)"), ViewInfo.ViewOrigin.X, ViewInfo.ViewOrigin.Y, ViewInfo.ViewOrigin.Z, ViewInfo.bOverrideLocation, ViewInfo.BoostFactor );
+				UE_LOGF(LogContentStreaming, Log, "Adding location: X=%.1f, Y=%.1f, Z=%.1f (override=%d, boost=%.1f)", ViewInfo.ViewOrigin.X, ViewInfo.ViewOrigin.Y, ViewInfo.ViewOrigin.Z, ViewInfo.bOverrideLocation, ViewInfo.BoostFactor );
 			}
 		}
 
@@ -577,7 +570,7 @@ void IStreamingManager::SetupViewInfos( float DeltaTime )
 			if ( !bFound )
 			{
 				FStreamingViewInfo& PrevViewInfo = GPrevViewLocations[PrevView];
-				UE_LOG(LogContentStreaming, Log, TEXT("Removing location: X=%.1f, Y=%.1f, Z=%.1f (override=%d, boost=%.1f)"), PrevViewInfo.ViewOrigin.X, PrevViewInfo.ViewOrigin.Y, PrevViewInfo.ViewOrigin.Z, PrevViewInfo.bOverrideLocation, PrevViewInfo.BoostFactor );
+				UE_LOGF(LogContentStreaming, Log, "Removing location: X=%.1f, Y=%.1f, Z=%.1f (override=%d, boost=%.1f)", PrevViewInfo.ViewOrigin.X, PrevViewInfo.ViewOrigin.Y, PrevViewInfo.ViewOrigin.Z, PrevViewInfo.bOverrideLocation, PrevViewInfo.BoostFactor );
 			}
 		}
 
@@ -742,7 +735,9 @@ FStreamingManagerCollection::FStreamingManagerCollection()
 	, DisableResourceStreamingCount(0)
 	, LoadMapTimeLimit(5.0f)
 	, RenderAssetStreamingManager(nullptr)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	, NaniteCoarseMeshStreamingManager(nullptr)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 #if PLATFORM_SUPPORTS_TEXTURE_STREAMING
 	// Disable texture streaming if that was requested (needs to happen before the call to ProcessNewlyLoadedUObjects, as that can load textures)
@@ -785,13 +780,6 @@ FStreamingManagerCollection::~FStreamingManagerCollection()
 	{
 		FSimpleStreamableAssetManager::Shutdown();
 	}
-	
-	if (NaniteCoarseMeshStreamingManager)
-	{
-		RemoveStreamingManager(NaniteCoarseMeshStreamingManager);
-		delete NaniteCoarseMeshStreamingManager;
-		NaniteCoarseMeshStreamingManager = nullptr;
-	}
 
 	RemoveStreamingManager(VirtualTextureStreamingManager);
 	delete VirtualTextureStreamingManager;
@@ -809,7 +797,7 @@ FStreamingManagerCollection::~FStreamingManagerCollection()
 	delete RenderAssetStreamingManager;
 	RenderAssetStreamingManager = nullptr;
 
-	UE_CLOG(StreamingManagers.Num() > 0, LogContentStreaming, Display, TEXT("There are %d unreleased StreamingManagers"), StreamingManagers.Num());
+	UE_CLOGF(StreamingManagers.Num() > 0, LogContentStreaming, Display, "There are %d unreleased StreamingManagers", StreamingManagers.Num());
 }
 
 /**
@@ -883,10 +871,6 @@ void FStreamingManagerCollection::UpdateResourceStreaming( float DeltaTime, bool
  */
 int32 FStreamingManagerCollection::StreamAllResources( float TimeLimit/*=0.0f*/ )
 {
-	// Disable mip-fading for upcoming texture updates.
-	float PrevMipLevelFadingState = GEnableMipLevelFading;
-	GEnableMipLevelFading = -1.0f;
-
 	FlushRenderingCommands();
 
 	if (FMath::IsNearlyZero(TimeLimit))
@@ -899,8 +883,6 @@ int32 FStreamingManagerCollection::StreamAllResources( float TimeLimit/*=0.0f*/ 
 
 	// Block till requests are finished, or time limit was reached.
 	int32 NumPendingRequests = BlockTillAllRequestsFinished(TimeLimit, true);
-
-	GEnableMipLevelFading = PrevMipLevelFadingState;
 
 	return NumPendingRequests;
 }
@@ -1010,8 +992,6 @@ bool FStreamingManagerCollection::IsRenderAssetStreamingEnabled(EStreamableRende
 		case EStreamableRenderAssetType::StaticMesh:
 		case EStreamableRenderAssetType::SkeletalMesh:
 			return FPlatformProperties::SupportsMeshLODStreaming() && CVarMeshStreaming.GetValueOnAnyThread() != 0;
-		case EStreamableRenderAssetType::NaniteCoarseMesh:
-			return FPlatformProperties::SupportsMeshLODStreaming() && GNaniteCoarseMeshStreamingEnabled != 0;
 		default:
 			break;
 		}
@@ -1052,10 +1032,12 @@ FVirtualTextureChunkStreamingManager& FStreamingManagerCollection::GetVirtualTex
 	return *VirtualTextureStreamingManager;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 Nanite::FCoarseMeshStreamingManager* FStreamingManagerCollection::GetNaniteCoarseMeshStreamingManager() const
 {
 	return NaniteCoarseMeshStreamingManager;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /** Don't stream world resources for the next NumFrames. */
 void FStreamingManagerCollection::SetDisregardWorldResourcesForFrames(int32 NumFrames )
@@ -1134,7 +1116,7 @@ bool FStreamingManagerCollection::Exec( UWorld* InWorld, const TCHAR* Cmd, FOutp
 void FStreamingManagerCollection::AddLevel( ULevel* Level )
 {
 #if STREAMING_LOG_LEVELS
-	UE_LOG(LogContentStreaming, Log, TEXT("FStreamingManagerCollection::AddLevel(\"%s\")"), *Level->GetOutermost()->GetName());
+	UE_LOGF(LogContentStreaming, Log, "FStreamingManagerCollection::AddLevel(\"%ls\")", *Level->GetOutermost()->GetName());
 #endif
 
 	// Route to streaming managers.
@@ -1149,7 +1131,7 @@ void FStreamingManagerCollection::AddLevel( ULevel* Level )
 void FStreamingManagerCollection::RemoveLevel( ULevel* Level )
 {
 #if STREAMING_LOG_LEVELS
-	UE_LOG(LogContentStreaming, Log, TEXT("FStreamingManagerCollection::RemoveLevel(\"%s\")"), *Level->GetOutermost()->GetName());
+	UE_LOGF(LogContentStreaming, Log, "FStreamingManagerCollection::RemoveLevel(\"%ls\")", *Level->GetOutermost()->GetName());
 #endif
 
 	// Route to streaming managers.
@@ -1182,7 +1164,7 @@ void FStreamingManagerCollection::NotifyActorDestroyed( AActor* Actor )
 }
 
 /** Called when a primitive is detached from an actor or another component. */
-void FStreamingManagerCollection::NotifyPrimitiveDetached( const UPrimitiveComponent* Primitive )
+void FStreamingManagerCollection::NotifyPrimitiveDetached( const IPrimitiveComponent* Primitive )
 {
 	// Route to streaming managers.
 	for( int32 ManagerIndex=0; ManagerIndex<StreamingManagers.Num(); ManagerIndex++ )
@@ -1193,7 +1175,7 @@ void FStreamingManagerCollection::NotifyPrimitiveDetached( const UPrimitiveCompo
 }
 
 /** Called when a primitive streaming data needs to be updated. */
-void FStreamingManagerCollection::NotifyPrimitiveUpdated( const UPrimitiveComponent* Primitive )
+void FStreamingManagerCollection::NotifyPrimitiveUpdated( const IPrimitiveComponent* Primitive )
 {
 	// Route to streaming managers.
 	for( int32 ManagerIndex=0; ManagerIndex<StreamingManagers.Num(); ManagerIndex++ )
@@ -1204,7 +1186,7 @@ void FStreamingManagerCollection::NotifyPrimitiveUpdated( const UPrimitiveCompon
 }
 
 /**  Called when a primitive streaming data needs to be updated in the last stage of the frame. */
-void FStreamingManagerCollection::NotifyPrimitiveUpdated_Concurrent( const UPrimitiveComponent* Primitive )
+void FStreamingManagerCollection::NotifyPrimitiveUpdated_Concurrent( const IPrimitiveComponent* Primitive )
 {
 	// Route to streaming managers.
 	for( int32 ManagerIndex=0; ManagerIndex<StreamingManagers.Num(); ManagerIndex++ )
@@ -1287,12 +1269,6 @@ void FStreamingManagerCollection::AddOrRemoveTextureStreamingManagerIfNeeded(boo
 			// Create the streaming manager and add the default streamers.
 			RenderAssetStreamingManager = new FRenderAssetStreamingManager();
 			AddStreamingManager( RenderAssetStreamingManager );		
-
-			if (IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::NaniteCoarseMesh))
-			{
-				NaniteCoarseMeshStreamingManager = new Nanite::FCoarseMeshStreamingManager();
-				AddStreamingManager(NaniteCoarseMeshStreamingManager);
-			}
 				
 			// TODO : Register all levels
 
@@ -1314,10 +1290,6 @@ void FStreamingManagerCollection::AddOrRemoveTextureStreamingManagerIfNeeded(boo
 		{
 			FlushRenderingCommands();
 			RenderAssetStreamingManager->BlockTillAllRequestsFinished();
-			if (NaniteCoarseMeshStreamingManager)
-			{
-				NaniteCoarseMeshStreamingManager->BlockTillAllRequestsFinished();
-			}
 
 			// Stream all LODs back in before disabling the streamer.
 			for( TObjectIterator<UStreamableRenderAsset>It; It; ++It )
@@ -1330,10 +1302,6 @@ void FStreamingManagerCollection::AddOrRemoveTextureStreamingManagerIfNeeded(boo
 				}
 			}
 			RenderAssetStreamingManager->BlockTillAllRequestsFinished();
-			if (NaniteCoarseMeshStreamingManager)
-			{
-				NaniteCoarseMeshStreamingManager->BlockTillAllRequestsFinished();
-			}
 
 			for( TObjectIterator<UStreamableRenderAsset>It; It; ++It )
 			{
@@ -1346,13 +1314,6 @@ void FStreamingManagerCollection::AddOrRemoveTextureStreamingManagerIfNeeded(boo
 			RemoveStreamingManager(RenderAssetStreamingManager);
 			delete RenderAssetStreamingManager;
 			RenderAssetStreamingManager = nullptr;
-
-			if (NaniteCoarseMeshStreamingManager)
-			{
-				RemoveStreamingManager(NaniteCoarseMeshStreamingManager);
-				delete NaniteCoarseMeshStreamingManager;
-				NaniteCoarseMeshStreamingManager = nullptr;
-			}
 		}
 	}
 }
@@ -1428,26 +1389,19 @@ FAudioChunkHandle::FAudioChunkHandle()
 	, ChunkRevision(INDEX_NONE)
 #endif
 {
-}
+} 
 
-FAudioChunkHandle::FAudioChunkHandle(const uint8* InData, uint32 NumBytes, const FSoundWaveProxyPtr&  InSoundWave, const FName& SoundWaveName, uint32 InChunkIndex, uint64 InCacheLookupID)
+FAudioChunkHandle::FAudioChunkHandle(const uint8* InData, uint32 NumBytes, const TSharedRef<const FSoundWaveData>&  InSoundWave, const FName& SoundWaveName, uint32 InChunkIndex, uint64 InCacheLookupID)
 	: CachedData(InData)
 	, CachedDataNumBytes(NumBytes)
 	, CorrespondingWaveName(SoundWaveName)
+	, CorrespondingWaveGuid(InSoundWave->GetGUID())
 	, ChunkIndex(InChunkIndex)
 #if WITH_EDITOR
-	, CorrespondingWave(InSoundWave->GetSoundWaveData())
-	, ChunkRevision(InSoundWave.IsValid()? InSoundWave->GetCurrentChunkRevision() : 0)
+	, CorrespondingWave(InSoundWave)
+	, ChunkRevision(InSoundWave->GetCurrentChunkRevision())
 #endif
 {
-	if (InSoundWave.IsValid())
-	{
-		TSharedPtr<FSoundWaveData> SoundWaveData = InSoundWave->GetSoundWaveData();
-		if (SoundWaveData.IsValid())
-		{
-			CorrespondingWaveGuid = SoundWaveData->GetGUID();
-		}
-	}
 }
 
 FAudioChunkHandle::FAudioChunkHandle(const FAudioChunkHandle& Other)
@@ -1548,7 +1502,7 @@ bool FAudioChunkHandle::IsValid() const
 #if WITH_EDITOR
 bool FAudioChunkHandle::IsStale() const
 {
-	TSharedPtr<FSoundWaveData, ESPMode::ThreadSafe> SoundWaveDataPtr = CorrespondingWave.Pin();
+	TSharedPtr<const FSoundWaveData, ESPMode::ThreadSafe> SoundWaveDataPtr = CorrespondingWave.Pin();
 
 	if (SoundWaveDataPtr.IsValid())
 	{
@@ -1562,17 +1516,76 @@ bool FAudioChunkHandle::IsStale() const
 }
 #endif
 
-FAudioChunkHandle IAudioStreamingManager::BuildChunkHandle(const uint8* InData, uint32 NumBytes, const FSoundWaveProxyPtr&  InSoundWave, const FName& SoundWaveName, uint32 InChunkIndex, uint64 InCacheLookupID)
+bool IAudioStreamingManager::RequestChunk(const TSharedRef<const FSoundWaveData>& SoundWave, uint32 ChunkIndex,
+	TFunction<void(EAudioChunkLoadResult)> OnLoadCompleted, ENamedThreads::Type ThreadToCallOnLoadCompletedOn, bool bForImmediatePlayback)
+{
+	static bool bDidWarn = false;
+	if (!bDidWarn)
+	{
+		UE_LOG(LogContentStreaming, Warning, TEXT("This virtual function must be overridden, and will be pure virtual in a future release."));
+		bDidWarn = true;
+	}
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return RequestChunk(FSoundWaveProxy::CreateNonUpdatingCopy(SoundWave), ChunkIndex, OnLoadCompleted, ThreadToCallOnLoadCompletedOn, bForImmediatePlayback);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+FAudioChunkHandle IAudioStreamingManager::GetLoadedChunk(const TSharedRef<const FSoundWaveData>& SoundWave, uint32 ChunkIndex, bool bBlockForLoad, bool bForImmediatePlayback) const
+{
+	static bool bDidWarn = false;
+	if (!bDidWarn)
+	{
+		UE_LOG(LogContentStreaming, Warning, TEXT("This virtual function must be overridden, and will be pure virtual in a future release."));
+		bDidWarn = true;
+	}
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return GetLoadedChunk(FSoundWaveProxy::CreateNonUpdatingCopy(SoundWave), ChunkIndex, bBlockForLoad, bForImmediatePlayback);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void IAudioStreamingManager::HandleStarvation(const TSharedPtr<FSoundWaveProxy>& SoundWave, const uint32 ChunkIndex, const uint32 InBytesProduced,
+	const uint32 InBytesExpected)
+{
+	if (ensure(SoundWave.IsValid()))
+	{
+		HandleStarvation(SoundWave->GetSoundWaveDataRef(), ChunkIndex, InBytesProduced, InBytesExpected);
+	}
+}
+
+FAudioChunkHandle IAudioStreamingManager::BuildChunkHandle(const uint8* InData, uint32 NumBytes, const TSharedRef<const FSoundWaveData>&  InSoundWaveData, const FName& SoundWaveName, uint32 InChunkIndex, uint64 InCacheLookupID)
+{
+	return FAudioChunkHandle(InData, NumBytes, InSoundWaveData, SoundWaveName, InChunkIndex, InCacheLookupID);
+}
+
+FAudioChunkHandle IAudioStreamingManager::BuildChunkHandle(const uint8* InData, uint32 NumBytes, const FSoundWaveProxyPtr& InSoundWave,
+	const FName& SoundWaveName, uint32 InChunkIndex, uint64 CacheLookupID)
 {
 	if (ensure(InSoundWave.IsValid()))
 	{
-		return FAudioChunkHandle(InData, NumBytes, InSoundWave, SoundWaveName, InChunkIndex, InCacheLookupID);
+		return BuildChunkHandle(InData, NumBytes, InSoundWave->GetSoundWaveDataRef(), SoundWaveName, InChunkIndex, CacheLookupID);
 	}
-
+		
 	return {};
 }
 
 void IAudioStreamingManager::LogWarning()
 {
-	UE_LOG(LogContentStreaming, Warning, TEXT("This function is now deprecated on IAudioStreamingManager and no-ops."));
+	UE_LOGF(LogContentStreaming, Warning, "This function is now deprecated on IAudioStreamingManager and no-ops.");
+}
+
+void IStreamingManager::NotifyPrimitiveDetached(const UPrimitiveComponent* Primitive)
+{
+	NotifyPrimitiveDetached(Primitive->GetPrimitiveComponentInterface());
+}
+
+void IStreamingManager::NotifyPrimitiveUpdated(const UPrimitiveComponent* Primitive)
+{
+	NotifyPrimitiveUpdated(Primitive->GetPrimitiveComponentInterface());
+}
+
+void IStreamingManager::NotifyPrimitiveUpdated_Concurrent(const UPrimitiveComponent* Primitive)
+{
+	NotifyPrimitiveUpdated_Concurrent(Primitive->GetPrimitiveComponentInterface());
 }

@@ -7,7 +7,7 @@
 
 class UAbstractSkeletonLabelCollection;
 
-namespace UE::UAF::Labels
+namespace UE::UAF::Editor
 {
 	class FLabelCollectionEditorToolkit : public FAssetEditorToolkit
 	{

@@ -25,6 +25,7 @@ export type FailureKind =
 	'Syntax error' |
 	'Disallowed files' |
 	'Approval required' |
+	'Blocked' |
 	'Unit Test error'
 
 export enum AvailableTypeEnum {
@@ -102,6 +103,7 @@ export type BotStatusFields = Partial<PauseStatusFields> & {
 	lastBlockage?: number
 
 	retry_cl?: number
+	deferred_cl?: number
 }
 
 export type EdgeStatusFields = BotStatusFields & {
@@ -117,6 +119,7 @@ export type EdgeStatusFields = BotStatusFields & {
 	excludeDescriptions: string[]
 
 	lastGoodCL?: number
+	lastGoodCLPath?: string | number
 	lastGoodCLJobLink?: string
 	lastGoodCLDate?: Date
 	waitingForCISLink?: string
@@ -171,6 +174,7 @@ export type ConflictStatusFields = {
 	target?: string
 	targetStream?: string 
 	kind: FailureKind
+	disableStompReason?: string
 	author: string
 	owner: string
 	slackLinks: string[]

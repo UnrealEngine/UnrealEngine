@@ -82,7 +82,7 @@ UObject* USoundCueFactoryNew::FactoryCreateNew(UClass* Class, UObject* InParent,
 
 			if (SoundObjects.Num() > RandomNode->GetMaxChildNodes())
 			{
-				UE_LOG(LogAudio, Warning, TEXT("RandomNode is limited to %d input Sound Sources. Excess Sound Sources in SoundCue %s will be left unconnected."), RandomNode->GetMaxChildNodes(), *Name.ToString());
+				UE_LOGF(LogAudio, Warning, "RandomNode is limited to %d input Sound Sources. Excess Sound Sources in SoundCue %ls will be left unconnected.", RandomNode->GetMaxChildNodes(), *Name.ToString());
 			}
 
 			if (UEdGraph* SoundCueGraph = SoundCue->GetGraph())

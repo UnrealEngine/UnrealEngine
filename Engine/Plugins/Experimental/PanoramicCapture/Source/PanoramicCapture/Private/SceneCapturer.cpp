@@ -1117,7 +1117,7 @@ void USceneCapturer::Tick( float DeltaTime )
         {
             FlushRenderingCommands();
             CaptureGameMode->ClearPause();
-            //GPauseRenderingRealtimeClock = false;
+
             CaptureStep = ECaptureStep::Pause;
             FlushRenderingCommands();
         }
@@ -1132,7 +1132,7 @@ void USceneCapturer::Tick( float DeltaTime )
 			}
 
             CaptureGameMode->SetPause(CapturePlayerController);
-            //GPauseRenderingRealtimeClock = true;
+
             CaptureStep = ECaptureStep::SetStartPosition;
             FlushRenderingCommands();
         }
@@ -1338,7 +1338,6 @@ void USceneCapturer::Tick( float DeltaTime )
 				// ----------------------------------------------------------------------------------------
 				// EXIT 
 				CaptureGameMode->ClearPause();
-				//GPauseRenderingRealtimeClock = false;
 
 				FTimespan OverallDuration = FDateTime::UtcNow() - OverallStartTime;
 

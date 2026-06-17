@@ -53,9 +53,16 @@ public:
 		// LocalToWorld transform 
 		// Note: non-uniform scale is not supported and the X scale element will be used for uniform scaling.
 		FTransform LocalToWorldTransform;
+		
+		// The potentially flattened scale of this state, if this view is orthographic. Otherwise, a unit vector.
+		// When rendering gizmos, `FScaleMatrix(FlattenScale)` can be applied to a rendering matrix so that gizmos never clip into the near orthographic view plane, even at extreme distances.
+		FVector FlattenScale = FVector::OneVector;
 
 		// Pixel to world scale. Also accounts for DPI scale, @see IToolsContextRenderAPI::ViewCameraState.
 		double PixelToWorldScale = 1.0;
+
+		// The screen space depth of the reference point used to compute PixelToWorldScale. Defaults to -1.0 (unset). Should not be used if negative.
+		double DepthAtPixelToWorldReferencePoint = -1.0;
 
 		// Interact state, if not equal to none, overrides the element's interact state 
 		EGizmoElementInteractionState InteractionState = EGizmoElementInteractionState::None;
@@ -66,15 +73,20 @@ public:
 		// Current state used for rendering lines
 		FGizmoElementLineRenderStateAttributes LineRenderState;
 
-		// Initialize state 
-		void Initialize(const FSceneView* InSceneView, FTransform InTransform, const double InDPIScale = 1.0)
-		{
-			LocalToWorldTransform = InTransform;
-			PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(InSceneView, InTransform.GetLocation(), InDPIScale);
-		}
+		// Initialize state
+		INTERACTIVETOOLSFRAMEWORK_API void Initialize(const UE::GizmoRenderingUtil::ISceneViewInterface& InView, const FTransform& InTransform, const double InDPIScale = 1.0);
+
+		// Initialize state
+		UE_DEPRECATED(5.8, "Use Initialize with ISceneViewInterface instead.")
+		INTERACTIVETOOLSFRAMEWORK_API void Initialize(const FSceneView* InSceneView, FTransform InTransform, const double InDPIScale = 1.0);
 
 		// Returns the mesh material based on the current interaction state.
 		const UMaterialInterface* GetCurrentMaterial()
+		{
+			return MeshRenderState.GetMaterial(InteractionState);
+		}
+
+		const UMaterialInterface* GetCurrentMaterial() const
 		{
 			return MeshRenderState.GetMaterial(InteractionState);
 		}
@@ -85,11 +97,30 @@ public:
 			return MeshRenderState.GetVertexColor(InteractionState);
 		}
 
+		// Returns the mesh vertex color based on the current interaction state.
+		FLinearColor GetCurrentVertexColor() const
+		{
+			return MeshRenderState.GetVertexColor(InteractionState);
+		}
+
 		// Returns the line color based on the current interaction state.
 		FLinearColor GetCurrentLineColor()
 		{
 			return LineRenderState.GetLineColor(InteractionState);
 		}
+
+		// Returns the line color based on the current interaction state.
+		FLinearColor GetCurrentLineColor() const
+		{
+			return LineRenderState.GetLineColor(InteractionState);
+		}
+		
+		// Returns the flatten scale if the LocalToWorldTransform is safe to flatten. Otherwise, returns an unscaled matrix.
+		INTERACTIVETOOLSFRAMEWORK_API FScaleMatrix SafeFlattenMatrix() const;
+		
+		// Returns the flatten scale if the provided LocalToWorldTransform is safe to flatten. Otherwise, returns an unscaled matrix.
+		// Useful if the transform matrix is altered elsewhere, and you need to ensure proper scaling for rendering.
+		INTERACTIVETOOLSFRAMEWORK_API FScaleMatrix SafeFlattenMatrix(const FTransform& InLocalToWorldTransform) const;
 	};
 
 	struct FLineTraceTraversalState
@@ -101,23 +132,14 @@ public:
 		// Pixel to world scale
 		double PixelToWorldScale = 1.0;
 
-		// View context is perspective projecion
+		// View context is perspective projection
 		bool bIsPerspectiveProjection = true;
 
 		// The criteria that determines the singular element when multiple are hit.
 		EGizmoElementHitSortType HitSortType = EGizmoElementHitSortType::Closest;
 
-		// Initialize state 
-		void Initialize(const UGizmoViewContext* InGizmoViewContext, FTransform InTransform)
-		{
-			check(InGizmoViewContext);
-
-			LocalToWorldTransform = InTransform;
-			bIsPerspectiveProjection = InGizmoViewContext->IsPerspectiveProjection();
-
-			constexpr bool bUseDPIScaleFromViewContext = true;
-			PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(InGizmoViewContext, InTransform.GetLocation(), bUseDPIScaleFromViewContext);
-		}
+		// Initialize state
+		INTERACTIVETOOLSFRAMEWORK_API void Initialize(const UGizmoViewContext* InGizmoViewContext, FTransform InTransform);
 	};
 
 	/** Contains information about a line trace, in addition to FInputRayHit. */
@@ -189,6 +211,16 @@ public:
 	// Whether element is enabled when element state is subdued.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetEnabledForSubduedState(bool bInEnabledForSubduedState);
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool GetEnabledForSubduedState();
+
+	// Sets the custom visibility function. Note that this is called in addition to built-in logic rather than as a replacement.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetIsVisibleFunction(
+		TUniqueFunction<bool(
+			const FSceneView* InView, EViewInteractionState InCurrentViewInteractionState, EGizmoElementInteractionState InCurrentInteractionState, 
+			const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter)>&& InIsVisibleFunction);
+
+	// Sets the custom hittability function. Note that this is called in addition to built-in logic rather than as a replacement.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetIsHittableFunction(
+		TUniqueFunction<bool(const UGizmoViewContext* InViewContext, const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter)>&& InIsHittableFunction);
 
 	// For an element hierarchy representing multiple parts of a single gizmo, the part identifier establishes 
 	// a correspondence between a gizmo part and the elements that represent that part. The recognized
@@ -502,6 +534,14 @@ protected:
 	UPROPERTY()
 	bool bEnabledForSubduedState = true;
 
+	// An optional custom function to determine visibility of the element. Note that this is called in addition to the built-in checks, not in place of it.
+	TUniqueFunction<bool(
+		const FSceneView* InView, EViewInteractionState InCurrentViewInteractionState, EGizmoElementInteractionState InCurrentInteractionState, 
+		const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter)> IsVisibleFunction = nullptr;
+
+	// An optional custom function to determine hittability of the element. Note that this is called in addition to the built-in checks, not in place of it.
+	TUniqueFunction<bool(const UGizmoViewContext* InViewContext, const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter)> IsHittableFunction = nullptr;
+
 	// Part identifier
 	UPROPERTY()
 	uint32 PartIdentifier = DefaultPartIdentifier;
@@ -606,6 +646,11 @@ protected:
 	INTERACTIVETOOLSFRAMEWORK_API bool GetSubElementsRecursive(TArray<TObjectPtr<UGizmoElementBase>>& OutElements, const uint32 InPartId) const;
 
 	// Return whether element is currently visible.
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool IsVisible(const FSceneView* View, EViewInteractionState InCurrentViewInteractionState, EGizmoElementInteractionState InCurrentInteractionState, 
+		const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter) const;
+
+	// Return whether element is currently visible.
+	UE_DEPRECATED(5.8, "Use IsVisible that accepts a ViewInteractionState instead.")
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool IsVisible(const FSceneView* View, EGizmoElementInteractionState InCurrentInteractionState, 
 		const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter) const;
 

@@ -2,10 +2,6 @@
 
 #pragma once
 
-#include "Experimental/ZenGlobals.h"
-
-#if UE_WITH_ZEN
-
 #include "Containers/StringFwd.h"
 #include "Http/HttpClient.h"
 #include "Serialization/CompactBinaryPackage.h"
@@ -28,20 +24,20 @@ public:
 		THttpUniquePtr<IHttpRequest>&& InRequest,
 		FZenServiceInstance& InZenServiceInstance,
 		FOnComplete&& InOnComplete,
-		int InMaxAttempts = 1);
+		int InMaxAttempts,
+		bool InUseSoftRecovery);
 
 	ZEN_API const IHttpResponse& GetHttpResponse();
 	ZEN_API const FCbPackage& GetResponsePackage();
 
 	ZEN_API void SendAsync();
 
+	ZEN_API FString GetPayloadAsString() const;
 protected:
 	// IHttpReceiver Interface
 
 	ZEN_API IHttpReceiver* OnCreate(IHttpResponse& LocalResponse);
 	ZEN_API IHttpReceiver* OnComplete(IHttpResponse& LocalResponse);
-
-	ZEN_API FString GetPayloadAsString() const;
 
 protected:
 	THttpUniquePtr<IHttpRequest> Request;
@@ -51,9 +47,8 @@ protected:
 	UE::Zen::FCbPackageReceiver BaseReceiver;
 	FOnComplete OnCompleteCallback;
 	const int MaxAttempts;
+	const bool UseSoftRecovery;
 	int Attempt;
 };
 
 } // namespace UE::Zen
-
-#endif // UE_WITH_ZEN

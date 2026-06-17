@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "IDetailsView.h"
 #include "IPropertyTypeCustomization.h"
+#include "HAL/IConsoleManager.h" // TAutoConsoleVariable
 #include "PropertyEditorDelegates.h"
 
 #include "Modules/ModuleInterface.h"
@@ -82,7 +83,7 @@ class FAssetEditorToolkit;
 class IPropertyTypeIdentifier
 {
 public:
-	virtual ~IPropertyTypeIdentifier() {}
+	virtual ~IPropertyTypeIdentifier() = default;
 
 	/**
 	 * Called to identify if a property type is customized
@@ -291,7 +292,7 @@ public:
 
 	/**
 	 * Registers a property type customization
-	 * A property type is a specific FProperty type, a struct, or enum type
+	 * A property type is a specific FProperty type, a struct, instanced Object property, or enum type
 	 *
 	 * @param PropertyTypeName		The name of the property type to customize.  For structs and enums this is the name of the struct class or enum	(not StructProperty or ByteProperty) 
 	 * @param PropertyTypeLayoutDelegate	The delegate to call when querying for a custom layout of the property type
@@ -359,6 +360,9 @@ public:
 	 * so the property module can clean up its data.  Needed to support dynamic reloading of modules
 	 */
 	virtual void NotifyCustomizationModuleChanged();
+
+	UE_EXPERIMENTAL(5.8, "This function may be removed and replaced with some other signaling mechanism.")
+	virtual void RequestRefreshOfAllDetailsPanels();
 
 	/**
 	 * Creates a new detail view
@@ -450,6 +454,9 @@ public:
 	DECLARE_EVENT(PropertyEditorModule, FPropertyEditorOpenedEvent);
 	virtual FPropertyEditorOpenedEvent& OnPropertyEditorOpened() { return PropertyEditorOpened; }
 
+	DECLARE_EVENT_OneParam(PropertyEditorModule, FOnPropertyMatrixAssetsSaved, const TArray<UObject*>&);
+	virtual FOnPropertyMatrixAssetsSaved& OnPropertyMatrixAssetsSaved() { return PropertyMatrixAssetsSaved; }
+
 	const FCustomDetailLayoutNameMap& GetClassNameToDetailLayoutNameMap() const { return ClassNameToDetailLayoutNameMap; }
 
 	/** Get the global row extension generators. */
@@ -461,6 +468,8 @@ public:
 		bCanUsePropertyMatrixOverride = bInCanUsePropertyMatrix; 
 	} 
 
+	UE_EXPERIMENTAL(5.8, "This CVar may be removed.")
+	PROPERTYEDITOR_API static TAutoConsoleVariable<bool> CVarAllowPropertyMatrixForNonActors;
 private:
 
 	/**
@@ -508,6 +517,8 @@ private:
 	TMap<FName, TSharedPtr<FClassSectionMapping>> ClassSectionMappings;
 	/** Event to be called when a property editor is opened */
 	FPropertyEditorOpenedEvent PropertyEditorOpened;
+	/** Event to be called when assets are saved in bulk from the property matrix editor. */
+	FOnPropertyMatrixAssetsSaved PropertyMatrixAssetsSaved;
 	/** Mapping of registered floating UStructs to their struct proxy so they show correctly in the details panel */
 	TMap<FName, FStructProperty*> RegisteredStructToProxyMap;
 	/** Shared thumbnail pool used by property row generators */

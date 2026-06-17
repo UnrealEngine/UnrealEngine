@@ -222,7 +222,7 @@ void UMoviePipelineDeferredPassBase::SetupImpl(const MoviePipeline::FMoviePipeli
 
 	if (bAddDefaultLayer && (GetNumStencilLayers() == 0))
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("The 'Add Default Layer' deferred rendering option requires at least one Actor or Data Layer to be specified."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "The 'Add Default Layer' deferred rendering option requires at least one Actor or Data Layer to be specified.");
 		GetPipeline()->Shutdown(true);
 		return;
 	}
@@ -232,7 +232,7 @@ void UMoviePipelineDeferredPassBase::SetupImpl(const MoviePipeline::FMoviePipeli
 		StencilLayerMaterial = StencilMatRef.LoadSynchronous();
 		if (!StencilLayerMaterial)
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to load Stencil Mask material, stencil layers will be incorrect. Path: %s"), *StencilMatRef.ToString());
+			UE_LOGF(LogMovieRenderPipeline, Error, "Failed to load Stencil Mask material, stencil layers will be incorrect. Path: %ls", *StencilMatRef.ToString());
 		}
 	}
 	
@@ -365,7 +365,7 @@ void UMoviePipelineDeferredPassBase::SetupImpl(const MoviePipeline::FMoviePipeli
 			const int32 CustomDepthWithStencil = 3;
 			if (PreviousCustomDepthValue != CustomDepthWithStencil)
 			{
-				UE_LOG(LogMovieRenderPipeline, Log, TEXT("Overriding project custom depth/stencil value to support a stencil pass."));
+				UE_LOGF(LogMovieRenderPipeline, Log, "Overriding project custom depth/stencil value to support a stencil pass.");
 				// We use ECVF_SetByProjectSetting otherwise once this is set once by rendering, the UI silently fails
 				// if you try to change it afterwards. This SetByProjectSetting will fail if they have manipulated the cvar via the console
 				// during their current session but it's less likely than changing the project settings.
@@ -431,7 +431,7 @@ void UMoviePipelineDeferredPassBase::TeardownImpl()
 		{
 			if (CVar->GetInt() != PreviousCustomDepthValue.GetValue())
 			{
-				UE_LOG(LogMovieRenderPipeline, Log, TEXT("Restoring custom depth/stencil value to: %d"), PreviousCustomDepthValue.GetValue());
+				UE_LOGF(LogMovieRenderPipeline, Log, "Restoring custom depth/stencil value to: %d", PreviousCustomDepthValue.GetValue());
 				CVar->Set(PreviousCustomDepthValue.GetValue(), EConsoleVariableFlags::ECVF_SetByProjectSetting);
 			}
 		}
@@ -996,7 +996,7 @@ UE::MoviePipeline::FImagePassCameraViewData UMoviePipelineDeferredPassBase::GetC
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to find Camera Component for Shot: %d CameraIndex: %d"), GetPipeline()->GetCurrentShotIndex(), InOutSampleState.OutputState.CameraIndex);
+			UE_LOGF(LogMovieRenderPipeline, Error, "Failed to find Camera Component for Shot: %d CameraIndex: %d", GetPipeline()->GetCurrentShotIndex(), InOutSampleState.OutputState.CameraIndex);
 		}
 
 		return OutCameraData;
@@ -1250,7 +1250,7 @@ void UMoviePipelineDeferredPass_PathTracer::SetupImpl(const MoviePipeline::FMovi
 {
 	if (!CheckIfPathTracerIsSupported())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Cannot render a Path Tracer pass, Path Tracer is not enabled by this project."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Cannot render a Path Tracer pass, Path Tracer is not enabled by this project.");
 		GetPipeline()->Shutdown(true);
 		return;
 	}

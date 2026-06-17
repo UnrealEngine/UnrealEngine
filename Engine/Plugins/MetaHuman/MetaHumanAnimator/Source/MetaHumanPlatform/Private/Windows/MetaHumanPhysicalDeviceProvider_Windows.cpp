@@ -14,14 +14,14 @@
  	ID3D12DynamicRHI* RHI = ((GDynamicRHI && GDynamicRHI->GetInterfaceType() == ERHIInterfaceType::D3D12) ? GetID3D12DynamicRHI() : nullptr);
  	if (!RHI)
  	{
- 		UE_LOG(LogMetaHumanPlatform, Warning, TEXT("Unable to enumerate GPUs - unsupported RHI"));
+ 		UE_LOGF(LogMetaHumanPlatform, Warning, "Unable to enumerate GPUs - unsupported RHI");
  		return false;
  	}
 
  	const TArray<FD3D12MinimalAdapterDesc> Adapters = RHI->RHIGetAdapterDescs();
  	if (Adapters.Num() != 1)
  	{
- 		UE_LOG(LogMetaHumanPlatform, Warning, TEXT("Unable to enumerate GPUs - multiple adapters"));
+ 		UE_LOGF(LogMetaHumanPlatform, Warning, "Unable to enumerate GPUs - multiple adapters");
  		return false;
  	}
  	OutUEPhysicalDeviceLUID = FString::Printf(TEXT("%08x"), Adapters[0].Desc.AdapterLuid.LowPart);

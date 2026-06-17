@@ -35,6 +35,7 @@ private:
 
 	int32 PriorityIndexLock;
 	TMap<EGLTFTaskPriority, TArray<TUniquePtr<FGLTFDelayedTask>>> TasksByPriority;
+	TMap<EGLTFTaskPriority, TArray<TUniquePtr<FGLTFDelayedTask>>> TasksByPrioritySecondary; //Adding to this if ProcessSlowTasks is in progress.
 };
 
 #undef UE_API

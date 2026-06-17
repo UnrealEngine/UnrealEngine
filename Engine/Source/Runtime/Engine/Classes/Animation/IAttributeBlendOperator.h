@@ -15,7 +15,7 @@ namespace UE
 		class IAttributeBlendOperator
 		{
 		public:
-			virtual ~IAttributeBlendOperator() {}
+			virtual ~IAttributeBlendOperator() = default;
 
 			/** Invoked when two or multiple sets of attribute container inputs are to be blended together*/
 			virtual void Blend(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const = 0;
@@ -28,6 +28,9 @@ namespace UE
 
 			/** Invoked when an attribute container A is accumulated into container B */
 			virtual void Accumulate(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const = 0;
+			
+			/** Invoked when an attribute container A is accumulated into container B with additional per attribute weight overrides */
+			virtual void AccumulateWithOverrideWeights(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const = 0;
 
 			/** Invoked when an attribute container is supposed to be made additive with regards to container B */
 			virtual void ConvertToAdditive(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAdditiveAttributes) const = 0;

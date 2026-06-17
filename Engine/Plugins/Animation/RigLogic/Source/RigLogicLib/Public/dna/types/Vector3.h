@@ -64,7 +64,6 @@ struct Vector3 {
         z /= rhs;
         return *this;
     }
-
 };
 
 inline Vector3 operator+(Vector3 lhs, const Vector3& rhs) {

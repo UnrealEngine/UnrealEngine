@@ -29,6 +29,7 @@
 #include "SNegativeActionButton.h"
 #include "SPrimaryButton.h"
 #include "Widgets/Images/SImage.h"
+#include "RenderUtils.h"
 
 #define LOCTEXT_NAMESPACE "StaticLightingSystem"
 

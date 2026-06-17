@@ -13,6 +13,7 @@
 #include "USDPrimViewModel.h"
 #include "USDProjectSettings.h"
 #include "USDReferenceOptions.h"
+#include "USDSetUtils.h"
 #include "USDTypesConversion.h"
 #include "UsdWrappers/SdfChangeBlock.h"
 #include "UsdWrappers/SdfPath.h"
@@ -849,7 +850,7 @@ TSharedPtr<SWidget> SUsdStageTreeView::ConstructPrimContextMenu()
 				FCanExecuteAction::CreateLambda(
 					[this]()
 					{
-						return SUsdStageTreeView::DoesPrimExistOnEditTarget() && GetSelectedItems().Num() == 1;
+						return GetSelectedItems().Num() == 1 && GetSelectedItems()[0]->UsdPrim && !GetSelectedItems()[0]->UsdPrim.IsPseudoRoot();
 					}
 				)
 			),
@@ -885,7 +886,7 @@ TSharedPtr<SWidget> SUsdStageTreeView::ConstructPrimContextMenu()
 				FCanExecuteAction::CreateLambda(
 					[this]()
 					{
-						return SUsdStageTreeView::DoesPrimExistOnEditTarget() && GetSelectedItems().Num() == 1;
+						return GetSelectedItems().Num() == 1 && GetSelectedItems()[0]->UsdPrim && !GetSelectedItems()[0]->UsdPrim.IsPseudoRoot();
 					}
 				)
 			),
@@ -1034,31 +1035,28 @@ void SUsdStageTreeView::OnPastePrim()
 
 	UE::FSdfChangeBlock Block;
 
-	TArray<UE::FUsdPrim> ParentPrims;
+	UE::FUsdPrim ParentPrim;
 
 	// This happens when right-clicking the background area without selecting any prim
 	if (MySelectedItems.IsEmpty())
 	{
-		ParentPrims.Add(UsdStage.GetPseudoRoot());
+		ParentPrim = UsdStage.GetPseudoRoot();
 	}
-	else
+	else if (MySelectedItems.Num() > 0)
 	{
-		ParentPrims.Reserve(MySelectedItems.Num());
-
-		// A bit unusual that we can paste to multiple locations at the same time, but why not?
-		for (FUsdPrimViewModelRef SelectedItem : MySelectedItems)
-		{
-			ParentPrims.Add(SelectedItem->UsdPrim);
-		}
+		// Only paste for the first selection, for simplicity
+		ParentPrim = MySelectedItems[0]->UsdPrim.GetParent();
 	}
 
-	for (const UE::FUsdPrim& ParentPrim : ParentPrims)
+	if (!ParentPrim)
 	{
-		// Preemptively mark the parent prims as expanded so that we can always see what we pasted
-		ExpandedPrimPaths.Add(ParentPrim.GetPrimPath().GetString());
-
-		UsdUtils::PastePrims(ParentPrim);
+		return;
 	}
+
+	// Preemptively mark the parent prims as expanded so that we can always see what we pasted
+	ExpandedPrimPaths.Add(ParentPrim.GetPrimPath().GetString());
+
+	UsdUtils::PastePrims(ParentPrim);
 }
 
 void SUsdStageTreeView::OnDuplicatePrim(EUsdDuplicateType DuplicateType)
@@ -1194,6 +1192,7 @@ void SUsdStageTreeView::OnAddReference()
 	if (OptionsPtr->bInternalReference)
 	{
 		ReferencedLayerPath = TEXT("");
+		OptionsPtr->bUseDefaultPrim = false;
 	}
 	else if (FPaths::IsRelative(ReferencedLayerPath))
 	{
@@ -1275,6 +1274,7 @@ void SUsdStageTreeView::OnAddPayload()
 	if (OptionsPtr->bInternalReference)
 	{
 		ReferencedLayerPath = TEXT("");
+		OptionsPtr->bUseDefaultPrim = false;
 	}
 	else if (FPaths::IsRelative(ReferencedLayerPath))
 	{
@@ -1440,6 +1440,16 @@ bool SUsdStageTreeView::CanPastePrim() const
 		return false;
 	}
 
+	TArray<FUsdPrimViewModelRef> MySelectedItems = GetSelectedItems();
+	for (FUsdPrimViewModelRef SelectedItem : MySelectedItems)
+	{
+		if (!SelectedItem->UsdPrim || SelectedItem->UsdPrim.IsPseudoRoot())
+		{
+			// Don't let us paste as siblings of the pseudoroot as that makes no sense
+			return false;
+		}
+	}
+
 	return UsdUtils::CanPastePrims();
 }
 
@@ -1474,6 +1484,11 @@ bool SUsdStageTreeView::DoesPrimExistOnEditTarget() const
 
 	for (FUsdPrimViewModelRef SelectedItem : MySelectedItems)
 	{
+		if (!SelectedItem->UsdPrim || SelectedItem->UsdPrim.IsPseudoRoot())
+		{
+			return false;
+		}
+
 		UE::FSdfPath SpecPath = UsdUtils::GetPrimSpecPathForLayer(SelectedItem->UsdPrim, UsdStage.GetEditTarget());
 		if (!SpecPath.IsAbsoluteRootPath() && !SpecPath.IsEmpty())
 		{
@@ -1488,6 +1503,11 @@ bool SUsdStageTreeView::DoesPrimHaveSpecOnLocalLayerStack() const
 {
 	for (FUsdPrimViewModelRef SelectedItem : GetSelectedItems())
 	{
+		if (!SelectedItem->UsdPrim || SelectedItem->UsdPrim.IsPseudoRoot())
+		{
+			return false;
+		}
+
 		if (SelectedItem->HasSpecsOnLocalLayer())
 		{
 			return true;
@@ -1501,6 +1521,11 @@ bool SUsdStageTreeView::DoesPrimHaveReferenceSpecOnLocalLayerStack() const
 {
 	for (FUsdPrimViewModelRef SelectedItem : GetSelectedItems())
 	{
+		if (!SelectedItem->UsdPrim || SelectedItem->UsdPrim.IsPseudoRoot())
+		{
+			return false;
+		}
+
 		if (SelectedItem->HasReferencesOnLocalLayer())
 		{
 			return true;
@@ -1514,6 +1539,11 @@ bool SUsdStageTreeView::DoesPrimHavePayloadSpecOnLocalLayerStack() const
 {
 	for (FUsdPrimViewModelRef SelectedItem : GetSelectedItems())
 	{
+		if (!SelectedItem->UsdPrim || SelectedItem->UsdPrim.IsPseudoRoot())
+		{
+			return false;
+		}
+
 		if (SelectedItem->HasPayloadsOnLocalLayer())
 		{
 			return true;
@@ -1534,6 +1564,11 @@ bool SUsdStageTreeView::DoSelectedPrimsHaveCollapsingPreference(UsdUtils::EColla
 
 	for (FUsdPrimViewModelRef SelectedItem : MySelectedItems)
 	{
+		if (!SelectedItem->UsdPrim || SelectedItem->UsdPrim.IsPseudoRoot())
+		{
+			return false;
+		}
+
 		UsdUtils::ECollapsingPreference PrimPreference = UsdUtils::GetCollapsingPreference(SelectedItem->UsdPrim);
 		if (PrimPreference != TargetPreference)
 		{
@@ -2065,8 +2100,8 @@ void SUsdStageTreeView::OnPrimNameCommitted(const FUsdPrimViewModelRef& ViewMode
 		{
 			// e.g. "/Root/NewPrim"
 			FString NewPath = FString::Printf(TEXT("%s/%s"), *FPaths::GetPath(OldPath), *NewNameStr);
-			TSet<FString> EntriesToAdd;
-			for (TSet<FString>::TIterator It(ExpandedPrimPaths); It; ++It)
+			UsdUtils::FCaseSensitiveStringSet EntriesToAdd;
+			for (UsdUtils::FCaseSensitiveStringSet::TIterator It{ExpandedPrimPaths}; It; ++It)
 			{
 				// e.g. "/Root/OldPrim/SomeChild"
 				TStringView SomePrimPath = *It;

@@ -16,26 +16,6 @@ FExternalProfiler::FExternalProfiler()
 {
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-void FExternalProfiler::PauseProfiler()
-{
-	if (FActiveExternalProfilerBase::GetActiveProfiler() == this)
-	{
-		FActiveExternalProfilerBase::SetActiveProfilerRecording(false);
-	}
-}
-
-void FExternalProfiler::ResumeProfiler()
-{
-	if (FActiveExternalProfilerBase::GetActiveProfiler() == this)
-	{
-		FActiveExternalProfilerBase::SetActiveProfilerRecording(true);
-	}
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 FName FExternalProfiler::GetFeatureName()
 {
 	static FName ProfilerFeatureName( "ExternalProfiler" );
@@ -75,7 +55,7 @@ FExternalProfiler* FActiveExternalProfilerBase::InitActiveProfiler()
 
 #if 0
 			// Logging disabled here as it can cause a stack overflow whilst flushing logs during EnginePreInit
-			UE_LOG(LogExternalProfiler, Log, TEXT("Found external profiler: %s"), CurProfiler->GetProfilerName());
+			UE_LOGF(LogExternalProfiler, Log, "Found external profiler: %ls", CurProfiler->GetProfilerName());
 #endif
 
 			// Check to see if the profiler was specified on the command-line (e.g., "-VTune")
@@ -89,11 +69,11 @@ FExternalProfiler* FActiveExternalProfilerBase::InitActiveProfiler()
 		// Logging disabled here as it can cause a stack overflow whilst flushing logs during EnginePreInit
 		if (ActiveProfiler != nullptr)
 		{
-			UE_LOG(LogExternalProfiler, Log, TEXT("Using external profiler: %s"), ActiveProfiler->GetProfilerName());
+			UE_LOGF(LogExternalProfiler, Log, "Using external profiler: %ls", ActiveProfiler->GetProfilerName());
 		}
 		else
 		{
-			UE_LOG(LogExternalProfiler, Log, TEXT("No external profilers were discovered.  External profiling features will not be available."));
+			UE_LOGF(LogExternalProfiler, Log, "No external profilers were discovered.  External profiling features will not be available.");
 		}
 #endif
 

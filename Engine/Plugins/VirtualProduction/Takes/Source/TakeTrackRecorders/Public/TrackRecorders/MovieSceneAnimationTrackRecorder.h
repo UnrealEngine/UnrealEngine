@@ -4,13 +4,15 @@
 
 #include "CoreMinimal.h"
 #include "IMovieSceneTrackRecorderFactory.h"
+#include "Templates/SharedPointer.h"
 #include "MovieScene.h"
 #include "MovieSceneTrackRecorder.h"
 #include "MovieSceneAnimationTrackRecorderSettings.h"
 #include "Animation/AnimSequence.h"
 #include "Serializers/MovieSceneAnimationSerialization.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
-#include "AnimationRecorder.h"
+#include "IAnimRecorderInstance.h"
+
 #include "MovieSceneAnimationTrackRecorder.generated.h"
 
 #define UE_API TAKETRACKRECORDERS_API
@@ -24,7 +26,7 @@ struct FActorRecordingSettings;
 class FMovieSceneAnimationTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
 {
 public:
-	virtual ~FMovieSceneAnimationTrackRecorderFactory() {}
+	virtual ~FMovieSceneAnimationTrackRecorderFactory() = default;
 
 	UE_API virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
 	UE_API virtual UMovieSceneTrackRecorder* CreateTrackRecorderForObject() const override;
@@ -94,8 +96,15 @@ private:
 
 	bool bAnimationRecorderCreated;
 
-	/** Animatinon Recorder */
-	FAnimRecorderInstance AnimationRecorder;
+	/** True if RecordSampleImpl tried to initialize the AnimationRecorder on the first sample
+	    but ObjectToRecord's weak pointer was already null (typically because the source
+	    SkeletalMeshComponent was destroyed between CreateTrack and the first sample). When set,
+	    further initialization attempts are skipped and the failure is surfaced on record finish
+	    to the user through the editor Message Log. */
+	bool bRecordingFailedToStart = false;
+
+	/** Animation Recorder */
+	TSharedPtr<UE::AnimationRecording::IAnimRecorderInstance> AnimationRecorder;
 
 	/** Previous Seconds to calc Delta used by Animation Recorder **/
 	float  PreviousSeconds;

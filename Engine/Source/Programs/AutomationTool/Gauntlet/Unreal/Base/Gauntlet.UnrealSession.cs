@@ -169,6 +169,16 @@ namespace Gauntlet
 		public bool ArchiveDevArtifacts { get; set; }
 
 		/// <summary>
+		/// Whether to respawn this process automatically if it fails unexpectedly
+		/// </summary>
+		public bool RespawnProcessOnUnexpectedExit { get; set; }
+
+		/// <summary>
+		/// What to do if this role exits unexpectedly.
+		/// </summary>
+		public OnTryToRestoreProcessDelegate OnTryToRestoreProcess;
+
+		/// <summary>
 		/// Is this role Null?
 		/// </summary>
 		public bool IsNullRole() { return RoleModifier == ERoleModifier.Null; }
@@ -291,7 +301,7 @@ namespace Gauntlet
 			/// <summary>
 			/// Underlying AppInstance that is running the role
 			/// </summary>
-			public IAppInstance AppInstance { get; protected set; }
+			public IAppInstance AppInstance { get; set; }
 
 			/// <summary>
 			/// Debugging aid
@@ -458,13 +468,25 @@ namespace Gauntlet
 		/// <returns></returns>
 		public bool LaunchDeferredRole( UnrealSessionRole Role )
 		{
+			return LaunchDeferredRole(Role, out _);
+		}
+
+		/// <summary>
+		/// Launches a role that was previously flagged as 'DeferredLaunch'. Note that this does not handle device failure, marking problem devices etc.
+		/// </summary>
+		/// <param name="Role"></param>
+		/// <param name="RoleInstance"></param>
+		/// <returns></returns>
+		public bool LaunchDeferredRole(UnrealSessionRole Role, out RoleInstance RoleInstance)
+		{
+			RoleInstance = null;
 			if (Role.DeferredLaunch == false)
 			{
 				Log.Error("Cannot start deferred role {0} because it is not marked 'DeferredLaunch'", Role.ToString());
 				return false;
 			}
 
-			int CurrentRoleInstanceIndex = AllRoles.FindIndex( X => X.Role == Role );
+			int CurrentRoleInstanceIndex = AllRoles.FindIndex(X => X.Role == Role);
 			if (CurrentRoleInstanceIndex < 0)
 			{
 				Log.Error("Cannot start dereferred role {0} because it cannot be found among the 'all roles' list", Role.ToString());
@@ -485,7 +507,8 @@ namespace Gauntlet
 				{
 					// remove deferred role and update to a running role instance
 					DeferredRoleToAppInstall.Remove(AllRoles[CurrentRoleInstanceIndex]);
-					AllRoles[CurrentRoleInstanceIndex] = new RoleInstance(Role, Instance);
+					RoleInstance = new RoleInstance(Role, Instance);
+					AllRoles[CurrentRoleInstanceIndex] = RoleInstance;
 				}
 
 				Success = true;
@@ -493,6 +516,43 @@ namespace Gauntlet
 			catch (DeviceException Ex)
 			{
 				Log.Error("Cannot start deferred role {0} because device {Name} threw an exception during launch. \nException={Exception}", Role.ToString(), CurrentInstall.Device, Ex.Message);
+				Success = false;
+			}
+
+			return Success;
+		}
+
+		/// <summary>
+		/// Tries to recover a process for a role that exited unexpectedly.
+		/// </summary>
+		/// <param name="Role"></param>
+		/// <returns></returns>
+		public bool RecoverProcessForRole(UnrealSessionRole Role, IAppInstall CurInstall)
+		{
+			int CurrentRoleInstanceIndex = AllRoles.FindIndex(X => X.Role == Role);
+			if (CurrentRoleInstanceIndex < 0)
+			{
+				Log.Error("Cannot restart role {0} because it cannot be found among the 'all roles' list", Role.ToString());
+				return false;
+			}
+			bool Success = false;
+
+			try
+			{
+				Log.Info("Attempting to restore {0} on {1}", Role, CurInstall.Device);
+				IAppInstance Instance = CurInstall.Run();
+			
+				if (Instance != null || Globals.CancelSignalled)
+				{
+					// Update to the new wowrking instance.
+					AllRoles[CurrentRoleInstanceIndex].AppInstance = Instance;
+				}
+
+				Success = true;
+			}
+			catch (DeviceException Ex)
+			{
+				Log.Error("Cannot restart role {0} because device {Name} threw an exception during launch. \nException={Exception}", Role.ToString(), CurInstall.Device, Ex.Message);
 				Success = false;
 			}
 
@@ -693,6 +753,7 @@ namespace Gauntlet
 			if (!CheckRolesArePossible(ref ValidationIssues))
 			{
 				ValidationIssues.ForEach(S => Log.Error(KnownLogEvents.Gauntlet_BuildDropEvent, S));
+				Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.BuildNotFound, "The test was unable to find the necessary executables.");
 				throw new AutomationException("One or more issues occurred when validating build {0} against requested roles", InSource.BuildName);
 			}
 
@@ -789,7 +850,7 @@ namespace Gauntlet
 			{
 				if(Globals.CancelSignalled)
 				{
-					ReleaseSessionDevices();
+					ReleaseSessionDevices(true);
 					return false;
 				}
 
@@ -804,7 +865,7 @@ namespace Gauntlet
 			}
 
 			Log.Error("Failed to reserve devices after {Attempts} attempts", Attempts);
-			ReleaseSessionDevices();
+			ReleaseSessionDevices(true);
 			return false;
 		}
 
@@ -835,7 +896,7 @@ namespace Gauntlet
 		/// <returns></returns>
 		public UnrealSessionInstance LaunchSession()
 		{
-			if(!Globals.UseExperimentalFeatures)
+			if(Globals.Params.ParseParam("LegacyLaunchSession"))
 			{
 				return Legacy_LaunchSession();
 			}
@@ -856,8 +917,8 @@ namespace Gauntlet
 					{
 						return null;
 					}
-
 					// If device reservation fails, the device pool cannot support this launch.
+					Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.NotEnoughDevices, "The test was unable to secure enough devices to run.");
 					throw new AutomationException("Failed to acquire all devices for launch. See above for details.");
 				}
 
@@ -869,7 +930,7 @@ namespace Gauntlet
 				if(!TryAssignDevicesToRoles())
 				{
 					// If device assignment fails, reservations were likely deleted at an unexpected time.
-					ReleaseSessionDevices();
+					ReleaseSessionDevices(true);
 					continue;
 				}
 
@@ -884,7 +945,7 @@ namespace Gauntlet
 					if(IsOutOfSpaceException(Ex) || IsOverlayException(Ex) || Ex is not DeviceException)
 					{
 						RemainingAttempts = 0;
-						ReleaseSessionDevices();
+						ReleaseSessionDevices(true);
 						continue;
 					}
 					else if (RemainingAttempts > 1)
@@ -898,7 +959,7 @@ namespace Gauntlet
 
 				if (Globals.CancelSignalled)
 				{
-					ReleaseSessionDevices();
+					ReleaseSessionDevices(true);
 					return null;
 				}
 
@@ -921,7 +982,7 @@ namespace Gauntlet
 
 				if (Globals.CancelSignalled)
 				{
-					ReleaseSessionDevices();
+					ReleaseSessionDevices(true);
 					return null;
 				}
 
@@ -970,7 +1031,7 @@ namespace Gauntlet
 			}
 		}
 
-		public void ReleaseSessionDevices()
+		public void ReleaseSessionDevices(bool bForce = false)
 		{
 			// Terminate any running apps
 			if (SessionInstance != null && SessionInstance.RunningRoles != null)
@@ -988,7 +1049,7 @@ namespace Gauntlet
 				return;
 			}
 
-			UnrealDeviceReservation.ReleaseDevices();
+			UnrealDeviceReservation.ReleaseDevices(bForce);
 
 			RolesToDevices.Clear();
 			RolesToConfigs.Clear();
@@ -1034,6 +1095,12 @@ namespace Gauntlet
 		/// <param name="DestinationArtifactPath"></param>
 		/// <returns></returns>
 		public UnrealRoleArtifacts SaveRoleArtifacts(UnrealTestContext InContext, UnrealSessionInstance.RoleInstance InRunningRole, string DestinationArtifactPath)
+		{
+			string DummyOutputString = null;
+			return SaveRoleArtifacts(InContext, InRunningRole, DestinationArtifactPath, ref DummyOutputString);
+		}
+
+		public UnrealRoleArtifacts SaveRoleArtifacts(UnrealTestContext InContext, UnrealSessionInstance.RoleInstance InRunningRole, string DestinationArtifactPath, ref string DirectoryToCleanUp)
 		{
 			DirectoryInfo SourceDirectory = new DirectoryInfo(InRunningRole.AppInstance.ArtifactPath);
 			DirectoryInfo DestinationDirectory = new DirectoryInfo(DestinationArtifactPath);
@@ -1154,33 +1221,41 @@ namespace Gauntlet
 			// delete this path.
 			if (SkipArchivingAssets && !bRetainArtifacts && SourceDirectory.Exists)
 			{
-				// Account for any read-only files.
-				void SetAttributesNormal(DirectoryInfo Directory)
+				if (DirectoryToCleanUp != null)
 				{
-					foreach (FileInfo File in Directory.GetFiles())
+					DirectoryToCleanUp = SourceDirectory.FullName;
+				}
+				else
+				{
+					// Account for any read-only files.
+					void SetAttributesNormal(DirectoryInfo Directory)
 					{
-						File.Attributes = FileAttributes.Normal;
+						foreach (FileInfo File in Directory.GetFiles())
+						{
+							File.Attributes = FileAttributes.Normal;
+						}
+						foreach (DirectoryInfo SubDirectory in Directory.GetDirectories())
+						{
+							SetAttributesNormal(SubDirectory);
+						}
 					}
-					foreach (DirectoryInfo SubDirectory in Directory.GetDirectories())
+					;
+					try
 					{
-						SetAttributesNormal(SubDirectory);
+						SetAttributesNormal(SourceDirectory);
 					}
-				};
-				try
-				{
-					SetAttributesNormal(SourceDirectory);
-				}
-				catch
-				{
-					Log.Info("Could not remove the read-only attribute from {SourceDirectory}.", SourceDirectory);
-				}
-				try
-				{
-					SourceDirectory.Delete(true);
-				}
-				catch (Exception Exception)
-				{
-					Log.Info("Encountered an exception when deleting source artifacts at {SourceDirectory}. Artifacts will remain on the device.\n\tError message: {Exception}", SourceDirectory, Exception.Message);
+					catch
+					{
+						Log.Info("Could not remove the read-only attribute from {SourceDirectory}.", SourceDirectory);
+					}
+					try
+					{
+						SourceDirectory.Delete(true);
+					}
+					catch (Exception Exception)
+					{
+						Log.Info("Encountered an exception when deleting source artifacts at {SourceDirectory}. Artifacts will remain on the device.\n\tError message: {Exception}", SourceDirectory, Exception.Message);
+					}
 				}
 			}
 
@@ -1229,6 +1304,7 @@ namespace Gauntlet
 			Dictionary<UnrealTargetRole, int> RoleCounts = new Dictionary<UnrealTargetRole, int>();
 			List<UnrealRoleArtifacts> AllArtifacts = new List<UnrealRoleArtifacts>();
 
+			HashSet<string> DirectoriesToDelete = new();
 			foreach (UnrealSessionInstance.RoleInstance App in TestInstance.RunningRoles)
 			{
 				string RoleName = (App.Role.IsDummy() ? "Dummy" : "") + App.Role.RoleType.ToString();
@@ -1270,7 +1346,13 @@ namespace Gauntlet
 					IDeviceUsageReporter.RecordStart(device.Name, device.Platform, IDeviceUsageReporter.EventType.SavingArtifacts);
 					try
 					{
-						Artifacts = SaveRoleArtifacts(Context, App, DestPath);
+						string DirectoryToDelete = "";
+						Artifacts = SaveRoleArtifacts(Context, App, DestPath, ref DirectoryToDelete);
+						if (!string.IsNullOrEmpty(DirectoryToDelete))
+						{
+							DirectoriesToDelete.Add(DirectoryToDelete);
+						}
+
 					}
 					catch (Exception SaveArtifactsException)
 					{
@@ -1282,7 +1364,12 @@ namespace Gauntlet
 						{
 							Log.Info("Rebooting device and retrying save role artifacts once.");
 							App.AppInstance.Device.Reboot();
+							string DirectoryToDelete = "";
 							Artifacts = SaveRoleArtifacts(Context, App, DestPath);
+							if (!string.IsNullOrEmpty(DirectoryToDelete))
+							{
+								DirectoriesToDelete.Add(DirectoryToDelete);
+							}
 						}
 						else
 						{
@@ -1303,6 +1390,41 @@ namespace Gauntlet
 					Log.Verbose("Skipping SaveRoleArtifacts for Null Role: {0}", App.ToString());
 				}
 			}
+
+			// Account for any read-only files.
+			void SetAttributesNormal(DirectoryInfo Directory)
+			{
+				foreach (FileInfo File in Directory.GetFiles())
+				{
+					File.Attributes = FileAttributes.Normal;
+				}
+				foreach (DirectoryInfo SubDirectory in Directory.GetDirectories())
+				{
+					SetAttributesNormal(SubDirectory);
+				}
+			}
+
+			foreach (string DirectoryToDelete in DirectoriesToDelete)
+			{
+				DirectoryInfo Directory = new DirectoryInfo(DirectoryToDelete);
+				try
+				{
+					SetAttributesNormal(Directory);
+				}
+				catch
+				{
+					Log.Info("Could not remove the read-only attribute from {SourceDirectory}.", Directory);
+				}
+				try
+				{
+					Directory.Delete(true);
+				}
+				catch (Exception Exception)
+				{
+					Log.Info("Encountered an exception when deleting source artifacts at {SourceDirectory}. Artifacts will remain on the device.\n\tError message: {Exception}", Directory, Exception.Message);
+				}
+			}
+
 
 			return AllArtifacts;
 		}
@@ -1416,6 +1538,7 @@ namespace Gauntlet
 							string ErrorMessage = string.Format("Encountered error setting up device {0} for role {1}. {2}", Device, Role, Ex);
 							if (ErrorMessage.Contains("not enough space") && Device.Platform == BuildHostPlatform.Current.Platform)
 							{
+								Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.NotEnoughDriveSpace, ErrorMessage);
 								Log.Error(ErrorMessage);
 								// If on desktop platform, we are not retrying.
 								// It is unlikely that space is going to be made and InstallBuildParallel has marked the build path as problematic.
@@ -1465,10 +1588,11 @@ namespace Gauntlet
 
 				if (InstallSuccess == false)
 				{
-					ReleaseSessionDevices();
+					ReleaseSessionDevices(true);
 
 					if (SessionRetries == 0)
 					{
+						Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.InvalidPerfSpec, "Unable to install application for session.");
 						throw new AutomationException("Unable to install application for session.");
 					}
 
@@ -1530,7 +1654,7 @@ namespace Gauntlet
 								RunningRole.AppInstance.Device.Disconnect();
 							}
 
-							ReleaseSessionDevices();
+							ReleaseSessionDevices(true);
 
 							if (SessionRetries == 0)
 							{
@@ -1738,12 +1862,16 @@ namespace Gauntlet
 					{
 						// If on desktop platform, we are not retrying.
 						// It is unlikely that space is going to be made and InstallBuildParallel has marked the build path as problematic.
+
+						Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.NotEnoughDriveSpace, Message);
 						Log.Error(EventType, Message);
 						throw;
 					}
 					else if (IsOverlayException(Ex))
 					{
 						// Errors with Overlay executables are caused by missing files or improper setup, inform user and exit early
+
+						Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.OverlayException, Message);
 						Log.Error(EventType, "Device {DeviceName} {Message}", Device.Name, Message);
 						throw;
 					}
@@ -1801,7 +1929,7 @@ namespace Gauntlet
 
 					if (AppInstance == null)
 					{
-						throw new AutomationException("Failed to create an IAppInstance after attempting Run() on {Install}", Install);
+						throw new AutomationException("Failed to create an IAppInstance after attempting Run() on {0}", Install);
 					}
 					else
 					{
@@ -1817,7 +1945,7 @@ namespace Gauntlet
 						Instance.AppInstance.Kill();
 					}
 
-					string WarningMessage = $"Encountered {Ex.GetType()} when attempting to run install {Ex.Message}";
+					string WarningMessage = $"Encountered exception when attempting to run install: {Ex}";
 					if (Ex is DeviceException)
 					{
 						UnrealDeviceReservation.MarkProblemDevice(Install.Device, WarningMessage);

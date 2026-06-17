@@ -106,10 +106,11 @@ namespace UE
 			 * Projects brow target landmarks to fitted mesh. Outputs brows projected to mesh as mesh landmarks.
 			 * @param[in]  InCameraName  Which camera landmarks to use for projection.
 			 * @param[out] OutJsonStream  Serialized json containing all mesh landmarks.
+			 * @param[out] OutFractionLandmarksInBrowRegion  The fraction of brow landmarks in the brow region when projected onto the face mesh.
 			 * @param[in]  bInConcatenate  Should OutJsonStream contain just projected brow landmarks (false), or to concatenate with all mesh landmarks (true).
 			 * @returns True if brow landmarks are generated successfully.
 			 */
-			UE_API bool GenerateBrowMeshLandmarks(const FString& InCameraName, TArray<uint8>& OutJsonStream, bool bInConcatenate = false) const;
+			UE_API bool GenerateBrowMeshLandmarks(const FString& InCameraName, TArray<uint8>& OutJsonStream, float & OutFractionLandmarksInBrowRegion, bool bInConcatenate = false) const;
 
 			/**
 			 * Creates a PCA rig out of input DNA RigLogic rig. 
@@ -146,7 +147,16 @@ namespace UE
 			 * @param[in] InDNAAsset  An example DNA asset to be used with the config.
 			 * @returns True if the config is valid, false otherwise
 			 */
+			 UE_DEPRECATED(5.8, "Use CheckPcaModelFromDnaRigConfig that's accepting DNAReader instead, DNAAsset as asset user data has been deprecated.")
 			static UE_API bool CheckPcaModelFromDnaRigConfig(const FString& InConfigurationJson, UDNAAsset* InDNAAsset);
+
+			/**
+			 * Check that the supplied PCA from DNA reader rig config is valid.
+			 * @param[in] InConfigurationJson  Path to pca from dna configuration file or Json string containing the config.
+			 * @param[in] InDNAReader  An example DNA reader to be used with the config.
+			 * @returns True if the config is valid, false otherwise
+			 */
+			static UE_API bool CheckPcaModelFromDnaRigConfig(const FString& InConfigurationJson, TSharedPtr<IDNAReader> InDNAReader);
 
 			/**
 			 * Creates a PCA rig out of input DNA RigLogic rig.
@@ -230,8 +240,16 @@ namespace UE
 			 * @param[in] InDNAAsset  DNA asset.
 			 * @returns The byte array
 			 */
-
+			 UE_DEPRECATED(5.8, "Use DNAToBuffer that's accepting DNAReader instead, DNAAsset as asset user data has been deprecated.")
 			static UE_API TArray<uint8> DNAToBuffer(UDNAAsset* InDNAAsset);
+
+
+			/**
+			 * Converts a DNA reader into a byte array.
+			 * @param[in] InDNAReader  DNA reader.
+			 * @returns The byte array
+			 */
+			static UE_API TArray<uint8> DNAToBuffer(TSharedPtr<IDNAReader> InDNAReader);
 
 			/*
 			* Check that the supplied json string for the controls config is valid.

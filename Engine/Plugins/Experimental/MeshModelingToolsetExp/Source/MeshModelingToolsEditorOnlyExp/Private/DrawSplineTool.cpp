@@ -27,6 +27,12 @@
 #include "SplineUtil.h"
 #include "ToolBuilderUtil.h"
 #include "UnrealEdGlobals.h" // GUnrealEd
+#include "TargetInterfaces/DynamicMeshProvider.h"
+#include "TargetInterfaces/DynamicMeshSource.h"
+#include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
+#include "UDynamicMesh.h"
+#include "ToolTargetManager.h"
+#include "ToolTargets/DynamicMeshComponentToolTarget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DrawSplineTool)
 
@@ -396,7 +402,52 @@ void UDrawSplineTool::Setup()
 		TransitionOutputMode();
 	});
 
+	Settings->WatchProperty(Settings->bFitToSurface, [this](bool) 
+	{
+		RefitToSurface();
+	});
+
+	Settings->WatchProperty(Settings->MaxNewPoints, [this](int32)
+	{
+		RefitToSurface();
+	});
+
+	Settings->WatchProperty(Settings->DistanceThreshold, [this](double) 
+	{
+		RefitToSurface();
+	});
+
 	Settings->SilentUpdateWatched();
+
+	if (Target)
+	{
+		if (IPersistentDynamicMeshSource* const DynamicMeshSource = Cast<IPersistentDynamicMeshSource>(Target))
+		{
+			UDynamicMesh* const MeshContainer = DynamicMeshSource->GetDynamicMeshContainer();
+			ProjectionTarget = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(MeshContainer->GetMeshPtr(), true);
+		}
+		else if (IDynamicMeshProvider* const DynamicMeshProvider = Cast<IDynamicMeshProvider>(Target))
+		{
+			ProjectionTargetMesh = MakeUnique<UE::Geometry::FDynamicMesh3>();
+			ProjectionTargetMesh->Copy(DynamicMeshProvider->GetDynamicMesh());
+			ProjectionTarget = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(ProjectionTargetMesh.Get(), true);
+		}
+
+		if (ISceneComponentBackedTarget* const PrimitiveToolTarget = Cast<ISceneComponentBackedTarget>(Target))
+		{
+			MeshTargetTransform = PrimitiveToolTarget->GetWorldTransform();
+		}
+		else
+		{
+			MeshTargetTransform = FTransform();
+		}		
+
+		Settings->bMeshSelected = true;
+	}
+	else
+	{
+		Settings->bMeshSelected = false;
+	}
 }
 
 // Set things up for a new output mode or destination
@@ -593,9 +644,17 @@ void UDrawSplineTool::Shutdown(EToolShutdownType ShutdownType)
 		HiddenSpline = nullptr;
 	}
 
-	if (ShutdownType == EToolShutdownType::Accept && WorkingSpline.IsValid() && WorkingSpline->GetNumberOfSplinePoints() > 0)
+	if (ShutdownType == EToolShutdownType::Accept)
 	{
-		GenerateAsset();
+		if (Settings->bFitToSurface && ProjectionSpline.IsValid())
+		{
+			WorkingSpline->SetSpline(ProjectionSpline->GetSpline());
+		}
+
+		if (WorkingSpline.IsValid() && WorkingSpline->GetNumberOfSplinePoints() > 0)
+		{
+			GenerateAsset();
+		}
 	}
 
 	PlaneMechanic->Shutdown();
@@ -604,6 +663,11 @@ void UDrawSplineTool::Shutdown(EToolShutdownType ShutdownType)
 	if (WorkingSpline.IsValid())
 	{
 		WorkingSpline->DestroyComponent();
+	}
+
+	if (ProjectionSpline.IsValid())
+	{
+		ProjectionSpline->DestroyComponent();
 	}
 
 	if (PreviewActor)
@@ -708,6 +772,35 @@ void UDrawSplineTool::GenerateAsset()
 	GetToolManager()->EndUndoTransaction();
 }
 
+void UDrawSplineTool::RefitToSurface()
+{
+	if (Settings->bFitToSurface && ProjectionTarget)
+	{
+		const FInterpCurveVector& Curve = WorkingSpline->GetSplinePointsPosition();
+		FInterpCurveVector NewCurve;
+		SplineUtil::ProjectSplineToSurface(NewCurve, Curve, *ProjectionTarget, WorkingSpline->GetComponentTransform(), MeshTargetTransform, Settings->DistanceThreshold, Settings->MaxNewPoints);
+
+		if (!ProjectionSpline.IsValid())
+		{
+			ProjectionSpline = DrawSplineToolLocals::CreateNewSplineInActor(PreviewActor);
+		}
+
+		TArray<FVector> ProjectedPoints;
+		for (FInterpCurvePointVector NewPoint : NewCurve.Points)
+		{
+			ProjectedPoints.Add(NewPoint.OutVal);
+		}
+
+		ProjectionSpline->SetSplinePoints(ProjectedPoints, ESplineCoordinateSpace::World, /*bUpdateSpline = */ true);
+	}
+	else if (ProjectionSpline.IsValid())
+	{
+		ProjectionSpline->DestroyComponent();
+		ProjectionSpline.Reset();
+	}
+}
+
+
 // Helper to add a point given a hit location and hit normal
 void UDrawSplineTool::AddSplinePoint(const FVector3d& HitLocation, const FVector3d& HitNormal)
 {
@@ -724,6 +817,9 @@ void UDrawSplineTool::AddSplinePoint(const FVector3d& HitLocation, const FVector
 		/*bUpdate =*/ false);
 	WorkingSpline->SetUpVectorAtSplinePoint(NumSplinePoints, UpVectorToUse, ESplineCoordinateSpace::World, 
 		/*bUpdate =*/ true);
+
+	RefitToSurface();
+
 }
 
 FVector3d UDrawSplineTool::GetUpVectorToUse(const FVector3d& HitLocation, const FVector3d& HitNormal, int32 NumSplinePointsBeforehand)
@@ -1106,7 +1202,7 @@ void UDrawSplineTool::Render(IToolsContextRenderAPI* RenderAPI)
 		PlaneMechanic->Render(RenderAPI);
 	}
 
-	if (WorkingSpline.IsValid())
+	if (!Settings->bFitToSurface && WorkingSpline.IsValid())
 	{
 		if (bDrawTangentForLastPoint)
 		{
@@ -1117,6 +1213,15 @@ void UDrawSplineTool::Render(IToolsContextRenderAPI* RenderAPI)
 		DrawSettings.ScaleVisualizationWidth = Settings->FrameVisualizationWidth;
 		SplineUtil::DrawSpline(*WorkingSpline, *RenderAPI, DrawSettings);
 	}
+
+	if (Settings->bFitToSurface && ProjectionSpline.IsValid())
+	{
+		SplineUtil::FDrawSplineSettings DrawSettings;
+		DrawSettings.ScaleVisualizationWidth = Settings->FrameVisualizationWidth;
+		DrawSettings.RegularColor = FColor::Cyan;
+		SplineUtil::DrawSpline(*ProjectionSpline, *RenderAPI, DrawSettings);
+	}
+
 }
 
 void UDrawSplineTool::OnPropertyModified(UObject* PropertySet, FProperty* Property)
@@ -1145,17 +1250,25 @@ bool UDrawSplineToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) c
 	return true;
 }
 
-UInteractiveTool* UDrawSplineToolBuilder::BuildTool(const FToolBuilderState& SceneState) const
+USingleSelectionMeshEditingTool* UDrawSplineToolBuilder::CreateNewTool(const FToolBuilderState& SceneState) const
 {
-	UDrawSplineTool* NewTool = NewObject<UDrawSplineTool>(SceneState.ToolManager);
-	NewTool->SetWorld(SceneState.World);
-
-	// May be null
-	NewTool->SetSelectedActor(ToolBuilderUtil::FindFirstActor(SceneState, [](AActor*) { return true; }));
-
-	return NewTool;
+	return NewObject<UDrawSplineTool>(SceneState.ToolManager);
 }
 
+void UDrawSplineToolBuilder::InitializeNewTool(USingleSelectionMeshEditingTool* Tool, const FToolBuilderState& SceneState) const
+{
+	// Same as USingleSelectionMeshEditingToolBuilder::InitializeNewTool but allow for null Target
+	UToolTarget* const Target = SceneState.TargetManager->BuildFirstSelectedTargetable(SceneState, GetTargetRequirements());
+	Tool->SetTarget(Target);
+	Tool->SetWorld(SceneState.World);
+
+
+	if (UDrawSplineTool* const SplineTool = Cast<UDrawSplineTool>(Tool))
+	{
+		// May be null
+		SplineTool->SetSelectedActor(ToolBuilderUtil::FindFirstActor(SceneState, [](AActor*) { return true; }));
+	}
+}
 
 void UDrawSplineTool::FSplineChange::Apply(UObject* Object)
 {

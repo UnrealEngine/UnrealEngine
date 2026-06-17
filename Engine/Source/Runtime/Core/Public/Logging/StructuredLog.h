@@ -99,7 +99,7 @@ template <typename FuncType> class TFunctionRef;
  * Records a localized structured log event if this category is active at this level of verbosity.
  *
  * Example:
- * UE_LOGFMT_LOC_EX(LogCore, Warning, "LoadingFailed", "Loading '{PackageName}' failed with error {Error}",
+ * UE_LOGFMT_LOC_EX(LogCore, Warning, "LoadingFailed", "Loading '{Name}' failed with error {Error}",
  *     UE_LOGFMT_FIELD("Name", Package->GetName()), UE_LOGFMT_FIELD("Error", ErrorCode), UE_LOGFMT_FIELD("Flags", LoadFlags));
  *
  * Same as UE_LOGFMT_LOC and works for any number of fields.
@@ -140,7 +140,7 @@ template <typename FuncType> class TFunctionRef;
  * UE_LOG_CONTEXT("Count", 123.0);
  * UE_LOG_CONTEXT("Asset", FAssetLog(AssetPath));
  */
-#define UE_LOG_CONTEXT(Name, ...) ::UE::Logging::Private::FLogContext ANONYMOUS_VARIABLE(LogContext_)(Name, ##__VA_ARGS__)
+#define UE_LOG_CONTEXT(NameLiteral, ...) ::UE::Logging::Private::FLogContext ANONYMOUS_VARIABLE(LogContext_)(::UE::Logging::Private::CheckFieldName(NameLiteral).Name, ##__VA_ARGS__)
 
 #else // #if !NO_LOGGING
 
@@ -194,8 +194,14 @@ public:
 	void SetTime(const FLogTime& InTime) { Time = InTime; }
 
 	/** The format string that serves as the message for the log record. Example: TEXT("FieldName is {FieldName}") */
+	UE_DEPRECATED(5.8, "Use GetUtf8Format.")
 	const TCHAR* GetFormat() const { return Format; }
+	UE_DEPRECATED(5.8, "Use SetUtf8Format.")
 	void SetFormat(const TCHAR* InFormat) { Format = InFormat; }
+
+	/** The format string that serves as the message for the log record. Example: UTF8TEXT("FieldName is {FieldName}") */
+	const UTF8CHAR* GetUtf8Format() const { return Utf8Format; }
+	void SetUtf8Format(const UTF8CHAR* InFormat) { Utf8Format = InFormat; }
 
 	/** The optional template for the format string. */
 	const FLogTemplate* GetTemplate() const { return Template; }
@@ -242,6 +248,7 @@ public:
 
 private:
 	const TCHAR* Format = nullptr;
+	const UTF8CHAR* Utf8Format = nullptr;
 	const ANSICHAR* File = nullptr;
 	int32 Line = 0;
 	FName Category;
@@ -286,7 +293,7 @@ UE_API void VisitLogContext(TFunctionRef<void (const FCbField&)> Visitor);
  *
  * Arrays and objects without custom formatting are converted to JSON.
  */
-template <typename ValueType UE_REQUIRES(TModels_V<CInsertable<FCbWriter&>, ValueType>)>
+template <CInsertableInto<FCbWriter&> ValueType>
 inline void SerializeForLog(FCbWriter& Writer, ValueType&& Value)
 {
 	Writer << (ValueType&&)Value;
@@ -327,7 +334,6 @@ namespace UE::Logging::Private
 /** Data about a static log that is created on-demand. */
 struct FStaticLogDynamicData
 {
-	std::atomic<FLogTemplate*> Template = nullptr;
 #if LOGTRACE_ENABLED
 	std::atomic<bool> bInitializedTrace = false;
 #endif
@@ -336,26 +342,30 @@ struct FStaticLogDynamicData
 /** Data about a static log that is constant for every occurrence. */
 struct FStaticLogRecord
 {
-	const TCHAR* Format = nullptr;
+	const UTF8CHAR* Format = nullptr;
 	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const ANSICHAR* File = nullptr;
 	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) int32 Line = 0;
 	ELogVerbosity::Type Verbosity = ELogVerbosity::Log;
+#if LOGTRACE_ENABLED
 	FStaticLogDynamicData& DynamicData;
+#endif
 
 	// Workaround for https://developercommunity.visualstudio.com/t/Incorrect-warning-C4700-with-unrelated-s/10285950
 	constexpr FStaticLogRecord(
-		const TCHAR* InFormat,
+		const UTF8CHAR* InFormat,
 		const ANSICHAR* InFile,
 		int32 InLine,
 		ELogVerbosity::Type InVerbosity,
-		FStaticLogDynamicData& InDynamicData)
+		FStaticLogDynamicData* InDynamicData)
 		: Format(InFormat)
 	#if UE_LOG_INCLUDE_SOURCE_LOCATION
 		, File(InFile)
 		, Line(InLine)
 	#endif
 		, Verbosity(InVerbosity)
-		, DynamicData(InDynamicData)
+	#if LOGTRACE_ENABLED
+		, DynamicData(*InDynamicData)
+	#endif
 	{
 	}
 };
@@ -365,21 +375,23 @@ struct FStaticLocalizedLogRecord
 {
 	const TCHAR* TextNamespace = nullptr;
 	const TCHAR* TextKey = nullptr;
-	const TCHAR* Format = nullptr;
+	const UTF8CHAR* Format = nullptr;
 	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const ANSICHAR* File = nullptr;
 	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) int32 Line = 0;
 	ELogVerbosity::Type Verbosity = ELogVerbosity::Log;
+#if LOGTRACE_ENABLED
 	FStaticLogDynamicData& DynamicData;
+#endif
 
 	// Workaround for https://developercommunity.visualstudio.com/t/Incorrect-warning-C4700-with-unrelated-s/10285950
 	constexpr FStaticLocalizedLogRecord(
 		const TCHAR* InTextNamespace,
 		const TCHAR* InTextKey,
-		const TCHAR* InFormat,
+		const UTF8CHAR* InFormat,
 		const ANSICHAR* InFile,
 		int32 InLine,
 		ELogVerbosity::Type InVerbosity,
-		FStaticLogDynamicData& InDynamicData)
+		FStaticLogDynamicData* InDynamicData)
 		: TextNamespace(InTextNamespace)
 		, TextKey(InTextKey)
 		, Format(InFormat)
@@ -388,7 +400,9 @@ struct FStaticLocalizedLogRecord
 		, Line(InLine)
 	#endif
 		, Verbosity(InVerbosity)
-		, DynamicData(InDynamicData)
+	#if LOGTRACE_ENABLED
+		, DynamicData(*InDynamicData)
+	#endif
 	{
 	}
 };
@@ -508,30 +522,30 @@ UE_API extern FLogCategory<ELogVerbosity::Fatal, ELogVerbosity::Fatal> LogFatal;
 
 struct FLogContext
 {
-	inline explicit FLogContext(const ANSICHAR* Name)
-		: FLogContext({Name, nullptr, nullptr})
-	{
-	}
-
 	template <typename ValueType>
-	inline explicit FLogContext(const ANSICHAR* Name, const ValueType& Value)
-		: FLogContext({Name, &Value, FLogField::Write<ValueType>})
+	inline explicit FLogContext(const ANSICHAR* InName, const ValueType& InValue)
+		: FLogContext(InName, &InValue, FLogField::Write<ValueType>)
 	{
 	}
 
-	UE_API explicit FLogContext(const FLogField& Field);
+	UE_API explicit FLogContext(const ANSICHAR* Name);
+	UE_API explicit FLogContext(const ANSICHAR* Name, const void* Value, FLogField::FWriteFn* WriteValue);
 	UE_API ~FLogContext();
 
 	FLogContext(const FLogContext&) = delete;
 	FLogContext& operator=(const FLogContext&) = delete;
 
-	FCbField Field;
+	const ANSICHAR* Name = nullptr;
+	TArray<uint8> Value;
 	FLogContext* Next = nullptr;
 	FLogContext* Prev = nullptr;
 	bool bDisabledByNewerContext = false;
 	bool bDisabledOlderContext = false;
 };
 
+// Compatibility function for FDebug::LogFormattedMessageWithCallstack to log a single line without checking log channel verbosity, accepting channel by name
+// This exists to be able to emit those lines as structured logs inheriting the log context fields
+void LogDebugMessageLine(const ANSICHAR* File, int32 Line, const FName& InLogName, ELogVerbosity::Type Verbosity, const TCHAR* Message, const TCHAR* Prefix = TEXT(""));
 } // UE::Logging::Private
 
 #if !NO_LOGGING
@@ -547,8 +561,8 @@ struct FLogContext
 			((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= ::ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY && \
 			 (::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= UE_PRIVATE_LOG_CATEGORY(CategoryName).CompileTimeVerbosity)) \
 		{ \
-			static ::UE::Logging::Private::FStaticLogDynamicData LOG_Dynamic; \
-			static constexpr ::UE::Logging::Private::FStaticLogRecord LOG_Static UE_PRIVATE_LOGFMT_AGGREGATE(TEXT(Format), __builtin_FILE(), __builtin_LINE(), ::ELogVerbosity::Verbosity, LOG_Dynamic); \
+			UE_IF(LOGTRACE_ENABLED, static ::UE::Logging::Private::FStaticLogDynamicData LOG_Dynamic, ); \
+			static constexpr ::UE::Logging::Private::FStaticLogRecord LOG_Static UE_PRIVATE_LOGFMT_AGGREGATE(UTF8TEXT(Format), __builtin_FILE(), __builtin_LINE(), ::ELogVerbosity::Verbosity, UE_IF(LOGTRACE_ENABLED, &LOG_Dynamic, nullptr)); \
 			UE_PRIVATE_LOGFMT_LOG_IF_ACTIVE(Condition, CategoryName, Verbosity, LOG_Static, ##__VA_ARGS__); \
 		} \
 	} \
@@ -561,8 +575,8 @@ struct FLogContext
 			((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= ::ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY && \
 			 (::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= UE_PRIVATE_LOG_CATEGORY(CategoryName).CompileTimeVerbosity)) \
 		{ \
-			static ::UE::Logging::Private::FStaticLogDynamicData LOG_Dynamic; \
-			static constexpr ::UE::Logging::Private::FStaticLocalizedLogRecord LOG_Static UE_PRIVATE_LOGFMT_AGGREGATE(TEXT(Namespace), TEXT(Key), TEXT(Format), __builtin_FILE(), __builtin_LINE(), ::ELogVerbosity::Verbosity, LOG_Dynamic); \
+			UE_IF(LOGTRACE_ENABLED, static ::UE::Logging::Private::FStaticLogDynamicData LOG_Dynamic, ); \
+			static constexpr ::UE::Logging::Private::FStaticLocalizedLogRecord LOG_Static UE_PRIVATE_LOGFMT_AGGREGATE(TEXT(Namespace), TEXT(Key), UTF8TEXT(Format), __builtin_FILE(), __builtin_LINE(), ::ELogVerbosity::Verbosity, UE_IF(LOGTRACE_ENABLED, &LOG_Dynamic, nullptr)); \
 			UE_PRIVATE_LOGFMT_LOG_IF_ACTIVE(Condition, CategoryName, Verbosity, LOG_Static, ##__VA_ARGS__); \
 		} \
 	} \

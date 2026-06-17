@@ -48,3 +48,16 @@ bool FAndroidPlatformHttp::IsOperatingSystemProxyInformationSupported()
 {
 	return true;
 }
+
+FString FAndroidPlatformHttp::GetConfiguredProxyAddress()
+{
+	if (TOptional<FString> ConfigProxy = GetProxyAddressFromConfig())
+	{
+		return ConfigProxy.GetValue();
+	}
+	if (TOptional<FString> OsProxy = FAndroidPlatformHttp::GetOperatingSystemProxyAddress())
+	{
+		return OsProxy.GetValue();
+	}
+	return FString();
+}

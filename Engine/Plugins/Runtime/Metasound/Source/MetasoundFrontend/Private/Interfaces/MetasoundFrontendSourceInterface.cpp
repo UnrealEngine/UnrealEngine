@@ -58,6 +58,10 @@ namespace Metasound::Frontend
 							LOCTEXT("OnFinishedWarning", "\"On Finished\" should be connected for OneShot MetaSound sources. For sources with undefined duration (e.g. looping), remove the OneShot interface and use an audio component to avoid leaking the source."),
 						}
 					};
+#if WITH_EDITOR
+					Description = LOCTEXT("UE.Source.OneShot.Description",
+						"For MetaSounds that are not looping nor infinite. Provides an output trigger to tell when the MetaSound is finished.");
+#endif
 				}
 			};
 
@@ -98,12 +102,18 @@ namespace Metasound::Frontend
 					Inputs =
 					{
 						{
-							LOCTEXT("StartTime", "Start Time"),
-							LOCTEXT("StartTime Description", "The StartTime of the source passed into the MetaSound from the Gameplay API."),
-							GetMetasoundDataTypeName<FTime>(),
-							Inputs::StartTime
+							.DisplayName = LOCTEXT("StartTime", "Start Time"),
+							.Description = LOCTEXT("StartTime Description", "[0, Duration] The StartTime of the source passed into the MetaSound from the Gameplay API."),
+							.DataType = GetMetasoundDataTypeName<FTime>(),
+							.InitValue = FAudioParameter(Inputs::StartTime, 0.f)
 						}
 					};
+#if WITH_EDITOR
+					Description = LOCTEXT("UE.Source.StartTime.Description",
+						"Provides the start time (from 0) to seek into the sound as its played. Works from Gameplay API and Sequencer.\n"
+						"The MetaSound itself will need to determine what to do with this input.\n"
+						"In the simplest case, a MetaSound with a single Wave Player can route StartTime into the Wave Player's StartTime.");
+#endif
 				}
 			};
 
@@ -238,6 +248,7 @@ namespace Metasound::Frontend
 			const FName TransmitterID = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("TransmitterID");
 			const FName AudioMixerNumOutputFrames = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("AudioMixerNumOutputFrames");
 			const FName AudioMixerSampleRate = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("AudioMixerSampleRate");
+			const FName SourceFormatName = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("SourceFormatName");
 		}
 
 		Audio::FParameterInterfacePtr CreateInterface(const UClass& InClass)
@@ -303,6 +314,12 @@ namespace Metasound::Frontend
 							LOCTEXT("AudioMixerSampleRateDescription", "The sample rate of the audio mixer."),
 							FName(), 
 							Environment::AudioMixerSampleRate
+						},
+						{
+							LOCTEXT("SourceFormatNameDisplayName", "Source Format"),
+							LOCTEXT("SourceFormatNameDescription", "The \'Source\' channel agnostic format of the graph"),
+							GetMetasoundDataTypeName<FString>(),	// <-- TODO: Metasound can't support FName parameters, so we must pass as a string.
+							Environment::SourceFormatName
 						}
 					};
 				}

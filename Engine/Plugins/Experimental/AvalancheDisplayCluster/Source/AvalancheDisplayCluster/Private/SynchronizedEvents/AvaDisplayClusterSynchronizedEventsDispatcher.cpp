@@ -53,7 +53,7 @@ void FAvaDisplayClusterSynchronizedEventDispatcher::OnClusterEventReceived(const
 {
 	using namespace UE::AvaDisplayCluster::Private;
 
-	UE_LOG(LogAvaDisplayClusterSyncEvents, Verbose, TEXT("%s Received cluster event \"%s\" (count:%d) from \"%s\"."),
+	UE_LOGF(LogAvaDisplayClusterSyncEvents, Verbose, "%ls Received cluster event \"%ls\" (count:%d) from \"%ls\".",
 		*GetFrameInfo(), *InPayload.Signature, InPayload.EmitCount, *InPayload.NodeId);
 
 	// Todo: Check for re-emission (if necessary)
@@ -67,20 +67,20 @@ void FAvaDisplayClusterSynchronizedEventDispatcher::OnClusterEventReceived(const
 	// TODO: Investigate why this happens...
 	if (ReadyEvents.Contains(InPayload.Signature))
 	{
-		UE_LOG(LogAvaDisplayClusterSyncEvents, Warning, TEXT("%s Event \"%s\" is already ready on \"%s\"."),
+		UE_LOGF(LogAvaDisplayClusterSyncEvents, Warning, "%ls Event \"%ls\" is already ready on \"%ls\".",
 			*GetFrameInfo(), *InPayload.Signature, *NodeId);
 		
 		if (PendingEvents.Contains(InPayload.Signature))
 		{
 			PendingEvents.Remove(InPayload.Signature);
-			UE_LOG(LogAvaDisplayClusterSyncEvents, Warning, TEXT("%s Event \"%s\" was pending on \"%s\". Removing..."),
+			UE_LOGF(LogAvaDisplayClusterSyncEvents, Warning, "%ls Event \"%ls\" was pending on \"%ls\". Removing...",
 				*GetFrameInfo(), *InPayload.Signature, *NodeId);
 		}
 		
 		if (TrackedEvents.Contains(InPayload.Signature))
 		{
 			TrackedEvents.Remove(InPayload.Signature);
-			UE_LOG(LogAvaDisplayClusterSyncEvents, Warning, TEXT("%s Event \"%s\" was tracked on \"%s\". Removing..."),
+			UE_LOGF(LogAvaDisplayClusterSyncEvents, Warning, "%ls Event \"%ls\" was tracked on \"%ls\". Removing...",
 				*GetFrameInfo(), *InPayload.Signature, *NodeId);
 		}
 		return;
@@ -92,7 +92,7 @@ void FAvaDisplayClusterSynchronizedEventDispatcher::OnClusterEventReceived(const
 
 		if ((*FoundEvent)->NodeInfo.IsAllMarked(AllNodeIds))
 		{
-			UE_LOG(LogAvaDisplayClusterSyncEvents, Verbose, TEXT("%s Event \"%s\" is ready on \"%s\"."), *GetFrameInfo(), *InPayload.Signature, *NodeId);
+			UE_LOGF(LogAvaDisplayClusterSyncEvents, Verbose, "%ls Event \"%ls\" is ready on \"%ls\".", *GetFrameInfo(), *InPayload.Signature, *NodeId);
 
 			if (CVarSyncEarlyDispatch.GetValueOnAnyThread())
 			{
@@ -113,7 +113,7 @@ void FAvaDisplayClusterSynchronizedEventDispatcher::OnClusterEventReceived(const
 		// One cause is having a dispatch timeout shorter than the repeat timeout causing local re-emission to end up tracked.
 		if (NodeId == InPayload.NodeId)
 		{
-			UE_LOG(LogAvaDisplayClusterSyncEvents, Error, TEXT("%s Tracking Event \"%s\" on \"%s\" (same node)."),
+			UE_LOGF(LogAvaDisplayClusterSyncEvents, Error, "%ls Tracking Event \"%ls\" on \"%ls\" (same node).",
 				*GetFrameInfo(), *InPayload.Signature, *NodeId);
 		}
 
@@ -124,7 +124,7 @@ void FAvaDisplayClusterSynchronizedEventDispatcher::OnClusterEventReceived(const
 			(*FoundTrackedEvent)->NodeInfo.Mark(InPayload.NodeId);
 			(*FoundTrackedEvent)->ReceivedTimeStamp = FAvaDisplayClusterTimeStamp::Now();
 
-			UE_LOG(LogAvaDisplayClusterSyncEvents, Verbose, TEXT("%s Tracked Event \"%s\" touched (on \"%s\"): Marking \"%s\"."),
+			UE_LOGF(LogAvaDisplayClusterSyncEvents, Verbose, "%ls Tracked Event \"%ls\" touched (on \"%ls\"): Marking \"%ls\".",
 				*GetFrameInfo(), *InPayload.Signature, *NodeId, *InPayload.NodeId);
 		}
 		else
@@ -134,7 +134,7 @@ void FAvaDisplayClusterSynchronizedEventDispatcher::OnClusterEventReceived(const
 			TrackedEvent->ReceivedTimeStamp = FAvaDisplayClusterTimeStamp::Now();
 			TrackedEvents.Add(InPayload.Signature, MoveTemp(TrackedEvent));
 		
-			UE_LOG(LogAvaDisplayClusterSyncEvents, Verbose, TEXT("%s Tracked Event \"%s\" created (on \"%s\"): Marking for \"%s\"."),
+			UE_LOGF(LogAvaDisplayClusterSyncEvents, Verbose, "%ls Tracked Event \"%ls\" created (on \"%ls\"): Marking for \"%ls\".",
 				*GetFrameInfo(), *InPayload.Signature, *NodeId, *InPayload.NodeId);
 		}
 	}
@@ -160,7 +160,7 @@ void FAvaDisplayClusterSynchronizedEventDispatcher::EmitClusterEvent(FAvaDisplay
 
 		InEvent.LastEmitTimeStamp = InNow;
 
-		UE_LOG(LogAvaDisplayClusterSyncEvents, Verbose, TEXT("%s Emitting cluster event \"%s\" (count:%d) from \"%s\"."),
+		UE_LOGF(LogAvaDisplayClusterSyncEvents, Verbose, "%ls Emitting cluster event \"%ls\" (count:%d) from \"%ls\".",
 			*GetFrameInfo(), *InEvent.Signature, InEvent.EmitCount, *NodeId);
 	}
 }
@@ -176,14 +176,14 @@ void FAvaDisplayClusterSynchronizedEventDispatcher::DispatchEvent(const FAvaDisp
 		
 	if (InEvent->Function)
 	{
-		UE_LOG(LogAvaDisplayClusterSyncEvents, Verbose, TEXT("%s Invoking Event \"%s\" on \"%s\", wait time: %.2f ms (%d frames)."),
+		UE_LOGF(LogAvaDisplayClusterSyncEvents, Verbose, "%ls Invoking Event \"%ls\" on \"%ls\", wait time: %.2f ms (%d frames).",
 			*GetFrameInfo(), *InEvent->Signature, *NodeId, InEvent->PushTimeStamp.GetWaitTimeInMs(InNow), InEvent->PushTimeStamp.GetWaitTimeInFrames(InNow));
 			
 		InEvent->Function();
 	}
 	else
 	{
-		UE_LOG(LogAvaDisplayClusterSyncEvents, Error, TEXT("%s Unbound Event \"%s\" on \"%s\"."), *GetFrameInfo(), *InEvent->Signature, *NodeId);
+		UE_LOGF(LogAvaDisplayClusterSyncEvents, Error, "%ls Unbound Event \"%ls\" on \"%ls\".", *GetFrameInfo(), *InEvent->Signature, *NodeId);
 	}
 }
 
@@ -202,7 +202,7 @@ bool FAvaDisplayClusterSynchronizedEventDispatcher::PushEvent(FString&& InEventS
 	{
 		if (PendingEvents.Contains(Event->Signature))
 		{
-			UE_LOG(LogAvaDisplayClusterSyncEvents, Warning, TEXT("%s Event \"%s\" is already pushed on \"%s\"."), *GetFrameInfo(), *Event->Signature, *NodeId);
+			UE_LOGF(LogAvaDisplayClusterSyncEvents, Warning, "%ls Event \"%ls\" is already pushed on \"%ls\".", *GetFrameInfo(), *Event->Signature, *NodeId);
 			return false; // Don't stomp events. If an event is pushed more than once, only keep one.
 		}
 
@@ -226,7 +226,7 @@ bool FAvaDisplayClusterSynchronizedEventDispatcher::PushEvent(FString&& InEventS
 		{
 			if (ReadyEvents.Contains(Event->Signature))
 			{
-				UE_LOG(LogAvaDisplayClusterSyncEvents, Warning, TEXT("%s Event \"%s\" is already \"ready\" on \"%s\". Previous event will be discarded."), *GetFrameInfo(), *Event->Signature, *NodeId);
+				UE_LOGF(LogAvaDisplayClusterSyncEvents, Warning, "%ls Event \"%ls\" is already \"ready\" on \"%ls\". Previous event will be discarded.", *GetFrameInfo(), *Event->Signature, *NodeId);
 			}
 			ReadyEvents.Add(Event->Signature, MoveTemp(Event));
 		}
@@ -281,7 +281,7 @@ void FAvaDisplayClusterSynchronizedEventDispatcher::DispatchEvents()
 		// Locally dispatch pending events that timed out.
 		if (EventIt->Value->PushTimeStamp.GetWaitTimeInMs(Now) > DispatchTimeoutInMs)
 		{
-			UE_LOG(LogAvaDisplayClusterSyncEvents, Warning, TEXT("%s Pending Event \"%s\" has timed out on \"%s\". Wait time: %.2f ms"),
+			UE_LOGF(LogAvaDisplayClusterSyncEvents, Warning, "%ls Pending Event \"%ls\" has timed out on \"%ls\". Wait time: %.2f ms",
 				*GetFrameInfo(), *EventIt->Value->Signature, *NodeId, EventIt->Value->PushTimeStamp.GetWaitTimeInMs(Now));
 
 			DispatchEvent(EventIt->Value.Get(), Now);
@@ -297,7 +297,7 @@ void FAvaDisplayClusterSynchronizedEventDispatcher::DispatchEvents()
 		// (Note: make sure to not re-emit a timed out event. time out test first above.)
 		if (EventIt->Value->LastEmitTimeStamp.GetWaitTimeInMs(Now) > RepeatTimeoutInMs)
 		{
-			UE_LOG(LogAvaDisplayClusterSyncEvents, Verbose, TEXT("%s Re-emitting event \"%s\" on \"%s\"."),
+			UE_LOGF(LogAvaDisplayClusterSyncEvents, Verbose, "%ls Re-emitting event \"%ls\" on \"%ls\".",
 				*GetFrameInfo(), *EventIt->Value->Signature, *NodeId);
 
 			EmitClusterEvent(*EventIt->Value, Now, ClusterManager);
@@ -311,7 +311,7 @@ void FAvaDisplayClusterSynchronizedEventDispatcher::DispatchEvents()
 	{
 		if (TrackedEventIt->Value->ReceivedTimeStamp.GetWaitTimeInMs(Now) > TrackingTimeoutInMs)
 		{
-			UE_LOG(LogAvaDisplayClusterSyncEvents, Warning, TEXT("%s Tracked Event \"%s\" has timed out on \"%s\". Wait time: %.2f ms"),
+			UE_LOGF(LogAvaDisplayClusterSyncEvents, Warning, "%ls Tracked Event \"%ls\" has timed out on \"%ls\". Wait time: %.2f ms",
 				*GetFrameInfo(), *TrackedEventIt->Key, *NodeId, TrackedEventIt->Value->ReceivedTimeStamp.GetWaitTimeInMs(Now));
 
 			TrackedEventIt.RemoveCurrent();

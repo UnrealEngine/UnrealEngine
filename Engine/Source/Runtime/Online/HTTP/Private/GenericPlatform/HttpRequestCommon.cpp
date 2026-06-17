@@ -5,22 +5,18 @@
 #include "HAL/Event.h"
 #include "HAL/IConsoleManager.h"
 #include "Http.h"
+#include "HttpConstants.h"
 #include "HttpManager.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Stats/Stats.h"
 
-namespace UE::HttpRequestCommon::Private
-{
-
-TAutoConsoleVariable<bool> CVarHttpLogJsonResponseOnly(
-	TEXT("http.LogJsonResponseOnly"),
+TAutoConsoleVariable<bool> CVarHttpLogJsonContentOnly(
+	TEXT("http.LogJsonContentOnly"),
 	true,
-	TEXT("When log response payload, log json content only"),
+	TEXT("When log request/response payload, log json content only"),
 	ECVF_SaveForNextBoot
 );
-
-}
 
 FHttpRequestCommon::FHttpRequestCommon()
 	: RequestStartTimeAbsoluteSeconds(FPlatformTime::Seconds())
@@ -36,6 +32,30 @@ FString FHttpRequestCommon::GetURLParameter(const FString& ParameterName) const
 		ReturnValue = MoveTemp(OptionalParameterValue.GetValue());
 	}
 	return ReturnValue;
+}
+
+void FHttpRequestCommon::SetHeader(const FString& HeaderName, const FString& HeaderValue)
+{
+	if (CompletionStatus == EHttpRequestStatus::Processing)
+	{
+		UE_LOGF(LogHttp, Warning, "FHttpRequestCommon::SetHeader() - attempted to set header on a request that is inflight");
+		return;
+	}
+
+	RequestHeaders.Add(HeaderName, HeaderValue);
+}
+
+FString FHttpRequestCommon::GetHeader(const FString& HeaderName) const
+{
+	FString Result;
+
+	const FString* Header = RequestHeaders.Find(HeaderName);
+	if (Header != NULL)
+	{
+		Result = *Header;
+	}
+	
+	return Result;
 }
 
 EHttpRequestStatus::Type FHttpRequestCommon::GetStatus() const
@@ -62,39 +82,39 @@ bool FHttpRequestCommon::PreCheck() const
 	// Disabled http request processing
 	if (!FHttpModule::Get().IsHttpEnabled())
 	{
-		UE_LOG(LogHttp, Verbose, TEXT("Http disabled. Skipping request. url=%s"), *GetURL());
+		UE_LOGF(LogHttp, Verbose, "Http disabled. Skipping request. url=%ls", *GetURL());
 		return false;
 	}
 
 	// Prevent overlapped requests using the same instance
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("ProcessRequest failed. Still processing last request."));
+		UE_LOGF(LogHttp, Warning, "ProcessRequest failed. Still processing last request.");
 		return false;
 	}
 
 	// Nothing to do without a valid URL
 	if (GetURL().IsEmpty())
 	{
-		UE_LOG(LogHttp, Warning, TEXT("ProcessRequest failed. No URL was specified."));
+		UE_LOGF(LogHttp, Warning, "ProcessRequest failed. No URL was specified.");
 		return false;
 	}
 
 	if (GetVerb().IsEmpty())
 	{
-		UE_LOG(LogHttp, Warning, TEXT("ProcessRequest failed. No Verb was specified."));
+		UE_LOGF(LogHttp, Warning, "ProcessRequest failed. No Verb was specified.");
 		return false;
 	}
 
 	if (!FHttpModule::Get().GetHttpManager().IsDomainAllowed(GetURL()))
 	{
-		UE_LOG(LogHttp, Warning, TEXT("ProcessRequest failed. URL '%s' is not using an allowed domain."), *GetURL());
+		UE_LOGF(LogHttp, Warning, "ProcessRequest failed. URL '%ls' is not using an allowed domain.", *GetURL());
 		return false;
 	}
 
 	if (bTimedOut)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("ProcessRequest failed. Request with URL '%s' already timed out."), *GetURL());
+		UE_LOGF(LogHttp, Warning, "ProcessRequest failed. Request with URL '%ls' already timed out.", *GetURL());
 		return false;
 	}
 
@@ -182,7 +202,7 @@ bool FHttpRequestCommon::PreProcess()
 
 	StartTotalTimeoutTimer();
 
-	UE_LOG(LogHttp, Verbose, TEXT("%p: Verb='%s' URL='%s'"), this, *GetVerb(), *GetURL());
+	UE_LOGF(LogHttp, Verbose, "%p: Verb='%ls' URL='%ls'", this, *GetVerb(), *GetURL());
 
 	return true;
 }
@@ -265,6 +285,7 @@ void FHttpRequestCommon::HandleRequestSucceed()
 	LogResponse(ResponseCommon);
 
 	FHttpModule::Get().GetHttpManager().RecordStatTimeToConnect(ConnectTime);
+	FHttpModule::Get().GetHttpManager().RecordStatRequestSucceeded();
 }
 
 void FHttpRequestCommon::HandleRequestFailed()
@@ -290,6 +311,8 @@ void FHttpRequestCommon::HandleRequestFailed()
 	}
 
 	SetStatus(EHttpRequestStatus::Failed);
+
+	FHttpModule::Get().GetHttpManager().RecordStatRequestFailed(FailureReason);
 
 	LogFailure();
 }
@@ -322,7 +345,7 @@ void FHttpRequestCommon::SetStatus(EHttpRequestStatus::Type InCompletionStatus)
 
 void FHttpRequestCommon::SetFailureReason(EHttpFailureReason InFailureReason)
 {
-	UE_CLOG(FailureReason != EHttpFailureReason::None, LogHttp, Warning, TEXT("FailureReason had been set to %s, now setting to %s"), LexToString(FailureReason), LexToString(InFailureReason));
+	UE_CLOGF(FailureReason != EHttpFailureReason::None, LogHttp, Warning, "FailureReason had been set to %ls, now setting to %ls", LexToString(FailureReason), LexToString(InFailureReason));
 	FailureReason = InFailureReason;
 
 	if (ResponseCommon)
@@ -380,7 +403,7 @@ void FHttpRequestCommon::CancelRequest()
 
 	StopPassingReceivedData();
 
-	UE_LOG(LogHttp, Verbose, TEXT("HTTP request canceled. URL=%s"), *GetURL());
+	UE_LOGF(LogHttp, Verbose, "HTTP request canceled. URL=%ls", *GetURL());
 
 	FHttpModule::Get().GetHttpManager().AddHttpThreadTask([StrongThis = StaticCastSharedRef<FHttpRequestCommon>(AsShared())]()
 	{
@@ -427,7 +450,7 @@ void FHttpRequestCommon::StartActivityTimeoutTimerBy(double DelayToTrigger)
 {
 	if (ActivityTimeoutHttpTaskTimerHandle != nullptr)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("Request %p already started activity timeout timer"), this);
+		UE_LOGF(LogHttp, Warning, "Request %p already started activity timeout timer", this);
 		return;
 	}
 
@@ -448,14 +471,14 @@ void FHttpRequestCommon::OnActivityTimeoutTimerTaskTrigger()
 
 	if (EHttpRequestStatus::IsFinished(GetStatus()))
 	{
-		UE_LOG(LogHttp, Warning, TEXT("Request %p had finished when activity timeout timer trigger at [%s]"), this, *FDateTime::Now().ToString(TEXT("%H:%M:%S:%s")));
+		UE_LOGF(LogHttp, Warning, "Request %p had finished when activity timeout timer trigger at [%ls]", this, *FDateTime::Now().ToString(TEXT("%H:%M:%S:%s")));
 		return;
 	}
 
 	if (FPlatformTime::Seconds() < ActivityTimeoutAt)
 	{
 		// Check back later
-		UE_LOG(LogHttp, VeryVerbose, TEXT("Request %p check response timeout at [%s], will check again in %.5f seconds"), this, *FDateTime::Now().ToString(TEXT("%H:%M:%S:%s")), ActivityTimeoutAt - FPlatformTime::Seconds());
+		UE_LOGF(LogHttp, VeryVerbose, "Request %p check response timeout at [%ls], will check again in %.5f seconds", this, *FDateTime::Now().ToString(TEXT("%H:%M:%S:%s")), ActivityTimeoutAt - FPlatformTime::Seconds());
 		StartActivityTimeoutTimerBy(ActivityTimeoutAt - FPlatformTime::Seconds());
 		return;
 	}
@@ -463,7 +486,7 @@ void FHttpRequestCommon::OnActivityTimeoutTimerTaskTrigger()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpRequestCommon_AbortRequest);
 	bActivityTimedOut = true;
 	AbortRequest();
-	UE_LOG(LogHttp, Log, TEXT("Request [%s] timed out at [%s] because of no responding for %0.2f seconds"), *GetURL(), *FDateTime::Now().ToString(TEXT("%H:%M:%S:%s")), GetActivityTimeoutOrDefault());
+	UE_LOGF(LogHttp, Log, "Request [%ls] timed out at [%ls] because of no responding for %0.2f seconds", *GetURL(), *FDateTime::Now().ToString(TEXT("%H:%M:%S:%s")), GetActivityTimeoutOrDefault());
 }
 
 void FHttpRequestCommon::ResetActivityTimeoutTimer(FStringView Reason)
@@ -481,7 +504,7 @@ void FHttpRequestCommon::ResetActivityTimeoutTimer(FStringView Reason)
 	}
 
 	ActivityTimeoutAt = FPlatformTime::Seconds() + GetActivityTimeoutOrDefault();
-	UE_LOG(LogHttp, VeryVerbose, TEXT("Request [%p] reset response timeout timer at %s: %s"), this, *FDateTime::Now().ToString(TEXT("%H:%M:%S:%s")), Reason.GetData());
+	UE_LOGF(LogHttp, VeryVerbose, "Request [%p] reset response timeout timer at %ls: %ls", this, *FDateTime::Now().ToString(TEXT("%H:%M:%S:%s")), Reason.GetData());
 }
 
 void FHttpRequestCommon::StopActivityTimeoutTimer()
@@ -554,7 +577,7 @@ void FHttpRequestCommon::OnTotalTimeoutTimerTaskTrigger()
 	StopActivityTimeoutTimer();
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpRequestCommon_AbortRequest);
-	UE_LOG(LogHttp, Warning, TEXT("HTTP request timed out after %0.2f seconds URL=%s"), GetTimeoutOrDefault(), *GetURL());
+	UE_LOGF(LogHttp, Warning, "HTTP request timed out after %0.2f seconds URL=%ls", GetTimeoutOrDefault(), *GetURL());
 
 	AbortRequest();
 }
@@ -642,14 +665,20 @@ float FHttpRequestCommon::GetElapsedTime() const
 	return ElapsedTime;
 }
 
+bool FHttpRequestCommon::StartThreadedRequest()
+{
+	LogRequest();
+	return true;
+}
+
 void FHttpRequestCommon::StartWaitingInQueue()
 {
 	TimeStartedWaitingInQueue = FPlatformTime::Seconds();
 }
 
-float FHttpRequestCommon::GetTimeStartedWaitingInQueue() const
+double FHttpRequestCommon::GetTimeStartedWaitingInQueue() const
 {
-	check(TimeStartedWaitingInQueue != 0);
+	check(TimeStartedWaitingInQueue != 0.0);
 	return TimeStartedWaitingInQueue;
 }
 
@@ -657,7 +686,7 @@ void FHttpRequestCommon::SetURL(const FString& InURL)
 {
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FHttpRequestCommon::SetURL() - attempted to set url on a request that is inflight"));
+		UE_LOGF(LogHttp, Warning, "FHttpRequestCommon::SetURL() - attempted to set url on a request that is inflight");
 		return;
 	}
 
@@ -708,11 +737,11 @@ float FHttpRequestCommon::GetActivityTimeoutOrDefault() const
 
 bool FHttpRequestCommon::SetContentAsStreamedFileDefaultImpl(const FString& Filename)
 {
-	UE_LOG(LogHttp, Verbose, TEXT("FHttpRequestCommon::SetContentAsStreamedFileDefaultImpl() - %s"), *Filename);
+	UE_LOGF(LogHttp, Verbose, "FHttpRequestCommon::SetContentAsStreamedFileDefaultImpl() - %ls", *Filename);
 
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FHttpRequestCommon::SetContentAsStreamedFileDefaultImpl() - attempted to set content on a request that is inflight"));
+		UE_LOGF(LogHttp, Warning, "FHttpRequestCommon::SetContentAsStreamedFileDefaultImpl() - attempted to set content on a request that is inflight");
 		return false;
 	}
 
@@ -734,7 +763,7 @@ bool FHttpRequestCommon::OpenRequestPayloadDefaultImpl()
 
 	if ((GetVerb().IsEmpty() || GetVerb().Equals(TEXT("GET"), ESearchCase::IgnoreCase)) && RequestPayload->GetContentLength() > 0)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("An HTTP Get request cannot contain a payload."));
+		UE_LOGF(LogHttp, Warning, "An HTTP Get request cannot contain a payload.");
 		return false;
 	}
 
@@ -749,33 +778,63 @@ void FHttpRequestCommon::CloseRequestPayloadDefaultImpl()
 	}
 }
 
-void FHttpRequestCommon::LogResponse(const TSharedPtr<IHttpResponse>& InResponse)
+void FHttpRequestCommon::LogRequest() const
 {
-	bool bShouldLogResponse = FHttpModule::Get().GetHttpManager().ShouldLogResponse(GetURL());
-	UE_HTTP_LOG_AS_WARNING_IF(bShouldLogResponse, TEXT("%p %s %s completed with code %d after %.2fs. Content length: %ld"), this, *GetVerb(), *GetURL(), InResponse->GetResponseCode(), ElapsedTime, InResponse->GetContentLength());
+	bool bShouldLogDetails = FHttpModule::Get().GetHttpManager().ShouldInspect(GetURL());
+	UE_HTTP_LOG_AS_WARNING_IF(bShouldLogDetails, TEXT("%p %s %s started from http thread"), this, *GetVerb(), *GetURL());
 
-	TArray<FString> AllHeaders = InResponse->GetAllHeaders();
-	for (const FString& HeaderStr : AllHeaders)
+	LogHeaders(RequestHeaders, bShouldLogDetails, false/*bIsResponse*/);
+	LogContent(bShouldLogDetails, *this, false/*bIsResponse*/);
+}
+
+void FHttpRequestCommon::LogResponse(const TSharedPtr<FHttpResponseCommon>& InResponse) const
+{
+	bool bShouldLogDetails = FHttpModule::Get().GetHttpManager().ShouldInspect(GetURL());
+	UE_HTTP_LOG_AS_WARNING_IF(bShouldLogDetails, TEXT("%p %s %s completed with code %d after %.2fs"), this, *GetVerb(), *GetURL(), InResponse->GetResponseCode(), ElapsedTime);
+
+	LogHeaders(InResponse->Headers, bShouldLogDetails, true/*bIsResponse*/);
+	LogContent(bShouldLogDetails, *InResponse, true/*bIsResponse*/);
+}
+
+void FHttpRequestCommon::LogHeaders(const TMap<FString, FString>& Headers, bool bShouldLogAsWarning, bool bIsResponse) const
+{
+	for (const TPair<FString, FString>& HeaderPair : Headers)
 	{
-		if (!HeaderStr.StartsWith(TEXT("Authorization")) && !HeaderStr.StartsWith(TEXT("Set-Cookie")))
-		{
-			UE_HTTP_LOG_AS_WARNING_IF(bShouldLogResponse, TEXT("%p Response Header %s"), this, *HeaderStr);
-		}
-	}
+		bool bIsSensitiveData = 
+			HeaderPair.Key.Contains(FHttpConstants::HEADER_AUTHORIZATION, ESearchCase::IgnoreCase) || 
+			HeaderPair.Key.Contains(TEXT("Set-Cookie"), ESearchCase::IgnoreCase);
 
-	if (!bShouldLogResponse || InResponse->GetContentLength() == 0)
+		UE_HTTP_LOG_AS_WARNING_IF(bShouldLogAsWarning, TEXT("%p %s Header %s:%s"), 
+			this,
+			bIsResponse ? TEXT("Response") : TEXT("Request"),
+			*HeaderPair.Key,
+			bIsSensitiveData ? TEXT("[REDACTED]") : *HeaderPair.Value);
+	}
+}
+
+void FHttpRequestCommon::LogContent(bool bShouldLogDetails, const IHttpBase& HttpBase, bool bIsResponse) const
+{
+	if (!bShouldLogDetails)
 	{
 		return;
 	}
 
-	if (UE::HttpRequestCommon::Private::CVarHttpLogJsonResponseOnly.GetValueOnAnyThread())
+	if (CVarHttpLogJsonContentOnly.GetValueOnAnyThread())
 	{
-		bool bIsContentTypeJson = !InResponse->GetHeader(TEXT("Content-Type")).Compare(TEXT("application/json"), ESearchCase::IgnoreCase);
+		// Use Contains instead of Compare, for request/response header like "Content-Type: application/json;charset=utf-8"
+		bool bIsContentTypeJson = HttpBase.GetHeader(FHttpConstants::HEADER_CONTENT_TYPE).Contains(FHttpConstants::MEDIATYPE_JSON, ESearchCase::IgnoreCase);
 		if (!bIsContentTypeJson)
 			return;
 	}
 
-	const TArray<uint8>& Content = InResponse->GetContent();
+	const TArray<uint8>& Content = HttpBase.GetContent();
+	if (Content.IsEmpty())
+	{
+		return;
+	}
+
+	UE_LOGFMT(LogHttp, Warning, "{0} Content({1}):", bIsResponse ? TEXT("Response") : TEXT("Request"), FText::AsMemory(HttpBase.GetContentLength(), EMemoryUnitStandard::IEC).ToString());
+
 	FUtf8StringView ResponseStringView(reinterpret_cast<const UTF8CHAR*>(Content.GetData()), Content.Num());
 	int32 StartPos = 0;
 	int32 EndPos = 0;
@@ -783,16 +842,21 @@ void FHttpRequestCommon::LogResponse(const TSharedPtr<IHttpResponse>& InResponse
 	while (StartPos < ResponseStringView.Len())
 	{
 		EndPos = ResponseStringView.Find("\n", StartPos);
-		if (EndPos != INDEX_NONE)
+		if (EndPos == INDEX_NONE)
 		{
-			FUtf8StringView Line(&ResponseStringView[StartPos], EndPos - StartPos);
-			UE_LOGFMT(LogHttp, Warning, "{Line}", Line);
+			EndPos = ResponseStringView.Len();
 		}
-		else
+
+		int32 LengthToLog = EndPos - StartPos;
+		while (LengthToLog > 0 && ResponseStringView[StartPos + LengthToLog - 1] == '\r')
 		{
-			FUtf8StringView Remain(&ResponseStringView[StartPos], ResponseStringView.Len() - StartPos);
-			UE_LOGFMT(LogHttp, Warning, "{Remain}", Remain);
-			break;
+			LengthToLog = LengthToLog - 1;
+		}
+
+		if (LengthToLog > 0)
+		{
+			FUtf8StringView Line(&ResponseStringView[StartPos], LengthToLog);
+			UE_LOGFMT(LogHttp, Warning, "{Line}", Line);
 		}
 
 		StartPos = EndPos + 1;

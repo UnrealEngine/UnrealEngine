@@ -25,20 +25,22 @@ void FSceneState::Enter(const FSceneStateExecutionContext& InContext) const
 	}
 
 	// Enter State, add a State Instance if not already present
-	FSceneStateInstance* Instance = InContext.FindOrAddStateInstance(*this);
-	if (!Instance || Instance->Status == EExecutionStatus::Running)
+	FSceneStateInstance& Instance = InContext.FindOrAddStateInstance(*this);
+	if (Instance.GetStatus() == EExecutionStatus::Running)
 	{
 		return;
 	}
 
-	UE_LOG(LogSceneState, Verbose, TEXT("State (%s) receiving enter"), GetStateName(InContext).GetData());
+	UE_LOGF(LogSceneState, Verbose, "State (%ls) receiving enter", GetStateName(InContext).GetData());
 
-	Instance->ElapsedTime = 0.f;
-	Instance->Status = EExecutionStatus::Running;
+	Instance.Setup(*this);
+	InContext.SetStateStatus(*this, Instance, EExecutionStatus::Running);
+	InContext.SetupFunctionInstances(BindingsBatch);
 
-	// Apply Event Handlers before anything else starts so the Event Data becomes available to substate machines and tasks
+	// Apply Event Handlers before anything else starts so the Event Data becomes available to this state, substate machines and tasks
 	CaptureEvents(InContext);
 	AllocateTaskInstances(InContext, InContext.GetTemplateTaskInstances(*this));
+	ApplyBindings(InContext, Instance);
 
 	for (const FSceneStateTransition& Transition : InContext.GetTransitions(*this))
 	{
@@ -52,9 +54,10 @@ void FSceneState::Enter(const FSceneStateExecutionContext& InContext) const
 
 	// Setup each Task
 	InContext.ForEachTask(*this,
-		[&InContext, Instance](const FSceneStateTask& InTask, FStructView InTaskInstance)->EIterationResult
+		[&InContext, &Instance](const FSceneStateTask& InTask, uint16 InTaskRelativeIndex)->EIterationResult
 		{
-			InTask.Setup(InContext, InTaskInstance);
+			const FStructView TaskInstance = Instance.GetTaskInstances()[InTaskRelativeIndex];
+			InTask.Setup(InContext, TaskInstance);
 			return EIterationResult::Continue;
 		});
 
@@ -63,7 +66,7 @@ void FSceneState::Enter(const FSceneStateExecutionContext& InContext) const
 		StateMachine.Start(InContext);
 	}
 
-	UpdateActiveTasks(InContext, *Instance);
+	UpdateActiveTasks(InContext, Instance);
 }
 
 void FSceneState::Tick(const FSceneStateExecutionContext& InContext, float InDeltaSeconds) const
@@ -77,14 +80,12 @@ void FSceneState::Tick(const FSceneStateExecutionContext& InContext, float InDel
 	}
 
 	FSceneStateInstance* Instance = InContext.FindStateInstance(*this);
-	if (!Instance || Instance->Status != EExecutionStatus::Running)
+	if (!Instance || Instance->GetStatus() != EExecutionStatus::Running)
 	{
 		return;
 	}
 
-	UE_LOG(LogSceneState, VeryVerbose, TEXT("State (%s) receiving tick"), GetStateName(InContext).GetData());
-
-	Instance->ElapsedTime += InDeltaSeconds;
+	UE_LOGF(LogSceneState, VeryVerbose, "State (%ls) receiving tick", GetStateName(InContext).GetData());
 
 	UpdateActiveTasks(InContext, *Instance);
 
@@ -94,9 +95,10 @@ void FSceneState::Tick(const FSceneStateExecutionContext& InContext, float InDel
 	}
 
 	InContext.ForEachTask(*this,
-		[&InContext, Instance, InDeltaSeconds](const FSceneStateTask& InTask, FStructView InTaskInstance)
+		[&InContext, Instance, InDeltaSeconds](const FSceneStateTask& InTask, uint16 InTaskRelativeIndex)
 		{
-			InTask.Tick(InContext, InTaskInstance, InDeltaSeconds);
+			const FStructView TaskInstance = Instance->GetTaskInstances()[InTaskRelativeIndex];
+			InTask.Tick(InContext, TaskInstance, InDeltaSeconds);
 			return EIterationResult::Continue;
 		});
 }
@@ -112,12 +114,12 @@ void FSceneState::Exit(const FSceneStateExecutionContext& InContext) const
 	}
 
 	FSceneStateInstance* Instance = InContext.FindStateInstance(*this);
-	if (!Instance || Instance->Status != EExecutionStatus::Running)
+	if (!Instance || Instance->GetStatus() != EExecutionStatus::Running)
 	{
 		return;
 	}
 
-	UE_LOG(LogSceneState, Verbose, TEXT("State (%s) receiving exit"), GetStateName(InContext).GetData());
+	UE_LOGF(LogSceneState, Verbose, "State (%ls) receiving exit", GetStateName(InContext).GetData());
 
 	// Stop State Machines that are still running
 	for (const FSceneStateMachine& StateMachine : InContext.GetStateMachines(*this))
@@ -127,9 +129,10 @@ void FSceneState::Exit(const FSceneStateExecutionContext& InContext) const
 
 	// Stop tasks that are still running
 	InContext.ForEachTask(*this,
-		[&InContext, Instance](const FSceneStateTask& InTask, FStructView InTaskInstance)
+		[&InContext, Instance](const FSceneStateTask& InTask, uint16 InTaskRelativeIndex)
 		{
-			InTask.Stop(InContext, InTaskInstance, ESceneStateTaskStopReason::State);
+			const FStructView TaskInstance = Instance->GetTaskInstances()[InTaskRelativeIndex];
+			InTask.Stop(InContext, TaskInstance, ESceneStateTaskStopReason::State);
 			return EIterationResult::Continue;
 		});
 
@@ -139,50 +142,42 @@ void FSceneState::Exit(const FSceneStateExecutionContext& InContext) const
 		Transition.Exit(InContext);
 	}
 
-	Instance->Status = EExecutionStatus::Finished;
-	Instance->ElapsedTime = 0.f;
+	InContext.SetStateStatus(*this, *Instance, EExecutionStatus::Finished);
 
 	InContext.RemoveStateInstance(*this);
-	InContext.RemoveTaskInstanceContainer(*this);
+	InContext.RemoveFunctionInstances(BindingsBatch);
 
 	ResetCapturedEvents(InContext);
 }
 
-void FSceneState::UpdateActiveTasks(const FSceneStateExecutionContext& InContext, FSceneStateInstance& InInstance) const
+const FInstancedPropertyBag& FSceneState::GetParameters() const
+{
+	return Parameters;
+}
+
+const UStruct* FSceneState::GetParametersStruct() const
+{
+	return Parameters.GetPropertyBagStruct();
+}
+
+void FSceneState::UpdateActiveTasks(const FSceneStateExecutionContext& InContext, FSceneStateInstance& InStateInstance) const
 {
 	using namespace UE::SceneState;
 
-	FInstancedStructContainer* TaskInstanceContainer = InContext.FindTaskInstanceContainer(*this);
-	if (!TaskInstanceContainer)
-	{
-		return;
-	}
-
-	auto FindTaskInstance = 
-		[TaskInstanceContainer](uint16 InRelativeIndex)->FSceneStateTaskInstance*
-		{
-			if (TaskInstanceContainer->IsValidIndex(InRelativeIndex))
-			{
-				return (*TaskInstanceContainer)[InRelativeIndex].GetPtr<FSceneStateTaskInstance>();
-			}
-			return nullptr;
-		};
-
 	// Start all the Tasks that haven't started yet and that meet their pre-requisites
 	InContext.ForEachTask(*this,
-		[&InContext, &InInstance, &FindTaskInstance](const FSceneStateTask& InTask, FStructView InTaskInstance)->EIterationResult
+		[&InContext, StartingIndex=TaskRange.Index, &InStateInstance](const FSceneStateTask& InTask, uint16 InTaskRelativeIndex)->EIterationResult
 		{
-			FSceneStateTaskInstance* TaskInstance = InTaskInstance.GetPtr<FSceneStateTaskInstance>();
-			if (!TaskInstance || TaskInstance->GetStatus() != EExecutionStatus::NotStarted)
+			if (InStateInstance.GetTaskStatus(InTaskRelativeIndex) != EExecutionStatus::NotStarted)
 			{
 				return EIterationResult::Continue;
 			}
 
 			bool bPrerequisitesMet = true;
-			for (uint16 Prerequisite : InContext.GetTaskPrerequisites(InTask))
+			for (uint16 PrerequisiteIndex : InContext.GetTaskPrerequisites(InTask))
 			{
-				FSceneStateTaskInstance* const PrerequisiteTaskInstance = FindTaskInstance(Prerequisite);
-				if (!PrerequisiteTaskInstance || PrerequisiteTaskInstance->GetStatus() != EExecutionStatus::Finished)
+				// Prerequisite indices are stored relative
+				if (InStateInstance.GetTaskStatus(PrerequisiteIndex) != EExecutionStatus::Finished)
 				{
 					bPrerequisitesMet = false;
 					break;
@@ -191,7 +186,8 @@ void FSceneState::UpdateActiveTasks(const FSceneStateExecutionContext& InContext
 
 			if (bPrerequisitesMet)
 			{
-				InTask.Start(InContext, InTaskInstance);
+				const FStructView TaskInstance = InStateInstance.GetTaskInstances()[InTaskRelativeIndex];
+				InTask.Start(InContext, TaskInstance);
 			}
 
 			return EIterationResult::Continue;
@@ -213,8 +209,8 @@ bool FSceneState::HasPendingTasks(const FSceneStateExecutionContext& InContext) 
 {
 	using namespace UE::SceneState;
 
-	FSceneStateInstance* const StateInstance = InContext.FindStateInstance(*this);
-	if (!StateInstance)
+	FSceneStateInstance* const Instance = InContext.FindStateInstance(*this);
+	if (!Instance || Instance->GetStatus() != EExecutionStatus::Running)
 	{
 		return false;
 	}
@@ -222,10 +218,9 @@ bool FSceneState::HasPendingTasks(const FSceneStateExecutionContext& InContext) 
 	bool bHasPendingTask = false;
 
 	InContext.ForEachTask(*this,
-		[StateInstance, &bHasPendingTask](const FSceneStateTask& InTask, FStructView InTaskInstance)->EIterationResult
+		[&InContext, &bHasPendingTask, Instance](const FSceneStateTask& InTask, uint16 InTaskRelativeIndex)->EIterationResult
 		{
-			FSceneStateTaskInstance* TaskInstance = InTaskInstance.GetPtr<FSceneStateTaskInstance>();
-			if (TaskInstance && TaskInstance->GetStatus() != EExecutionStatus::Finished)
+			if (Instance->GetTaskStatus(InTaskRelativeIndex) != EExecutionStatus::Finished)
 			{
 				bHasPendingTask = true;
 				return EIterationResult::Break;
@@ -238,20 +233,32 @@ bool FSceneState::HasPendingTasks(const FSceneStateExecutionContext& InContext) 
 
 void FSceneState::AllocateTaskInstances(const FSceneStateExecutionContext& InContext, TConstArrayView<FConstStructView> InTemplateTaskInstances) const
 {
-	if (FInstancedStructContainer* const TaskInstanceContainer = InContext.FindOrAddTaskInstanceContainer(*this))
-	{
-		// Copy the Template data
-		*TaskInstanceContainer = InTemplateTaskInstances;
+	FSceneStateInstance& StateInstance = InContext.FindOrAddStateInstance(*this);
 
-		// Instance each Template Object into the Instance data
-		InstanceTaskObjects(InContext.GetRootObject()
-			, UE::SceneState::GetStructViews(*TaskInstanceContainer)
-			, InTemplateTaskInstances
-			, [](FObjectDuplicationParameters& InParams)->UObject*
-			{
-				return StaticDuplicateObjectEx(InParams);
-			});
-	}
+	// Copy the Template data
+	StateInstance.GetTaskInstances() = InTemplateTaskInstances;
+
+	// Instance each Template Object into the Instance data
+	InstanceTaskObjects(InContext.GetRootObject()
+		, UE::SceneState::GetStructViews(StateInstance.GetTaskInstances())
+		, InTemplateTaskInstances
+		, [](FObjectDuplicationParameters& InParams)->UObject*
+		{
+			return StaticDuplicateObjectEx(InParams);
+		});
+}
+
+bool FSceneState::ApplyBindings(const FSceneStateExecutionContext& InContext, FSceneStateInstance& InStateInstance) const
+{
+	QUICK_SCOPE_CYCLE_COUNTER(SceneState_ApplyBindings);
+
+	const UE::SceneState::FApplyBatchParams ApplyBatchParams
+		{
+			.BindingsBatch = BindingsBatch.Get(),
+			.TargetDataView = InStateInstance.GetParameters().GetMutableValue(),
+		};
+
+	return ApplyBatch(InContext, ApplyBatchParams);
 }
 
 void FSceneState::InstanceTaskObjects(UObject* InOuter, TConstArrayView<FStructView> InTargets, TConstArrayView<FConstStructView> InSources, TFunctionRef<UObject*(FObjectDuplicationParameters&)> InDuplicationFunc) const
@@ -275,12 +282,21 @@ void FSceneState::InstanceTaskObjects(UObject* InOuter, TConstArrayView<FStructV
 		Source.GetScriptStruct()->Visit(const_cast<uint8*>(Source.GetMemory()),
 			[&InDuplicationFunc, InOuter, Target](const FPropertyVisitorContext& InContext)->EPropertyVisitorControlFlow
 			{
-				const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InContext.Path.Top().Property);
-				if (!ObjectProperty)
+				const FProperty* const Property = InContext.Path.Top().Property;
+				if  (!Property)
 				{
-					return EPropertyVisitorControlFlow::StepInto;
+					return EPropertyVisitorControlFlow::StepOver;
 				}
 
+				const FObjectProperty* const ObjectProperty = CastField<FObjectProperty>(Property);
+				if (!ObjectProperty)
+				{
+					return Property->IsA<FObjectPropertyBase>()
+						? EPropertyVisitorControlFlow::StepOver // step over for other object property types (e.g. soft/weak).
+						: EPropertyVisitorControlFlow::StepInto;
+				}
+
+				// TODO: There could be potential cases where a property isn't marked as an instanced reference, that we'd want to duplicate.
 				if (!ObjectProperty->HasAnyPropertyFlags(CPF_InstancedReference))
 				{
 					return EPropertyVisitorControlFlow::StepOver;
@@ -298,14 +314,14 @@ void FSceneState::InstanceTaskObjects(UObject* InOuter, TConstArrayView<FStructV
 
 					InstanceObject = InDuplicationFunc(Parameters);
 
-					UE_LOG(LogSceneState, Verbose, TEXT("Instantiated object '%s' (Outer: '%s') from template '%s' (Outer: '%s')")
+					UE_LOGF(LogSceneState, Verbose, "Instantiated object '%ls' (Outer: '%ls') from template '%ls' (Outer: '%ls')"
 						, *GetNameSafe(InstanceObject)
 						, *InOuter->GetName()
 						, *TemplateObject->GetName()
 						, *GetNameSafe(TemplateObject->GetOuter()));
 				}
 
-				void* const TargetPropertyMemory = UE::SceneState::ResolveVisitedPath(Target.GetScriptStruct(), Target.GetMemory(), InContext.Path);
+				void* const TargetPropertyMemory = PropertyVisitorHelpers::ResolveVisitedPath(Target.GetScriptStruct(), Target.GetMemory(), InContext.Path);
 				ObjectProperty->SetPropertyValue(TargetPropertyMemory, InstanceObject);
 				return EPropertyVisitorControlFlow::StepOver;
 			});

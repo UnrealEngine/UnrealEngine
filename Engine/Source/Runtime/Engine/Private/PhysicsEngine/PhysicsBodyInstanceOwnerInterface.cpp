@@ -3,23 +3,48 @@
 #include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
 #include "Engine/HitResult.h"
 #include "Engine/OverlapResult.h"
+#include "Components/PrimitiveComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsBodyInstanceOwnerInterface)
 
-IPhysicsBodyInstanceOwner* IPhysicsBodyInstanceOwner::GetPhysicsBodyInstandeOwnerFromHitResult(const FHitResult& Result)
+const IPhysicsBodyInstanceOwner* IPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwnerFromHitResult(const FHitResult& Result, bool bPreferComponent)
 {
+	if (bPreferComponent)
+	{
+		if (const UPrimitiveComponent* Component = Result.GetComponent())
+		{
+			return Component;
+		}
+	}
+
 	if (IPhysicsBodyInstanceOwnerResolver* PhysicsObjectOwnerResolver = Result.PhysicsObject ? Cast<IPhysicsBodyInstanceOwnerResolver>(Result.PhysicsObjectOwner.Get()) : nullptr)
 	{
-		return PhysicsObjectOwnerResolver->ResolvePhysicsBodyInstanceOwner(Result.PhysicsObject);
+		if (IPhysicsBodyInstanceOwner* BodyInstanceOwner = PhysicsObjectOwnerResolver->ResolvePhysicsBodyInstanceOwner(Result.PhysicsObject))
+		{
+			return BodyInstanceOwner;
+		}
 	}
-	return nullptr;
+
+	return !bPreferComponent ? Result.GetComponent() : nullptr;
 }
 
-IPhysicsBodyInstanceOwner* IPhysicsBodyInstanceOwner::GetPhysicsBodyInstandeOwnerFromOverlapResult(const FOverlapResult& Result)
+const IPhysicsBodyInstanceOwner* IPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwnerFromOverlapResult(const FOverlapResult& Result, bool bPreferComponent)
 {
+	if (bPreferComponent)
+	{
+		if (const UPrimitiveComponent* Component = Result.GetComponent())
+		{
+			return Component;
+		}
+	}
+
 	if (IPhysicsBodyInstanceOwnerResolver* PhysicsObjectOwnerResolver = Result.PhysicsObject ? Cast<IPhysicsBodyInstanceOwnerResolver>(Result.PhysicsObjectOwner.Get()) : nullptr)
 	{
-		return PhysicsObjectOwnerResolver->ResolvePhysicsBodyInstanceOwner(Result.PhysicsObject);
+		if (IPhysicsBodyInstanceOwner* BodyInstanceOwner = PhysicsObjectOwnerResolver->ResolvePhysicsBodyInstanceOwner(Result.PhysicsObject))
+		{
+			return BodyInstanceOwner;
+		}
 	}
-	return nullptr;
+
+	return !bPreferComponent ? Result.GetComponent() : nullptr;
 }

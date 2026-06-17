@@ -14,7 +14,7 @@ TempHashService::~TempHashService()
 
 AsyncJobResultPtr TempHashService::Tick()
 {
-	UE_LOG(LogIdle_Svc, VeryVerbose, TEXT("Svc_BlobHasher::Tick"));
+	UE_LOGF(LogIdle_Svc, VeryVerbose, "Svc_BlobHasher::Tick");
 
 	check(IsInGameThread());
 

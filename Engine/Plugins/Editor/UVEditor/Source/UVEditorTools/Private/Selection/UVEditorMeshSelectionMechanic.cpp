@@ -869,7 +869,6 @@ void UUVEditorMeshSelectionMechanic::Shutdown()
 	// can shut down behaviors properly.
 	if (LivePreviewInputRouter.IsValid())
 	{
-		LivePreviewInputRouter->ForceTerminateSource(LivePreviewBehaviorSource);
 		LivePreviewInputRouter->DeregisterSource(LivePreviewBehaviorSource);
 	}
 

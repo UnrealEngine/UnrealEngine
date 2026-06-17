@@ -58,7 +58,7 @@ public:
 
 	// PVS-Studio notices that the implementation of GetSizeX is identical to this one
 	// and warns us. In this case, it is intentional, so we disable the warning:
-	virtual uint32 GetSizeY() const override //-V524
+	virtual uint32 GetSizeY() const override
 	{
 		return Size;
 	}
@@ -224,6 +224,7 @@ class USkyLightComponent : public ULightComponentBase
 	ENGINE_API void ApplyComponentInstanceData(struct FPrecomputedSkyLightInstanceData* ComponentInstanceData);
 
 	/** Called each tick to recapture and queued sky captures. */
+	static ENGINE_API bool HasSkyCapturesToUpdate();
 	static ENGINE_API void UpdateSkyCaptureContents(UWorld* WorldToUpdate);
 	static ENGINE_API void UpdateSkyCaptureContentsArray(UWorld* WorldToUpdate, TArray<USkyLightComponent*>& ComponentArray, bool bBlendSources);
 

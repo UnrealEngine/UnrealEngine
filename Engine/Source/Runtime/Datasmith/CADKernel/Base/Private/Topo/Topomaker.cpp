@@ -15,7 +15,6 @@
 #include "Topo/TopologicalLoop.h"
 #include "Topo/TopologicalVertex.h"
 #include "Topo/TopologicalShapeEntity.h"
-#include "UI/Display.h"
 #include "UI/Message.h"
 #include "Utils/Util.h"
 
@@ -400,8 +399,6 @@ void StitchParallelEdges(TArray<FTopologicalVertex*>& VerticesToProcess, double 
 	double SquareTolerance = FMath::Square(SewTolerance);
 	double SquareMinEdgeLength = FMath::Square(MinEdgeLength);
 
-	FTimePoint StartTime = FChrono::Now();
-
 	for (int32 VertexI = 0; VertexI < VerticesToProcess.Num(); ++VertexI)
 	{
 		FTopologicalVertex* Vertex = VerticesToProcess[VertexI];
@@ -416,9 +413,6 @@ void StitchParallelEdges(TArray<FTopologicalVertex*>& VerticesToProcess, double 
 			Vertex = StitchParallelEdgesFrom(Vertex, SewTolerance, MinEdgeLength, bProhibitSewingEdgesOfSameFace);
 		}
 	}
-
-	FDuration StepDuration = FChrono::Elapse(StartTime);
-	FChrono::PrintClockElapse(EVerboseLevel::Log, TEXT("    "), TEXT("Stitch Parallel Edges"), StepDuration);
 }
 
 /**
@@ -432,13 +426,13 @@ void MergeCoincidentEdges(FTopologicalEdge* Edge, double MinEdgeLength)
 	{
 		if (Edge->GetTwinEntityCount() > 1)
 		{
-			FMessage::Printf(Debug, TEXT("Face %d Edge %d was self connected\n"), Edge->GetFace()->GetId(), Edge->GetId());
+			UE_LOGF(LogCADKernelBase, Warning, "Face %d Edge %d was self connected\n", Edge->GetFace()->GetId(), Edge->GetId());
 			Edge->GetStartVertex()->UnlinkTo(*Edge->GetEndVertex());
 		}
 		else
 		{
 			Edge->SetAsDegenerated();
-			FMessage::Printf(Debug, TEXT("Face %d Edge %d is set as degenerated\n"), Edge->GetFace()->GetId(), Edge->GetId());
+			UE_LOGF(LogCADKernelBase, Warning, "Face %d Edge %d is set as degenerated\n", Edge->GetFace()->GetId(), Edge->GetId());
 		}
 		return;
 	}
@@ -489,8 +483,6 @@ void MergeCoincidentEdges(TArray<FTopologicalEdge*>& EdgesToProcess, double MinE
 
 void MergeCoincidentEdges(TArray<FTopologicalVertex*>& VerticesToProcess, double MinEdgeLength)
 {
-	FTimePoint StartTime = FChrono::Now();
-
 	for (FTopologicalVertex* Vertex : VerticesToProcess)
 	{
 		if (Vertex->IsDeleted() || !Vertex->IsActiveEntity() || Vertex->HasMarker1())
@@ -523,9 +515,6 @@ void MergeCoincidentEdges(TArray<FTopologicalVertex*>& VerticesToProcess, double
 	{
 		Vertex->ResetMarker1();
 	}
-
-	FDuration StepDuration = FChrono::Elapse(StartTime);
-	FChrono::PrintClockElapse(EVerboseLevel::Log, TEXT("    "), TEXT("Merge coincident edges"), StepDuration);
 }
 
 void GetVertices(const TArray<FTopologicalEdge*>& InEdges, TArray<FTopologicalVertex*>& OutVertices)
@@ -654,8 +643,6 @@ void FTopomaker::EmptyShells()
 
 void FTopomaker::Sew()
 {
-	FTimePoint StartJoinTime = FChrono::Now();
-
 	TArray<FTopologicalVertex*> BorderVertices;
 	GetBorderVertices(BorderVertices);
 	TopomakerTools::MergeCoincidentVertices(BorderVertices, SewTolerance);
@@ -709,11 +696,6 @@ void FTopomaker::Sew()
 	}
 
 	ResetMarkersOfFaces();
-
-#ifdef CADKERNEL_DEV
-	Report.SewDuration = FChrono::Elapse(StartJoinTime);
-	FChrono::PrintClockElapse(EVerboseLevel::Log, TEXT(""), TEXT("Sew"), Report.SewDuration);
-#endif
 }
 
 void FTopomaker::GetVertices(TArray<FTopologicalVertex*>& Vertices)
@@ -770,7 +752,6 @@ void FTopomaker::GetBorderVertices(TArray<FTopologicalVertex*>& BorderVertices)
 
 void FTopomaker::MergeUnconnectedSuccessiveEdges()
 {
-	FTimePoint StartTime = FChrono::Now();
 	for (TSharedPtr<FTopologicalFace> FacePtr : Faces)
 	{
 		if (!FacePtr.IsValid())
@@ -863,16 +844,10 @@ void FTopomaker::MergeUnconnectedSuccessiveEdges()
 			}
 		}
 	}
-
-	FDuration StepDuration = FChrono::Elapse(StartTime);
-
-	FChrono::PrintClockElapse(EVerboseLevel::Log, TEXT("    "), TEXT("Merge unconnected adjacent edges"), StepDuration);
 }
 
 void FTopomaker::RemoveIsolatedEdges()
 {
-	FTimePoint StartTime = FChrono::Now();
-
 	TArray<FTopologicalEdge*> IsolatedEdges;
 
 	TArray<FTopologicalVertex*> Vertices;
@@ -892,11 +867,6 @@ void FTopomaker::RemoveIsolatedEdges()
 			}
 		}
 	}
-	FDuration StepDuration = FChrono::Elapse(StartTime);
-
-	FChrono::PrintClockElapse(EVerboseLevel::Log, TEXT("    "), TEXT("Remove Isolated Edges"), StepDuration);
-
-	FMessage::Printf(EVerboseLevel::Log, TEXT("\n\nIsolatedEdges count %d\n\n\n"), IsolatedEdges.Num());
 }
 
 void SplitVertexLinkByShell(FTopologicalVertex* InVertex)
@@ -1024,12 +994,6 @@ void FindBorderVertex(const TArray<FTopologicalEdge*>& Edges, TArray<FTopologica
 
 void FTopomaker::RemoveThinFaces()
 {
-	FTimePoint StartTime = FChrono::Now();
-
-#ifdef DEBUG_THIN_FACE
-	F3DDebugSession _(TEXT("RemoveThinFaces"));
-#endif
-
 	TArray<FTopologicalEdge*> BorderEdges;
 	TArray<FTopologicalVertex*> BorderVertices;
 
@@ -1046,13 +1010,6 @@ void FTopomaker::RemoveThinFaces()
 		double GapSize = 0;
 		if (Analyer.IsThinFace(GapSize))
 		{
-#ifdef DEBUG_THIN_FACE
-			{
-				F3DDebugSession _(TEXT("Thin Face"));
-				Display(*Face);
-				Wait();
-			}
-#endif
 			Face->Remove(&BorderEdges);
 			Face->SetDeletedMarker();
 
@@ -1061,17 +1018,8 @@ void FTopomaker::RemoveThinFaces()
 			TopomakerTools::MergeCoincidentEdges(BorderEdges, GapSize * 1.2);
 
 			BorderEdges.Reset();
-
-#ifdef CADKERNEL_DEV
-			Report.AddThinFace();
-#endif
 		}
 	}
-
-#ifdef CADKERNEL_DEV
-	Report.RemoveThinFacesDuration = FChrono::Elapse(StartTime);
-	FChrono::PrintClockElapse(EVerboseLevel::Log, TEXT(""), TEXT(".RemoveThinFaces"), Report.RemoveThinFacesDuration = FChrono::Elapse(StartTime));
-#endif
 }
 
 void FTopomaker::SetSelfConnectedEdgeDegenerated(TArray<FTopologicalVertex*>& Vertices)
@@ -1096,8 +1044,6 @@ void FTopomaker::SetSelfConnectedEdgeDegenerated(TArray<FTopologicalVertex*>& Ve
 
 void FTopomaker::CheckSelfConnectedEdge(double MaxLengthOfDegeneratedEdge, TArray<FTopologicalVertex*>& OutBorderVertices)
 {
-	FTimePoint StartTime = FChrono::Now();
-
 	TFunction<void(FTopologicalVertex&)> AddVertexIfBorder = [&](FTopologicalVertex& Vertex)
 	{
 		TSharedRef<FTopologicalVertex> ActiveVertex = Vertex.GetLinkActiveEntity();
@@ -1107,7 +1053,6 @@ void FTopomaker::CheckSelfConnectedEdge(double MaxLengthOfDegeneratedEdge, TArra
 		}
 	};
 
-	FMessage::Printf(Log, TEXT("    Self connected edges\n"));
 	for (TSharedPtr<FTopologicalFace> Face : Faces)
 	{
 		for (TSharedPtr<FTopologicalLoop> Loop : Face->GetLoops())
@@ -1121,28 +1066,23 @@ void FTopomaker::CheckSelfConnectedEdge(double MaxLengthOfDegeneratedEdge, TArra
 					{
 						if (Edge->GetTwinEntityCount() > 1)
 						{
-							FMessage::Printf(Debug, TEXT("Face %d Edge %d was self connected\n"), Face->GetId(), Edge->GetId());
+							UE_LOGF(LogCADKernelBase, Warning, "Face %d Edge %d was self connected\n", Face->GetId(), Edge->GetId());
 							Edge->GetStartVertex()->UnlinkTo(*Edge->GetEndVertex());
 						}
 						else
 						{
 							Edge->SetAsDegenerated();
-							FMessage::Printf(Debug, TEXT("Face %d Edge %d is set as degenerated\n"), Face->GetId(), Edge->GetId());
+							UE_LOGF(LogCADKernelBase, Warning, "Face %d Edge %d is set as degenerated\n", Face->GetId(), Edge->GetId());
 						}
 					}
 				}
 			}
 		}
 	}
-	FDuration StepDuration = FChrono::Elapse(StartTime);
-
-	FChrono::PrintClockElapse(EVerboseLevel::Log, TEXT("    "), TEXT("Unconnect Self connected edges"), StepDuration);
 }
 
 void FTopomaker::SplitIntoConnectedShells()
 {
-	FTimePoint StartTime = FChrono::Now();
-
 	DeleteNonmanifoldLink();
 
 	// Processed1 : Surfaces added in CandidateSurfacesForMesh
@@ -1304,9 +1244,6 @@ void FTopomaker::SplitIntoConnectedShells()
 
 	RemoveEmptyShells();
 	Session.GetModel().RemoveEmptyBodies();
-
-	FDuration StepDuration = FChrono::Elapse(StartTime);
-	FChrono::PrintClockElapse(EVerboseLevel::Log, TEXT(""), TEXT("Split"), StepDuration);
 }
 
 void FTopomaker::RemoveEmptyShells()
@@ -1354,30 +1291,14 @@ void FTopomaker::RemoveEmptyShells()
 
 void FTopomaker::OrientShells()
 {
-	FTimePoint StartTime = FChrono::Now();
-
 	for (FShell* Shell : Shells)
 	{
 		int32 FaceSwapCount = Shell->Orient();
-#ifdef CADKERNEL_DEV
-		Report.AddSwappedFaceCount(FaceSwapCount);
-#endif
 	}
-
-#ifdef CADKERNEL_DEV
-	Report.OrientationDuration = FChrono::Elapse(StartTime);
-	FChrono::PrintClockElapse(EVerboseLevel::Log, TEXT(""), TEXT("Orient"), Report.OrientationDuration);
-#endif
 }
 
 void FTopomaker::RemoveDuplicatedFaces()
 {
-	FTimePoint StartTime = FChrono::Now();
-
-#ifdef DEBUG_REMOVE_DUPLICATED_FACES
-	F3DDebugSession _(TEXT("DOUBLE FACE"));
-#endif
-
 	TArray<FTopologicalFace*> NonManifoldFaces;
 	NonManifoldFaces.Reserve(Faces.Num() / 10);
 	for (TSharedPtr<FTopologicalFace>& FacePtr : Faces)
@@ -1394,14 +1315,7 @@ void FTopomaker::RemoveDuplicatedFaces()
 			{
 				if (Face.IsADuplicatedFace())
 				{
-#ifdef DEBUG_REMOVE_DUPLICATED_FACES
-					F3DDebugSession A(*FString::Printf(TEXT("Duplicated 1 %d"), Face.GetId()));
-					Display(Face);
-#endif
 					Face.Delete();
-#ifdef CADKERNEL_DEV
-					Report.AddDuplicatedFace();
-#endif
 				}
 			}
 			else
@@ -1424,14 +1338,7 @@ void FTopomaker::RemoveDuplicatedFaces()
 		{
 			if (Face->IsADuplicatedFace())
 			{
-#ifdef DEBUG_REMOVE_DUPLICATED_FACES
-				F3DDebugSession A(*FString::Printf(TEXT("Duplicated 2 %d"), Face->GetId()));
-				Display(*Face);
-#endif
 				Face->Delete();
-#ifdef CADKERNEL_DEV
-				Report.AddDuplicatedFace();
-#endif
 			}
 		}
 	}
@@ -1446,36 +1353,9 @@ void FTopomaker::RemoveDuplicatedFaces()
 
 		if (Face->IsADuplicatedFace())
 		{
-#ifdef DEBUG_REMOVE_DUPLICATED_FACES
-			F3DDebugSession A(*FString::Printf(TEXT("Border %d"), Face->GetId()));
-			Display(*Face);
-#endif
 			Face->Delete();
-#ifdef CADKERNEL_DEV
-			Report.AddNearlyDuplicatedFace();
-#endif
 		}
 	}
-
-#ifdef DEBUG_REMOVE_DUPLICATED_FACES
-	// Step 4: display the remaining Face
-	for (FTopologicalFace* Face : NonManifoldFaces)
-	{
-		if (Face->IsDeleted() || !Face->IsANonManifoldFace())
-		{
-			continue;
-		}
-
-		F3DDebugSession A(*FString::Printf(TEXT("Remaining %d"), Face->GetId()));
-		Display(*Face);
-	}
-#endif
-
-#ifdef CADKERNEL_DEV
-	Report.OrientationDuration = FChrono::Elapse(StartTime);
-	FChrono::PrintClockElapse(EVerboseLevel::Log, TEXT(""), TEXT("RemoveDuplicatedFaces"), Report.RemoveDuplicatedFacesDuration);
-#endif
-
 }
 
 void FTopomaker::SetToProcessMarkerOfFaces()

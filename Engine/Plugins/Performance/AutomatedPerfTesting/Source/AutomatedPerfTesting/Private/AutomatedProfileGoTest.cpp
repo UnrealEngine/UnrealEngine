@@ -57,7 +57,6 @@ UAutomatedProfileGoTest::UAutomatedProfileGoTest(const FObjectInitializer& Objec
 	bRequestedProfileGo = false;
 	bStartedProfileGo = false;
 	bShouldTick = true;
-	TimeInCorrectState = 0.0f;
 	NumRequiredLoops = 0;
 	NumCompletedLoops = 0;
 }
@@ -90,9 +89,9 @@ void UAutomatedProfileGoTest::OnInit()
 	Super::OnInit();
 }
 
-FString UAutomatedProfileGoTest::GetTestID()
+FString UAutomatedProfileGoTest::GetPerfTestTypeID() const
 {
-	return Super::GetTestID() + "_ProfileGo";
+	return TEXT("ProfileGo");
 }
 
 void UAutomatedProfileGoTest::SetupTest()
@@ -220,21 +219,6 @@ void UAutomatedProfileGoTest::OnTick(float TimeDelta)
 	Super::OnTick(TimeDelta);
 }
 
-void UAutomatedProfileGoTest::RunTest()
-{
-	Super::RunTest();
-}
-
-void UAutomatedProfileGoTest::TeardownTest(bool bExitAfterTeardown)
-{
-	Super::TeardownTest(bExitAfterTeardown);
-}
-
-void UAutomatedProfileGoTest::Exit()
-{
-	Super::Exit();
-}
-
 void UAutomatedProfileGoTest::OnRequestFailed()
 {
 	UE_LOGFMT(LogAutomatedPerfTest, Error, "ProfileGo request failed. Exiting.");
@@ -281,10 +265,21 @@ void UAutomatedProfileGoTest::CompleteTest(bool bSuccess)
 {
 	constexpr float RateInSeconds = 5.0f;
 
+	// Handle this potentially being destroyed priorty to the timer expiring.
+	FTimerDelegate Delegate = FTimerDelegate::CreateWeakLambda(this, [this, bSuccess]()
+	{
+		if (bSuccess)
+		{
+			EndTestSuccess();
+		}
+		else
+		{
+			EndTestFailure();
+		}
+	});
+
 	FTimerHandle WaitTimerHandle;
-	FTimerDelegate::TMethodPtr<UAutomatedProfileGoTest> TimerMethod = bSuccess ? 
-		&UAutomatedProfileGoTest::EndTestSuccess : &UAutomatedProfileGoTest::EndTestFailure;
-	GWorld->GetTimerManager().SetTimer(WaitTimerHandle, this, TimerMethod, RateInSeconds, false);
+	GWorld->GetTimerManager().SetTimer(WaitTimerHandle, Delegate, RateInSeconds, false);
 	bShouldTick = false;
 }
 

@@ -220,13 +220,14 @@ FLumenMaterialCoord GetLumenMaterialCoord(uint2 DispatchThreadId, uint2 GroupId,
 		bIsValid = all(Out.SvPosition < View.ViewRectMinAndSize.zw);
 		bIsAnyValid = true;
 	}
-#else
-	bIsValid = all(DispatchThreadId < View.ViewRectMinAndSize.zw);
-	bIsAnyValid = true;
-	Out.SvPosition = DispatchThreadId;
-	Out.ClosureIndex = 0;
-#endif
 	Out.SvPosition += bAddMinRect ? View.ViewRectMinAndSize.xy /*ViewMin*/ : 0;
+#else
+	bIsAnyValid = true;
+	Out.ClosureIndex = 0;
+	Out.SvPosition = DispatchThreadId + (bAddMinRect ? View.ViewRectMinAndSize.xy : 0);
+	bIsValid = all(Out.SvPosition >= View.ViewRectMinAndSize.xy)
+			&& all(Out.SvPosition < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw);
+#endif
 	Out.SvPositionFlatten = uint3(Out.SvPosition, Out.ClosureIndex);
 	return Out;
 }
@@ -242,6 +243,8 @@ FLumenMaterialCoord GetLumenMaterialCoord(uint2 DispatchThreadId, uint2 GroupId,
 // Abstract input material data (FGBufferData/Substrate)
 struct FLumenMaterialData
 {
+	// DeviceZ isn't the same as ConvertToDeviceZ(Depth) due to a small fudge factor preventing divide by zero
+	float DeviceZ;
 	float SceneDepth;
 
 	float3 DiffuseAlbedo;
@@ -255,6 +258,7 @@ struct FLumenMaterialData
 	bool   bNeedsSeparateLightAccumulation; 
 	bool   bRequiresBxDFImportanceSampling;
 	bool   bIsValid;
+	bool   bIsMegaLightsValid;
 	bool   bIsSimple;
 	bool   bIsSingle;
 	bool   bIsComplex;
@@ -272,6 +276,7 @@ struct FLumenMaterialData
 	float2 BottomNormalOct;
 	float3x3 TangentBasis;
 	uint ClosureIndex;
+	uint ClosureCount;
 #elif !FRONT_LAYER_TRANSLUCENCY
 	FGBufferData GBufferData;
 #endif
@@ -279,6 +284,11 @@ struct FLumenMaterialData
 	bool IsValid()
 	{
 		return bIsValid;
+	}
+
+	bool IsMegaLightsValid()
+	{
+		return bIsMegaLightsValid;
 	}
 
 	bool IsSimple()
@@ -294,6 +304,15 @@ struct FLumenMaterialData
 	bool IsComplexSpecial()
 	{
 		return bIsComplexSpecial;
+	}
+
+	uint GetClosureCount()
+	{
+		#if SUBSTRATE_GBUFFER_FORMAT==1
+		return ClosureCount;
+		#else
+		return bIsValid ? 1 : 0;
+		#endif
 	}
 };
 
@@ -320,9 +339,11 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Stochastic(uint2 InCoord, 
 		if (SampledMaterial.bIsValid)
 		{
 			const FSubstrateIrradianceAndOcclusion IrradianceAO = SubstrateUnpackIrradianceAndOcclusion(SampledMaterial.IrradianceAO);
+			const float DeviceZ = LookupDeviceZ(InCoord);
 			
 			Out.DiffuseAlbedo 					= SampledMaterial.DiffuseAlbedo;
-			Out.SceneDepth						= ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(InCoord, 0)).r);
+			Out.DeviceZ							= DeviceZ;
+			Out.SceneDepth						= ConvertFromDeviceZ(DeviceZ);
 			Out.WorldNormal						= SampledMaterial.WorldNormal;
 			Out.WorldNormalForPositionBias		= SampledMaterial.WorldNormal;
 			Out.MaterialAO						= IrradianceAO.MaterialAO;
@@ -347,7 +368,9 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Stochastic(uint2 InCoord, 
 			Out.bHasBottomNormal				= false;	// SUBSTRATE_TODO
 			Out.BottomNormalOct					= 0.0f;	// SUBSTRATE_TODO
 			Out.ClosureIndex					= SampledMaterial.ClosureIndex;
+			Out.ClosureCount					= 1; // SUBSTRATE_TODO: this is not correct and need to be stored
 			Out.bIsFirstPerson 					= SampledMaterial.bIsFirstPerson;
+			Out.bIsMegaLightsValid              = Out.bIsValid;
 
 			if (Out.Anisotropy != 0)
 			{
@@ -378,6 +401,8 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InPixelPos)
 #if SUBSTRATE_GBUFFER_FORMAT==1
 
 	const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(InPixelPos, 0)));
+	const float DeviceZ = LookupDeviceZ(InPixelPos);
+
 	Out.WorldNormal						= TopLayerData.WorldNormal;
 	Out.WorldNormalForPositionBias		= TopLayerData.WorldNormal;
 	Out.Roughness						= TopLayerData.Roughness;
@@ -389,7 +414,8 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InPixelPos)
 	Out.Anisotropy						= 0;
 	Out.TangentBasis					= float3x3(1, 0, 0, 0, 1, 0, 0, 0, 1);;
 
-	Out.SceneDepth						= ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(InPixelPos, 0)).r);
+	Out.DeviceZ							= DeviceZ;
+	Out.SceneDepth						= ConvertFromDeviceZ(DeviceZ);
 
 #if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
 
@@ -415,6 +441,8 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InPixelPos)
 	Out.bRequiresBxDFImportanceSampling = Out.bIsHair;
 	Out.bIsValid 						= SubstratePixelHeader.ClosureCount > 0;
 	Out.bIsFirstPerson					= SubstratePixelHeader.IsFirstPerson();
+	Out.ClosureCount 					= SubstratePixelHeader.ClosureCount;
+	Out.bIsMegaLightsValid				= Out.bIsValid;
 
 	// SUBSTRATE_TODO: For now, use only the last BSDF (arbitrary)
 	Substrate_for(uint ClosureIndex = 0, ClosureIndex < SubstratePixelHeader.ClosureCount, ++ClosureIndex)
@@ -454,12 +482,14 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InCoord, uin
 
 			FSubstrateBSDF BSDF									= UnpackSubstrateBSDFIn(Substrate.MaterialTextureArray, SubstrateAddressing, SubstratePixelHeader);
 			const FSubstrateIrradianceAndOcclusion IrradianceAO	= SubstrateGetIrradianceAndAO(SubstratePixelHeader);
+			const float DeviceZ = LookupDeviceZ(InCoord);
 
 			const bool bIsValid	= InClosureIndex < SubstratePixelHeader.ClosureCount && SubstratePixelHeader.IsSubstrateMaterial();
 			const uint BSDFType = bIsValid ? SubstrateGetBSDFType(BSDF) : SUBSTRATE_BSDF_TYPE_UNLIT;
 
 			Out.DiffuseAlbedo 					= SubstrateGetBSDFDiffuseColor(BSDF);
-			Out.SceneDepth						= ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(InCoord, 0)).r);
+			Out.DeviceZ							= DeviceZ;
+			Out.SceneDepth						= ConvertFromDeviceZ(DeviceZ);
 			Out.TangentBasis					= SubstrateGetBSDFSharedBasis(SubstratePixelHeader, BSDF, SubstrateAddressing);
 			Out.WorldNormal						= Out.TangentBasis[2];
 			Out.WorldNormalForPositionBias		= Out.TangentBasis[2];
@@ -479,6 +509,8 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InCoord, uin
 			Out.bIsFrontLayerTranslucency		= false;
 			Out.Anisotropy						= SubstrateGetBSDFAnisotropy(BSDF);
 			Out.ClosureIndex					= InClosureIndex;
+			Out.ClosureCount 					= SubstratePixelHeader.ClosureCount;
+			Out.bIsMegaLightsValid				= Out.bIsValid;
 
 			Out.Roughness				= SubstrateGetBSDFRoughness(BSDF);
 			Out.TopLayerRoughness		= Out.Roughness;
@@ -546,6 +578,7 @@ FLumenMaterialData InternalReadMaterialData_HairStrands(uint2 ScreenCoord)
 	const FNodeDesc NodeDesc = DecodeNodeDesc(HairStrands.HairSampleOffset.Load(PixelCoord));
 	const float PixelCoverage = min(HairStrands.HairCoverageTexture.Load(PixelCoord), 1);
 
+	Out.DeviceZ = HairDeviceZ;
 	Out.SceneDepth = ConvertFromDeviceZ(HairDeviceZ);
 	Out.bIsValid = HairDeviceZ > 0 && NodeDesc.Count > 0 && PixelCoverage > 0;
 
@@ -569,6 +602,7 @@ FLumenMaterialData InternalReadMaterialData_HairStrands(uint2 ScreenCoord)
 			Out.bIsHair 			= true;
 			Out.bHasBackfaceDiffuse = false;
 
+			Out.DeviceZ				= Sample.Depth;
 			Out.SceneDepth			= GBuffer.Depth;
 			Out.WorldNormal  		= GBuffer.WorldNormal;
 			{
@@ -578,19 +612,25 @@ FLumenMaterialData InternalReadMaterialData_HairStrands(uint2 ScreenCoord)
 			Out.Roughness    		= GBuffer.Roughness;
 		}
 	}
+
+	Out.bIsMegaLightsValid = Out.bIsValid;
 #endif
 	return Out;
 }
 
 Texture2D FrontLayerTranslucencySceneDepth;
-Texture2D FrontLayerTranslucencyNormal;
+Texture2D FrontLayerTranslucencyGBufferA;
+Texture2D FrontLayerTranslucencyGBufferB;
 
 FLumenMaterialData InternalReadMaterialData_FrontLayerTranslucency(uint2 InPixelPos)
 {
 	FLumenMaterialData Out = (FLumenMaterialData)0;
 #if FRONT_LAYER_TRANSLUCENCY
-	Out.SceneDepth = ConvertFromDeviceZ(FrontLayerTranslucencySceneDepth[InPixelPos].x);
-	float4 NormalRoughnessEncoded = FrontLayerTranslucencyNormal[InPixelPos];
+	float4 NormalRoughnessEncoded = FrontLayerTranslucencyGBufferA[InPixelPos];
+	float OpacityEncoded = FrontLayerTranslucencyGBufferB[InPixelPos].w;
+
+	Out.DeviceZ = FrontLayerTranslucencySceneDepth[InPixelPos].x;
+	Out.SceneDepth = ConvertFromDeviceZ(Out.DeviceZ);
 	Out.WorldNormal = DecodeNormal(NormalRoughnessEncoded.xyz);
 	Out.WorldNormalForPositionBias = Out.WorldNormal;
 	Out.Roughness = saturate((NormalRoughnessEncoded.w * 65535.0f - 1.0f) / 65534.0f); // We remove the 1/65535 tag from encoded roughness
@@ -601,8 +641,9 @@ FLumenMaterialData InternalReadMaterialData_FrontLayerTranslucency(uint2 InPixel
 	Out.DiffuseIndirectSampleOcclusion = 0;
 	Out.bNeedsSeparateLightAccumulation = false;
 	Out.bIsSLW = false;
-	Out.bIsValid = NormalRoughnessEncoded.w > 0.0f;
-	Out.bIsSimple = true;
+	Out.bIsValid = Out.ShadingID != SHADINGMODELID_UNLIT;
+	Out.bIsMegaLightsValid = OpacityEncoded > 0.0f;
+	Out.bIsSimple = Out.ShadingID == SHADINGMODELID_DEFAULT_LIT;
 	Out.bIsSingle = false;
 	Out.bIsComplex = false;
 	Out.bIsComplexSpecial = false;
@@ -616,11 +657,13 @@ FLumenMaterialData InternalReadMaterialData_FrontLayerTranslucency(uint2 InPixel
 }
 
 // GBuffer material internal read function
-FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferData, float2 ScreenUV)
+FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferData, const float DeviceZ, float2 ScreenUV)
 {
 	FLumenMaterialData Out = (FLumenMaterialData)0;
 #if SUBSTRATE_GBUFFER_FORMAT==0 && !FRONT_LAYER_TRANSLUCENCY
-	Out.SceneDepth = GBufferData.Depth;
+	Out.DeviceZ = DeviceZ;
+	Out.SceneDepth = ConvertFromDeviceZ(DeviceZ);
+
 	Out.WorldNormal = GBufferData.WorldNormal;
 	Out.WorldNormalForPositionBias = GBufferData.WorldNormal;
 	if (GBufferData.ShadingModelID == SHADINGMODELID_HAIR)
@@ -629,7 +672,8 @@ FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferDa
 	}
 	Out.DiffuseAlbedo = GBufferData.BaseColor;
 	Out.Roughness = GBufferData.Roughness;
-	Out.Anisotropy = GBufferData.Anisotropy;
+	Out.Anisotropy = HasAnisotropy(GBufferData.SelectiveOutputMask) ? GBufferData.Anisotropy : 0.0f; // We must check SelectiveOutputMask because anisotropy from the specific anisotropy GBuffer channel cannot be 0 due to encoding.
+	const bool bHasAnisotropy = abs(Out.Anisotropy) > 0;
 	Out.TopLayerRoughness = GetClearCoatRoughness(GBufferData);
 	Out.MaterialAO = GBufferData.GBufferAO;
 	Out.ShadingID = GBufferData.ShadingModelID;
@@ -637,10 +681,11 @@ FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferDa
 	Out.bNeedsSeparateLightAccumulation = UseSubsurfaceProfile(GBufferData.ShadingModelID);
 	Out.bIsSLW = GBufferData.ShadingModelID == SHADINGMODELID_SINGLELAYERWATER;
 	Out.bIsValid = GBufferData.ShadingModelID != SHADINGMODELID_UNLIT;
+	Out.bIsMegaLightsValid = Out.bIsValid;
 	Out.bIsSimple = GBufferData.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
 #if SUBSTRATE_ENABLED 
-	Out.bIsSimple = Out.bIsSimple && abs(GBufferData.Anisotropy) == 0;
-	Out.bIsComplex = abs(GBufferData.Anisotropy) > 0 || GBufferData.ShadingModelID == SHADINGMODELID_EYE || GBufferData.ShadingModelID == SHADINGMODELID_HAIR;
+	Out.bIsSimple = Out.bIsSimple && !bHasAnisotropy;
+	Out.bIsComplex = SubstrateIsComplexMaterial(GBufferData.ShadingModelID, bHasAnisotropy);
 	Out.bIsSingle = !Out.bIsSimple && !Out.bIsComplex;
 #else
 	Out.bIsComplex = !Out.bIsSimple;
@@ -661,12 +706,14 @@ FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferDa
 FLumenMaterialData InternalReadMaterialData_GBuffer(uint2 InPixelPos)
 {
 	float2 ScreenUV = (InPixelPos + 0.5f) * View.BufferSizeAndInvSize.zw;
-	return InternalReadMaterialData_GBuffer(GetGBufferDataUint(InPixelPos), ScreenUV);
+	float DeviceZ = LookupDeviceZ(InPixelPos);
+	return InternalReadMaterialData_GBuffer(GetGBufferDataUint(InPixelPos), DeviceZ, ScreenUV);
 }
 
 FLumenMaterialData InternalReadMaterialData_GBuffer(float2 InUV)
 {
-	return InternalReadMaterialData_GBuffer(GetScreenSpaceData(InUV).GBuffer, InUV);
+	float DeviceZ = LookupDeviceZ(InUV);
+	return InternalReadMaterialData_GBuffer(GetScreenSpaceData(InUV).GBuffer, DeviceZ, InUV);
 }
 
 // Read material data
@@ -688,7 +735,8 @@ FLumenMaterialData ReadMaterialDataFromSceneTextures(uint2 InPixelPos, float2 In
 #if SUBSTRATE_GBUFFER_FORMAT==1
 	return InternalReadMaterialData_Substrate(InPixelPos, false);
 #else
-	return InternalReadMaterialData_GBuffer(GetGBufferDataFromSceneTextures(InBufferUV), InBufferUV);
+	float DeviceZ = LookupDeviceZ(InPixelPos);
+	return InternalReadMaterialData_GBuffer(GetGBufferDataFromSceneTextures(InBufferUV), DeviceZ, InBufferUV);
 #endif
 }
 
@@ -797,7 +845,7 @@ bool HasDefaultShading(FLumenMaterialData In)
 
 bool HasComplexShading(FLumenMaterialData In)
 {
-	return In.bIsHair || In.ShadingID == SHADINGMODELID_HAIR;
+	return In.bIsHair || In.ShadingID == SHADINGMODELID_HAIR || In.ShadingID == SHADINGMODELID_SUBSTRATE_TOON;
 }
 
 bool ShouldComputeIndirectLighting(FLumenMaterialData In)

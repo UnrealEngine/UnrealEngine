@@ -15,7 +15,9 @@ namespace Chaos
 	public:
 		static CHAOS_API FTrackedGeometryManager& Get();
 		
+		UE_DEPRECATED(5.8, "Use the version taking the remainder of the command")
 		CHAOS_API void DumpMemoryUsage(FOutputDevice* Ar) const;
+		CHAOS_API void DumpMemoryUsage(const TCHAR* Cmd, FOutputDevice* Ar) const;
 		
 	private:
 		TMap<TSerializablePtr<FImplicitObject>, FString> SharedGeometry;

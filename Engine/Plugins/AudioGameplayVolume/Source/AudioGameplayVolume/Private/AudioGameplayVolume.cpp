@@ -161,8 +161,8 @@ void AAudioGameplayVolume::AddProxy() const
 {
 	if (AGVComponent)
 	{
-		AGVComponent->OnProxyEnter.AddUniqueDynamic(this, &AAudioGameplayVolume::OnListenerEnter);
-		AGVComponent->OnProxyExit.AddUniqueDynamic(this, &AAudioGameplayVolume::OnListenerExit);
+		AGVComponent->OnProxyEnter.AddUniqueDynamic(const_cast<AAudioGameplayVolume*>(this), &AAudioGameplayVolume::OnListenerEnter);
+		AGVComponent->OnProxyExit.AddUniqueDynamic(const_cast<AAudioGameplayVolume*>(this), &AAudioGameplayVolume::OnListenerExit);
 		AGVComponent->Activate();
 	}
 }

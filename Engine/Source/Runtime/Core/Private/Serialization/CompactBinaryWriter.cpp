@@ -97,6 +97,8 @@ void FCbWriter::Reset()
 
 FCbFieldIterator FCbWriter::Save() const
 {
+	AutoRTFM::UnreachableIfClosed("FUniqueBuffer is not yet transactionally safe. Call FCbWriter::Save(const FMutableMemoryView Buffer) instead.");
+
 	const uint64 Size = GetSaveSize();
 	FUniqueBuffer Buffer = FUniqueBuffer::Alloc(Size);
 	const FCbFieldViewIterator Output = Save(Buffer);
@@ -375,9 +377,21 @@ void FCbWriter::AddBinary(const void* const Value, const uint64 Size)
 	EndField(ECbFieldType::Binary);
 }
 
+void FCbWriter::AddBinary(FUtf8StringView Name, const FSharedBuffer& Value)
+{
+	SetName(Name);
+	AddBinary(Value);
+}
+
 void FCbWriter::AddBinary(const FSharedBuffer& Buffer)
 {
 	AddBinary(Buffer.GetData(), Buffer.GetSize());
+}
+
+void FCbWriter::AddBinary(FUtf8StringView Name, const FCompositeBuffer& Value)
+{
+	SetName(Name);
+	AddBinary(Value);
 }
 
 void FCbWriter::AddBinary(const FCompositeBuffer& Buffer)

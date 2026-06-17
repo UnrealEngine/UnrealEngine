@@ -18,7 +18,7 @@ namespace Private {
 
 ////////////////////////////////////////////////////////////////////////////////
 uint32	GetEncodeMaxSize(uint32);
-int32	Encode(const void*, int32, void*, int32);
+int32	EncodeInstr(const void*, int32, void*, int32);
 void*	Writer_MemoryAllocate(SIZE_T, uint32);
 void	Writer_MemoryFree(void*, uint32);
 void	Writer_SendDataRaw(const void*, uint32);
@@ -68,7 +68,7 @@ static FCacheBuffer* Writer_CacheCreateBuffer(uint32 Size)
 static void Writer_CacheCommit(const FCacheBuffer* Collector)
 {
 	FProfilerScope _(__func__);
-	
+
 	// Check there's enough size to compress Data into.
 	uint32 InputSize = uint32(Collector->Size - Collector->Remaining);
 	uint32 EncodeMaxSize = GetEncodeMaxSize(InputSize);
@@ -91,7 +91,7 @@ static void Writer_CacheCommit(const FCacheBuffer* Collector)
 	const uint32 ActiveBufferOffset = GCacheActiveBuffer->Size - GCacheActiveBuffer->Remaining;
 	uint32 PacketTotalSize = 0;
 	auto* Packet = (FTidPacketEncoded*)(GCacheActiveBuffer->Data + ActiveBufferOffset);
-	const int32 CompressedSize = Encode(Collector->Data, InputSize, Packet->Data, EncodeMaxSize);
+	const int32 CompressedSize = EncodeInstr(Collector->Data, InputSize, Packet->Data, EncodeMaxSize);
 	if (CompressedSize > 0)
 	{
 		Packet->PacketSize = uint16(CompressedSize + sizeof(FTidPacketEncoded));
@@ -127,7 +127,7 @@ static void Writer_CacheCommit(const FCacheBuffer* Collector)
 void Writer_CacheData(uint8* Data, uint32 Size)
 {
 	FProfilerScope _(__func__);
-	
+
 	Writer_SendData(ETransportTid::Importants, Data, Size);
 
 	if (GCacheCollector == nullptr)
@@ -163,7 +163,7 @@ void Writer_CacheData(uint8* Data, uint32 Size)
 void Writer_CacheOnConnect()
 {
 	FProfilerScope _(__func__);
-	
+
 	if (GCacheCollector == nullptr)
 	{
 		return;

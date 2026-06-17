@@ -93,6 +93,7 @@ public:
 	{
 		uint16 Triangle = 0xFFFFu;
 		uint16 Voxel = 0xFFFFu;
+		uint16 Curve = 0xFFFFu;
 	};
 
 	using PrimitiveRasterBinType   = TArray<FRasterBin, TInlineAllocator<1>>;

@@ -51,7 +51,7 @@ namespace UnrealBuildTool
 		public readonly bool bCopyFramework = false;
 
 		/// <summary>
-		/// File created after the framework has been extracted. Used to add dependencies into the action graph, used by Modern Xcode as well
+		/// File created after the framework has been extracted. Used to add dependencies into the action graph, used by Xcode as well
 		/// </summary>
 		public FileItem? ExtractedTokenFile => ZipOutputDirectory == null ? null : FileItem.GetItemByFileReference(new FileReference(ZipOutputDirectory!.FullName + ".extracted"));
 		/// <summary>
@@ -95,7 +95,7 @@ namespace UnrealBuildTool
 			this.CopyBundledAssets = CopyBundledAssets;
 			this.bCopyFramework = bCopyFramework;
 			this.bLinkFramework = bLinkFramework;
-			if (this.ZipFile != null && this.ZipFile.FullName.EndsWith(".xcframework.zip"))
+			if (this.ZipFile != null && this.ZipFile.FullName.EndsWith(".xcframework.zip", System.StringComparison.Ordinal))
 			{
 				XCFrameworkVariants = LoadXCFrameworkVariantsFromZipFile(Logger);
 			}
@@ -117,7 +117,7 @@ namespace UnrealBuildTool
 			this.CopyBundledAssets = CopyBundledAssets;
 			this.bCopyFramework = bCopyFramework;
 			this.bLinkFramework = bLinkFramework;
-			if (this.FrameworkDirectory.FullName.EndsWith(".xcframework"))
+			if (this.FrameworkDirectory.FullName.EndsWith(".xcframework", System.StringComparison.Ordinal))
 			{
 				XCFrameworkVariants = LoadXCFrameworkVariants(Logger);
 			}

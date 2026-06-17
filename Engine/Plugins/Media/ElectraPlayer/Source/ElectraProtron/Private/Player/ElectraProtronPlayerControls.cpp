@@ -5,7 +5,7 @@
 #include "IElectraCodecFactoryModule.h"
 #include "IElectraCodecFactory.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
-#include "TrackFormatInfo.h"
+#include "CodecTypeFormat.h"
 
 
 TRangeSet<float> FElectraProtronPlayer::FImpl::GetSupportedRates(EMediaRateThinning InThinning)
@@ -23,10 +23,10 @@ TRangeSet<float> FElectraProtronPlayer::FImpl::GetSupportedRates(EMediaRateThinn
 		TempRates.Add(TRange<float>(1.0f));
 
 		// No audio?
-		if (TrackSelection.SelectedTrackIndex[CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio)] == -1)
+		if (TrackSelection.SelectedTrackIndex[CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio)] == -1)
 		{
 			// Video selected?
-			const auto TypeIdx = CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video);
+			const auto TypeIdx = CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video);
 			if (TrackSelection.SelectedTrackIndex[TypeIdx] != -1)
 			{
 				auto Track = Tracks[UsableTrackArrayIndicesByType[TypeIdx][TrackSelection.SelectedTrackIndex[TypeIdx]]];
@@ -62,6 +62,14 @@ void FElectraProtronPlayer::FImpl::HandleActiveTrackChanges()
 						auto tsb = TrackSampleBuffers[Track->TrackID];
 						if (tsb.IsValid())
 						{
+							if (InCodecType == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video))
+							{
+								CurrentSampleQueueInterface->SetVideoTrackEnabled(true);
+							}
+							else if (InCodecType == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio))
+							{
+								CurrentSampleQueueInterface->SetAudioTrackEnabled(true);
+							}
 							InDecoderThread.SetSampleBuffer(tsb, FGetSampleDlg::CreateRaw(&InLoaderThread, &FLoaderThread::GetSample));
 							TrackSelection.ActiveTrackIndex[InCodecType] = TrackSelection.SelectedTrackIndex[InCodecType];
 						}
@@ -70,14 +78,22 @@ void FElectraProtronPlayer::FImpl::HandleActiveTrackChanges()
 				else
 				{
 					// Deselect.
+					if (InCodecType == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video))
+					{
+						CurrentSampleQueueInterface->SetVideoTrackEnabled(false);
+					}
+					else if (InCodecType == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio))
+					{
+						CurrentSampleQueueInterface->SetAudioTrackEnabled(false);
+					}
 					InDecoderThread.DisconnectSampleBuffer();
 					TrackSelection.ActiveTrackIndex[InCodecType] = TrackSelection.SelectedTrackIndex[InCodecType];
 				}
 			}
 		};
 
-		auto videoCI = CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video);
-		auto audioCI = CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio);
+		auto videoCI = CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video);
+		auto audioCI = CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio);
 		// See GetSupportedRates() above. When we are currently playing in reverse and switching tracks would result in
 		// reverse playback being disabled, we need to either set the rate to forward play or pause.
 		if (CurrentRate < 0.0f || SharedPlayParams->PlaybackDirection < 0.0f)
@@ -90,7 +106,7 @@ void FElectraProtronPlayer::FImpl::HandleActiveTrackChanges()
 			}
 			if (!bReversePossible)
 			{
-				UE_LOG(LogElectraProtron, Warning, TEXT("New track selection disallows reverse playback. Switching to pause."));
+				UE_LOGF(LogElectraProtron, Warning, "New track selection disallows reverse playback. Switching to pause.");
 				// Pause.
 				IntendedRate = 0.0f;
 				HandleRateChanges();
@@ -146,8 +162,8 @@ void FElectraProtronPlayer::FImpl::HandleSeekRequest(const FSeekRequest& InSeekR
 
 
 	CurrentPlayPosTime = InSeekRequest.NewTime;
-	UpdateTrackLoader(CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video));
-	UpdateTrackLoader(CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio));
+	UpdateTrackLoader(CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video));
+	UpdateTrackLoader(CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio));
 
 	VideoDecoderThread.SetTime(InSeekRequest.NewTime, InSeekRequest.NewSequenceIndex, InSeekRequest.NewLoopIndex);
 	VideoDecoderThread.ResumeAfterSeek();

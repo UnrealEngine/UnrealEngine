@@ -12,6 +12,7 @@
 #include "IContentBrowserSingleton.h"
 #include "Developer/TreeMap/Public/STreeMap.h"
 #include "RenderResourceViewerSettings.h"
+#include "Toolkits/GlobalEditorCommonCommands.h"
 
 #define LOCTEXT_NAMESPACE "SRenderResourceView"
 
@@ -86,25 +87,6 @@ namespace RenderResourceViewerInternal
 			}
 			return SNullWidget::NullWidget;
 		}
-	};
-
-	class FContextMenuCommands : public TCommands<FContextMenuCommands>
-	{
-	public:
-		FContextMenuCommands()
-			: TCommands<FContextMenuCommands>(TEXT("RenderResourceViewer"), NSLOCTEXT("Contexts", "RenderResourceViewer", "Render Resource Viewer"), NAME_None, FAppStyle::GetAppStyleSetName())
-		{}
-
-		virtual void RegisterCommands() override
-		{
-			UI_COMMAND(Command_FindInContentBrowser,
-				"Browse to Asset", 
-				"Browses to the associated asset and selects it in the most recently used Content Browser (summoning one if necessary)", 
-				EUserInterfaceActionType::Button, 
-				FInputChord(EModifierKey::Control, EKeys::B));
-		}
-
-		TSharedPtr<FUICommandInfo> Command_FindInContentBrowser;
 	};
 }
 
@@ -433,10 +415,12 @@ FReply SRenderResourceViewerWidget::OnKeyDown(const FGeometry& MyGeometry, const
 
 void SRenderResourceViewerWidget::InitCommandList()
 {
-	RenderResourceViewerInternal::FContextMenuCommands::Register();
 	CommandList = MakeShared<FUICommandList>();
 
-	CommandList->MapAction(RenderResourceViewerInternal::FContextMenuCommands::Get().Command_FindInContentBrowser,
+	const TSharedPtr<FUICommandInfo> FindInContentBrowserCommand = FGlobalEditorCommonCommands::Get().FindInContentBrowser;
+	checkf(FindInContentBrowserCommand.IsValid(), TEXT("FGlobalEditorCommonCommands::FindInContentBrowser command not found!"));
+
+	CommandList->MapAction(FindInContentBrowserCommand,
 		FExecuteAction::CreateSP(this, &SRenderResourceViewerWidget::ContextMenu_FindInContentBrowser),
 		FCanExecuteAction::CreateSP(this, &SRenderResourceViewerWidget::ContextMenu_FindInContentBrowser_CanExecute));
 }
@@ -444,9 +428,13 @@ void SRenderResourceViewerWidget::InitCommandList()
 TSharedPtr<SWidget> SRenderResourceViewerWidget::OpenContextMenu()
 {
 	FMenuBuilder MenuBuilder(true, CommandList.ToSharedRef());
+
+	const TSharedPtr<FUICommandInfo> FindInContentBrowserCommand = FGlobalEditorCommonCommands::Get().FindInContentBrowser;
+	checkf(FindInContentBrowserCommand.IsValid(), TEXT("FGlobalEditorCommonCommands::FindInContentBrowser command not found!"));
+
 	MenuBuilder.AddMenuEntry
 	(
-		RenderResourceViewerInternal::FContextMenuCommands::Get().Command_FindInContentBrowser,
+		FindInContentBrowserCommand,
 		NAME_None,
 		TAttribute<FText>(),
 		TAttribute<FText>(),
@@ -484,7 +472,18 @@ void SRenderResourceViewerWidget::ContextMenu_FindInContentBrowser()
 
 bool SRenderResourceViewerWidget::ContextMenu_FindInContentBrowser_CanExecute() const
 {
-	return ResourceListView->GetSelectedItems().Num() > 0;
+	const TArray<TSharedPtr<FRHIResourceStats>>& SelectedNodes = ResourceListView->GetSelectedItems();
+	if (!SelectedNodes.IsEmpty())
+	{
+		for (const TSharedPtr<FRHIResourceStats>& SelectedNode : SelectedNodes)
+		{
+			if (SelectedNode && !SelectedNode->OwnerName.IsNone())
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 void SRenderResourceViewerWidget::RefreshSizeMap()

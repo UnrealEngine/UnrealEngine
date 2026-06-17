@@ -225,7 +225,7 @@ void FAnalyticsProviderETEventCache::AddToCache(FString EventName, const TArray<
 	const int32 EventSizeEstimate = EventCacheStatic::ComputeEventSize(EventName, Attributes, CachedDefaultAttributeUTF8Stream.Num());
 	if (CachedEventUTF8Stream.Num() + (EventSizeEstimate * 11 / 10) > MaximumPayloadSize)
 	{
-		UE_LOG(LogAnalytics, VeryVerbose, TEXT("AddToCache for event (%s) may overflow MaximumPayloadSize (%d). Payload is currently (%d) bytes, and event will use an estimated (%d) bytes. Queuing up existing payload for flush before adding this event."), *EventName, MaximumPayloadSize, CachedEventUTF8Stream.Num(), EventSizeEstimate);
+		UE_LOGF(LogAnalytics, VeryVerbose, "AddToCache for event (%ls) may overflow MaximumPayloadSize (%d). Payload is currently (%d) bytes, and event will use an estimated (%d) bytes. Queuing up existing payload for flush before adding this event.", *EventName, MaximumPayloadSize, CachedEventUTF8Stream.Num(), EventSizeEstimate);
 		QueueFlush();
 	}
 
@@ -402,13 +402,13 @@ void FAnalyticsProviderETEventCache::QueueFlush()
 	if (bPlayloadTooLarge)
 	{
 		
-		UE_LOG(LogAnalytics, Warning, TEXT("EventCache payload exceeded the maximum allowed size (%.3f KB > %.3f KB), containing %d events. Listing events in the payload for investigation:"),
+		UE_LOGF(LogAnalytics, Warning, "EventCache payload exceeded the maximum allowed size (%.3f KB > %.3f KB), containing %d events. Listing events in the payload for investigation:",
 			(float)CachedEventUTF8Stream.Num() / 1024.f,
 			((float)MaximumPayloadSize * EventCacheStatic::PayloadPercentageOfMaxForWarning) / 1024.f,
 			CachedEventEntries.Num());
 		for (const FAnalyticsEventEntry& Entry : CachedEventEntries)
 		{
-			UE_LOG(LogAnalytics, Warning, TEXT("    %s,%d"), *Entry.EventName, Entry.EventSizeChars);
+			UE_LOGF(LogAnalytics, Warning, "    %ls,%d", *Entry.EventName, Entry.EventSizeChars);
 		}
 	}
 	// If the event took too long to flush, this may cause it to come up during profiling sessions. But generally, the problem is not with the telemetry code,
@@ -417,12 +417,12 @@ void FAnalyticsProviderETEventCache::QueueFlush()
 	// break the build if they detect warnings or errors.
 	else if (bTookTooLongToFlush)
 	{
-		UE_LOG(LogAnalytics, Display, TEXT("EventCache took too long to flush (%.3f ms > %.3f ms). Payload size: %.3f KB, %d events. Listing events in the payload for investigation:"),
+		UE_LOGF(LogAnalytics, Display, "EventCache took too long to flush (%.3f ms > %.3f ms). Payload size: %.3f KB, %d events. Listing events in the payload for investigation:",
 			(EndTime - StartTime) * 1000, EventCacheStatic::PayloadFlushTimeSecForWarning * 1000,
 			(float)CachedEventUTF8Stream.Num() / 1024.f, CachedEventEntries.Num());
 		for (const FAnalyticsEventEntry& Entry : CachedEventEntries)
 		{
-			UE_LOG(LogAnalytics, Display, TEXT("    %s,%d"), *Entry.EventName, Entry.EventSizeChars);
+			UE_LOGF(LogAnalytics, Display, "    %ls,%d", *Entry.EventName, Entry.EventSizeChars);
 		}
 	}
 
@@ -495,19 +495,19 @@ bool FAnalyticsProviderETEventCacheTest::RunTest(const FString& Parameters)
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	{
-		FString TheTestName = TEXT("BasicStrings");
+		FString TheTestName = "BasicStrings";
 		FAnalyticsProviderETEventCache cache;
 		cache.AddToCache(TheTestName, MakeAnalyticsEventAttributeArray(
 			TEXT("ConstantStringAttribute"), TEXT("ConstantStringValue"),
-			TEXT("FStringStringAttribute"), FString(TEXT("FStringValue"))
+			TEXT("FStringStringAttribute"), FString("FStringValue")
 		));
 
-		FString ExpectedResult = TEXT("{\"Events\":[{\"EventName\":\"BasicStrings\",\"DateOffset\":\"+00:00:00.000\",\"ConstantStringAttribute\":\"ConstantStringValue\",\"FStringStringAttribute\":\"FStringValue\"}]}");
+		FString ExpectedResult = "{\"Events\":[{\"EventName\":\"BasicStrings\",\"DateOffset\":\"+00:00:00.000\",\"ConstantStringAttribute\":\"ConstantStringValue\",\"FStringStringAttribute\":\"FStringValue\"}]}";
 		TestEqual(TheTestName, cache.FlushCache(), ExpectedResult);
 	}
 
 	{
-		FString TheTestName = TEXT("UnicodeEvent");
+		FString TheTestName = "UnicodeEvent";
 		FAnalyticsProviderETEventCache cache;
 		FString Unicodestring(TEXT("\u0639\u0627\u0631\u0643\u0646\u064A\u0020\u0628\u0627\u0644\u0628\u0646\u0627\u0621\u0020\u6226\u3044"));
 		cache.AddToCache(TheTestName, MakeAnalyticsEventAttributeArray(TEXT("UnicodeAttr"), Unicodestring));
@@ -517,7 +517,7 @@ bool FAnalyticsProviderETEventCacheTest::RunTest(const FString& Parameters)
 	}
 
 	{
-		FString TheTestName = TEXT("NumericalEvent");
+		FString TheTestName = "NumericalEvent";
 		FAnalyticsProviderETEventCache cache;
 		cache.AddToCache(TheTestName, MakeAnalyticsEventAttributeArray(
 			TEXT("IntAttr"), std::numeric_limits<int32>::min(),
@@ -536,12 +536,12 @@ bool FAnalyticsProviderETEventCacheTest::RunTest(const FString& Parameters)
 			TEXT("NANAttr"), std::numeric_limits<double>::quiet_NaN()
 		));
 
-		FString ExpectedResult = TEXT("{\"Events\":[{\"EventName\":\"NumericalEvent\",\"DateOffset\":\"+00:00:00.000\",\"IntAttr\":-2147483648,\"LongAttr\":-9223372036854775808,\"UIntAttr\":4294967295,\"ULongAttr\":18446744073709551615,\"FloatAttr\":3.402823466e+38,\"DoubleAttr\":1.797693135e+308,\"IntAttr2\":0,\"FloatAttr2\":0.0,\"DoubleAttr2\":0.0,\"BoolTrueAttr\":true,\"BoolFalseAttr\":false,\"INFAttr\":null,\"NANAttr\":null}]}");
+		FString ExpectedResult = "{\"Events\":[{\"EventName\":\"NumericalEvent\",\"DateOffset\":\"+00:00:00.000\",\"IntAttr\":-2147483648,\"LongAttr\":-9223372036854775808,\"UIntAttr\":4294967295,\"ULongAttr\":18446744073709551615,\"FloatAttr\":3.402823466e+38,\"DoubleAttr\":1.797693135e+308,\"IntAttr2\":0,\"FloatAttr2\":0.0,\"DoubleAttr2\":0.0,\"BoolTrueAttr\":true,\"BoolFalseAttr\":false,\"INFAttr\":null,\"NANAttr\":null}]}";
 		TestEqual(TheTestName, cache.FlushCache(), ExpectedResult);
 	}
 
 	{
-		FString TheTestName = TEXT("JsonEvent");
+		FString TheTestName = "JsonEvent";
 		FAnalyticsProviderETEventCache cache;
 		cache.AddToCache(TheTestName, MakeAnalyticsEventAttributeArray
 		(
@@ -549,7 +549,7 @@ bool FAnalyticsProviderETEventCacheTest::RunTest(const FString& Parameters)
 			TEXT("FragmentAttr"), FJsonFragment(TEXT("{\"Key\":\"Value\",\"Key2\":\"Value2\"}"))
 		));
 
-		FString ExpectedResult = TEXT("{\"Events\":[{\"EventName\":\"JsonEvent\",\"DateOffset\":\"+00:00:00.000\",\"NullAttr\":null,\"FragmentAttr\":{\"Key\":\"Value\",\"Key2\":\"Value2\"}}]}");
+		FString ExpectedResult = "{\"Events\":[{\"EventName\":\"JsonEvent\",\"DateOffset\":\"+00:00:00.000\",\"NullAttr\":null,\"FragmentAttr\":{\"Key\":\"Value\",\"Key2\":\"Value2\"}}]}";
 		TestEqual(TheTestName, cache.FlushCache(), ExpectedResult);
 
 		return true;

@@ -19,6 +19,7 @@ class SSimpleTimeSlider : public SCompoundWidget
 public:
 	DECLARE_DELEGATE_OneParam( FOnRangeChanged, TRange<double> )
 	DECLARE_DELEGATE_TwoParams( FOnScrubPositionChanged, double, bool )
+	DECLARE_DELEGATE_RetVal_OneParam( FString, FOnFormatTickLabel, double /* InSeconds */ )
 
 	SLATE_BEGIN_ARGS(SSimpleTimeSlider)
 		: _MirrorLabels( false )
@@ -74,7 +75,13 @@ public:
 	
     	/** Called when the view range changes */
     	SLATE_EVENT(FOnRangeChanged, OnViewRangeChanged);
-     
+
+    	/** Optional callback to format tick labels. If unbound, default "%.2f" / "%.3f" formatting is used. */
+    	SLATE_EVENT(FOnFormatTickLabel, OnFormatTickLabel);
+
+    	/** Minimum pixels between each minor tick mark. Larger values produce sparser ticks and labels. If unset, falls back to the default in ScrubConstants. */
+    	SLATE_ARGUMENT(TOptional<uint32>, MinPixelsPerDisplayTick);
+
 	SLATE_END_ARGS()
 
 
@@ -192,6 +199,8 @@ protected:
 	/** Delegate called right after the scrubber handle is released by the user */
 	FSimpleDelegate OnEndScrubberMovement;
 	FOnRangeChanged OnViewRangeChanged;
+	FOnFormatTickLabel OnFormatTickLabel;
+	uint32 MinPixelsPerDisplayTick = 0u;
 
 	/** Brush for drawing an upwards facing scrub handle */
 	const FSlateBrush* ScrubHandleUp;

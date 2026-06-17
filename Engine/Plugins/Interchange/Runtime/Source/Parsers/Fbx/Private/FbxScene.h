@@ -12,6 +12,7 @@ namespace UE::Interchange::Private
 	struct FFbxJointMeshBindPoseGenerator;
 }
 class UInterchangeBaseNodeContainer;
+class UInterchangeMeshLODContainerNode;
 class UInterchangeSceneNode;
 class UInterchangeSkeletalAnimationTrackNode;
 
@@ -34,23 +35,25 @@ namespace UE
 				void AddHierarchy(FbxScene* SDKScene, UInterchangeBaseNodeContainer& NodeContainer, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts);
 				void AddAnimation(FbxScene* SDKScene, UInterchangeBaseNodeContainer& NodeContainer, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts);
 				void AddMorphTargetAnimations(FbxScene* SDKScene, UInterchangeBaseNodeContainer& NodeContainer, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts, const TArray<FMorphTargetAnimationBuildingData>& MorphTargetAnimationsBuildingData);
-				UInterchangeSceneNode* CreateTransformNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeName, const FString& NodeUID, const FString& ParentNodeUID);
-
+				
 				struct FRootJointInfo
 				{
-					bool bValidBindPose = false;
+					FRootJointInfo(bool InValue) : bValidBindPose(InValue) {}
+					const bool bValidBindPose;
 				};
 
 			protected:
+
 				void CreateMeshNodeReference(UInterchangeSceneNode* UnrealSceneNode, FbxNodeAttribute* NodeAttribute, UInterchangeBaseNodeContainer& NodeContainer, const FTransform& GeometricTransform, const FTransform& PivotNodeTransform);
 				void CreateCameraNodeReference(UInterchangeSceneNode* UnrealSceneNode, FbxNodeAttribute* NodeAttribute, UInterchangeBaseNodeContainer& NodeContainer);
 				void CreateLightNodeReference(UInterchangeSceneNode* UnrealSceneNode, FbxNodeAttribute* NodeAttribute, UInterchangeBaseNodeContainer& NodeContainer);
+
 				void AddHierarchyRecursively(UInterchangeSceneNode* UnrealParentNode
 					, FbxNode* Node
 					, FbxScene* SDKScene
 					, UInterchangeBaseNodeContainer& NodeContainer
 					, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts
-					, TArray<FbxNode*>& ForceJointNodes
+					, const TArray<FbxNode*>& ForceJointNodes
 					, bool& bBadBindPoseMessageDisplay
 					, FFbxJointMeshBindPoseGenerator& FbxJointMeshBindPoseGenerator);
 
@@ -61,23 +64,47 @@ namespace UE
 					, UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationTrackNode, bool SkeletalAnimationAddedToContainer
 					, const FString& RootSceneNodeUid, const TSet<FString>& SkeletonRootNodeUids
 					, const int32& AnimationIndex
-					, TArray<FbxNode*>& ForceJointNodes);
+					, const TArray<FbxNode*>& ForceJointNodes);
+
+
+				UInterchangeSceneNode* CreateUnrealSceneNode(UInterchangeSceneNode* UnrealParentNode
+					, FbxNode* Node
+					, FbxScene* SDKScene
+					, UInterchangeBaseNodeContainer& NodeContainer
+					, const TArray<FbxNode*>& ForceJointNodes
+					, bool& bBadBindPoseMessageDisplay
+					, FFbxJointMeshBindPoseGenerator& FbxJointMeshBindPoseGenerator);
 
 			private:
+
+				template<typename T>
+				T* CreateUnrealSceneNodeInternal(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeName, const FString& NodeUID, const FString& ParentNodeUID);
+
 				void AddRigidAnimation(FbxNode* Node
-					, UInterchangeSceneNode* UnrealNode
+					, const FbxScene* SDKScene
+					, const int32& AnimationIndex
+					, const UInterchangeSceneNode* UnrealNode
 					, UInterchangeBaseNodeContainer& NodeContainer
-					, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts);
+					, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts) const;
+				
+				void FillCommonJointRootNode(FbxScene* SDKScene, const TArray<FbxNode*>& ForceJointNodes);
 
-				FbxNode* Internal_GetRootSkeleton(FbxScene* SDKScene, FbxNode* Link);
-				void FindCommonJointRootNode(FbxScene* SDKScene, const TArray<FbxNode*>& ForceJointNodes);
+				void ParseMesh(UInterchangeBaseNodeContainer& NodeContainer
+					, UInterchangeSceneNode* UnrealNode
+					, FbxNode* Node
+					, FbxNodeAttribute* NodeAttribute);
 
-				void FindForceJointNode(FbxScene* SDKScene, TArray<FbxNode*>& ForceJointNodes);
+				void ParseMeshLODs(UInterchangeMeshLODContainerNode& LODContainerNode
+					, int32 LODIndex
+					, FbxNode* Node
+					, FbxScene* SDKScene
+					, const FbxAMatrix& InvTransformMatrix /*Global Inverse Transform Matrix Of LODContainer*/);
 
-				bool IsValidBindPose(FbxScene* SDKScene, FbxNode* RootJoint) const;
+				static FbxNode* Internal_GetRootSkeleton(FbxScene* SDKScene, FbxNode* Link, bool IsBlenderArmatureBone);
+				static TArray<FbxNode*> FindForceJointNode(FbxScene* SDKScene);
+				static bool IsValidBindPose(FbxScene* SDKScene, FbxNode* RootJoint);
 
 				TMap<FbxNode*, FRootJointInfo> CommonJointRootNodes;
-
 				FFbxParser& Parser;
 			};
 		}//ns Private

@@ -102,7 +102,7 @@ namespace EpicGames.Core
 				return null;
 			}
 
-			List<T> items = new List<T>(numItems);
+			List<T> items = new(numItems);
 			for (int idx = 0; idx < numItems; idx++)
 			{
 				items.Add(readElement());
@@ -127,7 +127,7 @@ namespace EpicGames.Core
 				return null;
 			}
 
-			Dictionary<TKey, TValue> items = new Dictionary<TKey, TValue>(numItems);
+			Dictionary<TKey, TValue> items = new(numItems);
 			for (int idx = 0; idx < numItems; idx++)
 			{
 				TKey key = readKey();
@@ -200,6 +200,18 @@ namespace EpicGames.Core
 			else if (objectType.IsEnum)
 			{
 				return Enum.ToObject(objectType, reader.ReadInt32());
+			}
+			else if (objectType.IsArray && objectType.GetElementType()!.IsEnum)
+			{
+				Type elementType = objectType.GetElementType()!;
+				int[]? enumValuesAsInts = reader.ReadArray(reader.ReadInt32);
+				if (enumValuesAsInts is null)
+				{
+					return null;
+				}
+				Array array = Array.CreateInstance(elementType, enumValuesAsInts.Length);
+				enumValuesAsInts.CopyTo(array, 0);
+				return array;
 			}
 			else
 			{

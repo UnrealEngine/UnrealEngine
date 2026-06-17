@@ -33,7 +33,10 @@ enum class EAnimationViewportCameraFollowMode : uint8
 	Bone,
 
 	/** Follow the root bone while keeping the mesh vertically centered */
-	Root
+	Root,
+
+	/** Use transform of bone to build viewport transform */
+	BoneAsCamera,
 };
 
 /** Persistent per-viewport options */

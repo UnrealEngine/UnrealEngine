@@ -28,17 +28,33 @@ namespace UE::PixelStreaming2
 
 	void FVideoProducerRenderTarget::OnEndFrameRenderThread()
 	{
-		if (Target)
+		if (!Target)
 		{
-			if (FTextureRHIRef Texture = Target->GetResource()->GetTexture2DRHI())
-			{
-				PushFrame(FPixelCaptureInputFrameRHI(Texture));
-			}
+			return;
 		}
+
+		FTextureResource* Resource = Target->GetResource();
+		if (!Resource)
+		{
+			return;
+		}
+
+		FTextureRHIRef Texture = Resource->GetTexture2DRHI();
+		if (!Texture)
+		{
+			return;
+		}
+		
+		PushFrame(FPixelCaptureInputFrameRHI(Texture));
 	}
 
 	FString FVideoProducerRenderTarget::ToString()
 	{
+		if (Target)
+		{
+			FString TargetName = Target->GetName();
+			return VideoProducerIdentifiers::FVideoProducerRenderTarget + FString::Printf(TEXT(" (%s)"), *TargetName);
+		}
 		return VideoProducerIdentifiers::FVideoProducerRenderTarget;
 	}
 

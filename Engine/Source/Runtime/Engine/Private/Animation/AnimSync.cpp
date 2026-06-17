@@ -125,7 +125,7 @@ void FAnimSync::TickAssetPlayerInstances(FAnimInstanceProxy& InProxy, float InDe
 				// Additionally, any markers that are not common to all animations in group are removed.
 				SyncGroup.Prepare(PreviousGroup);
 
-				UE_LOG(LogAnimMarkerSync, Log, TEXT("Ticking Group [%s] GroupLeader [%d]"), *SyncGroupPair.Key.ToString(), SyncGroup.GroupLeaderIndex);
+				UE_LOGF(LogAnimMarkerSync, Log, "Ticking Group [%ls] GroupLeader [%d]", *SyncGroupPair.Key.ToString(), SyncGroup.GroupLeaderIndex);
 
 				// Determine if we have a single animation context.
 				const bool bOnlyOneAnimationInGroup = SyncGroup.ActivePlayers.Num() == 1;
@@ -242,8 +242,8 @@ void FAnimSync::TickAssetPlayerInstances(FAnimInstanceProxy& InProxy, float InDe
 						SyncGroup.AnimLengthRatio = TickContext.GetAnimationPositionRatio();
 						SyncGroup.MarkerTickContext = TickContext.MarkerTickContext;
 						SyncGroup.GroupLeaderIndex = GroupLeaderIndex;
-						UE_LOG(LogAnimMarkerSync, Log, TEXT("Previous Sync Group Marker Tick Context :\n%s"), *SyncGroup.MarkerTickContext.ToString());
-						UE_LOG(LogAnimMarkerSync, Log, TEXT("New Sync Group Marker Tick Context :\n%s"), *TickContext.MarkerTickContext.ToString());
+						UE_LOGF(LogAnimMarkerSync, Log, "Previous Sync Group Marker Tick Context :\n%ls", *SyncGroup.MarkerTickContext.ToString());
+						UE_LOGF(LogAnimMarkerSync, Log, "New Sync Group Marker Tick Context :\n%ls", *TickContext.MarkerTickContext.ToString());
 						break;
 					}
 					// We have an invalid sync end position, keep searching for a valid leader.
@@ -252,7 +252,7 @@ void FAnimSync::TickAssetPlayerInstances(FAnimInstanceProxy& InProxy, float InDe
 						SyncGroup.PreviousAnimLengthRatio = TickContext.GetPreviousAnimationPositionRatio();
 						SyncGroup.AnimLengthRatio = TickContext.GetAnimationPositionRatio();
 						SyncGroup.GroupLeaderIndex = GroupLeaderIndex;
-						UE_LOG(LogAnimMarkerSync, Log, TEXT("Invalid position from Leader %d. Trying next leader"), GroupLeaderIndex);
+						UE_LOGF(LogAnimMarkerSync, Log, "Invalid position from Leader %d. Trying next leader", GroupLeaderIndex);
 					}
 				} 
 
@@ -289,7 +289,7 @@ void FAnimSync::TickAssetPlayerInstances(FAnimInstanceProxy& InProxy, float InDe
 					if (!bStartMarkerValid)
 					{
 #if DO_CHECK
-						FString ErrorMsg = FString(TEXT("Prev Marker name not valid for sync group.\n"));
+						FString ErrorMsg = FString("Prev Marker name not valid for sync group.\n");
 						ErrorMsg += FString::Format(TEXT("\tMarker {0} : SyncGroupName {1} : Leader {2}\n"), { MarkerStart.PreviousMarkerName.ToString(), SyncGroupName.ToString(), LeaderAnimName });
 						ErrorMsg += FString::Format(TEXT("\tInitalPrev {0} : InitialNext {1} : GroupLeaderIndex {2}\n"), { InitialMarkerPrevious.ToString(), InitialMarkerEnd.ToString(), GroupLeaderIndex });
 						ErrorMsg += FString::Format(TEXT("\tLeader (0 index) was originally valid: {0} | Record: {1}\n"), { bIsLeaderRecordValidPre, LeaderPreMarkerTickRecord.ToString() });
@@ -305,7 +305,7 @@ void FAnimSync::TickAssetPlayerInstances(FAnimInstanceProxy& InProxy, float InDe
 					else if (!bEndMarkerValid)
 					{
 #if DO_CHECK
-						FString ErrorMsg = FString(TEXT("Next Marker name not valid for sync group.\n"));
+						FString ErrorMsg = FString("Next Marker name not valid for sync group.\n");
 						ErrorMsg += FString::Format(TEXT("\tMarker {0} : SyncGroupName {1} : Leader {2}\n"), { MarkerStart.NextMarkerName.ToString(), SyncGroupName.ToString(), LeaderAnimName });
 						ErrorMsg += FString::Format(TEXT("\tInitalPrev {0} : InitialNext {1} : GroupLeaderIndex {2}\n"), { InitialMarkerPrevious.ToString(), InitialMarkerEnd.ToString(), GroupLeaderIndex });
 						ErrorMsg += FString::Format(TEXT("\tLeader (0 index) was originally valid: {0} | Record: {1}\n"), { bIsLeaderRecordValidPre, LeaderPreMarkerTickRecord.ToString() });
@@ -530,7 +530,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		switch(Scope)
 		{
 		default:
-			ensureMsgf(false, TEXT("FAnimSync::CreateUninitializedTickRecordInScope: Scope has invalid value %d"), Scope);
+			ensureMsgf(false, TEXT("FAnimSync::CreateUninitializedTickRecordInScope: Scope has invalid value %d"), EnumToUnderlyingType(Scope));
 			// Fall through
 
 		case EAnimSyncGroupScope::Local:

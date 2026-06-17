@@ -24,6 +24,7 @@ FActorModifierCoreEditorStyle::FActorModifierCoreEditorStyle()
 	Set("ClassIcon.ActorModifierCoreComponent",                new IMAGE_BRUSH_SVG("Icons/BaseModifier", Icon16x16));
 	Set("ClassIcon.ActorModifierCoreEditorStackCustomization", new IMAGE_BRUSH_SVG("Icons/BaseModifier", Icon16x16));
 	Set("Profiling",                                           new IMAGE_BRUSH_SVG("Icons/Profiling",    Icon16x16));
+	Set("FreezeStack",                                         new IMAGE_BRUSH("Icons/FreezeStack",      Icon16x16));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

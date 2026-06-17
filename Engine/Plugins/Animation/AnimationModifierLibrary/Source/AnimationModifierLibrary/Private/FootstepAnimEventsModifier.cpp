@@ -27,7 +27,7 @@ void UFootstepAnimEventsModifier::OnApply_Implementation(UAnimSequence* InAnimat
 
 	if (InAnimation == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("FootstepAnimEventsModifierBase failed. Reason: Invalid Animation"));
+		UE_LOGF(LogAnimation, Error, "FootstepAnimEventsModifierBase failed. Reason: Invalid Animation");
 		return;
 	}
 	
@@ -226,7 +226,7 @@ void UFootstepAnimEventsModifier::OnRevert_Implementation(UAnimSequence* InAnima
 					}
 					else
 					{
-						UE_LOG(LogAnimation, Error, TEXT("FootstepAnimEventsModifierBase failed. Reason: Invalid UAnimNotify class"));
+						UE_LOGF(LogAnimation, Error, "FootstepAnimEventsModifierBase failed. Reason: Invalid UAnimNotify class");
 					}
 				}
 			}

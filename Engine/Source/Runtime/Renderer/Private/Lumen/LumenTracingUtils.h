@@ -8,13 +8,14 @@
 #include "IndirectLightRendering.h"
 #include "ReflectionEnvironment.h"
 #include "FogRendering.h"
-#include "SceneView.h"
 #include "HZB.h"
 
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 
 class FLumenCardUpdateContext;
 namespace LumenRadianceCache { class FRadianceCacheInputs; }
+class FViewFamilyInfo;
+class FViewInfo;
 
 class FHemisphereDirectionSampleGenerator
 {
@@ -49,6 +50,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenCardTracingParameters, )
 	SHADER_PARAMETER(float, OneOverCachedLightingPreExposure)
 
 	SHADER_PARAMETER(uint32, SampleHeightFog)
+	SHADER_PARAMETER(uint32, SampleHeightFogOnGI)
+	SHADER_PARAMETER(float, MinDistanceForFoggingSky)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, FogUniformParameters)
 
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCardPageLastUsedBuffer)
@@ -60,16 +63,17 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenCardTracingParameters, )
 	SHADER_PARAMETER(FIntPoint, SurfaceCacheFeedbackBufferTileJitter)
 	SHADER_PARAMETER(float, SurfaceCacheFeedbackResLevelBias)
 	SHADER_PARAMETER(uint32, SurfaceCacheUpdateFrameIndex)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float>, RadiosityNumFramesAccumulatedAtlas)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DirectLightingAtlas)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, IndirectLightingAtlas)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, FinalLightingAtlas)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AlbedoAtlas)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OpacityAtlas)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, NormalAtlas)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EmissiveAtlas)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DepthAtlas)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint4>, TileShadowDownsampleFactorAtlasForResampling)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, GlobalDistanceFieldPageObjectGridBuffer)
+	SHADER_PARAMETER(uint32, GlobalDistanceFieldPageObjectGridBufferSize)
 	SHADER_PARAMETER(uint32, NumGlobalSDFClipmaps)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -146,6 +150,17 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenScreenSpaceBentNormalParameters, )
 	SHADER_PARAMETER(FIntPoint, ShortRangeAOViewMin)
 	SHADER_PARAMETER(FIntPoint, ShortRangeAOViewSize)
 	SHADER_PARAMETER(uint32, ShortRangeAOMode)
+	SHADER_PARAMETER(uint32, ShortRangeAODownsampleFactor)
+END_SHADER_PARAMETER_STRUCT()
+
+BEGIN_SHADER_PARAMETER_STRUCT(FLumenUpsampleParameters, )
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DownsampledSceneDepth)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float3>, DownsampledSceneWorldNormal)
+	SHADER_PARAMETER(uint32, DownsampleFactor)
+	SHADER_PARAMETER(FIntPoint, IntegrateViewMin)
+	SHADER_PARAMETER(FIntPoint, IntegrateViewSize)
+	SHADER_PARAMETER(FVector2f, DownsampledBufferInvSize)
+	SHADER_PARAMETER(uint32, ScreenProbeGatherStateFrameIndex)
 END_SHADER_PARAMETER_STRUCT()
 
 extern void CullHeightfieldObjectsForView(
@@ -191,13 +206,15 @@ extern void SetupLumenMeshSDFTracingParameters(FRDGBuilder& GraphBuilder, const 
 extern FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 	FRDGBuilder& GraphBuilder, 
 	const FViewInfo& View,
-	const FSceneTextures& SceneTextures);
-
-extern int32 GLumenIrradianceFieldGather;
+	const FSceneTextures& SceneTextures,
+	EHZBType HZBType = EHZBType::ClosestHZB);
 
 namespace LumenIrradianceFieldGather
 {
 	LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs();
+	bool NeedsStochasticLightingDownsample();
+	float GetProbeOcclusionBias();
+	float GetMaxRoughnessToEvaluateRoughSpecular();
 }
 
 namespace LumenDiffuseIndirect

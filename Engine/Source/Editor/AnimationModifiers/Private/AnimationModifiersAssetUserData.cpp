@@ -53,23 +53,23 @@ bool UAnimationModifiersAssetUserData::AddAnimationModifierOfClass(UAnimSequence
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("Failed to instantiate Animation Modifier class supplied for AddAnimationModifierOfClass"));
+					UE_LOGF(LogAnimation, Warning, "Failed to instantiate Animation Modifier class supplied for AddAnimationModifierOfClass");
 				}
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Invalid Animation Modifier class supplied for AddAnimationModifierOfClass"));
+				UE_LOGF(LogAnimation, Warning, "Invalid Animation Modifier class supplied for AddAnimationModifierOfClass");
 			}
 			
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Invalid Animation Modifier class supplied for AddAnimationModifierOfClass"));
+			UE_LOGF(LogAnimation, Warning, "Invalid Animation Modifier class supplied for AddAnimationModifierOfClass");
 		}
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Invalid Animation Sequence supplied for AddAnimationModifierOfClass"));
+		UE_LOGF(LogAnimation, Warning, "Invalid Animation Sequence supplied for AddAnimationModifierOfClass");
 	}
 
 	return false;

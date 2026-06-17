@@ -213,6 +213,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Appearance")
 	UMG_API void SetFontOutlineMaterial(UMaterialInterface* InMaterial);
 
+	/** 
+	* Set the font size of this text block directly, respecting project-specified font resolution DPI
+	* 
+	* @param The display font size, at the intended DPI (generally 72)
+	*/
+	UFUNCTION(BlueprintCallable, Category="Appearance", meta=(ToolTip="DisplayFontSize should be set with respect to your Project settings for Font Resolution DPI.  Updates to this value in your project will impact display of text blocks set with this value accordingly."))
+	UMG_API void SetFontSize(float DisplayFontSize);
+
+	/** 
+	* Get the font size of this text block directly, respecting project-specified font resolution DPI
+	* 
+	* @return The display font size, at the intended DPI (generally 72)
+	*/
+	UFUNCTION(BlueprintCallable, Category="Appearance", meta=(ToolTip="Gets the font size of this text block, with respect to the current project settings for Font Resolution DPI."))
+	UMG_API float GetFontSize() const;
+
 	/**  */
 	UFUNCTION(BlueprintCallable, Category="Appearance")
 	UMG_API UMaterialInstanceDynamic* GetDynamicFontMaterial();

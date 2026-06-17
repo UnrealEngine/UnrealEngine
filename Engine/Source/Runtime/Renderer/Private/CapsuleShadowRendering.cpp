@@ -501,7 +501,6 @@ bool FSceneRenderer::RenderCapsuleDirectShadows(
 
 		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, CapsuleShadows, "CapsuleShadows View%d", ViewIndex);
-		RDG_GPU_STAT_SCOPE(GraphBuilder, CapsuleShadows);
 
 		TArray<FCapsuleShape3f> CapsuleShapeData;
 
@@ -1020,7 +1019,6 @@ void FDeferredShadingSceneRenderer::RenderIndirectCapsuleShadows(FRDGBuilder& Gr
 		{
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, CapsuleShadows, "CapsuleShadows");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, CapsuleShadows);
 
 			int32 NumCapsuleShapes = 0;
 			int32 NumMeshesWithCapsules = 0;
@@ -1216,7 +1214,6 @@ void FSceneRenderer::RenderCapsuleShadowsForMovableSkylight(
 		{
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, CapsuleShadows, "IndirectCapsuleShadows");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, CapsuleShadows);
 
 			FRDGTextureRef NewBentNormal = nullptr;
 			AllocateOrReuseAORenderTarget(GraphBuilder, View, NewBentNormal, TEXT("CapsuleBentNormal"), PF_FloatRGBA);

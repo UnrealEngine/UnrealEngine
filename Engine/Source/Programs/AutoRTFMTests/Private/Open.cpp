@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
 #include "AutoRTFMTestUtils.h"
 #include "Catch2Includes.h"
 
@@ -12,8 +13,9 @@
 namespace
 {
 
-UE_AUTORTFM_ALWAYS_OPEN static void AssignIntPointer(int* Pointer, int Value)
+UE_AUTORTFM_ALWAYS_OPEN static void AssignIntPointer(int* Pointer, int Value, int* LineThatPerformedAssignment = nullptr)
 {
+    if (LineThatPerformedAssignment) { *LineThatPerformedAssignment = __LINE__ + 1; }
     *Pointer = Value;
 }
 
@@ -91,7 +93,7 @@ TEST_CASE("Open.Large")
                 bRanOpen = true;
             });
         }));
-    
+
     REQUIRE(bRanOpen);
     REQUIRE(x == 5);
     REQUIRE(v.size() == 11);
@@ -135,7 +137,7 @@ TEST_CASE("Open.FunctionPtrFromAlwaysOpenFunction")
 
 	SECTION("Commit")
 	{
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 		{
 			Func(&Value);
 			REQUIRE(Value == 42);
@@ -166,15 +168,67 @@ TEST_CASE("Open.FunctionPtrFromAlwaysOpenFunction")
 	}
 }
 
+struct FReturnFromOpenHelperFlags
+{
+    struct FMode
+    {
+        bool bConstructed = false;
+        bool bCopyConstructed = false;
+        bool bMoveConstructed = false;
+    };
+    
+    FMode Open;
+    FMode Closed;
+    
+    FMode* operator->()
+    {
+        if (AutoRTFM::IsClosed())
+        {
+            return &Closed;
+        }
+        else
+        {
+            return &Open;
+        }
+    }
+};
+
+template<AutoRTFM::EReturnFromOpenMode Mode>
+struct TReturnFromOpenHelper
+{
+    static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = Mode;
+
+    TReturnFromOpenHelper(FReturnFromOpenHelperFlags& Flags, int Value) : Flags{Flags}, Value{Value}
+    {
+        Flags->bConstructed = true;
+    }
+
+    TReturnFromOpenHelper(const TReturnFromOpenHelper& Other) : Flags{Other.Flags}, Value{Other.Value}
+    {
+        Flags->bCopyConstructed = true;
+    }
+
+    TReturnFromOpenHelper(TReturnFromOpenHelper&& Other) : Flags{Other.Flags}, Value{Other.Value}
+    {
+        Flags->bMoveConstructed = true;
+    }
+
+    TReturnFromOpenHelper& operator = (const TReturnFromOpenHelper& Other) = delete;
+    TReturnFromOpenHelper& operator = (TReturnFromOpenHelper&& Other) = delete;
+
+    FReturnFromOpenHelperFlags& Flags;
+    int const Value;
+};
+
 TEST_CASE("Open.ReturnValue")
 {
-    static_assert(AutoRTFM::IsSafeToReturnFromOpen<int>);
-    static_assert(AutoRTFM::IsSafeToReturnFromOpen<float>);
-    static_assert(AutoRTFM::IsSafeToReturnFromOpen<int*>);
-    static_assert(AutoRTFM::IsSafeToReturnFromOpen<void>);
-    static_assert(AutoRTFM::IsSafeToReturnFromOpen<std::tuple<int, float>>);
-    static_assert(!AutoRTFM::IsSafeToReturnFromOpen<std::string>);
-    static_assert(!AutoRTFM::IsSafeToReturnFromOpen<std::tuple<int, std::string>>);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<int> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<float> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<int*> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<void> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<std::string> == AutoRTFM::EReturnFromOpenMode::Unsupported);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<TArray<std::string>> == AutoRTFM::EReturnFromOpenMode::Unsupported);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<TOptional<std::string>> == AutoRTFM::EReturnFromOpenMode::Unsupported);
 
     SECTION("int")
     {
@@ -188,49 +242,63 @@ TEST_CASE("Open.ReturnValue")
         REQUIRE(42 == Value);
     }
 
-#if !UE_BUILD_DEBUG
-	// jira SOL-7541: std::string only under debug+linux hits a stdlib
-	// missing function in the closed!
-    SECTION("char*")
+    SECTION("TCHAR*")
     {
-        std::string Value = "<unassigned>";
+        FString Value = TEXT("<unassigned>");
         AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-            {
-                // Note: AutoRTFM::Open() is returning a const char*
-                std::string Got = AutoRTFM::Open([] { return "meow"; });
-                AutoRTFM::Open([&] { Value = Got; });
-            });
+        {
+            // Note: AutoRTFM::Open() is returning a TCHAR*
+            FString Got = AutoRTFM::Open([] { return TEXT("meow"); });
+            AutoRTFM::Open([&] { Value = Got; });
+        });
         REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
-        REQUIRE("meow" == Value);
-    }
-#endif //!UE_BUILD_DEBUG
-    
-    SECTION("tuple")
-    {
-        int Int = 0;
-        std::string String = "<unassigned>";
-        AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-            {
-                auto [I, S] = AutoRTFM::Open([] 
-                    { 
-                        return std::make_tuple(42, "woof"); 
-                    });
-                AutoRTFM::Open([&]
-                    { 
-                        Int = I; 
-                        String = S; 
-                    });
-            });
-        REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
-        REQUIRE(42 == Int);
-        REQUIRE("woof" == String);
+        REQUIRE(Value == TEXT("meow"));
     }
 
-    SECTION("Custom type")
+    SECTION("Custom Mode")
+    {
+        FReturnFromOpenHelperFlags Flags;
+        
+        SECTION("CopyConstructInClosed")
+        {
+            using Helper = TReturnFromOpenHelper<AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed>;
+            static_assert(AutoRTFM::ReturnFromOpenModeFor<Helper> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+            AutoRTFM::Testing::Commit([&]
+            {
+                Helper Closed = AutoRTFM::Open([&] { return Helper{Flags, 42}; });
+                REQUIRE(42 == Closed.Value);
+                REQUIRE(Flags.Open.bConstructed);
+                REQUIRE(!Flags.Open.bCopyConstructed);
+                REQUIRE(!Flags.Open.bMoveConstructed);
+                REQUIRE(!Flags.Closed.bConstructed);
+                REQUIRE(Flags.Closed.bCopyConstructed);
+                REQUIRE(!Flags.Closed.bMoveConstructed);
+            });
+        }
+
+        SECTION("MoveConstructInClosed")
+        {
+            using Helper = TReturnFromOpenHelper<AutoRTFM::EReturnFromOpenMode::MoveConstructInClosed>;
+            static_assert(AutoRTFM::ReturnFromOpenModeFor<Helper> == AutoRTFM::EReturnFromOpenMode::MoveConstructInClosed);
+            AutoRTFM::Testing::Commit([&]
+            {
+                Helper Closed = AutoRTFM::Open([&] { return Helper{Flags, 42}; });
+                REQUIRE(42 == Closed.Value);
+                REQUIRE(Flags.Open.bConstructed);
+                REQUIRE(!Flags.Open.bCopyConstructed);
+                REQUIRE(!Flags.Open.bMoveConstructed);
+                REQUIRE(!Flags.Closed.bConstructed);
+                REQUIRE(!Flags.Closed.bCopyConstructed);
+                REQUIRE(Flags.Closed.bMoveConstructed);
+            });
+        }
+    }
+
+    SECTION("Custom Method")
     {
         SECTION("AutoRTFMAssignFromOpenToClosed() by value")
         {
-            struct FMyStruct
+            struct AUTORTFM_ENABLE FMyStruct
             {
                 int Value = 0;
                 static void AutoRTFMAssignFromOpenToClosed(FMyStruct& Closed, FMyStruct Open)
@@ -238,18 +306,17 @@ TEST_CASE("Open.ReturnValue")
                     Closed.Value = Open.Value;
                 }
             };
-            static_assert(AutoRTFM::IsSafeToReturnFromOpen<FMyStruct>);
+            static_assert(AutoRTFM::ReturnFromOpenModeFor<FMyStruct> == AutoRTFM::EReturnFromOpenMode::CustomMethod);
 
-            AutoRTFM::ETransactionResult TransactionResult = AutoRTFM::Transact([&]
+            AutoRTFM::Testing::Commit([&]
             {
                 FMyStruct Closed = AutoRTFM::Open([] { return FMyStruct{42}; });
                 REQUIRE(42 == Closed.Value);
             });
-            REQUIRE(AutoRTFM::ETransactionResult::Committed == TransactionResult);
         }
         SECTION("AutoRTFMAssignFromOpenToClosed() by const-ref")
         {
-            struct FMyStruct
+            struct AUTORTFM_ENABLE FMyStruct
             {
                 int Value = 0;
                 static void AutoRTFMAssignFromOpenToClosed(FMyStruct& Closed, const FMyStruct& Open)
@@ -257,18 +324,17 @@ TEST_CASE("Open.ReturnValue")
                     Closed.Value = Open.Value;
                 }
             };
-            static_assert(AutoRTFM::IsSafeToReturnFromOpen<FMyStruct>);
+            static_assert(AutoRTFM::ReturnFromOpenModeFor<FMyStruct> == AutoRTFM::EReturnFromOpenMode::CustomMethod);
 
-            AutoRTFM::ETransactionResult TransactionResult = AutoRTFM::Transact([&]
+            AutoRTFM::Testing::Commit([&]
             {
                 FMyStruct Closed = AutoRTFM::Open([] { return FMyStruct{42}; });
                 REQUIRE(42 == Closed.Value);
             });
-            REQUIRE(AutoRTFM::ETransactionResult::Committed == TransactionResult);
         }
         SECTION("AutoRTFMAssignFromOpenToClosed() by rvalue-ref")
         {
-            struct FMyStruct
+            struct AUTORTFM_ENABLE FMyStruct
             {
                 int Value = 0;
                 bool* WasMoved = nullptr;
@@ -278,23 +344,71 @@ TEST_CASE("Open.ReturnValue")
                     *Open.WasMoved = true;
                 }
             };
-            static_assert(AutoRTFM::IsSafeToReturnFromOpen<FMyStruct>);
+            static_assert(AutoRTFM::ReturnFromOpenModeFor<FMyStruct> == AutoRTFM::EReturnFromOpenMode::CustomMethod);
 
-            AutoRTFM::ETransactionResult TransactionResult = AutoRTFM::Transact([&]
+            AutoRTFM::Testing::Commit([&]
             {
                 bool WasMoved = false;
                 FMyStruct Closed = AutoRTFM::Open([&] { return FMyStruct{42, &WasMoved}; });
                 REQUIRE(true == WasMoved);
                 REQUIRE(42 == Closed.Value);
             });
-            REQUIRE(AutoRTFM::ETransactionResult::Committed == TransactionResult);
         }
+    }
+
+    SECTION("TArray<FString>")
+    {
+        static_assert(AutoRTFM::ReturnFromOpenModeFor<TArray<FString>> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+
+        AutoRTFM::Testing::Commit([&]
+        {
+            TArray<FString> Array = AutoRTFM::Open([]
+            { 
+                return TArray{FString{"Hello"}, FString{"World"}};
+            });
+            REQUIRE(Array.Num() == 2);
+            REQUIRE(Array[0] == FString{"Hello"});
+            REQUIRE(Array[1] == FString{"World"});
+        });
+    }
+
+    SECTION("TOptional<int>")
+    {
+        static_assert(AutoRTFM::ReturnFromOpenModeFor<TOptional<int>> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+
+        AutoRTFM::Testing::Commit([&]
+        {
+            TOptional<int> Optional = AutoRTFM::Open([]
+            { 
+                return TOptional{42};
+            });
+            REQUIRE(Optional.IsSet());
+            REQUIRE(Optional == 42);
+        });
+    }
+
+    SECTION("TOptional<TArray<FString>>")
+    {
+        static_assert(AutoRTFM::ReturnFromOpenModeFor<TOptional<TArray<FString>>> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+        
+        AutoRTFM::Testing::Commit([&]
+        {
+            TOptional<TArray<FString>> Optional = AutoRTFM::Open([]
+            { 
+                return TArray{FString{"Hello"}, FString{"World"}};
+            });
+            REQUIRE(Optional.IsSet());
+            REQUIRE(Optional->Num() == 2);
+            REQUIRE(Optional.GetValue()[0] == FString{"Hello"});
+            REQUIRE(Optional.GetValue()[1] == FString{"World"});
+        });
     }
 }
 
+#if AUTORTFM_SANITIZER
 TEST_CASE("Open.Collision")
 {
-    AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+    AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
 
     struct FLargeStruct
     {
@@ -304,6 +418,10 @@ TEST_CASE("Open.Collision")
     AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
     int I = 0;
     int J = 0;
+    int SafeToAssignTo = 0;
+    int LineThatPerformsConflictingWrite = 0;
+
+#define WRITE_THAT_CAUSES_COLLISION(Statement) Statement; LineThatPerformsConflictingWrite = __LINE__
 
     SECTION("NoCollision")
     {
@@ -317,16 +435,15 @@ TEST_CASE("Open.Collision")
 
             REQUIRE(I == 42);
             REQUIRE(J == 24);
-            REQUIRE(WarningContext.GetWarnings().empty());
         }
 
-        SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(Assign))")
+        SECTION("Transact(Open(RecordOpenWrite()), Open(Assign))")
         {
             AutoRTFM::Transact([&]
             {
                 AutoRTFM::Open([&]
                 {
-                    AutoRTFM::RecordOpenWriteNoMemoryValidation(&I);
+                    AutoRTFM::RecordOpenWrite(&I);
                 });
                 AutoRTFM::Open([&]
                 {
@@ -335,10 +452,9 @@ TEST_CASE("Open.Collision")
             });
 
             REQUIRE(I == 42);
-            REQUIRE(WarningContext.GetWarnings().empty());
         }
 
-        SECTION("Transact(Transact(Open(RecordOpenWriteNoMemoryValidation())), Open(Assign))")
+        SECTION("Transact(Transact(Open(RecordOpenWrite())), Open(Assign))")
         {
             AutoRTFM::Transact([&]
             {
@@ -346,10 +462,10 @@ TEST_CASE("Open.Collision")
                 {
                     AutoRTFM::Open([&]
                     {
-                        AutoRTFM::RecordOpenWriteNoMemoryValidation(&I);
+                        AutoRTFM::RecordOpenWrite(&I);
                     });
                 });
-                
+
                 AutoRTFM::Open([&]
                 {
                     I = 42;
@@ -357,17 +473,40 @@ TEST_CASE("Open.Collision")
             });
 
             REQUIRE(I == 42);
-            REQUIRE(WarningContext.GetWarnings().empty());
         }
 
-        SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(Assign)) <large>")
+        SECTION("Transact(Transact(Open(RecordOpenWrite())), Open(RecordOpenWrite()), Open(Assign))")
+        {
+            AutoRTFM::Transact([&]
+            {
+                AutoRTFM::Transact([&]
+                {
+                    AutoRTFM::Open([&]
+                    {
+                        AutoRTFM::RecordOpenWrite(&I);
+                    });
+                });
+                AutoRTFM::Open([&]
+                {
+                    AutoRTFM::RecordOpenWrite(&I);
+                });
+                AutoRTFM::Open([&]
+                {
+                    I = 24;
+                });
+            });
+
+            REQUIRE(I == 24);
+        }
+
+        SECTION("Transact(Open(RecordOpenWrite()), Open(Assign)) <large>")
         {
             FLargeStruct LargeStruct{};
             AutoRTFM::Transact([&]
             {
                 AutoRTFM::Open([&]
                 {
-                    AutoRTFM::RecordOpenWriteNoMemoryValidation(&LargeStruct);
+                    AutoRTFM::RecordOpenWrite(&LargeStruct);
                 });
                 AutoRTFM::Open([&]
                 {
@@ -382,7 +521,52 @@ TEST_CASE("Open.Collision")
             {
                 REQUIRE(V == 42);
             }
-            REQUIRE(WarningContext.GetWarnings().empty());
+
+        }
+
+        SECTION("Transact(Open(RecordOpenWrite()), Open(RecordOpenWrite()), Open(Assign))")
+        {
+            AutoRTFM::Transact([&]
+            {
+                AutoRTFM::Open([&]
+                {
+                    AutoRTFM::RecordOpenWrite(&I);
+                });
+                AutoRTFM::Open([&]
+                {
+                    AutoRTFM::RecordOpenWrite(&I);
+                });
+                AutoRTFM::Open([&]
+                {
+                    I = 24;
+                });
+            });
+
+        }
+
+        SECTION("Transact(Open(RecordOpenWrite()), Open(RecordOpenWrite()), Open(Assign)) <large>")
+        {
+            FLargeStruct LargeStruct{};
+            AutoRTFM::Transact([&]
+            {
+                AutoRTFM::Open([&]
+                {
+                    AutoRTFM::RecordOpenWrite(&LargeStruct);
+                });
+                AutoRTFM::Open([&]
+                {
+                    AutoRTFM::RecordOpenWrite(&LargeStruct);
+                });
+                AutoRTFM::Open([&]
+                {
+                    SafeToAssignTo = 10;
+
+                    LargeStruct.V[255] = 42;
+
+                    SafeToAssignTo = 20;
+                });
+            });
+
         }
 
         SECTION("Transact(Open(Assign), Assign)")
@@ -394,7 +578,6 @@ TEST_CASE("Open.Collision")
             });
 
             REQUIRE(I == 42);
-            REQUIRE(WarningContext.GetWarnings().empty());
         }
 
         SECTION("Transact(Assign, Open(Transact(Assign)))")
@@ -412,7 +595,6 @@ TEST_CASE("Open.Collision")
             });
 
             REQUIRE(I == 42);
-            REQUIRE(WarningContext.GetWarnings().empty());
         }
 
         SECTION("Transact(Open(Transact(Assign)), Assign)")
@@ -430,7 +612,6 @@ TEST_CASE("Open.Collision")
             });
 
             REQUIRE(I == 42);
-            REQUIRE(WarningContext.GetWarnings().empty());
         }
     }
 
@@ -439,10 +620,45 @@ TEST_CASE("Open.Collision")
         AutoRTFM::Transact([&]
         {
             I = 42;
-            AutoRTFM::Open([&] { I = 24; });
-        });
+            AutoRTFM::Open([&]
+            {
+                SafeToAssignTo = 10;
 
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
+                WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                SafeToAssignTo = 20;
+            });
+        });
+    }
+
+    SECTION("Transact(Assign, AUTORTFM_SANITIZER_DISABLE_SCOPE(Open(Assign)))")
+    {
+        AutoRTFM::Transact([&]
+        {
+            I = 42;
+
+            AUTORTFM_SANITIZER_DISABLE_SCOPE();
+
+            AutoRTFM::Open([&]
+            {
+                I = 24; // Sanitizer error silenced by AUTORTFM_SANITIZER_DISABLE_SCOPE()
+            });
+        });
+    }
+
+    SECTION("Transact(Assign, Open(AUTORTFM_SANITIZER_DISABLE_SCOPE(Assign)))")
+    {
+        AutoRTFM::Transact([&]
+        {
+            I = 42;
+
+            AutoRTFM::Open([&]
+            {
+                AUTORTFM_SANITIZER_DISABLE_SCOPE();
+
+                I = 24; // Sanitizer error silenced by AUTORTFM_SANITIZER_DISABLE_SCOPE()
+            });
+        });
     }
 
     SECTION("Transact(Assign, Transact(Open(Assign)))")
@@ -452,11 +668,16 @@ TEST_CASE("Open.Collision")
             I = 42;
             AutoRTFM::Transact([&]
             {
-                AutoRTFM::Open([&] { I = 24; });
+                AutoRTFM::Open([&]
+                {
+                    SafeToAssignTo = 10;
+                    
+                    WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                    SafeToAssignTo = 20;
+                });
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Assign, Transact(Transact(Open(Assign))))")
@@ -470,13 +691,15 @@ TEST_CASE("Open.Collision")
                 {
                     AutoRTFM::Open([&]
                     {
-                        I = 24;
+                        SafeToAssignTo = 10;
+
+                        WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                        SafeToAssignTo = 20;
                     });
                 });
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Transact(Assign, Transact(Open(Assign))))")
@@ -490,13 +713,15 @@ TEST_CASE("Open.Collision")
                 {
                     AutoRTFM::Open([&]
                     {
-                        I = 24;
+                        SafeToAssignTo = 10;
+
+                        WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                        SafeToAssignTo = 20;
                     });
                 });
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Transact(Assign, Open(Assign, Transact())))")
@@ -506,12 +731,15 @@ TEST_CASE("Open.Collision")
             I = 42;
             AutoRTFM::Open([&]
             {
-                I = 24;
+                SafeToAssignTo = 10;
+
+                WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                SafeToAssignTo = 20;
+
                 AutoRTFM::Transact([&] {});
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Transact(Assign, Open(Transact(), Assign)))")
@@ -522,11 +750,14 @@ TEST_CASE("Open.Collision")
             AutoRTFM::Open([&]
             {
                 AutoRTFM::Transact([&] {});
-                I = 24;
+
+                SafeToAssignTo = 10;
+
+                WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                SafeToAssignTo = 20;
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Assign, CallOpen(Assign))")
@@ -534,10 +765,8 @@ TEST_CASE("Open.Collision")
         AutoRTFM::Transact([&]
         {
             I = 42;
-            AssignIntPointer(&I, 24);
+            AssignIntPointer(&I, 24, &LineThatPerformsConflictingWrite);
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Assign, Transact(CallOpen(Assign)))")
@@ -547,19 +776,17 @@ TEST_CASE("Open.Collision")
             I = 42;
             AutoRTFM::Transact([&]
             {
-                AssignIntPointer(&I, 24);
+                AssignIntPointer(&I, 24, &LineThatPerformsConflictingWrite);
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
-    SECTION("Transact(Assign, OpenNoValidation(Assign))")
+    SECTION("Transact(Assign, OpenNoSanitize(Assign))")
     {
         AutoRTFM::Transact([&]
         {
             I = 42;
-            AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([&]
+            AutoRTFM::Open<AutoRTFM::EOpenFlags::NoSanitize>([&]
             {
                 I = 10;
             });
@@ -568,7 +795,7 @@ TEST_CASE("Open.Collision")
         REQUIRE(WarningContext.GetWarnings().empty());
     }
 
-    SECTION("Transact(Assign, AlwaysOpenNoValidation(Assign))")
+    SECTION("Transact(Assign, AlwaysOpenNoSanitize(Assign))")
     {
         struct S
         {
@@ -588,121 +815,99 @@ TEST_CASE("Open.Collision")
         REQUIRE(WarningContext.GetWarnings().empty());
     }
 
-    SECTION("Transact(Assign, Open(Assign, OpenNoValidation()))")
+    SECTION("Transact(Assign, Open(Assign, OpenNoSanitize()))")
     {
         AutoRTFM::Transact([&]
         {
             I = 42;
             AutoRTFM::Open([&]
             {
-                I = 10;
-                AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([&]{});
+                SafeToAssignTo = 10;
+
+                WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                SafeToAssignTo = 20;
+
+                AutoRTFM::Open<AutoRTFM::EOpenFlags::NoSanitize>([&]{});
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
-    
-    SECTION("Transact(Assign, Open(Assign, Close(OpenNoValidation())))")
+
+    SECTION("Transact(Assign, Open(Assign, Close(OpenNoSanitize())))")
     {
         AutoRTFM::Transact([&]
         {
             I = 42;
             AutoRTFM::Open([&]
             {
-                I = 10;
+                SafeToAssignTo = 10;
+
+                WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                SafeToAssignTo = 20;
+
                 std::ignore = AutoRTFM::Close([&]
                 {
-                    AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([&]{});
+                    AutoRTFM::Open<AutoRTFM::EOpenFlags::NoSanitize>([&]{});
                 });
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
-    SECTION("Transact(Open(RecordOpenWrite()), Open(Assign))")
+    SECTION("Multiple closed writes, single spanning open write")
     {
+        // Write to Array[0] and Array[2] transactionally (separate intervals),
+        // then do an open write spanning the whole array.
+        int Array[4] = {};
         AutoRTFM::Transact([&]
         {
+            Array[0] = 1;
+            Array[2] = 2;
             AutoRTFM::Open([&]
             {
-                AutoRTFM::RecordOpenWrite(&I);
-            });
-            AutoRTFM::Open([&]
-            {
-                I = 42;
+                SafeToAssignTo = 10;
+                WRITE_THAT_CAUSES_COLLISION(memset(Array, 0, sizeof(Array)));
+                SafeToAssignTo = 20;
             });
         });
 
-        REQUIRE(I == 42);
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
+        REQUIRE(WarningContext.HasWarningSubstring("conflicting transactional write(s)"));
     }
 
-    SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(RecordOpenWrite()), Open(Assign))")
+    SECTION("Partial overlap, open write starts before closed write")
     {
+        // Write to Array[1..2] transactionally, then do an open write to Array[0..1]
+        // which starts before the closed interval (the SOL-8992 scenario).
+        int Array[4] = {};
         AutoRTFM::Transact([&]
         {
+            Array[1] = 42;
             AutoRTFM::Open([&]
             {
-                AutoRTFM::RecordOpenWriteNoMemoryValidation(&I);
-            });
-            AutoRTFM::Open([&]
-            {
-                AutoRTFM::RecordOpenWrite(&I);
-            });
-            AutoRTFM::Open([&]
-            {
-                I = 42;
+                SafeToAssignTo = 10;
+                WRITE_THAT_CAUSES_COLLISION(memset(&Array[0], 0, 2 * sizeof(int))); // write to Array[0..1]
+                SafeToAssignTo = 20;
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
-    SECTION("Transact(Transact(Open(RecordOpenWriteNoMemoryValidation())), Open(RecordOpenWrite()), Open(Assign))")
+    if (LineThatPerformsConflictingWrite > 0)
     {
-        AutoRTFM::Transact([&]
+        REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
+#if UE_BUILD_DEBUG // Inlining can cause line numbers to differ.
+        std::string ExpectedFileAndLine = std::string(__FILE__ ":") + std::to_string(LineThatPerformsConflictingWrite);
+        // Trim away directory part of ExpectedFileAndLine, as the slash format
+        // may differ by OS delimiter / backtrace library.
+        if (size_t LastSlash = ExpectedFileAndLine.find_last_of("\\/"); LastSlash != std::string::npos)
         {
-            AutoRTFM::Transact([&]
-            {
-                AutoRTFM::Open([&]
-                {
-                    AutoRTFM::RecordOpenWriteNoMemoryValidation(&I);
-                });
-            });
-            AutoRTFM::Open([&]
-            {
-                AutoRTFM::RecordOpenWrite(&I);
-            });
-            AutoRTFM::Open([&]
-            {
-                I = 42;
-            });
-        });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
+            ExpectedFileAndLine = ExpectedFileAndLine.substr(LastSlash + 1);
+        }
+        REQUIRE(WarningContext.HasWarningSubstring(ExpectedFileAndLine));
+#endif // UE_BUILD_DEBUG
     }
-
-    SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(RecordOpenWrite()), Open(Assign)) <large>")
+    else
     {
-        FLargeStruct LargeStruct{};
-        AutoRTFM::Transact([&]
-        {
-            AutoRTFM::Open([&]
-            {
-                AutoRTFM::RecordOpenWriteNoMemoryValidation(&LargeStruct);
-            });
-            AutoRTFM::Open([&]
-            {
-                AutoRTFM::RecordOpenWrite(&LargeStruct);
-            });
-            AutoRTFM::Open([&]
-            {
-                LargeStruct.V[255] = 42;
-            });
-        });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
+        REQUIRE(WarningContext.GetWarnings().empty());
     }
 }
+#endif // AUTORTFM_SANITIZER

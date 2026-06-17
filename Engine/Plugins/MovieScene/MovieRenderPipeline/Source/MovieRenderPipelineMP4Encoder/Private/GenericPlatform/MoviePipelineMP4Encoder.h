@@ -19,11 +19,11 @@ public:
 	: Options(InOptions)
 	{}
 	
-	~FMoviePipelineMP4Encoder() {}
+	~FMoviePipelineMP4Encoder() = default;
 
 	bool Initialize()
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("MP4 Encoder is unsupported on this platform. Please remove it from your configuration."))
+		UE_LOGF(LogMovieRenderPipeline, Error, "MP4 Encoder is unsupported on this platform. Please remove it from your configuration.")
 		return false;
 	}
 	void Finalize() {}

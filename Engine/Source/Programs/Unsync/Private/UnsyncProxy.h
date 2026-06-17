@@ -109,6 +109,7 @@ struct FRemoteProtocolFeatures
 	bool bFileDownload	   = false;
 	bool bManifestDownload = false;
 	bool bBlockDownload	   = false;
+	bool bAnnouncements	   = false;
 };
 
 struct FTelemetryEventSyncComplete
@@ -227,7 +228,16 @@ struct FPooledHttpConnection
 	std::unique_ptr<FHttpConnection> Inner;
 };
 
+extern bool GNoServerAnnouncements;
+
 namespace ProxyQuery {
+
+struct FAnnouncement
+{
+	uint64		Id = 0;	 // 64-bit hash, parsed from hex string in JSON
+	std::string Level;	 // "info", "warning", "error"
+	std::string Message;
+};
 
 struct FHelloResponse
 {
@@ -246,14 +256,18 @@ struct FHelloResponse
 
 	std::optional<FHostAddressAndPort> PrimaryHost;
 
+	std::vector<FAnnouncement> Announcements;
+
 	// Derived data
 
 	bool bConnectionEncrypted = false;
 
 	bool SupportsAuthentication() const { return Features.bAuthentication && !AuthServerUri.empty() && !AuthClientId.empty(); }
 };
-TResult<FHelloResponse> Hello(const FRemoteDesc& RemoteDesc, const FAuthDesc* OptAuthDesc = nullptr);
-TResult<FHelloResponse> Hello(EProtocolFlavor Protocol, FHttpConnection& Connection, const FAuthDesc* OptAuthDesc = nullptr);
+TResult<FHelloResponse> Hello(const FRemoteDesc& RemoteDesc, const FAuthDesc* OptAuthDesc = nullptr, bool bDisplayAnnouncements = true);
+TResult<FHelloResponse> Hello(EProtocolFlavor Protocol, FHttpConnection& Connection, const FAuthDesc* OptAuthDesc = nullptr, bool bDisplayAnnouncements = true);
+
+void DisplayAnnouncements(const std::vector<FAnnouncement>& Announcements);
 
 struct FDirectoryListingEntry
 {

@@ -13,7 +13,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~ILocalizationServiceRevision() {}
+	virtual ~ILocalizationServiceRevision() = default;
 
 	/** Number of the revision */
 	virtual int32 GetRevisionNumber() const = 0;

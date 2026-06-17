@@ -4,11 +4,14 @@
 #pragma once
 
 #include "uLang/Semantics/Definition.h"
+#include "uLang/Semantics/Effects.h"
 #include "uLang/Semantics/SemanticScope.h"
 #include "uLang/Common/Text/Symbol.h"
 #include "uLang/Common/Misc/Optional.h"
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Containers/Map.h"
+
+#include <cstddef>
 
 #define UE_API VERSECOMPILER_API
 
@@ -33,6 +36,27 @@ struct SClassVarAccessorFunctions
         return Getters.Num() && Setters.Num();
     }
 };
+
+// The enumerator values must match `Verse::EPersistenceExternalAccess`.
+enum struct EPersistenceExternalAccess : std::uint8_t
+{
+    Internal = 0,
+    Read = 1 << 0,
+    Write = 1 << 1,
+    ReadWrite = Read | Write
+};
+
+inline bool IsExternallyWritable(EPersistenceExternalAccess Arg)
+{
+    return static_cast<std::uint8_t>(Arg) & static_cast<std::uint8_t>(EPersistenceExternalAccess::Write);
+}
+
+inline bool IsExternallyReadable(EPersistenceExternalAccess Arg)
+{
+    return static_cast<std::uint8_t>(Arg) & static_cast<std::uint8_t>(EPersistenceExternalAccess::Read);
+}
+
+UE_API EPersistenceExternalAccess GetPersistenceExternalAccess(const CAttributable&, const CSemanticProgram&);
 
 /**
  *  Joining structure, making data-members attributable.
@@ -78,6 +102,7 @@ public:
     void             SetType(const CTypeBase* Type) { _Type = Type; }
     const CTypeBase* GetType() const { return _Type; }
 
+    UE_API void GetScopePath(uLang::CUTF8StringBuilder& OutBuilder, uLang::UTF8Char SeparatorChar = '.', CScope::EPathMode Mode = CScope::EPathMode::Default) const;
     UE_API CUTF8String GetScopePath(uLang::UTF8Char SeparatorChar = '.', CScope::EPathMode Mode = CScope::EPathMode::Default) const;
 
     void SetOverriddenDefinition(const CDataDefinition& OverriddenDefinition) { CDefinition::SetOverriddenDefinition(OverriddenDefinition); }
@@ -118,9 +143,14 @@ public:
         _bIsVar = true;
     }
 
-    void SetIsLive(bool bIsLive)
+    void SetValueDomainEffects(SEffectSet ValueDomainEffects)
     {
-        _bIsLive = bIsLive;
+        _ValueDomainEffects = ValueDomainEffects;
+    }
+
+    void SetIsLiveValue(bool bIsLiveValue)
+    {
+        _bIsLiveValue = bIsLiveValue;
     }
 
     const TOptional<SAccessLevel>& SelfVarAccessLevel() const
@@ -134,9 +164,25 @@ public:
         return GetPrototypeDefinition()->_bIsVar;
     }
 
+    SEffectSet ValueDomainEffects() const
+    {
+        return _ValueDomainEffects;
+    }
+
     bool IsLive() const
     {
-        return GetPrototypeDefinition()->_bIsLive;
+        const CDataDefinition* PrototypeDefinition = GetPrototypeDefinition();
+        return PrototypeDefinition->_ValueDomainEffects.HasAny(EEffect::reads) || PrototypeDefinition->_bIsLiveValue;
+    }
+
+    bool IsLiveValueDomain() const
+    {
+        return GetPrototypeDefinition()->_ValueDomainEffects.HasAny(EEffect::reads);
+    }
+
+    bool IsLiveValue() const
+    {
+        return GetPrototypeDefinition()->_bIsLiveValue;
     }
 
     SAccessLevel DerivedVarAccessLevel() const
@@ -154,9 +200,13 @@ public:
 
     UE_API bool IsModuleScopedVar() const;
 
+    UE_API EPersistenceExternalAccess GetPersistenceExternalAccess() const;
+
     UE_API void MarkPersistenceCompatConstraint() const;
 
     UE_API virtual bool IsPersistenceCompatConstraint() const override;
+
+    virtual bool IsEntitlementCompatConstraint() const override { return false; }
 
     SClassVarAccessorFunctions _OptionalAccessors;
     UE_API bool CanHaveCustomAccessors() const;
@@ -164,15 +214,20 @@ public:
     UE_API bool HasPredictsAttribute() const;
     UE_API bool CanBeAccessedFromPredicts() const;
 
+    UE_API void InstantiateDefinition(CScope& InstPositiveScope, CScope& InstNegativeScope, const CNormalType& InstType, const TArray<STypeVariableSubstitution>& Substitutions) const override;
+    UE_API void CreateNegativeDefinition(CScope& NegativeScope) const override;
+
     // Used for default value of data definitions in interfaces.
     TSPtr<CExpressionBase> DefaultValue;
+    TSPtr<CExpressionBase> DefaultFunction;
 
 private:
     TOptional<SAccessLevel> _VarAccessLevel;
     const CTypeBase* _Type{nullptr};
     mutable bool _bPersistenceCompatConstraint{false};
     bool _bIsVar{false};
-    bool _bIsLive{false};
+    SEffectSet _ValueDomainEffects;
+    bool _bIsLiveValue{false};
     bool _bHasInitializer{false};
 };
 

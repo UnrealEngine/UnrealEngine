@@ -23,8 +23,8 @@
 #include "Misc/QualifiedFrameTime.h"
 #include "LevelSequence.h"
 #include "SequencerSettings.h"
-
 #include "Sequencer/MediaThumbnailSection.h"
+#include "Utils/MovieSceneMediaSectionHelpers.h"
 
 
 #define LOCTEXT_NAMESPACE "FMediaTrackEditor"
@@ -256,6 +256,8 @@ FKeyPropertyResult FMediaTrackEditor::AddAttachedMediaSource(FFrameNumber KeyTim
 			if (ensure(Track))
 			{
 				auto MediaTrack = Cast<UMovieSceneMediaTrack>(Track);
+				MediaTrack->Modify();
+
 				UMovieSceneSection* NewSection = MediaTrack->AddNewMediaSourceOnRow(*MediaSource, KeyTime, RowIndex);
 				MediaTrack->SetDisplayName(LOCTEXT("MediaTrackName", "Media"));
 				KeyPropertyResult.bTrackModified = true;
@@ -279,6 +281,7 @@ FKeyPropertyResult FMediaTrackEditor::AddMediaSource(FFrameNumber KeyTime, UMedi
 	FFindOrCreateRootTrackResult<UMovieSceneMediaTrack> TrackResult = FindOrCreateRootTrack<UMovieSceneMediaTrack>();
 	UMovieSceneTrack* Track = TrackResult.Track;
 	auto MediaTrack = Cast<UMovieSceneMediaTrack>(Track);
+	MediaTrack->Modify();
 
 	UMovieSceneSection* NewSection = MediaTrack->AddNewMediaSourceOnRow(*MediaSource, KeyTime, RowIndex);
 
@@ -318,6 +321,10 @@ void FMediaTrackEditor::AddNewSection(const FAssetData& AssetData, UMovieSceneMe
 			GetSequencer()->ThrobSectionSelection();
 
 			GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+
+			UE::MediaCompositingEditor::Private::FMovieSceneMediaSectionHelpers::ShowMediaTexturePrompt(
+				Cast<UMovieSceneMediaSection>(NewSection)
+			);
 		}
 	}
 }

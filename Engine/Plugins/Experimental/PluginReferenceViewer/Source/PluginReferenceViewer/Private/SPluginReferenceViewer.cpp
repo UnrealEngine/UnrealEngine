@@ -2,6 +2,7 @@
 
 #include "SPluginReferenceViewer.h"
 
+#include "AssetManagerEditorModule.h"
 #include "ContentBrowserModule.h"
 #include "EdGraphNode_PluginReference.h"
 #include "EdGraph_PluginReferenceViewer.h"
@@ -186,6 +187,20 @@ void SPluginReferenceViewer::OnOpenPluginProperties()
 	}
 }
 
+void SPluginReferenceViewer::OnOpenAssetDiskSizeViewer()
+{
+	if (UEdGraphNode* SelectedNode = GraphEditorPtr->GetSingleSelectedNode())
+	{
+		if (UEdGraphNode_PluginReference* PluginReferenceNode = Cast<UEdGraphNode_PluginReference>(SelectedNode))
+		{
+			if (TSharedPtr<const IPlugin> PluginReferenced = PluginReferenceNode->GetPlugin())
+			{
+				IAssetManagerEditorModule::Get().OpenAssetSizeTreeViewUI(PluginReferenced->GetName());
+			}
+		}
+	}
+}
+
 void SPluginReferenceViewer::OnShowPluginInContentBrowser()
 {
 	TSharedPtr<const IPlugin> Plugin;
@@ -266,7 +281,21 @@ void SPluginReferenceViewer::OnUpdateHistoryData(FPluginReferenceViewerHistoryDa
 
 bool SPluginReferenceViewer::HasAtLeastOneRealNodeSelected()
 {
-	return true;
+	// NOTE: Based on SReferenceViewer::HasAtLeastOneRealNodeSelected without need to check for collapsed node
+	if (GraphEditorPtr.IsValid())
+	{
+		TSet<UObject*> SelectedNodes = GraphEditorPtr->GetSelectedNodes();
+		for (UObject* Node : SelectedNodes)
+		{
+			UEdGraphNode_PluginReference* ReferenceNode = Cast<UEdGraphNode_PluginReference>(Node);
+			if (ReferenceNode)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 void SPluginReferenceViewer::OpenPluginProperties(const FString& PluginName)
@@ -556,6 +585,11 @@ void SPluginReferenceViewer::RegisterActions()
 	PluginReferenceViewerActions->MapAction(
 		FPluginReferenceViewerCommands::Get().OpenPluginProperties,
 		FExecuteAction::CreateSP(this, &SPluginReferenceViewer::OnOpenPluginProperties),
+		FCanExecuteAction::CreateSP(this, &SPluginReferenceViewer::HasAtLeastOneRealNodeSelected));
+
+	PluginReferenceViewerActions->MapAction(
+		FPluginReferenceViewerCommands::Get().OpenAssetDiskSizeViewer,
+		FExecuteAction::CreateSP(this, &SPluginReferenceViewer::OnOpenAssetDiskSizeViewer),
 		FCanExecuteAction::CreateSP(this, &SPluginReferenceViewer::HasAtLeastOneRealNodeSelected));
 	
 	PluginReferenceViewerActions->MapAction(

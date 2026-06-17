@@ -16,6 +16,7 @@ struct FNiagaraVariable;
 struct FNiagaraVariableInfo;
 struct FNiagaraTypeDefinition;
 enum class ENiagaraDataType : uint8;
+struct FNiagaraVariant;
 
 /** Action to add a node to the graph */
 USTRUCT()
@@ -142,12 +143,21 @@ class UEdGraphSchema_Niagara : public UEdGraphSchema
 	static NIAGARAEDITOR_API FNiagaraVariable PinToNiagaraVariable(const UEdGraphPin* Pin, bool bNeedsValue=false, ENiagaraStructConversion StructConversion = ENiagaraStructConversion::UserFacing);
 
 	/** 
-	  * Tries to get a default value string for a graph pin from a niagara variable.
+	  * Tries to get a default value string for a graph pin from a Niagara variable.
 	  * @param Variable The variable to get a default pin value for.
 	  * @param OutPinDefaultValue The pin default value string if this call was successful, otherwise empty.
 	  * @returns Whether or not we could get a default value form the supplied variable.
 	  */
 	NIAGARAEDITOR_API bool TryGetPinDefaultValueFromNiagaraVariable(const FNiagaraVariable& Variable, FString& OutPinDefaultValue) const;
+
+	/**
+	  * Tries to get a default value string for a graph pin from a Niagara variant.
+	  * @param Variable The variable.
+	  * @param Value The variant containing the data for the variable.
+	  * @param OutPinDefaultValue The pin default value string if this call was successful, otherwise empty.
+	  * @returns Whether or not we could get a default value form the supplied variable.
+	  */
+	NIAGARAEDITOR_API bool TryGetPinDefaultValueFromNiagaraVariant(const FNiagaraVariableBase& Variable, const FNiagaraVariant& Value, FString& OutPinDefaultValue) const;
 
 	static NIAGARAEDITOR_API void ConvertIllegalPinsInPlace(UEdGraphPin* Pin);
 	static NIAGARAEDITOR_API FNiagaraTypeDefinition PinToTypeDefinition(const UEdGraphPin* Pin, ENiagaraStructConversion StructConversion = ENiagaraStructConversion::UserFacing);

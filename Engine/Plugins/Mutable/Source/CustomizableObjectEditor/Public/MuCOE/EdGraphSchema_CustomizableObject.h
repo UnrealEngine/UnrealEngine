@@ -33,9 +33,11 @@ public:
 	static UE_API const FName PC_Modifier;
 	static UE_API const FName PC_Mesh;
 	static UE_API const FName PC_SkeletalMesh;
-	static UE_API const FName PC_PassthroughSkeletalMesh;
+	static UE_API const FName PC_SkeletalMesh_Passthrough;
+	static UE_API const FName PC_SkeletalMesh_Object;
 	static UE_API const FName PC_Texture;
-	static UE_API const FName PC_PassthroughTexture;
+	static UE_API const FName PC_Texture_Passthrough;
+	static UE_API const FName PC_Texture_Object;
 	static UE_API const FName PC_Projector;
 	static UE_API const FName PC_GroupProjector;
 	static UE_API const FName PC_Color;
@@ -48,6 +50,10 @@ public:
 	static UE_API const FName PC_PoseAsset;
 	static UE_API const FName PC_Transform;
 	static UE_API const FName PC_String;
+	static UE_API const FName PC_StaticMesh;
+
+	static UE_API const FName PSC_Material_Override;
+	static UE_API const FName PSC_Material_Overlay;
 
 	static UE_API const TArray<FName> SupportedMacroPinTypes;
 
@@ -74,9 +80,15 @@ public:
 	// Own interface
 	static UE_API FLinearColor GetPinTypeColor(const FName& PinType);
 	static UE_API FName GetPinCategoryName(const FName& PinCategory);
+	static UE_API FName GetPinCategoryName(const UScriptStruct* Type);
+	static UE_API FName GetPinSubCategoryName(const FName& PinSubCategory);
+	static UE_API FText GetPinFriendlyName(const FName& PinCategory);
 	static UE_API FText GetPinCategoryFriendlyName(const FName& PinCategory);
+	static UE_API FText GetPinSubCategoryFriendlyName(const FName& PinSubcategory);
 	static UE_API bool IsPassthrough(const FName& PinCategory);
-
+	static UE_API bool IsTypeNative(const UScriptStruct* Type);
+	static UE_API FText GetSubCategoryTooltipText(FName PinSubType);
+	
 private:
 	static TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter(const UEdGraph* Graph);
 };

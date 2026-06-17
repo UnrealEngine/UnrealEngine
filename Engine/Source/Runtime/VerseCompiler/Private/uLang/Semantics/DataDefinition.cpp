@@ -9,6 +9,20 @@
 
 namespace uLang
 {
+EPersistenceExternalAccess GetPersistenceExternalAccess(const CAttributable& Attributes, const CSemanticProgram& Program)
+{
+    EPersistenceExternalAccess Result = EPersistenceExternalAccess::Internal;
+    if (Attributes.HasAttributeClassHack(Program._expose_to_web_data_sync_service_reads, Program))
+    {
+        Result = static_cast<EPersistenceExternalAccess>(static_cast<std::uint8_t>(Result) | static_cast<std::uint8_t>(EPersistenceExternalAccess::Read));
+    }
+    if (Attributes.HasAttributeClassHack(Program._expose_to_web_data_sync_service_writes, Program))
+    {
+        Result = static_cast<EPersistenceExternalAccess>(static_cast<std::uint8_t>(Result) | static_cast<std::uint8_t>(EPersistenceExternalAccess::Write));
+    }
+    return Result;
+}
+
 void CDataDefinition::SetAstNode(CExprDefinition* AstNode)
 {
     CDefinition::SetAstNode(AstNode);
@@ -55,14 +69,26 @@ bool CDataDefinition::IsNativeRepresentation() const
     return false;
 }
 
+void CDataDefinition::GetScopePath(uLang::CUTF8StringBuilder& OutBuilder, uLang::UTF8Char SeparatorChar, EPathMode Mode) const
+{
+    _EnclosingScope.GetScopePath(OutBuilder, SeparatorChar, Mode);
+    if (OutBuilder.IsEmpty())
+    {
+        OutBuilder.AppendFormat("%s", AsNameCString());
+    }
+    else
+    {
+        // Note this seems wrong since it assumes the separator is '.' and correcting this causes weak_map tests to fail.
+        // TODO: consider adjusting persitence code to pass in a EPathMode allowing this code to stop assume `.` for the separator
+        OutBuilder.AppendFormat(".%s", AsNameCString());
+    }
+}
+
 CUTF8String CDataDefinition::GetScopePath(uLang::UTF8Char SeparatorChar, CScope::EPathMode Mode) const
 {
-    CUTF8String EnclosingScopePath = _EnclosingScope.GetScopePath(SeparatorChar, Mode);
-    if (EnclosingScopePath.IsEmpty())
-    {
-        return AsNameStringView();
-    }
-    return CUTF8String("%s.%s", *EnclosingScopePath, AsNameCString());
+    CUTF8StringBuilder Path;
+    GetScopePath(Path, SeparatorChar, Mode);
+    return Path.MoveToString();
 }
 
 bool CDataDefinition::IsVarWritableFrom(const CScope& Scope) const
@@ -82,6 +108,11 @@ bool CDataDefinition::IsModuleScopedVar() const
         return false;
     }
     return true;
+}
+
+EPersistenceExternalAccess CDataDefinition::GetPersistenceExternalAccess() const
+{
+    return uLang::GetPersistenceExternalAccess(GetPrototypeDefinition()->GetAttributes(), _EnclosingScope.GetProgram());
 }
 
 void CDataDefinition::MarkPersistenceCompatConstraint() const
@@ -111,11 +142,31 @@ bool CDataDefinition::CanHaveCustomAccessors() const
 
 bool CDataDefinition::HasPredictsAttribute() const
 {
-    return HasAttributeClass(_EnclosingScope.GetProgram()._predictsClass, _EnclosingScope.GetProgram());
+    return GetPrototypeDefinition()->HasAttributeClass(_EnclosingScope.GetProgram()._predictsClass, _EnclosingScope.GetProgram());
 }
 
 bool CDataDefinition::CanBeAccessedFromPredicts() const
 {
     return HasPredictsAttribute();
+}
+
+void CDataDefinition::InstantiateDefinition(CScope& InstPositiveScope, CScope& InstNegativeScope, const CNormalType& InstType, const TArray<STypeVariableSubstitution>& Substitutions) const
+{
+    TSRef<CDataDefinition> InstDataMember = InstPositiveScope.CreateDataDefinition(GetName());
+    InstDataMember->SetPrototypeDefinition(*GetPrototypeDefinition());
+    InstDataMember->SetInstantiatedOverriddenDefinition(InstType, *this);
+    const CTypeBase* NegativeDataMemberType = _NegativeType;
+    const CTypeBase* PositiveDataMemberType = GetType();
+    NegativeDataMemberType = SemanticTypeUtils::Substitute(*NegativeDataMemberType, ETypePolarity::Negative, Substitutions);
+    PositiveDataMemberType = SemanticTypeUtils::Substitute(*PositiveDataMemberType, ETypePolarity::Positive, Substitutions);
+    InstDataMember->_NegativeType = NegativeDataMemberType;
+    InstDataMember->SetType(PositiveDataMemberType);
+    InstDataMember->CreateNegativeDefinition(InstNegativeScope);
+}
+
+void CDataDefinition::CreateNegativeDefinition(CScope& NegativeScope) const
+{
+    TSRef<CDataDefinition> NegativeDataDefinition = NegativeScope.CreateDataDefinition(GetName());
+    NegativeDataDefinition->SetPrototypeDefinition(*GetPrototypeDefinition());
 }
 }    // namespace uLang

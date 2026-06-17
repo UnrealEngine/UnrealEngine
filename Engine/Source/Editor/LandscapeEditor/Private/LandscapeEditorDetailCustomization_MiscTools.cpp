@@ -176,7 +176,9 @@ void FLandscapeEditorDetailCustomization_MiscTools::CustomizeDetails(IDetailLayo
 				.IsChecked(this, &FLandscapeEditorDetailCustomization_MiscTools::GetbUseAutoRotateControlPoint)
 				.Content()
 				[
-					SNew(STextBlock).Text(LOCTEXT("Spline.bUseAutoRotateControlPoint.Selected", "Use Auto Rotate Point"))
+					SNew(STextBlock)
+					.Text(LOCTEXT("Spline.bUseAutoRotateControlPoint.Selected", "Use Auto Rotate Point"))
+					.ToolTipText(LOCTEXT("Spline.bUseAutoRotateControlPoint.Selected.Tooltip", "If enabled, the spline point auto-rotates to maintain a smooth spline after releasing the mouse button."))
 				]
 			]
 		];
@@ -191,7 +193,9 @@ void FLandscapeEditorDetailCustomization_MiscTools::CustomizeDetails(IDetailLayo
 				.IsChecked(this, &FLandscapeEditorDetailCustomization_MiscTools::GetbAlwaysRotateForward)
 				.Content()
 				[
-					SNew(STextBlock).Text(LOCTEXT("Spline.bAlwaysForward.Selected", "Auto-Rotate Always Forward"))
+					SNew(STextBlock)
+					.Text(LOCTEXT("Spline.bAlwaysForward.Selected", "Auto-Rotate Always Forward"))
+					.ToolTipText(LOCTEXT("Spline.bAlwaysForward.Selected.Tooltip", "If enabled, the spline point auto-rotates in a forward direction to maintain a consistent orientation after releasing the mouse button."))
 				]
 			]
 		];

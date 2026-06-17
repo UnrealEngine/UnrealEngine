@@ -24,16 +24,23 @@ public:
 #endif
 
 	virtual FName GetCategoryName() const override;
+	virtual void PostLoad() override;
 	void ToggleCategory(FName Category);
-	void SetMinVerbosity(ELogVerbosity::Type Value);
 
-	// Display Visual Logger shapes above this verbosity level
-	UPROPERTY(EditAnywhere, Config, Category = VisualLogger)
+	UE_DEPRECATED(5.8, "Use DisplayCategoryVerbosities via Get/SetCategoryVerbosity instead.")
+	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "Use DisplayCategoryVerbosities instead."))
 	uint8 DisplayVerbosity = ELogVerbosity::Display;
 
 	// Display Visual Logger shapes in these categories
 	UPROPERTY(EditAnywhere, Config, Category = VisualLogger)
 	TSet<FName> DisplayCategories;
+
+	// Per-category display verbosity. Categories without an entry default to ELogVerbosity::Display.
+	UPROPERTY(EditAnywhere, Config, Category = VisualLogger)
+	TMap<FName, uint8> DisplayCategoryVerbosities;
+
+	void SetCategoryVerbosity(FName Category, ELogVerbosity::Type Verbosity);
+	ELogVerbosity::Type GetCategoryVerbosity(FName Category) const;
 
 	static URewindDebuggerVLogSettings & Get();
 };

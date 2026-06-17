@@ -31,6 +31,23 @@ public:
 	virtual void SetRootActor(const EDisplayClusterRootActorType InRootActorType, const ADisplayClusterRootActor* InRootActor) = 0;
 
 	/**
+	 * Applies or releases an exclusive lock on all DCRAs currently referenced by this configuration.
+	 * DCRAs assigned later via SetRootActor() are also locked/unlocked automatically.
+	 * Counterpart: ADisplayClusterRootActor::IsRootActorExclusivelyLocked().
+	 *
+	 * @param bLocked  When true, locks all referenced DCRAs; when false, releases the lock.
+	 */
+	virtual void SetExclusiveLockOnRootActors(const bool bLocked) = 0;
+
+	/**
+	 * Returns true if this configuration currently holds an exclusive lock on InRootActor.
+	 * Counterpart: ADisplayClusterRootActor::RootActorExclusiveLockOwners.
+	 *
+	 * @param InRootActor  The DCRA to query.
+	 */
+	virtual bool IsRootActorLockedByThis(const ADisplayClusterRootActor* InRootActor) const = 0;
+
+	/**
 	* Assign new preview settings for rendering previews.
 	*
 	* @param InPreviewSettings - a new preview settings
@@ -41,24 +58,51 @@ public:
 	virtual const FDisplayClusterViewport_PreviewSettings& GetPreviewSettings() const = 0;
 
 	/**
+	 * Enables external overscan, bypassing nDisplay's own overscan settings.
+	 * When enabled, a symmetric overscan is applied from InOverscanOverride, or from
+	 * FMinimalViewInfo.GetOverscan() when InOverscanOverride is nullptr.
+	 *
+	 * @param bInEnable          - When true, nDisplay's own overscan is ignored and the external value is used.
+	 * @param InOverscanOverride - (opt) Per-side overscan fraction [0..1]. When nullptr, read from FMinimalViewInfo.GetOverscan().
+	 */
+	virtual void SetExternalOverscan(bool bInEnable, const float* InOverscanOverride = nullptr) = 0;
+
+	/**
+	 * Scales the render resolution of all viewports uniformly.
+	 *
+	 * @param InScale - Resolution scale factor [0..1]. 1.0 = full resolution, 0.5 = half resolution.
+	 */
+	virtual void SetRenderResolutionScale(const float InScale) = 0;
+
+	/**
 	* Update\Create\Delete local node viewports
 	* Updating the configuration to render a ClusterNode in the specified mode
 	*
-	* @param InRenderMode     - Render mode
-	* @param InWorld          - ptr to the world to be rendered
-	* @param InClusterNodeId  - cluster node for rendering
+	* @param InRenderMode          - Render mode
+	* @param InWorld               - ptr to the world to be rendered
+	* @param InClusterNodeId       - cluster node for rendering
+	* @param InFrameNumberOverride - (opt) If set, use this value instead of GFrameNumber.
 	*/
-	virtual bool UpdateConfigurationForClusterNode(EDisplayClusterRenderFrameMode InRenderMode, const UWorld* InWorld, const FString& InClusterNodeId) = 0;
+	virtual bool UpdateConfigurationForClusterNode(
+		EDisplayClusterRenderFrameMode InRenderMode,
+		const UWorld* InWorld,
+		const FString& InClusterNodeId,
+		const uint32* InFrameNumberOverride = nullptr) = 0;
 
 	/**
 	* Update\Create\Delete local node viewports
 	* Updating the configuration to render a list of viewports in a given mode
 	*
-	* @param InRenderMode    - Render mode
-	* @param InWorld         - ptr to the world to be rendered
-	* @param InViewportNames - Viewports names for next frame
+	* @param InRenderMode          - Render mode
+	* @param InWorld               - ptr to the world to be rendered
+	* @param InViewportNames       - Viewports names for next frame
+	* @param InFrameNumberOverride - (opt) If set, use this value instead of GFrameNumber.
 	*/
-	virtual bool UpdateConfigurationForViewportsList(EDisplayClusterRenderFrameMode InRenderMode, const UWorld* InWorld, const TArray<FString>& InViewportNames) = 0;
+	virtual bool UpdateConfigurationForViewportsList(
+		EDisplayClusterRenderFrameMode InRenderMode,
+		const UWorld* InWorld,
+		const TArray<FString>& InViewportNames,
+		const uint32* InFrameNumberOverride = nullptr) = 0;
 
 	/** Release the current configuration and free resources. */
 	virtual void ReleaseConfiguration() = 0;
@@ -125,6 +169,9 @@ public:
 	*/
 	virtual bool IsSceneOpened() const = 0;
 
+	/** Returns true if ICVFX rendering can be used. */
+	virtual bool IsICVFXEnabled() const = 0;
+
 	/**
 	* Returns true if media can be used.
 	*
@@ -135,6 +182,12 @@ public:
 
 	/** Returns true if preview rendering mode is used. */
 	virtual bool IsPreviewRendering() const = 0;
+
+	/** Returns true if this DCRA is using cluster rendering. */
+	virtual bool IsClusterRendering() const = 0;
+
+	/** Returns true if MoviePipeline is used for rendering. */
+	virtual bool IsMoviePipelineRendering() const = 0;
 
 	/** Returns true, if Techvis is used. */
 	virtual bool IsTechvisEnabled() const = 0;
@@ -152,7 +205,7 @@ public:
 	* Intended for scenarios where a system (e.g. Movie Render Queue) requires
 	* sole ownership of the DCRA without interference.
 	*/
-	virtual bool IsExclusiveLocked() const = 0;
+	virtual bool IsRootActorExclusivelyLocked() const = 0;
 
 	/**
 	 * Checks whether the current cluster node is rendering offscreen (headless).
@@ -176,4 +229,8 @@ public:
 
 	/** Return current value for WorldToMeters. */
 	virtual const float GetWorldToMeters() const = 0;
+
+	/** Return number of views per viewport. */
+	virtual int32 GetViewPerViewportAmount() const = 0;
+
 };

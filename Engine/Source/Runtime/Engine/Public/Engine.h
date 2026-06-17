@@ -285,7 +285,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Sound/ReverbEffect.h"
 #include "GameFramework/SaveGame.h"
 #include "Engine/SCS_Node.h"
-#include "Engine/Selection.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Animation/PreviewAssetAttachComponent.h"
 #include "Engine/SkeletalMeshSocket.h"
@@ -333,6 +332,10 @@ MONOLITHIC_HEADER_BOILERPLATE()
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "ParticleHelper.h"
+#endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#include "Engine/Selection.h"
 #endif
 
 // IWYU pragma: end_keep

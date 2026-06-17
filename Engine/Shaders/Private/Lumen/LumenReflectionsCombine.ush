@@ -33,3 +33,10 @@ bool NeedsLumenClearCoatRoughReflections(float InTopRoughness, bool bIsClearCoat
 	return bIsClearCoat;
 	#endif
 }
+
+// Computes the lerp factor to diffuse for rough specular, as an optimization to skip rough specular computations
+// 1 = fully diffuse and rough reflection computation can be skipped
+float RoughReflectionsDiffuseLerp(float InMaterialRoughness, bool bHasBackfaceDiffuse, float InFadeLength, float InMaxRoughnessToEvaluateRoughSpecular, float InMaxRoughnessToEvaluateRoughSpecularForFoliage)
+{
+	return saturate((InMaterialRoughness - (bHasBackfaceDiffuse ? InMaxRoughnessToEvaluateRoughSpecularForFoliage : InMaxRoughnessToEvaluateRoughSpecular) + InFadeLength) / InFadeLength);
+}

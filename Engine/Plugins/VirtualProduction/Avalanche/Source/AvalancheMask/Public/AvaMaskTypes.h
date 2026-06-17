@@ -4,11 +4,12 @@
 
 #include "GeometryMaskTypes.h"
 #include "Materials/MaterialParameters.h"
-
 #include "AvaMaskTypes.generated.h"
 
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UTexture;
+class UTextureRenderTarget2DArray;
 
 /** Describes a component/material slot pair. */
 USTRUCT()
@@ -40,21 +41,42 @@ struct FAvaMask2DMaterialParameters
 {
 	GENERATED_BODY()
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAvaMask2DMaterialParameters() = default;
+	FAvaMask2DMaterialParameters(const FAvaMask2DMaterialParameters&) = default;
+	FAvaMask2DMaterialParameters(FAvaMask2DMaterialParameters&&) = default;
+	FAvaMask2DMaterialParameters& operator=(const FAvaMask2DMaterialParameters&) = default;
+	FAvaMask2DMaterialParameters& operator=(FAvaMask2DMaterialParameters&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	AVALANCHEMASK_API bool HasSameParameters(const FAvaMask2DMaterialParameters& InOther) const;
+
 	/** Canvas/Channel name. */
 	UPROPERTY()
 	FName CanvasName;
 
 	/** Mask texture. */
+	UE_DEPRECATED(5.8, "Mask texture is deprecated. Use the mask texture collection member variable instead")
 	UPROPERTY()
-	TObjectPtr<UTexture> Texture = nullptr;
+	TObjectPtr<UTexture> Texture_DEPRECATED = nullptr;
+
+	/** Render target array to use for masking */
+	UPROPERTY()
+	TObjectPtr<UTextureRenderTarget2DArray> RenderTarget;
+
+	/** Indices to the mask textures array. Each component (R,G,B,A) represents an index */
+	UPROPERTY()
+	FLinearColor MaskIndices = FLinearColor(-1, -1, -1, -1);
 
 	/** Multiplies the mask texture to determine which channel to read from. */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	UPROPERTY()
-	EGeometryMaskColorChannel Channel = EGeometryMaskColorChannel::Red;
+	EGeometryMaskColorChannel Channel_DEPRECATED = EGeometryMaskColorChannel::Red;
 
 	/** Multiplies the mask texture to determine which channel to read from. */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	UPROPERTY()
-	FLinearColor ChannelAsVector = FLinearColor::Red;
+	FLinearColor ChannelAsVector_DEPRECATED = FLinearColor::Red;
 
 	/** Whether the mask result should be inverted when applied. This is stored in the material as a float to allow runtime modification. */
 	UPROPERTY()
@@ -80,8 +102,11 @@ struct FAvaMask2DMaterialParameters
 	UPROPERTY()
 	TEnumAsByte<EBlendMode> BlendMode = EBlendMode::BLEND_Opaque;
 
-	/** Set current values from the input material and named parameters, return true if successful. */
-	bool SetFromMaterial(const UMaterialInterface* InMaterial, const FMaterialParameterInfo& InTextureParameter, const FMaterialParameterInfo& InChannelParameter, const FMaterialParameterInfo& InInvertParameter, const FMaterialParameterInfo& InBaseOpacityParameter, const FMaterialParameterInfo& InPaddingParameter, const FMaterialParameterInfo& InFeatherParameter);
+	/** Applies the current values of this struct to the given material parameters. Returns true if successful. */
+	bool ApplyToMID(UMaterialInstanceDynamic* InMaterial) const;
+
+	/** Set current values of the given material and stores it in the member variables of this struct. Returns true if successful. */
+	bool StoreFromMaterial(const UMaterialInterface* InMaterial);
 };
 
 /** Encapsulates all parameters to apply to a given modifier subject. */

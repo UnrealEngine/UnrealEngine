@@ -5,6 +5,7 @@
 #include "../VulkanDevice.h"
 #include "../VulkanRayTracing.h"
 #include "../VulkanExtensions.h"
+#include "HAL/Platform.h"
 #include "Misc/CommandLine.h"
 
 // Disable warning about forward declared enumeration without a type, since the D3D specific enums are not used in this translation unit
@@ -25,10 +26,9 @@ static PFN_vkGetInstanceProcAddr GGetInstanceProcAddr = nullptr;
 #define DEFINE_VK_ENTRYPOINTS(Type,Func) VULKANRHI_API Type VulkanDynamicAPI::Func = NULL;
 ENUM_VK_ENTRYPOINTS_ALL(DEFINE_VK_ENTRYPOINTS)
 
-#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogRHI, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOGF(LogRHI, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 
-#pragma warning(push)
-#pragma warning(disable : 4191) // warning C4191: 'type cast': unsafe conversion
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 bool FVulkanWindowsPlatform::LoadVulkanLibrary()
 {
 	if (bAttemptedLoad)
@@ -39,9 +39,9 @@ bool FVulkanWindowsPlatform::LoadVulkanLibrary()
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
 	const FString VulkanSDK = FPlatformMisc::GetEnvironmentVariable(TEXT("VULKAN_SDK"));
-	UE_LOG(LogVulkanRHI, Warning, TEXT("Found VULKAN_SDK=%s"), *VulkanSDK);
+	UE_LOGF(LogVulkanRHI, Warning, "Found VULKAN_SDK=%ls", *VulkanSDK);
 	const bool bHasVulkanSDK = !VulkanSDK.IsEmpty();
-	UE_LOG(LogVulkanRHI, Display, TEXT("Registering provided Vulkan validation layers"));
+	UE_LOGF(LogVulkanRHI, Display, "Registering provided Vulkan validation layers");
 
 	// if vulkan SDK is installed, we'll append our built-in validation layers to VK_ADD_LAYER_PATH,
 	// otherwise we append to VK_LAYER_PATH (which is probably empty)
@@ -50,12 +50,7 @@ bool FVulkanWindowsPlatform::LoadVulkanLibrary()
 	FString VarToUse = (bHasVulkanSDK) ? TEXT("VK_ADD_LAYER_PATH") : TEXT("VK_LAYER_PATH");
 	FString PreviousEnvVar = FPlatformMisc::GetEnvironmentVariable(*VarToUse);
 	FString UELayerPath = FPaths::EngineDir();
-	UELayerPath.Append(TEXT("Binaries/ThirdParty/Vulkan/"));
-#if PLATFORM_64BITS
-		UELayerPath.Append(TEXT("Win64"));
-#else
-		UELayerPath.Append(TEXT("Win32"));
-#endif
+	UELayerPath.Append(TEXT("Binaries/ThirdParty/Vulkan/Win64"));
 	
 	if(!PreviousEnvVar.IsEmpty())
 	{
@@ -64,7 +59,7 @@ bool FVulkanWindowsPlatform::LoadVulkanLibrary()
 
 	PreviousEnvVar.Append(*UELayerPath);
 	FPlatformMisc::SetEnvironmentVar(*VarToUse, *PreviousEnvVar);
-	UE_LOG(LogVulkanRHI, Display, TEXT("Updated %s=%s"), *VarToUse, *PreviousEnvVar);
+	UE_LOGF(LogVulkanRHI, Display, "Updated %ls=%ls", *VarToUse, *PreviousEnvVar);
 #endif // VULKAN_HAS_DEBUGGING_ENABLED
 
 	// The vulkan dll must exist, otherwise the driver doesn't support Vulkan
@@ -114,7 +109,7 @@ bool FVulkanWindowsPlatform::LoadVulkanInstanceFunctions(VkInstance inInstance)
 	}
 
 	bool bFoundAllEntryPoints = true;
-#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogRHI, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOGF(LogRHI, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 
 	// Initialize all of the entry points we have to query manually
 #define GETINSTANCE_VK_ENTRYPOINTS(Type, Func) VulkanDynamicAPI::Func = (Type)VulkanDynamicAPI::vkGetInstanceProcAddr(inInstance, #Func);
@@ -138,7 +133,7 @@ bool FVulkanWindowsPlatform::LoadVulkanInstanceFunctions(VkInstance inInstance)
 	const bool bFoundRayTracingEntries = FVulkanRayTracingPlatform::CheckVulkanInstanceFunctions(inInstance);
 	if (!bFoundRayTracingEntries)
 	{
-		UE_LOG(LogVulkanRHI, Warning, TEXT("Vulkan RHI ray tracing is enabled, but failed to load instance functions."));
+		UE_LOGF(LogVulkanRHI, Warning, "Vulkan RHI ray tracing is enabled, but failed to load instance functions.");
 	}
 	
 	ENUM_VK_ENTRYPOINTS_PLATFORM_INSTANCE(GETINSTANCE_VK_ENTRYPOINTS);
@@ -149,7 +144,7 @@ bool FVulkanWindowsPlatform::LoadVulkanInstanceFunctions(VkInstance inInstance)
 
 	return true;
 }
-#pragma warning(pop) // restore 4191
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 void FVulkanWindowsPlatform::FreeVulkanLibrary()
 {
@@ -175,9 +170,8 @@ void FVulkanWindowsPlatform::GetDeviceExtensions(FVulkanDevice* Device, FVulkanD
 	OutExtensions.Add(MakeUnique<FVulkanDeviceExtension>(Device, VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME, VULKAN_SUPPORTS_FULLSCREEN_EXCLUSIVE, 
 														VULKAN_EXTENSION_NOT_PROMOTED, DEVICE_EXT_FLAG_SETTER(HasEXTFullscreenExclusive)));
 
-	// Manually activated extensions
-	OutExtensions.Add(MakeUnique<FVulkanDeviceExtension>(Device, VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED,
-														VULKAN_EXTENSION_NOT_PROMOTED, nullptr, FVulkanExtensionBase::ManuallyActivate));
+	OutExtensions.Add(MakeUnique<FVulkanDeviceExtension>(Device, VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VULKAN_EXTENSION_NOT_PROMOTED));
+	OutExtensions.Add(MakeUnique<FVulkanDeviceExtension>(Device, VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VULKAN_EXTENSION_NOT_PROMOTED));
 }
 
 void FVulkanWindowsPlatform::CreateSurface(FVulkanPlatformWindowContext& WindowContext, VkInstance Instance, VkSurfaceKHR* OutSurface)
@@ -189,7 +183,3 @@ void FVulkanWindowsPlatform::CreateSurface(FVulkanPlatformWindowContext& WindowC
 	VERIFYVULKANRESULT(VulkanDynamicAPI::vkCreateWin32SurfaceKHR(Instance, &SurfaceCreateInfo, VULKAN_CPU_ALLOCATOR, OutSurface));
 }
 
-bool FVulkanWindowsPlatform::SupportsDeviceLocalHostVisibleWithNoPenalty(EGpuVendorId VendorId)
-{
-	return (VendorId == EGpuVendorId::Amd);
-}

@@ -82,7 +82,8 @@ void FLiveLinkSubject::Update()
 	if (bPaused)
 	{
 		// No need to process if it's paused, just keep the same frame snapshot.
-		if (HasValidFrameSnapshot())
+		FWriteScopeLock WriteLock(FrameSnapshotRWLock);
+		if (FrameSnapshot.StaticData.IsValid() && FrameSnapshot.FrameData.IsValid())
 		{
 			FrameSnapshot.FrameData.GetBaseData()->WorldTime = FPlatformTime::Seconds();
 			// Only return if we have a valid snapshot. Otherwise we'll try to recreate it, since it may have been cleared.
@@ -154,85 +155,107 @@ void FLiveLinkSubject::Update()
 	}
 
 	// Build a snapshot for this role
-	bool bSnapshotIsValid = false;
-	if (FrameData.Num() > 0)
+	// Protect FrameSnapshot with write lock during snapshot construction
 	{
-		switch(GetMode())
+		FWriteScopeLock WriteLock(FrameSnapshotRWLock);
+
+		bool bSnapshotIsValid = false;
+		if (FrameData.Num() > 0)
 		{
-		case ELiveLinkSourceMode::Timecode:
-		{
-			if (FApp::GetCurrentFrameTime().IsSet())
+			switch(GetMode())
 			{
-				//If Timecode smooth latest is enabled, use the clock offset to adjust read time. 
-				//@note For now, snapshot created will have the source time. We are not overriding its time with the read time. If a use case arise for this, we'll adjust.
-				const FQualifiedFrameTime EngineTimecode = FApp::GetCurrentFrameTime().GetValue();
-				
-				FFrameTime ClockOffset;
-				if (CachedSettings.BufferSettings.bUseTimecodeSmoothLatest)
+			case ELiveLinkSourceMode::Timecode:
+			{
+				if (FApp::GetCurrentFrameTime().IsSet())
 				{
-					ClockOffset = EngineTimecode.Rate.AsFrameTime(CachedSettings.BufferSettings.TimecodeClockOffset);
+					//If Timecode smooth latest is enabled, use the clock offset to adjust read time.
+					//@note For now, snapshot created will have the source time. We are not overriding its time with the read time. If a use case arise for this, we'll adjust.
+					const FQualifiedFrameTime EngineTimecode = FApp::GetCurrentFrameTime().GetValue();
+
+					FFrameTime ClockOffset;
+					if (CachedSettings.BufferSettings.bUseTimecodeSmoothLatest)
+					{
+						ClockOffset = EngineTimecode.Rate.AsFrameTime(CachedSettings.BufferSettings.TimecodeClockOffset);
+					}
+
+					const FFrameTime FrameOffset = FQualifiedFrameTime(FFrameTime::FromDecimal(CachedSettings.BufferSettings.TimecodeFrameOffset), LastTimecodeFrameRate).ConvertTo(EngineTimecode.Rate);
+					const FFrameTime ReadTime = EngineTimecode.Time - (ClockOffset + FrameOffset);
+					const FQualifiedFrameTime LookupQFrameTime = FQualifiedFrameTime(ReadTime, EngineTimecode.Rate);
+					bSnapshotIsValid = GetFrameAtSceneTime(LookupQFrameTime, FrameSnapshot);
 				}
-
-				const FFrameTime FrameOffset = FQualifiedFrameTime(FFrameTime::FromDecimal(CachedSettings.BufferSettings.TimecodeFrameOffset), LastTimecodeFrameRate).ConvertTo(EngineTimecode.Rate);
-				const FFrameTime ReadTime = EngineTimecode.Time - (ClockOffset + FrameOffset);
-				const FQualifiedFrameTime LookupQFrameTime = FQualifiedFrameTime(ReadTime, EngineTimecode.Rate);
-				bSnapshotIsValid = GetFrameAtSceneTime(LookupQFrameTime, FrameSnapshot);
+				else
+				{
+					static const FName NAME_InvalidTime = "LiveLinkSubject_NoCurrentFrameTime";
+					FLiveLinkLog::WarningOnce(NAME_InvalidTime, SubjectKey, TEXT("Can't evaluate frame for subject '%s'. The engine doesn't have a timecode value set."), *SubjectKey.SubjectName.ToString());
+				}
 			}
-			else
-			{
-				static const FName NAME_InvalidTime = "LiveLinkSubject_NoCurrentFrameTime";
-				FLiveLinkLog::WarningOnce(NAME_InvalidTime, SubjectKey, TEXT("Can't evaluate frame for subject '%s'. The engine doesn't have a timecode value set."), *SubjectKey.SubjectName.ToString());
-			}
-		}
-		break;
-
-		case ELiveLinkSourceMode::EngineTime:
-		{
-			//Compute the evaluation time using all offsets (user offset + clock offset + smooth offset)
-			const double ReadTime = FApp::GetCurrentTime() - CachedSettings.BufferSettings.EngineTimeOffset - CachedSettings.BufferSettings.EngineTimeClockOffset - CachedSettings.BufferSettings.SmoothEngineTimeOffset;
-
-			UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' Read Time: %lf    User Offset: %.4lf    Clock Offset: %.4lf    Smooth Offset: %.4lf")
-				, *SubjectKey.SubjectName.ToString()
-				, ReadTime
-				, CachedSettings.BufferSettings.EngineTimeOffset
-				, CachedSettings.BufferSettings.EngineTimeClockOffset
-				, CachedSettings.BufferSettings.SmoothEngineTimeOffset);
-
-			bSnapshotIsValid = GetFrameAtWorldTime(ReadTime, FrameSnapshot);
 			break;
+
+			case ELiveLinkSourceMode::EngineTime:
+			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				FAppTime Time = FAppTime::Get_UnsafeNoCheck();
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+				//Compute the evaluation time using all offsets (user offset + clock offset + smooth offset)
+				const double ReadTime = Time.CurrentTime - CachedSettings.BufferSettings.EngineTimeOffset - CachedSettings.BufferSettings.EngineTimeClockOffset - CachedSettings.BufferSettings.SmoothEngineTimeOffset;
+
+				UE_LOGF(LogLiveLink, Verbose, "Subject '%ls' Read Time: %lf    User Offset: %.4lf    Clock Offset: %.4lf    Smooth Offset: %.4lf"
+					, *SubjectKey.SubjectName.ToString()
+					, ReadTime
+					, CachedSettings.BufferSettings.EngineTimeOffset
+					, CachedSettings.BufferSettings.EngineTimeClockOffset
+					, CachedSettings.BufferSettings.SmoothEngineTimeOffset);
+
+				bSnapshotIsValid = GetFrameAtWorldTime(ReadTime, FrameSnapshot);
+				break;
+			}
+
+			case ELiveLinkSourceMode::Latest:
+			default:
+				bSnapshotIsValid = GetLatestFrame(FrameSnapshot);
+			}
 		}
 
-		case ELiveLinkSourceMode::Latest:
-		default:
-			bSnapshotIsValid = GetLatestFrame(FrameSnapshot);
+		if (!bSnapshotIsValid)
+		{
+			// Invalidate the snapshot
+			FrameSnapshot.FrameData.Reset();
+		}
+		else
+		{
+			//Extra verbose logging about snapshot just created
+			const FTimecode FrameTC = FTimecode::FromFrameNumber(FrameSnapshot.FrameData.GetBaseData()->MetaData.SceneTime.Time.GetFrame(), FrameSnapshot.FrameData.GetBaseData()->MetaData.SceneTime.Rate);
+			UE_LOGF(LogLiveLink, Verbose, "Subject '%ls' created snapshot with frame ID %d - Timecode:[%ls.%0.3f] - SourceTime: %0.4f, Offset: %0.6f, CorrectedTime: %0.4f", *SubjectKey.SubjectName.ToString(), FrameSnapshot.FrameData.GetBaseData()->FrameId, *FrameTC.ToString(), FrameSnapshot.FrameData.GetBaseData()->MetaData.SceneTime.Time.GetSubFrame(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetSourceTime(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetOffset(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetOffsettedTime());
 		}
 	}
 
-	if (!bSnapshotIsValid)
-	{
-		// Invalidate the snapshot
-		FrameSnapshot.FrameData.Reset();
-	}
-	else
-	{
-		//Extra verbose logging about snapshot just created
-		const FTimecode FrameTC = FTimecode::FromFrameNumber(FrameSnapshot.FrameData.GetBaseData()->MetaData.SceneTime.Time.GetFrame(), FrameSnapshot.FrameData.GetBaseData()->MetaData.SceneTime.Rate);
-		UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' created snapshot with frame ID %d - Timecode:[%s.%0.3f] - SourceTime: %0.4f, Offset: %0.6f, CorrectedTime: %0.4f"), *SubjectKey.SubjectName.ToString(), FrameSnapshot.FrameData.GetBaseData()->FrameId, *FrameTC.ToString(), FrameSnapshot.FrameData.GetBaseData()->MetaData.SceneTime.Time.GetSubFrame(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetSourceTime(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetOffset(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetOffsettedTime());
-	}
+	UpdateCachedOldestDataTime();
+	UpdateCachedNewestDataTime();
+	UdpateCachedDataTimes();
 
 	UpdateState();
 }
 
 void FLiveLinkSubject::ClearFrames()
 {
+	FWriteScopeLock WriteLock(FrameSnapshotRWLock);
 	FrameSnapshot.StaticData.Reset();
 	FrameSnapshot.FrameData.Reset();
 	FrameData.Reset();
 	ReceivedOrderedFrames.Empty();
 }
 
+bool FLiveLinkSubject::EvaluateFrame(TSubclassOf<ULiveLinkRole> InDesiredRole, FLiveLinkSubjectFrameData& OutFrame)
+{
+	// Protect FrameSnapshot access with read lock to allow concurrent reads from multiple animation threads
+	FReadScopeLock ReadLock(FrameSnapshotRWLock);
+	return ILiveLinkSubject::EvaluateFrame(InDesiredRole, OutFrame);
+}
+
 bool FLiveLinkSubject::HasValidFrameSnapshot() const
 {
+	FReadScopeLock ReadLock(FrameSnapshotRWLock);
 	return FrameSnapshot.StaticData.IsValid() && FrameSnapshot.FrameData.IsValid();
 }
 
@@ -455,37 +478,47 @@ void FLiveLinkSubject::AddFrameData(FLiveLinkFrameDataStruct&& InFrameData)
 			PreProcessor->PreProcessFrame(GetStaticData(), InFrameData);
 		}
 
-		// Assign identifier to incoming frame and insert it where it belongs
-		const FLiveLinkFrameIdentifier ThisFrameIdentifier = NextIdentifier++;
-		ReceivedOrderedFrames.Enqueue(ThisFrameIdentifier);
-		InFrameData.GetBaseData()->FrameId = ThisFrameIdentifier;
-		
-		// Extra verbose logging about new frame being added
-		const FTimecode FrameTC = FTimecode::FromFrameNumber(InFrameData.GetBaseData()->MetaData.SceneTime.Time.GetFrame(), InFrameData.GetBaseData()->MetaData.SceneTime.Rate);
-		UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' adding frame ID %d at index %d - Timecode:[%s.%0.3f] - SourceTime: %0.4f, Offset: %0.6f, CorrectedTime: %0.4f"), *SubjectKey.SubjectName.ToString(), ThisFrameIdentifier, FrameIndex, *FrameTC.ToString(), InFrameData.GetBaseData()->MetaData.SceneTime.Time.GetSubFrame(), InFrameData.GetBaseData()->WorldTime.GetSourceTime(), InFrameData.GetBaseData()->WorldTime.GetOffset(), InFrameData.GetBaseData()->WorldTime.GetOffsettedTime());
-		
-		FrameData.Insert(MoveTemp(InFrameData), FrameIndex);
-
-		if (CachedSettings.BufferSettings.bGenerateSubFrame && CachedSettings.SourceMode == ELiveLinkSourceMode::Timecode)
+		// FrameId should be populated by LiveLinkClient framework before reaching here
+		if (FLiveLinkBaseFrameData* BaseData = InFrameData.GetBaseData())
 		{
-			AdjustSubFrame_SceneTime(FrameIndex);
+			if (BaseData->FrameId == INDEX_NONE)
+			{
+				UE_LOGF(LogLiveLink, 
+					Error, 
+					"FLiveLinkSubject::AddFrameData: Subject '%ls': FrameId was unexpectedly not set at this point in the pipeline, skipping it.", 
+					*SubjectKey.SubjectName.ToString()
+				);
+
+				IncreaseFrameDroppedStat();
+
+				FrameIndex = -1; // Prevents insertion into FrameData.
+			}
+			else
+			{
+				ReceivedOrderedFrames.Enqueue(BaseData->FrameId);
+			}
+		}
+
+		if (FrameIndex >= 0)
+		{
+			FrameData.Insert(MoveTemp(InFrameData), FrameIndex);
+
+			if (CachedSettings.BufferSettings.bGenerateSubFrame && CachedSettings.SourceMode == ELiveLinkSourceMode::Timecode)
+			{
+				AdjustSubFrame_SceneTime(FrameIndex);
+			}
 		}
 	}
-	else 
+	else
 	{
 		// For some reason, the frame can't be added and is just discarded. Logs will have more info about the why
 		IncreaseFrameDroppedStat();
 	}
 
-	LastPushTime = FApp::GetCurrentTime();
-}
-
-void FLiveLinkSubject::PreprocessFrame(FLiveLinkFrameDataStruct& InOutFrameData)
-{
-	for (ULiveLinkFramePreProcessor::FWorkerSharedPtr PreProcessor : FramePreProcessors)
-	{
-		PreProcessor->PreProcessFrame(InOutFrameData);
-	}
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAppTime Time = FAppTime::Get_UnsafeNoCheck();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	LastPushTime = Time.CurrentTime;
 }
 
 bool FLiveLinkSubject::IsPaused() const
@@ -857,7 +890,7 @@ bool FLiveLinkSubject::GetFrameAtWorldTime_Interpolated(const double InSeconds, 
 	FLiveLinkInterpolationInfo InterpolationInfo;
 	FrameInterpolationProcessor->Interpolate(InSeconds, StaticData, FrameData, OutFrame, InterpolationInfo);
 
-	UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' interpolating between frames %d and %d")
+	UE_LOGF(LogLiveLink, Verbose, "Subject '%ls' interpolating between frames %d and %d"
 		, *SubjectKey.SubjectName.ToString()
 		, InterpolationInfo.FrameIndexA
 		, InterpolationInfo.FrameIndexB);
@@ -1093,7 +1126,11 @@ void FLiveLinkSubject::UpdateState()
 {
 	const ELiveLinkSubjectState PreviousState = State;
 
-	const bool bHasValidFrame = (FApp::GetCurrentTime() - GetLastPushTime() < GetDefault<ULiveLinkSettings>()->GetTimeWithoutFrameToBeConsiderAsInvalid());
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAppTime Time = FAppTime::Get_UnsafeNoCheck();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	const bool bHasValidFrame = (Time.CurrentTime - GetLastPushTime() < GetDefault<ULiveLinkSettings>()->GetTimeWithoutFrameToBeConsiderAsInvalid());
 	State = (bHasValidFrame && HasValidFrameSnapshot()) ? ELiveLinkSubjectState::Connected : ELiveLinkSubjectState::Unresponsive;
 
 	if (State != PreviousState)
@@ -1217,10 +1254,14 @@ void FLiveLinkSubject::CacheSettings(ULiveLinkSourceSettings* SourceSetting, ULi
 
 						if (NewRemapper->IsRemapperCompatible(StaticData))
 						{
-							if (HasValidFrameSnapshot())
+							// Protect FrameSnapshot access during remapping
 							{
-								NewRemapper->RemapStaticData(FrameSnapshot.StaticData);
-								NewRemapper->RemapFrameData(FrameSnapshot.StaticData, FrameSnapshot.FrameData);
+								FWriteScopeLock WriteLock(FrameSnapshotRWLock);
+								if (FrameSnapshot.StaticData.IsValid() && FrameSnapshot.FrameData.IsValid())
+								{
+									NewRemapper->RemapStaticData(FrameSnapshot.StaticData);
+									NewRemapper->RemapFrameData(FrameSnapshot.StaticData, FrameSnapshot.FrameData);
+								}
 							}
 
 							// Important: Because we changed the static data, we have to update the frame data to match the new static data.
@@ -1235,7 +1276,7 @@ void FLiveLinkSubject::CacheSettings(ULiveLinkSourceSettings* SourceSetting, ULi
 						}
 						else
 						{
-							UE_LOG(LogLiveLink, Warning, TEXT("Remapper is not compatible with this static data."));
+							UE_LOGF(LogLiveLink, Warning, "Remapper is not compatible with this static data.");
 						}
 					}
 					else
@@ -1328,13 +1369,23 @@ ETimedDataInputState FLiveLinkSubject::GetState() const
 		case Unresponsive: return ETimedDataInputState::Unresponsive;
 		case Disconnected: return ETimedDataInputState::Disconnected;
 		default:
-			ensureMsgf(false, TEXT("Unhandled ELiveLinkSubjectState::%d"), State);
+			ensureMsgf(false, TEXT("Unhandled ELiveLinkSubjectState::%d"), EnumToUnderlyingType(State));
 			return ETimedDataInputState::Disconnected;
 	}
 }
 
 FTimedDataChannelSampleTime FLiveLinkSubject::GetOldestDataTime() const
 {
+	FScopeLock Lock(&CachedTimedDataMonitorInfoCS);
+	return CachedTimeDataMonitorInfo.OldestDataTime;
+}
+
+void FLiveLinkSubject::UpdateCachedOldestDataTime()
+{
+	FScopeLock Lock(&CachedTimedDataMonitorInfoCS);
+
+	CachedTimeDataMonitorInfo.OldestDataTime = FTimedDataChannelSampleTime();
+
 	if (FrameData.Num() > 0)
 	{
 		//For timed data, adjust frame timings to match with clock offset to have valid timing diagrams
@@ -1346,13 +1397,23 @@ FTimedDataChannelSampleTime FLiveLinkSubject::GetOldestDataTime() const
 
 		const double OffsettedOldestTime = FrameData[0].GetBaseData()->WorldTime.GetSourceTime() + CachedSettings.BufferSettings.EngineTimeClockOffset + CachedSettings.BufferSettings.SmoothEngineTimeOffset;
 		const FQualifiedFrameTime OldestSceneTime = FQualifiedFrameTime(FrameData[0].GetBaseData()->MetaData.SceneTime.Time + TimecodeClockOffsetTime, FrameData[0].GetBaseData()->MetaData.SceneTime.Rate);
-		return FTimedDataChannelSampleTime(OffsettedOldestTime, OldestSceneTime);
+
+		CachedTimeDataMonitorInfo.OldestDataTime = FTimedDataChannelSampleTime(OffsettedOldestTime, OldestSceneTime);
 	}
-	return FTimedDataChannelSampleTime();
 }
 
 FTimedDataChannelSampleTime FLiveLinkSubject::GetNewestDataTime() const
 {
+	FScopeLock Lock(&CachedTimedDataMonitorInfoCS);
+	return CachedTimeDataMonitorInfo.NewestDataTime;
+}
+
+void FLiveLinkSubject::UpdateCachedNewestDataTime()
+{
+	FScopeLock Lock(&CachedTimedDataMonitorInfoCS);
+
+	CachedTimeDataMonitorInfo.NewestDataTime = FTimedDataChannelSampleTime();
+
 	if (FrameData.Num() > 0)
 	{
 		//For timed data, adjust frame timings to match with clock offset to have valid timing diagrams
@@ -1364,14 +1425,22 @@ FTimedDataChannelSampleTime FLiveLinkSubject::GetNewestDataTime() const
 
 		const double OffsettedNewestTime = FrameData.Last().GetBaseData()->WorldTime.GetSourceTime() + CachedSettings.BufferSettings.EngineTimeClockOffset + CachedSettings.BufferSettings.SmoothEngineTimeOffset;
 		const FQualifiedFrameTime NewestSceneTime = FQualifiedFrameTime(FrameData.Last().GetBaseData()->MetaData.SceneTime.Time + TimecodeClockOffsetTime, FrameData.Last().GetBaseData()->MetaData.SceneTime.Rate);
-		return FTimedDataChannelSampleTime(OffsettedNewestTime, NewestSceneTime);
+		CachedTimeDataMonitorInfo.NewestDataTime = FTimedDataChannelSampleTime(OffsettedNewestTime, NewestSceneTime);
 	}
-	return FTimedDataChannelSampleTime();
 }
 
 TArray<FTimedDataChannelSampleTime> FLiveLinkSubject::GetDataTimes() const
 {
-	TArray<FTimedDataChannelSampleTime> Result;
+	FScopeLock Lock(&CachedTimedDataMonitorInfoCS);
+	return CachedTimeDataMonitorInfo.DataTimes;
+}
+
+void FLiveLinkSubject::UdpateCachedDataTimes()
+{
+	FScopeLock Lock(&CachedTimedDataMonitorInfoCS);
+
+	CachedTimeDataMonitorInfo.DataTimes.Reset();
+
 	if (FrameData.Num() > 0)
 	{
 		//For timed data, adjust frame timings to match with clock offset to have valid timing diagrams
@@ -1381,16 +1450,14 @@ TArray<FTimedDataChannelSampleTime> FLiveLinkSubject::GetDataTimes() const
 			TimecodeClockOffsetTime = FrameData[0].GetBaseData()->MetaData.SceneTime.Rate.AsFrameTime(CachedSettings.BufferSettings.TimecodeClockOffset);
 		}
 
-		Result.Reset(FrameData.Num());
+		CachedTimeDataMonitorInfo.DataTimes.Reserve(FrameData.Num());
 		for (const FLiveLinkFrameDataStruct& Data : FrameData)
 		{
 			const double OffsettedEngineTime = Data.GetBaseData()->WorldTime.GetSourceTime() + CachedSettings.BufferSettings.EngineTimeClockOffset + CachedSettings.BufferSettings.SmoothEngineTimeOffset;
 			const FQualifiedFrameTime AdjustedSceneTime = FQualifiedFrameTime(Data.GetBaseData()->MetaData.SceneTime.Time + TimecodeClockOffsetTime, Data.GetBaseData()->MetaData.SceneTime.Rate);
-			Result.Emplace(OffsettedEngineTime, AdjustedSceneTime);
+			CachedTimeDataMonitorInfo.DataTimes.Emplace(OffsettedEngineTime, AdjustedSceneTime);
 		}
 	}
-	
-	return Result;
 }
 
 int32 FLiveLinkSubject::GetNumberOfSamples() const

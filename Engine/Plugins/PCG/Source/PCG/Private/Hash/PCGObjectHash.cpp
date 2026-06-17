@@ -41,7 +41,7 @@ namespace PCGObjectHash
 		{
 			if (InArgs.Num() < 1)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("%s : Requires at least 1 argument. First argument should be the object path."), *GCalculatePCGObjectHashCommandName);
+				UE_LOGF(LogPCG, Warning, "%ls : Requires at least 1 argument. First argument should be the object path.", *GCalculatePCGObjectHashCommandName);
 				return;
 			}
 
@@ -53,7 +53,7 @@ namespace PCGObjectHash
 			UObject* ResolvedObject = SoftObjectPath.TryLoad();
 			if (!ResolvedObject)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("%s : Could not find object: '%s'"), *GCalculatePCGObjectHashCommandName, *SoftObjectPath.ToString());
+				UE_LOGF(LogPCG, Warning, "%ls : Could not find object: '%ls'", *GCalculatePCGObjectHashCommandName, *SoftObjectPath.ToString());
 				return;
 			}
 
@@ -63,7 +63,7 @@ namespace PCGObjectHash
 			}
 			else
 			{
-				UE_LOG(LogPCG, Warning, TEXT("%s : Unsupported object: '%s'"), *GCalculatePCGObjectHashCommandName, *SoftObjectPath.ToString());
+				UE_LOGF(LogPCG, Warning, "%ls : Unsupported object: '%ls'", *GCalculatePCGObjectHashCommandName, *SoftObjectPath.ToString());
 			}
 		}));
 
@@ -151,7 +151,7 @@ namespace PCGObjectHash
 			
 			if (!bShouldHashProperty && bVerbose && PCGObjectHash::CVarLogSkippedProperties.GetValueOnAnyThread())
 			{
-				UE_LOG(LogPCG, Log, TEXT("[PCGHash] %s  Property skipped: '%s' (Type: '%s' - Object : '%s')"), FCString::Tab(Level), *InProperty->GetName(), *CurrentObject->GetClass()->GetName(), *CurrentObject->GetPathName());
+				UE_LOGF(LogPCG, Log, "[PCGHash] %ls  Property skipped: '%ls' (Type: '%ls' - Object : '%ls')", FCString::Tab(Level), *InProperty->GetName(), *CurrentObject->GetClass()->GetName(), *CurrentObject->GetPathName());
 			}
 
 			return !bShouldHashProperty;
@@ -216,7 +216,7 @@ namespace PCGObjectHash
 
 						if (CVarLogSkippedObjects.GetValueOnAnyThread() && bVerbose)
 						{
-							UE_LOG(LogPCG, Log, TEXT("[PCGHash] %s  Object skipped: '%s' (Type: '%s')"), FCString::Tab(Level), *InObjectReference->GetPathName(), *InObjectReference->GetClass()->GetName());
+							UE_LOGF(LogPCG, Log, "[PCGHash] %ls  Object skipped: '%ls' (Type: '%ls')", FCString::Tab(Level), *InObjectReference->GetPathName(), *InObjectReference->GetClass()->GetName());
 						}
 					}
 				}
@@ -344,7 +344,7 @@ FPCGObjectHash::FHash FPCGObjectHash::GetHashInternal(bool bInVerbose, uint32 In
 	const double StartHashTime = bShouldLog ? FPlatformTime::Seconds() : 0.0;
 	if (bShouldLog)
 	{
-		UE_LOG(LogPCG, Log, TEXT("[PCGHash] %sBegin Hash: Object: '%s' (Type: '%s')"), FCString::Tab(InLevel), *Context->GetObject()->GetPathName(), *Context->GetObject()->GetClass()->GetName());
+		UE_LOGF(LogPCG, Log, "[PCGHash] %lsBegin Hash: Object: '%ls' (Type: '%ls')", FCString::Tab(InLevel), *Context->GetObject()->GetPathName(), *Context->GetObject()->GetClass()->GetName());
 	}
 
 	// Check that our local hash is set (it might have been invalidated or never computed)
@@ -387,7 +387,7 @@ FPCGObjectHash::FHash FPCGObjectHash::GetHashInternal(bool bInVerbose, uint32 In
 	if (bShouldLog)
 	{
 		const double HashTime = FPlatformTime::Seconds() - StartHashTime;
-		UE_LOG(LogPCG, Log, TEXT("[PCGHash] %sEnd Hash: Object: '%s' -> Hash: '%s' took '%s' seconds"), FCString::Tab(InLevel), *Context->GetObject()->GetPathName(), *LexToString(FinalHash.Hash), *FText::AsNumber(HashTime).ToString());
+		UE_LOGF(LogPCG, Log, "[PCGHash] %lsEnd Hash: Object: '%ls' -> Hash: '%ls' took '%ls' seconds", FCString::Tab(InLevel), *Context->GetObject()->GetPathName(), *LexToString(FinalHash.Hash), *FText::AsNumber(HashTime).ToString());
 	}
 
 	return FinalHash;

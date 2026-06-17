@@ -11,6 +11,13 @@
 
 class UMaterialGraphNode_Comment;
 
+
+template <>
+struct TWidgetTypeTraits<class SGraphNodeMaterialComment>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SGraphNodeMaterialComment : public SGraphNodeComment
 {
 public:

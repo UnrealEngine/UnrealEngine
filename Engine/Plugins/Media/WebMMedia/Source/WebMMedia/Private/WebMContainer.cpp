@@ -36,21 +36,21 @@ bool FWebMContainer::Open(const FString& FilePath)
 	MkvReader.Reset(new FMkvFileReader());
 	if (!MkvReader->Open(*FilePath))
 	{
-		UE_LOG(LogWebMMedia, Error, TEXT("Failed opening video file: %s"), *FilePath);
+		UE_LOGF(LogWebMMedia, Error, "Failed opening video file: %ls", *FilePath);
 		return false;
 	}
 
 	int64 FilePosition = 0;
 	if (mkvparser::EBMLHeader().Parse(MkvReader.Get(), FilePosition) != 0)
 	{
-		UE_LOG(LogWebMMedia, Error, TEXT("Failed parsing MKV header"));
+		UE_LOGF(LogWebMMedia, Error, "Failed parsing MKV header");
 		return false;
 	}
 
 	mkvparser::Segment* Segment;
 	if (mkvparser::Segment::CreateInstance(MkvReader.Get(), FilePosition, Segment) != 0)
 	{
-		UE_LOG(LogWebMMedia, Error, TEXT("Failed parsing MKV"));
+		UE_LOGF(LogWebMMedia, Error, "Failed parsing MKV");
 		return false;
 	}
 
@@ -58,7 +58,7 @@ bool FWebMContainer::Open(const FString& FilePath)
 
 	if (MkvFile->CurrentSegment->Load() < 0)
 	{
-		UE_LOG(LogWebMMedia, Error, TEXT("Failed loading MKV header"));
+		UE_LOGF(LogWebMMedia, Error, "Failed loading MKV header");
 		return false;
 	}
 
@@ -69,7 +69,7 @@ bool FWebMContainer::Open(const FString& FilePath)
 
 	if (NumOfTracks == 0)
 	{
-		UE_LOG(LogWebMMedia, Warning, TEXT("File doesn't have any tracks"));
+		UE_LOGF(LogWebMMedia, Warning, "File doesn't have any tracks");
 		return false;
 	}
 
@@ -89,11 +89,11 @@ bool FWebMContainer::Open(const FString& FilePath)
 				{
 					SelectedVideoTrack = MkvFile->VideoTracks.Num() - 1;
 				}
-				
+
 			}
 			else
 			{
-				UE_LOG(LogWebMMedia, Warning, TEXT("File contains unsupported video track %d: %s"), i, UTF8_TO_TCHAR(Track->GetCodecId()));
+				UE_LOGF(LogWebMMedia, Warning, "File contains unsupported video track %d: %ls", i, UTF8_TO_TCHAR(Track->GetCodecId()));
 				continue;
 			}
 		}
@@ -111,20 +111,20 @@ bool FWebMContainer::Open(const FString& FilePath)
 			}
 			else
 			{
-				UE_LOG(LogWebMMedia, Warning, TEXT("File contains unsupported audio track %d: %s"), i, UTF8_TO_TCHAR(Track->GetCodecId()));
+				UE_LOGF(LogWebMMedia, Warning, "File contains unsupported audio track %d: %ls", i, UTF8_TO_TCHAR(Track->GetCodecId()));
 				continue;
 			}
 		}
 		else
 		{
-			UE_LOG(LogWebMMedia, Warning, TEXT("File contains unsupported track %d: %s"), i, UTF8_TO_TCHAR(Track->GetCodecId()));
+			UE_LOGF(LogWebMMedia, Warning, "File contains unsupported track %d: %ls", i, UTF8_TO_TCHAR(Track->GetCodecId()));
 			continue;
 		}
 	}
 
 	if (MkvFile->VideoTracks.Num() == 0 || MkvFile->AudioTracks.Num() == 0)
 	{
-		UE_LOG(LogWebMMedia, Warning, TEXT("File doesn't have video or audio. Right now only files with both are supported"));
+		UE_LOGF(LogWebMMedia, Warning, "File doesn't have video or audio. Right now only files with both are supported");
 		return false;
 	}
 
@@ -133,7 +133,7 @@ bool FWebMContainer::Open(const FString& FilePath)
 	return true;
 }
 
-void FWebMContainer::ReadFrames(FTimespan ReadBufferLength, TArray<TSharedPtr<FWebMFrame>>& AudioFrames, TArray<TSharedPtr<FWebMFrame>>& VideoFrames)
+void FWebMContainer::ReadFrames(FTimespan ReadBufferLength, TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>>& AudioFrames, TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>>& VideoFrames)
 {
 	if (bNoMoreToRead)
 	{
@@ -157,7 +157,7 @@ void FWebMContainer::ReadFrames(FTimespan ReadBufferLength, TArray<TSharedPtr<FW
 		{
 			const mkvparser::Block::Frame& MkvFrame = MkvFile->CurrentBlockEntry->GetBlock()->GetFrame(i);
 
-			TSharedPtr<FWebMFrame> Frame = MakeShared<FWebMFrame>();
+			TSharedPtr<FWebMFrame, ESPMode::ThreadSafe> Frame = MakeShared<FWebMFrame>();
 			Frame->Time = CurrentTime;
 			Frame->Duration = FMkvFileReader::GetVideoFrameDuration(*MkvFile->VideoTracks[SelectedVideoTrack]);
 			Frame->Data.SetNumUninitialized(MkvFrame.len);
@@ -230,7 +230,7 @@ void FWebMContainer::SeekToNextValidBlock()
 		{
 			if (MkvFile->CurrentCluster->GetFirst(MkvFile->CurrentBlockEntry) != 0)
 			{
-				UE_LOG(LogWebMMedia, Warning, TEXT("Something went wrong while seeking"));
+				UE_LOGF(LogWebMMedia, Warning, "Something went wrong while seeking");
 				bNoMoreToRead = true;
 				return;
 			}
@@ -239,7 +239,7 @@ void FWebMContainer::SeekToNextValidBlock()
 		{
 			if (MkvFile->CurrentCluster->GetNext(MkvFile->CurrentBlockEntry, MkvFile->CurrentBlockEntry) != 0)
 			{
-				UE_LOG(LogWebMMedia, Warning, TEXT("Something went wrong while seeking"));
+				UE_LOGF(LogWebMMedia, Warning, "Something went wrong while seeking");
 				bNoMoreToRead = true;
 				return;
 			}

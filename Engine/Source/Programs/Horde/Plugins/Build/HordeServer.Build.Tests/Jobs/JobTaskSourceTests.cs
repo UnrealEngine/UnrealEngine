@@ -8,6 +8,7 @@ using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using HordeCommon.Rpc.Messages;
+using HordeCommon.Rpc.Tasks;
 using HordeServer.Agents;
 using HordeServer.Agents.Pools;
 using HordeServer.Jobs;
@@ -143,12 +144,12 @@ namespace HordeServer.Tests.Jobs
 
 			IJobStepBatch batch = job.Batches[0];
 
-			Assert.AreEqual(batch.Steps.Count, 4);
-			Assert.AreEqual(batch.Steps[0].State, JobStepState.Ready);
-			Assert.AreEqual(batch.Steps[1].State, JobStepState.Skipped);
-			Assert.AreEqual(batch.Steps[1].Error, JobStepError.Paused);
-			Assert.AreEqual(batch.Steps[2].State, JobStepState.Skipped);
-			Assert.AreEqual(batch.Steps[3].State, JobStepState.Waiting);
+			Assert.AreEqual(4, batch.Steps.Count);
+			Assert.AreEqual(JobStepState.Ready, batch.Steps[0].State);
+			Assert.AreEqual(JobStepState.Skipped, batch.Steps[1].State);
+			Assert.AreEqual(JobStepError.Paused, batch.Steps[1].Error);
+			Assert.AreEqual(JobStepState.Skipped, batch.Steps[2].State);
+			Assert.AreEqual(JobStepState.Waiting, batch.Steps[3].State);
 
 		}
 
@@ -175,6 +176,76 @@ namespace HordeServer.Tests.Jobs
 			};
 
 			return fixture;
+		}
+
+		[TestMethod]
+		[DataRow(0, true, DisplayName = "Conform is requested when assigning JobTask and agent has low disk free space")]
+		[DataRow(1000, false, DisplayName = "Conform is not requested when assigning JobTask and agent has enough disk free space")]
+		public async Task AgentAssignLeaseWithConformCheckAsync(long diskFreeSpaceInMb, bool expectingConform)
+		{
+			// TODO Make workspace conform size an input parameter rather than be hardcoded in Fixture.PopulateAsync
+
+			Fixture fixture = await CreateFixtureAsync();
+			IPool pool = await CreatePoolAsync(new PoolConfig { Name = Fixture.PoolName, EnableAutoscaling = false, MinAgents = 0, NumReserveAgents = 0 });
+
+			IAgent agent = fixture.Agent1;
+			agent = Deref(await agent.TryUpdateAsync(new UpdateAgentOptions { Enabled = true, ExplicitPools = [pool.Id] }));
+
+			await UpdateConfigAsync(config =>
+			{
+				config.Plugins.GetBuildConfig().EnableJobTaskConformCheck = true;
+			});
+
+			List<string> properties = [$"{KnownPropertyNames.WorkingDiskFreeSpace}={diskFreeSpaceInMb * 1024 * 1024}"];
+			agent = Deref(await AgentService.CreateSessionAsync(agent, new RpcAgentCapabilities(properties), null));
+
+			await JobTaskSource.TickAsync(CancellationToken.None);
+
+			Task<CreateLeaseOptions?> lease = Deref(await JobTaskSource.AssignLeaseAsync(agent, CancellationToken.None));
+			CreateLeaseOptions? leaseResult = await lease.WaitAsync(CancellationToken.None);
+
+			agent = Deref(await AgentService.GetAgentAsync(agent.Id));
+
+			if (expectingConform)
+			{
+				Assert.IsTrue(agent.RequestFullConform);
+				Assert.IsNull(leaseResult);
+			}
+			else
+			{
+				Assert.IsFalse(agent.RequestFullConform);
+				Assert.IsNotNull(leaseResult);
+			}
+		}
+
+		[TestMethod]
+		[DataRow(true, DisplayName = "A Full Conform lease is assigned")]
+		[DataRow(false, DisplayName = "A Non-Full Conform lease assigned")]
+		public async Task AgentAssignConformLeaseAsync(bool fullConform)
+		{
+			Fixture fixture = await CreateFixtureAsync();
+			IAgent agent = fixture.Agent1;
+
+			UpdateAgentOptions options = fullConform
+				? new() { RequestFullConform = true }
+				: new() { RequestConform = true };
+
+			agent = Deref(await agent.TryUpdateAsync(options));
+
+			Task<CreateLeaseOptions?> lease = Deref(await ConformTaskSource.AssignLeaseAsync(agent, CancellationToken.None));
+			CreateLeaseOptions leaseResult = Deref(await lease.WaitAsync(CancellationToken.None));
+
+			ConformTask? conformTask = leaseResult.Payload as ConformTask;
+			Assert.IsNotNull(conformTask);
+
+			if (fullConform)
+			{
+				Assert.IsTrue(conformTask.RemoveUntrackedFiles);
+			}
+			else
+			{
+				Assert.IsFalse(conformTask.RemoveUntrackedFiles);
+			}
 		}
 	}
 }

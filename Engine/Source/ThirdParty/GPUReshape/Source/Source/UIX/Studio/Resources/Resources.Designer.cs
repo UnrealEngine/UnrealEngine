@@ -188,7 +188,7 @@ namespace Studio.Resources {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Enables coverage reporting, affects performance, catches more issues but limits streaming per shader location.
+        ///   Looks up a localized string similar to Enables coverage reporting, affects performance, reports each issue exactly once before moving on to the next.
         /// </summary>
         public static string Launch_Coverage {
             get {
@@ -247,6 +247,15 @@ namespace Studio.Resources {
         public static string Launch_TexelAddressing {
             get {
                 return ResourceManager.GetString("Launch_TexelAddressing", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Launch and wait for the debugger.
+        /// </summary>
+        public static string Launch_WaitForDebugger {
+            get {
+                return ResourceManager.GetString("Launch_WaitForDebugger", resourceCulture);
             }
         }
         
@@ -571,6 +580,24 @@ namespace Studio.Resources {
         public static string Workspace_Configuration_Custom_Name {
             get {
                 return ResourceManager.GetString("Workspace_Configuration_Custom_Name", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Setup a workspace without instrumentation.
+        /// </summary>
+        public static string Workspace_Configuration_None_Description {
+            get {
+                return ResourceManager.GetString("Workspace_Configuration_None_Description", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to None.
+        /// </summary>
+        public static string Workspace_Configuration_None_Name {
+            get {
+                return ResourceManager.GetString("Workspace_Configuration_None_Name", resourceCulture);
             }
         }
         

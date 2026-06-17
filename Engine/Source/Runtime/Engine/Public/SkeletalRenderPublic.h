@@ -18,12 +18,14 @@
 #include "RenderMath.h"
 #include "Async/Mutex.h"
 #include "Matrix3x4.h"
+#include "GPUSkinVertexFactory.h"
 
 class FPrimitiveDrawInterface;
 class FVertexFactory;
 class UMorphTarget;
 struct FSkelMeshRenderSection;
 struct FCachedGeometry;
+struct FSkinningHeader;
 struct FRWBuffer;
 class FGPUSkinCacheEntry;
 class FMeshDeformerGeometry;
@@ -35,6 +37,18 @@ namespace Nanite
 {
 	struct FMaterialAudit;
 }
+
+struct FSkinWeightVertexBufferInfo
+{
+	FShaderResourceViewRHIRef InputWeightStreamSRV;
+	FShaderResourceViewRHIRef InputWeightLookupStreamSRV;
+	uint32 InputWeightIndexSize = 0;
+	uint32 InputWeightStride = 0;
+	uint32 MaxBoneInfluences = 0;
+	GPUSkinBoneInfluenceType BoneInfluenceType = DefaultBoneInfluence;
+	uint8 bUse16BitBoneIndex  : 1 = 0;
+	uint8 bUse16BitBoneWeight : 1 = 0;
+};
 
 namespace UE::SkeletalRender::Settings
 {
@@ -66,6 +80,30 @@ enum class EPreviousBoneTransformUpdateMode
 
 	DuplicateCurrentToPrevious,
 };
+
+enum class EBoneTransformAllocationMode : uint8
+{
+	// Transforms are allocated and sourced from the scene extension buffer.
+	Scene,
+
+	// Transforms are allocated and sourced from individual section vertex buffers in the vertex factory.
+	VertexFactory
+};
+
+// Returns the globally configured bone transform allocation mode.
+EBoneTransformAllocationMode GetBoneTransformAllocationMode();
+
+enum class EBoneTransformStorageMode : uint8
+{
+	// Transforms are stored directly without modification on the GPU. This may require a section bone map buffer indirection on the GPU.
+	Direct,
+
+	// Transforms are stored with a built-in bone map indirection for the specific LOD.
+	BoneMap
+};
+
+// If true, the skinning scene extension supports GPU skin skeletal mesh objects.
+ENGINE_API extern bool IsGPUSkinSceneExtensionEnabled();
 
 struct FSkinBatchVertexFactoryUserData
 {
@@ -189,7 +227,37 @@ public:
 		return nullptr;
 	}
 
-	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling);
+	struct FBoneTransforms
+	{
+		TConstArrayView<FMatrix44f> CurrentTransforms;
+		TConstArrayView<FMatrix44f> PreviousTransforms;
+		uint32 CurrentRevisionNumber = 0;
+		uint32 PreviousRevisionNumber = 0;
+		EPreviousBoneTransformUpdateMode UpdateMode = EPreviousBoneTransformUpdateMode::None;
+	};
+
+	virtual FBoneTransforms GetBoneTransforms() const
+	{
+		return FBoneTransforms{};
+	}
+
+	struct FBoneBufferSRV
+	{
+		FRHIShaderResourceView* SRV = nullptr;
+		uint32 Offset = 0;
+	};
+
+	/** Returns the bone buffer SRV for the given LOD / Section and frame. The offset points to the start of the section. */
+	virtual FBoneBufferSRV GetSectionBoneBuffer(int32 InLODIndex, int32 InSectionIndex, bool bPreviousFrame) const
+	{
+		return FBoneBufferSRV{};
+	}
+
+	/** Called when creating a new scene extension proxy object. */
+	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const { return nullptr; }
+
+	/** Called when the scene extension updates the skinning header for the current mesh. */
+	virtual void UpdateSceneExtensionHeader(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const {}
 
 	/**
 	 * If we are caching geometry deformation through skin-cache/mesh-deformers or other, then this returns the currently cached geoemtry.
@@ -248,6 +316,12 @@ public:
 	/** @return if per-bone motion blur is enabled for this object. This includes is the system overwrites the skeletal mesh setting. */
 	bool ShouldUsePerBoneMotionBlur() const { return bUsePerBoneMotionBlur; }
 	
+	/** Returns the mode for storing transforms on the GPU. */
+	EBoneTransformStorageMode GetBoneTransformStorageMode() const
+	{
+		return BoneTransformStorageMode;
+	}
+
 	/** Returns the size of memory allocated by render data */
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) = 0;
 
@@ -352,6 +426,9 @@ public:
 	 */
 	int32 MinDesiredLODLevel;
 
+	/** The minimum allowed LOD level for this mesh. */
+	const int32 MinLODLevel;
+
 	/** 
 	 *	High (best) DistanceFactor that was desired for rendering this SkeletalMesh last frame. Represents how big this mesh was in screen space  
 	 *	This should only ever be WRITTEN by the RENDER thread (in FSkeletalMeshProxy::PreRenderView) and READ by the GAME thread (in USkeletalMeshComponent::UpdateSkelPose).
@@ -416,10 +493,37 @@ public:
 	static FColorVertexBuffer* GetColorVertexBuffer(FSkeletalMeshLODRenderData& LODData, const FSkelMeshComponentLODInfo* CompLODInfo);
 
 	/** Get the weight buffer for specific LOD index. Only needed for GPU skin cache */
+	UE_DEPRECATED(5.8, "Use GetSkinWeightVertexBuffer_RenderThread instead")
 	virtual const FSkinWeightVertexBuffer* GetSkinWeightVertexBuffer(int32 LODIndex) const { return nullptr; }
+
+	/** Get the weight buffer for specific LOD index. Only needed for GPU skin cache */
+	virtual FSkinWeightVertexBufferInfo GetSkinWeightVertexBuffer_RenderThread(int32 LODIndex) const
+	{
+		return FSkinWeightVertexBufferInfo();
+	}
 
 	/** Get the offset in the dynamic mesh bounds buffer for the current LOD. Only needed for GPU skin cache. */
 	virtual int32 GetDynamicBoundsStartOffset(int32 LODIndex) const { return -1; }
+
+	/** Private data for the skinning scene extension. */
+	mutable class FSkinningSceneExtensionPrivateData
+	{
+	private:
+		friend class FSkinningSceneExtension;
+		int32 CachedPrimitiveIndex = INDEX_NONE;
+
+	} SkinningSceneExtensionPrivateData;
+
+	TConstArrayView<FBoneReference> GetCachedBonesToRemove(const USkinnedAsset* SkinnedAsset, int32 InLODIndex)
+	{
+		if (SkinnedAsset != BonesToRemoveCache.SkinnedAsset || InLODIndex != BonesToRemoveCache.LODIndex)
+		{
+			BonesToRemoveCache.SkinnedAsset = SkinnedAsset;
+			BonesToRemoveCache.LODIndex = InLODIndex;
+			BonesToRemoveCache.BonesToRemove = SkinnedAsset->GetLODInfo(InLODIndex)->BonesToRemove;
+		}
+		return BonesToRemoveCache.BonesToRemove;
+	}
 
 protected:
 	/** The skeletal mesh resource with which to render. */
@@ -442,6 +546,8 @@ protected:
 	/** If true, the skeletal mesh will take the static relevance path using cached mesh draw commands. */
 	bool bSupportsStaticRelevance = false;
 
+	EBoneTransformStorageMode BoneTransformStorageMode = EBoneTransformStorageMode::Direct;
+
 	/** Used for dynamic stats */
 	TStatId StatId;
 
@@ -456,4 +562,12 @@ protected:
 #if RHI_ENABLE_RESOURCE_INFO
 	FName AssetPathName;
 #endif
+
+	/** Cache for bones removed at a given LOD level, used by the forward kinematic fixup. GameThread only. */
+	struct
+	{
+		const USkinnedAsset* SkinnedAsset = nullptr;
+		int32 LODIndex = -1;
+		TConstArrayView<FBoneReference> BonesToRemove;
+	} BonesToRemoveCache;
 };

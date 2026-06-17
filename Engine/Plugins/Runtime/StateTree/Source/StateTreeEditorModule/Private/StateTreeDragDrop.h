@@ -4,6 +4,8 @@
 
 #include "DragAndDrop/DecoratedDragDropOp.h"
 
+struct FStateTreeEditorNode;
+class UStateTreeState;
 class FStateTreeViewModel;
 
 class FStateTreeSelectedDragDrop : public FDecoratedDragDropOp
@@ -19,6 +21,18 @@ public:
 
 		return Operation;
 	}
+	
+	static TSharedRef<FStateTreeSelectedDragDrop> New(TSharedPtr<FStateTreeViewModel> InViewModel, FGuid NodeID, TWeakObjectPtr<UStateTreeState> OriginState, bool bIsControlKeyDown)
+	{
+		TSharedRef<FStateTreeSelectedDragDrop> Operation = MakeShared<FStateTreeSelectedDragDrop>();
+		Operation->ViewModel = InViewModel;
+		Operation->OriginState = OriginState;
+		Operation->NodeID = NodeID;
+		Operation->bIsControlKeyDown = bIsControlKeyDown;
+		Operation->Construct();
+
+		return Operation;
+	}
 
 	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
 
@@ -26,7 +40,15 @@ public:
 	{
 		bCanDrop = bState;
 	}
+	
+	bool IsDraggingNode() const
+	{
+		return ViewModel.IsValid() && OriginState.IsValid() && NodeID.IsValid();
+	}
 
 	TSharedPtr<FStateTreeViewModel> ViewModel;
+	TWeakObjectPtr<UStateTreeState> OriginState;
+	FGuid NodeID;
+	bool bIsControlKeyDown = false;
 	bool bCanDrop = false;
 };

@@ -7,6 +7,17 @@
  * COMMON FUNCTIONS *
  ********************/
 
+// Hash preservation for authentication flow
+function preserveHashForAuth() {
+	if (window.location.hash) {
+		try {
+			sessionStorage.setItem('robomerge_auth_hash', window.location.hash);
+		} catch (e) {
+			console.warn('Failed to preserve hash in sessionStorage:', e);
+		}
+	}
+}
+
 // Global user information map
 let robomergeUser
 let helpPageURL = '/help'
@@ -48,30 +59,6 @@ function createErrorMessage(xhr, error) {
 		return `HTTP ${xhr.status}: ${error}`;
 }
 
-function promptFor(map) {
-	var result = {};
-	var success = true;
-	$.each(Object.keys(map), function(_, key) {
-		if (success) {
-			var p = map[key];
-			var dflt = "";
-			if (typeof(p) === "object") {
-				dflt = p.default || "";
-				p = p.prompt || key;
-			}
-
-			var data = prompt(p, dflt);
-			if (data === null) {
-				success = false;
-			}
-			else {
-				result[key] = data;
-			}
-		}
-	});
-	return success ? result : null;
-}
-
 // Add way to prompt the user on leave/reload before the perform an action
 function addOnBeforeUnload(message) {
 	$( window ).on("beforeunload", function() {
@@ -101,6 +88,122 @@ function makeSwarmFileLink(depotPath, swarmURL, alias) {
 	else {
 		return `${alias ? alias : depotPath}`
 	}
+}
+
+function makeClMenuButton(cl, swarmURL, options = {}) {
+	// Handle non-numeric CLs - display as bold text without menu
+	if (typeof(cl) !== "number") {
+		return `<span style="font-weight:bolder">${cl}</span>`
+	}
+
+	// Extract options
+	const alias = options.alias || cl
+	const botname = options.botname || ''
+	const nodename = options.nodename || ''
+	const edgename = options.edgename || ''
+	const allowSetLastCL = options.allowSetLastCL || false
+	const allowSetGateCL = options.allowSetGateCL || false
+	const customClass = options.customClass || ''
+	const prefix = options.prefix || ''
+	const tooltip = options.tooltip || ''
+	const jobLink = options.jobLink || ''
+	const fileHistoryLink = options.fileHistoryLink || ''
+
+	// If no swarmURL, return plain text (no menu functionality)
+	if (!swarmURL) {
+		return `<span>${alias}</span>`
+	}
+
+	// Build data attributes for button
+	let dataAttrs = `data-cl="${cl}" data-swarm-url="${swarmURL}" data-botname="${botname}" data-nodename="${nodename}" data-edgename="${edgename}"`
+
+	if (jobLink) {
+		dataAttrs += ` data-job-link="${jobLink}"`
+	}
+
+	// Store operation function and args if provided (for Set Last CL or Set Gate CL functionality)
+	// Note: These will be retrieved from data attributes in event handlers
+	if ((allowSetLastCL || allowSetGateCL) && options.operationFunction && options.operationArgs) {
+		// Store a reference ID that can be used to retrieve the function from a global map
+		const opId = `cl-op-${cl}-${Date.now()}`
+		if (!window.clMenuOperations) {
+			window.clMenuOperations = {}
+		}
+		window.clMenuOperations[opId] = {
+			operationFunction: options.operationFunction,
+			operationArgs: options.operationArgs
+		}
+		dataAttrs += ` data-operation-id="${opId}"`
+	}
+
+	// Build menu items
+	let menuItems = ''
+
+	// If there's a job link, add it as the first option
+	if (jobLink) {
+		menuItems += `<a class="dropdown-item" href="${jobLink}" target="_blank">
+			<i class="fas fa-external-link-alt"></i> Open CIS Job
+		</a>`
+		menuItems += `<div class="dropdown-divider"></div>`
+	}
+
+	// Copy CL to Clipboard
+	menuItems += `<a class="dropdown-item" href="#" data-action="copy-cl">
+		<i class="fas fa-copy"></i> Copy CL to Clipboard
+	</a>`
+
+	// Open CL in Swarm
+	menuItems += `<a class="dropdown-item" href="${swarmURL}/changes/${cl}" target="_blank">
+		<i class="fas fa-external-link-alt"></i> Open CL in Swarm
+	</a>`
+
+	// Track Changes
+	menuItems += `<a class="dropdown-item" href="#" data-action="track-changes">
+		<i class="fas fa-search"></i> Track Changes
+	</a>`
+
+	// If there's a file history link (for gate CLs from file paths), add it
+	if (fileHistoryLink) {
+		menuItems += `<a class="dropdown-item" href="${fileHistoryLink}" target="_blank">
+			<i class="fas fa-history"></i> View Gate File History
+		</a>`
+	}
+
+	// Conditional: Set Last CL option
+	if (allowSetLastCL) {
+		menuItems += `<div class="dropdown-divider"></div>`
+		menuItems += `<a class="dropdown-item" href="#" data-action="set-last-cl">
+			<i class="fas fa-pencil-alt"></i> Set Last CL...
+		</a>`
+	}
+
+	// Conditional: Set Gate CL option
+	if (allowSetGateCL) {
+		menuItems += `<div class="dropdown-divider"></div>`
+		menuItems += `<a class="dropdown-item" href="#" data-action="set-gate-cl">
+			<i class="fas fa-pencil-alt"></i> Set Gate CL...
+		</a>`
+	}
+
+	// Build complete HTML structure
+	const buttonClasses = customClass ? `btn btn-sm btn-secondary-alt ${customClass}` : 'btn btn-sm btn-secondary-alt'
+	const wrapperClasses = customClass === 'last-good-cl' ? 'btn-group cl-menu-button gate-cl' : 'btn-group cl-menu-button'
+	const tooltipAttr = tooltip ? `title="${tooltip}"` : ''
+
+	return `<div class="${wrapperClasses}">
+		<button class="${buttonClasses}"
+				type="button"
+				data-toggle="dropdown"
+				aria-haspopup="true"
+				aria-expanded="false"
+				${tooltipAttr}
+				${dataAttrs}>
+			${prefix}${alias}
+		</button>
+		<div class="dropdown-menu">
+			${menuItems}
+		</div>
+	</div>`
 }
 
 function debug(message) {
@@ -345,47 +448,6 @@ function handleUserPermissions(user) {
 	}
 }
 
-// Adds a message along with bootstrap alert styles
-// https://www.w3schools.com/bootstrap/bootstrap_ref_js_alert.asp
-function displayMessage(message, alertStyle, closable = true) {
-	// Focus user attention
-	window.scrollTo(0, 0);
-
-	let messageDiv = $(`<div class="alert ${alertStyle} fade in show" role="alert">`)
-
-	// Add closable button
-	if (closable) {
-		messageDiv.addClass("alert-dismissible")
-
-		// Display 'X' button
-		let button = $('<button type="button" class="close" data-dismiss="alert" aria-label="Close">')
-		button.html('&times;')
-		messageDiv.append(button)
-
-		// Fade out after 10 seconds
-		setTimeout(function() {
-			messageDiv.slideUp().alert('close')
-		}, 10000)
-	}
-
-	messageDiv.append(message)
-
-	$('#status_message').append(messageDiv)
-}
-// Helper functions wrapping displayMessage()
-function displaySuccessfulMessage(message, closable = true) {
-	displayMessage(`<strong>Success!</strong> ${message}`, "alert-success", closable)
-}
-function displayInfoMessage(message, closable = true) {
-	displayMessage(`${message}`, "alert-info", closable)
-}
-function displayWarningMessage(message, closable = true) {
-	displayMessage(`<strong>Warning:</strong> ${message}`, "alert-warning", closable)
-}
-function displayErrorMessage(message, closable = true) {
-	displayMessage(`<strong>Error:</strong> ${message}`, "alert-danger", closable)
-}
-
 // This function takes string arrays of key names (requiredKeys, optionalKeys) and attempts to get them from the query parameters.
 // If successful, returns an object of { key: value, ... }
 // If failure, displays an error message and returns null
@@ -532,24 +594,29 @@ function generateRobomergeFooter() {
 
 	let trackChangeButton = $('<button id="trackChangeButton">')
 	trackChangeButton.addClass("btn btn-sm btn-outline-dark")
-	trackChangeButton.click(function() { 
-		let data = promptFor({
+	trackChangeButton.click(function() {
+		promptForAsync({
 			cl: `Enter the CL to track:`
-		})
-		if (data) {
-			// Ensure they entered a CL
-			if (!isNaN(parseInt(data.cl))) {
-				window.open(`/trackchange/${data.cl}`, '_blank') 
-			}
-			else {
-				const splitCL = data.cl.split(" ")
-				if (splitCL.length != 2 || isNaN(splitCL[1])) {
-					displayErrorMessage("Please provide a valid changelist number to track.")
-					return
+		}).then(data => {
+			if (data) {
+				// Ensure they entered a CL
+				if (!isNaN(parseInt(data.cl))) {
+					window.open(`/trackchange/${data.cl}`, '_blank')
 				}
-				window.open(`/trackchange/${splitCL[0]}/${splitCL[1]}`)
+				else {
+					const splitCL = data.cl.split(" ")
+					if (splitCL.length != 2 || isNaN(splitCL[1])) {
+						displayErrorMessage("Please provide a valid changelist number to track.")
+						return
+					}
+					window.open(`/trackchange/${splitCL[0]}/${splitCL[1]}`)
+				}
 			}
-		}
+		}).catch(err => {
+			if (err) {
+				console.error('Error in track change prompt:', err);
+			}
+		});
 	})
 	trackChangeButton.text("Track Change")
 	trackChangeButton.hide()
@@ -1078,6 +1145,21 @@ function createPauseDivs(data, conflict) {
 		)
 	}
 
+	// Display deferral info if applicable
+	if (data.deferred_cl) {
+		const cl = data.deferred_cl
+		divs.push($('<div class="info-block deferred">')
+			.append(
+				$('<p>').html(
+					`<h6>Deferred on CL ${makeClMenuButton(cl, data.swarmURL)}</h6>` +
+					`This bot is waiting for CL ${cl} to be evaluated by another bot ` +
+					`before proceeding.<br>If this persists, check whether CL ${cl} ` +
+					`has a syntax error.`
+				)
+			)
+		)
+	}
+
 	// Display blockage data if applicable
 	if (data.is_blocked) {
 		const changelist = conflict && conflict.cl ? conflict.cl :
@@ -1094,7 +1176,7 @@ function createPauseDivs(data, conflict) {
 
 		divs.push($('<div class="info-block conflict">')
 			.append(
-				$('<p>').html('<h6>Blocked on change ' + makeClLink(changelist, data.swarmURL) + `</h6> ${info}`)
+				$('<p>').html('<h6>Blocked on change ' + makeClMenuButton(changelist, data.swarmURL) + `</h6> ${info}`)
 			)
 		)
 	}
@@ -1146,7 +1228,7 @@ function postRenderNameCell_Node(nameCell, nodeData, includeCollapseControls, co
 		
 		const name = getDisplayName(nodeData)
 		collapseLink = $('<a role="button" data-toggle="collapse" title="Show/Hide Edges">').appendTo(nameHeader)
-		collapseLink.attr('data-target', '#' + getNodeEdgesRowId(nodeData.bot, name))
+		collapseLink.attr('data-target', '#' + getNodeEdgesRowId(nodeData.bot, nodeData.def.name))
 
 		let icon = $('<i class="fas fa-lg">').appendTo(collapseLink)
 		
@@ -1164,7 +1246,7 @@ function postRenderNameCell_Node(nameCell, nodeData, includeCollapseControls, co
 	}
 
 	// Append Pause Info
-	if (!nodeData.is_available) {
+	if (!nodeData.is_available || nodeData.deferred_cl) {
 		nameCell.append(createPauseDivs(nodeData, conflict))
 	}
 
@@ -1223,11 +1305,13 @@ function preRenderStatusCell_Edge(nodeData, edgeData) {
 	else if (!edgeData.is_paused) {
 		// If we're not paused, but the node is paused or blocked, display a message informing users
 		// that we'll not be receiving any work.
-		if (nodeData.is_paused || nodeData.is_blocked || nodeData.retry_cl) {
+		if (nodeData.is_paused || nodeData.is_blocked || nodeData.retry_cl || nodeData.deferred_cl) {
+			const nodeLabel = nodeData.is_paused ? 'PAUSED' : (nodeData.deferred_cl && !nodeData.is_blocked) ? 'DEFERRED' : 'BLOCKED'
+			const nodeColor = (nodeData.deferred_cl && !nodeData.is_blocked && !nodeData.is_paused) ? 'LIGHTBLUE' : 'ORANGE'
 			$('<div>')
-				.text('NODE ' + (nodeData.is_paused ? 'PAUSED' : 'BLOCKED'))
+				.text('NODE ' + nodeLabel)
 				.addClass('important-status')
-				.css('color', 'ORANGE')
+				.css('color', nodeColor)
 				.prependTo(statusCell)
 		}
 		else if (edgeData.gateClosedMessage) {
@@ -1298,7 +1382,11 @@ function renderStatusCell_Common(statusCell, data) {
 
 	let text = null, color = 'GREEN'
 	// If the node is currently processing (active) display as such
-	if (data.retry_cl) {
+	if (data.deferred_cl) {
+		text = 'DEFERRED'
+		color = 'LIGHTBLUE'
+	}
+	else if (data.retry_cl) {
 		text = 'RETRYING'
 		color = 'ORANGE'
 	}
@@ -1469,7 +1557,11 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 			const stompRequest = '/op/stomp?' + queryParams + location.hash
 			const stompOption = createActionOption('Stomp Changes using ' + conflict.cl + toTargetText, function() {
 				window.location.href = stompRequest;
-			}, `Use ${conflict.cl} to stomp binary changes in ${conflict.target}`);
+			}, conflict.disableStompReason ? conflict.disableStompReason : `Use ${conflict.cl} to stomp binary changes in ${conflict.target}`);
+			if (conflict.disableStompReason) {
+				stompOption.addClass("disabled")
+				stompOption.off('click')
+			}
 
 			// Unlock files
 			const unlockFilesRequest = '/op/unlock?' + queryParams
@@ -1531,27 +1623,32 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 	if (!data.is_paused) {
 		// Pause Option
 		const pauseOption = createActionOption(`Pause ${dataDisplayName}`, function() {
-			let pauseReasonPrompt = promptFor({
-				msg: `Why are you pausing ${dataDisplayName}?`}
-			);
-			if (pauseReasonPrompt) {
-				pauseReason = pauseReasonPrompt.msg.toString().trim()
-				// Request a reason.
-				if (pauseReason === "") {
-					displayErrorMessage(`Please provide reason for pausing ${dataFullName}. Cancelling pause request.`)
-					return
-				}
-
-				operationFunction(...operationArgs, "/pause?" + toQuery(pauseReasonPrompt), function(success) {
-					if (success) {
-						displaySuccessfulMessage(`Paused ${dataDisplayName}: "${pauseReasonPrompt.msg}"`)
-					} else {
-						displayErrorMessage(`Error pausing ${dataDisplayName}, please check logs.`)
-						$('#helpButton').trigger('click')
+			promptForAsync({
+				msg: `Why are you pausing ${dataDisplayName}?`
+			}).then(pauseReasonPrompt => {
+				if (pauseReasonPrompt) {
+					pauseReason = pauseReasonPrompt.msg.toString().trim()
+					// Request a reason.
+					if (pauseReason === "") {
+						displayErrorMessage(`Please provide reason for pausing ${dataFullName}. Cancelling pause request.`)
+						return
 					}
-					updateBranchList(botname)
-				})
-			}
+
+					operationFunction(...operationArgs, "/pause?" + toQuery(pauseReasonPrompt), function(success) {
+						if (success) {
+							displaySuccessfulMessage(`Paused ${dataDisplayName}: "${pauseReasonPrompt.msg}"`)
+						} else {
+							displayErrorMessage(`Error pausing ${dataDisplayName}, please check logs.`)
+							$('#helpButton').trigger('click')
+						}
+						updateBranchList(botname)
+					})
+				}
+			}).catch(err => {
+				if (err) {
+					console.error('Error in pause prompt:', err);
+				}
+			});
 		},  `Pause Robomerge monitoring of ${dataDisplayName}`)	
 		dropdownEntries.push(pauseOption)
 	}
@@ -1559,10 +1656,7 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 	if (optEdgeName || window.allowNodeReconsiders) {
 		// Add Reconsider action
 		const reconsiderOption = createActionOption(`Reconsider...`, function() {
-			let data = promptFor({
-				cl: `Enter the CL to reconsider (should be a CL from ${dataDisplayName}):`
-			});
-			if (data) {
+			showReconsiderDialog(`Enter the CL to reconsider (should be a CL from ${dataDisplayName}):`, '').then(data => {
 				// Ensure they entered a CL
 				if (isNaN(parseInt(data.cl))) {
 					displayErrorMessage("Please provide a valid changelist number to reconsider.")
@@ -1578,7 +1672,12 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 					}
 					updateBranchList(botname)
 				});
-			}
+			}).catch(err => {
+				// User cancelled or error occurred
+				if (err) {
+					console.error('Error in reconsider prompt:', err);
+				}
+			});
 		}, `Manually submit a CL to Robomerge to process (should be a CL from ${dataDisplayName})`)
 		dropdownEntries.push(reconsiderOption)
 	}
@@ -1703,40 +1802,17 @@ function renderActionsCell_Edge(actionCell, nodeData, edgeData, conflict=null) {
 function renderLastChangeCell_Common(botname, nodename, lastCl, swarmURL, operationFunction, operationArgs, catchupText=null, edgename=null) {
 	const lastChangeCell = $('<div>').addClass('lastchangecell')
 
-	const swarmLink = $(makeClLink(lastCl, swarmURL)).appendTo(lastChangeCell)
+	$(makeClMenuButton(lastCl, swarmURL, {
+		botname: botname,
+		nodename: nodename,
+		edgename: edgename,
+		allowSetLastCL: true,
+		operationFunction: operationFunction,
+		operationArgs: operationArgs
+	})).appendTo(lastChangeCell)
 	if (catchupText) {
 		lastChangeCell.append($('<div>').addClass('catchup').text(catchupText))
 	}
-
-	// On shift+click, we can set the CL instead
-	swarmLink.click(function(evt) {
-		if (evt.shiftKey)
-		{
-			let data = promptFor({
-				cl: {prompt: 'Enter CL', default: lastCl},
-			})
-			if (data) {
-				data.reason = "manually set through Robomerge homepage"
-
-				operationFunction(...operationArgs, "/set_last_cl?" + toQuery(data), function(success) {
-					if (success) {
-						updateBranchList(botname)
-						displaySuccessfulMessage(`Successfully set ${edgename || nodename} to changelist ${data.cl}`)
-					} else {
-						displayErrorMessage(`Error setting ${edgename || nodename} to changelist ${data.cl}, please check logs.`)
-						$('#helpButton').trigger('click')
-					}
-				})
-				
-			}
-			if (evt.preventDefault) {
-				evt.preventDefault()
-			}
-			return false
-		}
-		return true
-	})
-	// shift+click end
 
 	return lastChangeCell
 }
@@ -1772,40 +1848,34 @@ function postRenderLastChangeCell_Edge(botname, lastChangeCell, edgeData, operat
 		if (edgeData.headCL) {
 			tooltip += ` (head changelist ${edgeData.headCL})`
 		}
-		
-		let goodCL = edgeData.lastGoodCLJobLink ? $(`<a href="${edgeData.lastGoodCLJobLink}">`).prop('target', '_blank') : $('<div>');
-		goodCL.html('\u{2713} ' + edgeData.lastGoodCL).addClass('last-good-cl').prop('title', tooltip).appendTo(lastChangeCell)
 
-		if (!edgeData.lastGoodCLJobLink)
-		{
-			// On shift+click, we can set the CL instead
-			goodCL.click(function(evt) {
-				if (evt.shiftKey)
-				{
-					let data = promptFor({
-						cl: {prompt: 'Enter CL', default: edgeData.lastGoodCL},
-					})
-					if (data) {
-						data.reason = "manually set through Robomerge homepage"
+		// Determine if gate is settable (only if lastGoodCLPath is a string, not a number)
+		const isGateSettable = typeof edgeData.lastGoodCLPath === 'string'
 
-						operationFunction(...operationArgs, "/set_gate_cl?" + toQuery(data), function(success) {
-							if (success) {
-								updateBranchList(botname)
-								displaySuccessfulMessage(`Successfully set gate for ${edgeData.displayName} to changelist ${data.cl}`)
-							} else {
-								displayErrorMessage(`Error setting gate for ${edgeData.displayName} to changelist ${data.cl}, please check logs.`)
-							}
-						})
-						
-					}
-					if (evt.preventDefault) {
-						evt.preventDefault()
-					}
-					return false
-				}
-				return true
-			})
+		// Build file history link if lastGoodCLPath is a string (file path)
+		let fileHistoryLink = ''
+		if (typeof edgeData.lastGoodCLPath === 'string') {
+			// Remove leading '//' from depot path for Swarm URL, same as makeSwarmFileLink
+			const pathForSwarm = edgeData.lastGoodCLPath.startsWith('//')
+				? edgeData.lastGoodCLPath.slice(2)
+				: edgeData.lastGoodCLPath
+			fileHistoryLink = `${edgeData.swarmURL}/files/${encodeURI(pathForSwarm)}#commits`
 		}
+
+		// Use CL menu button with custom styling to maintain green gate appearance
+		$(makeClMenuButton(edgeData.lastGoodCL, edgeData.swarmURL, {
+			botname: botname,
+			nodename: edgeData.display_name,
+			edgename: edgeData.displayName,
+			allowSetGateCL: isGateSettable && !edgeData.lastGoodCLJobLink,
+			operationFunction: operationFunction,
+			operationArgs: operationArgs,
+			customClass: 'last-good-cl',
+			prefix: '\u{2713} ',
+			tooltip: tooltip,
+			jobLink: edgeData.lastGoodCLJobLink || '',
+			fileHistoryLink: fileHistoryLink
+		})).appendTo(lastChangeCell)
 	}
 }
 
@@ -1990,4 +2060,123 @@ if (!onLoginPage) {
 			}
 		}
 	});
+
+	// Preserve hash before potential auth redirect
+	preserveHashForAuth();
 }
+
+/*********************************
+ * CL MENU BUTTON EVENT HANDLERS *
+ *********************************/
+
+// Global event handlers for CL menu button actions using jQuery delegation
+$(document).on('click', '.cl-menu-button .dropdown-item[data-action="copy-cl"]', function(e) {
+	e.preventDefault();
+	const button = $(this).closest('.btn-group').find('button');
+	const cl = button.data('cl');
+
+	if (navigator.clipboard && navigator.clipboard.writeText) {
+		navigator.clipboard.writeText(cl.toString()).catch(() => {
+			// Fallback: show CL in alert
+			alert(`Failed to copy. CL number: ${cl}`);
+		});
+	} else {
+		// Fallback for browsers without clipboard API
+		alert(`CL number: ${cl}`);
+	}
+});
+
+$(document).on('click', '.cl-menu-button .dropdown-item[data-action="track-changes"]', function(e) {
+	e.preventDefault();
+	const button = $(this).closest('.btn-group').find('button');
+	const cl = button.data('cl');
+
+	// Track changes page URL
+	let trackUrl = `/trackchange/${cl}`;
+
+	// Open in new tab
+	window.open(trackUrl, '_blank');
+});
+
+$(document).on('click', '.cl-menu-button .dropdown-item[data-action="set-last-cl"]', function(e) {
+	e.preventDefault();
+	const button = $(this).closest('.btn-group').find('button');
+	const cl = button.data('cl');
+	const botname = button.data('botname');
+	const nodename = button.data('nodename');
+	const edgename = button.data('edgename');
+	const opId = button.data('operation-id');
+
+	// Retrieve the operation function and args from global map
+	if (!window.clMenuOperations || !window.clMenuOperations[opId]) {
+		displayErrorMessage('Set Last CL operation not available');
+		return;
+	}
+
+	const { operationFunction, operationArgs } = window.clMenuOperations[opId];
+
+	// Use async modal dialog
+	promptForAsync({
+		cl: {prompt: 'Enter CL', default: cl}
+	}).then(data => {
+		if (data) {
+			data.reason = "manually set through Robomerge homepage";
+
+			// Call the operation function with the arguments
+			operationFunction(...operationArgs, "/set_last_cl?" + toQuery(data), function(success) {
+				if (success) {
+					updateBranchList(botname);
+					displaySuccessfulMessage(`Successfully set ${edgename || nodename} to changelist ${data.cl}`);
+				} else {
+					displayErrorMessage(`Error setting ${edgename || nodename} to changelist ${data.cl}, please check logs.`);
+					$('#helpButton').trigger('click');
+				}
+			});
+		}
+	}).catch(err => {
+		if (err) {
+			console.error('Error in set last CL prompt:', err);
+		}
+	});
+});
+
+$(document).on('click', '.cl-menu-button .dropdown-item[data-action="set-gate-cl"]', function(e) {
+	e.preventDefault();
+	const button = $(this).closest('.btn-group').find('button');
+	const cl = button.data('cl');
+	const botname = button.data('botname');
+	const edgename = button.data('edgename');
+	const opId = button.data('operation-id');
+
+	// Retrieve the operation function and args from global map
+	if (!window.clMenuOperations || !window.clMenuOperations[opId]) {
+		displayErrorMessage('Set Gate CL operation not available');
+		return;
+	}
+
+	const { operationFunction, operationArgs } = window.clMenuOperations[opId];
+
+	// Use async modal dialog
+	promptForAsync({
+		cl: {prompt: 'Enter CL', default: cl}
+	}).then(data => {
+		if (data) {
+			data.reason = "manually set through Robomerge homepage";
+
+			// Call the operation function with the arguments
+			operationFunction(...operationArgs, "/set_gate_cl?" + toQuery(data), function(success) {
+				if (success) {
+					updateBranchList(botname);
+					displaySuccessfulMessage(`Successfully set gate for ${edgename} to changelist ${data.cl}`);
+				} else {
+					displayErrorMessage(`Error setting gate for ${edgename} to changelist ${data.cl}, please check logs.`);
+					$('#helpButton').trigger('click');
+				}
+			});
+		}
+	}).catch(err => {
+		if (err) {
+			console.error('Error in set gate CL prompt:', err);
+		}
+	});
+});

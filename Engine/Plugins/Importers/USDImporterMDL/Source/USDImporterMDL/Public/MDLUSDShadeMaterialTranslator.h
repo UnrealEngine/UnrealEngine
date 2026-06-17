@@ -17,10 +17,6 @@ class FMdlUsdShadeMaterialTranslator : public FMaterialXUsdShadeMaterialTranslat
 	using Super = FMaterialXUsdShadeMaterialTranslator;
 
 public:
-	UE_DEPRECATED(5.5, "Use UnrealIdentifiers::MdlRenderContext instead")
-	static FName MdlRenderContext;
-
-public:
 	using FMaterialXUsdShadeMaterialTranslator::FMaterialXUsdShadeMaterialTranslator;
 
 	virtual void CreateAssets() override;

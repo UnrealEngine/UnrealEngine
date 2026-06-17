@@ -23,6 +23,8 @@ public:
 	// these disable the standard gizmo, which is probably want we want in
 	// these tools as we can't hit-test the standard gizmo...
 	virtual bool AllowWidgetMove() override;
+	
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 
 	/*
 	 * focus events

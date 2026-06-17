@@ -504,7 +504,7 @@ void UNiagaraDataInterfaceCollisionQuery::GetVMExternalFunction(const FVMExterna
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Display, TEXT("Could not find data interface external function in %s. %s\n"),
+		UE_LOGF(LogNiagara, Display, "Could not find data interface external function in %ls. %ls\n",
 			*GetPathNameSafe(this), *BindingInfo.Name.ToString());
 	}
 }

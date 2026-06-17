@@ -18,8 +18,9 @@ public:
 		uint32 TimeoutSec = 0;
 		uint32 IntervalSec = 0;
 	};
+	static constexpr FKeepAliveConfig DefaultKeepAlive = FKeepAliveConfig {false, 0, 0};
 
-							FAsioSocket(asio::ip::tcp::socket& InSocket, FKeepAliveConfig& KeepAlive = FKeepAliveConfig{});
+							FAsioSocket(asio::ip::tcp::socket& InSocket, const FKeepAliveConfig& KeepAlive = DefaultKeepAlive);
 	virtual					~FAsioSocket();
 	asio::io_context&		GetIoContext();
 	virtual bool			IsOpen() const override;

@@ -50,7 +50,7 @@ UAnimCompress_RemoveLinearKeys::UAnimCompress_RemoveLinearKeys(const FObjectInit
 	Description = TEXT("Remove Linear Keys");
 	MaxPosDiff = 0.001f;
 	MaxAngleDiff = 0.00075f;
-	MaxScaleDiff = 0.000001;
+	MaxScaleDiff = 0.000001f;
 	MaxEffectorDiff = 0.001f;
 	MinEffectorDiff = 0.001f;
 	EffectorDiffSocket = 0.001f;
@@ -1096,7 +1096,7 @@ bool UAnimCompress_RemoveLinearKeys::DoReduction(const FCompressibleAnimData& Co
 
 #if TIME_LINEAR_KEY_REMOVAL
 		double ElapsedTime = FPlatformTime::Seconds() - TimeStart;
-		UE_LOG(LogAnimationCompression, Log, TEXT("ProcessAnimationTracks time is (%f) seconds"),ElapsedTime);
+		UE_LOGF(LogAnimationCompression, Log, "ProcessAnimationTracks time is (%f) seconds",ElapsedTime);
 #endif
 
 		if (bNeedToConvertBackToAdditive)

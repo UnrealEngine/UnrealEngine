@@ -32,17 +32,24 @@ public class SubmitToolTarget : TargetRules
 		bCompileWithPluginSupport		= true;
 		bBuildRequiresCookedData		= false;
 		bEnableTrace					= true;
+		bForceDisableAutomationTests	= true;
 
 		bHasExports = false;
-		EnablePlugins.Add("PerforceSourceControl");
 
 		WindowsPlatform.bStripUnreferencedSymbols = true;
 		WindowsPlatform.bMergeIdenticalCOMDATs = true;
 		WindowsPlatform.bUseBundledDbgHelp = false;
 		WindowsPlatform.bPixProfilingEnabled = false;
 
+		GlobalDefinitions.Add("UE_TASK_TRACE_ENABLED=1");
 		GlobalDefinitions.Add("AUTOSDKS_ENABLED=0");
 		GlobalDefinitions.Add("EXCLUDE_NONPAK_UE_EXTENSIONS=0");
+		GlobalDefinitions.Add("WITH_AUTOMATION_WORKER=0");
+		GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
+		GlobalDefinitions.Add("STATS=0");
+		GlobalDefinitions.Add("ENABLE_STATNAMEDEVENTS=0");
+		GlobalDefinitions.Add("ALLOW_HITCH_DETECTION=0");
+		GlobalDefinitions.Add("UE_USE_MALLOC_FILL_BYTES=0");
 
 		OptedInModulePlatforms = new UnrealTargetPlatform[] { UnrealTargetPlatform.Win64, UnrealTargetPlatform.Mac,
 															  UnrealTargetPlatform.Linux, UnrealTargetPlatform.LinuxArm64 };

@@ -44,7 +44,11 @@ bool FHairLODSettings::operator==(const FHairLODSettings& A) const
 		CurveDecimation == A.CurveDecimation &&
 		ThicknessScale == A.ThicknessScale &&
 		bVisible == A.bVisible &&
-		ScreenSize == A.ScreenSize;
+		ScreenSize == A.ScreenSize &&
+		GeometryType == A.GeometryType &&
+		BindingType == A.BindingType &&
+		Simulation == A.Simulation &&
+		GlobalInterpolation == A.GlobalInterpolation;
 }
 
 bool FHairGroupsLOD::operator==(const FHairGroupsLOD& A) const

@@ -3,6 +3,7 @@
 #include "Graph/Nodes/MovieGraphApplyCVarPresetNode.h"
 
 #include "Graph/MovieGraphConfig.h"
+#include "MoviePipelineTelemetry.h"
 #include "Sections/MovieSceneConsoleVariableTrackInterface.h"
 #include "Styling/AppStyle.h"
 
@@ -21,6 +22,14 @@ FString UMovieGraphApplyCVarPresetNode::GetNodeInstanceName() const
 EMovieGraphBranchRestriction UMovieGraphApplyCVarPresetNode::GetBranchRestriction() const
 {
 	return EMovieGraphBranchRestriction::Globals;
+}
+
+void UMovieGraphApplyCVarPresetNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	if (ConsoleVariablePreset)
+	{
+		InTelemetry->bUsesConsoleVariablePreset = true;
+	}
 }
 
 TArray<FMovieGraphPropertyInfo> UMovieGraphApplyCVarPresetNode::GetOverrideablePropertyInfo() const

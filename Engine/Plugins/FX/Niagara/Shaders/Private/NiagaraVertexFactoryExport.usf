@@ -15,6 +15,7 @@ uint IsIndirectDraw;
 uint NumInstances;
 uint NumVerticesPerInstance;
 uint bApplyWPO;
+uint bWorldSpace;
 uint SectionInfoOutputOffset;
 
 uint VertexStride;
@@ -23,6 +24,7 @@ uint VertexColorOffset;
 uint VertexTangentBasisOffset;
 uint VertexTexCoordOffset;
 uint VertexTexCoordNum;
+uint4 VertexTexCoordBindings[(8 * 2) / 4];		// NUM_TEXCOORDS * Channels
 uint VertexOutputOffset;
 RWByteAddressBuffer	RWVertexData;
 
@@ -113,12 +115,45 @@ void VertexFactoryExportCS(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV
 		MaterialWPO = MakeFinite(GetMaterialWorldPositionOffset(VertexParameters));
 	}
 
-	//-TODO: LWC issues
-	OutputPosition(VertexIndex, NiagaraVertexFactoryExport_GetPosition(Input, VFIntermediates) + MaterialWPO);
-	OutputColor(VertexIndex, NiagaraVertexFactoryExport_GetColor(Input, VFIntermediates));
-	OutputTangentBasis(VertexIndex, NiagaraVertexFactoryExport_GetTangentBasis(Input, VFIntermediates));
-	for ( uint i=0; i < VertexTexCoordNum; ++i )
+	const FLWCVector3 VertexPosition = NiagaraVertexFactoryExport_GetPosition(Input, VFIntermediates);
+	const float4 VertexColor = NiagaraVertexFactoryExport_GetColor(Input, VFIntermediates);
+	const float3x3 VertexTangentBasis = NiagaraVertexFactoryExport_GetTangentBasis(Input, VFIntermediates);
+	if (bWorldSpace)
 	{
-		OutputTexCoord(VertexIndex, i, NiagaraVertexFactoryExport_GetTexCoord(Input, VFIntermediates, i));
+		OutputPosition(VertexIndex, LWCToFloat(VertexPosition) + MaterialWPO);
+		OutputTangentBasis(VertexIndex, VertexTangentBasis);
+	}
+	else
+	{
+		const FLWCInverseMatrix WorldToLocal = DFToTileOffset(GetPrimitiveDataFromUniformBuffer().WorldToLocal);
+		OutputPosition(VertexIndex, LWCMultiply(VertexPosition, WorldToLocal) + MaterialWPO);
+		OutputTangentBasis(VertexIndex, mul(VertexTangentBasis, (float3x3)WorldToLocal.M));
+	}
+	OutputColor(VertexIndex, VertexColor);
+	
+	if ( VertexTexCoordNum > 0 )
+	{
+		float4 BindingValues[8];
+		for ( int i=0; i < 4; ++ i)
+		{
+			BindingValues[i] = NiagaraVertexFactoryExport_GetDynamicParameter(Input, VFIntermediates, i);
+		}
+		for ( int i=0; i < 4; ++ i)
+		{
+			BindingValues[4 + i].xy = NiagaraVertexFactoryExport_GetTexCoord(Input, VFIntermediates, (i * 2) + 0);
+			BindingValues[4 + i].zw = NiagaraVertexFactoryExport_GetTexCoord(Input, VFIntermediates, (i * 2) + 1);
+		}
+
+		for ( uint i=0; i < VertexTexCoordNum; ++i )
+		{
+			const uint UInt4Index = i / 2;
+			const uint UInt4Offset = (i % 2) * 2;
+			
+			const uint XBinding = VertexTexCoordBindings[UInt4Index][UInt4Offset + 0];
+			const uint YBinding = VertexTexCoordBindings[UInt4Index][UInt4Offset + 1];
+			const float2 Value = float2(BindingValues[XBinding / 4][XBinding % 4], BindingValues[YBinding / 4][YBinding % 4]);
+			
+			OutputTexCoord(VertexIndex, i, Value);
+		}
 	}
 }

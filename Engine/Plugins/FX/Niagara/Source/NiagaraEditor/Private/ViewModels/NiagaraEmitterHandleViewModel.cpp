@@ -206,9 +206,7 @@ void FNiagaraEmitterHandleViewModel::SetName(FName InName)
 		FScopedTransaction ScopedTransaction(NSLOCTEXT("NiagaraEmitterEditor", "EditEmitterNameTransaction", "Edit emitter name"));
 		UNiagaraSystem& System = GetOwningSystemViewModel()->GetSystem();
 		System.Modify();
-		System.RemoveSystemParametersForEmitter(*EmitterHandle);
 		EmitterHandle->SetName(InName, System);
-		System.RefreshSystemParametersFromEmitter(*EmitterHandle);
 		OnPropertyChangedDelegate.Broadcast();
 		OnNameChangedDelegate.Broadcast();
 	}

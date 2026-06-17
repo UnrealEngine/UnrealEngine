@@ -5,9 +5,8 @@
 #include "WinHttp/WinHttpWebSocketsManager.h"
 #include "WinHttp/WinHttpWebSocket.h"
 #include "WinHttp/WinHttpHttpManager.h"
-#include "Http.h"
+#include "PlatformHttp.h"
 #include "Modules/ModuleManager.h"
-#include "HttpModule.h"
 #include "Containers/BackgroundableTicker.h"
 #include "Stats/Stats.h"
 

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Net;
 using System.Security.Claims;
 using Grpc.Core;
 using HordeServer.Utilities;
@@ -33,26 +34,26 @@ namespace HordeServer.Tests
 			}, "TestAuthType")));
 		}
 
-		public static ServerCallContext ForAdmin()
+		public static ServerCallContext ForAdmin(IPAddress? remoteIpAddress = null)
 		{
 			return new ServerCallContextStub(new ClaimsPrincipal(new ClaimsIdentity(new List<Claim>
 			{
 				HordeClaims.AdminClaim.ToClaim()
-			}, "TestAuthType")));
+			}, "TestAuthType")), remoteIpAddress);
 		}
 
-		public ServerCallContextStub(Claim roleClaimType)
+		public ServerCallContextStub(Claim? roleClaimType, IPAddress? remoteIpAddress = null)
 		{
 			// The GetHttpContext extension falls back to getting the HttpContext from UserState
 			// We can piggyback on that behavior during tests
-			UserState[HttpContextKey] = new HttpContextStub(roleClaimType);
+			UserState[HttpContextKey] = new HttpContextStub(roleClaimType, remoteIpAddress);
 		}
 
-		public ServerCallContextStub(ClaimsPrincipal user)
+		public ServerCallContextStub(ClaimsPrincipal user, IPAddress? remoteIpAddress = null)
 		{
 			// The GetHttpContext extension falls back to getting the HttpContext from UserState
 			// We can piggyback on that behavior during tests
-			UserState[HttpContextKey] = new HttpContextStub(user);
+			UserState[HttpContextKey] = new HttpContextStub(user, remoteIpAddress);
 		}
 
 		public void SetCancellationToken(CancellationToken cancellationToken)

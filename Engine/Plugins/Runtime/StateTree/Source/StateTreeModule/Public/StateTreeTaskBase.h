@@ -29,6 +29,7 @@ struct FStateTreeTaskBase : public FStateTreeNodeBase
 		, bShouldAffectTransitions(false)
 		, bConsideredForScheduling(true)
 		, bTaskEnabled(true)
+		, bHasTaskCompletionDelegateDispatcher(false)
 #if WITH_EDITORONLY_DATA
 		, bConsideredForCompletion(true)
 		, bCanEditConsideredForCompletion(true)
@@ -101,9 +102,6 @@ struct FStateTreeTaskBase : public FStateTreeNodeBase
 
 #if WITH_GAMEPLAY_DEBUGGER
 	UE_API virtual FString GetDebugInfo(const FStateTreeReadOnlyExecutionContext& Context) const;
-
-	UE_DEPRECATED(5.6, "Use the version with the FStateTreeReadOnlyExecutionContext.")
-	UE_API virtual void AppendDebugInfoString(FString& DebugString, const FStateTreeExecutionContext& Context) const final;
 #endif
 
 	/**
@@ -137,6 +135,10 @@ struct FStateTreeTaskBase : public FStateTreeNodeBase
 	/** True if the node is Enabled (i.e. not explicitly disabled in the asset). */
 	UPROPERTY()
 	uint8 bTaskEnabled : 1;
+
+	/** True if the node is bound to a task completion delegate listener. */
+	UPROPERTY()
+	uint8 bHasTaskCompletionDelegateDispatcher : 1;
 
 	UPROPERTY()
 	EStateTreeTransitionPriority TransitionHandlingPriority = EStateTreeTransitionPriority::Normal;

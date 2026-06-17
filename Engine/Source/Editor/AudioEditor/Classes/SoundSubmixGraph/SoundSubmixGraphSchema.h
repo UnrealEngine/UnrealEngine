@@ -37,9 +37,7 @@ struct FEdGraphPinType;
 struct FSoundSubmixGraphConnectionDrawingPolicyFactory : public FGraphPanelPinConnectionFactory
 {
 public:
-	virtual ~FSoundSubmixGraphConnectionDrawingPolicyFactory()
-	{
-	}
+	virtual ~FSoundSubmixGraphConnectionDrawingPolicyFactory() = default;
 
 	// FGraphPanelPinConnectionFactory
 	virtual class FConnectionDrawingPolicy* CreateConnectionPolicy(

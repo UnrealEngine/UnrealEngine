@@ -65,7 +65,7 @@ void FAvalancheShapesEditorModule::StartupModule()
 {
 	FAvaShapesEditorCommands::Register();
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAvalancheShapesEditorModule::RegisterVisualizers);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FAvalancheShapesEditorModule::RegisterVisualizers);
 
 	IAvaComponentVisualizersSettings* AvaVisSettings = IAvalancheComponentVisualizersModule::Get().GetSettings();
 
@@ -101,7 +101,7 @@ void FAvalancheShapesEditorModule::ShutdownModule()
 {
 	FAvaShapesEditorCommands::Unregister();
 
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 	if (FModuleManager::Get().IsModuleLoaded("Sequencer"))
 	{

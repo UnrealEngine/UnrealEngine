@@ -94,7 +94,7 @@ void FDMXOutputPortConfig::MakeValid()
 		{
 			// Accept NAME_None was specified as a protocol, but log that it will only be useful for internal loopback.
 			// This is a temporary solution for projects that want to use DMX, but not send or receive DMX over the network.
-			UE_LOG(LogDMXProtocol, Log, TEXT("No protocol specified for Output Port %s. The Port can be used for internal loopback only."), *PortName);
+			UE_LOGF(LogDMXProtocol, Log, "No protocol specified for Output Port %ls. The Port can be used for internal loopback only.", *PortName);
 			return;
 		}
 	}

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AudioMixerTrace.h"
 #include "DSP/MultithreadedPatching.h"
 #include "Misc/TVariant.h"
 #include "Subsystems/AudioEngineSubsystem.h"
@@ -117,6 +118,10 @@ private:
 		int32 BlockSizeFrames = 0;
 		int32 NumChannels = 0;
 		bool bIsAutomatic = false;
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		uint64 InstanceID = 0u; // MixerSourceBuffer instance ID, used for PlayOrder resolution in trace profiling
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	};
 
 	void AddPendingConnection(uint64 SoundInstanceID, FPendingConnection&& PendingConnection);

@@ -109,7 +109,7 @@ void SBlueprintPaletteItem::OnNameTextCommitted(const FText& InText, ETextCommit
 	UEdGraph* ExistingGraph = FindObject<UEdGraph>(GraphAction->EdGraph->GetOuter(), *NewName);
 	if (ExistingGraph && ExistingGraph != GraphAction->EdGraph)
 	{
-		UE_LOG(LogSceneStateBlueprintEditor, Error, TEXT("Failed renaming graph '%s'. Trying to rename to a graph '%s' that already exists.")
+		UE_LOGF(LogSceneStateBlueprintEditor, Error, "Failed renaming graph '%ls'. Trying to rename to a graph '%ls' that already exists."
 			, *GraphAction->EdGraph->GetName()
 			, *NewName);
 		return;

@@ -106,6 +106,36 @@ public:
 	bool bContiguous = true; // whether consecutive audio sample are contiguous
 };
 
-using FDataTreeType = TVariant<FInvalidDataType, EPipelineExitStatus, int32, float, double, bool, FString, FUEImageDataType, FUEGrayImageDataType, FHSImageDataType, FScalingDataType, FFrameTrackingContourData, FFrameAnimationData, FDepthDataType, FFrameTrackingConfidenceData, TArray<int32>, TArray<FFrameAnimationData>, FFlowOutputDataType, TMap<FString, FDepthMapDiagnosticsResult>, FAudioDataType, FQualifiedFrameTime>;
+class FCalibrationDataType
+{
+public:
+
+	enum EType
+	{
+		Video = 0,
+		Depth,
+
+		Unknown,
+	};
+
+	FString CameraId;
+	EType CameraType = EType::Unknown;
+
+	FVector2D ImageSize = FVector2D::Zero();
+	FVector2D FocalLength = FVector2D::Zero();
+	FVector2D PrincipalPoint = FVector2D::Zero();
+
+	double K1 = 0;
+	double K2 = 0;
+	double P1 = 0;
+	double P2 = 0;
+	double K3 = 0;
+	double K4 = 0;
+	double K5 = 0;
+	double K6 = 0;
+	FMatrix Transform = FMatrix::Identity;
+};
+
+using FDataTreeType = TVariant<FInvalidDataType, EPipelineExitStatus, int32, float, double, bool, FString, FUEImageDataType, FUEGrayImageDataType, FHSImageDataType, FScalingDataType, FFrameTrackingContourData, FFrameAnimationData, FDepthDataType, FFrameTrackingConfidenceData, TArray<int32>, TArray<FFrameAnimationData>, FFlowOutputDataType, TMap<FString, FDepthMapDiagnosticsResult>, FAudioDataType, FQualifiedFrameTime, FCalibrationDataType>;
 
 }

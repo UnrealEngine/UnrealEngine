@@ -50,7 +50,7 @@ void UTedsObjectReinstancingManager::UpdateCompleted()
 {
 	using namespace UE::Editor::DataStorage;
 
-	FMementoSystem& MementoSystem = DataStorage->GetEnvironment()->GetMementoSystem();
+	FMementoSystem& MementoSystem = DataStorage->GetEnvironment().GetMementoSystem();
 	for (TMap<const void*, RowHandle>::TConstIterator It = OldObjectToMementoMap.CreateConstIterator(); It; ++It)
 	{
 		MementoSystem.DestroyMemento(It.Value());
@@ -64,7 +64,7 @@ void UTedsObjectReinstancingManager::HandleOnObjectPreRemoved(
 	UE::Editor::DataStorage::RowHandle ObjectRow)
 {
 	// This is the chance to record the old object to memento
-	UE::Editor::DataStorage::RowHandle Memento = DataStorage->GetEnvironment()->GetMementoSystem().CreateMemento(ObjectRow);
+	UE::Editor::DataStorage::RowHandle Memento = DataStorage->GetEnvironment().GetMementoSystem().CreateMemento(ObjectRow);
 	OldObjectToMementoMap.Add(Object, Memento);
 }
 
@@ -96,7 +96,7 @@ void UTedsObjectReinstancingManager::HandleOnObjectsReinstanced(
 			}
 
 			// Kick off re-instantiation of NewObjectRow from the Memento
-			DataStorage->GetEnvironment()->GetMementoSystem().RestoreMemento(Memento, NewObjectRow);
+			DataStorage->GetEnvironment().GetMementoSystem().RestoreMemento(Memento, NewObjectRow);
 		}
 	}
 }

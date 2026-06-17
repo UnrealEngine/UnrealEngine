@@ -38,6 +38,10 @@ class UAnimDetailsProxyManager
 public:
 	UAnimDetailsProxyManager();
 
+	//~ Begin UObject interface
+	virtual void BeginDestroy() override;
+	//~ End UObject interface
+
 	/** Suspends or resumes this manager. While the manager is suspended, its proxies are no longer updated. */
 	void SetSuspended(const bool bEnabled);
 

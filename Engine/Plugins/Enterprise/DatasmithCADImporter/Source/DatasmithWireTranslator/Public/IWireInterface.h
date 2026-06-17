@@ -50,6 +50,8 @@ public:
 	virtual void SetOutputPath(const FString& Path) = 0;
 	virtual bool LoadStaticMesh(const TSharedPtr<IDatasmithMeshElement> MeshElement, FDatasmithMeshElementPayload& OutMeshPayload, const FDatasmithTessellationOptions& InTessellationOptions) = 0;
 
-	static DATASMITHWIRETRANSLATOR_API uint64 GetRequiredAliasVersion();
+	static uint64 AliasVersion;
+
+	static DATASMITHWIRETRANSLATOR_API uint64 GetRequiredAliasVersion(uint64 AliasMaxVersion = 0xffffffffffffffffull);
 	static DATASMITHWIRETRANSLATOR_API void RegisterInterface(int16 MajorVersion, int16 MinorVersion, FInterfaceMaker&& MakeInterface);
 };

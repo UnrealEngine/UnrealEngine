@@ -6,13 +6,13 @@
 
 #if RHI_RAYTRACING
 
-#include "RendererPrivate.h"
 #include "RayTracingMaterialHitShaders.h"
 #include "DecalRenderingShared.h"
 #include "RayTracingTypes.h"
 #include "RayTracingDefinitions.h"
 #include "SceneProxies/DeferredDecalProxy.h"
 #include <limits>
+#include "ScenePrivate.h"
 
 TAutoConsoleVariable<int32> CVarDecalGridResolution(
 	TEXT("r.RayTracing.DecalGrid.Resolution"),

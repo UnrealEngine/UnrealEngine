@@ -70,10 +70,10 @@ void SFindInAnimNextRigVMAsset::MatchTokens(const TArray<FString>& Tokens)
 			// If we just selected a plain graph, rely on default graph search
 			MatchTokensInGraph(Graph, Tokens);
 		}
-		else if (UAnimNextRigVMAsset* AnimNextRigVMAsset = FocusedDocument.GetTypedObject<UAnimNextRigVMAsset>())
+		else if (UUAFRigVMAsset* AnimNextRigVMAsset = FocusedDocument.GetTypedObject<UUAFRigVMAsset>())
 		{
 			// Note: This is where we search subgraphs in say a module
-			if (UAnimNextRigVMAssetEditorData* AnimNextRigVMAssetEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset))
+			if (UUAFRigVMAssetEditorData* AnimNextRigVMAssetEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(AnimNextRigVMAsset))
 			{
 				TArray<UEdGraph*> ContainedGraphs = AnimNextRigVMAssetEditorData->GetAllEdGraphs();
 				for (const UEdGraph* ContainedGraph : ContainedGraphs)
@@ -98,13 +98,13 @@ bool SFindInAnimNextRigVMAsset::MatchTokensInNode(const UEdGraphNode* Node, cons
 				{
 					if (UClass* PinClass = Cast<UClass>(RigVMPin->GetCPPTypeObject()))
 					{
-						if (PinClass->IsChildOf<UAnimNextRigVMAsset>() || RigVMPin->GetMetaData("GetAllowedClasses") == "/Script/UAFAnimGraph.AnimNextAnimGraphSettings:GetAllowedAssetClasses")
+						if (PinClass->IsChildOf<UUAFRigVMAsset>() || RigVMPin->GetMetaData("GetAllowedClasses") == "/Script/UAFAnimGraph.AnimNextAnimGraphSettings:GetAllowedAssetClasses")
 						{
 							// Search referenced asset if already loaded, don't change return value as this node still technically failed the search
 							const FSoftObjectPath ObjectPath(RigVMPin->GetDefaultValue());
-							if (UAnimNextRigVMAsset* AnimNextRigVMAsset = Cast<UAnimNextRigVMAsset>(ObjectPath.ResolveObject()))
+							if (UUAFRigVMAsset* AnimNextRigVMAsset = Cast<UUAFRigVMAsset>(ObjectPath.ResolveObject()))
 							{
-								if (UAnimNextRigVMAssetEditorData* AnimNextRigVMAssetEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset))
+								if (UUAFRigVMAssetEditorData* AnimNextRigVMAssetEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(AnimNextRigVMAsset))
 								{
 									TArray<UEdGraph*> ContainedGraphs = AnimNextRigVMAssetEditorData->GetAllEdGraphs();
 									for (const UEdGraph* ContainedGraph : ContainedGraphs)

@@ -11,6 +11,7 @@
 #include "BasePassRendering.h"
 #include "MobileBasePassRendering.h"
 #include "RenderCaptureInterface.h"
+#include "PSOPrecacheSettings.h"
 
 DECLARE_GPU_DRAWCALL_STAT(WaterInfoTexture);
 
@@ -204,10 +205,10 @@ void FWaterInfoTexturePassMeshProcessor::CollectPSOInitializers(const FSceneText
 				VertexFactoryData.VertexFactoryType,
 				FUniformLightMapPolicy(LMP_NO_LIGHTMAP),
 				FeatureLevel,
-				false, // bRenderSkylight
 				false, // 128bit
 				false, // bIsDebug
 				GBL_Default, // Currently only Nanite supports non-default layout
+				nullptr, // Mesh Shader
 				&PassShaders.VertexShader,
 				&PassShaders.PixelShader
 			))
@@ -287,10 +288,10 @@ bool FWaterInfoTexturePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTR
 				VertexFactory->GetType(),
 				FUniformLightMapPolicy(LMP_NO_LIGHTMAP),
 				FeatureLevel,
-				false, // bRenderSkylight
 				false, // 128bit
 				false, // bIsDebug
 				GBL_Default, // Currently only Nanite uses non-default layout
+				nullptr, // Mesh Shader
 				&PassShaders.VertexShader,
 				&PassShaders.PixelShader
 			))
@@ -546,6 +547,12 @@ bool FWaterInfoTextureDepthPassMeshProcessor::Process(
 
 void FWaterInfoTextureDepthPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& SceneTexturesConfig, const FMaterial& Material, const FPSOPrecacheVertexFactoryData& VertexFactoryData, const FPSOPrecacheParams& PreCacheParams, TArray<FPSOPrecacheData>& PSOInitializers)
 {
+	// Early out if disabled
+	if (!UPSOPrecacheSettingsManager::GetSettings().bWaterInfoDepth)
+	{
+		return;
+	}
+
 	// We need to support all materials that could possibly be rendered in a depth-only pass. Unfortunately there doesn't seem to be a way to filter for bUseForWaterInfoTextureDepth at this point.
 	if (Material.GetMaterialDomain() == MD_Surface && !IsTranslucentBlendMode(Material))
 	{
@@ -793,7 +800,6 @@ void RenderWaterInfoTexture(
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(WaterInfo::RenderWaterInfoTexture);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, WaterInfoTexture, "WaterInfoTexture");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, WaterInfoTexture);
 
 	int32 RenderCaptureNextWaterInfoDraws = CVarRenderCaptureNextWaterInfoDraws.GetValueOnRenderThread();
 	RenderCaptureInterface::FScopedCapture RenderCapture((RenderCaptureNextWaterInfoDraws != 0), GraphBuilder, TEXT("RenderWaterInfo"));

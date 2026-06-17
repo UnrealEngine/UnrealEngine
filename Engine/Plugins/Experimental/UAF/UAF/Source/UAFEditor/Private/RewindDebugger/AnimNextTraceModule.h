@@ -2,15 +2,15 @@
 
 #pragma once
 
-#include "RewindDebugger/AnimNextTrace.h"
+#include "RewindDebugger/UAFTrace.h"
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 #include "CoreMinimal.h"
 #include "TraceServices/ModuleService.h"
 
 class IAnimationProvider;
 
-class FAnimNextTraceModule : public TraceServices::IModule
+class FUAFTraceModule : public TraceServices::IModule
 {
 public:
 	// TraceServices::IModule interface
@@ -23,5 +23,5 @@ public:
 private:
 	static FName ModuleName;
 };
-#endif //ANIMNEXT_TRACE_ENABLED
+#endif //UAF_TRACE_ENABLED
 

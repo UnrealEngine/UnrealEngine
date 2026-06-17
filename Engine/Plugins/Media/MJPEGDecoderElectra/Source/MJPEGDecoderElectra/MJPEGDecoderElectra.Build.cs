@@ -11,25 +11,13 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
+					"Engine",
                     "Projects",
                     "ElectraBase",
                     "ElectraSamples",
 					"ElectraCodecFactory",
 					"ElectraDecoders"
                 });
-
-            if (Target.Platform == UnrealTargetPlatform.Win64)// || Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Linux)
-            {
-                DynamicallyLoadedModuleNames.AddRange(
-                    new string[] {
-                    "ImageWrapper",
-                    });
-
-                PrivateIncludePathModuleNames.AddRange(
-                    new string[] {
-                    "ImageWrapper",
-                    });
-			}
 		}
 	}
 }

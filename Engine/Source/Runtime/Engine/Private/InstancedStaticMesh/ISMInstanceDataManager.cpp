@@ -2,6 +2,7 @@
 
 #include "InstancedStaticMesh/ISMInstanceDataManager.h"
 #include "InstancedStaticMesh/ISMInstanceUpdateChangeSet.h"
+#include "InstanceData/InstanceDataHelpers.h"
 #include "InstanceData/InstanceDataUpdateUtils.h"
 
 #include "Engine/InstancedStaticMesh.h"
@@ -18,7 +19,7 @@
 #define LOG_INST_DATA(_Format_, ...) \
 { \
 	FString Tmp = FString::Printf(_Format_, ##__VA_ARGS__);\
-	UE_LOG(LogInstanceProxy, Log, TEXT("%p, %s"), PrimitiveComponent.IsValid() ? PrimitiveComponent.Get() : nullptr, *Tmp);\
+	UE_LOGF(LogInstanceProxy, Log, "%p, %ls", PrimitiveComponent.IsValid() ? PrimitiveComponent.Get() : nullptr, *Tmp);\
 }
 
 #else
@@ -40,6 +41,24 @@ static TAutoConsoleVariable<int32> CVarInstanceDataMinInstanceCountToOptimize(
 	TEXT("r.InstanceData.MinInstanceCountToOptimize"),
 	2,
 	TEXT("Minimum number of instances to perform optimized build for (if enabled), can be used to disable optimized build for small ISMs as there is some overhead from doing so."));
+
+
+/**
+ * Helper function to hash the local to world that was used to build the precomputed data as we can't rely on it being unchanged, 
+ * for example when sublevels with transforms are used.
+ */
+static uint32 HashLocalToWorld(const FMatrix& M)
+{
+	// round to reduce risk of floating point precision causing otherwise same transforms from being considered different
+	uint32 Hash = HashCombineFast(
+		GetTypeHash(FMath::RoundToInt64(M.M[0][0])), GetTypeHash(FMath::RoundToInt64(M.M[0][1])), GetTypeHash(FMath::RoundToInt64(M.M[0][2])),
+		GetTypeHash(FMath::RoundToInt64(M.M[1][0])), GetTypeHash(FMath::RoundToInt64(M.M[1][1])), GetTypeHash(FMath::RoundToInt64(M.M[1][2])),
+		GetTypeHash(FMath::RoundToInt64(M.M[2][0])), GetTypeHash(FMath::RoundToInt64(M.M[2][1])), GetTypeHash(FMath::RoundToInt64(M.M[2][2])),
+		GetTypeHash(FMath::RoundToInt64(M.M[3][0])), GetTypeHash(FMath::RoundToInt64(M.M[3][1])), GetTypeHash(FMath::RoundToInt64(M.M[3][2]))
+	);
+
+	return Hash;
+}
 
 FPrimitiveInstanceDataManager::FPrimitiveInstanceDataManager(UPrimitiveComponent* InPrimitiveComponent) 
 	: bNumCustomDataChanged(false)
@@ -418,6 +437,9 @@ void FPrimitiveInstanceDataManager::InitChangeSet(const FChangeDesc &ChangeDesc,
 	bAnyEditorDataChanged = false;
 #endif	
 
+	// trigger full copy of custom data if num changed (because this zero-fills the custom data array).
+	ChangeSet.ForceFullFlags.bHasPerInstanceCustomData = ChangeSet.ForceFullFlags.bHasPerInstanceCustomData || bNumCustomDataChanged;
+
 	bAnyInstanceChange = false;
 	bTransformChangedAllInstances = false;
 	bNumCustomDataChanged = false;
@@ -569,7 +591,7 @@ bool FPrimitiveInstanceDataManager::FlushChanges(FInstanceUpdateComponentDesc &&
 		ChangeDesc.bPrimitiveTransformChanged = true;
 	}
 
-	// Init previous LocalToWorld to current on inital update
+	// Init previous LocalToWorld to current on initial update
 	FMatrix PrevPrimitiveLocalToWorld = GetState() == ETrackingState::Initial ? ComponentData.PrimitiveLocalToWorld : PrimitiveLocalToWorld;
 	// Update the tracked state
 	PrimitiveLocalToWorld = ComponentData.PrimitiveLocalToWorld;
@@ -601,7 +623,7 @@ bool FPrimitiveInstanceDataManager::FlushChanges(FInstanceUpdateComponentDesc &&
 		static bool bLoggedOnce = false;
 		if (!bLoggedOnce)
 		{
-			UE_LOG(LogInstanceProxy, Log, TEXT("Discarded PrecomputedOptimizationData"));
+			UE_LOGF(LogInstanceProxy, Log, "Discarded PrecomputedOptimizationData");
 			bLoggedOnce = true;
 		}
 #endif
@@ -682,9 +704,17 @@ bool FPrimitiveInstanceDataManager::FlushChanges(FInstanceUpdateComponentDesc &&
 				check(ComponentData.ComponentMobility == EComponentMobility::Static || ComponentData.ComponentMobility == EComponentMobility::Stationary);
 
 				LOG_INST_DATA(TEXT("  Optimized Build (%s)"), PrecomputedOptimizationData.IsValid() ? TEXT("Precomputed") : TEXT(""));
-				Proxy->bBuildOptimized = true;
-				Proxy->PrecomputedOptimizationData = PrecomputedOptimizationData;
-				SuccessorTrackingState = ETrackingState::Optimized;
+
+				if (PrecomputedOptimizationData->PrimitiveLocalToWorldHash == HashLocalToWorld(ComponentData.PrimitiveLocalToWorld))
+				{
+					Proxy->bBuildOptimized = true;
+					Proxy->PrecomputedOptimizationData = PrecomputedOptimizationData;
+					SuccessorTrackingState = ETrackingState::Optimized;
+				}
+				else
+				{
+					PrecomputedOptimizationData.Reset();
+				}
 			}
 
 			DispatchInstanceDataUpdateTask(bIsUnattached, Proxy, InstanceDataBufferHeader, [ChangeSet = MoveTemp(ChangeSet), Proxy = Proxy, NumHeaderInstances = InstanceDataBufferHeader.NumInstances] () mutable 
@@ -865,7 +895,7 @@ TSharedPtr<FISMCInstanceDataSceneProxy, ESPMode::ThreadSafe> FPrimitiveInstanceD
 
 	if (!Proxy)
 	{
-		if (!UseGPUScene(ShaderPlatform, InFeatureLevel))
+		if (!UseGPUScene(ShaderPlatform))
 		{
 			// Catch all proxy for both ISM / HISM in mobile mode.
 			Proxy = MakeShared<FISMCInstanceDataSceneProxyNoGPUScene>(ShaderPlatform, InFeatureLevel, Mode == EMode::Legacy);
@@ -1030,17 +1060,15 @@ void FPrimitiveInstanceDataManager::BeginCacheForCookedPlatformData(const ITarge
 		PrecomputedOptimizationData = MakeShared<FISMPrecomputedSpatialHashData>(PrecomputeOptimizationData(MoveTemp(ComponentData), InstanceTransforms));
 		uint32 EndtTime = FPlatformTime::Cycles();
 
-		UE_LOG(LogInstanceProxy, Log, TEXT("Build Instance Spatial Hashes (%.2fms), Instances: %d, Hashes: %d, Remap Size: %d"), FPlatformTime::ToMilliseconds( EndtTime - StartTime ), InstanceTransforms.Num(), PrecomputedOptimizationData->Hashes.Num(), PrecomputedOptimizationData->ProxyIndexToComponentIndexRemap.Num());
+		UE_LOGF(LogInstanceProxy, Verbose, "Build Instance Spatial Hashes (%.2fms), Instances: %d, Hashes: %d, Remap Size: %d", FPlatformTime::ToMilliseconds( EndtTime - StartTime ), InstanceTransforms.Num(), PrecomputedOptimizationData->Hashes.Num(), PrecomputedOptimizationData->ProxyIndexToComponentIndexRemap.Num());
 	}	
 }
 
 
 FISMPrecomputedSpatialHashData FPrimitiveInstanceDataManager::PrecomputeOptimizationData(FInstanceUpdateComponentDesc &&ComponentData, TStridedView<FMatrix> InstanceTransforms)
 {
-	FSpatialHashSortBuilder SortBuilder;
 	const float LocalAbsMaxDisplacement = FMath::Max(-ComponentData.PrimitiveMaterialDesc.MinMaxMaterialDisplacement.X, ComponentData.PrimitiveMaterialDesc.MinMaxMaterialDisplacement.Y)
 									+ ComponentData.PrimitiveMaterialDesc.MaxWorldPositionOffsetDisplacement;
-
 
 	const FVector3f PadExtent = FISMCInstanceDataSceneProxy::GetLocalBoundsPadExtent(ComponentData.PrimitiveLocalToWorld, LocalAbsMaxDisplacement);
 	FRenderBounds InstanceLocalBounds = ComponentData.StaticMeshBounds;
@@ -1049,64 +1077,18 @@ FISMPrecomputedSpatialHashData FPrimitiveInstanceDataManager::PrecomputeOptimiza
 
 	FSphere LocalInstanceSphere = InstanceLocalBounds.ToBoxSphereBounds().GetSphere();
 
-	int32 MinLevel = 0;
-	static const auto CVarInstanceHierarchyMinCellSize = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.SceneCulling.MinCellSize"));
-	if (CVarInstanceHierarchyMinCellSize)
-	{
-		// TODO: only one code path to compute this value!!!
-		MinLevel = RenderingSpatialHash::CalcLevel(CVarInstanceHierarchyMinCellSize->GetValueOnAnyThread() - 1.0);
-	}
-
-	SortBuilder.BuildOptimizedSpatialHashOrder(InstanceTransforms.Num(), MinLevel, 
+	FInstanceDataHelpers::FSpatialHashResult SpatialHashResult = FInstanceDataHelpers::BuildSpatialHashData(InstanceTransforms.Num(),
 		[&](int32 InstanceIndex) -> FSphere
 		{
 			FMatrix InstanceLocalToWorld = InstanceTransforms[InstanceIndex] * ComponentData.PrimitiveLocalToWorld;
 			return LocalInstanceSphere.TransformBy(InstanceLocalToWorld);
-		}				
+		}
 	);
 
 	FISMPrecomputedSpatialHashData Result;
-
-	// Pack down the spatial hashes & index remap
-	Result.ProxyIndexToComponentIndexRemap.SetNumUninitialized(InstanceTransforms.Num());
-
-	FInstanceSceneDataBuffers::FCompressedSpatialHashItem CurrentItem;
-	CurrentItem.NumInstances = 0;
-
-	bool bIsIdentityIndexMap = true;
-
-	for (int32 InstanceIndex = 0; InstanceIndex < SortBuilder.SortedInstances.Num(); ++InstanceIndex)
-	{
-		int32 ComponentInstanceIndex = SortBuilder.SortedInstances[InstanceIndex].InstanceIndex;
-		bIsIdentityIndexMap = bIsIdentityIndexMap && InstanceIndex == ComponentInstanceIndex;
-		Result.ProxyIndexToComponentIndexRemap[InstanceIndex] = ComponentInstanceIndex;
-
-		bool bSameLoc = CurrentItem.NumInstances > 0 && CurrentItem.Location == SortBuilder.SortedInstances[InstanceIndex].InstanceLoc;
-		if (bSameLoc)
-		{
-			CurrentItem.NumInstances += 1;
-		}
-		else
-		{
-			if (CurrentItem.NumInstances > 0)
-			{
-				Result.Hashes.Add(CurrentItem);
-			}
-			CurrentItem.Location = SortBuilder.SortedInstances[InstanceIndex].InstanceLoc;
-			CurrentItem.NumInstances = 1;
-		}
-	}
-	if (CurrentItem.NumInstances > 0)
-	{
-		Result.Hashes.Add(CurrentItem);
-	}
-
-	// Don't store a 1:1 mapping
-	if (bIsIdentityIndexMap)
-	{
-		Result.ProxyIndexToComponentIndexRemap.Reset();
-	}
-
+	Result.Hashes = MoveTemp(SpatialHashResult.SpatialHashes);
+	Result.ProxyIndexToComponentIndexRemap = MoveTemp(SpatialHashResult.ReorderTable);
+	Result.PrimitiveLocalToWorldHash = HashLocalToWorld(ComponentData.PrimitiveLocalToWorld);
 	return Result;
 }
 
@@ -1134,6 +1116,7 @@ void FPrimitiveInstanceDataManager::WriteCookedRenderData(FArchive& Ar, FInstanc
 			// Serialize the stuff we need.
 			bHasCookedData = true;
 			Ar << bHasCookedData;
+			Ar << OptData.PrimitiveLocalToWorldHash;
 
 			OptData.Hashes.BulkSerialize(Ar);
 			OptData.ProxyIndexToComponentIndexRemap.BulkSerialize(Ar);
@@ -1155,6 +1138,8 @@ void FPrimitiveInstanceDataManager::ReadCookedRenderData(FArchive& Ar)
 	if (bHasCookedData)
 	{
 		FISMPrecomputedSpatialHashData Tmp;
+
+		Ar << Tmp.PrimitiveLocalToWorldHash;
 
 		// TODO: Pack the data representation to far fewer bits
 		Tmp.Hashes.BulkSerialize(Ar);

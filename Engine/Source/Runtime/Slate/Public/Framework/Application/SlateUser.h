@@ -117,7 +117,7 @@ public:
 	SLATE_API bool IsDragDroppingAffected(const FPointerEvent& InPointerEvent) const;
 	SLATE_API void CancelDragDrop();
 	
-	SLATE_API void ShowTooltip(const TSharedRef<IToolTip>& InTooltip, const UE::Slate::FDeprecateVector2DParameter& InSpawnLocation);
+	SLATE_API void ShowTooltip(const TSharedRef<IToolTip>& InTooltip, const UE::Slate::FDeprecateVector2DParameter& InSpawnLocation, TSharedPtr<SWindow> OwnerWindow = nullptr);
 	SLATE_API void CloseTooltip();
 	SLATE_API FVector2f GetTooltipPosition() const;
 
@@ -126,13 +126,13 @@ public:
 	SLATE_API void SetUserNavigationConfig(TSharedPtr<FNavigationConfig> InNavigationConfig);
 	TSharedPtr<FNavigationConfig> GetUserNavigationConfig() const { return UserNavigationConfig; }
 
+	SLATE_API bool HasValidFocusPath() const;
+	SLATE_API const FWeakWidgetPath& GetWeakFocusPath() const;
+
 SLATE_SCOPE:
 	static TSharedRef<FSlateUser> Create(int32 InUserIndex, TSharedPtr<ICursor> InCursor);
 	static SLATE_API TSharedRef<FSlateUser> Create(FPlatformUserId InPlatformUserId, TSharedPtr<ICursor> InCursor);
-	
-	inline bool HasValidFocusPath() const { return WeakFocusPath.IsValid(); }
-	inline const FWeakWidgetPath& GetWeakFocusPath() const { return WeakFocusPath; }
-	
+
 	inline TSharedRef<FWidgetPath> GetFocusPath() const
 	{
 		if (!StrongFocusPath.IsValid())
@@ -199,7 +199,14 @@ private:
 	SLATE_API FSlateUser(FPlatformUserId InPlatformUser, TSharedPtr<ICursor> InCursor);
 	SLATE_API void UpdatePointerPosition(uint32 PointerIndex, const FVector2f& Position);
 	SLATE_API void LockCursorInternal(const FWidgetPath& WidgetPath);
-	SLATE_API TSharedRef<SWindow> GetOrCreateTooltipWindow();
+	SLATE_API TSharedRef<SWindow> GetOrCreateTooltipWindow(TSharedPtr<SWindow> OwnerWindow = nullptr);
+
+#if WITH_SLATE_DEBUGGING
+	SLATE_API void ClearForceFieldDebug();
+	SLATE_API void HandlePaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, FSlateWindowElementList& InOutDrawElements, int32& InOutLayerId);
+
+	TArray<FSlateRect> DebugForceFieldRects;
+#endif
 
 	/** The index the user was assigned. */
 	int32 UserIndex = INDEX_NONE;
@@ -296,7 +303,10 @@ private:
 	/** Desktop Space Rect that bounds the cursor. */
 	FSlateRect LastComputedLockBounds;
 
-	/** Window that we'll re-use for spawned tool tips */
+	/** Per-owner tooltip windows. On Wayland, tooltips are xdg_popups that must be parented
+	 *  to the correct toplevel. Each toplevel gets its own tooltip window. */
+	TMap<TWeakPtr<SWindow>, TWeakPtr<SWindow>> TooltipWindowsByOwner;
+	/** The currently active tooltip window (from TooltipWindowsByOwner) */
 	TWeakPtr<SWindow> TooltipWindowPtr;
 
 	enum class ETooltipOffsetDirection : uint8
@@ -338,6 +348,10 @@ private:
 
 		/** Caches whether the tooltip has been positioned yet. */
 		bool HasBeenPositioned = false;
+
+		/** The toplevel window that sourced the tooltip. Used to detect when the tooltip
+		 *  needs to be recreated for a different parent (required on Wayland). */
+		TWeakPtr<SWindow> SourceWindow;
 	};
 	FActiveTooltipInfo ActiveTooltipInfo;
 

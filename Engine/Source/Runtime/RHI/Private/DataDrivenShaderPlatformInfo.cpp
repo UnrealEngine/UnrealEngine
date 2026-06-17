@@ -26,6 +26,7 @@ struct FDataDrivenShaderPlatformInfoEditorOnly
 {
 	TMap<FName,FText> DeviceProfileToFriendlyName;
 	EShaderPlatform PreviewShaderPlatformParent = SP_NumPlatforms;
+	EShaderPlatform RuntimePlatform = SP_NumPlatforms;
 	uint32 bCanUsePreviewPlatformForMaterialValidation : 1;
 };
 static FDataDrivenShaderPlatformInfoEditorOnly DataDrivenShaderPlatformInfoEditorOnlyInfos[SP_NumPlatforms];
@@ -214,7 +215,6 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	ADD_PROPERTY_TO_SHADERPLATFORM_FUNCTIONMAP(IsConsole, GetIsConsole);
 
 	GET_SECTION_BOOL_HELPER(bIsMobile);
-	GET_SECTION_BOOL_HELPER(bIsMetalMRT);
 	GET_SECTION_BOOL_HELPER(bIsPC);
 	GET_SECTION_BOOL_HELPER(bIsConsole);
 	GET_SECTION_BOOL_HELPER(bIsAndroidOpenGLES);
@@ -239,6 +239,7 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bInlineRayTracingRequiresBindless);
 	GET_SECTION_BOOL_HELPER(bSupportsRayTracingCallableShaders);
 	GET_SECTION_BOOL_HELPER(bSupportsRayTracingProceduralPrimitive);
+	GET_SECTION_BOOL_HELPER(bSupportsRayTracingLinearSweptSpheres);
 	GET_SECTION_BOOL_HELPER(bSupportsRayTracingTraversalStatistics);
 	GET_SECTION_BOOL_HELPER(bSupportsRayTracingIndirectInstanceData);
 	GET_SECTION_BOOL_HELPER(bSupportsRayTracingClusterOps);
@@ -275,9 +276,9 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsMeshShadersTier1);
 	GET_SECTION_BOOL_HELPER(bSupportsMeshShadersWithClipDistance);
 	GET_SECTION_INT_HELPER(MaxMeshShaderThreadGroupSize);
+	GET_SECTION_BOOL_HELPER(bStripNaniteVertexShaders);
 	GET_SECTION_BOOL_HELPER(bRequiresUnwrappedMeshShaderArgs);
 	GET_SECTION_BOOL_HELPER(bSupportsPerPixelDBufferMask);
-	GET_SECTION_BOOL_HELPER(bIsHlslcc);
 	GET_SECTION_BOOL_HELPER(bSupportsDxc);
 	GET_SECTION_BOOL_HELPER(bSupportsVariableRateShading);
 	GET_SECTION_BOOL_HELPER(bIsSPIRV);
@@ -299,6 +300,7 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsFFTBloom);
 	GET_SECTION_BOOL_HELPER(bSupportsVertexShaderLayer);
 	GET_SECTION_BOOL_HELPER(bSupportsBindless);
+	GET_SECTION_BOOL_HELPER(bSupportsDescriptorRange);
 	GET_SECTION_STATIC_SHADER_BINDING_LAYOUT_SUPPORT_HELPER(StaticShaderBindingLayoutSupport);
 	GET_SECTION_BOOL_HELPER(bSupportsVolumeTextureAtomics);
 	GET_SECTION_BOOL_HELPER(bSupportsROV);
@@ -321,6 +323,7 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsWorkGraphsTier1_1);
 	GET_SECTION_BOOL_HELPER(bSupportsDLSSShaders);
 	GET_SECTION_BOOL_HELPER(bSupportsAdaptiveGBuffer);
+	GET_SECTION_BOOL_HELPER(bSupportsSpecializationConstants);
 #undef GET_SECTION_BOOL_HELPER
 #undef GET_SECTION_INT_HELPER
 #undef GET_SECTION_SUPPORT_HELPER
@@ -382,7 +385,7 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 #else
 					const bool bIsEnabled = true;
 #endif
-					UE_CLOG(bIsEnabled, LogRHI, Warning, TEXT("Found an unknown shader platform %s in a DataDriven ini file"), *SectionName.Mid(15));
+					UE_CLOGF(bIsEnabled, LogRHI, Warning, "Found an unknown shader platform %ls in a DataDriven ini file", *SectionName.Mid(15));
 					continue;
 				}
 
@@ -461,7 +464,7 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 				}
 
 				Info.Name = *SectionName.Mid(22);
-				
+
 				ParseDataDrivenShaderInfo(SectionSettings, ShaderPlatform);
 				Info.bContainsValidPlatformInfo = true;
 				Info.bIsPreviewPlatform = true;
@@ -474,6 +477,8 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 
 				PlatformNameToShaderPlatformMap.FindOrAdd(Info.Name) = ShaderPlatform;
 
+				DataDrivenShaderPlatformInfoEditorOnlyInfos[ShaderPlatform].PreviewShaderPlatformParent = ShaderPlatform;
+
 				const TArray<FPreviewPlatformMenuItem>* Items = FDataDrivenPlatformInfoRegistry::GetMenuItemForShaderPlatformName(Info.Name);
 				if (!Items)
 				{
@@ -483,7 +488,6 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 				for (const FPreviewPlatformMenuItem & Item : *Items)
 				{
 					FDataDrivenShaderPlatformInfoEditorOnly& PreviewEditorInfo = DataDrivenShaderPlatformInfoEditorOnlyInfos[ShaderPlatform];
-					PreviewEditorInfo.PreviewShaderPlatformParent = ShaderPlatform;
 					if (!Item.OptionalFriendlyNameOverride.IsEmpty())
 					{
 						PreviewEditorInfo.DeviceProfileToFriendlyName.FindOrAdd(Item.DeviceProfileName) = Item.OptionalFriendlyNameOverride;
@@ -516,6 +520,9 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				FGenericDataDrivenShaderPlatformInfo& PreviewInfo = Infos[PreviewPlatform];
 				const FGenericDataDrivenShaderPlatformInfo& RuntimeInfo = Infos[RuntimePlatform];
 
+				FDataDrivenShaderPlatformInfoEditorOnly& PreviewEditorInfo = DataDrivenShaderPlatformInfoEditorOnlyInfos[PreviewPlatform];
+				PreviewEditorInfo.RuntimePlatform = RuntimePlatform;
+
 #define PREVIEW_USE_RUNTIME_VALUE(SettingName) \
 	PreviewInfo.SettingName = RuntimeInfo.SettingName
 
@@ -531,7 +538,6 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				// Always inherit these core settings from the preview
 				PREVIEW_USE_RUNTIME_VALUE(ShaderFormat);
 				PREVIEW_USE_RUNTIME_VALUE(Language);
-				PREVIEW_USE_RUNTIME_VALUE(bIsHlslcc);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsDxc);
 				PREVIEW_USE_RUNTIME_VALUE(bIsSPIRV);
 
@@ -562,9 +568,13 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bSupportsGen5TemporalAA);
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bSupportsMeshShadersTier0);
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bSupportsMeshShadersTier1);
+				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bStripNaniteVertexShaders);
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bSupportsMobileMultiView);
+				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(SupportsBarycentricsIntrinsics);
+				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(SupportsBarycentricsSemantic);
 
 				// Settings that need to match the runtime
+				PREVIEW_USE_RUNTIME_VALUE(bSupportsSpecializationConstants);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsGPUScene);
 				PREVIEW_USE_RUNTIME_VALUE(MaxMeshShaderThreadGroupSize);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsSceneDataCompressedTransforms);
@@ -575,13 +585,17 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsRealTypes);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsUniformBufferObjects);
 				PREVIEW_USE_RUNTIME_VALUE(bRequiresBindfulUtilityShaders);
+				PREVIEW_USE_RUNTIME_VALUE(EnablesHLSL2021ByDefault);
 
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsInlineRayTracing);
 				PREVIEW_USE_RUNTIME_VALUE(bInlineRayTracingRequiresBindless);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsRayTracingShaders);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsBindless);
+				PREVIEW_USE_RUNTIME_VALUE(bSupportsDescriptorRange);
 				PREVIEW_USE_RUNTIME_VALUE(StaticShaderBindingLayoutSupport);
 
+				PREVIEW_USE_RUNTIME_VALUE(bSupportsRayTracingClusterOps);
+				
 				// Settings that will never be supported in preview
 				PREVIEW_FORCE_DISABLE(bSupportsShaderRootConstants);
 				PREVIEW_FORCE_DISABLE(bSupportsShaderBundleDispatch);
@@ -590,6 +604,13 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				PREVIEW_FORCE_DISABLE(bSupportsDOFHybridScattering);
 				PREVIEW_FORCE_DISABLE(bSupports4ComponentUAVReadWrite);
 
+				// Metals bindless and bSupportsSceneDataCompressedTransforms need to match the max shader platform
+				if (IsMetalPlatform(GMaxRHIShaderPlatform))
+				{
+					PREVIEW_FORCE_SETTING(bSupportsBindless, Infos[GMaxRHIShaderPlatform].bSupportsBindless);
+					PREVIEW_FORCE_SETTING(bSupportsSceneDataCompressedTransforms, Infos[GMaxRHIShaderPlatform].bSupportsSceneDataCompressedTransforms);
+				}
+				
 				// Make sure we're marked valid
 				PreviewInfo.bContainsValidPlatformInfo = true;
 
@@ -606,7 +627,7 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 	}
 }
 
-FText FGenericDataDrivenShaderPlatformInfo::GetFriendlyName(const FStaticShaderPlatform Platform, FName DeviceProfileName)
+FText FGenericDataDrivenShaderPlatformInfo::GetFriendlyName(EShaderPlatform Platform, FName DeviceProfileName)
 {
 	if (IsRunningCommandlet() || GUsingNullRHI)
 	{
@@ -623,19 +644,26 @@ FText FGenericDataDrivenShaderPlatformInfo::GetFriendlyName(const FStaticShaderP
 	return FText::FromName(DeviceProfileName);
 }
 
-const EShaderPlatform FGenericDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(const FStaticShaderPlatform Platform)
+const EShaderPlatform FGenericDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(EShaderPlatform Platform)
 {
 	check(IsValid(Platform));
 	return DataDrivenShaderPlatformInfoEditorOnlyInfos[Platform].PreviewShaderPlatformParent;
 }
 
-const bool FGenericDataDrivenShaderPlatformInfo::CanUseForMaterialValidation(const FStaticShaderPlatform Platform)
+const EShaderPlatform FGenericDataDrivenShaderPlatformInfo::GetPreviewRuntimePlatform(EShaderPlatform Platform)
+{
+	check(IsValid(Platform));
+	check(GetIsPreviewPlatform(Platform));
+	return DataDrivenShaderPlatformInfoEditorOnlyInfos[Platform].RuntimePlatform;
+}
+
+const bool FGenericDataDrivenShaderPlatformInfo::CanUseForMaterialValidation(EShaderPlatform Platform)
 {
 	check(IsValid(Platform));
 	return DataDrivenShaderPlatformInfoEditorOnlyInfos[Platform].bCanUsePreviewPlatformForMaterialValidation || !Infos[Platform].bIsPreviewPlatform;
 }
 
-FName FGenericDataDrivenShaderPlatformInfo::GetPreferredShaderCodeFormat(const FStaticShaderPlatform Platform)
+FName FGenericDataDrivenShaderPlatformInfo::GetPreferredShaderCodeFormat(EShaderPlatform Platform)
 {
 	return FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Platform) ? GRHIGlobals.PreferredPreviewShaderCodeFormat : NAME_None;
 }

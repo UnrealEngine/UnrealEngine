@@ -10,7 +10,7 @@ class ICookOnTheFlyServerTransport
 {
 public:
 	ICookOnTheFlyServerTransport() {};
-	virtual ~ICookOnTheFlyServerTransport() {};
+	virtual ~ICookOnTheFlyServerTransport() = default;
 
 	virtual bool Initialize(const TCHAR*) = 0;
 	virtual void Disconnect() = 0;

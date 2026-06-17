@@ -19,25 +19,25 @@ FCEFResourceContextHandler::FCEFResourceContextHandler(FWebBrowserSingleton * In
 
 FString ResourceTypeToString(const CefRequest::ResourceType& Type)
 {
-	const static FString ResourceType_MainFrame(TEXT("MAIN_FRAME"));
-	const static FString ResourceType_SubFrame(TEXT("SUB_FRAME"));
-	const static FString ResourceType_StyleSheet(TEXT("STYLESHEET"));
-	const static FString ResourceType_Script(TEXT("SCRIPT"));
-	const static FString ResourceType_Image(TEXT("IMAGE"));
-	const static FString ResourceType_FontResource(TEXT("FONT_RESOURCE"));
-	const static FString ResourceType_SubResource(TEXT("SUB_RESOURCE"));
-	const static FString ResourceType_Object(TEXT("OBJECT"));
-	const static FString ResourceType_Media(TEXT("MEDIA"));
-	const static FString ResourceType_Worker(TEXT("WORKER"));
-	const static FString ResourceType_SharedWorker(TEXT("SHARED_WORKER"));
-	const static FString ResourceType_Prefetch(TEXT("PREFETCH"));
-	const static FString ResourceType_Favicon(TEXT("FAVICON"));
-	const static FString ResourceType_XHR(TEXT("XHR"));
-	const static FString ResourceType_Ping(TEXT("PING"));
-	const static FString ResourceType_ServiceWorker(TEXT("SERVICE_WORKER"));
-	const static FString ResourceType_CspReport(TEXT("CSP_REPORT"));
-	const static FString ResourceType_PluginResource(TEXT("PLUGIN_RESOURCE"));
-	const static FString ResourceType_Unknown(TEXT("UNKNOWN"));
+	const static FString ResourceType_MainFrame("MAIN_FRAME");
+	const static FString ResourceType_SubFrame("SUB_FRAME");
+	const static FString ResourceType_StyleSheet("STYLESHEET");
+	const static FString ResourceType_Script("SCRIPT");
+	const static FString ResourceType_Image("IMAGE");
+	const static FString ResourceType_FontResource("FONT_RESOURCE");
+	const static FString ResourceType_SubResource("SUB_RESOURCE");
+	const static FString ResourceType_Object("OBJECT");
+	const static FString ResourceType_Media("MEDIA");
+	const static FString ResourceType_Worker("WORKER");
+	const static FString ResourceType_SharedWorker("SHARED_WORKER");
+	const static FString ResourceType_Prefetch("PREFETCH");
+	const static FString ResourceType_Favicon("FAVICON");
+	const static FString ResourceType_XHR("XHR");
+	const static FString ResourceType_Ping("PING");
+	const static FString ResourceType_ServiceWorker("SERVICE_WORKER");
+	const static FString ResourceType_CspReport("CSP_REPORT");
+	const static FString ResourceType_PluginResource("PLUGIN_RESOURCE");
+	const static FString ResourceType_Unknown("UNKNOWN");
 
 	FString TypeStr;
 	switch (Type)
@@ -103,15 +103,7 @@ FString ResourceTypeToString(const CefRequest::ResourceType& Type)
 	return TypeStr;
 }
 
-CefResourceRequestHandler::ReturnValue FCEFResourceContextHandler::OnBeforeResourceLoad(
-	CefRefPtr<CefBrowser> Browser,
-	CefRefPtr<CefFrame> Frame,
-	CefRefPtr<CefRequest> Request,
-#if CEF_VERSION_MAJOR < 128
-	CefRefPtr<CefRequestCallback> Callback)
-#else
-	CefRefPtr<CefCallback> Callback)
-#endif
+CefResourceRequestHandler::ReturnValue FCEFResourceContextHandler::OnBeforeResourceLoad(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, CefRefPtr<CefCallback> Callback)
 {
 #ifdef DEBUG_ONBEFORELOAD
 	auto url = Request->GetURL();
@@ -132,7 +124,7 @@ CefResourceRequestHandler::ReturnValue FCEFResourceContextHandler::OnBeforeResou
 	// Current thread is IO thread. We need to invoke BrowserWindow->GetResourceContent on the UI (aka Game) thread:
 	CefPostTask(TID_UI, new FCEFBrowserClosureTask(this, [=, this]()
 	{
-		const FString LanguageHeaderText(TEXT("Accept-Language"));
+		const FString LanguageHeaderText("Accept-Language");
 		const FString LocaleCode = FWebBrowserSingleton::GetCurrentLocaleCode();
 		CefRequest::HeaderMap HeaderMap;
 		Request->GetHeaderMap(HeaderMap);
@@ -163,11 +155,7 @@ CefResourceRequestHandler::ReturnValue FCEFResourceContextHandler::OnBeforeResou
 
 		Request->SetHeaderMap(HeaderMap);
 
-#if CEF_VERSION_MAJOR < 128
-		Callback->Continue(true);
-#else
 		Callback->Continue();
-#endif
 	}));
 
 	// Tell CEF that we're handling this asynchronously.

@@ -65,7 +65,7 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 		}
 	}
 
-	static inline uint32 CeilLogTwo( uint32 Arg )
+	static constexpr inline uint32 CeilLogTwo( uint32 Arg )
 	{
 		// if Arg is 0, change it to 1 so that we return 0
 		Arg = Arg ? Arg : 1;
@@ -152,12 +152,37 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 		}
 	}
 
-#if PLATFORM_ENABLE_POPCNT_INTRINSIC
-	static UE_FORCEINLINE_HINT int32 CountBits(uint64 Bits)
+	[[nodiscard]] static constexpr inline int32 CountBits(uint32 Bits)
 	{
-		return _mm_popcnt_u64(Bits);
+		UE_IF_CONSTEVAL
+		{
+			return FGenericPlatformMath::CountBits(Bits);
+		}
+		else
+		{
+			return (int32)__popcnt(Bits);
+		}
 	}
-#endif
+
+	[[nodiscard]] static constexpr inline int32 CountBits64(uint64 Bits)
+	{
+		UE_IF_CONSTEVAL
+		{
+			return FGenericPlatformMath::CountBits64(Bits);
+		}
+		else
+		{
+			return (int32)__popcnt64(Bits);
+		}
+	}
+
+	template <UE::CIntegral T>
+		requires (sizeof(T) > 4)
+	[[nodiscard]] UE_REWRITE static constexpr int32 CountBits(T Bits)
+	{
+		UE_STATIC_DEPRECATE(5.8, sizeof(T) > 4, "CountBits for 64-bit values has been deprecated, please use CountBits64 instead.");
+		return CountBits64(Bits);
+	}
 
 #endif
 };

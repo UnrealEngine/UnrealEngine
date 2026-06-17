@@ -6,6 +6,7 @@
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/NonManifoldMappingSupport.h"
 #include "Util/ProgressCancel.h"
+#include "Solvers/PrecomputedMeshWeightData.h"
 #include "Math/UnrealMathUtility.h"
 #include "Parameterization/MeshLocalParam.h"
 #include "DynamicMesh/MeshNormals.h"
@@ -127,74 +128,193 @@ EOperationValidationResult TSmoothBoneWeights<BoneIndexType, BoneWeightType>::Va
 }
 
 template <typename BoneIndexType, typename BoneWeightType>
-bool TSmoothBoneWeights<BoneIndexType, BoneWeightType>::SmoothWeightsAtVertex(const int32  VertexID,
+void TSmoothBoneWeights<BoneIndexType, BoneWeightType>::ComputeEdgeWeightsIfNeeded()
+{
+	if (EdgeWeightMethod == ESmoothBoneWeightsEdgeWeightMethod::CotanWeights
+		&& CotangentEdgeWeights.Num() != SourceMesh->MaxEdgeID())
+	{
+		UE::MeshDeformation::ConstructEdgeCotanWeightsDataArray(*SourceMesh, CotangentEdgeWeights);
+	}
+}
+
+template <typename BoneIndexType, typename BoneWeightType>
+bool TSmoothBoneWeights<BoneIndexType, BoneWeightType>::SmoothWeightsAtVertex(const int32 VertexID,
 																			  const BoneWeightType VertexFalloff,
 																			  TMap<BoneIndexType, BoneWeightType>& OutFinalWeights)
 {
+	// The non-locked overload is a special case of the locked overload with no locked bones.
+	const TSet<BoneIndexType> EmptyLockedBones;
+	return SmoothWeightsAtVertex(VertexID, VertexFalloff, EmptyLockedBones, OutFinalWeights);
+}
+
+template <typename BoneIndexType, typename BoneWeightType>
+bool TSmoothBoneWeights<BoneIndexType, BoneWeightType>::SmoothWeightsAtVertex(
+	const int32 VertexID,
+	const BoneWeightType VertexFalloff,
+	const TSet<BoneIndexType>& LockedBones,
+	TMap<BoneIndexType, BoneWeightType>& OutFinalWeights)
+{
 	using namespace SmoothBoneWeightsLocals;
-	
-	// const UE::Geometry::FNonManifoldMappingSupport NonManifoldMappingSupport(*SourceMesh);
 
-	// for each vertex in the stamp...
-	constexpr int32 AvgNumNeighbors = 8;
-	using VertexNeighborWeights = TArray<BoneWeightType, TInlineAllocator<AvgNumNeighbors>>;
-	TArray<int32> AllNeighborVertices;
-	TMap<BoneIndexType, VertexNeighborWeights> WeightsOnAllNeighbors;
-	// const int32 SrcVertexID = NonManifoldMappingSupport.GetOriginalNonManifoldVertexID(VertexID);
+	ComputeEdgeWeightsIfNeeded();
 
-	// get list of all neighboring vertices, AND this vertex
-	AllNeighborVertices.Add(VertexID);
+	OutFinalWeights.Reset();
+
+	// Identify locked influences on the source vertex; they are preserved exactly
+	// and the remaining (1 - TotalLockedWeight) is the budget for unlocked bones.
+	TMap<BoneIndexType, BoneWeightType> LockedWeights;
+	BoneWeightType TotalLockedWeight = (BoneWeightType)0.0;
+	for (int32 Index = 0; Index < DataSource->GetBoneNum(VertexID); ++Index)
+	{
+		const BoneIndexType BoneIndex = DataSource->GetBoneIndex(VertexID, Index);
+		if (LockedBones.Contains(BoneIndex))
+		{
+			const BoneWeightType Weight = DataSource->GetBoneWeight(VertexID, Index);
+			LockedWeights.Add(BoneIndex, Weight);
+			TotalLockedWeight += Weight;
+		}
+	}
+	const BoneWeightType AvailableWeight = FMath::Max((BoneWeightType)0.0, (BoneWeightType)1.0 - TotalLockedWeight);
+
+	// Compute the neighborhood-average distribution over unlocked bones using a
+	// standard Laplacian formulation: a single edge-weight denominator summed
+	// across all contributing neighbors. Self is intentionally excluded — the
+	// lerp at the end provides old-value retention, and including self with a
+	// fixed weight would break the cotan formulation.
+	TMap<BoneIndexType, BoneWeightType> WeightedBoneSum;
+	BoneWeightType TotalEdgeWeight = (BoneWeightType)0.0;
+
 	for (const int32 NeighborVertexID : SourceMesh->VtxVerticesItr(VertexID))
 	{
-		AllNeighborVertices.Add(NeighborVertexID);
-	}
+		BoneWeightType EdgeWeight = (BoneWeightType)1.0;
+		if (EdgeWeightMethod == ESmoothBoneWeightsEdgeWeightMethod::CotanWeights)
+		{
+			const int32 EdgeId = SourceMesh->FindEdge(VertexID, NeighborVertexID);
+			if (EdgeId != FDynamicMesh3::InvalidID)
+			{
+				// Cotangent weights can be negative; clamp to zero to keep the
+				// smoothing operator on the simplex (same as FSmoothDynamicMeshAttributes).
+				EdgeWeight = static_cast<BoneWeightType>(FMath::Max(0.0, CotangentEdgeWeights[EdgeId]));
+			}
+			else
+			{
+				EdgeWeight = (BoneWeightType)0.0;
+			}
+		}
 
-	// get all weights above a given threshold across ALL neighbors (including self)
-	for (const int32 NeighborVertexID : AllNeighborVertices)
-	{
+		if (EdgeWeight <= (BoneWeightType)0.0)
+		{
+			continue;
+		}
+
 		for (int32 Index = 0; Index < DataSource->GetBoneNum(NeighborVertexID); ++Index)
-		{	
+		{
+			const BoneIndexType BoneIndex = DataSource->GetBoneIndex(NeighborVertexID, Index);
+			if (LockedBones.Contains(BoneIndex))
+			{
+				continue;
+			}
 			const BoneWeightType Weight = DataSource->GetBoneWeight(NeighborVertexID, Index);
 			if (Weight > MinimumWeightThreshold)
 			{
-				VertexNeighborWeights& BoneWeights = WeightsOnAllNeighbors.FindOrAdd(DataSource->GetBoneIndex(NeighborVertexID, Index));
-				BoneWeights.Add(Weight);
+				WeightedBoneSum.FindOrAdd(BoneIndex) += EdgeWeight * Weight;
 			}
 		}
+		TotalEdgeWeight += EdgeWeight;
 	}
 
-	// calculate single average weight of each bone on all the neighbors
-	OutFinalWeights.Reset();
-	for (const TTuple<BoneIndexType, VertexNeighborWeights>& NeighborWeights : WeightsOnAllNeighbors)
+	// Build the neighborhood-average target, scaled to the unlocked weight budget.
+	// (When there are no locked bones, AvailableWeight == 1 and this collapses to
+	// a plain Laplacian average that already sums to 1.)
+	TMap<BoneIndexType, BoneWeightType> NeighborhoodTarget;
+	if (!FMath::IsNearlyZero(TotalEdgeWeight))
 	{
-		BoneWeightType TotalWeightOnThisBone = (BoneWeightType) 0.f;
-		for (const BoneWeightType& Value : NeighborWeights.Value)
+		const BoneWeightType Scale = AvailableWeight / TotalEdgeWeight;
+		NeighborhoodTarget.Reserve(WeightedBoneSum.Num());
+		for (const TTuple<BoneIndexType, BoneWeightType>& Entry : WeightedBoneSum)
 		{
-			TotalWeightOnThisBone += Value;
+			NeighborhoodTarget.Add(Entry.Key, Entry.Value * Scale);
 		}
-		OutFinalWeights.Add(NeighborWeights.Key, TotalWeightOnThisBone / (BoneWeightType)NeighborWeights.Value.Num());
 	}
 
-	// normalize the weights
-	NormalizeWeights(OutFinalWeights);
-
-	// lerp weights from previous values, to fully relaxed values by brush strength scaled by falloff
-	for (TTuple<BoneIndexType, BoneWeightType>& FinalWeight : OutFinalWeights)
+	// If neighbors gave no usable signal, smoothing is a no-op for this vertex.
+	// Populate OutFinalWeights with the vertex's current weights (locked + unlocked)
+	// so callers that overwrite the vertex (e.g. FSmoothDynamicMeshVertexSkinWeights,
+	// which builds a fresh FBoneWeights from this map and calls Attribute->SetValue)
+	// don't wipe out bones that are absent from the map. Callers that record
+	// per-bone edits (e.g. the paint tool) will simply record no-op edits.
+	if (NeighborhoodTarget.IsEmpty())
 	{
-		const BoneIndexType BoneIndex = FinalWeight.Key;
-		BoneWeightType NewWeight = FinalWeight.Value;
-		BoneWeightType OldWeight = DataSource->GetWeightOfBoneOnVertex(VertexID, BoneIndex);
-		FinalWeight.Value = FMath::Lerp<BoneWeightType>(OldWeight, NewWeight, VertexFalloff);
+		const int32 NumBones = DataSource->GetBoneNum(VertexID);
+		OutFinalWeights.Reserve(NumBones);
+		for (int32 Index = 0; Index < NumBones; ++Index)
+		{
+			OutFinalWeights.Add(
+				DataSource->GetBoneIndex(VertexID, Index),
+				DataSource->GetBoneWeight(VertexID, Index));
+		}
+		if (Cancelled())
+		{
+			return false;
+		}
+		return true;
 	}
 
-	// normalize again
-	NormalizeWeights(OutFinalWeights);
+	// Clamp the lerp factor to [0,1]. Values outside this range cause the lerp
+	// to extrapolate, producing weights outside the simplex (negative or > 1)
+	// which then feed back into subsequent strokes and cause unbounded oscillation.
+	const BoneWeightType ClampedFalloff = FMath::Clamp(VertexFalloff, (BoneWeightType)0.0, (BoneWeightType)1.0);
 
-	if (Cancelled()) 
+	// Lerp from the source vertex's current unlocked weights toward the
+	// neighborhood target. We must include every unlocked bone present on the
+	// source vertex (so bones with no neighborhood representation fade toward 0)
+	// and every bone in the neighborhood target (so new influences can flow in).
+	for (int32 Index = 0; Index < DataSource->GetBoneNum(VertexID); ++Index)
+	{
+		const BoneIndexType BoneIndex = DataSource->GetBoneIndex(VertexID, Index);
+		if (LockedBones.Contains(BoneIndex))
+		{
+			continue;
+		}
+		const BoneWeightType OldWeight = DataSource->GetBoneWeight(VertexID, Index);
+		const BoneWeightType TargetWeight = NeighborhoodTarget.FindRef(BoneIndex);
+		OutFinalWeights.Add(BoneIndex, FMath::Lerp<BoneWeightType>(OldWeight, TargetWeight, ClampedFalloff));
+	}
+	for (const TTuple<BoneIndexType, BoneWeightType>& Entry : NeighborhoodTarget)
+	{
+		if (!OutFinalWeights.Contains(Entry.Key))
+		{
+			OutFinalWeights.Add(Entry.Key, FMath::Lerp<BoneWeightType>((BoneWeightType)0.0, Entry.Value, ClampedFalloff));
+		}
+	}
+
+	BoneWeightType UnlockedSum = (BoneWeightType)0.0;
+	for (TTuple<BoneIndexType, BoneWeightType>& Entry : OutFinalWeights)
+	{
+		ensureMsgf(Entry.Value >= -static_cast<BoneWeightType>(UE_KINDA_SMALL_NUMBER),
+			TEXT("Smoothing produced out-of-range weight %f for bone %d on vertex %d before renormalize."),
+			static_cast<float>(Entry.Value), Entry.Key, VertexID);
+		Entry.Value = FMath::Max((BoneWeightType)0.0, Entry.Value);
+		UnlockedSum += Entry.Value;
+	}
+	if (!FMath::IsNearlyZero(UnlockedSum))
+	{
+		const BoneWeightType Rescale = AvailableWeight / UnlockedSum;
+		for (TTuple<BoneIndexType, BoneWeightType>& Entry : OutFinalWeights)
+		{
+			Entry.Value *= Rescale;
+		}
+	}
+
+	// Append locked bones unchanged. Combined with the unlocked budget above,
+	// the total weight on the vertex sums to 1.
+	OutFinalWeights.Append(LockedWeights);
+
+	if (Cancelled())
 	{
 		return false;
 	}
-		
+
 	return true;
 }
 

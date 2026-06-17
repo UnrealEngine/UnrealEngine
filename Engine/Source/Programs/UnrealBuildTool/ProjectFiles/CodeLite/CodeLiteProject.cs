@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -12,29 +13,11 @@ namespace UnrealBuildTool
 {
 	class CodeLiteProject : ProjectFile
 	{
-		FileReference? OnlyGameProject;
+		readonly FileReference? OnlyGameProject;
 
 		public CodeLiteProject(FileReference InitFilePath, DirectoryReference BaseDir, FileReference? InOnlyGameProject) : base(InitFilePath, BaseDir)
 		{
 			OnlyGameProject = InOnlyGameProject;
-		}
-
-		// Check if the XElement is empty.
-		bool IsEmpty(IEnumerable<XElement> en)
-		{
-			foreach (XElement c in en)
-			{
-				return false;
-			}
-			return true;
-		}
-
-		string GetPathRelativeTo(string BasePath, string ToPath)
-		{
-			Uri path1 = new Uri(BasePath);
-			Uri path2 = new Uri(ToPath);
-			Uri diff = path1.MakeRelativeUri(path2);
-			return diff.ToString();
 		}
 
 		public override bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
@@ -125,17 +108,17 @@ namespace UnrealBuildTool
 						(ProjectTargetType == TargetType.Game) ||
 						(ProjectTargetType == TargetType.Server))
 					{
-						if (TargetName.Equals("UnrealClient") ||
-							TargetName.Equals("UnrealServer") ||
-							TargetName.Equals("UnrealGame") ||
-							TargetName.Equals("UnrealEditor"))
+						if (TargetName.Equals("UnrealClient", StringComparison.Ordinal) ||
+							TargetName.Equals("UnrealServer", StringComparison.Ordinal) ||
+							TargetName.Equals("UnrealGame", StringComparison.Ordinal) ||
+							TargetName.Equals("UnrealEditor", StringComparison.Ordinal))
 						{
 							int Idx = Unreal.EngineDirectory.FullName.Length;
 							CurrentFilePath = Path.GetDirectoryName(Path.GetFullPath(CurrentFile.Reference.FullName))!.Substring(Idx);
 						}
 						else
 						{
-							int Idx = Path.GetDirectoryName(CurrentFile.Reference.FullName)!.IndexOf(ProjectNameRaw) + ProjectNameRaw.Length;
+							int Idx = Path.GetDirectoryName(CurrentFile.Reference.FullName)!.IndexOf(ProjectNameRaw, StringComparison.Ordinal) + ProjectNameRaw.Length;
 							CurrentFilePath = Path.GetDirectoryName(CurrentFile.Reference.FullName)!.Substring(Idx);
 						}
 					}
@@ -144,7 +127,7 @@ namespace UnrealBuildTool
 						//
 						// We do not need all the editors subfolders to show the content. Find the correct programs subfolder.
 						//
-						int Idx = Path.GetDirectoryName(CurrentFile.Reference.FullName)!.IndexOf(TargetName) + TargetName.Length;
+						int Idx = Path.GetDirectoryName(CurrentFile.Reference.FullName)!.IndexOf(TargetName, StringComparison.Ordinal) + TargetName.Length;
 						CurrentFilePath = Path.GetDirectoryName(CurrentFile.Reference.FullName)!.Substring(Idx);
 					}
 
@@ -170,7 +153,7 @@ namespace UnrealBuildTool
 						// Let's look if there is a virtual folder withint the current XElement.
 						//
 						IEnumerable<XElement> tests = root.Elements("VirtualDirectory");
-						if (IsEmpty(tests))
+						if (!tests.Any())
 						{
 							//
 							// No, then we have to create.
@@ -335,13 +318,13 @@ namespace UnrealBuildTool
 					XAttribute GeneralExecutableToRun = new XAttribute("Command", ExecutableToRun);
 					if (ProjectTargetType == TargetType.Game)
 					{
-						if (CurConf.ToString().Contains("Debug"))
+						if (CurConf.ToString().Contains("Debug", StringComparison.Ordinal))
 						{
 							string commandArguments = " -debug";
 							XAttribute GeneralExecutableToRunArguments = new XAttribute("CommandArguments", commandArguments);
 							CodeLiteConfigurationGeneral.Add(GeneralExecutableToRunArguments);
 						}
-						if (TargetName.Equals("UnrealGame"))
+						if (TargetName.Equals("UnrealGame", StringComparison.Ordinal))
 						{
 							XAttribute GeneralExecutableWorkingDirectory = new XAttribute("WorkingDirectory", UnrealEngineEditorWorkingDirectory);
 							CodeLiteConfigurationGeneral.Add(GeneralExecutableWorkingDirectory);
@@ -475,7 +458,7 @@ namespace UnrealBuildTool
 					//
 					if (ProjectTargetType == TargetType.Game)
 					{
-						string CookGameCommandLine = "dotnet AutomationTool.exe BuildCookRun ";
+						string CookGameCommandLine = "dotnet AutomationTool.dll BuildCookRun ";
 
 						// Projects filename
 						if (OnlyGameProject != null)

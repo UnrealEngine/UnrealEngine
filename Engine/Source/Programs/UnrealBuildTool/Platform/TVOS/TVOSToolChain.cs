@@ -4,16 +4,10 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool
 {
-	class TVOSToolChainSettings : IOSToolChainSettings
-	{
-		public TVOSToolChainSettings(IOSProjectSettings ProjectSettings, ILogger Logger) 
-			: base("AppleTVOS", "AppleTVSimulator", "tvos", ProjectSettings, Logger)
-		{
-		}
-	}
-
 	class TVOSToolChain : IOSToolChain
 	{
+		protected override string XnuPlatformDefine => "XNU_PLATFORM_AppleTVOS";
+
 		public TVOSToolChain(ReadOnlyTargetRules InTarget, TVOSProjectSettings InProjectSettings, ILogger InLogger)
 			: base(InTarget, InProjectSettings, () => new TVOSToolChainSettings(InProjectSettings, InLogger), ClangToolChainOptions.None, InLogger)
 		{

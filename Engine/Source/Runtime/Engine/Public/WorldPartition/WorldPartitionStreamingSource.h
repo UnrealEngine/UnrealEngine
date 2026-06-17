@@ -4,6 +4,7 @@
 #include "Math/Color.h"
 #include "Math/RandomStream.h"
 #include "HAL/IConsoleManager.h"
+#include "Math/Box2D.h"
 #include "WorldPartitionStreamingSource.generated.h"
 
 /** See https://en.wikipedia.org/wiki/Spherical_sector. */
@@ -213,7 +214,7 @@ public:
 /**
  * Streaming Source Target State
  */
-UENUM()
+UENUM(BlueprintType)
 enum class EStreamingSourceTargetState : uint8
 {
 	Loaded,
@@ -245,6 +246,7 @@ struct FWorldPartitionStreamingQuerySource
 		, Radius(0.f)
 		, bUseGridLoadingRange(true)
 		, bDataLayersOnly(false)
+		, bIncludeAnyDataLayer(false)
 		, bSpatialQuery(true)
 		, Rotation(ForceInitToZero)
 		, TargetBehavior(EStreamingSourceTargetBehavior::Include)
@@ -255,17 +257,11 @@ struct FWorldPartitionStreamingQuerySource
 		, Radius(0.f)
 		, bUseGridLoadingRange(true)
 		, bDataLayersOnly(false)
+		, bIncludeAnyDataLayer(false)
 		, bSpatialQuery(true)
 		, Rotation(ForceInitToZero)
 		, TargetBehavior(EStreamingSourceTargetBehavior::Include)
 	{}
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FWorldPartitionStreamingQuerySource(const FWorldPartitionStreamingQuerySource& Other) = default;
-	FWorldPartitionStreamingQuerySource& operator=(const FWorldPartitionStreamingQuerySource& Other) = default;
-	FWorldPartitionStreamingQuerySource(FWorldPartitionStreamingQuerySource&& Other) = default;
-	FWorldPartitionStreamingQuerySource& operator=(FWorldPartitionStreamingQuerySource&& Other) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/* Location to query. (not used if bSpatialQuery is false) */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Query")
@@ -280,14 +276,19 @@ struct FWorldPartitionStreamingQuerySource
 	bool bUseGridLoadingRange;
 
 	/* Optional list of data layers to specialize the query. If empty only non data layer cells will be returned by the query. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Query")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Query", meta = (EditCondition = "!bIncludeAnyDataLayer"))
 	TArray<FName> DataLayers;
 
 	/* If True, Only cells that are in a data layer found in DataLayers property will be returned by the query. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Query")
 	bool bDataLayersOnly;
 
-	/* If False, Location/Radius will not be used to find the cells. Only AlwaysLoaded cells will be returned by the query. */
+	/* If True, Include cells that have DataLayers without caring for a match in the DataLayers array. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Query")
+	bool bIncludeAnyDataLayer;
+	
+
+	/* If False, Location/Radius will not be used to find spatial cells. Non-spatial cells are always returned by the query, but can be further filtered by bDataLayersOnly. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Query")
 	bool bSpatialQuery;
 
@@ -298,9 +299,6 @@ struct FWorldPartitionStreamingQuerySource
 	EStreamingSourceTargetBehavior TargetBehavior;
 
 	TSet<FName> TargetGrids;
-
-	UE_DEPRECATED(5.4, "TargetHLODLayers is depredcated, use TargetGrids instead.")
-	TSet<FSoftObjectPath> TargetHLODLayers;
 	
 	TArray<FStreamingSourceShape> Shapes;
 
@@ -386,13 +384,6 @@ struct FWorldPartitionStreamingSource
 		, ExtraAngle(0)
 	{}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FWorldPartitionStreamingSource(const FWorldPartitionStreamingSource& Other) = default;
-	FWorldPartitionStreamingSource& operator=(const FWorldPartitionStreamingSource& Other) = default;
-	FWorldPartitionStreamingSource(FWorldPartitionStreamingSource&& Other) = default;
-	FWorldPartitionStreamingSource& operator=(FWorldPartitionStreamingSource&& Other) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	FColor GetDebugColor() const
 	{
 		if (!DebugColor.ToPackedBGRA())
@@ -433,15 +424,11 @@ struct FWorldPartitionStreamingSource
 	/** Color used for debugging. */
 	FColor DebugColor;
 
-	/** Defines how TargetGrids/TargetHLODLayers will be applied to this streaming source. */
+	/** Defines how TargetGrids will be applied to this streaming source. */
 	EStreamingSourceTargetBehavior TargetBehavior;
 
 	/** When set, this will change how this streaming source is applied to the provided runtime streaming grids based on the TargetBehavior. */
 	TSet<FName> TargetGrids;
-	
-	/** When set, this will change how this streaming source is applied to the provided HLODLayers based on the TargetBehavior. */
-	UE_DEPRECATED(5.4, "TargetHLODLayers is depredcated, use TargetGrids instead.")
-	TSet<FSoftObjectPath> TargetHLODLayers;
 
 	/** Source internal shapes. When none are provided, a sphere is automatically used. It's radius is equal to grid's loading range and center equals source's location. */
 	TArray<FStreamingSourceShape> Shapes;

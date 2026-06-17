@@ -3,6 +3,7 @@
 #include "AnimDataController.h"
 #include "Animation/Skeleton.h"
 #include "AnimDataControllerActions.h"
+#include "ChangeTransactor.h"
 #include "MovieSceneTimeHelpers.h"
 
 #include "Animation/AnimData/IAnimationDataModel.h"
@@ -38,8 +39,13 @@ void UAnimDataController::SetModel(TScriptInterface<IAnimationDataModel> InModel
 void UAnimDataController::OpenBracket(const FText& InTitle, bool bShouldTransact /*= true*/)
 {
 	ValidateModel();
+	
+	if (BracketDepth == 0)
+	{
+		bShouldTransactBracket = bShouldTransact;
+	}
 
-	if (UE::FChangeTransactor::CanTransactChanges() && !ChangeTransactor.IsTransactionPending() && bShouldTransact)
+	if (UE::FChangeTransactor::CanTransactChanges() && !ChangeTransactor.IsTransactionPending() && ShouldTransact(bShouldTransact))
 	{
 		ChangeTransactor.OpenTransaction(InTitle);
 
@@ -71,7 +77,7 @@ void UAnimDataController::CloseBracket(bool bShouldTransact /*= true*/)
 
 	if (BracketDepth == 0)
 	{
-		if (UE::FChangeTransactor::CanTransactChanges() && bShouldTransact)
+		if (UE::FChangeTransactor::CanTransactChanges() && ShouldTransact(bShouldTransact && bShouldTransactBracket))
 		{
 			ensure(ChangeTransactor.IsTransactionPending());
 
@@ -81,6 +87,8 @@ void UAnimDataController::CloseBracket(bool bShouldTransact /*= true*/)
 		}
 		
 		Model->GetNotifier().Notify(EAnimDataModelNotifyType::BracketClosed);
+
+		bShouldTransactBracket = false;
 	}
 }
 
@@ -290,7 +298,7 @@ bool UAnimDataController::RemoveBoneTracksMissingFromSkeleton(const USkeleton* S
 			FBracket Bracket = ConditionalBracket(LOCTEXT("RemoveBoneTracksMissingFromSkeleton", "Validating Bone Animation Track Data against Skeleton"), bShouldTransact);
 			for (const FName& TrackName : TracksToBeRemoved)
 			{
-				RemoveBoneTrack(TrackName);
+				RemoveBoneTrack(TrackName, bShouldTransact);
 			}
 
 			for (const FName& TrackName : TracksUpdated)
@@ -340,7 +348,7 @@ void UAnimDataController::UpdateAttributesFromSkeleton(const USkeleton* Skeleton
 			FBracket Bracket = ConditionalBracket(LOCTEXT("VerifyAttributeBoneNames", "Remapping Animation Attribute Data"), bShouldTransact);
 			for (const FAnimationAttributeIdentifier& Identifier : ToRemoveIdentifiers)
 			{
-				RemoveAttribute(Identifier);
+				RemoveAttribute(Identifier, bShouldTransact);
 			}
 			
 			for (const TPair<FAnimationAttributeIdentifier, int32>& Pair : ToDuplicateIdentifiers)
@@ -348,8 +356,8 @@ void UAnimDataController::UpdateAttributesFromSkeleton(const USkeleton* Skeleton
 				const FAnimationAttributeIdentifier& DuplicateIdentifier = Pair.Key;
 				FAnimationAttributeIdentifier NewIdentifier(DuplicateIdentifier.GetName(), Pair.Value, DuplicateIdentifier.GetBoneName(), DuplicateIdentifier.GetType());
 
-				DuplicateAttribute(Pair.Key, NewIdentifier);
-				RemoveAttribute(Pair.Key);
+				DuplicateAttribute(Pair.Key, NewIdentifier, bShouldTransact);
+				RemoveAttribute(Pair.Key, bShouldTransact);
 			}	
 		}
 	}
@@ -1060,7 +1068,7 @@ bool UAnimDataController::SetCurveKey(const FAnimationCurveIdentifier& CurveId, 
 		Payload.Identifier = CurveId;
 
 		// Set or add rich curve value
-		const FKeyHandle Handle = RichCurve->FindKey(Key.Time, 0.f);
+		const FKeyHandle Handle = RichCurve->FindKey(Key.Time);
 		if (Handle != FKeyHandle::Invalid())
 		{
 			FTransaction Transaction = ConditionalTransaction(LOCTEXT("SetNamedCurveKey", "Setting Curve Key"), bShouldTransact);
@@ -1100,7 +1108,7 @@ bool UAnimDataController::RemoveCurveKey(const FAnimationCurveIdentifier& CurveI
 		Payload.Identifier = CurveId;
 
 		// Remove key at time value		
-		const FKeyHandle Handle = RichCurve->FindKey(Time, 0.f);
+		const FKeyHandle Handle = RichCurve->FindKey(Time);
 		if (Handle != FKeyHandle::Invalid())
 		{
 			FTransaction Transaction = ConditionalTransaction(LOCTEXT("RemoveNamedCurveKey", "Removing Curve Key"), bShouldTransact);
@@ -1294,7 +1302,7 @@ bool UAnimDataController::RemoveBoneTrack(FName BoneName, bool bShouldTransact /
 		return false;
 	}
 
-	const FBoneAnimationTrack* ExistingTrackPtr = Model->FindBoneTrackByName(BoneName);
+	const FBoneAnimationTrack* ExistingTrackPtr = Model->GetBoneAnimationTracks().FindByPredicate([BoneName](const FBoneAnimationTrack& SearchTrack) { return SearchTrack.Name == BoneName; });
 
 	if (ExistingTrackPtr != nullptr)
 	{
@@ -1709,6 +1717,11 @@ void UAnimDataController::ResizeAttributes(float NewLength, bool bInserted, floa
 	}
 }
 
+bool UAnimDataController::ShouldTransact(bool bInLocalShouldTransact) const
+{
+	return bInLocalShouldTransact && (BracketDepth == 0 || bShouldTransactBracket);
+}
+
 bool UAnimDataController::AddAttribute(const FAnimationAttributeIdentifier& AttributeIdentifier, bool bShouldTransact /*= true*/)
 {
 	if (AttributeIdentifier.IsValid())
@@ -2062,12 +2075,12 @@ void UAnimDataController::UpdateWithSkeleton(USkeleton* TargetSkeleton, bool bSh
 {
 	OpenBracket(LOCTEXT("SettingNewskeleton", "Updating Skeleton for Animation Data Model"), bShouldTransact);
 	{
-		RemoveBoneTracksMissingFromSkeleton(TargetSkeleton);
+		RemoveBoneTracksMissingFromSkeleton(TargetSkeleton, bShouldTransact);
 
 		// Notify of skeleton change
 		Model->GetNotifier().Notify(EAnimDataModelNotifyType::SkeletonChanged);
 	}
-	CloseBracket();
+	CloseBracket(bShouldTransact);
 }
 
 void UAnimDataController::PopulateWithExistingModel(TScriptInterface<IAnimationDataModel> InModel)

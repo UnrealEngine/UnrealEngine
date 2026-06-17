@@ -5,6 +5,10 @@
 #include "Video/CodecUtils/CodecUtilsH264.h"
 #include "Video/CodecUtils/CodecUtilsH265.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 THIRD_PARTY_INCLUDES_START
 #include <CoreMedia/CoreMedia.h>
 THIRD_PARTY_INCLUDES_END

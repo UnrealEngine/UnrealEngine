@@ -42,6 +42,7 @@
 #include "NiagaraParameterDefinitionsSubscriber.h"
 #include "NiagaraRecentAndFavoritesManager.h"
 #include "NiagaraScriptGraphViewModel.h"
+#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraScriptVariable.h"
 #include "Sequencer/NiagaraSequence/NiagaraSequence.h"
@@ -274,6 +275,8 @@ void FNiagaraSystemViewModel::Cleanup()
 		System->OnSystemPostEditChange().Remove(SystemChangedDelegateHandle);
 	}
 
+	UNiagaraEditorSettings::OnSettingsChanged().RemoveAll(this);
+	
 	// Make sure that we clear out all of our event handlers
 	UnregisterViewModelWithMap(RegisteredHandle);
 
@@ -509,8 +512,11 @@ ENiagaraSystemViewModelEditMode FNiagaraSystemViewModel::GetEditMode() const
 
 FName FNiagaraSystemViewModel::GetWorkflowMode() const
 {
-	check(OnGetWorkflowModeDelegate.IsBound());
-	return OnGetWorkflowModeDelegate.Execute();
+	if(OnGetWorkflowModeDelegate.IsBound())
+	{
+		return OnGetWorkflowModeDelegate.Execute();
+	}
+	return NAME_None;	
 }
 
 FOnGetWorkflowMode& FNiagaraSystemViewModel::OnGetWorkflowMode()
@@ -520,8 +526,10 @@ FOnGetWorkflowMode& FNiagaraSystemViewModel::OnGetWorkflowMode()
 
 void FNiagaraSystemViewModel::SetWorkflowMode(FName WorkflowMode)
 {
-	check(OnChangeWorkflowModeDelegate.IsBound());
-	OnChangeWorkflowModeDelegate.Execute(WorkflowMode);
+	if(OnChangeWorkflowModeDelegate.IsBound())
+	{
+		OnChangeWorkflowModeDelegate.Execute(WorkflowMode);
+	}
 }
 
 FNiagaraSystemViewModel::FOnChangeWorkflowMode& FNiagaraSystemViewModel::OnChangeWorkflowMode()
@@ -1158,7 +1166,7 @@ void FNiagaraSystemViewModel::NotifyPreSave()
 {
 	if (System->HasOutstandingCompilationRequests(true))
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("System %s has pending compile jobs. Waiting for that code to complete before Saving.."), *System->GetName());
+		UE_LOGF(LogNiagaraEditor, Log, "System %ls has pending compile jobs. Waiting for that code to complete before Saving..", *System->GetName());
 		System->WaitForCompilationComplete(true);
 	}
 
@@ -1190,7 +1198,7 @@ void FNiagaraSystemViewModel::NotifyPreClose()
 {
 	if (GetSystem().HasOutstandingCompilationRequests(true))
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("System %s has pending compile jobs. Waiting for that code to complete before Closing.."), *GetSystem().GetName());
+		UE_LOGF(LogNiagaraEditor, Log, "System %ls has pending compile jobs. Waiting for that code to complete before Closing..", *GetSystem().GetName());
 		GetSystem().WaitForCompilationComplete(true);
 	}
 	OnPreCloseDelegate.Broadcast();
@@ -1226,7 +1234,7 @@ void FNiagaraSystemViewModel::SetToolkitCommands(const TSharedRef<FUICommandList
 	ToolkitCommands = InToolkitCommands;
 }
 
-const TArray<FNiagaraStackModuleData>& FNiagaraSystemViewModel::GetStackModuleDataByModuleEntry(UNiagaraStackEntry* ModuleEntry)
+const TArray<FNiagaraStackModuleData>& FNiagaraSystemViewModel::GetStackModuleDataByModuleEntry(const UNiagaraStackEntry* ModuleEntry)
 {
 	FGuid EmitterHandleId = FGuid();
 	FVersionedNiagaraEmitter Emitter;
@@ -1395,6 +1403,13 @@ bool FNiagaraSystemViewModel::GetIsForDataProcessingOnly() const
 	return bIsForDataProcessingOnly;
 }
 
+void FNiagaraSystemViewModel::AddParameter(const FNiagaraVariableBase& InUserParameter)
+{
+	FScopedTransaction RenameParameterTransaction(LOCTEXT("AddParameterTransaction", "Add parameter"));
+	System->Modify();
+	System->GetExposedParameters().AddParameter(InUserParameter);
+}
+
 bool FNiagaraSystemViewModel::RenameParameter(const FNiagaraVariable TargetParameter, const FName NewName, ENiagaraGetGraphParameterReferencesMode RenameScopeMode)
 {
 	FScopedTransaction RenameParameterTransaction(LOCTEXT("RenameParameter", "Rename parameter"));
@@ -1520,9 +1535,67 @@ bool FNiagaraSystemViewModel::DeleteParameter(const FNiagaraVariableBase Paramet
 		
 		System->GetExposedParameters().RemoveParameter(Parameter);
 	}
+	else
+	{
+		if (UNiagaraEditorParametersAdapter* EditorParametersAdapter = GetEditorOnlyParametersAdapter())
+		{
+			auto MatchingParameter = [&Parameter](const UNiagaraScriptVariable* ScriptVariable) -> bool
+			{
+				return ScriptVariable && ScriptVariable->Variable.IsEquivalent(Parameter);
+			};
+
+			EditorParametersAdapter->Modify();
+			EditorParametersAdapter->GetParameters().RemoveAll(MatchingParameter);
+		}
+	}
 
 	System->HandleVariableRemoved(Parameter, true);
 
+	return true;
+}
+
+bool FNiagaraSystemViewModel::SetParameterDefaultValue(const FNiagaraVariableBase& InUserParameter, const FNiagaraVariant& InDefaultValue)
+{
+	int32 ParameterOffset = System->GetExposedParameters().IndexOf(InUserParameter);
+	if (ParameterOffset == INDEX_NONE)
+	{
+		return false;
+	}
+
+	const FNiagaraTypeDefinition& ParameterType = InUserParameter.GetType();
+	if (ParameterType.IsDataInterface() && (InDefaultValue.GetDataInterface() == nullptr || InDefaultValue.GetDataInterface()->GetClass() != ParameterType.GetClass()))
+	{
+		return false;
+	}
+	if (ParameterType.GetStruct() != nullptr && InDefaultValue.GetNumBytes() != ParameterType.GetSize())
+	{
+		return false;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("SetUserParameterDefaultValueTransaction", "Set User Parameter Default"));
+	System->Modify();
+	if (ParameterType.IsDataInterface())
+	{
+		UNiagaraDataInterface* DataInterface = System->GetExposedParameters().GetDataInterface(ParameterOffset);
+		DataInterface->Modify();
+		InDefaultValue.GetDataInterface()->CopyTo(DataInterface);
+	}
+	else if (ParameterType.IsUObject())
+	{
+		System->GetExposedParameters().SetUObject(InDefaultValue.GetUObject(), ParameterOffset);
+	}
+	else
+	{
+		if (InUserParameter.GetType() == FNiagaraTypeDefinition::GetPositionDef() && InDefaultValue.GetNumBytes() == sizeof(FVector))
+		{
+			FVector* PositionVector = (FVector*)InDefaultValue.GetBytes();
+			System->GetExposedParameters().SetPositionParameterValue(*PositionVector, InUserParameter.GetName());
+		}
+		else
+		{
+			System->GetExposedParameters().SetParameterData(InDefaultValue.GetBytes(), ParameterOffset, InDefaultValue.GetNumBytes());
+		}
+	}
 	return true;
 }
 
@@ -1688,7 +1761,7 @@ TArray<FNiagaraGraphParameterReference> FNiagaraSystemViewModel::GetGraphParamet
 			if (Builder.Histories.Num() != 1)
 			{
 				// We should only have traversed one emitter (have not visited more than one NiagaraNodeEmitter.)
-				ensureMsgf(false, TEXT("Encountered more than one parameter map history when collecting graph parameter reference collections for system parameter panel view model!"));
+				UE_LOGF(LogNiagaraEditor, Warning, "Encountered more than one parameter map history when collecting graph parameter reference collections for system parameter panel view model!");
 			}
 			if (Builder.Histories.Num() == 0)
 			{
@@ -2063,11 +2136,13 @@ void FNiagaraSystemViewModel::NotifyObjectAssetChanged(UNiagaraNode& OwningNode,
 	FNiagaraStackGraphUtilities::GetEmitterHandleAndCompiledScriptsForStackNode(NiagaraSystem, OwningNode, EmitterHandle, CompiledScripts);
 	if (ensureMsgf(CompiledScripts.Num() > 0, TEXT("Could not find compiled scripts for UObject input node.")))
 	{
+		FGuid EmitterHandleId;
 		FNameBuilder EmitterNamespace;
 		if ( EmitterHandle != nullptr )
 		{
 			EmitterHandle->GetName().ToString(EmitterNamespace);
 			EmitterNamespace.AppendChar('.');
+			EmitterHandleId = EmitterHandle->GetId();
 		}
 
 		for (const UNiagaraScript* CompiledScript : CompiledScripts)
@@ -2102,7 +2177,13 @@ void FNiagaraSystemViewModel::NotifyObjectAssetChanged(UNiagaraNode& OwningNode,
 
 				const_cast<FNiagaraScriptUObjectCompileInfo&>(CompileInfo).Object = NewValue;
 
-				for (const FNiagaraResolvedUObjectInfo& ResolvedInfo : CompiledScript->GetResolvedUObjects())
+				const FNiagaraScriptRuntimeData* ScriptRuntimeData = NiagaraSystem.GetScriptRuntimeData(EmitterHandle, *CompiledScript).Get();
+				if (ScriptRuntimeData == nullptr)
+				{
+					continue;
+				}
+
+				for (const FNiagaraResolvedUObjectInfo& ResolvedInfo : ScriptRuntimeData->GetResolvedUObjects())
 				{
 					if (CompileInfo.RegisteredParameterMapWrites.Contains(ResolvedInfo.ResolvedVariable.GetName()))
 					{

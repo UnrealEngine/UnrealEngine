@@ -17,7 +17,7 @@ FName GetCollectionAttributeName(ECollectionAttributeEnum TypeIn)
 		return FGeometryDynamicCollection::CollisionGroupAttribute;
 	}
 	check(false);
-	return FName("");
+	return FName();
 }
 
 FName GetCollectionGroupName(ECollectionGroupEnum TypeIn)
@@ -28,6 +28,6 @@ FName GetCollectionGroupName(ECollectionGroupEnum TypeIn)
 		return FGeometryCollection::TransformGroup;
 	}
 	check(false);
-	return FName("");
+	return FName();
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

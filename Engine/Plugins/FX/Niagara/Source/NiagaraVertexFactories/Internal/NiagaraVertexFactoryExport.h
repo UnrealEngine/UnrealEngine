@@ -57,6 +57,7 @@ public:
 	LAYOUT_FIELD(FShaderParameter,			NumInstances);
 	LAYOUT_FIELD(FShaderParameter,			NumVerticesPerInstance);
 	LAYOUT_FIELD(FShaderParameter,			bApplyWPO);
+	LAYOUT_FIELD(FShaderParameter,			bWorldSpace);
 	LAYOUT_FIELD(FShaderParameter,			SectionInfoOutputOffset);
 
 	LAYOUT_FIELD(FShaderParameter,			VertexStride);
@@ -65,6 +66,7 @@ public:
 	LAYOUT_FIELD(FShaderParameter,			VertexTangentBasisOffset);
 	LAYOUT_FIELD(FShaderParameter,			VertexTexCoordOffset);
 	LAYOUT_FIELD(FShaderParameter,			VertexTexCoordNum);
+	LAYOUT_FIELD(FShaderParameter,			VertexTexCoordBindings);
 	LAYOUT_FIELD(FShaderParameter,			VertexOutputOffset);
 	LAYOUT_FIELD(FShaderResourceParameter,	RWVertexData);
 };

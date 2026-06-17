@@ -254,7 +254,7 @@ namespace UE::PixelStreaming2
 		const double DeltaTime = FPlatformTime::Seconds() - StartTime;
 		if (DeltaTime > TimeoutSeconds)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Timed out waiting for delegates."));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Timed out waiting for delegates.");
 			return true;
 		}
 		
@@ -279,7 +279,7 @@ namespace UE::PixelStreaming2
 		const double DeltaTime = FPlatformTime::Seconds() - StartTime;
 		if (DeltaTime > TimeoutSeconds)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Timed out waiting for delegates."));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Timed out waiting for delegates.");
 			return true;
 		}
 

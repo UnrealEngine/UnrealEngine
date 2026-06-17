@@ -6,10 +6,10 @@
 #include "Modules/ModuleManager.h"
 #include "Interfaces/IHttpRequest.h"
 
-
 IMPLEMENT_MODULE(FBackgroundHttpModule, BackgroundHTTP);
 
 FBackgroundHttpModule* FBackgroundHttpModule::Singleton = NULL;
+bool FBackgroundHttpModule::bClearPreExistingRequestsAtStartup = false;
 
 void FBackgroundHttpModule::StartupModule()
 {
@@ -20,7 +20,7 @@ void FBackgroundHttpModule::StartupModule()
 	BackgroundHttpManager = FPlatformBackgroundHttp::CreatePlatformBackgroundHttpManager();
 	if (ensureAlwaysMsgf(BackgroundHttpManager.IsValid(), TEXT("Invalid result from FPlatformBackgroundHttp::CreatePlatformBackgroundHttpManager! Ensure this platform has an implementation supplied!")))
 	{
-		BackgroundHttpManager->Initialize();
+		BackgroundHttpManager->Initialize(bClearPreExistingRequestsAtStartup);
 	}
 }
 
@@ -52,4 +52,11 @@ FBackgroundHttpRequestPtr FBackgroundHttpModule::CreateBackgroundRequest()
 FBackgroundHttpManagerPtr FBackgroundHttpModule::GetBackgroundHttpManager()
 {
 	return BackgroundHttpManager;
+}
+
+void FBackgroundHttpModule::ClearPreExistingRequestsAtStartup(bool bEnable)
+{
+	// This is only meaningful to be called before the module is instantiated.
+	ensure(!Singleton);
+	bClearPreExistingRequestsAtStartup = bEnable;
 }

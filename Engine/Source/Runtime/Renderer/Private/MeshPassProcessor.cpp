@@ -8,7 +8,7 @@
 #include "SceneUtils.h"
 #include "SceneRendering.h"
 #include "Logging/LogMacros.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "SceneCore.h"
 #include "ScenePrivate.h"
 #include "SceneInterface.h"
@@ -316,7 +316,7 @@ FRayTracingLocalShaderBindings* FMeshDrawShaderBindings::SetRayTracingShaderBind
 		check(LooseParameterBuffers.Num() <= 1);
 
 		const FShaderLooseParameterBufferInfo& LooseParameterBuffer = SingleShaderBindings.ParameterMapInfo.LooseParameterBuffers[0];
-		check(LooseParameterBuffer.BaseIndex == 0);
+		MaxUniformBufferIndex = FMath::Max((int32)LooseParameterBuffer.BaseIndex, MaxUniformBufferIndex);
 
 		for (int32 LooseParameterIndex = 0; LooseParameterIndex < LooseParameterBuffer.Parameters.Num(); LooseParameterIndex++)
 		{
@@ -611,6 +611,7 @@ void FMeshDrawShaderBindings::Initialize(const FMeshProcessorShaders& Shaders)
 {
 	const int32 NumShaderFrequencies = 
 		(Shaders.VertexShader.IsValid() ? 1 : 0) +
+		(Shaders.MeshShader.IsValid() ? 1 : 0) +
 		(Shaders.PixelShader.IsValid() ? 1 : 0) +
 		(Shaders.GeometryShader.IsValid() ? 1 : 0) +
 		(Shaders.ComputeShader.IsValid() ? 1 : 0) +
@@ -630,6 +631,16 @@ void FMeshDrawShaderBindings::Initialize(const FMeshProcessorShaders& Shaders)
 		check(ShaderFrequencyBits < (1 << SF_Vertex));
 		ShaderFrequencyBits |= (1 << SF_Vertex);
 	}
+
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+	if (Shaders.MeshShader.IsValid())
+	{
+		ShaderLayouts.Add(FMeshDrawShaderBindingsLayout(Shaders.MeshShader));
+		ShaderBindingDataSize += ShaderLayouts.Last().GetDataSizeBytes();
+		check(ShaderFrequencyBits < (1 << SF_Mesh));
+		ShaderFrequencyBits |= (1 << SF_Mesh);
+	}
+#endif
 
 	if (Shaders.PixelShader.IsValid())
 	{
@@ -857,10 +868,15 @@ bool FMinimalBoundShaderStateInput::AllowSkipUnloadedShaders() const
 
 void FGraphicsMinimalPipelineStateInitializer::SetupBoundShaderState(FRHIVertexDeclaration* VertexDeclaration, const FMeshProcessorShaders& Shaders)
 {
-	BoundShaderState = FMinimalBoundShaderStateInput();
+	BoundShaderState.~FMinimalBoundShaderStateInput();
+	new (&BoundShaderState) FMinimalBoundShaderStateInput();
 	BoundShaderState.VertexDeclarationRHI = VertexDeclaration;
 
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+	checkf(Shaders.VertexShader.IsValid() || Shaders.MeshShader.IsValid(), TEXT("Can't render without a vertex or mesh shader"));
+#else
 	checkf(Shaders.VertexShader.IsValid(), TEXT("Can't render without a vertex shader"));
+#endif
 
 	if(Shaders.VertexShader.IsValid())
 	{
@@ -869,6 +885,15 @@ void FGraphicsMinimalPipelineStateInitializer::SetupBoundShaderState(FRHIVertexD
 		BoundShaderState.VertexShaderIndex = Shaders.VertexShader->GetResourceIndex();
 		check(BoundShaderState.VertexShaderResource->IsValidShaderIndex(BoundShaderState.VertexShaderIndex));
 	}
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+	if (Shaders.MeshShader.IsValid())
+	{
+		checkSlow(Shaders.MeshShader->GetFrequency() == SF_Mesh);
+		BoundShaderState.MeshShaderResource = Shaders.MeshShader.GetResource();
+		BoundShaderState.MeshShaderIndex = Shaders.MeshShader->GetResourceIndex();
+		check(BoundShaderState.MeshShaderResource->IsValidShaderIndex(BoundShaderState.MeshShaderIndex));
+	}
+#endif
 	if (Shaders.PixelShader.IsValid())
 	{
 		checkSlow(Shaders.PixelShader->GetFrequency() == SF_Pixel);
@@ -912,7 +937,8 @@ void FMeshDrawCommand::SetDrawParametersAndFinalize(
 	IndexBuffer = BatchElement.IndexBuffer ? BatchElement.IndexBuffer->IndexBufferRHI.GetReference() : nullptr;
 	FirstIndex = BatchElement.FirstIndex;
 	NumPrimitives = BatchElement.NumPrimitives;
-	NumInstances = BatchElement.NumInstances;
+	// Note: we override the instance count to ensure we hash to the same state bucket for MDCs where we know it will be changed at draw time anyway.
+	NumInstances = BatchElement.bFetchInstanceCountFromScene ? 1 : BatchElement.NumInstances;
 
 	// If the mesh batch has a valid dynamic index buffer, use it instead
 	if (BatchElement.DynamicIndexBuffer.IsValid() &&  BatchElement.DynamicIndexBuffer.IndexBuffer->IsInitialized())
@@ -971,7 +997,15 @@ void FMeshDrawShaderBindings::SetOnCommandList(FRHICommandList& RHICmdList, cons
 			FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 			FReadOnlyMeshDrawSingleShaderBindings::SetShaderBindings(BatchedParameters, SingleShaderBindings, ShaderBindingState);
 			RHICmdList.SetBatchedShaderParameters(Shaders.VertexShaderRHI, BatchedParameters);
-		} 
+		}
+	#if PLATFORM_SUPPORTS_MESH_SHADERS
+		else if (Frequency == SF_Mesh)
+		{
+			FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
+			FReadOnlyMeshDrawSingleShaderBindings::SetShaderBindings(BatchedParameters, SingleShaderBindings, ShaderBindingState);
+			RHICmdList.SetBatchedShaderParameters(Shaders.GetMeshShader(), BatchedParameters);
+		}
+	#endif
 		else if (Frequency == SF_Pixel)
 		{
 			FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
@@ -1116,13 +1150,9 @@ uint32 FMeshDrawShaderBindings::GetDynamicInstancingHash() const
 		uint16 Frequencies;
 		static inline uint32 PointerHash(const void* Key)
 		{
-#if PLATFORM_64BITS
 			// Ignoring the lower 4 bits since they are likely zero anyway.
 			// Higher bits are more significant in 64 bit builds.
 			return reinterpret_cast<UPTRINT>(Key) >> 4;
-#else
-			return reinterpret_cast<UPTRINT>(Key);
-#endif
 		};
 
 		static inline uint32 HashCombine(uint32 A, uint32 B)
@@ -1242,7 +1272,7 @@ bool FMeshDrawCommand::SubmitDrawBegin(
 		// Try and skip draw if the shaders are not completly loaded yet.
 		if (!MeshPipelineState.BoundShaderState.IsShaderAllLoaded())
 		{
-			UE_LOG(LogRenderer, Log, TEXT("Missing Preload shaders. Material Friendly: %s Material Proxy: %s Static: %s"), *MeshDrawCommand.DebugData.Material->GetFriendlyName(), *MeshDrawCommand.DebugData.MaterialRenderProxyName, *MeshDrawCommand.StatsData.CategoryName.ToString());
+			UE_LOGF(LogRenderer, Log, "Missing Preload shaders. Material Friendly: %ls Material Proxy: %ls Static: %ls", *MeshDrawCommand.DebugData.Material->GetFriendlyName(), *MeshDrawCommand.DebugData.MaterialRenderProxyName, *MeshDrawCommand.StatsData.CategoryName.ToString());
 			MeshPipelineState.BoundShaderState.ForceShaderReload();
 			GraphicsPSOInit.BoundShaderState = MeshPipelineState.BoundShaderState.AsBoundShaderState();
 		}
@@ -1628,7 +1658,7 @@ void SubmitMeshDrawCommandsRange(
 	//               we don't support dynamic instancing for this path since we require one primitive per draw command
 	//               This is because the stride on the instance data buffer is set to 0 so only the first will ever be fetched.
 	checkSlow(!bDynamicInstancing);
-	bDynamicInstancing = false; //-V763
+	bDynamicInstancing = false;
 
 	FMeshDrawCommandStateCache StateCache;
 	FMeshDrawCommandSceneArgs LocalSceneArgs = InSceneArgs;
@@ -1743,7 +1773,7 @@ void DrawDynamicMeshPassPrivate(
 		const bool bDynamicInstancing = false;
 		const ERHIFeatureLevel::Type FeatureLevel = View.GetFeatureLevel();
 		const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
-		const bool bUseGPUScene = UseGPUScene(ShaderPlatform, FeatureLevel);
+		const bool bUseGPUScene = UseGPUScene(ShaderPlatform);
 		
 		ApplyViewOverridesToMeshDrawCommands(View, VisibleMeshDrawCommands, DynamicMeshDrawCommandStorage, GraphicsMinimalPipelineStateSet, InNeedsShaderInitialisation);
 
@@ -1843,7 +1873,7 @@ FMeshDrawCommandPrimitiveIdInfo FMeshPassProcessor::GetDrawCommandPrimitiveId(
 {
 	FMeshDrawCommandPrimitiveIdInfo PrimitiveIdInfo = FMeshDrawCommandPrimitiveIdInfo(0, FPersistentPrimitiveIndex { 0 }, -1);
 
-	if (UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel))
+	if (UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]))
 	{
 		if (BatchElement.PrimitiveIdMode == PrimID_FromPrimitiveSceneInfo)
 		{
@@ -1922,7 +1952,7 @@ bool FMeshPassProcessor::HardwareVariableRateShadingSupportedByScene() const
 
 FCachedPassMeshDrawListContext::FCachedPassMeshDrawListContext(FScene& InScene)
 	: Scene(InScene)
-	, bUseGPUScene(UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel))
+	, bUseGPUScene(UseGPUScene(GMaxRHIShaderPlatform))
 {
 }
 
@@ -2232,8 +2262,7 @@ void SetupGBufferRenderTargetInfo(const FSceneTexturesConfig& SceneTexturesConfi
 
 FGraphicsMinimalPipelineStateInitializer PSOCollectorStats::GetShadersOnlyInitializer(const FGraphicsMinimalPipelineStateInitializer& Initializer)
 {
-	FGraphicsMinimalPipelineStateInitializer ShadersOnlyInitializer;
-	ShadersOnlyInitializer.BoundShaderState = Initializer.BoundShaderState;
+	FGraphicsMinimalPipelineStateInitializer ShadersOnlyInitializer(Initializer);
 	ShadersOnlyInitializer.BoundShaderState.VertexDeclarationRHI = nullptr;
 	ShadersOnlyInitializer.ComputeStatePrecachePSOHash();
 
@@ -2247,7 +2276,6 @@ FGraphicsMinimalPipelineStateInitializer PSOCollectorStats::PatchMinimalPipeline
 	//PatchedInitializer.RasterizerState = nullptr;
 	//PatchedInitializer.BlendState = nullptr;
 	//PatchedInitializer.PrimitiveType = PT_TriangleList;
-	//PatchedInitializer.ImmutableSamplerState = FImmutableSamplerState();
 	//PatchedInitializer.BoundShaderState.VertexDeclarationRHI = nullptr;
 	//PatchedInitializer.UniqueEntry = false;
 

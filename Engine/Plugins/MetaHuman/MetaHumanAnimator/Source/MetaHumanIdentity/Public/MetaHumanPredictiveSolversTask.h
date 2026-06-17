@@ -11,16 +11,19 @@
 /**
  * Predictive solvers configuration.
  */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 struct FPredictiveSolversTaskConfig
 {
 	FString TemplateDescriptionJson;
 	FString ConfigurationJson;
+	TSharedPtr<class IDNAReader> DNAReader;
+	UE_DEPRECATED(5.8, "Use DNA Reader instead, this is old DNA Asset User data which has been deprecated in favor of DNA asset.")
 	TWeakObjectPtr<class UDNAAsset> DNAAsset;
 	TArray<uint8> PredictiveSolverGlobalTeethTrainingData;
 	TArray<uint8> PredictiveSolverTrainingData;
 	bool bTrainPreviewSolvers = true;
 };
-
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 /**
  * Predictive solvers training result.
  */

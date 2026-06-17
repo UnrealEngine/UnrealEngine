@@ -15,6 +15,8 @@
 #include "Misc/CString.h"
 #include "Trace/Trace.inl"
 
+#import <Foundation/Foundation.h>
+
 
 ////////////////////////////////////////////////////////////////////////////////
 FMalloc* MemoryTrace_CreateInternal(FMalloc*, int, const ANSICHAR* const*);

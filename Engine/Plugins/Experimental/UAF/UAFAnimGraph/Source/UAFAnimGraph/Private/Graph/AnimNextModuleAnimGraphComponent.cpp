@@ -8,13 +8,13 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModuleAnimGraphComponent)
 
-TWeakPtr<FAnimNextGraphInstance> FAnimNextModuleAnimGraphComponent::AllocateInstance(const UAnimNextAnimationGraph* InAnimationGraph, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
+TWeakPtr<FAnimNextGraphInstance> FAnimNextModuleAnimGraphComponent::AllocateInstance(const UUAFAnimGraph* InAnimationGraph, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
 {
 	check(InAnimationGraph);
 
 	TSharedPtr<FAnimNextGraphInstance> NewInstance = InAnimationGraph->AllocateInstance(
 		{
-			.ModuleInstance = &GetModuleInstance(),
+			.SystemReference = GetModuleInstance().GetReference(),
 			.Overrides = InOverrides
 		});
 	if(!NewInstance.IsValid())

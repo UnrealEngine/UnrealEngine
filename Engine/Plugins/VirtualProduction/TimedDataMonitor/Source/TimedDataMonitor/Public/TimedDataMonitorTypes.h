@@ -7,9 +7,11 @@
 
 #include "TimedDataMonitorTypes.generated.h"
 
+#define UE_API TIMEDDATAMONITOR_API
 
-USTRUCT(BlueprintType)
-struct TIMEDDATAMONITOR_API FTimedDataMonitorInputIdentifier
+
+USTRUCT(MinimalAPI, BlueprintType)
+struct FTimedDataMonitorInputIdentifier
 {
 	GENERATED_BODY()
 
@@ -18,7 +20,7 @@ private:
 	FGuid Identifier;
 
 public:
-	static FTimedDataMonitorInputIdentifier NewIdentifier();
+	UE_API static FTimedDataMonitorInputIdentifier NewIdentifier();
 
 	bool IsValid() const { return Identifier.IsValid(); }
 
@@ -30,8 +32,8 @@ public:
 };
 
 
-USTRUCT(BlueprintType)
-struct TIMEDDATAMONITOR_API FTimedDataMonitorChannelIdentifier
+USTRUCT(MinimalAPI, BlueprintType)
+struct FTimedDataMonitorChannelIdentifier
 {
 	GENERATED_BODY()
 
@@ -40,7 +42,7 @@ private:
 	FGuid Identifier;
 
 public:
-	static FTimedDataMonitorChannelIdentifier NewIdentifier();
+	UE_API static FTimedDataMonitorChannelIdentifier NewIdentifier();
 
 	bool IsValid() const { return Identifier.IsValid(); }
 
@@ -50,3 +52,5 @@ public:
 
 	friend uint32 GetTypeHash(const FTimedDataMonitorChannelIdentifier& InIdentifier) { return GetTypeHash(InIdentifier.Identifier); }
 };
+
+#undef UE_API

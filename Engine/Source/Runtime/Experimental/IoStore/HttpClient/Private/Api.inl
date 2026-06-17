@@ -8,6 +8,35 @@ namespace UE::IoStore::HTTP
 // {{{1 request ................................................................
 
 ////////////////////////////////////////////////////////////////////////////////
+static FAnsiStringView MimeTypeToString(EMimeType MimeType)
+{
+	switch (MimeType)
+	{
+	case EMimeType::Text:				return "text/html";
+	case EMimeType::Binary:				return "application/octet-stream";
+	case EMimeType::Json:				return "application/json";
+	case EMimeType::Xml:				return "application/xml";
+	case EMimeType::CbObject:			return "application/x-ue-cb";
+	case EMimeType::CbPackage:			return "application/x-ue-pkg";
+	case EMimeType::CompressedBuffer:	return "application/x-ue-comp";
+	}
+	return {};
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FRequest::FRequest(FRequest&& Rhs)
+{
+	Swap(Ptr, Rhs.Ptr);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FRequest& FRequest::operator = (FRequest&& Rhs)
+{
+	Swap(Ptr, Rhs.Ptr);
+	return *this;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 FRequest::~FRequest()
 {
 	if (Ptr == nullptr)
@@ -19,40 +48,25 @@ FRequest::~FRequest()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FRequest::FRequest(FRequest&& Rhs)
+void FRequest::Accept(EMimeType MimeType)
 {
-	this->~FRequest();
-	Swap(Ptr, Rhs.Ptr);
+	FAnsiStringView AsString = MimeTypeToString(MimeType);
+	Accept(AsString);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FRequest&& FRequest::Accept(EMimeType MimeType)
+void FRequest::Accept(FAnsiStringView MimeType)
 {
-	switch (MimeType)
+	if (!MimeType.IsEmpty())
 	{
-	case EMimeType::Text:				return Header("Accept", "text/html");
-	case EMimeType::Binary:				return Header("Accept", "application/octet-stream");
-	case EMimeType::Json:				return Header("Accept", "application/json");
-	case EMimeType::Xml:				return Header("Accept", "application/xml");
-	case EMimeType::CbObject:			return Header("Accept", "application/x-ue-cb");
-	case EMimeType::CbPackage:			return Header("Accept", "application/x-ue-pkg");
-	case EMimeType::CompressedBuffer:	return Header("Accept", "application/x-ue-comp");
+		Header("Accept", MimeType);
 	}
-
-	return MoveTemp(*this);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FRequest&& FRequest::Accept(FAnsiStringView MimeType)
-{
-	return Header("Accept", MimeType);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-FRequest&& FRequest::Header(FAnsiStringView Key, FAnsiStringView Value)
+void FRequest::Header(FAnsiStringView Key, FAnsiStringView Value)
 {
 	Ptr->AddHeader(Key, Value);
-	return MoveTemp(*this);
 }
 
 
@@ -86,6 +100,17 @@ FAnsiStringView FResponse::GetStatusMessage() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+EContentStatus FResponse::GetContentStatus() const
+{
+	switch (GetContentLength())
+	{
+	case -1:	return EContentStatus::UnknownSize;
+	case 0:		return EContentStatus::NoContent;
+	default:	return EContentStatus::KnownSize;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
 int64 FResponse::GetContentLength() const
 {
 	const auto* Activity = (const FActivity*)this;
@@ -114,10 +139,9 @@ void FResponse::GetContentType(FAnsiStringView& Out) const
 {
 	Out = GetHeader("Content-Type");
 
-	int32 SemiColon;
-	if (Out.FindChar(';', SemiColon))
+	if (int32 SemiColon; Out.FindChar(';', SemiColon))
 	{
-		Out = Out.Mid(SemiColon).TrimEnd();
+		Out = Out.Left(SemiColon).TrimEnd();
 	}
 }
 
@@ -190,6 +214,31 @@ uint32 FTicketStatus::GetIndex() const
 {
 	const auto* Activity = (FActivityNode*)this;
 	return Activity->Slot;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FTicketStatus::IsComplete() const
+{
+	EId Id = GetId();
+	if (Id == EId::Response)
+	{
+		// If the response has no body there will be no further status updates
+		return GetResponse().GetContentStatus() == EContentStatus::NoContent;
+	}
+
+	if (Id == EId::Content)
+	{
+		const auto* Activity = (FActivity*)this;
+
+		// When the size of content is unknown then the end is signalled with
+		// an empty destination buffer. Otherwise a status update is only
+		// called when all the destination has been received.
+		int64 ContentLength = Activity->GetTransaction()->GetContentLength();
+		ContentLength = FMath::Max(ContentLength, 0ll);
+		return GetContent().GetSize() == ContentLength;
+	}
+
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

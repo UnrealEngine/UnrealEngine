@@ -17,17 +17,25 @@ namespace JobDriver.Tests;
 
 internal class MaterializerStub(string name) : IWorkspaceMaterializer
 {
-	public void Dispose() { }
+	public void Dispose() { } 
 	public string Name { get; } = name;
-	public DirectoryReference DirectoryPath { get; } = new("not-set");
+	public DirectoryReference SyncDir { get; } = new("not-set");
+	public DirectoryReference BaseDir { get; } = new("not-set");
 	public string Identifier { get; } = "not-set";
 	public IReadOnlyDictionary<string, string> EnvironmentVariables { get; } = new Dictionary<string, string>();
 	public bool IsPerforceWorkspace { get; } = false;
+	public ILogger GetLogger(ILogger logger) => logger;
+
 	public Task SyncAsync(int changeNum, int shelveChangeNum, SyncOptions options, CancellationToken cancellationToken)
 	{
 		throw new NotImplementedException();
 	}
 	public Task FinalizeAsync(CancellationToken cancellationToken)
+	{
+		throw new NotImplementedException();
+	}
+
+	public Task ConformAsync(bool removeUntrackedFiles, CancellationToken cancellationToken)
 	{
 		throw new NotImplementedException();
 	}
@@ -53,7 +61,7 @@ public class WorkspaceExecutorTests
 	[TestMethod]
 	public void Factory()
 	{
-		Assert.ThrowsException<ArgumentException>(() => GetMaterializer(new RpcJobOptions(), new RpcAgentWorkspace(), []));
+		Assert.ThrowsExactly<ArgumentException>(() => GetMaterializer(new RpcJobOptions(), new RpcAgentWorkspace(), []));
 		
 		AssertWm(ManagedWorkspace, "", "");
 		AssertWm(ManagedWorkspace, "mAnaGedWorkSpace", "");

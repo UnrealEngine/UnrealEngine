@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if defined(USE_ANDROID_JNI) && USE_ANDROID_JNI
+#if USE_ANDROID_JNI
 
 #include "CoreTypes.h"
 #include "Containers/Array.h"
@@ -109,7 +109,17 @@ namespace UE::Jni
 		};
 		
 		template <typename T, typename... TArgs>
+		UE_DEPRECATED(5.8, "TConstructor<T(TArgs...) instead.")
 		constexpr FMember(TConstructor<T, TArgs...>& Constructor, const char* = nullptr)
+			: Name{"<init>"}
+			, Signature{Jni::Signature<void (TArgs...)>.GetData()}
+			, Type{Method}
+			, MethodId{&Constructor.Value}
+		{
+		}
+		
+		template <typename T, typename... TArgs>
+		constexpr FMember(TConstructor<T(TArgs...)>& Constructor, const char* = nullptr)
 			: Name{"<init>"}
 			, Signature{Jni::Signature<void (TArgs...)>.GetData()}
 			, Type{Method}
@@ -279,12 +289,6 @@ namespace UE::Jni
 	template <typename T>
 	inline Java::Lang::TClass<T>* Class;
 
-	inline namespace Experimental
-	{
-		template <typename T>
-		struct TInitialize;
-	}
-
 	inline thread_local const struct FEnv
 	{
 		FEnv();
@@ -338,30 +342,39 @@ namespace UE::Jni
 		{
 			if constexpr (std::is_base_of_v<Java::Lang::FObject, T>)
 			{
-				checkf(!Class<T>, TEXT("FEnv::Initialize() called more than once for java class: %s"), StringCast<TCHAR>(T::ClassName.GetData()).Get());
-
-				FScopedJavaObject<Java::Lang::TClass<T>*> LocalClass = Find<T>();
-
-				if constexpr (bIsOptional)
+				if (!Class<T>)
 				{
-					if (!LocalClass)
+					FScopedJavaObject<Java::Lang::TClass<T>*> LocalClass = Find<T>();
+
+					if constexpr (bIsOptional)
 					{
-						return;
+						if (!LocalClass)
+						{
+							return;
+						}
 					}
+					else
+					{
+						checkf(LocalClass, TEXT("Failed to find java class: %s"), StringCast<TCHAR>(T::ClassName.GetData()).Get());
+					}
+				
+					Class<T> = NewGlobalRef(*LocalClass);
 				}
-				else
-				{
-					checkf(LocalClass, TEXT("Failed to find java class: %s"), StringCast<TCHAR>(T::ClassName.GetData()).Get());
-				}
-			
-				Class<T> = NewGlobalRef(*LocalClass);
+
 				Initialize<T, false>(Class<T>);
 			}
 			else
 			{
 				if (!Class<typename T::PartialClass>)
 				{
-					return;
+					FScopedJavaObject<Java::Lang::TClass<typename T::PartialClass>*> LocalClass = Find<typename T::PartialClass>();
+
+					if (!LocalClass)
+					{
+						return;
+					}
+
+					Class<typename T::PartialClass> = NewGlobalRef(*LocalClass);
 				}
 			
 				Initialize<T, bIsOptional>(Class<typename T::PartialClass>);
@@ -440,6 +453,25 @@ namespace UE::Jni
 		bool Register(jclass Class, TArrayView<const FMember> Members) const;
 		bool Register(jclass Class, TArrayView<const FNativeMethod> NativeMethods) const;
 
+		template <CContiguousRange T> requires(!std::is_convertible_v<const T&, FStringView>)
+		auto Marshal(const T& Params) const
+		{
+			using U = decltype(Marshal(Params[0]))::Type;
+			
+			int32 Count = GetNum(Params);			
+			FScopedJavaObject<Java::Lang::TArray<U>*> OutArray{reinterpret_cast<Java::Lang::TArray<U>*>(Value->NewObjectArray(Count, Class<std::remove_pointer_t<U>>, nullptr))};
+			
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				Value->SetObjectArrayElement(*OutArray, Index, *Marshal(Params[Index]));
+			}
+			
+			return OutArray;
+		}
+
+		FScopedJavaObject<Java::Lang::FString*> Marshal(FStringView Param) const;
+		FString Marshal(Java::Lang::FString* Param) const;
+
 		[[nodiscard]] JNIEnv* Get() const
 		{
 			return Value;
@@ -457,10 +489,6 @@ namespace UE::Jni
 		
 	private:
 		friend void AndroidJavaEnv::InitializeJavaEnv();
-		template <typename T>
-		friend struct TInitialize;
-
-		static void (*InitializeChain)();
 
 		JNIEnv* Value;
 		bool bAttached;
@@ -469,28 +497,21 @@ namespace UE::Jni
 	}
 	Env;
 
-	inline void (*FEnv::InitializeChain)() = []
+	template <typename T>
+	struct TInitialize
 	{
-		Env.Initialize();
+	private:
+		[[gnu::retain, gnu::used, gnu::section("UE_Jni_Initialize")]]
+		static constexpr void (FEnv::*Function)() const = &FEnv::Initialize<T>;
 	};
 
-	inline namespace Experimental
+	template <typename T, typename... TArgs> requires(!std::is_function_v<T>)
+	struct UE_DEPRECATED(5.8, "TConstructor<T(TArgs...) instead.") TConstructor<T, TArgs...>: TConstructor<T(TArgs...)>
 	{
-		template <typename T>
-		struct TInitialize
-		{
-		private:
-			inline static void (*const Chain)() = std::exchange(FEnv::InitializeChain, []
-			{
-				Chain();
-
-				Env.Initialize<T>();
-			});
-		};
-	}
+	};
 
 	template <typename T, typename... TArgs>
-	struct TConstructor
+	struct TConstructor<T(TArgs...)>
 	{
 		jmethodID Value = nullptr;
 		
@@ -1051,20 +1072,52 @@ namespace UE::Jni
 		}
 	};
 
-	namespace Java::Lang
+	namespace Java
 	{
-		struct FClassLoader: FObject
+		namespace Lang
 		{
-			static constexpr FAnsiStringView ClassName = "java/lang/ClassLoader";
-
-			inline static TMember<FClassLoader*, jclass (jstring)> findClass;
-
-			static constexpr FMember Members[]
+			struct FClassLoader: FObject
 			{
-				UE_JNI_MEMBER(findClass)
+				static constexpr FAnsiStringView ClassName = "java/lang/ClassLoader";
+
+				inline static TMember<FClassLoader*, jclass (jstring name)> loadClass;
+
+				static constexpr FMember Members[]
+				{
+					UE_JNI_MEMBER(loadClass)
+				};
 			};
-		};
-	}	
+			
+			struct FInteger: FObject
+			{
+				static constexpr FAnsiStringView ClassName = "java/lang/Integer";
+		
+				inline static TConstructor<FInteger(jint value)> New;
+		
+				static constexpr FMember Members[]
+				{
+					UE_JNI_MEMBER(New)
+				};
+			};
+		}
+		
+		namespace Util
+		{
+			struct FHashMap: Lang::FObject
+			{
+				static constexpr FAnsiStringView ClassName = "java/util/HashMap";
+		
+				inline static TConstructor<FHashMap()> New;
+				inline static TMember<FHashMap*, Lang::FObject* (Lang::FObject* key, Lang::FObject* value)> put;
+		
+				static constexpr FMember Members[]
+				{
+					UE_JNI_MEMBER(New),
+					UE_JNI_MEMBER(put)
+				};
+			};
+		}
+	}
 }
 
 // Helper class that automatically calls DeleteLocalRef on the passed-in Java object when goes out of scope
@@ -1072,6 +1125,8 @@ template <typename T> requires std::is_pointer_v<T>
 class FScopedJavaObject
 {
 public:
+	using Type = T;
+	
 	FScopedJavaObject() = default;
 
 	constexpr FScopedJavaObject(std::nullptr_t)

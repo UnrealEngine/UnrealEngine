@@ -17,15 +17,19 @@ struct FRigUnit_GetSocketTransform : public FRigUnit_AnimNextBase
 	RIGVM_METHOD()
 	void Execute();
 
+	// The scene component to look up a socket transform for
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
 	TObjectPtr<USceneComponent> SceneComponent = nullptr;
 
+	// The name of the socket transform to retrieve
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
 	FName SocketName = NAME_None;
 
+	// The space to retrieve the transform in
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
 	TEnumAsByte<ERelativeTransformSpace> TransformSpace = ERelativeTransformSpace::RTS_World;
 
+	// The resulting socket transform
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Output))
 	FTransform Result = FTransform::Identity;
 };

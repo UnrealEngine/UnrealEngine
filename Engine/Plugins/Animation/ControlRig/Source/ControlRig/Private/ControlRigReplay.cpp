@@ -11,6 +11,7 @@
 #include "HAL/PlatformTime.h"
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
+#include "Engine/World.h"
 #include "Kismet/KismetSystemLibrary.h"
 #endif
 
@@ -979,11 +980,11 @@ const FName& FControlRigReplayTracks::GetTrackName(const FRigElementKey& InEleme
 	{
 		return *ExistingTrackName;
 	}
-	FStringBuilderBase Builder;
+	TStringBuilder<256> Builder;
 	Builder.Append(InElementKey.ToString());
 	Builder.AppendChar(TEXT(':'));
 	Builder.Append(InMetadataName.ToString());
-	const FName TrackName = Builder.ToString();
+	const FName TrackName(Builder);
 	return MetadataToTrackName.Add(MetadataKey, TrackName);
 }
 
@@ -994,10 +995,10 @@ const FName& FControlRigReplayTracks::GetTrackName(const FProperty* InProperty) 
 	{
 		return *ExistingTrackName;
 	}
-	FStringBuilderBase Builder;
+	TStringBuilder<256> Builder;
 	Builder.Append(TEXT("Variable:"));
 	Builder.Append(InProperty->GetName());
-	const FName TrackName = Builder.ToString();
+	const FName TrackName(Builder);
 	return PropertyNameToTrackName.Add(InProperty->GetFName(), TrackName);
 }
 
@@ -1595,18 +1596,18 @@ bool UControlRigReplay::StartReplay(UControlRig* InControlRig, EControlRigReplay
 								case EMessageSeverity::Warning:
 								case EMessageSeverity::PerformanceWarning:
 								{
-									UE_LOG(LogControlRig, Warning, TEXT("%s"), *InMessage);
+									UE_LOGF(LogControlRig, Warning, "%ls", *InMessage);
 									break;
 								}
 								case EMessageSeverity::Error:
 								{
-									UE_LOG(LogControlRig, Error, TEXT("%s"), *InMessage);
+									UE_LOGF(LogControlRig, Error, "%ls", *InMessage);
 									break;
 								}
 								case EMessageSeverity::Info:
 								default:
 								{
-									UE_LOG(LogControlRig, Display, TEXT("%s"), *InMessage);
+									UE_LOGF(LogControlRig, Display, "%ls", *InMessage);
 									break;
 								}
 							}

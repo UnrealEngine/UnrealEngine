@@ -5,7 +5,7 @@
 #include "StructUtils/StructUtilsTypes.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/SubclassOf.h"
-#include "MassEntityMacros.h"
+#include "Mass/EntityMacros.h"
 #include "MassProcessingTypes.generated.h"
 
 #define UE_API MASSENTITY_API
@@ -58,7 +58,7 @@ struct FMassProcessingContext_DEPRECATED
 namespace UE::Mass
 {
 	struct FProcessingContext;
-}
+} // namespace UE::Mass
 using FMassProcessingContext = UE::Mass::FProcessingContext;
 
 /** 
@@ -133,7 +133,10 @@ public:
 
 	int32 Num() const;
 	TConstArrayView<TObjectPtr<UMassProcessor>> GetProcessors() const;
-	TConstArrayView<UMassProcessor*> GetProcessorsView() const { return ObjectPtrDecay(Processors); }
+	TConstArrayView<UMassProcessor*> GetProcessorsView() const
+	{
+		return ObjectPtrDecay(Processors);
+	}
 	TArrayView<TObjectPtr<UMassProcessor>> GetMutableProcessors();
 
 	/** Returns Processors array using move semantics. This operation clears out this FMassRuntimePipeline instance. */
@@ -188,7 +191,7 @@ struct FMassProcessorOrderInfo
 		GroupEnd
 	};
 
-	FName Name = TEXT("");
+	FName Name;
 	UMassProcessor* Processor = nullptr;
 	EDependencyNodeType NodeType = EDependencyNodeType::Invalid;
 	TArray<FName> Dependencies;

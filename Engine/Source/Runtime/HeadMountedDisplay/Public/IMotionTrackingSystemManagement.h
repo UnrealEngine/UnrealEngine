@@ -19,7 +19,7 @@ class IMotionTrackingSystemManagement : public IModularFeature
 public:
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("MotionTrackingSystemManagement"));
+		static FName FeatureName = FName("MotionTrackingSystemManagement");
 		return FeatureName;
 	}
 

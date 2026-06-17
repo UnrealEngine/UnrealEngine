@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 
+#include "Containers/AnsiString.h"
 #include "Containers/UnrealString.h"
 #include "Misc/EnumClassFlags.h"
 #include "ShaderSource.h"

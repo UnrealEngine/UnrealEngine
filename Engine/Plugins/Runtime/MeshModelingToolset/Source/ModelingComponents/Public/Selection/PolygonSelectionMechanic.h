@@ -9,13 +9,28 @@
 
 namespace UE::Geometry { struct FGeometrySelection; }
 
-// DEPRECATED: Use UMeshTopologySelectionMechanicProperties
-UCLASS(MinimalAPI, Deprecated)
-class UDEPRECATED_PolygonSelectionMechanicProperties : public UMeshTopologySelectionMechanicProperties
+UCLASS(MinimalAPI)
+class UPolygonSelectionMechanicProperties : public UMeshTopologySelectionMechanicProperties
 {
 	GENERATED_BODY()
 
 public:
+
+	/** Grow current selection. If selection is empty, nothing happens */
+	UFUNCTION(CallInEditor, Category = SelectionActions)
+	UE_API void GrowSelection();
+
+	/** Shrink current selection. If selection is empty, nothing happens */
+	UFUNCTION(CallInEditor, Category = SelectionActions)
+	UE_API void ShrinkSelection();
+
+	/** Expands selection to encompass connected components. */
+	UFUNCTION(CallInEditor, Category = SelectionActions)
+	UE_API void FloodSelection();
+
+	/** Converts selection to a vertex/corner selection of just the boundary vertices/corners. */
+	UFUNCTION(CallInEditor, Category = SelectionActions)
+	UE_API void ConvertToBorder();
 
 	void Initialize(UPolygonSelectionMechanic* MechanicIn)
 	{
@@ -46,6 +61,8 @@ public:
 		TFunction<FDynamicMeshAABBTree3* ()> GetSpatialSourceFunc
 	);
 
+	UE_API virtual UMeshTopologySelectionMechanicProperties* CreateProperties() override;
+
 	/*
 	 * Expands selection at the borders.
 	 * 
@@ -60,6 +77,14 @@ public:
 	 *  perform the operation a bit more efficiently by using the mesh topology directly.
 	 */
 	UE_API void ShrinkSelection(bool bAsTriangleTopology);
+
+	/*
+	* Invert selection
+	*
+	* @param bAsTriangleTopology Can be set true if the topology type is FTriangleGroupTopology, to
+	*  perform the operation a bit more efficiently by using the mesh topology directly.
+	*/
+	UE_API void InvertSelection(bool bAsTriangleTopology);
 
 	/**
 	 * Converts selection to a vertex/corner selection of just the boundary vertices/corners
@@ -92,12 +117,12 @@ public:
 	/**
 	 * Initialize the Active Selection based on the provided PolyGroup-topology FGeometrySelection
 	 */
-	UE_API void SetSelection_AsGroupTopology(const UE::Geometry::FGeometrySelection& Selection);
+	UE_API void SetSelection_AsGroupTopology(const UE::Geometry::FGeometrySelection& Selection, const bool bBroadcastSelectionChanged = false);
 
 	/**
 	 * Initialize the Active Selection based on the provided Triangle-topology FGeometrySelection
 	 */
-	UE_API void SetSelection_AsTriangleTopology(const UE::Geometry::FGeometrySelection& Selection);
+	UE_API void SetSelection_AsTriangleTopology(const UE::Geometry::FGeometrySelection& Selection, const bool bBroadcastSelectionChanged = false);
 
 
 private:

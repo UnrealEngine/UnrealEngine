@@ -4,6 +4,7 @@
 
 #include "PCGCommon.h"
 
+#include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateImageBrush.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
@@ -11,6 +12,7 @@
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
+#include "Styling/StyleColors.h"
 
 void FPCGEditorStyle::Register()
 {
@@ -80,6 +82,13 @@ FPCGEditorStyle::FPCGEditorStyle() : FSlateStyleSet("PCGEditorStyle")
 	Set(PCGNodeConstants::Icons::CompactNodeFilter, new IMAGE_BRUSH_SVG("Style/PCG_Graph_Filter", FVector2D(28.0f, 28.0f)));
 	Set(PCGNodeConstants::Icons::CompactNodeConvert, new IMAGE_BRUSH_SVG("Style/PCG_Graph_To", PinSize));
 
+	Set(PCGEditorStyleConstants::NodeFilter, new IMAGE_BRUSH_SVG("Style/PCG_Graph_Filter", Icon16x16));
+	Set(PCGEditorStyleConstants::NodeConvert, new IMAGE_BRUSH_SVG("Style/PCG_Graph_To", Icon16x16));
+
+	Set(PCGEditorStyleConstants::Node_ToolStart, new IMAGE_BRUSH_SVG("Style/PCG_Node_ViewportToolStart", Icon20x20));
+	Set(PCGEditorStyleConstants::Node_DataOverride, new IMAGE_BRUSH_SVG("Style/PCG_Node_DataOverride", Icon16x16));
+	Set(PCGEditorStyleConstants::Node_ManualEdit, new IMAGE_BRUSH_SVG("Style/PCG_Node_ManualEdit", Icon16x16));
+
 	FInlineEditableTextBlockStyle NodeTitleStyle = FInlineEditableTextBlockStyle(FAppStyle::Get().GetWidgetStyle<FInlineEditableTextBlockStyle>("Graph.Node.NodeTitleInlineEditableText"));
 	FTextBlockStyle GraphNodeItalicTitle = FTextBlockStyle(FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("Graph.Node.NodeTitle"))
 		.SetFont(DEFAULT_FONT("BoldCondensedItalic", 10));
@@ -106,6 +115,26 @@ FPCGEditorStyle::FPCGEditorStyle() : FSlateStyleSet("PCGEditorStyle")
 		.SetShadowOffset(FVector2D::ZeroVector)
 		.SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.7f));
 	Set("PCG.Node.AdditionalOverlayWidgetText", AdditionalOverlayWidgetTextStyle);
+
+	// Orphaned override row style for the Data Overrides panel.
+	{
+		FTableRowStyle OrphanedOverrideRowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("DataTableEditor.CellListViewRow");
+
+		const FSlateColorBrush OrphanedOverrideEvenBackground(FLinearColor(0.135f, 0.105f, 0.090f, 1.0f));
+		const FSlateColorBrush OrphanedOverrideEvenBackgroundHovered(FLinearColor(0.180f, 0.140f, 0.120f, 1.0f));
+		const FSlateColorBrush OrphanedOverrideOddBackground(FLinearColor(0.075f, 0.055f, 0.045f, 1.0f));
+		const FSlateColorBrush OrphanedOverrideOddBackgroundHovered(FLinearColor(0.110f, 0.080f, 0.070f, 1.0f));
+		const FSlateColor OrphanedOverrideTextColor(FLinearColor(1.0f, 0.78f, 0.74f, 1.0f));
+
+		OrphanedOverrideRowStyle.SetEvenRowBackgroundBrush(OrphanedOverrideEvenBackground);
+		OrphanedOverrideRowStyle.SetEvenRowBackgroundHoveredBrush(OrphanedOverrideEvenBackgroundHovered);
+		OrphanedOverrideRowStyle.SetOddRowBackgroundBrush(OrphanedOverrideOddBackground);
+		OrphanedOverrideRowStyle.SetOddRowBackgroundHoveredBrush(OrphanedOverrideOddBackgroundHovered);
+		OrphanedOverrideRowStyle.SetTextColor(OrphanedOverrideTextColor);
+		OrphanedOverrideRowStyle.SetSelectedTextColor(OrphanedOverrideTextColor);
+
+		Set("PCG.OrphanedOverrideRow", OrphanedOverrideRowStyle);
+	}
 
 	// Plugin icon/editor/component icons
 	Set("ClassIcon.PCGComponent", new IMAGE_BRUSH_SVG("Icons/PCG_16", Icon16x16));
@@ -140,6 +169,7 @@ FPCGEditorStyle::FPCGEditorStyle() : FSlateStyleSet("PCGEditorStyle")
 	Set("PCG.Command.StopRegen", new IMAGE_BRUSH_SVG("Style/PCG_Command_StopRegen", Icon20x20));
 	Set("PCG.Command.OpenGraphParams", new IMAGE_BRUSH_SVG("Style/PCG_Graph_OpenGraphParams", Icon20x20));
 	Set("PCG.Command.GraphSettings", new IMAGE_BRUSH_SVG("Style/PCG_Command_GraphSettings", Icon20x20));
+	Set("PCG.Command.EditGraph", new IMAGE_BRUSH_SVG("Style/PCG_Command_EditGraph", Icon20x20));
 	Set("PCG.Command.OpenDebugTreeTab", new IMAGE_BRUSH_SVG("Style/PCG_Command_OpenDebugTreeTab", Icon20x20));
 	Set("PCG.Command.RunDeterminismTest", new IMAGE_BRUSH_SVG("Style/PCG_Command_RunDeterminismTest", Icon20x20));
 
@@ -148,6 +178,17 @@ FPCGEditorStyle::FPCGEditorStyle() : FSlateStyleSet("PCGEditorStyle")
 	Set("PCG.Editor.Pause", new IMAGE_BRUSH_SVG("Icons/PCG_16", Icon16x16));
 	Set("PCG.Editor.AlternatePause", new IMAGE_BRUSH_SVG("Style/PCG_Editor_AlternatePause", Icon16x16));
 	Set("PCG.Editor.JumpTo", new IMAGE_BRUSH_SVG("Style/PCG_DebugTree_JumpTo", Icon16x16));
+
+	// Viewport overlay styles
+	{
+		FLinearColor ViewportOverlayBackgroundColor = FStyleColors::Foreground.GetSpecifiedColor();
+		ViewportOverlayBackgroundColor.A = 0.4f;
+		Set("PCG.OverlayBackgroundBrush", new FSlateRoundedBoxBrush(ViewportOverlayBackgroundColor, 8.0f, FStyleColors::Dropdown, 1.0f));
+
+		FLinearColor InnerPanelColor = FStyleColors::Panel.GetSpecifiedColor();
+		InnerPanelColor.A = 0.85f;
+		Set("PCG.OverlayInnerPanelBrush", new FSlateRoundedBoxBrush(InnerPanelColor, 6.0f));
+	}
 
 	// Text editor styles
 	{

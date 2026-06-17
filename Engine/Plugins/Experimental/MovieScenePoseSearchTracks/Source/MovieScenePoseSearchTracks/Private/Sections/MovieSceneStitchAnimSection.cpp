@@ -7,7 +7,7 @@
 #include "Animation/BuiltInAttributeTypes.h"
 #include "AnimMixerComponentTypes.h"
 #include "Channels/MovieSceneChannelProxy.h"
-#include "DecompressionTools.h"
+#include "EvaluationVM/Tasks/DecompressionTools.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
@@ -26,6 +26,7 @@
 #include "Variants/MovieSceneTimeWarpVariantPayloads.h"
 #include "VisualLogger/VisualLogger.h"
 #include "PoseHistoryEvaluation.h"
+#include "PoseSearch/AnimNode_PoseSearchHistoryCollector.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneStitchAnimSection)
 
@@ -58,6 +59,16 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 	using namespace UE::PoseSearch;
 	using namespace UE::Anim;
 
+	if (VM.GetActiveNamedSet())
+	{
+		// TODO: Implement with new attribute runtime
+		FValueBundleStack Collection(VM.GetActiveNamedSet());
+		Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+
+		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
+		return;
+	}
+
 	const FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 
 	// We rely on the pose history having been stored first.
@@ -67,6 +78,16 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 	if (const TUniquePtr<FPoseHistoryEvaluationHelper>* PoseHistoryEvalHelper = VM.PeekValue<TUniquePtr<FPoseHistoryEvaluationHelper>>(POSEHISTORY_STACK_NAME, 0))
 	{
 		PoseHistory = (*PoseHistoryEvalHelper)->PoseHistoryPtr.Get();
+	}
+
+	const UObject* AnimContext = ContextObject.Get();
+	const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext);
+	if (PoseHistory == nullptr && AnimInstance != nullptr && !StitchData.OverridePoseHistoryTag.IsNone())
+	{
+		if (const FAnimNode_PoseSearchHistoryCollector_Base* PoseHistoryNode = UPoseSearchLibrary::FindPoseHistoryNode(StitchData.OverridePoseHistoryTag, AnimInstance))
+		{
+			PoseHistory = PoseHistoryNode->GetPoseHistoryPtr();
+		}
 	}
 
 	// If we haven't yet run a search and found an animation, do that
@@ -119,7 +140,6 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 			ContinuingProperties.PlayingAssetAccumulatedTime = PlayingAsset.AccumulatedTime;*/
 
 			const UObject* StitchDatabaseObj = StitchData.StitchDatabase.Get();
-			const UObject* AnimContext = ContextObject.Get();
 			FSearchResults_Single SearchResults;
 			UPoseSearchLibrary::MotionMatch(MakeArrayView(&AnimContext, 1), MakeArrayView(&DefaultRole, 1), MakeArrayView(&PoseHistory, 1),
 				MakeArrayView(&StitchDatabaseObj, 1), ContinuingProperties, TimeToTarget, FPoseSearchEvent(), SearchResults);
@@ -128,7 +148,7 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 			if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
 			{
 				const UPoseSearchDatabase* Database = SearchResult.Database.Get();
-				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(*SearchIndexAsset))
+				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx()))
 				{
 					MatchedAsset = Cast<UAnimationAsset>(DatabaseAnimationAssetBase->GetAnimationAsset());
 					MatchedAssetTime = SearchResult.GetAssetTime();
@@ -214,20 +234,26 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 	BlendedAlignmentError.Blend(FTransform::Identity, AlignmentError, CurrentBlendWeight);
 	// calculating where the mesh want to be with after applying the animation AND the blended portion from the alignement error (BlendedAlignmentError)
 	const FTransform CurrentMeshTransform = BlendedAlignmentError * CurrentAnimationTransform;
-	// converting CurrentMeshTransform to world actor space so we can set it to the FTransformAnimationAttribute
+	// CurrentMeshTransform converted back to world actor space, used only for VLOG debugging below.
 	const FTransform CurrentRootTransform = MeshToActorTransform.GetRelativeTransformReverse(CurrentMeshTransform);
 
 	FDeltaTimeRecord DeltaTime;
 	DeltaTime.Set(PreviousAnimationTime, AnimationTime-PreviousAnimationTime);
 	const FAnimExtractContext ExtractionContext((double)AnimationTime, false, DeltaTime, false);
-	const bool bUseRawData = FDecompressionTools::ShouldUseRawData(AnimSequence, Keyframe.Pose);
+	const bool bUseRawData = FDecompressionTools::ShouldUseRawData(AnimSequence, ExtractionContext);
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{
 		FDecompressionTools::GetAnimationPose(AnimSequence, ExtractionContext, Keyframe.Pose, bUseRawData);
 
+		// Stash the warped world-space transform on the root bone so the standard
+		// FAnimNextExtractRootMotionTask will lift it onto RootTransformAttribute
+		// (and zero the bone) the same way it does for every other section.
 		const int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
-		Keyframe.Pose.LocalTransformsView[RootIndex] = FTransform::Identity;
+		if (RootIndex != INDEX_NONE)
+		{
+			Keyframe.Pose.LocalTransformsView[RootIndex] = CurrentMeshTransform;
+		}
 	}
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Curves))
@@ -242,12 +268,6 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes | EEvaluationFlags::Trajectory))
 	{
-		FTransformAnimationAttribute* RootMotionAttribute = Keyframe.Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
-		RootMotionAttribute->Value = CurrentMeshTransform;
-
-		FFloatAnimationAttribute* RootMotionWeightAttribute = Keyframe.Attributes.FindOrAdd<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
-		RootMotionWeightAttribute->Value = 1.f;
-
 		if (StitchData.bAuthoritativeRootMotion)
 		{
 			FIntegerAnimationAttribute* RootMotionIsAuthoritativeAttribute = Keyframe.Attributes.FindOrAdd<FIntegerAnimationAttribute>(AnimMixerComponents->RootTransformIsAuthoritativeAttributeId);
@@ -287,6 +307,8 @@ UMovieSceneStitchAnimSection::UMovieSceneStitchAnimSection(const FObjectInitiali
 	: Super(ObjectInitializer)
 {
 	BlendType = EMovieSceneBlendType::Absolute;
+
+	Weight.SetDefault(1.f);
 
 	UMovieSceneSequence* OuterSequence = GetTypedOuter<UMovieSceneSequence>();
 
@@ -360,13 +382,11 @@ void UMovieSceneStitchAnimSection::ImportEntityImpl(UMovieSceneEntitySystemLinke
 	StitchData.EndFrame = GetExclusiveEndFrame();
 	StitchData.TargetTransformSpace = TargetTransformSpace;
 	StitchData.bAuthoritativeRootMotion = bAuthoritativeRootMotion;
+	StitchData.OverridePoseHistoryTag = OverridePoseHistoryTag;
 	
 	// Make a default eval task. This will be filled out more by the stitch system
 	TSharedPtr<FMovieSceneStitchAnimEvaluationTask> EvalTask = MakeShared<FMovieSceneStitchAnimEvaluationTask>();
 	EvalTask->StitchData = StitchData;
-
-	FMovieSceneRootMotionSettings RootMotionSettings;
-	RootMotionSettings.RootMotionSpace = EMovieSceneRootMotionSpace::WorldSpace;
 
 	OutImportedEntity->AddBuilder(
 		FEntityBuilder()
@@ -375,11 +395,10 @@ void UMovieSceneStitchAnimSection::ImportEntityImpl(UMovieSceneEntitySystemLinke
 		.Add(BuiltInComponents->BoundObjectResolver, UMovieSceneSkeletalAnimationSystem::ResolveSkeletalMeshComponentBinding)
 		.AddConditional(BuiltInComponents->WeightChannel, &Weight, Weight.HasAnyData())
 		.AddTag(TrackComponents->Tags.AnimMixerPoseProducer)
-		.Add(AnimMixerComponents->Priority, MixedAnimationPriority)
-		.Add(AnimMixerComponents->Target, MixedAnimationTarget)
 		.Add(AnimMixerComponents->Task, EvalTask)
-		.Add(AnimMixerComponents->RootMotionSettings, RootMotionSettings)
-		.AddTag(AnimMixerComponents->Tags.RequiresBlending)
+		.Add(AnimMixerComponents->Target, TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make())
+		.Add(AnimMixerComponents->MixerEntry, nullptr)
+		.Add(AnimMixerComponents->Priority, 0)
 	);
 }
 

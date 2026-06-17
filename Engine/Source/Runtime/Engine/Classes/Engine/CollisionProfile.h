@@ -188,6 +188,7 @@ public:
 	/** default property name for no collision - this is very popular **/
 	static ENGINE_API const FName NoCollision_ProfileName;
 	static ENGINE_API const FName BlockAll_ProfileName;
+	static ENGINE_API const FName OverlapAll_ProfileName;
 	static ENGINE_API const FName PhysicsActor_ProfileName;
 	static ENGINE_API const FName BlockAllDynamic_ProfileName;
 	static ENGINE_API const FName Pawn_ProfileName;

@@ -811,6 +811,16 @@ public:
 	}
 
 public:
+	void SetBranch(const FString& InBranch)
+	{
+		Branch = InBranch;
+	}
+
+	const FString& GetBranch()
+	{
+		return Branch;
+	}
+
 	const TArray<FSourceControlChangelistRef>& GetSubmittedChangelists() const { return Changelists; }
 
 	void AddSubmittedChangelist(FSourceControlChangelistRef Changelist)
@@ -822,6 +832,7 @@ private:
 	FDateTime DateFrom = FDateTime::MinValue();
 	FDateTime DateTo = FDateTime::MinValue();
 	bool Owned = false;
+	FString Branch;
 
 	int32 PaginationLimit = -1;
 	int32 PaginationOffset = -1;

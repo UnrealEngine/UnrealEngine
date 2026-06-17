@@ -51,6 +51,9 @@ public:
 		/** Optional string to load contents as a web page. */
 		SLATE_ARGUMENT(TOptional<FString>, ContentsToLoad)
 
+		/** Custom Application part of the user agent for HTTP requests. If not set, WebBrowserInitSettings.ProductVersion will be used. */
+		SLATE_ARGUMENT(TOptional<FString>, UserAgentApplication)
+
 		/** Whether to show standard controls like Back, Forward, Reload etc. */
 		SLATE_ARGUMENT(bool, ShowControls)
 
@@ -137,9 +140,9 @@ public:
 	WEBBROWSER_API ~SWebBrowser();
 
 	virtual bool SupportsKeyboardFocus() const override {return true;}
+	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	
 	/**
 	 * Construct the widget.
@@ -247,6 +250,12 @@ public:
 	/** Set parent SWindow for this browser. */
 	WEBBROWSER_API void SetParentWindow(TSharedPtr<SWindow> Window);
 
+	/** Show the throbber and hide the web browser content. */
+	WEBBROWSER_API void ShowThrobber();
+
+	/** Hide the throbber and show the web browser content. */
+	WEBBROWSER_API void HideThrobber();
+
 private:
 
 	/** Navigate backwards. */
@@ -320,6 +329,12 @@ private:
 	/** The initial throbber setting */
 	bool bShowInitialThrobber;
 
+	/** Whether to force the throbber to appear */
+	bool bForceThrobber = false;
+
 	/** The WebBrowserWindow itself. */
 	TSharedPtr<IWebBrowserWindow> WebBrowserWindow;
+
+	/** Pre-shutdown delegate handle, to unbind the Input Method System. */
+	FDelegateHandle InputMethodSystemSlatePreShutdownDelegateHandle;
 };

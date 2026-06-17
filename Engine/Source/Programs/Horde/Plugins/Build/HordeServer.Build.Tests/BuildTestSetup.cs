@@ -7,6 +7,7 @@ using Amazon.EC2;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Artifacts;
+using EpicGames.Horde.BuildHealth;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Tools;
@@ -21,6 +22,7 @@ using HordeServer.Agents.Relay;
 using HordeServer.Agents.Telemetry;
 using HordeServer.Agents.Utilization;
 using HordeServer.Artifacts;
+using HordeServer.Build.BuildHealth;
 using HordeServer.Commits;
 using HordeServer.Compute;
 using HordeServer.Dashboard;
@@ -35,7 +37,7 @@ using HordeServer.Jobs.TestData;
 using HordeServer.Jobs.Timing;
 using HordeServer.Logs;
 using HordeServer.Notifications;
-using HordeServer.VersionControl.Perforce;
+using HordeServer.RCA;
 using HordeServer.Server;
 using HordeServer.Storage;
 using HordeServer.Streams;
@@ -45,6 +47,7 @@ using HordeServer.Tools;
 using HordeServer.Ugs;
 using HordeServer.Users;
 using HordeServer.Utilities;
+using HordeServer.VersionControl.Perforce;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
@@ -78,6 +81,7 @@ namespace HordeServer.Tests
 		public IDeviceCollection DeviceCollection => ServiceProvider.GetRequiredService<IDeviceCollection>();
 		public IDashboardPreviewCollection DashboardPreviewCollection => ServiceProvider.GetRequiredService<IDashboardPreviewCollection>();
 		public IBisectTaskCollection BisectTaskCollection => ServiceProvider.GetRequiredService<IBisectTaskCollection>();
+		public IBuildHealthFilterCollection BuildHealthFilterCollection => ServiceProvider.GetRequiredService<IBuildHealthFilterCollection>();
 
 		public FleetService FleetService => ServiceProvider.GetRequiredService<FleetService>();
 		public AgentService AgentService => ServiceProvider.GetRequiredService<AgentService>();
@@ -90,6 +94,7 @@ namespace HordeServer.Tests
 		public INotificationService NotificationService => ServiceProvider.GetRequiredService<INotificationService>();
 		public IssueService IssueService => ServiceProvider.GetRequiredService<IssueService>();
 		public JobTaskSource JobTaskSource => ServiceProvider.GetRequiredService<JobTaskSource>();
+		public ConformTaskSource ConformTaskSource => ServiceProvider.GetRequiredService<ConformTaskSource>();
 		public JobService JobService => ServiceProvider.GetRequiredService<JobService>();
 		public RpcService RpcService => ServiceProvider.GetRequiredService<RpcService>();
 		public PoolService PoolService => ServiceProvider.GetRequiredService<PoolService>();
@@ -97,6 +102,7 @@ namespace HordeServer.Tests
 		public DeviceService DeviceService => ServiceProvider.GetRequiredService<DeviceService>();
 		public StorageService StorageService => ServiceProvider.GetRequiredService<StorageService>();
 		public TestDataService TestDataService => ServiceProvider.GetRequiredService<TestDataService>();
+		public TestHealthService TestHealthService => ServiceProvider.GetRequiredService<TestHealthService>();
 		public ComputeService ComputeService => ServiceProvider.GetRequiredService<ComputeService>();
 
 		public StreamsController StreamsController => GetStreamsController();
@@ -108,6 +114,7 @@ namespace HordeServer.Tests
 		public DashboardController DashboardController => GetDashboardController();
 		public TestDataController TestDataController => GetTestDataController();
 		public BisectTasksController BisectTasksController => GetBisectTasksController();
+		public BuildHealthFilterController BuildHealthFilterController => GetBuildHealthFilterController();
 
 		public BuildTestSetup()
 		{
@@ -166,6 +173,7 @@ namespace HordeServer.Tests
 
 			services.AddSingleton<AgentService>();
 			services.AddSingleton(provider => new Lazy<AgentService>(provider.GetRequiredService<AgentService>));
+			services.AddSingleton(sp => new Lazy<IRcaProcessor?>(() => sp.GetService<IRcaProcessor>()));
 			services.AddSingleton<AgentRelayService>();
 			services.AddSingleton<AwsAutoScalingLifecycleService>();
 			services.AddSingleton<FleetService>();
@@ -185,6 +193,7 @@ namespace HordeServer.Tests
 			services.AddSingleton<ScheduleService>();
 			services.AddSingleton<DeviceService>();
 			services.AddSingleton<TestDataService>();
+			services.AddSingleton<TestHealthService>();
 			services.AddSingleton<ComputeService>();
 			services.AddSingleton<EnrollmentService>();
 
@@ -239,6 +248,13 @@ namespace HordeServer.Tests
 			BisectTasksController bisectCtrl = ActivatorUtilities.CreateInstance<BisectTasksController>(ServiceProvider);
 			bisectCtrl.ControllerContext = GetControllerContext();
 			return bisectCtrl;
+		}
+
+		private BuildHealthFilterController GetBuildHealthFilterController()
+		{
+			BuildHealthFilterController buildHealthFilterCtrl = ActivatorUtilities.CreateInstance<BuildHealthFilterController>(ServiceProvider);
+			buildHealthFilterCtrl.ControllerContext = GetControllerContext();
+			return buildHealthFilterCtrl;
 		}
 
 		private AgentsController GetAgentsController()
@@ -314,18 +330,18 @@ namespace HordeServer.Tests
 			{
 				tempProps.Add(KnownPropertyNames.AwsInstanceId + "=" + awsInstanceId);
 			}
-			
+
 			IAgent? agent = await AgentService.CreateAgentAsync(new CreateAgentOptions(new AgentId("TestAgent" + s_agentIdCounter++), AgentMode.Dedicated, ephemeral, ""));
 			Assert.IsNotNull(agent);
 
 			agent = await agent.TryUpdateAsync(new UpdateAgentOptions { Enabled = enabled, ExplicitPools = poolId != null ? [poolId.Value] : [] });
 			Assert.IsNotNull(agent);
-			
+
 			if (status != null)
 			{
 				agent = await AgentService.CreateSessionAsync(agent, new RpcAgentCapabilities(tempProps), null);
 				Assert.IsNotNull(agent);
-				
+
 				if (status != AgentStatus.Ok)
 				{
 					agent = await agent.TryUpdateSessionAsync(new UpdateSessionOptions { Status = status });
@@ -351,18 +367,18 @@ namespace HordeServer.Tests
 			Clock.UtcNow = now;
 			return agent;
 		}
-		
+
 		protected Task<IPool> CreatePoolAsync(PoolConfig poolConfig, bool viaConfig = true)
 		{
 			return viaConfig ? CreatePoolViaConfigAsync(poolConfig) : CreatePoolViaDatabaseAsync(poolConfig);
 		}
-		
+
 		protected async Task<IPool> CreatePoolViaConfigAsync(PoolConfig poolConfig)
 		{
 			await UpdateConfigAsync(config => config.Plugins.GetComputeConfig().Pools.Add(poolConfig));
 			return await PoolCollection.GetAsync(poolConfig.Id) ?? throw new Exception($"Unable to get pool ID {poolConfig.Id}");
 		}
-		
+
 		protected async Task<IPool> CreatePoolViaDatabaseAsync(PoolConfig poolConfig)
 		{
 #pragma warning disable CS0618 // Type or member is obsolete

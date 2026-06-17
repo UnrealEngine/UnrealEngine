@@ -12,13 +12,10 @@
 
 void UCustomizableObjectNodeTextureSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
+	PinType = UEdGraphSchema_CustomizableObject::PC_Texture;
+	
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 	
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PinsNamesImageToTexture)
-	{
-		OutputPinReference = FindPin(TEXT("Image"));
-	}
-
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::FixPinsNamesImageToTexture2)
 	{
 		if (UEdGraphPin* TexturePin = FindPin(TEXT("Image")))
@@ -27,12 +24,6 @@ void UCustomizableObjectNodeTextureSwitch::BackwardsCompatibleFixup(int32 Custom
 			UCustomizableObjectNode::ReconstructNode();
 		}
 	}
-}
-
-
-FName UCustomizableObjectNodeTextureSwitch::GetCategory() const
-{
-	return UEdGraphSchema_CustomizableObject::PC_Texture;
 }
 
 

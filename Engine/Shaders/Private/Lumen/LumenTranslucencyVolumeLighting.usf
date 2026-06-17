@@ -4,6 +4,8 @@
 #include "../SHCommon.ush"
 #include "../MonteCarlo.ush"
 #include "../OctahedralCommon.ush"
+#include "../SceneTextureParameters.ush"
+
 #include "LumenCardCommon.ush"
 #include "LumenTracingCommon.ush"
 #include "LumenSoftwareRayTracing.ush"
@@ -13,6 +15,7 @@
 #include "LumenScreenProbeCommon.ush"
 #include "../RayTracing/RayGenUtils.ush"
 #include "LumenRadianceCacheTracingCommon.ush"
+#include "LumenFloatQuantization.ush"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 1
@@ -31,18 +34,8 @@
  *  - Add back pre exposition of data
  */
 
-void LumenFrontLayerTranslucencyClearGBufferPS(
-	  in  float4 SvPosition		: SV_Position
-	, out float4 OutColor		: SV_Target0
-	, out float  OutDepth		: SV_DEPTH)
-{
-	const uint2 PixelCoord = uint2(SvPosition.xy);
-
-	OutColor = 0;
-	OutDepth = SceneTexturesStruct.SceneDepthTexture.Load(int3(PixelCoord, 0)).r;
-}
-
 #ifdef MarkRadianceProbesUsedByTranslucencyVolumeCS
+
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, THREADGROUP_SIZE)]
 void MarkRadianceProbesUsedByTranslucencyVolumeCS(
 	uint3 GroupId : SV_GroupID,
@@ -53,12 +46,23 @@ void MarkRadianceProbesUsedByTranslucencyVolumeCS(
 
 	if (all(GridCoordinate < TranslucencyGIGridSize))
 	{
-		float3 WorldPosition = ComputeCellWorldPosition(GridCoordinate, FROXEL_POS_OFFSET ? FrameJitterOffset.xyz : 0.0f);
-		uint ClipmapIndex = GetRadianceProbeClipmapForMark(WorldPosition);
+		float3 JitterOffset = 0;
+
+		// Hack - disable jittering when using the r.Lumen.TranslucencyVolume.ShareRadianceCacheWithOpaque path,
+		// Because LumenIrradianceFieldGather NumFramesToKeepCachedProbes is too short to avoid constantly respawning probes and eating up all the update budget
+		// This could cause skylight to leak in during interpolation
+		if (RadianceCacheClipmapBias == 0 && FROXEL_POS_OFFSET)
+		{
+			JitterOffset = FrameJitterOffset.xyz;
+		}
+
+		float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(GridCoordinate, JitterOffset);
+		uint ClipmapIndex = GetRadianceProbeClipmapForMark(TranslatedWorldPosition);
 
 		if (IsValidRadianceCacheClipmapForMark(ClipmapIndex) && IsFroxelVisible(GridCoordinate))
 		{
-			MarkPositionUsedInIndirectionTexture(WorldPosition, ClipmapIndex);
+			ClipmapIndex = min(ClipmapIndex + RadianceCacheClipmapBias, NumRadianceProbeClipmapsForMark - 1);
+			MarkPositionUsedInIndirectionTexture(TranslatedWorldPosition, ClipmapIndex);
 		}
 	}
 }
@@ -67,31 +71,6 @@ void MarkRadianceProbesUsedByTranslucencyVolumeCS(
 RWTexture3D<float3> RWVolumeTraceRadiance;
 RWTexture3D<float> RWVolumeTraceHitDistance;
 Texture3D<float3> VolumeFroxelProbeRadianceHitDistance;	// Only float3, filtering out the unused distance for now.
-
-// Applying an offset from the depth buffer helps with reducing self intersection with global distance field tracing.
-void ApplyDepthconstraintsToOffset(float3 GridCoordinate, inout float3 LocalFrameJitterOffset)
-{
-	if (GridCenterOffsetFromDepthBuffer >= 0.0)
-	{
-		float4 GridSampleClip	= mul(float4(ComputeCellTranslatedWorldPosition(GridCoordinate, LocalFrameJitterOffset), 1), View.TranslatedWorldToClip);
-		float3 GridSampleScreen	= GridSampleClip.xyz / GridSampleClip.w;
-		float3 GridSampleUVz	= float3(GridSampleScreen.xy * View.ScreenPositionScaleBias.xy + View.ScreenPositionScaleBias.wz, GridSampleScreen.z);
-		float GridSampleSceneDepth = ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.SampleLevel(SceneTexturesStruct_SceneDepthTextureSampler, GridSampleUVz.xy, 0).r);
-
-		float DepthGridCoordinateWithZOffset = ComputeZSliceFromDepth(GridSampleSceneDepth) - GridCenterOffsetFromDepthBuffer;
-
-		float3 GridCoordinateOffset = float3(GridCoordinate) + LocalFrameJitterOffset;
-		
-		const float DepthToSampleGridOffset = DepthGridCoordinateWithZOffset - GridCoordinateOffset.z;	// <0 if samples is in front of the depth buffer
-		if (DepthToSampleGridOffset < 0.0																// Move the sample forward only if the depth buffer grid coordinate is closer,
-			&& (-DepthToSampleGridOffset < GridCenterOffsetThresholdToAcceptDepthBufferOffset)			// But only if it is less than N slice away (to not bring all the sample behind forward)
-			)
-		{
-			// If the grid sample is further than the grid z for the depth buffer, adjust the offset 
-			LocalFrameJitterOffset.z += DepthToSampleGridOffset;
-		}
-	}
-}
 
 #ifdef TranslucencyVolumeTraceVoxelsCS
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
@@ -117,7 +96,7 @@ void TranslucencyVolumeTraceVoxelsCS(
 		if (IsFroxelVisible(GridCoordinate))
 		{
 			float3 LocalFrameJitterOffset = FROXEL_POS_OFFSET ? FrameJitterOffset.xyz : 0.0f;
-			ApplyDepthconstraintsToOffset(GridCoordinate, LocalFrameJitterOffset);
+			ApplyDepthConstraintsToOffset(GridCoordinate, LocalFrameJitterOffset);
 
 			float3 WorldPosition = ComputeCellWorldPosition(GridCoordinate, LocalFrameJitterOffset);
 			float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(GridCoordinate, LocalFrameJitterOffset);
@@ -133,8 +112,8 @@ void TranslucencyVolumeTraceVoxelsCS(
 			Coverage.bValid = false;
 
 #if PROBE_SOURCE_MODE == PROBE_SOURCE_MODE_RADIANCE_CACHE
-			Coverage = GetRadianceCacheCoverage(WorldPosition, WorldConeDirection, .5f);
-				
+			Coverage = GetRadianceCacheCoverageWithClipmapBias(TranslatedWorldPosition, WorldConeDirection, RadianceCacheClipmapBias, .5f);
+
 			if (Coverage.bValid)
 			{
 				TraceDistance = min(TraceDistance, Coverage.MinTraceDistanceBeforeInterpolation);
@@ -159,21 +138,10 @@ void TranslucencyVolumeTraceVoxelsCS(
 				TraceHitDistance = TraceResult.OpaqueHitDistance;
 			}
 
-#if PROBE_SOURCE_MODE == PROBE_SOURCE_MODE_FROXEL
-			if (true) // Froxel probes are always valid for the translucency volume froxels.
-			{
-				const float3 FroxelProbeRadiance = GetFroxelProbeLighting(VolumeFroxelProbeRadianceHitDistance, GridCoordinate, ProbeUV).rgb;
-			
-				// Lerp according to tracing coverage=1-transparency
-				TraceResult.Lighting += FroxelProbeRadiance * TraceResult.Transparency;
-			
-				TraceResult.Transparency = 0.0;
-			}
-			else
-#elif PROBE_SOURCE_MODE == PROBE_SOURCE_MODE_RADIANCE_CACHE
+#if PROBE_SOURCE_MODE == PROBE_SOURCE_MODE_RADIANCE_CACHE
 			if (Coverage.bValid)
 			{
-				SampleRadianceCacheAndApply(Coverage, WorldPosition, WorldConeDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceResult.Lighting, TraceResult.Transparency);
+				SampleRadianceCacheAndApply(Coverage, TranslatedWorldPosition, WorldConeDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceResult.Lighting, TraceResult.Transparency, TraceHitDistance);
 			}
 			else
 #endif
@@ -182,7 +150,7 @@ void TranslucencyVolumeTraceVoxelsCS(
 			}
 
 			TraceRadiance = TraceResult.Lighting;
-
+			TraceRadiance += GetSkylightLeaking(WorldConeDirection, TraceHitDistance);
 			TraceRadiance *= View.PreExposure;
 
 			float MaxLighting = max3(TraceRadiance.x, TraceRadiance.y, TraceRadiance.z);
@@ -194,7 +162,7 @@ void TranslucencyVolumeTraceVoxelsCS(
 		}
 
 		uint3 WriteCoord = uint3(GridCoordinate.xy * TranslucencyVolumeTracingOctahedronResolution + TraceTexelCoord, GridCoordinate.z);
-		RWVolumeTraceRadiance[WriteCoord] = TraceRadiance;
+		RWVolumeTraceRadiance[WriteCoord] = QuantizeForFloatRenderTarget(TraceRadiance, int3(WriteCoord.xy, WriteCoord.z * 8 + View.StateFrameIndexMod8));
 		RWVolumeTraceHitDistance[WriteCoord] = min(TraceHitDistance, MaxHalfFloat);
 	}
 }
@@ -247,7 +215,11 @@ void TranslucencyVolumeSpatialSeparableFilterCS(
 			}
 		}
 		
-		RWVolumeTraceRadiance[DispatchThreadId] = FilteredRadiance / max(TotalWeight, .00001f);
+		int FilterPassIndex = dot(SpatialFilterDirection, int3(0, 1, 2));
+		int3 NoiseCoord = int3(DispatchThreadId.xy, (DispatchThreadId.z * 3 + FilterPassIndex) * 8 + View.StateFrameIndexMod8);
+
+		FilteredRadiance /= max(TotalWeight, .00001f);
+		RWVolumeTraceRadiance[DispatchThreadId] = QuantizeForFloatRenderTarget(FilteredRadiance, NoiseCoord);
 	}
 }
 #endif
@@ -323,10 +295,11 @@ void TranslucencyVolumeIntegrateCS(
 		FTwoBandSHVectorRGB NewHistoryLighting = Lighting;
 
 	#if USE_TEMPORAL_REPROJECTION
-		float3 HistoryUV = ComputeTranslucencyGIVolumeUV(ComputeCellWorldPosition(GridCoordinate, .5f), UnjitteredPrevWorldToClip);
+          float3 ScreenSpaceUV;
+		float3 HistoryUV = ComputeTranslucencyGIVolumeUV(ComputeCellWorldPosition(GridCoordinate, .5f), UnjitteredPrevWorldToClip, ScreenSpaceUV);
 		float HistoryAlpha = bNewLightingValid ? HistoryWeight : 1.0f;
 
-		if (any(HistoryUV < 0) || any(HistoryUV >= 1))
+		if (any(ScreenSpaceUV < 0) || any(ScreenSpaceUV >= 1))
 		{
 			HistoryAlpha = 0;
 		}
@@ -353,7 +326,9 @@ void TranslucencyVolumeIntegrateCS(
 	#endif
 
 		{
-			RWTranslucencyGINewHistory0[GridCoordinate] = float4(NewHistoryLighting.R.V.x, NewHistoryLighting.G.V.x, NewHistoryLighting.B.V.x, 0);
+			float3 NewHistoryAmbientLighting = float3(NewHistoryLighting.R.V.x, NewHistoryLighting.G.V.x, NewHistoryLighting.B.V.x);
+			int3 NoiseCoord = int3(GridCoordinate.xy, GridCoordinate.z * 8 + View.StateFrameIndexMod8);
+			RWTranslucencyGINewHistory0[GridCoordinate] = float4(QuantizeForFloatRenderTarget(NewHistoryAmbientLighting, NoiseCoord), 0);
 
 			float3 LuminanceWeights = LuminanceFactors();
 			float3 Coefficient0 = float3(NewHistoryLighting.R.V.y, NewHistoryLighting.G.V.y, NewHistoryLighting.B.V.y);

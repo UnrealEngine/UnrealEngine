@@ -91,10 +91,17 @@ bool SDetailTableRowBase::IsScrollBarVisible(TWeakPtr<STableViewBase> OwnerTable
 
 void SDetailTableRowBase::PopulateContextMenu(UToolMenu* ToolMenu)
 {
+	const TSharedPtr<FDetailTreeNode> DetailTreeNode = OwnerTreeNode.Pin();
+	
+	if (!DetailTreeNode)
+	{
+		return;
+	}
+
 	FToolMenuSection& ExpansionSection = ToolMenu->FindOrAddSection(TEXT("Expansion"));
 	{
 		FDetailNodeList VisibleChildren;
-		OwnerTreeNode.Pin()->GetChildren( VisibleChildren );
+		DetailTreeNode->GetChildren( VisibleChildren );
 
 		// Open context menu if this node can be expanded 
 		if( VisibleChildren.Num() )
@@ -115,6 +122,40 @@ void SDetailTableRowBase::PopulateContextMenu(UToolMenu* ToolMenu)
 				FSlateIcon(),
 				ExpandAllAction);
 		}
+	}
+	
+	TSharedPtr<IDetailsViewPrivate> DetailsPanel = DetailTreeNode->GetDetailsViewSharedPtr();
+	if (DetailsPanel && DetailsPanel->IsFavoritingEnabled())
+	{
+		FToolMenuSection& FavoritesSection = ToolMenu->FindOrAddSection(TEXT("Favorites"));
+
+		bool bAddFavorites = true;
+		FavoritesSection.AddMenuEntry(
+			TEXT("FavoriteAll"),
+			NSLOCTEXT("PropertyView", "FavoriteRow", "Add To Favorites"),
+			NSLOCTEXT("PropertyView", "FavoriteRow_ToolTip", "Add this row to favorites"),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "DetailsView.PropertyIsFavorite"),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SDetailTableRowBase::OnFavoriteRow, bAddFavorites),
+				FCanExecuteAction(),
+				FIsActionChecked(),
+				FIsActionButtonVisible::CreateSP(this, &SDetailTableRowBase::CanFavoriteRow, bAddFavorites)
+			)
+		);
+		
+		bAddFavorites = false;
+		FavoritesSection.AddMenuEntry(
+			TEXT("UnFavoriteAll"),
+			NSLOCTEXT("PropertyView", "UnFavoriteRow", "Remove From Favorites"),
+			NSLOCTEXT("PropertyView", "UnFavoriteRow_ToolTip", "Remove this row from favorites"),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "DetailsView.PropertyIsNotFavorite"),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SDetailTableRowBase::OnFavoriteRow, bAddFavorites),
+				FCanExecuteAction(),
+				FIsActionChecked(),
+				FIsActionButtonVisible::CreateSP(this, &SDetailTableRowBase::CanFavoriteRow, bAddFavorites)
+			)
+		);
 	}
 }
 
@@ -213,4 +254,14 @@ void SDetailTableRowBase::ForceRefresh()
 			DetailsView->ForceRefresh();
 		}
 	}
+}
+
+void SDetailTableRowBase::OnFavoriteRow(bool bInAddToFavorite)
+{
+	
+}
+
+bool SDetailTableRowBase::CanFavoriteRow(bool bInAddToFavorite)
+{
+	return false;
 }

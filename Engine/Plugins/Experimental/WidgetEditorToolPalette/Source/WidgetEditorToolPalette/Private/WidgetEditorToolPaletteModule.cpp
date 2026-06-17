@@ -13,7 +13,7 @@
 
 void FWidgetEditorToolPaletteModule::StartupModule()
 {
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FWidgetEditorToolPaletteModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FWidgetEditorToolPaletteModule::OnPostEngineInit);
 
 	// Register command for toolbar action
 	auto ExtendUMGEditorToolbar = [this](const TSharedRef<FUICommandList> InCommandList, TSharedRef<FWidgetBlueprintEditor> Editor) -> TSharedRef<FExtender>
@@ -38,7 +38,7 @@ void FWidgetEditorToolPaletteModule::StartupModule()
 
 void FWidgetEditorToolPaletteModule::ShutdownModule()
 {
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	UToolMenus::UnregisterOwner(this);
 	FWidgetEditorToolPaletteCommands::Unregister();
 	FWidgetEditorToolPaletteStyle::Shutdown();

@@ -5,6 +5,14 @@
 #include "Serialization/MemoryWriter.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "ShaderCompilerCommonInternal.h"
+
+
+//THIRD_PARTY_INCLUDES_START
+//#include <spirv/unified1/GLSL.std.450.h>
+//#include <../Include/spirv-tools/libspirv.h>
+//THIRD_PARTY_INCLUDES_END
+
 
 // A collection of states and data that is locked in at the top level call and doesn't change throughout the compilation process
 class FSpirvShaderCompilerInternalState
@@ -26,9 +34,7 @@ public:
 		}
 	}
 
-	virtual ~FSpirvShaderCompilerInternalState()
-	{
-	}
+	virtual ~FSpirvShaderCompilerInternalState() = default;
 
 	const FShaderCompilerInput& Input;
 	const FShaderParameterParser* ParameterParser;
@@ -55,7 +61,7 @@ public:
 
 	TArray<FString> AllBindlessUBs;
 	TArray<FString> PushConstantUBs;
-	uint32 ShaderRecordGlobalsSize = 0;
+	bool bHasShaderRecordGlobals = false;
 
 	// Forwarded calls for convenience
 	inline EShaderFrequency GetShaderFrequency() const
@@ -340,7 +346,7 @@ static void BuildShaderOutput(
 	Header.RayTracingPayloadSize = ShaderInput.Environment.GetCompileArgument(TEXT("RT_PAYLOAD_MAX_SIZE"), 0u);
 
 	// :todo-jn: Hash entire SPIRV for now, could eventually be removed since we use ShaderKeys
-	FSHA1::HashBuffer(SerializedOutput.Spirv.Data.GetData(), SerializedOutput.Spirv.GetByteSize(), (uint8*)&Header.SourceHash);
+	Header.CodeHash = FShaderHash::HashBuffer(SerializedOutput.Spirv.Data.GetData(), SerializedOutput.Spirv.GetByteSize());
 
 
 	// Flattens the array dimensions of the interface variable (aka shader attribute), e.g. from float4[2][3] -> float4[6]
@@ -372,7 +378,7 @@ static void BuildShaderOutput(
 				continue;
 			}
 
-			const FString InputAttrName(ANSI_TO_TCHAR(Attribute->semantic));
+			const FString InputAttrName(Attribute->semantic);
 			if (InputAttrName.StartsWith(AttributePrefix))
 			{
 				const uint32 AttributeIndex = ParseNumber(*InputAttrName + AttributePrefix.Len(), /*bEmptyIsZero:*/ true);
@@ -402,7 +408,7 @@ static void BuildShaderOutput(
 			else
 			{
 				// Only targets for pixel shaders must be tracked.
-				const FString OutputAttrName(ANSI_TO_TCHAR(Attribute->semantic));
+				const FString OutputAttrName(Attribute->semantic);
 				if (OutputAttrName.StartsWith(TargetPrefix))
 				{
 					const uint32 TargetIndex = ParseNumber(*OutputAttrName + TargetPrefix.Len(), /*bEmptyIsZero:*/ true);
@@ -426,7 +432,7 @@ static void BuildShaderOutput(
 		FShaderCompilerResourceTable CompilerSRT;
 		if (!BuildResourceTableMapping(ShaderInput.Environment.ResourceTableMap, ShaderInput.Environment.UniformBufferMap, UsedUniformBufferSlots, ShaderOutput.ParameterMap, CompilerSRT))
 		{
-			ShaderOutput.Errors.Add(TEXT("Internal error on BuildResourceTableMapping."));
+			ShaderOutput.AddErrorf(TEXT("Internal error on BuildResourceTableMapping."));
 			return;
 		}
 		UE::ShaderCompilerCommon::BuildShaderResourceTable(CompilerSRT, SerializedOutput.ShaderResourceTable);
@@ -569,7 +575,7 @@ static void GatherSpirvReflectionBindings(
 			for (int32 Index = BindingArray.Num() - 1; Index >= 0; --Index)
 			{
 				const SpvReflectDescriptorBinding* pBinding = BindingArray[Index];
-				const FString BindingName(ANSI_TO_TCHAR(pBinding->name));
+				const FString BindingName(pBinding->name);
 				if (BindingName.StartsWith(HeapPrefix))
 				{
 					const uint32 Binding = 0;  // single bindless heap per descriptor set
@@ -591,6 +597,7 @@ static void GatherSpirvReflectionBindings(
 		MoveBindlessHeaps(OutBindings.TBufferSRVs, FShaderParameterParser::kBindlessSRVArrayPrefix, VulkanBindless::BindlessUniformTexelBufferSet, OutBindings.NumBindlessResources);
 		MoveBindlessHeaps(OutBindings.TBufferUAVs, FShaderParameterParser::kBindlessUAVArrayPrefix, VulkanBindless::BindlessStorageTexelBufferSet, OutBindings.NumBindlessResources);
 		MoveBindlessHeaps(OutBindings.AccelerationStructures, FShaderParameterParser::kBindlessSRVArrayPrefix, VulkanBindless::BindlessAccelerationStructureSet, OutBindings.NumBindlessResources);
+		MoveBindlessHeaps(OutBindings.UniformBuffers, FShaderParameterParser::kBindlessCBVArrayPrefix, VulkanBindless::BindlessUniformBufferSet, OutBindings.NumBindlessResources);
 
 		// Move uniform buffers to the correct set
 		{
@@ -598,7 +605,7 @@ static void GatherSpirvReflectionBindings(
 			for (int32 Index = OutBindings.UniformBuffers.Num() - 1; Index >= 0; --Index)
 			{
 				const SpvReflectDescriptorBinding* pBinding = OutBindings.UniformBuffers[Index];
-				const FString BindingName(ANSI_TO_TCHAR(pBinding->name));
+				const FString BindingName(pBinding->name);
 				if (BindingName.StartsWith(kBindlessCBPrefix))
 				{
 					check(InternalState.bUseBindlessUniformBuffer || InternalState.bUseStaticUniformBufferBindings);
@@ -616,6 +623,8 @@ static void GatherSpirvReflectionBindings(
 					Reflection.ChangeDescriptorBindingNumbers(pBinding, BindingOffset + pBinding->binding, VulkanBindless::BindlessSingleUseUniformBufferSet);
 				}
 			}
+
+			checkf(OutBindings.UniformBuffers.Num() <= VulkanBindless::MaxUniformBuffersPerStage, TEXT("Too many UB bindings in shader."));
 		}
 	}
 }
@@ -669,6 +678,7 @@ static uint32 CalculateSpirvInstructionCount(FSpirv& Spirv)
 	return ApproxInstructionCount;
 }
 
+
 static bool BuildShaderOutputFromSpirv(
 	CrossCompiler::FShaderConductorContext&	CompilerContext,
 	const FSpirvShaderCompilerInternalState& InternalState,
@@ -678,7 +688,7 @@ static bool BuildShaderOutputFromSpirv(
 {
 	// Reflect SPIR-V module with SPIRV-Reflect library
 	const size_t SpirvDataSize = SerializedOutput.Spirv.GetByteSize();
-	spv_reflect::ShaderModule Reflection(SpirvDataSize, SerializedOutput.Spirv.GetByteData(), SPV_REFLECT_RETURN_FLAG_SAMPLER_IMAGE_USAGE);
+	spv_reflect::ShaderModule Reflection(SpirvDataSize, SerializedOutput.Spirv.GetByteData(), SPV_REFLECT_MODULE_FLAG_SAMPLER_IMAGE_USAGE);
 	check(Reflection.GetResult() == SPV_REFLECT_RESULT_SUCCESS);
 
 	// Ray tracing shaders are not being rewritten to remove unreferenced entry points due to a bug in dxc.
@@ -693,7 +703,32 @@ static bool BuildShaderOutputFromSpirv(
 	FSpirvReflectBindings Bindings;
 	GatherSpirvReflectionBindings(Reflection, Bindings, SerializedOutput.UsedBindlessUB, InternalState);
 
-	const FString UBOGlobalsNameSpv(ANSI_TO_TCHAR(CrossCompiler::FShaderConductorContext::GetIdentifierTable().GlobalsUniformBuffer));
+	if (InternalState.bHasShaderRecordGlobals)
+	{
+		// Scan the early sections of the SPIRV to find the full definition of the VulkanShaderRecordLooseParameterData in the FVulkanHitGroupSystemParameters
+		// so that we can properly reflect the offset/size of each of its members.  The compiler doesn't decorate unused members, so anything we find requires reflection.
+		TArray<FSpirvStructureMemberData> Members = ParseSpirvStructureMembers(SerializedOutput.Spirv, "VulkanShaderRecordLooseParameterData");
+		for (const FSpirvStructureMemberData& MemberData : Members)
+		{
+			if (MemberData.Name.Len() > 0)
+			{
+				checkf(MemberData.Offset >= 0, TEXT("Shader Record Global was named but never decorated with an Offset."));
+				checkf(MemberData.Size > 0, TEXT("Shader Record Global was named but the structure never assigned types."));
+
+				HandleReflectedGlobalConstantBufferMember(
+					InternalState.Input,
+					*InternalState.ParameterParser,
+					MemberData.Name,
+					0 /*ConstantBufferIndex*/,
+					MemberData.Offset /*ReflectionOffset*/,
+					MemberData.Size /*ReflectionSize*/,
+					Output
+				);
+			}
+		}
+	}
+
+	const FString UBOGlobalsNameSpv(CrossCompiler::FShaderConductorContext::GetIdentifierTable().GlobalsUniformBuffer);
 	const FString UBORootParamNameSpv(FShaderParametersMetadata::kRootUniformBufferBindingName);
 
 	TBitArray<> UsedUniformBufferSlots;
@@ -703,7 +738,7 @@ static bool BuildShaderOutputFromSpirv(
 	// Final descriptor binding numbers for all other resource types
 	{
 		const ShaderStage::EStage UEStage = ShaderStage::GetStageForFrequency(InternalState.GetShaderFrequency());
-		const int32 StageOffset = InternalState.bSupportsBindless ? (UEStage * VulkanBindless::MaxUniformBuffersPerStage) : 0;
+		const int32 StageOffset = InternalState.bSupportsBindless ? VulkanBindless::GetOffsetForFrequency(InternalState.GetShaderFrequency()) : 0;
 		const uint32_t DescSetNumber = InternalState.bSupportsBindless ? (uint32_t)VulkanBindless::BindlessSingleUseUniformBufferSet : (uint32_t)UEStage;
 
 		auto AddShaderValidationType = [](uint32_t VulkanBindingIndex, const FShaderParameterParser::FParsedShaderParameter* ParsedParam, FShaderCompilerOutput& Output) 
@@ -728,7 +763,7 @@ static bool BuildShaderOutputFromSpirv(
 				checkf(!InternalState.bSupportsBindless || (DescriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER),
 					TEXT("Bindless shaders should only have uniform buffers."));
 
-				const FString ResourceName(ANSI_TO_TCHAR(Binding->name));
+				const FString ResourceName(Binding->name);
 
 				const bool bIsGlobalOrRootBuffer = ((UBOGlobalsNameSpv == ResourceName) || (UBORootParamNameSpv == ResourceName));
 				if ((bIsPackedUniformBuffer && !bIsGlobalOrRootBuffer) || ((!bIsPackedUniformBuffer) && bIsGlobalOrRootBuffer))
@@ -737,7 +772,7 @@ static bool BuildShaderOutputFromSpirv(
 				}
 
 				const int32 BindingSlot = SerializedOutput.Header.Bindings.Num();
-				const int32 BindingIndex = StageOffset + BindingSlot;
+				const int32 BindingIndex = (StageOffset < 0) ? VulkanBindless::MaxUniformBuffersTotal - BindingSlot - 1 : StageOffset + BindingSlot;
 				FVulkanShaderHeader::FBindingInfo& BindingInfo = SerializedOutput.Header.Bindings.AddZeroed_GetRef();
 				BindingInfo.DescriptorType = DescriptorType;
 
@@ -806,7 +841,7 @@ static bool BuildShaderOutputFromSpirv(
 							if (InternalState.UseRootParametersStructure())
 							{
 								check(ReflectionSlot == FShaderParametersMetadata::kRootCBufferBindingIndex);
-								HandleReflectedUniformBuffer(ResourceName, ReflectionSlot, Output);
+								HandleReflectedUniformBuffer(InternalState.Input, ResourceName, ReflectionSlot, Output);
 							}
 
 							// Register all uniform buffer members of Globals as loose data
@@ -814,7 +849,7 @@ static bool BuildShaderOutputFromSpirv(
 							{
 								const SpvReflectBlockVariable& Member = Binding->block.members[MemberIndex];
 
-								FString MemberName(Member.name);
+								const FString MemberName(Member.name);
 								FStringView AdjustedMemberName(MemberName);
 
 								const EShaderParameterType BindlessParameterType = FShaderParameterParser::ParseAndRemoveBindlessParameterPrefix(AdjustedMemberName);
@@ -824,6 +859,8 @@ static bool BuildShaderOutputFromSpirv(
 								{
 									check(BindingTypeCount == 0); // Global constants should always be the first UB
 									HandleReflectedGlobalConstantBufferMember(
+										InternalState.Input,
+										*InternalState.ParameterParser,
 										MemberName,
 										BindingTypeCount,
 										Member.absolute_offset,
@@ -840,7 +877,7 @@ static bool BuildShaderOutputFromSpirv(
 						{
 							check(BindingTypeCount == ReflectionSlot);
 							check(!UsedUniformBufferSlots[ReflectionSlot]);
-							HandleReflectedUniformBuffer(ResourceName, ReflectionSlot, Output);
+							HandleReflectedUniformBuffer(InternalState.Input, ResourceName, ReflectionSlot, Output);
 							AddShaderValidationUBSize(BindingTypeCount, Binding->block.padded_size, Output);
 
 							const EUniformBufferMemberReflectionReason Reason = ShouldReflectUniformBufferMembers(InternalState.Input, ResourceName);
@@ -858,6 +895,7 @@ static bool BuildShaderOutputFromSpirv(
 
 									const FString MemberName(Member.name);
 									HandleReflectedUniformBufferConstantBufferMember(
+										InternalState.Input,
 										Reason,
 										ResourceName,
 										ReflectionSlot,
@@ -895,6 +933,7 @@ static bool BuildShaderOutputFromSpirv(
 		const int32 UBOBindings = AddReflectionInfos(Bindings.UniformBuffers, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, GlobalUBCount);
 		SerializedOutput.Header.NumBoundUniformBuffers = UBOBindings;
 		SerializedOutput.PackedResourceCounts.NumCBs = (uint8)UBOBindings;
+		checkf(UBOBindings <= VulkanBindless::MaxUniformBuffersPerStage, TEXT("Too many UB bindings in shader."));
 
 		AddReflectionInfos(Bindings.InputAttachments, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, 0);
 
@@ -934,13 +973,16 @@ static bool BuildShaderOutputFromSpirv(
 	// Overwrite updated SPIRV code
 	SerializedOutput.Spirv.Data = TArray<uint32>(Reflection.GetCode(), Reflection.GetCodeSize() / 4);
 
+	// After we've copied the SPIRV module's copy of the SPIRV, use it to evaluate specialization constants
+	SerializedOutput.Header.SpecializationConstantData = UE::ShaderCompilerCommon::ProcessSpirvSpecializationConstants(InternalState.Input, CompilerContext, Reflection, Bindings, Output);
+
 	// We have to strip out most debug instructions (except OpName) for Vulkan mobile
 	if (InternalState.ShouldStripReflect())
 	{
 		const char* OptArgs[] = { "--strip-reflect", "-O"};
 		if (!CompilerContext.OptimizeSpirv(SerializedOutput.Spirv.Data, OptArgs, UE_ARRAY_COUNT(OptArgs)))
 		{
-			Output.Errors.Add(TEXT("Failed to strip debug instructions from SPIR-V module"));
+			Output.AddErrorf(TEXT("Failed to strip debug instructions from SPIR-V module"));
 			return false;
 		}
 	}
@@ -956,7 +998,7 @@ static bool BuildShaderOutputFromSpirv(
 		};
 		if (!CompilerContext.OptimizeSpirv(SerializedOutput.Spirv.Data, OptArgs, UE_ARRAY_COUNT(OptArgs)))
 		{
-			Output.Errors.Add(TEXT("Failed to apply driver patches for Android"));
+			Output.AddErrorf(TEXT("Failed to apply driver patches for Android"));
 			return false;
 		}
 	}
@@ -1423,11 +1465,17 @@ static void ModifyCompilerInput(FSpirvShaderCompilerInternalState& InternalState
 	{
 		Input.Environment.SetDefine(TEXT("VULKAN_PROFILE_SM6"), 1);
 		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_CALLABLE_SHADERS"), 1);
+		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_CONSTANTBUFFER_OBJECT"), true);
 	}
 	else if (InternalState.IsSM5())
 	{
 		Input.Environment.SetDefine(TEXT("VULKAN_PROFILE_SM5"), 1);
-		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_RELAXED_PRECISION"), 1);
+		
+		// Only use relaxed precision on mobile platforms
+		if (InternalState.IsAndroid())
+		{
+			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_RELAXED_PRECISION"), 1);
+		}
 	}
 	Input.Environment.SetDefine(TEXT("row_major"), TEXT(""));
 
@@ -1461,6 +1509,7 @@ static void ModifyCompilerInput(FSpirvShaderCompilerInternalState& InternalState
 
 	Input.Environment.SetDefine(TEXT("BINDLESS_SRV_ARRAY_PREFIX"), FShaderParameterParser::kBindlessSRVArrayPrefix);
 	Input.Environment.SetDefine(TEXT("BINDLESS_UAV_ARRAY_PREFIX"), FShaderParameterParser::kBindlessUAVArrayPrefix);
+	Input.Environment.SetDefine(TEXT("BINDLESS_CBV_ARRAY_PREFIX"), FShaderParameterParser::kBindlessCBVArrayPrefix);
 	Input.Environment.SetDefine(TEXT("BINDLESS_SAMPLER_ARRAY_PREFIX"), FShaderParameterParser::kBindlessSamplerArrayPrefix);
 
 	if (InternalState.IsAndroid())
@@ -1605,6 +1654,78 @@ static TArray<FString> ConvertUBToBindless(FString& PreprocessedShaderSource,
 		BindlessUBs.SetNum(UBNames.Num());
 	}
 
+	// Patch ConstantBuffers
+	{
+		const FString UniformBufferDeclIdentifier = TEXT("ConstantBuffer");
+
+		int32 SearchIndex = PreprocessedShaderSource.Find(UniformBufferDeclIdentifier, ESearchCase::CaseSensitive, ESearchDir::FromStart, -1);
+		while (SearchIndex != INDEX_NONE)
+		{
+			const TCHAR* TemplateBeginPtr = FCString::Strstr(&PreprocessedShaderSource[SearchIndex + UniformBufferDeclIdentifier.Len()], TEXT("<"));
+			const TCHAR* TemplateEndPtr = FCString::Strstr(TemplateBeginPtr + 1, TEXT(">"));
+
+			FString TemplateName;
+			const TCHAR* TemplateNameEndPtr = ParseHLSLSymbolName(TemplateBeginPtr + 1, TemplateName);
+			check(TemplateName.Len() > 0);
+
+			FString CBName;
+			const TCHAR* CBNameEndPtr = ParseHLSLSymbolName(TemplateEndPtr + 1, CBName);
+			check(CBName.Len() > 0);
+
+
+			int32 CBIndex = INDEX_NONE;
+
+			// Don't patch the VulkanHitGroupSystemParameters system buffer
+			if (CBName != TEXT("VulkanHitGroupSystemParameters"))
+			{
+				if (UBNames.IsEmpty())
+				{
+					CBIndex = BindlessUBs.Add(CBName);
+					check(CBIndex < 16);
+				}
+				else
+				{
+					CBIndex = UBNames.Find(*CBName);
+					if (CBIndex != INDEX_NONE)
+					{
+						BindlessUBs[CBIndex] = CBName;
+					}
+				}
+			}
+
+			const TCHAR* EndDeclPtr = FCString::Strstr(CBNameEndPtr, TEXT(";"));
+			const int32 EndDeclIndex = EndDeclPtr - (*PreprocessedShaderSource);
+
+			int32 NextStartIndex = EndDeclIndex;
+			if (CBIndex != INDEX_NONE)
+			{
+				FString NewDecl;
+
+				// Start with the bindless heap
+				const FString BindlessCBHeapName = FString::Printf(TEXT("%s%d_%s%s"),
+					*SpirvShaderCompiler::kBindlessCBPrefix, CBIndex, *CBName, *SpirvShaderCompiler::kBindlessHeapSuffix);
+				NewDecl += FString::Printf(TEXT("ConstantBuffer<%s> %s[]; "), *TemplateName, *BindlessCBHeapName);
+
+				// Now bring in the CB
+				const TCHAR* BindlessIndexName =
+					(BindlessUniformBufferType == EBindlessUniformBufferType::ShaderRecord) ?
+					TEXT("VulkanHitGroupSystemParameters.BindlessUniformBuffers") :
+					TEXT("VulkanPushConstants.StaticUniformBufferBindings");
+				NewDecl += FString::Printf(TEXT("static const %s %s = %s[%s[%d]];"),
+					*TemplateName, *CBName, *BindlessCBHeapName, BindlessIndexName, CBIndex);
+
+				const int32 OldDeclLen = EndDeclIndex - SearchIndex + 1;
+				PreprocessedShaderSource.RemoveAt(SearchIndex, OldDeclLen, EAllowShrinking::No);
+				PreprocessedShaderSource.InsertAt(SearchIndex, NewDecl);
+
+				NextStartIndex = SearchIndex + NewDecl.Len();
+			}
+
+			SearchIndex = PreprocessedShaderSource.Find(UniformBufferDeclIdentifier, ESearchCase::CaseSensitive, ESearchDir::FromStart, NextStartIndex);
+		}
+	}
+
+	// Patch cbuffers
 	{
 		const FString UniformBufferDeclIdentifier = TEXT("cbuffer");
 
@@ -1652,6 +1773,7 @@ static TArray<FString> ConvertUBToBindless(FString& PreprocessedShaderSource,
 			SearchIndex = PreprocessedShaderSource.Find(UniformBufferDeclIdentifier, ESearchCase::CaseSensitive, ESearchDir::FromStart, NextStartIndex);
 		}
 	}
+
 	return BindlessUBs;
 }
 
@@ -1663,7 +1785,7 @@ static bool CompileShaderGroup(
 {
 	checkf(InternalState.bSupportsBindless && InternalState.bUseBindlessUniformBuffer, TEXT("Ray tracing requires full bindless in Vulkan."));
 
-	// Compile each one of the shader modules seperately and create one big blob for the engine
+	// Compile each one of the shader modules separately and create one big blob for the engine
 	auto CompilePartialExport = [&OriginalPreprocessedShaderSource, &InternalState, &MergedOutput](
 		FSpirvShaderCompilerInternalState::EHitGroupShaderType HitGroupShaderType,
 		const TCHAR* PartialFileExtension,

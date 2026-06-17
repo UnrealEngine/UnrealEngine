@@ -2,10 +2,12 @@
 
 #pragma once
 
+#include "StateTree.h"
 #include "StateTreePropertyBindingCompiler.h"
 
 #define UE_API STATETREEEDITORMODULE_API
 
+struct FAppendToClassSchemaContext;
 struct FStructView;
 
 enum class EStateTreeExpressionOperand : uint8;
@@ -13,7 +15,6 @@ enum class EStateTreePropertyUsage : uint8;
 struct FStateTreeDataView;
 struct FStateTreeStateHandle;
 
-class UStateTree;
 class UStateTreeState;
 class UStateTreeEditorData;
 class UStateTreeExtension;
@@ -24,8 +25,6 @@ struct FStateTreeNodeBase;
 
 namespace UE::StateTree::Compiler
 {
-	// Compiler steps: PrePublic, PostPublic, PreInternal, PostInternal
-
 	/**
 	 * Compiler context for when the state tree fully compiled and succeeded.
 	 * This is the last compilation step.
@@ -55,14 +54,38 @@ public:
 	{
 	}
 
+	/** Compile the public step of a state tree asset. */
+	UE_API bool CompilePublic(TNotNull<UStateTree*> StateTree);
+
+	/** Compile the internal step of a state tree asset. */
+	UE_API bool CompileInternal(TNotNull<UStateTree*> StateTree);
+
+	/** Compile the public and internal steps of a state tree asset. */
 	UE_API bool Compile(TNotNull<UStateTree*> StateTree);
+
+	/** Compile the public and internal steps of a state tree asset. */
 	UE_API bool Compile(UStateTree& InStateTree);
 
+	/** Tests that all instanced sub-objects in the compiled StateTree have correct outers. Reports errors to the compiler log. */
+	UE_API static void CheckCompiledStateTreeOuters(TNotNull<const UStateTree*> InStateTree, FStateTreeCompilerLog& InLog);
+
+	/**
+	 * Append config values that can change how state tree asset compiles when cooked.
+	 * When the context is different from the previous result, then a cook is needed.
+	 */
+	UE_API static void AppendToStateTreeClassSchema(FAppendToClassSchemaContext& Context);
+
 private:
+	bool PreCompile(TNotNull<UStateTree*> StateTree);
+	bool CompileInternalImpl();
+	bool FailCompilation(UStateTree::ECompileStatus Status) const;
+
 	/** Resolves the state a transition points to, and the optional fallback for failing to enter the state. SourceState is nullptr for global tasks. */
 	bool ResolveTransitionStateAndFallback(const UStateTreeState* SourceState, const FStateTreeStateLink& Link, FStateTreeStateHandle& OutTransitionHandle, EStateTreeSelectionFallback& OutFallback) const;
 	FStateTreeStateHandle GetStateHandle(const FGuid& StateID) const;
 	UStateTreeState* GetState(const FGuid& StateID) const;
+
+	void GatherBindingSources();
 
 	bool CreateParameters();
 	bool CreateStates();
@@ -70,21 +93,27 @@ private:
 	bool CreateEvaluators();
 	bool CreateGlobalTasks();
 	bool CreateStateTasksAndParameters();
+
 	bool CreateStateTransitions();
+	bool CreateStateEnterConditions(int32 StateIndex);
+
 	bool CreateStateConsiderations();
-	
+	bool CreateStateConsideration(int32 StateIndex);
+
 	bool CreateBindingsForNodes(TConstArrayView<FStateTreeEditorNode> EditorNodes, FStateTreeIndex16 NodesBegin, TArray<FInstancedStruct>& Instances);
 	bool CreateBindingsForStruct(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, FStateTreeIndex16 PropertyFuncsBegin, FStateTreeIndex16 PropertyFuncsEnd, FStateTreeIndex16& OutBatchIndex, FStateTreeIndex16* OutOutputBindingBatchIndex = nullptr);
 
 	bool CreatePropertyFunctionsForStruct(FGuid StructID);
 	bool CreatePropertyFunction(const FStateTreeEditorNode& FuncEditorNode);
-	
+
 	bool CreateConditions(UStateTreeState& State, const FString& StatePath, TConstArrayView<FStateTreeEditorNode> Conditions);
 	bool CreateCondition(UStateTreeState& State, const FString& StatePath, const FStateTreeEditorNode& CondNode, const EStateTreeExpressionOperand Operand, const int8 DeltaIndent);
 	bool CreateConsiderations(UStateTreeState& State, const FString& StatePath, TConstArrayView<FStateTreeEditorNode> Considerations);
 	bool CreateConsideration(UStateTreeState& State, const FString& StatePath, const FStateTreeEditorNode& ConsiderationNode, const EStateTreeExpressionOperand Operand, const int8 DeltaIndent);
 	bool CreateTask(UStateTreeState* State, const FStateTreeEditorNode& TaskNode, const FStateTreeDataHandle TaskDataHandle);
 	bool CreateEvaluator(const FStateTreeEditorNode& EvalNode, const FStateTreeDataHandle EvalDataHandle);
+
+	bool CreateTaskCompletionDispatchers();
 
 	FInstancedStruct* CreateNode(UStateTreeState* State, const FStateTreeEditorNode& EditorNode, FStateTreeBindableStructDesc& InstanceDesc, const FStateTreeDataHandle DataHandle, TArray<FInstancedStruct>& InstancedStructContainer);
 	FInstancedStruct* CreateNodeWithSharedInstanceData(UStateTreeState* State, const FStateTreeEditorNode& EditorNode, FStateTreeBindableStructDesc& InstanceDesc);
@@ -106,11 +135,13 @@ private:
 	bool CompileAndValidateNode(const UStateTreeState* SourceState, const FStateTreeBindableStructDesc& InstanceDesc, FStructView NodeView, const FStateTreeDataView InstanceData);
 
 	void InstantiateStructSubobjects(FStructView Struct);
-        
+
 	bool NotifyInternalPost();
 	
 	void CreateBindingSourceStructsForNode(const FStateTreeEditorNode& EditorNode, const FStateTreeBindableStructDesc& InstanceDesc);
-      
+
+	const FString& GetStatePath(int32 StateIndex) const;
+
 private:
 	FStateTreeCompilerLog& Log;
 	TObjectPtr<UStateTree> StateTree = nullptr;
@@ -119,18 +150,33 @@ private:
 	TMap<FGuid, int32> IDToState;
 	TMap<FGuid, int32> IDToTransition;
 	TMap<FGuid, const FStateTreeDataView > IDToStructValue;
+	TMap<FStateTreeStateHandle, int32> StateHandleToFrameIndex;
+	TMultiMap<FGuid, const FPropertyBindingBinding*> BindingsByTargetStructID;
 	TArray<TObjectPtr<UStateTreeState>> SourceStates;
+	TArray<FString> StatePaths;
 
 	TArray<FInstancedStruct> Nodes;
 	TArray<FInstancedStruct> InstanceStructs;
 	TArray<FInstancedStruct> SharedInstanceStructs;
 	TArray<FInstancedStruct> EvaluationScopeStructs;
 	TArray<FInstancedStruct> ExecutionRuntimeStructs;
+
+	/**
+	 * Number of binding in the editor data.
+	 * Used to check that pointer in BindingsByTargetStructID are valid.
+	 */
+	int32 EditorBindingsNum = 0;
 	
 	/** Cached result of MakeCompletionTasksMask for global tasks. Indicates where state tasks should start. */
 	int32 GlobalTaskEndBit = 0;
 
 	FStateTreePropertyBindingCompiler BindingsCompiler;
+
+	/** All struct IDs that are used as task completion delegate dispatcher (from all bindings). */
+	TSet<FGuid> TaskCompletionDispatcherIDs;
+
+	/** The state tree hash. */
+	TOptional<uint32> EditorDataHash;
 
 	/** The Compile function executed. */
 	bool bCompiled = false;

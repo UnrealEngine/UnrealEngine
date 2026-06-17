@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Templates/References.h"
 #include "uLang/Common/Templates/TypeTraits.h"
@@ -16,15 +17,15 @@ namespace uLang
 namespace Private
 {
     template <typename BaseType, typename CallableType>
-    ULANG_FORCEINLINE auto DereferenceIfNecessary(CallableType&& Callable)
-        -> typename TEnableIf<TPointerIsConvertibleFromTo<typename TDecay<CallableType>::Type, typename TDecay<BaseType>::Type>::Value, decltype((CallableType&&)Callable)>::Type
+    requires (std::is_convertible_v<typename TDecay<CallableType>::Type*, typename TDecay<BaseType>::Type*>)
+    auto DereferenceIfNecessary(CallableType&& Callable) -> decltype((CallableType&&)Callable)
     {
         return (CallableType&&)Callable;
     }
 
     template <typename BaseType, typename CallableType>
-    ULANG_FORCEINLINE auto DereferenceIfNecessary(CallableType&& Callable)
-        -> typename TEnableIf<!TPointerIsConvertibleFromTo<typename TDecay<CallableType>::Type, typename TDecay<BaseType>::Type>::Value, decltype(*(CallableType&&)Callable)>::Type
+    requires (!std::is_convertible_v<typename TDecay<CallableType>::Type*, typename TDecay<BaseType>::Type*>)
+    auto DereferenceIfNecessary(CallableType&& Callable) -> decltype(*(CallableType&&)Callable)
     {
         return *(CallableType&&)Callable;
     }
@@ -44,28 +45,28 @@ namespace Private
  * See: http://en.cppreference.com/w/cpp/utility/functional/invoke
  */
 template <typename FuncType, typename... ArgTypes>
-ULANG_FORCEINLINE auto Invoke(FuncType&& Func, ArgTypes&&... Args)
+AUTORTFM_INFER auto Invoke(FuncType&& Func, ArgTypes&&... Args)
     -> decltype(uLang::ForwardArg<FuncType>(Func)(uLang::ForwardArg<ArgTypes>(Args)...))
 {
     return uLang::ForwardArg<FuncType>(Func)(uLang::ForwardArg<ArgTypes>(Args)...);
 }
 
 template <typename ReturnType, typename ObjType, typename CallableType>
-ULANG_FORCEINLINE auto Invoke(ReturnType ObjType::*pdm, CallableType&& Callable)
+auto Invoke(ReturnType ObjType::*pdm, CallableType&& Callable)
     -> decltype(Private::DereferenceIfNecessary<ObjType>(uLang::ForwardArg<CallableType>(Callable)).*pdm)
 {
     return Private::DereferenceIfNecessary<ObjType>(uLang::ForwardArg<CallableType>(Callable)).*pdm;
 }
 
 template <typename ReturnType, typename ObjType, typename... PMFArgTypes, typename CallableType, typename... ArgTypes>
-ULANG_FORCEINLINE auto Invoke(ReturnType (ObjType::*PtrMemFun)(PMFArgTypes...), CallableType&& Callable, ArgTypes&&... Args)
+auto Invoke(ReturnType (ObjType::*PtrMemFun)(PMFArgTypes...), CallableType&& Callable, ArgTypes&&... Args)
     -> decltype((Private::DereferenceIfNecessary<ObjType>(uLang::ForwardArg<CallableType>(Callable)).*PtrMemFun)(uLang::ForwardArg<ArgTypes>(Args)...))
 {
     return (Private::DereferenceIfNecessary<ObjType>(uLang::ForwardArg<CallableType>(Callable)).*PtrMemFun)(uLang::ForwardArg<ArgTypes>(Args)...);
 }
 
 template <typename ReturnType, typename ObjType, typename... PMFArgTypes, typename CallableType, typename... ArgTypes>
-ULANG_FORCEINLINE auto Invoke(ReturnType (ObjType::*PtrMemFun)(PMFArgTypes...) const, CallableType&& Callable, ArgTypes&&... Args)
+auto Invoke(ReturnType (ObjType::*PtrMemFun)(PMFArgTypes...) const, CallableType&& Callable, ArgTypes&&... Args)
     -> decltype((Private::DereferenceIfNecessary<ObjType>(uLang::ForwardArg<CallableType>(Callable)).*PtrMemFun)(uLang::ForwardArg<ArgTypes>(Args)...))
 {
     return (Private::DereferenceIfNecessary<ObjType>(uLang::ForwardArg<CallableType>(Callable)).*PtrMemFun)(uLang::ForwardArg<ArgTypes>(Args)...);
@@ -130,13 +131,13 @@ namespace Private
     template <typename, typename CallableType, typename... ArgTypes>
     struct TIsInvocableImpl
     {
-        enum { Value = false };
+        static constexpr bool Value = false;
     };
 
     template <typename CallableType, typename... ArgTypes>
     struct TIsInvocableImpl<typename TVoid<decltype(uLang::Invoke(DeclVal<CallableType>(), DeclVal<ArgTypes>()...))>::Type, CallableType, ArgTypes...>
     {
-        enum { Value = true };
+        static constexpr bool Value = true;
     };
 }
 

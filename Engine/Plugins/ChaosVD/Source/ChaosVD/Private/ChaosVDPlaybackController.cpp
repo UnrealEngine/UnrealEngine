@@ -8,16 +8,20 @@
 #include "ChaosVDRuntimeModule.h"
 #include "ChaosVDScene.h"
 #include "ChaosVDSceneCompositionReport.h"
+#include "ChaosVDSettingsManager.h"
 #include "ExtensionsSystem/ChaosVDExtensionsManager.h"
 #include "Misc/MessageDialog.h"
-#include "Trace/ChaosVDTraceManager.h"
+#include "Settings/ChaosVDGeneralSettings.h"
 #include "Trace/ChaosVDTraceProvider.h"
+#include "TraceSessionsManager.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "Widgets/SChaosVDTimelineWidget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDPlaybackController)
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
+
+class UChaosVDGeneralSettings;
 
 namespace Chaos::VisualDebugger::Cvars
 {
@@ -46,9 +50,43 @@ FChaosVDPlaybackController::FChaosVDPlaybackController(const TWeakPtr<FChaosVDSc
 FChaosVDPlaybackController::~FChaosVDPlaybackController()
 {
 	UnloadCurrentRecording(EChaosVDUnloadRecordingFlags::Silent);
+	DeInitialize();
 }
 
-bool FChaosVDPlaybackController::LoadChaosVDRecordingFromTraceSession(const FChaosVDTraceSessionDescriptor& InSessionDescriptor)
+void FChaosVDPlaybackController::Initialize()
+{
+	if (bInitialized)
+	{
+		UE_LOGF(LogChaosVDEditor, Warning, "[%s] Playback controller already initialized", __func__);
+		return;
+	}
+
+	if (UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
+	{
+		HandleGeneralSettingsUpdated(Settings);
+		Settings->OnSettingsChanged().AddSP(this, &FChaosVDPlaybackController::HandleGeneralSettingsUpdated);
+	}
+
+	bInitialized = true;
+}
+
+void FChaosVDPlaybackController::DeInitialize()
+{
+	if (!bInitialized)
+	{
+		UE_LOGF(LogChaosVDEditor, Verbose, "[%s] Playback controller not initialized", __func__);
+		return;
+	}
+
+	if (UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
+	{
+		Settings->OnSettingsChanged().RemoveAll(this);
+	}
+	
+	bInitialized = false;
+}
+
+bool FChaosVDPlaybackController::LoadChaosVDRecordingFromTraceSession(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& InSessionDescriptor)
 {
 	if (!ensure(InSessionDescriptor.IsValid()))
 	{
@@ -60,7 +98,7 @@ bool FChaosVDPlaybackController::LoadChaosVDRecordingFromTraceSession(const FCha
 		UnloadCurrentRecording();
 	}
 
-	if (const TSharedPtr<const TraceServices::IAnalysisSession> TraceSession = FChaosVDModule::Get().GetTraceManager()->GetSession(InSessionDescriptor.SessionName))
+	if (const TSharedPtr<const TraceServices::IAnalysisSession> TraceSession = FChaosVDModule::Get().GetTraceSessionsManager()->GetSession(InSessionDescriptor.SessionName))
 	{
 		if (const FChaosVDTraceProvider* ChaosVDProvider = TraceSession->ReadProvider<FChaosVDTraceProvider>(FChaosVDTraceProvider::ProviderName))
 		{
@@ -147,7 +185,7 @@ void FChaosVDPlaybackController::PlayFromClosestKeyFrame_AssumesLocked(const int
 	{
 		// This can happen during live debugging as we miss some of the events at the beginning.
 		// Loading a trace file that was recorded as part of a live session, will have the same issue.
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Failed to find a keyframe close to frame [%d] of track [%d]"), ANSI_TO_TCHAR(__FUNCTION__), FrameNumber, InTrackID);
+		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Failed to find a keyframe close to frame [%d] of track [%d]", ANSI_TO_TCHAR(__FUNCTION__), FrameNumber, InTrackID);
 		return;
 	}
 
@@ -164,7 +202,7 @@ void FChaosVDPlaybackController::PlayFromClosestKeyFrame_AssumesLocked(const int
 		}
 		else
 		{
-			UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Failed to find a keyframe data for frame [%d] of track [%d]. The visualization might be out of sync until a new keyframe is played."), ANSI_TO_TCHAR(__FUNCTION__), FrameNumber, InTrackID);
+			UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Failed to find a keyframe data for frame [%d] of track [%d]. The visualization might be out of sync until a new keyframe is played.", ANSI_TO_TCHAR(__FUNCTION__), FrameNumber, InTrackID);
 		}
 
 		return;
@@ -197,7 +235,7 @@ void FChaosVDPlaybackController::PlaySolverStageData(int32 TrackID, const TShare
 	else
 	{
 		// This is common if we stop PIE, change worlds, and PIE again without stopping the recording
-		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s] Tried to scrub to an invalid step | Step Number [%d] ..."), ANSI_TO_TCHAR(__FUNCTION__), StageIndex);
+		UE_LOGF(LogChaosVDEditor, Verbose, "[%ls] Tried to scrub to an invalid step | Step Number [%d] ...", ANSI_TO_TCHAR(__FUNCTION__), StageIndex);
 	}
 }
 
@@ -210,6 +248,14 @@ TSharedRef<FChaosVDTrackInfo> FChaosVDPlaybackController::CreateTrackInfo(int32 
 	return NewTrack;
 }
 
+void FChaosVDPlaybackController::HandleGeneralSettingsUpdated(UObject* SettingsObject)
+{
+	if (UChaosVDGeneralSettings* GeneralSettings = Cast<UChaosVDGeneralSettings>(SettingsObject))
+	{
+		bStartLiveSessionPlaybackAutomatically = GeneralSettings->bAutoStartLiveSessionsPlayback;
+	}
+}
+
 void FChaosVDPlaybackController::GoToRecordedSolverStage_AssumesLocked(const int32 InTrackID, const int32 FrameNumber, const int32 StageNumber, FGuid InstigatorID)
 {
 	if (const TSharedPtr<FChaosVDScene> SceneToControlSharedPtr = SceneToControl.Pin())
@@ -220,7 +266,7 @@ void FChaosVDPlaybackController::GoToRecordedSolverStage_AssumesLocked(const int
 
 			if (!ensure(CurrentTrackInfo.IsValid()))
 			{
-				UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Track info for track ID [%d]. We can't continue..."), ANSI_TO_TCHAR(__FUNCTION__), InTrackID);
+				UE_LOGF(LogChaosVDEditor, Error, "[%ls] Track info for track ID [%d]. We can't continue...", ANSI_TO_TCHAR(__FUNCTION__), InTrackID);
 				return;
 			}
 
@@ -232,7 +278,7 @@ void FChaosVDPlaybackController::GoToRecordedSolverStage_AssumesLocked(const int
 				{
 					if (SolverFrameData->SolverSteps.IsEmpty() || TargetStageIndex != INDEX_NONE)
 					{
-						UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s] Invalid solver stage index [%d] at frame [%d] for Solver ID [%d]. We can't continue..."), ANSI_TO_TCHAR(__FUNCTION__), TargetStageIndex, FrameNumber, InTrackID);
+						UE_LOGF(LogChaosVDEditor, Verbose, "[%ls] Invalid solver stage index [%d] at frame [%d] for Solver ID [%d]. We can't continue...", ANSI_TO_TCHAR(__FUNCTION__), TargetStageIndex, FrameNumber, InTrackID);
 						return;
 					}
 
@@ -579,7 +625,7 @@ int32 FChaosVDPlaybackController::ConvertCurrentFrameToOtherTrackFrame_AssumesLo
 								// The UI shows a warning on all the conditions this can happen, which is when any of the tracks does not have net tick offset data
 								if (FromSolverFrameData)
 								{
-									UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%hs] Failed to map frame number from recorded network tick offsets. Falling back to timestamp mode | From Track [%s] To Track [%s]"), __func__, *InFromTrack->TrackName.ToString(), *InToTrack->TrackName.ToString());
+									UE_LOGF(LogChaosVDEditor, Verbose, "[%s] Failed to map frame number from recorded network tick offsets. Falling back to timestamp mode | From Track [%ls] To Track [%ls]", __func__, *InFromTrack->TrackName.ToString(), *InToTrack->TrackName.ToString());
 									return LoadedRecording->GetLowestSolverFrameNumberAtCycle_AssumesLocked(InToTrack->TrackID, FromSolverFrameData->FrameCycle);
 								}
 							}
@@ -850,8 +896,14 @@ bool FChaosVDPlaybackController::Tick(float DeltaTime)
 
 			if (const bool bHasSolverTrackData = TracksByType && !TracksByType->IsEmpty())
 			{
-				if (IsPlayingLiveSession())
+				// If this a live session and automatic playback is enabled, start playing
+				if (IsPlayingLiveSession() && bStartLiveSessionPlaybackAutomatically)
 				{
+					constexpr int32 GameFrameToLoad = 0;
+					constexpr int32 SolverStageToLoad = 0;
+					//Ensure Data Container Actors are created in time before the first frame callback.
+					GoToTrackFrameAndSync(PlaybackSelfInstigatorID, EChaosVDTrackType::Game, GameTrackID, GameFrameToLoad, SolverStageToLoad);
+
 					HandleFramePlaybackControlInput(EChaosVDPlaybackButtonsID::Play, GameTrackInfo.ToSharedRef(), PlaybackSelfInstigatorID);
 					bPlayedFirstFrame = true;
 				}
@@ -863,11 +915,22 @@ bool FChaosVDPlaybackController::Tick(float DeltaTime)
 					GoToTrackFrameAndSync(PlaybackSelfInstigatorID, EChaosVDTrackType::Game, GameTrackID, GameFrameToLoad, SolverStageToLoad);
 					bPlayedFirstFrame = true;
 				}
+
+				if (bPlayedFirstFrame)
+				{
+					const TWeakPtr<FChaosVDPlaybackController> InControllerWeakPtr = DoesSharedInstanceExist() ? AsWeak() : nullptr;
+
+					FChaosVDExtensionsManager::Get().EnumerateExtensions([InControllerWeakPtr](const TSharedRef<FChaosVDExtension>& Extension)
+					{
+						Extension->HandleRecordingFirstFrameLoaded(InControllerWeakPtr);
+						return true;
+					});
+				}
 			}
 		}
 
-		// If we are live, make sure we don't lag too much behind
-		if (!bPauseRequested && IsPlayingLiveSession())
+		// If we are live and playing, make sure we don't lag too much behind
+		if (!bPauseRequested && IsPlayingLiveSession() && ActiveTrack->bIsPlaying)
 		{
 			if (const TSharedPtr<const FChaosVDTrackInfo> GameTrackInfo = GetTrackInfo(EChaosVDTrackType::Game, GameTrackID))
 			{
@@ -1044,7 +1107,7 @@ void FChaosVDPlaybackController::HandleFramePlaybackControlInput(EChaosVDPlaybac
 
 	if (InTrackInfoRef->TrackID != GameTrackID && !IsCompatibleWithSyncMode(InTrackInfoRef, CurrentSyncMode))
 	{
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Attempted to perform a playback action with an incompatible sync mode | Ignoring... "), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Attempted to perform a playback action with an incompatible sync mode | Ignoring... ", ANSI_TO_TCHAR(__FUNCTION__));
 		return;
 	}
 
@@ -1052,7 +1115,7 @@ void FChaosVDPlaybackController::HandleFramePlaybackControlInput(EChaosVDPlaybac
 	{
 		if (ButtonID == EChaosVDPlaybackButtonsID::Play && ActiveTrack->bIsPlaying)
 		{
-			UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Attempted to play when there was another track playing. This should not happen, this is probably a widget with controls not properly disabled."), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Attempted to play when there was another track playing. This should not happen, this is probably a widget with controls not properly disabled.", ANSI_TO_TCHAR(__FUNCTION__));
 			ActiveTrack->bIsPlaying = false;
 		}
 	}
@@ -1077,7 +1140,7 @@ void FChaosVDPlaybackController::HandleFramePlaybackControlInput(EChaosVDPlaybac
 			}
 			else
 			{
-				UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Attempted to pause but there was not a track currently playing. This should not happen."), ANSI_TO_TCHAR(__FUNCTION__));
+				UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Attempted to pause but there was not a track currently playing. This should not happen.", ANSI_TO_TCHAR(__FUNCTION__));
 			}
 
 			bPauseRequested = true;
@@ -1143,7 +1206,7 @@ void FChaosVDPlaybackController::HandleFrameStagePlaybackControlInput(EChaosVDPl
 	default:
 		{
 			ensure(false);
-			UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Unsupported Input type | [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *(UEnum::GetDisplayValueAsText(ButtonID).ToString()));
+			UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Unsupported Input type | [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *(UEnum::GetDisplayValueAsText(ButtonID).ToString()));
 			break;
 		}
 	}
@@ -1399,7 +1462,7 @@ void FChaosVDPlaybackController::SetTimelineSyncMode(EChaosVDSyncTimelinesMode S
 		}
 		else
 		{
-			UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Failed to re-sync tracks after sync mode was changed."), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Failed to re-sync tracks after sync mode was changed.", ANSI_TO_TCHAR(__FUNCTION__));
 		}
 	}
 }

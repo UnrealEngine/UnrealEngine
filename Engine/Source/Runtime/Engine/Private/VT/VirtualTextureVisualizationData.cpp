@@ -20,7 +20,7 @@ void FVirtualTextureVisualizationData::ConfigureConsoleCommand()
 	for (TModeArray::TConstIterator It = ModeArray.CreateConstIterator(); It; ++It)
 	{
 		const FModeRecord& Record = *It;
-		AvailableVisualizationModes += FString(TEXT("\n  "));
+		AvailableVisualizationModes += FString("\n  ");
 		AvailableVisualizationModes += Record.ModeString;
 	}
 
@@ -137,6 +137,27 @@ FText FVirtualTextureVisualizationData::GetModeDisplayDesc(FName const& InModeNa
 	{
 		return FText::GetEmpty();
 	}
+}
+
+EVirtualTextureVisualizationMode FVirtualTextureVisualizationData::SetModeUsingConsoleCommand(EVirtualTextureVisualizationMode InMode)
+{
+	EVirtualTextureVisualizationMode PreviousMode = EVirtualTextureVisualizationMode::None;
+	if (IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(GetVisualizeConsoleCommandName()))
+	{
+		FString PreviousModeString = ConsoleVariable->GetString();
+		if (const FModeRecord* Record = ModeArray.FindByPredicate([PreviousModeString](const FModeRecord& Record) { return Record.ModeString == PreviousModeString; }))
+		{
+			PreviousMode = Record->ModeID;
+		}
+		
+		FString ModeString; // Empty string will implement EVirtualTextureVisualizationMode::None
+		if (const FModeRecord* Record = ModeArray.FindByPredicate([InMode](const FModeRecord& Record) { return Record.ModeID == InMode; }))
+		{
+			ModeString = Record->ModeString;
+		}
+		ConsoleVariable->AsVariable()->SetWithCurrentPriority(*ModeString);
+	}
+	return PreviousMode;
 }
 
 FVirtualTextureVisualizationData& GetVirtualTextureVisualizationData()

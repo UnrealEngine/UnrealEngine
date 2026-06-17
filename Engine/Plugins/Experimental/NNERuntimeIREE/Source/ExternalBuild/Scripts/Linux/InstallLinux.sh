@@ -101,7 +101,7 @@ echo
 
 
 echo =========================================
-echo =========== Copying Linux Files ===========
+echo ========== Copying Linux Files ==========
 echo =========================================
 
 LIBRARIES_FOLDER="$TARGET_IREE_FOLDER/Lib/Linux"
@@ -109,6 +109,7 @@ mkdir -p "$LIBRARIES_FOLDER" 2>/dev/null
 
 sync "$BUILD_DIR/iree-runtime-linux/iree/build_tools/third_party/flatcc/libflatcc_parsing.a" "$LIBRARIES_FOLDER/"
 sync "$BUILD_DIR/iree-runtime-linux/libireert.a" "$LIBRARIES_FOLDER/"
+sync "$BUILD_DIR/iree-runtime-linux-dev/libireert_dev.a" "$LIBRARIES_FOLDER/"
 
 echo
 echo Copying Linux Files: Done

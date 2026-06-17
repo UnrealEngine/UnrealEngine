@@ -105,6 +105,11 @@ void FCursorLineHighlighter::SetCursorBrush(const TAttribute<const FSlateBrush*>
 
 int32 FCursorLineHighlighter::OnPaint(const FPaintArgs& Args, const FTextLayout::FLineView& Line, const FVector2D Offset, const float Width, const FTextBlockStyle& DefaultStyle, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
+	if (!bDrawCursor)
+	{
+		return LayerId;
+	}
+
 	const FVector2D Location(Line.Offset.X + Offset.X, Line.Offset.Y + Offset.Y);
 	const FVector2D Size(Width, Line.TextHeight);
 

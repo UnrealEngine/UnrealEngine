@@ -391,7 +391,7 @@ void SSourceControlReview::PostComment(FReviewComment& Comment)
 		{
 			if (!ErrorMessage.IsEmpty())
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("IReviewCommentsAPI::PostComment Error: %s"), *ErrorMessage)
+				UE_LOGF(LogSourceControl, Error, "IReviewCommentsAPI::PostComment Error: %ls", *ErrorMessage)
 				return;
 			}
 			// notify listeners that the comment successfully posted
@@ -424,7 +424,7 @@ void SSourceControlReview::EditComment(FReviewComment& Comment)
 		{
 			if (!ErrorMessage.IsEmpty())
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("IReviewCommentsAPI::EditComment Error: %s"), *ErrorMessage)
+				UE_LOGF(LogSourceControl, Error, "IReviewCommentsAPI::EditComment Error: %ls", *ErrorMessage)
 			}
 		}));
 }
@@ -684,7 +684,7 @@ void SSourceControlReview::OnGetReviewTopic(const FReviewTopic& Topic, const FSt
 		// if a review wasn't found, we'll display a button to create a review
 		if (ErrorMessage != TEXT("Review Not Found"))
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("IReviewCommentsAPI::GetReviewTopicForCL Error: %s"), *ErrorMessage);
+			UE_LOGF(LogSourceControl, Error, "IReviewCommentsAPI::GetReviewTopicForCL Error: %ls", *ErrorMessage);
 		}
 		
 		// skip loading comments
@@ -716,7 +716,7 @@ void SSourceControlReview::OnGetReviewComments(const TArray<FReviewComment>& Com
 	bReviewCommentsDirty = false;
 	if (!ErrorMessage.IsEmpty())
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("IReviewCommentsAPI::GetComments Error: %s"), *ErrorMessage)
+		UE_LOGF(LogSourceControl, Error, "IReviewCommentsAPI::GetComments Error: %ls", *ErrorMessage)
 		return;
 	}
 
@@ -926,9 +926,10 @@ void SSourceControlReview::SaveCLHistory()
 		Authors.Add(Item->Author.ToString());
 		Descriptions.Add(Item->Description.ToString());
 	}
-	GConfig->SetArray(TEXT("SourceControlReview"), TEXT("CLHistory.Numbers"), Numbers, GEngineIni);
-	GConfig->SetArray(TEXT("SourceControlReview"), TEXT("CLHistory.Authors"), Authors, GEngineIni);
-	GConfig->SetArray(TEXT("SourceControlReview"), TEXT("CLHistory.Descriptions"), Descriptions, GEngineIni);
+	GConfig->SetArray(TEXT("SourceControlReview"), TEXT("CLHistory.Numbers"), Numbers, GEditorPerProjectIni);
+	GConfig->SetArray(TEXT("SourceControlReview"), TEXT("CLHistory.Authors"), Authors, GEditorPerProjectIni);
+	GConfig->SetArray(TEXT("SourceControlReview"), TEXT("CLHistory.Descriptions"), Descriptions, GEditorPerProjectIni);
+	GConfig->Flush(false, GEditorPerProjectIni);
 }
 
 void SSourceControlReview::LoadCLHistory()
@@ -936,18 +937,22 @@ void SSourceControlReview::LoadCLHistory()
 	TArray<FString> Numbers;
 	TArray<FString> Authors;
 	TArray<FString> Descriptions;
-	GConfig->GetArray(TEXT("SourceControlReview"), TEXT("CLHistory.Numbers"), Numbers, GEngineIni);
-	GConfig->GetArray(TEXT("SourceControlReview"), TEXT("CLHistory.Authors"), Authors, GEngineIni);
-	GConfig->GetArray(TEXT("SourceControlReview"), TEXT("CLHistory.Descriptions"), Descriptions, GEngineIni);
+	GConfig->GetArray(TEXT("SourceControlReview"), TEXT("CLHistory.Numbers"), Numbers, GEditorPerProjectIni);
+	GConfig->GetArray(TEXT("SourceControlReview"), TEXT("CLHistory.Authors"), Authors, GEditorPerProjectIni);
+	GConfig->GetArray(TEXT("SourceControlReview"), TEXT("CLHistory.Descriptions"), Descriptions, GEditorPerProjectIni);
 	CLHistory.Empty();
-	for(int32 I = 0; I < Numbers.Num(); ++I)
+	if (Numbers.Num() == Authors.Num() && Numbers.Num() == Descriptions.Num())
 	{
-		CLHistory.Add(MakeShared<FChangelistLightInfo>(
-			FText::FromString(Numbers[I]),
-			FText::FromString(Authors[I]),
-			FText::FromString(Descriptions[I])
-		));
+		for(int32 I = 0; I < Numbers.Num(); ++I)
+		{
+			CLHistory.Add(MakeShared<FChangelistLightInfo>(
+				FText::FromString(Numbers[I]),
+				FText::FromString(Authors[I]),
+				FText::FromString(Descriptions[I])
+			));
+		}
 	}
+	
 }
 
 void SSourceControlReview::SetLoading(bool bInLoading)
@@ -1014,7 +1019,7 @@ void SSourceControlReview::SetFileSourceControlAction(TSharedPtr<FChangelistFile
 {
 	if (!ChangelistFileData.IsValid())
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Unable to set revision control action information. No changelist file data"));
+		UE_LOGF(LogSourceControl, Error, "Unable to set revision control action information. No changelist file data");
 		return;
 	}
 
@@ -1048,7 +1053,7 @@ void SSourceControlReview::SetFileSourceControlAction(TSharedPtr<FChangelistFile
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Unable to parse revision control action information. '%s' diff will not be shown"), *ChangelistFileData->AssetName);
+		UE_LOGF(LogSourceControl, Error, "Unable to parse revision control action information. '%ls' diff will not be shown", *ChangelistFileData->AssetName);
 		ChangelistFileData->FileSourceControlAction = ESourceControlAction::Unset;
 	}
 }

@@ -14,11 +14,11 @@ struct FSmartObjectAnnotationGameplayDebugContext;
 /**
  * Base class for Smart Object Slot annotations. Annotation is a specific type of slot definition data that has methods to visualize it.
  */
-USTRUCT(meta=(Hidden))
+USTRUCT(BlueprintType, meta=(Hidden))
 struct FSmartObjectSlotAnnotation : public FSmartObjectDefinitionData
 {
 	GENERATED_BODY()
-	virtual ~FSmartObjectSlotAnnotation() override {}
+	virtual ~FSmartObjectSlotAnnotation() override = default;
 
 #if WITH_EDITOR
 	// @todo: Try to find a way to add visualization without requiring virtual functions.
@@ -38,9 +38,9 @@ struct FSmartObjectSlotAnnotation : public FSmartObjectDefinitionData
 	virtual void AdjustWorldTransform(const FTransform& SlotTransform, const FVector& DeltaTranslation, const FRotator& DeltaRotation) {}
 #endif // WITH_EDITOR
 
-	/** @return true if the the annotation has transform. Annotations with transforms can be selected and edited in the editor viewport. */
+	/** @return true if the annotation has transform. Annotations with transforms can be selected and edited in the editor viewport. */
 	virtual bool HasTransform() const { return false; }
-	
+
 	/**
 	 * Returns the world space transform of the annotation.
 	 * @param SlotTransform World space transform of the slot.
@@ -48,13 +48,9 @@ struct FSmartObjectSlotAnnotation : public FSmartObjectDefinitionData
 	 */
 	virtual FTransform GetAnnotationWorldTransform(const FTransform& SlotTransform) const { return FTransform(); };
 
-	UE_DEPRECATED(5.3, "Use HasTransform() and GetWorldTransform() instead.")
-	virtual TOptional<FTransform> GetWorldTransform(const FTransform& SlotTransform) const final { return TOptional<FTransform>(); }
-
 #if WITH_GAMEPLAY_DEBUGGER_MENU
 	virtual void CollectDataForGameplayDebugger(FSmartObjectAnnotationGameplayDebugContext& DebugContext) const {}
 #endif // WITH_GAMEPLAY_DEBUGGER_MENU
-	
 };
 
 /**

@@ -124,7 +124,3 @@ template<class T>
 
 
 template<class T> struct TIsPODType<TEnumAsByte<T>> { enum { Value = true }; };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Traits/IsTEnumAsByte.h"
-#endif

@@ -20,8 +20,12 @@ namespace UE::NamingTokens::Utils
 	/** Retrieve the delimiter for the namespace. */
 	NAMINGTOKENS_API FString GetNamespaceDelimiter();
 	
-	/** Extract all token keys from a string. */
-	NAMINGTOKENS_API TArray<FString> GetTokenKeysFromString(const FString& InTokenString);
+	/** 
+	 * Extract all token keys from a string.
+	 * @param InTokenString The string to process.
+	 * @param bNormalizeString If the string should be normalized first, stripping any whitespace within braces.
+	 */
+	NAMINGTOKENS_API TArray<FString> GetTokenKeysFromString(const FString& InTokenString, bool bNormalizeString=true);
 
 	/** Checks if a token is present in a string. */
 	NAMINGTOKENS_API bool IsTokenInString(const FString& InTokenKey, const FString& InTokenString);

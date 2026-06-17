@@ -8,6 +8,7 @@
 #include "Templates/SubclassOf.h"
 #include "Engine/NetSerialization.h"
 #include "AttributeSet.h"
+#include "Abilities/GameplayAbilityTriggerType.h"
 #include "GameplayAbilitySpecHandle.h"
 #include "GameplayEffectTypes.h"
 #include "GameplayPrediction.h"
@@ -247,6 +248,10 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FGameplayTagContainer& GetDynamicSpecSourceTags() { return DynamicAbilityTags; }
 	const FGameplayTagContainer& GetDynamicSpecSourceTags() const { return DynamicAbilityTags; }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** Additional Ability Triggers that can be used in order to trigger the ability associated with this spec. */
+	UPROPERTY()
+	TArray<FAbilityTriggerData> DynamicAbilityTriggers;
 
 	/** Non replicating instances of this ability. */
 	UPROPERTY(NotReplicated)

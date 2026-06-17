@@ -62,7 +62,7 @@ namespace BlueprintNodeHelpers
 
 	void CollectPropertyData(const UObject* Ob, const UClass* StopAtClass, TArray<FProperty*>& PropertyData)
 	{
-		UE_LOG(LogBehaviorTree, Verbose, TEXT("Looking for runtime properties of class: %s"), *GetNameSafe(Ob->GetClass()));
+		UE_LOGF(LogBehaviorTree, Verbose, "Looking for runtime properties of class: %ls", *GetNameSafe(Ob->GetClass()));
 
 		PropertyData.Reset();
 		for (FProperty* TestProperty = Ob->GetClass()->PropertyLink; TestProperty; TestProperty = TestProperty->PropertyLinkNext)
@@ -83,7 +83,7 @@ namespace BlueprintNodeHelpers
 			// serialize only simple types
 			if (CanUsePropertyType(TestProperty))
 			{
-				UE_LOG(LogBehaviorTree, Verbose, TEXT("> name: '%s'"), *GetNameSafe(TestProperty));
+				UE_LOGF(LogBehaviorTree, Verbose, "> name: '%ls'", *GetNameSafe(TestProperty));
 				PropertyData.Add(TestProperty);
 			}
 		}
@@ -113,12 +113,10 @@ namespace BlueprintNodeHelpers
 			}
 #endif
 		}
-#if WITH_EDITOR
 		else if (StructProp && StructProp->Struct->IsChildOf(FValueOrBlackboardKeyBase::StaticStruct()))
 		{
 			ExportedStringValue = reinterpret_cast<const FValueOrBlackboardKeyBase*>(PropertyAddr)->ToString();
 		}
-#endif // WITH_EDITOR
 		else if (FloatProp)
 		{
 			// special case for floats to remove unnecessary zeros

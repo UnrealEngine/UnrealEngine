@@ -95,9 +95,9 @@ namespace UE::Interchange::StaticMeshUtils
 UInterchangeDatasmithPipeline::UInterchangeDatasmithPipeline()
 {
 	CommonSkeletalMeshesAndAnimationsProperties = CreateDefaultSubobject<UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties>("CommonSkeletalMeshesAndAnimationsProperties");
-	CommonSkeletalMeshesAndAnimationsProperties->bImportMeshesInBoneHierarchy = false;
 	
 	CommonMeshesProperties = CreateDefaultSubobject<UInterchangeGenericCommonMeshesProperties>("CommonMeshesProperties");
+	CommonMeshesProperties->bConvertStaticsInBoneHierarchyToSkeletals = false;
 	CommonMeshesProperties->bBakeMeshes = false;
 
 	MaterialPipeline = CreateDefaultSubobject<UInterchangeDatasmithMaterialPipeline>("DatasmithMaterialPipeline");

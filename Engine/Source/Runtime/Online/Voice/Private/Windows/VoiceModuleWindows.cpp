@@ -59,7 +59,7 @@ BOOL CALLBACK CaptureDeviceCallback(
 		// Allow HMD to override the default voice capture device
 		if (!VCPtr->HMDAudioInputDevice.IsEmpty() && !VCPtr->HMDAudioInputDevice.Compare((LPCWSTR)lpcstrModule))
 		{
-			UE_LOG(LogVoice, Display, TEXT("VoiceCapture device overridden by HMD to use '%hs' %s"), lpcstrDescription, *PrintMSGUID(lpGuid));
+			UE_LOGF(LogVoice, Display, "VoiceCapture device overridden by HMD to use '%s' %ls", lpcstrDescription, *PrintMSGUID(lpGuid));
 			VCPtr->DefaultVoiceCaptureDevice = DeviceDesc;
 			VCPtr->Devices.Add(DeviceDescription, VCPtr->DefaultVoiceCaptureDevice);
 		}
@@ -159,7 +159,7 @@ public:
 			hr = pSessionControl2->SetDuckingPreference((::BOOL)bDuckingOptOutChecked);
 			if (FAILED(hr))
 			{
-				UE_LOG(LogVoiceCapture, Display, TEXT("Failed to duck audio endpoint. Error: 0x%08x"), hr);
+				UE_LOGF(LogVoiceCapture, Display, "Failed to duck audio endpoint. Error: 0x%08x", hr);
 			}
 
 			pSessionControl2->Release();
@@ -188,7 +188,7 @@ public:
 				{
 					LPWSTR Desc;
 					pEndpoint->GetId(&Desc);
-					UE_LOG(LogVoiceCapture, Display, TEXT("%s ducking on audio device. Desc: %s"), bDuckingOptOutChecked ? TEXT("Disabling") : TEXT("Enabling"), Desc);
+					UE_LOGF(LogVoiceCapture, Display, "%ls ducking on audio device. Desc: %ls", bDuckingOptOutChecked ? TEXT("Disabling") : TEXT("Enabling"), Desc);
 					CoTaskMemFree(Desc);
 
 					FAudioDuckingWindows::EnableDuckingOptOut(pEndpoint, bDuckingOptOutChecked);
@@ -197,7 +197,7 @@ public:
 				}
 			}
 
-			if (0) // reference for enumerating all endpoints in case its necessary
+			#if (0) // reference for enumerating all endpoints in case its necessary
 			{
 				IMMDeviceCollection* pDeviceCollection = nullptr;
 				IMMDevice* pCollEndpoint = nullptr;
@@ -229,7 +229,7 @@ public:
 								if (SUCCEEDED(hr))
 								{
 									// Print endpoint friendly name and endpoint ID.
-									UE_LOG(LogVoiceCapture, Display, TEXT("%s ducking on audio device [%d]: \"%s\" (%s)"),
+									UE_LOGF(LogVoiceCapture, Display, "%ls ducking on audio device [%d]: \"%ls\" (%ls)",
 										bDuckingOptOutChecked ? TEXT("Disabling") : TEXT("Enabling"),
 										i, varName.pwszVal, Desc);
 
@@ -254,6 +254,7 @@ public:
 					pDeviceCollection = nullptr;
 				}
 			}
+			#endif
 
 			pDeviceEnumerator->Release();
 			pDeviceEnumerator = nullptr;
@@ -261,7 +262,7 @@ public:
 
 		if (FAILED(hr))
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to duck audio endpoint. Error: 0x%08x"), hr);
+			UE_LOGF(LogVoiceCapture, Warning, "Failed to duck audio endpoint. Error: 0x%08x", hr);
 		}
 
 		return SUCCEEDED(hr);
@@ -273,7 +274,7 @@ bool FVoiceCaptureDeviceWindows::Init()
 	HRESULT hr = DirectSoundCreate8(nullptr, &DirectSound, nullptr);
 	if (FAILED(hr))
 	{
-		UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to init DirectSound %d"), hr);
+		UE_LOGF(LogVoiceCapture, Warning, "Failed to init DirectSound %d", hr);
 		return false;
 	}
 
@@ -287,7 +288,7 @@ bool FVoiceCaptureDeviceWindows::Init()
 	hr = DirectSoundCaptureEnumerate((LPDSENUMCALLBACK)CaptureDeviceCallback, this);
 	if (FAILED(hr))
 	{
-		UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to enumerate capture devices %d"), hr);
+		UE_LOGF(LogVoiceCapture, Warning, "Failed to enumerate capture devices %d", hr);
 		return false;
 	}
 
@@ -357,7 +358,7 @@ void FVoiceCaptureDeviceWindows::FreeVoiceCaptureObject(IVoiceCapture* VoiceCapt
 		}
 		else
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Trying to free unknown voice object"));
+			UE_LOGF(LogVoiceCapture, Warning, "Trying to free unknown voice object");
 		}
 	}
 }

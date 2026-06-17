@@ -20,7 +20,7 @@ public:
 	// Support for smoothing only selected geometry
 	UE_API FIterativeSmoothingOp(const FDynamicMesh3* Mesh, const FSmoothingOpBase::FOptions& OptionsIn,  const FDynamicSubmesh3& Submesh);
 
-	~FIterativeSmoothingOp() override {};
+	~FIterativeSmoothingOp() override = default;
 
 	// Apply smoothing. results in an updated ResultMesh
     //Note: if canceled using the optional FProgressCancel, the results may be in an unusable state.

@@ -62,13 +62,12 @@ void Modules_Initialize()
 			}
 		}
 
+		// Record the full path so things can be found later
 		FString ImageName = FString(Info->dlpi_name);
 		if (ImageName.IsEmpty())
 		{
-			constexpr bool bRemoveExtension = false;
-			ImageName = FPlatformProcess::ExecutableName(bRemoveExtension);
+			ImageName = FPlatformProcess::ExecutablePath();
 		}
-		ImageName = FPaths::GetCleanFilename(ImageName);
 
 		UE_TRACE_LOG(Diagnostics, ModuleLoad, ModuleChannel, sizeof(TCHAR) * ImageName.Len() + BuildIdSize)
 			<< ModuleLoad.Name(*ImageName, ImageName.Len())

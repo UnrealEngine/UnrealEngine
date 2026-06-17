@@ -79,7 +79,8 @@ public:
 	{
 		Added, /** Set when */
 		TransformChanged,
-		CustomDataChanged, 
+		CustomDataChanged,
+		SkinningDataChanged,
 		IndexChanged, /** Implicitly set when calling Remove or RemoveAt as this causes movement to fill holes. */
 		Num,
 	};
@@ -87,6 +88,7 @@ public:
 	static constexpr uint32 BitsPerElement = sizeof(ElementType) * 8u;
 	static constexpr int32 MasksPerElement = BitsPerElement / uint32(EFlag::Num);
 	static constexpr ElementType AnyFlagMask = (ElementType(1U) << uint32(EFlag::Num)) - ElementType(1U);
+	static constexpr uint32 PaddingBits = BitsPerElement - MasksPerElement * uint32(EFlag::Num);
 
 	// Helper struct to convert the flag to its bitmask at comile time.
 	template <EFlag Flag>
@@ -570,7 +572,7 @@ private:
 		const int32 SubIndex = LastIndex % MasksPerElement;
 		if (SubIndex > 0)
 		{
-			const uint32 ElementSubShift = (MasksPerElement - (LastIndex % MasksPerElement)) * uint32(EFlag::Num);
+			const uint32 ElementSubShift = (MasksPerElement - (LastIndex % MasksPerElement)) * uint32(EFlag::Num) + PaddingBits;
 			// Load and clear the mask for this index
 			ElementType CurrentElement = Data[ElementIndex] & ((~ElementType(0)) >> ElementSubShift);
 			Data[ElementIndex] =  CurrentElement;
@@ -600,6 +602,7 @@ private:
 		const uint32 PrevFlags = GetFlags(Index);
 		if ((PrevFlags & FToBit<EFlag::Added>::Bit) == 0)
 		{
+			DecChangedCount<EFlag::SkinningDataChanged>(PrevFlags);
 			DecChangedCount<EFlag::CustomDataChanged>(PrevFlags);
 			DecChangedCount<EFlag::TransformChanged>(PrevFlags);
 			DecChangedCount<EFlag::IndexChanged>(PrevFlags);

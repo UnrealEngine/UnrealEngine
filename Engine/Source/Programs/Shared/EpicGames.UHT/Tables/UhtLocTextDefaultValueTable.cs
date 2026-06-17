@@ -52,7 +52,7 @@ namespace EpicGames.UHT.Tables
 	public class UhtLocTextDefaultValueTable
 	{
 
-		private readonly Dictionary<StringView, UhtLocTextDefaultValue> _locTextDefaultValues = new();
+		private readonly Dictionary<StringView, UhtLocTextDefaultValue> _locTextDefaultValues = [];
 
 		/// <summary>
 		/// Return the loc text default value associated with the given name

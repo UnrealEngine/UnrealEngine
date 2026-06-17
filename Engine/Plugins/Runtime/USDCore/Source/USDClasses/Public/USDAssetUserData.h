@@ -44,7 +44,7 @@ public:
 	// individual layer. This is used for animating USkeletalMeshComponents via
 	// the AUsdStageActor and building the LevelSequences, and it is in seconds 
 	// since it will need to drive the UAnimSequence with a time value in the 
-	// [0, LenghtSeconds] range. This should be applied *after* any offset/scale 
+	// [0, LengthSeconds] range. This should be applied *after* any offset/scale 
 	// conversions on the time coordinate.
 	UPROPERTY()
 	float StageStartOffsetSeconds = 0.0f;
@@ -136,28 +136,16 @@ public:
 	float LayerStartOffsetSeconds = 0.0f;
 };
 
-/**
- * We assign these to persistent LevelSequences that bind to one of the actors/components that the stage actor spawns.
- * We need this as part of a mechanism to automatically repair those bindings when they break if we close/reload the stage.
- */
 UCLASS(BlueprintType)
-class UE_DEPRECATED(5.5, "This class is no longer used, as AUsdStageActors now use Sequencer Universal Object Locators for persistent bindings")
+class UE_DEPRECATED(all, "This class is no longer used, as AUsdStageActors now use Sequencer Universal Object Locators for persistent bindings")
 	USDCLASSES_API UUsdLevelSequenceAssetUserData : public UAssetUserData
 {
 	GENERATED_BODY()
 
 public:
-	/**
-	 * The LevelSequence has a Guid that is changed every time its state is modified.
-	 * We pay attention to that so that we can avoid reprocessing a LevelSequence that hasn't changed
-	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD")
 	FGuid LastCheckedSignature;
 
-	/**
-	 * Set of binding GUIDs that we already handled in the past.
-	 * We use this so that we won't try and overwrite the changes in case the user manually clears/modifies a binding we previously setup.
-	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD")
 	TSet<FGuid> HandledBindingGuids;
 };

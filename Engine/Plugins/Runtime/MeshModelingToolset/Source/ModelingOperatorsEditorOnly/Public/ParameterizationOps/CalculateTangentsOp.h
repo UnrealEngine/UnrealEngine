@@ -32,7 +32,7 @@ namespace Geometry
 class FCalculateTangentsOp : public TGenericDataOperator<FMeshTangentsd>
 {
 public:
-	virtual ~FCalculateTangentsOp() {}
+	virtual ~FCalculateTangentsOp() = default;
 
 	// inputs
 	TSharedPtr<FDynamicMesh3, ESPMode::ThreadSafe> SourceMesh;

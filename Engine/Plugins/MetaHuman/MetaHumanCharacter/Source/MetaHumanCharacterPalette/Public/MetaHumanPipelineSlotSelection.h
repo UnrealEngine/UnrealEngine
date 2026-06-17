@@ -8,30 +8,25 @@
 #include "MetaHumanPipelineSlotSelection.generated.h"
 
 /** An item selected for a slot */
-USTRUCT(BlueprintType)
-struct METAHUMANCHARACTERPALETTE_API FMetaHumanPipelineSlotSelection
+USTRUCT(BlueprintType, meta = (HasNativeMake="/Script/MetaHumanCharacterPalette.MetaHumanPipelineSlotSelectionBlueprintLibrary.MakeSlotSelection"))
+struct FMetaHumanPipelineSlotSelection
 {
 	GENERATED_BODY()
 
 public:
 	FMetaHumanPipelineSlotSelection() = default;
+	FMetaHumanPipelineSlotSelection(const FMetaHumanPipelineSlotSelection&) = default;
+	FMetaHumanPipelineSlotSelection(FMetaHumanPipelineSlotSelection&&) = default;
+	FMetaHumanPipelineSlotSelection& operator=(const FMetaHumanPipelineSlotSelection&) = default;
+	FMetaHumanPipelineSlotSelection& operator=(FMetaHumanPipelineSlotSelection&&) = default;
+	~FMetaHumanPipelineSlotSelection() = default;
 
-	FMetaHumanPipelineSlotSelection(FName InSlotName, const FMetaHumanPaletteItemKey& InSelectedItem)
-		: SlotName(InSlotName)
-		, SelectedItem(InSelectedItem)
-	{
-	}
-
-	FMetaHumanPipelineSlotSelection(const FMetaHumanPaletteItemPath& InParentItemPath, FName InSlotName, const FMetaHumanPaletteItemKey& InSelectedItem)
-		: ParentItemPath(InParentItemPath)
-		, SlotName(InSlotName)
-		, SelectedItem(InSelectedItem)
-	{
-	}
+	METAHUMANCHARACTERPALETTE_API FMetaHumanPipelineSlotSelection(FName InSlotName, const FMetaHumanPaletteItemKey& InSelectedItem);
+	METAHUMANCHARACTERPALETTE_API FMetaHumanPipelineSlotSelection(const FMetaHumanPaletteItemPath& InParentItemPath, FName InSlotName, const FMetaHumanPaletteItemKey& InSelectedItem);
 
 	// Allow the compiler to generate default equality operations
-	friend bool operator==(const FMetaHumanPipelineSlotSelection&, const FMetaHumanPipelineSlotSelection&) = default;
-	friend bool operator!=(const FMetaHumanPipelineSlotSelection&, const FMetaHumanPipelineSlotSelection&) = default;
+	METAHUMANCHARACTERPALETTE_API friend bool operator==(const FMetaHumanPipelineSlotSelection&, const FMetaHumanPipelineSlotSelection&) = default;
+	METAHUMANCHARACTERPALETTE_API friend bool operator!=(const FMetaHumanPipelineSlotSelection&, const FMetaHumanPipelineSlotSelection&) = default;
 
 	/** 
 	 * Define less-than for sorting by item path.
@@ -44,7 +39,7 @@ public:
 	METAHUMANCHARACTERPALETTE_API friend bool operator<(const FMetaHumanPipelineSlotSelection& A, const FMetaHumanPipelineSlotSelection& B);
 
 	/** Returns the full path to the selected item */
-	FMetaHumanPaletteItemPath GetSelectedItemPath() const;
+	METAHUMANCHARACTERPALETTE_API FMetaHumanPaletteItemPath GetSelectedItemPath() const;
 
 	/**
 	 * The path to the Collection or Wardrobe Item that contains the slot referenced by SlotName.

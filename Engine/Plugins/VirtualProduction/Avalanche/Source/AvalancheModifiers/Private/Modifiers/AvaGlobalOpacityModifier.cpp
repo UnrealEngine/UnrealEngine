@@ -2,11 +2,13 @@
 
 #include "Modifiers/AvaGlobalOpacityModifier.h"
 
+#include "AvaModifiersLog.h"
 #include "Components/DMMaterialValue.h"
 #include "Components/MaterialValues/DMMaterialValueFloat1.h"
 #include "Material/DynamicMaterialInstance.h"
 #include "Materials/Material.h"
 #include "Model/DynamicMaterialModel.h"
+#include "Modifiers/Utilities/ActorModifierCoreUtilities.h"
 
 #define LOCTEXT_NAMESPACE "AvaGlobalOpacityModifier"
 
@@ -70,7 +72,10 @@ void UAvaGlobalOpacityModifier::OnGlobalOpacityChanged()
 	}
 	else
 	{
-		LogModifier(TEXT("Unable to find or add the global opacity material parameter."), /* Force */ false, EActorModifierCoreStatus::Error);
+		UE_LOGF(LogAvaModifier, Warning, "[%ls][%ls][%ls] Unable to find or add the global opacity material parameter"
+			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+			, *GetNameSafe(GetClass())
+			, *GetModifierName().ToString());
 	}
 }
 

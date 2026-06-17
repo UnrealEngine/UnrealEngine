@@ -8,117 +8,143 @@
 #include "../SceneTextureParameters.ush"
 #include "LumenPosition.ush"
 #include "LumenRadianceCacheMarkCommon.ush"
-#include "LumenRadianceCacheCommon.ush"
+#include "LumenTracingCommon.ush"
+#include "LumenIrradianceFieldInterpolation.ush"
 #include "../ClearCoatCommon.ush"
 #include "../ReflectionEnvironmentShared.ush"
 #include "LumenReflectionsCombine.ush"
+#include "LumenUpsample.ush"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 1
 #endif
 
-/*
+#ifdef DownsampleDepthAndNormalCS
 
-Texture2D<float> FurthestHZBTexture;
-Texture2D<float> ClosestHZBTexture;
-uint HZBMipLevel;
-
-[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
-void MarkRadianceProbesUsedByHZBCS(
-	uint3 GroupId : SV_GroupID,
-	uint3 DispatchThreadId : SV_DispatchThreadID,
-	uint3 GroupThreadId : SV_GroupThreadID)
-{
-	// Construct 8 corners of HZB tile in world space
-	// Compute indirection coord range
-	// if no gap, mark used
-	//		otherwise queue for full res
-
-	float2 HZBScreenUV = (DispatchThreadId.xy + .5f) * View.ViewSizeAndInvSize.zw * ViewportUVToHZBBufferUV;
-	float MinDepth = ConvertFromDeviceZ(ClosestHZBTexture.SampleLevel(GlobalPointClampedSampler, HZBScreenUV, HZBMipLevel).x);
-	float MaxDepth = ConvertFromDeviceZ(FurthestHZBTexture.SampleLevel(GlobalPointClampedSampler, HZBScreenUV, HZBMipLevel).x);
-
-	float3 WorldPosition000 = GetWorldPositionFromScreenUV(ScreenUV, SceneDepth);
-}
-*/
+RWTexture2D<float> RWDownsampledSceneDepth;
+RWTexture2D<UNORM float3> RWDownsampledNormal;
+uint DownsampleFactor;
 
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
-void MarkRadianceProbesUsedByGBufferCS(
-	uint3 GroupId : SV_GroupID,
-	uint3 DispatchThreadId : SV_DispatchThreadID,
-	uint3 GroupThreadId : SV_GroupThreadID)
+void DownsampleDepthAndNormalCS(
+	uint2 GroupId : SV_GroupID,
+	uint2 GroupThreadId : SV_GroupThreadID,
+	uint2 DispatchThreadId : SV_DispatchThreadID)
 {
-	uint2 SvPosition = DispatchThreadId.xy + View.ViewRectMinAndSize.xy;
-	float2 ScreenUV = (SvPosition + 0.5) * View.BufferSizeAndInvSize.zw;
-	float SceneDepth = CalcSceneDepth(ScreenUV);
-	float3 WorldPosition = GetWorldPositionFromScreenUV(ScreenUV, SceneDepth);
+	uint2 SvPosition = DispatchThreadId * DownsampleFactor + View.ViewRectMinAndSize.xy + GetDownsampledCoordJitter(DispatchThreadId, DownsampleFactor);
+	float2 ScreenUV = (SvPosition + 0.5f) * View.BufferSizeAndInvSize.zw;
+	uint2 WriteCoord = DispatchThreadId + IntegrateViewMin;
 
-	uint ClipmapIndex = GetRadianceProbeClipmapForMark(WorldPosition, InterleavedGradientNoise(SvPosition, View.StateFrameIndexMod8));
-
-	if (IsValidRadianceCacheClipmapForMark(ClipmapIndex))
+	if (and(all(WriteCoord.xy >= IntegrateViewMin), all(WriteCoord.xy < IntegrateViewMin + IntegrateViewSize)))
 	{
-		MarkPositionUsedInIndirectionTexture(WorldPosition, ClipmapIndex);
+		FLumenMaterialData Material = ReadMaterialData(SvPosition, ScreenUV);
+
+		RWDownsampledSceneDepth[WriteCoord] = Material.IsValid() ? Material.SceneDepth : -1.0f;
+		RWDownsampledNormal[WriteCoord] = EncodeNormal(Material.WorldNormalForPositionBias);
 	}
 }
 
-RWTexture2D<float4> RWDiffuseIndirect;
-RWTexture2D<float3> RWRoughSpecularIndirect;
-float ProbeOcclusionViewBias;
-float ProbeOcclusionNormalBias;
+#endif
+
+#ifdef MarkProbesUsedByGBufferCS
+
+uint MarkProbesDownsampleFactor;
 
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
-void IrradianceFieldGatherCS(
+void MarkProbesUsedByGBufferCS(
 	uint2 DispatchThreadId : SV_DispatchThreadID)
 {
-	uint2 SvPosition = DispatchThreadId + View.ViewRectMinAndSize.xy;
+	// We can downsample marking in a jittered pattern since probes are kept around for more than one frame
+	uint2 InterpolateDispatchThreadId = DispatchThreadId * MarkProbesDownsampleFactor + GetDownsampledCoordJitter(DispatchThreadId, MarkProbesDownsampleFactor);
+	// Reconstruct the full res SvPosition that corresponds to this interpolation coord
+	uint2 SvPosition = InterpolateDispatchThreadId * INTERPOLATE_DOWNSAMPLE_FACTOR + View.ViewRectMinAndSize.xy + GetDownsampledCoordJitter(InterpolateDispatchThreadId, INTERPOLATE_DOWNSAMPLE_FACTOR);
 	float2 ScreenUV = (SvPosition + 0.5f) * View.BufferSizeAndInvSize.zw;
-	float SceneDepth = CalcSceneDepth(ScreenUV);
+	uint2 InterpolateCoord = InterpolateDispatchThreadId + IntegrateViewMin;
 
-	if (all(SvPosition < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
+	if (and(all(InterpolateCoord.xy >= IntegrateViewMin), all(InterpolateCoord.xy < IntegrateViewMin + IntegrateViewSize)))
 	{
-		const FLumenMaterialData Material = ReadMaterialData(SvPosition, ScreenUV);
-		
+		float SceneDepth;
+
+		#if INTERPOLATE_DOWNSAMPLE_FACTOR == 2
+			SceneDepth = DownsampledSceneDepth[InterpolateCoord];
+		#else
+			SceneDepth = CalcSceneDepth(ScreenUV);
+		#endif
+
+		if (SceneDepth >= 0.0f)
+		{
+			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
+
+			uint ClipmapIndex = GetRadianceProbeClipmapForMark(TranslatedWorldPosition, InterleavedGradientNoise(SvPosition, View.StateFrameIndexMod8));
+
+			if (IsValidRadianceCacheClipmapForMark(ClipmapIndex))
+			{
+				MarkPositionUsedInIndirectionTexture(TranslatedWorldPosition, ClipmapIndex);
+			}
+		}
+	}
+}
+
+#endif
+
+#ifdef InterpolateIrradianceProbesToPixelsCS
+
+RWTexture2DArray<float3> RWDiffuseIndirect;
+RWTexture2DArray<float3> RWRoughSpecularIndirect;
+
+uint InterpolationFeedbackTileWrapMask;
+uint2 InterpolationFeedbackTileJitter;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void InterpolateIrradianceProbesToPixelsCS(
+	uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	uint2 SvPosition = DispatchThreadId * INTERPOLATE_DOWNSAMPLE_FACTOR + View.ViewRectMinAndSize.xy + GetDownsampledCoordJitter(DispatchThreadId, INTERPOLATE_DOWNSAMPLE_FACTOR);
+	float2 ScreenUV = (SvPosition + 0.5f) * View.BufferSizeAndInvSize.zw;
+
+	uint2 InterpolateCoord = DispatchThreadId + IntegrateViewMin;
+
+	if (and(all(InterpolateCoord.xy >= IntegrateViewMin), all(InterpolateCoord.xy < IntegrateViewMin + IntegrateViewSize)))
+	{
+		FLumenMaterialData Material = ReadMaterialData(SvPosition, ScreenUV);
+
+		#if INTERPOLATE_DOWNSAMPLE_FACTOR == 2
+			Material.SceneDepth = DownsampledSceneDepth[InterpolateCoord];
+			Material.bIsValid = Material.SceneDepth >= 0;
+			Material.WorldNormal = normalize(DecodeNormal(DownsampledSceneWorldNormal[InterpolateCoord]));
+		#endif
+
+		const bool bPixelShouldProcessFeedback = all((InterpolateCoord & InterpolationFeedbackTileWrapMask) == InterpolationFeedbackTileJitter);
+
 		if (IsValid(Material))
 		{
-			float3 WorldPosition = GetWorldPositionFromScreenUV(ScreenUV, SceneDepth);
-			float3 V = -GetCameraVectorFromTranslatedWorldPosition(WorldPosition);
-			uint ClipmapIndex = GetRadianceProbeClipmap(WorldPosition, InterleavedGradientNoise(SvPosition, View.StateFrameIndexMod8));
-
+			const float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.SceneDepth);
 			float3 DiffuseLighting = 0;
-
-			if (ClipmapIndex < NumRadianceProbeClipmaps)
-			{
-				float3 BiasOffset = Material.WorldNormal * ProbeOcclusionNormalBias + V * ProbeOcclusionViewBias;
-				DiffuseLighting = SampleIrradianceCacheInterpolated(WorldPosition, Material.WorldNormal, BiasOffset, ClipmapIndex);
-			}
-			else
-			{
-				DiffuseLighting = GetSkySHDiffuse(Material.WorldNormal) * View.SkyLightColor.rgb;
-			}
-
-			// FDiffuseIndirectCompositePS applies DiffuseColor
-			RWDiffuseIndirect[SvPosition] = float4(DiffuseLighting * View.PreExposure, 0.0f);
-
 			float3 SpecularLighting = 0;
 
-#define COMPUTE_ROUGH_SPECULAR 1
-#if COMPUTE_ROUGH_SPECULAR
+			GetIrradianceFieldInterpolatedLighting(
+				SvPosition,
+				TranslatedWorldPosition,
+				Material.WorldNormal,
+				Material.Roughness,
+				GetClearCoatBottomNormal(Material),
+				HasBackfaceDiffuse(Material),
+				bPixelShouldProcessFeedback,
+				DiffuseLighting, 
+				SpecularLighting);
 
-			const float LumenSpecularRayAlpha = LumenCombineReflectionsAlpha(Material.Roughness, HasBackfaceDiffuse(Material));
-			if (LumenSpecularRayAlpha < 1.0f || IsClearCoat(Material))
-			{
-				//GBufferData.WorldNormal = GetClearCoatBottomNormal(GBufferData, GBufferData.WorldNormal);
-				//float ReflectionVector = reflect(-V, GBufferData.WorldNormal);
-				//SpecularLighting = SampleIrradianceCacheInterpolated(WorldPosition, ReflectionVector, V, ClipmapIndex);
-				SpecularLighting = DiffuseLighting;
-			}
-#endif
-			RWRoughSpecularIndirect[SvPosition] = SpecularLighting * View.PreExposure;
+			// FDiffuseIndirectCompositePS applies DiffuseColor
+			RWDiffuseIndirect[uint3(InterpolateCoord, 0)] = DiffuseLighting * View.PreExposure;
+			RWRoughSpecularIndirect[uint3(InterpolateCoord, 0)] = SpecularLighting * View.PreExposure;
 		}
 		else
 		{
-			RWDiffuseIndirect[SvPosition] = 0;
-			RWRoughSpecularIndirect[SvPosition] = 0;
+			//@todo - remove these clears
+			// DiffuseIndirectComposite reads these when upsampling has no valid samples
+			RWDiffuseIndirect[uint3(InterpolateCoord, 0)] = float3(0, 0, 0) * View.PreExposure;
+			RWRoughSpecularIndirect[uint3(InterpolateCoord, 0)] = 0;
 		}
 	}
 }
+
+#endif

@@ -1,37 +1,39 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FieldNotificationRewindDebugger.h"
-
 #include "FieldNotificationTraceProvider.h"
-//#include "IGameplayProvider.h"
+#include "IRewindDebugger.h"
+#include "TraceServices/Model/Frames.h"
 
 namespace UE::FieldNotification
 {
 
-void FRewindDebugger::Update(float DeltaTime, IRewindDebugger* RewindDebugger)
+void FRewindDebuggerExtension::Update(float DeltaTime, IRewindDebugger* RewindDebugger)
 {
 	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-	
-	const FTraceProvider* TraceProvider = AnalysisSession->ReadProvider<FTraceProvider>(FTraceProvider::ProviderName);
-	//const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-	
-	const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*RewindDebugger->GetAnalysisSession());
+
+	bool bFrameFound;
 	TraceServices::FFrame Frame;
-	if (FrameProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, RewindDebugger->CurrentTraceTime(), Frame))
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+		const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
+		bFrameFound = FrameProvider.GetFrameFromTime(TraceFrameType_Game, RewindDebugger->CurrentTraceTime(), Frame);
+	}
+
+	if (bFrameFound)
 	{
 		// each tick update the UMG Preview Window with what we are trying to debug
 	}
 }
 
-void FRewindDebugger::RecordingStarted(IRewindDebugger*)
+void FRewindDebuggerRuntimeExtension::RecordingStarted()
 {
-	UE::Trace::ToggleChannel(TEXT("FieldNotificationChannel"), true);
+	Trace::ToggleChannel(TEXT("FieldNotificationChannel"), true);
 }
 
-void FRewindDebugger::RecordingStopped(IRewindDebugger*)
+void FRewindDebuggerRuntimeExtension::RecordingStopped()
 {
-	UE::Trace::ToggleChannel(TEXT("FieldNotificationChannel"), false);
+	Trace::ToggleChannel(TEXT("FieldNotificationChannel"), false);
 }
 
 } // namespace

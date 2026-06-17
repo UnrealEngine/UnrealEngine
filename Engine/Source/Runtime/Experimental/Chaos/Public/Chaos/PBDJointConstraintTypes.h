@@ -119,6 +119,12 @@ namespace Chaos
 		// whenever settings change.
 		CHAOS_API void Sanitize();
 
+		// Not currently implemented but needed for templated logic
+		bool IsNearlyEqual(const FPBDJointSettings& Other, FReal Leniency = UE_KINDA_SMALL_NUMBER) const
+		{
+			return *this == Other;
+		}
+
 		bool operator==(const FPBDJointSettings& Other) const
 		{
 			return !FMemory::Memcmp(this, &Other, sizeof(*this));

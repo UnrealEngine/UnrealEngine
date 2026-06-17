@@ -57,7 +57,7 @@ namespace UE::Stats::Private
 				{
 					if (const ETaskTag* IgnoredThreads = IgnoreMap.Find(GroupNameHash))
 					{
-						CurrentThread = CurrentThread == ETaskTag::ENone ? FTaskTagScope::GetCurrentTag() : CurrentThread;
+						CurrentThread = CurrentThread == ETaskTag::ENone ? FTaskTagScope::GetCurrentTag() : CurrentThread; //-V547
 						return ((*IgnoredThreads & CurrentThread) == CurrentThread);
 					}
 				}

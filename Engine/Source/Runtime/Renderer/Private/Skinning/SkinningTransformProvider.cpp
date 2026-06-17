@@ -10,11 +10,7 @@ IMPLEMENT_SCENE_EXTENSION(FSkinningTransformProvider);
 
 bool FSkinningTransformProvider::ShouldCreateExtension(FScene& InScene)
 {
-#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
-	return true;
-#else
-	return NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true);
-#endif
+	return IsGPUSkinSceneExtensionEnabled() || (NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true));
 }
 
 void FSkinningTransformProvider::RegisterProvider(const FSkinningTransformProvider::FProviderId& Id, const FOnProvideTransforms& Delegate, bool bUsesSkeletonBatches)
@@ -75,8 +71,36 @@ const FSkinningTransformProvider::FProviderId& GetRefPoseProviderId()
 	return FSkinningSceneExtension::GetRefPoseProviderId();
 }
 
-const FSkinningTransformProvider::FProviderId& GetAnimRuntimeProviderId()
+const FSkinningTransformProvider::FProviderId& GetMeshObjectProviderId()
 {
 	// TODO: Temp until skinning scene extension is refactored into a public API outside of Nanite
-	return FSkinningSceneExtension::GetAnimRuntimeProviderId();
+	return FSkinningSceneExtension::GetMeshObjectProviderId();
+}
+
+FRDGBufferDesc GetCompressedBoneTransformBufferDesc(int32 NumTransforms)
+{
+#if USE_COMPRESSED_BONE_TRANSFORM
+	return FRDGBufferDesc::CreateByteAddressDesc(sizeof(FCompressedBoneTransform) * NumTransforms);
+#else
+	return FRDGBufferDesc::CreateBufferDesc(16, (NumTransforms * sizeof(FMatrix3x4)) / 16);
+#endif
+}
+
+FRDGBufferRef GetDefaultCompressedBoneTransformBuffer(FRDGBuilder& GraphBuilder)
+{
+#if USE_COMPRESSED_BONE_TRANSFORM
+	return GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 8u);
+#else
+	return GSystemTextures.GetDefaultBuffer(GraphBuilder, 16u);
+#endif
+}
+
+FRDGBufferSRVRef GetCompressedBoneTransformSRV(FRDGBuilder& GraphBuilder, FRDGBuffer* Buffer)
+{
+	return GraphBuilder.CreateSRV(Buffer, COMPRESSED_BONE_TRANSFORM_PIXEL_FORMAT);
+}
+
+FRDGBufferUAVRef GetCompressedBoneTransformUAV(FRDGBuilder& GraphBuilder, FRDGBuffer* Buffer)
+{
+	return GraphBuilder.CreateUAV(Buffer, COMPRESSED_BONE_TRANSFORM_PIXEL_FORMAT);
 }

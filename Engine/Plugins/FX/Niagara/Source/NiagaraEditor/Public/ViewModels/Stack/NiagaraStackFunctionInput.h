@@ -29,6 +29,13 @@ class UNiagaraClipboardFunction;
 class UNiagaraScriptVariable;
 class FNiagaraPlaceholderDataInterfaceHandle;
 
+struct FNiagaraStackFunctionInputActions
+{
+	FText			Label;
+	FText			ToolTip;
+	FExecuteAction	ExecuteAction;
+};
+
 /** Represents a single module input in the module stack view model. */
 UCLASS(MinimalAPI)
 class UNiagaraStackFunctionInput : public UNiagaraStackItemContent
@@ -43,6 +50,8 @@ public:
 		Local,
 		/** The value is linked to a parameter defined outside of this function. */
 		Linked,
+		/** The value is linked to a shared parameter defined in the top level script. */
+		LinkedShared,
 		/** The value is provided by a secondary dynamic input function. */
 		Dynamic,
 		/** The value is provided by a data interface object. */
@@ -108,6 +117,9 @@ public:
 	/** Gets the function call node which owns this input. */
 	NIAGARAEDITOR_API const UNiagaraNodeFunctionCall& GetInputFunctionCallNode() const;
 
+	/** Gets the function call node which owns this input, or nullptr if the node has been garbage collected. */
+	NIAGARAEDITOR_API UNiagaraNodeFunctionCall* GetInputFunctionCallNodePtr() const;
+
 	/** Gets the script that the function call node was referencing when this input was initialized. */
 	NIAGARAEDITOR_API UNiagaraScript* GetInputFunctionCallInitialScript() const;
 
@@ -152,6 +164,9 @@ public:
 
 	/** Gets the tooltip that should be shown for the value of this input. */
 	NIAGARAEDITOR_API FText GetValueToolTip() const;
+
+	/** Get a list of custom actions that can be executed on the input from the right click context menu */
+	NIAGARAEDITOR_API TArray<FNiagaraStackFunctionInputActions> GetCustomActions();
 
 	/** Gets the tooltip that should be shown for the value of this input. */
 	NIAGARAEDITOR_API FText GetCollapsedStateText() const;
@@ -227,6 +242,10 @@ public:
 
 	/** Sets this input's local value. */
 	NIAGARAEDITOR_API void SetLocalValue(TSharedRef<FStructOnScope> InLocalValue);
+	
+	/** Sets this input's data interface value via a caller-supplied function. The function receives
+	 *  the placeholder DI; the graph-side override is synced via the manager's OnChanged handler. */
+	NIAGARAEDITOR_API void SetDataInterfaceValueExternal(TSubclassOf<UNiagaraDataInterface> InDataInterfaceType, TFunction<void(UNiagaraDataInterface*)> ExternalSetFunction);
 
 	/** Sets this input's data interface value by creating a new default Data Interface. */
 	NIAGARAEDITOR_API void SetDataInterfaceValue(TSubclassOf<UNiagaraDataInterface> InDataInterfaceType);
@@ -292,6 +311,9 @@ public:
 
 	/** Gets whether or not this input has an associated visible condition input. */
 	NIAGARAEDITOR_API bool GetHasVisibleCondition() const;
+	
+	/** Gets the variable that serves as a visible condition for this input. */
+	NIAGARAEDITOR_API TOptional<FNiagaraVariable> GetVisibleConditionVariable() const;
 
 	/** Gets the enabled value of the visible condition input associated with this input. */
 	NIAGARAEDITOR_API bool GetVisibleConditionEnabled() const;
@@ -350,6 +372,22 @@ public:
 
 	NIAGARAEDITOR_API bool SupportsCustomExpressions() const;
 
+	/** Gets available target script usages which can be used to create shared linked parameters. */
+	NIAGARAEDITOR_API void GetAvailableScriptUsagesForSharedParameters(TArray<ENiagaraScriptUsage>& OutUsages) const;
+
+	/** Gets a stack function input to display and edit a linked value, when this input is linked to a shared linked parameter, otherwise returns null */
+	NIAGARAEDITOR_API UNiagaraStackFunctionInput* GetSharedLinkedValueInput();
+
+	/** Gets whether or not this input was created by another input to display and edit a shared linked value. */
+	bool GetIsSharedLinkedValueInput() const { return bIsSharedLinkedValueInput; }
+
+	/** Moves the current value of this input, to a shared parameter and then changes the value of this input to link to that new parameter.  If a target usage is provided
+		the shared input parameter will be added to that script, otherwise the shared parameter will be added to a transient parameter in the current script. */
+	NIAGARAEDITOR_API void MoveValueToLinkedSharedParameter(TOptional<ENiagaraScriptUsage> LinkedSharedParameterTargetUsage);
+
+	/** Breaks the link to a shared parameter and copies the value of the shared parameter this input. */
+	NIAGARAEDITOR_API void UnlinkFromSharedParameter();
+
 protected:
 	//~ UNiagaraStackEntry interface
 	NIAGARAEDITOR_API virtual void FinalizeInternal() override;
@@ -358,13 +396,16 @@ protected:
 	NIAGARAEDITOR_API bool UpdateRapidIterationParametersForAffectedScripts(const uint8* Data);
 	NIAGARAEDITOR_API bool RemoveRapidIterationParametersForAffectedScripts(bool bUpdateGraphGuidsForAffected = false);
 	NIAGARAEDITOR_API FString ResolveDisplayNameArgument(const FString& InArg) const;
+	NIAGARAEDITOR_API TOptional<float> GetMaterialDynamicParamDefaultValue() const;
 	NIAGARAEDITOR_API FStackIssueFixDelegate GetUpgradeDynamicInputVersionFix();
+
+	/** Sets whether or not this input was created by another input to display and edit a shared linked value. */
+	void SetIsSharedLinkedValueInput(bool bInIsSharedLinkedValueInput) { bIsSharedLinkedValueInput = bInIsSharedLinkedValueInput; }
 
 private:
 	struct FInputValues
 	{
 		FInputValues()
-			: Mode(EValueMode::None)
 		{
 		}
 
@@ -373,9 +414,10 @@ private:
 			return Mode != EValueMode::None && Mode != EValueMode::InvalidOverride && Mode != EValueMode::UnsupportedDefault;
 		}
 
-		EValueMode Mode;
+		EValueMode Mode = EValueMode::None;
 		TSharedPtr<FStructOnScope> LocalStruct;
 		FNiagaraVariableBase LinkedParameter;
+		TWeakObjectPtr<UNiagaraNodeAssignment> SharedSourceAssignmentNode;
 		TWeakObjectPtr<UNiagaraNodeFunctionCall> DynamicNode;
 		TWeakObjectPtr<UNiagaraNodeCustomHlsl> ExpressionNode;
 		TWeakObjectPtr<UNiagaraDataInterface> DataObject;
@@ -584,6 +626,12 @@ private:
 
 	// If true then this stack entry is the semantic child of another stack entry
 	bool bIsSemanticChild = false;
+
+	/** A stack function input to display and edit a linked value, when this input is linked to a shared linked parameter. */
+	UPROPERTY()
+	TObjectPtr<UNiagaraStackFunctionInput> SharedLinkedInput;
+	/** Whether or not this input was created by another input to display and edit a shared linked value. */
+	bool bIsSharedLinkedValueInput = false;
 
 	// The value of the change id for the graph which owns the function call that owns this input as of the last refresh.
 	TOptional<FGuid> LastOwningGraphChangeId;

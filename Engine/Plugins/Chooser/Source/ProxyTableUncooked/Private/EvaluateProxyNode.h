@@ -14,6 +14,20 @@
 
 #include "EvaluateProxyNode.generated.h"
 
+UENUM()
+enum class EEvaluateProxyMode
+{
+	FirstResult,
+	AllResults
+};
+
+UENUM()
+enum class EEvaluateProxyStructOutputMode
+{
+	Default,
+	SingleOutputStruct,
+};
+
 UCLASS(MinimalAPI, Hidden)
 class UK2Node_EvaluateProxy : public UK2Node
 {
@@ -67,13 +81,6 @@ private:
 	FText NodeTooltip;
 };
 
-UENUM()
-enum class EEvaluateProxyMode
-{
-	FirstResult,
-	AllResults
-};
-
 //----------------------------------------------------------------------------------------------
 // UK2Node_EvaluateChooser2
 // New Implementation of EvaluateChooser with support for passing in/out multiple objects and structs
@@ -98,6 +105,7 @@ class UK2Node_EvaluateProxy2 : public UK2Node
 	virtual void PinTypeChanged(UEdGraphPin* Pin) override;
 	virtual FText GetTooltipText() const override;
 	virtual FText GetPinDisplayName(const UEdGraphPin* Pin) const override;
+	virtual void PostPlacedNewNode() override;
 	//~ End UEdGraphNode Interface.
 
 	//~ Begin UK2Node Interface.
@@ -125,8 +133,16 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Proxy")
 	TObjectPtr<UProxyAsset> Proxy;
 
-	UPROPERTY(EditAnywhere, Category = "Chooser")
+	UPROPERTY(EditAnywhere, Category = "Proxy")
 	EEvaluateProxyMode Mode;
+
+	// This property exist for backwards compatibility with old content (where only single output struct was supported).
+	// New content should use "Default" setting to stay in sync with the regular output mode.
+	UPROPERTY(EditAnywhere, Category = "Proxy")
+	EEvaluateProxyStructOutputMode StructOutputMode = EEvaluateProxyStructOutputMode::SingleOutputStruct;
+	
+	UPROPERTY(EditAnywhere, Category = "Proxy")
+	bool bReturnSoftObjectReference = false;
 
 	/** Tooltip text for this node. */
 	FText NodeTooltip;

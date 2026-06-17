@@ -59,7 +59,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~IMessageToken() {}
+	virtual ~IMessageToken() = default;
 
 	/** 
 	 * Get the type of this message token
@@ -224,6 +224,12 @@ public:
 	
 	/** Assigns Identifier for the message to the provided name */
 	CORE_API void SetIdentifier(FName InIdentifier);
+	
+	/** @returns Indentation level for the message, defaults to 0 */
+	CORE_API int32 GetIndentationLevel() const;
+
+	/** Sets Indentation level for the message, used for padding message within MessageLog widget */
+	CORE_API void SetIndentationLevel(int32 Level);
 
 	/** Private constructor - we want to only create these structures as shared references via Create() */
 	explicit FTokenizedMessage(FPrivateToken)
@@ -247,6 +253,9 @@ private:
 
 	/** Identifier for the message */
 	FName Identifier;
+	
+	/** Requested indentation level for this message, used for padding message visually */
+	int32 IndentationLevel = 0;
 };
 
 /** Basic message token with a localized text payload */

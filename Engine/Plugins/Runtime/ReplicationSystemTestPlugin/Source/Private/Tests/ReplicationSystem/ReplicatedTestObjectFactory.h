@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Iris/ReplicationSystem/NetObjectFactory.h"
+#include "Iris/Core/NetObjectReference.h"
+#include "Containers/Map.h"
 
 #include "ReplicatedTestObjectFactory.generated.h"
 
@@ -12,13 +14,16 @@ namespace UE::Net
 class FReplicationTestCreationHeader : public FNetObjectCreationHeader
 {
 public:
-	FString ArchetypeName;
+	FString ArchetypeOrStableName;
+	FNetObjectReference DynamicObjectOuterReference;
 	uint32 NumComponentsToSpawn = 0;
 	uint32 NumIrisComponentsToSpawn = 0;
 	uint32 NumDynamicComponentsToSpawn = 0;
 	uint32 NumConnectionFilteredComponentsToSpawn = 0;
 	uint32 NumObjectReferenceComponentsToSpawn = 0;
+
 	bool bForceFailCreateRemoteInstance = false;
+	bool bIsStable = false;
 
 	virtual FString ToString() const override;
 
@@ -41,10 +46,16 @@ public:
 
 	// UNetObjectFactory interface
 	virtual void PostInit(const FPostInitContext& Context) override;
-	virtual void DetachedFromReplication(const FDestroyedContext& Context) override;
+
+	virtual void DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext) override;
+
 	virtual TOptional<FWorldInfoData> GetWorldInfo(const FWorldInfoContext& Context) const override;
+
 	virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) override;
-	virtual void SubObjectDetachedFromReplication(const FDestroyedContext& Context) override;
+
+	virtual void SubObjectDetachedFromReplication(const FDetachContext& Context, const FSubObjectDetachContext& SubObjectContext) override;
+
+	virtual void FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams);
 
 	//------------------------------------------------------------------------
 
@@ -60,6 +71,9 @@ public:
 		GetInstanceWorldObjectInfoFunction = LocUpdateFunctor;
 	}
 
+	/** Store instance specific replication params. This factory doesn't support any other interface for retrieving the info through other means. */
+	void AddRootObjectReplicationParams(const UObject*, const UE::Net::FRootObjectReplicationParams& Params);
+
 public:
 
 	TArray<TStrongObjectPtr<UObject>>* CreatedObjectsOnNode = nullptr;
@@ -73,9 +87,10 @@ protected:
 	virtual TUniquePtr<UE::Net::FNetObjectCreationHeader> CreateAndDeserializeHeader(const UE::Net::FCreationHeaderContext& Context) override;
 
 private:
-
-	TFunction<void(UE::Net::FNetRefHandle, const UObject*, FVector&, float&)> GetInstanceWorldObjectInfoFunction;
-};
-
 	
+	TFunction<void(UE::Net::FNetRefHandle, const UObject*, FVector&, float&)> GetInstanceWorldObjectInfoFunction;
 
+private:
+	// Helper for the cases where we actually provide instance specific replication parameters. This is far from ideal but good enough for testing purposes.
+	TSparseMap<FWeakObjectPtr, UE::Net::FRootObjectReplicationParams, FDefaultSparseSetAllocator, TWeakObjectPtrMapKeyFuncs<FWeakObjectPtr, UE::Net::FRootObjectReplicationParams>> InstanceReplicationParams;
+};

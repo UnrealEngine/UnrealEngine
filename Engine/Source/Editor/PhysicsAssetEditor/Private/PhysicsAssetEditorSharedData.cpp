@@ -9,6 +9,7 @@
 #include "PhysicsAssetEditorPhysicsHandleComponent.h"
 #include "PhysicsAssetRenderUtils.h"
 #include "PhysicsAssetEditorSelection.h"
+#include "PhysicsEngine/BodySetupObjectTextFactory.h"
 #include "PhysicsEngine/RigidBodyIndexPair.h"
 #include "Math/Axis.h"
 #include "Misc/MessageDialog.h"
@@ -2709,12 +2710,16 @@ void FPhysicsAssetEditorSharedData::RecreateBody(const FPhysAssetCreateParams& B
 	RefreshPhysicsAssetChange(PhysicsAsset);
 }
 
-void FPhysicsAssetEditorSharedData::MakeNewBody(int32 NewBoneIndex, bool bAutoSelect)
+void FPhysicsAssetEditorSharedData::MakeNewBody(
+	int32 NewBoneIndex, bool bAutoSelect, TConstArrayView<int32> BoneIndicesInCreation)
 {
-	MakeNewBody(GetDefault<UPhysicsAssetGenerationSettings>()->CreateParams, NewBoneIndex, bAutoSelect);
+	MakeNewBody(
+		GetDefault<UPhysicsAssetGenerationSettings>()->CreateParams, NewBoneIndex, bAutoSelect, BoneIndicesInCreation);
 }
 
-void FPhysicsAssetEditorSharedData::MakeNewBody(const FPhysAssetCreateParams& NewBodyData, const int32 NewBoneIndex, const bool bAutoSelect)
+void FPhysicsAssetEditorSharedData::MakeNewBody(
+	const FPhysAssetCreateParams& NewBodyData, const int32 NewBoneIndex, const bool bAutoSelect,
+	TConstArrayView<int32> BoneIndicesInCreation)
 {
 	USkeletalMesh* EditorSkelMesh = PhysicsAsset->GetPreviewMesh();
 	if(EditorSkelMesh == nullptr)
@@ -2746,11 +2751,15 @@ void FPhysicsAssetEditorSharedData::MakeNewBody(const FPhysAssetCreateParams& Ne
 	// Create a new physics body for this bone.
 	if (NewBodyData.VertWeight == EVW_DominantWeight)
 	{
-		bCreatedBody = FPhysicsAssetUtils::CreateCollisionFromBone(BodySetup, EditorSkelMesh, NewBoneIndex, NewBodyData, DominantWeightBoneInfos[NewBoneIndex]);
+		bCreatedBody = FPhysicsAssetUtils::CreateCollisionFromBone(
+			BodySetup, EditorSkelMesh, NewBoneIndex, NewBodyData, 
+			DominantWeightBoneInfos[NewBoneIndex], PhysicsAsset, BoneIndicesInCreation);
 	}
 	else
 	{
-		bCreatedBody = FPhysicsAssetUtils::CreateCollisionFromBone(BodySetup, EditorSkelMesh, NewBoneIndex, NewBodyData, AnyWeightBoneInfos[NewBoneIndex]);
+		bCreatedBody = FPhysicsAssetUtils::CreateCollisionFromBone(
+			BodySetup, EditorSkelMesh, NewBoneIndex, NewBodyData, 
+			AnyWeightBoneInfos[NewBoneIndex], PhysicsAsset, BoneIndicesInCreation);
 	}
 
 	if (bCreatedBody == false)

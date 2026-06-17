@@ -19,14 +19,7 @@ void SNiagaraDistributionLookupValueWidget::Construct(const FArguments& InArgs, 
 		return;
 	}
 
-	TSharedPtr<IPropertyHandle> DistributionPropertyHandle = DistributionAdapter->GetPropertyHandle();
-	FProperty* DistributionProperty = DistributionPropertyHandle ? DistributionPropertyHandle->GetProperty() : nullptr;
-	if (DistributionProperty == nullptr)
-	{
-		return;
-	}
-
-	LookupValueModeEnum = FNiagaraDistributionBase::GetLookupValueModeEnum(DistributionProperty);
+	LookupValueModeEnum = DistributionAdapter->GetLookupValueModeEnum();
 	if (LookupValueModeEnum == nullptr)
 	{
 		return;

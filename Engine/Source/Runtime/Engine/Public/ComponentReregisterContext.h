@@ -147,11 +147,23 @@ public:
 	/** Indicates that a FGlobalComponentReregisterContext is currently active */
 	static int32 ActiveGlobalReregisterContextCount;
 
+	DECLARE_EVENT(FGlobalComponentReregisterContext, FOnGlobalComponentReregisterContextCreated);
+	static FOnGlobalComponentReregisterContextCreated& OnGlobalComponentReregisterContextCreated() { return GlobalComponentReregisterContextCreatedEvent; }
+
+	DECLARE_EVENT(FGlobalComponentReregisterContext, FOnGlobalComponentReregisterContextDestroyed);
+	static FOnGlobalComponentReregisterContextDestroyed& OnGlobalComponentReregisterContextDestroyed() { return GlobalComponentReregisterContextDestroyedEvent; }
+
 private:
 	/** The recreate contexts for the individual components. */
 	TIndirectArray<FComponentReregisterContext> ComponentContexts;
 
 	TSet<FSceneInterface*> ScenesToUpdateAllPrimitiveSceneInfos;
+
+	/** Static delegate broadcasted when the first active FGlobalComponentReregisterContext is created. */
+	ENGINE_API static FOnGlobalComponentReregisterContextCreated GlobalComponentReregisterContextCreatedEvent;
+
+	/** Static delegate broadcasted when the last active FGlobalComponentReregisterContext is destroyed. */
+	ENGINE_API static FOnGlobalComponentReregisterContextDestroyed GlobalComponentReregisterContextDestroyedEvent;
 
 	void UpdateAllPrimitiveSceneInfos();
 };

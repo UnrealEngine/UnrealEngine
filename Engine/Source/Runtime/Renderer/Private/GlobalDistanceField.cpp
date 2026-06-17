@@ -1,20 +1,62 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GlobalDistanceField.h"
-#include "GlobalDistanceFieldReadback.h"
-#include "ClearQuad.h"
+#include "CoreMinimal.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "CanvasTypes.h"
+#include "Containers/ArrayView.h"
+#include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "DistanceFieldLightingShared.h"
-#include "DynamicMeshBuilder.h"
 #include "DynamicPrimitiveDrawing.h"
-#include "Engine/VolumeTexture.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/Scene.h"
+#include "Engine/Texture2D.h"
+#include "GameTime.h"
+#include "GenericPlatform/GenericPlatformMemory.h"
+#include "GlobalDistanceFieldConstants.h"
 #include "GlobalDistanceFieldHeightfields.h"
-#include "Lumen/Lumen.h"
-#include "RendererModule.h"
-#include "ScenePrivate.h"
-#include "TextureResource.h"
+#include "GlobalDistanceFieldParameters.h"
+#include "GlobalDistanceFieldReadback.h"
+#include "GlobalRenderResources.h"
+#include "GlobalShader.h"
+#include "HAL/IConsoleManager.h"
 #include "HeightfieldLighting.h"
+#include "Logging/LogMacros.h"
+#include "Lumen/Lumen.h"
+#include "Math/Color.h"
+#include "Math/DoubleFloat.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "MultiGPU.h"
+#include "PrimitiveDrawingUtils.h"
+#include "PrimitiveSceneInfo.h"
+#include "PrimitiveSceneProxy.h"
+#include "RenderCommandTag.h"
+#include "RendererInterface.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RenderingThread.h"
+#include "RenderResource.h"
+#include "RenderTargetPool.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIGPUReadback.h"
+#include "RHIPipeline.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneView.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShaderPrintParameters.h"
+#include "Stats/Stats.h"
+#include "TextureFallbacks.h"
+#include "TextureResource.h"
+#include "SceneViewState.h"
 
 DECLARE_GPU_STAT(GlobalDistanceFieldUpdate);
 
@@ -725,9 +767,10 @@ static void UpdateGlobalDistanceFieldViewOrigin(const FViewInfo& View, bool bLum
 	// Don't update origin if it has already been updated this frame
 	if (View.ViewState && (View.ViewState->GlobalDistanceFieldData->bFirstFrame || View.ViewState->GlobalDistanceFieldData->UpdateFrame != View.Family->FrameNumber))
 	{
+		FVector& CameraVelocityOffset = View.ViewState->GlobalDistanceFieldData->CameraVelocityOffset;
+
 		if (GAOGlobalDistanceFieldFastCameraMode != 0)
 		{
-			FVector& CameraVelocityOffset = View.ViewState->GlobalDistanceFieldData->CameraVelocityOffset;
 			const FVector CameraVelocity = View.ViewMatrices.GetViewOrigin() - View.PrevViewInfo.ViewMatrices.GetViewOrigin();
 			// Framerate independent decay
 			CameraVelocityOffset = CameraVelocityOffset * FMath::Pow(GAOGlobalDistanceFieldCameraPositionVelocityOffsetDecay, View.Family->Time.GetDeltaWorldTimeSeconds()) + CameraVelocity;
@@ -743,9 +786,19 @@ static void UpdateGlobalDistanceFieldViewOrigin(const FViewInfo& View, bool bLum
 		}
 		else
 		{
-			View.ViewState->GlobalDistanceFieldData->CameraVelocityOffset = FVector(0.0f, 0.0f, 0.0f);
+			CameraVelocityOffset = FVector(0.0f, 0.0f, 0.0f);
 		}
 	}
+}
+
+void UpdateGlobalDistanceFieldViewOrigin(const FSceneRenderUpdateInputs& SceneUpdateInputs)
+{
+	SceneUpdateInputs.ForEachView([&](const FSceneRenderer* Renderer, FViewInfo& View)
+		{
+			const bool bUseLumenGlobalDistanceFieldSettings = Renderer->IsLumenEnabled(View) && Lumen::IsUsingGlobalSDF(*View.Family);
+			UpdateGlobalDistanceFieldViewOrigin(View, bUseLumenGlobalDistanceFieldSettings);
+			return true;
+		});
 }
 
 FVector GetGlobalDistanceFieldViewOrigin(const FViewInfo& View, int32 ClipmapIndex, bool bLumenEnabled)
@@ -1434,7 +1487,7 @@ class FCullObjectsToClipmapCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -1465,7 +1518,7 @@ class FClearIndirectArgBufferCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -1507,7 +1560,7 @@ class FBuildGridTilesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -1552,7 +1605,7 @@ class FCullObjectsToGridCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1609,7 +1662,7 @@ class FCompositeObjectsIntoObjectGridPagesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static FIntVector GetGroupSize()
@@ -1654,7 +1707,7 @@ class FCompositeObjectsIntoPagesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static FIntVector GetGroupSize()
@@ -1684,7 +1737,7 @@ class FInitPageFreeListCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static uint32 GetGroupSize()
@@ -1764,7 +1817,7 @@ class FAllocatePagesCS : public FGlobalShader
 			return false;
 		}
 
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static FIntVector GetGroupSize()
@@ -1796,7 +1849,7 @@ class FPageFreeListReturnIndirectArgBufferCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1825,7 +1878,7 @@ class FPageFreeListReturnCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static uint32 GetGroupSize()
@@ -1872,7 +1925,7 @@ class FPropagateMipDistanceCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static FIntVector GetGroupSize()
@@ -1903,7 +1956,7 @@ class FGlobalDistanceFieldAccumulateUpdatedPagesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 };
 
@@ -1926,7 +1979,7 @@ class FGlobalDistanceFieldPageStatsCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -1957,7 +2010,7 @@ class FGlobalDistanceFieldDebugCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform) && ShaderPrint::IsSupported(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform) && ShaderPrint::IsSupported(Parameters.Platform);
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -3139,12 +3192,10 @@ void UpdateGlobalDistanceFieldVolume(
 	bool bLumenEnabled,
 	FGlobalDistanceFieldInfo& GlobalDistanceFieldInfo)
 {
-	RDG_RHI_GPU_STAT_SCOPE(GraphBuilder, GlobalDistanceFieldUpdate);
+	RDG_RHI_EVENT_SCOPE_STAT(GraphBuilder, GlobalDistanceFieldUpdate, "GlobalDistanceFieldUpdate");
 
 	const FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
 	bool bNeedsFinalizeAccess = true;
-
-	UpdateGlobalDistanceFieldViewOrigin(View, bLumenEnabled);
 
 	if (DistanceFieldSceneData.NumObjectsInBuffer > 0 || DistanceFieldSceneData.HeightfieldPrimitives.Num() > 0)
 	{

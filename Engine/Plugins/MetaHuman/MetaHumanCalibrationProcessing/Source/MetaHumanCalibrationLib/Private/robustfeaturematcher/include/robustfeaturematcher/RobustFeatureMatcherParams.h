@@ -81,12 +81,22 @@ class RobustFeatureMatcherParams {
             ratioThreshold = ratioThresh;
         }
 
+        /** 0 = SlowPrecise (SIFT/BRUTEFORCE), 1 = FastLessPrecise (AKAZE/BRUTEFORCE_HAMMING) */
+        int getFeatureDetectorType() const {
+            return featureDetectorType;
+        }
+
+        void setFeatureDetectorType(int detectorType) {
+            featureDetectorType = detectorType;
+        }
+
     private:
         std::vector<Camera> cameras;
         std::vector<MetaShapeCamera<real_t>> calibrations;
 
         real_t reprojectionThreshold = 0.0;
         real_t ratioThreshold = 0.0;
+        int featureDetectorType = 0;  // 0 = SlowPrecise (SIFT), 1 = FastLessPrecise (AKAZE)
 };
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

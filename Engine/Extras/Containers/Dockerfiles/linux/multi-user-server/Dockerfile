@@ -1,5 +1,5 @@
-ARG UNREAL_ENGINE_RELEASE
-FROM ghcr.io/epicgames/unreal-engine:dev-${UNREAL_ENGINE_RELEASE} as source
+ARG UNREAL_ENGINE_VERSION
+FROM ghcr.io/epicgames/unreal-engine:dev-${UNREAL_ENGINE_VERSION} as source
 
 # Gather the required files for the UnrealMultiUserServer binary and its dependencies
 COPY copy-target.py /tmp/copy-target.py

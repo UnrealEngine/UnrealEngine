@@ -274,7 +274,7 @@ bool UNiagaraDataInterfaceCurveBase::CompareLUTS(const TArray<float>& OtherLUT) 
 			if (false == FMath::IsNearlyEqual(ShaderLUT[i], OtherLUT[i], 0.0001f))
 			{
 				bMatched = false;
-				UE_LOG(LogNiagara, Log, TEXT("First LUT mismatch found on comparison - LUT[%d] = %.9f  Other = %.9f \t%.9f"), i, ShaderLUT[i], OtherLUT[i], fabsf(ShaderLUT[i] - OtherLUT[i]));
+				UE_LOGF(LogNiagara, Log, "First LUT mismatch found on comparison - LUT[%d] = %.9f  Other = %.9f \t%.9f", i, ShaderLUT[i], OtherLUT[i], fabsf(ShaderLUT[i] - OtherLUT[i]));
 				break;
 			}
 		}
@@ -282,7 +282,7 @@ bool UNiagaraDataInterfaceCurveBase::CompareLUTS(const TArray<float>& OtherLUT) 
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Log, TEXT("Table sizes don't match"));
+		UE_LOGF(LogNiagara, Log, "Table sizes don't match");
 		return false;
 	}
 }
@@ -449,10 +449,10 @@ bool UNiagaraDataInterfaceCurveBase::Equals(const UNiagaraDataInterface* Other) 
 	return bEqual;
 }
 
-void UNiagaraDataInterfaceCurveBase::CacheStaticBuffers(struct FNiagaraSystemStaticBuffers& StaticBuffers, const FNiagaraVariable& ResolvedVariable, bool bUsedByCPU, bool bUsedByGPU)
+void UNiagaraDataInterfaceCurveBase::CacheStaticBuffers(struct FNiagaraSystemStaticBuffers& StaticBuffers, bool bIsExternalDataInterface, bool bUsedByCPU, bool bUsedByGPU)
 {
 	LUTOffset = INDEX_NONE;
-	if (bUsedByGPU && !ResolvedVariable.IsInExternalNamespace())
+	if (bUsedByGPU && bIsExternalDataInterface == false)
 	{
 		LUTOffset = StaticBuffers.AddGpuData(ShaderLUT);
 	}

@@ -32,9 +32,9 @@ public:
 				if(FString("VulkanRHI") == FString(DynamicRHIModuleName))
 				{
 #if PLATFORM_WINDOWS || PLATFORM_LINUX
-					UE_LOG(LogEncoderAMF, Error, TEXT("Vulkan AMF is currently unsuported and has been disabled."));
+					UE_LOGF(LogEncoderAMF, Error, "Vulkan AMF is currently unsuported and has been disabled.");
 					return;
-#endif
+#else
 					AMF.InitializeContext(ERHIInterfaceType::Vulkan, "Vulkan", NULL);
 					amf::AMFContext1Ptr pContext1(AMF.GetContext());
 
@@ -49,9 +49,10 @@ public:
 					AMF.DestroyContext();
 
 					IVulkanDynamicRHI::AddEnabledDeviceExtensionsAndLayers(ExtentionsToAdd, TArray<const ANSICHAR*>());
+#endif
 				}
 
-				FCoreDelegates::OnPostEngineInit.AddLambda([]()
+				FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
 				{
 					if (IsRHIDeviceAMD())
 					{

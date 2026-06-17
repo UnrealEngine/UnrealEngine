@@ -87,6 +87,8 @@ private:
 	TSharedPtr<IInstallBundleManager> BundleManager;
 	TSet<FString> RelevantGFPs;
 	TMap<FString, FGFPInstall> ActiveGFPInstalls;
+	/** Map of bundle to the plugins that requested them. Used for knowing when we can release an optional bundle. */
+	TMap<FName, TSet<FName>> BundleToPlugins;
 	TOptional<FInstallBundleCombinedProgressTracker> TotalProgressTracker;
 	static const FName GFOContentRequestName;
 

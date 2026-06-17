@@ -14,7 +14,7 @@ struct FMovieSceneTimeController
 {
 public:
 
-	virtual ~FMovieSceneTimeController() {}
+	virtual ~FMovieSceneTimeController() = default;
 
 	/**
 	 * Called whenever a sequence starts or resumes playback from a non-playing state

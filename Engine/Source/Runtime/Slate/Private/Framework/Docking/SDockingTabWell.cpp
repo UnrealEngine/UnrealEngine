@@ -42,6 +42,16 @@ const TSlotlessChildren<SDockTab>& SDockingTabWell::GetTabs() const
 	return Tabs;
 }
 
+int32 SDockingTabWell::GetTabIndex(const TSharedPtr<SDockTab>& InTab) const
+{
+	if (!InTab.IsValid())
+	{
+		return INDEX_NONE;
+	}
+
+	return Tabs.Find(InTab.ToSharedRef());
+}
+
 int32 SDockingTabWell::GetNumTabs() const
 {
 	return Tabs.Num();
@@ -383,7 +393,7 @@ int32 SDockingTabWell::ComputeChildDropIndex(const FGeometry& MyGeometry, const 
 	TArray<TSharedRef<SDockTab>> TabsArray = Tabs.AsArrayCopy();
 	TSharedRef<SDockTab>* LevelEditorTab = TabsArray.FindByPredicate([](TSharedRef<SDockTab> InDockTab)
 		{
-			return InDockTab->GetLayoutIdentifier().TabType == FName(TEXT("LevelEditor"));
+			return InDockTab->GetLayoutIdentifier().TabType == FName("LevelEditor");
 		});
 
 	// if we found the LevelEditor tab than this is the LevelEditor PrimaryArea

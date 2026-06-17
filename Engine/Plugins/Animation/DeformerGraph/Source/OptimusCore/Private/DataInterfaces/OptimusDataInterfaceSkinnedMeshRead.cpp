@@ -14,13 +14,12 @@
 #include "SkeletalRenderPublic.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "OptimusDeformerInstance.h"
+#include "OptimusSkinnedMeshTrackingExtension.h"
 #include "Animation/MeshDeformerInstance.h"
 #include "ComputeFramework/ComputeKernelPermutationSet.h"
-#include "ComputeFramework/ComputeKernelPermutationVector.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusDataInterfaceSkinnedMeshRead)
-
-const TCHAR* UOptimusSkinnedMeshReadDataInterface::ReadableOutputBufferPermutationName = TEXT("READABLE_OUTPUT_BUFFERS");
 
 FString UOptimusSkinnedMeshReadDataInterface::GetDisplayName() const
 {
@@ -95,6 +94,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FSkinnedMeshReadDataInterfaceParameters, )
 	SHADER_PARAMETER_SRV(Buffer<SNORM float4>, TangentStaticBuffer)
 	SHADER_PARAMETER_SRV(Buffer<float4>, ColorStaticBuffer)
 	SHADER_PARAMETER(uint32, ColorIndexMask)
+	SHADER_PARAMETER(uint32, ReadableOutputBuffers)
 END_SHADER_PARAMETER_STRUCT()
 
 void UOptimusSkinnedMeshReadDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
@@ -126,34 +126,18 @@ void UOptimusSkinnedMeshReadDataInterface::GetHLSL(FString& OutHLSL, FString con
 	OutHLSL += FString::Format(*TemplateFile, TemplateArgs);
 }
 
-enum class EOptimusSkinnedMeshReadReadableOutputBuffer: uint32
-{
-	None = 0,
-	Position = 1<<0,
-	Tangents = 1<<1,
-	VertexColor = 1<<2,
-	NumPermutations = 1 << 3
-};
-ENUM_CLASS_FLAGS(EOptimusSkinnedMeshReadReadableOutputBuffer);
-
 void UOptimusSkinnedMeshReadDataInterface::GetDefines(FComputeKernelDefinitionSet& OutDefinitionSet) const
 {
 	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(
 		TEXT("OPTIMUS_SKINNED_MESH_READ_POSITION"),
-		FString::FromInt(static_cast<uint32>(EOptimusSkinnedMeshReadReadableOutputBuffer::Position))));
+		FString::FromInt(static_cast<uint32>(EMeshDeformerOutputBuffer::SkinnedMeshPosition))));
 	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(
 		TEXT("OPTIMUS_SKINNED_MESH_READ_TANGENTS"),
-		FString::FromInt(static_cast<uint32>(EOptimusSkinnedMeshReadReadableOutputBuffer::Tangents))));
+		FString::FromInt(static_cast<uint32>(EMeshDeformerOutputBuffer::SkinnedMeshTangents))));
 	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(
 		TEXT("OPTIMUS_SKINNED_MESH_READ_COLOR"),
-		FString::FromInt(static_cast<uint32>(EOptimusSkinnedMeshReadReadableOutputBuffer::VertexColor))));
+		FString::FromInt(static_cast<uint32>(EMeshDeformerOutputBuffer::SkinnedMeshVertexColor))));
 }
-
-void UOptimusSkinnedMeshReadDataInterface::GetPermutations(FComputeKernelPermutationVector& OutPermutationVector) const
-{
-	OutPermutationVector.AddPermutation(ReadableOutputBufferPermutationName, static_cast<uint32>(EOptimusSkinnedMeshReadReadableOutputBuffer::NumPermutations));
-}
-
 
 UComputeDataProvider* UOptimusSkinnedMeshReadDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
 {
@@ -165,10 +149,17 @@ UComputeDataProvider* UOptimusSkinnedMeshReadDataInterface::CreateDataProvider(T
 
 FComputeDataProviderRenderProxy* UOptimusSkinnedMeshReadDataProvider::GetRenderProxy()
 {
-	return new FOptimusSkinnedMeshReadDataProviderProxy(
-		SkinnedMesh.Get(),
-		InputMask,
-		WeakDeformerInstance.IsValid()? WeakDeformerInstance->OutputBuffersFromPreviousInstances : EMeshDeformerOutputBuffer::None, &LastLodIndexCachedByRenderProxy);
+	bool bIsPrimary = true;
+	FName ExecGroup;
+
+	if (WeakDeformerInstance.IsValid())
+	{
+		UOptimusDeformerInstance* Instance = WeakDeformerInstance.Get();
+		bIsPrimary = (SkinnedMesh.Get() == Instance->GetMeshComponent());
+		ExecGroup = Instance->CurrentExecutionGroupName;
+	}
+
+	return new FOptimusSkinnedMeshReadDataProviderProxy(SkinnedMesh.Get(), InputMask, bIsPrimary, ExecGroup);
 }
 
 void UOptimusSkinnedMeshReadDataProvider::SetDeformerInstance(UOptimusDeformerInstance* InInstance)
@@ -176,14 +167,16 @@ void UOptimusSkinnedMeshReadDataProvider::SetDeformerInstance(UOptimusDeformerIn
 	WeakDeformerInstance = InInstance;
 }
 
-FOptimusSkinnedMeshReadDataProviderProxy::FOptimusSkinnedMeshReadDataProviderProxy(USkinnedMeshComponent* InSkinnedMeshComponent, uint64 InInputMask, EMeshDeformerOutputBuffer InOutputBuffersFromPreviousInstances, int32* InLastLodIndexPtr) 
+FOptimusSkinnedMeshReadDataProviderProxy::FOptimusSkinnedMeshReadDataProviderProxy(USkinnedMeshComponent* InSkinnedMeshComponent, uint64 InInputMask, bool bInIsPrimaryComponent, FName InReaderExecutionGroup)
 {
-	SkeletalMeshObject = InSkinnedMeshComponent != nullptr ? InSkinnedMeshComponent->MeshObject : nullptr;
+	if (InSkinnedMeshComponent && InSkinnedMeshComponent->IsRegistered())
+	{
+		SceneInterface = InSkinnedMeshComponent->GetScene();
+		ComponentId = InSkinnedMeshComponent->GetPrimitiveSceneId();
+	}
 	InputMask = InInputMask;
-	OutputBuffersFromPreviousInstances = InOutputBuffersFromPreviousInstances;
-	LastLodIndexPtr = InLastLodIndexPtr;
-
-	check(LastLodIndexPtr != nullptr);
+	bIsPrimaryComponent = bInIsPrimaryComponent;
+	ReaderExecutionGroup = InReaderExecutionGroup;
 }
 
 bool FOptimusSkinnedMeshReadDataProviderProxy::IsValid(FValidationData const& InValidationData) const
@@ -192,11 +185,9 @@ bool FOptimusSkinnedMeshReadDataProviderProxy::IsValid(FValidationData const& In
 	{
 		return false;
 	}
-	if (SkeletalMeshObject == nullptr)
-	{
-		return false;
-	}
-	if (SkeletalMeshObject->IsCPUSkinned())
+
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+	if (!SkeletalMeshObject)
 	{
 		return false;
 	}
@@ -206,34 +197,14 @@ bool FOptimusSkinnedMeshReadDataProviderProxy::IsValid(FValidationData const& In
 		return false;
 	}
 
-	const int32 LodIndex = SkeletalMeshObject->GetLOD();
-	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
-	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
-
-	// this mismatch can happen during map load for one frame sometimes, when predicted lod != actual lod
-	// TODO: avoid the mismatch in the first place, use actual lod to query NumInvocations
-	if (LodRenderData->RenderSections.Num() != InValidationData.NumInvocations)
-	{
-		return false;
-	}
-	
 	return true;
 }
 
 void FOptimusSkinnedMeshReadDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
-	// Allocate required buffers
-	const int32 LodIndex = SkeletalMeshObject->GetLOD();
-	
-	// Avoid using previous position buffer from when this LOD was last active to compute motion vectors.
-	// The position delta between that previous position (could be from any time ago) and the current position can be any crazy value that is not meaningful.
-	bool bInvalidatePreviousPosition = false;
-	if (LodIndex != *LastLodIndexPtr)
-	{
-		bInvalidatePreviousPosition = true;
-		*LastLodIndexPtr = LodIndex;
-	}
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 
+	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
 	
@@ -242,85 +213,50 @@ void FOptimusSkinnedMeshReadDataProviderProxy::AllocateResources(FRDGBuilder& Gr
 	// Color SRV is either created by default or not available at all
 	ColorsSRV = LodRenderData->StaticVertexBuffers.ColorVertexBuffer.GetColorComponentsSRV();
 
-	if (InputMask & static_cast<uint64>(ESkinnedMeshReadDataInterfaceInputSelectorMask::Position) )
-	{
-		FRDGBuffer* PositionBuffer = FSkeletalMeshDeformerHelpers::AllocateVertexFactoryPositionBuffer(GraphBuilder, InAllocationData.ExternalAccessQueue, SkeletalMeshObject, LodIndex, TEXT("OptimusSkinnedMeshPosition"));
-		PositionBufferSRV = GraphBuilder.CreateSRV(PositionBuffer, PF_R32_FLOAT); 
-	}
-	else
-	{
-		FRDGBuffer* White = GraphBuilder.RegisterExternalBuffer(GWhiteVertexBufferWithRDG->Buffer);	
-		PositionBufferSRV = GraphBuilder.CreateSRV(White, PF_R32_FLOAT); 
-	}	
+	// Try to get deformed buffers. If they exist (allocated by a write proxy), create SRV from them.
+	// If not, fall back to a white buffer. The shader will use ReadableOutputBuffers
+	// (set in GatherDispatchData) to decide which buffer to actually read from at runtime.
+	FRDGBuffer* White = GraphBuilder.RegisterExternalBuffer(GWhiteVertexBufferWithRDG->Buffer);
+
+	FRDGBuffer* DeformedPositionBuffer = (InputMask & static_cast<uint64>(ESkinnedMeshReadDataInterfaceInputSelectorMask::Position))
+		? FSkeletalMeshDeformerHelpers::GetAllocatedPositionBuffer(GraphBuilder, SkeletalMeshObject, LodIndex)
+		: nullptr;
+	PositionBufferSRV = GraphBuilder.CreateSRV(DeformedPositionBuffer ? DeformedPositionBuffer : White, PF_R32_FLOAT);
 
 	// OpenGL ES does not support writing to RGBA16_SNORM images, instead pack data into SINT in the shader
 	const EPixelFormat TangentsFormat = IsOpenGLPlatform(GMaxRHIShaderPlatform) ? PF_R16G16B16A16_SINT : PF_R16G16B16A16_SNORM;
 
-	if ((InputMask & static_cast<uint64>(ESkinnedMeshReadDataInterfaceInputSelectorMask::TangentX)) ||
+	FRDGBuffer* DeformedTangentBuffer = ((InputMask & static_cast<uint64>(ESkinnedMeshReadDataInterfaceInputSelectorMask::TangentX)) ||
 		(InputMask & static_cast<uint64>(ESkinnedMeshReadDataInterfaceInputSelectorMask::TangentZ)))
-	{
-		FRDGBuffer* TangentBuffer = FSkeletalMeshDeformerHelpers::AllocateVertexFactoryTangentBuffer(GraphBuilder, InAllocationData.ExternalAccessQueue, SkeletalMeshObject, LodIndex, TEXT("OptimusSkinnedMeshTangent"));
-		TangentBufferSRV = GraphBuilder.CreateSRV(TangentBuffer, TangentsFormat); 
-	}
-	else
-	{
-		FRDGBuffer* White = GraphBuilder.RegisterExternalBuffer(GWhiteVertexBufferWithRDG->Buffer);	
-		TangentBufferSRV = GraphBuilder.CreateSRV(White, TangentsFormat); 
-	}
+		? FSkeletalMeshDeformerHelpers::GetAllocatedTangentBuffer(GraphBuilder, SkeletalMeshObject, LodIndex)
+		: nullptr;
+	TangentBufferSRV = GraphBuilder.CreateSRV(DeformedTangentBuffer ? DeformedTangentBuffer : White, TangentsFormat);
 
-	if (InputMask & static_cast<uint64>(ESkinnedMeshReadDataInterfaceInputSelectorMask::Color))
-	{
-		FRDGBuffer* ColorBuffer = FSkeletalMeshDeformerHelpers::AllocateVertexFactoryColorBuffer(GraphBuilder, InAllocationData.ExternalAccessQueue, SkeletalMeshObject, LodIndex, TEXT("OptimusSkinnedMeshColor"));
-		// using RGBA here and do a manual fetch swizzle in shader instead of BGRA directly because some Mac does not support it. See GMetalBufferFormats[PF_B8G8R8A8] 
-		ColorBufferSRV = GraphBuilder.CreateSRV(ColorBuffer, PF_R8G8B8A8); 
-	}
-	else
-	{
-		FRDGBuffer* White = GraphBuilder.RegisterExternalBuffer(GWhiteVertexBufferWithRDG->Buffer);		
-		ColorBufferSRV = GraphBuilder.CreateSRV(White, TangentsFormat); 
-	}
-
-	FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(GraphBuilder, SkeletalMeshObject, LodIndex, bInvalidatePreviousPosition);
-}
-
-void FOptimusSkinnedMeshReadDataProviderProxy::GatherPermutations(FPermutationData& InOutPermutationData) const
-{
-	EOptimusSkinnedMeshReadReadableOutputBuffer ReadableOutputBuffers = EOptimusSkinnedMeshReadReadableOutputBuffer::None; 
-	if (EnumHasAnyFlags(OutputBuffersFromPreviousInstances, EMeshDeformerOutputBuffer::SkinnedMeshPosition))
-	{
-		ReadableOutputBuffers |= EOptimusSkinnedMeshReadReadableOutputBuffer::Position;
-	}
-	if (EnumHasAnyFlags(OutputBuffersFromPreviousInstances, EMeshDeformerOutputBuffer::SkinnedMeshTangents))
-	{
-		ReadableOutputBuffers |= EOptimusSkinnedMeshReadReadableOutputBuffer::Tangents;
-	}
-	if (EnumHasAnyFlags(OutputBuffersFromPreviousInstances, EMeshDeformerOutputBuffer::SkinnedMeshVertexColor))
-	{
-		ReadableOutputBuffers |= EOptimusSkinnedMeshReadReadableOutputBuffer::VertexColor;
-	}
-	static FString Name(UOptimusSkinnedMeshReadDataInterface::ReadableOutputBufferPermutationName);
-	static uint32 Hash = GetTypeHash(Name);
-	const uint32 ReadableOutputBuffersBits = InOutPermutationData.PermutationVector.GetPermutationBits(Name, Hash, static_cast<uint32>(ReadableOutputBuffers));
-	
-	for (int32 InvocationIndex = 0; InvocationIndex < InOutPermutationData.NumInvocations; ++InvocationIndex)
-	{
-		InOutPermutationData.PermutationIds[InvocationIndex] |= ReadableOutputBuffersBits;
-	}
+	FRDGBuffer* DeformedColorBuffer = (InputMask & static_cast<uint64>(ESkinnedMeshReadDataInterfaceInputSelectorMask::Color))
+		? FSkeletalMeshDeformerHelpers::GetAllocatedColorBuffer(GraphBuilder, SkeletalMeshObject, LodIndex)
+		: nullptr;
+	ColorBufferSRV = GraphBuilder.CreateSRV(DeformedColorBuffer ? DeformedColorBuffer : White, PF_R8G8B8A8);
 }
 
 void FOptimusSkinnedMeshReadDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
+
+	// Query tracking extension for which deformed buffers are readable at this point in dispatch order.
+	// SkinnedMeshWrite's PostSubmit calls MarkDeformed after each kernel dispatch in sorted order,
+	// so this sees only outputs from kernels that have already dispatched.
+	const EMeshDeformerOutputBuffer ReadableBuffers = FOptimusSkinnedMeshTrackingExtension::GetReadableDeformedBuffers(
+		SceneInterface, ComponentId, ReaderExecutionGroup, bIsPrimaryComponent);
 
 	FRHIShaderResourceView* NullSRVBinding = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI.GetReference();
 
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
-		FSkelMeshRenderSection const& RenderSection = LodRenderData->RenderSections[InvocationIndex];
-
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.NumVertices = LodRenderData->GetNumVertices();
 
@@ -343,5 +279,7 @@ void FOptimusSkinnedMeshReadDataProviderProxy::GatherDispatchData(FDispatchData 
 		// Ideally we should be getting this value from the GPUBaseSkinVertexFactory but the need for
 		// section index make it tricky when we are doing unified dispatch
 		Parameters.ColorIndexMask = MeshColorBufferSRV != nullptr ? ~0u : 0;
+
+		Parameters.ReadableOutputBuffers = static_cast<uint32>(ReadableBuffers);;
 	}
 }

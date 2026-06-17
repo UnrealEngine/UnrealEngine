@@ -7,9 +7,9 @@
 
 #include "CommandLine/CmdLineParameters.h"
 #include "Logging/SubmitToolLog.h"
-#include "Logic/ChangelistService.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
 #include "Logic/TasksService.h"
-#include "Logic/TagService.h"
+#include "Logic/Services/Interfaces/ITagService.h"
 #include "Logic/JiraService.h"
 #include "Logic/SwarmService.h"
 #include "Logic/Services/Interfaces/ICacheDataService.h"
@@ -27,7 +27,8 @@ FIntegrationService::FIntegrationService
 	Parameters(InParameters),
 	ServiceProvider(InServiceProvider)
 {
-	const FString CLID = ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID();
+	FString CLID;
+	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4ChangeList, CLID);
 	for(FJiraIntegrationField& Field : Parameters.Fields)
 	{
 		if(Field.Name.IsEmpty())
@@ -37,7 +38,7 @@ FIntegrationService::FIntegrationService
 
 		if(IntegrationOptions.Contains(Field.Name))
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Integration UI has more than one Name value for item %s, Name property must be unique."), *Field.Name);
+			UE_LOGF(LogSubmitTool, Error, "Integration UI has more than one Name value for item %ls, Name property must be unique.", *Field.Name);
 		}
 		TSharedPtr<FIntegrationOptionBase> NewField;
 		switch(Field.Type)
@@ -61,7 +62,7 @@ FIntegrationService::FIntegrationService
 			break;
 
 		default:
-			UE_LOG(LogSubmitTool, Warning, TEXT("Unknown integration type %s"), *StaticEnum<EFieldType>()->GetNameStringByValue(static_cast<int64>(Field.Type)));
+			UE_LOGF(LogSubmitTool, Warning, "Unknown integration type %ls", *StaticEnum<EFieldType>()->GetNameStringByValue(static_cast<int64>(Field.Type)));
 		}
 
 		if(NewField.IsValid() && !CLID.Equals(TEXT("default")))
@@ -77,46 +78,18 @@ FIntegrationService::FIntegrationService
 	}
 }
 
-bool FIntegrationService::OpenIntegrationTool() const
-{
-	FString Path = FConfiguration::SubstituteAndNormalizeFilename(Parameters.Path);
-	FString Args = FConfiguration::Substitute(Parameters.Args);
-
-	if(FPaths::FileExists(Path))
-	{
-
-		FProcHandle Handle = FPlatformProcess::CreateProc(*Path, *Args, false, false, false, nullptr, 0, nullptr, nullptr, nullptr);
-		if(Handle.IsValid())
-		{
-			UE_LOG(LogSubmitTool, Log, TEXT("[FNIntegrationService] Successfully invoked the FN Integration Tool (%s) with parameters (%s)."), *Path, *Args);
-		}
-		else
-		{
-			UE_LOG(LogSubmitTool, Warning, TEXT("[FNIntegrationService] Failed to invoke the FN Integration Tool (%s) with parameters (%s)."), *Path, *Args);
-		}
-
-		return Handle.IsValid();
-	}
-	else
-	{
-		UE_LOG(LogSubmitTool, Error, TEXT("[FNIntegrationService] Could not invoke the FN Integration tool, (%s) does not exist."), *Path);
-	}
-
-	return false;
-}
-
 void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComplete) const
 {
 	TSharedPtr<FSwarmService> SwarmService = ServiceProvider.Pin()->GetService<FSwarmService>();
 	SwarmService->FetchReview(OnGetReviewComplete::CreateLambda(
 	[this, SwarmService, OnComplete](const TUniquePtr<FSwarmReview>& InReview, const FString& InErrorMessage)
 	{
-		TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
+		TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
 		TSharedPtr<ISTSourceControlService> SourceControlService = ServiceProvider.Pin()->GetService<ISTSourceControlService>();
 		TSharedPtr<FJiraService> JiraService = ServiceProvider.Pin()->GetService<FJiraService>();
-		TSharedPtr<FTagService> TagService = ServiceProvider.Pin()->GetService<FTagService>();
+		TSharedPtr<ITagService> TagService = ServiceProvider.Pin()->GetService<ITagService>();
 
-		UE_LOG(LogSubmitTool, Log, TEXT("Requesting Integration..."));
+		UE_LOGF(LogSubmitTool, Log, "Requesting Integration...");
 		const FTag* JiraTag = TagService->GetTag(TEXT("#jira"));
 		FString JiraTagValue;
 
@@ -127,43 +100,37 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 
 		if(!ChangelistService->GetFilesInCL().IsEmpty())
 		{
-			TFunction<void()> ShelveAndCreateSwarm = [this, ChangelistService, SourceControlService, SwarmService, TagService, JiraService, JiraTagValue, OnComplete]() {
-				ChangelistService->CreateShelvedFiles(FSourceControlOperationComplete::CreateLambda([this, ChangelistService, SourceControlService, SwarmService, TagService, JiraService, JiraTagValue, OnComplete](const FSourceControlOperationRef& DeleteShelvedOp, ECommandResult::Type Result)
-					{
-						if(Result == ECommandResult::Succeeded)
+			TFunction<void()> CreateSwarm = [this, JiraTagValue, OnComplete]() {
+				TSharedPtr<FSwarmService> SwarmService = ServiceProvider.Pin()->GetService<FSwarmService>();
+				TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
+				TSharedPtr<ISTSourceControlService> SourceControlService = ServiceProvider.Pin()->GetService<ISTSourceControlService>();
+				TSharedPtr<FJiraService> JiraService = ServiceProvider.Pin()->GetService<FJiraService>();
+				FString SwarmUrl;
+				if (!SwarmService->GetCurrentReviewUrl(SwarmUrl))
+				{
+					SwarmService->CreateReview(SwarmService->GetUsersInSwarmTag(), OnCreateReviewComplete::CreateLambda([this, ChangelistService, SourceControlService, JiraService, JiraTagValue, OnComplete](bool bSuccess, const FString& Response) {
+						if (bSuccess)
 						{
-							FString SwarmUrl;
-							if(!SwarmService->GetCurrentReviewUrl(SwarmUrl))
-							{
-								SwarmService->CreateReview(SwarmService->GetUsersInSwarmTag(), OnCreateReviewComplete::CreateLambda([this, ChangelistService, SourceControlService, JiraService, JiraTagValue, OnComplete](bool bSuccess, const FString& Response) {
-									if(bSuccess)
-									{
-										JiraService->GetIssueAndCreateServiceDeskRequest(JiraTagValue, ChangelistService->GetCLDescription(), Response, SourceControlService->GetCurrentStreamName(), IntegrationOptions, OnComplete);
-									}
-									else
-									{
-										UE_LOG(LogSubmitTool, Error, TEXT("Failed to create swarm review, Integration request is cancelled"));
-									}
-									}));
-							}
-							else
-							{
-								SwarmService->UpdateReviewDescription(FOnBooleanValueChanged::CreateLambda([this, ChangelistService, SourceControlService, JiraService, JiraTagValue, SwarmUrl, OnComplete](bool bSuccess)
-									{
-										if(!bSuccess)
-										{
-											UE_LOG(LogSubmitTool, Warning, TEXT("Failed to update swarm review description, Integration will continue with the current swarm description"));
-										}
-
-										JiraService->GetIssueAndCreateServiceDeskRequest(JiraTagValue, ChangelistService->GetCLDescription(), SwarmUrl, SourceControlService->GetCurrentStreamName(), IntegrationOptions, OnComplete);
-									}), ChangelistService->GetCLDescription());
-							}
+							JiraService->GetIssueAndCreateServiceDeskRequest(JiraTagValue, ChangelistService->GetCLDescription(), Response, SourceControlService->GetCurrentStreamName(), IntegrationOptions, OnComplete);
 						}
 						else
 						{
-							UE_LOG(LogSubmitTool, Error, TEXT("Failed to shelve files, Integration request is cancelled"));
+							UE_LOGF(LogSubmitTool, Error, "Failed to create swarm review, Integration request is cancelled");
 						}
-					}));
+						}));
+				}
+				else
+				{
+					SwarmService->UpdateReviewDescription(FOnBooleanValueChanged::CreateLambda([this, ChangelistService, SourceControlService, JiraService, JiraTagValue, SwarmUrl, OnComplete](bool bSuccess)
+						{
+							if (!bSuccess)
+							{
+								UE_LOGF(LogSubmitTool, Warning, "Failed to update swarm review description, Integration will continue with the current swarm description");
+							}
+
+							JiraService->GetIssueAndCreateServiceDeskRequest(JiraTagValue, ChangelistService->GetCLDescription(), SwarmUrl, SourceControlService->GetCurrentStreamName(), IntegrationOptions, OnComplete);
+						}), ChangelistService->GetCLDescription());
+				}
 			};
 
 			if(ChangelistService->HasShelvedFiles())
@@ -171,22 +138,32 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 				EDialogFactoryResult Result = FDialogFactory::ShowConfirmDialog(FText::FromString(TEXT("Shelve files")), FText::FromString(TEXT("Submit tool will shelve your local files to update or create the swarm review.\nThis will replace the existing shelve entirely so you could lose any shelved changes that are not local, do you want to continue?")));
 				if(Result == EDialogFactoryResult::Confirm)
 				{
-					ChangelistService->DeleteShelvedFiles(FSourceControlOperationComplete::CreateLambda([this, ShelveAndCreateSwarm](const FSourceControlOperationRef& DeleteShelvedOp, ECommandResult::Type Result)
+					ChangelistService->ReplaceShelvedFiles([this, CreateSwarm](const FSCCommand& InCmd)
+					{
+						if(InCmd.bSuccess)
 						{
-							if(Result == ECommandResult::Succeeded)
-							{
-								ShelveAndCreateSwarm();
-							}
-							else
-							{
-								UE_LOG(LogSubmitTool, Error, TEXT("Failed to delete shelve, Integration request is cancelled"));
-							}
-						}));
+							CreateSwarm();
+						}
+						else
+						{
+							UE_LOGF(LogSubmitTool, Error, "Failed to replace shelve, Integration request is cancelled");
+						}
+					});
 				}
 			}
 			else
 			{
-				ShelveAndCreateSwarm();
+				ChangelistService->CreateShelvedFiles([this, CreateSwarm](const FSCCommand& InCmd)
+				{
+					if (InCmd.bSuccess)
+					{
+						CreateSwarm();
+					}
+					else
+					{
+						UE_LOGF(LogSubmitTool, Error, "Failed to shelve files, Integration request is cancelled");
+					}
+				});
 			}
 		}
 		else if(!ChangelistService->GetShelvedFilesInCL().IsEmpty())
@@ -198,7 +175,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 					{
 						if(!bSuccess)
 						{
-							UE_LOG(LogSubmitTool, Error, TEXT("Failed to update swarm review description, Integration will continue with the current swarm description"));
+							UE_LOGF(LogSubmitTool, Error, "Failed to update swarm review description, Integration will continue with the current swarm description");
 						}
 
 						JiraService->GetIssueAndCreateServiceDeskRequest(JiraTagValue, ChangelistService->GetCLDescription(), SwarmUrl, SourceControlService->GetCurrentStreamName(), IntegrationOptions, OnComplete);
@@ -214,7 +191,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 					}
 					else
 					{
-						UE_LOG(LogSubmitTool, Error, TEXT("Failed to create swarm review, Integration request is cancelled"));
+						UE_LOGF(LogSubmitTool, Error, "Failed to create swarm review, Integration request is cancelled");
 					}
 					}));
 			}
@@ -226,7 +203,7 @@ bool FIntegrationService::ValidateIntegrationOptions(bool bSilent) const
 {
 	bool bGlobalValidation = true;
 
-	const FTag* JiraTag = ServiceProvider.Pin()->GetService<FTagService>()->GetTag(TEXT("#jira"));
+	const FTag* JiraTag = ServiceProvider.Pin()->GetService<ITagService>()->GetTag(TEXT("#jira"));
 	if(JiraTag != nullptr && JiraTag->GetValues().Num() > 0)
 	{
 		bool bPassesRegex = true;
@@ -237,19 +214,19 @@ bool FIntegrationService::ValidateIntegrationOptions(bool bSilent) const
 			bPassesRegex = regex.FindNext();
 			if(!bPassesRegex && !bSilent)
 			{
-				UE_LOG(LogSubmitTool, Error, TEXT("Value %s of Jira tag doesn't match the regex pattern %s"), *Value, *JiraTag->Definition.Validation.RegexValidation);
+				UE_LOGF(LogSubmitTool, Error, "Value %ls of Jira tag doesn't match the regex pattern %ls", *Value, *JiraTag->Definition.Validation.RegexValidation);
 			}
 		}
 
 		if(!bPassesRegex || JiraTag->GetValues()[0].Equals("none") || JiraTag->GetValues()[0].Equals("nojira"))
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Validating Integration: Jira \"none\" and \"nojira\" are not allowed for Integrations, please specify a valid JIRA"));
+			UE_LOGF(LogSubmitTool, Error, "Validating Integration: Jira \"none\" and \"nojira\" are not allowed for Integrations, please specify a valid JIRA");
 			bGlobalValidation = false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogSubmitTool, Error, TEXT("Validating Integration: Jira is required for Integrations, please specify a valid JIRA"));
+		UE_LOGF(LogSubmitTool, Error, "Validating Integration: Jira is required for Integrations, please specify a valid JIRA");
 		bGlobalValidation = false;
 	}
 
@@ -286,7 +263,7 @@ bool FIntegrationService::ValidateIntegrationOptions(bool bSilent) const
 		{
 			if(!bSilent)
 			{
-				UE_LOG(LogSubmitTool, Error, TEXT("Validating Integration: One of these options need to have a value: %s"), *FString::Join(GroupIds, TEXT(", ")));
+				UE_LOGF(LogSubmitTool, Error, "Validating Integration: One of these options need to have a value: %ls", *FString::Join(GroupIds, TEXT(", ")));
 			}
 
 			for(const FString& ID : GroupIds)
@@ -333,7 +310,7 @@ bool FIntegrationService::ValidateIntegrationOptions(bool bSilent) const
 
 					if(!bSilent)
 					{
-						UE_LOG(LogSubmitTool, Error, TEXT("Validating Integration: Option %s needs a value."), *IntegrationOption.Key);
+						UE_LOGF(LogSubmitTool, Error, "Validating Integration: Option %ls needs a value.", *IntegrationOption.Key);
 					}
 				}
 			}

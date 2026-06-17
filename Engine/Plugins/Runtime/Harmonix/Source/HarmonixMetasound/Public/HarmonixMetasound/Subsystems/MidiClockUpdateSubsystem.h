@@ -14,24 +14,13 @@
 
 #define UE_API HARMONIXMETASOUND_API
 
+class UMusicClockComponent;
+class UMusicClock;
+class IMusicSource;
+
 namespace HarmonixMetasound
 {
 	class FMidiClock;
-}
-class UMusicClockComponent;
-namespace MidiClockUpdateSubsystem
-{
-	// TODO: Cleanup task - UE-205069 - Settle on one of these methods while testing Fortnite
-	// and then delete this enum, the int32, and the CVar as they will no longer need to be switchable.
-	enum class EUpdateMethod : uint8
-	{
-		EngineTickableObjectAndTickComponent = 0,
-		EngineSubsystemCoreDelegatesOnBeginFrame = 1,
-		EngineTickableObject = 2,
-		EngineSubsystemCoreDelegatesOnSamplingInput = 3,
-		NumMethods = 4
-	};
-	extern EUpdateMethod UpdateMethod;
 }
 
 /**
@@ -47,18 +36,11 @@ namespace MidiClockUpdateSubsystem
  * This subsystem solves for those problems. 
  */
 UCLASS(MinimalAPI)
-class UMidiClockUpdateSubsystem final : public UEngineSubsystem, public FTickableGameObject
+class UMidiClockUpdateSubsystem final : public UEngineSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	// Begin FTickableGameObject
-	UE_API virtual bool IsTickable() const override;
-	UE_API virtual void Tick(float DeltaTime) override;
-	virtual ETickableTickType GetTickableTickType() const override { return (IsTemplate() ? ETickableTickType::Never : ETickableTickType::Conditional); }
-	UE_API virtual TStatId GetStatId() const override;
-	// End FTickableGameObject
-
 	// Begin USubsystem
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
@@ -67,20 +49,65 @@ public:
 	static UE_API void TrackMusicClockComponent(UMusicClockComponent* Clock);
 	static UE_API void StopTrackingMusicClockComponent(UMusicClockComponent* Clock);
 
+	/** Track a music source for per-frame updates. The source's Update() will be called each frame. */
+	static UE_API void TrackMusicSource(UObject* Source);
+	static UE_API void StopTrackingMusicSource(UObject* Source);
+
+	/** Track a music clock for per-frame updates. The clock's UpdateForGameFrame() will be called each frame. */
+	static UE_API void TrackMusicClock(UMusicClock* Clock);
+	static UE_API void StopTrackingMusicClock(UMusicClock* Clock);
+
+	static UE_API double GetUpdateTimeSeconds();
+
 	using FClockHistoryPtr = TSharedPtr<HarmonixMetasound::Analysis::FMidiClockSongPositionHistory>;
 	static UE_API FClockHistoryPtr GetOrCreateClockHistory(const Metasound::Frontend::FAnalyzerAddress& ForAddress);
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMusicClockComponentsUpdated, const TArray<TWeakObjectPtr<UMusicClockComponent>>&);
+	FOnMusicClockComponentsUpdated& OnMusicClockComponentsUpdated()
+	{
+		check(IsInGameThread());
+		return OnMusicClockComponentsUpdatedDelegate;
+	}
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTrackMusicClockComponentChange, UMusicClockComponent*);
+	FOnTrackMusicClockComponentChange& OnTrackMusicClockComponent()
+	{
+		check(IsInGameThread());
+		return OnTrackMusicClockComponentDelegate;
+	}
+
+	FOnTrackMusicClockComponentChange& OnStopTrackingMusicClockComponent()
+	{
+		check(IsInGameThread());
+		return OnStopTrackingMusicClockComponentDelegate;
+	}
+	
+	const TArray<TWeakObjectPtr<UMusicClockComponent>>& GetTrackedMusicClockComponents() const
+	{
+		return TrackedMusicClockComponents;
+	}
 
 private:
 
 	mutable FCriticalSection TrackedMidiClocksMutex;
+	static double UpdateTimeSeconds;
 
 	TArray<TWeakObjectPtr<UMusicClockComponent>> TrackedMusicClockComponents;
 	UE_API void TrackMusicClockComponentImpl(UMusicClockComponent* Clock);
 	UE_API void StopTrackingMusicClockComponentImpl(UMusicClockComponent* Clock);
 	UE_API void UpdateUMusicClockComponents();
 
-	FDelegateHandle EngineBeginFrameDelegate;
-	UE_API void CoreDelegatesBeginFrame();
+	/** Music sources tracked for per-frame Update() calls. */
+	TArray<TWeakObjectPtr<UObject>> TrackedMusicSources;
+	UE_API void TrackMusicSourceImpl(UObject* Source);
+	UE_API void StopTrackingMusicSourceImpl(UObject* Source);
+	UE_API void UpdateMusicSources();
+
+	/** Music clocks tracked for per-frame UpdateForGameFrame() calls. */
+	TArray<TWeakObjectPtr<UMusicClock>> TrackedMusicClocks;
+	UE_API void TrackMusicClockImpl(UMusicClock* Clock);
+	UE_API void StopTrackingMusicClockImpl(UMusicClock* Clock);
+	UE_API void UpdateMusicClocks();
 
 	FDelegateHandle EngineSamplingInputDelegate;
 	UE_API void CoreDelegatesSamplingInput();
@@ -89,6 +116,10 @@ private:
 	static UE_API TMap<uint32, TWeakPtr<HarmonixMetasound::Analysis::FMidiClockSongPositionHistory>> ClockHistories;
 
 	static UE_API uint32 MakeMidiSongPosAnalyzerAddressHash(const Metasound::Frontend::FAnalyzerAddress& ForAddress);
+
+	FOnTrackMusicClockComponentChange OnTrackMusicClockComponentDelegate;
+	FOnTrackMusicClockComponentChange OnStopTrackingMusicClockComponentDelegate;
+	FOnMusicClockComponentsUpdated OnMusicClockComponentsUpdatedDelegate;
 
 public:
 	// Declare a "tick" method that can be used during automated testing so that

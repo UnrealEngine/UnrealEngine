@@ -2,6 +2,7 @@
 #pragma once
 
 #include "DataStorage/Handles.h"
+#include "TedsQueryStackInterfaces.h"
 #include "Widgets/SWidget.h"
 
 namespace ESelectInfo { enum Type : int; }
@@ -43,8 +44,14 @@ namespace UE::Editor::DataStorage
     	// This usually means a new column for column-based views
     	virtual void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InRowWidgetFactory) = 0;
 
+    	// Clear the current QueryStack being displayed, set it to the given node, and recreate the sorting nodes
+    	virtual void SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack) = 0;
+
     	// Clear the current list of columns being displayed and set it to the given list
-    	virtual void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& Columns) = 0;
+    	virtual void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns) = 0;
+    	
+    	// Sets the Table Identifier (Can be used in case data is dynamic and created post widget init)
+        virtual void SetTableViewerIdentifier(const FName& NewIdentifier) = 0;
    
     	virtual ~ITableViewer() = default;
     };

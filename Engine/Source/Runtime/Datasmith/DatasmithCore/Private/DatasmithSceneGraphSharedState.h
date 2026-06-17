@@ -44,7 +44,7 @@ public:
 		{
 			if (NodeIds.Num() > 1)
 			{
-				UE_LOG(LogDirectLink, Error, TEXT("Bad argument type: several references provided in a simple ref"));
+				UE_LOGF(LogDirectLink, Error, "Bad argument type: several references provided in a simple ref");
 				return;
 			}
 

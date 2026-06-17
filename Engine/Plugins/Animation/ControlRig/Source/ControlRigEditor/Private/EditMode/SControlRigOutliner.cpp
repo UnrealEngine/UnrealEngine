@@ -22,7 +22,6 @@
 #include "Editor.h"
 #include "Widgets/Text/STextBlock.h"
 #include "TimerManager.h"
-#include "Editor/SRigHierarchyTreeView.h"
 #include "Rigs/RigHierarchyController.h"
 #include "ControlRigObjectBinding.h"
 #include "ModularRig.h"
@@ -36,16 +35,19 @@
 #include "Editor/EditorEngine.h"
 #include "ScopedTransaction.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
-#include "Editor/SRigHierarchy.h"
+#include "Editor/Hierarchy/Views/SRigHierarchy.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyItem.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
 #include "Rigs/FKControlRig.h"
 #include "SEnumCombo.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Overrides/SOverrideStatusWidget.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Engine/Texture2D.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigOutliner"
 
-FRigTreeDisplaySettings FMultiRigTreeDelegates::DefaultDisplaySettings;
+FRigHierarchyTreeDisplaySettings FMultiRigTreeDelegates::DefaultDisplaySettings;
 
 
 //////////////////////////////////////////////////////////////
@@ -88,7 +90,7 @@ FText FMultiRigData::GetName() const
 	return FText::FromName(NAME_None);
 }
 
-FText FMultiRigData::GetDisplayName(const FRigTreeDisplaySettings& InSettings) const
+FText FMultiRigData::GetDisplayName(const FRigHierarchyTreeDisplaySettings& InSettings) const
 {
 	if (!CachedDisplayName.IsSet())
 	{
@@ -142,7 +144,7 @@ void FMultiRigData::InvalidateDisplayName() const
 	CachedDisplayName.Reset();
 }
 
-FText FMultiRigData::GetToolTipText(const FRigTreeDisplaySettings& Settings) const
+FText FMultiRigData::GetToolTipText(const FRigHierarchyTreeDisplaySettings& Settings) const
 {
 	if (IsControlElement())
 	{
@@ -235,18 +237,18 @@ FMultiRigTreeElement::FMultiRigTreeElement(const FMultiRigData& InData, TWeakPtr
 
 	if (InTreeView.IsValid() && Data.IsValid())
 	{
-		const FRigTreeDisplaySettings& Settings = InTreeView.Pin()->GetTreeDelegates().GetDisplaySettings();
+		const FRigHierarchyTreeDisplaySettings& Settings = InTreeView.Pin()->GetTreeDelegates().GetDisplaySettings();
 		RefreshDisplaySettings(Data.GetHierarchy(), Settings);
 	}
 }
 
-TSharedRef<ITableRow> FMultiRigTreeElement::MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FMultiRigTreeElement> InRigTreeElement, TSharedPtr<SMultiRigHierarchyTreeView> InTreeView, const FRigTreeDisplaySettings& InSettings, bool bPinned)
+TSharedRef<ITableRow> FMultiRigTreeElement::MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FMultiRigTreeElement> InRigTreeElement, TSharedPtr<SMultiRigHierarchyTreeView> InTreeView, const FRigHierarchyTreeDisplaySettings& InSettings, bool bPinned)
 {
 	return SNew(SMultiRigHierarchyItem, InOwnerTable, InRigTreeElement, InTreeView, InSettings, bPinned);
 
 }
 
-void FMultiRigTreeElement::RefreshDisplaySettings(const URigHierarchy* InHierarchy, const FRigTreeDisplaySettings& InSettings)
+void FMultiRigTreeElement::RefreshDisplaySettings(const URigHierarchy* InHierarchy, const FRigHierarchyTreeDisplaySettings& InSettings)
 {
 	TPair<const FSlateBrush*, FSlateColor> Result;
 	if (InHierarchy)
@@ -312,7 +314,7 @@ bool FMultiRigTreeElement::AreControlsVisible() const
 /// SMultiRigHierarchyItem
 ///////////////////////////////////////////////////////////
 TMap<FSoftObjectPath, TSharedPtr<FSlateBrush>> SMultiRigHierarchyItem::IconPathToBrush;
-void SMultiRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FMultiRigTreeElement> InRigTreeElement, TSharedPtr<SMultiRigHierarchyTreeView> InTreeView, const FRigTreeDisplaySettings& InSettings, bool bPinned)
+void SMultiRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FMultiRigTreeElement> InRigTreeElement, TSharedPtr<SMultiRigHierarchyTreeView> InTreeView, const FRigHierarchyTreeDisplaySettings& InSettings, bool bPinned)
 {
 	WeakRigTreeElement = InRigTreeElement;
 	TreeView = InTreeView;
@@ -425,13 +427,13 @@ FReply SMultiRigHierarchyItem::OnToggleVisibilityClicked()
 
 FText SMultiRigHierarchyItem::GetDisplayName() const
 {
-	const FRigTreeDisplaySettings Settings = Delegates.GetDisplaySettings();
+	const FRigHierarchyTreeDisplaySettings Settings = Delegates.GetDisplaySettings();
 	return (WeakRigTreeElement.Pin()->Data.GetDisplayName(Settings));
 }
 
 FText SMultiRigHierarchyItem::GetToolTipText() const
 {
-	const FRigTreeDisplaySettings Settings = Delegates.GetDisplaySettings();
+	const FRigHierarchyTreeDisplaySettings Settings = Delegates.GetDisplaySettings();
 	return (WeakRigTreeElement.Pin()->Data.GetToolTipText(Settings));
 }
 
@@ -763,7 +765,7 @@ bool SMultiRigHierarchyTreeView::AddElement(const FMultiRigData& InData, const F
 		return false;
 	}
 
-	const FRigTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
+	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 
 	const FString FilteredString = Settings.FilterText.ToString();
 	if (FilteredString.IsEmpty() || !InData.IsValid())
@@ -848,7 +850,7 @@ bool SMultiRigHierarchyTreeView::AddElement(UControlRig* InControlRig, const FRi
 		return false;
 	}
 
-	const FRigTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
+	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 
 	auto IsElementShown = [Settings](const FRigBaseElement* InElement) -> bool
 	{
@@ -1000,54 +1002,86 @@ bool SMultiRigHierarchyTreeView::AddElement(UControlRig* InControlRig, const FRi
 			else
 			{
 				FRigElementKey ParentKey = Hierarchy->GetFirstParent(InElement->GetKey());
-
-				TArray<FRigElementWeight> ParentWeights = Hierarchy->GetParentWeightArray(InElement->GetKey());
-				if (ParentWeights.Num() > 0)
+				if (FKControlRig && 
+					ParentKey != URigHierarchy::GetWorldSpaceReferenceKey())
 				{
-					TArray<FRigElementKey> ParentKeys = Hierarchy->GetParents(InElement->GetKey());
-					check(ParentKeys.Num() == ParentWeights.Num());
-					for (int32 ParentIndex = 0; ParentIndex < ParentKeys.Num(); ParentIndex++)
+					// Find the parent key for FK Control Rigs
+					TArray<FRigElementWeight> ParentWeights = Hierarchy->GetParentWeightArray(InElement->GetKey());
+					if (ParentWeights.Num() > 0)
 					{
-						if (ParentWeights[ParentIndex].IsAlmostZero())
+						TArray<FRigElementKey> ParentKeys = Hierarchy->GetParents(InElement->GetKey());
+						check(ParentKeys.Num() == ParentWeights.Num());
+						for (int32 ParentIndex = 0; ParentIndex < ParentKeys.Num(); ParentIndex++)
 						{
-							continue;
+							if (ParentWeights[ParentIndex].IsAlmostZero())
+							{
+								continue;
+							}
+							ParentKey = ParentKeys[ParentIndex];
+							break;
 						}
-						ParentKey = ParentKeys[ParentIndex];
-						break;
+					}
+
+					if (const FRigControlElement* ControlElement = Cast<FRigControlElement>(InElement))
+					{
+						if (ControlElement->Settings.AnimationType == ERigControlAnimationType::AnimationControl &&
+							(ParentKey.Type == ERigElementType::Bone || ParentKey.Type == ERigElementType::Curve))
+						{
+							const FRigElementKey& ElementKey = InElement->GetKey();
+							const FName BoneName = FKControlRig->GetControlTargetName(ElementKey.Name, ParentKey.Type);
+							const FRigElementKey ParentBoneKey = Hierarchy->GetFirstParent(FRigElementKey(BoneName, ERigElementType::Bone));
+							if (ParentBoneKey.IsValid())
+							{
+								ParentKey = FRigElementKey(FKControlRig->GetControlName(ParentBoneKey.Name, ParentKey.Type), ElementKey.Type);
+							}
+						}
 					}
 				}
-
-				if (ParentKey.IsValid())
+				else
 				{
-					if(FKControlRig && ParentKey != URigHierarchy::GetWorldSpaceReferenceKey())
-					{
-						if(const FRigControlElement* ControlElement = Cast<FRigControlElement>(InElement))
+					// Find the parent key for Control Rigs
+					const TFunction<FRigElementKey(const FRigBaseElement*)> GetParentInTreeRecursive =
+						[&](const FRigBaseElement* Element) -> FRigElementKey
 						{
-							if(ControlElement->Settings.AnimationType == ERigControlAnimationType::AnimationControl)
+							if (FRigBaseElementParentArray Parents = Hierarchy->GetActiveParents(Element); Parents.Num() > 0)
 							{
-								const FRigElementKey& ElementKey = InElement->GetKey();
-								const FName BoneName = FKControlRig->GetControlTargetName(ElementKey.Name, ParentKey.Type);
-								const FRigElementKey ParentBoneKey = Hierarchy->GetFirstParent(FRigElementKey(BoneName, ERigElementType::Bone));
-								if(ParentBoneKey.IsValid())
+								const FRigBaseElement* ParentElement = Parents[0];
+								const bool bIsVisibleInOutliner = Algo::AnyOf(ElementMap,
+									[ParentElement, InControlRig](const TTuple<FMultiRigData, TSharedPtr<FMultiRigTreeElement>>& DataToElementPair)
+									{
+										return
+											DataToElementPair.Key.WeakControlRig == InControlRig &&
+											DataToElementPair.Key.GetElementKey() == ParentElement->GetKey();
+									});
+
+								if (ParentElement &&
+									bIsVisibleInOutliner)
 								{
-									ParentKey = FRigElementKey(FKControlRig->GetControlName(ParentBoneKey.Name, ParentKey.Type), ElementKey.Type);
+									return ParentElement->GetKey();
+								}
+								else
+								{
+									return GetParentInTreeRecursive(ParentElement);
 								}
 							}
-						}
-					}
 
+							return FRigElementKey();
+						};
+
+					ParentKey = GetParentInTreeRecursive(InElement);
+				}
+
+				// Add or reparent the element
+				if (ParentKey.IsValid())
+				{
 					if (const FRigBaseElement* ParentElement = Hierarchy->Find(ParentKey))
 					{
-						if(ParentElement != nullptr)
+						AddElement(InControlRig,ParentElement);
+
+						FMultiRigData NewParentData(InControlRig, ParentKey);
+						if (ElementMap.Contains(NewParentData))
 						{
-							AddElement(InControlRig,ParentElement);
-
-							FMultiRigData NewParentData(InControlRig, ParentKey);
-
-							if (ElementMap.Contains(NewParentData))
-							{
-								ReparentElement(Data, NewParentData);
-							}
+							ReparentElement(Data, NewParentData);
 						}
 					}
 				}
@@ -1066,7 +1100,7 @@ bool SMultiRigHierarchyTreeView::ReparentElement(const FMultiRigData& InData, co
 		return false;
 	}
 
-	const FRigTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
+	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 
 	TSharedPtr<FMultiRigTreeElement>* FoundItem = ElementMap.Find(InData);
 	if (FoundItem == nullptr)
@@ -1233,7 +1267,7 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 	
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 
-	const FRigTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
+	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 
 	TMap<UControlRig*, TArray<FRigElementKey>> SelectedControls;
 	TArray<FRigModuleInstance*> SelectedModules;
@@ -1382,11 +1416,14 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 				// add children
 				if (const URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
 				{
+					constexpr bool bTowardsChildren = true;
+					constexpr bool bIngoreInactiveRelations = true;
+
 					Hierarchy->Traverse([&](FRigBaseElement* Element, bool& bContinue)
 					{
 						AddElement(ControlRig, Element);
 						bContinue = true;
-					});
+					}, bTowardsChildren, bIngoreInactiveRelations);
 				}
 
 				// remove empty modules
@@ -1583,7 +1620,7 @@ void SMultiRigHierarchyTreeView::SetExpansionRecursive(TSharedPtr<FMultiRigTreeE
 TSharedRef<ITableRow> SMultiRigHierarchyTreeView::MakeTableRowWidget(TSharedPtr<FMultiRigTreeElement> InItem,
 	const TSharedRef<STableViewBase>& OwnerTable, bool bPinned)
 {
-	const FRigTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
+	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 	return InItem->MakeTreeRowWidget(OwnerTable, InItem.ToSharedRef(), SharedThis(this), Settings, bPinned);
 }
 
@@ -1723,7 +1760,7 @@ void SSearchableMultiRigHierarchyTreeView::Construct(const FArguments& InArgs)
 		];
 }
 
-const FRigTreeDisplaySettings& SSearchableMultiRigHierarchyTreeView::GetDisplaySettings()
+const FRigHierarchyTreeDisplaySettings& SSearchableMultiRigHierarchyTreeView::GetDisplaySettings()
 {
 	if (SuperGetRigTreeDisplaySettings.IsBound())
 	{
@@ -2239,7 +2276,7 @@ void SControlRigOutliner::HandleSelectionChanged(TSharedPtr<FMultiRigTreeElement
 		if (!Data.IsControlElement())
 		{
 			TArray<FRigElementKey>& Keys = SelectedRigAndKeys.FindOrAdd(Data.WeakControlRig.Get());
-			const FRigTreeDisplaySettings& Settings = HierarchyTreeView->GetDisplaySettings();
+			const FRigHierarchyTreeDisplaySettings& Settings = HierarchyTreeView->GetDisplaySettings();
 			if (Settings.FilterText.IsEmpty() || !Settings.bFlattenHierarchyOnFilter)
 			{
 				TSharedPtr<FMultiRigTreeElement> Element = HierarchyTreeView->GetTreeView()->FindElement(Data);

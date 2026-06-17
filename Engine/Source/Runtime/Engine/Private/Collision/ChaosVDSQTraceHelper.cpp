@@ -4,6 +4,7 @@
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 
+#include "ChaosVDRuntimeModule.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/World.h"
 

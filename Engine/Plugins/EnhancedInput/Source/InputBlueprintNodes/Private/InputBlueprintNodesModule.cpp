@@ -93,7 +93,7 @@ class FInputBlueprintNodesModule : public IModuleInterface, public FTickableEdit
 			
 			for (TObjectIterator<UK2Node_EnhancedInputAction> NodeIt; NodeIt; ++NodeIt)
 			{
-				if (NodeIt->GetGraph() && !FBlueprintNodeTemplateCache::IsTemplateOuter(NodeIt->GetGraph()))
+				if (NodeIt->HasValidBlueprint() && NodeIt->GetGraph() && !FBlueprintNodeTemplateCache::IsTemplateOuter(NodeIt->GetGraph()))
 				{
 					if (UInputAction::ActionsWithModifiedValueTypes.Contains(NodeIt->InputAction))
 					{
@@ -109,7 +109,7 @@ class FInputBlueprintNodesModule : public IModuleInterface, public FTickableEdit
 			}
 			for (TObjectIterator<UK2Node_GetInputActionValue> NodeIt; NodeIt; ++NodeIt)
 			{
-				if (NodeIt->GetGraph() && !FBlueprintNodeTemplateCache::IsTemplateOuter(NodeIt->GetGraph()))
+				if (NodeIt->HasValidBlueprint() && NodeIt->GetGraph() && !FBlueprintNodeTemplateCache::IsTemplateOuter(NodeIt->GetGraph()))
 				{
 					if (UInputAction::ActionsWithModifiedValueTypes.Contains(NodeIt->InputAction))
 					{

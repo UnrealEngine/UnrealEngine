@@ -41,6 +41,7 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingTestbed, FRayTracingTestbedBa
 
 #if RHI_RAYTRACING
 
+#include "RayTracingGeometryInstance.h"
 #include "RayTracing/RayTracingBasicShaders.h"
 #include "RayTracingInstanceBufferUtil.h"
 #include "RayTracingDefinitions.h"
@@ -181,7 +182,7 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 	FRayTracingSceneRHIRef RayTracingSceneRHI;
 	{
 		FRayTracingSceneInitializer Initializer;
-		Initializer.DebugName = FName(TEXT("FRayTracingScene"));
+		Initializer.DebugName = FName("FRayTracingScene");
 		Initializer.MaxNumInstances = RayTracingInstanceBufferBuilder.GetMaxNumInstances();
 		Initializer.BuildFlags = ERayTracingAccelerationStructureFlags::FastTrace;
 
@@ -223,6 +224,7 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 		InstanceBuffer.UAV,
 		GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer ? HitGroupContributionsBuffer.UAV : nullptr,
 		SceneInitializer.MaxNumInstances,
+		nullptr,
 		/*bCompactOutput*/ false,
 		nullptr,
 		0,
@@ -269,7 +271,7 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 
 	if (bValidateResults)
 	{
-		RHICmdList.BlockUntilGPUIdle();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 		// Read back and validate occlusion trace results
 
@@ -328,7 +330,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform) && !IsMetalPlatform(Parameters.Platform);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)

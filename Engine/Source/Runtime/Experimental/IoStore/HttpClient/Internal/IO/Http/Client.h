@@ -53,9 +53,18 @@ enum class EStatusCodeClass
 };
 
 ////////////////////////////////////////////////////////////////////////////////
+enum class EContentStatus
+{
+	NoContent,		// response has no content; head, 100-class, 204, 304, etc.
+	KnownSize,		// "content-length" present
+	UnknownSize,	// no "content-length" field, streamed transfer (e.g. h1's chunked)
+};
+
+////////////////////////////////////////////////////////////////////////////////
 using	FCertRootsRef	= UPTRINT;
 using	FTicket			= uint64;
 struct	FActivityNode;
+class	FRecvStats;
 
 ////////////////////////////////////////////////////////////////////////////////
 class FCertRoots
@@ -108,6 +117,7 @@ public:
 							FConnectionPool(FConnectionPool&& Rhs)	{ *this = MoveTemp(Rhs); }
 	FConnectionPool&		operator = (FConnectionPool&& Rhs)		{ Swap(Ptr, Rhs.Ptr); return *this; }
 	UE_API bool				Resolve();
+	UE_API uint32			GetIps(uint32* Out, uint32 Count) const;
 	UE_API void				Describe(FAnsiStringBuilderBase&) const;
 
 	static UE_API bool		IsValidHostUrl(FAnsiStringView Url);
@@ -127,10 +137,13 @@ class FRequest
 public:
 	UE_API 				~FRequest();
 	UE_API 				FRequest(FRequest&& Rhs);
+						FRequest(const FRequest&) = delete;
+	UE_API FRequest&	operator = (FRequest&& Rhs);
+	FRequest&			operator = (const FRequest&) = delete;
 	bool				IsValid() const { return Ptr != nullptr; }
-	UE_API FRequest&&	Accept(EMimeType MimeType);
-	UE_API FRequest&&	Accept(FAnsiStringView MimeType);
-	UE_API FRequest&&	Header(FAnsiStringView Key, FAnsiStringView Value);
+	UE_API void			Accept(EMimeType MimeType);
+	UE_API void			Accept(FAnsiStringView MimeType);
+	UE_API void			Header(FAnsiStringView Key, FAnsiStringView Value);
 	UE_API void			Content(const void* Data, SIZE_T Size, EMimeType MimeType);
 	UE_API void			Content(const void* Data, SIZE_T Size, FAnsiStringView MimeType);
 
@@ -138,11 +151,6 @@ private:
 	friend				class FEventLoop;
 						FRequest() = default;
 	FActivityNode*		Ptr = nullptr;
-
-private:
-						FRequest(const FRequest&) = delete;
-	FRequest&			operator = (const FRequest&) = delete;
-	FRequest&			operator = (FRequest&&) = delete;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -154,6 +162,7 @@ public:
 	UE_API EStatusCodeClass	GetStatus() const;
 	UE_API uint32			GetStatusCode() const;
 	UE_API FAnsiStringView 	GetStatusMessage() const;
+	UE_API EContentStatus	GetContentStatus() const;
 	UE_API int64			GetContentLength() const;
 	UE_API EMimeType		GetContentType() const;
 	UE_API void				GetContentType(FAnsiStringView& Out) const;
@@ -206,6 +215,7 @@ public:
 	UE_API UPTRINT				GetParam() const;
 	UE_API FTicket				GetTicket() const;
 	UE_API uint32				GetIndex() const;
+	UE_API bool					IsComplete() const;
 	UE_API FResponse&			GetResponse() const;		// if GetId() == EId::Response
 	UE_API const FIoBuffer&		GetContent() const;			// if GetId() == EId::Content
 	UE_API uint32				GetContentLength() const;	//  |
@@ -221,6 +231,26 @@ private:
 };
 
 using FTicketSink = TFunction<void (const FTicketStatus&)>;
+
+////////////////////////////////////////////////////////////////////////////////
+class FLoopPerf
+{
+public:
+	enum { RecvBucketCount = 8 };
+
+	UE_API	uint32	GetTotalRecvKiB() const;
+	UE_API	uint32	GetRecvKiBpsCount() const;
+	UE_API	uint32	GetRecvKiBps(uint32 Index) const;
+	UE_API	void	GetRecvKiBps(uint32 (&Out)[RecvBucketCount]) const;
+	UE_API	uint32	GetRecvKiBps() const;
+	UE_API	uint32	GetTimeToFirstByteMs() const;
+
+private:
+	friend			class FRecvStats;
+	uint64			TtfbSamples;
+	uint32			RecvKiB;
+	uint16			RecvKiBps[RecvBucketCount];
+};
 
 ////////////////////////////////////////////////////////////////////////////////
 class FEventLoop
@@ -245,6 +275,7 @@ public:
 
 	UE_API 							FEventLoop();
 	UE_API 							~FEventLoop();
+	UE_API void						SamplePerf(FLoopPerf& Perf) const;
 	UE_API uint32					Tick(int32 PollTimeoutMs=0);
 	UE_API void						Throttle(uint32 KiBPerSec);
 	UE_API void						SetFailTimeout(int32 TimeoutMs);

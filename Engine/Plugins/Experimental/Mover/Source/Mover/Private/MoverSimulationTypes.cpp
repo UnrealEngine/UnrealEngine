@@ -1,43 +1,37 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MoverSimulationTypes.h"
-#include "Physics/Experimental/PhysScene_Chaos.h"
-#include "PBDRigidsSolver.h"
+#include "MoverGameplayTagLog.h"
 #include "GameFramework/GameStateBase.h"
-#include "Physics/NetworkPhysicsComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoverSimulationTypes)
+
+namespace DefaultModeNames
+{
+	const FName Walking = TEXT("Walking");
+	const FName Falling = TEXT("Falling");
+	const FName Flying  = TEXT("Flying");
+	const FName Swimming  = TEXT("Swimming");
+}
+
+namespace CommonBlackboard
+{
+	const FName LastFloorResult = TEXT("LastFloor");
+	const FName LastWaterResult = TEXT("LastWater");
+
+	const FName LastFoundDynamicMovementBase = TEXT("LastFoundDynamicMovementBase");
+	const FName AccumulatedBasedTransformDelta = TEXT("AccumulatedBasedTransformDelta");
+	const FName LastBasedMovementAppliedEventTime = TEXT("LastBasedMovementAppliedEventTime");
+
+	const FName TimeSinceSupported = TEXT("TimeSinceSupported");
+
+	const FName LastModeChangeRecord = TEXT("LastModeChangeRecord");
+}
 
 UScriptStruct* FMoverSimulationEventData::GetScriptStruct() const
 {
 	checkf(false, TEXT("%hs is being called erroneously. This must be overridden in derived types!"), __FUNCTION__);
 	return FMoverSimulationEventData::StaticStruct();
-}
-
-FScheduledInstantMovementEffect FScheduledInstantMovementEffect::ScheduleEffect(UWorld* World, const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect, float SchedulingDelaySeconds)
-{
-	FPhysScene* Scene = World ? World->GetPhysicsScene() : nullptr;
-	Chaos::FPhysicsSolver* Solver = Scene ? Scene->GetSolver() : nullptr;
-	bool bIsFixedDt = Solver ? Solver->IsUsingFixedDt() : false;
-	if (bIsFixedDt)
-	{
-		int32 ServerFrame = TimeStep.ServerFrame;
-		if (SchedulingDelaySeconds != 0.0f)
-		{
-			const double DeltaTime = Solver->GetAsyncDeltaTime();
-			const int32 DelayFrames = (DeltaTime > UE_SMALL_NUMBER) ? FMath::CeilToInt32(SchedulingDelaySeconds / DeltaTime) : 0;
-			ServerFrame += DelayFrames;
-		}
-		return FScheduledInstantMovementEffect(/* ExecutionServerFrame = */ ServerFrame, /* ExecutionServerTime = */ 0.0, /* bIsFixedDt = */ true, InstantMovementEffect);
-	}
-	else
-	{
-		AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
-		double ServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : 0.0;
-		ServerTime += SchedulingDelaySeconds;
-		
-		return FScheduledInstantMovementEffect(/* ExecutionServerFrame = */ INDEX_NONE, /* ExecutionServerTime = */ ServerTime, /* bIsFixedDt = */ false, InstantMovementEffect);
-	}
 }
 
 namespace UE::Mover
@@ -48,6 +42,8 @@ namespace UE::Mover
 		LastUsedInputCmd.Reset();
 		AdditionalOutputData.Empty();
 		Events.Empty();
+		InternalGameplayTags.Reset();
+		bIsValid = false;
 	}
 
 	void FSimulationOutputData::Interpolate(const FSimulationOutputData& From, const FSimulationOutputData& To, float Alpha, double SimTimeMs)
@@ -55,6 +51,8 @@ namespace UE::Mover
 		SyncState.Interpolate(&From.SyncState, &To.SyncState, Alpha);
 		LastUsedInputCmd.Interpolate(&From.LastUsedInputCmd, &To.LastUsedInputCmd, Alpha);
 		AdditionalOutputData.Interpolate(From.AdditionalOutputData, To.AdditionalOutputData, Alpha);
+		InternalGameplayTags = From.InternalGameplayTags;
+		Events.Empty();
 	}
 
 	void FSimulationOutputRecord::FData::Reset()
@@ -68,29 +66,13 @@ namespace UE::Mover
 		CurrentIndex = (CurrentIndex + 1) % 2;
 		Data[CurrentIndex] = { InTimeStep, InData };
 
-		// When we're resimulating we can be adding data that is at an earlier time to
-		// the currently stored data, so fix up if necessary
-		if (InTimeStep.bIsResimulating)
-		{
-			// Remove previous result if it is ahead in time of this latest result
-			const uint8 PrevIndex = (CurrentIndex + 1) % 2;
-			if (Data[PrevIndex].TimeStep.BaseSimTimeMs > InTimeStep.BaseSimTimeMs)
-			{
-				Data[PrevIndex] = Data[CurrentIndex];
-			}
-
-			// If resimulating find any events stored after the time step and remove
-			Events.RemoveAllSwap([&InTimeStep](const TSharedPtr<FMoverSimulationEventData> Event) {
-				return !Event.IsValid() || (Event->EventTimeMs >= InTimeStep.BaseSimTimeMs);
-				});
-		}
-
 		// Transfer events to local Events array
 		for (TSharedPtr<FMoverSimulationEventData>& Event : Data[CurrentIndex].SimOutputData.Events)
 		{
 			Events.Add(Event);
 		}
 		Data[CurrentIndex].SimOutputData.Events.Empty();
+		NextInterpolatedGeneration++;
 	}
 
 	const FSimulationOutputData& FSimulationOutputRecord::GetLatest() const
@@ -98,11 +80,37 @@ namespace UE::Mover
 		return Data[CurrentIndex].SimOutputData;
 	}
 
+	void FSimulationOutputRecord::LogTagInterpolate(uint8 PrevIndex, double AtBaseTimeMs, bool bIsInterpolated) const
+	{
+		if (!MoverCVars::bEnableGameplayTagLog)
+		{
+			return;
+		}
+
+		MOVER_TAG_LOG(LogMover, "[GT:Interpolate] Actor=%s Role=%s Frame=%d..%d TimeMs=%.3f IsInterpolated=%d PrevIsResim=%d CurrIsResim=%d | PendingEvents=%d",
+			*DebugOwnerName, *DebugOwnerRole, Data[PrevIndex].TimeStep.ServerFrame, Data[CurrentIndex].TimeStep.ServerFrame, AtBaseTimeMs, (int32)bIsInterpolated, (int32)Data[PrevIndex].TimeStep.bIsResimulating, (int32)Data[CurrentIndex].TimeStep.bIsResimulating, Events.Num());
+
+		for (const TSharedPtr<FMoverSimulationEventData>& PendingEvt : Events)
+		{
+			if (!PendingEvt.IsValid())
+			{
+				continue;
+			}
+			if (const FMoverGameplayTagChangeEventData* TagEvt = PendingEvt->CastTo<FMoverGameplayTagChangeEventData>())
+			{
+				MOVER_TAG_LOG(LogMover, "[GT:Interpolate:PendingEvent] Actor=%s Role=%s Frame=%d TimeMs=%.3f IsResim=%d IsRollback=%d Tag=%s Change=%s",
+					*DebugOwnerName, *DebugOwnerRole, PendingEvt->Context.ServerFrame, PendingEvt->Context.EventTimeMs, (int32)PendingEvt->Context.bIsDuringResimulation, (int32)PendingEvt->Context.bIsCausedByRollback, *TagEvt->Tag.ToString(), TagEvt->bWasAdded ? TEXT("Added") : TEXT("Removed"));
+			}
+		}
+	}
+
 	void FSimulationOutputRecord::CreateInterpolatedResult(double AtBaseTimeMs, FMoverTimeStep& OutTimeStep, FSimulationOutputData& OutData)
 	{
 		const uint8 PrevIndex = (CurrentIndex + 1) % 2;
 		const double PrevTimeMs = Data[PrevIndex].TimeStep.BaseSimTimeMs;
 		const double CurrTimeMs = Data[CurrentIndex].TimeStep.BaseSimTimeMs;
+
+		bool bIsInterpolated = false;
 
 		if (FMath::IsNearlyEqual(PrevTimeMs, CurrTimeMs) || (AtBaseTimeMs >= CurrTimeMs))
 		{
@@ -119,21 +127,82 @@ namespace UE::Mover
 			const float Alpha = FMath::Clamp((AtBaseTimeMs - PrevTimeMs) / (CurrTimeMs - PrevTimeMs), 0.0f, 1.0f);
 			OutData.Interpolate(Data[PrevIndex].SimOutputData, Data[CurrentIndex].SimOutputData, Alpha, AtBaseTimeMs);
 			OutTimeStep = Data[PrevIndex].TimeStep;
+			bIsInterpolated = true;
 		}
 
 		OutTimeStep.BaseSimTimeMs = AtBaseTimeMs;
 
+		// Mover Gameplay Tag Logging
+		LogTagInterpolate(PrevIndex, AtBaseTimeMs, bIsInterpolated);
+
+		// If we are re-entering the same interpolation window (same NextInterpolatedGeneration -- meaning
+		// Add() has not been called since the last visit), start from the accumulated
+		// post-event tag state rather than the original From snapshot. This prevents
+		// SetSimulationOutput from seeing a stale InternalGameplayTags (the From state)
+		// after events have already been consumed, which would trigger spurious drift
+		// detection for tags that were correctly dispatched in a prior call.
+		// Otherwise (first visit, or bIsInterpolated is false), OutData.InternalGameplayTags
+		// already holds Data[PrevIndex].SimOutputData.InternalGameplayTags (the From snapshot),
+		// set by FSimulationOutputData::Interpolate, and events are applied on top of it below.
+		if (bIsInterpolated && LastInterpolatedGeneration == NextInterpolatedGeneration)
+		{
+			OutData.InternalGameplayTags = LastInterpolatedTags;
+		}
+
 		for (TSharedPtr<FMoverSimulationEventData>& Event : Events)
 		{
-			if (Event->EventTimeMs <= AtBaseTimeMs)
+			if (!Event.IsValid())
 			{
+				continue;
+			}
+
+			if (Event->Context.EventTimeMs <= AtBaseTimeMs)
+			{
+				if (bIsInterpolated && Event->Context.EventTimeMs > PrevTimeMs)
+				{
+					if (const FMoverGameplayTagChangeEventData* TagStateChangeEvent = Event->CastTo<FMoverGameplayTagChangeEventData>())
+					{
+						if (TagStateChangeEvent->bWasAdded)
+						{
+							UE_CLOGF(OutData.InternalGameplayTags.HasTagExact(TagStateChangeEvent->Tag), LogMover, Verbose,
+								"Interpolated gameplay tag add for '%ls' but tag is already present in the From snapshot - possible drift between recorded tag snapshot and event log",
+								*TagStateChangeEvent->Tag.ToString());
+
+							OutData.InternalGameplayTags.AddTag(TagStateChangeEvent->Tag);
+						}
+						else
+						{
+							UE_CLOGF(!OutData.InternalGameplayTags.HasTagExact(TagStateChangeEvent->Tag), LogMover, Verbose,
+								"Interpolated gameplay tag remove for '%ls' but tag is not present in the From snapshot - possible drift between recorded tag snapshot and event log",
+								*TagStateChangeEvent->Tag.ToString());
+
+							OutData.InternalGameplayTags.RemoveTag(TagStateChangeEvent->Tag);
+						}
+					}
+				}
+
+				if (const FMoverGameplayTagChangeEventData* TagDispatch = Event->CastTo<FMoverGameplayTagChangeEventData>())
+				{
+					MOVER_TAG_LOG(LogMover, "[GT:Interpolate:TagEventOutput] Actor=%s Role=%s Frame=%d TimeMs=%.3f Tag=%s Change=%s InternalTags=[%s]",
+						*DebugOwnerName, *DebugOwnerRole, Event->Context.ServerFrame, Event->Context.EventTimeMs, *TagDispatch->Tag.ToString(), TagDispatch->bWasAdded ? TEXT("Added") : TEXT("Removed"), *OutData.InternalGameplayTags.ToStringSimple());
+				}
+
 				OutData.Events.Add(MoveTemp(Event));
 			}
 		}
 
-		Events.RemoveAllSwap([](const TSharedPtr<FMoverSimulationEventData> Event) {
+		Events.RemoveAll([](const TSharedPtr<FMoverSimulationEventData> Event) {
 			return !Event.IsValid();
 			});
+
+		if (bIsInterpolated)
+		{
+			MOVER_TAG_LOG(LogMover, "[GT:Interpolate:TagState] Actor=%s Role=%s Frame=%d..%d TimeMs=%.3f PrevTags=[%s] InternalTags=[%s]",
+				*DebugOwnerName, *DebugOwnerRole, Data[PrevIndex].TimeStep.ServerFrame, Data[CurrentIndex].TimeStep.ServerFrame, AtBaseTimeMs, *LastInterpolatedTags.ToStringSimple(), *OutData.InternalGameplayTags.ToStringSimple());
+
+			LastInterpolatedGeneration = NextInterpolatedGeneration;
+			LastInterpolatedTags = OutData.InternalGameplayTags;
+		}
 	}
 
 	void FSimulationOutputRecord::Clear()
@@ -142,6 +211,16 @@ namespace UE::Mover
 		Data[0].Reset();
 		Data[1].Reset();
 		Events.Empty();
+		LastInterpolatedGeneration = INDEX_NONE;
+		LastInterpolatedTags.Reset();
+	}
+
+	void FSimulationOutputRecord::PruneEventsFromFrame(int32 FromServerFrame)
+	{
+		Events.RemoveAll([FromServerFrame](const TSharedPtr<FMoverSimulationEventData>& Event)
+		{
+			return Event.IsValid() && Event->Context.ServerFrame >= FromServerFrame;
+		});
 	}
 
 } // namespace UE::Mover

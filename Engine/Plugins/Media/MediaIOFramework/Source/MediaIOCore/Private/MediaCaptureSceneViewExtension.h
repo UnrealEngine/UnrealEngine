@@ -13,6 +13,7 @@
 #include "RHIResources.h"
 #include "SceneView.h"
 #include "ScreenPass.h"
+#include "RenderUtils.h"
 
 
 class FRDGTexture;
@@ -64,7 +65,7 @@ public:
 				if (!bPostProcessingEnabled)
 				{
 					LastErrorMessage = TEXT("Media Capture will not work since it is scheduled in a post processing phase and post processing is not enabled.");
-					UE_LOG(LogMediaIOCore, Warning, TEXT("%s"), *LastErrorMessage);
+					UE_LOGF(LogMediaIOCore, Warning, "%ls", *LastErrorMessage);
 					bValidPhase = false;
 				}
 			}
@@ -123,7 +124,7 @@ public:
 				if(!bCaptureSucceeded)
 				{
 					LastErrorMessage = TEXT("Failed to capture resource.");
-					UE_LOG(LogMediaIOCore, VeryVerbose, TEXT("%s"), *LastErrorMessage);
+					UE_LOGF(LogMediaIOCore, VeryVerbose, "%ls", *LastErrorMessage);
 				}
 			}
 		}

@@ -27,21 +27,27 @@ struct FRigVMFunction_DebugLineNoSpace : public FRigVMFunction_DebugBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The global start position of the line
 	UPROPERTY(meta = (Input))
 	FVector A;
 
+	// The global end position of the line
 	UPROPERTY(meta = (Input))
 	FVector B;
 
+	// The color to use for the drawing
 	UPROPERTY(meta = (Input))
 	FLinearColor Color;
 
+	// The line thickness to use for the drawing
 	UPROPERTY(meta = (Input))
 	float Thickness;
 
+	// The world offset to pre-multiply the positions with
 	UPROPERTY(meta = (Input))
 	FTransform WorldOffset;
 
+	// If set to False the debug drawing will be skipped
 	UPROPERTY(meta = (Input))
 	bool bEnabled;
 };

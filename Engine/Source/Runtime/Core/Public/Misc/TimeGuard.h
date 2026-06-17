@@ -133,9 +133,6 @@ protected:
 	double			StartTime;
 };
 
-UE_DEPRECATED(4.21, "FLightweightTimeGuard has been renamed to FTimeGuard.")
-typedef FTimeGuard FLightweightTimeGuard;
-
 #define SCOPE_TIME_GUARD(name) \
 	FTimeGuard ANONYMOUS_VARIABLE(TimeGuard)(name);
 
@@ -177,17 +174,17 @@ typedef FTimeGuard FLightweightTimeGuard;
 #if DO_LIGHTWEIGHT_TIMEGUARD
 
   #define LIGHTWEIGHT_TIME_GUARD_BEGIN( Name, ThresholdMS ) \
-	float PREPROCESSOR_JOIN(__TimeGuard_ThresholdMS_, Name) = ThresholdMS; \
-	uint64 PREPROCESSOR_JOIN(__TimeGuard_StartCycles_, Name) = ( ThresholdMS > 0.0f ) ? FPlatformTime::Cycles64() : 0;
+	float UE_JOIN(__TimeGuard_ThresholdMS_, Name) = ThresholdMS; \
+	uint64 UE_JOIN(__TimeGuard_StartCycles_, Name) = ( ThresholdMS > 0.0f ) ? FPlatformTime::Cycles64() : 0;
 
   #define LIGHTWEIGHT_TIME_GUARD_END( Name, NameStringCode ) \
-	if ( PREPROCESSOR_JOIN(__TimeGuard_ThresholdMS_, Name) > 0.0f ) \
+	if ( UE_JOIN(__TimeGuard_ThresholdMS_, Name) > 0.0f ) \
 	{\
-		float PREPROCESSOR_JOIN(__TimeGuard_MSElapsed_,Name) = FPlatformTime::ToMilliseconds64( FPlatformTime::Cycles64() - PREPROCESSOR_JOIN(__TimeGuard_StartCycles_,Name) ); \
-		if ( PREPROCESSOR_JOIN(__TimeGuard_MSElapsed_,Name) > PREPROCESSOR_JOIN(__TimeGuard_ThresholdMS_, Name) ) \
+		float UE_JOIN(__TimeGuard_MSElapsed_,Name) = FPlatformTime::ToMilliseconds64( FPlatformTime::Cycles64() - UE_JOIN(__TimeGuard_StartCycles_,Name) ); \
+		if ( UE_JOIN(__TimeGuard_MSElapsed_,Name) > UE_JOIN(__TimeGuard_ThresholdMS_, Name) ) \
 		{ \
 			FString ReportName = NameStringCode; \
-			UE_LOG(LogCore, Warning, TEXT("LIGHTWEIGHT_TIME_GUARD: %s - %s took %.2fms!"), TEXT(#Name), *ReportName, PREPROCESSOR_JOIN(__TimeGuard_MSElapsed_,Name)); \
+			UE_LOGF(LogCore, Warning, "LIGHTWEIGHT_TIME_GUARD: %ls - %ls took %.2fms!", TEXT(#Name), *ReportName, UE_JOIN(__TimeGuard_MSElapsed_,Name)); \
 		} \
 	}
 #else

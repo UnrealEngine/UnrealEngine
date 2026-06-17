@@ -453,7 +453,7 @@ void UDataprepOperationsLibrary::ConsolidateObjects(const TArray< UObject* >& Se
 
 	if (nullptr == Outer || !Outer->IsA(UPackage::StaticClass()))
 	{
-		UE_LOG(LogDataprep, Warning, TEXT("Consolidate failed: the object %s is not an asset"), *ObjectToConsolidateTo->GetName());
+		UE_LOGF(LogDataprep, Warning, "Consolidate failed: the object %ls is not an asset", *ObjectToConsolidateTo->GetName());
 		return;
 	}
 

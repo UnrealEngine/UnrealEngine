@@ -113,7 +113,7 @@ void FDDoSDetection::InitConfig()
 
 	DetectionSeverity.Empty();
 
-	UE_LOG(LogNetCore, Log, TEXT("DDoS detection status: detection enabled: %d analytics enabled: %d"), bDDoSDetection, bDDoSAnalytics);
+	UE_LOGF(LogNetCore, Log, "DDoS detection status: detection enabled: %d analytics enabled: %d", bDDoSDetection, bDDoSAnalytics);
 
 	if (bDDoSDetection)
 	{
@@ -151,7 +151,7 @@ void FDDoSDetection::InitConfig()
 			}
 			else
 			{
-				UE_LOG(LogNetCore, Warning, TEXT("DDoS detection could not find ini section: %s"), *CurSection);
+				UE_LOGF(LogNetCore, Warning, "DDoS detection could not find ini section: %ls", *CurSection);
 			}
 		}
 
@@ -163,7 +163,7 @@ void FDDoSDetection::InitConfig()
 		}
 		else
 		{
-			UE_LOG(LogNetCore, Warning, TEXT("DDoS detection enabled, but no DetectionSeverity states specified! Disabling."));
+			UE_LOGF(LogNetCore, Warning, "DDoS detection enabled, but no DetectionSeverity states specified! Disabling.");
 
 			bDDoSDetection = false;
 		}
@@ -244,7 +244,7 @@ void FDDoSDetection::UpdateSeverity(bool bEscalate)
 		}
 
 
-		UE_LOG(LogNetCore, Warning, TEXT("Updated DDoS detection severity from '%s' to '%s'"),
+		UE_LOGF(LogNetCore, Warning, "Updated DDoS detection severity from '%ls' to '%ls'",
 				*OldState.SeverityCategory, *CurState.SeverityCategory);
 
 		if (bEscalate && ActiveState > WorstActiveState)
@@ -274,7 +274,7 @@ void FDDoSDetection::PreFrameReceive(float DeltaTime)
 			{
 				HitchFrameCount++;
 
-				UE_LOG(LogNetCore, Verbose, TEXT("Detected '%i' successive hitches outside NetDriver Tick. Last Hitch: %fms (Max: %ims)"),
+				UE_LOGF(LogNetCore, Verbose, "Detected '%i' successive hitches outside NetDriver Tick. Last Hitch: %fms (Max: %ims)",
 						HitchFrameCount, HitchTimeMS, HitchTimeQuotaMS);
 			}
 			else
@@ -295,9 +295,8 @@ void FDDoSDetection::PreFrameReceive(float DeltaTime)
 
 		if (((StartFrameRecvTimestamp - LastPerSecQuotaBegin) - 1.0) > 0.0)
 		{
-			UE_CLOG(DroppedPacketCounter > 0, LogNetCore, Warning,
-				TEXT("DDoS Detection dropped '%i' packets during last second (bHitFrameNonConnLimit: %i, bHitFrameNetConnLimit: %i, ")
-				TEXT("DetectionSeverity: %s)."),
+			UE_CLOGF(DroppedPacketCounter > 0, LogNetCore, Warning,
+				"DDoS Detection dropped '%i' packets during last second (bHitFrameNonConnLimit: %i, bHitFrameNetConnLimit: %i, " "DetectionSeverity: %ls).",
 				DroppedPacketCounter, (int32)bHitFrameNonConnLimit, (int32)bHitFrameNetConnLimit,
 				*DetectionSeverity[ActiveState].SeverityCategory);
 
@@ -324,7 +323,7 @@ void FDDoSDetection::PreFrameReceive(float DeltaTime)
 
 		if (LogHitCounter >= DDoSLogSpamLimit)
 		{
-			UE_LOG(LogNetCore, Warning, TEXT("Previous frame hit DDoS LogHitCounter limit - hit count: %i (Max: %i)"), LogHitCounter,
+			UE_LOGF(LogNetCore, Warning, "Previous frame hit DDoS LogHitCounter limit - hit count: %i (Max: %i)", LogHitCounter,
 					DDoSLogSpamLimit);
 		}
 

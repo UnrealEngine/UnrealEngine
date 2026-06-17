@@ -375,7 +375,7 @@ uint32 FMediaAudioResampler::Generate(float* Output, FMediaTimeStamp& OutTime, c
 			{
 				JumpFrame = FramesGenerated;
 			}
-			UE_LOG(LogMediaUtils, VeryVerbose, TEXT("[AUDIO DEQUEUE] PlayerTime: %s, SampleTime: %s, Contiguous: %d, Frames: %d"), *Time.ToString(), *InputTime.Time.ToString(), bIsContiguous, NextSample->GetFrames());
+			UE_LOGF(LogMediaUtils, VeryVerbose, "[AUDIO DEQUEUE] PlayerTime: %ls, SampleTime: %ls, Contiguous: %d, Frames: %d", *Time.ToString(), *InputTime.Time.ToString(), bIsContiguous, NextSample->GetFrames());
 		}
 
 		// skip input if too small

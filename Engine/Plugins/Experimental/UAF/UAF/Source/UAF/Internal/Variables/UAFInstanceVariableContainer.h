@@ -6,6 +6,7 @@
 #include "StructUtils/PropertyBag.h"
 #include "UAFInstanceVariableContainer.generated.h"
 
+class IRigVMRuntimeAssetInterface;
 struct FRigVMExternalVariableRuntimeData;
 struct FRigVMExternalVariableDef;
 struct FUAFInstanceVariableContainerProxy;
@@ -21,7 +22,7 @@ namespace UE::UAF
 	struct FVariableOverridesCollection;
 	struct FVariableOverrides;
 	struct FStructDataCache;
-	struct FAnimNextTrace;
+	struct FUAFTrace;
 }
 
 // A 'shared' variable container, either a user-defined FInstancedPropertyBag or a natively-defined struct wrapped in a FInstancedStruct
@@ -47,14 +48,17 @@ private:
 	friend FUAFInstanceVariableDataProxy;
 	template<typename, ESPMode>
 	friend class SharedPointerInternals::TIntrusiveReferenceController;
-	friend UE::UAF::FAnimNextTrace;
+	friend UE::UAF::FUAFTrace;
 	friend FUAFRigVMComponent;
 
 	// Construct from struct data, copying the defaults. Optional overrides provided.
 	explicit FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UScriptStruct* InStruct, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
 
 	// Construct from an asset, copying the variables. Optional overrides provided.
-	explicit FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UAnimNextRigVMAsset* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
+	explicit FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UUAFRigVMAsset* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
+
+	// Construct from a IRigVMRuntimeAssetInterface, copying the variables. Optional overrides provided.
+	explicit FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const IRigVMRuntimeAssetInterface* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
 
 	// Gets the value of the specified variable. If the type does not match exactly then a conversion will be attempted.
 	EPropertyBagResult GetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const;
@@ -77,6 +81,9 @@ private:
 	// Unchecked, non-type converting version of AccessVariable
 	void AccessVariableUnchecked(int32 InVariableIndex, const FProperty*& OutProperty, TArrayView<uint8>& OutResult);
 
+	// Get the name of the underlying object (asset, struct etc) that this instance variable container is initialized from
+	FName GetFName() const;
+
 #if WITH_EDITOR
 	// Used during compilation, migrate all variables to new bags according to new defaults.
 	void Migrate();
@@ -92,9 +99,10 @@ private:
 	const FUAFAssetInstance* HostInstance = nullptr;
 
 	// The asset or struct these variables came from, if any
-	using FAssetType = TObjectPtr<const UAnimNextRigVMAsset>;
+	using FAssetType = TObjectPtr<const UUAFRigVMAsset>;
 	using FStructType = TObjectPtr<const UScriptStruct>;
-	using FAssetOrStructType = TVariant<FAssetType, FStructType>;
+	using FRigVMAssetType = TScriptInterface<const IRigVMRuntimeAssetInterface>;
+	using FAssetOrStructType = TVariant<FAssetType, FStructType, FRigVMAssetType>;
 	FAssetOrStructType AssetOrStructData;
 
 	// Instance of the asset's variables or resolved overrides for the asset's variables

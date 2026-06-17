@@ -30,9 +30,10 @@ namespace CruncherSharp
 		public bool IsImportedFromCSV { get; set; }
 		public List<SymbolMemberInfo> Members { get; set; }
         public List<SymbolFunctionInfo> Functions { get; set; }
-        public List<SymbolInfo> DerivedClasses { get; set; }		       
+        public List<SymbolInfo> DerivedClasses { get; set; }
+		public List<SymbolInfo> UsedBy { get; set; }
 
-        public SymbolInfo(string name, string typeName, ulong size, List<uint> MemPools)
+		public SymbolInfo(string name, string typeName, ulong size, List<uint> MemPools)
         {
             Name = name;
             TypeName = typeName;
@@ -47,7 +48,8 @@ namespace CruncherSharp
 			PotentialSaving = null;
             Members = new List<SymbolMemberInfo>();
             Functions = null;
-            IsAbstract = false;
+			UsedBy = null;
+			IsAbstract = false;
 			IsImportedFromCSV = false;
 
 			if (Name.Contains("<") && Name.Contains(">"))
@@ -64,15 +66,48 @@ namespace CruncherSharp
         public void AddFunction(SymbolFunctionInfo function)
         {
 			if (Functions == null)
-			{
-				Functions = new List<SymbolFunctionInfo>();
-			}
-            Functions.Add(function);
+				return;
+
+			Functions.Add(function);
 			if (function.IsPure)
 			{
 				IsAbstract = true;
 			}
         }
+
+		public void SortFunctions()
+		{
+			if (Functions == null || Functions.Count == 0)
+				return;
+
+			Functions.Sort((a, b) =>
+			{
+				// Sort by category first
+				int categoryOrder = GetFunctionCategoryOrder(a.Category).CompareTo(GetFunctionCategoryOrder(b.Category));
+				if (categoryOrder != 0)
+					return categoryOrder;
+
+				// Within same category, sort alphabetically by name
+				return string.Compare(a.Name, b.Name, StringComparison.Ordinal);
+			});
+		}
+
+		private int GetFunctionCategoryOrder(SymbolFunctionInfo.FunctionCategory category)
+		{
+			switch (category)
+			{
+				case SymbolFunctionInfo.FunctionCategory.Constructor:
+					return 0;
+				case SymbolFunctionInfo.FunctionCategory.Destructor:
+					return 1;
+				case SymbolFunctionInfo.FunctionCategory.Function:
+					return 2;
+				case SymbolFunctionInfo.FunctionCategory.StaticFunction:
+					return 3;
+				default:
+					return 4;
+			}
+		}
 
 		public void SetMemPools(List<uint> MemPools)
 		{
@@ -155,6 +190,49 @@ namespace CruncherSharp
 		{
 			return HasVtable && !HasBaseClassWithVTable() && DerivedClasses == null;
 		}
+
+		public int NumDerivedClasses()
+		{
+			if (DerivedClasses == null)
+			{
+				return 0;
+			}
+			int DerivedClassesCound = DerivedClasses.Count;
+			foreach (var derivedClass in DerivedClasses)
+			{
+				DerivedClassesCound += derivedClass.NumDerivedClasses();
+			}
+			return DerivedClassesCound;
+
+		}
+
+		public int CountUnusedNonOverridingVirtuals()
+		{
+			int count = Functions != null ? Functions.Count(f => f.UnusedVirtual) : 0;
+			return count;
+		}
+
+		public int VTableWasted => 8 * CountUnusedNonOverridingVirtuals() * (1 + NumDerivedClasses());
+
+		public int CountVirtualFunctions()
+		{
+			return CountVirtualFunctions(new System.Collections.Generic.HashSet<SymbolInfo>());
+		}
+
+		private int CountVirtualFunctions(System.Collections.Generic.HashSet<SymbolInfo> visited)
+		{
+			if (!visited.Add(this)) return 0;
+			// Count all virtual slots introduced by this class (overrides reuse a parent slot, so only !IsOverride adds a new entry)
+			int count = Functions != null ? Functions.Count(f => f.Virtual && !f.IsOverride) : 0;
+			foreach (var member in Members)
+			{
+				if (member.Category == SymbolMemberInfo.MemberCategory.Base && member.TypeInfo != null)
+					count += member.TypeInfo.CountVirtualFunctions(visited);
+			}
+			return count;
+		}
+
+		public int VTableCost => 8 * CountVirtualFunctions() * (1 + NumDerivedClasses());
 
 		public bool HasBaseClassWithVTable()
 		{
@@ -572,11 +650,13 @@ namespace CruncherSharp
 
         public void CheckOverride()
         {
+			if (Functions == null) return;
             foreach (var function in Functions)
             {
-                if (function.Virtual && 
-					function.IsOverloaded == false && 
-					function.Category == SymbolFunctionInfo.FunctionCategory.Function && 
+				// Check if this function is overloaded by derived classes
+                if (function.Virtual &&
+					function.IsOverloaded == false &&
+					function.Category == SymbolFunctionInfo.FunctionCategory.Function &&
 					DerivedClasses != null)
                 {
                     foreach(var derivedClass in DerivedClasses)
@@ -593,7 +673,8 @@ namespace CruncherSharp
 
         public void CheckMasking()
         {
-            foreach (var function in Functions)
+			if (Functions == null) return;
+			foreach (var function in Functions)
             {
                 if (function.Virtual == false && function.Category == SymbolFunctionInfo.FunctionCategory.Function && DerivedClasses != null)
                 {
@@ -607,9 +688,12 @@ namespace CruncherSharp
 
         private void CheckMasking(SymbolFunctionInfo func)
         {
-            foreach (var function in Functions)
+			if (Functions == null) return;
+			foreach (var function in Functions)
             {
-                if (function.Virtual == false && function.Name == func.Name)
+                if (function.Virtual == false &&
+					string.Compare(function.Name, func.Name, StringComparison.Ordinal) == 0 &&
+					string.Compare(function.Parameters, func.Parameters, StringComparison.Ordinal) == 0)
                 {
                     function.IsMasking = true;
 
@@ -626,10 +710,15 @@ namespace CruncherSharp
 
         private bool IsOverloadingFunction(SymbolFunctionInfo func)
         {
-            foreach (var function in Functions)
+			if (Functions == null) return false;
+			foreach (var function in Functions)
             {
-                if (function.Name == func.Name)
-                    return true;
+                if (function.Virtual && 
+					function.IsOverride && 
+					function.IsConst == func.IsConst &&
+					string.Compare(function.Name, func.Name, StringComparison.Ordinal) == 0 &&
+					string.Compare(function.Parameters, func.Parameters, StringComparison.Ordinal) == 0)
+					return true;
             }
             if (DerivedClasses != null)
             {

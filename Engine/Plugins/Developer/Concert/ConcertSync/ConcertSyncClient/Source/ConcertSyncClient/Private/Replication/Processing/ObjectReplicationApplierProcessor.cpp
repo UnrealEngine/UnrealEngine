@@ -8,6 +8,7 @@
 #include "Replication/Formats/IObjectReplicationFormat.h"
 #include "Replication/IConcertClientReplicationBridge.h"
 #include "Replication/Processing/Actions/ReplicationActionDispatcher.h"
+#include "Replication/Processing/IReplicationDataItem.h"
 #include "Trace/ConcertProtocolTrace.h"
 
 namespace UE::ConcertSyncClient::Replication
@@ -34,7 +35,7 @@ namespace UE::ConcertSyncClient::Replication
 		UObject* Object = ReplicationBridge.FindObjectIfAvailable(Args.ObjectInfo.ObjectId.Object);
 		if (!Object)
 		{
-			UE_LOG(LogConcert, Error, TEXT("Replication: Object %s is unavailable. The data source should not have reported it."), *Args.ObjectInfo.ObjectId.Object.ToString());
+			UE_LOGF(LogConcert, Error, "Replication: Object %ls is unavailable. The data source should not have reported it.", *Args.ObjectInfo.ObjectId.Object.ToString());
 			return;
 		}
 
@@ -44,7 +45,7 @@ namespace UE::ConcertSyncClient::Replication
 		const bool bDebugActions = CVarDebugReplicationActions.GetValueOnGameThread();
 		
 		bool bAppliedData = false;
-		GetDataSource().ExtractReplicationDataForObject(Args.ObjectInfo.ObjectId,
+		Args.Item.ExtractReplicationDataForObject(
 			[this, &Args, Object, Actions, bDebugActions, &bAppliedData](const FConcertSessionSerializedPayload& Payload)
 			{
 				CONCERT_TRACE_REPLICATION_OBJECT_SCOPE(SerializeReceivedObject, Args.ObjectInfo.ObjectId.Object, Args.ObjectInfo.SequenceId);
@@ -55,7 +56,7 @@ namespace UE::ConcertSyncClient::Replication
 				Object->MarkPackageDirty();
 
 				ConcertSyncCore::FReplicationActionDispatcher ReplicationActionDispatcher(Actions, bDebugActions);
-				UE_CLOG(bDebugActions, LogConcert, Log, TEXT("===== %s actions ===="), *Object->GetPathName());
+				UE_CLOGF(bDebugActions, LogConcert, Log, "===== %ls actions ====", *Object->GetPathName());
 				const auto ProcessReplicatedProperty = [&ReplicationActionDispatcher](const FArchiveSerializedPropertyChain& Chain, FProperty& Property)
 				{
 					ReplicationActionDispatcher.OnReplicateProperty(Property);
@@ -68,7 +69,7 @@ namespace UE::ConcertSyncClient::Replication
 			});
 		
 		// This should not happen. If it does, we're wasting network bandwidth.
-		UE_CLOG(!bAppliedData, LogConcert, Warning, TEXT("Replication: Server sent data that could not be applied (likely it was empty) for object %s from stream %s"), *Args.ObjectInfo.ObjectId.Object.ToString(), *Args.ObjectInfo.ObjectId.StreamId.ToString());
+		UE_CLOGF(!bAppliedData, LogConcert, Warning, "Replication: Server sent data that could not be applied (likely it was empty) for object %ls from stream %ls", *Args.ObjectInfo.ObjectId.Object.ToString(), *Args.ObjectInfo.ObjectId.StreamId.ToString());
 		CONCERT_TRACE_REPLICATION_OBJECT_SINK(Processed, Args.ObjectInfo.ObjectId.Object, Args.ObjectInfo.SequenceId);
 	}
 }

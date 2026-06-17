@@ -20,7 +20,7 @@ class IMidiReceiver;
 class IMidiReader
 {
 public:
-	virtual ~IMidiReader() {}
+	virtual ~IMidiReader() = default;
 	/** Called by a receiver when it wants to format a tick into an MBT for error messaging */
 	virtual const TSharedPtr<FBarMap> GetBarMap() const = 0; 
 	virtual const FString& GetCurrentTrackName() const = 0;
@@ -62,7 +62,7 @@ public:
 		int32 TicksPerQuarterNote = Harmonix::Midi::Constants::GTicksPerQuarterNoteInt,
 		Harmonix::Midi::Constants::EMidiTextEventEncoding InTextEncoding = Harmonix::Midi::Constants::EMidiTextEventEncoding::UTF8);
 
-	virtual ~FStdMidiFileReader() {}
+	virtual ~FStdMidiFileReader() = default;
 
 	void ReadAllTracks();                // Read all tracks
 	bool ReadSomeEvents(int32 NumEvents);

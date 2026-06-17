@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
 #include "Stats/Stats.h"
 #include "UObject/GarbageCollection.h"
@@ -21,6 +22,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMNativeStructInline.h"
+#include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMVerseStruct.h"
 #endif
@@ -44,7 +46,6 @@ enum class EGCOptions : uint32
 	None = 0,
 	Parallel = 1 << 0,					// Use all task workers to collect references, must be started on main thread
 	AutogenerateSchemas = 1 << 1,		// Assemble schemas for new UClasses
-	WithPendingKill UE_DEPRECATED(5.4, "WithPendingKill should no longer be used. Use EliminateGarbage.")  = 1 << 2,			// Internal flag used by reachability analysis
 	EliminateGarbage  = 1 << 2,			// Internal flag used by reachability analysis
 	IncrementalReachability = 1 << 3	// Run Reachability Analysis incrementally
 };
@@ -53,8 +54,6 @@ ENUM_CLASS_FLAGS(EGCOptions);
 inline constexpr bool IsParallel(EGCOptions Options) { return !!(Options & EGCOptions::Parallel); }
 
 inline constexpr bool IsEliminatingGarbage(EGCOptions Options) { return !!(Options & EGCOptions::EliminateGarbage); }
-UE_DEPRECATED(5.4, "IsPendingKill should no longer be used. Use IsEliminatingGarbage.")
-inline constexpr bool IsPendingKill(EGCOptions Options) { return !!(Options & EGCOptions::EliminateGarbage); }
 
 /** Helper to give GC internals friend access to certain core classes */
 struct FGCInternals
@@ -67,7 +66,7 @@ struct FGCInternals
 class FGarbageCollectionTracer
 {
 public:
-	virtual ~FGarbageCollectionTracer() {}
+	virtual ~FGarbageCollectionTracer() = default;
 	virtual void PerformReachabilityAnalysisOnObjects(UE::GC::FWorkerContext* Context, EGCOptions Options) = 0;
 };
 
@@ -621,7 +620,7 @@ FORCEINLINE_DEBUGGABLE void CallARO(DispatcherType& Dispatcher, UObject* Instanc
 	Word.ObjectARO(Instance, Dispatcher.Collector);
 	if (!bCalledSuperARO)
 	{
-		UE_LOG(LogGarbage, Warning, TEXT("Class %s or a super class did not call Super::AddReferencedObjects"), *Instance->GetClass()->GetName());
+		UE_LOGF(LogGarbage, Warning, "Class %ls or a super class did not call Super::AddReferencedObjects", *Instance->GetClass()->GetName());
 	}
 #else
 	Word.ObjectARO(Instance, Dispatcher.Collector);
@@ -652,12 +651,12 @@ FORCEINLINE_DEBUGGABLE void CallSlowARO(DispatcherType& Dispatcher, uint32 SlowA
 
 FORCENOINLINE static void LogIllegalTypeFatal(EMemberType Type, uint32 Idx, UObject* Instance)
 {
-	UE_LOG(LogGarbage, Fatal, TEXT("Illegal GC object member type %d at %d, class:%s object:%s"), int(Type), Idx, Instance ? *GetNameSafe(Instance->GetClass()) : TEXT("Unknown"), *GetPathNameSafe(Instance));
+	UE_LOGF(LogGarbage, Fatal, "Illegal GC object member type %d at %d, class:%ls object:%ls", int(Type), Idx, Instance ? *GetNameSafe(Instance->GetClass()) : TEXT("Unknown"), *GetPathNameSafe(Instance));
 }
 
 FORCENOINLINE static void LogIllegalTypeFatal(EMemberType Type, uint32 Idx, uint8*)
 {
-	UE_LOG(LogGarbage, Fatal, TEXT("Illegal GC struct member type %d at %d"), int(Type), Idx);
+	UE_LOGF(LogGarbage, Fatal, "Illegal GC struct member type %d at %d", int(Type), Idx);
 }
 
 template<class DispatcherType>
@@ -682,12 +681,13 @@ FORCEINLINE EOrigin GetSchemaOrigin(FSchemaView Schema, UObject* Instance)
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 template<class DispatcherType, typename ObjectType>
-FORCEINLINE_DEBUGGABLE void VisitMembers(DispatcherType& Dispatcher, FSchemaView Schema, ObjectType* Instance)
+AUTORTFM_INFER FORCEINLINE_DEBUGGABLE void VisitMembers(DispatcherType& Dispatcher, FSchemaView Schema, ObjectType* Instance, int32 OffsetToPropertiesStart)
 {
 	check(!Schema.IsEmpty());
 
 	const EOrigin Origin = GetSchemaOrigin(Schema, Instance);
-	uint64* InstanceCursor = (uint64*)Instance;	// Advanced via Jump to reach far members
+	uint8* InstanceBegin = (uint8*)Instance + OffsetToPropertiesStart;
+	uint64* InstanceCursor = (uint64*)InstanceBegin;	// Advanced via Jump to reach far members
 	uint32 DebugIdx = 0;
 	for (const FMemberWord* WordIt = Schema.GetWords(); true; ++WordIt)
 	{
@@ -751,7 +751,7 @@ template<class DispatcherType>
 void VisitNestedStructMembers(DispatcherType& Dispatcher, FSchemaView Schema, uint8* Instance)
 {
 	static_assert(!DispatcherType::bBatching);
-	VisitMembers(Dispatcher, Schema, Instance);
+	VisitMembers(Dispatcher, Schema, Instance, 0);
 }
 
 } // namespace Private
@@ -772,7 +772,7 @@ struct HasHandleTokenStreamVerseCellReference <T, std::void_t<HandleTokenStreamV
 
 /** Forwards references directly to ProcessorType::HandleTokenStreamObjectReference(), unlike TBatchDispatcher */
 template<class ProcessorType>
-struct TDirectDispatcher
+struct AUTORTFM_INFER TDirectDispatcher
 {
 	static constexpr bool bBatching = false;
 	static constexpr bool bParallel = IsParallel(ProcessorType::Options);
@@ -883,12 +883,12 @@ struct TGetDispatcherType
 //////////////////////////////////////////////////////////////////////////
 
 enum class ELoot { Nothing, Block, ARO, Context };
-COREUOBJECT_API ELoot StealWork(FWorkerContext& Context, FReferenceCollector& Collector, FWorkBlock*& OutBlock, EGCOptions Options);
+AUTORTFM_DISABLE COREUOBJECT_API ELoot StealWork(FWorkerContext& Context, FReferenceCollector& Collector, FWorkBlock*& OutBlock, EGCOptions Options);
 
 COREUOBJECT_API void SuspendWork(FWorkerContext& Context);
 
 /** Allocates contexts and coordinator, kicks worker tasks that also call ProcessSync. Processor is type-erased to void* to avoid templated code. */
-COREUOBJECT_API void ProcessAsync(void (*ProcessSync)(void*, FWorkerContext&), void* Processor, FWorkerContext& InitialContext);
+AUTORTFM_DISABLE COREUOBJECT_API void ProcessAsync(void (*ProcessSync)(void*, FWorkerContext&), void* Processor, FWorkerContext& InitialContext);
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -1009,22 +1009,25 @@ private:
 				Class->AssembleReferenceTokenStream();
 			}
 
+			checkSlow(Class->HasAllClassFlags(CLASS_TokenStreamAssembled));
+
 			FSchemaView Schema = Class->ReferenceSchema.Get();
 			Dispatcher.Context.ReferencingObject = CurrentObject;
 
 			// Emit base references
 			Dispatcher.HandleImmutableReference(Class, EMemberlessId::Class, EOrigin::Other);
 			Dispatcher.HandleImmutableReference(Outer, EMemberlessId::Outer, EOrigin::Other);
-#if WITH_EDITOR
+
 			UObject* Package = CurrentObject->GetExternalPackageInternal();
 			Package = Package != CurrentObject ? Package : nullptr;
 			Dispatcher.HandleImmutableReference(Package, EMemberlessId::ExternalPackage, EOrigin::Other);
-#endif
+
 			if (!Schema.IsEmpty())
 			{
+				int32 OffsetToProperty = Class->GetPropertiesStartOffset();
 				typename DispatcherType::SchemaStackScopeType SchemaStack(Dispatcher.Context, Schema);
 				Processor.BeginTimingObject(CurrentObject);
-				Private::VisitMembers(Dispatcher, Schema, CurrentObject);
+				Private::VisitMembers(Dispatcher, Schema, CurrentObject, OffsetToProperty);
 				Processor.UpdateDetailedStats(CurrentObject);
 			}
 		}
@@ -1041,7 +1044,7 @@ private:
 			FSchemaView Schema = VerseStruct->ReferenceSchema.Get();
 			check(!Schema.IsEmpty()); // Native structs with empty schemas should not be in the list to begin with
 			typename DispatcherType::SchemaStackScopeType SchemaStack(Dispatcher.Context, Schema);
-			Private::VisitMembers(Dispatcher, Schema, (uint8*)NativeStruct->GetStruct());
+			Private::VisitMembers(Dispatcher, Schema, (uint8*)NativeStruct->GetStruct(), 0);
 		}
 	}
 #endif
@@ -1078,7 +1081,7 @@ private:
 
 /** Default reference collector for CollectReferences() */
 template <typename ProcessorType>
-class TDefaultCollector : public FReferenceCollector
+class AUTORTFM_INFER TDefaultCollector : public FReferenceCollector
 {
 protected:
 	ProcessorType& Processor;
@@ -1164,7 +1167,7 @@ public:
 
 
 template<class CollectorType, class ProcessorType>
-FORCEINLINE static void CollectReferences(ProcessorType& Processor, UE::GC::FWorkerContext& Context)
+AUTORTFM_INFER FORCEINLINE static void CollectReferences(ProcessorType& Processor, UE::GC::FWorkerContext& Context)
 {
 	using namespace UE::GC;
 	using FastReferenceCollector = TFastReferenceCollector<ProcessorType, CollectorType>;
@@ -1180,7 +1183,7 @@ FORCEINLINE static void CollectReferences(ProcessorType& Processor, UE::GC::FWor
 }
 
 template<class ProcessorType>
-FORCEINLINE static void CollectReferences(ProcessorType& Processor, UE::GC::FWorkerContext& Context)
+AUTORTFM_INFER FORCEINLINE static void CollectReferences(ProcessorType& Processor, UE::GC::FWorkerContext& Context)
 {
 	CollectReferences<UE::GC::TDefaultCollector<ProcessorType>, ProcessorType>(Processor, Context);
 }

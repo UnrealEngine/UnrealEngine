@@ -36,8 +36,12 @@ public:
 	bool operator!=(const FExternalSpatialAccelerationPayload& Other) const;
 	ENGINE_API Chaos::FUniqueIdx UniqueIdx() const;
 	ENGINE_API void Serialize(Chaos::FChaosArchive& Ar);
+	UE_DEPRECATED(5.8, "This is deprecated in favor of PrePreFilter")
 	bool PrePreQueryFilter(const void* QueryData) const { return false; }
+	UE_DEPRECATED(5.8, "This is deprecated in favor of PrePreFilter")
 	bool PrePreSimFilter(const void* SimData) const { return false; }
+	template <typename FilterDataType>
+	bool PrePreFilter(const FilterDataType&) const { return false; }
 	bool IsValid() const 
 	{
 		return CachedUniqueIdx.IsValid(); // Don't use this payload if the UniqueIdx is invalid

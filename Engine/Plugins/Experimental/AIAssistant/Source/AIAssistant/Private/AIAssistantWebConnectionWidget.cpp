@@ -186,7 +186,7 @@ void SAIAssistantWebConnectionWidget::StopReconnecting()
 	
 	if (ReconnectingTicker.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(ReconnectingTicker);
+		FTSTicker::RemoveTicker(ReconnectingTicker);
 		ReconnectingTicker.Reset();
 	}
 

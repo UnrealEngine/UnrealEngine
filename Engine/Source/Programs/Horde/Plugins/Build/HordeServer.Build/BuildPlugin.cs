@@ -3,6 +3,7 @@
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
 using EpicGames.Horde.Artifacts;
+using EpicGames.Horde.BuildHealth;
 using EpicGames.Horde.Devices;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
@@ -14,6 +15,7 @@ using HordeServer.Agents.Pools;
 using HordeServer.Agents.Utilization;
 using HordeServer.Artifacts;
 using HordeServer.Auditing;
+using HordeServer.Build.BuildHealth;
 using HordeServer.Commits;
 using HordeServer.Configuration;
 using HordeServer.Devices;
@@ -31,6 +33,7 @@ using HordeServer.Notifications;
 using HordeServer.Notifications.Sinks;
 using HordeServer.VersionControl.Perforce;
 using HordeServer.Plugins;
+using HordeServer.RCA;
 using HordeServer.Replicators;
 using HordeServer.Streams;
 using HordeServer.Tasks;
@@ -39,6 +42,8 @@ using HordeServer.Users;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson.Serialization;
+using HordeServer.RoboMerge;
+using HordeServer.VersionControl;
 
 namespace HordeServer
 {
@@ -104,6 +109,7 @@ namespace HordeServer
 			services.AddSingleton<ITestDataCollectionV2, TestDataCollectionV2>();
 			services.AddSingleton<IUtilizationDataCollection, UtilizationDataCollection>();
 			services.AddSingleton<ITemplateCollection, TemplateCollection>();
+			services.AddSingleton<IBuildHealthFilterCollection, BuildHealthFilterCollection>();
 
 			services.AddSingleton<IPoolSizeStrategyFactory, JobQueueStrategyFactory>();
 			services.AddHostedService(sp => sp.GetRequiredService<ArtifactCollection>());
@@ -113,8 +119,12 @@ namespace HordeServer
 			services.AddSingleton<IAuditLog<DeviceId>>(sp => sp.GetRequiredService<IAuditLogFactory<DeviceId>>().Create("Devices.Log", "DeviceId"));
 			services.AddSingleton<IBlockCache>(sp => CreateBlockCache());
 			services.AddSingleton<TestDataService>();
+			services.AddSingleton<IAuditLog<TestId>>(sp => sp.GetRequiredService<IAuditLogFactory<TestId>>().Create("TestHealthAudits.Log", "TestId"));
 
 			services.AddSingleton<IssueService>();
+			services.AddSingleton<RcaQueueService>();
+			services.AddSingleton<IRcaEnqueuer>(sp => sp.GetRequiredService<RcaQueueService>());
+			services.AddSingleton(sp => new Lazy<IRcaProcessor?>(() => sp.GetService<IRcaProcessor>()));
 			services.AddSingleton<JobService>();
 			services.AddSingleton<IAuditLog<JobId>>(sp => sp.GetRequiredService<IAuditLogFactory<JobId>>().Create("Jobs.Log", "JobId"));
 			services.AddSingleton<ILogExtAuthProvider>(sp => sp.GetRequiredService<JobService>());
@@ -135,18 +145,8 @@ namespace HordeServer
 			// Issues need to be assigned asynchronously on any pod
 			services.AddHostedService(provider => provider.GetRequiredService<IssueService>());
 
-			if (_serverInfo.IsRunModeActive(RunMode.Worker) && !_serverInfo.ReadOnlyMode)
-			{
-				services.AddHostedService<AgentReportService>();
-				services.AddHostedService<IssueReportService>();
-				services.AddHostedService<JobExpirationService>();
-				services.AddHostedService(provider => provider.GetRequiredService<PerforceLoadBalancer>());
-				services.AddHostedService<PoolUpdateService>();
-				services.AddHostedService<UtilizationDataService>();
-				services.AddHostedService(provider => provider.GetRequiredService<DeviceService>());
-				services.AddHostedService<DeviceReportService>();
-				services.AddHostedService(provider => provider.GetRequiredService<TestDataService>());
-			}
+			// RCA queue uses shared ticker for multi-instance coordination
+			services.AddHostedService(provider => provider.GetRequiredService<RcaQueueService>());
 
 			services.AddHostedService(provider => provider.GetRequiredService<IExternalIssueService>());
 
@@ -173,6 +173,10 @@ namespace HordeServer
 				services.AddSingleton<PerforceService>();
 				services.AddSingleton<IPerforceService>(sp => sp.GetRequiredService<PerforceService>());
 			}
+
+			services.AddSingleton<IVersionControlService>(sp => sp.GetRequiredService<IPerforceService>());
+			services.AddSingleton<IChangelistFileReader, ChangelistFileReader>();
+
 			services.AddSingleton<PerforceReplicator>();
 
 			services.AddSingleton<PerforceLoadBalancer>();
@@ -183,6 +187,7 @@ namespace HordeServer
 				services.AddSingleton<SlackNotificationSink>();
 				services.AddSingleton<IAvatarService, SlackNotificationSink>(sp => sp.GetRequiredService<SlackNotificationSink>());
 				services.AddSingleton<INotificationSink, SlackNotificationSink>(sp => sp.GetRequiredService<SlackNotificationSink>());
+				services.AddSingleton<IRcaNotifier, SlackNotificationSink>(sp => sp.GetRequiredService<SlackNotificationSink>());
 			}
 			else
 			{
@@ -198,6 +203,11 @@ namespace HordeServer
 				services.AddSingleton<IExternalIssueService, DefaultExternalIssueService>();
 			}
 
+			// RoboMerge merge graph service — always registered; inert when unconfigured (tick checks config each time).
+			services.AddSingleton<RoboMergeService>();
+			services.AddSingleton<IMergeGraphService>(sp => sp.GetRequiredService<RoboMergeService>());
+			services.AddHostedService(sp => sp.GetRequiredService<RoboMergeService>());
+
 			if (_serverInfo.IsRunModeActive(RunMode.Worker) && !_serverInfo.ReadOnlyMode)
 			{
 				services.AddHostedService<AgentReportService>();
@@ -212,6 +222,7 @@ namespace HordeServer
 				services.AddHostedService(provider => provider.GetRequiredService<DeviceService>());
 				services.AddHostedService<DeviceReportService>();
 				services.AddHostedService(provider => provider.GetRequiredService<TestDataService>());
+				services.AddHostedService<TestHealthService>();
 
 				if (_staticConfig.Commits.ReplicateMetadata)
 				{

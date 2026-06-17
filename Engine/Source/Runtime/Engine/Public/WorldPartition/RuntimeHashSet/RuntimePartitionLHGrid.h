@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "WorldGridPreviewer.h"
 #include "WorldPartition/RuntimeHashSet/RuntimePartition.h"
+#include "WorldPartition/WorldPartitionRuntimeHash.h"
 #include "RuntimePartitionLHGrid.generated.h"
 
 #define UE_API ENGINE_API
@@ -46,6 +47,8 @@ public:
 	{
 		return CellSize;
 	}
+
+	UE_API virtual TOptional<FFixedGridInfo> GetFixedGridInfo() const override;
 #endif
 
 private:

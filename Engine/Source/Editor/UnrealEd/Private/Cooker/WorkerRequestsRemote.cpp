@@ -173,28 +173,28 @@ ECookMode::Type FWorkerRequestsRemote::GetDirectorCookMode(UCookOnTheFlyServer& 
 void FWorkerRequestsRemote::LogCalledCookByTheBookError(const TCHAR* FunctionName) const
 {
 	check(FunctionName);
-	UE_LOG(LogCook, Error, TEXT("Calling %s (a CookByTheBook function) is not allowed in a CookWorker."),
+	UE_LOGF(LogCook, Error, "Calling %ls (a CookByTheBook function) is not allowed in a CookWorker.",
 		FunctionName);
 }
 
 void FWorkerRequestsRemote::LogCalledCookOnTheFlyError(const TCHAR* FunctionName) const
 {
 	check(FunctionName);
-	UE_LOG(LogCook, Error, TEXT("Calling %s (a CookOnTheFly function) is not allowed in a CookWorker."), FunctionName);
+	UE_LOGF(LogCook, Error, "Calling %ls (a CookOnTheFly function) is not allowed in a CookWorker.", FunctionName);
 }
 
 void FWorkerRequestsRemote::LogCalledPublicInterfaceError(const TCHAR* FunctionName) const
 {
 	check(FunctionName);
-	UE_LOG(LogCook, Error,
-		TEXT("Calling %s (a CookOnTheFlyServer public interface function) is not allowed in a CookWorker."),
+	UE_LOGF(LogCook, Error,
+		"Calling %ls (a CookOnTheFlyServer public interface function) is not allowed in a CookWorker.",
 		FunctionName);
 }
 
 void FWorkerRequestsRemote::LogCalledEditorActionError(const TCHAR* FunctionName) const
 {
 	check(FunctionName);
-	UE_LOG(LogCook, Error, TEXT("Calling %s (an editor-mode-only function) is not allowed in a CookWorker."),
+	UE_LOGF(LogCook, Error, "Calling %ls (an editor-mode-only function) is not allowed in a CookWorker.",
 		FunctionName);
 }
 

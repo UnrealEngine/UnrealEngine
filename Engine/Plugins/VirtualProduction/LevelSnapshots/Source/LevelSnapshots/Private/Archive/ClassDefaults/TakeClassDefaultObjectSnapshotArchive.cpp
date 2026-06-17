@@ -67,7 +67,7 @@ void UE::LevelSnapshots::Private::FTakeClassDefaultObjectSnapshotArchive::SaveCl
 bool UE::LevelSnapshots::Private::FTakeClassDefaultObjectSnapshotArchive::ShouldSkipProperty(const FProperty* InProperty) const
 {
 	const bool bIsSkippedProperty = SkippedProperties.Contains(InProperty);
-	UE_CLOG(bIsSkippedProperty, LogLevelSnapshots, Verbose, TEXT("Skipping property %s of object %s because it references a subobject."), *InProperty->GetName(), *GetSerializedObject()->GetPathName());
+	UE_CLOGF(bIsSkippedProperty, LogLevelSnapshots, Verbose, "Skipping property %ls of object %ls because it references a subobject.", *InProperty->GetName(), *GetSerializedObject()->GetPathName());
 	return bIsSkippedProperty || Super::ShouldSkipProperty(InProperty);
 }
 
@@ -81,6 +81,6 @@ UE::LevelSnapshots::Private::FTakeClassDefaultObjectSnapshotArchive::FTakeClassD
 	, SkippedProperties(MoveTemp(PropertiesToSkip))
 {
 #if UE_BUILD_DEBUG
-	UE_LOG(LogLevelSnapshots, VeryVerbose, TEXT("FTakeClassDefaultObjectSnapshotArchive: %s (%s)"), *InSerializedObject->GetPathName(), *InSerializedObject->GetClass()->GetPathName());
+	UE_LOGF(LogLevelSnapshots, VeryVerbose, "FTakeClassDefaultObjectSnapshotArchive: %ls (%ls)", *InSerializedObject->GetPathName(), *InSerializedObject->GetClass()->GetPathName());
 #endif
 }

@@ -127,7 +127,7 @@ int32 FPoly::Fix()
 			prev = j;
 			j    ++;
 		}
-// 		else UE_LOG(LogPolygon, Warning, TEXT("FPoly::Fix: Collapsed a point") );
+// 		else UE_LOGF(LogPolygon, Warning, "FPoly::Fix: Collapsed a point" );
 	}
 	if(j < 3)
 	{
@@ -300,12 +300,12 @@ int32 FPoly::SplitWithPlane
 		// Handle possibility of sliver polys due to precision errors.
 		if( FrontPoly->Fix()<3 )
 		{
-// 			UE_LOG(LogPolygon, Warning, TEXT("FPoly::SplitWithPlane: Ignored front sliver") );
+// 			UE_LOGF(LogPolygon, Warning, "FPoly::SplitWithPlane: Ignored front sliver" );
 			return SP_Back;
 		}
 		else if( BackPoly->Fix()<3 )
 	    {
-// 			UE_LOG(LogPolygon, Warning, TEXT("FPoly::SplitWithPlane: Ignored back sliver") );
+// 			UE_LOGF(LogPolygon, Warning, "FPoly::SplitWithPlane: Ignored back sliver" );
 			return SP_Front;
 		}
 		else return SP_Split;
@@ -448,7 +448,7 @@ int32 FPoly::CalcNormal( bool bSilent )
 	if( Normal.SizeSquared() < (float)UE_THRESH_ZERO_NORM_SQUARED )
 	{
 // 		if( !bSilent )
-// 			UE_LOG(LogPolygon, Warning, TEXT("FPoly::CalcNormal: Zero-area polygon") );
+// 			UE_LOGF(LogPolygon, Warning, "FPoly::CalcNormal: Zero-area polygon" );
 		return 1;
 	}
 	Normal.Normalize();
@@ -908,12 +908,12 @@ int32 FPoly::Finalize( ABrush* InOwner, int32 NoError )
 			}
 		}
 	
-// 		UE_LOG(LogPolygon, Warning, TEXT("FPoly::Finalize: Not enough vertices (%i)"), Vertices.Num() );
+// 		UE_LOGF(LogPolygon, Warning, "FPoly::Finalize: Not enough vertices (%i)", Vertices.Num() );
 		if( NoError )
 			return -1;
 		else
 		{
-// 			UE_LOG(LogPolygon, Log,  TEXT("FPoly::Finalize: Not enough vertices (%i) : polygon removed from brush"), Vertices.Num() );
+// 			UE_LOGF(LogPolygon, Log,  "FPoly::Finalize: Not enough vertices (%i) : polygon removed from brush", Vertices.Num() );
 			return -2;
 		}
 	}
@@ -921,17 +921,17 @@ int32 FPoly::Finalize( ABrush* InOwner, int32 NoError )
 	// Compute normal from cross-product and normalize it.
 	if( CalcNormal() )
 	{
-// 		UE_LOG(LogPolygon, Warning, TEXT("FPoly::Finalize: Normalization failed, verts=%i, size=%f"), Vertices.Num(), Normal.Size() );
+// 		UE_LOGF(LogPolygon, Warning, "FPoly::Finalize: Normalization failed, verts=%i, size=%f", Vertices.Num(), Normal.Size() );
 		if( NoError )
 		{
 			return -1;
 		}
 		else
 		{
-			UE_LOG(LogPolygon, Error, TEXT("FPoly::Finalize: Normalization failed, verts=%d, size=%f"), Vertices.Num(), Normal.Size());
+			UE_LOGF(LogPolygon, Error, "FPoly::Finalize: Normalization failed, verts=%d, size=%f", Vertices.Num(), Normal.Size());
 			for (int32 VertIdx = 0; VertIdx < Vertices.Num(); ++VertIdx)
 			{
-				UE_LOG(LogPolygon, Error, TEXT("Vertex %d: <%.6f, %.6f, %.6f>"), VertIdx, Vertices[VertIdx].X, Vertices[VertIdx].Y, Vertices[VertIdx].Z);
+				UE_LOGF(LogPolygon, Error, "Vertex %d: <%.6f, %.6f, %.6f>", VertIdx, Vertices[VertIdx].X, Vertices[VertIdx].Y, Vertices[VertIdx].Z);
 			}
 			ensure(false);
 		}

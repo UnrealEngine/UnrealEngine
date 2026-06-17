@@ -3,7 +3,7 @@
 import { ContextualLogger, isNpmLogLevel, NpmLogLevelCompare, NpmLogLevelValues } from '../common/logger';
 import { getRunningPerforceCommands, PerforceContext } from '../common/perforce';
 import { Trace } from './graph';
-import { IPCControls, EdgeBotInterface, NodeBotInterface } from './bot-interfaces';
+import { IPCControls, EdgeBotInterface, NodeBotInterface, ReconsiderArgs } from './bot-interfaces';
 import { OperationResult } from './branch-interfaces';
 import { GraphBot } from './graphbot';
 import { RoboMerge } from './robo';
@@ -188,6 +188,8 @@ export class IPC {
 		if (!this.robo.graph) {
 			return {statusCode: 503, message: 'Service is not ready to process request'}
 		}
+
+		this.ipcLogger.info(`${queryObj.who} initiated track changes for CL# ${trackedCL}`)
 
 		const userTags = new Set<string>()
 		for (const tag in tagsObj) {
@@ -374,7 +376,7 @@ export class IPC {
 	}
 
 	private logError(msg: string) {
-		if (RoboArgs.args.runningFunctionalTests) {
+		if (RoboArgs.isRunningFunctionalTests) {
 			this.ipcLogger.info(msg)
 		} else {
 			this.ipcLogger.error(msg)
@@ -444,7 +446,7 @@ export class IPC {
 				return {statusCode: 400, message: 'Invalid CL parameter: ' + cl}
 			}
 
-			let prevCl = generalOpTarget.forceSetLastClWithContext(cl, query.who, query.reason, true)
+			let prevCl = generalOpTarget.forceSetLastClWithContext(cl, query.who, query.reason, true, query.isSkip === 'true')
 
 			this.ipcLogger.info(`Forcing last CL=${cl} on ${botname} : ${branch.name} (was CL ${prevCl}), ` +
 														`requested by ${query.who} (Reason: ${query.reason})`)
@@ -468,15 +470,43 @@ export class IPC {
 			return OPERATION_SUCCESS
 
 		case 'reconsider':
-			const argMatch = query.cl.match(/(\d+)\s*(.*)/)
+			const argMatch = query.cl.match(/^\s*(\d+)\s*(.*)/)
 			if (argMatch) {
 				cl = parseInt(argMatch[1])
 			}
 			if (isNaN(cl)) {
 				return {statusCode: 400, message: 'Invalid CL parameter: ' + query.cl}
 			}
+
+			// Parse #stomp from the command text. This flag is only valid in the reconsider
+			// box — it is not in FLAGMAP so it cannot appear in a CL description, and it
+			// is stripped here before the text reaches the description parser, so it is
+			// never propagated to child CLs.
+			const segments = (argMatch![2] || '').split('|')
+			const reconsiderArgs: Partial<ReconsiderArgs> = {}
+			const commandSegments: string[] = []
+			for (const segment of segments) {
+				const segTokens = segment.trim().split(/\s+/).filter(Boolean)
+				const stompIdx = segTokens.findIndex(t => t.toLowerCase() === '#stomp')
+				if (stompIdx !== -1) {
+					if (stompIdx > 0 && /^#robomerge/i.test(segTokens[stompIdx - 1])) {
+						return {statusCode: 400, message: '#stomp must not appear as an argument to a #robomerge command'}
+					}
+					segTokens.splice(stompIdx, 1)
+					reconsiderArgs.additionalFlags = ['stomp']
+				}
+				const remaining = segTokens.join(' ')
+				if (remaining) {
+					commandSegments.push(remaining)
+				}
+			}
+			const commandText = commandSegments.join(' | ')
+			if (commandText) {
+				reconsiderArgs.commandOverride = commandText
+			}
+
 			try {
-				generalOpTarget.reconsider(query.who, cl, {commandOverride: argMatch![2]})
+				generalOpTarget.reconsider(query.who, cl, reconsiderArgs)
 			}
 			catch (err) {
 				throw err
@@ -554,14 +584,14 @@ export class IPC {
 			// Attempt to stomp changes
 			let stompVerification = await bot.verifyStomp(cl, target)
 			if (stompVerification.success) {
-				return { 
+				return {
 					statusCode: 200,
 					message: JSON.stringify({
 						message: stompVerification.message,
 						nonBinaryFilesResolved: stompVerification.nonBinaryFilesResolved,
 						remainingAllBinary: stompVerification.remainingAllBinary,
 						files: stompVerification.svFiles,
-						validRequest: stompVerification.validRequest,
+						requestResult: stompVerification.requestResult,
 						swarmURL: stompVerification.swarmURL
 					} )
 				}

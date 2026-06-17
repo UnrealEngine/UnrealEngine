@@ -73,5 +73,4 @@ private:
 	FName NodeName;
 	bool bShouldBeVisible;
 	bool bHasFilterStrings;
-	bool bShouldShowOnlyChildren;
 };

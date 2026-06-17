@@ -93,6 +93,9 @@ namespace PortableObjectPipeline
 	/** Given a source location string, condition it so it can be written as the extracted comment field of a PO file */
 	LOCALIZATION_API FString GetConditionedReferenceForExtractedComment(const FString& PORefString);
 
+	/** Given developer-entered translator context notes, condition it so it can be written as the extracted comment field of a PO file */
+	LOCALIZATION_API FString GetConditionedDevNotesForExtractedComment(const FString& DevNotes);
+
 	/** Given a meta-data value string, condition it so it can be written as the extracted comment field of a PO file */
 	LOCALIZATION_API FString GetConditionedInfoMetaDataForExtractedComment(const FString& KeyName, const FString& ValueString);
 

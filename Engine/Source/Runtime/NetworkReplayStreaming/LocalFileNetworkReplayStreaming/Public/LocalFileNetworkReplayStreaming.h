@@ -335,7 +335,7 @@ public:
 	{
 	}
 
-	virtual ~FQueuedLocalFileRequest() {}
+	virtual ~FQueuedLocalFileRequest() = default;
 
 	EQueuedLocalFileRequestType::Type GetRequestType() const { return RequestType; }
 
@@ -636,6 +636,9 @@ public:
 		QueuedRequests.Add(MakeShared<TGenericCachedLocalFileRequest<DelegateResultType>, ESPMode::ThreadSafe>(InCacheKey, AsShared(), RequestType, MoveTemp(InFunction), MoveTemp(InCompletionCallback)));
 	}
 
+	/** Current stream Archive */
+	TSharedPtr<FArchive> LocalFileAr;
+
 	/** Map of chunk index to cached value */
 	TMap<int32, TSharedPtr<FCachedFileRequest>> RequestCache;
 
@@ -643,6 +646,8 @@ public:
 	TMap<int32, TSharedPtr<FCachedFileRequest>> DeltaCheckpointCache;
 
 	static LOCALFILENETWORKREPLAYSTREAMING_API FOnLocalFileReplayFinishedWriting OnReplayFinishedWriting;
+
+	TFunction<void(TFunction<void()> Complete)> PostHeaderDownloaded = [](TFunction<void()> Complete) { Complete(); };
 
 protected:
 
@@ -718,7 +723,6 @@ protected:
 	LOCALFILENETWORKREPLAYSTREAMING_API bool ReadReplayInfo(FArchive& Archive, FLocalFileReplayInfo& OutReplayInfo, EReadReplayInfoFlags Flags) const;
 	LOCALFILENETWORKREPLAYSTREAMING_API bool ReadReplayInfo(FArchive& Archive, FLocalFileReplayInfo& OutReplayInfo, struct FLocalFileSerializationInfo& SerializationInfo, EReadReplayInfoFlags Flags) const;
 
-	LOCALFILENETWORKREPLAYSTREAMING_API bool WriteReplayInfo(const FString& StreamName, const FLocalFileReplayInfo& ReplayInfo);
 	LOCALFILENETWORKREPLAYSTREAMING_API bool WriteReplayInfo(FArchive& Archive, const FLocalFileReplayInfo& ReplayInfo);
 	LOCALFILENETWORKREPLAYSTREAMING_API bool WriteReplayInfo(FArchive& Archive, const FLocalFileReplayInfo& InReplayInfo, struct FLocalFileSerializationInfo& SerializationInfo);
 
@@ -743,6 +747,8 @@ protected:
 	// Returns the first value that doesn't yet exist, or if they all exist, returns the oldest one
 	// (it will be overwritten).
 	LOCALFILENETWORKREPLAYSTREAMING_API FString GetAutomaticDemoName() const;
+
+	FString GetLocalPlayerUniqueNetId() const;
 
 	/** Handle to the archive that will read/write the demo header */
 	FLocalFileStreamFArchive HeaderAr;

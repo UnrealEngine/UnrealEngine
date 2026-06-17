@@ -3,7 +3,6 @@
 #include "Chaos/ChaosCachingEditorPlugin.h"
 #include "Chaos/ChaosCachingEditorStyle.h"
 #include "Chaos/Adapters/CacheAdapter.h"
-#include "Chaos/AssetTypeActions_ChaosCacheCollection.h"
 #include "Chaos/CacheCollectionCustomization.h"
 #include "Chaos/CacheEditorCommands.h"
 #include "Chaos/CacheManagerActor.h"
@@ -23,6 +22,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ActorTreeItem.h"
+#include "AssetToolsModule.h"
 #include "SceneOutlinerModule.h"
 #include "Selection.h"
 #include "TakeRecorderSources.h"
@@ -173,12 +173,6 @@ static const FName MovieSceneTrackRecorderFactoryName("MovieSceneTrackRecorderFa
 
 void IChaosCachingEditorPlugin::StartupModule()
 {
-	AssetTypeActions_ChaosCacheCollection = new FAssetTypeActions_ChaosCacheCollection();
-
-	FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-	IAssetTools&       AssetTools       = AssetToolsModule.Get();
-	AssetTools.RegisterAssetTypeActions(MakeShareable(AssetTypeActions_ChaosCacheCollection));
-
 	FCachingEditorCommands::Register();
 
 	// Register level editor menu extender
@@ -221,11 +215,6 @@ void IChaosCachingEditorPlugin::ShutdownModule()
 		}
 
 		FCachingEditorCommands::Unregister();
-
-		FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-		IAssetTools&       AssetTools       = AssetToolsModule.Get();
-
-		AssetTools.UnregisterAssetTypeActions(AssetTypeActions_ChaosCacheCollection->AsShared());
 
 		ISequencerModule* SequencerModulePtr = FModuleManager::Get().GetModulePtr<ISequencerModule>("Sequencer");
 		if (SequencerModulePtr)

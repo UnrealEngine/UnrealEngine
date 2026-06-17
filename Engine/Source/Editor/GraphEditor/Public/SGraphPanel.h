@@ -87,8 +87,16 @@ struct FConnectionSlice
 		: Line(StartPosition) { }
 };
 
+
+template <>
+struct TWidgetTypeTraits<class SGraphPanel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SGraphPanel : public SNodePanel, public FGCObject
 {
+	SLATE_DECLARE_WIDGET_API(SGraphPanel, SNodePanel, UE_API)
 public:
 	DECLARE_DELEGATE_RetVal_OneParam(FActionMenuContent, FOnGetContextMenuFor, const FGraphContextMenuArguments& /*SpawnInfo*/)
 
@@ -102,7 +110,11 @@ public:
 		, _DisplayAsReadOnly( false )
 		, _ShowGraphStateOverlay(true)
 		, _AllowConnectionSlicing(true)
+		, _ShouldDrawBackground(true)
+		, _ShouldDrawSurroundingShadow(true)
 		, _OnUpdateGraphPanel()
+		, _AllowZoom(true)
+		, _AllowPanning(true)
 		{
 			_Clipping = EWidgetClipping::ClipToBounds;
 		}
@@ -155,6 +167,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		/** Show overlay elements for the graph state such as the PIE and read-only borders and text */
 		SLATE_ATTRIBUTE(bool, ShowGraphStateOverlay)
 		SLATE_ATTRIBUTE(bool, AllowConnectionSlicing)
+		SLATE_ATTRIBUTE(bool, ShouldDrawBackground)
+		SLATE_ATTRIBUTE(bool, ShouldDrawSurroundingShadow)
 		SLATE_EVENT( FOnNodeVerifyTextCommit, OnVerifyTextCommit )
 		SLATE_EVENT( FOnNodeTextCommitted, OnTextCommitted )
 		
@@ -182,7 +196,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		SLATE_EVENT( SGraphEditor::FOnMouseButtonDown, OnMouseButtonDown )
 		SLATE_EVENT( SGraphEditor::FOnNodeSingleClicked, OnNodeSingleClicked )
 		//SLATE_ATTRIBUTE( FGraphAppearanceInfo, Appearance )
+		SLATE_ARGUMENT(bool, AllowZoom)
+		SLATE_ARGUMENT(bool, AllowPanning)
 	SLATE_END_ARGS()
+
+	UE_API SGraphPanel();
 
 	/**
 	 * Construct a widget
@@ -274,7 +292,7 @@ public:
 	UE_API void AttachGraphEvents(TSharedPtr<SGraphNode> CreatedSubNode);
 
 	/** Returns if this graph is editable */
-	bool IsGraphEditable() const { return IsEditable.Get(); }
+	bool IsGraphEditable() const { return GetIsEditable(); }
 
 	/** Attempt to retrieve the bounds for the specified node */
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
@@ -319,6 +337,10 @@ protected:
 
 	/** Helper method to remove all nodes from the panel holding garbage / invalid pointers */
 	UE_API void RemoveAllNodesWithInvalidPointers();
+
+	/** Called when the graph selection changed */
+	UE_API virtual void OnSelectionChanged(const TSet<UObject*>& Objects) override;
+
 public:
 	/** Pin marked via shift-clicking */
 	TWeakPtr<SGraphPin> MarkedPin;
@@ -330,6 +352,23 @@ public:
 	UE_API TArray<UEdGraphNode*> GetSelectedGraphNodes() const;
 
 	const FGraphSplineOverlapResult& GetPreviousFrameSplineOverlap() const { return PreviousFrameSplineOverlap; }
+
+protected:
+	void SetShowGraphStateOverlay(TAttribute<bool> InShowGraphStateOverlayAttribute) { ShowGraphStateOverlayAttribute.Assign(*this, MoveTemp(InShowGraphStateOverlayAttribute)); }
+	bool GetShowGraphStateOverlay() const { return ShowGraphStateOverlayAttribute.Get(); }
+	TSlateAttributeRef<bool> GetShowGraphStateOverlayAttribute() const { return TSlateAttributeRef<bool>{SharedThis(this), ShowGraphStateOverlayAttribute}; }
+
+	void SetShouldDrawBackground(TAttribute<bool> InShouldDrawBackgroundAttribute) { ShouldDrawBackgroundAttribute.Assign(*this, MoveTemp(InShouldDrawBackgroundAttribute)); }
+	bool GetShouldDrawBackground() const { return ShouldDrawBackgroundAttribute.Get(); }
+	TSlateAttributeRef<bool> GetShouldDrawBackgroundAttribute() const { return TSlateAttributeRef<bool>{SharedThis(this), ShouldDrawBackgroundAttribute}; }
+
+	void SetShouldDrawSurroundingShadow(TAttribute<bool> InShouldDrawSurroundingShadowAttribute) { ShouldDrawSurroundingShadowAttribute.Assign(*this, MoveTemp(InShouldDrawSurroundingShadowAttribute)); }
+	bool GetShouldDrawSurroundingShadow() const { return ShouldDrawSurroundingShadowAttribute.Get(); }
+	TSlateAttributeRef<bool> GetShouldDrawSurroundingShadowAttribute() const { return TSlateAttributeRef<bool>{SharedThis(this), ShouldDrawSurroundingShadowAttribute}; }
+
+	void SetDisplayAsReadOnly(TAttribute<bool> InDisplayAsReadOnlyAttribute) { DisplayAsReadOnlyAttribute.Assign(*this, MoveTemp(InDisplayAsReadOnlyAttribute)); }
+	bool GetDisplayAsReadOnly() const { return DisplayAsReadOnlyAttribute.Get(); }
+	TSlateAttributeRef<bool> GetDisplayAsReadOnlyAttribute() const { return TSlateAttributeRef<bool>{SharedThis(this), DisplayAsReadOnlyAttribute}; }
 
 private:
 
@@ -414,15 +453,33 @@ protected:
 
 	/** Called when the graph itself is clicked */
 	SGraphEditor::FOnMouseButtonDown OnClicked;
-	
+
+	/** Called when the graph selection changed */
+	SGraphEditor::FOnSelectionChanged OnSelectionChangedDelegate;
+
 	/** Whether to draw the overlay indicating we're in PIE */
 	bool bShowPIENotification;
 
 	/** Whether to draw decorations for graph state (PIE / ReadOnly etc.) */
-	TAttribute<bool> ShowGraphStateOverlay;
+	UE_DEPRECATED(5.8, "Use SetShowGraphStateOverlay / GetShowGraphStateOverlay / GetShowGraphStateOverlayAttribute")
+	TSlateDeprecatedTAttribute<bool> ShowGraphStateOverlay;
 
 	/** Whether to allow slicing of connections in this graph panel */
 	TAttribute<bool> AllowConnectionSlicing;
+
+	/** Whether this panel should be drawing a background */
+	UE_DEPRECATED(5.8, "Use SetShouldDrawBackground / GetShouldDrawBackground / GetShouldDrawBackgroundAttribute")
+	TSlateDeprecatedTAttribute<bool> ShouldDrawBackground;
+
+	/** Whether this panel should be drawing a sunken shadow on its borders */
+	UE_DEPRECATED(5.8, "Use SetShouldDrawSurroundingShadow / GetShouldDrawSurroundingShadow / GetShouldDrawSurroundingShadowAttribute")
+	TSlateDeprecatedTAttribute<bool> ShouldDrawSurroundingShadow;
+
+	/**
+	 * The last created policy which is cached to be used on MouseMove to invalidate when hovering connections.
+	 * This must not be used for drawing outside of Paint
+	 */
+	mutable TUniquePtr<FConnectionDrawingPolicy> ConnectionDrawingPolicy;
 
 private:
 	/** Set of nodes selected by the user, tracked while a visual update is pending */
@@ -431,8 +488,17 @@ private:
 	/** Set of user-added nodes for the panel, tracked while a visual update is pending */
 	TSet<const class UEdGraphNode*> UserAddedNodes;
 
+	/** Whether to draw decorations for graph state (PIE / ReadOnly etc.) */
+	TSlateAttribute<bool> ShowGraphStateOverlayAttribute;
+
+	/** Whether this panel should be drawing a background */
+	TSlateAttribute<bool> ShouldDrawBackgroundAttribute;
+
+	/** Whether this panel should be drawing a sunken shadow on its borders */
+	TSlateAttribute<bool> ShouldDrawSurroundingShadowAttribute;
+
 	/** Should the graph display all nodes in a read-only state (grayed)? This does not affect functionality of using them (IsEditable) */
-	TAttribute<bool> DisplayAsReadOnly;
+	TSlateAttribute<bool> DisplayAsReadOnlyAttribute;
 
 	FOnGraphChanged::FDelegate MyRegisteredGraphChangedDelegate;
 	FDelegateHandle            MyRegisteredGraphChangedDelegateHandle;

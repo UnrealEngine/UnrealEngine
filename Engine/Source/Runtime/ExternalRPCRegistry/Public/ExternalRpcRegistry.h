@@ -65,7 +65,7 @@ public:
 	EHttpServerRequestVerbs RequestVerbs = EHttpServerRequestVerbs::VERB_NONE;
 	FString InputContentType;
 	TArray<FExternalRpcArgumentDesc> ExpectedArguments;
-	FString RpcCategory = TEXT("Unknown");
+	FString RpcCategory = "Unknown";
 	bool bAlwaysOn = false;
 
 	FExternalRouteInfo() = default;
@@ -144,8 +144,39 @@ struct FRpcConfig
 
 	TMap<FString, int> PortMapping;
 
-	// it is valid to have mappings, but no active port, in the case of a client with multiple endpoint hosts
-	int ActiveHostPort = 0;
+	// it is valid to have mappings, but no active ports, in the case of a client with multiple endpoint hosts
+	TArray<int> ActiveHostPorts;
+};
+
+/**
+ * Context struct used to measure execution time of RPCs
+ * Execution time can be returned in the response to measure actual runtime of the RPC minus the network traffic
+*/
+USTRUCT()
+struct FRpcTimingContext
+{
+	GENERATED_BODY()
+public:
+
+	double ExecutionTimeMs;
+
+	FRpcTimingContext() 
+		: ExecutionTimeMs(-1.0)
+	{ }
+
+	void StartTiming()
+	{
+		StartTime = FDateTime::Now();
+	}
+
+	double StopTiming()
+	{
+		ExecutionTimeMs = (FDateTime::Now() - StartTime).GetTotalMilliseconds();
+		return ExecutionTimeMs;
+	}
+
+private:
+	FDateTime StartTime;
 };
 
 
@@ -162,6 +193,8 @@ protected:
 	TMap<FName, FExternalRouteDesc> RegisteredRoutes;
 	TArray<FString> ActiveRpcCategories;
 	TArray<FRpcLedgerEntry> RequestLedger;
+	TMap<FName, FName> MultiPortRouteMapping;
+	TArray<int> PortsToUse;
 
 public:
 	static EXTERNALRPCREGISTRY_API UExternalRpcRegistry * GetInstance();
@@ -169,8 +202,12 @@ public:
 	static EXTERNALRPCREGISTRY_API const FRpcConfig& GetRpcConfig();
 	EXTERNALRPCREGISTRY_API ~UExternalRpcRegistry();
 
-	int PortToUse = 0;
 	int RequestLedgerCapacity = 10;
+
+	int GetPortToUse()
+	{
+		return PortsToUse.Num() ? PortsToUse[0] : 0;
+	}
 
 	/**
 	* Check if this Rpc is from a category that is meant to be enabled.

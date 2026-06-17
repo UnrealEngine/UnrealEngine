@@ -10,7 +10,7 @@
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPackagePreloader.h"
-#include "Cooker/CookProfiling.h"
+#include "Cooker/CookProfilingPrivate.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/PackageTracker.h"
 #include "CookOnTheSide/CookLog.h"
@@ -374,6 +374,7 @@ void ConstructSoftGCPackageToObjectList(TArray<UObject*>& PackageToObjectListBuf
 void UCookOnTheFlyServer::PollGarbageCollection(UE::Cook::FTickStackData& StackData)
 {
 	NumObjectsHistory.AddInstance(GUObjectArray.GetObjectArrayNumMinusAvailable());
+	NumPackagesHistory.AddInstance(PackageTracker->NumLoadedPackages());
 	VirtualMemoryHistory.AddInstance(FPlatformMemory::GetStats().UsedVirtual);
 
 	if (IsCookFlagSet(ECookInitializationFlags::TestCook))
@@ -407,11 +408,11 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 {
 	if (GUObjectArray.GetObjectArrayEstimatedAvailable() < MinFreeUObjectIndicesBeforeGC)
 	{
-		UE_LOG(LogCook, Display, TEXT("Running out of available UObject indices (%d remaining)"), GUObjectArray.GetObjectArrayEstimatedAvailable());
+		UE_LOGF(LogCook, Display, "Running out of available UObject indices (%d remaining)", GUObjectArray.GetObjectArrayEstimatedAvailable());
 		static bool bPerformedObjListWhenNearMaxObjects = false;
 		if (GEngine && !bPerformedObjListWhenNearMaxObjects)
 		{
-			UE_LOG(LogCook, Display, TEXT("Performing 'obj list' to show counts of types of objects due to low availability of UObject indices."));
+			UE_LOGF(LogCook, Display, "Performing 'obj list' to show counts of types of objects due to low availability of UObject indices.");
 			GEngine->Exec(nullptr, TEXT("OBJ LIST -COUNTSORT -SKIPMEMORYSIZE"));
 			bPerformedObjListWhenNearMaxObjects = true;
 		}
@@ -458,7 +459,7 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 		if (MaxMaxUsed >= MemStats.TotalPhysical)
 		{
 			UE_CALL_ONCE([&]() {
-				UE_LOG(LogCook, Warning, TEXT("Warning MemoryMaxUsed condition is larger than total memory (%dMiB >= %dMiB).  System does not have enough memory to cook this project."),
+				UE_LOGF(LogCook, Warning, "Warning MemoryMaxUsed condition is larger than total memory (%dMiB >= %dMiB).  System does not have enough memory to cook this project.",
 				static_cast<uint32>(MaxMaxUsed / 1024 / 1024), static_cast<uint32>(MemStats.TotalPhysical / 1024 / 1024));
 				});
 		}
@@ -486,8 +487,8 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 		if (PressureStatus == FPlatformMemoryStats::EMemoryPressureStatus::Unknown)
 		{
 			UE_CALL_ONCE([&]() {
-				UE_LOG(LogCook, Warning,
-				TEXT("MemoryPressureStatus is not available from the operating system. We may run out of memory due to lack of knowledge of when to collect garbage."));
+				UE_LOGF(LogCook, Warning,
+				"MemoryPressureStatus is not available from the operating system. We may run out of memory due to lack of knowledge of when to collect garbage.");
 				});
 		}
 		else
@@ -584,9 +585,9 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 		{
 			bWarnedExceededMaxMemoryWithinGCCooldown = true;
 			// If we are in a cooldown period, return false.
-			UE_LOG(LogCook, Display, TEXT("Garbage collection triggers ignored: Out of memory condition has been detected, but is only %.0fs after the last GC. ")
-				TEXT("It will be prevented until %.0f seconds have passed and we may run out of memory.\n")
-				TEXT("Garbage collection triggered by conditions: %s"),
+			UE_LOGF(LogCook, Display, "Garbage collection triggers ignored: Out of memory condition has been detected, but is only %.0fs after the last GC. "
+				"It will be prevented until %.0f seconds have passed and we may run out of memory.\n"
+				"Garbage collection triggered by conditions: %ls",
 				static_cast<float>(CurrentTime - LastFullGCTime), GCCooldown, TriggerMessages.ToString());
 		}
 		return false;
@@ -594,7 +595,7 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 
 	const TCHAR* TypeMessage = bIsSoftGC ? TEXT("Soft") : (IsCookFlagSet(ECookInitializationFlags::EnablePartialGC) ? TEXT("Partial") : TEXT("Full"));
 
-	UE_LOG(LogCook, Display, TEXT("Garbage collection triggered (%s). Triggered by conditions:%s"),
+	UE_LOGF(LogCook, Display, "Garbage collection triggered (%ls). Triggered by conditions:%ls",
 		TypeMessage, TriggerMessages.ToString());
 	OutResultFlags |= COSR_RequiresGC | COSR_YieldTick;
 	OutResultFlags |= bPeriodicTriggered ? COSR_RequiresGC_Periodic : COSR_RequiresGC_OOM;
@@ -608,11 +609,15 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 void UCookOnTheFlyServer::SetGarbageCollectType(uint32 ResultFlagsFromTick)
 {
 	bGarbageCollectTypeSoft = (ResultFlagsFromTick & COSR_RequiresGC_Soft);
+	bSaveGCDataForEvaluation = true;
 }
 
 void UCookOnTheFlyServer::ClearGarbageCollectType()
 {
 	bGarbageCollectTypeSoft = false;
+	bSaveGCDataForEvaluation = false;
+
+	ClearGCData();
 }
 
 void UCookOnTheFlyServer::PreGarbageCollect()
@@ -626,6 +631,7 @@ void UCookOnTheFlyServer::PreGarbageCollect()
 	}
 
 	NumObjectsHistory.AddInstance(GUObjectArray.GetObjectArrayNumMinusAvailable());
+	NumPackagesHistory.AddInstance(PackageTracker->NumLoadedPackages());
 	VirtualMemoryHistory.AddInstance(FPlatformMemory::GetStats().UsedVirtual);
 	TArray<UPackage*> GCKeepPackages;
 	TArray<UE::Cook::FPackageData*> GCKeepPackageDatas;
@@ -826,6 +832,7 @@ void UCookOnTheFlyServer::PostGarbageCollect()
 	PackageTracker->SetCollectingGarbage(false);
 
 	NumObjectsHistory.AddInstance(GUObjectArray.GetObjectArrayNumMinusAvailable());
+	NumPackagesHistory.AddInstance(PackageTracker->NumLoadedPackages());
 	VirtualMemoryHistory.AddInstance(FPlatformMemory::GetStats().UsedVirtual);
 
 	TSet<UObject*> SaveQueueObjectsThatStillExist;
@@ -963,15 +970,23 @@ void UCookOnTheFlyServer::PostGarbageCollect()
 
 	// Only after running all possible callbacks that need our links for diagnostics, clear the list of temporary
 	// references that we created for the garbage collection.
-	GCKeepObjects.Empty();
-	UPackage::SoftGCPackageToObjectList.Empty();
-	SoftGCPackageToObjectListBuffer.Empty();
+	if (!bSaveGCDataForEvaluation)
+	{
+		ClearGCData();
+	}
 
 	CookedPackageCountSinceLastGC = 0;
 
 	// Whenever we collect garbage, reset the counter for how many busy reports with an
 	// idle shadercompiler we need before we issue a warning
 	bShaderCompilerWasActiveOnPreviousBusyReport = true;
+}
+
+void UCookOnTheFlyServer::ClearGCData()
+{
+	GCKeepObjects.Empty();
+	UPackage::SoftGCPackageToObjectList.Empty();
+	SoftGCPackageToObjectListBuffer.Empty();
 }
 
 bool UCookOnTheFlyServer::NeedsDiagnosticSecondGC() const
@@ -989,10 +1004,15 @@ void UCookOnTheFlyServer::OnCookerEndCollectGarbage(uint32& ResultFlagsFromTick)
 	GCDiagnosticContext->OnCookerEndCollectGarbage(*this, ResultFlagsFromTick);
 }
 
+int32 UCookOnTheFlyServer::NumLoadedPackages() const
+{
+	return PackageTracker->NumLoadedPackages();
+}
+
 void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bool bWasPartialGC, uint32 ResultFlags,
-	int32 NumObjectsBeforeGC, const FPlatformMemoryStats& MemStatsBeforeGC,
+	int32 NumObjectsBeforeGC, const FPlatformMemoryStats& MemStatsBeforeGC, int32 NumPackagesBeforeGC,
 	const FGenericMemoryStats& AllocatorStatsBeforeGC,
-	int32 NumObjectsAfterGC, const FPlatformMemoryStats& MemStatsAfterGC,
+	int32 NumObjectsAfterGC, const FPlatformMemoryStats& MemStatsAfterGC, int32 NumPackagesAfterGC,
 	const FGenericMemoryStats& AllocatorStatsAfterGC,
 	float GCDurationSeconds)
 {
@@ -1044,16 +1064,99 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 	{
 		return;
 	}
-	if (!bWasDueToOOM)
+
+	// Mark the packages we freed so we can give a warning to diagnose why they are still referenced if they
+	// get loaded again.
+	if (bWasSoftGC)
 	{
+		PackageTracker->AddExpectedNeverLoadPackages(ExpectedFreedPackageNames);
+	}
+
+	enum class EDisplayLevel : uint8
+	{
+		None,
+		Simple,
+		Full,
+		FullWithDiagnostics,
+	};
+
+	static EDisplayLevel LevelGCOther = EDisplayLevel::None;
+	static EDisplayLevel LevelGCSuccess = EDisplayLevel::None;
+	// LevelGCFail defined below as the return value of ParseCommandLineAndReturnLevelGCFail.
+	auto ParseCommandLineAndReturnLevelGCFail = []()
+	{
+		EDisplayLevel LevelGCFailLocal;
+#if ENABLE_LOW_LEVEL_MEM_TRACKER
+		if (FLowLevelMemTracker::Get().IsEnabled())
+		{
+			LevelGCOther = EDisplayLevel::FullWithDiagnostics;
+			LevelGCSuccess = EDisplayLevel::FullWithDiagnostics;
+			LevelGCFailLocal = EDisplayLevel::FullWithDiagnostics;
+		}
+		else
+#endif
+		{
+			LevelGCOther = EDisplayLevel::None;
+			LevelGCSuccess = EDisplayLevel::Simple;
+			LevelGCFailLocal = EDisplayLevel::Full;
+		}
+		// Command line overrides the defaults
+		auto TryParseDisplayLevel = [](const TCHAR* FlagPattern, EDisplayLevel& OutLevel)
+		{
+			FString Text;
+			bool bParsedValue = FParse::Value(FCommandLine::Get(), *FString::Printf(TEXT("-%s="), FlagPattern), Text);
+			if (!bParsedValue && FParse::Param(FCommandLine::Get(), FlagPattern))
+			{
+				Text = TEXT("Full");
+			}
+			if (Text.IsEmpty())
+			{
+				return false;
+			}
+			for (const auto& Pair : std::initializer_list<TPair<EDisplayLevel, const ANSICHAR*>> {
+				{ EDisplayLevel::None, "None" },
+				{ EDisplayLevel::Simple, "Simple" },
+				{ EDisplayLevel::FullWithDiagnostics, "Full" } })
+			{
+				if (Text == Pair.Value)
+				{
+					OutLevel = Pair.Key;
+					return true;
+				}
+			}
+			UE_LOGF(LogCook, Error, "Invalid commandline %ls argument for -%ls=%ls. Valid values are { None, Simple, Full }.",
+				*Text, FlagPattern, *Text);
+			return false;
+		};
+
+		EDisplayLevel LevelAll;
+		if (TryParseDisplayLevel(TEXT("CookMemoryAnalysis"), LevelAll))
+		{
+			LevelGCOther = LevelAll;
+			LevelGCSuccess = LevelAll;
+			LevelGCFailLocal = LevelAll;
+		}
+		TryParseDisplayLevel(TEXT("CookMemoryAnalysis.GCOther"), LevelGCOther);
+		TryParseDisplayLevel(TEXT("CookMemoryAnalysis.GCSuccess"), LevelGCSuccess);
+		TryParseDisplayLevel(TEXT("CookMemoryAnalysis.GCFail"), LevelGCFailLocal);
+		return LevelGCFailLocal;
+	};
+	static EDisplayLevel LevelGCFail = ParseCommandLineAndReturnLevelGCFail();
+
+	if ((!bWasDueToOOM && LevelGCOther == EDisplayLevel::None)
+		|| (bWasDueToOOM && LevelGCSuccess == EDisplayLevel::None && LevelGCFail == EDisplayLevel::None))
+	{
+		// No diagnostics requested for this case, early exit to avoid any further cost.
 		return;
 	}
 
 	int64 NumObjectsMin = NumObjectsHistory.GetMinimum();
 	int64 NumObjectsMax = NumObjectsHistory.GetMaximum();
-	int64 NumObjectsSpread = NumObjectsMax - NumObjectsMin;
 	int64 NumObjectsFreed = NumObjectsBeforeGC - NumObjectsAfterGC;
 	int64 NumObjectsCapacity = GUObjectArray.GetObjectArrayEstimatedAvailable() + GUObjectArray.GetObjectArrayNumMinusAvailable();
+	int64 NumPackagesMin = NumPackagesHistory.GetMinimum();
+	int64 NumPackagesMax = NumPackagesHistory.GetMaximum();
+	int64 NumPackagesFreed = NumPackagesBeforeGC - NumPackagesAfterGC;
 	int64 VirtualMemMin = VirtualMemoryHistory.GetMinimum();
 	int64 VirtualMemMax = VirtualMemoryHistory.GetMaximum();
 	int64 VirtualMemSpread = VirtualMemMax - VirtualMemMin;
@@ -1061,89 +1164,100 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 	int64 VirtualMemAfterGC = MemStatsAfterGC.UsedVirtual;
 	int64 VirtualMemFreed = MemStatsBeforeGC.UsedVirtual - MemStatsAfterGC.UsedVirtual;
 
-	int64 ExpectedObjectsFreed = static_cast<int64>(MemoryExpectedFreedToSpreadRatio * static_cast<float>(NumObjectsSpread));
-	double ExpectedMemFreed = MemoryExpectedFreedToSpreadRatio * VirtualMemSpread;
-	static bool bCookMemoryAnalysis = FParse::Param(FCommandLine::Get(), TEXT("CookMemoryAnalysis"));
-#if ENABLE_LOW_LEVEL_MEM_TRACKER
-	// When tracking memory with LLM, always show the memory status.
-	const bool bAlwaysShowAnalysis = FLowLevelMemTracker::Get().IsEnabled() || bCookMemoryAnalysis;
-#else
-	const bool bAlwaysShowAnalysis = bCookMemoryAnalysis;
-#endif		
-	constexpr int32 BytesPerMeg = 1000000;
-	auto DisplaySimpleSummary = [&]()
+	int64 ExpectedObjectsFreed = static_cast<int64>(MemoryExpectedFreedToSpreadRatio
+		* static_cast<float>(NumObjectsBeforeGC - NumObjectsMin));
+	double ExpectedMemFreed = MemoryExpectedFreedToSpreadRatio * (VirtualMemBeforeGC - VirtualMemMin);
+
+	FString HeaderMessage = TEXT("GarbageCollection Results:");
+	EDisplayLevel DisplayLevel = EDisplayLevel::None;
+	bool bWasImpactful = true;
+	if (!bWasDueToOOM)
 	{
-		UE_LOG(LogCook, Display, TEXT("GarbageCollection Results:\n")
+		DisplayLevel = LevelGCOther;
+	}
+	else
+	{
+		bWasImpactful =
+			(NumObjectsFreed >= ExpectedObjectsFreed || NumObjectsBeforeGC - NumObjectsMin < ExpectedObjectsFreed) &&
+			(VirtualMemFreed >= ExpectedMemFreed || VirtualMemBeforeGC - VirtualMemMin <= ExpectedMemFreed);
+		if (!bWasImpactful)
+		{
+			HeaderMessage = TEXT("GarbageCollection Results: Garbage Collection was not very impactful.");
+		}
+		DisplayLevel = bWasImpactful ? LevelGCSuccess : LevelGCFail;
+	}
+
+	constexpr int32 BytesPerMeg = 1000000;
+	if (DisplayLevel == EDisplayLevel::None)
+	{
+		// No text
+	}
+	else if (DisplayLevel == EDisplayLevel::Simple)
+	{
+		UE_LOG(LogCook, Display, TEXT("%s\n")
 			TEXT("\tType: %s\n")
 			TEXT("\tDuration: %.3fs\n")
 			TEXT("\tNumObjects:\n")
-			TEXT("\t\tCapacity:         %10d\n")
-			TEXT("\t\tBefore GC:        %10d\n")
-			TEXT("\t\tAfter GC:         %10d\n")
-			TEXT("\t\tFreed by GC:      %10d\n")
+			TEXT("\t\tCapacity:         %10lld\n")
+			TEXT("\t\tBefore GC:        %10lld\n")
+			TEXT("\t\tAfter GC:         %10lld\n")
+			TEXT("\t\tFreed by GC:      %10.1f%%\n")
+			TEXT("\tNumPackages:\n")
+			TEXT("\t\tBefore GC:        %10lld\n")
+			TEXT("\t\tAfter GC:         %10lld\n")
+			TEXT("\t\tFreed by GC:      %10.1f%%\n")
 			TEXT("\tVirtual Memory:\n")
 			TEXT("\t\tBefore GC:        %10" INT64_FMT " MB\n")
 			TEXT("\t\tAfter GC:         %10" INT64_FMT " MB\n")
-			TEXT("\t\tFreed by GC:      %10" INT64_FMT " MB"),
+			TEXT("\t\tFreed by GC:      %10.1f%%"),
+			*HeaderMessage,
 			(bWasSoftGC ? TEXT("Soft") : (bWasPartialGC ? TEXT("Partial") : TEXT("Full"))),
 			GCDurationSeconds,
-			NumObjectsCapacity, (int64)NumObjectsBeforeGC, (int64)NumObjectsAfterGC, NumObjectsFreed,
-			VirtualMemBeforeGC / BytesPerMeg, VirtualMemAfterGC / BytesPerMeg, VirtualMemFreed / BytesPerMeg
+			NumObjectsCapacity, (int64)NumObjectsBeforeGC, (int64)NumObjectsAfterGC,
+			100.f * ((float)NumObjectsFreed)/NumObjectsBeforeGC,
+			(int64) NumPackagesBeforeGC, (int64) NumPackagesAfterGC,
+			100.f * ((float)NumPackagesFreed)/NumPackagesBeforeGC,
+			VirtualMemBeforeGC / BytesPerMeg, VirtualMemAfterGC / BytesPerMeg,
+			100.f * ((float)VirtualMemFreed) / VirtualMemBeforeGC
 		);
-	};
-
-	// Only show diagnostics if LLM is on, because they are somewhat expensive. We could add a separate setting
-	// for this, but it's more convenient to combine it with the LLM enabled setting
-#if ENABLE_LOW_LEVEL_MEM_TRACKER
-	bool bShowExtendedDiagnostics = FLowLevelMemTracker::Get().IsEnabled();
-#else
-	constexpr bool bShowExtendedDiagnostics = false;
-#endif
-
-	if (!bWasSoftGC)
+	}
+	else
 	{
-		bool bWasImpactful =
-			(NumObjectsFreed >= ExpectedObjectsFreed || NumObjectsBeforeGC - NumObjectsMin < ExpectedObjectsFreed) &&
-			(VirtualMemFreed >= ExpectedMemFreed || VirtualMemBeforeGC - VirtualMemMin <= ExpectedMemFreed);
-
-		if ((!bWasDueToOOM || bWasImpactful) && !bAlwaysShowAnalysis)
-		{
-			DisplaySimpleSummary();
-			return;
-		}
-
-		if (bWasDueToOOM && !bWasImpactful)
-		{
-			UE_LOG(LogCook, Display, TEXT("GarbageCollection Results: Garbage Collection was not very impactful."));
-		}
-		else
-		{
-			UE_LOG(LogCook, Display, TEXT("GarbageCollection Results:"));
-		}
-		UE_LOG(LogCook, Display, TEXT("\tMemoryAnalysis: General:\n")
-			TEXT("\t\tType: %s\n")
-			TEXT("\tDuration: %.3fs"),
+		check(DisplayLevel == EDisplayLevel::Full || DisplayLevel == EDisplayLevel::FullWithDiagnostics);
+		UE_LOGF(LogCook, Display, "%ls", *HeaderMessage);
+		UE_LOGF(LogCook, Display, "\tMemoryAnalysis: General:\n"
+			"\t\tType: %ls\n"
+			"\tDuration: %.3fs",
 			(bWasSoftGC ? TEXT("Soft") : (bWasPartialGC ? TEXT("Partial") : TEXT("Full"))),
 			GCDurationSeconds);
 		UE_LOG(LogCook, Display, TEXT("\tMemoryAnalysis: NumObjects:\n")
 			TEXT("\t\tCapacity:         %10" INT64_FMT "\n")
 			TEXT("\t\tProcess Min:      %10" INT64_FMT "\n")
 			TEXT("\t\tProcess Max:      %10" INT64_FMT "\n")
-			TEXT("\t\tProcess Spread:   %10" INT64_FMT "\n")
 			TEXT("\t\tBefore GC:        %10" INT64_FMT "\n")
 			TEXT("\t\tAfter GC:         %10" INT64_FMT "\n")
-			TEXT("\t\tFreed by GC:      %10" INT64_FMT ""),
-			NumObjectsCapacity, NumObjectsMin, NumObjectsMax, NumObjectsSpread,
-			(int64)NumObjectsBeforeGC, (int64)NumObjectsAfterGC, NumObjectsFreed);
+			TEXT("\t\tFreed by GC:      %10.1f%%"),
+			NumObjectsCapacity, NumObjectsMin, NumObjectsMax,
+			(int64)NumObjectsBeforeGC, (int64)NumObjectsAfterGC,
+			100.f * ((float)NumObjectsFreed)/NumObjectsBeforeGC);
+		UE_LOG(LogCook, Display, TEXT("\tMemoryAnalysis: NumPackages:\n")
+			TEXT("\t\tProcess Min:      %10" INT64_FMT "\n")
+			TEXT("\t\tProcess Max:      %10" INT64_FMT "\n")
+			TEXT("\t\tBefore GC:        %10" INT64_FMT "\n")
+			TEXT("\t\tAfter GC:         %10" INT64_FMT "\n")
+			TEXT("\t\tFreed by GC:      %10.1f%%"),
+			NumPackagesMin, NumPackagesMax,
+			(int64)NumPackagesBeforeGC, (int64)NumPackagesAfterGC,
+			100.f * ((float)NumPackagesFreed)/NumPackagesBeforeGC);
 		UE_LOG(LogCook, Display, TEXT("\tMemoryAnalysis: Virtual Memory:\n")
 			TEXT("\t\tProcess Min:      %10" INT64_FMT " MB\n")
 			TEXT("\t\tProcess Max:      %10" INT64_FMT " MB\n")
-			TEXT("\t\tProcess Spread:   %10" INT64_FMT " MB\n")
 			TEXT("\t\tBefore GC:        %10" INT64_FMT " MB\n")
 			TEXT("\t\tAfter GC:         %10" INT64_FMT " MB\n")
-			TEXT("\t\tFreed by GC:      %10" INT64_FMT " MB"),
-			VirtualMemMin / BytesPerMeg, VirtualMemMax / BytesPerMeg, VirtualMemSpread / BytesPerMeg,
-			VirtualMemBeforeGC / BytesPerMeg, VirtualMemAfterGC / BytesPerMeg, VirtualMemFreed / BytesPerMeg);
+			TEXT("\t\tFreed by GC:      %10.1f%%"),
+			VirtualMemMin / BytesPerMeg, VirtualMemMax / BytesPerMeg,
+			VirtualMemBeforeGC / BytesPerMeg, VirtualMemAfterGC / BytesPerMeg,
+			100.f * ((float)VirtualMemFreed)/VirtualMemBeforeGC);
 		auto AllocatorStatsToString = [](const FGenericMemoryStats& AllocatorStats)
 		{
 			TStringBuilder<256> Writer;
@@ -1153,34 +1267,20 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 			}
 			return FString(*Writer);
 		};
-		UE_LOG(LogCook, Display, TEXT("\tMemoryAnalysis: Allocator Stats Before:%s"),
+		UE_LOGF(LogCook, Display, "\tMemoryAnalysis: Allocator Stats Before:%ls",
 			*AllocatorStatsToString(AllocatorStatsBeforeGC));
-		UE_LOG(LogCook, Display, TEXT("\tMemoryAnalysis: Allocator Stats After:%s"),
+		UE_LOGF(LogCook, Display, "\tMemoryAnalysis: Allocator Stats After:%ls",
 			*AllocatorStatsToString(AllocatorStatsAfterGC));
 
-
-#if ENABLE_LOW_LEVEL_MEM_TRACKER
-		bool bExtendedMemoryAnalysisEnabled = FLowLevelMemTracker::Get().IsEnabled();
-#else
-		constexpr bool bExtendedMemoryAnalysisEnabled = false;
-#endif
-
-		// Only show diagnostics if LLM is on, because they are somewhat expensive. We could add a separate setting
-		// for this, but it's more convenient to combine it with the LLM enabled setting
-		if (!bShowExtendedDiagnostics)
+		if (DisplayLevel == EDisplayLevel::Full)
 		{
-			UE_LOG(LogCook, Display, TEXT("Extended memory diagnostics are disabled. Run with -llm or -trace=memtag to log information for UObject classes and LLM tags."));
+			UE_LOGF(LogCook, Display,
+				"Extended memory diagnostics are disabled. Run with -llm or -trace=memtag or -CookMemoryAnalysis for more diagnostics.");
 		}
-		else
+		else if (!bWasSoftGC)
 		{
-			UE_LOG(LogCook, Display, TEXT("See log for memory use information for UObject classes and LLM tags."));
-			{
-				TGuardValue<bool> SoftGCGuard(UPackage::bSupportCookerSoftGC, true);
-				ConstructSoftGCPackageToObjectList(this->SoftGCPackageToObjectListBuffer);
-				UE::Cook::DumpObjClassList(CookByTheBookOptions->SessionStartupObjects);
-				UPackage::SoftGCPackageToObjectList.Empty();
-				SoftGCPackageToObjectListBuffer.Empty();
-			}
+			UE_LOGF(LogCook, Display, "See log for package info and LLM tag diagnostics.");
+			UE::Cook::DumpPackageReferencers(TEXT("Non-startup Packages"), CookByTheBookOptions->SessionStartupObjects);
 			GLog->Logf(TEXT("Memory Analysis: LLM Tags:"));
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 			if (FLowLevelMemTracker::Get().IsEnabled())
@@ -1193,16 +1293,7 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 				GLog->Logf(TEXT("LLM Tags are not displayed because llm is disabled. Run with -llm or -trace=memtag to see llm tags."));
 			}
 		}
-	}
-	else
-	{
-		DisplaySimpleSummary();
-
-		// Mark the packages we freed so we can give a warning to diagnose why they are still referenced if they
-		// get loaded again.
-		PackageTracker->AddExpectedNeverLoadPackages(ExpectedFreedPackageNames);
-
-		if (bShowExtendedDiagnostics)
+		else // bWasSoftGC
 		{
 			// If some packages we expected to be freed were not freed, show the reference chains for why
 			// they were not freed.
@@ -1227,7 +1318,8 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 				});
 			if (PackagesReferencedOutsideOfCooker.Num() > 0)
 			{
-				UE::Cook::DumpPackageReferencers(PackagesReferencedOutsideOfCooker);
+				UE::Cook::DumpPackageReferencers(TEXT("SoftGCPackages"),
+					CookByTheBookOptions->SessionStartupObjects, PackagesReferencedOutsideOfCooker);
 			}
 		}
 	}

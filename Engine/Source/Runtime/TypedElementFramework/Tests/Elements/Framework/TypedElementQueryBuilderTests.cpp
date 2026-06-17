@@ -20,7 +20,7 @@ namespace UE::Editor::DataStorage::Tests
 static void AppendColumnName(FString& Output, TWeakObjectPtr<const UScriptStruct> TypeInfo)
 {
 #if WITH_EDITORONLY_DATA
-	static FName DisplayNameName(TEXT("DisplayName"));
+	static FName DisplayNameName("DisplayName");
 	if (const FString* Name = TypeInfo->FindMetaData(DisplayNameName))
 	{
 		Output += *Name;

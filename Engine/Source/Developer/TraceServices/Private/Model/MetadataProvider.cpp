@@ -338,7 +338,7 @@ void FMetadataProvider::EndClearStackScope(uint32 InThreadId)
 
 	if (MetadataThread.CurrentStack.Num() > 0)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[Meta] Invalid end clear stack event (thread %u). Current metadata stack is not empty."), InThreadId);
+		UE_LOGF(LogTraceServices, Warning, "[Meta] Invalid end clear stack event (thread %u). Current metadata stack is not empty.", InThreadId);
 	}
 
 	const uint32 SavedMetadataId = MetadataThread.SavedMetadataStack.Pop();
@@ -547,18 +547,18 @@ void FMetadataProvider::OnAnalysisCompleted()
 
 	if (MetaScopeErrors > 0)
 	{
-		UE_LOG(LogTraceServices, Error, TEXT("[Meta] Meta scope errors: %u"), MetaScopeErrors);
+		UE_LOGF(LogTraceServices, Error, "[Meta] Meta scope errors: %u", MetaScopeErrors);
 	}
 	if (ClearScopeErrors > 0)
 	{
-		UE_LOG(LogTraceServices, Error, TEXT("[Meta] Clear scope errors: %u"), ClearScopeErrors);
+		UE_LOGF(LogTraceServices, Error, "[Meta] Clear scope errors: %u", ClearScopeErrors);
 	}
 	if (RestoreScopeErrors > 0)
 	{
-		UE_LOG(LogTraceServices, Error, TEXT("[Meta] Restore scope errors: %u"), RestoreScopeErrors);
+		UE_LOGF(LogTraceServices, Error, "[Meta] Restore scope errors: %u", RestoreScopeErrors);
 	}
 
-	UE_LOG(LogTraceServices, Log, TEXT("[Meta] Analysis completed (%llu events, %llu alloc events, %llu allocs, %llu bytes)."),
+	UE_LOGF(LogTraceServices, Log, "[Meta] Analysis completed (%llu events, %llu alloc events, %llu allocs, %llu bytes).",
 		EventCount, AllocationEventCount, AllocationCount, TotalAllocatedMemory);
 }
 
@@ -572,7 +572,7 @@ uint32 FMetadataProvider::GetMetadataStackSize(uint32 InThreadId, uint32 InMetad
 
 	if (!MetadataThread || InMetadataId >= MetadataThread->Metadata.Num())
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[Meta] Invalid metadata id (thread %u, id %u)."), InThreadId, InMetadataId);
+		UE_LOGF(LogTraceServices, Warning, "[Meta] Invalid metadata id (thread %u, id %u).", InThreadId, InMetadataId);
 		return 0;
 	}
 
@@ -591,7 +591,7 @@ bool FMetadataProvider::GetMetadata(uint32 InThreadId, uint32 InMetadataId, uint
 
 	if (!MetadataThread || InMetadataId >= MetadataThread->Metadata.Num())
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[Meta] Invalid metadata id (thread %u, id %u)."), InThreadId, InMetadataId);
+		UE_LOGF(LogTraceServices, Warning, "[Meta] Invalid metadata id (thread %u, id %u).", InThreadId, InMetadataId);
 		OutType = InvalidMetadataType;
 		OutData = nullptr;
 		OutSize = 0;
@@ -602,7 +602,7 @@ bool FMetadataProvider::GetMetadata(uint32 InThreadId, uint32 InMetadataId, uint
 	const FMetadataEntry* Entry = Iterator.GetCurrentItem();
 	if (InStackDepth >= Entry->StackSize)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[Meta] Invalid metadata stack detph (thread %u, id %u, depth %u)."), InThreadId, InMetadataId, InStackDepth);
+		UE_LOGF(LogTraceServices, Warning, "[Meta] Invalid metadata stack detph (thread %u, id %u, depth %u).", InThreadId, InMetadataId, InStackDepth);
 		OutType = InvalidMetadataType;
 		OutData = nullptr;
 		OutSize = 0;
@@ -632,7 +632,7 @@ void FMetadataProvider::EnumerateMetadata(uint32 InThreadId, uint32 InMetadataId
 
 	if (!MetadataThread || InMetadataId >= MetadataThread->Metadata.Num())
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[Meta] Invalid metadata id (thread %u, id %u)."), InThreadId, InMetadataId);
+		UE_LOGF(LogTraceServices, Warning, "[Meta] Invalid metadata id (thread %u, id %u).", InThreadId, InMetadataId);
 		return;
 	}
 

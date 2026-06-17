@@ -69,7 +69,7 @@ TArray<FTransform> ULiveLinkMarkerVisualizer::GetMarkerTransforms()
 		//Early out if the two array's aren't the same length
 		if(MarkerNames->PropertyNames.Num() != MarkerData->PropertyValues.Num())
 		{
-			UE_LOG(LogLiveLink, Warning, TEXT("LiveLnk data not valid - length of property values does not match length of property names"))
+			UE_LOGF(LogLiveLink, Warning, "LiveLnk data not valid - length of property values does not match length of property names")
 			return MarkerLocations;
 		}
 

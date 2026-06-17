@@ -15,6 +15,7 @@ enum class EMapChangeType : uint8;
 class ILevelEditor;
 class ISceneOutliner;
 class ISceneOutlinerColumn;
+struct FSceneOutlinerInitializationOptions;
 
 /**
  * The module holding all of the UI related pieces for LevelInstance management
@@ -22,7 +23,7 @@ class ISceneOutlinerColumn;
 class FLevelInstanceEditorModule : public ILevelInstanceEditorModule, public FGCObject
 {
 public:
-	virtual ~FLevelInstanceEditorModule(){}
+	virtual ~FLevelInstanceEditorModule()= default;
 
 	/**
 	 * Called right after the module DLL has been loaded and the module object has been created
@@ -42,6 +43,9 @@ public:
 	DECLARE_DERIVED_EVENT(FLevelInstanceEditorModule, ILevelInstanceEditorModule::FTryExitEditorModeEvent, FTryExitEditorModeEvent);
 	virtual FTryExitEditorModeEvent& OnTryExitEditorMode() override { return TryExitEditorModeEvent; }
 
+	virtual FOnLevelInstanceEditModeChanged& OnLevelInstanceEditModeChanged() override { return OnLevelInstanceEditModeChangedDelegate; }
+	virtual void BroadcastOnLevelInstanceEditModeChanged(ILevelInstanceInterface* LevelInstance, ELevelInstanceEditMode NewMode) override { OnLevelInstanceEditModeChangedDelegate.Broadcast(LevelInstance, NewMode); }
+
 	virtual bool IsEditInPlaceStreamingEnabled() const override;
 	virtual bool IsSubSelectionEnabled() const override;
 
@@ -60,11 +64,10 @@ private:
 	void ExtendContextMenu();
 		
 	void OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEditor);
+	void OnCreateActorBrowserColumns(FSceneOutlinerInitializationOptions& InitOptions, UWorld* World);
 	void RegisterToFirstLevelEditor();
-	FName GetBrowseToLevelInstanceAsset(const UObject* Object) const;
+	FTopLevelAssetPath GetBrowseToLevelInstanceAsset(const UObject* Object) const;
 
-	void RegisterLevelInstanceColumn();
-	void UnregisterLevelInstanceColumn();
 	TSharedRef<ISceneOutlinerColumn> CreateLevelInstanceColumn(ISceneOutliner& SceneOutliner) const;
 
 	class FPropertyEditorPolicy : public PropertyEditorPolicy::IEditConstPolicy, 
@@ -131,6 +134,8 @@ private:
 	
 	FExitEditorModeEvent ExitEditorModeEvent;
 	FTryExitEditorModeEvent TryExitEditorModeEvent;
+
+	FOnLevelInstanceEditModeChanged OnLevelInstanceEditModeChangedDelegate;
 
 	TScriptInterface<IInputBehaviorSource> DefaultBehaviorSource;
 };

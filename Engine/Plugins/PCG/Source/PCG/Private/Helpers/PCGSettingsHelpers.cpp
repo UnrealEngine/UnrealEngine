@@ -10,205 +10,10 @@
 
 #include "UObject/EnumProperty.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSettingsHelpers)
+
 namespace PCGSettingsHelpers
 {
-	template<typename T>
-	bool GetParamValue(T& Value, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InKey = 0)
-	{
-		if (InAttribute->GetTypeId() == PCG::Private::MetadataTypes<T>::Id)
-		{
-			Value = static_cast<const FPCGMetadataAttribute<T>*>(InAttribute)->GetValueFromItemKey(InKey);
-			return true;
-		}
-		else
-		{
-			return false;
-		}
-	}
-
-	template<typename T, typename U, typename... OtherTypes>
-	bool GetParamValue(T& Value, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InKey = 0)
-	{
-		if (InAttribute->GetTypeId() == PCG::Private::MetadataTypes<U>::Id)
-		{
-			Value = (T)static_cast<const FPCGMetadataAttribute<U>*>(InAttribute)->GetValueFromItemKey(InKey);
-			return true;
-		}
-		else
-		{
-			return GetParamValue<T, OtherTypes...>(Value, InAttribute, InKey);
-		}
-	}
-
-	void SetValue(UPCGParamData* InParams, UObject* Object, FProperty* Property)
-	{
-		check(InParams && Property);
-		const FPCGMetadataAttributeBase* MatchingAttribute = InParams->Metadata ? InParams->Metadata->GetConstAttribute(Property->GetFName()) : nullptr;
-
-		// TODO? Support arrays (1) which would be possible if we have a consistent naming scheme
-		if (!MatchingAttribute)
-		{
-			return;
-		}
-
-		bool bTypeError = false;
-
-		if (FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property))
-		{
-			if (NumericProperty->IsFloatingPoint())
-			{
-				double Value = 0;
-				if (GetParamValue<double, float>(Value, MatchingAttribute))
-				{
-					NumericProperty->SetFloatingPointPropertyValue(NumericProperty->ContainerPtrToValuePtr<double>(Object, 0), Value);
-				}
-				else
-				{
-					bTypeError = true;
-				}
-			}
-			else if(NumericProperty->IsInteger())
-			{
-				int64 Value = 0;
-				if (GetParamValue<int64, int32>(Value, MatchingAttribute))
-				{
-					NumericProperty->SetIntPropertyValue(NumericProperty->ContainerPtrToValuePtr<int64>(Object, 0), Value);
-				}
-				else
-				{
-					bTypeError = true;
-				}
-			}
-			else
-			{
-				// Not a float and not an integer...?
-				bTypeError = true;
-			}
-		}
-		else if (FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
-		{
-			bool Value = 0;
-			if(GetParamValue<bool>(Value, MatchingAttribute))
-			{
-				BoolProperty->SetPropertyValue(BoolProperty->ContainerPtrToValuePtr<bool>(Object, 0), Value);
-			}
-			else
-			{
-				bTypeError = true;
-			}
-		}
-		else if (FStrProperty* StringProperty = CastField<FStrProperty>(Property))
-		{
-			FString Value;
-			if (GetParamValue<FString>(Value, MatchingAttribute))
-			{
-				StringProperty->SetPropertyValue(StringProperty->ContainerPtrToValuePtr<FString>(Object, 0), Value);
-			}
-			else
-			{
-				bTypeError = true;
-			}
-		}
-		else if (FNameProperty* NameProperty = CastField<FNameProperty>(Property))
-		{
-			FString Value;
-			if (GetParamValue<FString>(Value, MatchingAttribute))
-			{
-				FName NValue(Value);
-				NameProperty->SetPropertyValue(NameProperty->ContainerPtrToValuePtr<FName>(Object), NValue);
-			}
-			else
-			{
-				bTypeError = true;
-			}
-		}
-		else if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
-		{
-			FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-
-			int64 Value;
-			if (GetParamValue<int64, int32, uint32, int16, uint16, int8, uint8>(Value, MatchingAttribute))
-			{
-				UnderlyingProperty->SetIntPropertyValue(EnumProperty->ContainerPtrToValuePtr<void>(Object, 0), Value);
-			}
-		}
-		else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-		{
-			const FName PropertyTypeName = StructProperty->Struct->GetFName();
-			void* PropertyValue = StructProperty->ContainerPtrToValuePtr<void>(Object, 0);
-
-			if (PropertyTypeName == NAME_Vector)
-			{
-				FVector Value = FVector::Zero();
-				if(GetParamValue<FVector, double, float>(Value, MatchingAttribute))
-				{
-					*reinterpret_cast<FVector*>(PropertyValue) = Value;
-				}
-				else
-				{
-					bTypeError = true;
-				}
-			}
-			else if (PropertyTypeName == NAME_Vector4)
-			{
-				FVector4 Value = FVector4::Zero();
-				if (GetParamValue<FVector4, double, float>(Value, MatchingAttribute))
-				{
-					*reinterpret_cast<FVector4*>(PropertyValue) = Value;
-				}
-				else
-				{
-					bTypeError = true;
-				}
-			}
-			else if (PropertyTypeName == NAME_Quat)
-			{
-				FQuat Value = FQuat::Identity;
-				if (GetParamValue<FQuat, FRotator>(Value, MatchingAttribute))
-				{
-					*reinterpret_cast<FQuat*>(PropertyValue) = Value;
-				}
-			}
-			else if (PropertyTypeName == NAME_Transform)
-			{
-				FTransform Value = FTransform::Identity;
-				if (GetParamValue<FTransform, FVector>(Value, MatchingAttribute))
-				{
-					*reinterpret_cast<FTransform*>(PropertyValue) = Value;
-				}
-				else
-				{
-					bTypeError = true;
-				}
-			}
-			else if (PropertyTypeName == NAME_Rotator)
-			{
-				FRotator Value = FRotator::ZeroRotator;
-				if (GetParamValue<FRotator, FQuat>(Value, MatchingAttribute))
-				{
-					*reinterpret_cast<FRotator*>(PropertyValue) = Value;
-				}
-				else
-				{
-					bTypeError = true;
-				}
-			}
-			//else if (PropertyTypeName == NAME_Color)
-			//else if (PropertyTypeName == NAME_LinearColor)
-			//else if soft object path to something?
-			else
-			{
-				bTypeError = true;
-			}
-		}
-
-		if (bTypeError)
-		{
-			// Mismatching types
-			UE_LOG(LogPCG, Warning, TEXT("Mismatching type in params vs. property %s"), *Property->GetFName().ToString());
-		}
-	}
-
 	void DeprecationBreakOutParamsToNewPin(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins)
 	{
 		// Check basic conditions for which the code below should run.
@@ -264,13 +69,11 @@ namespace PCGSettingsHelpers
 	}
 
 	template <uint32 N>
-	TArray<FPCGSettingsOverridableParam> GetAllOverridableParams_Internal(const UStruct* InClass, const FPCGGetAllOverridableParamsConfig& InConfig, TArray<const FProperty*, TInlineAllocator<N>>& InAlreadySeenProperties)
+	TArray<FPCGSettingsOverridableParam> GetAllOverridableParams_Internal(const UStruct* InClass, const FPCGGetAllOverridableParamsConfig& InConfig, TArray<const FProperty*, TInlineAllocator<N>>& InAlreadySeenProperties, int32 Depth)
 	{
 		TArray<FName> LabelCache;
 
 		TArray<FPCGSettingsOverridableParam> Res;
-
-		const EFieldIteratorFlags::SuperClassFlags SuperFlag = InConfig.bExcludeSuperProperties ? EFieldIteratorFlags::ExcludeSuper : EFieldIteratorFlags::IncludeSuper;
 
 		check(InClass);
 
@@ -294,114 +97,224 @@ namespace PCGSettingsHelpers
 #endif // WITH_EDITOR
 		};
 
-		for (TFieldIterator<FProperty> InputIt(InClass, SuperFlag, EFieldIteratorFlags::ExcludeDeprecated); InputIt; ++InputIt)
+		const UStruct* StopClass = InConfig.bExcludeSuperProperties ? InClass->GetSuperStruct() : InConfig.StopClass;
+		for (const UStruct* CurClass = InClass; CurClass != nullptr && (StopClass == nullptr || CurClass  != StopClass); CurClass = CurClass->GetSuperStruct())
 		{
-			const FProperty* Property = *InputIt;
-			if (!Property)
+			for (TFieldIterator<FProperty> InputIt(CurClass, EFieldIteratorFlags::ExcludeSuper, EFieldIteratorFlags::ExcludeDeprecated); InputIt; ++InputIt)
 			{
-				continue;
-			}
+				const FProperty* Property = *InputIt;
+				if (!Property)
+				{
+					continue;
+				}
 
-			bool bValid = true;
+				bool bValid = true;
 
 #if WITH_EDITOR
-			auto HasMetadata = [Property](const TArray<FName>& InValues, bool bIsConjunction) -> bool
-			{
-				bool bFound = false;
-				for (const FName& Metadata : InValues)
+				auto HasMetadata = [Property](const TArray<FName>& InValues, bool bIsConjunction) -> bool
 				{
-					if (Property->HasMetaData(Metadata) && !bIsConjunction)
+					bool bFound = false;
+					for (const FName& Metadata : InValues)
 					{
-						bFound = true;
-						if (!bIsConjunction)
+						if (Property->HasMetaData(Metadata) && !bIsConjunction)
 						{
+							bFound = true;
+							if (!bIsConjunction)
+							{
+								break;
+							}
+						}
+						else if (bIsConjunction)
+						{
+							bFound = false;
 							break;
 						}
 					}
-					else if (bIsConjunction)
+
+					return bFound;
+				};
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				if (!InConfig.IncludeMetadataValues.IsEmpty())
+				{
+					bValid &= HasMetadata(InConfig.IncludeMetadataValues, InConfig.bIncludeMetadataIsConjunction);
+				}
+
+				if (!InConfig.ExcludeMetadataValues.IsEmpty())
+				{
+					bValid &= !HasMetadata(InConfig.ExcludeMetadataValues, InConfig.bExcludeMetadataIsConjunction);
+				}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITOR
+
+				auto HasPropertyFlags = [Property](uint64 InFlags, bool bIsConjunction) -> bool
+				{
+					return bIsConjunction ? Property->HasAllPropertyFlags(InFlags) : Property->HasAnyPropertyFlags(InFlags);
+				};
+				
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				if (InConfig.IncludePropertyFlags != 0)
+				{
+					bValid &= HasPropertyFlags(InConfig.IncludePropertyFlags, InConfig.bIncludePropertyFlagsIsConjunction);
+				}
+
+				if (InConfig.ExcludePropertyFlags != 0)
+				{
+					bValid &= !HasPropertyFlags(InConfig.ExcludePropertyFlags, InConfig.bExcludePropertyFlagsIsConjunction);
+				}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+				// Don't allow to override the seed if the settings doesn't use the seed.
+				if (!InConfig.bUseSeed && Property->GetOwnerClass() && Property->GetOwnerClass()->IsChildOf<UPCGSettings>())
+				{
+					bValid &= (Property->GetFName() != GET_MEMBER_NAME_CHECKED(UPCGSettings, Seed));
+				}
+
+				if (InConfig.ShouldKeepPropertyFunc.IsSet())
+				{
+					bValid &= InConfig.ShouldKeepPropertyFunc(Property, Depth);
+				}
+
+				if (!bValid)
+				{
+					continue;
+				}
+
+				auto RecursiveExtraction = [&InConfig, &Res, &LabelCache, Property, InClass, &GatherAliases, &InAlreadySeenProperties, Depth](const UStruct* NextClass, const FProperty* ContainerProperty)
+				{
+					// Reached max depth or max number of containers
+					if (InConfig.MaxStructDepth == 0 || (ContainerProperty && InConfig.MaxContainersNum == 0))
 					{
-						bFound = false;
-						break;
+						return;
+					}
+
+					// Use the seed, and don't check metadata for PCG overridable.
+					FPCGGetAllOverridableParamsConfig RecurseConfig = InConfig;
+					InAlreadySeenProperties.Add(ContainerProperty ? ContainerProperty : Property);
+					RecurseConfig.bUseSeed = true;
+
+					// Also check if we have some filtering on the child properties. HasMetaData/GetMetaData are editor-only, so
+					// this stays empty in non-editor builds, which disables the filter instead of breaking it.
+					TArray<FString> ChildPropertiesFiltering;
+#if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					RecurseConfig.IncludeMetadataValues.Remove(PCGObjectMetadata::Overridable);
+					RecurseConfig.IncludeMetadataValues.Remove(PCGObjectMetadata::OverridableCPUAndGPU);
+					RecurseConfig.IncludeMetadataValues.Remove(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+					if (Property->HasMetaData(PCGObjectMetadata::OverridableChildProperties))
+					{
+						const FString& ChildPropertiesMetadata = Property->GetMetaData(PCGObjectMetadata::OverridableChildProperties);
+						ChildPropertiesFiltering = PCGHelpers::GetStringArrayFromCommaSeparatedList(ChildPropertiesMetadata);
+					}
+#endif // WITH_EDITOR
+
+					if (RecurseConfig.MaxStructDepth > 0)
+					{
+						RecurseConfig.MaxStructDepth--;
+					}
+
+					if (ContainerProperty && RecurseConfig.MaxContainersNum > 0)
+					{
+						RecurseConfig.MaxContainersNum--;
+					}
+
+					for (FPCGSettingsOverridableParam& ChildParam : GetAllOverridableParams_Internal(NextClass, RecurseConfig, InAlreadySeenProperties, Depth + 1))
+					{
+						FName Label = ChildParam.Label;
+						bool bHasNameClash = false;
+						const int32 CachedLabelIndex = LabelCache.IndexOfByKey(Label);
+						if (CachedLabelIndex != INDEX_NONE)
+						{
+							// If we have a clash, we will use the full path, so mark this param and the other that clashed to use the full path.
+							Res[CachedLabelIndex].bHasNameClash = true;
+							Res[CachedLabelIndex].Label = FName(Res[CachedLabelIndex].GetPropertyPath());
+							bHasNameClash = true;
+						}
+
+						LabelCache.AddUnique(Label);
+
+						// Also check if the current property path is filtered out
+						if (!ChildPropertiesFiltering.IsEmpty() && !ChildPropertiesFiltering.Contains(ChildParam.GetPropertyPath()))
+						{
+							continue;
+						}
+
+						FPCGSettingsOverridableParam& Param = Res.Emplace_GetRef();
+						Param.PropertiesNames.Add(*Property->GetAuthoredName());
+						Param.PropertiesNames.Append(std::move(ChildParam.PropertiesNames));
+						Param.NumContainers = ChildParam.NumContainers;
+						if (ContainerProperty)
+						{
+							Param.NumContainers++;
+							Param.Properties.Add(ContainerProperty);
+						}
+
+						Param.Properties.Add(Property);
+						Param.Properties.Append(std::move(ChildParam.Properties));
+						Param.PropertyClass = InClass;
+#if WITH_EDITOR
+						Param.UnderlyingType = ChildParam.UnderlyingType;
+#endif //WITH_EDITOR
+
+						if (!ChildParam.bHasNameClash && !bHasNameClash)
+						{
+							Param.Label = Label;
+						}
+						else
+						{
+							Param.Label = FName(Param.GetPropertyPath());
+							Param.bHasNameClash = true;
+						}
+#if WITH_EDITOR
+						Param.bSupportsGPU = ChildParam.bSupportsGPU;
+						Param.bRequiresGPUReadback = ChildParam.bRequiresGPUReadback;
+						GatherAliases(Property, Param);
+						// For all already found aliases, add them to the current param, with the index incremented by 1.
+						for (TPair<int32, FPCGPropertyAliases>& It : ChildParam.MapOfAliases)
+						{
+							Param.MapOfAliases.Emplace(It.Key + 1, std::move(It.Value));
+						}
+#endif // WITH_EDITOR
+					}
+
+					InAlreadySeenProperties.Pop(EAllowShrinking::No);
+				};
+
+				const FProperty* OriginalProperty = Property;
+				const FProperty* ContainerProperty = nullptr;
+				if (InConfig.bExtractArrays)
+				{
+					if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+					{
+						ContainerProperty = ArrayProperty;
+						Property = ArrayProperty->Inner;
 					}
 				}
-
-				return bFound;
-			};
-
-			if (!InConfig.IncludeMetadataValues.IsEmpty())
-			{
-				bValid &= HasMetadata(InConfig.IncludeMetadataValues, InConfig.bIncludeMetadataIsConjunction);
-			}
-
-			if (!InConfig.ExcludeMetadataValues.IsEmpty())
-			{
-				bValid &= !HasMetadata(InConfig.ExcludeMetadataValues, InConfig.bExcludeMetadataIsConjunction);
-			}
-#endif // WITH_EDITOR
-
-			auto HasPropertyFlags = [Property](uint64 InFlags, bool bIsConjunction) -> bool
-			{
-				return bIsConjunction ? Property->HasAllPropertyFlags(InFlags) : Property->HasAnyPropertyFlags(InFlags);
-			};
-
-			if (InConfig.IncludePropertyFlags != 0)
-			{
-				bValid &= HasPropertyFlags(InConfig.IncludePropertyFlags, InConfig.bIncludePropertyFlagsIsConjunction);
-			}
-
-			if (InConfig.ExcludePropertyFlags != 0)
-			{
-				bValid &= !HasPropertyFlags(InConfig.ExcludePropertyFlags, InConfig.bExcludePropertyFlagsIsConjunction);
-			}
-
-			// Don't allow to override the seed if the settings doesn't use the seed.
-			if (!InConfig.bUseSeed && Property->GetOwnerClass() && Property->GetOwnerClass()->IsChildOf<UPCGSettings>())
-			{
-				bValid &= (Property->GetFName() != GET_MEMBER_NAME_CHECKED(UPCGSettings, Seed));
-			}
-
-			if (!bValid)
-			{
-				continue;
-			}
-
-			auto RecursiveExtraction = [&InConfig, &Res, &LabelCache, Property, InClass, &GatherAliases, &InAlreadySeenProperties](const UStruct* NextClass)
-			{
-				// Reached max depth
-				if (InConfig.MaxStructDepth == 0)
+				
+				// Generic Attribute update: The old flow to extract property was:
+				// * if it is an object, and we extract objects or instance -> RecursiveExtraction. If we can't we stop there.
+				// * else if the property is supported by the accessors -> Make a param
+				// * else if the property is a struct property -> RecursiveExtraction. If we can't we stop there.
+				//
+				// To support the new flow, we'll add to the second condition, that if we are at the end of the recursion, and we 
+				// don't want to discard the leaf struct property, we create a param for this struct.
+				const bool bCanRecurse = InConfig.MaxStructDepth != 0 && (!ContainerProperty || InConfig.MaxContainersNum != 0);
+				const bool bIsPropertySupportedByOldAccessors = PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(Property);
+				const bool bIsPropertySupportedByNewAccessors = PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(Property, /*bUseGenericAccessors=*/true);
+				const bool bShouldExtractObject = Property->IsA<FObjectProperty>() && !InAlreadySeenProperties.Contains(OriginalProperty) && (InConfig.bExtractObjects || Property->HasAllPropertyFlags(CPF_InstancedReference));
+				
+				if (bShouldExtractObject)
 				{
-					return;
+					RecursiveExtraction(CastFieldChecked<FObjectProperty>(Property)->PropertyClass, ContainerProperty);
 				}
-
-				// Use the seed, and don't check metadata for PCG overridable.
-				FPCGGetAllOverridableParamsConfig RecurseConfig = InConfig;
-				InAlreadySeenProperties.Add(Property);
-				RecurseConfig.bUseSeed = true;
-#if WITH_EDITOR
-				RecurseConfig.IncludeMetadataValues.Remove(PCGObjectMetadata::Overridable);
-				RecurseConfig.IncludeMetadataValues.Remove(PCGObjectMetadata::OverridableCPUAndGPU);
-				RecurseConfig.IncludeMetadataValues.Remove(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
-
-				// Also check if we have some filtering on the child properties
-				TArray<FString> ChildPropertiesFiltering;
-				if (Property->HasMetaData(PCGObjectMetadata::OverridableChildProperties))
+				else if (bIsPropertySupportedByOldAccessors || (!bCanRecurse && bIsPropertySupportedByNewAccessors && !InConfig.bDiscardLeafStructProperty))
 				{
-					const FString& ChildPropertiesMetadata = Property->GetMetaData(PCGObjectMetadata::OverridableChildProperties);
-					ChildPropertiesFiltering = PCGHelpers::GetStringArrayFromCommaSeparatedList(ChildPropertiesMetadata);
-				}
-#endif // WITH_EDITOR
-
-				if (RecurseConfig.MaxStructDepth > 0)
-				{
-					RecurseConfig.MaxStructDepth--;
-				}
-
-				for (FPCGSettingsOverridableParam& ChildParam : GetAllOverridableParams_Internal(NextClass, RecurseConfig, InAlreadySeenProperties))
-				{
-					FName Label = ChildParam.Label;
+					FName Label = NAME_None;
 					bool bHasNameClash = false;
-#if WITH_EDITOR
-					// Don't check for label clash, as they would all be equal to None in non-editor build
+
+					Label = *Property->GetAuthoredName();
 					const int32 CachedLabelIndex = LabelCache.IndexOfByKey(Label);
 					if (CachedLabelIndex != INDEX_NONE)
 					{
@@ -413,96 +326,29 @@ namespace PCGSettingsHelpers
 
 					LabelCache.AddUnique(Label);
 
-					// Also check if the current property path is filtered out
-					if (!ChildPropertiesFiltering.IsEmpty() && !ChildPropertiesFiltering.Contains(ChildParam.GetPropertyPath()))
-					{
-						continue;
-					}
-#endif // WITH_EDITOR
-
 					FPCGSettingsOverridableParam& Param = Res.Emplace_GetRef();
-					Param.PropertiesNames.Add(Property->GetFName());
-					Param.PropertiesNames.Append(std::move(ChildParam.PropertiesNames));
+					Param.PropertiesNames.Add(*Property->GetAuthoredName());
+					if (ContainerProperty)
+					{
+						Param.Properties.Add(ContainerProperty);
+						Param.NumContainers = 1;
+					}
+
 					Param.Properties.Add(Property);
-					Param.Properties.Append(std::move(ChildParam.Properties));
 					Param.PropertyClass = InClass;
+					Param.bHasNameClash = bHasNameClash;
+					Param.Label = bHasNameClash ? FName(Param.GetPropertyPath()) : Label;
 #if WITH_EDITOR
-					Param.UnderlyingType = ChildParam.UnderlyingType;
-#endif //WITH_EDITOR
-					
-					if (!ChildParam.bHasNameClash && !bHasNameClash)
-					{
-						Param.Label = Label;
-					}
-					else
-					{
-#if WITH_EDITOR
-						Param.Label = FName(Param.GetPropertyPath());
-#endif // WITH_EDITOR
-						Param.bHasNameClash = true;
-					}
-
-#if WITH_EDITOR
-					Param.bSupportsGPU = ChildParam.bSupportsGPU;
-					Param.bRequiresGPUReadback = ChildParam.bRequiresGPUReadback;
-					GatherAliases(Property, Param);
-					// For all already found aliases, add them to the current param, with the index incremented by 1.
-					for (TPair<int32, FPCGPropertyAliases>& It : ChildParam.MapOfAliases)
-					{
-						Param.MapOfAliases.Emplace(It.Key + 1, std::move(It.Value));
-					}
+					Param.bSupportsGPU = OriginalProperty->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPU) || Property->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
+					Param.bRequiresGPUReadback = OriginalProperty->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
+					GatherAliases(OriginalProperty, Param);
+					Param.UnderlyingType = PCGAttributeAccessorHelpers::GetMetadataTypeForProperty(Property);
 #endif // WITH_EDITOR
 				}
-
-				InAlreadySeenProperties.Pop(EAllowShrinking::No);
-			};
-
-			const FProperty* PropertyToCheck = Property;
-			if (InConfig.bExtractArrays && Property->IsA<FArrayProperty>())
-			{
-				PropertyToCheck = CastFieldChecked<FArrayProperty>(Property)->Inner;
-			}
-
-			// Always extract instanced objects, but be careful with infinite recursion (class having an instanced property on itself)
-			if (PropertyToCheck->IsA<FObjectProperty>() && !InAlreadySeenProperties.Contains(PropertyToCheck) && (InConfig.bExtractObjects || PropertyToCheck->HasAllPropertyFlags(CPF_InstancedReference)))
-			{
-				RecursiveExtraction(CastFieldChecked<FObjectProperty>(PropertyToCheck)->PropertyClass);
-			}
-			// Validate that the property can be overriden by params
-			else if (PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(PropertyToCheck))
-			{
-				FName Label = NAME_None;
-				bool bHasNameClash = false;
-#if WITH_EDITOR
-				Label = *Property->GetAuthoredName();
-				const int32 CachedLabelIndex = LabelCache.IndexOfByKey(Label);
-				if (CachedLabelIndex != INDEX_NONE)
+				else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property); StructProperty && bCanRecurse)
 				{
-					// If we have a clash, we will use the full path, so mark this param and the other that clashed to use the full path.
-					Res[CachedLabelIndex].bHasNameClash = true;
-					Res[CachedLabelIndex].Label = FName(Res[CachedLabelIndex].GetPropertyPath());
-					bHasNameClash = true;
+					RecursiveExtraction(StructProperty->Struct, ContainerProperty);
 				}
-
-				LabelCache.AddUnique(Label);
-#endif // WITH_EDITOR
-
-				FPCGSettingsOverridableParam& Param = Res.Emplace_GetRef();
-				Param.PropertiesNames.Add(Property->GetFName());
-				Param.Properties.Add(Property);
-				Param.PropertyClass = InClass;
-				Param.bHasNameClash = bHasNameClash;
-#if WITH_EDITOR
-				Param.Label = bHasNameClash ? FName(Param.GetPropertyPath()) : Label;
-				Param.bSupportsGPU = Property->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPU) || Property->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
-				Param.bRequiresGPUReadback = Property->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
-				GatherAliases(Property, Param);
-				Param.UnderlyingType = PCGAttributeAccessorHelpers::GetMetadataTypeForProperty(Property);
-#endif // WITH_EDITOR
-			}
-			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(PropertyToCheck))
-			{
-				RecursiveExtraction(StructProperty->Struct);
 			}
 		}
 
@@ -515,7 +361,7 @@ namespace PCGSettingsHelpers
 		// Array of already seen properties to catch infinite recursion
 		TArray<const FProperty*, TInlineAllocator<InlineAllocator>> AlreadySeenProperties;
 
-		return GetAllOverridableParams_Internal(InClass, InConfig, AlreadySeenProperties);
+		return GetAllOverridableParams_Internal(InClass, InConfig, AlreadySeenProperties, 0);
 	}
 
 	// Thread-local variables used for the FPinTypeScopeHelper implementation
@@ -572,3 +418,34 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 }
+
+PCG_API TArray<FPCGSettingsPropertyDefinition> UPCGSettingsHelpers::GetCommonlyUsedProperties(TSubclassOf<UPCGSettings> InSettingsClass)
+{
+	using namespace PCGSettingsHelpers;
+
+	FPCGGetAllOverridableParamsConfig Config;
+	Config.ShouldKeepPropertyFunc = [](const FProperty* InProperty, int32) -> bool { return InProperty && InProperty->HasAnyPropertyFlags(CPF_Edit) && !InProperty->HasAnyPropertyFlags(CPF_AdvancedDisplay); };
+	Config.StopClass = UPCGSettings::StaticClass();
+
+	TArray<FPCGSettingsPropertyDefinition> Properties;
+	for (const FPCGSettingsOverridableParam& Param : GetAllOverridableParams(InSettingsClass, Config))
+	{
+		const FProperty* Property = Param.Properties.IsEmpty() ? nullptr : Param.Properties[0];
+		if (Property)
+		{
+			FString Tooltip;
+#if WITH_EDITOR
+			Tooltip = Property->GetToolTipText().ToString();
+#endif // WITH_EDITOR
+
+			Properties.Add(FPCGSettingsPropertyDefinition{ 
+				Param.Label.ToString() , 
+				Param.GetPropertyPath(), 
+				Tooltip,
+				Property->GetCPPType() });
+		}
+	}
+
+	return Properties;
+}
+

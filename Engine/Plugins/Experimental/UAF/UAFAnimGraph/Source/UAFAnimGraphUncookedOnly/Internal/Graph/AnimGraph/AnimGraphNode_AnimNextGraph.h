@@ -4,7 +4,7 @@
 
 #include "AnimGraphNode_CustomProperty.h"
 #include "Graph/AnimGraph/AnimNode_AnimNextGraph.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "AnimGraphNode_AnimNextGraph.generated.h"
 
 struct FVariableMappingInfo;

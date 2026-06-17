@@ -140,7 +140,7 @@ protected:
 	UE_API virtual void Process(uint32 InSliceIndex, uint32 InSubSliceIndex, TAudioBuffer<float>& OutBuffer) override;
 	bool CanProcessFromWorkerThread() const override { return true; }
 
-	UE_API void SetPatch(FFusionPatchData* PatchData);
+	UE_API void SetPatch(FFusionPatchDataProxy::NodePtr PatchData);
 
 	UE_API FString GetPatchPath() const;
 
@@ -340,7 +340,7 @@ private:
 	TArray<FPendingNoteAction> PendingNoteActions;
 	FMIDINoteStatus NoteStatus[Harmonix::Midi::Constants::GMaxNumNotes];
 
-	struct FFusionPatchData* FusionPatchData = nullptr;
+	FFusionPatchDataProxy::NodePtr FusionPatchData = nullptr;
 
 	int8 LastStartLayerSelect[Harmonix::Midi::Constants::GMaxNumNotes];
 	int8 LastStopLayerSelect[Harmonix::Midi::Constants::GMaxNumNotes];

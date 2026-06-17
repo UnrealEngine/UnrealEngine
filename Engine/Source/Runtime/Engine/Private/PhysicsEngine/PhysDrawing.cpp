@@ -426,7 +426,7 @@ void FKSphylElem::DrawElemSolid(FPrimitiveDrawInterface* PDI, const FTransform& 
 // FKTaperedCapsuleElem
 /////////////////////////////////////////////////////////////////////////////////////
 
-void FKTaperedCapsuleElem::DrawTaperedCapsuleSides(FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, const FVector& InCenter0, const FVector& InCenter1, float InRadius0, float InRadius1, const FColor& Color, bool bInSplitTaperedCylinder)
+void FKTaperedCapsuleElem::DrawTaperedCapsuleSides(FPrimitiveDrawInterface* PDI, const FQuat& CapsuleOrientation, const FVector& InCenter0, const FVector& InCenter1, float InRadius0, float InRadius1, const FColor& Color, bool bInSplitTaperedCylinder)
 {
 	const FColor HalfTaperedColor = bInSplitTaperedCylinder ? (FLinearColor(Color) * .2f).ToFColor(true) : Color;
 
@@ -441,7 +441,6 @@ void FKTaperedCapsuleElem::DrawTaperedCapsuleSides(FPrimitiveDrawInterface* PDI,
 	{
 		return;
 	}
-	FQuat CapsuleOrientation = ElemTM.GetRotation();
 	float OffsetZ = (InRadius1 - InRadius0) / Distance;
 	float ScaleXY = FMath::Sqrt(1.0f - FMath::Square(OffsetZ));
 
@@ -475,28 +474,9 @@ void FKTaperedCapsuleElem::DrawTaperedCapsuleSides(FPrimitiveDrawInterface* PDI,
 	}
 }
 
-void FKTaperedCapsuleElem::DrawElemWire(class FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, float Scale, const FColor Color) const
+static void DrawWireframeTaperedCapsule(class FPrimitiveDrawInterface* PDI, const FColor& Color, const FQuat& CapsuleOrientation, const FVector& Origin, const FVector& XAxis, const FVector& YAxis, const FVector& ZAxis, const float ScaledHalfLength, const float ScaledRadius0, const float ScaledRadius1, const bool bIsOneSided)
 {
-	DrawElemWire(PDI, ElemTM, FVector(Scale), Color);
-}
-
-void FKTaperedCapsuleElem::DrawElemSolid(class FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, float Scale, const FMaterialRenderProxy* MaterialRenderProxy) const
-{
-	DrawElemSolid(PDI, ElemTM, FVector(Scale), MaterialRenderProxy);
-}
-
-void FKTaperedCapsuleElem::DrawElemWire(class FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, const FVector& Scale3D, const FColor Color) const
-{
-	const FColor HalfTaperedColor = bOneSidedCollision ? ( FLinearColor(Color) * .2f).ToFColor(true) : Color;
-	const FVector Origin = ElemTM.GetLocation();
-	const FVector XAxis = ElemTM.GetScaledAxis(EAxis::X);
-	const FVector YAxis = ElemTM.GetScaledAxis(EAxis::Y);
-	const FVector ZAxis = ElemTM.GetScaledAxis(EAxis::Z);
-	const float ScaledHalfLength = GetScaledCylinderLength(Scale3D) * .5f;
-	float ScaledRadius0;
-	float ScaledRadius1;
-	GetScaledRadii(Scale3D, ScaledRadius0, ScaledRadius1);
-	
+	const FColor HalfTaperedColor = bIsOneSided ? (FLinearColor(Color) * .2f).ToFColor(true) : Color;
 	// Draw top and bottom circles
 	const FVector TopEnd = Origin + (ScaledHalfLength * ZAxis);
 	const FVector BottomEnd = Origin - (ScaledHalfLength * ZAxis);
@@ -504,10 +484,10 @@ void FKTaperedCapsuleElem::DrawElemWire(class FPrimitiveDrawInterface* PDI, cons
 	const FVector Separation = TopEnd - BottomEnd;
 	float Distance = Separation.Size();
 
-	if(Separation.IsNearlyZero() || Distance <= FMath::Abs(ScaledRadius0 - ScaledRadius1))
+	if (Separation.IsNearlyZero() || Distance <= FMath::Abs(ScaledRadius0 - ScaledRadius1))
 	{
 		// Degenerate or one end encompasses the other - draw a sphere
-		if(ScaledRadius0 > ScaledRadius1)
+		if (ScaledRadius0 > ScaledRadius1)
 		{
 			DrawArc(PDI, TopEnd, XAxis, YAxis, -90.f, 90.f, ScaledRadius0, DrawCollisionSides, Color, SDPG_World);
 			DrawArc(PDI, TopEnd, XAxis, ZAxis, -90.f, 90.f, ScaledRadius0, DrawCollisionSides, Color, SDPG_World);
@@ -528,7 +508,7 @@ void FKTaperedCapsuleElem::DrawElemWire(class FPrimitiveDrawInterface* PDI, cons
 	}
 	else
 	{
-		if(ScaledRadius0 > ScaledRadius1)
+		if (ScaledRadius0 > ScaledRadius1)
 		{
 			DrawArc(PDI, TopEnd, XAxis, YAxis, -90.f, 90.f, ScaledRadius0, DrawCollisionSides, Color, SDPG_World);
 			DrawArc(PDI, TopEnd, XAxis, YAxis, 90.f, 270.f, ScaledRadius0, DrawCollisionSides, HalfTaperedColor, SDPG_World);
@@ -537,24 +517,74 @@ void FKTaperedCapsuleElem::DrawElemWire(class FPrimitiveDrawInterface* PDI, cons
 		{
 			DrawArc(PDI, BottomEnd, XAxis, YAxis, -90.f, 90.f, ScaledRadius1, DrawCollisionSides, Color, SDPG_World);
 			DrawArc(PDI, BottomEnd, XAxis, YAxis, 90.f, 270.f, ScaledRadius1, DrawCollisionSides, HalfTaperedColor, SDPG_World);
-		}	
+		}
 
 		const FVector NegZAxis = -ZAxis;
 
-		const float OffsetZ0 = ((ScaledRadius0 - ScaledRadius1) * ScaledRadius0) / Distance;
-		float TopLimit = 90.0f - FMath::RadiansToDegrees(FMath::Asin(OffsetZ0 / ScaledRadius0));
-		DrawArc(PDI, TopEnd, NegZAxis, YAxis, TopLimit, 360.0f-TopLimit, ScaledRadius0, DrawCollisionSides, Color, SDPG_World);
+		const float OffsetZ0 = FMath::IsNearlyZero(Distance) ? 0.f : ((ScaledRadius0 - ScaledRadius1) * ScaledRadius0) / Distance;
+		float TopLimit = FMath::IsNearlyZero(ScaledRadius0) ? 90.f : 90.0f - FMath::RadiansToDegrees(FMath::Asin(OffsetZ0 / ScaledRadius0));
+		DrawArc(PDI, TopEnd, NegZAxis, YAxis, TopLimit, 360.0f - TopLimit, ScaledRadius0, DrawCollisionSides, Color, SDPG_World);
 		DrawArc(PDI, TopEnd, NegZAxis, XAxis, TopLimit, 180.f, ScaledRadius0, DrawCollisionSides, Color, SDPG_World);
-		DrawArc(PDI, TopEnd, NegZAxis, XAxis, 180.f,360.0f - TopLimit , ScaledRadius0, DrawCollisionSides, HalfTaperedColor, SDPG_World);
+		DrawArc(PDI, TopEnd, NegZAxis, XAxis, 180.f, 360.0f - TopLimit, ScaledRadius0, DrawCollisionSides, HalfTaperedColor, SDPG_World);
 
-		const float OffsetZ1 = ((ScaledRadius0 - ScaledRadius1) * ScaledRadius1) / Distance;
-		float BottomLimit =  180.0f - TopLimit;
- 		DrawArc(PDI, BottomEnd, ZAxis, YAxis, BottomLimit, 360.0f-BottomLimit, ScaledRadius1, DrawCollisionSides, Color, SDPG_World);
+		const float OffsetZ1 = FMath::IsNearlyZero(Distance) ? 0.f : ((ScaledRadius0 - ScaledRadius1) * ScaledRadius1) / Distance;
+		float BottomLimit = 180.0f - TopLimit;
+		DrawArc(PDI, BottomEnd, ZAxis, YAxis, BottomLimit, 360.0f - BottomLimit, ScaledRadius1, DrawCollisionSides, Color, SDPG_World);
 		DrawArc(PDI, BottomEnd, ZAxis, XAxis, BottomLimit, 180.f, ScaledRadius1, DrawCollisionSides, Color, SDPG_World);
 		DrawArc(PDI, BottomEnd, ZAxis, XAxis, 180.f, 360.0f - BottomLimit, ScaledRadius1, DrawCollisionSides, HalfTaperedColor, SDPG_World);
 
 		// Draw connecty lines
-		DrawTaperedCapsuleSides(PDI, ElemTM, TopEnd, BottomEnd, ScaledRadius0, ScaledRadius1, Color, bOneSidedCollision);
+		FKTaperedCapsuleElem::DrawTaperedCapsuleSides(PDI, CapsuleOrientation, TopEnd, BottomEnd, ScaledRadius0, ScaledRadius1, Color, bIsOneSided);
+	}
+}
+
+void FKTaperedCapsuleElem::DrawElemWire(class FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, float Scale, const FColor Color) const
+{
+	DrawElemWire(PDI, ElemTM, FVector(Scale), Color);
+}
+
+void FKTaperedCapsuleElem::DrawElemSolid(class FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, float Scale, const FMaterialRenderProxy* MaterialRenderProxy) const
+{
+	DrawElemSolid(PDI, ElemTM, FVector(Scale), MaterialRenderProxy);
+}
+
+void FKTaperedCapsuleElem::DrawElemWire(class FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, const FVector& Scale3D, const FColor Color) const
+{
+	const FVector Origin = ElemTM.GetLocation();
+	const FVector XAxis = ElemTM.GetScaledAxis(EAxis::X);
+	const FVector YAxis = ElemTM.GetScaledAxis(EAxis::Y);
+	const FVector ZAxis = ElemTM.GetScaledAxis(EAxis::Z);
+	const float ScaledHalfLength = GetScaledCylinderLength(Scale3D) * .5f;
+	float ScaledRadius0;
+	float ScaledRadius1;
+	GetScaledRadii(Scale3D, ScaledRadius0, ScaledRadius1);
+
+	if (IsExtruded())
+	{
+		const float ScaledHalfWidth = Width * Scale3D.X * .5f;
+		const FVector FrontOrigin = Origin + (ScaledHalfWidth * XAxis);
+		const FVector BackOrigin = Origin - (ScaledHalfWidth * XAxis);
+		DrawWireframeTaperedCapsule(PDI, Color, ElemTM.GetRotation(), FrontOrigin, XAxis, YAxis, ZAxis, ScaledHalfLength, ScaledRadius0, ScaledRadius1, IsOneSidedCollision());
+		DrawWireframeTaperedCapsule(PDI, Color, ElemTM.GetRotation(), BackOrigin, XAxis, YAxis, ZAxis, ScaledHalfLength, ScaledRadius0, ScaledRadius1, IsOneSidedCollision());
+
+
+		// Draw connecty lines
+		const FVector TopFrontEnd = FrontOrigin + ScaledHalfLength * ZAxis;
+		const FVector TopBackEnd = BackOrigin + ScaledHalfLength * ZAxis;
+		PDI->DrawLine(TopFrontEnd + ScaledRadius0 * ZAxis, TopBackEnd + ScaledRadius0 * ZAxis, Color, SDPG_World);
+		PDI->DrawLine(TopFrontEnd + ScaledRadius0 * YAxis, TopBackEnd + ScaledRadius0 * YAxis, Color, SDPG_World);
+		PDI->DrawLine(TopFrontEnd - ScaledRadius0 * YAxis, TopBackEnd - ScaledRadius0 * YAxis, Color, SDPG_World);
+
+		const FVector BottomFrontEnd = FrontOrigin - ScaledHalfLength * ZAxis;
+		const FVector BottomBackEnd = BackOrigin - ScaledHalfLength * ZAxis;
+		PDI->DrawLine(BottomFrontEnd - ScaledRadius1 * ZAxis, BottomBackEnd - ScaledRadius1 * ZAxis, Color, SDPG_World);
+		PDI->DrawLine(BottomFrontEnd + ScaledRadius1 * YAxis, BottomBackEnd + ScaledRadius1 * YAxis, Color, SDPG_World);
+		PDI->DrawLine(BottomFrontEnd - ScaledRadius1 * YAxis, BottomBackEnd - ScaledRadius1 * YAxis, Color, SDPG_World);
+
+	}
+	else
+	{
+		DrawWireframeTaperedCapsule(PDI, Color, ElemTM.GetRotation(), Origin, XAxis, YAxis, ZAxis, ScaledHalfLength, ScaledRadius0, ScaledRadius1, IsOneSidedCollision());
 	}
 }
 
@@ -563,19 +593,22 @@ struct FScopedTaperedCapsuleBuilder
 	FScopedTaperedCapsuleBuilder(const FKTaperedCapsuleElem& InTaperedCapsule, const FVector& InScale3D, ERHIFeatureLevel::Type InFeatureLevel)
 		: MeshBuilder(InFeatureLevel)
 	{
+		const bool bIsExtrudedCapsule = InTaperedCapsule.IsExtruded();
+
 		const float ScaledLength = InTaperedCapsule.GetScaledCylinderLength(InScale3D);
 		const float ScaledHalfLength = ScaledLength * 0.5f;
 		float ScaledRadius0;
 		float ScaledRadius1;
 		InTaperedCapsule.GetScaledRadii(InScale3D, ScaledRadius0, ScaledRadius1);
+		const float ScaledHalfWidth = bIsExtrudedCapsule ? InTaperedCapsule.Width * InScale3D.X * .5f : 0.f;;
 
 		// Deal with degenerates
 		float SphereOffset0 = ScaledHalfLength;
 		float SphereOffset1 = -ScaledHalfLength;
-		if(FMath::IsNearlyZero(ScaledLength) || ScaledLength <= FMath::Abs(ScaledRadius0 - ScaledRadius1))
+		if (FMath::IsNearlyZero(ScaledLength) || ScaledLength <= FMath::Abs(ScaledRadius0 - ScaledRadius1))
 		{
 			// Degenerate or one end encompasses the other - we need to draw a sphere, so map one end to the other
-			if(ScaledRadius0 > ScaledRadius1)
+			if (ScaledRadius0 > ScaledRadius1)
 			{
 				SphereOffset1 = SphereOffset0;
 				ScaledRadius1 = ScaledRadius0;
@@ -586,21 +619,21 @@ struct FScopedTaperedCapsuleBuilder
 				ScaledRadius0 = ScaledRadius1;
 			}
 		}
-		
-		const int32 NumSides = DrawCollisionSides;
+
+		const int32 NumSides = DrawCollisionSides + (bIsExtrudedCapsule ? 2 : 0);
 		const int32 NumRings = (DrawCollisionSides / 2) + 1;
 
 		// The first/last arc are on top of each other.
 		const int32 NumVerts = (NumSides + 1) * (NumRings + 1);
-		Verts = (FDynamicMeshVertex*)FMemory::Malloc(NumVerts * sizeof(FDynamicMeshVertex));
+		Verts.SetNumUninitialized(NumVerts);
 
 		// Calculate verts for one arc
-		ArcVerts = (FDynamicMeshVertex*)FMemory::Malloc((NumRings + 1) * sizeof(FDynamicMeshVertex));
+		ArcVerts.SetNumUninitialized(NumRings + 1);
 
 		// Calc arc split point
-		const float OffsetZ = ((ScaledRadius0 - ScaledRadius1) * ScaledRadius0) / ScaledLength;
-		float SplitAngle = 90.0f - FMath::RadiansToDegrees(FMath::Asin(OffsetZ / ScaledRadius0));
-		int32 SplitPoint = (int32)((float)NumRings * ((180.0f - SplitAngle) / 180.0f));
+		const float OffsetZ = FMath::IsNearlyZero(ScaledLength) ? 0.f : ((ScaledRadius0 - ScaledRadius1) * ScaledRadius0) / ScaledLength;
+		const float SplitAngle = FMath::IsNearlyZero(ScaledRadius0) ? 90.f : 90.0f - FMath::RadiansToDegrees(FMath::Asin(OffsetZ / ScaledRadius0));
+		const int32 SplitPoint = (int32)((float)NumRings * ((180.0f - SplitAngle) / 180.0f));
 
 		for (int32 RingIdx = 0; RingIdx < NumRings + 1; RingIdx++)
 		{
@@ -633,37 +666,82 @@ struct FScopedTaperedCapsuleBuilder
 				FVector3f(1, 0, 0),
 				FVector3f(0.0f, -SpherePos.Z, SpherePos.Y),
 				(FVector3f)SpherePos
-				);
+			);
 
 			ArcVert->TextureCoordinate[0].X = 0.0f;
 			ArcVert->TextureCoordinate[0].Y = ((float)RingIdx / NumRings);
 		}
 
 		// Then rotate this arc NumSides+1 times.
-		for (int32 SideIdx = 0; SideIdx < NumSides + 1; SideIdx++)
+		for (int32 SideIdx = 0; SideIdx < DrawCollisionSides + 1; SideIdx++)
 		{
-			const FRotator3f ArcRotator(0, 360.f * ((float)SideIdx / NumSides), 0);
+			const FRotator3f ArcRotator(0, 360.f * ((float)SideIdx / DrawCollisionSides), 0);
 			const FRotationMatrix44f ArcRot(ArcRotator);
-			const float XTexCoord = ((float)SideIdx / NumSides);
+			const float XTexCoord = ((float)SideIdx / DrawCollisionSides);
 
+			const FVector3f XOffset(SideIdx <= DrawCollisionSides / 2 ? -ScaledHalfWidth : ScaledHalfWidth, 0, 0);
+			const int32 SideIdxToVIxOffset = (bIsExtrudedCapsule && SideIdx > DrawCollisionSides / 2) ? 1 : 0;
 			for (int32 VertIdx = 0; VertIdx < NumRings + 1; VertIdx++)
 			{
-				int32 VIx = (NumRings + 1)*SideIdx + VertIdx;
+				const int32 VIx = (NumRings + 1) * (SideIdx + SideIdxToVIxOffset) + VertIdx;
 
-				Verts[VIx].Position = ArcRot.TransformPosition(ArcVerts[VertIdx].Position);
+				Verts[VIx].Position = ArcRot.TransformPosition(ArcVerts[VertIdx].Position) + XOffset;
 
 				Verts[VIx].SetTangents(
 					ArcRot.TransformVector(ArcVerts[VertIdx].TangentX.ToFVector3f()),
 					ArcRot.TransformVector(ArcVerts[VertIdx].GetTangentY()),
 					ArcRot.TransformVector(ArcVerts[VertIdx].TangentZ.ToFVector3f())
-					);
+				);
 
 				Verts[VIx].TextureCoordinate[0].X = XTexCoord;
 				Verts[VIx].TextureCoordinate[0].Y = ArcVerts[VertIdx].TextureCoordinate[0].Y;
 			}
+
+			if (bIsExtrudedCapsule)
+			{
+
+				if (SideIdx == DrawCollisionSides / 2)
+				{
+					// Duplicate vertex on second half
+					for (int32 VertIdx = 0; VertIdx < NumRings + 1; VertIdx++)
+					{
+						const int32 VIx = (NumRings + 1) * (SideIdx + 1) + VertIdx;
+
+						Verts[VIx].Position = ArcRot.TransformPosition(ArcVerts[VertIdx].Position) + FVector3f(ScaledHalfWidth, 0.f, 0.f);
+
+						Verts[VIx].SetTangents(
+							ArcRot.TransformVector(ArcVerts[VertIdx].TangentX.ToFVector3f()),
+							ArcRot.TransformVector(ArcVerts[VertIdx].GetTangentY()),
+							ArcRot.TransformVector(ArcVerts[VertIdx].TangentZ.ToFVector3f())
+						);
+
+						Verts[VIx].TextureCoordinate[0].X = XTexCoord;
+						Verts[VIx].TextureCoordinate[0].Y = ArcVerts[VertIdx].TextureCoordinate[0].Y;
+					}
+				}
+				else if (SideIdx == DrawCollisionSides)
+				{
+					// Duplicate vertex on second half
+					for (int32 VertIdx = 0; VertIdx < NumRings + 1; VertIdx++)
+					{
+						const int32 VIx = (NumRings + 1) * (SideIdx + 2) + VertIdx;
+
+						Verts[VIx].Position = ArcRot.TransformPosition(ArcVerts[VertIdx].Position) - FVector3f(ScaledHalfWidth, 0.f, 0.f);
+
+						Verts[VIx].SetTangents(
+							ArcRot.TransformVector(ArcVerts[VertIdx].TangentX.ToFVector3f()),
+							ArcRot.TransformVector(ArcVerts[VertIdx].GetTangentY()),
+							ArcRot.TransformVector(ArcVerts[VertIdx].TangentZ.ToFVector3f())
+						);
+
+						Verts[VIx].TextureCoordinate[0].X = XTexCoord;
+						Verts[VIx].TextureCoordinate[0].Y = ArcVerts[VertIdx].TextureCoordinate[0].Y;
+					}
+				}
+			}
 		}
 
-	
+
 		{
 			// Add all of the vertices to the mesh.
 			for (int32 VertIdx = 0; VertIdx < NumVerts; VertIdx++)
@@ -688,13 +766,11 @@ struct FScopedTaperedCapsuleBuilder
 
 	~FScopedTaperedCapsuleBuilder()
 	{
-		FMemory::Free(Verts);
-		FMemory::Free(ArcVerts);
 	}
 
 	FDynamicMeshBuilder MeshBuilder;
-	FDynamicMeshVertex* Verts;
-	FDynamicMeshVertex* ArcVerts;
+	TArray<FDynamicMeshVertex> Verts;
+	TArray<FDynamicMeshVertex> ArcVerts;
 };
 
 void FKTaperedCapsuleElem::GetElemSolid(const FTransform& ElemTM, const FVector& Scale3D, const FMaterialRenderProxy* MaterialRenderProxy, int32 ViewIndex, FMeshElementCollector& Collector) const
@@ -744,7 +820,7 @@ void FKConvexElem::DrawElemWire(FPrimitiveDrawInterface* PDI, const FTransform& 
 	}
 	else
 	{
-		UE_LOG(LogPhysics, Log, TEXT("FKConvexElem::DrawElemWire : No ConvexMesh, so unable to draw."));
+		UE_LOGF(LogPhysics, Log, "FKConvexElem::DrawElemWire : No ConvexMesh, so unable to draw.");
 	}
 }
 
@@ -781,7 +857,7 @@ void FKConvexElem::DrawElemSolid(FPrimitiveDrawInterface* PDI, const FTransform&
 	}
 	else
 	{
-		UE_LOG(LogPhysics, Log, TEXT("FKConvexElem::DrawElemSolid : No ConvexMesh, so unable to draw."));
+		UE_LOGF(LogPhysics, Log, "FKConvexElem::DrawElemSolid : No ConvexMesh, so unable to draw.");
 	}
 }
 
@@ -818,7 +894,7 @@ void FKConvexElem::AddCachedSolidConvexGeom(TArray<FDynamicMeshVertex>& VertexBu
 	}
 	else
 	{
-		UE_LOG(LogPhysics, Log, TEXT("FKConvexElem::AddCachedSolidConvexGeom : No ConvexMesh, so unable to draw."));
+		UE_LOGF(LogPhysics, Log, "FKConvexElem::AddCachedSolidConvexGeom : No ConvexMesh, so unable to draw.");
 	}
 }
 

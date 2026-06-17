@@ -7,6 +7,77 @@
 #include "SmartObjectRequestTypes.generated.h"
 
 class USmartObjectBehaviorDefinition;
+class USmartObjectDefinition;
+
+/** Reason a slot was rejected during FindMatchingSlotDefinitionIndicesInternal (definition-level filtering). */
+UENUM()
+enum class ESmartObjectDefinitionFilterRejection : uint8
+{
+	BehaviorDefinitionMismatch,
+	ActivityTagMismatch,
+	UserTagMismatch,
+	CombinedUserTagMismatch,
+};
+
+/** Reason an entire SmartObject was rejected (all slots rejected together). */
+UENUM()
+enum class ESmartObjectFilterRejection : uint8
+{
+	SmartObjectDisabled,
+	PredicateRejected,
+	ObjectPreconditionsFailed,
+	OutsideSpatialBounds,
+};
+
+/** Reason an individual slot was rejected during FindSlotsInternal. */
+UENUM()
+enum class ESmartObjectSlotFilterRejection : uint8
+{
+	SlotDisabled,
+	SlotClaimedByHigherPriority,
+	SlotPreconditionsFailed,
+};
+
+#if WITH_SMARTOBJECT_DEBUG
+
+/**
+ * Definition-level rejection record. Applies to all SOs using that definition.
+ * For per-slot rejections (BehaviorDefinitionMismatch, ActivityTagMismatch, UserTagMismatch),
+ * SlotIndex identifies the specific slot that failed.
+ * For CombinedUserTagMismatch, one record is emitted per slot since the parent tag filter
+ * rejects the entire definition.
+ */
+struct SMARTOBJECTSMODULE_API FSmartObjectDebugDefinitionRejection
+{
+	TWeakObjectPtr<const USmartObjectDefinition> Definition;
+	int32 SlotIndex = INDEX_NONE;
+	ESmartObjectDefinitionFilterRejection Reason = ESmartObjectDefinitionFilterRejection::BehaviorDefinitionMismatch;
+};
+
+/** SmartObject-level rejection record. Identified by FSmartObjectHandle. */
+struct SMARTOBJECTSMODULE_API FSmartObjectDebugObjectRejection
+{
+	FSmartObjectHandle SmartObjectHandle;
+	ESmartObjectFilterRejection Reason = ESmartObjectFilterRejection::SmartObjectDisabled;
+};
+
+/** Slot-level rejection record. Identified by FSmartObjectHandle + slot index. */
+struct SMARTOBJECTSMODULE_API FSmartObjectDebugSlotRejection
+{
+	FSmartObjectHandle SmartObjectHandle;
+	int32 SlotIndex = INDEX_NONE;
+	ESmartObjectSlotFilterRejection Reason = ESmartObjectSlotFilterRejection::SlotDisabled;
+};
+
+/** Container for all three levels of debug rejection data. */
+struct SMARTOBJECTSMODULE_API FSmartObjectDebugRejections
+{
+	TArray<FSmartObjectDebugDefinitionRejection> DefinitionRejections;
+	TArray<FSmartObjectDebugObjectRejection> ObjectRejections;
+	TArray<FSmartObjectDebugSlotRejection> SlotRejections;
+};
+
+#endif // WITH_SMARTOBJECT_DEBUG
 
 /**
  * Struct that can be used to filter results of a smart object request when trying to find or claim a smart object
@@ -46,6 +117,11 @@ struct FSmartObjectRequestFilter
 
 	/** Is set, will filter out any SmartObject that does not pass the predicate. */
 	TFunction<bool(FSmartObjectHandle)> Predicate;
+
+#if WITH_SMARTOBJECT_DEBUG
+	/** Optional debug output. If non-null, engine populates with rejection data at all pipeline stages. */
+	FSmartObjectDebugRejections* DebugRejections = nullptr;
+#endif
 };
 
 /**

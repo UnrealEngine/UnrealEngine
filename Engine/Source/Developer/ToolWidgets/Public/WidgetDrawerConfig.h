@@ -10,6 +10,7 @@ class SWidget;
 
 DECLARE_DELEGATE_OneParam(FOnStatusBarDrawerOpened, FName StatusBarName)
 DECLARE_DELEGATE_OneParam(FOnStatusBarDrawerDismissed, const TSharedPtr<SWidget>&)
+DECLARE_DELEGATE_RetVal_OneParam(EVisibility, FOnGetVisiblity, FName StatusBarName)
 
 struct FWidgetDrawerConfig
 {
@@ -19,6 +20,7 @@ struct FWidgetDrawerConfig
 
 	FName UniqueId;
 	FOnGetContent GetDrawerContentDelegate;
+	FOnGetVisiblity GetDrawerButtonVisibilityDelegate;
 	FOnStatusBarDrawerOpened OnDrawerOpenedDelegate;
 	FOnStatusBarDrawerDismissed OnDrawerDismissedDelegate;
 

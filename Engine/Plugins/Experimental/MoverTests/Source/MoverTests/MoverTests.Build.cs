@@ -31,6 +31,7 @@ public class MoverTests : ModuleRules
 				"Engine",
 				"Slate",
 				"SlateCore",
+				"RuntimeTests",
 				"Mover",
 				"MoverExamples"
 				// ... add other public dependencies that you statically link with here ...

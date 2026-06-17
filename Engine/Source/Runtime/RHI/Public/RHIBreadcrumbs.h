@@ -4,6 +4,7 @@
 
 #include "Misc/Build.h"
 #include "Misc/MemStack.h"
+#include "Hash/Fnv.h"
 #include "HAL/Platform.h"
 #include "Templates/SharedPointer.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -22,7 +23,7 @@
 // (RHI breadcrumb allocators, platform RHI implemntation etc).
 //
 #ifndef WITH_RHI_BREADCRUMBS
-#define WITH_RHI_BREADCRUMBS (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || WITH_PROFILEGPU || (HAS_GPU_STATS && RHI_NEW_GPU_PROFILER))
+#define WITH_RHI_BREADCRUMBS (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || WITH_PROFILEGPU || HAS_GPU_STATS)
 #endif
 
 // Enables all RDG/RHI breadcrumb scopes, and features such as Insights markers.
@@ -35,14 +36,12 @@
 #define RHI_BREADCRUMBS_EMIT_CPU (WITH_RHI_BREADCRUMBS_FULL && CPUPROFILERTRACE_ENABLED && 1)
 
 // Whether to store the filename and line number of each RHI breadcrumb and emit this data to Insights.
-#define RHI_BREADCRUMBS_EMIT_LOCATION (WITH_RHI_BREADCRUMBS_FULL && (CPUPROFILERTRACE_ENABLED || GPUPROFILERTRACE_ENABLED) && 1)
+#define RHI_BREADCRUMBS_EMIT_LOCATION (WITH_RHI_BREADCRUMBS_FULL && CPUPROFILERTRACE_ENABLED && 1)
 
-#if RHI_NEW_GPU_PROFILER && HAS_GPU_STATS
 namespace UE::RHI::GPUProfiler
 {
 	struct FGPUStat;
 }
-#endif
 
 #if WITH_RHI_BREADCRUMBS
 
@@ -64,108 +63,6 @@ namespace UE::RHI::GPUProfiler
 		{}
 	};
 
-	//
-	// Holds both a stats system ID, and a CSV profiler ID.
-	// The computed stat value is emitted to both "stat gpu" and the CSV profiler.
-	//
-	struct FRHIBreadcrumbData_Stats
-	{
-#if RHI_NEW_GPU_PROFILER && HAS_GPU_STATS
-
-		UE::RHI::GPUProfiler::FGPUStat* GPUStat;
-
-		FRHIBreadcrumbData_Stats(UE::RHI::GPUProfiler::FGPUStat* InGPUStat)
-			: GPUStat(InGPUStat)
-		{}
-
-		bool ShouldComputeStat() const
-		{
-			return GPUStat != nullptr;
-		}
-
-		bool operator == (FRHIBreadcrumbData_Stats const& RHS) const
-		{
-			return GPUStat == RHS.GPUStat;
-		}
-
-		friend uint32 GetTypeHash(FRHIBreadcrumbData_Stats const& Stats)
-		{
-			return PointerHash(Stats.GPUStat);
-		}
-
-#elif HAS_GPU_STATS
-
-	#if STATS
-		TStatId StatId {};
-	#endif
-	#if CSV_PROFILER_STATS
-		FName CsvStat = NAME_None;
-	#endif
-
-		FRHIBreadcrumbData_Stats(TStatId InStatId, FName InCsvStat)
-		{
-	#if STATS
-			StatId = InStatId;
-	#endif
-	#if CSV_PROFILER_STATS
-			CsvStat = InCsvStat;
-	#endif
-		}
-
-		bool ShouldComputeStat() const
-		{
-	#if STATS
-			return StatId.IsValidStat();
-	#elif CSV_PROFILER_STATS
-			return CsvStat != NAME_None;
-	#else
-			return false;
-	#endif
-		}
-
-		bool operator == (FRHIBreadcrumbData_Stats const& RHS) const
-		{
-	#if STATS
-			return StatId == RHS.StatId;
-	#elif CSV_PROFILER_STATS
-			return CsvStat == RHS.CsvStat;
-	#else
-			return true;
-	#endif
-		}
-
-		friend uint32 GetTypeHash(FRHIBreadcrumbData_Stats const& Stats)
-		{
-	#if STATS
-			return GetTypeHash(Stats.StatId);
-	#elif CSV_PROFILER_STATS
-			return GetTypeHash(Stats.CsvStat);
-	#else
-			return 0;
-	#endif
-		}
-
-#else
-
-		FRHIBreadcrumbData_Stats() = default;
-
-		bool ShouldComputeStat() const
-		{
-			return false;
-		}
-
-		bool operator == (FRHIBreadcrumbData_Stats const& RHS) const
-		{
-			return true;
-		}
-
-		friend uint32 GetTypeHash(FRHIBreadcrumbData_Stats const& Stats)
-		{
-			return 0;
-		}
-
-#endif
-	};
 
 	//
 	// Container for extra profiling-related data for each RHI breadcrumb.
@@ -173,15 +70,18 @@ namespace UE::RHI::GPUProfiler
 	class FRHIBreadcrumbData
 		// Use inheritance for empty-base-optimization.
 		: public FRHIBreadcrumbData_Location
-		, public FRHIBreadcrumbData_Stats
 	{
 	public:
 		TCHAR const* const StaticName;
 
-		FRHIBreadcrumbData(TCHAR const* StaticName, ANSICHAR const* File, uint32 Line, FRHIBreadcrumbData_Stats&& Stats)
+		// Random assigned color, based on static name
+		FColor const Color;
+
+		template <size_t N>
+		FRHIBreadcrumbData(TCHAR const(&StaticName)[N], ANSICHAR const* File, uint32 Line)
 			: FRHIBreadcrumbData_Location(File, Line)
-			, FRHIBreadcrumbData_Stats(MoveTemp(Stats))
 			, StaticName(StaticName)
+			, Color(FLinearColor::IntToDistinctColor(UE::HashStringFNV1a<uint32>(MakeStringView(StaticName, N - 1))).ToFColor(true))
 		{}
 	};
 
@@ -246,6 +146,9 @@ namespace UE::RHI::GPUProfiler
 		FRHIBreadcrumbAllocator* const Allocator = nullptr;
 
 		FRHIBreadcrumbData const& Data;
+#if HAS_GPU_STATS
+		UE::RHI::GPUProfiler::FGPUStat* GPUStat = nullptr;
+#endif
 	#if RHI_BREADCRUMBS_EMIT_CPU
 		uint32 TraceCpuSpecId = 0;
 		uint32 TraceCpuMetadataId = 0;
@@ -259,13 +162,20 @@ namespace UE::RHI::GPUProfiler
 		std::atomic<std::underlying_type_t<ERHIPipeline>> EndPipes   = std::underlying_type_t<ERHIPipeline>(ERHIPipeline::None);
 	#endif
 
-		FRHIBreadcrumbNode(FRHIBreadcrumbData const& Data, FRHIBreadcrumbAllocator& Allocator)
+		FRHIBreadcrumbNode(FRHIBreadcrumbData const& Data, FRHIBreadcrumbAllocator& Allocator, UE::RHI::GPUProfiler::FGPUStat* InGPUStat = nullptr)
 			: Allocator(&Allocator)
 			, Data(Data)
+#if HAS_GPU_STATS
+			, GPUStat(InGPUStat)
+#endif
 			, ID(NextID.fetch_add(1, std::memory_order_relaxed) | 0x80000000) // Set the top bit to avoid collision with zero (i.e. "no breadcrumb")
-		{}
+		{
+#if !HAS_GPU_STATS
+			(void)InGPUStat;
+#endif
+		}
 
-		FRHIBreadcrumbNode*      & GetNextPtr(ERHIPipeline Pipeline)       { return NextPtrs[GetRHIPipelineIndex(Pipeline)]; }
+		FRHIBreadcrumbNode*&       GetNextPtr(ERHIPipeline Pipeline)       { return NextPtrs[GetRHIPipelineIndex(Pipeline)]; }
 		FRHIBreadcrumbNode* const& GetNextPtr(ERHIPipeline Pipeline) const { return NextPtrs[GetRHIPipelineIndex(Pipeline)]; }
 
 		FRHIBreadcrumbNode* GetParent() const { return Parent; }
@@ -336,35 +246,29 @@ namespace UE::RHI::GPUProfiler
 	using FRHIBreadcrumb = FRHIBreadcrumbNode;
 
 	template <typename TDesc, typename... TValues>
-	using TRHIBreadcrumbInitializer = std::tuple<TDesc const*, std::tuple<TValues...>>;
+	using TRHIBreadcrumbInitializer = std::tuple<TDesc const*, std::tuple<TValues...>, UE::RHI::GPUProfiler::FGPUStat*>;
 
 	class FRHIBreadcrumbAllocatorArray : public TArray<TSharedRef<class FRHIBreadcrumbAllocator>, TInlineAllocator<2>>
 	{
 	public:
 		inline void AddUnique(FRHIBreadcrumbAllocator* Allocator);
+		inline bool Contains(FRHIBreadcrumbAllocator* Allocator);
 	};
 
 	class FRHIBreadcrumbAllocator : public TSharedFromThis<FRHIBreadcrumbAllocator>
 	{
+		static thread_local FRHIBreadcrumbAllocatorArray PendingDestruction;
+		static thread_local int32 DestructionDepth;
+
 		friend FRHIBreadcrumbNode;
 
 		FMemStackBase Inner;
 		FRHIBreadcrumbAllocatorArray Parents;
 
 	public:
+		RHI_API ~FRHIBreadcrumbAllocator();
+
 		FRHIBreadcrumbAllocatorArray const& GetParents() const { return Parents; }
-
-		template <typename TType, typename... TArgs>
-		TType* Alloc(TArgs&&... Args)
-		{
-			static_assert(std::is_trivially_destructible<TType>::value, "Only trivially destructable types may be used with the RHI breadcrumb allocator.");
-			return new (Inner.Alloc(sizeof(TType), alignof(TType))) TType(Forward<TArgs>(Args)...);
-		}
-
-		void* Alloc(uint32 Size, uint32 Align)
-		{
-			return Inner.Alloc(Size, Align);
-		}
 
 		template <typename TDesc, typename... TValues>
 		inline FRHIBreadcrumbNode* AllocBreadcrumb(TRHIBreadcrumbInitializer<TDesc, TValues...> const& Args);
@@ -377,15 +281,23 @@ namespace UE::RHI::GPUProfiler
 
 	inline void FRHIBreadcrumbAllocatorArray::AddUnique(FRHIBreadcrumbAllocator* Allocator)
 	{
+		if (!Contains(Allocator))
+		{
+			Add(Allocator->AsShared());
+		}
+	}
+
+	inline bool FRHIBreadcrumbAllocatorArray::Contains(FRHIBreadcrumbAllocator* Allocator)
+	{
 		for (TSharedRef<FRHIBreadcrumbAllocator> const& Existing : *this)
 		{
 			if (Allocator == &Existing.Get())
 			{
-				return;
+				return true;
 			}
 		}
 
-		Add(Allocator->AsShared());
+		return false;
 	}
 
 	//
@@ -1156,7 +1068,7 @@ namespace UE::RHI::GPUProfiler
 			uint32 GetTraceCpuSpec() const
 			{
 #if CPUPROFILERTRACE_ENABLED
-				if (TraceCpuSpecId == 0 && UE::RHI::GPUProfiler::FGpuProfilerTrace::IsAvailable())
+				if (TraceCpuSpecId == 0 && bool(CpuChannel))
 				{
 					FScopeLock Lock(&Cs);
 
@@ -1206,20 +1118,23 @@ namespace UE::RHI::GPUProfiler
 
 		public:
 			template <typename... TValues>
-			TRHIBreadcrumb(FRHIBreadcrumbAllocator& Allocator, TDesc const& Desc, TValues&&... Values)
-				: FRHIBreadcrumbNode(Desc, Allocator)
+			TRHIBreadcrumb(FRHIBreadcrumbAllocator& Allocator, TDesc const& Desc, UE::RHI::GPUProfiler::FGPUStat* InGPUStat, TValues&&... Values)
+				: FRHIBreadcrumbNode(Desc, Allocator, InGPUStat)
 				, TDesc::TValuesTuple(Forward<TValues>(Values)...)
 				, Desc(Desc)
 			{
 #if RHI_BREADCRUMBS_EMIT_CPU
-				TraceCpuSpecId = Desc.GetTraceCpuSpec();
-				if (TraceCpuSpecId)
+				if (bool(CpuChannel))
 				{
-					if (Desc.NumValues > 0)
+					TraceCpuSpecId = Desc.GetTraceCpuSpec();
+					if (TraceCpuSpecId)
 					{
-						UE::RHI::GPUProfiler::FMetadataSerializer Serializer;
-						Desc.SerializeValues(Serializer, *this);
-						TraceCpuMetadataId = FCpuProfilerTrace::OutputMetadata(TraceCpuSpecId, Serializer.GetData());
+						if (Desc.NumValues > 0)
+						{
+							UE::RHI::GPUProfiler::FMetadataSerializer Serializer;
+							Desc.SerializeValues(Serializer, *this);
+							TraceCpuMetadataId = FCpuProfilerTrace::OutputMetadata(TraceCpuSpecId, Serializer.GetData());
+						}
 					}
 				}
 #endif
@@ -1331,7 +1246,7 @@ namespace UE::RHI::GPUProfiler
 				TStringLiteralSize<decltype(FormatString)>::Value,						\
 				typename TFieldTraits<decltype(Values)>::TDescType...					\
 			> static const Desc(														\
-				  FRHIBreadcrumbData(StaticName, __FILE__, __LINE__, GPUStat)			\
+				  FRHIBreadcrumbData(StaticName, __FILE__, __LINE__)					\
 				, FormatString															\
 				, Values...																\
 			);																			\
@@ -1340,22 +1255,20 @@ namespace UE::RHI::GPUProfiler
 				&Desc,																	\
 				std::tuple<typename TFieldTraits<decltype(Values)>::ValueType...>(		\
 					TFieldTraits<decltype(Values)>::ForwardValue(Values)...				\
-				)																		\
+				),																		\
+				GPUStat																	\
 			);																			\
 		}
 
 	#define RHI_BREADCRUMB_DESC_FORWARD_VALUES(StaticName, FormatString, GPUStat) RHI_BREADCRUMB_PRIVATE_DEFINE(StaticName, FormatString, TValueRef , GPUStat)
 	#define RHI_BREADCRUMB_DESC_COPY_VALUES(   StaticName, FormatString, GPUStat) RHI_BREADCRUMB_PRIVATE_DEFINE(StaticName, FormatString, TValueType, GPUStat)
 
-	#if RHI_NEW_GPU_PROFILER && HAS_GPU_STATS	
-		#define RHI_GPU_STAT_ARGS(StatName) FRHIBreadcrumbData_Stats(&GPUStat_##StatName)
-		#define RHI_GPU_STAT_ARGS_NONE      FRHIBreadcrumbData_Stats(nullptr)
-	#elif HAS_GPU_STATS
-		#define RHI_GPU_STAT_ARGS(StatName) FRHIBreadcrumbData_Stats(GET_STATID(Stat_GPU_##StatName), CSV_STAT_FNAME(StatName))
-		#define RHI_GPU_STAT_ARGS_NONE      FRHIBreadcrumbData_Stats(TStatId(), NAME_None)
+	#if HAS_GPU_STATS
+		#define RHI_GPU_STAT_ARGS(StatName) (static_cast<UE::RHI::GPUProfiler::FGPUStat*>(&GPUStat_##StatName))
+		#define RHI_GPU_STAT_ARGS_NONE      (static_cast<UE::RHI::GPUProfiler::FGPUStat*>(nullptr))
 	#else
-		#define RHI_GPU_STAT_ARGS(StatName) FRHIBreadcrumbData_Stats()
-		#define RHI_GPU_STAT_ARGS_NONE      FRHIBreadcrumbData_Stats()
+		#define RHI_GPU_STAT_ARGS(StatName) (static_cast<UE::RHI::GPUProfiler::FGPUStat*>(nullptr))
+		#define RHI_GPU_STAT_ARGS_NONE      (static_cast<UE::RHI::GPUProfiler::FGPUStat*>(nullptr))
 	#endif
 
 	// Varargs in breadcrumb macros can be given a name by wrapping them with this macro.
@@ -1363,12 +1276,12 @@ namespace UE::RHI::GPUProfiler
 	#define RHI_BREADCRUMB_FIELD(Name, Value) std::forward_as_tuple(TEXT(Name), Value)
 
 	#define RHI_BREADCRUMB_EVENT_PRIVATE_IMPL(RHICmdList_Or_RHIContext, Stat, Condition, StaticName, Format, ...)\
-		TOptional<FRHIBreadcrumbScope> PREPROCESSOR_JOIN(BreadcrumbScope, __LINE__);							 \
+		TOptional<FRHIBreadcrumbScope> UE_JOIN(BreadcrumbScope, __LINE__);										 \
 		do																										 \
 		{																										 \
 			if (Condition)																						 \
 			{																									 \
-				PREPROCESSOR_JOIN(BreadcrumbScope, __LINE__).Emplace(											 \
+				UE_JOIN(BreadcrumbScope, __LINE__).Emplace(														 \
 					UE::RHI::Breadcrumbs::Private::GetRHICmdList(RHICmdList_Or_RHIContext),						 \
 					RHI_BREADCRUMB_DESC_FORWARD_VALUES(															 \
 						  StaticName																			 \

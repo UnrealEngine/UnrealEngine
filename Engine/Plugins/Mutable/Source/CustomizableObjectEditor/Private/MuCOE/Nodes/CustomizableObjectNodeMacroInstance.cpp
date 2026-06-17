@@ -137,7 +137,7 @@ void UCustomizableObjectNodeMacroInstance::AllocateDefaultPins(UCustomizableObje
 			PinData->VariableId = Variable->UniqueId;
 
 			const FName PinName = Variable->Name;
-			UEdGraphPin* Pin = CustomCreatePin(PinDirection, Variable->PinCategoryType, PinName, PinData);
+			CustomCreatePin(PinDirection, Variable->PinCategoryType, PinName, FText::FromName(PinName), PinData);
 		}
 	}
 }
@@ -157,13 +157,7 @@ void UCustomizableObjectNodeMacroInstance::PostEditChangeProperty(FPropertyChang
 }
 
 
-bool UCustomizableObjectNodeMacroInstance::IsExperimental() const
-{
-	return true;
-}
-
-
-UEdGraphPin* UCustomizableObjectNodeMacroInstance::GetMacroIOPin(ECOMacroIOType IONodeType, const FName& PinName) const
+UEdGraphPin* UCustomizableObjectNodeMacroInstance::GetMacroTunnelPin(ECOMacroIOType IONodeType, const FName& PinName) const
 {
 	UEdGraphPin* MacroIOPin = nullptr;
 

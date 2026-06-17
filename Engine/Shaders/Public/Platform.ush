@@ -135,12 +135,20 @@
 #define COMPILER_SUPPORTS_WAVE_SIZE 0
 #endif
 
+#ifndef COMPILER_SUPPORTS_WAVE_MATCH_INTRINSICS
+#define COMPILER_SUPPORTS_WAVE_MATCH_INTRINSICS 0
+#endif
+
 #ifndef COMPILER_FORCE_WAVE32_MODE
 #define COMPILER_FORCE_WAVE32_MODE
 #endif
 
 #ifndef COMPILER_ALLOW_CS_DERIVATIVES
 #define COMPILER_ALLOW_CS_DERIVATIVES
+#endif
+
+#ifndef COMPILER_ALLOW_NON_UNIFORM_DESCRIPTORS
+#define COMPILER_ALLOW_NON_UNIFORM_DESCRIPTORS
 #endif
 
 #ifndef PLATFORM_REQUIRES_UNWRAPPED_MESH_SHADER_ARGS
@@ -516,27 +524,31 @@
 #define UB_CB_MEMBER_NAME(           UBName,         MemberName) UBName##_##MemberName
 #define UB_CB_PREFIXED_MEMBER_NAME(  UBName, Prefix, MemberName) Prefix##UBName##_##MemberName
 #define UB_CB_DEFINITION_END(        UBName                    ) }
-#define UB_CB_DEFINITION_END_REG(    UBName, Register, Space   ) UB_CB_DEFINITION_END(UBName)
+#define UB_CB_FINALIZE(              UBName                    )
+#define UB_CB_FINALIZE_REG(          UBName, Register, Space   )
 #define UB_CB_MEMBER_ACCESS(         UBName,         MemberName) UBName##_##MemberName
 #define UB_CB_PREFIXED_MEMBER_ACCESS(UBName, Prefix, MemberName) Prefix##UBName##_##MemberName
 
-#define UB_CB_DECL_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##_##GlobalName
-#define UB_CB_DECL_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
+#define UB_CB_REMAP_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##_##GlobalName
+#define UB_CB_REMAP_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
 
 #define UB_CB_UNIFORM_BLOCK(UBName, MemberName) UB_FLOAT(4) UB_CB_MEMBER_NAME(UBName,MemberName)[PLATFORM_MAX_UNIFORM_BUFFER_RANGE_FLOAT4]
 
 #if PLATFORM_SUPPORTS_CONSTANTBUFFER_OBJECT
-	#define UB_CBO_DEFINITION_START(      UBName                    ) struct F##UBName##Constants {
+	#define UB_CBO_TYPE(UBName) F##UBName##Constants
+
+	#define UB_CBO_DEFINITION_START(      UBName                    ) struct UB_CBO_TYPE(UBName) {
 	#define UB_CBO_DEFINITION_START_REG(  UBName, Register, Space   ) UB_CBO_DEFINITION_START(UBName)
 	#define UB_CBO_MEMBER_NAME(           UBName,         MemberName) MemberName
 	#define UB_CBO_PREFIXED_MEMBER_NAME(  UBName, Prefix, MemberName) Prefix##MemberName
-	#define UB_CBO_DEFINITION_END(        UBName                    ) }; ConstantBuffer<F##UBName##Constants> UBName;
-	#define UB_CBO_DEFINITION_END_REG(    UBName, Register, Space   ) }; ConstantBuffer<F##UBName##Constants> UBName : register(b##Register, space##Space);
+	#define UB_CBO_DEFINITION_END(        UBName                    ) };
+	#define UB_CBO_FINALIZE(              UBName                    ) ConstantBuffer<UB_CBO_TYPE(UBName)> UBName;
+	#define UB_CBO_FINALIZE_REG(          UBName, Register, Space   ) ConstantBuffer<UB_CBO_TYPE(UBName)> UBName : register(b##Register, space##Space);
 	#define UB_CBO_MEMBER_ACCESS(         UBName,         MemberName) UBName##.##MemberName
 	#define UB_CBO_PREFIXED_MEMBER_ACCESS(UBName, Prefix, MemberName) UBName##.##Prefix##MemberName
 
-	#define UB_CBO_DECL_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##.##GlobalName
-	#define UB_CBO_DECL_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
+	#define UB_CBO_REMAP_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##.##GlobalName
+	#define UB_CBO_REMAP_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
 
 	#define UB_CBO_UNIFORM_BLOCK(UBName, MemberName) UB_FLOAT(4) UB_CBO_MEMBER_NAME(UBName,MemberName)[PLATFORM_MAX_UNIFORM_BUFFER_RANGE_FLOAT4]
 
@@ -546,12 +558,13 @@
 	#define UB_CBO_MEMBER_NAME(           UBName,         MemberName) UB_CB_MEMBER_NAME(UBName,MemberName)
 	#define UB_CBO_PREFIXED_MEMBER_NAME(  UBName, Prefix, MemberName) UB_CB_PREFIXED_MEMBER_NAME(UBName,Prefix,MemberName)
 	#define UB_CBO_DEFINITION_END(        UBName                    ) UB_CB_DEFINITION_END(UBName)
-	#define UB_CBO_DEFINITION_END_REG(    UBName, Register, Space   ) UB_CB_DEFINITION_END_REG(UBName,Register,Space)
+	#define UB_CBO_FINALIZE(              UBName                    ) UB_CB_FINALIZE(UBName)
+	#define UB_CBO_FINALIZE_REG(          UBName, Register, Space   ) UB_CB_FINALIZE_REG(UBName,Register,Space)
 	#define UB_CBO_MEMBER_ACCESS(         UBName,         MemberName) UB_CB_MEMBER_ACCESS(UBName,MemberName)
 	#define UB_CBO_PREFIXED_MEMBER_ACCESS(UBName, Prefix, MemberName) UB_CB_PREFIXED_MEMBER_ACCESS(UBName,Prefix,MemberName)
 
-	#define UB_CBO_DECL_PARAMETER(UBName, StructName, GlobalName) UB_CB_DECL_PARAMETER(UBName,StructName,GlobalName)
-	#define UB_CBO_DECL_RESOURCE( UBName, StructName, GlobalName) UB_CB_DECL_RESOURCE(UBName,StructName,GlobalName)
+	#define UB_CBO_REMAP_PARAMETER(UBName, StructName, GlobalName) UB_CB_REMAP_PARAMETER(UBName,StructName,GlobalName)
+	#define UB_CBO_REMAP_RESOURCE( UBName, StructName, GlobalName) UB_CB_REMAP_RESOURCE(UBName,StructName,GlobalName)
 
 	#define UB_CBO_UNIFORM_BLOCK(UBName, MemberName) UB_CB_UNIFORM_BLOCK(UBName, MemberName)
 #endif
@@ -598,6 +611,10 @@
 #define PLATFORM_SUPPORTS_VERTEX_SHADER_UAVS 0
 #endif
 
+#ifndef PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+#define PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS 0
+#endif
+
 
 // ---------------------------------------------------- Compiler specific defaults and fallbacks
 
@@ -615,7 +632,7 @@
 
 #if !defined(PLATFORM_SUPPORTS_SHADER_TIMESTAMP)
 #if USE_NVAPI_TIMESTAMP
-	#include "/Engine/Shared/ThirdParty/NVIDIA/nvHLSLExtns.h"
+	#include "NvidiaExtensionsCommon.ush"
 
 	#define PLATFORM_SUPPORTS_SHADER_TIMESTAMP 1
 
@@ -700,6 +717,10 @@
 #define COMPILER_SUPPORTS_WAVE_PERMUTE 0
 #endif
 
+#ifndef COMPILER_SUPPORTS_WAVE_READCROSSLANE
+#define COMPILER_SUPPORTS_WAVE_READCROSSLANE 0
+#endif
+
 // Mirrors GRHISupportsPrimitiveShaders.
 #ifndef COMPILER_SUPPORTS_PRIMITIVE_SHADERS
 #define COMPILER_SUPPORTS_PRIMITIVE_SHADERS 0
@@ -774,9 +795,12 @@ void ShaderYield()
 
 #endif // SM6_PROFILE || SM5_PROFILE || COMPILER_SUPPORTS_ATTRIBUTES
 
+
+#ifndef EARLYDEPTHSTENCIL // Might have been already defined in PlatformCommon.ush
 #if SM6_PROFILE || SM5_PROFILE || METAL_SM5_IOS_TVOS_PROFILE || METAL_SM5_PROFILE || METAL_SM6_PROFILE || ES3_1_PROFILE || VULKAN_PROFILE_SM5 || VULKAN_PROFILE_SM6
 #define EARLYDEPTHSTENCIL [earlydepthstencil]
 #endif
+#endif // EARLYDEPTHSTENCIL
 
 #if COMPILER_SUPPORTS_DUAL_SOURCE_BLENDING_SLOT_DECORATION
 #define DUAL_SOURCE_BLENDING_SLOT(SLOT) [[vk::location(0), vk::index(SLOT)]]
@@ -1023,9 +1047,25 @@ void WriteDispatchIndirectArgs(RWBuffer<uint> RWIndirectDispatchArgsBuffer, in u
 // sizeof(FRHIDrawIndirectParameters) / sizeof(uint)
 #define DRAW_INDIRECT_UINT_COUNT 4
 
+void WriteIndirectDrawArgs(RWBuffer<uint> OutIndirectArgsBuffer, in uint InIndex, in uint InVertexCount, in uint InInstanceCount, in uint StartVertexLocation=0, in uint StartInstanceLocation=0)
+{
+	OutIndirectArgsBuffer[DRAW_INDIRECT_UINT_COUNT * InIndex + 0] = InVertexCount;
+	OutIndirectArgsBuffer[DRAW_INDIRECT_UINT_COUNT * InIndex + 1] = InInstanceCount;
+	OutIndirectArgsBuffer[DRAW_INDIRECT_UINT_COUNT * InIndex + 2] = StartVertexLocation;
+	OutIndirectArgsBuffer[DRAW_INDIRECT_UINT_COUNT * InIndex + 3] = StartInstanceLocation;
+}
+
 // sizeof(FRHIDrawIndexedIndirectParameters) / sizeof(uint)
 #define DRAW_INDEXED_INDIRECT_UINT_COUNT 5
 
+void WriteIndirectIndexedDrawArgs(RWBuffer<uint> OutIndirectArgsBuffer, in uint InIndex, in uint InIndexCount, in uint InInstanceCount, in uint InStartIndexLocation=0, in uint InBaseVertexLocation=0, in uint InStartInstanceLocation=0)
+{
+	OutIndirectArgsBuffer[DRAW_INDEXED_INDIRECT_UINT_COUNT * InIndex + 0] = InIndexCount;
+	OutIndirectArgsBuffer[DRAW_INDEXED_INDIRECT_UINT_COUNT * InIndex + 1] = InInstanceCount;
+	OutIndirectArgsBuffer[DRAW_INDEXED_INDIRECT_UINT_COUNT * InIndex + 2] = InStartIndexLocation;
+	OutIndirectArgsBuffer[DRAW_INDEXED_INDIRECT_UINT_COUNT * InIndex + 3] = InBaseVertexLocation;
+	OutIndirectArgsBuffer[DRAW_INDEXED_INDIRECT_UINT_COUNT * InIndex + 4] = InStartInstanceLocation;
+}
 
 // ---------------------------------------------------- Compiler missing implementations
 
@@ -1412,8 +1452,30 @@ uint2 WaveBallot( bool Expr )
 #ifndef WaveReadLaneLast
 uint WaveGetActiveLaneIndexLast()
 {
-	uint2 ActiveMask = WaveActiveBallot( true ).xy;
-	return firstbithigh( ActiveMask.y ? ActiveMask.y : ActiveMask.x ) + ( ActiveMask.y ? 32 : 0 );
+	uint4 ActiveMask = WaveActiveBallot(true);
+	uint Value, Offset;
+	if (ActiveMask.w)
+	{
+		Value = ActiveMask.w;
+		Offset = 96;
+	}
+	else if (ActiveMask.z)
+	{
+		Value = ActiveMask.z;
+		Offset = 64;
+	}
+	else if (ActiveMask.y)
+	{
+		Value = ActiveMask.y;
+		Offset = 32;
+	}
+	else
+	{
+		Value = ActiveMask.x;
+		Offset = 0;
+	}
+	// v_ffbh_u32 converts SGPR to VGPR on AMD, so force back to SGPR with WaveReadLaneFirst.
+	return WaveReadLaneFirst(firstbithigh(Value)) + Offset;
 }
 
 #define WaveReadLaneLast(x) WaveReadLaneAt( x, WaveGetActiveLaneIndexLast() )
@@ -1473,3 +1535,22 @@ uint WaveGetActiveLaneIndexLast()
 #define GET_SCALAR_ARRAY_ELEMENT(PackedArray, ElementIndex) PackedArray[(uint)ElementIndex>>2u][(uint)ElementIndex&3u]
 #endif
 
+// Specialization constant support
+#ifndef UE_DECL
+	#define UE_DECL(Name)
+#endif
+#ifndef UE_EVAL
+	#if ENABLE_SPECIALIZATION_CONSTANTS
+		#define UE_EVAL(Name) Name##_DEFAULT
+	#else
+		#define UE_EVAL(Name) Name
+	#endif
+#endif
+
+// Used by platforms that need extra decorations in pixel shaders when used with mesh shaders in pipelines
+#ifndef MESH_SHADING_PER_PRIMITIVE_ATTRIBUTE
+	#define MESH_SHADING_PER_PRIMITIVE_ATTRIBUTE
+#endif
+#ifndef MESH_SHADING_COMPATIBLE_PS_ENTRY_POINT
+	#define MESH_SHADING_COMPATIBLE_PS_ENTRY_POINT
+#endif

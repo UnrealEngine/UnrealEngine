@@ -43,7 +43,7 @@ namespace EpicGames.Horde.Common
 		public int Offset { get; private set; }
 		public int Length { get; private set; }
 
-		public StringView Token => new StringView(Input, Offset, Length);
+		public StringView Token => new(Input, Offset, Length);
 		public TokenType Type { get; private set; }
 		public string? Scalar { get; private set; }
 
@@ -218,7 +218,7 @@ namespace EpicGames.Horde.Common
 			return true;
 		}
 
-		static readonly Dictionary<StringView, ulong> s_sizeSuffixes = new Dictionary<StringView, ulong>(StringViewComparer.OrdinalIgnoreCase)
+		static readonly Dictionary<StringView, ulong> s_sizeSuffixes = new(StringViewComparer.OrdinalIgnoreCase)
 		{
 			["kb"] = 1024UL,
 			["Mb"] = 1024UL * 1024,
@@ -245,7 +245,7 @@ namespace EpicGames.Horde.Common
 					endIdx++;
 				}
 
-				StringView suffix = new StringView(Input, offset, endIdx - offset);
+				StringView suffix = new(Input, offset, endIdx - offset);
 
 				ulong size;
 				if (!s_sizeSuffixes.TryGetValue(suffix, out size))
@@ -333,17 +333,17 @@ namespace EpicGames.Horde.Common
 		/// </summary>
 		public string? Error { get; private set; }
 
-		readonly List<Token> _tokens = new List<Token>();
-		readonly List<string> _strings = new List<string>();
+		readonly List<Token> _tokens = [];
+		readonly List<string> _strings = [];
 
-		static readonly IEnumerable<string> s_trueScalar = new[] { "true" };
-		static readonly IEnumerable<string> s_falseScalar = new[] { "false" };
+		static readonly IEnumerable<string> s_trueScalar = ["true"];
+		static readonly IEnumerable<string> s_falseScalar = ["false"];
 
 		private Condition(string text)
 		{
 			Text = text;
 
-			TokenReader reader = new TokenReader(text);
+			TokenReader reader = new(text);
 			if (reader.Type != TokenType.End)
 			{
 				Error = ParseOrExpr(reader);
@@ -377,7 +377,7 @@ namespace EpicGames.Horde.Common
 		/// <returns>The new condition object</returns>
 		public static Condition Parse(string text)
 		{
-			Condition condition = new Condition(text);
+			Condition condition = new(text);
 			if (!condition.IsValid())
 			{
 				throw new ConditionException(condition.Error!);
@@ -599,7 +599,7 @@ namespace EpicGames.Horde.Common
 				TokenType.True => s_trueScalar,
 				TokenType.False => s_falseScalar,
 				TokenType.Identifier => getPropertyValues(_strings[token.Index]),
-				TokenType.Scalar => new string[] { _strings[token.Index] },
+				TokenType.Scalar => [_strings[token.Index]],
 				_ => throw new InvalidOperationException("Invalid token type")
 			};
 		}
@@ -619,7 +619,7 @@ namespace EpicGames.Horde.Common
 		/// Implicit conversion from string to conditions
 		/// </summary>
 		/// <param name="text"></param>
-		[return: NotNullIfNotNull("Text")]
+		[return: NotNullIfNotNull(nameof(text))]
 		public static implicit operator Condition?(string? text)
 		{
 			if (text == null)

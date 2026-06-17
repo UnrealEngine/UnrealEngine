@@ -5,6 +5,8 @@
 #include "D3D12IntelExtensions.h"
 #include "D3D12RayTracing.h"
 #include "D3D12ExplicitDescriptorCache.h"
+#include "D3D12Tracing.h"
+#include "HAL/Platform.h"
 
 static TAutoConsoleVariable<int32> CVarD3D12GPUTimeout(
 	TEXT("r.D3D12.GPUTimeout"),
@@ -35,9 +37,7 @@ static uint32 GetQueryHeapPoolIndex(D3D12_QUERY_HEAP_TYPE HeapType)
 
 FD3D12Timing::FD3D12Timing(FD3D12Queue& Queue)
 	: Queue(Queue)
-#if RHI_NEW_GPU_PROFILER
 	, EventStream(Queue.GetProfilerQueue())
-#endif
 {}
 
 FD3D12Queue::FD3D12Queue(FD3D12Device* Device, ED3D12QueueType QueueType, int32 QueueIndex)
@@ -84,7 +84,6 @@ FD3D12Queue::~FD3D12Queue()
 	check(PendingInterrupt.IsEmpty());
 }
 
-#if RHI_NEW_GPU_PROFILER
 UE::RHI::GPUProfiler::FQueue FD3D12Queue::GetProfilerQueue() const
 {
 	UE::RHI::GPUProfiler::FQueue Queue;
@@ -101,15 +100,11 @@ UE::RHI::GPUProfiler::FQueue FD3D12Queue::GetProfilerQueue() const
 
 	return Queue;
 }
-#endif // RHI_NEW_GPU_PROFILER
 
 FD3D12Device::FD3D12Device(FRHIGPUMask InGPUMask, FD3D12Adapter* InAdapter)
 	: FD3D12SingleNodeGPUObject(InGPUMask)
 	, FD3D12AdapterChild       (InAdapter)
 	, TileMappingFence         (nullptr)
-#if (RHI_NEW_GPU_PROFILER == 0)
-	, GPUProfilingData         (this)
-#endif
 	, ResidencyManager         (*this)
 	, DescriptorHeapManager    (this)
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
@@ -189,23 +184,6 @@ ID3D12Device* FD3D12Device::GetDevice()
 {
 	return GetParentAdapter()->GetD3DDevice();
 }
-
-#if D3D12_RHI_RAYTRACING
-ID3D12Device5* FD3D12Device::GetDevice5()
-{
-	return GetParentAdapter()->GetD3DDevice5();
-}
-
-ID3D12Device7* FD3D12Device::GetDevice7()
-{
-	return GetParentAdapter()->GetD3DDevice7();
-}
-
-ID3D12Device9* FD3D12Device::GetDevice9()
-{
-	return GetParentAdapter()->GetD3DDevice9();
-}
-#endif // D3D12_RHI_RAYTRACING
 
 #if D3D12_SUPPORTS_DXGI_DEBUG
 typedef HRESULT(WINAPI *FDXGIGetDebugInterface1)(UINT, REFIID, void **);
@@ -334,10 +312,9 @@ void FD3D12Device::SetupAfterDeviceCreation()
 		HMODULE DxgiDLL = LoadLibraryA("dxgi.dll");
 		if (DxgiDLL)
 		{
-#pragma warning(push)
-#pragma warning(disable: 4191) // disable the "unsafe conversion from 'FARPROC' to 'blah'" warning
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 			DXGIGetDebugInterface1FnPtr = (FDXGIGetDebugInterface1)(GetProcAddress(DxgiDLL, "DXGIGetDebugInterface1"));
-#pragma warning(pop)
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 			FreeLibrary(DxgiDLL);
 		}
 		
@@ -407,24 +384,27 @@ void FD3D12Device::SetupAfterDeviceCreation()
 	UpdateMSAASettings();
 
 #if D3D12_RHI_RAYTRACING
-	check(RayTracingCompactionRequestHandler == nullptr);
-	RayTracingCompactionRequestHandler = new FD3D12RayTracingCompactionRequestHandler(this);
-	for (FD3D12Queue& Queue : Queues)
+	if (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6)
 	{
-		const size_t DispatchRaysSize = sizeof(D3D12_DISPATCH_RAYS_DESC);
+		check(RayTracingCompactionRequestHandler == nullptr);
+		RayTracingCompactionRequestHandler = new FD3D12RayTracingCompactionRequestHandler(this);
+		for (FD3D12Queue& Queue : Queues)
+		{
+			const size_t DispatchRaysSize = sizeof(D3D12_DISPATCH_RAYS_DESC);
 
-		const D3D12_RESOURCE_DESC DispatchRaysBufferDesc = CD3DX12_RESOURCE_DESC::Buffer(DispatchRaysSize, D3D12RHI_RESOURCE_FLAG_ALLOW_INDIRECT_BUFFER | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-		const FRHIBufferCreateDesc CreateDesc =
-			FRHIBufferCreateDesc::Create(TEXT("DispatchRaysDescBuffer"), DispatchRaysSize, 0, EBufferUsageFlags::DrawIndirect)
-			.SetGPUMask(GetGPUMask())
-			.SetInitialState(ERHIAccess::IndirectArgs);
+			const D3D12_RESOURCE_DESC DispatchRaysBufferDesc = CD3DX12_RESOURCE_DESC::Buffer(DispatchRaysSize, D3D12RHI_RESOURCE_FLAG_ALLOW_INDIRECT_BUFFER | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::Create(TEXT("DispatchRaysDescBuffer"), DispatchRaysSize, 0, EBufferUsageFlags::DrawIndirect)
+				.SetGPUMask(GetGPUMask())
+				.SetInitialState(ERHIAccess::IndirectArgs);
 
-		Queue.RayTracingDispatchRaysDescBuffer = GetParentAdapter()->CreateRHIBuffer(
-			DispatchRaysBufferDesc,
-			256,
-			CreateDesc,
-			ED3D12ResourceStateMode::MultiState,
-			ED3D12Access::IndirectArgs);
+			Queue.RayTracingDispatchRaysDescBuffer = GetParentAdapter()->CreateRHIBuffer(
+				DispatchRaysBufferDesc,
+				256,
+				CreateDesc,
+				ED3D12ResourceStateMode::MultiState,
+				ED3D12Access::IndirectArgs);
+		}
 	}
 #endif // D3D12_RHI_RAYTRACING
 
@@ -458,6 +438,7 @@ void FD3D12Device::CleanupResources()
 		Manager.CleanupResources();
 	}
 	OnlineDescriptorManager.CleanupResources();
+	GlobalSamplerHeap.CleanupResources();
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	BindlessDescriptorManager.CleanupResources();
@@ -574,7 +555,7 @@ void FD3D12Device::BlockUntilIdle()
 
 	for (uint32 QueueTypeIndex = 0; QueueTypeIndex < (uint32)ED3D12QueueType::Count; ++QueueTypeIndex)
 	{
-		FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU, TEXT("BlockUntilGPUIdle"));
+		FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU, UE_D3D12_STATIC_FNAME("BlockUntilGPUIdle"));
 
 		FD3D12Payload* Payload = new FD3D12Payload(GetQueue((ED3D12QueueType)QueueTypeIndex));
 		Payload->SyncPointsToSignal.Add(SyncPoint);
@@ -582,6 +563,8 @@ void FD3D12Device::BlockUntilIdle()
 
 		Payloads.Add(Payload);
 		SyncPoints.Add(SyncPoint);
+
+		IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12::SignalSyncPoint(Payload, SyncPoint));
 	}
 
 	FD3D12DynamicRHI::GetD3DRHI()->SubmitPayloads(MoveTemp(Payloads));
@@ -632,8 +615,8 @@ D3D12_RESOURCE_ALLOCATION_INFO FD3D12Device::GetResourceAllocationInfoUncached(c
 		if (Result.SizeInBytes == UINT64_MAX)
 		{
 			// The description provided caused an error per the docs. This will almost certainly crash outside this fn.
-			UE_LOG(LogD3D12RHI, Error, TEXT("D3D12 GetResourceAllocationInfo failed - likely a resource was requested that has invalid allocation info (e.g. is an invalid texture size)"));
-			UE_LOG(LogD3D12RHI, Error, TEXT("     W %llu H %d depth %d mips %d pf %d"), InDesc.Width, InDesc.Height, InDesc.DepthOrArraySize, InDesc.MipLevels, InDesc.PixelFormat);
+			UE_LOGF(LogD3D12RHI, Error, "D3D12 GetResourceAllocationInfo failed - likely a resource was requested that has invalid allocation info (e.g. is an invalid texture size)");
+			UE_LOGF(LogD3D12RHI, Error, "     W %llu H %d depth %d mips %d pf %d", InDesc.Width, InDesc.Height, InDesc.DepthOrArraySize, InDesc.MipLevels, InDesc.PixelFormat);
 		}
 	}
 	return Result;
@@ -809,30 +792,6 @@ uint64 FD3D12Device::GetTimestampFrequency(ED3D12QueueType QueueType)
 	VERIFYD3D12RESULT(Queues[(uint32)QueueType].D3DCommandQueue->GetTimestampFrequency(&Frequency));
 	return Frequency;
 }
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-FGPUTimingCalibrationTimestamp FD3D12Device::GetCalibrationTimestamp(ED3D12QueueType QueueType)
-{
-	check(QueueType != ED3D12QueueType::Copy || GetParentAdapter()->AreCopyQueueTimestampQueriesSupported());
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(D3D12GetCalibrationTimestamp);
-
-	uint64 GPUTimestampFrequency = GetTimestampFrequency(QueueType);
-
-	LARGE_INTEGER CPUTimestempFrequency;
-	QueryPerformanceFrequency(&CPUTimestempFrequency);
-
-	uint64 GPUTimestamp, CPUTimestamp;
-	VERIFYD3D12RESULT(Queues[(uint32)QueueType].D3DCommandQueue->GetClockCalibration(&GPUTimestamp, &CPUTimestamp));
-
-	FGPUTimingCalibrationTimestamp Result = {};
-
-	Result.GPUMicroseconds = uint64(GPUTimestamp * (1e6 / GPUTimestampFrequency));
-	Result.CPUMicroseconds = uint64(CPUTimestamp * (1e6 / CPUTimestempFrequency.QuadPart));
-
-	return Result;
-}
-#endif // (RHI_NEW_GPU_PROFILER == 0)
 
 void FD3D12Device::InitExplicitDescriptorHeap()
 {

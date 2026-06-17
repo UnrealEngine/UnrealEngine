@@ -1,14 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+// These tests rely on us reaching into core using private
+// header includes which is sometimes not so fine.
+#if !defined(AUTORTFMTESTS_NO_PEEKING_AT_PRIVATES)
+
 #include "API.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
 #include "CoreTypes.h"
+#include "ProfilingDebugging/CallstackTrace.h"
+#include "ProfilingDebugging/CallstackTracePrivate.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
 
-UE_TRACE_CHANNEL_DEFINE(AutoRTFMInsightsChannel)
+UE_TRACE_CHANNEL_DEFINE(AutoRTFMInsightsChannel, "AutoRTFM transaction testing and profiling.")
 
 struct AutoRTFMInsightsDeferer final
 {
@@ -536,4 +542,20 @@ TEST_CASE("Insights")
 		});
 	}
 #endif
+
+#if UE_CALLSTACK_TRACE_ENABLED
+	SECTION("CallstackTrace")
+	{
+		AutoRTFMInsightsDeferer Callstack(CallstackChannel);
+		REQUIRE(UE_TRACE_CHANNELEXPR_IS_ENABLED(CallstackChannel));
+
+		const int OutwithTransactionId = CallstackTrace_GetCurrentId();
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(OutwithTransactionId != CallstackTrace_GetCurrentId());
+		});
+	}
+#endif
 }
+
+#endif // !defined(AUTORTFMTESTS_NO_PEEKING_AT_PRIVATES)

@@ -665,11 +665,19 @@ public:
 	GEOMETRYCOLLECTIONENGINE_API virtual void AddTorqueInRadians(FVector Torque, FName BoneName = NAME_None, bool bAccelChange = false) override;
 	GEOMETRYCOLLECTIONENGINE_API virtual void PostLoad() override;
 	GEOMETRYCOLLECTIONENGINE_API virtual void SetPhysMaterialOverride(UPhysicalMaterial* NewPhysMaterial) override;
+	GEOMETRYCOLLECTIONENGINE_API virtual void SetLinearDamping(float InDamping) override;
+	GEOMETRYCOLLECTIONENGINE_API virtual void SetAngularDamping(float InDamping) override;
+
 protected:
 	GEOMETRYCOLLECTIONENGINE_API virtual void OnComponentCollisionSettingsChanged(bool bUpdateOverlaps=true) override;
 	GEOMETRYCOLLECTIONENGINE_API virtual bool CanBeUsedInPhysicsReplication(const FName BoneName = NAME_None) const override;
 	//~ End UPrimitiveComponent Interface.
 
+	UFUNCTION(BlueprintCallable, Category = "ChaosPhysics")
+	GEOMETRYCOLLECTIONENGINE_API void SetLinearDampingPerTransform(const TArray<int32>& TransformIndices, float InDamping);
+
+	UFUNCTION(BlueprintCallable, Category = "ChaosPhysics")
+	GEOMETRYCOLLECTIONENGINE_API void SetAngularDampingPerTransform(const TArray<int32>& TransformIndices, float InDamping);
 
 	//~ Begin UMeshComponent Interface.	
 public:
@@ -1227,6 +1235,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Physics")
 	GEOMETRYCOLLECTIONENGINE_API void SetNotifyCrumblings(bool bNewNotifyCrumblings, bool bNewCrumblingEventIncludesChildren = false);
 
+	/** Changes whether or not this component will get future trailing notifications. */
+	UFUNCTION(BlueprintCallable, Category = "Physics")
+	GEOMETRYCOLLECTIONENGINE_API void SetNotifyTrailings(bool bNewNotifyTrailings);
+
 	/** Changes whether or not this component will get future global break notifications. */
 	UFUNCTION(BlueprintCallable, Category = "Physics")
 	GEOMETRYCOLLECTIONENGINE_API void SetNotifyGlobalBreaks(bool bNewNotifyGlobalBreaks);
@@ -1243,6 +1255,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Physics")
 	GEOMETRYCOLLECTIONENGINE_API void SetNotifyGlobalCrumblings(bool bNewNotifyGlobalCrumblings, bool bGlobalNewCrumblingEventIncludesChildren);
 	
+	/** Changes whether or not this component will get future global trailing notifications. */
+	UFUNCTION(BlueprintCallable, Category = "Physics")
+	GEOMETRYCOLLECTIONENGINE_API void SetNotifyGlobalTrailings(bool bNewNotifyGlobalTrailings);
+
 	/** Overrideable native notification */
 	virtual void NotifyBreak(const FChaosBreakEvent& Event) {};
 
@@ -1327,6 +1343,20 @@ public:
 	GEOMETRYCOLLECTIONENGINE_API TArray<FTransform> GetComponentSpaceTransforms();
 
 	GEOMETRYCOLLECTIONENGINE_API const TArray<FTransform3f>& GetComponentSpaceTransforms3f();
+
+	/**
+	* Get current transforms
+	* The transforms are representing the center of mass of each piece and are in component space 
+	*/
+	UFUNCTION(BlueprintCallable, Category = "ChaosPhysics")
+	GEOMETRYCOLLECTIONENGINE_API TArray<FTransform> GetCurrentTransforms();
+
+	/**
+	* Get current transforms from a specific list of indices
+	* The transforms are representing the center of mass of each piece and are in component space
+	*/
+	UFUNCTION(BlueprintCallable, Category = "ChaosPhysics")
+	GEOMETRYCOLLECTIONENGINE_API TArray<FTransform> GetCurrentTransformsFromIndices(const TArray<int32>& TransformIndices);
 
 	GEOMETRYCOLLECTIONENGINE_API const FGeometryDynamicCollection* GetDynamicCollection() const;
 	GEOMETRYCOLLECTIONENGINE_API FGeometryDynamicCollection* GetDynamicCollection();  // TEMP HACK?
@@ -1439,15 +1469,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ChaosPhysics|Events|Global")
 	bool bNotifyGlobalBreaks;
 
-	/** If true, this component will generate collision events  that will be listened by the global event relay. */
+	/** If true, this component will generate collision events that will be listened by the global event relay. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ChaosPhysics|Events|Global")
 	bool bNotifyGlobalCollisions;
 
-	/** If true, this component will generate removal events  that will be listened by the global event relay. */
+	/** If true, this component will generate removal events that will be listened by the global event relay. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ChaosPhysics|Events|Global")
 	bool bNotifyGlobalRemovals;
 
-	/** If true, this component will generate crumbling events  that will be listened by the global event relay. */
+	/** If true, this component will generate crumbling events that will be listened by the global event relay. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ChaosPhysics|Events|Global")
 	bool bNotifyGlobalCrumblings;
 
@@ -1455,6 +1485,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ChaosPhysics|Events|Global", meta = (EditCondition = "bNotifyGlobalCrumblings"))
 	bool bGlobalCrumblingEventIncludesChildren;
 
+	/** If true, this component will generate trailing events that will be listened by the global event relay. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ChaosPhysics|Events|Global")
+	bool bNotifyGlobalTrailings;
 
 	/** If true, this component will save linear and angular velocities on its DynamicCollection. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ChaosPhysics|General")
@@ -1468,11 +1501,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ChaosPhysics|General")
 	bool bShowBoneColors;
 
-	/** 
-	* Relocate the component so that the original offset to the root bone is maintained
-	* This only works when the root bone is moving whole being dynamically simulated 
-	* Note: Once the root element is broken, the component will no longer update its position
-	*/
+	/**
+	 * Move the component each tick to follow the dynamically-simulated root bone; stops once the root breaks.
+	 * Not supported for kinematic roots or cluster union members.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ChaosPhysics|General")
 	bool bUpdateComponentTransformToRootBone;
 
@@ -1686,8 +1718,8 @@ private:
 
 	uint32 NavmeshInvalidationTimeSliceIndex;
 
-	FCollisionFilterData InitialSimFilter;
-	FCollisionFilterData InitialQueryFilter;
+	Chaos::Filter::FShapeFilterData InitialShapeFilterData;
+	Chaos::Filter::FInstanceData InitialFilterInstanceData;
 	float CurrentCacheTime;
 	FChaosUserData PhysicsUserData;
 

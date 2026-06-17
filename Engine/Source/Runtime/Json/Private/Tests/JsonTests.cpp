@@ -32,7 +32,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 {
 	// Null Case
 	{
-		const FString InputString = TEXT("");
+		const FString InputString;
 		TSharedRef< TJsonReader<> > Reader = TJsonReaderFactory<>::Create( InputString );
 
 		TSharedPtr<FJsonObject> Object;
@@ -42,7 +42,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 
 	// Empty Object Case
 	{
-		const FString InputString = TEXT("{}");
+		const FString InputString = "{}";
 		TSharedRef< TJsonReader<> > Reader = TJsonReaderFactory<>::Create( InputString );
 
 		TSharedPtr<FJsonObject> Object;
@@ -57,7 +57,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 
 	// Empty Array Case
 	{
-		const FString InputString = TEXT("[]");
+		const FString InputString = "[]";
 		TSharedRef< TJsonReader<> > Reader = TJsonReaderFactory<>::Create( InputString );
 
 		TArray< TSharedPtr<FJsonValue> > Array;
@@ -72,7 +72,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 
 	// Empty Array with Empty Identifier Case
 	{
-		const FString ExpectedString = TEXT("[]");
+		const FString ExpectedString = "[]";
 		FString OutputString;
 		TSharedRef<FJsonValueArray> EmptyValuesArray = MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>());
 		TSharedRef<FCondensedJsonStringWriter> JsonWriter = FCondensedJsonStringWriterFactory::Create( &OutputString );
@@ -82,7 +82,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 
 	// Serializing Object Value with Empty Identifier Case
 	{
-		const FString ExpectedString = TEXT("{\"\":\"foo\"}");
+		const FString ExpectedString = "{\"\":\"foo\"}";
 		FString OutputString;
 		TSharedRef<FJsonValue> FooValue = MakeShared<FJsonValueString>("foo");
 		TSharedRef<FCondensedJsonStringWriter> JsonWriter = FCondensedJsonStringWriterFactory::Create(&OutputString);
@@ -246,7 +246,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 
 		REQUIRE(TypedObject_1->Values.Num() == TypedObject_2->Values.Num());
 
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& KV : TypedObject_1->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& KV : TypedObject_1->Values)
 		{
 			REQUIRE(TypedObject_2->Values.Contains(KV.Key));
 			TSharedPtr<FJsonValue> Typed1_FieldValue = KV.Value;
@@ -333,7 +333,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 
 		REQUIRE(TypedObject_1->Values.Num() == TypedObject_2->Values.Num());
 
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& KV : TypedObject_1->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& KV : TypedObject_1->Values)
 		{
 			REQUIRE(TypedObject_2->Values.Contains(KV.Key));
 			TSharedPtr<FJsonValue> Typed1_FieldValue = KV.Value;
@@ -424,7 +424,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 
 		REQUIRE(TypedObject_1->Values.Num() == TypedObject_2->Values.Num());
 
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& KV : TypedObject_1->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& KV : TypedObject_1->Values)
 		{
 			REQUIRE(TypedObject_2->Values.Contains(KV.Key));
 			TSharedPtr<FJsonValue> Typed1_FieldValue = KV.Value;
@@ -509,7 +509,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 
 		REQUIRE(TypedObject_1->Values.Num() == TypedObject_2->Values.Num());
 
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& KV : TypedObject_1->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& KV : TypedObject_1->Values)
 		{
 			REQUIRE(TypedObject_2->Values.Contains(KV.Key));
 			TSharedPtr<FJsonValue> Typed1_FieldValue = KV.Value;
@@ -683,10 +683,10 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		REQUIRE(bSuccessful);
 		REQUIRE(Object.IsValid());
 
-		const TSharedPtr<FJsonValue>* Value = Object->Values.Find(TEXT("Value"));
+		const TSharedPtr<FJsonValue> Value = Object->GetFieldUntyped(TEXT("Value"));
 		REQUIRE(Value);
-		REQUIRE((*Value)->Type == EJson::String);
-		const FString String = (*Value)->AsString();
+		REQUIRE(Value->Type == EJson::String);
+		const FString String = Value->AsString();
 		REQUIRE(String == TEXT("Some String, Escape Chars: \\, \", /, \b, \f, \n, \r, \t, +"));
 
 		FString OutputString;
@@ -717,11 +717,11 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		REQUIRE(Object.IsValid());
 
 		{
-			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(TEXT("Value"));
-			REQUIRE((Value && (*Value)->Type == EJson::String));
-			const FString String = (*Value)->AsString();
+			const TSharedPtr<FJsonValue> Value = Object->GetFieldUntyped(TEXT("Value"));
+			REQUIRE((Value && (Value)->Type == EJson::String));
+			const FString String = (Value)->AsString();
 			REQUIRE(String == TEXT("Some String, Escape Chars: \\, \", /, \b, \f, \n, \r, \t, +😐"));
-			const FUtf8String Utf8String = (*Value)->AsUtf8String();
+			const FUtf8String Utf8String = (Value)->AsUtf8String();
 			REQUIRE(Utf8String == UTF8TEXT("Some String, Escape Chars: \\, \", /, \b, \f, \n, \r, \t, +😐"));
 		}
 
@@ -757,35 +757,35 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		REQUIRE(Object.IsValid());
 
 		{
-			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(TEXT("Value"));
-			REQUIRE((Value && (*Value)->Type == EJson::String));
-			const FString String = (*Value)->AsString();
+			const TSharedPtr<FJsonValue> Value = Object->GetFieldUntyped(TEXT("Value"));
+			REQUIRE((Value && (Value)->Type == EJson::String));
+			const FString String = (Value)->AsString();
 			REQUIRE(String == TEXT("Some String, Escape Chars: \\, \", /, \b, \f, \n, \r, \t, +😐"));
-			const FUtf8String Utf8String = (*Value)->AsUtf8String();
+			const FUtf8String Utf8String = (Value)->AsUtf8String();
 			REQUIRE(Utf8String == UTF8TEXT("Some String, Escape Chars: \\, \", /, \b, \f, \n, \r, \t, +😐"));
 		}
 		{
-			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(TEXT("Value1"));
-			REQUIRE((Value && (*Value)->Type == EJson::String));
-			const FString String = (*Value)->AsString();
+			const TSharedPtr<FJsonValue> Value = Object->GetFieldUntyped(TEXT("Value1"));
+			REQUIRE((Value && (Value)->Type == EJson::String));
+			const FString String = (Value)->AsString();
 			REQUIRE(String == TEXT("Greek String, Σὲ γνωρίζω ἀπὸ τὴν κόψη"));
-			const FUtf8String Utf8String = (*Value)->AsUtf8String();
+			const FUtf8String Utf8String = (Value)->AsUtf8String();
 			REQUIRE(Utf8String == UTF8TEXT("Greek String, Σὲ γνωρίζω ἀπὸ τὴν κόψη"));
 		}
 		{
-			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(TEXT("Value2"));
-			REQUIRE((Value && (*Value)->Type == EJson::String));
-			const FString String = (*Value)->AsString();
+			const TSharedPtr<FJsonValue> Value = Object->GetFieldUntyped(TEXT("Value2"));
+			REQUIRE((Value && (Value)->Type == EJson::String));
+			const FString String = (Value)->AsString();
 			REQUIRE(String == TEXT("Thai String, สิบสองกษัตริย์ก่อนหน้าแลถัดไป"));
-			const FUtf8String Utf8String = (*Value)->AsUtf8String();
+			const FUtf8String Utf8String = (Value)->AsUtf8String();
 			REQUIRE(Utf8String == UTF8TEXT("Thai String, สิบสองกษัตริย์ก่อนหน้าแลถัดไป"));
 		}
 		{
-			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(TEXT("Value3"));
-			REQUIRE((Value && (*Value)->Type == EJson::String));
-			const FString String = (*Value)->AsString();
+			const TSharedPtr<FJsonValue> Value = Object->GetFieldUntyped(TEXT("Value3"));
+			REQUIRE((Value && (Value)->Type == EJson::String));
+			const FString String = (Value)->AsString();
 			REQUIRE(String == TEXT("Hello world, Καλημέρα κόσμε, コンニチハ"));
-			const FUtf8String Utf8String = (*Value)->AsUtf8String();
+			const FUtf8String Utf8String = (Value)->AsUtf8String();
 			REQUIRE(Utf8String == UTF8TEXT("Hello world, Καλημέρα κόσμε, コンニチハ"));
 		}
 
@@ -840,9 +840,9 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		double TestValues[] = {2.544e+15, -0.544e-2, 251e3, -0.0, 843};
 		for (int32 i = 0; i < 5; ++i)
 		{
-			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(FString::Printf(TEXT("Value%i"), i + 1));
-			REQUIRE((Value && (*Value)->Type == EJson::Number));
-			const double Number = (*Value)->AsNumber();
+			const TSharedPtr<FJsonValue> Value = Object->GetFieldUntyped(FString::Printf(TEXT("Value%i"), i + 1));
+			REQUIRE((Value && (Value)->Type == EJson::Number));
+			const double Number = (Value)->AsNumber();
 			REQUIRE(Number == TestValues[i]);
 		}
 
@@ -866,7 +866,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 	}
 
 	// Test Nan
-	{
+	auto TestNaN = [&](FJsonSerializer::EFlags Flags) {
 		const FString TestNanInd = FString::Printf(TEXT("%.17g"), std::numeric_limits<double>::quiet_NaN());
 		CHECK(TestNanInd == TEXT("nan")); // Make sure code will not run on standard library impl which outputs nan(ind)
 
@@ -882,18 +882,18 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		TSharedRef< TJsonReader<> > Reader = TJsonReaderFactory<>::Create( InputString );
 
 		TSharedPtr<FJsonObject> Object;
-		bool bSuccessful = FJsonSerializer::Deserialize(Reader, Object);
+		bool bSuccessful = FJsonSerializer::Deserialize(Reader, Object, Flags);
 		REQUIRE(bSuccessful);
 		REQUIRE(Object.IsValid());
 
-		const TSharedPtr<FJsonValue>* Value0 = Object->Values.Find(FString::Printf(TEXT("Value%i"), 0));
-		const TSharedPtr<FJsonValue>* Value1 = Object->Values.Find(FString::Printf(TEXT("Value%i"), 1));
-		const TSharedPtr<FJsonValue>* Value2 = Object->Values.Find(FString::Printf(TEXT("Value%i"), 2));
-		const TSharedPtr<FJsonValue>* Value3 = Object->Values.Find(FString::Printf(TEXT("Value%i"), 3));
-		const double Number0 = (*Value0)->AsNumber();
-		const double Number1 = (*Value1)->AsNumber();
-		const double Number2 = (*Value2)->AsNumber();
-		const double Number3 = (*Value3)->AsNumber();
+		const TSharedPtr<FJsonValue> Value0 = Object->GetFieldUntyped(FString::Printf(TEXT("Value%i"), 0));
+		const TSharedPtr<FJsonValue> Value1 = Object->GetFieldUntyped(FString::Printf(TEXT("Value%i"), 1));
+		const TSharedPtr<FJsonValue> Value2 = Object->GetFieldUntyped(FString::Printf(TEXT("Value%i"), 2));
+		const TSharedPtr<FJsonValue> Value3 = Object->GetFieldUntyped(FString::Printf(TEXT("Value%i"), 3));
+		const double Number0 = Value0->AsNumber();
+		const double Number1 = Value1->AsNumber();
+		const double Number2 = Value2->AsNumber();
+		const double Number3 = Value3->AsNumber();
 		REQUIRE(FMath::IsNaN(Number0));
 		REQUIRE(FMath::IsNaN(Number1));
 		REQUIRE(FMath::IsNaN(Number2));
@@ -903,19 +903,107 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		TSharedRef< FCondensedJsonStringWriter > Writer = FCondensedJsonStringWriterFactory::Create( &OutputString );
 		REQUIRE(FJsonSerializer::Serialize( Object.ToSharedRef(), Writer ));
 
-		// %g isn't standardized, so we use the same %g format that is used inside PrintJson instead of hardcoding the values here
-		const FString TestOutput = FString::Printf(
+		FString TestOutput;
+		if (Flags == FJsonSerializer::EFlags::StoreNumbersAsStrings)
+		{
+			TestOutput =
+				TEXT(
+					"{"
+						"\"Value0\":nan,"
+						"\"Value1\":NaN,"
+						"\"Value2\":-nan,"
+						"\"Value3\":-nan(ind)"
+					"}"
+				);
+		}
+		else
+		{
+			// %g isn't standardized, so we use the same %g format that is used inside PrintJson instead of hardcoding the values here
+			TestOutput = FString::Printf(
+				TEXT(
+					"{"
+						"\"Value0\":%.17g,"
+						"\"Value1\":%.17g,"
+						"\"Value2\":%.17g,"
+						"\"Value3\":%.17g"
+					"}"
+				),
+				std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN(), -std::numeric_limits<double>::quiet_NaN(), -std::numeric_limits<double>::quiet_NaN());
+		}
+		REQUIRE(OutputString == TestOutput);
+	};
+	TestNaN(FJsonSerializer::EFlags::None);
+	TestNaN(FJsonSerializer::EFlags::StoreNumbersAsStrings);
+
+	// Test Inf
+	auto TestInf = [&](FJsonSerializer::EFlags Flags) {
+		const FString TestNanInd = FString::Printf(TEXT("%.17g"), std::numeric_limits<double>::infinity());
+		CHECK(TestNanInd == TEXT("inf"));
+
+		const FString InputString =
 			TEXT(
 				"{"
-					"\"Value0\":%.17g,"
-					"\"Value1\":%.17g,"
-					"\"Value2\":%.17g,"
-					"\"Value3\":%.17g"
+					"\"Value0\":inf,"
+					"\"Value1\":Inf,"
+					"\"Value2\":-inf,"
+					"\"Value3\":-Inf"
 				"}"
-			),
-			std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN(), -std::numeric_limits<double>::quiet_NaN(), -std::numeric_limits<double>::quiet_NaN());
+			);
+		TSharedRef< TJsonReader<> > Reader = TJsonReaderFactory<>::Create(InputString);
+
+		TSharedPtr<FJsonObject> Object;
+		bool bSuccessful = FJsonSerializer::Deserialize(Reader, Object, Flags);
+		REQUIRE(bSuccessful);
+		REQUIRE(Object.IsValid());
+
+		const TSharedPtr<FJsonValue> Value0 = Object->GetFieldUntyped(FString::Printf(TEXT("Value%i"), 0));
+		const TSharedPtr<FJsonValue> Value1 = Object->GetFieldUntyped(FString::Printf(TEXT("Value%i"), 1));
+		const TSharedPtr<FJsonValue> Value2 = Object->GetFieldUntyped(FString::Printf(TEXT("Value%i"), 2));
+		const TSharedPtr<FJsonValue> Value3 = Object->GetFieldUntyped(FString::Printf(TEXT("Value%i"), 3));
+		const double Number0 = Value0->AsNumber();
+		const double Number1 = Value1->AsNumber();
+		const double Number2 = Value2->AsNumber();
+		const double Number3 = Value3->AsNumber();
+		REQUIRE(Number0 == std::numeric_limits<double>::infinity());
+		REQUIRE(Number1 == std::numeric_limits<double>::infinity());
+		REQUIRE(Number2 == -std::numeric_limits<double>::infinity());
+		REQUIRE(Number3 == -std::numeric_limits<double>::infinity());
+
+		FString OutputString;
+		TSharedRef< FCondensedJsonStringWriter > Writer = FCondensedJsonStringWriterFactory::Create(&OutputString);
+		REQUIRE(FJsonSerializer::Serialize(Object.ToSharedRef(), Writer));
+
+		FString TestOutput;
+		if (Flags == FJsonSerializer::EFlags::StoreNumbersAsStrings)
+		{
+			TestOutput =
+				TEXT(
+					"{"
+						"\"Value0\":inf,"
+						"\"Value1\":Inf,"
+						"\"Value2\":-inf,"
+						"\"Value3\":-Inf"
+					"}"
+				);
+		}
+		else
+		{
+			// %g isn't standardized, so we use the same %g format that is used inside PrintJson instead of hardcoding the values here
+			TestOutput = FString::Printf(
+				TEXT(
+					"{"
+						"\"Value0\":%.17g,"
+						"\"Value1\":%.17g,"
+						"\"Value2\":%.17g,"
+						"\"Value3\":%.17g"
+					"}"
+				),
+				std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity());
+		}
 		REQUIRE(OutputString == TestOutput);
-	}
+	};
+	TestInf(FJsonSerializer::EFlags::None);
+	TestInf(FJsonSerializer::EFlags::StoreNumbersAsStrings);
 
 	// Boolean/Null Test
 	{
@@ -939,18 +1027,18 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		bool TestValues[] = {true, true, false};
 		for (int32 i = 0; i < 5; ++i)
 		{
-			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(FString::Printf(TEXT("Value%i"), i + 1));
+			const TSharedPtr<FJsonValue> Value = Object->GetFieldUntyped(FString::Printf(TEXT("Value%i"), i + 1));
 			REQUIRE(Value);
 			if (i < 3)
 			{
-				REQUIRE((*Value)->Type == EJson::Boolean);
-				const bool Bool = (*Value)->AsBool();
+				REQUIRE(Value->Type == EJson::Boolean);
+				const bool Bool = Value->AsBool();
 				REQUIRE(Bool == TestValues[i]);
 			}
 			else
 			{
-				REQUIRE((*Value)->Type == EJson::Null);
-				REQUIRE((*Value)->IsNull());
+				REQUIRE(Value->Type == EJson::Null);
+				REQUIRE(Value->IsNull());
 			}
 		}
 
@@ -1004,33 +1092,33 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		REQUIRE(bSuccessful);
 		REQUIRE(Object.IsValid());
 
-		const TSharedPtr<FJsonValue>* InnerValueFail = Object->Values.Find(TEXT("InnerValue"));
+		const TSharedPtr<FJsonValue> InnerValueFail = Object->GetFieldUntyped(TEXT("InnerValue"));
 		REQUIRE(!InnerValueFail);
 
-		const TSharedPtr<FJsonValue>* ObjectValue = Object->Values.Find(TEXT("Object"));
-		REQUIRE((ObjectValue && (*ObjectValue)->Type == EJson::Object));
-		const TSharedPtr<FJsonObject> InnerObject = (*ObjectValue)->AsObject();
+		const TSharedPtr<FJsonValue> ObjectValue = Object->GetFieldUntyped(TEXT("Object"));
+		REQUIRE((ObjectValue && ObjectValue->Type == EJson::Object));
+		const TSharedPtr<FJsonObject> InnerObject = ObjectValue->AsObject();
 		REQUIRE(InnerObject.IsValid());
 
 		{
-			const TSharedPtr<FJsonValue>* NestedValueValue = InnerObject->Values.Find(TEXT("NestedValue"));
-			REQUIRE((NestedValueValue && (*NestedValueValue)->Type == EJson::Null));
-			REQUIRE((*NestedValueValue)->IsNull());
+			const TSharedPtr<FJsonValue> NestedValueValue = InnerObject->GetFieldUntyped(TEXT("NestedValue"));
+			REQUIRE((NestedValueValue && NestedValueValue->Type == EJson::Null));
+			REQUIRE(NestedValueValue->IsNull());
 
-			const TSharedPtr<FJsonValue>* NestedObjectValue = InnerObject->Values.Find(TEXT("NestedObject"));
-			REQUIRE((NestedObjectValue && (*NestedObjectValue)->Type == EJson::Object));
-			const TSharedPtr<FJsonObject> InnerInnerObject = (*NestedObjectValue)->AsObject();
+			const TSharedPtr<FJsonValue> NestedObjectValue = InnerObject->GetFieldUntyped(TEXT("NestedObject"));
+			REQUIRE((NestedObjectValue && NestedObjectValue->Type == EJson::Object));
+			const TSharedPtr<FJsonObject> InnerInnerObject = NestedObjectValue->AsObject();
 			REQUIRE(InnerInnerObject.IsValid());
 
 			{
-				const TSharedPtr<FJsonValue>* NestedValueValueFail = InnerInnerObject->Values.Find(TEXT("NestedValue"));
+				const TSharedPtr<FJsonValue> NestedValueValueFail = InnerInnerObject->GetFieldUntyped(TEXT("NestedValue"));
 				REQUIRE(!NestedValueValueFail);
 			}
 		}
 
-		const TSharedPtr<FJsonValue>* ValueValue = Object->Values.Find(TEXT("Value"));
-		REQUIRE((ValueValue && (*ValueValue)->Type == EJson::Boolean));
-		const bool Bool = (*ValueValue)->AsBool();
+		const TSharedPtr<FJsonValue> ValueValue = Object->GetFieldUntyped(TEXT("Value"));
+		REQUIRE((ValueValue && ValueValue->Type == EJson::Boolean));
+		const bool Bool = ValueValue->AsBool();
 		REQUIRE(Bool);
 
 		FString OutputString;
@@ -1064,12 +1152,12 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		REQUIRE(bSuccessful);
 		REQUIRE(Object.IsValid());
 
-		const TSharedPtr<FJsonValue>* InnerValueFail = Object->Values.Find(TEXT("InnerValue"));
+		const TSharedPtr<FJsonValue> InnerValueFail = Object->GetFieldUntyped(TEXT("InnerValue"));
 		REQUIRE(!InnerValueFail);
 
-		const TSharedPtr<FJsonValue>* ArrayValue = Object->Values.Find(TEXT("Array"));
-		REQUIRE((ArrayValue && (*ArrayValue)->Type == EJson::Array));
-		const TArray< TSharedPtr<FJsonValue> > Array = (*ArrayValue)->AsArray();
+		const TSharedPtr<FJsonValue> ArrayValue = Object->GetFieldUntyped(TEXT("Array"));
+		REQUIRE((ArrayValue && ArrayValue->Type == EJson::Array));
+		const TArray< TSharedPtr<FJsonValue> > Array = ArrayValue->AsArray();
 		REQUIRE(Array.Num() == 8);
 
 		EJson ValueTypes[] = {EJson::Array, EJson::String, EJson::String, EJson::Null,
@@ -1088,7 +1176,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		REQUIRE(Array[3]->IsNull());
 		REQUIRE(Array[4]->AsBool());
 		REQUIRE(!Array[5]->AsBool());
-		REQUIRE(FMath::Abs(Array[6]->AsNumber() - 45.f) < KINDA_SMALL_NUMBER);
+		REQUIRE(FMath::Abs(Array[6]->AsNumber() - 45.f) < UE_KINDA_SMALL_NUMBER);
 		const TSharedPtr<FJsonObject> InnerObject = Array[7]->AsObject();
 		REQUIRE(InnerObject.IsValid());
 
@@ -1473,7 +1561,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 	}
 }
 
-TEST_CASE_NAMED(FJsonSerializerMacrosTest, "System::Engine::FileSystem::JSON::MacroToSerializeMembers", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE_NAMED(FJsonSerializerMacroTestSerializeMembersOf, "System::Engine::FileSystem::JSON::MacroToSerializeMembers", "[ApplicationContextMask][SmokeFilter]")
 {
 	struct FJsonStruct : public FJsonSerializable
 	{
@@ -1511,6 +1599,49 @@ TEST_CASE_NAMED(FJsonSerializerMacrosTest, "System::Engine::FileSystem::JSON::Ma
 	CHECK(JsonStructTarget.VarInt == 2);
 	CHECK(JsonStructTarget.VarSerializable.SubVarInt == 10);
 	CHECK(JsonStructTarget.VarSerializable.SubVarString == TEXT("abc"));
+
+	FString ToJsonResult = JsonStructTarget.ToJson(/*bPrettyPrint*/false);
+	CHECK(ToJsonResult == SourceJsonString);
+}
+
+TEST_CASE_NAMED(FJsonSerializerMacroTestSerializeSharedPtr, "System::Engine::FileSystem::JSON::MacroToSerializeSharedPtr", "[ApplicationContextMask][SmokeFilter]")
+{
+	struct FJsonStruct : public FJsonSerializable
+	{
+		struct FSubJsonStruct : public FJsonSerializable
+		{
+			int32 SubVarInt;
+			FString SubVarString;
+
+			FSubJsonStruct(int32 InSubVarInt = 0, FStringView InSubVarString = TEXTVIEW(""))
+				: SubVarInt(InSubVarInt)
+				, SubVarString(InSubVarString)
+			{
+			}
+
+			BEGIN_JSON_SERIALIZER
+				JSON_SERIALIZE("sub_var_int", SubVarInt);
+				JSON_SERIALIZE("sub_var_string", SubVarString);
+			END_JSON_SERIALIZER
+		};
+
+		int32 VarInt = 0;
+		TSharedPtr<FSubJsonStruct> VarSerializable;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("var_int", VarInt);
+			JSON_SERIALIZE_SHARED_OBJECT_SERIALIZABLE("var_shared_ptr", VarSerializable);
+		END_JSON_SERIALIZER;
+	};
+
+	const TCHAR* SourceJsonString = TEXT("{\"var_int\":2,\"var_shared_ptr\":{\"sub_var_int\":10,\"sub_var_string\":\"abc\"}}");
+
+	FJsonStruct JsonStructTarget;
+	JsonStructTarget.FromJson(SourceJsonString);
+
+	CHECK(JsonStructTarget.VarInt == 2);
+	CHECK(JsonStructTarget.VarSerializable->SubVarInt == 10);
+	CHECK(JsonStructTarget.VarSerializable->SubVarString == TEXT("abc"));
 
 	FString ToJsonResult = JsonStructTarget.ToJson(/*bPrettyPrint*/false);
 	CHECK(ToJsonResult == SourceJsonString);

@@ -2,19 +2,29 @@
 
 #include "SMetaHumanCharacterEditorBlendToolPanel.h"
 
-#include "Algo/RemoveIf.h"
 #include "Algo/Find.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "MetaHumanPaletteItemKey.h"
+#include "Algo/RemoveIf.h"
 #include "AssetThumbnail.h"
 #include "AssetToolsModule.h"
 #include "ContentBrowserItem.h"
+#include "ContentBrowserModule.h"
+#include "IContentBrowserSingleton.h"
 #include "MetaHumanCharacter.h"
-#include "MetaHumanCharacterEditorStyle.h"
-#include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterAssetObserver.h"
-#include "MetaHumanCharacterEditorWardrobeSettings.h"
 #include "MetaHumanCharacterEditorModule.h"
+#include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterEditorStyle.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanCharacterEditorWardrobeSettings.h"
+#include "Misc/ObjectThumbnail.inl"
+#include "ObjectTools.h"
 #include "Slate/DeferredCleanupSlateBrush.h"
 #include "Styling/SlateBrush.h"
+#include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
+#include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
+#include "UObject/SavePackage.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -28,7 +38,7 @@
 
 void SMetaHumanCharacterEditorBlendToolThumbnail::Construct(const FArguments& InArgs, int32 InItemIndex)
 {
-	OnItemDroppedDelegate = InArgs._OnItemDropped;
+	OnItemContentSetDelegate = InArgs._OnItemContentSet;
 	OnItemDeletedDelegate = InArgs._OnItemDeleted;
 	
 	ItemIndex = InItemIndex;
@@ -151,11 +161,22 @@ FReply SMetaHumanCharacterEditorBlendToolThumbnail::OnDrop(const FGeometry& MyGe
 		return FReply::Handled();
 	}
 
-	const FAssetData& DroppedAssetData = AssetItem->AssetData;
-	AssetThumbnail->SetAsset(DroppedAssetData);
-	if (AssetItem->ThumbnailImageOverride.IsValid())
+	SetContent(AssetItem);
+	return FReply::Handled();
+}
+
+void SMetaHumanCharacterEditorBlendToolThumbnail::SetContent(const TSharedPtr<FMetaHumanCharacterAssetViewItem>& InAssetItem)
+{
+	if (!InAssetItem.IsValid() || !AssetThumbnail.IsValid() || !ThumbnailContainerBox.IsValid())
 	{
-		ThumbnailContainerBox->SetContent(GenerateThumbnailWidget(AssetItem));
+		return;
+	}
+
+	const FAssetData& AssetData = InAssetItem->AssetData;
+	AssetThumbnail->SetAsset(AssetData);
+	if (InAssetItem->ThumbnailImageOverride.IsValid())
+	{
+		ThumbnailContainerBox->SetContent(GenerateThumbnailWidget(InAssetItem));
 	}
 	else
 	{
@@ -165,8 +186,7 @@ FReply SMetaHumanCharacterEditorBlendToolThumbnail::OnDrop(const FGeometry& MyGe
 		ThumbnailContainerBox->SetContent(AssetThumbnail->MakeThumbnailWidget());
 	}
 
-	OnItemDroppedDelegate.ExecuteIfBound(MyGeometry, DragDropEvent, ItemIndex);
-	return FReply::Handled();
+	OnItemContentSetDelegate.ExecuteIfBound(AssetData, ItemIndex);
 }
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorBlendToolThumbnail::GenerateThumbnailWidget(TSharedPtr<FMetaHumanCharacterAssetViewItem> AssetItem)
@@ -265,14 +285,17 @@ FReply SMetaHumanCharacterEditorBlendToolThumbnail::OnDeleteButtonClicked()
 	return FReply::Handled();
 }
 
-void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs, UMetaHumanCharacter* InCharacter)
+void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs, UMetaHumanCharacter* InCharacter, UMetaHumanCharacterEditorMeshBlendTool* InBlendTool)
 {
 	VirtualFolderSlotName = InArgs._VirtualFolderSlotName;
 	OnItemActivatedDelegate = InArgs._OnItemActivated;
 	OnOverrideItemThumbnailDelegate = InArgs._OnOverrideItemThumbnail;
 	OnFilterAssetDataDelegate = InArgs._OnFilterAssetData;
+	OnItemApplyHeadOnlyDelegate = InArgs._OnItemApplyHeadOnly;
+	OnItemApplyBodyOnlyDelegate = InArgs._OnItemApplyBodyOnly;
 
 	CharacterWeakPtr = InCharacter;
+	BlendToolWeakPtr = InBlendTool;
 
 	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
 	if (!MetaHumanEditorSettings->GetOnPresetsDirectoriesChanged().IsBoundToObject(this))
@@ -284,8 +307,9 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 		{ 
 			const TSharedRef<SMetaHumanCharacterEditorBlendToolThumbnail> BlendToolThumbnail =
 				SNew(SMetaHumanCharacterEditorBlendToolThumbnail, InItemIndex)
-				.OnItemDropped(InArgs._OnItemDropped)
-				.OnItemDeleted(InArgs._OnItemDeleted);
+				.OnItemContentSet(InArgs._OnItemContentSet)
+				.OnItemDeleted(InArgs._OnItemDeleted)
+				.ToolTipText(LOCTEXT("BlendToolThumbnailToolTip", "Drag up to three different MetaHuman presets here to be able to mix and match their features on your current MetaHuman."));
 
 			BlendToolThumbnails.Add(BlendToolThumbnail);
 			return BlendToolThumbnail;
@@ -296,65 +320,243 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 			SNew(SVerticalBox)
 
 			// Blend Tool Thumbnails section
-			+SVerticalBox::Slot()
-			.Padding(20.f)
+			+ SVerticalBox::Slot()
+			.Padding(0.f, 20.f)
 			.AutoHeight()
+			.HAlign(HAlign_Left)
 			[
-				SNew(SOverlay)
+				SNew(SHorizontalBox)
 
-				// Background image section
-				+SOverlay::Slot()
+				// Left side - Overlay with background and buttons
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
 				[
-					SNew(SImage)
-					.DesiredSizeOverride(FVector2D(250.f, 250.f))
-					.Image(FMetaHumanCharacterEditorStyle::Get().GetBrush(TEXT("MetaHumanCharacterEditorTools.BlendTool.Circle")))
+					SNew(SOverlay)
+
+					// Background image section
+					+ SOverlay::Slot()
+					[
+						SNew(SImage)
+						.Image(FMetaHumanCharacterEditorStyle::Get().GetBrush(TEXT("MetaHumanCharacterEditorTools.BlendTool.Human")))
+					]
+
+					// Buttons section
+					+ SOverlay::Slot()
+					[
+						SNew(SVerticalBox)
+
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						.Padding(0,7,0,0)
+						[
+							SNew(SButton)
+							.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+							.OnClicked(this, &SMetaHumanCharacterEditorBlendToolPanel::OnCameraFocusButtonPressed, true)
+							.ToolTipText(LOCTEXT("CameraFocusHeadButtonToolTip", "Click to focus the camera on the head."))
+							[
+								SNew(SImage)
+								.Image(FMetaHumanCharacterEditorStyle::Get().GetBrush(TEXT("MetaHumanCharacterEditorTools.BlendTool.Camera")))
+							]
+						]
+
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						.Padding(0,40,0,0)
+						[
+							SNew(SButton)
+							.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+							.OnClicked(this, &SMetaHumanCharacterEditorBlendToolPanel::OnCameraFocusButtonPressed, false)
+							.ToolTipText(LOCTEXT("CameraFocusBodyButtonToolTip", "Click to focus the camera on the body."))
+							[
+								SNew(SImage)
+								.Image(FMetaHumanCharacterEditorStyle::Get().GetBrush(TEXT("MetaHumanCharacterEditorTools.BlendTool.Camera")))
+							]
+						]
+					]
 				]
 
-				// Thumbnails section
-				+ SOverlay::Slot()
+				// Right side - Thumbnails section
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(20,10,0,10)
+				[
+					SNew(SVerticalBox)
+
+					// Head thumbnails and circle
+					+ SVerticalBox::Slot()
+					[
+						SNew(SOverlay)
+
+						// Background image section
+						+ SOverlay::Slot()
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(SImage)
+							.DesiredSizeOverride(FVector2D(250.f, 250.f))
+							.Image(FMetaHumanCharacterEditorStyle::Get().GetBrush(TEXT("MetaHumanCharacterEditorTools.BlendTool.Circle")))
+						]
+
+						// Thumbnails section
+						+ SOverlay::Slot()
+						.Padding(4.f)
+						[
+							SNew(SConstraintCanvas)
+
+							+ SConstraintCanvas::Slot()
+							.Anchors(FAnchors(0.5f))
+							.Offset(FMargin(0.f, -80.f))
+							.AutoSize(true)
+							[
+								SNew(SBox)
+								.WidthOverride(100.f)
+								.HeightOverride(130.f)
+								[
+									CreateBlendToolThumbnail(0)
+								]
+							]
+
+							+ SConstraintCanvas::Slot()
+							.Anchors(FAnchors(0.5f))
+							.Offset(FMargin(-90.f, 70.f))
+							.AutoSize(true)
+							[
+								SNew(SBox)
+								.WidthOverride(100.f)
+								.HeightOverride(130.f)
+								[
+									CreateBlendToolThumbnail(1)
+								]
+							]
+
+							+ SConstraintCanvas::Slot()
+							.Anchors(FAnchors(0.5f))
+							.Offset(FMargin(90.f, 70.f))
+							.AutoSize(true)
+							[
+								SNew(SBox)
+								.WidthOverride(100.f)
+								.HeightOverride(130.f)
+								[
+									CreateBlendToolThumbnail(2)
+								]
+							]
+						]
+					]
+				]
+			]
+
+			// Reset buttons
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
 				.Padding(4.f)
 				[
-					SNew(SConstraintCanvas)
-
-					+SConstraintCanvas::Slot()
-					.Anchors(FAnchors(0.5f))
-					.Offset(FMargin(0.f, -80.f))
-					.AutoSize(true)
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "Button")
+					.ForegroundColor(FLinearColor::White)
+					.OnClicked(this, &SMetaHumanCharacterEditorBlendToolPanel::OnResetHeadButtonClicked)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.ToolTipText(LOCTEXT("BlendToolViewResetHeadToolTip", "Resets all head blend and sculpt parameters back to their default values, clearing any manual head customisation."))
 					[
-						SNew(SBox)
-						.WidthOverride(100.f)
-						.HeightOverride(130.f)
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(0.f, 0.f, 4.f, 0.f)
 						[
-							CreateBlendToolThumbnail(0)
+							SNew(SImage)
+							.Image(FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("BlendToolViewResetHeadText", "Reset Head"))
+							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 						]
 					]
+				]
 
-					+ SConstraintCanvas::Slot()
-					.Anchors(FAnchors(0.5f))
-					.Offset(FMargin(-90.f, 70.f))
-					.AutoSize(true)
+				+ SHorizontalBox::Slot()
+				.Padding(4.f)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "Button")
+					.ForegroundColor(FLinearColor::White)
+					.OnClicked(this, &SMetaHumanCharacterEditorBlendToolPanel::OnResetBodyButtonClicked)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.ToolTipText(LOCTEXT("BlendToolViewResetBodyToolTip", "Resets all body blend, sculpt and parameter settings back to their default values, clearing any manual body customisation."))
 					[
-						SNew(SBox)
-						.WidthOverride(100.f)
-						.HeightOverride(130.f)
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(0.f, 0.f, 4.f, 0.f)
 						[
-							CreateBlendToolThumbnail(1)
+							SNew(SImage)
+							.Image(FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("BlendToolViewResetBodyText", "Reset Body"))
+							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 						]
 					]
+				]
+			]
 
-					+ SConstraintCanvas::Slot()
-					.Anchors(FAnchors(0.5f))
-					.Offset(FMargin(90.f, 70.f))
-					.AutoSize(true)
+			// New Preset button
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(4.f, 4.f, 4.f, 10.f)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "Button")
+				.ForegroundColor(FLinearColor::White)
+				.OnClicked(this, &SMetaHumanCharacterEditorBlendToolPanel::OnSavePresetButtonClicked)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.ToolTipText(LOCTEXT("BlendToolViewSavePresetToolTip", "Saves the current MetaHuman configuration as a named preset in your personal library, so it can be reused or blended from in future sessions."))
+				[
+					SNew(SHorizontalBox)
+
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(0.f, 0.f, 4.f, 0.f)
 					[
-						SNew(SBox)
-						.WidthOverride(100.f)
-						.HeightOverride(130.f)
-						[
-							CreateBlendToolThumbnail(2)
-						]
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Icons.Plus"))
+						.ColorAndOpacity(FStyleColors::AccentGreen)
+					]
+
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("BlendToolViewNewPresetText", "New Preset"))
+						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 					]
 				]
 			]
@@ -368,6 +570,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 				.AllowSlots(false)
 				.AllowMultiSelection(false)
 				.AllowSlotMultiSelection(false)
+				.ShowThumbnailType(true)
 				.AssetViewSections(this, &SMetaHumanCharacterEditorBlendToolPanel::GetAssetViewsSections)
 				.ExcludedObjects({ InCharacter })
 				.VirtualFolderClassesToFilter({ UMetaHumanCharacter::StaticClass() })
@@ -380,7 +583,8 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 				.OnHadleVirtualItem(this, &SMetaHumanCharacterEditorBlendToolPanel::OnHandleBlendVirtualItem)
 				.OnItemActivated(OnItemActivatedDelegate)
 				.OnOverrideThumbnail(OnOverrideItemThumbnailDelegate)
-
+				.OnItemApplyHeadOnly(OnItemApplyHeadOnlyDelegate)
+				.OnItemApplyBodyOnly(OnItemApplyBodyOnlyDelegate)
 			]
 		];
 }
@@ -403,6 +607,38 @@ TArray<FAssetData> SMetaHumanCharacterEditorBlendToolPanel::GetBlendableItems() 
 	}
 
 	return ItemsData;
+}
+
+void SMetaHumanCharacterEditorBlendToolPanel::RestorePresets(const TArray<TSoftObjectPtr<UMetaHumanCharacter>>& InPresets)
+{
+	const IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+
+	for (int32 Index = 0; Index < InPresets.Num(); ++Index)
+	{
+		if (!BlendToolThumbnails.IsValidIndex(Index))
+		{
+			break;
+		}
+
+		const TSoftObjectPtr<UMetaHumanCharacter>& Preset = InPresets[Index];
+		if (Preset.IsNull())
+		{
+			continue;
+		}
+
+		const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(Preset.ToSoftObjectPath());
+		if (!AssetData.IsValid())
+		{
+			continue;
+		}
+
+		TSharedPtr<FMetaHumanCharacterAssetViewItem> AssetItem = MakeShared<FMetaHumanCharacterAssetViewItem>(AssetData, NAME_None, FMetaHumanPaletteItemKey{}, nullptr, true);
+		OnOverrideItemThumbnailDelegate.ExecuteIfBound(AssetItem);
+		if (BlendToolThumbnails[Index].IsValid())
+		{
+			BlendToolThumbnails[Index]->SetContent(AssetItem);
+		}
+	}
 }
 
 TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorBlendToolPanel::GetCharacterIndividualAssets() const
@@ -433,12 +669,6 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorBlendToolPanel
 		const FMetaHumanCharacterAssetViewItem AssetItem(AssetData, NAME_None, FMetaHumanPaletteItemKey(), nullptr, bIsItemValid);
 		Items.Add(AssetItem);
 	}
-
-	// Sort assets by name
-	Items.Sort([](const FMetaHumanCharacterAssetViewItem& ItemA, const FMetaHumanCharacterAssetViewItem& ItemB)
-		{
-			return ItemA.AssetData.AssetName.Compare(ItemB.AssetData.AssetName) < 0;
-		});
 
 	return Items;
 }
@@ -577,7 +807,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::OnProcessDroppedFolders(const TArr
 void SMetaHumanCharacterEditorBlendToolPanel::OnBlendToolVirtualItemDeleted(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
 {
 	UMetaHumanCharacter* Character = CharacterWeakPtr.IsValid() ? CharacterWeakPtr.Get() : nullptr;
-	if (!Character || !Item.IsValid())
+	if (!AssetViewsPanel.IsValid() || !Character || !Item.IsValid())
 	{
 		return;
 	}
@@ -593,6 +823,8 @@ void SMetaHumanCharacterEditorBlendToolPanel::OnBlendToolVirtualItemDeleted(TSha
 	{
 		Character->Modify();
 		IndividualAssets->Characters.Remove(TNotNull<UMetaHumanCharacter*>(CharacterItem));
+
+		AssetViewsPanel->RequestRefresh();
 	}
 }
 
@@ -622,10 +854,10 @@ void SMetaHumanCharacterEditorBlendToolPanel::OnPresetsPathsFolderDeleted(const 
 		return;
 	}
 
-	FProperty* Property = UMetaHumanCharacterEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, WardrobePaths));
+	FProperty* Property = UMetaHumanCharacterEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, PresetsDirectories));
 	MetaHumanEditorSettings->PreEditChange(Property);
 
-	MetaHumanEditorSettings->WardrobePaths.SetNum(Algo::RemoveIf(MetaHumanEditorSettings->PresetsDirectories,
+	MetaHumanEditorSettings->PresetsDirectories.SetNum(Algo::RemoveIf(MetaHumanEditorSettings->PresetsDirectories,
 		[InSection](const FDirectoryPath& DirectoryPath)
 		{
 			return DirectoryPath.Path == InSection.ContentDirectoryToMonitor.Path;
@@ -678,6 +910,168 @@ void SMetaHumanCharacterEditorBlendToolPanel::OnPresetsDirectoriesChanged()
 	{
 		AssetViewsPanel->RequestRefresh();
 	}
+}
+
+FReply SMetaHumanCharacterEditorBlendToolPanel::OnCameraFocusButtonPressed(bool bShouldFocusFace)
+{
+	UMetaHumanCharacter* Character = CharacterWeakPtr.Get();
+	if (!Character)
+	{
+		return FReply::Handled();
+	}
+
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	if (!MetaHumanCharacterEditorSubsystem)
+	{
+		return FReply::Handled();
+	}
+
+	const EMetaHumanCharacterCameraFrame FrameToFocus = bShouldFocusFace
+		? EMetaHumanCharacterCameraFrame::Face
+		: EMetaHumanCharacterCameraFrame::Body;
+
+	MetaHumanCharacterEditorSubsystem->OnCameraFocusRequested(Character).ExecuteIfBound(Character, FrameToFocus);
+
+	return FReply::Handled();
+}
+
+FReply SMetaHumanCharacterEditorBlendToolPanel::OnSavePresetButtonClicked()
+{
+	UMetaHumanCharacter* Character = CharacterWeakPtr.Get();
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	if (!Character || !Subsystem)
+	{
+		return FReply::Handled();
+	}
+
+	// Show save dialog so the user can choose location and name
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+	FString OutPackageName;
+	FString OutAssetName;
+	AssetTools.CreateUniqueAssetName(
+		FPackageName::GetLongPackagePath(Character->GetPackage()->GetPathName()) / Character->GetName(),
+		TEXT(""), OutPackageName, OutAssetName);
+
+	FSaveAssetDialogConfig SaveAssetDialogConfig;
+	SaveAssetDialogConfig.DefaultPath = FPackageName::GetLongPackagePath(OutPackageName);
+	SaveAssetDialogConfig.DefaultAssetName = OutAssetName;
+	SaveAssetDialogConfig.AssetClassNames.Add(UMetaHumanCharacter::StaticClass()->GetClassPathName());
+	SaveAssetDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::AllowButWarn;
+	SaveAssetDialogConfig.DialogTitleOverride = LOCTEXT("SavePresetTitle", "Save Blended Preset");
+
+	const FString AssetPathAndName = IContentBrowserSingleton::Get().CreateModalSaveAssetDialog(SaveAssetDialogConfig);
+	if (AssetPathAndName.IsEmpty())
+	{
+		return FReply::Handled();
+	}
+
+	const FString SaveAssetName = FPackageName::ObjectPathToPathWithinPackage(AssetPathAndName);
+	const FString SaveAssetDir = FPackageName::GetLongPackagePath(AssetPathAndName);
+
+	// Duplicate the current character asset to get an identical copy with all properties
+	UObject* DuplicatedObject = AssetTools.DuplicateAsset(SaveAssetName, SaveAssetDir, Character);
+	UMetaHumanCharacter* NewCharacter = Cast<UMetaHumanCharacter>(DuplicatedObject);
+	if (!NewCharacter)
+	{
+		return FReply::Handled();
+	}
+
+	// Commit the current editing state (which includes any blending) into the new asset.
+	// We serialize face and body states from the subsystem (which holds the live blended state)
+	// and write them into the duplicated character, mirroring what CommitFaceState/CommitBodyState do.
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->GetFaceState(Character);
+	FSharedBuffer FaceStateData;
+	FaceState->Serialize(FaceStateData);
+	NewCharacter->SetFaceStateData(FaceStateData);
+	NewCharacter->FaceEvaluationSettings.GlobalDelta = FaceState->GetSettings().GlobalVertexDeltaScale();
+	NewCharacter->FaceEvaluationSettings.HighFrequencyDelta = FaceState->GetSettings().GlobalHighFrequencyScale();
+	NewCharacter->FaceEvaluationSettings.HeadScale = FaceState->GetFaceScale();
+
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState = Subsystem->GetBodyState(Character);
+	FSharedBuffer BodyStateData;
+	BodyState->Serialize(BodyStateData);
+	NewCharacter->SetBodyStateData(BodyStateData);
+
+	UPackage* NewPackage = NewCharacter->GetPackage();
+	if (!NewPackage)
+	{
+		return FReply::Handled();
+	}
+	
+	if (!Subsystem->TryAddObjectToEdit(NewCharacter))
+	{
+		return FReply::Handled();
+	}
+	ON_SCOPE_EXIT
+	{
+		Subsystem->RemoveObjectToEdit(NewCharacter);
+	};
+
+	// Save the new character's package to disk (removes asterisk, persists across restarts)
+	{
+		const FString PackageFilename = FPackageName::LongPackageNameToFilename(
+			NewPackage->GetName(), FPackageName::GetAssetPackageExtension());
+		FSavePackageArgs SaveArgs;
+		SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+		UPackage::SavePackage(NewPackage, NewCharacter, *PackageFilename, SaveArgs);
+	}
+	
+	// Add to "Individual Assets"
+	FMetaHumanCharacterIndividualAssets& IndividualAssets =
+	Character->CharacterIndividualAssets.FindOrAdd(VirtualFolderSlotName);
+	if (!IndividualAssets.Characters.Contains(NewCharacter))
+	{
+		IndividualAssets.Characters.Insert(TNotNull<UMetaHumanCharacter*>(NewCharacter), 0);
+		Character->Modify();
+	}
+
+	// Refresh the asset views panel to show individual assets on top
+	if (AssetViewsPanel.IsValid())
+	{
+		FMetaHumanCharacterAssetViewsPanelStatus PanelStatus = AssetViewsPanel->GetAssetViewsPanelStatus();
+		PanelStatus.bShowFolders = true;
+		AssetViewsPanel->UpdateAssetViewsPanelStatus(PanelStatus);
+
+		// Ensure the individual assets section is expanded so the newly saved preset is visible.
+		// The section label is "Individual Assets" when folders are shown separately, or
+		// "My Presets" when all sections are combined into a single view.
+		TArray<FMetaHumanCharacterAssetViewStatus> ViewStatusArray = AssetViewsPanel->GetAssetViewsStatusArray();
+		for (FMetaHumanCharacterAssetViewStatus& ViewStatus : ViewStatusArray)
+		{
+			if (ViewStatus.Label == TEXT("Individual Assets") || ViewStatus.Label == TEXT("My Presets"))
+			{
+				ViewStatus.bIsExpanded = true;
+			}
+		}
+		AssetViewsPanel->UpdateAssetViewsStatus(ViewStatusArray);
+
+		// Always force a rebuild so the new preset appears even when bShowFolders
+		// was already true (UpdateAssetViewsPanelStatus only rebuilds on a change).
+		AssetViewsPanel->RequestRefresh();
+	}
+	
+	return FReply::Handled();
+}
+
+FReply SMetaHumanCharacterEditorBlendToolPanel::OnResetHeadButtonClicked()
+{
+	if (UMetaHumanCharacterEditorFaceTool* FaceTool = Cast<UMetaHumanCharacterEditorFaceTool>(BlendToolWeakPtr.Get()))
+	{
+		FaceTool->ResetFace();
+	}
+	return FReply::Handled();
+}
+
+FReply SMetaHumanCharacterEditorBlendToolPanel::OnResetBodyButtonClicked()
+{
+	const UMetaHumanCharacterEditorHeadAndBodyBlendTool* BodyBlendTool = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendTool>(BlendToolWeakPtr.Get());
+	if (IsValid(BodyBlendTool))
+	{
+		UMetaHumanCharacterEditorHeadAndBodyParameterProperties* HeadAndBodyParameterProperties = Cast<UMetaHumanCharacterEditorHeadAndBodyParameterProperties>(BodyBlendTool->GetHeadAndBodyParameterProperties());
+		HeadAndBodyParameterProperties->ResetBody();
+	}
+	return FReply::Handled();
 }
 
 #undef LOCTEXT_NAMESPACE

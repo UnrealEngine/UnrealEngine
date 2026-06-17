@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualLogTrack.h"
+
+#include "Common/ProviderLock.h"
+#include "IGameplayProvider.h"
 #include "IRewindDebugger.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "VisualLoggerProvider.h"
 #include "SVisualLoggerTableRow.h"
+#include "TraceServices/Model/Frames.h"
 #include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "VisualLogTrack"
@@ -96,10 +100,10 @@ bool FVisualLogCategoryTrack::UpdateInternal()
 			TRACE_CPUPROFILER_EVENT_SCOPE(FVisualLogTrack::UpdateEventPointsInternal);
 			EventUpdateRequested = 0;
 
-			EventData->Points.SetNum(0, EAllowShrinking::No);
-			EventData->Windows.SetNum(0);
+			EventData->EventPoints.SetNum(0, EAllowShrinking::No);
+			EventData->EventWindows.SetNum(0);
 
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*VisLogProvider);
 
 			VisLogProvider->ReadVisualLogEntryTimeline(ObjectId, [this, StartTime, EndTime, VisLogProvider, AnalysisSession](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
 				{
@@ -109,7 +113,7 @@ bool FVisualLogCategoryTrack::UpdateInternal()
 							{
 								if (Element.Category == Category)
 								{
-									EventData->Points.Add({ InMessage.TimeStamp,GetCategoryNameAsText(Element.Category), FText::FromString(Element.Description),Element.GetFColor() });
+									EventData->EventPoints.Add({ InMessage.TimeStamp,GetCategoryNameAsText(Element.Category), FText::FromString(Element.Description),Element.GetFColor() });
 								}
 							}
 							for (const FVisualLogLine& Line : InMessage.LogLines)
@@ -117,7 +121,7 @@ bool FVisualLogCategoryTrack::UpdateInternal()
 								if (Line.Category == Category)
 								{
 									// No Description from log lines.
-									EventData->Points.Add({ InMessage.TimeStamp, GetCategoryNameAsText(Line.Category), FText::GetEmpty(), Line.Color });
+									EventData->EventPoints.Add({ InMessage.TimeStamp, GetCategoryNameAsText(Line.Category), FText::GetEmpty(), Line.Color });
 								}
 							}
 							return TraceServices::EEventEnumerate::Continue;
@@ -132,12 +136,17 @@ bool FVisualLogCategoryTrack::UpdateInternal()
 			PreviousScrubTime = CurrentScrubTime;
 			LogEntries.Reset();
 
-			const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
+			bool bFrameFound;
 			TraceServices::FFrame MarkerFrame;
-			if (FramesProvider.GetFrameFromTime(TraceFrameType_Game, CurrentScrubTime, MarkerFrame))
 			{
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+				const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
+				bFrameFound = FrameProvider.GetFrameFromTime(TraceFrameType_Game, CurrentScrubTime, MarkerFrame);
+			}
+
+			if (bFrameFound)
+			{
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*VisLogProvider);
 				VisLogProvider->ReadVisualLogEntryTimeline(ObjectId,
 					[this, &Entries = LogEntries, &MarkerFrame, EndTime, VisLogProvider, AnalysisSession](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
 					{
@@ -194,6 +203,128 @@ TSharedPtr<SWidget> FVisualLogCategoryTrack::GetTimelineViewInternal()
 		.EventData_Raw(this, &FVisualLogCategoryTrack::GetEventData);
 }
 
+FText FVisualLogCategoryTrack::GetStepCommandTooltipInternal(const RewindDebugger::EStepMode StepMode) const
+{
+	switch (StepMode)
+	{
+	case RewindDebugger::EStepMode::Forward:
+		return LOCTEXT("StepForwardTooltip", "Step to next event in Logging track");
+	case RewindDebugger::EStepMode::Backward:
+		return LOCTEXT("StepBackwardTooltip", "Step to previous event in Logging track");
+	}
+
+	return {};
+}
+
+TOptional<double> FVisualLogCategoryTrack::GetStepFrameTimeInternal(const EStepMode StepMode, const FScrubTimeInformation& CurrentScrubTime) const
+{
+	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+	if (RewindDebugger == nullptr)
+	{
+		return {};
+	}
+
+	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
+	if (AnalysisSession == nullptr)
+	{
+		return {};
+	}
+
+	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+	if (GameplayProvider == nullptr)
+	{
+		return {};
+	}
+
+	const FVisualLoggerProvider* VisLogProvider = AnalysisSession->ReadProvider<FVisualLoggerProvider>(FVisualLoggerProvider::ProviderName);
+	if (VisLogProvider == nullptr)
+	{
+		return {};
+	}
+
+	const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
+	TraceServices::FProviderReadScopeLock GameProviderReadScope(*GameplayProvider);
+
+	// Legacy Index that is always 0 now
+	constexpr int32 RecordingIndex = 0;
+	const IGameplayProvider::RecordingInfoTimeline* Recording = GameplayProvider->GetRecordingInfo(RecordingIndex);
+	if (Recording == nullptr)
+	{
+		return {};
+	}
+
+	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+	TraceServices::FFrame Frame;
+	if (FramesProvider.GetFrameFromTime(TraceFrameType_Game, CurrentScrubTime.ProfileTime, Frame))
+	{
+		TraceServices::FProviderReadScopeLock VisLogProviderReadScope(*VisLogProvider);
+
+		bool bEventFound = false;
+
+		// Set the frame index increment based on the step mode
+		const int32 FrameInc = (StepMode == EStepMode::Backward) ? -1 : 1;
+
+		// Set the index of our first candidate
+		// Note that we don't care about decrementing pass value 0 since GetFrame will simply fail
+		uint64 CandidateFrameIndex = Frame.Index + FrameInc;
+
+		while (const TraceServices::FFrame* CandidateFrame = FramesProvider.GetFrame(TraceFrameType_Game, CandidateFrameIndex))
+		{
+			// Inspect the VisLog timeline to see if there are events for that frame
+			VisLogProvider->ReadVisualLogEntryTimeline(ObjectId,
+				[&CandidateFrame, &bEventFound, Category = Category](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
+				{
+					InTimeline.EnumerateEvents(CandidateFrame->StartTime, CandidateFrame->EndTime,
+						[&bEventFound, Category](double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& InMessage)
+						{
+							for (const FVisualLogShapeElement& Element : InMessage.ElementsToDraw)
+							{
+								if (Element.Category == Category)
+								{
+									bEventFound = true;
+									break;
+								}
+							}
+							for (const FVisualLogLine& Line : InMessage.LogLines)
+							{
+								if (Line.Category == Category)
+								{
+									bEventFound = true;
+								}
+							}
+							return bEventFound ? TraceServices::EEventEnumerate::Stop : TraceServices::EEventEnumerate::Continue;
+						});
+				});
+
+			// Event was found
+			if (bEventFound)
+			{
+				const FRecordingInfoMessage* MatchingRecordingInfo = nullptr;
+				Recording->EnumerateEvents(CandidateFrame->StartTime, CandidateFrame->EndTime,
+					[&MatchingRecordingInfo](double InStartTime, double InEndTime, uint32 InDepth, const FRecordingInfoMessage& InMessage)
+					{
+						MatchingRecordingInfo = &InMessage;
+						return TraceServices::EEventEnumerate::Stop;
+					});
+
+				if (!ensureMsgf(MatchingRecordingInfo, TEXT("We expect to always have recording info for any frame with events")))
+				{
+					// Fallback on default behavior
+					return {};
+				}
+
+				return MatchingRecordingInfo->ElapsedTime;
+			}
+
+			// Try prev/next frame
+			CandidateFrameIndex += FrameInc;
+		}
+	}
+
+	// Everything was properly analyzed and there is simply no more events before/after so preserve the current time
+	return CurrentScrubTime.ElapsedTime;
+}
+
 //----------------------------------------------------------------------//
 // FVisualLogTrack
 //----------------------------------------------------------------------//
@@ -222,33 +353,35 @@ bool FVisualLogTrack::UpdateInternal()
 	{
 		TArray<FName> UniqueTrackIds;
 
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*VisLogProvider);
 
-		VisLogProvider->ReadVisualLogEntryTimeline(ObjectId, [this, StartTime, EndTime, VisLogProvider, AnalysisSession, &UniqueTrackIds](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
-			{
-				InTimeline.EnumerateEvents(StartTime, EndTime, [this, StartTime, EndTime, VisLogProvider, AnalysisSession, &UniqueTrackIds](double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& InMessage)
-					{
-						if (InMessage.LogLines.Num() > 0)
+			VisLogProvider->ReadVisualLogEntryTimeline(ObjectId, [this, StartTime, EndTime, VisLogProvider, AnalysisSession, &UniqueTrackIds](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
+				{
+					InTimeline.EnumerateEvents(StartTime, EndTime, [this, StartTime, EndTime, VisLogProvider, AnalysisSession, &UniqueTrackIds](double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& InMessage)
 						{
-							for (const FVisualLogLine& Line : InMessage.LogLines)
+							if (InMessage.LogLines.Num() > 0)
 							{
-								UniqueTrackIds.AddUnique(Line.Category);
+								for (const FVisualLogLine& Line : InMessage.LogLines)
+								{
+									UniqueTrackIds.AddUnique(Line.Category);
+								}
 							}
-						}
-						for (const FVisualLogShapeElement& Element : InMessage.ElementsToDraw)
-						{
-							UniqueTrackIds.AddUnique(Element.Category);
-						}
-						return TraceServices::EEventEnumerate::Continue;
-					});
-			});
+							for (const FVisualLogShapeElement& Element : InMessage.ElementsToDraw)
+							{
+								UniqueTrackIds.AddUnique(Element.Category);
+							}
+							return TraceServices::EEventEnumerate::Continue;
+						});
+				});
+		}
 
 		UniqueTrackIds.StableSort([](const FName& A, const FName& B) { return A.ToString() < B.ToString(); });
 		const int32 TrackCount = UniqueTrackIds.Num();
 
 		if (Children.Num() != TrackCount)
 		{
-			UE_LOG(LogRewindDebugger, Verbose, TEXT("List changed because track count (%d) != current number of children (%d)"), TrackCount, Children.Num());
+			UE_LOGF(LogRewindDebugger, Verbose, "List changed because track count (%d) != current number of children (%d)", TrackCount, Children.Num());
 			bChanged = true;
 		}
 
@@ -286,8 +419,7 @@ TSharedPtr<SWidget> FVisualLogTrack::GetDetailsViewInternal()
 //----------------------------------------------------------------------//
 FName FVisualLogTrackCreator::GetTargetTypeNameInternal() const
 {
-	static const FName TargetTypeName("Object");
-	return TargetTypeName;
+	return UObject::StaticClass()->GetFName();
 }
 
 FName FVisualLogTrackCreator::GetNameInternal() const
@@ -310,10 +442,10 @@ bool FVisualLogTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) c
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVisualLogTrack::HasDebugInfoInternal);
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
 
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 	bool bHasData = false;
 	if (const FVisualLoggerProvider* VLogProvider = AnalysisSession->ReadProvider<FVisualLoggerProvider>(FVisualLoggerProvider::ProviderName))
 	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*VLogProvider);
 		VLogProvider->ReadVisualLogEntryTimeline(InObjectId.GetMainId(), [&bHasData](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
 			{
 				bHasData = true;

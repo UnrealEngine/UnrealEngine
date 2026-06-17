@@ -62,6 +62,10 @@ public:
 		}
 	}
 
+	/**
+	 * Mark the request as failed, just like calling ::SetFailed only this version allows the caller to
+	 * set the desired EIoErrorCode rather than accepting the default one.
+	 */
 	void SetLastBackendError(EIoErrorCode InError)
 	{
 		if (!IsCancelled())
@@ -102,6 +106,7 @@ public:
 
 private:
 	friend class FIoDispatcherImpl;
+	friend class FIoDispatcherInternal;
 	friend class FIoRequest;
 	friend class FIoBatch;
 	friend class FIoRequestStats;

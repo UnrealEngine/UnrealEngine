@@ -97,6 +97,13 @@ static TAutoConsoleVariable<float> CVarRTDFDistanceScale(
 	TEXT("(1,10000]: larger distance.)"),
 	ECVF_RenderThreadSafe);
 
+// Mirror of renderer function, which is inaccessible to the engine component
+static bool IsSceneCaptureCubeShareCascadesEnabled(EShaderPlatform Platform)
+{
+	static const IConsoleVariable* CVarSceneCaptureCubeMobileShareCascades = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SceneCapture.CubeMobileShareCascades"));
+	return CVarSceneCaptureCubeMobileShareCascades && CVarSceneCaptureCubeMobileShareCascades->GetBool() && IsMobilePlatform(Platform);
+}
+
 // Computes a shadow culling volume (convex hull) based on a set of 8 vertices and a light direction
 void ComputeShadowCullingVolume(bool bReverseCulling, const FVector* CascadeFrustumVerts, const FVector& LightDirection, FConvexVolume& ConvexVolumeOut, FPlane& NearPlaneOut, FPlane& FarPlaneOut) 
 {
@@ -705,6 +712,19 @@ private:
 		return Distance;
 	}
 
+	virtual float GetMaxShadowReceiverDistance(const FSceneView& View, bool bPrecomputedLightingIsValid) const override
+	{
+		const float CSMMax = GetCSMMaxDistance(bPrecomputedLightingIsValid, View.MaxShadowCascades);
+		const uint32 ClampedFarCount = FMath::Min((uint32)CVarMaxNumFarShadowCascades.GetValueOnAnyThread(), FarShadowCascadeCount);
+		if (ClampedFarCount > 0)
+		{
+			const float FarOverride = CVarFarShadowDistanceOverride.GetValueOnAnyThread();
+			const float FarEnd = FarOverride > 0.0f ? FarOverride : FarShadowDistance;
+			return FMath::Max(CSMMax, FarEnd);
+		}
+		return CSMMax;
+	}
+
 	float GetDistanceFieldShadowDistance() const
 	{
 		if (!DoesProjectSupportDistanceFields())
@@ -797,13 +817,37 @@ private:
 
 	virtual FSphere GetShadowSplitBoundsDepthRange(const FSceneView& View, FVector ViewOrigin, float SplitNear, float SplitFar, FShadowCascadeSettings* OutCascadeSettings) const override
 	{
+		const FVector LightDirection = -GetDirection();
+
+		if (View.bIsSceneCaptureCube && IsSceneCaptureCubeShareCascadesEnabled(View.GetShaderPlatform()))
+		{
+			if (OutCascadeSettings)
+			{
+				// Get the 8 corners of the cascade's camera frustum, in world space
+				FVector CascadeFrustumVerts[8];
+				CascadeFrustumVerts[0] = ViewOrigin + FVector( SplitFar,  SplitFar, -SplitFar);    // 0 Near Top    Right
+				CascadeFrustumVerts[1] = ViewOrigin + FVector( SplitFar, -SplitFar, -SplitFar);    // 1 Near Bottom Right
+				CascadeFrustumVerts[2] = ViewOrigin + FVector(-SplitFar,  SplitFar, -SplitFar);    // 2 Near Top    Left
+				CascadeFrustumVerts[3] = ViewOrigin + FVector(-SplitFar, -SplitFar, -SplitFar);    // 3 Near Bottom Left
+				CascadeFrustumVerts[4] = ViewOrigin + FVector( SplitFar,  SplitFar,  SplitFar);    // 4 Far  Top    Right
+				CascadeFrustumVerts[5] = ViewOrigin + FVector( SplitFar, -SplitFar,  SplitFar);    // 5 Far  Bottom Right
+				CascadeFrustumVerts[6] = ViewOrigin + FVector(-SplitFar,  SplitFar,  SplitFar);    // 6 Far  Top    Left
+				CascadeFrustumVerts[7] = ViewOrigin + FVector(-SplitFar, -SplitFar,  SplitFar);    // 7 Far  Bottom Left
+
+				ComputeShadowCullingVolume(View.bReverseCulling, CascadeFrustumVerts, LightDirection, OutCascadeSettings->ShadowBoundsAccurate, OutCascadeSettings->NearFrustumPlane, OutCascadeSettings->FarFrustumPlane);
+			}
+
+			// Set a sphere around the entire box bounding volume of all six cube map faces
+			const float Sqrt3 = 1.73205080756887729353f;
+			return FSphere(ViewOrigin, Sqrt3 * SplitFar);
+		}
+
 		const FViewMatrices& ViewMatrices = View.GetShadowViewMatrices();
 
-		const FMatrix& ViewMatrix = ViewMatrices.GetViewMatrix();
-		const FMatrix& ProjectionMatrix = ViewMatrices.GetProjectionNoAAMatrix();
+		const FMatrix& ViewMatrix = ViewMatrices.GetWorldToView();
+		const FMatrix& ProjectionMatrix = ViewMatrices.GetViewToClipNoAA();
 
 		const FVector CameraDirection = ViewMatrix.GetColumn(2);
-		const FVector LightDirection = -GetDirection();
 
 		// Support asymmetric projection
 		// Get FOV and AspectRatio from the view's projection matrix.
@@ -1171,7 +1215,11 @@ bool UDirectionalLightComponent::CanEditChange(const FProperty* InProperty) cons
 
 FLightSceneProxy* UDirectionalLightComponent::CreateSceneProxy() const
 {
-	return new FDirectionalLightSceneProxy(this);
+	if (!IsPSOPrecaching())
+	{
+		return new FDirectionalLightSceneProxy(this);
+	}
+	return nullptr;
 }
 
 FVector4 UDirectionalLightComponent::GetLightPosition() const

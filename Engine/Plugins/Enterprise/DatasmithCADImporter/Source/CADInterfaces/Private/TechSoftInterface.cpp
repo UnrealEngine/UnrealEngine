@@ -77,7 +77,7 @@ bool FTechSoftInterface::InitializeKernel(const TCHAR* InEngineDir)
 		}
 	}
 #ifndef CADKERNEL_DEV
-	UE_LOG(LogCADInterfaces, Warning, TEXT("Failed to load required library in %s. Plug-in will not be functional."), *TechSoftDllPath);
+	UE_LOGF(LogCADInterfaces, Warning, "Failed to load required library in %ls. Plug-in will not be functional.", *TechSoftDllPath);
 #endif
 
 #endif
@@ -112,7 +112,7 @@ FUniqueTechSoftModelFile LoadModelFileFromFile(const A3DImport& Import, A3DStatu
 	catch (...)
 	{
 #ifndef CADKERNEL_DEV
-		UE_LOG(LogCADInterfaces, Warning, TEXT("Failed to load %hs. An exception is thrown."), Import.GetFilePath());
+		UE_LOGF(LogCADInterfaces, Warning, "Failed to load %s. An exception is thrown.", Import.GetFilePath());
 #endif
 		return FUniqueTechSoftModelFile();
 	}
@@ -532,9 +532,9 @@ void TUniqueTSObj<A3DAsmProductOccurrenceDataSLW>::InitializeData()
 	A3D_INITIALIZE_DATA(A3DAsmProductOccurrenceDataSLW, Data);
 }
 template<>
-void TUniqueTSObj<A3DAsmProductOccurrenceDataUg>::InitializeData()
+void TUniqueTSObj<A3DAsmProductOccurrenceDataNX>::InitializeData()
 {
-	A3D_INITIALIZE_DATA(A3DAsmProductOccurrenceDataUg, Data);
+	A3D_INITIALIZE_DATA(A3DAsmProductOccurrenceDataNX, Data);
 }
 template<>
 void TUniqueTSObj<A3DBoundingBoxData>::InitializeData()
@@ -940,9 +940,9 @@ A3DStatus TUniqueTSObj<A3DAsmProductOccurrenceDataSLW>::GetData(const A3DEntity*
 }
 
 template<>
-A3DStatus TUniqueTSObj<A3DAsmProductOccurrenceDataUg>::GetData(const A3DEntity* InEntityPtr)
+A3DStatus TUniqueTSObj<A3DAsmProductOccurrenceDataNX>::GetData(const A3DEntity* InEntityPtr)
 {
-	return A3DAsmProductOccurrenceGetUg(InEntityPtr, &Data);
+	return A3DAsmProductOccurrenceGetNX(InEntityPtr, &Data);
 }
 
 template<>
@@ -1392,7 +1392,7 @@ const A3DEntity* TUniqueTSObj<A3DAsmProductOccurrenceDataCV5>::GetDefaultIndexer
 template<>
 const A3DEntity* TUniqueTSObj<A3DAsmProductOccurrenceDataSLW>::GetDefaultIndexerValue() const { return nullptr; }
 template<>
-const A3DEntity* TUniqueTSObj<A3DAsmProductOccurrenceDataUg>::GetDefaultIndexerValue() const { return nullptr; }
+const A3DEntity* TUniqueTSObj<A3DAsmProductOccurrenceDataNX>::GetDefaultIndexerValue() const { return nullptr; }
 template<>
 const A3DEntity* TUniqueTSObj<A3DBoundingBoxData>::GetDefaultIndexerValue() const { return nullptr; }
 template<>

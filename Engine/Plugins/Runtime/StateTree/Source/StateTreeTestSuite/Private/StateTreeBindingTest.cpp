@@ -66,9 +66,21 @@ struct FStateTreeTest_BindingsCompiler : FStateTreeTestBase
 		PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("CArray"), TargetDesc.ID, TEXT("CArray")));
 
 		int32 CopyBatchIndex = INDEX_NONE;
-		const bool bCompileBatchResult = BindingCompiler.CompileBatch(TargetDesc, PropertyBindings, FStateTreeIndex16::Invalid, FStateTreeIndex16::Invalid, CopyBatchIndex);
-		AITEST_TRUE(TEXT("CompileBatch should succeed"), bCompileBatchResult);
-		AITEST_NOT_EQUAL(TEXT("CopyBatchIndex should not be INDEX_NONE"), CopyBatchIndex, (int32)INDEX_NONE);
+		{
+			const bool bCompileBatchResult = BindingCompiler.CompileBatch(TargetDesc, PropertyBindings, FStateTreeIndex16::Invalid, FStateTreeIndex16::Invalid, CopyBatchIndex);
+			AITEST_TRUE(TEXT("CompileBatch should succeed"), bCompileBatchResult);
+			AITEST_NOT_EQUAL(TEXT("CopyBatchIndex should not be INDEX_NONE"), CopyBatchIndex, (int32)INDEX_NONE);
+		}
+
+		PropertyBindings.Reset();
+		PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayOfFloat"), TargetDesc.ID, TEXT("ArrayOfDouble")));
+		PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayOfDouble"), TargetDesc.ID, TEXT("ArrayOfFloat")));
+		int32 CopyBatchIndex2 = INDEX_NONE;
+		{
+			const bool bCompileBatchResult = BindingCompiler.CompileBatch(TargetDesc, PropertyBindings, FStateTreeIndex16::Invalid, FStateTreeIndex16::Invalid, CopyBatchIndex2);
+			AITEST_TRUE(TEXT("CompileBatch 2 should succeed"), bCompileBatchResult);
+			AITEST_NOT_EQUAL(TEXT("CopyBatchIndex2 should not be INDEX_NONE"), CopyBatchIndex2, (int32)INDEX_NONE);
+		}
 
 		BindingCompiler.Finalize();
 
@@ -88,6 +100,12 @@ struct FStateTreeTest_BindingsCompiler : FStateTreeTestBase
 		SourceA.CArray[0].A = 1;
 		SourceA.CArray[0].B = 2;
 
+		SourceA.ArrayOfFloat.Add(1.0f);
+		SourceA.ArrayOfFloat.Add(2.0f);
+		SourceA.ArrayOfFloat.Add(3.0f);
+		SourceA.ArrayOfDouble.Add(11.0);
+		SourceA.ArrayOfDouble.Add(12.0);
+
 		FStateTreeTest_PropertyCopy SourceB;
 		SourceB.Item.A = 41;
 		SourceB.Item.B = 42;
@@ -105,12 +123,14 @@ struct FStateTreeTest_BindingsCompiler : FStateTreeTestBase
 		SourceViews[SourceBIndex] = FStateTreeDataView(FStructView::Make(SourceB));
 		FPropertyBindingDataView TargetView(FStructView::Make(Target));
 
-		bool bCopyResult = true;
-		for (const FPropertyBindingCopyInfo& Copy : Bindings.Super::GetBatchCopies(FPropertyBindingIndex16(CopyBatchIndex)))
 		{
-			bCopyResult &= Bindings.Super::CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.Get<FStateTreeDataHandle>().GetIndex()], TargetView);
+			bool bCopyResult = true;
+			for (const FPropertyBindingCopyInfo& Copy : Bindings.Super::GetBatchCopies(FPropertyBindingIndex16(CopyBatchIndex)))
+			{
+				bCopyResult &= Bindings.Super::CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.Get<FStateTreeDataHandle>().GetIndex()], TargetView);
+			}
+			AITEST_TRUE(TEXT("CopyTo should succeed"), bCopyResult);
 		}
-		AITEST_TRUE(TEXT("CopyTo should succeed"), bCopyResult);
 
 		// Due to binding sorting, we expect them to execute in this order (sorted based on target access, earliest to latest)
 		// SourceA.CArray -> Target.CArray
@@ -148,10 +168,354 @@ struct FStateTreeTest_BindingsCompiler : FStateTreeTestBase
 		AITEST_EQUAL(TEXT("Expect Target fixed size Array to not have changed size."), Target.FixedArray.Num(), FixedArraySize);
 		AITEST_NOT_EQUAL(TEXT("Expect the count of constructed FStateTreeTest_PropertyStructB to be smaller after calling ResetObjects"), FStateTreeTest_PropertyStructB::NumConstructed, NumAllocated_FStateTreeTest_PropertyStructB_BeforeReset);
 
+
+		{
+			bool bCopyResult = true;
+			for (const FPropertyBindingCopyInfo& Copy : Bindings.Super::GetBatchCopies(FPropertyBindingIndex16(CopyBatchIndex2)))
+			{
+				bCopyResult &= Bindings.Super::CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.Get<FStateTreeDataHandle>().GetIndex()], TargetView);
+			}
+			AITEST_TRUE(TEXT("CopyTo should succeed"), bCopyResult);
+		}
+
+		// SourceA.ArrayOfFloat -> Target.ArrayOfDouble
+		// SourceA.ArrayOfDouble -> Target.ArrayOfFloat
+		bool bDoubleEqualFloat = Target.ArrayOfDouble.Num() == SourceA.ArrayOfFloat.Num();
+		if (bDoubleEqualFloat)
+		{
+			for (int32 Index = 0; Index < Target.ArrayOfDouble.Num(); ++Index)
+			{
+				if ((int32)SourceA.ArrayOfFloat[Index] != (int32)Target.ArrayOfDouble[Index])
+				{
+					bDoubleEqualFloat = false;
+					break;
+				}
+			}
+		}
+		AITEST_TRUE(TEXT("Expect Target.ArrayOfDouble copied from SourceA.ArrayOfFloat"), bDoubleEqualFloat);
+
+		bool bFloatEqualDouble = Target.ArrayOfFloat.Num() == SourceA.ArrayOfDouble.Num();
+		if (bFloatEqualDouble)
+		{
+			for (int32 Index = 0; Index < Target.ArrayOfFloat.Num(); ++Index)
+			{
+				if ((int32)SourceA.ArrayOfDouble[Index] != (int32)Target.ArrayOfFloat[Index])
+				{
+					bFloatEqualDouble = false;
+					break;
+				}
+			}
+		}
+		AITEST_TRUE(TEXT("Expect Target.ArrayOfFloat copied from SourceA.ArrayOfDouble"), bFloatEqualDouble);
+
 		return true;
 	}
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_BindingsCompiler, "System.StateTree.Binding.BindingsCompiler");
+
+struct FStateTreeTest_BindingsCompiler_WithObjectPtr : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FStateTreeCompilerLog Log;
+		FStateTreePropertyBindings Bindings;
+		FStateTreePropertyBindingCompiler BindingCompiler;
+
+		const bool bInitResult = BindingCompiler.Init(Bindings, Log);
+		AITEST_TRUE(TEXT("Expect init to succeed"), bInitResult);
+
+		FStateTreeBindableStructDesc SourceADesc;
+		SourceADesc.Name = FName(TEXT("SourceA"));
+		SourceADesc.Struct = TBaseStructure<FStateTreeTest_PropertyStructObjectPtr>::Get();
+		SourceADesc.DataSource = EStateTreeBindableStructSource::Parameter;
+		SourceADesc.DataHandle = FStateTreeDataHandle(EStateTreeDataSourceType::ContextData, 0); // Used as index to SourceViews below.
+		SourceADesc.ID = FGuid::NewGuid();
+
+		FStateTreeBindableStructDesc TargetDesc;
+		TargetDesc.Name = FName(TEXT("Target"));
+		TargetDesc.Struct = TBaseStructure<FStateTreeTest_PropertyStructObjectPtr>::Get();
+		TargetDesc.DataSource = EStateTreeBindableStructSource::Parameter;
+		TargetDesc.ID = FGuid::NewGuid();
+
+		const int32 SourceAIndex = BindingCompiler.AddSourceStruct(SourceADesc);
+
+		auto CompileBatch=[this, &BindingCompiler , &TargetDesc](TArrayView<FStateTreePropertyPathBinding> PropertyBindings, int32& CopyBatchIndex)
+			{
+				CopyBatchIndex = INDEX_NONE;
+				const bool bCompileBatchResult = BindingCompiler.CompileBatch(TargetDesc, PropertyBindings, FStateTreeIndex16::Invalid, FStateTreeIndex16::Invalid, CopyBatchIndex);
+				AITEST_TRUE(TEXT("CompileBatch should succeed"), bCompileBatchResult);
+				AITEST_NOT_EQUAL(TEXT("CopyBatchIndex should not be INDEX_NONE"), CopyBatchIndex, (int32)INDEX_NONE);
+				return true;
+			};
+
+		// A to ...
+		int32 CopyBatchIndex1 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("A"), TargetDesc.ID, TEXT("A")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("A"), TargetDesc.ID, TEXT("B")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("A"), TargetDesc.ID, TEXT("C")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("A"), TargetDesc.ID, TEXT("ArrayA[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("A"), TargetDesc.ID, TEXT("ArrayB[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("A"), TargetDesc.ID, TEXT("ArrayC[1]")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex1))
+			{
+				return false;
+			}
+		}
+		// ArrayA[] to ...
+		int32 CopyBatchIndex2 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA[2]"), TargetDesc.ID, TEXT("A")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA[2]"), TargetDesc.ID, TEXT("B")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA[2]"), TargetDesc.ID, TEXT("C")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA[2]"), TargetDesc.ID, TEXT("ArrayA[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA[2]"), TargetDesc.ID, TEXT("ArrayB[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA[2]"), TargetDesc.ID, TEXT("ArrayC[1]")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex2))
+			{
+				return false;
+			}
+		}
+		// B to ...
+		int32 CopyBatchIndex3 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("B"), TargetDesc.ID, TEXT("A")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("B"), TargetDesc.ID, TEXT("B")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("B"), TargetDesc.ID, TEXT("C")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("B"), TargetDesc.ID, TEXT("ArrayA[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("B"), TargetDesc.ID, TEXT("ArrayB[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("B"), TargetDesc.ID, TEXT("ArrayC[1]")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex3))
+			{
+				return false;
+			}
+		}
+		// ArrayB[] to ...
+		int32 CopyBatchIndex4 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB[2]"), TargetDesc.ID, TEXT("A")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB[2]"), TargetDesc.ID, TEXT("B")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB[2]"), TargetDesc.ID, TEXT("C")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB[2]"), TargetDesc.ID, TEXT("ArrayA[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB[2]"), TargetDesc.ID, TEXT("ArrayB[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB[2]"), TargetDesc.ID, TEXT("ArrayC[1]")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex4))
+			{
+				return false;
+			}
+		}
+		// C to ...
+		int32 CopyBatchIndex5 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("C"), TargetDesc.ID, TEXT("A")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("C"), TargetDesc.ID, TEXT("B")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("C"), TargetDesc.ID, TEXT("C")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("C"), TargetDesc.ID, TEXT("ArrayA[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("C"), TargetDesc.ID, TEXT("ArrayB[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("C"), TargetDesc.ID, TEXT("ArrayC[1]")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex5))
+			{
+				return false;
+			}
+		}
+		// ArrayC[] to ...
+		int32 CopyBatchIndex6 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC[2]"), TargetDesc.ID, TEXT("A")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC[2]"), TargetDesc.ID, TEXT("B")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC[2]"), TargetDesc.ID, TEXT("C")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC[2]"), TargetDesc.ID, TEXT("ArrayA[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC[2]"), TargetDesc.ID, TEXT("ArrayB[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC[2]"), TargetDesc.ID, TEXT("ArrayC[1]")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex6))
+			{
+				return false;
+			}
+		}
+		// ArrayA to Array...
+		int32 CopyBatchIndex9 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA"), TargetDesc.ID, TEXT("ArrayA")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA"), TargetDesc.ID, TEXT("ArrayB")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA"), TargetDesc.ID, TEXT("ArrayC")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex9))
+			{
+				return false;
+			}
+		}
+		// ArrayB to Array...
+		int32 CopyBatchIndex10 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB"), TargetDesc.ID, TEXT("ArrayA")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB"), TargetDesc.ID, TEXT("ArrayB")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB"), TargetDesc.ID, TEXT("ArrayC")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex10))
+			{
+				return false;
+			}
+		}
+		// ArrayC to Array...
+		int32 CopyBatchIndex11 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC"), TargetDesc.ID, TEXT("ArrayA")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC"), TargetDesc.ID, TEXT("ArrayB")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC"), TargetDesc.ID, TEXT("ArrayC")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex11))
+			{
+				return false;
+			}
+		}
+		BindingCompiler.Finalize();
+
+		const bool bResolveResult = Bindings.ResolvePaths();
+		AITEST_TRUE(TEXT("ResolvePaths should succeed"), bResolveResult);
+
+		FStateTreeTest_PropertyStructObjectPtr SourceA;
+		SourceA.A = TBaseStructure<FVector>::Get();
+		SourceA.B = TBaseStructure<FRotator>::Get();
+		SourceA.C = TBaseStructure<FMatrix>::Get();
+		constexpr int32 NumberOfElements = 4;
+		SourceA.ArrayA.SetNum(NumberOfElements, EAllowShrinking::No);
+		SourceA.ArrayB.SetNum(NumberOfElements, EAllowShrinking::No);
+		SourceA.ArrayC.SetNum(NumberOfElements, EAllowShrinking::No);
+		
+		SourceA.ArrayA[2] = TBaseStructure<FVector>::Get();
+		SourceA.ArrayB[2] = TBaseStructure<FRotator>::Get();
+		SourceA.ArrayC[2] = TBaseStructure<FMatrix>::Get();
+
+		FStateTreeTest_PropertyStruct SourceB;
+
+		FStateTreeTest_PropertyStructObjectPtr Target;
+		Target.ArrayA.SetNum(2, EAllowShrinking::No);
+		Target.ArrayB.SetNum(2, EAllowShrinking::No);
+		Target.ArrayC.SetNum(2, EAllowShrinking::No);
+
+		auto ResetTargetData = [&Target]()
+			{
+				Target.A = nullptr;
+				Target.B = nullptr;
+				Target.C = nullptr;
+				for (int32 Index = 0; Index < Target.ArrayA.Num(); ++Index)
+				{
+					Target.ArrayA[Index] = nullptr;
+					Target.ArrayB[Index] = nullptr;
+					Target.ArrayC[Index] = nullptr;
+				}
+				return true;
+			};
+		ResetTargetData();
+
+		auto TestCopy = [this, &Target](UObject* Object, const FStringView SourceStr)
+			{
+				AITEST_EQUAL(FString::Printf(TEXT("Expect A to be copied from %s"), SourceStr.GetData()), Target.A.Get(), Object);
+				AITEST_EQUAL(FString::Printf(TEXT("Expect B to be copied from %s"), SourceStr.GetData()), Target.B.Get(), Object);
+				AITEST_EQUAL(FString::Printf(TEXT("Expect C to be copied from %s"), SourceStr.GetData()), Target.C.Get(), Object);
+				AITEST_EQUAL(FString::Printf(TEXT("Expect A[] to be copied from %s"), SourceStr.GetData()), Target.ArrayA[1].Get(), Object);
+				AITEST_EQUAL(FString::Printf(TEXT("Expect B[] to be copied from %s"), SourceStr.GetData()), Target.ArrayB[1].Get(), Object);
+				AITEST_EQUAL(FString::Printf(TEXT("Expect C[] to be copied from %s"), SourceStr.GetData()), Target.ArrayC[1].Get(), Object);
+				return true;
+			};
+
+		AITEST_TRUE(TEXT("SourceAIndex should be less than max number of source structs."), SourceAIndex < Bindings.GetNumBindableStructDescriptors());
+
+		TArray<FStateTreeDataView> SourceViews;
+		SourceViews.SetNum(Bindings.GetNumBindableStructDescriptors());
+		SourceViews[SourceAIndex] = FStateTreeDataView(FStructView::Make(SourceA));
+		FPropertyBindingDataView TargetView(FStructView::Make(Target));
+
+		auto CopyAndTestBatch = [this, &ResetTargetData, &TestCopy, &Bindings, &SourceViews, &TargetView](int32 CopyBatchIndex, UObject* Object, FStringView SourceStr)
+			{
+				ResetTargetData();
+				bool bCopyResult = true;
+				for (const FPropertyBindingCopyInfo& Copy : Bindings.Super::GetBatchCopies(FPropertyBindingIndex16(CopyBatchIndex)))
+				{
+					bCopyResult &= Bindings.Super::CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.Get<FStateTreeDataHandle>().GetIndex()], TargetView);
+				}
+				AITEST_TRUE(TEXT("CopyTo should succeed"), bCopyResult);
+				return TestCopy(Object, SourceStr);
+			};
+
+		if (!CopyAndTestBatch(CopyBatchIndex1, SourceA.A.Get(), TEXT("SourceA.A")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatch(CopyBatchIndex2, SourceA.A.Get(), TEXT("SourceA.ArrayA")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatch(CopyBatchIndex3, SourceA.B.Get(), TEXT("SourceA.B")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatch(CopyBatchIndex4, SourceA.B.Get(), TEXT("SourceA.ArrayB")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatch(CopyBatchIndex5, SourceA.C.Get(), TEXT("SourceA.C")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatch(CopyBatchIndex6, SourceA.C.Get(), TEXT("SourceA.ArrayC")))
+		{
+			return false;
+		}
+
+		// Test promote array
+		for (int32 Index = 0; Index < NumberOfElements; ++Index)
+		{
+			SourceA.ArrayA[Index] = TBaseStructure<FVector>::Get();
+			SourceA.ArrayB[Index] = TBaseStructure<FRotator>::Get();
+			SourceA.ArrayC[Index] = TBaseStructure<FMatrix>::Get();
+		}
+
+		auto TestCopyArray = [this, &Target, NumberOfElements](UObject* Object, const FStringView SourceStr)
+			{
+				for (int32 Index = 0; Index < NumberOfElements; ++Index)
+				{
+					AITEST_EQUAL(FString::Printf(TEXT("Expect A[] to be copied from %s"), SourceStr.GetData()), Target.ArrayA[Index].Get(), Object);
+					AITEST_EQUAL(FString::Printf(TEXT("Expect B[] to be copied from %s"), SourceStr.GetData()), Target.ArrayB[Index].Get(), Object);
+					AITEST_EQUAL(FString::Printf(TEXT("Expect C[] to be copied from %s"), SourceStr.GetData()), Target.ArrayC[Index].Get(), Object);
+				}
+				return true;
+			};
+
+		auto CopyAndTestBatchArray = [this, &ResetTargetData, &TestCopyArray, &Bindings, &SourceViews, &TargetView](int32 CopyBatchIndex, UObject* Object, FStringView SourceStr)
+			{
+				ResetTargetData();
+				bool bCopyResult = true;
+				for (const FPropertyBindingCopyInfo& Copy : Bindings.Super::GetBatchCopies(FPropertyBindingIndex16(CopyBatchIndex)))
+				{
+					bCopyResult &= Bindings.Super::CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.Get<FStateTreeDataHandle>().GetIndex()], TargetView);
+				}
+				AITEST_TRUE(TEXT("CopyTo should succeed"), bCopyResult);
+				return TestCopyArray(Object, SourceStr);
+			};
+		if (!CopyAndTestBatchArray(CopyBatchIndex9, SourceA.A.Get(), TEXT("SourceA.ArrayA")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatchArray(CopyBatchIndex10, SourceA.B.Get(), TEXT("SourceA.ArrayB")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatchArray(CopyBatchIndex11, SourceA.C.Get(), TEXT("SourceA.ArrayC")))
+		{
+			return false;
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_BindingsCompiler_WithObjectPtr, "System.StateTree.Binding.BindingsCompilerWithObjectPtr");
 
 struct FStateTreeTest_PropertyFunctions : FStateTreeTestBase
 {
@@ -164,7 +528,7 @@ struct FStateTreeTest_PropertyFunctions : FStateTreeTestBase
 
 		// Condition with property function binding.
 		{
-			TStateTreeEditorNode<FStateTreeCompareIntCondition>& EnterCond = Root.AddEnterCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
+			TStateTreeEditorNode<FStateTreeCompareIntCondition>& EnterCond = Root.AddEnterCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Equal);
 			EnterCond.GetInstanceData().Right = 1;
 			EditorData.AddPropertyBinding(CastChecked<UScriptStruct>(FTestPropertyFunction::StaticStruct()), {PathSegmentToFuncResult}, FPropertyBindingPath(EnterCond.ID, TEXT("Left")));
 		}
@@ -359,8 +723,6 @@ struct FStateTreeTest_CopyObjects : FStateTreeTestBase
 	}
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_CopyObjects, "System.StateTree.Binding.CopyObjects");
-
-//@todo: Add test coverage for propertyrefs across frames
 
 struct FStateTreeTest_References : FStateTreeTestBase
 {
@@ -612,6 +974,195 @@ struct FStateTreeTest_ReferencesOnNode : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ReferencesOnNode, "System.StateTree.Binding.ReferencesOnNode");
 
+struct FStateTreeTest_ChainedReferences : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// TreeA(Global Parameter: 10)
+		//	RootA
+		//    LinkedStateB -> SubtreeB (Parameter : PropertyRef linked to Global Parameter)
+		//  SubtreeB (Parameter : PropertyRef)
+		//    LinkedStateC -> SubtreeC (Parameter : PropertyRef)
+		//  SubtreeC (Parameter : PropertyRef)
+		//    LinkedAssetStateD -> TreeD (Parameter : PropertyRef)
+		// TreeD(Global Parameter: PropertyRef)
+		//  RootE
+		//   LinkedStateF -> SubtreeF
+		//  SubtreeF
+		//    LinkedStateG -> SubtreeG
+		//  SubtreeG(ConditionG with PropertyRef, TaskG with PropertyRef)
+
+		const void* GlobalParamAddressFromCondition = nullptr;
+		const void* GlobalParamAddressFromTask = nullptr;
+
+		auto AddPropertyRefPropertyToPropertyBag = [](FInstancedPropertyBag& PropertyBag, FName VarName)
+			{
+				PropertyBag.AddProperty(VarName, EPropertyBagPropertyType::Struct, FStateTreePropertyRef::StaticStruct());
+				const FPropertyBagPropertyDesc* PropertyDesc = PropertyBag.FindPropertyDescByName(VarName);
+				check(PropertyDesc && PropertyDesc->CachedProperty);
+				const_cast<FProperty*>(PropertyDesc->CachedProperty)->SetMetaData(TEXT("Optional"), nullptr);
+				const_cast<FProperty*>(PropertyDesc->CachedProperty)->SetMetaData(TEXT("RefType"), TEXT("int32"));
+
+				return PropertyDesc->ID;
+			};
+
+		constexpr auto PropertyRefName = TEXT("PropertyRef");
+
+		FGuid StateTreeDPropertyRefParameterID;
+		UStateTree& StateTreeD = NewStateTree();
+		{
+			UStateTreeEditorData& EditorDataD = *Cast<UStateTreeEditorData>(StateTreeD.EditorData);
+			{
+				StateTreeDPropertyRefParameterID = AddPropertyRefPropertyToPropertyBag(const_cast<FInstancedPropertyBag&>(EditorDataD.GetRootParametersPropertyBag()), PropertyRefName);
+
+				auto& RootE = EditorDataD.AddSubTree(TEXT("RootE"));
+
+				auto& SubtreeF = EditorDataD.AddSubTree(TEXT("SubtreeF"), EStateTreeStateType::Subtree);
+
+				auto& SubtreeG = EditorDataD.AddSubTree(TEXT("SubtreeG"), EStateTreeStateType::Subtree);
+				{
+					constexpr auto NodePropertyRefName = TEXT("RefOnNode");
+
+					TStateTreeEditorNode<FTestCondition_PropertyRefOnNodeAndInstance>& ConditionNode = SubtreeG.AddEnterCondition<FTestCondition_PropertyRefOnNodeAndInstance>(TEXT("SubtreeGStateCondition"));
+					{
+						ConditionNode.GetNode().CustomTestConditionFunc = [&GlobalParamAddressFromCondition](FStateTreeExecutionContext& Context, const FTestCondition_PropertyRefOnNodeAndInstance& Node)
+						{
+								GlobalParamAddressFromCondition = Node.RefOnNode.GetMutablePtr<int32>(Context);
+						};
+
+						EditorDataD.AddPropertyBinding(
+							FPropertyBindingPath(EditorDataD.GetRootParametersGuid(), PropertyRefName),
+							FPropertyBindingPath(ConditionNode.GetNodeID(), NodePropertyRefName)
+						);
+					}
+
+					TStateTreeEditorNode<FTestTask_PropertyRefOnNodeAndInstance>& TaskNode = SubtreeG.AddTask<FTestTask_PropertyRefOnNodeAndInstance>(TEXT("SubtreeGStateTask"));
+					{
+						TaskNode.GetNode().CustomEnterStateFunc = [&GlobalParamAddressFromTask](FStateTreeExecutionContext& Context, const FTestTask_PropertyRefOnNodeAndInstance& Node)
+							{
+								GlobalParamAddressFromTask = Node.RefOnNode.GetMutablePtr<int32>(Context);
+							};
+
+						EditorDataD.AddPropertyBinding(
+							FPropertyBindingPath(EditorDataD.GetRootParametersGuid(), PropertyRefName),
+							FPropertyBindingPath(TaskNode.GetNodeID(), NodePropertyRefName)
+						);
+					}
+				}
+
+				auto& LinkedF = RootE.AddChildState(TEXT("LinkedF"), EStateTreeStateType::Linked);
+				LinkedF.SetLinkedState(SubtreeF.GetLinkToState());
+
+				auto& LinkedG = SubtreeF.AddChildState(TEXT("LinkedG"), EStateTreeStateType::Linked);
+				LinkedG.SetLinkedState(SubtreeG.GetLinkToState());
+			}
+		}
+
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTreeD);
+			AITEST_TRUE(TEXT("StateTreeD should get compiled"), bResult);
+		}
+
+		constexpr auto GlobalIntParameterName = TEXT("GlobalInt");
+		UStateTree& StateTreeA = NewStateTree();
+		{
+			UStateTreeEditorData& EditorDataA = *Cast<UStateTreeEditorData>(StateTreeA.EditorData);
+			{
+				const_cast<FInstancedPropertyBag&>(EditorDataA.GetRootParametersPropertyBag()).AddProperty(GlobalIntParameterName, EPropertyBagPropertyType::Int32);
+				const_cast<FInstancedPropertyBag&>(EditorDataA.GetRootParametersPropertyBag()).SetValueInt32(GlobalIntParameterName, 10);
+
+				auto& RootA = EditorDataA.AddSubTree(TEXT("RootA"));
+
+				FGuid SubtreeBPropertyRefParameterID;
+				auto& SubtreeB = EditorDataA.AddSubTree(TEXT("SubtreeB"), EStateTreeStateType::Subtree);
+				{
+					SubtreeBPropertyRefParameterID = AddPropertyRefPropertyToPropertyBag(SubtreeB.Parameters.Parameters, PropertyRefName);
+				}
+
+				FGuid SubtreeCPropertyRefParameterID;
+				auto& SubtreeC = EditorDataA.AddSubTree(TEXT("SubtreeC"), EStateTreeStateType::Subtree);
+				{
+					SubtreeCPropertyRefParameterID = AddPropertyRefPropertyToPropertyBag(SubtreeC.Parameters.Parameters, PropertyRefName);
+				}
+
+				auto& LinkedB = RootA.AddChildState(TEXT("LinkedB"), EStateTreeStateType::Linked);
+				{
+					LinkedB.SetLinkedState(SubtreeB.GetLinkToState());
+
+					constexpr bool bIsOverridden = true;
+					LinkedB.SetParametersPropertyOverridden(SubtreeBPropertyRefParameterID, bIsOverridden);
+
+					EditorDataA.AddPropertyBinding(
+						FPropertyBindingPath(EditorDataA.GetRootParametersGuid(), GlobalIntParameterName),
+						FPropertyBindingPath(LinkedB.Parameters.ID, PropertyRefName));
+				}
+
+				auto& LinkedC = SubtreeB.AddChildState(TEXT("LinkedC"), EStateTreeStateType::Linked);
+				{
+					LinkedC.SetLinkedState(SubtreeC.GetLinkToState());
+
+					constexpr bool bIsOverridden = true;
+					LinkedC.SetParametersPropertyOverridden(SubtreeCPropertyRefParameterID, bIsOverridden);
+
+					EditorDataA.AddPropertyBinding(
+						FPropertyBindingPath(SubtreeB.Parameters.ID, PropertyRefName),
+						FPropertyBindingPath(LinkedC.Parameters.ID, PropertyRefName));
+				}
+
+				auto& LinkedAssetD = SubtreeC.AddChildState(TEXT("LinkedAssetD"), EStateTreeStateType::LinkedAsset);
+				{
+					LinkedAssetD.SetLinkedStateAsset(&StateTreeD);
+
+					constexpr bool bIsOverridden = true;
+					LinkedAssetD.SetParametersPropertyOverridden(StateTreeDPropertyRefParameterID, bIsOverridden);
+
+					EditorDataA.AddPropertyBinding(
+						FPropertyBindingPath(SubtreeC.Parameters.ID, PropertyRefName),
+						FPropertyBindingPath(LinkedAssetD.Parameters.ID, PropertyRefName));
+				}
+			}
+		}
+
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTreeA);
+			AITEST_TRUE(TEXT("StateTreeA should get compiled"), bResult);
+		}
+
+
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTreeA, StateTreeA, InstanceData);
+
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+
+			Status = Exec.Start();
+
+			const void* GlobalIntParameterActualAddress =
+				InstanceData.GetStorage().GetGlobalParameters().GetMemory() + StateTreeA.GetDefaultParameters().FindPropertyDescByName(GlobalIntParameterName)->CachedProperty->GetOffset_ForInternal();
+
+			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("RootA", "LinkedB", "SubtreeB", "LinkedC", "SubtreeC", "LinkedAssetD", "RootE", "LinkedF", "SubtreeF", "LinkedG", "SubtreeG"));
+
+			AITEST_TRUE(TEXT("Condition Node should correctly fetch global parameter address."), GlobalIntParameterActualAddress == GlobalParamAddressFromCondition);
+			AITEST_TRUE(TEXT("Task Node should correctly fetch global parameter address."), GlobalIntParameterActualAddress == GlobalParamAddressFromTask);
+
+			Exec.LogClear();
+
+			Exec.Stop();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ChainedReferences, "System.StateTree.Binding.ChainedReferences");
+
 struct FStateTreeTest_MutableArray : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
@@ -704,7 +1255,7 @@ struct FStateTreeTest_MutableArray : FStateTreeTestBase
 				ValueArrayRef.EmptyAndAddValues(2);
 				ValueArrayRef.SetValueInt32(0, 911);
 				ValueArrayRef.SetValueInt32(1, 922);
-				Status = Exec.Start(&GlobalParameters);
+				Status = Exec.Start(GlobalParameters.GetValue());
 			}
 			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
 			AITEST_TRUE(TEXT("Start should enter Global tasks"), Exec.Expect("Tree1GlobalTaskA", TEXT("EnterState11"))
@@ -809,7 +1360,7 @@ struct FStateTreeTest_TransitionTaskWithBinding : FStateTreeTestBase
 
 			{
 				GlobalParameters.SetValueInt32("Value", 99);
-				Status = Exec.Start(&GlobalParameters);
+				Status = Exec.Start(GlobalParameters.GetValue());
 			}
 			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
 			AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1StateA"));
@@ -826,7 +1377,7 @@ struct FStateTreeTest_TransitionTaskWithBinding : FStateTreeTestBase
 			Exec.LogClear();
 
 			GlobalParameters.SetValueInt32("Value", 88);
-			InstanceData.GetMutableStorage().SetGlobalParameters(GlobalParameters);
+			InstanceData.GetMutableStorage().SetGlobalParameters(GlobalParameters.GetValue());
 
 			Status = Exec.Tick(1.0f);
 			AITEST_EQUAL(TEXT("2nd Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
@@ -907,10 +1458,15 @@ struct FStateTreeTest_BindingStructRef : FStateTreeTestBase
 						FConstStructView RootParameters = Context.GetInstanceData()->GetStorage().GetStruct(0);
 						if (const FCompactStateTreeParameters* Parameters = RootParameters.GetPtr<const FCompactStateTreeParameters>())
 						{
-							TValueOrError<FStateTreeTest_PropertyStruct*, EPropertyBagResult> PropertyStruct = Parameters->Parameters.GetValueStruct<FStateTreeTest_PropertyStruct>("RootParam");
-							if (PropertyStruct.HasValue())
+							if (Parameters->GetValue().GetScriptStruct() != nullptr)
 							{
-								TaskA_State_PropertyStructPtr = PropertyStruct.GetValue();
+								if (const FStructProperty* StructProperty = CastField<const FStructProperty>(Parameters->GetValue().GetScriptStruct()->FindPropertyByName("RootParam")))
+								{
+									if (StructProperty->Struct == TBaseStructure<FStateTreeTest_PropertyStruct>())
+									{
+										TaskA_State_PropertyStructPtr = StructProperty->ContainerPtrToValuePtr<const FStateTreeTest_PropertyStruct>(Parameters->GetValue().GetMemory());
+									}
+								}
 							}
 						}
 
@@ -931,10 +1487,23 @@ struct FStateTreeTest_BindingStructRef : FStateTreeTestBase
 						FConstStructView State1Parameters = Context.GetInstanceData()->GetStorage().GetStruct(1);
 						if (const FCompactStateTreeParameters* Parameters = State1Parameters.GetPtr<const FCompactStateTreeParameters>())
 						{
-							TValueOrError<FStateTreeStructRef*, EPropertyBagResult> PropertyStruct = Parameters->Parameters.GetValueStruct<FStateTreeStructRef>("StateParam");
-							if (PropertyStruct.HasValue())
+							if (Parameters->GetValue().GetScriptStruct() != nullptr)
 							{
-								TaskB_State_PropertyStructPtr = PropertyStruct.GetValue()->GetPtr<const FStateTreeTest_PropertyStruct>();
+								if (const FStructProperty* StructProperty = CastField<const FStructProperty>(Parameters->GetValue().GetScriptStruct()->FindPropertyByName("StateParam")))
+								{
+									if (StructProperty->Struct == TBaseStructure<FStateTreeStructRef>())
+									{
+										if (const FStateTreeStructRef* StructRef = StructProperty->ContainerPtrToValuePtr<const FStateTreeStructRef>(Parameters->GetValue().GetMemory()))
+										{
+											TaskB_State_PropertyStructPtr = StructRef->GetPtr<const FStateTreeTest_PropertyStruct>();
+										}
+									}
+								}
+							}
+
+							if (const FStateTreeStructRef* PropertyStruct = Parameters->GetValue().GetPtr<FStateTreeStructRef>())
+							{
+								TaskB_State_PropertyStructPtr = PropertyStruct->GetPtr<const FStateTreeTest_PropertyStruct>();
 							}
 						}
 
@@ -1007,6 +1576,258 @@ struct FStateTreeTest_BindingStructRef : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_BindingStructRef, "System.StateTree.Binding.StructRef");
 
+struct FStateTreeTest_BindingEnum : FStateTreeTestBase
+{
+	// The test check if all enum type supported by UHT are also supported by the binding systems.
+	//Also test if the StateTreePropertyRef with enum works.
+	//The value will be set from Root to State1. The default value of Root are set to B. The default value of State1 are set to C.
+	//We expect the value in State1 to be set to B after the State1::OnEnter
+	virtual bool InstantTest() override
+	{
+		//	Root (global variable, )
+		//		State1 (binding and ref to root variable)
+
+		UStateTree& StateTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+			UStateTreeState& Root = EditorData.AddSubTree("Tree1StateRoot");
+			UStateTreeState& State1 = Root.AddChildState("Tree1State1", EStateTreeStateType::State);
+			{
+				using namespace UE::StateTree::Test;
+				Root.Parameters.Parameters.AddProperty("StructWithEnum", EPropertyBagPropertyType::Struct, FStructWithEnum::StaticStruct());
+				FStructWithEnum StructValue;
+				StructValue.CppClassEnumByte = ECppClassEnumByte::B;
+				StructValue.CppClassEnumInt = ECppClassEnumInt::B;
+				StructValue.NamespaceEnumByte = ENamespaceEnumByte::B;
+				StructValue.EnumByte = EEnumByte::EEnumByte_B;
+				Root.Parameters.Parameters.SetValueStruct("StructWithEnum", StructValue);
+
+				Root.Parameters.Parameters.AddProperty("CppClassEnumByte", EPropertyBagPropertyType::Enum, StaticEnum<ECppClassEnumByte>());
+				Root.Parameters.Parameters.SetValueEnum("CppClassEnumByte", ECppClassEnumByte::B);
+				Root.Parameters.Parameters.AddProperty("CppClassEnumInt", EPropertyBagPropertyType::Enum, StaticEnum<ECppClassEnumInt>());
+				Root.Parameters.Parameters.SetValueEnum("CppClassEnumInt", ECppClassEnumInt::B);
+				Root.Parameters.Parameters.AddProperty("NamespaceEnumByte", EPropertyBagPropertyType::Enum, StaticEnum<ENamespaceEnumByte::Type>());
+				Root.Parameters.Parameters.SetValueEnum("NamespaceEnumByte", ENamespaceEnumByte::B);
+				Root.Parameters.Parameters.AddProperty("EnumByte", EPropertyBagPropertyType::Enum, StaticEnum<EEnumByte>());
+				Root.Parameters.Parameters.SetValueEnum("EnumByte", EEnumByte::EEnumByte_B);
+			}
+			{
+				using namespace UE::StateTree::Test;
+				State1.Parameters.Parameters = Root.Parameters.Parameters;
+				State1.Parameters.Parameters.AddProperty("StructWithEnumRef1", EPropertyBagPropertyType::Struct, FStructWithEnumRef::StaticStruct());
+				State1.Parameters.Parameters.AddProperty("StructWithEnumRef2", EPropertyBagPropertyType::Struct, FStructWithEnumRef::StaticStruct());
+
+				FStructWithEnum StructValue;
+				StructValue.CppClassEnumByte = ECppClassEnumByte::C;
+				StructValue.CppClassEnumInt = ECppClassEnumInt::C;
+				StructValue.NamespaceEnumByte = ENamespaceEnumByte::C;
+				StructValue.EnumByte = EEnumByte::EEnumByte_C;
+				State1.Parameters.Parameters.SetValueStruct("StructWithEnum", StructValue);
+				State1.Parameters.Parameters.SetValueEnum("CppClassEnumByte", ECppClassEnumByte::C);
+				State1.Parameters.Parameters.SetValueEnum("CppClassEnumInt", ECppClassEnumInt::C);
+				State1.Parameters.Parameters.SetValueEnum("NamespaceEnumByte", ENamespaceEnumByte::C);
+				State1.Parameters.Parameters.SetValueEnum("EnumByte", EEnumByte::EEnumByte_C);
+
+				EditorData.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, "StructWithEnum"), FPropertyBindingPath(State1.Parameters.ID, "StructWithEnum"));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, "CppClassEnumByte"), FPropertyBindingPath(State1.Parameters.ID, "CppClassEnumByte"));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, "CppClassEnumInt"), FPropertyBindingPath(State1.Parameters.ID, "CppClassEnumInt"));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, "NamespaceEnumByte"), FPropertyBindingPath(State1.Parameters.ID, "NamespaceEnumByte"));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, "EnumByte"), FPropertyBindingPath(State1.Parameters.ID, "EnumByte"));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, "CppClassEnumByte"), FPropertyBindingPath(State1.Parameters.ID, {FPropertyBindingPathSegment("StructWithEnumRef1"), FPropertyBindingPathSegment("CppClassEnumByte")}));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, "CppClassEnumInt"), FPropertyBindingPath(State1.Parameters.ID, {FPropertyBindingPathSegment("StructWithEnumRef1"), FPropertyBindingPathSegment("CppClassEnumInt")}));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, "NamespaceEnumByte"), FPropertyBindingPath(State1.Parameters.ID, { FPropertyBindingPathSegment("StructWithEnumRef1"), FPropertyBindingPathSegment("NamespaceEnumByte") }));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, "EnumByte"), FPropertyBindingPath(State1.Parameters.ID, { FPropertyBindingPathSegment("StructWithEnumRef1"), FPropertyBindingPathSegment("EnumByte") }));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, { FPropertyBindingPathSegment("StructWithEnum"), FPropertyBindingPathSegment("CppClassEnumByte") }), FPropertyBindingPath(State1.Parameters.ID, {FPropertyBindingPathSegment("StructWithEnumRef2"), FPropertyBindingPathSegment("CppClassEnumByte")}));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, { FPropertyBindingPathSegment("StructWithEnum"), FPropertyBindingPathSegment("CppClassEnumInt") }), FPropertyBindingPath(State1.Parameters.ID, {FPropertyBindingPathSegment("StructWithEnumRef2"), FPropertyBindingPathSegment("CppClassEnumInt")}));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, { FPropertyBindingPathSegment("StructWithEnum"), FPropertyBindingPathSegment("NamespaceEnumByte") }), FPropertyBindingPath(State1.Parameters.ID, { FPropertyBindingPathSegment("StructWithEnumRef2"), FPropertyBindingPathSegment("NamespaceEnumByte") }));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, { FPropertyBindingPathSegment("StructWithEnum"), FPropertyBindingPathSegment("EnumByte") }), FPropertyBindingPath(State1.Parameters.ID, { FPropertyBindingPathSegment("StructWithEnumRef2"), FPropertyBindingPathSegment("EnumByte") }));
+			}
+		}
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE(TEXT("StateTree1 should compiled"), bResult);
+		}
+
+		const FStateTreeStateHandle State1Handle = FStateTreeStateHandle(1);
+		const FCompactStateTreeState* CompactState1 = StateTree.GetStateFromHandle(State1Handle);
+		AITEST_TRUE(TEXT("Invalid state"), CompactState1 != nullptr);
+		CA_ASSUME(CompactState1); // Suppress code analyzer warning C6011
+
+		{
+			FStateTreeInstanceData InstanceData;
+			{
+				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+				const EStateTreeRunStatus Status = Exec.Start();
+				AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+			}
+			{
+				AITEST_TRUE(TEXT("A single frame"), InstanceData.GetExecutionState()->ActiveFrames.Num() == 1);
+				FStateTreeDataView State1DataView = UE::StateTree::InstanceData::GetDataView(
+					InstanceData.GetMutableStorage(),
+					nullptr,
+					InstanceData.GetExecutionState()->ActiveFrames[0],
+					CompactState1->ParameterDataHandle);
+
+				const UStruct* Struct = State1DataView.GetStruct();
+				const void* Memory = State1DataView.GetMemory();
+				AITEST_TRUE(TEXT("Valid data view"), Struct != nullptr && Memory != nullptr);
+				CA_ASSUME(Struct); // Suppress code analyzer warning C6011
+				CA_ASSUME(Memory); // Suppress code analyzer warning C6011
+				
+				{
+					using namespace UE::StateTree::Test;
+					const FStructProperty* Property = CastField<const FStructProperty>(Struct->FindPropertyByName("StructWithEnum"));
+					AITEST_TRUE(TEXT("StructProperty"), Property != nullptr);
+					CA_ASSUME(Property); // Suppress code analyzer warning C6011
+					FStructWithEnum StructValue;
+					Property->GetValue_InContainer(Memory, &StructValue);
+					AITEST_TRUE(TEXT("StructWithEnum"), StructValue.CppClassEnumByte == ECppClassEnumByte::B);
+					AITEST_TRUE(TEXT("StructWithEnum"), StructValue.CppClassEnumInt == ECppClassEnumInt::B);
+					AITEST_TRUE(TEXT("StructWithEnum"), StructValue.NamespaceEnumByte == ENamespaceEnumByte::B);
+					AITEST_TRUE(TEXT("StructWithEnum"), StructValue.EnumByte == EEnumByte::EEnumByte_B);
+				}
+				{
+					using namespace UE::StateTree::Test;
+					const FEnumProperty* EnumProperty = CastField<const FEnumProperty>(Struct->FindPropertyByName("CppClassEnumByte"));
+					AITEST_TRUE(TEXT("CppClassEnumByte"), EnumProperty != nullptr);
+					CA_ASSUME(EnumProperty); // Suppress code analyzer warning C6011
+					AITEST_TRUE(TEXT("FByteProperty"), CastField<const FByteProperty>(EnumProperty->GetUnderlyingProperty()) != nullptr);
+					ECppClassEnumByte Value;
+					EnumProperty->GetValue_InContainer(Memory, &Value);
+					AITEST_TRUE(TEXT("Value"), Value == ECppClassEnumByte::B);
+				}
+				//@todo doesn't support uint32
+				//{
+				//	using namespace UE::StateTree::Test;
+				//	const FEnumProperty* EnumProperty = CastField<const FEnumProperty>(Struct->FindPropertyByName("CppClassEnumInt"));
+				//	AITEST_TRUE(TEXT("EnumProperty"), EnumProperty != nullptr);
+				//	AITEST_TRUE(TEXT("FUInt32Property"), CastField<const FUInt32Property>(EnumProperty->GetUnderlyingProperty()) != nullptr);
+				//	ECppClassEnumInt Value;
+				//	EnumProperty->GetValue_InContainer(Memory, &Value);
+				//	AITEST_TRUE(TEXT("Value"), Value == ECppClassEnumInt::B);
+				//}
+				{
+					using namespace UE::StateTree::Test;
+					const FProperty* Property = CastField<const FByteProperty>(Struct->FindPropertyByName("NamespaceEnumByte"));
+					AITEST_TRUE(TEXT("NamespaceEnumByte"), Property != nullptr);
+					CA_ASSUME(Property); // Suppress code analyzer warning C6011
+					TEnumAsByte<ENamespaceEnumByte::Type> Value;
+					Property->GetValue_InContainer(Memory, &Value);
+					AITEST_TRUE(TEXT("Value"), Value == ENamespaceEnumByte::B);
+				}
+				{
+					using namespace UE::StateTree::Test;
+					const FProperty* Property = CastField<const FByteProperty>(Struct->FindPropertyByName("EnumByte"));
+					AITEST_TRUE(TEXT("EnumByte"), Property != nullptr);
+					CA_ASSUME(Property); // Suppress code analyzer warning C6011
+					TEnumAsByte<EEnumByte> Value;
+					Property->GetValue_InContainer(Memory, &Value);
+					AITEST_TRUE(TEXT("Value"), Value == EEnumByte::EEnumByte_B);
+				}
+				{
+					using namespace UE::StateTree::Test;
+					const FStructProperty* Property = CastField<const FStructProperty>(Struct->FindPropertyByName("StructWithEnumRef1"));
+					AITEST_TRUE(TEXT("StructWithEnumRef1 property"), Property != nullptr);
+					CA_ASSUME(Property); // Suppress code analyzer warning C6011
+					FStructWithEnumRef Value;
+					Property->GetValue_InContainer(Memory, &Value);
+
+					ECppClassEnumByte* CppClassEnumByte = UE::StateTree::PropertyRefHelpers::GetMutablePtrToProperty<ECppClassEnumByte>(
+						Value.CppClassEnumByte.GetInternalPropertyRef(),
+						InstanceData.GetMutableStorage(),
+						nullptr,
+						InstanceData.GetExecutionState()->ActiveFrames[0]);
+					AITEST_TRUE(TEXT("CppClassEnumByte"), CppClassEnumByte != nullptr);
+					CA_ASSUME(CppClassEnumByte); // Suppress code analyzer warning C6011
+					AITEST_TRUE(TEXT("Value"), *CppClassEnumByte == ECppClassEnumByte::B);
+
+					//@todo PropertyBag doesn't support enum > int8. It always generates an enum of int8. That can creates bad memory access.
+					//ECppClassEnumInt* CppClassEnumInt = UE::StateTree::PropertyRefHelpers::GetMutablePtrToProperty<ECppClassEnumInt>(
+					//	Value.CppClassEnumInt.GetInternalPropertyRef(),
+					//	InstanceData.GetMutableStorage(),
+					//	nullptr,
+					//	InstanceData.GetExecutionState()->ActiveFrames[0]);
+					//AITEST_TRUE(TEXT("CppClassEnumInt"), CppClassEnumInt != nullptr);
+					//AITEST_TRUE(TEXT("Value"), *CppClassEnumInt == ECppClassEnumInt::B);
+
+					TEnumAsByte<ENamespaceEnumByte::Type>* NamespaceEnumByte = UE::StateTree::PropertyRefHelpers::GetMutablePtrToProperty<TEnumAsByte<ENamespaceEnumByte::Type>>(
+						Value.NamespaceEnumByte.GetInternalPropertyRef(),
+						InstanceData.GetMutableStorage(),
+						nullptr,
+						InstanceData.GetExecutionState()->ActiveFrames[0]); 
+					AITEST_TRUE(TEXT("NamespaceEnumByte"), NamespaceEnumByte != nullptr);
+					CA_ASSUME(NamespaceEnumByte); // Suppress code analyzer warning C6011
+					AITEST_TRUE(TEXT("Value"), *NamespaceEnumByte == ENamespaceEnumByte::B);
+
+					TEnumAsByte<EEnumByte>* EnumByte = UE::StateTree::PropertyRefHelpers::GetMutablePtrToProperty<TEnumAsByte<EEnumByte>>(
+						Value.EnumByte.GetInternalPropertyRef(),
+						InstanceData.GetMutableStorage(),
+						nullptr,
+						InstanceData.GetExecutionState()->ActiveFrames[0]); 
+					AITEST_TRUE(TEXT("EnumByte"), EnumByte != nullptr);
+					CA_ASSUME(EnumByte); // Suppress code analyzer warning C6011
+					AITEST_TRUE(TEXT("Value"), *EnumByte == EEnumByte::EEnumByte_B);
+				}
+				{
+					using namespace UE::StateTree::Test;
+					const FStructProperty* Property = CastField<const FStructProperty>(Struct->FindPropertyByName("StructWithEnumRef2"));
+					AITEST_TRUE(TEXT("StructWithEnumRef2 property"), Property != nullptr);
+					CA_ASSUME(Property); // Suppress code analyzer warning C6011
+					FStructWithEnumRef Value;
+					Property->GetValue_InContainer(Memory, &Value);
+
+					ECppClassEnumByte* CppClassEnumByte = UE::StateTree::PropertyRefHelpers::GetMutablePtrToProperty<ECppClassEnumByte>(
+						Value.CppClassEnumByte.GetInternalPropertyRef(),
+						InstanceData.GetMutableStorage(),
+						nullptr,
+						InstanceData.GetExecutionState()->ActiveFrames[0]);
+					AITEST_TRUE(TEXT("CppClassEnumByte"), CppClassEnumByte != nullptr);
+					CA_ASSUME(CppClassEnumByte); // Suppress code analyzer warning C6011
+					AITEST_TRUE(TEXT("Value"), *CppClassEnumByte == ECppClassEnumByte::B);
+
+					ECppClassEnumInt* CppClassEnumInt = UE::StateTree::PropertyRefHelpers::GetMutablePtrToProperty<ECppClassEnumInt>(
+						Value.CppClassEnumInt.GetInternalPropertyRef(),
+						InstanceData.GetMutableStorage(),
+						nullptr,
+						InstanceData.GetExecutionState()->ActiveFrames[0]);
+					AITEST_TRUE(TEXT("CppClassEnumInt"), CppClassEnumInt != nullptr);
+					CA_ASSUME(CppClassEnumInt); // Suppress code analyzer warning C6011
+					AITEST_TRUE(TEXT("Value"), *CppClassEnumInt == ECppClassEnumInt::B);
+
+					TEnumAsByte<ENamespaceEnumByte::Type>* NamespaceEnumByte = UE::StateTree::PropertyRefHelpers::GetMutablePtrToProperty<TEnumAsByte<ENamespaceEnumByte::Type>>(
+						Value.NamespaceEnumByte.GetInternalPropertyRef(),
+						InstanceData.GetMutableStorage(),
+						nullptr,
+						InstanceData.GetExecutionState()->ActiveFrames[0]);
+					AITEST_TRUE(TEXT("NamespaceEnumByte"), NamespaceEnumByte != nullptr);
+					AITEST_TRUE(TEXT("Value"), *NamespaceEnumByte == ENamespaceEnumByte::B);
+
+					TEnumAsByte<EEnumByte>* EnumByte = UE::StateTree::PropertyRefHelpers::GetMutablePtrToProperty<TEnumAsByte<EEnumByte>>(
+						Value.EnumByte.GetInternalPropertyRef(),
+						InstanceData.GetMutableStorage(),
+						nullptr,
+						InstanceData.GetExecutionState()->ActiveFrames[0]);
+					AITEST_TRUE(TEXT("EnumByte"), EnumByte != nullptr);
+					CA_ASSUME(EnumByte); // Suppress code analyzer warning C6011
+					AITEST_TRUE(TEXT("Value"), *EnumByte == EEnumByte::EEnumByte_B);
+				}
+			}
+			{
+				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+				Exec.Stop();
+			}
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_BindingEnum, "System.StateTree.Binding.Enum");
+
 struct FStateTreeTest_OutputBinding : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
@@ -1015,8 +1836,6 @@ struct FStateTreeTest_OutputBinding : FStateTreeTestBase
 		//	Root: OutputTaskB
 
 		FStateTreeCompilerLog Log;
-		FStateTreePropertyBindings Bindings;
-		FStateTreePropertyBindingCompiler BindingCompiler;
 
 		int32 Value = 0;
 		UStateTree& StateTree = NewStateTree();
@@ -1187,6 +2006,320 @@ struct FStateTreeTest_OutputBinding : FStateTreeTestBase
 	}
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_OutputBinding, "System.StateTree.Binding.OutputBinding");
+
+struct FStateTreeTest_SubtreeParameter : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// Root
+		//   LinkedState -> SubtreeA
+		// SubtreeA (EnterConditionA, TaskA)
+
+		auto AddIntPropertyToPropertyBag = [](FInstancedPropertyBag& PropertyBag, FName VarName, int32 DefaultValue)
+			{
+				PropertyBag.AddProperty(VarName, EPropertyBagPropertyType::Int32);
+				PropertyBag.SetValueInt32(VarName, DefaultValue);
+				return PropertyBag.FindPropertyDescByName(VarName)->ID;
+			};
+
+		UStateTree& StateTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+			{
+				auto& RootState = EditorData.AddSubTree(TEXT("Root"));
+
+				FGuid SubtreeAIntID;
+				auto& SubtreeA = EditorData.AddSubTree(TEXT("SubtreeA"));
+				{
+					SubtreeA.Type = EStateTreeStateType::Subtree;
+					SubtreeAIntID = AddIntPropertyToPropertyBag(SubtreeA.Parameters.Parameters, TEXT("SubtreeAInt"), 10);
+					TStateTreeEditorNode<FTestCondition_PrintValue>& ConditionANode = SubtreeA.AddEnterCondition<FTestCondition_PrintValue>(TEXT("ConditionA"));
+					EditorData.AddPropertyBinding(
+						FPropertyBindingPath(SubtreeA.Parameters.ID, TEXT("SubtreeAInt")),
+						FPropertyBindingPath(ConditionANode.ID, TEXT("Value"))
+					);
+					TStateTreeEditorNode<FTestTask_PrintValue>& TaskANode = SubtreeA.AddTask<FTestTask_PrintValue>(TEXT("TaskA"));
+					EditorData.AddPropertyBinding(
+						FPropertyBindingPath(SubtreeA.Parameters.ID, TEXT("SubtreeAInt")),
+						FPropertyBindingPath(TaskANode.ID, TEXT("Value"))
+					);
+				}
+
+				auto& LinkedState = RootState.AddChildState(TEXT("LinkedState"), EStateTreeStateType::Linked);
+				LinkedState.SetLinkedState(SubtreeA.GetLinkToState());
+				constexpr bool bIsOverridden = true;
+				LinkedState.SetParametersPropertyOverridden(SubtreeAIntID, bIsOverridden);
+				LinkedState.Parameters.Parameters.SetValueInt32(TEXT("SubtreeAInt"), 30);
+			}
+
+			{
+				FStateTreeCompilerLog Log;
+				FStateTreeCompiler Compiler(Log);
+				const bool bResult = Compiler.Compile(StateTree);
+				AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
+			}
+
+			{
+				FStateTreeInstanceData InstanceData;
+				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+				EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+
+				Status = Exec.Start();
+
+				AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Root", "LinkedState", "SubtreeA"));
+
+				AITEST_TRUE(TEXT("Conditions should correctly update bindings from temporary data"),
+					Exec.Expect("ConditionA", TEXT("TestCondition30")));
+
+				AITEST_TRUE(TEXT("Tasks should correctly update bindings from instance data"),
+					Exec.Expect("TaskA", TEXT("EnterState30")));
+
+				Exec.LogClear();
+
+				Exec.Stop();
+			}
+		}
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_SubtreeParameter, "System.StateTree.Binding.SubtreeParameter");
+
+struct FStateTreeTest_GlobalInstanceData : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// Tree1(Global Task)
+		//	Root(EnterCondition, Task)
+		//    LinkedStateA -> SubtreeA
+		//  SubtreeA(ConditionA, TaskA)
+		//    LinkedStateB -> SubtreeB
+		//  SubtreeB(ConditionB, TaskB)
+
+		UStateTree& StateTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+			{
+				TStateTreeEditorNode<FTestTask_PrintValue>& GlobalTask = EditorData.AddGlobalTask<FTestTask_PrintValue>(TEXT("GlobalTask"));
+				GlobalTask.GetInstanceData().Value = 10;
+
+				auto AddStateConditionAndTask = [&EditorData, &GlobalTask](UStateTreeState& InState, const FName InConditionName, const FName InTaskName)
+				{
+					TStateTreeEditorNode<FTestCondition_PrintValue>& ConditionNode = InState.AddEnterCondition<FTestCondition_PrintValue>(InConditionName);
+					EditorData.AddPropertyBinding(
+						FPropertyBindingPath(GlobalTask.ID, TEXT("Value")),
+						FPropertyBindingPath(ConditionNode.ID, TEXT("Value"))
+					);
+					TStateTreeEditorNode<FTestTask_PrintValue>& TaskNode = InState.AddTask<FTestTask_PrintValue>(InTaskName);
+					EditorData.AddPropertyBinding(
+						FPropertyBindingPath(GlobalTask.ID, TEXT("Value")),
+						FPropertyBindingPath(TaskNode.ID, TEXT("Value"))
+					);
+				};
+
+				auto& RootState = EditorData.AddSubTree(TEXT("Root"));
+				{
+					AddStateConditionAndTask(RootState, TEXT("RootCondition"), TEXT("RootTask"));
+				}
+				auto& SubtreeA = EditorData.AddSubTree(TEXT("SubtreeA"));
+				{
+					SubtreeA.Type = EStateTreeStateType::Subtree;
+					AddStateConditionAndTask(SubtreeA, TEXT("ConditionA"), TEXT("TaskA"));
+				}
+				auto& SubtreeB = EditorData.AddSubTree(TEXT("SubtreeB"));
+				{
+					SubtreeB.Type = EStateTreeStateType::Subtree;
+					AddStateConditionAndTask(SubtreeB, TEXT("ConditionB"), TEXT("TaskB"));
+				}
+
+				auto& LinkedStateA = RootState.AddChildState(TEXT("LinkedStateA"), EStateTreeStateType::Linked);
+				LinkedStateA.SetLinkedState(SubtreeA.GetLinkToState());
+
+				auto& LinkedStateB = SubtreeA.AddChildState(TEXT("LinkedStateB"), EStateTreeStateType::Linked);
+				LinkedStateB.SetLinkedState(SubtreeB.GetLinkToState());
+			}
+
+			{
+				FStateTreeCompilerLog Log;
+				FStateTreeCompiler Compiler(Log);
+				const bool bResult = Compiler.Compile(StateTree);
+				AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
+			}
+
+			{
+				FStateTreeInstanceData InstanceData;
+				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+				EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+
+				Status = Exec.Start();
+
+				AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Root", "LinkedStateA", "SubtreeA", "LinkedStateB", "SubtreeB"));
+
+				AITEST_TRUE(TEXT("Conditions should correctly update bindings from temporary data"),
+					Exec.Expect("RootCondition", TEXT("TestCondition10"))
+					.Then("ConditionA", TEXT("TestCondition10"))
+					.Then("ConditionB", TEXT("TestCondition10")));
+
+				AITEST_TRUE(TEXT("Tasks should correctly update bindings from instance data"),
+					Exec.Expect("RootTask", TEXT("EnterState10"))
+					.Then("TaskA", TEXT("EnterState10"))
+					.Then("TaskB", TEXT("EnterState10")));
+
+				Exec.LogClear();
+
+				Exec.Stop();
+			}
+		}
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_GlobalInstanceData, "System.StateTree.Binding.GlobalInstanceData");
+
+struct FStateTreeTest_GlobalParameter : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// TreeA(Global Parameter: 10)
+		//	RootA(ConditionA, TaskA)
+		//    LinkedStateB -> SubtreeB
+		//  SubtreeB(ConditionB, TaskB)
+		//    LinkedAssetStateC -> TreeC
+		// TreeC(Global Parameter: 20)
+		//  RootC(ConditionC, TaskC)
+		//   LinkedStateD -> SubtreeD
+		//  SubtreeD(ConditionD, TaskD)
+
+		auto AddIntPropertyToPropertyBag = [](FInstancedPropertyBag& PropertyBag, FName VarName, int32 DefaultValue)
+			{
+				PropertyBag.AddProperty(VarName, EPropertyBagPropertyType::Int32);
+				PropertyBag.SetValueInt32(VarName, DefaultValue);
+				return PropertyBag.FindPropertyDescByName(VarName)->ID;
+			};
+
+		auto AddStateConditionAndTask = [](UStateTreeEditorData& InEditorData, UStateTreeState& InState, const FName InConditionName, const FName InTaskName, const FName InRootParameterName)
+			{
+				TStateTreeEditorNode<FTestCondition_PrintValue>& ConditionNode = InState.AddEnterCondition<FTestCondition_PrintValue>(InConditionName);
+				InEditorData.AddPropertyBinding(
+					FPropertyBindingPath(InEditorData.GetRootParametersGuid(), InRootParameterName),
+					FPropertyBindingPath(ConditionNode.ID, TEXT("Value"))
+				);
+				TStateTreeEditorNode<FTestTask_PrintValue>& TaskNode = InState.AddTask<FTestTask_PrintValue>(InTaskName);
+				InEditorData.AddPropertyBinding(
+					FPropertyBindingPath(InEditorData.GetRootParametersGuid(), InRootParameterName),
+					FPropertyBindingPath(TaskNode.ID, TEXT("Value"))
+				);
+			};
+
+		UStateTree& StateTreeC = NewStateTree();
+		{
+			UStateTreeEditorData& EditorDataC = *Cast<UStateTreeEditorData>(StateTreeC.EditorData);
+			{
+				AddIntPropertyToPropertyBag(const_cast<FInstancedPropertyBag&>(EditorDataC.GetRootParametersPropertyBag()), TEXT("TreeCInt32"), 20);
+
+				auto& RootCState = EditorDataC.AddSubTree(TEXT("RootC"));
+				{
+					AddStateConditionAndTask(EditorDataC, RootCState, TEXT("ConditionC"), TEXT("TaskC"), TEXT("TreeCInt32"));
+				}
+
+				auto& SubtreeDState = EditorDataC.AddSubTree(TEXT("SubtreeD"));
+				{
+					SubtreeDState.Type = EStateTreeStateType::Subtree;
+					AddStateConditionAndTask(EditorDataC, SubtreeDState, TEXT("ConditionD"), TEXT("TaskD"), TEXT("TreeCInt32"));
+				}
+
+				auto& LinkedStateD = RootCState.AddChildState(TEXT("LinkedStateD"), EStateTreeStateType::Linked);
+				LinkedStateD.SetLinkedState(SubtreeDState.GetLinkToState());
+			}
+		}
+
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTreeC);
+			AITEST_TRUE(TEXT("StateTreeC should get compiled"), bResult);
+		}
+
+		UStateTree& StateTreeA = NewStateTree();
+		{
+			UStateTreeEditorData& EditorDataA = *Cast<UStateTreeEditorData>(StateTreeA.EditorData);
+			{
+				AddIntPropertyToPropertyBag(const_cast<FInstancedPropertyBag&>(EditorDataA.GetRootParametersPropertyBag()), TEXT("TreeAInt32"), 10);
+
+				auto& RootAState = EditorDataA.AddSubTree(TEXT("RootA"));
+				{
+					AddStateConditionAndTask(EditorDataA, RootAState, TEXT("ConditionA"), TEXT("TaskA"), TEXT("TreeAInt32"));
+				}
+
+				auto& SubtreeB = EditorDataA.AddSubTree(TEXT("SubtreeB"));
+				{
+					SubtreeB.Type = EStateTreeStateType::Subtree;
+					AddStateConditionAndTask(EditorDataA, SubtreeB, TEXT("ConditionB"), TEXT("TaskB"), TEXT("TreeAInt32"));
+				}
+
+				auto& LinkedAssetStateC = SubtreeB.AddChildState(TEXT("LinkedAssetStateC"), EStateTreeStateType::LinkedAsset);
+				{
+					LinkedAssetStateC.SetLinkedStateAsset(&StateTreeC);
+				}
+
+				auto& LinkedStateB = RootAState.AddChildState(TEXT("LinkedStateB"), EStateTreeStateType::Linked);
+				{
+					LinkedStateB.SetLinkedState(SubtreeB.GetLinkToState());
+				}
+			}
+		}
+		
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTreeA);
+			AITEST_TRUE(TEXT("StateTreeA should get compiled"), bResult);
+		}
+
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTreeA, StateTreeA, InstanceData);
+
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+
+			Status = Exec.Start();
+
+			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("RootA", "LinkedStateB", "SubtreeB", "LinkedAssetStateC", "RootC", "LinkedStateD", "SubtreeD"));
+
+			AITEST_TRUE(TEXT("Conditions should correctly update bindings from temporary data"),
+				Exec.Expect("ConditionA", TEXT("TestCondition10"))
+				.Then("ConditionB", TEXT("TestCondition10"))
+				.Then("ConditionC", TEXT("TestCondition20"))
+				.Then("ConditionD", TEXT("TestCondition20")));
+
+			AITEST_TRUE(TEXT("Tasks should correctly update bindings from instance data"),
+				Exec.Expect("TaskA", TEXT("EnterState10"))
+				.Then("TaskB", TEXT("EnterState10"))
+				.Then("TaskC", TEXT("EnterState20"))
+				.Then("TaskD", TEXT("EnterState20")));
+
+			Exec.LogClear();
+
+			Exec.Stop();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_GlobalParameter, "System.StateTree.Binding.GlobalParameter");
+
 } // namespace UE::StateTree::Tests
 
 UE_ENABLE_OPTIMIZATION_SHIP

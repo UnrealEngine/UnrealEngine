@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -10,6 +8,9 @@ using System.IO;
 using System.Linq;
 using System.Runtime.Versioning;
 using System.Text;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -35,7 +36,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static IReadOnlyDictionary<UnrealArch, WindowsArchInfo> WindowsToolchainArchitectures = new Dictionary<UnrealArch, WindowsArchInfo>()
+		private static readonly IReadOnlyDictionary<UnrealArch, WindowsArchInfo> WindowsToolchainArchitectures = new Dictionary<UnrealArch, WindowsArchInfo>()
 		{
 			{ UnrealArch.Arm64,         new WindowsArchInfo("arm64", "arm64", "arm64") },
 			{ UnrealArch.Arm64ec,       new WindowsArchInfo("arm64", "x64", "arm64") },
@@ -148,9 +149,14 @@ namespace UnrealBuildTool
 		VisualStudio2022,
 
 		/// <summary>
-		/// Visual Studio 2026 (Visual C++ 19.0)
+		/// Visual Studio 2026 (Visual C++ 19.0) or older
 		/// </summary>
 		VisualStudio2026,
+
+		/// <summary>
+		/// Any version of Visual Studio available
+		/// </summary>
+		VisualStudio = VisualStudio2026, // Should be set to the latest version of VisualStudio
 
 		/// <summary>
 		/// Unsupported Visual Studio
@@ -158,6 +164,27 @@ namespace UnrealBuildTool
 		/// </summary>
 		[Obsolete("Unsupported Visual Studio WindowsCompiler, do not use this enum")]
 		VisualStudioUnsupported,
+	}
+
+	/// <summary>
+	/// Available runtime ray tracing modes on Windows platform
+	/// </summary>
+	public enum WindowsRayTracingRuntimeMode
+	{
+		/// <summary>
+		/// Raytracing is disabled
+		/// </summary>
+		Disabled,
+
+		/// <summary>
+		/// Only inline raytracing is enabled
+		/// </summary>
+		Inline,
+
+		/// <summary>
+		/// Full raytracing with RTPSOs and hit shaders are available
+		/// </summary>
+		Full,
 	}
 
 	/// <summary>
@@ -215,7 +242,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The target rules which owns this object. Used to resolve some properties.
 		/// </summary>
-		TargetRules Target;
+		readonly TargetRules Target;
 
 		/// <summary>
 		/// If enabled will set the ProductVersion embeded in windows executables and dlls to contain BUILT_FROM_CHANGELIST and BuildVersion
@@ -232,6 +259,18 @@ namespace UnrealBuildTool
 			set => bSetResourceVersionPrivate = value;
 		}
 		private bool? bSetResourceVersionPrivate = null;
+
+		/// <summary>
+		/// If enabled, resource files will be shared between Modular target dlls for non-formal builds rather than linking in different resources to each dll.
+		/// Additionally the build will instead call cvtres.exe to convert a compiled resource .res file into an object up front rather than offloading to link.exe,
+		/// This is an optimization for Modular builds to prevent reprocessing the same resource for every dll which can be slow and spawn two additional processes per link.exe
+		/// </summary>
+		public bool bSharedResourceFiles
+		{
+			get => bSharedResourceFilesPrivate ?? Target.LinkType != TargetLinkType.Monolithic && !Target.bFormalBuild;
+			set => bSharedResourceFilesPrivate = value;
+		}
+		private bool? bSharedResourceFilesPrivate = null;
 
 		/// <summary>
 		/// If -PGOOptimize is specified but the linker flags have changed since the last -PGOProfile, this will emit a warning and build without PGO instead of failing during link with LNK1268. 
@@ -315,11 +354,13 @@ namespace UnrealBuildTool
 		}
 		private string[]? _preferredCompilersPrivate = null;
 
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by XML configuration.
 		/// <summary>
 		/// Default order of preference when Compiler is set to Default. If populated and none listed are available this will cause a warning.
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		private string[] DefaultPreferredCompilers = [];
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Architecture of Target.
@@ -465,7 +506,7 @@ namespace UnrealBuildTool
 		/// Enable building with the Win10 SDK instead of the older Win8.1 SDK 
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bUseWindowsSDK10")]
-		[Obsolete]
+		[Obsolete("Deprecated in UE5.8. Set MainVersion in Windows_SDK.json")]
 		public bool bUseWindowsSDK10 = false;
 
 		/// <summary>
@@ -473,12 +514,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bUseCPPWinRT")]
 		public bool bUseCPPWinRT = false;
-
+		
 		/// <summary>
 		/// Enables runtime ray tracing support.
 		/// </summary>
-		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bEnableRayTracing")]
-		public bool bEnableRayTracing = false;
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "RayTracingMode")]
+		public WindowsRayTracingRuntimeMode RayTracingMode = WindowsRayTracingRuntimeMode.Disabled;
 
 		/// <summary>
 		/// The name of the company (author, provider) that created the project.
@@ -511,7 +552,15 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableUndefinedBehaviorSanitizer")]
 		[CommandLine("-EnableUBSan")]
 		public bool bEnableUndefinedBehaviorSanitizer = false;
-		
+
+		/// <summary>
+		/// Enables AutoRTFM sanitizer (AutoRTFMSan)
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableAutoRTFMSanitizer")]
+		[CommandLine("-EnableAutoRTFMSan")]
+		[CommandLine("-EnableRTFMSan")]
+		public bool bEnableAutoRTFMSanitizer = false;
+
 		/// <summary>
 		/// Enables instrumentation.
 		/// </summary>
@@ -554,8 +603,7 @@ namespace UnrealBuildTool
 		public string? ModuleDefinitionFile;
 
 		/// <summary>
-		/// Specifies the path to a manifest file for the linker to embed. Defaults to the manifest in Engine/Build/Windows/Resources. Can be assigned to null
-		/// if the target wants to specify its own manifest.
+		/// Specifies the path to a manifest file for the linker to embed. Defaults to the manifest in Engine/Build/Windows/Resources.
 		/// </summary>
 		public string? ManifestFile;
 
@@ -563,6 +611,12 @@ namespace UnrealBuildTool
 		/// Specifies the path to an .ico file to use as the appliction icon. Can be assigned to null and will default to Engine/Build/Windows/Resources/Default.ico for engine targets or Build/Windows/Application.ico for projects.
 		/// </summary>
 		public string? ApplicationIcon;
+
+		/// <summary>
+		/// Whether to define or not the resource icon to be used in Default.rc2.
+		/// </summary>
+		[CommandLine("-NoDefineIconResource", Value ="false")]
+		public bool bDefineIconResource = true;
 
 		/// <summary>
 		/// Enables strict standard conformance mode (/permissive-).
@@ -597,8 +651,7 @@ namespace UnrealBuildTool
 		/// Enables preprocessor conformance (/Zc:preprocessor).
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
-		[XmlConfigFile(Category = "WindowsPlatform")]
-		[CommandLine("-NoStrictPreprocessor", Value = "false")]
+		[Obsolete("Deprecated in UE5.8. Unreal Engine cannot be compiled without strict preprocessor conformance enabled.")]
 		public bool bStrictPreprocessorConformance { get; set; } = true;
 
 		/// <summary>
@@ -607,6 +660,7 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-StrictEnumTypes")]
+		[CommandLine("-NoStrictEnumTypes", Value = "false")]
 		public bool bStrictEnumTypesConformance { get; set; } = false;
 
 		/// <summary>
@@ -683,6 +737,12 @@ namespace UnrealBuildTool
 		public int DefaultStackSizeCommit;
 
 		/// <summary>
+		/// Whether the embedded manifest will indicate the application is DPI aware
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings")]
+		public bool bForceHighDPIInGameMode = false;
+
+		/// <summary>
 		/// Max number of slots FWindowsPlatformTLS::AllocTlsSlot can allocate.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsRuntimeSettings.WindowsRuntimeSettings")]
@@ -742,6 +802,13 @@ namespace UnrealBuildTool
 		public bool bOptimizeGlobalData = true;
 
 		/// <summary>
+		/// Tells the compiler to check only the syntax of the source files on the command line. (/Zs)
+		/// </summary>
+		[XmlConfigFile(Category = "WindowsPlatform")]
+		[CommandLine("-SyntaxCheckOnly")]
+		public bool bSyntaxCheckOnly = false;
+
+		/// <summary>
 		/// Whether to reduce optimizations for huge functions over an instruction threshold to improve compile time
 		/// https://devblogs.microsoft.com/cppblog/msvc-backend-updates-in-visual-studio-2019-versions-16-3-and-16-4/
 		/// </summary>
@@ -789,12 +856,6 @@ namespace UnrealBuildTool
 		public bool bUseXCurl = false;
 
 		/// <summary>
-		/// Whether to enable the experimental remote debugging configuration.
-		/// </summary>
-		[XmlConfigFile(Category = "WindowsPlatform")]
-		public bool bEnableExperimentalRemoteDebugging = false;
-
-		/// <summary>
 		/// Settings for PVS studio
 		/// </summary>
 		public PVSTargetSettings PVS = new PVSTargetSettings();
@@ -808,6 +869,7 @@ namespace UnrealBuildTool
 		/// Directory containing the NETFXSDK
 		/// </summary>
 		[SuppressMessage("Interoperability", "CA1416:Validate platform compatibility", Justification = "Manually checked")]
+#pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
 		public string? NetFxSdkDir
 		{
 			get
@@ -820,6 +882,7 @@ namespace UnrealBuildTool
 				return null;
 			}
 		}
+#pragma warning restore CA1822
 
 		/// <summary>
 		/// Directory containing the DIA SDK
@@ -829,25 +892,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Directory containing the IDE package (Professional, Community, etc...)
 		/// </summary>
-		public string? IDEDir
-		{
-			get
-			{
-				try
-				{
-					return MicrosoftPlatformSDK.FindVisualStudioInstallations(Environment!.ToolChain, Target.Logger).Select(x => x.BaseDir.FullName).FirstOrDefault();
-				}
-				catch (Exception) // Find function will throw if there is no visual studio installed! This can happen w/ clang builds
-				{
-					return null;
-				}
-			}
-		}
+		public string? IDEDir => MicrosoftPlatformSDK.FindVisualStudioInstallations(Environment!.ToolChain, Target.Logger)
+			.Select(x => x.BaseDir.FullName)
+			.FirstOrDefault();
 
 		/// <summary>
 		/// Directory containing ThirdParty DirectX
 		/// </summary>
+#pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
 		public string DirectXDir => Path.Combine(Unreal.EngineSourceDirectory.FullName, "ThirdParty", "Windows", "DirectX");
+#pragma warning restore CA1822
 
 		/// <summary>
 		/// Directory containing ThirdParty DirectX libs
@@ -900,13 +954,6 @@ namespace UnrealBuildTool
 		internal WindowsTargetRules(TargetRules Target)
 		{
 			this.Target = Target;
-
-			string Platform = Target.Platform.ToString();
-			if (Target.Platform == UnrealTargetPlatform.Win64 && !Target.Architecture.bIsX64)
-			{
-				Platform += "-arm64";
-			}
-			ManifestFile = FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "Resources", String.Format("Default-{0}.manifest", Platform)).FullName;
 		}
 	}
 
@@ -918,7 +965,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The private mutable settings object
 		/// </summary>
-		private WindowsTargetRules Inner;
+		private readonly WindowsTargetRules Inner;
 
 		/// <summary>
 		/// Constructor
@@ -937,6 +984,8 @@ namespace UnrealBuildTool
 #pragma warning disable CS1591
 
 		public bool bSetResourceVersions => Inner.bSetResourceVersions;
+
+		public bool bSharedResourceFiles => Inner.bSharedResourceFiles;
 
 		public bool bIgnoreStalePGOData => Inner.bIgnoreStalePGOData;
 
@@ -984,7 +1033,7 @@ namespace UnrealBuildTool
 
 		public bool bAllowRadLinker => Inner.bAllowRadLinker;
 
-		public bool bEnableRayTracing => Inner.bEnableRayTracing;
+		public WindowsRayTracingRuntimeMode RayTracingMode => Inner.RayTracingMode;
 
 		public string? CompanyName => Inner.CompanyName;
 
@@ -995,6 +1044,8 @@ namespace UnrealBuildTool
 		public bool bEnableAddressSanitizer => Inner.bEnableAddressSanitizer;
 
 		public bool bEnableUndefinedBehaviorSanitizer => Inner.bEnableUndefinedBehaviorSanitizer;
+
+		public bool bEnableAutoRTFMSanitizer => Inner.bEnableAutoRTFMSanitizer;
 
 		public bool bEnableInstrumentation => Inner.bEnableInstrumentation;
 
@@ -1011,6 +1062,8 @@ namespace UnrealBuildTool
 		public string? ManifestFile => Inner.ManifestFile;
 		
 		public string? ApplicationIcon => Inner.ApplicationIcon;
+		
+		public bool bDefineIconResource => Inner.bDefineIconResource;
 
 		public bool bNeedsLegacyStdioDefinitionsLib => Inner.bNeedsLegacyStdioDefinitionsLib;
 
@@ -1020,6 +1073,7 @@ namespace UnrealBuildTool
 
 		public bool bStrictInlineConformance => Inner.bStrictInlineConformance;
 
+		[Obsolete("Deprecated in UE5.8. Unreal Engine cannot be compiled without strict preprocessor conformance enabled.")]
 		public bool bStrictPreprocessorConformance => Inner.bStrictPreprocessorConformance;
 
 		public bool bStrictEnumTypesConformance => Inner.bStrictEnumTypesConformance;
@@ -1054,6 +1108,8 @@ namespace UnrealBuildTool
 
 		public bool bOptimizeGlobalData => Inner.bOptimizeGlobalData;
 
+		public bool bSyntaxCheckOnly => Inner.bSyntaxCheckOnly;
+
 		public bool bReducedOptimizeHugeFunctions => Inner.bReducedOptimizeHugeFunctions;
 
 		public int ReducedOptimizeHugeFunctionsThreshold => Inner.ReducedOptimizeHugeFunctionsThreshold;
@@ -1074,14 +1130,14 @@ namespace UnrealBuildTool
 
 		public bool bUseXCurl => Inner.bUseXCurl;
 
-		public bool bEnableExperimentalRemoteDebugging => Inner.bEnableExperimentalRemoteDebugging;
-
 		public ReadOnlyPVSTargetSettings PVS
 		{
 			get; private set;
 		}
 
 		internal VCEnvironment? Environment => Inner.Environment;
+
+		public string? CompilerDir => Inner.Environment?.CompilerDir.FullName ?? null;
 
 		public string? ToolChainDir => Inner.Environment?.ToolChainDir.FullName ?? null;
 
@@ -1110,47 +1166,62 @@ namespace UnrealBuildTool
 	}
 
 	/// <summary>
+	/// Information about a particular Visual Studio package
+	/// </summary>
+	[DebuggerDisplay("{Id},{Version}")]
+	record VisualStudioPackage(string id, Version version, bool isExtension)
+	{
+		/// <summary>
+		/// General package identifier
+		/// </summary>
+		public string Id { get; } = id;
+
+		/// <summary>
+		/// Version of the package
+		/// </summary>
+		public Version Version { get; } = version;
+
+		/// <summary>
+		/// Whether the package refers to an external extension
+		/// </summary>
+		public bool IsExtension { get; } = isExtension;
+	}
+
+	/// <summary>
 	/// Information about a particular Visual Studio installation
 	/// </summary>
 	[DebuggerDisplay("{BaseDir}")]
-	class VisualStudioInstallation
+	record VisualStudioInstallation(WindowsCompiler Compiler, VersionNumber Version, DirectoryReference BaseDir, bool bCommunity, WindowsCompilerChannel ReleaseChannel, IDictionary<string, VisualStudioPackage> Packages)
 	{
 		/// <summary>
 		/// Compiler type
 		/// </summary>
-		public WindowsCompiler Compiler { get; }
+		public WindowsCompiler Compiler { get; } = Compiler;
 
 		/// <summary>
 		/// Version number for this installation
 		/// </summary>
-		public VersionNumber Version { get; }
+		public VersionNumber Version { get; } = Version;
 
 		/// <summary>
 		/// Base directory for the installation
 		/// </summary>
-		public DirectoryReference BaseDir { get; }
+		public DirectoryReference BaseDir { get; } = BaseDir;
 
 		/// <summary>
 		/// Whether it's a community edition of Visual Studio.
 		/// </summary>
-		public bool bCommunity { get; }
+		public bool bCommunity { get; } = bCommunity;
 
 		/// <summary>
 		/// The release channel of this installation
 		/// </summary>
-		public WindowsCompilerChannel ReleaseChannel { get; }
+		public WindowsCompilerChannel ReleaseChannel { get; } = ReleaseChannel;
 
 		/// <summary>
-		/// Constructor
+		/// The packages added to this installation
 		/// </summary>
-		public VisualStudioInstallation(WindowsCompiler Compiler, VersionNumber Version, DirectoryReference BaseDir, bool bCommunity, WindowsCompilerChannel ReleaseChannel)
-		{
-			this.Compiler = Compiler;
-			this.Version = Version;
-			this.BaseDir = BaseDir;
-			this.bCommunity = bCommunity;
-			this.ReleaseChannel = ReleaseChannel;
-		}
+		public IDictionary<string, VisualStudioPackage> Packages { get; } = Packages;
 	}
 
 	class WindowsArchitectureConfig : UnrealArchitectureConfig
@@ -1187,8 +1258,6 @@ namespace UnrealBuildTool
 
 	class WindowsPlatform : UEBuildPlatform
 	{
-		MicrosoftPlatformSDK SDK;
-
 		/// <summary>
 		/// Constructor
 		/// </summary>
@@ -1210,7 +1279,6 @@ namespace UnrealBuildTool
 		public WindowsPlatform(UnrealTargetPlatform InPlatform, MicrosoftPlatformSDK InSDK, UnrealArchitectureConfig ArchConfig, ILogger InLogger)
 			: base(InPlatform, InSDK, ArchConfig, InLogger)
 		{
-			SDK = InSDK;
 		}
 		/// <summary>
 		/// Reset a target's settings to the default
@@ -1263,7 +1331,7 @@ namespace UnrealBuildTool
 				Target.WindowsPlatform.Compiler = WindowsCompiler.Default;
 			}
 
-			if (Target.WindowsPlatform.bEnableInstrumentation) 
+			if (Target.WindowsPlatform.bEnableInstrumentation && !Target.bUseAutoRTFMCompiler)
 			{
 				Target.WindowsPlatform.Compiler = WindowsCompiler.ClangInstrument;
 
@@ -1297,6 +1365,11 @@ namespace UnrealBuildTool
 				{
 					Target.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 				}
+			}
+
+			if (Target.WindowsPlatform.bEnableAutoRTFMSanitizer)
+			{
+				Target.WindowsPlatform.Compiler = WindowsCompiler.ClangRTFM;
 			}
 
 			// Set the compiler version if necessary
@@ -1421,11 +1494,31 @@ namespace UnrealBuildTool
 
 			if (Target.StaticAllocator == StaticAllocatorType.None)
 			{
-				Target.StaticAllocator = StaticAllocatorType.Binned2;
+				Target.StaticAllocator = StaticAllocatorType.Binned3;
 			}
 			if (Target.WindowsPlatform.bEnableAddressSanitizer)
 			{
 				Target.StaticAllocator = StaticAllocatorType.Ansi;
+			}
+
+			if (Target.WindowsPlatform.ManifestFile == null)
+			{
+				string Suffix = Target.Platform.ToString();
+				switch (Target.Type)
+				{
+					case TargetType.Game:
+					case TargetType.Client:
+						if (Target.WindowsPlatform.bForceHighDPIInGameMode)
+						{
+							Suffix += "-dpiaware";
+						}
+						break;
+				}
+				if (Target.Platform == UnrealTargetPlatform.Win64 && !Target.Architecture.bIsX64)
+				{
+					Suffix += "-arm64";
+				}
+				Target.WindowsPlatform.ManifestFile = FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "Resources", String.Format("Default-{0}.manifest", Suffix)).FullName;
 			}
 		}
 
@@ -1459,19 +1552,32 @@ namespace UnrealBuildTool
 					{
 						throw new BuildLogEventException("{Compiler} compiler version {Version} is not a preferred version. Please use the latest preferred version {PreferredVersion}", WindowsPlatform.GetCompilerName(Target.WindowsPlatform.Compiler), Target.WindowsPlatform.Environment.CompilerVersion, preferred);
 					}
-					Logger.LogInformation("{Compiler} compiler version {Version} is not a preferred version. Please use the latest preferred version {PreferredVersion}", WindowsPlatform.GetCompilerName(Target.WindowsPlatform.Compiler), Target.WindowsPlatform.Environment.CompilerVersion, preferred);
+					else if (Target.WindowsPlatform.Environment.CompilerVersion < preferred)
+					{
+						Logger.LogInformation("{Compiler} compiler version {Version} is not a preferred version. Please use the latest preferred version {PreferredVersion}", WindowsPlatform.GetCompilerName(Target.WindowsPlatform.Compiler), Target.WindowsPlatform.Environment.CompilerVersion, preferred);
+					}
+					else
+					{
+						Logger.LogInformation("{Compiler} compiler version {Version} is newer than latest preferred version {PreferredVersion}. Please use caution as this compiler has not been heavily tested", WindowsPlatform.GetCompilerName(Target.WindowsPlatform.Compiler), Target.WindowsPlatform.Environment.CompilerVersion, preferred);
+					}
 				}
 
 				if (Target.WindowsPlatform.Compiler != Target.WindowsPlatform.ToolChain && !MicrosoftPlatformSDK.IsPreferredVersion(Target.WindowsPlatform.ToolChain, Target.WindowsPlatform.Environment.ToolChainVersion))
 				{
 					_toolchainWarningLogged = true;
 					VersionNumber preferred = MicrosoftPlatformSDK.GetLatestPreferredVersion(Target.WindowsPlatform.ToolChain);
-					MicrosoftPlatformSDK.DumpAllToolChainInstallations(Target.WindowsPlatform.ToolChain, Target.Architecture, Logger);
 					if (Target.WindowsPlatform.ToolchainVersionWarningLevel == WarningLevel.Error)
 					{
 						throw new BuildLogEventException("{Toolchain} toolchain version {Version} is not a preferred version. Please use the latest preferred version {PreferredVersion}", WindowsPlatform.GetCompilerName(Target.WindowsPlatform.ToolChain), Target.WindowsPlatform.Environment.ToolChainVersion, preferred);
 					}
-					Logger.LogInformation("{Toolchain} toolchain version {Version} is not a preferred version. Please use a preferred toolchain such as {PreferredVersion}", WindowsPlatform.GetCompilerName(Target.WindowsPlatform.ToolChain), Target.WindowsPlatform.Environment.ToolChainVersion, preferred);
+					else if (Target.WindowsPlatform.Environment.ToolChainVersion < preferred)
+					{
+						Logger.LogInformation("{Toolchain} toolchain version {Version} is not a preferred version. Please use a preferred toolchain such as {PreferredVersion}", WindowsPlatform.GetCompilerName(Target.WindowsPlatform.ToolChain), Target.WindowsPlatform.Environment.ToolChainVersion, preferred);
+					}
+					else
+					{
+						Logger.LogInformation("{Toolchain} toolchain version {Version} is newer than latest preferred version {PreferredVersion}. Please use caution as this toolchain has not been heavily tested", WindowsPlatform.GetCompilerName(Target.WindowsPlatform.ToolChain), Target.WindowsPlatform.Environment.ToolChainVersion, preferred);
+					}
 				}
 			}
 		}
@@ -1504,8 +1610,8 @@ namespace UnrealBuildTool
 			IEnumerable<WindowsCompiler> PreferredCompilers = GetPreferredCompilers(TargetRules);
 			if (PreferredCompilers.Any())
 			{
-				WindowsCompiler? Compiler = PreferredCompilers.FirstOrDefault(x => MicrosoftPlatformSDK.HasValidCompiler(x, Architecture, Logger));
-				if (Compiler != null)
+				WindowsCompiler Compiler = PreferredCompilers.FirstOrDefault(x => MicrosoftPlatformSDK.HasValidCompiler(x, Architecture, Logger));
+				if (Compiler != default)
 				{
 					if (Compiler != PreferredCompilers.First())
 					{
@@ -1515,7 +1621,7 @@ namespace UnrealBuildTool
 					{
 						Logger.LogDebug("{Target} {Platform} {Architecture} Compiler set to preferred compiler {Compiler}", TargetRules?.Name ?? "Default", TargetRules?.Platform ?? UnrealTargetPlatform.Win64, Architecture, Compiler);
 					}
-					return (WindowsCompiler)Compiler;
+					return Compiler;
 				}
 				Logger.Log(bSkipWarning || MicrosoftPlatformSDK.IgnoreToolchainErrors ? LogLevel.Debug : LogLevel.Warning, "{Target} {Platform} {Architecture} No preferred compilers available [{Preferred}]", TargetRules?.Name ?? "Default", TargetRules?.Platform ?? UnrealTargetPlatform.Win64, Architecture, String.Join(',', PreferredCompilers));
 			}
@@ -1570,7 +1676,11 @@ namespace UnrealBuildTool
 			ProjectFileFormat PreferredAccessor;
 			if (ProjectFileGenerator.GetPreferredSourceCodeAccessor(TargetRules?.ProjectFile, out PreferredAccessor))
 			{
-				if (PreferredAccessor == ProjectFileFormat.VisualStudio2022)
+				if (PreferredAccessor == ProjectFileFormat.VisualStudio)
+				{
+					return WindowsCompiler.VisualStudio;
+				}
+				else if (PreferredAccessor == ProjectFileFormat.VisualStudio2022)
 				{
 					return WindowsCompiler.VisualStudio2022;
 				}
@@ -1580,17 +1690,9 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// Second, default based on what's installed, test for 2022 first
-			if (MicrosoftPlatformSDK.HasValidCompiler(WindowsCompiler.VisualStudio2022, Architecture, Logger))
-			{
-				return WindowsCompiler.VisualStudio2022;
-			}
-			else if (MicrosoftPlatformSDK.HasValidCompiler(WindowsCompiler.VisualStudio2026, Architecture, Logger))
-			{
-				return WindowsCompiler.VisualStudio2026;
-			}
-
-			if (!bSkipWarning && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
+			// Check if any valid compilers are installed so a warning can be shown if none are available
+			bool compilerAvailable = MicrosoftPlatformSDK.HasValidCompiler(WindowsCompiler.VisualStudio, Architecture, NullLogger.Instance);
+			if (!compilerAvailable && !bSkipWarning && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
 			{
 				UEBuildPlatformSDK? SDK = GetSDK(UnrealTargetPlatform.Win64);
 				VersionNumber? MinimumMsvcVersion = SDK?.GetVersionNumberFromConfig("MinimumVisualCppVersion");
@@ -1599,24 +1701,15 @@ namespace UnrealBuildTool
 				string MinimumMsvcVersionStr = MinimumMsvcVersion?.ToString() ?? "Latest";
 				string MinimumVsVersionStr = MinimumVsVersion?.ToString() ?? "Latest";
 				string PreferredMsvcVersionStr = PreferredMsvcVersion?.ToString() ?? "Latest";
-				string PreferredComponentVersionStr = PreferredMsvcVersion != null
-					? $"v{PreferredMsvcVersion.Components[0]}.{PreferredMsvcVersion.Components[1]}-{PreferredMsvcVersion.Components[0] + 3}.{PreferredMsvcVersion.Components[1] - 30}"
-					: "Latest";
-				string PreferredComponentStr = Architecture == UnrealArch.X64 ?
-					$"MSVC v143 - VS 2022 C++ x64/x86 build tools ({PreferredComponentVersionStr})" :
-					$"MSVC v143 - VS 2022 C++ ARM64 build tools ({PreferredComponentVersionStr})";
+				string ArchStr = Architecture == UnrealArch.X64 ? "x64/x86" : "ARM64/ARM64EC";
+				string PreferredComponentStr = PreferredMsvcVersion != null ?
+					$"MSVC Build Tools v{PreferredMsvcVersion.Components[0]}.{PreferredMsvcVersion.Components[1]} for {ArchStr}" :
+					$"MSVC Build Tools for {ArchStr} (Latest)";
+
 				// If we do have a Visual Studio installation, but we're missing just the C++ parts, warn about that.
-				if (TryGetVSInstallDirs(WindowsCompiler.VisualStudio2022, Logger) != null)
+				if (MicrosoftPlatformSDK.FindVisualStudioInstallations(NullLogger.Instance).Any())
 				{
-					Logger.LogWarning("Visual Studio 2022 is installed, but is out of date or missing a valid C++ toolchain (minimum version {MinVersion}, preferred version {PreferredVersion}). Please update Visual Studio 2022 to {MinimumVsVersionStr} or later and verify that the \"{Component}\" component is selected in the Visual Studio 2022 installation options.",
-						MinimumMsvcVersionStr,
-						PreferredMsvcVersionStr,
-						MinimumVsVersionStr,
-						PreferredComponentStr);
-				}
-				else if (TryGetVSInstallDirs(WindowsCompiler.VisualStudio2026, Logger) != null)
-				{
-					Logger.LogWarning("Visual Studio 2026 is installed, but is out of date or missing a valid C++ toolchain (minimum version {MinVersion}, preferred version {PreferredVersion}). Please update Visual Studio 2026 to {MinimumVsVersionStr} or later and verify that the \"{Component}\" component is selected in the Visual Studio 2026 installation options.",
+					Logger.LogWarning("Visual Studio is installed, but is out of date or missing a valid C++ toolchain (minimum version {MinVersion}, preferred version {PreferredVersion}). Please update Visual Studio to {MinimumVsVersionStr} or later and verify that the \"{Component}\" component is selected in the Visual Studio installation options.",
 						MinimumMsvcVersionStr,
 						PreferredMsvcVersionStr,
 						MinimumVsVersionStr,
@@ -1624,7 +1717,7 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					Logger.LogWarning("No valid Visual C++ toolchain was found (minimum version {MinVersion}, preferred version {PreferredVersion}). Please download and install Visual Studio 2022 {MinimumVsVersionStr} or later and verify that the \"{Component}\" component is selected in the Visual Studio 2022 installation options.",
+					Logger.LogWarning("No valid Visual C++ toolchain was found (minimum version {MinVersion}, preferred version {PreferredVersion}). Please download and install Visual Studio {MinimumVsVersionStr} or later and verify that the \"{Component}\" component is selected in the Visual Studio installation options.",
 						MinimumMsvcVersionStr,
 						PreferredMsvcVersionStr,
 						MinimumVsVersionStr,
@@ -1632,8 +1725,8 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// Finally, default to VS2022 anyway
-			return WindowsCompiler.VisualStudio2022;
+			// Default to any available visual studio compiler
+			return WindowsCompiler.VisualStudio;
 		}
 
 		/// <summary>
@@ -1697,16 +1790,6 @@ namespace UnrealBuildTool
 			return arch.ToString();
 		}
 
-		/// <summary>
-		/// Determines if a directory contains a valid DIA SDK
-		/// </summary>
-		/// <param name="DiaSdkDir">The directory to check</param>
-		/// <returns>True if it contains a valid DIA SDK</returns>
-		static bool IsValidDiaSdkDir(DirectoryReference DiaSdkDir)
-		{
-			return FileReference.Exists(FileReference.Combine(DiaSdkDir, "bin", "amd64", "msdia140.dll"));
-		}
-
 		[SupportedOSPlatform("windows")]
 		public static bool TryGetWindowsSdkDir(string? DesiredVersion, ILogger Logger, [NotNullWhen(true)] out VersionNumber? OutSdkVersion, [NotNullWhen(true)] out DirectoryReference? OutSdkDir)
 		{
@@ -1727,6 +1810,11 @@ namespace UnrealBuildTool
 		public override bool CanUseSNDBS()
 		{
 			return true;
+		}
+
+		public override IReadOnlyDictionary<string, string>? GetSNDBSToolTemplates()
+		{
+			return SNDBSToolTemplates;
 		}
 
 		/// <summary>
@@ -1926,6 +2014,8 @@ namespace UnrealBuildTool
 
 			CompileEnvironment.Definitions.Add("PLATFORM_WINDOWS=1");
 			CompileEnvironment.Definitions.Add("PLATFORM_MICROSOFT=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_WINDOWS=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_MICROSOFT=1");
 
 			string? OverridePlatformHeaderName = GetOverridePlatformHeaderName();
 			if (!String.IsNullOrEmpty(OverridePlatformHeaderName))
@@ -1933,7 +2023,7 @@ namespace UnrealBuildTool
 				CompileEnvironment.Definitions.Add(String.Format("OVERRIDE_PLATFORM_HEADER_NAME={0}", OverridePlatformHeaderName));
 			}
 
-			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.bEnableRayTracing && Target.Type != TargetType.Server)
+			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.RayTracingMode != WindowsRayTracingRuntimeMode.Disabled && Target.Type != TargetType.Server)
 			{
 				CompileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
 			}
@@ -2166,6 +2256,125 @@ namespace UnrealBuildTool
 			// Both Win32 and Win64 use Windows headers, so we enforce that here.
 			return GetPlatformName();
 		}
+
+		/// <summary>
+		/// SN-DBS tool templates for Windows
+		/// </summary>
+		private static readonly IReadOnlyDictionary<string, string> SNDBSToolTemplates = new Dictionary<string, string>()
+		{
+			["cl-filter.exe"] = @"
+[tool]
+family=msvc
+vc_major_version=14
+use_surrogate=true
+force_synchronous_pdb_writes=true
+error_report_mode=prompt
+response_file_content_pattern=\s--\s"".*?cl\.exe""\s(.*)
+
+[group]
+server={VC_TOOLCHAIN_DIR}\mspdbsrv.exe
+
+[files]
+main=cl-filter.exe
+file01={VC_TOOLCHAIN_DIR}\c1.dll
+file02={VC_TOOLCHAIN_DIR}\c1xx.dll
+file03={VC_TOOLCHAIN_DIR}\c2.dll
+file04={VC_TOOLCHAIN_DIR}\mspdb140.dll
+file05={VC_TOOLCHAIN_DIR}\mspdbcore.dll
+file06={VC_TOOLCHAIN_DIR}\mspdbsrv.exe
+file07={VC_TOOLCHAIN_DIR}\mspft140.dll
+file08={VC_TOOLCHAIN_DIR}\vcmeta.dll
+file09={VC_TOOLCHAIN_DIR}\*\clui.dll
+file10={VC_TOOLCHAIN_DIR}\*\mspft140ui.dll
+file11={VC_TOOLCHAIN_DIR}\localespc.dll
+file12={VC_TOOLCHAIN_DIR}\cppcorecheck.dll
+file13={VC_TOOLCHAIN_DIR}\experimentalcppcorecheck.dll
+file14={VC_TOOLCHAIN_DIR}\espxengine.dll
+file15={VC_TOOLCHAIN_DIR}\c1.exe
+
+[output-file-patterns]
+outputfile01=\s*""([^ "",]+\.cpp\.txt)\""
+
+[output-file-rules]
+rule01=*\sqmcpp*.log|discard=true
+rule02=*\vctoolstelemetry*.dat|discard=true
+rule03=*\Microsoft\Windows\Temporary Internet Files\*|discard=true
+rule04=*\Microsoft\Windows\INetCache\*|discard=true
+
+[input-file-rules]
+rule01=*\sqmcpp*.log|ignore_transient_errors=true;ignore_unexpected_input=true
+rule02=*\vctoolstelemetry*.dat|ignore_transient_errors=true;ignore_unexpected_input=true
+rule03=*\Microsoft\Windows\Temporary Internet Files\*|ignore_transient_errors=true;ignore_unexpected_input=true
+rule04=*\Microsoft\Windows\INetCache\*|ignore_transient_errors=true;ignore_unexpected_input=true
+
+[system-file-filters]
+filter01=msvcr*.dll
+filter02=msvcp*.dll
+filter03=vcruntime140*.dll
+filter04=appcrt140*.dll
+filter05=desktopcrt140*.dll
+filter06=concrt140*.dll",
+			["cl.exe"] = @"
+[tool]
+family=msvc
+vc_major_version=14
+use_surrogate=true
+force_synchronous_pdb_writes=true
+error_report_mode=prompt
+
+[group]
+server={VC_TOOLCHAIN_DIR}\mspdbsrv.exe
+
+[files]
+main={VC_TOOLCHAIN_DIR}\cl.exe
+file01={VC_TOOLCHAIN_DIR}\c1.dll
+file02={VC_TOOLCHAIN_DIR}\c1xx.dll
+file03={VC_TOOLCHAIN_DIR}\c2.dll
+file04={VC_TOOLCHAIN_DIR}\mspdb140.dll
+file05={VC_TOOLCHAIN_DIR}\mspdbcore.dll
+file06={VC_TOOLCHAIN_DIR}\mspdbsrv.exe
+file07={VC_TOOLCHAIN_DIR}\mspft140.dll
+file08={VC_TOOLCHAIN_DIR}\vcmeta.dll
+file09={VC_TOOLCHAIN_DIR}\*\clui.dll
+file10={VC_TOOLCHAIN_DIR}\*\mspft140ui.dll
+file11={VC_TOOLCHAIN_DIR}\localespc.dll
+file12={VC_TOOLCHAIN_DIR}\cppcorecheck.dll
+file13={VC_TOOLCHAIN_DIR}\experimentalcppcorecheck.dll
+file14={VC_TOOLCHAIN_DIR}\espxengine.dll
+
+[output-file-patterns]
+outputfile01=\s*""([^ "",]+\.cpp\.txt\.json)\""
+
+[output-file-rules]
+rule01=*\sqmcpp*.log|discard=true
+rule02=*\vctoolstelemetry*.dat|discard=true
+rule03=*\Microsoft\Windows\Temporary Internet Files\*|discard=true
+rule04=*\Microsoft\Windows\INetCache\*|discard=true
+
+[input-file-rules]
+rule01=*\sqmcpp*.log|ignore_transient_errors=true;ignore_unexpected_input=true
+rule02=*\vctoolstelemetry*.dat|ignore_transient_errors=true;ignore_unexpected_input=true
+rule03=*\Microsoft\Windows\Temporary Internet Files\*|ignore_transient_errors=true;ignore_unexpected_input=true
+rule04=*\Microsoft\Windows\INetCache\*|ignore_transient_errors=true;ignore_unexpected_input=true
+
+[system-file-filters]
+filter01=msvcr*.dll
+filter02=msvcp*.dll
+filter03=vcruntime140*.dll
+filter04=appcrt140*.dll
+filter05=desktopcrt140*.dll
+filter06=concrt140*.dll",
+			["mspdbsrv.exe"] = @"
+[tool]
+use_cache=no
+
+[files]
+main={VC_TOOLCHAIN_DIR}\mspdbsrv.exe
+
+[openmp]
+omp=true
+omp_min_threads=1",
+		};
 	}
 
 	class UEDeployWindows : UEBuildDeploy

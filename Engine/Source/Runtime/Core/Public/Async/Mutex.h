@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/LockTags.h"
+#include "AutoRTFM/ReportHazard.h"
 #include "CoreTypes.h"
 #include <atomic>
 
@@ -30,11 +31,13 @@ public:
 
 	[[nodiscard]] inline bool IsLocked() const
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(Mutex);
 		return !!(State.load(std::memory_order_relaxed) & IsLockedFlag);
 	}
 
 	[[nodiscard]] inline bool TryLock()
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(Mutex);
 		uint8 Expected = State.load(std::memory_order_relaxed);
 		return !(Expected & IsLockedFlag) &&
 			State.compare_exchange_strong(Expected, Expected | IsLockedFlag, std::memory_order_acquire, std::memory_order_relaxed);
@@ -42,6 +45,7 @@ public:
 
 	inline void Lock()
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(Mutex);
 		uint8 Expected = 0;
 		if (LIKELY(State.compare_exchange_weak(Expected, IsLockedFlag, std::memory_order_acquire, std::memory_order_relaxed)))
 		{
@@ -53,6 +57,7 @@ public:
 	inline void Unlock()
 	{
 		// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(Mutex);
 		const uint8 LastState = State.fetch_sub(IsLockedFlag, std::memory_order_release);
 		if (LIKELY(!(LastState & MayHaveWaitingLockFlag)))
 		{

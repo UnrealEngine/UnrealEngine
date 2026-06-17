@@ -19,7 +19,7 @@ namespace EpicGames.Perforce
 		/// Revisions of this file
 		/// </summary>
 		[PerforceRecordList]
-		public List<RevisionRecord> Revisions { get; } = new List<RevisionRecord>();
+		public List<RevisionRecord> Revisions { get; } = [];
 
 		/// <summary>
 		/// Private constructor for serialization

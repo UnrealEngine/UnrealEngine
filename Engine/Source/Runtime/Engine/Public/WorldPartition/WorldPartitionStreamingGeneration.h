@@ -3,7 +3,7 @@
 
 #if WITH_EDITOR
 #include "CoreMinimal.h"
-#include "OverrideVoidReturnInvoker.h"
+#include "Templates/OverrideVoidReturnInvoker.h"
 #include "WorldPartition/ActorDescContainerCollection.h"
 #include "WorldPartition/ActorDescContainerInstanceCollection.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
@@ -44,6 +44,12 @@ public:
 		FTopLevelAssetPath NativeClass;
 	};
 
+	enum class EToStringMode : uint8
+	{
+		ViewOnly,
+		Full
+	};
+
 	FStreamingGenerationActorDescView(const FStreamingGenerationActorDescViewMap& InActorDescViewMap, const FWorldPartitionActorDescInstance* InActorDescInstance, bool bInUnsaved = false)
 		: FStreamingGenerationActorDescView(InActorDescInstance)
 	{
@@ -51,7 +57,7 @@ public:
 		bIsUnsaved = bInUnsaved;
 	}
 		
-	virtual ~FStreamingGenerationActorDescView() {}
+	virtual ~FStreamingGenerationActorDescView() = default;
 
 	//~ Begin FWorldPartitionActorDescInstanceView interface
 	ENGINE_API virtual FName GetRuntimeGrid() const override;
@@ -72,6 +78,7 @@ public:
 
 	ENGINE_API void AddForcedInvalidReference(const FStreamingGenerationActorDescView* ReferenceView);
 	ENGINE_API const FInvalidReference* GetInvalidReference(const FGuid& InGuid) const;
+	ENGINE_API void SetIsSpatiallyLoaded(bool bValue);
 	ENGINE_API void SetForcedNonSpatiallyLoaded();
 	ENGINE_API void SetForcedNoRuntimeGrid();
 	ENGINE_API void SetForcedNoDataLayers();
@@ -86,6 +93,7 @@ public:
 
 	ENGINE_API void SetForcedNoHLODLayer();
 	ENGINE_API void SetRuntimeHLODLayer(const FSoftObjectPath& InHLODLayer);
+	ENGINE_API void SetIsHLODRelevant(bool bValue);
 	ENGINE_API void SetForcedHLODIrrelevant();
 
 	bool operator==(const FStreamingGenerationActorDescView& Other) const
@@ -99,6 +107,8 @@ public:
 	}
 
 private:
+	ENGINE_API FString ToString(EToStringMode ActorDescViewMode, FWorldPartitionActorDesc::EToStringMode ActorDescMode, TFunctionRef<bool(const TArray<FName>&, TArray<const UDataLayerInstance*>&)> GetRuntimeDataLayerInstancesFromNamesFunc) const;
+
 	const FStreamingGenerationActorDescViewMap* ActorDescViewMap;
 	const FStreamingGenerationActorDescView* ParentView;
 
@@ -118,6 +128,8 @@ private:
 	TOptional<FName> ResolvedRuntimeGrid;
 	TOptional<FDataLayerInstanceNames> ResolvedDataLayerInstanceNames;
 	TOptional<FDataLayerInstanceNames> RuntimeDataLayerInstanceNames;
+	TOptional<bool> bIsSpatiallyLoaded;
+	TOptional<bool> bIsHLODRelevant;
 	TOptional<TArray<FGuid>> RuntimeReferences;
 	TOptional<FSoftObjectPath> RuntimeHLODLayer;
 	TArray<FGuid> EditorReferences;
@@ -169,16 +181,6 @@ public:
 
 	ENGINE_API FStreamingGenerationActorDescView* Emplace(const FGuid& InActorGuid, FStreamingGenerationActorDescView&& InActorDescView);
 	ENGINE_API FStreamingGenerationActorDescView* Emplace(const FWorldPartitionActorDescInstance* InActorDescInstance);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.4, "Use FStreamingGenerationActorDescView version instead")
-	FWorldPartitionActorDescView* Emplace(const FGuid& InActorGuid, const FWorldPartitionActorDescView& InActorDescView) { return nullptr; }
-
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version instead")
-	class FWorldPartitionActorDescView* Emplace(const FWorldPartitionActorDesc* InActorDesc) { return nullptr; }
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			
 	inline int32 Num() const
 	{
@@ -270,23 +272,6 @@ private:
 	friend struct FGenerateStreamingParams;
 };
 
-class UE_DEPRECATED(5.4, "Use FStreamingGenerationContainerInstanceCollection instead") FStreamingGenerationActorDescCollection : public TActorDescContainerCollection<TObjectPtr<const UActorDescContainer>>
-{
-public:
-	FStreamingGenerationActorDescCollection() = default;
-	FStreamingGenerationActorDescCollection(std::initializer_list<TObjectPtr<const UActorDescContainer>> ActorDescContainerArray) {}
-	FStreamingGenerationActorDescCollection(const TArray<const UActorDescContainer*>& ActorDescContainers) {}
-
-	UWorld* GetWorld() const { return nullptr; }
-	FGuid GetContentBundleGuid() const { return FGuid(); }
-	const UActorDescContainer* GetMainActorDescContainer() const { return nullptr; }
-	FName GetMainContainerPackageName() const { return NAME_None; }
-	TArrayView<const UActorDescContainer* const> GetExternalDataLayerContainers() { return TArrayView<const UActorDescContainer*>(); }
-	virtual void OnCollectionChanged() override {}
-};
-
-using FActorDescViewMap UE_DEPRECATED(5.4, "Use FStreamingGenerationActorDescViewMap instead") = FStreamingGenerationActorDescViewMap;
-
 /**
  * Experimental: an actor descriptor mutator used by external code to change properties on actor descriptors.
  */
@@ -294,6 +279,8 @@ struct FActorDescViewMutator
 {
 	TOptional<bool> bIsSpatiallyLoaded;
 	TOptional<FName> RuntimeGrid;
+	TOptional<bool> bIsHLODRelevant;
+	TOptional<FSoftObjectPath> HLODLayer;
 };
 
 struct FActorDescViewMutatorInstance : FActorDescViewMutator

@@ -127,7 +127,7 @@ public:
 	COREUOBJECT_API static FSetBulkDataRegistry& GetSetBulkDataRegistryDelegate();
 
 protected:
-	virtual ~IBulkDataRegistry() {};
+	virtual ~IBulkDataRegistry() = default;
 };
 
 namespace UE::BulkDataRegistry::Private

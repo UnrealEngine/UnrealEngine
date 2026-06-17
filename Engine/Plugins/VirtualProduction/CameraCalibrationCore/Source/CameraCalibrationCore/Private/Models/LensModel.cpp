@@ -28,7 +28,7 @@ TArray<FText> ULensModel::GetParameterDisplayNames() const
 		}
 		else
 		{
-			UE_LOG(LogLensModel, Warning, TEXT("Property '%s' was skipped because its type was not float"), *(It->GetNameCPP()));
+			UE_LOGF(LogLensModel, Warning, "Property '%ls' was skipped because its type was not float", *(It->GetNameCPP()));
 		}
 	}
 
@@ -56,7 +56,7 @@ uint32 ULensModel::GetNumParameters() const
 		}
 		else
 		{
-			UE_LOG(LogLensModel, Warning, TEXT("Property '%s' was skipped because its type was not float"), *(It->GetNameCPP()));
+			UE_LOGF(LogLensModel, Warning, "Property '%ls' was skipped because its type was not float", *(It->GetNameCPP()));
 		}
 	}
 
@@ -86,7 +86,7 @@ void ULensModel::ToArray_Internal(const UScriptStruct* TypeStruct, const void* S
 {
 	if (TypeStruct != GetParameterStruct())
 	{
-		UE_LOG(LogLensModel, Error, TEXT("TypeStruct does not match the distortion parameter struct supported by this model"));
+		UE_LOGF(LogLensModel, Error, "TypeStruct does not match the distortion parameter struct supported by this model");
 		return;
 	}
 
@@ -100,7 +100,7 @@ void ULensModel::ToArray_Internal(const UScriptStruct* TypeStruct, const void* S
 		}
 		else
 		{
-			UE_LOG(LogLensModel, Warning, TEXT("Property '%s' was skipped because its type was not float"), *(It->GetNameCPP()));
+			UE_LOGF(LogLensModel, Warning, "Property '%ls' was skipped because its type was not float", *(It->GetNameCPP()));
 		}
 	}
 }
@@ -109,7 +109,7 @@ void ULensModel::FromArray_Internal(UScriptStruct* TypeStruct, const TArray<floa
 {
 	if (TypeStruct != GetParameterStruct())
 	{
-		UE_LOG(LogLensModel, Error, TEXT("TypeStruct does not match the distortion parameter struct supported by this model"));
+		UE_LOGF(LogLensModel, Error, "TypeStruct does not match the distortion parameter struct supported by this model");
 		return;
 	}
 
@@ -128,7 +128,7 @@ void ULensModel::FromArray_Internal(UScriptStruct* TypeStruct, const TArray<floa
 		}
 		else
 		{
-			UE_LOG(LogLensModel, Warning, TEXT("Property '%s' was skipped because its type was not float"), *(It->GetNameCPP()));
+			UE_LOGF(LogLensModel, Warning, "Property '%ls' was skipped because its type was not float", *(It->GetNameCPP()));
 		}
 	}
 }

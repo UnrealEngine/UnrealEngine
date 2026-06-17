@@ -18,6 +18,7 @@ namespace PerfSummaries
 			summaryStatName = element.GetRequiredAttribute<string>(vars, "summaryStatName");
 			events = element.Element("events").Value.Split(',');
 			colourThresholds = ReadColourThresholdsXML(element.Element("colourThresholds"), vars);
+			bSortByName = element.GetSafeAttribute<bool>("sortByName", false);
 		}
 
 		public EventSummary() { }
@@ -55,14 +56,23 @@ namespace PerfSummaries
 			}
 
 			// Sort descending
-			eventCountsDict = eventCountsDict
-				.OrderBy(pair  => -pair.Value)
-				.ToDictionary(x => x.Key, x => x.Value);
+			if (bSortByName)
+			{
+				eventCountsDict = eventCountsDict
+					.OrderBy(pair => pair.Key)
+					.ToDictionary(x => x.Key, x => x.Value);
+			}
+			else
+			{
+				eventCountsDict = eventCountsDict
+					.OrderBy(pair => -pair.Value)
+					.ToDictionary(x => x.Key, x => x.Value);
+			}
 
 			// Output HTML
 			if (bWriteHtml && eventCountsDict.Count > 0)
 			{
-				htmlSection = new HtmlSection(title, bStartCollapsed);
+				htmlSection = new HtmlSection(title, bStartCollapsed, MakeSectionId(title));
 				htmlSection.WriteLine("  <table border='0' style='width:1200'>");
 				htmlSection.WriteLine("  <tr><th>Name</th><th><b>Count</th></tr>");
 				foreach (KeyValuePair<string, int> pair in eventCountsDict.ToList())
@@ -75,7 +85,6 @@ namespace PerfSummaries
 			// Output summary table row data
 			if (rowData != null)
 			{
-
 				ColourThresholdList thresholdList = null;
 
 				if (colourThresholds != null)
@@ -97,6 +106,7 @@ namespace PerfSummaries
 		double[] colourThresholds;
 		string title;
 		string summaryStatName;
+		bool bSortByName;
 	};
 
 }

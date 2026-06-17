@@ -64,6 +64,7 @@ public:
 
 	void SetSwitchValue(int Value);
 	void SetSwitchValue(const FCompileConstantResolver& ConstantResolver);
+	TOptional<int> GetSwitchValue() const { return IsValueSet ? TOptional<int>(SwitchValue) : TOptional<int>();  }
 	void ClearSwitchValue();
 	/** If true then the value of this static switch is not set by the user but directly by the compiler via one of the engine constants (e.g. Emitter.Determinism). */
 	bool IsSetByCompiler() const;
@@ -121,6 +122,8 @@ protected:
 	
 	virtual FString GetInputCaseName(int32 Case) const override;
 	virtual FName GetOptionPinName(const FNiagaraVariable& Variable, int32 Value) const override;
+
+	virtual void UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const override;
 	//~ End UNiagaraNodeUsageSelector Interface
 
 	virtual bool CanModifyPin(const UEdGraphPin* Pin) const override;

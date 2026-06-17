@@ -30,7 +30,7 @@ public:
 	void Init(FRHICommandListBase& RHICmdList, FVirtualTextureSystem* InSystem);
 
 	/** Get a packed allocation key based on a virtual texture feedback request. The virtual texture system collects these opaque keys before queuing them for processing. */
-	uint32 GetPackedAllocationRequest(uint32 vAddress, uint32 vLevelPlusOne, uint32 Frame) const;
+	uint32 GetPackedAllocationRequest(uint32 vAddress, uint32 vLevelPlusFixedOffset, uint32 Frame) const;
 	/** Queue a batch of allocation requests. These will be used to reallocate any virtual textures during the next call to UpdateAllocations(). */
 	void QueuePackedAllocationRequests(TConstArrayView<uint32> InRequests, uint32 InFrame);
 	/** Queue a batch of allocation requests. This static function relays the global requests to the individual object queues. Internally it sorts the requests. */

@@ -8,7 +8,7 @@
 /** An element type independent interface for uploading an array of resource data. */
 struct FResourceArrayUploadInterface
 {
-	virtual ~FResourceArrayUploadInterface() {}
+	virtual ~FResourceArrayUploadInterface() = default;
 
 	/** Returns a pointer to the resource data. */
 	[[nodiscard]] virtual const void* GetResourceData() const = 0;
@@ -102,7 +102,7 @@ class FResourceBulkDataInterface
 {
 public:
 
-	virtual ~FResourceBulkDataInterface() {}
+	virtual ~FResourceBulkDataInterface() = default;
 
 	/** 
 	 * @return ptr to the resource memory which has been preallocated
@@ -215,6 +215,6 @@ public:
 	/** Cancels any async allocation. */
 	virtual void CancelAsyncAllocation() = 0;
 
-	virtual ~FTexture2DResourceMem() {}
+	virtual ~FTexture2DResourceMem() = default;
 };
 

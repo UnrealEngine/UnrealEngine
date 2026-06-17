@@ -24,6 +24,10 @@ public:
 
 	// Begin UObject
 	UMG_API virtual UWorld* GetWorld() const override;
+
+#if WITH_EDITOR
+	UMG_API virtual bool IsCapturingAsRootObjectForTransaction() const override;
+#endif //WITH_EDITOR
 	// End UObject
 
 	/** Finds the widget in the tree by name. */
@@ -135,6 +139,10 @@ public:
 	UMG_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	UMG_API virtual void PostLoad() override;
 	// End of UObject interface
+
+#if WITH_EDITORONLY_DATA
+	void FixupOrphanedWidgetNames();
+#endif //WITH_EDITORONLY_DATA
 
 public:
 	/** The root widget of the tree */

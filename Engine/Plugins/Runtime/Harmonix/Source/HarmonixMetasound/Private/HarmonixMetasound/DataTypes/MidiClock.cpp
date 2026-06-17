@@ -417,7 +417,7 @@ namespace HarmonixMetasound
 	{
 		if (TransportAtBlockEnd != EMusicPlayerTransportState::Playing && TransportAtBlockEnd != EMusicPlayerTransportState::Continuing)
 		{
-			UE_LOG(LogMIDI, Error, TEXT("FMidiClock: Attempt to advance clock that is not playing!"));
+			UE_LOGF(LogMIDI, Error, "FMidiClock: Attempt to advance clock that is not playing!");
 			return;
 		}
 

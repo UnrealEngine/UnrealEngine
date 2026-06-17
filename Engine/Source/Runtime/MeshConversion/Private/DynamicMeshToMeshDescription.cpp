@@ -141,6 +141,14 @@ namespace DynamicMeshToMeshDescriptionConversionHelper
 			}
 		}
 	}
+
+	void ValidateMaterialID(int32& MaterialID, int32 MaxValidMaterialID)
+	{
+		if (MaxValidMaterialID > INDEX_NONE && (MaterialID < 0 || MaterialID > MaxValidMaterialID))
+		{
+			MaterialID = 0;
+		}
+	}
 }
 
 
@@ -280,7 +288,7 @@ void FDynamicMeshToMeshDescription::UpdateAttributes(const FDynamicMesh3* MeshIn
 
 				MeshOut.ResumeUVIndexing();
 
-				if (0)
+				#if 0
 				{ 
 					// Verify the shared UVs and per-vertexinstance UVs match
 					for (int UVLayerIndex = 0; UVLayerIndex < NumLayers; UVLayerIndex++)
@@ -300,6 +308,7 @@ void FDynamicMeshToMeshDescription::UpdateAttributes(const FDynamicMesh3* MeshIn
 						}
 					}
 				}
+				#endif
 			}
 			else
 			{
@@ -662,6 +671,7 @@ void FDynamicMeshToMeshDescription::Convert_SharedInstances(const FDynamicMesh3*
 			{
 				MaterialID = MaterialIDToPolygroupIDMap[MaterialID];
 			}
+			DynamicMeshToMeshDescriptionConversionHelper::ValidateMaterialID(MaterialID, ConversionOptions.MaxValidMaterialID);
 			MaxPolygonGroupID = FMath::Max(MaterialID, MaxPolygonGroupID);
 		}
 		if (MaxPolygonGroupID == 0)
@@ -772,6 +782,8 @@ void FDynamicMeshToMeshDescription::Convert_SharedInstances(const FDynamicMesh3*
 			{
 				MaterialID = MaterialIDToPolygroupIDMap[MaterialID];
 			}
+			MaterialID = FMath::Max(0, MaterialID);
+			DynamicMeshToMeshDescriptionConversionHelper::ValidateMaterialID(MaterialID, ConversionOptions.MaxValidMaterialID);
 			UsePolygonGroupID = FPolygonGroupID(MaterialID);
 		}
 
@@ -839,7 +851,7 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 		bCopyGroupToPolyGroup = true;
 	}
 
-	// We register skeletal attributes if either bone names or skinning infomation is available
+	// We register skeletal attributes if either bone names or skinning information is available
 	if (bHasBones || bHasSkinWeightsAttributes)
 	{
 		FSkeletalMeshAttributes MeshOutAttributes(MeshOut);
@@ -1031,6 +1043,7 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 			{
 				MaterialID = MaterialIDToPolygroupIDMap[MaterialID];
 			}
+			DynamicMeshToMeshDescriptionConversionHelper::ValidateMaterialID(MaterialID, ConversionOptions.MaxValidMaterialID);
 			MaxPolygonGroupID = FMath::Max(MaterialID, MaxPolygonGroupID);
 		}
 		if (MaxPolygonGroupID == 0)
@@ -1077,6 +1090,8 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 			{
 				MaterialID = MaterialIDToPolygroupIDMap[MaterialID];
 			}
+			MaterialID = FMath::Max(0, MaterialID);
+			DynamicMeshToMeshDescriptionConversionHelper::ValidateMaterialID(MaterialID, ConversionOptions.MaxValidMaterialID);
 			UsePolygonGroupID = FPolygonGroupID(MaterialID);
 		}
 
@@ -1142,6 +1157,9 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 
 	// convert weight map layers
 	ConvertWeightLayers(MeshIn, MeshOut, MapV);
+	
+	// convert triangle attributes
+	ConvertTriangleAttributes(MeshIn, MeshOut, IndexToTriangleIDMap);
 
 	// convert normal seams to hard edges
 	if (ConversionOptions.bSetHardEdgesFromNormalSeams && NormalOverlay)
@@ -1235,13 +1253,39 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 
 void FDynamicMeshToMeshDescription::ConvertPolygroupLayers(const FDynamicMesh3* MeshIn, FMeshDescription& MeshOut, const TArray<FTriangleID>& IndexToTriangleIDMap)
 {
-	if (MeshIn->Attributes() == nullptr) return;
-
 	TAttributesSet<FTriangleID>& TriAttribsSet = MeshOut.TriangleAttributes();
+
+	TSet<FName> SourceLayerNames;
+	const int32 NumPolygroupLayers = MeshIn->Attributes() ? MeshIn->Attributes()->NumPolygroupLayers() : 0;
+	for (int32 li = 0; li < NumPolygroupLayers; ++li)
+	{
+		const FName LayerName = MeshIn->Attributes()->GetPolygroupLayer(li)->GetName();
+		if (LayerName != NAME_None)
+		{
+			SourceLayerNames.Add(LayerName);
+		}
+	}
+
+	// Drop stale non-reserved attributes
+	{
+		const TAttributesSet<FTriangleID>& ConstTriAttribsSet = TriAttribsSet;
+		TArray<FName> AttributesToUnregister;
+		ConstTriAttribsSet.ForEachByType<int32>([&AttributesToUnregister, &SourceLayerNames](const FName AttributeName, TTriangleAttributesConstRef<int32>)
+		{
+			if (!FSkeletalMeshAttributes::IsReservedAttributeName(AttributeName) && !SourceLayerNames.Contains(AttributeName))
+			{
+				AttributesToUnregister.Add(AttributeName);
+			}
+		});
+		for (const FName AttributeName : AttributesToUnregister)
+		{
+			TriAttribsSet.UnregisterAttribute(AttributeName);
+		}
+	}
 
 	TSet<FName> UniqueNames;
 	int32 UniqueIDGenerator = 0;
-	for (int32 li = 0; li < MeshIn->Attributes()->NumPolygroupLayers(); ++li)
+	for (int32 li = 0; li < NumPolygroupLayers; ++li)
 	{
 		const FDynamicMeshPolygroupAttribute* Polygroups = MeshIn->Attributes()->GetPolygroupLayer(li);
 		FName LayerName = Polygroups->GetName();
@@ -1274,7 +1318,7 @@ void FDynamicMeshToMeshDescription::ConvertPolygroupLayers(const FDynamicMesh3* 
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("FDynamicMeshToMeshDescription::ConvertPolygroupLayers - could not create attribute named %s"), *LayerName.ToString());
+			UE_LOGF(LogTemp, Warning, "FDynamicMeshToMeshDescription::ConvertPolygroupLayers - could not create attribute named %ls", *LayerName.ToString());
 		}
 	}
 }
@@ -1282,13 +1326,39 @@ void FDynamicMeshToMeshDescription::ConvertPolygroupLayers(const FDynamicMesh3* 
 
 void FDynamicMeshToMeshDescription::ConvertWeightLayers(const FDynamicMesh3* MeshIn, FMeshDescription& MeshOut, const TArray<FVertexID>& IndexToVertexIDMap)
 {
-	if (MeshIn->Attributes() == nullptr) return;
-
 	TAttributesSet<FVertexID>& VertexAttribsSet = MeshOut.VertexAttributes();
+
+	TSet<FName> SourceLayerNames;
+	const int32 NumWeightLayers = MeshIn->Attributes() ? MeshIn->Attributes()->NumWeightLayers() : 0;
+	for (int32 LayerIndex = 0; LayerIndex < NumWeightLayers; ++LayerIndex)
+	{
+		const FName LayerName = MeshIn->Attributes()->GetWeightLayer(LayerIndex)->GetName();
+		if (LayerName != NAME_None)
+		{
+			SourceLayerNames.Add(LayerName);
+		}
+	}
+
+	// Drop stale non-reserved attributes
+	{
+		const TAttributesSet<FVertexID>& ConstVertexAttribsSet = VertexAttribsSet;
+		TArray<FName> AttributesToUnregister;
+		ConstVertexAttribsSet.ForEachByType<float>([&AttributesToUnregister, &SourceLayerNames](const FName AttributeName, TVertexAttributesConstRef<float>)
+		{
+			if (!FSkeletalMeshAttributes::IsReservedAttributeName(AttributeName) && !SourceLayerNames.Contains(AttributeName))
+			{
+				AttributesToUnregister.Add(AttributeName);
+			}
+		});
+		for (const FName AttributeName : AttributesToUnregister)
+		{
+			VertexAttribsSet.UnregisterAttribute(AttributeName);
+		}
+	}
 
 	TSet<FName> UniqueNames;
 	int32 UniqueIDGenerator = 0;
-	for (int32 LayerIndex = 0; LayerIndex < MeshIn->Attributes()->NumWeightLayers(); ++LayerIndex)
+	for (int32 LayerIndex = 0; LayerIndex < NumWeightLayers; ++LayerIndex)
 	{
 		const FDynamicMeshWeightAttribute* Weights = MeshIn->Attributes()->GetWeightLayer(LayerIndex);
 		FName LayerName = Weights->GetName();
@@ -1322,7 +1392,98 @@ void FDynamicMeshToMeshDescription::ConvertWeightLayers(const FDynamicMesh3* Mes
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("FDynamicMeshToMeshDescription::ConvertWeightLayers - could not create attribute named %s"), *LayerName.ToString());
+			UE_LOGF(LogTemp, Warning, "FDynamicMeshToMeshDescription::ConvertWeightLayers - could not create attribute named %ls", *LayerName.ToString());
+		}
+	}
+}
+
+namespace DynamicMeshToMeshDescriptionConversionHelper
+{
+	template <typename AttributeType>
+	TTriangleAttributesRef<AttributeType> GetTriangleAttribute(TAttributesSet<FTriangleID>& TriAttribsSet, const FName AttrName, const AttributeType Default)
+	{
+		TTriangleAttributesRef<AttributeType> InvalidAttribute;
+		
+		if (TriAttribsSet.HasAttributeOfType<AttributeType>(AttrName))
+		{
+			TTriangleAttributesRef<AttributeType> ExistingAttribute = TriAttribsSet.GetAttributesRef<AttributeType>(AttrName);
+			if (ExistingAttribute.GetNumChannels() == 1)
+			{
+				return ExistingAttribute;
+			}
+		}
+		else if (TriAttribsSet.HasAttribute(AttrName))
+		{ 
+			return InvalidAttribute;	
+		}
+		else
+		{
+			TriAttribsSet.RegisterAttribute<AttributeType>(AttrName, 1, Default, EMeshAttributeFlags::AutoGenerated);
+			return TriAttribsSet.GetAttributesRef<AttributeType>(AttrName);
+		}
+
+		return InvalidAttribute;
+	}
+}
+
+void FDynamicMeshToMeshDescription::ConvertTriangleAttributes(const FDynamicMesh3* MeshIn, FMeshDescription& MeshOut, const TArray<FTriangleID>& IndexToTriangleIDMap)
+{
+	using namespace DynamicMeshToMeshDescriptionConversionHelper;
+
+	TAttributesSet<FTriangleID>& MeshDescAttributes = MeshOut.TriangleAttributes();
+
+	TSet<FName> SourceLayerNames;
+	const FDynamicMeshAttributeSet* DynaMeshAttributes = MeshIn->Attributes();
+	if (DynaMeshAttributes)
+	{
+		for (const auto& [AttrName, TriangleLabelAttr] : DynaMeshAttributes->GetTriangleLabelAttributes())
+		{
+			if (TriangleLabelAttr.IsValid())
+			{
+				SourceLayerNames.Add(AttrName);
+			}
+		}
+	}
+
+	// Drop stale non-reserved attributes
+	{
+		const TAttributesSet<FTriangleID>& ConstMeshDescAttributes = MeshDescAttributes;
+		TArray<FName> AttributesToUnregister;
+		ConstMeshDescAttributes.ForEachByType<FName>([&AttributesToUnregister, &SourceLayerNames](const FName AttributeName, TTriangleAttributesConstRef<FName>)
+		{
+			if (!FSkeletalMeshAttributes::IsReservedAttributeName(AttributeName) && !SourceLayerNames.Contains(AttributeName))
+			{
+				AttributesToUnregister.Add(AttributeName);
+			}
+		});
+		for (const FName AttributeName : AttributesToUnregister)
+		{
+			MeshDescAttributes.UnregisterAttribute(AttributeName);
+		}
+	}
+
+	if (!DynaMeshAttributes)
+	{
+		return;
+	}
+
+	for (const auto&[AttrName, TriangleLabelAttr]: DynaMeshAttributes->GetTriangleLabelAttributes())
+	{
+		if (TriangleLabelAttr.IsValid())
+		{
+			TTriangleAttributesRef<FName> Attribute = GetTriangleAttribute<FName>(MeshDescAttributes, AttrName, NAME_None);
+			if (ensure(Attribute.IsValid()))
+			{
+				for (int32 tid : MeshIn->TriangleIndicesItr())
+				{
+					const FTriangleID TriangleID = IndexToTriangleIDMap[tid];
+					Attribute.Set(TriangleID, TriangleLabelAttr->GetValue(tid));
+				}
+			}
+			else
+			{
+				UE_LOGF(LogTemp, Warning, "FDynamicMeshToMeshDescription::ConvertTriangleAttributes - could not create attribute named %ls", *AttrName.ToString());
+			}
 		}
 	}
 }

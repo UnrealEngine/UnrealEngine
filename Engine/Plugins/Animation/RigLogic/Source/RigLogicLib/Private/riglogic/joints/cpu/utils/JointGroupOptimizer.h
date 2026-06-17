@@ -19,7 +19,6 @@ struct JointGroupOptimizer {
                            float translationPruningThreshold,
                            float rotationPruningThreshold,
                            float scalePruningThreshold);
-
 };
 
 }  // namespace rl4

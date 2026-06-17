@@ -29,8 +29,9 @@ public:
 	 * @param	Component - skeletal mesh primitive being added
 	 */
 	ENGINE_API FSkeletalMeshSceneProxy(const USkinnedMeshComponent* Component, FSkeletalMeshRenderData* InSkelMeshRenderData);
-	UE_DEPRECATED(5.7, "Pass InClampedLODIndex to FSkeletalMeshSceneProxy constructor.")
 	ENGINE_API FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData);
+
+	UE_DEPRECATED(5.8, "MeshDesc now has MinLODLevel and InClampedLODIndex is unused")
 	ENGINE_API FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, int32 InClampedLODIndex);
 
 	ENGINE_API virtual ~FSkeletalMeshSceneProxy();
@@ -59,7 +60,7 @@ public:
 	ENGINE_API virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override;
 
 	ENGINE_API virtual TArray<FRayTracingGeometry*> GetStaticRayTracingGeometries() const override;
-	ENGINE_API virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(FRayTracingInstance& OutRayTracingInstance);
+	ENGINE_API virtual void GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances) override;
 
 	ENGINE_API virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override;
 #endif // RHI_RAYTRACING
@@ -72,6 +73,8 @@ public:
 	ENGINE_API virtual void GetShadowShapes(FVector PreViewTranslation, TArray<FCapsuleShape3f>& OutCapsuleShapes) const override;
 
 	virtual bool CanApplyStreamableRenderAssetScaleFactor() const override { return true; }
+
+	ENGINE_API virtual void GetStreamableRenderAssetInfo(const FBoxSphereBounds& InPrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const override;
 
 	/** Return the bounds for the pre-skinned primitive in local space */
 	virtual void GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const override { OutBounds = PreSkinnedLocalBounds; }
@@ -139,12 +142,19 @@ public:
 
 	ENGINE_API virtual void OnTransformChanged(FRHICommandListBase& RHICmdList) override;
 
-	virtual uint8 GetCurrentFirstLODIdx_RenderThread() const final override
+	ENGINE_API virtual bool GetInstanceWorldPositionOffsetDisableDistance(float& OutWPODisableDistance) const override;
+	ENGINE_API virtual void SetWorldPositionOffsetDisableDistance_GameThread(int32 NewValue) override;
+
+	virtual uint8 GetCurrentFirstLODIdx_RenderThread() const override
 	{
 		return GetCurrentFirstLODIdx_Internal();
 	}
 
-	ENGINE_API virtual FDesiredLODLevel GetDesiredLODLevel_RenderThread(const FSceneView* View) const final override;
+#if !UE_BUILD_SHIPPING
+	ENGINE_API virtual uint8 GetStreamingLODWantedDeficit() const override;
+#endif
+
+	ENGINE_API virtual FDesiredLODLevel GetDesiredLODLevel_RenderThread(const FSceneView* View) const override;
 
 	ENGINE_API bool GetCachedGeometry(FRDGBuilder& GraphBuilder, struct FCachedGeometry& OutCachedGeometry) const;
 
@@ -157,8 +167,9 @@ protected:
 	USkinnedAsset* SkinnedAsset;
 	TUniquePtr<FSkinningSceneExtensionProxy> SceneExtensionProxy;
 	FSkeletalMeshRenderData* RenderData;
-	int32 ClampedLODIndex;
-	uint8  NumLODs = 1u;
+	int32 MinLODLevel;
+	int32 ForceStreamedLOD;
+	uint8 NumLODs = 1u;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	class UPhysicsAsset* PhysicsAssetForDebug;
@@ -166,6 +177,7 @@ protected:
 
 	UMaterialInterface* OverlayMaterial;
 	float OverlayMaterialMaxDrawDistance;
+	float WPODisableDistance = 0.f;
 	TArray<TObjectPtr<UMaterialInterface>> MaterialSlotsOverlayMaterial;
 
 public:
@@ -179,13 +191,16 @@ protected:
 	uint8 bIsCPUSkinned : 1;
 	uint8 bCanHighlightSelectedSections : 1;
 	uint8 bRenderStatic:1;
+	uint8 bMobileGPUScene:1;
 #if RHI_RAYTRACING
+	uint8 bHasRayTracingRepresentation : 1;
 	uint8 bRayTraceStatic : 1;
 #endif
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	uint8 bDrawDebugSkeleton:1;
 #endif
 	uint8 bAllowDynamicMeshBounds:1;
+	uint8 bUseGpuLodSelection:1;
 #if WITH_EDITOR
 	bool bHasSelectedInstances = false;
 #else
@@ -253,7 +268,7 @@ protected:
 	class FCardRepresentationData* CardRepresentationData = nullptr;
 
 #if RHI_RAYTRACING
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
+	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 #endif
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

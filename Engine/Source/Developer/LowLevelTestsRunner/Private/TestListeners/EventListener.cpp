@@ -37,8 +37,8 @@ private:
 				{
 					CurrentTestLocal = CurrentTest;
 					std::this_thread::sleep_for(std::chrono::minutes(TestRunner->GetTimeoutMinutes()));
-					UE_CLOG(CurrentTestLocal == CurrentTest, LogLowLevelTests, Error,
-						TEXT("Timeout detected: Test case \"%hs\" has been running for more than %d minute(s)"), CurrentTest.c_str(), TestRunner->GetTimeoutMinutes());
+					UE_CLOGF(CurrentTestLocal == CurrentTest, LogLowLevelTests, Error,
+						"Timeout detected: Test case \"%s\" has been running for more than %d minute(s)", CurrentTest.c_str(), TestRunner->GetTimeoutMinutes());
 					
 				}
 				else // test still running after timeout reached, prevent CPU spinning
@@ -114,8 +114,8 @@ public:
 				DurationText << Duration.GetFractionMilli() << TEXTVIEW("ms");
 			}
 
-			UE_CLOG(TestRunner->IsDebugMode(), LogLowLevelTests, Display,
-				TEXT("Test took %s"),
+			UE_CLOGF(TestRunner->IsDebugMode(), LogLowLevelTests, Display,
+				"Test took %ls",
 				*DurationText);
 
 			UE_CLOG(TestRunner->IsDebugMode() && TestCaseStats.totals.testCases.failed > 0,

@@ -80,7 +80,7 @@ namespace UE::Interchange::Private
 	class FAnimationPayloadContext : public FPayloadContextBase
 	{
 	public:
-		virtual ~FAnimationPayloadContext() {}
+		virtual ~FAnimationPayloadContext() = default;
 		virtual FString GetPayloadType() const override { return TEXT("TransformAnimation-PayloadContext"); }
 		virtual bool FetchPayloadToFile(FFbxParser& Parser, const FString& PayloadFilepath) override;
 		virtual bool FetchAnimationBakeTransformPayloadForTime(FFbxParser& Parser, const FbxTime Currenttime, FTransform& Out) override;
@@ -115,7 +115,6 @@ namespace UE::Interchange::Private
 			, FbxNode* Node
 			, FbxProperty& Property
 			, FbxAnimCurveNode* AnimCurveNode
-			, UInterchangeSceneNode* SceneNode
 			, TMap<FString, TSharedPtr<FPayloadContextBase>>& PayloadContexts
 			, EFbxType PropertyType
 			, TOptional<FString>& OutPayloadKey
@@ -123,6 +122,7 @@ namespace UE::Interchange::Private
 
 		static void AddRigidTransformAnimation(FFbxParser& Parser
 			, FbxNode* Node
+			, const int32& AnimationIndex
 			, FbxAnimCurveNode* TranslationCurveNode
 			, FbxAnimCurveNode* RotationCurveNode
 			, FbxAnimCurveNode* ScaleCurveNode

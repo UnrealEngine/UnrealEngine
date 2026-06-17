@@ -4,6 +4,7 @@
 
 #include "IPCGAttributeAccessorTpl.h"
 
+#include "PCGModule.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 
 #include "Containers/UnrealString.h" // IWYU pragma: keep
@@ -15,13 +16,32 @@ class FEnumProperty;
 
 namespace PCGPropertyAccessor
 {
-	TArray<const void*> GetContainerKeys(int32 Index, int32 Range, const IPCGAttributeAccessorKeys& Keys);
-	TArray<void*> GetContainerKeys(int32 Index, int32 Range, IPCGAttributeAccessorKeys& Keys);
+	template <typename KeyType, typename ...ArrayArgs>
+	void GetContainerKeys(int32 Index, int32 Range, IPCGAttributeAccessorKeys& Keys, TArray<KeyType*, ArrayArgs...>& OutContainer)
+	{
+		OutContainer.SetNumUninitialized(Range);
+		TArrayView<KeyType*> ContainerKeysView(OutContainer);
+		if (!Keys.GetKeys(Index, ContainerKeysView))
+		{
+			OutContainer.Reset();
+		}
+	}
+
+	template <typename KeyType, typename ...ArrayArgs>
+	void GetContainerKeys(int32 Index, int32 Range, const IPCGAttributeAccessorKeys& Keys, TArray<const KeyType*, ArrayArgs...>& OutContainer)
+	{
+		OutContainer.SetNumUninitialized(Range);
+		TArrayView<const KeyType*> ContainerKeysView(OutContainer);
+		if (!Keys.GetKeys(Index, ContainerKeysView))
+		{
+			OutContainer.Reset();
+		}
+	}
 
 	template <typename T>
-	void AddressOffset(const TArray<const FProperty*>& InProperties, TArrayView<T> InContainerKeys)
+	void AddressOffset(const TArray<const FProperty*>& InProperties, TArrayView<T> InContainerKeys, bool bIgnoreLastProperty = false)
 	{
-		for (int32 j = 0; j < InProperties.Num(); ++j)
+		for (int32 j = 0; j < (bIgnoreLastProperty ? InProperties.Num() - 1 : InProperties.Num()); ++j)
 		{
 			const FProperty* Property = InProperties[j];
 			check(Property);
@@ -31,14 +51,14 @@ namespace PCGPropertyAccessor
 			{
 				for (int32 i = 0; i < InContainerKeys.Num(); ++i)
 				{
-					InContainerKeys[i] = ObjectProperty->GetObjectPropertyValue_InContainer(InContainerKeys[i]);
+					InContainerKeys[i] = InContainerKeys[i] ? ObjectProperty->GetObjectPropertyValue_InContainer(InContainerKeys[i]) : nullptr;
 				}
 			}
 			else
 			{
 				for (int32 i = 0; i < InContainerKeys.Num(); ++i)
 				{
-					InContainerKeys[i] = Property->ContainerPtrToValuePtr<void>(InContainerKeys[i]);
+					InContainerKeys[i] = InContainerKeys[i] ? Property->ContainerPtrToValuePtr<void>(InContainerKeys[i]) : nullptr;
 				}
 			}
 		}
@@ -47,7 +67,8 @@ namespace PCGPropertyAccessor
 	template <typename T, typename Func>
 	bool IterateGet(const TArray<const FProperty*>& Properties, TArrayView<T>& OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys, Func&& Getter)
 	{
-		TArray<const void*> ContainerKeys = GetContainerKeys(Index, OutValues.Num(), Keys);
+		TArray<const void*, TInlineAllocator<256>> ContainerKeys;
+		GetContainerKeys(Index, OutValues.Num(), Keys, ContainerKeys);
 		if (ContainerKeys.IsEmpty())
 		{
 			return false;
@@ -58,7 +79,7 @@ namespace PCGPropertyAccessor
 
 		for (int32 i = 0; i < OutValues.Num(); ++i)
 		{
-			OutValues[i] = Getter(ContainerKeys[i]);
+			OutValues[i] = ContainerKeys[i] ? Getter(ContainerKeys[i]) : PCG::Private::MetadataTraits<T>::ZeroValue();
 		}
 
 		return true;
@@ -67,7 +88,8 @@ namespace PCGPropertyAccessor
 	template <typename T, typename Func>
 	bool IterateSet(const TArray<const FProperty*>& Properties, TArrayView<const T>& InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, Func&& Setter)
 	{
-		TArray<void*> ContainerKeys = GetContainerKeys(Index, InValues.Num(), Keys);
+		TArray<void*, TInlineAllocator<256>> ContainerKeys;
+		GetContainerKeys(Index, InValues.Num(), Keys, ContainerKeys);
 		if (ContainerKeys.IsEmpty())
 		{
 			return false;
@@ -78,11 +100,17 @@ namespace PCGPropertyAccessor
 
 		for (int32 i = 0; i < InValues.Num(); ++i)
 		{
-			Setter(ContainerKeys[i], InValues[i]);
+			if (ContainerKeys[i])
+			{
+				Setter(ContainerKeys[i], InValues[i]);
+			}
 		}
 
 		return true;
 	}
+
+	void LogErrorForInvalidObjectWrite(const UClass* PropertyClass, const UClass* ObjectClass, const FSoftObjectPath& Value);
+	void LogErrorForInvalidClassWrite(const UClass* MetaClass, const UClass* ObjectMetaClass, const FSoftClassPath& Value);
 }
 
 /**
@@ -165,6 +193,7 @@ private:
 * Templated accessor class for enum properties. Will wrap around an enum property.
 * Will always convert to int64 for PCG
 * Do not instanciate it manually, use PCGAttributeAccessorHelpers::CreatePropertyAccessor.
+* Note that setting the property value will be slower, because we need to make sure that the value is a valid value for the enum.
 * Key supported: Generic object
 */
 class FPCGEnumPropertyAccessor : public IPCGAttributeAccessorT<FPCGEnumPropertyAccessor>, IPCGPropertyChain
@@ -173,19 +202,15 @@ public:
 	using Type = int64;
 	using Super = IPCGAttributeAccessorT<FPCGEnumPropertyAccessor>;
 
-	FPCGEnumPropertyAccessor(const FEnumProperty* InProperty, TArray<const FProperty*>&& ExtraProperties = {})
-		: Super(/*bInReadOnly=*/ false)
-		, IPCGPropertyChain(InProperty, std::move(ExtraProperties))
-		, Property(InProperty)
-	{
-		check(Property);
-	}
+	FPCGEnumPropertyAccessor(const FEnumProperty* InProperty, TArray<const FProperty*>&& ExtraProperties = {});
 
 	bool GetRangeImpl(TArrayView<int64> OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys) const;
 	bool SetRangeImpl(TArrayView<const int64> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags);
 
 private:
 	const FEnumProperty* Property = nullptr;
+	bool bHasMaxValue = false;
+	int64 EnumMaxValue = -1;
 };
 
 /**
@@ -397,9 +422,11 @@ private:
 * Templated accessor class for object/class ptr properties.
 * Do not instantiate it manually, use PCGAttributeAccessorHelpers::CreatePropertyAccessor.
 * Will always convert to FSoftObjectPath/FSoftClassPath for PCG
+* Note that setting the property value will be slower, because we need to make sure that the Soft Object/Class Path is of the right type.
+* It will also force the object to load, as ObjectPtrs are expected to be loaded.
 * Key supported: Generic object
 */
-template <typename PropertyType>
+template <typename PropertyType> requires std::is_base_of_v<FObjectProperty, PropertyType>
 class FPCGPropertyObjectPtrAccessor : public IPCGAttributeAccessorT<FPCGPropertyObjectPtrAccessor<PropertyType>>, IPCGPropertyChain
 {
 public:
@@ -411,8 +438,6 @@ public:
 		, IPCGPropertyChain(InProperty, std::move(ExtraProperties))
 		, Property(InProperty)
 	{
-		// Making sure it is the right properties.
-		static_assert(std::is_same_v<PropertyType, FClassProperty> || std::is_same_v<PropertyType, FObjectProperty>);
 		check(Property);
 	}
 
@@ -426,10 +451,33 @@ public:
 
 	bool SetRangeImpl(TArrayView<const Type> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags)
 	{
-		return PCGPropertyAccessor::IterateSet(GetPropertyChain(), InValues, Index, Keys, [this](void* PropertyAddressData, const Type& Value) -> void
+		bool bWriteOK = true;
+
+		const bool bIterateOK = PCGPropertyAccessor::IterateSet(GetPropertyChain(), InValues, Index, Keys, [this, &bWriteOK](void* PropertyAddressData, const Type& Value) -> void
 		{
-			Property->SetPropertyValue(PropertyAddressData, Value.TryLoad());
+			UObject* Object = Value.TryLoad();
+			if (Object && Property->PropertyClass && !Object->IsA(Property->PropertyClass))
+			{
+				PCGPropertyAccessor::LogErrorForInvalidObjectWrite(Property->PropertyClass, Object->GetClass(), Value);
+				bWriteOK = false;
+				return;
+			}
+
+			if constexpr (std::is_base_of_v<FClassProperty, PropertyType>)
+			{
+				const UClass* Class = Cast<const UClass>(Object);
+				if (Class && Property->MetaClass && !Class->IsChildOf(Property->MetaClass))
+				{
+					PCGPropertyAccessor::LogErrorForInvalidObjectWrite(Property->MetaClass, Class, Value);
+					bWriteOK = false;
+					return;
+				}
+			}
+
+			Property->SetPropertyValue(PropertyAddressData, Object);
 		});
+
+		return bIterateOK && bWriteOK;
 	}
 
 private:
@@ -551,4 +599,39 @@ public:
 
 private:
 	const FStructProperty* Property = nullptr;
+};
+
+/**
+* Generic accessor class for properties.
+* Do not instantiate it manually, use PCGAttributeAccessorHelpers::CreatePropertyAccessor.
+* Key supported: Generic object
+*/
+class FPCGPropertyGenericAccessor : public IPCGAttributeAccessor, IPCGPropertyChain
+{
+public:
+	using Super = IPCGAttributeAccessor;
+
+	PCG_API FPCGPropertyGenericAccessor(const FProperty* InProperty, TArray<const FProperty*>&& ExtraProperties = {});
+	
+	PCG_API virtual bool SupportsGet(const PCG::Private::FOutValues& OutValues) const override;
+	PCG_API virtual bool SupportsSet(const PCG::Private::FInValues& InValues) const override;
+	PCG_API virtual bool GetRangeVirtual(PCG::Private::FOutValues OutValues, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys) const override;
+	PCG_API virtual bool SetRangeVirtual(PCG::Private::FInValues InValues, int32 Count, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) override;
+
+private:
+	/** Functions that validate and copy objects. */
+	bool SetRange_Objects_Values(const PCG::Private::FInValuesByValue& InValues, TArrayView<void*> ContainerKeys) const;
+	bool SetRange_Objects_Ptr(const PCG::Private::FInValuesByPtr& InValues, TArrayView<void*> ContainerKeys) const;
+	bool SetRange_Objects_Arrays(FScriptArrayHelper& Helper, const PCG::Private::FInValuesAsArray& InValues, int32 Index) const;
+	bool SetRange_Objects_Sets(FScriptSetHelper& Helper, const PCG::Private::FInValuesAsSet& InValues, int32 Index) const;
+	bool SetRange_Objects_Maps(FScriptMapHelper& Helper, const PCG::Private::FInValuesAsMap& InValues, int32 Index) const;
+
+	bool ValidateValue(const TObjectPtr<UObject>& InValue, const bool bUseKeyProperty) const;
+
+	const FProperty* Property = nullptr;
+	const FObjectProperty* ObjectProperty = nullptr;
+	const FClassProperty* ClassProperty = nullptr;
+	const FObjectProperty* KeyObjectProperty = nullptr;
+	const FClassProperty* KeyClassProperty = nullptr;
+	bool bNeedSlowPath = false;
 };

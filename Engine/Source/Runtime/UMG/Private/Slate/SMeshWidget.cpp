@@ -173,7 +173,7 @@ int32 SMeshWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 			{
 				if( !GUsingNullRHI )
 				{
-					UE_LOG(LogUMG, Warning, TEXT("SMeshWidget did not render a run because of one of these Brush: %s, InstanceBuffer: %s, NumVertexes: %d, NumIndexes: %d"),
+					UE_LOGF(LogUMG, Warning, "SMeshWidget did not render a run because of one of these Brush: %ls, InstanceBuffer: %ls, NumVertexes: %d, NumIndexes: %d",
 						RunRenderData.RenderingResourceHandle.IsValid() ? TEXT("valid") : TEXT("nullptr"),
 						RunRenderData.PerInstanceBuffer.IsValid() ? TEXT("valid") : TEXT("nullptr"),
 						RunRenderData.VertexData.Num(),
@@ -209,7 +209,7 @@ int32 SMeshWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 			{
 				if( !GUsingNullRHI )
 				{
-					UE_LOG(LogUMG, Warning, TEXT("SMeshWidget did not render a run because of one of these Brush: %s, NumVertexes: %d, NumIndexes: %d"),
+					UE_LOGF(LogUMG, Warning, "SMeshWidget did not render a run because of one of these Brush: %ls, NumVertexes: %d, NumIndexes: %d",
 						RunRenderData.RenderingResourceHandle.IsValid() ? TEXT("valid") : TEXT("nullptr"),
 						RunRenderData.VertexData.Num(),
 						RunRenderData.IndexData.Num());

@@ -31,7 +31,7 @@ public:
 		ObjectSetIndex = 0;
 	}
 
-	virtual ~FStatsPage() {}
+	virtual ~FStatsPage() = default;
 
 	/** Begin IStatsPage interface */
 	virtual void Show( bool bInShow = true ) override

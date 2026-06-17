@@ -3,6 +3,7 @@
 
 #include "ShaderFormatOpenGL.h"
 
+#include "DXCWrapper.h"
 #include "ShaderCompilerCommon.h"
 #include "ShaderPreprocessor.h"
 #include "ShaderPreprocessTypes.h"
@@ -22,7 +23,6 @@ extern void CompileOpenGLShader(
 	const FShaderCompilerInput& Input,
 	const FShaderPreprocessOutput& InPreprocessOutput,
 	FShaderCompilerOutput& Output,
-	const FString& WorkingDirectory,
 	GLSLVersion Version);
 
 /** Version for shader format, this becomes part of the DDC key. */
@@ -35,7 +35,14 @@ class FShaderFormatGLSL : public UE::ShaderCompilerCommon::FBaseShaderFormat
 		check(Format == NAME_GLSL_150_ES3_1 || Format == NAME_GLSL_ES3_1_ANDROID);
 	}
 
+	const uint32 ShaderConductorVersionHash;
+
 public:
+	FShaderFormatGLSL(uint32 InShaderConductorVersionHash)
+		: ShaderConductorVersionHash(InShaderConductorVersionHash)
+	{
+	}
+
 	virtual uint32 GetVersion(FName Format) const override
 	{
 		CheckFormat(Format);
@@ -45,10 +52,8 @@ public:
 			GLSLVersion = UE_SHADER_GLSL_VER;
 		}
 
-		const uint32 BaseHash = GetTypeHash(GLSLVersion);
-
-		uint32 Version = GetTypeHash(HLSLCC_VersionMinor);
-		Version = HashCombine(Version, BaseHash);
+		uint32 Version = GetTypeHash(GLSLVersion);
+		Version = HashCombine(Version, GetTypeHash(ShaderConductorVersionHash));
 
 		return Version;
 	}
@@ -107,10 +112,10 @@ public:
 		}
 	}
 
-	virtual void CompilePreprocessedShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, FShaderCompilerOutput& Output, const FString& WorkingDirectory) const override
+	virtual void CompilePreprocessedShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, FShaderCompilerOutput& Output) const override
 	{
 		CheckFormat(Input.ShaderFormat);
-		CompileOpenGLShader(Input, PreprocessOutput, Output, WorkingDirectory, TranslateFormatNameToEnum(Input.ShaderFormat));		
+		CompileOpenGLShader(Input, PreprocessOutput, Output, TranslateFormatNameToEnum(Input.ShaderFormat));
 	}
 
 	virtual const TCHAR* GetPlatformIncludeDirectory() const override
@@ -125,7 +130,7 @@ public:
 
 static IShaderFormat* Singleton = nullptr;
 
-class FShaderFormatOpenGLModule : public IShaderFormatModule
+class FShaderFormatOpenGLModule : public IShaderFormatModule, public FShaderConductorModuleWrapper
 {
 public:
 	virtual ~FShaderFormatOpenGLModule() override
@@ -137,7 +142,7 @@ public:
 	{
 		if (!Singleton)
 		{
-			Singleton = new FShaderFormatGLSL();
+			Singleton = new FShaderFormatGLSL(FShaderConductorModuleWrapper::GetModuleVersionHash());
 		}
 		return Singleton;
 	}

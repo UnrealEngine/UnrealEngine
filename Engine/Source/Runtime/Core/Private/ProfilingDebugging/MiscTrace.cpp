@@ -6,10 +6,10 @@
 #include "HAL/PlatformTLS.h"
 #include "HAL/PlatformTime.h"
 
-UE_TRACE_MINIMAL_CHANNEL(FrameChannel)
-UE_TRACE_CHANNEL_DEFINE(BookmarkChannel)
-UE_TRACE_CHANNEL(RegionChannel)
-UE_TRACE_CHANNEL(ScreenshotChannel)
+UE_TRACE_MINIMAL_CHANNEL(FrameChannel, "Traces the frame durations for different frame types. They can be viewed in the Timing Insights profiler.")
+UE_TRACE_CHANNEL_DEFINE(BookmarkChannel, "Low frequency markers signifying important transitions, providing a quick overview for users. Such as level loading or engine boot phases.")
+UE_TRACE_CHANNEL(RegionChannel, "Allows tracing of regions. Regions are thread-agnostic timespans in the trace. They can be visualized in the Timing Insights profiler.")
+UE_TRACE_CHANNEL(ScreenshotChannel, "Allows screenshots to be included in the trace. Screenshots can be visualized in the Timing Insights profiler.")
 
 UE_TRACE_EVENT_BEGIN(Misc, BookmarkSpec, NoSync|Important)
 	UE_TRACE_EVENT_FIELD(const void*, BookmarkPoint)

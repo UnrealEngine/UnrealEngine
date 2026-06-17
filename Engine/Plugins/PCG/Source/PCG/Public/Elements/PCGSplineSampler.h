@@ -4,6 +4,7 @@
 
 #include "PCGSettings.h"
 
+#include "Polygon2.h"
 #include "Curves/CurveFloat.h"
 
 #include "PCGSplineSampler.generated.h"
@@ -27,6 +28,7 @@ namespace PCGSplineSamplerConstants
 	const FName AlphaAttributeName = TEXT("Alpha");
 	const FName DistanceAttributeName = TEXT("Distance");
 	const FName InputKeyAttributeName = TEXT("InputKey");
+	const FName InterpTypeAttributeName = TEXT("InterpType");
 }
 
 UENUM()
@@ -221,7 +223,7 @@ struct FPCGSplineSamplerParams
 
 	/** Each PCG point represents a discretized, volumetric region of world space. The points' Steepness value [0.0 to
 	 * 1.0] establishes how "hard" or "soft" that volume will be represented. From 0, it will ramp up linearly
-	 * increasing its influence over the density from the point's center to up to two times the bounds. At 1, it will
+	 * increasing its influence over the density from the point's center up to two times the bounds. At 1, it will
 	 * represent a binary box function with the size of the point's bounds.
 	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Points", meta=(ClampMin="0", ClampMax="1", PCG_Overridable))
@@ -250,8 +252,10 @@ namespace PCGSplineSamplerHelpers
 
 	const UPCGPolyLineData* GetPolyLineData(const UPCGSpatialData* InSpatialData);
 
-	/** Tests if a point lies inside the given polygon by casting a ray to MaxDistance and counting the intersections. */
-	bool PointInsidePolygon2D(const TArray<FVector2D>& PolygonPoints, const FVector2D& Point, FVector::FReal MaxDistance);
+	/**
+	 * Tests if a point lies inside the given polygon. Polygon MUST be CounterClockwise otherwise the result will be incorrect.
+	 */
+	bool PointInsidePolygon2D(const UE::Geometry::FPolygon2d& PolygonPoints, const FVector2D& Point);
 
 	/** Projects a point in space onto the approximated surface defined by a closed spline. Returns the height of the point after projection. */
 	FVector::FReal ProjectOntoSplineInteriorSurface(const TArray<FVector>& SplinePoints, const FVector& PointToProject);

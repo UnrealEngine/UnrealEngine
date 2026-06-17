@@ -24,8 +24,13 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Revision;
 	}
 
-	void FRowViewNode::Update() 
+	void FRowViewNode::Update(FTimespan AllottedTime)
 	{
+	}
+
+	void FRowViewNode::VisitParents(ParentListCallback Callback)
+	{
+		// No parents to visit.
 	}
 
 	FRowHandleArrayView FRowViewNode::GetRows() const

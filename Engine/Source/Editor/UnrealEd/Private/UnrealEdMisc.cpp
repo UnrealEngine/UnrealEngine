@@ -98,6 +98,7 @@
 #include "DeveloperToolSettingsDelegates.h"
 #include "Cooker/CookConfigAccessTracker.h"
 #include "Cooker/PackageBuildDependencyTracker.h"
+#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "EditorAxisDisplayInfo.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 #include "Factories/FbxAnimSequenceImportData.h"
@@ -105,7 +106,14 @@
 #include "Factories/FbxSkeletalMeshImportData.h"
 #include "Factories/FbxStaticMeshImportData.h"
 #include "OutputLogModule.h"
+#include "AI/NavigationSystemBase.h"
+#include "Editor/EditorPerProjectUserSettings.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "RenderTimer.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
 
 #define USE_UNIT_TESTS 0
 
@@ -227,7 +235,9 @@ FUnrealEdMisc::FUnrealEdMisc() :
 {
 	//This is an early entry-point into the UnrealEd module to perform some editor-specific configuration
 #if UE_WITH_PACKAGE_ACCESS_TRACKING || UE_WITH_CONFIG_TRACKING
-	const bool bBuildDependencyTrackingNeeded = GIsEditor && (IsRunningCookCommandlet() || !GetDefault<UEditorExperimentalSettings>()->bDisableCookInEditor);
+	const bool bBuildDependencyTrackingNeeded = GIsEditor &&
+		(IsRunningCookCommandlet() || !GetDefault<UEditorExperimentalSettings>()->bDisableCookInEditor)
+		&& UE::Cook::IsDependencyTrackingEnabled();
 	if (!bBuildDependencyTrackingNeeded)
 	{
 #if UE_WITH_PACKAGE_ACCESS_TRACKING
@@ -318,6 +328,7 @@ void FUnrealEdMisc::OnInit()
 	FEditorDelegates::ChangeEditorMode.AddRaw(this, &FUnrealEdMisc::OnEditorChangeMode);
 	FCoreDelegates::PreModal.AddRaw(this, &FUnrealEdMisc::OnEditorPreModal);
 	FCoreDelegates::PostModal.AddRaw(this, &FUnrealEdMisc::OnEditorPostModal);
+	FCoreDelegates::OnEnsureFailed.AddRaw(this, &FUnrealEdMisc::OnEnsureFailed);
 
 	// Register the play world commands
 	FPlayWorldCommands::Register();
@@ -367,7 +378,7 @@ void FUnrealEdMisc::OnInit()
 	}
 
 	const double InitialEditorStartupTime = (FPlatformTime::Seconds() - GStartTime);
-	UE_LOG(LogUnrealEdMisc, Log, TEXT("Loading editor; pre map load, took %.3f"), InitialEditorStartupTime);
+	UE_LOGF(LogUnrealEdMisc, Log, "Loading editor; pre map load, took %.3f", InitialEditorStartupTime);
 
 	FEditorDelegates::OnEditorBoot.Broadcast(InitialEditorStartupTime);
 	
@@ -559,6 +570,12 @@ void FUnrealEdMisc::OnInit()
 		MessageLogModule.RegisterLogListing("PIE", LOCTEXT("PlayInEditor", "Play In Editor"), InitOptions);
 	}
 
+	{
+		FMessageLogInitializationOptions InitOptions;
+		InitOptions.bShowFilters = true;
+		MessageLogModule.RegisterLogListing("EnsureFailed", LOCTEXT("EnsureFailed", "Ensure Failed"), InitOptions);
+	}
+
 	// install message log delegates
 	FMessageLog::OnMessageSelectionChanged().BindRaw(this, &FUnrealEdMisc::OnMessageSelectionChanged);
 	FMessageLog::OnMultiSelectActorBegin().BindRaw(this, &FUnrealEdMisc::OnMultiSelectActorFromMessageTokenBegin);
@@ -595,7 +612,7 @@ void FUnrealEdMisc::OnInit()
 	UWorldComposition::EnableWorldCompositionEvent.BindRaw(this, &FUnrealEdMisc::EnableWorldComposition);
 
 	const double TotalEditorStartupTime = (FPlatformTime::Seconds() - GStartTime);
-	UE_LOG(LogUnrealEdMisc, Log, TEXT("Total Editor Startup Time, took %.3f"), TotalEditorStartupTime);
+	UE_LOGF(LogUnrealEdMisc, Log, "Total Editor Startup Time, took %.3f", TotalEditorStartupTime);
 
 	TRACE_BOOKMARK(TEXT("Editor Startup"));
 
@@ -822,7 +839,7 @@ void FUnrealEdMisc::EditorAnalyticsHeartbeat()
 	{
 		// This can happen too often with editor hitches and long-running tasks, which cause the timer manager to flush many events at once.
 		// UE-62403 is tracking a deeeper fix.
-		//UE_LOG(LogUnrealEdMisc, Warning, TEXT("Heartbeat event firing too frequently (%.3f sec). This should never happen. Something is wrong with the timer delegate!"), (float)(Now - LastHeartbeatTime) );
+		//UE_LOGF(LogUnrealEdMisc, Warning, "Heartbeat event firing too frequently (%.3f sec). This should never happen. Something is wrong with the timer delegate!", (float)(Now - LastHeartbeatTime) );
 		return;
 	}
 
@@ -979,10 +996,11 @@ bool FUnrealEdMisc::EnableWorldComposition(UWorld* InWorld, bool bEnable)
 			return false;
 		}
 			
-		auto WorldCompostion = NewObject<UWorldComposition>(InWorld);
+		auto WorldComposition = NewObject<UWorldComposition>(InWorld);
 		// All map files found in the same and folder and all sub-folders will be added ass sub-levels to this map
 		// Make sure user understands this
-		int32 NumFoundSublevels = WorldCompostion->GetTilesList().Num();
+		WorldComposition->Rescan();
+		int32 NumFoundSublevels = WorldComposition->GetTilesList().Num();
 		if (NumFoundSublevels)
 		{
 			FFormatNamedArguments Arguments;
@@ -993,13 +1011,12 @@ bool FUnrealEdMisc::EnableWorldComposition(UWorld* InWorld, bool bEnable)
 			auto AppResult = FMessageDialog::Open(EAppMsgType::OkCancel, Message);
 			if (AppResult != EAppReturnType::Ok)
 			{
-				WorldCompostion->MarkAsGarbage();
+				WorldComposition->MarkAsGarbage();
 				return false;
 			}
 		}
-			
-		// 
-		InWorld->WorldComposition = WorldCompostion;
+
+		InWorld->WorldComposition = WorldComposition;
 		UWorldComposition::WorldCompositionChangedEvent.Broadcast(InWorld);
 	}
 	
@@ -1126,6 +1143,7 @@ void FUnrealEdMisc::OnExit()
 	FEditorDelegates::ChangeEditorMode.RemoveAll(this);
 	FCoreDelegates::PreModal.RemoveAll(this);
 	FCoreDelegates::PostModal.RemoveAll(this);
+	FCoreDelegates::OnEnsureFailed.RemoveAll(this);
 
 	FComponentAssetBrokerage::PRIVATE_ShutdownBrokerage();
 
@@ -1173,7 +1191,7 @@ void FUnrealEdMisc::OnExit()
 			// We were not able to spawn the new project exe.
 			// Its likely that the exe doesn't exist.
 			// Skip shutting down the editor if this happens
-			UE_LOG(LogUnrealEdMisc, Warning, TEXT("Could not restart the editor"));
+			UE_LOGF(LogUnrealEdMisc, Warning, "Could not restart the editor");
 
 			// Clear the pending project to ensure the editor can still be shut down normally
 			ClearPendingProjectName();
@@ -1282,6 +1300,13 @@ void FUnrealEdMisc::CB_MapChange( uint32 InFlags )
 			{
 				// Call CleanupWorld/InitWorld to detach components and some other stuff
 				World->ReInitWorld();
+
+				// ReInitWorld (just above) cleanup and initialize the world but InitWorld does not fully initialize the navigation system for the world.
+				// Do it here for map rebuilds ('Build All Levels').
+				if (InFlags & MapChangeEventFlags::MapRebuild)
+				{
+					FNavigationSystem::AddNavigationSystemToWorld(*World, FNavigationSystemRunMode::EditorMode);
+				}
 			}
 		}
 
@@ -1362,6 +1387,43 @@ void FUnrealEdMisc::OnEditorPostModal()
 	{
 		FSlateApplication::Get().ExternalModalStop();
 	}
+}
+
+void FUnrealEdMisc::OnEnsureFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, const TCHAR* Msg, const TCHAR* CombinedErrorMsg)
+{
+	if (CombinedErrorMsg == nullptr)
+	{
+		return;
+	}
+
+	const UEditorPerProjectUserSettings* const EditorSettings = GetDefault<UEditorPerProjectUserSettings>();
+	if (EditorSettings == nullptr || !EditorSettings->bShowEnsuresInMessageLog)
+	{
+		return;
+	}
+
+	FString NotifyMsg;
+	if (Msg != nullptr && FCString::Strlen(Msg) > 0)
+	{
+		NotifyMsg = Msg;
+	}
+	else
+	{
+		NotifyMsg = Expr;
+	}
+
+	// Always delay, in case we're not in the gamethread or we're in a callstack that doesn't allow slate windows to be created
+	FSimpleDelegateGraphTask::CreateAndDispatchWhenReady(FSimpleDelegateGraphTask::FDelegate::CreateLambda([ErrorMsg = FString(CombinedErrorMsg), NotifyMsg = MoveTemp(NotifyMsg)]()
+		{
+			if (IsEngineExitRequested())
+			{
+				return;
+			}
+
+			FMessageLog EnsureFailedLogger = FMessageLog("EnsureFailed");
+			EnsureFailedLogger.Error(FTextStringHelper::CreateFromBuffer(*ErrorMsg));
+			EnsureFailedLogger.Notify(FText::Format(NSLOCTEXT("Core", "EnsureFailed", "Ensure condition failed: {0}"), FTextStringHelper::CreateFromBuffer(*NotifyMsg)));
+		}), TStatId(), nullptr, ENamedThreads::GameThread);
 }
 
 void FUnrealEdMisc::OnActiveTabChanged(TSharedPtr<SDockTab> PreviouslyActive, TSharedPtr<SDockTab> NewlyActivated)
@@ -2291,7 +2353,7 @@ void FUnrealEdMisc::MountTemplateSharedPaths()
 				// Get the name of the level we are falling back to so we can tell the user
 				FString FallbackDetailString;
 				UEnum::GetValueAsString(TEXT("/Script/AddContentDialog.EFeaturePackDetailLevel"), EachEditDetail, FallbackDetailString);
-				UE_LOG(LogUnrealEdMisc, Verbose, TEXT("Only 1 detail level defined for %s in %s. Cannot edit detail level %s. Will fallback to  "), *EachPack.MountName, *TemplateFilename, *DetailString,*FallbackDetailString);
+				UE_LOGF(LogUnrealEdMisc, Verbose, "Only 1 detail level defined for %ls in %ls. Cannot edit detail level %ls. Will fallback to %ls", *EachPack.MountName, *TemplateFilename, *DetailString,*FallbackDetailString);
 				// Then correct the string too !
 				DetailString = FallbackDetailString;
 
@@ -2299,7 +2361,7 @@ void FUnrealEdMisc::MountTemplateSharedPaths()
 			else if (EachPack.DetailLevels.Num() == 0)
 			{
 				// If no levels are supplied we cant really use this pack !
-				UE_LOG(LogUnrealEdMisc, Warning, TEXT("No detail levels defined for %s in %s."), *EachPack.MountName, *TemplateFilename );
+				UE_LOGF(LogUnrealEdMisc, Warning, "No detail levels defined for %ls in %ls.", *EachPack.MountName, *TemplateFilename );
 				continue;
 			}
 			for (int32 iDetail = 0; iDetail < EachPack.DetailLevels.Num(); iDetail++)
@@ -2320,7 +2382,7 @@ void FUnrealEdMisc::MountTemplateSharedPaths()
 						}
 						else
 						{
-							UE_LOG(LogUnrealEdMisc, Warning, TEXT("Cannot find path %s to mount for %s resource in %s."), *FullPath, *EachPack.MountName, *TemplateFilename);
+							UE_LOGF(LogUnrealEdMisc, Warning, "Cannot find path %ls to mount for %ls resource in %ls.", *FullPath, *EachPack.MountName, *TemplateFilename);
 						}
 					}
 				}

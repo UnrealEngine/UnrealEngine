@@ -10,6 +10,7 @@
 #include "Misc/AssertionMacros.h"
 #include "RigVMMemoryCommon.h"
 #include "RigVMDefines.h"
+#include "RigVMPropertyBag.h"
 #if UE_RIGVM_DEBUG_EXECUTION
 #include "RigVMModule.h"
 #endif
@@ -74,16 +75,6 @@ struct FRigVMBranchInfo
 		return InstructionIndex != INDEX_NONE;
 	}
 
-	bool IsOutputBranch() const
-	{
-		return ArgumentIndex == INDEX_NONE;
-	}
-
-	bool IsLazyEvaluationBranch() const
-	{
-		return !IsOutputBranch();
-	}
-	
 	RIGVM_API void Serialize(FArchive& Ar);
 	friend FArchive& operator<<(FArchive& Ar, FRigVMBranchInfo& P)
 	{
@@ -93,8 +84,7 @@ struct FRigVMBranchInfo
 
 	friend uint32 GetTypeHash(const FRigVMBranchInfo& InBranchInfo)
 	{
-		uint32 Hash = GetTypeHash(GetTypeHash(InBranchInfo.Index));
-		Hash = HashCombine(Hash, GetTypeHash(InBranchInfo.Label.ToString()));
+		uint32 Hash = GetTypeHash(InBranchInfo.Label.ToString());
 		Hash = HashCombine(Hash, GetTypeHash(InBranchInfo.InstructionIndex));
 		Hash = HashCombine(Hash, GetTypeHash(InBranchInfo.ArgumentIndex));
 		Hash = HashCombine(Hash, GetTypeHash(InBranchInfo.FirstInstruction));
@@ -104,7 +94,7 @@ struct FRigVMBranchInfo
 
 	static FString GetFixedArrayLabel(const FString& InArrayName, const FString& InElementName)
 	{
-		return RigVMStringUtils::JoinStrings(InArrayName, InElementName, TEXT("_"));
+		return RigVMStringUtils::JoinStrings(InArrayName, InElementName.Replace(TEXT("_"), TEXT("")), TEXT("_"));
 	}
 
 	static FName GetFixedArrayLabel(const FName& InArrayName, const FName& InElementName)
@@ -144,6 +134,14 @@ public:
 		, BranchInfo()
 		, FunctionPtr(nullptr)
 	{}
+
+	FRigVMLazyBranch(int32 InBranchIndex, const TFunction<ERigVMExecuteResult()>& InFunctionPtr)
+		: VM(nullptr)
+		, BranchInfo()
+		, FunctionPtr(InFunctionPtr)
+	{
+		BranchInfo.Index = InBranchIndex;
+	}
 
 	RIGVM_API ERigVMExecuteResult Execute(FRigVMExtendedExecuteContext& Context);
 	RIGVM_API ERigVMExecuteResult ExecuteIfRequired(FRigVMExtendedExecuteContext& Context, uint32 InSliceHash);
@@ -198,6 +196,10 @@ public:
 		, ConstValue(InConstValue)
 	{}
 
+	virtual ~TRigVMLazyValue()
+	{
+	}
+
 	const ComputedType& Get(const FRigVMExecuteContext& ExecuteContext) const
 	{
 		if(MemoryHandle)
@@ -218,6 +220,31 @@ protected:
 	ComputedType ConstValue;
 
 	friend struct FRigVMMemoryHandle;
+};
+
+//////////////////////////////////////////////////////////////////////////////
+/// Memory handle
+//////////////////////////////////////////////////////////////////////////////
+
+/**
+ * The FRigVMForwardedMemoryHandle is used to forward memory from a call site
+ * to a callable. The compiler compiled callables arguments to this structure.
+ * FRigVMMemoryHandles pointing to this structure will use the pointer to
+ * perform indirection on the memory.
+ */
+USTRUCT()
+struct FRigVMForwardedMemoryHandle
+{
+	GENERATED_USTRUCT_BODY()
+
+	const FProperty* Property = nullptr;
+	uint8* Memory = nullptr;
+
+	void Reset()
+	{
+		Property = nullptr;
+		Memory = nullptr;
+	}
 };
 
 //////////////////////////////////////////////////////////////////////////////
@@ -246,6 +273,7 @@ public:
 		, Property(nullptr) 
 		, PropertyPath(nullptr)
 		, LazyBranch(nullptr)
+		, bIsForwarded(false)
 	{}
 
 	// Constructor from complete data
@@ -254,7 +282,12 @@ public:
 		, Property(InProperty)
 		, PropertyPath(InPropertyPath)
 		, LazyBranch(InLazyBranch)
+		, bIsForwarded(false)
 	{
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+		{
+			bIsForwarded = StructProperty->Struct == FRigVMForwardedMemoryHandle::StaticStruct();
+		}
 	}
 
 	/**
@@ -340,6 +373,12 @@ public:
 	// Returns the head property of this handle
 	const FProperty* GetProperty() const
 	{
+		if (bIsForwarded)
+		{
+			const FRigVMForwardedMemoryHandle* ForwardedHandle = (const FRigVMForwardedMemoryHandle*)Ptr;
+			checkf(ForwardedHandle->Property, TEXT("If this is null the handle is being interacted with outside of a Invoke Callable instruction."));
+			return ForwardedHandle->Property;
+		}
 		return Property;
 	}
 
@@ -365,13 +404,13 @@ public:
 		if(bIsHiddenArgument)
 		{
 			check(PropertyPath == nullptr);
-			return GetArrayElementPropertyChecked(Property);
+			return GetArrayElementPropertyChecked(GetProperty());
 		}
 		else if(PropertyPath)
 		{
 			return PropertyPath->GetTailProperty();
 		}
-		return Property;
+		return GetProperty();
 	}
 
 	// Returns true if this memory handle maps to a given type of property
@@ -820,6 +859,14 @@ private:
 
 	uint8* GetData_Internal(bool bFollowPropertyPath, int32 InSliceIndex) const
 	{
+		uint8* Memory = Ptr;
+		if (bIsForwarded)
+		{
+			FRigVMForwardedMemoryHandle* ForwardedHandle = (FRigVMForwardedMemoryHandle*)Memory;
+			checkf(ForwardedHandle->Memory, TEXT("If this is null the handle is being interacted with outside of a Invoke Callable instruction."));
+			Memory = ForwardedHandle->Memory;
+		}
+		
 		if(InSliceIndex != INDEX_NONE)
 		{
 			// Sliced memory cannot be accessed using a property path.
@@ -827,8 +874,8 @@ private:
 			check(PropertyPath == nullptr);
 			check(!bFollowPropertyPath);
 
-			const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Property);
-			FScriptArrayHelper ArrayHelper(ArrayProperty, Ptr);
+			const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(GetProperty());
+			FScriptArrayHelper ArrayHelper(ArrayProperty, Memory);
 
 			if (InSliceIndex >= ArrayHelper.Num() - 1)
 			{
@@ -855,7 +902,7 @@ private:
 									PPF_None,
 									nullptr);
 
-								UE_LOG(LogRigVM, Display, TEXT("Adding slice %d for Property '%s', defaulting to '%s'."),
+								UE_LOGF(LogRigVM, Display, "Adding slice %d for Property '%ls', defaulting to '%ls'.",
 									InSliceIndex,
 									*ArrayProperty->GetName(),
 									*DefaultValue
@@ -881,7 +928,7 @@ private:
 			// 	PPF_None,
 			// 	nullptr);
 			//
-			// UE_LOG(LogRigVM, Display, TEXT("Getting slice %d for Property '%s', currently '%s'."),
+			// UE_LOGF(LogRigVM, Display, "Getting slice %d for Property '%ls', currently '%ls'.",
 			// 	InSliceIndex,
 			// 	*ArrayProperty->GetName(),
 			// 	*DefaultValue
@@ -895,9 +942,9 @@ private:
 		// and return its memory instead.
 		if(bFollowPropertyPath && PropertyPath != nullptr)
 		{
-			return PropertyPath->GetData<uint8>(Ptr, Property);
+			return PropertyPath->GetData<uint8>(Memory, GetProperty());
 		}
-		return Ptr;
+		return Memory;
 	}
 
 	TRigVMLazyValueBase GetDataLazily_Internal(bool bFollowPropertyPath, uint32 InSliceHash) const
@@ -995,78 +1042,13 @@ private:
 	// The [optional] lazy branch used by this handle
 	FRigVMLazyBranch* LazyBranch;
 
+	// If this is true the handle points to a FRigVMForwardedMemoryHandle
+	bool bIsForwarded;
+
 	friend class URigVM;
 	friend struct TRigVMLazyValueBase;
 	friend class URigVMMemoryStorage;
 	friend struct FRigVMMemoryStorageStruct;
-};
-
-//////////////////////////////////////////////////////////////////////////////
-/// Property Management
-//////////////////////////////////////////////////////////////////////////////
-
-/**
- * The property description is used to provide all required information
- * to create a property for the memory storage class.
- */
-struct FRigVMPropertyDescription
-{
-public:
-	
-	// The name of the property to create
-	FName Name;
-
-	// The property to base a new property off of
-	const FProperty* Property;
-
-	// The complete CPP type to base a new property off of (for ex: 'TArray<TArray<FVector>>')
-	FString CPPType;
-
-	// The tail CPP Type object, for example the UScriptStruct for a struct 
-	UObject* CPPTypeObject;
-
-	// A list of containers to use for this property, for example [Array, Array]
-	TArray<EPinContainerType> Containers;
-
-	// The default value to use for this property (for example: '(((X=1.000000, Y=2.000000, Z=3.000000)))')
-	FString DefaultValue;
-
-	// Default constructor
-	FRigVMPropertyDescription()
-		: Name(NAME_None)
-		, Property(nullptr)
-		, CPPType()
-		, CPPTypeObject(nullptr)
-		, Containers()
-		, DefaultValue()
-	{}
-
-	// Constructor from an existing property
-	RIGVM_API FRigVMPropertyDescription(const FProperty* InProperty, const FString& InDefaultValue, const FName& InName = NAME_None);
-
-	// Constructor from complete data
-	RIGVM_API FRigVMPropertyDescription(const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, const FString& InDefaultValue);
-
-	// Returns a sanitized, valid name to use for a new property 
-	static RIGVM_API FName SanitizeName(const FName& InName);
-
-	// Sanitizes a name using a string ref, creating a valid name to use for a new property 
-	static RIGVM_API void SanitizeName(FString& InString);
-
-	// Sanitize the name of this description in line
-	RIGVM_API void SanitizeName();
-
-	// Returns true if this property description is valid
-	bool IsValid() const { return !Name.IsNone(); }
-
-	// Returns the CPP type of the tail property, for ex: '[2].Translation' it is 'FVector'
-	RIGVM_API FString GetTailCPPType() const;
-
-private:
-	
-	static const inline TCHAR* ArrayPrefix = TEXT("TArray<");
-	static const inline TCHAR* MapPrefix = TEXT("TMap<");
-	static const inline TCHAR* ContainerSuffix = TEXT(">");
 };
 
 /**

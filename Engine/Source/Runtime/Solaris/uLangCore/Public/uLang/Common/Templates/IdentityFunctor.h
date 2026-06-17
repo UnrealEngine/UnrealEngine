@@ -14,7 +14,7 @@ namespace uLang
 struct FIdentityFunctor
 {
 	template <typename T>
-	ULANG_FORCEINLINE T&& operator()(T&& Val) const
+	T&& operator()(T&& Val) const
 	{
 		return (T&&)Val;
 	}

@@ -54,10 +54,10 @@ public:
 	 *
 	 * @param FileType The type of file inside FileData. Corresponds to the file extension (e.g. 'onnx').
 	 * @param FileData The raw binary file of a neural network model.
-	 * @param AdditionalFileData Additional raw binary data of the neural network model.
+	 * @param AdditionalFileData Additional raw binary data of the neural network model. Can be passed to UNNEModelData::DeserializeRuntimeSettings.
 	 * @param FileId The unique identifier representing FileData.
 	 * @param TargetPlatform The Interface identifying the target platform for which the data needs to be created. A null pointer indicates the currently compiled/running platform.
-	 * @return True if the runtime is able to create model data, false otherwise.
+	 * @return Ok if the runtime is able to create model data, FailFileIdNotSupported if this fileId is not supported and Fail otherwise.
 	 */
 	virtual ECanCreateModelDataStatus CanCreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const = 0;
 
@@ -66,7 +66,7 @@ public:
 	 *
 	 * @param FileType The type of file inside FileData. Corresponds to the file extension (e.g. 'onnx').
 	 * @param FileData The raw binary file of a neural network model.
-	 * @param AdditionalFileData Additional raw binary data of the neural network model.
+	 * @param AdditionalFileData Additional raw binary data of the neural network model. Can be passed to UNNEModelData::DeserializeRuntimeSettings.
 	 * @param FileId The unique identifier representing FileData.
 	 * @param TargetPlatform The Interface identifying the target platform for which the data needs to be created. A null pointer indicates the currently compiled/running platform.
 	 * @return A pointer to data representing the runtime specific representation of the model to be stored by UNNEModelData on success or an invalid pointer otherwise.
@@ -84,4 +84,14 @@ public:
 	 * @return A string that identifies the model data uniquely, e.g. by containing the FileId, model data version and target platform display name.
 	 */
 	virtual FString GetModelDataIdentifier(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const = 0;
+
+	/**
+	 * Create an instance of the default runtime settings. The Serialize(FArchive& Ar) and GetClass() methods are used to store and display these settings.
+	 * 
+	 * @return A new instance of the runtime settings or nullptr if runtime settings are not supported by this runtime.
+	 */
+	virtual UObject* CreateDefaultRuntimeSettings() const
+	{
+		return nullptr;
+	}
 };

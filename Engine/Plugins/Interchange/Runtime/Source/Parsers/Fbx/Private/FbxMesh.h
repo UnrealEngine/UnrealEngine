@@ -29,7 +29,7 @@ namespace UE
 				TMap<const FbxNode*, TMap<FString, FMatrix>> JointToMeshIdToGlobalBindPoseJointMap;
 				TMap<const FbxNode*, FbxAMatrix> JointToBindPoseMap;
 
-				FFbxJointMeshBindPoseGenerator(FbxScene* SDKScene, FFbxParser& Parser);
+				FFbxJointMeshBindPoseGenerator(FbxScene* SDKScene, FFbxParser& Parser, const bool bConsiderClusterBeforePoseForMeshBindPose);
 
 				TMap<FString, FMatrix>& GetMeshIdToGlobalBindPoseReferenceMap(const FbxNode* Joint);
 				TMap<FString, FMatrix>& GetMeshIdToGlobalBindPoseJointMap(const FbxNode* Joint);
@@ -167,7 +167,7 @@ namespace UE
 			class FMeshPayloadContext : public FPayloadContextBase
 			{
 			public:
-				virtual ~FMeshPayloadContext() {}
+				virtual ~FMeshPayloadContext() = default;
 				virtual FString GetPayloadType() const override { return TEXT("Mesh-PayloadContext"); }
 				virtual bool FetchMeshPayloadToFile(FFbxParser& Parser, const FTransform& MeshGlobalTransform, const FString& PayloadFilepath) override;
 #if WITH_ENGINE
@@ -187,7 +187,7 @@ namespace UE
 			class FMorphTargetPayloadContext : public FPayloadContextBase
 			{
 			public:
-				virtual ~FMorphTargetPayloadContext() {}
+				virtual ~FMorphTargetPayloadContext() = default;
 				virtual FString GetPayloadType() const override { return TEXT("MorphTarget-PayloadContext"); }
 				virtual bool FetchMeshPayloadToFile(FFbxParser& Parser, const FTransform& MeshGlobalTransform, const FString& PayloadFilepath) override;
 #if WITH_ENGINE

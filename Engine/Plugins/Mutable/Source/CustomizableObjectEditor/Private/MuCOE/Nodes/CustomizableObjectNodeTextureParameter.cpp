@@ -13,9 +13,11 @@ class UCustomizableObjectNodeRemapPins;
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-bool UCustomizableObjectNodeTextureParameter::IsExperimental() const
+void UCustomizableObjectNodeTextureParameter::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	return true;
+	Super::AllocateDefaultPins(RemapPins);
+
+	PassthroughPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture_Object);
 }
 
 
@@ -34,6 +36,23 @@ void UCustomizableObjectNodeTextureParameter::BackwardsCompatibleFixup(int32 Cus
 		{
 			Pin->PinName = TEXT("Texture");
 			Pin->PinFriendlyName = LOCTEXT("Image_Pin_Category", "Texture");
+		}
+	}
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::NodeTextureParameterPassthroughPin)
+	{
+		if (!PassthroughPin.Get())
+		{
+			PassthroughPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough);
+		}
+	}
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PassthroughParameter)
+	{
+		for (UEdGraphPin* Pin : Pins)
+		{
+			if (Pin->PinType.PinCategory ==  UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
+			{
+				Pin->PinType.PinCategory =  UEdGraphSchema_CustomizableObject::PC_Texture_Object;
+			}
 		}
 	}
 }

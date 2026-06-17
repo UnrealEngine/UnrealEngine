@@ -14,7 +14,7 @@ FStructOnScope::FStructOnScope(const UStruct* InScriptStruct)
 	, SampleStructMemory(nullptr)
 	, OwnsMemory(false)
 {
-	Initialize(); //-V1053
+	Initialize();
 }
 
 FStructOnScope::FStructOnScope(const UStruct* InScriptStruct, uint8* InData)
@@ -36,7 +36,7 @@ FStructOnScope::FStructOnScope(FStructOnScope&& InOther)
 
 FStructOnScope::~FStructOnScope()
 {
-	Destroy(); //-V1053
+	Destroy();
 }
 
 

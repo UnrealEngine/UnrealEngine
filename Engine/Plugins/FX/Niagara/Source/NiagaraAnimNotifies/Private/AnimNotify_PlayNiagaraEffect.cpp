@@ -75,10 +75,6 @@ void UAnimNotify_PlayNiagaraEffect::ValidateAssociatedAssets()
 }
 #endif
 
-void UAnimNotify_PlayNiagaraEffect::Notify(class USkeletalMeshComponent* MeshComp, class UAnimSequenceBase* Animation)
-{
-}
-
 void UAnimNotify_PlayNiagaraEffect::Notify(class USkeletalMeshComponent* MeshComp, class UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	//Store the spawned effect in a protected variable
@@ -135,4 +131,3 @@ UFXSystemComponent* UAnimNotify_PlayNiagaraEffect::GetSpawnedEffect()
 {
 	return SpawnedEffect;
 }
-

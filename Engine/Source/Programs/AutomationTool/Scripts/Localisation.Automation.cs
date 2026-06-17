@@ -12,6 +12,7 @@ using EpicGames.Core;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
+using System.IO.Enumeration;
 
 
 
@@ -356,8 +357,9 @@ class Localize : BuildCommand
 		// Clean-up the changelist so it only contains the changed files, and then submit it (if we were asked to)
 		if (P4Enabled && !bIsRunningInPreview)
 		{
-			// Revert any PO files that haven't changed aside from their header
-			RevertUnchangedFiles(LocalizationBatches, InitalPOFileHashes);
+			// Revert any PO files that haven't changed aside from their header, 
+			// and ensure that any that have are added/edited in source control
+			FinalizeSourceControlState(LocalizationBatches, InitalPOFileHashes);
 
 			// Submit that single changelist now
 			if (AllowSubmit)
@@ -371,6 +373,39 @@ class Localize : BuildCommand
 		Logger.LogInformation("Localize command finished in {Arg0} seconds", RunDuration / 1000);
 	}
 
+	private void ParseIncludeExcludePlugins(in String Parameter, ref List<String> ParseResult)
+	{
+		var ParameterStr = ParseParamValue(Parameter);
+		if (!string.IsNullOrEmpty(ParameterStr))
+		{
+			//first we extract all plugin name that do not contains wild card
+			List<string> WildCharIncludes = new List<string>();
+			foreach (var PluginName in ParameterStr.Split(','))
+			{
+				if (PluginName.Contains("*") || PluginName.Contains("&"))
+				{
+					WildCharIncludes.Add(PluginName.Trim());
+				}
+				else
+				{
+					ParseResult.Add(PluginName.Trim());
+				}
+			}
+			//then we extract all plugin name that correspond to a  wild card include
+			if (WildCharIncludes.Count() > 0)
+			{
+				var PluginsRootDirectory = new DirectoryReference(CombinePaths(UEProjectRoot, UEProjectDirectory));
+				IReadOnlyList<PluginInfo> AllPlugins = Plugins.ReadPluginsFromDirectory(PluginsRootDirectory, "Plugins", UEProjectName.Length == 0 ? PluginType.Engine : PluginType.Project);
+				foreach (var PluginInfo in AllPlugins)
+				{
+					if (WildCharIncludes.Exists(x => FileSystemName.MatchesSimpleExpression(x, PluginInfo.Name)))
+					{
+						ParseResult.Add(PluginInfo.Name);
+					}
+				}
+			}
+		}
+	}
 	private bool ParseCommandLine()
 	{
 		UEProjectRoot = ParseParamValue("UEProjectRoot", Default: CmdEnv.LocalRoot);
@@ -420,6 +455,13 @@ class Localize : BuildCommand
 		bShouldEnableIncludedPlugins = ParseParam("EnableIncludedPlugins");
 
 		string PluginsRootPath = CombinePaths(UEProjectRoot, UEProjectDirectory);
+
+		//First we gather the plugin from the command and extract the wild char plugin
+		if (bShouldGatherPlugins)
+		{
+			ParseIncludeExcludePlugins("IncludePlugins", ref IncludePlugins);
+		}
+
 		string IncludePluginsUnderDirectoryStr = ParseParamValue("IncludePluginsDirectory");
 		if (!string.IsNullOrEmpty(IncludePluginsUnderDirectoryStr))
 		{
@@ -443,23 +485,7 @@ class Localize : BuildCommand
 
 		if (bShouldGatherPlugins)
 		{
-			var IncludePluginsStr = ParseParamValue("IncludePlugins");
-			if (!string.IsNullOrEmpty(IncludePluginsStr))
-			{
-				foreach (var PluginName in IncludePluginsStr.Split(','))
-				{
-					IncludePlugins.Add(PluginName.Trim());
-				}
-			}
-
-			var ExcludePluginsStr = ParseParamValue("ExcludePlugins");
-			if (ExcludePluginsStr != null)
-			{
-				foreach (var PluginName in ExcludePluginsStr.Split(','))
-				{
-					ExcludePlugins.Add(PluginName.Trim());
-				}
-			}
+			ParseIncludeExcludePlugins("ExcludePlugins", ref ExcludePlugins);
 		}
 
 		bShouldGatherPlatforms = ParseParam("IncludePlatforms");
@@ -686,68 +712,106 @@ class Localize : BuildCommand
 			EditorArguments += " -multiprocess";
 		}
 
-		// We append all the included plugins to -EnablePlugins if -EnableIncludedPlugins is enabled. This wil ensure that the plugin content and metadata will be loaded.
-		// @TODOLocalization: Ideally the enabling of plugins should be per batch, otherwise each instance of the editor is enabling a bunch of plugins it doesn't need 
-		if (!string.IsNullOrEmpty(AdditionalCommandletArguments) && bShouldEnableIncludedPlugins && IncludePlugins.Count > 0)
-		{
-			HashSet<string> PluginsToEnableSet = IncludePlugins.Except(ExcludePlugins).ToHashSet();
-
-			// It's possible that there are already specified values for -EnabledPlugins, we willneed to try and parse them first.
-			string EnablePluginsToken = "-EnablePlugins=";
-			string EnablePluginsNewValue = "";
-
-			int EnablePluginsTokenIndex = AdditionalCommandletArguments.IndexOf(EnablePluginsToken);
-			string EnablePluginsOldValue = "";
-			if (EnablePluginsTokenIndex > -1)
-			{
-				// -EnablePlugins token exists in the additional commandlet args. We need to process it 
-				int EnablePluginsValueStartIndex = EnablePluginsTokenIndex + EnablePluginsToken.Length;
-				// We try and find the end of the string where it's separated by a space  between the next token 
-				int EnablePluginsValueEndIndex = AdditionalCommandletArguments.IndexOf(" ", EnablePluginsValueStartIndex);
-				// We can't find a next space. THis means we're the last parameter in AdditionalCommandletArguments. The end index will be the length of the string 
-				if (EnablePluginsValueEndIndex == -1)
-				{
-					EnablePluginsValueEndIndex = AdditionalCommandletArguments.Length;
-				}
-				// Isolate the value of -EnablePlugins and add them to our list of plugins to enable 
-				EnablePluginsOldValue = AdditionalCommandletArguments.Substring(EnablePluginsValueStartIndex, EnablePluginsValueEndIndex - EnablePluginsValueStartIndex);
-				foreach (string Plugin in EnablePluginsOldValue.Split(','))
-				{
-					PluginsToEnableSet.Add(Plugin);
-				}
-			}
-
-			// Just a counter to help iterate through the set to build out the comma separated value 
-			int IterationCount = 0;
-			StringBuilder EnablePluginsBuilder = new StringBuilder();
-			foreach (string Plugin in PluginsToEnableSet)
-			{
-				EnablePluginsBuilder.Append(Plugin);
-				if (IterationCount < PluginsToEnableSet.Count - 1)
-				{
-					EnablePluginsBuilder.Append(",");
-				}
-				++IterationCount;
-			}
-			EnablePluginsNewValue = EnablePluginsBuilder.ToString();
-			Logger.LogInformation($"Appending following plugins to be enabled: {EnablePluginsNewValue}");
-			// if we already had a value of -EnablePlugins in AdditionalCommandletArguments, we'll need to replace that with the new values we've created.
-			if (EnablePluginsTokenIndex > -1)
-			{
-				AdditionalCommandletArguments = AdditionalCommandletArguments.Replace(EnablePluginsToken + EnablePluginsOldValue, EnablePluginsToken + EnablePluginsNewValue);
-			}
-			else
-			{
-				// The token doesn't exist, we'll add it to the end 
-				AdditionalCommandletArguments += " " + EnablePluginsToken + EnablePluginsNewValue;
-			}
-		}
+		AppendEnableIncludedPluginsArgument();
 
 		if (!String.IsNullOrEmpty(AdditionalCommandletArguments))
 		{
 			EditorArguments += " " + AdditionalCommandletArguments;
 		}
 		return EditorArguments;
+	}
+
+	private void AppendEnableIncludedPluginsArgument()
+	{
+		if (!bShouldEnableIncludedPlugins)
+		{
+			Logger.LogInformation("Included plugins will not be auto enabled in commandlets.");
+			return;
+		}
+
+		Logger.LogInformation($"Included plugins requested to be enabled. All specified included plugins that are not excluded and pass filtering will be enabled.");
+		// We append all the included plugins to -EnablePlugins if -EnableIncludedPlugins is enabled. This wil ensure that the plugin content and metadata will be loaded.
+		// @TODOLocalization: Ideally the enabling of plugins should be per batch, otherwise each instance of the editor is enabling a bunch of plugins it doesn't need 
+		HashSet<string> PluginsToEnableSet = IncludePlugins.Except(ExcludePlugins).ToHashSet();
+		string EnablePluginsToken = "-EnablePlugins=";
+		if (!string.IsNullOrEmpty(AdditionalCommandletArguments))
+		{
+			// It's possible that there are already specified values for -EnabledPlugins, we willneed to try and parse them first.
+
+			int EnablePluginsTokenIndex = AdditionalCommandletArguments.IndexOf(EnablePluginsToken);
+			string EnablePluginsOldValue = "";
+			if (EnablePluginsTokenIndex > -1)
+			{
+				// -EnablePlugins token exists in the additional commandlet args. We need to process it 
+				Logger.LogInformation("-EnablePlugins already provided as an argument. Adding plugins provided to the full ist of plugins to enable.");
+				int EnablePluginsValueStartIndex = EnablePluginsTokenIndex + EnablePluginsToken.Length;
+				// We try and find the end of the string where it's separated by a space  between the next token. IndexOf() returns -1 if it can't find the space.
+				// We decrement by 1 as we need the index of the last character not the index of the string 
+				int EnablePluginsValueEndIndex = AdditionalCommandletArguments.IndexOf(" ", EnablePluginsValueStartIndex) - 1;
+				// We can't find a next space. This means we're the last parameter in AdditionalCommandletArguments. The end index will be the length of the string - 1
+				if (EnablePluginsValueEndIndex < 0)
+				{
+					EnablePluginsValueEndIndex = AdditionalCommandletArguments.Length - 1;
+				}
+
+				// Isolate the value of -EnablePlugins and add them to our list of plugins to enable 
+				EnablePluginsOldValue = AdditionalCommandletArguments.Substring(EnablePluginsValueStartIndex, EnablePluginsValueEndIndex - EnablePluginsValueStartIndex + 1);
+				foreach (string Plugin in EnablePluginsOldValue.Split(','))
+				{
+					PluginsToEnableSet.Add(Plugin.Trim());
+				}
+				// Now that we have parsed the values, we remove the field from the command line to add it in below 
+				AdditionalCommandletArguments = AdditionalCommandletArguments.Remove(EnablePluginsTokenIndex, EnablePluginsValueEndIndex - EnablePluginsTokenIndex + 1);
+				Logger.LogInformation($"Removed '{EnablePluginsToken}' argument from provided AdditionalCommandletArguments. Remaining value is '-AdditionalCommandletArgument={AdditionalCommandletArguments}'");
+			}
+		}
+
+		if (PluginsToEnableSet.Count == 0)
+		{
+			Logger.LogInformation("No included plugins to enable.");
+			return;
+		}
+
+		Logger.LogInformation("Filtering out GFP plugins from being enabled.");
+		string GameFeaturesPluginDirectory = "GameFeatures";
+		// We filter out GFPs from being auto-enabled in commandlets as we want the release versions of plugisn to be respected
+		// The GFP system has ultimate authority of whether a GFP can be loaded. Thus force loading plugins can fail if the GFP system determines that it should not be loaded and cause errors. We bypass that by filtering GFPs out. 
+		List<string> PluginsToRemove = new();
+		foreach (string Plugin in PluginsToEnableSet)
+		{
+			PluginInfo Info = Plugins.GetPlugin(Plugin);
+			if (Info is null)
+			{
+				PluginsToRemove.Add(Plugin);
+				continue;
+			}
+
+			if (Info.Directory.ContainsName(GameFeaturesPluginDirectory, 0))
+			{
+				PluginsToRemove.Add(Plugin);
+			}
+		}
+		if (PluginsToRemove.Count > 0)
+		{
+			Logger.LogInformation($"Removing {PluginsToRemove.Count} game feature plugins from plugins to be enabled.");
+			foreach (string Plugin in PluginsToRemove)
+			{
+				Logger.LogInformation($"Removing GFP '{Plugin}' from being enabled.");
+				PluginsToEnableSet.Remove(Plugin);
+			}
+		}
+		
+		if (PluginsToEnableSet.Count == 0)
+		{
+			Logger.LogInformation("All requested included plugins to be enabled have been filtered out. No specified included plugins will be enabled.");
+			return;
+		}
+		string EnablePluginsNewValue = String.Join(',', PluginsToEnableSet.ToArray());
+		Logger.LogInformation($"Appending following plugins to be enabled: {EnablePluginsNewValue}");
+
+		// The token was either previously removed or never existed, we'll add it to the end 
+		AdditionalCommandletArguments += " " + EnablePluginsToken + EnablePluginsNewValue;
+		Logger.LogInformation($"AdditionalCommandletArguments='{AdditionalCommandletArguments}'");	
 	}
 
 	private void InitializeLocalizationProvider(List<LocalizationTask> LocalizationTasks)
@@ -917,7 +981,7 @@ class Localize : BuildCommand
 		}
 	}
 
-	private void RevertUnchangedFiles(List<LocalizationBatch> LocalizationBatches, Dictionary<string, Byte[]> InitalPOFileHashes)
+	private void FinalizeSourceControlState(List<LocalizationBatch> LocalizationBatches, Dictionary<string, Byte[]> InitalPOFileHashes)
 	{
 		if (!P4Enabled || bIsRunningInPreview)
 		{
@@ -925,32 +989,44 @@ class Localize : BuildCommand
 		}
 
 		{
+			var POFilesToAdd = new List<string>();
+			var POFilesToEdit = new List<string>();
 			var POFilesToRevert = new List<string>();
 
 			var CurrentPOFileHashes = GetPOFileHashes(LocalizationBatches, UEProjectRoot);
 			foreach (var CurrentPOFileHashPair in CurrentPOFileHashes)
 			{
-				byte[] InitialPOFileHash;
-				if (InitalPOFileHashes.TryGetValue(CurrentPOFileHashPair.Key, out InitialPOFileHash) && InitialPOFileHash.SequenceEqual(CurrentPOFileHashPair.Value))
+				if (P4.FileExistsInDepot(CurrentPOFileHashPair.Key))
 				{
-					POFilesToRevert.Add(CurrentPOFileHashPair.Key);
+					byte[] InitialPOFileHash;
+					if (InitalPOFileHashes.TryGetValue(CurrentPOFileHashPair.Key, out InitialPOFileHash) && InitialPOFileHash.SequenceEqual(CurrentPOFileHashPair.Value))
+					{
+						POFilesToRevert.Add(CurrentPOFileHashPair.Key);
+					}
+					else
+					{
+						POFilesToEdit.Add(CurrentPOFileHashPair.Key);
+					}
 				}
+				else
+				{
+					POFilesToAdd.Add(CurrentPOFileHashPair.Key);
+				}
+			}
+
+			if (POFilesToAdd.Count > 0)
+			{
+				P4.Add(PendingChangeList, POFilesToAdd);
+			}
+
+			if (POFilesToEdit.Count > 0)
+			{
+				P4.Edit(PendingChangeList, POFilesToEdit);
 			}
 
 			if (POFilesToRevert.Count > 0)
 			{
-				var P4RevertArgsFilename = CombinePaths(CmdEnv.LocalRoot, "Engine", "Intermediate", String.Format("LocalizationP4RevertArgs-{0}.txt", Guid.NewGuid().ToString()));
-
-				using (StreamWriter P4RevertArgsWriter = File.CreateText(P4RevertArgsFilename))
-				{
-					foreach (var POFileToRevert in POFilesToRevert)
-					{
-						P4RevertArgsWriter.WriteLine(POFileToRevert);
-					}
-				}
-
-				P4.LogP4(String.Format("-x {0}", P4RevertArgsFilename), "revert");
-				DeleteFile_NoExceptions(P4RevertArgsFilename);
+				P4.Revert(PendingChangeList, POFilesToRevert);
 			}
 		}
 

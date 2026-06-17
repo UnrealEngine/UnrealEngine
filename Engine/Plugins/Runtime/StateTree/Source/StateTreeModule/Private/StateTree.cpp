@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateTree.h"
+#include "Containers/RingBuffer.h"
 #include "Misc/PackageName.h"
 #include "StateTreeLinker.h"
 #include "StateTreeTaskBase.h"
@@ -12,19 +13,19 @@
 #include "AssetRegistry/AssetData.h"
 #include "Misc/ScopeRWLock.h"
 #include "StateTreeDelegates.h"
+#include "StateTreeDelegatesInternal.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/DataValidation.h"
 #include "Misc/EnumerateRange.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "StateTreePropertyFunctionBase.h"
 #include "AutoRTFM.h"
+#include "UObject/ObjectSaveContext.h"
 
 #include <atomic>
 
 #if WITH_EDITOR
-#include "Editor.h"
-#include "StructUtils/UserDefinedStruct.h"
-#include "Templates/GuardValueAccessors.h"
 #include "UObject/LinkerLoad.h"
 #endif
 
@@ -38,10 +39,24 @@ FCustomVersionRegistration GRegisterStateTreeCustomVersion(FStateTreeCustomVersi
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+#if WITH_EDITOR
+// 0 default
+// 1 with DefaultGlobalParameters
+const int32 UStateTree::LatestCustomAssetSavedVersion = 1;
+#endif
+
 bool UStateTree::IsReadyToRun() const
 {
+#if WITH_EDITOR
+	if (bCompilationPending)
+	{
+		// The asset can be in the compiler queue. Compile the asset sync.
+		const_cast<UStateTree*>(this)->CompileIfChanged();
+	}
+#endif
+
 	// Valid tree must have at least one state and valid instance data.
-	return States.Num() > 0 && bIsLinked && PropertyBindings.IsValid();
+	return States.Num() > 0 && CompileStatus == ECompileStatus::Executable && PropertyBindings.IsValid();
 }
 
 FConstStructView UStateTree::GetNode(const int32 NodeIndex) const
@@ -82,6 +97,58 @@ FStateTreeStateHandle UStateTree::GetStateHandleFromId(const FGuid Id) const
 	return Entry != nullptr ? Entry->Handle : FStateTreeStateHandle::Invalid;
 }
 
+FStateTreeStateHandle UStateTree::GetStateHandleFromGameplayTag(const FGameplayTag Tag, EStateGameplayTagQueryMethod QueryMethod) const
+{
+	TRingBuffer<uint16, TInlineAllocator<32>> HandleBFSQueue;
+
+	auto AddRootStatesIndicesToQueue = [Self = this, &HandleBFSQueue]()
+	{
+		uint16 RootStateIndex = 0;
+		while (RootStateIndex < Self->States.Num())
+		{
+			HandleBFSQueue.Add(RootStateIndex);
+			RootStateIndex = Self->States[RootStateIndex].GetNextSibling();
+		}
+	};
+
+	auto TagMatches = [TagToQuery = Tag, QueryMethod](const FGameplayTag StateTag)
+		{
+			if (QueryMethod == EStateGameplayTagQueryMethod::Includes)
+			{
+				return StateTag.MatchesTag(TagToQuery);
+			}
+
+			if (QueryMethod == EStateGameplayTagQueryMethod::MatchesExact)
+			{
+				return StateTag.MatchesTagExact(TagToQuery);
+			}
+
+			return false;
+		};
+
+	AddRootStatesIndicesToQueue();
+
+	while (!HandleBFSQueue.IsEmpty())
+	{
+		const uint16 CurrentStateHandleIndex = HandleBFSQueue.PopFrontValue();
+		const FCompactStateTreeState& CurrentState = States[CurrentStateHandleIndex];
+
+		if (TagMatches(CurrentState.Tag))
+		{
+			return FStateTreeStateHandle(CurrentStateHandleIndex);
+		}
+		
+		uint16 CurrentStateNextLevelChildIndex = CurrentState.ChildrenBegin;
+		while (CurrentStateNextLevelChildIndex != CurrentState.ChildrenEnd)
+		{
+			HandleBFSQueue.Add(CurrentStateNextLevelChildIndex);
+			CurrentStateNextLevelChildIndex = States[CurrentStateNextLevelChildIndex].GetNextSibling();
+		}
+	}
+
+	return FStateTreeStateHandle::Invalid;
+}
+
 FGuid UStateTree::GetStateIdFromHandle(const FStateTreeStateHandle Handle) const
 {
 	const FStateTreeStateIdToHandle* Entry = IDToStateMappings.FindByPredicate([Handle](const FStateTreeStateIdToHandle& Entry){ return Entry.Handle == Handle; });
@@ -109,12 +176,9 @@ const UStateTreeExtension* UStateTree::K2_GetExtension(TSubclassOf<UStateTreeExt
 {
 	for (const UStateTreeExtension* Extension : Extensions)
 	{
-		if (ensureMsgf(Extension, TEXT("The extension is invalid. Make sure it's not created in an editor only module.")))
+		if (Extension && Extension->IsA(InExtensionType))
 		{
-			if (Extension->IsA(InExtensionType))
-			{
-				return Extension;
-			}
+			return Extension;
 		}
 	}
 	return nullptr;
@@ -136,6 +200,11 @@ static int32 GetThreadIndexForSharedInstanceData()
 
 TSharedPtr<FStateTreeInstanceData> UStateTree::GetSharedInstanceData() const
 {
+	if (SharedInstanceData.Num() == 0)
+	{
+		return TSharedPtr<FStateTreeInstanceData>();
+	}
+
 	int32 ThreadIndex = GetThreadIndexForSharedInstanceData();
 
 	// If shared instance data for this thread exists, return it.
@@ -224,16 +293,18 @@ void UStateTree::BeginDestroy()
 #if WITH_EDITOR
 namespace UE::StateTree::Compiler
 {
-	void RenameObjectToTransientPackage(UObject* ObjectToRename)
+	void RenameObjectToTransientPackage(TNotNull<UObject*> ObjectToRename, FStringView Name)
 	{
 		const ERenameFlags RenFlags = REN_DoNotDirty | REN_DontCreateRedirectors;
 
 		ObjectToRename->SetFlags(RF_Transient);
 		ObjectToRename->ClearFlags(RF_Public | RF_Standalone | RF_ArchetypeObject);
 
+		const FName UniqueName = MakeUniqueObjectName(GetTransientPackage(), ObjectToRename->GetClass(), FName(Name));
+
 		// Rename will remove the renamed object's linker when moving to a new package so invalidate the export beforehand
 		FLinkerLoad::InvalidateExport(ObjectToRename);
-		ObjectToRename->Rename(nullptr, GetTransientPackage(), RenFlags);
+		ObjectToRename->Rename(*UniqueName.ToString(), GetTransientPackage(), RenFlags);
 	}
 }
 
@@ -251,13 +322,14 @@ void UStateTree::ResetCompiled()
 	ContextDataDescs.Reset();
 	PropertyBindings.Reset();
 	PropertyFunctionEvaluationScopeMemoryRequirements.Reset();
+	TaskCompletionDispatchers.Reset();
 	Extensions.Reset();
 	Parameters.Reset();
 	ParameterDataType = EStateTreeParameterDataType::GlobalParameterData;
 	IDToStateMappings.Reset();
 	IDToNodeMappings.Reset();
 	IDToTransitionMappings.Reset();
-	
+
 	EvaluatorsBegin = 0;
 	EvaluatorsNum = 0;
 
@@ -272,23 +344,60 @@ void UStateTree::ResetCompiled()
 	
 	ResetLinked();
 
+	CompileStatus = ECompileStatus::Public;
+	EditorDataDirtyStatus = EDirtyStatus::Public;
+	LastCompiledEditorDataHash = 0;
+
 	// Remove objects created from last compilation.
 	{
 		TArray<UObject*, TInlineAllocator<32>> Children;
-		const bool bIncludeNestedObjects = false;
 		ForEachObjectWithOuter(this, [&Children, EditorData = EditorData.Get()](UObject* Child)
 			{
 				if (Child != EditorData)
 				{
 					Children.Add(Child);
 				}
-			}, bIncludeNestedObjects);
+			}, EGetObjectsFlags::None);
 
 		for (UObject* Child : Children)
 		{
 			UE::StateTree::Compiler::RenameObjectToTransientPackage(Child);
 		}
 	}
+}
+
+bool UStateTree::IsEditorDataDirty() const
+{
+	return EditorDataDirtyStatus != EDirtyStatus::None;
+}
+
+void UStateTree::MarkAsModified(const bool bPubliclyModified)
+{
+	const EDirtyStatus PreviousDirtyStatus = EditorDataDirtyStatus;
+	if (bPubliclyModified)
+	{
+		EditorDataDirtyStatus = EDirtyStatus::Public;
+	}
+	else if (EditorDataDirtyStatus != EDirtyStatus::Public)
+	{
+		EditorDataDirtyStatus = EDirtyStatus::Internal;
+	}
+
+	if (PreviousDirtyStatus != EditorDataDirtyStatus)
+	{
+		UE::StateTree::Delegates::Private::OnStateTreeMarkedAsModified.ExecuteIfBound(this);
+	}
+}
+
+void UStateTree::PreSave(FObjectPreSaveContext Context)
+{
+	const bool bIsUserObject = !HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject);
+	const bool bIsEditorAutoSave = Context.IsFromAutoSave();
+	if (bIsUserObject && !bIsEditorAutoSave)
+	{
+		CustomAssetSavedVersion = LatestCustomAssetSavedVersion;
+	}
+	Super::PreSave(Context);
 }
 
 void UStateTree::PostDuplicate(EDuplicateMode::Type DuplicateMode)
@@ -299,15 +408,14 @@ void UStateTree::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 
 void UStateTree::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
-	const FString SchemaClassName = Schema ? Schema->GetClass()->GetPathName() : TEXT("");
-	Context.AddTag(FAssetRegistryTag(UE::StateTree::SchemaTag, SchemaClassName, FAssetRegistryTag::TT_Alphabetical));
-
-	if (Schema)
-	{
-		Schema->GetAssetRegistryTags(Context);
-	}
-
+	UE::StateTree::Delegates::Private::OnRequestAssetRegistryTags.ExecuteIfBound(this, Context);
 	Super::GetAssetRegistryTags(Context);
+}
+
+void UStateTree::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
+{
+	UE::StateTree::Delegates::Private::OnPreCookStateTreeAsset.ExecuteIfBound(this);
+	Super::BeginCacheForCookedPlatformData(TargetPlatform);
 }
 
 void UStateTree::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const
@@ -340,12 +448,20 @@ EDataValidationResult UStateTree::IsDataValid(FDataValidationContext& Context) c
 				return EDataValidationResult::Invalid;
 			}
 		}
-	}
 
-	if (!const_cast<UStateTree*>(this)->Link())
-	{
-		Context.AddError(FText::FromString(FString::Printf(TEXT("%s failed to link. Please recompile the State Tree for more details errors."), *GetPathName())));
-		return EDataValidationResult::Invalid;
+#if WITH_EDITOR
+		if (bCompilationPending)
+		{
+			// The asset can be in the compiler queue. Compile the asset sync.
+			const_cast<UStateTree*>(this)->CompileIfChanged();
+		}
+#endif
+
+		if (!const_cast<UStateTree*>(this)->Link())
+		{
+			Context.AddError(FText::FromString(FString::Printf(TEXT("%s failed to link. Please recompile the State Tree for more details errors."), *GetPathName())));
+			return EDataValidationResult::Invalid;
+		}
 	}
 
 	return Super::IsDataValid(Context);
@@ -381,16 +497,16 @@ void UStateTree::PostLoad()
 		if (FStateTreeNodeBase* Node = NodeView.GetPtr<FStateTreeNodeBase>())
 		{
 			auto PostLoadInstance = [&Node]<typename T>(T & Container, FStateTreeIndex16 Index)
-			{
-				if (Container.IsObject(Index.Get()))
 				{
-					Node->PostLoad(Container.GetMutableObject(Index.Get()));
-				}
-				else
-				{
-					Node->PostLoad(Container.GetMutableStruct(Index.Get()));
-				}
-			};
+					if (Container.IsObject(Index.Get()))
+					{
+						Node->PostLoad(Container.GetMutableObject(Index.Get()));
+					}
+					else
+					{
+						Node->PostLoad(Container.GetMutableStruct(Index.Get()));
+					}
+				};
 			if (Node->InstanceTemplateIndex.IsValid())
 			{
 				const bool bIsUsingSharedInstanceData = Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceData
@@ -413,26 +529,6 @@ void UStateTree::PostLoad()
 		}
 	}
 
-#if WITH_EDITOR
-	if (EditorData)
-	{
-		// Make sure all the fix up logic in the editor data has had chance to happen.
-		EditorData->ConditionalPostLoad();
-
-		TGuardValueAccessors<bool> IsEditorLoadingPackageGuard(UE::GetIsEditorLoadingPackage, UE::SetIsEditorLoadingPackage, true);
-		Compile();
-	}
-#else
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const int32 CurrentVersion = GetLinkerCustomVersion(FStateTreeCustomVersion::GUID);
-	if (CurrentVersion < FStateTreeCustomVersion::LatestVersion)
-	{		
-		UE_LOG(LogStateTree, Error, TEXT("%s: compiled data is in older format. Please recompile the StateTree asset."), *GetPathName());
-		return;
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
-
 	if (Schema)
 	{
 		Schema->ConditionalPostLoad();
@@ -446,9 +542,30 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
-	if (!Link())
+	// Request a link
+	CompileStatus = ECompileStatus::Link;
+
+#if WITH_EDITOR
+	if (EditorData)
 	{
-		UE_LOG(LogStateTree, Log, TEXT("%s failed to link. Asset will not be usable at runtime."), *GetPathName());
+		// Make sure all the fix up logic in the editor data has had chance to happen.
+		EditorData->ConditionalPostLoad();
+		ResetCompiled();
+	}
+#endif
+
+	// Request a compilation (can be async or sync).
+	UE::StateTree::Delegates::Private::OnStateTreeAssetLoaded.ExecuteIfBound(this);
+
+	// The OnStateTreeAssetLoaded can trigger a compilation. That would also trigger a Link()
+	// Only Link() if no compilation occurs.
+	// LastCompiledEditorDataHash is only set if a compilation is valid. A valid compilation set CompileStatus to Executable.
+	if (CompileStatus == ECompileStatus::Link && LastCompiledEditorDataHash != 0)
+	{
+		if (!Link())
+		{
+			UE_CLOGF(CompileStatus == ECompileStatus::Link, LogStateTree, Warning, "%ls failed to link. Asset will not be usable at runtime.", *GetPathName());
+		}
 	}
 }
 
@@ -465,6 +582,12 @@ void UStateTree::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstruc
 			OutConstructClasses.Add(FTopLevelAssetPath(SchemaClass));
 		}
 	}
+}
+
+void UStateTree::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+	UE::StateTree::Delegates::Private::OnAppendToClassSchema.ExecuteIfBound(Context);
 }
 #endif
 
@@ -484,14 +607,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if (!Link() && !HasAnyFlags(RF_ClassDefaultObject))
 		{
-			UE_LOG(LogStateTree, Log, TEXT("%s failed to link. Asset will not be usable at runtime."), *GetName());	
+			UE_LOGF(LogStateTree, Log, "%ls failed to link. Asset will not be usable at runtime.", *GetName());	
 		}
 	}
 }
 
 void UStateTree::ResetLinked()
 {
-	bIsLinked = false;
+	if (CompileStatus == ECompileStatus::Executable)
+	{
+		CompileStatus = ECompileStatus::Link;
+	}
+#if WITH_EDITOR
+	if (EditorDataDirtyStatus == EDirtyStatus::None)
+	{
+		EditorDataDirtyStatus = EDirtyStatus::Link;
+	}
+#endif
+
 	ExternalDataDescs.Reset();
 
 #if WITH_EDITOR
@@ -515,7 +648,7 @@ bool UStateTree::ValidateInstanceData()
 				{
 					if (CurrentInstanceDataType == nullptr)
 					{
-						UE_LOG(LogStateTree, Error, TEXT("%s: node (%d) '%s' with name '%s' failed. Missing instance value, possibly due to Blueprint class or C++ class/struct template deletion.")
+						UE_LOGF(LogStateTree, Error, "%ls: node (%d) '%ls' with name '%ls' failed. Missing instance value, possibly due to Blueprint class or C++ class/struct template deletion."
 							, *GetPathName()
 							, Index
 							, *WriteToString<64>(Node->StaticStruct()->GetFName())
@@ -554,7 +687,7 @@ bool UStateTree::ValidateInstanceData()
 
 						if (bLogError)
 						{
-							UE_LOG(LogStateTree, Error, TEXT("%s: node '%s' failed. The source Instance Data type '%s' has a newer version."), *GetPathName(), *WriteToString<64>(Node->StaticStruct()->GetFName()), *WriteToString<64>(CurrentInstanceDataType->GetFName()));
+							UE_LOGF(LogStateTree, Error, "%ls: node '%ls' failed. The source Instance Data type '%ls' has a newer version.", *GetPathName(), *WriteToString<64>(Node->StaticStruct()->GetFName()), *WriteToString<64>(CurrentInstanceDataType->GetFName()));
 						}
 
 						bResult = false;
@@ -584,7 +717,7 @@ bool UStateTree::ValidateInstanceData()
 #endif
 							if (bLogError)
 							{
-								UE_LOG(LogStateTree, Error, TEXT("%s: node '%s' failed. The source Instance Data type '%s' does not match '%s'"), *GetPathName(), *WriteToString<64>(Node->StaticStruct()->GetFName()), *GetNameSafe(CurrentInstanceDataType), *GetNameSafe(DesiredInstanceDataType));
+								UE_LOGF(LogStateTree, Error, "%ls: node '%ls' failed. The source Instance Data type '%ls' does not match '%ls'", *GetPathName(), *WriteToString<64>(Node->StaticStruct()->GetFName()), *GetNameSafe(CurrentInstanceDataType), *GetNameSafe(DesiredInstanceDataType));
 							}
 							bResult = false;
 						}
@@ -649,6 +782,21 @@ bool UStateTree::ValidateInstanceData()
 
 bool UStateTree::Link()
 {
+	// Make sure the StateTreeCompilationManager is aware that the asset fails to compile, so that it can retry compilation when necessary (e.g. when PIE starts).
+	auto Failure = [this]()
+		{
+#if WITH_EDITOR
+			constexpr bool bPubliclyModified = false;
+			MarkAsModified(bPubliclyModified);
+#endif //WITH_EDITOR
+			return false;
+		};
+
+	if (CompileStatus == ECompileStatus::Public || CompileStatus == ECompileStatus::Internal)
+	{
+		return Failure();
+	}
+
 	// Initialize the instance data default value.
 	// This data will be used to allocate runtime instance on all StateTree users.
 	ResetLinked();
@@ -656,7 +804,7 @@ bool UStateTree::Link()
 	// Validate that all the source instance data types matches the node instance data types
 	if (!ValidateInstanceData())
 	{
-		return false;
+		return Failure();
 	}
 
 	if (States.Num() > 0 && Nodes.Num() > 0)
@@ -666,8 +814,8 @@ bool UStateTree::Link()
 		{
 			if (!Node.IsValid())
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: State Tree asset was not properly loaded (missing node). See log for loading failures, or recompile the StateTree asset."), *GetPathName());
-				return false;
+				UE_LOGF(LogStateTree, Error, "%ls: State Tree asset was not properly loaded (missing node). See log for loading failures, or recompile the StateTree asset.", *GetPathName());
+				return Failure();
 			}
 		}
 	}
@@ -685,8 +833,8 @@ bool UStateTree::Link()
 				const bool bLinkSucceeded = NodePtr->Link(Linker);
 				if (!bLinkSucceeded || Linker.GetStatus() == EStateTreeLinkerStatus::Failed)
 				{
-					UE_LOG(LogStateTree, Error, TEXT("%s: node '%s' failed to resolve its references."), *GetPathName(), *NodePtr->StaticStruct()->GetName());
-					return false;
+					UE_LOGF(LogStateTree, Error, "%ls: node '%ls' failed to resolve its references.", *GetPathName(), *NodePtr->StaticStruct()->GetName());
+					return Failure();
 				}
 			}
 		}
@@ -697,24 +845,21 @@ bool UStateTree::Link()
 			const bool bSchemaLinkSucceeded = Schema->Link(Linker);
 			if (!bSchemaLinkSucceeded || Linker.GetStatus() == EStateTreeLinkerStatus::Failed)
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: schema failed to resolve its references."), *GetPathName());
-				return false;
+				UE_LOGF(LogStateTree, Error, "%ls: schema failed to resolve its references.", *GetPathName());
+				return Failure();
 			}
 		}
 
 		// Extensions
-		if (Extensions.Num())
+		for (UStateTreeExtension* Extension : Extensions)
 		{
-			for (UStateTreeExtension* Extension : Extensions)
+			if (Extension)
 			{
-				if (Extension)
+				const bool bLinkSucceeded = Extension->Link(Linker);
+				if (!bLinkSucceeded || Linker.GetStatus() == EStateTreeLinkerStatus::Failed)
 				{
-					const bool bLinkSucceeded = Extension->Link(Linker);
-					if (!bLinkSucceeded || Linker.GetStatus() == EStateTreeLinkerStatus::Failed)
-					{
-						UE_LOG(LogStateTree, Error, TEXT("%s: extension failed to resolve its references."), *GetPathName());
-						return false;
-					}
+					UE_LOGF(LogStateTree, Error, "%ls: extension failed to resolve its references.", *GetPathName());
+					return Failure();
 				}
 			}
 		}
@@ -726,41 +871,47 @@ bool UStateTree::Link()
 
 	if (!DefaultInstanceData.AreAllInstancesValid())
 	{
-		UE_LOG(LogStateTree, Error, TEXT("%s: State Tree asset was not properly loaded (missing instance data). See log for loading failures, or recompile the StateTree asset."), *GetPathName());
-		return false;
+		UE_LOGF(LogStateTree, Error, "%ls: State Tree asset was not properly loaded (missing instance data). See log for loading failures, or recompile the StateTree asset.", *GetPathName());
+		return Failure();
 	}
 
 	if (!SharedInstanceData.AreAllInstancesValid())
 	{
-		UE_LOG(LogStateTree, Error, TEXT("%s: State Tree asset was not properly loaded (missing shared instance data). See log for loading failures, or recompile the StateTree asset."), *GetPathName());
-		return false;
+		UE_LOGF(LogStateTree, Error, "%ls: State Tree asset was not properly loaded (missing shared instance data). See log for loading failures, or recompile the StateTree asset.", *GetPathName());
+		return Failure();
 	}
 
 	if (!DefaultEvaluationScopeInstanceData.AreAllInstancesValid())
 	{
-		UE_LOG(LogStateTree, Error, TEXT("%s: State Tree asset was not properly loaded (missing evaluation scope instance data). See log for loading failures, or recompile the StateTree asset."), *GetPathName());
-		return false;
+		UE_LOGF(LogStateTree, Error, "%ls: State Tree asset was not properly loaded (missing evaluation scope instance data). See log for loading failures, or recompile the StateTree asset.", *GetPathName());
+		return Failure();
 	}
 
 	if (!GetDefaultExecutionRuntimeData().AreAllInstancesValid())
 	{
-		UE_LOG(LogStateTree, Error, TEXT("%s: State Tree asset was not properly loaded (missing execution runtime data). See log for loading failures, or recompile the StateTree asset."), *GetPathName());
-		return false;
+		UE_LOGF(LogStateTree, Error, "%ls: State Tree asset was not properly loaded (missing execution runtime data). See log for loading failures, or recompile the StateTree asset.", *GetPathName());
+		return Failure();
 	}
 	
 	if (!PatchBindings())
 	{
-		return false;
+		return Failure();
 	}
 
 	// Resolves property paths used by bindings a store property pointers
 	if (!PropertyBindings.ResolvePaths())
 	{
-		return false;
+		return Failure();
 	}
 
 	// Link succeeded, setup tree to be ready to run
-	bIsLinked = true;
+	CompileStatus = ECompileStatus::Executable;
+#if WITH_EDITOR
+	if (EditorDataDirtyStatus == EDirtyStatus::Link)
+	{
+		EditorDataDirtyStatus = EDirtyStatus::None;
+	}
+#endif
 	
 	return true;
 }
@@ -956,7 +1107,7 @@ bool UStateTree::PatchBindings()
 		{
 			if (!State.ParameterTemplateIndex.IsValid())
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: Data for state '%s' is malformed. Please recompile the StateTree asset."), *GetPathName(), *State.Name.ToString());
+				UE_LOGF(LogStateTree, Error, "%ls: Data for state '%ls' is malformed. Please recompile the StateTree asset.", *GetPathName(), *State.Name.ToString());
 				return false;
 			}
 		}
@@ -968,15 +1119,15 @@ bool UStateTree::PatchBindings()
 			FStateTreeBindableStructDesc* Desc = GetSourceStructByHandle(State.ParameterDataHandle);
 			if (!Desc)
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: Data for state '%s' is malformed. Please recompile the StateTree asset."), *GetPathName(), *State.Name.ToString());
+				UE_LOGF(LogStateTree, Error, "%ls: Data for state '%ls' is malformed. Please recompile the StateTree asset.", *GetPathName(), *State.Name.ToString());
 				return false;
 			}
-			Desc->Struct = Params.Parameters.GetPropertyBagStruct();
+			Desc->Struct = Params.GetValue().GetScriptStruct();
 
 			if (State.ParameterBindingsBatch.IsValid())
 			{
 				FPropertyBindingCopyInfoBatch& Batch = CopyBatches[State.ParameterBindingsBatch.Get()];
-				Batch.TargetStruct.GetMutable().Struct = Params.Parameters.GetPropertyBagStruct();
+				Batch.TargetStruct.GetMutable().Struct = Params.GetValue().GetScriptStruct();
 			}
 		}
 	}
@@ -991,7 +1142,7 @@ bool UStateTree::PatchBindings()
 			if (State.ParameterTemplateIndex.IsValid() == false
 				|| LinkedState.ParameterTemplateIndex.IsValid() == false)
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: Data for state '%s' is malformed. Please recompile the StateTree asset."), *GetPathName(), *State.Name.ToString());
+				UE_LOGF(LogStateTree, Error, "%ls: Data for state '%ls' is malformed. Please recompile the StateTree asset.", *GetPathName(), *State.Name.ToString());
 				return false;
 			}
 
@@ -999,9 +1150,9 @@ bool UStateTree::PatchBindings()
 			const FCompactStateTreeParameters& Params = DefaultInstanceData.GetMutableStruct(State.ParameterTemplateIndex.Get()).Get<FCompactStateTreeParameters>();
 			const FCompactStateTreeParameters& LinkedStateParams = DefaultInstanceData.GetMutableStruct(LinkedState.ParameterTemplateIndex.Get()).Get<FCompactStateTreeParameters>();
 
-			if (LinkedStateParams.Parameters.GetPropertyBagStruct() != Params.Parameters.GetPropertyBagStruct())
+			if (LinkedStateParams.GetValue().GetScriptStruct() != Params.GetValue().GetScriptStruct())
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: The parameters on state '%s' does not match the linked state parameters in state '%s'. Please recompile the StateTree asset."), *GetPathName(), *State.Name.ToString(), *LinkedState.Name.ToString());
+				UE_LOGF(LogStateTree, Error, "%ls: The parameters on state '%ls' does not match the linked state parameters in state '%ls'. Please recompile the StateTree asset.", *GetPathName(), *State.Name.ToString(), *LinkedState.Name.ToString());
 				return false;
 			}
 		}
@@ -1010,10 +1161,10 @@ bool UStateTree::PatchBindings()
 			// Check that the bag in linked state matches.
 			const FInstancedPropertyBag& TargetTreeParameters = State.LinkedAsset->Parameters;
 			const FCompactStateTreeParameters& Params = DefaultInstanceData.GetMutableStruct(State.ParameterTemplateIndex.Get()).Get<FCompactStateTreeParameters>();
-
-			if (TargetTreeParameters.GetPropertyBagStruct() != Params.Parameters.GetPropertyBagStruct())
+			const bool bIsValid = TargetTreeParameters.GetPropertyBagStruct() == Params.GetValue().GetScriptStruct();
+			if (!bIsValid)
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: The parameters on state '%s' does not match the linked asset parameters '%s'. Please recompile the StateTree asset."),
+				UE_LOGF(LogStateTree, Error, "%ls: The parameters on state '%ls' does not match the linked asset parameters '%ls'. Please recompile the StateTree asset.",
 					*GetPathName(), *State.Name.ToString(), *State.LinkedAsset->GetPathName());
 				return false;
 			}
@@ -1038,10 +1189,10 @@ bool UStateTree::PatchBindings()
 		if (State.ParameterDataHandle.IsValid())
 		{
 			FCompactStateTreeParameters& Params = DefaultInstanceData.GetMutableStruct(State.ParameterTemplateIndex.Get()).Get<FCompactStateTreeParameters>();
-			DataViews.Add(State.ParameterDataHandle, Params.Parameters.GetMutableValue());
+			DataViews.Add(State.ParameterDataHandle, Params.GetMutableValue());
 			if (State.ParameterBindingsBatch.IsValid())
 			{
-				BindingBatchDataView.Add(State.ParameterBindingsBatch, Params.Parameters.GetMutableValue());
+				BindingBatchDataView.Add(State.ParameterBindingsBatch, Params.GetMutableValue());
 			}
 		}
 	}
@@ -1112,7 +1263,7 @@ bool UStateTree::PatchBindings()
 		FStateTreeDataView TargetView = GetBindingBatchDataView(FStateTreeIndex16(BatchIndex));
 		if (!TargetView.IsValid())
 		{
-			UE_LOG(LogStateTree, Error, TEXT("%hs: '%s' Invalid target struct when trying to bind to '%s'")
+			UE_LOGF(LogStateTree, Error, "%s: '%ls' Invalid target struct when trying to bind to '%ls'"
 				, __FUNCTION__
 				, *GetPathName()
 				, *Batch.TargetStruct.Get().Name.ToString());
@@ -1133,7 +1284,7 @@ bool UStateTree::PatchBindings()
 
 				if (!Binding.GetMutableSourcePath().UpdateSegmentsFromValue(SourceView, &ErrorMsg))
 				{
-					UE_LOG(LogStateTree, Error, TEXT("%hs: '%s' Failed to update source instance structs for property binding '%s'. Reason: %s")
+					UE_LOGF(LogStateTree, Error, "%s: '%ls' Failed to update source instance structs for property binding '%ls'. Reason: %ls"
 						, __FUNCTION__
 						, *GetPathName()
 						, *Binding.GetTargetPath().ToString()
@@ -1144,7 +1295,7 @@ bool UStateTree::PatchBindings()
 
 			if (!Binding.GetMutableTargetPath().UpdateSegmentsFromValue(TargetView, &ErrorMsg))
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%hs: '%s' Failed to update target instance structs for property binding '%s'. Reason: %s")
+				UE_LOGF(LogStateTree, Error, "%s: '%ls' Failed to update target instance structs for property binding '%ls'. Reason: %ls"
 					, __FUNCTION__
 					, *GetPathName()
 					, *Binding.GetTargetPath().ToString()
@@ -1208,7 +1359,7 @@ TArray<FStateTreeMemoryUsage> UStateTree::CalculateEstimatedMemoryUsage() const
 	TArray<FStateTreeMemoryUsage> MemoryUsages;
 	TArray<TPair<int32, int32>> StateLinks;
 
-	if (!bIsLinked
+	if (CompileStatus != ECompileStatus::Executable
 		|| States.IsEmpty()
 		|| !Nodes.IsValid())
 	{
@@ -1422,41 +1573,14 @@ TArray<FStateTreeMemoryUsage> UStateTree::CalculateEstimatedMemoryUsage() const
 
 void UStateTree::CompileIfChanged()
 {
-	if (UE::StateTree::Delegates::OnRequestCompile.IsBound() && UE::StateTree::Delegates::OnRequestEditorHash.IsBound())
-	{
-		const uint32 CurrentHash = UE::StateTree::Delegates::OnRequestEditorHash.Execute(*this);
-		if (LastCompiledEditorDataHash != CurrentHash)
-		{
-			UE_LOG(LogStateTree, Log, TEXT("%s: Editor data has changed. Recompiling state tree."), *GetPathName());
-			UE::StateTree::Delegates::OnRequestCompile.Execute(*this);
-		}
-	}
-	else
-	{
-		ResetCompiled();
-		UE_LOG(LogStateTree, Warning, TEXT("%s: could not compile. Please resave the StateTree asset."), *GetPathName());
-	}
-}
-
-void UStateTree::Compile()
-{
-	if (UE::StateTree::Delegates::OnRequestCompile.IsBound())
-	{
-		UE_LOG(LogStateTree, Log, TEXT("%s: Editor data has changed. Recompiling state tree."), *GetPathName());
-		UE::StateTree::Delegates::OnRequestCompile.Execute(*this);
-	}
-	else
-	{
-		ResetCompiled();
-		UE_LOG(LogStateTree, Warning, TEXT("%s: could not compile. Please resave the StateTree asset."), *GetPathName());
-	}
+	UE::StateTree::Delegates::Private::OnCompileIfChanged.ExecuteIfBound(this);
 }
 #endif //WITH_EDITOR
 
 #if WITH_EDITOR || WITH_STATETREE_DEBUG
 FString UStateTree::DebugInternalLayoutAsString() const
 {
-	FStringBuilderBase DebugString;
+	TStringBuilder<0> DebugString;
 	DebugString << TEXT("StateTree (asset: '");
 	GetFullName(DebugString);
 	DebugString << TEXT("')\n");
@@ -1560,6 +1684,22 @@ FString UStateTree::DebugInternalLayoutAsString() const
 	DebugString << PropertyBindings.DebugAsString();
 #endif
 
+	// Task Completion Dispatchers
+	DebugString.Appendf(TEXT("\nTask Completion Dispatchers(%d)\n"), TaskCompletionDispatchers.Num());
+	if (TaskCompletionDispatchers.Num())
+	{
+		DebugString.Appendf(TEXT("  [ (Idx) | %15s | %-30s ]\n"),
+			TEXT("Task Node Idx"), TEXT("Condition"));
+		for (int32 Index = 0; Index < TaskCompletionDispatchers.Num(); ++Index)
+		{
+			const UE::StateTree::FTaskCompletionDispatcher& Dispatcher = TaskCompletionDispatchers[Index];
+			DebugString.Appendf(TEXT("  | (%3d) | %15d | %-30s |\n"),
+				Index,
+				Dispatcher.TaskNodeIndex.Get(),
+				*UEnum::GetDisplayValueAsText(Dispatcher.Condition).ToString());
+		}
+	}
+
 	// Frames
 	DebugString.Appendf(TEXT("\nFrames(%d)\n"), Frames.Num());
 	if (Frames.Num())
@@ -1636,21 +1776,20 @@ FString UStateTree::DebugInternalLayoutAsString() const
 		}
 	}
 
-	// @todo: add output binding batch index info
-
 	// Evaluators
 	DebugString.Appendf(TEXT("\nEvaluators(%d)\n"), EvaluatorsNum);
 	if (EvaluatorsNum)
 	{
-		DebugString.Appendf(TEXT("  [ (Idx) | %-30s | %8s | %14s ]\n"),
-			TEXT("Name"), TEXT("Bindings"), TEXT("Struct Idx"));
+		DebugString.Appendf(TEXT("  [ (Idx) | %-30s | %12s | %12s | %14s ]\n"),
+			TEXT("Name"), TEXT("In Bindings"), TEXT("Out Binding"), TEXT("Struct Idx"));
 		for (int32 EvalIndex = EvaluatorsBegin; EvalIndex < (EvaluatorsBegin + EvaluatorsNum); EvalIndex++)
 		{
 			const FStateTreeEvaluatorBase& Eval = Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
-			DebugString.Appendf(TEXT("  | (%3d) | %-30s | %8d | %14s |\n"),
+			DebugString.Appendf(TEXT("  | (%3d) | %-30s | %12d | %12d | %14s |\n"),
 				EvalIndex,
 				*Eval.Name.ToString(),
 				Eval.BindingsBatch.Get(),
+				Eval.OutputBindingsBatch.Get(),
 				*Eval.InstanceDataHandle.Describe());
 		}
 	}
@@ -1662,8 +1801,8 @@ FString UStateTree::DebugInternalLayoutAsString() const
 		NumberOfTasks += State.TasksNum;
 	}
 
-	DebugString.Appendf(TEXT("\nTasks(%d)\n  [ (Idx) | %-30s | %-30s | %8s | %14s ]\n"),
-		NumberOfTasks, TEXT("State"), TEXT("Name"), TEXT("Bindings"), TEXT("Struct Idx"));
+	DebugString.Appendf(TEXT("\nTasks(%d)\n  [ (Idx) | %-30s | %-30s | %12s | %12s | %14s ]\n"),
+		NumberOfTasks, TEXT("State"), TEXT("Name"), TEXT("In Bindings"), TEXT("Out Bindings"), TEXT("Struct Idx"));
 	for (const FCompactStateTreeState& State : States)
 	{
 		if (State.TasksNum)
@@ -1671,11 +1810,12 @@ FString UStateTree::DebugInternalLayoutAsString() const
 			for (int32 TaskIndex = State.TasksBegin; TaskIndex < (State.TasksBegin + State.TasksNum); TaskIndex++)
 			{
 				const FStateTreeTaskBase& Task = Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
-				DebugString.Appendf(TEXT("  | (%3d) | %-30s | %-30s | %8d | %14s |\n"),
+				DebugString.Appendf(TEXT("  | (%3d) | %-30s | %-30s | %12d | %12d | %14s |\n"),
 					TaskIndex,
 					*State.Name.ToString(),
 					*Task.Name.ToString(),
 					Task.BindingsBatch.Get(),
+					Task.OutputBindingsBatch.Get(),
 					*Task.InstanceDataHandle.Describe());
 			}
 		}
@@ -1683,11 +1823,12 @@ FString UStateTree::DebugInternalLayoutAsString() const
 	for (int32 TaskIndex = GlobalTasksBegin; TaskIndex < (GlobalTasksBegin + GlobalTasksNum); TaskIndex++)
 	{
 		const FStateTreeTaskBase& Task = Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
-		DebugString.Appendf(TEXT("  | (%3d) | %-30s | %-30s | %8d | %14s |\n"),
+		DebugString.Appendf(TEXT("  | (%3d) | %-30s | %-30s | %8d | %12d | %14s |\n"),
 			TaskIndex,
 			TEXT("Global"),
 			*Task.Name.ToString(),
 			Task.BindingsBatch.Get(),
+			Task.OutputBindingsBatch.Get(),
 			*Task.InstanceDataHandle.Describe());
 	}
 
@@ -1726,7 +1867,7 @@ FString UStateTree::DebugInternalLayoutAsString() const
 		}
 	}
 
-	return DebugString.ToString();
+	return FString(DebugString);
 }
 #endif // WITH_EDITOR || WITH_STATETREE_DEBUG
 

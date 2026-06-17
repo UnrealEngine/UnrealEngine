@@ -13,7 +13,7 @@ class ILevelInstanceInterface;
 class ILevelInstanceEditorModule : public IModuleInterface
 {
 public:
-	virtual ~ILevelInstanceEditorModule() {}
+	virtual ~ILevelInstanceEditorModule() = default;
 
 	UE_DEPRECATED(5.5, "This method is deprecated.")
 	virtual void ActivateEditorMode() {}
@@ -28,6 +28,17 @@ public:
 
 	DECLARE_EVENT(ILevelInstanceEditorModule, FTryExitEditorModeEvent);
 	virtual FTryExitEditorModeEvent& OnTryExitEditorMode() = 0;
+
+	/** Broadcasts when the state of a LI being edited changes */
+	enum class ELevelInstanceEditMode : uint8
+	{
+		None,     /** The level instance is not being edited */
+		Original, /** The level instance's original is being edited */
+		Override  /** A level instance override is being edited */
+	};
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLevelInstanceEditModeChanged, ILevelInstanceInterface* /*LevelInstance*/, ELevelInstanceEditMode /*NewMode*/);
+	virtual FOnLevelInstanceEditModeChanged& OnLevelInstanceEditModeChanged() = 0;
+	virtual void BroadcastOnLevelInstanceEditModeChanged(ILevelInstanceInterface* LevelInstance, ELevelInstanceEditMode NewMode) = 0;
 
 	virtual bool IsEditInPlaceStreamingEnabled() const = 0;
 	virtual bool IsSubSelectionEnabled() const = 0;

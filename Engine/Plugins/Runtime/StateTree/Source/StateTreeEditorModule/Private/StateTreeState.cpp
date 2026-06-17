@@ -2,16 +2,28 @@
 
 #include "StateTreeState.h"
 #include "StateTree.h"
+#include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeConditionBase.h"
 #include "StateTreeConsiderationBase.h"
 #include "StateTreeTaskBase.h"
 #include "StateTreeDelegates.h"
 #include "StateTreePropertyHelpers.h"
+#include "StateTreeViewModel.h"
+
 #include "Customizations/StateTreeEditorNodeUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeState)
 
+namespace UE::StateTree::Editor
+{
+	bool bCopyParameterBindingsOnTickByDefault = false;
+	FAutoConsoleVariableRef CVarTickParameterBindingsByDefault(
+		TEXT("StateTree.Editor.TickParameterBindingsByDefault"),
+		bCopyParameterBindingsOnTickByDefault,
+		TEXT("Default value for 'Tick Parameter Bindings' on newly created states.")
+	);
+}
 
 //////////////////////////////////////////////////////////////////////////
 // FStateTreeStateParameters
@@ -63,6 +75,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 }
 
+void FStateTreeTransition::OnNodeAdded(TNotNull<UStateTreeState*> InState, FStateTreeEditorNode& EditorNode)
+{
+	if (UStateTree* StateTree = InState->GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
+}
+
 //////////////////////////////////////////////////////////////////////////
 // UStateTreeState
 
@@ -73,19 +93,25 @@ UStateTreeState::UStateTreeState(const FObjectInitializer& ObjectInitializer)
 	{
 		ID = FGuid::NewGuid();
 		Parameters.ID = FGuid::NewGuid();
+		bCopyParameterBindingsOnTick = UE::StateTree::Editor::bCopyParameterBindingsOnTickByDefault;
 	}
 }
 
 UStateTreeState::~UStateTreeState()
 {
-	UE::StateTree::Delegates::OnPostCompile.RemoveAll(this);
+	UE::StateTree::Delegates::OnPostCompile.Remove(PostCompileHandle);
 }
 
 void UStateTreeState::PostInitProperties()
 {
 	Super::PostInitProperties();
-	
-	UE::StateTree::Delegates::OnPostCompile.AddUObject(this, &UStateTreeState::OnTreeCompiled);
+
+	// Async load should not be registered; it should only be registered in PostLoad.
+	//A newly created object in the editor should register now because it’s not loaded, and PostLoad won’t get called.
+	if (!HasAnyFlags(RF_NeedPostLoad | RF_ClassDefaultObject))
+	{
+		PostCompileHandle = UE::StateTree::Delegates::OnPostCompile.AddUObject(this, &UStateTreeState::OnTreeCompiled);
+	}
 }
 
 void UStateTreeState::OnTreeCompiled(const UStateTree& StateTree)
@@ -103,6 +129,7 @@ void UStateTreeState::PreEditChange(FEditPropertyChain& PropertyAboutToChange)
 	const FStateTreeEditPropertyPath PropertyChainPath(PropertyAboutToChange);
 
 	static const FStateTreeEditPropertyPath StateTypePath(UStateTreeState::StaticClass(), TEXT("Type"));
+	static const FStateTreeEditPropertyPath StateTransitionsPath(UStateTreeState::StaticClass(), TEXT("Transitions"));
 
 	if (PropertyChainPath.IsPathExact(StateTypePath))
 	{
@@ -112,6 +139,12 @@ void UStateTreeState::PreEditChange(FEditPropertyChain& PropertyAboutToChange)
 		{
 			Parameters.ResetParametersAndOverrides();
 		}
+	}
+
+	if (PropertyChainPath.IsPathExact(StateTransitionsPath))
+	{
+		// Copy Transitions so we can do diff compares later
+		PreEditTransitions = Transitions;
 	}
 }
 
@@ -134,12 +167,23 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 	static const FStateTreeEditPropertyPath StateTransitionsConditionsPath(UStateTreeState::StaticClass(), TEXT("Transitions.Conditions"));
 	static const FStateTreeEditPropertyPath StateTransitionsIDPath(UStateTreeState::StaticClass(), TEXT("Transitions.ID"));
 
+	UStateTree* StateTree = GetTypedOuter<UStateTree>();
+	ensure(StateTree);
+
+	TSharedPtr<FStateTreeViewModel> StateTreeViewModel = nullptr;
+	if (UStateTreeEditorData* TreeData = GetTypedOuter<UStateTreeEditorData>())
+	{
+		if (UStateTreeEditingSubsystem* StateTreeEditingSubsystem = TreeData ? GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>() : nullptr)
+		{
+			// Only find, don't create a view model if it doesn't exist
+			StateTreeViewModel = StateTreeEditingSubsystem->FindViewModel(TreeData->GetOuterUStateTree());
+		}
+	}
 
 	// Broadcast name changes so that the UI can update.
 	if (ChangePropertyPath.IsPathExact(StateNamePath))
 	{
-		const UStateTree* StateTree = GetTypedOuter<UStateTree>();
-		if (ensure(StateTree))
+		if (StateTree)
 		{
 			UE::StateTree::Delegates::OnIdentifierChanged.Broadcast(*StateTree);
 		}
@@ -148,8 +192,7 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 	if (ChangePropertyPath.IsPathExact(SelectionBehaviorPath))
 	{
 		// Broadcast selection type changes so that the UI can update.
-		const UStateTree* StateTree = GetTypedOuter<UStateTree>();
-		if (ensure(StateTree))
+		if (StateTree)
 		{
 			UE::StateTree::Delegates::OnIdentifierChanged.Broadcast(*StateTree);
 		}
@@ -216,14 +259,12 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 	// Broadcast subtree parameter layout edits so that the linked states can adapt, and bindings can update.
 	if (ChangePropertyPath.IsPathExact(StateParametersPath))
 	{
-		const UStateTree* StateTree = GetTypedOuter<UStateTree>();
-		if (ensure(StateTree))
+		if (StateTree)
 		{
 			UE::StateTree::Delegates::OnStateParametersChanged.Broadcast(*StateTree, ID);
 		}
 	}
 
-	// Reset delay on completion transitions
 	if (ChangePropertyPath.ContainsPath(StateTransitionsPath))
 	{
 		const int32 TransitionsIndex = ChangePropertyPath.GetPropertyArrayIndex(StateTransitionsPath);
@@ -231,28 +272,98 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 		{
 			FStateTreeTransition& Transition = Transitions[TransitionsIndex];
 
+			// Reset delay on completion transitions
 			if (EnumHasAnyFlags(Transition.Trigger, EStateTreeTransitionTrigger::OnStateCompleted))
 			{
 				Transition.bDelayTransition = false;
 			}
+
+			// Let ViewModel know the transition was modified
+			if (StateTreeViewModel)
+			{
+				StateTreeViewModel->GetTransitionViewModel().HandleOnTransitionModified(this, Transition.ID);
+			}
 		}
 	}
 
-	// Set default state to root and Id on new transitions.
-	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
+	// Test exact path for array modifications
+	if (ChangePropertyPath.IsPathExact(StateTransitionsPath))
 	{
-		if (ChangePropertyPath.IsPathExact(StateTransitionsPath))
+		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
 		{
 			const int32 TransitionsIndex = ChangePropertyPath.GetPropertyArrayIndex(StateTransitionsPath);
 			if (Transitions.IsValidIndex(TransitionsIndex))
 			{
 				FStateTreeTransition& Transition = Transitions[TransitionsIndex];
-				Transition.Trigger = EStateTreeTransitionTrigger::OnStateCompleted;
-				const UStateTreeState* RootState = GetRootState();
-				Transition.State = RootState->GetLinkToState();
+
+				// Only reset Trigger and State to defaults if no explicit state was pre-set.
+				if (!Transition.State.ID.IsValid())
+				{
+					ensureMsgf(Transition.Trigger == EStateTreeTransitionTrigger::OnStateCompleted
+						, TEXT("Set transition trigger but did not set target state. Trigger will be overwritten."));
+
+					Transition.Trigger = EStateTreeTransitionTrigger::OnStateCompleted;
+					const UStateTreeState* RootState = GetRootState();
+					Transition.State = RootState->GetLinkToState();
+				}
 				Transition.ID = FGuid::NewGuid();
+
+				// Notify Transtions ViewModel of new transtion
+				if (StateTreeViewModel)
+				{
+					StateTreeViewModel->GetTransitionViewModel().HandleOnTransitionsAdded(this, { Transition.ID });
+				}
 			}
 		}
+		else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove || PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayClear)
+		{
+			TSet<FGuid> RemovedTransitions;
+			RemovedTransitions.Reserve(PreEditTransitions.Num());
+
+			for (const FStateTreeTransition& PreEditTransition : PreEditTransitions)
+			{
+				if (!Transitions.Contains(PreEditTransition))
+				{
+					RemovedTransitions.Add(PreEditTransition.ID);
+				}
+			}
+
+			// Notify Transtions ViewModel of removed transtions
+			if (StateTreeViewModel)
+			{
+				StateTreeViewModel->GetTransitionViewModel().HandleOnTransitionsRemoved(this, RemovedTransitions);
+			}
+		}
+		else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayMove)
+		{
+			TSet<FGuid> MovedTransitions;
+			MovedTransitions.Reserve(PreEditTransitions.Num());
+
+			if (ensure(PreEditTransitions.Num() == Transitions.Num()))
+			{
+				for (int32 Index = 0; Index < PreEditTransitions.Num(); Index++)
+				{
+					if (PreEditTransitions[Index].ID != Transitions[Index].ID)
+					{
+						MovedTransitions.Add(PreEditTransitions[Index].ID);
+					}
+				}
+			}
+
+			// Notify Transtions ViewModel of removed transtions
+			if (StateTreeViewModel)
+			{
+				StateTreeViewModel->GetTransitionViewModel().HandleOnTransitionsMoved(this, MovedTransitions);
+			}
+		}
+
+		// Always reset temp captured old transitions
+		PreEditTransitions.Reset();
+	}
+
+	if (StateTree)
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
 	}
 
 	if (UStateTreeEditorData* TreeData = GetTypedOuter<UStateTreeEditorData>())
@@ -271,12 +382,18 @@ void UStateTreeState::PostLoad()
 		SetFlags(RF_Transactional);
 	}
 
+	if (!PostCompileHandle.IsValid() && !HasAnyFlags(RF_ClassDefaultObject))
+	{
+		PostCompileHandle = UE::StateTree::Delegates::OnPostCompile.AddUObject(this, &UStateTreeState::OnTreeCompiled);
+	}
+
 #if WITH_EDITORONLY_DATA
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const int32 CurrentStateTreeCustomVersion = GetLinkerCustomVersion(FStateTreeCustomVersion::GUID);
 	constexpr int32 AddedTransitionIdsVersion = FStateTreeCustomVersion::AddedTransitionIds;
 	constexpr int32 OverridableStateParametersVersion = FStateTreeCustomVersion::OverridableStateParameters;
 	constexpr int32 AddedCheckingParentsPrerequisitesVersion = FStateTreeCustomVersion::AddedCheckingParentsPrerequisites;
+	constexpr int32 TickParameterBindingsVersion = FStateTreeCustomVersion::TickParameterBindings;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (CurrentStateTreeCustomVersion < AddedTransitionIdsVersion)
@@ -305,13 +422,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		bCheckPrerequisitesWhenActivatingChildDirectly = false;
 	}
-	
+
+	if (CurrentStateTreeCustomVersion < TickParameterBindingsVersion)
+	{
+		// For backward compatibility: Linked and LinkedAsset states always ticked parameter bindings before this option was added.
+		bCopyParameterBindingsOnTick = (Type == EStateTreeStateType::Linked || Type == EStateTreeStateType::LinkedAsset);
+	}
+
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 	for (FStateTreeEditorNode& EnterConditionEditorNode : EnterConditions)
 	{
-		if (FStateTreeNodeBase* ConditionNode = EnterConditionEditorNode.Node.GetMutablePtr<FStateTreeNodeBase>())
+		if (FStateTreeNodeBase* ConditionNode = EnterConditionEditorNode.GetNode().GetPtr<FStateTreeNodeBase>())
 		{
 			UE::StateTreeEditor::EditorNodeUtils::ConditionalUpdateNodeInstanceData(EnterConditionEditorNode, *this);
 			ConditionNode->PostLoad(EnterConditionEditorNode.GetInstance());
@@ -320,7 +443,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	for (FStateTreeEditorNode& ConsiderationEditorNode : Considerations)
 	{
-		if (FStateTreeNodeBase* ConsiderationNode = ConsiderationEditorNode.Node.GetMutablePtr<FStateTreeNodeBase>())
+		if (FStateTreeNodeBase* ConsiderationNode = ConsiderationEditorNode.GetNode().GetPtr<FStateTreeNodeBase>())
 		{
 			UE::StateTreeEditor::EditorNodeUtils::ConditionalUpdateNodeInstanceData(ConsiderationEditorNode, *this);
 			ConsiderationNode->PostLoad(ConsiderationEditorNode.GetInstance());
@@ -329,14 +452,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	for (FStateTreeEditorNode& TaskEditorNode : Tasks)
 	{
-		if (FStateTreeNodeBase* TaskNode = TaskEditorNode.Node.GetMutablePtr<FStateTreeNodeBase>())
+		if (FStateTreeNodeBase* TaskNode = TaskEditorNode.GetNode().GetPtr<FStateTreeNodeBase>())
 		{
 			UE::StateTreeEditor::EditorNodeUtils::ConditionalUpdateNodeInstanceData(TaskEditorNode, *this);
 			TaskNode->PostLoad(TaskEditorNode.GetInstance());
 		}
 	}
 
-	if (FStateTreeNodeBase* SingleTaskNode = SingleTask.Node.GetMutablePtr<FStateTreeNodeBase>())
+	if (FStateTreeNodeBase* SingleTaskNode = SingleTask.GetNode().GetPtr<FStateTreeNodeBase>())
 	{
 		UE::StateTreeEditor::EditorNodeUtils::ConditionalUpdateNodeInstanceData(SingleTask, *this);
 		SingleTaskNode->PostLoad(SingleTask.GetInstance());
@@ -346,7 +469,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		for (FStateTreeEditorNode& TransitionConditionEditorNode : Transition.Conditions)
 		{
-			if (FStateTreeNodeBase* ConditionNode = TransitionConditionEditorNode.Node.GetMutablePtr<FStateTreeNodeBase>())
+			if (FStateTreeNodeBase* ConditionNode = TransitionConditionEditorNode.GetNode().GetPtr<FStateTreeNodeBase>())
 			{
 				UE::StateTreeEditor::EditorNodeUtils::ConditionalUpdateNodeInstanceData(TransitionConditionEditorNode, *this);
 				ConditionNode->PostLoad(TransitionConditionEditorNode.GetInstance());
@@ -400,6 +523,11 @@ void UStateTreeState::SetParametersPropertyOverridden(const FGuid PropertyID, co
 			}
 		}
 	}
+
+	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
 }
 
 const FInstancedPropertyBag* UStateTreeState::GetDefaultParameters() const
@@ -435,7 +563,7 @@ const UStateTreeState* UStateTreeState::GetRootState() const
 	return RootState;
 }
 
-const UStateTreeState* UStateTreeState::GetNextSiblingState() const
+UStateTreeState* UStateTreeState::GetNextSiblingState() const
 {
 	if (!Parent)
 	{
@@ -458,7 +586,7 @@ const UStateTreeState* UStateTreeState::GetNextSiblingState() const
 	return nullptr;
 }
 
-const UStateTreeState* UStateTreeState::GetNextSelectableSiblingState() const
+UStateTreeState* UStateTreeState::GetNextSelectableSiblingState() const
 {
 	if (!Parent)
 	{
@@ -474,7 +602,7 @@ const UStateTreeState* UStateTreeState::GetNextSelectableSiblingState() const
 	for (int32 ChildIdx = StartChildIndex + 1; ChildIdx < Parent->Children.Num(); ChildIdx++)
 	{
 		// Select the next enabled and selectable sibling
-		const UStateTreeState* State =Parent->Children[ChildIdx];
+		UStateTreeState* State = Parent->Children[ChildIdx];
 		if (State->SelectionBehavior != EStateTreeStateSelectionBehavior::None
 			&& State->bEnabled)
 		{
@@ -487,14 +615,14 @@ const UStateTreeState* UStateTreeState::GetNextSelectableSiblingState() const
 
 FString UStateTreeState::GetPath() const
 {
-	TArray<const UStateTreeState*> States;
+	TArray<const UStateTreeState*, TInlineAllocator<8>> States;
 	for (const UStateTreeState* CurrState = this; CurrState; CurrState = CurrState->Parent)
 	{
 		States.Add(CurrState);
 	}
 	Algo::Reverse(States);
 	
-	FStringBuilderBase Result;
+	TStringBuilder<256> Result;
 	for (const UStateTreeState* CurrState : States)
 	{
 		if (Result.Len() > 0)
@@ -504,7 +632,7 @@ FString UStateTreeState::GetPath() const
 		Result.Append(CurrState->Name.ToString());
 	}
 
-	return Result.ToString();
+	return FString(Result);
 }
 
 FStateTreeStateLink UStateTreeState::GetLinkToState() const
@@ -537,6 +665,11 @@ void UStateTreeState::SetLinkedState(FStateTreeStateLink InStateLink)
 	Parameters.bFixedLayout = true;
 	UpdateParametersFromLinkedSubtree();
 	SelectionBehavior = EStateTreeStateSelectionBehavior::TryEnterState;
+
+	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
 }
 
 void UStateTreeState::SetLinkedStateAsset(UStateTree* InLinkedAsset)
@@ -549,4 +682,55 @@ void UStateTreeState::SetLinkedStateAsset(UStateTree* InLinkedAsset)
 	Parameters.bFixedLayout = true;
 	UpdateParametersFromLinkedSubtree();
 	SelectionBehavior = EStateTreeStateSelectionBehavior::TryEnterState;
+
+	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
+}
+
+UStateTreeState& UStateTreeState::AddChildState(const FName ChildName, const EStateTreeStateType StateType)
+{
+	UStateTreeState* ChildState = NewObject<UStateTreeState>(this, FName(), RF_Transactional);
+	check(ChildState);
+	ChildState->Name = ChildName;
+	ChildState->Parent = this;
+	ChildState->Type = StateType;
+	Children.Add(ChildState);
+	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
+	return *ChildState;
+}
+
+void UStateTreeState::OnNodeAdded(FStateTreeEditorNode& EditorNode)
+{
+	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
+}
+
+FStateTreeTransition& UStateTreeState::AddTransition(const EStateTreeTransitionTrigger InTrigger, const EStateTreeTransitionType InType, const UStateTreeState* InState)
+{
+	FStateTreeTransition& Transition = Transitions.Emplace_GetRef(InTrigger, InType, InState);
+	AddTransitionImpl(Transition);
+	return Transition;
+}
+
+FStateTreeTransition& UStateTreeState::AddTransition(const EStateTreeTransitionTrigger InTrigger, const FGameplayTag InEventTag, const EStateTreeTransitionType InType, const UStateTreeState* InState)
+{
+	FStateTreeTransition& Transition = Transitions.Emplace_GetRef(InTrigger, InEventTag, InType, InState);
+	AddTransitionImpl(Transition);
+	return Transition;
+}
+
+void UStateTreeState::AddTransitionImpl(FStateTreeTransition& Transition)
+{
+	Transition.ID = FGuid::NewGuid();
+	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
 }

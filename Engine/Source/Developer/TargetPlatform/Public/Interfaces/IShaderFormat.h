@@ -106,9 +106,6 @@ public:
 	 */
 	virtual void ModifyShaderCompilerInput(FShaderCompilerInput& Input) const { }
 
-	UE_DEPRECATED(5.6, "Use overload accepting a const FCompressedBuffer& for symbol data")
-	virtual void NotifyShaderCompiled(const TConstArrayView<uint8>& SymbolData, FName Format, const FString& DebugInfo = FString()) const { }
-
 	/**
 	 * Called when a shader resource is cooked, so the shader format can perform platform-specific operations on the debug data.
 	 * Does nothing on platforms that make no use of the symbol data.
@@ -133,10 +130,9 @@ public:
 	 * Compile the specified preprocessed shader.
 	 */
 	virtual void CompilePreprocessedShader(
-		const FShaderCompilerInput& Input, 
-		const FShaderPreprocessOutput& PreprocessOutput, 
-		FShaderCompilerOutput& Output, 
-		const FString& WorkingDirectory) const {}
+		const FShaderCompilerInput& Input,
+		const FShaderPreprocessOutput& PreprocessOutput,
+		FShaderCompilerOutput& Output) const {}
 
 	/**
 	 * Compile the specified preprocessed shaders; only called if the call to RequiresSecondaryCompile given the first preprocess 
@@ -146,12 +142,11 @@ public:
 	 * require secondary compilation and is used by the RHI to differentiate packed shader code from single shaders)
 	 */
 	virtual void CompilePreprocessedShader(
-		const FShaderCompilerInput& Input, 
-		const FShaderPreprocessOutput& PrimaryPreprocessOutput, 
-		const FShaderPreprocessOutput& SecondaryPreprocessOutput, 
-		FShaderCompilerOutput& PrimaryOutput, 
-		FShaderCompilerOutput& SecondaryOutput,
-		const FString& WorkingDirectory) const {}
+		const FShaderCompilerInput& Input,
+		const FShaderPreprocessOutput& PrimaryPreprocessOutput,
+		const FShaderPreprocessOutput& SecondaryPreprocessOutput,
+		FShaderCompilerOutput& PrimaryOutput,
+		FShaderCompilerOutput& SecondaryOutput) const {}
 
 	/**
 	 * Predicate which should return true if a second preprocess & compilation is required given the initial preprocess output.
@@ -215,5 +210,5 @@ public:
 
 public:
 	/** Virtual destructor. */
-	virtual ~IShaderFormat() { }
+	virtual ~IShaderFormat() = default;
 };

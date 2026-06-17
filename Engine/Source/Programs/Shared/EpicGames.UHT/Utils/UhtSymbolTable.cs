@@ -11,7 +11,7 @@ namespace EpicGames.UHT.Utils
 	/// <summary>
 	/// Symbol table
 	/// </summary>
-	internal class UhtSymbolTable
+	internal sealed class UhtSymbolTable
 	{
 
 		/// <summary>

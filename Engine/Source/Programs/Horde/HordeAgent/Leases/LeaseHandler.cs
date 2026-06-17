@@ -3,6 +3,7 @@
 using System.Diagnostics;
 using EpicGames.Core;
 using EpicGames.Horde.Agents.Leases;
+using EpicGames.Horde.Agents.Metrics;
 using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
 using HordeAgent.Services;
@@ -47,10 +48,10 @@ namespace HordeAgent.Leases
 		/// <summary>
 		/// Reason for cancellation
 		/// </summary>
-		public string CancellationReason => _cancellationReason ?? "unknown";
+		public string CancellationReason => _outcomeReason.ToString();
 
-		readonly CancellationTokenSource _cancellationSource = new CancellationTokenSource();
-		string? _cancellationReason;
+		readonly CancellationTokenSource _cancellationSource = new ();
+		LeaseOutcomeReason _outcomeReason = LeaseOutcomeReason.None;
 
 		/// <summary>
 		/// Constructor
@@ -84,24 +85,35 @@ namespace HordeAgent.Leases
 		/// <summary>
 		/// Starts executing the lease
 		/// </summary>
-		public void Start(ISession session, Tracer tracer, ILogger logger, LeaseLoggerFactory leaseLoggerFactory)
+		public void Start(ISession session, ISystemMetrics systemMetrics, Tracer tracer, ILogger logger, LeaseLoggerFactory leaseLoggerFactory)
 		{
-			Result = Task.Run(() => HandleLeaseAsync(session, tracer, logger, leaseLoggerFactory));
+			Result = Task.Run(async () =>
+			{
+				try
+				{
+					return await HandleLeaseAsync(session, systemMetrics, tracer, logger, leaseLoggerFactory);
+				}
+				catch (Exception e)
+				{
+					logger.LogError(e, "Unhandled exception while executing lease: {Message} ", e.Message);
+					throw;
+				}
+			});
 		}
 
 		/// <summary>
 		/// Cancels the lease
 		/// </summary>
-		public void Cancel(string reason)
+		public void Cancel(LeaseOutcomeReason reason)
 		{
-			Interlocked.CompareExchange(ref _cancellationReason, reason, null);
+			_outcomeReason = reason;
 			_cancellationSource.Cancel();
 		}
 
 		/// <summary>
 		/// Handle a lease request
 		/// </summary>
-		async Task<LeaseResult> HandleLeaseAsync(ISession session, Tracer tracer, ILogger logger, LeaseLoggerFactory leaseLoggerFactory)
+		async Task<LeaseResult> HandleLeaseAsync(ISession session, ISystemMetrics systemMetrics, Tracer tracer, ILogger logger, LeaseLoggerFactory leaseLoggerFactory)
 		{
 			using TelemetrySpan span = tracer.StartActiveSpan($"{nameof(LeaseHandler)}.{nameof(HandleLeaseAsync)}");
 			span.SetAttribute("horde.lease.id", RpcLease.Id.ToString());
@@ -109,8 +121,11 @@ namespace HordeAgent.Leases
 			span.SetAttribute("horde.agent.session_id", session.SessionId.ToString());
 			logger.LogInformation("Handling lease {LeaseId}: {LeaseTypeUrl}", Id, RpcLease.Payload.TypeUrl);
 
+			Stopwatch leaseDuration = Stopwatch.StartNew();
+			CpuTimeMetrics? cpuTimeStart = systemMetrics.GetCpuTime();
+
 			// Get the lease outcome
-			LeaseResult result = LeaseResult.Failed;
+			LeaseResult result = new (LeaseOutcome.Failed, LeaseOutcomeReason.UnexpectedError);
 			try
 			{
 				span.SetAttribute("horde.lease.task", RpcPayload.TypeUrl);
@@ -126,6 +141,7 @@ namespace HordeAgent.Leases
 				span.SetStatus(Status.Error);
 				span.RecordException(ex);
 			}
+			CpuTimeMetrics? cpuTimeEnd = systemMetrics.GetCpuTime();
 
 			// Update the state of the lease
 			RpcLease newRpcLease = new RpcLease(RpcLease);
@@ -133,14 +149,19 @@ namespace HordeAgent.Leases
 			{
 				newRpcLease.State = RpcLeaseState.Cancelled;
 				newRpcLease.Outcome = RpcLeaseOutcome.Failed;
+				newRpcLease.OutcomeReasons.AddRange(RpcLease.ToProtobufOutcomeReasons(result.OutcomeReason | _outcomeReason));
 				newRpcLease.Output = Google.Protobuf.ByteString.Empty;
 			}
 			else
 			{
+				LeaseOutcomeReason reason = result.Outcome is LeaseOutcome.Success ? result.OutcomeReason : result.OutcomeReason | _outcomeReason;
 				newRpcLease.State = (result.Outcome == LeaseOutcome.Cancelled) ? RpcLeaseState.Cancelled : RpcLeaseState.Completed;
 				newRpcLease.Outcome = (RpcLeaseOutcome)result.Outcome;
+				newRpcLease.OutcomeReasons.AddRange(RpcLease.ToProtobufOutcomeReasons(reason));
 				newRpcLease.Output = (result.Output != null) ? ByteString.CopyFrom(result.Output) : ByteString.Empty;
 			}
+
+			newRpcLease.Metrics = CalculateLeaseMetrics(cpuTimeStart, cpuTimeEnd, leaseDuration.Elapsed, span, logger);
 			RpcLease = newRpcLease;
 
 			logger.LogInformation("Transitioning lease {LeaseId} to {State}, outcome={Outcome}", Id, RpcLease.State, RpcLease.Outcome);
@@ -181,37 +202,42 @@ namespace HordeAgent.Leases
 			logger.LogInformation("Running child process: {Executable} {CommandLine}", CommandLineArguments.Quote(executable), commandLine);
 			try
 			{
-				using (ManagedProcessGroup processGroup = new ManagedProcessGroup())
-				using (ManagedProcess process = new ManagedProcess(processGroup, executable, commandLine, null, environment, ProcessPriorityClass.Normal))
-				{
-					for (; ; )
-					{
-						string? line = await process.ReadLineAsync(cancellationToken);
-						if (line == null)
-						{
-							break;
-						}
-
-						JsonLogEvent jsonLogEvent;
-						if (JsonLogEvent.TryParse(line, out jsonLogEvent))
-						{
-							logger.LogJsonLogEvent(jsonLogEvent);
-						}
-						else
-						{
-							logger.LogInformation("{Line}", line);
-						}
-					}
-
-					await process.WaitForExitAsync(CancellationToken.None);
-					return process.ExitCode;
-				}
+				using ManagedProcessGroup processGroup = new ManagedProcessGroup();
+				using ManagedProcess process = new ManagedProcess(processGroup, executable, commandLine, null, environment, ProcessPriorityClass.Normal);
+				return await RunProcessCoreAsync(process, logger, cancellationToken);
 			}
 			catch (Exception ex)
 			{
 				logger.LogError(ex, "Failed to run process: {Message}", ex.Message);
 				throw;
 			}
+		}
+
+		/// <summary>
+		/// Core process execution loop
+		/// </summary>
+		private static async Task<int> RunProcessCoreAsync(ManagedProcess process, ILogger logger, CancellationToken cancellationToken)
+		{
+			for (; ; )
+			{
+				string? line = await process.ReadLineAsync(cancellationToken);
+				if (line == null)
+				{
+					break;
+				}
+
+				if (JsonLogEvent.TryParse(line, out JsonLogEvent jsonLogEvent))
+				{
+					logger.LogJsonLogEvent(jsonLogEvent);
+				}
+				else
+				{
+					logger.LogInformation("{Line}", line);
+				}
+			}
+
+			await process.WaitForExitAsync(CancellationToken.None);
+			return process.ExitCode;
 		}
 
 		/// <summary>
@@ -236,6 +262,46 @@ namespace HordeAgent.Leases
 				IEnumerable<string> allArguments = arguments.Prepend(entryAssembly.FullName);
 				return await RunProcessAsync("dotnet", allArguments, environment, logger, cancellationToken);
 			}
+		}
+
+		private static RpcLeaseMetrics CalculateLeaseMetrics(CpuTimeMetrics? cpuTimeStart, CpuTimeMetrics? cpuTimeEnd, TimeSpan leaseDuration, TelemetrySpan span, ILogger logger)
+		{
+			RpcLeaseMetrics metrics = new()
+			{
+				SetupTimeMs = 0, // TODO: Implement
+				TeardownTimeMs = 0, // TODO: Implement
+				GlobalCpuUtilization = 0.0f,
+				CpuCount = Environment.ProcessorCount,
+			};
+			try
+			{
+				if (cpuTimeStart != null && cpuTimeEnd != null)
+				{
+					CpuTimeMetrics cpuTimeSpent = cpuTimeEnd.Subtract(cpuTimeStart);
+					TimeSpan totalCpuTimeSpent = cpuTimeSpent.User + cpuTimeSpent.System;
+					TimeSpan totalCpuTimeAvailable = Environment.ProcessorCount * leaseDuration;
+				
+					// Prevent the unlikely divide by zero below
+					totalCpuTimeAvailable = totalCpuTimeAvailable == TimeSpan.Zero ? TimeSpan.FromMilliseconds(1) : totalCpuTimeAvailable;
+				
+					metrics.GlobalCpuUtilization = totalCpuTimeSpent / totalCpuTimeAvailable;
+					metrics.GlobalCpuTime = new RpcLeaseMetricCpuTime
+					{
+						UserMs = (uint)Math.Min(uint.MaxValue, cpuTimeSpent.User.TotalMilliseconds),
+						SystemMs = (uint)Math.Min(uint.MaxValue, cpuTimeSpent.System.TotalMilliseconds),
+						IdleMs = (uint)Math.Min(uint.MaxValue, cpuTimeSpent.Idle.TotalMilliseconds),
+					};
+					span.SetAttribute("horde.lease.cpu.time_spent_ms", (uint)totalCpuTimeSpent.TotalMilliseconds);
+					span.SetAttribute("horde.lease.cpu.time_available_ms", (uint)totalCpuTimeAvailable.TotalMilliseconds);
+					span.SetAttribute("horde.lease.cpu.utilization", metrics.GlobalCpuUtilization);
+					span.SetAttribute("horde.lease.cpu.num_cores", metrics.CpuCount);
+				}
+			}
+			catch (Exception e)
+			{
+				logger.LogWarning(e, "Failed to calculate lease metrics");
+			}
+			return metrics;
 		}
 	}
 

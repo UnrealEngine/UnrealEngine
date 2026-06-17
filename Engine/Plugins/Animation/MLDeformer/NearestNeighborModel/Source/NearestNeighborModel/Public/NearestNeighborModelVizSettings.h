@@ -21,9 +21,6 @@ class UNearestNeighborModelVizSettings
 	GENERATED_BODY()
 #if	WITH_EDITORONLY_DATA
 public:
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	static FName GetNearestNeighborActorsOffsetPropertyName() { return FName(); }
-
 	static FName GetNearestNeighborIdsPropertyName() { return GET_MEMBER_NAME_CHECKED(UNearestNeighborModelVizSettings, NearestNeighborIds); }
 	
 	/** Whether to show verts */
@@ -46,12 +43,6 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Live Settings", meta = (DisplayName = "Part Id"))
 	int32 NeighborStatsPartId = 0;
-
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	void SetNearestNeighborActorsOffset(float InOffset) { }
-
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	float GetNearestNeighborActorsOffset() const { return 0.0f; }
 
 	void SetNearestNeighborIds(const TArray<int32>& InNearestNeighborIds) { NearestNeighborIds = InNearestNeighborIds; }
 #endif

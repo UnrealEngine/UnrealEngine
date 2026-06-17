@@ -80,6 +80,7 @@ public:
 
 		bool bCreateContainerInstanceHierarchy;
 		bool bShouldRegisterEditorDeletages = true;
+		bool bShouldGatherInternalActors = true;
 
 		/* Custom filter function used to filter actors descriptors. */
 		TUniqueFunction<bool(const FWorldPartitionActorDesc*)> FilterActorDescFunc;
@@ -106,6 +107,14 @@ public:
 
 	DECLARE_EVENT_OneParam(UActorDescContainerInstance, FActorReplacedEvent, FWorldPartitionActorDescInstance*);
 	FActorReplacedEvent OnActorReplacedEvent;
+	
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FActorDescInstanceAddedToContainerEvent, UActorDescContainerInstance*, FWorldPartitionActorDescInstance*);
+	UE_EXPERIMENTAL(5.8, "This new static delegate is experimental and the API is subject to change.")
+	static ENGINE_API FActorDescInstanceAddedToContainerEvent OnActorDescInstanceAddedToContainer;
+	
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FActorDescInstanceRemovedFromContainerEvent, UActorDescContainerInstance*, FWorldPartitionActorDescInstance*);
+	UE_EXPERIMENTAL(5.8, "This new static delegate is experimental and the API is subject to change.")
+	static ENGINE_API FActorDescInstanceRemovedFromContainerEvent OnActorDescInstanceRemovedFromContainer;
 
 	ENGINE_API virtual void Initialize(const FInitializeParams& InParams);
 	bool IsInitialized() const { return bIsInitialized; }
@@ -173,6 +182,7 @@ private:
 
 	void OnActorDescAdded(FWorldPartitionActorDesc* InActorDesc);
 	void OnActorDescRemoved(FWorldPartitionActorDesc* InActorDesc);
+	void OnActorDescPreUpdate(FWorldPartitionActorDesc* InActorDesc);
 	void OnActorDescUpdating(FWorldPartitionActorDesc* InActorDesc);
 	void OnActorDescUpdated(FWorldPartitionActorDesc* InActorDesc);
 

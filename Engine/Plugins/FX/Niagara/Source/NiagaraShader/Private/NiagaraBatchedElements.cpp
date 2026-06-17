@@ -146,7 +146,7 @@ void FBatchedElementNiagaraVolumeAttribute::BindShaders(FRHICommandList& RHICmdL
 		PassParameters.InAttributeUVAndChannel[i].X = AttributeUV.X;
 		PassParameters.InAttributeUVAndChannel[i].Y = AttributeUV.Y;
 		PassParameters.InAttributeUVAndChannel[i].Z = AttributeUV.Z;
-		reinterpret_cast<int32&>(PassParameters.InAttributeUVAndChannel[i].W) = AttributeChannel;
+		FMemory::Memcpy(&PassParameters.InAttributeUVAndChannel[i].W, &AttributeChannel, sizeof(int32));
 	}
 	PassParameters.InTileUV			= TileUVs;
 	PassParameters.InColorWeights	= FMatrix44f(ColorWeights);

@@ -32,7 +32,6 @@ public:
 	virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> InStructPropertyHandle, class IDetailChildrenBuilder& InStructBuilder, IPropertyTypeCustomizationUtils& InStructCustomizationUtils) override;
 
 protected:
-	TArray<TWeakObjectPtr<UControlRig>> ControlRigObjects;
 	TSharedPtr<FControlRigShapeNameList> ControlRigShapeNameList;
 
 	static UControlRig* GetControlRig(UControlRigWrapperObject* ControlRigWrapperObject);

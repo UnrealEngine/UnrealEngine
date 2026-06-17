@@ -3,6 +3,7 @@
 #include "ConversationGraphNode_Knot.h"
 #include "ConversationGraphNode.h"
 #include "ConversationNode.h"
+#include "Kismet2/Kismet2NameValidators.h"
 #include "SGraphNodeKnot.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ConversationGraphNode_Knot)

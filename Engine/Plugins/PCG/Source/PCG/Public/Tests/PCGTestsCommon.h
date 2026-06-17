@@ -3,11 +3,13 @@
 #pragma once
 
 #include "PCGData.h"
+#include "PCGGraph.h"
 #include "PCGPoint.h"
 #include "PCGSettings.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGPointArrayData.h"
+#include "Elements/PCGCreateAttribute.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
@@ -17,8 +19,10 @@
 
 #define UE_API PCG_API
 
+class ALandscape;
 class IPCGElement;
 class UPCGComponent;
+class UPCGMetadata;
 class UPCGNode;
 class UPCGParamData;
 class UPCGPolyLineData;
@@ -55,6 +59,44 @@ namespace PCGTestsCommon
 		int32 Seed;
 		FRandomStream RandomStream;
 	};
+
+#if WITH_EDITOR
+	/** Spawn a small flat landscape (Z=0 everywhere) in the given world. */
+	ALandscape* CreateFlatLandscape(UWorld* World, const FTransform& Transform = FTransform::Identity);
+
+	/** Spawn a landscape with layered Perlin noise (hills, medium detail, small bumps). Deterministic for a given Seed. */
+	ALandscape* CreatePerlinLandscape(UWorld* World, const FTransform& Transform = FTransform::Identity, int32 Seed = 0);
+
+	/** Add a CreatePoints node to a graph with the given transforms (world space). */
+	UPCGNode* AddCreatePointsNode(UPCGGraph* Graph, TArrayView<const FTransform> Transforms);
+
+	/** Add a CreateAttributeSet node to a graph. Sets the type and value from the C++ type. */
+	template <typename T>
+	UPCGNode* AddCreateAttributeSetNode(UPCGGraph* Graph, FName AttributeName, const T& Value)
+	{
+		UPCGCreateAttributeSetSettings* Settings = nullptr;
+		UPCGNode* Node = Graph->AddNodeOfType<UPCGCreateAttributeSetSettings>(Settings);
+		Settings->OutputTarget.SetAttributeName(AttributeName);
+
+		FPCGMetadataTypesConstantStruct& Attr = Settings->AttributeTypes;
+		if constexpr (std::is_same_v<T, bool>)            { Attr.Type = EPCGMetadataTypes::Boolean;    Attr.BoolValue = Value; }
+		else if constexpr (std::is_same_v<T, int32>)      { Attr.Type = EPCGMetadataTypes::Integer32;  Attr.Int32Value = Value; }
+		else if constexpr (std::is_same_v<T, int64>)      { Attr.Type = EPCGMetadataTypes::Integer64;  Attr.IntValue = Value; }
+		else if constexpr (std::is_same_v<T, float>)      { Attr.Type = EPCGMetadataTypes::Float;      Attr.FloatValue = Value; }
+		else if constexpr (std::is_same_v<T, double>)     { Attr.Type = EPCGMetadataTypes::Double;     Attr.DoubleValue = Value; }
+		else if constexpr (std::is_same_v<T, FVector2D>)  { Attr.Type = EPCGMetadataTypes::Vector2;    Attr.Vector2Value = Value; }
+		else if constexpr (std::is_same_v<T, FVector>)    { Attr.Type = EPCGMetadataTypes::Vector;     Attr.VectorValue = Value; }
+		else if constexpr (std::is_same_v<T, FVector4>)   { Attr.Type = EPCGMetadataTypes::Vector4;    Attr.Vector4Value = Value; }
+		else if constexpr (std::is_same_v<T, FQuat>)      { Attr.Type = EPCGMetadataTypes::Quaternion; Attr.QuatValue = Value; }
+		else if constexpr (std::is_same_v<T, FRotator>)   { Attr.Type = EPCGMetadataTypes::Rotator;    Attr.RotatorValue = Value; }
+		else if constexpr (std::is_same_v<T, FTransform>) { Attr.Type = EPCGMetadataTypes::Transform;  Attr.TransformValue = Value; }
+		else if constexpr (std::is_same_v<T, FString>)    { Attr.Type = EPCGMetadataTypes::String;     Attr.StringValue = Value; }
+		else if constexpr (std::is_same_v<T, FName>)      { Attr.Type = EPCGMetadataTypes::Name;       Attr.NameValue = Value; }
+		else { static_assert(sizeof(T) == 0, "Unsupported type for AddCreateAttributeSetNode"); }
+
+		return Node;
+	}
+#endif // WITH_EDITOR
 
 	AActor* CreateTemporaryActor();
 	UPCGParamData* CreateEmptyParamData();
@@ -139,6 +181,33 @@ namespace PCGTestsCommon
 
 	/** Validates that two Spatial Points are identical */
 	bool PointsAreIdentical(const FPCGPoint& FirstPoint, const FPCGPoint& SecondPoint);
+
+#if WITH_EDITOR
+	/**
+	 * Verifies DataCollection contains exactly one item, then calls Validator on it.
+	 * Returns false (with a logged failure) if the count check fails, otherwise returns
+	 * whatever Validator returns.
+	 */
+	bool ValidateSingleTaggedData(FAutomationTestBase* Test, const FPCGDataCollection& DataCollection, TFunctionRef<bool(const FPCGTaggedData&)> Validator);
+
+	/** Per-entry comparator for CompareDataCollections. Index is the TaggedData index. */
+	using FTaggedDataComparator = TFunctionRef<bool(FAutomationTestBase* Test, int32 Index, const FPCGTaggedData& Expected, const FPCGTaggedData& Actual)>;
+
+	/**
+	 * Compare two data collections structurally (same tagged data count, matching data types per entry),
+	 * then delegate per-entry content comparison to InComparator.
+	 */
+	bool CompareDataCollections(FAutomationTestBase* Test, const FPCGDataCollection& Expected, const FPCGDataCollection& Actual, FTaggedDataComparator InComparator);
+
+	/** Convenience overload: compares data collections assuming all entries are point data. */
+	bool ComparePointDataCollections(FAutomationTestBase* Test, const FPCGDataCollection& Expected, const FPCGDataCollection& Actual);
+
+	/** Compare two UPCGBasePointData objects: native point properties and metadata attributes. */
+	bool CompareBasePointData(FAutomationTestBase* Test, const UPCGBasePointData* Expected, const UPCGBasePointData* Actual);
+
+	/** Compare metadata attributes. Checks attribute names, types, and per-entry values. */
+	bool CompareMetadata(FAutomationTestBase* Test, const UPCGMetadata* Expected, const UPCGMetadata* Actual, int32 NumEntries);
+#endif // WITH_EDITOR
 
 	/** Generates settings based upon a UPCGSettings subclass */
 	template<typename SettingsType>

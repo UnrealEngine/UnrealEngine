@@ -26,6 +26,7 @@ class UInterchangeBaseNodeContainer;
 class UInterchangeTextureFactoryNode;
 class UInterchangeStaticMeshFactoryNode;
 class UInterchangeMaterialInstanceFactoryNode;
+class UInterchangeGenericCommonMeshesProperties;
 
 UENUM()
 enum class EMegascanImportType
@@ -93,6 +94,11 @@ class UMegascansMaterialParentSettings : public UDeveloperSettings
 public:
 	UPROPERTY(EditAnywhere, config, Category = "Parent Materials", meta = (DisplayName = "Megascan Parent Materials"))
 	TMap<EMegascanMaterialType, FMegascanMaterialPair> MaterialParents;
+
+	// Version of the plugin materials that were last copied into this project.
+	// Used to detect breaking changes when the plugin is updated.
+	UPROPERTY(config)
+	FString CopiedMaterialVersion;
 };
 
 UCLASS(BlueprintType)
@@ -108,6 +114,8 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Megascans", meta = (DisplayName = "Megascan Import Settings"))
 	TObjectPtr<UMegascansMaterialParentSettings> MegascansMaterialParentSettings;
+
+	void SetCommonMeshesProperties(TWeakObjectPtr<UInterchangeGenericCommonMeshesProperties> InCommonMeshesProperties) { CommonMeshesProperties = InCommonMeshesProperties; }
 
 protected:
 	virtual void ExecutePipeline(
@@ -185,6 +193,9 @@ private:
 private:
 	UPROPERTY()
 	TObjectPtr<UInterchangeBaseNodeContainer> BaseNodeContainer = nullptr;
+
+	UPROPERTY(Transient)
+	TWeakObjectPtr<UInterchangeGenericCommonMeshesProperties> CommonMeshesProperties;
 
 	EMegascanImportTier MegascanAssetTier = EMegascanImportTier::Invalid;
 	bool bVirtualTexturesImported         = false;

@@ -10,6 +10,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Physics/GenericPhysicsInterface.h"
+#include "Physics/PhysicsReplicationQuantization.h"
 #include "PhysicsEngine/ClusterUnionReplicatedProxyComponent.h"
 #include "PhysicsEngine/ExternalSpatialAccelerationPayload.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
@@ -116,6 +117,15 @@ UClusterUnionComponent::UClusterUnionComponent(const FObjectInitializer& ObjectI
 	bEnableDamageFromCollision = true;
 }
 
+UClusterUnionComponent::~UClusterUnionComponent()
+{
+	ensureMsgf(
+		!PhysicsProxy,
+		TEXT("ClusterUnionComponent %s destroyed while still attached to physics proxy. "
+			"BeginDestroy() might be overridden without a base class call."),
+			*GetName());
+}
+
 FPhysScene_Chaos* UClusterUnionComponent::GetChaosScene() const
 {
 	if (AActor* Owner = GetOwner(); Owner && Owner->GetWorld())
@@ -185,7 +195,7 @@ void UClusterUnionComponent::AddComponentToCluster(UPrimitiveComponent* InCompon
 
 	if (Objects.IsEmpty())
 	{
-		UE_LOG(LogClusterUnion, Warning, TEXT("Trying to add a component [%p] with no physics objects to a cluster union...ignoring"), InComponent)
+		UE_LOGF(LogClusterUnion, Warning, "Trying to add a component [%p] with no physics objects to a cluster union...ignoring", InComponent)
 		return;
 	}
 
@@ -787,11 +797,20 @@ void UClusterUnionComponent::OnCreatePhysicsState()
 			OnRep_RigidState();
 		}
 	}
+
+	// Cluster union skips UPrimitiveComponent::OnCreatePhysicsState (where the
+	// PhysicsReplicationQuantization registration hook lives). Register here, after
+	// PhysicsProxy is initialized. GetPhysicsObjectByName(NAME_None) returns null
+	// until then so this must come last.
+	UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/true);
 }
 
 void UClusterUnionComponent::OnDestroyPhysicsState()
 {
 	USceneComponent::OnDestroyPhysicsState();
+
+	// Mirror the OnCreatePhysicsState registration. Safe no op for non replicating actors.
+	UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/false);
 
 	if (!PhysicsProxy)
 	{
@@ -1354,7 +1373,7 @@ void UClusterUnionComponent::BroadcastComponentRemovedEvents(UPrimitiveComponent
 void UClusterUnionComponent::OnRep_RigidState()
 {
 	// Prior to having a proxy we can't set its state.
-	// Also, if our state is 0 we have not yet recieved a valid object state from
+	// Also, if our state is 0 we have not yet receive a valid object state from
 	// the server (we call this onrep in OnCreatePhysicsState too incase we got a
 	// new state but didn't have a proxy at that time)
 	if (!PhysicsProxy || (ReplicatedRigidState.ObjectState == 0 && GSkipZeroStateInOnRep))
@@ -1416,7 +1435,61 @@ void UClusterUnionComponent::ForceSetChildToParent(UPrimitiveComponent* InCompon
 	}
 }
 
-void UClusterUnionComponent::SetRigidState(Chaos::EObjectStateType ObjectState)
+void UClusterUnionComponent::SetDisabled(const bool Disabled)
+{
+	if (PhysicsProxy)
+	{
+		PhysicsProxy->SetDisabled_External(Disabled);
+	}
+}
+
+bool UClusterUnionComponent::GetDisabled() const
+{
+	if (PhysicsProxy)
+	{
+		return PhysicsProxy->GetDisabled_External();
+	}
+
+	return false;
+}
+
+void UClusterUnionComponent::SetGravityEnabled(const bool Enabled)
+{
+	if (PhysicsProxy)
+	{
+		PhysicsProxy->SetGravityEnabled_External(Enabled);
+	}
+}
+
+bool UClusterUnionComponent::GetGravityEnabled() const
+{
+	if (PhysicsProxy)
+	{
+		return PhysicsProxy->GetGravityEnabled_External();
+	}
+
+	return false;
+}
+
+void UClusterUnionComponent::SetSleepType(const Chaos::ESleepType SleepType)
+{
+	if (PhysicsProxy)
+	{
+		PhysicsProxy->SetSleepType_External(SleepType);
+	}
+}
+
+Chaos::ESleepType UClusterUnionComponent::GetSleepType() const
+{
+	if (PhysicsProxy)
+	{
+		return PhysicsProxy->GetSleepType_External();
+	}
+
+	return Chaos::ESleepType::MaterialSleep;
+}
+	
+void UClusterUnionComponent::SetRigidState(const Chaos::EObjectStateType ObjectState)
 {
 	if (PhysicsProxy)
 	{
@@ -1424,6 +1497,16 @@ void UClusterUnionComponent::SetRigidState(Chaos::EObjectStateType ObjectState)
 		const bool bIsDynamic = (ObjectState == Chaos::EObjectStateType::Dynamic || ObjectState == Chaos::EObjectStateType::Sleeping);
 		PhysicsProxy->SetIsAnchored_External(!bIsDynamic);
 	}
+}
+
+Chaos::EObjectStateType UClusterUnionComponent::GetRigidState() const
+{
+	if (PhysicsProxy)
+	{
+		return PhysicsProxy->GetObjectState_External();
+	}
+
+	return Chaos::EObjectStateType::Uninitialized;
 }
 
 void UClusterUnionComponent::SetSimulatePhysics(bool bSimulate)

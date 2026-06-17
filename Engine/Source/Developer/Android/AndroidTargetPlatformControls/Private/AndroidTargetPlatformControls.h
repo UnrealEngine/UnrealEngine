@@ -98,7 +98,6 @@ public:
 #if WITH_ENGINE
 	ANDROIDTARGETPLATFORMCONTROLS_API virtual void GetTextureFormats(const UTexture* InTexture, TArray< TArray<FName> >& OutFormats) const override;
 	ANDROIDTARGETPLATFORMCONTROLS_API virtual FName FinalizeVirtualTextureLayerFormat(FName Format) const override;
-	ANDROIDTARGETPLATFORMCONTROLS_API virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override;
 #endif //WITH_ENGINE
 
 	ANDROIDTARGETPLATFORMCONTROLS_API virtual bool SupportsVariants() const override;
@@ -203,7 +202,6 @@ public:
 
 #if WITH_ENGINE
 	virtual void GetTextureFormats(const UTexture* Texture, TArray< TArray<FName> >& OutFormats) const;
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override;
 #endif
 };
 
@@ -239,25 +237,8 @@ public:
 
 #if WITH_ENGINE
 	virtual void GetTextureFormats(const UTexture* Texture, TArray< TArray<FName> >& OutFormats) const;
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override;
 #endif
 };
-
-// XR using the ASTC TPC now
-class FAndroid_OpenXRTargetPlatformControls : public FAndroid_ASTCTargetPlatformControls
-{
-public:
-	FAndroid_OpenXRTargetPlatformControls(bool bIsClient, ITargetPlatformSettings* TargetPlatformSettings)
-		: FAndroid_ASTCTargetPlatformControls(bIsClient, TargetPlatformSettings, TEXT("OpenXR"))
-	{
-	}
-
-	virtual FString CookingDeviceProfileName() const override
-	{
-		return TEXT("Android_OpenXR");
-	}
-};
-
 
 class FAndroid_MultiTargetPlatformControls : public FAndroidTargetPlatformControls
 {
@@ -326,7 +307,6 @@ public:
 
 #if WITH_ENGINE
 	virtual void GetTextureFormats(const UTexture* Texture, TArray< TArray<FName> >& OutFormats) const;
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override;
 #endif	
 	virtual FText DisplayName() const override;
 };

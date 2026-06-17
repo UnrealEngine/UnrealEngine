@@ -4,13 +4,15 @@
 
 #include "CoreMinimal.h"
 #include "AlphaBlend.h"
-#include "Module/ModuleHandle.h"
+#include "Module/UAFWeakSystemReference.h"
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "TraitCore/TraitSharedData.h"
 #include "TraitCore/TraitBinding.h"
 #include "TraitInterfaces/IGroupSynchronization.h"
 #include "MotionMatchingTraitData.generated.h"
+
+class UUAFBlendProfile;
 
 USTRUCT(meta = (DisplayName = "Motion Matching"))
 struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
@@ -87,17 +89,21 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FName AlignmentTransformVariableName;
 
-	// If set along with result variable name, the motion matching result will be written to the variable in this module, otherwise the variable will be written in the module containing the MotionMatchingTrait
+	// If set along with result variable name, the motion matching result will be written to the variable in this system, otherwise the variable will be written in the module containing the MotionMatchingTrait
 	UPROPERTY(EditAnywhere, Category = Settings)
-	FAnimNextModuleHandle MotionMatchingResultModuleHandle;
+	FUAFWeakSystemReference MotionMatchingResultSystemReference;
 
 	// Same as MotionMatchingResultVariableName but for an alternative destination variable
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FName MotionMatchingResultVariableNameAlt = NAME_None;
 
-	// Same as MotionMatchingResultModuleHandle but for an alternative destination variable
+	// Same as MotionMatchingResultSystemReference but for an alternative destination variable
 	UPROPERTY(EditAnywhere, Category = Settings)
-	FAnimNextModuleHandle MotionMatchingResultModuleHandleAlt;
+	FUAFWeakSystemReference MotionMatchingResultSystemReferenceAlt;
+
+	// Optional blend profile to use when new graph request is made
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
+	TObjectPtr<UUAFBlendProfile> BlendProfile;
 
 	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
 	TArray<FPoseSearchInteractionAvailability> Availabilities;
@@ -107,6 +113,13 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 
 	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
 	bool bKeepInteractionAlive = false;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	// if bEnableWarp is true and this node is performing an interaction, warp aligment will be caluculated
+	// and requested to be applied by the anim root motion provider (IAnimRootMotionProvider interface)
+	// set it to false if a different warp aligment strategy is used
+	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
+	bool bEnableWarp = false;
 
 	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
 	bool bWarpUsingRootBone = true;
@@ -122,6 +135,7 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 
 	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
 	FName WarpingTranslationCurveName;
+
 
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
@@ -143,12 +157,14 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 		GeneratorMacro(NextUpdateInterruptMode) \
 		GeneratorMacro(MotionMatchingResultVariableName) \
 		GeneratorMacro(AlignmentTransformVariableName) \
-		GeneratorMacro(MotionMatchingResultModuleHandle) \
+		GeneratorMacro(MotionMatchingResultSystemReference) \
 		GeneratorMacro(MotionMatchingResultVariableNameAlt) \
-		GeneratorMacro(MotionMatchingResultModuleHandleAlt) \
+		GeneratorMacro(MotionMatchingResultSystemReferenceAlt) \
+		GeneratorMacro(BlendProfile) \
 		GeneratorMacro(Availabilities) \
 		GeneratorMacro(bValidateResultAgainstAvailabilities) \
 		GeneratorMacro(bKeepInteractionAlive) \
+		GeneratorMacro(bEnableWarp) \
 		GeneratorMacro(bWarpUsingRootBone) \
 		GeneratorMacro(WarpingRotationRatio) \
 		GeneratorMacro(WarpingTranslationRatio) \

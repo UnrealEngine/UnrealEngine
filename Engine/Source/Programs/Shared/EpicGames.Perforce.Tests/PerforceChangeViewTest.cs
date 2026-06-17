@@ -11,11 +11,11 @@ namespace EpicGames.Perforce.Tests
 		public void TestImportAtChange()
 		{
 			string[] viewLines =
-			{
+			[
 				"//UE5/Main/Testing/...@123",
 				"//UE5/Main/Testing/Foo/...@456",
 				"//UE5/Main/Testing/Foo/Bar/...@100",
-			};
+			];
 
 			PerforceChangeView changeView = PerforceChangeView.Parse(viewLines, true);
 

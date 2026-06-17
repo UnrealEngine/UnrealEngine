@@ -59,7 +59,7 @@ FTexture2DUpdate::~FTexture2DUpdate()
 // ********* Helpers **********
 // ****************************
 
-void FTexture2DUpdate::DoAsyncReallocate(const FContext& Context)
+void FTexture2DUpdate::DoAsyncReallocate(FRHICommandListImmediate& RHICmdList, const FContext& Context)
 {
 	check(Context.CurrentThread == TT_Render);
 
@@ -71,7 +71,7 @@ void FTexture2DUpdate::DoAsyncReallocate(const FContext& Context)
 
 		ensure(!IntermediateTextureRHI);
 
-		IntermediateTextureRHI = RHIAsyncReallocateTexture2D(
+		IntermediateTextureRHI = RHICmdList.AsyncReallocateTexture2D(
 			Context.Resource->GetTexture2DRHI(),
 			ResourceState.NumRequestedLODs,
 			RequestedMipMap.SizeX,
@@ -82,14 +82,12 @@ void FTexture2DUpdate::DoAsyncReallocate(const FContext& Context)
 
 
 //  Transform the texture into a virtual texture.
-void FTexture2DUpdate::DoConvertToVirtualWithNewMips(const FContext& Context)
+void FTexture2DUpdate::DoConvertToVirtualWithNewMips(FRHICommandListImmediate& RHICmdList, const FContext& Context)
 {
 	check(Context.CurrentThread == TT_Render);
 
 	if (!IsCancelled() && Context.Resource)
 	{
-		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-
 		// If the texture is not virtual, then make it virtual immediately.
 		if (!Context.Resource->IsTextureRHIPartiallyResident())
 		{
@@ -129,7 +127,7 @@ void FTexture2DUpdate::DoConvertToVirtualWithNewMips(const FContext& Context)
 	}
 }
 
-bool FTexture2DUpdate::DoConvertToNonVirtual(const FContext& Context)
+bool FTexture2DUpdate::DoConvertToNonVirtual(FRHICommandListImmediate& RHICmdList, const FContext& Context)
 {
 	check(Context.CurrentThread == TT_Render);
 
@@ -138,8 +136,6 @@ bool FTexture2DUpdate::DoConvertToNonVirtual(const FContext& Context)
 	{
 		if (Context.Resource->IsTextureRHIPartiallyResident())
 		{
-			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-
 			const FTexture2DMipMap& PendingFirstMipMap = *Context.MipsView[PendingFirstLODIdx];
 
 			ensure(!IntermediateTextureRHI);
@@ -169,7 +165,7 @@ bool FTexture2DUpdate::DoConvertToNonVirtual(const FContext& Context)
 	return false;
 }
 
-void FTexture2DUpdate::DoFinishUpdate(const FContext& Context)
+void FTexture2DUpdate::DoFinishUpdate(FRHICommandListImmediate& RHICmdList, const FContext& Context)
 {
 	check(Context.CurrentThread == TT_Render);
 
@@ -177,7 +173,7 @@ void FTexture2DUpdate::DoFinishUpdate(const FContext& Context)
 	{
 		if (!IsCancelled())
 		{
-			Context.Resource->FinalizeStreaming(FRHICommandListImmediate::Get(), IntermediateTextureRHI);
+			Context.Resource->FinalizeStreaming(RHICmdList, IntermediateTextureRHI);
 			MarkAsSuccessfullyFinished();
 		}
 		IntermediateTextureRHI.SafeRelease();

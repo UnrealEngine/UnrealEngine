@@ -25,7 +25,7 @@ namespace EpicGames.Slack.Elements
 		/// An array of up to five option objects to display in the menu.
 		/// </summary>
 		[JsonPropertyName("options")]
-		public List<SlackOption> Options { get; } = new List<SlackOption>();
+		public List<SlackOption> Options { get; } = [];
 
 		/// <summary>
 		/// A confirm object that defines an optional confirmation dialog that appears after clicking one of the checkboxes in this element.

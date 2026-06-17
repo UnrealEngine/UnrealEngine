@@ -44,20 +44,10 @@ struct TTransformArrayAoS
 	{
 		Transforms.SetNum(NumTransforms, AllowShrinking);
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("SetNum")
-	inline void SetNum(int32 NumTransforms, bool bAllowShrinking)
-	{
-		SetNum(NumTransforms, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	void SetNumUninitialized(int32 NumTransforms, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
 	{
 		Transforms.SetNumUninitialized(NumTransforms, AllowShrinking);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("SetNumUninitialized")
-	inline void SetNumUninitialized(int32 NumTransforms, bool bAllowShrinking)
-	{
-		SetNumUninitialized(NumTransforms, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	inline void SetIdentity(bool bAdditiveIdentity = false)

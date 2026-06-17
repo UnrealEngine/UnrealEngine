@@ -13,7 +13,7 @@ struct FEditableTextBoxStyle;
 /**
  * Editable text for displaying tokenized strings in either their unevaluated or resolved form.
  */
-UCLASS(MinimalAPI, Config = NamingTokens, DefaultConfig, ClassGroup = UI, meta = (Category = "NamingTokens UI", DisplayName = "Naming Tokens Editable Text Box", PrioritizeCategories = "Content"))
+UCLASS(MinimalAPI, Config = NamingTokens, DefaultConfig, ClassGroup = UI, PrioritizeCategories = ("NamingTokens", "Content", "Appearance", "Behavior"), meta = (Category = "NamingTokens UI", DisplayName = "Naming Tokens Editable Text Box"))
 class UNamingTokensEditableText : public UMultiLineEditableText
 {
 	GENERATED_BODY()
@@ -74,7 +74,23 @@ public:
 	/** Get if we can display resolved text. */
 	UFUNCTION(BlueprintGetter)
 	NAMINGTOKENSUI_API bool GetCanDisplayResolvedText() const;
-	
+
+	/** Set whether the widget should warn when token(s) in the tokenized text are not recognized. */
+	UFUNCTION(BlueprintSetter)
+	NAMINGTOKENSUI_API void SetShowUnknownTokenWarning(bool bValue);
+
+	/** Get whether the widget warns when token(s) in the tokenized text are not recognized. */
+	UFUNCTION(BlueprintGetter)
+	NAMINGTOKENSUI_API bool GetShowUnknownTokenWarning() const;
+
+	/** Set whether the widget should warn when token(s) in the tokenized text evaluate to an empty value. */
+	UFUNCTION(BlueprintSetter)
+	NAMINGTOKENSUI_API void SetShowUnsetTokenWarning(bool bValue);
+
+	/** Get whether the widget warns when token(s) in the tokenized text evaluate to an empty value. */
+	UFUNCTION(BlueprintGetter)
+	NAMINGTOKENSUI_API bool GetShowUnsetTokenWarning() const;
+
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
@@ -100,10 +116,18 @@ protected:
 	/** Set naming token filter args to use during token evaluation. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=NamingTokens)
 	FNamingTokenFilterArgs FilterArgs;
+
+	/** A list prioritizing namespaces to show first in the dropdown. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=Behavior, meta = (EditCondition="bEnableSuggestionDropdown", EditConditionHides, DisplayAfter=bFullyQualifyFilteredNamespaces))
+	TArray<FString> NamespaceSuggestionPriority;
 	
 	/** If the dropdown suggestion box should be enabled. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=Behavior)
 	bool bEnableSuggestionDropdown = true;
+
+	/** If namespaces included in the FilterArgs.AdditionalNamespacesToInclude should autocomplete. If false, only the token is inserted. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=Behavior, meta = (EditCondition="bEnableSuggestionDropdown", EditConditionHides))
+	bool bFullyQualifyFilteredNamespaces = false;
 	
 	/** If this text box is configured for multiline. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -132,6 +156,14 @@ protected:
 	/** If the resolved text can be displayed. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, BlueprintSetter=SetCanDisplayResolvedText, BlueprintGetter=GetCanDisplayResolvedText, Category=Appearance)
 	bool bCanDisplayResolvedText = true;
+
+	/** Display a warning when token(s) in the tokenized text are not recognized (unknown tokens). */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, BlueprintSetter=SetShowUnknownTokenWarning, BlueprintGetter=GetShowUnknownTokenWarning, Category=Appearance)
+	bool bShowUnknownTokenWarning = true;
+
+	/** Display a warning when token(s) in the tokenized text evaluate to an empty value (unset tokens). */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, BlueprintSetter=SetShowUnsetTokenWarning, BlueprintGetter=GetShowUnsetTokenWarning, Category=Appearance)
+	bool bShowUnsetTokenWarning = false;
 	
 #if WITH_EDITORONLY_DATA
 	/** If the resolved text should display while designing in the UMG window. If false, only the tokenized text will be displayed in the UMG designer. */

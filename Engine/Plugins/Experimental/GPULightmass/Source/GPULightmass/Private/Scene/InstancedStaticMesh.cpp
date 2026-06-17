@@ -147,7 +147,7 @@ TArray<FMeshBatch> FInstanceGroupRenderState::GetMeshBatchesForGBufferRendering(
 
 		FMeshBatchElement& MeshBatchElement = MeshBatch.Elements[0];
 
-		if (CoordsForCulling.MipLevel == -1)
+		if (CoordsForCulling.MipLevel == -1 || !InstancedRenderData.IsValid())
 		{
 			// No culling, should be for ray tracing scene
 			// YW: While it seems more 'correct' to use FISMVF, what it contains is basically view-dependent instance fading loose parameters,

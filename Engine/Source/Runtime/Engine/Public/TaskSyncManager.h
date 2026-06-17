@@ -5,6 +5,7 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Engine/DeveloperSettings.h"
+#include "Engine/World.h"
 #include "Async/TaskGraphFwd.h"
 #include "Delegates/Delegate.h"
 
@@ -471,7 +472,7 @@ private:
 	uint32 WorkIndex : 24 = 0;
 
 	/** Max amount of work per sync point */
-	static constexpr uint32 MaxWorkIndex = (2 << 24) - 1;
+	static constexpr uint32 MaxWorkIndex = (1 << 24) - 1;
 
 	/** True if this may represent active reserved work */
 	uint32 bWorkReserved : 1 = 0;
@@ -915,6 +916,9 @@ private:
 		/** Array of general gamethread work per tickgroup, these are not scheduled as real tasks and only exist in default batch */
 		TArray<TSharedPtr<FActiveSyncPoint>> TickGroupWork;
 
+		/** List of sync points that were reset during the frame, will be deleted at end */
+		TArray<TSharedPtr<FActiveSyncPoint>> SyncPointsToDelete;
+
 		/** Array of temporary work handles, dropped at end of frame */
 		TArray<FTemporaryWorkRequest> TemporaryWorkRequests;
 
@@ -922,6 +926,7 @@ private:
 		{
 			SyncPointData.Reset();
 			TickGroupWork.Reset();
+			SyncPointsToDelete.Reset();
 			TemporaryWorkRequests.Reset();
 			BatchContext = FBatchContextId();
 			WorldContext = FWorldContextId();
@@ -965,7 +970,15 @@ private:
 	void RegisterSyncPointInternal(const FSyncPointDescription& InDescription);
 	void OnWorldContextRemove(FWorldContext& InWorldContext);
 	void InitializeBatchForFrame(FBatchData& BatchData, ULevel* PersistentLevel);
+	void InitializeForWorld(FWorldContextId WorldContext);
+	void OnPostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS);
+	void InitializeBatchForNewWorld(FBatchData& BatchData);
+#if WITH_EDITOR
+	void EndPIE(bool bStartSimulate);
+#endif
+
 	FActiveSyncPoint* GetOrCreateSyncPoint(FBatchData& BatchData, FRegisteredSyncPointData& SyncData);
+	bool DestroySyncPointIfValid(FBatchData& BatchData, FSyncPointId::FInternalId SyncId);
 	FActiveSyncPoint* GetOrCreateTickGroupWork(FBatchData& BatchData, ETickingGroup TickGroup);
 
 	friend FActiveSyncPoint;

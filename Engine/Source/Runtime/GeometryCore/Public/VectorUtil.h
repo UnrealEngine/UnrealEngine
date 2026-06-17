@@ -55,6 +55,16 @@ namespace VectorUtil
 
 
 	/**
+	 * @return true if all components of V are finite
+	 */
+	template <typename RealType>
+	inline bool IsFinite(const TVector4<RealType>& V)
+	{
+		return TMathUtil<RealType>::IsFinite(V.X) && TMathUtil<RealType>::IsFinite(V.Y) && 
+			TMathUtil<RealType>::IsFinite(V.Z) && TMathUtil<RealType>::IsFinite(V.W);
+	}
+
+	/**
 	 * @return input Value clamped to range [MinValue, MaxValue]
 	 */
 	template <typename RealType>
@@ -508,16 +518,37 @@ namespace VectorUtil
 
 
 	/**
-	 * @return angle between vectors (A-CornerPt) and (B-CornerPt)
+	 * @return angle in degrees between vectors (A-CornerPt) and (B-CornerPt)
 	 */
 	template<typename RealType>
-	inline RealType OpeningAngleD(TVector<RealType> A, TVector<RealType> B, const TVector<RealType>& P)
+	inline RealType OpeningAngleD(const TVector<RealType>& A, const TVector<RealType>& B, const TVector<RealType>& P)
 	{
-		A -= P; 
-		Normalize(A);
-		B -= P;
-		Normalize(B);
-		return AngleD(A, B);
+		return AngleD(Normalized(A - P), Normalized(B - P));
+	}
+
+	/**
+	 * @return angle in radians between vectors (A-CornerPt) and (B-CornerPt)
+	 */
+	template<typename RealType>
+	inline RealType OpeningAngleR(const TVector<RealType>& A, const TVector<RealType>& B, const TVector<RealType>& P)
+	{
+		return AngleR(Normalized(A - P), Normalized(B - P));
+	}
+
+	/**
+	 * @return the internal angles of triangle ABC
+	 */
+	template<typename RealType>
+	inline TVector<RealType> TriangleInternalAngles(const TVector<RealType> A, const TVector<RealType> B, const TVector<RealType>& C)
+	{
+		const TVector<RealType> ABhat = Normalized(B - A);
+		const TVector<RealType> BChat = Normalized(C - B);
+		const TVector<RealType> AChat = Normalized(C - A);
+		return FVector3d(
+			AngleR(ABhat, AChat),
+			AngleR(-ABhat, BChat),
+			AngleR(AChat, BChat)
+		);
 	}
 
 	/** 

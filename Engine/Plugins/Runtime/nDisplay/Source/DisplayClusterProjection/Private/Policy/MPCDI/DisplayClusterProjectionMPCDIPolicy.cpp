@@ -152,7 +152,7 @@ bool FDisplayClusterProjectionMPCDIPolicy::HandleStartScene(IDisplayClusterViewp
 
 		if (!IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionMPCDI, Warning, TEXT("Couldn't load MPCDI config for viewport '%s'"), *InViewport->GetId());
+			UE_LOGF(LogDisplayClusterProjectionMPCDI, Warning, "Couldn't load MPCDI config for viewport '%ls'", *InViewport->GetId());
 		}
 
 		return false;
@@ -233,7 +233,7 @@ bool FDisplayClusterProjectionMPCDIPolicy::CalculateView(IDisplayClusterViewport
 	{
 		if (!IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionMPCDI, Warning, TEXT("Invalid warp data for viewport '%s'"), *InViewport->GetId());
+			UE_LOGF(LogDisplayClusterProjectionMPCDI, Warning, "Invalid warp data for viewport '%ls'", *InViewport->GetId());
 		}
 
 		return false;
@@ -309,6 +309,18 @@ bool FDisplayClusterProjectionMPCDIPolicy::IsFrustumRotatedToFitContextSize(IDis
 	return false;
 }
 
+bool FDisplayClusterProjectionMPCDIPolicy::IsFrustumRotatedToFitContextSize_RenderThread(const IDisplayClusterViewportProxy* InViewportProxy, const uint32 InContextNum)
+{
+	check(IsInRenderingThread());
+
+	if (WarpBlendContexts_Proxy.IsValidIndex(InContextNum))
+	{
+		return WarpBlendContexts_Proxy[InContextNum].bFrustumRotated;
+	}
+
+	return false;
+}
+
 bool FDisplayClusterProjectionMPCDIPolicy::IsWarpBlendSupported(const IDisplayClusterViewport* InViewport) const
 {
 	return true;
@@ -356,7 +368,10 @@ void FDisplayClusterProjectionMPCDIPolicy::ApplyWarpBlend_RenderThread(FRHIComma
 	}
 
 	const FDisplayClusterViewport_RenderSettingsICVFX& SettingsICVFX = InViewportProxy->GetRenderSettingsICVFX_RenderThread();
-	if (EnumHasAllFlags(SettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Target))
+	// ICVFX use custom rendering logic.
+	const bool bRenderICVFX = EnumHasAllFlags(SettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Target)
+							&& InViewportProxy->GetConfigurationProxy().IsICVFXEnabled_RenderThread();
+	if (bRenderICVFX)
 	{
 		// This viewport used as the target of ICVFX.
 		FDisplayClusterShaderParameters_ICVFX ShaderICVFX(SettingsICVFX.ICVFX);
@@ -441,7 +456,7 @@ void FDisplayClusterProjectionMPCDIPolicy::ApplyWarpBlend_RenderThread(FRHIComma
 			{
 				if (!IsEditorOperationMode_RenderThread(InViewportProxy))
 				{
-					UE_LOG(LogDisplayClusterProjectionMPCDI, Warning, TEXT("Couldn't apply icvfx warp&blend"));
+					UE_LOGF(LogDisplayClusterProjectionMPCDI, Warning, "Couldn't apply icvfx warp&blend");
 				}
 
 				// Break iteration of target viewport contexts
@@ -471,7 +486,7 @@ void FDisplayClusterProjectionMPCDIPolicy::ApplyWarpBlend_RenderThread(FRHIComma
 		{
 			if (!IsEditorOperationMode_RenderThread(InViewportProxy))
 			{
-				UE_LOG(LogDisplayClusterProjectionMPCDI, Warning, TEXT("Couldn't apply mpcdi warp&blend"));
+				UE_LOGF(LogDisplayClusterProjectionMPCDI, Warning, "Couldn't apply mpcdi warp&blend");
 			}
 
 			return;
@@ -590,7 +605,7 @@ bool FDisplayClusterProjectionMPCDIPolicy::CreateWarpBlendFromConfig(IDisplayClu
 			{
 				if (!IsEditorOperationMode(InViewport))
 				{
-					UE_LOG(LogDisplayClusterProjectionMPCDI, Warning, TEXT("File not found: Empty"));
+					UE_LOGF(LogDisplayClusterProjectionMPCDI, Warning, "File not found: Empty");
 				}
 
 				return false;
@@ -598,7 +613,7 @@ bool FDisplayClusterProjectionMPCDIPolicy::CreateWarpBlendFromConfig(IDisplayClu
 
 			if (!FPaths::FileExists(CfgData.MPCDIFileName))
 			{
-				UE_LOG(LogDisplayClusterProjectionMPCDI, Warning, TEXT("File not found: %s"), *CfgData.MPCDIFileName);
+				UE_LOGF(LogDisplayClusterProjectionMPCDI, Warning, "File not found: %ls", *CfgData.MPCDIFileName);
 				return false;
 			}
 
@@ -629,11 +644,11 @@ bool FDisplayClusterProjectionMPCDIPolicy::CreateWarpBlendFromConfig(IDisplayClu
 
 			if (!WarpBlendInterface.IsValid())
 			{
-				UE_LOG(LogDisplayClusterProjectionMPCDI, Warning, TEXT("Couldn't load MPCDI file: %s"), *CfgData.MPCDIFileName);
+				UE_LOGF(LogDisplayClusterProjectionMPCDI, Warning, "Couldn't load MPCDI file: %ls", *CfgData.MPCDIFileName);
 				return false;
 			}
 
-			UE_LOG(LogDisplayClusterProjectionMPCDI, Verbose, TEXT("MPCDI policy has been initialized [%s:%s in %s]"), *CfgData.BufferId, *CfgData.RegionId, *CfgData.MPCDIFileName);
+			UE_LOGF(LogDisplayClusterProjectionMPCDI, Verbose, "MPCDI policy has been initialized [%ls:%ls in %ls]", *CfgData.BufferId, *CfgData.RegionId, *CfgData.MPCDIFileName);
 			return true;
 		}
 
@@ -654,11 +669,11 @@ bool FDisplayClusterProjectionMPCDIPolicy::CreateWarpBlendFromConfig(IDisplayClu
 
 		if (!WarpBlendInterface.IsValid())
 		{
-			UE_LOG(LogDisplayClusterProjectionMPCDI, Error, TEXT("Failed to load PFM from file: %s"), *CfgData.PFMFile);
+			UE_LOGF(LogDisplayClusterProjectionMPCDI, Error, "Failed to load PFM from file: %ls", *CfgData.PFMFile);
 			return false;
 		}
 
-		UE_LOG(LogDisplayClusterProjectionMPCDI, Verbose, TEXT("MPCDI policy has been initialized from PFM '%s"), *CfgData.PFMFile);
+		UE_LOGF(LogDisplayClusterProjectionMPCDI, Verbose, "MPCDI policy has been initialized from PFM '%ls", *CfgData.PFMFile);
 		return true;
 	}
 

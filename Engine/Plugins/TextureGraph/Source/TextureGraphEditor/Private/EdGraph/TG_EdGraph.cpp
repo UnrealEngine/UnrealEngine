@@ -43,7 +43,7 @@ bool UTG_EdGraph::CreateViewModelLinkFromModelPins(const UTG_Pin* pinFrom, const
 		return true;
 	}
 
-	UE_LOG(LogTemp, Warning, TEXT("UTG_EdGraph::CreateViewModelLinkFromModelPins Invalid Link attempted %s => %s"), *pinFrom->GetArgumentName().ToString(), *pinTo->GetArgumentName().ToString())
+	UE_LOGF(LogTemp, Warning, "UTG_EdGraph::CreateViewModelLinkFromModelPins Invalid Link attempted %ls => %ls", *pinFrom->GetArgumentName().ToString(), *pinTo->GetArgumentName().ToString())
 	return false;
 }
 
@@ -220,7 +220,7 @@ void UTG_EdGraph::OnNodeSignatureChanged(UTG_Node* InNode)
 	}
 	else
 	{
-		UE_LOG(LogTemp, Warning, TEXT("UTG_EdGraph::OnNodeSignatureChanged TG_Node not found in the EdNodes? this should not happen."))
+		UE_LOGF(LogTemp, Warning, "UTG_EdGraph::OnNodeSignatureChanged TG_Node not found in the EdNodes? this should not happen.")
 	}
 }
 

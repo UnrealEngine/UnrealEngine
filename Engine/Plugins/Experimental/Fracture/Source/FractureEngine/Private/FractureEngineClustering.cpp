@@ -1150,7 +1150,7 @@ bool FFractureEngineClustering::MergeSelectedClusters(FGeometryCollection& Geome
 	{
 		// Cluster selected bones beneath common parent
 		int32 LowestCommonAncestor = FGeometryCollectionClusteringUtility::FindLowestCommonAncestor(&GeometryCollection, Selection);
-		if (LowestCommonAncestor != INDEX_NONE)
+		if (LowestCommonAncestor != INDEX_NONE && HierarchyFacade.GetParent(LowestCommonAncestor) != INDEX_NONE)
 		{
 			FGeometryCollectionClusteringUtility::ClusterBonesUnderNewNodeWithParent(&GeometryCollection, LowestCommonAncestor, Selection, true);
 			GeometryCollection::GenerateTemporaryGuids(&GeometryCollection, StartTransformCount, true);

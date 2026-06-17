@@ -7,6 +7,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "HAL/ThreadSafeBool.h"
 #include "Camera/CameraTypes.h"
+#include "MoviePipelineTelemetry.h"
 #include "Tasks/Task.h"
 #include "MovieGraphDefaultRenderer.generated.h"
 
@@ -16,6 +17,7 @@
 class UMovieGraphRenderPassNode;
 class UTextureRenderTarget2D;
 struct FMoviePipelineSurfaceQueue;
+struct FMovieGraphRenderCameraSource;
 namespace MoviePipeline { struct IMoviePipelineOverlappedAccumulator; }
 namespace UE::MovieGraph::DefaultRenderer { struct FSurfaceAccumulatorPool; }
 
@@ -28,22 +30,25 @@ namespace UE::MovieGraph::DefaultRenderer
 	struct FMovieGraphTilingParams
 	{
 		// The number of pixels that the tiles overlap each other.
-		FVector2f OverlapPad;
-		// Size of the backbuffer in pixels
-		FIntPoint TileSize;
-		// Which tile index is this 
-		FIntPoint TileIndexes;
-		// How many tiles are there total
-		FIntPoint TileCount;
+		FVector2f OverlapPad = FVector2f::ZeroVector;
+
+		// The size of the backbuffer in pixels.
+		FIntPoint TileSize = FIntPoint(0, 0);
+
+		// The index of this tile.
+		FIntPoint TileIndexes = FIntPoint(0, 0);
+
+		// The number of tiles there are in total.
+		FIntPoint TileCount = FIntPoint(1, 1);
 	};
 
 	struct FMovieGraphSamplingParams
 	{
-		int32 TemporalSampleIndex;
-		int32 TemporalSampleCount;
-		int32 SpatialSampleIndex;
-		int32 SpatialSampleCount;
-		int32 SeedOffset;
+		int32 TemporalSampleIndex = 0;
+		int32 TemporalSampleCount = 1;
+		int32 SpatialSampleIndex = 0;
+		int32 SpatialSampleCount = 1;
+		int32 SeedOffset = 0;
 	};
 
 	struct FCameraInfo
@@ -241,7 +246,7 @@ namespace UE::MovieGraph::DefaultRenderer
 
 				TSharedPtr<AccumulatorType> NewAccumulatorInstance = MakeShared<AccumulatorType>();
 				Accumulators.Add(MakeShared<UE::MovieGraph::DefaultRenderer::FSurfaceAccumulatorPool::FInstance>(NewAccumulatorInstance));
-				UE_LOG(LogMovieRenderPipeline, Log, TEXT("Allocated a Accumulator for Pool %s, New Pool Count: %d"), *AccumulatorType::GetName().ToString(), Accumulators.Num());
+				UE_LOGF(LogMovieRenderPipeline, Log, "Allocated a Accumulator for Pool %ls, New Pool Count: %d", *AccumulatorType::GetName().ToString(), Accumulators.Num());
 			}
 
 			// Ensure we've either updated the reused accumulator to our new data
@@ -314,16 +319,28 @@ public:
 	// ~UObject Interface
 
 	UE_API void AddOutstandingRenderTask_AnyThread(UE::Tasks::FTask InTask);
-	/** Fetches information for the given camera index. Should be "-1" when not using multi-camera rendering, or [0, n] based on the shot's sidecar camera data when using multi-camera rendering. */
-	UE_API UE::MovieGraph::DefaultRenderer::FCameraInfo GetCameraInfo(const int32 InCameraIndex) const;
+	
+	/**
+	 * Fetches information for the given camera index.
+	 * First, if InCameraSource is provided with a non-negative camera index, its information is used.
+	 * Otherwise, it is resolved against default sequence camera or the shot's sidecar camera data.
+	 * @param InCameraIndex  Pass INDEX_NONE when using default sequence camera.
+	 *                       Pass [0..N) for multi-camera rendering (shot's sidecar or custom source).
+	 * @param InCameraSource Optional camera source. If provided but the camera index cannot be
+	 *                       resolved, falls back to the default sequence camera.
+	 */
+	UE_API UE::MovieGraph::DefaultRenderer::FCameraInfo GetCameraInfo(const int32 InCameraIndex, const FMovieGraphRenderCameraSource* InCameraSource = nullptr) const;
 	void SetHasRenderedFirstViewThisFrame(bool bInValue) { bHasRenderedFirstViewThisFrame = bInValue; }
 	bool GetHasRenderedFirstViewThisFrame() const { return bHasRenderedFirstViewThisFrame; }
 
 	/**
-	 * Gets the overscan value for the specified camera. First checks to see if any cached overscan value exists and returning it, and if
-	 * no cached value was found, gets the camera's live overscan value and caches it.
+	 * Gets the overscan value for the specified camera.
+	 * @param InCameraIndex  Pass INDEX_NONE when using default sequence camera.
+	 *                       Pass [0..N) for multi-camera rendering (shot's sidecar or custom source).
+	 * @param InCameraSource Optional camera source. If provided but the camera index cannot be
+	 *                       resolved, falls back to the default sequence camera.
 	 */
-	UE_API float GetCameraOverscan(int32 InCameraIndex);
+	UE_API float GetCameraOverscan(int32 InCameraIndex, const FMovieGraphRenderCameraSource* InCameraSource = nullptr);
 
 	/** Outputs a warning message regarding animated overscan to the MRQ log if one has not already been output  */
 	UE_DEPRECATED(5.6, "WarnAboutAnimatedOverscan is no longer used; animated overscan is supported in 5.6")
@@ -342,12 +359,15 @@ public:
 		}
 
 		FMoviePipelineAccumulatorPoolPtr NewAccumulatorPool = MakeShared<UE::MovieGraph::DefaultRenderer::FSurfaceAccumulatorPool, ESPMode::ThreadSafe>();
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Allocated a Accumulator Pool for AccumulatorType: %s"), *AccumulatorType::GetName().ToString());
+		UE_LOGF(LogMovieRenderPipeline, Log, "Allocated a Accumulator Pool for AccumulatorType: %ls", *AccumulatorType::GetName().ToString());
 		
 		PooledAccumulators.Emplace(AccumulatorType::GetName(), NewAccumulatorPool);
 		
 		return NewAccumulatorPool;
 	}
+
+	/** Updates telemetry as needed. Generally should only be called by the pipeline. */
+	UE_API void UpdateRenderPassTelemetry(FMoviePipelineEndShotRenderTelemetryContext& InOutTelemetry) const;
 
 protected:
 	UE_API TObjectPtr<UTextureRenderTarget2D> CreateViewRenderTarget(const UE::MovieGraph::DefaultRenderer::FRenderTargetInitParams& InInitParams) const;
@@ -360,10 +380,21 @@ protected:
 	UE_API void GetCameraLocationsForFrame(TArray<FVector>& OutLocations, UMoviePipelineExecutorShot* InShot, bool bIncludeSidecar = false) const;
 	UE_API void FlushAsyncEngineSystems(const TObjectPtr<UMovieGraphEvaluatedConfig>& InConfig) const;
 
+	/** Fetches information for the given camera index. Should be "-1" when not using multi-camera rendering, or [0, n] based on the shot's sidecar camera data when using multi-camera rendering. */
+	UE_API UE::MovieGraph::DefaultRenderer::FCameraInfo GetCameraInfoImpl(const int32 InCameraIndex) const;
+	/**
+	 * Gets the overscan value for the specified camera. First checks to see if any cached overscan value exists and returning it, and if
+	 * no cached value was found, gets the camera's live overscan value and caches it.
+	 */
+	UE_API float GetCameraOverscanImpl(int32 InCameraIndex);
+
 protected:
 	/** A pointer to the CDOs of the Render Pass nodes that are valid for the current shot render. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMovieGraphRenderPassNode>> RenderPassesInUse;
+
+	/** Telemetry gathered from live render pass instances before they are torn down. */
+	FMoviePipelineEndShotRenderTelemetryContext CachedRenderPassTelemetry;
 
 	/** For this engine tick, has any view been submitted yet? */
 	bool bHasRenderedFirstViewThisFrame = false;

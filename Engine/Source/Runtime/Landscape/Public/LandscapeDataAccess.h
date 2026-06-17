@@ -25,6 +25,8 @@ namespace LandscapeDataAccess
 {
 	inline constexpr int32 MaxValue = 65535;
 	inline constexpr float MidValue = 32768.f;
+	inline constexpr float MidNormalValue = 127.5f;
+
 	FORCEINLINE float GetLocalHeight(uint16 Height)
 	{
 		return (static_cast<float>(Height) - MidValue) * LANDSCAPE_ZSCALE;
@@ -49,6 +51,16 @@ namespace LandscapeDataAccess
 		return GetLocalHeight(Height);
 	}
 
+	FORCEINLINE FColor PackNormal(const FVector& InNormal)
+	{
+		const FVector Normal = InNormal.GetSafeNormal();
+
+		FColor Color(ForceInit);
+		Color.B = static_cast<uint8>(FMath::Clamp(Normal.X * 127.5 + 127.5, 0.0f, 255.0f));
+		Color.A = static_cast<uint8>(FMath::Clamp(Normal.Y * 127.5 + 127.5, 0.0f, 255.0f));
+		return MoveTemp(Color);
+	}
+
 	FORCEINLINE FVector UnpackNormal(const FColor& InHeightmapSample)
 	{
 		FVector Normal;
@@ -56,6 +68,13 @@ namespace LandscapeDataAccess
 		Normal.Y = 2.f * static_cast<float>(InHeightmapSample.A) / 255.f - 1.f;
 		Normal.Z = FMath::Sqrt(FMath::Max(1.0f - (FMath::Square(Normal.X) + FMath::Square(Normal.Y)), 0.0f));
 		return Normal;
+	}
+
+	FORCEINLINE FColor GetDefaultPackedHeightColor()
+	{
+		const uint16 DefaultHeight = static_cast<uint16>(MidValue);
+		const uint8 DefaultNormal = static_cast<uint8>(MidNormalValue);
+		return FColor(DefaultHeight >> 8, DefaultHeight & 255, DefaultNormal, DefaultNormal);
 	}
 };
 

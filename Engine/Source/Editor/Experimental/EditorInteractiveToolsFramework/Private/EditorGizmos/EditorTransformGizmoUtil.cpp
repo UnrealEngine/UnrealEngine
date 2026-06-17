@@ -263,60 +263,59 @@ void UEditorTransformGizmoContextObject::UpdateGizmo(const TArray<FEditorViewpor
 	
 	const UModeManagerInteractiveToolsContext* ToolsContext = ModeTools->GetInteractiveToolsContext();
 	const TObjectPtr<UInteractiveToolManager> ToolManager = ToolsContext->ToolManager;
-
-	// swap default mode if not dealing with the level editor mode manager
-	const bool bIsLevelViewportClient = [&ViewportClients]()
-	{
-		if (GEditor)
-		{
-			return GEditor->GetLevelViewportClients().ContainsByPredicate([&ViewportClients](const FEditorViewportClient* LevelViewportClient)
-			{
-				return ViewportClients.Contains(LevelViewportClient);
-			});
-		}
-		return false;
-	}();
-	
-	const bool Swapped = !bIsLevelViewportClient ? SwapDefaultMode(FBuiltinEditorModes::EM_Default, FAssetEdModes::EM_AssetDefault) : false;
 	
 	if (UE::EditorTransformGizmoUtil::FindDefaultTransformGizmo(ToolManager))
 	{
 		return;
 	}
-				
+
 	// create a new one
 	if (UTransformGizmo* TransformGizmo = UE::EditorTransformGizmoUtil::GetDefaultTransformGizmo(ToolManager))
 	{
-		TransformGizmo->SetVisibility(Swapped ? UEditorInteractiveGizmoManager::UsesNewTRSGizmos() : false);
+		TransformGizmo->SetVisibility(!ModeTools->IsModeActive(FBuiltinEditorModes::EM_Default) ? ModeTools->UsesViewportITF() : false);
 	}
+}
+
+void UEditorTransformGizmoContextObject::SetGizmosEnabled(bool bInEnabled)
+{
+	if (!bInEnabled)
+	{
+		// reset the coordinate system if the legacy gizmo doesn't support it
+		if (ModeTools->GetCoordSystem() > COORD_Local)
+		{
+			ModeTools->SetCoordSystem(COORD_Local);
+		}
+			
+		// remove viewports' binding + gizmos as they are useless
+		const UModeManagerInteractiveToolsContext* ToolsContext = ModeTools->GetInteractiveToolsContext();
+		const TObjectPtr<UInteractiveToolManager> ToolManager = ToolsContext->ToolManager;
+		UE::EditorTransformGizmoUtil::RemoveDefaultTransformGizmo(ToolManager);
+			
+		RemoveViewportsBinding();
+			
+		return;
+	}
+
+	InitializeViewportsBinding();
 }
 
 void UEditorTransformGizmoContextObject::InitializeGizmoManagerBinding()
 {
 	auto OnGizmoVariableChanged = [this](const bool bUseNewTRSGizmos)
 	{
-		if (!bUseNewTRSGizmos)
+		bool bEnableGizmos = bUseNewTRSGizmos;
+	
+		if (UModeManagerInteractiveToolsContext* ToolsContext = ModeTools->GetInteractiveToolsContext())
 		{
-			// swap back default mode
-			(void)SwapDefaultMode(FAssetEdModes::EM_AssetDefault, FBuiltinEditorModes::EM_Default);
-
-			// reset the coordinate system if the legacy gizmo doesn't support it
-			if (ModeTools->GetCoordSystem() > COORD_Local)
+			if (UEditorInteractiveGizmoManager* GizmoManager = Cast<UEditorInteractiveGizmoManager>(ToolsContext->GizmoManager))
 			{
-				ModeTools->SetCoordSystem(COORD_Local);
+				// When the full context of the manager is available, rely on its state.
+				// The setting to allow `NewTRSGizmo` may be on while a particular mode manager has disabled them.
+				bEnableGizmos = GizmoManager->AreEditorGizmosAllowed();
 			}
-			
-			// remove viewports' binding + gizmos as they are useless
-			const UModeManagerInteractiveToolsContext* ToolsContext = ModeTools->GetInteractiveToolsContext();
-			const TObjectPtr<UInteractiveToolManager> ToolManager = ToolsContext->ToolManager;
-			UE::EditorTransformGizmoUtil::RemoveDefaultTransformGizmo(ToolManager);
-			
-			RemoveViewportsBinding();
-			
-			return;
 		}
-
-		InitializeViewportsBinding();
+		
+		SetGizmosEnabled(bEnableGizmos);
 	};
 
 	// bind UseNewGizmosChangedHandled if needed
@@ -446,26 +445,4 @@ void UEditorTransformGizmoContextObject::RemoveViewportsBinding()
 		}
 		LevelViewportClientsChangedHandle.Reset();
 	}
-}
-
-bool UEditorTransformGizmoContextObject::SwapDefaultMode(const FEditorModeID InCurrentDefaultMode, const FEditorModeID InNewDefaultMode) const
-{
-	// swap only if we're not dealing with the level editor + InCurrentDefaultMode is one of the default modes
-	if (!ModeTools->IsDefaultMode(InCurrentDefaultMode))
-	{
-		return false;
-	}
-
-	// replace default mode
-	ModeTools->RemoveDefaultMode(InCurrentDefaultMode);
-	ModeTools->AddDefaultMode(InNewDefaultMode);
-	
-	if (ModeTools->IsModeActive(InCurrentDefaultMode))
-	{
-		// activate it if the previous one was 
-		ModeTools->DeactivateMode(InCurrentDefaultMode);
-		ModeTools->ActivateMode(InNewDefaultMode);
-	}
-
-	return true;
 }

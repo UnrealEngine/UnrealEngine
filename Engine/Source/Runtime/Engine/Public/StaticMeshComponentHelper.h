@@ -18,6 +18,12 @@
 #include "Engine/World.h"
 #include "SceneInterface.h"
 
+template<typename T>
+concept HasOverridesMaterialsMember = requires(T t)
+{
+	t.OverrideMaterials;
+};
+
 /** Helper class used to share implementation for different StaticMeshComponent types */
 class FStaticMeshComponentHelper
 {
@@ -62,20 +68,38 @@ public:
 
 	template<class T, bool bAssumeRenderDataIsReady = false>
 	static FPrimitiveSceneProxy* CreateSceneProxy(T& Component, FStaticMeshComponentHelper::ESceneProxyCreationError* OutError = nullptr);
+
+	template<class T>
+	static TConstArrayView<TObjectPtr<UMaterialInterface>> GetOverrideMaterials(const T& Component)
+	{
+		if constexpr (HasOverridesMaterialsMember<std::remove_reference_t<T>>)
+		{
+			return Component.OverrideMaterials;
+		}
+		else
+		{
+			return Component.GetOverrideMaterials();
+		}
+	}
 };
 
 template<typename T>
 void FStaticMeshComponentHelper::GetUsedRayTracingOnlyMaterials(const T& Component, TArray<UMaterialInterface*>& OutMaterials)
 {
 	TArray<UMaterialInterface*> RayTracingMaterials;
-	Component.GetStaticMesh()->GetUsedMaterials(RayTracingMaterials, [&Component](int32 MaterialIndex)
+
+	const auto& OverrideMaterials = GetOverrideMaterials(Component);
+
+	if (UStaticMesh* StaticMesh = Component.GetStaticMesh())
+	{
+		StaticMesh->GetUsedMaterials(RayTracingMaterials, [&Component, &OverrideMaterials](int32 MaterialIndex)
 		{
 			UMaterialInterface* OutMaterial = nullptr;
 
 			// If we have a base materials array, use that
-			if (Component.OverrideMaterials.IsValidIndex(MaterialIndex) && Component.OverrideMaterials[MaterialIndex])
+			if (OverrideMaterials.IsValidIndex(MaterialIndex) && OverrideMaterials[MaterialIndex])
 			{
-				OutMaterial = Component.OverrideMaterials[MaterialIndex];
+				OutMaterial = OverrideMaterials[MaterialIndex];
 			}
 			// Otherwise get from static mesh
 			else if (Component.GetStaticMesh())
@@ -96,6 +120,7 @@ void FStaticMeshComponentHelper::GetUsedRayTracingOnlyMaterials(const T& Compone
 
 			return (UMaterialInterface*)nullptr;
 		});
+	}
 
 	if (!RayTracingMaterials.IsEmpty())
 	{
@@ -109,10 +134,12 @@ UMaterialInterface* FStaticMeshComponentHelper::GetMaterial(const T& Component, 
 {
 	UMaterialInterface* OutMaterial = nullptr;
 
+	const auto& OverrideMaterials = GetOverrideMaterials(Component);
+
 	// If we have a base materials array, use that
-	if (Component.OverrideMaterials.IsValidIndex(MaterialIndex) && Component.OverrideMaterials[MaterialIndex])
+	if (OverrideMaterials.IsValidIndex(MaterialIndex) && OverrideMaterials[MaterialIndex])
 	{
-		OutMaterial = Component.OverrideMaterials[MaterialIndex];
+		OutMaterial = OverrideMaterials[MaterialIndex];
 	}
 	// Otherwise get from static mesh
 	else if (Component.GetStaticMesh())
@@ -192,13 +219,13 @@ void FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(const T& Component, 
 		{
 			bAnySectionCastsShadows |= RenderSection.bCastShadow;
 
-			int16 MaterialIndex = RenderSection.MaterialIndex;
+			int16 MaterialIndex = (int16)RenderSection.MaterialIndex;
 			FPSOPrecacheVertexFactoryDataPerMaterialIndex* VFsPerMaterial = VFTypesPerMaterialIndex.FindByPredicate(
 				[MaterialIndex](const FPSOPrecacheVertexFactoryDataPerMaterialIndex& Other) { return Other.MaterialIndex == MaterialIndex; });
 			if (VFsPerMaterial == nullptr)
 			{
 				VFsPerMaterial = &VFTypesPerMaterialIndex.AddDefaulted_GetRef();
-				VFsPerMaterial->MaterialIndex = RenderSection.MaterialIndex;
+				VFsPerMaterial->MaterialIndex = (int16)RenderSection.MaterialIndex;
 			}
 
 			if (bSupportsManualVertexFetch)
@@ -218,6 +245,9 @@ void FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(const T& Component, 
 	PrecachePSOParams.bCastShadow = bAnySectionCastsShadows;
 	PrecachePSOParams.bReverseCulling = PrecachePSOParams.bReverseCulling || Component.IsReverseCulling() != bIsLocalToWorldDeterminantNegative;
 	PrecachePSOParams.bForceLODModel = Component.GetForcedLodModel() > 0;
+	PrecachePSOParams.bHasWPODistance = Component.GetWorldPositionOffsetDisableDistance() > 0;
+	PrecachePSOParams.bHasPixelDistance = Component.GetNanitePixelProgrammableDistance() > 0;
+	PrecachePSOParams.bRequireRTDynamicGeometryUpdate = Component.EvaluateWorldPositionOffsetInRayTracing();
 
 	for (FPSOPrecacheVertexFactoryDataPerMaterialIndex& VFsPerMaterial : VFTypesPerMaterialIndex)
 	{
@@ -290,6 +320,28 @@ void FStaticMeshComponentHelper::CollectPSOPrecacheData(const T& Component, cons
 	if (Nanite::FNaniteResourcesHelper::ShouldCreateNaniteProxy(Component, &NaniteMaterials))
 	{
 		FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(Component, &FNaniteVertexFactory::StaticType, BasePrecachePSOParams, SMC_GetElements, OutParams);
+
+		// If bRequireRTDynamicGeometryUpdate is set then add another entry with local vertex factory because nanite can't be used for dynamic RT geometry updates
+		FMaterialInterfacePSOPrecacheParamsList RTDynamicGeometryUpdateParams;
+		for (FMaterialInterfacePSOPrecacheParams& Params : OutParams)
+		{
+			if (Params.PSOPrecacheParams.bRequireRTDynamicGeometryUpdate)
+			{
+				// Add new entry with local vertex factory and disabling rendering to all passes to reduce number of PSOs to compile
+				FMaterialInterfacePSOPrecacheParams NewEntry = Params;
+				NewEntry.VertexFactoryDataList.Empty(1);
+				NewEntry.VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
+				NewEntry.PSOPrecacheParams.bRenderInMainPass = false;
+				NewEntry.PSOPrecacheParams.bRenderInDepthPass = false;
+				NewEntry.PSOPrecacheParams.bCastShadow = false;
+				NewEntry.PSOPrecacheParams.bRenderCustomDepth = false;
+				RTDynamicGeometryUpdateParams.Add(NewEntry);
+
+				// Nanite VF entry doesn't require RT dynamic geometry update anymore
+				Params.PSOPrecacheParams.bRequireRTDynamicGeometryUpdate = false;
+			}
+		}
+		OutParams.Append(RTDynamicGeometryUpdateParams);
 	}
 	else
 	{
@@ -346,7 +398,8 @@ void FStaticMeshComponentHelper::GetNavigationData(const T& Component, FNavigati
 			{
 				if (UNavCollisionBase* NavCollision = Mesh->GetNavCollision())
 				{
-					if (Component.ShouldExportAsObstacle(*NavCollision))
+					// Call GetNavigationModifier for obstacles or when surface area class is used.
+					if (Component.ShouldExportAsObstacle(*NavCollision) || NavCollision->HasSurfaceAreaClass())
 					{
 						NavCollision->GetNavigationModifier(Data.Modifiers, Component.GetComponentTransform());
 					}
@@ -429,7 +482,7 @@ FPrimitiveSceneProxy* FStaticMeshComponentHelper::CreateSceneProxy(T& Component,
 	{
 		if (StaticMesh == nullptr)
 		{
-			UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (StaticMesh is null)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+			UE_LOGF(LogStaticMesh, Verbose, "Skipping CreateSceneProxy for StaticMeshComponent %ls (StaticMesh is null)", *UObjectHelper::GetFullNameIfAvailable(Component));
 			SetError(ESceneProxyCreationError::InvalidMesh);
 			return nullptr;
 		}
@@ -437,21 +490,21 @@ FPrimitiveSceneProxy* FStaticMeshComponentHelper::CreateSceneProxy(T& Component,
 		// Prevent accessing the RenderData during async compilation. The RenderState will be recreated when compilation finishes.
 		if (StaticMesh->IsCompiling())
 		{
-			UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (StaticMesh is not ready)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+			UE_LOGF(LogStaticMesh, Verbose, "Skipping CreateSceneProxy for StaticMeshComponent %ls (StaticMesh is not ready)", *UObjectHelper::GetFullNameIfAvailable(Component));
 			SetError(ESceneProxyCreationError::MeshCompiling);
 			return nullptr;
 		}
 
 		if (StaticMesh->GetRenderData() == nullptr)
 		{
-			UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (RenderData is null)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+			UE_LOGF(LogStaticMesh, Verbose, "Skipping CreateSceneProxy for StaticMeshComponent %ls (RenderData is null)", *UObjectHelper::GetFullNameIfAvailable(Component));
 			SetError(ESceneProxyCreationError::InvalidMesh);
 			return nullptr;
 		}
 
 		if (!StaticMesh->GetRenderData()->IsInitialized())
 		{
-			UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (RenderData is not initialized)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+			UE_LOGF(LogStaticMesh, Verbose, "Skipping CreateSceneProxy for StaticMeshComponent %ls (RenderData is not initialized)", *UObjectHelper::GetFullNameIfAvailable(Component));
 			SetError(ESceneProxyCreationError::InvalidMesh);
 			return nullptr;
 		}
@@ -467,7 +520,7 @@ FPrimitiveSceneProxy* FStaticMeshComponentHelper::CreateSceneProxy(T& Component,
 	EPSOPrecachePriority PSOPrecachePriority = GetStaticMeshComponentBoostPSOPrecachePriority();
 	if (Component.CheckPSOPrecachingAndBoostPriority(PSOPrecachePriority) && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (Static mesh component PSOs are still compiling)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+		UE_LOGF(LogStaticMesh, Verbose, "Skipping CreateSceneProxy for StaticMeshComponent %ls (Static mesh component PSOs are still compiling)", *UObjectHelper::GetFullNameIfAvailable(Component));
 		SetError(ESceneProxyCreationError::WaitingPSOs);
 		return nullptr;
 	}
@@ -517,7 +570,7 @@ FPrimitiveSceneProxy* FStaticMeshComponentHelper::CreateSceneProxy(T& Component,
 		{
 			// TODO: automatically enable fallback on the static mesh asset?
 
-			UE_LOG(LogStaticMesh, Warning, TEXT("Unable to create a proxy for StaticMeshComponent [%s] because it doesn't have a fallback mesh."), *UObjectHelper::GetFullNameIfAvailable(Component));
+			UE_LOGF(LogStaticMesh, Warning, "Unable to create a proxy for StaticMeshComponent [%ls] because it doesn't have a fallback mesh.", *UObjectHelper::GetFullNameIfAvailable(Component));
 			SetError(ESceneProxyCreationError::InvalidMesh);
 			return nullptr;
 		}
@@ -529,7 +582,7 @@ FPrimitiveSceneProxy* FStaticMeshComponentHelper::CreateSceneProxy(T& Component,
 	const int32 EffectiveMinLOD = Component.GetOverrideMinLOD() ? FMath::Max(Component.GetMinLOD(), SMCurrentMinLOD) : SMCurrentMinLOD;
 	if (LODResources.Num() == 0 || LODResources[FMath::Clamp<int32>(EffectiveMinLOD, 0, LODResources.Num() - 1)].VertexBuffers.StaticMeshVertexBuffer.GetNumVertices() == 0)
 	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (LOD problems)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+		UE_LOGF(LogStaticMesh, Verbose, "Skipping CreateSceneProxy for StaticMeshComponent %ls (LOD problems)", *UObjectHelper::GetFullNameIfAvailable(Component));
 		SetError(ESceneProxyCreationError::InvalidMesh);
 		return nullptr;
 	}

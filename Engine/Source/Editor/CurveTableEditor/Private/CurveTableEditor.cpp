@@ -239,7 +239,7 @@ class FCurveTableEditorItem : public ICurveEditorTreeItem,  public TSharedFromTh
 			const UCurveTable* Table = RowHandle.CurveTable.Get();
 			UCurveTable* RawTable = const_cast<UCurveTable*>(Table);
 
-			TUniquePtr<FRealCurveModel> NewCurveModel = MakeUnique<FRealCurveModel>(RowHandle.GetCurve(), RawTable);
+			TUniquePtr<FRealCurveModel> NewCurveModel = MakeUnique<FRealCurveModel>(RowHandle, RawTable);
 			NewCurveModel->SetShortDisplayName(DisplayName);
 
 			OutCurveModels.Add(MoveTemp(NewCurveModel));
@@ -1169,7 +1169,7 @@ void FCurveTableEditor::OnDeleteCurves()
 	UCurveTable* Table = Cast<UCurveTable>(GetEditingObject());
 	check(Table != nullptr);
 
-	const TMap<FCurveEditorTreeItemID, ECurveEditorTreeSelectionState>& SelectedRows = CurveEditor->GetTreeSelection();
+	const TMap<FCurveEditorTreeItemID, ECurveEditorTreeSelectionState> SelectedRows = CurveEditor->GetTreeSelection();
 
 	if (SelectedRows.Num() >= 1)
 	{

@@ -36,19 +36,19 @@ void USocialDebugTools::Shutdown()
 
 void USocialDebugTools::PrintExecUsage() const
 {
-	UE_LOG(LogParty, Log, TEXT("Usage SOCIAL DEBUG CONTEXT=<Name> <COMMAND> <PARAMS>"));
+	UE_LOGF(LogParty, Log, "Usage SOCIAL DEBUG CONTEXT=<Name> <COMMAND> <PARAMS>");
 }
 
 void USocialDebugTools::PrintExecCommands() const
 {
-	UE_LOG(LogParty, Log, TEXT("LOGIN <Id> <Auth> <optional CONTEXT=<Name2> <Id2> <Auth2> CONTEXT=<Name3> <Id3> <Auth3> ...>"));
-	UE_LOG(LogParty, Log, TEXT("LOGOUT"));
-	UE_LOG(LogParty, Log, TEXT("JOINPARTY <Id> <Auth> <optional FriendName>"));
-	UE_LOG(LogParty, Log, TEXT("LEAVEPARTY"));
-	UE_LOG(LogParty, Log, TEXT("AUTOACCEPTFRIENDINVITES"));
-	UE_LOG(LogParty, Log, TEXT("AUTOACCEPTPARTYINVITES"));
-	UE_LOG(LogParty, Log, TEXT("JIP"));
-	UE_LOG(LogParty, Log, TEXT("HELP"));
+	UE_LOGF(LogParty, Log, "LOGIN <Id> <Auth> <optional CONTEXT=<Name2> <Id2> <Auth2> CONTEXT=<Name3> <Id3> <Auth3> ...>");
+	UE_LOGF(LogParty, Log, "LOGOUT");
+	UE_LOGF(LogParty, Log, "JOINPARTY <Id> <Auth> <optional FriendName>");
+	UE_LOGF(LogParty, Log, "LEAVEPARTY");
+	UE_LOGF(LogParty, Log, "AUTOACCEPTFRIENDINVITES");
+	UE_LOGF(LogParty, Log, "AUTOACCEPTPARTYINVITES");
+	UE_LOGF(LogParty, Log, "JIP");
+	UE_LOGF(LogParty, Log, "HELP");
 }
 
 #if UE_ALLOW_EXEC_COMMANDS
@@ -81,7 +81,7 @@ bool USocialDebugTools::Exec(class UWorld* InWorld, const TCHAR* Cmd, FOutputDev
 				GetContextNames(TargetInstances);
 				if(TargetInstances.Num() == 0)
 				{
-					UE_LOG(LogParty, Log, TEXT("CONTEXT=ALL used, but no OSS contexts found!"));
+					UE_LOGF(LogParty, Log, "CONTEXT=ALL used, but no OSS contexts found!");
 				}
 			}
 			else
@@ -431,7 +431,7 @@ void USocialDebugTools::JoinParty(const FString& Instance, const FString& Friend
 										}
 										else
 										{
-											UE_LOG(LogParty, Warning, TEXT("Party context[%s] join attempt denied for reason [%d]"), *Instance, (int32)Result);
+											UE_LOGF(LogParty, Warning, "Party context[%ls] join attempt denied for reason [%d]", *Instance, (int32)Result);
 										}
 										OnComplete.ExecuteIfBound(bSuccess);
 									}));
@@ -461,7 +461,7 @@ void USocialDebugTools::JoinParty(const FString& Instance, const FString& Friend
 							}
 							else
 							{
-								UE_LOG(LogParty, Warning, TEXT("Party context[%s] join attempt denied for reason [%d]"), *Instance, (int32)Result);
+								UE_LOGF(LogParty, Warning, "Party context[%ls] join attempt denied for reason [%d]", *Instance, (int32)Result);
 							}
 							OnComplete.ExecuteIfBound(bSuccess);
 						}));
@@ -554,7 +554,7 @@ void USocialDebugTools::SetPartyMemberData(const FString& Instance, const UStruc
 						const FOnlinePartyId& PartyId = *ExistingParty->PartyId;
 						if (StructType->IsChildOf(FPartyMemberRepData::StaticStruct()))
 						{
-							UE_LOG(LogParty, Display, TEXT("Sending rep data update for member within party [%s]."), *PartyId.ToDebugString());
+							UE_LOGF(LogParty, Display, "Sending rep data update for member within party [%ls].", *PartyId.ToDebugString());
 							bResult = OnlineParty->UpdatePartyMemberData(*UserId, PartyId, DefaultPartyDataNamespace, *Context.PartyMemberData);
 						}
 					}
@@ -593,7 +593,7 @@ void USocialDebugTools::SetPartyMemberDataJson(const FString& Instance, const FS
 					if (ExistingParty.IsValid())
 					{
 						const FOnlinePartyId& PartyId = *ExistingParty->PartyId;
-						UE_LOG(LogParty, Display, TEXT("Sending rep data update for member within party [%s]."), *PartyId.ToDebugString());
+						UE_LOGF(LogParty, Display, "Sending rep data update for member within party [%ls].", *PartyId.ToDebugString());
 						bResult = OnlineParty->UpdatePartyMemberData(*UserId, PartyId, DefaultPartyDataNamespace, *Context.PartyMemberData);
 					}
 				}
@@ -602,7 +602,7 @@ void USocialDebugTools::SetPartyMemberDataJson(const FString& Instance, const FS
 	}
 	else
 	{
-		UE_LOG(LogParty, Warning, TEXT("SetPartyMemberDataJson didnt parse data from JsonStr=[%s]."), *JsonStr);
+		UE_LOGF(LogParty, Warning, "SetPartyMemberDataJson didnt parse data from JsonStr=[%ls].", *JsonStr);
 	}
 	OnComplete.ExecuteIfBound(bResult);
 }
@@ -697,7 +697,7 @@ bool USocialDebugTools::RunCommand(const TCHAR* Cmd, const TArray<FString>& Targ
 	{
 		if (TargetInstances.Num() > 1)
 		{
-			UE_LOG(LogParty, Log, TEXT("CONTEXT=ALL cannot be used for the LOGIN command!"));
+			UE_LOGF(LogParty, Log, "CONTEXT=ALL cannot be used for the LOGIN command!");
 		}
 		else
 		{
@@ -710,7 +710,7 @@ bool USocialDebugTools::RunCommand(const TCHAR* Cmd, const TArray<FString>& Targ
 			{
 				Login(InstanceName, FOnlineAccountCredentials(TEXT("epic"), Id, Auth), FLoginComplete::CreateLambda([this, InstanceName](bool bSuccess)
 				{
-					UE_LOG(LogParty, Display, TEXT("Login OSS context[%s] %s"), *InstanceName, *LexToString(bSuccess));
+					UE_LOGF(LogParty, Display, "Login OSS context[%ls] %ls", *InstanceName, *LexToString(bSuccess));
 				}));
 				
 				// Allow for more logins by concatenating more context=name auth pass
@@ -736,7 +736,7 @@ bool USocialDebugTools::RunCommand(const TCHAR* Cmd, const TArray<FString>& Targ
 		{
 			Logout(TargetInstance, FLogoutComplete::CreateLambda([this, TargetInstance](bool bSuccess)
 			{
-				UE_LOG(LogParty, Display, TEXT("Logout OSS context[%s] %s"), *TargetInstance, *LexToString(bSuccess));
+				UE_LOGF(LogParty, Display, "Logout OSS context[%ls] %ls", *TargetInstance, *LexToString(bSuccess));
 			}));
 		}
 		return true;
@@ -751,7 +751,7 @@ bool USocialDebugTools::RunCommand(const TCHAR* Cmd, const TArray<FString>& Targ
 		{
 			Login(TargetInstance, FOnlineAccountCredentials(TEXT("epic"), Id, Auth), FLoginComplete::CreateLambda([this, TargetInstance, FriendName](bool bSuccess)
 			{
-				UE_LOG(LogParty, Display, TEXT("Login OSS context[%s] %s"), *TargetInstance, *LexToString(bSuccess));
+				UE_LOGF(LogParty, Display, "Login OSS context[%ls] %ls", *TargetInstance, *LexToString(bSuccess));
 
 				if (bSuccess)
 				{
@@ -759,11 +759,11 @@ bool USocialDebugTools::RunCommand(const TCHAR* Cmd, const TArray<FString>& Targ
 					{
 						LeaveParty(TargetInstance, FLeavePartyComplete::CreateLambda([this, TargetInstance, FriendName](bool bLeavePartySuccess)
 						{
-							UE_LOG(LogParty, Display, TEXT("Leave party OSS context[%s] %s"), *TargetInstance, *LexToString(bLeavePartySuccess));
+							UE_LOGF(LogParty, Display, "Leave party OSS context[%ls] %ls", *TargetInstance, *LexToString(bLeavePartySuccess));
 
 							JoinParty(TargetInstance, FriendName, FJoinPartyComplete::CreateLambda([this, TargetInstance](bool bJoinPartySuccess)
 							{
-								UE_LOG(LogParty, Display, TEXT("Join party OSS context[%s] %s"), *TargetInstance, *LexToString(bJoinPartySuccess));
+								UE_LOGF(LogParty, Display, "Join party OSS context[%ls] %ls", *TargetInstance, *LexToString(bJoinPartySuccess));
 							}));
 						}));
 					}));
@@ -778,7 +778,7 @@ bool USocialDebugTools::RunCommand(const TCHAR* Cmd, const TArray<FString>& Targ
 		{
 			JoinInProgress(TargetInstance, FJoinInProgressComplete::CreateLambda([this, TargetInstance](EPartyJoinDenialReason Result)
 			{
-				UE_LOG(LogParty, Display, TEXT("JIP OSS context[%s] %s"), *TargetInstance, ToString(Result));
+				UE_LOGF(LogParty, Display, "JIP OSS context[%ls] %ls", *TargetInstance, ToString(Result));
 			}));
 		}
 		return true;
@@ -789,7 +789,7 @@ bool USocialDebugTools::RunCommand(const TCHAR* Cmd, const TArray<FString>& Targ
 		{
 			LeaveParty(TargetInstance, FLeavePartyComplete::CreateLambda([this, TargetInstance](bool bSuccess)
 			{
-				UE_LOG(LogParty, Display, TEXT("Leave party OSS context[%s] %s"), *TargetInstance, *LexToString(bSuccess));
+				UE_LOGF(LogParty, Display, "Leave party OSS context[%ls] %ls", *TargetInstance, *LexToString(bSuccess));
 			}));
 		}
 		return true;
@@ -824,7 +824,7 @@ bool USocialDebugTools::RunCommand(const TCHAR* Cmd, const TArray<FString>& Targ
 	{
 		for (const FString& TargetInstance : TargetInstances)
 		{
-			UE_LOG(LogParty, Display, TEXT("---DUMPPARTY - party OSS context[%s]"), *TargetInstance);
+			UE_LOGF(LogParty, Display, "---DUMPPARTY - party OSS context[%ls]", *TargetInstance);
 			IOnlineSubsystem* OnlineSub = GetContext(TargetInstance).GetOSS();
 			if (OnlineSub &&
 				OnlineSub->GetPartyInterface().IsValid())
@@ -993,7 +993,7 @@ void USocialDebugTools::HandlePartyInviteReceived(const FUniqueNetId& LocalUserI
 					}
 					else
 					{
-						UE_LOG(LogParty, Warning, TEXT("Party context[%s] invite join attempt denied for reason [%d]"), *Instance, (int32)Result);
+						UE_LOGF(LogParty, Warning, "Party context[%ls] invite join attempt denied for reason [%d]", *Instance, (int32)Result);
 					}
 				}));
 			}

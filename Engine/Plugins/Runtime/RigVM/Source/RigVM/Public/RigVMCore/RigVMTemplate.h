@@ -62,7 +62,7 @@ struct FRigVMTemplateArgumentType
 		CPPTypeObject = RigVMTypeUtils::GetWildCardCPPTypeObject();
 	}
 
-	RIGVM_API FRigVMTemplateArgumentType(const FName& InCPPType, UObject* InCPPTypeObject = nullptr);
+	RIGVM_API FRigVMTemplateArgumentType(const FName& InCPPType, UObject* InCPPTypeObject = nullptr, bool bIsSerializing = false);
 	
 	FRigVMTemplateArgumentType(UClass* InClass, RigVMTypeUtils::EClassArgType InClassArgType = RigVMTypeUtils::EClassArgType::AsObject)
 	: CPPType(*RigVMTypeUtils::CPPTypeFromObject(InClass, InClassArgType))
@@ -199,7 +199,9 @@ struct FRigVMTemplateArgument
 		ETypeCategory_SingleObjectValue,
 		ETypeCategory_ArrayObjectValue,
 		ETypeCategory_ArrayArrayObjectValue,
-		ETypeCategory_Invalid
+		ETypeCategory_Invalid,
+		
+		ETypeCategory_Count,
 	};
 
 	// default constructor
@@ -369,7 +371,7 @@ private:
 		}
 		
 	private:
-		TArray<TArrayView<const TRigVMTypeIndex>> Types;
+		TArray<TArrayView<const TRigVMTypeIndex>, TInlineAllocator<(uint32)ETypeCategory::ETypeCategory_Count>> Types;
 	};
 };
 
@@ -462,6 +464,7 @@ public:
 
 	// returns an argument given a name (or nullptr)
 	RIGVM_API const FRigVMExecuteArgument* FindExecuteArgument(const FName& InArgumentName, const FRigVMDispatchContext& InContext) const;
+	RIGVM_API const FRigVMExecuteArgument* FindExecuteArgument_NoLock(const FName& InArgumentName, const FRigVMDispatchContext& InContext, const FRigVMRegistryHandle& InRegistry) const;
 
 	// returns the top level execute context struct this template uses
 	RIGVM_API const UScriptStruct* GetExecuteContextStruct() const;
@@ -605,14 +608,14 @@ public:
 	RIGVM_API TArray<FRigVMTemplateArgumentInfo> GetFlattenedArgumentInfos_NoLock(FRigVMRegistryHandle& InRegistry) const;
 	RIGVM_API TArray<FRigVMTemplateArgumentInfo> GetFlattenedArgumentInfosForFunctions_NoLock(const TArray<const FRigVMFunction*>& InFunctions, FRigVMRegistryHandle& InRegistry) const;
 
-private:
-
 	// Constructor from a struct, a template name and a function index
-	FRigVMTemplate(UScriptStruct* InStruct, const FString& InTemplateName, int32 InFunctionIndex, FRigVMRegistryHandle& InRegistry);
+	RIGVM_API FRigVMTemplate(UScriptStruct* InStruct, const FString& InTemplateName, int32 InFunctionIndex, FRigVMRegistryHandle& InRegistry);
 
 	// Constructor from a template name and argument infos
-	FRigVMTemplate(const FName& InTemplateName, const TArray<FRigVMTemplateArgumentInfo>& InInfos, const FRigVMRegistryHandle& InRegistry);
+	RIGVM_API FRigVMTemplate(const FName& InTemplateName, const TArray<FRigVMTemplateArgumentInfo>& InInfos, const FRigVMRegistryHandle& InRegistry);
 
+private:
+	
 	static FLinearColor GetColorFromMetadata(FString InMetadata);
 
 	void UpdateTypesIndicesToPermutationIndices(int32 InPermutationIndex, const FRigVMRegistryHandle& InRegistry);

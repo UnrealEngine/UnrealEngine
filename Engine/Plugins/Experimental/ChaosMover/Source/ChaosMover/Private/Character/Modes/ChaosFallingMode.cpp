@@ -2,12 +2,15 @@
 
 #include "ChaosMover/Character/Modes/ChaosFallingMode.h"
 
+#include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
+#include "ChaosMover/Character/ChaosCharacterInputs.h"
 #include "ChaosMover/Character/Settings/SharedChaosCharacterMovementSettings.h"
 #include "ChaosMover/Character/Transitions/ChaosCharacterLandingCheck.h"
 #include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
 #include "MoveLibrary/AirMovementUtils.h"
+#include "MoveLibrary/ConstrainedMoveUtils.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/WaterMovementUtils.h"
@@ -20,6 +23,7 @@ UChaosFallingMode::UChaosFallingMode(const FObjectInitializer& ObjectInitializer
 	, AirControlPercentage(0.4f)
 	, FallingDeceleration(200.0f)
 	, FallingLateralFriction(0.0f)
+	, FallingAngularFriction(30.0f)
 	, OverTerminalSpeedFallingDeceleration(800.0f)
 	, TerminalMovementPlaneSpeed(1500.0f)
 	, bShouldClampTerminalVerticalSpeed(true)
@@ -30,22 +34,22 @@ UChaosFallingMode::UChaosFallingMode(const FObjectInitializer& ObjectInitializer
 
 	GameplayTags.AddTag(Mover_IsInAir);
 	GameplayTags.AddTag(Mover_IsFalling);
-	GameplayTags.AddTag(Mover_SkipAnimRootMotion);
+	GameplayTags.AddTag(Mover_SkipVerticalAnimRootMotion);
 
-	// Note: When not on the ground the constraint will not apply a radial force. Allowing for a high radial force
-	// limit here helps maintain momentum on landing before transitioning to walking
-	RadialForceLimit = 300000.0f;
+	RadialForceLimit = 0.0f;
 	SwingTorqueLimit = 3000.0f;
 	TwistTorqueLimit = 0.0f;
 
 	Transitions.Add(CreateDefaultSubobject<UChaosCharacterLandingCheck>(TEXT("DefaultLandingCheck")));
 }
 
-void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UChaosFallingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosFallingMode_GenerateMove);
+
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosFallingMode"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosFallingMode. Check you have a Chaos Backend");
 		return;
 	}
 
@@ -53,9 +57,18 @@ void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	if (!DefaultSimInputs || !CharacterInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosFallingMode requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosFallingMode requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs");
 		return;
 	}
+
+	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
+	if (!SharedSettingsStrongPtr)
+	{
+		UE_LOGF(LogChaosMover, Warning, "ChaosFallingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)");
+		return;
+	}
+	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
+	check(SharedSettings);
 
 	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	check(StartingSyncState);
@@ -68,22 +81,58 @@ void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	const FVector StartHorizontalVelocity = FVector::VectorPlaneProject(StartVelocity, DefaultSimInputs->UpDir);
 
 	FFreeMoveParams Params;
-	Params.MoveInputType = CharacterInputs->GetMoveInputType();
-	const bool bMaintainInputMagnitude = true;
-	Params.MoveInput = UPlanarConstraintUtils::ConstrainDirectionToPlane(FPlanarConstraint(), CharacterInputs->GetMoveInput_WorldSpace(), bMaintainInputMagnitude);
+
+	const FChaosMoverRequestedMoveInputs* RequestedMove = StartState.InputCmd.InputCollection.FindDataByType<FChaosMoverRequestedMoveInputs>();
+	if (RequestedMove)
+	{
+		Params.MoveInputType = EMoveInputType::DirectionalIntent;
+		const float MaxSpeed = GetMaxSpeed();
+		const FVector DirInput = MaxSpeed > 0 ? (RequestedMove->RequestedVelocity / MaxSpeed).GetSafeNormal() : FVector::ZeroVector;
+		constexpr bool bMaintainInputMagnitude = true;
+		Params.MoveInput = UPlanarConstraintUtils::ConstrainDirectionToPlane(FPlanarConstraint(), DirInput, bMaintainInputMagnitude);
+	}
+	else
+	{
+		Params.MoveInputType = CharacterInputs->GetMoveInputType();
+		constexpr bool bMaintainInputMagnitude = true;
+		Params.MoveInput = UPlanarConstraintUtils::ConstrainDirectionToPlane(FPlanarConstraint(), CharacterInputs->GetMoveInput_WorldSpace(), bMaintainInputMagnitude);
+	}
+
 	Params.MoveInput *= AirControlPercentage;
 	// Don't care about up axis input since falling - if up input matters that should probably be a different movement mode
 	Params.MoveInput = FVector::VectorPlaneProject(Params.MoveInput, DefaultSimInputs->UpDir);
 
 	FRotator IntendedOrientation_WorldSpace;
-	// If there's no intent from input to change orientation, use the current orientation
-	if (!CharacterInputs || CharacterInputs->OrientationIntent.IsNearlyZero())
+
+	// If there's no intent from input to change orientation, use the current orientation integrated with the current angular velocity
+	if (!CharacterInputs || CharacterInputs->OrientationIntent.IsNearlyZero() || !bShouldApplyAngularVelocityToTarget)
 	{
 		IntendedOrientation_WorldSpace = StartingSyncState->GetOrientation_WorldSpace();
+
+		if (ShouldCharacterRemainUpright())
+		{
+			IntendedOrientation_WorldSpace = FRotator(FQuat::FindBetweenVectors(IntendedOrientation_WorldSpace.RotateVector(DefaultSimInputs->UpDir), DefaultSimInputs->UpDir) * IntendedOrientation_WorldSpace.Quaternion());
+		}
+
+		const float AngularFrictionFactor = FMath::Clamp(1.0f - FallingAngularFriction * DeltaSeconds, 0.0f, 1.0f);
+		FVector AngularVelocityToApply = AngularFrictionFactor * StartingSyncState->GetAngularVelocityDegrees_WorldSpace();
+		if (ShouldCharacterRemainUpright())
+		{
+			AngularVelocityToApply = AngularVelocityToApply.ProjectOnToNormal(DefaultSimInputs->UpDir);
+		}
+		IntendedOrientation_WorldSpace = FRotator(UMovementUtils::ApplyAngularVelocityToQuat(IntendedOrientation_WorldSpace.Quaternion(), AngularVelocityToApply, DeltaSeconds));
 	}
 	else
 	{
-		IntendedOrientation_WorldSpace = CharacterInputs->GetOrientationIntentDir_WorldSpace().ToOrientationRotator();
+		if (ShouldCharacterRemainUpright())
+		{
+			IntendedOrientation_WorldSpace = CharacterInputs->GetOrientationIntentDir_WorldSpace().ToOrientationRotator();
+			IntendedOrientation_WorldSpace = FRotator(FQuat::FindBetweenVectors(IntendedOrientation_WorldSpace.RotateVector(DefaultSimInputs->UpDir), DefaultSimInputs->UpDir) * IntendedOrientation_WorldSpace.Quaternion());
+		}
+		else
+		{
+			IntendedOrientation_WorldSpace = StartingSyncState->GetOrientation_WorldSpace();
+		}
 	}
 
 	FQuat WorldToGravityTransform = FQuat::FindBetweenNormals(FVector::UpVector, DefaultSimInputs->UpDir);
@@ -109,7 +158,7 @@ void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	}
 
 	OutProposedMove = UAirMovementUtils::ComputeControlledFreeMove(Params);
-	const FVector VelocityWithGravity = StartVelocity + UMovementUtils::ComputeVelocityFromGravity(DefaultSimInputs->Gravity, DeltaSeconds);
+	const FVector VelocityWithGravity = bIgnoreGravity ? StartVelocity : StartVelocity + UMovementUtils::ComputeVelocityFromGravity(DefaultSimInputs->Gravity, DeltaSeconds);
 
 	//  If we are going faster than TerminalVerticalVelocity apply VerticalFallingDeceleration otherwise reset Z velocity to before we applied deceleration 
 	if (VelocityWithGravity.GetAbs().Dot(DefaultSimInputs->UpDir) > TerminalVerticalSpeed)
@@ -134,45 +183,52 @@ void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 		UMovementUtils::SetGravityVerticalComponent(OutProposedMove.LinearVelocity, VelocityWithGravity.Dot(DefaultSimInputs->UpDir), DefaultSimInputs->UpDir);
 	}
 
-	FFloorCheckResult FloorResult;
-	FWaterCheckResult WaterResult;
-	UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable();
-	if (SimBlackboard)
+
+	if (!UE::ChaosMover::CVars::bEnablePreSimGroundCheck)
 	{
-		// Update the floor
-		UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
-			.ResponseParams = DefaultSimInputs->CollisionResponseParams,
-			.QueryParams = DefaultSimInputs->CollisionQueryParams,
-			.Location = StartingSyncState->GetLocation_WorldSpace(),
-			.DeltaPos = OutProposedMove.LinearVelocity* TimeStep.StepMs * 0.001f,
-			.UpDir = DefaultSimInputs->UpDir,
-			.World = DefaultSimInputs->World,
-			.QueryDistance = 1.2f * GetTargetHeight(),
-			.QueryRadius = FMath::Min(GetGroundQueryRadius(), FMath::Max(DefaultSimInputs->PawnCollisionRadius - 5.0f, 0.0f)),
-			.MaxWalkSlopeCosine = GetMaxWalkSlopeCosine(),
-			.TargetHeight = GetTargetHeight(),
-			.CollisionChannel = DefaultSimInputs->CollisionChannel
-		};
+		UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable();
+		if (SimBlackboard)
+		{
+			FFloorCheckResult FloorResult;
+			FWaterCheckResult WaterResult;
 
-		UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, FloorResult, WaterResult);
+			UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
+				.ResponseParams = DefaultSimInputs->CollisionResponseParams,
+				.QueryParams = DefaultSimInputs->CollisionQueryParams,
+				.Location = StartingSyncState->GetLocation_WorldSpace(),
+				.DeltaPos = OutProposedMove.LinearVelocity * DeltaSeconds,
+				.UpDir = DefaultSimInputs->UpDir,
+				.World = DefaultSimInputs->World,
+				.QueryDistance = 1.5f * GetTargetHeight(),
+				.QueryRadius = FMath::Min(GetGroundQueryRadius(), FMath::Max(DefaultSimInputs->PawnCollisionRadius - 5.0f, 0.0f)),
+				.MaxWalkSlopeCosine = GetMaxWalkSlopeCosine(),
+				.TargetHeight = GetTargetHeight(),
+				.CollisionChannel = DefaultSimInputs->CollisionChannel
+			};
 
-		SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
-		SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
+			UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, FloorResult, WaterResult);
+
+			SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
+			SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
+			SimBlackboard->Set(UE::ChaosMover::Blackboard::GroundDynamicsInfo, UE::ChaosMover::FGroundDynamicsInfo(FloorResult));
+		}
 	}
 }
 
 void UChaosFallingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosFallingMode_SimulationTick);
+
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosFallingMode"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosFallingMode. Check you have a Chaos Backend");
 		return;
 	}
 
 	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!DefaultSimInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosFallingMode requires FChaosMoverSimulationDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosFallingMode requires FChaosMoverSimulationDefaultInputs");
 		return;
 	}
 
@@ -192,10 +248,22 @@ void UChaosFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 
 	OutputState.MovementEndState.RemainingMs = 0.0f;
 	OutputState.MovementEndState.NextModeName = Params.StartState.SyncState.MovementMode;
+
+	FVector TargetAngularVelocity = StartingSyncState->GetAngularVelocityDegrees_WorldSpace();
+	if (DeltaSeconds > UE_SMALL_NUMBER)
+	{
+		const FQuat InitialQuat = StartingSyncState->GetOrientation_WorldSpace().Quaternion();
+		FQuat TgtQuat = TargetOrient.Quaternion();
+		TgtQuat.EnforceShortestArcWith(InitialQuat);
+		const FQuat QuatRotation = TgtQuat * InitialQuat.Inverse();
+		const FVector AngularDisplacement = QuatRotation.ToRotationVector();
+		TargetAngularVelocity = FMath::RadiansToDegrees(AngularDisplacement / DeltaSeconds);
+	}
+	
 	OutputSyncState.MoveDirectionIntent = ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector;
 	OutputSyncState.SetTransforms_WorldSpace(
 		TargetPos,
 		TargetOrient,
 		TargetVel,
-		ProposedMove.AngularVelocityDegrees);
+		TargetAngularVelocity);
 }

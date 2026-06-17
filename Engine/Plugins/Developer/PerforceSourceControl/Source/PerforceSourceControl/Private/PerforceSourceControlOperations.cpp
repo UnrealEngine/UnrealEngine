@@ -6,6 +6,12 @@
 #include "Algo/Find.h"
 #include "Algo/IndexOf.h"
 #include "Algo/Transform.h"
+#include "DataStorage/Features.h"
+#include "Elements/Columns/TedsRevisionControlColumns.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementPackageColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "ISourceControlModule.h"
@@ -14,21 +20,21 @@
 #include "Misc/PathViews.h"
 #include "PerforceConnection.h"
 #include "PerforceMessageLog.h"
-#include "PerforceSourceControlChangeStatusOperation.h"
 #include "PerforceSourceControlChangelistState.h"
+#include "PerforceSourceControlChangeStatusOperation.h"
 #include "PerforceSourceControlCommand.h"
 #include "PerforceSourceControlInternalOperations.h"
 #include "PerforceSourceControlPrivate.h"
 #include "PerforceSourceControlProvider.h"
 #include "PerforceSourceControlRevision.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
-#include "DataStorage/Features.h"
-#include "Elements/Columns/TypedElementMiscColumns.h"
-#include "Elements/Columns/TypedElementPackageColumns.h"
-#include "Elements/Columns/TypedElementRevisionControlColumns.h"
-#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "TedsRevisionControlStateHelper.h"
+
+#if SOURCE_CONTROL_WITH_SLATE
+	#include "Textures/SlateIcon.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "PerforceSourceControl"
 
@@ -45,6 +51,73 @@ static FAutoConsoleVariableRef CVarAlwaysBranchFilesOnCopy(
 	TEXT("Use legacy behavior of always branching a file in perforce when copying."),
 	ECVF_Default
 );
+
+bool GParseIgnores = false;
+static FAutoConsoleVariableRef CVarParseIgnores(
+	TEXT("p4.ParseIgnores"),
+	GParseIgnores,
+	TEXT("Use p4ignore behavior to exclude files from revision control consideration."),
+	ECVF_Default
+);
+
+}
+
+namespace PerforceWorkersTedsUtility {
+	
+void UpdateEditorDataStorage(const FPerforceSourceControlState& State)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::RevisionControl;
+
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!DataStorage)
+		{
+			return;
+		}
+
+		const RowHandle Row = FindOrAddPackageRow(*DataStorage, State.GetFilename());
+		if (Row == InvalidRowHandle)
+		{
+			return;
+		}
+
+		FSccStateColumn StateColumn;
+
+		if (State.IsSourceControlled())
+		{
+			// Modification priority mirrors the previous call-order: each match overwrites
+			// the prior value, so IsConflicted wins over IsDeleted wins over IsAdded wins
+			// over IsModified. If none match, Modification stays ESCCModification::None.
+			if (State.IsModified())   StateColumn.Modification = ESCCModification::Modified;
+			if (State.IsAdded())      StateColumn.Modification = ESCCModification::Added;
+			if (State.IsDeleted())    StateColumn.Modification = ESCCModification::Removed;
+			if (State.IsConflicted()) StateColumn.Modification = ESCCModification::Conflicted;
+
+			const bool bIsCheckedOutByOther = State.IsCheckedOutOther(nullptr);
+			if (bIsCheckedOutByOther && State.bExclusiveCheckout)
+			{
+				StateColumn.bIsExternallyLocked = true;
+			}
+
+			StateColumn.bIsLocked           = State.IsCheckedOut();
+			StateColumn.bIsExternallyEdited = bIsCheckedOutByOther;
+			StateColumn.bIsNotCurrent       = (State.LocalRevNumber < State.DepotRevNumber);
+		}
+		else
+		{
+			StateColumn.Modification = ESCCModification::NotInDepot;
+		}
+
+#if SOURCE_CONTROL_WITH_SLATE
+		const FSlateIcon Icon = State.GetIcon();
+		StateColumn.IconStyleSetName = Icon.GetStyleSetName();
+		StateColumn.IconStyleName    = Icon.GetStyleName();
+		StateColumn.IconOverlayName  = Icon.GetOverlayStyleName();
+		StateColumn.DisplayTooltip   = State.GetDisplayTooltip();
+#endif
+
+		ApplySccStateUpdate(*DataStorage, Row, StateColumn);
+	};
 }
 
 template<typename Type>
@@ -317,7 +390,7 @@ static void ParseRecordSetForState(const FP4RecordSet& InRecords, TMap<FString, 
 					OutResults.Add(FullPath, EPerforceState::ReadOnly);
 				}
 			}
-			else if(Action == TEXT("branch"))
+			else if(Action == TEXT("branch") || Action == TEXT("integrate"))
 			{
 				OutResults.Add(FullPath, EPerforceState::Branched);
 			}
@@ -339,16 +412,23 @@ static void UpdateChangelistState(FPerforceSourceControlProvider& SCCProvider, c
 
 		for (TMap<FString, EPerforceState::Type>::TConstIterator It(InOperationResults); It; ++It)
 		{
-			if ((It.Value() != EPerforceState::CheckedOut) && (It.Value() != EPerforceState::OpenForAdd) && It.Value() != EPerforceState::MarkedForDelete)
+			TSharedPtr<FPerforceSourceControlState, ESPMode::ThreadSafe> State;
+
+			switch (It.Value())
 			{
-				continue;
+				case EPerforceState::CheckedOut:
+				case EPerforceState::OpenForAdd:
+				case EPerforceState::MarkedForDelete:
+				case EPerforceState::Branched:
+					State = SCCProvider.GetStateInternal(It.Key());
+					ChangelistState->Files.Add(State.ToSharedRef());
+
+					// Keep the changelist stored with cached file state in sync with the actual changelist that owns this file.
+					State->Changelist = InChangelist;
+					break;
+				default:					
+					break;
 			}
-
-			TSharedRef<FPerforceSourceControlState, ESPMode::ThreadSafe> State = SCCProvider.GetStateInternal(It.Key());
-			ChangelistState->Files.Add(State);
-
-			// Keep the changelist stored with cached file state in sync with the actual changelist that owns this file.
-			State->Changelist = InChangelist;
 		}
 	}
 }
@@ -362,6 +442,8 @@ static bool UpdateCachedStates(FPerforceSourceControlProvider& SCCProvider, cons
 		TSharedRef<FPerforceSourceControlState, ESPMode::ThreadSafe> State = SCCProvider.GetStateInternal(It.Key());
 		State->SetState(It.Value());
 		State->TimeStamp = FDateTime::Now();
+
+		PerforceWorkersTedsUtility::UpdateEditorDataStorage(*State);
 	}
 
 	return InResults.Num() > 0;
@@ -1358,7 +1440,7 @@ static void ParseUpdateStatusResults(const FP4RecordSet& InRecords, const TArray
 		}
 		else if (OpenType.Len() > 0)
 		{
-			if(Action.Len() > 0 && Action == TEXT("branch"))
+			if(Action.Len() > 0 && (Action == TEXT("branch") || Action == TEXT("integrate")))
 			{
 				State.State = EPerforceState::Branched;
 			}
@@ -1625,6 +1707,10 @@ static void ParseOpenedResults(const FP4RecordSet& InRecords, const FString& Cli
 			{
 				OutState.State = EPerforceState::MarkedForDelete;
 			}
+			else if (Action == TEXT("branch") || Action == TEXT("integrate"))
+			{
+				OutState.State = EPerforceState::Branched;
+			}
 		}
 
 		const FString& Changelist = ClientRecord(TEXT("change"));
@@ -1680,6 +1766,10 @@ static void ParseShelvedResults(const FP4RecordSet& InRecords, TMap<FString, EPe
 			{
 				OutResults.Add(DepotFileName, EPerforceState::MarkedForDelete);
 			}
+			else if (Action == TEXT("branch") || Action == TEXT("integrate"))
+			{
+				OutResults.Add(DepotFileName, EPerforceState::Branched);
+			}
 		}
 	}
 }
@@ -1711,6 +1801,10 @@ static void ParseShelvedChangelistResults(const FP4RecordSet& InRecords, TMap<FS
 			else if (IsDeleteAction(Action))
 			{
 				OutResults.Add(DepotFileName, EPerforceState::MarkedForDelete);
+			}
+			else if (Action == TEXT("branch") || Action == TEXT("integrate"))
+			{
+				OutResults.Add(DepotFileName, EPerforceState::Branched);
 			}
 		}
 	}
@@ -1971,7 +2065,7 @@ bool FPerforceUpdateStatusWorker::Execute(FPerforceSourceControlCommand& InComma
 			ERunCommandFlags Flags = ERunCommandFlags::Default;
 #if !NO_LOGGING
 			// FPerforceConnect::RunCommand can log a lot of spam when it comes to fstat which is determintal to editor performance.
-			// So we want to supress that log output unless the user is running with LogSourceControl as verbose.
+			// So we want to suppress that log output unless the user is running with LogSourceControl as verbose.
 			if (LogSourceControl.IsSuppressed(ELogVerbosity::Verbose))
 			{
 				Flags |= ERunCommandFlags::DisableCommandLogging;
@@ -2001,6 +2095,22 @@ bool FPerforceUpdateStatusWorker::Execute(FPerforceSourceControlCommand& InComma
 			RemoveRedundantErrors(InCommand, TEXT("' is not under client's root '"));
 			RemoveRedundantErrors(InCommand, TEXT(" - file(s) not in client view"), false);
 			RemoveRedundantErrors(InCommand, TEXT(" - protected namespace - access denied"), false);
+
+			// Parse ignores for files that landed in NotInDepot as 'fstat' output does not differentiate between NotInDepot vs Ignore.
+			if (GParseIgnores)
+			{
+				for (FPerforceSourceControlState& State : OutStates)
+				{
+					if (State.State == EPerforceState::NotInDepot)
+					{
+						const bool bIsIgnored = Connection.IsIgnored(State.GetFilename());
+						if (bIsIgnored)
+						{
+							State.State = EPerforceState::Ignore;
+						}
+					}
+				}
+			}
 		}
 		else
 		{
@@ -2074,119 +2184,6 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceUpdateStatusWorker::UpdateStates);
 
-	auto UpdateDataStorage = [](const FPerforceSourceControlState& State)
-	{
-		using namespace UE::Editor::DataStorage;
-		using namespace UE::Editor::DataStorage::Queries;
-		using namespace UE::Editor::RevisionControl;
-
-		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-		if (!DataStorage)
-		{
-			return;
-		}
-
-		const RowHandle RevisionControlTable = DataStorage->FindTable(FName("Editor_RevisionControlTable"));
-		if (RevisionControlTable == InvalidTableHandle)
-		{
-			return;
-		}
-		
-
-		auto GetRevisionControlRow = [DataStorage, RevisionControlTable](const FString& InFilename) -> RowHandle
-		{
-			FString Filename = InFilename;
-			FPaths::NormalizeFilename(Filename);
-			Filename = FPaths::ConvertRelativePathToFull(Filename);
-			
-			FMapKey Key = FMapKey(Filename);
-			RowHandle Row = DataStorage->LookupMappedRow(MappingDomain, Key);
-
-			if (!DataStorage->IsRowAvailable(Row))
-			{
-				Row = DataStorage->AddRow(RevisionControlTable);
-				DataStorage->MapRow(MappingDomain, Key, Row);
-			}
-			return Row;
-		};
-
-		RowHandle Row = GetRevisionControlRow(State.GetFilename());
-
-		if (!State.IsSourceControlled())
-		{
-			return;
-		}
-		
-		FSCCRevisionIdColumn RevisionId;
-		RevisionId.RevisionId.Id[0] = State.LocalRevNumber;
-		DataStorage->AddColumn(Row, MoveTemp(RevisionId));
-		
-		FSCCExternalRevisionIdColumn ExternalRevisionId;
-		ExternalRevisionId.RevisionId.Id[0] = State.DepotRevNumber;
-		DataStorage->AddColumn(Row, MoveTemp(ExternalRevisionId));
-
-		TArray<UScriptStruct*> ToAdd;
-		TArray<UScriptStruct*> ToRemove;
-		auto SyncTagFromState = [&](bool bCondition, UScriptStruct* Tag)
-		{
-			if (bCondition)
-			{
-				ToAdd.Add(Tag);
-			}
-			else
-			{
-				ToRemove.Add(Tag);
-			}
-		};
-		bool bAnyStatus = false;
-		auto SyncStatusFromState = [&](bool bCondition, ESCCModification Modification)
-		{
-			if (bCondition)
-			{
-				DataStorage->AddColumn(Row, FSCCStatusColumn{ .Modification = Modification });
-				bAnyStatus = true;
-			}
-		};
-		SyncStatusFromState(State.IsModified(), ESCCModification::Modified);
-		SyncStatusFromState(State.IsAdded(), ESCCModification::Added);
-		SyncStatusFromState(State.IsDeleted(), ESCCModification::Removed);
-		SyncStatusFromState(State.IsConflicted(), ESCCModification::Conflicted);
-		if (!bAnyStatus)
-		{
-			ToRemove.Add(FSCCStatusColumn::StaticStruct());
-		}
-						
-		FString WhoCheckedOut;
-		const bool bIsCheckedOutByOther = State.IsCheckedOutOther(&WhoCheckedOut);
-		if (bIsCheckedOutByOther && State.bExclusiveCheckout)
-		{
-			FSCCExternallyLockedColumn Locked;
-			Locked.LockedBy.Name = WhoCheckedOut;
-			DataStorage->AddColumn(Row, MoveTemp(Locked));
-		}
-		else
-		{
-			ToRemove.Add(FSCCExternallyLockedColumn::StaticStruct());
-		}
-		SyncTagFromState(bIsCheckedOutByOther, FSCCExternallyEditedTag::StaticStruct());
-		SyncTagFromState(State.IsCheckedOut(), FSCCLockedTag::StaticStruct());
-		SyncTagFromState(State.Changelist.IsInitialized(), FSCCInChangelistTag::StaticStruct());
-		SyncTagFromState(State.LocalRevNumber < State.DepotRevNumber, FSCCNotCurrentTag::StaticStruct());
-		DataStorage->AddColumns(Row, ToAdd);
-		// Not using batched removal for now because it ensures that all are present
-		for (UScriptStruct* Column : ToRemove)
-		{
-			DataStorage->RemoveColumn(Row, Column);
-		}
-		
-		// While the backreference via FTypedElementPackageReference isn't reliable because you can have multiple actors referencing a single SCC
-		// row, it at least lets us filter out rows that don't have any actors
-		if (DataStorage->HasColumns<FTypedElementPackageReference>(Row))
-		{
-			DataStorage->ActivateQueries(TEXT("UpdateSCCForActors"));
-		}
-	};
-
 	bool bUpdated = false;
 
 	const FDateTime Now = FDateTime::Now();
@@ -2203,7 +2200,7 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 		State->History = MoveTemp(History);
 		State->TimeStamp = Now;
 		bUpdated = true;
-		UpdateDataStorage(*State);
+		PerforceWorkersTedsUtility::UpdateEditorDataStorage(*State);
 	}
 
 	// next update state from 'opened' call
@@ -2217,7 +2214,7 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 		State->History = History;
 		State->TimeStamp = Now;
 		bUpdated = true;
-		UpdateDataStorage(*State);
+		PerforceWorkersTedsUtility::UpdateEditorDataStorage(*State);
 	}
 
 	// add modified state
@@ -2228,7 +2225,7 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 		State->bModifed = true;
 		State->TimeStamp = Now;
 		bUpdated = true;
-		UpdateDataStorage(*State);
+		PerforceWorkersTedsUtility::UpdateEditorDataStorage(*State);
 	}
 
 	return !bForceQuiet && bUpdated;

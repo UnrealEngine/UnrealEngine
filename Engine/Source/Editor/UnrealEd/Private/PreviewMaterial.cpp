@@ -210,7 +210,7 @@ public:
 			{
 				bShaderTypeMatches = true;
 			}
-			else if (FCString::Stristr(ShaderType->GetName(), TEXT("FVelocity")))
+			else if (FCString::Stristr(ShaderType->GetName(), TEXT("TVelocity")))
 			{
 				bShaderTypeMatches = true;
 			}
@@ -226,7 +226,7 @@ public:
 			{
 				bShaderTypeMatches = true;
 			}
-			else if (FCString::Stristr(ShaderType->GetName(), TEXT("FLumenFrontLayerTranslucencyGBuffer")))
+			else if (FCString::Stristr(ShaderType->GetName(), TEXT("FFrontLayerTranslucencyGBuffer")))
 			{
 				bShaderTypeMatches = true;
 			}
@@ -254,6 +254,18 @@ UPreviewMaterial::UPreviewMaterial(const FObjectInitializer& ObjectInitializer)
 FMaterialResource* UPreviewMaterial::AllocateResource()
 {
 	return new FPreviewMaterial();
+}
+
+uint32 UPreviewMaterial::GetUsageFlags() const
+{
+	// Allows enable static mesh usage in preview.
+	return Super::GetUsageFlags() | (1u << MATUSAGE_StaticMesh);
+}
+
+bool UPreviewMaterial::GetUsageByFlag(EMaterialUsage Usage) const
+{
+	// Allows enable static mesh usage in preview.
+	return (Usage == MATUSAGE_StaticMesh) || Super::GetUsageByFlag(Usage);
 }
 
 void UMaterialEditorPreviewParameters::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -579,8 +591,9 @@ void UMaterialEditorInstanceConstant::PostEditChangeProperty(FPropertyChangedEve
 
 		CopyToSourceInstance(bLayersParameterChanged);
 
-		// Tell our source instance to update itself so the preview updates.
 		SourceInstance->PostEditChangeProperty(PropertyChangedEvent);
+		// Also notify preview because it won't receive changes from parent during interactive edits.
+		PreviewInstance->PostEditChangeProperty(PropertyChangedEvent);
 
 		// Invalidate the streaming data so that it gets rebuilt.
 		SourceInstance->TextureStreamingData.Empty();
@@ -929,6 +942,8 @@ void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStat
 
 		// Copy phys material back to source instance
 		SourceInstance->PhysMaterial = PhysMaterial;
+		SourceInstance->bOverridePhysMaterial = bOverridePhysMaterial;
+
 		SourceInstance->NaniteOverrideMaterial.bEnableOverride = bNaniteOverride;
 		SourceInstance->NaniteOverrideMaterial.OverrideMaterialEditor = NaniteOverrideMaterial;
 		SourceInstance->EnumerationObjects = EnumerationObjects;
@@ -988,6 +1003,9 @@ void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStat
 		SourceInstance->bOverrideSpecularProfile = bOverrideSpecularProfile;
 		SourceInstance->SpecularProfileOverride = SpecularProfile;
 
+		SourceInstance->bOverrideToonProfile = bOverrideToonProfile;
+		SourceInstance->ToonProfileOverride = ToonProfile;
+
 		// Update object references and parameter names.
 		SourceInstance->UpdateParameterNames();
 		VisibleExpressions.Empty();
@@ -1033,8 +1051,14 @@ void UMaterialEditorInstanceConstant::SetSourceInstance(UMaterialInstanceConstan
 {
 	check(MaterialInterface);
 	SourceInstance = MaterialInterface;
+
+	PreviewInstance = NewObject<UMaterialInstanceConstant>();
+	PreviewInstance->SetParentEditorOnly(MaterialInterface);
+	PreviewInstance->BasePropertyOverrides.bOverride_UsageFlags = (1u << MATUSAGE_StaticMesh);
+	PreviewInstance->BasePropertyOverrides.UsageFlags = (1u << MATUSAGE_StaticMesh);
+
 	Parent = SourceInstance->Parent;
-	PhysMaterial = SourceInstance->PhysMaterial;
+
 	bNaniteOverride = SourceInstance->NaniteOverrideMaterial.bEnableOverride;
 	NaniteOverrideMaterial = SourceInstance->NaniteOverrideMaterial.OverrideMaterialEditor;
 	EnumerationObjects = SourceInstance->EnumerationObjects;
@@ -1163,6 +1187,13 @@ void UMaterialEditorInstanceConstant::CopyBasePropertiesFromParent()
 		BasePropertyOverrides.bCompatibleWithLumenCardSharing = SourceInstance->IsCompatibleWithLumenCardSharing();
 	}
 
+	bOverridePhysMaterial = SourceInstance->bOverridePhysMaterial;
+	// If overriden, always keep the assigned value, even if None
+	PhysMaterial = bOverridePhysMaterial ? SourceInstance->PhysMaterial : TObjectPtr<UPhysicalMaterial>(SourceInstance->GetPhysicalMaterial());
+
+	// Usage flags and overrides are a bitmask.	
+	BasePropertyOverrides.UsageFlags = (BasePropertyOverrides.bOverride_UsageFlags & BasePropertyOverrides.UsageFlags) | (~BasePropertyOverrides.bOverride_UsageFlags & SourceInstance->GetUsageFlags());
+
 	// Copy the Lightmass settings...
 	// The lightmass functions (GetCastShadowAsMasked, etc.) check if the value is overridden and returns the current value if so, otherwise returns the parent value
 	// So we don't need to wrap these in the same "if not overriding" as above
@@ -1184,6 +1215,12 @@ void UMaterialEditorInstanceConstant::CopyBasePropertiesFromParent()
 		if (SourceInstance->NumSpecularProfile_Internal() > 0)
 		{
 			SpecularProfile = SourceInstance->GetSpecularProfileOverride_Internal();
+		}
+
+		bOverrideToonProfile = SourceInstance->bOverrideToonProfile;
+		if (SourceInstance->NumToonProfile_Internal() > 0)
+		{
+			ToonProfile = SourceInstance->GetToonProfileOverride_Internal();
 		}
 	}
 

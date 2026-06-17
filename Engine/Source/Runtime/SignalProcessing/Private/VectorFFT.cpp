@@ -1226,7 +1226,7 @@ namespace Audio
 	/** Name of this particular factory. */
 	FName FVectorFFTFactory::GetFactoryName() const
 	{
-		static const FName FactoryName = FName(TEXT("FVectorFFTFactory"));
+		static const FName FactoryName = FName("FVectorFFTFactory");
 		return FactoryName;
 	}
 

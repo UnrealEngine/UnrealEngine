@@ -26,37 +26,35 @@ void FLoaderAdapterHLOD::ForEachActor(TFunctionRef<void(const FWorldPartitionHan
 
 	for (FActorDescContainerInstanceCollection::TIterator<AWorldPartitionHLOD> HLODIterator(WorldPartition); HLODIterator; ++HLODIterator)
 	{
-		const FHLODActorDesc& HLODActorDesc = *(FHLODActorDesc*)HLODIterator->GetActorDesc();
-		if (ShouldLoadHLOD(HLODActorDesc))
-		{
-			InOperation(FWorldPartitionHandle(WorldPartition, HLODActorDesc.GetGuid()));
-		}
+		InOperation(FWorldPartitionHandle(WorldPartition, HLODIterator->GetGuid()));
 	}
-}
-
-// TODO - How to choose which HLODs are loaded ?
-// * Always loaded should be loaded...
-// * Should be a user setting/bookmark setting maybe?
-// * World settings? 
-// * HLOD Layer setting?
-//
-// Current solution is to load always loaded HLOD + any HLOD not built from instancing
-bool FLoaderAdapterHLOD::ShouldLoadHLOD(const FHLODActorDesc& HLODActorDesc) const
-{
-	FSoftObjectPath HLODLayerPath(HLODActorDesc.GetSourceHLODLayer());
-	if (UHLODLayer* HLODLayer = Cast<UHLODLayer>(HLODLayerPath.TryLoad()))
-	{
-		if (!HLODActorDesc.GetIsSpatiallyLoaded() || HLODLayer->GetLayerType() != EHLODLayerType::Instancing)
-		{
-			return true;
-		}
-	}
-
-	return false;
 }
 
 bool FLoaderAdapterHLOD::PassActorDescFilter(const FWorldPartitionHandle& ActorHandle) const
 {
-	// Avoid the base class implementation which will skip actors which are not editor relevant
-	return true;
+	// Do not call the base class implementation of PassActorDescFilter() here, as it will skip actors which are not editor relevant
+
+	const FHLODActorDesc* HLODActorDesc = static_cast<const FHLODActorDesc*>(ActorHandle->GetActorDesc());
+	if (HLODActorDesc)
+	{
+		FSoftObjectPath HLODLayerPath(HLODActorDesc->GetSourceHLODLayer());
+		if (UHLODLayer* HLODLayer = Cast<UHLODLayer>(HLODLayerPath.TryLoad()))
+		{
+			switch (HLODLayer->GetEditorLoadingBehavior())
+			{
+			case EHLODLayerEditorLoadingBehavior::ForceLoaded:
+				return true;
+			case EHLODLayerEditorLoadingBehavior::ForceNotLoaded:
+				return false;
+			case EHLODLayerEditorLoadingBehavior::Default:
+			default:
+				if (!HLODActorDesc->GetIsSpatiallyLoaded() || HLODLayer->GetLayerType() != EHLODLayerType::Instancing)
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
 }

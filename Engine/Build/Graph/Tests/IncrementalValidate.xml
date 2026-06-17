@@ -1,9 +1,15 @@
 <?xml version='1.0' ?>
 <BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph ../Schema.xsd" >
 
-	<!-- Project Options -->
-	<Option Name="ProjectFile" DefaultValue="_Unknown_" Restrict=".+" Description="The projects to cook"/>
-	<Option Name="ProjectName" DefaultValue="_Unknown_" Restrict=".+" Description="The projects to cook"/>
+	<!--
+	    Project Options. In AutomationTool commandline, ProjectFile, ProjectDir, and ProjectName options can be set by
+	    -project=<shortname>
+	    or by
+	    -set:ProjectFile=<PathToProjectFile> -set:ProjectName=<ProjectName>
+	    if ProjectName differs from the leafname of ProjectFile.
+	 -->
+	<Option Name="ProjectFile" DefaultValue="_Unknown_" Restrict=".+" Description="The project to cook"/>
+	<Option Name="ProjectName" DefaultValue="_Unknown_" Restrict=".+" Description="The project to cook"/>
 	<Option Name="EditorTarget" DefaultValue="$(ProjectName)Editor" Description="Compile name of the editor target"/>
 
 	<!-- Note we can not make the default='', because the default is used for some validation. -->
@@ -67,7 +73,11 @@
 	<Property Name="IncrementalValidatePhase2Name" Value="Cook IncrementalValidatePhase2 $(ProjectName) $(TargetPlatform)"/>
 
 	<Agent Name="IncrementalValidateAgent" Type="$(AgentType)">
-		<Node Name="$(CompileNodeName)">
+		<!-- Update the Version.h and Build.version files if we're making a formal build on a build machine -->
+		<Node Name="Update Version Files $(EditorPlatform)">
+			<SetVersion Change="$(Change)" Branch="$(EscapedBranch)" If="$(IsBuildMachine)"/>
+		</Node>
+		<Node Name="$(CompileNodeName)" Requires="Update Version Files $(EditorPlatform)">
 			<Compile Target="ShaderCompileWorker" Platform="$(EditorPlatform)" Project="$(ProjectFile)" Configuration="Development" Arguments="$(UBACompileArgs)"/>
 			<Compile Target="$(EditorTarget)" Platform="$(EditorPlatform)" Project="$(ProjectFile)" Configuration="Development" Arguments="$(UBACompileArgs)"/>
 		</Node>

@@ -33,7 +33,7 @@ public:
 private:
 	void InternalReset();
 
-	AVCodec* Codec = nullptr;
+	const AVCodec* Codec = nullptr;
 	AVCodecContext* Context = nullptr;
 	AVPacket* Packet = nullptr;
 	int32 PacketBufferSize = 0;
@@ -96,6 +96,9 @@ ILibavDecoder::EDecoderError FLibavDecoderAAC::Create(const TArray<uint8>& InCod
 			//Context->request_sample_fmt = AV_SAMPLE_FMT_S16;
 			//Context->request_channel_layout = AV_CH_LAYOUT_NATIVE;
 			AVDictionary* Opts = nullptr;
+#ifdef AV_CODEC_FLAG_COPY_OPAQUE
+			Context->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
+#endif
 			LastError = avcodec_open2(Context, Codec, &Opts);
 			av_dict_free(&Opts);
 			return LastError == 0 ? ILibavDecoder::EDecoderError::None : ILibavDecoder::EDecoderError::Error;
@@ -131,7 +134,15 @@ ILibavDecoder::EDecoderError FLibavDecoderAAC::DecodeAccessUnit(const ILibavDeco
 	Packet->duration = InInputAccessUnit.Duration;
 	Packet->size = (int)InInputAccessUnit.DataSize;
 	FMemory::Memcpy(Packet->data, InInputAccessUnit.Data, (int)InInputAccessUnit.DataSize);
+#ifdef AV_CODEC_FLAG_COPY_OPAQUE
+	av_buffer_unref(&Packet->opaque_ref);
+	AVBufferRef* OpaqueRef = av_buffer_alloc(sizeof(int64));
+	check(OpaqueRef);
+	FMemory::Memcpy(OpaqueRef->data, &InInputAccessUnit.UserValue, sizeof(int64));
+	Packet->opaque_ref = OpaqueRef;
+#else
 	Context->reordered_opaque = InInputAccessUnit.UserValue;
+#endif
 	//Context->request_channel_layout = AV_CH_LAYOUT_NATIVE;
 	if (bReinitNeeded)
 	{
@@ -199,12 +210,25 @@ ILibavDecoder::EOutputStatus FLibavDecoderAAC::HaveOutput(ILibavDecoderAAC::FOut
 		LastError = avcodec_receive_frame(Context, Frame);
 		if (LastError == 0)
 		{
+#ifdef AV_CODEC_FLAG_COPY_OPAQUE
+			CurrentOutputInfo.UserValue = 0;
+			if (Frame->opaque_ref)
+			{
+				FMemory::Memcpy(&CurrentOutputInfo.UserValue, Frame->opaque_ref->data, sizeof(int64));
+			}
+#else
+			CurrentOutputInfo.UserValue = Frame->reordered_opaque;
+#endif
+#if LIBAVUTIL_VERSION_MAJOR >= 57
+			CurrentOutputInfo.NumChannels = Frame->ch_layout.nb_channels;
+			CurrentOutputInfo.ChannelMask = Frame->ch_layout.u.mask;
+#else
 			CurrentOutputInfo.NumChannels = Frame->channels;
+			CurrentOutputInfo.ChannelMask = Frame->channel_layout;
+#endif
 			CurrentOutputInfo.NumSamples = Frame->nb_samples;
 			CurrentOutputInfo.SampleRate = Frame->sample_rate;
 			CurrentOutputInfo.PTS = Frame->pts;
-			CurrentOutputInfo.UserValue = Frame->reordered_opaque;
-			CurrentOutputInfo.ChannelMask = Frame->channel_layout;
 			bHasPendingOutput = true;
 		}
 		else if (LastError == AVERROR(EAGAIN))

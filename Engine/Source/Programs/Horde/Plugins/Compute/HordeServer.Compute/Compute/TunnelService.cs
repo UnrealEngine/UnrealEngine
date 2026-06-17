@@ -2,7 +2,6 @@
 
 using System.Net;
 using System.Net.Sockets;
-using EpicGames.Core;
 using EpicGames.Horde.Compute.Clients;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -65,8 +64,21 @@ namespace HordeServer.Compute
 		{
 			await _cancellationSource.CancelAsync();
 
-			await _serverTask!.IgnoreCanceledExceptionsAsync().ConfigureAwait(false);
-			_serverTask = null;
+			if (_serverTask != null)
+			{
+				try
+				{
+					await _serverTask.ConfigureAwait(false);
+				}
+				catch (OperationCanceledException)
+				{
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Tunnel service task completed with an error");
+				}
+				_serverTask = null;
+			}
 		}
 
 		async Task HandleClientAsync(TcpClient client, CancellationToken cancellationToken)

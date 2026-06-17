@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "CoreTypes.h"
+
 // Enables debug API in UE::TRACE::IAnalyzer class (and sub-types).
 // Enabling it should not add any impact on analysis' performance or behaviour.
 #if !defined(UE_TRACE_ANALYSIS_DEBUG_API)
@@ -87,10 +89,28 @@
 	#define UE_TRACE_ANALYSIS_DEBUG_EndStringBuilder()
 	#define UE_TRACE_ANALYSIS_DEBUG_ResetStringBuilder()
 
-#endif  // UE_TRACE_ANALYSIS_DEBUG
+#endif // UE_TRACE_ANALYSIS_DEBUG
 #endif // !defined(UE_TRACE_ANALYSIS_DEBUG_LOG)
 
-// Log level (1 = minimum, 2 = normal, 3 = verbose, 4 = verbose+). It is used only when UE_TRACE_ANALYSIS_DEBUG is enabled.
-#if !defined(UE_TRACE_ANALYSIS_DEBUG_LEVEL)
-	#define UE_TRACE_ANALYSIS_DEBUG_LEVEL 2
-#endif
+#if UE_TRACE_ANALYSIS_DEBUG
+
+namespace UE::Trace::Analysis
+{
+	// Log level (1 = minimum, 2 = normal, 3 = verbose, 4 = verbose+).
+	// It is used only when UE_TRACE_ANALYSIS_DEBUG is enabled.
+	extern TRACEANALYSIS_API uint32 GDebugLevel;
+}
+
+#define UE_TRACE_ANALYSIS_DEBUG_LOG_EX(level, format, ...) \
+	{ \
+		if (UE::Trace::Analysis::GDebugLevel >= level) \
+		{ \
+			UE_TRACE_ANALYSIS_DEBUG_LOG(format, __VA_ARGS__); \
+		} \
+	}
+
+#else // UE_TRACE_ANALYSIS_DEBUG
+
+#define UE_TRACE_ANALYSIS_DEBUG_LOG_EX(level, format, ...)
+
+#endif // UE_TRACE_ANALYSIS_DEBUG

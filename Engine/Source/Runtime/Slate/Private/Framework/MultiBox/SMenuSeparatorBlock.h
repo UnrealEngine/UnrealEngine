@@ -6,6 +6,12 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Framework/MultiBox/MultiBox.h"
 
+template <>
+struct TWidgetTypeTraits<class SMenuSeparatorBlock>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Menu separator MultiBlock
  */

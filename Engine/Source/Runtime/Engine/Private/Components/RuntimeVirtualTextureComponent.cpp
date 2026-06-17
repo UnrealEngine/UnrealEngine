@@ -227,9 +227,17 @@ bool URuntimeVirtualTextureComponent::IsEnabledInScene() const
 				return false;
 			}
 
-			if (bUseMinMaterialQuality)
+			const ERuntimeVirtualTextureMaterialQuality CurrentQuality = ConvertMaterialQualityEnum(GetCachedScalabilityCVars().MaterialQualityLevel);
+
+			if (IsMobilePlatform(ShaderPlatform) && bUseMinMaterialQualityMobile)
 			{
-				ERuntimeVirtualTextureMaterialQuality CurrentQuality = ConvertMaterialQualityEnum(GetCachedScalabilityCVars().MaterialQualityLevel);
+				if (CurrentQuality < MinInGameMaterialQualityMobile)
+				{
+					return false;
+				}
+			}
+			else if (bUseMinMaterialQuality)
+			{
  				if (CurrentQuality < MinInGameMaterialQuality)
  				{
  					return false;
@@ -482,10 +490,6 @@ void URuntimeVirtualTextureComponent::InitializeStreamingTexture(EShadingPath Sh
 	// We need an existing StreamingTexture object to update.
 	if (IsActiveInWorld() && VirtualTexture != nullptr && StreamingTexture != nullptr)
 	{
-		// Call Unregister()/Register() around this to release and recreate runtime virtual texture producers associated with a UVirtualTextureBuilder.
-		// Required around modifications of a UVirtualTextureBuilder because virtual producers hold pointers to the internal data.
-		UnregisterComponent();
-
 		FVirtualTextureBuildDesc BuildDesc;
 		BuildDesc.bSinglePhysicalSpace = VirtualTexture->GetSinglePhysicalSpace();
 
@@ -518,8 +522,6 @@ void URuntimeVirtualTextureComponent::InitializeStreamingTexture(EShadingPath Sh
 		constexpr bool bWaitForCompilation = true;
 		StreamingTexture->BuildTexture(ShadingPath, BuildDesc, bWaitForCompilation);
 		StreamingTexture->Modify();
-
-		RegisterComponent();
 	}
 }
 
@@ -544,7 +546,7 @@ void URuntimeVirtualTextureComponent::CheckForErrors()
 		FMessageLog("MapCheck").PerformanceWarning()
 			->AddToken(FUObjectToken::Create(this))
 			->AddToken(FTextToken::Create(LOCTEXT("RuntimeVirtualTextureComponent_StreamingTextureNeedsUpdate", "The settings have changed since the streaming texture was last rebuilt. Streaming mips are disabled.")))
-			->AddToken(FMapErrorToken::Create(FName(TEXT("RuntimeVirtualTextureComponent_StreamingTextureNeedsUpdate"))));
+			->AddToken(FMapErrorToken::Create(FName("RuntimeVirtualTextureComponent_StreamingTextureNeedsUpdate")));
 	}
 }
 

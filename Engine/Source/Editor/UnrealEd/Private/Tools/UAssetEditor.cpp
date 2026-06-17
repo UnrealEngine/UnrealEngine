@@ -72,7 +72,10 @@ TSharedPtr<FBaseAssetToolkit> UAssetEditor::CreateToolkit()
 void UAssetEditor::OnToolkitClosed()
 {
 	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-	AssetEditorSubsystem->UnregisterUAssetEditor(this);
+	if (AssetEditorSubsystem)
+	{
+		AssetEditorSubsystem->UnregisterUAssetEditor(this);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

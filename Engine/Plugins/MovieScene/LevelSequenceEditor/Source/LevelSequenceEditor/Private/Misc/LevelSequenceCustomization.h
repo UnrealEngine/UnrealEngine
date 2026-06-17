@@ -28,25 +28,50 @@ protected:
 
 private:
 
-	// Actions menu extensions
-	void ExtendActionsMenu(FMenuBuilder& MenuBuilder);
+	/** Map the UI commands used by the extensions in this customization */
+	void BindCommands();
+
+	/** Create the menu extenders that will be added to the registered customization builder */
+	TSharedPtr<FExtender> CreateActionsMenuExtender();
+	TSharedPtr<FExtender> CreateObjectBindingContextMenuExtender(FViewModelPtr InViewModel);
+	TSharedPtr<FExtender> CreateObjectBindingSidebarMenuExtender(FViewModelPtr InViewModel);
+
+	/** Action Menu Extensions */
 	void ImportFBX();
 	void ExportFBX();
+	void SnapSectionsToTimelineUsingSourceTimecode();
+	void SyncSectionsUsingSourceTimecode();
+	void FixActorReferences();
+	void BakeTransform();
+	
+	bool DoesMovieSceneHaveEnoughSectionsSelected(int32 MinSectionCount);
 
-	// Object binding context menu extensions
-	TSharedPtr<FExtender> CreateObjectBindingContextMenuExtender(FViewModelPtr InViewModel);
+	/** Object Binding Context Menu Extensions */
 	void ExtendObjectBindingContextMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FObjectBindingModel> ObjectBindingModel);
+	void AddAssignActorSubMenu(FMenuBuilder& MenuBuilder);
+	void AddBindingPropertiesSubMenu(FMenuBuilder& MenuBuilder);
+	TSharedRef<SWidget> BuildActorPicker();
 
-	// Object binding sidebar menu extensions
-	TSharedPtr<FExtender> CreateObjectBindingSidebarMenuExtender(FViewModelPtr InViewModel);
+	void AddActorsToBinding();
+	void ReplaceBindingWithActors();
+	void RemoveActorsFromBinding();
+	void RemoveAllBindings();
+	void RemoveInvalidBindings();
+
+	FMovieSceneBindingProxy GetSelectedBindingProxy();
+	TArray<AActor*> GetSelectedActors();
+
+	bool AreAnyActorsSelected();
+	bool IsSelectedBindingRootPossessable();
+
+	/** Object Binding Sidebar Menu Extensions */
 	void ExtendObjectBindingSidebarMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FObjectBindingModel> ObjectBindingModel);
 
 private:
 
 	TWeakPtr<ISequencer> WeakSequencer;
 
-	TSharedPtr<FUICommandList> ActionsMenuCommandList;
-	TSharedPtr<FExtender> ActionsMenuExtender;
+	TSharedPtr<FUICommandList> CommandList;
 
 	TArray<TUniquePtr<ISequencerCustomization>>	AdditionalCustomizations;
 };

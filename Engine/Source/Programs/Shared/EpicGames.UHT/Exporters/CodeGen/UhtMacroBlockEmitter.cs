@@ -3,23 +3,25 @@
 using System;
 using System.Text;
 using EpicGames.UHT.Types;
-using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
 	internal struct UhtMacroBlockEmitter : IDisposable
 	{
 		private readonly StringBuilder _builder;
-		private readonly UhtDefineScopeNames _defineScopeNames;
 		private UhtDefineScope _current = UhtDefineScope.None;
+		private bool _open = false;
 
-		public UhtMacroBlockEmitter(StringBuilder builder, UhtDefineScopeNames defineScopeNames, UhtDefineScope initialState)
+		public UhtMacroBlockEmitter(StringBuilder builder, UhtDefineScope initialState)
 		{
 			_builder = builder;
-			_defineScopeNames = defineScopeNames;
 			Set(initialState);
 		}
 
+		/// <summary>
+		/// Change the define scope to the new provided one using #endif and #if 
+		/// </summary>
+		/// <param name="defineScope"></param>
 		public void Set(UhtDefineScope defineScope)
 		{
 			if (defineScope == UhtDefineScope.Invalid)
@@ -30,14 +32,60 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				return;
 			}
-			_builder.AppendEndIfPreprocessor(_current, _defineScopeNames);
-			_builder.AppendIfPreprocessor(defineScope, _defineScopeNames);
+			_builder.AppendEndIfPreprocessor(_current);
+			if (defineScope != UhtDefineScope.None)
+			{
+				_builder.AppendIfPreprocessor(defineScope);
+				_open = true;
+			}
+			else
+			{
+				_open = false;
+			}
 			_current = defineScope;
+		}
+
+		/// <summary>
+		/// Change the define scope to the new provided.
+		/// None -> Scope X uses #if
+		/// Scope X -> None uses #else
+		/// Scope X -> Scope Y uses #elif
+		/// </summary>
+		/// <param name="defineScope"></param>
+		public void SetElse(UhtDefineScope defineScope)
+		{
+			if (defineScope == UhtDefineScope.Invalid)
+			{
+				defineScope = UhtDefineScope.None;
+			}
+			if (_current == defineScope)
+			{
+				return;
+			}
+			if (_current == UhtDefineScope.None)
+			{
+				_builder.AppendIfPreprocessor(defineScope);
+			}
+			else if (defineScope == UhtDefineScope.None)
+			{
+				_builder.AppendElsePreprocessor(_current);
+			}
+			else
+			{
+				_builder.AppendElseIfPreprocessor(defineScope);
+			}
+
+			_current = defineScope;
+			_open = true;
 		}
 
 		public void Dispose()
 		{
-			Set(UhtDefineScope.None);
+			if (_open)
+			{
+				_builder.AppendLine("#endif");
+				_open = false;
+			}
 		}
 	}
 

@@ -53,22 +53,22 @@ void UARCandidateImage::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 			}
 		}
 		// If the texture has changed enforce the aspect ratio on the physical size
-		if (PropertyChangedEvent.Property->GetFName() == FName(TEXT("CandidateTexture")))
+		if (PropertyChangedEvent.Property->GetFName() == FName("CandidateTexture"))
 		{
 			Height = Width * AspectRatio;
 		}
 		// Adjust width if they changed the height
-		else if (PropertyChangedEvent.Property->GetFName() == FName(TEXT("Height")))
+		else if (PropertyChangedEvent.Property->GetFName() == FName("Height"))
 		{
 			Width = Height * (1.f / AspectRatio);
 		}
 		// Adjust height if they changed the width
-		else if (PropertyChangedEvent.Property->GetFName() == FName(TEXT("Width")))
+		else if (PropertyChangedEvent.Property->GetFName() == FName("Width"))
 		{
 			Height = Width * AspectRatio;
 		}
 		// Adjust the sizes if they switched the orientation
-		else if (PropertyChangedEvent.Property->GetFName() == FName(TEXT("Orientation")))
+		else if (PropertyChangedEvent.Property->GetFName() == FName("Orientation"))
 		{
 			if (Orientation == EARCandidateImageOrientation::Landscape)
 			{

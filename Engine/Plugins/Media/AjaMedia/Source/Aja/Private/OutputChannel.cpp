@@ -561,7 +561,7 @@ namespace AJA
 
 			if (InAncillaryBuffer == nullptr || InAncillaryBufferSize > AncBufferSize || (!bIsProgressive && InAncillaryBufferSize > AncF2BufferSize))
 			{
-				UE_LOG(LogAjaCore, Error, TEXT("SetFrameData: Can't set the ancillary. The buffer is invalid or the buffer size is not the same as the AJA for output channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+				UE_LOGF(LogAjaCore, Error, "SetFrameData: Can't set the ancillary. The buffer is invalid or the buffer size is not the same as the AJA for output channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 				return false;
 			}
 
@@ -619,7 +619,7 @@ namespace AJA
 			
 			if (InAudioBufferSize > AudioBufferSize)
 			{
-				UE_LOG(LogAjaCore, Error, TEXT("SetAudioFrameData: Can't set the audio. The buffer size is not the same as the AJA Audio Format for output channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+				UE_LOGF(LogAjaCore, Error, "SetAudioFrameData: Can't set the audio. The buffer size is not the same as the AJA Audio Format for output channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 				return false;
 			}
 
@@ -656,7 +656,7 @@ namespace AJA
 
 			if (InVideoBuffer == nullptr || InVideoBufferSize > VideoBufferSize)
 			{
-				UE_LOG(LogAjaCore, Error, TEXT("SetVideoFrameData: Can't set the video. The buffer is invalid or the buffer size is not the same as the AJA Video Format for output channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+				UE_LOGF(LogAjaCore, Error, "SetVideoFrameData: Can't set the video. The buffer is invalid or the buffer size is not the same as the AJA Video Format for output channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 				return false;
 			}
 
@@ -732,7 +732,7 @@ namespace AJA
 
 			if (!bIsProgressive)
 			{
-				UE_LOG(LogAjaCore, Error, TEXT("SetVideoFrameData: Can't set the video, GPUTextureTransfer is not supported with interlaced video for output channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+				UE_LOGF(LogAjaCore, Error, "SetVideoFrameData: Can't set the video, GPUTextureTransfer is not supported with interlaced video for output channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 				return false;
 			}
 
@@ -743,13 +743,13 @@ namespace AJA
 
 			if (!RHITexture)
 			{
-				UE_LOG(LogAjaCore, Error, TEXT("SetVideoFrameData: Can't set the video. The RHI texture is invalid for output channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+				UE_LOGF(LogAjaCore, Error, "SetVideoFrameData: Can't set the video. The RHI texture is invalid for output channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 				return false;
 			}
 
 			if (!TextureTransfer || !GetOptions().bUseGPUDMA)
 			{
-				UE_LOG(LogAjaCore, Error, TEXT("SetVideoFrameData: Can't set the video. GPU DMA was not setup correctly for output channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+				UE_LOGF(LogAjaCore, Error, "SetVideoFrameData: Can't set the video. GPU DMA was not setup correctly for output channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 				return false;
 			}
 
@@ -832,13 +832,13 @@ namespace AJA
 
 				if (!FrameReadyToWrite.size())
 				{
-					UE_LOG(LogAjaCore, Verbose, TEXT("Skipping output because no writable frame is available."));
+					UE_LOGF(LogAjaCore, Verbose, "Skipping output because no writable frame is available.");
 				}
 				else
 				{
 					for (Frame* Frame : FrameReadyToWrite)
 					{
-						UE_LOG(LogAjaCore, VeryVerbose, TEXT("\t F1: %d, F2: %d"), Frame->FrameIdentifier, Frame->FrameIdentifierF2);
+						UE_LOGF(LogAjaCore, VeryVerbose, "\t F1: %d, F2: %d", Frame->FrameIdentifier, Frame->FrameIdentifierF2);
 					}
 				}
 
@@ -919,7 +919,7 @@ namespace AJA
 						bResult &= GetDevice().StartAudioOutput(AudioSystem);
 						if (bResult == false)
 						{
-							UE_LOG(LogAjaCore, Error, TEXT("ConfigureAudio: Could not start audio output for audio system %d for channel %d on device %S."), uint32_t(AudioSystem), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+							UE_LOGF(LogAjaCore, Error, "ConfigureAudio: Could not start audio output for audio system %d for channel %d on device %s.", uint32_t(AudioSystem), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 						}
 					}
 				}
@@ -1019,7 +1019,7 @@ namespace AJA
 
 				if (!bRunning)
 				{
-					UE_LOG(LogAjaCore, Error, TEXT("AutoCirculate: Can't wait for the output field for channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+					UE_LOGF(LogAjaCore, Error, "AutoCirculate: Can't wait for the output field for channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 					if (GetOptions().bStopOnTimeout)
 					{
 						break;
@@ -1034,7 +1034,7 @@ namespace AJA
 				bRunning = GetDevice().AutoCirculateGetStatus(Channel, ChannelStatus);
 				if (!bRunning)
 				{
-					UE_LOG(LogAjaCore, Error, TEXT("AutoCirculate: Can't get the status for output channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+					UE_LOGF(LogAjaCore, Error, "AutoCirculate: Can't get the status for output channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 					break;
 				}
 
@@ -1287,7 +1287,7 @@ namespace AJA
 			uint32_t LastFrameDropCount = 0;
 			auto LogDropFrames = [&LastFrameDropCount, this]()
 			{
-				UE_LOG(LogAjaCore, Warning, TEXT("PingPong: Dropped %d frames while outputting on channel %d on device %S.\n"), LastFrameDropCount, uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+				UE_LOGF(LogAjaCore, Warning, "PingPong: Dropped %d frames while outputting on channel %d on device %s.\n", LastFrameDropCount, uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 			};
 
 			bool bRunning = true;
@@ -1353,7 +1353,7 @@ namespace AJA
 
 				if (!bRunning)
 				{
-					UE_LOG(LogAjaCore, Error, TEXT("PingPong: Can't wait for the output field for channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+					UE_LOGF(LogAjaCore, Error, "PingPong: Can't wait for the output field for channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 					if (GetOptions().bStopOnTimeout)
 					{
 						break;
@@ -1462,7 +1462,7 @@ namespace AJA
 
 					if (!bRunning)
 					{
-						UE_LOG(LogAjaCore, Error, TEXT("PingPong: Can't do the DMA frame transfer for channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+						UE_LOGF(LogAjaCore, Error, "PingPong: Can't do the DMA frame transfer for channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 						break;
 					}
 
@@ -1496,7 +1496,7 @@ namespace AJA
 
 					if (!bRunning)
 					{
-						UE_LOG(LogAjaCore, Error, TEXT("PingPong: Can't do the DMA frame transfer for channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+						UE_LOGF(LogAjaCore, Error, "PingPong: Can't do the DMA frame transfer for channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 						Thread_PushAvailableReadingFrame(AvailableReadingFrame);
 						break;
 					}
@@ -1594,12 +1594,12 @@ namespace AJA
 			bool pIsSecondLineWhite = IsLineWhite(pSecondLine);
 			if (bIsFirstLineWhite == pIsSecondLineWhite)
 			{
-				UE_LOG(LogAjaCore, Error, TEXT("INTERLACED TEST - The 2 lines are the same color. %d\n"), InterlacedTest_FrameCounter);
+				UE_LOGF(LogAjaCore, Error, "INTERLACED TEST - The 2 lines are the same color. %d\n", InterlacedTest_FrameCounter);
 			}
 			if (bIsFirstLineWhite != bInterlacedTest_ExpectFirstLineToBeWhite)
 			{
 				bInterlacedTest_ExpectFirstLineToBeWhite = !bInterlacedTest_ExpectFirstLineToBeWhite;
-				UE_LOG(LogAjaCore, Error, TEXT("INTERLACED TEST - The lines has swap color. %d\n"), InterlacedTest_FrameCounter);
+				UE_LOGF(LogAjaCore, Error, "INTERLACED TEST - The lines has swap color. %d\n", InterlacedTest_FrameCounter);
 			}
 			++InterlacedTest_FrameCounter;
 		}
@@ -1703,7 +1703,7 @@ namespace AJA
 
 			if (bIsPaused && bAudioOutputRunning && !Thread_ShouldPauseAudioOutput())
 			{
-				UE_LOG(LogAjaCore, Verbose, TEXT("%s: Resuming audio output."), *OutputMethod);
+				UE_LOGF(LogAjaCore, Verbose, "%ls: Resuming audio output.", *OutputMethod);
 				bool bPausePlayback = false;
 				bAudioSuccess &= GetDevice().SetAudioOutputPause(AudioSystem, bPausePlayback);
 				bIsPaused = true;
@@ -1720,7 +1720,7 @@ namespace AJA
 
 				CurrentAudioWriteOffset = InitialOffset;
 
-				UE_LOG(LogAjaCore, Verbose, TEXT("%s: Starting audio output."), *OutputMethod);
+				UE_LOGF(LogAjaCore, Verbose, "%ls: Starting audio output.", *OutputMethod);
 				bAudioSuccess &= GetDevice().StartAudioOutput(AudioSystem); // This resets the playhead to 0, we have to override that to something closer to the write head in order to reduce audio delay
 			}
 
@@ -1733,7 +1733,7 @@ namespace AJA
 				AudioPlayheadLastPosition = PlayHeadPosition;
 				
 				SET_FLOAT_STAT(STAT_AjaMediaCapture_Audio_Delay, OffsetInSeconds);
-				UE_LOG(LogAjaCore, Verbose, TEXT("%s: Play head: %d, Write Head: %d, Offset: %f"), *OutputMethod, AudioPlayheadLastPosition.load(), CurrentAudioWriteOffset.load(), OffsetInSeconds);
+				UE_LOGF(LogAjaCore, Verbose, "%ls: Play head: %d, Write Head: %d, Offset: %f", *OutputMethod, AudioPlayheadLastPosition.load(), CurrentAudioWriteOffset.load(), OffsetInSeconds);
 
 				bAudioTransferWasSuccessful &= Thread_TransferAudioBuffer(AvailableReadingFrame->AudioBuffer, AvailableReadingFrame->CopiedAudioBufferSize);
 
@@ -1742,17 +1742,17 @@ namespace AJA
 
 				if (bAudioSuccess && Thread_ShouldPauseAudioOutput())
 				{
-					UE_LOG(LogAjaCore, Warning, TEXT("%s: Audio play head is catching up to write head for channel %d on device %S.\n"), *OutputMethod, uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+					UE_LOGF(LogAjaCore, Warning, "%ls: Audio play head is catching up to write head for channel %d on device %s.\n", *OutputMethod, uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 
 					bool bPausePlayout = true;
 					GetDevice().SetAudioOutputPause(AudioSystem, bPausePlayout);
 
-					UE_LOG(LogAjaCore, Verbose, TEXT("%s Pausing audio output because the play head is catching up to the write head. Last playhead position: %d"), *OutputMethod, AudioPlayheadLastPosition.load());
+					UE_LOGF(LogAjaCore, Verbose, "%ls Pausing audio output because the play head is catching up to the write head. Last playhead position: %d", *OutputMethod, AudioPlayheadLastPosition.load());
 				}
 			}
 			else
 			{
-				UE_LOG(LogAjaCore, Verbose, TEXT("%s Audio output failed."), *OutputMethod);
+				UE_LOGF(LogAjaCore, Verbose, "%ls Audio output failed.", *OutputMethod);
 			}
 
 			return bAudioTransferWasSuccessful;
@@ -1773,12 +1773,12 @@ namespace AJA
 			bool bAudioOutputRunning = false;
 			bAudioSuccess &= GetDevice().IsAudioOutputRunning(AudioSystem, bAudioOutputRunning);
 
-			UE_CLOG(!bAudioSuccess, LogAjaCore, Verbose, TEXT("IsAudioOutputRunning returned false."));
+			UE_CLOGF(!bAudioSuccess, LogAjaCore, Verbose, "IsAudioOutputRunning returned false.");
 
 			bool bIsPaused = false;
 			bAudioSuccess &= GetDevice().GetAudioOutputPause(AudioSystem, bIsPaused);
 
-			UE_CLOG(!bAudioSuccess, LogAjaCore, Verbose, TEXT("GetAudioOutputPause returned false."));
+			UE_CLOGF(!bAudioSuccess, LogAjaCore, Verbose, "GetAudioOutputPause returned false.");
 
 			// Start audio output as late as possible to reduce delay.
 			if (!bAudioOutputRunning)
@@ -1792,20 +1792,20 @@ namespace AJA
 
 				CurrentAudioWriteOffset = InitialOffset;
 
-				UE_LOG(LogAjaCore, Verbose, TEXT("PingPong: Starting audio output."));
+				UE_LOGF(LogAjaCore, Verbose, "PingPong: Starting audio output.");
 				bAudioSuccess &= GetDevice().StartAudioOutput(AudioSystem); // This resets the playhead to 0, we have to override that to something closer to the write head in order to reduce audio delay
 			}
 
 			double OffsetInSeconds = 0;
 			bAudioSuccess &= Thread_GetAudioOffsetInSeconds(OffsetInSeconds);
-			UE_CLOG(!bAudioSuccess, LogAjaCore, Verbose, TEXT("Thread_GetAudioOffsetInSeconds returned false."));
+			UE_CLOGF(!bAudioSuccess, LogAjaCore, Verbose, "Thread_GetAudioOffsetInSeconds returned false.");
 			ULWord PlayHeadPosition = 0;
 			bAudioSuccess &= GetDevice().ReadAudioLastOut(PlayHeadPosition, AudioSystem);
-			UE_CLOG(!bAudioSuccess, LogAjaCore, Verbose, TEXT("ReadAudioLastOut returned false."));
+			UE_CLOGF(!bAudioSuccess, LogAjaCore, Verbose, "ReadAudioLastOut returned false.");
 			
 			AudioPlayheadLastPosition = PlayHeadPosition;
 			SET_FLOAT_STAT(STAT_AjaMediaCapture_Audio_Delay, OffsetInSeconds);
-			UE_LOG(LogAjaCore, Verbose, TEXT("%s: Play head: %d, Write Head: %d, Offset: %f"), TEXT("PingPong"), AudioPlayheadLastPosition.load(), CurrentAudioWriteOffset.load(), OffsetInSeconds);
+			UE_LOGF(LogAjaCore, Verbose, "%ls: Play head: %d, Write Head: %d, Offset: %f", TEXT("PingPong"), AudioPlayheadLastPosition.load(), CurrentAudioWriteOffset.load(), OffsetInSeconds);
 
 			bAudioSuccess &= Thread_TransferAudioBuffer(InAudioBuffer, BufferSize);
 			
@@ -1829,7 +1829,7 @@ namespace AJA
 				{
 					constexpr bool bPausePlayout = true;
 					bAudioSuccess &= GetDevice().SetAudioOutputPause(AudioSystem, bPausePlayout);
-					UE_LOG(LogAjaCore, Warning, TEXT("Pausing audio output. Last playhead position: %d"), AudioPlayheadLastPosition.load());
+					UE_LOGF(LogAjaCore, Warning, "Pausing audio output. Last playhead position: %d", AudioPlayheadLastPosition.load());
 				}
 			}
 

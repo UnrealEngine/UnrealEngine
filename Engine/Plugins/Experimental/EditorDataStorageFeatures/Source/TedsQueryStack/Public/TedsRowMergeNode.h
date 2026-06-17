@@ -24,22 +24,25 @@ namespace UE::Editor::DataStorage::QueryStack
 		virtual ~FRowMergeNode() override = default;
 
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
-		TEDSQUERYSTACK_API virtual void Update() override;
+		TEDSQUERYSTACK_API virtual void VisitParents(ParentListCallback Callback) override;
 		TEDSQUERYSTACK_API virtual FRowHandleArrayView GetRows() const override;
 		TEDSQUERYSTACK_API virtual FRowHandleArray& GetMutableRows() override;
 
+	protected:
+		TEDSQUERYSTACK_API virtual void Update(FTimespan AllottedTime) override;
+	
 	private:
 		void Merge();
 
 		struct FParentInfo
 		{
 			TSharedPtr<IRowNode> Parent;
-			RevisionId Revision = 0;
+			RevisionId Revision = UninitializedRevisionId;
 		};
 
 		TArray<FParentInfo> Parents;
 		FRowHandleArray Rows;
-		RevisionId Revision = 0;
+		RevisionId Revision = UninitializedRevisionId;
 		EMergeApproach MergeApproach;
 	};
 } // namespace UE::Editor::DataStorage::QueryStack

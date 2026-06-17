@@ -3,7 +3,7 @@
 #include "Utils/MPEG/ElectraBitstreamProcessor_H265.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
-#include "Utilities/UtilitiesMP4.h"
+#include "MP4Utilities.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "ElectraDecodersUtils.h"
 
@@ -199,7 +199,7 @@ FElectraDecoderBitstreamProcessorH265::~FElectraDecoderBitstreamProcessorH265()
 {
 }
 
-FElectraDecoderBitstreamProcessorH265::FElectraDecoderBitstreamProcessorH265(const TMap<FString, FVariant>& InDecoderParams, const TMap<FString, FVariant>& InFormatParams)
+FElectraDecoderBitstreamProcessorH265::FElectraDecoderBitstreamProcessorH265(const TMap<FString, FVariant>& InDecoderParams, const Electra::FCodecTypeFormat& InInitialCodecFormat, const TMap<FString, FVariant>& InAdditionalFormatParams)
 {
 	Impl = MakePimpl<FImpl>();
 
@@ -217,13 +217,6 @@ bool FElectraDecoderBitstreamProcessorH265::WillModifyBitstreamInPlace()
 void FElectraDecoderBitstreamProcessorH265::Clear()
 {
 	Impl->Clear();
-}
-
-IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProcessorH265::GetCSDFromConfigurationRecord(TArray<uint8>& OutCSD, const TMap<FString, FVariant>& InParamsWithDCRorCSD)
-{
-check(!"TODO");
-	OutCSD.Empty();
-	return EProcessResult::Ok;
 }
 
 IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProcessorH265::ProcessInputForDecoding(TSharedPtr<IElectraDecoderBitstreamInfo, ESPMode::ThreadSafe>& OutBSI, FElectraDecoderInputAccessUnit& InOutAccessUnit, const TMap<FString, FVariant>& InAccessUnitSidebandData)
@@ -278,7 +271,7 @@ IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProces
 	uint32* LastNALU = (uint32*)ElectraDecodersUtil::AdvancePointer(NALU, InOutAccessUnit.DataSize);
 	while(NALU < LastNALU)
 	{
-		uint32 naluLen = Electra::GetFromBigEndian(*NALU);
+		uint32 naluLen = MP4Utilities::GetFromBigEndian(*NALU);
 
 		// Check the nal_ref_idc in the NAL unit for dependencies.
 		uint8 nut = *(const uint8*)(NALU + 1);
@@ -309,7 +302,7 @@ IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProces
 
 		if (Impl->bReplaceLengthWithStartcode)
 		{
-			*NALU = Electra::GetFromBigEndian(0x00000001U);
+			*NALU = MP4Utilities::GetFromBigEndian(0x00000001U);
 		}
 		NALU = ElectraDecodersUtil::AdvancePointer(NALU, naluLen + 4);
 	}

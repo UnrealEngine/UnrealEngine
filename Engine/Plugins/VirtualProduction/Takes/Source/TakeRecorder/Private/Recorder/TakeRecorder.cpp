@@ -3,7 +3,6 @@
 #include "Recorder/TakeRecorder.h"
 
 #include "Algo/Accumulate.h"
-#include "AnimatedRange.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CoreGlobals.h"
 #include "Engine/Engine.h"
@@ -12,13 +11,11 @@
 #include "EntitySystem/MovieSceneInstanceRegistry.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "AssetRegistry/IAssetRegistry.h"
-#include "ISequencer.h"
 #include "LevelSequence.h"
 #include "MetaData/MovieSceneShotMetaData.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "MovieSceneTimeHelpers.h"
-#include "ObjectTools.h"
 #include "Recorder/TakeRecorderBlueprintLibrary.h"
 #include "Recorder/TakeRecorderSubsystem.h"
 #include "TakeMetaData.h"
@@ -29,13 +26,30 @@
 #include "TakesUtils.h"
 #include "Tickable.h"
 #include "Stats/Stats.h"
-#include "SequencerSettings.h"
+#include "ITakeRecorderSourcesManager.h"
 
 // Engine includes
 #include "GameFramework/WorldSettings.h"
+#include "Framework/Application/SlateApplication.h"
+
+#if WITH_EDITOR
+#include "ISequencer.h"
+#include "ObjectTools.h"
+
+#include "AnimatedRange.h"
+
+#include "SequencerSettings.h"
 
 // UnrealEd includes
 #include "Editor.h"
+
+// LevelEditor includes
+#include "IAssetViewport.h"
+#include "LevelEditor.h"
+#include "MovieSceneToolHelpers.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+
+#endif // WITH_EDITOR
 
 #include "UObject/GCObjectScopeGuard.h"
 
@@ -51,12 +65,8 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
 
-// LevelEditor includes
-#include "IAssetViewport.h"
-#include "LevelEditor.h"
-#include "MovieSceneToolHelpers.h"
 #include "Misc/GuardCVar.h"
-#include "Subsystems/AssetEditorSubsystem.h"
+#include "Misc/ConfigCacheIni.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorder)
 
@@ -81,12 +91,15 @@ public:
 		WeakFinishedAsset = InFinishedAsset;
 		TakeRecorderState = InTakeRecorder->GetState();
 
+	#if WITH_EDITOR
 		UTakeMetaData* TakeMetaData = InTakeRecorder->GetSequence()->FindMetaData<UTakeMetaData>();
 		check(TakeMetaData);
+	#endif // WITH_EDITOR
 
 		ChildSlot
 		[
 			SNew(SBox)
+		#if WITH_EDITOR
 			.Padding(FMargin(15.0f))
 			[
 				SNew(SVerticalBox)
@@ -151,6 +164,7 @@ public:
 					]
 				]
 			]
+		#endif // WITH_EDITOR
 		];
 	}
 
@@ -241,6 +255,7 @@ private:
 
 			ULevelSequence* LevelSequence = Recorder->GetSequence();
 
+		#if WITH_EDITOR
 			UTakeMetaData* TakeMetaData = LevelSequence ? LevelSequence->FindMetaData<UTakeMetaData>() : nullptr;
 
 			if (TakeMetaData)
@@ -254,6 +269,7 @@ private:
 
 				return FText::Format(LOCTEXT("RecordingTimecodeText", "Recording...{0}"), FText::FromString(Timecode.ToString()));
 			}
+		#endif // WITH_EDITOR
 		}
 
 		return LOCTEXT("RecordingText", "Recording...");
@@ -291,11 +307,13 @@ private:
 			Asset = Recorder ? Recorder->GetSequence() : nullptr;
 		}
 
+#if WITH_EDITOR
 		if (Asset)
 		{
 			TArray<FAssetData> Assets{ Asset };
 			GEditor->SyncBrowserToObjects(Assets);
 		}
+#endif // WITH_EDITOR
 	}
 
 	EVisibility CanBrowseToAssetFolder() const
@@ -515,14 +533,16 @@ bool UTakeRecorder::Initialize ( ULevelSequence* LevelSequenceBase, UTakeRecorde
 	if (Parameters.TakeRecorderMode == ETakeRecorderMode::RecordIntoSequence)
 	{
 		Parameters.Project.bStartAtCurrentTimecode = false;
+#if WITH_EDITOR
 		Parameters.User.bStopAtPlaybackEnd = true;
+#endif // WITH_EDITOR
 		Parameters.User.bAutoLock = false;
 	}
 
 	if (Parameters.Project.RecordingClockSource == EUpdateClockSource::Timecode)
 	{
 		Parameters.Project.bStartAtCurrentTimecode = true;
-		UE_LOG(LogTakesCore, Warning, TEXT("Overriding Start at Current Timecode to True since the clock source is synced to Timecode."));
+		UE_LOGF(LogTakesCore, Warning, "Overriding Start at Current Timecode to True since the clock source is synced to Timecode.");
 	}
 
 	// Perform any other parameter-configurable initialization. Must have a valid world at this point.
@@ -547,6 +567,17 @@ bool UTakeRecorder::Initialize ( ULevelSequence* LevelSequenceBase, UTakeRecorde
 
 	ensure(SetActiveRecorder(this));
 
+	// Suppress config file I/O during recording to prevent hitches from deferred
+	// layout saves (FTabManager::SavePersistentLayout) and other config writes.
+	// In-memory config updates still work normally; dirty configs are flushed
+	// to disk once when recording stops.
+	GConfig->DisableFileOperations();
+	OnStopCleanup.Add([] {
+		GConfig->EnableFileOperations();
+		GConfig->Flush(false);
+		});
+
+#if WITH_EDITOR
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 	if (Sequencer.IsValid())
 	{
@@ -581,6 +612,7 @@ bool UTakeRecorder::Initialize ( ULevelSequence* LevelSequenceBase, UTakeRecorde
 		Sequencer->SetViewRange(NewRange, EViewRangeInterpolation::Immediate);
 		Sequencer->SetClampRange(Sequencer->GetViewRange());
 	}
+#endif // WITH_EDITOR
 
 	return true;
 }
@@ -607,13 +639,18 @@ void UTakeRecorder::DiscoverSourceWorld()
 				OverlayWidget->AddToViewport();
 			}
 		}
+	#if WITH_EDITOR
 		FEditorDelegates::EndPIE.AddUObject(this, &UTakeRecorder::HandlePIE);
+	#endif // WITH_EDITOR
 	}
+
+#if WITH_EDITOR
 	// If not recording via PIE, be sure to stop recording if PIE Starts
 	if ( !bPlayInGame )
 	{
 		FEditorDelegates::BeginPIE.AddUObject(this, &UTakeRecorder::HandlePIE);//reuse same function
 	}
+#endif // WITH_EDITOR
 }
 
 bool UTakeRecorder::CreateDestinationAsset(const TCHAR* AssetPathFormat, ULevelSequence* LevelSequenceBase, UTakeRecorderSources* Sources, UTakeMetaData* MetaData, FText* OutError, bool bOpenSequencer)
@@ -633,11 +670,18 @@ bool UTakeRecorder::CreateDestinationAsset(const TCHAR* AssetPathFormat, ULevelS
 		return false;
 	}
 
+#if WITH_EDITOR
 	// Copy the sources into the level sequence for future reference (and potentially mutation throughout recording)
 	SequenceAsset->CopyMetaData(Sources);
+#endif // WITH_EDITOR
 
 	UMovieScene*   MovieScene    = SequenceAsset->GetMovieScene();
+
+#if WITH_EDITOR
 	UTakeMetaData* AssetMetaData = SequenceAsset->CopyMetaData(MetaData);
+#else // WITH_EDITOR
+	UTakeMetaData* AssetMetaData = DuplicateObject(MetaData, SequenceAsset);
+#endif // WITH_EDITOR
 
 	// Ensure the asset meta-data is unlocked for the recording (it is later Locked when the recording finishes)
 	AssetMetaData->Unlock();
@@ -658,11 +702,13 @@ bool UTakeRecorder::CreateDestinationAsset(const TCHAR* AssetPathFormat, ULevelS
 	FAssetRegistryModule::AssetCreated(SequenceAsset);
 
 	bool bSuccess = true;
+#if WITH_EDITOR
 	if (bOpenSequencer && GIsEditor)
 	{
 		WeakSequencer = TakesUtils::OpenSequencer(SequenceAsset, OutError);
 		bSuccess = WeakSequencer.IsValid();
 	}
+#endif // WITH_EDITOR
 	return bSuccess;
 }
 
@@ -670,6 +716,9 @@ bool UTakeRecorder::SetupDestinationAsset(const FTakeRecorderParameters& InParam
 {
 	check(LevelSequenceBase && Sources && MetaData);
 
+	SequenceAsset = LevelSequenceBase;
+
+#if WITH_EDITOR
 	if (bOpenSequencer)
 	{
 		WeakSequencer = TakesUtils::OpenSequencer(LevelSequenceBase, OutError);
@@ -680,15 +729,26 @@ bool UTakeRecorder::SetupDestinationAsset(const FTakeRecorderParameters& InParam
 	}
 
 	// The SequenceAsset is either LevelSequenceBase or the currently focused sequence
-	SequenceAsset = WeakSequencer.IsValid() ? Cast<ULevelSequence>(WeakSequencer.Pin()->GetFocusedMovieSceneSequence())
-		: LevelSequenceBase;
+	if (TSharedPtr<ISequencer> PinnedSequencer = WeakSequencer.Pin())
+	{
+		SequenceAsset = Cast<ULevelSequence>(PinnedSequencer->GetFocusedMovieSceneSequence());
+	}
+#endif // WITH_EDITOR
+
 	check(SequenceAsset);
 	
+#if WITH_EDITOR
 	// Copy the sources into the level sequence for future reference (and potentially mutation throughout recording)
 	SequenceAsset->CopyMetaData(Sources);
+#endif // WITH_EDITOR
 
 	UMovieScene*   MovieScene    = SequenceAsset->GetMovieScene();
+
+#if WITH_EDITOR
 	UTakeMetaData* AssetMetaData = SequenceAsset->CopyMetaData(MetaData);
+#else // WITH_EDITOR
+	UTakeMetaData* AssetMetaData = DuplicateObject(MetaData, SequenceAsset);
+#endif // WITH_EDITOR
 
 	// Ensure the asset meta-data is unlocked for the recording (it is later Locked when the recording finishes)
 	AssetMetaData->Unlock();
@@ -716,6 +776,7 @@ void UTakeRecorder::InitializeFromParameters()
 	// Set the end recording frame if enabled
 	StopRecordingFrame = Parameters.User.bStopAtPlaybackEnd ? SequenceAsset->GetMovieScene()->GetPlaybackRange().GetUpperBoundValue() : TOptional<FFrameNumber>();
 
+#if WITH_EDITOR
 	// Apply immersive mode if the parameters demand it
 	if (Parameters.User.bMaximizeViewport)
 	{
@@ -737,10 +798,12 @@ void UTakeRecorder::InitializeFromParameters()
 			OnStopCleanup.Add(RestoreImmersiveMode);
 		}
 	}
+#endif // WITH_EDITOR
 }
 
 bool UTakeRecorder::ShouldShowNotifications()
 {
+#if WITH_EDITOR
 	// -TAKERECORDERISHEADLESS in the command line can force headless behavior and disable the notifications.
 	static const bool bCmdLineTakeRecorderIsHeadless = FParse::Param(FCommandLine::Get(), TEXT("TAKERECORDERISHEADLESS"));
 
@@ -748,6 +811,9 @@ bool UTakeRecorder::ShouldShowNotifications()
 		&& !bCmdLineTakeRecorderIsHeadless
 		&& !FApp::IsUnattended()
 		&& !GIsRunningUnattendedScript;
+#else // WITH_EDITOR
+	return false;
+#endif // WITH_EDITOR
 }
 
 UWorld* UTakeRecorder::GetWorld() const
@@ -757,6 +823,13 @@ UWorld* UTakeRecorder::GetWorld() const
 
 void UTakeRecorder::Tick(float DeltaTime)
 {
+	// If the recording world has been destroyed (e.g. sandbox switch, map change), cancel gracefully.
+	if (!GetWorld())
+	{
+		Cancel();
+		return;
+	}
+
 	if (State == ETakeRecorderState::CountingDown)
 	{
 		NumberOfTicksAfterPre = 0;
@@ -789,7 +862,10 @@ void UTakeRecorder::Tick(float DeltaTime)
 FQualifiedFrameTime UTakeRecorder::GetRecordTime() const
 {
 	float TimeDilation = 1.f;
+
+#if WITH_EDITOR
 	if (!WeakSequencer.IsValid())
+#endif // WITH_EDITOR
 	{
 		const UWorld* RecordingWorld = GetWorld();
 		check(RecordingWorld);
@@ -801,8 +877,13 @@ FQualifiedFrameTime UTakeRecorder::GetRecordTime() const
 		}
 	}
 	
+#if WITH_EDITOR
 	return TakesUtils::GetRecordTime(WeakSequencer.Pin(), SequenceAsset, TimecodeAtStart,
 		Parameters.Project.bStartAtCurrentTimecode, TimeDilation);
+#else // WITH_EDITOR
+	return TakesUtils::GetRecordTime(SequenceAsset, TimecodeAtStart,
+		Parameters.Project.bStartAtCurrentTimecode, TimeDilation);
+#endif // WITH_EDITOR
 }
 
 namespace UE::TakeRecorder
@@ -849,11 +930,11 @@ void UTakeRecorder::InternalTick(float DeltaTime)
 
 	FScopedSignedObjectModifyDefer FlushOnTick(true);
 
-	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 
 	FQualifiedFrameTime RecordTime = GetRecordTime();
 	
-	UTakeRecorderSources* Sources = SequenceAsset->FindOrAddMetaData<UTakeRecorderSources>();
+	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(SequenceAsset);
+
 	if (!Parameters.bDisableRecordingAndSave)
 	{
 		CurrentFrameTime = Sources->TickRecording(SequenceAsset, RecordTime, DeltaTime);
@@ -863,6 +944,8 @@ void UTakeRecorder::InternalTick(float DeltaTime)
 		CurrentFrameTime = Sources->AdvanceTime(RecordTime, DeltaTime);
 	}
 
+#if WITH_EDITOR
+	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 	if (Sequencer.IsValid())
 	{
 		FAnimatedRange Range = Sequencer->GetViewRange();
@@ -877,6 +960,7 @@ void UTakeRecorder::InternalTick(float DeltaTime)
 			Sequencer->SetClampRange(Sequencer->GetViewRange());
 		}
 	}
+#endif // WITH_EDITOR
 
 	OnTickRecordingEvent.Broadcast(this, RecordTime);
 
@@ -892,12 +976,17 @@ void UTakeRecorder::PreRecord()
 	
 	State = ETakeRecorderState::PreRecord;
 
-	UTakeRecorderSources* Sources = SequenceAsset->FindMetaData<UTakeRecorderSources>();
+	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindSources(SequenceAsset);
 	check(Sources);
+
+#if WITH_EDITOR
 	UTakeMetaData* AssetMetaData = SequenceAsset->FindMetaData<UTakeMetaData>();
+#else // WITH_EDITOR
+	// Dummy out just a new UTakeMetaData object as it will not persist from a runtime environment anyway.
+	UTakeMetaData* AssetMetaData = NewObject<UTakeMetaData>();
+#endif // WITH_EDITOR
 
 	//Set the flag to specify if we should auto save the serialized data or not when recording.
-
 	MovieSceneSerializationNamespace::bAutoSerialize = Parameters.User.bAutoSerialize;
 	if (Parameters.User.bAutoSerialize)
 	{
@@ -921,7 +1010,7 @@ void UTakeRecorder::PreRecord()
 
 			if (!ManifestSerializer.OpenForWrite(FileName, Header, Error))
 			{
-				UE_LOG(ManifestSerialization, Warning, TEXT("Error Opening Sequence Sequencer File: Subject '%s' Error '%s'"), *(Name), *(Error.ToString()));
+				UE_LOGF(ManifestSerialization, Warning, "Error Opening Sequence Sequencer File: Subject '%ls' Error '%ls'", *(Name), *(Error.ToString()));
 			}
 		}
 	}
@@ -930,16 +1019,24 @@ void UTakeRecorder::PreRecord()
 	TakeRecorderSourcesSettings.bStartAtCurrentTimecode = Parameters.Project.bStartAtCurrentTimecode;
 	TakeRecorderSourcesSettings.bRecordSourcesIntoSubSequences = Parameters.Project.bRecordSourcesIntoSubSequences;
 	TakeRecorderSourcesSettings.bRecordToPossessable = Parameters.Project.bRecordToPossessable;
+
+#if WITH_EDITOR
 	TakeRecorderSourcesSettings.bSaveRecordedAssets = (!Parameters.bDisableRecordingAndSave && Parameters.User.bSaveRecordedAssets) || GEditor == nullptr;
+#else // WITH_EDITOR
+	TakeRecorderSourcesSettings.bSaveRecordedAssets = (!Parameters.bDisableRecordingAndSave && Parameters.User.bSaveRecordedAssets);
+#endif // WITH_EDITOR
+
 	TakeRecorderSourcesSettings.bRemoveRedundantTracks = Parameters.User.bRemoveRedundantTracks;
 	TakeRecorderSourcesSettings.bAutoLock = Parameters.User.bAutoLock;
 	TakeRecorderSourcesSettings.SubSequenceDirectory = Parameters.Project.SubSequenceDirectory;
 
+#if WITH_EDITOR
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 	if (Sequencer)
 	{
 		TakeRecorderSourcesSettings.TransformOrigin = MovieSceneToolHelpers::GetTransformOriginForFocusedSequence(Sequencer);
 	}
+#endif // WITH_EDITOR
 
 	Sources->SetSettings(TakeRecorderSourcesSettings);
 
@@ -963,11 +1060,20 @@ void UTakeRecorder::PreRecord()
 		Sources->SetCachedAssets(SequenceAsset, Parameters.User.bAutoSerialize ? &ManifestSerializer : nullptr);
 	}
 
+#if WITH_EDITOR
 	// Refresh sequencer in case the movie scene data has mutated (ie. existing object bindings removed because they will be recorded again)
 	if (Sequencer.IsValid())
 	{
+		// Sequencer spawnable support.
+		{
+			// RecreateCurveEditor must come before RefreshTree. Stale ids may be present when Take Recorder
+			// is recording a spawnable from sequencer, which will eventually trigger ensure(ParentInfo)
+			// in the curve editor if we don't recreate it.
+			Sequencer->RecreateCurveEditor();
+		}
 		Sequencer->RefreshTree();
 	}
+#endif // WITH_EDITOR
 
 	// Apply engine Time Dilation after the countdown, otherwise the countdown will be dilated as well!
 	UWorld* RecordingWorld = GetWorld();
@@ -980,7 +1086,7 @@ void UTakeRecorder::PreRecord()
 
 		if (bInvalidTimeDilation)
 		{
-			UE_LOG(LogTakesCore, Warning, TEXT("Time dilation cannot be 0. Ignoring time dilation for this recording."));
+			UE_LOGF(LogTakesCore, Warning, "Time dilation cannot be 0. Ignoring time dilation for this recording.");
 		}
 
 		if (Parameters.User.EngineTimeDilation != ExistingCinematicTimeDilation && !bInvalidTimeDilation)
@@ -1009,16 +1115,18 @@ void UTakeRecorder::Start()
 
 	State = ETakeRecorderState::Started;
 
-	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 
 	CurrentFrameTime = FFrameTime(0);
 	TimecodeAtStart = Timecode;
 
+#if WITH_EDITOR
+	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 	// Discard any entity tokens we have so that restore state does not take effect when we delete any sections that recording will be replacing.
 	if (Sequencer.IsValid())
 	{
 		Sequencer->PreAnimatedState.DiscardEntityTokens();
 	}
+#endif // WITH_EDITOR
 
 	UMovieScene* MovieScene = SequenceAsset->GetMovieScene();
 	if (MovieScene)
@@ -1026,10 +1134,13 @@ void UTakeRecorder::Start()
 		CachedPlaybackRange = MovieScene->GetPlaybackRange();
 		CachedClockSource = MovieScene->GetClockSource();
 		MovieScene->SetClockSource(Parameters.Project.RecordingClockSource);
+
+#if WITH_EDITOR
 		if (Sequencer.IsValid())
 		{
 			Sequencer->ResetTimeController();
 		}
+#endif // WITH_EDITOR
 
 		FFrameRate FrameRate = MovieScene->GetDisplayRate();
 		FFrameRate TickResolution = MovieScene->GetTickResolution();
@@ -1054,16 +1165,25 @@ void UTakeRecorder::Start()
 
 		// Set infinite playback range when starting recording. Playback range will be clamped to the bounds of the sections at the completion of the recording
 		MovieScene->SetPlaybackRange(TRange<FFrameNumber>(PlaybackStartFrame, TNumericLimits<int32>::Max() - 1), false);
+
+#if WITH_EDITOR
 		if (Sequencer.IsValid())
 		{
 			Sequencer->SetGlobalTime(PlaybackStartFrame);
 			Sequencer->SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
 		}
+#endif // WITH_EDITOR
 	}
-	UTakeRecorderSources* Sources = SequenceAsset->FindMetaData<UTakeRecorderSources>();
+
+	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindSources(SequenceAsset);
 	check(Sources);
 
+#if WITH_EDITOR
 	UTakeMetaData* AssetMetaData = SequenceAsset->FindMetaData<UTakeMetaData>();
+#else // WITH_EDITOR
+	UTakeMetaData* AssetMetaData = NewObject<UTakeMetaData>();
+#endif // WITH_EDITOR
+
 	FDateTime UtcNow = FDateTime::UtcNow();
 	AssetMetaData->SetTimestamp(UtcNow);
 	AssetMetaData->SetTimecodeIn(Timecode);
@@ -1084,17 +1204,19 @@ void UTakeRecorder::Start()
 	if (!ShouldShowNotifications())
 	{
 		// Log in lieu of the notification widget
-		UE_LOG(LogTakesCore, Log, TEXT("Started recording"));
+		UE_LOGF(LogTakesCore, Log, "Started recording");
 	}
 
 	OnRecordingStartedEvent.Broadcast(this);
 
 	UTakeRecorderBlueprintLibrary::OnTakeRecorderStarted();
 
+#if WITH_EDITOR
 	if (Sequencer.IsValid())
 	{
 		CompileSuppression = MakeUnique<FScopedVolatilityManagerSuppression>(Sequencer->GetSharedPlaybackState().ToSharedPtr());
 	}
+#endif // WITH_EDITOR
 }
 
 void UTakeRecorder::Stop()
@@ -1123,6 +1245,7 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 
 	TGuardValue<bool> ReentrantGuard(bStoppedRecording, true);
 
+#if WITH_EDITOR
 	if (Parameters.TakeRecorderMode == ETakeRecorderMode::RecordNewSequence)
 	{
 		USequencerSettings* SequencerSettings = USequencerSettingsContainer::GetOrCreate<USequencerSettings>(TEXT("TakeRecorderSequenceEditor"));
@@ -1130,31 +1253,38 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 		SequencerSettings->SetAllowEditsMode(CachedAllowEditsMode);
 		SequencerSettings->SetAutoChangeMode(CachedAutoChangeMode);
 	}
+#endif // WITH_EDITOR
 
 	ManifestSerializer.Close();
 
+#if WITH_EDITOR
 	FEditorDelegates::EndPIE.RemoveAll(this);
 	FEditorDelegates::BeginPIE.RemoveAll(this);
+#endif // WITH_EDITOR
 	
 	const bool bDidEverStartRecording = State == ETakeRecorderState::Started;
 	const bool bRecordingFinished = !bCancelled && bDidEverStartRecording;
 	State = bRecordingFinished ? ETakeRecorderState::Stopped : ETakeRecorderState::Cancelled;
 
+#if WITH_EDITOR
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 	if (Sequencer.IsValid())
 	{
 		Sequencer->SetPlaybackStatus(EMovieScenePlayerStatus::Stopped);
 	}
+#endif // WITH_EDITOR
 
 	UMovieScene* MovieScene = SequenceAsset ? SequenceAsset->GetMovieScene() : nullptr;
 	if (MovieScene)
 	{
 		MovieScene->SetClockSource(CachedClockSource);
 
+#if WITH_EDITOR
 		if (Sequencer.IsValid())
 		{
 			Sequencer->ResetTimeController();
 		}
+#endif // WITH_EDITOR
 	}
 
 	CompileSuppression.Reset();
@@ -1166,11 +1296,11 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 			// Log in lieu of the notification widget
 			if (bRecordingFinished)
 			{
-				UE_LOG(LogTakesCore, Log, TEXT("Stopped recording"));
+				UE_LOGF(LogTakesCore, Log, "Stopped recording");
 			}
 			else
 			{
-				UE_LOG(LogTakesCore, Log, TEXT("Recording cancelled"));
+				UE_LOGF(LogTakesCore, Log, "Recording cancelled");
 			}
 		}
 
@@ -1192,15 +1322,17 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 			
 			MovieScene->SetPlaybackRange(TRange<FFrameNumber>(Range.GetLowerBoundValue(), PlaybackEndFrame));
 
+#if WITH_EDITOR
 			if (Sequencer)
 			{
 				Sequencer->ResetTimeController();
 			}
+#endif // WITH_EDITOR
 		}
 
 		if (!Parameters.bDisableRecordingAndSave)
 		{
-			UTakeRecorderSources* Sources = SequenceAsset->FindMetaData<UTakeRecorderSources>();
+			UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindSources(SequenceAsset);
 			check(Sources);
 			Sources->StopRecording(SequenceAsset, bCancelled);
 		}
@@ -1220,6 +1352,7 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 
 		if (bRecordingFinished)
 		{
+		#if WITH_EDITOR
 			// Lock the sequence so that it can't be changed without implicitly unlocking it now
 			if (Parameters.User.bAutoLock)
 			{
@@ -1229,8 +1362,13 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 			// We have recorded this sequence, mark it.
 			UMovieSceneShotMetaData* MovieSceneMetaData = SequenceAsset->FindOrAddMetaData<UMovieSceneShotMetaData>();
 			MovieSceneMetaData->SetIsRecorded(true);
+		#endif // WITH_EDITOR
 
+		#if WITH_EDITOR
 			UTakeMetaData* AssetMetaData = SequenceAsset->FindMetaData<UTakeMetaData>();
+		#else // WITH_EDITOR
+			UTakeMetaData* AssetMetaData = NewObject<UTakeMetaData>();
+		#endif // WITH_EDITOR
 			check(AssetMetaData);
 
 			if (MovieScene)
@@ -1242,18 +1380,27 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 				AssetMetaData->SetTimecodeOut(Timecode);
 			}
 
+#if WITH_EDITOR
 			if (GEditor && GEditor->GetEditorWorldContext().World())
 			{
 				AssetMetaData->SetLevelOrigin(GEditor->GetEditorWorldContext().World()->PersistentLevel);
 			}
+#endif // WITH_EDITOR
 
-			// Lock the meta data so it can't be changed without implicitly unlocking it now
-			AssetMetaData->Lock();
+			if (Parameters.User.bAutoLock)
+			{
+				// When auto-locking, lock the meta data so it can't be changed without implicitly unlocking it now
+				AssetMetaData->Lock();
+			}
 
 			if (Parameters.User.bSaveRecordedAssets)
 			{
+#if WITH_EDITOR
 				if (Sequencer)
 				{
+					// Ensure we don't have any external references prior to saving. This automatically handles possessables vs spawnables.
+					TakesUtils::CleanupExternalReferences(SequenceAsset);
+					
 					// Sequencer has a feature for scrubbing to a particular frame and capturing it as thumbnail.
 					// In 5.5, this was added but hidden behind a CVar for stability reason.
 					// In BaseTakes.ini, by default, we configure our Sequencer instance to capture the MiddleFrame.
@@ -1262,17 +1409,20 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 					Sequencer->Save();
 				}
 				else
+#endif // WITH_EDITOR
 				{
 					// Fallback to "normal" saving if sequencer is not available (seems like it should be though?). Asset won't have any thumbnail.
 					TakesUtils::SaveAsset(SequenceAsset);
 				}
 			}
 
+#if WITH_EDITOR
 			// Rebuild sequencer because subsequences could have been added or bindings removed
 			if (Sequencer)
 			{
 				Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 			}
+#endif // WITH_EDITOR
 		}
 	}
 
@@ -1303,13 +1453,16 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 		}
 	}
 
+#if WITH_EDITOR
 	// Tear down the Sequencer instance before we delete the SequenceAsset.
 	Sequencer.Reset();
+#endif // WITH_EDITOR
 
 	// Delete the asset after OnTakeRecorderFinished and OnTakeRecorderCancelled because the ScopedSequencerPanel 
 	// will still have the current sequence before it is returned to the Pending Take.
 	if (Parameters.TakeRecorderMode == ETakeRecorderMode::RecordNewSequence && !bRecordingFinished)
 	{
+#if WITH_EDITOR
 		if (GIsEditor)
 		{
 			// Recording was canceled before it started, so delete the asset. Note we can only do this on editor
@@ -1318,6 +1471,7 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 			//
 			FAssetRegistryModule::AssetDeleted(SequenceAsset);
 		}
+#endif // WITH_EDITOR
 
 		// Move the asset to the transient package so that new takes with the same number can be created in its place
 		FName DeletedPackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), *(FString(TEXT("/Temp/") + SequenceAsset->GetName() + TEXT("_Cancelled"))));
@@ -1343,7 +1497,7 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 		FString const PackageName = Package->GetName();
 
 		double ElapsedTime = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogTakesCore, Log, TEXT("Finished processing %s in %0.2f seconds"), *PackageName, ElapsedTime);
+		UE_LOGF(LogTakesCore, Log, "Finished processing %ls in %0.2f seconds", *PackageName, ElapsedTime);
 	}
 
 	RemoveFromRoot();
@@ -1384,6 +1538,7 @@ FOnTickRecording& UTakeRecorder::OnTickRecording()
 	return OnTickRecordingEvent;
 }
 
+#if WITH_EDITOR
 void UTakeRecorder::HandlePIE(bool bIsSimulating)
 {
 	ULevelSequence* FinishedAsset = GetSequence();
@@ -1406,6 +1561,7 @@ void UTakeRecorder::HandlePIE(bool bIsSimulating)
 		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(FinishedAsset);
 	}
 }
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE
 

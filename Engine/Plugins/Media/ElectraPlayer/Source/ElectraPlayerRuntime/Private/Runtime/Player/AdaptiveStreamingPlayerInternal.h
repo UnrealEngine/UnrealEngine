@@ -25,22 +25,20 @@
 #include "Player/AdaptivePlayerOptionKeynames.h"
 #include "Player/ContentSteeringHandler.h"
 #include "Player/CMCDHandler.h"
+#include "Player/ABRRules/ABRStatisticTypes.h"
 #include "OutputHandler.h"
-
-#include "Templates/UniqueObj.h"
-
-#include "Utilities/UtilsMP4.h"
-
+#include "MediaStreamMetadata.h"
 #include "ElectraCDM.h"
-
 #include "InfoLog.h"
 
+#include "Templates/UniqueObj.h"
 #include "Misc/TVariant.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Misc/Base64.h"
+#include "MediaSamples.h"
 
 
 
@@ -51,6 +49,7 @@
 #define INTERR_UNSUPPORTED_CODEC				5
 #define INTERR_CODEC_CHANGE_NOT_SUPPORTED		6
 #define INTERR_NO_STREAM_INFORMATION			7
+#define INTERR_GENERAL_FAILURE					8
 #define INTERR_FRAGMENT_NOT_AVAILABLE			0x101
 #define INTERR_FRAGMENT_READER_REQUEST			0x102
 #define INTERR_CREATE_FRAGMENT_READER			0x103
@@ -75,9 +74,7 @@ public:
 	{
 	}
 
-	virtual ~FMediaRenderClock()
-	{
-	}
+	virtual ~FMediaRenderClock() = default;
 
 	void SetCurrentTime(ERendererType ForRenderer, const FTimeValue& CurrentRenderTime) override
 	{
@@ -178,6 +175,31 @@ private:
 	FCriticalSection Lock;
 	FClock Clock[3];
 	bool bIsPaused;
+};
+
+
+
+struct FDroppedFrameStats
+{
+	struct FEntry
+	{
+		uint64 DropCount;
+	};
+	void Clear()
+	{
+		Entries.Empty();
+		LastProcessedTime = -1;
+		PausedDelta = -1;
+		NumIntervals = 0;
+		NumIntervalsWithDrops = 0;
+	}
+	TArray<FEntry> Entries;
+	TRollingAverage<int64> AverageDropsPerInterval;
+	int64 LastProcessedTime = -1;
+	int64 PausedDelta = -1;
+	int64 ReportingIntervalMs = -1;
+	uint32 NumIntervals = 0;
+	uint32 NumIntervalsWithDrops = 0;
 };
 
 
@@ -634,7 +656,6 @@ struct FMetricEvent
 		ReceivedMainPlaylist,
 		ReceivedPlaylists,
 		TracksChanged,
-		CleanStart,
 		BufferingStart,
 		BufferingEnd,
 		Bandwidth,
@@ -658,6 +679,7 @@ struct FMetricEvent
 		LicenseKey,
 		Errored,
 		LogMessage,
+		VideoFrameStats
 	};
 
 	struct FParam
@@ -693,7 +715,7 @@ struct FMetricEvent
 		};
 		struct FMediaMedataDataChanged
 		{
-			TSharedPtrTS<UtilsMP4::FMetadataParser> NewMetadata;
+			TSharedPtrTS<FMetadataParser> NewMetadata;
 		};
 		FString								URL;
 		Metrics::EBufferingReason			BufferingReason;
@@ -702,6 +724,7 @@ struct FMetricEvent
 		Metrics::FSegmentDownloadStats		SegmentStats;
 		Metrics::FLicenseKeyStats			LicenseKeyStats;
 		Metrics::FDataAvailabilityChange	DataAvailability;
+		Metrics::FFrameStats				FrameStats;
 		FBandwidth							Bandwidth;
 		FQualityChange						QualityChange;
 		FStreamCodecInformation				CodecFormatChange;
@@ -717,12 +740,6 @@ struct FMetricEvent
 	TWeakPtr<FAdaptiveStreamingPlayer, ESPMode::ThreadSafe>	Player;
 	FMediaEvent	*EventSignal = nullptr;
 
-	static TSharedPtrTS<FMetricEvent> ReportCleanStart()
-	{
-		TSharedPtrTS<FMetricEvent> Evt = MakeSharedTS<FMetricEvent>();
-		Evt->Type = EType::CleanStart;
-		return Evt;
-	}
 	static TSharedPtrTS<FMetricEvent> ReportOpenSource(const FString& URL)
 	{
 		TSharedPtrTS<FMetricEvent> Evt = MakeSharedTS<FMetricEvent>();
@@ -890,7 +907,7 @@ struct FMetricEvent
 		Evt->Param.SeekComplete.bWasAlreadyThere = bWasAlreadyThere;
 		return Evt;
 	}
-	static TSharedPtrTS<FMetricEvent> ReportMediaMetadataChanged(const TSharedPtrTS<UtilsMP4::FMetadataParser>& InNextMetadata)
+	static TSharedPtrTS<FMetricEvent> ReportMediaMetadataChanged(const TSharedPtrTS<FMetadataParser>& InNextMetadata)
 	{
 		TSharedPtrTS<FMetricEvent> Evt = MakeSharedTS<FMetricEvent>();
 		Evt->Type = EType::MediaMetadataChanged;
@@ -911,6 +928,21 @@ struct FMetricEvent
 		Evt->Param.LogMessage.Level = inLogLevel;
 		Evt->Param.LogMessage.Message = LogMessage;
 		Evt->Param.LogMessage.AtMillis = PlayerWallclockMilliseconds;
+		return Evt;
+	}
+	static TSharedPtrTS<FMetricEvent> ReportVideoFrameStats(uint64 InNumTotalFrames, uint64 InNumTotalDroppedFrames, uint64 InNumNewDroppedFrames, const FDroppedFrameStats& InDropStats)
+	{
+		TSharedPtrTS<FMetricEvent> Evt = MakeSharedTS<FMetricEvent>();
+		Evt->Type = EType::VideoFrameStats;
+		Evt->Param.FrameStats.NumTotal = InNumTotalFrames;
+		Evt->Param.FrameStats.NumDropped = InNumTotalDroppedFrames;
+		Evt->Param.FrameStats.NumNewDrops = (uint32) InNumNewDroppedFrames;
+		Evt->Param.FrameStats.AvgDropsPerInterval = (uint32)InDropStats.AverageDropsPerInterval.GetAverage();
+		Evt->Param.FrameStats.MinDropsPerInterval = (uint32)InDropStats.AverageDropsPerInterval.GetMin();
+		Evt->Param.FrameStats.MaxDropsPerInterval = (uint32)InDropStats.AverageDropsPerInterval.GetMax();
+		Evt->Param.FrameStats.DropIntervalMs = (uint32)(InDropStats.ReportingIntervalMs > 0 ? InDropStats.ReportingIntervalMs : 0);
+		Evt->Param.FrameStats.NumIntervals = InDropStats.NumIntervals;
+		Evt->Param.FrameStats.NumIntervalsWithDrops = InDropStats.NumIntervalsWithDrops;
 		return Evt;
 	}
 
@@ -1112,15 +1144,13 @@ public:
 	void AddAEMSReceiver(TWeakPtrTS<IAdaptiveStreamingPlayerAEMSReceiver> InReceiver, FString InForSchemeIdUri, FString InForValue, IAdaptiveStreamingPlayerAEMSReceiver::EDispatchMode InDispatchMode) override;
 	void RemoveAEMSReceiver(TWeakPtrTS<IAdaptiveStreamingPlayerAEMSReceiver> InReceiver, FString InForSchemeIdUri, FString InForValue, IAdaptiveStreamingPlayerAEMSReceiver::EDispatchMode InDispatchMode) override;
 
-	void AddSubtitleReceiver(TWeakPtrTS<IAdaptiveStreamingPlayerSubtitleReceiver> InReceiver) override;
-	void RemoveSubtitleReceiver(TWeakPtrTS<IAdaptiveStreamingPlayerSubtitleReceiver> InReceiver) override;
-
 	void Initialize(const FParamDict& Options) override;
 	void ModifyOptions(const FParamDict& InOptionsToSetOrChange, const FParamDict& InOptionsToClear) override;
 	FVariantValue GetMediaInfo(FName InKey) const override;
 
 	void SetInitialStreamAttributes(EStreamType StreamType, FStreamSelectionAttributes InitialSelection) override;
 	void EnableFrameAccurateSeeking(bool bEnabled) override;
+	TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> GetMediaSamples() override;
 	void LoadManifest(const FString& manifestURL) override;
 
 	void SeekTo(const FSeekParam& NewPosition) override;
@@ -1307,7 +1337,11 @@ private:
 	{
 		void Close()
 		{
-			OutputHandler.Reset();
+			if (OutputHandler.IsValid())
+			{
+				OutputHandler->SetMediaSamples(nullptr);
+				OutputHandler.Reset();
+			}
 		}
 		void Flush(bool bHoldCurrentFrame)
 		{
@@ -1316,6 +1350,22 @@ private:
 				OutputHandler->Flush();
 			}
 		}
+		uint64 GetTotalAddedSamples()
+		{
+			return OutputHandler.IsValid() ? OutputHandler->GetTotalAddedSamples() : (uint64)0;
+		}
+		uint64 GetTotalNumDroppedSamples()
+		{
+			return OutputHandler.IsValid() ? OutputHandler->GetTotalNumDroppedSamples() : (uint64)0;
+		}
+		uint64 GetNewlyNumDroppedSamples()
+		{
+			return OutputHandler.IsValid() ? OutputHandler->GetNewlyNumDroppedSamples(true) : (uint64)0;
+		}
+		uint64 PeekNewlyNumDroppedSamples()
+		{
+			return OutputHandler.IsValid() ? OutputHandler->GetNewlyNumDroppedSamples(false) : (uint64)0;
+		}
 		TSharedPtr<FOutputHandlerVideo, ESPMode::ThreadSafe> OutputHandler;
 	};
 
@@ -1323,7 +1373,11 @@ private:
 	{
 		void Close()
 		{
-			OutputHandler.Reset();
+			if (OutputHandler.IsValid())
+			{
+				OutputHandler->SetMediaSamples(nullptr);
+				OutputHandler.Reset();
+			}
 		}
 		void Flush()
 		{
@@ -1477,8 +1531,6 @@ private:
 			{
 				Stop();
 				Decoder->Close();
-				Decoder->GetDecodedSubtitleReceiveDelegate().Unbind();
-				Decoder->GetDecodedSubtitleFlushDelegate().Unbind();
 				delete Decoder;
 				Decoder = nullptr;
 				bIsRunning = false;
@@ -1935,6 +1987,12 @@ private:
 			ActiveRequest.Reset();
 		}
 
+		bool HasPendingSeek()
+		{
+			FScopeLock lock(&Lock);
+			return PendingRequest.IsSet();
+		}
+
 		bool bPrerollDone = false;
 		bool bIsPlayStart = true;
 
@@ -2038,7 +2096,7 @@ private:
 			// Do NOT reset the active metadata, but the time it became valid!
 			ActiveSince.SetToInvalid();
 		}
-		void AddEntry(const FTimeValue& InValidFrom, const TSharedPtrTS<UtilsMP4::FMetadataParser>& InMetadata, bool bInTriggerInternalRefresh)
+		void AddEntry(const FTimeValue& InValidFrom, const TSharedPtrTS<FMetadataParser>& InMetadata, bool bInTriggerInternalRefresh)
 		{
 			FEntry& e = NextEntries.Emplace_GetRef();
 			e.ValidFrom = InValidFrom.IsValid() ? InValidFrom : FTimeValue::GetZero();
@@ -2060,7 +2118,7 @@ private:
 			ChangedAndUpdate
 		};
 		EResult Handle(const FTimeValue& InAtTime);
-		TSharedPtrTS<UtilsMP4::FMetadataParser> GetActive() const
+		TSharedPtrTS<FMetadataParser> GetActive() const
 		{
 			return ActiveMetadata;
 		}
@@ -2068,11 +2126,11 @@ private:
 		struct FEntry
 		{
 			FTimeValue ValidFrom;
-			TSharedPtrTS<UtilsMP4::FMetadataParser> Metadata;
+			TSharedPtrTS<FMetadataParser> Metadata;
 			bool bTriggerInternalRefresh = false;
 		};
 		TArray<FEntry> NextEntries;
-		TSharedPtrTS<UtilsMP4::FMetadataParser> ActiveMetadata;
+		TSharedPtrTS<FMetadataParser> ActiveMetadata;
 		FTimeValue ActiveSince;
 	};
 
@@ -2104,9 +2162,6 @@ private:
 	void AudioDecoderInputNeeded(const IAccessUnitBufferListener::FBufferStats& currentInputBufferStats);
 	void AudioDecoderOutputReady(const IDecoderOutputBufferListener::FDecodeReadyStats& currentReadyStats);
 
-	void OnDecodedSubtitleReceived(ISubtitleDecoderOutputPtr Subtitle);
-	void OnFlushSubtitleReceivers();
-
 	void StartWorkerThread();
 	void StopWorkerThread();
 
@@ -2115,7 +2170,7 @@ private:
 
 	int32 CreateDecoder(EStreamType type);
 	void DestroyDecoders();
-	bool FindMatchingStreamInfo(FStreamCodecInformation& OutStreamInfo, const FString& InPeriodID, const FTimeValue& AtTime, const FStreamCodecInformation& InForCodec);
+	bool GetHighestVideoProfileResolution(FStreamCodecInformation& OutStreamInfo, TSharedPtrTS<const FBufferSourceInfo> InBufferSource, const FTimeValue& AtTime, const FStreamCodecInformation& InForCodec);
 	void UpdateStreamResolutionLimit();
 	void AddUpcomingPeriod(TSharedPtrTS<IManifest::IPlayPeriod> InUpcomingPeriod);
 	void RequestNewPeriodStreams(EStreamType InType, FPendingSegmentRequest& InOutCurrentRequest);
@@ -2148,6 +2203,7 @@ private:
 	void InternalStartoverAtLiveEdge();
 
 	void UpdateDiagnostics();
+	void UpdateFrameStats(bool bFinal);
 	void HandleNewBufferedData();
 	void HandleNewOutputData();
 	void HandleSessionMessage(TSharedPtrTS<IPlayerMessage> SessionMessage);
@@ -2211,6 +2267,7 @@ private:
 	bool IsSeamlessBufferSwitchPossible(EStreamType InStreamType, const TSharedPtrTS<FStreamDataBuffers>& InFromStreamBuffers);
 
 	void GetStreamBufferUtilization(FAccessUnitBufferInfo& OutInfo, EStreamType BufferType);
+	void GetStreamBufferUtilization(FAccessUnitBufferInfo& OutInfo, const FAccessUnit* InForThis);
 
 	void FeedDecoder(EStreamType Type, IAccessUnitBufferInterface* Decoder, bool bHandleUnderrun);
 	void ClearAllDecoderEODs();
@@ -2237,6 +2294,8 @@ private:
 	//
 	// Member variables
 	//
+	TSharedPtr<FMediaSamples, ESPMode::ThreadSafe>						CurrentMediaSamples;
+	TSharedPtr<FMediaSamples, ESPMode::ThreadSafe>						EmptyMediaSamples;
 	FGuid																ExternalPlayerGUID;
 
 	TWeakPtr<IAdaptiveStreamingPlayerResourceProvider, ESPMode::ThreadSafe> StaticResourceProvider;
@@ -2263,7 +2322,6 @@ private:
 	TMediaQueueDynamic<TSharedPtrTS<FErrorDetail>>						ErrorQueue;
 
 	FString																ManifestURL;
-	EMediaFormatType													ManifestType;
 	TSharedPtrTS<IManifest>												Manifest;
 	TSharedPtrTS<IPlaylistReader>										ManifestReader;
 	TSharedPtrTS<FHTTPResourceRequest>									ManifestMimeTypeRequest;
@@ -2363,9 +2421,6 @@ private:
 	FVideoDecoder														VideoDecoder;
 	FAudioDecoder														AudioDecoder;
 	FSubtitleDecoder													SubtitleDecoder;
-	FCriticalSection													SubtitleReceiversCriticalSection;
-	TArray<TWeakPtrTS<IAdaptiveStreamingPlayerSubtitleReceiver>>		SubtitleReceivers;
-
 
 	FCriticalSection													MetricListenerCriticalSection;
 	TArray<IAdaptiveStreamingPlayerMetrics*, TInlineAllocator<4>>		MetricListeners;
@@ -2375,6 +2430,8 @@ private:
 	FBufferStats														AudioBufferStats;
 	FBufferStats														TextBufferStats;
 	FErrorDetail														LastErrorDetail;
+
+	FDroppedFrameStats													DroppedFrameStats;
 
 	AdaptiveStreamingPlayerConfig::FConfiguration						PlayerConfig;
 

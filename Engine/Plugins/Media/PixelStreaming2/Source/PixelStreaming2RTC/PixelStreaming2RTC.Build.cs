@@ -59,6 +59,8 @@ namespace UnrealBuildTool.Rules
 
         public PixelStreaming2RTC(ReadOnlyTargetRules Target) : base(Target)
         {
+			bRequiresPlatformSDK = true;
+			
             // This is so for game projects using our public headers don't have to include extra modules they might not know about.
             PublicDependencyModuleNames.AddRange(new string[]
             {
@@ -70,7 +72,8 @@ namespace UnrealBuildTool.Rules
                 "EpicRtc",
                 "AVCodecsCore",
                 "PixelStreaming2",
-                "PixelStreaming2Core"
+                "PixelStreaming2Core",
+                "TraceLog",
             });
 
             PrivateDependencyModuleNames.AddRange(new string[]
@@ -127,6 +130,11 @@ namespace UnrealBuildTool.Rules
             if (Target.IsInPlatformGroup(UnrealPlatformGroup.Apple))
             {
                 AddEngineThirdPartyPrivateStaticDependencies(Target, "MetalCPP");
+            }
+
+            if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
+            {
+                PublicDependencyModuleNames.Add("Launch");
             }
 
             // When we build a Game target we also package the servers with it as runtime dependencies

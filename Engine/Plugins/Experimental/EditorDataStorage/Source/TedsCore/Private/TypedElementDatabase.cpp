@@ -2,22 +2,27 @@
 
 #include "TypedElementDatabase.h"
 
+#include <cinttypes>
 #include "DataStorage/Features.h"
 #include "DataStorage/Debug/Log.h"
+#include "Relations/EditorDataStorageRelationColumns.h"
+#include "Relations/EditorDataStorageRelationsImplementation.h"
 #include "Editor.h"
-#include "EditorDataStorageSettings.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Engine/World.h"
 #include "GlobalLock.h"
 #include "Math/UnrealMathUtility.h"
 #include "MassEntityEditorSubsystem.h"
+#include "MassEntityManager.h"
+#include "MassEntityRelations.h"
 #include "MassEntityTypes.h"
+#include "MassRelationManager.h"
 #include "MassProcessor.h"
 #include "MassSubsystemAccess.h"
 #include "Processors/TypedElementProcessorAdaptors.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "Queries/TypedElementQueryContext_DirectSingleApi.h"
+#include "ProfilingDebugging/CountersTrace.h"
 #include "Stats/Stats.h"
 #include "TickTaskManagerInterface.h"
 #include "TypedElementDatabaseEnvironment.h"
@@ -26,6 +31,15 @@
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementDatabase)
+
+#if COUNTERSTRACE_ENABLED
+
+DECLARE_STATS_GROUP(TEXT("Editor Data Storage (Core)"), STATGROUP_TedsCore, STATCAT_Advanced);
+
+DECLARE_FLOAT_COUNTER_STAT(TEXT("Coop task time (ms)"), STAT_TedsCore_CoopTaskTimeMs, STATGROUP_TedsCore);
+TRACE_DECLARE_FLOAT_COUNTER(COUNTER_TedsCore_CoopTaskTimeMs, TEXT("TedsCore/Tick/CoopTaskTimeMs"));
+
+#endif
 
 const FName UEditorDataStorage::TickGroupName_Default(TEXT("Default"));
 const FName UEditorDataStorage::TickGroupName_PreUpdate(TEXT("PreUpdate"));
@@ -76,18 +90,23 @@ FAutoConsoleCommandWithOutputDevice PrintSupportedColumnsConsoleCommand(
 			Output.Log(TEXT("End of Typed Elements Data Storage supported column list."));
 		}));
 
-static TAutoConsoleVariable<int32> CooperativeTasks_TargetFrameRate(TEXT("TEDS.Features.CooperativeTasks.TargetFrameRate"), 60,
+static TAutoConsoleVariable<int32> CooperativeTasks_TargetFrameRate(TEXT("TEDS.Feature.CooperativeTasks.TargetFrameRate"), 60,
 	TEXT("TEDS runs additional cooperative background tasks with the time that is left at the end of a frame. Adjust this value to set "
 		"how much TEDS considers as available time. Clamped between 16 and 120 fps."));
 
-static TAutoConsoleVariable<float> CooperativeTasks_MinTimePerFrameMs(TEXT("TEDS.Features.CooperativeTasks.MinTimePerFrameMs"), 2.0f,
+static TAutoConsoleVariable<float> CooperativeTasks_MinTimePerFrameMs(TEXT("TEDS.Feature.CooperativeTasks.MinTimePerFrameMs"), 2.0f,
 	TEXT("The minimal amount of time in milliseconds that TEDS will spend guaranteed on cooperative tasks."));
 
-static TAutoConsoleVariable<float> CooperativeTasks_MinTimePerTaskMs(TEXT("TEDS.Features.CooperativeTasks.MinTimePerTaskMs"), 1.0f,
+static TAutoConsoleVariable<float> CooperativeTasks_MinTimePerTaskMs(TEXT("TEDS.Feature.CooperativeTasks.MinTimePerTaskMs"), 1.0f,
 	TEXT("The minimal amount of time in milliseconds that needs to remain for TEDS to consider running another cooperative task."));
 
-static TAutoConsoleVariable<float> CooperativeTasks_ReportThresholdMs(TEXT("TEDS.Features.CooperativeTasks.ReportThresholdMs"), 1.0f,
+static TAutoConsoleVariable<float> CooperativeTasks_ReportThresholdMs(TEXT("TEDS.Feature.CooperativeTasks.ReportThresholdMs"), 1.0f,
 	TEXT("The maximum amount of time in milliseconds that cooperative tasks are allowed to go over their allotted time before they're reported."));
+
+static TAutoConsoleVariable<int32> CooperativeTasks_MaxIdleFrames(TEXT("TEDS.Feature.CooperativeTasks.MaxIdleFrames"), 5,
+	TEXT("The maximum number of frames the cooperative task scheduler will remain idle during low frame rates before starting to call tasks ")
+	TEXT("again with the minimum time per task. This allows the editor to recover from spikes and avoids moving to emergency execution for ")
+	TEXT("smaller interruptions due to for instance OS threading changes, but prevents cooperative tasks from starving."));
 
 namespace UE::Editor::DataStorage::Private
 {
@@ -98,6 +117,22 @@ namespace UE::Editor::DataStorage::Private
 		
 		bool MustUpdate() const { return bMustUpdateFragments || bMustUpdateTags; }
 	};
+
+	void ColumnsToBitSets(TConstArrayView<const UScriptStruct*> Columns, FMassElementBitSet& Elements)
+	{
+		for (const UScriptStruct* ColumnType : Columns)
+		{
+			Elements.Add(ColumnType);
+		}
+	}
+
+	FMassElementBitSet ColumnsToBitSets(TConstArrayView<const UScriptStruct*> Columns)
+	{
+		FMassElementBitSet Result;
+		ColumnsToBitSets(Columns, Result);
+		return Result;
+	}
+
 	ColumnsToBitSetsResult ColumnsToBitSets(TConstArrayView<const UScriptStruct*> Columns, FMassFragmentBitSet& Fragments, FMassTagBitSet& Tags)
 	{
 		ColumnsToBitSetsResult Result;
@@ -106,31 +141,46 @@ namespace UE::Editor::DataStorage::Private
 		{
 			if (UE::Mass::IsA<FMassFragment>(ColumnType))
 			{
-				Fragments.Add(*ColumnType);
+				Fragments.Add(ColumnType);
 				Result.bMustUpdateFragments = true;
 			}
 			else if (UE::Mass::IsA<FMassTag>(ColumnType))
 			{
-				Tags.Add(*ColumnType);
+				Tags.Add(ColumnType);
 				Result.bMustUpdateTags = true;
 			}
 		}
 		return Result;
 	}
-	
-	constexpr int32 ConvertTableHandleToIndex(const TableHandle InTableHandle)
-	{
-		ensure(InTableHandle == InvalidTableHandle || (InTableHandle <= static_cast<TableHandle>(std::numeric_limits<int32>::max()) && InTableHandle >= 0));
-		return static_cast<int32>(InTableHandle);
-	}
 } // namespace UE::Editor::DataStorage::Private
+
+UEditorDataStorage::FActiveCallScope::FActiveCallScope(const UEditorDataStorage& Owner)
+	: Owner(Owner)
+{
+	Owner.ActiveCallsCount++;
+}
+
+UEditorDataStorage::FActiveCallScope::~FActiveCallScope()
+{
+	Owner.ActiveCallsCount--;
+	if (Owner.ActiveCallsCount == 0)
+	{
+		Owner.Environment->FlushCommands();
+	}
+}
+
+UEditorDataStorage::~UEditorDataStorage()
+{
+	UE_LOGF(LogEditorDataStorage, Log, "Destroyed TEDS Core.");
+}
 
 void UEditorDataStorage::Initialize()
 {
 	using namespace UE::Editor::DataStorage;
 
-	check(GEditor);
-	UMassEntityEditorSubsystem* Mass = GEditor->GetEditorSubsystem<UMassEntityEditorSubsystem>();
+	UE_LOGF(LogEditorDataStorage, Log, "Initializing TEDS Core.");
+
+	UMassEntityEditorSubsystem* Mass = UMassEntityEditorSubsystem::Get();
 	check(Mass);
 	OnPreMassTickHandle = Mass->GetOnPreTickDelegate().AddUObject(this, &UEditorDataStorage::OnPreMassTick);
 	OnPostMassTickHandle = Mass->GetOnPostTickDelegate().AddUObject(this, &UEditorDataStorage::OnPostMassTick);
@@ -140,7 +190,9 @@ void UEditorDataStorage::Initialize()
 	if (ActiveEditorEntityManager && ActiveEditorPhaseManager)
 	{
 		Environment = MakeShared<FEnvironment>(*this, *ActiveEditorEntityManager, *ActiveEditorPhaseManager);
-
+		ContextEnvironment.Environment = Environment.Get();
+		ContextEnvironment.DirectContext = this;
+		
 		using PhaseType = std::underlying_type_t<EQueryTickPhase>;
 		for (PhaseType PhaseId = 0; PhaseId < static_cast<PhaseType>(EQueryTickPhase::Max); ++PhaseId)
 		{
@@ -184,6 +236,15 @@ void UEditorDataStorage::Initialize()
 				Phase, {}, GetQueryTickGroupName(EQueryTickGroups::PostUpdate), EExecutionMode::GameThread /* Needs main thread*/);
 		}
 	}
+
+	// Register the shared relations table. All relation entities use this base table
+	// (or variants of it when they acquire additional columns like FIntervalEncodedHierarchyMetadata).
+	{
+		const UScriptStruct* RelationFragment = FMassRelationFragment::StaticStruct();
+		Environment->GetTableManager().Register({&RelationFragment, 1}, TEXT("TEDSRelations"));
+	}
+
+	UE_LOGF(LogEditorDataStorage, Log, "Initialized TEDS Core.");
 }
 
 void UEditorDataStorage::PostInitialize()
@@ -265,15 +326,20 @@ UEditorDataStorageFactory* UEditorDataStorage::FindFactory(const UClass* Factory
 
 void UEditorDataStorage::Deinitialize()
 {
+	UE_LOGF(LogEditorDataStorage, Log, "De-initializing TEDS Core.");
+
 	checkf(Factories.IsEmpty(), TEXT("ResetFactories should have been called before deinitialized"));
-	
+
 	Reset();
+
+	UE_LOGF(LogEditorDataStorage, Log, "De-initialized TEDS Core.");
 }
 
 void UEditorDataStorage::OnPreMassTick(float DeltaTime)
 {
 	checkf(IsAvailable(), TEXT("Typed Element Database was ticked while it's not ready."));
 	
+	ActiveCallsCount++;
 	OnUpdateDelegate.Broadcast();
 	// Process pending commands after other systems have had a chance to update. Other systems may have executed work needed
 	// to complete pending work.
@@ -285,6 +351,8 @@ void UEditorDataStorage::OnPostMassTick(float DeltaTime)
 	checkf(IsAvailable(), TEXT("Typed Element Database was ticked while it's not ready."));
 	
 	Environment->NextUpdateCycle();
+	ActiveCallsCount--;
+
 	OnUpdateCompletedDelegate.Broadcast();
 
 	TickCooperativeTasks();
@@ -300,55 +368,7 @@ TSharedPtr<const FMassEntityManager> UEditorDataStorage::GetActiveEditorEntityMa
 	return ActiveEditorEntityManager;
 }
 
-UE::Editor::DataStorage::TableHandle UEditorDataStorage::RegisterTable(TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name)
-{
-	using namespace UE::Editor::DataStorage;
 
-	if (ActiveEditorEntityManager && !TableNameLookup.Contains(Name))
-	{
-		TableHandle Result = Tables.Num();
-		FMassArchetypeCreationParams ArchetypeCreationParams;
-		ArchetypeCreationParams.DebugName = Name;
-		ArchetypeCreationParams.ChunkMemorySize = GetTableChunkSize(Name);
-		Tables.Add(ActiveEditorEntityManager->CreateArchetype(ColumnList, ArchetypeCreationParams));
-		if (Name.IsValid())
-		{
-			TableNameLookup.Add(Name, Result);
-		}
-		return Result;
-	}
-	return InvalidTableHandle;
-}
-
-UE::Editor::DataStorage::TableHandle UEditorDataStorage::RegisterTable(UE::Editor::DataStorage::TableHandle SourceTable,
-	TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name)
-{
-	using namespace UE::Editor::DataStorage;
-
-	const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(SourceTable);
-	if (ActiveEditorEntityManager && TableHandleAsIndex < Tables.Num() && !TableNameLookup.Contains(Name))
-	{
-		TableHandle Result = Tables.Num();
-		FMassArchetypeCreationParams ArchetypeCreationParams;
-		ArchetypeCreationParams.DebugName = Name;
-		ArchetypeCreationParams.ChunkMemorySize = GetTableChunkSize(Name);
-		Tables.Add(ActiveEditorEntityManager->CreateArchetype(Tables[TableHandleAsIndex], ColumnList, ArchetypeCreationParams));
-		if (Name.IsValid())
-		{
-			TableNameLookup.Add(Name, Result);
-		}
-		return Result;
-	}
-	return InvalidTableHandle;
-}
-
-UE::Editor::DataStorage::TableHandle UEditorDataStorage::FindTable(const FName& Name)
-{
-	using namespace UE::Editor::DataStorage;
-
-	TableHandle* TableHandle = TableNameLookup.Find(Name);
-	return TableHandle ? *TableHandle : InvalidTableHandle;
-}
 
 UE::Editor::DataStorage::RowHandle UEditorDataStorage::ReserveRow()
 {
@@ -383,13 +403,13 @@ void UEditorDataStorage::BatchReserveRows(TArrayView<UE::Editor::DataStorage::Ro
 
 UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(UE::Editor::DataStorage::TableHandle Table)
 {
-	using namespace UE::Editor::DataStorage;
+	checkf(ActiveEditorEntityManager.IsValid() && Environment.IsValid(), 
+		TEXT("Attempting to add a row to the editor data storage before it has been fully initialized."));
+	checkf(IsTableValid(Table), TEXT("Attempting to add a row to a non-existing table."));
+	FActiveCallScope Scope(*this);
+	return ActiveEditorEntityManager->CreateEntity(Environment->GetTableManager().GetArchetype(Table)).AsNumber();
+	
 
-	const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
-	checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to add a row to a non-existing table."));
-	return ActiveEditorEntityManager 
-		? ActiveEditorEntityManager->CreateEntity(Tables[TableHandleAsIndex]).AsNumber()
-		: UE::Editor::DataStorage::InvalidRowHandle;
 }
 
 UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(UE::Editor::DataStorage::TableHandle Table,
@@ -397,108 +417,99 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(UE::Editor::DataSt
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (ActiveEditorEntityManager)
-	{
-		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
-		checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to a row to a non-existing table."));
+	checkf(ActiveEditorEntityManager.IsValid() && Environment.IsValid(),
+		TEXT("Attempting to add a row to the editor data storage before it has been fully initialized."));	
+	checkf(IsTableValid(Table), TEXT("Attempting to a row to a non-existing table."));
+	
+	FActiveCallScope Scope(*this);
 
-		TArray<FMassEntityHandle> Entity;
-		Entity.Reserve(1);
-		TSharedRef<FMassEntityManager::FEntityCreationContext> Context =
-			ActiveEditorEntityManager->BatchCreateEntities(Tables[TableHandleAsIndex], 1, Entity);
+	TArray<FMassEntityHandle> Entity;
+	Entity.Reserve(1);
+	TSharedRef<FMassEntityManager::FEntityCreationContext> Context =
+		ActiveEditorEntityManager->BatchCreateEntities(Environment->GetTableManager().GetArchetype(Table), 1, Entity);
 
-		checkf(!Entity.IsEmpty(), TEXT("Add row tried to create a new row but none were provided by the backend."));
-		RowHandle Result = Entity[0].AsNumber();
-		OnCreated(Entity[0].AsNumber());
-		return Result;
-	}
-	return InvalidRowHandle;
+	checkf(!Entity.IsEmpty(), TEXT("Add row tried to create a new row but none were provided by the backend."));
+	RowHandle Result = Entity[0].AsNumber();
+	OnCreated(Entity[0].AsNumber());
+	return Result;
 }
 
 bool UEditorDataStorage::AddRow(UE::Editor::DataStorage::RowHandle ReservedRow, UE::Editor::DataStorage::TableHandle Table)
 {
-	using namespace UE::Editor::DataStorage;
-
-	const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
+	checkf(ActiveEditorEntityManager.IsValid() && Environment.IsValid(),
+		TEXT("Attempting to add a row to the editor data storage before it has been fully initialized."));
+	checkf(IsTableValid(Table), TEXT("Attempting to add a row to a non-existing table."));
 	checkf(!IsRowAssigned(ReservedRow), TEXT("Attempting to assign a table to row that already has a table assigned."));
-	checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to add a row to a non-existing table."));
-	if (ActiveEditorEntityManager)
-	{
-		ActiveEditorEntityManager->BuildEntity(FMassEntityHandle::FromNumber(ReservedRow), Tables[TableHandleAsIndex]);
-		return true;
-	}
-	else
-	{
-		return false;
-	}
+
+	FActiveCallScope Scope(*this);
+	ActiveEditorEntityManager->BuildEntity(
+		FMassEntityHandle::FromNumber(ReservedRow), 
+		Environment->GetTableManager().GetArchetype(Table));
+		
+	return true;
 }
 
 bool UEditorDataStorage::AddRow(UE::Editor::DataStorage::RowHandle ReservedRow, UE::Editor::DataStorage::TableHandle Table,
 	UE::Editor::DataStorage::RowCreationCallbackRef OnCreated)
 {
-	using namespace UE::Editor::DataStorage;
+	checkf(ActiveEditorEntityManager.IsValid() && Environment.IsValid(),
+		TEXT("Attempting to add a row to the editor data storage before it has been fully initialized."));	
+	checkf(IsTableValid(Table), TEXT("Attempting to add a row to a non-existing table."));
 
-	if (ActiveEditorEntityManager)
-	{
-		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
-		checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to add a row to a non-existing table."));
-		
-		TSharedRef<FMassEntityManager::FEntityCreationContext> Context =
-			ActiveEditorEntityManager->BatchCreateReservedEntities(Tables[TableHandleAsIndex], { FMassEntityHandle::FromNumber(ReservedRow) });
+	FActiveCallScope Scope(*this);
+	TSharedRef<FMassEntityManager::FEntityCreationContext> Context =
+		ActiveEditorEntityManager->BatchCreateReservedEntities(
+			Environment->GetTableManager().GetArchetype(Table), 
+			{ FMassEntityHandle::FromNumber(ReservedRow) });
 
-		OnCreated(ReservedRow);
-		return true;
-	}
-	return false;
+	OnCreated(ReservedRow);
+	return true;
 }
 
 bool UEditorDataStorage::BatchAddRow(
 	UE::Editor::DataStorage::TableHandle Table, int32 Count, UE::Editor::DataStorage::RowCreationCallbackRef OnCreated)
 {
-	using namespace UE::Editor::DataStorage;
+	checkf(ActiveEditorEntityManager.IsValid() && Environment.IsValid(),
+		TEXT("Attempting to batch add rows to the editor data storage before it has been fully initialized."));
+	checkf(IsTableValid(Table), TEXT("Attempting to add rows to a non-existing table."));
 
-	if (ActiveEditorEntityManager)
-	{
-		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
-		checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to add multiple rows to a non-existing table."));
-	
-		TArray<FMassEntityHandle> Entities;
-		Entities.Reserve(Count);
-		TSharedRef<FMassEntityManager::FEntityCreationContext> Context = 
-			ActiveEditorEntityManager->BatchCreateEntities(Tables[TableHandleAsIndex], Count, Entities);
+	FActiveCallScope Scope(*this);
+
+	TArray<FMassEntityHandle> Entities;
+	Entities.Reserve(Count);
+	TSharedRef<FMassEntityManager::FEntityCreationContext> Context = 
+		ActiveEditorEntityManager->BatchCreateEntities(Environment->GetTableManager().GetArchetype(Table), Count, Entities);
 		
-		for (FMassEntityHandle Entity : Entities)
-		{
-			OnCreated(Entity.AsNumber());
-		}
-
-		return true;
+	for (FMassEntityHandle Entity : Entities)
+	{
+		OnCreated(Entity.AsNumber());
 	}
-	return false;
+
+	return true;
 }
 
 bool UEditorDataStorage::BatchAddRow(UE::Editor::DataStorage::TableHandle Table,
 	TConstArrayView<UE::Editor::DataStorage::RowHandle> ReservedHandles, UE::Editor::DataStorage::RowCreationCallbackRef OnCreated)
 {
-	using namespace UE::Editor;
 	using namespace UE::Editor::DataStorage;
 
-	if (ActiveEditorEntityManager)
+	checkf(ActiveEditorEntityManager.IsValid() && Environment.IsValid(),
+		TEXT("Attempting to batch add rows to the editor data storage before it has been fully initialized."));
+	checkf(IsTableValid(Table), TEXT("Attempting to add rows to a non-existing table."));
+
+	FActiveCallScope Scope(*this);
+
+	TSharedRef<FMassEntityManager::FEntityCreationContext> Context =
+		ActiveEditorEntityManager->BatchCreateReservedEntities(
+			Environment->GetTableManager().GetArchetype(Table), 
+			RowsToMassEntitiesConversion(ReservedHandles));
+
+	for (RowHandle Entity : ReservedHandles)
 	{
-		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
-		checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to add multiple rows to a non-existing table."));
-	
-		TSharedRef<FMassEntityManager::FEntityCreationContext> Context =
-			ActiveEditorEntityManager->BatchCreateReservedEntities(Tables[TableHandleAsIndex], RowsToMassEntitiesConversion(ReservedHandles));
-
-		for (RowHandle Entity : ReservedHandles)
-		{
-			OnCreated(Entity);
-		}
-
-		return true;
+		OnCreated(Entity);
 	}
-	return false;
+
+	return true;
 }
 
 
@@ -509,11 +520,11 @@ void UEditorDataStorage::RemoveRow(UE::Editor::DataStorage::RowHandle Row)
 	{
 		if (ActiveEditorEntityManager->IsEntityBuilt(FMassEntityHandle::FromNumber(Row)))
 		{
+			FActiveCallScope Scope(*this);
 			ActiveEditorEntityManager->DestroyEntity(FMassEntityHandle::FromNumber(Row));
 		}
 		else
 		{
-			Environment->GetDirectDeferredCommands().Clear(Row);
 			ActiveEditorEntityManager->ReleaseReservedEntity(FMassEntityHandle::FromNumber(Row));
 		}
 		Environment->GetMappingTable().MarkDirty();
@@ -526,6 +537,7 @@ void UEditorDataStorage::BatchRemoveRows(TConstArrayView<UE::Editor::DataStorage
 
 	if (ActiveEditorEntityManager)
 	{
+		FActiveCallScope Scope(*this);
 		ActiveEditorEntityManager->BatchDestroyEntities(RowsToMassEntitiesConversion(Rows));
 		Environment->GetMappingTable().MarkDirty();
 	}
@@ -557,6 +569,8 @@ void UEditorDataStorage::RemoveAllRowsWithColumns(TConstArrayView<const UScriptS
 		
 		if (!MatchingArchetypes.IsEmpty())
 		{
+			FActiveCallScope Scope(*this);
+			
 			TArray<FMassArchetypeEntityCollection> Collections;
 			Collections.Reserve(MatchingArchetypes.Num());
 			for (FMassArchetypeHandle& Archetype : MatchingArchetypes)
@@ -593,34 +607,49 @@ bool UEditorDataStorage::IsRowAssignedUnsafe(UE::Editor::DataStorage::RowHandle 
 }
 
 void UEditorDataStorage::FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& Result,  UE::Editor::DataStorage::FRowHandleArrayView Input, 
-	EFilterOptions Options, UE::Editor::DataStorage::Queries::TQueryFunction<bool>& Filter)
+	EFilterOptions Options, UE::Editor::DataStorage::Queries::TConstQueryFunction<bool>& Filter) const
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 
-	if (ActiveEditorEntityManager)
+	if (ActiveEditorEntityManager && Environment && !Input.IsEmpty())
 	{
 		struct FQueryResult : TResult<bool>
 		{
-			bool bResult = true;
-			virtual void Add(bool ResultValue) override
+			FRowHandleArray& Result;
+			bool bAcceptedResult;
+
+			explicit FQueryResult(FRowHandleArray& Result, bool bAcceptedResult)
+				: Result(Result)
+				, bAcceptedResult(bAcceptedResult)
+			{}
+
+			virtual void Add(RowHandle Row, bool bResultValue) override
 			{
-				bResult = ResultValue;
+				if (bResultValue == bAcceptedResult)
+				{
+					Result.Add(Row);
+				}
 			}
 		};
 
-		QueryContext_DirectSingleApi Context(*this);
-		Context.CheckCompatiblity(Filter);
+		const bool bAcceptedResult = !EnumHasAnyFlags(Options, EFilterOptions::InvertFilter);
+		constexpr EFunctionCallConfig CallingFlags = 
+			EFunctionCallConfig::VerifyColumns | 
+			EFunctionCallConfig::ContinueOnIncompleteRow |
+			EFunctionCallConfig::VerifyCapabilityCompatibility |
+			EFunctionCallConfig::ReportCapabilityCompatibility;
 
-		bool bAcceptedResult = Options == EFilterOptions::Inclusive ? true : false;
+		FConstDirectContextEnvironment LocalContextEnvironment(*Environment, *this);
+		QueryContext_ConstDirectApi Context(LocalContextEnvironment);
 		for (RowHandle Row : Input)
 		{
-			Context.GetContextImplementation().SetCurrentRow(Row);
-			FQueryResult QueryResult;
-			Filter.Call<EFunctionCallConfig::VerifyColumns>(QueryResult, Context, Context.GetContextImplementation());
-			if (QueryResult.bResult == bAcceptedResult)
+			LocalContextEnvironment.SetBatch(FRowHandleArrayView(&Row, 1, 
+				FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+			FQueryResult QueryResult(Result, bAcceptedResult);
+			if (Filter.Call<CallingFlags>(QueryResult, Context, LocalContextEnvironment) == EFlowControl::Break)
 			{
-				Result.Add(Row);
+				break;
 			}
 		}
 	}
@@ -632,6 +661,7 @@ void UEditorDataStorage::AddColumn(UE::Editor::DataStorage::RowHandle Row, const
 	{
 		if (IsRowAssigned(Row))
 		{
+			FActiveCallScope Scope(*this);
 			UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_AddColumnCommand(*ActiveEditorEntityManager, Row, ColumnType);
 		}
 		else
@@ -653,6 +683,7 @@ void UEditorDataStorage::AddColumnData(UE::Editor::DataStorage::RowHandle Row, c
 			FStructView Column = ActiveEditorEntityManager->GetFragmentDataStruct(Entity, ColumnType);
 			if (!Column.IsValid())
 			{
+				FActiveCallScope Scope(*this);
 				ActiveEditorEntityManager->AddFragmentToEntity(Entity, ColumnType, Initializer);
 			}
 			else
@@ -674,6 +705,7 @@ void UEditorDataStorage::RemoveColumn(UE::Editor::DataStorage::RowHandle Row, co
 	{
 		if (IsRowAssigned(Row))
 		{
+			FActiveCallScope Scope(*this);
 			UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_RemoveColumnCommand(*ActiveEditorEntityManager, Row, ColumnType);
 		}
 		else
@@ -696,7 +728,7 @@ const void* UEditorDataStorage::GetColumnData(UE::Editor::DataStorage::RowHandle
 				return Column.GetMemory();
 			}
 		}
-		else
+		else if (ActiveEditorEntityManager->IsEntityValid(Entity) && ActiveEditorEntityManager->IsEntityReserved(Entity))
 		{
 			return Environment->GetDirectDeferredCommands().GetQueuedDataColumn(Row, ColumnType);
 		}
@@ -742,6 +774,7 @@ void UEditorDataStorage::AddColumn(UE::Editor::DataStorage::RowHandle Row, const
 		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
+			FActiveCallScope Scope(*this);
 			UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_AddSharedColumnCommand(*ActiveEditorEntityManager, Row, SharedStruct);
 		}
 	}
@@ -755,6 +788,7 @@ void UEditorDataStorage::RemoveColumn(UE::Editor::DataStorage::RowHandle Row, co
 		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
+			FActiveCallScope Scope(*this);
 			UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_RemoveSharedColumnCommand(*ActiveEditorEntityManager, Row, *ValueTagType);
 		}
 	}
@@ -775,6 +809,7 @@ void UEditorDataStorage::RemoveColumns(UE::Editor::DataStorage::RowHandle Row, T
 		{
 			if (ActiveEditorEntityManager->IsEntityActive(Entity))
 			{
+				FActiveCallScope Scope(*this);
 				Legacy::FCommandBuffer::Execute_RemoveColumnsCommand(*ActiveEditorEntityManager, Row, FragmentsToRemove, TagsToRemove);
 			}
 			else
@@ -804,6 +839,7 @@ void UEditorDataStorage::AddRemoveColumns(UE::Editor::DataStorage::RowHandle Row
 		
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
+			FActiveCallScope Scope(*this);
 			if (bMustAddColumns)
 			{
 				Legacy::FCommandBuffer::Execute_AddColumnsCommand(*ActiveEditorEntityManager, Row, FragmentsToAdd, TagsToAdd);
@@ -830,51 +866,41 @@ void UEditorDataStorage::AddRemoveColumns(UE::Editor::DataStorage::RowHandle Row
 void UEditorDataStorage::BatchAddRemoveColumns(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows,
 	TConstArrayView<const UScriptStruct*> ColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove)
 {	
-	if (ActiveEditorEntityManager)
-	{
-		FMassFragmentBitSet FragmentsToAdd;
-		FMassFragmentBitSet FragmentsToRemove;
+	using namespace UE::Editor::DataStorage;
+	
+	using RowHandleArray = TArray<RowHandle, TInlineAllocator<32>>;
+	using EntityHandleArray = TArray<FMassEntityHandle, TInlineAllocator<32>>;
+	using EntityArchetypeLookup = TMap<FMassArchetypeHandle, EntityHandleArray, TInlineSetAllocator<32>>;
+	using ArchetypeEntityArray = TArray<FMassArchetypeEntityCollection, TInlineAllocator<32>>;
 
-		FMassTagBitSet TagsToAdd;
-		FMassTagBitSet TagsToRemove;
-
-		using namespace UE::Editor::DataStorage;
-
-		Private::ColumnsToBitSetsResult AddResult = Private::ColumnsToBitSets(ColumnsToAdd, FragmentsToAdd, TagsToAdd);
-		Private::ColumnsToBitSetsResult RemoveResult = Private::ColumnsToBitSets(ColumnsToRemove, FragmentsToRemove, TagsToRemove);
-		
-		if (AddResult.MustUpdate() || RemoveResult.MustUpdate())
+	if (ActiveEditorEntityManager && !Rows.IsEmpty() && (!ColumnsToAdd.IsEmpty() || !ColumnsToRemove.IsEmpty()))
+	{	
+		FMassElementBitSet ElementsToAdd = Private::ColumnsToBitSets(ColumnsToAdd);
+		FMassElementBitSet ElementsToRemove = Private::ColumnsToBitSets(ColumnsToRemove);
+				
+		// Sort rows (entities) into to matching table (archetype) bucket. If a row hasn't been constructed yet, but
+		// only reserved, then queue the command for later execution.
+		EntityArchetypeLookup LookupTable;
+		RowHandleArray DelayedRows;
+		for (RowHandle EntityId : Rows)
 		{
-			using EntityHandleArray = TArray<FMassEntityHandle, TInlineAllocator<32>>;
-			using EntityArchetypeLookup = TMap<FMassArchetypeHandle, EntityHandleArray, TInlineSetAllocator<32>>;
-			using ArchetypeEntityArray = TArray<FMassArchetypeEntityCollection, TInlineAllocator<32>>;
-
-			Legacy::FCommandBuffer& CommandBuffer = Environment->GetDirectDeferredCommands();
-			
-			// Sort rows (entities) into to matching table (archetype) bucket.
-			EntityArchetypeLookup LookupTable;
-			for (RowHandle EntityId : Rows)
+			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(EntityId);
+			if (ActiveEditorEntityManager->IsEntityActive(Entity))
 			{
-				FMassEntityHandle Entity = FMassEntityHandle::FromNumber(EntityId);
-				if (ActiveEditorEntityManager->IsEntityActive(Entity))
-				{
-					FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
-					EntityHandleArray& EntityCollection = LookupTable.FindOrAdd(Archetype);
-					EntityCollection.Add(Entity);
-				}
-				else
-				{
-					if (AddResult.MustUpdate())
-					{
-						CommandBuffer.Queue_AddColumnsCommand(EntityId, FragmentsToAdd, TagsToAdd);
-					}
-					if (RemoveResult.MustUpdate())
-					{
-						CommandBuffer.Queue_RemoveColumnsCommand(EntityId, FragmentsToRemove, TagsToRemove);
-					}
-				}
+				FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
+				EntityHandleArray& EntityCollection = LookupTable.FindOrAdd(Archetype);
+				EntityCollection.Add(Entity);
 			}
+			else
+			{
+				DelayedRows.Add(EntityId);
+			}
+		}
 		
+		if (!LookupTable.IsEmpty())
+		{
+			FActiveCallScope Scope(*this);
+
 			// Construct table (archetype) specific row (entity) collections.
 			ArchetypeEntityArray EntityCollections;
 			EntityCollections.Reserve(LookupTable.Num());
@@ -883,15 +909,13 @@ void UEditorDataStorage::BatchAddRemoveColumns(TConstArrayView<UE::Editor::DataS
 				EntityCollections.Emplace(It.Key(), It.Value(), FMassArchetypeEntityCollection::EDuplicatesHandling::FoldDuplicates);
 			}
 
-			// Batch update using the appropriate fragment/bit sets.
-			if (AddResult.bMustUpdateFragments || RemoveResult.bMustUpdateFragments)
-			{
-				ActiveEditorEntityManager->BatchChangeFragmentCompositionForEntities(EntityCollections, FragmentsToAdd, FragmentsToRemove);
-			}
-			if (AddResult.bMustUpdateTags || RemoveResult.bMustUpdateTags)
-			{
-				ActiveEditorEntityManager->BatchChangeTagsForEntities(EntityCollections, TagsToAdd, TagsToRemove);
-			}
+			ActiveEditorEntityManager->BatchChangeCompositionForEntities(EntityCollections, ElementsToAdd, ElementsToRemove);
+		}
+
+		if (!DelayedRows.IsEmpty())
+		{
+			Legacy::FCommandBuffer& CommandBuffer = Environment->GetDirectDeferredCommands();
+			CommandBuffer.Queue_AddRemoveColumnsCommand(DelayedRows, ElementsToAdd, ElementsToRemove);
 		}
 	}
 }
@@ -900,42 +924,38 @@ bool UEditorDataStorage::HasColumns(UE::Editor::DataStorage::RowHandle Row, TCon
 {
 	if (ActiveEditorEntityManager)
 	{
-		bool bHasAllColumns = true;
-		
 		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
+			bool bHasAllColumns = true;
 			FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
 			const FMassArchetypeCompositionDescriptor& Composition = ActiveEditorEntityManager->GetArchetypeComposition(Archetype);
 
 			const UScriptStruct* const* ColumnTypesEnd = ColumnTypes.end();
 			for (const UScriptStruct* const* ColumnType = ColumnTypes.begin(); ColumnType != ColumnTypesEnd && bHasAllColumns; ++ColumnType)
 			{
-				if (UE::Mass::IsA<FMassFragment>(*ColumnType))
+				if (UE::Mass::IsA<FMassFragment>(*ColumnType) || UE::Mass::IsA<FMassTag>(*ColumnType))
 				{
-					bHasAllColumns = Composition.GetFragments().Contains(**ColumnType);
-				}
-				else if (UE::Mass::IsA<FMassTag>(*ColumnType))
-				{
-					bHasAllColumns = Composition.GetTags().Contains(**ColumnType);
+					bHasAllColumns = Composition.GetElementsBitSet().Contains(*ColumnType);
 				}
 				else
 				{
 					return false;
 				}
 			}
+			return bHasAllColumns;
 		}
-		else
+		else if (ActiveEditorEntityManager->IsEntityValid(Entity) && ActiveEditorEntityManager->IsEntityReserved(Entity))
 		{
+			bool bHasAllColumns = true;
 			const UE::Editor::DataStorage::Legacy::FCommandBuffer& CommandBuffer = Environment->GetDirectDeferredCommands();
 			const UScriptStruct* const* ColumnTypesEnd = ColumnTypes.end();
 			for (const UScriptStruct* const* ColumnType = ColumnTypes.begin(); ColumnType != ColumnTypesEnd && bHasAllColumns; ++ColumnType)
 			{
 				bHasAllColumns = CommandBuffer.HasColumn(Row, *ColumnType);
 			}
+			return bHasAllColumns;
 		}
-
-		return bHasAllColumns;
 	}
 	return false;
 }
@@ -944,44 +964,44 @@ bool UEditorDataStorage::HasColumns(UE::Editor::DataStorage::RowHandle Row, TCon
 {
 	if (ActiveEditorEntityManager)
 	{
-		bool bHasAllColumns = true;
-	
 		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
+			bool bHasAllColumns = true;
 			FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
 			const FMassArchetypeCompositionDescriptor& Composition = ActiveEditorEntityManager->GetArchetypeComposition(Archetype);
 
 			const TWeakObjectPtr<const UScriptStruct>* ColumnTypesEnd = ColumnTypes.end();
-			for (const TWeakObjectPtr<const UScriptStruct>* ColumnType = ColumnTypes.begin(); ColumnType != ColumnTypesEnd && bHasAllColumns; ++ColumnType)
+			for (const TWeakObjectPtr<const UScriptStruct>* WeakColumnType = ColumnTypes.begin(); WeakColumnType != ColumnTypesEnd && bHasAllColumns; ++WeakColumnType)
 			{
-				if (ColumnType->IsValid())
+				if (const UScriptStruct* ColumnType = WeakColumnType->Get())
 				{
-					if (UE::Mass::IsA<FMassFragment>(ColumnType->Get()))
+					if (UE::Mass::IsA<FMassFragment>(ColumnType) || UE::Mass::IsA<FMassTag>(ColumnType))
 					{
-						bHasAllColumns = Composition.GetFragments().Contains(**ColumnType);
-						continue;
-					}
-					else if (UE::Mass::IsA<FMassTag>(ColumnType->Get()))
-					{
-						bHasAllColumns = Composition.GetTags().Contains(**ColumnType);
+						bHasAllColumns = Composition.GetElementsBitSet().Contains(ColumnType);
 						continue;
 					}
 				}
 				return false;
 			}
+			return bHasAllColumns;
 		}
-		else
+		else if (ActiveEditorEntityManager->IsEntityValid(Entity) && ActiveEditorEntityManager->IsEntityReserved(Entity))
 		{
+			bool bHasAllColumns = true;
 			const UE::Editor::DataStorage::Legacy::FCommandBuffer& CommandBuffer = Environment->GetDirectDeferredCommands();
 			const TWeakObjectPtr<const UScriptStruct>* ColumnTypesEnd = ColumnTypes.end();
 			for (const TWeakObjectPtr<const UScriptStruct>* ColumnType = ColumnTypes.begin(); ColumnType != ColumnTypesEnd && bHasAllColumns; ++ColumnType)
 			{
+				// It's ok if ColumnType is null since it's not de-referenced, only used as a hash.
 				bHasAllColumns = CommandBuffer.HasColumn(Row, ColumnType->Get());
 			}
+			return bHasAllColumns;
 		}
-
-		return bHasAllColumns;
+		else
+		{
+			return false;
+		}
 	}
 	return false;
 }
@@ -1004,10 +1024,9 @@ void UEditorDataStorage::ListColumns(UE::Editor::DataStorage::RowHandle Row, UE:
 					}
 					return true;
 				};
-			Composition.GetFragments().ExportTypes(CallbackWrapper);
-			Composition.GetTags().ExportTypes(CallbackWrapper);
+			Composition.GetElementsBitSet().ExportTypes(CallbackWrapper);
 		}
-		else
+		else if (ActiveEditorEntityManager->IsEntityValid(Entity) && ActiveEditorEntityManager->IsEntityReserved(Entity))
 		{
 			Environment->GetDirectDeferredCommands().ListColumns(Row, Callback);
 		}
@@ -1024,7 +1043,8 @@ void UEditorDataStorage::ListColumns(UE::Editor::DataStorage::RowHandle Row, UE:
 			FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
 			const FMassArchetypeCompositionDescriptor& Composition = ActiveEditorEntityManager->GetArchetypeComposition(Archetype);
 
-			Composition.GetFragments().ExportTypes(
+			// @todo consider a unified path for FMassElementBitSet
+			Composition.Get<FMassFragmentBitSet>().ExportTypes(
 				[this, &Callback, Entity](const UScriptStruct* ColumnType)
 				{
 					if (ColumnType)
@@ -1033,7 +1053,7 @@ void UEditorDataStorage::ListColumns(UE::Editor::DataStorage::RowHandle Row, UE:
 					}
 					return true;
 				});
-			Composition.GetTags().ExportTypes(
+			Composition.Get<FMassTagBitSet>().ExportTypes(
 				[&Callback](const UScriptStruct* ColumnType)
 				{
 					if (ColumnType)
@@ -1044,7 +1064,7 @@ void UEditorDataStorage::ListColumns(UE::Editor::DataStorage::RowHandle Row, UE:
 				});
 
 		}
-		else
+		else if (ActiveEditorEntityManager->IsEntityValid(Entity) && ActiveEditorEntityManager->IsEntityReserved(Entity))
 		{
 			Environment->GetDirectDeferredCommands().ListColumns(Row, Callback);
 		}
@@ -1069,11 +1089,6 @@ bool UEditorDataStorage::MatchesColumns(UE::Editor::DataStorage::RowHandle Row, 
 	return false;
 }
 
-const UScriptStruct* UEditorDataStorage::FindDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) const
-{
-	return Environment->FindDynamicColumn(*Description.TemplateType, Description.Identifier);
-}
-
 const UScriptStruct* UEditorDataStorage::GenerateDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description)
 {
 	return Environment->GenerateDynamicColumn(*Description.TemplateType, Description.Identifier);
@@ -1090,12 +1105,12 @@ UE::Editor::DataStorage::FHierarchyHandle UEditorDataStorage::RegisterHierarchy(
 	return Environment->GetHierarchyRegistrar().RegisterHierarchy(this, Params);
 }
 
-UE::Editor::DataStorage::FHierarchyHandle UEditorDataStorage::FindHierarchyByName(const FName& Name) const
+UE::Editor::DataStorage::FHierarchyHandle UEditorDataStorage::FindHierarchyByName(const FName& InName) const
 {
-	return Environment->GetHierarchyRegistrar().FindHierarchyByName(Name);
+	return Environment->GetHierarchyRegistrar().FindHierarchyByName(InName);
 }
 
-bool UEditorDataStorage::IsValidHierachyHandle(UE::Editor::DataStorage::FHierarchyHandle Handle) const
+bool UEditorDataStorage::IsValidHierarchyHandle(UE::Editor::DataStorage::FHierarchyHandle Handle) const
 {
 	return Environment->GetHierarchyRegistrar().GetAccessInterface(Handle) != nullptr;
 }
@@ -1125,6 +1140,20 @@ const UScriptStruct* UEditorDataStorage::GetHierarchyDataColumnType(UE::Editor::
 		return AccessInterface->GetHierarchyDataColumnType();
 	}
 	return nullptr;
+}
+
+const UScriptStruct* UEditorDataStorage::GetParentChangedColumnType(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle) const
+{
+	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
+	{
+		return AccessInterface->GetParentChangedColumnType();
+	}
+	return nullptr;
+}
+
+void UEditorDataStorage::ResolveHierarchy(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle)
+{
+	Environment->GetHierarchyRegistrar().ResolveHierarchy(*this, InHierarchyHandle);
 }
 
 void UEditorDataStorage::ListHierarchyNames(TFunctionRef<void(const FName& HierarchyName)> Callback) const
@@ -1182,12 +1211,679 @@ bool UEditorDataStorage::HasChildren(UE::Editor::DataStorage::FHierarchyHandle I
 void UEditorDataStorage::WalkDepthFirst(
 	UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle,
 	UE::Editor::DataStorage::RowHandle Row,
-	TFunction<void(const ICoreProvider& Context, UE::Editor::DataStorage::RowHandle Owner, UE::Editor::DataStorage::RowHandle Target)> VisitFn) const
+	FHierarchyIterationCallback VisitFn,
+	ETraversalOrder TraversalOrder) const
 {
 	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
 	{
-		return AccessInterface->WalkDepthFirst(*this, Row, MoveTemp(VisitFn));
+		return AccessInterface->WalkDepthFirst(*this, Row, MoveTemp(VisitFn), TraversalOrder);
 	}
+}
+
+bool UEditorDataStorage::IterateChildren(
+	UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle,
+	UE::Editor::DataStorage::RowHandle Row,
+	TFunctionRef<bool(const ICoreProvider& Context, UE::Editor::DataStorage::RowHandle Child)> VisitFn) const
+{
+	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
+	{
+		return AccessInterface->IterateChildren(*this, Row, MoveTemp(VisitFn));
+	}
+	return false;
+}
+
+//
+// Relations Interface Implementation
+//
+
+UE::Editor::DataStorage::RelationTypeHandle UEditorDataStorage::RegisterRelationType(
+	const UE::Editor::DataStorage::FRelationRegistrationParams& Params)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!ActiveEditorEntityManager)
+	{
+		return InvalidRelationTypeHandle;
+	}
+
+	const RelationTypeHandle Handle = Environment->GetRelationAdapter().RegisterRelationType(
+		*ActiveEditorEntityManager, Environment->GetTableManager(), Params);
+
+	if (Handle == InvalidRelationTypeHandle)
+	{
+		return InvalidRelationTypeHandle;
+	}
+
+	if (Params.Traits.HierarchyMode != EHierarchyMode::Disabled)
+	{
+		Environment->GetHierarchicalRelationManager().RegisterHierarchyMode(Handle, Params.Traits.HierarchyMode, Params.Traits.IntervalGap);
+	}
+
+	// Generate optional change-notification columns and register FrameEnd cleanup processors.
+	auto GenerateAndRegisterCleanup = [this, Handle](bool bEnable, const UScriptStruct* TemplateType, const FName& Identifier)
+		-> const UScriptStruct*
+	{
+		if (!bEnable)
+		{
+			return nullptr;
+		}
+		using namespace UE::Editor::DataStorage::Queries;
+		FDynamicColumnDescription Desc{ .TemplateType = TemplateType, .Identifier = Identifier };
+		const UScriptStruct* Column = GenerateDynamicColumn(Desc);
+		if (Column)
+		{
+			// Remove the change column from all matching rows at FrameEnd.
+			RegisterQuery(
+				Select(
+					*FString::Printf(TEXT("Cleanup RelationChanged %s"), *Identifier.ToString()),
+					FPhaseAmble(FPhaseAmble::ELocation::Postamble, EQueryTickPhase::FrameEnd),
+					[Column](IQueryContext& Context, const RowHandle* Rows)
+					{
+						Context.RemoveColumns(
+							TConstArrayView<RowHandle>(Rows, Context.GetRowCount()),
+							{Column});
+					})
+				.Where()
+					.All(Column)
+				.Compile());
+		}
+		return Column;
+	};
+
+	const UScriptStruct* SubjectChanged = GenerateAndRegisterCleanup(
+		Params.bEnableSubjectChangedColumn,
+		FTedsRelationSubjectChanged_Template::StaticStruct(),
+		Params.Name);
+	const UScriptStruct* ObjectChanged = GenerateAndRegisterCleanup(
+		Params.bEnableObjectChangedColumn,
+		FTedsRelationObjectChanged_Template::StaticStruct(),
+		Params.Name);
+
+	if (SubjectChanged || ObjectChanged)
+	{
+		Environment->GetRelationAdapter().SetChangedColumns(Handle, SubjectChanged, ObjectChanged);
+	}
+
+	return Handle;
+}
+
+UE::Editor::DataStorage::RelationTypeHandle UEditorDataStorage::FindRelationType(const FName& InName) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!ActiveEditorEntityManager)
+	{
+		return InvalidRelationTypeHandle;
+	}
+
+	return Environment->GetRelationAdapter().FindRelationType(InName);
+}
+
+bool UEditorDataStorage::IsValidRelationType(UE::Editor::DataStorage::RelationTypeHandle Type) const
+{
+	if (!ActiveEditorEntityManager)
+	{
+		return false;
+	}
+
+	return Environment->GetRelationAdapter().IsValidRelationType(Type);
+}
+
+const UE::Editor::DataStorage::FTedsRelationTraits* UEditorDataStorage::GetRelationTypeTraits(
+	UE::Editor::DataStorage::RelationTypeHandle Type) const
+{
+	if (!ActiveEditorEntityManager)
+	{
+		return nullptr;
+	}
+
+	return Environment->GetRelationAdapter().GetTraits(Type);
+}
+
+void UEditorDataStorage::ListRelationTypes(
+	TFunctionRef<void(UE::Editor::DataStorage::RelationTypeHandle, const FName&)> Callback) const
+{
+	if (ActiveEditorEntityManager)
+	{
+		Environment->GetRelationAdapter().ListTypes(Callback);
+	}
+}
+
+const UScriptStruct* UEditorDataStorage::GetRelationSubjectChangedColumn(
+	UE::Editor::DataStorage::RelationTypeHandle Type) const
+{
+	return Environment ? Environment->GetRelationAdapter().GetSubjectChangedColumn(Type) : nullptr;
+}
+
+const UScriptStruct* UEditorDataStorage::GetRelationObjectChangedColumn(
+	UE::Editor::DataStorage::RelationTypeHandle Type) const
+{
+	return Environment ? Environment->GetRelationAdapter().GetObjectChangedColumn(Type) : nullptr;
+}
+
+UE::Editor::DataStorage::RowHandle UEditorDataStorage::CreateRelation(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Subject,
+	UE::Editor::DataStorage::RowHandle Object)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!ActiveEditorEntityManager
+		|| !Environment->GetRelationAdapter().IsValidRelationType(Type)
+		|| !IsRowAssigned(Subject)
+		|| !IsRowAssigned(Object))
+	{
+		return InvalidRowHandle;
+	}
+
+	if (Subject == Object)
+	{
+		ensureMsgf(false, TEXT("CreateRelation: self-relations (Subject == Object) are not supported."));
+		return InvalidRowHandle;
+	}
+
+	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
+
+	// Pre-check exclusivity (S3): reject if exclusive and relation already exists
+	const FTedsRelationTraits* Traits = Environment->GetRelationAdapter().GetTraits(Type);
+	if (Traits)
+	{
+		if (Traits->Subject.bExclusive)
+		{
+			// bExclusive on Subject means this Subject may have at most one Object across all relations
+			// of this type. Reject if the Subject already has ANY Object, not just the specific pair.
+			if (HasRelationObject(Type, Subject))
+			{
+				return InvalidRowHandle;
+			}
+		}
+	}
+
+	// Ensure Mass's RelationsDataMap is populated for this type before creating instances.
+	// FTypeManager::RegisterType only calls OnNewTypeRegistered (which populates RelationsDataMap)
+	// after bBuiltInTypesRegistered is set. If TEDS registered the type before Mass finished
+	// built-in processing, the data won't exist yet. We trigger it on first use.
+	if (!Environment->GetRelationAdapter().HasMassRelationData(Type))
+	{
+		ActiveEditorEntityManager->OnNewTypeRegistered(MassHandle);
+		Environment->GetRelationAdapter().SetHasMassRelationData(Type);
+	}
+
+	// Delegate to Mass
+	const FMassEntityHandle MassRelationEntity = ActiveEditorEntityManager->GetRelationManager()
+		.CreateRelationInstance(MassHandle, FMassEntityHandle::FromNumber(Subject), FMassEntityHandle::FromNumber(Object));
+
+	const RowHandle RelationRow = MassRelationEntity.AsNumber();
+
+	// If this is a hierarchical relation, add the appropriate metadata column and initialize it.
+	// Note: AddColumn causes a per-entity archetype migration. This is acceptable because:
+	// - Relation entities are internal (not user-visible participant rows)
+	// - Hierarchy changes are not a hot-path operation
+	// Future optimization (S2): Mass's FRelationManager::CreateRelationInstances has a hardcoded
+	// archetype (FMassRelationFragment + tag). To avoid per-creation migration, Mass would need
+	// an API extension to accept additional fragments at creation time. That change belongs in a
+	// separate CL to the MassEntity module.
+	if (RelationRow != InvalidRowHandle && Traits && Traits->HierarchyMode != EHierarchyMode::Disabled )
+	{
+		const UScriptStruct* MetadataStruct = (Traits->HierarchyMode == EHierarchyMode::IntervalEncoded)
+			? FIntervalEncodedHierarchyMetadata::StaticStruct()
+			: FWalkOnlyHierarchyMetadata::StaticStruct();
+		AddColumn(RelationRow, MetadataStruct);
+		Environment->GetHierarchicalRelationManager().InitializeHierarchyMetadata(*this, Type, RelationRow, Subject, Object);
+	}
+
+	// Stamp change-notification columns on participant rows if enabled.
+	if (RelationRow != InvalidRowHandle)
+	{
+		if (const UScriptStruct* SubjectChanged = Environment->GetRelationAdapter().GetSubjectChangedColumn(Type))
+		{
+			AddColumn(Subject, SubjectChanged);
+		}
+		if (const UScriptStruct* ObjectChanged = Environment->GetRelationAdapter().GetObjectChangedColumn(Type))
+		{
+			AddColumn(Object, ObjectChanged);
+		}
+	}
+
+	return RelationRow;
+}
+
+void UEditorDataStorage::BatchCreateRelations(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	TConstArrayView<UE::Editor::DataStorage::RowHandle> Subjects,
+	TConstArrayView<UE::Editor::DataStorage::RowHandle> Objects,
+	TArray<UE::Editor::DataStorage::RowHandle>* OutRelationRows)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!ActiveEditorEntityManager || Subjects.IsEmpty() || Objects.IsEmpty()
+		|| !Environment->GetRelationAdapter().IsValidRelationType(Type))
+	{
+		if (OutRelationRows)
+		{
+			OutRelationRows->Reset();
+		}
+		return;
+	}
+
+	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
+
+	// Convert RowHandle arrays to FMassEntityHandle arrays
+	TArray<FMassEntityHandle> MassSubjects;
+	TArray<FMassEntityHandle> MassObjects;
+	MassSubjects.Reserve(Subjects.Num());
+	MassObjects.Reserve(Objects.Num());
+
+	for (RowHandle Row : Subjects)
+	{
+		MassSubjects.Add(FMassEntityHandle::FromNumber(Row));
+	}
+	for (RowHandle Row : Objects)
+	{
+		MassObjects.Add(FMassEntityHandle::FromNumber(Row));
+	}
+
+	// Ensure Mass's RelationsDataMap is populated (see CreateRelation for explanation)
+	if (!Environment->GetRelationAdapter().HasMassRelationData(Type))
+	{
+		ActiveEditorEntityManager->OnNewTypeRegistered(MassHandle);
+		Environment->GetRelationAdapter().SetHasMassRelationData(Type);
+	}
+
+	// Call FRelationManager::CreateRelationInstances directly (C3) to get handles back
+	TArray<FMassEntityHandle> MassRelationEntities =
+		ActiveEditorEntityManager->GetRelationManager().CreateRelationInstances(
+			MassHandle, MassSubjects, MassObjects);
+
+	// Initialize hierarchy metadata if needed
+	const FTedsRelationTraits* Traits = Environment->GetRelationAdapter().GetTraits(Type);
+	const bool bIsHierarchical = Traits && Traits->HierarchyMode != EHierarchyMode::Disabled;
+	const UScriptStruct* MetadataStruct = nullptr;
+	if (bIsHierarchical)
+	{
+		MetadataStruct = (Traits->HierarchyMode == EHierarchyMode::IntervalEncoded)
+			? FIntervalEncodedHierarchyMetadata::StaticStruct()
+			: FWalkOnlyHierarchyMetadata::StaticStruct();
+	}
+
+	if (OutRelationRows)
+	{
+		OutRelationRows->Reset(MassRelationEntities.Num());
+	}
+
+	for (int32 Index = 0; Index < MassRelationEntities.Num(); ++Index)
+	{
+		const RowHandle RelationRow = MassRelationEntities[Index].AsNumber();
+		if (OutRelationRows)
+		{
+			OutRelationRows->Add(RelationRow);
+		}
+
+		if (bIsHierarchical && RelationRow != InvalidRowHandle)
+		{
+			AddColumn(RelationRow, MetadataStruct);
+			// Match Mass's clamping behavior: FMath::Min(Array.Num()-1, PairIndex)
+			const RowHandle SubjectRow = Subjects[FMath::Min(Subjects.Num() - 1, Index)];
+			const RowHandle ObjectRow = Objects[FMath::Min(Objects.Num() - 1, Index)];
+			Environment->GetHierarchicalRelationManager().InitializeHierarchyMetadata(*this, Type, RelationRow, SubjectRow, ObjectRow);
+		}
+	}
+}
+
+bool UEditorDataStorage::DestroyRelation(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Subject,
+	UE::Editor::DataStorage::RowHandle Object)
+{
+	if (!ActiveEditorEntityManager || !Environment->GetRelationAdapter().HasMassRelationData(Type))
+	{
+		return false;
+	}
+
+	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
+
+	// Clean up hierarchy metadata mapping before destroying the relation
+	if (Environment->GetRelationAdapter().IsHierarchical(Type))
+	{
+		Environment->GetHierarchicalRelationManager().RemoveHierarchyMetadata(Type, Subject);
+	}
+
+	const bool bDestroyed = ActiveEditorEntityManager->GetRelationManager().DestroyRelationInstance(
+		MassHandle, FMassEntityHandle::FromNumber(Subject), FMassEntityHandle::FromNumber(Object));
+
+	// Stamp change-notification columns on participant rows if the relation was actually destroyed.
+	if (bDestroyed)
+	{
+		if (const UScriptStruct* SubjectChanged = Environment->GetRelationAdapter().GetSubjectChangedColumn(Type))
+		{
+			if (IsRowAssigned(Subject))
+			{
+				AddColumn(Subject, SubjectChanged);
+			}
+		}
+		if (const UScriptStruct* ObjectChanged = Environment->GetRelationAdapter().GetObjectChangedColumn(Type))
+		{
+			if (IsRowAssigned(Object))
+			{
+				AddColumn(Object, ObjectChanged);
+			}
+		}
+	}
+
+	return bDestroyed;
+}
+
+bool UEditorDataStorage::HasRelation(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Subject,
+	UE::Editor::DataStorage::RowHandle Object) const
+{
+	if (!ActiveEditorEntityManager)
+	{
+		return false;
+	}
+
+	// Guard: Mass populates RelationData lazily on first CreateRelationInstance.
+	if (!Environment->GetRelationAdapter().HasMassRelationData(Type))
+	{
+		return false;
+	}
+	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
+	return ActiveEditorEntityManager->GetRelationManager().IsSubjectOfRelation(
+		MassHandle, FMassEntityHandle::FromNumber(Subject), FMassEntityHandle::FromNumber(Object));
+}
+
+bool UEditorDataStorage::HasRelationObject(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Subject) const
+{
+	using namespace UE::Editor::DataStorage;
+	if (!ActiveEditorEntityManager || !Environment->GetRelationAdapter().HasMassRelationData(Type))
+	{
+		return false;
+	}
+	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
+	return ActiveEditorEntityManager->GetRelationManager().HasRelationObjects(
+		MassHandle, FMassEntityHandle::FromNumber(Subject));
+}
+
+bool UEditorDataStorage::HasRelationSubject(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Object) const
+{
+	using namespace UE::Editor::DataStorage;
+	if (!ActiveEditorEntityManager || !Environment->GetRelationAdapter().HasMassRelationData(Type))
+	{
+		return false;
+	}
+	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
+	return ActiveEditorEntityManager->GetRelationManager().HasRelationSubjects(
+		MassHandle, FMassEntityHandle::FromNumber(Object));
+}
+
+void UEditorDataStorage::GetRelationObjects(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Subject,
+	TArray<UE::Editor::DataStorage::RowHandle>& OutObjects) const
+{
+	using namespace UE::Editor::DataStorage;
+	OutObjects.Reset();
+
+	if (!ActiveEditorEntityManager)
+	{
+		return;
+	}
+
+	if (!Environment->GetRelationAdapter().HasMassRelationData(Type))
+	{
+		return;
+	}
+	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
+	TArray<FMassEntityHandle> MassObjects = ActiveEditorEntityManager->GetRelationManager().GetRelationObjects(
+		MassHandle, FMassEntityHandle::FromNumber(Subject));
+
+	OutObjects.Reserve(MassObjects.Num());
+	for (const FMassEntityHandle& Handle : MassObjects)
+	{
+		OutObjects.Add(Handle.AsNumber());
+	}
+}
+
+void UEditorDataStorage::GetRelationSubjects(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Object,
+	TArray<UE::Editor::DataStorage::RowHandle>& OutSubjects) const
+{
+	using namespace UE::Editor::DataStorage;
+	OutSubjects.Reset();
+
+	if (!ActiveEditorEntityManager)
+	{
+		return;
+	}
+
+	if (!Environment->GetRelationAdapter().HasMassRelationData(Type))
+	{
+		return;
+	}
+	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
+	TArray<FMassEntityHandle> MassSubjects = ActiveEditorEntityManager->GetRelationManager().GetRelationSubjects(
+		MassHandle, FMassEntityHandle::FromNumber(Object));
+
+	OutSubjects.Reserve(MassSubjects.Num());
+	for (const FMassEntityHandle& Handle : MassSubjects)
+	{
+		OutSubjects.Add(Handle.AsNumber());
+	}
+}
+
+UE::Editor::DataStorage::RowHandle UEditorDataStorage::GetRelationObject(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Subject) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	TArray<RowHandle> Objects;
+	GetRelationObjects(Type, Subject, Objects);
+
+	// For relations with exclusive Object, there's at most one object
+	return Objects.Num() > 0 ? Objects[0] : InvalidRowHandle;
+}
+
+UE::Editor::DataStorage::RowHandle UEditorDataStorage::GetRelationSubject(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Object) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	TArray<RowHandle> Subjects;
+	GetRelationSubjects(Type, Object, Subjects);
+
+	// For relations with exclusive Subject, there's at most one subject
+	return Subjects.Num() > 0 ? Subjects[0] : InvalidRowHandle;
+}
+
+bool UEditorDataStorage::IsDescendantOf(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Descendant,
+	UE::Editor::DataStorage::RowHandle Ancestor,
+	bool bIncludeSelf) const
+{
+	if (!ActiveEditorEntityManager)
+	{
+		return false;
+	}
+
+	return Environment->GetHierarchicalRelationManager().IsDescendantOf(*this, Type, Descendant, Ancestor, bIncludeSelf);
+}
+
+UE::Editor::DataStorage::RowHandle UEditorDataStorage::GetHierarchyRoot(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Row) const
+{
+	if (!ActiveEditorEntityManager)
+	{
+		return UE::Editor::DataStorage::InvalidRowHandle;
+	}
+
+	return Environment->GetHierarchicalRelationManager().GetHierarchyRoot(*this, Type, Row);
+}
+
+int32 UEditorDataStorage::GetHierarchyDepth(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Row) const
+{
+	if (!ActiveEditorEntityManager)
+	{
+		return 0;
+	}
+
+	return Environment->GetHierarchicalRelationManager().GetHierarchyDepth(*this, Type, Row);
+}
+
+void UEditorDataStorage::GetDescendants(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Ancestor,
+	TArray<UE::Editor::DataStorage::RowHandle>& OutDescendants) const
+{
+	if (!ActiveEditorEntityManager)
+	{
+		OutDescendants.Reset();
+		return;
+	}
+
+	Environment->GetHierarchicalRelationManager().GetDescendants(*this, Type, Ancestor, OutDescendants);
+}
+
+void UEditorDataStorage::GetAncestors(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Descendant,
+	TArray<UE::Editor::DataStorage::RowHandle>& OutAncestors) const
+{
+	if (!ActiveEditorEntityManager)
+	{
+		OutAncestors.Reset();
+		return;
+	}
+
+	Environment->GetHierarchicalRelationManager().GetAncestors(*this, Type, Descendant, OutAncestors);
+}
+
+void UEditorDataStorage::TraverseDescendants(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle StartRow,
+	FRelationTraversalCallback Callback,
+	ETraversalOrder Order,
+	int32 MaxDepth) const
+{
+	if (!ActiveEditorEntityManager)
+	{
+		return;
+	}
+
+	Environment->GetHierarchicalRelationManager().TraverseDescendants(*this, Type, StartRow, Callback, Order, MaxDepth);
+}
+
+void UEditorDataStorage::ForEachRelationObject(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Subject,
+	TFunctionRef<void(UE::Editor::DataStorage::RowHandle)> Callback) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!ActiveEditorEntityManager)
+	{
+		return;
+	}
+
+	if (!Environment->GetRelationAdapter().HasMassRelationData(Type))
+	{
+		return;
+	}
+
+	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
+	ActiveEditorEntityManager->GetRelationManager().ForEachRelationObject(
+		MassHandle, FMassEntityHandle::FromNumber(Subject),
+		[&Callback](FMassEntityHandle MassHandle)
+		{
+			Callback(MassHandle.AsNumber());
+		});
+}
+
+void UEditorDataStorage::ForEachRelationSubject(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Object,
+	TFunctionRef<void(UE::Editor::DataStorage::RowHandle)> Callback) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!ActiveEditorEntityManager)
+	{
+		return;
+	}
+
+	if (!Environment->GetRelationAdapter().HasMassRelationData(Type))
+	{
+		return;
+	}
+
+	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
+	ActiveEditorEntityManager->GetRelationManager().ForEachRelationSubject(
+		MassHandle, FMassEntityHandle::FromNumber(Object),
+		[&Callback](FMassEntityHandle MassHandle)
+		{
+			Callback(MassHandle.AsNumber());
+		});
+}
+
+void UEditorDataStorage::TraverseAncestors(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Descendant,
+	TFunctionRef<bool(UE::Editor::DataStorage::RowHandle, int32)> Callback) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	constexpr int32 MaxAncestorWalkDepth = 65536;
+	RowHandle Current = GetRelationObject(Type, Descendant);
+	int32 Depth = 1;
+	while (Current != InvalidRowHandle && Depth < MaxAncestorWalkDepth)
+	{
+		if (!Callback(Current, Depth))
+		{
+			break;
+		}
+		Current = GetRelationObject(Type, Current);
+		++Depth;
+	}
+}
+
+int32 UEditorDataStorage::ComputeDescendantCount(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Ancestor) const
+{
+	int32 Count = 0;
+	TraverseDescendants(Type, Ancestor,
+		[&Count](UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle, int32)
+		{
+			++Count;
+		});
+	return Count;
+}
+
+bool UEditorDataStorage::HasRelationSubjects(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Object) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!ActiveEditorEntityManager || !Environment->GetRelationAdapter().HasMassRelationData(Type))
+	{
+		return false;
+	}
+
+	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
+	return ActiveEditorEntityManager->GetRelationManager().HasRelationSubjects(
+		MassHandle, FMassEntityHandle::FromNumber(Object));
 }
 
 void UEditorDataStorage::RegisterTickGroup(
@@ -1223,6 +1919,12 @@ const UE::Editor::DataStorage::FQueryDescription& UEditorDataStorage::GetQueryDe
 	return Environment->GetQueryStore().GetQueryDescription(StorageHandle);
 }
 
+uint64 UEditorDataStorage::CalculateQueryTablesTopologyHash(UE::Editor::DataStorage::QueryHandle Query) const
+{
+	const UE::Editor::DataStorage::FExtendedQueryStore::Handle StorageHandle(Query);
+	return Environment->GetQueryStore().CalculateQueryTablesTopologyHash(StorageHandle);
+}
+
 FName UEditorDataStorage::GetQueryTickGroupName(UE::Editor::DataStorage::EQueryTickGroups Group) const
 {
 	using namespace UE::Editor::DataStorage;
@@ -1256,6 +1958,7 @@ UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(UE::Editor::D
 
 	if (ActiveEditorEntityManager)
 	{
+		// There's no need to scope this because this version of the query isn't running anything that could change tables.
 		const FExtendedQueryStore::Handle StorageHandle(Query);
 		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, StorageHandle);
 	}
@@ -1274,6 +1977,7 @@ UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(
 
 	if (ActiveEditorEntityManager)
 	{
+		FActiveCallScope Scope(*this);
 		const FExtendedQueryStore::Handle StorageHandle(Query);
 		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, *Environment, StorageHandle, 
 			EDirectQueryExecutionFlags::Default, Callback);
@@ -1285,7 +1989,7 @@ UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(
 }
 
 UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(
-	UE::Editor::DataStorage::QueryHandle Query, UE::Editor::DataStorage::EDirectQueryExecutionFlags Flags,
+	UE::Editor::DataStorage::QueryHandle Query, UE::Editor::DataStorage::EDirectQueryExecutionFlags InFlags,
 	UE::Editor::DataStorage::DirectQueryCallbackRef Callback)
 {
 	using namespace UE::Editor::DataStorage;
@@ -1294,8 +1998,9 @@ UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(
 
 	if (ActiveEditorEntityManager)
 	{
+		FActiveCallScope Scope(*this);
 		const FExtendedQueryStore::Handle StorageHandle(Query);
-		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, *Environment, StorageHandle, Flags, Callback);
+		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, *Environment, StorageHandle, InFlags, Callback);
 	}
 	else
 	{
@@ -1305,7 +2010,7 @@ UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(
 
 UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(
 	UE::Editor::DataStorage::QueryHandle Query,
-	UE::Editor::DataStorage::ERunQueryFlags Flags,
+	UE::Editor::DataStorage::ERunQueryFlags InFlags,
 	const UE::Editor::DataStorage::Queries::TQueryFunction<void>& Callback)
 {
 	using namespace UE::Editor::DataStorage;
@@ -1314,8 +2019,30 @@ UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(
 
 	if (ActiveEditorEntityManager)
 	{
-		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, *Environment, 
-			FExtendedQueryStore::Handle(Query), Flags, Callback);
+		FActiveCallScope Scope(*this); 
+		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, *Environment,
+			FExtendedQueryStore::Handle(Query), InFlags, Callback);
+	}
+	else
+	{
+		return FQueryResult();
+	}
+}
+
+UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(
+	UE::Editor::DataStorage::QueryHandle Query,
+	UE::Editor::DataStorage::ERunQueryFlags InFlags,
+	const UE::Editor::DataStorage::Queries::TConstQueryFunction<void>& Callback) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(TEDS.RunQuery);
+
+	if (ActiveEditorEntityManager)
+	{
+		FActiveCallScope Scope(*this);
+		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, *Environment,
+			FExtendedQueryStore::Handle(Query), InFlags, Callback);
 	}
 	else
 	{
@@ -1439,7 +2166,7 @@ void UEditorDataStorage::TickCooperativeTasks()
 	// The expected duration per frame.
 	int64 TargetFrameRate = FMath::Clamp(CooperativeTasks_TargetFrameRate.GetValueOnGameThread(), 16, 120);
 	const FTimespan TargetFrameDuration = FTimespan::FromMilliseconds(1000.0 / static_cast<double>(TargetFrameRate));
-	// The amount of time a task has to go over the alloted time before it's reported.
+	// The amount of time a task has to go over the allotted time before it's reported.
 	const FTimespan OverBudgetReportThreshold = FTimespan::FromMilliseconds(CooperativeTasks_ReportThresholdMs.GetValueOnGameThread());
 
 	if (!CooperativeTasks.IsEmpty())
@@ -1448,6 +2175,46 @@ void UEditorDataStorage::TickCooperativeTasks()
 
 		bRunningCooperativeUpdate = true;
 
+		// Don't count the time from last frame spend in cooperative tasks because that's part of the time that needs
+		// to be distributed again.
+		FTimespan LastFrameDuration(
+			FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - CooperativeTickStartTime)) + 
+			LastFrameCooperativeTickDuration);
+
+		FTimespan RemainingTime;
+		if (LastFrameDuration < (TargetFrameDuration - MinTimePerTick))
+		{
+			// There's time left to do cooperative tasks
+			RemainingTime = TargetFrameDuration - LastFrameDuration;
+			CooperativeTaskIdleFrameCount = 0;
+		}
+		else
+		{
+			// There's no time left to do work;
+			if (CooperativeTaskIdleFrameCount < CooperativeTasks_MaxIdleFrames.GetValueOnGameThread())
+			{
+#if COUNTERSTRACE_ENABLED
+				SET_FLOAT_STAT(STAT_TedsCore_CoopTaskTimeMs, 0.0);
+				TRACE_COUNTER_SET(COUNTER_TedsCore_CoopTaskTimeMs, 0.0);
+#endif
+				LastFrameCooperativeTickDuration = 0;
+				bRunningCooperativeUpdate = false;
+				CooperativeTickStartTime = FPlatformTime::Cycles64();
+				CooperativeTaskIdleFrameCount++;
+				return;
+			}
+			else
+			{
+				RemainingTime = MinTimePerTick;
+			}
+		}
+
+#if COUNTERSTRACE_ENABLED
+		double RemainingTimeMs = RemainingTime.GetTotalMilliseconds();
+		SET_FLOAT_STAT(STAT_TedsCore_CoopTaskTimeMs, RemainingTimeMs);
+		TRACE_COUNTER_SET(COUNTER_TedsCore_CoopTaskTimeMs, RemainingTimeMs);
+#endif
+		
 		// Update the priorities. This causes all tasks to eventually float to the top so even low priority tasks
 		// get to run on occasion.
 		for (FCooperativeTask& Task : CooperativeTasks)
@@ -1456,27 +2223,38 @@ void UEditorDataStorage::TickCooperativeTasks()
 			Task.bHasRun = false;
 		}
 
-		FTimespan LastFrameDuration(FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - CooperativeTickStartTime)));
-		FTimespan RemainingTime = LastFrameDuration < (TargetFrameDuration - MinTimePerTick)
-			? TargetFrameDuration - LastFrameDuration
-			: MinTimePerTick;
-		
 		int32 CurrentTaskIndex = 0;
-		while (RemainingTime > MinTimePerTask && CurrentTaskIndex < CooperativeTasks.Num())
+		
+		uint64 ProcessingStartTime = FPlatformTime::Cycles64();
+		while (CurrentTaskIndex < CooperativeTasks.Num())
 		{
 			FCooperativeTask& CurrentTask = CooperativeTasks[CurrentTaskIndex];
 			// Make sure that tasks aren't run multiple times per frame and eat up cycles from lower priority tasks
 			if (!CurrentTask.bHasRun)
 			{
-				uint64 TaskStartTime = FPlatformTime::Cycles64();
-
 				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(
 					*FString::Printf(TEXT("[TEDS] Tick time sliced tasks: '%s'"), *CurrentTask.Name.ToString()));
 
 				// Run the task.
-				CurrentTask.Callback(RemainingTime);
-				CurrentTask.Order = CurrentTask.OrderResetValue;
-				CurrentTask.bHasRun = true;
+				{
+					// Measure only the task specifically going over time, not the cost of any bookkeeping.
+					uint64 TaskStartTime = FPlatformTime::Cycles64();
+
+					CurrentTask.Callback(RemainingTime);
+					CurrentTask.Order = CurrentTask.OrderResetValue;
+					CurrentTask.bHasRun = true;
+
+					FTimespan TaskDuration(FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - TaskStartTime)));
+					if (TaskDuration > RemainingTime + OverBudgetReportThreshold)
+					{
+						// Report this as verbose and not a warning because it's expected that when the frame behaves erratic during loading or
+						// under heavy load this can trigger for even well behaving tasks. It's also possible that the OS takes control away from
+						// the editor for a while to give other programs a chance to run which can also cause spikes. This becomes useful if there's
+						// a pattern of frequent runs going over budget.
+						UE_LOGF(LogEditorDataStorage, Verbose, "Time sliced task: '%ls' took %.2fms, but was allotted %.2fms",
+							*CurrentTask.Name.ToString(), TaskDuration.GetTotalMilliseconds(), RemainingTime.GetTotalMilliseconds());
+					}
+				}
 
 				// Find the new slot to put the processed task in by bubbling it up the queue.
 				for (int32 Index = CurrentTaskIndex + 1; Index < CooperativeTasks.Num(); Index++)
@@ -1490,22 +2268,16 @@ void UEditorDataStorage::TickCooperativeTasks()
 						break;
 					}
 				}
-				
-				FTimespan TaskDuration(FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - TaskStartTime)));
-				if (TaskDuration > RemainingTime + OverBudgetReportThreshold)
-				{
-					// Report this as verbose and not a warning because it's expected that when the frame behaves erratic during loading or
-					// under heavy load this can trigger for even well behaving tasks. It's also possible that the OS takes control away from
-					// the editor for a while to give other programs a chance to run which can also cause spikes. This becomes useful if there's
-					// a pattern of frequent runs going over budget.
-					UE_LOG(LogEditorDataStorage, Verbose, TEXT("Time sliced task: '%s' took %.2fms, but was alloted %.2fms"),
-						*CurrentTask.Name.ToString(), TaskDuration.GetTotalMilliseconds(), RemainingTime.GetTotalMilliseconds());
-				}
-				RemainingTime -= TaskDuration;
 			}
 			else
 			{
 				CurrentTaskIndex++;
+			}
+
+			LastFrameCooperativeTickDuration = FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - ProcessingStartTime));
+			if (LastFrameCooperativeTickDuration >= RemainingTime)
+			{
+				break;
 			}
 		}
 
@@ -1569,18 +2341,33 @@ void UEditorDataStorage::FinalizePhase(UE::Editor::DataStorage::EQueryTickPhase 
 		// TODO: This requires Mass to tell TEDS it's about to flush its deferred commands. Right now this gets called after the
 		// deferred commands are run, which require exclusive access.
 		//FGlobalLock::InternalSharedUnlock();
-		
+
 		// The preamble queries are all run on the game thread. While this is true it's safe to take a global write lock.
 		// If there's a performance loss because this lock is held too long, the work in RunPhasePostambleQueries can be split
 		// into a step that runs the queries and uses a shared lock and one that executes the command buffer with an exclusive lock.
 		FScopedExclusiveLock Lock(EGlobalLockScope::Public);
 		Environment->GetQueryStore().RunPhasePostambleQueries(*ActiveEditorEntityManager, *Environment, Phase, DeltaTime);
+
+		// Process interval rebalancing for hierarchical relations at the end of each frame.
+		// This is lightweight when there are no tagged rows (just a query that returns empty).
+		if (Phase == EQueryTickPhase::FrameEnd )
+		{
+			Environment->GetHierarchicalRelationManager().ProcessRebalancing(*this);
+		}
+
+		// Flush any custom commands that have queued up in between phases.
+		ActiveCallsCount--;
+		checkf(ActiveCallsCount == 0, TEXT("During phase finalization there should be no TEDS running."));
+		Environment->FlushCommands();
+		ActiveCallsCount++;
 	}
 }
 
 void UEditorDataStorage::Reset()
 {
-	if (UMassEntityEditorSubsystem* Mass = GEditor->GetEditorSubsystem<UMassEntityEditorSubsystem>())
+	UE_LOGF(LogEditorDataStorage, Log, "Resetting TEDS Core.");
+
+	if (UMassEntityEditorSubsystem* Mass = UMassEntityEditorSubsystem::Get())
 	{
 		Mass->GetOnPostTickDelegate().Remove(OnPostMassTickHandle);
 		Mass->GetOnPreTickDelegate().Remove(OnPreMassTickHandle);
@@ -1591,50 +2378,38 @@ void UEditorDataStorage::Reset()
 	if (ActiveEditorEntityManager && ActiveEditorPhaseManager)
 	{
 		Environment->GetQueryStore().Clear(*ActiveEditorEntityManager.Get(), *ActiveEditorPhaseManager.Get());
+		Environment->GetTableManager().Clear();
 	}
-	Tables.Reset();
-	TableNameLookup.Reset();
-
+	
 	checkf(Environment.IsUnique(), TEXT("UEditorDataStorage should hold the last reference to the Environment and be the one to delete it."));
 	Environment.Reset();
 
 	ActiveEditorPhaseManager.Reset();
 	ActiveEditorEntityManager.Reset();
+
+	UE_LOGF(LogEditorDataStorage, Log, "Reset TEDS Core.");
 }
 
-int32 UEditorDataStorage::GetTableChunkSize(FName TableName) const
-{
-	const UEditorDataStorageSettings* Settings = GetDefault<UEditorDataStorageSettings>();
-	if (const EChunkMemorySize* TableSpecificSize = Settings->TableSpecificChunkMemorySize.Find(TableName))
-	{
-		return static_cast<int32>(*TableSpecificSize);
-	}
-	else
-	{
-		return static_cast<int32>(Settings->ChunkMemorySize);
-	}
-}
-
-TSharedPtr<UE::Editor::DataStorage::FEnvironment> UEditorDataStorage::GetEnvironment()
+TSharedPtr<UE::Editor::DataStorage::FEnvironment> UEditorDataStorage::GetEnvironmentPtr()
 {
 	return Environment;
 }
 
-TSharedPtr<const UE::Editor::DataStorage::FEnvironment> UEditorDataStorage::GetEnvironment() const
+TSharedPtr<const UE::Editor::DataStorage::FEnvironment> UEditorDataStorage::GetEnvironmentPtr() const
 {
 	return Environment;
 }
 
-FMassArchetypeHandle UEditorDataStorage::LookupArchetype(UE::Editor::DataStorage::TableHandle InTableHandle) const
+UE::Editor::DataStorage::FEnvironment& UEditorDataStorage::GetEnvironment()
 {
-	using namespace UE::Editor::DataStorage;
+	checkf(Environment, TEXT("Unable to retrieve the environment before TEDS Core has been initialized."));
+	return *Environment;
+}
 
-	const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(InTableHandle);
-	if (Tables.IsValidIndex(TableHandleAsIndex))
-	{
-		return Tables[TableHandleAsIndex];
-	}
-	return FMassArchetypeHandle();
+const UE::Editor::DataStorage::FEnvironment& UEditorDataStorage::GetEnvironment() const
+{
+	checkf(Environment, TEXT("Unable to retrieve the environment before TEDS Core has been initialized."));
+	return *Environment;
 }
 
 void UEditorDataStorage::DebugPrintQueryCallbacks(FOutputDevice& Output)

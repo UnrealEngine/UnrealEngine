@@ -13,7 +13,6 @@
 namespace UE::Mutable::Private
 {
 	struct FProgram;
-	struct FProxyFileContext;
 
 	/** A constant mesh, image, volume or layout. */
 	class ASTOpConstantResource final : public ASTOp
@@ -21,11 +20,10 @@ namespace UE::Mutable::Private
 	private:
 
 		//!
-		TSharedPtr<const FResource> LoadedValue;
-		Ptr<RefCounted> Proxy;
+		TManagedPtr<const FResource> Value;
 
 		//! Value hash
-		uint64 ValueHash;
+		uint64 ValueHash = 0;
 
 		//! We tried to link already but the result is a null op.
 		bool bLinkedAndNull = false;
@@ -37,9 +35,9 @@ namespace UE::Mutable::Private
 
 		/** Source data descriptor. */
 		FSourceDataDescriptor SourceDataDescriptor;
-
+		
 		/** Image Parameters are evaluated at runtime. */
-		TMap<FName, ASTChild> ImageOperations;
+		TMap<FParameterKey, ASTChild> ImageOperations;
 
 	public:
 
@@ -48,15 +46,13 @@ namespace UE::Mutable::Private
 		// Own interface
 
 		//! Get a hash of the stored value.
-		uint64 GetValueHash() const;
+		uint32 GetValueHash() const;
 
 		//! Get a pointer to the stored value.
-		TSharedPtr<const FResource> GetValue() const;
+		TManagedPtr<const FResource> GetValue() const;
 
-		/** Set the value to store in this op.
-		* If the DiskCacheContext is not null, the disk cache will be used.
-		*/
-		void SetValue(const TSharedPtr<const FResource>& Value, FProxyFileContext* DiskCacheContext);
+		/** Set the value to store in this op.	*/
+		void SetValue(const TManagedPtr<const FResource>& Value);
 
 
 		// ASTOp interface
@@ -64,13 +60,13 @@ namespace UE::Mutable::Private
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
-		virtual uint64 Hash() const override;
+		virtual uint32 Hash() const override;
 		virtual void Link(FProgram& program, FLinkerOptions*) override;
 		virtual FImageDesc GetImageDesc(bool, class FGetImageDescContext*) const override;
 		virtual void GetBlockLayoutSize(uint64 BlockId, int32* pBlockX, int32* pBlockY, FBlockLayoutSizeCache* cache) override;
 		virtual void GetLayoutBlockSize(int32* pBlockX, int32* pBlockY) override;
 		virtual bool GetNonBlackRect(FImageRect& maskUsage) const override;
-		virtual bool IsImagePlainConstant(FVector4f& colour) const override;
+		virtual bool IsImagePlainConstant(FVector4f& color) const override;
 		virtual Ptr<ImageSizeExpression> GetImageSizeExpression() const override;
 		virtual FSourceDataDescriptor GetSourceDataDescriptor(FGetSourceDataDescriptorContext*) const override;
 		virtual EClosedMeshTest IsClosedMesh(TMap<const ASTOp*, EClosedMeshTest>* Cache) const override;

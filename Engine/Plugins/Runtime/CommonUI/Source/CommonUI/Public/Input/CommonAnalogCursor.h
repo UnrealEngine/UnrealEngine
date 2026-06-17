@@ -4,9 +4,11 @@
 
 #include "Engine/EngineBaseTypes.h"
 #include "Framework/Application/AnalogCursor.h"
+#include "Input/CommonAnalogCursorTypes.h"
 #include "InputCoreTypes.h"
 #include "Input/Events.h"
 #include "Rendering/SlateRenderTransform.h"
+#include "UObject/GCObject.h"
 
 #define UE_API COMMONUI_API
 
@@ -14,11 +16,15 @@ class UCommonUIActionRouterBase;
 class UCommonInputSubsystem;
 class SWidget;
 class UWidget;
+class UUserWidget;
 class UGameViewportClient;
 
 struct FInputEvent;
+struct FStreamableHandle;
 enum class ECommonInputType : uint8;
 enum EOrientation : int;
+
+DECLARE_EVENT_OneParam(FCommonAnalogCursor, FVirtualPointerEnabledChanged, bool);
 
 /**
  * Analog cursor preprocessor that tastefully hijacks things a bit to support controller navigation by moving a hidden cursor around based on focus.
@@ -26,7 +32,7 @@ enum EOrientation : int;
  * Introduces a separate focus-driven mode of operation, wherein the cursor is made invisible and automatically updated
  * to be centered over whatever widget is currently focused (except the game viewport - we completely hide it then)
  */
-class FCommonAnalogCursor : public FAnalogCursor
+class FCommonAnalogCursor : public FAnalogCursor, public FGCObject
 {
 public:
 	template <typename AnalogCursorT = FCommonAnalogCursor>
@@ -36,6 +42,8 @@ public:
 		NewCursor->Initialize();
 		return NewCursor;
 	}
+
+	UE_API virtual void Deinitialize();
 
 	UE_API virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override;
 	UE_API virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override;
@@ -58,12 +66,28 @@ public:
 
 	UE_API virtual bool ShouldVirtualAcceptSimulateMouseButton(const FKeyEvent& InKeyEvent, EInputEvent InputEvent) const;
 
-	UE_API void OnVirtualAcceptHoldCanceled();
+	UE_API void OnVirtualAcceptHoldCanceled();	
+	
+	UE_API TWeakPtr<SWidget> GetLastCursorTarget() const;
+
+	UE_API bool IsUsingFakeTouch() const;
+	UE_API bool IsVirtualPointerEnabled() const;
+	UE_API bool IsUsingVirtualPointer() const;
+	UE_API void SetVirtualPointerVisibility(bool bVisible);
+
+	UE_API FVirtualPointerEnabledChanged& GetOnVirtualPointerEnabledChanged();
+
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+	{
+		Collector.AddReferencedObject(DefaultVirtualPointerWidget);
+		Collector.AddReferencedObject(VirtualPointerWidget);
+	}
+	virtual FString GetReferencerName() const override { return TEXT("FCommonAnalogCursor"); }
 
 protected:
 	UE_API FCommonAnalogCursor(const UCommonUIActionRouterBase& InActionRouter);
 	UE_API virtual void Initialize();
-	
+
 	UE_API virtual EOrientation DetermineScrollOrientation(const UWidget& Widget) const;
 
 	UE_API virtual bool IsRelevantInput(const FKeyEvent& KeyEvent) const override;
@@ -97,11 +121,20 @@ protected:
 	const UCommonUIActionRouterBase& ActionRouter;
 	ECommonInputType ActiveInputMethod;
 
+	bool bEnableCommonUIVirtualPointer = false;
 	bool bIsAnalogMovementEnabled = false;
 	
 	bool bShouldHandleRightAnalog = true;
-	
+
+	FVirtualPointerEnabledChanged OnVirtualPointerEnabledChanged;
+
 private:
+
+	UE_API void HandleOnEnableVirtualPointerChanged(IConsoleVariable* ConsoleVariable);
+	UE_API void UpdateInputPreProcessor();
+	UE_API TObjectPtr<UUserWidget> GetOrLoadDefaultVirtualPointer();
+	UE_API void OnDefaultVirtualPointerClassLoaded();
+	UE_API void UpdateVirtualPointerVisualState();
 
 	/** The current set of pointer buttons being used as keys. */
 	TSet<FKey> PointerButtonDownKeys;
@@ -111,7 +144,29 @@ private:
 
 	TOptional<FKeyEvent> ActiveKeyUpEvent;
 
+	TObjectPtr<UUserWidget> DefaultVirtualPointerWidget = nullptr;
+	TObjectPtr<UUserWidget> VirtualPointerWidget = nullptr;
+
+	/** In-flight async load handle for the default virtual pointer class. Reset once load completes or is cancelled. */
+	TSharedPtr<FStreamableHandle> DefaultVirtualPointerLoadHandle;
+	/** Set when the configured class fails to resolve so we don't keep firing async loads every frame. */
+	bool bDefaultVirtualPointerLoadFailed = false;
+
 	float TimeUntilScrollUpdate = 0.f;
+
+	/** UE-380247: was the last cursor input a gamepad stick? */
+	bool bLastCursorInputWasGamepad = false;
+	/** Swallow the synthetic mouse-move that follows our SetCursorPosition. */
+	bool bIgnoreNextMouseMove = false;
+
+	bool bShowVirtualPointer = false;
+	bool bLastBroadcastVirtualPointerEnabled = false;
+
+	/** Skips per-tick UUserWidget::TakeWidget() rebuilds in RefreshCursorVisibility when unchanged. */
+	TWeakObjectPtr<UUserWidget> LastAppliedSoftwareCursorWidget;
+	ECursorVisualState CurrentVirtualPointerVisualState = ECursorVisualState::Default;
+	bool bVirtualAcceptDown = false;
+	float HoldElapsedTime = 0.f;
 	
 #if !UE_BUILD_SHIPPING
 	enum EShoulderButtonFlags

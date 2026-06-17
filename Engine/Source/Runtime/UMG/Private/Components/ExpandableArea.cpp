@@ -15,8 +15,8 @@
 /////////////////////////////////////////////////////
 // UExpandableArea
 
-static const FName HeaderName(TEXT("Header"));
-static const FName BodyName(TEXT("Body"));
+static const FName HeaderName("Header");
+static const FName BodyName("Body");
 
 UExpandableArea::UExpandableArea(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -136,7 +136,7 @@ void UExpandableArea::SetStyle(const FExpandableAreaStyle& InStyle)
 	Style = InStyle;
 	if (MyExpandableArea.IsValid())
 	{
-		MyExpandableArea->InvalidateStyle();
+		MyExpandableArea->SetStyle(&Style);
 	}
 }
 
@@ -249,12 +249,10 @@ void UExpandableArea::SynchronizeProperties()
 	}
 	
 	MyExpandableArea->SetStyle(&Style);
-	MyExpandableArea->InvalidateStyle();
 	MyExpandableArea->SetExpanded(bIsExpanded);
 	MyExpandableArea->SetAreaPadding(AreaPadding);
 	MyExpandableArea->SetHeaderPadding(HeaderPadding);
 	MyExpandableArea->SetBorderBrush(&BorderBrush);
-	MyExpandableArea->InvalidateBorderBrush();
 	MyExpandableArea->SetBorderBackgroundColor(BorderColor);
 	MyExpandableArea->SetMaxHeight(MaxHeight);
 

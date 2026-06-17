@@ -65,6 +65,8 @@ FStateTreeCustomVersion
 		AddedBindingToEvents,
 		// Added checking parent states' prerequisites when activating child state directly.
 		AddedCheckingParentsPrerequisites,
+		// Added Tick Parameter Binding.
+		TickParameterBindings,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
@@ -80,6 +82,18 @@ private:
 
 
 #if WITH_EDITOR
+
+namespace UE::StateTree::Compiler
+{
+	/** 
+	 * Helper method to correctly rename a no longer needed object. 
+	 * 
+	 * @param ObjectToRename - Object to be renamed, will have flags updated & export invalidated
+	 * @param Name - New name of the object. Null by default which means it will only get moved to transient outer.
+	 */
+	extern UE_API void RenameObjectToTransientPackage(TNotNull<UObject*> ObjectToRename, FStringView Name = nullptr);
+}
+
 namespace UE::StateTree::Compiler::Private
 {
 	class FCompilerManagerImpl;
@@ -107,6 +121,10 @@ struct FStateTreeMemoryUsage
 };
 #endif
 
+namespace UE::StateTree
+{
+	
+}
 
 /**
  * StateTree asset. Contains the StateTree definition in both editor and runtime (baked) formats.
@@ -168,8 +186,11 @@ public:
 		return Parameters;
 	}
 
-	/** @return true if the tree asset can be used at runtime. */
-	UE_API bool IsReadyToRun() const;
+	/**
+	 * @return true if the tree asset can be used at runtime.
+	 * @note the asset can be in the compilation queue. This will make sure it is up to date.
+	 */
+	[[nodiscard]] UE_API bool IsReadyToRun() const;
 
 	/** @return schema that was used to compile the StateTree. */
 	const UStateTreeSchema* GetSchema() const
@@ -185,6 +206,26 @@ public:
 
 	/** @return State handle matching a given Id; invalid handle if state not found. */
 	UE_API FStateTreeStateHandle GetStateHandleFromId(const FGuid Id) const;
+
+	/*
+	 * Determines how we match a state gameplay tag
+	 */
+	enum class EStateGameplayTagQueryMethod
+	{
+		// Foo matches both Foo and Foo.Bar. Foo.Bar does not match Foo.
+		Includes,
+
+		// Foo only matches Foo. Foo does not match Foo.Bar. Foo.Bar does not match Foo
+		MatchesExact
+	};
+
+	/**
+	 * Get state handle by gameplay tag. States with same tag are searched in breadth first order.
+	 * @param Tag Gameplay tags to query
+	 * @param QueryMethod how to query tags
+	 * @return State handle matching a given gameplay tag
+	 */
+	UE_API FStateTreeStateHandle GetStateHandleFromGameplayTag(const FGameplayTag Tag, EStateGameplayTagQueryMethod QueryMethod) const;
 
 	/** @return ID of the state matching a given state handle; invalid Id if state not found. */
 	UE_API FGuid GetStateIdFromHandle(const FStateTreeStateHandle Handle) const;
@@ -255,6 +296,12 @@ public:
 		return Extensions;
 	}
 
+	/** @return View of all task completion dispatchers. */
+	TConstArrayView<UE::StateTree::FTaskCompletionDispatcher> GetTaskCompletionDispatchers() const
+	{
+		return TaskCompletionDispatchers;
+	}
+
 	/** Find the first extension of the requested type. */
 	template<typename ExtensionType>
 	const ExtensionType* GetExtension() const
@@ -294,6 +341,19 @@ public:
 	/** Resets the compiled data to empty. */
 	UE_API void ResetCompiled();
 
+	/**
+	 * Mark the state tree dirty.
+	 * It will require the StateTree to be compiled before it can be used.
+	 * @param bPubliclyModified Whether to also mark the public dependency dirty. It will affect the other asset that references the StateTree asset.
+	 */
+	UE_API void MarkAsModified(bool bPubliclyModified);
+
+	/** @return whether the state tree asset is dirty and needs to be compiled. */
+	[[nodiscard]] UE_API bool IsEditorDataDirty() const;
+
+	/** Compile the state tree if the editor data as changed since the last compilation. */
+	UE_API void CompileIfChanged();
+
 	/** Calculates runtime memory usage for different sections of the tree. */
 	UE_API TArray<FStateTreeMemoryUsage> CalculateEstimatedMemoryUsage() const;
 
@@ -303,9 +363,14 @@ public:
 	{
 	}
 
-	/** Compile the state trees if the editor hash data as changed since the last compilation. */
-	UE_API void CompileIfChanged();
+	/** The expected result of GetAssetSavedVersion. If the values do not match, the UI will suggest saving the asset. */
+	UE_API static const int32 LatestCustomAssetSavedVersion;
 
+	/** Custom asset version to notify the user when the package needs to be resaved. */
+	int32 GetAssetSavedVersion() const
+	{
+		return CustomAssetSavedVersion;
+	}
 #endif
 
 #if WITH_EDITOR || WITH_STATETREE_DEBUG
@@ -339,8 +404,10 @@ protected:
 	[[nodiscard]] UE_API bool Link();
 
 	UE_API virtual void PostLoad() override;
+
 #if WITH_EDITORONLY_DATA
 	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	static UE_API void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 #endif
 	UE_API virtual void Serialize(FStructuredArchiveRecord Record) override;
 
@@ -350,8 +417,10 @@ protected:
 #endif
 
 #if WITH_EDITOR
+	UE_API virtual void PreSave(FObjectPreSaveContext Context) override;
 	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 protected:
 	UE_API virtual void ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const override;
 public:
@@ -361,9 +430,6 @@ public:
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	
 private:
-	/** Compile the state trees. */
-	UE_API void Compile();
-
 	/**
 	 * Reset the data generated by Link(), this in turn will cause IsReadyToRun() to return false.
 	 * Used during linking, or to invalidate the linked data when data version is old (requires recompile). 
@@ -429,6 +495,10 @@ private:
 	using FMemoryRequirement = UE::StateTree::InstanceData::FEvaluationScopeInstanceContainer::FMemoryRequirement;
 	/** The amount of memory used by property binding copy info batch for property function. */
 	TArray<FMemoryRequirement> PropertyFunctionEvaluationScopeMemoryRequirements;
+
+	/** Task completion dispatchers. */
+	UPROPERTY()
+	TArray<UE::StateTree::FTaskCompletionDispatcher> TaskCompletionDispatchers;
 
 	/** The asset extensions. A place to add extra information for plugins. */
 	UPROPERTY()
@@ -498,6 +568,43 @@ private:
 	UPROPERTY()
 	EStateTreeParameterDataType ParameterDataType = EStateTreeParameterDataType::GlobalParameterData;
 
+	enum class ECompileStatus : uint8
+	{
+		Public,			// The exported dependencies need to be compiled. 
+		Internal,		// The public compiled and the internal dependencies need to be compiled.
+		Link,			// Compiled and not yet link.
+		Executable,		// Compiled and ready to use.
+	};
+	/**
+	 * The current state of the asset.
+	 * The compilation could have failed or is pending (in the compiler queue).
+	 * This is different from EditorDataDirtyStatus.
+	 * The compilation/link could have failed but the data didn't change since the last compilation/link.
+	 */
+	ECompileStatus CompileStatus = ECompileStatus::Link;
+
+#if WITH_EDITORONLY_DATA
+	enum class EDirtyStatus : uint8
+	{
+		Public,			// Publicly produced dependencies changed since the last compilation.
+		Internal,		// Internal/Private nodes/properties changed since the last compilation.
+						//A new task is considered a modification.
+						//A property value changed on a task is considered a modification.
+						//A BP task that added a property is not considered a modification. It wouldn't affect the compilation result.
+		Link,			// Internal/Private dependencies that have a binding changed since the last compilation.
+						//A BP task that removed a property and that property had a binding is not considered a modification.
+		None			// Nothing changed since the last compilation.
+	};
+	/**
+	 * Whether the editor data dirtied since the last compilation.
+	 * After a compilation (success or failure), the dirty status returns to none.
+	 */
+	EDirtyStatus EditorDataDirtyStatus = EDirtyStatus::None;
+
+	/** The asset compilation was requested. The asset is in the pending queue. */
+	bool bCompilationPending = false;
+#endif
+
 	/** True if any global task is a transition task. */
 	UPROPERTY()
 	uint8 bHasGlobalTransitionTasks : 1 = false;
@@ -527,12 +634,13 @@ private:
 	/** True when the scheduled tick is allowed by the schema. */
 	uint8 bScheduledTickAllowed : 1 = false;
 
-	/** True if the StateTree was linked successfully. */
-	uint8 bIsLinked : 1 = false;
-
 #if WITH_EDITORONLY_DATA
 	/** List of Struct that are out of date and waiting to be replaced with the new instance. */
 	TSet<FObjectKey> OutOfDateStructs;
+
+	/** The custom version number the package was last saved with. */
+	UPROPERTY()
+	int32 CustomAssetSavedVersion = 0;
 #endif
 
 private:

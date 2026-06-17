@@ -5,6 +5,7 @@
 #include <atomic>
 #include <type_traits>
 
+#include "AutoRTFM.h"
 #include "HAL/Memory.h"
 #include "HAL/UnrealMemory.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -57,9 +58,6 @@ struct FAlignedAllocator
 	}
 };
 
-UE_DEPRECATED(5.6, "FOsAllocator is deprecated, use FAlignedAllocator instead")
-typedef FAlignedAllocator FOsAllocator;
-
 template<uint32 BlockSize, typename Allocator = FAlignedAllocator>
 class TBlockAllocationCache
 {
@@ -78,7 +76,7 @@ class TBlockAllocationCache
 
 	inline static void* SwapBlock(void* NewBlock)
 	{
-		static thread_local FTLSCleanup Tls;
+		UE_MODULE_SAFE_THREAD_LOCAL(FTLSCleanup, Tls);
 		void* Ret = Tls.Block;
 		Tls.Block = NewBlock;
 		return Ret;
@@ -326,7 +324,7 @@ class TLinearAllocatorBase
 				ASAN_POISON_MEMORY_REGION( Header + 1, BlockAllocationTag::BlockSize - sizeof(FBlockHeader) );
 			}
 
-			static thread_local FTLSCleanup Cleanup;
+			UE_MODULE_SAFE_THREAD_LOCAL(FTLSCleanup, Cleanup);
 			new (&Cleanup) FTLSCleanup{ Header };
 		}
 	}
@@ -347,6 +345,22 @@ public:
 	static inline void* Malloc(SIZE_T Size, uint32 Alignment)
 	{
 		checkSlow(Alignment >= 1 && FMath::IsPowerOfTwo(Alignment));
+
+		if (AutoRTFM::IsClosed())
+		{
+			void* const Pointer = AutoRTFM::Open([Size, Alignment]
+			{
+				return Malloc(Size, Alignment);
+			});
+
+			AutoRTFM::OnAbort([Pointer]
+			{
+				Free(Pointer);
+			});
+
+			return Pointer;
+		}
+
 		if constexpr (!SupportsFastPath)
 		{
 			Alignment = (Alignment < alignof(FAllocationHeader)) ? alignof(FAllocationHeader) : Alignment; 
@@ -356,7 +370,7 @@ public:
 #endif
 		}
 
-		static thread_local FBlockHeader* Header;
+		UE_MODULE_SAFE_THREAD_LOCAL(FBlockHeader*, Header);
 		if (Header == nullptr)
 		{
 		AllocateNewBlock:
@@ -372,7 +386,7 @@ public:
 					ASAN_POISON_MEMORY_REGION( Header + 1, BlockAllocationTag::BlockSize - sizeof(FBlockHeader) );
 				}
 
-				static thread_local FTLSCleanup Cleanup;
+				UE_MODULE_SAFE_THREAD_LOCAL(FTLSCleanup, Cleanup);
 				new (&Cleanup) FTLSCleanup{ Header };
 			}
 			else
@@ -486,6 +500,16 @@ public:
 	{
 		if(Pointer != nullptr)
 		{
+			if (AutoRTFM::IsClosed())
+			{
+				AutoRTFM::OnCommit([Pointer]
+				{
+					Free(Pointer);
+				});
+
+				return;
+			}
+
 			if constexpr (SupportsFastPath)
 			{
 				MemoryTrace_Free(uint64(Pointer));
@@ -523,7 +547,7 @@ public:
 		}
 	}
 
-	static inline SIZE_T GetAllocationSize(void* Pointer)
+	AUTORTFM_OPEN static inline SIZE_T GetAllocationSize(void* Pointer)
 	{
 		if (Pointer)
 		{
@@ -810,7 +834,9 @@ public:
 		}
 	}
 
-	inline void* Malloc(SIZE_T Size, uint32 Alignment)
+	// In a transaction because the bulk allocator only has bulk delete, on abort we're just wasting the memory.
+	// So we run this code in the open (non-transactionally) always.
+	AUTORTFM_OPEN inline void* Malloc(SIZE_T Size, uint32 Alignment)
 	{
 		SIZE_T TotalSize = Align(sizeof(FAllocation), Alignment) + Size;
 		FAllocation* Allocation = new (TConcurrentLinearAllocator<BlockAllocationTag>::Malloc(TotalSize, FMath::Max(static_cast<uint32>(alignof(FAllocation)), Alignment))) FAllocation();

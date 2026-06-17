@@ -27,7 +27,7 @@ const FName FPackageTableColumns::LoadTimeInclColumnId(TEXT("LoadTimeIncl"));
 const FName FPackageTableColumns::LoadTimeExclColumnId(TEXT("LoadTimeExcl"));
 
 const FName FPackageTableColumns::SaveTimeInclColumnId(TEXT("SaveTimeIncl"));
-const FName FPackageTableColumns::SaveTimeExclColumnId(TEXT("SaveTimeExcl")); 
+const FName FPackageTableColumns::SaveTimeExclColumnId(TEXT("SaveTimeExcl"));
 
 const FName FPackageTableColumns::BeginCacheForCookedPlatformDataTimeInclColumnId(TEXT("BeginCacheForCookedPlatformDataTimeIncl"));
 const FName FPackageTableColumns::BeginCacheForCookedPlatformDataTimeExclColumnId(TEXT("BeginCacheForCookedPlatformDataTimeExcl"));
@@ -92,7 +92,7 @@ struct DefaultPackageFieldGetterFuncts
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// FTaskTable
+// FPackageTable
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FPackageTable::FPackageTable()

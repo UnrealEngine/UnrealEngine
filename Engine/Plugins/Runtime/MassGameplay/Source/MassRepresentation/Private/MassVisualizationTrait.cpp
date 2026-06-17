@@ -73,7 +73,7 @@ void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bui
 	UMassRepresentationSubsystem* RepresentationSubsystem = Cast<UMassRepresentationSubsystem>(World.GetSubsystemBase(RepresentationSubsystemClass));
 	if (RepresentationSubsystem == nullptr && !BuildContext.IsInspectingData())
 	{
-		UE_LOG(LogMassRepresentation, Error, TEXT("Expecting a valid class for the representation subsystem"));
+		UE_LOGF(LogMassRepresentation, Error, "Expecting a valid class for the representation subsystem");
 		RepresentationSubsystem = UWorld::GetSubsystem<UMassRepresentationSubsystem>(&World);
 		check(RepresentationSubsystem);
 	}
@@ -85,7 +85,7 @@ void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bui
 
 	if (!Params.RepresentationActorManagementClass)
 	{
-		UE_LOG(LogMassRepresentation, Error, TEXT("Expecting a valid class for the representation actor management"));
+		UE_LOGF(LogMassRepresentation, Error, "Expecting a valid class for the representation actor management");
 	}
 
 	FMassRepresentationFragment& RepresentationFragment = BuildContext.AddFragment_GetRef<FMassRepresentationFragment>();
@@ -109,15 +109,31 @@ void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bui
 		}
 	}
 
+	bool bSkinnedMeshDescriptionValid = SkinnedMeshInstanceDesc.IsValid();
+	if (bSkinnedMeshDescriptionValid)
+	{
+		if (!BuildContext.IsInspectingData())
+		{
+			RepresentationFragment.SkinnedMeshDescHandle = RepresentationSubsystem->FindOrAddSkinnedMeshVisualizationDesc(SkinnedMeshInstanceDesc);
+			ensureMsgf(RepresentationFragment.SkinnedMeshDescHandle.IsValid()
+				, TEXT("Expected to get a valid SkinnedMeshDescHandle since we already checked that SkinnedMeshInstanceDesc is valid"));
+			// if the unexpected happens and SkinnedMeshDescHandle is not valid we're going to treat it as if SkinnedMeshInstanceDesc
+			// was not valid in the first place and handle it accordingly in a moment
+			bSkinnedMeshDescriptionValid = RepresentationFragment.SkinnedMeshDescHandle.IsValid();
+		}
+	}
+
+
+
 	FConstSharedStruct ParamsFragment;
-	if (bStaticMeshDescriptionValid)
+	if (bStaticMeshDescriptionValid && bSkinnedMeshDescriptionValid)
 	{
 		ParamsFragment = EntityManager.GetOrCreateConstSharedFragment(Params);
 	}
 	else
 	{
 		FMassRepresentationParameters ParamsCopy = Params;
-		SanitizeParams(ParamsCopy, bStaticMeshDescriptionValid);
+		SanitizeMeshParams(ParamsCopy, !bStaticMeshDescriptionValid, !bSkinnedMeshDescriptionValid);
 		ParamsFragment = EntityManager.GetOrCreateConstSharedFragment(ParamsCopy);
 	}
 	ParamsFragment.Get<const FMassRepresentationParameters>().ComputeCachedValues();
@@ -139,11 +155,27 @@ void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bui
 
 void UMassVisualizationTrait::SanitizeParams(FMassRepresentationParameters& InOutParams, const bool bStaticMeshDeterminedInvalid) const
 {
-	if (bStaticMeshDeterminedInvalid || (StaticMeshInstanceDesc.IsValid() == false))
+	SanitizeMeshParams(InOutParams, bStaticMeshDeterminedInvalid);
+}
+
+void UMassVisualizationTrait::SanitizeMeshParams(FMassRepresentationParameters& InOutParams, const bool bStaticMeshDeterminedInvalid /*= false*/, const bool bSkinnedMeshDeterminedInvalid /*= false*/) const
+{
+	if (bStaticMeshDeterminedInvalid)
 	{
 		for (int32 LODIndex = 0; LODIndex < EMassLOD::Max; ++LODIndex)
 		{
 			if (InOutParams.LODRepresentation[LODIndex] == EMassRepresentationType::StaticMeshInstance)
+			{
+				InOutParams.LODRepresentation[LODIndex] = EMassRepresentationType::None;
+			}
+		}
+	}
+
+	if (bSkinnedMeshDeterminedInvalid)
+	{
+		for (int32 LODIndex = 0; LODIndex < EMassLOD::Max; ++LODIndex)
+		{
+			if (InOutParams.LODRepresentation[LODIndex] == EMassRepresentationType::SkinnedMeshInstance)
 			{
 				InOutParams.LODRepresentation[LODIndex] = EMassRepresentationType::None;
 			}
@@ -193,9 +225,9 @@ bool UMassVisualizationTrait::ValidateParams() const
 				{
 					bIssuesFound = true;
 
-					UE_LOG(LogMassRepresentation, Error, TEXT("Trait %s is using StaticMeshInstance representation type for "
-						"LODRepresentation[%s] while the trait's StaticMeshInstanceDesc is not valid (has no Meshes). Entities "
-						"won't be visible at this LOD level.")
+					UE_LOGF(LogMassRepresentation, Error, "Trait %ls is using StaticMeshInstance representation type for "
+						"LODRepresentation[%ls] while the trait's StaticMeshInstanceDesc is not valid (has no Meshes). Entities "
+						"won't be visible at this LOD level."
 						, *GetPathName(), *UEnum::GetValueAsString(EMassLOD::Type(LODIndex)));
 				}
 			}

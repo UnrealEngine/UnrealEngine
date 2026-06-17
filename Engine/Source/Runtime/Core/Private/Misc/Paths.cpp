@@ -79,8 +79,8 @@ struct FPaths::FStaticData
 
 namespace UE4Paths_Private
 {
-	auto IsSlashOrBackslash    = [](TCHAR C) { return C == TEXT('/') || C == TEXT('\\'); };
-	auto IsNotSlashOrBackslash = [](TCHAR C) { return C != TEXT('/') && C != TEXT('\\'); };
+	auto IsSlashOrBackslash    = [](auto C) { return C == '/' || C == '\\'; };
+	auto IsNotSlashOrBackslash = [](auto C) { return C != '/' && C != '\\'; };
 
 	FString GetSavedDirSuffix(const FString& BaseDir, const TCHAR* CommandLineArgument)
 	{
@@ -296,17 +296,6 @@ FString FPaths::EnterpriseFeaturePackDir()
 	return FPaths::EnterpriseDir() + TEXT("FeaturePacks/");
 }
 
-FString FPaths::EnginePlatformExtensionsDir()
-{
-	return FPaths::EngineDir() + TEXT("Platforms/");
-}
-
-FString FPaths::ProjectPlatformExtensionsDir()
-{
-	return FPaths::ProjectDir() + TEXT("Platforms/");
-}
-
-
 FString FPaths::ConvertPath(const FString& Path, EPathConversion Method, const TCHAR* ExtraData, const TCHAR* OverrideProjectDir)
 {
 	// Basic idea here is: 
@@ -472,7 +461,7 @@ FString FPaths::ProjectUserDir()
 	{
 		// if defined, this will override both saveddirsuffix and enginesaveddirsuffix
 #ifdef UE_SAVED_DIR_OVERRIDE
-		return FPaths::Combine(FPlatformProcess::UserSettingsDir(), TEXT(PREPROCESSOR_TO_STRING(UE_SAVED_DIR_OVERRIDE))) + TEXT("/");
+		return FPaths::Combine(FPlatformProcess::UserSettingsDir(), TEXT(UE_STRINGIZE(UE_SAVED_DIR_OVERRIDE))) + TEXT("/");
 #else
 		return FPaths::Combine(FPlatformProcess::UserSettingsDir(), FApp::GetProjectName()) + TEXT("/");
 #endif
@@ -686,10 +675,9 @@ const TArray<FString>& FPaths::GetEngineLocalizationPaths()
 		if(GConfig && GConfig->IsReadyForUse())
 		{
 			GConfig->GetArray( TEXT("Internationalization"), TEXT("LocalizationPaths"), StaticData.EngineLocalizationPaths, GEngineIni );
-			if(!StaticData.EngineLocalizationPaths.Num())
-			{
-				UE_LOG(LogInit, Warning, TEXT("No paths for engine localization data were specifed in the engine configuration."));
-			}
+#if UE_ENABLE_ICU
+			UE_CLOGF(!StaticData.EngineLocalizationPaths.Num(), LogInit, Warning, "No paths for engine localization data were specifed in the engine configuration.");
+#endif
 			StaticData.bEngineLocalizationPathsInitialized = true;
 		}
 		else
@@ -712,7 +700,7 @@ const TArray<FString>& FPaths::GetEditorLocalizationPaths()
 			GConfig->GetArray( TEXT("Internationalization"), TEXT("LocalizationPaths"), StaticData.EditorLocalizationPaths, GEditorIni );
 			if(!StaticData.EditorLocalizationPaths.Num())
 			{
-				UE_LOG(LogInit, Warning, TEXT("No paths for editor localization data were specifed in the editor configuration."));
+				UE_LOGF(LogInit, Warning, "No paths for editor localization data were specifed in the editor configuration.");
 			}
 			StaticData.bEditorLocalizationPathsInitialized = true;
 		}
@@ -736,7 +724,7 @@ const TArray<FString>& FPaths::GetPropertyNameLocalizationPaths()
 			GConfig->GetArray( TEXT("Internationalization"), TEXT("PropertyNameLocalizationPaths"), StaticData.PropertyNameLocalizationPaths, GEditorIni );
 			if(!StaticData.PropertyNameLocalizationPaths.Num())
 			{
-				UE_LOG(LogInit, Warning, TEXT("No paths for property name localization data were specifed in the editor configuration."));
+				UE_LOGF(LogInit, Warning, "No paths for property name localization data were specifed in the editor configuration.");
 			}
 			StaticData.bPropertyNameLocalizationPathsInitialized = true;
 		}
@@ -760,7 +748,7 @@ const TArray<FString>& FPaths::GetToolTipLocalizationPaths()
 			GConfig->GetArray( TEXT("Internationalization"), TEXT("ToolTipLocalizationPaths"), StaticData.ToolTipLocalizationPaths, GEditorIni );
 			if(!StaticData.ToolTipLocalizationPaths.Num())
 			{
-				UE_LOG(LogInit, Warning, TEXT("No paths for tooltips localization data were specifed in the editor configuration."));
+				UE_LOGF(LogInit, Warning, "No paths for tooltips localization data were specifed in the editor configuration.");
 			}
 			StaticData.bToolTipLocalizationPathsInitialized = true;
 		}
@@ -782,10 +770,9 @@ const TArray<FString>& FPaths::GetGameLocalizationPaths()
 		if(GConfig && GConfig->IsReadyForUse())
 		{
 			GConfig->GetArray( TEXT("Internationalization"), TEXT("LocalizationPaths"), StaticData.GameLocalizationPaths, GGameIni );
-			if(!StaticData.GameLocalizationPaths.Num()) // Failed to find localization path.
-			{
-				UE_LOG(LogPaths, Warning, TEXT("No paths for game localization data were specifed in the game configuration."));
-			}
+#if UE_ENABLE_ICU
+			UE_CLOGF(!StaticData.GameLocalizationPaths.Num(), LogPaths, Warning, "No paths for game localization data were specifed in the game configuration.");
+#endif
 			StaticData.bGameLocalizationPathsInitialized = true;
 		}
 	}
@@ -831,7 +818,7 @@ bool FPaths::IsRestrictedPath(const FString& InPath)
 	if (!StaticData.bRestrictedSlashedFolderNamesInitialized)
 	{
 		// Add leading and trailing slashes to restricted folder names.
-		FString LeadingSlash(TEXT("/"));
+		FString LeadingSlash("/");
 
 		for (const FString& FolderStr : GetRestrictedFolderNames())
 		{
@@ -952,16 +939,27 @@ FString FPaths::FindCorrectCase(const FString& Path)
 #endif
 }
 
-FString FPaths::GetExtension( const FString& InPath, bool bIncludeDot )
+FString FPaths::GetExtension(const FString& InPath, UE::Paths::EFlags Flags)
 {
-	const FString Filename = GetCleanFilename(InPath);
-	int32 DotPos = Filename.Find(TEXT("."), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+	using namespace UE::Paths;
+
+	const FString CleanFilename = GetCleanFilename(InPath);
+	int32 DotPos = !EnumHasAnyFlags(Flags, EFlags::AllowCompoundExtension)
+		? CleanFilename.Find(TEXT("."), ESearchCase::CaseSensitive, ESearchDir::FromEnd)
+		: CleanFilename.Find(TEXT("."), ESearchCase::CaseSensitive, ESearchDir::FromStart);
 	if (DotPos != INDEX_NONE)
 	{
-		return Filename.Mid(DotPos + (bIncludeDot ? 0 : 1));
+		return CleanFilename.Mid(DotPos + (EnumHasAnyFlags(Flags, EFlags::IncludeDot) ? 0 : 1));
 	}
 
 	return TEXT("");
+}
+
+FString FPaths::GetExtension(const FString& InPath, bool bIncludeDot)
+{
+	using namespace UE::Paths;
+
+	return GetExtension(InPath, bIncludeDot ? EFlags::IncludeDot : EFlags::None);
 }
 
 FString FPaths::GetCleanFilename(const FString& InPath)
@@ -1195,7 +1193,7 @@ bool FPaths::IsDrive(const FString& InPath)
 			TempPath += TEXT("\\");
 		}
 
-		FString CheckPath = TEXT("");
+		FString CheckPath;
 		int32 ColonSlashIndex = TempPath.Find(TEXT(":\\"), ESearchCase::CaseSensitive);
 		if (ColonSlashIndex != INDEX_NONE)
 		{
@@ -1496,8 +1494,8 @@ FString FPaths::CreateStandardFilename(const FString& InPath)
 			// Unexpected that the absolute path of the RootDirectory appears at offset > 0 in the absolute path for
 			// InPath. In legacy behavior we used to replace it with RelativePathToRoot, but that would likely be
 			// invalid. Log a warning so that we can find this case where we deviate from legacy behavior if it exists.
-			UE_LOG(LogPaths, Warning,
-				TEXT("CreateStandardFilename: Unexpected: InPath '%s' transformed to '%s' which contains but does not start with '%.*s'."),
+			UE_LOGF(LogPaths, Warning,
+				"CreateStandardFilename: Unexpected: InPath '%ls' transformed to '%ls' which contains but does not start with '%.*ls'.",
 				*InPath, *FullPath, RootDirectoryView.Len(), RootDirectoryView.GetData());
 		}
 		return FullPath;
@@ -1625,7 +1623,7 @@ FString FPaths::ConvertToSandboxPath( const FString& InPath, const TCHAR* InSand
 	FString SandboxPath = FPaths::ConvertRelativePathToFull(InPath);
 	if (!SandboxPath.StartsWith(RootDirectory))
 	{
-		UE_LOG(LogInit, Fatal, TEXT("%s does not start with %s so this is not a valid sandbox path."), *SandboxPath, *RootDirectory);
+		UE_LOGF(LogInit, Fatal, "%ls does not start with %ls so this is not a valid sandbox path.", *SandboxPath, *RootDirectory);
 	}
 	check(SandboxPath.StartsWith(RootDirectory));
 	SandboxPath.ReplaceInline(*RootDirectory, *SandboxDirectory);

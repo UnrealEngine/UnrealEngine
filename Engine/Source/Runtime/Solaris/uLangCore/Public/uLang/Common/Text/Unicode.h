@@ -45,13 +45,13 @@ public:
     static UE_API const bool _ASCIITable_Whitespace[BYTE_RANGE];     // space, tab, newline, carriage return
     static UE_API const bool _ASCIITable_Identifier[BYTE_RANGE];     // A-Z, a-z, 1-9, _
 
-    ULANG_FORCEINLINE static bool IsWhitespaceASCII(const UTF8Char Ch) { return _ASCIITable_Whitespace[Ch]; }
-    ULANG_FORCEINLINE static bool IsDigitASCII(const UTF8Char Ch)      { return (unsigned(Ch) - unsigned('0')) < 10u; }
-    ULANG_FORCEINLINE static bool IsUpperASCII(const UTF8Char Ch)      { return (unsigned(Ch) - unsigned('A')) < 26u; }
-    ULANG_FORCEINLINE static bool IsLowerASCII(const UTF8Char Ch)      { return (unsigned(Ch) - unsigned('a')) < 26u; }
-    ULANG_FORCEINLINE static bool IsAlphaASCII(const UTF8Char Ch)      { return ((unsigned(Ch) - unsigned('a')) < 26u) || ((unsigned(Ch) - unsigned('A')) < 26u); }
-    ULANG_FORCEINLINE static UTF8Char ToLower_ASCII(const UTF8Char Ch) { return IsUpperASCII(Ch) ? Ch + ('a' - 'A') : Ch; }
-    ULANG_FORCEINLINE static UTF8Char ToUpper_ASCII(const UTF8Char Ch) { return IsLowerASCII(Ch) ? Ch - ('a' - 'A') : Ch; }
+    static bool IsWhitespaceASCII(const UTF8Char Ch) { return _ASCIITable_Whitespace[Ch]; }
+    static bool IsDigitASCII(const UTF8Char Ch)      { return (unsigned(Ch) - unsigned('0')) < 10u; }
+    static bool IsUpperASCII(const UTF8Char Ch)      { return (unsigned(Ch) - unsigned('A')) < 26u; }
+    static bool IsLowerASCII(const UTF8Char Ch)      { return (unsigned(Ch) - unsigned('a')) < 26u; }
+    static bool IsAlphaASCII(const UTF8Char Ch)      { return ((unsigned(Ch) - unsigned('a')) < 26u) || ((unsigned(Ch) - unsigned('A')) < 26u); }
+    static UTF8Char ToLower_ASCII(const UTF8Char Ch) { return IsUpperASCII(Ch) ? Ch + ('a' - 'A') : Ch; }
+    static UTF8Char ToUpper_ASCII(const UTF8Char Ch) { return IsLowerASCII(Ch) ? Ch - ('a' - 'A') : Ch; }
 
     static SUniCodePointLength DecodeUTF8(const UTF8Char * Text, size_t TextByteLength);
     static UE_API SUTF8CodePoint EncodeUTF8(UniCodePoint CodePoint);
@@ -76,7 +76,7 @@ private:
 
 // This inline function optimizes for the most common case that the code point is ASCII
 // Only for non-ASCII code points an actual function call is made
-ULANG_FORCEINLINE SUniCodePointLength CUnicode::DecodeUTF8(const UTF8Char * Text, size_t TextByteLength)
+inline SUniCodePointLength CUnicode::DecodeUTF8(const UTF8Char * Text, size_t TextByteLength)
 {
     ULANG_ASSERTF(TextByteLength > 0, "Can't decode UTF8 from empty string!");
 
@@ -94,7 +94,7 @@ ULANG_FORCEINLINE SUniCodePointLength CUnicode::DecodeUTF8(const UTF8Char * Text
 
 // This inline function optimizes for the most common case that the code point is ASCII
 // Only for non-ASCII code points an actual function call is made
-ULANG_FORCEINLINE bool CUnicode::IsIdentifierStart(UniCodePoint CodePoint)
+inline bool CUnicode::IsIdentifierStart(UniCodePoint CodePoint)
 {
     // If ASCII, deal with it right here
     if (CodePoint < ASCII_RANGE)
@@ -109,7 +109,7 @@ ULANG_FORCEINLINE bool CUnicode::IsIdentifierStart(UniCodePoint CodePoint)
 
 // This inline function optimizes for the most common case that the code point is ASCII
 // Only for non-ASCII code points an actual function call is made
-ULANG_FORCEINLINE bool CUnicode::IsIdentifierTail(UniCodePoint CodePoint)
+inline bool CUnicode::IsIdentifierTail(UniCodePoint CodePoint)
 {
     // If ASCII, deal with it right here
     if (CodePoint < ASCII_RANGE)

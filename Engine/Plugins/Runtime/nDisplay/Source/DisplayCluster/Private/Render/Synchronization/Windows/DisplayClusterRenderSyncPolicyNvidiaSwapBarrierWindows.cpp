@@ -23,52 +23,50 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
 
+#include "ID3D12DynamicRHI.h"
+#include "ID3D11DynamicRHI.h"
 
-namespace DisplayClusterRenderSyncPolicyNvidiaSwapBarrier_Data_Windows
+struct FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::FData
 {
 	IUnknown* D3DDevice = nullptr;
 	IDXGISwapChain2* DXGISwapChain = nullptr;
-}
-
+};
 
 FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier(const TMap<FString, FString>& Parameters)
 	: Super(Parameters)
+	, Data(MakePimpl<FData>())
 {
 }
 
 FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::~FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier()
 {
-	using namespace DisplayClusterRenderSyncPolicyNvidiaSwapBarrier_Data_Windows;
-
 #if WITH_NVAPI
 	if (bNvLibraryInitialized)
 	{
 		if (bNvSyncInitializedSuccessfully)
 		{
 			// Unbind from swap barrier
-			NvAPI_D3D1x_BindSwapBarrier(D3DDevice, RequestedGroup, 0);
+			NvAPI_D3D1x_BindSwapBarrier(Data->D3DDevice, RequestedGroup, 0);
 			// Leave swap group
-			NvAPI_D3D1x_JoinSwapGroup(D3DDevice, DXGISwapChain, 0, false);
+			NvAPI_D3D1x_JoinSwapGroup(Data->D3DDevice, Data->DXGISwapChain, 0, false);
 		}
 	}
 #endif // WITH_NVAPI
 }
 
-bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::SynchronizeClusterRendering(int32& InOutSyncInterval)
+bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::SynchronizeClusterRendering(FRHIViewport* ViewportRHI, int32& InOutSyncInterval)
 {
-	using namespace DisplayClusterRenderSyncPolicyNvidiaSwapBarrier_Data_Windows;
-
 	// Initialize barriers at first call
 	if (!bNvSyncInitializationCalled)
 	{
 		// Set up NVIDIA swap barrier
-		bNvSyncInitializedSuccessfully = InitializeNvidiaSwapLock();
+		bNvSyncInitializedSuccessfully = InitializeNvidiaSwapLock(ViewportRHI);
 	}
 
 	// Check if all required objects are available
-	if (!D3DDevice || !DXGISwapChain)
+	if (!Data->D3DDevice || !Data->DXGISwapChain)
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Warning, TEXT("NVS_SB: Couldn't get DX resources, no swap synchronization will be performed"));
+		UE_LOGF(LogDisplayClusterRenderSync, Warning, "NVS_SB: Couldn't get DX resources, no swap synchronization will be performed");
 		// Present frame on a higher level
 		return true;
 	}
@@ -76,7 +74,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::SynchronizeClusterRenderi
 	// Update maximum frame latency every if requested
 	if(CVarNvidiaSyncForceLatencyUpdateEveryFrame.GetValueOnAnyThread())
 	{
-		SetMaximumFrameLatency(1);
+		SetMaximumFrameLatency(ViewportRHI, 1);
 	}
 
 	// Wait until frame rendering is finished
@@ -84,12 +82,12 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::SynchronizeClusterRenderi
 	{
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(nDisplay FrameCompletion);
-			WaitForFrameCompletion();
+			WaitForFrameCompletion(ViewportRHI);
 		}
 
 		if (++FrameCompletionCounter == CfgFrameCompletionLimit)
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_SB: Disabled completion after %d frames"), FrameCompletionCounter);
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_SB: Disabled completion after %d frames", FrameCompletionCounter);
 		}
 	}
 
@@ -104,14 +102,14 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::SynchronizeClusterRenderi
 
 		if (++PrePresentAlignmentCounter == CfgPrePresentAlignmentLimit)
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_SB: Disabled PrePresent sync after %d frames"), PrePresentAlignmentCounter);
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_SB: Disabled PrePresent sync after %d frames", PrePresentAlignmentCounter);
 		}
 	}
 
 #if WITH_NVAPI
-	if (bNvSyncInitializedSuccessfully && D3DDevice && DXGISwapChain)
+	if (bNvSyncInitializedSuccessfully && Data->D3DDevice && Data->DXGISwapChain)
 	{
-		UE_LOG(LogDisplayClusterRenderSync, VeryVerbose, TEXT("NVS_SB: presenting the frame with sync..."));
+		UE_LOGF(LogDisplayClusterRenderSync, VeryVerbose, "NVS_SB: presenting the frame with sync...");
 
 		{
 			NvAPI_Status NvApiResult = NVAPI_ERROR;
@@ -120,7 +118,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::SynchronizeClusterRenderi
 				TRACE_CPUPROFILER_EVENT_SCOPE(nDisplay NvAPI_D3D1x_Present);
 
 				// Present frame via NVIDIA API
-				NvApiResult = NvAPI_D3D1x_Present(D3DDevice, DXGISwapChain, (UINT)InOutSyncInterval, (UINT)0);
+				NvApiResult = NvAPI_D3D1x_Present(Data->D3DDevice, Data->DXGISwapChain, (UINT)InOutSyncInterval, (UINT)0);
 			}
 
 			// Notify custom presentation was done
@@ -138,17 +136,17 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::SynchronizeClusterRenderi
 
 			if (NvApiResult != NVAPI_OK)
 			{
-				UE_LOG(LogDisplayClusterRenderSync, Warning, TEXT("NVS_SB: An error occurred during frame presentation, error code 0x%x"), NvApiResult);
+				UE_LOGF(LogDisplayClusterRenderSync, Warning, "NVS_SB: An error occurred during frame presentation, error code 0x%x", NvApiResult);
 				// Present frame on a higher level
 				return true;
 			}
 		}
 
-		UE_LOG(LogDisplayClusterRenderSync, VeryVerbose, TEXT("NVS_SB: the frame has been presented successfully"));
+		UE_LOGF(LogDisplayClusterRenderSync, VeryVerbose, "NVS_SB: the frame has been presented successfully");
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Warning, TEXT("NVS_SB: Can't synchronize frame presentation"));
+		UE_LOGF(LogDisplayClusterRenderSync, Warning, "NVS_SB: Can't synchronize frame presentation");
 		// Something went wrong, let the upper level present this frame
 		return true;
 	}
@@ -161,46 +159,49 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::SynchronizeClusterRenderi
 #endif // WITH_NVAPI
 }
 
-bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::InitializeNvidiaSwapLock()
+bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::InitializeNvidiaSwapLock(FRHIViewport* ViewportRHI)
 {
-	using namespace DisplayClusterRenderSyncPolicyNvidiaSwapBarrier_Data_Windows;
-
 	bNvSyncInitializationCalled = true;
 #if WITH_NVAPI
 
 	// Get D3D1XDevice
-	D3DDevice = static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice());
-	check(D3DDevice);
+	Data->D3DDevice = nullptr;
+	switch (RHIGetInterfaceType())
+	{
+	case ERHIInterfaceType::D3D12: Data->D3DDevice = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU(); break;
+	case ERHIInterfaceType::D3D11: Data->D3DDevice = GetID3D11DynamicRHI()->RHIGetDevice(); break;
+	}
+	check(Data->D3DDevice);
 	
 	// Get IDXGISwapChain
-	DXGISwapChain = static_cast<IDXGISwapChain2*>(GEngine->GameViewport->Viewport->GetViewportRHI().GetReference()->GetNativeSwapChain());
-	check(DXGISwapChain);
+	Data->DXGISwapChain = static_cast<IDXGISwapChain2*>(ViewportRHI->GetNativeSwapChain());
+	check(Data->DXGISwapChain);
 
-	if (!D3DDevice || !DXGISwapChain)
+	if (!Data->D3DDevice || !Data->DXGISwapChain)
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_SB: Couldn't get DX context data for NVIDIA swap barrier initialization"));
+		UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_SB: Couldn't get DX context data for NVIDIA swap barrier initialization");
 		return false;
 	}
 
 	// Set frame latency
-	SetMaximumFrameLatency(1);
+	SetMaximumFrameLatency(ViewportRHI, 1);
 
 	NvU32 MaxGroups = 0;
 	NvU32 MaxBarriers = 0;
 
 	// Get amount of available groups and barriers
-	NvAPI_Status NvApiResult = NvAPI_D3D1x_QueryMaxSwapGroup(D3DDevice, &MaxGroups, &MaxBarriers);
+	NvAPI_Status NvApiResult = NvAPI_D3D1x_QueryMaxSwapGroup(Data->D3DDevice, &MaxGroups, &MaxBarriers);
 	if (NvApiResult != NVAPI_OK)
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_SB: Couldn't query group/barrier limits, error code 0x%x"), NvApiResult);
+		UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_SB: Couldn't query group/barrier limits, error code 0x%x", NvApiResult);
 		return false;
 	}
 
 	// Make sure resources are available
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_SB: max_groups=%d max_barriers=%d"), (int)MaxGroups, (int)MaxBarriers);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_SB: max_groups=%d max_barriers=%d", (int)MaxGroups, (int)MaxBarriers);
 	if (!(MaxGroups > 0 && MaxBarriers > 0))
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_SB: No available groups or barriers"));
+		UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_SB: No available groups or barriers");
 		return false;
 	}
 
@@ -220,7 +221,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::InitializeNvidiaSwapLock(
 		SyncOnBarrier();
 
 		// Assuming all the nodes in the right place and have some time before V-blank. Let's wait untill it happend.
-		WaitForVBlank();
+		WaitForVBlank(ViewportRHI);
 
 		// We don't really know either we're at the very beginning of V-blank interval or in the end. Let's spend some time
 		// on the barrier to let V-blank interval over.
@@ -235,27 +236,27 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::InitializeNvidiaSwapLock(
 	}
 
 	// Join swap group
-	NvApiResult = NvAPI_D3D1x_JoinSwapGroup(D3DDevice, DXGISwapChain, RequestedGroup, true);
+	NvApiResult = NvAPI_D3D1x_JoinSwapGroup(Data->D3DDevice, Data->DXGISwapChain, RequestedGroup, true);
 	if (NvApiResult != NVAPI_OK)
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_SB: Couldn't join swap group %d, error code 0x%x"), RequestedGroup, NvApiResult);
+		UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_SB: Couldn't join swap group %d, error code 0x%x", RequestedGroup, NvApiResult);
 		return false;
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_SB: Successfully joined the swap group %d"), RequestedGroup);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_SB: Successfully joined the swap group %d", RequestedGroup);
 	}
 
 	// Bind to sync barrier
-	NvApiResult = NvAPI_D3D1x_BindSwapBarrier(D3DDevice, RequestedGroup, RequestedBarrier);
+	NvApiResult = NvAPI_D3D1x_BindSwapBarrier(Data->D3DDevice, RequestedGroup, RequestedBarrier);
 	if (NvApiResult != NVAPI_OK)
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_SB: Couldn't bind group %d to swap barrier %d, error code 0x%x"), RequestedGroup, RequestedBarrier, NvApiResult);
+		UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_SB: Couldn't bind group %d to swap barrier %d, error code 0x%x", RequestedGroup, RequestedBarrier, NvApiResult);
 		return false;
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_SB: Successfully bound group %d to the swap barrier %d"), RequestedGroup, RequestedBarrier);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_SB: Successfully bound group %d to the swap barrier %d", RequestedGroup, RequestedBarrier);
 	}
 
 	// Force sleep if requested
@@ -265,7 +266,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::InitializeNvidiaSwapLock(
 		FPlatformProcess::SleepNoStats(CfgPostBarrierJoinSleep);
 	}
 
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_SB: Initialized successfully"));
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_SB: Initialized successfully");
 
 	return true;
 #else

@@ -27,11 +27,6 @@ namespace UnrealBuildTool.Rules
 					"SlateCore",
 				});
 
-			PrivateIncludePathModuleNames.AddRange(
-				new string[] {
-					"DerivedDataCache"
-				});
-
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
@@ -40,6 +35,11 @@ namespace UnrealBuildTool.Rules
 					"DeveloperSettings",
 					"OpenColorIOWrapper"
 				});
+
+			if (Target.bBuildWithEditorOnlyData)
+			{
+				PrivateDependencyModuleNames.Add("DerivedDataCache");
+			}
 
 			if (Target.bBuildEditor == true)
 			{

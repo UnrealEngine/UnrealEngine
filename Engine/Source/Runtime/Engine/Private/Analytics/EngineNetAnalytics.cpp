@@ -239,103 +239,103 @@ void FNetConnAnalyticsData::SendAnalytics()
 		}
 
 
-		UE_LOG(LogNet, Log, TEXT("NetConnection Analytics:"));
+		UE_LOGF(LogNet, Log, "NetConnection Analytics:");
 
-		UE_LOG(LogNet, Log, TEXT(" - OutAckOnlyCount: %llu"), OutAckOnlyCount);
-		UE_LOG(LogNet, Log, TEXT(" - OutKeepAliveCount: %llu"), OutKeepAliveCount);
-		UE_LOG(LogNet, Log, TEXT(" - OutOfOrderPacketsLostCount: %llu"), OutOfOrderPacketsLostCount);
-		UE_LOG(LogNet, Log, TEXT(" - OutOfOrderPacketsRecoveredCount: %llu"), OutOfOrderPacketsRecoveredCount);
-		UE_LOG(LogNet, Log, TEXT(" - OutOfOrderPacketsDuplicateCount: %llu"), OutOfOrderPacketsDuplicateCount);
+		UE_LOGF(LogNet, Log, " - OutAckOnlyCount: %llu", OutAckOnlyCount);
+		UE_LOGF(LogNet, Log, " - OutKeepAliveCount: %llu", OutKeepAliveCount);
+		UE_LOGF(LogNet, Log, " - OutOfOrderPacketsLostCount: %llu", OutOfOrderPacketsLostCount);
+		UE_LOGF(LogNet, Log, " - OutOfOrderPacketsRecoveredCount: %llu", OutOfOrderPacketsRecoveredCount);
+		UE_LOGF(LogNet, Log, " - OutOfOrderPacketsDuplicateCount: %llu", OutOfOrderPacketsDuplicateCount);
 
 
 		if (HeadCloseReasons.Num() > 0)
 		{
-			UE_LOG(LogNet, Log, TEXT(" - CloseReasons:"));
+			UE_LOGF(LogNet, Log, " - CloseReasons:");
 
 			for (const FReasonCounter& CurCounter : HeadCloseReasons)
 			{
-				UE_LOG(LogNet, Log, TEXT("  - %s: %i"), ToCStr(CurCounter.ReasonStr), CurCounter.Counter);
+				UE_LOGF(LogNet, Log, "  - %ls: %i", ToCStr(CurCounter.ReasonStr), CurCounter.Counter);
 			}
 		}
 
 		if (FullCloseReasons.Num() > 0)
 		{
-			UE_LOG(LogNet, Log, TEXT(" - FullCloseReasons:"));
+			UE_LOGF(LogNet, Log, " - FullCloseReasons:");
 
 			for (const FReasonCounter& CurCounter : FullCloseReasons)
 			{
-				UE_LOG(LogNet, Log, TEXT("  - %s: %i"), ToCStr(CurCounter.ReasonStr), CurCounter.Counter);
+				UE_LOGF(LogNet, Log, "  - %ls: %i", ToCStr(CurCounter.ReasonStr), CurCounter.Counter);
 			}
 		}
 
 
 		if (HeadClientCloseReasons.Num() > 0)
 		{
-			UE_LOG(LogNet, Log, TEXT(" - ClientCloseReasons:"));
+			UE_LOGF(LogNet, Log, " - ClientCloseReasons:");
 
 			for (const FReasonCounter& CurCounter : HeadClientCloseReasons)
 			{
-				UE_LOG(LogNet, Log, TEXT("  - %s: %i"), ToCStr(CurCounter.ReasonStr), CurCounter.Counter);
+				UE_LOGF(LogNet, Log, "  - %ls: %i", ToCStr(CurCounter.ReasonStr), CurCounter.Counter);
 			}
 		}
 
 		if (FullClientCloseReasons.Num() > 0)
 		{
-			UE_LOG(LogNet, Log, TEXT(" - FullClientCloseReasons:"));
+			UE_LOGF(LogNet, Log, " - FullClientCloseReasons:");
 
 			for (const FReasonCounter& CurCounter : FullClientCloseReasons)
 			{
-				UE_LOG(LogNet, Log, TEXT("  - %s: %i"), ToCStr(CurCounter.ReasonStr), CurCounter.Counter);
+				UE_LOGF(LogNet, Log, "  - %ls: %i", ToCStr(CurCounter.ReasonStr), CurCounter.Counter);
 			}
 		}
 
 		if (RecoveredFaults.Num() > 0)
 		{
-			UE_LOG(LogNet, Log, TEXT(" - RecoveredFaults:"));
+			UE_LOGF(LogNet, Log, " - RecoveredFaults:");
 
 			for (TMap<FString, int32>::TConstIterator It(RecoveredFaults); It; ++It)
 			{
-				UE_LOG(LogNet, Log, TEXT("  - %s: %i"), ToCStr(It.Key()), It.Value());
+				UE_LOGF(LogNet, Log, "  - %ls: %i", ToCStr(It.Key()), It.Value());
 			}
 		}
 
 		if (ProcessedFailedPingAddressesICMP.Num() > 0)
 		{
-			UE_LOG(LogNet, Log, TEXT(" - FailedPingAddressesICMP:"));
+			UE_LOGF(LogNet, Log, " - FailedPingAddressesICMP:");
 
 			for (const FFailedPingCounter& CurCounter : ProcessedFailedPingAddressesICMP)
 			{
-				UE_LOG(LogNet, Log, TEXT("  - %s: %i"), ToCStr(CurCounter.PingAddress), CurCounter.Counter);
+				UE_LOGF(LogNet, Log, "  - %ls: %i", ToCStr(CurCounter.PingAddress), CurCounter.Counter);
 			}
 		}
 
 		if (ProcessedFailedPingAddressesUDP.Num() > 0)
 		{
-			UE_LOG(LogNet, Log, TEXT(" - FailedPingAddressesUDP:"));
+			UE_LOGF(LogNet, Log, " - FailedPingAddressesUDP:");
 
 			for (const FFailedPingCounter& CurCounter : ProcessedFailedPingAddressesUDP)
 			{
-				UE_LOG(LogNet, Log, TEXT("  - %s: %i"), ToCStr(CurCounter.PingAddress), CurCounter.Counter);
+				UE_LOGF(LogNet, Log, "  - %ls: %i", ToCStr(CurCounter.PingAddress), CurCounter.Counter);
 			}
 		}
 
 
-		static const FString EZEventName = TEXT("Core.ServerNetConn");
-		static const FString EZAttrib_OutAckOnlyCount = TEXT("OutAckOnlyCount");
-		static const FString EZAttrib_OutKeepAliveCount = TEXT("OutKeepAliveCount");
-		static const FString EZAttrib_OutOfOrderPacketsLostCount = TEXT("OutOfOrderPacketsLostCount");
-		static const FString EZAttrib_OutOfOrderPacketsRecoveredCount = TEXT("OutOfOrderPacketsRecoveredCount");
-		static const FString EZAttrib_OutOfOrderPacketsDuplicateCount = TEXT("OutOfOrderPacketsDuplicateCount");
-		static const FString EZAttrib_CloseReasons = TEXT("CloseReasons");
-		static const FString EZAttrib_FullCloseReasons = TEXT("FullCloseReasons");
-		static const FString EZAttrib_ClientCloseReasons = TEXT("ClientCloseReasons");
-		static const FString EZAttrib_FullClientCloseReasons = TEXT("FullClientCloseReasons");
-		static const FString EZAttrib_RecoveredFaults = TEXT("RecoveredFaults");
-		static const FString EZAttrib_FailedPingICMP = TEXT("FailedPingICMP");
-		static const FString EZAttrib_FailedPingUDP = TEXT("FailedPingUDP");
-		static const FString EZAttrib_Reason = TEXT("Reason");
-		static const FString EZAttrib_Count = TEXT("Count");
-		static const FString EZAttrib_IP = TEXT("IP");
+		static const FString EZEventName = "Core.ServerNetConn";
+		static const FString EZAttrib_OutAckOnlyCount = "OutAckOnlyCount";
+		static const FString EZAttrib_OutKeepAliveCount = "OutKeepAliveCount";
+		static const FString EZAttrib_OutOfOrderPacketsLostCount = "OutOfOrderPacketsLostCount";
+		static const FString EZAttrib_OutOfOrderPacketsRecoveredCount = "OutOfOrderPacketsRecoveredCount";
+		static const FString EZAttrib_OutOfOrderPacketsDuplicateCount = "OutOfOrderPacketsDuplicateCount";
+		static const FString EZAttrib_CloseReasons = "CloseReasons";
+		static const FString EZAttrib_FullCloseReasons = "FullCloseReasons";
+		static const FString EZAttrib_ClientCloseReasons = "ClientCloseReasons";
+		static const FString EZAttrib_FullClientCloseReasons = "FullClientCloseReasons";
+		static const FString EZAttrib_RecoveredFaults = "RecoveredFaults";
+		static const FString EZAttrib_FailedPingICMP = "FailedPingICMP";
+		static const FString EZAttrib_FailedPingUDP = "FailedPingUDP";
+		static const FString EZAttrib_Reason = "Reason";
+		static const FString EZAttrib_Count = "Count";
+		static const FString EZAttrib_IP = "IP";
 
 
 		// Json writer subclass to allow us to avoid using a SharedPtr to write basic Json

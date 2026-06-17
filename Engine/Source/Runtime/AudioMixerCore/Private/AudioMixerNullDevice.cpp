@@ -33,7 +33,7 @@ namespace Audio
 				WakeupEvent->Wait(MAX_uint32);
 				WakeupEvent->Reset();
 				
-				UE_CLOG(!bShouldShutdown && !bShouldRecyle, LogAudioMixer, Display, TEXT("FMixerNullCallback: Simulating a h/w device callback at [%dms], ThreadID=%u"),  (int32)(CallbackTime * 1000.f), CallbackThread->GetThreadID() );
+				UE_CLOGF(!bShouldShutdown && !bShouldRecyle, LogAudioMixer, Display, "FMixerNullCallback: Simulating a h/w device callback at [%dms], ThreadID=%u",  (int32)(CallbackTime * 1000.f), CallbackThread->GetThreadID() );
 
 				// Reset our time differential.
 				AudioClock = FPlatformTime::Seconds();
@@ -68,7 +68,7 @@ namespace Audio
 				{
 					if (FMath::Abs(SleepTime) > 0.2f)
 					{
-						UE_LOG(LogAudioMixer, Warning, TEXT("FMixerNullCallback: Large time delta between simulated audio clock and realtime [%dms], ThreadID=%u"), (int32)(SleepTime * 1000.f), CallbackThread->GetThreadID());
+						UE_LOGF(LogAudioMixer, Warning, "FMixerNullCallback: Large time delta between simulated audio clock and realtime [%dms], ThreadID=%u", (int32)(SleepTime * 1000.f), CallbackThread->GetThreadID());
 						LastLog = RealClock;
 					}
 				}

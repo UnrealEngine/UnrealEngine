@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM.h"
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/SortedMap.h"
@@ -408,9 +409,6 @@ protected:
 			uint16 bGraphicsFork : 1;
 			uint16 bGraphicsJoin : 1;
 
-			/** Whether the pass only writes to resources in its render pass. */
-			uint16 bRenderPassOnlyWrites : 1;
-
 			/** Whether this pass is a sentinel (prologue / epilogue) pass. */
 			uint16 bSentinel : 1;
 
@@ -439,6 +437,9 @@ protected:
 
 			/** Whether this pass is used for external access transitions. */
 			uint8 bExternalAccessPass : 1;
+
+			/** Whether the pass only writes to resources in its render pass. */
+			uint8 bRenderPassOnlyWrites : 1;
 		};
 		uint8 PacketBits_AsyncSetupQueue = 0;
 	};
@@ -665,7 +666,9 @@ public:
 	{}
 
 private:
-	void ExecuteLambdaFunc(FRHIComputeCommandList& RHICmdList)
+	// TODO: Replace AUTORTFM_INFER with AUTORTFM_DISABLE on the class.
+	// Will require AutoRTFM-disabling the bulk of RenderCore.
+	AUTORTFM_INFER void ExecuteLambdaFunc(FRHIComputeCommandList& RHICmdList)
 	{
 		if constexpr (ExecuteLambdaTraits::TaskMode == ERDGPassTaskMode::Async)
 		{
@@ -691,7 +694,7 @@ private:
 		}
 	}
 
-	void Execute(FRHIComputeCommandList& RHICmdList) override
+	AUTORTFM_INFER void Execute(FRHIComputeCommandList& RHICmdList) override
 	{
 #if !USE_NULL_RHI
 		DECLARE_CYCLE_STAT_WITH_FLAGS(TEXT("FRDGPass Execute"), STAT_FRDGPass_Execute, STATGROUP_RHI, EStatFlags::Verbose);
@@ -738,6 +741,9 @@ public:
 	/** Create a new command list to record into and inserts it. Call FinishRecording() on the task when done. */
 	RENDERCORE_API FRHICommandList* CreateCommandList();
 
+	/** Adds a task that the graph will wait on during execution, alongside other async execution tasks. */
+	RENDERCORE_API void AddPrerequisite(const UE::Tasks::FTask& Task);
+
 private:
 	FRDGDispatchPassBuilder(FRDGDispatchPass* InPass)
 		: Pass(InPass)
@@ -756,7 +762,8 @@ private:
 	TSharedPtr<FRHIParallelRenderPassInfo> RenderPassInfo;
 
 	TArray<FRHISubCommandList*> SubCommandLists;
-	
+	TArray<UE::Tasks::FTask> Prerequisites;
+
 	friend FRDGBuilder;
 };
 

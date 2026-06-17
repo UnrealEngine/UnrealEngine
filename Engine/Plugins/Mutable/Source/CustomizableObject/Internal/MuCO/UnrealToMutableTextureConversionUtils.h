@@ -2,10 +2,38 @@
 
 #pragma once
 
+#include "GameplayTagContainer.h"
 #include "HAL/Platform.h"
 #include "Engine/Texture.h"
+#include "MuR/ComponentId.h"
+#include "MuR/ManagedPointer.h"
 
 #define UE_API CUSTOMIZABLEOBJECT_API
+
+// Flags that can influence the mesh conversion
+enum class EMutableMeshConversionFlags : uint8
+{
+	// 
+	None = 0,
+	// Ignore the skeleton and skinning
+	IgnoreSkinning = 1 << 0,
+
+	// Ignore Physics assets
+	IgnorePhysics = 1 << 1,
+
+	// Ignore Morphs
+	IgnoreMorphs = 1 << 2,
+
+	// Ignore Texture coordinates
+	IgnoreTexCoords = 1 << 3,
+
+	// Ignore AssetUserData
+	IgnoreAUD = 1 << 4,
+	
+	// Add morphs as realtime morphs.
+	AddMorphsAsRealTime =  1 << 5,
+};
+
 
 #if WITH_EDITOR
 
@@ -46,43 +74,8 @@ private:
 };
 
 
-
-// Flags that can influence the mesh conversion
-enum class EMutableMeshConversionFlags : uint32
-{
-	// 
-	None = 0,
-	// Ignore the skeleton and skinning
-	IgnoreSkinning = 1 << 0,
-
-	// Ignore Physics assets
-	IgnorePhysics = 1 << 1,
-
-	// Ignore Morphs
-	IgnoreMorphs = 1 << 2,
-
-	// Ignore Texture coordinates
-	IgnoreTexCoords = 1 << 3,
-
-	// Ignore AssetUserData
-	IgnoreAUD = 1 << 4,
-
-	// Prevent this mesh generation from adding per mesh metadata. 
-	DoNotCreateMeshMetadata = 1 << 5
-};
-
 ENUM_CLASS_FLAGS(EMutableMeshConversionFlags)
 
-struct FMutableSourceSurfaceMetadata
-{
-	TSoftObjectPtr<UStreamableRenderAsset> Mesh;
-	uint8 LODIndex = 0;
-	uint8 SectionIndex = 0;
-
-	bool operator==(const FMutableSourceSurfaceMetadata&) const = default;
-};
-
-uint32 CUSTOMIZABLEOBJECT_API GetTypeHash(const FMutableSourceSurfaceMetadata& Key);
 
 struct FMutableSourceMeshData
 {
@@ -91,15 +84,8 @@ struct FMutableSourceMeshData
 	TSoftClassPtr<UAnimInstance> AnimInstance;
 	TSoftObjectPtr<UStreamableRenderAsset> TableReferenceSkeletalMesh;
 
-	FName Component = NAME_None;
-
-	/** */
-	bool bIsPassthrough = false;
-
-	/** Required for SurfaceMetadataID */
-
-	FMutableSourceSurfaceMetadata Metadata;
-
+	UE::Mutable::Private::FComponentId ComponentId = INDEX_NONE;
+	
 	/** Selection of the mesh section*/
 	int8 BaseLODIndex = INDEX_NONE;
 	int8 BaseSectionIndex = INDEX_NONE;
@@ -113,16 +99,17 @@ struct FMutableSourceMeshData
 	TArray<FString> UsedRealTimeMorphTargetNames;
 
 	/** */
-	int32 SocketPriority = 0;
-
-	/** */
 	bool bOnlyConnectedLOD = false;
 
 	/** Context for log messages. */
 	const UObject* MessageContext = nullptr;
 
 	FString OptionalMessageInfo;
+	
+	FName AnimBPSlotName;
 
+	FGameplayTagContainer GameplayTags;
+	
 	bool operator==(const FMutableSourceMeshData&) const = default;
 };
 
@@ -133,12 +120,14 @@ inline uint32 GetTypeHash(const FMutableSourceMeshData& Key)
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.BaseLODIndex));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.BaseSectionIndex));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.LODOffset));
-	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.SocketPriority));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.bOnlyConnectedLOD));
-	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.Component));
+	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.ComponentId));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.Flags));
+	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.AnimBPSlotName));
+	//GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.GameplayTags)); // Hash func not implemented, GetGameplayTagArray order is not deterministic.
 	return GuidHash;
 }
+
 
 enum class EUnrealToMutableConversionError 
 {
@@ -149,7 +138,7 @@ enum class EUnrealToMutableConversionError
     Unknown
 };
 
-UE_API EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(UE::Mutable::Private::FImage* OutResult, FMutableSourceTextureData&, uint8 MipmapsToSkip);
+UE_API EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(UE::Mutable::Private::FImage* OutResult, FMutableSourceTextureData&, uint8 MipmapsToSkip, bool bLoadMipTail);
 
 /** Mesh conversion context. */
 class FMeshConversionContext
@@ -168,7 +157,7 @@ public:
 	// Keep strong references to meshes and other UObjects involved in the conversion
 	TArray<TStrongObjectPtr<UObject>> ReferencedObjects;
 
-	TSharedPtr<UE::Mutable::Private::FMesh> Result;
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result;
 };
 
 #endif

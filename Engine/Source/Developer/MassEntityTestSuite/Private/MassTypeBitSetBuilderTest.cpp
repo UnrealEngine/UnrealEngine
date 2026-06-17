@@ -63,8 +63,8 @@ namespace UE::Mass::Test::BitSetBuilder
 			BitSetBuilder.template Add<FTestElement_B>();
 
 			typename Traits::FBitSetReader BitSetReader = BitSetBuilder;
-			AITEST_EQUAL("The reading result is the same regardless of the method, existing element", BitSetReader.template Contains<FTestElement_B>(), BitSetReader.Contains(*FTestElement_B::StaticStruct()));
-			AITEST_EQUAL("The reading result is the same regardless of the method, non-existing element", BitSetReader.template Contains<FTestElement_A>(), BitSetReader.Contains(*FTestElement_A::StaticStruct()));
+			AITEST_EQUAL("The reading result is the same regardless of the method, existing element", BitSetReader.template Contains<FTestElement_B>(), BitSetReader.Contains(FTestElement_B::StaticStruct()));
+			AITEST_EQUAL("The reading result is the same regardless of the method, non-existing element", BitSetReader.template Contains<FTestElement_A>(), BitSetReader.Contains(FTestElement_A::StaticStruct()));
 			AITEST_TRUE("The resulting bitset has the right bit set", BitSetReader.template Contains<FTestElement_B>());
 			AITEST_FALSE("(NOT) The resulting bitset has the wrong bit set", BitSetReader.template Contains<FTestElement_A>());
 

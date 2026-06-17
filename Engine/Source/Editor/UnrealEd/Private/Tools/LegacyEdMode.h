@@ -43,6 +43,7 @@ public:
 	UNREALED_API virtual EEditAction::Type GetActionEditCut() override;
 	UNREALED_API virtual EEditAction::Type GetActionEditCopy() override;
 	UNREALED_API virtual EEditAction::Type GetActionEditPaste() override;
+	UNREALED_API virtual EEditAction::Type GetActionDragDuplicate() override;
 	UNREALED_API virtual bool IsSnapRotationEnabled() override;
 	UNREALED_API virtual bool SnapRotatorToGridOverride(FRotator& Rotation) override;
 	UNREALED_API virtual void ActorsDuplicatedNotify(TArray<AActor*>& PreDuplicateSelection, TArray<AActor*>& PostDuplicateSelection, bool bOffsetLocations) override;
@@ -55,6 +56,7 @@ public:
 	UNREALED_API virtual bool GetPivotForOrbit(FVector& OutPivot) const override;
 	UNREALED_API virtual void PostUndo() override;
 	UNREALED_API virtual bool DisallowMouseDeltaTracking() const override;
+	UNREALED_API virtual bool RequiresLegacyViewportInteractions() const override;
 	UNREALED_API virtual bool GetCursor(EMouseCursor::Type& OutCursor) const override;
 	UNREALED_API virtual bool GetOverrideCursorVisibility(bool& bWantsOverride, bool& bHardwareCursorVisible, bool bSoftwareCursorVisible) const;
 	UNREALED_API virtual bool CanAutoSave() const override;

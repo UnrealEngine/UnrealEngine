@@ -23,7 +23,7 @@ class FTimerButterflyAggregator : public FStatsAggregator
 {
 public:
 	FTimerButterflyAggregator() : FStatsAggregator(TEXT("Butterfly")) {}
-	virtual ~FTimerButterflyAggregator() {}
+	virtual ~FTimerButterflyAggregator() = default;
 
 	TraceServices::ITimingProfilerButterfly* GetResultButterfly() const;
 	void ResetResults();

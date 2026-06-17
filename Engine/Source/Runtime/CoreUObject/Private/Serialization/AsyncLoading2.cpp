@@ -7,6 +7,7 @@
 #include "Serialization/AsyncLoading2.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Partition.h"
+#include "AutoRTFM.h"
 #include "IO/IoDispatcher.h"
 #include "Serialization/AsyncPackageLoader.h"
 #include "Serialization/PackageStore.h"
@@ -16,18 +17,21 @@
 #include "HAL/ThreadManager.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformStackWalk.h"
 #include "Misc/ScopeLock.h"
 #include "Stats/StatsMisc.h"
 #include "Containers/StripedMap.h"
 #include "Misc/CoreStats.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/PackageAccessTrackingOps.h"
+#include "Blueprint/BlueprintSupport.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
+#include "Misc/ReverseIterate.h"
 #include "Misc/StringBuilder.h"
 #include "UObject/ObjectResource.h"
 #include "UObject/SoftObjectPath.h"
@@ -51,7 +55,7 @@
 #include "Blueprint/BlueprintSupport.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "ProfilingDebugging/CsvProfiler.h"
-#include "UObject/UObjectArchetypeInternal.h"
+#include "UObject/UObjectArchetypeHelper.h"
 #include "Misc/MTAccessDetector.h"
 #include "UObject/GarbageCollectionInternal.h"
 #include "ProfilingDebugging/MiscTrace.h"
@@ -67,6 +71,7 @@
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/MemoryReader.h"
 #include "UObject/UObjectClusters.h"
+#include "UObject/CookedMetaData.h"
 #include "UObject/LinkerInstancingContext.h"
 #include "UObject/LinkerLoadImportBehavior.h"
 #include "UObject/ObjectHandlePrivate.h"
@@ -77,11 +82,13 @@
 #include "Templates/GuardValueAccessors.h"
 #include "Async/ParallelFor.h"
 #include "Async/ManualResetEvent.h"
+#include "Async/RecursiveMutex.h"
 #include "HAL/LowLevelMemStats.h"
 #include "HAL/IPlatformFileOpenLogWrapper.h"
 #include "Modules/ModuleManager.h"
 #include "Containers/MpscQueue.h"
 #include "Misc/AssetRegistryInterface.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/PathViews.h"
 #include "UObject/LinkerLoad.h"
 #include "IO/IoPriorityQueue.h"
@@ -109,15 +116,49 @@ TAutoConsoleVariable<bool> CVar_CheckBlueprintCDOWillBePostLoadedAfterPreload(
 		"When disabled, we will still `ensure` regardless, but will not treat these as fatal errors.")
 );
 
-template<typename PayloadType> using TAsyncAtomic = std::atomic<PayloadType>;
 
-// For now, the partial request behavior is reserved for the editor only.
-#define WITH_PARTIAL_REQUEST_DURING_RECURSION WITH_EDITOR
+#if CSV_PROFILER
+TAutoConsoleVariable<bool> CVarAsyncLoadingCsvRegions(
+	TEXT("s.AsyncLoadingCsvRegions"),
+	false,
+	TEXT("If true, emit CSV regions for async loading. These are quite spammy so we want them off by default")
+);
+#endif
+
+template<typename PayloadType> using TAsyncAtomic = std::atomic<PayloadType>;
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(CORE_API, FileIO);
 CSV_DEFINE_STAT(FileIO, FrameCompletedExportBundleLoadsKB);
 
 LLM_DEFINE_TAG(UObject_FAsyncPackage2);
+LLM_DEFINE_TAG(AsyncLoading_GlobalImportStore);
+
+// Scope helper class for region instrumentation
+struct FAsyncLoadingCsvRegionScope
+{
+#if CSV_PROFILER
+	FAsyncLoadingCsvRegionScope()
+	{
+		bEnable = CVarAsyncLoadingCsvRegions.GetValueOnAnyThread();
+		if (bEnable)
+		{
+			CSV_REGION_BEGIN(FileIO, TEXT("AsyncLoading"));
+		}
+	}
+	~FAsyncLoadingCsvRegionScope()
+	{
+		if (bEnable)
+		{
+			CSV_REGION_END(FileIO, TEXT("AsyncLoading"));
+		}
+	}
+	bool bEnable = false;
+#else
+	FAsyncLoadingCsvRegionScope() {}
+	~FAsyncLoadingCsvRegionScope() {}
+#endif
+};
+
 
 FArchive& operator<<(FArchive& Ar, FZenPackageVersioningInfo& VersioningInfo)
 {
@@ -312,10 +353,6 @@ void FindAllRuntimeScriptPackages(FRuntimeScriptPackages& OutPackages)
 #define ALT2_VERIFY_LINKERLOAD_MATCHES_IMPORTSTORE 0
 #endif
 
-#ifndef ALT2_ENABLE_LINKERLOAD_SUPPORT
-#define ALT2_ENABLE_LINKERLOAD_SUPPORT 1
-#endif
-
 #ifndef ALT2_ENABLE_NEW_ARCHIVE_FOR_LINKERLOAD
 #define ALT2_ENABLE_NEW_ARCHIVE_FOR_LINKERLOAD 0
 #endif
@@ -333,7 +370,7 @@ void FindAllRuntimeScriptPackages(FRuntimeScriptPackages& OutPackages)
 #endif
 
 #ifndef ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING
-	#define ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING !UE_BUILD_SHIPPING && !IS_PROGRAM
+#define ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING !UE_BUILD_SHIPPING && !IS_PROGRAM
 #endif
 
 #if ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING
@@ -344,20 +381,20 @@ static FAutoConsoleVariableRef CEnableScriptImportsDebugging(
 	TEXT("Loads all native script objects (classes, enums, structs, CDOs) that were available in the editor during cook.")
 	TEXT("Provides more informative log messages at the cost of up to ~1.5 MiB memory and ~1 MiB FName memory depending on project size."),
 	ECVF_Default
-	);
+);
 #endif
 
 #define checkObject(Object, expr) checkf(expr, TEXT("Object='%s' (%p), Flags=%s, InternalFlags=0x%08X") \
 									, (Object ? *Object->GetFullName() : TEXT("null")) \
 									, Object \
 									, (Object ? *LexToString(Object->GetFlags()) : TEXT("None")) \
-									, (Object ? Object->GetInternalFlags() : EInternalObjectFlags::None))
+									, uint32{EnumToUnderlyingType(Object ? Object->GetInternalFlags() : EInternalObjectFlags::None)})
 
 #define ensureObject(Object, expr) ensureMsgf(expr, TEXT("Object='%s' (%p), Flags=%s, InternalFlags=0x%08X") \
 									, (Object ? *Object->GetFullName() : TEXT("null")) \
 									, Object \
 									, (Object ? *LexToString(Object->GetFlags()) : TEXT("None")) \
-									, (Object ? Object->GetInternalFlags() : EInternalObjectFlags::None))
+									, uint32{EnumToUnderlyingType(Object ? Object->GetInternalFlags() : EInternalObjectFlags::None)})
 
 static TSet<FPackageId> GAsyncLoading2_DebugPackageIds;
 static FString GAsyncLoading2_DebugPackageNamesString;
@@ -390,23 +427,23 @@ static FAutoConsoleVariableRef CVar_DebugPackageNames(
 	GAsyncLoading2_DebugPackageNamesString,
 	TEXT("Add debug breaks for all listed package names, also automatically added to s.VerbosePackageNames."),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
-	{
-		GAsyncLoading2_DebugPackageIds.Reset();
-		ParsePackageNames(Variable->GetString(), GAsyncLoading2_DebugPackageIds);
-		ParsePackageNames(Variable->GetString(), GAsyncLoading2_VerbosePackageIds);
-		GAsyncLoading2_VerboseLogFilter = GAsyncLoading2_VerbosePackageIds.Num() > 0 ? 1 : 2;
-	}),
+		{
+			GAsyncLoading2_DebugPackageIds.Reset();
+			ParsePackageNames(Variable->GetString(), GAsyncLoading2_DebugPackageIds);
+			ParsePackageNames(Variable->GetString(), GAsyncLoading2_VerbosePackageIds);
+			GAsyncLoading2_VerboseLogFilter = GAsyncLoading2_VerbosePackageIds.Num() > 0 ? 1 : 2;
+		}),
 	ECVF_Default);
 static FAutoConsoleVariableRef CVar_VerbosePackageNames(
 	TEXT("s.VerbosePackageNames"),
 	GAsyncLoading2_VerbosePackageNamesString,
 	TEXT("Restrict verbose logging to listed package names."),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
-	{
-		GAsyncLoading2_VerbosePackageIds.Reset();
-		ParsePackageNames(Variable->GetString(), GAsyncLoading2_VerbosePackageIds);
-		GAsyncLoading2_VerboseLogFilter = GAsyncLoading2_VerbosePackageIds.Num() > 0 ? 1 : 2;
-	}),
+		{
+			GAsyncLoading2_VerbosePackageIds.Reset();
+			ParsePackageNames(Variable->GetString(), GAsyncLoading2_VerbosePackageIds);
+			GAsyncLoading2_VerboseLogFilter = GAsyncLoading2_VerbosePackageIds.Num() > 0 ? 1 : 2;
+		}),
 	ECVF_Default);
 #endif
 
@@ -429,7 +466,7 @@ if (GAsyncLoading2_DebugPackageIds.Contains(PackageId)) \
 }
 
 // The ELogVerbosity::VerbosityMask is used to silence PVS,
-// using constexpr gave the same warning, and the disable comment can can't be used in a macro: //-V501
+// using constexpr gave the same warning, and the disable comment can can't be used in a macro: //-V501 
 // warning V501: There are identical sub-expressions 'ELogVerbosity::Verbose' to the left and to the right of the '<' operator.
 #define UE_ASYNC_PACKAGE_LOG(Verbosity, PackageDesc, LogDesc, Format, ...) \
 if ((ELogVerbosity::Type(ELogVerbosity::Verbosity & ELogVerbosity::VerbosityMask) < ELogVerbosity::Verbose) || \
@@ -466,7 +503,15 @@ static FAutoConsoleVariableRef CVarGRemoveUnreachableObjectsOnGT(
 	GRemoveUnreachableObjectsOnGT,
 	TEXT("Remove unreachable objects from GlobalImportStore on the GT from the GC callback NotifyUnreachableObjects (slow)."),
 	ECVF_Default
-	);
+);
+
+static bool GShrinkGlobalImportStoreOnGT = false;
+static FAutoConsoleVariableRef CVarGShrinkGlobalImportStoreOnGT(
+	TEXT("s.ShrinkGlobalImportStoreOnGT"),
+	GShrinkGlobalImportStoreOnGT,
+	TEXT("Shrink the GlobalImportStore's working set of memory on the GT from the GC callback NotifyUnreachableObjects."),
+	ECVF_Default
+);
 
 #if UE_BUILD_DEBUG || (UE_BUILD_DEVELOPMENT && !WITH_EDITOR)
 static bool GVerifyUnreachableObjects = true;
@@ -481,14 +526,14 @@ static FAutoConsoleVariableRef CVarGVerifyUnreachableObjects(
 	GVerifyUnreachableObjects,
 	TEXT("Run GlobalImportStore verifications for unreachable objects from the GC callback NotifyUnreachableObjects (slow)."),
 	ECVF_Default
-	);
+);
 
 static FAutoConsoleVariableRef CVarGVerifyObjectLoadFlags(
 	TEXT("s.VerifyObjectLoadFlags"),
 	GVerifyObjectLoadFlags,
 	TEXT("Run AsyncFlags verifications for all objects when finished loading from the GC callback NotifyUnreachableObjects (slow)."),
 	ECVF_Default
-	);
+);
 
 static bool GAllowMultithreadedLoading = false;
 static FAutoConsoleVariableRef CVarGAllowMultithreadedLoading(
@@ -496,15 +541,21 @@ static FAutoConsoleVariableRef CVarGAllowMultithreadedLoading(
 	GAllowMultithreadedLoading,
 	TEXT("Allow some loading steps to be fully multithreaded."),
 	ECVF_Default
-	);
+);
 
-static bool GUsePostloadGroupsWithIOStore = true;
-static FAutoConsoleVariableRef CVarGUsePostloadGroupsWithIOStore(
-	TEXT("s.UsePostloadGroupsWithIOStore"),
-	GUsePostloadGroupsWithIOStore,
-	TEXT("Postload groups reduces the likelihood of race conditions between the loading thread and the game thread but are slower."),
+#if WITH_EDITOR || ENABLE_PGO_PROFILE
+static float GAsyncCreatePackagesFromQueueMaxTimeLimitMs = 0.0f;
+#else
+static float GAsyncCreatePackagesFromQueueMaxTimeLimitMs = 2.5f;
+#endif
+static FAutoConsoleVariableRef CVarAsyncCreatePackagesFromQueueMaxTimeLimitMs(
+	TEXT("s.AsyncCreatePackagesFromQueueMaxTimeLimitMs"),
+	GAsyncCreatePackagesFromQueueMaxTimeLimitMs,
+	TEXT("Limit the time spent in CreateAsyncPackagesFromQueue when running on the ALT.\n")
+	TEXT("This can improve throughput when s.AllowMultithreadedLoading is enabled by allowing MT work to kick off earlier."),
 	ECVF_Default
 );
+
 
 static bool GOnlyProcessRequiredPackagesWhenSyncLoading = true;
 static FAutoConsoleVariableRef CVarGOnlyProcessRequiredPackagesWhenSyncLoading(
@@ -522,6 +573,21 @@ static FAutoConsoleVariableRef CVarGFailLoadOnNotInstalledImport(
 	ECVF_Default
 );
 
+static bool GFailLoadOnMissingImport = false;
+static FAutoConsoleVariableRef CVarGFailLoadOnMissingImport(
+	TEXT("s.FailLoadOnMissingImport"),
+	GFailLoadOnMissingImport,
+	TEXT("Fail package load if an imported package is missing (cannot be found when it should be, i.e. this does not apply to packages that are NotInstalled)"),
+	ECVF_Default
+);
+
+static bool GAllowPackageRedirectorSupport = WITH_EDITOR;
+static FAutoConsoleVariableRef CVarGAllowPackageRedirectorSupport(
+	TEXT("s.AllowPackageRedirectorSupport"),
+	GAllowPackageRedirectorSupport,
+	TEXT("Whether to use package redirector support."),
+	ECVF_Default
+);
 
 #if WITH_EDITOR
 // This is important for the editor because the linker can end up recreating missing exports from its CreateImport function.
@@ -572,6 +638,14 @@ static FAutoConsoleVariableRef CVarDetectRaceDuringLoading(
 	TEXT("Activate the race detector during loading periods"),
 	ECVF_Default
 );
+
+static float GDetectRaceGracePeriod = 1.0f;
+static FAutoConsoleVariableRef CVarDetectRaceGracePeriod(
+	TEXT("s.DetectRaceGracePeriod"),
+	GDetectRaceGracePeriod,
+	TEXT("Amount of seconds to stay on after all loading is done. Can improve performance by reducing the rate of toggling."),
+	ECVF_Default
+);
 #endif // USING_INSTRUMENTATION
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(CORE_API, Basic);
@@ -582,10 +656,8 @@ TRACE_DECLARE_ATOMIC_INT_COUNTER(AsyncLoadingLoadingPackages, TEXT("AsyncLoading
 TRACE_DECLARE_ATOMIC_INT_COUNTER(AsyncLoadingPackagesWithRemainingWork, TEXT("AsyncLoading/PackagesWithRemainingWork"));
 TRACE_DECLARE_ATOMIC_INT_COUNTER(AsyncLoadingPendingIoRequests, TEXT("AsyncLoading/PendingIoRequests"));
 TRACE_DECLARE_ATOMIC_MEMORY_COUNTER(AsyncLoadingTotalLoaded, TEXT("AsyncLoading/TotalLoaded"));
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
 TRACE_DECLARE_ATOMIC_INT_COUNTER(AsyncLoadingFileSystemLoads, TEXT("AsyncLoadingThread/FileSystemLoads"));
 TRACE_DECLARE_ATOMIC_INT_COUNTER(AsyncLoadingIoStoreLoads, TEXT("AsyncLoadingThread/IoStoreLoads"));
-#endif
 
 FString FormatPackageId(FPackageId PackageId)
 {
@@ -601,42 +673,40 @@ FString FormatPackageId(FPackageId PackageId)
 static bool AsyncLoading2_ShouldSkipLoadingExport(const EExportFilterFlags FilterFlags)
 {
 #if WITH_EDITOR
-		return false;
+	return false;
 #elif UE_SERVER
-		return !!(static_cast<uint32>(FilterFlags) & static_cast<uint32>(EExportFilterFlags::NotForServer));
+	return !!(static_cast<uint32>(FilterFlags) & static_cast<uint32>(EExportFilterFlags::NotForServer));
 #elif !WITH_SERVER_CODE
-		return !!(static_cast<uint32>(FilterFlags) & static_cast<uint32>(EExportFilterFlags::NotForClient));
+	return !!(static_cast<uint32>(FilterFlags) & static_cast<uint32>(EExportFilterFlags::NotForClient));
 #else
-		static const bool bIsDedicatedServer = !GIsClient && GIsServer;
-		static const bool bIsClientOnly = GIsClient && !GIsServer;
+	static const bool bIsDedicatedServer = !GIsClient && GIsServer;
+	static const bool bIsClientOnly = GIsClient && !GIsServer;
 
-		if (bIsDedicatedServer && static_cast<uint32>(FilterFlags) & static_cast<uint32>(EExportFilterFlags::NotForServer))
-		{
-			return true;
-		}
+	if (bIsDedicatedServer && static_cast<uint32>(FilterFlags) & static_cast<uint32>(EExportFilterFlags::NotForServer))
+	{
+		return true;
+	}
 
-		if (bIsClientOnly && static_cast<uint32>(FilterFlags) & static_cast<uint32>(EExportFilterFlags::NotForClient))
-		{
-			return true;
-		}
+	if (bIsClientOnly && static_cast<uint32>(FilterFlags) & static_cast<uint32>(EExportFilterFlags::NotForClient))
+	{
+		return true;
+	}
 
-		return false;
+	return false;
 #endif
 }
 
-#if WITH_EDITOR
 /** Returns the CoreRedirected package name. Otherwise returns the name unchanged. */
 FName ApplyPackageNameRedirections(FName PackageName)
 {
 	FName RedirectedName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(NAME_None, NAME_None, PackageName)).PackageName;
 	if (RedirectedName != PackageName)
 	{
-		UE_LOG(LogStreaming, Verbose, TEXT("Applying core redirection for package %s to package %s"), *PackageName.ToString(), *RedirectedName.ToString());
+		UE_LOGF(LogStreaming, Verbose, "Applying core redirection for package %ls to package %ls", *PackageName.ToString(), *RedirectedName.ToString());
 	}
 
 	return RedirectedName;
 }
-#endif
 
 /** Returns localized package name to load when running as -game or using loose cooked files in a runtime process. Otherwise returns the name unchanged. */
 FName ApplyLooseFileLocalizationPackageNameRedirects(FName PackageName)
@@ -647,7 +717,7 @@ FName ApplyLooseFileLocalizationPackageNameRedirects(FName PackageName)
 		FName RedirectedName = FPackageLocalizationManager::Get().FindLocalizedPackageName(PackageName);
 		if (!RedirectedName.IsNone())
 		{
-			UE_LOG(LogStreaming, Verbose, TEXT("Applying localization redirection for package %s to package %s"), *PackageName.ToString(), *RedirectedName.ToString());
+			UE_LOGF(LogStreaming, Verbose, "Applying localization redirection for package %ls to package %ls", *PackageName.ToString(), *RedirectedName.ToString());
 			PackageName = RedirectedName;
 		}
 	}
@@ -697,6 +767,12 @@ struct FPackageReferencer
 	}
 };
 
+struct FLoadedObjectRenamed
+{
+	int32 ObjectIndex;
+	UObject* Object;
+};
+
 struct FPackageRequest
 {
 	int32 RequestId = -1;
@@ -730,7 +806,7 @@ struct FPackageRequest
 			LoadFlags,
 			PIEInstanceID,
 #endif
-			InstancingContext ? *InstancingContext : FLinkerInstancingContext(),
+			InstancingContext ? FLinkerInstancingContext(*InstancingContext, FLinkerInstancingContext::EContextSharingMode::Link) : FLinkerInstancingContext(),
 			CustomName,
 			PackagePath,
 			MoveTemp(PackageLoadedDelegate),
@@ -749,8 +825,8 @@ const TCHAR* LexToString(EPackageLoader PackageLoader)
 	case EPackageLoader::Zen: return TEXT("Zen");
 	case EPackageLoader::Unknown: return TEXT("Unknown");
 	default:
-		checkNoEntry();
-		return TEXT("Not Implemented");
+	checkNoEntry();
+	return TEXT("Not Implemented");
 	}
 };
 
@@ -782,7 +858,7 @@ struct FAsyncPackageDesc2
 	FPackagePath PackagePathToLoad;
 	// Package referencer
 	FPackageReferencer PackageReferencer;
-	// Packages with a custom name can't be imported
+	// If the package can be imported
 	bool bCanBeImported;
 	// Indicates which loader to use when loading the package
 	EPackageLoader Loader;
@@ -793,7 +869,7 @@ struct FAsyncPackageDesc2
 		FPackageId PackageIdToLoad,
 		EPackageLoader Loader)
 	{
-		// Note, we intentionally create FAsyncPackageDesc2 for missing packages for deferred
+		// Note, we intentionally create FAsyncPackageDesc2 for missing packages for deferred 
 		// processing so it's possible for the Loader to be EPackageLoader::Unknown
 		return FAsyncPackageDesc2
 		{
@@ -810,11 +886,7 @@ struct FAsyncPackageDesc2
 			UPackageName,
 			MoveTemp(Request.PackagePath),
 			Request.PackageReferencer,
-#if WITH_EDITOR
 			true,
-#else
-			Request.CustomName.IsNone(),
-#endif
 			Loader
 		};
 	}
@@ -827,7 +899,7 @@ struct FAsyncPackageDesc2
 		FPackagePath&& PackagePathToLoad,
 		EPackageLoader Loader)
 	{
-		// Note, we intentionally create FAsyncPackageDesc2 for missing packages for deferred
+		// Note, we intentionally create FAsyncPackageDesc2 for missing packages for deferred 
 		// processing so it's possible for the Loader to be EPackageLoader::Unknown
 		return FAsyncPackageDesc2
 		{
@@ -859,6 +931,52 @@ struct FUnreachableObject
 
 using FUnreachableObjects = TArray<FUnreachableObject>;
 
+// Provides us with a way to profile contention.
+class FAsyncLoadingMutex
+{
+	UE::FSharedMutex Mutex;
+public:
+	void Lock()
+	{
+		if (!Mutex.TryLock())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncLoadingMutexWriteLockContention);
+			Mutex.Lock();
+		}
+	}
+	
+	bool IsLocked() const
+	{
+		return Mutex.IsLocked();
+	}
+	
+	void Unlock()
+	{
+		Mutex.Unlock();
+	}
+
+	void LockShared()
+	{
+		if (!Mutex.TryLockShared())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncLoadingMutexReadLockContention);
+			Mutex.LockShared();
+		}
+	}
+
+	bool IsLockShared() const
+	{
+		return Mutex.IsLockShared();
+	}
+
+	void UnlockShared()
+	{
+		Mutex.UnlockShared();
+	}
+};
+
+// This needs to stay below 48 bytes as much as possible
+// in the runtime version, the next bin size is currently 64 bytes.
 class FLoadedPackageRef
 {
 private:
@@ -866,6 +984,7 @@ private:
 	friend class FPublicExportMapBasicTest;
 	friend class FPublicExportMapIterationTest;
 	friend class FPublicExportMapPreInsertPublicExportsTest;
+	template <int32 Type> friend class FLockedPackageRef;
 
 	class FPublicExportMap
 	{
@@ -968,7 +1087,7 @@ private:
 					return;
 				}
 
-				// Either:
+				// Either: 
 				// 	We're empty so we can just insert all the hashes with an associated value of -1 and sort.
 				//  We have a single pair in the SingleItemKey/SingleItemValue slots that we want to keep the mapping for.
 				const uint64 OldKey = Capacity == 1 ? SingleItemKey : 0;
@@ -1052,7 +1171,7 @@ private:
 				}
 
 				// We expect the most common case here to be KeysToAdd.Num() == 0 as we're likely to be reloading the same package data.
-				// If we aren't, it implies some UGC/delivered content scenario where the old content was not fully GC'd before attemping
+				// If we aren't, it implies some UGC/delivered content scenario where the old content was not fully GC'd before attemping 
 				// to reload the newly downloaded version.
 				if (KeysToAdd.Num() > 0)
 				{
@@ -1091,20 +1210,23 @@ private:
 			}
 		}
 
-		void Store(uint64 ExportHash, int32 ObjectIndex)
+		void Store(uint64 ExportHash, int32 ObjectIndex, int32 Index = INDEX_NONE)
 		{
 			checkf(ExportHash, TEXT("Invalid to store a hash of 0 in this map"));
 			checkf(ObjectIndex != InvalidValue, TEXT("Use Remove() instead"));
 
 			TArrayView<uint64> Keys = GetKeys();
 			TArrayView<int32> Values = GetValues();
-			int32 Index = Algo::LowerBound(Keys, ExportHash);
+			if (Index == INDEX_NONE)
+			{
+				Index = Algo::LowerBound(Keys, ExportHash);
+			}
 			if (Index < Capacity && Keys[Index] == ExportHash)
 			{
 				// Slot already exists so reuse it
 				int32& ExistingValue = Values[Index];
 
-				// If we are storing a valid value on top of an invalid value
+				// If we are storing a valid value on top of an invalid value 
 				// we have increased the number of valid indices
 				Count += ExistingValue == InvalidValue;
 				ExistingValue = ObjectIndex;
@@ -1153,11 +1275,15 @@ private:
 			return false;
 		}
 
-		// Returns the value stored if any, returing InvalidValue for not present or removed values
-		int32 Find(uint64 ExportHash)
+		// Returns the value stored if any, returning InvalidValue for not present or removed values
+		int32 Find(uint64 ExportHash, int32* OutHashIndex = nullptr)
 		{
 			TArrayView<uint64> Keys = GetKeys();
 			int32 Index = Algo::LowerBound(Keys, ExportHash);
+			if (OutHashIndex)
+			{
+				*OutHashIndex = Index;
+			}
 			if (Index < Capacity && Keys[Index] == ExportHash)
 			{
 				TArrayView<int32> Values = GetValues();
@@ -1309,8 +1435,8 @@ private:
 		};
 
 		// Capacity is the total number of keys stored, not necessarily number of keys that map to valid values
-		// Capacity == 1 means we use SingleItemKey and SingleItemValue
-		// Capacity > 1 means we use Allocation
+		// Capacity == 1 means we use SingleItemKey and SingleItemValue 
+		// Capacity > 1 means we use Allocation 
 		// Count represents the total valid values (non-invalid values, the objects may still be unreachable)
 		int32 Count = 0;
 		int32 Capacity = 0;
@@ -1320,58 +1446,141 @@ private:
 	FPublicExportMap PublicExportMap;
 	FName OriginalPackageName;
 	int32 PackageObjectIndex = -1;
-	int32 RefCount = 0;
+	uint32 PackageRefCount = 0;         // Package references during loading activity. We've seen 16-bit not being enough, 24-bit should probably be enough if we need to compact it in the future.
+#if WITH_EDITOR
 	int32 ExportCount = -1;
+#endif
+	std::atomic<uint16> RefCount = 1;   // Only taken by thread activity, the max count should be proportional to the number of worker threads.
+
+	// This mutex protects all the fields of this class via a FLockedPackageRef at the exception of RefCount, 
+	// which is a typical reference counting using an atomic for synchronization.
+	FAsyncLoadingMutex Mutex;
 	EPackageExtension PackageHeaderExtension = EPackageExtension::Unspecified;
 	EPackageLoader PackageLoader = EPackageLoader::Unknown;
-	bool bAreAllPublicExportsLoaded = false;
-	bool bIsMissing = false;
-	bool bHasFailed = false;
-	bool bHasBeenLoadedDebug = false;
-
+	uint8 bWasFullyLoaded : 1 = false;				// Was the package loading ever completed
+	uint8 bAreAllPublicExportsLoaded : 1 = false;	// Are all loaded objects still valid
+	uint8 bIsNotInstalled : 1 = false;
+	uint8 bIsMissing : 1 = false;
+	uint8 bHasFailed : 1 = false;
+	uint8 bHasBeenLoadedDebug : 1 = false;
+	
+	void Reset()
+	{
+		check(Mutex.IsLocked());
+		PublicExportMap = FPublicExportMap();
+		OriginalPackageName = FName();
+		PackageObjectIndex = -1;
+		PackageRefCount = 0;
+#if WITH_EDITOR
+		ExportCount = -1;
+#endif
+		PackageHeaderExtension = EPackageExtension::Unspecified;
+		PackageLoader = EPackageLoader::Unknown;
+		bWasFullyLoaded = false;
+		bAreAllPublicExportsLoaded = false;
+		bIsNotInstalled = false;
+		bIsMissing = false;
+		bHasFailed = false;
+		bHasBeenLoadedDebug = false;
+	}
 public:
+	void AddRef()
+	{
+		check(GetRefCount() < TNumericLimits<decltype(RefCount.load())>::Max());
+		RefCount.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	void Release()
+	{
+		if (RefCount.fetch_sub(1, std::memory_order_relaxed) == 1)
+		{
+			delete this;
+		}
+	}
+	
+	int32 GetRefCount() const
+	{
+		return RefCount.load(std::memory_order_relaxed);
+	}
+
 	FLoadedPackageRef() = default;
 
 	FLoadedPackageRef(const FLoadedPackageRef& Other) = delete;
-
-	FLoadedPackageRef(FLoadedPackageRef&& Other) = default;
-
+	FLoadedPackageRef(FLoadedPackageRef&& Other) = delete;
 	FLoadedPackageRef& operator=(const FLoadedPackageRef& Other) = delete;
+	FLoadedPackageRef& operator=(FLoadedPackageRef&& Other) = delete;
 
-	FLoadedPackageRef& operator=(FLoadedPackageRef&& Other) = default;
-
-	inline int32 GetRefCount() const
+	void AddPackageRef()
 	{
-		return RefCount;
+		check(Mutex.IsLocked());
+		check(PackageRefCount < TNumericLimits<decltype(PackageRefCount)>::Max());
+		++PackageRefCount;
+	}
+
+	void ReleasePackageRef()
+	{
+		check(Mutex.IsLocked());
+		check(PackageRefCount > 0);
+		--PackageRefCount;
+	}
+
+	inline int32 GetPackageRefCount() const
+	{
+		check(Mutex.IsLocked() || Mutex.IsLockShared());
+		return PackageRefCount;
 	}
 
 	inline FName GetOriginalPackageName() const
 	{
+		check(Mutex.IsLocked() || Mutex.IsLockShared());
 		return OriginalPackageName;
 	}
 
 	inline bool HasPackage() const
 	{
+		check(Mutex.IsLocked() || Mutex.IsLockShared());
 		return PackageObjectIndex >= 0;
 	}
 
 	inline bool HasErrors() const
 	{
-		return bHasFailed || bIsMissing;
+		check(Mutex.IsLocked() || Mutex.IsLockShared());
+		return bHasFailed || bIsMissing || bIsNotInstalled;
+	}
+
+	inline bool IsFailed() const
+	{
+		check(Mutex.IsLocked() || Mutex.IsLockShared());
+		return bHasFailed;
+	}
+
+	inline bool IsMissing() const
+	{
+		check(Mutex.IsLocked() || Mutex.IsLockShared());
+		return bIsMissing;
+	}
+
+	inline bool IsNotInstalled() const
+	{
+		check(Mutex.IsLocked() || Mutex.IsLockShared());
+		return bIsNotInstalled;
 	}
 
 	inline EPackageLoader GetPackageLoader() const
 	{
+		check(Mutex.IsLocked() || Mutex.IsLockShared());
 		return PackageLoader;
 	}
 
 	inline EPackageExtension GetPackageHeaderExtension() const
 	{
+		check(Mutex.IsLocked() || Mutex.IsLockShared());
 		return PackageHeaderExtension;
 	}
 
 	inline UPackage* GetPackage() const
 	{
+		check(Mutex.IsLocked() || Mutex.IsLockShared());
 		if (HasPackage())
 		{
 			return static_cast<UPackage*>(GUObjectArray.IndexToObject(PackageObjectIndex)->GetObject());
@@ -1381,8 +1590,11 @@ public:
 
 	inline void SetPackage(UPackage* InPackage)
 	{
+		check(Mutex.IsLocked());
+		check(!bWasFullyLoaded);
 		check(!bAreAllPublicExportsLoaded);
 		check(!bIsMissing);
+		check(!bIsNotInstalled);
 		check(!bHasFailed);
 		check(!HasPackage());
 		if (InPackage)
@@ -1399,14 +1611,16 @@ public:
 
 	void RemoveUnreferencedObsoletePackage()
 	{
-		check(RefCount == 0);
-		*this = FLoadedPackageRef();
+		check(PackageRefCount == 0);
+		Reset();
 	}
 
 	void ReplaceReferencedRenamedPackage(UPackage* NewPackage)
 	{
+		check(Mutex.IsLocked());
 		// keep RefCount and PublicExportMap while resetting all other state,
 		// the public exports will be replaced one by one from StoreGlobalObject
+		bWasFullyLoaded = false;
 		bAreAllPublicExportsLoaded = false;
 		bIsMissing = false;
 		bHasFailed = false;
@@ -1417,15 +1631,19 @@ public:
 
 	inline bool AreAllPublicExportsLoaded() const
 	{
+		check(Mutex.IsLocked() || Mutex.IsLockShared());
 		return bAreAllPublicExportsLoaded && OriginalPackageName == GetPackage()->GetFName();
 	}
 
 	inline void SetAllPublicExportsLoaded(bool bSnapshotExportCount)
 	{
+		check(Mutex.IsLocked());
 		check(!bIsMissing);
+		check(!bIsNotInstalled);
 		check(!bHasFailed);
 		check(HasPackage());
 		bIsMissing = false;
+		bWasFullyLoaded = true;
 		bAreAllPublicExportsLoaded = true;
 		bHasBeenLoadedDebug = true;
 #if WITH_EDITOR
@@ -1438,42 +1656,64 @@ public:
 
 	inline void SetIsMissingPackage()
 	{
+		check(Mutex.IsLocked());
+		check(!bWasFullyLoaded);
 		check(!bAreAllPublicExportsLoaded);
 		check(!HasPackage());
 		bIsMissing = true;
+		bWasFullyLoaded = false;
+		bAreAllPublicExportsLoaded = false;
+	}
+
+	inline void SetIsNotInstalledPackage()
+	{
+		check(Mutex.IsLocked());
+		check(!bWasFullyLoaded);
+		check(!bAreAllPublicExportsLoaded);
+		check(!HasPackage());
+		bIsNotInstalled = true;
+		bWasFullyLoaded = false;
 		bAreAllPublicExportsLoaded = false;
 	}
 
 	inline void ClearErrorFlags()
 	{
+		check(Mutex.IsLocked());
+		bIsNotInstalled = false;
 		bIsMissing = false;
 		bHasFailed = false;
 	}
 
 	inline void SetHasFailed()
 	{
+		check(Mutex.IsLocked());
 		bHasFailed = true;
 	}
 
 	FPublicExportMap::FValueIterator GetPublicExportObjectIndices()
 	{
+		check(Mutex.IsLocked() || Mutex.IsLockShared());
 		return PublicExportMap.CreateValueIterator();
 	}
 
 	/** Insert all the given exports into the map by their hash, storing a non-present/null value for any objects that are not already in the map */
 	void PreInsertPublicExports(TConstArrayView<TConstArrayView<FExportMapEntry>> Exports)
 	{
+		check(Mutex.IsLocked());
 		PublicExportMap.PreInsertPublicExports(Exports);
 	}
 
-	void StorePublicExport(uint64 ExportHash, UObject* Object)
+	void StorePublicExport(uint64 ExportHash, int32 HashIndex, UObject* Object)
 	{
-		PublicExportMap.Store(ExportHash, GUObjectArray.ObjectToIndex(Object));
+		check(Mutex.IsLocked());
+		PublicExportMap.Store(ExportHash, GUObjectArray.ObjectToIndex(Object), HashIndex);
 	}
 
 	void RemovePublicExport(uint64 ExportHash, FName ObjectName = NAME_None)
 	{
+		check(Mutex.IsLocked());
 		check(!bIsMissing);
+		check(!bIsNotInstalled);
 		check(HasPackage());
 		if (PublicExportMap.Remove(ExportHash))
 		{
@@ -1482,9 +1722,10 @@ public:
 		}
 	}
 
-	UObject* GetPublicExport(uint64 ExportHash)
+	UObject* GetPublicExport(uint64 ExportHash, int32* OutHashIndex = nullptr)
 	{
-		int32 ObjectIndex = PublicExportMap.Find(ExportHash);
+		check(Mutex.IsLocked() || Mutex.IsLockShared());
+		int32 ObjectIndex = PublicExportMap.Find(ExportHash, OutHashIndex);
 		if (ObjectIndex >= 0)
 		{
 			return static_cast<UObject*>(GUObjectArray.IndexToObject(ObjectIndex)->GetObject());
@@ -1494,6 +1735,7 @@ public:
 
 	void PinPublicExportsForGC(TArray<int32>& OutUnreachableObjectIndices)
 	{
+		check(Mutex.IsLocked());
 		UPackage* Package = GetPackage();
 		UE_ASYNC_UPACKAGE_DEBUG(Package);
 
@@ -1513,7 +1755,7 @@ public:
 		// Only reload if we ever got snapshotted after a proper load and the export count has shrinked since the package was last loaded
 		if (GReloadPackagesWithGCedExports && bAreAllPublicExportsLoaded && ExportCount > PublicExportMap.Num())
 		{
-			UE_LOG(LogStreaming, Log, TEXT("Reloading %s because %d on %d exports were GCed since it was loaded"), *Package->GetPathName(), ExportCount - PublicExportMap.Num(), ExportCount);
+			UE_LOGF(LogStreaming, Log, "Reloading %ls because %d on %d exports were GCed since it was loaded", *Package->GetPathName(), ExportCount - PublicExportMap.Num(), ExportCount);
 			bAreAllPublicExportsLoaded = false;
 		}
 #endif
@@ -1523,6 +1765,7 @@ public:
 
 	void UnpinPublicExportsForGC()
 	{
+		check(Mutex.IsLocked());
 		UPackage* Package = GetPackage();
 		UE_ASYNC_UPACKAGE_DEBUG(Package);
 
@@ -1541,7 +1784,7 @@ class FLoadedPackageCellsRef
 	friend class FAsyncLoadingVerseRoot;
 
 private:
-	UE::FMutex Mutex;
+	mutable UE::FMutex Mutex;
 	TAsyncAtomic<bool> bPinned = true;
 	TMap<uint64, Verse::VCell*> PublicExportMap;
 
@@ -1565,7 +1808,7 @@ public:
 		PublicExportMap.Add(ExportHash, Cell);
 	}
 
-	Verse::VCell* GetPublicCellExport(uint64 ExportHash)
+	Verse::VCell* GetPublicCellExport(uint64 ExportHash) const
 	{
 		check(bPinned);
 		UE::TUniqueLock Lock(Mutex);
@@ -1598,6 +1841,23 @@ public:
 	}
 };
 
+struct FAsyncLoadingSharedMutexStripedMapLockingPolicy
+{
+	typedef FAsyncLoadingMutex                  MutexType;
+	typedef UE::TUniqueLock<MutexType>          ExclusiveLockType;
+	typedef UE::TSharedLock<MutexType>          SharedLockType;
+};
+
+template <
+	int32 BucketCount,
+	typename KeyType,
+	typename ValueType,
+	typename SetAllocator = FDefaultSetAllocator,
+	typename KeyFuncs = TDefaultMapHashableKeyFuncs<KeyType, ValueType, false>,
+	typename LockingPolicy = FAsyncLoadingSharedMutexStripedMapLockingPolicy
+>
+using TAsyncLoadingStripedMap = TStripedMap<BucketCount, KeyType, ValueType, SetAllocator, KeyFuncs, LockingPolicy>;
+
 #if ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING
 class FCookedScriptObjectsDebug
 {
@@ -1610,11 +1870,97 @@ public:
 	FCookedScriptObjectsDebug();
 	~FCookedScriptObjectsDebug();
 	bool IsEnabled() const { return Objects.Num() > 0; }
-	void TrimDebugData(const TMap<FPackageObjectIndex, UObject*>& RuntimeScriptObjects);
+	void TrimDebugData(const TAsyncLoadingStripedMap<4, FPackageObjectIndex, UObject*>& RuntimeScriptObjects);
 	void OnCompiledInUObjectsRegistered(FName, ECompiledInUObjectsRegisteredStatus Status);
 	FString GetPathName(FPackageObjectIndex Index) const;
 };
 #endif
+
+template <int32 Type>
+class FLockedPackageRef
+{
+private:
+	TRefCountPtr<FLoadedPackageRef> PackageRef;
+public:
+	FLockedPackageRef(const FLockedPackageRef&) = delete;
+	FLockedPackageRef& operator=(const FLockedPackageRef&) = delete;
+
+	FLockedPackageRef(FLockedPackageRef&& Other)
+	{
+		PackageRef  = Other.PackageRef;
+		Other.PackageRef = nullptr;
+	}
+
+	FLockedPackageRef& operator=(FLockedPackageRef&& Other)
+	{
+		if (this != &Other)
+		{
+			Reset();
+			PackageRef = Other.PackageRef;
+			Other.PackageRef = nullptr;
+		}
+
+		return *this;
+	}
+
+	FLoadedPackageRef* Get() const { return PackageRef.GetReference(); }
+
+	FLockedPackageRef() = default;
+
+	FLoadedPackageRef& operator*() { return *PackageRef; }
+	FLoadedPackageRef* operator ->()
+	{
+		return PackageRef.GetReference();
+	}
+
+	operator bool() const
+	{
+		return PackageRef != nullptr;
+	}
+
+	void Reset()
+	{
+		if (PackageRef)
+		{
+			static_assert(Type >= 0 && Type <= 1);
+			if constexpr (Type == 0)
+			{
+				PackageRef->Mutex.UnlockShared();
+			}
+			else
+			{
+				PackageRef->Mutex.Unlock();
+			}
+
+			PackageRef = nullptr;
+		}
+	}
+
+	FLockedPackageRef(TRefCountPtr<FLoadedPackageRef> InPackageRef)
+		: PackageRef(InPackageRef)
+	{
+		if (PackageRef)
+		{
+			static_assert(Type >= 0 && Type <= 1);
+			if constexpr (Type == 0)
+			{
+				PackageRef->Mutex.LockShared();
+			}
+			else
+			{
+				PackageRef->Mutex.Lock();
+			}
+		}
+	}
+
+	~FLockedPackageRef()
+	{
+		Reset();
+	}
+};
+
+using FReadLockedPackageRef = FLockedPackageRef<0>;
+using FWriteLockedPackageRef = FLockedPackageRef<1>;
 
 class FGlobalImportStore
 {
@@ -1625,32 +1971,29 @@ private:
 	FAsyncLoadingThread2& AsyncLoadingThread;
 	// Packages in active loading or completely loaded packages, with Desc.UPackageId as key.
 	// Does not track temp packages with custom UPackage names, since they are never imorted by other packages.
-	mutable FRWLock PackagesLock;
-	TMap<FPackageId, FLoadedPackageRef> Packages;
+	TAsyncLoadingStripedMap<4, FPackageId, TRefCountPtr<FLoadedPackageRef>> Packages;
+ 	// Contention is currently negligible so only use TStripedMap as a thread-safe TMap with just 1 stripe.
 	// Packages in active loading that export VCells. Stored separately from FLoadedPackageRefs to save space.
-	TMap<FPackageId, FLoadedPackageCellsRef> PackageCells;
-	// PackageCells is read and written from ALT and read from Verse GC thread.
-	UE::FMutex PackageCellsMutex;
+	TAsyncLoadingStripedMap<4, FPackageId, FLoadedPackageCellsRef> PackageCells;
 	// All native script objects (structs, enums, classes, CDOs and their subobjects) from the initial load phase
-	TMap<FPackageObjectIndex, UObject*> ScriptObjects;
+	TAsyncLoadingStripedMap<4, FPackageObjectIndex, UObject*> ScriptObjects;
 	// Built-in VCells always defined by the Verse VM.
-	TMap<FPackageObjectIndex, Verse::VCell*> ScriptCells;
-	// We need to protect ScriptObjects as it is accessed from both GT and ALT.
-	mutable FRWLock ScriptObjectsLock;
+	TAsyncLoadingStripedMap<4, FPackageObjectIndex, Verse::VCell*> ScriptCells;
 	// All currently loaded public export objects from any loaded package
-	TMap<int32, FPublicExportKey> ObjectIndexToPublicExport;
+	TAsyncLoadingStripedMap<4, int32, FPublicExportKey> ObjectIndexToPublicExport;
 #if ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING
 public:
 	FCookedScriptObjectsDebug CookedScriptObjectsDebug;
 private:
 #endif
 
-	// Process all the deferred deletion for packages that are finished loading
-	void FlushDeferredDeletePackagesQueue();
+	// Process all the deferred cleanups for packages that are finished loading
+	void FlushDeferredCleanupPackagesQueue();
 public:
 	FGlobalImportStore(FAsyncLoadingThread2& InAsyncLoadingThread)
 		: AsyncLoadingThread(InAsyncLoadingThread)
 	{
+		LLM_SCOPE_BYTAG(AsyncLoading_GlobalImportStore);
 		Packages.Reserve(32768);
 		ScriptObjects.Reserve(32768);
 		ObjectIndexToPublicExport.Reserve(32768);
@@ -1658,19 +2001,16 @@ public:
 
 	int32 GetStoredPackagesCount() const
 	{
-		FReadScopeLock ScopeLock(PackagesLock);
 		return Packages.Num();
 	}
 
 	int32 GetStoredScriptObjectsCount() const
 	{
-		FReadScopeLock ScopeLock(ScriptObjectsLock);
 		return ScriptObjects.Num();
 	}
 
 	SIZE_T GetStoredScriptObjectsAllocatedSize() const
 	{
-		FReadScopeLock ScopeLock(ScriptObjectsLock);
 		return ScriptObjects.GetAllocatedSize();
 	}
 
@@ -1679,65 +2019,130 @@ public:
 		return ObjectIndexToPublicExport.Num();
 	}
 
-	inline FLoadedPackageRef* FindPackageRefNoLock(FPackageId PackageId)
+	inline FReadLockedPackageRef FindPackageRef(FPackageId PackageId) const
 	{
-		return Packages.Find(PackageId);
-
-	}
-	inline FLoadedPackageRef* FindPackageRef(FPackageId PackageId)
-	{
-		FReadScopeLock ScopeLock(PackagesLock);
-		return FindPackageRefNoLock(PackageId);
-	}
-
-	inline FLoadedPackageRef& FindPackageRefChecked(FPackageId PackageId, FName Name = FName())
-	{
-		FLoadedPackageRef* PackageRef = FindPackageRef(PackageId);
-		UE_CLOG(!PackageRef, LogStreaming, Fatal, TEXT("FindPackageRefChecked: Package %s (0x%s) has been deleted"),
-			*Name.ToString(), *LexToString(PackageId));
-		return *PackageRef;
+		FReadLockedPackageRef PackageRef;
+		Packages.FindAndApply(PackageId, 
+			[&PackageRef](const TRefCountPtr<FLoadedPackageRef>& Value)
+			{
+				// Take the package lock while inside the stripe lock to avoid races with package removal.
+				PackageRef = Value;
+			}
+		);
+		return PackageRef;
 	}
 
-	inline FLoadedPackageRef& AddPackageRef(FPackageId PackageId, FName PackageNameIfKnown, EPackageLoader PackageLoaderIfKnown, EPackageExtension PackageHeaderExtensionIfKnown)
+	inline FWriteLockedPackageRef FindPackageRefForWrite(FPackageId PackageId)
 	{
-		LLM_SCOPE_BYNAME(TEXT("AsyncLoadPackageStore"));
+		FWriteLockedPackageRef PackageRef;
+		Packages.FindAndApply(PackageId,
+			[&PackageRef](const TRefCountPtr<FLoadedPackageRef>& Value)
+			{
+				// Take the package lock while inside the stripe lock to avoid races with package removal.
+				PackageRef = Value;
+			}
+		);
+		return PackageRef;
+	}
 
-		FlushDeferredDeletePackagesQueue();
+	inline FReadLockedPackageRef FindPackageRefChecked(FPackageId PackageId, FName Name = FName()) const
+	{
+		FReadLockedPackageRef PackageRef = FindPackageRef(PackageId);
+		if (!PackageRef)
+		{
+			UE_LOGF(LogStreaming, Fatal, "FindPackageRefChecked: Package %ls (0x%ls) has been deleted", *Name.ToString(), *LexToString(PackageId));
+		}
+		return PackageRef;
+	}
 
-		FWriteScopeLock ScopeLock(PackagesLock);
-		FLoadedPackageRef& PackageRef = Packages.FindOrAdd(PackageId);
+	inline FWriteLockedPackageRef FindPackageRefCheckedForWrite(FPackageId PackageId, FName Name = FName())
+	{
+		FWriteLockedPackageRef PackageRef = FindPackageRefForWrite(PackageId);
+		if (!PackageRef)
+		{
+			UE_LOGF(LogStreaming, Fatal, "FindPackageRefChecked: Package %ls (0x%ls) has been deleted", *Name.ToString(), *LexToString(PackageId));
+		}
+		return PackageRef;
+	}
+
+	FWriteLockedPackageRef FindOrAddPackageRef(FPackageId PackageId)
+	{
+		FWriteLockedPackageRef PackageRef;
+		Packages.FindOrProduceAndApply(PackageId,
+			[]() { return TRefCountPtr<FLoadedPackageRef>(new FLoadedPackageRef(), false); },
+			[&PackageRef](const TRefCountPtr<FLoadedPackageRef>& Value)
+			{
+				// Take the package lock while inside the stripe lock to avoid races with package removal.
+				PackageRef = Value;
+			}
+		);
+		return PackageRef;
+	}
+
+	FWriteLockedPackageRef TryRemovePackage(FPackageId PackageId)
+	{
+		FWriteLockedPackageRef RemovedPackageRef;
+		if (Packages.RemoveIf(PackageId,
+			[&RemovedPackageRef](TRefCountPtr<FLoadedPackageRef>& Value)
+			{
+				// Take the lock on the package while we're in the stripe lock to make sure no other thread is using that package during its removal.
+				RemovedPackageRef = Value;
+				return true;
+			}))
+		{
+			check(RemovedPackageRef->GetPackageRefCount() == 0);
+
+			// We should be the last remaining refcount
+			check(RemovedPackageRef->GetRefCount() == 1);
+		}
+
+		return RemovedPackageRef;
+	}
+
+	inline FWriteLockedPackageRef AddPackageRef(FPackageId PackageId, FName PackageNameIfKnown, EPackageLoader PackageLoaderIfKnown, EPackageExtension PackageHeaderExtensionIfKnown)
+	{
+		LLM_SCOPE_BYTAG(AsyncLoading_GlobalImportStore);
+
+		// This is currently required by at least 2 different code path marked as such below.
+		// To only flush on demand for these 2 code paths, we'd need to refactor this function so that it's possible to retry a second time in case of failure.
+		// If we do that refactor, we need to take very special care that we don't leave a new Package uninitialized for other threads to see during our retry.
+		// Since that's a non trivial refactor, the flush has been put back here for now to fix asserts caused when packages weren't cleaned fast enough.
+		FlushDeferredCleanupPackagesQueue();
+
+		FWriteLockedPackageRef PackageRef = FindOrAddPackageRef(PackageId);
 
 		// Detect package that have been renamed but are still referenced and attempt to get rid of the references
 		// by flushing the deferred delete packages queue so that we can load the proper package instead.
-		if (PackageRef.RefCount > 0)
+		if (PackageRef->GetPackageRefCount() > 0)
 		{
-			if (UPackage* Package = PackageRef.GetPackage())
+			if (UPackage* Package = PackageRef->GetPackage())
 			{
-				if (PackageRef.GetOriginalPackageName() != Package->GetFName())
+				if (PackageRef->GetOriginalPackageName() != Package->GetFName())
 				{
+					// This path requires that FlushDeferredCleanupPackagesQueue has been run to get rid of all the pending references to packages
 					// Flush failed to clear the remaining references, warn since we want to know about this.
-					if (PackageRef.RefCount > 0)
+					if (PackageRef->GetPackageRefCount() > 0)
 					{
-						UE_LOG(LogStreaming, Warning, TEXT("Package %s was renamed to %s but is unexpectedly still being referenced by other packages being loaded"), *PackageRef.GetOriginalPackageName().ToString(), *Package->GetFName().ToString());
+						UE_LOGF(LogStreaming, Warning, "Package %ls was renamed to %ls but is unexpectedly still being referenced by other packages being loaded", *PackageRef->GetOriginalPackageName().ToString(), *Package->GetFName().ToString());
 					}
 				}
 			}
 		}
 
 		// is this the first reference to a package that already exists?
-		if (PackageRef.RefCount == 0)
+		if (PackageRef->GetPackageRefCount() == 0)
 		{
 			// Remove stale package before searching below as its possible a UEDPIE package got trashed and replaced by a new one
 			// and its important that we find the one that replaced it so we don't try to load it if its a PKG_InMemoryOnly package.
-			if (UPackage* Package = PackageRef.GetPackage())
+			if (UPackage* Package = PackageRef->GetPackage())
 			{
-				if (Package->IsUnreachable() || PackageRef.GetOriginalPackageName() != Package->GetFName())
+				if (Package->IsUnreachable() || PackageRef->GetOriginalPackageName() != Package->GetFName())
 				{
-					RemoveUnreferencedObsoletePackageNoLock(PackageRef);
+					RemoveUnreferencedObsoletePackage(PackageRef);
 				}
 			}
 #if WITH_EDITOR
-			if (!PackageRef.HasPackage() && !PackageNameIfKnown.IsNone())
+			if (!PackageRef->HasPackage() && !PackageNameIfKnown.IsNone())
 			{
 				UPackage* FoundPackage = FindObjectFast<UPackage>(nullptr, PackageNameIfKnown);
 				if (FoundPackage)
@@ -1752,79 +2157,93 @@ public:
 					FPackageId OldPackageId = FoundPackage->GetPackageId();
 					if (OldPackageId.IsValid() && OldPackageId != PackageId)
 					{
-						FLoadedPackageRef* OldPackageRef = Packages.Find(OldPackageId);
-						if (OldPackageRef)
+						// This path requires that FlushDeferredCleanupPackagesQueue has been run to get rid of all the pending references to packages
+						if (FWriteLockedPackageRef RemovedPackageRef = TryRemovePackage(OldPackageId))
 						{
-							UE_LOG(LogStreaming, Log,
-								TEXT("FGlobalImportStore:AddPackageRef: Dropping stale reference to package %s (0x%s) that has been renamed to %s (0x%s)"),
-								*OldPackageRef->GetOriginalPackageName().ToString(),
+							UE_LOGF(LogStreaming, Log,
+								"FGlobalImportStore:AddPackageRef: Dropping stale reference to package %ls (0x%ls) that has been renamed to %ls (0x%ls)",
+								*RemovedPackageRef->GetOriginalPackageName().ToString(),
 								*LexToString(OldPackageId),
 								*FoundPackage->GetName(),
 								*LexToString(PackageId)
 							);
 
-							check(OldPackageRef->GetRefCount() == 0);
-							RemoveUnreferencedObsoletePackageNoLock(*OldPackageRef);
-							RemovePackageNoLock(OldPackageId);
+							PackageCells.Remove(OldPackageId);
+							RemoveUnreferencedObsoletePackage(RemovedPackageRef);
 						}
 					}
 
-					if (PackageRef.bIsMissing)
+					if (PackageRef->bIsMissing)
 					{
-						PackageRef.bIsMissing = false;
-						UE_LOG(LogStreaming, Warning,
-							TEXT("FGlobalImportStore:AddPackageRef: Found reference to previously missing package %s (0x%s)"),
+						check(!PackageRef->bIsNotInstalled);
+						PackageRef->bIsMissing = false;
+						UE_LOGF(LogStreaming, Warning,
+							"FGlobalImportStore:AddPackageRef: Found reference to previously missing package %ls (0x%ls)",
+							*FoundPackage->GetName(),
+							*LexToString(PackageId)
+						);
+					}
+					else if (PackageRef->bIsNotInstalled)
+					{
+						check(!PackageRef->bIsMissing);
+						PackageRef->bIsNotInstalled = false;
+						// Note, unlike missing packages, it is expected that we may later find a reference to a 
+						// previously not installed package so we do not emit a warning
+						UE_LOGF(LogStreaming, Log,
+							"FGlobalImportStore:AddPackageRef: Found reference to previously not installed package %ls (0x%ls)",
 							*FoundPackage->GetName(),
 							*LexToString(PackageId)
 						);
 					}
 
-					PackageRef.SetPackage(FoundPackage);
+					PackageRef->SetPackage(FoundPackage);
 					FoundPackage->SetCanBeImportedFlag(true);
 					FoundPackage->SetPackageId(PackageId);
 				}
 			}
-			if (PackageRef.HasPackage())
+			if (PackageRef->HasPackage())
 			{
-				if (PackageRef.GetPackage()->bHasBeenFullyLoaded)
+				if (PackageRef->GetPackage()->bHasBeenFullyLoaded && !PackageRef->IsFailed())
 				{
 					const bool bSnapshotExportCount = false;
-					PackageRef.SetAllPublicExportsLoaded(bSnapshotExportCount);
+					PackageRef->SetAllPublicExportsLoaded(bSnapshotExportCount);
 				}
 			}
 #endif
-			if (UPackage* Package = PackageRef.GetPackage())
+			if (UPackage* Package = PackageRef->GetPackage())
 			{
-				if (Package->IsUnreachable() || PackageRef.GetOriginalPackageName() != Package->GetFName())
+				if (Package->IsUnreachable() || PackageRef->GetOriginalPackageName() != Package->GetFName())
 				{
-					UE_CLOG(!Package->IsUnreachable(), LogStreaming, Log,
-						TEXT("FGlobalImportStore:AddPackageRef: Dropping renamed package %s before reloading %s (0x%s)"),
+					UE_CLOGF(!Package->IsUnreachable(), LogStreaming, Log,
+						"FGlobalImportStore:AddPackageRef: Dropping renamed package %ls before reloading %ls (0x%ls)",
 						*Package->GetName(),
-						*PackageRef.GetOriginalPackageName().ToString(),
+						*PackageRef->GetOriginalPackageName().ToString(),
 						*LexToString(Package->GetPackageId()));
 
-					RemoveUnreferencedObsoletePackageNoLock(PackageRef);
+					RemoveUnreferencedObsoletePackage(PackageRef);
 				}
 				else
 				{
 					TArray<int32> UnreachableObjectIndices;
-					PackageRef.PinPublicExportsForGC(UnreachableObjectIndices);
+					PackageRef->PinPublicExportsForGC(UnreachableObjectIndices);
 
 					for (int32 ObjectIndex : UnreachableObjectIndices)
 					{
 						ObjectIndexToPublicExport.Remove(ObjectIndex);
 					}
 
-					if (FLoadedPackageCellsRef* PackageCellsRef = PackageCells.Find(PackageId))
-					{
-						PackageCellsRef->PinPublicCellExportsForGC();
-					}
+					PackageCells.FindAndApply(PackageId,
+						[](FLoadedPackageCellsRef& PackageCellsRef)
+						{
+							PackageCellsRef.PinPublicCellExportsForGC();
+						}
+					);
 				}
 			}
 
 			// Must be done last since we may reset PackageRef during RemoveUnreferencedObsoletePackage above
-			PackageRef.PackageHeaderExtension = PackageHeaderExtensionIfKnown;
-			PackageRef.PackageLoader = PackageLoaderIfKnown;
+			PackageRef->PackageHeaderExtension = PackageHeaderExtensionIfKnown;
+			PackageRef->PackageLoader = PackageLoaderIfKnown;
 		}
 		else
 		{
@@ -1833,109 +2252,151 @@ public:
 			// Since our package has a RefCount > 0, we should only further specify/promote the extension and load
 			// location, and not allow lowering the extension or location to an unknown value (since it was
 			// either unknown upon creation or it was something of actual meaning that needs to remain the same)
-			if (PackageRef.PackageHeaderExtension == EPackageExtension::Unspecified)
+			if (PackageRef->PackageHeaderExtension == EPackageExtension::Unspecified)
 			{
-				PackageRef.PackageHeaderExtension = PackageHeaderExtensionIfKnown;
+				PackageRef->PackageHeaderExtension = PackageHeaderExtensionIfKnown;
 			}
-			if (PackageRef.PackageLoader == EPackageLoader::Unknown)
+			if (PackageRef->PackageLoader == EPackageLoader::Unknown)
 			{
-				PackageRef.PackageLoader = PackageLoaderIfKnown;
+				PackageRef->PackageLoader = PackageLoaderIfKnown;
 			}
 		}
-		++PackageRef.RefCount;
+		PackageRef->AddPackageRef();
 		return PackageRef;
 	}
 
 	inline void ReleasePackageRef(FPackageId PackageId, FPackageId FromPackageId = FPackageId())
 	{
-		FLoadedPackageRef& PackageRef = FindPackageRefChecked(PackageId);
+		FWriteLockedPackageRef PackageRef = FindPackageRefCheckedForWrite(PackageId);
 
-		check(PackageRef.RefCount > 0);
-		--PackageRef.RefCount;
+		PackageRef->ReleasePackageRef();
 
 #if DO_CHECK
-		ensureMsgf(!PackageRef.bHasBeenLoadedDebug || PackageRef.bAreAllPublicExportsLoaded || PackageRef.bIsMissing || PackageRef.bHasFailed,
+		ensureMsgf(!PackageRef->bHasBeenLoadedDebug || PackageRef->bWasFullyLoaded || PackageRef->bIsMissing || PackageRef->bIsNotInstalled || PackageRef->bHasFailed,
 			TEXT("LoadedPackageRef from None (0x%s) to %s (0x%s) should not have been released when the package is not complete.")
-			TEXT("RefCount=%d, AreAllExportsLoaded=%d, IsMissing=%d, HasFailed=%d, HasBeenLoaded=%d"),
+			TEXT("RefCount=%d, AreAllExportsLoaded=%d, IsMissing=%d, IsNotInstalled=%d, HasFailed=%d, HasBeenLoaded=%d"),
 			*LexToString(FromPackageId),
-			*PackageRef.GetOriginalPackageName().ToString(),
+			*PackageRef->GetOriginalPackageName().ToString(),
 			*LexToString(PackageId),
-			PackageRef.RefCount,
-			PackageRef.bAreAllPublicExportsLoaded,
-			PackageRef.bIsMissing,
-			PackageRef.bHasFailed,
-			PackageRef.bHasBeenLoadedDebug);
+			PackageRef->GetPackageRefCount(),
+			PackageRef->bAreAllPublicExportsLoaded,
+			PackageRef->bIsMissing,
+			PackageRef->bIsNotInstalled,
+			PackageRef->bHasFailed,
+			PackageRef->bHasBeenLoadedDebug);
 
-		if (PackageRef.bAreAllPublicExportsLoaded)
+		if (PackageRef->bWasFullyLoaded)
 		{
-			check(!PackageRef.bIsMissing);
+			check(!PackageRef->bIsMissing && !PackageRef->bIsNotInstalled);
 		}
-		if (PackageRef.bIsMissing)
+		if (PackageRef->bIsMissing || PackageRef->bIsNotInstalled)
 		{
-			check(!PackageRef.bAreAllPublicExportsLoaded);
+			check(!PackageRef->bWasFullyLoaded);
 		}
 #endif
 		// is this the last reference to a loaded package?
-		if (PackageRef.RefCount == 0 && PackageRef.HasPackage())
+		if (PackageRef->GetPackageRefCount() == 0 && PackageRef->HasPackage())
 		{
-			PackageRef.UnpinPublicExportsForGC();
+			PackageRef->UnpinPublicExportsForGC();
 
-			if (FLoadedPackageCellsRef* PackageCellsRef = PackageCells.Find(PackageId))
-			{
-				PackageCellsRef->UnpinPublicCellExportsForGC();
-			}
+			PackageCells.FindAndApply(PackageId,
+				[](FLoadedPackageCellsRef& PackageCellsRef)
+				{
+					PackageCellsRef.UnpinPublicCellExportsForGC();
+				}
+			);
 		}
 	}
 
-	void VerifyLoadedPackages()
+	void VerifyLoadedPackages() const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(VerifyLoadedPackages);
-		FReadScopeLock ScopeLock(PackagesLock);
-		for (TPair<FPackageId, FLoadedPackageRef>& Pair : Packages)
-		{
-			FPackageId& PackageId = Pair.Key;
-			FLoadedPackageRef& Ref = Pair.Value;
-			ensureMsgf(Ref.GetRefCount() == 0,
-				TEXT("PackageId '%s' with ref count %d should not have a ref count now")
-				TEXT(", or this check is incorrectly reached during active loading."),
-				*FormatPackageId(PackageId),
-				Ref.GetRefCount());
-		}
+		Packages.ParallelForEach(
+			[](const TPair<FPackageId, TRefCountPtr<FLoadedPackageRef>>& Pair)
+			{
+				const FPackageId& PackageId = Pair.Key;
+				FReadLockedPackageRef PackageRef = Pair.Value;
+				ensureMsgf(PackageRef->GetPackageRefCount() == 0,
+					TEXT("PackageId '%s' with ref count %d should not have a ref count now")
+					TEXT(", or this check is incorrectly reached during active loading."),
+					*FormatPackageId(PackageId),
+					PackageRef->GetPackageRefCount());
+			}
+		);
 	}
 
-	void RemoveUnreferencedObsoletePackageNoLock(FLoadedPackageRef& PackageRef)
+	bool RemoveDeferredPublicExport(int32 ObjectIndex, UObject* Object)
 	{
-		UPackage* OldPackage = PackageRef.GetPackage();
-		UE_ASYNC_UPACKAGE_DEBUG(OldPackage);
+		check(ObjectIndex >= 0);
 
-		if (GVerifyUnreachableObjects)
+		FPublicExportKey PublicExportKey;
+		if (ObjectIndexToPublicExport.FindAndApply(ObjectIndex,
+			[&PublicExportKey](const FPublicExportKey& InPublicExportKey)
+			{
+				PublicExportKey = InPublicExportKey;
+			}
+		))
 		{
-			VerifyPackageForRemovalNoLock(PackageRef);
-		}
+			// We are dealing with deferred object removal/renames. In which case we can't be sure the passed in Object
+			// is still valid, so lookup the object via index and only remove if we have a match. If we have a mismatch
+			// the object was already collected and would have been removed during collection.
+			FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(ObjectIndex);
+			if (!ObjectItem->IsUnreachable())
+			{
+				UObject* FoundObject = static_cast<UObject*>(ObjectItem->GetObject());
+				if (FoundObject == Object)
+				{
+					FPackageId PackageId = PublicExportKey.GetPackageId();
+					UE_ASYNC_PACKAGEID_DEBUG(PackageId);
+					FWriteLockedPackageRef PackageRef = FindPackageRefForWrite(PackageId);
+					PackageRef->RemovePublicExport(PublicExportKey.GetExportHash(), Object->GetFName());
 
-		for (auto It = PackageRef.PublicExportMap.CreateValueIterator(); It; ++It)
+					// Allow this object to now be collectable
+					ObjectIndexToPublicExport.Remove(ObjectIndex);
+					checkf(Object, TEXT("We expect renamed loaded objects to remain alive until we remove the LoaderImport flag."));
+					Object->AtomicallyClearInternalFlags(EInternalObjectFlags::LoaderImport);
+				}
+
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void CleanupPublicExportMap(FWriteLockedPackageRef& PackageRef)
+	{
+		for (auto It = PackageRef->PublicExportMap.CreateValueIterator(); It; ++It)
 		{
 			const int32 ObjectIndex = *It;
 			ObjectIndexToPublicExport.Remove(ObjectIndex);
 		}
+	}
 
-		if (FLoadedPackageCellsRef* PackageCellsRef = PackageCells.Find(OldPackage->GetPackageId()))
+	void RemoveUnreferencedObsoletePackage(FWriteLockedPackageRef& PackageRef)
+	{
+		UPackage* OldPackage = PackageRef->GetPackage();
+		UE_ASYNC_UPACKAGE_DEBUG(OldPackage);
+
+		if (GVerifyUnreachableObjects)
 		{
-			PackageCellsRef->RemoveUnreferencedObsoletePackage();
+			VerifyPackageForRemoval(*PackageRef);
 		}
 
-		PackageRef.RemoveUnreferencedObsoletePackage();
+		CleanupPublicExportMap(PackageRef);
+
+		PackageCells.FindAndApply(OldPackage->GetPackageId(),
+			[](FLoadedPackageCellsRef& PackageCellsRef)
+			{
+				PackageCellsRef.RemoveUnreferencedObsoletePackage();
+			}
+		);
+
+		PackageRef->RemoveUnreferencedObsoletePackage();
 		// Reset PackageId to prevent a double remove from GC NotifyUnreachableObjects
 		OldPackage->SetPackageId(FPackageId());
 	}
 
-	void RemoveUnreferencedObsoletePackage(FLoadedPackageRef& PackageRef)
-	{
-		FWriteScopeLock ScopeLock(PackagesLock);
-		RemoveUnreferencedObsoletePackageNoLock(PackageRef);
-	}
-
-	void ReplaceReferencedRenamedPackage(FLoadedPackageRef& PackageRef, UPackage* NewPackage)
+	void ReplaceReferencedRenamedPackageNoLock(FLoadedPackageRef& PackageRef, UPackage* NewPackage)
 	{
 		UPackage* OldPackage = PackageRef.GetPackage();
 		UE_ASYNC_UPACKAGE_DEBUG(OldPackage);
@@ -1950,45 +2411,33 @@ public:
 	void RemovePackages(const FUnreachableObjects& ObjectsToRemove)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RemovePackages);
-		FWriteScopeLock ScopeLock(PackagesLock);
 		for (const FUnreachableObject& Item : ObjectsToRemove)
 		{
 			const FPackageId& PackageId = Item.PackageId;
 			if (PackageId.IsValid())
 			{
-				RemovePackageNoLock(PackageId);
-			}
-		}
-	}
-
-	void RemovePackageNoLock(FPackageId PackageId)
-	{
-		UE_ASYNC_PACKAGEID_DEBUG(PackageId);
-		FLoadedPackageRef PackageRef;
-		bool bRemoved = Packages.RemoveAndCopyValue(PackageId, PackageRef);
-
-		{
-			UE::TUniqueLock Lock(PackageCellsMutex);
-			bool bRemovedCells = PackageCells.Remove(PackageId) > 0;
-#if DO_CHECK
-			ensureMsgf(!bRemovedCells || bRemoved, TEXT("Removed %s from cell package map when there should have been nothing to remove"), *LexToString(PackageId));
-#endif
-		}
-
-		if (bRemoved)
-		{
-			for (auto It = PackageRef.PublicExportMap.CreateValueIterator(); It; ++It)
-			{
-				const int32 ObjectIndex = *It;
-				ObjectIndexToPublicExport.Remove(ObjectIndex);
+				RemovePackage(PackageId);
 			}
 		}
 	}
 
 	void RemovePackage(FPackageId PackageId)
 	{
-		FWriteScopeLock ScopeLock(PackagesLock);
-		RemovePackageNoLock(PackageId);
+		UE_ASYNC_PACKAGEID_DEBUG(PackageId);
+
+		bool bRemoved = false;
+		if (FWriteLockedPackageRef RemovedPackageRef = TryRemovePackage(PackageId))
+		{
+			bRemoved = true;
+			CleanupPublicExportMap(RemovedPackageRef);
+		}
+		
+		{
+			bool bRemovedCells = PackageCells.Remove(PackageId) > 0;
+#if DO_CHECK
+			ensureMsgf(!bRemovedCells || bRemoved, TEXT("Removed %s from cell package map when there should have been nothing to remove"), *LexToString(PackageId));
+#endif
+		}
 	}
 
 	void RemovePublicExports(const FUnreachableObjects& ObjectsToRemove)
@@ -1996,7 +2445,7 @@ public:
 		TRACE_CPUPROFILER_EVENT_SCOPE(RemovePublicExports);
 
 		FPackageId LastPackageId;
-		FLoadedPackageRef* PackageRef = nullptr;
+		FWriteLockedPackageRef PackageRef;
 		for (const FUnreachableObject& Item : ObjectsToRemove)
 		{
 			int32 ObjectIndex = Item.ObjectIndex;
@@ -2008,9 +2457,16 @@ public:
 				FPackageId PackageId = PublicExportKey.GetPackageId();
 				if (PackageId != LastPackageId)
 				{
+					// Reset the current PackageRef since our intention is to get another one
+					// and we need to release the sharedlock otherwise we could deadlock if
+					// a writelock inserts itself on the mutex, we won't be able to acquire
+					// the new readlock until the writelock has been satisfied, but if we don't release
+					// our sharedlock, it would prevent the writelock from making progress
+					// so we would effectively deadlock.
+					PackageRef.Reset();
 					UE_ASYNC_PACKAGEID_DEBUG(PackageId);
 					LastPackageId = PackageId;
-					PackageRef = FindPackageRef(PackageId);
+					PackageRef = FindPackageRefForWrite(PackageId);
 				}
 				if (PackageRef)
 				{
@@ -2020,67 +2476,77 @@ public:
 		}
 	}
 
-	void VerifyObjectForRemovalNoLock(UObject* GCObject)
+	void VerifyObjectForRemoval(UObject* GCObject, FPackageId* InPackageId = nullptr, FLoadedPackageRef* InPackageRef = nullptr) const
 	{
 		int32 ObjectIndex = GUObjectArray.ObjectToIndex(GCObject);
-		FPublicExportKey* PublicExportKey = ObjectIndexToPublicExport.Find(ObjectIndex);
-		if (PublicExportKey)
+
+		FPublicExportKey PublicExportKey;
+		if (ObjectIndexToPublicExport.FindAndApply(ObjectIndex,
+			[&PublicExportKey](const FPublicExportKey& InPublicExportKey)
+			{
+				PublicExportKey = InPublicExportKey;
+			}
+		))
 		{
-			FPackageId PackageId = PublicExportKey->GetPackageId();
-			FLoadedPackageRef* PackageRef = FindPackageRefNoLock(PackageId);
+			// This is a bit messy but exist to avoid locking the same package twice
+			// in the same callstack since the locks aren't recursive and making them
+			// recursive just for this use case would impact both memory and performance and is not worth it.
+			FPackageId PackageId = PublicExportKey.GetPackageId();
+			FReadLockedPackageRef ReadLockedPackageRef;
+			FLoadedPackageRef* PackageRef = nullptr;
+			if (InPackageId && InPackageRef && PackageId == *InPackageId)
+			{
+				PackageRef = InPackageRef;
+			}
+			else
+			{
+				ReadLockedPackageRef = FindPackageRef(PackageId);
+				PackageRef = ReadLockedPackageRef.Get();
+			}
+			
 			if (PackageRef)
 			{
-				UObject* ExistingObject = FindPublicExportObjectUncheckedNoLock(*PublicExportKey);
-				UE_CLOG(!ExistingObject, LogStreaming, Fatal,
-					TEXT("FGlobalImportStore::VerifyObjectForRemoval: The loaded public export object '%s' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %s:0x%llX is missing in GlobalImportStore. ")
-					TEXT("Reason unknown. Double delete? Bug or hash collision?"),
+				UObject* ExistingObject = PackageRef->GetPublicExport(PublicExportKey.GetExportHash());
+				UE_CLOGF(!ExistingObject, LogStreaming, Fatal,
+					"FGlobalImportStore::VerifyObjectForRemoval: The loaded public export object '%ls' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %ls:0x%llX is missing in GlobalImportStore. " "Reason unknown. Double delete? Bug or hash collision?",
 					*GCObject->GetFullName(),
 					GCObject->GetFlags(),
 					int(GCObject->GetInternalFlags()),
 					*FormatPackageId(PackageId),
-					PublicExportKey->GetExportHash());
+					PublicExportKey.GetExportHash());
 
-				UE_CLOG(ExistingObject != GCObject, LogStreaming, Fatal,
-					TEXT("FGlobalImportStore::VerifyObjectForRemoval: The loaded public export object '%s' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %s:0x%llX is not matching the object '%s' in GlobalImportStore. ")
-					TEXT("Reason unknown. Overwritten after it was added? Bug or hash collision?"),
+				UE_CLOGF(ExistingObject != GCObject, LogStreaming, Fatal,
+					"FGlobalImportStore::VerifyObjectForRemoval: The loaded public export object '%ls' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %ls:0x%llX is not matching the object '%ls' in GlobalImportStore. " "Reason unknown. Overwritten after it was added? Bug or hash collision?",
 					*GCObject->GetFullName(),
 					GCObject->GetFlags(),
 					int(GCObject->GetInternalFlags()),
 					*FormatPackageId(PackageId),
-					PublicExportKey->GetExportHash(),
+					PublicExportKey.GetExportHash(),
 					*ExistingObject->GetFullName());
 			}
 			else
 			{
-				UE_LOG(LogStreaming, Warning,
-					TEXT("FGlobalImportStore::VerifyObjectForRemoval: The package for the serialized GC object '%s' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %s:0x%llX is missing in GlobalImportStore. ")
-					TEXT("Most likely this object has been moved into this package after it was loaded, while the original package is still around."),
+				UE_LOGF(LogStreaming, Warning,
+					"FGlobalImportStore::VerifyObjectForRemoval: The package for the serialized GC object '%ls' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %ls:0x%llX is missing in GlobalImportStore. " "Most likely this object has been moved into this package after it was loaded, while the original package is still around.",
 					*GCObject->GetFullName(),
 					GCObject->GetFlags(),
 					int(GCObject->GetInternalFlags()),
 					*FormatPackageId(PackageId),
-					PublicExportKey->GetExportHash());
+					PublicExportKey.GetExportHash());
 			}
 		}
 	}
-
-	void VerifyObjectForRemoval(UObject* GCObject)
-	{
-		FReadScopeLock ScopeLock(PackagesLock);
-		return VerifyObjectForRemovalNoLock(GCObject);
-	}
-
-	void VerifyPackageForRemovalNoLock(FLoadedPackageRef& PackageRef)
+	
+	void VerifyPackageForRemoval(FLoadedPackageRef& PackageRef) const
 	{
 		UPackage* Package = PackageRef.GetPackage();
 		FPackageId PackageId = Package->GetPackageId();
 
-		UE_CLOG(PackageRef.GetRefCount() > 0, LogStreaming, Fatal,
-			TEXT("FGlobalImportStore::VerifyPackageForRemoval: %s (0x%s) - ")
-			TEXT("Package removed while still being referenced, RefCount %d > 0."),
+		UE_CLOGF(PackageRef.GetPackageRefCount() > 0, LogStreaming, Fatal,
+			"FGlobalImportStore::VerifyPackageForRemoval: %ls (0x%ls) - " "Package removed while still being referenced, RefCount %d > 0.",
 			*Package->GetName(),
 			*LexToString(PackageId),
-			PackageRef.GetRefCount());
+			PackageRef.GetPackageRefCount());
 
 		for (auto It = PackageRef.GetPublicExportObjectIndices(); It; ++It)
 		{
@@ -2089,40 +2555,37 @@ public:
 			ensureMsgf(!Object->HasAnyInternalFlags(EInternalObjectFlags::LoaderImport) || GUObjectArray.IsDisregardForGC(Object),
 					TEXT("FGlobalImportStore::VerifyPackageForRemoval: The loaded public export object '%s' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %s is probably still referenced by the loader."),
 					*Object->GetFullName(),
-					Object->GetFlags(),
-					Object->GetInternalFlags(),
+					uint32{EnumToUnderlyingType(Object->GetFlags())},
+					uint32{EnumToUnderlyingType(Object->GetInternalFlags())},
 					*FormatPackageId(PackageId));
 
-			FPublicExportKey* PublicExportKey = ObjectIndexToPublicExport.Find(ObjectIndex);
-			UE_CLOG(!PublicExportKey, LogStreaming, Fatal,
-				TEXT("FGlobalImportStore::VerifyPackageForRemoval: %s (%s) - ")
-				TEXT("The loaded public export object '%s' is missing in GlobalImportStore."),
-				*Package->GetName(),
-				*FormatPackageId(PackageId),
-				*Object->GetFullName());
+			bool bExists = 
+				ObjectIndexToPublicExport.FindAndApply(ObjectIndex,
+					[Object, Package, PackageId](const FPublicExportKey& PublicExportKey)
+					{
+						FPackageId ObjectPackageId = PublicExportKey.GetPackageId();
+						UE_CLOGF(ObjectPackageId != PackageId, LogStreaming, Fatal,
+							"FGlobalImportStore::VerifyPackageForRemoval: %ls (%ls) - " "The loaded public export object '%ls' has a mismatching package id %ls in GlobalImportStore.",
+							*Package->GetName(),
+							*FormatPackageId(PackageId),
+							*Object->GetFullName(),
+							*FormatPackageId(ObjectPackageId));
+					}
+				);
+			
+			UE_CLOGF(!bExists, LogStreaming, Fatal,
+						"FGlobalImportStore::VerifyPackageForRemoval: %ls (%ls) - " "The loaded public export object '%ls' is missing in GlobalImportStore.",
+						*Package->GetName(),
+						*FormatPackageId(PackageId),
+						*Object->GetFullName());
 
-			FPackageId ObjectPackageId = PublicExportKey->GetPackageId();
-			UE_CLOG(ObjectPackageId != PackageId, LogStreaming, Fatal,
-				TEXT("FGlobalImportStore::VerifyPackageForRemoval: %s (%s) - ")
-				TEXT("The loaded public export object '%s' has a mismatching package id %s in GlobalImportStore."),
-				*Package->GetName(),
-				*FormatPackageId(PackageId),
-				*Object->GetFullName(),
-				*FormatPackageId(ObjectPackageId));
-
-			VerifyObjectForRemovalNoLock(Object);
+			VerifyObjectForRemoval(Object, &PackageId, &PackageRef);
 		}
 	}
 
-	void VerifyPackageForRemoval(FLoadedPackageRef& PackageRef)
+	inline UObject* FindPublicExportObjectUnchecked(const FPublicExportKey& Key) const
 	{
-		FReadScopeLock ScopeLock(PackagesLock);
-		VerifyPackageForRemovalNoLock(PackageRef);
-	}
-
-	inline UObject* FindPublicExportObjectUncheckedNoLock(const FPublicExportKey& Key)
-	{
-		FLoadedPackageRef* PackageRef = FindPackageRefNoLock(Key.GetPackageId());
+		FReadLockedPackageRef PackageRef = FindPackageRef(Key.GetPackageId());
 		if (!PackageRef)
 		{
 			return nullptr;
@@ -2130,20 +2593,14 @@ public:
 		return PackageRef->GetPublicExport(Key.GetExportHash());
 	}
 
-	inline UObject* FindPublicExportObjectUnchecked(const FPublicExportKey& Key)
-	{
-		FReadScopeLock ScopeLock(PackagesLock);
-		return FindPublicExportObjectUncheckedNoLock(Key);
-	}
-
-	inline UObject* FindPublicExportObject(const FPublicExportKey& Key)
+	inline UObject* FindPublicExportObject(const FPublicExportKey& Key) const
 	{
 		UObject* Object = FindPublicExportObjectUnchecked(Key);
 		checkf(!Object || !Object->IsUnreachable(), TEXT("%s"), Object ? *Object->GetFullName() : TEXT("null"));
 		return Object;
 	}
 
-	inline UObject* FindScriptImportObjectNoLock(FPackageObjectIndex GlobalIndex)
+	inline UObject* FindScriptImportObject(FPackageObjectIndex GlobalIndex) const
 	{
 		check(GlobalIndex.IsScriptImport());
 		UObject* Object = nullptr;
@@ -2151,94 +2608,102 @@ public:
 		return Object;
 	}
 
-	inline UObject* FindScriptImportObject(FPackageObjectIndex GlobalIndex)
+	Verse::VCell* FindPublicExportCell(const FPublicExportKey& Key) const
 	{
-		FReadScopeLock ScopeLock(ScriptObjectsLock);
-		return FindScriptImportObjectNoLock(GlobalIndex);
+		Verse::VCell* Cell = nullptr;
+		PackageCells.FindAndApply(Key.GetPackageId(),
+			[&Key, &Cell](const FLoadedPackageCellsRef& PackageCellsRef)
+			{
+				Cell = PackageCellsRef.GetPublicCellExport(Key.GetExportHash());
+			}
+		);
+		return Cell;
 	}
 
-	Verse::VCell* FindPublicExportCell(const FPublicExportKey& Key)
+	Verse::VCell* FindScriptImportCell(FPackageObjectIndex GlobalIndex) const
 	{
-		FLoadedPackageCellsRef* PackageCellsRef = PackageCells.Find(Key.GetPackageId());
-		if (!PackageCellsRef)
-		{
-			return nullptr;
-		}
-		return PackageCellsRef->GetPublicCellExport(Key.GetExportHash());
-	}
-
-	Verse::VCell* FindScriptImportCell(FPackageObjectIndex GlobalIndex)
-	{
-		FReadScopeLock ScopeLock(ScriptObjectsLock);
-
 		check(GlobalIndex.IsScriptImport());
 		return ScriptCells.FindRef(GlobalIndex);
 	}
 
 	void StoreGlobalObject(FPackageId PackageId, uint64 ExportHash, UObject* Object)
 	{
+		LLM_SCOPE_BYTAG(AsyncLoading_GlobalImportStore);
+
 		check(PackageId.IsValid());
 		check(ExportHash != 0);
 		int32 ObjectIndex = GUObjectArray.ObjectToIndex(Object);
 		FPublicExportKey Key = FPublicExportKey::MakeKey(PackageId, ExportHash);
+		FPublicExportKey ExistingKey;
 
-		UObject* ExistingObject = FindPublicExportObjectUnchecked(Key);
-		if (ExistingObject && ExistingObject != Object)
+ 		bool bPreviousExportRemoved = false;
 		{
-			int32 ExistingObjectIndex = GUObjectArray.ObjectToIndex(ExistingObject);
+			FWriteLockedPackageRef PackageRef = FindPackageRefCheckedForWrite(Key.GetPackageId());
 
-			UE_LOG(LogStreaming, Verbose,
-				TEXT("FGlobalImportStore::StoreGlobalObject: The constructed public export object '%s' with index %d and id %s:0x%llX collides with object '%s' (ObjectFlags=%X, InternalObjectFlags=%x) with index %d in GlobalImportStore. ")
-				TEXT("The existing object will be replaced since it or its package was most likely renamed after it was loaded the first time."),
-				Object ? *Object->GetFullName() : TEXT("null"),
-				ObjectIndex,
-				*FormatPackageId(Key.GetPackageId()),
-				Key.GetExportHash(),
-				*ExistingObject->GetFullName(),
-				ExistingObject->GetFlags(),
-				int(ExistingObject->GetInternalFlags()),
-				ExistingObjectIndex);
+			int32 HashIndex = INDEX_NONE;
+			UObject* ExistingObject = PackageRef->GetPublicExport(Key.GetExportHash(), &HashIndex);
+			if (ExistingObject && ExistingObject != Object)
+			{
+				int32 ExistingObjectIndex = GUObjectArray.ObjectToIndex(ExistingObject);
 
-			ExistingObject->AtomicallyClearInternalFlags(EInternalObjectFlags::LoaderImport);
-			ObjectIndexToPublicExport.Remove(ExistingObjectIndex);
+				UE_LOGF(LogStreaming, Verbose,
+					"FGlobalImportStore::StoreGlobalObject: The constructed public export object '%ls' with index %d and id %ls:0x%llX collides with object '%ls' (ObjectFlags=%X, InternalObjectFlags=%x) with index %d in GlobalImportStore. " "The existing object will be replaced since it or its package was most likely renamed after it was loaded the first time.",
+					Object ? *Object->GetFullName() : TEXT("null"),
+					ObjectIndex,
+					*FormatPackageId(Key.GetPackageId()),
+					Key.GetExportHash(),
+					*ExistingObject->GetFullName(),
+					ExistingObject->GetFlags(),
+					int(ExistingObject->GetInternalFlags()),
+					ExistingObjectIndex);
+
+				ExistingObject->AtomicallyClearInternalFlags(EInternalObjectFlags::LoaderImport);
+				ObjectIndexToPublicExport.Remove(ExistingObjectIndex);
+			}
+		
+			bPreviousExportRemoved = ObjectIndexToPublicExport.RemoveIf(ObjectIndex,
+				[this, ObjectIndex, Object, &Key, &ExistingKey](const FPublicExportKey& InExistingKey)
+				{
+					ExistingKey = InExistingKey;
+					return InExistingKey != Key;
+				}
+			) > 0;
+
+			PackageRef->StorePublicExport(ExportHash, HashIndex, Object);
+			ObjectIndexToPublicExport.Add(ObjectIndex, Key);
 		}
 
-		FPublicExportKey* ExistingKey = ObjectIndexToPublicExport.Find(ObjectIndex);
-		if (ExistingKey && *ExistingKey != Key)
+		if (bPreviousExportRemoved)
 		{
-			UE_LOG(LogStreaming, Verbose,
-				TEXT("FGlobalImportStore::StoreGlobalObject: The constructed public export object '%s' with index %d and id %s:0x%llX already exists in GlobalImportStore but with a different key %s:0x%llX.")
-				TEXT("The existing object will be replaced since it or its package was most likely renamed after it was loaded the first time."),
-				Object ? *Object->GetFullName() : TEXT("null"),
-				ObjectIndex,
-				*FormatPackageId(Key.GetPackageId()), Key.GetExportHash(),
-				*FormatPackageId(ExistingKey->GetPackageId()), ExistingKey->GetExportHash());
+			UE_LOGF(LogStreaming, Verbose,
+						"FGlobalImportStore::StoreGlobalObject: The constructed public export object '%ls' with index %d and id %ls:0x%llX already exists in GlobalImportStore but with a different key %ls:0x%llX." "The existing object will be replaced since it or its package was most likely renamed after it was loaded the first time.",
+						Object ? *Object->GetFullName() : TEXT("null"),
+						ObjectIndex,
+						*FormatPackageId(Key.GetPackageId()), Key.GetExportHash(),
+						*FormatPackageId(ExistingKey.GetPackageId()), ExistingKey.GetExportHash());
 
 			// Break the link with the old package now because otherwise, we wouldn't be able to remove the export
 			// during GC since the ObjectIndex can only be linked to a single package ref.
-			if (FLoadedPackageRef* ExistingPackageRef = FindPackageRef(ExistingKey->GetPackageId()))
+			if (FWriteLockedPackageRef ExistingPackageRef = FindPackageRefForWrite(ExistingKey.GetPackageId()))
 			{
-				ExistingPackageRef->RemovePublicExport(ExistingKey->GetExportHash());
+				ExistingPackageRef->RemovePublicExport(ExistingKey.GetExportHash());
 			}
-
-			ObjectIndexToPublicExport.Remove(ObjectIndex);
 		}
-
-		FLoadedPackageRef& PackageRef = FindPackageRefChecked(Key.GetPackageId());
-		PackageRef.StorePublicExport(ExportHash, Object);
-		ObjectIndexToPublicExport.Add(ObjectIndex, Key);
 	}
 
 	void StoreGlobalCell(FPackageId PackageId, uint64 ExportHash, Verse::VCell* Cell)
 	{
-		uint32 KeyHash = GetTypeHash(PackageId);
-		FLoadedPackageCellsRef* PackageCellsRef = PackageCells.FindByHash(KeyHash, PackageId);
-		if (PackageCellsRef == nullptr)
-		{
-			UE::TUniqueLock Lock(PackageCellsMutex);
-			PackageCellsRef = &PackageCells.EmplaceByHash(KeyHash, PackageId, InPlace);
-		}
-		PackageCellsRef->StorePublicCellExport(ExportHash, Cell);
+		LLM_SCOPE_BYTAG(AsyncLoading_GlobalImportStore);
+		PackageCells.FindOrProduceAndApplyForWrite(PackageId,
+			[]()
+			{
+				return InPlace;
+			},
+			[ExportHash, Cell](FLoadedPackageCellsRef& PackageCellsRef)
+			{
+				PackageCellsRef.StorePublicCellExport(ExportHash, Cell);
+			}
+		);
 	}
 
 	void FindAllScriptObjects(bool bVerifyOnly);
@@ -2246,7 +2711,8 @@ public:
 
 	void AddScriptObject(FStringView PackageName, FStringView Name, UObject* Object)
 	{
-		FWriteScopeLock ScopeLock(ScriptObjectsLock);
+		LLM_SCOPE_BYTAG(AsyncLoading_GlobalImportStore);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FGlobalImportStore::AddScriptObject);
 
 		TStringBuilder<FName::StringBufferSize> FullName;
 		FPathViews::Append(FullName, PackageName);
@@ -2269,14 +2735,47 @@ public:
 					FPackageObjectIndex SubObjectGlobalImportIndex = FPackageObjectIndex::FromScriptPath(SubObjectName);
 					ScriptObjects.Add(SubObjectGlobalImportIndex, SubObject);
 				}
-			}, /* bIncludeNestedObjects*/ true);
+			}, EGetObjectsFlags::IncludeNestedObjects);
+	}
+
+	void RemoveUnreachableScriptObjects()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(RemoveUnreachableScriptObjects);
+
+		const int32 RemovedCount = ScriptObjects.ParallelRemoveIf([](const TPair<FPackageObjectIndex, UObject*>& Entry)
+		{
+			const UObject* ScriptObject = Entry.Value;
+			ensure(ScriptObject->IsValidLowLevel());
+
+			if (ScriptObject->IsUnreachable())
+			{
+				UE_LOGF(LogStreaming, Verbose, "RemoveUnreachableScriptObjects: %ls", *ScriptObject->GetName());
+				return true;
+			}
+			else
+			{
+				return false;
+			}
+		});
+
+		UE_CLOGF(RemovedCount, LogStreaming, Display, "RemoveUnreachableScriptObjects: removed %d entries", RemovedCount);
+	}
+
+	void Shrink()
+	{
+		LLM_SCOPE_BYTAG(AsyncLoading_GlobalImportStore);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FGlobalImportStore::Shrink);
+		Packages.Shrink();
+		PackageCells.Shrink();
+		ScriptObjects.Shrink();
+		ScriptCells.Shrink();
+		ObjectIndexToPublicExport.Shrink();
 	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	void AddScriptCellPackage(Verse::VPackage* Package)
 	{
-		FWriteScopeLock ScopeLock(ScriptObjectsLock);
-
+		LLM_SCOPE_BYTAG(AsyncLoading_GlobalImportStore);
 		for (int32 I = 0; I < Package->NumDefinitions(); ++I)
 		{
 			FUtf8StringView VersePath = Package->GetDefinitionName(I).AsStringView();
@@ -2288,7 +2787,7 @@ public:
 #endif
 };
 
-struct FAsyncPackageHeaderData: public FZenPackageHeader
+struct FAsyncPackageHeaderData : public FZenPackageHeader
 {
 	// Backed by allocation in FAsyncPackageData
 	TArrayView<FPackageId> ImportedPackageIds;
@@ -2298,14 +2797,12 @@ struct FAsyncPackageHeaderData: public FZenPackageHeader
 	TArrayView<FExportBundleEntry> ExportBundleEntriesCopyForPostLoad; // TODO: Can we use ConstructedObjects or Exports instead for posloading?
 };
 
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
 struct FAsyncPackageLinkerLoadHeaderData
 {
 	TArray<uint64> ImportedPublicExportHashes;
 	TArray<FPackageObjectIndex> ImportMap;
 	TArray<FExportMapEntry> ExportMap; // Note: Currently only using the public export hash field
 };
-#endif
 
 struct FPackageImportStore
 {
@@ -2400,7 +2897,7 @@ struct FPackageImportStore
 			UObject* CDO = Class->GetDefaultObject(/*bCreateIfNeeded*/ false);
 			if (!CDO || CDO->HasAnyFlags(RF_NeedInitialization))
 			{
-				UE_LOG(LogStreaming, Log, TEXT("Package %s has a dependency on pending script CDO for '%s' (0x%llX)"),
+				UE_LOGF(LogStreaming, Log, "Package %ls has a dependency on pending script CDO for '%ls' (0x%llX)",
 					*Header.PackageName.ToString(), *Class->GetFullName(), Index.Value());
 				Classes.AddUnique(Class);
 			}
@@ -2419,12 +2916,10 @@ struct FPackageImportStore
 		if (GlobalIndex.IsScriptImport())
 		{
 			Cell = GlobalImportStore.FindScriptImportCell(GlobalIndex);
-			check(Cell);
 		}
 		else if (GlobalIndex.IsPackageImport())
 		{
 			Cell = GlobalImportStore.FindPublicExportCell(FPublicExportKey::FromPackageImport(GlobalIndex, Header.ImportedPackageIds, Header.ImportedPublicExportHashes));
-			check(Cell);
 		}
 		else
 		{
@@ -2444,7 +2939,7 @@ public:
 		return !!GlobalImportStore.FindPackageRef(ImportedPackageId);
 	}
 
-	FLoadedPackageRef& AddImportedPackageReference(FPackageId ImportedPackageId, FName PackageNameIfKnown, EPackageLoader PackageLoaderIfKnown, EPackageExtension PackageHeaderExtensionIfKnown)
+	FWriteLockedPackageRef AddImportedPackageReference(FPackageId ImportedPackageId, FName PackageNameIfKnown, EPackageLoader PackageLoaderIfKnown, EPackageExtension PackageHeaderExtensionIfKnown)
 	{
 		return GlobalImportStore.AddPackageRef(ImportedPackageId, PackageNameIfKnown, PackageLoaderIfKnown, PackageHeaderExtensionIfKnown);
 	}
@@ -2453,8 +2948,8 @@ public:
 	{
 		if (Desc.bCanBeImported)
 		{
-			FLoadedPackageRef& PackageRef = GlobalImportStore.AddPackageRef(Desc.UPackageId, Desc.UPackageName, Desc.Loader, Desc.PackagePathToLoad.GetHeaderExtension());
-			PackageRef.ClearErrorFlags();
+			FWriteLockedPackageRef PackageRef = GlobalImportStore.AddPackageRef(Desc.UPackageId, Desc.UPackageName, Desc.Loader, Desc.PackagePathToLoad.GetHeaderExtension());
+			PackageRef->ClearErrorFlags();
 		}
 	}
 
@@ -2619,7 +3114,7 @@ public:
 		Cell = nullptr;
 	}
 
-	virtual FArchive& operator<<( UObject*& Object ) override
+	virtual FArchive& operator<<(UObject*& Object) override
 	{
 		FPackageIndex Index;
 		FArchive& Ar = *this;
@@ -2670,7 +3165,7 @@ public:
 	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	virtual FArchive& operator<<( Verse::VCell*& Cell ) override
+	virtual FArchive& operator<<(Verse::VCell*& Cell) override
 	{
 		FPackageIndex Index;
 		FArchive& Ar = *this;
@@ -2699,6 +3194,7 @@ public:
 			{
 				FPackageObjectIndex GlobalIndex = HeaderData->CellImportMap[CellImportIndex];
 				Cell = ImportStore->FindOrGetImportCell(*HeaderData, GlobalIndex);
+				check(Cell);
 			}
 			else
 			{
@@ -2772,16 +3268,16 @@ public:
 		const bool bIsInline = Meta.HasAnyFlags(BULKDATA_PayloadAtEndOfFile) == false;
 		if (bIsInline)
 		{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (int64 PayloadSize = Meta.GetSize(); PayloadSize > 0 && Meta.HasAnyFlags(BULKDATA_Unused) == false)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			{
-				// Set the offset from the beginning of the I/O chunk in order to make inline bulk data reloadable
-				const int64 ExportBundleChunkOffset = (ActiveFPLB->StartFastPathLoadBuffer - ActiveFPLB->OriginalFastPathLoadBuffer);
-				Meta.SetOffset(ExportBundleChunkOffset);
-				BulkData.BulkChunkId = CreateIoChunkId(PackageId.Value(), ChunkIndex, EIoChunkType::ExportBundleData);
-				Serialize(BulkData.ReallocateData(PayloadSize), PayloadSize);
-			}
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				if (int64 PayloadSize = Meta.GetSize(); PayloadSize > 0 && Meta.HasAnyFlags(BULKDATA_Unused) == false)
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				{
+					// Set the offset from the beginning of the I/O chunk in order to make inline bulk data reloadable
+					const int64 ExportBundleChunkOffset = (ActiveFPLB->StartFastPathLoadBuffer - ActiveFPLB->OriginalFastPathLoadBuffer);
+					Meta.SetOffset(ExportBundleChunkOffset);
+					BulkData.BulkChunkId = CreateIoChunkId(PackageId.Value(), ChunkIndex, EIoChunkType::ExportBundleData);
+					Serialize(BulkData.ReallocateData(PayloadSize), PayloadSize);
+				}
 		}
 		else if (Meta.HasAnyFlags(BULKDATA_MemoryMappedPayload))
 		{
@@ -2802,8 +3298,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				else
 				{
-					UE_LOG(LogSerialization, Warning, TEXT("Memory map bulk data from chunk '%s', offset '%lld', size '%lld' FAILED"),
-						*LexToString(BulkData.BulkChunkId), Meta.GetOffset(), Meta.GetSize());
+					UE_LOGF(LogSerialization, Warning, "Memory map bulk data from chunk '%ls', offset '%lld', size '%lld' FAILED: %ls",
+						*LexToString(BulkData.BulkChunkId), Meta.GetOffset(), Meta.GetSize(), *Status.Status().ToString());
 
 					BulkData.ForceBulkDataResident();
 				}
@@ -2844,7 +3340,7 @@ private:
 
 		if (UNLIKELY(HeaderData->BulkDataMap.IsEmpty()))
 		{
-			FBulkMetaData::FromSerialized(Ar, ElementSize,  Meta, DuplicateSerialOffset);
+			FBulkMetaData::FromSerialized(Ar, ElementSize, Meta, DuplicateSerialOffset);
 		}
 		else
 		{
@@ -2916,16 +3412,10 @@ enum class EAsyncPackageLoadingState2 : uint8
 	ProcessDependencies,
 	WaitingForDependencies,
 	DependenciesReady,
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
-// This is the path taken by LinkerLoad packages
-	CreateLinkerLoadExports,
-	WaitingForLinkerLoadDependencies,
-	ResolveLinkerLoadImports,
-	PreloadLinkerLoadExports,
-#endif
-// This is the path taken by Runtime/cooked packages
-	ProcessExportBundles,
-// Both LinkerLoad and Cooked packages should converge at this point
+	CreateExports,
+	WaitingForImportDependencies,
+	ResolveImports,
+	PreloadExports,
 	WaitingForExternalReads,
 	ExportsDone,
 	PostLoad,
@@ -2935,12 +3425,13 @@ enum class EAsyncPackageLoadingState2 : uint8
 	PostLoadInstances,
 	CreateClusters,
 	Complete,
+	DeferredClearImportedPackages,
 	DeferredDelete,
 };
 
 const TCHAR* LexToString(EAsyncPackageLoadingState2 AsyncPackageLoadingState)
 {
-	switch(AsyncPackageLoadingState)
+	switch (AsyncPackageLoadingState)
 	{
 	case EAsyncPackageLoadingState2::NewPackage: return TEXT("NewPackage");
 	case EAsyncPackageLoadingState2::WaitingForIo: return TEXT("WaitingForIo");
@@ -2948,13 +3439,10 @@ const TCHAR* LexToString(EAsyncPackageLoadingState2 AsyncPackageLoadingState)
 	case EAsyncPackageLoadingState2::ProcessDependencies: return TEXT("ProcessDependencies");
 	case EAsyncPackageLoadingState2::WaitingForDependencies: return TEXT("WaitingForDependencies");
 	case EAsyncPackageLoadingState2::DependenciesReady: return TEXT("DependenciesReady");
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
-	case EAsyncPackageLoadingState2::CreateLinkerLoadExports: return TEXT("CreateLinkerLoadExports");
-	case EAsyncPackageLoadingState2::WaitingForLinkerLoadDependencies: return TEXT("WaitingForLinkerLoadDependencies");
-	case EAsyncPackageLoadingState2::ResolveLinkerLoadImports: return TEXT("ResolveLinkerLoadImports");
-	case EAsyncPackageLoadingState2::PreloadLinkerLoadExports: return TEXT("PreloadLinkerLoadExports");
-#endif
-	case EAsyncPackageLoadingState2::ProcessExportBundles: return TEXT("ProcessExportBundles");
+	case EAsyncPackageLoadingState2::CreateExports: return TEXT("CreateExports");
+	case EAsyncPackageLoadingState2::WaitingForImportDependencies: return TEXT("WaitingForImportDependencies");
+	case EAsyncPackageLoadingState2::ResolveImports: return TEXT("ResolveImports");
+	case EAsyncPackageLoadingState2::PreloadExports: return TEXT("PreloadExports");
 	case EAsyncPackageLoadingState2::WaitingForExternalReads: return TEXT("WaitingForExternalReads");
 	case EAsyncPackageLoadingState2::ExportsDone: return TEXT("ExportsDone");
 	case EAsyncPackageLoadingState2::PostLoad: return TEXT("PostLoad");
@@ -2964,10 +3452,11 @@ const TCHAR* LexToString(EAsyncPackageLoadingState2 AsyncPackageLoadingState)
 	case EAsyncPackageLoadingState2::PostLoadInstances: return TEXT("PostLoadInstances");
 	case EAsyncPackageLoadingState2::CreateClusters: return TEXT("CreateClusters");
 	case EAsyncPackageLoadingState2::Complete: return TEXT("Complete");
+	case EAsyncPackageLoadingState2::DeferredClearImportedPackages: return TEXT("DeferredClearImportedPackages");
 	case EAsyncPackageLoadingState2::DeferredDelete: return TEXT("DeferredDelete");
 	default:
-		checkNoEntry();
-		return TEXT("Unknown");
+	checkNoEntry();
+	return TEXT("Unknown");
 	}
 };
 
@@ -2987,7 +3476,7 @@ enum class EEventLoadNodeExecutionResult : uint8
 class FEventLoadNode2
 {
 public:
-	FEventLoadNode2(const FAsyncLoadEventSpec* InSpec, FAsyncPackage2* InPackage, int32 InImportOrExportIndex, int32 InBarrierCount);
+	FEventLoadNode2(const FAsyncLoadEventSpec* InSpec, FAsyncPackage2* InPackage, int32 InBarrierCount);
 	void DependsOn(FEventLoadNode2* Other);
 	void AddBarrier();
 	void AddBarrier(int32 Count);
@@ -3014,7 +3503,7 @@ private:
 
 	void ProcessDependencies(FAsyncLoadingThreadState2& ThreadState);
 	void Fire(FAsyncLoadingThreadState2* ThreadState);
-	void ParallelLoadingWork();
+	void ParallelLoadingWork(FAsyncLoadingThreadState2* InParentState);
 
 	const FAsyncLoadEventSpec* Spec = nullptr;
 	FAsyncPackage2* Package = nullptr;
@@ -3028,8 +3517,7 @@ private:
 	uint32 DependenciesCount = 0;
 	uint32 DependenciesCapacity = 0;
 	int32 Priority = 0;
-	int32 ImportOrExportIndex = -1;
-	TAsyncAtomic<int32> BarrierCount { 0 };
+	TAsyncAtomic<int32> BarrierCount{ 0 };
 	enum EQueueStatus
 	{
 		QueueStatus_None = 0,
@@ -3037,8 +3525,8 @@ private:
 		QueueStatus_External = 2
 	};
 	uint8 QueueStatus = QueueStatus_None;
-	TAsyncAtomic<bool> bIsUpdatingDependencies { false };
-	TAsyncAtomic<bool> bIsDone { false };
+	TAsyncAtomic<bool> bIsUpdatingDependencies{ false };
+	TAsyncAtomic<bool> bIsDone{ false };
 };
 
 class FAsyncLoadEventGraphAllocator
@@ -3062,8 +3550,8 @@ public:
 		TotalArcCount -= Count;
 	}
 
-	TAsyncAtomic<int64> TotalArcCount { 0 };
-	TAsyncAtomic<int64> TotalAllocated { 0 };
+	TAsyncAtomic<int64> TotalArcCount{ 0 };
+	TAsyncAtomic<int64> TotalAllocated{ 0 };
 };
 
 /** Queue based on DepletableMpscQueue.h
@@ -3148,7 +3636,7 @@ enum class EExecutionType
 
 struct FAsyncLoadEventSpec
 {
-	typedef EEventLoadNodeExecutionResult(*FAsyncLoadEventFunc)(FAsyncLoadingThreadState2&, FAsyncPackage2*, int32);
+	typedef EEventLoadNodeExecutionResult(*FAsyncLoadEventFunc)(FAsyncLoadingThreadState2&, FAsyncPackage2*);
 	FAsyncLoadEventFunc Func = nullptr;
 	FAsyncLoadEventQueue2* EventQueue = nullptr;
 	EExecutionType ExecutionType = EExecutionType::Normal;
@@ -3164,22 +3652,25 @@ struct FAsyncLoadingThreadState2
 		double StartTime = 0.0;
 		FAsyncLoadingThreadState2& ThreadState;
 
-		FTimeLimitScope(FAsyncLoadingThreadState2& InThreadState, bool bInUseTimeLimit, double InTimeLimit)
+		FTimeLimitScope(FAsyncLoadingThreadState2& InThreadState, bool bInUseTimeLimit, double InTimeLimit, bool bCondition=true)
 			: ThreadState(InThreadState)
 		{
 			bUseTimeLimit = ThreadState.bUseTimeLimit;
 			TimeLimit = ThreadState.TimeLimit;
 			StartTime = ThreadState.StartTime;
 
-			ThreadState.bUseTimeLimit = bInUseTimeLimit;
-			ThreadState.TimeLimit = InTimeLimit;
-			if (bInUseTimeLimit)
+			if (bCondition)
 			{
-				ThreadState.StartTime = FPlatformTime::Seconds();
-			}
-			else
-			{
-				ThreadState.StartTime = 0.0;
+				ThreadState.bUseTimeLimit = bInUseTimeLimit;
+				ThreadState.TimeLimit = InTimeLimit;
+				if (bInUseTimeLimit)
+				{
+					ThreadState.StartTime = FPlatformTime::Seconds();
+				}
+				else
+				{
+					ThreadState.StartTime = 0.0;
+				}
 			}
 		}
 
@@ -3231,25 +3722,32 @@ struct FAsyncLoadingThreadState2
 		{
 			const bool bGCIsWaiting = IsGarbageCollectionWaiting();
 
-			// Do not time out sync loads due to GC
+			// Do not time out sync loads due to GC 
 			if (bGCIsWaiting && SyncLoadContextStack.IsEmpty() && !IsInParallelLoadingThread())
 			{
 				bTimeLimitExceeded = true;
-				UE_LOG(LogStreaming, Verbose, TEXT("Timing out async loading (last work %s) due to Garbage Collection request"), InLastTypeOfWorkPerformed);
+				UE_LOGF(LogStreaming, Verbose, "Timing out async loading (last work %ls) due to Garbage Collection request", InLastTypeOfWorkPerformed);
 			}
 		}
 
 		return bTimeLimitExceeded;
 	}
 
-	bool UseTimeLimit()
+	bool UseTimeLimit() const
 	{
 		return bUseTimeLimit;
 	}
 
 	void MarkAsActive()
 	{
-		bIsActive.store(true, std::memory_order_relaxed);
+		if (ParentState)
+		{
+			ParentState->MarkAsActive();
+		}
+		else
+		{
+			bIsActive.store(true, std::memory_order_relaxed);
+		}
 	}
 
 	void ResetActivity()
@@ -3257,7 +3755,7 @@ struct FAsyncLoadingThreadState2
 		bIsActive.store(false, std::memory_order_relaxed);
 	}
 
-	bool IsActive()
+	bool IsActive() const
 	{
 		return bIsActive.load(std::memory_order_relaxed);
 	}
@@ -3268,6 +3766,7 @@ struct FAsyncLoadingThreadState2
 	TArray<FAsyncPackage2*> PackagesOnStack;
 	TMpscQueue<FAsyncLoadingSyncLoadContext*> SyncLoadContextsCreatedOnOtherThreads;
 	TMpscQueue<FAsyncPackage2*> PackagesToReprioritize;
+	FAsyncLoadingThreadState2* ParentState = nullptr;
 	bool bIsAsyncLoadingThread = false;
 	bool bCanAccessAsyncLoadingThreadData = false;
 	// used to probe activity for stall detection by the game thread
@@ -3275,10 +3774,12 @@ struct FAsyncLoadingThreadState2
 	TAsyncAtomic<bool> bIsActive = false;
 	bool bShouldFireNodes = true;
 	bool bUseTimeLimit = false;
+
 	double TimeLimit = 0.0;
 	double StartTime = 0.0;
 	double LastTestTime = -1.0;
 	static uint32 TlsSlot;
+	const bool bIsWorkerThread = false; // can only be set at construction time
 };
 
 uint32 FAsyncLoadingThreadState2::TlsSlot;
@@ -3291,18 +3792,13 @@ enum EEventLoadNode2 : uint8
 	Package_ProcessSummary,
 	Package_ProcessDependencies,
 	Package_DependenciesReady,
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
-	Package_CreateLinkerLoadExports,
-	Package_ResolveLinkerLoadImports,
-	Package_PreloadLinkerLoadExports,
-#endif
+	Package_CreateExports,
+	Package_ResolveImports,
+	Package_PreloadExports,
 	Package_ExportsSerialized,
+	Package_PostLoad,
+	Package_DeferredPostLoad,
 	Package_NumPhases,
-
-	ExportBundle_Process = 0,
-	ExportBundle_PostLoad,
-	ExportBundle_DeferredPostLoad,
-	ExportBundle_NumPhases,
 };
 
 struct FAsyncPackageData
@@ -3312,8 +3808,7 @@ struct FAsyncPackageData
 	TArrayView<FExportObject> Exports;
 	TArrayView<FExportCell> CellExports;
 	TArrayView<FAsyncPackage2*> ImportedAsyncPackages;
-	TArrayView<FEventLoadNode2> ExportBundleNodes;
-	TArrayView<const FSHAHash> ShaderMapHashes;
+	TArrayView<const FShaderHash> ShaderMapHashes;
 	int32 TotalExportBundleCount = 0;
 	TAsyncAtomic<bool> bCellExportsInitialized = false;
 };
@@ -3340,7 +3835,7 @@ public:
 		check(UassetFileHandle); // OpenAsyncReadPackage guarantees a non-null return value; the handle will fail to read later if the path does not exist
 		if (UassetOpenResult.Format != EPackageFormat::Binary)
 		{
-			UE_LOG(LogStreaming, Fatal, TEXT("Only binary assets are supported")); // TODO
+			UE_LOGF(LogStreaming, Fatal, "Only binary assets are supported"); // TODO
 			SetError();
 			return;
 		}
@@ -3353,7 +3848,7 @@ public:
 			check(UexpFileHandle); // OpenAsyncReadPackage guarantees a non-null return value; the handle will fail to read later if the path does not exist
 			if (UexpOpenResult.Format != EPackageFormat::Binary)
 			{
-				UE_LOG(LogStreaming, Fatal, TEXT("Only binary assets are supported")); // TODO
+				UE_LOGF(LogStreaming, Fatal, "Only binary assets are supported"); // TODO
 				SetError();
 				return;
 			}
@@ -3434,30 +3929,30 @@ private:
 	void StartSizeRequests()
 	{
 		FAsyncFileCallBack UassetSizeRequestCallbackFunction = [this](bool bWasCancelled, IAsyncReadRequest* Request)
-		{
-			if (!bWasCancelled)
-			{
-				UassetSize = Request->GetSizeResults();
-			}
-			if (--PendingSizeRequests == 0)
-			{
-				StartReadRequests();
-			}
-		};
-		UassetSizeRequest = UassetFileHandle->SizeRequest(&UassetSizeRequestCallbackFunction);
-		if (UexpFileHandle)
-		{
-			FAsyncFileCallBack UexpSizeRequestCallbackFunction = [this](bool bWasCancelled, IAsyncReadRequest* Request)
 			{
 				if (!bWasCancelled)
 				{
-					UexpSize = Request->GetSizeResults();
+					UassetSize = Request->GetSizeResults();
 				}
 				if (--PendingSizeRequests == 0)
 				{
 					StartReadRequests();
 				}
 			};
+		UassetSizeRequest = UassetFileHandle->SizeRequest(&UassetSizeRequestCallbackFunction);
+		if (UexpFileHandle)
+		{
+			FAsyncFileCallBack UexpSizeRequestCallbackFunction = [this](bool bWasCancelled, IAsyncReadRequest* Request)
+				{
+					if (!bWasCancelled)
+					{
+						UexpSize = Request->GetSizeResults();
+					}
+					if (--PendingSizeRequests == 0)
+					{
+						StartReadRequests();
+					}
+				};
 			UexpSizeRequest = UexpFileHandle->SizeRequest(&UexpSizeRequestCallbackFunction);
 		}
 	}
@@ -3465,16 +3960,16 @@ private:
 	void StartReadRequests()
 	{
 		FAsyncFileCallBack ReadRequestCallbackFunction = [this](bool bWasCancelled, IAsyncReadRequest* Request)
-		{
-			if (bWasCancelled)
 			{
-				bFailed = true;
-			}
-			if (--PendingReadRequests == 0)
-			{
-				FinishedReading();
-			}
-		};
+				if (bWasCancelled)
+				{
+					bFailed = true;
+				}
+				if (--PendingReadRequests == 0)
+				{
+					FinishedReading();
+				}
+			};
 		if (UassetSize <= 0 || (UexpFileHandle && UexpSize <= 0))
 		{
 			SetError();
@@ -3550,13 +4045,76 @@ private:
 };
 #endif // ALT2_ENABLE_NEW_ARCHIVE_FOR_LINKERLOAD
 
-struct FAsyncLoadingPostLoadGroup;
+/**
+* Node in a lock-free intrusive linked list of progress callbacks.
+* Each entry has its own InvocationLock to serialize callback invocations,
+* ensuring in-order delivery even when multiple threads call CallProgressCallbacks concurrently.
+* The Next pointer is immutable after the node is pushed onto the list.
+*/
+struct FProgressCallbackEntry
+{
+	TSharedPtr<FLoadPackageAsyncProgressDelegate> Delegate;
+	UE::FMutex InvocationLock;
+	EAsyncLoadingProgress LastNotifiedProgress = EAsyncLoadingProgress::Failed; // Failed = sentinel for "nothing notified yet"
+	std::atomic<FProgressCallbackEntry*> Next = nullptr;
+};
+	
+// Fire events up to the current progress cooperatively between threads in case some were missed (i.e. late load request registration).
+void CallProgressCallback(FProgressCallbackEntry& Entry, FName PackageName, UPackage* LoadedPackage, EAsyncLoadingProgress CurrentProgress)
+{
+	// Progress states in dispatch order
+	static constexpr EAsyncLoadingProgress ProgressOrder[] = {
+		EAsyncLoadingProgress::Started,
+		EAsyncLoadingProgress::Read,
+		EAsyncLoadingProgress::Serialized,
+		EAsyncLoadingProgress::FullyLoaded
+	};
+
+	// Per-entry lock serializes invocations for this callback, ensuring
+	// in-order delivery even when multiple threads call concurrently.
+	UE::TUniqueLock Lock(Entry.InvocationLock);
+	if (CurrentProgress > Entry.LastNotifiedProgress)
+	{
+		for (EAsyncLoadingProgress Progress : ProgressOrder)
+		{
+			if (Progress > Entry.LastNotifiedProgress && Progress <= CurrentProgress)
+			{
+				FLoadPackageAsyncProgressParams Params
+				{
+					.PackageName = PackageName,
+					.LoadedPackage = LoadedPackage,
+					.ProgressType = Progress
+				};
+				Entry.Delegate->Invoke(Params);
+			}
+		}
+		Entry.LastNotifiedProgress = CurrentProgress;
+	}
+}
+
+EAsyncLoadingProgress GetLoadingProgressFromState(EAsyncPackageLoadingState2 AsyncPackageLoadingState)
+{
+	if (AsyncPackageLoadingState >= EAsyncPackageLoadingState2::ExportsDone)
+	{
+		return EAsyncLoadingProgress::Serialized;
+	}
+	if (AsyncPackageLoadingState >= EAsyncPackageLoadingState2::ProcessPackageSummary)
+	{
+		return EAsyncLoadingProgress::Read;
+	}
+	if (AsyncPackageLoadingState >= EAsyncPackageLoadingState2::WaitingForIo)
+	{
+		return EAsyncLoadingProgress::Started;
+	}
+
+	return EAsyncLoadingProgress::Failed;
+}
 
 /**
 * Structure containing intermediate data required for async loading of all exports of a package.
 */
 
-struct FAsyncPackage2 : public FRefCountBase
+struct FAsyncPackage2
 {
 	friend struct FAsyncPackageScope2;
 	friend class FAsyncLoadingThread2;
@@ -3594,6 +4152,42 @@ struct FAsyncPackage2 : public FRefCountBase
 	}
 
 	void Release();
+
+	bool TryAddHeaderRef()
+	{
+		for (;;)
+		{
+			int32 CurrentRefCount = HeaderRefCount.load(std::memory_order_relaxed);
+			if (CurrentRefCount == 0)
+			{
+				return false;
+			}
+			
+			if (HeaderRefCount.compare_exchange_strong(CurrentRefCount, CurrentRefCount + 1))
+			{
+				return true;
+			}
+		}
+	}
+
+	void ReleaseHeaderRef()
+	{
+		int32 OldRefCount = HeaderRefCount.fetch_sub(1);
+		check(OldRefCount > 0);
+		if (OldRefCount == 1)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncPackage2::ReleaseHeaderRef);
+			HeaderData.Reset();
+			SerializationState.ReleaseIoRequest();
+#if WITH_EDITOR
+			if (OptionalSegmentHeaderData.IsSet())
+			{
+				OptionalSegmentHeaderData->Reset();
+				OptionalSegmentSerializationState->ReleaseIoRequest();
+			}
+#endif
+		}
+	}
 
 	void ClearImportedPackages();
 
@@ -3645,15 +4239,18 @@ struct FAsyncPackage2 : public FRefCountBase
 		}
 		else
 		{
-			// Mark objects created during async loading process (e.g. from within PostLoad or CreateExport) as async loaded so they
-			// cannot be found. This requires also keeping track of them so we can remove the async loading flag later one when we
+			// Mark objects created during async loading process (e.g. from within PostLoad or CreateExport) as async loaded so they 
+			// cannot be found. This requires also keeping track of them so we can remove the async loading flag later one when we 
 			// finished routing PostLoad to all objects.
-			//
+			// 
 			// Once we pass the publish gate, we mark new objects in phase 2, they are generally preloaded as soon
 			// as they are created. However, it leaves a small window where GT could find a RF_NeedLoad object from phase 2...
 			if (ObjectsNowInPhase2)
 			{
 				Object->SetInternalFlags(EInternalObjectFlags::AsyncLoadingPhase2 | EInternalObjectFlags::Async);
+
+				// This must be cleared after Phase2 is set to avoid any window where the object can be erroneously found.
+				Object->ClearInternalFlags(EInternalObjectFlags::AsyncLoadingPhase1);
 			}
 			else
 			{
@@ -3676,11 +4273,9 @@ struct FAsyncPackage2 : public FRefCountBase
 	void ImportPackagesRecursive(FAsyncLoadingThreadState2& ThreadState, FIoBatch& IoBatch, FPackageStore& PackageStore);
 	void StartLoading(FAsyncLoadingThreadState2& ThreadState, FIoBatch& IoBatch);
 
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
 	void InitializeLinkerLoadState(const FLinkerInstancingContext* InstancingContext);
 	void CreateLinker(const FLinkerInstancingContext* InstancingContext);
 	void DetachLinker();
-#endif
 
 private:
 	void ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& ThreadState, FIoBatch& IoBatch, FPackageStore& PackageStore, FAsyncPackageHeaderData& Header);
@@ -3692,17 +4287,14 @@ private:
 	FAsyncPackageData Data;
 	FAsyncPackageHeaderData HeaderData;
 	FAsyncPackageSerializationState SerializationState;
-
-#if WITH_PARTIAL_REQUEST_DURING_RECURSION
 	TSet<FAsyncPackage2*> AdditionalImportedAsyncPackages;
-#endif
 
 #if WITH_EDITOR
 	TOptional<FAsyncPackageHeaderData> OptionalSegmentHeaderData;
 	TOptional<FAsyncPackageSerializationState> OptionalSegmentSerializationState;
 	bool bRequestOptionalChunk = false;
 #endif
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
+
 	struct FLinkerLoadState
 	{
 		FLinkerLoad* Linker = nullptr;
@@ -3721,7 +4313,7 @@ private:
 		FAsyncPackageLinkerLoadHeaderData LinkerLoadHeaderData;
 	};
 	TOptional<FLinkerLoadState> LinkerLoadState;
-#endif // ALT2_ENABLE_LINKERLOAD_SUPPORT
+
 	/** Cached async loading thread object this package was created by */
 	FAsyncLoadingThread2& AsyncLoadingThread;
 	FAsyncLoadEventGraphAllocator& GraphAllocator;
@@ -3730,11 +4322,12 @@ private:
 	UPackage* LinkerRoot = nullptr;
 	// The sync load context associated with this package
 	TAsyncAtomic<uint64>			SyncLoadContextId = 0;
-	FAsyncLoadingPostLoadGroup* PostLoadGroup = nullptr;
-	FAsyncLoadingPostLoadGroup* DeferredPostLoadGroup = nullptr;
 	/** Time load begun. This is NOT the time the load was requested in the case of pending requests.	*/
 	double						LoadStartTime = 0.0;
-	TAsyncAtomic<int32>			RefCount = 0;
+	/** RefCount on the package itself */
+	TAsyncAtomic<int32>			RefCount = 1;
+	/** RefCount on the HeaderData information to avoid use-after-free from other threads */
+	TAsyncAtomic<int32>			HeaderRefCount = 1;
 	bool						bHasStartedImportingPackages = false;
 	int32						ProcessedExportBundlesCount = 0;
 	/** Current bundle entry index in the current export bundle */
@@ -3746,9 +4339,11 @@ private:
 	/** Current index into Export objects array used to spread routing PostLoadInstances over several frames			*/
 	int32						PostLoadInstanceIndex = 0;
 	/** Current loading state of a package. */
-	TAsyncAtomic<EAsyncPackageLoadingState2> AsyncPackageLoadingState { EAsyncPackageLoadingState2::NewPackage };
+	TAsyncAtomic<EAsyncPackageLoadingState2> AsyncPackageLoadingState{ EAsyncPackageLoadingState2::NewPackage };
 	/** Whether the constructed objects have been moved to the second loading phase. */
 	TAsyncAtomic<bool> ObjectsNowInPhase2 = false;
+	/** Protects against the same package being serialized from different threads. */
+	UE::FMutex                  SerializationMutex;
 
 	struct FAllDependenciesState
 	{
@@ -3848,9 +4443,7 @@ private:
 		}
 	};
 	FAllDependenciesState		AllDependenciesSetupState;
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
 	FAllDependenciesState		AllDependenciesImportState;
-#endif
 	FAllDependenciesState		AllDependenciesPostLoadReadyState;
 	FAllDependenciesState		AllDependenciesFullyLoadedState;
 
@@ -3858,19 +4451,27 @@ private:
 	EAsyncLoadingResult::Type	LoadStatus = EAsyncLoadingResult::Succeeded;
 	/** True if this package was created by this async package */
 	bool						bCreatedLinkerRoot = false;
-	/** List of all request handles. */
-	TArray<int32> RequestIDs;
 
 	UE::FMutex ConstructedObjectsMutex;
 	/** List of ConstructedObjects = Exports + UPackage + ObjectsCreatedFromExports */
 	TArray<UObject*> ConstructedObjects;
+
+	typedef TArray<int32, TInlineAllocator<1>> FRequestIDs;
+	/** List of all request handles. */
+	FRequestIDs RequestIDs;
+
 	/** Detects if the constructed objects are improperly accessed by different threads at the same time. */
 	UE_MT_DECLARE_MRSW_RECURSIVE_ACCESS_DETECTOR(ConstructedObjectsAccessDetector);
 	TArray<FExternalReadCallback> ExternalReadDependencies;
+
+	// The fields below are only valid until the package is marked as completed
+
+	/** List of all request ids which caused the import of this package. */
+	FRequestIDs ImportRequestIDs;
 	/** Callbacks called when we finished loading this package */
 	TArray<TUniquePtr<FLoadPackageAsyncDelegate>, TInlineAllocator<2>> CompletionCallbacks;
-	/** Callbacks called for the different loading phase of this package */
-	TArray<TSharedPtr<FLoadPackageAsyncProgressDelegate>, TInlineAllocator<2>> ProgressCallbacks;
+	/** Lock-free intrusive linked list of progress callbacks. @see FProgressCallbackEntry */
+	std::atomic<FProgressCallbackEntry*> ProgressCallbacksHead = nullptr;
 
 public:
 
@@ -3886,28 +4487,23 @@ public:
 
 	static FAsyncPackage2* GetCurrentlyExecutingPackage(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* PackageToFilter = nullptr);
 
-	/** [EDL] Begin Event driven loader specific stuff */
-
-	static EEventLoadNodeExecutionResult Event_ProcessExportBundle(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32 ExportBundleIndex);
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
-	static EEventLoadNodeExecutionResult Event_CreateLinkerLoadExports(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32);
-	static EEventLoadNodeExecutionResult Event_ResolveLinkerLoadImports(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32);
-	static EEventLoadNodeExecutionResult Event_PreloadLinkerLoadExports(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32);
-#endif
-	static EEventLoadNodeExecutionResult Event_ProcessPackageSummary(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32);
-	static EEventLoadNodeExecutionResult Event_ProcessDependencies(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32);
-	static EEventLoadNodeExecutionResult Event_DependenciesReady(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32);
-	static EEventLoadNodeExecutionResult Event_ExportsDone(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32);
-	static EEventLoadNodeExecutionResult Event_PostLoadExportBundle(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32 ExportBundleIndex);
-	static EEventLoadNodeExecutionResult Event_DeferredPostLoadExportBundle(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32 ExportBundleIndex);
+	static EEventLoadNodeExecutionResult Event_CreateExports(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package);
+	static EEventLoadNodeExecutionResult Event_ResolveImports(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package);
+	static EEventLoadNodeExecutionResult Event_PreloadExports(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package);
+	static EEventLoadNodeExecutionResult Event_ProcessPackageSummary(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package);
+	static EEventLoadNodeExecutionResult Event_ProcessDependencies(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package);
+	static EEventLoadNodeExecutionResult Event_DependenciesReady(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package);
+	static EEventLoadNodeExecutionResult Event_ExportsDone(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package);
+	static EEventLoadNodeExecutionResult Event_PostLoad(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package);
+	static EEventLoadNodeExecutionResult Event_DeferredPostLoad(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package);
 
 	bool CanRunNodeAsync(const FAsyncLoadEventSpec* Spec) const;
 
 	void EventDrivenCreateExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex);
-	bool EventDrivenSerializeExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar);
+	void EventDrivenSerializeExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar);
 
 	void EventDrivenCreateCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar);
-	bool EventDrivenSerializeCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar);
+	void EventDrivenSerializeCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar);
 
 	UObject* EventDrivenIndexToObject(const FAsyncPackageHeaderData& Header, FPackageObjectIndex Index, bool bCheckSerialized);
 	template<class T>
@@ -3922,16 +4518,13 @@ public:
 	}
 
 	FEventLoadNode2& GetPackageNode(EEventLoadNode2 Phase);
-	FEventLoadNode2& GetExportBundleNode(EEventLoadNode2 Phase, uint32 ExportBundleIndex);
 
 	/** [EDL] End Event driven loader specific stuff */
 
-	void CallProgressCallback(FLoadPackageAsyncProgressDelegate& ProgressCallback, EAsyncLoadingProgress ProgressType);
-	void CallProgressCallbacks(EAsyncLoadingProgress ProgressType);
+	void CallProgressCallbacks();
 private:
 	void InitializeExportArchive(FExportArchive& Ar, bool bIsOptionalSegment);
 	void CreatePackageNodes(const FAsyncLoadEventSpec* EventSpecs);
-	void CreateExportBundleNodes(const FAsyncLoadEventSpec* EventSpecs);
 	void SetupScriptDependencies();
 #if ALT2_ENABLE_PACKAGE_DEPENDENCY_DEBUGGING
 	bool HasDependencyToPackageDebug(FAsyncPackage2* Package);
@@ -3962,29 +4555,31 @@ private:
 	void ConditionalFinishLoading(FAsyncLoadingThreadState2& ThreadState);
 	void ConditionalBeginPostLoadPhase(FAsyncLoadingThreadState2& ThreadState);
 	void ConditionalReleasePartialRequests(FAsyncLoadingThreadState2& ThreadState);
-
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
+	void ConditionalBeginPostLoad(FAsyncLoadingThreadState2& ThreadState);
+	void ConditionalBeginDeferredPostLoad(FAsyncLoadingThreadState2& ThreadState);
 	EEventLoadNodeExecutionResult ProcessLinkerLoadPackageSummary(FAsyncLoadingThreadState2& ThreadState);
 	bool CreateLinkerLoadExports(FAsyncLoadingThreadState2& ThreadState);
-	void ConditionalBeginResolveLinkerLoadImports(FAsyncLoadingThreadState2& ThreadState);
+	bool CreateRuntimeExports(FAsyncLoadingThreadState2& ThreadState);
+	void ConditionalBeginResolveImports(FAsyncLoadingThreadState2& ThreadState);
 	bool ResolveLinkerLoadImports(FAsyncLoadingThreadState2& ThreadState);
+	bool ResolveRuntimeImports(FAsyncLoadingThreadState2& ThreadState);
 	bool PreloadLinkerLoadExports(FAsyncLoadingThreadState2& ThreadState);
+	bool PreloadRuntimeExports(FAsyncLoadingThreadState2& ThreadState);
 	EEventLoadNodeExecutionResult ExecutePostLoadLinkerLoadPackageExports(FAsyncLoadingThreadState2& ThreadState);
 	EEventLoadNodeExecutionResult ExecuteDeferredPostLoadLinkerLoadPackageExports(FAsyncLoadingThreadState2& ThreadState);
-#endif
 
 	void ProcessExportDependencies(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportBundleEntry::EExportCommandType CommandType);
 	int32 GetPublicExportIndex(uint64 ExportHash, FAsyncPackageHeaderData*& OutHeader);
-	FString GetNameFromPackageObjectIndex(FPackageObjectIndex Index);
-	UObject* ConditionalCreateExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex);
-	UObject* ConditionalSerializeExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex);
-	UObject* ConditionalCreateImport(const FAsyncPackageHeaderData& Header, int32 LocalImportIndex);
-	UObject* ConditionalSerializeImport(const FAsyncPackageHeaderData& Header, int32 LocalImportIndex);
-	int32 GetPublicCellExportIndex(uint64 CellExportHash, FAsyncPackageHeaderData*& OutHeader);
-	Verse::VCell* ConditionalCreateCellExport(const FAsyncPackageHeaderData& Header, int32 CellExportIndex);
-	Verse::VCell* ConditionalSerializeCellExport(const FAsyncPackageHeaderData& Header, int32 CellExportIndex);
-	Verse::VCell* ConditionalCreateCellImport(const FAsyncPackageHeaderData& Header, int32 CellImportIndex);
-	Verse::VCell* ConditionalSerializeCellImport(const FAsyncPackageHeaderData& Header, int32 CellImportIndex);
+	FString GetNameFromPackageObjectIndex(const FAsyncPackageHeaderData& Header, FPackageObjectIndex Index);
+	void ConditionalCreateExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex);
+	void ConditionalSerializeExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex);
+	void ConditionalCreateImport(const FAsyncPackageHeaderData& Header, int32 LocalImportIndex);
+	void ConditionalSerializeImport(const FAsyncPackageHeaderData& Header, int32 LocalImportIndex);
+	int32 GetPublicCellExportIndexAsLocalIndex(uint64 CellExportHash, FAsyncPackageHeaderData*& OutHeader);
+	void ConditionalCreateCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex);
+	void ConditionalSerializeCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex);
+	void ConditionalCreateCellImport(const FAsyncPackageHeaderData& Header, int32 LocalImportIndex);
+	void ConditionalSerializeCellImport(const FAsyncPackageHeaderData& Header, int32 LocalImportIndex);
 
 	/**
 	 * Begin async loading process. Simulates parts of BeginLoad.
@@ -4017,11 +4612,6 @@ private:
 	 */
 	enum EExternalReadAction { ExternalReadAction_Poll, ExternalReadAction_Wait };
 	EAsyncPackageState::Type ProcessExternalReads(FAsyncLoadingThreadState2& ThreadState, EExternalReadAction Action);
-
-	/**
-	* Updates load percentage stat
-	*/
-	void UpdateLoadPercentage();
 
 #if ALT2_DUMP_STATE_ON_HANG
 	void DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent = 0, TMultiMap<FEventLoadNode2*, FEventLoadNode2*>* MappedNodes = nullptr);
@@ -4136,14 +4726,6 @@ private:
 
 TAsyncAtomic<uint64> FAsyncLoadingSyncLoadContext::NextContextId{ 1 };
 
-struct FAsyncLoadingPostLoadGroup
-{
-	uint64 SyncLoadContextId = 0;
-	TArray<FAsyncPackage2*> Packages;
-	int32 PackagesWithExportsToSerializeCount = 0;
-	int32 PackagesWithExportsToPostLoadCount = 0;
-};
-
 class FAsyncLoadingThread2 final
 	: public FRunnable
 	, public IAsyncPackageLoader
@@ -4165,6 +4747,8 @@ private:
 	FRunnableThread* Thread;
 	TAsyncAtomic<bool> bStopRequested = false;
 	TAsyncAtomic<int32> SuspendRequestedCount = 0;
+	TAsyncAtomic<int32> FullFlushCount = 0;
+
 	bool bHasRegisteredAllScriptObjects = false;
 	/** [ASYNC/GAME THREAD] true if the async thread is actually started. We don't start it until after we boot because the boot process on the game thread can create objects that are also being created by the loader */
 	TAsyncAtomic<bool> bThreadStarted = false;
@@ -4188,10 +4772,13 @@ private:
 	TArray<UObject*> EditorLoadedAssets;
 	TArray<UPackage*> EditorCompletedUPackages;
 #endif
-	/** [ASYNC/GAME THREAD] Packages to be deleted from async thread */
-	TMpscQueue<FAsyncPackage2*> DeferredDeletePackages;
-	/** Used to protect DeferredDeletePackages when dequeuing since its a single consumer queue. */
-	UE::FMutex DeferredDeletePackagesLock;
+	/** [GAME THREAD] Packages that have completed loading, for OnPackageLoadCompleted broadcast (all builds) */
+	TArray<UPackage*> CompletedUPackagesForBroadcast;
+	TArray<UObject*> HotfixableLoadedAssets;
+	/** [ASYNC/GAME THREAD] Packages to be cleaned up from async thread */
+	TMpscQueue<FAsyncPackage2*> DeferredCleanupPackages;
+	/** Used to protect DeferredCleanupPackages when dequeuing since its a single consumer queue. */
+	UE::FMutex DeferredCleanupPackagesLock;
 
 	struct FCompletedPackageRequest
 	{
@@ -4199,9 +4786,10 @@ private:
 		EAsyncLoadingResult::Type Result = EAsyncLoadingResult::Succeeded;
 		UPackage* UPackage = nullptr;
 		FAsyncPackage2* AsyncPackage = nullptr;
+		FAsyncPackage2::FRequestIDs RequestIDs;
 		TArray<TUniquePtr<FLoadPackageAsyncDelegate>, TInlineAllocator<2>> CompletionCallbacks;
-		TArray<TSharedPtr<FLoadPackageAsyncProgressDelegate>, TInlineAllocator<2>> ProgressCallbacks;
-		TArray<int32, TInlineAllocator<2>> RequestIDs;
+		FProgressCallbackEntry* ProgressCallbacksHead = nullptr;
+		FAsyncPackage2::FRequestIDs ImportRequestIDs;
 
 		static FCompletedPackageRequest FromUnreslovedPackage(
 			const FAsyncPackageDesc2& Desc,
@@ -4227,11 +4815,12 @@ private:
 				.Result = Package->GetLoadStatus(),
 				.UPackage = Package->LinkerRoot,
 				.AsyncPackage = Package,
+				.RequestIDs = Package->RequestIDs, // must be a copy as this array is accessed after the package marked as completed
 				.CompletionCallbacks = MoveTemp(Package->CompletionCallbacks),
-				.ProgressCallbacks = MoveTemp(Package->ProgressCallbacks)
+				.ProgressCallbacksHead = Package->ProgressCallbacksHead.exchange(nullptr, std::memory_order_acquire),
+				.ImportRequestIDs = MoveTemp(Package->ImportRequestIDs)
 			};
 
-			Request.RequestIDs.Append(Package->RequestIDs);
 			return Request;
 		}
 
@@ -4253,24 +4842,32 @@ private:
 				CompletionCallbacks.Empty();
 			}
 
-			if (ProgressCallbacks.Num() != 0)
+			if (ProgressCallbacksHead)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(PackageProgressCallbacks_Completion);
 
-				const EAsyncLoadingProgress ProgressType = Result == EAsyncLoadingResult::Succeeded ? EAsyncLoadingProgress::FullyLoaded : EAsyncLoadingProgress::Failed;
-
-				for (TSharedPtr<FLoadPackageAsyncProgressDelegate>& ProgressCallback : ProgressCallbacks)
+				FProgressCallbackEntry* Entry = ProgressCallbacksHead;
+				while (Entry)
 				{
-					FLoadPackageAsyncProgressParams Params
+					if (Result == EAsyncLoadingResult::Succeeded)
 					{
-						.PackageName = PackageName,
-						.LoadedPackage = UPackage,
-						.ProgressType = ProgressType
-					};
+						CallProgressCallback(*Entry, PackageName, UPackage, EAsyncLoadingProgress::FullyLoaded);
+					}
+					else
+					{
+						FLoadPackageAsyncProgressParams Params
+						{
+							.PackageName = PackageName,
+							.LoadedPackage = UPackage,
+							.ProgressType = EAsyncLoadingProgress::Failed
+						};
+						Entry->Delegate->Invoke(Params);
+					}
 
-					ProgressCallback->Invoke(Params);
+					FProgressCallbackEntry* Next = Entry->Next;
+					delete Entry;
+					Entry = Next;
 				}
-				ProgressCallbacks.Empty();
 			}
 		}
 	};
@@ -4278,8 +4875,13 @@ private:
 	TArray<FCompletedPackageRequest> FailedPackageRequests;
 	FCriticalSection FailedPackageRequestsCritical;
 
-	/** Packages in active loading with GetAsyncPackageId() as key */
-	TStripedMap<32, FPackageId, FAsyncPackage2*> AsyncPackageLookup;
+	/** 
+	* Packages in active loading with GetAsyncPackageId() as key. 
+	* Using a FSharedMutexStripedMapLockingPolicy as we don't need transaction support since the loader
+	* always runs in the open, and the loader requires shared recursive locking when flushing.
+	*/
+	TStripedMap<32, FPackageId, FAsyncPackage2*, FDefaultSetAllocator, 
+		TDefaultMapHashableKeyFuncs<FPackageId, FAsyncPackage2*, false>, FSharedMutexStripedMapLockingPolicy> AsyncPackageLookup;
 
 	TMpscQueue<FAsyncPackage2*> ExternalReadQueue;
 	TAsyncAtomic<int32> PendingIoRequestsCounter{ 0 };
@@ -4291,16 +4893,16 @@ private:
 	TMap<int32, FAsyncPackage2*> RequestIdToPackageMap; // Only accessed from the async loading thread
 
 	/** [ASYNC/GAME THREAD] Number of package load requests in the async loading queue */
-	TAsyncAtomic<int32> QueuedPackagesCounter { 0 };
+	TAsyncAtomic<int32> QueuedPackagesCounter{ 0 };
 	/** [ASYNC/GAME THREAD] Number of packages being loaded on the async thread and post loaded on the game thread */
-	TAsyncAtomic<int32> LoadingPackagesCounter { 0 };
+	TAsyncAtomic<int32> LoadingPackagesCounter{ 0 };
 	/** Encapsulate our counter to make sure all decrements are monitored. */
 	class FPackagesWithRemainingWorkCounter
 	{
 		UE::FManualResetEvent* WakeEvent = nullptr;
-		TAsyncAtomic<int32> PackagesWithRemainingWorkCounter {0};
+		TAsyncAtomic<int32> PackagesWithRemainingWorkCounter{ 0 };
 	public:
-		void SetWakeEvent(UE::FManualResetEvent* InWakeEvent) {	WakeEvent = InWakeEvent; }
+		void SetWakeEvent(UE::FManualResetEvent* InWakeEvent) { WakeEvent = InWakeEvent; }
 		int32 operator++() { return ++PackagesWithRemainingWorkCounter; }
 		int32 operator++(int) { return PackagesWithRemainingWorkCounter++; }
 		operator int32() const { return PackagesWithRemainingWorkCounter; }
@@ -4347,6 +4949,9 @@ private:
 	/** [ASYNC/GAME THREAD] Unreachable objects from last NotifyUnreachableObjects callback from GC. */
 	FCriticalSection UnreachableObjectsCritical;
 	FUnreachableObjects UnreachableObjects;
+
+	/** [ASYNC/GAME THREAD] Object Renames can occur on any thread, will be flushed by the ALT exclusively. */
+	TMpscQueue<FLoadedObjectRenamed> DeferredLoadedObjectRenameQueue;
 
 	TUniquePtr<FAsyncLoadingThreadState2> GameThreadState;
 	TUniquePtr<FAsyncLoadingThreadState2> AsyncLoadingThreadState;
@@ -4409,7 +5014,7 @@ public:
 	{
 		if (IsMultithreaded())
 		{
-			// We still need to report we're in async loading thread even if
+			// We still need to report we're in async loading thread even if 
 			// we're on game thread but inside of async loading code (PostLoad mostly)
 			// to make it behave exactly like the non-threaded version
 			uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
@@ -4436,23 +5041,18 @@ public:
 
 	virtual void NotifyUnreachableObjects(const TArrayView<FUObjectItem*>& UnreachableObjects) override;
 
-	virtual void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, UObject* (*InRegister)(), bool InbDynamic, UObject* FinishedObject) override;
+	virtual void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, FTypeConstructFunc* InRegister, bool InbDynamic, UObject* FinishedObject) override;
 
 	virtual void NotifyScriptVersePackage(Verse::VPackage* Package) override;
 
-	void NotifyCompiledVersePackage(Verse::VPackage* Package);
+	void NotifyCompiledVersePackage(Verse::VPackage* VersePackage, UPackage* Package, TArrayView<UObject*> Exports);
 
 	virtual void NotifyRegistrationComplete() override;
 
-	FORCEINLINE FAsyncPackage2* FindAsyncPackage(FPackageId PackageId)
-	{
-		//checkSlow(IsInAsyncLoadThread());
-		return AsyncPackageLookup.FindRef(PackageId);
-	}
-
+	// This is only safe to call from ALT since we're not adding any refs to the package
+	// but that's OK on ALT since we destroy the packages from ALT.
 	FORCEINLINE FAsyncPackage2* GetAsyncPackage(const FPackageId& PackageId)
 	{
-		// TRACE_CPUPROFILER_EVENT_SCOPE(GetAsyncPackage);
 		return AsyncPackageLookup.FindRef(PackageId);
 	}
 
@@ -4601,7 +5201,7 @@ public:
 	/**
 	 * [ASYNC/GAME THREAD] Removes a request ID from the list of pending requests
 	 */
-	void RemovePendingRequests(FAsyncLoadingThreadState2& ThreadState, TConstArrayView<int32> RequestIDs)
+	void RemovePendingRequests(FAsyncLoadingThreadState2& ThreadState, const FAsyncPackage2::FRequestIDs& RequestIDs)
 	{
 		int32 RemovedCount = 0;
 		{
@@ -4639,7 +5239,7 @@ public:
 		{
 			// Don't add a dependency on a CDO that is currently being created on the stack as this would cause a deadlock.
 			// StaticFind will be able to find the CDO and a second call to CreateDefaultObject would return the pointer
-			// so the only risk left is if the package referencing the CDO needs it to be fully constructed, which we
+			// so the only risk left is if the package referencing the CDO needs it to be fully constructed, which we 
 			// can't possibly satisfy because of the circular dependency.
 			if (!PendingCDOsRecursiveStack.Contains(Class))
 			{
@@ -4655,7 +5255,7 @@ private:
 	bool TryGetExistingLoadedPackagePath(FPackageId InPackageIdToLoad, FName InPackageNameToLoad, EPackageExtension& OutPackageExtension, EPackageLoader& OutPackageLoader, FPackageStoreEntry& OutZenStoreEntry)
 	{
 		// Lookup if we have the package in the importstore already to avoid expensive calls in TryGetPackagePathFromFileSystem
-		if (FLoadedPackageRef* PackageRef = GlobalImportStore.FindPackageRef(InPackageIdToLoad))
+		if (FReadLockedPackageRef PackageRef = GlobalImportStore.FindPackageRef(InPackageIdToLoad))
 		{
 			// If a package has failed or wasn't loaded from the loader, fail the lookup: we cannot trust these references
 			// and it's possible their actual state is now different than what was cached in the GlobalImportStore.
@@ -4669,7 +5269,7 @@ private:
 
 				if (OutPackageLoader == EPackageLoader::Zen)
 				{
-					// @todo: get the name? it's not used really
+					// @todo: get the name? it's not used really 
 					PackageStore.GetPackageStoreEntry(InPackageIdToLoad, InPackageNameToLoad, OutZenStoreEntry);
 				}
 				return true;
@@ -4684,6 +5284,84 @@ private:
 
 		if (PackageStatus != EPackageStoreEntryStatus::Missing)
 		{
+			if (PackageStatus == EPackageStoreEntryStatus::Ok && (GFailLoadOnMissingImport || GFailLoadOnNotInstalledImport))
+			{
+				// We need to confirm that this package can be fully imported so walk its transitive dependencies
+				// If we have a loaded package already that isn't failed we don't need to check it's dependencies
+				bool bFoundMissing = false;
+				bool bFoundNotInstalled = false;
+				const bool bLocalFailLoadOnMissingImport = GFailLoadOnMissingImport;
+				const bool bLocalFailLoadOnNotInstalledImport = GFailLoadOnNotInstalledImport;
+				FPackageId UnloadableImportPackageId;
+				TArray<FPackageId> ImportsToCheck(OutPackageStoreEntry.ImportedPackageIds);
+				TSet<FPackageId> ImportsSeen(OutPackageStoreEntry.ImportedPackageIds); // Out of paranoia, don't loop forever if there is somehow a circular import chain
+				while (!ImportsToCheck.IsEmpty() && !UnloadableImportPackageId.IsValid())
+				{
+					FPackageId ImportId = ImportsToCheck.Pop();
+					if (FReadLockedPackageRef PackageRef = GlobalImportStore.FindPackageRef(ImportId))
+					{
+						if (!PackageRef->HasErrors())
+						{
+							continue;
+						}
+						else if (bLocalFailLoadOnMissingImport && PackageRef->IsMissing())
+						{
+							bFoundMissing |= PackageRef->IsMissing();
+							UnloadableImportPackageId = ImportId;
+							break;
+						}
+						else if (bLocalFailLoadOnNotInstalledImport && PackageRef->IsNotInstalled())
+						{
+							bFoundNotInstalled |= PackageRef->IsNotInstalled();
+							UnloadableImportPackageId = ImportId;
+							break;
+						}
+					}
+
+					FPackageStoreEntry ImportEntry;
+					FName ImportName;
+					EPackageStoreEntryStatus ImportStatus = PackageStore.GetPackageStoreEntry(ImportId, ImportName, ImportEntry);
+					bFoundMissing |= bLocalFailLoadOnMissingImport && (ImportStatus == EPackageStoreEntryStatus::Missing);
+					bFoundNotInstalled |= bLocalFailLoadOnNotInstalledImport && (ImportStatus == EPackageStoreEntryStatus::NotInstalled);
+					if (bFoundMissing || bFoundNotInstalled)
+					{
+						UnloadableImportPackageId = ImportId;
+						break;
+					}
+
+					// Append all the imports we haven't checked yet
+					for (FPackageId ImportToAdd : ImportEntry.ImportedPackageIds)
+					{
+						bool bIsAlreadyInSet = false;
+						ImportsSeen.Add(ImportToAdd, &bIsAlreadyInSet);
+						if (!bIsAlreadyInSet)
+						{
+							ImportsToCheck.Add(ImportToAdd);
+						}
+					}
+				}
+
+				if (UnloadableImportPackageId.IsValid())
+				{
+					check(bFoundMissing || bFoundNotInstalled);
+					//
+					// Note: Update the FAsyncLoadingTestFailedImportPropagation test if you edit these messages
+					//
+					if (bFoundMissing)
+					{
+						UE_LOGF(LogStreaming, Display, "Package %ls (0x%ls) will not be loaded due to Missing imported package (0x%ls)",
+							*InOutPackageNameToLoad.ToString(), *LexToString(InOutPackageIdToLoad), *LexToString(UnloadableImportPackageId));
+						return EPackageStoreEntryStatus::Missing;
+					}
+					else
+					{
+						UE_LOGF(LogStreaming, Display, "Package %ls (0x%ls) will not be loaded due to the NotInstalled imported package (0x%ls), however it may become available later.",
+							*InOutPackageNameToLoad.ToString(), *LexToString(InOutPackageIdToLoad), *LexToString(UnloadableImportPackageId));
+						return EPackageStoreEntryStatus::NotInstalled;
+					}
+				}
+			}
+
 #if WITH_EDITORONLY_DATA
 			if (OutPackageStoreEntry.LoaderType == EPackageLoader::LinkerLoad)
 			{
@@ -4709,27 +5387,31 @@ private:
 
 	};
 
-#if WITH_EDITOR
-	void ConditionalProcessEditorCallbacks();
-#endif
-	void ConditionalBeginPostLoad(FAsyncLoadingThreadState2& ThreadState, FAsyncLoadingPostLoadGroup* PostLoadGroup);
-	void ConditionalBeginDeferredPostLoad(FAsyncLoadingThreadState2& ThreadState, FAsyncLoadingPostLoadGroup* DeferredPostLoadGroup);
-	void MergePostLoadGroups(FAsyncLoadingThreadState2& ThreadState, FAsyncLoadingPostLoadGroup* Target, FAsyncLoadingPostLoadGroup* Source, bool bUpdateSyncLoadContext = true);
+	void ConditionalProcessCallbacks();
 
 public:
-	bool ProcessDeferredDeletePackagesQueue(int32 MaxCount = MAX_int32)
+	bool ProcessDeferredCleanupPackagesQueue(int32 MaxCount = MAX_int32)
 	{
 		bool bDidSomething = false;
-		if (!DeferredDeletePackages.IsEmpty())
+		if (!DeferredCleanupPackages.IsEmpty())
 		{
-			UE::TUniqueLock ScopeLock(DeferredDeletePackagesLock);
-			TRACE_CPUPROFILER_EVENT_SCOPE(ProcessDeferredDeletePackagesQueue);
+			TRACE_CPUPROFILER_EVENT_SCOPE(ProcessDeferredCleanupPackagesQueue);
+			UE::TUniqueLock ScopeLock(DeferredCleanupPackagesLock);
 
 			FAsyncPackage2* Package = nullptr;
 			int32 Count = 0;
-			while (++Count <= MaxCount && DeferredDeletePackages.Dequeue(Package))
+			while (++Count <= MaxCount && DeferredCleanupPackages.Dequeue(Package))
 			{
-				DeleteAsyncPackage(Package);
+				if (Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::DeferredClearImportedPackages)
+				{
+					Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::DeferredDelete;
+					Package->ClearImportedPackages();
+				}
+				else
+				{
+					check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::DeferredDelete);
+					DeleteAsyncPackage(Package);
+				}
 				bDidSomething = true;
 			}
 		}
@@ -4738,6 +5420,11 @@ public:
 
 private:
 	void OnGarbageCollectStarted();
+
+#if WITH_EDITOR
+	void OnLoadedObjectRenamed(UObject* Obj, UObject* OldOuter, FName OldName);
+#endif
+	void FlushDeferredLoadedObjectRenameQueue();
 
 	void CollectUnreachableObjects(TArrayView<FUObjectItem*> UnreachableObjectItems, FUnreachableObjects& OutUnreachableObjects);
 
@@ -4794,15 +5481,15 @@ private:
 			TArray<FEventLoadNode2*> Nodes;
 			PendingCDOs.RemoveAndCopyValue(Class, Nodes);
 
-			UE_LOG(LogStreaming, Log,
-				TEXT("ProcessPendingCDOs: Creating CDO for '%s' for SyncLoadContextId %llu, releasing %d nodes. %d CDOs remaining."),
+			UE_LOGF(LogStreaming, Log,
+				"ProcessPendingCDOs: Creating CDO for '%ls' for SyncLoadContextId %llu, releasing %d nodes. %d CDOs remaining.",
 				*Class->GetFullName(), SyncLoadContextId, Nodes.Num(), PendingCDOs.Num());
 			PendingCDOsRecursiveStack.Push(Class);
 			UObject* CDO = Class->GetDefaultObject(/*bCreateIfNeeded*/ true);
 			verify(PendingCDOsRecursiveStack.Pop() == Class);
 
 			ensureAlwaysMsgf(CDO, TEXT("Failed to create CDO for %s"), *Class->GetFullName());
-			UE_LOG(LogStreaming, Verbose, TEXT("ProcessPendingCDOs: Created CDO for '%s'."), *Class->GetFullName());
+			UE_LOGF(LogStreaming, Verbose, "ProcessPendingCDOs: Created CDO for '%ls'.", *Class->GetFullName());
 
 			for (FEventLoadNode2* Node : Nodes)
 			{
@@ -4825,6 +5512,7 @@ private:
 	*/
 	EAsyncPackageState::Type ProcessLoadedPackagesFromGameThread(FAsyncLoadingThreadState2& ThreadState, bool& bDidSomething, TConstArrayView<int32> FlushRequestIDs = {});
 
+	void GatherCompletedPackagesToFlush(FAsyncLoadingThreadState2& ThreadState, TConstArrayView<int32> FlushRequestIDs, TArray<FCompletedPackageRequest>& OutRequestsToProcess);
 	void IncludePackageInSyncLoadContextRecursive(FAsyncLoadingThreadState2& ThreadState, uint64 ContextId, FAsyncPackage2* Package);
 	void UpdateSyncLoadContext(FAsyncLoadingThreadState2& ThreadState, bool bAutoHandleSyncLoadContext = true);
 	void CleanupSyncLoadContext(FAsyncLoadingThreadState2& ThreadState);
@@ -4862,37 +5550,24 @@ private:
 #endif
 		const int32 ShaderMapHashesCount = PackageStoreEntry.ShaderMapHashes.Num();
 
-		const int32 ExportBundleNodeCount = TotalExportBundleCount * EEventLoadNode2::ExportBundle_NumPhases;
-		const uint64 ExportBundleNodesMemSize = Align(sizeof(FEventLoadNode2) * ExportBundleNodeCount, 8);
 		const uint64 ImportedPackagesMemSize = Align(sizeof(FAsyncPackage2*) * TotalImportedPackagesCount, 8);
-		const uint64 ShaderMapHashesMemSize = Align(sizeof(FSHAHash) * ShaderMapHashesCount, 8);
+		const uint64 ShaderMapHashesMemSize = Align(sizeof(FShaderHash) * ShaderMapHashesCount, 8);
 		const uint64 MemoryBufferSize =
 #if WITH_EDITOR
 			OptionalSegmentImportedPackageIdsMemSize +
 #endif
-			ExportBundleNodesMemSize +
 			ImportedPackageIdsMemSize +
 			ImportedPackagesMemSize +
 			ShaderMapHashesMemSize;
 
-#if PLATFORM_32BITS
-		if (MemoryBufferSize > MAX_Int32)
-		{
-			UE_LOG(LogStreaming, Fatal, TEXT("Memory buffer size overflow"));
-			return;
-		}
-#endif
 		Data.MemoryBuffer0 = reinterpret_cast<uint8*>(FMemory::Malloc(MemoryBufferSize));
 
 		uint8* DataPtr = Data.MemoryBuffer0;
 
 		Data.TotalExportBundleCount = TotalExportBundleCount;
-		Data.ExportBundleNodes = MakeArrayView(reinterpret_cast<FEventLoadNode2*>(DataPtr), ExportBundleNodeCount);
-		DataPtr += ExportBundleNodesMemSize;
-		AsyncPackage->CreateExportBundleNodes(EventSpecs.GetData());
 
-		Data.ShaderMapHashes = MakeArrayView(reinterpret_cast<const FSHAHash*>(DataPtr), ShaderMapHashesCount);
-		FMemory::Memcpy((void*)Data.ShaderMapHashes.GetData(), PackageStoreEntry.ShaderMapHashes.GetData(), sizeof(FSHAHash) * ShaderMapHashesCount);
+		Data.ShaderMapHashes = MakeArrayView(reinterpret_cast<const FShaderHash*>(DataPtr), ShaderMapHashesCount);
+		FMemory::Memcpy((void*)Data.ShaderMapHashes.GetData(), PackageStoreEntry.ShaderMapHashes.GetData(), sizeof(FShaderHash) * ShaderMapHashesCount);
 		DataPtr += ShaderMapHashesMemSize;
 		Data.ImportedAsyncPackages = MakeArrayView(reinterpret_cast<FAsyncPackage2**>(DataPtr), TotalImportedPackagesCount);
 		FMemory::Memzero(DataPtr, ImportedPackagesMemSize);
@@ -4923,11 +5598,9 @@ private:
 
 #if WITH_EDITOR
 		const bool bCanImportPackagesWithIdsOnly = false;
-#elif ALT2_ENABLE_LINKERLOAD_SUPPORT
+#else          
 		const bool bIsZenPackage = !AsyncPackage->LinkerLoadState.IsSet();
 		bool bCanImportPackagesWithIdsOnly = bIsZenPackage;
-#else
-		const bool bCanImportPackagesWithIdsOnly = true;
 #endif
 		if (bCanImportPackagesWithIdsOnly)
 		{
@@ -4962,13 +5635,6 @@ private:
 #endif
 			ExportBundleEntriesCopyMemSize;
 
-#if PLATFORM_32BITS
-		if (MemoryBufferSize > MAX_Int32)
-		{
-			UE_LOG(LogStreaming, Fatal, TEXT("Memory buffer size overflow"));
-			return;
-		}
-#endif
 		Data.MemoryBuffer1 = reinterpret_cast<uint8*>(FMemory::Malloc(MemoryBufferSize));
 
 		uint8* DataPtr = Data.MemoryBuffer1;
@@ -5047,6 +5713,63 @@ private:
 
 	/** Number of times we re-entered the async loading tick, mostly used by singlethreaded ticking. Debug purposes only. */
 	int32 AsyncLoadingTickCounter;
+
+	class FLoaderStats
+	{
+		struct FPartialFlushInfo
+		{
+			static constexpr int32 MaxCallstackDepth = 32;
+			int32 UniqueCallstackIndex = -1;
+			FName RequestedPackage;
+			FName RequestingPackage;
+			EAsyncPackageLoadingState2 RequestedPackageState;
+			EAsyncPackageLoadingState2 RequestingPackageState;
+
+			inline bool operator==(const FPartialFlushInfo& Other) const
+			{
+				return RequestedPackage == Other.RequestedPackage
+					&& RequestingPackage == Other.RequestingPackage;
+			}
+
+			inline friend uint32 GetTypeHash(const FPartialFlushInfo& Info)
+			{
+				return HashCombine(GetTypeHash(Info.RequestedPackageState), GetTypeHash(Info.RequestingPackageState));
+			}
+		};
+
+	public:
+		enum ELogMode : uint8
+		{
+			Inline,				// Stats are recorded and logged immediately
+			Dump,				// Stats are recorded and logged during ShutdownLoading() and DumpState()
+			DumpWithCallstack	// Same as Dump but callstacks are also recorded
+		};
+
+		void Clear();
+		void DumpToLog();
+		void RecordPartialFlush(const FAsyncPackage2* RequestedPackage, const FAsyncPackage2* RequestingPackage);
+		void Log(FStringBuilderBase& Builder, const FPartialFlushInfo& PartialFlush);
+
+		inline void SetLogMode(ELogMode Mode)
+		{
+#if !UE_BUILD_SHIPPING
+			LogMode = Mode;
+#endif
+		}
+		struct FUniqueCallstack
+		{
+			TArray<uint64> Callstack;
+			bool bHasLogged = false;
+		};
+		TArray<FUniqueCallstack> UniqueCallstacks;
+		TMap<TArray<uint64>, int32> UniqueCallstackMap;
+
+#if !UE_BUILD_SHIPPING
+	private:
+		TSet<FPartialFlushInfo> PartialFlushes;
+		ELogMode LogMode;
+#endif
+	} LoaderStats;
 };
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -5096,18 +5819,19 @@ public:
 		// This plays the role of PinPublicExportsForGC/UnpinPublicExportsForGC and EInternalObjectFlags::LoaderImport
 		{
 			FGlobalImportStore& GlobalImportStore = AsyncLoadingThread->GlobalImportStore;
-			UE::TUniqueLock PackageCellsLock(GlobalImportStore.PackageCellsMutex);
-			for (TPair<FPackageId, FLoadedPackageCellsRef>& PackageCellsRef : GlobalImportStore.PackageCells)
-			{
-				if (PackageCellsRef.Value.bPinned.load(std::memory_order_acquire))
+			GlobalImportStore.PackageCells.ForEach(
+				[&Visitor](const TPair<FPackageId, FLoadedPackageCellsRef>& PackageCellsRef)
 				{
-					UE::TUniqueLock PackageCellsRefLock(PackageCellsRef.Value.Mutex);
-					for (TPair<uint64, Verse::VCell*>& CellExport : PackageCellsRef.Value.PublicExportMap)
+					if (PackageCellsRef.Value.bPinned.load(std::memory_order_acquire))
 					{
-						Visitor.Visit(CellExport.Value, TEXT(""));
+						UE::TUniqueLock PackageCellsRefLock(PackageCellsRef.Value.Mutex);
+						for (const TPair<uint64, Verse::VCell*>& CellExport : PackageCellsRef.Value.PublicExportMap)
+						{
+							Visitor.Visit(CellExport.Value, TEXT(""));
+						}
 					}
 				}
-			}
+			);
 		}
 	}
 
@@ -5125,21 +5849,22 @@ public:
 		//   support reloading on top of existing VCells either.
 		{
 			FGlobalImportStore& GlobalImportStore = AsyncLoadingThread->GlobalImportStore;
-			UE::TUniqueLock PackageCellsLock(GlobalImportStore.PackageCellsMutex);
-			for (TPair<FPackageId, FLoadedPackageCellsRef>& PackageCellsRef : GlobalImportStore.PackageCells)
-			{
-				if (!PackageCellsRef.Value.bPinned.load(std::memory_order_acquire))
+			GlobalImportStore.PackageCells.ForEach(
+				[](TPair<FPackageId, FLoadedPackageCellsRef>& PackageCellsRef)
 				{
-					UE::TUniqueLock PackageCellsRefLock(PackageCellsRef.Value.Mutex);
-					for (auto It = PackageCellsRef.Value.PublicExportMap.CreateIterator(); It; ++It)
+					if (!PackageCellsRef.Value.bPinned.load(std::memory_order_acquire))
 					{
-						if (!Verse::FHeap::IsMarked(It->Value))
+						UE::TUniqueLock PackageCellsRefLock(PackageCellsRef.Value.Mutex);
+						for (auto It = PackageCellsRef.Value.PublicExportMap.CreateIterator(); It; ++It)
 						{
-							It.RemoveCurrent();
+							if (!Verse::FHeap::IsMarked(It->Value))
+							{
+								It.RemoveCurrent();
+							}
 						}
 					}
 				}
-			}
+			);
 		}
 	}
 };
@@ -5147,9 +5872,7 @@ public:
 static Verse::TLazyInitialized<FAsyncLoadingVerseRoot> AsyncLoadingVerseRoot;
 #endif
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-COREUOBJECT_API TDelegate<void(Verse::VPackage*)> NotifyCompiledVersePackageDelegate;
-#endif
+COREUOBJECT_API TDelegate<void(Verse::VPackage*, UPackage*, TArrayView<UObject*>)> NotifyCompiledVersePackageDelegate;
 
 /**
  * Updates FUObjectThreadContext with the current package when processing it.
@@ -5219,6 +5942,19 @@ void FAsyncLoadingThread2::InitializeLoading()
 	}
 
 	FileOpenLogWrapper = (FPlatformFileOpenLog*)(FPlatformFileManager::Get().FindPlatformFile(FPlatformFileOpenLog::GetTypeName()));
+
+	if (IsRunningCookCommandlet())
+	{
+		// Don't overwhelm cook logs with stat logging during cooking and instead 
+		// accumulate records to flush when we shutdown the loader
+		LoaderStats.SetLogMode(FLoaderStats::ELogMode::DumpWithCallstack);
+	}
+	else
+	{
+		// When not cooking, log immediately so we don't bear any memory overhead from recording stats
+		// and can ensure we have logged records should the application crash before we can call DumpToLog
+		LoaderStats.SetLogMode(FLoaderStats::ELogMode::Inline);
+	}
 #endif
 
 	PackageStore.OnPendingEntriesAdded().AddLambda([this]()
@@ -5228,7 +5964,7 @@ void FAsyncLoadingThread2::InitializeLoading()
 
 	AsyncThreadReady.fetch_add(1);
 
-	UE_LOG(LogStreaming, Log, TEXT("AsyncLoading2 - Initialized"));
+	UE_LOGF(LogStreaming, Log, "AsyncLoading2 - Initialized");
 }
 
 void FAsyncLoadingThread2::UpdatePackagePriority(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package)
@@ -5296,115 +6032,35 @@ void FAsyncLoadingThread2::UpdatePackagePriorityRecursive(FAsyncLoadingThreadSta
 		}
 	}
 
-#if WITH_PARTIAL_REQUEST_DURING_RECURSION
 	for (FAsyncPackage2* ImportedPackage : Package->AdditionalImportedAsyncPackages)
 	{
 		UpdatePackagePriorityRecursive(ThreadState, ImportedPackage, NewPriority);
 	}
-#endif
 }
 
-void FAsyncLoadingThread2::ConditionalBeginPostLoad(FAsyncLoadingThreadState2& ThreadState, FAsyncLoadingPostLoadGroup* PostLoadGroup)
+void FAsyncPackage2::ConditionalBeginPostLoad(FAsyncLoadingThreadState2& ThreadState)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ConditionalBeginPostLoad);
-	check(PostLoadGroup);
-	check(ThreadState.bCanAccessAsyncLoadingThreadData);
-	if (PostLoadGroup->PackagesWithExportsToSerializeCount == 0)
-	{
-		PostLoadGroup->PackagesWithExportsToPostLoadCount = PostLoadGroup->Packages.Num();
 
-		// Release the post load node of packages in the post load group in reverse order that they were added to the group
-		// This usually means that dependencies will be post load first, similarly to how they are also serialized first
-		for (int32 Index = PostLoadGroup->Packages.Num() - 1; Index >= 0; --Index)
-		{
-			FAsyncPackage2* Package = PostLoadGroup->Packages[Index];
-			check(Package->PostLoadGroup == PostLoadGroup);
-			check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::ExportsDone);
-
-			// Move the PostLoadGroup to the DeferredPostLoadGroup so that we do not mistakenly consider post load as not having being triggered yet
-			Package->PostLoadGroup = nullptr;
-			Package->DeferredPostLoadGroup = PostLoadGroup;
-
-			Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::PostLoad;
-			Package->ConditionalReleasePartialRequests(ThreadState);
-
-			Package->ConditionalBeginPostLoadPhase(ThreadState);
-		}
-	}
+	check(AsyncPackageLoadingState == EAsyncPackageLoadingState2::ExportsDone);
+	AsyncPackageLoadingState = EAsyncPackageLoadingState2::PostLoad;
+	ConditionalReleasePartialRequests(ThreadState);
+	ConditionalBeginPostLoadPhase(ThreadState);
 }
 
-void FAsyncLoadingThread2::ConditionalBeginDeferredPostLoad(FAsyncLoadingThreadState2& ThreadState, FAsyncLoadingPostLoadGroup* DeferredPostLoadGroup)
+void FAsyncPackage2::ConditionalBeginDeferredPostLoad(FAsyncLoadingThreadState2& ThreadState)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ConditionalBeginDeferredPostLoad);
-	check(DeferredPostLoadGroup);
-	check(ThreadState.bCanAccessAsyncLoadingThreadData);
-	if (DeferredPostLoadGroup->PackagesWithExportsToPostLoadCount == 0)
-	{
-		// Move everything to the second phase so that StaticFind from inside postload can
-		// see objects ready for postload.
-		for (int32 Index = DeferredPostLoadGroup->Packages.Num() - 1; Index >= 0; --Index)
-		{
-			FAsyncPackage2* Package = DeferredPostLoadGroup->Packages[Index];
-			Package->MoveConstructedObjectsToPhase2();
-		}
 
-		// Release the post load node of packages in the post load group in reverse order that they were added to the group
-		// This usually means that dependencies will be post load first, similarly to how they are also serialized first
-		for (int32 Index = DeferredPostLoadGroup->Packages.Num() - 1; Index >= 0; --Index)
-		{
-			FAsyncPackage2* Package = DeferredPostLoadGroup->Packages[Index];
-			check(Package->DeferredPostLoadGroup == DeferredPostLoadGroup);
-			check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::PostLoad);
-			Package->DeferredPostLoadGroup = nullptr;
-			Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::DeferredPostLoad;
-			Package->ConditionalReleasePartialRequests(ThreadState);
-			for (int32 ExportBundleIndex = 0; ExportBundleIndex < Package->Data.TotalExportBundleCount; ++ExportBundleIndex)
-			{
-				Package->GetExportBundleNode(EEventLoadNode2::ExportBundle_DeferredPostLoad, ExportBundleIndex).ReleaseBarrier(&ThreadState);
-			}
-		}
-		delete DeferredPostLoadGroup;
-	}
-}
+	// Move everything to the second phase so that StaticFind from inside postload can
+	// see objects ready for postload.
+	MoveConstructedObjectsToPhase2();
 
-void FAsyncLoadingThread2::MergePostLoadGroups(FAsyncLoadingThreadState2& ThreadState, FAsyncLoadingPostLoadGroup* Target, FAsyncLoadingPostLoadGroup* Source, bool bUpdateSyncLoadContext)
-{
-	if (Target == Source)
-	{
-		return;
-	}
-	TRACE_CPUPROFILER_EVENT_SCOPE(MergePostLoadGroups);
-	check(ThreadState.bCanAccessAsyncLoadingThreadData);
-	for (FAsyncPackage2* Package : Source->Packages)
-	{
-		check(Package->PostLoadGroup == Source);
-		Package->PostLoadGroup = Target;
-	}
-	Target->Packages.Append(MoveTemp(Source->Packages));
-	Target->PackagesWithExportsToSerializeCount += Source->PackagesWithExportsToSerializeCount;
-	check(Target->PackagesWithExportsToPostLoadCount == 0 && Source->PackagesWithExportsToPostLoadCount == 0);
+	check(AsyncPackageLoadingState == EAsyncPackageLoadingState2::PostLoad);
+	AsyncPackageLoadingState = EAsyncPackageLoadingState2::DeferredPostLoad;
+	ConditionalReleasePartialRequests(ThreadState);
 
-	// If the intention of the caller of this function is to merge postloads into the caller package so they are executed later after
-	// a partial flush, then we can't update the synccontext of the caller during the merge as it would make the whole hierarchy
-	// flush in a single swoop which is in direct contradiction with the partial flush feature.
-	if (bUpdateSyncLoadContext)
-	{
-		const uint64 SyncLoadContextId = FMath::Max(Source->SyncLoadContextId, Target->SyncLoadContextId);
-		if (SyncLoadContextId)
-		{
-			Target->SyncLoadContextId = SyncLoadContextId;
-			for (FAsyncPackage2* Package : Target->Packages)
-			{
-				Package->SyncLoadContextId = SyncLoadContextId;
-				if (Package->Desc.Priority < MAX_int32)
-				{
-					Package->Desc.Priority = MAX_int32;
-					UpdatePackagePriority(ThreadState, Package);
-				}
-			}
-		}
-	}
-	delete Source;
+	GetPackageNode(Package_DeferredPostLoad).ReleaseBarrier(&ThreadState);
 }
 
 FAsyncPackage2* FAsyncLoadingThread2::FindOrInsertPackage(FAsyncLoadingThreadState2& ThreadState, FAsyncPackageDesc2& Desc, bool& bInserted, FAsyncPackage2* ImportedByPackage, TUniquePtr<FLoadPackageAsyncDelegate>&& PackageLoadedDelegate, TSharedPtr<FLoadPackageAsyncProgressDelegate> PackageProgressDelegate)
@@ -5418,7 +6074,6 @@ FAsyncPackage2* FAsyncLoadingThread2::FindOrInsertPackage(FAsyncLoadingThreadSta
 			{
 				Package = CreateAsyncPackage(ThreadState, Desc);
 				checkf(Package, TEXT("Failed to create async package %s"), *Desc.UPackageName.ToString());
-				Package->AddRef();
 				++LoadingPackagesCounter;
 				TRACE_COUNTER_SET(AsyncLoadingLoadingPackages, LoadingPackagesCounter);
 				bInserted = true;
@@ -5431,6 +6086,10 @@ FAsyncPackage2* FAsyncLoadingThread2::FindOrInsertPackage(FAsyncLoadingThreadSta
 				if (Desc.RequestID > 0)
 				{
 					Package->AddRequestID(ThreadState, Desc.RequestID);
+				}
+				if (ImportedByPackage)
+				{
+					Package->ImportRequestIDs.Append(ImportedByPackage->RequestIDs);
 				}
 				if (Desc.Priority > Package->Desc.Priority)
 				{
@@ -5445,72 +6104,12 @@ FAsyncPackage2* FAsyncLoadingThread2::FindOrInsertPackage(FAsyncLoadingThreadSta
 
 				if (PackageProgressDelegate.IsValid())
 				{
-					// To avoid missing progress callbacks for package already in-flight,
-					// call any state that the package might already have reached.
-					if (Package->AsyncPackageLoadingState >= EAsyncPackageLoadingState2::WaitingForIo)
-					{
-						Package->CallProgressCallback(*PackageProgressDelegate, EAsyncLoadingProgress::Started);
-					}
-
-					if (Package->AsyncPackageLoadingState >= EAsyncPackageLoadingState2::ProcessPackageSummary)
-					{
-						Package->CallProgressCallback(*PackageProgressDelegate, EAsyncLoadingProgress::Read);
-					}
-
-					if (Package->AsyncPackageLoadingState >= EAsyncPackageLoadingState2::ExportsDone)
-					{
-						Package->CallProgressCallback(*PackageProgressDelegate, EAsyncLoadingProgress::Serialized);
-					}
-
 					Package->AddProgressCallback(PackageProgressDelegate);
 				}
 			}
 		);
 	}
 
-	// PostLoadGroup are to protect some race conditions happening in runtime when ALT is active but
-	// it is causing crashes and soft-locks in editor when FlushAsyncLoading is called on specific requests
-	// that are in the same postload group as their outer, preventing fine grained flush. In runtime it can cause a runtime regression
-	// if you don't need protection from postload races. So we disable by default for the time being until we sort out the above concerns.
-	constexpr bool bIsPostLoadGroupFeatureActive = false;
-#if 0
-	// Prevents activating postload groups during boot because it was causing deadlock into the
-	// highly recursive InitDefaultMaterials function on some platforms.
-	// Since postload groups are there to protect against race conditions between postloads and serialize,
-	// no such race can exists until the loading thread is started.
-	const bool bIsPostLoadGroupFeatureActive = IsMultithreaded() && GUsePostloadGroupsWithIOStore;
-#endif
-
-	if (bInserted)
-	{
-		// Created a new package, either create a new post load group or use the one from the importing package
-		FAsyncLoadingPostLoadGroup* PostLoadGroup = (bIsPostLoadGroupFeatureActive && ImportedByPackage) ? ImportedByPackage->PostLoadGroup : new FAsyncLoadingPostLoadGroup();
-		++PostLoadGroup->PackagesWithExportsToSerializeCount;
-		PostLoadGroup->Packages.Add(Package);
-		check(!Package->PostLoadGroup);
-		Package->PostLoadGroup = PostLoadGroup;
-	}
-	else if (ImportedByPackage && bIsPostLoadGroupFeatureActive)
-	{
-		// Importing a package that was already being loaded
-		if (!Package->PostLoadGroup)
-		{
-			// The imported package has started postloading, wait for it to finish postloading before serializing any exports
-			for (int32 DependentExportBundleIndex = 0; DependentExportBundleIndex < ImportedByPackage->Data.TotalExportBundleCount; ++DependentExportBundleIndex)
-			{
-				for (int32 DependsOnExportBundleIndex = 0; DependsOnExportBundleIndex < Package->Data.TotalExportBundleCount; ++DependsOnExportBundleIndex)
-				{
-					ImportedByPackage->GetExportBundleNode(ExportBundle_Process, DependentExportBundleIndex).DependsOn(&Package->GetExportBundleNode(ExportBundle_DeferredPostLoad, DependsOnExportBundleIndex));
-				}
-			}
-		}
-		else if (ImportedByPackage->PostLoadGroup != Package->PostLoadGroup)
-		{
-			// The imported package hasn't started postloading yet, merge its post load group with the one for the importing package
-			check(ImportedByPackage->PostLoadGroup);
-			MergePostLoadGroups(ThreadState, ImportedByPackage->PostLoadGroup, Package->PostLoadGroup);
-		}
-	}
 	return Package;
 }
 
@@ -5536,19 +6135,6 @@ void FAsyncLoadingThread2::IncludePackageInSyncLoadContextRecursive(FAsyncLoadin
 		UpdatePackagePriority(ThreadState, Package);
 	}
 
-	FAsyncLoadingPostLoadGroup* PostLoadGroup = Package->PostLoadGroup ? Package->PostLoadGroup : Package->DeferredPostLoadGroup;
-	if (PostLoadGroup && PostLoadGroup->SyncLoadContextId < ContextId)
-	{
-		PostLoadGroup->SyncLoadContextId = ContextId;
-		for (FAsyncPackage2* PackageInPostLoadGroup : PostLoadGroup->Packages)
-		{
-			if (PackageInPostLoadGroup->SyncLoadContextId < ContextId)
-			{
-				IncludePackageInSyncLoadContextRecursive(ThreadState, ContextId, PackageInPostLoadGroup);
-			}
-		}
-	}
-
 	// For LinkerLoad, dependencies are loaded in ProcessPackageSummary so if this is called before,
 	// early out to avoid races and we'll reprocess them in the ProcessDependencies step
 	if (Package->LinkerLoadState.IsSet() &&
@@ -5565,7 +6151,6 @@ void FAsyncLoadingThread2::IncludePackageInSyncLoadContextRecursive(FAsyncLoadin
 		}
 	}
 
-#if WITH_PARTIAL_REQUEST_DURING_RECURSION
 	for (FAsyncPackage2* ImportedPackage : Package->AdditionalImportedAsyncPackages)
 	{
 		if (ImportedPackage->SyncLoadContextId < ContextId)
@@ -5573,12 +6158,11 @@ void FAsyncLoadingThread2::IncludePackageInSyncLoadContextRecursive(FAsyncLoadin
 			IncludePackageInSyncLoadContextRecursive(ThreadState, ContextId, ImportedPackage);
 		}
 	}
-#endif
 }
 
 UE_TRACE_EVENT_BEGIN(CUSTOM_LOADTIMER_LOG, CreateAsyncPackage, NoSync)
-	UE_TRACE_EVENT_FIELD(uint64, PackageId)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, PackageName)
+UE_TRACE_EVENT_FIELD(uint64, PackageId)
+UE_TRACE_EVENT_FIELD(UE::Trace::WideString, PackageName)
 UE_TRACE_EVENT_END()
 
 bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState2& ThreadState, bool bForceExitForGarbageCollect)
@@ -5624,6 +6208,18 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 			// Remove from PendingPackages
 			It.RemoveCurrent();
 		}
+		else if (PendingPackageStatus == EPackageStoreEntryStatus::NotInstalled)
+		{
+			// Initialize package with a fake package store entry
+			FPackageStoreEntry FakePackageEntry;
+			InitializeAsyncPackageFromPackageStore(ThreadState, &IoBatch, PendingPackage, FakePackageEntry);
+			// Simulate StartLoading() getting back a failed IoRequest and let it go through all package states
+			PendingPackage->AsyncPackageLoadingState = EAsyncPackageLoadingState2::WaitingForIo;
+			PendingPackage->LoadStatus = EAsyncLoadingResult::FailedNotInstalled;
+			PendingPackage->GetPackageNode(EEventLoadNode2::Package_ProcessSummary).ReleaseBarrier(&ThreadState);
+			// Remove from PendingPackages
+			It.RemoveCurrent();
+		}
 	}
 	for (;;)
 	{
@@ -5660,11 +6256,14 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 			}
 
 			FName UPackageName = PackageNameToLoad;
-#if WITH_EDITOR
-			// Redirects should redirect both the UPackage name as well as the package name to load
-			PackageNameToLoad = ApplyPackageNameRedirections(PackageNameToLoad);
-			UPackageName = PackageNameToLoad;
-#endif
+
+			if (GAllowPackageRedirectorSupport)
+			{
+				// Redirects should redirect both the UPackage name as well as the package name to load
+				PackageNameToLoad = ApplyPackageNameRedirections(PackageNameToLoad);
+				UPackageName = PackageNameToLoad;
+			}
+
 			// Localization should only update the package name to load
 			PackageNameToLoad = ApplyLooseFileLocalizationPackageNameRedirects(PackageNameToLoad);
 
@@ -5683,14 +6282,14 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 
 			FPackagePath::TryFromPackageName(PackageNameToLoad, Request.PackagePath);
 			EPackageExtension Extension;
-		    if (!PackageNameToLoad.IsNone() && TryGetExistingLoadedPackagePath(PackageIdToLoad, PackageNameToLoad, Extension, PackageLoader, PackageEntry))
-		    {
+			if (!PackageNameToLoad.IsNone() && TryGetExistingLoadedPackagePath(PackageIdToLoad, PackageNameToLoad, Extension, PackageLoader, PackageEntry))
+			{
 				Request.PackagePath.SetHeaderExtension(Extension);
-			    PackageStatus = EPackageStoreEntryStatus::Ok;
-		    }
-		    else
-		    {
-			    PackageStatus = TryGetPackageInfoFromPackageStore(PackageIdToLoad, PackageNameToLoad, UPackageName, PackageEntry);
+				PackageStatus = EPackageStoreEntryStatus::Ok;
+			}
+			else
+			{
+				PackageStatus = TryGetPackageInfoFromPackageStore(PackageIdToLoad, PackageNameToLoad, UPackageName, PackageEntry);
 
 				// try again after looking for an matching active load request
 				if (PackageStatus == EPackageStoreEntryStatus::Missing)
@@ -5761,15 +6360,15 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 
 						check(PackageStatus == EPackageStoreEntryStatus::Ok);
 						check(PackageLoader != EPackageLoader::Unknown);
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
+
 						if (PackageLoader == EPackageLoader::LinkerLoad)
 						{
 							Package->InitializeLinkerLoadState(&PackageDesc.InstancingContext);
 						}
 						else
-#endif
 						{
 							check(PackageLoader == EPackageLoader::Zen);
+							Package->Desc.InstancingContext = PackageDesc.InstancingContext;
 							InitializeAsyncPackageFromPackageStore(ThreadState, &IoBatch, Package, PackageEntry);
 						}
 						Package->StartLoading(ThreadState, IoBatch);
@@ -5800,10 +6399,9 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 	return bPackagesCreated;
 }
 
-FEventLoadNode2::FEventLoadNode2(const FAsyncLoadEventSpec* InSpec, FAsyncPackage2* InPackage, int32 InImportOrExportIndex, int32 InBarrierCount)
+FEventLoadNode2::FEventLoadNode2(const FAsyncLoadEventSpec* InSpec, FAsyncPackage2* InPackage, int32 InBarrierCount)
 	: Spec(InSpec)
 	, Package(InPackage)
-	, ImportOrExportIndex(InImportOrExportIndex)
 	, BarrierCount(InBarrierCount)
 {
 	check(Spec);
@@ -5902,10 +6500,20 @@ public:
 	}
 };
 
-void FEventLoadNode2::ParallelLoadingWork()
+void FEventLoadNode2::ParallelLoadingWork(FAsyncLoadingThreadState2* InParentState)
 {
+#if USING_INSTRUMENTATION
+	if (GDetectRaceDuringLoading)
+	{
+		UE::Sanitizer::RaceDetector::ToggleFilterOtherThreads(true);
+	}
+	UE::Sanitizer::RaceDetector::FRaceDetectorScope RaceDetectorScope(GDetectRaceDuringLoading, GDetectRaceGracePeriod);
+#endif
+
+	LLM_SCOPE(ELLMTag::AsyncLoading);
 	FTaskTagScope Scope(ETaskTag::EParallelLoadingThread);
-	FAsyncLoadingThreadState2 LocalThreadState;
+	FAsyncLoadingThreadState2 LocalThreadState{ .ParentState = InParentState, .bIsWorkerThread = true };
+
 	FAsyncLoadingThreadState2Scope WorkerStateScope(LocalThreadState);
 
 	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
@@ -5921,6 +6529,9 @@ void FEventLoadNode2::ParallelLoadingWork()
 	check(Result == EEventLoadNodeExecutionResult::Complete);
 
 	ThreadContext.AsyncPackage = nullptr;
+
+	// We should never destroy a thread state that still has nodes to fire
+	check(LocalThreadState.NodesToFire.Num() == 0);
 
 	// This is never used for zen loader, everything is handled in NotifyConstructedDuringAsyncLoading
 	// Reset to avoid accumulation and shutdown error complaining about objects being present in the context.
@@ -5950,9 +6561,13 @@ void FEventLoadNode2::Fire(FAsyncLoadingThreadState2* ThreadState)
 		{
 			UE::Tasks::Launch(
 				TEXT("ParallelLoadingWork"),
-				[this]()
+				[this, ParentState = ThreadState]()
 				{
-					ParallelLoadingWork();
+#if WITH_VERSE_VM
+					Verse::FRunningContext::Create([this, ParentState](Verse::FRunningContext Context) { ParallelLoadingWork(ParentState); });
+#else
+					ParallelLoadingWork(ParentState);
+#endif
 
 					FGCCSyncObject::Get().UnlockAsync(bShouldLock);
 				}
@@ -5969,19 +6584,33 @@ void FEventLoadNode2::Fire(FAsyncLoadingThreadState2* ThreadState)
 
 EEventLoadNodeExecutionResult FEventLoadNode2::Execute(FAsyncLoadingThreadState2& ThreadState)
 {
-	//TRACE_CPUPROFILER_EVENT_SCOPE(ExecuteEvent);
 	ThreadState.MarkAsActive();
+
+	// This will avoid a race where the function being called releases a barrier
+	// that allows the package to move forward on other threads and get deleted
+	// before we have the time to process dependencies. This is only required
+	// when outside ALT since ALT is responsible for deleting packages so it
+	// cannot race with itself.
+	if (ThreadState.bIsWorkerThread)
+	{
+		Package->AddRef();
+	}
 
 	check(BarrierCount.load(std::memory_order_relaxed) == 0);
 	EEventLoadNodeExecutionResult Result;
 	{
 		ThreadState.CurrentlyExecutingEventNodeStack.Push(this);
-		Result = Spec->Func(ThreadState, Package, ImportOrExportIndex);
+		Result = Spec->Func(ThreadState, Package);
 		ThreadState.CurrentlyExecutingEventNodeStack.Pop();
 	}
 	if (Result == EEventLoadNodeExecutionResult::Complete)
 	{
 		ProcessDependencies(ThreadState);
+	}
+
+	if (ThreadState.bIsWorkerThread)
+	{
+		Package->Release();
 	}
 	return Result;
 }
@@ -6148,9 +6777,9 @@ bool FAsyncLoadEventQueue2::ExecuteSyncLoadEvents(FAsyncLoadingThreadState2& Thr
 	int32 ThisCallCounter = ++ExecuteSyncLoadEventsCallCounter;
 
 	auto ShouldExecuteNode = [&SyncLoadContext](FEventLoadNode2& Node) -> bool
-	{
-		return Node.Package->SyncLoadContextId >= SyncLoadContext.ContextId;
-	};
+		{
+			return Node.Package->SyncLoadContextId >= SyncLoadContext.ContextId;
+		};
 
 	bool bDidSomething = false;
 	if (TimedOutEventNode && ShouldExecuteNode(*TimedOutEventNode))
@@ -6203,25 +6832,21 @@ void FAsyncLoadEventQueue2::UpdatePackagePriority(FAsyncPackage2* Package)
 {
 	FScopeLock Lock(&ExternalCritical);
 	auto ReprioritizeNode = [this](FEventLoadNode2& Node)
-	{
-		if (Node.Spec->EventQueue == this && Node.Priority < Node.Package->Desc.Priority)
 		{
-			if (Node.QueueStatus == FEventLoadNode2::QueueStatus_Local)
+			if (Node.Spec->EventQueue == this && Node.Priority < Node.Package->Desc.Priority)
 			{
-				LocalQueue.Reprioritize(&Node, Node.Package->Desc.Priority);
+				if (Node.QueueStatus == FEventLoadNode2::QueueStatus_Local)
+				{
+					LocalQueue.Reprioritize(&Node, Node.Package->Desc.Priority);
+				}
+				else if (Node.QueueStatus == FEventLoadNode2::QueueStatus_External)
+				{
+					ExternalQueue.Reprioritize(&Node, Node.Package->Desc.Priority);
+				}
 			}
-			else if (Node.QueueStatus == FEventLoadNode2::QueueStatus_External)
-			{
-				ExternalQueue.Reprioritize(&Node, Node.Package->Desc.Priority);
-			}
-		}
-	};
+		};
 
 	for (FEventLoadNode2& Node : Package->PackageNodes)
-	{
-		ReprioritizeNode(Node);
-	}
-	for (FEventLoadNode2& Node : Package->Data.ExportBundleNodes)
 	{
 		ReprioritizeNode(Node);
 	}
@@ -6254,10 +6879,9 @@ void FAsyncPackage2::SetupScriptDependencies()
 	}
 }
 
-
 void FGlobalImportStore::FindAllScriptObjects(bool bVerifyOnly)
 {
-	FWriteScopeLock ScopeLock(ScriptObjectsLock);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FGlobalImportStore::FindAllScriptObjects);
 
 	TStringBuilder<FName::StringBufferSize> Name;
 	TArray<UObject*> Objects;
@@ -6272,27 +6896,28 @@ void FGlobalImportStore::FindAllScriptObjects(bool bVerifyOnly)
 				Name.Reset();
 				Package->GetPathName(nullptr, Name);
 				FPackageObjectIndex PackageGlobalImportIndex = FPackageObjectIndex::FromScriptPath(Name);
-				if (!ScriptObjects.Contains(PackageGlobalImportIndex))
+
+				if (bVerifyOnly)
 				{
-					if (bVerifyOnly)
+					if (!ScriptObjects.Contains(PackageGlobalImportIndex))
 					{
-						UE_LOG(LogStreaming, Display, TEXT("Script package %s (0x%016llX) is missing a NotifyRegistrationEvent from the initial load phase."),
+						UE_LOGF(LogStreaming, Display, "Script package %ls (0x%016llX) is missing a NotifyRegistrationEvent from the initial load phase.",
 							*Package->GetFullName(),
 							PackageGlobalImportIndex.Value());
 					}
-					else
-					{
-						ScriptObjects.Add(PackageGlobalImportIndex, Package);
-					}
+				}
+				else
+				{
+					ScriptObjects.Add(PackageGlobalImportIndex, Package);
 				}
 #endif
 				Objects.Reset();
-				GetObjectsWithOuter(Package, Objects, /*bIncludeNestedObjects*/true);
+				GetObjectsWithOuter(Package, Objects, EGetObjectsFlags::IncludeNestedObjects);
 				for (UObject* Object : Objects)
 				{
 					if (Object->HasAnyFlags(RF_Public))
 					{
-						// Unlike things in /Scripts/, with Verse VNI objects, there is a mix of UHT generated types, which will always be
+						// Unlike things in /Scripts/, with Verse VNI objects, there is a mix of UHT generated types, which will always be 
 						// available, and Verse compiler generated types which need to be cooked and packaged.  We don't want the compiler
 						// generated types to be included in this collection.
 						if (bIsVerseVNIPackage && !Verse::VerseVM::IsUHTGeneratedVerseVNIObject(Object))
@@ -6302,18 +6927,18 @@ void FGlobalImportStore::FindAllScriptObjects(bool bVerifyOnly)
 						Name.Reset();
 						Object->GetPathName(nullptr, Name);
 						FPackageObjectIndex GlobalImportIndex = FPackageObjectIndex::FromScriptPath(Name);
-						if (!ScriptObjects.Contains(GlobalImportIndex))
+						if (bVerifyOnly)
 						{
-							if (bVerifyOnly)
+							if (!ScriptObjects.Contains(GlobalImportIndex))
 							{
-								UE_LOG(LogStreaming, Warning, TEXT("Script object %s (0x%016llX) is missing a NotifyRegistrationEvent from the initial load phase."),
+								UE_LOGF(LogStreaming, Warning, "Script object %ls (0x%016llX) is missing a NotifyRegistrationEvent from the initial load phase.",
 									*Object->GetFullName(),
 									GlobalImportIndex.Value());
 							}
-							else
-							{
-								ScriptObjects.Add(GlobalImportIndex, Object);
-							}
+						}
+						else
+						{
+							ScriptObjects.Add(GlobalImportIndex, Object);
 						}
 					}
 				}
@@ -6384,14 +7009,14 @@ void FCookedScriptObjectsDebug::LoadDebugData()
 		for (const FScriptObjectEntry& Entry : Entries)
 		{
 			FName Name = NameMap[Entry.Mapped.GetIndex()].ToName(Entry.Mapped.GetNumber());
-			Objects.Emplace(Entry.GlobalIndex, {FMinimalName(Name), Entry.OuterIndex});
+			Objects.Emplace(Entry.GlobalIndex, { FMinimalName(Name), Entry.OuterIndex });
 		}
-		UE_LOG(LogStreaming, Log, TEXT("AsyncLoading2 - LoadDebugData: Loaded %d cooked script object entries (%.2f KB)"),
-			Objects.Num(), (float)Objects.GetAllocatedSize()/1024.f);
+		UE_LOGF(LogStreaming, Log, "AsyncLoading2 - LoadDebugData: Loaded %d cooked script object entries (%.2f KB)",
+			Objects.Num(), (float)Objects.GetAllocatedSize() / 1024.f);
 	}
 }
 
-void FCookedScriptObjectsDebug::TrimDebugData(const TMap<FPackageObjectIndex, UObject*>& RuntimeScriptObjects)
+void FCookedScriptObjectsDebug::TrimDebugData(const TAsyncLoadingStripedMap<4, FPackageObjectIndex, UObject*>& RuntimeScriptObjects)
 {
 	if (!IsEnabled())
 	{
@@ -6406,33 +7031,36 @@ void FCookedScriptObjectsDebug::TrimDebugData(const TMap<FPackageObjectIndex, UO
 
 	int32 NumRemaining = Num;
 	TFunction<void(int32)> KeepOuters = [this, &KeepOuters, &Remove, &Visited, &NumRemaining](int32 I)
-	{
-		if (!Visited[I])
 		{
-			Visited[I] = true;
-			if (Remove[I])
+			if (!Visited[I])
 			{
-				++NumRemaining;
-				Remove[I] = false;
+				Visited[I] = true;
+				if (Remove[I])
+				{
+					++NumRemaining;
+					Remove[I] = false;
+				}
+				const TPair<FMinimalName, FPackageObjectIndex>& Entry = Objects.Get(FSetElementId::FromInteger(I)).Value;
+				if (!Entry.Value.IsNull())
+				{
+					FSetElementId OuterId = Objects.FindId(Entry.Value);
+					KeepOuters(OuterId.AsInteger());
+				}
 			}
-			const TPair<FMinimalName, FPackageObjectIndex>& Entry = Objects.Get(FSetElementId::FromInteger(I)).Value;
-			if (!Entry.Value.IsNull())
-			{
-				FSetElementId OuterId = Objects.FindId(Entry.Value);
-				KeepOuters(OuterId.AsInteger());
-			}
-		}
-	};
+		};
 	// 1. Mark all runtime objects to be removed
-	for (const TPair<FPackageObjectIndex, UObject*>& Runtime : RuntimeScriptObjects)
-	{
-		FSetElementId Id = Objects.FindId(Runtime.Key);
-		if (Id.IsValidId())
+	RuntimeScriptObjects.ForEach(
+		[this, &Remove, &NumRemaining](const TPair<FPackageObjectIndex, UObject*>& Runtime)
 		{
-			Remove[Id.AsInteger()] = true;
-			--NumRemaining;
+			FSetElementId Id = Objects.FindId(Runtime.Key);
+			if (Id.IsValidId())
+			{
+				Remove[Id.AsInteger()] = true;
+				--NumRemaining;
+			}
 		}
-	}
+	);
+	
 	// 2. Keep the outers for all objects that are kept
 	for (int I = 0; I < Num; ++I)
 	{
@@ -6461,8 +7089,8 @@ void FCookedScriptObjectsDebug::TrimDebugData(const TMap<FPackageObjectIndex, UO
 		Swap(RemainingObjects, Objects);
 	}
 
-	UE_LOG(LogStreaming, Log, TEXT("AsyncLoading2 - TrimDebugData: Kept %d/%d cooked script object entries (%.2f KB)"),
-		NumRemaining, Num, (float)Objects.GetAllocatedSize()/1024.f);
+	UE_LOGF(LogStreaming, Log, "AsyncLoading2 - TrimDebugData: Kept %d/%d cooked script object entries (%.2f KB)",
+		NumRemaining, Num, (float)Objects.GetAllocatedSize() / 1024.f);
 }
 
 void FCookedScriptObjectsDebug::GetPathNameInternal(const TPair<FMinimalName, FPackageObjectIndex>& Entry, FStringBuilderBase& PathName, int32& NumParts) const
@@ -6492,7 +7120,7 @@ void FCookedScriptObjectsDebug::GetPathNameInternal(const TPair<FMinimalName, FP
 
 FString FCookedScriptObjectsDebug::GetPathName(FPackageObjectIndex Index) const
 {
-	const TPair<FMinimalName,FPackageObjectIndex>* Entry = Objects.Find(Index);
+	const TPair<FMinimalName, FPackageObjectIndex>* Entry = Objects.Find(Index);
 	if (Entry)
 	{
 		TStringBuilder<256> PathName;
@@ -6503,7 +7131,7 @@ FString FCookedScriptObjectsDebug::GetPathName(FPackageObjectIndex Index) const
 	return FString();
 }
 
-#endif // ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING
+#endif // ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING 
 
 void FGlobalImportStore::RegistrationComplete()
 {
@@ -6518,7 +7146,7 @@ void FGlobalImportStore::RegistrationComplete()
 		FindAllScriptObjects(/*bVerifyOnly*/true);
 	}
 #endif
-	FWriteScopeLock ScopeLock(ScriptObjectsLock);
+
 	ScriptObjects.Shrink();
 #if ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING
 	CookedScriptObjectsDebug.TrimDebugData(ScriptObjects);
@@ -6546,26 +7174,26 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 		FName ImportedPackageNameToLoad = ImportedPackageUPackageName;
 		FPackageId ImportedPackageIdToLoad = ImportedPackageId;
 
-#if WITH_EDITOR
-		if (!ImportedPackageNameToLoad.IsNone())
+		if (GAllowPackageRedirectorSupport)
 		{
-			// Redirects should redirect both the UPackage name as well as the package name to load
-			const FName NewPackageNameToLoad = ApplyPackageNameRedirections(ImportedPackageNameToLoad);
-			if (ImportedPackageNameToLoad != NewPackageNameToLoad)
+			if (!ImportedPackageNameToLoad.IsNone())
 			{
-				ImportedPackageNameToLoad = NewPackageNameToLoad;
-				ImportedPackageIdToLoad = FPackageId::FromName(ImportedPackageNameToLoad);
-				ImportedPackageUPackageName = ImportedPackageNameToLoad;
-				ImportedPackageId = ImportedPackageIdToLoad;
-				// Rewrite the import table
-				ImportedPackageIds[LocalImportedPackageIndex] = ImportedPackageId;
-				ImportedPackageNames[LocalImportedPackageIndex] = ImportedPackageUPackageName;
+				// Redirects should redirect both the UPackage name as well as the package name to load
+				const FName NewPackageNameToLoad = ApplyPackageNameRedirections(ImportedPackageNameToLoad);
+				if (ImportedPackageNameToLoad != NewPackageNameToLoad)
+				{
+					ImportedPackageNameToLoad = NewPackageNameToLoad;
+					ImportedPackageIdToLoad = FPackageId::FromName(ImportedPackageNameToLoad);
+					ImportedPackageUPackageName = ImportedPackageNameToLoad;
+					ImportedPackageId = ImportedPackageIdToLoad;
+					// Rewrite the import table
+					ImportedPackageIds[LocalImportedPackageIndex] = ImportedPackageId;
+					ImportedPackageNames[LocalImportedPackageIndex] = ImportedPackageUPackageName;
+				}
 			}
 		}
-#endif
 
 		bool bIsInstanced = false;
-#if WITH_EDITORONLY_DATA && ALT2_ENABLE_LINKERLOAD_SUPPORT
 		if (bHasImportedPackageNames && LinkerLoadState.IsSet())
 		{
 			// Use the instancing context remap from disk package name to upackage name
@@ -6585,7 +7213,21 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 				ImportedPackageNames[LocalImportedPackageIndex] = ImportedPackageUPackageName;
 			}
 		}
-#endif
+		else
+		{
+			// Use the instancing context remap from disk package name to upackage name
+			const FLinkerInstancingContext& InstancingContext = Desc.InstancingContext;
+
+			FPackageId RemappedImportedPackageId = InstancingContext.RemapPackageId(ImportedPackageId);
+
+			if (RemappedImportedPackageId != ImportedPackageId)
+			{
+				bIsInstanced = true;
+				ImportedPackageId = RemappedImportedPackageId;
+				// Rewrite the import table
+				ImportedPackageIds[LocalImportedPackageIndex] = ImportedPackageId;
+			}
+		}
 
 		// Note, localization should apply after remapping from instancing has occurred
 		{
@@ -6617,9 +7259,7 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 		EPackageExtension ImportedPackageExtension = EPackageExtension::Unspecified;
 
 		FPackagePath::TryFromPackageName(ImportedPackageNameToLoad, ImportedPackagePath);
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
 		PackageLoader = LinkerLoadState.IsSet() ? EPackageLoader::LinkerLoad : PackageLoader;
-#endif
 
 		if (!ImportedPackageNameToLoad.IsNone() && AsyncLoadingThread.TryGetExistingLoadedPackagePath(ImportedPackageId, ImportedPackageNameToLoad, ImportedPackageExtension, ImportedPackageLoader, ImportedPackageEntry))
 		{
@@ -6640,95 +7280,94 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 		}
 		ImportedPackagePath.SetHeaderExtension(ImportedPackageExtension);
 
-		FLoadedPackageRef& ImportedPackageRef = ImportStore.AddImportedPackageReference(ImportedPackageId, ImportedPackageUPackageName, ImportedPackageLoader, ImportedPackagePath.GetHeaderExtension());
-		checkf(ImportedPackageStatus == EPackageStoreEntryStatus::Missing || ImportedPackageRef.GetPackageLoader() == ImportedPackageLoader, TEXT("ImportPackageStatus(%d) != EPackageStoreEntryStatus::Missing(%d) || ImportedPackageRef.GetPackageLoader()(%s) != ImportedPackageLoader(%s)"), ImportedPackageStatus, EPackageStoreEntryStatus::Missing, LexToString(ImportedPackageRef.GetPackageLoader()), LexToString(ImportedPackageLoader));
-		checkf(ImportedPackageStatus == EPackageStoreEntryStatus::Missing || ImportedPackageRef.GetPackageHeaderExtension() == ImportedPackagePath.GetHeaderExtension(), TEXT("ImportPackageStatus(%d) != EPackageStoreEntryStatus::Missing(%d) || ImportedPackageRef.GetPackageHeaderExtension()(%d) != ImportedPackagePath.GetHeaderExtension()(%d)"), ImportedPackageStatus, EPackageStoreEntryStatus::Missing, ImportedPackageRef.GetPackageHeaderExtension(), ImportedPackagePath.GetHeaderExtension());
-
 		FAsyncPackage2* ImportedPackage = nullptr;
 		bool bInserted = false;
-		bool bIsFullyLoaded = ImportedPackageRef.AreAllPublicExportsLoaded();
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
-		if (ImportedPackageLoader == EPackageLoader::LinkerLoad && (!ImportedPackageRef.HasPackage() || (!ImportedPackageRef.GetPackage()->GetLinker() && !ImportedPackageRef.GetPackage()->HasAnyPackageFlags(PKG_InMemoryOnly))))
+		bool bIsFullyLoaded = false;
 		{
-			// If we're importing a linker load package and it doesn't have its linker we need to reload it, otherwise we can't reliably link to its imports
-			// Note: Legacy loader path appears to do this only for uncooked packages in the editor?
-			bIsFullyLoaded = false;
-		}
-#endif
-		const bool bIsNotInstalled = GFailLoadOnNotInstalledImport && (ImportedPackageStatus == EPackageStoreEntryStatus::NotInstalled);
-		const bool bIsMissing = (ImportedPackageStatus == EPackageStoreEntryStatus::Missing) || (!GFailLoadOnNotInstalledImport && ImportedPackageStatus == EPackageStoreEntryStatus::NotInstalled);
-		if (bIsFullyLoaded)
-		{
-			ImportedPackage = AsyncLoadingThread.FindAsyncPackage(ImportedPackageId);
-			if (!ImportedPackage)
+			// Add the imported package reference and confirm that its loader and extension match what was found from the package store or import store directly, 
+			// and if not, ensure the package was marked as missing or not installed
+			FWriteLockedPackageRef ImportedPackageRef = ImportStore.AddImportedPackageReference(ImportedPackageId, ImportedPackageUPackageName, ImportedPackageLoader, ImportedPackagePath.GetHeaderExtension());
+			checkf((ImportedPackageStatus == EPackageStoreEntryStatus::Missing || ImportedPackageStatus == EPackageStoreEntryStatus::NotInstalled)
+				|| ImportedPackageRef->GetPackageLoader() == ImportedPackageLoader,
+				TEXT("ImportPackageStatus=%s, ImportedPackageRef.GetPackageLoader()=%s, ImportedPackageLoader=%s"),
+				LexToString(ImportedPackageStatus), LexToString(ImportedPackageRef->GetPackageLoader()), LexToString(ImportedPackageLoader));
+			checkf((ImportedPackageStatus == EPackageStoreEntryStatus::Missing || ImportedPackageStatus == EPackageStoreEntryStatus::NotInstalled)
+				|| ImportedPackageRef->GetPackageHeaderExtension() == ImportedPackagePath.GetHeaderExtension(),
+				TEXT("ImportPackageStatus=%s, ImportedPackageRef.GetPackageHeaderExtension()=%s, ImportedPackagePath.GetHeaderExtension()=%s"),
+				LexToString(ImportedPackageStatus), LexToString(ImportedPackageRef->GetPackageHeaderExtension()), LexToString(ImportedPackagePath.GetHeaderExtension()));
+			
+			bIsFullyLoaded = ImportedPackageRef->AreAllPublicExportsLoaded();
+
+			if (ImportedPackageLoader == EPackageLoader::LinkerLoad && (!ImportedPackageRef->HasPackage() || (!ImportedPackageRef->GetPackage()->GetLinker() && !ImportedPackageRef->GetPackage()->HasAnyPackageFlags(PKG_InMemoryOnly))))
 			{
+				// If we're importing a linker load package and it doesn't have its linker we need to reload it, otherwise we can't reliably link to its imports
+				// Note: Legacy loader path appears to do this only for uncooked packages in the editor?
+				bIsFullyLoaded = false;
+			}
+
+			const bool bIsNotInstalled = ImportedPackageStatus == EPackageStoreEntryStatus::NotInstalled;
+			const bool bIsMissing = ImportedPackageStatus == EPackageStoreEntryStatus::Missing;
+			if (bIsFullyLoaded)
+			{
+				ImportedPackage = AsyncLoadingThread.GetAsyncPackage(ImportedPackageId);
+				if (!ImportedPackage)
+				{
+					continue;
+				}
+				bInserted = false;
+			}
+			else if (bIsNotInstalled)
+			{
+				UE_ASYNC_PACKAGE_LOG(Log, Desc, TEXT("ImportPackages: SkipPackage"),
+					TEXT("Skipping imported package %s (0x%s) because it or one of its dependencies is not installed"), *ImportedPackageNameToLoad.ToString(), *LexToString(ImportedPackageId));
+				ImportedPackageRef->SetIsNotInstalledPackage();
 				continue;
 			}
-			bInserted = false;
-		}
-		else if (bIsNotInstalled)
-		{
-			LoadStatus = EAsyncLoadingResult::FailedNotInstalled;
-			ImportedPackageRef.SetHasFailed();
-
-			UE_ASYNC_PACKAGE_CLOG(!ImportedPackageUPackageName.IsNone(), Log, Desc, TEXT("ImportPackages: SkipPackage"),
-				TEXT("Skipping not installed imported package %s (0x%s)"), *ImportedPackageNameToLoad.ToString(), *LexToString(ImportedPackageId));
-			if (!ImportedPackageUPackageName.IsNone())
+			else if (bIsMissing)
 			{
-				FName PackagePathToLoadName = Desc.PackagePathToLoad.GetPackageFName();
-				ExecuteOnGameThread(TEXT("ExplanationForNotInstalledPackage"), [ImportedPackageNameToLoad, PackagePathToLoadName]()
+				if (!ImportedPackageRef->HasPackage()) // If we found a package it's not actually missing but we can't load it anyway
 				{
-					FString ImportedPackageNameToLoadString = ImportedPackageNameToLoad.ToString();
-					FString PackagePathToLoadString = PackagePathToLoadName.ToString();
-					FMessageLog("LoadErrors").Warning(FText::FormatNamed(NSLOCTEXT("Core", "AsyncLoading_SkippedPackage_NotInstalled", "While trying to load package {Package}, a dependent package {DependentPackage} was unavailable because it was not installed."),
-						TEXT("Package"), FText::FromString(PackagePathToLoadString),
-						TEXT("DependentPackage"), FText::FromString(ImportedPackageNameToLoadString)));
-					return false;
-				});
-			}
-
-			continue;
-		}
-		else if (bIsMissing)
-		{
-			if (!ImportedPackageRef.HasPackage()) // If we found a package it's not actually missing but we can't load it anyway
-			{
-				UE_ASYNC_PACKAGE_CLOG(!ImportedPackageUPackageName.IsNone(), Log, Desc, TEXT("ImportPackages: SkipPackage"),
-					TEXT("Skipping non mounted imported package %s (0x%s)"), *ImportedPackageNameToLoad.ToString(), *LexToString(ImportedPackageId));
-				if (!ImportedPackageUPackageName.IsNone() && !FLinkerLoad::IsKnownMissingPackage(ImportedPackageNameToLoad))
-				{
-					FName PackagePathToLoadName = Desc.PackagePathToLoad.GetPackageFName();
-					ExecuteOnGameThread(TEXT("GetExplanationForUnavailablePackage"), [ImportedPackageNameToLoad, PackagePathToLoadName]()
+					UE_ASYNC_PACKAGE_LOG(Log, Desc, TEXT("ImportPackages: SkipPackage"),
+						TEXT("Skipping non mounted imported package %s (0x%s)"), *ImportedPackageNameToLoad.ToString(), *LexToString(ImportedPackageId));
+					if (!FLinkerLoad::IsKnownMissingPackage(ImportedPackageNameToLoad))
 					{
-						FString ImportedPackageNameToLoadString = ImportedPackageNameToLoad.ToString();
-						FString PackagePathToLoadString = PackagePathToLoadName.ToString();
-						TStringBuilder<2048> Explanation;
-						FPackageName::GetExplanationForUnavailablePackage(ImportedPackageNameToLoad, Explanation);
-						if (Explanation.Len())
+						FName PackagePathToLoadName = Desc.PackagePathToLoad.GetPackageFName();
+						ExecuteOnGameThread(TEXT("GetExplanationForUnavailablePackage"), [ImportedPackageNameToLoad, ImportedPackageId, PackagePathToLoadName]()
 						{
-							FMessageLog("LoadErrors").Warning(FText::FormatNamed(NSLOCTEXT("Core", "AsyncLoading_SkippedPackage_Explanation", "While trying to load package {MissingPackage}, a dependent package {DependentPackage} was not available. Additional explanatory information follows:\n{Explanation}"),
-								TEXT("MissingPackage"), FText::FromString(PackagePathToLoadString),
-								TEXT("DependentPackage"), FText::FromString(ImportedPackageNameToLoadString),
-								TEXT("Explanation"), FText::FromString(Explanation.ToString())));
-						}
-						else
-						{
-							FMessageLog("LoadErrors").Warning(FText::FormatNamed(NSLOCTEXT("Core", "AsyncLoading_SkippedPackage_NoExplanation", "While trying to load package {MissingPackage}, a dependent package {DependentPackage} was not available. No additional explanation was available."),
-								TEXT("MissingPackage"), FText::FromString(PackagePathToLoadString),
-								TEXT("DependentPackage"), FText::FromString(ImportedPackageNameToLoadString)));
-						}
+							FString ImportedPackageNameToLoadString = ImportedPackageNameToLoad.ToString();
+							FString PackagePathToLoadString = PackagePathToLoadName.ToString();
+							TStringBuilder<2048> Explanation;
+							FPackageName::GetExplanationForUnavailablePackage(ImportedPackageNameToLoad, Explanation);
+							if (Explanation.Len())
+							{
+								FMessageLog("LoadErrors").Info(FText::FormatNamed(NSLOCTEXT("Core", "AsyncLoading_SkippedPackage_Explanation", "While trying to load package {MissingPackage}, a dependent package {DependentPackage} ({DependentPackageId}) was not available. Additional explanatory information follows:\n{Explanation}"),
+									TEXT("MissingPackage"), FText::FromString(PackagePathToLoadString),
+									TEXT("DependentPackage"), FText::FromString(ImportedPackageNameToLoadString),
+									TEXT("DependentPackageId"), FText::FromString(LexToString(ImportedPackageId)),
+									TEXT("Explanation"), FText::FromString(Explanation.ToString())));
+							}
+							else
+							{
+								FMessageLog("LoadErrors").Info(FText::FormatNamed(NSLOCTEXT("Core", "AsyncLoading_SkippedPackage_NoExplanation", "While trying to load package {MissingPackage}, a dependent package {DependentPackage} ({DependentPackageId}) was not available. No additional explanation was available."),
+									TEXT("MissingPackage"), FText::FromString(PackagePathToLoadString),
+									TEXT("DependentPackage"), FText::FromString(ImportedPackageNameToLoadString),
+									TEXT("DependentPackageId"), FText::FromString(LexToString(ImportedPackageId))));
+							}
 
-						return false;
-					});
+							return false;
+						});
+					}
+					ImportedPackageRef->SetIsMissingPackage();
 				}
-				ImportedPackageRef.SetIsMissingPackage();
+				continue;
 			}
-			continue;
-		}
-		else
-		{
-			FAsyncPackageDesc2 PackageDesc = FAsyncPackageDesc2::FromPackageImport(Desc, ImportedPackageUPackageName, ImportedPackageId, ImportedPackageIdToLoad, MoveTemp(ImportedPackagePath), ImportedPackageLoader);
-			ImportedPackage = AsyncLoadingThread.FindOrInsertPackage(ThreadState, PackageDesc, bInserted, this);
+			else
+			{
+				// Release this to avoid deadlocks
+				ImportedPackageRef.Reset();
+				FAsyncPackageDesc2 PackageDesc = FAsyncPackageDesc2::FromPackageImport(Desc, ImportedPackageUPackageName, ImportedPackageId, ImportedPackageIdToLoad, MoveTemp(ImportedPackagePath), ImportedPackageLoader);
+				ImportedPackage = AsyncLoadingThread.FindOrInsertPackage(ThreadState, PackageDesc, bInserted, this);
+			}
 		}
 
 		checkf(ImportedPackage, TEXT("Failed to find or insert imported package with id '%s'"), *FormatPackageId(ImportedPackageId));
@@ -6779,16 +7418,18 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 			else
 			{
 				check(ImportedPackageStatus == EPackageStoreEntryStatus::Ok);
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
+
 				if (ImportedPackageLoader == EPackageLoader::LinkerLoad)
 				{
-					// Only propagate the instancing context if the imported package is also instanced and it isn't a zen package
-					ImportedPackage->InitializeLinkerLoadState(PackageLoader == EPackageLoader::Zen || !bIsInstanced ? nullptr : &LinkerLoadState->Linker->GetInstancingContext());
+					// Only propagate the instancing context if the imported package is also instanced
+					ImportedPackage->InitializeLinkerLoadState(bIsInstanced ? &LinkerLoadState->Linker->GetInstancingContext() : nullptr);
 				}
 				else
-#endif
 				{
-					// TODO: Here we should probably also propagate the instancing context if the imported package is also instanced (similar to the call to InitializeLinkerLoadState done above)
+					if (bIsInstanced)
+					{
+						ImportedPackage->Desc.InstancingContext = Desc.InstancingContext;
+					}
 					AsyncLoadingThread.InitializeAsyncPackageFromPackageStore(ThreadState, &IoBatch, ImportedPackage, ImportedPackageEntry);
 				}
 				ImportedPackage->StartLoading(ThreadState, IoBatch);
@@ -6805,11 +7446,9 @@ void FAsyncPackage2::ImportPackagesRecursive(FAsyncLoadingThreadState2& ThreadSt
 	}
 	bHasStartedImportingPackages = true;
 
-#if WITH_PARTIAL_REQUEST_DURING_RECURSION
 	// No additional imports should be present when ImportPackagesRecursive is called since this should only be called during
 	// the early phases of loading.
 	check(AdditionalImportedAsyncPackages.IsEmpty());
-#endif
 
 	if (Data.ImportedAsyncPackages.IsEmpty())
 	{
@@ -6834,19 +7473,16 @@ void FAsyncPackage2::ImportPackagesRecursive(FAsyncLoadingThreadState2& ThreadSt
 			}
 		}
 
-#if WITH_PARTIAL_REQUEST_DURING_RECURSION
 		for (FAsyncPackage2* ImportedPackage : AdditionalImportedAsyncPackages)
 		{
 			AsyncLoadingThread.IncludePackageInSyncLoadContextRecursive(ThreadState, SyncLoadContextId, ImportedPackage);
 		}
-#endif
 	}
 
 	UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, TEXT("ImportPackages: ImportsDone"),
 		TEXT("All imported packages are now being loaded."));
 }
 
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
 void FAsyncPackage2::InitializeLinkerLoadState(const FLinkerInstancingContext* InstancingContext)
 {
 	LinkerLoadState.Emplace();
@@ -6908,22 +7544,21 @@ void FAsyncPackage2::DetachLinker()
 		LinkerLoadState->Linker = nullptr;
 	}
 }
-#endif
 
 namespace UE::AsyncPackage2
 {
-	EAsyncLoadingResult::Type AsyncLoadingResultFromIoError(EIoErrorCode Error)
+EAsyncLoadingResult::Type AsyncLoadingResultFromIoError(EIoErrorCode Error)
+{
+	switch (Error)
 	{
-		switch (Error)
-		{
-		case EIoErrorCode::Ok:
-			return EAsyncLoadingResult::Succeeded;
-		case EIoErrorCode::NotInstalled:
-			return EAsyncLoadingResult::FailedNotInstalled;
-		}
-
-		return EAsyncLoadingResult::Failed;
+	case EIoErrorCode::Ok:
+	return EAsyncLoadingResult::Succeeded;
+	case EIoErrorCode::NotInstalled:
+	return EAsyncLoadingResult::FailedNotInstalled;
 	}
+
+	return EAsyncLoadingResult::Failed;
+}
 }
 
 void FAsyncPackage2::StartLoading(FAsyncLoadingThreadState2& ThreadState, FIoBatch& IoBatch)
@@ -6934,12 +7569,13 @@ void FAsyncPackage2::StartLoading(FAsyncLoadingThreadState2& ThreadState, FIoBat
 
 	LoadStartTime = FPlatformTime::Seconds();
 
-	CallProgressCallbacks(EAsyncLoadingProgress::Started);
-
 	AsyncPackageLoadingState = EAsyncPackageLoadingState2::WaitingForIo;
 
+	// CallProgressCallbacks will read AsyncPackageLoadingState and dispatch progress so it needs
+	// to be called after we set the state to WaitingForIo to have an effect.
+	CallProgressCallbacks();
+
 	FIoReadOptions ReadOptions;
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
 	if (LinkerLoadState.IsSet())
 	{
 #if ALT2_ENABLE_NEW_ARCHIVE_FOR_LINKERLOAD
@@ -6949,7 +7585,6 @@ void FAsyncPackage2::StartLoading(FAsyncLoadingThreadState2& ThreadState, FIoBat
 #endif
 		return;
 	}
-#endif
 
 #if WITH_EDITOR
 	if (OptionalSegmentHeaderData.IsSet())
@@ -7021,35 +7656,53 @@ void FAsyncPackage2::StartLoading(FAsyncLoadingThreadState2& ThreadState, FIoBat
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(StartShaderMapRequests);
 		auto ReadShaderMapFunc = [this, &IoBatch](const FIoChunkId& ChunkId, FGraphEventRef GraphEvent)
-		{
-			GetPackageNode(Package_ExportsSerialized).AddBarrier();
-			int32 LocalPendingIoRequestsCounter = AsyncLoadingThread.PendingIoRequestsCounter.fetch_add(1) + 1;
-			TRACE_COUNTER_SET(AsyncLoadingPendingIoRequests, LocalPendingIoRequestsCounter);
-			return IoBatch.ReadWithCallback(ChunkId, FIoReadOptions(), Desc.Priority,
-				[this, GraphEvent](TIoStatusOr<FIoBuffer> Result)
+			{
+#if USE_MMAPPED_SHADERARCHIVE
+				FIoDispatcher& IoDispatcher = FIoDispatcher::Get();
+				TIoStatusOr<FIoMappedRegion> MappedRegionStatus = IoDispatcher.OpenMapped(ChunkId, FIoReadOptions());
+				if (MappedRegionStatus.IsOk())
 				{
 					GraphEvent->DispatchSubsequents();
-					int32 LocalPendingIoRequestsCounter = AsyncLoadingThread.PendingIoRequestsCounter.fetch_sub(1) - 1;
-					TRACE_COUNTER_SET(AsyncLoadingPendingIoRequests, LocalPendingIoRequestsCounter);
-					FAsyncLoadingThread2& LocalAsyncLoadingThread = AsyncLoadingThread;
-					GetPackageNode(Package_ExportsSerialized).ReleaseBarrier(nullptr);
-					if (LocalPendingIoRequestsCounter == 0)
+					GraphEvent.SafeRelease();
+					return FCoreDelegates::FShaderReadRequestResult(FIoRequest(), MoveTemp(MappedRegionStatus));
+				}
+#endif
+				GetPackageNode(Package_ExportsSerialized).AddBarrier();
+				int32 LocalPendingIoRequestsCounter = AsyncLoadingThread.PendingIoRequestsCounter.fetch_add(1) + 1;
+				TRACE_COUNTER_SET(AsyncLoadingPendingIoRequests, LocalPendingIoRequestsCounter);
+#if USE_MMAPPED_SHADERARCHIVE
+				return FCoreDelegates::FShaderReadRequestResult(
+#else
+				return (// Avoid calling FIoRequest(FIoRequest...
+#endif
+				IoBatch.ReadWithCallback(ChunkId, FIoReadOptions(), Desc.Priority,
+					[this, GraphEvent](TIoStatusOr<FIoBuffer> Result)
 					{
-						LocalAsyncLoadingThread.AltZenaphore.NotifyOne();
-					}
-				});
-		};
+						GraphEvent->DispatchSubsequents();
+						int32 LocalPendingIoRequestsCounter = AsyncLoadingThread.PendingIoRequestsCounter.fetch_sub(1) - 1;
+						TRACE_COUNTER_SET(AsyncLoadingPendingIoRequests, LocalPendingIoRequestsCounter);
+						FAsyncLoadingThread2& LocalAsyncLoadingThread = AsyncLoadingThread;
+						GetPackageNode(Package_ExportsSerialized).ReleaseBarrier(nullptr);
+						if (LocalPendingIoRequestsCounter == 0)
+						{
+							LocalAsyncLoadingThread.AltZenaphore.NotifyOne();
+						}
+					})
+#if USE_MMAPPED_SHADERARCHIVE
+					, MoveTemp(MappedRegionStatus)
+#endif
+				);
+			};
 		FCoreDelegates::PreloadPackageShaderMaps.ExecuteIfBound(Data.ShaderMapHashes, ReadShaderMapFunc);
 	}
 }
-
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
 
 EEventLoadNodeExecutionResult FAsyncPackage2::ProcessLinkerLoadPackageSummary(FAsyncLoadingThreadState2& ThreadState)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ProcessLinkerLoadPackageSummary);
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(LinkerLoadState->Linker->GetPackagePath().GetPackageFName(), ELLMTagSet::Assets);
-	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, NAME_None, LinkerLoadState->Linker->GetPackagePath().GetPackageFName());
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(UPackage::StaticClass(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, UPackage::StaticClass()->GetFName(), LinkerLoadState->Linker->GetPackagePath().GetPackageFName());
 	SCOPED_LOADTIMER_ASSET_TEXT(*LinkerLoadState->Linker->GetDebugName());
 
 #if ALT2_ENABLE_NEW_ARCHIVE_FOR_LINKERLOAD
@@ -7095,8 +7748,15 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ProcessLinkerLoadPackageSummary(FA
 		}
 		else
 		{
-			ImportPackageName =  PackageImport.ObjectName;
+			ImportPackageName = PackageImport.ObjectName;
 		}
+
+		// if the ImportPackageName is unset (NAME_None) then we skip processing it, it's likely an orphaned entry left over from a package redirector
+		if (ImportPackageName.IsNone())
+		{
+			continue;
+		}
+
 		TCHAR NameStr[FName::StringBufferSize];
 		uint32 NameLen = ImportPackageName.ToString(NameStr);
 		bool bIsScriptImport = FPackageName::IsScriptPackage(FStringView(NameStr, NameLen));
@@ -7161,7 +7821,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ProcessLinkerLoadPackageSummary(FA
 			LinkerLoadState->bContainsClasses |= true;
 		}
 
-		//if ((ObjectExport.ObjectFlags & RF_Public) > 0) // We need hashes for all objects, external actors are breaking assumptions about public exports
+		if ((ObjectExport.ObjectFlags & (RF_Public | RF_GeneratePublicHash)) > 0 || ObjectExport.bGeneratePublicHash || ObjectExport.OuterIndex.IsImport())
 		{
 			TArray<int32, TInlineAllocator<128>> FullPath;
 			int32 PathIndex = ExportIndex;
@@ -7202,10 +7862,10 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ProcessLinkerLoadPackageSummary(FA
 	// Package that can't be imported are never registered in the global import store, don't try to search for them
 	if (Desc.bCanBeImported)
 	{
-		FLoadedPackageRef& PackageRef = AsyncLoadingThread.GlobalImportStore.FindPackageRefChecked(Desc.UPackageId, Desc.UPackageName);
+		FWriteLockedPackageRef PackageRef = AsyncLoadingThread.GlobalImportStore.FindPackageRefCheckedForWrite(Desc.UPackageId, Desc.UPackageName);
 		if (!HasLoadFailed())
 		{
-			PackageRef.PreInsertPublicExports({ LinkerLoadState->LinkerLoadHeaderData.ExportMap });
+			PackageRef->PreInsertPublicExports({ LinkerLoadState->LinkerLoadHeaderData.ExportMap });
 
 #if WITH_METADATA
 			UE::TUniqueLock LinkerLock(LinkerLoadState->Linker->Mutex);
@@ -7225,7 +7885,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ProcessLinkerLoadPackageSummary(FA
 		}
 		else
 		{
-			PackageRef.SetHasFailed();
+			PackageRef->SetHasFailed();
 		}
 	}
 
@@ -7280,9 +7940,9 @@ bool FAsyncPackage2::PreloadLinkerLoadExports(FAsyncLoadingThreadState2& ThreadS
 
 bool FAsyncPackage2::ResolveLinkerLoadImports(FAsyncLoadingThreadState2& ThreadState)
 {
-	check(AsyncPackageLoadingState >= EAsyncPackageLoadingState2::WaitingForLinkerLoadDependencies);
+	check(AsyncPackageLoadingState >= EAsyncPackageLoadingState2::WaitingForImportDependencies);
 
-	check (!LinkerLoadState->bIsCurrentlyResolvingImports);
+	check(!LinkerLoadState->bIsCurrentlyResolvingImports);
 	TGuardValue<bool> GuardIsCurrentlyResolvingImports(LinkerLoadState->bIsCurrentlyResolvingImports, true);
 
 	// Validate that all imports are in the appropriate state and had their exports created
@@ -7294,10 +7954,10 @@ bool FAsyncPackage2::ResolveLinkerLoadImports(FAsyncLoadingThreadState2& ThreadS
 		{
 			if (ImportedPackage->LinkerLoadState.IsSet())
 			{
-				if (ImportedPackage->AsyncPackageLoadingState < EAsyncPackageLoadingState2::WaitingForLinkerLoadDependencies)
+				if (ImportedPackage->AsyncPackageLoadingState < EAsyncPackageLoadingState2::WaitingForImportDependencies)
 				{
 					check(ThreadState.PackagesOnStack.Contains(ImportedPackage));
-					UE_LOG(LogStreaming, Warning, TEXT("Package %s might be missing an import from package %s because of a circular dependency between them."),
+					UE_LOGF(LogStreaming, Warning, "Package %ls might be missing an import from package %ls because of a circular dependency between them.",
 						*Desc.UPackageName.ToString(),
 						*ImportedPackage->Desc.UPackageName.ToString());
 				}
@@ -7305,12 +7965,12 @@ bool FAsyncPackage2::ResolveLinkerLoadImports(FAsyncLoadingThreadState2& ThreadS
 			else
 			{
 				// A dependency is added for zen imports in ImportPackagesRecursiveInner that should prevent
-				// us from getting a zen package in a state before its exports are ready.
+				// us from getting a zen package in a state before its exports are ready. 
 				// Just verify that it's working as intended.
 				if (ImportedPackage->AsyncPackageLoadingState < EAsyncPackageLoadingState2::ExportsDone)
 				{
 					check(ThreadState.PackagesOnStack.Contains(ImportedPackage));
-					UE_LOG(LogStreaming, Warning, TEXT("Package %s might be missing an import from cooked package %s because it's exports are not yet ready."),
+					UE_LOGF(LogStreaming, Warning, "Package %ls might be missing an import from cooked package %ls because it's exports are not yet ready.",
 						*Desc.UPackageName.ToString(),
 						*ImportedPackage->Desc.UPackageName.ToString());
 				}
@@ -7377,7 +8037,7 @@ bool FAsyncPackage2::CreateLinkerLoadExports(FAsyncLoadingThreadState2& ThreadSt
 {
 	check(AsyncPackageLoadingState >= EAsyncPackageLoadingState2::DependenciesReady);
 
-	check (!LinkerLoadState->bIsCurrentlyCreatingExports);
+	check(!LinkerLoadState->bIsCurrentlyCreatingExports);
 	TGuardValue<bool> GuardIsCurrentlyCreatingExports(LinkerLoadState->bIsCurrentlyCreatingExports, true);
 
 	UE::TUniqueLock LinkerLock(LinkerLoadState->Linker->Mutex);
@@ -7393,12 +8053,15 @@ bool FAsyncPackage2::CreateLinkerLoadExports(FAsyncLoadingThreadState2& ThreadSt
 			continue;
 		}
 #endif // WITH_METADATA
+
+		ThreadState.MarkAsActive();
+
 		FObjectExport& LinkerExport = LinkerLoadState->Linker->ExportMap[ExportIndex];
 		FExportObject& ExportObject = Data.Exports[ExportIndex];
 
 		if (LinkerExport.ClassIndex.IsNull())
 		{
-			// During FixupExportMap, LinkerLoad may null class indices for exports whose class is FCoreRedirects::IsKnownMissing. We cannot load these types, and since
+			// During FixupExportMap, LinkerLoad may null class indices for exports whose class is FCoreRedirects::IsKnownMissing. We cannot load these types, and since 
 			// it would have been an error to serialize these types in the first place, we can assume if the class is null, it is a missing type we can ignore.
 
 			// Fixup will also null the OuterIndex and ObjectName. Assert these are as expected, and that we aren't just hitting some corrupt state.
@@ -7443,16 +8106,16 @@ bool FAsyncPackage2::CreateLinkerLoadExports(FAsyncLoadingThreadState2& ThreadSt
 
 EEventLoadNodeExecutionResult FAsyncPackage2::ExecutePostLoadLinkerLoadPackageExports(FAsyncLoadingThreadState2& ThreadState)
 {
+#if WITH_EDITOR
+	UE::Core::Private::FPlayInEditorLoadingScope PlayInEditorIDScope(Desc.PIEInstanceID);
+#endif
+
 	if (!HasLoadFailed())
 	{
 		SCOPED_LOADTIMER(PostLoadObjectsTime);
 		TRACE_LOADTIME_POSTLOAD_SCOPE;
 
 		FAsyncLoadingTickScope2 InAsyncLoadingTick(AsyncLoadingThread);
-
-#if WITH_EDITOR
-		UE::Core::Private::FPlayInEditorLoadingScope PlayInEditorIDScope(Desc.PIEInstanceID);
-#endif
 
 		// Begin async loading, simulates BeginLoad
 		BeginAsyncLoad();
@@ -7461,7 +8124,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ExecutePostLoadLinkerLoadPackageEx
 		TArray<UObject*>& ThreadObjLoaded = LoadContext->PRIVATE_GetObjectsLoadedInternalUseOnly();
 
 		// End async loading, simulates EndLoad
-		ON_SCOPE_EXIT { ThreadObjLoaded.Reset(); EndAsyncLoad(); };
+		ON_SCOPE_EXIT{ ThreadObjLoaded.Reset(); EndAsyncLoad(); };
 
 		FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
 		TGuardValue<bool> GuardIsRoutingPostLoad(ThreadContext.IsRoutingPostLoad, true);
@@ -7498,11 +8161,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ExecutePostLoadLinkerLoadPackageEx
 	// Reset this to be reused for the deferred postload phase
 	LinkerLoadState->PostLoadExportIndex = 0;
 
-	check(DeferredPostLoadGroup);
-	check(DeferredPostLoadGroup->PackagesWithExportsToPostLoadCount > 0);
-	--DeferredPostLoadGroup->PackagesWithExportsToPostLoadCount;
-
-	AsyncLoadingThread.ConditionalBeginDeferredPostLoad(ThreadState, DeferredPostLoadGroup);
+	ConditionalBeginDeferredPostLoad(ThreadState);
 	return EEventLoadNodeExecutionResult::Complete;
 }
 
@@ -7523,7 +8182,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ExecuteDeferredPostLoadLinkerLoadP
 	ON_SCOPE_EXIT{ ThreadObjLoaded.Reset(); };
 
 	// We can't return timeout during a flush as we're expected to be able to finish
-	const bool bIsReadyForAsyncPostLoadAllowed = ThreadState.SyncLoadContextStack.IsEmpty();
+	const bool bIsReadyForAsyncPostLoadAllowed = ThreadState.SyncLoadContextStack.IsEmpty() && AsyncLoadingThread.FullFlushCount.load(std::memory_order_relaxed) == 0;
 
 	UE_MT_SCOPED_READ_ACCESS(ConstructedObjectsAccessDetector);
 
@@ -7578,48 +8237,49 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ExecuteDeferredPostLoadLinkerLoadP
 	return EEventLoadNodeExecutionResult::Complete;
 }
 
-EEventLoadNodeExecutionResult FAsyncPackage2::Event_CreateLinkerLoadExports(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32)
+EEventLoadNodeExecutionResult FAsyncPackage2::Event_CreateExports(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(Event_CreateLinkerLoadExports);
+	TRACE_CPUPROFILER_EVENT_SCOPE(Event_CreateExports);
 	UE_ASYNC_PACKAGE_DEBUG(Package->Desc);
 
 	check(FUObjectThreadContext::Get().AsyncVisibilityFilter == EInternalObjectFlags::None);
-	check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::CreateLinkerLoadExports);
+	check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::CreateExports);
 
 	FAsyncPackageScope2 Scope(Package);
 #if WITH_EDITOR
 	UE::Core::Private::FPlayInEditorLoadingScope PlayInEditorIDScope(Package->Desc.PIEInstanceID);
 #endif
 
-	check(Package->LinkerLoadState.IsSet());
-
-	if (!Package->CreateLinkerLoadExports(ThreadState))
+	if (Package->LinkerLoadState.IsSet())
 	{
-		return EEventLoadNodeExecutionResult::Timeout;
+		if (!Package->CreateLinkerLoadExports(ThreadState))
+		{
+			return EEventLoadNodeExecutionResult::Timeout;
+		}
+	}
+	else
+	{
+		if (!Package->CreateRuntimeExports(ThreadState))
+		{
+			return EEventLoadNodeExecutionResult::Timeout;
+		}
 	}
 
-	Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::WaitingForLinkerLoadDependencies;
-	Package->ConditionalBeginResolveLinkerLoadImports(ThreadState);
+	Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::WaitingForImportDependencies;
+	Package->ConditionalBeginResolveImports(ThreadState);
 	return EEventLoadNodeExecutionResult::Complete;
 }
 
-void FAsyncPackage2::ConditionalBeginResolveLinkerLoadImports(FAsyncLoadingThreadState2& ThreadState)
+void FAsyncPackage2::ConditionalBeginResolveImports(FAsyncLoadingThreadState2& ThreadState)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(ConditionalBeginResolveLinkerLoadImports);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ConditionalBeginResolveImports);
 
-	WaitForAllDependenciesToReachState(ThreadState, &FAsyncPackage2::AllDependenciesImportState, EAsyncPackageLoadingState2::WaitingForLinkerLoadDependencies, AsyncLoadingThread.ConditionalBeginResolveImportsTick,
+	WaitForAllDependenciesToReachState(ThreadState, &FAsyncPackage2::AllDependenciesImportState, EAsyncPackageLoadingState2::WaitingForImportDependencies, AsyncLoadingThread.ConditionalBeginResolveImportsTick,
 		[&ThreadState](FAsyncPackage2* Package)
 		{
-			if (Package->LinkerLoadState.IsSet())
-			{
-				check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::WaitingForLinkerLoadDependencies);
-				Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::ResolveLinkerLoadImports;
-				Package->GetPackageNode(Package_ResolveLinkerLoadImports).ReleaseBarrier(&ThreadState);
-			}
-			else
-			{
-				// Don't advance state of cooked package, nodes already have dependencies setup.
-			}
+			check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::WaitingForImportDependencies);
+			Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::ResolveImports;
+			Package->GetPackageNode(Package_ResolveImports).ReleaseBarrier(&ThreadState);
 		}
 	);
 }
@@ -7635,21 +8295,19 @@ void FAsyncPackage2::ConditionalBeginPostLoadPhase(FAsyncLoadingThreadState2& Th
 		{
 			check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::PostLoad);
 
-			for (int32 ExportBundleIndex = 0; ExportBundleIndex < Package->Data.TotalExportBundleCount; ++ExportBundleIndex)
-			{
-				Package->GetExportBundleNode(EEventLoadNode2::ExportBundle_PostLoad, ExportBundleIndex).ReleaseBarrier(&ThreadState);
-			}
+			Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::PostLoad;
+			Package->GetPackageNode(Package_PostLoad).ReleaseBarrier(&ThreadState);
 		}
 	);
 }
 
-EEventLoadNodeExecutionResult FAsyncPackage2::Event_ResolveLinkerLoadImports(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32)
+EEventLoadNodeExecutionResult FAsyncPackage2::Event_ResolveImports(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(Event_ResolveLinkerLoadImports);
+	TRACE_CPUPROFILER_EVENT_SCOPE(Event_ResolveImports);
 	UE_ASYNC_PACKAGE_DEBUG(Package->Desc);
 
 	check(FUObjectThreadContext::Get().AsyncVisibilityFilter == EInternalObjectFlags::None);
-	check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::ResolveLinkerLoadImports);
+	check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::ResolveImports);
 
 	FAsyncPackageScope2 Scope(Package);
 #if WITH_EDITOR
@@ -7664,18 +8322,18 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_ResolveLinkerLoadImports(FAs
 		}
 	}
 
-	Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::PreloadLinkerLoadExports;
-	Package->GetPackageNode(Package_PreloadLinkerLoadExports).ReleaseBarrier(&ThreadState);
+	Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::PreloadExports;
+	Package->GetPackageNode(Package_PreloadExports).ReleaseBarrier(&ThreadState);
 	return EEventLoadNodeExecutionResult::Complete;
 }
 
-EEventLoadNodeExecutionResult FAsyncPackage2::Event_PreloadLinkerLoadExports(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32)
+EEventLoadNodeExecutionResult FAsyncPackage2::Event_PreloadExports(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(Event_PreloadLinkerLoadExports);
+	TRACE_CPUPROFILER_EVENT_SCOPE(Event_PreloadExports);
 	UE_ASYNC_PACKAGE_DEBUG(Package->Desc);
 
 	check(FUObjectThreadContext::Get().AsyncVisibilityFilter == EInternalObjectFlags::None);
-	check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::PreloadLinkerLoadExports);
+	check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::PreloadExports);
 
 	FAsyncPackageScope2 Scope(Package);
 #if WITH_EDITOR
@@ -7694,6 +8352,13 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_PreloadLinkerLoadExports(FAs
 			Package->ExternalReadDependencies.Append(MoveTemp(Package->LinkerLoadState->Linker->ExternalReadDependencies));
 		}
 	}
+	else
+	{
+		if (!Package->PreloadRuntimeExports(ThreadState))
+		{
+			return EEventLoadNodeExecutionResult::Timeout;
+		}
+	}
 
 	if (Package->ExternalReadDependencies.Num() == 0)
 	{
@@ -7703,13 +8368,15 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_PreloadLinkerLoadExports(FAs
 	{
 		Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::WaitingForExternalReads;
 		Package->AsyncLoadingThread.ExternalReadQueue.Enqueue(Package);
+		if (IsInParallelLoadingThread())
+		{
+			Package->AsyncLoadingThread.AltZenaphore.NotifyOne();
+		}
 	}
 	return EEventLoadNodeExecutionResult::Complete;
 }
 
-#endif // ALT2_ENABLE_LINKERLOAD_SUPPORT
-
-EEventLoadNodeExecutionResult FAsyncPackage2::Event_ProcessPackageSummary(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32)
+EEventLoadNodeExecutionResult FAsyncPackage2::Event_ProcessPackageSummary(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Event_ProcessPackageSummary);
 	UE_ASYNC_PACKAGE_DEBUG(Package->Desc);
@@ -7724,20 +8391,18 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_ProcessPackageSummary(FAsync
 	UE::Core::Private::FPlayInEditorLoadingScope PlayInEditorIDScope(Package->Desc.PIEInstanceID);
 #endif
 
-	Package->CallProgressCallbacks(EAsyncLoadingProgress::Read);
+	Package->CallProgressCallbacks();
 
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
 	if (Package->LinkerLoadState.IsSet())
 	{
 		return Package->ProcessLinkerLoadPackageSummary(ThreadState);
 	}
-#endif
 	if (Package->HasLoadFailed())
 	{
 		if (Package->Desc.bCanBeImported)
 		{
-			FLoadedPackageRef& PackageRef = Package->AsyncLoadingThread.GlobalImportStore.FindPackageRefChecked(Package->Desc.UPackageId, Package->Desc.UPackageName);
-			PackageRef.SetHasFailed();
+			FWriteLockedPackageRef PackageRef = Package->AsyncLoadingThread.GlobalImportStore.FindPackageRefCheckedForWrite(Package->Desc.UPackageId, Package->Desc.UPackageName);
+			PackageRef->SetHasFailed();
 		}
 	}
 	else
@@ -7755,16 +8420,16 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_ProcessPackageSummary(FAsync
 #endif
 		if (Package->Desc.bCanBeImported)
 		{
-			FLoadedPackageRef& PackageRef = Package->AsyncLoadingThread.GlobalImportStore.FindPackageRefChecked(Package->Desc.UPackageId, Package->Desc.UPackageName);
+			FWriteLockedPackageRef PackageRef = Package->AsyncLoadingThread.GlobalImportStore.FindPackageRefCheckedForWrite(Package->Desc.UPackageId, Package->Desc.UPackageName);
 #if WITH_EDITOR
 			if (Package->OptionalSegmentHeaderData.IsSet())
 			{
-				PackageRef.PreInsertPublicExports({ Package->HeaderData.ExportMap, Package->OptionalSegmentHeaderData->ExportMap } );
+				PackageRef->PreInsertPublicExports({ Package->HeaderData.ExportMap, Package->OptionalSegmentHeaderData->ExportMap });
 			}
 			else
 #endif
 			{
-				PackageRef.PreInsertPublicExports({ Package->HeaderData.ExportMap });
+				PackageRef->PreInsertPublicExports({ Package->HeaderData.ExportMap });
 			}
 		}
 
@@ -7776,9 +8441,19 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_ProcessPackageSummary(FAsync
 		// Imported packages won't have a UPackage name set unless they were redirected, in which case they will have the source package name
 		if (Package->Desc.UPackageName.IsNone())
 		{
-			Package->Desc.UPackageName = Package->HeaderData.PackageName;
+			Package->Desc.UPackageName = Package->Desc.InstancingContext.RemapPackage(Package->HeaderData.PackageName);
 		}
 		check(Package->Desc.UPackageId == FPackageId::FromName(Package->Desc.UPackageName));
+#if WITH_EDITORONLY_DATA
+		// Determinism in capitalization when loading cooked packages (EPackageLoader::Zen) from uncooked:
+		// If the loaded/imported package name has been provided and is case-insensitive equal to the one in the
+		// package summary, then use the deterministic capitalization from the package summary.
+		if (Package->Desc.Loader != EPackageLoader::LinkerLoad // LinkerLoad handles capitalization in TryGetPackageInfoFromPackageStore
+			&& Package->Desc.UPackageName == Package->HeaderData.PackageName) // case-insensitive compare
+		{
+			Package->Desc.UPackageName = Package->HeaderData.PackageName;
+		}
+#endif
 		Package->CreateUPackage();
 		Package->LinkerRoot->SetPackageFlags(Package->HeaderData.PackageSummary->PackageFlags);
 #if WITH_EDITOR
@@ -7814,7 +8489,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_ProcessPackageSummary(FAsync
 	return EEventLoadNodeExecutionResult::Complete;
 }
 
-EEventLoadNodeExecutionResult FAsyncPackage2::Event_ProcessDependencies(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32)
+EEventLoadNodeExecutionResult FAsyncPackage2::Event_ProcessDependencies(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package)
 {
 	Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::WaitingForDependencies;
 
@@ -7828,7 +8503,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_ProcessDependencies(FAsyncLo
 	return EEventLoadNodeExecutionResult::Complete;
 }
 
-EEventLoadNodeExecutionResult FAsyncPackage2::Event_DependenciesReady(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32)
+EEventLoadNodeExecutionResult FAsyncPackage2::Event_DependenciesReady(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Event_DependenciesReady);
 	UE_ASYNC_PACKAGE_DEBUG(Package->Desc);
@@ -7841,35 +8516,26 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_DependenciesReady(FAsyncLoad
 	return EEventLoadNodeExecutionResult::Complete;
 }
 
-void FAsyncPackage2::CallProgressCallback(FLoadPackageAsyncProgressDelegate& ProgressCallback, EAsyncLoadingProgress ProgressType)
+void FAsyncPackage2::CallProgressCallbacks()
 {
-	FLoadPackageAsyncProgressParams Params
+	FProgressCallbackEntry* Entry = ProgressCallbacksHead.load(std::memory_order_acquire);
+	if (!Entry)
 	{
-		.PackageName = Desc.UPackageName,
-		.LoadedPackage = GetLinkerRoot(),
-		.ProgressType = ProgressType
-	};
+		return;
+	}
 
-	ProgressCallback.Invoke(Params);
-}
-
-void FAsyncPackage2::CallProgressCallbacks(EAsyncLoadingProgress ProgressType)
-{
-	if (ProgressCallbacks.Num() != 0)
+	EAsyncLoadingProgress CurrentProgress = GetLoadingProgressFromState(AsyncPackageLoadingState);
+	if (CurrentProgress <= EAsyncLoadingProgress::Failed)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncPackage2::CallProgressCallbacks);
+		return;
+	}
 
-		FLoadPackageAsyncProgressParams Params
-		{
-			.PackageName = Desc.UPackageName,
-			.LoadedPackage = GetLinkerRoot(),
-			.ProgressType = ProgressType
-		};
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncPackage2::CallProgressCallbacks);
 
-		for (TSharedPtr<FLoadPackageAsyncProgressDelegate>& ProgressCallback : ProgressCallbacks)
-		{
-			ProgressCallback->Invoke(Params);
-		}
+	while (Entry)
+	{
+		CallProgressCallback(*Entry, Desc.UPackageName, GetLinkerRoot(), CurrentProgress);
+		Entry = Entry->Next.load(std::memory_order_relaxed);
 	}
 }
 
@@ -7908,143 +8574,229 @@ void FAsyncPackage2::InitializeExportArchive(FExportArchive& Ar, bool bIsOptiona
 	Ar.bIsOptionalSegment = bIsOptionalSegment;
 }
 
-EEventLoadNodeExecutionResult FAsyncPackage2::Event_ProcessExportBundle(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32 InExportBundleIndex)
+// When possible, deferring serialization will enable some nodes to run in parallel
+// At some point, we will also need to defer them if we want to better mix cooked and uncooked loading.
+inline bool CanDeferSerialization(FExportObject& Export)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(Event_ProcessExportBundle);
-	UE_ASYNC_PACKAGE_DEBUG(Package->Desc);
+	return GAllowMultithreadedLoading &&
+		// Classes, CDOs and Archetype are serialized during the create export phase since they are required to be loaded by dependencies
+		!Export.Object->GetClass()->IsChildOf(UField::StaticClass()) &&
+		!Export.Object->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) &&
+		!Export.Object->GetClass()->IsChildOf(UCookedMetaDataBase::StaticClass());
+}
 
+bool FAsyncPackage2::CreateRuntimeExports(FAsyncLoadingThreadState2& ThreadState)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(CreateRuntimeExports);
+	UE_ASYNC_PACKAGE_DEBUG(Desc);
+
+	check(!LinkerLoadState.IsSet());
 	check(FUObjectThreadContext::Get().AsyncVisibilityFilter == EInternalObjectFlags::None);
-	check(Package->AsyncPackageLoadingState >= EAsyncPackageLoadingState2::DependenciesReady);
-	Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::ProcessExportBundles;
+	check(AsyncPackageLoadingState >= EAsyncPackageLoadingState2::DependenciesReady);
 
-	UE_ASYNC_PACKAGE_LOG(VeryVerbose, Package->Desc, TEXT("ProcessExportBundle"), TEXT("Beginning Processing Export Bundle %d"), InExportBundleIndex);
-
-	FAsyncPackageScope2 Scope(Package);
-#if WITH_EDITOR
-	UE::Core::Private::FPlayInEditorLoadingScope PlayInEditorIDScope(Package->Desc.PIEInstanceID);
-#endif
-
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
-	// This code path should not be reached for LinkerLoad packages
-	check(!Package->LinkerLoadState.IsSet());
-#endif
-
-	check(InExportBundleIndex < Package->Data.TotalExportBundleCount);
-
-	if (!Package->HasLoadFailed())
+	if (HasLoadFailed())
 	{
+		return true;
+	}
+
+	FAsyncPackageScope2 Scope(this);
+#if WITH_EDITOR
+	UE::Core::Private::FPlayInEditorLoadingScope PlayInEditorIDScope(Desc.PIEInstanceID);
+#endif
+
+	while (ProcessedExportBundlesCount < Data.TotalExportBundleCount)
+	{
+		UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, TEXT("CreateRuntimeExports"), TEXT("Beginning Creating Exports for runtime bundle %d"), ProcessedExportBundlesCount);
+
 		bool bIsOptionalSegment = false;
 #if WITH_EDITOR
-		const FAsyncPackageHeaderData* HeaderData;
-		FAsyncPackageSerializationState* SerializationState;
-		bIsOptionalSegment = InExportBundleIndex == 1;
+		const FAsyncPackageHeaderData* LocalHeaderData;
+		FAsyncPackageSerializationState* LocalSerializationState;
+		bIsOptionalSegment = ProcessedExportBundlesCount == 1;
 
 		if (bIsOptionalSegment)
 		{
-			HeaderData = Package->OptionalSegmentHeaderData.GetPtrOrNull();
-			check(HeaderData);
-			SerializationState = Package->OptionalSegmentSerializationState.GetPtrOrNull();
-			check(SerializationState);
+			LocalHeaderData = OptionalSegmentHeaderData.GetPtrOrNull();
+			check(LocalHeaderData);
+			LocalSerializationState = OptionalSegmentSerializationState.GetPtrOrNull();
+			check(LocalSerializationState);
 		}
 		else
 		{
-			check(InExportBundleIndex == 0);
-			HeaderData = &Package->HeaderData;
-			SerializationState = &Package->SerializationState;
+			check(ProcessedExportBundlesCount == 0);
+			LocalHeaderData = &HeaderData;
+			LocalSerializationState = &SerializationState;
 		}
 #else
-		const FAsyncPackageHeaderData* HeaderData = &Package->HeaderData;
-		FAsyncPackageSerializationState* SerializationState = &Package->SerializationState;
+		const FAsyncPackageHeaderData* LocalHeaderData = &HeaderData;
+		FAsyncPackageSerializationState* LocalSerializationState = &SerializationState;
 #endif
-		const FIoBuffer& IoBuffer = SerializationState->IoRequest.GetResultOrDie();
+		const FIoBuffer& IoBuffer = LocalSerializationState->IoRequest.GetResultOrDie();
 		FExportArchive Ar(IoBuffer);
-		Package->InitializeExportArchive(Ar, bIsOptionalSegment);
+		InitializeExportArchive(Ar, bIsOptionalSegment);
 
-		while (Package->ExportBundleEntryIndex < HeaderData->ExportBundleEntries.Num())
+		while (ExportBundleEntryIndex < LocalHeaderData->ExportBundleEntries.Num())
 		{
-			const FExportBundleEntry& BundleEntry = HeaderData->ExportBundleEntries[Package->ExportBundleEntryIndex];
-			if (ThreadState.IsTimeLimitExceeded(TEXT("Event_ProcessExportBundle")))
+			const FExportBundleEntry& BundleEntry = LocalHeaderData->ExportBundleEntries[ExportBundleEntryIndex];
+			if (BundleEntry.LocalExportIndex < uint32(LocalHeaderData->ExportMap.Num()))
 			{
-				return EEventLoadNodeExecutionResult::Timeout;
-			}
-			if (BundleEntry.LocalExportIndex < uint32(HeaderData->ExportMap.Num()))
-			{
-				const FExportMapEntry& ExportMapEntry = HeaderData->ExportMap[BundleEntry.LocalExportIndex];
-				FExportObject& Export = HeaderData->ExportsView[BundleEntry.LocalExportIndex];
+				const FExportMapEntry& ExportMapEntry = LocalHeaderData->ExportMap[BundleEntry.LocalExportIndex];
+				FExportObject& Export = LocalHeaderData->ExportsView[BundleEntry.LocalExportIndex];
 
 				if (BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Create)
 				{
 					if (!Export.Object)
 					{
-						Package->EventDrivenCreateExport(*HeaderData, BundleEntry.LocalExportIndex);
+						EventDrivenCreateExport(*LocalHeaderData, BundleEntry.LocalExportIndex);
 					}
 				}
-				else
+				// We cannot test RF_NeedLoad since it is removed before we start serializing.
+				// Since under multithreaded mode, we might race, we always enter the serialization
+				// race unless we are positive the serialization is completed.
+				else if (Export.Object && !Export.Object->HasAnyFlags(RF_LoadCompleted, std::memory_order_acquire) && !CanDeferSerialization(Export))
 				{
 					check(BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Serialize);
-					if (Export.Object && Export.Object->HasAllFlags(RF_NeedLoad))
-					{
-						Package->EventDrivenSerializeExport(*HeaderData, BundleEntry.LocalExportIndex, &Ar);
-					}
+
+					EventDrivenSerializeExport(*LocalHeaderData, BundleEntry.LocalExportIndex, &Ar);
 				}
 			}
 			else
 			{
-				uint32 CellExportIndex = BundleEntry.LocalExportIndex - HeaderData->ExportMap.Num();
-				const FCellExportMapEntry& CellExportMapEntry = HeaderData->CellExportMap[CellExportIndex];
-				FExportCell& CellExport = HeaderData->CellExportsView[CellExportIndex];
+				uint32 CellExportIndex = BundleEntry.LocalExportIndex - LocalHeaderData->ExportMap.Num();
+				const FCellExportMapEntry& CellExportMapEntry = LocalHeaderData->CellExportMap[CellExportIndex];
+				FExportCell& CellExport = LocalHeaderData->CellExportsView[CellExportIndex];
 
 				if (BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Create)
 				{
-					check(!CellExport.Cell);
-					Package->EventDrivenCreateCellExport(*HeaderData, BundleEntry.LocalExportIndex, &Ar);
+					if (!CellExport.Cell)
+					{
+						EventDrivenCreateCellExport(*LocalHeaderData, BundleEntry.LocalExportIndex, &Ar);
+					}
 				}
 				else
 				{
 					check(BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Serialize);
 					check(CellExport.Cell);
-					Package->EventDrivenSerializeCellExport(*HeaderData, BundleEntry.LocalExportIndex, &Ar);
+					EventDrivenSerializeCellExport(*LocalHeaderData, BundleEntry.LocalExportIndex, &Ar);
 				}
 			}
-			++Package->ExportBundleEntryIndex;
+			++ExportBundleEntryIndex;
+		}
+
+		ExportBundleEntryIndex = 0;
+
+		UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, TEXT("CreateRuntimeExports"), TEXT("Finished Creating Exports for runtime bundle %d"), ProcessedExportBundlesCount);
+
+		if (++ProcessedExportBundlesCount == Data.TotalExportBundleCount)
+		{
+			ProcessedExportBundlesCount = 0;
+			return true;
 		}
 	}
 
-	Package->ExportBundleEntryIndex = 0;
+	return false;
+}
 
-	if (++Package->ProcessedExportBundlesCount == Package->Data.TotalExportBundleCount)
+bool FAsyncPackage2::PreloadRuntimeExports(FAsyncLoadingThreadState2& ThreadState)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(PreloadRuntimeExports);
+	UE_ASYNC_PACKAGE_DEBUG(Desc);
+
+	check(!LinkerLoadState.IsSet());
+	check(FUObjectThreadContext::Get().AsyncVisibilityFilter == EInternalObjectFlags::None);
+	check(AsyncPackageLoadingState >= EAsyncPackageLoadingState2::ResolveImports);
+
+	if (HasLoadFailed())
 	{
-		Package->ProcessedExportBundlesCount = 0;
-		Package->HeaderData.Reset();
-		Package->SerializationState.ReleaseIoRequest();
-#if WITH_EDITOR
-		if (Package->OptionalSegmentHeaderData.IsSet())
-		{
-			Package->OptionalSegmentHeaderData->Reset();
-			Package->OptionalSegmentSerializationState->ReleaseIoRequest();
-		}
-#endif
-		check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::ProcessExportBundles);
+		return true;
+	}
 
-		if (Package->ExternalReadDependencies.Num() == 0)
+	FAsyncPackageScope2 Scope(this);
+#if WITH_EDITOR
+	UE::Core::Private::FPlayInEditorLoadingScope PlayInEditorIDScope(Desc.PIEInstanceID);
+#endif
+
+	while (ProcessedExportBundlesCount < Data.TotalExportBundleCount)
+	{
+		UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, TEXT("PreloadRuntimeExports"), TEXT("Beginning Preloads of runtime export bundle %d"), ProcessedExportBundlesCount);
+
+		bool bIsOptionalSegment = false;
+#if WITH_EDITOR
+		const FAsyncPackageHeaderData* LocalHeaderData;
+		FAsyncPackageSerializationState* LocalSerializationState;
+		bIsOptionalSegment = ProcessedExportBundlesCount == 1;
+
+		if (bIsOptionalSegment)
 		{
-			Package->GetPackageNode(Package_ExportsSerialized).ReleaseBarrier(&ThreadState);
+			LocalHeaderData = OptionalSegmentHeaderData.GetPtrOrNull();
+			check(LocalHeaderData);
+			LocalSerializationState = OptionalSegmentSerializationState.GetPtrOrNull();
+			check(LocalSerializationState);
 		}
 		else
 		{
-			Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::WaitingForExternalReads;
-			Package->AsyncLoadingThread.ExternalReadQueue.Enqueue(Package);
+			check(ProcessedExportBundlesCount == 0);
+			LocalHeaderData = &HeaderData;
+			LocalSerializationState = &SerializationState;
+		}
+#else
+		const FAsyncPackageHeaderData* LocalHeaderData = &HeaderData;
+		FAsyncPackageSerializationState* LocalSerializationState = &SerializationState;
+#endif
+		const FIoBuffer& IoBuffer = LocalSerializationState->IoRequest.GetResultOrDie();
+		FExportArchive Ar(IoBuffer);
+		InitializeExportArchive(Ar, bIsOptionalSegment);
+
+		while (ExportBundleEntryIndex < LocalHeaderData->ExportBundleEntries.Num())
+		{
+			const FExportBundleEntry& BundleEntry = LocalHeaderData->ExportBundleEntries[ExportBundleEntryIndex];
+			if (BundleEntry.LocalExportIndex < uint32(LocalHeaderData->ExportMap.Num()))
+			{
+				const FExportMapEntry& ExportMapEntry = LocalHeaderData->ExportMap[BundleEntry.LocalExportIndex];
+				FExportObject& Export = LocalHeaderData->ExportsView[BundleEntry.LocalExportIndex];
+
+				if (BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Serialize)
+				{
+					// We cannot test RF_NeedLoad since it is removed before we start serializing.
+					// Since under multithreaded mode, we might race, we always enter the serialization
+					// race unless we are positive the serialization is completed.
+					if (Export.Object && !Export.Object->HasAnyFlags(RF_LoadCompleted, std::memory_order_acquire))
+					{
+						EventDrivenSerializeExport(*LocalHeaderData, BundleEntry.LocalExportIndex, &Ar);
+					}
+				}
+			}
+			else
+			{
+				uint32 CellExportIndex = BundleEntry.LocalExportIndex - LocalHeaderData->ExportMap.Num();
+				const FCellExportMapEntry& CellExportMapEntry = LocalHeaderData->CellExportMap[CellExportIndex];
+				FExportCell& CellExport = LocalHeaderData->CellExportsView[CellExportIndex];
+
+				if (BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Serialize)
+				{
+					if (!CellExport.bSerialized)
+					{
+						EventDrivenSerializeCellExport(*LocalHeaderData, BundleEntry.LocalExportIndex, &Ar);
+					}
+				}
+			}
+			++ExportBundleEntryIndex;
+		}
+
+		ExportBundleEntryIndex = 0;
+
+		UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, TEXT("PreloadRuntimeExports"), TEXT("Finished Preloads of runtime export bundle %d"), ProcessedExportBundlesCount);
+
+		if (++ProcessedExportBundlesCount == Data.TotalExportBundleCount)
+		{
+			ProcessedExportBundlesCount = 0;
+			// We own one ref by default since the ref is initialized to 1.
+			ReleaseHeaderRef();
+			return true;
 		}
 	}
-	else
-	{
-		// Release the next bundle now that we've finished.
-		Package->GetExportBundleNode(EEventLoadNode2::ExportBundle_Process, Package->ProcessedExportBundlesCount).ReleaseBarrier(&ThreadState);
-	}
 
-	UE_ASYNC_PACKAGE_LOG(VeryVerbose, Package->Desc, TEXT("ProcessExportBundle"), TEXT("Finished Processing Export Bundle %d"), InExportBundleIndex);
-
-	return EEventLoadNodeExecutionResult::Complete;
+	return false;
 }
 
 UObject* FAsyncPackage2::EventDrivenIndexToObject(const FAsyncPackageHeaderData& Header, FPackageObjectIndex Index, bool bCheckSerialized)
@@ -8058,7 +8810,7 @@ UObject* FAsyncPackage2::EventDrivenIndexToObject(const FAsyncPackageHeaderData&
 	{
 		const FExportObject& Export = Header.ExportsView[Index.ToExport()];
 		Result = Export.Object;
-		UE_CLOG(!Result, LogStreaming, Warning, TEXT("Missing Dependency, missing export (%s) in package %s. \n\tExport Details - Index: 0x%llX, Super: '%s', Template: '%s', LoadFailed: %s, Filtered: %s (%s), FoundInMemory: %s"),
+		UE_CLOGF(!Result, LogStreaming, Warning, "Missing Dependency, missing export (%ls) in package %ls. \n\tExport Details - Index: 0x%llX, Super: '%ls', Template: '%ls', LoadFailed: %ls, Filtered: %ls (%ls), FoundInMemory: %ls",
 			*Header.NameMap.GetName(Header.ExportMap[Index.ToExport()].ObjectName).ToString(),
 			*Desc.PackagePathToLoad.GetPackageFName().ToString(),
 			Index.Value(),
@@ -8072,7 +8824,7 @@ UObject* FAsyncPackage2::EventDrivenIndexToObject(const FAsyncPackageHeaderData&
 	else if (Index.IsImport())
 	{
 		Result = ImportStore.GetImportObject(Header, Index);
-		UE_CLOG(!Result, LogStreaming, Warning, TEXT("Missing Dependency, missing %s import %s(0x%llX) for package %s"),
+		UE_CLOGF(!Result, LogStreaming, Warning, "Missing Dependency, missing %ls import %ls(0x%llX) for package %ls",
 			Index.IsScriptImport() ? TEXT("script") : TEXT("package"),
 			*ImportStore.GetImportName(Header, Index),
 			Index.Value(),
@@ -8084,7 +8836,7 @@ UObject* FAsyncPackage2::EventDrivenIndexToObject(const FAsyncPackageHeaderData&
 		bool bIsSerialized = Index.IsScriptImport() || Result->IsA(UPackage::StaticClass()) || Result->HasAllFlags(RF_WasLoaded | RF_LoadCompleted);
 		if (!bIsSerialized)
 		{
-			UE_LOG(LogStreaming, Warning, TEXT("Missing Dependency, '%s' (0x%llX) for package %s has not been serialized yet."),
+			UE_LOGF(LogStreaming, Warning, "Missing Dependency, '%ls' (0x%llX) for package %ls has not been serialized yet.",
 				*Result->GetFullName(),
 				Index.Value(),
 				*Desc.PackagePathToLoad.GetPackageFName().ToString());
@@ -8092,7 +8844,7 @@ UObject* FAsyncPackage2::EventDrivenIndexToObject(const FAsyncPackageHeaderData&
 	}
 	if (Result)
 	{
-		UE_CLOG(Result->IsUnreachable(), LogStreaming, Fatal, TEXT("Returning an object  (%s) from EventDrivenIndexToObject that is unreachable."), *Result->GetFullName());
+		UE_CLOGF(Result->IsUnreachable(), LogStreaming, Fatal, "Returning an object  (%ls) from EventDrivenIndexToObject that is unreachable.", *Result->GetFullName());
 	}
 #endif
 	return Result;
@@ -8129,7 +8881,7 @@ void FAsyncPackage2::ProcessExportDependencies(const FAsyncPackageHeaderData& He
 			}
 			else
 			{
-				ConditionalCreateCellExport(Header, Dep.LocalImportOrExportIndex.ToExport() - Header.ExportsView.Num());
+				ConditionalCreateCellExport(Header, Dep.LocalImportOrExportIndex.ToExport());
 			}
 		}
 		else
@@ -8140,7 +8892,7 @@ void FAsyncPackage2::ProcessExportDependencies(const FAsyncPackageHeaderData& He
 			}
 			else
 			{
-				ConditionalCreateCellImport(Header, Dep.LocalImportOrExportIndex.ToImport() - Header.ImportMap.Num());
+				ConditionalCreateCellImport(Header, Dep.LocalImportOrExportIndex.ToImport());
 			}
 		}
 	}
@@ -8156,7 +8908,7 @@ void FAsyncPackage2::ProcessExportDependencies(const FAsyncPackageHeaderData& He
 			}
 			else
 			{
-				ConditionalCreateCellExport(Header, Dep.LocalImportOrExportIndex.ToExport() - Header.ExportsView.Num());
+				ConditionalSerializeCellExport(Header, Dep.LocalImportOrExportIndex.ToExport());
 			}
 		}
 		else
@@ -8167,7 +8919,7 @@ void FAsyncPackage2::ProcessExportDependencies(const FAsyncPackageHeaderData& He
 			}
 			else
 			{
-				ConditionalCreateCellImport(Header, Dep.LocalImportOrExportIndex.ToImport() - Header.ImportMap.Num());
+				ConditionalSerializeCellImport(Header, Dep.LocalImportOrExportIndex.ToImport());
 			}
 		}
 	}
@@ -8199,17 +8951,16 @@ int32 FAsyncPackage2::GetPublicExportIndex(uint64 ExportHash, FAsyncPackageHeade
 	return -1;
 }
 
-UObject* FAsyncPackage2::ConditionalCreateExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex)
+void FAsyncPackage2::ConditionalCreateExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex)
 {
 	if (!Header.ExportsView[LocalExportIndex].Object)
 	{
 		FAsyncPackageScope2 Scope(this);
 		EventDrivenCreateExport(Header, LocalExportIndex);
 	}
-	return Header.ExportsView[LocalExportIndex].Object;
 }
 
-UObject* FAsyncPackage2::ConditionalSerializeExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex)
+void FAsyncPackage2::ConditionalSerializeExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex)
 {
 	FExportObject& Export = Header.ExportsView[LocalExportIndex];
 
@@ -8220,53 +8971,62 @@ UObject* FAsyncPackage2::ConditionalSerializeExport(const FAsyncPackageHeaderDat
 
 	if (!Export.Object || (Export.bFiltered || Export.bExportLoadFailed))
 	{
-		return nullptr;
+		return;
 	}
 
-	if (Export.Object->HasAllFlags(RF_NeedLoad))
+	// We cannot test RF_NeedLoad since it is removed before we start serializing.
+	// Since under multithreaded mode, we might race, we always enter the serialization
+	// race unless we are positive the serialization is completed.
+	if (!Export.Object->HasAllFlags(RF_LoadCompleted, std::memory_order_acquire))
 	{
 		FAsyncPackageScope2 Scope(this);
 		EventDrivenSerializeExport(Header, LocalExportIndex, nullptr);
 	}
-
-	return Export.Object;
 }
 
-UObject* FAsyncPackage2::ConditionalCreateImport(const FAsyncPackageHeaderData& Header, int32 LocalImportIndex)
+void FAsyncPackage2::ConditionalCreateImport(const FAsyncPackageHeaderData& Header, int32 LocalImportIndex)
 {
 	const FPackageObjectIndex& ObjectIndex = Header.ImportMap[LocalImportIndex];
 	check(ObjectIndex.IsPackageImport());
 	if (UObject* FromImportStore = ImportStore.GetImportObject(Header, ObjectIndex))
 	{
-		return FromImportStore;
+		return;
 	}
 
 	FPackageImportReference PackageImportRef = ObjectIndex.ToPackageImportRef();
 	FAsyncPackage2* SourcePackage = Header.ImportedAsyncPackagesView[PackageImportRef.GetImportedPackageIndex()];
 	if (!SourcePackage)
 	{
-		return nullptr;
+		return;
 	}
 	uint64 ExportHash = Header.ImportedPublicExportHashes[PackageImportRef.GetImportedPublicExportHashIndex()];
 	FAsyncPackageHeaderData* SourcePackageHeader = nullptr;
-	int32 ExportIndex = SourcePackage->GetPublicExportIndex(ExportHash, SourcePackageHeader);
-	if (ExportIndex < 0)
+
+	// If the header ref is at 0, it means all the serialization is done for that package, we just raced with it and missed the cue.
+	if (SourcePackage->TryAddHeaderRef())
 	{
-		return nullptr;
+		int32 ExportIndex = SourcePackage->GetPublicExportIndex(ExportHash, SourcePackageHeader);
+		if (ExportIndex >= 0)
+		{
+			SourcePackage->ConditionalCreateExport(*SourcePackageHeader, ExportIndex);
+		}
+		SourcePackage->ReleaseHeaderRef();
 	}
-	return SourcePackage->ConditionalCreateExport(*SourcePackageHeader, ExportIndex);
 }
 
-UObject* FAsyncPackage2::ConditionalSerializeImport(const FAsyncPackageHeaderData& Header, int32 LocalImportIndex)
+void FAsyncPackage2::ConditionalSerializeImport(const FAsyncPackageHeaderData& Header, int32 LocalImportIndex)
 {
 	const FPackageObjectIndex& ObjectIndex = Header.ImportMap[LocalImportIndex];
 	check(ObjectIndex.IsPackageImport());
 
 	if (UObject* FromImportStore = ImportStore.GetImportObject(Header, ObjectIndex))
 	{
-		if (!FromImportStore->HasAllFlags(RF_NeedLoad))
+		// We cannot test RF_NeedLoad since it is removed before we start serializing.
+		// Since under multithreaded mode, we might race, we always enter the serialization
+		// race unless we are positive the serialization is completed.
+		if (FromImportStore->HasAllFlags(RF_LoadCompleted, std::memory_order_acquire))
 		{
-			return FromImportStore;
+			return;
 		}
 	}
 
@@ -8274,80 +9034,92 @@ UObject* FAsyncPackage2::ConditionalSerializeImport(const FAsyncPackageHeaderDat
 	FAsyncPackage2* SourcePackage = Header.ImportedAsyncPackagesView[PackageImportRef.GetImportedPackageIndex()];
 	if (!SourcePackage)
 	{
-		return nullptr;
+		return;
 	}
 	uint64 ExportHash = Header.ImportedPublicExportHashes[PackageImportRef.GetImportedPublicExportHashIndex()];
 	FAsyncPackageHeaderData* SourcePackageHeader = nullptr;
-	int32 ExportIndex = SourcePackage->GetPublicExportIndex(ExportHash, SourcePackageHeader);
-	if (ExportIndex < 0)
+
+	// If the header ref is at 0, it means all the serialization is done for that package, we just raced with it and missed the cue.
+	if (SourcePackage->TryAddHeaderRef())
 	{
-		return nullptr;
+		int32 ExportIndex = SourcePackage->GetPublicExportIndex(ExportHash, SourcePackageHeader);
+		if (ExportIndex >= 0)
+		{
+			SourcePackage->ConditionalSerializeExport(*SourcePackageHeader, ExportIndex);
+		}
+		SourcePackage->ReleaseHeaderRef();
 	}
-	return SourcePackage->ConditionalSerializeExport(*SourcePackageHeader, ExportIndex);
 }
 
-int32 FAsyncPackage2::GetPublicCellExportIndex(uint64 CellExportHash, FAsyncPackageHeaderData*& OutHeader)
+int32 FAsyncPackage2::GetPublicCellExportIndexAsLocalIndex(uint64 CellExportHash, FAsyncPackageHeaderData*& OutHeader)
 {
 	for (int32 CellExportIndex = 0; CellExportIndex < HeaderData.CellExportMap.Num(); ++CellExportIndex)
 	{
 		if (HeaderData.CellExportMap[CellExportIndex].PublicExportHash == CellExportHash)
 		{
 			OutHeader = &HeaderData;
-			return CellExportIndex;
+			return CellExportIndex + HeaderData.ExportMap.Num();
 		}
 	}
 	return -1;
 }
 
-Verse::VCell* FAsyncPackage2::ConditionalCreateCellExport(const FAsyncPackageHeaderData& Header, int32 CellExportIndex)
+void FAsyncPackage2::ConditionalCreateCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex)
 {
+	const int32 CellExportIndex = LocalExportIndex - Header.ExportMap.Num();
 	if (!Header.CellExportsView[CellExportIndex].Cell)
 	{
 		FAsyncPackageScope2 Scope(this);
-		EventDrivenCreateCellExport(Header, CellExportIndex, nullptr);
+		EventDrivenCreateCellExport(Header, LocalExportIndex, nullptr);
 	}
-	return Header.CellExportsView[CellExportIndex].Cell;
 }
 
-Verse::VCell* FAsyncPackage2::ConditionalSerializeCellExport(const FAsyncPackageHeaderData& Header, int32 CellExportIndex)
+void FAsyncPackage2::ConditionalSerializeCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex)
 {
-	ConditionalCreateCellExport(Header, CellExportIndex);
+	ConditionalCreateCellExport(Header, LocalExportIndex);
 
+	const int32 CellExportIndex = LocalExportIndex - Header.ExportMap.Num();
 	if (!Header.CellExportsView[CellExportIndex].bSerialized)
 	{
 		FAsyncPackageScope2 Scope(this);
-		EventDrivenSerializeCellExport(Header, CellExportIndex, nullptr);
+		EventDrivenSerializeCellExport(Header, LocalExportIndex, nullptr);
 	}
-	return Header.CellExportsView[CellExportIndex].Cell;
 }
 
-Verse::VCell* FAsyncPackage2::ConditionalCreateCellImport(const FAsyncPackageHeaderData& Header, int32 CellImportIndex)
+void FAsyncPackage2::ConditionalCreateCellImport(const FAsyncPackageHeaderData& Header, int32 LocalImportIndex)
 {
+	const int32 CellImportIndex = LocalImportIndex - Header.ImportMap.Num();
 	const FPackageObjectIndex& CellIndex = Header.CellImportMap[CellImportIndex];
 	check(CellIndex.IsPackageImport());
 	if (Verse::VCell* FromImportStore = ImportStore.FindOrGetImportCell(Header, CellIndex))
 	{
-		return FromImportStore;
+		return;
 	}
 
 	FPackageImportReference PackageImportRef = CellIndex.ToPackageImportRef();
 	FAsyncPackage2* SourcePackage = Header.ImportedAsyncPackagesView[PackageImportRef.GetImportedPackageIndex()];
 	if (!SourcePackage)
 	{
-		return nullptr;
+		return;
 	}
 	uint64 CellExportHash = Header.ImportedPublicExportHashes[PackageImportRef.GetImportedPublicExportHashIndex()];
 	FAsyncPackageHeaderData* SourcePackageHeader = nullptr;
-	int32 CellExportIndex = SourcePackage->GetPublicCellExportIndex(CellExportHash, SourcePackageHeader);
-	if (CellExportIndex < 0)
+
+	// If the header ref is at 0, it means all the serialization is done for that package, we just raced with it and missed the cue.
+	if (SourcePackage->TryAddHeaderRef())
 	{
-		return nullptr;
+		const int32 LocalExportIndex = SourcePackage->GetPublicCellExportIndexAsLocalIndex(CellExportHash, SourcePackageHeader);
+		if (LocalExportIndex >= 0)
+		{
+			SourcePackage->ConditionalCreateCellExport(*SourcePackageHeader, LocalExportIndex);
+		}
+		SourcePackage->ReleaseHeaderRef();
 	}
-	return SourcePackage->ConditionalCreateCellExport(*SourcePackageHeader, CellExportIndex);
 }
 
-Verse::VCell* FAsyncPackage2::ConditionalSerializeCellImport(const FAsyncPackageHeaderData& Header, int32 CellImportIndex)
+void FAsyncPackage2::ConditionalSerializeCellImport(const FAsyncPackageHeaderData& Header, int32 LocalImportIndex)
 {
+	const int32 CellImportIndex = LocalImportIndex - Header.ImportMap.Num();
 	const FPackageObjectIndex& CellIndex = Header.CellImportMap[CellImportIndex];
 	check(CellIndex.IsPackageImport());
 
@@ -8355,39 +9127,42 @@ Verse::VCell* FAsyncPackage2::ConditionalSerializeCellImport(const FAsyncPackage
 	FAsyncPackage2* SourcePackage = Header.ImportedAsyncPackagesView[PackageImportRef.GetImportedPackageIndex()];
 	if (!SourcePackage)
 	{
-		return nullptr;
+		return;
 	}
 	uint64 CellExportHash = Header.ImportedPublicExportHashes[PackageImportRef.GetImportedPublicExportHashIndex()];
 	FAsyncPackageHeaderData* SourcePackageHeader = nullptr;
-	int32 CellExportIndex = SourcePackage->GetPublicExportIndex(CellExportHash, SourcePackageHeader);
-	if (CellExportIndex < 0)
+
+	// If the header ref is at 0, it means all the serialization is done for that package, we just raced with it and missed the cue.
+	if (SourcePackage->TryAddHeaderRef())
 	{
-		return nullptr;
+		const int32 LocalExportIndex = SourcePackage->GetPublicCellExportIndexAsLocalIndex(CellExportHash, SourcePackageHeader);
+		if (LocalExportIndex >= 0)
+		{
+			SourcePackage->ConditionalSerializeCellExport(*SourcePackageHeader, LocalExportIndex);
+		}
+		SourcePackage->ReleaseHeaderRef();
 	}
-	return SourcePackage->ConditionalSerializeCellExport(*SourcePackageHeader, CellExportIndex);
 }
 
-FString FAsyncPackage2::GetNameFromPackageObjectIndex(FPackageObjectIndex Index)
+FString FAsyncPackage2::GetNameFromPackageObjectIndex(const FAsyncPackageHeaderData& Header, FPackageObjectIndex Index)
 {
 	FString Out;
 	if (Index.IsExport())
 	{
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
 		if (LinkerLoadState.IsSet())
 		{
 			Out = LinkerLoadState->Linker->ExportMap[Index.ToExport()].ObjectName.ToString();
 		}
 		else
-#endif
 		{
 			FName Name(NAME_None);
-			HeaderData.NameMap.TryGetName(HeaderData.ExportMap[Index.ToExport()].ObjectName, Name);
+			Header.NameMap.TryGetName(Header.ExportMap[Index.ToExport()].ObjectName, Name);
 			Out = Name.ToString();
 		}
 	}
 	else if (Index.IsImport())
 	{
-		Out = ImportStore.GetImportName(HeaderData, Index);
+		Out = ImportStore.GetImportName(Header, Index);
 	}
 
 	return Out;
@@ -8402,43 +9177,45 @@ class FExcludedClassSet
 	TSet<FString>   ExcludedClassNames;
 	TSet<UClass*>   ExcludedClasses;
 	TSet<UClass*>   ExcludedNativeClasses;
+	FRWLock         Lock;
 	uint64          ClassesVersionNumber = 0;
 	FDelegateHandle ConfigDelegate;
 
-	void EnsureClassesUpdated()
+	void UpdateClasses()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FExcludedClassSet::UpdateClasses);
+
+		FWriteScopeLock ScopeLock(Lock);
+
+		uint64 CurrentVersion = GetRegisteredClassesVersionNumber();
+
 		if (ExcludedClassNames.Num())
 		{
-			uint64 CurrentVersion = GetRegisteredClassesVersionNumber();
-			if (ClassesVersionNumber != CurrentVersion)
+			ExcludedClasses.Reset();
+
+			for (auto It = ExcludedClassNames.CreateIterator(); It; ++It)
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(FExcludedClassSet::EnsureClassesUpdated);
-
-				ClassesVersionNumber = CurrentVersion;
-				ExcludedClasses.Reset();
-
-				for (auto It = ExcludedClassNames.CreateIterator(); It; ++It)
+				if (UClass* Class = FindObject<UClass>(nullptr, *It))
 				{
-					if (UClass* Class = FindObject<UClass>(nullptr, *It))
+					if (Class->IsNative())
 					{
-						if (Class->IsNative())
-						{
-							ExcludedNativeClasses.Add(Class);
+						ExcludedNativeClasses.Add(Class);
 
-							// We don't need to look at native classes ever again
-							It.RemoveCurrent();
-						}
-						else
-						{
-							ExcludedClasses.Add(Class);
-						}
+						// We don't need to look at native classes ever again
+						It.RemoveCurrent();
+					}
+					else
+					{
+						ExcludedClasses.Add(Class);
 					}
 				}
 			}
 		}
+
+		ClassesVersionNumber = CurrentVersion;
 	}
 
-	void Reset()
+	void ResetNoLock()
 	{
 		ExcludedClassNames.Reset();
 		ExcludedClasses.Reset();
@@ -8450,7 +9227,9 @@ class FExcludedClassSet
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FExcludedClassSet::OnConfigSectionChanged);
 
-		Reset();
+		FWriteScopeLock ScopeLock(Lock);
+
+		ResetNoLock();
 
 		if (GConfig && GConfig->IsReadyForUse())
 		{
@@ -8489,25 +9268,39 @@ public:
 
 	bool IsExcluded(UClass* Class)
 	{
-		EnsureClassesUpdated();
-
-		for (UClass* ExcludedClass : ExcludedClasses)
+		while (true)
 		{
-			if (Class->IsChildOf(ExcludedClass))
-			{
-				return true;
-			}
-		}
+			UE::TReadScopeLock ScopeLock(Lock);
 
-		for (UClass* ExcludedClass : ExcludedNativeClasses)
-		{
-			if (Class->IsChildOf(ExcludedClass))
+			uint64 CurrentVersion = GetRegisteredClassesVersionNumber();
+			if (ClassesVersionNumber != CurrentVersion)
 			{
-				return true;
-			}
-		}
+				// In case classes need to be updated, we have to release the read lock and proceed
+				ScopeLock.ReadUnlock();
 
-		return false;
+				UpdateClasses();
+
+				continue;
+			}
+
+			for (UClass* ExcludedClass : ExcludedClasses)
+			{
+				if (Class->IsChildOf(ExcludedClass))
+				{
+					return true;
+				}
+			}
+
+			for (UClass* ExcludedClass : ExcludedNativeClasses)
+			{
+				if (Class->IsChildOf(ExcludedClass))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
 	}
 };
 
@@ -8515,7 +9308,7 @@ public:
 
 bool FAsyncPackage2::CanRunNodeAsync(const FAsyncLoadEventSpec* Spec) const
 {
-	if (Spec->Func == &FAsyncPackage2::Event_PreloadLinkerLoadExports)
+	if (Spec->Func == &FAsyncPackage2::Event_PreloadExports)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncPackage2::CanRunNodeAsync);
 
@@ -8539,6 +9332,27 @@ bool FAsyncPackage2::CanRunNodeAsync(const FAsyncLoadEventSpec* Spec) const
 	return true;
 }
 
+class FSerializationMutex
+{
+private:
+	UE::FMutex& Mutex;
+public:
+	FSerializationMutex(UE::FMutex& InMutex)
+		: Mutex(InMutex)
+	{
+		if (!Mutex.TryLock())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(SerializationMutexContention);
+			Mutex.Lock();
+		}
+	}
+
+	~FSerializationMutex()
+	{
+		Mutex.Unlock();
+	}
+};
+
 void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CreateExport);
@@ -8546,7 +9360,6 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 	const FExportMapEntry& Export = Header.ExportMap[LocalExportIndex];
 	FExportObject& ExportObject = Header.ExportsView[LocalExportIndex];
 	UObject*& Object = ExportObject.Object;
-	check(!Object);
 
 	TRACE_LOADTIME_CREATE_EXPORT_SCOPE(this, &Object);
 
@@ -8572,19 +9385,27 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 
 	ProcessExportDependencies(Header, LocalExportIndex, FExportBundleEntry::ExportCommandType_Create);
 
+	FSerializationMutex ScopeLock(SerializationMutex);
+
+	// Another thread might have done it for us while we were waiting...
+	if (Object)
+	{
+		return;
+	}
+
 	bool bIsCompleteyLoaded = false;
 	UClass* LoadClass = Export.ClassIndex.IsNull() ? UClass::StaticClass() : CastEventDrivenIndexToObject<UClass>(Header, Export.ClassIndex, true);
 	UObject* ThisParent = Export.OuterIndex.IsNull() ? LinkerRoot : EventDrivenIndexToObject(Header, Export.OuterIndex, false);
 
 	if (!LoadClass)
 	{
-		UE_ASYNC_PACKAGE_LOG(Error, Desc, TEXT("CreateExport"), TEXT("Could not find class object (0x%llX - '%s') for %s"), Export.ClassIndex.Value(), *GetNameFromPackageObjectIndex(Export.ClassIndex), *ObjectName.ToString());
+		UE_ASYNC_PACKAGE_LOG(Error, Desc, TEXT("CreateExport"), TEXT("Could not find class object (0x%llX - '%s') for %s"), Export.ClassIndex.Value(), *GetNameFromPackageObjectIndex(Header, Export.ClassIndex), *ObjectName.ToString());
 		ExportObject.bExportLoadFailed = true;
 		return;
 	}
 	if (!ThisParent)
 	{
-		UE_ASYNC_PACKAGE_LOG(Error, Desc, TEXT("CreateExport"), TEXT("Could not find outer (0x%llX - '%s') object for %s"), Export.OuterIndex.Value(), *GetNameFromPackageObjectIndex(Export.OuterIndex), *ObjectName.ToString());
+		UE_ASYNC_PACKAGE_LOG(Error, Desc, TEXT("CreateExport"), TEXT("Could not find outer (0x%llX - '%s') object for %s"), Export.OuterIndex.Value(), *GetNameFromPackageObjectIndex(Header, Export.OuterIndex), *ObjectName.ToString());
 		ExportObject.bExportLoadFailed = true;
 		return;
 	}
@@ -8594,7 +9415,7 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 		ExportObject.SuperObject = EventDrivenIndexToObject(Header, Export.SuperIndex, false);
 		if (!ExportObject.SuperObject)
 		{
-			UE_ASYNC_PACKAGE_LOG(Error, Desc, TEXT("CreateExport"), TEXT("Could not find SuperStruct object (0x%llX - '%s') for %s"), Export.SuperIndex.Value(), *GetNameFromPackageObjectIndex(Export.SuperIndex), *ObjectName.ToString());
+			UE_ASYNC_PACKAGE_LOG(Error, Desc, TEXT("CreateExport"), TEXT("Could not find SuperStruct object (0x%llX - '%s') for %s"), Export.SuperIndex.Value(), *GetNameFromPackageObjectIndex(Header, Export.SuperIndex), *ObjectName.ToString());
 			ExportObject.bExportLoadFailed = true;
 			return;
 		}
@@ -8604,7 +9425,7 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 	ExportObject.TemplateObject = EventDrivenIndexToObject(Header, Export.TemplateIndex, true);
 	if (!ExportObject.TemplateObject)
 	{
-		UE_ASYNC_PACKAGE_LOG(Error, Desc, TEXT("CreateExport"), TEXT("Could not find template object (0x%llX - '%s') for %s"), Export.TemplateIndex.Value(), *GetNameFromPackageObjectIndex(Export.TemplateIndex), *ObjectName.ToString());
+		UE_ASYNC_PACKAGE_LOG(Error, Desc, TEXT("CreateExport"), TEXT("Could not find template object (0x%llX - '%s') for %s"), Export.TemplateIndex.Value(), *GetNameFromPackageObjectIndex(Header, Export.TemplateIndex), *ObjectName.ToString());
 		ExportObject.bExportLoadFailed = true;
 		return;
 	}
@@ -8683,22 +9504,22 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 				check(SuperCDO);
 				if (SuperClass->HasAnyFlags(RF_NeedLoad))
 				{
-					UE_LOG(LogStreaming, Fatal, TEXT("Super %s had RF_NeedLoad while creating %s"), *SuperClass->GetFullName(), *ObjectName.ToString());
+					UE_LOGF(LogStreaming, Fatal, "Super %ls had RF_NeedLoad while creating %ls", *SuperClass->GetFullName(), *ObjectName.ToString());
 					return;
 				}
 				if (SuperCDO->HasAnyFlags(RF_NeedLoad))
 				{
-					UE_LOG(LogStreaming, Fatal, TEXT("Super CDO %s had RF_NeedLoad while creating %s"), *SuperCDO->GetFullName(), *ObjectName.ToString());
+					UE_LOGF(LogStreaming, Fatal, "Super CDO %ls had RF_NeedLoad while creating %ls", *SuperCDO->GetFullName(), *ObjectName.ToString());
 					return;
 				}
 				TArray<UObject*> SuperSubObjects;
-				GetObjectsWithOuter(SuperCDO, SuperSubObjects, /*bIncludeNestedObjects=*/ false, /*ExclusionFlags=*/ RF_NoFlags, /*InternalExclusionFlags=*/ EInternalObjectFlags::Native);
+				GetObjectsWithOuter(SuperCDO, SuperSubObjects, EGetObjectsFlags::None, /*ExclusionFlags=*/ RF_NoFlags, /*InternalExclusionFlags=*/ EInternalObjectFlags::Native);
 
 				for (UObject* SubObject : SuperSubObjects)
 				{
 					if (SubObject->HasAnyFlags(RF_NeedLoad))
 					{
-						UE_LOG(LogStreaming, Fatal, TEXT("Super CDO subobject %s had RF_NeedLoad while creating %s"), *SubObject->GetFullName(), *ObjectName.ToString());
+						UE_LOGF(LogStreaming, Fatal, "Super CDO subobject %ls had RF_NeedLoad while creating %ls", *SubObject->GetFullName(), *ObjectName.ToString());
 						return;
 					}
 				}
@@ -8742,6 +9563,11 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 	check(Object);
 	EInternalObjectFlags FlagsToSet = EInternalObjectFlags::Async;
 
+	if (Export.OuterIndex.IsImport())
+	{
+		Object->SetExternalPackage(LinkerRoot);
+	}
+
 	if (Desc.bCanBeImported && Export.PublicExportHash)
 	{
 		FlagsToSet |= EInternalObjectFlags::LoaderImport;
@@ -8758,7 +9584,7 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 	Object->SetInternalFlags(FlagsToSet);
 }
 
-bool FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar)
+void FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar)
 {
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_FAsyncPackage2);
@@ -8771,7 +9597,7 @@ bool FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& H
 
 	TRACE_LOADTIME_SERIALIZE_EXPORT_SCOPE(Object, Export.CookedSerialSize);
 
-	if ((ExportObject.bFiltered || ExportObject.bExportLoadFailed) || !(Object && Object->HasAnyFlags(RF_NeedLoad)))
+	if (ExportObject.bFiltered || ExportObject.bExportLoadFailed || Object == nullptr)
 	{
 		if (ExportObject.bExportLoadFailed)
 		{
@@ -8786,9 +9612,29 @@ bool FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& H
 		else
 		{
 			UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, TEXT("SerializeExport"),
-				TEXT("Skipped already serialized export %s"), *Header.NameMap.GetName(Export.ObjectName).ToString());
+				TEXT("Skipped nullptr object for export %s"), *Header.NameMap.GetName(Export.ObjectName).ToString());
 		}
-		return false;
+		return;
+	}
+
+	// We cannot test RF_NeedLoad since it is removed before we start serializing.
+	// Since under multithreaded mode, we might race, we always enter the serialization
+	// race unless we are positive the serialization is completed.
+	if (Object->HasAnyFlags(RF_LoadCompleted, std::memory_order_acquire))
+	{
+		UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, TEXT("SerializeExport"),
+			TEXT("Skipped already serialized export %s"), *Header.NameMap.GetName(Export.ObjectName).ToString());
+		return;
+	}
+
+	ProcessExportDependencies(Header, LocalExportIndex, FExportBundleEntry::ExportCommandType_Serialize);
+
+	FSerializationMutex ScopeLock(SerializationMutex);
+
+	// Another thread might have done it for us while we were waiting...
+	if (ExportObject.Object && !ExportObject.Object->HasAnyFlags(RF_NeedLoad))
+	{
+		return;
 	}
 
 	TOptional<FExportArchive> LocalAr;
@@ -8807,8 +9653,6 @@ bool FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& H
 			InitializeExportArchive(*Ar, false);
 		}
 	}
-
-	ProcessExportDependencies(Header, LocalExportIndex, FExportBundleEntry::ExportCommandType_Serialize);
 
 	// If this is a struct, make sure that its parent struct is completely loaded
 	if (UStruct* Struct = dynamic_cast<UStruct*>(Object))
@@ -8831,7 +9675,7 @@ bool FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& H
 	// cache archetype
 	// prevents GetArchetype from hitting the expensive GetArchetypeFromRequiredInfoImpl
 	check(ExportObject.TemplateObject);
-	CacheArchetypeForObject(Object, ExportObject.TemplateObject);
+	FObjectArchetypeHelper::CacheArchetypeForObject(Object, ExportObject.TemplateObject);
 
 	Object->ClearFlags(RF_NeedLoad);
 
@@ -8898,8 +9742,6 @@ bool FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& H
 
 	// push stats so that we don't overflow number of tags per thread during blocking loading
 	LLM_PUSH_STATS_FOR_ASSET_TAGS();
-
-	return true;
 }
 
 void FAsyncPackage2::EventDrivenCreateCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar)
@@ -8907,17 +9749,24 @@ void FAsyncPackage2::EventDrivenCreateCellExport(const FAsyncPackageHeaderData& 
 	const int32 CellExportIndex = LocalExportIndex - Header.ExportMap.Num();
 	const FCellExportMapEntry& Export = Header.CellExportMap[CellExportIndex];
 	FExportCell& ExportCell = Header.CellExportsView[CellExportIndex];
-	Verse::VCell* Cell = ExportCell.Cell;
-	check(!Cell);
 
+	ProcessExportDependencies(Header, LocalExportIndex, FExportBundleEntry::ExportCommandType_Create);
+
+	FSerializationMutex ScopeLock(SerializationMutex);
+
+	// Another thread might have done it for us while we were waiting...
+	if (ExportCell.Cell)
+	{
+		return;
+	}
+
+	Verse::VCell* Cell = ExportCell.Cell;
 	TOptional<FExportArchive> LocalAr;
 	if (!Ar)
 	{
 		Ar = &LocalAr.Emplace(SerializationState.IoRequest.GetResultOrDie());
 		InitializeExportArchive(*Ar, false);
 	}
-
-	ProcessExportDependencies(Header, LocalExportIndex, FExportBundleEntry::ExportCommandType_Create);
 
 	Ar->ExportBufferBegin(nullptr, Export.CookedSerialOffset, Export.CookedSerialLayoutSize);
 
@@ -8942,13 +9791,25 @@ void FAsyncPackage2::EventDrivenCreateCellExport(const FAsyncPackageHeaderData& 
 	}
 }
 
-bool FAsyncPackage2::EventDrivenSerializeCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar)
+void FAsyncPackage2::EventDrivenSerializeCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	const int32 CellExportIndex = LocalExportIndex - Header.ExportMap.Num();
 	const FCellExportMapEntry& Export = Header.CellExportMap[CellExportIndex];
 	FExportCell& ExportCell = Header.CellExportsView[CellExportIndex];
 	Verse::VCell* Cell = ExportCell.Cell;
 	check(Cell);
+
+	ProcessExportDependencies(Header, LocalExportIndex, FExportBundleEntry::ExportCommandType_Serialize);
+
+	FSerializationMutex ScopeLock(SerializationMutex);
+
+	// Another thread might have done it for us while we were waiting...
+	if (ExportCell.bSerialized)
+	{
+		return;
+	}
 
 	TOptional<FExportArchive> LocalAr;
 	if (!Ar)
@@ -8956,8 +9817,6 @@ bool FAsyncPackage2::EventDrivenSerializeCellExport(const FAsyncPackageHeaderDat
 		Ar = &LocalAr.Emplace(SerializationState.IoRequest.GetResultOrDie());
 		InitializeExportArchive(*Ar, false);
 	}
-
-	ProcessExportDependencies(Header, LocalExportIndex, FExportBundleEntry::ExportCommandType_Serialize);
 
 	ExportCell.bSerialized = true;
 
@@ -8972,8 +9831,6 @@ bool FAsyncPackage2::EventDrivenSerializeCellExport(const FAsyncPackageHeaderDat
 #endif
 
 	Ar->ExportBufferEnd();
-
-	return true;
 }
 
 FAsyncPackage2* FAsyncPackage2::GetCurrentlyExecutingPackage(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* PackageToFilter)
@@ -8993,7 +9850,6 @@ FAsyncPackage2* FAsyncPackage2::GetCurrentlyExecutingPackage(FAsyncLoadingThread
 
 void FAsyncPackage2::ConditionalReleasePartialRequests(FAsyncLoadingThreadState2& ThreadState)
 {
-#if WITH_PARTIAL_REQUEST_DURING_RECURSION
 	TRACE_CPUPROFILER_EVENT_SCOPE(ConditionalReleasePartialRequests);
 
 	// We need to look at all syncload context now that its possible for any threads to push a context as they are not strictly recursive anymore.
@@ -9011,13 +9867,34 @@ void FAsyncPackage2::ConditionalReleasePartialRequests(FAsyncLoadingThreadState2
 				{
 					int32 RequestId = SyncLoadContext->RequestIDs[Index];
 					// Release the sync context request tied to our package, allowing the current flush to exit.
-					UE_LOG(LogStreaming, Log, TEXT("Package %s has reached state %s > %s, releasing request %d to allow recursive sync load to finish"),
+					UE_LOGF(LogStreaming, Log, "Package %ls has reached state %ls > %ls, releasing request %d to allow recursive sync load to finish",
 						*Desc.UPackageName.ToString(),
 						LexToString(AsyncPackageLoadingState),
 						LexToString(RequesterState),
 						RequestId
 					);
 					AsyncLoadingThread.RemovePendingRequests(ThreadState, { RequestId });
+
+#if WITH_EDITOR
+					// If the package we release hasn't been postloaded yet, we'll prevent it from being postloaded until
+					// its blueprint classes have been compiled if we find any.
+					FScopedClassDependencyGather* ClassDependencyGather = FScopedClassDependencyGather::GetAuthoritativeScope();
+					if (ClassDependencyGather != nullptr && AsyncPackageLoadingState < EAsyncPackageLoadingState2::DeferredPostLoad)
+					{
+						UE_LOGF(LogStreaming, Display, "Package %ls postload will not proceed until its blueprint has been compiled",
+							*Desc.UPackageName.ToString()
+						);
+
+						GetPackageNode(EEventLoadNode2::Package_DeferredPostLoad).AddBarrier();
+
+						ClassDependencyGather->OnScopeExitDelegate.AddLambda(
+							[this, &ThreadState]()
+							{
+								GetPackageNode(EEventLoadNode2::Package_DeferredPostLoad).ReleaseBarrier(&ThreadState);
+							}
+						);
+					}
+#endif
 
 					switch (AsyncPackageLoadingState)
 					{
@@ -9033,7 +9910,7 @@ void FAsyncPackage2::ConditionalReleasePartialRequests(FAsyncLoadingThreadState2
 						{
 							this->AddRef();
 
-							UE_LOG(LogStreaming, Display, TEXT("Package %s is adding a dynamic import to package %s because of a recursive sync load"),
+							UE_LOGF(LogStreaming, Display, "Package %ls is adding a dynamic import to package %ls because of a recursive sync load",
 								*RequestingPackage->Desc.UPackageName.ToString(),
 								*Desc.UPackageName.ToString()
 							);
@@ -9054,31 +9931,25 @@ void FAsyncPackage2::ConditionalReleasePartialRequests(FAsyncLoadingThreadState2
 			}
 		}
 	}
-#endif // WITH_PARTIAL_REQUEST_DURING_RECURSION
 }
 
-EEventLoadNodeExecutionResult FAsyncPackage2::Event_ExportsDone(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32)
+EEventLoadNodeExecutionResult FAsyncPackage2::Event_ExportsDone(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Event_ExportsDone);
 	UE_ASYNC_PACKAGE_DEBUG(Package->Desc);
 
 	check(FUObjectThreadContext::Get().AsyncVisibilityFilter == EInternalObjectFlags::None);
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
-	check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::ProcessExportBundles ||
-		  Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::WaitingForExternalReads ||
-		  Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::PreloadLinkerLoadExports);
-#else
-	check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::ProcessExportBundles ||
-		  Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::WaitingForExternalReads);
-#endif
+
+	check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::WaitingForExternalReads ||
+		  Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::PreloadExports);
 
 	Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::ExportsDone;
 
 	if (!Package->HasLoadFailed() && Package->Desc.bCanBeImported)
 	{
-		FLoadedPackageRef& PackageRef = Package->AsyncLoadingThread.GlobalImportStore.FindPackageRefChecked(Package->Desc.UPackageId, Package->Desc.UPackageName);
+		FWriteLockedPackageRef PackageRef = Package->AsyncLoadingThread.GlobalImportStore.FindPackageRefCheckedForWrite(Package->Desc.UPackageId, Package->Desc.UPackageName);
 		const bool bSnapshotExportCount = true;
-		PackageRef.SetAllPublicExportsLoaded(bSnapshotExportCount);
+		PackageRef->SetAllPublicExportsLoaded(bSnapshotExportCount);
 	}
 
 	if (!Package->Data.ShaderMapHashes.IsEmpty())
@@ -9087,15 +9958,10 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_ExportsDone(FAsyncLoadingThr
 		FCoreDelegates::ReleasePreloadedPackageShaderMaps.ExecuteIfBound(Package->Data.ShaderMapHashes);
 	}
 
-	Package->CallProgressCallbacks(EAsyncLoadingProgress::Serialized);
-
-	FAsyncLoadingPostLoadGroup* PostLoadGroup = Package->PostLoadGroup;
-	check(PostLoadGroup);
-	check(PostLoadGroup->PackagesWithExportsToSerializeCount > 0);
-	--PostLoadGroup->PackagesWithExportsToSerializeCount;
+	Package->CallProgressCallbacks();
 
 	Package->ConditionalReleasePartialRequests(ThreadState);
-	Package->AsyncLoadingThread.ConditionalBeginPostLoad(ThreadState, PostLoadGroup);
+	Package->ConditionalBeginPostLoad(ThreadState);
 	return EEventLoadNodeExecutionResult::Complete;
 }
 
@@ -9263,7 +10129,6 @@ FAsyncPackage2* FAsyncPackage2::UpdateDependenciesStateRecursive(FAsyncLoadingTh
 		}
 	}
 
-#if WITH_PARTIAL_REQUEST_DURING_RECURSION
 	if (bContinueToProcessPackage)
 	{
 		for (FAsyncPackage2* ImportedPackage : AdditionalImportedAsyncPackages)
@@ -9274,7 +10139,6 @@ FAsyncPackage2* FAsyncPackage2::UpdateDependenciesStateRecursive(FAsyncLoadingTh
 			}
 		}
 	}
-#endif
 
 	if (Context.P.Top() == this)
 	{
@@ -9341,23 +10205,8 @@ void FAsyncPackage2::ConditionalBeginProcessPackageExports(FAsyncLoadingThreadSt
 		{
 			check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::DependenciesReady);
 
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
-			if (Package->LinkerLoadState.IsSet())
-			{
-				Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::CreateLinkerLoadExports;
-				Package->GetPackageNode(EEventLoadNode2::Package_CreateLinkerLoadExports).ReleaseBarrier(&ThreadState);
-			}
-			else
-#endif
-			{
-				Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::ProcessExportBundles;
-				if (Package->Data.TotalExportBundleCount > 0)
-				{
-					// Release a single export bundle node to avoid them being picked up recursively during a flush.
-					// When a node finishes, it will release another one.
-					Package->GetExportBundleNode(EEventLoadNode2::ExportBundle_Process, 0).ReleaseBarrier(&ThreadState);
-				}
-			}
+			Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::CreateExports;
+			Package->GetPackageNode(EEventLoadNode2::Package_CreateExports).ReleaseBarrier(&ThreadState);
 		});
 }
 
@@ -9379,7 +10228,7 @@ void FAsyncPackage2::ConditionalFinishLoading(FAsyncLoadingThreadState2& ThreadS
 		});
 }
 
-EEventLoadNodeExecutionResult FAsyncPackage2::Event_PostLoadExportBundle(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32 InExportBundleIndex)
+EEventLoadNodeExecutionResult FAsyncPackage2::Event_PostLoad(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Event_PostLoad);
 	UE_ASYNC_PACKAGE_DEBUG(Package->Desc);
@@ -9390,35 +10239,14 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_PostLoadExportBundle(FAsyncL
 
 	FAsyncPackageScope2 PackageScope(Package);
 
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
 	if (Package->LinkerLoadState.IsSet())
 	{
 		return Package->ExecutePostLoadLinkerLoadPackageExports(ThreadState);
 	}
+
+#if WITH_EDITOR
+	UE::Core::Private::FPlayInEditorLoadingScope PlayInEditorIDScope(Package->Desc.PIEInstanceID);
 #endif
-
-	/*TSet<FAsyncPackage2*> Visited;
-	TArray<FAsyncPackage2*> ProcessQueue;
-	ProcessQueue.Push(Package);
-	while (ProcessQueue.Num() > 0)
-	{
-		FAsyncPackage2* CurrentPackage = ProcessQueue.Pop();
-		Visited.Add(CurrentPackage);
-		if (CurrentPackage->AsyncPackageLoadingState < EAsyncPackageLoadingState2::ExportsDone)
-		{
-			UE_DEBUG_BREAK();
-		}
-		for (const FPackageId& ImportedPackageId : CurrentPackage->StoreEntry.ImportedPackages)
-		{
-			FAsyncPackage2* ImportedPackage = CurrentPackage->AsyncLoadingThread.GetAsyncPackage(ImportedPackageId);
-			if (ImportedPackage && !Visited.Contains(ImportedPackage))
-			{
-				ProcessQueue.Push(ImportedPackage);
-			}
-		}
-	}*/
-
-	check(InExportBundleIndex < Package->Data.TotalExportBundleCount);
 
 	EEventLoadNodeExecutionResult LoadingState = EEventLoadNodeExecutionResult::Complete;
 
@@ -9436,76 +10264,87 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_PostLoadExportBundle(FAsyncL
 		const bool bAsyncPostLoadEnabled = FAsyncLoadingThreadSettings::Get().bAsyncPostLoadEnabled;
 		const bool bIsMultithreaded = Package->AsyncLoadingThread.IsMultithreaded();
 
+		while (Package->ProcessedExportBundlesCount < Package->Data.TotalExportBundleCount)
 		{
 #if WITH_EDITOR
-		UE::Core::Private::FPlayInEditorLoadingScope PlayInEditorIDScope(Package->Desc.PIEInstanceID);
-
-		const FAsyncPackageHeaderData* HeaderData;
-		if (InExportBundleIndex == 1)
-		{
-			HeaderData = Package->OptionalSegmentHeaderData.GetPtrOrNull();
-			check(HeaderData);
-		}
-		else
-		{
-			check(InExportBundleIndex == 0);
-			HeaderData = &Package->HeaderData;
-		}
+			const FAsyncPackageHeaderData* HeaderData;
+			if (Package->ProcessedExportBundlesCount == 1)
+			{
+				HeaderData = Package->OptionalSegmentHeaderData.GetPtrOrNull();
+				check(HeaderData);
+			}
+			else
+			{
+				check(Package->ProcessedExportBundlesCount == 0);
+				HeaderData = &Package->HeaderData;
+			}
 #else
-		const FAsyncPackageHeaderData* HeaderData = &Package->HeaderData;
+			const FAsyncPackageHeaderData* HeaderData = &Package->HeaderData;
 #endif
 
-		while (Package->ExportBundleEntryIndex < HeaderData->ExportBundleEntriesCopyForPostLoad.Num())
-		{
-			const FExportBundleEntry& BundleEntry = HeaderData->ExportBundleEntriesCopyForPostLoad[Package->ExportBundleEntryIndex];
-			if (ThreadState.IsTimeLimitExceeded(TEXT("Event_PostLoadExportBundle")))
+			while (Package->ExportBundleEntryIndex < HeaderData->ExportBundleEntriesCopyForPostLoad.Num())
 			{
-				LoadingState = EEventLoadNodeExecutionResult::Timeout;
+				const FExportBundleEntry& BundleEntry = HeaderData->ExportBundleEntriesCopyForPostLoad[Package->ExportBundleEntryIndex];
+				if (ThreadState.IsTimeLimitExceeded(TEXT("Event_PostLoadExportBundle")))
+				{
+					LoadingState = EEventLoadNodeExecutionResult::Timeout;
+					break;
+				}
+
+				if (BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Serialize)
+				{
+					do
+					{
+						if (uint32(HeaderData->ExportsView.Num()) <= BundleEntry.LocalExportIndex)
+						{
+							break;
+						}
+
+						FExportObject& Export = HeaderData->ExportsView[BundleEntry.LocalExportIndex];
+						if (Export.bFiltered || Export.bExportLoadFailed)
+						{
+							break;
+						}
+
+						UObject* Object = Export.Object;
+						check(Object);
+						checkObject(Object, !Object->HasAnyFlags(RF_NeedLoad));
+						if (!Object->HasAnyFlags(RF_NeedPostLoad))
+						{
+							break;
+						}
+
+						check(Object->IsReadyForAsyncPostLoad());
+						if (!bIsMultithreaded || (bAsyncPostLoadEnabled && CanPostLoadOnAsyncLoadingThread(Object)))
+						{
+#if WITH_EDITOR
+							SCOPED_LOADTIMER_ASSET_TEXT(*Object->GetPathName());
+#endif
+							ThreadContext.CurrentlyPostLoadedObjectByALT = Object;
+							Object->ConditionalPostLoad();
+							ThreadContext.CurrentlyPostLoadedObjectByALT = nullptr;
+						}
+					} while (false);
+				}
+				++Package->ExportBundleEntryIndex;
+			}
+
+			if (LoadingState == EEventLoadNodeExecutionResult::Timeout)
+			{
 				break;
 			}
 
-			if (BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Serialize)
-			{
-				do
-				{
-					if (uint32(HeaderData->ExportsView.Num()) <= BundleEntry.LocalExportIndex)
-					{
-						break;
-					}
-
-					FExportObject& Export = HeaderData->ExportsView[BundleEntry.LocalExportIndex];
-					if (Export.bFiltered || Export.bExportLoadFailed)
-					{
-						break;
-					}
-
-					UObject* Object = Export.Object;
-					check(Object);
-					checkObject(Object, !Object->HasAnyFlags(RF_NeedLoad));
-					if (!Object->HasAnyFlags(RF_NeedPostLoad))
-					{
-						break;
-					}
-
-					check(Object->IsReadyForAsyncPostLoad());
-					if (!bIsMultithreaded || (bAsyncPostLoadEnabled && CanPostLoadOnAsyncLoadingThread(Object)))
-					{
-#if WITH_EDITOR
-						SCOPED_LOADTIMER_ASSET_TEXT(*Object->GetPathName());
-#endif
-						ThreadContext.CurrentlyPostLoadedObjectByALT = Object;
-						Object->ConditionalPostLoad();
-						ThreadContext.CurrentlyPostLoadedObjectByALT = nullptr;
-					}
-				} while (false);
-			}
-			++Package->ExportBundleEntryIndex;
-		}
-
+			Package->ExportBundleEntryIndex = 0;
+			Package->ProcessedExportBundlesCount++;
 		}
 
 		// End async loading, simulates EndLoad
 		Package->EndAsyncLoad();
+	}
+	else
+	{
+		// On failure, just move to the next step
+		Package->ProcessedExportBundlesCount = Package->Data.TotalExportBundleCount;
 	}
 
 	if (LoadingState == EEventLoadNodeExecutionResult::Timeout)
@@ -9515,21 +10354,17 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_PostLoadExportBundle(FAsyncL
 
 	Package->ExportBundleEntryIndex = 0;
 
-	if (++Package->ProcessedExportBundlesCount == Package->Data.TotalExportBundleCount)
+	if (Package->ProcessedExportBundlesCount == Package->Data.TotalExportBundleCount)
 	{
 		Package->ProcessedExportBundlesCount = 0;
 
-		FAsyncLoadingPostLoadGroup* DeferredPostLoadGroup = Package->DeferredPostLoadGroup;
-		check(DeferredPostLoadGroup);
-		check(DeferredPostLoadGroup->PackagesWithExportsToPostLoadCount > 0);
-		--DeferredPostLoadGroup->PackagesWithExportsToPostLoadCount;
-		Package->AsyncLoadingThread.ConditionalBeginDeferredPostLoad(ThreadState, DeferredPostLoadGroup);
+		Package->ConditionalBeginDeferredPostLoad(ThreadState);
 	}
 
 	return EEventLoadNodeExecutionResult::Complete;
 }
 
-EEventLoadNodeExecutionResult FAsyncPackage2::Event_DeferredPostLoadExportBundle(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32 InExportBundleIndex)
+EEventLoadNodeExecutionResult FAsyncPackage2::Event_DeferredPostLoad(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package)
 {
 	SCOPE_CYCLE_COUNTER(STAT_FAsyncPackage_PostLoadObjectsGameThread);
 	TRACE_CPUPROFILER_EVENT_SCOPE(Event_DeferredPostLoad);
@@ -9545,14 +10380,11 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_DeferredPostLoadExportBundle
 	FAsyncPackageScope2 PackageScope(Package);
 	TGuardValue<bool> GuardIsRoutingPostLoad(PackageScope.ThreadContext.IsRoutingPostLoad, true);
 
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
 	if (Package->LinkerLoadState.IsSet())
 	{
 		return Package->ExecuteDeferredPostLoadLinkerLoadPackageExports(ThreadState);
 	}
-#endif
 
-	check(InExportBundleIndex < Package->Data.TotalExportBundleCount);
 	EEventLoadNodeExecutionResult LoadingState = EEventLoadNodeExecutionResult::Complete;
 
 	if (!Package->HasLoadFailed())
@@ -9562,72 +10394,88 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_DeferredPostLoadExportBundle
 
 		FAsyncLoadingTickScope2 InAsyncLoadingTick(Package->AsyncLoadingThread);
 
+		while (Package->ProcessedExportBundlesCount < Package->Data.TotalExportBundleCount)
+		{
 #if WITH_EDITOR
-		UE::Core::Private::FPlayInEditorLoadingScope PlayInEditorIDScope(Package->Desc.PIEInstanceID);
+			UE::Core::Private::FPlayInEditorLoadingScope PlayInEditorIDScope(Package->Desc.PIEInstanceID);
 
-		const FAsyncPackageHeaderData* HeaderData;
-		if (InExportBundleIndex == 1)
-		{
-			HeaderData = Package->OptionalSegmentHeaderData.GetPtrOrNull();
-			check(HeaderData);
-		}
-		else
-		{
-			check(InExportBundleIndex == 0);
-			HeaderData = &Package->HeaderData;
-		}
+			const FAsyncPackageHeaderData* HeaderData;
+			if (Package->ProcessedExportBundlesCount == 1)
+			{
+				HeaderData = Package->OptionalSegmentHeaderData.GetPtrOrNull();
+				check(HeaderData);
+			}
+			else
+			{
+				check(Package->ProcessedExportBundlesCount == 0);
+				HeaderData = &Package->HeaderData;
+			}
 #else
-		const FAsyncPackageHeaderData* HeaderData = &Package->HeaderData;
+			const FAsyncPackageHeaderData* HeaderData = &Package->HeaderData;
 #endif
 
-		while (Package->ExportBundleEntryIndex < HeaderData->ExportBundleEntriesCopyForPostLoad.Num())
-		{
-			const FExportBundleEntry& BundleEntry = HeaderData->ExportBundleEntriesCopyForPostLoad[Package->ExportBundleEntryIndex];
-			if (ThreadState.IsTimeLimitExceeded(TEXT("Event_DeferredPostLoadExportBundle")))
+			while (Package->ExportBundleEntryIndex < HeaderData->ExportBundleEntriesCopyForPostLoad.Num())
 			{
-				LoadingState = EEventLoadNodeExecutionResult::Timeout;
+				const FExportBundleEntry& BundleEntry = HeaderData->ExportBundleEntriesCopyForPostLoad[Package->ExportBundleEntryIndex];
+				if (ThreadState.IsTimeLimitExceeded(TEXT("Event_DeferredPostLoadExportBundle")))
+				{
+					LoadingState = EEventLoadNodeExecutionResult::Timeout;
+					break;
+				}
+
+				if (BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Serialize)
+				{
+					do
+					{
+						if (uint32(HeaderData->ExportsView.Num()) <= BundleEntry.LocalExportIndex)
+						{
+							break;
+						}
+
+						FExportObject& Export = HeaderData->ExportsView[BundleEntry.LocalExportIndex];
+						if (Export.bFiltered || Export.bExportLoadFailed)
+						{
+							break;
+						}
+
+						UObject* Object = Export.Object;
+						check(Object);
+						checkObject(Object, !Object->HasAnyFlags(RF_NeedLoad));
+						if (Object->HasAnyFlags(RF_NeedPostLoad))
+						{
+#if WITH_EDITOR
+							SCOPED_LOADTIMER_ASSET_TEXT(*Object->GetPathName());
+#endif
+							PackageScope.ThreadContext.CurrentlyPostLoadedObjectByALT = Object;
+							{
+								FScopeCycleCounterUObject ConstructorScope(Object, GET_STATID(STAT_FAsyncPackage_PostLoadObjectsGameThread));
+								LLM_SCOPE(ELLMTag::UObject);
+								LLM_SCOPE_BYTAG(UObject_FAsyncPackage2);
+								LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Object->GetPackage(), ELLMTagSet::Assets);
+								LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Object->GetClass(), ELLMTagSet::AssetClasses);
+								UE_TRACE_METADATA_SCOPE_ASSET(Object, Object->GetClass());
+								Object->ConditionalPostLoad();
+							}
+							PackageScope.ThreadContext.CurrentlyPostLoadedObjectByALT = nullptr;
+						}
+					} while (false);
+				}
+				++Package->ExportBundleEntryIndex;
+			}
+
+			if (LoadingState == EEventLoadNodeExecutionResult::Timeout)
+			{
 				break;
 			}
 
-			if (BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Serialize)
-			{
-				do
-				{
-					if (uint32(HeaderData->ExportsView.Num()) <= BundleEntry.LocalExportIndex)
-					{
-						break;
-					}
-
-					FExportObject& Export = HeaderData->ExportsView[BundleEntry.LocalExportIndex];
-					if (Export.bFiltered || Export.bExportLoadFailed)
-					{
-						break;
-					}
-
-					UObject* Object = Export.Object;
-					check(Object);
-					checkObject(Object, !Object->HasAnyFlags(RF_NeedLoad));
-					if (Object->HasAnyFlags(RF_NeedPostLoad))
-					{
-#if WITH_EDITOR
-						SCOPED_LOADTIMER_ASSET_TEXT(*Object->GetPathName());
-#endif
-						PackageScope.ThreadContext.CurrentlyPostLoadedObjectByALT = Object;
-						{
-							FScopeCycleCounterUObject ConstructorScope(Object, GET_STATID(STAT_FAsyncPackage_PostLoadObjectsGameThread));
-							LLM_SCOPE(ELLMTag::UObject);
-							LLM_SCOPE_BYTAG(UObject_FAsyncPackage2);
-							LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Object->GetPackage(), ELLMTagSet::Assets);
-							LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Object->GetClass(), ELLMTagSet::AssetClasses);
-							UE_TRACE_METADATA_SCOPE_ASSET(Object, Object->GetClass());
-							Object->ConditionalPostLoad();
-						}
-						PackageScope.ThreadContext.CurrentlyPostLoadedObjectByALT = nullptr;
-					}
-				} while (false);
-			}
-			++Package->ExportBundleEntryIndex;
+			Package->ExportBundleEntryIndex = 0;
+			Package->ProcessedExportBundlesCount++;
 		}
+	}
+	else
+	{
+		// On failure, just move to the next step
+		Package->ProcessedExportBundlesCount = Package->Data.TotalExportBundleCount;
 	}
 
 	if (LoadingState == EEventLoadNodeExecutionResult::Timeout)
@@ -9637,7 +10485,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_DeferredPostLoadExportBundle
 
 	Package->ExportBundleEntryIndex = 0;
 
-	if (++Package->ProcessedExportBundlesCount == Package->Data.TotalExportBundleCount)
+	if (Package->ProcessedExportBundlesCount == Package->Data.TotalExportBundleCount)
 	{
 		Package->ProcessedExportBundlesCount = 0;
 		check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::DeferredPostLoad);
@@ -9652,13 +10500,6 @@ FEventLoadNode2& FAsyncPackage2::GetPackageNode(EEventLoadNode2 Phase)
 {
 	check(Phase < EEventLoadNode2::Package_NumPhases);
 	return PackageNodes[Phase];
-}
-
-FEventLoadNode2& FAsyncPackage2::GetExportBundleNode(EEventLoadNode2 Phase, uint32 ExportBundleIndex)
-{
-	check(ExportBundleIndex < uint32(Data.TotalExportBundleCount));
-	uint32 ExportBundleNodeIndex = ExportBundleIndex * EEventLoadNode2::ExportBundle_NumPhases + Phase;
-	return Data.ExportBundleNodes[ExportBundleNodeIndex];
 }
 
 void FAsyncLoadingThread2::CleanupSyncLoadContext(FAsyncLoadingThreadState2& ThreadState)
@@ -9733,7 +10574,7 @@ void FAsyncLoadingThread2::UpdateSyncLoadContext(FAsyncLoadingThreadState2& Thre
 		// Ensure that we've created the package we're waiting for
 		CreateAsyncPackagesFromQueue(ThreadState);
 		int32 FoundPackages = 0;
-		for (int32 i=0; i < SyncLoadContext->RequestIDs.Num(); ++i)
+		for (int32 i = 0; i < SyncLoadContext->RequestIDs.Num(); ++i)
 		{
 			int32 RequestID = SyncLoadContext->RequestIDs[i];
 			if (SyncLoadContext->IsRequestedPackageValid(i))
@@ -9746,7 +10587,6 @@ void FAsyncLoadingThread2::UpdateSyncLoadContext(FAsyncLoadingThreadState2& Thre
 				// after validating that bHasFoundRequestedPackage is true would see the proper value.
 				SyncLoadContext->SetRequestedPackage(i, RequestedPackage);
 
-#if WITH_PARTIAL_REQUEST_DURING_RECURSION
 				if (FAsyncPackage2* RequestingPackage = SyncLoadContext->GetRequestingPackage())
 				{
 					// If the flush is coming from a step before the requesting package is back on GT, there is no way to fully flush
@@ -9754,29 +10594,19 @@ void FAsyncLoadingThread2::UpdateSyncLoadContext(FAsyncLoadingThreadState2& Thre
 					if (RequestingPackage->AsyncPackageLoadingState < EAsyncPackageLoadingState2::DeferredPostLoad &&
 						RequestedPackage->AsyncPackageLoadingState < EAsyncPackageLoadingState2::Complete)
 					{
-						//
-						// Note: Update the FLoadingTests_RecursiveLoads_FullFlushFrom_Serialize test if you edit this error message
-						//
-						UE_LOG(LogStreaming, Display, TEXT("Flushing package %s (state: %s) recursively from another package %s (state: %s) will result in a partially loaded package to avoid a deadlock."),
-							*RequestedPackage->Desc.UPackageName.ToString(),
-							LexToString(RequestedPackage->AsyncPackageLoadingState),
-							*RequestingPackage->Desc.UPackageName.ToString(),
-							LexToString(RequestingPackage->AsyncPackageLoadingState),
-							RequestID
-						);
+						LoaderStats.RecordPartialFlush(RequestedPackage, RequestingPackage);
 
 						// Check if partial loading rules allow to release the package right now.
 						RequestedPackage->ConditionalReleasePartialRequests(ThreadState);
 					}
 				}
-#endif
 
 				IncludePackageInSyncLoadContextRecursive(ThreadState, SyncLoadContext->ContextId, RequestedPackage);
 				++FoundPackages;
 			}
 		}
 
-		// Only set when full list is available
+		// Only set when full list is available 
 		if (FoundPackages == SyncLoadContext->RequestIDs.Num())
 		{
 			SyncLoadContext->bHasFoundRequestedPackages.store(true, std::memory_order_release);
@@ -9793,8 +10623,8 @@ void FAsyncLoadingThread2::UpdateSyncLoadContext(FAsyncLoadingThreadState2& Thre
 			{
 				// Flushing a package while it's already being processed on the stack, if we're done preloading we let it pass and remove the request id
 				bool bPreloadIsDone = RequestedPackage->AsyncPackageLoadingState >= EAsyncPackageLoadingState2::DeferredPostLoad;
-				UE_CLOG(!bPreloadIsDone, LogStreaming, Warning, TEXT("Flushing package %s while it's being preloaded in the same callstack is not possible. Releasing request %d to unblock."), *RequestedPackage->Desc.UPackageName.ToString(), RequestID);
-				RemovePendingRequests(ThreadState, {RequestID});
+				UE_CLOGF(!bPreloadIsDone, LogStreaming, Warning, "Flushing package %ls while it's being preloaded in the same callstack is not possible. Releasing request %d to unblock.", *RequestedPackage->Desc.UPackageName.ToString(), RequestID);
+				RemovePendingRequests(ThreadState, { RequestID });
 				bMayHaveFulfilledRequest = true;
 			}
 		}
@@ -9809,6 +10639,7 @@ void FAsyncLoadingThread2::UpdateSyncLoadContext(FAsyncLoadingThreadState2& Thre
 EAsyncPackageState::Type FAsyncLoadingThread2::ProcessAsyncLoadingFromGameThread(FAsyncLoadingThreadState2& ThreadState, bool& bDidSomething)
 {
 	SCOPED_LOADTIMER(AsyncLoadingTime);
+	CSV_SCOPED_TIMING_STAT(FileIO, AsyncLoadingTime);
 
 	check(IsInGameThread());
 
@@ -9881,7 +10712,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessAsyncLoadingFromGameThread
 				break;
 			}
 
-			if (ProcessDeferredDeletePackagesQueue(1))
+			if (ProcessDeferredCleanupPackagesQueue(1))
 			{
 				bDidSomething = true;
 				break;
@@ -10033,32 +10864,42 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 			Package->FinishUPackage();
 
 			{
-				AsyncPackageLookup.Remove(Package->Desc.UPackageId);
-
-#if WITH_EDITOR
 				if (!Package->HasLoadFailed())
 				{
+#if WITH_EDITOR
 					// In the editor we need to find any assets and packages and add them to list for later callback
 					EditorCompletedUPackages.Add(Package->LinkerRoot);
+#endif
+					// Track completed packages for OnPackageLoadCompleted broadcast (all builds)
+					CompletedUPackagesForBroadcast.Add(Package->LinkerRoot);
+
 					UE_MT_SCOPED_READ_ACCESS(Package->ConstructedObjectsAccessDetector);
 					for (UObject* Object : Package->ConstructedObjects)
 					{
+#if WITH_EDITOR
 						if (Object->IsAsset())
 						{
 							EditorLoadedAssets.Add(Object);
 						}
+#endif
+						if (FCoreUObjectDelegates::IsHotfixableAssetClass(Object->GetClass()))
+						{
+							HotfixableLoadedAssets.Add(Object);
+						}
 					}
 				}
-#endif
 
 				Package->ClearConstructedObjects();
 
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
 				Package->DetachLinker();
-#endif
+
+				// If we were to perform the removal before DetachLinker, it would be possible
+				// for a new async package to be created, and we could race trying to attach
+				// the linker to the new package before its detached by this one.
+				AsyncPackageLookup.Remove(Package->Desc.UPackageId);
 			}
 
-			// Remove the package from the list before we trigger the callbacks,
+			// Remove the package from the list before we trigger the callbacks, 
 			// this is to ensure we can re-enter FlushAsyncLoading from any of the callbacks
 			LoadedPackagesToProcess.RemoveAt(PackageIndex--);
 
@@ -10081,12 +10922,11 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 			UE_ASYNC_PACKAGE_LOG(Verbose, Package->Desc, TEXT("GameThread: LoadCompleted"),
 				TEXT("All loading of package is done, and the async package and load request will be deleted."));
 
-
 			check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::Complete);
-			Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::DeferredDelete;
-			Package->ClearImportedPackages();
+			Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::DeferredClearImportedPackages;
+			DeferredCleanupPackages.Enqueue(Package);
 
-			if (Package->CompletionCallbacks.IsEmpty() && Package->ProgressCallbacks.IsEmpty())
+			if (Package->CompletionCallbacks.IsEmpty() && Package->ProgressCallbacksHead.load(std::memory_order_relaxed) == nullptr)
 			{
 				RemovePendingRequests(ThreadState, Package->RequestIDs);
 				Package->Release();
@@ -10097,24 +10937,20 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 				CompletedPackageRequests.Add(FCompletedPackageRequest::FromLoadedPackage(Package));
 			}
 		}
-		LocalCompletedAsyncPackages.Reset();
 
-		TArray<FCompletedPackageRequest> RequestsToProcess;
+		if (LocalCompletedAsyncPackages.Num())
+		{
+			// Notify ALT for processing DeferredCleanupPackages
+			AltZenaphore.NotifyOne();
+
+			LocalCompletedAsyncPackages.Reset();
+		}
 
 		// Move CompletedPackageRequest out of the global collection to prevent it from changing from within the callbacks.
 		// If we're flushing a specific request only call callbacks for that request
-		for (int32 CompletedPackageRequestIndex = CompletedPackageRequests.Num() - 1; CompletedPackageRequestIndex >= 0; --CompletedPackageRequestIndex)
-		{
-			FCompletedPackageRequest& CompletedPackageRequest = CompletedPackageRequests[CompletedPackageRequestIndex];
-			if (FlushRequestIDs.Num() == 0
-				|| Algo::AnyOf(FlushRequestIDs, [&CompletedPackageRequest](int32 FlushRequestID) { return CompletedPackageRequest.RequestIDs.Contains(FlushRequestID); }))
-			{
-				RemovePendingRequests(ThreadState, CompletedPackageRequest.RequestIDs);
-				RequestsToProcess.Emplace(MoveTemp(CompletedPackageRequest));
-				CompletedPackageRequests.RemoveAt(CompletedPackageRequestIndex);
-				bLocalDidSomething = true;
-			}
-		}
+		TArray<FCompletedPackageRequest> RequestsToProcess;
+		GatherCompletedPackagesToFlush(ThreadState, FlushRequestIDs, RequestsToProcess);
+		bLocalDidSomething |= !!RequestsToProcess.Num();
 
 		// Call callbacks in a batch in a stack-local array after all other work has been done to handle
 		// callbacks that may call FlushAsyncLoading
@@ -10147,11 +10983,123 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 		}
 	}
 
-	if (Result == EAsyncPackageState::Complete)
+	return Result;
+}
+
+void FAsyncLoadingThread2::GatherCompletedPackagesToFlush(FAsyncLoadingThreadState2& ThreadState, TConstArrayView<int32> FlushRequestIds, TArray<FCompletedPackageRequest>& OutRequestsToProcess)
+{
+	if (CompletedPackageRequests.IsEmpty())
 	{
+		return;
 	}
 
-	return Result;
+	if (FlushRequestIds.Num())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(GatherCompletedPackagesToFlush);
+
+		// Gather all completed packages affected by the flush request (i.e. the package being flushed
+		// and any completed imports loaded as a result). To do so, we build an adjacency list from the 
+		// CompletedRequests, and perform a depth-first sort for each package being flushed. We will append 
+		// the DFS results from each flush while maintaining a 'visited' set. This set will prevent loopiung on cycles
+		// but also allow us to prevent duplication when we first flush a package that is a sub-tree of some other package
+		// we are also going to flush later.
+		TMap<int32, int32, TInlineSetAllocator<64>>  RequestIdToCompletePackageIndex;
+		for (int32 CompletedPackageRequestIndex = 0; CompletedPackageRequestIndex < CompletedPackageRequests.Num(); ++CompletedPackageRequestIndex)
+		{
+			FCompletedPackageRequest& CompletedPackageRequest = CompletedPackageRequests[CompletedPackageRequestIndex];
+			for (int32 RequestId : CompletedPackageRequest.RequestIDs)
+			{
+				RequestIdToCompletePackageIndex.Add(RequestId, CompletedPackageRequestIndex);
+			}
+		}
+
+		// Adjacency list of completed packages
+		typedef TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<64>> FInlineIndexSet;
+		TMap<int32, FInlineIndexSet, TInlineSetAllocator<64>> IndexToImportIndices;
+		for (int32 CompletedPackageRequestIndex = 0; CompletedPackageRequestIndex < CompletedPackageRequests.Num(); ++CompletedPackageRequestIndex)
+		{
+			FCompletedPackageRequest& CompletedPackageRequest = CompletedPackageRequests[CompletedPackageRequestIndex];
+			for (int32 ImportRequestId : CompletedPackageRequest.ImportRequestIDs)
+			{
+				int32* ImportCompletedPackageRequestIndex = RequestIdToCompletePackageIndex.Find(ImportRequestId);
+				if (ImportCompletedPackageRequestIndex && *ImportCompletedPackageRequestIndex != CompletedPackageRequestIndex)
+				{
+					FInlineIndexSet& Imports = IndexToImportIndices.FindOrAdd(*ImportCompletedPackageRequestIndex);
+					Imports.Add(CompletedPackageRequestIndex);
+				}
+			}
+		}
+
+		FInlineIndexSet Visited;
+		TArray<int32, TInlineAllocator<64>> Stack;
+		TArray<int32, TInlineAllocator<64>> DFS;
+		TArray<int32, TInlineAllocator<64>> CompletedPackageIndicesToProcess;
+		// For each root (flushed) package, depth-first sort
+		for (int32 FlushRequestId : FlushRequestIds)
+		{
+			int32* CompletedPackageIndexToFlush = RequestIdToCompletePackageIndex.Find(FlushRequestId);
+			if (!CompletedPackageIndexToFlush || Visited.Contains(*CompletedPackageIndexToFlush))
+			{
+				continue;
+			}
+			Stack.Push(*CompletedPackageIndexToFlush);
+			DFS.Reset();
+			do
+			{
+				int32 CompletedPackageIndex = Stack.Pop();
+				bool bAlreadyInserted = false;
+				Visited.Add(CompletedPackageIndex, &bAlreadyInserted);
+
+				// Cycles are common in loading graphs so we must defend against them
+				if (!bAlreadyInserted)
+				{
+					DFS.Add(CompletedPackageIndex);
+				}
+
+				FInlineIndexSet* ImportIndices = IndexToImportIndices.Find(CompletedPackageIndex);
+				if (ImportIndices)
+				{
+					for (int32 ImportIndex : *ImportIndices)
+					{
+						if (!Visited.Contains(ImportIndex))
+						{
+							Stack.Push(ImportIndex);
+						}
+					}
+				}
+			} while (!Stack.IsEmpty());
+
+			for (int32 Index : ReverseIterate(DFS))
+			{
+				CompletedPackageIndicesToProcess.Add(Index);
+			}
+		}
+
+		for (int32 ProcessIndex : CompletedPackageIndicesToProcess)
+		{
+			FCompletedPackageRequest& CompletedPackageRequest = CompletedPackageRequests[ProcessIndex];
+			RemovePendingRequests(ThreadState, CompletedPackageRequest.RequestIDs);
+			OutRequestsToProcess.Push(MoveTemp(CompletedPackageRequest));
+		}
+
+		// Sort the indices to remove elements from the end of the array first 
+		// so our indices are not invalidated as we perform removes and reduce the memmoving involved
+		CompletedPackageIndicesToProcess.Sort([](int32 A, int32 B) { return A > B; });
+		for (int32 ProcessIndex : CompletedPackageIndicesToProcess)
+		{
+			CompletedPackageRequests.RemoveAt(ProcessIndex);
+		}
+	}
+	else
+	{
+		OutRequestsToProcess.Reserve(CompletedPackageRequests.Num());
+		for (FCompletedPackageRequest& CompletedPackageRequest : CompletedPackageRequests)
+		{
+			RemovePendingRequests(ThreadState, CompletedPackageRequest.RequestIDs);
+			OutRequestsToProcess.Emplace(MoveTemp(CompletedPackageRequest));
+		}
+		CompletedPackageRequests.Empty();
+	}
 }
 
 EAsyncPackageState::Type FAsyncLoadingThread2::TickAsyncLoadingFromGameThread(FAsyncLoadingThreadState2& ThreadState, bool bUseTimeLimit, bool bUseFullTimeLimit, double TimeLimit, TConstArrayView<int32> FlushRequestIDs, bool& bDidSomething)
@@ -10188,6 +11136,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::TickAsyncLoadingFromGameThread(FA
 		if (!bIsMultithreaded)
 		{
 			RemoveUnreachableObjects(UnreachableObjects);
+			FlushDeferredLoadedObjectRenameQueue();
 		}
 		UpdateSyncLoadContext(ThreadState);
 
@@ -10195,7 +11144,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::TickAsyncLoadingFromGameThread(FA
 		if (bUseTimeLimit && !GIsEditor)
 		{
 			double TimeLimitUsedForProcessLoaded = FPlatformTime::Seconds() - ThreadState.StartTime;
-			UE_CLOG(TimeLimitUsedForProcessLoaded > 0.1, LogStreaming, Warning, TEXT("Took %6.2fms to ProcessLoadedPackages"), float(TimeLimitUsedForProcessLoaded) * 1000.0f);
+			UE_CLOGF(TimeLimitUsedForProcessLoaded > 0.1, LogStreaming, Warning, "Took %6.2fms to ProcessLoadedPackages", float(TimeLimitUsedForProcessLoaded) * 1000.0f);
 		}
 
 		if (!bIsMultithreaded && Result != EAsyncPackageState::TimeOut)
@@ -10221,9 +11170,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::TickAsyncLoadingFromGameThread(FA
 		FCoreDelegates::OnAsyncLoadingFlushUpdate.Broadcast();
 	}
 
-#if WITH_EDITOR
-	ConditionalProcessEditorCallbacks();
-#endif
+	ConditionalProcessCallbacks();
 
 	return Result;
 }
@@ -10234,25 +11181,23 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 	, PackageStore(FPackageStore::Get())
 	, GlobalImportStore(*this)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	EventQueue.SetZenaphore(&AltZenaphore);
 
 	PendingPackages.Reserve(DefaultAsyncPackagesReserveCount);
 	RequestIdToPackageMap.Reserve(DefaultAsyncPackagesReserveCount);
 
-	EventSpecs.AddDefaulted(EEventLoadNode2::Package_NumPhases + EEventLoadNode2::ExportBundle_NumPhases);
+	EventSpecs.AddDefaulted(EEventLoadNode2::Package_NumPhases);
 	EventSpecs[EEventLoadNode2::Package_ProcessSummary] = { &FAsyncPackage2::Event_ProcessPackageSummary, &EventQueue, EExecutionType::Parallel, TEXT("ProcessSummary") };
 	EventSpecs[EEventLoadNode2::Package_ProcessDependencies] = { &FAsyncPackage2::Event_ProcessDependencies, &EventQueue, EExecutionType::Normal, TEXT("ProcessDependencies") };
-	EventSpecs[EEventLoadNode2::Package_DependenciesReady] = { &FAsyncPackage2::Event_DependenciesReady, &EventQueue, EExecutionType::Normal, TEXT("DependenciesReady")};
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
-	EventSpecs[EEventLoadNode2::Package_CreateLinkerLoadExports] = { &FAsyncPackage2::Event_CreateLinkerLoadExports, &EventQueue, EExecutionType::Normal, TEXT("CreateLinkerLoadExports") };
-	EventSpecs[EEventLoadNode2::Package_ResolveLinkerLoadImports] = { &FAsyncPackage2::Event_ResolveLinkerLoadImports, &EventQueue, EExecutionType::Normal, TEXT("ResolveLinkerLoadImports") };
-	EventSpecs[EEventLoadNode2::Package_PreloadLinkerLoadExports] = { &FAsyncPackage2::Event_PreloadLinkerLoadExports, &EventQueue, EExecutionType::Parallel, TEXT("PreloadLinkerLoadExports") };
-#endif
+	EventSpecs[EEventLoadNode2::Package_DependenciesReady] = { &FAsyncPackage2::Event_DependenciesReady, &EventQueue, EExecutionType::Normal, TEXT("DependenciesReady") };
+	EventSpecs[EEventLoadNode2::Package_CreateExports] = { &FAsyncPackage2::Event_CreateExports, &EventQueue, EExecutionType::Normal, TEXT("CreateExports") };
+	EventSpecs[EEventLoadNode2::Package_ResolveImports] = { &FAsyncPackage2::Event_ResolveImports, &EventQueue, EExecutionType::Normal, TEXT("ResolveImports") };
+	EventSpecs[EEventLoadNode2::Package_PreloadExports] = { &FAsyncPackage2::Event_PreloadExports, &EventQueue, EExecutionType::Parallel, TEXT("PreloadExports") };
 	EventSpecs[EEventLoadNode2::Package_ExportsSerialized] = { &FAsyncPackage2::Event_ExportsDone, &EventQueue, EExecutionType::Normal, TEXT("ExportsSerialized") };
-
-	EventSpecs[EEventLoadNode2::Package_NumPhases + EEventLoadNode2::ExportBundle_Process] = { &FAsyncPackage2::Event_ProcessExportBundle, &EventQueue, EExecutionType::Normal, TEXT("ExportBundle_Process") };
-	EventSpecs[EEventLoadNode2::Package_NumPhases + EEventLoadNode2::ExportBundle_PostLoad] = { &FAsyncPackage2::Event_PostLoadExportBundle, &EventQueue, EExecutionType::Normal, TEXT("ExportBundle_PostLoad") };
-	EventSpecs[EEventLoadNode2::Package_NumPhases + EEventLoadNode2::ExportBundle_DeferredPostLoad] = { &FAsyncPackage2::Event_DeferredPostLoadExportBundle, &MainThreadEventQueue, EExecutionType::Normal, TEXT("ExportBundle_DeferredPostLoad") };
+	EventSpecs[EEventLoadNode2::Package_PostLoad] = { &FAsyncPackage2::Event_PostLoad, &EventQueue, EExecutionType::Normal, TEXT("PostLoad") };
+	EventSpecs[EEventLoadNode2::Package_DeferredPostLoad] = { &FAsyncPackage2::Event_DeferredPostLoad, &MainThreadEventQueue, EExecutionType::Normal, TEXT("DeferredPostLoad") };
 
 	CancelLoadingEvent = FPlatformProcess::GetSynchEventFromPool();
 	ThreadSuspendedEvent = FPlatformProcess::GetSynchEventFromPool();
@@ -10260,6 +11205,10 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 	AsyncLoadingTickCounter = 0;
 
 	FCoreUObjectDelegates::GetGarbageCollectStartedDelegate().AddRaw(this, &FAsyncLoadingThread2::OnGarbageCollectStarted);
+
+#if WITH_EDITOR
+	FCoreUObjectDelegates::OnLoadedObjectRenamed.AddRaw(this, &FAsyncLoadingThread2::OnLoadedObjectRenamed);
+#endif
 
 	FAsyncLoadingThreadState2::TlsSlot = FPlatformTLS::AllocTlsSlot();
 	GameThreadState = MakeUnique<FAsyncLoadingThreadState2>();
@@ -10271,21 +11220,73 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FHeap::Initialize();
 	AsyncLoadingVerseRoot->SetAsyncLoadingThread(this);
-
-	NotifyCompiledVersePackageDelegate.BindRaw(this, &FAsyncLoadingThread2::NotifyCompiledVersePackage);
 #endif
 
-	UE_LOG(LogStreaming, Log, TEXT("AsyncLoading2 - Created: Event Driven Loader: %s, Async Loading Thread: %s, Async Post Load: %s"),
-		GEventDrivenLoaderEnabled ? TEXT("true") : TEXT("false"),
+	NotifyCompiledVersePackageDelegate.BindRaw(this, &FAsyncLoadingThread2::NotifyCompiledVersePackage);
+
+	// if we are on an uncooked platform query the editor streaming settings
+	const TCHAR* SectionName = FPlatformProperties::RequiresCookedData() ? TEXT("/Script/Engine.StreamingSettings") : TEXT("/Script/Engine.EditorStreamingSettings");
+	
+	bool bConfigValue = false;
+
+	// This is a CVar but for consistency, we allow setting it with the other streaming settings
+	if (GConfig->GetBool(SectionName, TEXT("s.AllowMultithreadedLoading"), bConfigValue, GEngineIni))
+	{
+		GAllowMultithreadedLoading = bConfigValue;
+	}
+
+	// Support blanket removal of async loading and multithreaded loading for commandlet if desired.
+	if (IsRunningCommandlet())
+	{
+		if (GConfig->GetBool(SectionName, TEXT("s.NoCommandletAsyncLoading"), bConfigValue, GEngineIni) && bConfigValue)
+		{
+			FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled = false;
+		}
+
+		if (GConfig->GetBool(SectionName, TEXT("s.NoCommandletMultithreadedLoading"), bConfigValue, GEngineIni) && bConfigValue)
+		{
+			GAllowMultithreadedLoading = false;
+		}
+	}
+
+	// A bit more constrained on the cook only case if we want async loading in some commandlet that aren't cook related
+	if (IsRunningCookCommandlet())
+	{
+		if (GConfig->GetBool(SectionName, TEXT("s.NoCookCommandletAsyncLoading"), bConfigValue, GEngineIni) && bConfigValue)
+		{
+			FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled = false;
+		}
+
+		if (GConfig->GetBool(SectionName, TEXT("s.NoCookCommandletMultithreadedLoading"), bConfigValue, GEngineIni) && bConfigValue)
+		{
+			GAllowMultithreadedLoading = false;
+		}
+	}
+
+#if WITH_EDITOR
+	if (FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled)
+	{
+		const TCHAR* FlushStreamingOnGCStr = TEXT("gc.FlushStreamingOnGC");
+		IConsoleVariable* FlushStreamingOnGCVar = IConsoleManager::Get().FindConsoleVariable(FlushStreamingOnGCStr);
+		check(FlushStreamingOnGCVar);
+		const int CurrentFlushStreamingOnGCValue = FlushStreamingOnGCVar->GetInt();
+
+		UE_CLOGF(CurrentFlushStreamingOnGCValue == 0, LogStreaming, Display, "Using AsyncLoadingThread in Editor; forcing %ls=1", FlushStreamingOnGCStr);
+		FlushStreamingOnGCVar->Set(1);
+	}
+#endif
+
+	UE_LOGF(LogStreaming, Display, "AsyncLoading2 - Created: Async Loading Thread: %ls, Async Post Load: %ls, Multithreaded: %ls",
 		FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled ? TEXT("true") : TEXT("false"),
-		FAsyncLoadingThreadSettings::Get().bAsyncPostLoadEnabled ? TEXT("true") : TEXT("false"));
+		FAsyncLoadingThreadSettings::Get().bAsyncPostLoadEnabled ? TEXT("true") : TEXT("false"),
+		GAllowMultithreadedLoading ? TEXT("true") : TEXT("false"));
 }
 
 FAsyncLoadingThread2::~FAsyncLoadingThread2()
 {
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	NotifyCompiledVersePackageDelegate.Unbind();
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	AsyncLoadingVerseRoot->SetAsyncLoadingThread(nullptr);
 #endif
 
@@ -10293,6 +11294,8 @@ FAsyncLoadingThread2::~FAsyncLoadingThread2()
 	{
 		ShutdownLoading();
 	}
+
+	LoaderStats.DumpToLog();
 }
 
 void FAsyncLoadingThread2::ShutdownLoading()
@@ -10332,7 +11335,7 @@ void FAsyncLoadingThread2::StartThread()
 		AsyncLoadingThreadState->bIsAsyncLoadingThread = true;
 		AsyncLoadingThreadState->bCanAccessAsyncLoadingThreadData = true;
 		GameThreadState->bCanAccessAsyncLoadingThreadData = false;
-		UE_LOG(LogStreaming, Log, TEXT("Starting Async Loading Thread."));
+		UE_LOGF(LogStreaming, Log, "Starting Async Loading Thread.");
 		bThreadStarted.store(true, std::memory_order_release);
 		FPlatformMisc::MemoryBarrier();
 		UE::Trace::ThreadGroupBegin(TEXT("AsyncLoading"));
@@ -10340,7 +11343,7 @@ void FAsyncLoadingThread2::StartThread()
 		UE::Trace::ThreadGroupEnd();
 	}
 
-	UE_LOG(LogStreaming, Log, TEXT("AsyncLoading2 - Thread Started: %s, IsInitialLoad: %s"),
+	UE_LOGF(LogStreaming, Log, "AsyncLoading2 - Thread Started: %ls, IsInitialLoad: %ls",
 		FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled ? TEXT("true") : TEXT("false"),
 		GIsInitialLoad ? TEXT("true") : TEXT("false"));
 }
@@ -10407,26 +11410,16 @@ uint32 FAsyncLoadingThread2::Run()
 		else if (CurrentState == EMainState::Loading)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(AsyncLoadingTime);
+			CSV_SCOPED_TIMING_STAT(FileIO, AsyncLoadingTime);
 
 #if USING_INSTRUMENTATION
-			bool bInstrumentationActive = false;
 			if (GDetectRaceDuringLoading)
 			{
-				bInstrumentationActive = true;
 				UE::Sanitizer::RaceDetector::ToggleFilterOtherThreads(true);
-				UE::Sanitizer::RaceDetector::ToggleRaceDetection(true);
 			}
-
-			ON_SCOPE_EXIT
-			{
-				if (bInstrumentationActive)
-				{
-					UE::Sanitizer::RaceDetector::ToggleRaceDetection(false);
-					UE::Sanitizer::RaceDetector::ToggleFilterOtherThreads(false);
-				}
-			};
+			UE::Sanitizer::RaceDetector::FRaceDetectorScope RaceDetectorScope(GDetectRaceDuringLoading, GDetectRaceGracePeriod);
 #endif
-
+			FAsyncLoadingCsvRegionScope CsvRegionScope;
 			bool bShouldSuspend = false;
 			bool bShouldWaitForExternalReads = false;
 			while (!bStopRequested.load(std::memory_order_relaxed))
@@ -10453,10 +11446,14 @@ uint32 FAsyncLoadingThread2::Run()
 					};
 #endif
 
+					// The first thing we need to do is cleanup the global import table from unreachable objects
+					// to avoid racing with the IncrementalPurgeGarbage that happens outside of the GC guard.
 					{
 						FScopeLock UnreachableObjectsLock(&UnreachableObjectsCritical);
 						RemoveUnreachableObjects(UnreachableObjects);
 					}
+
+					FlushDeferredLoadedObjectRenameQueue();
 
 					if (bShouldWaitForExternalReads)
 					{
@@ -10473,6 +11470,12 @@ uint32 FAsyncLoadingThread2::Run()
 
 					if (QueuedPackagesCounter || !PendingPackages.IsEmpty())
 					{
+						TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(TimeLimitedCreateAsyncPackages, GAsyncCreatePackagesFromQueueMaxTimeLimitMs > .0f);
+						// Use a time limit scope to restore the time limit to the old values when exiting the scope
+						// This is required to ensure a reentrant call here doesn't overwrite time limits permanently.
+						// Note: this is only active when GAsyncCreatePackagesFromQueueMaxTimeLimitMs > 0
+						FAsyncLoadingThreadState2::FTimeLimitScope TimeLimitScope( ThreadState, true, double(GAsyncCreatePackagesFromQueueMaxTimeLimitMs/1000.0f), GAsyncCreatePackagesFromQueueMaxTimeLimitMs > .0f);
+
 						if (CreateAsyncPackagesFromQueue(ThreadState, GAsyncLoading2_AllowPreemptingPackagesDuringGC))
 						{
 							// Fall through to FAsyncLoadEventQueue2 processing unless we need to suspend
@@ -10538,7 +11541,7 @@ uint32 FAsyncLoadingThread2::Run()
 						}
 					}
 
-					if (ProcessDeferredDeletePackagesQueue(100))
+					if (ProcessDeferredCleanupPackagesQueue(100))
 					{
 						continue;
 					}
@@ -10607,11 +11610,11 @@ void FAsyncLoadingThread2::CancelLoading()
 void FAsyncLoadingThread2::SuspendLoading()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SuspendLoading);
-	UE_CLOG(!IsInGameThread() || IsInSlateThread(), LogStreaming, Fatal, TEXT("Async loading can only be suspended from the main thread"));
+	UE_CLOGF(!IsInGameThread() || IsInSlateThread(), LogStreaming, Fatal, "Async loading can only be suspended from the main thread");
 	int32 OldCount = SuspendRequestedCount.fetch_add(1);
 	if (OldCount == 0)
 	{
-		UE_LOG(LogStreaming, Log, TEXT("Suspending async loading"));
+		UE_LOGF(LogStreaming, Log, "Suspending async loading");
 		if (IsMultithreaded())
 		{
 			TRACE_LOADTIME_SUSPEND_ASYNC_LOADING();
@@ -10621,19 +11624,19 @@ void FAsyncLoadingThread2::SuspendLoading()
 	}
 	else
 	{
-		UE_LOG(LogStreaming, Verbose, TEXT("Async loading is already suspended (count: %d)"), OldCount + 1);
+		UE_LOGF(LogStreaming, Verbose, "Async loading is already suspended (count: %d)", OldCount + 1);
 	}
 }
 
 void FAsyncLoadingThread2::ResumeLoading()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ResumeLoading);
-	UE_CLOG(!IsInGameThread() || IsInSlateThread(), LogStreaming, Fatal, TEXT("Async loading can only be resumed from the main thread"));
+	UE_CLOGF(!IsInGameThread() || IsInSlateThread(), LogStreaming, Fatal, "Async loading can only be resumed from the main thread");
 	int32 OldCount = SuspendRequestedCount.fetch_sub(1);
 	UE_CLOG(OldCount < 1, LogStreaming, Fatal, TEXT("Trying to resume async loading when it's not suspended"));
 	if (OldCount == 1)
 	{
-		UE_LOG(LogStreaming, Log, TEXT("Resuming async loading"));
+		UE_LOGF(LogStreaming, Log, "Resuming async loading");
 		if (IsMultithreaded())
 		{
 			ThreadResumedEvent->Wait();
@@ -10642,21 +11645,13 @@ void FAsyncLoadingThread2::ResumeLoading()
 	}
 	else
 	{
-		UE_LOG(LogStreaming, Verbose, TEXT("Async loading is still suspended (count: %d)"), OldCount - 1);
+		UE_LOGF(LogStreaming, Verbose, "Async loading is still suspended (count: %d)", OldCount - 1);
 	}
 }
 
 float FAsyncLoadingThread2::GetAsyncLoadPercentage(const FName& PackageName)
 {
-	float LoadPercentage = -1.0f;
-	/*
-	FAsyncPackage2* Package = FindAsyncPackage(PackageName);
-	if (Package)
-	{
-		LoadPercentage = Package->GetLoadPercentage();
-	}
-	*/
-	return LoadPercentage;
+	return -1.0f;
 }
 
 static void VerifyObjectLoadFlagsWhenFinishedLoading()
@@ -10671,7 +11666,7 @@ static void VerifyObjectLoadFlagsWhenFinishedLoading()
 		EObjectFlags::RF_NeedPostLoad | RF_NeedPostLoadSubobjects;
 
 	ParallelFor(TEXT("VerifyObjectLoadFlagsDebugTask"), GUObjectArray.GetObjectArrayNum(), 512,
-		[AsyncFlags,LoadIntermediateFlags](int32 ObjectIndex)
+		[AsyncFlags, LoadIntermediateFlags](int32 ObjectIndex)
 	{
 		FUObjectItem* ObjectItem = &GUObjectArray.GetObjectItemArrayUnsafe()[ObjectIndex];
 		if (UObject* Obj = static_cast<UObject*>(ObjectItem->GetObject()))
@@ -10688,15 +11683,15 @@ static void VerifyObjectLoadFlagsWhenFinishedLoading()
 				TEXT("Object '%s' (ObjectFlags=%X, InternalObjectFlags=%x) should not have any load flags now")
 				TEXT(", or this check is incorrectly reached during active loading."),
 				*Obj->GetFullName(),
-				Flags,
-				InternalFlags);
+				uint32{EnumToUnderlyingType(Flags)},
+				uint32{EnumToUnderlyingType(InternalFlags)});
 
 			ensureMsgf(!bHasLoaderImportFlag || GUObjectArray.IsDisregardForGC(Obj),
 				TEXT("Object '%s' (ObjectFlags=%X, InternalObjectFlags=%x) should not have the LoaderImport flag now")
 				TEXT(", or this check is incorrectly reached during active loading."),
 				*Obj->GetFullName(),
-				Flags,
-				InternalFlags);
+				uint32{EnumToUnderlyingType(Flags)},
+				uint32{EnumToUnderlyingType(InternalFlags)});
 
 			if (bWasLoaded)
 			{
@@ -10706,19 +11701,19 @@ static void VerifyObjectLoadFlagsWhenFinishedLoading()
 					TEXT("Object '%s' (ObjectFlags=%x, InternalObjectFlags=%x) is a serialized object and should be completely loaded now")
 					TEXT(", or this check is incorrectly reached during active loading."),
 					*Obj->GetFullName(),
-					Flags,
-					InternalFlags);
+					uint32{EnumToUnderlyingType(Flags)},
+					uint32{EnumToUnderlyingType(InternalFlags)});
 
 				ensureMsgf(!bHasAnyAsyncFlags,
 					TEXT("Object '%s' (ObjectFlags=%x, InternalObjectFlags=%x) is a serialized object and should not have any async flags now")
 					TEXT(", or this check is incorrectly reached during active loading."),
 					*Obj->GetFullName(),
-					Flags,
-					InternalFlags);
+					uint32{EnumToUnderlyingType(Flags)},
+					uint32{EnumToUnderlyingType(InternalFlags)});
 			}
 		}
 	});
-	UE_LOG(LogStreaming, Log, TEXT("Verified load flags when finished active loading."));
+	UE_LOGF(LogStreaming, Log, "Verified load flags when finished active loading.");
 }
 
 void FAsyncLoadingThread2::CollectUnreachableObjects(
@@ -10776,7 +11771,7 @@ void FAsyncLoadingThread2::CollectUnreachableObjects(
 				if (Package->bCanBeImported)
 				{
 					FPackageId PackageId = Package->GetPackageId();
-					FLoadedPackageRef* PackageRef = GlobalImportStore.FindPackageRef(PackageId);
+					FReadLockedPackageRef PackageRef = GlobalImportStore.FindPackageRef(PackageId);
 					if (PackageRef)
 					{
 						GlobalImportStore.VerifyPackageForRemoval(*PackageRef);
@@ -10791,8 +11786,8 @@ void FAsyncLoadingThread2::CollectUnreachableObjects(
 void FAsyncLoadingThread2::OnGarbageCollectStarted()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncLoadingThread2::OnGarbageCollectStarted);
-	// Flush the delete queue so that we don't prevent packages from being garbage collected if we're done with them
-	ProcessDeferredDeletePackagesQueue();
+	// Flush the cleanup queue so that we don't prevent packages from being garbage collected if we're done with them
+	ProcessDeferredCleanupPackagesQueue();
 }
 
 void FAsyncLoadingThread2::RemoveUnreachableObjects(FUnreachableObjects& ObjectsToRemove)
@@ -10823,9 +11818,8 @@ void FAsyncLoadingThread2::RemoveUnreachableObjects(FUnreachableObjects& Objects
 	const int32 RemovedPublicExportCount = OldPublicExportCount - NewPublicExportCount;
 
 	const double StopTime = FPlatformTime::Seconds();
-	UE_LOG(LogStreaming, Log,
-		TEXT("%.3f ms for processing %d objects in RemoveUnreachableObjects(Queued=%d, Async=%d). ")
-		TEXT("Removed %d (%d->%d) packages and %d (%d->%d) public exports."),
+	UE_LOGF(LogStreaming, Log,
+		"%.3f ms for processing %d objects in RemoveUnreachableObjects(Queued=%d, Async=%d). " "Removed %d (%d->%d) packages and %d (%d->%d) public exports.",
 		(StopTime - StartTime) * 1000,
 		ObjectCount,
 		GetNumQueuedPackages(), GetNumAsyncPackages(),
@@ -10847,8 +11841,17 @@ void FAsyncLoadingThread2::NotifyUnreachableObjects(const TArrayView<FUObjectIte
 	// unreachable objects from last GC should typically have been processed already,
 	// if not handle them here before adding new ones
 	RemoveUnreachableObjects(UnreachableObjects);
+	
+	UE::Tasks::FTask RemoveUnreachableScriptObjectsTask = UE::Tasks::Launch(
+		TEXT("RemoveUnreachableScriptObject"),
+		[this]()
+		{
+			GlobalImportStore.RemoveUnreachableScriptObjects();
+		});
 
 	CollectUnreachableObjects(UnreachableObjectItems, UnreachableObjects);
+
+	RemoveUnreachableScriptObjectsTask.Wait();
 
 	if (GVerifyObjectLoadFlags && !IsAsyncLoading())
 	{
@@ -10859,6 +11862,11 @@ void FAsyncLoadingThread2::NotifyUnreachableObjects(const TArrayView<FUObjectIte
 	if (GRemoveUnreachableObjectsOnGT)
 	{
 		RemoveUnreachableObjects(UnreachableObjects);
+	}
+
+	if (GShrinkGlobalImportStoreOnGT)
+	{
+		GlobalImportStore.Shrink();
 	}
 
 	// wake up ALT to remove unreachable objects
@@ -10881,10 +11889,36 @@ void FAsyncLoadingThread2::NotifyConstructedDuringAsyncLoading(UObject* Object, 
 	{
 		// Something is creating objects on the async loading thread outside of the actual async loading code
 		// e.g. ShaderCodeLibrary::OnExternalReadCallback doing FTaskGraphInterface::Get().WaitUntilTaskCompletes(Event);
-		// Or the object doesn't have a package, in which case we didn't load it from disk. Created objects not part of the package shoudl be cleaned up by their creator
-		UE_LOG(LogStreaming, VeryVerbose, TEXT("Constructed object '%s' during loading will not be post-loaded due to its package '%s' (null and transient package sub-objects are ignored)."), *Object->GetFullName(), (ObjectPackage ? *ObjectPackage->GetFullName() : TEXT("null")));
+		// Or the object doesn't have a package, in which case we didn't load it from disk. Created objects not part of the package should be cleaned up by their creator
+		Object->AtomicallyClearInternalFlags(EInternalObjectFlags_AsyncLoading);
+		UE_LOGF(LogStreaming, VeryVerbose, "Constructed object '%ls' during loading will not be post-loaded due to its package '%ls' (null and transient package sub-objects are ignored).", *Object->GetFullName(), (ObjectPackage ? *ObjectPackage->GetFullName() : TEXT("null")));
 		return;
 	}
+
+	auto IsTargetPackageSafeForAdd =
+		[this](FAsyncPackage2* TargetPackage)
+		{
+			// if the loader isn't multithreaded, it's fine to add constructed packages as long as the package
+			// is not done with its deferred postload phase.
+			if (!IsMultithreaded())
+			{
+				return TargetPackage->AsyncPackageLoadingState <= EAsyncPackageLoadingState2::DeferredPostLoad;
+			}
+
+			// To avoid race conditions, ALT packages should only be added to by ALT threads. 
+			if (TargetPackage->AsyncPackageLoadingState < EAsyncPackageLoadingState2::DeferredPostLoad)
+			{
+				return !IsInGameThread();
+			}
+
+			// To avoid race conditions, GT packages should only be added to by GT threads.
+			if (TargetPackage->AsyncPackageLoadingState == EAsyncPackageLoadingState2::DeferredPostLoad)
+			{
+				return IsInGameThread();
+			}
+
+			return false;
+		};
 
 #if WITH_EDITOR
 	// In editor, objects from other packages might be constructed with the wrong package currently on stack (i.e. reinstantiation).
@@ -10893,7 +11927,7 @@ void FAsyncLoadingThread2::NotifyConstructedDuringAsyncLoading(UObject* Object, 
 	{
 		if (FAsyncPackage2* AsyncPackage = (FAsyncPackage2*)LinkerLoad->AsyncRoot)
 		{
-			if (AsyncPackage->AsyncPackageLoadingState <= EAsyncPackageLoadingState2::DeferredPostLoad)
+			if (IsTargetPackageSafeForAdd(AsyncPackage))
 			{
 				check(AsyncPackage->Desc.UPackageId == ObjectPackage->GetPackageId());
 				AsyncPackage->AddConstructedObject(Object, bSubObjectThatAlreadyExists);
@@ -10909,7 +11943,7 @@ void FAsyncLoadingThread2::NotifyConstructedDuringAsyncLoading(UObject* Object, 
 		AsyncPackageLookup.FindAndApply(ObjectPackageId,
 			[&](FAsyncPackage2* AsyncPackage)
 			{
-				if (AsyncPackage->AsyncPackageLoadingState < EAsyncPackageLoadingState2::DeferredPostLoad)
+				if (IsTargetPackageSafeForAdd(AsyncPackage))
 				{
 					AsyncPackage->AddConstructedObject(Object, bSubObjectThatAlreadyExists);
 					bReturn = true;
@@ -10924,22 +11958,22 @@ void FAsyncLoadingThread2::NotifyConstructedDuringAsyncLoading(UObject* Object, 
 	}
 #endif
 
-	if (ContextAsyncPackage->AsyncPackageLoadingState <= EAsyncPackageLoadingState2::DeferredPostLoad)
+	if (IsTargetPackageSafeForAdd(ContextAsyncPackage))
 	{
-		UE_CLOG(ObjectPackage->GetPackageId().IsValid() && ContextAsyncPackage->Desc.UPackageId != ObjectPackage->GetPackageId(), LogStreaming, VeryVerbose,
-			TEXT("Constructed object '%s' is part of package '%s' which is no longer postloading objects. This object will be postloaded with the FUObjectThreadContext AsyncPackage '%s'(%s) instead."),
+		UE_CLOGF(ObjectPackage->GetPackageId().IsValid() && ContextAsyncPackage->Desc.UPackageId != ObjectPackage->GetPackageId(), LogStreaming, VeryVerbose,
+			"Constructed object '%ls' is part of package '%ls' which is no longer postloading objects. This object will be postloaded with the FUObjectThreadContext AsyncPackage '%ls'(%ls) instead.",
 			*Object->GetFullName(),
 			*ObjectPackage->GetFullName(),
 			*ContextAsyncPackage->Desc.UPackageName.ToString(),
 			LexToString(ContextAsyncPackage->AsyncPackageLoadingState));
 
 		ContextAsyncPackage->AddConstructedObject(Object, bSubObjectThatAlreadyExists);
+		return;
 	}
-	else
-	{
-		UE_LOG(LogStreaming, Error, TEXT("Object '%s' was created while the FUObjectThreadContext's async package '%s(0x%s)' is done post-loading objects. This should not happening (perhaps a FAsyncPackageScope2 is missing?) This object may be left in a partially loaded state and may leak."),
-			*Object->GetFullName(), *ContextAsyncPackage->Desc.UPackageName.ToString(), *LexToString(ContextAsyncPackage->Desc.UPackageId));
-	}
+
+	Object->AtomicallyClearInternalFlags(EInternalObjectFlags_AsyncLoading);
+	UE_LOGF(LogStreaming, Error, "Object '%ls' was created while the FUObjectThreadContext's async package '%ls(0x%ls)' is done post-loading objects. This should not happening (perhaps a FAsyncPackageScope2 is missing?) This object may be left in a partially loaded state and may leak.",
+		*Object->GetFullName(), *ContextAsyncPackage->Desc.UPackageName.ToString(), *LexToString(ContextAsyncPackage->Desc.UPackageId));
 }
 
 void FAsyncLoadingThread2::NotifyRegistrationEvent(
@@ -10947,7 +11981,7 @@ void FAsyncLoadingThread2::NotifyRegistrationEvent(
 	FName Name,
 	ENotifyRegistrationType NotifyRegistrationType,
 	ENotifyRegistrationPhase NotifyRegistrationPhase,
-	UObject* (*InRegister)(),
+	FTypeConstructFunc* InRegister,
 	bool InbDynamic,
 	UObject* FinishedObject)
 {
@@ -10967,57 +12001,64 @@ void FAsyncLoadingThread2::NotifyScriptVersePackage(Verse::VPackage* Package)
 #endif
 }
 
-void FAsyncLoadingThread2::NotifyCompiledVersePackage(Verse::VPackage* VersePackage)
+void FAsyncLoadingThread2::NotifyCompiledVersePackage(Verse::VPackage* VersePackage, UPackage* Package, TArrayView<UObject*> Exports)
 {
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	check(IsInGameThread() && !IsMultithreaded());
-
-	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
-	UPackage* Package = VersePackage->GetOrCreateUPackage(Context);
 	FName PackageName = Package->GetFName();
 	FPackageId PackageId = FPackageId::FromName(PackageName);
-	FLoadedPackageRef& PackageRef = GlobalImportStore.AddPackageRef(PackageId, PackageName, EPackageLoader::Unknown, EPackageExtension::Unspecified);
+
+	// Construct an export map to reserve space in the package, rather than inserting objects directly.
+	// StoreGlobalObject does not amortize export map reallocations, so this avoids a quadratic slowdown.
+	TArray<FExportMapEntry> ExportMap;
+	ExportMap.Reserve(Exports.Num());
+	for (UObject* Object : Exports)
+	{
+		ensure(Object->HasAllFlags(RF_Public));
+		Object->SetInternalFlags(EInternalObjectFlags::LoaderImport);
+		Object->SetFlags(RF_WasLoaded | RF_LoadCompleted);
+
+		TArray<FName, TInlineAllocator<64>> FullPath;
+		FullPath.Add(Object->GetFName());
+		UObject* Outer = Object->GetOuter();
+		while (Outer)
+		{
+			FullPath.Add(Outer->GetFName());
+			Outer = Outer->GetOuter();
+		}
+		TStringBuilder<256> PackageRelativeExportPath;
+		for (int32 PathIndex = FullPath.Num() - 2; PathIndex >= 0; --PathIndex)
+		{
+			TCHAR NameStr[FName::StringBufferSize];
+			uint32 NameLen = FullPath[PathIndex].ToString(NameStr);
+			for (uint32 I = 0; I < NameLen; ++I)
+			{
+				NameStr[I] = TChar<TCHAR>::ToLower(NameStr[I]);
+			}
+			PackageRelativeExportPath.AppendChar('/');
+			PackageRelativeExportPath.Append(FStringView(NameStr, NameLen));
+		}
+		uint64 ExportHash = CityHash64(reinterpret_cast<const char*>(PackageRelativeExportPath.GetData() + 1), (PackageRelativeExportPath.Len() - 1) * sizeof(TCHAR));
+
+		ExportMap.Add({ .PublicExportHash = ExportHash });
+	}
+
+	{
+		FWriteLockedPackageRef PackageRef = GlobalImportStore.AddPackageRef(PackageId, PackageName, EPackageLoader::Unknown, EPackageExtension::Unspecified);
+		PackageRef->PreInsertPublicExports({ ExportMap });
 
 #if !WITH_EDITOR
-	ensureMsgf(!PackageRef.HasPackage(), TEXT("Compiled Verse package %s has already been added to the loader."), *PackageName.ToString());
-	PackageRef.SetPackage(Package);
-	Package->SetCanBeImportedFlag(true);
-	Package->SetPackageId(PackageId);
+		ensureMsgf(!PackageRef->HasPackage(), TEXT("Compiled Verse package %s has already been added to the loader."), *PackageName.ToString());
+		PackageRef->SetPackage(Package);
+		Package->SetCanBeImportedFlag(true);
+		Package->SetPackageId(PackageId);
 #endif
-	PackageRef.SetAllPublicExportsLoaded(true);
-	Package->SetInternalFlags(EInternalObjectFlags::LoaderImport);
-
-	ForEachObjectWithOuter(Package, [this, PackageId](UObject* Object)
+		PackageRef->SetAllPublicExportsLoaded(true);
+		Package->SetInternalFlags(EInternalObjectFlags::LoaderImport);
+	}
+	for (int32 Index = 0; Index < Exports.Num(); ++Index)
 	{
-		if (Object->HasAllFlags(RF_Public))
-		{
-			Object->SetInternalFlags(EInternalObjectFlags::LoaderImport);
-			Object->SetFlags(RF_WasLoaded | RF_LoadCompleted);
-
-			TArray<FName, TInlineAllocator<64>> FullPath;
-			FullPath.Add(Object->GetFName());
-			UObject* Outer = Object->GetOuter();
-			while (Outer)
-			{
-				FullPath.Add(Outer->GetFName());
-				Outer = Outer->GetOuter();
-			}
-			TStringBuilder<256> PackageRelativeExportPath;
-			for (int32 PathIndex = FullPath.Num() - 2; PathIndex >= 0; --PathIndex)
-			{
-				TCHAR NameStr[FName::StringBufferSize];
-				uint32 NameLen = FullPath[PathIndex].ToString(NameStr);
-				for (uint32 I = 0; I < NameLen; ++I)
-				{
-					NameStr[I] = TChar<TCHAR>::ToLower(NameStr[I]);
-				}
-				PackageRelativeExportPath.AppendChar('/');
-				PackageRelativeExportPath.Append(FStringView(NameStr, NameLen));
-			}
-			uint64 ExportHash = CityHash64(reinterpret_cast<const char*>(PackageRelativeExportPath.GetData() + 1), (PackageRelativeExportPath.Len() - 1) * sizeof(TCHAR));
-			GlobalImportStore.StoreGlobalObject(PackageId, ExportHash, Object);
-		}
-	}, /* bIncludeNestedObjects*/ true);
+		GlobalImportStore.StoreGlobalObject(PackageId, ExportMap[Index].PublicExportHash, Exports[Index]);
+	}
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	for (int32 Index = 0; Index < VersePackage->NumDefinitions(); Index++)
 	{
 		if (Verse::VCell* Cell = VersePackage->GetDefinition(Index).DynamicCast<Verse::VCell>())
@@ -11027,9 +12068,8 @@ void FAsyncLoadingThread2::NotifyCompiledVersePackage(Verse::VPackage* VersePack
 			GlobalImportStore.StoreGlobalCell(PackageId, ExportHash, Cell);
 		}
 	}
-
-	GlobalImportStore.ReleasePackageRef(PackageId);
 #endif
+	GlobalImportStore.ReleasePackageRef(PackageId);
 }
 
 void FAsyncLoadingThread2::NotifyRegistrationComplete()
@@ -11037,9 +12077,38 @@ void FAsyncLoadingThread2::NotifyRegistrationComplete()
 	GlobalImportStore.RegistrationComplete();
 	bHasRegisteredAllScriptObjects = true;
 
-	UE_LOG(LogStreaming, Log,
-		TEXT("AsyncLoading2 - NotifyRegistrationComplete: Registered %d public script object entries (%.2f KB)"),
+	UE_LOGF(LogStreaming, Log,
+		"AsyncLoading2 - NotifyRegistrationComplete: Registered %d public script object entries (%.2f KB)",
 		GlobalImportStore.GetStoredScriptObjectsCount(), (float)GlobalImportStore.GetStoredScriptObjectsAllocatedSize() / 1024.f);
+}
+
+#if WITH_EDITOR
+void FAsyncLoadingThread2::OnLoadedObjectRenamed(UObject* Obj, UObject* OldOuter, FName OldName)
+{
+	const int32 Index = GUObjectArray.ObjectToIndex(Obj);
+	DeferredLoadedObjectRenameQueue.Enqueue(Index, Obj);
+}
+#endif
+
+void FAsyncLoadingThread2::FlushDeferredLoadedObjectRenameQueue()
+{
+#if WITH_EDITOR
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncLoadingThread2::FlushDeferredLoadedObjectRenameQueue);
+	FLoadedObjectRenamed RenamedObject;
+	while (DeferredLoadedObjectRenameQueue.Dequeue(RenamedObject))
+	{
+		// Attempt to remove this object as a public export (it might not be). 
+		// 
+		// If we just renamed a loaded object to no longer match the public export, we want the export removed.
+		// 
+		// If we just renamed a new object to have the same name as a previously removed public export, do nothing. Why?
+		// We can't rename new object instances on top of public export names without having first renamed/removed them. So if we 
+		// are in this call with an object that was renamed to be "back" in the export table we must have already marked the package 
+		// as not fully loaded. Thus, any load of the package will now either reload the removed export from disk or find the newly renamed 
+		// object instance in memory (if it is indeed an object being renamed back into the export table) and use that.
+		GlobalImportStore.RemoveDeferredPublicExport(RenamedObject.ObjectIndex, RenamedObject.Object);
+	}
+#endif
 }
 
 /*-----------------------------------------------------------------------------
@@ -11055,10 +12124,10 @@ FAsyncPackage2::FAsyncPackage2(
 	FAsyncLoadingThread2& InAsyncLoadingThread,
 	FAsyncLoadEventGraphAllocator& InGraphAllocator,
 	const FAsyncLoadEventSpec* EventSpecs)
-: Desc(InDesc)
-, AsyncLoadingThread(InAsyncLoadingThread)
-, GraphAllocator(InGraphAllocator)
-, ImportStore(AsyncLoadingThread.GlobalImportStore)
+	: Desc(InDesc)
+	, AsyncLoadingThread(InAsyncLoadingThread)
+	, GraphAllocator(InGraphAllocator)
+	, ImportStore(AsyncLoadingThread.GlobalImportStore)
 {
 	TRACE_LOADTIME_NEW_ASYNC_PACKAGE(this);
 	AddRequestID(ThreadState, Desc.RequestID);
@@ -11075,28 +12144,23 @@ void FAsyncPackage2::CreatePackageNodes(const FAsyncLoadEventSpec* EventSpecs)
 	FEventLoadNode2* Node = reinterpret_cast<FEventLoadNode2*>(PackageNodesMemory);
 	for (int32 Phase = 0; Phase < EEventLoadNode2::Package_NumPhases; ++Phase)
 	{
-		new (Node + Phase) FEventLoadNode2(EventSpecs + Phase, this, -1, BarrierCount);
+		new (Node + Phase) FEventLoadNode2(EventSpecs + Phase, this, BarrierCount);
 	}
 	PackageNodes = MakeArrayView(Node, EEventLoadNode2::Package_NumPhases);
-}
-
-void FAsyncPackage2::CreateExportBundleNodes(const FAsyncLoadEventSpec* EventSpecs)
-{
-	const int32 BarrierCount = 1;
-	for (int32 ExportBundleIndex = 0; ExportBundleIndex < Data.TotalExportBundleCount; ++ExportBundleIndex)
-	{
-		uint32 NodeIndex = EEventLoadNode2::ExportBundle_NumPhases * ExportBundleIndex;
-		for (int32 Phase = 0; Phase < EEventLoadNode2::ExportBundle_NumPhases; ++Phase)
-		{
-			new (&Data.ExportBundleNodes[NodeIndex + Phase]) FEventLoadNode2(EventSpecs + EEventLoadNode2::Package_NumPhases + Phase, this, ExportBundleIndex, BarrierCount);
-		}
-	}
 }
 
 FAsyncPackage2::~FAsyncPackage2()
 {
 	TRACE_LOADTIME_DESTROY_ASYNC_PACKAGE(this);
 	UE_ASYNC_PACKAGE_LOG(Verbose, Desc, TEXT("AsyncThread: Deleted"), TEXT("Package deleted."));
+
+	FProgressCallbackEntry* Head = ProgressCallbacksHead.exchange(nullptr, std::memory_order_relaxed);
+	while (Head)
+	{
+		FProgressCallbackEntry* Next = Head->Next.load(std::memory_order_relaxed);
+		delete Head;
+		Head = Next;
+	}
 
 	ImportStore.ReleaseImportedPackageReferences(Desc, HeaderData.ImportedPackageIds);
 #if WITH_EDITOR
@@ -11115,9 +12179,6 @@ FAsyncPackage2::~FAsyncPackage2()
 
 	FMemory::Free(Data.MemoryBuffer0);
 	FMemory::Free(Data.MemoryBuffer1);
-
-	check(PostLoadGroup == nullptr);
-	check(DeferredPostLoadGroup == nullptr);
 }
 
 void FAsyncPackage2::Release()
@@ -11127,7 +12188,7 @@ void FAsyncPackage2::Release()
 	if (OldRefCount == 1)
 	{
 		FAsyncLoadingThread2& AsyncLoadingThreadLocal = AsyncLoadingThread;
-		AsyncLoadingThreadLocal.DeferredDeletePackages.Enqueue(this);
+		AsyncLoadingThreadLocal.DeferredCleanupPackages.Enqueue(this);
 		AsyncLoadingThreadLocal.AltZenaphore.NotifyOne();
 	}
 }
@@ -11148,13 +12209,11 @@ void FAsyncPackage2::ClearImportedPackages()
 		}
 	}
 
-#if WITH_PARTIAL_REQUEST_DURING_RECURSION
 	TSet<FAsyncPackage2*> LocalAdditionalImportedAsyncPackages = MoveTemp(AdditionalImportedAsyncPackages);
 	for (FAsyncPackage2* ImportedAsyncPackage : LocalAdditionalImportedAsyncPackages)
 	{
 		ImportedAsyncPackage->Release();
 	}
-#endif
 }
 
 void FAsyncPackage2::MoveConstructedObjectsToPhase2()
@@ -11231,8 +12290,8 @@ void FAsyncPackage2::ClearConstructedObjects()
 		FExportObject& Export = Data.Exports[ExportIndex];
 		if (Export.bWasFoundInMemory)
 		{
-			checkf(Export.Object, TEXT("Export '%s' in package '%s' found in memory is missing:\n\t\tSuper: '%s', Template: '%s', LoadFailed: %s, Filtered: %s (%s), FoundInMemory: %s"),
-				*GetNameFromPackageObjectIndex(FPackageObjectIndex::FromExportIndex(ExportIndex)),
+			checkf(Export.Object, TEXT("Export %d in package '%s' found in memory is missing:\n\t\tSuper: '%s', Template: '%s', LoadFailed: %s, Filtered: %s (%s), FoundInMemory: %s"),
+				ExportIndex, // The header is cleared by this point so we only have the export index we can provide for backtracking purposes
 				*Desc.PackagePathToLoad.GetPackageFName().ToString(),
 				(Export.SuperObject ? *Export.SuperObject->GetPathName() : TEXT("null")),
 				(Export.TemplateObject ? *Export.TemplateObject->GetPathName() : TEXT("null")),
@@ -11265,7 +12324,8 @@ void FAsyncPackage2::AddRequestID(FAsyncLoadingThreadState2& ThreadState, int32 
 			Desc.RequestID = Id;
 		}
 
-		RequestIDs.Add(Id);
+		// We expect the amount of aliasing to be very low so add unique to reduce memory
+		RequestIDs.AddUnique(Id);
 
 		// The Id is most likely already present because it's added as soon as the request is created.
 		AsyncLoadingThread.AddPendingRequest(Id);
@@ -11364,20 +12424,20 @@ void FAsyncPackage2::CreateUPackage()
 	// temp packages can't be imported and are never stored or found in global import store
 	if (Desc.bCanBeImported)
 	{
-		FLoadedPackageRef& PackageRef = AsyncLoadingThread.GlobalImportStore.FindPackageRefChecked(Desc.UPackageId, Desc.UPackageName);
-		UPackage* ExistingPackage = PackageRef.GetPackage();
+		FWriteLockedPackageRef PackageRef = AsyncLoadingThread.GlobalImportStore.FindPackageRefCheckedForWrite(Desc.UPackageId, Desc.UPackageName);
+		UPackage* ExistingPackage = PackageRef->GetPackage();
 		if (!ExistingPackage)
 		{
-			PackageRef.SetPackage(LinkerRoot);
+			PackageRef->SetPackage(LinkerRoot);
 		}
 		else if (ExistingPackage != LinkerRoot)
 		{
 			UE_ASYNC_PACKAGE_LOG(Warning, Desc, TEXT("CreateUPackage: ReplacePackage"),
 				TEXT("Replacing renamed package %s (0x%s) while being referenced by the loader, RefCount=%d"),
 				*ExistingPackage->GetName(), *LexToString(ExistingPackage->GetPackageId()),
-				PackageRef.GetRefCount());
+				PackageRef->GetPackageRefCount());
 
-			AsyncLoadingThread.GlobalImportStore.ReplaceReferencedRenamedPackage(PackageRef, LinkerRoot);
+			AsyncLoadingThread.GlobalImportStore.ReplaceReferencedRenamedPackageNoLock(*PackageRef, LinkerRoot);
 		}
 	}
 
@@ -11475,8 +12535,7 @@ void FAsyncPackage2::FinishUPackage()
 	}
 }
 
-#if WITH_EDITOR
-void FAsyncLoadingThread2::ConditionalProcessEditorCallbacks()
+void FAsyncLoadingThread2::ConditionalProcessCallbacks()
 {
 	check(IsInGameThread());
 
@@ -11486,6 +12545,7 @@ void FAsyncLoadingThread2::ConditionalProcessEditorCallbacks()
 		return;
 	}
 
+#if WITH_EDITOR
 	// Prevent objects still being loaded from being accessible from the game thread.
 	TGuardValue GuardVisibilityFilter(ThreadContext.AsyncVisibilityFilter, EInternalObjectFlags::AsyncLoadingPhase1);
 
@@ -11519,8 +12579,41 @@ void FAsyncLoadingThread2::ConditionalProcessEditorCallbacks()
 			}
 		}
 	}
-}
 #endif
+
+	// Broadcast OnPackageLoadCompleted for all completed packages (available in all builds)
+	while (!CompletedUPackagesForBroadcast.IsEmpty() && FCoreUObjectDelegates::OnPackageLoadCompleted.IsBound())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncLoadingThread2::ConditionalProcessPackageLoadCompletedCallbacks);
+
+		TArray<UPackage*> LocalCompletedUPackages;
+		Swap(LocalCompletedUPackages, CompletedUPackagesForBroadcast);
+
+		for (UPackage* CompletedPackage : LocalCompletedUPackages)
+		{
+			if (CompletedPackage)
+			{
+				FCoreUObjectDelegates::OnPackageLoadCompleted.Broadcast(CompletedPackage);
+			}
+		}
+	}
+
+	while (!HotfixableLoadedAssets.IsEmpty())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncLoadingThread2::ConditionalProcessHotfixCallbacks);
+
+		TArray<UObject*> LocalHotfixableLoadedAssets;
+		Swap(LocalHotfixableLoadedAssets, HotfixableLoadedAssets);
+
+		for (UObject* LoadedObject : LocalHotfixableLoadedAssets)
+		{
+			if (LoadedObject)
+			{
+				FCoreUObjectDelegates::OnHotfixableAssetLoaded.Broadcast(LoadedObject);
+			}
+		}
+	}
+}
 
 void FAsyncPackage2::AddCompletionCallback(TUniquePtr<FLoadPackageAsyncDelegate>&& Callback)
 {
@@ -11531,11 +12624,29 @@ void FAsyncPackage2::AddCompletionCallback(TUniquePtr<FLoadPackageAsyncDelegate>
 
 void FAsyncPackage2::AddProgressCallback(TSharedPtr<FLoadPackageAsyncProgressDelegate> Callback)
 {
-	ProgressCallbacks.Emplace(MoveTemp(Callback));
+	FProgressCallbackEntry* Entry = new FProgressCallbackEntry();
+	Entry->Delegate = MoveTemp(Callback);
+
+	// Lock-free push onto intrusive linked list
+	FProgressCallbackEntry* OldHead = ProgressCallbacksHead.load(std::memory_order_relaxed);
+	while (true)
+	{
+		Entry->Next.store(OldHead, std::memory_order_relaxed);
+		if (ProgressCallbacksHead.compare_exchange_weak(OldHead, Entry, std::memory_order_release, std::memory_order_relaxed))
+		{
+			break;
+		}
+	}
+
+	EAsyncLoadingProgress CurrentProgress = GetLoadingProgressFromState(AsyncPackageLoadingState);
+	if (CurrentProgress > EAsyncLoadingProgress::Failed)
+	{
+		CallProgressCallback(*Entry, Desc.UPackageName, GetLinkerRoot(), CurrentProgress);
+	}
 }
 
 UE_TRACE_EVENT_BEGIN(CUSTOM_LOADTIMER_LOG, LoadAsyncPackageInternal, NoSync)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, PackageName)
+UE_TRACE_EVENT_FIELD(UE::Trace::WideString, PackageName)
 UE_TRACE_EVENT_END()
 
 int32 FAsyncLoadingThread2::LoadPackageInternal(const FPackagePath& InPackagePath, FName InCustomName, TUniquePtr<FLoadPackageAsyncDelegate>&& InCompletionDelegate, TSharedPtr<FLoadPackageAsyncProgressDelegate> InProgressDelegate, EPackageFlags InPackageFlags, int32 InPIEInstanceID, int32 InPackagePriority, const FLinkerInstancingContext* InInstancingContext, uint32 InLoadFlags)
@@ -11622,14 +12733,14 @@ void FAsyncLoadingThread2::QueueUnresolvedPackage(FAsyncLoadingThreadState2& Thr
 
 	if (PackageStatus == EPackageStoreEntryStatus::NotInstalled)
 	{
-		UE_CLOG(bIssueWarning, LogStreaming, Warning,
-			TEXT("LoadPackage: SkipPackage: %s (0x%s) - The package to load does not exist on disk or in the loader but may be installed on demand"),
+		UE_CLOGF(bIssueWarning, LogStreaming, Warning,
+			"LoadPackage: SkipPackage: %ls (0x%ls) - The package to load, or one of its dependencies (see logs above), does not exist on disk or in the loader but may be installed on demand later.",
 			*FailedPackageName.ToString(), *LexToString(PackageDesc.PackageIdToLoad));
 	}
 	else
 	{
-		UE_CLOG(bIssueWarning, LogStreaming, Warning,
-			TEXT("LoadPackage: SkipPackage: %s (0x%s) - The package to load does not exist on disk or in the loader"),
+		UE_CLOGF(bIssueWarning, LogStreaming, Warning,
+			"LoadPackage: SkipPackage: %ls (0x%ls) - The package to load does not exist on disk or in the loader",
 			*FailedPackageName.ToString(), *LexToString(PackageDesc.PackageIdToLoad));
 	}
 
@@ -11661,7 +12772,7 @@ void FAsyncLoadingThread2::QueueUnresolvedPackage(FAsyncLoadingThreadState2& Thr
 	}
 	else
 	{
-		RemovePendingRequests(ThreadState, TArrayView<int32>(&PackageDesc.RequestID, 1));
+		RemovePendingRequests(ThreadState, { PackageDesc.RequestID });
 		--PackagesWithRemainingWorkCounter;
 		TRACE_COUNTER_SET(AsyncLoadingPackagesWithRemainingWork, PackagesWithRemainingWorkCounter);
 	}
@@ -11689,7 +12800,7 @@ void FAsyncLoadingThread2::WarnAboutPotentialSyncLoadStall(FAsyncLoadingSyncLoad
 		if (ContainsRequestID(RequestId))
 		{
 			FAsyncPackage2* Package = SyncLoadContext->GetRequestedPackage(Index);
-			UE_LOG(LogStreaming, Warning, TEXT("A flush request appear to be stuck waiting on package %s at state %s to reach state > %s"),
+			UE_LOGF(LogStreaming, Warning, "A flush request appear to be stuck waiting on package %ls at state %ls to reach state > %ls",
 				*Package->Desc.UPackageName.ToString(),
 				LexToString(Package->AsyncPackageLoadingState),
 				LexToString(SyncLoadContext->GetRequestingPackage()->AsyncPackageLoadingState)
@@ -11770,20 +12881,14 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 	if (IsAsyncLoadingPackages())
 	{
 		LLM_SCOPE(ELLMTag::AsyncLoading);
-#if LLM_ALLOW_ASSETS_TAGS
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
-#endif // LLM_ALLOW_ASSETS_TAGS
 		UE_TRACE_METADATA_CLEAR_SCOPE();
 		// Prevent objects still being loaded from being accessible from the game thread.
 		TGuardValue GuardVisibilityFilter(FUObjectThreadContext::Get().AsyncVisibilityFilter, EInternalObjectFlags::AsyncLoadingPhase1);
 
-		// We can't possibly support flushing from async loading thread unless we have the partial request support active.
-#if WITH_PARTIAL_REQUEST_DURING_RECURSION
 		const bool bIsFlushSupportedOnCurrentThread = IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread();
-#else
-		const bool bIsFlushSupportedOnCurrentThread = IsInGameThread();
-#endif
+
 		ELoaderType LoaderType = GetLoaderType();
 
 		if (!bIsFlushSupportedOnCurrentThread)
@@ -11798,14 +12903,14 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 					TEXT("The current loader '%s' is unable to FlushAsyncLoading from the current thread '%s'. Flush will be ignored."),
 					LexToString(LoaderType),
 					*ThreadName
-			);
+				);
 			FDebug::DumpStackTraceToLog(*Heading, ELogVerbosity::Error);
 #endif
 			return;
 		}
 
 		// Flushing async loading while loading is suspend will result in infinite stall
-		UE_CLOG(SuspendRequestedCount.load(std::memory_order_relaxed) > 0, LogStreaming, Fatal, TEXT("Cannot Flush Async Loading while async loading is suspended"));
+		UE_CLOGF(SuspendRequestedCount.load(std::memory_order_relaxed) > 0, LogStreaming, Fatal, "Cannot Flush Async Loading while async loading is suspended");
 
 		if (RequestIDs.Num() != 0 && !ContainsAnyRequestID(RequestIDs))
 		{
@@ -11832,6 +12937,19 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 #endif
 
 		const bool bIsFullFlush = RequestIDs.IsEmpty();
+		if (bIsFullFlush)
+		{
+			FullFlushCount.fetch_add(1, std::memory_order_relaxed);
+		}
+
+		ON_SCOPE_EXIT
+		{
+			if (bIsFullFlush)
+			{
+				FullFlushCount.fetch_sub(1, std::memory_order_relaxed);
+			}
+		};
+
 		CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_FAsyncPackage_FlushAsyncLoadingGameThread, !bIsFullFlush);
 		CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_FAsyncPackage_FlushAllAsyncLoadingGameThread, bIsFullFlush);
 
@@ -11851,7 +12969,7 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(HandleCurrentlyExecutingEventNode);
 
-			UE_CLOG(RequestIDs.Num() == 0, LogStreaming, Fatal, TEXT("Flushing async loading while creating, serializing or postloading an object is not permitted"));
+			UE_CLOGF(RequestIDs.Num() == 0, LogStreaming, Fatal, "Flushing async loading while creating, serializing or postloading an object is not permitted");
 			CurrentlyExecutingPackage = GameThreadState->CurrentlyExecutingEventNodeStack.Top()->GetPackage();
 			GameThreadState->PackagesOnStack.Push(CurrentlyExecutingPackage);
 			// Update the state of any package that is waiting for the currently executing one
@@ -11860,26 +12978,6 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 				FAsyncPackage2::FAllDependenciesState::RemoveFromWaitList(&FAsyncPackage2::AllDependenciesFullyLoadedState, CurrentlyExecutingPackage, WaitingPackage);
 				WaitingPackage->ConditionalFinishLoading(*GameThreadState);
 			}
-#if !WITH_PARTIAL_REQUEST_DURING_RECURSION
-			if (GameThreadState->bCanAccessAsyncLoadingThreadData)
-			{
-				if (FAsyncLoadingPostLoadGroup* PostLoadGroup = CurrentlyExecutingPackage->PostLoadGroup)
-				{
-					check(PostLoadGroup->Packages.Contains(CurrentlyExecutingPackage));
-					check(PostLoadGroup->PackagesWithExportsToSerializeCount > 0);
-					if (PostLoadGroup->Packages.Num() > 1)
-					{
-						PostLoadGroup->Packages.Remove(CurrentlyExecutingPackage);
-						--PostLoadGroup->PackagesWithExportsToSerializeCount;
-						ConditionalBeginPostLoad(*GameThreadState, PostLoadGroup);
-						CurrentlyExecutingPackage->PostLoadGroup = new FAsyncLoadingPostLoadGroup();
-						CurrentlyExecutingPackage->PostLoadGroup->SyncLoadContextId = CurrentlyExecutingPackage->SyncLoadContextId;
-						CurrentlyExecutingPackage->PostLoadGroup->Packages.Add(CurrentlyExecutingPackage);
-						CurrentlyExecutingPackage->PostLoadGroup->PackagesWithExportsToSerializeCount = 1;
-					}
-				}
-			}
-#endif
 		}
 
 		FAsyncLoadingSyncLoadContext* SyncLoadContext = nullptr;
@@ -11939,15 +13037,15 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 						{
 							if (GameThreadState->CurrentlyExecutingEventNodeStack.Num() > 0)
 							{
-								UE_LOG(LogStreaming, Warning, TEXT("============ Currently executing nodes on stack ============="));
+								UE_LOGF(LogStreaming, Warning, "============ Currently executing nodes on stack =============");
 
 								int32 Index = 0;
 								for (FEventLoadNode2* Node : GameThreadState->CurrentlyExecutingEventNodeStack)
 								{
-									UE_LOG(LogStreaming, Warning, TEXT("#%d: Package %s executing node %s"), Index++, *Node->GetPackage()->Desc.UPackageName.ToString(), Node->GetSpec()->Name);
+									UE_LOGF(LogStreaming, Warning, "#%d: Package %ls executing node %ls", Index++, *Node->GetPackage()->Desc.UPackageName.ToString(), Node->GetSpec()->Name);
 								}
 
-								UE_LOG(LogStreaming, Warning, TEXT("============"));
+								UE_LOGF(LogStreaming, Warning, "============");
 							}
 
 							if (SyncLoadContext)
@@ -11962,7 +13060,8 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 							}
 							else
 							{
-								AsyncPackageLookup.ForEach(
+								// as_const to allow us to take the a shared lock when calling ForEach as DumpState will also take a shared lock
+								std::as_const(AsyncPackageLookup).ForEach(
 									[](auto& Pair)
 									{
 										if (FAsyncPackage2* Package = Pair.Value)
@@ -11974,7 +13073,7 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 							}
 						}
 #endif // ALT2_DUMP_STATE_ON_HANG
-						UE_LOG(LogStreaming, Fatal, TEXT("Loading is stuck, flush will never finish"));
+						UE_LOGF(LogStreaming, Fatal, "Loading is stuck, flush will never finish");
 					}
 				}
 				else
@@ -12012,6 +13111,12 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 						LogFlushTime = FPlatformTime::Seconds();
 					}
 				}
+				else if (!bDidSomething)
+				{
+					// When running on a single core (e.g., dedicated server), yield to give other
+					// threads a chance to make progress on IO and serialization work.
+					FPlatformProcess::YieldThread();
+				}
 
 				// push stats so that we don't overflow number of tags per thread during blocking loading
 				LLM_PUSH_STATS_FOR_ASSET_TAGS();
@@ -12035,9 +13140,7 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 			GameThreadState->PackagesOnStack.Pop();
 		}
 
-#if WITH_EDITOR
-		ConditionalProcessEditorCallbacks();
-#endif
+		ConditionalProcessCallbacks();
 
 		// If we asked to flush everything, we should no longer have anything in the pipeline
 		check(RequestIDs.Num() != 0 || !IsAsyncLoadingPackages() || !ContainsAnyPendingRequests());
@@ -12055,7 +13158,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadingUntilCompleteFromGa
 	SCOPE_CYCLE_COUNTER(STAT_FAsyncPackage_FlushAsyncLoadingGameThread);
 
 	// Flushing async loading while loading is suspend will result in infinite stall
-	UE_CLOG(SuspendRequestedCount.load(std::memory_order_relaxed) > 0, LogStreaming, Fatal, TEXT("Cannot Flush Async Loading while async loading is suspended"));
+	UE_CLOGF(SuspendRequestedCount.load(std::memory_order_relaxed) > 0, LogStreaming, Fatal, "Cannot Flush Async Loading while async loading is suspended");
 
 	bool bUseTimeLimit = TimeLimit > 0.0f;
 	double TimeLoadingPackage = 0.0f;
@@ -12095,21 +13198,137 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadingUntilCompleteFromGa
 	return bLoadingComplete ? EAsyncPackageState::Complete : EAsyncPackageState::TimeOut;
 }
 
-void FGlobalImportStore::FlushDeferredDeletePackagesQueue()
+void FGlobalImportStore::FlushDeferredCleanupPackagesQueue()
 {
-	AsyncLoadingThread.ProcessDeferredDeletePackagesQueue();
+	AsyncLoadingThread.ProcessDeferredCleanupPackagesQueue();
+}
+
+void FAsyncLoadingThread2::FLoaderStats::Clear()
+{
+#if !UE_BUILD_SHIPPING
+	PartialFlushes.Empty();
+#endif
+}
+
+void FAsyncLoadingThread2::FLoaderStats::DumpToLog()
+{
+
+#if !UE_BUILD_SHIPPING
+	if ((LogMode != ELogMode::Dump) && (LogMode != ELogMode::DumpWithCallstack))
+	{
+		return;
+	}
+
+	UE_LOGF(LogStreaming, Display, "============ Loader Stats ============");
+
+	UE_LOGF(LogStreaming, Display, "Unique Partial Flushes: %d", PartialFlushes.Num());
+	TStringBuilder<1024> Builder;
+	for (const FPartialFlushInfo& PartialFlush : PartialFlushes)
+	{
+		Log(Builder, PartialFlush);
+	}
+
+	UE_LOGF(LogStreaming, Display, "============ Loader Stats End ============");
+#endif
+
+}
+
+void FAsyncLoadingThread2::FLoaderStats::RecordPartialFlush(const FAsyncPackage2* RequestedPackage, const FAsyncPackage2* RequestingPackage)
+{
+#if !UE_BUILD_SHIPPING
+	FPartialFlushInfo PartialFlush
+	{
+		.RequestedPackage = RequestedPackage->Desc.UPackageName,
+		.RequestingPackage = RequestingPackage->Desc.UPackageName,
+		.RequestedPackageState = RequestedPackage->AsyncPackageLoadingState,
+		.RequestingPackageState = RequestingPackage->AsyncPackageLoadingState,
+	};
+
+	if (LogMode == ELogMode::DumpWithCallstack)
+	{
+		TArray<uint64> Callstack;
+		Callstack.SetNumUninitialized(FPartialFlushInfo::MaxCallstackDepth);
+
+		const int32 NumStackFramesToIgnore = 3; // Ignore this callstack and 2 frames from CaptureStackBackTrace
+		uint32 NumFrames = FPlatformStackWalk::CaptureStackBackTrace(Callstack.GetData(), Callstack.Num());
+		Callstack.SetNum(NumFrames);
+
+		int32& ExistingIndex = UniqueCallstackMap.FindOrAdd(Callstack, -1);
+		if (ExistingIndex == -1)
+		{
+			ExistingIndex = UniqueCallstacks.Num();
+			FUniqueCallstack& UniqueCallstack = UniqueCallstacks.Emplace_GetRef();
+			UniqueCallstack.Callstack = MoveTemp(Callstack);
+		}
+		PartialFlush.UniqueCallstackIndex = ExistingIndex;
+	}
+
+	if (LogMode == ELogMode::Inline)
+	{
+		TStringBuilder<1024> Builder;
+		Log(Builder, PartialFlush);
+	}
+	else
+	{
+		PartialFlushes.Add(MoveTemp(PartialFlush));
+	}
+#endif
+}
+
+void FAsyncLoadingThread2::FLoaderStats::Log(FStringBuilderBase& Builder, const FPartialFlushInfo& PartialFlush)
+{
+#if !UE_BUILD_SHIPPING
+	FUniqueCallstack* Callstack = PartialFlush.UniqueCallstackIndex < 0
+		? nullptr : &UniqueCallstacks[PartialFlush.UniqueCallstackIndex];
+
+	//
+	// Note: Update the FLoadingTests_RecursiveLoads_FullFlushFrom_Serialize test if you edit this error message
+	//
+	Builder.Reset();
+	Builder.Appendf(
+		TEXT("Partially loaded package %s (state: %s) to avoid deadlock when it was recursively flushed by package %s (state: %s). UniqueCallstack(%d)%s"),
+		*PartialFlush.RequestedPackage.ToString(),
+		LexToString(PartialFlush.RequestedPackageState),
+		*PartialFlush.RequestingPackage.ToString(),
+		LexToString(PartialFlush.RequestingPackageState),
+		PartialFlush.UniqueCallstackIndex,
+		(!Callstack || Callstack->bHasLogged) ? TEXT(".") : TEXT(" - first occurrence - Callstack:\n")
+	);
+
+	if (Callstack && !Callstack->bHasLogged)
+	{
+		Callstack->bHasLogged = true;
+		FString HumanReadableString;
+		for (const uint64 ProgramCounter : Callstack->Callstack)
+		{
+			FProgramCounterSymbolInfoEx SymbolInfo;
+			FPlatformStackWalk::ProgramCounterToSymbolInfoEx(ProgramCounter, SymbolInfo);
+			FPlatformStackWalk::SymbolInfoToHumanReadableStringEx(SymbolInfo, HumanReadableString);
+
+			Builder.Append(TEXT("\t"));
+			Builder.Append(HumanReadableString);
+			Builder.Append(TEXT("\n"));
+
+			HumanReadableString.Reset();
+		}
+	}
+
+	UE_LOGF(LogStreaming, Display, "%ls", Builder.ToString());
+#endif
 }
 
 #if ALT2_DUMP_STATE_ON_HANG
 
 void FAsyncPackage2::DumpState()
 {
-	UE_LOG(LogStreaming, Warning, TEXT("============ Dumping State of Package %s ============"), *Desc.UPackageName.ToString());
+	UE_LOGF(LogStreaming, Warning, "============ Dumping State of Package %ls ============", *Desc.UPackageName.ToString());
 
 	TSet<FAsyncPackage2*> Set;
 	DumpStateImpl(Set);
 
-	UE_LOG(LogStreaming, Warning, TEXT("============"));
+	UE_LOGF(LogStreaming, Warning, "============");
+
+	AsyncLoadingThread.LoaderStats.DumpToLog();
 }
 
 void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMultiMap<FEventLoadNode2*, FEventLoadNode2*>* MappedNodes)
@@ -12117,75 +13336,76 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 	Set.Add(this);
 
 	auto GetPackageType = [](FAsyncPackage2* Package)
-	{
-		return LexToString(Package->Desc.Loader);
-	};
+		{
+			return LexToString(Package->Desc.Loader);
+		};
 
 	auto FormatPackage = [&GetPackageType](FAsyncPackage2* Package)
-	{
-		return FString::Printf(TEXT("%s package %s state %s"), GetPackageType(Package), *Package->Desc.UPackageName.ToString(), LexToString(Package->AsyncPackageLoadingState));
-	};
+		{
+			return FString::Printf(TEXT("%s package %s state %s"), GetPackageType(Package), *Package->Desc.UPackageName.ToString(), LexToString(Package->AsyncPackageLoadingState));
+		};
 
-	UE_LOG(LogStreaming, Warning, TEXT("%s%s:"), FCString::Spc(Indent), *FormatPackage(this));
+	UE_LOGF(LogStreaming, Warning, "%ls%ls:", FCString::Spc(Indent), *FormatPackage(this));
 
 	auto VisitNodes = [](FEventLoadNode2& Node, TFunction<void(FEventLoadNode2*)> Visitor)
-	{
-		if (Node.DependenciesCount == 1)
 		{
-			Visitor(Node.SingleDependent);
-		}
-		else if (Node.DependenciesCount != 0)
-		{
-			FEventLoadNode2** Current = Node.MultipleDependents;
-			FEventLoadNode2** End = Node.MultipleDependents + Node.DependenciesCount;
-			for (; Current < End; ++Current)
+			if (Node.DependenciesCount == 1)
 			{
-				Visitor(*Current);
+				Visitor(Node.SingleDependent);
 			}
-		}
-	};
+			else if (Node.DependenciesCount != 0)
+			{
+				FEventLoadNode2** Current = Node.MultipleDependents;
+				FEventLoadNode2** End = Node.MultipleDependents + Node.DependenciesCount;
+				for (; Current < End; ++Current)
+				{
+					Visitor(*Current);
+				}
+			}
+		};
 
 	auto DumpNode = [&FormatPackage, &VisitNodes](TMultiMap<FEventLoadNode2*, FEventLoadNode2*>& MappedNodes, const TCHAR* Header, FEventLoadNode2& Node, int32 Indent)
-	{
-		bool bIsEmpty = Node.Spec->EventQueue->IsEmptyForDebug();
-
-		if (Node.DependenciesCount == 0 && Node.BarrierCount == 0 && bIsEmpty)
 		{
-			return false;
-		}
+			bool bIsEmpty = Node.Spec->EventQueue->IsEmptyForDebug();
 
-		if (Header)
-		{
-			UE_LOG(LogStreaming, Warning, TEXT("%s %s"), FCString::Spc(Indent), Header);
-		}
-		Indent++;
-
-		UE_LOG(LogStreaming, Warning, TEXT("%s Node %s (BarrierCount %d, EventQueue: %s)"), FCString::Spc(Indent), Node.GetSpec()->Name, Node.BarrierCount.load(), bIsEmpty ? TEXT("Empty") : TEXT("NonEmpty"));
-
-		TArray<FEventLoadNode2*> WaitingOn;
-		MappedNodes.MultiFind(&Node, WaitingOn);
-
-		for (FEventLoadNode2* WaitingNode : WaitingOn)
-		{
-			UE_LOG(LogStreaming, Warning, TEXT("%s Waiting on node %s from %s"), FCString::Spc(Indent + 1), WaitingNode->GetSpec()->Name, *FormatPackage(WaitingNode->GetPackage()));
-		}
-
-		VisitNodes(Node,
-			[Indent, &FormatPackage](FEventLoadNode2* Node)
+			if (Node.DependenciesCount == 0 && Node.BarrierCount == 0 && bIsEmpty)
 			{
-				UE_LOG(LogStreaming, Warning, TEXT("%s Will trigger node %s for %s"), FCString::Spc(Indent + 1), Node->GetSpec()->Name, *FormatPackage(Node->GetPackage()));
+				return false;
 			}
-		);
 
-		return true;
-	};
+			if (Header)
+			{
+				UE_LOGF(LogStreaming, Warning, "%ls %ls", FCString::Spc(Indent), Header);
+			}
+			Indent++;
+
+			UE_LOGF(LogStreaming, Warning, "%ls Node %ls (BarrierCount %d, EventQueue: %ls)", FCString::Spc(Indent), Node.GetSpec()->Name, Node.BarrierCount.load(), bIsEmpty ? TEXT("Empty") : TEXT("NonEmpty"));
+
+			TArray<FEventLoadNode2*> WaitingOn;
+			MappedNodes.MultiFind(&Node, WaitingOn);
+
+			for (FEventLoadNode2* WaitingNode : WaitingOn)
+			{
+				UE_LOGF(LogStreaming, Warning, "%ls Waiting on node %ls from %ls", FCString::Spc(Indent + 1), WaitingNode->GetSpec()->Name, *FormatPackage(WaitingNode->GetPackage()));
+			}
+
+			VisitNodes(Node,
+				[Indent, &FormatPackage](FEventLoadNode2* Node)
+				{
+					UE_LOGF(LogStreaming, Warning, "%ls Will trigger node %ls for %ls", FCString::Spc(Indent + 1), Node->GetSpec()->Name, *FormatPackage(Node->GetPackage()));
+				}
+			);
+
+			return true;
+		};
 
 	TMultiMap<FEventLoadNode2*, FEventLoadNode2*> LocalMappedNode;
 	if (MappedNodes == nullptr)
 	{
 		MappedNodes = &LocalMappedNode;
 
-		AsyncLoadingThread.AsyncPackageLookup.ForEach(
+		// as_const to allow us to take the a shared lock as we might be already in a shared lock
+		std::as_const(AsyncLoadingThread).AsyncPackageLookup.ForEach(
 			[&](auto& Pair)
 			{
 				if (FAsyncPackage2* Package = Pair.Value)
@@ -12195,30 +13415,21 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 						FEventLoadNode2& Node = Package->GetPackageNode((EEventLoadNode2)PhaseIndex);
 						VisitNodes(Node, [&](FEventLoadNode2* Dependent) { LocalMappedNode.AddUnique(Dependent, &Node); });
 					}
-
-					for (int32 ExportBundleIndex = 0; ExportBundleIndex < Package->Data.TotalExportBundleCount; ++ExportBundleIndex)
-					{
-						for (uint8 PhaseIndex = 0; PhaseIndex < ExportBundle_NumPhases; ++PhaseIndex)
-						{
-							EEventLoadNode2 EventNode = (EEventLoadNode2)PhaseIndex;
-							FEventLoadNode2& Node = Package->GetExportBundleNode(EventNode, ExportBundleIndex);
-							VisitNodes(Node, [&](FEventLoadNode2* Dependent) { LocalMappedNode.AddUnique(Dependent, &Node); });
-						}
-					}
 				}
 			}
 		);
 	}
 
 	{
-		AsyncLoadingThread.AsyncPackageLookup.ForEach(
+		// as_const to allow us to take the a shared lock as we might be already in a shared lock
+		std::as_const(AsyncLoadingThread).AsyncPackageLookup.ForEach(
 			[&](auto& Pair)
 			{
 				if (FAsyncPackage2* Package = Pair.Value)
 				{
 					if (Package->HeaderData.ImportedPackageIds.Contains(this->Desc.UPackageId))
 					{
-						UE_LOG(LogStreaming, Warning, TEXT(" %s referenced by package %s"), FCString::Spc(Indent), *FormatPackage(Package));
+						UE_LOGF(LogStreaming, Warning, " %ls referenced by package %ls", FCString::Spc(Indent), *FormatPackage(Package));
 					}
 				}
 			}
@@ -12231,56 +13442,38 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 		DumpNode(*MappedNodes, nullptr, GetPackageNode(EventNode), Indent + 1);
 	}
 
-	for (int32 ExportBundleIndex = 0; ExportBundleIndex < Data.TotalExportBundleCount; ++ExportBundleIndex)
-	{
-		FString HeaderStr = FString::Printf(TEXT("ExportBundle %d"), ExportBundleIndex);
-		const TCHAR* Header = *HeaderStr;
-		for (uint8 PhaseIndex = 0; PhaseIndex < ExportBundle_NumPhases; ++PhaseIndex)
-		{
-			EEventLoadNode2 EventNode = (EEventLoadNode2)PhaseIndex;
-			if (DumpNode(*MappedNodes, Header, GetExportBundleNode(EventNode, ExportBundleIndex), Indent + 1))
-			{
-				Header = nullptr;
-			}
-		}
-	}
-
 	for (FAsyncPackage2* Import : Data.ImportedAsyncPackages)
 	{
 		if (Import && Import->AsyncPackageLoadingState < EAsyncPackageLoadingState2::DeferredDelete)
 		{
-			UE_LOG(LogStreaming, Warning, TEXT(" %s imports %s package %s state %s"), FCString::Spc(Indent), GetPackageType(Import), *Import->Desc.UPackageName.ToString(), LexToString(Import->AsyncPackageLoadingState));
+			UE_LOGF(LogStreaming, Warning, " %ls imports %ls package %ls state %ls", FCString::Spc(Indent), GetPackageType(Import), *Import->Desc.UPackageName.ToString(), LexToString(Import->AsyncPackageLoadingState));
 		}
 	}
 
-#if WITH_PARTIAL_REQUEST_DURING_RECURSION
 	for (FAsyncPackage2* Import : AdditionalImportedAsyncPackages)
 	{
 		if (Import->AsyncPackageLoadingState < EAsyncPackageLoadingState2::DeferredDelete)
 		{
-			UE_LOG(LogStreaming, Warning, TEXT(" %s dynamically imports %s package %s state %s"), FCString::Spc(Indent), GetPackageType(Import), *Import->Desc.UPackageName.ToString(), LexToString(Import->AsyncPackageLoadingState));
+			UE_LOGF(LogStreaming, Warning, " %ls dynamically imports %ls package %ls state %ls", FCString::Spc(Indent), GetPackageType(Import), *Import->Desc.UPackageName.ToString(), LexToString(Import->AsyncPackageLoadingState));
 		}
 	}
-#endif
 
 	if (AllDependenciesSetupState.WaitingForPackage)
 	{
-		UE_LOG(LogStreaming, Warning, TEXT(" %s AllDependenciesSetupState is waiting on %s"), FCString::Spc(Indent), *FormatPackage(AllDependenciesSetupState.WaitingForPackage));
+		UE_LOGF(LogStreaming, Warning, " %ls AllDependenciesSetupState is waiting on %ls", FCString::Spc(Indent), *FormatPackage(AllDependenciesSetupState.WaitingForPackage));
 	}
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
 	if (AllDependenciesImportState.WaitingForPackage)
 	{
-		UE_LOG(LogStreaming, Warning, TEXT(" %s AllDependenciesImportState is waiting on %s"), FCString::Spc(Indent), *FormatPackage(AllDependenciesImportState.WaitingForPackage));
+		UE_LOGF(LogStreaming, Warning, " %ls AllDependenciesImportState is waiting on %ls", FCString::Spc(Indent), *FormatPackage(AllDependenciesImportState.WaitingForPackage));
 	}
-#endif
 	if (AllDependenciesPostLoadReadyState.WaitingForPackage)
 	{
-		UE_LOG(LogStreaming, Warning, TEXT(" %s AllDependenciesPostLoadReadyState is waiting on %s"), FCString::Spc(Indent), *FormatPackage(AllDependenciesPostLoadReadyState.WaitingForPackage));
+		UE_LOGF(LogStreaming, Warning, " %ls AllDependenciesPostLoadReadyState is waiting on %ls", FCString::Spc(Indent), *FormatPackage(AllDependenciesPostLoadReadyState.WaitingForPackage));
 	}
 
 	if (AllDependenciesFullyLoadedState.WaitingForPackage)
 	{
-		UE_LOG(LogStreaming, Warning, TEXT(" %s AllDependenciesFullyLoadedState is waiting on %s"), FCString::Spc(Indent), *FormatPackage(AllDependenciesFullyLoadedState.WaitingForPackage));
+		UE_LOGF(LogStreaming, Warning, " %ls AllDependenciesFullyLoadedState is waiting on %ls", FCString::Spc(Indent), *FormatPackage(AllDependenciesFullyLoadedState.WaitingForPackage));
 	}
 
 	for (FAsyncPackage2* Import : Data.ImportedAsyncPackages)
@@ -12289,26 +13482,23 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 		{
 			if (!Set.Contains(Import))
 			{
-				UE_LOG(LogStreaming, Warning, TEXT(""));
+				UE_LOGF(LogStreaming, Warning, "");
 				Import->DumpStateImpl(Set, 0, MappedNodes);
 			}
 		}
 	}
 
-#if WITH_PARTIAL_REQUEST_DURING_RECURSION
 	for (FAsyncPackage2* Import : AdditionalImportedAsyncPackages)
 	{
 		if (Import && Import->AsyncPackageLoadingState < EAsyncPackageLoadingState2::DeferredDelete)
 		{
 			if (!Set.Contains(Import))
 			{
-				UE_LOG(LogStreaming, Warning, TEXT(""));
+				UE_LOGF(LogStreaming, Warning, "");
 				Import->DumpStateImpl(Set, 0, MappedNodes);
 			}
 		}
 	}
-#endif
-
 }
 
 #endif // ALT2_DUMP_STATE_ON_HANG
@@ -12318,7 +13508,7 @@ IAsyncPackageLoader* MakeAsyncPackageLoader2(FIoDispatcher& InIoDispatcher)
 	return new FAsyncLoadingThread2(InIoDispatcher);
 }
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS 
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPublicExportMapBasicTest, "System.Core.Loading.FPublicExportMap.Basic", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter);
@@ -12327,18 +13517,33 @@ bool FPublicExportMapBasicTest::RunTest(const FString& Parameters)
 	typedef FLoadedPackageRef::FPublicExportMap FPublicExportMap;
 
 	FPublicExportMap Map;
+	int32 HashIndex = INDEX_NONE;
 	TestEqual(TEXT("Empty map has no count"), Map.Num(), 0);
 	TestEqual(TEXT("Empty map has no keys"), Map.GetKeys().Num(), 0);
 	TestEqual(TEXT("Empty map has no values"), Map.GetValues().Num(), 0);
 
 	Map.Store(1, 2);
-	TestEqual(TEXT("Find stored key"), Map.Find(1), 2);
+	TestEqual(TEXT("Find stored key"), Map.Find(1, &HashIndex), 2);
+	TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 	TestEqual(TEXT("Store increased size"), Map.Num(), 1);
 
 	// May resize
 	Map.Store(2, 3);
-	TestEqual(TEXT("Find stored key"), Map.Find(2), 3);
+	HashIndex = INDEX_NONE;
+	TestEqual(TEXT("Find stored key"), Map.Find(2, &HashIndex), 3);
+	TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 	TestEqual(TEXT("Store increased size"), Map.Num(), 2);
+
+	HashIndex = INDEX_NONE;
+	TestEqual(TEXT("Find removed key fails"), Map.Find(3, &HashIndex), FPublicExportMap::InvalidValue);
+	Map.Store(3,4,HashIndex);
+	int32 NewHashIndex = INDEX_NONE;
+	TestEqual(TEXT("Find stored key"), Map.Find(3, &NewHashIndex), 4);
+	TestEqual(TEXT("Same hash index"), NewHashIndex, HashIndex);
+	TestBetweenInclusive(TEXT("Find stored key hash index"), NewHashIndex, 0, Map.GetValues().Num());
+	TestEqual(TEXT("Store increased size"), Map.Num(), 3);
+	TestEqual(TEXT("Remove existing key"), Map.Remove(3), true);
+	TestEqual(TEXT("Removed decreased count"), Map.Num(), 2);
 
 	TestEqual(TEXT("Remove existing key"), Map.Remove(1), true);
 	TestEqual(TEXT("Removed decreased count"), Map.Num(), 1);
@@ -12360,6 +13565,7 @@ bool FPublicExportMapIterationTest::RunTest(const FString& Parameters)
 	typedef FLoadedPackageRef::FPublicExportMap FPublicExportMap;
 
 	FPublicExportMap Map;
+	int32 HashIndex = INDEX_NONE;
 	TArray<uint64> Keys = { 1, 2, 3, 4, 5, 6, 7, 8 };
 	TArray<int32> Values = { 1, 2, 3, 4, 5, 6, 7, 8 };
 	check(Keys.Num() == Values.Num());
@@ -12395,7 +13601,8 @@ bool FPublicExportMapIterationTest::RunTest(const FString& Parameters)
 
 	for (uint64 Key : Keys)
 	{
-		TestEqual(TEXT("Lookup works"), Map.Find(Key), Values[(int32)(Key - 1)]);
+		TestEqual(TEXT("Lookup works"), Map.Find(Key, &HashIndex), Values[(int32)(Key - 1)]);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 	}
 	return true;
 }
@@ -12408,6 +13615,7 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 	// Empty map
 	{
 		FPublicExportMap Map;
+		int32 HashIndex = INDEX_NONE;
 		TArray<FExportMapEntry> Exports = { {.PublicExportHash = 1 }, {.PublicExportHash = 2 }, {.PublicExportHash = 3 }, {.PublicExportHash = 4 } };
 		int32 OriginaMapCount = Map.Num();
 
@@ -12428,13 +13636,15 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		// Overwrite preinserted value
 		TestEqual(TEXT("Find stored key with no value set"), Map.Find(Exports[0].PublicExportHash), FPublicExportMap::InvalidValue);
 		Map.Store(Exports[0].PublicExportHash, (int32)Exports[0].PublicExportHash);
-		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash), (int32)Exports[0].PublicExportHash);
+		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash, &HashIndex), (int32)Exports[0].PublicExportHash);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 1);
 
 		// Insert new value
 		TestEqual(TEXT("Find missing key"), Map.Find(111), FPublicExportMap::InvalidValue);
 		Map.Store(111, 111);
-		TestEqual(TEXT("Find stored key"), Map.Find(111), 111);
+		TestEqual(TEXT("Find stored key"), Map.Find(111, &HashIndex), 111);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 2);
 
 		TestEqual(TEXT("Remove existing key"), Map.Remove(111), true);
@@ -12447,7 +13657,8 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 	// Empty map, populate a single key
 	{
 		FPublicExportMap Map;
-		TArray<FExportMapEntry> Exports = { {.PublicExportHash = 1 }};
+		int32 HashIndex = INDEX_NONE;
+		TArray<FExportMapEntry> Exports = { {.PublicExportHash = 1 } };
 		int32 OriginaMapCount = Map.Num();
 
 		TestEqual(TEXT("Empty map has no count"), OriginaMapCount, 0);
@@ -12467,13 +13678,15 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		// Overwrite preinserted value
 		TestEqual(TEXT("Find stored key with no value set"), Map.Find(Exports[0].PublicExportHash), FPublicExportMap::InvalidValue);
 		Map.Store(Exports[0].PublicExportHash, (int32)Exports[0].PublicExportHash);
-		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash), (int32)Exports[0].PublicExportHash);
+		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash, &HashIndex), (int32)Exports[0].PublicExportHash);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 1);
 
 		// Insert new value
 		TestEqual(TEXT("Find missing key"), Map.Find(111), FPublicExportMap::InvalidValue);
 		Map.Store(111, 111);
-		TestEqual(TEXT("Find stored key"), Map.Find(111), 111);
+		TestEqual(TEXT("Find stored key"), Map.Find(111, &HashIndex), 111);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 2);
 
 		TestEqual(TEXT("Remove existing key"), Map.Remove(111), true);
@@ -12483,10 +13696,10 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		TestEqual(TEXT("Find removed key returns no value set"), Map.Find(111), FPublicExportMap::InvalidValue);
 	}
 
-
 	// One existing entry (preinsert multiple keys, some overlapping)
 	{
 		FPublicExportMap Map;
+		int32 HashIndex = INDEX_NONE;
 		TArray<FExportMapEntry> Exports = { {.PublicExportHash = 1 }, {.PublicExportHash = 2 }, {.PublicExportHash = 3 }, {.PublicExportHash = 4 } };
 
 		uint64 PreExistingKey = 2;
@@ -12494,7 +13707,8 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		Map.Store(PreExistingKey, PreExistingValue);
 		int32 OriginaMapCount = Map.Num();
 
-		TestEqual(TEXT("Find stored key"), Map.Find(PreExistingKey), PreExistingValue);
+		TestEqual(TEXT("Find stored key"), Map.Find(PreExistingKey, &HashIndex), PreExistingValue);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), OriginaMapCount, 1);
 		TestEqual(TEXT("Store increased keys"), Map.GetKeys().Num(), OriginaMapCount);
 		TestEqual(TEXT("Store increased values"), Map.GetValues().Num(), OriginaMapCount);
@@ -12510,7 +13724,7 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 			if (Key == PreExistingKey)
 			{
 				bFoundPreExistingKey = true;
-				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key), PreExistingValue);
+				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key, &HashIndex), PreExistingValue);
 			}
 			else
 			{
@@ -12523,13 +13737,15 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		// Overwrite preinserted value
 		TestEqual(TEXT("Find stored key with no value set"), Map.Find(Exports[0].PublicExportHash), FPublicExportMap::InvalidValue);
 		Map.Store(Exports[0].PublicExportHash, (int32)Exports[0].PublicExportHash);
-		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash), (int32)Exports[0].PublicExportHash);
+		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash, &HashIndex), (int32)Exports[0].PublicExportHash);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 1);
 
 		// Insert new value
 		TestEqual(TEXT("Find missing key"), Map.Find(111), FPublicExportMap::InvalidValue);
 		Map.Store(111, 111);
-		TestEqual(TEXT("Find stored key"), Map.Find(111), 111);
+		TestEqual(TEXT("Find stored key"), Map.Find(111, &HashIndex), 111);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 2);
 
 		TestEqual(TEXT("Remove existing key"), Map.Remove(111), true);
@@ -12542,14 +13758,16 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 	// One existing entry (preinsert a single entry overlapping)
 	{
 		FPublicExportMap Map;
-		TArray<FExportMapEntry> Exports = { {.PublicExportHash = 1 }};
+		int32 HashIndex = INDEX_NONE;
+		TArray<FExportMapEntry> Exports = { {.PublicExportHash = 1 } };
 
 		uint64 PreExistingKey = 1;
 		int32 PreExistingValue = 1;
 		Map.Store(PreExistingKey, PreExistingValue);
 		int32 OriginaMapCount = Map.Num();
 
-		TestEqual(TEXT("Find stored key"), Map.Find(PreExistingKey), PreExistingValue);
+		TestEqual(TEXT("Find stored key"), Map.Find(PreExistingKey, &HashIndex), PreExistingValue);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), OriginaMapCount, 1);
 		TestEqual(TEXT("Store increased keys"), Map.GetKeys().Num(), OriginaMapCount);
 		TestEqual(TEXT("Store increased values"), Map.GetValues().Num(), OriginaMapCount);
@@ -12565,7 +13783,8 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 			if (Key == PreExistingKey)
 			{
 				bFoundPreExistingKey = true;
-				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key), PreExistingValue);
+				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key, &HashIndex), PreExistingValue);
+				TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 			}
 			else
 			{
@@ -12579,6 +13798,7 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 	// One existing entry (preinsert a single entry non-overlapping)
 	{
 		FPublicExportMap Map;
+		int32 HashIndex = INDEX_NONE;
 		TArray<FExportMapEntry> Exports = { {.PublicExportHash = 1 } };
 
 		uint64 PreExistingKey = 2;
@@ -12586,7 +13806,8 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		Map.Store(PreExistingKey, PreExistingValue);
 		int32 OriginaMapCount = Map.Num();
 
-		TestEqual(TEXT("Find stored key"), Map.Find(PreExistingKey), PreExistingValue);
+		TestEqual(TEXT("Find stored key"), Map.Find(PreExistingKey, &HashIndex), PreExistingValue);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), OriginaMapCount, 1);
 		TestEqual(TEXT("Store increased keys"), Map.GetKeys().Num(), OriginaMapCount);
 		TestEqual(TEXT("Store increased values"), Map.GetValues().Num(), OriginaMapCount);
@@ -12602,7 +13823,8 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 			if (Key == PreExistingKey)
 			{
 				bFoundPreExistingKey = true;
-				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key), PreExistingValue);
+				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key, &HashIndex), PreExistingValue);
+				TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 			}
 			else
 			{
@@ -12615,13 +13837,15 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		// Overwrite preinserted value
 		TestEqual(TEXT("Find stored key with no value set"), Map.Find(Exports[0].PublicExportHash), FPublicExportMap::InvalidValue);
 		Map.Store(Exports[0].PublicExportHash, (int32)Exports[0].PublicExportHash);
-		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash), (int32)Exports[0].PublicExportHash);
+		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash, &HashIndex), (int32)Exports[0].PublicExportHash);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 1);
 	}
 
 	// One existing entry (preinsert multiple keys, non-overlapping)
 	{
 		FPublicExportMap Map;
+		int32 HashIndex = INDEX_NONE;
 		TArray<FExportMapEntry> Exports = { {.PublicExportHash = 1 }, {.PublicExportHash = 2 }, {.PublicExportHash = 3 }, {.PublicExportHash = 4 } };
 
 		uint64 PreExistingKey = 7;
@@ -12629,7 +13853,8 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		Map.Store(PreExistingKey, PreExistingValue);
 		int32 OriginaMapCount = Map.Num();
 
-		TestEqual(TEXT("Find stored key"), Map.Find(PreExistingKey), PreExistingValue);
+		TestEqual(TEXT("Find stored key"), Map.Find(PreExistingKey, &HashIndex), PreExistingValue);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), OriginaMapCount, 1);
 		TestEqual(TEXT("Store increased keys"), Map.GetKeys().Num(), OriginaMapCount);
 		TestEqual(TEXT("Store increased values"), Map.GetValues().Num(), OriginaMapCount);
@@ -12644,7 +13869,8 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 			if (Key == PreExistingKey)
 			{
 				bFoundPreExistingKey = true;
-				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key), PreExistingValue);
+				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key, &HashIndex), PreExistingValue);
+				TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 			}
 			else
 			{
@@ -12657,13 +13883,15 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		// Overwrite preinserted value
 		TestEqual(TEXT("Find stored key with no value set"), Map.Find(Exports[0].PublicExportHash), FPublicExportMap::InvalidValue);
 		Map.Store(Exports[0].PublicExportHash, (int32)Exports[0].PublicExportHash);
-		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash), (int32)Exports[0].PublicExportHash);
+		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash, &HashIndex), (int32)Exports[0].PublicExportHash);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 1);
 
 		// Insert new value
 		TestEqual(TEXT("Find missing key"), Map.Find(111), FPublicExportMap::InvalidValue);
 		Map.Store(111, 111);
-		TestEqual(TEXT("Find stored key"), Map.Find(111), 111);
+		TestEqual(TEXT("Find stored key"), Map.Find(111, &HashIndex), 111);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 2);
 
 		TestEqual(TEXT("Remove existing key"), Map.Remove(111), true);
@@ -12676,6 +13904,7 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 	// Many pre-existing keys
 	{
 		FPublicExportMap Map;
+		int32 HashIndex = INDEX_NONE;
 		// Note we are explicitly overlapping key 1 with the preinsert key 1
 		// Note we are mixing ranges of preinserted and preexisting keys so we are forced to sort the keys together
 		uint64 OverlappingKey = 1;
@@ -12712,11 +13941,13 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 			if (PreExistingKeys.Contains(Key))
 			{
 				FoundPreExistingKeys.Add(Key);
-				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key), PreExistingValues[PreExistingKeys.IndexOfByKey(Key)]);
+				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key, &HashIndex), PreExistingValues[PreExistingKeys.IndexOfByKey(Key)]);
+				TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 			}
 			else if (Key == OverlappingKey)
 			{
-				TestEqual(TEXT("Ensure preinsert didn't overwrite the existing value"), Map.Find(Key), (int32)OverlappingKey);
+				TestEqual(TEXT("Ensure preinsert didn't overwrite the existing value"), Map.Find(Key, &HashIndex), (int32)OverlappingKey);
+				TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 			}
 			else
 			{
@@ -12729,13 +13960,15 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		// Overwrite preinserted value
 		TestEqual(TEXT("Find stored key with no value set"), Map.Find(Exports[0].PublicExportHash), FPublicExportMap::InvalidValue);
 		Map.Store(Exports[0].PublicExportHash, (int32)Exports[0].PublicExportHash);
-		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash), (int32)Exports[0].PublicExportHash);
+		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash, &HashIndex), (int32)Exports[0].PublicExportHash);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), PreExistingValues.Num() + 1);
 
 		// Insert new value
 		TestEqual(TEXT("Find missing key"), Map.Find(111), FPublicExportMap::InvalidValue);
 		Map.Store(111, 111);
-		TestEqual(TEXT("Find stored key"), Map.Find(111), 111);
+		TestEqual(TEXT("Find stored key"), Map.Find(111, &HashIndex), 111);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), PreExistingValues.Num() + 2);
 
 		TestEqual(TEXT("Remove existing key"), Map.Remove(111), true);

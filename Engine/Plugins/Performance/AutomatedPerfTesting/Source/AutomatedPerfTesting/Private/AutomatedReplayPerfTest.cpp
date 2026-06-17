@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "Net/UnrealNetwork.h"
@@ -17,7 +18,6 @@
 
 UAutomatedReplayPerfTestProjectSettings::UAutomatedReplayPerfTestProjectSettings(const FObjectInitializer& Initializer)
 	: Super(Initializer)
-	, CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Separate)
 {
 }
 
@@ -48,9 +48,9 @@ bool UAutomatedReplayPerfTestProjectSettings::GetReplayPathFromName(FName TestNa
 	return false;
 }
 
-FString UAutomatedReplayPerfTest::GetTestID()
+FString UAutomatedReplayPerfTest::GetPerfTestTypeID() const
 {
-	return Super::GetTestID() + "_Replay";
+	return TEXT("Replay");
 }
 
 void UAutomatedReplayPerfTest::SetupTest()
@@ -77,13 +77,13 @@ void UAutomatedReplayPerfTest::SetupTest()
 		FNetworkReplayDelegates::OnReplayPlaybackComplete.AddUObject(this, &ThisClass::OnReplayComplete);
 		FNetworkReplayDelegates::OnReplayPlaybackFailure.AddUObject(this, &ThisClass::OnReplayFailure);
 
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Starting Replay Perf Test"));
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "Starting Replay Perf Test");
 		RunTest();
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Invalid World when starting AutomatedReplayPerfTest, exiting..."));
-		EndAutomatedPerfTest(1);
+		UE_LOGFMT(LogAutomatedPerfTest, Error, "Invalid World when starting AutomatedReplayPerfTest, exiting...");
+		EndTestFailure();
 	}
 }
 
@@ -101,8 +101,8 @@ void UAutomatedReplayPerfTest::RunTest()
 
 	if (!bIsReplayTriggered)
 	{
-		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Could not start Replay Perf Test"));
-		EndAutomatedPerfTest(1);
+		UE_LOGFMT(LogAutomatedPerfTest, Error, "Could not start Replay Perf Test");
+		EndTestFailure();
 	}
 }
 
@@ -115,31 +115,31 @@ void UAutomatedReplayPerfTest::TeardownTest(bool bExitAfterTeardown)
 		return;
 	}
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedReplayPerfTest::TeardownTest"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "AutomatedReplayPerfTest::TeardownTest");
 
 	bIsTearingDown = true;
 	MarkProfilingEnd();
+
+	if (RequestsCSVProfiler())
+	{
+		TryStopCSVProfiler();
+	}
+
 	TeardownProfiling();
 	Super::TeardownTest(bExitAfterTeardown);
-}
-
-void UAutomatedReplayPerfTest::Exit()
-{
-	Super::Exit();
 }
 
 void UAutomatedReplayPerfTest::OnInit()
 {
 	Super::OnInit();
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedReplayPerfTest::OnInit"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "AutomatedReplayPerfTest::OnInit");
 
 	// Replay subsystem looks for replay files in this folder by default.
 	const FString DefaultReplayPath = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("Demos/")); 
 	const FString DefaultReplayExtension = TEXT(".replay");
 
 	const UAutomatedReplayPerfTestProjectSettings* Settings = GetDefault<UAutomatedReplayPerfTestProjectSettings>();
-	SetCSVOutputMode(Settings->CSVOutputMode);
 
 	const auto GetDefaultReplayFromSettings = [&]()
 	{
@@ -171,7 +171,7 @@ void UAutomatedReplayPerfTest::OnInit()
 		bReplayExists = FPaths::FileExists(ReplayAlternatePath);
 		if (bReplayExists)
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Replay found in default Demos path: %s"), *ReplayAlternatePath);
+			UE_LOGF(LogAutomatedPerfTest, Log, "Replay found in default Demos path: %ls", *ReplayAlternatePath);
 		}
 	}
 
@@ -181,16 +181,17 @@ void UAutomatedReplayPerfTest::OnInit()
 	{
 		FString ReplayTest;
 		bReplayExists = Settings->GetReplayPathFromName(*ReplayName, ReplayTest);
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Matching Replay found in settings: %s"), *ReplayName);
+		UE_LOGF(LogAutomatedPerfTest, Log, "Matching Replay found in settings: %ls", *ReplayName);
 	}
 
 	if (ReplayName.IsEmpty() || !bReplayExists)
 	{
-		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Replay not specified in args nor found in settings"));
-		EndAutomatedPerfTest(1);
+		UE_LOGFMT(LogAutomatedPerfTest, Error, "Replay not specified in args nor found in settings");
+		EndTestFailure();
+		return;
 	}
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Replay Name: %s"), *ReplayName);
+	UE_LOGF(LogAutomatedPerfTest, Log, "Replay Name: %ls", *ReplayName);
 }
 
 void UAutomatedReplayPerfTest::UnbindAllDelegates()
@@ -209,6 +210,11 @@ void UAutomatedReplayPerfTest::OnReplayStarted(UWorld* World)
 	// be deferred.
 	SetupProfiling();
 	MarkProfilingStart();
+
+	if (RequestsCSVProfiler())
+	{
+		TryStartCSVProfiler(GetTestID());
+	}
 }
 
 void UAutomatedReplayPerfTest::OnReplayComplete(UWorld* World)
@@ -221,9 +227,8 @@ void UAutomatedReplayPerfTest::OnReplayComplete(UWorld* World)
 
 void UAutomatedReplayPerfTest::OnReplayFailure(UWorld* World, const UE::Net::TNetResult<EReplayResult>& Error)
 {
-	UE_LOG(LogAutomatedPerfTest, Error, TEXT("Replay playback error: %s"), *Error.GetErrorContext());
+	UE_LOGF(LogAutomatedPerfTest, Error, "Replay playback error: %ls", *Error.GetErrorContext());
 
 	// End replay run with failure error code. 
-	constexpr int32 ErrorCode = 1;
-	EndAutomatedPerfTest(ErrorCode);
+	EndTestFailure();
 }

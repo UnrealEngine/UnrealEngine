@@ -28,9 +28,7 @@ namespace Chaos
 		{
 		}
 
-		virtual ~FIndexedConstraintHandle()
-		{
-		}
+		virtual ~FIndexedConstraintHandle() = default;
 
 		virtual bool IsValid() const override
 		{
@@ -137,11 +135,6 @@ namespace Chaos
 		{
 		}
 
-		virtual void Reset(const int32 MaxConstraints) override final
-		{
-			ConstraintIndices.Reset(MaxConstraints);
-		}
-
 		virtual int32 GetNumConstraints() const override final
 		{
 			return ConstraintIndices.Num();
@@ -157,16 +150,11 @@ namespace Chaos
 		{
 			for (const Private::FPBDIslandConstraint* IslandConstraint : IslandConstraints)
 			{
-				FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
-
 				// Filter out sleeping constraints in any partially sleeping island
-				// @todo(chaos): This is not working correctly since IsSleeping() always returns false for this constraint type.
-				// As a result, the constraint is added to the solver, data is gathered and scattered, and the constraint correction is computed.
-				// Nevertheless, the two connected particles are considered kinematic and, thus, do not "feel" the effect of the constraint.
-				// Hence, the solve remains correct, but we do more work than needed.
-				// In the future, we should store sleep state of for this constraint type as well.
-				if (!Constraint->IsSleeping())
+				if (!IslandConstraint->IsSleeping())
 				{
+					FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
+
 					// We will only ever be given constraints from our container (asserts in non-shipping)
 					const FIndexedConstraintHandle* IndexedConstraintHandle = Constraint->AsUnsafe<FIndexedConstraintHandle>();
 
@@ -207,6 +195,9 @@ namespace Chaos
 
 		virtual void ScatterOutput(const FReal Dt, const int32 BeginIndex, const int32 EndIndex) override final
 		{
+			check(BeginIndex >= 0);
+			check(EndIndex <= GetNumConstraints());
+
 			const int32 RangeSize = EndIndex - BeginIndex;
 			if (RangeSize > 0)
 			{
@@ -220,9 +211,35 @@ namespace Chaos
 			ConstraintContainer.ApplyPositionConstraints(ConstraintIndices, Dt, It, NumIts);
 		}
 
+		virtual void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final
+		{
+			check(BeginIndex >= 0);
+			check(EndIndex <= GetNumConstraints());
+
+			const int32 RangeSize = EndIndex - BeginIndex;
+			if (RangeSize > 0)
+			{
+				TArrayView<int32> RangeIndices = MakeArrayView(&ConstraintIndices[BeginIndex], RangeSize);
+				ConstraintContainer.ApplyPositionConstraints(RangeIndices, Dt, It, NumIts);
+			}
+		}
+
 		virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final
 		{
 			ConstraintContainer.ApplyVelocityConstraints(ConstraintIndices, Dt, It, NumIts);
+		}
+
+		virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final
+		{
+			check(BeginIndex >= 0);
+			check(EndIndex <= GetNumConstraints());
+
+			const int32 RangeSize = EndIndex - BeginIndex;
+			if (RangeSize > 0)
+			{
+				TArrayView<int32> RangeIndices = MakeArrayView(&ConstraintIndices[BeginIndex], RangeSize);
+				ConstraintContainer.ApplyVelocityConstraints(RangeIndices, Dt, It, NumIts);
+			}
 		}
 
 		virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final
@@ -230,7 +247,47 @@ namespace Chaos
 			ConstraintContainer.ApplyProjectionConstraints(ConstraintIndices, Dt, It, NumIts);
 		}
 
+		virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final
+		{
+			check(BeginIndex >= 0);
+			check(EndIndex <= GetNumConstraints());
+
+			const int32 RangeSize = EndIndex - BeginIndex;
+			if (RangeSize > 0)
+			{
+				TArrayView<int32> RangeIndices = MakeArrayView(&ConstraintIndices[BeginIndex], RangeSize);
+				ConstraintContainer.ApplyProjectionConstraints(RangeIndices, Dt, It, NumIts);
+			}
+		}
+
 	private:
+		virtual void ResetImpl(const int32 MaxConstraints) override final
+		{
+			ConstraintIndices.Reset(MaxConstraints);
+		}
+
+		virtual bool SupportsPartitioning() const override final { return true; }
+
+		virtual bool SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum) override final
+		{
+			Private::SortArrayByPartitionIndex(ConstraintIndices, PartitionIndices, PrefixSum);
+			return true;
+		}
+
+		virtual void GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const override final
+		{
+			ParticleHandles.Reset();
+			ParticleHandles.Reserve(ConstraintIndices.Num() * 2);
+
+			for (int32 Index : ConstraintIndices)
+			{
+				const FConstraintHandle* Constraint = ConstraintContainer.GetConstraintHandles()[Index];
+				const FParticlePair& Pair = Constraint->GetConstrainedParticles();
+				ParticleHandles.Add(Pair[0]);
+				ParticleHandles.Add(Pair[1]);
+			}
+		}
+
 		FConstraintContainerType& ConstraintContainer;
 		TArray<int32> ConstraintIndices;
 	};

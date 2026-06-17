@@ -14,6 +14,7 @@
 #include "EngineLogs.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "GameFramework/Pawn.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "Templates/GuardValueAccessors.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -123,7 +124,7 @@ void FStaticMeshCompilingManager::MarkCompilationAsCanceled(TArrayView<UObject* 
 					UStaticMesh* StaticMesh = Iterator->GetEvenIfUnreachable();
 					if (StaticMesh && StaticMeshes.Contains(StaticMesh))
 					{
-						UE_LOG(LogStaticMesh, Verbose, TEXT("Canceling static mesh %s async compilation as requested"), *StaticMesh->GetName());
+						UE_LOGF(LogStaticMesh, Verbose, "Canceling static mesh %ls async compilation as requested", *StaticMesh->GetName());
 
 						// On success, we can remove them from the list right away.
 						// Otherwise, they are marked as canceled and will finish ASAP if the tasks support early cancellation.
@@ -157,7 +158,7 @@ void FStaticMeshCompilingManager::OnPostReachabilityAnalysis()
 				UStaticMesh* StaticMesh = Iterator->GetEvenIfUnreachable();
 				if (StaticMesh && StaticMesh->IsUnreachable())
 				{
-					UE_LOG(LogStaticMesh, Verbose, TEXT("Cancelling static mesh %s async compilation because it's being garbage collected"), *StaticMesh->GetName());
+					UE_LOGF(LogStaticMesh, Verbose, "Cancelling static mesh %ls async compilation because it's being garbage collected", *StaticMesh->GetName());
 
 					if (StaticMesh->TryCancelAsyncTasks())
 					{
@@ -319,6 +320,8 @@ void FStaticMeshCompilingManager::PostCompilation(UStaticMesh* StaticMesh)
 {
 	using namespace StaticMeshCompilingManagerImpl;
 	
+	UE_LOG_CONTEXT("StaticMesh", FSoftObjectPath(StaticMesh));
+	
 	// If AsyncTask is null here, the task got canceled so we don't need to do anything
 	if (StaticMesh->AsyncTask && !IsEngineExitRequested())
 	{
@@ -376,7 +379,7 @@ void FStaticMeshCompilingManager::PostCompilation(UStaticMesh* StaticMesh)
 				return;
 			}
 
-			UE_LOG(LogStaticMesh, Verbose, TEXT("Refreshing static mesh %s because it is ready"), *StaticMesh->GetName());
+			UE_LOGF(LogStaticMesh, Verbose, "Refreshing static mesh %ls because it is ready", *StaticMesh->GetName());
 
 			FStaticMeshAsyncBuildScope AsyncBuildScope(StaticMesh);
 
@@ -753,10 +756,10 @@ void FStaticMeshCompilingManager::FinishCompilationsForGame()
 											StaticMeshToCompile.Add(ComponentInterface->GetStaticMesh(), &bIsAlreadyInSet);
 											if (!bIsAlreadyInSet)
 											{
-												UE_LOG(
+												UE_LOGF(
 													LogStaticMesh,
 													Display,
-													TEXT("Waiting on static mesh %s being ready because it affects collision/navigation and is near a player/bot"),
+													"Waiting on static mesh %ls being ready because it affects collision/navigation and is near a player/bot",
 													*ComponentInterface->GetStaticMesh()->GetFullName()
 												);
 											}
@@ -786,11 +789,11 @@ void FStaticMeshCompilingManager::FinishCompilationsForGame()
 								{
 									if (PlayInEditorMode == 0)
 									{
-										UE_LOG(LogStaticMesh, Display, TEXT("Waiting on static mesh %s being ready before playing"), *StaticMesh->GetFullName());
+										UE_LOGF(LogStaticMesh, Display, "Waiting on static mesh %ls being ready before playing", *StaticMesh->GetFullName());
 									}
 									else
 									{
-										UE_LOG(LogStaticMesh, Display, TEXT("Waiting on static mesh %s being ready because it affects collision/navigation"), *StaticMesh->GetFullName());
+										UE_LOGF(LogStaticMesh, Display, "Waiting on static mesh %ls being ready because it affects collision/navigation", *StaticMesh->GetFullName());
 									}
 								}
 

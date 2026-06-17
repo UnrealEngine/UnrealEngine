@@ -133,10 +133,12 @@
 
 #if MATERIALBLENDING_ANY_TRANSLUCENT
 #define LumenGIVolumeStruct TranslucentBasePass
-#define FrontLayerTranslucencyReflectionsStruct TranslucentBasePass
 // Reroute for LumenRadianceCacheInterpolation.ush
 #define RadianceCacheInterpolation TranslucentBasePass
 #include "Lumen/LumenTranslucencyVolumeShared.ush"
+
+#define FrontLayerTranslucencyStruct TranslucentBasePass
+#include "FrontLayerTranslucencyShared.ush"
 
 #define bIsTranslucentHoldoutPass (TranslucentBasePass.TranslucencyPass == 1)
 #else
@@ -293,44 +295,41 @@ void GetTranslucencyVolumeLighting(
 		GetVolumeLightingNonDirectional(AmbientLightingVector, GBuffer.DiffuseColor, DiffuseLighting, VolumeLighting);
 
 	#elif TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
-	
-		if (TranslucencyLightingForwardUsingVolume)
-		{
-			float4 AmbientLightingVector = GetAmbientLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
-			float3 DirectionalLightingVector = GetDirectionalLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
-			FTwoBandSHVectorRGB TranslucentLighting = ReconstructSHCoefficients(AmbientLightingVector, DirectionalLightingVector);
+
+		float4 AmbientLightingVector = GetAmbientLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
+		float3 DirectionalLightingVector = GetDirectionalLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
+		FTwoBandSHVectorRGB TranslucentLighting = ReconstructSHCoefficients(AmbientLightingVector, DirectionalLightingVector);
 			
-			GetVolumeLightingDirectional(TranslucentLighting, AmbientLightingVector.a, MaterialParameters.WorldNormal, GBuffer.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), DiffuseLighting, VolumeLighting);
+		GetVolumeLightingDirectional(TranslucentLighting, AmbientLightingVector.a, MaterialParameters.WorldNormal, GBuffer.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), DiffuseLighting, VolumeLighting);
 
-			const float3 MaxDirection = GetMaximumDirection(GetLuminance(TranslucentLighting));
+		float3 ApproxSpecularDirection = GetSpecularDirectionFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
 
-			// TODO: need more accurate transfer coefficients to approximate specular with.
-			FTwoBandSHVector TransferSH = CalcDiffuseTransferSH(MaxDirection, /*Exponent*/ 0.0f); 
+		// TODO: need more accurate transfer coefficients to approximate specular with.
+		FTwoBandSHVector TransferSH = CalcDiffuseTransferSH(ApproxSpecularDirection, /*Exponent*/ 0.0f); 
 
-			const float3 Color = max(float3(0,0,0), DotSH(TranslucentLighting, TransferSH));
+		const float3 Color = max(0.0f, DotSH(TranslucentLighting, TransferSH));
 
-			FDeferredLightData LightData = (FDeferredLightData)0;
-			LightData.Color				= Color;
-			LightData.FalloffExponent	= 0;
-			LightData.Direction			= MaxDirection;
-			LightData.DistanceFadeMAD	= 0;
-			LightData.bRadialLight		= false;
-			LightData.SpecularScale		= 1.0f;
-			LightData.DiffuseScale		= 0.0f;
-			LightData.ShadowedBits		= 1;
-			LightData.HairTransmittance	= InitHairTransmittanceData();
-			LightData.SourceRadius		= 0;
-			LightData.SoftSourceRadius	= 0;
-			LightData.IESAtlasIndex		= -1;
-			LightData.LightFunctionAtlasLightIndex = 0;
-			LightData.bAffectsTranslucentLighting = true;
-			LightData.ShadowMapChannelMask = 0;
+		FDeferredLightData LightData = (FDeferredLightData)0;
+		LightData.Color				= Color;
+		LightData.FalloffExponent	= 0;
+		LightData.Direction			= ApproxSpecularDirection;
+		LightData.DistanceFadeMAD	= 0;
+		LightData.bRadialLight		= false;
+		LightData.SpecularScale		= 1.0f;
+		LightData.DiffuseScale		= 0.0f;
+		LightData.ShadowedBits		= 1;
+		LightData.HairTransmittance	= InitHairTransmittanceData();
+		LightData.SourceRadius		= 0;
+		LightData.SoftSourceRadius	= 0;
+		LightData.IESAtlasIndex		= -1;
+		LightData.LightFunctionAtlasLightIndex = 0;
+		LightData.bAffectsTranslucentLighting = true;
+		LightData.ShadowMapChannelMask = 0;
 
-			float SurfaceShadow = 1.0f;
-			FDeferredLightingSplit ApproximateLighting = GetDynamicLightingSplit(MaterialParameters.WorldPosition_CamRelative, -MaterialParameters.CameraVector, GBuffer, 1, LightData, /*LightAttenuation*/ 1.0f, /*Dither*/ 0.0f, uint2(0,0), SurfaceShadow);
+		float SurfaceShadow = 1.0f;
+		FDeferredLightingSplit ApproximateLighting = GetDynamicLightingSplit(MaterialParameters.WorldPosition_CamRelative, -MaterialParameters.CameraVector, GBuffer, 1, LightData, /*LightAttenuation*/ 1.0f, /*Dither*/ 0.0f, uint2(0,0), SurfaceShadow);
 
-			SpecularLighting += ApproximateLighting.SpecularLighting.rgb;
-		}
+		SpecularLighting += ApproximateLighting.SpecularLighting.rgb;
 
 	#endif
 
@@ -409,7 +408,14 @@ void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResu
 	if (IsLumenTranslucencyGIEnabled())
 	{
 		const float3 VolumeUV = ComputeTranslucencyGIVolumeUV(MaterialParameters.AbsoluteWorldPosition, ResolvedView.WorldToClip);
-		if(VolumeUV.z < 1.0)
+
+		float3 DiffuseLighting = 0;
+		float3 SubsurfaceLighting = 0;
+
+		float InvFadeLength = LumenGIVolumeStruct.TranslucencyGIGridSize.z / 0.5;
+		float FadeAmount = saturate((1.0 - VolumeUV.z) * InvFadeLength);
+
+		if(FadeAmount > 0.0)
 		{
 			// Lumen Dynamic GI + shadowed Skylight
 			FTwoBandSHVectorRGB TranslucencyGISH = GetTranslucencyGIVolumeLighting(MaterialParameters.AbsoluteWorldPosition, ResolvedView.WorldToClip, true);
@@ -422,32 +428,36 @@ void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResu
 			TranslucencyGISH1.B.V = TranslucencyGISH.B.V.x;
 
 			FOneBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH1(1);
-			OutDiffuseLighting += max(float3(0,0,0), DotSH1(TranslucencyGISH1, DiffuseTransferSH)) / PI;
+			DiffuseLighting = max(float3(0,0,0), DotSH1(TranslucencyGISH1, DiffuseTransferSH)) / PI;
 
 		#else
 			// Diffuse convolution
 			FTwoBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH(WorldNormal, 1);
-			OutDiffuseLighting += max(half3(0,0,0), DotSH(TranslucencyGISH, DiffuseTransferSH)) / PI;
+			DiffuseLighting = max(half3(0,0,0), DotSH(TranslucencyGISH, DiffuseTransferSH)) / PI;
 
 			#if SHADINGMODEL_REQUIRES_BACKFACE_LIGHTING
 			if (bEvaluateBackface)
 			{
 				FTwoBandSHVector SubsurfaceTransferSH = CalcDiffuseTransferSH(-WorldNormal, 1);
-				OutSubsurfaceLighting += max(half3(0,0,0), DotSH(TranslucencyGISH, SubsurfaceTransferSH)) / PI;
+				SubsurfaceLighting = max(half3(0,0,0), DotSH(TranslucencyGISH, SubsurfaceTransferSH)) / PI;
 			}
 			#endif
 		#endif
 		}
-		else
+		
+		if (FadeAmount < 1.0)
 		{
-			OutDiffuseLighting += GetEffectiveSkySHDiffuse(WorldNormal) * ResolvedView.SkyLightColor.rgb;
+			DiffuseLighting = lerp(GetEffectiveSkySHDiffuse(WorldNormal) * ResolvedView.SkyLightColor.rgb, DiffuseLighting, FadeAmount);
 			#if SHADINGMODEL_REQUIRES_BACKFACE_LIGHTING
 			if (bEvaluateBackface)
 			{
-				OutDiffuseLighting += GetEffectiveSkySHDiffuse(-WorldNormal) * ResolvedView.SkyLightColor.rgb;
+				SubsurfaceLighting = lerp(GetEffectiveSkySHDiffuse(-WorldNormal) * ResolvedView.SkyLightColor.rgb, SubsurfaceLighting, FadeAmount);
 			}
 			#endif
 		}
+
+		OutDiffuseLighting += DiffuseLighting;
+		OutSubsurfaceLighting += SubsurfaceLighting;
 	}
 	else
 #endif
@@ -864,6 +874,8 @@ uint GetDiffuseIndirectSampleOcclusion(FGBufferData GBuffer, float3 V, float3 Wo
 #endif // SUBSTRATE_ENABLED
 
 
+#define SELECTIVE_OUTPUT_MASK_OFFSET 4
+
 #if USES_GBUFFER
 
 // The selective output mask can only depend on defines, since the shadow will not export the data.
@@ -884,6 +896,14 @@ uint GetSelectiveOutputMask()
 #endif
 	return Mask;
 }
+
+void RemoveAnisotropyFromSelectiveOutputMask(inout uint InMask)
+{
+#if MATERIAL_USES_ANISOTROPY && !IS_NANITE_PASS
+	InMask &= ~(HAS_ANISOTROPY_MASK >> SELECTIVE_OUTPUT_MASK_OFFSET);
+#endif
+}
+
 #endif // USES_GBUFFER
 
 // is called in MainPS() from PixelShaderOutputCommon.usf
@@ -1185,16 +1205,24 @@ void FPixelShaderInOut_MainPS(
 #if USES_GBUFFER
 	// This requires cleanup. Shader code that uses GBuffer.SelectiveOutputMask expects the outputmask to be in
 	// bits [4:7], but it gets packed as bits [0:3] in the flexible gbuffer since we might move it around.
-	GBuffer.SelectiveOutputMask = GetSelectiveOutputMask() >> 4;
+	GBuffer.SelectiveOutputMask = GetSelectiveOutputMask() >> SELECTIVE_OUTPUT_MASK_OFFSET;
 #if !ALLOW_STATIC_LIGHTING
 	// ZERO_PRECSHADOW_MASK is not used when !ALLOW_STATIC_LIGHTING, so we can alias the bit with bIsFirstPerson.
 	if (GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON)
 	{
-		GBuffer.SelectiveOutputMask |= IS_FIRST_PERSON_MASK >> 4;
+		GBuffer.SelectiveOutputMask |= IS_FIRST_PERSON_MASK >> SELECTIVE_OUTPUT_MASK_OFFSET;
 	}
 #endif
 	GBuffer.Velocity = 0;
 #endif
+
+#if !SUBSTRATE_ENABLED && USES_GBUFFER && SUBSTRATE_GBUFFER_FORMAT==0
+	if (!LegacyShadingModelSupportsAnisotropy(GBuffer.ShadingModelID)) // GBuffer.ShadingModelID is only valid when !SUBSTRATE_ENABLED as this stage.
+	{
+		RemoveAnisotropyFromSelectiveOutputMask(GBuffer.SelectiveOutputMask);
+	}
+#endif
+
 
 #if WRITES_VELOCITY_TO_GBUFFER
 	BRANCH
@@ -1372,8 +1400,53 @@ void FPixelShaderInOut_MainPS(
 
 				#if FORWARD_SHADING || TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING || MATERIAL_SHADINGMODEL_SINGLELAYERWATER
 
+					// In some cases (eg: MegaLights) we shade SURFACE_FORWARDSHADING materials using Translucency Lighting Volume.
+					// Pixels using front layer direct lighting still need to do per-pixel lighting evaluation here to handle non-MegaLights.
+					bool bUseTranslucencyLightingVolume = TranslucencyLightingForwardUsingVolume;
+					bool bUseTranslucencyLightingVolumeSpecular = TranslucencyLightingForwardUsingVolume;
+
 					#if TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
-					if (!TranslucencyLightingForwardUsingVolume)
+					#if PROJECT_SUPPORTS_MEGALIGHTS
+					const bool bUseFrontLayerDirectLighting = UseFrontLayerDirectLighting(MaterialParameters.ViewBufferUV, MaterialParameters.ScreenPosition.w, MATERIAL_TRANSLUCENT_PASS_AFTERMOTIONBLUR);
+					if (bUseFrontLayerDirectLighting)
+					{
+						float3 FrontLayerDirectLighting = SampleFrontLayerDirectLighting(MaterialParameters.ViewBufferUV);
+						#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
+							// FrontLayerDirectLighting already handles combining diffuse/specular for thin translucent
+							// so here we just add it to ColorSeparateSpecular so TopMaterialCoverage isn't applied twice
+							ColorSeparateSpecular += FrontLayerDirectLighting;
+						#else
+							Color += FrontLayerDirectLighting;
+						#endif
+
+						bUseTranslucencyLightingVolume = FrontLayerTranslucencyStruct.SpecularOnly > 0;
+						bUseTranslucencyLightingVolumeSpecular = false;
+					}
+					#else // !PROJECT_SUPPORTS_MEGALIGHTS
+					const bool bUseFrontLayerDirectLighting = false;
+					#endif // !PROJECT_SUPPORTS_MEGALIGHTS
+
+					if (bUseTranslucencyLightingVolume)
+					{
+						float3 TLVDiffuseLighting;
+						float3 TLVSpecularLighting;
+						GetTranslucencyVolumeLighting(MaterialParameters, PixelMaterialInputs, BasePassInterpolants, GBuffer, IndirectIrradiance, TLVDiffuseLighting, TLVSpecularLighting);
+					
+						#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
+							DiffuseColor += TLVDiffuseLighting;
+							if (bUseTranslucencyLightingVolumeSpecular)
+							{
+								ColorSeparateSpecular += TLVSpecularLighting;
+							}
+						#else
+							Color += TLVDiffuseLighting;
+							if (bUseTranslucencyLightingVolumeSpecular)
+							{
+								Color += TLVSpecularLighting;
+							}
+						#endif
+					}
+					else
 					#endif // TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
 					{
 						float3 DirectionalLightAtmosphereTransmittance = 1.0f;
@@ -1397,10 +1470,16 @@ void FPixelShaderInOut_MainPS(
 						const bool bSkipMainDirLightVirtualShadowMapEvaluation = false;
 						const bool bSeparateWaterMainDirLightLuminance = false;
 						#endif
+		
+						#if TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
+						const bool bExcludeMegaLights = bUseFrontLayerDirectLighting;
+						#else
+						const bool bExcludeMegaLights = false;
+						#endif
 
 						FDeferredLightingSplit ForwardDirectLighting = GetForwardDirectLightingSplit(
 							In.SvPosition.xy,
-							GridIndex, MaterialParameters.WorldPosition_CamRelative, MaterialParameters.CameraVector, GBuffer, NearestResolvedDepthScreenUV, MaterialParameters.PrimitiveId, EyeIndex, Dither, 
+							GridIndex, MaterialParameters.WorldPosition_CamRelative, MaterialParameters.CameraVector, GBuffer, NearestResolvedDepthScreenUV, MaterialParameters.PrimitiveId, EyeIndex, bExcludeMegaLights, Dither,
 							DirectionalLightCloudShadow, DirectionalLightAtmosphereTransmittance, DirectionalLightShadow,
 							bSeparateWaterMainDirLightLuminance, SeparatedWaterMainDirLightLuminance,
 							bSkipMainDirLightVirtualShadowMapEvaluation);
@@ -1413,24 +1492,6 @@ void FPixelShaderInOut_MainPS(
 							Color += ForwardDirectLighting.SpecularLighting.rgb;
 						#endif
 					}
-					#if TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
-					else
-					{
-						float3 TLVDiffuseLighting;
-						float3 TLVSpecularLighting;
-						GetTranslucencyVolumeLighting(MaterialParameters, PixelMaterialInputs, BasePassInterpolants, GBuffer, IndirectIrradiance, TLVDiffuseLighting, TLVSpecularLighting);
-						DiffuseColor += TLVDiffuseLighting;
-						ColorSeparateSpecular += TLVSpecularLighting;
-					
-						#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
-							DiffuseColor += TLVDiffuseLighting;
-							ColorSeparateSpecular += TLVSpecularLighting;
-						#else
-							Color += TLVDiffuseLighting;
-							Color += TLVSpecularLighting;
-						#endif
-					}
-					#endif // TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
 				#endif
 			#endif
 				// No IBL for water in deferred: that is skipped because it is done in the water composite pass. It should however be applied when using forward shading in order to get reflection without the water composite pass.
@@ -1503,7 +1564,7 @@ void FPixelShaderInOut_MainPS(
 	float2 NDC = MaterialParameters.ScreenPosition.xy / MaterialParameters.ScreenPosition.w;
 	float2 ScreenUV = NDC * ResolvedView.ScreenPositionScaleBias.xy + ResolvedView.ScreenPositionScaleBias.wz;
 	float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(In.SvPosition);
-	float4 HeterogeneousVolumeResult = saturate(AVSM_SampleCameraRadianceAndTransmittance4(ScreenUV, TranslatedWorldPosition, ResolvedView.TranslatedWorldCameraOrigin));
+	float4 HeterogeneousVolumeResult = AVSM_SampleCameraRadianceAndTransmittance4(ScreenUV, TranslatedWorldPosition, ResolvedView.TranslatedWorldCameraOrigin);
 	Fogging.rgb = HeterogeneousVolumeResult.rgb + Fogging.rgb * HeterogeneousVolumeResult.a;
 	Fogging.a *= HeterogeneousVolumeResult.a;
 #endif // ADAPTIVE_VOLUMETRIC_SHADOW_MAP
@@ -1666,6 +1727,8 @@ void FPixelShaderInOut_MainPS(
 		// Combine top layer opacity with water transmittance (grey scale)
 		Opacity = 1.0 - ((1.0 - Opacity) * dot(WaterLighting.WaterToSceneToLightTransmittance, float3(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)));
 #else
+		const float4 SLWRefractionMinMaxUV = GetSingleLayerWaterRefractionUVMinMax(SingleLayerWater.SceneWithoutSingleLayerWaterTextureSize, SingleLayerWater.SceneWithoutSingleLayerWaterInvTextureSize);
+
 		Color += EvaluateWaterVolumeLighting(
 			MaterialParameters, PixelMaterialInputs, ResolvedView,
 			DirectionalLightShadow * DirectionalLightCloudShadow,
@@ -1673,8 +1736,8 @@ void FPixelShaderInOut_MainPS(
 			SingleLayerWater.SceneWithoutSingleLayerWaterTextureSize,
 			SingleLayerWater.SceneWithoutSingleLayerWaterInvTextureSize,
 			SingleLayerWater.SceneColorWithoutSingleLayerWaterTexture, SingleLayerWaterSceneColorSampler,
-			SingleLayerWater.SceneWithoutSingleLayerWaterMinMaxUV.xy,
-			SingleLayerWater.SceneWithoutSingleLayerWaterMinMaxUV.zw,
+			SLWRefractionMinMaxUV.xy,
+			SLWRefractionMinMaxUV.zw,
 			SingleLayerWater.RefractionMaskTexture,
 			Specular, SingleLayerWater.DistortionParams,
 			SunIlluminance, WaterDiffuseIndirectIlluminance, EnvBrdf,
@@ -1713,17 +1776,7 @@ void FPixelShaderInOut_MainPS(
 #if SUBSTRATE_ENABLED && !SUBSTRATE_OPTIMIZED_UNLIT
 
 #if SUBSTRATE_INLINE_SHADING
-	// We must normalize each normal and tangent to avoid non normalised vectors due to per vertex interpolation or texture filtering,
-	// for the deferred (our packing relies on normalized normal) and forward (normals are going to be used as-is from registers) paths.
-	UNROLL
-	for (uint i = 0; i < SubstratePixelHeader.SharedLocalBases.Count; ++i)
-	{
-		SubstratePixelHeader.SharedLocalBases.Normals[i] = normalize(SubstratePixelHeader.SharedLocalBases.Normals[i]);
-		if (SubstrateGetSharedLocalBasisType(SubstratePixelHeader.SharedLocalBases.Types, i) == SUBSTRATE_BASIS_TYPE_TANGENT)
-		{
-			SubstratePixelHeader.SharedLocalBases.Tangents[i] = normalize(SubstratePixelHeader.SharedLocalBases.Tangents[i]);
-		}
-	}
+	SanitizeAndNormalizeSharedLocalBases(SubstratePixelHeader.SharedLocalBases, MaterialParameters.TangentToWorld);
 #endif
 
 	// Export non-unlit materials (opaque or translucent)
@@ -1883,7 +1936,8 @@ void FPixelShaderInOut_MainPS(
 			V,
 			SurfaceWorldNormal,
 			MaterialParameters.WorldPosition_CamRelative,
-			0.0f // Curvature
+			0.0f, // Curvature
+			Dither
 			);
 		
 		// Propagate some more data
@@ -1892,6 +1946,10 @@ void FPixelShaderInOut_MainPS(
 		GBuffer.Depth = MaterialParameters.ScreenPosition.w;
 		// GBuffer.SelectiveOutputMask is setup above.
 		EmissiveLuminance = Export.EmissiveLuminance;
+
+	#if USE_DEVELOPMENT_SHADERS
+		TopLayerData.UnlitViewBaseColor = Export.UnlitViewBaseColor;
+	#endif
 		
 		// Patch material parameter to not have to change SetGBufferForShadingModel for now
 		MaterialParameters.WorldNormal = Export.WorldNormal;
@@ -1917,6 +1975,13 @@ void FPixelShaderInOut_MainPS(
 			Dither,
 			Export.ShadingModelID
 			);
+
+		// If a material is marked as aniso on the CPU, but actually does not have anisotropy for the current pixel, remove it.
+		if (Export.Anisotropy == 0)
+		{
+			RemoveAnisotropyFromSelectiveOutputMask(GBuffer.SelectiveOutputMask);
+		}
+
 		GBuffer.SpecularColor = ComputeF0(GBuffer.Specular, GBuffer.BaseColor, GBuffer.Metallic);
 		GBuffer.DiffuseColor = GBuffer.BaseColor - GBuffer.BaseColor * GBuffer.Metallic;
 
@@ -2450,7 +2515,7 @@ void FPixelShaderInOut_MainPS(
 			Out.MRT[0] = half4(0, 0, 0, 0);
 			Out.MRT[1] = half4(1, 1, 1, 1);
 		}
-		#elif SUBSTRATE_TRANSLUCENT_MATERIAL
+		#elif SUBSTRATE_TRANSLUCENT_MATERIAL && !MATERIAL_DOMAIN_POSTPROCESS
 		{
 			#if SUBSTRATE_BLENDING_COLOREDTRANSMITTANCEONLY
 			AddOITSample(uint2(In.SvPosition.xy), float3(0, 0, 0), FoggedColor, MaterialParameters.ScreenPosition.w);
@@ -2517,15 +2582,15 @@ void FPixelShaderInOut_MainPS(
 			float MaterialIOR = DielectricF0RGBToIor(ComputeF0(Specular, BaseColor, Metallic));
 		#endif
 		
-		// Match path tracing first intersection. Multiple intersections are biased.
+		// When material IOR is active and not 1.0f, it is fully opaque and match path tracing.
 		#if SUBSTRATE_TRANSLUCENT_MATERIAL
 			#if !MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT && !SUBSTRATE_BLENDING_ALPHAHOLDOUT
-				float DualBlendSurfaceCoverageMix = 1 - DualBlendSurfaceCoverage * (1 - DualBlendSurfaceCoverage);
-				DualBlendSurfaceCoverage = select(MaterialIOR != 0.0, DualBlendSurfaceCoverageMix, DualBlendSurfaceCoverage);
+				float DualBlendSurfaceCoverageMix = 1.0f;
+				DualBlendSurfaceCoverage = select(MaterialIOR != 0.0 && MaterialIOR != 1.0f, DualBlendSurfaceCoverageMix, DualBlendSurfaceCoverage);
 			#endif
 		#elif MATERIALBLENDING_TRANSLUCENT
-			float OpacityMix =  1 - Opacity * (1 - Opacity);
-			Opacity = select(MaterialIOR != 0.0, OpacityMix, Opacity);
+			float OpacityMix = 1.0f;
+			Opacity = select(MaterialIOR != 0.0 && MaterialIOR != 1.0f, OpacityMix, Opacity);
 		#endif
 	#endif 
 	
@@ -2654,14 +2719,15 @@ void FPixelShaderInOut_MainPS(
 //		- Pixel depth offset prevents the usage of early depth test because the depth is generated in shader. So we can only relay on LateZ in this case.
 //		- DEPTHSTENCIL_EARLYTEST_LATEWRITE does not help in this case due to UAV writes we need to skip.
 //		- In order to avoid UAV writes, we will run in shader manual depth tests.
+//		- We also disable early depth test when runnning editor primitive alpha-to-coverage (for instance masked LevelGridMaterial)
 #if IS_NANITE_PASS
 	// Even with masking and/or pixel depth offset, Nanite never uses actual clip() or SV_Depth
-	#define PIXELSHADER_EARLYDEPTHSTENCIL EARLYDEPTHSTENCIL
-#elif !OUTPUT_PIXEL_DEPTH_OFFSET
 	#define PIXELSHADER_EARLYDEPTHSTENCIL EARLYDEPTHSTENCIL
 #elif COMPILER_SUPPORTS_DEPTHSTENCIL_EARLYTEST_LATEWRITE
 	// If we support early depth test with late write behaviour then use it since we may be using discard, or modifying depth
 	#define PIXELSHADER_EARLYDEPTHSTENCIL DEPTHSTENCIL_EARLYTEST_LATEWRITE
+#elif !OUTPUT_PIXEL_DEPTH_OFFSET && !(EDITOR_ALPHA2COVERAGE && MATERIALBLENDING_MASKED)
+	#define PIXELSHADER_EARLYDEPTHSTENCIL EARLYDEPTHSTENCIL
 #endif
 
 #else // SUBSTRATE_OPAQUE_DEFERRED

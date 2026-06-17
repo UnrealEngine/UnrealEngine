@@ -2,18 +2,24 @@
 
 #pragma once
 
+#include "PropertyBindingTypes.h"
 #include "SceneStateEnums.h"
 #include "SceneStateRange.h"
 #include "SceneStateReentryGuard.h"
+#include "StructUtils/PropertyBag.h"
 #include "SceneState.generated.h"
 
+#define UE_API SCENESTATE_API
+
 struct FConstStructView;
+struct FInstancedStructContainer;
 struct FSceneStateExecutionContext;
 struct FSceneStateInstance;
 struct FStructView;
 
 namespace UE::SceneState::Editor
 {
+	class FBindingCompiler;
 	class FBlueprintCompilerContext;
 	class FStateMachineCompiler;
 
@@ -42,13 +48,19 @@ struct FSceneState
 	GENERATED_BODY()
 
 	/** Called the state becomes the active state in its parent state machine */
-	SCENESTATE_API void Enter(const FSceneStateExecutionContext& InContext) const;
+	UE_API void Enter(const FSceneStateExecutionContext& InContext) const;
 
 	/** Called on every tick while the state is active */
-	SCENESTATE_API void Tick(const FSceneStateExecutionContext& InContext, float InDeltaSeconds) const;
+	UE_API void Tick(const FSceneStateExecutionContext& InContext, float InDeltaSeconds) const;
 
 	/** Called when the state is no longer active in its parent state machine */
-	SCENESTATE_API void Exit(const FSceneStateExecutionContext& InContext) const;
+	UE_API void Exit(const FSceneStateExecutionContext& InContext) const;
+
+	/** Get the template parameters of the state */
+	const FInstancedPropertyBag& GetParameters() const;
+
+	/** Get the template parameter struct */
+	const UStruct* GetParametersStruct() const;
 
 	FSceneStateRange GetTaskRange() const
 	{
@@ -71,20 +83,23 @@ struct FSceneState
 	}
 
 	/** Starts pending tasks whose prerequisites are satisfied */
-	void UpdateActiveTasks(const FSceneStateExecutionContext& InContext, FSceneStateInstance& InInstance) const;
+	void UpdateActiveTasks(const FSceneStateExecutionContext& InContext, FSceneStateInstance& InStateInstance) const;
 
 	/** Returns the State Name used for logging. Returns an empty string view if metadata is not available */
 	FStringView GetStateName(const FSceneStateExecutionContext& InContext) const;
 
 	/** Returns whether there's any Task pending to finish */
-	SCENESTATE_API bool HasPendingTasks(const FSceneStateExecutionContext& InContext) const;
+	UE_API bool HasPendingTasks(const FSceneStateExecutionContext& InContext) const;
 
 	/** Called on start to create the required task instances that will run for this state */
-	SCENESTATE_API void AllocateTaskInstances(const FSceneStateExecutionContext& InContext, TConstArrayView<FConstStructView> InTemplateTaskInstances) const;
+	UE_INTERNAL UE_API void AllocateTaskInstances(const FSceneStateExecutionContext& InContext, TConstArrayView<FConstStructView> InTemplateTaskInstances) const;
 
 private:
+	/** Applies Bindings to the given state instance */
+	bool ApplyBindings(const FSceneStateExecutionContext& InContext, FSceneStateInstance& InStateInstance) const;
+
 	/** Instances the instanced references in source data into the target data using the provided duplication functor */
-	SCENESTATE_API void InstanceTaskObjects(UObject* InOuter
+	UE_INTERNAL UE_API void InstanceTaskObjects(UObject* InOuter
 		, TConstArrayView<FStructView> InTargets
 		, TConstArrayView<FConstStructView> InSources
 		, TFunctionRef<UObject*(FObjectDuplicationParameters&)> InDuplicationFunc) const;
@@ -94,6 +109,14 @@ private:
 
 	/** Removes all the event data that was captured by the handlers this state owns */
 	void ResetCapturedEvents(const FSceneStateExecutionContext& InContext) const;
+
+	/** Template parameters to use for the state instances */
+	UPROPERTY()
+	FInstancedPropertyBag Parameters;
+
+	/** Bindings batch where this state is the target */
+	UPROPERTY()
+	FPropertyBindingIndex16 BindingsBatch;
 
 	/** Index and Count of the tasks that belong to this state. */
 	UPROPERTY()
@@ -117,6 +140,9 @@ private:
 	 */
 	UE::SceneState::FReentryHandle ReentryHandle;
 
+	friend UE::SceneState::Editor::FBindingCompiler;
 	friend UE::SceneState::Editor::FBlueprintCompilerContext;
 	friend UE::SceneState::Editor::FStateMachineCompiler;
 };
+
+#undef UE_API

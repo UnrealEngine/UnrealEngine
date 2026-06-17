@@ -14,6 +14,8 @@
 //  UMassApplyForceProcessor
 //----------------------------------------------------------------------//
 
+#include "MassSpringMovementFragments.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassMovementProcessors)
 
 UMassApplyForceProcessor::UMassApplyForceProcessor()
@@ -80,6 +82,8 @@ void UMassApplyMovementProcessor::ConfigureQueries(const TSharedRef<FMassEntityM
 	EntityQuery.AddRequirement<FMassVelocityFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassDesiredMovementFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddConstSharedRequirement<FSpringMovementSettings>(EMassFragmentPresence::None);	// Do not apply simple movement processor if spring is being used
+	EntityQuery.AddTagRequirement<FMassCustomMovementTag>(EMassFragmentPresence::None);	// Do not apply if a custom movement processor handles this entity
 	EntityQuery.AddTagRequirement<FMassOffLODTag>(EMassFragmentPresence::None);
 	EntityQuery.AddTagRequirement<FMassCodeDrivenMovementTag>(EMassFragmentPresence::All);
 

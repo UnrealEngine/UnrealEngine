@@ -10,6 +10,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "GlobalStatusBarExtension.h"
 #include "Internationalization/Text.h"
+#include "Styling/SlateColor.h"
 #include "Templates/Tuple.h"
 #include "UObject/NameTypes.h"
 #include "StatusBarSubsystem.generated.h"
@@ -21,6 +22,7 @@ class SWindow;
 class SWidget;
 class SDockTab;
 struct FWidgetDrawerConfig;
+struct FSlateBrush;
 
 template<typename ObjectType> 
 class TAttribute;
@@ -183,6 +185,20 @@ public:
 	 */
 	UE_API FStatusBarMessageHandle PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText);
 	UE_API FStatusBarMessageHandle PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage);
+
+	/**
+	 * Pushes a new status bar message with a custom icon brush and color.
+	 * Useful for contextual indicators (e.g. a red record icon during recording).
+	 *
+	 * @param StatusBarName The name of the status bar to push messages to
+	 * @param InMessage The message to display
+	 * @param InHintText Optional hint text. Highlighted to stand out
+	 * @param InIconBrush Custom icon brush. Pass nullptr to use the default help icon
+	 * @param InIconColor Color/opacity for the icon, supports dynamic attributes for pulsing effects
+	 * @return A handle to the message for clearing it later
+	 */
+	UE_API FStatusBarMessageHandle PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText,
+		const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor);
 
 	/**
 	 * Removes a message from the status bar.  When messages are removed the previous message on the stack (if any) is displayed

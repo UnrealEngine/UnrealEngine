@@ -42,8 +42,8 @@ namespace HordeServer.Tests.Accounts
 			Assert.IsNotNull(account2);
 			Assert.AreEqual(account.Id, account2.Id);
 
-			await Assert.ThrowsExceptionAsync<LoginAlreadyTakenException>(() => accountCollection.CreateAsync(new CreateAccountOptions("Bill", "bob")));
-			await Assert.ThrowsExceptionAsync<LoginAlreadyTakenException>(() => account2.UpdateAsync(new UpdateAccountOptions { Login = "admin" }));
+			await Assert.ThrowsExactlyAsync<LoginAlreadyTakenException>(() => accountCollection.CreateAsync(new CreateAccountOptions("Bill", "bob")));
+			await Assert.ThrowsExactlyAsync<LoginAlreadyTakenException>(() => account2.UpdateAsync(new UpdateAccountOptions { Login = "admin" }));
 		}
 	}
 }

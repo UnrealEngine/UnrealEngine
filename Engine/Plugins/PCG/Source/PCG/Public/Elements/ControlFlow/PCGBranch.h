@@ -5,6 +5,12 @@
 
 #include "PCGBranch.generated.h"
 
+namespace PCGBranchConstants
+{
+	extern PCG_API const FName OutputLabelA;
+	extern PCG_API const FName OutputLabelB;
+}
+
 /**
  * Routes input data to one of two outputs, based on a boolean condition.
  */
@@ -30,6 +36,7 @@ public:
 protected:
 #if WITH_EDITOR
 	virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
+	virtual bool IsGPUFriendly(const FPCGPreConfiguredSettingsInfo* PreconfiguredInfo = nullptr) const override { return true; }
 #endif
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;

@@ -141,7 +141,7 @@ namespace AutomationTool
 				}
 			}
 
-			UnrealBuildTool.InstalledPlatformInfo.WriteConfigFileEntries(InstalledConfigs, ref IniLines);
+			UnrealBuildTool.InstalledPlatformInfo.WriteConfigFileEntries(InstalledConfigs, IniLines);
 
 			if (!String.IsNullOrEmpty(AnalyticsTypeOverride))
 			{

@@ -12,7 +12,7 @@ class IPhysicsReplicationLODAsync;
 class IPhysicsReplicationLOD // Game Thread API
 {
 public:
-	virtual ~IPhysicsReplicationLOD() { }
+	virtual ~IPhysicsReplicationLOD() = default;
 
 	virtual void SetEnabled(const bool bInEnabled) = 0;
 	virtual bool IsEnabled() const = 0;
@@ -31,14 +31,12 @@ struct FPhysicsRepLodData
 	: DataAssigned(false)
 	, AlignedTime(0.0f)
 	, AlignedFrame(0)
-	, ReplicationMode(EPhysicsReplicationMode::PredictiveInterpolation)
 	, bKinematic(false)
 	{};
 
 	bool DataAssigned;
 	float AlignedTime;
 	int32 AlignedFrame;
-	EPhysicsReplicationMode ReplicationMode;
 	bool bKinematic;
 
 	void Reset()
@@ -46,7 +44,6 @@ struct FPhysicsRepLodData
 		DataAssigned = false;
 		AlignedTime = 0.0f;
 		AlignedFrame = 0;
-		ReplicationMode = EPhysicsReplicationMode::PredictiveInterpolation;
 		bKinematic = false;
 	}
 };
@@ -54,7 +51,7 @@ struct FPhysicsRepLodData
 class IPhysicsReplicationLODAsync // Physics Thread API
 {
 public:
-	virtual ~IPhysicsReplicationLODAsync() { }
+	virtual ~IPhysicsReplicationLODAsync() = default;
 
 	virtual bool IsEnabled() const = 0;
 

@@ -26,7 +26,11 @@ public:
 	virtual void Initialize(FLiveLinkSubjectKey InSubjectKey, TSubclassOf<ULiveLinkRole> InRole, ILiveLinkClient* InLiveLinkClient) override
 	{
 		ULiveLinkAnimationVirtualSubject::Initialize(InSubjectKey, InRole, InLiveLinkClient);
-		OutboundName = InSubjectKey.SubjectName.ToString();
+
+		if (OutboundName.IsEmpty())
+		{
+			OutboundName = InSubjectKey.SubjectName.ToString();
+		}
 
 		FLiveLinkClient* Client = &IModularFeatures::Get().GetModularFeature<FLiveLinkClient>(FLiveLinkClient::ModularFeatureName);
 		Source = Client->GetSourceType(InSubjectKey.Source).ToString();
@@ -34,18 +38,8 @@ public:
 
 	virtual FText GetDisplayName() const override
 	{
-		FText DisplayName;
-
-		if (*OutboundName == SubjectKey.SubjectName)
-		{
-			DisplayName = FText::FromName(SubjectKey.SubjectName);
-		}
-		else
-		{
-			DisplayName = FText::Format(INVTEXT("{0} ({1})"), FText::FromString(OutboundName), FText::FromName(SubjectKey.SubjectName));
-		}
-
-		return DisplayName;
+		// In the case of Virtual Subjects, we don't care about the original name.
+		return FText::FromString(OutboundName);
 	}
 
 	virtual FName GetRebroadcastName() const override

@@ -2,6 +2,8 @@
 
 // Module includes
 #include "OnlineIdentityFacebook.h"
+#include "Apple/AppleAsyncTask.h"
+#include "Apple/AppleStringUtils.h"
 #include "OnlineSharingFacebook.h"
 #include "OnlineSubsystemFacebookPrivate.h"
 #include "Interfaces/OnlineSharingInterface.h"
@@ -156,7 +158,7 @@ bool FOnlineIdentityFacebook::Login(int32 LocalUserNum, const FOnlineAccountCred
 						FString ErrorStr;
 						if(error)
 						{
-							ErrorStr = FString::Printf(TEXT("[%d] %s"), [error code], *FString([error localizedDescription]));
+							ErrorStr = FString::Printf(TEXT("[%lld] %s"), [error code], *FString([error localizedDescription]));
 							UE_LOG_ONLINE_IDENTITY(Display, TEXT("[FBSDKLoginManager logInFromViewController = %s]"), *ErrorStr);
 
 						}

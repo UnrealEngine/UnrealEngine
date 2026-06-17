@@ -16,7 +16,7 @@ namespace UE::PoseSearch
 		FDatabasePreviewScene(
 			ConstructionValues CVs,
 			const TSharedRef<FDatabaseEditor>& Editor);
-		~FDatabasePreviewScene() {}
+		~FDatabasePreviewScene() = default;
 
 		virtual void Tick(float InDeltaTime) override;
 

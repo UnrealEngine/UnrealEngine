@@ -13,6 +13,9 @@ class FPluginReferenceViewerUtils
 {
 public:
 	/* Helper that returns array of Asset dependencies for a given plugin*/
+	static UE_API TMap<FAssetIdentifier, TArray<FAssetIdentifier>> GetAssetDependencyMap(const TSharedRef<IPlugin>& InPlugin);
+
+	/* Helper that returns array of Asset dependencies for a given plugin*/
 	static UE_API TArray<FAssetIdentifier> GetAssetDependencies(const TSharedRef<IPlugin>& InPlugin);
 
 	/* Helper that will split plugin dependencies by their owning plugin*/
@@ -23,6 +26,9 @@ public:
 
 	/* Exports the number of references from each plugin to their plugin dependencies. References include; assets, scripts and named references*/
 	static UE_API void ExportPlugins(const TArray<FString>& InPlugins, const FString& InFilename);
+
+	/* Exports to a .csv file the list of asset references that exist between the plugin and one of it's plugin dependencies by asset */
+	static UE_API void ExportAssetReference(const FString& InPlugin, const FString& InReference, const FString& InFilename);
 
 	/* Exports to a .csv file the list of asset references that exist between the plugin and one of it's plugin dependencies */
 	static UE_API void ExportReference(const FString& InPlugin, const FString& InReference, const FString& InFilename);

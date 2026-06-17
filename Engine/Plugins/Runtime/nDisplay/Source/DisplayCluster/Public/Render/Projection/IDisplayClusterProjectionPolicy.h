@@ -11,6 +11,7 @@ class IDisplayClusterWarpBlend;
 class IDisplayClusterWarpPolicy;
 class UMeshComponent;
 class USceneComponent;
+class UCameraComponent;
 struct FDisplayClusterConfigurationProjection;
 struct FMinimalViewInfo;
 
@@ -105,6 +106,14 @@ public:
 	 * which contains the calibrated geometry data used for the warp.
 	 */
 	virtual USceneComponent* const GetOriginComponent() const
+	{
+		return nullptr;
+	}
+
+	/**
+	 * Returns the camera component driving this projection policy, or nullptr if the policy does not use one.
+	 */
+	virtual UCameraComponent* GetCameraComponent() const
 	{
 		return nullptr;
 	}
@@ -331,6 +340,18 @@ public:
 	* @return true is success.
 	*/
 	virtual bool IsFrustumRotatedToFitContextSize(IDisplayClusterViewport* InViewport, const uint32 InContextNum)
+	{
+		return false;
+	}
+
+	/** Returns true if the frustum has been rotated to fit the context size.
+	*
+	* @param InViewportProxy - The owning viewport proxy
+	* @param InContextNum - Index of view that is being processed for this viewport
+	*
+	* @return True if succeeded.
+	*/
+	virtual bool IsFrustumRotatedToFitContextSize_RenderThread(const IDisplayClusterViewportProxy* InViewportProxy, const uint32 InContextNum)
 	{
 		return false;
 	}

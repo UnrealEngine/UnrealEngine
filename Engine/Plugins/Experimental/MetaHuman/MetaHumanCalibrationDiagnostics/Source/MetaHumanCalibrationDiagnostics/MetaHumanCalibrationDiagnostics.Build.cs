@@ -12,12 +12,12 @@ public class MetaHumanCalibrationDiagnostics : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
-			"CaptureDataCore"
+			"CaptureDataCore",
+			"MetaHumanCalibrationCore"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"MetaHumanCalibrationLib",
-			"MetaHumanCalibrationCore",
 			"CaptureDataEditor",
 			"CaptureDataUtils",
 			"SlateCore",

@@ -99,8 +99,8 @@ public:
 	UE_API class UEdGraphNode_Reference* RefilterGraph();
 
 	UE_INTERNAL bool IsShowingContentVersePath() const { return bShowingContentVersePath; }
-	UE_API UE_INTERNAL void SetShowingContentVersePath(bool bInShowingContentVersePath);
-	UE_API UE_INTERNAL void UpdatePaths();
+	UE_INTERNAL UE_API void SetShowingContentVersePath(bool bInShowingContentVersePath);
+	UE_INTERNAL UE_API void UpdatePaths();
 
 	using FIsAssetIdentifierPassingSearchFilterCallback = TFunction<bool(const FAssetIdentifier&)>;
 	UE_DEPRECATED(5.7, "Call SetDoesAssetPassSearchFilterCallback instead.")

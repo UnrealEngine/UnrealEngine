@@ -12,7 +12,6 @@ struct FAlignUVMeshNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FAlignUVMeshNode, "AlignUVMeshNode", "MeshResizing", "Align UV Mesh")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("UDataflowMesh"), "ResizingMesh", "UVChannelIndex")
 
 public:
 
@@ -26,7 +25,7 @@ private:
 	UPROPERTY(meta = (DataflowInput))
 	TObjectPtr<UDataflowMesh> BaseMesh;
 
-	UPROPERTY(EditAnywhere, Category = "Align", meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "UVChannelIndex", ClampMin = 0, ClampMax = 7, UIMin = 0, UIMax = 7))
+	UPROPERTY(EditAnywhere, Category = "Align", meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "UVChannelIndex", DataflowUVChannel, ClampMin = 0, ClampMax = 7, UIMin = 0, UIMax = 7))
 	int32 UVChannelIndex = 0;
 
 	/** Base UV channel index in case it differs from the ResizingMesh UV channel index, or -1 to use the same channel. */

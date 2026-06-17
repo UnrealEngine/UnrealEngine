@@ -13,8 +13,8 @@
 #endif // WITH_EDITOR
 #include "EdGraphSchema_K2.h"
 #include "EdGraphSchema_K2_Actions.h"
-#include "K2Node_ComponentBoundEvent.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "WidgetBlueprintOperationUtils.h"
 
 #include "Algo/Transform.h"
 #include "BlueprintModes/WidgetBlueprintApplicationModes.h"
@@ -103,6 +103,22 @@ private:
 	TSharedPtr<FEdGraphSchemaAction> Action;
 };
 
+bool FBlueprintWidgetCustomization::IsBindableEvent(const FProperty* Property)
+{
+	static const FName IsBindableEventName(TEXT("IsBindableEvent"));
+
+	if (const FDelegateProperty* DelegateProperty = CastField<FDelegateProperty>(Property))
+	{
+		//TODO Remove the code to use ones that end with "Event".  Prefer metadata flag.
+		if (DelegateProperty->HasMetaData(IsBindableEventName) || DelegateProperty->GetName().EndsWith(TEXT("Event")))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 TSharedRef<SWidget> FBlueprintWidgetCustomization::MakePropertyBindingWidget(TWeakPtr<FWidgetBlueprintEditor> InEditor, UFunction* SignatureFunction, TSharedRef<IPropertyHandle> InPropertyHandle, TWeakPtr<IDetailsView> InDetailsView, bool bInGeneratePureBindings, bool bAllowDetailsPanelLegacyBinding, EPropertyBindingMode Mode)
 {
 	if (!IModularFeatures::Get().IsModularFeatureAvailable("PropertyAccessEditor"))
@@ -131,6 +147,10 @@ TSharedRef<SWidget> FBlueprintWidgetCustomization::MakePropertyBindingWidget(TWe
 	}
 
 	UWidgetBlueprint* WidgetBlueprint = InEditor.Pin()->GetWidgetBlueprintObj();
+
+	const bool bIsBindableEvent = IsBindableEvent(InPropertyHandle->GetProperty());
+	UUMGEditorProjectSettings* UMGEditorProjectSettings = GetMutableDefault<UUMGEditorProjectSettings>();
+	const bool bCanUseNewBinding = UMGEditorProjectSettings->bUseNewBindingFromDetailsView && !bIsBindableEvent;
 
 	TArray<TSharedPtr<FExtender>> MenuExtenders;
 
@@ -324,10 +344,10 @@ TSharedRef<SWidget> FBlueprintWidgetCustomization::MakePropertyBindingWidget(TWe
 			return HasPropertyBindings(InEditor, InPropertyHandle);
 		});
 
-	Args.OnCanUseCustomGenerateMenu = FOnHasAnyBindings::CreateLambda([InEditor, InPropertyHandle, Mode]()
+	Args.OnCanUseCustomGenerateMenu = FOnHasAnyBindings::CreateLambda([InEditor, InPropertyHandle, Mode, bCanUseNewBinding]()
 		{
 			UUMGEditorProjectSettings* UMGEditorProjectSettings = GetMutableDefault<UUMGEditorProjectSettings>();
-			return UMGEditorProjectSettings->bUseNewBindingFromDetailsView &&
+			return bCanUseNewBinding &&
 					((Mode == EPropertyBindingMode::Value) || !HasPropertyBindings(InEditor, InPropertyHandle));
 		});
 
@@ -650,14 +670,12 @@ TSharedRef<SWidget> FBlueprintWidgetCustomization::MakePropertyBindingWidget(TWe
 	});
 
 	Args.bGeneratePureBindings = bInGeneratePureBindings;
-	Args.bAllowNewBindings = bAllowDetailsPanelLegacyBinding;
+	Args.bAllowNewBindings = bAllowDetailsPanelLegacyBinding || bIsBindableEvent;
 	Args.bUseLinkIconStyle = true;
+	Args.bAllowFunctionBindings = !bCanUseNewBinding;
+	Args.bAllowPropertyBindings = !bCanUseNewBinding;
 
-	UUMGEditorProjectSettings* UMGEditorProjectSettings = GetMutableDefault<UUMGEditorProjectSettings>();
-	Args.bAllowFunctionBindings = !UMGEditorProjectSettings->bUseNewBindingFromDetailsView;
-	Args.bAllowPropertyBindings = !UMGEditorProjectSettings->bUseNewBindingFromDetailsView;
-
-	if (Mode == EPropertyBindingMode::Extension)
+	if (Mode == EPropertyBindingMode::Extension && !bIsBindableEvent)
 	{
 		Args.bLinkIconStyleCompactMode = UMGEditorProjectSettings->bUseCompactLinkButtonInExtension;
 		Args.bCanDisplayLinkIcon = true;
@@ -665,7 +683,7 @@ TSharedRef<SWidget> FBlueprintWidgetCustomization::MakePropertyBindingWidget(TWe
 	else
 	{
 		Args.bLinkIconStyleCompactMode = false;
-		Args.bCanDisplayLinkIcon = false;
+		Args.bCanDisplayLinkIcon = bIsBindableEvent;
 	}
 
 	Args.OnGenerateMenu = FOnGetContent::CreateLambda([InEditor, Objects, InPropertyHandle, ActiveExtensions, InDetailsView]() -> TSharedRef<SWidget>
@@ -847,26 +865,10 @@ void FBlueprintWidgetCustomization::ResetToDefault_RemoveBinding(TSharedPtr<IPro
 
 FReply FBlueprintWidgetCustomization::HandleAddOrViewEventForVariable(const FName EventName, FName PropertyName, TWeakObjectPtr<UClass> PropertyClass)
 {
-	if (UBlueprint* BlueprintObj = Blueprint.Get())
+	if (UWidgetBlueprint* BlueprintObj = Blueprint.Get())
 	{
-		// Find the corresponding variable property in the Blueprint
-		FObjectProperty* VariableProperty = FindFProperty<FObjectProperty>(BlueprintObj->SkeletonGeneratedClass, PropertyName);
-
-		if (VariableProperty)
-		{
-			if (!FKismetEditorUtilities::FindBoundEventForComponent(BlueprintObj, EventName, VariableProperty->GetFName()))
-			{
-				FKismetEditorUtilities::CreateNewBoundEventForClass(PropertyClass.Get(), EventName, BlueprintObj, VariableProperty);
-			}
-			else
-			{
-				const UK2Node_ComponentBoundEvent* ExistingNode = FKismetEditorUtilities::FindBoundEventForComponent(BlueprintObj, EventName, VariableProperty->GetFName());
-				if (ExistingNode)
-				{
-					FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(ExistingNode);
-				}
-			}
-		}
+		FText ErrorMessage;
+		FWidgetBlueprintOperationUtils::BindToEventProperty(BlueprintObj, EventName, PropertyName, PropertyClass.Get(), true, ErrorMessage);
 	}
 
 	return FReply::Handled();
@@ -1040,8 +1042,6 @@ void FBlueprintWidgetCustomization::CustomizeDetails( IDetailLayoutBuilder& Deta
 
 void FBlueprintWidgetCustomization::PerformBindingCustomization(IDetailLayoutBuilder& DetailLayout, const TArrayView<UWidget*> Widgets)
 {
-	static const FName IsBindableEventName(TEXT("IsBindableEvent"));
-
 	bCreateMulticastEventCustomizationErrorAdded = false;
 	if ( Widgets.Num() == 1 )
 	{
@@ -1054,8 +1054,7 @@ void FBlueprintWidgetCustomization::PerformBindingCustomization(IDetailLayoutBui
 
 			if ( FDelegateProperty* DelegateProperty = CastField<FDelegateProperty>(*PropertyIt) )
 			{
-				//TODO Remove the code to use ones that end with "Event".  Prefer metadata flag.
-				if ( DelegateProperty->HasMetaData(IsBindableEventName) || DelegateProperty->GetName().EndsWith(TEXT("Event")) )
+				if ( IsBindableEvent(Property))
 				{
 					CreateEventCustomization(DetailLayout, DelegateProperty, Widget);
 				}

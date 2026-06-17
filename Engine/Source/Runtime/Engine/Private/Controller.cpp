@@ -22,6 +22,10 @@
 #include "GameFramework/PlayerState.h"
 #include "ObjectTrace.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/RemoteObject.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Controller)
 
 DEFINE_LOG_CATEGORY(LogController);
@@ -144,7 +148,7 @@ void AController::SetControlRotation(const FRotator& NewRotation)
 	}
 	else
 	{
-		//UE_LOG(LogPlayerController, Log, TEXT("Skipping SetControlRotation %s for %s (Pawn %s)"), *NewRotation.ToString(), *GetNameSafe(this), *GetNameSafe(GetPawn()));
+		//UE_LOGF(LogPlayerController, Log, "Skipping SetControlRotation %ls for %ls (Pawn %ls)", *NewRotation.ToString(), *GetNameSafe(this), *GetNameSafe(GetPawn()));
 	}
 }
 
@@ -321,7 +325,7 @@ void AController::Possess(APawn* InPawn)
 			LOCTEXT("ControllerPossessAuthorityOnly", "Possess function should only be used by the network authority for {0}"),
 			FText::FromName(GetFName())
 			));
-		UE_LOG(LogController, Warning, TEXT("Trying to possess %s without network authority! Request will be ignored."), *GetNameSafe(InPawn));
+		UE_LOGF(LogController, Warning, "Trying to possess %ls without network authority! Request will be ignored.", *GetNameSafe(InPawn));
 		return;
 	}
 
@@ -366,7 +370,7 @@ void AController::OnPossess(APawn* InPawn)
 
 	if (InPawn->GetController() != nullptr)
 	{
-		UE_CLOG(InPawn->GetController() == this, LogController, Warning, TEXT("Asking %s to possess pawn %s more than once; pawn will be restarted! Should call Unpossess first."), *GetNameSafe(this), *GetNameSafe(InPawn));
+		UE_CLOGF(InPawn->GetController() == this, LogController, Warning, "Asking %ls to possess pawn %ls more than once; pawn will be restarted! Should call Unpossess first.", *GetNameSafe(this), *GetNameSafe(InPawn));
 		InPawn->GetController()->UnPossess();
 	}
 
@@ -418,7 +422,7 @@ void AController::PawnPendingDestroy(APawn* inPawn)
 {
 	if ( IsInState(NAME_Inactive) )
 	{
-		UE_LOG(LogController, Log, TEXT("PawnPendingDestroy while inactive %s"), *GetName());
+		UE_LOGF(LogController, Log, "PawnPendingDestroy while inactive %ls", *GetName());
 	}
 
 	if ( inPawn != Pawn )
@@ -607,6 +611,31 @@ void AController::Destroyed()
 	Super::Destroyed();
 }
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+FRemoteServerId AController::GetPreferredRemoteServer() const
+{
+	TObjectPtr<APawn> PawnPtr = GetPawn();  // TObjectPtr by value, no auto-pull
+	if (!AutoRTFM::IsClosed() && PawnPtr.GetResidence() == EResidence::Remote)
+	{
+		// We are outside of a transaction (probably push migration step) and the
+		// Pawn is already on another server — that IS its preferred server
+		FRemoteServerId PawnServerId = UE::RemoteObject::Handle::GetOwnerServerId(PawnPtr.GetRemoteId());
+		if (PawnServerId.IsValid())
+		{
+			return PawnServerId;
+		}
+	}
+	else if (APawn* LocalPawn = PawnPtr.Get())
+	{
+		// Pawn is local — ask where it WANTS to be
+		return LocalPawn->GetPreferredRemoteServer();
+	}
+
+	// No Pawn — stay where we are (don't use spatial delegate; controllers
+	// without pawns have no meaningful location to determine preferred server)
+	return UE::RemoteObject::Handle::GetOwnerServerId(this);
+}
+#endif
 
 void AController::CleanupPlayerState()
 {
@@ -647,7 +676,7 @@ void AController::InitPlayerState()
 			TSubclassOf<APlayerState> PlayerStateClassToSpawn = GameMode->PlayerStateClass;
 			if (PlayerStateClassToSpawn.Get() == nullptr)
 			{
-				UE_LOG(LogPlayerController, Log, TEXT("AController::InitPlayerState: the PlayerStateClass of game mode %s is null, falling back to APlayerState."), *GameMode->GetName());
+				UE_LOGF(LogPlayerController, Log, "AController::InitPlayerState: the PlayerStateClass of game mode %ls is null, falling back to APlayerState.", *GameMode->GetName());
 				PlayerStateClassToSpawn = APlayerState::StaticClass();
 			}
 

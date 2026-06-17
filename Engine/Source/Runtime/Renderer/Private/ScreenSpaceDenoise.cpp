@@ -7,17 +7,18 @@
 #include "ScreenSpaceDenoise.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LightSceneProxy.h"
+#include "LightComponentId.h"
 #include "StaticBoundShaderState.h"
 #include "SceneUtils.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "SceneRenderTargetParameters.h"
-#include "ScenePrivate.h"
 #include "ClearQuad.h"
 #include "PipelineStateCache.h"
 #include "SceneTextureParameters.h"
 #include "SystemTextures.h"
 #include "Lumen/Lumen.h"
-
+#include "SceneViewState.h"
+#include "LightSceneInfo.h"
 
 // ---------------------------------------------------- Cvars
 
@@ -40,6 +41,13 @@ static TAutoConsoleVariable<int32> CVarShadowTemporalAccumulation(
 static TAutoConsoleVariable<int32> CVarShadowHistoryConvolutionSampleCount(
 	TEXT("r.Shadow.Denoiser.HistoryConvolutionSamples"), 1,
 	TEXT("Number of samples to use to convolve the history over time."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarShadowDenoiserTransmission(
+	TEXT("r.Shadow.Denoiser.Transmission"), 1,
+	TEXT("Whether to denoise the transmission component for ray traced shadow.\n")
+	TEXT(" 0: Use the raw transmission from the ray traced shadow pass.\n")
+	TEXT(" 1: Denoise the transmission, might have transmission bleeding (default)."),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarUseReflectionDenoiser(
@@ -1022,8 +1030,8 @@ class FSSDSpatialAccumulationCS : public FGlobalShader
 
 	class FStageDim : SHADER_PERMUTATION_ENUM_CLASS("DIM_STAGE", EStage);
 	class FUpscaleDim : SHADER_PERMUTATION_BOOL("DIM_UPSCALE");
-
-	using FPermutationDomain = TShaderPermutationDomain<FSignalProcessingDim, FStageDim, FUpscaleDim, FSignalBatchSizeDim, FMultiSPPDim>;
+	class FDenoiseTransmissionDim : SHADER_PERMUTATION_BOOL("DIM_DENOISE_TRANSMISSION");
+	using FPermutationDomain = TShaderPermutationDomain<FSignalProcessingDim, FStageDim, FUpscaleDim, FSignalBatchSizeDim, FMultiSPPDim, FDenoiseTransmissionDim>;
 	
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1092,6 +1100,14 @@ class FSSDSpatialAccumulationCS : public FGlobalShader
 			return false;
 		}
 
+		// transmission denoising permutation is only required to change for ShadowVisibilitymask 
+		// FinalOutput.
+		if (!(SignalProcessing == ESignalProcessing::ShadowVisibilityMask &&
+			PermutationVector.Get<FStageDim>() == EStage::FinalOutput))
+		{
+			PermutationVector.Set<FDenoiseTransmissionDim>(false);
+		}
+
 		// Compile out the shader if this permutation gets remapped.
 		if (RemapPermutationVector(PermutationVector) != PermutationVector)
 		{
@@ -1140,6 +1156,7 @@ class FSSDSpatialAccumulationCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSSDConvolutionMetaData, ConvolutionMetaData)
 
 		SHADER_PARAMETER_STRUCT(FSSDSignalTextures, SignalInput)
+		SHADER_PARAMETER_STRUCT(FSSDSignalTextures, OriginalInput)
 		SHADER_PARAMETER_STRUCT(FSSDSignalSRVs, SignalInputUint)
 		SHADER_PARAMETER_STRUCT(FSSDSignalUAVs, SignalOutput)
 
@@ -1600,7 +1617,7 @@ static void DenoiseSignalAtConstantPixelDensity(
 			FPlane(0, 1, 0, 0),
 			FPlane(0, 0, View.ProjectionMatrixUnadjustedForRHI.M[2][2], 1),
 			FPlane(0, 0, View.ProjectionMatrixUnadjustedForRHI.M[3][2], 0))
-			* View.ViewMatrices.GetInvProjectionMatrix());
+			* View.ViewMatrices.GetClipToView());
 
 		CommonParameters.BufferUVBilinearCorrection.X = (0.5f * PixelPositionToFullResPixel - FullResPixelOffset.X) / float(FullResBufferExtent.X);
 		CommonParameters.BufferUVBilinearCorrection.Y = (0.5f * PixelPositionToFullResPixel - FullResPixelOffset.Y) / float(FullResBufferExtent.Y);
@@ -2297,6 +2314,7 @@ static void DenoiseSignalAtConstantPixelDensity(
 			PassParameters->CommonParameters = CommonParameters;
 			PassParameters->ConvolutionMetaData = ConvolutionMetaData;
 			PassParameters->SignalInput = SignalHistory;
+			PassParameters->OriginalInput = InputSignal;
 			PassParameters->SignalOutput = CreateMultiplexedUAVs(GraphBuilder, *OutputSignal);
 
 			FSSDSpatialAccumulationCS::FPermutationDomain PermutationVector;
@@ -2304,6 +2322,7 @@ static void DenoiseSignalAtConstantPixelDensity(
 			PermutationVector.Set<FSignalBatchSizeDim>(Settings.SignalBatchSize);
 			PermutationVector.Set<FSSDSpatialAccumulationCS::FStageDim>(FSSDSpatialAccumulationCS::EStage::FinalOutput);
 			PermutationVector.Set<FMultiSPPDim>(true);
+			PermutationVector.Set<FSSDSpatialAccumulationCS::FDenoiseTransmissionDim>(CVarShadowDenoiserTransmission.GetValueOnRenderThread()!= 0);
 
 			TShaderMapRef<FSSDSpatialAccumulationCS> ComputeShader(View.ShaderMap, PermutationVector);
 			FComputeShaderUtils::AddPass(
@@ -2387,7 +2406,6 @@ public:
 		TStaticArray<FShadowVisibilityOutputs, IScreenSpaceDenoiser::kMaxBatchSize>& Outputs) const
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowsDenoiser, "DenoiseShadowVisibilityMasks");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowsDenoiser);
 
 		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
@@ -2446,19 +2464,19 @@ public:
 			// Get the packed penumbra and hit distance in Penumbra texture.
 			InputSignal.Textures[BatchedSignalId] = Parameters.InputTextures.Mask;
 
-			const ULightComponent* LightComponent = Settings.LightSceneInfo[BatchedSignalId]->Proxy->GetLightComponent();
-			TSharedPtr<FScreenSpaceDenoiserHistory>* PrevHistoryEntry = PreviousViewInfos->ShadowHistories.Find(LightComponent);
+			const FLightComponentId& LightComponentId = Settings.LightSceneInfo[BatchedSignalId]->Proxy->GetLightComponentId();
+			TSharedPtr<FScreenSpaceDenoiserHistory>* PrevHistoryEntry = PreviousViewInfos->ShadowHistories.Find(LightComponentId);
 			PrevHistories[BatchedSignalId] = PrevHistoryEntry ? PrevHistoryEntry->Get() : nullptr;
 			NewHistories[BatchedSignalId] = nullptr;
 				
 			if (!View.bStatePrevViewInfoIsReadOnly)
 			{
 				check(View.ViewState);
-				TSharedPtr<FScreenSpaceDenoiserHistory>* NewHistoryEntry = View.ViewState->PrevFrameViewInfo.ShadowHistories.Find(LightComponent);
+				TSharedPtr<FScreenSpaceDenoiserHistory>* NewHistoryEntry = View.ViewState->PrevFrameViewInfo.ShadowHistories.Find(LightComponentId);
 				if (NewHistoryEntry == nullptr)
 				{
 					FScreenSpaceDenoiserHistory* NewHistory = new FScreenSpaceDenoiserHistory;
-					View.ViewState->PrevFrameViewInfo.ShadowHistories.Emplace(LightComponent, NewHistory);
+					View.ViewState->PrevFrameViewInfo.ShadowHistories.Emplace(LightComponentId, NewHistory);
 					NewHistories[BatchedSignalId] = NewHistory;
 				}
 				else
@@ -2498,7 +2516,6 @@ public:
 		const FPolychromaticPenumbraHarmonics& Inputs) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowsDenoiser, "DenoisePolychromaticPenumbraHarmonics");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowsDenoiser);
 
 		FRDGTextureRef BlackDummy = GraphBuilder.RegisterExternalTexture(GSystemTextures.BlackDummy);
 		FRDGTextureRef WhiteDummy = GraphBuilder.RegisterExternalTexture(GSystemTextures.WhiteDummy);
@@ -2554,7 +2571,7 @@ public:
 
 		// Denoise the entire integrand signal.
 		// TODO(Denoiser): this assume all the lights are going into lowest frequency harmonic.
-		if (1)
+		#if (1)
 		{
 			const int32 HarmonicId = IScreenSpaceDenoiser::kMultiPolychromaticPenumbraHarmonics - 1;
 
@@ -2590,13 +2607,14 @@ public:
 				PrevHistories, NewHistories,
 				/* out */ &ComposePassParameters->SignalIntegrand);
 		}
-		else
+		#else
 		{
 			ComposePassParameters->SignalIntegrand.Textures[0] = WhiteDummy;
 			ComposePassParameters->SignalIntegrand.Textures[1] = BlackDummy;
 			ComposePassParameters->SignalIntegrand.Textures[2] = WhiteDummy;
 			ComposePassParameters->SignalIntegrand.Textures[3] = BlackDummy;
 		}
+		#endif
 
 		// Merges the different harmonics.
 		FSSDSignalTextures ComposedHarmonics;
@@ -2689,7 +2707,6 @@ public:
 		const FReflectionsRayTracingConfig RayTracingConfig) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ReflectionsDenoiser, "DenoiseReflections");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, ReflectionsDenoiser);
 
 		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
@@ -2736,7 +2753,6 @@ public:
 		const FReflectionsRayTracingConfig RayTracingConfig) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ReflectionsDenoiser, "DenoiseWaterReflections");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, ReflectionsDenoiser);
 		
 		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
@@ -2784,7 +2800,6 @@ public:
 		const FAmbientOcclusionRayTracingConfig RayTracingConfig) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, AmbientOcclusionDenoiser, "DenoiseAmbientOcclusion");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, AmbientOcclusionDenoiser);
 
 		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
@@ -2834,7 +2849,6 @@ public:
 		const FAmbientOcclusionRayTracingConfig Config) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, DiffuseIndirectDenoiser, "DenoiseDiffuseIndirect");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, DiffuseIndirectDenoiser);
 
 		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
@@ -2898,7 +2912,6 @@ public:
 		const HybridIndirectLighting::FCommonParameters& CommonDiffuseParameters) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, DiffuseIndirectDenoiser, "DenoiseDiffuseIndirectHarmonic");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, DiffuseIndirectDenoiser);
 
 		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
@@ -2948,7 +2961,6 @@ public:
 		const FAmbientOcclusionRayTracingConfig Config) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, DiffuseIndirectDenoiser, "DenoiseScreenSpaceDiffuseIndirect");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, DiffuseIndirectDenoiser);
 
 		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
@@ -3059,7 +3071,6 @@ IScreenSpaceDenoiser::FDiffuseIndirectOutputs IScreenSpaceDenoiser::DenoiseSkyLi
 	const FAmbientOcclusionRayTracingConfig Config)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, DiffuseIndirectDenoiser, "DenoiseSkyLight");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, DiffuseIndirectDenoiser);
 
 	FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 	SetupSceneViewInfoPooledRenderTargets(Views[0], &ViewInfoPooledRenderTargets);

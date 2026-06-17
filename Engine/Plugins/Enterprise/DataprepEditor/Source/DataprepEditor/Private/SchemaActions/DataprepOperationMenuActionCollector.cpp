@@ -21,7 +21,7 @@ TArray<TSharedPtr<FDataprepSchemaAction>> FDataprepOperationMenuActionCollector:
 		, DataprepMenuActionCollectorUtils::FOnCreateMenuAction::CreateRaw( this, &FDataprepOperationMenuActionCollector::CreateMenuActionFromClass ) 
 		);
 
-	UE_LOG( LogDataprepEditor, Log, TEXT("The discovery of the operations and the creation of the menu actions took %f seconds."), ( FPlatformTime::Seconds() - Start ) );
+	UE_LOGF( LogDataprepEditor, Log, "The discovery of the operations and the creation of the menu actions took %f seconds.", ( FPlatformTime::Seconds() - Start ) );
 
 	return Actions;
 }

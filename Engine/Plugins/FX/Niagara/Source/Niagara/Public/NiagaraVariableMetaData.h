@@ -11,7 +11,7 @@
 class IPropertyHandle;
 
 /** Defines options for conditionally editing and showing script inputs in the UI. */
-USTRUCT()
+USTRUCT(BlueprintInternalUseOnly)
 struct FNiagaraInputConditionMetadata
 {
 	GENERATED_USTRUCT_BODY()

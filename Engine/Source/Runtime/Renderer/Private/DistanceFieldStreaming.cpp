@@ -117,7 +117,7 @@ class FCopyDistanceFieldAtlasCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportDistanceFields(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -152,7 +152,7 @@ class FScatterUploadDistanceFieldAtlasCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportDistanceFields(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -186,7 +186,7 @@ class FScatterUploadDistanceFieldIndirectionAtlasCS : public FGlobalShader
 	
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportDistanceFields(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 	
 	static int32 GetGroupSize()
@@ -221,7 +221,7 @@ class FCopyDistanceFieldIndirectionAtlasCS : public FGlobalShader
 	
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportDistanceFields(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -260,7 +260,7 @@ class FComputeDistanceFieldAssetWantedMipsCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportDistanceFields(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -296,7 +296,7 @@ class FGenerateDistanceFieldAssetStreamingRequestsCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportDistanceFields(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -1146,7 +1146,7 @@ bool FDistanceFieldSceneData::ResizeIndirectionAtlasIfNeeded(FRDGBuilder& GraphB
 		IndirectionAtlas = GraphBuilder.ConvertToExternalTexture(NewIndirectAtlasRDG);
 		OutTexture = NewIndirectAtlasRDG;
 
-		UE_LOG(LogDistanceField, Log, TEXT("New indirection table size: %s (%s required)"), *IndirectionAtlas->GetDesc().GetSize().ToString(), *IndirectionAtlasLayout.GetSize().ToString());
+		UE_LOGF(LogDistanceField, Log, "New indirection table size: %ls (%ls required)", *IndirectionAtlas->GetDesc().GetSize().ToString(), *IndirectionAtlasLayout.GetSize().ToString());
 		return true;
 	}
 
@@ -1588,6 +1588,10 @@ void FDistanceFieldSceneData::UpdateDistanceFieldAtlas(
 			AtlasUpload.Allocate(GraphBuilder.RHICmdList, NumBrickUploads, DistanceField::BrickSize);
 		}
 
+		// Refresh the snapshot used by HasPendingStreaming() before the AsyncUpdate task below appends NewReadRequests into ReadRequests on a worker thread.
+		// Render-thread callers running in parallel with that task (e.g. ComputeUpdateRegionsAndUpdateViewState) read the cached value to avoid racing with the append.
+		bHasPendingStreaming = (ReadRequests.Num() + NewReadRequests.Num()) > 0;
+
 		if (NewReadRequests.Num() || ReadRequestsToUpload.Num() || ReadRequestsToCleanUp.Num())
 		{
 			UpdateParameters.NewReadRequests = MoveTemp(NewReadRequests);
@@ -1761,8 +1765,8 @@ void FDistanceFieldSceneData::ListMeshDistanceFields(bool bDumpAssetStats) const
 	const int32 BrickAtlasSizeXYInBricks = CVarBrickAtlasSizeXYInBricks.GetValueOnRenderThread();
 	const float MaxAtlasSizeMb = CVarMaxAtlasDepthInBricks.GetValueOnRenderThread() * BrickAtlasSizeXYInBricks * BrickAtlasSizeXYInBricks * BrickSizeBytes / 1024.0f / 1024.0f;
 
-	UE_LOG(LogDistanceField, Log,
-		TEXT("Mesh Distance Field Atlas %ux%ux%u = %.1fMb (%.1fMb target max), with %.1fMb free, %.1fMb block allocator waste, Indirection Table %.1fMb, Indirection Texture %.1fMb"), 
+	UE_LOGF(LogDistanceField, Log,
+		"Mesh Distance Field Atlas %ux%ux%u = %.1fMb (%.1fMb target max), with %.1fMb free, %.1fMb block allocator waste, Indirection Table %.1fMb, Indirection Texture %.1fMb", 
 		AtlasDimensions.X,
 		AtlasDimensions.Y,
 		AtlasDimensions.Z,
@@ -1775,7 +1779,7 @@ void FDistanceFieldSceneData::ListMeshDistanceFields(bool bDumpAssetStats) const
 
 	for (int32 ReversedMipIndex = 0; ReversedMipIndex < DistanceField::NumMips; ReversedMipIndex++)
 	{
-		UE_LOG(LogDistanceField, Log, TEXT("   Bricks at Mip%u: %.1fMb, %.1f%%"), 
+		UE_LOGF(LogDistanceField, Log, "   Bricks at Mip%u: %.1fMb, %.1f%%", 
 			ReversedMipIndex,
 			MipStats[ReversedMipIndex].BrickMemoryBytes / 1024.0f / 1024.0f,
 			100.0f * MipStats[ReversedMipIndex].BrickMemoryBytes / (float)AtlasUsedBytes);
@@ -1783,15 +1787,15 @@ void FDistanceFieldSceneData::ListMeshDistanceFields(bool bDumpAssetStats) const
 
 	if (bDumpAssetStats)
 	{
-		UE_LOG(LogDistanceField, Log, TEXT(""));
-		UE_LOG(LogDistanceField, Log, TEXT("Dumping mesh distance fields for %u mesh assets"), AssetStats.Num());
-		UE_LOG(LogDistanceField, Log, TEXT("   Memory Mb, Loaded Mips / Wanted Mips, Mip0 Resolution, Asset Name"));
+		UE_LOGF(LogDistanceField, Log, "");
+		UE_LOGF(LogDistanceField, Log, "Dumping mesh distance fields for %u mesh assets", AssetStats.Num());
+		UE_LOGF(LogDistanceField, Log, "   Memory Mb, Loaded Mips / Wanted Mips, Mip0 Resolution, Asset Name");
 
 		for (int32 EntryIndex = 0; EntryIndex < AssetStats.Num(); EntryIndex++)
 		{
 			const FMeshDistanceFieldStats& MeshStats = AssetStats[EntryIndex];
 
-			UE_LOG(LogDistanceField, Log, TEXT("   %.2fMb, %u%s, %dx%dx%d, %s"), 
+			UE_LOGF(LogDistanceField, Log, "   %.2fMb, %u%ls, %dx%dx%d, %ls", 
 				(MeshStats.BrickMemoryBytes + MeshStats.IndirectionMemoryBytes) / 1024.0f / 1024.0f, 
 				MeshStats.LoadedMips,
 				MeshStats.LoadedMips == MeshStats.WantedMips ? TEXT("") : *FString::Printf(TEXT(" / %u"), MeshStats.WantedMips),

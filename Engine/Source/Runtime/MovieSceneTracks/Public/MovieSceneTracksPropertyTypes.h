@@ -21,6 +21,7 @@ namespace MovieScene
 
 struct FObjectComponent;
 struct FGeneratedTrackKeys;
+struct FActorReferenceComponent;
 
 struct FVectorPropertyMetaData
 {
@@ -259,6 +260,11 @@ MOVIESCENETRACKS_API void ConvertOperationalProperty(const FVector4d& In, FDoubl
 
 MOVIESCENETRACKS_API void ConvertOperationalProperty(const FObjectComponent& In, UObject*& Out);
 MOVIESCENETRACKS_API void ConvertOperationalProperty(UObject* In, FObjectComponent& Out);
+
+MOVIESCENETRACKS_API void ConvertOperationalProperty(const FActorReferenceComponent& InComponentData, TObjectPtr<AActor>& Out);
+MOVIESCENETRACKS_API void ConvertOperationalProperty(const FActorReferenceComponent& InComponentData, TSoftObjectPtr<AActor>& Out);
+MOVIESCENETRACKS_API void ConvertOperationalProperty(const TSoftObjectPtr<AActor> InActor, FActorReferenceComponent& Out);
+MOVIESCENETRACKS_API void ConvertOperationalProperty(const TObjectPtr<AActor> InActor, FActorReferenceComponent& Out);
 
 } // namespace MovieScene
 } // namespace UE

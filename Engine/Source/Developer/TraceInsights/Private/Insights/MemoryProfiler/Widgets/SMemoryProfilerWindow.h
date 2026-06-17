@@ -20,6 +20,7 @@ namespace UE::Insights::TimingProfiler
 {
 	class FTimeMarker;
 	class STimingView;
+	class SUserAnnotationsPanel;
 }
 
 namespace UE::Insights::MemoryProfiler
@@ -56,6 +57,7 @@ public:
 
 	void CloseMemAllocTableTreeTabs();
 	TSharedPtr<SMemAllocTableTreeView> ShowMemAllocTableTreeViewTab();
+	TSharedPtr<SMemAllocTableTreeView> OpenNewMemAllocTableTreeViewTab(const FText& InTabDisplayName);
 
 	uint32 GetNumCustomTimeMarkers() const { return (uint32)CustomTimeMarkers.Num(); }
 	const TSharedRef<TimingProfiler::FTimeMarker>& GetCustomTimeMarker(uint32 Index) const { return CustomTimeMarkers[Index]; }
@@ -90,6 +92,9 @@ private:
 	TSharedRef<SDockTab> SpawnTab_ModulesView(const FSpawnTabArgs& Args);
 	void OnModulesViewClosed(TSharedRef<SDockTab> TabBeingClosed);
 
+	TSharedRef<SDockTab> SpawnTab_UserAnnotations(const FSpawnTabArgs& Args);
+	void OnUserAnnotationsTabClosed(TSharedRef<SDockTab> TabBeingClosed);
+
 	void OnTimeSelectionChanged(Timing::ETimeChangedFlags InFlags, double InStartTime, double InEndTime);
 
 	void CreateTimingViewMarkers();
@@ -115,6 +120,9 @@ private:
 
 	/** The Modules view widget. */
 	TSharedPtr<SModulesView> ModulesView;
+
+	/** The User Annotations panel widget. */
+	TSharedPtr<TimingProfiler::SUserAnnotationsPanel> UserAnnotationsPanel;
 
 	const int32 MaxMemAllocTableTreeViews = 4;
 	int32 LastMemAllocTableTreeViewIndex = -1;

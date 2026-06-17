@@ -13,6 +13,11 @@ namespace Audio
 		DeviceEnumerator.Initialize();
 	}
 
+	FWasapiStreamManager::~FWasapiStreamManager()
+	{
+		CloseStream();
+	}
+
 	FString FWasapiStreamManager::GetDefaultInputDeviceId()
 	{
 		return DeviceEnumerator.GetDefaultInputDeviceId();

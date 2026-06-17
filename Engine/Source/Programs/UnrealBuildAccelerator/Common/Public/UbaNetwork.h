@@ -16,7 +16,7 @@ namespace uba
 	
 	static constexpr u32 SystemNetworkVersion = 1339;
 	static constexpr u32 StorageNetworkVersion = 4;
-	static constexpr u32 SessionNetworkVersion = 47;
+	static constexpr u32 SessionNetworkVersion = 53;
 	static constexpr u32 CacheNetworkVersion = 5;
 	static constexpr u32 CacheBucketVersion = 3;
 
@@ -42,6 +42,7 @@ namespace uba
 		UBA_STORAGE_MESSAGE(ProxyFetchBegin) \
 		UBA_STORAGE_MESSAGE(ProxyFetchEnd) \
 		UBA_STORAGE_MESSAGE(ReportBadProxy) \
+		UBA_STORAGE_MESSAGE(ReportBadCas) \
 
 	#define UBA_SESSION_MESSAGES \
 		UBA_SESSION_MESSAGE(Connect) \
@@ -75,6 +76,9 @@ namespace uba
 		UBA_SESSION_MESSAGE(DebugFileNotFoundError) \
 		UBA_SESSION_MESSAGE(HostRun) \
 		UBA_SESSION_MESSAGE(GetSymbols) \
+		UBA_SESSION_MESSAGE(SpeedTest) \
+		UBA_SESSION_MESSAGE(LogEntry) \
+		UBA_SESSION_MESSAGE(Symlink) \
 
 	#define UBA_CACHE_MESSAGES \
 		UBA_CACHE_MESSAGE(Connect) \

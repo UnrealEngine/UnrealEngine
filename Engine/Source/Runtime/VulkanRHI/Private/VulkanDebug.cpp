@@ -14,9 +14,6 @@ static FAutoConsoleVariable GCVarUniqueValidationMessages(
 
 #define VULKAN_ENABLE_TRACKING_CALLSTACK			1
 
-#define CREATE_MSG_CALLBACK							"vkCreateDebugReportCallbackEXT"
-#define DESTROY_MSG_CALLBACK						"vkDestroyDebugReportCallbackEXT"
-
 DEFINE_LOG_CATEGORY(LogVulkanRHI);
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
@@ -184,7 +181,7 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL DebugUtilsCallback(VkDebugUtilsMessageSeve
 	return VK_FALSE;
 }
 
-void FVulkanDynamicRHI::SetupDebugLayerCallback()
+void FVulkanDynamicRHI::SetupDebugCallbacks()
 {
 	if (ActiveDebugLayerExtension == EActiveDebugLayerExtension::DebugUtilsExtension)
 	{
@@ -206,7 +203,7 @@ void FVulkanDynamicRHI::SetupDebugLayerCallback()
 	}
 }
 
-void FVulkanDynamicRHI::RemoveDebugLayerCallback()
+void FVulkanDynamicRHI::RemoveDebugCallbacks()
 {
 	if (Messenger != VK_NULL_HANDLE)
 	{
@@ -223,7 +220,7 @@ void FVulkanDynamicRHI::RemoveDebugLayerCallback()
 template <typename TResourceCreateInfoType>
 struct TTrackingResource
 {
-	FString DebugName = TEXT("null");
+	FString DebugName = "null";
 	TResourceCreateInfoType CreateInfo;
 
 #if VULKAN_ENABLE_TRACKING_CALLSTACK
@@ -252,7 +249,7 @@ struct FTrackingImage
 {
 	struct
 	{
-		FString DebugName = TEXT("null");
+		FString DebugName = "null";
 		VkImageCreateInfo CreateInfo;
 		bool bFromSwapchain = false;
 	} Info;
@@ -435,7 +432,7 @@ namespace VulkanRHI
 		{
 			VULKAN_REPORT_LOG(TEXT("VULKANRHI: %s"), *DebugLog.Inner);
 			//GLog->Flush();
-			//UE_LOG(LogVulkanRHI, Display, TEXT("Vulkan Wrapper Log:\n%s"), *DebugLog);
+			//UE_LOGF(LogVulkanRHI, Display, "Vulkan Wrapper Log:\n%ls", *DebugLog);
 			//GLog->Flush();
 			DebugLog = TEXT("");
 		}
@@ -1355,7 +1352,7 @@ void FWrapLayer::WaitForFences(VkResult Result, VkDevice Device, uint32 FenceCou
 #if VULKAN_ENABLE_DUMP_LAYER
 	if (Result == VK_RESULT_MAX_ENUM)
 	{
-		DevicePrintfBegin(Device, FString::Printf(TEXT("vkWaitForFences(Count=0x%p, Fences=%d, WaitAll=%d, Timeout=0x%p)"), FenceCount, Fences, (uint32)bWaitAll, Timeout));
+		DevicePrintfBegin(Device, FString::Printf(TEXT("vkWaitForFences(Count=%d, Fences=0x%p, WaitAll=%d, Timeout=0x%llx)"), FenceCount, Fences, (uint32)bWaitAll, Timeout));
 		DumpFenceList(FenceCount, Fences);
 	}
 	else
@@ -2413,6 +2410,26 @@ void FWrapLayer::CmdPushConstants(VkResult Result, VkCommandBuffer CommandBuffer
 	}
 }
 
+void FWrapLayer::CmdPushDescriptorSetKHR(VkResult Result, VkCommandBuffer CommandBuffer, VkPipelineBindPoint PipelineBindPoint, VkPipelineLayout Layout, uint32_t Set, uint32_t DescriptorWriteCount, const VkWriteDescriptorSet* DescriptorWrites)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		CmdPrintfBegin(CommandBuffer, FString::Printf(TEXT("vkCmdPushDescriptorSetKHR()")));
+#endif
+	}
+}
+
+void FWrapLayer::CmdPushDescriptorSet2KHR(VkResult Result, VkCommandBuffer CommandBuffer, const VkPushDescriptorSetInfo* PushDescriptorSetInfo)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		CmdPrintfBegin(CommandBuffer, FString::Printf(TEXT("vkCmdPushDescriptorSet2KHR()")));
+#endif
+	}
+}
+
 void FWrapLayer::CmdBeginRenderPass(VkResult Result, VkCommandBuffer CommandBuffer, const VkRenderPassBeginInfo* RenderPassBegin, VkSubpassContents Contents)
 {
 	if (Result == VK_RESULT_MAX_ENUM)
@@ -2525,6 +2542,16 @@ void FWrapLayer::CmdEndRenderPass(VkResult Result, VkCommandBuffer CommandBuffer
 	}
 }
 
+void FWrapLayer::CmdEndRenderPass2KHR(VkResult Result, VkCommandBuffer CommandBuffer)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		CmdPrintfBegin(CommandBuffer, TEXT("----- vkCmdEndRenderPass2KHR()"));
+#endif
+	}
+}
+
 void FWrapLayer::CmdNextSubpass(VkResult Result, VkCommandBuffer CommandBuffer, VkSubpassContents Contents)
 {
 	if (Result == VK_RESULT_MAX_ENUM)
@@ -2551,6 +2578,16 @@ void FWrapLayer::CmdEndRenderingKHR(VkResult Result, VkCommandBuffer CommandBuff
 	{
 #if VULKAN_ENABLE_DUMP_LAYER
 		CmdPrintfBegin(CommandBuffer, TEXT("----- vkCmdEndRenderingKHR()"));
+#endif
+	}
+}
+
+void FWrapLayer::CmdEndRendering2KHR(VkResult Result, VkCommandBuffer CommandBuffer)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		CmdPrintfBegin(CommandBuffer, TEXT("----- vkCmdEndRendering2KHR()"));
 #endif
 	}
 }
@@ -3288,7 +3325,7 @@ void FWrapLayer::AcquireNextImageKHR(VkResult Result, VkDevice Device, VkSwapcha
 	if (Result == VK_RESULT_MAX_ENUM)
 	{
 #if VULKAN_ENABLE_DUMP_LAYER
-		DevicePrintfBeginResult(Device, FString::Printf(TEXT("vkAcquireNextImageKHR(Swapchain=0x%p, Timeout=0x%p, Semaphore=0x%p, Fence=0x%p, OutImageIndex=0x%p)[...]\n"), Swapchain, (void*)Timeout, Semaphore, Fence, ImageIndex));
+		DevicePrintfBeginResult(Device, FString::Printf(TEXT("vkAcquireNextImageKHR(Swapchain=0x%p, Timeout=0x%llx, Semaphore=0x%p, Fence=0x%p, OutImageIndex=0x%p)[...]\n"), Swapchain, Timeout, Semaphore, Fence, ImageIndex));
 #endif
 	}
 	else
@@ -4261,7 +4298,7 @@ void FWrapLayer::CmdTraceRaysIndirectKHR(VkResult Result, VkCommandBuffer Comman
 	}
 }
 
-void FWrapLayer::CmdTraceRaysIndirect2KHR(VkResult Result, VkDeviceAddress IndirectDeviceAddress)
+void FWrapLayer::CmdTraceRaysIndirect2KHR(VkResult Result, VkCommandBuffer CommandBuffer, VkDeviceAddress IndirectDeviceAddress)
 {
 	if (Result == VK_RESULT_MAX_ENUM)
 	{
@@ -4477,6 +4514,17 @@ void FWrapLayer::CmdSetDescriptorBufferOffsetsEXT(VkResult Result, VkCommandBuff
 	}
 }
 
+void FWrapLayer::CmdSetDescriptorBufferOffsets2EXT(VkResult Result, VkCommandBuffer CommandBuffer, const VkSetDescriptorBufferOffsetsInfoEXT* SetDescriptorBufferOffsetsInfo)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CmdSetDescriptorBufferOffsets2EXT(CommandBuffer=0x%p, SetDescriptorBufferOffsetsInfo=0x%p)"), 
+			CommandBuffer, SetDescriptorBufferOffsetsInfo));
+#endif
+	}
+}
+
 void FWrapLayer::GetDescriptorEXT(VkResult Result, VkDevice Device, const VkDescriptorGetInfoEXT* DescriptorInfo, size_t DataSize, void* Descriptor)
 {
 	if (Result == VK_RESULT_MAX_ENUM)
@@ -4608,7 +4656,7 @@ void FWrapLayer::CmdResetEvent2KHR(VkResult Result, VkCommandBuffer CommandBuffe
 	if (Result == VK_RESULT_MAX_ENUM)
 	{
 #if VULKAN_ENABLE_DUMP_LAYER
-		PrintfBeginResult(FString::Printf(TEXT("CmdResetEvent2KHR(CommandBuffer=0x%p, Event=0x%p, StageMask=0xllx)"), CommandBuffer, Event, StageMask));
+		PrintfBeginResult(FString::Printf(TEXT("CmdResetEvent2KHR(CommandBuffer=0x%p, Event=0x%p, StageMask=0x%llx)"), CommandBuffer, Event, StageMask));
 #endif
 	}
 }
@@ -4690,7 +4738,7 @@ void FWrapLayer::WaitSemaphoresKHR(VkResult Result, VkDevice Device, const VkSem
 	if (Result == VK_RESULT_MAX_ENUM)
 	{
 #if VULKAN_ENABLE_DUMP_LAYER
-		PrintfBeginResult(FString::Printf(TEXT("WaitSemaphoresKHR(Device=0x%p, WaitInfo=0x%p, Timeout=0xllx))"), Device, WaitInfo, Timeout));
+		PrintfBeginResult(FString::Printf(TEXT("WaitSemaphoresKHR(Device=0x%p, WaitInfo=0x%p, Timeout=0x%llx))"), Device, WaitInfo, Timeout));
 #endif
 	}
 }
@@ -4995,6 +5043,118 @@ void FWrapLayer::CmdSetAlphaToOneEnableEXT(VkResult Result, VkCommandBuffer Comm
 	}
 }
 
+void FWrapLayer::CmdSetSampleMaskEXT(VkResult Result, VkCommandBuffer CommandBuffer, VkSampleCountFlagBits Samples, const VkSampleMask* SampleMask)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CmdSetSampleMaskEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::CmdSetFragmentShadingRateKHR(VkResult Result, VkCommandBuffer CommandBuffer, const VkExtent2D* FragmentSize, const VkFragmentShadingRateCombinerOpKHR combinerOps[2])
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CmdSetFragmentShadingRateKHR()")));
+#endif
+	}
+}
+
+void FWrapLayer::CmdExecuteGeneratedCommandsEXT(VkResult Result, VkCommandBuffer CommandBuffer, VkBool32 IsPreprocessed, const VkGeneratedCommandsInfoEXT* GeneratedCommandsInfo)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CmdExecuteGeneratedCommandsEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::CmdPreprocessGeneratedCommandsEXT(VkResult Result, VkCommandBuffer CommandBuffer, const VkGeneratedCommandsInfoEXT* GeneratedCommandsInfo, VkCommandBuffer StateCommandBuffer)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CmdPreprocessGeneratedCommandsEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::CreateIndirectCommandsLayoutEXT(VkResult Result, VkDevice Device, const VkIndirectCommandsLayoutCreateInfoEXT* CreateInfo, const VkAllocationCallbacks* Allocator, VkIndirectCommandsLayoutEXT* IndirectCommandsLayout)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CreateIndirectCommandsLayoutEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::CreateIndirectExecutionSetEXT(VkResult Result, VkDevice Device, const VkIndirectExecutionSetCreateInfoEXT* CreateInfo, const VkAllocationCallbacks* Allocator, VkIndirectExecutionSetEXT* IndirectExecutionSet)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CreateIndirectExecutionSetEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::DestroyIndirectCommandsLayoutEXT(VkResult Result, VkDevice Device, VkIndirectCommandsLayoutEXT IndirectCommandsLayout, const VkAllocationCallbacks* Allocator)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("DestroyIndirectCommandsLayoutEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::DestroyIndirectExecutionSetEXT(VkResult Result, VkDevice Device, VkIndirectExecutionSetEXT IndirectExecutionSet, const VkAllocationCallbacks* Allocator)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("DestroyIndirectExecutionSetEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::GetGeneratedCommandsMemoryRequirementsEXT(VkResult Result, VkDevice Device, const VkGeneratedCommandsMemoryRequirementsInfoEXT* Info, VkMemoryRequirements2* MemoryRequirements)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("GetGeneratedCommandsMemoryRequirementsEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::UpdateIndirectExecutionSetPipelineEXT(VkResult Result, VkDevice Device, VkIndirectExecutionSetEXT IndirectExecutionSet, uint32_t ExecutionSetWriteCount, const VkWriteIndirectExecutionSetPipelineEXT* ExecutionSetWrites)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("UpdateIndirectExecutionSetPipelineEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::UpdateIndirectExecutionSetShaderEXT(VkResult Result, VkDevice Device, VkIndirectExecutionSetEXT IndirectExecutionSet, uint32_t ExecutionSetWriteCount, const VkWriteIndirectExecutionSetShaderEXT* ExecutionSetWrites)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("UpdateIndirectExecutionSetShaderEXT()")));
+#endif
+	}
+}
+
+
+
 void FWrapLayer::CopyMemoryToImageEXT(VkResult Result, VkDevice Device, const VkCopyMemoryToImageInfo* CopyMemoryToImageInfo)
 {
 	if (Result == VK_RESULT_MAX_ENUM)
@@ -5014,6 +5174,129 @@ void FWrapLayer::TransitionImageLayoutEXT(VkResult Result, VkDevice Device, uint
 #endif
 	}
 }
+
+void FWrapLayer::GetPastPresentationTimingEXT(VkResult Result, VkDevice Device, const VkPastPresentationTimingInfoEXT* PastPresentationTimingInfo, VkPastPresentationTimingPropertiesEXT* PastPresentationTimingProperties)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("GetPastPresentationTimingEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::GetSwapchainTimeDomainPropertiesEXT(VkResult Result, VkDevice Device, VkSwapchainKHR Swapchain, VkSwapchainTimeDomainPropertiesEXT* SwapchainTimeDomainProperties, uint64_t* TimeDomainsCounter)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("GetSwapchainTimeDomainPropertiesEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::GetSwapchainTimingPropertiesEXT(VkResult Result, VkDevice Device, VkSwapchainKHR Swapchain, VkSwapchainTimingPropertiesEXT* SwapchainTimingProperties, uint64_t* SwapchainTimingPropertiesCounter)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("GetSwapchainTimingPropertiesEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::SetSwapchainPresentTimingQueueSizeEXT(VkResult Result, VkDevice Device, VkSwapchainKHR Swapchain, uint32_t Size)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("SetSwapchainPresentTimingQueueSizeEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::CmdBindResourceHeapEXT(VkResult Result, VkCommandBuffer CommandBuffer, const VkBindHeapInfoEXT* BindInfo)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CmdBindResourceHeapEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::CmdBindSamplerHeapEXT(VkResult Result, VkCommandBuffer CommandBuffer, const VkBindHeapInfoEXT* BindInfo)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CmdBindSamplerHeapEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::CmdPushDataEXT(VkResult Result, VkCommandBuffer CommandBuffer, const VkPushDataInfoEXT* PushDataInfo)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CmdPushDataEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::GetPhysicalDeviceDescriptorSizeEXT(vkDeviceSize OutSize, VkPhysicalDevice PhysicalDevice, VkDescriptorType DescriptorType)
+{
+	if (OutSize > 0)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("GetPhysicalDeviceDescriptorSizeEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::WriteResourceDescriptorsEXT(VkResult Result, VkDevice Device, uint32_t ResourceCount, const VkResourceDescriptorInfoEXT* Resources, const VkHostAddressRangeEXT* Descriptors)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("WriteResourceDescriptorsEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::WriteSamplerDescriptorsEXT(VkResult Result, VkDevice Device, uint32_t SamplerCount, const VkSamplerCreateInfo* Samplers, const VkHostAddressRangeEXT* Descriptors)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("WriteSamplerDescriptorsEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::CmdSetRenderingAttachmentLocationsKHR(VkResult Result, VkCommandBuffer CommandBuffer, const VkRenderingAttachmentLocationInfo* LocationInfo)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CmdSetRenderingAttachmentLocationsKHR()")));
+#endif
+	}
+}
+
+void FWrapLayer::CmdSetRenderingInputAttachmentIndicesKHR(VkResult Result, VkCommandBuffer CommandBuffer, const VkRenderingInputAttachmentIndexInfo* InputAttachmentIndexInfo)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CmdSetRenderingInputAttachmentIndicesKHR()")));
+#endif
+	}
+}
+
+
+
 
 
 
@@ -5056,7 +5339,7 @@ namespace VulkanRHI
 	static TArray<FString> GMarkers;
 	void DumpLayerPushMarker(const TCHAR* InName)
 	{
-		FString String = TEXT("***** vkCmdDbgMarkerBeginEXT: ");
+		FString String = "***** vkCmdDbgMarkerBeginEXT: ";
 		for (auto& Name : GMarkers)
 		{
 			String += Name;
@@ -5072,7 +5355,7 @@ namespace VulkanRHI
 
 	void DumpLayerPopMarker()
 	{
-		FString String = TEXT("***** vkCmdDbgMarkerEndEXT: ");
+		FString String = "***** vkCmdDbgMarkerEndEXT: ";
 		GMarkers.Pop();
 		for (auto& Name : GMarkers)
 		{

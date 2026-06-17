@@ -2,8 +2,6 @@
 
 #include "LevelInstance/LevelInstancePropertyOverrideAsset.h"
 
-#include "Components/StaticMeshComponent.h"
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LevelInstancePropertyOverrideAsset)
 
 #if WITH_EDITOR
@@ -18,6 +16,7 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/LevelInstance/LevelInstancePropertyOverrideDesc.h"
 #include "Misc/EditorPathHelper.h"
+#include "Serialization/ArchiveReplaceObjectRef.h"
 #include "FileHelpers.h"
 #include "Engine/Engine.h"
 #include "Engine/LevelStreaming.h"
@@ -50,19 +49,63 @@ struct FLevelInstancePropertyOverrideUtils
 	}
 };
 
-bool ULevelInstancePropertyOverrideAsset::SerializeActorPropertyOverrides(ULevelStreamingLevelInstanceEditorPropertyOverride* InLevelStreaming, AActor* InActor, bool bForReset, FActorPropertyOverride& OutActorPropertyOverrides)
+void ULevelInstancePropertyOverrideAsset::PruneStaleActorOverrides(const FActorContainerPath& InContainerPath, const TMap<FGuid, TSharedPtr<FWorldPartitionActorDesc>>& InActorDescs)
+{
+	// Remove actor overrides from the container when the GUID is no longer found in the actor descs
+	if (FContainerPropertyOverride* ContainerOverride = PropertyOverridesPerContainer.Find(InContainerPath))
+	{
+		for (TMap<FGuid, FActorPropertyOverride>::TIterator It = ContainerOverride->ActorOverrides.CreateIterator(); It; ++It)
+		{
+			if (!InActorDescs.Contains(It.Key()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+		if (ContainerOverride->ActorOverrides.IsEmpty())
+		{
+			PropertyOverridesPerContainer.Remove(InContainerPath);
+		}
+	}
+}
+
+bool ULevelInstancePropertyOverrideAsset::SerializeActorPropertyOverrides(ULevelStreamingLevelInstanceEditorPropertyOverride* InLevelStreaming, AActor* InActor, bool bForReset, FActorPropertyOverride& OutActorPropertyOverrides, const TMap<UObject*, UObject*>* InInstanceToArchetypeMap, const TMap<UObject*, UObject*>* InArchetypeToInstanceMap)
 {
 	AActor* ActorArchetype = Cast<AActor>(InLevelStreaming->GetArchetypeForObject(InActor));
 	check(ActorArchetype->GetTypedOuter<ULevel>() == InLevelStreaming->GetArchetypeLevel());
 
 	// Gather sub objects
 	TArray<UObject*> Objects;
-	GetObjectsWithOuter(InActor, Objects, true, RF_Transient, EInternalObjectFlags::Garbage);
+	GetObjectsWithOuter(InActor, Objects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
 
 	Objects.Add(InActor);
 
 	// Reset table
 	OutActorPropertyOverrides.ReferenceTable = FPropertyOverrideReferenceTable();
+
+	// When saving (not resetting), temporarily replace the instance actor's internal
+	// references with their archetype counterparts so that FObjectProperty::Identical sees
+	// matching pointers on both sides for unmodified refs (UE-356866).
+	const bool bReplaceInternalReferences = !bForReset
+		&& InInstanceToArchetypeMap && InInstanceToArchetypeMap->Num() > 0
+		&& InArchetypeToInstanceMap && InArchetypeToInstanceMap->Num() > 0;
+
+	FString ArchetypeSourceWorldPath, ArchetypeRemappedWorldPath;
+	if (bReplaceInternalReferences)
+	{
+		FArchiveReplaceObjectRef<UObject> ReplaceAr(InActor, *InInstanceToArchetypeMap,
+			EArchiveReplaceObjectFlags::IgnoreOuterRef | EArchiveReplaceObjectFlags::IgnoreArchetypeRef);
+
+		InLevelStreaming->ArchetypeWorld->GetSoftObjectPathMapping(ArchetypeSourceWorldPath, ArchetypeRemappedWorldPath);
+	}
+	ON_SCOPE_EXIT
+	{
+		if (bReplaceInternalReferences)
+		{
+			// Restore paths
+			FArchiveReplaceObjectRef<UObject> RestoreAr(InActor, *InArchetypeToInstanceMap,
+				EArchiveReplaceObjectFlags::IgnoreOuterRef | EArchiveReplaceObjectFlags::IgnoreArchetypeRef);
+		}
+	};
 
 	TArray<uint8> Payload;
 	// Serialize SubObjects
@@ -71,7 +114,11 @@ bool ULevelInstancePropertyOverrideAsset::SerializeActorPropertyOverrides(ULevel
 	{
 		Payload.Reset();
 		FWorldPartitionPropertyOverrideWriter Writer(Payload);
-		FWorldPartitionPropertyOverrideArchive Archive(Writer, OutActorPropertyOverrides.ReferenceTable);
+		FWorldPartitionPropertyOverrideArchive Archive(Writer, OutActorPropertyOverrides.ReferenceTable, &InLevelStreaming->ObjectReferences);
+		if (!ArchetypeRemappedWorldPath.IsEmpty())
+		{
+			Archive.SetInstancingContext(ArchetypeRemappedWorldPath, ArchetypeSourceWorldPath);
+		}
 		UObject* Archetype = InLevelStreaming->GetArchetypeForObject(Object);
 		if (Archetype->GetTypedOuter<ULevel>() == InLevelStreaming->GetArchetypeLevel())
 		{
@@ -91,7 +138,7 @@ bool ULevelInstancePropertyOverrideAsset::SerializeActorPropertyOverrides(ULevel
 		}
 		else
 		{
-			UE_LOG(LogLevelInstance, Warning, TEXT("Failed to find Property Override Archetype for: %s"), *Object->GetPathName());
+			UE_LOGF(LogLevelInstance, Warning, "Failed to find Property Override Archetype for: %ls", *Object->GetPathName());
 		}
 	}
 
@@ -232,21 +279,56 @@ void ULevelInstancePropertyOverrideAsset::SerializePropertyOverrides(ILevelInsta
 
 		const FTransform InverseTransform = InLevelStreaming->LevelTransform.Inverse();
 
+		// Build a full edit namespace -> source namespace mapping, so that different pointers representing the same object in the edited override level
+		// and in the archetype level are not interpreted as being different in the diff-serialization that will occur inside SerializeActorPropertyOverrides
+		// SerializeActorPropertyOverrides will temporarily switch these pointers.
+		TMap<UObject*, UObject*> InstanceToArchetypeMap;
+		TMap<UObject*, UObject*> ArchetypeToInstanceMap;
+		ULevel* ArchetypeLevel = InLevelStreaming->GetArchetypeLevel();
 		for (AActor* Actor : LoadedLevel->Actors)
 		{
 			if (IsValid(Actor))
-			{						
+			{
+				if (UObject* ActorArchetype = InLevelStreaming->GetArchetypeForObject(Actor))
+				{
+					if (ActorArchetype->GetTypedOuter<ULevel>() == ArchetypeLevel)
+					{
+						InstanceToArchetypeMap.Add(Actor, ActorArchetype);
+						ArchetypeToInstanceMap.Add(ActorArchetype, Actor);
+
+						TArray<UObject*> SubObjects;
+						GetObjectsWithOuter(Actor, SubObjects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
+						for (UObject* SubObj : SubObjects)
+						{
+							if (UObject* SubArchetype = InLevelStreaming->GetArchetypeForObject(SubObj))
+							{
+								if (SubArchetype->GetTypedOuter<ULevel>() == ArchetypeLevel)
+								{
+									InstanceToArchetypeMap.Add(SubObj, SubArchetype);
+									ArchetypeToInstanceMap.Add(SubArchetype, SubObj);
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		for (AActor* Actor : LoadedLevel->Actors)
+		{
+			if (IsValid(Actor))
+			{
 				if (AActor* ArchetypeActor = Cast<AActor>(InLevelStreaming->GetArchetypeForObject(Actor)); ArchetypeActor && ArchetypeActor->GetLevel() == InLevelStreaming->GetArchetypeLevel())
 				{
 					check(Actor->GetLevel()->bAlreadyMovedActors);
-					
+
 					// Remove LevelStreaming Transform from Instance and Archetype
 					ApplyTransform(Actor, InverseTransform);
 					ApplyTransform(ArchetypeActor, InverseTransform);
-							
+
 					// Serialize Overrides
 					FActorPropertyOverride OutActorPropertyOverride;
-					if (SerializeActorPropertyOverrides(InLevelStreaming, Actor, /*bForReset=*/false, OutActorPropertyOverride))
+					if (SerializeActorPropertyOverrides(InLevelStreaming, Actor, /*bForReset=*/false, OutActorPropertyOverride, &InstanceToArchetypeMap, &ArchetypeToInstanceMap))
 					{
 						FContainerPropertyOverride& ContainerOverride = PropertyOverridesPerContainer.FindOrAdd(ContainerPath);
 						FActorPropertyOverride& ActorOverride = ContainerOverride.ActorOverrides.Add(Actor->GetActorGuid(), MoveTemp(OutActorPropertyOverride));
@@ -258,7 +340,7 @@ void ULevelInstancePropertyOverrideAsset::SerializePropertyOverrides(ILevelInsta
 				}
 				else
 				{
-					UE_LOG(LogLevelInstance, Warning, TEXT("Failed to find Property Override Archetype for: %s"), *Actor->GetPathName());
+					UE_LOGF(LogLevelInstance, Warning, "Failed to find Property Override Archetype for: %ls", *Actor->GetPathName());
 				}
 			}
 		}

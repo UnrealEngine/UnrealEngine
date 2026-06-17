@@ -187,13 +187,13 @@ static bool GetResolvedBuildSettings(const FCbObject& Settings, FTextureBuildSet
 	}
 	else
 	{
-		UE_LOG(LogTextureBuildFunction, Error, TEXT("TextureFormatManager not found!"));
+		UE_LOGF(LogTextureBuildFunction, Error, "TextureFormatManager not found!");
 		return false;
 	}
 
 	if (!TextureFormat)
 	{
-		UE_LOG(LogTextureBuildFunction, Error, TEXT("Texture format %s not found"), *WriteToString<128>(OutBuildSettings->TextureFormatName));
+		UE_LOGF(LogTextureBuildFunction, Error, "Texture format %ls not found", *WriteToString<128>(OutBuildSettings->TextureFormatName));
 		return false;
 	}
 
@@ -205,7 +205,7 @@ static bool GetResolvedBuildSettings(const FCbObject& Settings, FTextureBuildSet
 	const uint16 CurrentTextureFormatVersion = TextureFormat->GetVersion(OutBuildSettings->TextureFormatName, OutBuildSettings);
 	if (CurrentTextureFormatVersion != RequiredTextureFormatVersion)
 	{
-		UE_LOG(LogTextureBuildFunction, Error, TEXT("%s has version %hu when version %hu is required."),
+		UE_LOGF(LogTextureBuildFunction, Error, "%ls has version %hu when version %hu is required.",
 			*OutBuildSettings->TextureFormatName.ToString(), CurrentTextureFormatVersion, RequiredTextureFormatVersion);;
 		return false;
 	}
@@ -245,12 +245,12 @@ static bool TryReadTextureSourceFromCompactBinary(FCbFieldView Source, UE::Deriv
 	FSharedBuffer InputBuffer = Context.FindInput(Source.GetName());
 	if (!InputBuffer)
 	{
-		UE_LOG(LogTextureBuildFunction, Error, TEXT("Missing input '%s'."), *WriteToString<64>(Source.GetName()));
+		UE_LOGF(LogTextureBuildFunction, Error, "Missing input '%ls'.", *WriteToString<64>(Source.GetName()));
 		return false;
 	}
 	if ( InputBuffer.GetSize() == 0 )
 	{
-		UE_LOG(LogTextureBuildFunction, Error, TEXT("Input size zero '%s'."), *WriteToString<64>(Source.GetName()));
+		UE_LOGF(LogTextureBuildFunction, Error, "Input size zero '%ls'.", *WriteToString<64>(Source.GetName()));
 		return false;
 	}
 
@@ -500,7 +500,7 @@ void FTextureBuildFunction::Build(UE::DerivedData::FBuildContext& Context) const
 	const FCbObject Settings = Context.FindConstant(UTF8TEXTVIEW("Settings"));
 	if (!Settings)
 	{
-		UE_LOG(LogTextureBuildFunction, Error, TEXT("Settings are not available."));
+		UE_LOGF(LogTextureBuildFunction, Error, "Settings are not available.");
 		return;
 	}
 
@@ -546,7 +546,7 @@ void FTextureBuildFunction::Build(UE::DerivedData::FBuildContext& Context) const
 	// @todo Oodle : Context.GetName() is the "build.action" file name, we want the Texture name
 	//		(we want to log *both* not one or the other)
 
-	UE_LOG(LogTextureBuildFunction, Display, TEXT("Compressing [%s] from %dx%d (%d slices, %d mips) to %s...%s%s%s%s%s RequiredMemory=%.3f MB"), 
+	UE_LOGF(LogTextureBuildFunction, Display, "Compressing [%ls] from %dx%d (%d slices, %d mips) to %ls...%ls%ls%ls%ls%ls RequiredMemory=%.3f MB", 
 		*Context.GetName(), 
 		SourceMip0SizeX, SourceMip0SizeY, SourceMipsNumSlices, SourceMipsNum,
 		*BuildSettings.TextureFormatName.ToString(),
@@ -569,7 +569,7 @@ void FTextureBuildFunction::Build(UE::DerivedData::FBuildContext& Context) const
 		DoMemoryCheck = true;
 		if ( ! FParse::Param(FCommandLine::Get(), TEXT("ansimalloc")) )
 		{
-			UE_LOG(LogTextureBuildFunction, Display, TEXT("NOTE: Memory use report may be inaccurate; use -ansimalloc."));
+			UE_LOGF(LogTextureBuildFunction, Display, "NOTE: Memory use report may be inaccurate; use -ansimalloc.");
 		}
 	}
 #endif
@@ -668,7 +668,7 @@ void FTextureBuildFunction::Build(UE::DerivedData::FBuildContext& Context) const
 		const FCompressedImage2D & CompressedImage = CompressedMips[0];
 
 		// log what the TextureFormat built :
-		UE_LOG(LogTextureBuildFunction, Display, TEXT("Built texture: %d Mips PF=%d=%s : %dx%dx%d : CompressedDataSize=%lld , MemAllocated = %.3f MB"),
+		UE_LOGF(LogTextureBuildFunction, Display, "Built texture: %d Mips PF=%d=%ls : %dx%dx%d : CompressedDataSize=%lld , MemAllocated = %.3f MB",
 			//[%.*s] DebugTexturePathName.Len(),DebugTexturePathName.GetData(),
 			CompressedMipCount, (int)CompressedImage.PixelFormat,
 			GetPixelFormatString((EPixelFormat)CompressedImage.PixelFormat),
@@ -690,7 +690,7 @@ void FTextureBuildFunction::Build(UE::DerivedData::FBuildContext& Context) const
 			TUniquePtr<FArchive> OutputArchive(IFileManager::Get().CreateFileWriter(*CSVFilename, FILEWRITE_Append));
 			if (!OutputArchive.IsValid())
 			{
-				UE_LOG(LogTextureBuildFunction, Display, TEXT("Failed to save CSV file %s"), *CSVFilename);
+				UE_LOGF(LogTextureBuildFunction, Display, "Failed to save CSV file %ls", *CSVFilename);
 			}
 			else
 			{
@@ -726,7 +726,7 @@ void FTextureBuildFunction::Build(UE::DerivedData::FBuildContext& Context) const
 		
 		if ( BuildMemAllocated > RequiredMemPadded )
 		{
-			UE_LOG(LogTextureBuildFunction, Warning, TEXT("BuildMemAllocated (%lld) > RequiredMemPadded (%lld)"),
+			UE_LOGF(LogTextureBuildFunction, Warning, "BuildMemAllocated (%lld) > RequiredMemPadded (%lld)",
 				BuildMemAllocated,RequiredMemPadded);
 		}
 
@@ -739,7 +739,7 @@ void FTextureBuildFunction::Build(UE::DerivedData::FBuildContext& Context) const
 		FTextureEngineParameters EngineParameters;
 		if (UE::TextureBuildUtilities::TextureEngineParameters::FromCompactBinary(EngineParameters, Context.FindConstant(UTF8TEXTVIEW("EngineParameters"))) == false)
 		{
-			UE_LOG(LogTextureBuildFunction, Error, TEXT("Engine parameters are not available."));
+			UE_LOGF(LogTextureBuildFunction, Error, "Engine parameters are not available.");
 			return;
 		}
 		OutputData.EngineParameters = EngineParameters;
@@ -813,7 +813,7 @@ void GenericTextureTilingBuildFunction(UE::DerivedData::FBuildContext& Context, 
 	ChildBuildData.NumEncodedMips = ChildBuildData.TextureDescription.GetNumEncodedMips(&ChildBuildData.TextureExtendedData);
 	ChildBuildData.NumStreamingMips = ChildBuildData.TextureDescription.GetNumStreamingMips(&ChildBuildData.TextureExtendedData, ChildBuildData.EngineParameters);
 
-	UE_LOG(LogTextureBuildFunction, Display, TEXT("Tiling %s with %s -> %d source mip(s) with a tail of %d..."), 
+	UE_LOGF(LogTextureBuildFunction, Display, "Tiling %ls with %ls -> %d source mip(s) with a tail of %d...", 
 		*Context.GetName(), StringCast<TCHAR>(*BuildFunctionName).Get(), ChildBuildData.TextureDescription.NumMips, ChildBuildData.TextureExtendedData.NumMipsInTail);
 
 	//
@@ -896,7 +896,7 @@ void GenericTextureDecodeBuildFunction(UE::DerivedData::FBuildContext& Context, 
 		}
 	}
 
-	UE_LOG(LogTextureBuildFunction, Display, TEXT("Decoding %s with %s..."), *Context.GetName(), StringCast<TCHAR>(*BuildFunctionName).Get());
+	UE_LOGF(LogTextureBuildFunction, Display, "Decoding %ls with %ls...", *Context.GetName(), StringCast<TCHAR>(*BuildFunctionName).Get());
 
 
 	if (!BaseTextureFormat->CanDecodeFormat(ChildBuildInputs.TextureDescription.PixelFormat))
@@ -956,7 +956,7 @@ void GenericTextureDetileBuildFunction(UE::DerivedData::FBuildContext& Context, 
 		return;
 	}
 
-	UE_LOG(LogTextureBuildFunction, Display, TEXT("De-Tiling %s with %s -> %d source mip(s) with a tail of %d..."), 
+	UE_LOGF(LogTextureBuildFunction, Display, "De-Tiling %ls with %ls -> %d source mip(s) with a tail of %d...", 
 		*Context.GetName(), StringCast<TCHAR>(*BuildFunctionName).Get(), ChildBuildInputs.TextureDescription.NumMips, ChildBuildInputs.TextureExtendedData.NumMipsInTail);
 
 	FEncodedTextureDescription::FUniqueBufferMipChain LinearMips;

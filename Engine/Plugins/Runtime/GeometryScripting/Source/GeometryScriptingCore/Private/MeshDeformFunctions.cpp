@@ -14,6 +14,14 @@
 #include "AssetUtils/Texture2DUtil.h"
 #include "Spatial/SampledScalarField2.h"
 
+#include "Tessellation/AdaptiveDisplacement.h"
+#include "Tessellation/AdaptiveTessellator.h"
+#include "MeshConstraints.h"
+#include "MeshConstraintsUtil.h"
+#include "Image/DisplacementMap.h"
+#include "Math/Bounds.h"
+#include "Containers/BitArray.h"
+
 #include "UDynamicMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshDeformFunctions)
@@ -21,6 +29,23 @@
 using namespace UE::Geometry;
 
 #define LOCTEXT_NAMESPACE "UGeometryScriptLibrary_MeshDeformFunctions"
+
+
+namespace UE::MeshDeformFunctionsLocals
+{
+	void ComputePerlinNoiseRandomOffsets(int RandomSeed, FVector FrequencyShift, FVector3d (&OutOffsets)[3])
+	{
+		FRandomStream Random(RandomSeed);
+		for (int k = 0; k < 3; ++k)
+		{
+			const float RandomOffset = 10000.0f * Random.GetFraction();
+			OutOffsets[k] = FVector3d(RandomOffset, RandomOffset, RandomOffset);
+			OutOffsets[k] += FrequencyShift;
+		}
+
+	}
+}
+
 
 
 UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyBendWarpToMesh(
@@ -168,8 +193,6 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyFlareWarpToMesh(
 }
 
 
-
-
 UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyMathWarpToMesh(
 	UDynamicMesh* TargetMesh,
 	FTransform WarpOrientation,
@@ -258,20 +281,26 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyPerlinNoiseToMesh
 
 	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh) 
 	{
-		FRandomStream Random(Options.BaseLayer.RandomSeed);
 		FVector3d Offsets[3];
-		for (int k = 0; k < 3; ++k)
-		{
-			const float RandomOffset = 10000.0f * Random.GetFraction();
-			Offsets[k] = FVector3d(RandomOffset, RandomOffset, RandomOffset);
-			Offsets[k] += (FVector3d)Options.BaseLayer.FrequencyShift;
-		}
+		UE::MeshDeformFunctionsLocals::ComputePerlinNoiseRandomOffsets(Options.BaseLayer.RandomSeed, Options.BaseLayer.FrequencyShift, Offsets);
 
 		FMeshNormals Normals(&EditMesh);
 		bool bAlignWithNormal = Options.bApplyAlongNormal;
 		if (bAlignWithNormal)
 		{
-			Normals.ComputeVertexNormals();
+			if (Options.NormalSource == EGeometryScriptPerVertexNormalSource::Computed)
+			{
+				Normals.ComputeVertexNormals();
+			}
+			else // EGeometryScriptPerVertexNormalSource::AverageFromOverlay
+			{
+				if (!EditMesh.HasAttributes() || !EditMesh.Attributes()->PrimaryNormals())
+				{
+					UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyPerlinNoiseToMesh_MissingOverlayNormals", "ApplyPerlinNoiseToMesh: TargetMesh did not have overlay normals computed"));
+					return;
+				}
+				Normals.GetVertexNormalsFromOverlayNormals();
+			}
 		}
 
 		auto GetDisplacedPosition = [&EditMesh, &Options, &Offsets, &Normals, bAlignWithNormal](int32 VertexID)
@@ -320,7 +349,32 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyPerlinNoiseToMesh
 }
 
 
+FGeometryScriptScalarList
+UGeometryScriptLibrary_MeshDeformFunctions::ComputePerlinNoise(FGeometryScriptVectorList Positions, FGeometryScriptPerlinNoiseOptions Options)
+{
+	FGeometryScriptScalarList NoiseValues;
+	NoiseValues.Reset();
 
+	if (!Positions.List)
+	{
+		return NoiseValues;
+	}
+
+	FVector3d Offsets[3];
+	UE::MeshDeformFunctionsLocals::ComputePerlinNoiseRandomOffsets(Options.BaseLayer.RandomSeed, Options.BaseLayer.FrequencyShift, Offsets);
+
+	TArray<double>& NoiseArray = *NoiseValues.List;
+	TArray<FVector>& PosArray = *Positions.List;
+	NoiseArray.SetNumUninitialized(PosArray.Num());
+	ParallelFor(PosArray.Num(), [&PosArray, &NoiseArray, &Options, &Offsets](int32 Idx)
+		{
+			FVector NoisePos = (FVector)((double)Options.BaseLayer.Frequency * (PosArray[Idx] + Offsets[0]));
+			NoiseArray[Idx] = Options.BaseLayer.Magnitude * FMath::PerlinNoise3D(NoisePos);
+		}
+	);
+
+	return NoiseValues;
+}
 
 
 
@@ -402,18 +456,138 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyIterativeSmoothin
 	return TargetMesh;
 }
 
+namespace UGeometryScriptLibrary_MeshDeformFunctionsInternals
+{
 
+using namespace UE;
+using namespace UE::Geometry;
 
+void ApplyAdaptiveDisplacement(
+	FDynamicMesh3& Mesh, 
+	const FGeometryScriptMeshSelection& Selection,
+	const FGeometryScriptDisplaceFromTextureOptions& Options,
+	const FGeometryScriptAdaptiveTessellationOptions& TessellationOptions,
+	const FSampledScalarField2f& DisplaceField,
+	const int32 UVLayer )
+{
+	float SampleRate = TessellationOptions.ErrorTolerance;
 
+	if (TessellationOptions.ErrorMode == EGeometryScriptTessellationErrorMode::Relative)
+	{
+		FBounds3d Bounds;
+		for( const int VID : Mesh.VertexIndicesItr() )
+		{
+			Bounds += Mesh.GetVertex(VID);
+		}
 
+		double SurfaceArea = 0.0;
+		for( const int TID : Mesh.TriangleIndicesItr() )
+		{
+			SurfaceArea += Mesh.GetTriArea(TID);
+		}
+		SampleRate = TessellationOptions.ErrorTolerance * 0.01 * FMath::Sqrt( FMath::Min( 2.0 * SurfaceArea, Bounds.GetSurfaceArea() ) );
+	}
 
+	FDynamicMeshUVOverlay* UVOverlay = Mesh.Attributes()->GetUVLayer(UVLayer);
+	check(UVOverlay); 
+	
+	if (!Mesh.HasVertexNormals())
+	{
+		Mesh.EnableVertexNormals(FVector3f(0.f));
+		FDynamicMeshNormalOverlay* Normals = Mesh.Attributes()->PrimaryNormals();
+		
+		for (int TID : Mesh.TriangleIndicesItr())
+		{
+			if (Normals->IsSetTriangle(TID) == false)
+			{
+				continue;
+			}
 
+			FIndex3i Tri = Mesh.GetTriangle(TID);
+			FIndex3i NormalTri = Normals->GetTriangle(TID);
+			
+			for (int j = 0; j < 3; ++j)
+			{
+				int VID = Tri[j];
+				FVector3f Normal = Normals->GetElement(NormalTri[j]);
+				Mesh.SetVertexNormal(VID, Normal + Mesh.GetVertexNormal(VID));
+			}
+		}
+
+		for (int VID : Mesh.VertexIndicesItr())
+		{
+			FVector3f Normal = Mesh.GetVertexNormal(VID);
+			Normalize(Normal);
+			Mesh.SetVertexNormal(VID, Normal);
+		}
+	}
+
+	//
+	TArrayView<const uint8> RawSourceData( reinterpret_cast<const uint8*>(DisplaceField.GridValues.GridValues().GetData()), 
+		DisplaceField.GridValues.GridValues().Num() * sizeof(float) );
+
+	FDisplacementMap DisplacementMap(RawSourceData, TSF_R32F, DisplaceField.Width(), DisplaceField.Height(), 
+		Options.Magnitude, Options.Center, TextureAddress::TA_Clamp, TextureAddress::TA_Clamp);
+
+	FMeshConstraints MeshConstraints;
+
+	// preserve boundaries, one to one
+	const Geometry::EEdgeRefineFlags MeshBoundaryConstraint = Geometry::EEdgeRefineFlags::FullyConstrained;
+
+	// poly-groups 
+	const Geometry::EEdgeRefineFlags GroupBoundaryConstraint = Geometry::EEdgeRefineFlags::NoConstraint;
+
+	// 
+	const Geometry::EEdgeRefineFlags MaterialBoundaryConstraint = Geometry::EEdgeRefineFlags::NoFlip;
+
+	// impose constraints attribute seams
+	Geometry::FMeshConstraintsUtil::ConstrainAllBoundariesAndSeams(MeshConstraints, Mesh,
+		MeshBoundaryConstraint, GroupBoundaryConstraint, MaterialBoundaryConstraint, 
+		true  /* allow seam splits */, 
+		false /* don't allow seam smoothing, not needed */,
+	    false /* don't allow seams to collapse, not needed */ );
+
+	TBitArray<> ActiveTriangles;
+	if (!Selection.IsEmpty())
+	{
+		ActiveTriangles.Init(false, Mesh.MaxTriangleID());
+		Selection.ProcessByTriangleID(Mesh, [&ActiveTriangles](int32 TID) {
+			ActiveTriangles[TID] = true;
+		});
+
+		FEdgeConstraint NoFlipConstraint(EEdgeRefineFlags::FullyConstrained);
+		for (int EID : Mesh.EdgeIndicesItr())
+		{
+			const FDynamicMesh3::FEdge& Edge = Mesh.GetEdgeRef(EID);
+			if (Edge.Tri[1] != IndexConstants::InvalidID && (ActiveTriangles[Edge.Tri[0]] != ActiveTriangles[Edge.Tri[1]]))
+			{
+				MeshConstraints.SetOrUpdateEdgeConstraint(EID, NoFlipConstraint);
+			}
+		}
+	}
+	
+	const float TargetError = SampleRate * SampleRate;
+
+	FAdaptiveTessellatorOptions AdaptiveTessOptions;
+	AdaptiveTessOptions.TargetError      = TargetError;
+	AdaptiveTessOptions.SampleRate       = SampleRate;
+	AdaptiveTessOptions.bCrackFree       = false; // not required, the dynamic mesh policy operations don't introduce cracks
+	AdaptiveTessOptions.MaxTriangles     = 5'000'000u;
+	AdaptiveTessOptions.RefinementMethod = EAdaptiveTessellationRefinementMethod::Custom;
+	AdaptiveTessOptions.CosineThreshold = FMath::Clamp(TessellationOptions.Coplanarity, 0.f, 1.f);
+
+	ApplyAdaptiveDisplacement( Mesh, UVOverlay, DisplacementMap, AdaptiveTessOptions, TessellationOptions.FeatureSensitivity, MeshConstraints, ActiveTriangles, 
+		TessellationOptions.bMeshOptimization );
+}
+
+} // namespace UGeometryScriptLibrary_MeshDeformFunctionsInternals
 
 UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyDisplaceFromTextureMap(
 	UDynamicMesh* TargetMesh,
 	UTexture2D* TextureAsset,
 	FGeometryScriptMeshSelection Selection,
 	FGeometryScriptDisplaceFromTextureOptions Options,
+	FGeometryScriptAdaptiveTessellationOptions TessellationOptions,
 	int32 UVLayer,
 	UGeometryScriptDebug* Debug)
 {
@@ -441,11 +615,17 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyDisplaceFromTextu
 	}
 	int UseImageChannel = FMath::Clamp(Options.ImageChannel, 0, 3);
 
-	int64 TextureWidth = ImageData.GetDimensions().GetWidth();
+	int64 TextureWidth  = ImageData.GetDimensions().GetWidth();
 	int64 TextureHeight = ImageData.GetDimensions().GetHeight();
+	if (TextureWidth == 0 || TextureHeight == 0)
+	{
+		return TargetMesh;
+	}
+	
 	FSampledScalarField2f DisplaceField;
 	DisplaceField.Resize(TextureWidth, TextureHeight, 0.0f);
-	DisplaceField.SetCellSize(1.0f / (float)TextureWidth);	// todo: height of the texture will not be 1.0 if it was not square
+	DisplaceField.CellDimensions.X = 1.0f / (float)TextureWidth;
+	DisplaceField.CellDimensions.Y = 1.0f / (float)TextureHeight;
 	for (int64 y = 0; y < TextureHeight; ++y)
 	{
 		for (int64 x = 0; x < TextureWidth; ++x)
@@ -453,6 +633,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyDisplaceFromTextu
 			DisplaceField.GridValues[y*TextureWidth + x] = ImageData.GetPixel(y*TextureWidth + x)[UseImageChannel];
 		}
 	}
+
 	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh)
 	{
 		if (EditMesh.HasAttributes() == false || !(UVLayer < EditMesh.Attributes()->NumUVLayers()))
@@ -460,6 +641,13 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyDisplaceFromTextu
 			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyDisplaceFromTextureMap_InvalidUVLayer", "ApplyDisplaceFromTextureMap: TargetMesh is missing requested UV Set"));
 			return;
 		}
+
+		if (TessellationOptions.bEnableTessellation)
+		{
+			UGeometryScriptLibrary_MeshDeformFunctionsInternals::ApplyAdaptiveDisplacement(EditMesh, Selection, Options, TessellationOptions, DisplaceField, UVLayer);
+			return;
+		}
+
 		FDynamicMeshUVOverlay* UVOverlay = EditMesh.Attributes()->GetUVLayer(UVLayer);
 		FDynamicMeshNormalOverlay* Normals = EditMesh.Attributes()->PrimaryNormals();
 		FVector2f UseUVScale = (FVector2f)Options.UVScale;
@@ -534,10 +722,6 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyDisplaceFromTextu
 
 	return TargetMesh;
 }
-
-
-
-
 
 
 UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyDisplaceFromPerVertexVectors(

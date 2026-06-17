@@ -110,9 +110,12 @@ bool ANiagaraActor::GetReferencedContentObjects(TArray<UObject*>& Objects) const
 {
 	Super::GetReferencedContentObjects(Objects);
 
-	if (UNiagaraSystem* System = NiagaraComponent->GetAsset())
+	if (NiagaraComponent)
 	{
-		Objects.Add(System);
+		if (UNiagaraSystem* System = NiagaraComponent->GetAsset())
+		{
+			Objects.Add(System);
+		}
 	}
 
 	return true;

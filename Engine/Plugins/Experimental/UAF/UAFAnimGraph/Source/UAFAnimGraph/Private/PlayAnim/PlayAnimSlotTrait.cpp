@@ -2,7 +2,6 @@
 
 #include "PlayAnim/PlayAnimSlotTrait.h"
 
-#include "AnimNextAnimGraphSettings.h"
 #include "Animation/AnimSequence.h"
 #include "Factory/AnimGraphFactory.h"
 #include "TraitCore/ExecutionContext.h"
@@ -10,7 +9,7 @@
 #include "TraitInterfaces/ITimeline.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "Logging/StructuredLog.h"
-#include "Module/ModuleEvents.h"
+#include "Module/AnimNextModuleInstance.h"
 #include "TraitInterfaces/IGraphFactory.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayAnimSlotTrait)
@@ -37,7 +36,7 @@ namespace UE::UAF
 	#undef TRAIT_INTERFACE_ENUMERATOR
 	#undef TRAIT_EVENT_ENUMERATOR
 
-	void FPlayAnimSlotTrait::FPlayAnimSlotRequest::Initialize(FInjectionRequestPtr InRequest, const FInjectionBlendSettings& InBlendSettings, const UAnimNextAnimationGraph* InAnimationGraph)
+	void FPlayAnimSlotTrait::FPlayAnimSlotRequest::Initialize(FInjectionRequestPtr InRequest, const FInjectionBlendSettings& InBlendSettings, const UUAFAnimGraph* InAnimationGraph)
 	{
 		Request = InRequest;
 		BlendSettings = InBlendSettings;
@@ -46,20 +45,6 @@ namespace UE::UAF
 		// If no input is provided, we'll use the source
 		State = InAnimationGraph != nullptr ? EPlayAnimRequestState::Active : EPlayAnimRequestState::ActiveSource;
 		bWasRelevant = false;
-	}
-
-	void FPlayAnimSlotTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FTrait::FInstanceData::Construct(Context, Binding);
-
-		IGarbageCollection::RegisterWithGC(Context, Binding);
-	}
-
-	void FPlayAnimSlotTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FTrait::FInstanceData::Destruct(Context, Binding);
-
-		IGarbageCollection::UnregisterWithGC(Context, Binding);
 	}
 
 	int32 FPlayAnimSlotTrait::FindFreeRequestIndexOrAdd(FInstanceData& InstanceData)
@@ -165,7 +150,7 @@ namespace UE::UAF
 			InstanceData->PendingRequest.Reset();
 
 			FInjectionBlendSettings BlendSettings;
-			const UAnimNextAnimationGraph* AnimationGraph = nullptr;
+			const UUAFAnimGraph* AnimationGraph = nullptr;
 
 			if (Request)
 			{
@@ -243,7 +228,8 @@ namespace UE::UAF
 			TTraitBinding<ITimeline> ChildTimelineTrait;
 			ensure(ChildStack.GetInterface(ChildTimelineTrait));
 
-			const FTimelineState ChildState = ChildTimelineTrait.GetState(Context);
+			FTimelineState ChildState;
+			ensure(ChildTimelineTrait.GetState(Context, ChildState));
 
 			if (InstanceData->CurrentlyActiveRequestIndex == RequestIndex)
 			{
@@ -398,9 +384,8 @@ namespace UE::UAF
 				FAnimNextGraphInstance& Owner = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 				SlotRequest.GraphInstance = SlotRequest.AnimationGraph->AllocateInstance(
 					{
-						.ModuleInstance = Owner.GetModuleInstance(),
-						.ParentContext = &Context,
-						.ParentGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(),
+						.SystemReference = Owner.GetModuleInstance()->GetReference(),
+						.ParentGraphInstance = Owner.AsShared(),
 						.EntryPoint = EntryPoint
 					});
 

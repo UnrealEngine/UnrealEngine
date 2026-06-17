@@ -6,6 +6,7 @@
 #include "InstancedActorsReplication.h"
 #include "MassEntityConfigAsset.h"
 #include "MassEntityTemplate.h"
+#include "HAL/CriticalSection.h"
 
 #include "InstancedActorsData.generated.h"
 
@@ -63,12 +64,17 @@ public:
 
 	// Called in AInstancedActorsManager::InitializeModifyAndSpawnEntities to spawn Mass entities for each instance
 	UE_API void SpawnEntities();
-
 	// Called early in AInstancedActorsManager::EndPlay to reconstruct cooked data state from runtime Mass entities as best we can,
-	// then despawn all Mass entities and reset any other runtime instance data
-	UE_API void DespawnEntities(bool bIsSwitchingSubsystems = false);
+	// then despawn all Mass entities and reset any other runtime instance data.
+	// Note: does NOT nullify the shared fragment, that is done in Deinitialize(), which is only called on true teardown
+	// and not on subsystem switch, allowing the fragment to be reused by an immediate respawn.
+	UE_API void DespawnEntities();
 
-	// Called from the parent's AInstancedActorsManager::EndPlay. Can release the entity template and exemplar Actor from memory 
+	UE_DEPRECATED(5.8, "Using DespawnEntities with a parameter is deprecated.")
+	UE_API void DespawnEntities(bool bIsSwitchingSubsystems);
+
+	// Called from the parent's AInstancedActorsManager::EndPlay. Nullifies the shared fragment and can release
+	// the entity template and exemplar Actor from memory.
 	UE_API void Deinitialize();
 
 	UFUNCTION(BlueprintPure, Category = InstancedActors)
@@ -103,7 +109,7 @@ public:
 	uint16 ID;
 
 	// The fully realized actor type for these instances
-	UPROPERTY(VisibleAnywhere, Category=InstancedActors)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=InstancedActors)
 	TSubclassOf<AActor> ActorClass;
 
 	const FInstancedActorsTagSet& GetAdditionalTags() const
@@ -151,6 +157,14 @@ protected:
 	{
 	}
 
+#if WITH_EDITOR
+	// Called from GetOrCreateActorInstanceData after EditorPreviewISMComponents are first created,
+	// allowing subclasses to customize them (e.g. apply material overrides).
+	virtual void OnEditorPreviewISMCsCreated()
+	{
+	}
+#endif
+
 	// Delimiting tag set to group sets of instances
 	UPROPERTY(VisibleAnywhere, Category=InstancedActors)
 	FInstancedActorsTagSet AdditionalTags;
@@ -179,7 +193,7 @@ public:
 	// Per-instance transforms. This essentially forms the 'instance list' until Entities are spawned from this.
 	// Note: This list can contain invalid 'removed' entries with 0'd values which will be skipped by
 	//       UInstancedActorsInitializerProcessor
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=InstancedActors)
 	TArray<FTransform> InstanceTransforms;
 
 	// InstanceTransforms.Num() - number of invalid transforms
@@ -241,6 +255,7 @@ public:
 
 	// Set/update the transform for an instance.
 	//
+	UFUNCTION(BlueprintCallable, Category = InstancedActors)
 	UE_API bool SetInstanceTransform(const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& Transform, const bool bWorldSpace);
 
 	// Removes all instance data for InstanceHandle.
@@ -439,6 +454,13 @@ public:
 	UE_API int32 GetEntityIndexFromCollisionIndex(const UInstancedStaticMeshComponent& ISMComponent, const int32 CollisionIndex) const;
 
 	const FGameplayTagContainer& GetCombinedTags() const { return CombinedTags; }
+
+	/**
+	 * Moves the current list of entities pending destruction (added via QueueEntitiesForDestruction) to InOutEntities
+	 * This 'consumes' these pending entities with the assumption they will get destroyed by next command flush.
+	 * @see UInstancedActorsRuntimeRemovalProcessor, RuntimeRemoveInstances
+	 */
+	void PopAllEntitiesPendingDestruction(TArray<FMassEntityHandle>& InOutEntities);
 	
 protected:
 	FMassEntityHandle GetEntityHandleForIndex(const int32 Index) const
@@ -524,6 +546,14 @@ protected:
 	FBox CachedLocalBounds = FBox(ForceInit);
 
 private:
+	void QueueEntitiesForDestruction(TArray<FMassEntityHandle>&& EntitiesToDestroy);
+
+	mutable FCriticalSection PendingDestructionCS;
+
+	// These will get destroyed next time commands are flushed.
+	// @see QueueEntitiesForDestruction, PopAllEntitiesPendingDestruction
+	TArray<FMassEntityHandle> EntitiesPendingDestruction;
+
 	// Represents the shared fragment registered with MassEntityManager, that points back to this UInstancedActorsData instance
 	TStructView<FInstancedActorsDataSharedFragment> SharedInstancedActorDataStruct;
 

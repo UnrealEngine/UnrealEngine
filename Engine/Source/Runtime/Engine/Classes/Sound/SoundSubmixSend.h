@@ -68,14 +68,14 @@ enum class EAudioRecordingExportType : uint8
 UENUM(BlueprintType)
 enum class ESendLevelControlMethod : uint8
 {
-	// A send based on linear interpolation between a distance range and send-level range
-	Linear,
+	// A send based on linear interpolation between the distance range and the remapped range
+	Linear UMETA(DisplayName = "Distance Linear"),
 
-	// A send based on a supplied curve
-	CustomCurve,
+	// A send based on distance using the supplied curve mapping (distance = X, send level = Y)
+	CustomCurve UMETA(DisplayName = "Distance Custom"),
 
-	// A manual send level (Uses the specified constant send level value. Useful for 2D sounds.)
-	Manual,
+	// A constant send level (Uses the specified constant send level value. Useful for 2D sounds.)
+	Manual UMETA(DisplayName = "Constant"),
 };
 
 // Common set of settings that are uses as submix sends.
@@ -86,11 +86,20 @@ struct FSoundSubmixSendInfoBase
 
 	ENGINE_API FSoundSubmixSendInfoBase();
 
-	/*
-		Manual: Use Send Level only
-		Linear: Interpolate between Min and Max Send Levels based on listener distance (between Min/Max Send Distance)
-		Custom Curve: Use the float curve to map Send Level to distance (0.0-1.0 on curve maps to Min/Max Send Distance)
-	*/
+#if WITH_EDITORONLY_DATA
+	// Implicit special members would touch the deprecated members and warn at the synthesis site (outside the field-decl pragma). Default them explicitly inside the pragma so synthesis sits in the suppressed region.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FSoundSubmixSendInfoBase(const FSoundSubmixSendInfoBase&) = default;
+	FSoundSubmixSendInfoBase(FSoundSubmixSendInfoBase&&) = default;
+	FSoundSubmixSendInfoBase& operator=(const FSoundSubmixSendInfoBase&) = default;
+	FSoundSubmixSendInfoBase& operator=(FSoundSubmixSendInfoBase&&) = default;
+	~FSoundSubmixSendInfoBase() = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+
+	ENGINE_API void PostSerialize(const FArchive& Ar);
+
+	// Changes the method we use to determine the send level - see enum value tooltips for more information
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend)
 	ESendLevelControlMethod SendLevelControlMethod;
 	
@@ -99,36 +108,70 @@ struct FSoundSubmixSendInfoBase
 	TObjectPtr<USoundSubmixBase> SoundSubmix;
 
 	// Manually set the amount of audio to send
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (DisplayName = "Manual Send Level", EditCondition = "SendLevelControlMethod == ESendLevelControlMethod::Manual", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (DisplayName = "Send Level", EditCondition = "SendLevelControlMethod == ESendLevelControlMethod::Manual", EditConditionHides))
 	float SendLevel;
 
-	// Whether to disable the internal 0-1 clamp for Manual Send Level control
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (EditCondition = "SendLevelControlMethod == ESendLevelControlMethod::Manual", EditConditionHides))
+	// Whether to disable the internal 0-1 clamp for Constant Send Level control
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (DisplayName = "Disable Send Level Clamp", EditCondition = "SendLevelControlMethod == ESendLevelControlMethod::Manual", EditConditionHides))
 	bool DisableManualSendClamp;
 
-	// The amount to send to the Submix when sound is located at a distance less than or equal to value specified in the Min Send Distance
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (EditCondition = "SendLevelControlMethod == ESendLevelControlMethod::Linear", EditConditionHides))
+	// The amount to send to the Submix when sound is located at a distance less than or equal to value specified in the Send Distance Min
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (DisplayName = "Send Level Min", EditCondition = "SendLevelControlMethod == ESendLevelControlMethod::Linear", EditConditionHides))
 	float MinSendLevel;
 
-	// The amount to send to the Submix when sound is located at a distance greater than or equal to value specified in the Max Send Distance
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (EditCondition = "SendLevelControlMethod == ESendLevelControlMethod::Linear", EditConditionHides))
+	// The amount to send to the Submix when sound is located at a distance greater than or equal to value specified in the Send Distance Max
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (DisplayName = "Send Level Max", EditCondition = "SendLevelControlMethod == ESendLevelControlMethod::Linear", EditConditionHides))
 	float MaxSendLevel;
 
-	/** The distance at which to start mapping between to Min/Max Send Level
-	 *  Distances LESS than this will result in a clamped Min Send Level
+	/** The distance at which to start mapping between to Send Level Min/Max 
+	 *  Distances LESS than this will result in a clamped Send Level Min
 	 */ 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (EditCondition = "SendLevelControlMethod != ESendLevelControlMethod::Manual", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (DisplayName = "Send Distance Min", EditCondition = "SendLevelControlMethod != ESendLevelControlMethod::Manual", EditConditionHides))
 	float MinSendDistance;
 
-	/** The distance at which to stop mapping between Min/Max Send Level
-	 *  Distances GREATER than this will result in a clamped Max Send Level
+	/** The distance at which to stop mapping between Send Level Min/Max
+	 *  Distances GREATER than this will result in a clamped Send Level Max
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (EditCondition = "SendLevelControlMethod != ESendLevelControlMethod::Manual", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (DisplayName = "Send Distance Max", EditCondition = "SendLevelControlMethod != ESendLevelControlMethod::Manual", EditConditionHides))
 	float MaxSendDistance;
 
 	// The custom send curve to use for distance-based send level. (0.0-1.0 on the curve's X-axis maps to Min/Max Send Distance)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (EditCondition = "SendLevelControlMethod == ESendLevelControlMethod::CustomCurve", EditConditionHides))
 	FRuntimeFloatCurve CustomSendLevelCurve;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(InlineEditConditionToggle))
+	uint8 bEnableLPFCutoff : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(Units="Hz", Delta="0.1", ClampMin="20.0", ClampMax="20000.0", UIMin="20.0", UIMax="20000.0", EditCondition="bEnableLPFCutoff"))
+	float LPFCutoff;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(InlineEditConditionToggle))
+	uint8 bEnableHPFCutoff : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(Units="Hz", Delta="0.1", ClampMin="20.0", ClampMax="20000.0", UIMin="20.0", UIMax="20000.0", EditCondition="bEnableHPFCutoff"))
+	float HPFCutoff;
+
+#if WITH_EDITORONLY_DATA
+	// Legacy fields kept for tagged-load matching; migrated in PostSerialize. UHT strips _DEPRECATED from the EngineName.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use bEnableLPFCutoff + LPFCutoff instead.")
+	UPROPERTY()
+	TOptional<float> LPFCutoffFrequency_DEPRECATED;
+
+	UE_DEPRECATED(5.8, "Use bEnableHPFCutoff + HPFCutoff instead.")
+	UPROPERTY()
+	TOptional<float> HPFCutoffFrequency_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+};
+
+template<>
+struct TStructOpsTypeTraits<FSoundSubmixSendInfoBase> : public TStructOpsTypeTraitsBase2<FSoundSubmixSendInfoBase>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
 };
 
 UENUM(BlueprintType)
@@ -149,4 +192,14 @@ struct FSoundSubmixSendInfo : public FSoundSubmixSendInfoBase
 	/** Defines at what mix stage the send should happen.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend)
 	ESubmixSendStage SendStage = ESubmixSendStage::PostDistanceAttenuation;
+};
+
+// Trait specializations don't inherit; re-specialize for each serialized derived type.
+template<>
+struct TStructOpsTypeTraits<FSoundSubmixSendInfo> : public TStructOpsTypeTraitsBase2<FSoundSubmixSendInfo>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
 };

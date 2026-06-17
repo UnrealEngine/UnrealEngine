@@ -26,11 +26,11 @@ namespace FPackageSourceControlHelperLog
 	{
 		if (bErrorsAsWarnings)
 		{
-			UE_LOG(LogCommandletPackageHelper, Warning, TEXT("%s"), *Msg);
+			UE_LOGF(LogCommandletPackageHelper, Warning, "%ls", *Msg);
 		}
 		else
 		{
-			UE_LOG(LogCommandletPackageHelper, Error, TEXT("%s"), *Msg);
+			UE_LOGF(LogCommandletPackageHelper, Error, "%ls", *Msg);
 		}
 	}
 }
@@ -101,7 +101,7 @@ bool FPackageSourceControlHelper::Delete(const TArray<FString>& PackageNames, bo
 	{
 		const FString& Filename = SourceControlState->GetFilename();
 
-		UE_LOG(LogCommandletPackageHelper, Verbose, TEXT("Deleting %s"), *Filename);
+		UE_LOGF(LogCommandletPackageHelper, Verbose, "Deleting %ls", *Filename);
 
 		if (SourceControlState->IsSourceControlled())
 		{
@@ -158,7 +158,10 @@ bool FPackageSourceControlHelper::Delete(const TArray<FString>& PackageNames, bo
 	// First, revert files from SCC
 	if (FilesToRevert.Num() > 0)
 	{
-		if (GetSourceControlProvider().Execute(ISourceControlOperation::Create<FRevert>(), FilesToRevert) != ECommandResult::Succeeded)
+		TSharedRef<FRevert, ESPMode::ThreadSafe> RevertOperation = ISourceControlOperation::Create<FRevert>();
+		RevertOperation->SetSoftRevert(GetSourceControlProvider().UsesSoftRevertOnDelete());
+
+		if (GetSourceControlProvider().Execute(RevertOperation, FilesToRevert) != ECommandResult::Succeeded)
 		{
 			bSuccess = false;
 			FPackageSourceControlHelperLog::Error(bErrorsAsWarnings, TEXT("Error reverting packages from revision control"));
@@ -172,7 +175,9 @@ bool FPackageSourceControlHelper::Delete(const TArray<FString>& PackageNames, bo
 	// Then delete files from SCC
 	if (FilesToDeleteFromSCC.Num() > 0)
 	{
-		if (GetSourceControlProvider().Execute(ISourceControlOperation::Create<FDelete>(), FilesToDeleteFromSCC) != ECommandResult::Succeeded)
+		TSharedRef<FDelete, ESPMode::ThreadSafe> DeleteOperation = ISourceControlOperation::Create<FDelete>();
+
+		if (GetSourceControlProvider().Execute(DeleteOperation, FilesToDeleteFromSCC) != ECommandResult::Succeeded)
 		{
 			bSuccess = false;
 			FPackageSourceControlHelperLog::Error(bErrorsAsWarnings, TEXT("Error deleting packages from revision control"));

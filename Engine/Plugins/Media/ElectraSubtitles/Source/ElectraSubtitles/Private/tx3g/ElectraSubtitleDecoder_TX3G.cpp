@@ -89,7 +89,7 @@ namespace OptionKeys
 				// Check for UTF16 BOM
 				if (NumBytes >= 2 && ((Buf[0] == 0xff && Buf[1] == 0xfe) || (Buf[0] == 0xfe && Buf[1] == 0xff)))
 				{
-					UE_LOG(LogElectraSubtitles, Error, TEXT("TX3G uses UTF16 which is not supported"));
+					UE_LOGF(LogElectraSubtitles, Error, "TX3G uses UTF16 which is not supported");
 					return false;
 				}
 				FUTF8ToTCHAR cnv((const ANSICHAR*)Buf.GetData(), NumBytes);
@@ -250,7 +250,7 @@ bool FElectraSubtitleDecoderTX3G::InitializeStreamWithCSD(const TArray<uint8>& I
 	#define RETURN_IF_ERROR(expr)								\
 		if (!expr)												\
 		{														\
-			UE_LOG(LogElectraSubtitles, Error, TEXT("Not enough CSD bytes to parse TX3G text sample entry"));	\
+			UE_LOGF(LogElectraSubtitles, Error, "Not enough CSD bytes to parse TX3G text sample entry");	\
 			return false;										\
 		}														\
 
@@ -295,7 +295,7 @@ bool FElectraSubtitleDecoderTX3G::InitializeStreamWithCSD(const TArray<uint8>& I
 	RETURN_IF_ERROR(r.ReadBytes(TempFTAB, 8));
 	if (TempFTAB[4] != 'f' || TempFTAB[5] != 't' || TempFTAB[6] != 'a' || TempFTAB[7] != 'b')
 	{
-		UE_LOG(LogElectraSubtitles, Error, TEXT("TX3G CSD is missing the ftab box!"));
+		UE_LOGF(LogElectraSubtitles, Error, "TX3G CSD is missing the ftab box!");
 		return false;
 	}
 
@@ -337,7 +337,7 @@ void FElectraSubtitleDecoderTX3G::AddStreamedSubtitleData(const TArray<uint8>& I
 	#define RETURN_IF_ERROR(expr)															\
 		if (!expr)																			\
 		{																					\
-			UE_LOG(LogElectraSubtitles, Error, TEXT("Bad TX3G text sample, ignoring."));	\
+			UE_LOGF(LogElectraSubtitles, Error, "Bad TX3G text sample, ignoring.");	\
 			return;																			\
 		}																					\
 
@@ -360,12 +360,12 @@ void FElectraSubtitleDecoderTX3G::AddStreamedSubtitleData(const TArray<uint8>& I
 				uint32 BoxLen, BoxType;
 				if (!r.Read(BoxLen) || !r.Read(BoxType))
 				{
-					UE_LOG(LogElectraSubtitles, Error, TEXT("Bad TX3G text sample formatting box, ignoring."));
+					UE_LOGF(LogElectraSubtitles, Error, "Bad TX3G text sample formatting box, ignoring.");
 					break;
 				}
 				if (BoxLen < 8 || (int32)(BoxLen-8 )> r.GetNumBytesRemaining())
 				{
-					UE_LOG(LogElectraSubtitles, Error, TEXT("Bad TX3G text sample formatting box, ignoring."));
+					UE_LOGF(LogElectraSubtitles, Error, "Bad TX3G text sample formatting box, ignoring.");
 					break;
 				}
 				if (BoxType == ElectraSubtitleDecoderTX3GUtils::FDataReaderMP4::BoxType_styl)

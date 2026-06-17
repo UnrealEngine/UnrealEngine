@@ -21,6 +21,7 @@
 #include "Insights/InsightsStyle.h"
 #include "Insights/LoadingProfiler/LoadingProfilerManager.h"
 #include "Insights/LoadingProfiler/Widgets/SLoadingProfilerToolbar.h"
+#include "Insights/TimingProfiler/Widgets/SUserAnnotationsPanel.h"
 #include "Insights/Widgets/STimingView.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::LoadingProfiler"
@@ -31,6 +32,7 @@ const FName FLoadingProfilerTabs::ObjectTypeAggregationTreeViewID(TEXT("ObjectTy
 const FName FLoadingProfilerTabs::PackageDetailsTreeViewID(TEXT("PackageDetails"));
 const FName FLoadingProfilerTabs::ExportDetailsTreeViewID(TEXT("ExportDetails"));
 const FName FLoadingProfilerTabs::RequestsTreeViewID(TEXT("Requests"));
+const FName FLoadingProfilerTabs::UserAnnotationsID(TEXT("UserAnnotations"));
 
 namespace UE::Insights::LoadingProfiler
 {
@@ -117,21 +119,26 @@ void SLoadingProfilerWindow::UpdateTableTreeViews()
 
 void SLoadingProfilerWindow::UpdateEventAggregationTreeView()
 {
+	using namespace TraceServices;
+
 	if (EventAggregationTreeView)
 	{
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-		if (Session.IsValid() && TraceServices::ReadLoadTimeProfilerProvider(*Session.Get()))
-		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-			const TraceServices::ILoadTimeProfilerProvider& LoadTimeProfilerProvider = *TraceServices::ReadLoadTimeProfilerProvider(*Session.Get());
+		TSharedPtr<IUntypedTable> SourceTable;
 
-			TraceServices::ITable<TraceServices::FLoadTimeProfilerAggregatedStats>* EventAggregationTable = LoadTimeProfilerProvider.CreateEventAggregation(SelectionStartTime, SelectionEndTime);
-			EventAggregationTreeView->UpdateSourceTable(MakeShareable(EventAggregationTable));
-		}
-		else
+		TSharedPtr<const IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+		if (Session.IsValid())
 		{
-			EventAggregationTreeView->UpdateSourceTable(nullptr);
+			const ILoadTimeProfilerProvider* LoadTimeProfilerProvider = ReadLoadTimeProfilerProvider(*Session.Get());
+			if (LoadTimeProfilerProvider)
+			{
+				FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+				ITable<FLoadTimeProfilerAggregatedStats>* EventAggregationTable =
+					LoadTimeProfilerProvider->CreateEventAggregation(SelectionStartTime, SelectionEndTime);
+				SourceTable = MakeShareable(EventAggregationTable);
+			}
 		}
+
+		EventAggregationTreeView->UpdateSourceTable(SourceTable);
 	}
 }
 
@@ -139,21 +146,26 @@ void SLoadingProfilerWindow::UpdateEventAggregationTreeView()
 
 void SLoadingProfilerWindow::UpdateObjectTypeAggregationTreeView()
 {
+	using namespace TraceServices;
+
 	if (ObjectTypeAggregationTreeView)
 	{
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-		if (Session.IsValid() && TraceServices::ReadLoadTimeProfilerProvider(*Session.Get()))
-		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-			const TraceServices::ILoadTimeProfilerProvider& LoadTimeProfilerProvider = *TraceServices::ReadLoadTimeProfilerProvider(*Session.Get());
+		TSharedPtr<IUntypedTable> SourceTable;
 
-			TraceServices::ITable<TraceServices::FLoadTimeProfilerAggregatedStats>* ObjectTypeAggregationTable = LoadTimeProfilerProvider.CreateObjectTypeAggregation(SelectionStartTime, SelectionEndTime);
-			ObjectTypeAggregationTreeView->UpdateSourceTable(MakeShareable(ObjectTypeAggregationTable));
-		}
-		else
+		TSharedPtr<const IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+		if (Session.IsValid())
 		{
-			ObjectTypeAggregationTreeView->UpdateSourceTable(nullptr);
+			const ILoadTimeProfilerProvider* LoadTimeProfilerProvider = ReadLoadTimeProfilerProvider(*Session.Get());
+			if (LoadTimeProfilerProvider)
+			{
+				FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+				ITable<FLoadTimeProfilerAggregatedStats>* ObjectTypeAggregationTable =
+					LoadTimeProfilerProvider->CreateObjectTypeAggregation(SelectionStartTime, SelectionEndTime);
+				SourceTable = MakeShareable(ObjectTypeAggregationTable);
+			}
 		}
+
+		ObjectTypeAggregationTreeView->UpdateSourceTable(SourceTable);
 	}
 }
 
@@ -161,21 +173,26 @@ void SLoadingProfilerWindow::UpdateObjectTypeAggregationTreeView()
 
 void SLoadingProfilerWindow::UpdatePackageDetailsTreeView()
 {
+	using namespace TraceServices;
+
 	if (PackageDetailsTreeView)
 	{
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-		if (Session.IsValid() && TraceServices::ReadLoadTimeProfilerProvider(*Session.Get()))
-		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-			const TraceServices::ILoadTimeProfilerProvider& LoadTimeProfilerProvider = *TraceServices::ReadLoadTimeProfilerProvider(*Session.Get());
+		TSharedPtr<IUntypedTable> SourceTable;
 
-			TraceServices::ITable<TraceServices::FPackagesTableRow>* PackageDetailsTable = LoadTimeProfilerProvider.CreatePackageDetailsTable(SelectionStartTime, SelectionEndTime);
-			PackageDetailsTreeView->UpdateSourceTable(MakeShareable(PackageDetailsTable));
-		}
-		else
+		TSharedPtr<const IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+		if (Session.IsValid())
 		{
-			PackageDetailsTreeView->UpdateSourceTable(nullptr);
+			const ILoadTimeProfilerProvider* LoadTimeProfilerProvider = ReadLoadTimeProfilerProvider(*Session.Get());
+			if (LoadTimeProfilerProvider)
+			{
+				FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+				ITable<FPackagesTableRow>* PackageDetailsTable =
+					LoadTimeProfilerProvider->CreatePackageDetailsTable(SelectionStartTime, SelectionEndTime);
+				SourceTable = MakeShareable(PackageDetailsTable);
+			}
 		}
+
+		PackageDetailsTreeView->UpdateSourceTable(SourceTable);
 	}
 }
 
@@ -183,21 +200,26 @@ void SLoadingProfilerWindow::UpdatePackageDetailsTreeView()
 
 void SLoadingProfilerWindow::UpdateExportDetailsTreeView()
 {
+	using namespace TraceServices;
+
 	if (ExportDetailsTreeView)
 	{
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-		if (Session.IsValid() && TraceServices::ReadLoadTimeProfilerProvider(*Session.Get()))
-		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-			const TraceServices::ILoadTimeProfilerProvider& LoadTimeProfilerProvider = *TraceServices::ReadLoadTimeProfilerProvider(*Session.Get());
+		TSharedPtr<IUntypedTable> SourceTable;
 
-			TraceServices::ITable<TraceServices::FExportsTableRow>* ExportDetailsTable = LoadTimeProfilerProvider.CreateExportDetailsTable(SelectionStartTime, SelectionEndTime);
-			ExportDetailsTreeView->UpdateSourceTable(MakeShareable(ExportDetailsTable));
-		}
-		else
+		TSharedPtr<const IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+		if (Session.IsValid())
 		{
-			ExportDetailsTreeView->UpdateSourceTable(nullptr);
+			const ILoadTimeProfilerProvider* LoadTimeProfilerProvider = ReadLoadTimeProfilerProvider(*Session.Get());
+			if (LoadTimeProfilerProvider)
+			{
+				FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+				ITable<FExportsTableRow>* ExportDetailsTable =
+					LoadTimeProfilerProvider->CreateExportDetailsTable(SelectionStartTime, SelectionEndTime);
+				SourceTable = MakeShareable(ExportDetailsTable);
+			}
 		}
+
+		ExportDetailsTreeView->UpdateSourceTable(SourceTable);
 	}
 }
 
@@ -205,21 +227,26 @@ void SLoadingProfilerWindow::UpdateExportDetailsTreeView()
 
 void SLoadingProfilerWindow::UpdateRequestsTreeView()
 {
+	using namespace TraceServices;
+
 	if (RequestsTreeView)
 	{
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-		if (Session.IsValid() && TraceServices::ReadLoadTimeProfilerProvider(*Session.Get()))
-		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-			const TraceServices::ILoadTimeProfilerProvider& LoadTimeProfilerProvider = *TraceServices::ReadLoadTimeProfilerProvider(*Session.Get());
+		TSharedPtr<IUntypedTable> SourceTable;
 
-			TraceServices::ITable<TraceServices::FRequestsTableRow>* RequestsTable = LoadTimeProfilerProvider.CreateRequestsTable(SelectionStartTime, SelectionEndTime);
-			RequestsTreeView->UpdateSourceTable(MakeShareable(RequestsTable));
-		}
-		else
+		TSharedPtr<const IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+		if (Session.IsValid())
 		{
-			RequestsTreeView->UpdateSourceTable(nullptr);
+			const ILoadTimeProfilerProvider* LoadTimeProfilerProvider = ReadLoadTimeProfilerProvider(*Session.Get());
+			if (LoadTimeProfilerProvider)
+			{
+				FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+				ITable<FRequestsTableRow>* RequestsTable =
+					LoadTimeProfilerProvider->CreateRequestsTable(SelectionStartTime, SelectionEndTime);
+				SourceTable = MakeShareable(RequestsTable);
+			}
 		}
+
+		RequestsTreeView->UpdateSourceTable(SourceTable);
 	}
 }
 
@@ -449,6 +476,35 @@ void SLoadingProfilerWindow::OnRequestsTreeViewTabClosed(TSharedRef<SDockTab> Ta
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedRef<SDockTab> SLoadingProfilerWindow::SpawnTab_UserAnnotations(const FSpawnTabArgs& Args)
+{
+	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+		.ShouldAutosize(false)
+		.TabRole(ETabRole::PanelTab)
+		[
+			SAssignNew(UserAnnotationsPanel, TimingProfiler::SUserAnnotationsPanel)
+			.HostTimingView(TimingView)
+		];
+
+	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &SLoadingProfilerWindow::OnUserAnnotationsTabClosed));
+	AddOpenTab(DockTab);
+
+	return DockTab;
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SLoadingProfilerWindow::OnUserAnnotationsTabClosed(TSharedRef<SDockTab> TabBeingClosed)
+{
+	UserAnnotationsPanel = nullptr;
+
+	RemoveOpenTab(TabBeingClosed);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SLoadingProfilerWindow::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
 {
 	TSharedPtr<FLoadingProfilerManager> LoadingProfilerManager = FLoadingProfilerManager::Get();
@@ -527,6 +583,14 @@ void SLoadingProfilerWindow::RegisterTabSpawners()
 			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TableTreeView"))
 			.SetGroup(Group);
 	}
+
+	if (Config.ShouldRegisterMinorTab(FLoadingProfilerTabs::UserAnnotationsID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FLoadingProfilerTabs::UserAnnotationsID, FOnSpawnTab::CreateRaw(this, &SLoadingProfilerWindow::SpawnTab_UserAnnotations))
+			.SetDisplayName(LOCTEXT("UserAnnotationsTabTitle", "Annotations"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Annotation"))
+			.SetGroup(Group);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -534,7 +598,7 @@ void SLoadingProfilerWindow::RegisterTabSpawners()
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<FTabManager::FLayout> SLoadingProfilerWindow::CreateDefaultTabLayout() const
 {
-	return FTabManager::NewLayout("InsightsLoadingProfilerLayout_v1.2")
+	return FTabManager::NewLayout("InsightsLoadingProfilerLayout_v1.3")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -555,6 +619,7 @@ TSharedRef<FTabManager::FLayout> SLoadingProfilerWindow::CreateDefaultTabLayout(
 				->AddTab(FLoadingProfilerTabs::PackageDetailsTreeViewID, ETabState::OpenedTab)
 				->AddTab(FLoadingProfilerTabs::ExportDetailsTreeViewID, ETabState::OpenedTab)
 				->AddTab(FLoadingProfilerTabs::RequestsTreeViewID, ETabState::OpenedTab)
+				->AddTab(FLoadingProfilerTabs::UserAnnotationsID, ETabState::OpenedTab)
 				->SetForegroundTab(FLoadingProfilerTabs::PackageDetailsTreeViewID)
 			)
 		);

@@ -11,12 +11,15 @@
 #include "Extensions/Text3DLayoutExtensionBase.h"
 #include "Extensions/Text3DMaterialExtensionBase.h"
 #include "Extensions/Text3DRenderingExtensionBase.h"
+#include "Logs/Text3DLogs.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponent.h"
 #include "Text3DInternalTypes.h"
+#include "UObject/Package.h"
 
 UText3DDynamicMeshRenderer::FScopedMeshEditor::~FScopedMeshEditor()
 {
+	UDynamicMeshComponent* const MeshComponent = Owner->DynamicMeshComponent;
 	if (UpdateType != EMeshEditorUpdateType::None && IsValid(MeshComponent))
 	{
 		if (UpdateType == EMeshEditorUpdateType::Fast)
@@ -34,6 +37,7 @@ UText3DDynamicMeshRenderer::FScopedMeshEditor::~FScopedMeshEditor()
 
 void UText3DDynamicMeshRenderer::FScopedMeshEditor::EditMesh(const TFunctionRef<void(UE::Geometry::FDynamicMesh3&)>& InFunctor, EMeshEditorUpdateType InType)
 {
+	UDynamicMeshComponent* const MeshComponent = Owner->DynamicMeshComponent;
 	if (MeshComponent && MeshComponent->GetDynamicMesh())
 	{
 		constexpr bool bDeferChanges = true;
@@ -44,6 +48,7 @@ void UText3DDynamicMeshRenderer::FScopedMeshEditor::EditMesh(const TFunctionRef<
 
 void UText3DDynamicMeshRenderer::FScopedMeshEditor::ProcessMesh(const TFunctionRef<void(const UE::Geometry::FDynamicMesh3&)>& InFunctor) const
 {
+	UDynamicMeshComponent* const MeshComponent = Owner->DynamicMeshComponent;
 	if (MeshComponent && MeshComponent->GetDynamicMesh())
 	{
 		MeshComponent->GetDynamicMesh()->ProcessMesh(InFunctor);
@@ -56,9 +61,10 @@ void UText3DDynamicMeshRenderer::OnCreate()
 	AActor* Owner = TextComponent->GetOwner();
 	const FAttachmentTransformRules AttachRule = FAttachmentTransformRules::SnapToTargetIncludingScale;
 
-	if (!DynamicMeshComponent)
+	if (!IsValid(DynamicMeshComponent))
 	{
 		DynamicMeshComponent = NewObject<UDynamicMeshComponent>(this, TEXT("Text3DDynamicMesh"));
+		DynamicMeshComponent->CreationMethod = EComponentCreationMethod::Instance;
 		DynamicMeshComponent->RegisterComponent();
 		Owner->AddOwnedComponent(DynamicMeshComponent);
 		DynamicMeshComponent->AttachToComponent(TextComponent, AttachRule);
@@ -67,6 +73,7 @@ void UText3DDynamicMeshRenderer::OnCreate()
 		DynamicMeshComponent->SetComplexAsSimpleCollisionEnabled(true);
 		DynamicMeshComponent->SetDeferredCollisionUpdatesEnabled(true);
 		DynamicMeshComponent->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
+		DynamicMeshComponent->SetMeshDrawPath(EDynamicMeshDrawPath::StaticDraw);
 
 		ClearMesh();
 	}
@@ -76,16 +83,28 @@ void UText3DDynamicMeshRenderer::OnCreate()
 		DetachRule.bCallModify = false;
 		DynamicMeshComponent->DetachFromComponent(DetachRule);
 		DynamicMeshComponent->AttachToComponent(TextComponent, AttachRule);
+
+		// Ensure component is registered
+		if (!DynamicMeshComponent->IsRegistered())
+		{
+			DynamicMeshComponent->RegisterComponent();
+		}
 	}
 }
 
 void UText3DDynamicMeshRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
 {
+	if (!DynamicMeshComponent)
+	{
+		UE_LOGF(LogText3D, Warning, "Invalid dynamic mesh component for %ls renderer, cannot proceed!", *GetFriendlyName().ToString())
+		return;
+	}
+
 	const UText3DComponent* TextComponent = GetText3DComponent();
 
 	if (!ScopedMeshEditor.IsSet())
 	{
-		ScopedMeshEditor = FScopedMeshEditor(DynamicMeshComponent);
+		ScopedMeshEditor = FScopedMeshEditor(this);
 
 		// Restore checkpoint in case mesh was altered externally
 		RestoreMesh(ScopedMeshEditor.GetValue());
@@ -95,6 +114,10 @@ void UText3DDynamicMeshRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePar
 
 	if (InParameters.CurrentFlag == EText3DRendererFlags::Geometry)
 	{
+		UText3DGeometryExtensionBase* const GeometryExtension = TextComponent->GetGeometryExtension();
+		DynamicMeshComponent->bAlwaysCreatePhysicsState = false;
+		DynamicMeshComponent->SetCollisionEnabled(GeometryExtension ? GeometryExtension->GetGlyphCollisionEnabled() : ECollisionEnabled::QueryAndPhysics);
+
 		AllocateGlyphMeshData(MeshEditor, TextComponent->GetCharacterCount());
 		
 		TextComponent->ForEachCharacter([this, &MeshEditor](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
@@ -108,6 +131,12 @@ void UText3DDynamicMeshRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePar
 				ClearGlyphMesh(MeshEditor, InIndex);
 			}
 		});
+
+		MeshEditor.ProcessMesh(
+			[this](const UE::Geometry::FDynamicMesh3& InMesh)
+			{
+				OriginalMesh = InMesh;
+			});
 
 		RefreshBounds();
 	}
@@ -134,10 +163,14 @@ void UText3DDynamicMeshRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePar
 
 		TextComponent->ForEachCharacter([this, MaterialExtension](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
 		{
+			if (!GlyphMeshData.IsValidIndex(InIndex))
+			{
+				return;
+			}
 			for (const int32 MaterialSlot : GlyphMeshData[InIndex].MaterialSlots)
 			{
 				const FName StyleTag = InCharacter->GetStyleTag();
-				const EText3DGroupType GroupType = static_cast<EText3DGroupType>(MaterialSlot - (InIndex * SlotNames.Num()));
+				const EText3DGroupType GroupType = static_cast<EText3DGroupType>(MaterialSlot - (InIndex * GetSlotNames().Num()));
 
 				FMaterialParameters Parameters;
 				Parameters.Group = GroupType;
@@ -201,8 +234,12 @@ void UText3DDynamicMeshRenderer::OnDestroy()
 	{
 		DynamicMeshComponent->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
 		DynamicMeshComponent->DestroyComponent();
-		DynamicMeshComponent = nullptr;
 	}
+}
+
+EText3DMeshType UText3DDynamicMeshRenderer::GetMeshType() const
+{
+	return EText3DMeshType::Dynamic;
 }
 
 FName UText3DDynamicMeshRenderer::GetFriendlyName() const
@@ -218,6 +255,14 @@ FBox UText3DDynamicMeshRenderer::OnCalculateBounds() const
 	return Box;
 }
 
+void UText3DDynamicMeshRenderer::OnIterateManagedPrimitives(TFunctionRef<void(TNotNull<const UPrimitiveComponent*>)> InFunc) const
+{
+	if (DynamicMeshComponent)
+	{
+		InFunc(DynamicMeshComponent);
+	}
+}
+
 #if WITH_EDITOR
 void UText3DDynamicMeshRenderer::OnDebugModeEnabled()
 {
@@ -230,7 +275,31 @@ void UText3DDynamicMeshRenderer::OnDebugModeDisabled()
 	Super::OnDebugModeDisabled();
 	SetDebugMode(false);
 }
+#endif
 
+void UText3DDynamicMeshRenderer::PostRename(UObject* InOldOuter, const FName InOldName)
+{
+	Super::PostRename(InOldOuter, InOldName);
+
+	auto RenameComponent = [InOldOuter, this](UActorComponent* InComponent)
+		{
+			if (InComponent)
+			{
+				// Force trigger PostRename on the components as its one of the few places where the cached owner is updated
+				InComponent->PostRename(InOldOuter, InComponent->GetFName());
+			}
+		};
+
+	RenameComponent(DynamicMeshComponent);
+}
+
+void UText3DDynamicMeshRenderer::BeginDestroy()
+{
+	Super::BeginDestroy();
+	ScopedMeshEditor.Reset();
+}
+
+#if WITH_EDITOR
 void UText3DDynamicMeshRenderer::SetDebugMode(bool bInEnabled)
 {
 	// Since we are dealing with class FProperty, no need to run this for each instance, do it once
@@ -315,7 +384,7 @@ void UText3DDynamicMeshRenderer::AppendGlyphMesh(FScopedMeshEditor& InMeshEditor
 				for (const TPair<int32, int32>& FromToPair : FromToMap)
 				{
 					InEditMesh.SetTriangleGroup(FromToPair.Value, InIndex);
-					const int32 MaterialID = (InIndex * UE::Text3D::Material::SlotNames.Num()) + MaterialAttribute->GetValue(FromToPair.Value);
+					const int32 MaterialID = (InIndex * UE::Text3D::Material::GetSlotNames().Num()) + MaterialAttribute->GetValue(FromToPair.Value);
 					MaterialAttribute->SetValue(FromToPair.Value, MaterialID);
 					MaterialSlots.AddUnique(MaterialID);
 				}
@@ -393,10 +462,20 @@ void UText3DDynamicMeshRenderer::SetGlyphMeshTransform(FScopedMeshEditor& InMesh
 		return;
 	}
 
-	InMeshEditor.EditMesh([InIndex, &GlyphData, &TargetTransform](FDynamicMesh3& InEditMesh)
+	const bool bUseOriginalMesh = OriginalMesh.IsSet();
+
+	const FTransform3d InverseTransform = bUseOriginalMesh ? FTransform3d::Identity : GlyphData.CurrentTransform.Inverse();
+	const FQuat DeltaRotation = bUseOriginalMesh ? TargetTransform.GetRotation() : TargetTransform.GetRotation() * GlyphData.CurrentTransform.GetRotation().Inverse();
+
+	InMeshEditor.EditMesh([InIndex, &GlyphData, &InverseTransform, &DeltaRotation, &TargetTransform, &OriginalMesh=OriginalMesh, bUseOriginalMesh](FDynamicMesh3& InEditMesh)
 	{
+		const FDynamicMesh3& ReferenceMesh = bUseOriginalMesh ? *OriginalMesh : InEditMesh;
+
 		FDynamicMeshNormalOverlay* Normals = InEditMesh.Attributes()->PrimaryNormals();
 		FDynamicMeshNormalOverlay* Tangents = InEditMesh.Attributes()->PrimaryTangents();
+
+		const FDynamicMeshNormalOverlay* ReferenceNormals = ReferenceMesh.Attributes()->PrimaryNormals();
+		const FDynamicMeshNormalOverlay* ReferenceTangents = ReferenceMesh.Attributes()->PrimaryTangents();
 
 		TSet<int32> VerticesToTransform;
 		TSet<int32> NormalsToTransform;
@@ -421,20 +500,18 @@ void UText3DDynamicMeshRenderer::SetGlyphMeshTransform(FScopedMeshEditor& InMesh
 			}
 		}
 
-		const FTransform3d Inverse = GlyphData.CurrentTransform.Inverse();
 		for (const int32 VId : VerticesToTransform)
 		{
-			FVector3d LocalPos = Inverse.TransformPosition(InEditMesh.GetVertex(VId));
+			FVector3d LocalPos = InverseTransform.TransformPosition(ReferenceMesh.GetVertex(VId));
 			FVector3d NewWorldPos = TargetTransform.TransformPosition(LocalPos);
 			InEditMesh.SetVertex(VId, NewWorldPos);
 		}
 
-		const FQuat DeltaRotation = TargetTransform.GetRotation() * GlyphData.CurrentTransform.GetRotation().Inverse();
 		for (const int32 NId : NormalsToTransform)
 		{
 			if (NId != FDynamicMesh3::InvalidID)
 			{
-				FVector3f Normal = Normals->GetElement(NId);
+				FVector3f Normal = ReferenceNormals->GetElement(NId);
 				FVector3d NewNormal = DeltaRotation.RotateVector((FVector3d)Normal);
 				Normals->SetElement(NId, (FVector3f)NewNormal.GetSafeNormal());
 			}
@@ -444,7 +521,7 @@ void UText3DDynamicMeshRenderer::SetGlyphMeshTransform(FScopedMeshEditor& InMesh
 		{
 			if (TId != FDynamicMesh3::InvalidID)
 			{
-				FVector3f Tangent = Tangents->GetElement(TId);
+				FVector3f Tangent = ReferenceTangents->GetElement(TId);
 				FVector3d NewTangent = DeltaRotation.RotateVector((FVector3d)Tangent);
 				Tangents->SetElement(TId, (FVector3f)NewTangent.GetSafeNormal());	
 			}

@@ -6,7 +6,8 @@
 #include "IDetailChildrenBuilder.h"
 #include "Widgets/SRigVMGraphPinNameListValueWidget.h"
 #include "ControlRig.h"
-#include "ControlRigAsset.h"
+#include "ModularRig.h"
+#include "ControlRigEditorAsset.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigShapeNameList"
 
@@ -43,17 +44,17 @@ void FControlRigShapeNameList::CreateShapeLibraryListWidget(IDetailChildrenBuild
 		.ValueContent()
 		[
 			SAssignNew(ShapeNameListWidget, SRigVMGraphPinNameListValueWidget)
-				.OptionsSource(&ShapeNameList)
-				.OnGenerateWidget(this, &FControlRigShapeNameList::MakeShapeNameListItemWidget)
-				.OnSelectionChanged(this, &FControlRigShapeNameList::OnShapeNameListChanged)
-				.OnComboBoxOpening(this, &FControlRigShapeNameList::OnShapeNameListComboBox)
-				.InitiallySelectedItem(InitialSelected)
-				.Content()
-				[
-					SNew(STextBlock)
-						.Text(this, &FControlRigShapeNameList::GetShapeNameListText)
-						.Font(IDetailLayoutBuilder::GetDetailFont())
-				]
+			.OptionsSource(&ShapeNameList)
+			.OnGenerateWidget(this, &FControlRigShapeNameList::MakeShapeNameListItemWidget)
+			.OnSelectionChanged(this, &FControlRigShapeNameList::OnShapeNameListChanged)
+			.OnComboBoxOpening(this, &FControlRigShapeNameList::OnShapeNameListComboBox)
+			.InitiallySelectedItem(InitialSelected)
+			.Content()
+			[
+				SNew(STextBlock)
+				.Text(this, &FControlRigShapeNameList::GetShapeNameListText)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
 		];
 }
 
@@ -68,28 +69,43 @@ void FControlRigShapeNameList::GenerateShapeLibraryList(const UControlRig* Contr
 
 	const TMap<FString, FString>& LibraryNameMap = ControlRig->GetShapeLibraryNameMap();
 	TArray<TSoftObjectPtr<UControlRigShapeLibrary>> ShapeLibraries = ControlRig->GetShapeLibraries();
-	for (const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrary : ShapeLibraries)
+
+	// If this is within a modular rig, also add the modular rig's shape libraries
+	if (const UModularRig* ModularRig = ControlRig->GetTypedOuter<UModularRig>())
 	{
-		if (ShapeLibrary.IsNull() || !ShapeLibrary.IsValid())
+		for (const TSoftObjectPtr<UControlRigShapeLibrary>& ModularRigShapeLibrary : ModularRig->GetShapeLibraries())
 		{
-			(void)ShapeLibrary.LoadSynchronous();
+			ShapeLibraries.AddUnique(ModularRigShapeLibrary);
 		}
-		if (ShapeLibrary.IsNull() || !ShapeLibrary.IsValid())
+	}
+
+	const bool bUseNameSpace = ShapeLibraries.Num() > 1;
+	for (const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrarySoftPtr : ShapeLibraries)
+	{
+		if (ShapeLibrarySoftPtr.IsNull() || !ShapeLibrarySoftPtr.IsValid())
+		{
+			(void)ShapeLibrarySoftPtr.LoadSynchronous();
+		}
+		
+		UControlRigShapeLibrary* ShapeLibrary = ShapeLibrarySoftPtr.Get();
+		if (!ShapeLibrary)
 		{
 			continue;
 		}
-		const bool bUseNameSpace = ShapeLibraries.Num() > 1;
-		FString LibraryName = ShapeLibrary->GetName();
-		if (const FString* RemappedName = LibraryNameMap.Find(LibraryName))
+		
+		auto AddShapeDefinition = [&ShapeNameListRef = ShapeNameList, ShapeLibrary, bUseNameSpace, &LibraryNameMap](const FControlRigShapeDefinition& ShapeDefinition)
 		{
-			LibraryName = *RemappedName;
-		}
-
-		const FString NameSpace = bUseNameSpace ? LibraryName + TEXT(".") : FString();
-		ShapeNameList.Add(MakeShared<FRigVMStringWithTag>(UControlRigShapeLibrary::GetShapeName(ShapeLibrary.Get(), bUseNameSpace, LibraryNameMap, ShapeLibrary->DefaultShape)));
+			if (!ShapeDefinition.ShapeProxy.IsNull())
+			{
+				const FString ShapeName = UControlRigShapeLibrary::GetShapeName(ShapeLibrary, bUseNameSpace, LibraryNameMap, ShapeDefinition);
+				ShapeNameListRef.Add(MakeShared<FRigVMStringWithTag>(ShapeName));
+			}
+		};
+		
+		AddShapeDefinition(ShapeLibrary->DefaultShape);
 		for (const FControlRigShapeDefinition& Shape : ShapeLibrary->Shapes)
 		{
-			ShapeNameList.Add(MakeShared<FRigVMStringWithTag>(UControlRigShapeLibrary::GetShapeName(ShapeLibrary.Get(), bUseNameSpace, LibraryNameMap, Shape)));
+			AddShapeDefinition(Shape);
 		}
 	}
 }
@@ -98,9 +114,16 @@ TSharedRef<SWidget> FControlRigShapeNameList::MakeShapeNameListItemWidget(TShare
 {
 	const FText ItemText = InItem.IsValid() ? FText::FromString(InItem->GetStringWithTag()) : FText();
 
-	return SNew(STextBlock)
-		.Text(ItemText)
-		.Font(IDetailLayoutBuilder::GetDetailFont());
+	return 
+		SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("NoBorder"))
+		.Padding(2.f, 1.f)
+		[
+			SNew(STextBlock)
+			.Text(ItemText)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+		];
 }
 	
 void FControlRigShapeNameList::OnShapeNameListChanged(TSharedPtr<FRigVMStringWithTag> NewSelection, ESelectInfo::Type SelectInfo)

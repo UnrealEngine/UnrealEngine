@@ -25,10 +25,10 @@ static void ASanErrorCallback(const char* ErrorStr)
 {
 	if (GIsCriticalError)
 	{
-		UE_LOG(LogASan, Warning, TEXT("Critical error raised prior to ASan error; engine memory may be unstable in this state!"));
+		UE_LOGF(LogASan, Warning, "Critical error raised prior to ASan error; engine memory may be unstable in this state!");
 	}
 	/* Marking the end of sanitizer report for Gauntlet. */
-	UE_LOG(LogASan, Fatal, TEXT("ASan Error: %s\nEnd of Address Sanitizer report"), ANSI_TO_TCHAR(ErrorStr));
+	UE_LOGF(LogASan, Fatal, "ASan Error: %ls\nEnd of Address Sanitizer report", ANSI_TO_TCHAR(ErrorStr));
 }
 
 #endif
@@ -74,7 +74,7 @@ void InvalidParameterHandler(const TCHAR* Expression,
 							 uint32 Line, 
 							 uintptr_t Reserved)
 {
-	UE_LOG(LogLaunchWindows, Fatal,TEXT("SECURE CRT: Invalid parameter detected.\nExpression: %s Function: %s. File: %s Line: %d\n"), 
+	UE_LOGF(LogLaunchWindows, Fatal,"SECURE CRT: Invalid parameter detected.\nExpression: %ls Function: %ls. File: %ls Line: %d\n", 
 		Expression ? Expression : TEXT("Unknown"), 
 		Function ? Function : TEXT("Unknown"), 
 		File ? File : TEXT("Unknown"), 
@@ -312,27 +312,32 @@ LAUNCH_API void LaunchWindowsShutdown()
 	}
 }
 
+#include <Containers/SharedString.h>
+
 int32 WINAPI WinMain(_In_ HINSTANCE hInInstance, _In_opt_ HINSTANCE hPrevInstance, _In_ char* pCmdLine, _In_ int32 nCmdShow)
 {
+	int32 Result;
+	{
 #if USING_INSTRUMENTATION
 
-	if (!UE::Sanitizer::RaceDetector::Initialize())
-	{
-		return 1;
-	}
-
-	ON_SCOPE_EXIT
-	{
-		if (!UE::Sanitizer::RaceDetector::Shutdown())
+		if (!UE::Sanitizer::RaceDetector::Initialize())
 		{
 			return 1;
 		}
-	};
+
+		ON_SCOPE_EXIT
+		{
+			if (!UE::Sanitizer::RaceDetector::Shutdown())
+			{
+				Result = 1;
+			}
+		};
 
 #endif
 
-	int32 Result = LaunchWindowsStartup(hInInstance, hPrevInstance, pCmdLine, nCmdShow, nullptr);
-	LaunchWindowsShutdown();
+		Result = LaunchWindowsStartup(hInInstance, hPrevInstance, pCmdLine, nCmdShow, nullptr);
+		LaunchWindowsShutdown();
+	}
 	return Result;
 }
 

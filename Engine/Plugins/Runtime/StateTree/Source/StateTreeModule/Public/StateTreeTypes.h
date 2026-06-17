@@ -56,6 +56,17 @@ namespace UE::StateTree
 		extern const STATETREEMODULE_API FColor DarkBronze;
 	} // Colors
 
+	UENUM()
+	enum class EComparisonOperator : uint8
+	{
+		Less,
+		LessOrEqual,
+		Equal,
+		NotEqual,
+		GreaterOrEqual,
+		Greater,
+	};
+
 }; // UE::StateTree
 
 enum class EStateTreeRunStatus : uint8;
@@ -75,12 +86,21 @@ enum class EStateTreeTransitionType : uint8
 	
 	/** Transition to the specified state. */
 	GotoState,
+
+	/** Transition to the parent state. */
+	Parent,
 	
 	/** Transition to the next sibling state. */
 	NextState,
 
-	/** Transition to the next selectable sibling state */
+	/** Transition to the next selectable sibling state. */
 	NextSelectableState,
+
+	/** Transition to the next sibling state of the parent state. */
+	NextParent,
+
+	/** Transition to the next selectable sibling state of the parent state. */
+	NextSelectableParent,
 
 	NotSet UE_DEPRECATED(all, "Use None instead."),
 };
@@ -176,6 +196,21 @@ enum class EStateTreeStateSelectionBehavior : uint8
 	TrySelectChildrenAtUniformRandom UE_DEPRECATED(all, "Use TrySelectChildrenAtRandom Instead") = TrySelectChildrenAtRandom UMETA(Hidden),
 	TrySelectChildrenBasedOnRelativeUtility UE_DEPRECATED(all, "Use TrySelectChildrenAtRandomWeightedByUtility Instead") = TrySelectChildrenAtRandomWeightedByUtility UMETA(Hidden)
 };
+
+namespace UE::StateTree
+{
+	static bool IsSelectionBehaviorUsingUtility(const EStateTreeStateSelectionBehavior Value)
+	{
+		switch(Value)
+		{
+			case EStateTreeStateSelectionBehavior::TrySelectChildrenWithHighestUtility:
+			case EStateTreeStateSelectionBehavior::TrySelectChildrenAtRandomWeightedByUtility:
+				return true;
+			default:
+				return false;
+		}
+	}
+}
 
 
 /** Transitions trigger. */
@@ -324,6 +359,9 @@ enum class EStateTreeDataSourceType : uint8
 	/** Node instance data for the duration of the execution. */
 	ExecutionRuntimeDataObject,
 
+	/** Node instance data for the duration of the execution. Discover at runtime if it's a struct or an object. */
+	ExecutionRuntimeDataAny,
+
 	/** Context Data, Tree Parameters */
 	ContextData,
 
@@ -378,6 +416,11 @@ struct FStateTreeDataHandle
 	static bool IsValidIndex(const int32 Index)
 	{
 		return Index >= 0 && Index < (int32)InvalidIndex;
+	}
+
+	bool HasValidIndex() const
+	{
+		return IsValidIndex(Index);
 	}
 
 	friend inline uint32 GetTypeHash(const FStateTreeDataHandle& Handle)
@@ -456,6 +499,7 @@ struct FStateTreeDataHandle
 	STATETREEMODULE_API bool IsObjectSource() const;
 
 	STATETREEMODULE_API FStateTreeDataHandle ToObjectSource() const;
+	STATETREEMODULE_API FStateTreeDataHandle ToStructSource() const;
 
 	STATETREEMODULE_API FString Describe() const;
 
@@ -478,6 +522,10 @@ namespace UE::StateTree::InstanceData
 		int32 Size = 0;
 		int32 Alignment = 0;
 		int32 NumberOfElements = 0;
+		bool HasMemory() const
+		{
+			return Size > 0;
+		}
 	};
 }
 
@@ -602,6 +650,18 @@ struct FCompactEventDesc
 };
 
 /**
+ * Additional rules for if state was changed or sustained per transition. 
+ * This is exposed to designers as "Reactivation" w/ "Override" & "Denied" options.
+ */
+UENUM()
+enum class EStateTreeTransitionChangeTypeRules : uint8
+{
+	ForceChanged,
+	ForceSustained,
+	Default,
+};
+
+/**
  *  Runtime representation of a StateTree transition.
  */
 USTRUCT()
@@ -617,6 +677,21 @@ struct FCompactStateTransition
 	bool HasDelay() const
 	{
 		return !Delay.IsEmpty();
+	}
+
+	/** @return flags for state selection based on this transition's configuration */
+	EStateTreeStateSelectionRules GetStateSelectionRulesForTransition(EStateTreeStateSelectionRules ModifiedStateSelectionRules) const
+	{
+		switch (ChangeTypeTargetStateRule)
+		{
+		case EStateTreeTransitionChangeTypeRules::ForceChanged:
+			return ModifiedStateSelectionRules | EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates;
+		case EStateTreeTransitionChangeTypeRules::ForceSustained:
+			return ModifiedStateSelectionRules & ~EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates;
+		case EStateTreeTransitionChangeTypeRules::Default:
+		default:
+			return ModifiedStateSelectionRules;
+		}
 	}
 
 	/** Event Description */
@@ -658,13 +733,13 @@ struct FCompactStateTransition
 	UPROPERTY()
 	uint8 ConditionsNum = 0;
 
+	/** Additional rules for state changed or sustain. Their instance data will be reinstantiated. */
+	UPROPERTY()
+	EStateTreeTransitionChangeTypeRules ChangeTypeTargetStateRule = EStateTreeTransitionChangeTypeRules::Default;
+
 	/** Indicates if the transition is enabled and should be considered. */
 	UPROPERTY()
 	uint8 bTransitionEnabled : 1 = true;
-
-	/** The target state and all the following states will be reactivated. Their instance data will be reinstantiated and will receive EnterState. */
-	UPROPERTY()
-	uint8 bReactivateTargetState : 1 = false;
 
 	/** If set to true, the required event is consumed (later state selection cannot react to it) if state selection can be made. */
 	UPROPERTY()
@@ -884,6 +959,10 @@ struct FCompactStateTreeState
 	UPROPERTY()
 	EStateTreeStateSelectionBehavior SelectionBehavior = EStateTreeStateSelectionBehavior::TrySelectChildrenInOrder;
 
+	/** Whether the linked state supports Linked Asset override. */
+	UPROPERTY()
+	uint8 bCanOverrideLinkedAssetAtRuntime : 1 = true;
+
 	/** True if the state contains tasks that should be called during transition handling. */
 	UPROPERTY()
 	uint8 bHasTransitionTasks : 1 = false;
@@ -950,6 +1029,13 @@ struct FCompactStateTreeState
 	/** If set to true, the state has a custom tick rate. */
 	UPROPERTY()
 	uint8 bHasCustomTickRate : 1 = false;
+
+	/**
+	 * If true, state parameter bindings are copied on each task tick.
+	 * Parameters bindings are always copied on state enter and state exit.
+	 */
+	UPROPERTY()
+	uint8 bCopyParameterBindingsOnTick : 1 = false;
 };
 
 USTRUCT()
@@ -957,15 +1043,48 @@ struct FCompactStateTreeParameters
 {
 	GENERATED_BODY()
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FCompactStateTreeParameters() = default;
+	FCompactStateTreeParameters(const FCompactStateTreeParameters&) = default;
+	FCompactStateTreeParameters(FCompactStateTreeParameters&&) = default;
+	FCompactStateTreeParameters& operator=(const FCompactStateTreeParameters&) = default;
+	FCompactStateTreeParameters& operator=(FCompactStateTreeParameters&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	FCompactStateTreeParameters(const FInstancedPropertyBag& InParameters)
-		: Parameters(InParameters)
+	explicit FCompactStateTreeParameters(FInstancedPropertyBag InParameters)
+		: Parameters(MoveTemp(InParameters))
 	{
 	}
-	
+
+	explicit FCompactStateTreeParameters(FInstancedStruct InParameters)
+		: InstancedParameters(MoveTemp(InParameters))
+	{
+	}
+
+public:
+	FConstStructView GetValue() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Parameters.IsValid() ? Parameters.GetValue() : FConstStructView(InstancedParameters);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	FStructView GetMutableValue()
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Parameters.IsValid() ? Parameters.GetMutableValue() : FStructView(InstancedParameters);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+private:
+	UE_DEPRECATED_FORGAME(5.8, "Direct access to Parameter is not valid. Use GetValue or GetMutableValue.")
+	/** To hold a PropertyBag for internal state parameters. */
 	UPROPERTY()
 	FInstancedPropertyBag Parameters;
+
+	/** To hold a UScriptStruct for a linked state tree asset. */
+	UPROPERTY()
+	FInstancedStruct InstancedParameters;
 };
 
 UENUM()
@@ -1226,3 +1345,44 @@ struct TStructOpsTypeTraits<FStateTreeStateLink> : public TStructOpsTypeTraitsBa
 		WithPostSerialize = true,
 	};
 };
+
+/**
+ * Helper macro to define instance data as a trivial type.
+ * The type can be safely copied using memcpy and don't require special copy construction or destruction. It requires a default constructor.
+ * The type defined default values.
+ * ex: struct { int32 A = 3; };
+ * This is not appropriate for element types that require non-trivial copy constructor/assignment  or non-trivial move constructor/assignment.
+ * ex: struct { TObjectPtr<UObject> A; }; // No. TObjectPtr has a non-trivial copy constructor when UE_OBJECT_PTR_GC_BARRIER is enabled.
+ */
+#define UE_STATETREE_CONSTRUCTED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(Type) \
+template <> struct TIsPODType<Type> { enum { Value = true }; }; \
+template<> \
+struct TStructOpsTypeTraits<Type> : public TStructOpsTypeTraitsBase2<Type> \
+{ \
+	enum \
+	{ \
+		WithNoDestructor = true, \
+	}; \
+};
+
+/**
+ * Helper macro to define instance data as a trivial type.
+ * The type can be safely copied using memcpy and don't require special construction or destruction.
+ * The memory will be memset to 0.
+ * ex: struct { int32 A = 0; };
+ * This is not appropriate for element types that require construction.
+ * ex: struct { FFrameRate A; }; // No. FFrameRate has a constructor.
+ */
+#define UE_STATETREE_ZEROED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(Type) \
+template <> struct TIsPODType<Type> { enum { Value = true }; }; \
+template<> \
+struct TStructOpsTypeTraits<Type> : public TStructOpsTypeTraitsBase2<Type> \
+{ \
+	enum \
+	{ \
+		WithZeroConstructor = true, \
+		WithNoDestructor = true, \
+	}; \
+};
+
+#define STATETREE_POD_INSTANCEDATA(Type) UE_DEPRECATED_MACRO(5.8, "Use UE_STATETREE_CONSTRUCTED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA or UE_STATETREE_ZEROED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA."); UE_STATETREE_ZEROED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(Type)

@@ -87,9 +87,7 @@ public:
 class SPreviewSceneProfileSelector : public SCompoundWidget
 {
 public:
-	virtual ~SPreviewSceneProfileSelector() override
-	{
-	}
+	virtual ~SPreviewSceneProfileSelector() override = default;
 
 	SLATE_BEGIN_ARGS(SPreviewSceneProfileSelector)
 	{}
@@ -143,7 +141,7 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<IPreviewProfileController>, PreviewProfileController) // Should be null if the Preview doesn't require profile.
 	SLATE_END_ARGS()
 
-	virtual ~SCommonEditorViewportToolbarBase(){};
+	virtual ~SCommonEditorViewportToolbarBase()= default;
 
 	UNREALED_API void Construct(const FArguments& InArgs, TSharedPtr<class ICommonEditorViewportToolbarInfoProvider> InInfoProvider);
 

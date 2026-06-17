@@ -1026,89 +1026,118 @@ const void* FNiagaraOutlinerTreeSystemItem::GetData()const
 
 TSharedRef<SWidget> FNiagaraOutlinerTreeSystemItem::GetHeaderWidget()
 {
-	if (FNiagaraOutlinerSystemData* Data = (FNiagaraOutlinerSystemData*)GetData())
+	FNiagaraOutlinerSystemData* Data = (FNiagaraOutlinerSystemData*)GetData();
+	if (Data == nullptr)
 	{
-		TSharedPtr<SNiagaraOutlinerTree> Tree = OwnerTree.Pin();
-		check(Tree.IsValid());//If we managed to get valid data then the tree should be valid.
-		TSharedPtr<FNiagaraDebugger>& Debugger = Tree->GetDebugger();
-		check(Debugger.IsValid());
-		UNiagaraOutliner* Outliner = Debugger->GetOutliner();
-		check(Outliner);
-
-		TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox);
-
-		if (Outliner->ViewSettings.ViewMode == ENiagaraOutlinerViewModes::State)
-		{
-			int32 NumMatchingSystems = 0;
-			for (const TSharedRef<FNiagaraOutlinerTreeItem>& Item : Children)
-			{
-				if (Item->GetType() == ENiagaraOutlinerTreeItemType::Component && Item->bVisible)
-				{
-					++NumMatchingSystems;
-				}
-			}
-
-			Box->AddSlot()
-				.AutoWidth()
-				.Padding(FMargin(HeaderPadding, 0.0f, HeaderPadding, 0.0f))
-				[
-					SNew(SNiagaraOutlinerTreeItemHeaderDataWidget<int32>, Outliner->ViewSettings)
-					.ToolTipText(LOCTEXT("VisibleInstancesHeaderName", "Num system instances matching current search and filters."))
-					.Data(NumMatchingSystems)
-				];
-		}
-		else if (Outliner->ViewSettings.ViewMode == ENiagaraOutlinerViewModes::Performance)
-		{
-			Box->AddSlot()
-				.AutoWidth()
-				.Padding(FMargin(HeaderPadding, 0.0f, HeaderPadding, 0.0f))
-				[
-					SNew(SNiagaraOutlinerTreeItemHeaderDataWidget<FNiagaraOutlinerTimingData>, Outliner->ViewSettings)
-					//.LabelText(LOCTEXT("SystemAvgPerInstanceTime", "Avg"))
-					.ToolTipText(LOCTEXT("SystemAvgPerInstanceTimeToolTip", "Average instance time for this System."))
-				.Data(Data->AveragePerInstanceTime)
-				.MinDesiredWidth(50)
-				];
-
-			Box->AddSlot()
-				.AutoWidth()
-				.Padding(FMargin(HeaderPadding, 0.0f, HeaderPadding, 0.0f))
-				[
-					SNew(SNiagaraOutlinerTreeItemHeaderDataWidget<FNiagaraOutlinerTimingData>, Outliner->ViewSettings)
-					//.LabelText(LOCTEXT("SystemMaxPerFrameTime", "Max"))
-					.ToolTipText(LOCTEXT("SystemMaxPerFrameTimeToolTip", "Max instance time for this System."))
-					.Data(Data->MaxPerInstanceTime)
-					.MinDesiredWidth(50)
-				];
-
-			Box->AddSlot()
-				.AutoWidth()
-				.Padding(FMargin(HeaderPadding, 0.0f, HeaderPadding, 0.0f))
-				[
-					SNew(SNiagaraOutlinerTreeItemHeaderDataWidget<FNiagaraOutlinerTimingData>, Outliner->ViewSettings)
-					//.LabelText(LOCTEXT("SystemAvgPerFrameTime", "Frame Avg"))
-					.ToolTipText(LOCTEXT("SystemAvgPerFrameTimeToolTip", "Average frame time for all instances of this System."))
-					.Data(Data->AveragePerFrameTime)
-					.MinDesiredWidth(50)
-				];
-
-			Box->AddSlot()
-				.AutoWidth()
-				.Padding(FMargin(HeaderPadding, 0.0f, HeaderPadding, 0.0f))
-				[
-					SNew(SNiagaraOutlinerTreeItemHeaderDataWidget<FNiagaraOutlinerTimingData>, Outliner->ViewSettings)
-					//.LabelText(LOCTEXT("SystemMaxPerFrameTime", "Frame Max"))
-					.ToolTipText(LOCTEXT("AllInstancesMaxFrameTimeToolTip", "Max frame time for all instances of this System."))
-					.Data(Data->MaxPerFrameTime)
-					.MinDesiredWidth(50)
-				];
-
-			//TODO: Add baseline comparison traffic light icon with tooltip containing details.
-		}
-
-		return Box;
+		return SNullWidget::NullWidget;
 	}
-	return SNullWidget::NullWidget;
+
+	TSharedPtr<SNiagaraOutlinerTree> Tree = OwnerTree.Pin();
+	check(Tree.IsValid());//If we managed to get valid data then the tree should be valid.
+	TSharedPtr<FNiagaraDebugger>& Debugger = Tree->GetDebugger();
+	check(Debugger.IsValid());
+	UNiagaraOutliner* Outliner = Debugger->GetOutliner();
+	check(Outliner);
+
+	TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox);
+
+	if (Data->AssetPath.IsValid())
+	{
+		Box->AddSlot()
+		.AutoWidth()
+		.Padding(FMargin(HeaderPadding, 0.0f, HeaderPadding, 0.0f))
+		[
+			SNew(SButton)
+			.OnClicked_Lambda(
+				[AssetPath = Data->AssetPath]()
+				{
+					FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+					FAssetData AssetData;
+					if (AssetRegistryModule.Get().TryGetAssetByObjectPath(AssetPath, AssetData) != UE::AssetRegistry::EExists::Unknown)
+					{
+						GEditor->SyncBrowserToObjects({AssetData});
+					}
+					return FReply::Handled();
+				}
+			)
+			.ToolTipText(LOCTEXT("NiagaraOutlineCaptureBrowseToAsset", "Browse to this asset in the content browser."))
+			[
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush(TEXT("Icons.BrowseContent")))
+			]
+		];
+	}
+
+	if (Outliner->ViewSettings.ViewMode == ENiagaraOutlinerViewModes::State)
+	{
+		int32 NumMatchingSystems = 0;
+		for (const TSharedRef<FNiagaraOutlinerTreeItem>& Item : Children)
+		{
+			if (Item->GetType() == ENiagaraOutlinerTreeItemType::Component && Item->bVisible)
+			{
+				++NumMatchingSystems;
+			}
+		}
+
+		Box->AddSlot()
+			.AutoWidth()
+			.Padding(FMargin(HeaderPadding, 0.0f, HeaderPadding, 0.0f))
+			[
+				SNew(SNiagaraOutlinerTreeItemHeaderDataWidget<int32>, Outliner->ViewSettings)
+				.ToolTipText(LOCTEXT("VisibleInstancesHeaderName", "Num system instances matching current search and filters."))
+				.Data(NumMatchingSystems)
+			];
+	}
+	else if (Outliner->ViewSettings.ViewMode == ENiagaraOutlinerViewModes::Performance)
+	{
+		Box->AddSlot()
+			.AutoWidth()
+			.Padding(FMargin(HeaderPadding, 0.0f, HeaderPadding, 0.0f))
+			[
+				SNew(SNiagaraOutlinerTreeItemHeaderDataWidget<FNiagaraOutlinerTimingData>, Outliner->ViewSettings)
+				//.LabelText(LOCTEXT("SystemAvgPerInstanceTime", "Avg"))
+				.ToolTipText(LOCTEXT("SystemAvgPerInstanceTimeToolTip", "Average instance time for this System."))
+			.Data(Data->AveragePerInstanceTime)
+			.MinDesiredWidth(50)
+			];
+
+		Box->AddSlot()
+			.AutoWidth()
+			.Padding(FMargin(HeaderPadding, 0.0f, HeaderPadding, 0.0f))
+			[
+				SNew(SNiagaraOutlinerTreeItemHeaderDataWidget<FNiagaraOutlinerTimingData>, Outliner->ViewSettings)
+				//.LabelText(LOCTEXT("SystemMaxPerFrameTime", "Max"))
+				.ToolTipText(LOCTEXT("SystemMaxPerFrameTimeToolTip", "Max instance time for this System."))
+				.Data(Data->MaxPerInstanceTime)
+				.MinDesiredWidth(50)
+			];
+
+		Box->AddSlot()
+			.AutoWidth()
+			.Padding(FMargin(HeaderPadding, 0.0f, HeaderPadding, 0.0f))
+			[
+				SNew(SNiagaraOutlinerTreeItemHeaderDataWidget<FNiagaraOutlinerTimingData>, Outliner->ViewSettings)
+				//.LabelText(LOCTEXT("SystemAvgPerFrameTime", "Frame Avg"))
+				.ToolTipText(LOCTEXT("SystemAvgPerFrameTimeToolTip", "Average frame time for all instances of this System."))
+				.Data(Data->AveragePerFrameTime)
+				.MinDesiredWidth(50)
+			];
+
+		Box->AddSlot()
+			.AutoWidth()
+			.Padding(FMargin(HeaderPadding, 0.0f, HeaderPadding, 0.0f))
+			[
+				SNew(SNiagaraOutlinerTreeItemHeaderDataWidget<FNiagaraOutlinerTimingData>, Outliner->ViewSettings)
+				//.LabelText(LOCTEXT("SystemMaxPerFrameTime", "Frame Max"))
+				.ToolTipText(LOCTEXT("AllInstancesMaxFrameTimeToolTip", "Max frame time for all instances of this System."))
+				.Data(Data->MaxPerFrameTime)
+				.MinDesiredWidth(50)
+			];
+
+		//TODO: Add baseline comparison traffic light icon with tooltip containing details.
+	}
+
+	return Box;
 }
 
 void FNiagaraOutlinerTreeComponentItem::SortChildren() 
@@ -1281,7 +1310,7 @@ TSharedRef<SWidget> FNiagaraOutlinerTreeComponentItem::GetHeaderWidget()
 			.Padding(FMargin(HeaderPadding, 0.0f, HeaderPadding, 0.0f))
 			[
 				SNew(SButton)
-				.OnClicked_Raw(this, &FNiagaraOutlinerTreeComponentItem::CaputreSimCache)
+				.OnClicked(this, &FNiagaraOutlinerTreeComponentItem::CaputreSimCache)
 				.ToolTipText(LOCTEXT("NiagaraOutlineCaptureSimCacheTooltip", "Capture a new Sim Cache for this component."))
 				.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
 				//.ForegroundColor(FLinearColor::White)
@@ -1299,7 +1328,7 @@ TSharedRef<SWidget> FNiagaraOutlinerTreeComponentItem::GetHeaderWidget()
 				.Padding(FMargin(HeaderPadding, 0.0f, HeaderPadding, 0.0f))
 				[
 					SNew(SButton)
-					.OnClicked_Raw(this, &FNiagaraOutlinerTreeComponentItem::OpenSimCache)
+					.OnClicked(this, &FNiagaraOutlinerTreeComponentItem::OpenSimCache)
 					.ToolTipText(LOCTEXT("NiagaraOutlineOpenSimCacheTooltip", "Sim Cache is available for this component. Open in new window."))
 					.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
 					//.ForegroundColor(FLinearColor::White)

@@ -3,13 +3,14 @@
 #pragma once
 
 #include "Render/Projection/IDisplayClusterProjectionPolicyFactory.h"
-
+#include "Policy/DisplayClusterProjectionPolicyFactoryBase.h"
 
 /**
  * Implements projection policy factory for the 'manual' policy
  */
 class FDisplayClusterProjectionManualPolicyFactory
 	: public IDisplayClusterProjectionPolicyFactory
+	, protected FDisplayClusterProjectionPolicyFactoryBase
 {
 public:
 	//////////////////////////////////////////////////////////////////////////////////////////////

@@ -18,6 +18,13 @@ class SGraphPin;
 class UEdGraphPin;
 struct FSlateBrush;
 
+
+template <>
+struct TWidgetTypeTraits<class SGraphNodeKnot>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** The visual representation of a control point meant to adjust how connections are routed, also known as a Reroute node.
  * The input knot node should have properly implemented ShouldDrawNodeAsControlPointOnly to return true with valid indices for its pins.
  */
@@ -56,6 +63,13 @@ protected:
 
 	const FSlateBrush* ShadowBrush;
 	const FSlateBrush* ShadowBrushSelected;
+};
+
+
+template <>
+struct TWidgetTypeTraits<class SGraphPinKnot>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 class SGraphPinKnot : public SGraphPin

@@ -4,52 +4,54 @@
 
 #include "Injection/InjectionEvents.h"
 #include "Component/AnimNextComponent.h"
-#include "Component/AnimNextWorldSubsystem.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "Logging/StructuredLog.h"
 #include "Engine/World.h"
+#include "Module/AnimNextModuleInstance.h"
+#include "Module/UAFWeakSystemReference.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InjectionRequest)
 
 namespace UE::UAF
 {
-	bool FInjectionRequest::Inject(FInjectionRequestArgs&& InRequestArgs, FInjectionLifetimeEvents&& InLifetimeEvents, UObject* InHost, FModuleHandle InHandle)
+	bool FInjectionRequest::Inject(FInjectionRequestArgs&& InRequestArgs, FInjectionLifetimeEvents&& InLifetimeEvents, UObject* InHost, FUAFWeakSystemReference InReference)
 	{
 		check(IsInGameThread());
-		if (InHost == nullptr || !InHandle.IsValid())
+		if (InHost == nullptr || !InReference.IsValid())
 		{
+			UE_LOGF(LogAnimation, Warning, "FInjectionRequest::Inject: Failed to inject - Provided host or system reference are not valid.");
 			return false;	// Nothing to play
 		}
 
 		if (Status != EInjectionStatus::None)
 		{
+			UE_LOGF(LogAnimation, Log, "FInjectionRequest::Inject: Failed to inject - Request is already playing, can not play again.");
 			return false;	// Already playing, cannot play again
 		}
 
 		if(!ValidateArgs(InRequestArgs))
 		{
+			UE_LOGF(LogAnimation, Warning, "FInjectionRequest::Inject: Failed to inject - Args are not valid.");
 			return false;	// Invalid args
 		}
 
 		UWorld* World = InHost->GetWorld();
 		if(World == nullptr)
 		{
+			UE_LOGF(LogAnimation, Warning, "FInjectionRequest::Inject: Failed to inject - No valid World to play in.");
 			return false;	// No world to play in
 		}
 
 		RequestArgs = MoveTemp(InRequestArgs);
 		LifetimeEvents = MoveTemp(InLifetimeEvents);
 		WeakHost = InHost;
-		WeakWorld = World;
-		Handle = InHandle;
+		Reference = InReference;
 		Status = EInjectionStatus::Pending;
 
 		auto InjectEvent = MakeTraitEvent<FInjection_InjectEvent>();
 		InjectEvent->Request = AsShared();
 
-		UAnimNextWorldSubsystem* Subsystem = World->GetSubsystem<UAnimNextWorldSubsystem>();
-		check(Subsystem);
-		Subsystem->QueueInputTraitEventHandle(InHandle, InjectEvent);
+		Reference.QueueInputTraitEvent(InjectEvent);
 
 		InjectionEvent = InjectEvent;
 
@@ -61,10 +63,12 @@ namespace UE::UAF
 		check(IsInGameThread());
 		if (!EnumHasAnyFlags(Status, EInjectionStatus::Playing))
 		{
+			UE_LOGF(LogAnimation, Log, "FInjectionRequest::Uninject: Could not uninject - The request is not playing.");
 			return;	// Not playing
 		}
 		else if (EnumHasAnyFlags(Status, EInjectionStatus::Interrupted))
 		{
+			UE_LOGF(LogAnimation, Log, "FInjectionRequest::Uninject: Could not uninject - The request has already been interrupted.");
 			return;	// We already got interrupted
 		}
 
@@ -78,12 +82,7 @@ namespace UE::UAF
 		auto UninjectEvent = MakeTraitEvent<FInjection_UninjectEvent>();
 		UninjectEvent->Request = AsShared();
 
-		if (UWorld* World = WeakWorld.Get())
-		{
-			UAnimNextWorldSubsystem* Subsystem = World->GetSubsystem<UAnimNextWorldSubsystem>();
-			check(Subsystem);
-			Subsystem->QueueInputTraitEventHandle(Handle, UninjectEvent);
-		}
+		Reference.QueueInputTraitEvent(UninjectEvent);
 	}
 
 	bool FInjectionRequest::ValidateArgs(const FInjectionRequestArgs& InRequestArgs)

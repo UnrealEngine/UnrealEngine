@@ -7,7 +7,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "RigVMAsset.h"
+#include "IAssetTypeActions.h"
+#include "RigVMBlueprintLegacy.h"
+#include "RigVMEditorAsset.h"
 #include "Modules/ModuleInterface.h"
 #include "Logging/LogMacros.h"
 #include "EdGraph/RigVMEdGraphPanelNodeFactory.h"
@@ -16,11 +18,16 @@
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Kismet2/StructureEditorUtils.h"
 #include "Modules/ModuleManager.h"
+#if RIGVM_TRACE_ENABLED
+#include "RigVMTrace.h"
+#include "Trace/RigVMTraceModule.h"
+#endif
 
 #define UE_API RIGVMEDITOR_API
 
-class URigVMAssetInterface;
-class IRigVMAssetInterface;
+class URigVMEdGraphNodeSpawner;
+class URigVMEditorAssetInterface;
+class IRigVMEditorAssetInterface;
 class IRigVMEditorModule;
 class URigVMUserWorkflowOptions;
 class URigVMPin;
@@ -34,7 +41,7 @@ class FBlueprintActionDatabaseRegistrar;
 DECLARE_LOG_CATEGORY_EXTERN(LogRigVMEditor, Log, All);
 
 extern RIGVMEDITOR_API TAutoConsoleVariable<bool> CVarRigVMUseNewEditor;
-extern RIGVMEDITOR_API TAutoConsoleVariable<bool> CVarRigVMUseDualEditor;
+extern RIGVMEDITOR_API TAutoConsoleVariable<bool> CVarRigVMBlueprintIndependentAssets;
 
 /** Describes the reason for Refreshing the editor */
 namespace ERefreshRigVMEditorReason
@@ -53,7 +60,7 @@ namespace UE::RigVMEditor
 	struct FRigVMEditorFindNodeReferencesParams
 	{
 		FRigVMEditorFindNodeReferencesParams(
-			const TWeakInterfacePtr<IRigVMAssetInterface> InRigVMAsset,
+			const TWeakInterfacePtr<IRigVMEditorAssetInterface> InRigVMAsset,
 			const TWeakObjectPtr<const URigVMEdGraphNode> InEdGraphNode,
 			const bool bInSearchInAllBlueprints)
 			: WeakRigVMAsset(InRigVMAsset)
@@ -62,7 +69,7 @@ namespace UE::RigVMEditor
 		{}
 
 		/** The asset that contains the node */
-		const TWeakInterfacePtr<IRigVMAssetInterface> WeakRigVMAsset;
+		const TWeakInterfacePtr<IRigVMEditorAssetInterface> WeakRigVMAsset;
 
 		/** The ed graph node */
 		const TWeakObjectPtr<const URigVMEdGraphNode> WeakEdGraphNode;
@@ -85,8 +92,10 @@ public:
 	}
 
 	virtual void GetContextMenuActions(const URigVMEdGraphSchema* Schema, class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const = 0;
-	virtual void GetTypeActions(FRigVMAssetInterfacePtr RigVMBlueprint, FBlueprintActionDatabaseRegistrar& ActionRegistrar) = 0;
-	virtual void GetInstanceActions(FRigVMAssetInterfacePtr RigVMBlueprint, FBlueprintActionDatabaseRegistrar& ActionRegistrar) = 0;
+	virtual void GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBlueprint, FBlueprintActionDatabaseRegistrar& ActionRegistrar) = 0;
+	virtual void GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBlueprint, TArray<TSharedRef<URigVMEdGraphNodeSpawner>>& OutGraphNodeSpawners) = 0;
+	virtual void GetInstanceActions(FRigVMEditorAssetInterfacePtr RigVMBlueprint, FBlueprintActionDatabaseRegistrar& ActionRegistrar) = 0;
+	virtual void GetInstanceActions(FRigVMEditorAssetInterfacePtr RigVMBlueprint, TArray<TSharedRef<URigVMEdGraphNodeSpawner>>& OutGraphNodeSpawners) = 0;
 	virtual void GetNodeContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, class UToolMenu* Menu) const = 0;
 	virtual void GetPinContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, class UToolMenu* Menu) const = 0;
 	virtual FConnectionDrawingPolicy* CreateConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, class FSlateWindowElementList& InDrawElements, class UEdGraph* InGraphObj) const = 0;
@@ -108,11 +117,13 @@ public:
 
 	/** RigVMEditorModule interface */
 	UE_DEPRECATED(5.7, "Please update your code")
-	UE_API virtual UClass* GetRigVMBlueprintClass() const { return nullptr; }
+	virtual UClass* GetRigVMBlueprintClass() const { return nullptr; }
 	UE_DEPRECATED(5.7, "Please update your code")
-	UE_API const URigVMBlueprint* GetRigVMBlueprintCDO() const { return nullptr; }
-	UE_API virtual void GetTypeActions(FRigVMAssetInterfacePtr RigVMBlueprint, FBlueprintActionDatabaseRegistrar& ActionRegistrar) override;
-	UE_API virtual void GetInstanceActions(FRigVMAssetInterfacePtr RigVMBlueprint, FBlueprintActionDatabaseRegistrar& ActionRegistrar) override;
+	const URigVMBlueprint* GetRigVMBlueprintCDO() const { return nullptr; }
+	UE_API virtual void GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBlueprint, FBlueprintActionDatabaseRegistrar& ActionRegistrar) override;
+	UE_API virtual void GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBlueprint, TArray<TSharedRef<URigVMEdGraphNodeSpawner>>& OutGraphNodeSpawners) override;
+	UE_API virtual void GetInstanceActions(FRigVMEditorAssetInterfacePtr RigVMBlueprint, FBlueprintActionDatabaseRegistrar& ActionRegistrar) override;
+	UE_API virtual void GetInstanceActions(FRigVMEditorAssetInterfacePtr RigVMBlueprint, TArray<TSharedRef<URigVMEdGraphNodeSpawner>>& OutGraphNodeSpawners) override;
 	UE_API virtual void GetNodeContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, class UToolMenu* Menu) const override;
 	UE_API virtual void GetPinContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, class UToolMenu* Menu) const override;
 	virtual bool AssetsPublicFunctionsAllowed(const FAssetData& InAssetData) const override { return true; }
@@ -134,7 +145,7 @@ public:
 	UE_API virtual void GetContextMenuActions(const URigVMEdGraphSchema* Schema, class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
 
 	/** Make sure to create the root graph for a given blueprint */
-	UE_API void CreateRootGraphIfRequired(FRigVMAssetInterfacePtr InBlueprint) const;
+	UE_API void CreateRootGraphIfRequired(FRigVMEditorAssetInterfacePtr InBlueprint) const;
 
 	UE_API virtual FConnectionDrawingPolicy* CreateConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj) const override;
 
@@ -144,9 +155,10 @@ public:
 protected:
 
 	UE_API bool IsRigVMEditorModuleBase() const;
-	UE_API virtual UClass* GetRigVMAssetClass() const { return URigVMAssetInterface::StaticClass(); }
-	UE_API virtual UClass* GetRigVMEdGraphSchemaClass() const { return URigVMEdGraphSchema::StaticClass(); }
-	UE_API virtual UScriptStruct* GetRigVMExecuteContextStruct() const { return FRigVMExecuteContext::StaticStruct(); }
+	virtual UClass* GetRigVMLegacyBlueprintClass() const { return URigVMBlueprint::StaticClass(); }
+	virtual UClass* GetRigVMAssetClass() const { return URigVMEditorAssetInterface::StaticClass(); }
+	virtual UClass* GetRigVMEdGraphSchemaClass() const { return URigVMEdGraphSchema::StaticClass(); }
+	virtual UScriptStruct* GetRigVMExecuteContextStruct() const { return FRigVMExecuteContext::StaticStruct(); }
 
 	/** Specific section callbacks for the context menu */
 	UE_API virtual void GetNodeActionsContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const;
@@ -165,6 +177,7 @@ protected:
 	UE_API virtual void GetPinWorkflowContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const;
 	UE_API virtual void GetPinDebugContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const;
 	UE_API virtual void GetPinArrayContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const;
+	UE_API virtual void GetPinSequenceContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const;
 	UE_API virtual void GetPinAggregateContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const;
 	UE_API virtual void GetPinTemplateContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const;
 	UE_API virtual void GetPinConversionContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const;
@@ -188,10 +201,18 @@ protected:
 	FDelegateHandle ReconstructAllNodesDelegateHandle;
 	FDelegateHandle BlueprintVariableCustomizationHandle;
 
+#if RIGVM_TRACE_ENABLED
+	FRewindDebuggerForRigVM RewindDebuggerForRigVM;
+	FRigVMTraceModule RigVMTraceModule;
+#endif
+	
 private:
 
 	/** StaticStruct is not safe on shutdown, so we cache the name, and use this to unregister on shut down */
 	TArray<FName> PropertiesToUnregisterOnShutdown;
+
+	/** Registered asset type actions */
+	TArray<TSharedRef<IAssetTypeActions>> RegisteredAssetTypeActions;
 
 	UE_API void HandleNewBlueprintCreated(UBlueprint* InBlueprint);
 
@@ -199,6 +220,9 @@ private:
 
 	/** Event broadcast when finding references for a node is requested */
 	static UE::RigVMEditor::FRigVMEditorOnRequestFindNodeReferencesDelegate OnRequestFindNodeReferences;
+	
+	FDelegateHandle AssetsPreDeleteDelegate;
+	static void HandleAssetsPreDelete(const TArray<UObject*>& InAssetsToDelete);
 
 	friend class URigVMEdGraphNode;
 };

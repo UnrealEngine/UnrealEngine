@@ -24,9 +24,10 @@
 #include "StateGraphFwd.h"
 #include "Templates/IsClass.h"
 #include "Templates/IsInvocable.h"
-#include "Templates/IsMemberPointer.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
+
+#include <type_traits>
 
 #define UE_API STATEGRAPH_API
 
@@ -344,7 +345,7 @@ public:
 		{
 			return CreateNode<FStateGraphNodeFunction>(NodeName, FStateGraphNodeFunctionStart::CreateUObject(Object, Function, Forward<ArgsTypes>(Args)...));
 		}
-		else if constexpr (TIsMemberPointer<FunctionType>::Value)
+		else if constexpr (std::is_member_function_pointer_v<FunctionType>)
 		{
 			return CreateNode<FStateGraphNodeFunction>(NodeName, FStateGraphNodeFunctionStart::CreateRaw(Object, Function, Forward<ArgsTypes>(Args)...));
 		}
@@ -435,7 +436,7 @@ TSharedPtr<NodeType, ESPMode::ThreadSafe> FStateGraphNode::Next(ArgsTypes&&... A
 	FStateGraphPtr StateGraphPtr = GetStateGraph();
 	if (!StateGraphPtr)
 	{
-		UE_LOG(LogStateGraph, Warning, TEXT("[%s] Node attempted to be created with invalid state graph"), *LogName);
+		UE_LOGF(LogStateGraph, Warning, "[%ls] Node attempted to be created with invalid state graph", *LogName);
 		return TSharedPtr<NodeType, ESPMode::ThreadSafe>();
 	}
 
@@ -450,7 +451,7 @@ FStateGraphNodeFunctionPtr FStateGraphNode::Next(ArgsTypes&&... Args) const
 	FStateGraphPtr StateGraphPtr = GetStateGraph();
 	if (!StateGraphPtr)
 	{
-		UE_LOG(LogStateGraph, Warning, TEXT("[%s] Node attempted to be created with invalid state graph"), *LogName);
+		UE_LOGF(LogStateGraph, Warning, "[%ls] Node attempted to be created with invalid state graph", *LogName);
 		return FStateGraphNodeFunctionPtr();
 	}
 
@@ -462,3 +463,7 @@ FStateGraphNodeFunctionPtr FStateGraphNode::Next(ArgsTypes&&... Args) const
 } // UE
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "Templates/IsMemberPointer.h"
+#endif

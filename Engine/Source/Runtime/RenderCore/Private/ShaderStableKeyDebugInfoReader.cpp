@@ -33,7 +33,7 @@ bool UE::ShaderUtils::FShaderStableKeyDebugInfoReader::Initialize(const FString&
 	return bResult;
 }
 
-FString UE::ShaderUtils::FShaderStableKeyDebugInfoReader::GetShaderStableNameOptions(const FSHAHash& ShaderHash, int32 MaxOptionsToInclude)
+FString UE::ShaderUtils::FShaderStableKeyDebugInfoReader::GetShaderStableNameOptions(const FShaderHash& ShaderHash, int32 MaxOptionsToInclude)
 {
 	FString Output;	// FIXME: change to builder
 
@@ -76,7 +76,7 @@ FString UE::ShaderUtils::FShaderStableKeyDebugInfoReader::GetPSOStableNameOption
 #define UE_FPTSM_DUMPSHADER(ShaderType) \
 	if (FRHIShader* Shader = Initializer.BoundShaderState.Get##ShaderType()) \
 	{ \
-		const FSHAHash& Hash = Shader->GetHash(); \
+		const FShaderHash& Hash = Shader->GetHash(); \
 		Output += FString::Printf(TEXT("%s: %s"), TEXT(#ShaderType), *GetShaderStableNameOptions(Hash, MaxOptionsToInclude)); \
 	}
 
@@ -99,6 +99,6 @@ FString UE::ShaderUtils::FShaderStableKeyDebugInfoReader::GetPSOStableNameOption
 void UE::ShaderUtils::FShaderStableKeyDebugInfoReader::DumpPSOToLogIfConfigured(const FGraphicsPipelineStateInitializer& Initializer)
 {
 #if UE_WITH_SHK_READER
-	UE_LOG(LogInit, Log, TEXT("%s"), *GetPSOStableNameOptions(Initializer));
+	UE_LOGF(LogInit, Log, "%ls", *GetPSOStableNameOptions(Initializer));
 #endif // UE_WITH_SHK_READER
 }

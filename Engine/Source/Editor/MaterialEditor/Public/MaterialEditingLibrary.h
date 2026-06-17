@@ -55,6 +55,21 @@ struct FMaterialStatistics
 	int32 NumInterpolatorScalars = 0;
 };
 
+/** This struct represents a single shader in a material. */
+USTRUCT(BlueprintType)
+struct FDebugShaderInfo
+{
+	GENERATED_BODY()
+
+	/** Name of the vertex factory that this shader belongs to.  Could be NAME_None for material-only shaders. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Statistics)
+	FName VertexFactoryName;
+
+	/** Name of the shader type for this shader */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Statistics)
+	FName ShaderTypeName;
+};
+
 /** Blueprint library for creating/editing Materials */
 UCLASS(MinimalAPI)
 class UMaterialEditingLibrary : public UBlueprintFunctionLibrary
@@ -89,12 +104,46 @@ public:
 	*/
 	static UE_API void RebuildMaterialInstanceEditors(UMaterialFunction* BaseFunction);
 
+	/**
+	 *	Refresh an open Material Editor's preview from its source asset. Call after script-driven edits
+	 *	so the editor reflects the change. No-op if no editor is open for the asset. Discards any
+	 *	in-editor edits not yet applied back to the asset.
+	 *	@param	Material	Material whose open editor should be refreshed.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API void RefreshMaterialEditor(UMaterial* Material);
+
+	/**
+	 *	Refresh an open Material Function Editor's preview from its source asset. Same semantics as
+	 *	RefreshMaterialEditor.
+	 *	@param	MaterialFunction	MaterialFunction whose open editor should be refreshed.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API void RefreshMaterialFunctionEditor(UMaterialFunction* MaterialFunction);
+
+	/**
+	 *	Refresh an open Material Instance Editor's parameter and inheritance views. Call after
+	 *	script-driven edits so the editor reflects the change. No-op if no editor is open for
+	 *	the instance.
+	 *	@param	Instance	Material Instance whose open editor should be refreshed.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API void RefreshMaterialInstanceEditor(UMaterialInstanceConstant* Instance);
+
 	///////////// MATERIAL EDITING
 
+	/** returns the Expressions contained in this Material Function. Does not include nested Expressions. */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static UE_API TArray<UMaterialExpression*> GetMaterialFunctionExpressions(const UMaterialFunction* MaterialFunction);
+
+	/** returns the Expressions contained in this Material. Does not include nested Expressions. */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static UE_API TArray<UMaterialExpression*> GetMaterialExpressions(const UMaterial* Material);
 
 	/** Returns number of material expressions in the supplied material */
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API int32 GetNumMaterialExpressions(const UMaterial* Material);
+
 
 	/** Delete all material expressions in the supplied material */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
@@ -103,6 +152,10 @@ public:
 	/** Delete a specific expression from a material. Will disconnect from other expressions. */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API void DeleteMaterialExpression(UMaterial* Material, UMaterialExpression* Expression);
+
+	/** Delete all expressions not reachable from any material output. Call recompile afterwards. */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API void DeleteUnusedExpressions(UMaterial* Material);
 
 	/** 
 	 *	Create a new material expression node within the supplied material 
@@ -131,7 +184,7 @@ public:
 	 *	@param	Usage				New usage type to enable for this material
 	 *	@param	bNeedsRecompile		Returned to indicate if material needs recompiling after this change
 	 */
-	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing", meta = (DeprecatedFunction, DeprecationMessage = "Use SetBaseMaterialUsage instead"))
 	static UE_API bool SetMaterialUsage(UMaterial* Material, EMaterialUsage Usage, bool& bNeedsRecompile);
 
 	/**
@@ -140,7 +193,34 @@ public:
 	 *	@param	Usage				Usage type to check for this material
 	 */
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
-	static UE_API bool HasMaterialUsage(UMaterial* Material, EMaterialUsage Usage);
+	static UE_API bool HasMaterialUsage(UMaterialInterface* Material, EMaterialUsage Usage);
+
+	/** 
+	 *	Enable or disable a particular usage for the supplied material
+	 *	@param	Material			Material to change usage for
+	 *	@param	Usage				Usage type
+	 *	@param	bValue				Whether to enable the usage
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API void SetBaseMaterialUsage(UMaterial* Material, EMaterialUsage Usage, bool bValue = true);
+
+	/**
+	 *	Check if a if the supplied material instance has an override for the particular usage
+	 *	@param	MaterialInstance	Material instance to check override for
+	 *	@param	Usage				Usage type to check for this material
+	 */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static bool HasMaterialUsageOverride(UMaterialInstanceConstant* MaterialInstance, EMaterialUsage Usage);
+
+	/** 
+	 *	Set the material usage override for the supplied material instance
+	 *	@param	MaterialInstance	Material instance to change usage for
+	 *	@param	Usage				Usage type
+	 *	@param	bOverride			Whether to enable the override (set to false to default to Parent setting)
+	 *	@param	bValue				Whether to enable the usage (only if bOverride is true)
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API void SetMaterialUsageOverride(UMaterialInstanceConstant* MaterialInstance, EMaterialUsage Usage, bool bOverride = true, bool bValue = true);
 
 	/** 
 	 *	Connect a material expression output to one of the material property inputs (e.g. diffuse color, opacity etc)
@@ -161,11 +241,30 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API bool ConnectMaterialExpressions(UMaterialExpression* FromExpression, FString FromOutputName, UMaterialExpression* ToExpression, FString ToInputName);
 
-	/** 
-	 *	Trigger a recompile of a material. Must be performed after making changes to the graph to have changes reflected.
+	/**
+	 *	Disconnect the input pin of a material expression, removing whatever is currently connected to it.
+	 *	@param	ToExpression	Expression whose input pin should be disconnected
+	 *	@param	ToInputName		Name of the input pin to disconnect.
+	 *	@return	true if a connection was broken, false if the pin was already disconnected or not found
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
-	static UE_API void RecompileMaterial(UMaterial* Material);
+	static UE_API bool DisconnectMaterialExpressions(UMaterialExpression* ToExpression, FString ToInputName);
+
+	/**
+	 *	Disconnect the expression node currently connected to a material property input (e.g. base color, roughness).
+	 *	@param	Material	Material asset to modify
+	 *	@param	Property	Property input on material to disconnect
+	 *	@return	true if a connection was broken, false if the input was already disconnected
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API bool DisconnectMaterialProperty(UMaterial* Material, EMaterialProperty Property);
+
+	/**
+	 *	Trigger a recompile of a material. Must be performed after making changes to the graph to have changes reflected.
+	 *  @return Any compiler error messages produced during compilation. Empty if compilation succeeded.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API TArray<FString> RecompileMaterial(UMaterial* Material);
 
 	/** Item complete callback for use when processing arrays of items. Allows higher level to tick UI etc. */
 	DECLARE_DELEGATE(FOnItemComplete)
@@ -176,6 +275,15 @@ public:
 	 *  Calls OnItemComplete after each material is processed.
 	 */
 	static UE_API void RecompileMaterials(TArray<UMaterial*>& Materials, FOnItemComplete const& OnItemComplete);
+
+	/**
+	 * Flattens shader type info into a flat list of individual shader entries,
+	 * stripping the per-type grouping from FDebugShaderTypeInfo.
+	 *
+	 * @param InShaderTypeInfos  Grouped shader type information (e.g., from GetDebugShaderTypeInfo)
+	 * @return Flat array of all individual FDebugShaderInfo across all types
+	 */
+	static UE_API TArray<FDebugShaderInfo> GetShaderInfoFromTypeInfo(const TArray<FDebugShaderTypeInfo>& InShaderTypeInfos);
 
 	/**
 	 *	Layouts the expressions in a grid pattern
@@ -220,9 +328,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API TArray<int32> GetMaterialExpressionInputTypes(UMaterialExpression* MaterialExpression);
 
+	/** Get the array of output pin names for a material expression */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static UE_API TArray<FString> GetMaterialExpressionOutputNames(UMaterialExpression* MaterialExpression);
+
 	/** Get the set of nodes acting as inputs to a node from an active material editor */
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API TArray<UMaterialExpression*> GetInputsForMaterialExpression(UMaterial* Material, UMaterialExpression* MaterialExpression);
+
+	/** Get the set of nodes acting as inputs to a node in a material function graph */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static UE_API TArray<UMaterialExpression*> GetInputsForMaterialFunctionExpression(UMaterialFunction* MaterialFunction, UMaterialExpression* MaterialExpression);
 
 	/** Get the output name of input node connected to MaterialExpression from an active material editor */
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
@@ -233,8 +349,12 @@ public:
 	static UE_API void GetMaterialExpressionNodePosition(UMaterialExpression* MaterialExpression, int32& NodePosX, int32& NodePosY);
 
 	/** Get the list of textures used by a material */
-	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing", meta = (DeprecatedFunction, DeprecationMessage = "Use GetMaterialUsedTextures instead since it works with Material Instances."))
 	static UE_API TArray<UTexture*> GetUsedTextures(UMaterial* Material);
+
+	/** Get the list of textures used by a material */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static UE_API TArray<UTexture*> GetMaterialUsedTextures(UMaterialInterface* MaterialInterface);
 	
 	//////// MATERIAL FUNCTION EDITING
 
@@ -344,6 +464,27 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API bool SetMaterialInstanceStaticSwitchParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, bool Value, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter, bool bUpdateMaterialInstance = true);
 
+	/**
+	 *	Check whether a parameter is overridden in this Material Instance.
+	 *	@param	Instance		Material Instance to query
+	 *	@param	ParameterName	Name of the parameter
+	 *	@param	Association		Parameter association type
+	 *	@return Whether the parameter is overridden in this instance
+	 */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static UE_API bool IsMaterialInstanceParameterOverridden(UMaterialInstanceConstant* Instance, FName ParameterName, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
+
+	/**
+	 *	Set whether a parameter override is enabled in this Material Instance.
+	 *	@param	Instance		Material Instance to modify
+	 *	@param	ParameterName	Name of the parameter
+	 *	@param	bOverride		Whether the parameter should be overridden
+	 *	@param	Association		Parameter association type
+	 *	@return Whether the operation succeeded (false if Instance is null or the parameter was not found)
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API bool SetMaterialInstanceParameterOverride(UMaterialInstanceConstant* Instance, FName ParameterName, bool bOverride, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
+
 	/** Called after making modifications to a Material Instance to recompile shaders etc. */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API void UpdateMaterialInstance(UMaterialInstanceConstant* Instance);
@@ -351,6 +492,10 @@ public:
 	/** Gets all direct child mat instances */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API void GetChildInstances(UMaterialInterface* Parent, TArray<FAssetData>& ChildInstances);
+
+	/** Gets all materials that use a material function */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API void GetMaterialsReferencingFunction(UMaterialFunction* InFunction, TArray<FAssetData>& OutMaterials);
 
 	/** Gets all scalar parameter names */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
@@ -451,6 +596,14 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API bool GetStaticSwitchParameterSource(UMaterialInterface* Material, const FName ParameterName, FSoftObjectPath& ParameterSource);
+
+	/** Returns the number of shader types (including pipeline shader types) for the given material. */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API int32 GetNumShaderTypes(UMaterialInterface* Material);
+
+	/** Returns a list of all the shaders contained in this material. */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API TArray<FDebugShaderInfo> ListShaders(UMaterialInterface* Material);
 	
 	/** Returns statistics about the given material */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
@@ -461,8 +614,8 @@ public:
 	static UE_API UMaterialInterface* GetNaniteOverrideMaterial(UMaterialInterface* Material);
 
 private:
-	static UE_API void RecompileMaterialInternal(FMaterialUpdateContext& UpdateContext, UMaterial* Material);
-	static UE_API void UpdateMaterialFunctionInternal(FMaterialUpdateContext& UpdateContext, UMaterialFunctionInterface* MaterialFunction, UMaterial* PreviewMaterial);
+	static void RecompileMaterialInternal(const TArray<UMaterial*>& Material, const FOnItemComplete* OnItemComplete);
+	static void UpdateMaterialFunctionInternal(FMaterialUpdateContext& UpdateContext, UMaterialFunctionInterface* MaterialFunction, UMaterial* PreviewMaterial);
 };
 
 #undef UE_API

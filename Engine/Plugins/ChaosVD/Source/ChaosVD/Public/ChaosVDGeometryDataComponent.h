@@ -271,6 +271,42 @@ private:
 	friend UChaosVDStaticMeshComponent;
 };
 
+
+namespace Chaos::VD
+{
+	/** Class that represents an Implicit Object to be shown in the Geometry Hierarchy Viewer */
+	class FChaosVDImplicitObjectView : public TSharedFromThis<FChaosVDImplicitObjectView>
+	{
+	public:
+		Chaos::EImplicitObjectType ImplicitObjectType;
+		FChaosVDImplicitObjectBasicView ImplicitObjectInfo;
+
+		void AddChild(TSharedPtr<FChaosVDImplicitObjectView> Child)
+		{
+			Children->Add(Child);
+		}
+
+		TSharedPtr<TArray<TSharedPtr<FChaosVDImplicitObjectView>>> GetChildren()
+		{
+			return Children;
+		}
+
+		void SetMeshData(TSharedPtr<FChaosVDInstancedMeshData> InMeshData)
+		{
+			MeshData = InMeshData;
+		}
+
+		TSharedPtr<FChaosVDInstancedMeshData> GetMeshData()
+		{
+			return MeshData;
+		}
+
+	private:
+		TSharedPtr<TArray<TSharedPtr<FChaosVDImplicitObjectView>>> Children = MakeShared<TArray<TSharedPtr<FChaosVDImplicitObjectView>>>();
+		TSharedPtr<FChaosVDInstancedMeshData> MeshData;
+	};
+}
+
 enum class EChaosVDMeshAttributesFlags : uint8
 {
 	None = 0,

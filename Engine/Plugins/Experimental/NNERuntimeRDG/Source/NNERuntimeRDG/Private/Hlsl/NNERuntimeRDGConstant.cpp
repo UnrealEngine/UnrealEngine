@@ -45,7 +45,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				{
 					if (Output.GetDataType() != ENNETensorDataType::Float)
 					{
-						UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Constant: Output data type %s does not match constant type of float"), 
+						UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Constant: Output data type %ls does not match constant type of float", 
 							   					*LogHelper::GetTensorDataTypeName(Output.GetDataType()));
 						return -1;
 					}
@@ -59,7 +59,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				{
 					if (Output.GetDataType() != ENNETensorDataType::Float)
 					{
-						UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Constant: Output data type %s does not match constant type of float"), 
+						UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Constant: Output data type %ls does not match constant type of float", 
 							   					*LogHelper::GetTensorDataTypeName(Output.GetDataType()));
 						return -1;
 					}
@@ -74,7 +74,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 					const FAttributeTensor AttributeTensor = Attribute.GetValue<FAttributeTensor>();
 					if (Output.GetDataType() != AttributeTensor.GetDataType())
 					{
-						UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Constant: Output data type %s does not match constant tensor data type %s"), 
+						UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Constant: Output data type %ls does not match constant tensor data type %ls", 
 							   					*LogHelper::GetTensorDataTypeName(Output.GetDataType()), 
 												*LogHelper::GetTensorDataTypeName(AttributeTensor.GetDataType()));
 						return -1;
@@ -122,7 +122,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 		if (AttributeMap.Num() != 1)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Constant: Operator requires exacly one attribute, but '%d' attributes found."), AttributeMap.Num());
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Constant: Operator requires exacly one attribute, but '%d' attributes found.", AttributeMap.Num());
 			return false;
 		}
 

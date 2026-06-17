@@ -19,7 +19,7 @@ namespace Geometry
 class FGroupEdgeInsertionOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FGroupEdgeInsertionOp() {}
+	virtual ~FGroupEdgeInsertionOp() = default;
 
 	// Inputs:
 	TSharedPtr<const FDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;

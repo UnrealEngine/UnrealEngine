@@ -1,15 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCOE/Nodes/CONodeMaterialSwitch.h"
+
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeMaterialSwitch)
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-FName UCONodeMaterialSwitch::GetCategory() const
+void UCONodeMaterialSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
-	return UEdGraphSchema_CustomizableObject::PC_Material;
+	PinType = UEdGraphSchema_CustomizableObject::PC_Material;
+	
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 }
 
 

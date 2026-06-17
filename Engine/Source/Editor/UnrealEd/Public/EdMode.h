@@ -36,6 +36,10 @@ struct FGizmoState;
 
 /**
  * Base class for all editor modes.
+ * 
+ * Modes can be switched. Different modes may have different widgets / editing functionality / layouts.
+ * Modes can also be compatible, so multiple modes can concurrently affect a single asset editor. 
+ * Modes defined in separate modules, say from a plugin, can modify existing asset editors in a different module.
  */
 class FEdMode : public TSharedFromThis<FEdMode>, public FGCObject, public FEditorCommonDrawHelper, public FLegacyEdModeWidgetHelper
 {
@@ -84,6 +88,7 @@ public:
 	virtual EEditAction::Type GetActionEditCut() { return EEditAction::Skip; }
 	virtual EEditAction::Type GetActionEditCopy() { return EEditAction::Skip; }
 	virtual EEditAction::Type GetActionEditPaste() { return EEditAction::Skip; }
+	virtual EEditAction::Type GetActionDragDuplicate() { return GetActionEditDuplicate(); }
 	virtual bool ProcessEditDuplicate() { return false; }
 	virtual bool ProcessEditDelete() { return false; }
 	virtual bool ProcessEditCut() { return false; }

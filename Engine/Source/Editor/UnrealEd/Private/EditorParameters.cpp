@@ -241,7 +241,6 @@ UDEditorParameterValue* UDEditorParameterValue::Create(UObject* Owner,
 	Parameter->ParameterInfo = ParameterInfo;
 	Parameter->ExpressionId = Meta.ExpressionGuid;
 	Parameter->Description = Meta.Description;
-	Parameter->AssetPath = Meta.AssetPath;
 	Parameter->SortPriority = Meta.SortPriority;
 	Parameter->bOverride = Meta.bOverride;
 	return Parameter;

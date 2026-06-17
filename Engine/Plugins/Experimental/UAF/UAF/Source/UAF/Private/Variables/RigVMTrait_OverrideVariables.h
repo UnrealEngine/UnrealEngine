@@ -8,7 +8,7 @@
 
 #define UE_API UAF_API
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 
 namespace UE::UAF
 {
@@ -59,6 +59,9 @@ struct FRigVMTrait_OverrideVariables : public FRigVMTrait
 	TArray<FAnimNextVariableOverrideInfo> Overrides;
 };
 
+/*
+ * A trait to generate overrides for an asset
+ */
 USTRUCT()
 struct FRigVMTrait_OverrideVariablesForAsset : public FRigVMTrait_OverrideVariables
 {
@@ -71,9 +74,12 @@ struct FRigVMTrait_OverrideVariablesForAsset : public FRigVMTrait_OverrideVariab
 
 	// The asset to use to generate overrides
 	UPROPERTY(EditAnywhere, Category = "Variables", meta=(Input, Constant, DetailsOnly))
-	TObjectPtr<const UAnimNextRigVMAsset> Asset;
+	TObjectPtr<const UUAFRigVMAsset> Asset;
 };
 
+/*
+ * A trait to generate overrides for a a struct
+ */
 USTRUCT()
 struct FRigVMTrait_OverrideVariablesForStruct : public FRigVMTrait_OverrideVariables
 {

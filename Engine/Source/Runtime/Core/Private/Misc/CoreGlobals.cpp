@@ -14,6 +14,7 @@
 #include "Misc/LazySingleton.h"
 #include "Misc/PlayInEditorLoadingScope.h"
 #include "Misc/CommandLine.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/MiscTrace.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "CoreGlobalsInternal.h"
@@ -32,6 +33,7 @@
 
 #define LOCTEXT_NAMESPACE "Core"
 
+CSV_DEFINE_CATEGORY(EngineInit, true);
 
 class FCoreModule : public FDefaultModuleImpl
 {
@@ -108,16 +110,6 @@ void FCoreTexts::TearDown()
 {
 	TLazySingleton<FCoreTextsSingleton>::TearDown();
 }
-
-#if !defined(DISABLE_LEGACY_CORE_TEXTS) || DISABLE_LEGACY_CORE_TEXTS == 0
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-CORE_API const FText GYes	= LOCTEXT("Yes",	"Yes");
-CORE_API const FText GNo	= LOCTEXT("No",		"No");
-CORE_API const FText GTrue	= LOCTEXT("True",	"True");
-CORE_API const FText GFalse	= LOCTEXT("False",	"False");
-CORE_API const FText GNone	= LOCTEXT("None",	"None");
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
 
 /** If true, this executable is able to run all games (which are loaded as DLL's) **/
 #if UE_GAME || UE_SERVER
@@ -271,6 +263,7 @@ namespace UE::CoreUObject::Private
 }
 UE::CoreUObject::Private::FStoredObjectPathDebug* GCoreComplexObjectPathDebug = nullptr;
 UE::CoreUObject::Private::FObjectHandlePackageDebugData* GCoreObjectHandlePackageDebug = nullptr;
+UE::CoreUObject::Private::FStoreBase* const* GCoreFixedTagStoresForDebugVisualizers = nullptr;
 #if PLATFORM_UNIX || PLATFORM_MAC
 uint8** CORE_API GNameBlocksDebug = FNameDebugVisualizer(FClangKeepDebugInfo{}).GetBlocks();
 FChunkedFixedUObjectArray*& CORE_API GObjectArrayForDebugVisualizers = GCoreObjectArrayForDebugVisualizers;
@@ -281,7 +274,7 @@ UE::CoreUObject::Private::FObjectHandlePackageDebugData*& CORE_API GObjectHandle
 /** Game name, used for base game directory and ini among other things										*/
 #if (!IS_MONOLITHIC && !IS_PROGRAM)
 // In modular game builds, the game name will be set when the application launches
-TCHAR					GInternalProjectName[64]					= TEXT(PREPROCESSOR_TO_STRING(UE_PROJECT_NAME));
+TCHAR					GInternalProjectName[64]					= TEXT(UE_STRINGIZE(UE_PROJECT_NAME));
 #elif !IS_MONOLITHIC && IS_PROGRAM
 // In non-monolithic programs builds, the game name will be set by the module, but not just yet, so we need to NOT initialize it!
 TCHAR					GInternalProjectName[64];
@@ -338,11 +331,11 @@ void CORE_API RequestEngineExit(const TCHAR* ReasonString)
 	FGenericCrashContext::SetEngineExit(true);
 
 #if UE_SET_REQUEST_EXIT_ON_TICK_ONLY
-	UE_LOG(LogCore, Log, TEXT("Engine exit requested (reason: %s%s)"), ReasonString, GShouldRequestExit ? TEXT("; note: exit was already requested") : TEXT(""));
+	UE_LOGF(LogCore, Log, "Engine exit requested (reason: %ls%ls)", ReasonString, GShouldRequestExit ? TEXT("; note: exit was already requested") : TEXT(""));
 	GShouldRequestExit = true;
 #else
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_LOG(LogCore, Log, TEXT("Engine exit requested (reason: %s%s)"), ReasonString, GIsRequestingExit ? TEXT("; note: exit was already requested") : TEXT(""));
+	UE_LOGF(LogCore, Log, "Engine exit requested (reason: %ls%ls)", ReasonString, GIsRequestingExit ? TEXT("; note: exit was already requested") : TEXT(""));
 	GIsRequestingExit = true;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // UE_SET_REQUEST_EXIT_ON_TICK_ONLY
@@ -401,8 +394,6 @@ bool					GIsCookerLoadingPackage			= false;
  * during PIE, which can happen when PIE initiates a Browse to another level.
  */
 bool					GIsPlayInEditorWorld			= false;
-/** Whether or not PIE was attempting to play from PlayerStart												*/
-bool					GIsPIEUsingPlayerStart			= false;
 /** true if the runtime needs textures to be powers of two													*/
 bool					GPlatformNeedsPowerOfTwoTextures= false;
 /** Time at which FPlatformTime::Seconds() was first initialized (before main)								*/
@@ -501,7 +492,7 @@ void CORE_API SetEmitDrawEvents(bool EmitDrawEvents)
 void ToggleGDebugPUCrashedFlag(const TArray<FString>& Args)
 {
 	GIsGPUCrashed = !GIsGPUCrashed;
-	UE_LOG(LogCore, Log, TEXT("Gpu crashed flag forcibly set to: %i"), GIsGPUCrashed ? 1 : 0);
+	UE_LOGF(LogCore, Log, "Gpu crashed flag forcibly set to: %i", GIsGPUCrashed ? 1 : 0);
 }
 
 static struct FBootTimingStart
@@ -534,21 +525,51 @@ FEngineTrackedActivityScope::~FEngineTrackedActivityScope()
 	FTrackedActivity::GetEngineActivity().Pop();
 }
 
+static bool GBootTimingCompleted = false;
+
 #define USE_BOOT_PROFILING 0
+#define CSV_BOOT_PROFILING (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
 
 #if !USE_BOOT_PROFILING
 FScopedBootTiming::FScopedBootTiming(const ANSICHAR *InMessage)
 {
 	UE_LOGFMT(LogInit, Verbose, "{Message}", InMessage);
+#if CSV_BOOT_PROFILING
+	if (!GBootTimingCompleted && IsInGameThread() && FCsvProfiler::IsCapturing())
+	{
+		Message = InMessage;
+		if (Message.Len())
+		{
+			CSV_REGION_BEGIN(EngineInit, *Message);
+		}
+	}
+#endif
 }
 
 FScopedBootTiming::FScopedBootTiming(const ANSICHAR *InMessage, FName Suffix)
 {
 	UE_LOGFMT(LogInit, Verbose, "{Message}: {Suffix}", InMessage, Suffix);
+#if CSV_BOOT_PROFILING
+	if (!GBootTimingCompleted && IsInGameThread() && FCsvProfiler::IsCapturing())
+	{
+		Message = FString(InMessage) + Suffix.ToString();
+		if (Message.Len())
+		{
+			CSV_REGION_BEGIN(EngineInit, *Message);
+		}
+	}
+#endif
 }
 
 FScopedBootTiming::~FScopedBootTiming()
 {
+#if CSV_BOOT_PROFILING
+	if (!Message.IsEmpty())
+	{
+		CSV_REGION_END(EngineInit, *Message);
+	}
+#endif
+
 }
 void BootTimingPoint(const ANSICHAR *Message)
 {
@@ -556,17 +577,17 @@ void BootTimingPoint(const ANSICHAR *Message)
 }
 void DumpBootTiming()
 {
+	GBootTimingCompleted = true;
 }
 #else
 static TArray<FString> GAllBootTiming;
-static bool GBootTimingCompleted = false;
 static int32 GBootScopeDepth = 0;
 
 static void DumpBootTimingString(const TCHAR* Message)
 {
 	if (0)
 	{
-		UE_LOG(LogCore, Display, TEXT("%s"), Message);
+		UE_LOGF(LogCore, Display, "%ls", Message);
 	}
 	else
 	{
@@ -698,6 +719,9 @@ FScopedBootTiming::FScopedBootTiming(const ANSICHAR *InMessage)
 	Message = InMessage;
 	StartTime = FPlatformTime::Seconds();
 	BootTimingPoint(*Message, TEXT("{"), GBootScopeDepth);
+#if CSV_BOOT_PROFILING
+	CSV_REGION_BEGIN(EngineInit, *Message);
+#endif
 	GBootScopeDepth++;
 }
 
@@ -710,6 +734,9 @@ FScopedBootTiming::FScopedBootTiming(const ANSICHAR *InMessage, FName Suffix)
 	Message = FString(InMessage) + Suffix.ToString();
 	StartTime = FPlatformTime::Seconds();
 	BootTimingPoint(*Message, TEXT("{"), GBootScopeDepth);
+#if CSV_BOOT_PROFILING
+	CSV_REGION_BEGIN(EngineInit, *Message);
+#endif
 	GBootScopeDepth++;
 }
 
@@ -719,6 +746,9 @@ FScopedBootTiming::~FScopedBootTiming()
 	{
 		GBootScopeDepth--;
 		BootTimingPoint(*Message, TEXT("}"), GBootScopeDepth, FPlatformTime::Seconds() - StartTime);
+#if CSV_BOOT_PROFILING
+		CSV_REGION_END(EngineInit, *Message);
+#endif
 	}
 }
 
@@ -1003,7 +1033,7 @@ bool IsThisNotNull(const void* This, const ANSICHAR* Function)
 		return true;
 	}
 
-	UE_LOG(LogCore, Warning, TEXT("'%hs' was called with a null 'this' pointer - this is no longer supported."), Function);
+	UE_LOGF(LogCore, Warning, "'%s' was called with a null 'this' pointer - this is no longer supported.", Function);
 	return false;
 }
 

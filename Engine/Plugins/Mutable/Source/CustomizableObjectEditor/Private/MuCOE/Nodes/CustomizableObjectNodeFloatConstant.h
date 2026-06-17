@@ -69,12 +69,6 @@ class UCustomizableObjectNodeFloatConstant : public UCustomizableObjectNode
 public:
 	GENERATED_BODY()
 
-	UE_API UCustomizableObjectNodeFloatConstant();
-
-	/**  */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject, meta = (DontUpdateWhileEditing))
-	float Value;
-
 	// Begin EdGraphNode interface
 	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;
@@ -88,8 +82,11 @@ public:
 	// Creates the SGraph Node widget for the thumbnail
 	UE_API virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 
+	UPROPERTY(EditAnywhere, Category = CustomizableObject, meta = (DontUpdateWhileEditing))
+	float Value = 1.0f;
+
 	// Determines if the Node is collapsed or not
-	bool bCollapsed;
+	bool bCollapsed = true;
 };
 
 #undef UE_API

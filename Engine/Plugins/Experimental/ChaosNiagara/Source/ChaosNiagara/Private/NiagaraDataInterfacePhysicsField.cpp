@@ -30,17 +30,9 @@ struct FNiagaraPhysicsFieldDIFunctionVersion
 
 namespace NDIPhysicsFieldLocal
 {
-	BEGIN_SHADER_PARAMETER_STRUCT(FShaderGlobalParameters, )
-		SHADER_PARAMETER_SRV(Buffer<float>,	NodesParams)
-		SHADER_PARAMETER_SRV(Buffer<int>,	NodesOffsets)
-		SHADER_PARAMETER_SRV(Buffer<int>,	TargetsOffsets)
-		SHADER_PARAMETER(float,				TimeSeconds)
-	END_SHADER_PARAMETER_STRUCT()
-
 	BEGIN_SHADER_PARAMETER_STRUCT(FShaderInstanceParameters, )
 		SHADER_PARAMETER(int,				bClipmapAvailable)
 		SHADER_PARAMETER_ARRAY(FIntVector4, TargetMappings, [MAX_PHYSICS_FIELD_TARGETS])
-
 		SHADER_PARAMETER_SRV(Buffer<float>,	ClipmapBuffer)
 		SHADER_PARAMETER(FVector3f,			ClipmapCenter)
 		SHADER_PARAMETER(float, 			ClipmapDistance)
@@ -49,6 +41,10 @@ namespace NDIPhysicsFieldLocal
 		SHADER_PARAMETER(int, 				ClipmapCount)
 		SHADER_PARAMETER(int,				TargetCount)
 		SHADER_PARAMETER_ARRAY(FIntVector4, FieldTargets, [MAX_PHYSICS_FIELD_TARGETS])
+		SHADER_PARAMETER_SRV(Buffer<float>,	NodesParams)
+		SHADER_PARAMETER_SRV(Buffer<int>,	NodesOffsets)
+		SHADER_PARAMETER_SRV(Buffer<int>,	TargetsOffsets)
+		SHADER_PARAMETER(float,				TimeSeconds)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static const TCHAR* TemplateShaderFilePath = TEXT("/Plugin/Experimental/ChaosNiagara/NiagaraDataInterfacePhysicsField.ush");
@@ -651,7 +647,6 @@ bool UNiagaraDataInterfacePhysicsField::AppendCompileHash(FNiagaraCompileHashVis
 	bool bSuccess = Super::AppendCompileHash(InVisitor);
 	bSuccess &= InVisitor->UpdateShaderFile(NDIPhysicsFieldLocal::TemplateShaderFilePath);
 	bSuccess &= InVisitor->UpdateShaderParameters<NDIPhysicsFieldLocal::FShaderInstanceParameters>();
-	bSuccess &= InVisitor->UpdateShaderParameters<NDIPhysicsFieldLocal::FShaderGlobalParameters>();
 	return bSuccess;
 }
 
@@ -668,7 +663,6 @@ void UNiagaraDataInterfacePhysicsField::GetParameterDefinitionHLSL(const FNiagar
 void UNiagaraDataInterfacePhysicsField::BuildShaderParameters(FNiagaraShaderParametersBuilder& ShaderParametersBuilder) const
 {
 	ShaderParametersBuilder.AddNestedStruct<NDIPhysicsFieldLocal::FShaderInstanceParameters>();
-	ShaderParametersBuilder.AddIncludedStruct<NDIPhysicsFieldLocal::FShaderGlobalParameters>();
 }
 
 void UNiagaraDataInterfacePhysicsField::SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const
@@ -677,22 +671,20 @@ void UNiagaraDataInterfacePhysicsField::SetShaderParameters(const FNiagaraDataIn
 	FNDIFieldRenderData* ProxyData = InterfaceProxy.SystemInstancesToProxyData.Find(Context.GetSystemInstanceID());
 
 	NDIPhysicsFieldLocal::FShaderInstanceParameters* ShaderInstanceParameters = Context.GetParameterNestedStruct<NDIPhysicsFieldLocal::FShaderInstanceParameters>();
-	NDIPhysicsFieldLocal::FShaderGlobalParameters* ShaderGlobalParameters = Context.GetParameterIncludedStruct<NDIPhysicsFieldLocal::FShaderGlobalParameters>();
 
 	if (ProxyData != nullptr && ProxyData->FieldResource)
 	{
 		FPhysicsFieldResource* FieldResource = ProxyData->FieldResource;
-
-		// Global Parameters
-		ShaderGlobalParameters->NodesParams = FieldResource->NodesParams.SRV;
-		ShaderGlobalParameters->NodesOffsets = FieldResource->NodesOffsets.SRV;
-		ShaderGlobalParameters->TargetsOffsets = FieldResource->TargetsOffsets.SRV;
-		ShaderGlobalParameters->TimeSeconds = ProxyData->TimeSeconds;
-
+		
 		// Instance Parameters
 		const TArray<EFieldPhysicsType> VectorTypes = GetFieldTargetTypes(EFieldOutputType::Field_Output_Vector);
 		const TArray<EFieldPhysicsType> ScalarTypes = GetFieldTargetTypes(EFieldOutputType::Field_Output_Scalar);
 		const TArray<EFieldPhysicsType> IntegerTypes = GetFieldTargetTypes(EFieldOutputType::Field_Output_Integer);
+		
+		ShaderInstanceParameters->NodesParams = FieldResource->NodesParams.SRV;
+		ShaderInstanceParameters->NodesOffsets = FieldResource->NodesOffsets.SRV;
+		ShaderInstanceParameters->TargetsOffsets = FieldResource->TargetsOffsets.SRV;
+		ShaderInstanceParameters->TimeSeconds = ProxyData->TimeSeconds;
 
 		for (int32 i=0; i < MAX_PHYSICS_FIELD_TARGETS; ++i)
 		{
@@ -718,13 +710,11 @@ void UNiagaraDataInterfacePhysicsField::SetShaderParameters(const FNiagaraDataIn
 	}
 	else
 	{
-		// Global Parameters
-		ShaderGlobalParameters->NodesParams		= FNiagaraRenderer::GetDummyFloatBuffer();
-		ShaderGlobalParameters->NodesOffsets	= FNiagaraRenderer::GetDummyIntBuffer();
-		ShaderGlobalParameters->TargetsOffsets	= FNiagaraRenderer::GetDummyIntBuffer();
-		ShaderGlobalParameters->TimeSeconds		= 0.0f;
-
 		// Instance Parameters
+		ShaderInstanceParameters->NodesParams		= FNiagaraRenderer::GetDummyFloatBuffer();
+		ShaderInstanceParameters->NodesOffsets	= FNiagaraRenderer::GetDummyIntBuffer();
+		ShaderInstanceParameters->TargetsOffsets	= FNiagaraRenderer::GetDummyIntBuffer();
+		ShaderInstanceParameters->TimeSeconds		= 0.0f;
 		ShaderInstanceParameters->bClipmapAvailable	= 0;
 		ShaderInstanceParameters->ClipmapBuffer		= FNiagaraRenderer::GetDummyFloatBuffer();
 		ShaderInstanceParameters->ClipmapCenter		= FVector3f::ZeroVector;

@@ -7,6 +7,8 @@ public class UnrealMultiUserSlateServer : ModuleRules
 	public UnrealMultiUserSlateServer(ReadOnlyTargetRules Target) : base(Target)
 	{
 		//ShortName = "MU-SlateServer";
+		bRequiresPlatformSDK = true;
+		
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",

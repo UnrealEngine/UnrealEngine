@@ -7,9 +7,12 @@
 
 #include "PCGGraph.h"
 
+#include "UObject/ObjectKey.h"
+
 #include "PCGEditorGraph.generated.h"
 
 class FPCGEditor;
+class UPCGEdge;
 class UPCGNode;
 class UPCGPin;
 class UPCGEditorGraphNodeBase;
@@ -37,7 +40,7 @@ public:
 	void ReconstructGraph();
 
 	/** When the editor is closing */
-	void OnClose();
+	void SaveState();
 
 	/** Creates the links for a given node */
 	void CreateLinks(UPCGEditorGraphNodeBase* InGraphNode, bool bCreateInbound, bool bCreateOutbound);
@@ -45,16 +48,22 @@ public:
 	/** To be called everytime we need to replicate our extra nodes to the underlying PCGGraph */
 	void ReplicateExtraNodes() const;
 
-	UPCGGraph* GetPCGGraph() const { return PCGGraph; }
+	UPCGGraph* GetPCGGraph() const { return WeakPCGGraph.Get(); }
 
 	void SetEditor(TWeakPtr<FPCGEditor> InEditor) { PCGEditor = InEditor; }
 	TWeakPtr<FPCGEditor> GetEditor() const { return PCGEditor; }
+
+	FText GetDisplayName() const;
 
 	/** Updates the grid size visualization in the editor. */
 	void UpdateVisualizations(IPCGGraphExecutionSource* PCGSourceBeingInspected, const FPCGStack* PCGStackBeingInspected);
 
 	/** Returns the PCG editor graph node corresponding to the given PCG node. */
 	const UPCGEditorGraphNodeBase* GetEditorNodeFromPCGNode(const UPCGNode* InPCGNode) const;
+	UPCGEditorGraphNodeBase* GetEditorNodeFromPCGNode(const UPCGNode* InPCGNode);
+
+	/** Returns whether the edge is used by the downstream node's execution. Cached per graph change. */
+	bool IsEdgeUsedByExecution(const UPCGEdge* InEdge) const;
 
 	/** Returns the PCG Editor Graph Node that should be spawned from any given PCG Settings. */
 	static TSubclassOf<UPCGEditorGraphNodeBase> GetGraphNodeClassFromPCGSettings(const UPCGSettings* Settings);
@@ -62,6 +71,7 @@ public:
 protected:
 	void CreateLinks(UPCGEditorGraphNodeBase* InGraphNode, bool bCreateInbound, bool bCreateOutbound, const TMap<UPCGNode*, UPCGEditorGraphNodeBase*>& InPCGNodeToPCGEditorNodeMap);
 
+	void OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType);
 	void OnGraphUserParametersChanged(UPCGGraphInterface* InGraph, EPCGGraphParameterEvent ChangeType, FName ChangedPropertyName);
 
 	// ~Begin IPropertyBagEdGraph interface
@@ -74,7 +84,9 @@ protected:
 
 private:
 	UPROPERTY()
-	TObjectPtr<UPCGGraph> PCGGraph = nullptr;
+	TWeakObjectPtr<UPCGGraph> WeakPCGGraph;
 
 	TWeakPtr<FPCGEditor> PCGEditor = nullptr;
+
+	mutable TMap<TObjectKey<UPCGEdge>, bool> CachedEdgeUsedByExecution;
 };

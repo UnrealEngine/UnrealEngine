@@ -37,7 +37,7 @@ void UDataprepGraphActionNode::Initialize(TWeakObjectPtr<UDataprepAsset> InDatap
 
 FLinearColor UDataprepGraphActionNode::GetNodeTitleColor() const
 {
-	return FLinearColor(0.0036765f, 0.3864294f, 0.2501584);
+	return FLinearColor(0.0036765f, 0.3864294f, 0.2501584f);
 }
 
 FText UDataprepGraphActionNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
@@ -105,7 +105,7 @@ UDataprepActionStep* UDataprepGraphActionStepNode::GetDataprepActionStep()
 
 FLinearColor UDataprepGraphActionStepNode::GetNodeTitleColor() const
 {
-	return FLinearColor(0.0036765f, 0.3864294f, 0.2501584);
+	return FLinearColor(0.0036765f, 0.3864294f, 0.2501584f);
 }
 
 FText UDataprepGraphActionStepNode::GetNodeTitle(ENodeTitleType::Type TitleType) const

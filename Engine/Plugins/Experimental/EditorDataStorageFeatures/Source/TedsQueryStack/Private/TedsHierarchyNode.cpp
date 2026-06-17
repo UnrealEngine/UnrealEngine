@@ -5,17 +5,19 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 
 
-namespace UE::Editor::DataStorage
+namespace UE::Editor::DataStorage::QueryStack
 {
 	FHierarchyRowNode::FHierarchyRowNode(
 		ICoreProvider& Storage,
 		FHierarchyHandle InHierarchyHandle,
 		TSharedPtr<QueryStack::IRowNode>& InTopLevelRows,
-		ESyncFlags InSyncFlags)
+		ESyncFlags InSyncFlags,
+		EFilterFlags InFilterFlags)
 		: TopLevelRows(InTopLevelRows)
 		, Storage(Storage)
 		, HierarchyHandle(InHierarchyHandle)
 		, SyncFlags(InSyncFlags)
+		, FilterFlags(InFilterFlags)
 	{
 	}
 
@@ -24,9 +26,8 @@ namespace UE::Editor::DataStorage
 		return Revision;
 	}
 
-	void FHierarchyRowNode::Update()
+	void FHierarchyRowNode::Update(FTimespan AllottedTime)
 	{
-		TopLevelRows->Update();
 		switch (SyncFlags)
 		{
 			case ESyncFlags::ParentRevisionDifferent:
@@ -69,6 +70,11 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
+	void FHierarchyRowNode::VisitParents(ParentListCallback Callback)
+	{
+		Callback(TopLevelRows);
+	}
+
 	FRowHandleArrayView FHierarchyRowNode::GetRows() const
 	{
 		return Rows.GetRows();
@@ -83,8 +89,13 @@ namespace UE::Editor::DataStorage
 	{
 		InRows.Empty();
 		
-		auto VisitFn = [&InRows](const ICoreProvider&, RowHandle, RowHandle TargetRow)
+		auto VisitFn = [&InRows, FilterFlags_ = FilterFlags](const ICoreProvider&, RowHandle ParentRow, RowHandle TargetRow)
 		{
+			if ((FilterFlags_ == EFilterFlags::OnlyIncludeChildRows) && (ParentRow == InvalidRowHandle))
+			{
+				return;
+			}
+
 			InRows.Add(TargetRow);
 		};
 

@@ -18,6 +18,7 @@ LandscapeEdit.h: Classes for the editor to access to Landscape data
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "InstancedFoliageActor.h"
 #include "LandscapeLayerInfoObject.h"
+#include "LandscapeSettings.h"
 
 #if WITH_EDITOR
 #include "Containers/ArrayView.h"
@@ -29,9 +30,6 @@ LandscapeEdit.h: Classes for the editor to access to Landscape data
 class ULandscapeComponent;
 class ULandscapeInfo;
 class ULandscapeLayerInfoObject;
-
-
-#define MAX_LANDSCAPE_LOD_DISTANCE_FACTOR UE_DEPRECATED_MACRO(5.6, "MAX_LANDSCAPE_LOD_DISTANCE_FACTOR has been deprecated because it is no longer necessary") 10.f
 
 #if WITH_EDITOR
 
@@ -51,9 +49,9 @@ struct FLandscapeTextureDataInfo
 {
 	struct FMipInfo
 	{
-		void* MipData;
+		void* MipData = nullptr;
 		TArray<FUpdateTextureRegion2D> MipUpdateRegions;
-		bool bFull;
+		bool bFull = false;
 	};
 
 	FLandscapeTextureDataInfo(UTexture2D* InTexture, bool bShouldDirtyPackage, ELandscapeTextureUsage TextureUsage = ELandscapeTextureUsage::Unknown, ELandscapeTextureType TextureType = ELandscapeTextureType::Unknown);
@@ -64,56 +62,22 @@ struct FLandscapeTextureDataInfo
 
 	int32 NumMips() { return MipInfo.Num(); }
 
-	void AddMipUpdateRegion(int32 MipNum, int32 InX1, int32 InY1, int32 InX2, int32 InY2)
-	{
-		if (MipInfo[MipNum].bFull)
-		{
-			return;
-		}
+	void AddMipUpdateRegion(int32 InMipIndex, int32 InX1, int32 InY1, int32 InX2, int32 InY2);
+	
+	void* GetMipData(int32 InMipIndex);
 
-		check(MipNum < MipInfo.Num());
-		uint32 Width = 1 + InX2 - InX1;
-		uint32 Height = 1 + InY2 - InY1;
-		// Catch situation where we are updating the whole texture to avoid adding redundant regions once the whole region as been included.
-		if (Width == GetMipSizeX(MipNum) && Height == GetMipSizeY(MipNum))
-		{
-			MipInfo[MipNum].bFull = true;
-			MipInfo[MipNum].MipUpdateRegions.Reset();
-			// Push a full region for UpdateTextureData() to process later
-			MipInfo[MipNum].MipUpdateRegions.Emplace(0, 0, 0, 0, Width, Height);
-			return;
-		}
-
-		MipInfo[MipNum].MipUpdateRegions.Emplace(InX1, InY1, InX1, InY1, Width, Height);
-	}
-		
-	void* GetMipData(int32 MipNum)
+	int32 GetMipSizeX(int32 InMipIndex) const
 	{
-		check( MipNum < MipInfo.Num() );
-		if( !MipInfo[MipNum].MipData )
-		{
-			// will Unlock in destructor
-			MipInfo[MipNum].MipData = Texture->Source.LockMip(MipNum);
-			// probably should check that we got the lock :
-			//check( MipInfo[MipNum].MipData != nullptr );
-			// also this return value is usually cast to FColor *
-			// should instead have a function that returns FColor * and ensures the mip actually is BGRA8
-		}
-		return MipInfo[MipNum].MipData;
+		return FMath::Max(Texture->Source.GetSizeX() >> InMipIndex, 1);
 	}
 
-	int32 GetMipSizeX(int32 MipNum) const
+	int32 GetMipSizeY(int32 InMipIndex) const
 	{
-		return FMath::Max(Texture->Source.GetSizeX() >> MipNum, 1);
-	}
-
-	int32 GetMipSizeY(int32 MipNum) const
-	{
-		return FMath::Max(Texture->Source.GetSizeY() >> MipNum, 1);
+		return FMath::Max(Texture->Source.GetSizeY() >> InMipIndex, 1);
 	}
 
 private:
-	UTexture2D* Texture;
+	UTexture2D* Texture = nullptr;
 	TArray<FMipInfo> MipInfo;
 	ELandscapeTextureUsage TextureUsage = ELandscapeTextureUsage::Unknown;
 	ELandscapeTextureType TextureType = ELandscapeTextureType::Unknown;
@@ -330,20 +294,12 @@ private:
 	template<typename TStoreData, typename TGetHeightMapDataFunction>
 	void GetHeightDataInternal(int32& ValidX1, int32& ValidY1, int32& ValidX2, int32& ValidY2, TStoreData& StoreData, TGetHeightMapDataFunction GetHeightMapDataFunction);
 
-	FORCEINLINE FColor& GetHeightMapColor(const ULandscapeComponent* Component, int32 TexU, int32 TexV, FColor* TextureData);
+	FORCEINLINE const FColor& GetHeightMapColor(const ULandscapeComponent* Component, int32 TexU, int32 TexV, FColor* TextureData);
 
 	// test if layer is allowed for a given texel
 	inline bool IsLayerAllowed(const ULandscapeLayerInfoObject* LayerInfo,
 	                          int32 ComponentIndexX, int32 SubIndexX, int32 SubX,
 	                          int32 ComponentIndexY, int32 SubIndexY, int32 SubY);
-
-	// counts the total influence of each weight-blended layer on this component
-	// TODO [jonathan.bard] : Remove when we get rid of non-edit layers (this is only used by ChooseReplacementLayer, which is only used by SetAlphaData, when bWeightAdjust == true)
-	inline TMap<const ULandscapeLayerInfoObject*, uint32> CountWeightBlendedLayerInfluence(int32 ComponentIndexX, int32 ComponentIndexY, TOptional<TArrayView<const uint8* const>> LayerDataPtrs);
-
-	// chooses a replacement layer to use when erasing from 100% influence on a texel
-	// TODO [jonathan.bard] : Remove when we get rid of non-edit layers (this is only used by SetAlphaData, when bWeightAdjust == true)
-	const ULandscapeLayerInfoObject* ChooseReplacementLayer(const ULandscapeLayerInfoObject* LayerInfo, int32 ComponentIndexX, int32 SubIndexX, int32 SubX, int32 ComponentIndexY, int32 SubIndexY, int32 SubY, TMap<FIntPoint, TMap<const ULandscapeLayerInfoObject*, uint32>>& LayerInfluenceCache, TArrayView<const uint8* const> LayerDataPtrs);
 };
 
 struct FLandscapeDoNotDirtyScope
@@ -386,7 +342,7 @@ void FLandscapeEditDataInterface::ShrinkData(TArray<T>& Data, int32 OldMinX, int
 		{
 			for (int32 DestY = 0, SrcY = NewMinY - OldMinY; DestY <= NewMaxY - NewMinY; DestY++, SrcY++)
 			{
-//				UE_LOG(LogLandscape, Warning, TEXT("Dest: %d, %d = %d Src: %d, %d = %d Width = %d"), 0, DestY, DestY * (1 + NewMaxX - NewMinX), NewMinX - OldMinX, SrcY, SrcY * (1 + OldMaxX - OldMinX) + NewMinX - OldMinX, (1 + NewMaxX - NewMinX));
+//				UE_LOGF(LogLandscape, Warning, "Dest: %d, %d = %d Src: %d, %d = %d Width = %d", 0, DestY, DestY * (1 + NewMaxX - NewMinX), NewMinX - OldMinX, SrcY, SrcY * (1 + OldMaxX - OldMinX) + NewMinX - OldMinX, (1 + NewMaxX - NewMinX));
 				T* DestData = &Data[DestY * (1 + NewMaxX - NewMinX)];
 				const T* SrcData = &Data[SrcY * (1 + OldMaxX - OldMinX) + NewMinX - OldMinX];
 				FMemory::Memmove(DestData, SrcData, (1 + NewMaxX - NewMinX) * sizeof(T));
@@ -405,41 +361,48 @@ template<bool bInUseInterp>
 struct FHeightmapAccessor
 {
 	enum { bUseInterp = bInUseInterp };
-	FHeightmapAccessor(ULandscapeInfo* InLandscapeInfo)
+	FHeightmapAccessor(ULandscapeInfo* InLandscapeInfo, ULandscapeLayerInfoObject* InLayerInfo = nullptr)
+		: LandscapeInfo(InLandscapeInfo)
+		, LandscapeEdit(InLandscapeInfo)
 	{
-		LandscapeInfo = InLandscapeInfo;
-		LandscapeEdit = new FLandscapeEditDataInterface(InLandscapeInfo);
+		// We don't care about InLayerInfo since heightmaps are not a target layer per se
+		check(InLayerInfo == nullptr);
 	}
+
+	FHeightmapAccessor(FHeightmapAccessor&& InOther) = default;
+	FHeightmapAccessor& operator = (FHeightmapAccessor&& InOther) = default;
+	FHeightmapAccessor(const FHeightmapAccessor& InOther) = delete;
+	FHeightmapAccessor& operator = (const FHeightmapAccessor& InOther) = delete;
 
 	void SetEditLayer(const FGuid& InEditLayerGUID)
 	{
-		LandscapeEdit->SetEditLayer(InEditLayerGUID);
+		LandscapeEdit.SetEditLayer(InEditLayerGUID);
 	}
 
 	FGuid GetEditLayer() const
 	{
-		return LandscapeEdit->GetEditLayer();
+		return LandscapeEdit.GetEditLayer();
 	}
 
 	// accessors
 	void GetData(int32& X1, int32& Y1, int32& X2, int32& Y2, TMap<FIntPoint, uint16>& Data)
 	{
-		LandscapeEdit->GetHeightData(X1, Y1, X2, Y2, Data);
+		LandscapeEdit.GetHeightData(X1, Y1, X2, Y2, Data);
 	}
 
 	void GetData(int32& X1, int32& Y1, int32& X2, int32& Y2, uint16* Data)
 	{
-		LandscapeEdit->GetHeightData(X1, Y1, X2, Y2, Data, 0);
+		LandscapeEdit.GetHeightData(X1, Y1, X2, Y2, Data, 0);
 	}
 
 	void GetDataFast(int32 X1, int32 Y1, int32 X2, int32 Y2, TMap<FIntPoint, uint16>& Data)
 	{
-		LandscapeEdit->GetHeightDataFast(X1, Y1, X2, Y2, Data);
+		LandscapeEdit.GetHeightDataFast(X1, Y1, X2, Y2, Data);
 	}
 
 	void GetDataFast(int32 X1, int32 Y1, int32 X2, int32 Y2, uint16* Data)
 	{
-		LandscapeEdit->GetHeightDataFast(X1, Y1, X2, Y2, Data, 0);
+		LandscapeEdit.GetHeightDataFast(X1, Y1, X2, Y2, Data, 0);
 	}
 
 	// Render the heightmap with overrides on edit layer visibility.  Does not modify persistent landscape data like FLandscapeEditDataInterface does.
@@ -458,7 +421,7 @@ struct FHeightmapAccessor
 	void SetData(int32 X1, int32 Y1, int32 X2, int32 Y2, const uint16* Data, ELandscapeLayerPaintingRestriction PaintingRestriction = ELandscapeLayerPaintingRestriction::None)
 	{
 		TSet<ULandscapeComponent*> Components;
-		if (LandscapeInfo && LandscapeEdit->GetComponentsInRegion(X1, Y1, X2, Y2, &Components))
+		if (LandscapeInfo && LandscapeEdit.GetComponentsInRegion(X1, Y1, X2, Y2, &Components))
 		{
 			// Update data
 			ChangedComponents.Append(Components);
@@ -468,27 +431,65 @@ struct FHeightmapAccessor
 				Component->RequestHeightmapUpdate();
 			}
 
-			LandscapeEdit->SetHeightData(X1, Y1, X2, Y2, Data, 0, /*InCalcNormals=*/ false);
+			if (GetDefault<ULandscapeSettings>()->GetFoliageLandscapeSnappingMode() == EFoliageLandscapeSnappingMode::SnapUnderBrushOnly)
+			{
+				bool bHasAttachedFoliage = false;
+				for (ULandscapeComponent* Component : Components)
+				{
+					if (ULandscapeHeightfieldCollisionComponent* CollisionComponent = Component->GetCollisionComponent();
+						CollisionComponent && AInstancedFoliageActor::HasFoliageAttached(CollisionComponent))
+					{
+						bHasAttachedFoliage = true;
+						break;
+					}
+				}
+
+				if (bHasAttachedFoliage)
+				{
+					TArray<ULandscapeHeightfieldCollisionComponent*> CollisionComponents;
+					TArray<FBox> PreUpdateLocalBoxes;
+					CollisionComponents.Reserve(Components.Num());
+					PreUpdateLocalBoxes.Reserve(Components.Num());
+
+					for (ULandscapeComponent* Component : Components)
+					{
+						if (ULandscapeHeightfieldCollisionComponent* CollisionComponent = Component->GetCollisionComponent())
+						{
+							CollisionComponents.Add(CollisionComponent);
+							PreUpdateLocalBoxes.Add(FBox(
+								FVector(static_cast<float>(X1), static_cast<float>(Y1), Component->CachedLocalBox.Min.Z),
+								FVector(static_cast<float>(X2), static_cast<float>(Y2), Component->CachedLocalBox.Max.Z)));
+						}
+					}
+
+					const FMatrix44d LandscapeToWorld = LandscapeInfo->GetLandscapeProxy()->LandscapeActorToWorld().ToMatrixWithScale();
+
+					for (int32 Index = 0; Index < CollisionComponents.Num(); ++Index)
+					{
+						CollisionComponents[Index]->MarkAreaForSnapFoliageInstances(
+							PreUpdateLocalBoxes[Index].TransformBy(LandscapeToWorld).ExpandBy(1.0f));
+					}
+				}
+			}
+			
+			LandscapeEdit.SetHeightData(X1, Y1, X2, Y2, Data, 0, /*InCalcNormals=*/ false);
 		}
 	}
 
 	void Flush()
 	{
-		LandscapeEdit->Flush();
+		LandscapeEdit.Flush();
 	}
 
 	virtual ~FHeightmapAccessor()
 	{
 		// Flush here manually so it will release the lock of the textures, as we will re lock for other things afterward
 		Flush();
-
-		delete LandscapeEdit;
-		LandscapeEdit = NULL;
 	}
 
 private:
 	ULandscapeInfo* LandscapeInfo;
-	FLandscapeEditDataInterface* LandscapeEdit;
+	FLandscapeEditDataInterface LandscapeEdit;
 	TSet<ULandscapeComponent*> ChangedComponents;
 };
 
@@ -504,19 +505,13 @@ struct TAlphamapAccessor
 		, LandscapeEdit(InLandscapeInfo)
 		, LayerInfo(InLayerInfo)
 	{
-		// should be no Layer change during FAlphamapAccessor lifetime...
-		if (InLandscapeInfo && InLayerInfo)
-		{
-			if (LayerInfo == ALandscapeProxy::VisibilityLayer)
-			{
-				bPerformLegacyWeightBalancing = false;
-			}
-			else
-			{
-				bPerformLegacyWeightBalancing = (LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending);
-			}
-		}
+		check(InLayerInfo != nullptr);
 	}
+
+	TAlphamapAccessor(TAlphamapAccessor&& InOther) = default;
+	TAlphamapAccessor& operator = (TAlphamapAccessor&& InOther) = default;
+	TAlphamapAccessor(const TAlphamapAccessor& InOther) = delete;
+	TAlphamapAccessor& operator = (const TAlphamapAccessor& InOther) = delete;
 
 	void GetData(int32& X1, int32& Y1, int32& X2, int32& Y2, TMap<FIntPoint, uint8>& Data)
 	{
@@ -555,9 +550,7 @@ struct TAlphamapAccessor
 				LandscapeComponent->RequestWeightmapUpdate();
 			}
 			
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			LandscapeEdit.SetAlphaData(LayerInfo, X1, Y1, X2, Y2, Data, /*Stride = */0, PaintingRestriction, /*bWeightAdjust = */bPerformLegacyWeightBalancing, /*bTotalWeightAdjust = */false);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			LandscapeEdit.SetAlphaData(LayerInfo, X1, Y1, X2, Y2, Data, /*Stride = */0, PaintingRestriction);
 			//LayerInfo->IsReferencedFromLoadedData = true;
 		}
 	}
@@ -582,7 +575,7 @@ private:
 	FLandscapeEditDataInterface LandscapeEdit;
 	TSet<ULandscapeComponent*> ModifiedComponents;
 	ULandscapeLayerInfoObject* LayerInfo;
-	bool bPerformLegacyWeightBalancing = false;
+	bool bPerformLegacyWeightBalancing;
 };
 
 template<bool bInUseInterp, bool bInUseTotalNormalize>

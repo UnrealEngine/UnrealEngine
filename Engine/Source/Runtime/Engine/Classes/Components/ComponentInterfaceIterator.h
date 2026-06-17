@@ -20,16 +20,39 @@ public:
 	{
 		TArray<UObject*>	ObjectArray;
 
-		for (FComponentInterfaceImplementation& Implementation : T::Implementers)
+		for (TComponentInterfaceImplementation<T>& Implementation : T::GetImplementers())
 		{
-			ObjectArray.Reset();
-			GetObjectsOfClass(Implementation.Class, ObjectArray, bIncludeDerivedClasses, AdditionalExclusionFlags, GetObjectIteratorDefaultInternalExclusionFlags(InInternalExclusionFlags));
-			Interfaces.Reserve(ObjectArray.Num() + Interfaces.Num());
-			for (UObject* Object : ObjectArray)
+			if (Implementation.Class)
 			{
-				T* Interface = reinterpret_cast<T*>(Implementation.Resolver(Object));
-				check(Interface);
-				Interfaces.Add(Interface);
+				if (Implementation.Resolver)
+				{
+					ObjectArray.Reset();
+					GetObjectsOfClass(Implementation.Class, ObjectArray, bIncludeDerivedClasses, AdditionalExclusionFlags, GetObjectIteratorDefaultInternalExclusionFlags(InInternalExclusionFlags));
+					Interfaces.Reserve(ObjectArray.Num() + Interfaces.Num());
+					for (UObject* Object : ObjectArray)
+					{
+						T* Interface = Implementation.Resolver(Object);
+						check(Interface);
+						Interfaces.Add(Interface);
+					}
+				}
+
+				if (Implementation.CollectionResolver)
+				{
+					ObjectArray.Reset();
+					GetObjectsOfClass(Implementation.Class, ObjectArray, bIncludeDerivedClasses, AdditionalExclusionFlags, GetObjectIteratorDefaultInternalExclusionFlags(InInternalExclusionFlags));
+					for (UObject* Object : ObjectArray)
+					{
+						TArray<T*> ContainerInterfaces = Implementation.CollectionResolver(Object);
+						Interfaces.Reserve(ContainerInterfaces.Num() + Interfaces.Num());
+						for (T* ContainerInterface : ContainerInterfaces)
+						{
+							T* Interface = ContainerInterface;
+							check(Interface);
+							Interfaces.Add(Interface);
+						}
+					}
+				}
 			}
 		}
 

@@ -20,6 +20,29 @@
 
 namespace UE::AvaMask::Internal
 {
+#if WITH_EDITOR
+	UDMMaterialProperty* GetMaterialPropertyForBlendMode(TNotNull<UMaterialInterface*> InMaterial, EBlendMode InBlendMode)
+	{
+		UDynamicMaterialInstance* const Material = Cast<UDynamicMaterialInstance>(InMaterial);
+		if (!Material)
+		{
+			return nullptr;
+		}
+
+		UDynamicMaterialModelEditorOnlyData* const EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(Material->GetMaterialModel());
+		if (!EditorOnlyData)
+		{
+			return nullptr;
+		}
+
+		const EDMMaterialPropertyType PropertyType = InBlendMode == EBlendMode::BLEND_Masked
+			? EDMMaterialPropertyType::OpacityMask
+			: EDMMaterialPropertyType::Opacity;
+
+		return EditorOnlyData->GetMaterialProperty(PropertyType);
+	}
+#endif
+
 	FSoftComponentReference MakeComponentReference(
 		const AActor* InOwner
 		, const UActorComponent* InComponent)
@@ -176,10 +199,36 @@ namespace UE::AvaMask::Internal
 
 		if (!ParentAsset)
 		{
-			UE_LOG(LogAvaMask, Warning, TEXT("Asset based parent material could not be found for '%s', returning nullptr."), *InMaterialInstance->GetName());
+			UE_LOGF(LogAvaMask, Warning, "Asset based parent material could not be found for '%ls', returning nullptr.", *InMaterialInstance->GetName());
 			return nullptr;
 		}
 
 		return ParentAsset;
 	}
+
+#if WITH_EDITOR
+	void SetOutputProcessor(TNotNull<UMaterialInterface*> InMaterial, UMaterialFunctionInterface* InOutputProcessor, EBlendMode InBlendMode)
+	{
+		UDMMaterialProperty* MaterialProperty = GetMaterialPropertyForBlendMode(InMaterial, InBlendMode);
+		if (!MaterialProperty)
+		{
+			return;
+		}
+
+		const UMaterialFunctionInterface* CurrentOutputProcessor = MaterialProperty->GetOutputProcessor();
+		if (CurrentOutputProcessor != InOutputProcessor)
+		{
+			MaterialProperty->SetOutputProcessor(InOutputProcessor);
+		}
+	}
+
+	UMaterialFunctionInterface* GetOutputProcessor(TNotNull<UMaterialInterface*> InMaterial, EBlendMode InBlendMode)
+	{
+		if (UDMMaterialProperty* MaterialProperty = GetMaterialPropertyForBlendMode(InMaterial, InBlendMode))
+		{
+			return MaterialProperty->GetOutputProcessor();
+		}
+		return nullptr;
+	}
+#endif
 }

@@ -33,6 +33,7 @@ void SRadialBox::Construct( const FArguments& InArgs )
 	bClockwiseOrder = InArgs._bClockwiseOrder;
 	SectorCentralAngle = InternalNormalizeAngle(InArgs._SectorCentralAngle);
 	AngleBetweenItems = InArgs._AngleBetweenItems;
+	MarginSize = InArgs._MarginSize;
 
 	Slots.AddSlots(MoveTemp(const_cast<TArray<FSlot::FSlotArguments>&>(InArgs._Slots)));
 }
@@ -80,7 +81,7 @@ SRadialBox::FChildArranger::FChildArranger(const SRadialBox& InRadialBox, const 
 void SRadialBox::FChildArranger::Arrange()
 {
 	const int32 NumItems = RadialBox.Slots.Num();
-	const float Radius = RadialBox.PreferredWidth.Get() / 2.f;
+	const float Radius = (RadialBox.PreferredWidth.Get() / 2.f) - RadialBox.MarginSize;
 
 	int32 TargetNumItems = FMath::Max(1, NumItems);
 	const bool bIsFullCircumference = RadialBox.SectorCentralAngle >= 360.f;

@@ -6,6 +6,8 @@ public class MetaHumanPlatform : ModuleRules
 {
 	public MetaHumanPlatform(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",
 		});
@@ -22,6 +24,22 @@ public class MetaHumanPlatform : ModuleRules
 			{
 				"D3D12RHI",
 				"DX12"
+			});
+		}
+
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Linux))
+		{
+			PrivateDependencyModuleNames.AddRange(new string[]
+			{
+				"VulkanRHI",
+			});
+		}
+
+		if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[]
+			{
+				"MetalRHI",
 			});
 		}
 	}

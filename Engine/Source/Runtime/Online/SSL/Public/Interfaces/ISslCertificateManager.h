@@ -16,7 +16,7 @@ typedef struct x509_store_ctx_st X509_STORE_CTX;
 class ISslCertificateManager
 {
 public:
-	virtual ~ISslCertificateManager() {}
+	virtual ~ISslCertificateManager() = default;
     
 	static constexpr int PUBLIC_KEY_DIGEST_SIZE = 32;
     

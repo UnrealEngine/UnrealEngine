@@ -109,6 +109,7 @@ class Ini(object):
         self._lazy_re_compile()
         section = None
         for line in (x.strip() for x in file):
+            line = line.lstrip("\ufeff\ufffe")
             if m := Ini._comment_re.match(line):
                 continue
             elif m := Ini._section_re.match(line):

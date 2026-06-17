@@ -37,17 +37,20 @@ struct FRigControlCopy
 	{
 	}
 
-	FRigControlCopy(FRigControlElement* InControlElement, URigHierarchy* InHierarchy)
+	FRigControlCopy(FRigControlElement* InControlElement, URigHierarchy* InHierarchy, bool bGetValues = true)
 	{
 		Name = InControlElement->GetFName();
 		ControlType = InControlElement->Settings.ControlType;
-		Value = InHierarchy->GetControlValue(InControlElement, ERigControlValueType::Current);
-		ParentKey = InHierarchy->GetFirstParent(InControlElement->GetKey());
-		OffsetTransform = InHierarchy->GetControlOffsetTransform(InControlElement, ERigTransformType::CurrentLocal);
+		if (bGetValues)
+		{
+			Value = InHierarchy->GetControlValue(InControlElement, ERigControlValueType::Current);
+			ParentKey = InHierarchy->GetFirstParent(InControlElement->GetKey());
+			OffsetTransform = InHierarchy->GetControlOffsetTransform(InControlElement, ERigTransformType::CurrentLocal);
 
-		ParentTransform = InHierarchy->GetParentTransform(InControlElement, ERigTransformType::CurrentGlobal);
-		LocalTransform = InHierarchy->GetTransform(InControlElement, ERigTransformType::CurrentLocal);
-		GlobalTransform = InHierarchy->GetTransform(InControlElement, ERigTransformType::CurrentGlobal);
+			ParentTransform = InHierarchy->GetParentTransform(InControlElement, ERigTransformType::CurrentGlobal);
+			LocalTransform = InHierarchy->GetTransform(InControlElement, ERigTransformType::CurrentLocal);
+			GlobalTransform = InHierarchy->GetTransform(InControlElement, ERigTransformType::CurrentGlobal);
+		}
 	}
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Names")
@@ -89,9 +92,9 @@ struct FControlRigControlPose
 	{
 		SavePose(InControlRig, bUseAll);
 	}
-	~FControlRigControlPose() {};
+	~FControlRigControlPose() = default;
 
-	UE_API void SavePose(UControlRig* ControlRig, bool bUseAll);
+	UE_API void SavePose(UControlRig* ControlRig, bool bUseAll, bool bSaveValues = true);
 	UE_API void PastePose(UControlRig* ControlRig, bool bDoKey, bool bDoMirror);
 	UE_API void SetControlMirrorTransform(bool bDoLocalSpace, UControlRig* ControlRig, const FName& Name, bool bIsMatched,
 		const FTransform& GlobalTrnnsform, const FTransform& LocalTransform, bool bNotify, const  FRigControlModifiedContext& Context, bool bSetupUndo);
@@ -128,7 +131,7 @@ public:
 	UE_API virtual void PostLoad() override;
 
 	UFUNCTION(BlueprintCallable, Category = "Pose")
-	UE_API void SavePose(UControlRig* InControlRig, bool bUseAll);
+	UE_API void SavePose(UControlRig* InControlRig, bool bUseAll, bool bSaveValues = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Pose")
 	UE_API void PastePose(UControlRig* InControlRig, bool bDoKey = false, bool bDoMirror = false, bool bDoAdditive = false);

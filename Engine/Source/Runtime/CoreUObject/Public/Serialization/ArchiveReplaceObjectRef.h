@@ -6,6 +6,7 @@
 #include "Serialization/ArchiveUObject.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
+#include "VerseVM/Inline/VVMCellInline.h"
 
 /** Base class for object replacement archives */ 
 class FArchiveReplaceObjectRefBase : public FArchiveUObject
@@ -111,6 +112,14 @@ protected:
 	/** Object that will be serialized */
 	TArray<UObject*> PendingSerializationObjects;
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	/** List of VCells that have already been serialized */
+	TSet<Verse::VCell*> SerializedCells;
+
+	/** VCells that will be serialized */
+	TArray<Verse::VCell*> PendingSerializationCells;
+#endif
+
 	/** Map of referencing objects to referencing properties */
 	TMap<UObject*, TArray<FProperty*>> ReplacedReferences;
 
@@ -196,26 +205,6 @@ public:
 		}
 	}
 
-	UE_DEPRECATED(5.0, "Use version that supplies flags via enum.")
-	FArchiveReplaceObjectRef
-	(
-		UObject* InSearchObject,
-		const TMap<T*,T*>& inReplacementMap,
-		bool bNullPrivateRefs,
-		bool bIgnoreOuterRef,
-		bool bIgnoreArchetypeRef,
-		bool bDelayStart = false,
-		bool bIgnoreClassGeneratedByRef = true
-	)
-	: FArchiveReplaceObjectRef(InSearchObject, inReplacementMap,
-		  (bNullPrivateRefs ? EArchiveReplaceObjectFlags::NullPrivateRefs : EArchiveReplaceObjectFlags::None)
-		| (bIgnoreOuterRef ? EArchiveReplaceObjectFlags::IgnoreOuterRef : EArchiveReplaceObjectFlags::None)
-		| (bIgnoreArchetypeRef ? EArchiveReplaceObjectFlags::IgnoreArchetypeRef : EArchiveReplaceObjectFlags::None)
-		| (bDelayStart ? EArchiveReplaceObjectFlags::DelayStart : EArchiveReplaceObjectFlags::None)
-		| (!bIgnoreClassGeneratedByRef ? EArchiveReplaceObjectFlags::IncludeClassGeneratedByRef : EArchiveReplaceObjectFlags::None))
-	{
-	}
-
 	/**
 	 * Starts the serialization of the root object
 	 */
@@ -264,7 +253,7 @@ public:
 				if(Obj == SearchObject)
 				{
 					FString ObjName = Obj->GetPathName();
-					UE_LOG(LogSerialization, Log,  TEXT("FArchiveReplaceObjectRef: Obj == SearchObject : '%s'"), *ObjName );
+					UE_LOGF(LogSerialization, Log,  "FArchiveReplaceObjectRef: Obj == SearchObject : '%ls'", *ObjName );
 				}
 #endif
 				bool bAlreadyAdded = false;
@@ -313,6 +302,22 @@ public:
 		}
 		return *this;
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual FArchive& operator<<(Verse::VCell*& Cell) override
+	{
+		if (Cell && Cell->GetCppClassInfo()->InstancedCell)
+		{
+			bool bIsAlreadyInSet = false;
+			SerializedCells.Add(Cell, &bIsAlreadyInSet);
+			if (!bIsAlreadyInSet)
+			{
+				PendingSerializationCells.Add(Cell);
+			}
+		}
+		return *this;
+	}
+#endif
 
 protected:
 	/** Map of objects to find references to -> object to replace references with */

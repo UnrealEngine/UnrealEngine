@@ -54,7 +54,7 @@ struct FAvaSceneStateRCTaskInstance : public FSceneStateTaskInstance
 	FInstancedPropertyBag ControllerValues;
 };
 
-USTRUCT(DisplayName="Set RC Controller Values", Category="Motion Design")
+USTRUCT(DisplayName="Set RC Controller Values", Category="Motion Design", meta=(MotionDesignTask, RequiresContextWorld))
 struct FAvaSceneStateRCTask : public FSceneStateTask
 {
 	GENERATED_BODY()

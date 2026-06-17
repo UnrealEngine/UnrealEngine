@@ -30,6 +30,12 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.EngineClass;
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FTextPropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::Text";
+
 		/// <summary>
 		/// Construct a new property
 		/// </summary>
@@ -41,26 +47,22 @@ namespace EpicGames.UHT.Types
 			PropertyCaps &= ~(UhtPropertyCaps.CanBeContainerKey);
 		}
 
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtTextProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
 		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FTextPropertyParams");
 		}
 
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
 		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FTextPropertyParams", "UECodeGen_Private::EPropertyGenFlags::Text");
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
-		{
-			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			AppendConstInitMemberDefEnd(builder, context);
-			return builder;
+			base.Write(writer);
 		}
 
 		/// <inheritdoc/>
@@ -112,6 +114,12 @@ namespace EpicGames.UHT.Types
 				this.LogError($"LOCTEXT default parameter values are not supported; use NSLOCTEXT instead: {SourceName}");
 				return false;
 			}
+			else if (token.IsIdentifier("NOTELOCTEXT"))
+			{
+				//ETSTODO - Add a test case for this
+				this.LogError($"NOTELOCTEXT default parameter values are not supported; use NSNOTELOCTEXT instead: {SourceName}");
+				return false;
+			}
 			else
 			{
 				return SanitizeDefaultValue(this, defaultValueReader, ref token, innerDefaultValue, false);
@@ -128,7 +136,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "FText", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? TextProperty(UhtPropertyResolveArgs args)
+		private static UhtTextProperty? TextProperty(UhtPropertyResolveArgs args)
 		{
 			return new UhtTextProperty(args.PropertySettings);
 		}
@@ -159,6 +167,15 @@ namespace EpicGames.UHT.Types
 		private static bool LocTextDefaultValue(UhtTextProperty property, IUhtTokenReader defaultValueReader, ref UhtToken macroToken, StringBuilder innerDefaultValue)
 		{
 			property.LogError($"LOCTEXT default parameter values are not supported; use NSLOCTEXT instead: {property.SourceName}");
+			return false;
+		}
+
+		[UhtLocTextDefaultValue(Name = "NOTELOCTEXT")]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static bool NoteLocTextDefaultValue(UhtTextProperty property, IUhtTokenReader defaultValueReader, ref UhtToken macroToken, StringBuilder innerDefaultValue)
+		{
+			property.LogError($"NOTELOCTEXT default parameter values are not supported; use NSNOTELOCTEXT instead: {property.SourceName}");
 			return false;
 		}
 
@@ -194,6 +211,43 @@ namespace EpicGames.UHT.Types
 			}
 
 			innerDefaultValue.Append("NSLOCTEXT(\"").Append(strippedNS).Append("\", ").Append(keyString).Append(", ").Append(sourceString).Append(')');
+			return true;
+		}
+
+		[UhtLocTextDefaultValue(Name = "NSNOTELOCTEXT")]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static bool NsNoteLocTextDefaultValue(UhtTextProperty property, IUhtTokenReader defaultValueReader, ref UhtToken macroToken, StringBuilder innerDefaultValue)
+		{
+			defaultValueReader.Require('(');
+			StringView namespaceString = defaultValueReader.GetConstQuotedString();
+			defaultValueReader.Require(',');
+			StringView keyString = defaultValueReader.GetConstQuotedString();
+			defaultValueReader.Require(',');
+			StringView sourceString = defaultValueReader.GetConstQuotedString();
+			defaultValueReader.Require(',');
+			StringView devNotesString = defaultValueReader.GetConstQuotedString();
+			defaultValueReader.Require(')');
+
+			// Strip out the package name
+			ReadOnlySpan<char> strippedNS = namespaceString.Span;
+			if (strippedNS.Length > 1)
+			{
+				strippedNS = strippedNS[1..^1].Trim();
+				if (strippedNS.Length > 0)
+				{
+					if (strippedNS[^1] == ']')
+					{
+						int index = strippedNS.LastIndexOf('[');
+						if (index != -1)
+						{
+							strippedNS = strippedNS[..index].TrimEnd();
+						}
+					}
+				}
+			}
+
+			innerDefaultValue.Append("NSNOTELOCTEXT(\"").Append(strippedNS).Append("\", ").Append(keyString).Append(", ").Append(sourceString).Append(", ").Append(devNotesString).Append(')');
 			return true;
 		}
 
@@ -450,8 +504,7 @@ namespace EpicGames.UHT.Types
 			switch (token.TokenType)
 			{
 				case UhtTokenType.Identifier:
-					UhtLocTextDefaultValue locTextDefaultValue;
-					if (property.Session.TryGetLocTextDefaultValue(token.Value, out locTextDefaultValue))
+					if (property.Session.TryGetLocTextDefaultValue(token.Value, out UhtLocTextDefaultValue locTextDefaultValue))
 					{
 						if (locTextDefaultValue.Delegate(property, defaultValueReader, ref token, innerDefaultValue))
 						{

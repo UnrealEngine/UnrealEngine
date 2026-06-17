@@ -28,6 +28,9 @@ protected:
 	bool bDisable;
 
 	UPROPERTY()
+	bool bEnable;
+
+	UPROPERTY()
 	bool bForce;
 
 	UPROPERTY()

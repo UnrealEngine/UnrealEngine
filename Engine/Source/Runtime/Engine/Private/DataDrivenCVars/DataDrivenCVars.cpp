@@ -17,7 +17,7 @@ FDataDrivenConsoleVariable::~FDataDrivenConsoleVariable()
 
 void FDataDrivenConsoleVariable::Register()
 {
-	if (!Name.IsEmpty())
+	if (!Name.IsEmpty() && !bIsRegistered)
 	{
 		IConsoleVariable* CVarToAdd = IConsoleManager::Get().FindConsoleVariable(*Name);
 		if (CVarToAdd == nullptr)
@@ -39,13 +39,14 @@ void FDataDrivenConsoleVariable::Register()
 		ShadowName = Name;
 		ShadowToolTip = ToolTip;
 		ShadowType = Type;
+		bIsRegistered = true;
 	}
 }
 
 void FDataDrivenConsoleVariable::UnRegister(bool bUseShadowName)
 {
 	const FString& NameToUnregister = bUseShadowName ? ShadowName : Name;
-	if (!NameToUnregister.IsEmpty())
+	if (!NameToUnregister.IsEmpty() && bIsRegistered)
 	{
 		IConsoleVariable* CVarToRemove = IConsoleManager::Get().FindConsoleVariable(*NameToUnregister);
 		if (CVarToRemove)
@@ -54,6 +55,8 @@ void FDataDrivenConsoleVariable::UnRegister(bool bUseShadowName)
 			CVarToRemove->SetOnChangedCallback(NullCallback);
 			IConsoleManager::Get().UnregisterConsoleObject(CVarToRemove, false);
 		}
+
+		bIsRegistered = false;
 	}
 }
 
@@ -101,6 +104,28 @@ void UDataDrivenConsoleVariableSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
 
+	if (GetDefault<UDataDrivenConsoleVariableSettings>() != this)
+	{
+		// We are a temp copy so there's no need to re-register our cvars.
+		// i.e. FSettingsEditorCustomization::CacheResetDefaultPropertyValues makes a temp copy to check defaults.
+		return;
+	}
+
+
+	for (FDataDrivenConsoleVariable& CVar : CVarsArray)
+	{
+		CVar.Register();
+	}
+}
+
+void UDataDrivenConsoleVariableSettings::PostReloadConfig(FProperty* PropertyThatWasLoaded)
+{
+	Super::PostReloadConfig(PropertyThatWasLoaded);
+
+	// Re-register all CVars after a config reload (e.g. from a plugin INI dynamic layer).
+	// PostInitProperties only runs once at construction, so new entries added via plugin INIs
+	// would otherwise never have Register() called on them.
+	// Register() is safe to call on already-registered CVars since it skips creation if the CVar exists.
 	for (FDataDrivenConsoleVariable& CVar : CVarsArray)
 	{
 		CVar.Register();
@@ -134,6 +159,6 @@ void UDataDrivenConsoleVariableSettings::PostEditChangeProperty(FPropertyChanged
 
 FName UDataDrivenConsoleVariableSettings::GetCategoryName() const
 {
-	return FName(TEXT("Engine"));
+	return FName("Engine");
 }
 

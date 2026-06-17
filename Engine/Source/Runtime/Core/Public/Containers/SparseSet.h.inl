@@ -27,7 +27,13 @@
 template <typename AllocatorType>
 class TScriptSparseSet;
 
-#define TSETPRIVATEFRIEND PREPROCESSOR_JOIN(UE_TSPARSE_SET, PrivateFriend)
+#define TSETPRIVATEFRIEND UE_JOIN(UE_TSPARSE_SET, PrivateFriend)
+
+#if !defined(UE_USE_SPARSE_SET_STRICT_MODE)
+#define UE_USE_SPARSE_SET_STRICT_MODE 0
+#endif
+
+#define DO_SPARSE_SET_ITERATOR_CHECKS DO_CHECK && UE_USE_SPARSE_SET_STRICT_MODE
 
 /**
  * A set with an optional KeyFuncs parameters for customizing how the elements are compared and searched.
@@ -428,7 +434,8 @@ public:
 	}
 	UE_FORCEINLINE_HINT ElementType& FindOrAdd(InElementType&& InElement, bool* bIsAlreadyInSetPtr = nullptr)
 	{
-		return FindOrAddByHash(KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(InElement)), MoveTempIfPossible(InElement), bIsAlreadyInSetPtr);
+		const uint32 KeyHash = KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(InElement));
+		return FindOrAddByHash(KeyHash, MoveTempIfPossible(InElement), bIsAlreadyInSetPtr);
 	}
 
 	/**
@@ -1126,6 +1133,33 @@ public:
 		}
 		return Result;
 	}
+	
+	/** @return the symmetric difference of two sets. (A not in B and B not in A where A is this and B is Other) */
+	[[nodiscard]] UE_TSPARSE_SET SymmetricDifference(const UE_TSPARSE_SET& OtherSet) const
+	{
+		UE_TSPARSE_SET Result;
+		Result.Reserve(Num() + OtherSet.Num()); // Worst case is no overlap
+
+		// Add elements from A that are not in B
+		for(TConstIterator SetIt(*this);SetIt;++SetIt)
+		{
+			if(!OtherSet.Contains(KeyFuncs::GetSetKey(*SetIt)))
+			{
+				Result.Add(*SetIt);
+			}
+		}
+
+		// Add elements from B that are not in A
+		for(TConstIterator SetIt(OtherSet);SetIt;++SetIt)
+		{
+			if(!this->Contains(KeyFuncs::GetSetKey(*SetIt)))
+			{
+				Result.Add(*SetIt);
+			}
+		}
+
+		return Result;
+	}
 
 	/**
 	 * Determine whether the specified set is entirely included within this set
@@ -1358,7 +1392,7 @@ private:
 		FSetElementId* HashPtr = Hash.GetAllocation();
 
 		// Check if it should be faster to clear the hash by going through elements instead of resetting the whole hash
-		if (Num() < (HashSize / 4))
+		if (Num() < (HashSize / UE_SET_UNHASH_THRESHOLD_STORED_KEY))
 		{
 			// Faster path: only reset hash buckets to invalid for elements in the hash
 			for (const SetElementType& Element: Elements)
@@ -1428,9 +1462,8 @@ private:
 	class TBaseIterator
 	{
 	private:
-		friend class UE_TSPARSE_SET;
-
-		typedef std::conditional_t<bConst,const ElementType,ElementType> ItElementType;
+		using SetType = std::conditional_t<bConst, const UE_TSPARSE_SET, UE_TSPARSE_SET>;
+		using ItElementType = std::conditional_t<bConst,const ElementType,ElementType>;
 
 	public:
 		typedef std::conditional_t<
@@ -1439,14 +1472,33 @@ private:
 			std::conditional_t<bRangedFor, typename ElementArrayType::TRangedForIterator,      typename ElementArrayType::TIterator     >
 		> ElementItType;
 
-		[[nodiscard]] UE_FORCEINLINE_HINT TBaseIterator(const ElementItType& InElementIt)
+		[[nodiscard]] UE_FORCEINLINE_HINT explicit TBaseIterator(SetType& InSet)
+			: ElementIt(InSet.Elements.begin())
+			, Set(InSet)
+#if DO_SPARSE_SET_ITERATOR_CHECKS
+			, InitialNum(InSet.Num())
+#endif
+		{
+		}
+
+		[[nodiscard]] UE_FORCEINLINE_HINT explicit TBaseIterator(SetType& InSet, const ElementItType& InElementIt)
 			: ElementIt(InElementIt)
+			, Set(InSet)
+#if DO_SPARSE_SET_ITERATOR_CHECKS
+			, InitialNum(InSet.Num())
+#endif
 		{
 		}
 
 		/** Advances the iterator to the next element. */
 		UE_FORCEINLINE_HINT TBaseIterator& operator++()
 		{
+#if DO_SPARSE_SET_ITERATOR_CHECKS
+			const int32 SetNum = Set.Num();
+			ensureMsgf(SetNum >= InitialNum, TEXT("Sets/Maps should never have elements removed during iteration outside of Iterator.RemoveCurrent(). InitialNum %d CurrentNum %d"), InitialNum, SetNum);
+			LastRemoved = INDEX_NONE;
+#endif
+
 			++ElementIt;
 			return *this;
 		}
@@ -1469,17 +1521,30 @@ private:
 		}
 		[[nodiscard]] UE_FORCEINLINE_HINT ItElementType* operator->() const
 		{
+#if DO_SPARSE_SET_ITERATOR_CHECKS
+			checkf(LastRemoved == INDEX_NONE, TEXT("Accessing iterator after it was removed from the set and before it was incremented to the next valid elements."));
+#endif
 			return &ElementIt->Value;
 		}
 		[[nodiscard]] UE_FORCEINLINE_HINT ItElementType& operator*() const
 		{
+#if DO_SPARSE_SET_ITERATOR_CHECKS
+			checkf(LastRemoved == INDEX_NONE, TEXT("Accessing iterator after it was removed from the set and before it was incremented to the next valid elements."));
+#endif
 			return ElementIt->Value;
 		}
 
 		[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TBaseIterator& Rhs) const { return ElementIt != Rhs.ElementIt; }
 		[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TBaseIterator& Rhs) const { return ElementIt == Rhs.ElementIt; }
 
+	protected:
 		ElementItType ElementIt;
+		SetType& Set;
+
+#if DO_SPARSE_SET_ITERATOR_CHECKS
+		SizeType InitialNum;
+		SizeType LastRemoved = INDEX_NONE;
+#endif
 	};
 
 	/** The base type of whole set iterators. */
@@ -1487,9 +1552,9 @@ private:
 	class TBaseKeyIterator
 	{
 	private:
-		typedef std::conditional_t<bConst, const UE_TSPARSE_SET, UE_TSPARSE_SET> SetType;
-		typedef std::conditional_t<bConst,const ElementType,ElementType> ItElementType;
-		typedef typename TTypeTraits<typename KeyFuncs::KeyType>::ConstPointerType ReferenceOrValueType;
+		using SetType = std::conditional_t<bConst, const UE_TSPARSE_SET, UE_TSPARSE_SET>;
+		using ItElementType = std::conditional_t<bConst,const ElementType,ElementType>;
+		using ReferenceOrValueType = typename TTypeTraits<typename KeyFuncs::KeyType>::ConstPointerType;
 
 	public:
 		using KeyArgumentType =
@@ -1500,10 +1565,13 @@ private:
 			>;
 
 		/** Initialization constructor. */
-		[[nodiscard]] inline TBaseKeyIterator(SetType& InSet, KeyArgumentType InKey)
+		[[nodiscard]] inline explicit TBaseKeyIterator(SetType& InSet, KeyArgumentType InKey)
 			: Set  (InSet)
 			, Key  (InKey) //-V1041
 			, Index(INDEX_NONE)
+#if DO_SPARSE_SET_ITERATOR_CHECKS
+			, InitialNum(InSet.Num())
+#endif
 		{
 			if (Set.HashSize)
 			{
@@ -1519,6 +1587,13 @@ private:
 		/** Advances the iterator to the next element. */
 		inline TBaseKeyIterator& operator++()
 		{
+			// Note: Adding new elements is safe, however they will be guaranteed to be missed by the current iteration
+#if DO_SPARSE_SET_ITERATOR_CHECKS
+			const int32 SetNum = Set.Num();
+			ensureMsgf(SetNum >= InitialNum, TEXT("Sets/Maps should never have elements removed during iteration outside of Iterator.RemoveCurrent(). InitialNum %d CurrentNum %d"), InitialNum, SetNum);
+			LastRemoved = INDEX_NONE;
+#endif
+
 			Index = NextIndex;
 
 			while (Index != INDEX_NONE)
@@ -1566,61 +1641,45 @@ private:
 		ReferenceOrValueType Key;
 		SizeType Index;
 		SizeType NextIndex;
+
+#if DO_SPARSE_SET_ITERATOR_CHECKS
+		SizeType InitialNum;
+		SizeType LastRemoved = INDEX_NONE;
+#endif
 	};
 
 public:
 
 	/** Used to iterate over the elements of a const UE_TSPARSE_SET. */
-	class TConstIterator : public TBaseIterator<true>
-	{
-		friend class UE_TSPARSE_SET;
-
-	public:
-		[[nodiscard]] UE_FORCEINLINE_HINT TConstIterator(const UE_TSPARSE_SET& InSet)
-			: TBaseIterator<true>(InSet.Elements.begin())
-		{
-		}
-	};
+	using TConstIterator = TBaseIterator<true>;
 
 	/** Used to iterate over the elements of a UE_TSPARSE_SET. */
 	class TIterator : public TBaseIterator<false>
 	{
 		friend class UE_TSPARSE_SET;
+		using Super = TBaseIterator<false>;
 
 	public:
-		[[nodiscard]] inline TIterator(UE_TSPARSE_SET& InSet)
-			: TBaseIterator<false>(InSet.Elements.begin())
-			, Set                 (InSet)
-		{
-		}
+		using Super::Super;
 
 		/** Removes the current element from the set. */
 		UE_FORCEINLINE_HINT void RemoveCurrent()
 		{
-			Set.RemoveByIndex(TBaseIterator<false>::ElementIt.GetIndex());
-		}
+#if DO_SPARSE_SET_ITERATOR_CHECKS
+			ensureMsgf(this->LastRemoved == INDEX_NONE, TEXT("RemoveCurrent was already called for the current iteration index of %d"), this->LastRemoved);
+			this->LastRemoved = this->ElementIt.GetIndex();
+			--this->InitialNum;
+#endif
 
-	private:
-		UE_TSPARSE_SET& Set;
+			this->Set.RemoveByIndex(this->ElementIt.GetIndex());
+		}
 	};
 
 	using TRangedForConstIterator = TBaseIterator<true, true>;
 	using TRangedForIterator      = TBaseIterator<false, true>;
 
 	/** Used to iterate over the elements of a const UE_TSPARSE_SET. */
-	class TConstKeyIterator : public TBaseKeyIterator<true>
-	{
-	private:
-		using Super = TBaseKeyIterator<true>;
-
-	public:
-		using KeyArgumentType = typename Super::KeyArgumentType;
-
-		[[nodiscard]] UE_FORCEINLINE_HINT TConstKeyIterator(const UE_TSPARSE_SET& InSet, KeyArgumentType InKey)
-			: Super(InSet, InKey)
-		{
-		}
-	};
+	using TConstKeyIterator = TBaseKeyIterator<true>;
 
 	/** Used to iterate over the elements of a UE_TSPARSE_SET. */
 	class TKeyIterator : public TBaseKeyIterator<false>
@@ -1631,16 +1690,19 @@ public:
 	public:
 		using KeyArgumentType = typename Super::KeyArgumentType;
 
-		[[nodiscard]] UE_FORCEINLINE_HINT TKeyIterator(UE_TSPARSE_SET& InSet, KeyArgumentType InKey)
-			: Super(InSet, InKey)
-		{
-		}
+		using Super::Super;
 
 		/** Removes the current element from the set. */
 		inline void RemoveCurrent()
 		{
-			this->Set.RemoveByIndex(TBaseKeyIterator<false>::Index);
-			TBaseKeyIterator<false>::Index = INDEX_NONE;
+#if DO_SPARSE_SET_ITERATOR_CHECKS
+			ensureMsgf(this->LastRemoved == INDEX_NONE, TEXT("RemoveCurrent was already called for the current iteration index of %d"), this->LastRemoved);
+			this->LastRemoved = this->Index;
+			--this->InitialNum;
+#endif
+
+			this->Set.RemoveByIndex(this->Index);
+			this->Index = INDEX_NONE;
 		}
 	};
 
@@ -1665,19 +1727,19 @@ public:
 	 */
 	[[nodiscard]] UE_FORCEINLINE_HINT TRangedForIterator begin()
 	{
-		return TRangedForIterator(Elements.begin());
+		return TRangedForIterator(*this);
 	}
 	[[nodiscard]] UE_FORCEINLINE_HINT TRangedForConstIterator begin() const
 	{
-		return TRangedForConstIterator(Elements.begin());
+		return TRangedForConstIterator(*this);
 	}
 	[[nodiscard]] UE_FORCEINLINE_HINT TRangedForIterator end()
 	{
-		return TRangedForIterator(Elements.end());
+		return TRangedForIterator(*this, Elements.end());
 	}
 	[[nodiscard]] UE_FORCEINLINE_HINT TRangedForConstIterator end() const
 	{
-		return TRangedForConstIterator(Elements.end());
+		return TRangedForConstIterator(*this, Elements.end());
 	}
 
 	// Maps are deliberately prevented from being hashed or compared, because this would hide potentially major performance problems behind default operations.
@@ -1787,9 +1849,7 @@ template<typename ElementType, typename KeyFuncs,typename Allocator>
 	return !TSETPRIVATEFRIEND::LegacyCompareEqual(A, B);
 }
 
-template <typename ElementType, typename KeyFuncs, typename Allocator> struct TIsTSet<               UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>> { enum { Value = true }; };
-template <typename ElementType, typename KeyFuncs, typename Allocator> struct TIsTSet<const          UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>> { enum { Value = true }; };
-template <typename ElementType, typename KeyFuncs, typename Allocator> struct TIsTSet<      volatile UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>> { enum { Value = true }; };
-template <typename ElementType, typename KeyFuncs, typename Allocator> struct TIsTSet<const volatile UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>> { enum { Value = true }; };
+template <typename ElementType, typename KeyFuncs, typename Allocator>
+inline constexpr bool TIsTSet_V<UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>> = true;
 
 #undef TSETPRIVATEFRIEND

@@ -225,7 +225,7 @@ struct FTranscodeTask
 
 			if (!bDecodeResult && GShowDecodeErrors)
 			{
-				UE_LOG(LogVirtualTexturing, Error, TEXT("Failed to decode VT tile (vAddress %08X, vLevel %d) for '%s'"), Params.vAddress, Params.vLevel, *Params.Name.ToString());
+				UE_LOGF(LogVirtualTexturing, Error, "Failed to decode VT tile (vAddress %08X, vLevel %d) for '%ls'", Params.vAddress, Params.vLevel, *Params.Name.ToString());
 				UniformColorPixels(StagingBufferForLayer, TilePixelSize, TilePixelSize, LayerFormat, ErrorColor);
 			}
 
@@ -423,8 +423,6 @@ FVTTranscodeTileHandle FVirtualTextureTranscodeCache::SubmitTask(
 	const uint32 TilePixelSize = InParams.VTData->GetPhysicalTileSize();
 	FVTUploadTileBuffer StagingBuffer[VIRTUALTEXTURE_SPACE_MAXLAYERS];
 	bool bNeedToLaunchTask = false;
-
-	TArray<uint8, TInlineAllocator<16u * 1024>> TempBuffer;
 
 	uint32 TileBaseOffset = ~0u;
 	for (uint32 LayerIndex = 0u; LayerIndex < InParams.VTData->GetNumLayers(); ++LayerIndex)

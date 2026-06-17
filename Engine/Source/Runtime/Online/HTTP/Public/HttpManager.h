@@ -89,6 +89,12 @@ struct FHttpStats
 	/** The optional http stats on specific platform */
 	TOptional<FHttpStatsPlatform> PlatformStats;
 
+	/**
+	 * Request completion counters indexed by EHttpFailureReason.
+	 * Index 0 (None) counts succeeded requests; indices 1+ count each failure reason.
+	 */
+	std::atomic<int64> RequestResults[static_cast<uint8>(EHttpFailureReason::Count)] = {};
+
 	FHttpStats()
 	{
 	}
@@ -105,6 +111,10 @@ struct FHttpStats
 		, HttpDurationMsAvg(Other.HttpDurationMsAvg.load())
 		, PlatformStats(Other.PlatformStats)
 	{
+		for (uint8 i = 0; i < static_cast<uint8>(EHttpFailureReason::Count); ++i)
+		{
+			RequestResults[i] = Other.RequestResults[i].load();
+		}
 	}
 };
 
@@ -317,7 +327,7 @@ protected:
 
 	HTTP_API bool HasAnyBoundDelegate() const;
 
-	HTTP_API void UpdateUrlPatternsToLogResponse(IConsoleVariable* CVar);
+	HTTP_API void UpdateUrlPatternsToInspect(IConsoleVariable* CVar);
 	HTTP_API void UpdateUrlPatternsToDisableFailedLog(IConsoleVariable* CVar);
 	HTTP_API void UpdateUrlPatternsToMockResponse(IConsoleVariable* CVar);
 
@@ -389,8 +399,8 @@ protected:
 
 	bool bUseEventLoop = true;
 
-	TArray<FString> UrlPatternsToLogResponse;
-	mutable FCriticalSection UrlPatternsToLogResponseCriticalSection;
+	TArray<FString> UrlPatternsToInspect;
+	mutable FCriticalSection UrlPatternsToInspectCriticalSection;
 
 	TArray<FString> UrlPatternsToDisableFailedLog;
 	mutable FCriticalSection UrlPatternsToDisableFailedLogCriticalSection;
@@ -444,10 +454,16 @@ PACKAGE_SCOPE:
 	/** Record the time to wait in queue, to have a general idea how long the client usually wait before actually starting, to adjust the requests */
 	HTTP_API void RecordMaxTimeToWaitInQueue(float Duration);
 
+	/** Record a succeeded request */
+	HTTP_API void RecordStatRequestSucceeded();
+
+	/** Record a failed request by its failure reason */
+	HTTP_API void RecordStatRequestFailed(EHttpFailureReason Reason);
+
 	/** Record platform specific stats */
 	HTTP_API void RecordPlatformStats(const FHttpStatsPlatform& PlatformStats);
 
-	HTTP_API bool ShouldLogResponse(FStringView Url) const;
+	HTTP_API bool ShouldInspect(FStringView Url) const;
 	HTTP_API bool ShouldDisableFailedLog(FStringView Url) const;
 
 	HTTP_API TOptional<FMockResponse> GetMockResponse(FStringView Url, FStringView Verb) const;

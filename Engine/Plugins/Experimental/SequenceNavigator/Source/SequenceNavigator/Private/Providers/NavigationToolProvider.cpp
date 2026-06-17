@@ -94,13 +94,13 @@ FNavigationToolViewSaveState* FNavigationToolProvider::GetViewSaveState(const IN
 	FNavigationToolSaveState* const SaveState = GetSaveState(InTool);
 	if (!SaveState)
 	{
-		UE_LOG(LogSequenceNavigator, Warning, TEXT("GetViewSaveState(): Save state is NULL!"));
+		UE_LOGF(LogSequenceNavigator, Warning, "GetViewSaveState(): Save state is NULL!");
 		return nullptr;
 	}
 
 	if (!SaveState->ToolViewSaveStates.IsValidIndex(InToolViewId))
 	{
-		UE_LOG(LogSequenceNavigator, Warning, TEXT("GetViewSaveState(): Invalid tool view Id: %d"), InToolViewId);
+		UE_LOGF(LogSequenceNavigator, Warning, "GetViewSaveState(): Invalid tool view Id: %d", InToolViewId);
 		return nullptr;
 	}
 
@@ -112,7 +112,7 @@ void FNavigationToolProvider::EnsureToolViewCount(const INavigationTool& InTool,
 	FNavigationToolSaveState* const SaveState = GetSaveState(InTool);
 	if (!SaveState)
 	{
-		UE_LOG(LogSequenceNavigator, Warning, TEXT("EnsureToolViewCount(): Save state is NULL!"));
+		UE_LOGF(LogSequenceNavigator, Warning, "EnsureToolViewCount(): Save state is NULL!");
 		return;
 	}
 
@@ -142,7 +142,7 @@ FReply FNavigationToolProvider::OnToolItemAcceptDrop(const FDragDropEvent& InDra
 void FNavigationToolProvider::Activate(FNavigationTool& InTool)
 {
 	const FName ProviderId = GetIdentifier();
-	UE_LOG(LogSequenceNavigator, Log, TEXT("Activating provider: %s"), *ProviderId.ToString());
+	UE_LOGF(LogSequenceNavigator, Log, "Activating provider: %ls", *ProviderId.ToString());
 
 	if (const TSharedPtr<FUICommandList> BaseCommandList = InTool.GetBaseCommandList())
 	{
@@ -167,7 +167,7 @@ void FNavigationToolProvider::Activate(FNavigationTool& InTool)
 void FNavigationToolProvider::Deactivate(FNavigationTool& InTool)
 {
 	const FName ProviderId = GetIdentifier();
-	UE_LOG(LogSequenceNavigator, Log, TEXT("Deactivating provider: %s"), *ProviderId.ToString());
+	UE_LOGF(LogSequenceNavigator, Log, "Deactivating provider: %ls", *ProviderId.ToString());
 
 	CleanupExtendedColumnViews();
 
@@ -204,7 +204,7 @@ bool FNavigationToolProvider::IsSequenceSupported(UMovieSceneSequence* const InS
 void FNavigationToolProvider::SaveState(FNavigationTool& InTool)
 {
 	const FName ProviderId = GetIdentifier();
-	UE_LOG(LogSequenceNavigator, Log, TEXT("Saving provider state: %s"), *ProviderId.ToString());
+	UE_LOGF(LogSequenceNavigator, Log, "Saving provider state: %ls", *ProviderId.ToString());
 
 	SaveSerializedTree(InTool, /*bInResetTree*/true);
 
@@ -253,7 +253,7 @@ void FNavigationToolProvider::LoadState(FNavigationTool& InTool)
 	}
 
 	const FName ProviderId = GetIdentifier();
-	UE_LOG(LogSequenceNavigator, Log, TEXT("Loading provider state: %s"), *ProviderId.ToString());
+	UE_LOGF(LogSequenceNavigator, Log, "Loading provider state: %ls", *ProviderId.ToString());
 
 	UpdateItemIdContexts(InTool);
 

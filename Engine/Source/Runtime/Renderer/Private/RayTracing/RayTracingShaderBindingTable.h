@@ -86,6 +86,7 @@ private:
 	// Store the original geometry and flags in the allocation object so it can be used to build the lookup key again used for deduplication
 	const FRHIRayTracingGeometry* Geometry = nullptr;
 	FRayTracingCachedMeshCommandFlags Flags;
+	bool bDeduplicate = false;
 };
 
 using FRayTracingPersistentShaderBindingTableID = uint32;
@@ -122,6 +123,16 @@ public:
 	FRHIShaderBindingTable* GetPersistentSBT(FRayTracingPersistentShaderBindingTableID PersistentSBTID) { return PersistentSBTs[PersistentSBTID].ShaderBindingTable; }
 	FRDGBufferRef GetPersistentInlineBindingDataBuffer(FRDGBuilder& GraphBuilder, FRayTracingPersistentShaderBindingTableID PersistentSBTID) { return GraphBuilder.RegisterExternalBuffer(PersistentSBTs[PersistentSBTID].InlineBindingDataPooledBuffer); }
 
+	FRHIShaderResourceView* GetPersistentInlineBindingDataBufferSRV(FRayTracingPersistentShaderBindingTableID PersistentSBTID) const
+	{ 
+		FRHIShaderResourceView* InlineBindingDataBufferSRV = nullptr;
+		if (PersistentSBTs.IsValidIndex(PersistentSBTID))
+		{
+			InlineBindingDataBufferSRV = PersistentSBTs[PersistentSBTID].InlineBindingDataPooledBuffer->GetSRV();
+		}
+		return InlineBindingDataBufferSRV;
+	}
+
 	uint32 GetNumShaderSlotsPerSegment() const { return NumShaderSlotsPerGeometrySegment; }
 
 	/**
@@ -157,7 +168,7 @@ public:
 	 * Allocate or share static allocation range - sharing can happen if geometry and cached RT MDC flags are the same (will result in exactly the same binding data written in the SBT)
 	 */
 	RENDERER_API FRayTracingSBTAllocation* AllocateStaticRange(uint32 SegmentCount, const FRHIRayTracingGeometry* Geometry, FRayTracingCachedMeshCommandFlags Flags);
-	RENDERER_API void FreeStaticRange(const FRayTracingSBTAllocation* Allocation);
+	RENDERER_API void FreeStaticRange(FRayTracingSBTAllocation* Allocation);
 	 
 	/**
 	 * Allocate dynamic SBT range which can be reused again when ResetDynamicAllocationData is called
@@ -190,7 +201,7 @@ public:
 	/**
 	 * Flush all pending persistent allocation to clear to cached persistent SBTs
 	 */	
-	void FlushAllocationsToClear(FRHICommandList& RHICmdList);
+	RENDERER_API void FlushAllocationsToClear(FRHICommandList& RHICmdList);
 
 	/**
 	 * Check if given record index is dirty - used for validation
@@ -238,11 +249,13 @@ private:
 	{
 		const FRHIRayTracingGeometry* Geometry;
 		FRayTracingCachedMeshCommandFlags Flags;
+		uint32 SegmentCount = 0;
 
 		bool operator==(const FAllocationKey& Other) const
 		{
-			return Geometry == Other.Geometry &&
-				Flags == Other.Flags;
+			return Geometry == Other.Geometry
+				&& Flags == Other.Flags
+				&& SegmentCount == Other.SegmentCount;
 		}
 
 		bool operator!=(const FAllocationKey& Other) const
@@ -252,7 +265,7 @@ private:
 
 		friend uint32 GetTypeHash(const FAllocationKey& Key)
 		{
-			return HashCombine(GetTypeHash(Key.Geometry), GetTypeHash(Key.Flags));
+			return HashCombine(HashCombine(GetTypeHash(Key.Geometry), GetTypeHash(Key.Flags)), GetTypeHash(Key.SegmentCount));
 		}
 	};
 	
@@ -276,7 +289,7 @@ private:
 		TRefCountPtr<FRDGPooledBuffer> InlineBindingDataPooledBuffer;	//< Optional inline binding data buffer - size is retrieved from the RHI SBT after creation
 	};
 
-	uint32 NumShaderSlotsPerGeometrySegment = 0;						 //< Number of slots per geometry segment (engine wide fixed)
+	const uint32 NumShaderSlotsPerGeometrySegment = 0;					//< Number of slots per geometry segment (engine wide fixed)
 
 	FRayTracingShaderBindingTableInitializer PersistentSBTInitializer;	 //< Shared initializer used for all persistent SBTs - so they can all be versioned together
 	TArray<FPersistentSBTData> PersistentSBTs;							 //< All currently allocated persistent SBTs (FRayTracingPersistentShaderBindingTableID contains index into this array so can be sparse)
@@ -291,8 +304,8 @@ private:
 	FSpanAllocator StaticRangeAllocator;								 //< Range allocator to find free static record ranges
 	TMap<FAllocationKey, FRefCountedAllocation> TrackedAllocationMap;	 //< All static allocation with refcount tracking
 	
-	TArray<FRayTracingSBTAllocation*> ActiveDynamicAllocations;			 //< All current active dynamic allocations
-	TArray<FRayTracingSBTAllocation*> FreeDynamicAllocationPool;		 //< Free dynamic allocation pool (for faster allocations)
+	TIndirectArray<FRayTracingSBTAllocation> DynamicAllocationPool;      //< Dynamic allocation pool (for faster allocations)
+	uint32 NumUsedDynamicAllocations = 0;                                //< Number of dynamic allocations currently used
 
 	uint32 TotalStaticAllocationCount = 0;								 //< Total amount of static allocations (without deduplications)
 	uint32 AllocatedStaticSegmentCount = 0;								 //< Total amount of allocated static segments (with deduplication)
@@ -301,6 +314,7 @@ private:
 	uint32 NumDynamicGeometrySegments = 0;								 //< Current number of allocated dynamic segments
 	uint32 StartDynamicRangeOffset = 0;								 	 //< Start SBT record offset for the first dynamic allocation
 	uint32 CurrentDynamicRangeOffset = 0;								 //< Current working SBT record offset for the next dynamic allocation
+	uint32 StartDynamicRangeOffsetToMarkDirty = 0;						 //< Start SBT record offset that needs to be marked dirty
 };
 
 #endif // RHI_RAYTRACING

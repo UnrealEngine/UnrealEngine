@@ -15,8 +15,16 @@
 
 #define LOCTEXT_NAMESPACE "SSceneOutliner"
 
-static void UpdateOperationDecorator(const FDragDropEvent& Event, const FSceneOutlinerDragValidationInfo& ValidationInfo)
+static void UpdateOperationDecorator(TWeakPtr<SSceneOutliner> WeakSceneOutlinerPtr, const FDragDropEvent& Event, const FSceneOutlinerDragValidationInfo& ValidationInfo)
 {
+	if (TSharedPtr<SSceneOutliner> SharedSceneOutliner = WeakSceneOutlinerPtr.Pin())
+	{
+		if (SharedSceneOutliner->UpdateOperationDecorator(Event, &ValidationInfo))
+		{
+			return;
+		}
+	}
+
 	const FSlateBrush* Icon = ValidationInfo.IsValid() ? FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK")) : FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
 
 	FDragDropOperation* Operation = Event.GetOperation().Get();
@@ -27,8 +35,16 @@ static void UpdateOperationDecorator(const FDragDropEvent& Event, const FSceneOu
 	}
 }
 
-static void ResetOperationDecorator(const FDragDropEvent& Event)
+static void ResetOperationDecorator(TWeakPtr<SSceneOutliner> WeakSceneOutlinerPtr, const FDragDropEvent& Event)
 {
+	if (TSharedPtr<SSceneOutliner> SharedSceneOutliner = WeakSceneOutlinerPtr.Pin())
+	{
+		if (SharedSceneOutliner->UpdateOperationDecorator(Event, nullptr))
+		{
+			return;
+		}
+	}
+
 	FDragDropOperation* Operation = Event.GetOperation().Get();
 	if (Operation)
 	{
@@ -132,7 +148,7 @@ FReply SSceneOutlinerTreeView::OnDragOver(const FGeometry& MyGeometry, const FDr
 	auto Reply = HandleDropFromWeak(SceneOutlinerWeak, DragDropEvent, ValidationInfo);
 	if (Reply.IsEventHandled())
 	{
-		UpdateOperationDecorator(DragDropEvent, ValidationInfo);
+		UpdateOperationDecorator(SceneOutlinerWeak, DragDropEvent, ValidationInfo);
 	}
 
 	return Reply;
@@ -147,7 +163,7 @@ void SSceneOutlinerTreeView::OnDragLeave(const FDragDropEvent& DragDropEvent)
 
 	if( SceneOutlinerWeak.Pin()->GetSharedData().bShowParentTree )
 	{
-		ResetOperationDecorator(DragDropEvent);
+		ResetOperationDecorator(SceneOutlinerWeak, DragDropEvent);
 	}
 }
 
@@ -197,17 +213,14 @@ void SSceneOutlinerTreeRow::OnDragEnter( const FGeometry& MyGeometry, const FDra
 		FReply Reply = HandleDrop(SceneOutlinerPtr, DragDropEvent, *ItemPtr, ValidationInfo, false);
 		if (Reply.IsEventHandled())
 		{
-			UpdateOperationDecorator(DragDropEvent, ValidationInfo);
+			UpdateOperationDecorator(SceneOutlinerPtr, DragDropEvent, ValidationInfo);
 		}
 	}
 }
 
 void SSceneOutlinerTreeRow::OnDragLeave( const FDragDropEvent& DragDropEvent )
 {
-	auto ItemPtr = Item.Pin();
-	auto SceneOutlinerPtr = SceneOutlinerWeak.Pin();
-
-	ResetOperationDecorator(DragDropEvent);
+	ResetOperationDecorator(SceneOutlinerWeak, DragDropEvent);
 }
 
 FReply SSceneOutlinerTreeRow::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
@@ -344,16 +357,21 @@ const float SSceneOutlinerTreeRow::LabelChangedAnimOffsetPercent = 0.2f;
 
 void SSceneOutlinerTreeRow::FlashHighlight()
 {
-    LastHighlightInteractionTime = FSlateApplication::Get().GetCurrentTime();
+	LastHighlightInteractionTime = FSlateApplication::Get().GetCurrentTime();
+	Invalidate(EInvalidateWidgetReason::PaintAndVolatility);
+}
+
+bool SSceneOutlinerTreeRow::ComputeVolatility() const
+{
+	const double CurrentTime = FSlateApplication::Get().GetCurrentTime();
+	const float TimeSinceHighlightInteraction = (float)( CurrentTime - LastHighlightInteractionTime );
+	return TimeSinceHighlightInteraction <= HighlightTargetEffectDuration;
 }
 
 void SSceneOutlinerTreeRow::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
 	// Call parent implementation.
 	SCompoundWidget::Tick( AllottedGeometry, InCurrentTime, InDeltaTime );
-
-	// We'll draw with the 'focused' look if we're either focused or we have a context menu summoned
-	const bool bShouldAppearFocused = HasKeyboardFocus();
 
 	// Update highlight 'target' effect
 	{
@@ -364,10 +382,16 @@ void SSceneOutlinerTreeRow::Tick( const FGeometry& AllottedGeometry, const doubl
 		HighlightTargetRightSpring.SetTarget( HighlightRightX );
 
 		float TimeSinceHighlightInteraction = (float)( InCurrentTime - LastHighlightInteractionTime );
-		if( TimeSinceHighlightInteraction <= HighlightTargetEffectDuration || bShouldAppearFocused )
+		if( TimeSinceHighlightInteraction <= HighlightTargetEffectDuration)
 		{
 			HighlightTargetLeftSpring.Tick( InDeltaTime );
 			HighlightTargetRightSpring.Tick( InDeltaTime );
+		}
+		else if (const float LastTimeSinceHighlightInteraction = (float)( (InCurrentTime - InDeltaTime) - LastHighlightInteractionTime );
+			LastTimeSinceHighlightInteraction <= HighlightTargetEffectDuration)
+		{
+			// We only want to invalidate once after the highlight animation is done, so if it was shown last frame, we recompute volatility
+			Invalidate(EInvalidateWidgetReason::PaintAndVolatility);
 		}
 	}
 }
@@ -383,9 +407,6 @@ int32 SSceneOutlinerTreeRow::OnPaint( const FPaintArgs& Args, const FGeometry& A
 	ESlateDrawEffect DrawEffects = (bEnabled) ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 
 	const double CurrentTime = FSlateApplication::Get().GetCurrentTime();
-
-	// We'll draw with the 'focused' look if we're either focused or we have a context menu summoned
-	const bool bShouldAppearFocused = HasKeyboardFocus();
 
 	// Draw highlight targeting effect
 	const float TimeSinceHighlightInteraction = (float)( CurrentTime - LastHighlightInteractionTime );
@@ -553,14 +574,14 @@ void SSceneOutlinerPinnedTreeRow::OnDragEnter(const FGeometry& MyGeometry, const
 		FReply Reply = HandleDrop(SceneOutlinerPtr, DragDropEvent, *ItemPtr, ValidationInfo, false);
 		if (Reply.IsEventHandled())
 		{
-			UpdateOperationDecorator(DragDropEvent, ValidationInfo);
+			UpdateOperationDecorator(SceneOutlinerPtr, DragDropEvent, ValidationInfo);
 		}
 	}
 }
 
 void SSceneOutlinerPinnedTreeRow::OnDragLeave(const FDragDropEvent& DragDropEvent)
 {
-	ResetOperationDecorator(DragDropEvent);
+	ResetOperationDecorator(SceneOutlinerWeak, DragDropEvent);
 }
 
 FReply SSceneOutlinerPinnedTreeRow::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)

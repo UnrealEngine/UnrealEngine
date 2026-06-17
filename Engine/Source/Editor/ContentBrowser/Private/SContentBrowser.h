@@ -7,6 +7,7 @@
 #include "Containers/MRUArray.h"
 #include "Containers/UnrealString.h"
 #include "ContentBrowserDataMenuContexts.h"
+#include "Experimental/ContentBrowserSearchOverride.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserDelegates.h"
 #include "Filters/CustomTextFilters.h"
@@ -82,6 +83,7 @@ struct FSlateBrush;
 struct FToolMenuContext;
 
 enum class EFilterBarLayout : uint8;
+enum class EItemDropZone;
 
 enum class EContentBrowserViewContext : uint8
 {
@@ -147,6 +149,13 @@ public:
 	void SyncToFolders( TArrayView<const FString> FolderList, const bool bAllowImplicitSync = false );
 
 	/**
+	 * Changes sources to show the specified collections and selects them in the collection view
+	 *
+	 *	@param CollectionsToSync	- A list of collections to sync the view to
+	 */
+	void SyncToCollections(TArrayView<const FCollectionRef> CollectionsToSync);
+
+	/**
 	 * Changes sources to show the specified items and selects them in the asset view
 	 *
 	 *	@param ItemsToSync			- A list of items to sync the view to
@@ -155,16 +164,6 @@ public:
 	 *								  false to force the view to select the explicit Parent folders of each asset
 	 */
 	void SyncToItems( TArrayView<const FContentBrowserItem> ItemsToSync, const bool bAllowImplicitSync = false, const bool bDisableFiltersThatHideAssets = true );
-
-	/**
-	 * Changes sources to show the specified items and selects them in the asset view
-	 *
-	 *	@param VirtualPathsToSync	- A list of virtual paths to sync the view to
-	 *
-	 *	@param bAllowImplicitSync	- true to allow the view to sync to parent folders if they are already selected,
-	 *								  false to force the view to select the explicit Parent folders of each asset
-	 */
-	void SyncToVirtualPaths( TArrayView<const FName> VirtualPathsToSync, const bool bAllowImplicitSync = false, const bool bDisableFiltersThatHideAssets = true );
 
 	/**
 	 * Changes sources to show the specified assets and folders and selects them in the asset view
@@ -198,6 +197,9 @@ public:
 
 	/** Loads all selected assets if unloaded */
 	void LoadSelectedObjectsIfNeeded();
+
+	/** Returns true if the legacy (asset view) content source is the active content source */
+	bool IsLegacyContentSourceActive() const;
 
 	/** Returns all the assets that are selected in the asset view */
 	void GetSelectedAssets(TArray<FAssetData>& SelectedAssets);
@@ -271,6 +273,9 @@ public:
 
 	/** Toggles the favorite status of an array of folders*/
 	void ToggleFolderFavorite(const TArray<FString>& FolderPaths);
+	
+	/** Edit favorite folder options */
+	void EditFolderFavorite(const FContentBrowserItemPath& InItemPath);
 
 	/** Sets the Content Browser filter layout to either vertical or horizontal */
 	void SetFilterLayout(EFilterBarLayout InFilterBarLayout) const;
@@ -286,12 +291,6 @@ private:
 
 	/** Called prior to syncing the selection in this Content Browser */
 	void PrepareToSyncItems(TArrayView<const FContentBrowserItem> ItemsToSync, const bool bDisableFiltersThatHideAssets);
-
-	/** Called prior to syncing the selection in this Content Browser */
-	void PrepareToSyncVirtualPaths(TArrayView<const FName> VirtualPathsToSync, const bool bDisableFiltersThatHideAssets);
-
-	/** Called prior to syncing the selection in this Content Browser */
-	void PrepareToSyncLegacy(TArrayView<const FAssetData> AssetDataList, TArrayView<const FString> FolderPaths, const bool bDisableFiltersThatHideAssets);
 
 	/** Called to retrieve the text that should be highlighted on assets */
 	FText GetHighlightedText() const;
@@ -343,6 +342,9 @@ private:
 
 	/** Called when the editable text needs to be set or cleared */
 	void SetSearchBoxText(const FText& InSearchText);
+
+	/** Forwards the user-searching state to the asset view */
+	void SetAssetViewUserSearching(bool bIsSearching);
 
 	/** Called by the editable text control when the search text is changed by the user */
 	void OnSearchBoxChanged(const FText& InSearchText);
@@ -458,6 +460,15 @@ private:
 
 	/** Handler for clicking the history forward button */
 	FReply ForwardClicked();
+
+	/** Handler to check if filter by selection command is allowed */
+	bool HandleFilterBySelectionCommandCanExecute() const;
+
+	/** Handler for filter by selection */
+	void HandleFilterBySelectionCommandExecute();
+	
+	/** Handler for favorite shortcuts */
+	void HandleFavoriteShortcutCommandExecute(FName InCommandName);
 
 	/** Handler to check to see if a rename command is allowed */
 	bool HandleRenameCommandCanExecute() const;
@@ -613,8 +624,8 @@ private:
 	/** Get the visibility of the lock button */
 	EVisibility GetLockButtonVisibility() const;
 
-	/** Set favorite status of an array of folders unless they're already favorited */
-	void AddFolderFavorite(const TArray<FString>& FolderPaths);
+	/** Updates favorite status of an array of folders */
+	void UpdateFolderFavorite(const TArray<FString>& FolderPaths, const FString& InFolder, EItemDropZone InPosition);
 
 	/** Save the favorite paths to settings and optionally select and show the paths passed in */
 	void SaveAndShowNewFolderFavorites(const TArray<FString>& FolderPaths);
@@ -694,9 +705,14 @@ private:
 	/** Create the content browser widgets (SPathView, SAssetView, search and filter bars etc) */
 	TSharedRef<SWidget> CreateLegacyAssetViewWidgets();
 	
+	void OnSearchOverrideToggled();
+
 private:
 
-	/** Struct that contains the widgets used by content browser's default layout (i.e Legacy Content Source) */
+	/**
+	 * Struct that contains the widgets used by content browser's default layout (i.e Legacy Content Source)
+	 * ContentBrowser 2.0 will use TEDS, this is moved here but is still in use and correct while Content Browser refactor is on hold
+	 */
 	struct FLegacyContentSourceWidgets
 	{
 		/** The context menu manager for the path view */
@@ -716,6 +732,9 @@ private:
 		
 		/** The text box used to search for assets */
 		TSharedPtr<SAssetSearchBox> SearchBoxPtr;
+
+		/** Per-view instance of the active search override, if any */
+		TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance> AssetSearchOverrideInstance;
 
 		/** Handles the search box sizing within the toolbar */
 		TSharedPtr<UE::Editor::ContentBrowser::Private::TWidgetDesiredSizeSwitcher<EAxis::X>> SearchBoxSizeSwitcher;
@@ -747,7 +766,7 @@ private:
 		TSharedPtr<SBox> VerticalFilterViewContainer;
 	};
 
-	TSharedPtr<FLegacyContentSourceWidgets> LegacyContentSourceWidgets;
+	TUniquePtr<FLegacyContentSourceWidgets> LegacyContentSourceWidgets;
 
 	/** The tab that contains this browser */
 	TWeakPtr<SDockTab> ContainingTab;

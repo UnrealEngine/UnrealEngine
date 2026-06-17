@@ -179,13 +179,6 @@ typedef struct
 #define STBDS_HASH_EMPTY 0
 #define STBDS_HASH_DELETED 1
 
-static size_t stbds_hash_seed = 0x31415926;
-
-void stbds_rand_seed(size_t seed)
-{
-	stbds_hash_seed = seed;
-}
-
 #define stbds_load_32_or_64(var, temp, v32, v64_hi, v64_lo)                                          \
 	temp = v64_lo ^ v32, temp <<= 16, temp <<= 16, temp >>= 16, temp >>= 16, /* discard if 32-bit */ \
 		var = v64_hi, var <<= 16, var <<= 16,								 /* discard if 32-bit */ \
@@ -281,13 +274,7 @@ static stbds_hash_index* stbds_make_hash_index(size_t slot_count, stbds_hash_ind
 	{
 		size_t a, b, temp;
 		memset(&t->string, 0, sizeof(t->string));
-		t->seed = stbds_hash_seed;
-		// LCG
-		// in 32-bit, a =          2147001325   b =  715136305
-		// in 64-bit, a = 2862933555777941757   b = 3037000493
-		stbds_load_32_or_64(a, temp, 2147001325, 0x27bb2ee6, 0x87b0b0fd);
-		stbds_load_32_or_64(b, temp, 715136305, 0, 0xb504f32d);
-		stbds_hash_seed = stbds_hash_seed * a + b;
+		t->seed = STB_LCG_NEXT();
 	}
 
 	{

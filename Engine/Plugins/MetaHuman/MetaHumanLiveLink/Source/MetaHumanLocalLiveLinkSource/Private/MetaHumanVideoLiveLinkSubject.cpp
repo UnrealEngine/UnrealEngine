@@ -13,8 +13,13 @@
 TAutoConsoleVariable<FString> CVarMetaHumanLiveLinkMediaPlayer
 {
 	TEXT("mh.LiveLink.MediaPlayer"),
+#if PLATFORM_WINDOWS
 	"WMF",
 	TEXT("Controls which media player is used. Options are \"WMF\", \"WMFReader\" or \"UE\""),
+#else
+	"UE",
+	TEXT("Controls which media player is used. Options are \"UE\""),
+#endif
 	ECVF_Default
 };
 
@@ -28,13 +33,30 @@ FMetaHumanVideoLiveLinkSubject::FMetaHumanVideoLiveLinkSubject(ILiveLinkClient* 
 
 		MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerUENode>("MediaPlayerUE");
 	}
+	else if (InSettings->MediaSourceCreateParams.VideoURL.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::MediaSourceURL))
+	{
+		AnalyticsItems.Add(TEXT("DeviceModel"), TEXT("MediaSource"));
+
+		MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerUENode>("MediaPlayerUE");
+	}
+	else if (InSettings->MediaSourceCreateParams.VideoURL.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::MediaProfileURL))
+	{
+		AnalyticsItems.Add(TEXT("DeviceModel"), TEXT("MediaProfile"));
+
+		MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerUENode>("MediaPlayerUE");
+	}
 	else
 	{
 		AnalyticsItems.Add(TEXT("DeviceModel"), InSettings->MediaSourceCreateParams.VideoName);
 
 		const FString MediaPlayerType = CVarMetaHumanLiveLinkMediaPlayer.GetValueOnAnyThread();
 
-		if (MediaPlayerType == "WMF")
+		if (MediaPlayerType == "UE")
+		{
+			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerUENode>("MediaPlayerUE");
+		}
+#if PLATFORM_WINDOWS
+		else if (MediaPlayerType == "WMF")
 		{
 			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerWMFNode>("MediaPlayerWMF");
 		}
@@ -42,19 +64,20 @@ FMetaHumanVideoLiveLinkSubject::FMetaHumanVideoLiveLinkSubject(ILiveLinkClient* 
 		{
 			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerWMFReaderNode>("MediaPlayerWMFReader");
 		}
-		else if (MediaPlayerType == "UE")
-		{ 
-			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerUENode>("MediaPlayerUE");
-		}
+#endif
 		else
 		{
-			UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Unknown media player option: %s"), *MediaPlayerType);
+			UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "Unknown media player option: %ls", *MediaPlayerType);
 
+#if PLATFORM_WINDOWS
 			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerWMFNode>("MediaPlayerWMF");
+#else
+			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerUENode>("MediaPlayerUE");
+#endif		
 		}
 	}
 
-	UE_LOG(LogMetaHumanLocalLiveLinkSubject, Display, TEXT("Using media player: %s"), *MediaPlayer->Name);
+	UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Display, "Using media player: %ls", *MediaPlayer->Name);
 
 	MediaPlayer->StartTimeout = InSettings->MediaSourceCreateParams.StartTimeout;
 	MediaPlayer->FormatWaitTime = InSettings->MediaSourceCreateParams.FormatWaitTime;
@@ -82,7 +105,7 @@ FMetaHumanVideoLiveLinkSubject::~FMetaHumanVideoLiveLinkSubject()
 	{
 		if (!MediaPlayer->Close())
 		{
-			UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Failed to close media player"));
+			UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "Failed to close media player");
 		}
 	}
 	else
@@ -91,7 +114,7 @@ FMetaHumanVideoLiveLinkSubject::~FMetaHumanVideoLiveLinkSubject()
 		{
 			if (!MediaPlayer->Close())
 			{
-				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Failed to close media player"));
+				UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "Failed to close media player");
 			}
 		});
 	}

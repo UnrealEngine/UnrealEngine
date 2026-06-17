@@ -10,16 +10,19 @@ public class Boost : ModuleRules
 	{
 		Type = ModuleType.External;
 
-		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "boost-1.85.0");
+		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "boost-1.88.0");
 
 		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include"));
 
 		List<string> BoostLibraries = new List<string> {
 			"atomic",
+			"container",
 			"chrono",
 			"filesystem",
+			"graph",
 			"iostreams",
 			"program_options",
+			"random",
 			"regex",
 			"system",
 			"thread"

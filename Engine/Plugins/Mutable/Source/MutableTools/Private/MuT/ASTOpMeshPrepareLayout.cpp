@@ -4,7 +4,7 @@
 #include "MuT/ASTOpMeshAddMetadata.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
@@ -42,11 +42,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshPrepareLayout::Hash() const
+	uint32 ASTOpMeshPrepareLayout::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(Mesh.child().get());
-		hash_combine(Result, Layout.child().get());
-		hash_combine(Result, bUseAbsoluteBlockIds);
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Mesh));
+		Result = HashCombineFast(Result, GetTypeHash(Layout));
+		Result = HashCombineFast(Result, GetTypeHash(bUseAbsoluteBlockIds));
+		
 		return Result;
 	}
 
@@ -75,21 +78,30 @@ namespace UE::Mutable::Private
 	void ASTOpMeshPrepareLayout::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshPrepareLayoutArgs Args;
+			FOperation::MeshPrepareLayoutArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Mesh) Args.Mesh = Mesh->linkedAddress;
-			if (Layout) Args.Layout = Layout->linkedAddress;
+			if (Mesh) 
+			{
+				Args.Mesh = Mesh->LinkedAddress;
+			}
+
+			if (Layout)
+			{
+				Args.Layout = Layout->LinkedAddress;
+			}
+
 			Args.LayoutChannel = LayoutChannel;
 			Args.bUseAbsoluteBlockIds = bUseAbsoluteBlockIds;
 			Args.bNormalizeUVs = bNormalizeUVs;
 			Args.bClampUVIslands = bClampUVIslands;
 			Args.bEnsureAllVerticesHaveLayoutBlock = bEnsureAllVerticesHaveLayoutBlock;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

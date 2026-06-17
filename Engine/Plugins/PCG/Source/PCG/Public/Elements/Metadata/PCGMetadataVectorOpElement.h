@@ -16,6 +16,11 @@ enum class EPCGMetadataVectorOperation : uint16
 	Normalize,
 	Length,
 	RotateAroundAxis,
+	
+	// Angles between vectors
+	RotatorBetweenVectors,
+	EulerBetweenVectors,
+	AngleBetweenVector2D,
 
 	TransformOp = 100 UMETA(Hidden),
 	TransformDirection,

@@ -24,7 +24,7 @@ enum class EUsdEditInInstanceBehavior : uint8
 	ShowPrompt
 };
 
-UENUM(Blueprinttype)
+UENUM(BlueprintType)
 enum class EReferencerTypeHandling : uint8
 {
 	Ignore,
@@ -32,6 +32,27 @@ enum class EReferencerTypeHandling : uint8
 	ClearReferencerType,
 	ShowPrompt,
 };
+
+// We store these here so that we can return our project settings to these default values programmatically if we need to
+namespace UsdDefaultReferenceMaterialPaths
+{
+	const inline FSoftObjectPath ReferencePreviewSurfaceMaterial{TEXT("/USDCore/Materials/UsdPreviewSurface.UsdPreviewSurface")};
+	const inline FSoftObjectPath ReferencePreviewSurfaceTranslucentMaterial{TEXT("/USDCore/Materials/UsdPreviewSurfaceTranslucent.UsdPreviewSurfaceTranslucent")};
+	const inline FSoftObjectPath ReferencePreviewSurfaceTwoSidedMaterial{TEXT("/USDCore/Materials/UsdPreviewSurfaceTwoSided.UsdPreviewSurfaceTwoSided")};
+	const inline FSoftObjectPath ReferencePreviewSurfaceTranslucentTwoSidedMaterial{TEXT("/USDCore/Materials/UsdPreviewSurfaceTranslucentTwoSided.UsdPreviewSurfaceTranslucentTwoSided")};
+	const inline FSoftObjectPath ReferencePreviewSurfaceVTMaterial{TEXT("/USDCore/Materials/UsdPreviewSurfaceVT.UsdPreviewSurfaceVT")};
+	const inline FSoftObjectPath ReferencePreviewSurfaceTranslucentVTMaterial{TEXT("/USDCore/Materials/UsdPreviewSurfaceTranslucentVT.UsdPreviewSurfaceTranslucentVT")};
+	const inline FSoftObjectPath ReferencePreviewSurfaceTwoSidedVTMaterial{TEXT("/USDCore/Materials/UsdPreviewSurfaceTwoSidedVT.UsdPreviewSurfaceTwoSidedVT")};
+	const inline FSoftObjectPath ReferencePreviewSurfaceTranslucentTwoSidedVTMaterial{TEXT("/USDCore/Materials/UsdPreviewSurfaceTranslucentTwoSidedVT.UsdPreviewSurfaceTranslucentTwoSidedVT")};
+
+	const inline FSoftObjectPath ReferenceSubstratePreviewSurfaceMaterial{TEXT("/InterchangeAssets/Substrate/UsdPreviewSurface.UsdPreviewSurface")};
+	const inline FSoftObjectPath ReferenceSubstratePreviewSurfaceVTMaterial{TEXT("/InterchangeAssets/Substrate/UsdPreviewSurfaceVT.UsdPreviewSurfaceVT")};
+
+	const inline FSoftObjectPath ReferenceDisplayColorMaterial{TEXT("/USDCore/Materials/DisplayColor.DisplayColor")};
+	const inline FSoftObjectPath ReferenceDisplayColorAndOpacityMaterial{TEXT("/USDCore/Materials/DisplayColorAndOpacity.DisplayColorAndOpacity")};
+	const inline FSoftObjectPath ReferenceDisplayColorTwoSidedMaterial{TEXT("/USDCore/Materials/DisplayColorTwoSided.DisplayColorTwoSided")};
+	const inline FSoftObjectPath ReferenceDisplayColorAndOpacityTwoSidedMaterial{TEXT("/USDCore/Materials/DisplayColorAndOpacityTwoSided.DisplayColorAndOpacityTwoSided")};
+}
 
 // USDCore and defaultconfig here so this ends up at DefaultUSDCore.ini in the editor, and is sent to the
 // packaged game as well
@@ -175,13 +196,8 @@ public:
 	 * the same names and types as the ones provided by the default material, otherwise the instances will not have
 	 * the parameters filled with values extracted from the USD material when parsing.
 	 */
-	UPROPERTY(
-		config,
-		EditAnywhere,
-		Category = "USD|Reference Materials|UsdPreviewSurface",
-		meta = (AllowedClasses = "/Script/Engine.MaterialInterface")
-	)
-	FSoftObjectPath ReferencePreviewSurfaceMaterial = FSoftObjectPath{TEXT("/USDCore/Materials/UsdPreviewSurface.UsdPreviewSurface")};
+	UPROPERTY(config, EditAnywhere, Category = "USD|Reference Materials|UsdPreviewSurface", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+	FSoftObjectPath ReferencePreviewSurfaceMaterial = UsdDefaultReferenceMaterialPaths::ReferencePreviewSurfaceMaterial;
 
 	/**
 	 * What material to use as reference material when creating material instances from USD materials.
@@ -189,14 +205,8 @@ public:
 	 * the same names and types as the ones provided by the default material, otherwise the instances will not have
 	 * the parameters filled with values extracted from the USD material when parsing.
 	 */
-	UPROPERTY(
-		config,
-		EditAnywhere,
-		Category = "USD|Reference Materials|UsdPreviewSurface",
-		meta = (AllowedClasses = "/Script/Engine.MaterialInterface")
-	)
-	FSoftObjectPath ReferencePreviewSurfaceTranslucentMaterial = FSoftObjectPath{TEXT("/USDCore/Materials/"
-																					  "UsdPreviewSurfaceTranslucent.UsdPreviewSurfaceTranslucent")};
+	UPROPERTY(config, EditAnywhere, Category = "USD|Reference Materials|UsdPreviewSurface", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+	FSoftObjectPath ReferencePreviewSurfaceTranslucentMaterial = UsdDefaultReferenceMaterialPaths::ReferencePreviewSurfaceTranslucentMaterial;
 
 	/**
 	 * What material to use as reference material when creating material instances from USD materials.
@@ -204,14 +214,8 @@ public:
 	 * the same names and types as the ones provided by the default material, otherwise the instances will not have
 	 * the parameters filled with values extracted from the USD material when parsing.
 	 */
-	UPROPERTY(
-		config,
-		EditAnywhere,
-		Category = "USD|Reference Materials|UsdPreviewSurface",
-		meta = (AllowedClasses = "/Script/Engine.MaterialInterface")
-	)
-	FSoftObjectPath ReferencePreviewSurfaceTwoSidedMaterial = FSoftObjectPath{TEXT("/USDCore/Materials/"
-																				   "UsdPreviewSurfaceTwoSided.UsdPreviewSurfaceTwoSided")};
+	UPROPERTY(config, EditAnywhere, Category = "USD|Reference Materials|UsdPreviewSurface", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+	FSoftObjectPath ReferencePreviewSurfaceTwoSidedMaterial = UsdDefaultReferenceMaterialPaths::ReferencePreviewSurfaceTwoSidedMaterial;
 
 	/**
 	 * What material to use as reference material when creating material instances from USD materials.
@@ -219,15 +223,8 @@ public:
 	 * the same names and types as the ones provided by the default material, otherwise the instances will not have
 	 * the parameters filled with values extracted from the USD material when parsing.
 	 */
-	UPROPERTY(
-		config,
-		EditAnywhere,
-		Category = "USD|Reference Materials|UsdPreviewSurface",
-		meta = (AllowedClasses = "/Script/Engine.MaterialInterface")
-	)
-	FSoftObjectPath ReferencePreviewSurfaceTranslucentTwoSidedMaterial = FSoftObjectPath{
-		TEXT("/USDCore/Materials/UsdPreviewSurfaceTranslucentTwoSided.UsdPreviewSurfaceTranslucentTwoSided")
-	};
+	UPROPERTY(config, EditAnywhere, Category = "USD|Reference Materials|UsdPreviewSurface", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+	FSoftObjectPath ReferencePreviewSurfaceTranslucentTwoSidedMaterial = UsdDefaultReferenceMaterialPaths::ReferencePreviewSurfaceTranslucentTwoSidedMaterial;
 
 	/**
 	 * What material to use as reference material when creating material instances from USD materials.
@@ -235,13 +232,8 @@ public:
 	 * the same names and types as the ones provided by the default material, otherwise the instances will not have
 	 * the parameters filled with values extracted from the USD material when parsing.
 	 */
-	UPROPERTY(
-		config,
-		EditAnywhere,
-		Category = "USD|Reference Materials|UsdPreviewSurface with Virtual Textures",
-		meta = (AllowedClasses = "/Script/Engine.MaterialInterface")
-	)
-	FSoftObjectPath ReferencePreviewSurfaceVTMaterial = FSoftObjectPath{TEXT("/USDCore/Materials/UsdPreviewSurfaceVT.UsdPreviewSurfaceVT")};
+	UPROPERTY(config, EditAnywhere, Category = "USD|Reference Materials|UsdPreviewSurface with Virtual Textures", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+	FSoftObjectPath ReferencePreviewSurfaceVTMaterial = UsdDefaultReferenceMaterialPaths::ReferencePreviewSurfaceVTMaterial;
 
 	/**
 	 * What material to use as reference material when creating material instances from USD materials.
@@ -249,15 +241,8 @@ public:
 	 * the same names and types as the ones provided by the default material, otherwise the instances will not have
 	 * the parameters filled with values extracted from the USD material when parsing.
 	 */
-	UPROPERTY(
-		config,
-		EditAnywhere,
-		Category = "USD|Reference Materials|UsdPreviewSurface with Virtual Textures",
-		meta = (AllowedClasses = "/Script/Engine.MaterialInterface")
-	)
-	FSoftObjectPath ReferencePreviewSurfaceTranslucentVTMaterial = FSoftObjectPath{
-		TEXT("/USDCore/Materials/UsdPreviewSurfaceTranslucentVT.UsdPreviewSurfaceTranslucentVT")
-	};
+	UPROPERTY(config, EditAnywhere, Category = "USD|Reference Materials|UsdPreviewSurface with Virtual Textures", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+	FSoftObjectPath ReferencePreviewSurfaceTranslucentVTMaterial = UsdDefaultReferenceMaterialPaths::ReferencePreviewSurfaceTranslucentVTMaterial;
 
 	/**
 	 * What material to use as reference material when creating material instances from USD materials.
@@ -265,14 +250,8 @@ public:
 	 * the same names and types as the ones provided by the default material, otherwise the instances will not have
 	 * the parameters filled with values extracted from the USD material when parsing.
 	 */
-	UPROPERTY(
-		config,
-		EditAnywhere,
-		Category = "USD|Reference Materials|UsdPreviewSurface with Virtual Textures",
-		meta = (AllowedClasses = "/Script/Engine.MaterialInterface")
-	)
-	FSoftObjectPath ReferencePreviewSurfaceTwoSidedVTMaterial = FSoftObjectPath{TEXT("/USDCore/Materials/"
-																					 "UsdPreviewSurfaceTwoSidedVT.UsdPreviewSurfaceTwoSidedVT")};
+	UPROPERTY(config, EditAnywhere, Category = "USD|Reference Materials|UsdPreviewSurface with Virtual Textures", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+	FSoftObjectPath ReferencePreviewSurfaceTwoSidedVTMaterial = UsdDefaultReferenceMaterialPaths::ReferencePreviewSurfaceTwoSidedVTMaterial;
 
 	/**
 	 * What material to use as reference material when creating material instances from USD materials.
@@ -280,15 +259,28 @@ public:
 	 * the same names and types as the ones provided by the default material, otherwise the instances will not have
 	 * the parameters filled with values extracted from the USD material when parsing.
 	 */
-	UPROPERTY(
-		config,
-		EditAnywhere,
-		Category = "USD|Reference Materials|UsdPreviewSurface with Virtual Textures",
-		meta = (AllowedClasses = "/Script/Engine.MaterialInterface")
-	)
-	FSoftObjectPath ReferencePreviewSurfaceTranslucentTwoSidedVTMaterial = FSoftObjectPath{
-		TEXT("/USDCore/Materials/UsdPreviewSurfaceTranslucentTwoSidedVT.UsdPreviewSurfaceTranslucentTwoSidedVT")
-	};
+	UPROPERTY(config, EditAnywhere, Category = "USD|Reference Materials|UsdPreviewSurface with Virtual Textures", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+	FSoftObjectPath ReferencePreviewSurfaceTranslucentTwoSidedVTMaterial = UsdDefaultReferenceMaterialPaths::ReferencePreviewSurfaceTranslucentTwoSidedVTMaterial;
+
+	/**
+	 * What material to use as reference material when creating material instances from USD materials.
+	 * Exclusively used by USD imports via the Interchange framework, when Substrate is enabled for the project.
+	 * You can swap these with your own materials, but make sure that the replacement materials have parameters with
+	 * the same names and types as the ones provided by the default material, otherwise the instances will not have
+	 * the parameters filled with values extracted from the USD material when parsing.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "USD|Reference Materials|UsdPreviewSurface", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+	FSoftObjectPath ReferenceSubstratePreviewSurfaceMaterial = UsdDefaultReferenceMaterialPaths::ReferenceSubstratePreviewSurfaceMaterial;
+
+	/**
+	 * What material to use as reference material when creating material instances from USD materials.
+	 * Exclusively used by USD imports via the Interchange framework, when Substrate is enabled for the project.
+	 * You can swap these with your own materials, but make sure that the replacement materials have parameters with
+	 * the same names and types as the ones provided by the default material, otherwise the instances will not have
+	 * the parameters filled with values extracted from the USD material when parsing.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "USD|Reference Materials|UsdPreviewSurface", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+	FSoftObjectPath ReferenceSubstratePreviewSurfaceVTMaterial = UsdDefaultReferenceMaterialPaths::ReferenceSubstratePreviewSurfaceVTMaterial;
 
 	/**
 	 * What material to use as reference material when creating material instances from USD materials.
@@ -297,7 +289,7 @@ public:
 	 * the parameters filled with values extracted from the USD material when parsing.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "USD|Reference Materials|DisplayColor", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
-	FSoftObjectPath ReferenceDisplayColorMaterial = FSoftObjectPath{TEXT("/USDCore/Materials/DisplayColor.DisplayColor")};
+	FSoftObjectPath ReferenceDisplayColorMaterial = UsdDefaultReferenceMaterialPaths::ReferenceDisplayColorMaterial;
 
 	/**
 	 * What material to use as reference material when creating material instances from USD materials.
@@ -306,8 +298,7 @@ public:
 	 * the parameters filled with values extracted from the USD material when parsing.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "USD|Reference Materials|DisplayColor", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
-	FSoftObjectPath ReferenceDisplayColorAndOpacityMaterial = FSoftObjectPath{TEXT("/USDCore/Materials/"
-																				   "DisplayColorAndOpacity.DisplayColorAndOpacity")};
+	FSoftObjectPath ReferenceDisplayColorAndOpacityMaterial = UsdDefaultReferenceMaterialPaths::ReferenceDisplayColorAndOpacityMaterial;
 
 	/**
 	 * What material to use as reference material when creating material instances from USD materials.
@@ -316,7 +307,7 @@ public:
 	 * the parameters filled with values extracted from the USD material when parsing.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "USD|Reference Materials|DisplayColor", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
-	FSoftObjectPath ReferenceDisplayColorTwoSidedMaterial = FSoftObjectPath{TEXT("/USDCore/Materials/DisplayColorTwoSided.DisplayColorTwoSided")};
+	FSoftObjectPath ReferenceDisplayColorTwoSidedMaterial = UsdDefaultReferenceMaterialPaths::ReferenceDisplayColorTwoSidedMaterial;
 
 	/**
 	 * What material to use as reference material when creating material instances from USD materials.
@@ -325,9 +316,7 @@ public:
 	 * the parameters filled with values extracted from the USD material when parsing.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "USD|Reference Materials|DisplayColor", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
-	FSoftObjectPath ReferenceDisplayColorAndOpacityTwoSidedMaterial = FSoftObjectPath{
-		TEXT("/USDCore/Materials/DisplayColorAndOpacityTwoSided.DisplayColorAndOpacityTwoSided")
-	};
+	FSoftObjectPath ReferenceDisplayColorAndOpacityTwoSidedMaterial = UsdDefaultReferenceMaterialPaths::ReferenceDisplayColorAndOpacityTwoSidedMaterial;
 
 public:
 #if WITH_EDITOR

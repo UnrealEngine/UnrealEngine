@@ -25,7 +25,7 @@
 #include "Net/Core/NetCoreModule.h"
 #include "HAL/LowLevelMemStats.h"
 #include "Net/Core/PushModel/Types/PushModelPerNetDriverState.h"
-#include "Net/RPCDoSDetection.h"
+#include "Net/Core/Connection/RPCDoSDetection.h"
 #include "UObject/CoreNetContext.h"
 #include "UObject/RemoteExecutor.h"
 
@@ -89,6 +89,10 @@ static TAutoConsoleVariable<int32> CVarQueueRpcsForTransactions(
 	1,
 	TEXT("When set to 1, any transactional connection will queue RPCs and execute them in transactions allowing for rescheduling"));
 
+static TAutoConsoleVariable<bool> CVarEnqueueTransactionalRpcs(
+	TEXT("net.EnqueueTransactionalRpcs"),
+	true,
+	TEXT("When set to true (and net.QueueRpcsForTransactions to 1), each individual RPC will be enqueued rather than immediately executed (allows further unblocking of transactions)"));
 
 extern int32 GNumSkippedObjectEmptyUpdates;
 
@@ -184,7 +188,7 @@ public:
 
 			if (!bSuccess)
 			{
-				UE_LOG(LogRep, Warning, TEXT("NetSerializeStruct: Native NetSerialize %s failed."), *Params.Struct->GetFullName());
+				UE_LOGF(LogRep, Warning, "NetSerializeStruct: Native NetSerialize %ls failed.", *Params.Struct->GetFullName());
 			}
 		}
 		else
@@ -478,26 +482,26 @@ bool FObjectReplicator::ValidateAgainstState( const UObject* ObjectState )
 {
 	if (!RepLayout.IsValid())
 	{
-		UE_LOG(LogRep, Warning, TEXT("ValidateAgainstState: RepLayout.IsValid() == false"));
+		UE_LOGF(LogRep, Warning, "ValidateAgainstState: RepLayout.IsValid() == false");
 		return false;
 	}
 
 	if (!RepState.IsValid())
 	{
-		UE_LOG(LogRep, Warning, TEXT("ValidateAgainstState: RepState.IsValid() == false"));
+		UE_LOGF(LogRep, Warning, "ValidateAgainstState: RepState.IsValid() == false");
 		return false;
 	}
 
 	if (!ChangelistMgr.IsValid())
 	{
-		UE_LOG(LogRep, Warning, TEXT("ValidateAgainstState: ChangelistMgr.IsValid() == false"));
+		UE_LOGF(LogRep, Warning, "ValidateAgainstState: ChangelistMgr.IsValid() == false");
 		return false;
 	}
 
 	FRepChangelistState* ChangelistState = ChangelistMgr->GetRepChangelistState();
 	if (ChangelistState == nullptr)
 	{
-		UE_LOG(LogRep, Warning, TEXT("ValidateAgainstState: ChangelistState == nullptr"));
+		UE_LOGF(LogRep, Warning, "ValidateAgainstState: ChangelistState == nullptr");
 		return false;
 	}
 
@@ -506,7 +510,7 @@ bool FObjectReplicator::ValidateAgainstState( const UObject* ObjectState )
 
 	if (RepLayout->DiffProperties(nullptr, ShadowData, ObjectData, EDiffPropertiesFlags::None))
 	{
-		UE_LOG(LogRep, Warning, TEXT("ValidateAgainstState: Properties changed for %s"), *ObjectState->GetName());
+		UE_LOGF(LogRep, Warning, "ValidateAgainstState: Properties changed for %ls", *ObjectState->GetName());
 		return false;
 	}
 
@@ -532,7 +536,7 @@ void FObjectReplicator::InitWithObject(UObject* InObject, UNetConnection* InConn
 	{
 		// This may seem weird that we're checking for nullptr, but the SetObject above will wrap this object with TWeakObjectPtr
 		// If the object is pending kill, it will switch to nullptr, we're just making sure we handle this invalid edge case
-		UE_LOG(LogRep, Error, TEXT("InitWithObject: Invalid Object pointer %p with name `%s`"), InObject, ToCStr(GetNameSafe(InObject)));
+		UE_LOGF(LogRep, Error, "InitWithObject: Invalid Object pointer %p with name `%ls`", InObject, ToCStr(GetNameSafe(InObject)));
 		return;
 	}
 
@@ -554,12 +558,12 @@ void FObjectReplicator::InitWithObject(UObject* InObject, UNetConnection* InConn
 	{
 		if (ObjectClass != nullptr)
 		{
-			UE_LOG(LogRep, Error, TEXT("FObjectReplicator::InitWithObject: Invalid object archetype, initializing shadow state to class default state: %s"), *GetFullNameSafe(InObject));
+			UE_LOGF(LogRep, Error, "FObjectReplicator::InitWithObject: Invalid object archetype, initializing shadow state to class default state: %ls", *GetFullNameSafe(InObject));
 			Source = (uint8*)ObjectClass->GetDefaultObject();
 		}
 		else
 		{
-			UE_LOG(LogRep, Error, TEXT("FObjectReplicator::InitWithObject: Invalid object archetype and class, initializing shadow state to current object state: %s"), *GetFullNameSafe(InObject));
+			UE_LOGF(LogRep, Error, "FObjectReplicator::InitWithObject: Invalid object archetype and class, initializing shadow state to current object state: %ls", *GetFullNameSafe(InObject));
 			Source = (uint8*)InObject;
 		}
 	}
@@ -646,7 +650,7 @@ void FObjectReplicator::StartReplicating(class UActorChannel * InActorChannel)
 	UObject* const Object = GetObject();
 	if (Object == nullptr)
 	{
-		UE_LOG(LogRep, Error, TEXT("StartReplicating: Object == nullptr"));
+		UE_LOGF(LogRep, Error, "StartReplicating: Object == nullptr");
 		return;
 	}
 
@@ -677,7 +681,7 @@ void FObjectReplicator::StartReplicating(class UActorChannel * InActorChannel)
 		// This has mostly been seen when doing a Seamless Travel Restart.
 		// In that case, the server can think the client is still on the same map and replicate objects before
 		// the client has finished the travel, and the client will later remove those references from the Package Map.
-		UE_LOG(LogRep, Error, TEXT("StartReplicating: Invalid Net GUID. Object may fail to replicate properties or handle RPCs. Object %s"), *Object->GetPathName());
+		UE_LOGF(LogRep, Error, "StartReplicating: Invalid Net GUID. Object may fail to replicate properties or handle RPCs. Object %ls", *Object->GetPathName());
 		return;
 	}
 
@@ -705,7 +709,7 @@ void FObjectReplicator::StartReplicating(class UActorChannel * InActorChannel)
 					// Since SpawnAcked is already true, this should be true as well - this helps prevent an issue where actors can't go dormant if this object replicator is created after the actor's spawn has
 					// been acked by the client
 					SendingRepState->bOpenAckedCalled = true;
-					UE_LOG(LogRep, Verbose, TEXT("FObjectReplicator::InitRecentProperties -  OwningChannel->SpawnAcked is true, also setting SendingRepState->bOpenAckedCalled to true. Object = %s. Channel actor = %s."),
+					UE_LOGF(LogRep, Verbose, "FObjectReplicator::InitRecentProperties -  OwningChannel->SpawnAcked is true, also setting SendingRepState->bOpenAckedCalled to true. Object = %ls. Channel actor = %ls.",
 						*GetFullNameSafe(Object), *GetFullNameSafe(InActorChannel->GetActor()));
 				}
 			}
@@ -887,12 +891,12 @@ void FObjectReplicator::ReceivedNak( int32 NakPacketId )
 
 	if (Object == nullptr)
 	{
-		UE_LOG(LogNet, Verbose, TEXT("FObjectReplicator::ReceivedNak: Object == nullptr"));
+		UE_LOGF(LogNet, Verbose, "FObjectReplicator::ReceivedNak: Object == nullptr");
 		return;
 	}
 	else if (ObjectClass == nullptr)
 	{
-		UE_LOG(LogNet, Verbose, TEXT("FObjectReplicator::ReceivedNak: ObjectClass == nullptr"));
+		UE_LOGF(LogNet, Verbose, "FObjectReplicator::ReceivedNak: ObjectClass == nullptr");
 	}
 	else if (!RepLayout->IsEmpty())
 	{
@@ -944,7 +948,7 @@ void FObjectReplicator::ReceivedNak( int32 NakPacketId )
 					}
 					else if (NakPacketId >= Rec->OutPacketIdRange.First && NakPacketId <= Rec->OutPacketIdRange.Last)
 					{
-						UE_LOG(LogNet, VeryVerbose, TEXT("Restoring Previous Base State of dynamic property. Channel: %s, NakId: %d, First: %d, Last: %d, Address: %s)"), *OwningChannel->Describe(), NakPacketId, Rec->OutPacketIdRange.First, Rec->OutPacketIdRange.Last, *Connection->LowLevelGetRemoteAddress(true));
+						UE_LOGF(LogNet, VeryVerbose, "Restoring Previous Base State of dynamic property. Channel: %ls, NakId: %d, First: %d, Last: %d, Address: %ls)", *OwningChannel->Describe(), NakPacketId, Rec->OutPacketIdRange.First, Rec->OutPacketIdRange.Last, *Connection->LowLevelGetRemoteAddress(true));
 
 						// The Nack'd packet did update this property, so we need to replace the buffer in RecentDynamic
 						// with the buffer we used to create this update (which was dropped), so that the update will be recreated on the next replicate actor
@@ -985,7 +989,7 @@ bool FObjectReplicator::ReceivedBunch(FNetBitReader& Bunch, const FReplicationFl
 
 	if (!Object)
 	{
-		UE_LOG(LogNet, Verbose, TEXT("ReceivedBunch: Object == nullptr"));
+		UE_LOGF(LogNet, Verbose, "ReceivedBunch: Object == nullptr");
 		return false;
 	}
 
@@ -1006,7 +1010,7 @@ bool FObjectReplicator::ReceivedBunch(FNetBitReader& Bunch, const FReplicationFl
 
 	if (!ClassCache)
 	{
-		UE_LOG(LogNet, Error, TEXT("ReceivedBunch: ClassCache == nullptr: %s"), *Object->GetFullName());
+		UE_LOGF(LogNet, Error, "ReceivedBunch: ClassCache == nullptr: %ls", *Object->GetFullName());
 		return false;
 	}
 
@@ -1020,7 +1024,7 @@ bool FObjectReplicator::ReceivedBunch(FNetBitReader& Bunch, const FReplicationFl
 		// Server shouldn't receive properties.
 		if (bIsServer)
 		{
-			UE_LOG(LogNet, Error, TEXT("Server received RepLayout properties: %s"), *Object->GetFullName());
+			UE_LOGF(LogNet, Error, "Server received RepLayout properties: %ls", *Object->GetFullName());
 			return false;
 		}
 
@@ -1047,7 +1051,7 @@ bool FObjectReplicator::ReceivedBunch(FNetBitReader& Bunch, const FReplicationFl
 
 		if (!LocalRepLayout.ReceiveProperties(OwningChannel, ObjectClass, RepState->GetReceivingRepState(), Object, Bunch, bLocalHasUnmapped, bGuidsChanged, ReceivePropFlags))
 		{
-			UE_LOG(LogRep, Error, TEXT( "RepLayout->ReceiveProperties FAILED: %s" ), *Object->GetFullName());
+			UE_LOGF(LogRep, Error, "RepLayout->ReceiveProperties FAILED: %ls", *Object->GetFullName());
 			return false;
 		}
 
@@ -1103,20 +1107,20 @@ bool FObjectReplicator::ReceivedBunch(FNetBitReader& Bunch, const FReplicationFl
 
 		if (UNLIKELY(Bunch.IsError()))
 		{
-			UE_LOG(LogNet, Error, TEXT("ReceivedBunch: Error reading field: %s"), *Object->GetFullName());
+			UE_LOGF(LogNet, Error, "ReceivedBunch: Error reading field: %ls", *Object->GetFullName());
 			return false;
 		}
 
 		else if (UNLIKELY(FieldCache == nullptr))
 		{
-			UE_LOG(LogNet, Warning, TEXT("ReceivedBunch: FieldCache == nullptr: %s"), *Object->GetFullName());
+			UE_LOGF(LogNet, Warning, "ReceivedBunch: FieldCache == nullptr: %ls", *Object->GetFullName());
 			continue;
 		}
 
 		else if (UNLIKELY(FieldCache->bIncompatible))
 		{
 			// We've already warned about this property once, so no need to continue to do so
-			UE_LOG(LogNet, Verbose, TEXT( "ReceivedBunch: FieldCache->bIncompatible == true. Object: %s, Field: %s" ), *Object->GetFullName(), *FieldCache->Field.GetFName().ToString());
+			UE_LOGF(LogNet, Verbose, "ReceivedBunch: FieldCache->bIncompatible == true. Object: %ls, Field: %ls", *Object->GetFullName(), *FieldCache->Field.GetFName().ToString());
 			continue;
 		}
 
@@ -1128,7 +1132,7 @@ bool FObjectReplicator::ReceivedBunch(FNetBitReader& Bunch, const FReplicationFl
 			// Server shouldn't receive properties.
 			if (bIsServer)
 			{
-				UE_LOG(LogNet, Error, TEXT("Server received unwanted property value %s in %s"), *ReplicatedProp->GetName(), *Object->GetFullName());
+				UE_LOGF(LogNet, Error, "Server received unwanted property value %ls in %ls", *ReplicatedProp->GetName(), *Object->GetFullName());
 				return false;
 			}
 
@@ -1145,7 +1149,7 @@ bool FObjectReplicator::ReceivedBunch(FNetBitReader& Bunch, const FReplicationFl
 				FString DebugPropertyStr = CVarNetReplicationDebugProperty.GetValueOnAnyThread();
 				if (!DebugPropertyStr.IsEmpty() && ReplicatedProp->GetName().Contains(DebugPropertyStr))
 				{
-					UE_LOG(LogRep, Log, TEXT("Replicating Property[%d] %s on %s"), ReplicatedProp->RepIndex, *ReplicatedProp->GetName(), *Object->GetName());
+					UE_LOGF(LogRep, Log, "Replicating Property[%d] %ls on %ls", ReplicatedProp->RepIndex, *ReplicatedProp->GetName(), *Object->GetName());
 				}
 			}
 #endif
@@ -1187,7 +1191,7 @@ bool FObjectReplicator::ReceivedBunch(FNetBitReader& Bunch, const FReplicationFl
 			}
 
 			// Successfully received it.
-			UE_LOG(LogRepTraffic, Log, TEXT(" %s - %s"), *Object->GetName(), *Parms.DebugName);
+			UE_LOGF(LogRepTraffic, Log, " %ls - %ls", *Object->GetName(), *Parms.DebugName);
 		}
 		// Handle function call
 		else if ( Cast< UFunction >( FieldCache->Field.ToUObject() ) )
@@ -1238,7 +1242,7 @@ bool FObjectReplicator::ReceivedBunch(FNetBitReader& Bunch, const FReplicationFl
 		}
 		else
 		{
-			UE_LOG( LogRep, Error, TEXT( "ReceivedBunch: Invalid replicated field %i in %s" ), FieldCache->FieldNetIndex, *Object->GetFullName() );
+			UE_LOGF( LogRep, Error, "ReceivedBunch: Invalid replicated field %i in %ls", FieldCache->FieldNetIndex, *Object->GetFullName() );
 			return false;
 		}
 	}
@@ -1333,26 +1337,26 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, TSet<FNetworkGUID>& U
 
 	if (Function == nullptr)
 	{
-		UE_LOG(LogNet, Error, TEXT("ReceivedRPC: Function not found. Object: %s, Function: %s"), *Object->GetFullName(), *FunctionName.ToString());
+		UE_LOGF(LogNet, Error, "ReceivedRPC: Function not found. Object: %ls, Function: %ls", *Object->GetFullName(), *FunctionName.ToString());
 		HANDLE_INCOMPATIBLE_RPC
 	}
 
 	if ((Function->FunctionFlags & FUNC_Net) == 0)
 	{
-		UE_LOG(LogRep, Error, TEXT("Rejected non RPC function. Object: %s, Function: %s"), *Object->GetFullName(), *FunctionName.ToString());
+		UE_LOGF(LogRep, Error, "Rejected non RPC function. Object: %ls, Function: %ls", *Object->GetFullName(), *FunctionName.ToString());
 		HANDLE_INCOMPATIBLE_RPC
 	}
 
 	// If NetServer, NetClient, or NetMulticast flags are present, filter the RPC based on them. If not, accept the RPC for servers and clients.
 	if ((Function->FunctionFlags & FUNC_NetServer) && !bIsServer)
 	{
-		UE_LOG(LogRep, Error, TEXT("Rejected server RPC function due to access rights. Object: %s, Function: %s"), *Object->GetFullName(), *FunctionName.ToString());
+		UE_LOGF(LogRep, Error, "Rejected server RPC function due to access rights. Object: %ls, Function: %ls", *Object->GetFullName(), *FunctionName.ToString());
 		HANDLE_INCOMPATIBLE_RPC
 	}
 
 	if ((Function->FunctionFlags & (FUNC_NetClient | FUNC_NetMulticast)) && bIsServer)
 	{
-		UE_LOG(LogRep, Error, TEXT("Rejected client RPC function due to access rights. Object: %s, Function: %s"), *Object->GetFullName(), *FunctionName.ToString());
+		UE_LOGF(LogRep, Error, "Rejected client RPC function due to access rights. Object: %ls, Function: %ls", *Object->GetFullName(), *FunctionName.ToString());
 		HANDLE_INCOMPATIBLE_RPC
 	}
 
@@ -1365,11 +1369,11 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, TSet<FNetworkGUID>& U
 
 		if (UNLIKELY(RPCDoS->ShouldMonitorReceivedRPC()))
 		{
-			ERPCNotifyResult Result = RPCDoS->NotifyReceivedRPC(Reader, UnmappedGuids, Object, Function, FunctionName);
+			ERPCNotifyResult Result = RPCDoS->NotifyReceivedRPC(Object, Function, FunctionName);
 
 			if (UNLIKELY(Result == ERPCNotifyResult::BlockRPC))
 			{
-				UE_LOG(LogRepTraffic, Log, TEXT("      Blocked RPC: %s"), *FunctionName.ToString());
+				RPCDoS->TrackBlockedRPC(FunctionName);
 
 				return true;
 			}
@@ -1380,7 +1384,7 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, TSet<FNetworkGUID>& U
 		}
 	}
 
-	UE_LOG(LogRepTraffic, Log, TEXT("      Received RPC: %s"), *FunctionName.ToString());
+	UE_LOGF(LogRepTraffic, Log, "      Received RPC: %ls", *FunctionName.ToString());
 
 	// validate that the function is callable here
 	// we are client or net owner and shouldn't be ignoring rpcs
@@ -1404,7 +1408,7 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, TSet<FNetworkGUID>& U
 		TSharedPtr<FRepLayout> FuncRepLayout = Connection->Driver->GetFunctionRepLayout(LayoutFunction);
 		if (!FuncRepLayout.IsValid())
 		{
-			UE_LOG(LogRep, Error, TEXT("ReceivedRPC: GetFunctionRepLayout returned an invalid layout."));
+			UE_LOGF(LogRep, Error, "ReceivedRPC: GetFunctionRepLayout returned an invalid layout.");
 			return false;
 		}
 
@@ -1412,13 +1416,13 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, TSet<FNetworkGUID>& U
 
 		if (Reader.IsError())
 		{
-			UE_LOG(LogRep, Error, TEXT("ReceivedRPC: ReceivePropertiesForRPC - Reader.IsError() == true: Function: %s, Object: %s"), *FunctionName.ToString(), *Object->GetFullName());
+			UE_LOGF(LogRep, Error, "ReceivedRPC: ReceivePropertiesForRPC - Reader.IsError() == true: Function: %ls, Object: %ls", *FunctionName.ToString(), *Object->GetFullName());
 			HANDLE_INCOMPATIBLE_RPC
 		}
 
 		if (Reader.GetBitsLeft() != 0)
 		{
-			UE_LOG(LogNet, Error, TEXT("ReceivedRPC: ReceivePropertiesForRPC - Mismatch read. Function: %s, Object: %s"), *FunctionName.ToString(), *Object->GetFullName());
+			UE_LOGF(LogNet, Error, "ReceivedRPC: ReceivePropertiesForRPC - Mismatch read. Function: %ls, Object: %ls", *FunctionName.ToString(), *Object->GetFullName());
 			HANDLE_INCOMPATIBLE_RPC
 		}
 
@@ -1460,13 +1464,13 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, TSet<FNetworkGUID>& U
 
 		if (RPC_GetLastFailedReason() != nullptr)
 		{
-			UE_LOG(LogRep, Error, TEXT("ReceivedRPC: RPC_GetLastFailedReason: %s"), RPC_GetLastFailedReason());
+			UE_LOGF(LogRep, Error, "ReceivedRPC: RPC_GetLastFailedReason: %ls", RPC_GetLastFailedReason());
 			return false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogRep, Verbose, TEXT("Rejected unwanted function %s in %s"), *FunctionName.ToString(), *Object->GetFullName());
+		UE_LOGF(LogRep, Verbose, "Rejected unwanted function %ls in %ls", *FunctionName.ToString(), *Object->GetFullName());
 	}
 
 	return true;
@@ -1503,6 +1507,7 @@ void FObjectReplicator::UpdateGuidToReplicatorMap()
 		FNetSerializeCB NetSerializeCB(Connection->Driver);
 
 		FNetDeltaSerializeInfo Parms;
+		Parms.Connection = Connection;
 		Parms.NetSerializeCB = &NetSerializeCB;
 		Parms.GatherGuidReferences = &LocalReferencedGuids;
 		Parms.TrackedGuidMemoryBytes = &LocalTrackedGuidMemoryBytes;
@@ -1588,7 +1593,7 @@ void FObjectReplicator::PostReceivedBunch()
 {
 	if ( GetObject() == nullptr )
 	{
-		UE_LOG(LogNet, Verbose, TEXT("PostReceivedBunch: Object == nullptr"));
+		UE_LOGF(LogNet, Verbose, "PostReceivedBunch: Object == nullptr");
 		return;
 	}
 
@@ -1619,7 +1624,7 @@ static FORCEINLINE FPropertyRetirement** UpdateAckedRetirements(
 	{
 		if (OutAckPacketId >= (*Rec)->OutPacketIdRange.Last)
 		{
-			UE_LOG(LogRepTraffic, Verbose, TEXT("Deleting Property Record (%d >= %d)"), OutAckPacketId, (*Rec)->OutPacketIdRange.Last);
+			UE_LOGF(LogRepTraffic, Verbose, "Deleting Property Record (%d >= %d)", OutAckPacketId, (*Rec)->OutPacketIdRange.Last);
 
 			// They've ack'd this packet so we can ditch this record (easier to do it here than look for these every Ack)
 			FPropertyRetirement* ToDelete = *Rec;
@@ -1925,7 +1930,7 @@ bool FObjectReplicator::ReplicateProperties_r(FOutBunch& Bunch, FReplicationFlag
 
 	if (Object == nullptr)
 	{
-		UE_LOG(LogRep, Verbose, TEXT("ReplicateProperties: Object == nullptr"));
+		UE_LOGF(LogRep, Verbose, "ReplicateProperties: Object == nullptr");
 		return false;
 	}
 
@@ -2090,7 +2095,7 @@ bool FObjectReplicator::ReplicateProperties_r(FOutBunch& Bunch, FReplicationFlag
 	{
 		if ( UNLIKELY(GNetRPCDebug == 1) )
 		{
-			UE_LOG( LogRepTraffic, Warning,	TEXT("      Sending queued RPCs: %s. Channel[%d] [%.1f bytes]"), *Object->GetName(), OwningChannel->ChIndex, RemoteFunctions->GetNumBits() / 8.f );
+			UE_LOGF( LogRepTraffic, Warning,	"      Sending queued RPCs: %ls. Channel[%d] [%.1f bytes]", *Object->GetName(), OwningChannel->ChIndex, RemoteFunctions->GetNumBits() / 8.f );
 		}
 
 		Writer.SerializeBits( RemoteFunctions->GetData(), RemoteFunctions->GetNumBits() );
@@ -2122,7 +2127,7 @@ void FObjectReplicator::ForceRefreshUnreliableProperties()
 {
 	if (GetObject() == nullptr)
 	{
-		UE_LOG(LogRep, Verbose, TEXT("ForceRefreshUnreliableProperties: Object == nullptr"));
+		UE_LOGF(LogRep, Verbose, "ForceRefreshUnreliableProperties: Object == nullptr");
 		return;
 	}
 
@@ -2144,7 +2149,7 @@ void FObjectReplicator::PostSendBunch( FPacketIdRange & PacketRange, uint8 bReli
 
 	if ( Object == nullptr )
 	{
-		UE_LOG(LogNet, Verbose, TEXT("PostSendBunch: Object == nullptr"));
+		UE_LOGF(LogNet, Verbose, "PostSendBunch: Object == nullptr");
 		return;
 	}
 
@@ -2318,7 +2323,7 @@ void FObjectReplicator::QueueRemoteFunctionBunch( UFunction* Func, FOutBunch &Bu
 	
 	if (++RemoteFuncInfo[InfoIdx].Calls > CVarMaxRPCPerNetUpdate.GetValueOnAnyThread())
 	{
-		UE_LOG(LogRep, Verbose, TEXT("Too many calls (%d) to RPC %s within a single netupdate. Skipping. %s.  LastCallTime: %.2f. CurrentTime: %.2f. LastRelevantTime: %.2f. LastUpdateTime: %.2f "),
+		UE_LOGF(LogRep, Verbose, "Too many calls (%d) to RPC %ls within a single netupdate. Skipping. %ls.  LastCallTime: %.2f. CurrentTime: %.2f. LastRelevantTime: %.2f. LastUpdateTime: %.2f ",
 			RemoteFuncInfo[InfoIdx].Calls, *Func->GetName(), *GetPathNameSafe(GetObject()), RemoteFuncInfo[InfoIdx].LastCallTimestamp, OwningChannel->Connection->Driver->GetElapsedTime(), OwningChannel->RelevantTime, OwningChannel->LastUpdateTime);
 
 		// The MustBeMappedGuids can just be dropped, because we aren't actually going to send a bunch. If we don't clear it, then we will get warnings when the next channel tries to replicate
@@ -2363,14 +2368,14 @@ bool FObjectReplicator::ReadyForDormancy(bool bSuppressLogs)
 {
 	if (GetObject() == nullptr)
 	{
-		UE_LOG(LogRep, Verbose, TEXT("ReadyForDormancy: Object == nullptr"));
+		UE_LOGF(LogRep, Verbose, "ReadyForDormancy: Object == nullptr");
 		return true;		// Technically, we don't want to hold up dormancy, but the owner needs to clean us up, so we warn
 	}
 
 	// Can't go dormant until last update produced no new property updates
 	if (!bLastUpdateEmpty)
 	{
-		UE_CLOG(!bSuppressLogs, LogRepTraffic, Verbose, TEXT("    [%d] Not ready for dormancy. bLastUpdateEmpty = false"), OwningChannel->ChIndex);
+		UE_CLOGF(!bSuppressLogs, LogRepTraffic, Verbose, "    [%d] Not ready for dormancy. bLastUpdateEmpty = false", OwningChannel->ChIndex);
 
 		return false;
 	}
@@ -2403,7 +2408,7 @@ bool FObjectReplicator::ReadyForDormancy(bool bSuppressLogs)
 		{
 			if (Retirement.Next != nullptr)
 			{
-				UE_CLOG(!bSuppressLogs, LogRepTraffic, Verbose, TEXT("    [%d] Not ready for dormancy. OutAckPacketId: %d First: %d Last: %d "), OwningChannel->ChIndex, OwningChannel->Connection->OutAckPacketId, Retirement.OutPacketIdRange.First, Retirement.OutPacketIdRange.Last);
+				UE_CLOGF(!bSuppressLogs, LogRepTraffic, Verbose, "    [%d] Not ready for dormancy. OutAckPacketId: %d First: %d Last: %d ", OwningChannel->ChIndex, OwningChannel->Connection->OutAckPacketId, Retirement.OutPacketIdRange.First, Retirement.OutPacketIdRange.Last);
 				return false;
 			}
 		}
@@ -2416,7 +2421,7 @@ void FObjectReplicator::StartBecomingDormant()
 {
 	if ( GetObject() == nullptr )
 	{
-		UE_LOG( LogRep, Verbose, TEXT( "StartBecomingDormant: Object == nullptr" ) );
+		UE_LOGF( LogRep, Verbose, "StartBecomingDormant: Object == nullptr" );
 		return;
 	}
 
@@ -2465,7 +2470,7 @@ void FObjectReplicator::UpdateUnmappedObjects(bool & bOutHasMoreUnmapped)
 
 	if (Connection->GetConnectionState() == USOCK_Closed)
 	{
-		UE_LOG(LogNet, Verbose, TEXT("FObjectReplicator::UpdateUnmappedObjects: Connection->State == USOCK_Closed"));
+		UE_LOGF(LogNet, Verbose, "FObjectReplicator::UpdateUnmappedObjects: Connection->State == USOCK_Closed");
 		return;
 	}
 
@@ -2557,11 +2562,11 @@ void FObjectReplicator::UpdateUnmappedObjects(bool & bOutHasMoreUnmapped)
 			TSet<FNetworkGUID> UnmappedGuids;
 			bool bFunctionWasUnmapped = false;
 			bool bSuccess = true;
-			FString FunctionName = TEXT("(Unknown)");
+			FString FunctionName = "(Unknown)";
 			
 			if (FieldCache == nullptr)
 			{
-				UE_LOG(LogNet, Warning, TEXT("FObjectReplicator::UpdateUnmappedObjects: FieldCache not found. Object: %s"), *Object->GetFullName());
+				UE_LOGF(LogNet, Warning, "FObjectReplicator::UpdateUnmappedObjects: FieldCache not found. Object: %ls", *Object->GetFullName());
 				bSuccess = false;
 			}
 			else
@@ -2581,14 +2586,14 @@ void FObjectReplicator::UpdateUnmappedObjects(bool & bOutHasMoreUnmapped)
 					PendingLocalRPCs.Empty();
 					bOutHasMoreUnmapped = false;
 
-					UE_LOG(LogNet, Error, TEXT("FObjectReplicator::UpdateUnmappedObjects: Failed executing delayed RPC %s on Object %s, closing connection!"), *FunctionName, *Object->GetFullName());
+					UE_LOGF(LogNet, Error, "FObjectReplicator::UpdateUnmappedObjects: Failed executing delayed RPC %ls on Object %ls, closing connection!", *FunctionName, *Object->GetFullName());
 
 					Connection->Close();
 					return;
 				}
 				else
 				{
-					UE_LOG(LogNet, Warning, TEXT("FObjectReplicator::UpdateUnmappedObjects: Failed executing delayed RPC %s on Object %s, skipping RPC!"), *FunctionName, *Object->GetFullName());
+					UE_LOGF(LogNet, Warning, "FObjectReplicator::UpdateUnmappedObjects: Failed executing delayed RPC %ls on Object %ls, skipping RPC!", *FunctionName, *Object->GetFullName());
 
 					// Skip this RPC, it was marked invalid internally
 					PendingLocalRPCs.RemoveAt(RPCIndex);
@@ -2609,7 +2614,7 @@ void FObjectReplicator::UpdateUnmappedObjects(bool & bOutHasMoreUnmapped)
 				const uint32 DelayedFrames = (CurrentReplicationFrame >= Pending.FrameQueuedAt) ? (CurrentReplicationFrame - Pending.FrameQueuedAt) : 0u;
 				if (DelayedFrames > 0)
 				{
-					UE_LOG(LogNet, Verbose, TEXT("FObjectReplicator::UpdateUnmappedObjects: RPC %s on Object %s was finally executed after being delayed for %u frames (~%f ms)"),
+					UE_LOGF(LogNet, Verbose, "FObjectReplicator::UpdateUnmappedObjects: RPC %ls on Object %ls was finally executed after being delayed for %u frames (~%f ms)",
 						*FunctionName, *Object->GetFullName(), DelayedFrames, 
 						DelayedFrames*(1000.f / ((GEngine->GetMaxTickRate(0.0f, true) > 0.0f) ? GEngine->GetMaxTickRate(0.0f, true) : 30.f)));
 					Connection->TotalDelayedRPCs++;
@@ -2623,7 +2628,7 @@ void FObjectReplicator::UpdateUnmappedObjects(bool & bOutHasMoreUnmapped)
 	}
 }
 
-void FObjectReplicator::ExecutePendingTransactionalRPCs()
+void FObjectReplicator::EnqueuePendingTransactionalRPCs()
 {
 	ensureMsgf(AutoRTFM::IsClosed(), TEXT("%hs is meant to be executed inside of a transaction"), __func__);
 	if (!ensure(Connection) || !ensure(Connection->Driver) || !ensure(Connection->Driver->NetCache))
@@ -2644,64 +2649,87 @@ void FObjectReplicator::ExecutePendingTransactionalRPCs()
 	}
 
 	const UObject* Object = GetObject();
-	const FClassNetCache* ClassCache = Connection->Driver->NetCache->GetClassNetCache(ObjectClass);
+	FString ObjectFullName = Object->GetFullName();
 
 	// Handle pending RPCs, in order
 	TArray<FRPCPendingLocalCall> ServiceTheseRPCs;
 	Swap(PendingTransactionalRPCs, ServiceTheseRPCs);
 
+	TArray<TUniqueFunction<void(void)>> TransactionsToEnqueue;
+	TransactionsToEnqueue.Reserve(ServiceTheseRPCs.Num());
+
 	for (const FRPCPendingLocalCall& Pending : ServiceTheseRPCs)
 	{
-		ensureMsgf(Pending.UnmappedGuids.IsEmpty(), TEXT("PendingTransactionalRPCs are never expected to have UnmappedGuids (UnmappedGuids are in PendingLocalRPCs)"));
-
-		bool bSuccess;
-		const FFieldNetCache* FieldCache = ClassCache->GetFromIndex(Pending.RPCFieldIndex);			
-		if (FieldCache == nullptr)
-		{
-			UE_LOG(LogNet, Warning, TEXT("%hs: FieldCache not found. Object: %s"), __func__, *Object->GetFullName());
-			bSuccess = false;
-		}
-		else
-		{
-			// Help us keep track of this function's execution time
-			FName FunctionName = FieldCache->Field.GetFName();
-			UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(FunctionName);
-			AutoRTFM::PushOnAbortHandler(&Pending, []()
+		TransactionsToEnqueue.Emplace([this, Pending, ObjectFullName]()
 			{
-				UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("Abort"));
+				const FClassNetCache* ClassCache = Connection->Driver->NetCache->GetClassNetCache(ObjectClass);
+
+				ensureMsgf(Pending.UnmappedGuids.IsEmpty(), TEXT("PendingTransactionalRPCs are never expected to have UnmappedGuids (UnmappedGuids are in PendingLocalRPCs)"));
+
+				bool bSuccess;
+				const FFieldNetCache* FieldCache = ClassCache->GetFromIndex(Pending.RPCFieldIndex);			
+				if (FieldCache == nullptr)
+				{
+					UE_LOGF(LogNet, Warning, "%s: FieldCache not found. Object: %ls", __func__, *ObjectFullName);
+					bSuccess = false;
+				}
+				else
+				{
+					// Help us keep track of this function's execution time
+					FName FunctionName = FieldCache->Field.GetFName();
+					UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(FunctionName);
+					AutoRTFM::PushOnAbortHandler(&Pending, []()
+					{
+						UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("Abort"));
+					});
+
+					{
+						UE::RemoteExecutor::FSpeculationExecutionScope OptimizationScope;
+						FNetBitReader Reader(Connection->PackageMap, Pending.Buffer.GetData(), Pending.NumBits);
+						Connection->SetNetVersionsOnArchive(Reader);
+
+						TSet<FNetworkGUID> UnmappedGuids;
+						bool bSkipped = false;
+						bSuccess = ReceivedRPC(Reader, UnmappedGuids, bSkipped, Pending.RepFlags, FieldCache, ESkipRpcBehavior::NeverSkip);
+
+						ensureMsgf(UnmappedGuids.IsEmpty(), TEXT("%hs: Servers are expected to never have UnmappedGuids"), __func__);
+						ensureMsgf(!bSkipped, TEXT("%hs: We should never skip an RPC when requesting NeverSkip"), __func__);
+					}
+
+					UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT(""));
+					AutoRTFM::PopOnAbortHandler(&Pending);
+				}
+
+				if (!bSuccess)
+				{
+					FString FunctionName = FieldCache ? FieldCache->Field.GetName() : TEXT("Unknown");
+
+					const bool bDemoMode = Connection->IsInternalAck();
+					if (!bDemoMode)
+					{
+						// Close our connection and abort rpcs as things are invalid
+						UE_LOGF(LogNet, Error, "%s: Failed executing delayed RPC %ls on Object %ls, closing connection!", __func__, *FunctionName, *ObjectFullName);
+
+						Connection->Close();
+						return;
+					}
+					else
+					{
+						UE_LOGF(LogNet, Warning, "%s: Failed executing delayed RPC %ls on Object %ls, skipping RPC!", __func__, *FunctionName, *ObjectFullName);
+					}
+				}
 			});
+	}
 
-			FNetBitReader Reader(Connection->PackageMap, Pending.Buffer.GetData(), Pending.NumBits);
-			Connection->SetNetVersionsOnArchive(Reader);
-
-			TSet<FNetworkGUID> UnmappedGuids;
-			bool bSkipped = false;
-			bSuccess = ReceivedRPC(Reader, UnmappedGuids, bSkipped, Pending.RepFlags, FieldCache, ESkipRpcBehavior::NeverSkip);
-
-			ensureMsgf(UnmappedGuids.IsEmpty(), TEXT("%hs: Servers are expected to never have UnmappedGuids"), __func__);
-			ensureMsgf(!bSkipped, TEXT("%hs: We should never skip an RPC when requesting NeverSkip"), __func__);
-
-			UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT(""));
-			AutoRTFM::PopOnAbortHandler(&Pending);
-		}
-
-		if (!bSuccess)
+	if (CVarEnqueueTransactionalRpcs.GetValueOnAnyThread(true))
+	{
+		UE::RemoteExecutor::EnqueueWorkList(Object->GetFName(), true, MoveTemp(TransactionsToEnqueue));
+	}
+	else
+	{
+		for (const TUniqueFunction<void(void)>& RpcFunc : TransactionsToEnqueue)
 		{
-			FString FunctionName = FieldCache ? FieldCache->Field.GetName() : TEXT("Unknown");
-
-			const bool bDemoMode = Connection->IsInternalAck();
-			if (!bDemoMode)
-			{
-				// Close our connection and abort rpcs as things are invalid
-				UE_LOG(LogNet, Error, TEXT("%hs: Failed executing delayed RPC %s on Object %s, closing connection!"), __func__, *FunctionName, *Object->GetFullName());
-
-				Connection->Close();
-				return;
-			}
-			else
-			{
-				UE_LOG(LogNet, Warning, TEXT("%hs: Failed executing delayed RPC %s on Object %s, skipping RPC!"), __func__, *FunctionName, *Object->GetFullName());
-			}
+			RpcFunc();
 		}
 	}
 }
@@ -2736,7 +2764,7 @@ void FObjectReplicator::QueuePropertyRepNotify(
 			if (Property->ArrayDim != 1)
 			{
 				// For static arrays, we build the meta data here, but adding the Element index that was just read into the PropMetaData array.
-				UE_LOG(LogRepTraffic, Verbose, TEXT("Property %s had ArrayDim: %d change"), *Property->GetName(), ElementIndex);
+				UE_LOGF(LogRepTraffic, Verbose, "Property %ls had ArrayDim: %d change", *Property->GetName(), ElementIndex);
 
 				// Property is multi dimensional, keep track of what elements changed
 				TArray< uint8 > & PropMetaData = ReceivingRepState->RepNotifyMetaData.FindOrAdd(Property);
@@ -2746,9 +2774,9 @@ void FObjectReplicator::QueuePropertyRepNotify(
 			{
 				// For other properties (TArrays only now) the MetaData array is build within ::NetSerialize. Just add it to the RepNotifyMetaData map here.
 
-				//UE_LOG(LogRepTraffic, Verbose, TEXT("Property %s had MetaData: "), *Property->GetName() );
+				//UE_LOGF(LogRepTraffic, Verbose, "Property %ls had MetaData: ", *Property->GetName() );
 				//for (auto MetaIt = MetaData.CreateIterator(); MetaIt; ++MetaIt)
-				//	UE_LOG(LogRepTraffic, Verbose, TEXT("   %d"), *MetaIt );
+				//	UE_LOGF(LogRepTraffic, Verbose, "   %d", *MetaIt );
 
 				// Property included some meta data about what was serialized. 
 				TArray< uint8 > & PropMetaData = ReceivingRepState->RepNotifyMetaData.FindOrAdd(Property);

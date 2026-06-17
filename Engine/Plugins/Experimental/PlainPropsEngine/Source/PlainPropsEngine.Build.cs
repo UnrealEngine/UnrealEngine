@@ -16,8 +16,16 @@ public class PlainPropsEngine : ModuleRules
 				"CoreUObject",
 				"CorePreciseFP",
 				"Engine",
+				"GameplayAbilities",
+				"Niagara",
 				"PlainProps",
 				"PlainPropsUObject"
 		});
+
+		if (Target.bBuildEditor == true)
+		{
+			PrivateDependencyModuleNames.Add("UnrealEd");
+			PrivateDependencyModuleNames.Add("BlueprintGraph");
+		}
 	}
 }

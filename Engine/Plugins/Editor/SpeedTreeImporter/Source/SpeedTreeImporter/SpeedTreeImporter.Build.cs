@@ -24,6 +24,11 @@ namespace UnrealBuildTool.Rules
 				);
 				
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "SpeedTree");
+
+			if (Target.bUseHeaderUnitsForPch)
+			{
+				PCHUsage = PCHUsageMode.NoPCHs; // PortableCrt.h in Speedtree uses localtime_s
+			}
 		}
 	}
 }

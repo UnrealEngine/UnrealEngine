@@ -84,6 +84,7 @@ struct FNDCMapEntryBase
 
 	[[nodiscard]] float GetLastUsedTime()const{ return LastUsedTime; }
 
+	const TArray<TObjectPtr<UNiagaraComponent>>& GetSpawnedSystems() { return SpawnedComponents; }
 protected:
 
 	/** The owning handler for this entry. */
@@ -127,7 +128,8 @@ struct FNDCMapEntry
 {
 	GENERATED_BODY()
 	FNDCMapEntry() = default;
-	[[nodiscard]] explicit FNDCMapEntry(TNDCMapEntryType EntryType)
+	[[nodiscard]] explicit FNDCMapEntry(TNDCMapEntryType EntryType, int32 InIndex)
+	: Index(InIndex)
 	{
 		EntryData.InitializeAs(EntryType.Get());
 	}
@@ -138,12 +140,16 @@ struct FNDCMapEntry
 	template<typename T=FNDCMapEntryBase>
 	[[nodiscard]] const T& Get()const { return EntryData.Get<T>(); }
 
-	[[nodiscard]] bool IsValid()const { return EntryData.IsValid(); }
+	[[nodiscard]] int32 GetIndex()const { return Index; }
 
+	[[nodiscard]] bool IsValid()const { return EntryData.IsValid(); }
 private:
 
 	UPROPERTY()
 	FInstancedStruct EntryData;
+
+	/** Index of this entry in the owning pool. */
+	int32 Index = INDEX_NONE;
 };
 
 

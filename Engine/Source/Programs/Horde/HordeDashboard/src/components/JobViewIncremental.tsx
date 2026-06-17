@@ -10,11 +10,13 @@ import { GetChangeSummaryResponse, GetJobsTabLabelColumnResponse, GetJobsTabPara
 import { CommitCache } from '../backend/CommitCache';
 import dashboard from '../backend/Dashboard';
 import { JobHandler } from '../backend/JobHandler';
+import { getPreflightDisplay } from '../base/utilities/commitUtils';
 import { filterJob, JobFilterSimple } from '../base/utilities/filter';
 import { displayTimeZone } from '../base/utilities/timeUtils';
 import { getJobStateColor, getLabelColor } from '../styles/colors';
 import { ChangeContextMenu, ChangeContextMenuTarget } from './ChangeButton';
 import { JobOperationsContextMenu } from './JobOperationsContextMenu';
+import { LabelHoverCard } from './labels/LabelHoverCard';
 import { getHordeStyling } from '../styles/Styles';
 
 
@@ -43,8 +45,8 @@ type JobGroup = {
 }
 
 const commitCache = new CommitCache();
+const jobHandler = new JobHandler(false, undefined, commitCache);
 
- 
 const buildColumns = (jobTab: JobsTabData, streamId: string): IColumn[] => {
 
    const startedByName = jobTab.showNames ? "Started By" : "Change";
@@ -178,9 +180,7 @@ const sortJobGroups = (items: JobItem[]): [JobItem[], JobGroup[]] => {
    return [nitems, groups];
 };
 
-const jobHandler = new JobHandler();
-
-const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ tab, filter }) => {
+const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?: string[] }> = observer(({ tab, filter, aliasTemplates }) => {
 
    const { streamId } = useParams<{ streamId: string }>();
    const { projectStore } = useBackend();
@@ -225,8 +225,14 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ 
 
    const startedByName = jobTab.showNames ? "Started By" : "Change";
 
+   const aliasTemplateSet = aliasTemplates ? new Set(aliasTemplates) : undefined;
+
    const templateNames: Set<string> = new Set();
    jobTab.templates?.forEach(name => {
+      // Filter by alias templates if present
+      if (aliasTemplateSet && !aliasTemplateSet.has(name)) {
+         return;
+      }
       templateNames.add(name);
    });
 
@@ -242,9 +248,6 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ 
 
       return filterJob(j, filter.filterKeyword, additionKeywords)
    });
-
-   const changes = jobs.map(j => j.change).filter(change => !!change) as number[];
-   commitCache.set(streamId, changes);
 
    jobItems = jobs.map(j => {
 
@@ -408,25 +411,40 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ 
 
       const target = `label_${item.job.id}_${label.dashboardName}_${label.dashboardCategory}`.replace(/[^A-Za-z0-9]/g, "");
 
+      const badge = <Link to={url}><Stack className={hordeClasses.badgeNoIcon}><DefaultButton key={label.dashboardName} style={{ backgroundColor: color.primaryColor }} text={label.dashboardName}
+                  onMouseOver={(ev) => ev.stopPropagation() }
+                  onMouseMove={(ev) => ev.stopPropagation()}>
+
+                  {!!color.secondaryColor && <div style={{
+                     borderLeft: "10px solid transparent",
+                     borderRight: `10px solid ${color.secondaryColor}`,
+                     borderBottom: "10px solid transparent",
+                     height: 0,
+                     width: 0,
+                     position: "absolute",
+                     right: 0,
+                     top: 0,
+                     zIndex: 1
+                  }} />}
+
+               </DefaultButton></Stack></Link>;
+
       return <Stack>
          <div id={target} className="horde-no-darktheme">
-            <Link to={url}><Stack className={hordeClasses.badgeNoIcon}><DefaultButton key={label.dashboardName} style={{ backgroundColor: color.primaryColor }} text={label.dashboardName}
-               onMouseOver={(ev) => ev.stopPropagation() }
-               onMouseMove={(ev) => ev.stopPropagation()}>
-
-               {!!color.secondaryColor && <div style={{
-                  borderLeft: "10px solid transparent",
-                  borderRight: `10px solid ${color.secondaryColor}`,
-                  borderBottom: "10px solid transparent",
-                  height: 0,
-                  width: 0,
-                  position: "absolute",
-                  right: 0,
-                  top: 0,
-                  zIndex: 1
-               }} />}
-
-            </DefaultButton></Stack></Link>
+            {labelIdx >= 0 ? <LabelHoverCard
+               jobId={item.job.id}
+               labelIndex={labelIdx}
+               streamId={streamId!}
+               templateId={item.job.templateId!}
+               templateName={item.job.name}
+               dashboardName={label.dashboardName}
+               dashboardCategory={label.dashboardCategory}
+               state={state}
+               outcome={outcome}
+               change={item.job.change}
+            >
+               {badge}
+            </LabelHoverCard> : badge}
          </div>
       </Stack>;
 
@@ -513,8 +531,9 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ 
          }
 
          let change = item.job?.change?.toString() ?? "Latest";
-         if (item.job?.preflightChange) {
-            change = `PF ${item.job.preflightChange}`;
+         const pfDisplay = getPreflightDisplay(item.job?.preflightCommitId, item.job?.preflightChange);
+         if (pfDisplay) {
+            change = `PF ${pfDisplay}`;
          }
 
 
@@ -674,8 +693,8 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ 
 
 });
 
-export const JobViewIncremental: React.FC<{ tab: string; filter: JobFilterSimple }> = ({ tab, filter }) => {
+export const JobViewIncremental: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?: string[] }> = ({ tab, filter, aliasTemplates }) => {
 
-   return (<JobList tab={tab} filter={filter} />);
+   return (<JobList tab={tab} filter={filter} aliasTemplates={aliasTemplates} />);
 
 };

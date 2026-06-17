@@ -13,7 +13,6 @@ void FPVScale::ApplyScale(const float InManualScale, FManagedArrayCollection& Ou
 	PV::Facades::FBranchFacade BranchFacade(OutCollection);
 	PV::Facades::FPointFacade PointFacade(OutCollection);
 	PV::Facades::FPlantFacade PlantFacade(OutCollection);
-	PV::Facades::FFoliageFacade FoliageFacade(OutCollection);
 
 	if (!PointFacade.IsValid() || !BranchFacade.IsValid() || !PlantFacade.IsValid())
 	{
@@ -44,40 +43,32 @@ void FPVScale::ApplyScale(const float InManualScale, FManagedArrayCollection& Ou
 
 		for (const int32 BranchIndex : BranchIndices)
 		{
+			const bool IsFirstGeneration = BranchFacade.IsTrunk(BranchIndex);
+			const int SourceBudNumber = BranchFacade.GetBranchSourceBudNumber(BranchIndex);
+			
 			for (const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-			     const int32& PointIndex : BranchPoints)
+				 const int32& PointIndex : BranchPoints)
 			{
-				FVector3f PointPos = PointFacade.GetPosition(PointIndex);
-				float LFS = PointFacade.GetLengthFromSeed(PointIndex);
-				float LFR = PointFacade.GetLengthFromRoot(PointIndex);
-
-				PointPos -= PivotPos;
-				PointPos *= InManualScale;
-				PointPos += PivotPos;
-
-				LFS *= InManualScale;
-				LFR *= InManualScale;
+				const int BudNumber = PointFacade.GetBudNumber(PointIndex);
 				
-				PointFacade.ModifyPositions()[PointIndex] = PointPos;
-				PointFacade.ModifyLengthFromSeeds()[PointIndex] = LFS;
-				PointFacade.ModifyLengthFromRoots()[PointIndex] = LFR;
-				PointFacade.ModifyPointScales()[PointIndex] *= InManualScale;
-			}
+				if (IsFirstGeneration || BudNumber != SourceBudNumber)
+				{
+					FVector3f PointPos = PointFacade.GetPosition(PointIndex);
+					float LFS = PointFacade.GetLengthFromSeed(PointIndex);
+					float LFR = PointFacade.GetLengthFromRoot(PointIndex);
 
-			const TArray<int32>& FoliageEntryIds = FoliageFacade.GetFoliageEntryIdsForBranch(BranchIndex);
+					PointPos -= PivotPos;
+					PointPos *= InManualScale;
+					PointPos += PivotPos;
 
-			for (const int32 FoliageIndex : FoliageEntryIds)
-			{
-				PV::Facades::FFoliageEntryData Data = FoliageFacade.GetFoliageEntry(FoliageIndex);
-
-				Data.PivotPoint -= PivotPos;
-				Data.PivotPoint *= InManualScale;
-				Data.PivotPoint += PivotPos;
-
-				Data.Scale *= InManualScale;
-				Data.LengthFromRoot = Data.LengthFromRoot * InManualScale;
-
-				FoliageFacade.SetFoliageEntry(FoliageIndex, Data);
+					LFS *= InManualScale;
+					LFR *= InManualScale;
+				
+					PointFacade.ModifyPositions()[PointIndex] = PointPos;
+					PointFacade.ModifyLengthFromSeeds()[PointIndex] = LFS;
+					PointFacade.ModifyLengthFromRoots()[PointIndex] = LFR;
+					PointFacade.ModifyPointScales()[PointIndex] *= InManualScale;
+				}
 			}
 		}
 	}

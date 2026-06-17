@@ -46,7 +46,7 @@ public:
 	};
 
 
-	virtual ~FExtrudeOp() {}
+	virtual ~FExtrudeOp() = default;
 
 	// Inputs:
 	TSharedPtr<const FDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;

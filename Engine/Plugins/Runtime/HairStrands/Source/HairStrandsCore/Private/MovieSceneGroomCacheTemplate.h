@@ -19,7 +19,7 @@ struct FMovieSceneGroomCacheSectionTemplateParameters : public FMovieSceneGroomC
 		, SectionEndTime(InSectionEndTime)
 	{}
 
-	float MapTimeToAnimation(float ComponentDuration, FFrameTime InPosition, FFrameRate InFrameRate) const;
+	float MapTimeToAnimation(float ComponentDuration, FFrameTime InPosition, FFrameRate InTickResolution) const;
 
 	UPROPERTY()
 	FFrameNumber SectionStartTime;

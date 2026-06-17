@@ -256,6 +256,8 @@ public:
 	virtual void SetForceDedicated(FName OnlineIdentifier, bool bForce) {}
 	/** Login a local user to the online subsystem before starting a Play In Editor (PIE) instance, using credentials stored in the editor */
 	virtual void LoginPIEInstance(FName OnlineIdentifier, int32 LocalUserNum, int32 PIELoginNum, FOnPIELoginComplete& CompletionDelegate) { CompletionDelegate.ExecuteIfBound(LocalUserNum, false, TEXT("Not implemented")); }
+	/** Perform any relevant cleanup operations for the online subsystem during Play In Editor (PIE) end/teardown */
+	virtual void PIEEndCleanup(FName OnlineIdentifier) {}
 
 private:
 

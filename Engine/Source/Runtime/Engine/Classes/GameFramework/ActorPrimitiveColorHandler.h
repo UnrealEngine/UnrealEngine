@@ -29,7 +29,7 @@ public:
 		FName HandlerName;
 		FText HandlerText;
 		FText HandlerToolTipText;
-		bool bAvailalbleInEditor;
+		bool bAvailalbleInEditor = true;
 		FGetColorFunc GetColorFunc;
 		FActivateFunc ActivateFunc;
 		FDeactivateFunc DeactivateFunc;

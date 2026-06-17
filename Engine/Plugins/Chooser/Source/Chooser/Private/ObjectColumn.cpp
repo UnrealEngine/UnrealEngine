@@ -85,6 +85,29 @@ bool FObjectContextProperty::SetValue(FChooserEvaluationContext& Context, UObjec
 	return false;
 }
 
+bool FObjectContextProperty::SetValue(FChooserEvaluationContext& Context, const FSoftObjectPath& InValue) const
+{
+	UE::Chooser::FResolvedPropertyChainResult Result;
+	if (UE::Chooser::ResolvePropertyChain(Context, Binding, Result))
+	{
+		if (Result.Function == nullptr)
+		{
+			if (Result.PropertyType == UE::Chooser::EChooserPropertyAccessType::SoftObjectRef)
+			{
+				FSoftObjectPtr& SoftObjectPtr = *reinterpret_cast<FSoftObjectPtr*>(Result.Container + Result.PropertyOffset);
+				SoftObjectPtr = InValue;
+				return true;
+			}
+		
+			UObject** ObjectPtr = reinterpret_cast<UObject**>(Result.Container + Result.PropertyOffset);
+			*ObjectPtr = InValue.ResolveObject();
+			return true;
+		}
+	}
+
+	return false;
+}
+
 FObjectColumn::FObjectColumn()
 {
 #if WITH_EDITOR

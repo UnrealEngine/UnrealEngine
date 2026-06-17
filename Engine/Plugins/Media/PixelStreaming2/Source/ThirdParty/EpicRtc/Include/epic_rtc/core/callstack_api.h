@@ -33,6 +33,16 @@ enum class EpicRtcTagFlag : uint8_t
     LOCAL_MEM_STATS = 1 << 1,   // Maintain local memory stats for this tag
 };
 
+// Convenience operators for enums
+inline EpicRtcScopeFlag operator|(EpicRtcScopeFlag a, EpicRtcScopeFlag b)             { return static_cast<EpicRtcScopeFlag>(static_cast<int>(a) | static_cast<int>(b)); }
+inline EpicRtcScopeFlag operator~(EpicRtcScopeFlag a)                                 { return static_cast<EpicRtcScopeFlag>(~static_cast<int>(a)); }
+inline EpicRtcTagFlag operator|(EpicRtcTagFlag a, EpicRtcTagFlag b)                   { return static_cast<EpicRtcTagFlag>(static_cast<int>(a) | static_cast<int>(b)); }
+inline EpicRtcTagFlag operator~(EpicRtcTagFlag a)                                     { return static_cast<EpicRtcTagFlag>(~static_cast<int>(a)); }
+inline EpicRtcCallstackType operator|(EpicRtcCallstackType a, EpicRtcCallstackType b) { return static_cast<EpicRtcCallstackType>(static_cast<int>(a) | static_cast<int>(b)); }
+inline int operator&(EpicRtcScopeFlag a, EpicRtcScopeFlag b)                          { return static_cast<int>(a) & static_cast<int>(b); }
+inline int operator&(EpicRtcCallstackType a, EpicRtcCallstackType b)                  { return static_cast<int>(a) & static_cast<int>(b); }
+inline int operator&(EpicRtcTagFlag a, EpicRtcTagFlag b)                              { return static_cast<int>(a) & static_cast<int>(b); }
+
 class EpicRtcTagInfo
 {
 public:
@@ -42,20 +52,14 @@ public:
     mutable EpicRtcTagFlag _flags;               // Flags for memory tracker to respond to
 };
 
-// Convenience operators for flags
-inline EpicRtcScopeFlag operator|(EpicRtcScopeFlag a, EpicRtcScopeFlag b)             { return (EpicRtcScopeFlag)(int(a) | int(b)); }
-inline EpicRtcCallstackType operator|(EpicRtcCallstackType a, EpicRtcCallstackType b) { return (EpicRtcCallstackType)(int(a) | int(b)); }
-inline EpicRtcTagFlag operator|(EpicRtcTagFlag a, EpicRtcTagFlag b)                   { return (EpicRtcTagFlag)(int(a) | int(b)); }
-inline int operator&(EpicRtcScopeFlag a, EpicRtcScopeFlag b)                          { return int(a) & int(b); }
-inline int operator&(EpicRtcCallstackType a, EpicRtcCallstackType b)                  { return int(a) & int(b); }
-inline int operator&(EpicRtcTagFlag a, EpicRtcTagFlag b)                              { return int(a) & int(b); }
-
 class EpicRtcCallstackInterface
 {
     public:
 
     // Optional extry/exit functions used to hook into Unreal LLM
     inline static constexpr uint32_t LOCALSTACK_BYTES = 16; // Amount of stackspace reserved for Entry/Exit functions to hold state for their scope
+
+    virtual ~EpicRtcCallstackInterface() = default;
     
     // Report which types of callstack activity entry/exit functions supported for (for example, just MEMORY if no cpu profiling is wanted)
     virtual EpicRtcCallstackType SupportsEntryExit() const = 0;
@@ -70,15 +74,24 @@ class EpicRtcCallstackInterface
 class EpicRtcCallstack
 {
     public:
+    inline static constexpr int KNOWN_LEAK_UNKNOWN_SIZE = -1;
+    struct ScopeInfo
+    {
+        const char* name;
+        const char* flagString;
+        const EpicRtcTagInfo* tagInfo;
+        int flagInteger;
+        EpicRtcScopeFlag flags;
+    };
 
     // Return true if callstack macros are enabled within EpicRtc
     static bool IsEnabled();
 
-    // Assign the memory interface to relay callstack entry/exit's
+    // Assign the callstack interface to relay callstack entry/exit's
     static void SetInterface(EpicRtcCallstackInterface* callstackInterface);
 
     // Get info about current scope for reporting, tagInfo will be non-null if scope has a tag
-    static EpicRtcScopeFlag GetScopeInfo(const char** scopeName, const char** flagString, const EpicRtcTagInfo** tagInfo);
+    static void GetScopeInfo(ScopeInfo* scopeInfo);
 
     // Get the current tag for memory tracking, returning inNoTagValue if no tag found
     static const char* GetTag(const char* noTagValue = nullptr);
@@ -86,9 +99,9 @@ class EpicRtcCallstack
     // Get the taginfo for a given tag name
     static const EpicRtcTagInfo* GetTagInfo(const char* tagName);
 
-    // Generate a json string of cpuprofiler info, by default no indentation or newlines
-    static EpicRtcStringInterface* GetCpuProfileInfo(int indent = -1);
-
     // Get the head of the taginfo list
     static const EpicRtcTagInfo* GetTagInfoHead();
+
+    // Generate a json string of cpuprofiler info, by default no indentation or newlines
+    static EpicRtcStringInterface* GetCpuProfileInfo(int indent = -1);
 };

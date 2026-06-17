@@ -36,16 +36,10 @@ namespace UE::ControlRigEditor
 			const TSharedRef<SWidget>& InOwnerWidget,
 			const TSharedRef<SWidget>& InNavigableWidget);
 
-		/** Unregisters a navigable widget by its owner */
-		void UnregisterNavigableWidget(const TSharedRef<SWidget>& InOwnerWidget);
-
 		/** Registers a widget that can be navigated to a navigable widget. Requires the navigable widget to be registered. */
 		void RegisterNavigatorWidget(
 			const TSharedRef<SWidget>& InNavigatorWidget, 
 			const TSharedRef<SWidget>& InNavigateToWidget);
-
-		/** Unregisters a navigator widget */
-		void UnregisterNavigatorWidget(const TSharedRef<SWidget>& InOwnerWidget);
 
 		/** A widget that can be navigated to */
 		struct FNavigableWidget

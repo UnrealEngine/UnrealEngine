@@ -28,5 +28,11 @@ namespace HordeServer.Server
 		/// Issue bearer token for the current user
 		/// </summary>
 		public static AclAction IssueBearerToken { get; } = new AclAction("IssueBearerToken");
+
+		/// <summary>
+		/// Issue bearer token for the current user
+		/// </summary>
+		public static AclAction IssueExtendedBearerToken { get; } = new AclAction("IssueExtendedBearerToken");
+
 	}
 }

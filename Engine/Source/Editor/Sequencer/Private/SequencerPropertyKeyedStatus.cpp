@@ -6,6 +6,7 @@
 #include "ISequencerObjectChangeListener.h"
 #include "MovieScene.h"
 #include "PropertyHandle.h"
+#include "SequencerCommonHelpers.h"
 #include "Tracks/MovieScenePropertyTrack.h"
 
 FSequencerPropertyKeyedStatusHandler::FPropertyParameters::FPropertyParameters(ISequencer& InSequencer, const IPropertyHandle& ActualProperty)
@@ -14,37 +15,10 @@ FSequencerPropertyKeyedStatusHandler::FPropertyParameters::FPropertyParameters(I
 {
 	CurrentFrameRange = TRange<FFrameNumber>(Sequencer.GetLocalTime().Time.FrameNumber);
 
-	FPropertyPath PropertyPath = BuildPropertyPath();
+	FPropertyPath PropertyPath = SequencerHelpers::PropertyHandleToPropertyPath(ActualProperty);
 	TrackPropertyName = FindTrackPropertyName(PropertyPath);
 	SubPropertyPath = BuildSubPropertyPath();
 	TrackPropertyStructName = FindTrackPropertyStructName(PropertyPath);
-}
-
-FPropertyPath FSequencerPropertyKeyedStatusHandler::FPropertyParameters::BuildPropertyPath() const
-{
-	TSharedRef<const IPropertyHandle> CurrentHandle = ActualProperty.AsShared();
-	TSharedPtr<const IPropertyHandle> ParentHandle = ActualProperty.GetParentHandle();
-
-	TArray<FPropertyInfo> PropertyInfos;
-	if (CurrentHandle->GetProperty())
-	{
-		PropertyInfos.Emplace(CurrentHandle->GetProperty(), CurrentHandle->GetArrayIndex());
-	}
-
-	while (ParentHandle.IsValid() && ParentHandle->GetProperty())
-	{
-		PropertyInfos.Emplace(ParentHandle->GetProperty(), ParentHandle->GetArrayIndex());
-		CurrentHandle = ParentHandle.ToSharedRef();
-		ParentHandle = ParentHandle->GetParentHandle();
-	}
-
-	FPropertyPath PropertyPath;
-	for (const FPropertyInfo& PropertyInfo : ReverseIterate(PropertyInfos))
-	{
-		PropertyPath.AddProperty(PropertyInfo);
-	}
-
-	return PropertyPath;
 }
 
 FString FSequencerPropertyKeyedStatusHandler::FPropertyParameters::FindTrackPropertyName(FPropertyPath& InOutPropertyPath) const
@@ -92,7 +66,7 @@ FSequencerPropertyKeyedStatusHandler::FSequencerPropertyKeyedStatusHandler(TShar
 	InSequencer->OnMovieSceneDataChanged().AddRaw(this, &FSequencerPropertyKeyedStatusHandler::OnMovieSceneDataChanged);
 	InSequencer->OnGlobalTimeChanged().AddRaw(this, &FSequencerPropertyKeyedStatusHandler::OnGlobalTimeChanged);
 	InSequencer->OnEndScrubbingEvent().AddRaw(this, &FSequencerPropertyKeyedStatusHandler::ResetCachedData);
-	InSequencer->OnChannelChanged().AddRaw(this, &FSequencerPropertyKeyedStatusHandler::OnChannelChanged);
+	InSequencer->OnChannelChangedWithTime().AddRaw(this, &FSequencerPropertyKeyedStatusHandler::OnChannelChanged);
 	InSequencer->OnStopEvent().AddRaw(this, &FSequencerPropertyKeyedStatusHandler::ResetCachedData);
 }
 
@@ -103,7 +77,7 @@ FSequencerPropertyKeyedStatusHandler::~FSequencerPropertyKeyedStatusHandler()
 		Sequencer->OnMovieSceneDataChanged().RemoveAll(this);
 		Sequencer->OnGlobalTimeChanged().RemoveAll(this);
 		Sequencer->OnEndScrubbingEvent().RemoveAll(this);
-		Sequencer->OnChannelChanged().RemoveAll(this);
+		Sequencer->OnChannelChangedWithTime().RemoveAll(this);
 		Sequencer->OnStopEvent().RemoveAll(this);
 	}
 }
@@ -163,7 +137,7 @@ void FSequencerPropertyKeyedStatusHandler::OnMovieSceneDataChanged(EMovieSceneDa
 	}
 }
 
-void FSequencerPropertyKeyedStatusHandler::OnChannelChanged(const FMovieSceneChannelMetaData*, UMovieSceneSection*)
+void FSequencerPropertyKeyedStatusHandler::OnChannelChanged(const TArray<FFrameNumber>&,const FMovieSceneChannelMetaData*, UMovieSceneSection*)
 {
 	ResetCachedData();
 }

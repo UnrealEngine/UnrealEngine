@@ -71,7 +71,7 @@ public:
 			.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.UserDefinedStruct"));
 
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FGameplayTagsEditorModule::OnPostEngineInit);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FGameplayTagsEditorModule::OnPostEngineInit);
 		FGameplayTagStyle::Initialize();
 	}
 	
@@ -133,7 +133,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 		// This function may be called during shutdown to clean up your module.  For modules that support dynamic reloading,
 		// we call this function before unloading the module.
@@ -180,8 +180,7 @@ public:
 			bool bRefreshGameplayTagTree = false;
 
 			TArray<UObject*> Objects;
-			const bool bIncludeNestedObjects = false;
-			GetObjectsWithPackage(Package, Objects, bIncludeNestedObjects);
+			GetObjectsWithPackage(Package, Objects, EGetObjectsFlags::None);
 			for (UObject* Entry : Objects)
 			{
 				if (UDataTable* DataTable = Cast<UDataTable>(Entry))
@@ -225,11 +224,11 @@ public:
 		{
 			if (bLogError)
 			{
-				UE_LOG(LogGameplayTags, Error, TEXT("%s"), *TextToDisplay.ToString())
+				UE_LOGF(LogGameplayTags, Error, "%ls", *TextToDisplay.ToString())
 			}
 			else
 			{
-				UE_LOG(LogGameplayTags, Display, TEXT("%s"), *TextToDisplay.ToString())
+				UE_LOGF(LogGameplayTags, Display, "%ls", *TextToDisplay.ToString())
 			}
 		}
 		else
@@ -242,7 +241,7 @@ public:
 			// Also log if error
 			if (bLogError)
 			{
-				UE_LOG(LogGameplayTags, Error, TEXT("%s"), *TextToDisplay.ToString())
+				UE_LOGF(LogGameplayTags, Error, "%ls", *TextToDisplay.ToString())
 			}
 		}
 	}
@@ -987,7 +986,7 @@ public:
 			}
 			else if (TagSourceNames.Num() > 1)
 			{
-				UE_LOG(LogGameplayTags, Display, TEXT("%d tag sources found for tag %s. Moving first found ini source only! (DefaultTagList or TagList)"), TagSourceNames.Num(), *TagToMove);
+				UE_LOGF(LogGameplayTags, Display, "%d tag sources found for tag %ls. Moving first found ini source only! (DefaultTagList or TagList)", TagSourceNames.Num(), *TagToMove);
 			}
 
 			// Move the first found .ini tag list only

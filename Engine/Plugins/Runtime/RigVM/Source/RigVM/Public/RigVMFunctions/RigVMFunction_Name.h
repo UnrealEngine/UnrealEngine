@@ -5,7 +5,10 @@
 #include "RigVMCore/RigVMStruct.h"
 #include "RigVMFunction_Name.generated.h"
 
-USTRUCT(meta=(Abstract, Category="Core|Name", NodeColor = "0.462745, 1,0, 0.329412"))
+/*
+ * The base class for all name operation nodes
+ */
+USTRUCT(meta=(Abstract, Category="Core|Name", NodeColor = "0.462745, 1,0, 0.329412", DocumentationPolicy = "Strict"))
 struct FRigVMFunction_NameBase : public FRigVMStruct
 {
 	GENERATED_BODY()
@@ -14,7 +17,7 @@ struct FRigVMFunction_NameBase : public FRigVMStruct
 };
 
 /**
- * Concatenates two strings together to make a new string
+ * Concatenates two names together to make a new name
  */
 USTRUCT(meta = (DisplayName = "Concat", TemplateName = "Concat", Keywords = "Add,+,Combine,Merge,Append"))
 struct FRigVMFunction_NameConcat : public FRigVMFunction_NameBase
@@ -29,18 +32,21 @@ struct FRigVMFunction_NameConcat : public FRigVMFunction_NameBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first / left name to concatenate
 	UPROPERTY(meta=(Input, Aggregate))
 	FName A;
 
+	// The second / right name to concatenate
 	UPROPERTY(meta=(Input, Aggregate))
 	FName B;
 
+	// The resulting concatenated name
 	UPROPERTY(meta=(Output, Aggregate))
 	FName Result;
 };
 
 /**
- * Returns the left or right most characters from the string chopping the given number of characters from the start or the end
+ * Returns the left or right most characters from the name chopping the given number of characters from the start or the end
  */
 USTRUCT(meta = (DisplayName = "Chop", TemplateName = "Chop", Keywords = "Truncate,-,Remove,Subtract,Split"))
 struct FRigVMFunction_NameTruncate : public FRigVMFunction_NameBase
@@ -57,6 +63,7 @@ struct FRigVMFunction_NameTruncate : public FRigVMFunction_NameBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input name to chop
 	UPROPERTY(meta=(Input))
 	FName Name;
 
@@ -68,7 +75,7 @@ struct FRigVMFunction_NameTruncate : public FRigVMFunction_NameBase
 	UPROPERTY(meta=(Input))
 	bool FromEnd;
 
-	// the part of the string without the chopped characters
+	// the part of the name without the chopped characters
 	UPROPERTY(meta=(Output))
 	FName Remainder;
 
@@ -78,7 +85,7 @@ struct FRigVMFunction_NameTruncate : public FRigVMFunction_NameBase
 };
 
 /**
- * Replace all occurrences of a substring in this string
+ * Replace all occurrences of a subname in this name
  */
 USTRUCT(meta = (DisplayName = "Replace", TemplateName = "Replace", Keywords = "Search,Emplace,Find"))
 struct FRigVMFunction_NameReplace : public FRigVMFunction_NameBase
@@ -93,21 +100,25 @@ struct FRigVMFunction_NameReplace : public FRigVMFunction_NameBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input name to search within
 	UPROPERTY(meta = (Input))
 	FName Name;
 
+	// The old name to search for
 	UPROPERTY(meta = (Input))
 	FName Old;
 
+	// The new name to replace the old name with
 	UPROPERTY(meta = (Input))
 	FName New;
 
+	// The resulting replaced name
 	UPROPERTY(meta = (Output))
 	FName Result;
 };
 
 /**
- * Tests whether this string ends with given string
+ * Tests whether this name ends with given name
  */
 USTRUCT(meta = (DisplayName = "Ends With", TemplateName = "EndsWith", Keywords = "Right"))
 struct FRigVMFunction_EndsWith : public FRigVMFunction_NameBase
@@ -123,18 +134,21 @@ struct FRigVMFunction_EndsWith : public FRigVMFunction_NameBase
 	RIGVM_METHOD()
 		RIGVM_API virtual void Execute() override;
 
+	// The input name to search within
 	UPROPERTY(meta = (Input))
 	FName Name;
 
+	// The ending name to look for
 	UPROPERTY(meta = (Input))
 	FName Ending;
 
+	// True if the given input name ends with the given ending
 	UPROPERTY(meta = (Output))
 	bool Result;
 };
 
 /**
- * Tests whether this string starts with given string
+ * Tests whether this name starts with given name
  */
 USTRUCT(meta = (DisplayName = "Starts With", TemplateName = "StartsWith", Keywords = "Left"))
 struct FRigVMFunction_StartsWith : public FRigVMFunction_NameBase
@@ -150,12 +164,15 @@ struct FRigVMFunction_StartsWith : public FRigVMFunction_NameBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input name to search within
 	UPROPERTY(meta = (Input))
 	FName Name;
 
+	// The start name to look for
 	UPROPERTY(meta = (Input))
 	FName Start;
 
+	// True if the given input name starts with the given start string
 	UPROPERTY(meta = (Output))
 	bool Result;
 };
@@ -177,12 +194,15 @@ struct FRigVMFunction_Contains : public FRigVMFunction_NameBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input name to search within
 	UPROPERTY(meta = (Input))
 	FName Name;
 
+	// The name to search for
 	UPROPERTY(meta = (Input))
 	FName Search;
 
+	// True if a given name exists in another given name
 	UPROPERTY(meta = (Output))
 	bool Result;
 };
@@ -204,15 +224,17 @@ struct FRigVMFunction_IsNone : public FRigVMFunction_NameBase
 	RIGVM_METHOD()
 		RIGVM_API virtual void Execute() override;
 
+	// The input name to check
 	UPROPERTY(meta = (Input))
 	FName Name;
 
+	// True if the input name is None
 	UPROPERTY(meta = (Output))
 	bool Result;
 };
 
 /**
- * Returns true if this name is not valid / is none
+ * Returns true if this name is valid / is not none
  */
 USTRUCT(meta = (DisplayName = "Is Valid", TemplateName = "IsValid", Keywords = "Empty,Valid"))
 struct FRigVMFunction_IsNameValid : public FRigVMFunction_NameBase
@@ -228,9 +250,11 @@ struct FRigVMFunction_IsNameValid : public FRigVMFunction_NameBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input name to check
 	UPROPERTY(meta = (Input))
 	FName Value;
 
+	// True if the name is valid/ is not None
 	UPROPERTY(meta = (Output))
 	bool Result;
 };
@@ -253,12 +277,15 @@ struct FRigVMFunction_GetNameNumericSuffix : public FRigVMFunction_NameBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input name to check for a numeric suffix
 	UPROPERTY(meta = (Input))
 	FName Name;
 
+	// The resulting suffix (if it exists)
 	UPROPERTY(meta = (Output))
 	int32 Suffix;
 
+	// True if the name ends with the given numeric suffix
 	UPROPERTY(meta = (Output))
 	bool Success;
 };

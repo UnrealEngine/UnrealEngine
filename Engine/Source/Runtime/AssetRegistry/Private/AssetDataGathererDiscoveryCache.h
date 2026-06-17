@@ -98,7 +98,7 @@ public:
 	FCachedDirScanDir& FindOrAddDir(FStringView InPath);
 	FCachedDirScanDir& FindOrAddDir(FStringView InPath, bool& bOutAdded);
 	void RemoveDirs(TArray<FString>&& InPaths);
-
+	void RemoveInvalidDirs();
 	/** Assumes Path has already been normalized. */
 	FCachedDirScanDir* FindDir(FStringView Path);
 

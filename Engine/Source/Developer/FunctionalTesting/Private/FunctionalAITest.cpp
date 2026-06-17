@@ -37,7 +37,7 @@ void AFunctionalAITestBase::BeginPlay()
 	RemoveSpawnSetIfPredicate([&](FAITestSpawnSetBase& SpawnSet) {
 		if (SpawnSet.bEnabled == false)
 		{
-			UE_LOG(LogFunctionalTest, Log, TEXT("Removing disabled spawn set \'%s\'."), *SpawnSet.Name.ToString());
+			UE_LOGF(LogFunctionalTest, Log, "Removing disabled spawn set \'%ls\'.", *SpawnSet.Name.ToString());
 			return true;
 		}
 		return false;
@@ -104,8 +104,8 @@ void AFunctionalAITestBase::OnTimeout()
 	{
 		const ARecastNavMesh* Navmesh = NavSys ? Cast<ARecastNavMesh>(NavSys->GetDefaultNavDataInstance()) : nullptr;
 
-		UE_LOG(LogFunctionalTest, Log, TEXT("Test timed out, log details for: %s"), *GetNameSafe(Navmesh));
-		UE_LOG(LogFunctionalTest, Log, TEXT("> dirty areas? %s"), NavSys->HasDirtyAreasQueued() ? TEXT("YES") : TEXT("no"));
+		UE_LOGF(LogFunctionalTest, Log, "Test timed out, log details for: %ls", *GetNameSafe(Navmesh));
+		UE_LOGF(LogFunctionalTest, Log, "> dirty areas? %ls", NavSys->HasDirtyAreasQueued() ? TEXT("YES") : TEXT("no"));
 
 		const FNavigationOctree* NavigationOctree = NavSys->GetNavOctree();
 		
@@ -132,7 +132,7 @@ void AFunctionalAITestBase::OnTimeout()
 					DebugAreaNames += TEXT(',');
 				}
 
-				UE_LOG(LogFunctionalTest, Log, TEXT("> modifier, owner:%s areas:%s"), *Element.GetSourceElement()->GetName(), *DebugAreaNames);
+				UE_LOGF(LogFunctionalTest, Log, "> modifier, owner:%ls areas:%ls", *Element.GetSourceElement()->GetName(), *DebugAreaNames);
 			}
 		});
 	}
@@ -193,7 +193,7 @@ void AFunctionalAITestBase::StartSpawning()
 				, *SpawnSet->Name.ToString()
 				, SpawnInfoIndex);
 
-			UE_LOG(LogFunctionalTest, Warning, TEXT("%s"), *SpawnFailureMessage);
+			UE_LOGF(LogFunctionalTest, Warning, "%ls", *SpawnFailureMessage);
 
 			bSuccessfullySpawnedAll = false;
 		}
@@ -383,7 +383,7 @@ bool FAITestSpawnInfo::Spawn(AFunctionalAITestBase* AITest) const
 			, *GetNameSafe(PawnClass)
 			, *SpawnSetName.ToString());
 
-		UE_LOG(LogFunctionalTest, Warning, TEXT("%s"), *FailureMessage);
+		UE_LOGF(LogFunctionalTest, Warning, "%ls", *FailureMessage);
 	}
 	else if (SpawnedPawn->GetController() == NULL)
 	{
@@ -391,7 +391,7 @@ bool FAITestSpawnInfo::Spawn(AFunctionalAITestBase* AITest) const
 			, *GetNameSafe(SpawnedPawn)
 			, *SpawnSetName.ToString());
 
-		UE_LOG(LogFunctionalTest, Warning, TEXT("%s"), *FailureMessage);
+		UE_LOGF(LogFunctionalTest, Warning, "%ls", *FailureMessage);
 	}
 	else
 	{

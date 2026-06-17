@@ -36,6 +36,7 @@ public class PerformanceCaptureWorkflow : ModuleRules
 				"Projects",
 				"InputCore",
 				"EditorFramework",
+				"MainFrame",
 				"UnrealEd",
 				"ToolMenus",
 				"ModelViewViewModel",
@@ -52,7 +53,9 @@ public class PerformanceCaptureWorkflow : ModuleRules
 				"TakesCore",
 				"SubobjectDataInterface",
 				"NamingTokens",
-				"PerformanceCaptureWorkflowRuntime"
+				"PerformanceCaptureWorkflowRuntime", 
+				"WorkspaceMenuStructure",
+				"MovieScene"
 			}
 			);
 	}

@@ -14,8 +14,8 @@ struct FMetaSoundCatMakeNodeConfiguration : public FMetaSoundFrontendNodeConfigu
 
 	FMetaSoundCatMakeNodeConfiguration() = default;
 
-	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions"))
-	FName Format = TEXT("Stereo");
+	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions_NoAbstract"))
+	FName Format = TEXT("Cat:Stereo");
 
 	/* Get the current interface for the class based upon the node extension */
 	virtual TInstancedStruct<FMetasoundFrontendClassInterface> OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const override;

@@ -205,7 +205,7 @@ constexpr SEffectSet operator|(const EEffect Lhs, const EEffect Rhs)
     return SEffectSet(Lhs) | SEffectSet(Rhs);
 }
 
-ULANG_FORCEINLINE uint32_t GetTypeHash(const SEffectSet& Effects)
+inline uint32_t GetTypeHash(const SEffectSet& Effects)
 {
     static_assert(EEffectNum <= sizeof(uint32_t) * 8);
 
@@ -219,8 +219,14 @@ ULANG_FORCEINLINE uint32_t GetTypeHash(const SEffectSet& Effects)
 
 namespace EffectSets
 {
+    constexpr SEffectSet Bot{};
+    constexpr SEffectSet Top = Bot
+#define VISIT(Name) | EEffect::Name
+        VERSE_ENUM_EFFECTS(VISIT);
+#undef VISIT
+
     // Singular effects
-    constexpr SEffectSet Converges          = SEffectSet{};
+    constexpr SEffectSet Converges          = Bot;
     constexpr SEffectSet Suspends           = EEffect::suspends;
     constexpr SEffectSet Computes           = EEffect::diverges;
     constexpr SEffectSet NoRollback         = EEffect::no_rollback;
@@ -236,8 +242,9 @@ namespace EffectSets
 
     // Contextual defaults
     constexpr SEffectSet ClassAndInterfaceDefault = Transacts;
-    constexpr SEffectSet FunctionDefault    = Transacts | EEffect::no_rollback;
-    constexpr SEffectSet ModuleDefault      = EEffect::diverges;
+    constexpr SEffectSet FunctionDefault = Transacts | EEffect::no_rollback;
+    constexpr SEffectSet ParametricTypeDefault = Converges;
+    constexpr SEffectSet ModuleDefault = EEffect::allocates | EEffect::dictates | EEffect::diverges;
 }
 
 }

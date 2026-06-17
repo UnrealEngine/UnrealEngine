@@ -118,7 +118,7 @@ void FDMMaterialStageFunctionPropertyRowGenerator::AddComponentProperties(FDMCom
 			MaterialInputText = FText::Format(MaterialInputFormat, MaterialInputText);
 			const FName MaterialInputName = *MaterialInputText.ToString();
 
-			for (FDMPropertyHandle& ValuePropertyRow : ValuePropertyRows) //-V1078
+			for (FDMPropertyHandle& ValuePropertyRow : ValuePropertyRows)
 			{
 				ValuePropertyRow.NameToolTipOverride = Description;
 				ValuePropertyRow.CategoryOverrideName = MaterialInputName;

@@ -12,6 +12,7 @@
 #include "PerforceSourceControlState.h"
 #include "SourceControlInitSettings.h"
 
+#include "DataStorage/Handles.h"
 #include "HAL/CriticalSection.h"
 
 class FPerforceConnection;
@@ -54,9 +55,10 @@ public:
 	virtual bool UsesCheckout() const override;
 	virtual bool UsesFileRevisions() const override;
 	virtual bool UsesSnapshots() const override;
+	virtual bool UsesSoftRevertOnDelete() const override;
 	virtual bool AllowsDiffAgainstDepot() const override;
-	virtual TOptional<bool> IsAtLatestRevision() const override;
-	virtual TOptional<int> GetNumLocalChanges() const override;
+	virtual TOptional<bool> HasChangesToSync() const override;
+	virtual TOptional<bool> HasChangesToCheckIn() const override;
 	virtual void Tick() override;
 	virtual TArray< TSharedRef<class ISourceControlLabel> > GetLabels( const FString& InMatchingSpec ) const override;
 	virtual TArray<FSourceControlChangelistRef> GetChangelists( EStateCacheUsage::Type InStateCacheUsage ) override;

@@ -1350,7 +1350,7 @@ namespace AutomationTool
 		/// <returns>Output from the copy operation</returns>
 		static string CopyFile(FileInfo zipFile, DirectoryReference rootDir)
 		{
-			if (BuildHostPlatform.Current.IsRunningOnWine())
+			if (RuntimePlatform.IsRunningOnWine())
 			{
 				string sourceFile = zipFile.FullName;
 				string destFile = Path.Join(rootDir.FullName, zipFile.Name);
@@ -1376,7 +1376,7 @@ namespace AutomationTool
 		/// <exception cref="DirectoryNotFoundException">If source directory wasn't found</exception>
 		static string CopyDirectory(DirectoryReference sourceDir, DirectoryReference destinationDir)
 		{
-			if (BuildHostPlatform.Current.IsRunningOnWine())
+			if (RuntimePlatform.IsRunningOnWine())
 			{
 				return CopyDirectoryDotNet(sourceDir, destinationDir);
 			}
@@ -1428,7 +1428,7 @@ namespace AutomationTool
 			foreach (FileInfo file in dir.GetFiles())
 			{
 				string targetFilePath = Path.Combine(destinationDir.FullName, file.Name);
-				file.CopyTo(targetFilePath);
+				file.CopyTo(targetFilePath, true);
 			}
 
 			foreach (DirectoryInfo subDir in dirs)

@@ -37,13 +37,13 @@ void UMIDIDeviceController::StartupDevice( const int32 InitDeviceID, const int32
 			// Is the device already in use?  If so, spit out a warning
 			if(PMDeviceInfo->opened != 0)
 			{
-				UE_LOG(LogMIDIDevice, Warning, TEXT("Warning while creating a MIDI device controller:  PortMidi reports that device ID %i (%s) is already in use."), PMDeviceID, ANSI_TO_TCHAR(PMDeviceInfo->name));
+				UE_LOGF(LogMIDIDevice, Warning, "Warning while creating a MIDI device controller:  PortMidi reports that device ID %i (%ls) is already in use.", PMDeviceID, ANSI_TO_TCHAR(PMDeviceInfo->name));
 			}
 
 			// Make sure the device is setup for input/output
 			if( PMDeviceInfo->input == 0 )
 			{
-				UE_LOG(LogMIDIDevice, Warning, TEXT( "Warning while creating a MIDI device controller:  PortMidi reports that device ID %i (%s) does is not setup to transmit MIDI data."), PMDeviceID, ANSI_TO_TCHAR(PMDeviceInfo->name));
+				UE_LOGF(LogMIDIDevice, Warning, "Warning while creating a MIDI device controller:  PortMidi reports that device ID %i (%ls) does is not setup to transmit MIDI data.", PMDeviceID, ANSI_TO_TCHAR(PMDeviceInfo->name));
 			}
 
 			// @todo midi: Add options for timing/latency (see timeproc, and pm_Synchronize)
@@ -63,17 +63,17 @@ void UMIDIDeviceController::StartupDevice( const int32 InitDeviceID, const int32
 			{
 				this->PMMIDIInputStream = nullptr;
 				const FString ErrorText = MIDIDeviceInternal::ParsePmError(PMError);
-				UE_LOG(LogMIDIDevice, Error, TEXT("Unable to open input connection to MIDI device ID %i (%s) (PortMidi error: %s)."), PMDeviceID, ANSI_TO_TCHAR(PMDeviceInfo->name), *ErrorText);
+				UE_LOGF(LogMIDIDevice, Error, "Unable to open input connection to MIDI device ID %i (%ls) (PortMidi error: %ls).", PMDeviceID, ANSI_TO_TCHAR(PMDeviceInfo->name), *ErrorText);
 			}
 		}
 		else
 		{
-			UE_LOG(LogMIDIDevice, Error, TEXT("Unable to query information about MIDI device (PortMidi device ID: %i)."), PMDeviceID);
+			UE_LOGF(LogMIDIDevice, Error, "Unable to query information about MIDI device (PortMidi device ID: %i).", PMDeviceID);
 		}
 	}
 	else
 	{
-		UE_LOG(LogMIDIDevice, Error, TEXT("The specified MIDI Buffer Size must be greater than zero."));
+		UE_LOGF(LogMIDIDevice, Error, "The specified MIDI Buffer Size must be greater than zero.");
 	}
 }
 
@@ -105,7 +105,7 @@ void UMIDIDeviceController::ProcessIncomingMIDIEvents()
 		if(PMEventCount < 0)
 		{
 			const FString ErrorText = MIDIDeviceInternal::ParsePmError(static_cast<const PmError>(PMEventCount));
-			UE_LOG(LogMIDIDevice, Error, TEXT("Encountered an error when processing incoming MIDI events for device ID %i (%s) (PortMidi error: %s)."), this->DeviceID, *this->DeviceName, *ErrorText);
+			UE_LOGF(LogMIDIDevice, Error, "Encountered an error when processing incoming MIDI events for device ID %i (%ls) (PortMidi error: %ls).", this->DeviceID, *this->DeviceName, *ErrorText);
 		}
 		else
 		{

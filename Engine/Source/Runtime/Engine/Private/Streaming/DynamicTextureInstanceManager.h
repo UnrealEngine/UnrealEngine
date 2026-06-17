@@ -1,27 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-DynamicTextureInstanceManager.h: Definitions of classes used for texture streaming.
-=============================================================================*/
-
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Streaming/TextureInstanceManager.h"
 #include "Streaming/TextureInstanceTask.h"
-#include "ContentStreaming.h"
 
 /** 
  * A texture/mesh instance manager to manage dynamic components. 
  * The async view generated is duplicated so that the state can change freely.
  */
-class FDynamicRenderAssetInstanceManager : public IRenderAssetInstanceManager
+class FDynamicRenderAssetInstanceManager
 {
 public:
 
 	using FOnSyncDoneDelegate = TFunction<void (const FRemovedRenderAssetArray&)>;
 
-	/** Contructor. */
+	/** Constructor. */
 	FDynamicRenderAssetInstanceManager(FOnSyncDoneDelegate&& InOnSyncDoneDelegate);
 	~FDynamicRenderAssetInstanceManager();
 
@@ -29,43 +22,43 @@ public:
 
 	void IncrementalUpdate(FRemovedRenderAssetArray& RemovedRenderAssets, float Percentage);
 
-	// Get all (non removed) components refered by the manager. Debug only.
-	void GetReferencedComponents(TArray<const UPrimitiveComponent*>& Components);
+	// Iterate all (non removed) components referred by the manager. Debug only.
+	template<typename CallableT>
+	void ForEachReferencedComponent(CallableT&& Callable)
+	{
+		StateSync.SyncAndGetState()->ForEachReferencedComponent(Forward<CallableT>(Callable));
+	}
 
 	/** Remove all pending components that are marked for delete. This prevents searching in the pending list for each entry. */
 	void OnPreGarbageCollect(FRemovedRenderAssetArray& RemovedRenderAssets);
 
-	/*-----------------------------------
-	------ IRenderAssetInstanceManager ------
-	-----------------------------------*/
-
 	/** Return whether this component can be managed by this manager. */
-	bool IsReferenced(const UPrimitiveComponent* Component) const final;
+	bool IsReferenced(const IPrimitiveComponent* Component) const;
 
 	/** Return whether this component is be managed by this manager. */
-	bool CanManage(const UPrimitiveComponent* Component) const final override;
+	bool CanManage(const IPrimitiveComponent* Component) const;
 
 	/** Add a component streaming data, the LevelContext gives support for precompiled data. */
-	EAddComponentResult Add(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity = 0) final override;
+	EAddComponentResult Add(const IPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity = 0);
 
 	/** Remove a component, the RemovedRenderAssets is the list of textures or meshes not referred anymore. */
-	 void Remove(const UPrimitiveComponent* Component, FRemovedRenderAssetArray* RemovedRenderAssets) final override;
+	 void Remove(const IPrimitiveComponent* Component, FRemovedRenderAssetArray* RemovedRenderAssets);
 
 	/** Notify the manager that an async view will be requested on the next frame. */
-	void PrepareAsyncView() final override;
+	void PrepareAsyncView();
 
 	/** Return a view of the data that has to be 100% thread safe. The content is allowed to be updated, but not memory must be reallocated. */
-	const FRenderAssetInstanceView* GetAsyncView(bool bCreateIfNull) final override;
+	const FRenderAssetInstanceView* GetAsyncView(bool bCreateIfNull);
 
 	/** Return the size taken for sub-allocation. */
-	uint32 GetAllocatedSize() const final override;
+	uint32 GetAllocatedSize() const;
 
 	const FRenderAssetInstanceView* GetGameThreadView();
 
 protected:
 	
 	/** Refresh component data (bounds, last render time, min and max view distance) - see TextureInstanceView. */
-	void Refresh(float Percentage) final override;
+	void Refresh(float Percentage);
 
 	void OnCreateViewDone(FRenderAssetInstanceView* InView);
 	void OnRefreshVisibilityDone(int32 BeginIndex, int32 EndIndex, const TArray<int32>& SkippedIndices, int32 FirstFreeBound, int32 LastUsedBound);
@@ -105,5 +98,5 @@ private:
 	int32 PendingDefragDstBoundIndex;
 
 	/** The list of components to be processed (could have duplicates). */
-	TArray<const UPrimitiveComponent*> PendingComponents;
+	TArray<const IPrimitiveComponent*> PendingComponents;
 };

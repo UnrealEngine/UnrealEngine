@@ -13,7 +13,7 @@ ULiveLinkOverNDisplaySettings::ULiveLinkOverNDisplaySettings()
 
 	if (bIsFoundOnCommandLine)
 	{
-		UE_LOG(LogLiveLinkOverNDisplay, Log, TEXT("Overriding LiveLinkOverNDisplay enable flag from command line with value '%s'"), *BoolValue);
+		UE_LOGF(LogLiveLinkOverNDisplay, Log, "Overriding LiveLinkOverNDisplay enable flag from command line with value '%ls'", *BoolValue);
 		bIsEnabledFromCommandLine = BoolValue.ToBool();
 	}
 }

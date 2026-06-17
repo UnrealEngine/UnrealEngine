@@ -25,7 +25,7 @@ namespace UE::TextureShareCore::InterprocessEvent
 			EventHandle = OpenEventA(AccessRights, false, TCHAR_TO_ANSI(*GlobalEventName));
 			if (NULL == EventHandle)
 			{
-				UE_LOG(LogTextureShareCore, Warning, TEXT("OpenEvent(AccessRights=0x%08x, bInherit=false, Name='%s') failed with LastError = %d"), AccessRights, *EventName, GetLastError());
+				UE_LOGF(LogTextureShareCore, Warning, "OpenEvent(AccessRights=0x%08x, bInherit=false, Name='%ls') failed with LastError = %d", AccessRights, *EventName, GetLastError());
 
 				return nullptr;
 			}
@@ -36,7 +36,7 @@ namespace UE::TextureShareCore::InterprocessEvent
 			EventHandle = CreateEventA((SECURITY_ATTRIBUTES*)InSecurityAttributes, true, false, TCHAR_TO_ANSI(*GlobalEventName));
 			if (NULL == EventHandle)
 			{
-				UE_LOG(LogTextureShareCore, Warning, TEXT("CreateEvent(NULL, bInherit=false, Name='%s') failed with LastError = %d"), *EventName, GetLastError());
+				UE_LOGF(LogTextureShareCore, Warning, "CreateEvent(NULL, bInherit=false, Name='%ls') failed with LastError = %d", *EventName, GetLastError());
 
 				return nullptr;
 			}

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenSceneCardCapture.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "NaniteSceneProxy.h"
@@ -14,6 +13,10 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "RenderUtils.h"
 #include "MeshPassUtils.h"
+#include "PSOPrecacheSettings.h"
+#include "Lumen.h"
+#include "Lumen/LumenTracingUtils.h"
+#include "Lumen/LumenSceneData.h"
 
 static TAutoConsoleVariable<float> GLumenSceneSurfaceCacheMeshTargetScreenSize(
 	TEXT("r.LumenScene.SurfaceCache.MeshTargetScreenSize"),
@@ -230,17 +233,21 @@ void CollectLumenCardPSOInitializers(
 
 	FPSOPrecacheData ComputePSOPrecacheData;
 	ComputePSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
-	ComputePSOPrecacheData.SetComputeShader(LumenCardComputeShader);
-#if PSO_PRECACHING_VALIDATE
-	ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
-	ComputePSOPrecacheData.VertexFactoryType = VertexFactoryData.VertexFactoryType;
-	if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+	if (ComputePSOPrecacheData.SetComputeShader(LumenCardComputeShader))
 	{
-		ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
-		ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeShader);
-	}
+		ComputePSOPrecacheData.bRequired = UPSOPrecacheSettingsManager::GetSettings().bNaniteLumenCardRequired;
+#if PSO_PRECACHING_VALIDATE
+		ComputePSOPrecacheData.ResourceName = Material.GetAssetName();
+		ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
+		ComputePSOPrecacheData.VertexFactoryType = VertexFactoryData.VertexFactoryType;
+		if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+		{
+			ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
+			ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeInitializer);
+		}
 #endif // PSO_PRECACHING_VALIDATE
-	PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));
+		PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));
+	}
 }
 
 void RecordLumenCardParameters(
@@ -249,10 +256,11 @@ void RecordLumenCardParameters(
 	TUniformBufferRef<FLumenCardOutputs> Outputs
 )
 {
+	check(!ShadingCommand.IsBindless());
 	FRHIComputeShader* ComputeShaderRHI = ShadingCommand.Pipeline->ComputeShader;
 	const bool bNoDerivativeOps = !!ShadingCommand.Pipeline->bNoDerivativeOps;
 
-	ShadingCommand.PassData.X = ShadingCommand.ShadingBin; // Active Shading Bin
+	ShadingCommand.PassData.X = ShadingCommand.ArgsIndex; // Active Shading Bin
 	ShadingCommand.PassData.Y = bNoDerivativeOps ? 0 /* Pixel Binning */ : 1 /* Quad Binning */;
 	ShadingCommand.PassData.Z = uint32(ENaniteMeshPass::LumenCardCapture);
 	ShadingCommand.PassData.W = 0; // Unused
@@ -273,7 +281,8 @@ bool LoadLumenCardPipeline(
 	const FScene& Scene,
 	FSceneProxyBase* SceneProxy,
 	FSceneProxyBase::FMaterialSection& Section,
-	FNaniteShadingPipeline& ShadingPipeline
+	FNaniteShadingPipeline& ShadingPipeline,
+	FGraphEventArray& OutAsyncPSOCompileEvents
 )
 {
 	const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
@@ -321,10 +330,25 @@ bool LoadLumenCardPipeline(
 	{
 		MaterialProxy = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
 		bLoaded = LoadShadingMaterial(MaterialProxy);
-	}
+	}	
 
 	if (bLoaded)
 	{
+		// check if PSOs are compiled
+		if (PipelineStateCache::IsPSOPrecachingEnabled())
+		{
+			FGraphEventRef CompletionEvent;		
+			FPSOPrecacheRequestID PSOPrecacheRequestID;
+			EPSOPrecacheResult PSOPrecacheResult = PipelineStateCache::CheckPipelineStateInCache(LumenCardComputeShader.GetComputeShader(), CompletionEvent, PSOPrecacheRequestID);
+			if (PSOPrecacheResult == EPSOPrecacheResult::Active)
+			{
+				check(CompletionEvent.IsValid());
+				OutAsyncPSOCompileEvents.Add(CompletionEvent);
+				PipelineStateCache::BoostPrecachePriority(EPSOPrecachePriority::High, PSOPrecacheRequestID);
+				bLoaded = false;
+			}
+		}
+
 		ShadingPipeline.MaterialProxy		= MaterialProxy;
 		ShadingPipeline.Material			= MaterialProxy->GetMaterialNoFallback(FeatureLevel);
 		ShadingPipeline.BoundTargetMask		= 0x0u; //LumenCardComputeShader->GetBoundTargetMask();
@@ -333,7 +357,8 @@ bool LoadLumenCardPipeline(
 		ShadingPipeline.bIsMasked			= !!Section.MaterialRelevance.bMasked; // TODO: Force off?
 		ShadingPipeline.bNoDerivativeOps	= HasNoDerivativeOps(ShadingPipeline.ComputeShader);
 		ShadingPipeline.bVoxel				= false;
-		ShadingPipeline.MaterialBitFlags	= PackMaterialBitFlags(*ShadingPipeline.Material, ShadingPipeline.BoundTargetMask, ShadingPipeline.bNoDerivativeOps, false);
+		ShadingPipeline.bCurve				= false;
+		ShadingPipeline.MaterialBitFlags	= PackMaterialBitFlags(*ShadingPipeline.Material, ShadingPipeline.BoundTargetMask, ShadingPipeline.bNoDerivativeOps, false, false);
 
 		ShadingPipeline.LumenCardData = MakePimpl<FNaniteLumenCardData, EPimplPtrMode::DeepCopy>();
 		ShadingPipeline.LumenCardData->TypedShader = LumenCardComputeShader;
@@ -629,7 +654,6 @@ FMeshPassProcessor* CreateLumenCardCapturePassProcessor(ERHIFeatureLevel::Type F
 REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(LumenCardCapturePass, CreateLumenCardCapturePassProcessor, EShadingPath::Deferred, EMeshPass::LumenCardCapture, EMeshPassFlags::CachedMeshCommands);
 
 FCardPageRenderData::FCardPageRenderData(
-	const FViewInfo& InMainView,
 	const FLumenCard& InLumenCard,
 	FVector4f InCardUVRect,
 	FIntRect InCardCaptureAtlasRect,
@@ -646,10 +670,10 @@ FCardPageRenderData::FCardPageRenderData(
 	, CardUVRect(InCardUVRect)
 	, CardCaptureAtlasRect(InCardCaptureAtlasRect)
 	, SurfaceCacheAtlasRect(InSurfaceCacheAtlasRect)
-	, CardWorldOBB(InLumenCard.WorldOBB)
+	, CardWorldOBB(InLumenCard.GetWorldOBB())
 	, bHeightField(InLumenCard.bHeightfield)
 	, bResampleLastLighting(bInResampleLastLighting)
-	, DilationMode(InLumenCard.DilationMode)
+	, DilationMode(InLumenCard.GetDilationMode())
 	, bAxisXFlipped(bInAxisXFlipped)
 	, CopyCardIndex(InCopyCardIndex)
 {
@@ -659,25 +683,14 @@ FCardPageRenderData::FCardPageRenderData(
 		GLumenSceneSurfaceCacheNaniteLandscapeLODScaleFactor.GetValueOnRenderThread() :
 		GLumenSceneSurfaceCacheNaniteLODScaleFactor.GetValueOnRenderThread();
 
-	UpdateViewMatrices(InMainView);
+	CacheProjectionMatrix();
 }
 
 FCardPageRenderData::~FCardPageRenderData() = default;
 
-void FCardPageRenderData::UpdateViewMatrices(const FViewInfo& MainView)
+void FCardPageRenderData::CacheProjectionMatrix()
 {
-	ensureMsgf(FVector::DotProduct(CardWorldOBB.AxisX, FVector::CrossProduct(CardWorldOBB.AxisY, CardWorldOBB.AxisZ)) < 0.0f, TEXT("Card has wrong handedness"));
-
-	// Moved lower as workaround for MSVC 14.44.35211 bug - portions of these calls are incorrectly optimized out on some platforms when done before the ProjectionMatrix setup
-	/*FMatrix ViewRotationMatrix = FMatrix::Identity;
-	ViewRotationMatrix.SetColumn(0, CardWorldOBB.AxisX);
-	ViewRotationMatrix.SetColumn(1, CardWorldOBB.AxisY);
-	ViewRotationMatrix.SetColumn(2, -CardWorldOBB.AxisZ);*/
-
-	FVector ViewLocation(CardWorldOBB.Origin);
-	FVector FaceLocalExtent(CardWorldOBB.Extent);
-	// Pull the view location back so the entire box is in front of the near plane
-	ViewLocation += FVector(FaceLocalExtent.Z * CardWorldOBB.AxisZ);
+	const FVector FaceLocalExtent(CardWorldOBB.Extent);
 
 	const float NearPlane = 0.0f;
 	const float FarPlane = FaceLocalExtent.Z * 2.0f;
@@ -702,27 +715,36 @@ void FCardPageRenderData::UpdateViewMatrices(const FViewInfo& MainView)
 		ZOffset);
 
 	ProjectionMatrixUnadjustedForRHI = ProjectionMatrix;
+}
 
-	// Moved lower as workaround for MSVC 14.44.35211 bug - see above
+void FCardPageRenderData::GetViewMatrices(const FViewInfo& MainView, FViewMatrices& OutViewMatrices) const
+{
+	ensureMsgf(FVector3f::DotProduct(CardWorldOBB.AxisX, FVector3f::CrossProduct(CardWorldOBB.AxisY, CardWorldOBB.AxisZ)) < 0.0f, TEXT("Card has wrong handedness"));
+
+	FVector ViewLocation(CardWorldOBB.Origin);
+	FVector FaceLocalExtent(CardWorldOBB.Extent);
+	// Pull the view location back so the entire box is in front of the near plane
+	ViewLocation += FVector(FaceLocalExtent.Z * CardWorldOBB.AxisZ);
+
 	FMatrix ViewRotationMatrix = FMatrix::Identity;
-	ViewRotationMatrix.SetColumn(0, CardWorldOBB.AxisX);
-	ViewRotationMatrix.SetColumn(1, CardWorldOBB.AxisY);
-	ViewRotationMatrix.SetColumn(2, -CardWorldOBB.AxisZ);
+	ViewRotationMatrix.SetColumn(0, FVector(CardWorldOBB.AxisX));
+	ViewRotationMatrix.SetColumn(1, FVector(CardWorldOBB.AxisY));
+	ViewRotationMatrix.SetColumn(2, -FVector(CardWorldOBB.AxisZ));
 
 	FViewMatrices::FMinimalInitializer Initializer;
 	Initializer.ViewRotationMatrix = ViewRotationMatrix;
 	Initializer.ViewOrigin = ViewLocation;
-	Initializer.ProjectionMatrix = ProjectionMatrix;
+	Initializer.ProjectionMatrix = ProjectionMatrixUnadjustedForRHI;
 	Initializer.ConstrainedViewRect = MainView.SceneViewInitOptions.GetConstrainedViewRect();
 	Initializer.StereoPass = MainView.SceneViewInitOptions.StereoPass;
 
-	ViewMatrices = FViewMatrices(Initializer);
+	OutViewMatrices = FViewMatrices(Initializer);
 }
 
 void FCardPageRenderData::PatchView(const FScene* Scene, FViewInfo* View) const
 {
 	View->ProjectionMatrixUnadjustedForRHI = ProjectionMatrixUnadjustedForRHI;
-	View->ViewMatrices = ViewMatrices;
+	GetViewMatrices(*View, View->ViewMatrices);
 	View->ViewRect = CardCaptureAtlasRect;
 
 	FBox VolumeBounds[TVC_MAX];
@@ -770,7 +792,7 @@ void LumenScene::AddCardCaptureDraws(
 		{
 			FPrimitiveComponentId SourceLandscapeComponentId;
 
-			if (PrimitiveGroup.bLandscape)
+			if (PrimitiveGroup.IsLandscape())
 			{
 				// Capture using the Nanite proxy if there is matching one
 				FPrimitiveSceneInfo const* const* Found = Scene->LandscapeToNaniteProxyMap.Find(PrimitiveSceneInfo->PrimitiveComponentId);
@@ -798,7 +820,7 @@ void LumenScene::AddCardCaptureDraws(
 					}
 				}
 
-				if (PrimitiveGroup.bLandscape)
+				if (PrimitiveGroup.IsLandscape())
 				{
 					// Nanite landscape mesh may be merged from multiple landscape components and each component becomes a material section.
 					// Here we find the source component material so we don't attempt to shade its cards using materials from other components.
@@ -821,7 +843,7 @@ void LumenScene::AddCardCaptureDraws(
 			{
 				int32 LODToRender = 0;
 
-				if (PrimitiveGroup.bLandscape)
+				if (PrimitiveGroup.IsLandscape())
 				{
 					// Landscape can't use last LOD, as it's a single quad with only 4 distinct heightfield values
 					// Also selected LOD needs to to match FLandscapeSectionLODUniformParameters uniform buffers
@@ -858,7 +880,7 @@ void LumenScene::AddCardCaptureDraws(
 					const FStaticMeshBatchRelevance& StaticMeshRelevance = PrimitiveSceneInfo->StaticMeshRelevances[MeshIndex];
 					const FStaticMeshBatch& StaticMesh = PrimitiveSceneInfo->StaticMeshes[MeshIndex];
 
-					bool bBuildMeshDrawCommands = (PrimitiveGroup.bLandscape ? StaticMeshRelevance.bUseForLumenSceneCapture : StaticMeshRelevance.bUseForMaterial) && StaticMeshRelevance.GetLODIndex() == LODToRender;
+					bool bBuildMeshDrawCommands = (PrimitiveGroup.IsLandscape() ? StaticMeshRelevance.bUseForLumenSceneCapture : StaticMeshRelevance.bUseForMaterial) && StaticMeshRelevance.GetLODIndex() == LODToRender;
 
 					if (bBuildMeshDrawCommands)
 					{

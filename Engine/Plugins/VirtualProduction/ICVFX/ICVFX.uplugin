@@ -50,6 +50,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "MultiUserClient",
+			"Enabled": true
+		},
+		{
 			"Name": "LiveLink",
 			"Enabled": true
 		},
@@ -71,10 +75,6 @@
 		},
 		{
 			"Name": "MediaFrameworkUtilities",
-			"Enabled": true
-		},
-		{
-			"Name": "MultiUserClient",
 			"Enabled": true
 		},
 		{

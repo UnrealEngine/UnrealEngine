@@ -15,6 +15,9 @@ UMetaHumanMovieSceneMediaTrack::UMetaHumanMovieSceneMediaTrack(const FObjectInit
 
 	// This disables the "Add Section" entry in the track's context menu
 	SupportedBlendTypes = FMovieSceneBlendTypeField::None();
+
+	// This is needed for frame accurate updates
+	bSynchronousScrubbing = true;
 }
 
 UMovieSceneSection* UMetaHumanMovieSceneMediaTrack::AddNewMediaSourceOnRow(UMediaSource& MediaSource, FFrameNumber Time, int32 RowIndex)

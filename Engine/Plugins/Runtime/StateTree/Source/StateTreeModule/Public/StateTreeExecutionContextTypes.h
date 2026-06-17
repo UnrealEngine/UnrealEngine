@@ -41,8 +41,10 @@ namespace UE::StateTree::ExecutionContext
 
 		virtual FFrameAndParent GetExecutionFrame(UE::StateTree::FActiveFrameID ID) = 0;
 		virtual UE::StateTree::FActiveState GetStateHandle(UE::StateTree::FActiveStateID ID) const = 0;
+		virtual TConstArrayView<FStateTreeExecutionFrame> GetTemporaryFrames() const = 0;
 	};
 
+	UE_API const FStateTreeExecutionFrame* FindExecutionFrame(FActiveFrameID InFrameID, TConstArrayView<FStateTreeExecutionFrame> InActiveFrames, TConstArrayView<FStateTreeExecutionFrame> InTemporaryFrames);
 } // UE::StateTree::ExecutionContext
 
 #undef UE_API

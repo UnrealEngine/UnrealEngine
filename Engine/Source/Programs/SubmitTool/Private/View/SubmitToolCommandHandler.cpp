@@ -65,7 +65,7 @@ void FSubmitToolCommandHandler::OnWidgetReflectCommandPressed()
 
 void FSubmitToolCommandHandler::OnHelpCommandPressed()
 {
-	UE_LOG(LogSubmitToolDebug, Log, TEXT("OnHelpCommandPressed"));
+	UE_LOGF(LogSubmitToolDebug, Log, "OnHelpCommandPressed");
 
 	FSlateApplication& SlateApplicaton = FSlateApplication::Get();
 
@@ -102,7 +102,7 @@ void FSubmitToolCommandHandler::OnHelpCommandPressed()
 
 void FSubmitToolCommandHandler::OnExitCommandPressed()
 {
-	UE_LOG(LogSubmitToolDebug, Log, TEXT("OnExitCommandPressed"));
+	UE_LOGF(LogSubmitToolDebug, Log, "OnExitCommandPressed");
 
 	FSlateApplication& SlateApplicaton = FSlateApplication::Get();
 

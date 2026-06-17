@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MuR/Ptr.h"
-#include "MuR/RefCounted.h"
+#include "MuR/Types.h"
 #include "MuT/Node.h"
 #include "MuT/NodeMesh.h"
 
@@ -20,10 +20,11 @@ namespace UE::Mutable::Private
 	public:
 
 		Ptr<NodeMesh> Source;
+    	
 		Ptr<NodeMesh> ClipMesh;
 
-	public:
-
+    	EFaceCullStrategy FaceCullStrategy = EFaceCullStrategy::AllVerticesCulled;
+    	
 		// Node interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }
@@ -31,7 +32,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		inline ~NodeMeshClipWithMesh() {}
+		inline ~NodeMeshClipWithMesh() = default;
 
 	private:
 

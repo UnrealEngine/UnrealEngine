@@ -85,7 +85,7 @@ void UNiagaraNodeDataSetBase::PostLoad()
 
 	/*if (ExternalStructAsset != nullptr)
 	{
-		UE_LOG(LogNiagaraEditor, Display, TEXT("Niagara script '%s' references struct asset '%s'"), *GetFullName(), *ExternalStructAsset->GetFullName());
+		UE_LOGF(LogNiagaraEditor, Display, "Niagara script '%ls' references struct asset '%ls'", *GetFullName(), *ExternalStructAsset->GetFullName());
 	}*/
 
 	// The struct asset can still be nullptr, so make sure to synchronize only if it's valid
@@ -125,7 +125,7 @@ bool UNiagaraNodeDataSetBase::IsSynchronizedWithStruct(bool bIgnoreConditionVari
 					bFoundIssues = true;
 					if (bLogIssues)
 					{
-						UE_LOG(LogNiagaraEditor, Warning, TEXT("%s Unable to find matching variable for struct property: '%s' ... possible add?"), *GetPathNameSafe(this), *GetPathNameSafe(Property));
+						UE_LOGF(LogNiagaraEditor, Warning, "%ls Unable to find matching variable for struct property: '%ls' ... possible add?", *GetPathNameSafe(this), *GetPathNameSafe(Property));
 					}
 					if (Issues != nullptr)
 					{
@@ -142,7 +142,7 @@ bool UNiagaraNodeDataSetBase::IsSynchronizedWithStruct(bool bIgnoreConditionVari
 							bFoundIssues = true;
 							if (bLogIssues)
 							{
-								UE_LOG(LogNiagaraEditor, Warning, TEXT("%s Matching variable for struct property '%s', but different type:  Existing Type:'%s' vs New Type:'%s' ... possible type change in user-defined struct?"), *GetPathNameSafe(this), *GetPathNameSafe(Property), *VarFound->GetType().GetName(), *TypeDefFound.GetName());
+								UE_LOGF(LogNiagaraEditor, Warning, "%ls Matching variable for struct property '%ls', but different type:  Existing Type:'%ls' vs New Type:'%ls' ... possible type change in user-defined struct?", *GetPathNameSafe(this), *GetPathNameSafe(Property), *VarFound->GetType().GetName(), *TypeDefFound.GetName());
 							}
 							if (Issues != nullptr)
 							{
@@ -155,7 +155,7 @@ bool UNiagaraNodeDataSetBase::IsSynchronizedWithStruct(bool bIgnoreConditionVari
 						bFoundIssues = true;
 						if (bLogIssues)
 						{
-							UE_LOG(LogNiagaraEditor, Warning, TEXT("%s Matching variable for struct property '%s', but different type:  Existing Type:'%s' vs New Type:'Unsupported' ... possible type change in user-defined struct?"), *GetPathNameSafe(this), *GetPathNameSafe(Property), *VarFound->GetType().GetName());
+							UE_LOGF(LogNiagaraEditor, Warning, "%ls Matching variable for struct property '%ls', but different type:  Existing Type:'%ls' vs New Type:'Unsupported' ... possible type change in user-defined struct?", *GetPathNameSafe(this), *GetPathNameSafe(Property), *VarFound->GetType().GetName());
 						}
 						if (Issues != nullptr)
 						{
@@ -186,7 +186,7 @@ bool UNiagaraNodeDataSetBase::IsSynchronizedWithStruct(bool bIgnoreConditionVari
 					bFoundIssues = true;
 					if (bLogIssues)
 					{
-						UE_LOG(LogNiagaraEditor, Warning, TEXT("%s Unable to find matching struct property for variable: '%s' ... possible removal?"), *GetPathNameSafe(this), *Var.GetName().ToString());
+						UE_LOGF(LogNiagaraEditor, Warning, "%ls Unable to find matching struct property for variable: '%ls' ... possible removal?", *GetPathNameSafe(this), *Var.GetName().ToString());
 					}
 
 					if (Issues != nullptr)
@@ -202,7 +202,7 @@ bool UNiagaraNodeDataSetBase::IsSynchronizedWithStruct(bool bIgnoreConditionVari
 	{
 		if (bLogIssues)
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("%s Unable to find matching Niagara Type: %s"), *GetPathNameSafe(this), *DataSet.Name.ToString());
+			UE_LOGF(LogNiagaraEditor, Warning, "%ls Unable to find matching Niagara Type: %ls", *GetPathNameSafe(this), *DataSet.Name.ToString());
 		}
 
 		if (Issues != nullptr)
@@ -313,7 +313,7 @@ bool UNiagaraNodeDataSetBase::SynchronizeWithStruct()
 		}
 		else
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("Could not add property %s in struct %s to NiagaraNodeDataSetBase, class %s"), *Property->GetName(), *ExternalStructAsset->GetName(), ExternalStructAsset->GetClass() ? *ExternalStructAsset->GetClass()->GetName() : *FString("nullptr"));
+			UE_LOGF(LogNiagaraEditor, Warning, "Could not add property %ls in struct %ls to NiagaraNodeDataSetBase, class %ls", *Property->GetName(), *ExternalStructAsset->GetName(), ExternalStructAsset->GetClass() ? *ExternalStructAsset->GetClass()->GetName() : *FString("nullptr"));
 		}
 	}
 

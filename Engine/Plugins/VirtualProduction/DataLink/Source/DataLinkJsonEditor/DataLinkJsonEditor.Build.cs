@@ -8,6 +8,13 @@ public class DataLinkJsonEditor : ModuleRules
     {
         PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+                "Json",
+			}
+		);
+
         PrivateDependencyModuleNames.AddRange(
             new string[]
             {
@@ -18,7 +25,6 @@ public class DataLinkJsonEditor : ModuleRules
                 "CoreUObject",
                 "DataLinkEditor",
                 "Engine",
-                "Json",
                 "JsonUtilities",
                 "Slate",
                 "SlateCore",

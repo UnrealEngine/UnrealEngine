@@ -196,7 +196,7 @@ EMovieGraphValueType UMoviePipelineEdGraphNodeBase::GetValueTypeFromPinType(cons
 		return *FoundValueType;
 	}
 
-	UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to convert pin type: category [%s], sub-category [%s]"), *InPinType.PinCategory.ToString(), *InPinType.PinSubCategory.ToString());
+	UE_LOGF(LogMovieRenderPipeline, Warning, "Unable to convert pin type: category [%ls], sub-category [%ls]", *InPinType.PinCategory.ToString(), *InPinType.PinSubCategory.ToString());
 	return EMovieGraphValueType::None;
 }
 
@@ -423,19 +423,23 @@ void UMoviePipelineEdGraphNode::PromotePropertyToVariable(const FMovieGraphPrope
 		UObject* ValueTypeObject = const_cast<UObject*>(TargetProperty.ValueTypeObject.Get());
 		NewGraphVariable->SetValueType(TargetProperty.ValueType, ValueTypeObject);
 
-		// When promoting, set the variable's default value to the connected property's current value. That will ensure that there's no
-		// behavior change in the graph after the promotion.
+		// When promoting, set the variable's default value. The node can optionally provide a custom
+		// default value (eg, for properties that have special behavior when not overridden). Otherwise,
+		// use the property's current value so there's no behavior change in the graph after the promotion.
 		{
 			FString TargetPropertyValue;
-			if (TargetProperty.bIsDynamicProperty)
+			if (!RuntimeNode->GetCustomPromotionDefaultValue(TargetProperty, TargetPropertyValue))
 			{
-				RuntimeNode->GetDynamicPropertyValue(TargetProperty.Name, TargetPropertyValue); 
+				if (TargetProperty.bIsDynamicProperty)
+				{
+					RuntimeNode->GetDynamicPropertyValue(TargetProperty.Name, TargetPropertyValue);
+				}
+				else if (const FProperty* TargetFProperty = FindFProperty<FProperty>(RuntimeNode->GetClass(), TargetProperty.Name))
+				{
+					TargetFProperty->ExportTextItem_InContainer(TargetPropertyValue, RuntimeNode, nullptr, RuntimeNode, PPF_None);
+				}
 			}
-			else if (const FProperty* TargetFProperty = FindFProperty<FProperty>(RuntimeNode->GetClass(), TargetProperty.Name))
-			{
-				TargetFProperty->ExportTextItem_InContainer(TargetPropertyValue, RuntimeNode, nullptr, RuntimeNode, PPF_None);
-			}
-			
+
 			NewGraphVariable->SetValueSerializedString(TargetPropertyValue);
 		}
 
@@ -663,7 +667,7 @@ void UMoviePipelineEdGraphNodeBase::PostLoad()
 		// This should really be a warning, but currently you cannot delete an invalid node. So even if a user bypasses/disconnects an invalid node,
 		// they'll see this warning every time they render, which isn't ideal. There will be plenty of other warnings/errors that show up if they
 		// do not bypass the node.
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Found an invalid node during PostLoad(). It's probably from a plugin which is not currently loaded."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "Found an invalid node during PostLoad(). It's probably from a plugin which is not currently loaded.");
 		return;
 	}
 

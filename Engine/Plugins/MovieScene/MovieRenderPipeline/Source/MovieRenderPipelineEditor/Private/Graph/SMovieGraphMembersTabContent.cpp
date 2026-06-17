@@ -64,20 +64,22 @@ namespace UE::MovieGraph::Private
 		return SelectedMembers;
 	}
 
-	static bool GetIconAndColorFromDataType(const UMovieGraphVariable* InGraphVariable, const FSlateBrush*& OutPrimaryBrush, FSlateColor& OutIconColor, const FSlateBrush*& OutSecondaryBrush, FSlateColor& OutSecondaryColor)
+	static bool GetIconAndColorFromDataType(const UMovieGraphMember* InGraphMember, const FSlateBrush*& OutPrimaryBrush, FSlateColor& OutIconColor, const FSlateBrush*& OutSecondaryBrush, FSlateColor& OutSecondaryColor)
 	{
-		if (!InGraphVariable)
+		if (!InGraphMember)
 		{
 			return false;
 		}
 		
-		constexpr bool bIsBranch = false;
+		const UMovieGraphInterfaceBase* InterfaceBase = Cast<UMovieGraphInterfaceBase>(InGraphMember);
+		const bool bIsBranch = InterfaceBase ? InterfaceBase->bIsBranch : false;
 		constexpr bool bIsWildcard = false;
-		const FEdGraphPinType PinType = UMoviePipelineEdGraphNodeBase::GetPinType(InGraphVariable->GetValueType(), bIsBranch, bIsWildcard, InGraphVariable->GetValueTypeObject());
+		const FEdGraphPinType PinType = UMoviePipelineEdGraphNodeBase::GetPinType(InGraphMember->GetValueType(), bIsBranch, bIsWildcard, InGraphMember->GetValueTypeObject());
 
 		OutPrimaryBrush = FAppStyle::GetBrush("Kismet.AllClasses.VariableIcon");
-		OutIconColor = UMovieGraphSchema::GetTypeColor(PinType.PinCategory, PinType.PinSubCategory);
+		OutIconColor = GetDefault<UMovieGraphSchema>()->GetPinTypeColor(PinType);
 		OutSecondaryBrush = nullptr;
+		OutSecondaryColor = FSlateColor(FLinearColor::Transparent);
 		
 		return true;
 	}
@@ -158,25 +160,30 @@ FReply SMovieGraphMembersTabContent::OnCategoryDragged(const FText& InCategory, 
 
 TSharedRef<SWidget> SMovieGraphMembersTabContent::CreateActionWidget(FCreateWidgetForActionData* InCreateData) const
 {
-	// For variables, show an icon w/ the color representing the variable's type (in addition to the variable name)
-	if (InCreateData->Action->GetSectionID() == static_cast<uint32>(EActionSection::Variables))
+	const uint32 SectionID = InCreateData->Action->GetSectionID();
+
+	// For variables, inputs, and outputs, show an icon w/ the color representing the member's type (in addition to the member name)
+	if (SectionID == static_cast<uint32>(EActionSection::Variables)
+		|| SectionID == static_cast<uint32>(EActionSection::Inputs)
+		|| SectionID == static_cast<uint32>(EActionSection::Outputs))
 	{
-		const FMovieGraphSchemaAction_NewVariableNode* VariableAction =
-			static_cast<FMovieGraphSchemaAction_NewVariableNode*>(InCreateData->Action.Get());
-		const UMovieGraphVariable* Variable = Cast<UMovieGraphVariable>(VariableAction->ActionTarget);
-		const FEdGraphPinType PinType = Variable
-			? UMoviePipelineEdGraphNodeBase::GetPinType(Variable->GetValueType(), false, false, Variable->GetValueTypeObject())
-			: FEdGraphPinType();
-		const FLinearColor PinColor = CurrentGraph->PipelineEdGraph->GetSchema()->GetPinTypeColor(PinType);
-		
+		const FMovieGraphSchemaAction* GraphAction = static_cast<FMovieGraphSchemaAction*>(InCreateData->Action.Get());
+		const UMovieGraphMember* Member = Cast<UMovieGraphMember>(GraphAction->ActionTarget);
+
+		const FSlateBrush* PrimaryBrush = FAppStyle::GetBrush("Kismet.AllClasses.VariableIcon");
+		FSlateColor IconColor = FSlateColor(FLinearColor::White);
+		const FSlateBrush* SecondaryBrush = nullptr;
+		FSlateColor SecondaryColor;
+		UE::MovieGraph::Private::GetIconAndColorFromDataType(Member, PrimaryBrush, IconColor, SecondaryBrush, SecondaryColor);
+
 		const TSharedPtr<SHorizontalBox> RowBox = SNew(SHorizontalBox);
 		RowBox->AddSlot()
 			.AutoWidth()
 			.Padding(0, 0, 5, 0)
 			[
 				SNew(SImage)
-				.Image(FAppStyle::GetBrush("Kismet.AllClasses.VariableIcon"))
-				.ColorAndOpacity(PinColor)
+				.Image(PrimaryBrush)
+				.ColorAndOpacity(IconColor)
 			];
 			
 		RowBox->AddSlot()

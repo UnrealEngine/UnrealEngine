@@ -17,7 +17,7 @@ TEST_CASE("UE::Testing::WarnFilterScope")
 			bFiltered = FCString::Strcmp(Message, TEXT("Test Message")) == 0 && Verbosity == ELogVerbosity::Type::Warning && Category == TEXT("LogTesting");
 			return bFiltered;
 		});
-	UE_LOG(LogTesting, Warning, TEXT("Test Message"));
+	UE_LOGF(LogTesting, Warning, "Test Message");
 	CHECK(bFiltered);
 }
 

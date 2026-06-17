@@ -280,6 +280,7 @@ struct EAssetCategoryPaths
 	static UE_API FAssetCategoryPath Audio;
 	static UE_API FAssetCategoryPath Blueprint;
 	static UE_API FAssetCategoryPath Cinematics;
+	static UE_API FAssetCategoryPath Data;
 	static UE_API FAssetCategoryPath Foliage;
 	static UE_API FAssetCategoryPath FX;
 	static UE_API FAssetCategoryPath Gameplay;
@@ -331,16 +332,16 @@ public:
 	TArray<FAssetFilterData> Filters;
 };
 
-
+DECLARE_DELEGATE_RetVal(bool, FIsActionPlaying)
 struct FAssetActionThumbnailOverlayInfo
 {
 public:
+	UE_DEPRECATED(5.8, "Please use the IsActionPlayingDelegate instead.")
 	/** Image widget displayed in the top left border */
 	TSharedPtr<SWidget> ActionImageWidget;
 
-	UE_DEPRECATED(5.6, "Please use the ActionButtonArgs instead")
-	/** Button widget displayed in the center when hovering the thumbnail */
-	TSharedPtr<SWidget> ActionButtonWidget;
+	/** Attach your IsPlaying action to this delegate that will be used to decide on the action image to use */
+	FIsActionPlaying IsActionPlayingDelegate;
 
 	/** Button Args used to construct the Action Button */
 	SButton::FArguments ActionButtonArgs;
@@ -465,7 +466,7 @@ public:
 public:
 	
 	/** Returns the name of this type */
-	virtual FText GetAssetDisplayName() const PURE_VIRTUAL(UAssetDefinition::GetAssetDisplayName, ensureMsgf(false && "NotImplemented", TEXT("NotImplemented")); return FText(); );
+	virtual FText GetAssetDisplayName() const PURE_VIRTUAL(UAssetDefinition::GetAssetDisplayName, (void)ensureMsgf(false && "NotImplemented", TEXT("NotImplemented")); return FText(); );
 
 	/**
 	 * Returns the name of this type, but allows overriding the default on a specific instance of the asset.  This
@@ -476,10 +477,10 @@ public:
 	virtual FText GetAssetDisplayName(const FAssetData& AssetData) const { return GetAssetDisplayName(); }
 
 	/** Get the supported class of this type. */
-	virtual TSoftClassPtr<UObject> GetAssetClass() const PURE_VIRTUAL(UAssetDefinition::GetAssetClass, ensureMsgf(false && "NotImplemented", TEXT("NotImplemented")); return TSoftClassPtr<UClass>(); );
+	virtual TSoftClassPtr<UObject> GetAssetClass() const PURE_VIRTUAL(UAssetDefinition::GetAssetClass, (void)ensureMsgf(false && "NotImplemented", TEXT("NotImplemented")); return TSoftClassPtr<UClass>(); );
 
 	/** Returns the color associated with this type */
-	virtual FLinearColor GetAssetColor() const PURE_VIRTUAL(UAssetDefinition::GetAssetColor, ensureMsgf(false && "NotImplemented", TEXT("NotImplemented")); return FColor::Red; );
+	virtual FLinearColor GetAssetColor() const PURE_VIRTUAL(UAssetDefinition::GetAssetColor, (void)ensureMsgf(false && "NotImplemented", TEXT("NotImplemented")); return FColor::Red; );
 
 	/** Returns additional tooltip information for the specified asset, if it has any. */
 	virtual FText GetAssetDescription(const FAssetData& AssetData) const { return FText::GetEmpty(); }
@@ -505,7 +506,7 @@ public:
 		return FAssetOpenSupport(OpenSupportArgs.OpenMethod,OpenSupportArgs.OpenMethod == EAssetOpenMethod::Edit); 
 	}
 	
-	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const PURE_VIRTUAL(UAssetDefinition::OpenAsset, ensureMsgf(false && "NotImplemented", TEXT("NotImplemented")); return EAssetCommandResult::Unhandled; );
+	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const PURE_VIRTUAL(UAssetDefinition::OpenAsset, (void)ensureMsgf(false && "NotImplemented", TEXT("NotImplemented")); return EAssetCommandResult::Unhandled; );
 
 	virtual EAssetCommandResult ActivateAssets(const FAssetActivateArgs& ActivateArgs) const 
 	{
@@ -644,7 +645,6 @@ public:
 	// 3. If you add a new function, please create a struct for the Args.  We'll be able to upgrade things easier.
 	//    Please continue to use EAssetCommandResult and FAssetSupportResponse, for those kinds of commands.
 
-protected:
 	UE_API virtual bool CanRegisterStatically() const;
 
 protected:

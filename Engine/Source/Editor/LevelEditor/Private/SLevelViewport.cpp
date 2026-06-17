@@ -72,13 +72,16 @@
 #include "SActorPilotViewportToolbar.h"
 #include "Engine/LocalPlayer.h"
 #include "Slate/SGameLayerManager.h"
+#include "Slate/DebugCanvas.h"
 #include "FoliageType.h"
 #include "IVREditorModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "BufferVisualizationMenuCommands.h"
 #include "NaniteVisualizationMenuCommands.h"
+#include "RayTracingDebugVisualizationMenuCommands.h"
 #include "LumenVisualizationMenuCommands.h"
+#include "MegaLightsVisualizationMenuCommands.h"
 #include "SubstrateVisualizationMenuCommands.h"
 #include "VirtualShadowMapVisualizationMenuCommands.h"
 #include "VirtualTextureVisualizationMenuCommands.h"
@@ -122,10 +125,6 @@ static FAutoConsoleCommand EnableInViewportMenu(TEXT("Editor.EnableInViewportMen
 bool SLevelViewport::bInViewportMenuEnabled = false;
 
 #define LOCTEXT_NAMESPACE "LevelViewport"
-
-// @todo Slate Hack: Disallow game UI to be used in play in viewport until GWorld problem is fixed
-// Currently Slate has no knowledge of a world and cannot switch it before input events,etc
-#define ALLOW_PLAY_IN_VIEWPORT_GAMEUI 1
 
 namespace SLevelViewportPIEAnimation
 {
@@ -297,6 +296,8 @@ bool SLevelViewport::IsInForegroundTab() const
 
 void SLevelViewport::Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InConstructionArguments)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SLevelViewport::Construct);
+
 	GetMutableDefault<ULevelEditorViewportSettings>()->OnSettingChanged().AddRaw(this, &SLevelViewport::HandleViewportSettingChanged);
 
 	ParentLayout = StaticCastSharedPtr<FLevelViewportLayout>(InConstructionArguments.ParentLayout);
@@ -315,7 +316,7 @@ void SLevelViewport::Construct(const FArguments& InArgs, const FAssetEditorViewp
 	FLevelEditorViewportInstanceSettings ViewportInstanceSettings;
 	ViewportInstanceSettings.ViewportType = InConstructionArguments.ViewportType;
 	ViewportInstanceSettings.PerspViewModeIndex = VMI_Lit;
-	ViewportInstanceSettings.OrthoViewModeIndex = VMI_BrushWireframe;
+	ViewportInstanceSettings.OrthoViewModeIndex = VMI_Unlit;
 	ViewportInstanceSettings.bIsRealtime = InConstructionArguments.bRealtime;
 	ConstructLevelEditorViewportClient(ViewportInstanceSettings);
 
@@ -370,21 +371,14 @@ void SLevelViewport::Construct(const FArguments& InArgs, const FAssetEditorViewp
 
 void SLevelViewport::ConstructViewportOverlayContent()
 {
-	PIEViewportOverlayWidget = SNew( SOverlay );
-
 	int32 SlotIndex = 0;
-#if ALLOW_PLAY_IN_VIEWPORT_GAMEUI
-		ViewportOverlay->AddSlot( SlotIndex )
-		[
-			SAssignNew(GameLayerManager, SGameLayerManager)
-			.SceneViewport(this, &SLevelViewport::GetGameSceneViewport)
-			[
-				PIEViewportOverlayWidget.ToSharedRef()
-			]
-		];
 
-		++SlotIndex;
-#endif
+	// Editor debug canvas (swapped for SGameLayerManager during PIE).
+	SAssignNew(EditorDebugCanvas, SDebugCanvas).SceneViewport(ActiveViewport.Get());
+	ViewportOverlay->AddSlot(SlotIndex++)
+	[
+		EditorDebugCanvas.ToSharedRef()
+	];
 
 	// Add widget to show viewport warnings from the ActionableMessageSubsystem.
 	{
@@ -554,7 +548,7 @@ bool SLevelViewport::IsActorEditorContextVisible() const
 		GetWorld()->GetCurrentLevel() &&
 		(&GetLevelViewportClient() == GCurrentLevelEditingViewportClient) &&
 		ActiveViewport.IsValid() &&
-		(ActiveViewport->GetPlayInEditorIsSimulate() || !ActiveViewport->GetClient()->GetWorld()->IsGameWorld()) &&
+		(ActiveViewport->GetPlayInEditorIsSimulate() || (ActiveViewport->GetClient()->GetWorld() && !ActiveViewport->GetClient()->GetWorld()->IsGameWorld())) &&
 		SActorEditorContext::IsVisible(GetWorld());
 }
 
@@ -626,12 +620,16 @@ void SLevelViewport::ConstructLevelEditorViewportClient(FLevelEditorViewportInst
 	LevelViewportClient->CurrentBufferVisualizationMode = ViewportInstanceSettings.BufferVisualizationMode;
 	LevelViewportClient->CurrentNaniteVisualizationMode = ViewportInstanceSettings.NaniteVisualizationMode;
 	LevelViewportClient->CurrentLumenVisualizationMode = ViewportInstanceSettings.LumenVisualizationMode;
+	LevelViewportClient->CurrentMegaLightsVisualizationMode = ViewportInstanceSettings.MegaLightsVisualizationMode;
 	LevelViewportClient->CurrentSubstrateVisualizationMode = ViewportInstanceSettings.SubstrateVisualizationMode;
 	LevelViewportClient->CurrentGroomVisualizationMode = ViewportInstanceSettings.GroomVisualizationMode;
 	LevelViewportClient->CurrentVirtualShadowMapVisualizationMode = ViewportInstanceSettings.VirtualShadowMapVisualizationMode;
 	LevelViewportClient->CurrentVirtualTextureVisualizationMode = ViewportInstanceSettings.VirtualTextureVisualizationMode;
 	LevelViewportClient->CurrentRayTracingDebugVisualizationMode = ViewportInstanceSettings.RayTracingDebugVisualizationMode;
 	LevelViewportClient->CurrentGPUSkinCacheVisualizationMode = ViewportInstanceSettings.GPUSkinCacheVisualizationMode;
+	LevelViewportClient->ChannelMaskParams.ColorChannelMask = (EColorChannelMask)ViewportInstanceSettings.ColorChannelMask;
+	LevelViewportClient->ChannelMaskParams.bInvertAlphaChannelMask = ViewportInstanceSettings.bInvertAlphaChannelMask;
+	LevelViewportClient->ChannelMaskParams.bDrawAlphaBlendedCheckerboard = ViewportInstanceSettings.bDrawAlphaBlendedCheckerboard;
 	LevelViewportClient->ExposureSettings = ViewportInstanceSettings.ExposureSettings;
 	if(ViewportInstanceSettings.ViewportType == LVT_Perspective)
 	{
@@ -701,6 +699,17 @@ void SLevelViewport::OnPerformanceSettingsChanged(UObject* Obj, FPropertyChanged
 			}
 		}
 	}
+}
+
+void SLevelViewport::OnToggleEditorShortcutsInPIE()
+{
+	ULevelEditorPlaySettings* const PlaySettings = GetMutableDefault<ULevelEditorPlaySettings>();
+	PlaySettings->EnableEditorShortcutsInPIE = !PlaySettings->EnableEditorShortcutsInPIE;
+}
+
+bool SLevelViewport::IsEditorShortcutsEnabledInPIE()
+{
+	return GetDefault<ULevelEditorPlaySettings>()->EnableEditorShortcutsInPIE;
 }
 
 FSceneViewport* SLevelViewport::GetGameSceneViewport() const
@@ -788,12 +797,18 @@ FReply SLevelViewport::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& 
 
 	FReply Reply = FReply::Unhandled();
 
+	bool bEnableEditorShortcuts = true;
+	if (ULevelEditorPlaySettings* const PlaySettings = GetMutableDefault<ULevelEditorPlaySettings>())
+	{
+		bEnableEditorShortcuts = PlaySettings->EnableEditorShortcutsInPIE;
+	}
+
 	if( HasPlayInEditorViewport() || LevelViewportClient->IsSimulateInEditorViewport() )
 	{
 		// Only process commands for pie when a play world is active
 		bool bHandled = FPlayWorldCommands::GlobalPlayWorldActions->ProcessCommandBindings( InKeyEvent );
 		
-		if (HasPlayInEditorViewport())
+		if (bEnableEditorShortcuts && HasPlayInEditorViewport())
 		{
 			bHandled = bHandled || PIECommands->ProcessCommandBindings(InKeyEvent);
 		}
@@ -847,13 +862,18 @@ void SLevelViewport::OnDragEnter( const FGeometry& MyGeometry, const FDragDropEv
 		{
 			if ( HandleDragObjects(MyGeometry, DragDropEvent) )
 			{
-				// Hide the decorator before dropping the object to avoid having a decorator present for the 
-				// entire duration of an async asset build if required. 
-				// Restore the decorator visibility if the drop fails to preserve previous behavior.
-				DragDropEvent.GetOperation()->SetDecoratorVisibility(false);
-				if ( !HandlePlaceDraggedObjects(MyGeometry, DragDropEvent, /*bCreateDropPreview=*/true) )
+				// The operation can be null if HandlePlaceDraggedObjects opens a modal dialog,
+				// causing a window focus change that triggers OnDragLeave and resets the drag content.
+				if (TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation())
 				{
-					DragDropEvent.GetOperation()->SetDecoratorVisibility(true);
+					// Hide the decorator before dropping the object to avoid having a decorator present for the 
+					// entire duration of an async asset build if required. 
+					// Restore the decorator visibility if the drop fails to preserve previous behavior.
+					Operation->SetDecoratorVisibility(false);
+					if ( !HandlePlaceDraggedObjects(MyGeometry, DragDropEvent, /*bCreateDropPreview=*/true) )
+					{
+						Operation->SetDecoratorVisibility(true);
+					}
 				}
 			}
 		}
@@ -942,7 +962,8 @@ bool SLevelViewport::HandleDragObjects(const FGeometry& MyGeometry, const FDragD
 		LevelViewportClient->GetViewportDimensions(ViewportOrigin, ViewportSize);
 
 		// Save off the local mouse position from the drop point for potential use later (with Drag Drop context menu)
-		CachedOnDropLocalMousePos = FVector2f(MyGeometry.AbsoluteToLocal( DragDropEvent.GetScreenSpacePosition() ) * MyGeometry.Scale).IntPoint();
+		const FVector2D ToViewportPixelScale = UE::Slate::Viewport::GetViewportLocalToPixelScale(MyGeometry, ViewportSize);
+		CachedOnDropLocalMousePos = FVector2f(MyGeometry.AbsoluteToLocal( DragDropEvent.GetScreenSpacePosition() ) * ToViewportPixelScale).IntPoint();
 		CachedOnDropLocalMousePos -= ViewportOrigin;
 	}
 
@@ -1221,7 +1242,15 @@ void SLevelViewport::GetAssetsFromDrag(const FDragDropEvent& DragDropEvent, TArr
 
 FReply SLevelViewport::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent )
 {
-	if (DragDropEvent.GetOperation()->IsOfType<FInViewportUIDragOperation>())
+	// The drag operation can be null if a modal dialog shown during OnDragOver causes a window focus change, 
+	// which triggers OnDragLeave and resets the drag content before OnDrop is called.
+	TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
+	if (!Operation.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	if (Operation->IsOfType<FInViewportUIDragOperation>())
 	{
 		FVector2D ScreenSpaceDropLocation = DragDropEvent.GetScreenSpacePosition() - DragDropEvent.GetOperationAs<FInViewportUIDragOperation>()->GetDecoratorOffsetFromCursor();
 		DragDropEvent.GetOperationAs<FInViewportUIDragOperation>()->BroadcastDropEvent(MyGeometry.AbsoluteToLocal(ScreenSpaceDropLocation));
@@ -1409,7 +1438,7 @@ void SLevelViewport::OnMapChanged( UWorld* World, EMapChangeType MapChangeType )
 		}
 		World->EditorViews[LevelViewportClient->ViewportType].CamUpdated = false;
 
-		World->ChangeFeatureLevel(GEditor->GetActiveFeatureLevelPreviewType());
+		World->ShaderPlatformChanged(GEditor->GetActiveShaderPlatform());
 
 		RedrawViewport(true);
 	}
@@ -1422,6 +1451,14 @@ void SLevelViewport::OnEditorClose()
 
 void SLevelViewport::OnLevelActorsRemoved(AActor* InActor)
 {
+	// If the piloted actor is being deleted, stop piloting before it becomes invalid.
+	// OnLevelActorDeleted fires while the actor is still fully alive, so SetActorLock
+	// can safely restore the transform here.
+	if (InActor && LevelViewportClient->IsActorLocked(InActor))
+	{
+		OnActorUnlock();
+	}
+
 	// Kill any existing actor previews that have expired
 	for( int32 PreviewIndex = 0; PreviewIndex < ActorPreviews.Num(); ++PreviewIndex )
 	{
@@ -1630,7 +1667,15 @@ void SLevelViewport::BindOptionCommands( FUICommandList& OutCommandList )
 		FExecuteAction::CreateLambda([]() { GEditor->ToggleAllowConstrainedAspectRatioInPreview(); }),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateLambda([]() { return GEditor->GetAllowConstrainedAspectRatioInPreview(); }),
-		FIsActionButtonVisible::CreateLambda([]() { return GEditor->IsFeatureLevelPreviewActive() && (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f); })
+		FIsActionButtonVisible::CreateLambda([]() { return GEditor->IsPreviewPlatformActive() && (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f); })
+	);
+
+	OutCommandList.MapAction(
+		ViewportActions.ToggleFlipConstrainedAspectRatioInPreview,
+		FExecuteAction::CreateLambda([]() { GEditor->ToggleFlipConstrainedAspectRatioInPreview(); }),
+		FCanExecuteAction::CreateLambda([]() { return GEditor->GetAllowConstrainedAspectRatioInPreview(); }),
+		FIsActionChecked::CreateLambda([]() { return GEditor->GetFlipConstrainedAspectRatioInPreview(); }),
+		FIsActionButtonVisible::CreateLambda([]() { return GEditor->IsPreviewPlatformActive() && (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f); })
 	);
 
 	IAssetRegistry & AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
@@ -1734,6 +1779,13 @@ void SLevelViewport::BindOptionCommands( FUICommandList& OutCommandList )
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP( this, &SLevelViewport::IsViewportToolbarVisible )
 		);
+
+	OutCommandList.MapAction(
+		ViewportActions.EnableEditorShortcutsInPIE,
+		FExecuteAction::CreateSP( this, &SLevelViewport::OnToggleEditorShortcutsInPIE ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( this, &SLevelViewport::IsEditorShortcutsEnabledInPIE )
+		);
 }
 
 void SLevelViewport::BindViewCommands( FUICommandList& OutCommandList )
@@ -1781,8 +1833,13 @@ void SLevelViewport::BindViewCommands( FUICommandList& OutCommandList )
 	}
 
 	FBufferVisualizationMenuCommands::Get().BindCommands(OutCommandList, Client);
+	if (IsRayTracingAllowed())
+	{
+		FRayTracingDebugVisualizationMenuCommands::Get().BindCommands(OutCommandList, Client);
+	}
 	FNaniteVisualizationMenuCommands::Get().BindCommands(OutCommandList, Client);
 	FLumenVisualizationMenuCommands::Get().BindCommands(OutCommandList, Client);
+	FMegaLightsVisualizationMenuCommands::Get().BindCommands(OutCommandList, Client);
 	if (Substrate::IsSubstrateEnabled())
 	{
 		FSubstrateVisualizationMenuCommands::Get().BindCommands(OutCommandList, Client);
@@ -1948,15 +2005,14 @@ void SLevelViewport::BindPIECommands(FUICommandList& OutCommandList)
 	MAP_VIEWMODE_ACTION( Commands.WireframeMode, VMI_BrushWireframe );
 	MAP_VIEWMODE_ACTION( Commands.UnlitMode, VMI_Unlit );
 	MAP_VIEWMODE_ACTION( Commands.LitMode, VMI_Lit );
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MAP_VIEWMODE_ACTION( Commands.LitWireframeMode, VMI_Lit_Wireframe);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (IsRayTracingAllowed())
 	{
 		MAP_VIEWMODE_ACTION(Commands.PathTracingMode, VMI_PathTracing);
 		MAP_VIEWMODE_ACTION(Commands.RayTracingDebugMode, VMI_RayTracingDebug);
-
-		// const FRayTracingDebugVisualizationMenuCommands& RtDebugCommands = FRayTracingDebugVisualizationMenuCommands::Get();
-		// RtDebugCommands.BindCommands(CommandListRef, Client);
 	}
 
 	MAP_VIEWMODE_ACTION( Commands.DetailLightingMode, VMI_Lit_DetailLighting );
@@ -1980,9 +2036,15 @@ void SLevelViewport::BindPIECommands(FUICommandList& OutCommandList)
 	MAP_VIEWMODE_ACTION( Commands.GroupLODColorationMode, VMI_GroupLODColoration);
 	MAP_VIEWMODE_ACTION( Commands.LODColorationMode, VMI_LODColoration );
 	MAP_VIEWMODE_ACTION( Commands.HLODColorationMode, VMI_HLODColoration);
+	MAP_VIEWMODE_ACTION( Commands.GroupStreamingDeficitMode, VMI_StreamingTextureDeficit);
+	MAP_VIEWMODE_ACTION( Commands.StreamingTextureDeficitMode, VMI_StreamingTextureDeficit);
+	MAP_VIEWMODE_ACTION( Commands.StreamingTextureResidencyMode, VMI_StreamingTextureResidency);
+	MAP_VIEWMODE_ACTION( Commands.StreamingMeshLODDeficitMode, VMI_StreamingMeshLODDeficit);
+	MAP_VIEWMODE_ACTION( Commands.StreamingMeshLODResidencyMode, VMI_StreamingMeshLODResidency);
 	MAP_VIEWMODE_ACTION( Commands.VisualizeBufferMode, VMI_VisualizeBuffer );
 	MAP_VIEWMODE_ACTION( Commands.VisualizeNaniteMode, VMI_VisualizeNanite );
 	MAP_VIEWMODE_ACTION( Commands.VisualizeLumenMode, VMI_VisualizeLumen );
+	MAP_VIEWMODE_ACTION( Commands.VisualizeMegaLightsMode, VMI_VisualizeMegaLights );
 	MAP_VIEWMODE_ACTION( Commands.VisualizeSubstrateMode, VMI_VisualizeSubstrate);
 	MAP_VIEWMODE_ACTION( Commands.VisualizeGroomMode, VMI_VisualizeGroom);
 	MAP_VIEWMODE_ACTION( Commands.VisualizeVirtualShadowMapMode, VMI_VisualizeVirtualShadowMap );
@@ -2043,13 +2105,16 @@ void SLevelViewport::RefreshPIEViewport()
 {
 	if (UGameViewportClient* GameClient = GetPlayClient())
 	{
-		FSlateThrottleManager::Get().DisableThrottle(true);
-		
-		FTimerHandle TimerHandle;
-		GameClient->GetWorld()->GetTimerManager().SetTimer(TimerHandle, []
+		if (UWorld* World = GameClient->GetWorld())
 		{
-			FSlateThrottleManager::Get().DisableThrottle(false);
-		}, 0.1f, false);
+			FSlateThrottleManager::Get().DisableThrottle(true);
+		
+			FTimerHandle TimerHandle;
+			World->GetTimerManager().SetTimer(TimerHandle, []
+			{
+				FSlateThrottleManager::Get().DisableThrottle(false);
+			}, 0.1f, false);
+		}
 	}
 }
 
@@ -2331,6 +2396,10 @@ FName SLevelViewport::RegisterViewportToolbar() const
 				RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
 			}
 
+			{
+				RightSection.AddEntry(UE::LevelEditor::CreateDynamicChannelsSubmenu());
+			}
+
 			// Add the "Show" submenu.
 			{
 				// Stay backward-compatible with the old viewport toolbar.
@@ -2597,7 +2666,13 @@ TSharedRef<SWidget> SLevelViewport::BuildPIEViewportToolbar()
 			{
 				switch (ViewMode)
 				{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				case VMI_Lit_Wireframe:
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				case VMI_Clay:
+				case VMI_Zebra:
+				case VMI_FrontBackFace:
+				case VMI_RandomColor:
 					return false;
 				default:
 					return true;
@@ -2609,8 +2684,6 @@ TSharedRef<SWidget> SLevelViewport::BuildPIEViewportToolbar()
 				switch (InMenuSection)
 				{
 				case UE::UnrealEd::EHidableViewModeMenuSections::GPUSkinCache:
-					return false;
-				case UE::UnrealEd::EHidableViewModeMenuSections::RayTracingDebug:
 					return false;
 				default:
 					return true;
@@ -2675,7 +2748,8 @@ void SLevelViewport::OnToggleImmersive()
 
 void SLevelViewport::OnToggleSidebarTabs()
 {
-	ParentLevelEditor.Pin()->GetTabManager()->ToggleSidebarOpenTabs();
+	static const TSet<FTabId> Exceptions = { FTabId(TEXT("Sequencer")) };
+	ParentLevelEditor.Pin()->GetTabManager()->ToggleSidebarOpenTabs(Exceptions);
 }
 
 bool SLevelViewport::IsImmersive() const
@@ -2910,7 +2984,7 @@ bool SLevelViewport::IsFoliageTypeVisible(TWeakObjectPtr<UFoliageType> InFoliage
 
 FViewport* SLevelViewport::GetActiveViewport() 
 { 
-	return ActiveViewport->GetViewport(); 
+	return ActiveViewport.Get();
 }
 
 void SLevelViewport::OnFocusViewportToSelection() 
@@ -3038,12 +3112,16 @@ void SLevelViewport::SaveConfig(const FString& ConfigName) const
 		ViewportInstanceSettings.BufferVisualizationMode = LevelViewportClient->CurrentBufferVisualizationMode;
 		ViewportInstanceSettings.NaniteVisualizationMode = LevelViewportClient->CurrentNaniteVisualizationMode;
 		ViewportInstanceSettings.LumenVisualizationMode = LevelViewportClient->CurrentLumenVisualizationMode;
+		ViewportInstanceSettings.MegaLightsVisualizationMode = LevelViewportClient->CurrentMegaLightsVisualizationMode;
 		ViewportInstanceSettings.SubstrateVisualizationMode = LevelViewportClient->CurrentSubstrateVisualizationMode;
 		ViewportInstanceSettings.GroomVisualizationMode = LevelViewportClient->CurrentGroomVisualizationMode;
 		ViewportInstanceSettings.VirtualShadowMapVisualizationMode = LevelViewportClient->CurrentVirtualShadowMapVisualizationMode;
 		ViewportInstanceSettings.VirtualTextureVisualizationMode = LevelViewportClient->CurrentVirtualTextureVisualizationMode;
 		ViewportInstanceSettings.RayTracingDebugVisualizationMode = LevelViewportClient->CurrentRayTracingDebugVisualizationMode;
 		ViewportInstanceSettings.GPUSkinCacheVisualizationMode = LevelViewportClient->CurrentGPUSkinCacheVisualizationMode;
+		ViewportInstanceSettings.ColorChannelMask = (int32)LevelViewportClient->ChannelMaskParams.ColorChannelMask;
+		ViewportInstanceSettings.bInvertAlphaChannelMask = LevelViewportClient->ChannelMaskParams.bInvertAlphaChannelMask;
+		ViewportInstanceSettings.bDrawAlphaBlendedCheckerboard = LevelViewportClient->ChannelMaskParams.bDrawAlphaBlendedCheckerboard;
 		ViewportInstanceSettings.ExposureSettings = LevelViewportClient->ExposureSettings;
 		ViewportInstanceSettings.FOVAngle = LevelViewportClient->FOVAngle;
 		ViewportInstanceSettings.bAllowCinematicControl = LevelViewportClient->AllowsCinematicControl();
@@ -3122,8 +3200,8 @@ FLevelEditorViewportInstanceSettings SLevelViewport::LoadLegacyConfigFromIni(con
 
 	if(!GConfig->GetInt(*IniSection, *(InConfigKey+TEXT(".OrthoViewModeIndex")), (int32&)ViewportInstanceSettings.OrthoViewModeIndex, GEditorPerProjectIni))
 	{
-		// Default to Brush Wireframe for an orthographic viewport
-		ViewportInstanceSettings.OrthoViewModeIndex = (ViewportInstanceSettings.ViewportType != LVT_Perspective && LegacyViewModeIndex != VMI_Unknown) ? LegacyViewModeIndex : VMI_BrushWireframe;
+		// Default to Unlit for an orthographic viewport
+		ViewportInstanceSettings.OrthoViewModeIndex = (ViewportInstanceSettings.ViewportType != LVT_Perspective && LegacyViewModeIndex != VMI_Unknown) ? LegacyViewModeIndex : VMI_Unlit;
 	}
 
 	{
@@ -4490,15 +4568,8 @@ void SLevelViewport::PreviewActors( const TArray< AActor* >& InActorsToPreview, 
 			if (bNeedsLevelViewport)
 			{
 				TSharedPtr<SViewport> ActorPreviewViewportWidget = ActorPreviewWidget->GetViewportWidget();
-
-				ActorPreviewSceneViewport = MakeShareable( new FSceneViewport( ActorPreviewLevelViewportClient.Get(), ActorPreviewViewportWidget) );
-				{
-					ActorPreviewLevelViewportClient->Viewport = ActorPreviewSceneViewport.Get();
-					if (ensure(ActorPreviewViewportWidget.IsValid()))
-					{
-						ActorPreviewViewportWidget->SetViewportInterface(ActorPreviewSceneViewport.ToSharedRef());
-					}
-				}
+				ensure(ActorPreviewViewportWidget.IsValid());
+				ActorPreviewSceneViewport = FSceneViewport::Create(ActorPreviewLevelViewportClient, ActorPreviewViewportWidget);
 			}
 
 			FViewportActorPreview& NewActorPreview = *new( ActorPreviews ) FViewportActorPreview;
@@ -4913,8 +4984,11 @@ void SLevelViewport::StartPlayInEditorSession(UGameViewportClient* InPlayClient,
 	// Focus will be set when the game viewport is registered
 	FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::SetDirectly);
 
-	// Attach global play world actions widget to view port
-	ActiveViewport = MakeShareable( new FSceneViewport( InPlayClient, ViewportWidget) );
+	// Unregister the editor debug canvas from slot 0 before AddAssociation inserts SGameLayerManager there.
+	EditorDebugCanvas->SetSceneViewport(nullptr);
+	ViewportOverlay->RemoveSlot(0);
+
+	ActiveViewport = FSceneViewport::Create(PlayClient.Get(), ViewportWidget.ToSharedRef());
 	ActiveViewport->SetPlayInEditorViewport( true );
 
 	// Whether to start with the game taking mouse control or leaving it shown in the editor
@@ -4924,22 +4998,6 @@ void SLevelViewport::StartPlayInEditorSession(UGameViewportClient* InPlayClient,
 	ActiveViewport->OnPlayWorldViewportSwapped( *InactiveViewport );
 	
 	LevelViewportClient->AddRealtimeOverride(false, LOCTEXT("LevelViewport_RealTimeDisableOnPie", "Disable LevelViewport Realtime for PIE"));
-
-	TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().FindWidgetWindow(AsShared());
-	PlayClient->SetViewportOverlayWidget(ParentWindow, PIEViewportOverlayWidget.ToSharedRef());
-	PlayClient->SetGameLayerManager(GameLayerManager);
-
-	// Set the scene viewport on PIE
-	if (GameLayerManager.IsValid() && !bInSimulateInEditor)
-	{
-		GameLayerManager->SetSceneViewport(ActiveViewport.Get());
-	}
-
-	// Our viewport widget should start rendering the new viewport for the play in editor scene
-	ViewportWidget->SetViewportInterface( ActiveViewport.ToSharedRef() );
-
-	// Let the viewport client know what viewport it is associated with
-	PlayClient->Viewport = ActiveViewport.Get();
 
 	// Register the new viewport widget with Slate for viewport specific message routing.
 	FSlateApplication::Get().RegisterGameViewport(ViewportWidget.ToSharedRef() );
@@ -4960,12 +5018,12 @@ void SLevelViewport::StartPlayInEditorSession(UGameViewportClient* InPlayClient,
 
 	GEngine->BroadcastLevelActorListChanged();
 
-	// register for preview feature level change
+	// register for preview platform change
 	UEditorEngine* Editor = CastChecked<UEditorEngine>(GEngine);
-	
-	PIEPreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda([InPlayClient](ERHIFeatureLevel::Type NewFeatureLevel)
+
+	PIEPreviewFeatureLevelChangedHandle = Editor->OnPreviewShaderPlatformChanged().AddLambda([InPlayClient](EShaderPlatform NewShaderPlatform)
 		{
-			InPlayClient->GetWorld()->ChangeFeatureLevel(NewFeatureLevel);
+			InPlayClient->GetWorld()->ShaderPlatformChanged(NewShaderPlatform, true);
 		});
 
 }
@@ -5134,9 +5192,6 @@ void SLevelViewport::EndPlayInEditorSession()
 			ActiveViewport = InactiveViewport;
 			ActiveViewport->OnPlayWorldViewportSwapped( *GameViewport );
 
-			// Play in editor viewport was active, swap back to our level editor viewport
-			GameViewport->SetViewportClient( nullptr );
-
 			// We should be the only thing holding on to viewports
 			check( GameViewport.IsUnique() );
 		}
@@ -5159,14 +5214,19 @@ void SLevelViewport::EndPlayInEditorSession()
 			LevelViewportClient->RemoveCameraRoll();
 		}
 	}
-	else
+
+	if (ViewportOverlay->HasSlotWithZOrder(0))
 	{
-		InactiveViewport->SetViewportClient( nullptr );
+		ViewportOverlay->RemoveSlot(0);
 	}
 
-	// Reset our game layer manager's active to that of the active editor viewport
-	GameLayerManager->SetSceneViewport(ActiveViewport.Get());
-	
+	// Restore the editor debug canvas now that ActiveViewport is back to the level editor viewport.
+	EditorDebugCanvas->SetSceneViewport(ActiveViewport.Get());
+	ViewportOverlay->AddSlot(0)
+	[
+		EditorDebugCanvas.ToSharedRef()
+	];
+
 	// Reset the inactive viewport
 	InactiveViewport.Reset();
 
@@ -5194,7 +5254,7 @@ void SLevelViewport::EndPlayInEditorSession()
 	// Remove preview feature level delegate if set
 	if (PIEPreviewFeatureLevelChangedHandle.IsValid())
 	{
-		CastChecked<UEditorEngine>(GEngine)->OnPreviewFeatureLevelChanged().Remove(PIEPreviewFeatureLevelChangedHandle);
+		CastChecked<UEditorEngine>(GEngine)->OnPreviewShaderPlatformChanged().Remove(PIEPreviewFeatureLevelChangedHandle);
 		PIEPreviewFeatureLevelChangedHandle.Reset();
 	}
 }
@@ -5221,7 +5281,7 @@ void SLevelViewport::SwapViewportsForSimulateInEditor()
 	// When starting in immersive mode its possible that the viewport has not been resized yet
 	ActiveViewport->OnPlayWorldViewportSwapped( *InactiveViewport );
 
-	if (GameLayerManager.IsValid())
+	if (TSharedPtr<IGameLayerManager> GameLayerManager = PlayClient.IsValid() ? PlayClient->GetGameLayerManager() : nullptr)
 	{
 		GameLayerManager->SetSceneViewport(ActiveViewport.Get());
 	}
@@ -5257,7 +5317,7 @@ void SLevelViewport::SwapViewportsForPlayInEditor()
 	// When starting in immersive mode its possible that the viewport has not been resized yet
 	ActiveViewport->OnPlayWorldViewportSwapped( *InactiveViewport );
 
-	if (GameLayerManager.IsValid())
+	if (TSharedPtr<IGameLayerManager> GameLayerManager = PlayClient.IsValid() ? PlayClient->GetGameLayerManager() : nullptr)
 	{
 		GameLayerManager->SetSceneViewport(ActiveViewport.Get());
 	}
@@ -5464,12 +5524,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	if (ActorPreviews.IsValidIndex(PreviewIndex))
 	{
-		// Clean up our level viewport client
-		if (ActorPreviews[PreviewIndex].LevelViewportClient.IsValid())
-		{
-			ActorPreviews[PreviewIndex].LevelViewportClient->Viewport = nullptr;
-		}
-
 		// Remove from our list of actor previews.  This will destroy our level viewport client and viewport widget.
 		ActorPreviews.RemoveAt(PreviewIndex);
 	}

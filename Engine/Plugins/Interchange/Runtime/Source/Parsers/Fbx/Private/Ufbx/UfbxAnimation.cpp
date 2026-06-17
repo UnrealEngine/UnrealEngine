@@ -29,11 +29,54 @@ namespace UE::Interchange::Private
 			return Keys[KeyIndex].value;
 		};
 
+		inline FVector ConvertValue(const ufbx_vec3& V)
+		{
+			return Convert::ConvertVec3(V);
+		}
+
+		inline FQuat ConvertValue(const ufbx_quat& V)
+		{
+			return Convert::ConvertQuat(V);
+		}
+
+		// Get interval where the values are actually animated
+		template<typename ValueList, typename Value>
+		void UpdateAnimationInterval(TInterval<double>& Interval, const ValueList& Keys, const bool& IsConstant, const Value& Reference)
+		{
+			if (!IsConstant 
+				|| (Keys.count > 0 
+					&& !ConvertValue(Keys[0].value).Equals(
+						ConvertValue(Reference), UE_SMALL_NUMBER)))
+			{
+				if (Keys.count > 1)
+				{
+					Interval.Include(Keys[0].time);
+					Interval.Include(Keys[Keys.count-1].time);
+				}
+			}
+		}
+
+		bool ComputeTangent(const ufbx_tangent& Tangent, const float ScaleValue, float& OutTangent, float& OutTangentWeight)
+		{
+			if (FMath::IsNearlyZero(Tangent.dx))
+			{
+				return false;
+			}
+
+			// ufbx computes tangent dx/dy as
+			// Tangent.dx = Weight*Delta
+			// Tangent.dy = Tangent.dx * Slope
+			// also, see UE::Curves::WeightedEvalForTwoKeys for cubic curve evaluation
+
+			const float Slope = (Tangent.dy / Tangent.dx) * ScaleValue;
+			OutTangent = Slope;
+			OutTangentWeight = FMath::Sqrt(FMath::Square(Tangent.dx) + FMath::Square(Tangent.dx*Slope));
+			return true;
+		};
+
 		// inspired by UE::Interchange::Private::ImportCurve - Engine/Plugins/Interchange/Runtime/Source/Parsers/Fbx/Private/FbxAnimation.cpp
 		void ConvertCurve(const ufbx_anim_curve& SourceFloatCurves, const float ScaleValue, TArray<FInterchangeCurveKey>& DestinationFloatCurve)
 		{
-			const float DefaultCurveWeight = FbxAnimCurveDef::sDEFAULT_WEIGHT;
-			
 			int32 KeyCount = SourceFloatCurves.keyframes.count;
 			for (int32 KeyIndex = 0; KeyIndex < KeyCount; ++KeyIndex)
 			{
@@ -46,258 +89,49 @@ namespace UE::Interchange::Private
 				InterchangeCurveKey.Time = KeyTimeValue;
 				InterchangeCurveKey.Value = Value;
 
-				const bool bIncludeOverrides = true;
-
-				// #ufbx_todo: 
-				// FbxAnimCurveDef::EWeightedMode KeyTangentWeightMode = Key.GetTangentWeightMode();
-
 				EInterchangeCurveInterpMode NewInterpMode = EInterchangeCurveInterpMode::Linear;
-				EInterchangeCurveTangentMode NewTangentMode = EInterchangeCurveTangentMode::Auto;
-				EInterchangeCurveTangentWeightMode NewTangentWeightMode = EInterchangeCurveTangentWeightMode::WeightedNone;
 
-				//#ufbx_todo:  tangents - investigate, implement and refine how tangents are done in ufbx compared to FBX SDK
-				float RightTangent = [Key, ScaleValue]
-				{
-					if (FMath::Abs(Key.right.dx) > UE_SMALL_NUMBER)
-					{
-						return Key.right.dy/Key.right.dx * ScaleValue;
-					}
-
-					return 0.f;
-				}();
-
-				float LeftTangent = [Key, ScaleValue]
-				{
-					if (FMath::Abs(Key.left.dx) > UE_SMALL_NUMBER)
-					{
-						 return Key.left.dy/Key.left.dx * ScaleValue; 
-					}
-
-					return 0.f;
-				}();
-
-				float RightTangentWeight = 0.0f;
-				float LeftTangentWeight = 0.0f; //This one is dependent on the previous key.
-				bool bLeftWeightActive = false;
-				bool bRightWeightActive = false;
-
-				const bool bPreviousKeyValid = KeyIndex > 0;
-				const bool bNextKeyValid = KeyIndex < KeyCount - 1;
-				float PreviousValue = 0.0f;
-				float PreviousKeyTimeValue = 0.0f;
-				float NextValue = 0.0f;
-				float NextKeyTimeValue = 0.0f;
-				if (bPreviousKeyValid)
-				{
-					const ufbx_keyframe& PreviousKey = SourceFloatCurves.keyframes[KeyIndex - 1];
-					FbxTime PreviousKeyTime = PreviousKey.time;
-					PreviousKeyTimeValue = static_cast<float>(PreviousKeyTime.GetSecondDouble());
-					PreviousValue = PreviousKey.value * ScaleValue;
-					//The left tangent is driven by the previous key. If the previous key have a the NextLeftweight or both flag weighted mode, it mean the next key is weighted on the left side
-
-					// #ufbx_todo:
-					// bLeftWeightActive = (PreviousKey.GetTangentWeightMode() & FbxAnimCurveDef::eWeightedNextLeft) > 0;
-					// if (bLeftWeightActive)
-					// {
-					// 	LeftTangentWeight = PreviousKey.GetDataFloat(FbxAnimCurveDef::eNextLeftWeight);
-					// }
-				}
-				if (bNextKeyValid)
-				{
-					const ufbx_keyframe& NextKey = SourceFloatCurves.keyframes[KeyIndex + 1];
-					FbxTime NextKeyTime = NextKey.time;
-					NextKeyTimeValue = static_cast<float>(NextKeyTime.GetSecondDouble());
-					NextValue = NextKey.value * ScaleValue;
-
-					// #ufbx_todo:
-					// bRightWeightActive = (KeyTangentWeightMode & FbxAnimCurveDef::eWeightedRight) > 0;
-					if (bRightWeightActive)
-					{
-						//The right tangent weight should be use only if we are not the last key since the last key do not have a right tangent.
-						//Use the current key to gather the right tangent weight
-						// #ufbx_todo: 
-						// RightTangentWeight = Key.GetDataFloat(FbxAnimCurveDef::eRightWeight);
-					}
-				}
-
-				// When this flag is true, the tangent is flat if the value has the same value as the previous or next key.
-				// FbxAnimCurveDef::ETangentMode KeyTangentMode = Key.GetTangentMode(bIncludeOverrides);
-				const bool bTangentGenericClamp = false; //(KeyTangentMode & FbxAnimCurveDef::eTangentGenericClamp);
-				//Time independent tangent this is consider has a spline tangent key
-				const bool bTangentGenericTimeIndependent = true; //(KeyTangentMode & FbxAnimCurveDef::ETangentMode::eTangentGenericTimeIndependent);
-				// When this flag is true, the tangent is flat if the value is outside of the [previous key, next key] value range.
-				//Clamp progressive is (eTangentGenericClampProgressive |eTangentGenericTimeIndependent)
-				const bool bTangentGenericClampProgressive = true; //(KeyTangentMode & FbxAnimCurveDef::ETangentMode::eTangentGenericClampProgressive) == FbxAnimCurveDef::ETangentMode::eTangentGenericClampProgressive;
-				// if (KeyTangentMode & FbxAnimCurveDef::eTangentGenericBreak)
-				// {
-				// 	NewTangentMode = EInterchangeCurveTangentMode::Break;
-				// }
-				// else if (KeyTangentMode & FbxAnimCurveDef::eTangentUser)
-				// {
-				// 	NewTangentMode = EInterchangeCurveTangentMode::User;
-				// }
-
-				
 				switch (Key.interpolation)
 				{
-					// #ufbx_todo: distinguish two const interps
-				case UFBX_INTERPOLATION_CONSTANT_NEXT://! Constant value until next key.
-				case UFBX_INTERPOLATION_CONSTANT_PREV://! Constant value until next key.
+					// #ufbx_todo: distinguish two const interps?
+				case UFBX_INTERPOLATION_CONSTANT_NEXT:
+				case UFBX_INTERPOLATION_CONSTANT_PREV:
 					NewInterpMode = EInterchangeCurveInterpMode::Constant;
 					break;
-				case UFBX_INTERPOLATION_LINEAR://! Linear progression to next key.
+				case UFBX_INTERPOLATION_LINEAR:
 					NewInterpMode = EInterchangeCurveInterpMode::Linear;
 					break;
-				case UFBX_INTERPOLATION_CUBIC://! Cubic progression to next key.
-					NewInterpMode = EInterchangeCurveInterpMode::Cubic;
-					// get tangents
+				case UFBX_INTERPOLATION_CUBIC:
 					{
-						bool bIsFlatTangent = false;
-						bool bIsComputedTangent = false;
-						if (bTangentGenericClampProgressive)
-						{
-							if (bPreviousKeyValid && bNextKeyValid)
-							{
-								const float PreviousNextHalfDelta = (NextValue - PreviousValue) * 0.5f;
-								const float PreviousNextAverage = PreviousValue + PreviousNextHalfDelta;
-								// If the value is outside of the previous-next value range, the tangent is flat.
-								bIsFlatTangent = FMath::Abs(Value - PreviousNextAverage) >= FMath::Abs(PreviousNextHalfDelta);
-							}
-							else
-							{
-								//Start/End tangent with the ClampProgressive flag are flat.
-								bIsFlatTangent = true;
-							}
-						}
-						else if (bTangentGenericClamp && (bPreviousKeyValid || bNextKeyValid))
-						{
-							if (bPreviousKeyValid && PreviousValue == Value)
-							{
-								bIsFlatTangent = true;
-							}
-							if (bNextKeyValid)
-							{
-								bIsFlatTangent |= Value == NextValue;
-							}
-						}
-						else if (bTangentGenericTimeIndependent)
-						{
-							//Spline tangent key, because bTangentGenericClampProgressive include bTangentGenericTimeIndependent, we must treat this case after bTangentGenericClampProgressive
-							if (KeyCount == 1)
-							{
-								bIsFlatTangent = true;
-							}
-							else
-							{
-								//Spline tangent key must be User mode since we want to keep the tangents provide by the fbx key left and right derivatives
-								NewTangentMode = EInterchangeCurveTangentMode::User;
-							}
-						}
+						NewInterpMode = EInterchangeCurveInterpMode::Cubic;
+						EInterchangeCurveTangentMode NewTangentMode = EInterchangeCurveTangentMode::User;
 
-						if (bIsFlatTangent)
-						{
-							RightTangent = 0;
-							LeftTangent = 0;
-							//To force flat tangent we need to set the tangent mode to user
-							NewTangentMode = EInterchangeCurveTangentMode::User;
-						}
+						float RightTangent = 0.0f;
+						float LeftTangent = 0.0f;
+						float RightTangentWeight = 0.0f;
+						float LeftTangentWeight = 0.0f;
 
+						ComputeTangent(Key.left, ScaleValue, LeftTangent, LeftTangentWeight);
+						
+						ComputeTangent(Key.right, ScaleValue, RightTangent, RightTangentWeight);
+
+						// #ufbx_todo: possible to optimize curve by checking value, tangents and tangent weights for equality, in case cubic curve segment is actually constant/linear
+						InterchangeCurveKey.TangentMode = NewTangentMode;
+						InterchangeCurveKey.TangentWeightMode = EInterchangeCurveTangentWeightMode::WeightedNone;
+
+						InterchangeCurveKey.ArriveTangent = LeftTangent;
+						InterchangeCurveKey.LeaveTangent = RightTangent;
+						InterchangeCurveKey.ArriveTangentWeight = LeftTangentWeight;
+						InterchangeCurveKey.LeaveTangentWeight = RightTangentWeight;
 					}
 					break;
+				default: ;
 				}
 
-				//auto with weighted give the wrong result, so when auto is weighted we set user mode and set the Right tangent equal to the left tangent.
-				//Auto has only the left tangent set
-				if (NewTangentMode == EInterchangeCurveTangentMode::Auto && (bLeftWeightActive || bRightWeightActive))
-				{
-
-					NewTangentMode = EInterchangeCurveTangentMode::User;
-					RightTangent = LeftTangent;
-				}
-
-				if (NewTangentMode != EInterchangeCurveTangentMode::Auto)
-				{
-					const bool bEqualTangents = FMath::IsNearlyEqual(LeftTangent, RightTangent);
-					//If tangents are different then broken.
-					if (bEqualTangents)
-					{
-						NewTangentMode = EInterchangeCurveTangentMode::User;
-					}
-					else
-					{
-						NewTangentMode = EInterchangeCurveTangentMode::Break;
-					}
-				}
-
-				//Only cubic interpolation allow weighted tangents
-				if (Key.interpolation == UFBX_INTERPOLATION_CUBIC)
-				{
-					if (bLeftWeightActive && bRightWeightActive)
-					{
-						NewTangentWeightMode = EInterchangeCurveTangentWeightMode::WeightedBoth;
-					}
-					else if (bLeftWeightActive)
-					{
-						NewTangentWeightMode = EInterchangeCurveTangentWeightMode::WeightedArrive;
-						RightTangentWeight = DefaultCurveWeight;
-					}
-					else if (bRightWeightActive)
-					{
-						NewTangentWeightMode = EInterchangeCurveTangentWeightMode::WeightedLeave;
-						LeftTangentWeight = DefaultCurveWeight;
-					}
-					else
-					{
-						NewTangentWeightMode = EInterchangeCurveTangentWeightMode::WeightedNone;
-						LeftTangentWeight = DefaultCurveWeight;
-						RightTangentWeight = DefaultCurveWeight;
-					}
-
-					auto ComputeWeightInternal = [](float TimeA, float TimeB, const float TangentSlope, const float TangentWeight)
-					{
-						const float X = TimeA - TimeB;
-						const float Y = TangentSlope * X;
-						return FMath::Sqrt(X * X + Y * Y) * TangentWeight;
-					};
-
-					if (!FMath::IsNearlyZero(LeftTangentWeight))
-					{
-						if (bPreviousKeyValid)
-						{
-							LeftTangentWeight = ComputeWeightInternal(KeyTimeValue, PreviousKeyTimeValue, LeftTangent, LeftTangentWeight);
-						}
-						else
-						{
-							LeftTangentWeight = 0.0f;
-						}
-					}
-
-					if (!FMath::IsNearlyZero(RightTangentWeight))
-					{
-						if (bNextKeyValid)
-						{
-							RightTangentWeight = ComputeWeightInternal(NextKeyTimeValue, KeyTimeValue, RightTangent, RightTangentWeight);
-						}
-						else
-						{
-							RightTangentWeight = 0.0f;
-						}
-					}
-				}
-
-				const bool bForceDisableTangentRecompute = false; //No need to recompute all the tangents of the curve every time we change de key.
 				InterchangeCurveKey.InterpMode = NewInterpMode;
-				InterchangeCurveKey.TangentMode = NewTangentMode;
-				InterchangeCurveKey.TangentWeightMode = NewTangentWeightMode;
-
-				InterchangeCurveKey.ArriveTangent = LeftTangent;
-				InterchangeCurveKey.LeaveTangent = RightTangent;
-				InterchangeCurveKey.ArriveTangentWeight = LeftTangentWeight;
-				InterchangeCurveKey.LeaveTangentWeight = RightTangentWeight;
 			}
 		}
 
-		// UE::Interchange::Private::CreateTrackNodeUid
 		FString CreateTrackNodeUid(const FString& JointUid, const int32 AnimationIndex)
 		{
 			FString TrackNodeUid = TEXT("\\SkeletalAnimation\\") + JointUid + TEXT("\\") + FString::FromInt(AnimationIndex);
@@ -321,12 +155,12 @@ namespace UE::Interchange::Private
 
 	}
 
-	void FUfbxAnimation::FetchSkinnedAnimation(const UE::Interchange::FAnimationPayloadQuery& PayloadQuery, const FSkeletalAnimationPayloadContext& SkeletalAnimationPayload, FAnimationPayloadData& PayloadData)
+	void FUfbxAnimation::FetchSkinnedAnimation(ufbx_scene* Scene, const UE::Interchange::FAnimationPayloadQuery& PayloadQuery, const FSkeletalAnimationPayloadContext& SkeletalAnimationPayload, FAnimationPayloadData& PayloadData)
 	{
 		ufbx_shared_ptr<ufbx_baked_anim> BakedAnim = SkeletalAnimationPayload.BakedAnim;
 		const ufbx_baked_node& BakedNode = BakedAnim->nodes[SkeletalAnimationPayload.BakedNodeIndex];
 
-		double BakeFrequency = PayloadQuery.TimeDescription.BakeFrequency;
+		const double BakeFrequency = PayloadQuery.TimeDescription.BakeFrequency;
 
 		PayloadData.BakeFrequency = BakeFrequency;
 		PayloadData.RangeStartTime = PayloadQuery.TimeDescription.RangeStartSecond;
@@ -336,23 +170,21 @@ namespace UE::Interchange::Private
 		int32 TotalKeyCount = FMath::RoundToInt32(AnimationDuration*BakeFrequency) + 1;
 		PayloadData.Transforms.SetNum(TotalKeyCount);
 
-		// Make transform from animation key index, 
-		auto MakeTransform = [&BakedNode, BakeFrequency](const int32 TransformIndex)
-		{
-			FTransform Transform;
-			FVector Translation = Convert::ConvertVec3(AnimUtils::GetAnimationKeyValue(BakedNode.translation_keys, BakedNode.constant_translation, TransformIndex, BakeFrequency));
-			FQuat Rotation = Convert::ConvertQuat(AnimUtils::GetAnimationKeyValue(BakedNode.rotation_keys, BakedNode.constant_rotation, TransformIndex, BakeFrequency));
-			FVector Scale = Convert::ConvertVec3(AnimUtils::GetAnimationKeyValue(BakedNode.scale_keys, BakedNode.constant_scale, TransformIndex, BakeFrequency));
-
-			Transform.SetTranslation(Translation);
-			Transform.SetRotation(Rotation);
-			Transform.SetScale3D(Scale);
-			return Transform;
-		};
-
+		const double FrameDuration = 1.0 / PayloadData.BakeFrequency;
 		for (int TransformIndex = 0; TransformIndex < TotalKeyCount; ++TransformIndex)
 		{
-			PayloadData.Transforms[TransformIndex] = MakeTransform(TransformIndex);
+			ufbx_transform Transform = ufbx_evaluate_transform_flags(
+				Scene->anim_stacks[SkeletalAnimationPayload.AnimStackIndex]->anim, 
+				Scene->nodes[BakedNode.typed_id], PayloadQuery.TimeDescription.RangeStartSecond + FrameDuration * TransformIndex,
+				0
+				| UFBX_TRANSFORM_FLAG_IGNORE_SCALE_HELPER 
+				| UFBX_TRANSFORM_FLAG_IGNORE_COMPONENTWISE_SCALE
+				| UFBX_TRANSFORM_FLAG_EXPLICIT_INCLUDES
+				| UFBX_TRANSFORM_FLAG_INCLUDE_TRANSLATION
+				| UFBX_TRANSFORM_FLAG_INCLUDE_ROTATION
+				| UFBX_TRANSFORM_FLAG_INCLUDE_SCALE
+			);
+			PayloadData.Transforms[TransformIndex] = Convert::ConvertTransform(Transform);
 		}
 	}
 
@@ -368,6 +200,76 @@ namespace UE::Interchange::Private
 		return false;
 	}
 
+	void ReduceConstantKeys(const ufbx_anim_curve& Curve, TArray<FInterchangeCurveKey>& Keys, double Tolerance)
+	{
+		if (Keys.IsEmpty())
+		{
+			return;
+		}
+
+		// might use 1 instead of 0 if want to leave some keys even in all-constant curve?
+		constexpr int32 FirstKeyIndex = 0;
+		for (int32 KeyIndex = Keys.Num() - 1; KeyIndex >= FirstKeyIndex;)
+		{
+			const double CurrentValue = Keys[KeyIndex].Value;
+			FDoubleInterval ToleranceInterval(CurrentValue - Tolerance, CurrentValue + Tolerance);
+
+			// find all consecutive constant keys
+			int32 ConstantLeftIndex = KeyIndex;
+			int32 ConstantRightIndex = KeyIndex;
+			while (KeyIndex >= FirstKeyIndex)
+			{
+				const FInterchangeCurveKey& Key = Keys[KeyIndex];
+
+				const double KeyValue = Key.Value;
+				const bool bValueInBand = ToleranceInterval.Contains(KeyValue);
+
+				const bool bIsEffectivelyConstant = bValueInBand && (
+					Key.InterpMode == EInterchangeCurveInterpMode::Constant
+					// Linear within epsilon range is constant
+					|| Key.InterpMode == EInterchangeCurveInterpMode::Linear
+					// Cubic but both tangents are about zero
+					|| (Key.InterpMode == EInterchangeCurveInterpMode::Cubic
+						&& FMath::IsNearlyZero(Key.LeaveTangent, Tolerance)
+						&& FMath::IsNearlyZero(Key.ArriveTangent, Tolerance))
+					);
+
+				// also, might check constantness by evaluating curve between keys at desired fbx to see that values are somewhat constant
+				// instead of just testing tangent for constantness
+				// ufbx_evaluate_curve(&Curve, Key.Time, Key.Value);
+
+				if (bIsEffectivelyConstant)
+				{
+					// Constant: mark for deletion, step left
+					ConstantLeftIndex = KeyIndex;
+					--KeyIndex;
+				}
+				else
+				{
+					--KeyIndex;
+					break;
+				}
+			}
+			
+			if (ConstantLeftIndex != ConstantRightIndex)
+			{
+				int32 ConstantKeysNum = ConstantRightIndex - ConstantLeftIndex + 1;
+				if (ConstantKeysNum < Keys.Num())
+				{
+					// Remove constant interval except one(left-most) key
+					Keys.RemoveAt(ConstantLeftIndex + 1, ConstantKeysNum - 1);
+				}
+				else
+				{
+					// All keys are constant
+					// maybe, should check if curve is distinct from the default anim value to keep something here?
+					Keys.Empty();
+					return;
+				}
+			}
+		}
+	}
+
 	bool FUfbxAnimation::FetchRigidAnimation(const FUfbxParser& Parser, const FRigidAnimationPayloadContext& Animation,
 		TArray<FInterchangeCurve>& OutCurves)
 	{
@@ -376,7 +278,12 @@ namespace UE::Interchange::Private
 			const ufbx_anim_curve* Curve =  Prop ? Prop->anim_value->curves[CurveIndex] : nullptr;
 			if (Curve)
 			{
-				AnimUtils::ConvertCurve(*Curve, Scale, OutCurves.AddDefaulted_GetRef().Keys);
+				FInterchangeCurve& OutCurve = OutCurves.AddDefaulted_GetRef();
+				TArray<FInterchangeCurveKey>& Keys = OutCurve.Keys;
+				AnimUtils::ConvertCurve(*Curve, Scale, Keys);
+
+				// ConvertPivotAnimationRecursive in FBX Parser does key reduction, trying repeat it 
+				ReduceConstantKeys(*Curve, Keys, 0.009);
 			}
 			else
 			{
@@ -388,15 +295,49 @@ namespace UE::Interchange::Private
 
 		// #ufbx_todo: FAnimationPayloadContext::InternalFetchCurveNodePayloadToFile does some pivot handling, see ResetPivotsPrePostRotationsAndSetRotationOrder
 
-		AddCurve(Animation.TranslationProp, 0);
-		AddCurve(Animation.TranslationProp, 2, -1.0);
-		AddCurve(Animation.TranslationProp, 1);
-		AddCurve(Animation.RotationProp, 0);
-		AddCurve(Animation.RotationProp, 1);
-		AddCurve(Animation.RotationProp, 2);
-		AddCurve(Animation.ScalingProp, 0);
-		AddCurve(Animation.ScalingProp, 2);
-		AddCurve(Animation.ScalingProp, 1);
+		// ufbx doesn't convert transform curve data to desired coord space(or unit scale), so need to handle node transform curve mapping here
+
+		ufbx_real TranslationScaling = 1;
+
+		int32 AxisMap[3] = {0, 1, 2};
+		double AxisSign[3] = {1.0, 1.0, 1.0};
+		int32 AxisRotationMap[3] = {0, 1, 2};
+		double AxisRotationSign[3] = {1.0, 1.0, 1.0};
+
+		const ufbx_node* Node = Animation.Node;
+
+		if (Node && Node->has_adjust_transform && (Parser.Scene->settings.axes.up == UFBX_COORDINATE_AXIS_POSITIVE_Y))
+		{
+			// Nodes that are just below the RootNode(artificial) have adjust_transform and have they YZ swapped
+			// When FBX was exported as Yup
+			AxisMap[1] = 2;
+			AxisMap[2] = 1;
+		}
+		else
+		{
+			// Other nodes just need to fix handedness by mirroring on Y axis
+			AxisSign[1] = -1.0f;
+		}
+
+		// Rotations need to be inverted due to handedness change
+		AxisRotationSign[1] = -1.0f;
+		AxisRotationSign[2] = -1.0f;
+
+		if (Node)
+		{
+			TranslationScaling = Node->adjust_pre_scale;
+		}
+
+		AddCurve(Animation.TranslationProp, AxisMap[0], AxisSign[0]*TranslationScaling);
+		AddCurve(Animation.TranslationProp, AxisMap[1], AxisSign[1]*TranslationScaling);
+		AddCurve(Animation.TranslationProp, AxisMap[2], AxisSign[2]*TranslationScaling);
+
+		AddCurve(Animation.RotationProp, AxisRotationMap[0], AxisRotationSign[0]);
+		AddCurve(Animation.RotationProp, AxisRotationMap[1], AxisRotationSign[1]);
+		AddCurve(Animation.RotationProp, AxisRotationMap[2], AxisRotationSign[2]);
+		AddCurve(Animation.ScalingProp, AxisMap[0], 1);
+		AddCurve(Animation.ScalingProp, AxisMap[1], 1);
+		AddCurve(Animation.ScalingProp, AxisMap[2], 1);
 
 		return true;
 	}
@@ -453,8 +394,6 @@ namespace UE::Interchange::Private
 		const TMap<const ufbx_blend_shape*, const ufbx_mesh*> MeshPerBlendShape = Meshes.GetBlendShapes();
 		double FrameRate = Parser.Scene->settings.frames_per_second;
 
-		TArray<FString> TransformAnimTrackNodeUids;
-
 		int32 AnimStackCount = Parser.Scene->anim_stacks.count;
 		for (int32 AnimStackIndex = 0; AnimStackIndex < AnimStackCount; ++AnimStackIndex)
 		{
@@ -489,7 +428,7 @@ namespace UE::Interchange::Private
 
 			FString DisplayString = Convert::ToUnrealString(Stack->name);
 
-			auto GetTrackNode = [&](FString SkeletonRootNodeUid)
+			auto GetTrackNode = [&](FString SkeletonRootNodeUid, TInterval<double> AnimInterval=TInterval<double>())
 			{
 				UInterchangeSkeletalAnimationTrackNode*& SkeletalAnimationTrackNode = TrackNodePerSkeletonRoot.FindOrAdd(SkeletonRootNodeUid);
 				if (!SkeletalAnimationTrackNode)
@@ -502,14 +441,29 @@ namespace UE::Interchange::Private
 					SkeletalAnimationTrackNode->SetCustomAnimationSampleRate(Parser.Scene->settings.frames_per_second);
 
 					SkeletalAnimationTrackNode->SetCustomSkeletonNodeUid(SkeletonRootNodeUid);
-				
-					SkeletalAnimationTrackNode->SetCustomAnimationStartTime(Stack->anim->time_begin);
-					SkeletalAnimationTrackNode->SetCustomAnimationStopTime(Stack->anim->time_end);
 
 					SkeletalAnimationTrackNode->SetCustomSourceTimelineAnimationStartTime(Stack->time_begin);
 					SkeletalAnimationTrackNode->SetCustomSourceTimelineAnimationStopTime(Stack->time_end);
 					NodeContainer.AddNode(SkeletalAnimationTrackNode);
 				}
+
+				double CustomAnimationStartTime;
+				double CustomAnimationStopTime;
+				if (SkeletalAnimationTrackNode->GetCustomAnimationStartTime(CustomAnimationStartTime))
+				{
+					AnimInterval.Include(CustomAnimationStartTime);
+				}
+				if (SkeletalAnimationTrackNode->GetCustomAnimationStopTime(CustomAnimationStopTime))
+				{
+					AnimInterval.Include(CustomAnimationStopTime);
+				}
+
+				if (AnimInterval.IsValid())
+				{
+					SkeletalAnimationTrackNode->SetCustomAnimationStartTime(AnimInterval.Min);
+					SkeletalAnimationTrackNode->SetCustomAnimationStopTime(AnimInterval.Max);
+				}
+
 				return SkeletalAnimationTrackNode;
 			};
 
@@ -523,23 +477,30 @@ namespace UE::Interchange::Private
 				}
 
 				ufbx_node* Node = FbxNodes[BakedNode.typed_id];
-				if (Node->bone)
+				if (Node && (Node->bone || Scene.IsInSkeleton(*Node)))
 				{
 					FString NodeUid = Parser.GetNodeUid(*Node);
 
-					UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationTrackNode = GetTrackNode(Scene.GetSkeletonRoot(Node));
+					TInterval<double> Interval;
+					AnimUtils::UpdateAnimationInterval(Interval, BakedNode.translation_keys, BakedNode.constant_translation, Node->local_transform.translation);
+					AnimUtils::UpdateAnimationInterval(Interval, BakedNode.rotation_keys, BakedNode.constant_rotation, Node->local_transform.rotation);
+					AnimUtils::UpdateAnimationInterval(Interval, BakedNode.scale_keys, BakedNode.constant_scale, Node->local_transform.scale);
 
-					// #ufbx_todo: Need check animated parents - whole subtree has to be animated too?
-					// see UE::Interchange::Private::FFbxAnimation::AddSkeletalTransformAnimation
-					// or maybe there's an option in ufbx baking that already does that?
+					if (Interval.IsValid())
+					{
+						UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationTrackNode = GetTrackNode(Scene.GetSkeletonRoot(Node), Interval);
 
-					FString PayLoadKey = NodeUid + TEXT("_") + FString::FromInt(AnimStackIndex) + TEXT("_SkeletalAnimationPayloadKey");
+						// #ufbx_todo: Need check animated parents - whole subtree has to be animated too?
+						// see UE::Interchange::Private::FFbxAnimation::AddSkeletalTransformAnimation
+						// or maybe there's an option in ufbx baking that already does that?
 
-					Parser.PayloadContexts.Add(PayLoadKey, FSkeletalAnimationPayloadContext{NodeUid, AnimStackIndex, BakedNodeIndex, BakedAnim});
+						FString PayLoadKey = NodeUid + TEXT("_") + FString::FromInt(AnimStackIndex) + TEXT("_SkeletalAnimationPayloadKey");
 
-					SkeletalAnimationTrackNode->SetAnimationPayloadKeyForSceneNodeUid(NodeUid, PayLoadKey, EInterchangeAnimationPayLoadType::BAKED);
+						Parser.PayloadContexts.Add(PayLoadKey, FSkeletalAnimationPayloadContext{NodeUid, AnimStackIndex, BakedNodeIndex, BakedAnim});
+
+						SkeletalAnimationTrackNode->SetAnimationPayloadKeyForSceneNodeUid(NodeUid, PayLoadKey, EInterchangeAnimationPayLoadType::BAKED);
+					}
 				}
-
 			}
 
 			// Collect curves for other animated properties - morph, ..
@@ -629,7 +590,7 @@ namespace UE::Interchange::Private
 							for (const ufbx_blend_keyframe& Keyframe : Channel->keyframes)
 							{
 								MorphPayloadContext.InbetweenFullWeights.Add(Keyframe.target_weight);
-								MorphPayloadContext.InbetweenCurveNames.Add(Parser.GetElementNameDeduplicated(Keyframe.shape->element));
+								MorphPayloadContext.InbetweenCurveNames.Add(Parser.GetElementName(Keyframe.shape->element));
 							}
 
 							Parser.PayloadContexts.Add(PayloadKey, MorphPayloadContext);
@@ -642,14 +603,20 @@ namespace UE::Interchange::Private
 					{
 						if (FCStringAnsi::Strcmp(UFBX_Lcl_Translation, Prop.prop_name.data)==0)
 						{
-							TransformationPayloadContexts.FindOrAdd(Node).TranslationProp = &Prop;
+							FRigidAnimationPayloadContext& RigidAnimationPayloadContext = TransformationPayloadContexts.FindOrAdd(Node);
+							RigidAnimationPayloadContext.Node = Node;
+							RigidAnimationPayloadContext.TranslationProp = &Prop;
 						}
 						if (FCStringAnsi::Strcmp(UFBX_Lcl_Rotation, Prop.prop_name.data)==0)
 						{
+							FRigidAnimationPayloadContext& RigidAnimationPayloadContext = TransformationPayloadContexts.FindOrAdd(Node);
+							RigidAnimationPayloadContext.Node = Node;
 							TransformationPayloadContexts.FindOrAdd(Node).RotationProp = &Prop;
 						}
 						if (FCStringAnsi::Strcmp(UFBX_Lcl_Scaling, Prop.prop_name.data)==0)
 						{
+							FRigidAnimationPayloadContext& RigidAnimationPayloadContext = TransformationPayloadContexts.FindOrAdd(Node);
+							RigidAnimationPayloadContext.Node = Node;
 							TransformationPayloadContexts.FindOrAdd(Node).ScalingProp = &Prop;
 						}
 					}
@@ -686,34 +653,40 @@ namespace UE::Interchange::Private
 						{
 							UInterchangeSceneNode* SceneNode = *Found; 
 
-							const FString PayloadKey = Parser.GetNodeUid(*Node) + TEXT("_RigidAnimationPayloadKey");
+							const FString PayloadKeySuffix = FString::Printf(TEXT("_RigidAnimationPayloadKey_%d"), AnimStackIndex);
+							const FString PayloadKey = Parser.GetNodeUid(*Node) + PayloadKeySuffix;
+							if (ensure(!Parser.PayloadContexts.Contains(PayloadKey)))
+							{
+								Parser.PayloadContexts.Add(PayloadKey, RigidAnimationPayloadContext);
 
-							Parser.PayloadContexts.Add(PayloadKey, RigidAnimationPayloadContext);
+								UInterchangeTransformAnimationTrackNode* TransformAnimTrackNode = NewObject< UInterchangeTransformAnimationTrackNode >(&NodeContainer);
 
-							UInterchangeTransformAnimationTrackNode* TransformAnimTrackNode = NewObject< UInterchangeTransformAnimationTrackNode >(&NodeContainer);
+								const FString TransformAnimTrackNodeName = FString::Printf(TEXT("%s"), *SceneNode->GetDisplayLabel());
+								const FString TransformAnimTrackNodeUid = TEXT("\\AnimationTrack\\") + TransformAnimTrackNodeName;
 
-							const FString TransformAnimTrackNodeName = FString::Printf(TEXT("%s"), *SceneNode->GetDisplayLabel());
-							const FString TransformAnimTrackNodeUid = TEXT("\\AnimationTrack\\") + TransformAnimTrackNodeName;
-
-							NodeContainer.SetupNode(TransformAnimTrackNode, TransformAnimTrackNodeUid, TransformAnimTrackNodeName, EInterchangeNodeContainerType::TranslatedAsset);
-							TransformAnimTrackNode->SetCustomActorDependencyUid(*SceneNode->GetUniqueID());
-							TransformAnimTrackNode->SetCustomAnimationPayloadKey(PayloadKey, EInterchangeAnimationPayLoadType::CURVE);
-							TransformAnimTrackNode->SetCustomUsedChannels(UsedChannels);
+								NodeContainer.SetupNode(TransformAnimTrackNode, TransformAnimTrackNodeUid, TransformAnimTrackNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+								TransformAnimTrackNode->SetCustomActorDependencyUid(*SceneNode->GetUniqueID());
+								TransformAnimTrackNode->SetCustomAnimationPayloadKey(PayloadKey, EInterchangeAnimationPayLoadType::CURVE);
+								TransformAnimTrackNode->SetCustomUsedChannels(UsedChannels);
+							}
 
 							// #ufbx_todo: UE::Interchange::Private::ProcessCustomAttributes
 							// ProcessCustomAttributes(Parser, Node, TransformAnimTrackNode);
-
-							TransformAnimTrackNodeUids.Add(TransformAnimTrackNode->GetUniqueID());
 						}
-
 					}
 
 				}
 			}
 		}
 
+		TArray<FString> AnimTrackNodeUids;
+		NodeContainer.IterateNodesOfType<UInterchangeAnimationTrackNode>([&](const FString& NodeUid, UInterchangeAnimationTrackNode* TransformAnimationTrackNode)
+			{
+				AnimTrackNodeUids.Add(NodeUid);
+			});
+
 		//Only one Track Set Node per fbx file:
-		if (TransformAnimTrackNodeUids.Num() > 0)
+		if (AnimTrackNodeUids.Num() > 0)
 		{
 			FString Name;
 			if (UInterchangeSceneNode** RootSceneNodeFound = Parser.ElementIdToSceneNode.Find(Parser.Scene->root_node->element_id))
@@ -731,12 +704,11 @@ namespace UE::Interchange::Private
 
 			NodeContainer.SetupNode(TrackSetNode, AnimTrackSetNodeUid, AnimTrackSetNodeDisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
 
-			for (const FString& TransformAnimTrackNodeUid : TransformAnimTrackNodeUids)
+			for (const FString& AimTrackNodeUid : AnimTrackNodeUids)
 			{
-				TrackSetNode->AddCustomAnimationTrackUid(TransformAnimTrackNodeUid);
+				TrackSetNode->AddCustomAnimationTrackUid(AimTrackNodeUid);
 			}
 		}
-
 	}
 
 	bool FUfbxAnimation::AddNodeAttributeCurvesAnimation(FUfbxParser& Parser
@@ -748,7 +720,12 @@ namespace UE::Interchange::Private
 		, FString& OutCurveName)
 	{
 		FString PropertyName = Convert::ToUnrealString(Prop.name);
-		const FString PayLoadKey = NodeUid + PropertyName + TEXT("_AnimationPayloadKey");
+		FString PayLoadKey = NodeUid + PropertyName + TEXT("_AnimationPayloadKey");
+		if (Parser.PayloadContexts.Contains(PayLoadKey))
+		{
+			// Guard against multiple Props with the same name
+			PayLoadKey = NodeUid + PropertyName + FString::FromInt(AnimValue.element_id) + TEXT("_AnimationPayloadKey");
+		}
 		if (!ensure(!Parser.PayloadContexts.Contains(PayLoadKey)))
 		{
 			return false;

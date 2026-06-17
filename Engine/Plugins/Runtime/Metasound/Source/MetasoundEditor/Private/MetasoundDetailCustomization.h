@@ -2,9 +2,10 @@
 #pragma once
 
 #include "IDetailCustomization.h"
+#include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentModifyDelegates.h"
 #include "SGraphActionMenu.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
 #include "UObject/NameTypes.h"
@@ -27,7 +28,11 @@ namespace Metasound
 		public:
 			virtual ~FMetaSoundDetailCustomizationBase() = default;
 
+			UE_DEPRECATED(5.8, "Use virtual IsEditable instead")
 			bool IsGraphEditable() const;
+			bool IsFormatEditable() const { return IsEditable(); }
+
+			virtual bool IsEditable() const;
 
 		protected:
 			UObject* GetMetaSound() const;
@@ -47,11 +52,14 @@ namespace Metasound
 			// End of IDetailCustomization interface
 
 		private:
+			FName GetTemplatePropertyPath() const;
 			FName GetInterfaceVersionsPropertyPath() const;
 			FName GetRootClassPropertyPath() const;
 			FName GetMetadataPropertyPath() const;
 
 			FName DocumentPropertyName;
+			TArray<TSharedPtr<int64>> OutputFormatOptions;
+			TSharedPtr<SComboBox<TSharedPtr<int64>>> OutputFormatCombo;
 		};
 
 		class FMetasoundPagesDetailCustomization : public FMetaSoundDetailCustomizationBase
@@ -59,12 +67,15 @@ namespace Metasound
 		public:
 			FMetasoundPagesDetailCustomization();
 
-			// IDetailCustomization interface
+			// FMetaSoundDetailCustomizationBase interface
 			virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
-			// End of IDetailCustomization interface
+			virtual bool IsEditable() const override;
+			// End of FMetaSoundDetailCustomizationBase interface
 
 		private:
-			UObject& GetMetaSound() const;
+			const FMetasoundFrontendDocument& GetConstDocumentChecked() const;
+			UObject& GetMetaSoundChecked() const;
+			bool IsBuilderValid() const;
 			void RebuildImplemented();
 			void RefreshView();
 			void UpdateItemNames();
@@ -104,6 +115,8 @@ namespace Metasound
 			// IDetailCustomization interface
 			virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 			// End of IDetailCustomization interface
+
+			virtual bool IsEditable() const override;
 
 		private:
 			void UpdateInterfaceNames();

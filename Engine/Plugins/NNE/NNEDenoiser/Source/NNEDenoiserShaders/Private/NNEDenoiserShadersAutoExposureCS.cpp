@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NNEDenoiserShadersAutoExposureCS.h"
+#include "RenderUtils.h"
 
 namespace UE::NNEDenoiserShaders::Internal
 {

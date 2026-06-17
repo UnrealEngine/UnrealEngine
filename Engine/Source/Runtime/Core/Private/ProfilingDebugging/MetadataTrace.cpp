@@ -5,7 +5,7 @@
 #if UE_TRACE_METADATA_ENABLED
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-UE_TRACE_CHANNEL_DEFINE(MetadataChannel);
+UE_TRACE_CHANNEL_DEFINE(MetadataChannel, "Metadata stack management for trace context propagation. Associated with memory allocations.");
 
 UE_TRACE_EVENT_DEFINE(MetadataStack, ClearScope);
 UE_TRACE_EVENT_DEFINE(MetadataStack, SaveStack);

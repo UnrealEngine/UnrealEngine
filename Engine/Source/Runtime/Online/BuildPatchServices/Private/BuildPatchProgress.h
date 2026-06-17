@@ -30,6 +30,7 @@ namespace BuildPatchServices
 		// IControllable interface begin.
 		virtual void SetPaused(bool bIsPaused) override;
 		virtual void Abort() override;
+		virtual void Reset() override;
 		// IControllable interface end.
 
 		/**
@@ -101,11 +102,6 @@ namespace BuildPatchServices
 		 * @param bIsDownloading	Whether the system is currently downloading data.
 		 */
 		virtual void SetIsDownloading(bool bIsDownloading);
-
-		/**
-		 * Resets an abort state, for the next installer iteration.
-		 */
-		virtual void CancelAbort();
 
 	private:
 

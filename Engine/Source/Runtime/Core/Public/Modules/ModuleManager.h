@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Map.h"
@@ -30,12 +31,6 @@ class FModuleManager;
 class FOutputDevice;
 class UClass;
 class UWorld;
-
-#if WITH_HOT_RELOAD
-	/** If true, we are reloading a class for HotReload */
-	UE_DEPRECATED(5.0, "GIsHotReload has been deprecated, use IsReloadActive to test to see if a reload is in progress.")
-	extern CORE_API bool GIsHotReload;
-#endif
 
 #if WITH_ENGINE
 	extern CORE_API TMap<UClass*, UClass*>& GetClassesToReinstanceForHotReload(); 
@@ -162,8 +157,6 @@ namespace UE::Core::Private
 }
 
 /**
- * Implements the module manager.
- *
  * The module manager is used to load and unload modules, as well as to keep track of all of the
  * modules that are currently loaded. You can access this singleton using FModuleManager::Get().
  */
@@ -191,6 +184,7 @@ public:
 
 	/**
 	 * Abandons a loaded module, leaving it loaded in memory but no longer tracking it in the module manager.
+	 * Does not call @ref IModuleInterface::PreUnloadCallback. Calls @ref IModuleInterface::ShutdownModule.
 	 *
 	 * @param InModuleName The name of the module to abandon.  Should not include path, extension or platform/configuration info.  This is just the "module name" part of the module file name.
 	 * @see IsModuleLoaded, LoadModule, LoadModuleWithFailureReason, UnloadModule
@@ -238,6 +232,7 @@ public:
 
 	/**
 	 * Loads the specified module.
+	 * Calls @ref IModuleInterface::StartupModule. Does not call @ref IModuleInterface::PostLoadCallback.
 	 *
 	 * @param InModuleName The base name of the module file.  Should not include path, extension or platform/configuration info.  This is just the "module name" part of the module file name.  Names should be globally unique.
 	 * @param InLoadModuleFlags Optional flags for module load operation.
@@ -250,13 +245,14 @@ public:
 	 * Loads the specified module, checking to ensure it exists.
 	 *
 	 * @param InModuleName The base name of the module file.  Should not include path, extension or platform/configuration info.  This is just the "module name" part of the module file name.  Names should be globally unique.
-	 * @return The loaded module, or nullptr if the load operation failed.
+	 * @return The loaded module.
 	 * @see AbandonModule, IsModuleLoaded, LoadModuleChecked, LoadModulePtr, LoadModuleWithFailureReason, UnloadModule
 	 */
 	CORE_API IModuleInterface& LoadModuleChecked( const FName InModuleName );
 
 	/**
 	 * Loads a module in memory then calls PostLoad.
+	 * Calls @ref IModuleInterface::StartupModule and @ref IModuleInterface::PostLoadCallback.
 	 *
 	 * @param InModuleName The name of the module to load.
 	 * @param Ar The archive to receive error messages, if any.
@@ -267,6 +263,7 @@ public:
 
 	/**
 	 * Loads the specified module and returns a result.
+	 * Calls @ref IModuleInterface::StartupModule. Does not call @ref IModuleInterface::PostLoadCallback.
 	 *
 	 * @param InModuleName The base name of the module file.  Should not include path, extension or platform/configuration info.  This is just the "module name" part of the module file name.  Names should be globally unique.
 	 * @param OutFailureReason Will contain the result.
@@ -296,6 +293,7 @@ public:
 
 	/**
 	 * Unloads a specific module
+	 * Does not call @ref IModuleInterface::PreUnloadCallback. Calls @ref IModuleInterface::ShutdownModule.
 	 * NOTE: You can manually unload a module before the normal shutdown occurs with this, but be careful as you may be unloading another
 	 * module's dependency too early!
 	 *
@@ -309,6 +307,7 @@ public:
 
 	/**
 	 * Calls PreUnload then either unloads or abandons a module in memory, depending on whether the module supports unloading.
+	 * Calls @ref IModuleInterface::PreUnloadCallback and @ref IModuleInterface::ShutdownModule.
 	 *
 	 * @param InModuleName The name of the module to unload.
 	 * @param Ar The archive to receive error messages, if any.
@@ -318,6 +317,7 @@ public:
 
 	/**
 	 * Calls PreUnload then abandons a module in memory.
+	 * Calls @ref IModuleInterface::PreUnloadCallback and @ref IModuleInterface::ShutdownModule.
 	 *
 	 * @param InModuleName The name of the module to unload.
 	 * @see LoadModuleWithCallback
@@ -368,15 +368,16 @@ public:
 	}
 
 	/**
-	  * Loads a module by name, checking to ensure it exists.
-	  *
-	  * This method checks whether the module actually exists. If the module does not exist, an assertion will be triggered.
-	  * If the module was already loaded previously, the existing instance will be returned.
-	  *
-	  * @param ModuleName The module to find and load
-	  * @return	Returns the module interface, casted to the specified typename
-	  * @see GetModulePtr, LoadModulePtr, LoadModuleChecked
-	  */
+	 * Loads a module by name, checking to ensure it exists.
+	 * Calls @ref IModuleInterface::StartupModule. Does not call @ref IModuleInterface::PostLoadCallback.
+	 *
+	 * This method checks whether the module actually exists. If the module does not exist, an assertion will be triggered.
+	 * If the module was already loaded previously, the existing instance will be returned.
+	 *
+	 * @param ModuleName The module to find and load
+	 * @return Returns the module interface, casted to the specified typename
+	 * @see GetModulePtr, LoadModulePtr, LoadModuleChecked
+	 */
 	template<typename TModuleInterface>
 	static TModuleInterface& LoadModuleChecked( const FName InModuleName)
 	{
@@ -385,12 +386,13 @@ public:
 	}
 
 	/**
-	  * Loads a module by name.
-	  *
-	  * @param ModuleName The module to find and load.
-	  * @return The interface to the module, or nullptr if the module was not found.
-	  * @see GetModulePtr, GetModuleChecked, LoadModuleChecked
-	  */
+	 * Loads a module by name.
+	 * Calls @ref IModuleInterface::StartupModule. Does not call @ref IModuleInterface::PostLoadCallback.
+	 *
+	 * @param ModuleName The module to find and load.
+	 * @return The interface to the module, or nullptr if the module was not found.
+	 * @see GetModulePtr, GetModuleChecked, LoadModuleChecked
+	 */
 	template<typename TModuleInterface>
 	static TModuleInterface* LoadModulePtr( const FName InModuleName)
 	{
@@ -430,6 +432,7 @@ public:
 	 * that B will actually get Unloaded after A during shutdown. This allows A's ShutdownModule() call to still reference module B.
 	 * You can manually unload a module yourself which will change this ordering, but be careful as you may be unloading another 
 	 * module's dependency!
+	 * Calls @ref IModuleInterface::PreUnloadCallback and @ref IModuleInterface::ShutdownModule.
 	 *
 	 * This method is Usually called at various points while exiting an application.
 	 */
@@ -525,7 +528,6 @@ public:
 	 *
 	 * @return The multicast delegate.
 	 */
-	using FModulesChangedEvent UE_DEPRECATED(5.5, "The FModulesChangedEvent typedef has been deprecated - use TTSMulticastDelegateRegistration<void(FName, EModuleChangeReason)> instead.") = TTSMulticastDelegate<void(FName ModuleName, EModuleChangeReason ChangeReason)>;
 	TTSMulticastDelegateRegistration<void(FName ModuleName, EModuleChangeReason ChangeReason)>& OnModulesChanged( )
 	{
 		return ModulesChangedEvent;
@@ -539,20 +541,31 @@ public:
 	 *
 	 * @return The delegate.
 	 */
-	using ProcessLoadedObjectsEvent UE_DEPRECATED(5.5, "The ProcessLoadedObjectsEvent typedef has been deprecated - use TMulticastDelegateRegistration<void(FName, bool)> instead.") = TMulticastDelegate<void(FName, bool)>;
 	TMulticastDelegateRegistration<void(FName, bool)>& OnProcessLoadedObjectsCallback()
 	{
 		return ProcessLoadedObjectsCallback;
 	}
 
 	/**
-	 * Gets a multicast delegate that is executed when any UObjects need destroying before modules are unloaded.
+	 * Gets a multicast delegate that is executed to trigger the removal of all UObjects belonging to a list of modules, when these modules are unloaded.
+	 * This event only occurs with merged modules, when a merged library is being unmounted.
 	 *
 	 * @return The delegate.
 	 */
 	TMulticastDelegateRegistration<void(TConstArrayView<FName>)>& OnModulesUnloaded()
 	{
 		return OnModulesUnloadCallback;
+	}
+
+	/**
+	 * Gets a multicast delegate that is executed right before a merged library is unmounted, after every object in linked modules has been destroyed.
+	 * This event only occurs with merged modules, when a merged library is being unmounted.
+	 *
+	 * @return The delegate.
+	 */
+	TTSMulticastDelegateRegistration<void()>& OnLibraryUnmount()
+	{
+		return OnLibraryUnmountCallback;
 	}
 
 	/**
@@ -568,7 +581,7 @@ public:
 	/**
 	 * Gets a delegate that is executed when a module containing UObjects has been loaded.
 	 *
-	 * The first parameter is the name of the loaded module.
+	 * The first parameter is the name of script package associated with the module.
 	 *
 	 * @return The event delegate.
 	 */
@@ -638,9 +651,7 @@ private:
 			, LoadOrder(CurrentLoadOrder++)
 		{ }
 
-		~FModuleInfo()
-		{
-		}
+		~FModuleInfo() = default;
 	};
 
 	typedef TSharedPtr<FModuleInfo, ESPMode::ThreadSafe> ModuleInfoPtr;
@@ -726,8 +737,7 @@ private:
 
 #endif // UE_MERGED_MODULES
 
-
-#endif
+#endif // !IS_MONOLITHIC
 
 	/** Adds pending module initializer registrations to the StaticallyLinkedModuleInitializers map. */
 	CORE_API void ProcessPendingStaticallyLinkedModuleInitializers() const;
@@ -765,6 +775,9 @@ private:
 
 	/** Multicast delegate called to remove any loaded objects for a list of modules. */
 	TMulticastDelegate<void(TConstArrayView<FName>)> OnModulesUnloadCallback;
+
+	/** Multicast delegate called to remove anything left before a library unmounts. */
+	TTSMulticastDelegate<void()> OnLibraryUnmountCallback;
 
 	/** Delegate called to check whether any module to delay-unload still has live objects. */
 	TDelegate<bool(TConstArrayView<FName>)> CheckLiveObjectsInModulesCallback;
@@ -805,7 +818,7 @@ private:
  * Utility class for registering modules that are statically linked.
  */
 template< class ModuleClass >
-class FStaticallyLinkedModuleRegistrant
+class AUTORTFM_DISABLE FStaticallyLinkedModuleRegistrant
 {
 public:
 
@@ -934,7 +947,7 @@ namespace UE::Core::Private
 		/** Global registrant object for this module when linked statically */ \
 		static FStaticallyLinkedModuleRegistrant< ModuleImplClass > ModuleRegistrant##ModuleName( TEXT(#ModuleName) ); \
 		/* Forced reference to this function is added by the linker to check that each module uses IMPLEMENT_MODULE */ \
-		extern "C" void IMPLEMENT_MODULE_##ModuleName() { UE_STATIC_ASSERT_WARN(UE::Core::Private::ModuleNameEquals(#ModuleName, UE_MODULE_NAME ), "Module name mismatch (" #ModuleName " != " UE_MODULE_NAME "). Please ensure module name passed to IMPLEMENT_MODULE is " UE_MODULE_NAME " to avoid runtime errors in monolithic builds."); } \
+		extern "C" AUTORTFM_DISABLE void IMPLEMENT_MODULE_##ModuleName() { UE_STATIC_ASSERT_WARN(UE::Core::Private::ModuleNameEquals(#ModuleName, UE_MODULE_NAME ), "Module name mismatch (" #ModuleName " != " UE_MODULE_NAME "). Please ensure module name passed to IMPLEMENT_MODULE is " UE_MODULE_NAME " to avoid runtime errors in monolithic builds."); } \
 		PER_MODULE_BOILERPLATE_ANYLINK(ModuleImplClass, ModuleName)
 
 #else
@@ -946,13 +959,13 @@ namespace UE::Core::Private
 		/**/ \
 		/* @return	Returns an instance of this module */ \
 		/**/ \
-		static IModuleInterface* Initialize##ModuleName##Module() \
+		AUTORTFM_DISABLE static IModuleInterface* Initialize##ModuleName##Module() \
 		{ \
 			return new ModuleImplClass(); \
 		} \
 		static FModuleInitializerEntry ModuleName##InitializerEntry(TEXT(#ModuleName), Initialize##ModuleName##Module, TEXT(UE_MODULE_NAME)); \
 		/* Forced reference to this function is added by the linker to check that each module uses IMPLEMENT_MODULE */ \
-		extern "C" void IMPLEMENT_MODULE_##ModuleName() { UE_STATIC_ASSERT_WARN(UE::Core::Private::ModuleNameEquals(#ModuleName, UE_MODULE_NAME ), "Module name mismatch (" #ModuleName " != " UE_MODULE_NAME "). Please ensure module name passed to IMPLEMENT_MODULE is " UE_MODULE_NAME " to avoid runtime errors in monolithic builds."); } \
+		extern "C" AUTORTFM_DISABLE void IMPLEMENT_MODULE_##ModuleName() { UE_STATIC_ASSERT_WARN(UE::Core::Private::ModuleNameEquals(#ModuleName, UE_MODULE_NAME ), "Module name mismatch (" #ModuleName " != " UE_MODULE_NAME "). Please ensure module name passed to IMPLEMENT_MODULE is " UE_MODULE_NAME " to avoid runtime errors in monolithic builds."); } \
 		PER_MODULE_BOILERPLATE_ANYLINK(ModuleImplClass, ModuleName)
 
 #endif //IS_MONOLITHIC
@@ -1044,7 +1057,7 @@ namespace UE::Core::Private
 	{ \
 		FTargetNameRegistration() \
 		{ \
-			FPlatformMisc::SetUBTTargetName(TEXT(PREPROCESSOR_TO_STRING(UE_TARGET_NAME))); \
+			FPlatformMisc::SetUBTTargetName(TEXT(UE_STRINGIZE(UE_TARGET_NAME))); \
 		} \
 	} GTargetNameRegistration;
 
@@ -1086,7 +1099,7 @@ namespace UE::Core::Private
 
 		#define IMPLEMENT_PRIMARY_GAME_MODULE( ModuleImplClass, ModuleName, DEPRECATED_GameName ) \
 			/* For monolithic builds, we must statically define the game's name string (See Core.h) */ \
-			TCHAR GInternalProjectName[64] = TEXT( PREPROCESSOR_TO_STRING(UE_PROJECT_NAME) ); \
+			TCHAR GInternalProjectName[64] = TEXT( UE_STRINGIZE(UE_PROJECT_NAME) ); \
 			/* Implement the GIsGameAgnosticExe variable (See Core.h). */ \
 			bool GIsGameAgnosticExe = false; \
 			IMPLEMENT_FOREIGN_ENGINE_DIR() \
@@ -1100,7 +1113,7 @@ namespace UE::Core::Private
 
 		#define IMPLEMENT_PRIMARY_GAME_MODULE( ModuleImplClass, ModuleName, DEPRECATED_GameName ) \
 			/* For monolithic builds, we must statically define the game's name string (See Core.h) */ \
-			TCHAR GInternalProjectName[64] = TEXT( PREPROCESSOR_TO_STRING(UE_PROJECT_NAME) ); \
+			TCHAR GInternalProjectName[64] = TEXT( UE_STRINGIZE(UE_PROJECT_NAME) ); \
 			PER_MODULE_BOILERPLATE \
 			IMPLEMENT_FOREIGN_ENGINE_DIR() \
 			IMPLEMENT_SIGNING_KEY_REGISTRATION() \

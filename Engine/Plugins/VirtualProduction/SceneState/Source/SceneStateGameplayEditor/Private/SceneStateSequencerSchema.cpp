@@ -148,19 +148,19 @@ void FSequencerSchema::AddSceneStateComponents(TWeakPtr<ISequencer> InSequencerW
 	FSelectionEventSuppressor SuppressEvents = Selection->SuppressEvents();
 	Selection->Outliner.Empty();
 
-	for (USceneStateObject* SceneStateObject : SceneStateObjects)
+	if (SceneStateObjects.Num() > 0)
 	{
+		// Use only first element.
+		// This is to be consistent with the behavior with how Components are added in FActorSchema
+		// see: FActorSchema::HandleAddComponentActionExecute
+		USceneStateObject* SceneStateObject = SceneStateObjects[0];
+
 		const FGuid ObjectId = Sequencer->GetHandleToObject(SceneStateObject);
 
 		if (TSharedPtr<FObjectBindingModel> Model = ObjectStorage->FindModelForObjectBinding(ObjectId))
 		{
 			Selection->Outliner.Select(Model);
 		}
-
-		// Break on first element.
-		// This is to be consistent with the behavior with how Components are added in FActorSchema
-		// see: FActorSchema::HandleAddComponentActionExecute
-		break;
 	}
 }
 

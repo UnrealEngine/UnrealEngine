@@ -264,6 +264,10 @@ void FFractureEngineUtility::FixTinyGeo(FManagedArrayCollection& InOutCollection
 			{
 				SelectionMethod = UE::PlanarCut::ENeighborSelectionMethod::NearestCenter;
 			}
+			else if (InNeighborSelection == EFixTinyGeoNeighborSelectionMethod::LargestContactArea)
+			{
+				SelectionMethod = UE::PlanarCut::ENeighborSelectionMethod::LargestContactArea;
+			}
 
 			// Make sure we have non-stale proximity data if we will use it
 			if (bUseCollectionProximity)
@@ -368,7 +372,7 @@ void FFractureEngineUtility::ValidateGeometryCollection(FManagedArrayCollection&
 				if (GeometryCollection->IsClustered(Idx) && TransformToGeometry[Idx] != INDEX_NONE)
 				{
 					TransformToGeometry[Idx] = INDEX_NONE;
-					UE_LOG(LogFractureEngineUtility, Verbose, TEXT("Removed geometry index from cluster %d."), Idx);
+					UE_LOGF(LogFractureEngineUtility, Verbose, "Removed geometry index from cluster %d.", Idx);
 					bDirty = true;
 				}
 			}
@@ -388,7 +392,7 @@ void FFractureEngineUtility::ValidateGeometryCollection(FManagedArrayCollection&
 				if ((TransformIndex[Idx] == INDEX_NONE) || (TransformToGeometry[TransformIndex[Idx]] != Idx))
 				{
 					RemoveGeometry.Add(Idx);
-					UE_LOG(LogFractureEngineUtility, Verbose, TEXT("Removed dangling geometry at index %d."), Idx);
+					UE_LOGF(LogFractureEngineUtility, Verbose, "Removed dangling geometry at index %d.", Idx);
 					bDirty = true;
 				}
 			}
@@ -405,7 +409,7 @@ void FFractureEngineUtility::ValidateGeometryCollection(FManagedArrayCollection&
 		{
 			if (FGeometryCollectionClusteringUtility::RemoveClustersOfOnlyOneChild(GeometryCollection.Get()))
 			{
-				UE_LOG(LogFractureEngineUtility, Verbose, TEXT("Removed one or more clusters of only one child."));
+				UE_LOGF(LogFractureEngineUtility, Verbose, "Removed one or more clusters of only one child.");
 				bDirty = true;
 			}
 		}
@@ -414,7 +418,7 @@ void FFractureEngineUtility::ValidateGeometryCollection(FManagedArrayCollection&
 		{
 			if (FGeometryCollectionClusteringUtility::RemoveDanglingClusters(GeometryCollection.Get()))
 			{
-				UE_LOG(LogFractureEngineUtility, Verbose, TEXT("Removed one or more dangling clusters."));
+				UE_LOGF(LogFractureEngineUtility, Verbose, "Removed one or more dangling clusters.");
 				bDirty = true;
 			}
 		}
@@ -429,5 +433,27 @@ void FFractureEngineUtility::ValidateGeometryCollection(FManagedArrayCollection&
 	}
 }
 
+void FFractureEngineUtility::SplitIslands(FManagedArrayCollection& InOutCollection,
+	FDataflowTransformSelection InTransformSelection,
+	const float InCloseVertexDistance,
+	const float InVertexToSurfaceBridgeDistance)
+{
+	if (TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(InOutCollection.NewCopy<FGeometryCollection>()))
+	{
+		TArray<int32> SelectionArray = InTransformSelection.AsArray();
+		GeometryCollection::Facades::FCollectionTransformSelectionFacade SelectionFacade(*GeomCollection);
+		SelectionFacade.ConvertSelectionToRigidNodes(SelectionArray);
 
+		FIslandSplitSettings Settings(true, (double)InCloseVertexDistance, (double)InVertexToSurfaceBridgeDistance);
+
+		::SplitIslands(
+			*GeomCollection,
+			SelectionArray,
+			0.0,
+			nullptr,
+			Settings);
+
+		InOutCollection = (const FManagedArrayCollection&)(*GeomCollection);
+	}
+}
 

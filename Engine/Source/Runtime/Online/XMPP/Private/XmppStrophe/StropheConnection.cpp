@@ -21,7 +21,7 @@ int StropheStanzaEventHandler(xmpp_conn_t* const UnusedPtr, xmpp_stanza_t* const
 	const FStropheStanza IncomingStanza(EventStanza);
 
 	// Ignore session stanza (bug in libstrophe that we see get this at all)
-	static const FString LoginSessionStanza(TEXT("_xmpp_session1"));
+	static const FString LoginSessionStanza("_xmpp_session1");
 	if (IncomingStanza.GetId() != LoginSessionStanza)
 	{
 		// We want to forward our stanza to our connection and out to our handlers
@@ -137,7 +137,7 @@ bool FStropheConnection::Connect(const FString& Domain, uint16 Port, FXmppConnec
 
 	if (xmpp_connect_client(XmppConnectionPtr, TCHAR_TO_UTF8(*Domain), Port, StropheConnectionEventHandler, &ConnectionManager) != XMPP_EOK)
 	{
-		UE_LOG(LogXmpp, Error, TEXT("Failed to connect to host %s:%d"), *Domain, Port);
+		UE_LOGF(LogXmpp, Error, "Failed to connect to host %ls:%d", *Domain, Port);
 		bSuccess = false;
 	}
 

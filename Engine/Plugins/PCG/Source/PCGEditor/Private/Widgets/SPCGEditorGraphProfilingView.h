@@ -26,8 +26,35 @@ struct FPCGProfilingListViewItem
 	FString Name;
 
 	PCGUtils::FCallTime CallTime;
+	int32 NumberOfTasks = 0;
 
-	bool bHasData = false;
+	bool bHasCPUTimingData = false;
+};
+
+struct FPCGProfilingTotalData
+{
+	bool bShowTotalTime = true;
+	bool bShowTotalWallTime = true;
+	bool bShowTotalCPUDataSize = true;
+	bool bShowTotalGPUDataSize = true;
+	bool bShowTotalTasks = true;
+	
+	int32 TotalNumTasks = 0;
+	double TotalTime = 0.0;
+	double TotalWallTime = 0.0;
+	double TotalCPUDataSizeInMB = 0.0;
+	double TotalGPUDataSizeInMB = 0.0;
+
+	FText GetTotalTimeLabel() const;
+	FText GetTotalWallTimeLabel() const;
+	FText GetTotalCPUDataSizeInMBLabel() const;
+	FText GetTotalGPUDataSizeInMBLabel() const;
+	FText GetTotalNumTasksLabel() const;
+
+	TSharedRef<SWidget> MakeOptionsWidget();
+	TSharedRef<SWidget> OnOptionsMenu();
+
+	void Reset();
 };
 
 typedef TSharedPtr<FPCGProfilingListViewItem> PCGProfilingListViewItemPtr;
@@ -72,9 +99,6 @@ private:
 	void OnItemDoubleClicked(PCGProfilingListViewItemPtr Item);
 	void OnSortColumnHeader(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type NewSortMode);
 	EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
-	FText GetTotalTimeLabel() const;
-	FText GetTotalWallTimeLabel() const;
-	FText GetTotalDataSizeInMB() const;
 
 	FReply OnListViewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) const;
 	void CopySelectionToClipboard() const;
@@ -107,9 +131,7 @@ private:
 	FName SortingColumn = NAME_None;
 	EColumnSortMode::Type SortMode = EColumnSortMode::Type::None;
 
-	double TotalTime = 0.0;
-	double TotalWallTime = 0.0;
-	double TotalDataSizeInMB = 0.0;
+	FPCGProfilingTotalData ProfilingTotalData;
 
 	bool bNeedsRefresh = false;
 

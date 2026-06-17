@@ -14,11 +14,11 @@ int32 RunDsymExporter(int32 ArgC, TCHAR* Argv[])
 	// Make sure we have at least a single parameter
 	if( ArgC < 2 )
 	{
-		UE_LOG( LogInit, Error, TEXT( "DsymExporter - not enough parameters." ) );
-		UE_LOG( LogInit, Error, TEXT( " ... usage: DsymExporter [-UUID=ID] <Mach-O Binary Path> [Output Folder]" ) );
-        UE_LOG( LogInit, Error, TEXT( "[-UUID=ID]: This is the UUID of the Mach-O Binary at the provided path. This for use by IOS because Core Symbolication is not properly finding it." ) );
-		UE_LOG( LogInit, Error, TEXT( "<Mach-O Binary Path>: This is an absolute path to a Mach-O binary containing symbols, which may be the payload binary within an application, framework or dSYM bundle, an executable or dylib." ) );
-		UE_LOG( LogInit, Error, TEXT( "[Output Folder]: The folder to write the new symbol database to, the database will take the filename of the input plus the .udebugsymbols extension." ) );
+		UE_LOGF( LogInit, Error, "DsymExporter - not enough parameters." );
+		UE_LOGF( LogInit, Error, " ... usage: DsymExporter [-UUID=ID] <Mach-O Binary Path> [Output Folder]" );
+        UE_LOGF( LogInit, Error, "[-UUID=ID]: This is the UUID of the Mach-O Binary at the provided path. This for use by IOS because Core Symbolication is not properly finding it." );
+		UE_LOGF( LogInit, Error, "<Mach-O Binary Path>: This is an absolute path to a Mach-O binary containing symbols, which may be the payload binary within an application, framework or dSYM bundle, an executable or dylib." );
+		UE_LOGF( LogInit, Error, "[Output Folder]: The folder to write the new symbol database to, the database will take the filename of the input plus the .udebugsymbols extension." );
 		return 1;
 	}
 	
@@ -61,7 +61,7 @@ int32 RunDsymExporter(int32 ArgC, TCHAR* Argv[])
 	}
 	else
 	{
-		UE_LOG( LogInit, Error, TEXT( "DsymExporter - unable to parse debug symbols for Mach-O file." ) );
+		UE_LOGF( LogInit, Error, "DsymExporter - unable to parse debug symbols for Mach-O file." );
 		return 1;
 	}
 }

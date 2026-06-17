@@ -121,13 +121,21 @@ public:
 
 	// Returns set of class references set call to serialize in the editor
 	// Used at runtime load register referenced classes.
-	virtual TArray<FMetasoundAssetBase*> GetReferencedAssets() = 0;
+	virtual TArray<FMetasoundAssetBase*> GetReferencedAssets() const = 0;
 
-	// Return all dependent asset paths to load asynchronously
-	virtual const TSet<FSoftObjectPath>& GetAsyncReferencedAssetClassPaths() const = 0;
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "Dynamic loading of referenced assets is deprecated")
+	virtual const TSet<FSoftObjectPath>& GetAsyncReferencedAssetClassPaths() const
+	{
+		static TSet<FSoftObjectPath> Empty;
+		return Empty;
+	}
+#endif // WITH_EDITORONLY_DATA
 
-	// Called when async assets have finished loading.
-	virtual void OnAsyncReferencedAssetsLoaded(const TArray<FMetasoundAssetBase*>& InAsyncReferences) = 0;
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "This is deprecated behavior and will become UE_INTERNAL API in a future release for back compat.")
+	virtual void OnAsyncReferencedAssetsLoaded(const TArray<FMetasoundAssetBase*>& InAsyncReferences) { }
+#endif // WITH_EDITORONLY_DATA
 
 	UE_API bool AddingReferenceCausesLoop(const FMetasoundAssetBase& InMetaSound) const;
 
@@ -135,14 +143,14 @@ public:
 
 	UE_API bool IsRegistered() const;
 
-	// Imports data from a JSON string directly
+	UE_DEPRECATED(5.8, "Feature no longer supported")
 	UE_API bool ImportFromJSON(const FString& InJSON);
 
-	// Imports the asset from a JSON file at provided path
+	UE_DEPRECATED(5.8, "Feature no longer supported")
 	UE_API bool ImportFromJSONAsset(const FString& InAbsolutePath);
 
 	// Soft Deprecated in favor of DocumentBuilder API. Returns handle for the root metasound graph of this asset.
-	UE_API Metasound::Frontend::FDocumentHandle GetDocumentHandle();
+	UE_API Metasound::Frontend::FDocumentHandle GetDocumentHandle(bool bReloadBuilder = true);
 	UE_API Metasound::Frontend::FConstDocumentHandle GetDocumentHandle() const;
 
 	// Soft Deprecated in favor of DocumentBuilder API. Returns handle for the root metasound graph of this asset.
@@ -158,6 +166,7 @@ public:
 	UE_API const Metasound::Frontend::FGraphRegistryKey& GetGraphRegistryKey() const;
 
 #if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "Implementation is now internal and moved to VersioningManager.")
 	UE_API bool VersionAsset(FMetaSoundFrontendDocumentBuilder& Builder);
 #endif // WITH_EDITORONLY_DATA
 
@@ -212,7 +221,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "AccessPtrs are actively being deprecated. Writable access outside of the builder API "
 		" is particularly problematic as in so accessing, the builder's caches are reset which can cause major "
 		"editor performance regressions.")
-	virtual Metasound::Frontend::FDocumentAccessPtr GetDocumentAccessPtr() = 0;
+	virtual Metasound::Frontend::FDocumentAccessPtr GetDocumentAccessPtr(bool bReloadBuilder = true) = 0;
 
 	// Returns an access pointer to the document.
 	virtual Metasound::Frontend::FConstDocumentAccessPtr GetDocumentConstAccessPtr() const = 0;
@@ -222,24 +231,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.7, "Call version of function which accepts FMetaSoundAssetCookOptions.")
-	UE_API void UpdateAndRegisterReferencesForSerialization(FName CookPlatformName);
-
 	UE_API void UpdateAndRegisterReferencesForSerialization(const Metasound::Frontend::FMetaSoundAssetCookOptions& InCookOptions);
-#endif // WITH_EDITORONLY_DATA
 
-	// Checks if version is up-to-date. If so, returns true. If false, updates the interfaces within the given asset's document to the most recent version.
-	UE_API bool TryUpdateInterfaceFromVersion(const FMetasoundFrontendVersion& Version, FMetaSoundFrontendDocumentBuilder& Builder);
-
-	// Versions dependencies to most recent version where applicable. If asset is a preset, MetaSound is rebuilt to accommodate any referenced node class interface changes.
-	// Otherwise, automatically updates any nodes and respective dependent classes to accommodate changes to interfaces therein preserving edges/connections where possible.
-	UE_API bool VersionDependencies(FMetaSoundFrontendDocumentBuilder& Builder, bool bInLogWarningsOnDroppedConnection);
-
-	// Returns new interface to be versioned to from the given version. If no interface versioning is
-	// required, returns invalid interface (interface with no name and invalid version number).
-	UE_API FMetasoundFrontendInterface GetInterfaceToVersion(const FMetasoundFrontendVersion& InterfaceVersion) const;
-
-#if WITH_EDITORONLY_DATA
 	bool bVersionedOnLoad = false;
 #endif // WITH_EDITORONLY_DATA
 

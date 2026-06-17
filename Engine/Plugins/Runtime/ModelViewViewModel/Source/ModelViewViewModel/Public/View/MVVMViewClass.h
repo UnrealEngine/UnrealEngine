@@ -274,10 +274,27 @@ public:
 	MODELVIEWVIEWMODEL_API UObject* GetOrCreateInstance(const UMVVMViewClass* ViewClass, UMVVMView* View, UUserWidget* UserWidget) const;
 
 	/** The source is not needed anymore. */
-	MODELVIEWVIEWMODEL_API void ReleaseInstance(const UObject* ViewModel, const UMVVMView* View) const;
+	MODELVIEWVIEWMODEL_API void ReleaseInstance(UObject* ViewModel, const UMVVMView* View) const;
 
 	/** Returns the viewmodel inside the global viewmodel collection. */
 	MODELVIEWVIEWMODEL_API TScriptInterface<INotifyFieldValueChanged> GetGlobalCollectionViewModel(UUserWidget* UserWidget) const;
+
+	// Helper struct to provide info about where context data is coming from
+	struct FParentSourceInfo
+	{
+		// Parent view info will only be set if a parent widget was found that has the same class/name in it's view
+		const UMVVMView* ParentView = nullptr;
+		FMVVMView_SourceKey ParentSourceKey;
+
+		// Parent User Widget will always be valid if Source is valid or if the ParentView is valid
+		UUserWidget* ParentUserWidget = nullptr;
+
+		// May be valid or not if the parent view is found, otherwise will only be valid if and external source was provided
+		UObject* Source = nullptr;
+	};
+
+	/** Get the parent vm view that has a matching vm class source */
+	FParentSourceInfo GetParentSupplyingSourceClass(UUserWidget* UserWidget) const;
 
 	/** The expected class of the source. */
 	UClass* GetSourceClass() const
@@ -339,7 +356,13 @@ public:
 	/** When a source is manually set, then always execute that source the bindings. */
 	bool AlwaysExecuteBindingsOnSetSource() const
 	{
-		return (Flags & (uint16)EFlags::AlwaysExecuteBindingsOnSetSource) != 0;;
+		return (Flags & (uint16)EFlags::AlwaysExecuteBindingsOnSetSource) != 0;
+	}
+
+	/** If we're going to lookup the vm from a parent view */
+	bool IsParentContextReference() const
+	{
+		return (Flags & (uint16)EFlags::ParentContextReference) != 0;
 	}
 	
 	/**
@@ -462,6 +485,7 @@ private:
 		IsViewModelInstanceExposed = 1 << 10,
 		GlobalViewModelCollectionUpdate = 1 << 11,
 		AlwaysExecuteBindingsOnSetSource = 1 << 12,
+		ParentContextReference = 1 << 13,
 	};
 
 	UPROPERTY(VisibleAnywhere, Category = "View")

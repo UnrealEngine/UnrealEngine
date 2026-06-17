@@ -719,7 +719,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPolygroupFunctions::SetPolygroupForMesh
 			FPolygroupLayer InputGroupLayer{ GroupLayer.bDefaultLayer, GroupLayer.ExtendedLayerIndex };
 			if (InputGroupLayer.CheckExists(&EditMesh) == false)
 			{
-				UE_LOG(LogGeometry, Warning, TEXT("SetPolygroupForMeshSelection: Specified Polygroup Layer does not exist"));
+				UE_LOGF(LogGeometry, Warning, "SetPolygroupForMeshSelection: Specified Polygroup Layer does not exist");
 				return;
 			}
 

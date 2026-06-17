@@ -43,13 +43,13 @@ namespace UE::LiveLinkHub
 
 	static void OverrideTimecodeEvaluationType()
 	{
-		GetMutableDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings.OverrideEvaluationType = ELiveLinkTimecodeProviderEvaluationType::Latest;
+		UE::LiveLinkHubTimingUtils::Private::PlaybackEvaluationOverride = ELiveLinkTimecodeProviderEvaluationType::Latest;
 		GetMutableDefault<ULiveLinkHubTimeAndSyncSettings>()->OnToggleTimecodeSettings();
 	}
 
 	static void ResetTimecodeEvaluationType()
 	{
-		GetMutableDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings.OverrideEvaluationType.Reset();
+		UE::LiveLinkHubTimingUtils::Private::PlaybackEvaluationOverride.Reset();
 		GetMutableDefault<ULiveLinkHubTimeAndSyncSettings>()->OnToggleTimecodeSettings();
 	}
 }
@@ -282,7 +282,7 @@ void FLiveLinkHubPlaybackController::PreparePlayback(ULiveLinkRecording* InLiveL
 
 	if (InLiveLinkRecording == nullptr)
 	{
-		UE_LOG(LogLiveLinkHub, Warning, TEXT("Started a recording playback with an invalid recording."));
+		UE_LOGF(LogLiveLinkHub, Warning, "Started a recording playback with an invalid recording.");
 	}
 	else if (InLiveLinkRecording != RecordingToPlay.Get())
 	{
@@ -301,7 +301,7 @@ void FLiveLinkHubPlaybackController::PreparePlayback(ULiveLinkRecording* InLiveL
 				if (!RecordingPlayer->PreparePlayback(RecordingToPlay.Get()))
 				{
 					// Something failed during playback, cancel out.
-					UE_LOG(LogLiveLinkHub, Error, TEXT("Playback failed for '%s', the file may be corrupted or unsupported."), *GetRecordingName());
+					UE_LOGF(LogLiveLinkHub, Error, "Playback failed for '%ls', the file may be corrupted or unsupported.", *GetRecordingName());
 					return;
 				}
 
@@ -309,7 +309,7 @@ void FLiveLinkHubPlaybackController::PreparePlayback(ULiveLinkRecording* InLiveL
 				if (RecordingLength.AsSeconds() <= 0.0)
 				{
 					// No point in continuing with an empty recording. Prevent bIsReady from being set, so the playback widget can't be used.
-					UE_LOG(LogLiveLinkHub, Warning, TEXT("Recording '%s' is empty."), *GetRecordingName());
+					UE_LOGF(LogLiveLinkHub, Warning, "Recording '%ls' is empty.", *GetRecordingName());
 					return;
 				}
 				
@@ -699,7 +699,7 @@ uint32 FLiveLinkHubPlaybackController::Run()
 
 			if (bIsPaused)
 			{
-				FPlatformProcess::Sleep(0.002);
+				FPlatformProcess::Sleep(0.002f);
 			}
 			else
 			{
@@ -718,7 +718,7 @@ uint32 FLiveLinkHubPlaybackController::Run()
 				// Don't sleep if we pushed frames since that can take a small amount of time.
 				if (!bSynced)
 				{
-					FPlatformProcess::Sleep(0.002);
+					FPlatformProcess::Sleep(0.002f);
 					SetPlayhead();
 				}
 			}
@@ -813,7 +813,7 @@ bool FLiveLinkHubPlaybackController::SyncToFrame(const FQualifiedFrameTime& InFr
 	TArray<FLiveLinkRecordedFrame> NextFrames = RecordingPlayer->FetchNextFramesAtIndex(InFrameTime);
 	if (NextFrames.Num() == 0)
 	{
-		UE_LOG(LogLiveLinkHub, Warning, TEXT("No frame loaded for frame number %d"), InFrameTime.Time.GetFrame().Value);
+		UE_LOGF(LogLiveLinkHub, Warning, "No frame loaded for frame number %d", InFrameTime.Time.GetFrame().Value);
 	}
 	for (const FLiveLinkRecordedFrame& NextFrame : NextFrames)
 	{

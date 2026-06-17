@@ -21,7 +21,7 @@ class IMovieSceneTrackPropertyRecorder
 {
 public:
 
-	virtual ~IMovieSceneTrackPropertyRecorder() {};
+	virtual ~IMovieSceneTrackPropertyRecorder() = default;
 	virtual void Create(IMovieSceneTrackRecorderHost* InRecordingHost, UObject* InObjectToRecord, class UMovieScene* InMovieScene, const FGuid& InGuid, bool bOpenSerializer = false) = 0;
 	virtual void SetSectionStartTimecode(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame) = 0;
 	virtual void Record(UObject* InObjectToRecord, const FQualifiedFrameTime& CurrentTime) = 0;
@@ -55,7 +55,7 @@ public:
 		: Binding(InBinding)
 	{
 	}
-	virtual ~FMovieSceneTrackPropertyRecorder() { }
+	virtual ~FMovieSceneTrackPropertyRecorder() = default;
 
 	virtual void Create(IMovieSceneTrackRecorderHost* InRecordingHost, UObject* InObjectToRecord, class UMovieScene* InMovieScene, const FGuid& InGuid, bool bOpenSerializer) override
 	{
@@ -72,7 +72,11 @@ public:
 		}
 		else
 		{
-			FString TrackDisplayName = *Binding.GetProperty(*InObjectToRecord)->GetDisplayNameText().ToString();
+		#if WITH_EDITOR
+			const FString TrackDisplayName = *Binding.GetProperty(*InObjectToRecord)->GetDisplayNameText().ToString();
+		#else // WITH_EDITOR
+			const FString TrackDisplayName = Binding.GetProperty(*InObjectToRecord)->GetName();
+		#endif // WITH_EDITOR
 			MovieSceneSection = AddSection(TrackDisplayName, InMovieScene, InGuid, bOpenSerializer);
 			
 			// Disable the section after creation so that the track can't be evaluated by Sequencer while recording.
@@ -250,7 +254,7 @@ public:
 			UMovieSceneTrack* MovieSceneTrack = CastChecked<UMovieSceneTrack>(InSection->GetOuter());
 			UMovieScene* MovieScene = CastChecked<UMovieScene>(MovieSceneTrack->GetOuter());
 
-			UE_LOG(LogTakesCore, Log, TEXT("Removed unused track (%s) for (%s)"), *MovieSceneTrack->GetTrackName().ToString(), *InObjectToRecord->GetName());
+			UE_LOGF(LogTakesCore, Log, "Removed unused track (%ls) for (%ls)", *MovieSceneTrack->GetTrackName().ToString(), *InObjectToRecord->GetName());
 
 			MovieSceneTrack->RemoveSection(*InSection);
 			MovieScene->RemoveTrack(*MovieSceneTrack);

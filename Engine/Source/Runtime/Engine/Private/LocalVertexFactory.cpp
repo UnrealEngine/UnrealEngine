@@ -5,7 +5,6 @@
 =============================================================================*/
 
 #include "LocalVertexFactory.h"
-#include "Animation/MeshDeformerGeometry.h"
 #include "MeshBatch.h"
 #include "MeshDrawShaderBindings.h"
 #include "SkeletalRenderPublic.h"
@@ -20,6 +19,7 @@
 #include "GPUSkinVertexFactory.h"
 #include "RenderUtils.h"
 #include "SceneInterface.h"
+#include "Rendering/StaticMeshVertexBuffer.h"
 
 IMPLEMENT_TYPE_LAYOUT(FLocalVertexFactoryShaderParametersBase);
 IMPLEMENT_TYPE_LAYOUT(FLocalVertexFactoryShaderParameters);
@@ -67,6 +67,17 @@ void FLocalVertexFactoryShaderParametersBase::Bind(const FShaderParameterMap& Pa
 }
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FLocalVertexFactoryUniformShaderParameters, "LocalVF");
+
+FLocalVertexFactoryInstanceDitherParameters MakeNullLocalVertexFactoryInstanceDitherParameters()
+{
+	FLocalVertexFactoryInstanceDitherParameters InstanceDitherParameters;
+	InstanceDitherParameters.InstancingViewZCompareZero = 				FVector4f(MIN_flt, MIN_flt, MAX_flt, 1.0f);
+	InstanceDitherParameters.InstancingViewZCompareOne = 				FVector4f(MIN_flt, MIN_flt, MAX_flt, 0.0f);
+	InstanceDitherParameters.InstancingViewZConstant = 					FVector4f(ForceInit);
+	InstanceDitherParameters.InstancingTranslatedWorldViewOriginZero =	FVector4f(ForceInit);
+	InstanceDitherParameters.InstancingTranslatedWorldViewOriginOne = 	FVector4f(0.0f, 0.0f, 0.0f, 1.0f);
+	return InstanceDitherParameters;
+}
 
 void GetLocalVFUniformShaderParameters(
 	FLocalVertexFactoryUniformShaderParameters& UniformParameters,
@@ -119,6 +130,8 @@ void GetLocalVFUniformShaderParameters(
 
 	UniformParameters.VertexFetch_Parameters = {ColorIndexMask, NumTexCoords, LightMapCoordinateIndex, EffectiveBaseVertexIndex};
 	UniformParameters.PreSkinBaseVertexIndex = EffectivePreSkinBaseVertexIndex;
+	UniformParameters.bIsGPUSkinPassThrough = LocalVertexFactory->IsGPUSkinPassThrough() ? 1 : 0;
+	UniformParameters.InstanceDitherParameters = MakeNullLocalVertexFactoryInstanceDitherParameters();
 }
 
 TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> CreateLocalVFUniformBuffer(
@@ -126,12 +139,18 @@ TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> CreateLocalVFUnifo
 	uint32 LODLightmapDataIndex, 
 	FColorVertexBuffer* OverrideColorVertexBuffer, 
 	int32 BaseVertexIndex,
-	int32 PreSkinBaseVertexIndex
+	int32 PreSkinBaseVertexIndex,
+	const FLocalVertexFactoryInstanceDitherParameters* OptionalInstanceDitherParameters,
+	EUniformBufferUsage UniformBufferUsage 
 	)
 {
 	FLocalVertexFactoryUniformShaderParameters UniformParameters;
 	GetLocalVFUniformShaderParameters(UniformParameters, LocalVertexFactory, LODLightmapDataIndex, OverrideColorVertexBuffer, BaseVertexIndex, PreSkinBaseVertexIndex);
-	return TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_MultiFrame);
+	if (OptionalInstanceDitherParameters)
+	{
+		UniformParameters.InstanceDitherParameters = *OptionalInstanceDitherParameters;
+	}
+	return TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBufferUsage);
 }
 
 void FLocalVertexFactoryShaderParametersBase::GetElementShaderBindingsBase(
@@ -148,8 +167,6 @@ void FLocalVertexFactoryShaderParametersBase::GetElementShaderBindingsBase(
 	) const
 {
 	const auto* LocalVertexFactory = static_cast<const FLocalVertexFactory*>(VertexFactory);
-	
-	if (LocalVertexFactory->SupportsManualVertexFetch(FeatureLevel) || IsStaticLightingAllowed())
 	{
 		if (!VertexFactoryUniformBuffer)
 		{
@@ -192,12 +209,6 @@ void FLocalVertexFactoryShaderParametersBase::GetElementShaderBindingsBase(
 	}
 }
 
-void FLocalVertexFactoryShaderParameters::Bind(const FShaderParameterMap& ParameterMap)
-{
-	FLocalVertexFactoryShaderParametersBase::Bind(ParameterMap);
-	IsGPUSkinPassThrough.Bind(ParameterMap, TEXT("bIsGPUSkinPassThrough"));
-}
-
 void FLocalVertexFactoryShaderParameters::GetElementShaderBindings(
 	const FSceneInterface* Scene,
 	const FSceneView* View,
@@ -211,7 +222,6 @@ void FLocalVertexFactoryShaderParameters::GetElementShaderBindings(
 ) const
 {
 	FLocalVertexFactory const* LocalVertexFactory = static_cast<FLocalVertexFactory const*>(VertexFactory);
-	ShaderBindings.Add(IsGPUSkinPassThrough, (uint32)(LocalVertexFactory->bGPUSkinPassThrough ? 1 : 0));
 	if (LocalVertexFactory->bGPUSkinPassThrough)
 	{
 		const FGPUSkinPassthroughVertexFactory* GPUSkinPassthroughVF = static_cast<const FGPUSkinPassthroughVertexFactory*>(LocalVertexFactory);
@@ -219,11 +229,7 @@ void FLocalVertexFactoryShaderParameters::GetElementShaderBindings(
 		GPUSkinPassthroughVF->GetOverrideVertexStreams(VertexStreams);
 
 		// Bind the vertex factory uniform buffer.
-		if (LocalVertexFactory->SupportsManualVertexFetch(FeatureLevel) || IsStaticLightingAllowed())
-		{
-			ShaderBindings.Add(Shader->GetUniformBufferParameter<FLocalVertexFactoryUniformShaderParameters>(), LocalVertexFactory->GetUniformBuffer());
-		}
-
+		ShaderBindings.Add(Shader->GetUniformBufferParameter<FLocalVertexFactoryUniformShaderParameters>(), LocalVertexFactory->GetUniformBuffer());
 		ShaderBindings.Add(Shader->GetUniformBufferParameter<FGPUSkinPassThroughFactoryLooseParameters>(), GPUSkinPassthroughVF->LooseParametersUniformBuffer);
 	}
 	else
@@ -248,8 +254,8 @@ void FLocalVertexFactoryShaderParameters::GetElementShaderBindings(
 }
 
 // CVarIgnoreLVFUsageMode settings:
-//     0: ignored only in editor (Default)
-//     1: ignored in editor and on PC >= SM5
+//     0: never ignore (Default)
+//     1: ignored on PC >= SM5
 //     2: ignored always
 TAutoConsoleVariable<int32> CVarIgnoreLVFUsageMode(
 	TEXT("r.Material.IgnoreLVFUsageMode"), 0,
@@ -280,19 +286,47 @@ FLocalVertexFactory::FLocalVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, 
 
 FLocalVertexFactory::~FLocalVertexFactory() = default;
 
+static bool GUseInstancedStaticMeshVertexFactory = false;
+FAutoConsoleVariableRef CVarUseInstancedStaticMeshVertexFactory(
+	TEXT("r.InstancedStaticMeshes.UseInstancedStaticMeshVertexFactory"),
+	GUseInstancedStaticMeshVertexFactory,
+	TEXT("If enabled (default is off), all platforms use a separate vertex factory for the instanced static meshes which increases the number of shader permutations significantly.\n")
+	TEXT("  When disabled some platforms - notably those without full GPU scene - will still enable the separate ISM VF."),
+	ECVF_ReadOnly);
+
+bool DoesPlatformUseInstancedStaticMeshVertexFactory(const FStaticShaderPlatform ShaderPlatform)
+{
+	const bool bPlatformSupportsFullGPUScene = UseGPUScene(ShaderPlatform) && !PlatformGPUSceneUsesUniformBufferView(ShaderPlatform);
+	// If the platform doesn't support full GPU-Scene it must use the separate ISM VF
+	return GUseInstancedStaticMeshVertexFactory
+		|| !bPlatformSupportsFullGPUScene;
+}
+
 /**
  * Should we cache the material's shadertype on this platform with this vertex factory? 
  */
 bool FLocalVertexFactory::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
 {
-	// Compile local vertex factory permutations while in the editor, always. Important for editor features like preview 
-	// Additionally, allow ignoring via CVar to change what scenarios respect the bIsUsedWithStaticMesh flag
-	if (EnumHasAnyFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData) || ShouldIgnore(Parameters.Platform))
+	// Allow config forcing of compilation without StaticMesh usage being set.
+	if (ShouldIgnore(Parameters.Platform))
 	{
 		return true;
 	}
 
-	// Otherwise compile when the Material has selected that it can be used with StaticMesh
+	// We use the local vertex factory in passthrough mode when using MeshDeformers or when using SkeletalMesh through the SkinCache.
+	if ((Parameters.MaterialParameters.bIsUsedWithSkeletalMesh && IsGPUSkinCacheAvailable(Parameters.Platform)) ||
+		(Parameters.MaterialParameters.bIsUsedWithMeshDeformer && AreMeshDeformersAvailable(Parameters.Platform)))
+	{
+		return true;
+	}
+
+	// We use the local vertex factory in instanced mode for materials that select InstancedStaticMesh usage when that is supported.
+	if (Parameters.MaterialParameters.bIsUsedWithInstancedStaticMeshes && DoesPlatformUseInstancedStaticMeshVertexFactory(Parameters.Platform))
+	{
+		return true;
+	}
+
+	// Otherwise compile when the material has selected StaticMesh usage.
 	return Parameters.MaterialParameters.bIsUsedWithStaticMesh == 1;
 }
 
@@ -308,8 +342,15 @@ void FLocalVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShade
 		OutEnvironment.SetDefineIfUnset(TEXT("MANUAL_VERTEX_FETCH"), TEXT("1"));
 	}
 
-	const bool bVFSupportsPrimtiveSceneData = Parameters.VertexFactoryType->SupportsPrimitiveIdStream() && UseGPUScene(Parameters.Platform, GetMaxSupportedFeatureLevel(Parameters.Platform));
+	const bool bVFSupportsPrimtiveSceneData = Parameters.VertexFactoryType->SupportsPrimitiveIdStream() && UseGPUScene(Parameters.Platform);
 	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bVFSupportsPrimtiveSceneData);
+
+	if (!DoesPlatformUseInstancedStaticMeshVertexFactory(Parameters.Platform))
+	{
+		OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), TEXT("1"));
+		// Note: is defaulted off, but set explicitly here anyway for clarity
+		OutEnvironment.SetDefine(TEXT("IS_INSTANCED_STATIC_MESH_VF"), TEXT("0"));
+	}
 
 	// When combining ray tracing and WPO, leave the mesh in local space for consistency with how shading normals are calculated.
 	// See UE-139634 for the case that lead to this.
@@ -327,7 +368,7 @@ void FLocalVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShade
 void FLocalVertexFactory::ValidateCompiledResult(const FVertexFactoryType* Type, EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutErrors)
 {
 	if (Type->SupportsPrimitiveIdStream() 
-		&& UseGPUScene(Platform, GetMaxSupportedFeatureLevel(Platform)) 
+		&& UseGPUScene(Platform) 
 		&& !IsMobilePlatform(Platform) // On mobile VS may use PrimtiveUB while GPUScene is enabled
 		&& ParameterMap.ContainsParameterAllocation(FPrimitiveUniformShaderParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName()))
 	{
@@ -336,40 +377,72 @@ void FLocalVertexFactory::ValidateCompiledResult(const FVertexFactoryType* Type,
 }
 
 /**
-* Return the vertex elements used when manual vertex fetch is used
+* Return the vertex elements when no vertex declaration is provided during PSO precaching
 */
 void FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
-	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, sizeof(float)*3u, false));
-	
-	if (VertexInputStreamType == EVertexInputStreamType::PositionAndNormalOnly)
-	{
-		// 2-axis TangentBasis components in a single buffer, hence *2u
-		Elements.Add(FVertexElement(1, 4, VET_PackedNormal, 2, sizeof(FPackedNormal)*2u, false));
-	}
+	uint8 StreamIndex = 0;
+	Elements.Add(FVertexElement(StreamIndex++, 0, VET_Float3, 0, 0, false));
 
-	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel) 
-		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	switch (VertexInputStreamType)
 	{
-		switch (VertexInputStreamType)
-		{
 		case EVertexInputStreamType::Default:
 		{
-			Elements.Add(FVertexElement(1, 0, VET_UInt, 13, sizeof(uint32), true));
+			if (!RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
+			{
+				// Normals
+				Elements.Add(FVertexElement(StreamIndex, 0, VET_PackedNormal, 1, 0, false));
+				Elements.Add(FVertexElement(StreamIndex++, 4, VET_PackedNormal, 2, 0, false));
+
+				// Color
+				Elements.Add(FVertexElement(StreamIndex++, 0, VET_Color, 3, 0, false));
+
+				// TexCoords
+				int8 UVStreamIndex = StreamIndex;
+				Elements.Add(FVertexElement(StreamIndex, 0, VET_Half4, 4, 0, false));
+				Elements.Add(FVertexElement(StreamIndex, 8, VET_Half4, 5, 0, false));
+				Elements.Add(FVertexElement(StreamIndex, 16, VET_Half4, 6, 0, false));
+				Elements.Add(FVertexElement(StreamIndex++, 24, VET_Half4, 7, 0, false));
+
+				// Pre skin data
+				if (IsGPUSkinPassThroughSupported(GMaxRHIShaderPlatform))
+				{
+					Elements.Add(FVertexElement(StreamIndex++, 0, VET_Float3, 14, 0, false));
+				}
+
+				// Light map data
+				if (IsStaticLightingAllowed())
+				{
+					Elements.Add(FVertexElement(UVStreamIndex, 0, VET_Half2, 15, 0, false));
+				}
+			}
 			break;
 		}
 		case EVertexInputStreamType::PositionOnly:
 		{
-			Elements.Add(FVertexElement(1, 0, VET_UInt, 1, sizeof(uint32), true));
 			break;
 		}
 		case EVertexInputStreamType::PositionAndNormalOnly:
 		{
-			Elements.Add(FVertexElement(2, 0, VET_UInt, 1, sizeof(uint32), true));
+			// 2-axis TangentBasis components in a single buffer, hence *2u
+			Elements.Add(FVertexElement(StreamIndex++, 4, VET_PackedNormal, 2, 0, false));
 			break;
 		}
 		default:
 			checkNoEntry();
+	}
+	
+	// Primitive ID stream
+	if (UseGPUScene(GMaxRHIShaderPlatform)
+		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	{
+		if (VertexInputStreamType == EVertexInputStreamType::Default)
+		{
+			Elements.Add(FVertexElement(StreamIndex, 0, VET_UInt, 13, 0, true));
+		}
+		else
+		{
+			Elements.Add(FVertexElement(StreamIndex, 0, VET_UInt, 1, 0, true));
 		}
 	}
 }
@@ -380,10 +453,17 @@ void FLocalVertexFactory::GetVertexElements(ERHIFeatureLevel::Type FeatureLevel,
 	int32 ColorStreamIndex;
 	GetVertexElements(FeatureLevel, InputStreamType, bSupportsManualVertexFetch, Data, Elements, VertexStreams, ColorStreamIndex);
 
-	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel) 
+	if (UseGPUScene(GMaxRHIShaderPlatform) 
 		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
-		Elements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 13, sizeof(uint32), true));
+		if (InputStreamType == EVertexInputStreamType::Default)
+		{
+			Elements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 13, 0, true));
+		}
+		else
+		{
+			Elements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 1, 0, true));
+		}
 	}
 }
 
@@ -427,7 +507,7 @@ void FLocalVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 	// VertexFactory needs to be able to support max possible shader platform and feature level
 	// in case if we switch feature level at runtime.
-	const bool bCanUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, GetFeatureLevel());
+	const bool bCanUseGPUScene = UseGPUScene(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 	const bool bUseManualVertexFetch = SupportsManualVertexFetch(GetFeatureLevel());
 
 	// If the vertex buffer containing position is not the same vertex buffer containing the rest of the data,
@@ -464,14 +544,37 @@ void FLocalVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 	const int32 DefaultBaseVertexIndex = 0;
 	const int32 DefaultPreSkinBaseVertexIndex = 0;
-
-	if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform) || IsStaticLightingAllowed()) // for LODLightmapDataIndex
 	{
 		SCOPED_LOADTIMER(FLocalVertexFactory_InitRHI_CreateLocalVFUniformBuffer);
 		UniformBuffer = CreateLocalVFUniformBuffer(this, Data.LODLightmapDataIndex, nullptr, DefaultBaseVertexIndex, DefaultPreSkinBaseVertexIndex);
 	}
 
 	check(IsValidRef(GetDeclaration()));
+}
+
+void AddStaticMeshTextureCoordinateElements(
+	int32 BaseTexCoordAttribute, 
+	const TArrayView<FVertexStreamComponent>& TextureCoordinates, 
+	FVertexDeclarationElementList& Elements,
+	FVertexFactory::FVertexStreamList& InOutStreams)
+{
+	for (int32 CoordinateIndex = 0; CoordinateIndex < TextureCoordinates.Num(); ++CoordinateIndex)
+	{
+		Elements.Add(FVertexFactory::AccessStreamComponent(
+			TextureCoordinates[CoordinateIndex],
+			BaseTexCoordAttribute + CoordinateIndex,
+			InOutStreams
+		));
+	}
+
+	for (int32 CoordinateIndex = TextureCoordinates.Num(); CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; ++CoordinateIndex)
+	{
+		Elements.Add(FVertexFactory::AccessStreamComponent(
+			TextureCoordinates[TextureCoordinates.Num() - 1],
+			BaseTexCoordAttribute + CoordinateIndex,
+			InOutStreams
+		));
+	}
 }
 
 void FLocalVertexFactory::GetVertexElements(
@@ -530,40 +633,27 @@ void FLocalVertexFactory::GetVertexElements(
 		if (Data.TextureCoordinates.Num())
 		{
 			const int32 BaseTexCoordAttribute = 4;
-			for (int32 CoordinateIndex = 0; CoordinateIndex < Data.TextureCoordinates.Num(); ++CoordinateIndex)
-			{
-				Elements.Add(AccessStreamComponent(
-					Data.TextureCoordinates[CoordinateIndex],
-					BaseTexCoordAttribute + CoordinateIndex,
-					InOutStreams
-				));
-			}
-
-			for (int32 CoordinateIndex = Data.TextureCoordinates.Num(); CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; ++CoordinateIndex)
-			{
-				Elements.Add(AccessStreamComponent(
-					Data.TextureCoordinates[Data.TextureCoordinates.Num() - 1],
-					BaseTexCoordAttribute + CoordinateIndex,
-					InOutStreams
-				));
-			}
+			AddStaticMeshTextureCoordinateElements(BaseTexCoordAttribute, Data.TextureCoordinates, Elements, InOutStreams);
 		}
 
 		// TODO: should also check if VFType supports 'SupportsGPUSkinPassThrough'
 		if (IsGPUSkinPassThroughSupported(GMaxRHIShaderPlatform))
 		{
 			// Fill PreSkinPosition slot for GPUSkinPassThrough vertex factory, or else use a dummy buffer.
-			FVertexStreamComponent NullComponent(&GNullVertexBuffer, 0, 0, VET_Float3);
+			FVertexStreamComponent NullComponent(&GNullColorVertexBuffer, 0, 0, VET_Float3);
 			Elements.Add(AccessStreamComponent(Data.PreSkinPositionComponent.VertexBuffer ? Data.PreSkinPositionComponent : NullComponent, 14, InOutStreams));
 		}
 
-		if (Data.LightMapCoordinateComponent.VertexBuffer)
+		if (IsStaticLightingAllowed())
 		{
-			Elements.Add(AccessStreamComponent(Data.LightMapCoordinateComponent, 15, InOutStreams));
-		}
-		else if (Data.TextureCoordinates.Num())
-		{
-			Elements.Add(AccessStreamComponent(Data.TextureCoordinates[0], 15, InOutStreams));
+			if (Data.LightMapCoordinateComponent.VertexBuffer)
+			{
+				Elements.Add(AccessStreamComponent(Data.LightMapCoordinateComponent, 15, InOutStreams));
+			}
+			else if (Data.TextureCoordinates.Num())
+			{
+				Elements.Add(AccessStreamComponent(Data.TextureCoordinates[0], 15, InOutStreams));
+			}
 		}
 	}
 }

@@ -56,11 +56,13 @@ namespace UE::DaySequence
 	{
 		using FShowDebugDataConditionFunction = TFunction<bool()>;
 		using FGetDebugDataFunction = TFunction<TSharedPtr<TMap<FString, FString>>()>;
+		using FGetNumericValue = TFunction<int32()>;
 
-		FDaySequenceDebugEntry(FShowDebugDataConditionFunction InShowCondition, FGetDebugDataFunction InGetData);
+		FDaySequenceDebugEntry(FShowDebugDataConditionFunction InShowCondition, FGetDebugDataFunction InGetData, FGetNumericValue InGetNumericValue);
 		
 		FShowDebugDataConditionFunction ShowCondition;
 		FGetDebugDataFunction GetData;
+		FGetNumericValue GetNumericValue;
 	};
 	
 	// Alias type which stores an array of weak pointers to debug entries 
@@ -258,6 +260,16 @@ public:
 	UE_API float GetApparentTimeOfDay() const;
 
 	/**
+	 * Get the current target apparent time of day in hours.
+	 * This is distinct from apparent time of day in that it is only capturing the target time of static time contributors.
+	 * The target time is determined by the highest priority static time contributor independent of blend weight. Multiple
+	 * contributors at the same priority will return the average of their target times.
+	 * 
+	 * @return float, time in hours
+	 */
+	UE_API float GetTargetApparentTimeOfDay() const;
+
+	/**
 	 * Set the current time of day in hours (server only).
 	 *
 	 * @param InHours time of day in hours
@@ -288,7 +300,7 @@ public:
 	UE_API bool HasStaticTimeOfDay() const;
 
 	/**
-	 * Get this day sequence actor's static (fixed) time-of-day, or numeric_limits<float>::lowest() if it doesn't have one
+	 * Get this day sequence actor's static (fixed) time-of-day, or GetTimeOfDay() if it doesn't have one
 	 */
 	UFUNCTION(BlueprintCallable, Category="TimeOfDay")
 	UE_API float GetStaticTimeOfDay() const;
@@ -471,6 +483,8 @@ protected:
 
 	UE_API void OnSequencePlayerUpdate(const UDaySequencePlayer& Player, FFrameTime CurrentTime, FFrameTime PreviousTime);
 	UE_API virtual void SequencePlayerUpdated(float CurrentTime, float PreviousTime);
+
+	UE_API float GetInterpCurveTimeOfDay(float Time) const;
 	
 public:
 	/**

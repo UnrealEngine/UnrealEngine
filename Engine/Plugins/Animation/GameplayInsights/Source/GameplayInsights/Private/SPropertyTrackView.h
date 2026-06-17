@@ -24,6 +24,7 @@ public:
 	/** Begin SPropertiesDebugViewBase interface */
 	virtual void GetVariantsAtFrame(const TraceServices::FFrame& InFrame, TArray<TSharedRef<FVariantTreeNode>>& OutVariants) const override;
 	virtual FName GetName() const override;
+	virtual void BuildContextMenu(FMenuBuilder& MenuBuilder) override;
 	/** End SPropertiesDebugViewBase interface */
 
 	/** Update the track from which information will be queried and displayed */

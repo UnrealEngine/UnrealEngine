@@ -21,7 +21,11 @@ public class EOSShared : ModuleRules
 
 	public EOSShared(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		Type = ModuleType.CPlusPlus;
+
+		bRequiresPlatformSDK = true;
 
 		PublicDefinitions.Add("UE_WITH_EOS_SDK_APIVERSION_WARNINGS=" + (EnableApiVersionWarnings ? "1" : "0"));
 
@@ -41,6 +45,7 @@ public class EOSShared : ModuleRules
 		if (Target.bCompileAgainstEngine)
 		{
 			PrivateDependencyModuleNames.Add("Slate");
+			PrivateIncludePathModuleNames.Add("Engine");
 		}
 
 		// On these platforms, the EOS SDK supports a native integration with Steam. 

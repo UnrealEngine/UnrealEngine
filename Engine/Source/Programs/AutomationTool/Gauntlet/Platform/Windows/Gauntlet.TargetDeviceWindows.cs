@@ -85,36 +85,22 @@ namespace Gauntlet
 				throw new AutomationException("Specified path {0} not found!", WinApp.ExecutablePath);
 			}
 
-			ILongProcessResult Result = null;
+			string CmdLine = WinApp.CommandArguments;
+			Log.Info("Launching {0} on {1}", App.Name, ToString());
+			Log.Verbose("\t{0}", CmdLine);
 
-			lock (Globals.MainLock)
+			ILongProcessResult Result = new LongProcessResult(
+				WinApp.ExecutablePath,
+				CmdLine,
+				WinApp.RunOptions,
+				OutputCallback: WinApp.FilterLoggingDelegate,
+				WorkingDir: WinApp.WorkingDirectory,
+				LocalCache: WinApp.Device.LocalCachePath
+			);
+
+			if (Result.HasExited && Result.ExitCode != 0)
 			{
-				string ExePath = Path.GetDirectoryName(WinApp.ExecutablePath);
-				string NewWorkingDir = string.IsNullOrEmpty(WinApp.WorkingDirectory) ? ExePath : WinApp.WorkingDirectory;
-				string OldWD = Environment.CurrentDirectory;
-				Environment.CurrentDirectory = NewWorkingDir;
-
-				Log.Info("Launching {0} on {1}", App.Name, ToString());
-
-				string CmdLine = WinApp.CommandArguments;
-
-				Log.Verbose("\t{0}", CmdLine);
-
-				Result = new LongProcessResult(
-					WinApp.ExecutablePath,
-					CmdLine,
-					WinApp.RunOptions,
-					OutputCallback: WinApp.FilterLoggingDelegate,
-					WorkingDir: WinApp.WorkingDirectory,
-					LocalCache: WinApp.Device.LocalCachePath
-				);
-
-				if (Result.HasExited && Result.ExitCode != 0)
-				{
-					throw new AutomationException("Failed to launch {0}. Error {1}", WinApp.ExecutablePath, Result.ExitCode);
-				}
-
-				Environment.CurrentDirectory = OldWD;
+				throw new AutomationException("Failed to launch {0}. Error {1}", WinApp.ExecutablePath, Result.ExitCode);
 			}
 
 			return new WindowsAppInstance(WinApp, Result, WinApp.LogFile);
@@ -140,11 +126,14 @@ namespace Gauntlet
 
 			PopulateDirectoryMappings(Path.Combine(BuildDir, AppConfig.ProjectName));
 
+			string ExecutablePath = Path.IsPathRooted(Build.ExecutablePath)
+					? Build.ExecutablePath
+					: Path.Combine(BuildDir, Build.ExecutablePath);
+
 			WindowsAppInstall WinApp = new WindowsAppInstall(AppConfig.Name, AppConfig.ProjectName, this)
 			{
-				ExecutablePath = Path.IsPathRooted(Build.ExecutablePath)
-					? Build.ExecutablePath
-					: Path.Combine(BuildDir, Build.ExecutablePath)
+				ExecutablePath = ExecutablePath,
+				WorkingDirectory = Path.GetDirectoryName(ExecutablePath)
 			};
 			WinApp.SetDefaultCommandLineArguments(AppConfig, RunOptions, BuildDir);
 
@@ -295,6 +284,8 @@ namespace Gauntlet
 				WinApp.ExecutablePath = BinaryPath;
 			}
 
+			WinApp.WorkingDirectory = Path.GetDirectoryName(WinApp.ExecutablePath);
+
 			BootstrapInstall(WinApp);
 
 			return WinApp;
@@ -440,11 +431,11 @@ namespace Gauntlet
 						}
 						if (Stack.Any())
 						{
-							Log.Error(KnownLogEvents.Gauntlet_TestEvent, "Stack analysis produced with 'cdb {Args}':\n{StackTrace}", Args, string.Join('\n', Stack));
+							Log.Error(KnownLogEvents.Horde_BuildHealth_Ignore, "Stack analysis produced with 'cdb {Args}':\n{StackTrace}", Args, string.Join('\n', Stack));
 						}
 						else
 						{
-							Log.Warning("Could not find stack analysis from cdb command.");
+							Log.Warning(KnownLogEvents.Horde_BuildHealth_Ignore, "Could not find stack analysis from cdb command.");
 						}
 					}
 				}
@@ -481,6 +472,11 @@ namespace Gauntlet
 
 		public ITargetDevice CreateDevice(string InRef, string InCachePath, string InParam = null)
 		{
+			if (RemoteWinSupport.IsRemoteDevice(InRef, UnrealTargetPlatform.Win64))
+			{
+				return new TargetDeviceRemoteWin(InRef, InCachePath, UnrealTargetPlatform.Win64);
+			}
+
 			return new TargetDeviceWindows(InRef, InCachePath);
 		}
 	}

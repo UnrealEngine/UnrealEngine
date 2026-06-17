@@ -17,12 +17,12 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 using UnrealBuildBase;
-using UnrealBuildTool.Artifacts;
 
 namespace UnrealBuildTool
 {
 	class XGE : ActionExecutor
 	{
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by XML configuration.
 		/// <summary>
 		/// Whether to use the no_watchdog_thread option to prevent VS2015 toolchain stalls.
 		/// </summary>
@@ -44,43 +44,44 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// When set to false, XGE will not be enabled when running connected to the coordinator over VPN. Configure VPN-assigned subnets via the VpnSubnets parameter.
 		/// </summary>
-		[XmlConfigFile(Category = "XGE")]
+		[XmlConfigFile(Category = ExecutorName)]
 		static bool bAllowOverVpn = true;
 
 		/// <summary>
 		/// List of subnets containing IP addresses assigned by VPN
 		/// </summary>
-		[XmlConfigFile(Category = "XGE")]
+		[XmlConfigFile(Category = ExecutorName)]
 		static string[]? VpnSubnets = null;
 
 		/// <summary>
 		/// Whether to allow remote linking
 		/// </summary>
-		[XmlConfigFile(Category = "XGE")]
+		[XmlConfigFile(Category = ExecutorName)]
 		static bool bAllowRemoteLinking = false;
 
 		/// <summary>
 		/// Whether to enable the VCCompiler=true setting. This requires an additional license for VC tools. 
 		/// </summary>
-		[XmlConfigFile(Category = "XGE")]
+		[XmlConfigFile(Category = ExecutorName)]
 		static bool bUseVCCompilerMode = false;
 
 		/// <summary>
 		/// Minimum number of actions to use XGE execution.
 		/// </summary>
-		[XmlConfigFile(Category = "XGE")]
+		[XmlConfigFile(Category = ExecutorName)]
 		public static int MinActions = 2;
 
 		/// <summary>
 		/// Check for a concurrent XGE build and treat the XGE executor as unavailable if it's in use.
 		/// This will allow UBT to fall back to another executor such as the parallel executor. 
 		/// </summary>
-		[XmlConfigFile(Category = "XGE")]
+		[XmlConfigFile(Category = ExecutorName)]
 		static bool bUnavailableIfInUse = false;
+#pragma warning restore IDE0044
 
 		private const string ProgressMarkupPrefix = "@action";
 
-		private static List<string> CompileAutoRecover = new List<string> {
+		private static readonly List<string> CompileAutoRecover = new List<string> {
 			"C1060", // C1060: compiler is out of heap space
 			"C1076", // C1076: compiler limit: internal heap limit reached
 			"C2855", // C2855: command-line option 'X' inconsistent with precompiled header
@@ -88,7 +89,7 @@ namespace UnrealBuildTool
 			"C3859", // C3859: Failed to create virtual memory for PCH
 		};
 
-		private static List<string> LinkAutoRecover = new List<string> {
+		private static readonly List<string> LinkAutoRecover = new List<string> {
 			"Unexpected PDB error; OK (0)"
 		};
 
@@ -98,7 +99,9 @@ namespace UnrealBuildTool
 			XmlConfig.ApplyTo(this);
 		}
 
-		public override string Name => "XGE";
+		internal const string ExecutorName = "XGE";
+
+		public override string Name => ExecutorName;
 
 		public static bool TryGetXgConsoleExecutable([NotNullWhen(true)] out string? OutXgConsoleExe)
 		{
@@ -397,7 +400,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> ActionsToExecute, ILogger Logger, IActionArtifactCache? actionArtifactCache)
+		public override Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> ActionsToExecute, ILogger Logger)
 		{
 			return Task.FromResult(ExecuteActions(ActionsToExecute, Logger));
 		}
@@ -726,7 +729,7 @@ namespace UnrealBuildTool
 					if (Args.Data != null)
 					{
 						string Text = Args.Data;
-						if (Text.StartsWith(ProgressMarkupPrefix))
+						if (Text.StartsWith(ProgressMarkupPrefix, StringComparison.Ordinal))
 						{
 							// Code below should not need to be tested for success but if some logging from XGE is wrong we just gracefully ignore it and accept that counting might end up wrong
 							int ActionIndex = -1;
@@ -755,7 +758,7 @@ namespace UnrealBuildTool
 
 							// Strip out anything that is just an XGE timer. Some programs don't output anything except the progress text.
 							Text = Args.Data.Substring(MarkupLength);
-							if (Text.StartsWith(" (") && Text.EndsWith(")"))
+							if (Text.StartsWith(" (", StringComparison.Ordinal) && Text.EndsWith(')'))
 							{
 								// Write the progress text with the next line of output if the current doesn't have any status.
 								ProgressText = Text.Trim();

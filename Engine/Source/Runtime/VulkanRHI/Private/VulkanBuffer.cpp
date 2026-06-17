@@ -112,6 +112,12 @@ VkBufferUsageFlags FVulkanBuffer::UEToVKBufferUsageFlags(FVulkanDevice& InDevice
 			OutVkUsage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 
 			TranslateFlag(BUF_AccelerationStructure, 0, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
+
+			// Add storage bit for when we bind hit groups in FVulkanRayTracingGeometry::SetupHitGroupSystemParameters
+			if (EnumHasAnyFlags(InUEUsage, BUF_VertexBuffer | BUF_IndexBuffer) && !EnumHasAnyFlags(InUEUsage, BUF_AccelerationStructure))
+			{
+				OutVkUsage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+			}
 		}
 
 		// For descriptors buffers
@@ -161,6 +167,11 @@ FVulkanBuffer::FVulkanBuffer(FVulkanDevice& InDevice, const FRHIBufferCreateDesc
 			CurrentBufferAlloc.Alloc.VulkanHandle = (uint64)BufferHandle;
 			CurrentBufferAlloc.DeviceAddress = GetBufferDeviceAddress(Device, BufferHandle);
 
+			if (UseVulkanDescriptorCache())
+			{
+				CurrentBufferAlloc.Alloc.HandleId = ++GVulkanBufferViewHandleIdCounter;
+			}
+
 			ReservedResourceData = MakeUnique<FVulkanReservedResourceData>();
 			ReservedResourceData->LastBlockSize = Align(GetSize() % SparseBlockSize, GRHIGlobals.ReservedResources.TileSizeInBytes);
 			ReservedResourceData->BlockCount = GetSize() / SparseBlockSize;
@@ -174,10 +185,10 @@ FVulkanBuffer::FVulkanBuffer(FVulkanDevice& InDevice, const FRHIBufferCreateDesc
 			}
 			VulkanRHI::vkGetBufferMemoryRequirements(Device.GetHandle(), BufferHandle, &ReservedResourceData->MemoryRequirements);
 			checkf(SparseBlockSize % ReservedResourceData->MemoryRequirements.alignment == 0, 
-				TEXT("The value of r.Vulkan.SparseBufferAllocSizeMB (%dMB) is not compatible with this resource's tile size requirements (%d)."),
+				TEXT("The value of r.Vulkan.SparseBufferAllocSizeMB (%dMB) is not compatible with this resource's tile size requirements (%lld)."),
 				CVarVulkanSparseBufferAllocSizeMB.GetValueOnAnyThread(), ReservedResourceData->MemoryRequirements.alignment);
 			checkf(ReservedResourceData->LastBlockSize % ReservedResourceData->MemoryRequirements.alignment == 0,
-				TEXT("The value of GRHIGlobals.ReservedResources.TileSizeInBytes (%d) is not compatible with this resource's tile size requirements (%d)."),
+				TEXT("The value of GRHIGlobals.ReservedResources.TileSizeInBytes (%d) is not compatible with this resource's tile size requirements (%lld)."),
 				GRHIGlobals.ReservedResources.TileSizeInBytes, ReservedResourceData->MemoryRequirements.alignment);
 			UpdateVulkanBufferStats(GetDesc(), BufferSize, true);
 		}
@@ -473,7 +484,8 @@ void FVulkanBuffer::Unlock(FRHICommandListBase& RHICmdList)
 
 		FVulkanPendingBufferLock PendingLock = GetPendingBufferLock(this);
 
-		RHICmdList.EnqueueLambda(TEXT("FVulkanBuffer::Unlock"), [Buffer=this, PendingLock](FRHICommandListBase& CmdList)
+		const bool bNeedsTransitions = RHICmdList.NeedsExtraTransitions();
+		RHICmdList.EnqueueLambda(TEXT("FVulkanBuffer::Unlock"), [Buffer=this, PendingLock, bNeedsTransitions](FRHICommandListBase& ExecutingCmdList)
 		{
 			VulkanRHI::FStagingBuffer* StagingBuffer = PendingLock.StagingBuffer;
 			check(StagingBuffer);
@@ -492,11 +504,11 @@ void FVulkanBuffer::Unlock(FRHICommandListBase& RHICmdList)
 				FVulkanContextCommon* CommonContext = nullptr;
 				if (PendingLock.FirstLock)
 				{
-					CommonContext = &FVulkanUploadContext::Get(CmdList);
+					CommonContext = &FVulkanUploadContext::Get(ExecutingCmdList);
 				}
 				else
 				{
-					CommonContext = &FVulkanCommandListContext::Get(CmdList);
+					CommonContext = &FVulkanCommandListContext::Get(ExecutingCmdList);
 				}
 				FVulkanCommandBuffer& CommandBuffer = CommonContext->GetCommandBuffer();
 				check(CommandBuffer.IsOutsideRenderPass());
@@ -511,9 +523,12 @@ void FVulkanBuffer::Unlock(FRHICommandListBase& RHICmdList)
 				Region.dstOffset = PendingLock.Offset + Buffer->CurrentBufferAlloc.Alloc.Offset;
 				VulkanRHI::vkCmdCopyBuffer(CommandBufferHandle, StagingBuffer->GetHandle(), Buffer->CurrentBufferAlloc.Alloc.GetBufferHandle(), 1, &Region);
 
-				// High level code expects the data in Buffer to be ready to read
-				VkMemoryBarrier BarrierAfter = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT };
-				VulkanRHI::vkCmdPipelineBarrier(CommandBufferHandle, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &BarrierAfter, 0, nullptr, 0, nullptr);
+				// High level code expects the data in Buffer to be ready to read, unless the transitions are batched in a pass with multiple copies
+				if (bNeedsTransitions)
+				{
+					VkMemoryBarrier BarrierAfter = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT };
+					VulkanRHI::vkCmdPipelineBarrier(CommandBufferHandle, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &BarrierAfter, 0, nullptr, 0, nullptr);
+				}
 
 				Buffer->Device.GetStagingManager().ReleaseBuffer(CommonContext, StagingBuffer);
 			}

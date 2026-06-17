@@ -55,7 +55,7 @@ namespace Chaos
 		// ---- End of Collider interface ----
 
 		// -- Constraints interface ----
-		void ExtractComplexColliderBoneData(TMap<Softs::FParticleRangeIndex, Softs::FPBDComplexColliderBoneData>& Data) const;
+		CHAOSCLOTH_API void ExtractComplexColliderBoneData(TMap<Softs::FParticleRangeIndex, Softs::FPBDComplexColliderBoneData>& Data) const;
 		int32 GetNumSkinnedTriangleMeshes() const
 		{
 			return SkinnedTriangleMeshes.Num();

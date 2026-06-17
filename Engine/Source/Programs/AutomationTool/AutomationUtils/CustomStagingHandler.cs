@@ -86,16 +86,19 @@ public abstract class CustomStagingHandler
 		List<CustomStagingHandler> AvailableHandlers = [];
 		foreach (Type HandlerType in HandlerRegistry)
 		{
+			CustomStagingHandler Handler;
 			try
 			{
-				CustomStagingHandler Handler = (CustomStagingHandler)Activator.CreateInstance(HandlerType);
-				if (Handler != null && Handler.TryInitialize(Params, SC))
-				{
-					AvailableHandlers.Add(Handler);
-				}
+				Handler = (CustomStagingHandler)Activator.CreateInstance(HandlerType);
 			}
 			catch (Exception)
 			{
+				continue;
+			}
+
+			if (Handler != null && Handler.TryInitialize(Params, SC))
+			{
+				AvailableHandlers.Add(Handler);
 			}
 		}
 

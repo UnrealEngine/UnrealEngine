@@ -522,6 +522,14 @@ public:
 
 FUsdInfoCache::FUsdInfoCache()
 {
+	// Make sure the UnrealUSDWrapper module is loaded first since FUsdInfoCacheImpl will call UnrealUSDWrapper::GetNativeFileFormats
+	const FName ModuleName = TEXT("UnrealUSDWrapper");
+	FModuleManager& Manager = FModuleManager::Get();
+	if (!Manager.IsModuleLoaded(ModuleName))
+	{
+		Manager.LoadModule(ModuleName);
+	}
+
 	Impl = MakeUnique<FUsdInfoCacheImpl>();
 }
 
@@ -586,23 +594,6 @@ TArray<UE::FSdfPath> FUsdInfoCache::GetChildren(const UE::FSdfPath& ParentPath) 
 
 	return Result;
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TSet<UE::FSdfPath> FUsdInfoCache::GetKnownPrims() const
-{
-	TSet<UE::FSdfPath> Result;
-
-	if (FUsdInfoCacheImpl* ImplPtr = Impl.Get())
-	{
-		FReadScopeLock ScopeLock(ImplPtr->InfoMapLock);
-
-		ImplPtr->InfoMap.GetKeys(Result);
-		return Result;
-	}
-
-	return Result;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FUsdInfoCache::IsPathCollapsed(const UE::FSdfPath& Path, ECollapsingType CollapsingType) const
 {
@@ -1990,7 +1981,6 @@ namespace UE::USDInfoCache::Private
 		pxr::UsdPrimSiblingRange PrimChildren = UsdPrim.GetFilteredChildren(pxr::UsdTraverseInstanceProxies(pxr::UsdPrimAllPrimsPredicate));
 
 		// Continue the search for a valid root among the children
-		TArray<pxr::UsdPrim> Prims;
 		for (pxr::UsdPrim Child : PrimChildren)
 		{
 			bool bIsCollapsible = false;
@@ -2281,28 +2271,6 @@ namespace UE::USDInfoCache::Private
 #endif	  // USE_SD_SDK
 }	 // namespace UE::USDInfoCache::Private
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FUsdInfoCache::IsPotentialGeometryCacheRoot(const UE::FSdfPath& Path) const
-{
-	if (FUsdInfoCacheImpl* ImplPtr = Impl.Get())
-	{
-		FReadScopeLock ScopeLock(ImplPtr->InfoMapLock);
-
-		if (const UE::UsdInfoCache::Private::FUsdPrimInfo* FoundInfo = ImplPtr->GetPrimInfo(Path))
-		{
-			FReadScopeLock PrimLock = ImplPtr->LockForReading(*FoundInfo);
-
-			return FoundInfo->GeometryCacheState == UE::UsdInfoCache::Private::EGeometryCachePrimState::ValidRoot;
-		}
-
-		// This should never happen: We should have cached the entire tree
-		ensureMsgf(false, TEXT("Prim path '%s' has not been cached!"), *Path.GetString());
-	}
-
-	return false;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool FUsdInfoCache::IsPotentialGeometryCacheRoot(const UE::FUsdPrim& Prim) const
 {
 	using namespace UE::UsdInfoCache::Private;
@@ -2414,45 +2382,6 @@ TOptional<TArray<UsdUtils::FUsdPrimMaterialSlot>> FUsdInfoCache::GetSubtreeMater
 
 	return {};
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void FUsdInfoCache::LinkAssetToPrim(const UE::FSdfPath& Path, UObject* Asset)
-{
-}
-
-void FUsdInfoCache::UnlinkAssetFromPrim(const UE::FSdfPath& Path, UObject* Asset)
-{
-}
-
-TArray<TWeakObjectPtr<UObject>> FUsdInfoCache::RemoveAllAssetPrimLinks(const UE::FSdfPath& Path)
-{
-	return {};
-}
-
-TArray<UE::FSdfPath> FUsdInfoCache::RemoveAllAssetPrimLinks(const UObject* Asset)
-{
-	return {};
-}
-
-void FUsdInfoCache::RemoveAllAssetPrimLinks()
-{
-}
-
-TArray<TWeakObjectPtr<UObject>> FUsdInfoCache::GetAllAssetsForPrim(const UE::FSdfPath& Path) const
-{
-	return {};
-}
-
-TArray<UE::FSdfPath> FUsdInfoCache::GetPrimsForAsset(const UObject* Asset) const
-{
-	return {};
-}
-
-TMap<UE::FSdfPath, TArray<TWeakObjectPtr<UObject>>> FUsdInfoCache::GetAllAssetPrimLinks() const
-{
-	return {};
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FUsdInfoCache::RebuildCacheForSubtree(const UE::FUsdPrim& Prim, FUsdSchemaTranslationContext& Context)
 {
@@ -2616,7 +2545,7 @@ void FUsdInfoCache::RebuildCacheForSubtrees(const TArray<UE::FSdfPath>& SubtreeR
 
 void FUsdInfoCache::Clear()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(AUsdStageActor::UnloadUsdStage);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FUsdInfoCache::Clear);
 
 	if (FUsdInfoCacheImpl* ImplPtr = Impl.Get())
 	{

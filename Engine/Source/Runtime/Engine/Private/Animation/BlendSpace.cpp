@@ -15,12 +15,15 @@
 #include "Animation/SkeletonRemapping.h"
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "Math/UnrealMathUtility.h"
+#include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UObjectIterator.h"
 #include "Logging/MessageLog.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectThreadContext.h"
+#include "Animation/MirrorDataTable.h"
+
 #if WITH_EDITOR
 #endif
 
@@ -63,15 +66,21 @@ void UBlendSpace::PostLoad()
 #if WITH_EDITOR	
 	// Only do this during editor time (could alter the blendspace data during runtime otherwise) 
 	ValidateSampleData();
-#endif // WITH_EDITOR
 
 	InitializePerBoneBlend();
+
+	if (GetLinkerCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID) < FFortniteReleaseBranchCustomObjectVersion::BlendSpaceUpdatedSamplePointAnimationLengthDerivation)
+	{
+		bUseLegacySamplePointAnimationLengthCalculations = true;
+	}
+#endif // WITH_EDITOR
 }
 
 void UBlendSpace::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FFrameworkObjectVersion::GUID);
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID);
 	Super::Serialize(Ar);
 
 #if WITH_EDITOR
@@ -291,6 +300,33 @@ bool UBlendSpace::UpdateBlendSamples_Internal(
 	return bSuccessfullySampled;
 }
 
+const UMirrorDataTable* UBlendSpace::GetEffectiveMirrorDataTableForSample(const FAnimTickRecord& InInstance, const FBlendSample& InBlendSample) const
+{
+	return GetEffectiveMirrorDataTableForSample(InBlendSample, InInstance.MirrorDataTable);
+}
+
+const UMirrorDataTable* UBlendSpace::GetEffectiveMirrorDataTableForSample(const FBlendSample& InBlendSample, const UMirrorDataTable* InUpStreamMirrorDataTable) const
+{
+	const bool bInstanceIsMirrored = InUpStreamMirrorDataTable != nullptr;
+	const bool bSampleIsMirrored = InBlendSample.bMirror;
+
+	// We have an upstream mirror request (via graph message), and our sample is unmirrored, use graph message's mirror data table as usual.
+	if (bInstanceIsMirrored && !bSampleIsMirrored)
+	{
+		return InUpStreamMirrorDataTable;
+	}
+
+	// No upstream mirroring request (via graph message) therefore we are good to use the blendspace's mirror data table since our sample is mirrored.
+	if (!bInstanceIsMirrored && bSampleIsMirrored)
+	{
+		return MirrorDataTable;
+	}
+
+	// We have an upstream mirror request (via graph message) AND we have our sample mirrored. We don't mirror since we need to do the inverse of what the rest of the samples mirror state is (driven by graph message). 
+	return nullptr;
+}
+
+
 bool UBlendSpace::UpdateBlendSamples(const FVector& InBlendSpacePosition, float InDeltaTime, TArray<FBlendSampleData>& InOutSampleDataCache, int32& InOutCachedTriangulationIndex) const
 {
 	TArray<FBlendSampleData>& OldSampleDataList = FBlendSpaceScratchData::Get().OldSampleDataList;
@@ -361,7 +397,7 @@ void UBlendSpace::ResetBlendSamples(TArray<FBlendSampleData>& InOutSampleDataCac
 			FMarkerSyncData SyncData;
 			
 			SyncData.AuthoredSyncMarkers = LeaderSample.Animation->AuthoredSyncMarkers;
-			SyncData.CollectMarkersInRange(0, LeaderSampleData.Time, Context.MarkerTickContext.MarkersPassedThisTick, LeaderSampleData.Time);
+			SyncData.CollectMarkersInRange(0, LeaderSampleData.Time, Context.MarkerTickContext.MarkersPassedThisTick, LeaderSampleData.Time, nullptr);
 		}
 		
 		// Reset follower samples.
@@ -522,14 +558,14 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 		{
 			// recalculate AnimLength based on weight of target animations - this is used for scaling animation later (change speed)
 			PreInterpAnimLength = GetAnimationLengthFromSampleData(*Instance.BlendSpace.BlendSampleDataCache);
-			UE_LOG(LogAnimation, Verbose, TEXT("BlendSpace(%s) - FilteredBlendInput(%s) : PreAnimLength(%0.5f) "), *GetName(), *FilteredBlendInput.ToString(), PreInterpAnimLength);
+			UE_LOGF(LogAnimation, Verbose, "BlendSpace(%ls) - FilteredBlendInput(%ls) : PreAnimLength(%0.5f) ", *GetName(), *FilteredBlendInput.ToString(), PreInterpAnimLength);
 		}
 
 		float FilterMultiplier = ComputeAxisScaleFactor(BlendSpacePosition, FilteredBlendInput);
 		if (FilterMultiplier != 1.0f)
 		{
 			Instance.DeltaTimeRecord->Delta *= FilterMultiplier;
-			UE_LOG(LogAnimation, Verbose, TEXT("BlendSpace(%s) - FilteredBlendInput(%s) : FilteredBlendInput(%s), FilterMultiplier(%0.2f)"),
+			UE_LOGF(LogAnimation, Verbose, "BlendSpace(%ls) - FilteredBlendInput(%ls) : FilteredBlendInput(%ls), FilterMultiplier(%0.2f)",
 				*GetName(), *BlendSpacePosition.ToString(), *FilteredBlendInput.ToString(), FilterMultiplier);
 		}
 
@@ -587,7 +623,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 		if (Context.IsLeader())
 		{
 			// advance current time - blend spaces hold normalized time as when dealing with changing anim length it would be possible to go backwards
-			UE_LOG(LogAnimation, Verbose, TEXT("BlendSpace(%s) - FilteredBlendInput(%s) : AnimLength(%0.5f) "), *GetName(), *FilteredBlendInput.ToString(), NewAnimLength);
+			UE_LOGF(LogAnimation, Verbose, "BlendSpace(%ls) - FilteredBlendInput(%ls) : AnimLength(%0.5f) ", *GetName(), *FilteredBlendInput.ToString(), NewAnimLength);
 
 			// Set context's data before updating time position.
 			Context.SetPreviousAnimationPositionRatio(NormalizedCurrentTime);
@@ -614,7 +650,10 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 						// Update leader delta.
 						float NewDelta = Instance.DeltaTimeRecord->Delta * LeaderSample.RateScale * LeaderSample.Animation->RateScale;
 						Context.SetLeaderDelta(NewDelta);
-						
+
+						// Get mirror table.
+						const UMirrorDataTable* LeaderMirrorDataTable = GetEffectiveMirrorDataTableForSample(Instance, LeaderSample);
+
 						// Advance time as usual.
 						{
 							float CurrentTime = NormalizedCurrentTime * NewAnimLength;
@@ -628,7 +667,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 
 						// Sync position BEFORE advancing time.
 						LeaderSample.Animation->GetMarkerIndicesForTime(LeaderSampleData.PreviousTime, Instance.bLooping, Context.MarkerTickContext.GetValidMarkerNames(), LeaderSampleData.MarkerTickRecord.PreviousMarker, LeaderSampleData.MarkerTickRecord.NextMarker);
-						const FMarkerSyncAnimPosition StartSyncPosition = LeaderSample.Animation->GetMarkerSyncPositionFromMarkerIndicies(LeaderSampleData.MarkerTickRecord.PreviousMarker.MarkerIndex, LeaderSampleData.MarkerTickRecord.NextMarker.MarkerIndex, LeaderSampleData.PreviousTime, Instance.MirrorDataTable);
+						const FMarkerSyncAnimPosition StartSyncPosition = LeaderSample.Animation->GetMarkerSyncPositionFromMarkerIndicies(LeaderSampleData.MarkerTickRecord.PreviousMarker.MarkerIndex, LeaderSampleData.MarkerTickRecord.NextMarker.MarkerIndex, LeaderSampleData.PreviousTime, LeaderMirrorDataTable);
 						Context.MarkerTickContext.SetMarkerSyncStartPosition(StartSyncPosition);
 
 						// @todo: See if we can have reset blend samples directly update the context and/or tick record (no need to compute info twice, if possible). 
@@ -638,7 +677,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 						// Sync position AFTER advancing time.
 						LeaderSample.Animation->GetMarkerIndicesForTime(LeaderSampleData.Time, Instance.bLooping, Context.MarkerTickContext.GetValidMarkerNames(), LeaderSampleData.MarkerTickRecord.PreviousMarker, LeaderSampleData.MarkerTickRecord.NextMarker);
 						*Instance.MarkerTickRecord = LeaderSampleData.MarkerTickRecord;
-						const FMarkerSyncAnimPosition EndSyncPosition = LeaderSample.Animation->GetMarkerSyncPositionFromMarkerIndicies(LeaderSampleData.MarkerTickRecord.PreviousMarker.MarkerIndex, LeaderSampleData.MarkerTickRecord.NextMarker.MarkerIndex, LeaderSampleData.Time, Instance.MirrorDataTable);
+						const FMarkerSyncAnimPosition EndSyncPosition = LeaderSample.Animation->GetMarkerSyncPositionFromMarkerIndicies(LeaderSampleData.MarkerTickRecord.PreviousMarker.MarkerIndex, LeaderSampleData.MarkerTickRecord.NextMarker.MarkerIndex, LeaderSampleData.Time, LeaderMirrorDataTable);
 						Context.MarkerTickContext.SetMarkerSyncEndPosition(EndSyncPosition);
 
 						// Update context's position ratios
@@ -648,7 +687,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 						// Keep track of the markers we passed.
 						FMarkerSyncData SyncData;
 						SyncData.AuthoredSyncMarkers = LeaderSample.Animation->AuthoredSyncMarkers;
-						SyncData.CollectMarkersInRange(LeaderSampleData.PreviousTime, LeaderSampleData.Time, Context.MarkerTickContext.MarkersPassedThisTick, NewDelta);
+						SyncData.CollectMarkersInRange(LeaderSampleData.PreviousTime, LeaderSampleData.Time, Context.MarkerTickContext.MarkersPassedThisTick, NewDelta, LeaderMirrorDataTable);
 					}
 				}
 				else
@@ -659,7 +698,8 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 					if (LeaderSample.Animation)
 					{
 						bool bResetMarkerDataOnFollowers = false;
-
+						const UMirrorDataTable* LeaderMirrorDataTable = GetEffectiveMirrorDataTableForSample(Instance, LeaderSample);
+						
 						// Invalidate sample followers' tick records if instance doesn't have any valid sync marker data. 
 						if (!Instance.MarkerTickRecord->IsValid(Instance.bLooping))
 						{
@@ -671,7 +711,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 						else if (!LeaderSampleData.MarkerTickRecord.IsValid(Instance.bLooping) && Context.MarkerTickContext.GetMarkerSyncStartPosition().IsValid())
 						{
 							// TODO: Look into the reason for not passing bLooping variable and just forcing the vale to be true. 
-							LeaderSample.Animation->GetMarkerIndicesForPosition(Context.MarkerTickContext.GetMarkerSyncStartPosition(), true, LeaderSampleData.MarkerTickRecord.PreviousMarker, LeaderSampleData.MarkerTickRecord.NextMarker, LeaderSampleData.Time, Instance.MirrorDataTable);
+							LeaderSample.Animation->GetMarkerIndicesForPosition(Context.MarkerTickContext.GetMarkerSyncStartPosition(), true, LeaderSampleData.MarkerTickRecord.PreviousMarker, LeaderSampleData.MarkerTickRecord.NextMarker, LeaderSampleData.Time, LeaderMirrorDataTable);
 						}
 
 						// Only tick samples if leader sample has any delta time to consume.
@@ -681,12 +721,12 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 						if (!FMath::IsNearlyZero(NewDeltaTime))
 						{
 							// Tick leader sample
-							LeaderSample.Animation->TickByMarkerAsLeader(LeaderSampleData.MarkerTickRecord, Context.MarkerTickContext, LeaderSampleData.Time, LeaderSampleData.PreviousTime, NewDeltaTime, Instance.bLooping, Instance.MirrorDataTable);
+							LeaderSample.Animation->TickByMarkerAsLeader(LeaderSampleData.MarkerTickRecord, Context.MarkerTickContext, LeaderSampleData.Time, LeaderSampleData.PreviousTime, NewDeltaTime, Instance.bLooping, LeaderMirrorDataTable);
 
 							check(!Instance.bLooping || Context.MarkerTickContext.IsMarkerSyncStartValid());
 							
 							// Tick all the follower samples
-							TickFollowerSamples(SampleDataList, HighestMarkerSyncWeightIndex, Context, bResetMarkerDataOnFollowers, Instance.bLooping, Instance.MirrorDataTable);
+							TickFollowerSamples(SampleDataList, HighestMarkerSyncWeightIndex, Context, bResetMarkerDataOnFollowers, Instance.bLooping, Instance);
 						}
 						else if (!Instance.MarkerTickRecord->IsValid(Instance.bLooping))
 						{
@@ -694,12 +734,12 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 							LeaderSample.Animation->GetMarkerIndicesForTime(LeaderSampleData.Time, Instance.bLooping, Context.MarkerTickContext.GetValidMarkerNames(), LeaderSampleData.MarkerTickRecord.PreviousMarker, LeaderSampleData.MarkerTickRecord.NextMarker);
 
 							// Get sync position for followers to sync up to.
-							const FMarkerSyncAnimPosition SyncPosition = LeaderSample.Animation->GetMarkerSyncPositionFromMarkerIndicies(LeaderSampleData.MarkerTickRecord.PreviousMarker.MarkerIndex, LeaderSampleData.MarkerTickRecord.NextMarker.MarkerIndex, LeaderSampleData.Time, Instance.MirrorDataTable);
+							const FMarkerSyncAnimPosition SyncPosition = LeaderSample.Animation->GetMarkerSyncPositionFromMarkerIndicies(LeaderSampleData.MarkerTickRecord.PreviousMarker.MarkerIndex, LeaderSampleData.MarkerTickRecord.NextMarker.MarkerIndex, LeaderSampleData.Time, LeaderMirrorDataTable);
 							Context.MarkerTickContext.SetMarkerSyncStartPosition(SyncPosition);
 							Context.MarkerTickContext.SetMarkerSyncEndPosition(SyncPosition);
 							
 							// Make all follower samples match next sync position to equal that of the leader.
-							TickFollowerSamples(SampleDataList, HighestMarkerSyncWeightIndex, Context, true, Instance.bLooping, Instance.MirrorDataTable);
+							TickFollowerSamples(SampleDataList, HighestMarkerSyncWeightIndex, Context, true, Instance.bLooping, Instance);
 						}
 						
 						NormalizedCurrentTime = LeaderSampleData.Time / LeaderSample.GetSamplePlayLength();
@@ -713,8 +753,8 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 				float CurrentTime = NormalizedCurrentTime * NewAnimLength;
 				FAnimationRuntime::AdvanceTime(Instance.bLooping, Instance.DeltaTimeRecord->Delta, /*inout*/ CurrentTime, NewAnimLength);
 				NormalizedCurrentTime = NewAnimLength ? (CurrentTime / NewAnimLength) : 0.0f;
-				UE_LOG(LogAnimMarkerSync, Log, 
-					TEXT("Leader (%s) (bCanDoMarkerSync == false)  - PreviousTime (%0.2f), CurrentTime (%0.2f), MoveDelta (%0.2f) "), 
+				UE_LOGF(LogAnimMarkerSync, Log, 
+					"Leader (%ls) (bCanDoMarkerSync == false)  - PreviousTime (%0.2f), CurrentTime (%0.2f), MoveDelta (%0.2f) ", 
 					*GetName(), NormalizedPreviousTime, NormalizedCurrentTime, Instance.DeltaTimeRecord->Delta);
 			}
 
@@ -747,7 +787,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 						}
 
 						// Tick all samples as followers
-						TickFollowerSamples(SampleDataList, INDEX_NONE, Context, false, Instance.bLooping, Instance.MirrorDataTable);
+						TickFollowerSamples(SampleDataList, INDEX_NONE, Context, false, Instance.bLooping, Instance);
 					}
 						
 					*Instance.MarkerTickRecord = SampleDataItem.MarkerTickRecord;
@@ -760,8 +800,8 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 				NormalizedPreviousTime = Context.GetPreviousAnimationPositionRatio();
 				NormalizedCurrentTime = Context.GetAnimationPositionRatio();
 					
-				UE_LOG(LogAnimMarkerSync, Log, 
-					TEXT("Follower (%s) (bCanDoMarkerSync == false) - PreviousTime (%0.2f), CurrentTime (%0.2f), MoveDelta (%0.2f) "), 
+				UE_LOGF(LogAnimMarkerSync, Log, 
+					"Follower (%ls) (bCanDoMarkerSync == false) - PreviousTime (%0.2f), CurrentTime (%0.2f), MoveDelta (%0.2f) ", 
 					*GetName(), NormalizedPreviousTime, NormalizedCurrentTime, Instance.DeltaTimeRecord->Delta);
 			}
 		}
@@ -854,7 +894,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 						// Capture the final adjusted delta time and previous frame time as an asset player record
 						SampleEntry.DeltaTimeRecord.Set(PrevSampleDataTime, DeltaTimePosition);
 
-						UE_LOG(LogAnimation, Verbose, TEXT("%d. Blending animation(%s) with %f weight at time %0.2f"), I + 1, *Sample.Animation->GetName(), SampleEntry.GetClampedWeight(), CurrentSampleDataTime);
+						UE_LOGF(LogAnimation, Verbose, "%d. Blending animation(%ls) with %f weight at time %0.2f", I + 1, *Sample.Animation->GetName(), SampleEntry.GetClampedWeight(), CurrentSampleDataTime);
 					}
 				}
 			}
@@ -957,6 +997,20 @@ void UBlendSpace::RuntimeValidateMarkerData()
 }
 
 #endif // WITH_EDITOR
+
+TConstArrayView<FAnimSyncMarker> UBlendSpace::GetAuthoredSyncMarkers() const
+{
+	if (SampleIndexWithMarkers != INDEX_NONE && SampleData.Num() > SampleIndexWithMarkers)
+	{
+		const FBlendSample& BlendSample = SampleData[SampleIndexWithMarkers];
+		if (BlendSample.Animation != nullptr)
+		{
+			return MakeConstArrayView(BlendSample.Animation->AuthoredSyncMarkers);
+		}
+	}
+
+	return TConstArrayView<FAnimSyncMarker>(); 
+}
 
 /** When per-bone blend data are required to be sorted, this stores the sorted copy and the index of the original */
 struct FSortedPerBoneInterpolation
@@ -1135,17 +1189,6 @@ void UBlendSpace::GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCach
 	GetAnimationPose(BlendSampleDataCache, DefaultBlendSpaceExtractionContext, AnimationPoseData);
 }
 
-void UBlendSpace::GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCache, /*out*/ FAnimationPoseData& OutAnimationPoseData) const
-{
-	GetAnimationPose_Internal(BlendSampleDataCache, TArrayView<FPoseLink>(), nullptr, false, DefaultBlendSpaceExtractionContext, OutAnimationPoseData);
-}
-
-void UBlendSpace::GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCache, TArrayView<FPoseLink> InPoseLinks, /*out*/ FPoseContext& Output) const
-{
-	FAnimationPoseData AnimationPoseData(Output);
-	GetAnimationPose_Internal(BlendSampleDataCache, InPoseLinks, Output.AnimInstanceProxy, Output.ExpectsAdditivePose(), DefaultBlendSpaceExtractionContext, AnimationPoseData);
-}
-
 void UBlendSpace::GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCache, const FAnimExtractContext& ExtractionContext, /*out*/ FAnimationPoseData& OutAnimationPoseData) const
 {
 	GetAnimationPose_Internal(BlendSampleDataCache, TArrayView<FPoseLink>(), nullptr, false, ExtractionContext, OutAnimationPoseData);
@@ -1215,6 +1258,18 @@ void UBlendSpace::GetAnimationPose_Internal(TArray<FBlendSampleData>& BlendSampl
 				ChildrenPoses[I] = MoveTemp(ChildPoseContext.Pose);
 				ChildrenCurves[I] = MoveTemp(ChildPoseContext.Curve);
 				ChildrenAttributes[I] = MoveTemp(ChildPoseContext.CustomAttributes);
+
+				if (Sample.bMirror && MirrorDataTable)
+				{
+					// @todo: To improve performance, we need to have a mirror map per LOD to avoid computing every time.
+					TCustomBoneIndexArray<FCompactPoseBoneIndex, FCompactPoseBoneIndex> CompactPoseMirrorBones;
+					TCustomBoneIndexArray<FQuat, FCompactPoseBoneIndex> ComponentSpaceRefRotations;
+					MirrorDataTable->FillCompactPoseAndComponentRefRotations(ChildrenPoses[I].GetBoneContainer(), CompactPoseMirrorBones, ComponentSpaceRefRotations);
+					
+					FAnimationRuntime::MirrorPose(ChildrenPoses[I], MirrorDataTable->MirrorAxis, CompactPoseMirrorBones, ComponentSpaceRefRotations);
+					FAnimationRuntime::MirrorCurves(ChildrenCurves[I], *MirrorDataTable);
+					UE::Anim::Attributes::MirrorAttributes(ChildrenAttributes[I], *MirrorDataTable, CompactPoseMirrorBones);
+				}
 			}
 			else
 			{
@@ -1227,6 +1282,18 @@ void UBlendSpace::GetAnimationPose_Internal(TArray<FBlendSampleData>& BlendSampl
 					ChildExtractionContext.CurrentTime = static_cast<double>(Time);
 					ChildExtractionContext.DeltaTimeRecord = BlendSampleDataCache[I].DeltaTimeRecord;
 					Sample.Animation->GetAnimationPose(ChildAnimationPoseData, ChildExtractionContext);
+
+					if (Sample.bMirror && MirrorDataTable)
+					{
+						// @todo: To improve performance, we need to have a mirror map per LOD to avoid computing every time.
+						TCustomBoneIndexArray<FCompactPoseBoneIndex, FCompactPoseBoneIndex> CompactPoseMirrorBones;
+						TCustomBoneIndexArray<FQuat, FCompactPoseBoneIndex> ComponentSpaceRefRotations;
+						MirrorDataTable->FillCompactPoseAndComponentRefRotations(ChildAnimationPoseData.GetPose().GetBoneContainer(), CompactPoseMirrorBones, ComponentSpaceRefRotations);
+					
+						FAnimationRuntime::MirrorPose(ChildAnimationPoseData.GetPose(), MirrorDataTable->MirrorAxis, CompactPoseMirrorBones, ComponentSpaceRefRotations);
+						FAnimationRuntime::MirrorCurves(ChildAnimationPoseData.GetCurve(), *MirrorDataTable);
+						UE::Anim::Attributes::MirrorAttributes(ChildAnimationPoseData.GetAttributes(), *MirrorDataTable, CompactPoseMirrorBones);
+					}
 				}
 				else
 				{
@@ -1545,7 +1612,7 @@ void UBlendSpace::ValidateSampleData()
 			{
 				if (IsRunningGame())
 				{
-					UE_LOG(LogAnimation, Error, TEXT("[%s : %d] - Missing Sample Animation"), *GetFullName(), SampleIndex + 1);
+					UE_LOGF(LogAnimation, Error, "[%ls : %d] - Missing Sample Animation", *GetFullName(), SampleIndex + 1);
 				}
 				else
 				{
@@ -1578,7 +1645,7 @@ void UBlendSpace::ValidateSampleData()
 						Message->AddToken(FAssetNameToken::Create(Sample.Animation->GetPathName(), FText::FromString(Sample.Animation->GetName())));
 						Message->AddToken(FTextToken::Create(LOCTEXT("EmptyAnimationData_SingleFrameBlendingNotInBounds", "single frame blending index is out of bounds. Recommend adjusting it.")));
 						
-						UE_LOG(LogAnimation, Warning, TEXT("[%s : %d] - single frame blending index: [%d] is out of bounds"), *GetFullName(), SampleIndex + 1, Sample.FrameIndexToSample);
+						UE_LOGF(LogAnimation, Warning, "[%ls : %d] - single frame blending index: [%d] is out of bounds", *GetFullName(), SampleIndex + 1, Sample.FrameIndexToSample);
 					} 
 					else
 					{
@@ -1675,26 +1742,6 @@ bool UBlendSpace::EditSampleValue(const int32 BlendSampleIndex, const FVector& N
 	}
 
 	return bValidValue;
-}
-
-bool UBlendSpace::UpdateSampleAnimation(UAnimSequence* AnimationSequence, const FVector& SampleValue)
-{
-	int32 UpdateSampleIndex = INDEX_NONE;
-	for (int32 SampleIndex = 0; SampleIndex < SampleData.Num(); ++SampleIndex)
-	{
-		if (IsSameSamplePoint(SampleValue, SampleData[SampleIndex].SampleValue))
-		{
-			UpdateSampleIndex = SampleIndex;
-			break;
-		}
-	}
-
-	if (UpdateSampleIndex != INDEX_NONE)
-	{
-		SampleData[UpdateSampleIndex].Animation = AnimationSequence;
-	}
-
-	return UpdateSampleIndex != INDEX_NONE;
 }
 
 bool UBlendSpace::ReplaceSampleAnimation(const int32 BlendSampleIndex, UAnimSequence* AnimationSequence)
@@ -1952,13 +1999,22 @@ void UBlendSpace::InitializePerBoneBlend()
 
 void UBlendSpace::TickFollowerSamples(
 	TArray<FBlendSampleData>& SampleDataList, const int32 HighestWeightIndex, FAnimAssetTickContext& Context, 
-	bool bResetMarkerDataOnFollowers, bool bLooping, const UMirrorDataTable* MirrorDataTable) const
+	bool bResetMarkerDataOnFollowers, bool bLooping, const UMirrorDataTable* InMirrorDataTable) const
+{
+	FAnimTickRecord TempTickRecord;
+	TempTickRecord.MirrorDataTable = InMirrorDataTable;
+	TickFollowerSamples(SampleDataList, HighestWeightIndex, Context, bResetMarkerDataOnFollowers, bLooping, TempTickRecord);
+}
+
+void UBlendSpace::TickFollowerSamples(TArray<FBlendSampleData>& SampleDataList, const int32 HighestWeightIndex, FAnimAssetTickContext& Context,
+	bool bResetMarkerDataOnFollowers, bool bLooping, const FAnimTickRecord& BlendSpaceInstance) const
 {
 	for (int32 SampleIndex = 0; SampleIndex < SampleDataList.Num(); ++SampleIndex)
 	{
 		FBlendSampleData& SampleDataItem = SampleDataList[SampleIndex];
 		const FBlendSample& Sample = SampleData[SampleDataItem.SampleDataIndex];
-		if (HighestWeightIndex != SampleIndex)
+
+		if (HighestWeightIndex != SampleIndex && Sample.Animation != nullptr)
 		{
 			if (bResetMarkerDataOnFollowers)
 			{
@@ -1970,7 +2026,7 @@ void UBlendSpace::TickFollowerSamples(
 			{
 				Sample.Animation->TickByMarkerAsFollower(
 					SampleDataItem.MarkerTickRecord, Context.MarkerTickContext, SampleDataItem.Time, 
-					SampleDataItem.PreviousTime, Context.GetLeaderDelta(), bLooping, MirrorDataTable);
+					SampleDataItem.PreviousTime, Context.GetLeaderDelta(), bLooping, GetEffectiveMirrorDataTableForSample(BlendSpaceInstance, Sample));
 			}
 		}
 	}
@@ -1978,27 +2034,64 @@ void UBlendSpace::TickFollowerSamples(
 
 float UBlendSpace::GetAnimationLengthFromSampleData(const TArray<FBlendSampleData>& SampleDataList) const
 {
-	float BlendAnimLength = 0.f;
-	for (int32 I = 0; I < SampleDataList.Num(); ++I)
+	if (bUseLegacySamplePointAnimationLengthCalculations)
 	{
-		const int32 SampleDataIndex = SampleDataList[I].SampleDataIndex;
-		if (SampleData.IsValidIndex(SampleDataIndex))
+		float BlendAnimLength = 0.f;
+		for (int32 I = 0; I < SampleDataList.Num(); ++I)
 		{
-			const FBlendSample& Sample = SampleData[SampleDataIndex];
-			if (Sample.Animation)
+			const int32 SampleDataIndex = SampleDataList[I].SampleDataIndex;
+			if (SampleData.IsValidIndex(SampleDataIndex))
 			{
-				//Use the SamplePlayRate from the SampleDataList, not the RateScale from SampleData as SamplePlayRate might contain
-				//Multiple samples contribution which we would otherwise lose
-				const float MultipliedSampleRateScale = Sample.Animation->RateScale * SampleDataList[I].SamplePlayRate;
-				// apply rate scale to get actual playback time
-				BlendAnimLength += (Sample.GetSamplePlayLength() / ((MultipliedSampleRateScale) != 0.0f ? FMath::Abs(MultipliedSampleRateScale) : 1.0f)) * SampleDataList[I].GetClampedWeight();
+				const FBlendSample& Sample = SampleData[SampleDataIndex];
+				if (Sample.Animation)
+				{
+					//Use the SamplePlayRate from the SampleDataList, not the RateScale from SampleData as SamplePlayRate might contain
+					//Multiple samples contribution which we would otherwise lose
+					const float MultipliedSampleRateScale = Sample.Animation->RateScale * SampleDataList[I].SamplePlayRate;
+					// apply rate scale to get actual playback time
+					BlendAnimLength += (Sample.GetSamplePlayLength() / ((MultipliedSampleRateScale) != 0.0f ? FMath::Abs(MultipliedSampleRateScale) : 1.0f)) * SampleDataList[I].GetClampedWeight();
 
-				UE_LOG(LogAnimation, Verbose, TEXT("[%d] - Sample Animation(%s) : Weight(%0.5f) "), I + 1, *Sample.Animation->GetName(), SampleDataList[I].GetClampedWeight());
+					UE_LOGF(LogAnimation, Verbose, "[%d] - Sample Animation(%ls) : Weight(%0.5f) ", I + 1, *Sample.Animation->GetName(), SampleDataList[I].GetClampedWeight());
+				}
 			}
 		}
-	}
 
-	return BlendAnimLength;
+		return BlendAnimLength;
+	}
+	else
+	{
+		float BlendedNormalizedSpeed = 0.0f;
+
+		for (int32 I = 0; I < SampleDataList.Num(); ++I)
+		{
+			const int32 SampleDataIndex = SampleDataList[I].SampleDataIndex;
+			if (SampleData.IsValidIndex(SampleDataIndex))
+			{
+				const FBlendSample& Sample = SampleData[SampleDataIndex];
+				if (Sample.Animation)
+				{
+					const float SamplePlayRate = Sample.Animation->RateScale * SampleDataList[I].SamplePlayRate;
+					const float SampleAnimLength = Sample.GetSamplePlayLength();
+					const float SampleWeight = SampleDataList[I].GetClampedWeight();
+
+					const float SampleNormalizedSpeed = (SampleAnimLength != 0.0f) ? (SamplePlayRate / SampleAnimLength) : 0.0f;
+					BlendedNormalizedSpeed += SampleNormalizedSpeed * SampleWeight;
+
+					UE_LOGF(LogAnimation, Verbose, "[%d] - Sample Animation(%ls) : Weight(%0.5f) ", I + 1, *Sample.Animation->GetName(), SampleDataList[I].GetClampedWeight());
+				}
+			}
+		}
+
+		if (BlendedNormalizedSpeed == 0.0f)
+		{
+			return 0.0f;
+		}
+		else
+		{
+			const float BlendedAnimLength = 1.0f / BlendedNormalizedSpeed;
+			return BlendedAnimLength;
+		}
+	}
 }
 
 FVector UBlendSpace::GetClampedBlendInput(const FVector& BlendInput)  const
@@ -2276,7 +2369,7 @@ bool UBlendSpace::IsSameSamplePoint(const FVector& SamplePointA, const FVector& 
 #else
 	if (DimensionIndices.Num() == 0 || DimensionIndices.Num() > 3)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Unhandled dimensionality in samples: %d"), DimensionIndices.Num());
+		UE_LOGF(LogAnimation, Warning, "Unhandled dimensionality in samples: %d", DimensionIndices.Num());
 		return false;
 	}
 	for (int32 iDim = 0; iDim != DimensionIndices.Num(); ++iDim)
@@ -2356,7 +2449,7 @@ void UBlendSpace::GetRawSamplesFromBlendInput(const FVector& BlendInput, TArray<
 		GetRawSamplesFromBlendInput2D(BlendInput, OutBlendSamples);
 		break;
 	default:
-		UE_LOG(LogAnimation, Warning, TEXT("Unhandled dimensionality in samples: %d"), DimensionIndices.Num());
+		UE_LOGF(LogAnimation, Warning, "Unhandled dimensionality in samples: %d", DimensionIndices.Num());
 		break;
 	}
 }
@@ -2693,7 +2786,7 @@ void UBlendSpace::ResampleData()
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Found %d dimensions from the samples"), DimensionIndices.Num());
+		UE_LOGF(LogAnimation, Warning, "Found %d dimensions from the samples", DimensionIndices.Num());
 	}
 }
 
@@ -2708,7 +2801,7 @@ void UBlendSpace::ResampleData1D()
 	const FBlendParameter& BlendParameter = GetBlendParameter(Index0);
 	LineElementGenerator.Init(BlendParameter);
 
-	UE_LOG(LogAnimation, Log, TEXT("Resampling data in 1D - %d samples"), SampleData.Num());
+	UE_LOGF(LogAnimation, Log, "Resampling data in 1D - %d samples", SampleData.Num());
 
 	if (SampleData.Num())
 	{
@@ -2763,7 +2856,7 @@ void UBlendSpace::ResampleData2D()
 
 	EmptyGridElements();
 
-	UE_LOG(LogAnimation, Log, TEXT("Resampling data in 2D - %d samples"), GetNumberOfBlendSamples());
+	UE_LOGF(LogAnimation, Log, "Resampling data in 2D - %d samples", GetNumberOfBlendSamples());
 	if (GetNumberOfBlendSamples())
 	{
 		bool bAllSamplesValid = true;
@@ -2832,7 +2925,7 @@ void FBlendSpaceData::GetSamples1D(
 
 #ifdef DEBUG_LOG_BLENDSPACE_TRIANGULATION
 	static int32 Count = 0;
-	UE_LOG(LogAnimation, Warning, TEXT("%d Starting segment search with cached index %d"), Count++, InOutSegmentIndex);
+	UE_LOGF(LogAnimation, Warning, "%d Starting segment search with cached index %d", Count++, InOutSegmentIndex);
 #endif
 
 	if (InOutSegmentIndex < 0 || InOutSegmentIndex >= Segments.Num())
@@ -2843,7 +2936,7 @@ void FBlendSpaceData::GetSamples1D(
 	for (int32 Attempt = 0; Attempt != Segments.Num(); ++Attempt)
 	{
 #ifdef DEBUG_LOG_BLENDSPACE_TRIANGULATION
-		UE_LOG(LogAnimation, Warning, TEXT("Segment index: %d"), InOutSegmentIndex);
+		UE_LOGF(LogAnimation, Warning, "Segment index: %d", InOutSegmentIndex);
 #endif
 		const FBlendSpaceSegment& Segment = Segments[InOutSegmentIndex];
 		if (P < Segment.Vertices[0])
@@ -2883,7 +2976,7 @@ void FBlendSpaceData::GetSamples1D(
 			return;
 		}
 	}
-	UE_LOG(LogAnimation, Warning, TEXT("Unable to find BlendSpace segment"));
+	UE_LOGF(LogAnimation, Warning, "Unable to find BlendSpace segment");
 }
 
 void FBlendSpaceData::GetSamples2D(
@@ -2942,7 +3035,7 @@ void FBlendSpaceData::GetSamples2D(
 
 #ifdef DEBUG_LOG_BLENDSPACE_TRIANGULATION
 	static int32 Count = 0;
-	UE_LOG(LogAnimation, Warning, TEXT("%d Starting triangulation search with cached index %d"), Count++, InOutTriangleIndex);
+	UE_LOGF(LogAnimation, Warning, "%d Starting triangulation search with cached index %d", Count++, InOutTriangleIndex);
 #endif
 
 	// Where available, start from the the previous/cached result. Also see
@@ -2957,7 +3050,7 @@ void FBlendSpaceData::GetSamples2D(
 	for (int32 Attempt = 0 ; Attempt != Triangles.Num() ; ++Attempt)
 	{
 #ifdef DEBUG_LOG_BLENDSPACE_TRIANGULATION
-		UE_LOG(LogAnimation, Warning, TEXT("Triangle index: %d"), InOutTriangleIndex);
+		UE_LOGF(LogAnimation, Warning, "Triangle index: %d", InOutTriangleIndex);
 #endif
 		const FBlendSpaceTriangle* Triangle = &Triangles[InOutTriangleIndex];
 		// Look for the edge which has the target point most outside it
@@ -2999,7 +3092,7 @@ void FBlendSpaceData::GetSamples2D(
 			for (int32 PerimeterAttempt = 0; PerimeterAttempt != Triangles.Num(); ++PerimeterAttempt)
 			{
 #ifdef DEBUG_LOG_BLENDSPACE_TRIANGULATION
-				UE_LOG(LogAnimation, Warning, TEXT("Perimeter Triangle index: %d"), InOutTriangleIndex);
+				UE_LOGF(LogAnimation, Warning, "Perimeter Triangle index: %d", InOutTriangleIndex);
 #endif
 				const FBlendSpaceTriangleEdgeInfo& EdgeInfo = Triangle->EdgeInfo[StartIndex];
 				FVector2D Start = Triangle->Vertices[StartIndex];
@@ -3063,7 +3156,7 @@ void FBlendSpaceData::GetSamples2D(
 			InOutTriangleIndex = EdgeInfo.NeighbourTriangleIndex;
 		}
 	}
-	UE_LOG(LogAnimation, Warning, TEXT("Unable to find BlendSpace triangle"));
+	UE_LOGF(LogAnimation, Warning, "Unable to find BlendSpace triangle");
 }
 
 float FBlendSample::GetSamplePlayLength() const
@@ -3094,7 +3187,7 @@ void FBlendSpaceData::GetSamples(
 	case 2:
 		return GetSamples2D(OutWeightedSamples, InDimensionIndices, InNormalizedSamplePosition, InOutTriangulationIndex);
 	default:
-		UE_LOG(LogAnimation, Warning, TEXT("Unhandled number of dimensions in BlendSpace: %d"), InDimensionIndices.Num());
+		UE_LOGF(LogAnimation, Warning, "Unhandled number of dimensions in BlendSpace: %d", InDimensionIndices.Num());
 		OutWeightedSamples.Reset();
 		break;
 	}

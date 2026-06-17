@@ -25,6 +25,7 @@
 #include "UsdWrappers/UsdStage.h"
 #include "UsdWrappers/VtValue.h"
 
+#include "AnalyticsEventAttribute.h"
 #include "Animation/AnimBlueprint.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
@@ -51,6 +52,7 @@
 #include "GeometryCache.h"
 #include "GroomAsset.h"
 #include "GroomCache.h"
+#include "Hash/Fnv.h"
 #include "InstancedFoliageActor.h"
 #include "LandscapeProxy.h"
 #include "Materials/Material.h"
@@ -70,6 +72,7 @@
 #include "USDIncludesStart.h"
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/tf/token.h"
+#include "pxr/base/tf/unicodeUtils.h"
 #include "pxr/usd/kind/registry.h"
 #include "pxr/usd/sdf/copyUtils.h"
 #include "pxr/usd/sdf/schema.h"
@@ -93,6 +96,7 @@
 #include "pxr/usd/usdLux/diskLight.h"
 #include "pxr/usd/usdLux/distantLight.h"
 #include "pxr/usd/usdLux/domeLight.h"
+#include "pxr/usd/usdLux/domeLight_1.h"
 #include "pxr/usd/usdLux/rectLight.h"
 #include "pxr/usd/usdLux/shapingAPI.h"
 #include "pxr/usd/usdLux/sphereLight.h"
@@ -143,6 +147,15 @@ static FAutoConsoleVariableRef CVarInstancingAwareTranslation(
 	GInstancingAwareTranslation,
 	TEXT(
 		"Enabling this lets the USDImporter skip some extra steps during translation when it encounters multiple instance prims of the same (static) Mesh prototype prim."
+	)
+);
+
+static bool GCollapsePrimsWithoutKind = true;
+static FAutoConsoleVariableRef CVarCollapsePrimsWithoutKind(
+	TEXT("USD.CollapsePrimsWithoutKind"),
+	GCollapsePrimsWithoutKind,
+	TEXT(
+		"If we're collapsing according to kind (i.e. when UsePrimKindsForCollapsing is enabled), this controls how prims should behave if they don't have any authored 'Kind' value. Set this to false, and a prim without kind can't be collapsed by its parent, even if the parent has a collapsible kind."
 	)
 );
 
@@ -527,7 +540,7 @@ UClass* UsdUtils::GetActorTypeForPrim(const pxr::UsdPrim& Prim)
 			return APointLight::StaticClass();
 		}
 	}
-	else if (Prim.IsA<pxr::UsdLuxDomeLight>())
+	else if (Prim.IsA<pxr::UsdLuxDomeLight>() || Prim.IsA<pxr::UsdLuxDomeLight_1>())
 	{
 		return ASkyLight::StaticClass();
 	}
@@ -578,7 +591,7 @@ UClass* UsdUtils::GetComponentTypeForPrim(const pxr::UsdPrim& Prim)
 			return UPointLightComponent::StaticClass();
 		}
 	}
-	else if (Prim.IsA<pxr::UsdLuxDomeLight>())
+	else if (Prim.IsA<pxr::UsdLuxDomeLight>() || Prim.IsA<pxr::UsdLuxDomeLight_1>())
 	{
 		return USkyLightComponent::StaticClass();
 	}
@@ -644,7 +657,7 @@ FString UsdUtils::GetSchemaNameForComponent(const USceneComponent& Component)
 	}
 	else if (Component.IsA<USkyLightComponent>())
 	{
-		return TEXT("DomeLight");
+		return TEXT("DomeLight_1");
 	}
 	else if (Component.IsA<UAudioComponent>())
 	{
@@ -705,8 +718,7 @@ FString UsdUtils::GetPrimPathForObject(
 		else
 		{
 			TArray<UObject*> SiblingActors;
-			bool bIncludeNestedObjects = false;
-			GetObjectsWithOuter(OwnerOuter, SiblingActors, bIncludeNestedObjects);
+			GetObjectsWithOuter(OwnerOuter, SiblingActors, EGetObjectsFlags::None);
 
 			TSet<FString> SeenLabels;
 			SeenLabels.Reserve(SiblingActors.Num());
@@ -840,22 +852,6 @@ TUsdStore<pxr::TfToken> UsdUtils::GetUVSetName(int32 UVChannelIndex)
 	return UVSetNameToken;
 }
 
-int32 UsdUtils::GetPrimvarUVIndex(FString PrimvarName)
-{
-	int32 Index = PrimvarName.Len();
-	while (Index > 0 && PrimvarName[Index - 1] >= '0' && PrimvarName[Index - 1] <= '9')
-	{
-		--Index;
-	}
-
-	if (Index < PrimvarName.Len())
-	{
-		return FCString::Atoi(*PrimvarName.RightChop(Index));
-	}
-
-	return 0;
-}
-
 TArray<TUsdStore<pxr::UsdGeomPrimvar>> UsdUtils::GetUVSetPrimvars(const pxr::UsdPrim& UsdPrim, int32 MaxNumPrimvars)
 {
 	if (!UsdPrim)
@@ -923,25 +919,6 @@ TArray<TUsdStore<pxr::UsdGeomPrimvar>> UsdUtils::GetUVSetPrimvars(const pxr::Usd
 	}
 
 	return Result;
-}
-
-TArray<TUsdStore<pxr::UsdGeomPrimvar>> UsdUtils::GetUVSetPrimvars(
-	const pxr::UsdGeomMesh& UsdMesh,
-	const TMap<FString, TMap<FString, int32>>& MaterialToPrimvarsUVSetNames,
-	const pxr::TfToken& RenderContext,
-	const pxr::TfToken& MaterialPurpose
-)
-{
-	return UsdUtils::GetUVSetPrimvars(UsdMesh.GetPrim());
-}
-
-TArray<TUsdStore<pxr::UsdGeomPrimvar>> UsdUtils::GetUVSetPrimvars(
-	const pxr::UsdGeomMesh& UsdMesh,
-	const TMap<FString, TMap<FString, int32>>& MaterialToPrimvarsUVSetNames,
-	const UsdUtils::FUsdPrimMaterialAssignmentInfo& UsdMeshMaterialAssignmentInfo
-)
-{
-	return UsdUtils::GetUVSetPrimvars(UsdMesh.GetPrim());
 }
 
 TArray<TUsdStore<pxr::UsdGeomPrimvar>> UsdUtils::AssemblePrimvarsIntoUVSets(
@@ -1484,6 +1461,29 @@ TArray<UE::FUsdAttribute> UsdUtils::GetAnimatedAttributes(const pxr::UsdPrim& Pr
 	return Attributes;
 }
 
+TArray<FString> UsdUtils::GetAppliedAPISchemaPropertyNames(const FString& SchemaName)
+{
+	const pxr::UsdSchemaRegistry& Registry = pxr::UsdSchemaRegistry::GetInstance();
+
+	const pxr::UsdPrimDefinition* Definition = Registry.FindAppliedAPIPrimDefinition(UnrealToUsd::ConvertToken(*SchemaName).Get());
+	if (!Definition)
+	{
+		return {};
+	}
+
+	const TUsdStore<std::vector<pxr::TfToken>> PxrPropertyNames = Definition->GetPropertyNames();
+
+	TArray<FString> PropertyNames;
+	PropertyNames.Reserve(PxrPropertyNames->size());
+
+	for (const pxr::TfToken& PxrPropertyName : *PxrPropertyNames)
+	{
+		PropertyNames.Add(UsdToUnreal::ConvertToken(PxrPropertyName));
+	}
+
+	return PropertyNames;
+}
+
 bool UsdUtils::HasAuthoredKind(const pxr::UsdPrim& Prim)
 {
 	FScopedUsdAllocs Allocs;
@@ -1664,6 +1664,57 @@ bool UsdUtils::SetCollapsingPreference(const pxr::UsdPrim& Prim, UsdUtils::EColl
 	}
 
 	return false;
+}
+
+bool UsdUtils::PrimCollapses(
+	const pxr::UsdPrim& Prim,
+	EUsdDefaultKind KindsToCollapse,
+	bool bUsePrimKindsForCollapsing,
+	bool bUseSchemaForCollapsing,
+	bool bCanCollapseByDefault
+)
+{
+	// Prioritize checking for the schema if we have one
+	if (bUseSchemaForCollapsing)
+	{
+		UsdUtils::ECollapsingPreference Preference = UsdUtils::GetCollapsingPreference(Prim);
+		switch (Preference)
+		{
+			case UsdUtils::ECollapsingPreference::Allow:
+			{
+				return true;
+			}
+			case UsdUtils::ECollapsingPreference::Never:
+			{
+				return false;
+			}
+			case UsdUtils::ECollapsingPreference::Default:	  // Fallthrough
+			default:
+			{
+				break;
+			}
+		}
+	}
+
+	bool bCanBeCollapsed = bCanCollapseByDefault;
+
+	if (bUsePrimKindsForCollapsing)
+	{
+		EUsdDefaultKind PrimKind = UsdUtils::GetDefaultKind(Prim);
+
+		// Note that this is false if PrimKind is None
+		const bool bPrimKindCollapses = EnumHasAnyFlags(KindsToCollapse, PrimKind);
+		bCanBeCollapsed = (KindsToCollapse != EUsdDefaultKind::None)
+						  && (bPrimKindCollapses || (PrimKind == EUsdDefaultKind::None && GCollapsePrimsWithoutKind));
+
+		if (!bCanBeCollapsed)
+		{
+			pxr::UsdModelAPI Model{Prim};
+			bCanBeCollapsed = bCanBeCollapsed || Model.IsKind(pxr::TfToken("prop"), pxr::UsdModelAPI::KindValidationNone);
+		}
+	}
+
+	return bCanBeCollapsed;
 }
 
 EUsdDrawMode UsdUtils::GetAppliedDrawMode(const pxr::UsdPrim& Prim)
@@ -2257,6 +2308,20 @@ FString UsdUtils::GetAssetPathFromPrimPath(const FString& RootContentPath, const
 }
 #endif	  // #if USE_USD_SDK
 
+FString UsdUtils::AddHashToPrimPath(const FString& PrimPath)
+{
+	// Pad to exactly 10 digits, so it's easy to strip
+	// Adding the underscore makes it so that we can use this even on the pseudoroot path "/", without
+	// making an invalid SdfPath in the process (as something like /6154761547 is not a valid prim path)
+	return FString::Printf(TEXT("%s_%010u"), *PrimPath, UE::HashStringFNV1a32(MakeStringView(PrimPath)));
+}
+
+FString UsdUtils::RemoveHashFromPrimPath(const FString& HashedPrimPath)
+{
+	// Make sure this matches the number of digits on the Printf format above (+ underscore)!
+	return HashedPrimPath.LeftChop(11);
+}
+
 TArray<UE::FUsdPrim> UsdUtils::GetAllPrimsOfType(const UE::FUsdPrim& StartPrim, const TCHAR* SchemaName)
 {
 	return GetAllPrimsOfType(
@@ -2321,215 +2386,6 @@ double UsdUtils::GetEarliestTimeCode()
 	return 0.0;
 #endif
 }
-
-// We can't just redirect the functions to USDObjectUtils.h because of the module dependencies
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-UUsdAssetImportData* UsdUtils::GetAssetImportData(UObject* Asset)
-{
-	UUsdAssetImportData* ImportData = nullptr;
-#if WITH_EDITORONLY_DATA
-	if (UStaticMesh* Mesh = Cast<UStaticMesh>(Asset))
-	{
-		ImportData = Cast<UUsdAssetImportData>(Mesh->GetAssetImportData());
-	}
-	else if (USkeleton* Skeleton = Cast<USkeleton>(Asset))
-	{
-		if (USkeletalMesh* SkMesh = Skeleton->GetPreviewMesh())
-		{
-			ImportData = Cast<UUsdAssetImportData>(SkMesh->GetAssetImportData());
-		}
-	}
-	else if (UPhysicsAsset* PhysicsAsset = Cast<UPhysicsAsset>(Asset))
-	{
-		if (USkeletalMesh* SkMesh = PhysicsAsset->GetPreviewMesh())
-		{
-			ImportData = Cast<UUsdAssetImportData>(SkMesh->GetAssetImportData());
-		}
-	}
-	else if (UAnimBlueprint* AnimBP = Cast<UAnimBlueprint>(Asset))
-	{
-		// We will always have a skeleton, but not necessarily we will have a preview mesh directly
-		// on the UAnimBlueprint
-		if (USkeleton* AnimBPSkeleton = AnimBP->TargetSkeleton.Get())
-		{
-			if (USkeletalMesh* SkMesh = AnimBPSkeleton->GetPreviewMesh())
-			{
-				ImportData = Cast<UUsdAssetImportData>(SkMesh->GetAssetImportData());
-			}
-		}
-	}
-	else if (USkeletalMesh* SkMesh = Cast<USkeletalMesh>(Asset))
-	{
-		ImportData = Cast<UUsdAssetImportData>(SkMesh->GetAssetImportData());
-	}
-	else if (UAnimSequence* SkelAnim = Cast<UAnimSequence>(Asset))
-	{
-		ImportData = Cast<UUsdAssetImportData>(SkelAnim->AssetImportData);
-	}
-	else if (UMaterialInterface* Material = Cast<UMaterialInterface>(Asset))
-	{
-		ImportData = Cast<UUsdAssetImportData>(Material->AssetImportData);
-	}
-	else if (UTexture* Texture = Cast<UTexture>(Asset))
-	{
-		ImportData = Cast<UUsdAssetImportData>(Texture->AssetImportData);
-	}
-	else if (UGeometryCache* GeometryCache = Cast<UGeometryCache>(Asset))
-	{
-		ImportData = Cast<UUsdAssetImportData>(GeometryCache->AssetImportData);
-	}
-	else if (UGroomAsset* Groom = Cast<UGroomAsset>(Asset))
-	{
-		ImportData = Cast<UUsdAssetImportData>(Groom->AssetImportData);
-	}
-	else if (UGroomCache* GroomCache = Cast<UGroomCache>(Asset))
-	{
-		ImportData = Cast<UUsdAssetImportData>(GroomCache->AssetImportData);
-	}
-	else if (UStreamableSparseVolumeTexture* SparseVolumeTexture = Cast<UStreamableSparseVolumeTexture>(Asset))
-	{
-		ImportData = Cast<UUsdAssetImportData>(SparseVolumeTexture->AssetImportData);
-	}
-
-#endif
-	return ImportData;
-}
-
-void UsdUtils::SetAssetImportData(UObject* Asset, UAssetImportData* ImportData)
-{
-	if (!Asset)
-	{
-		return;
-	}
-
-#if WITH_EDITOR
-	if (UStaticMesh* Mesh = Cast<UStaticMesh>(Asset))
-	{
-		Mesh->SetAssetImportData(ImportData);
-	}
-	else if (USkeletalMesh* SkMesh = Cast<USkeletalMesh>(Asset))
-	{
-		SkMesh->SetAssetImportData(ImportData);
-	}
-	else if (UAnimSequence* SkelAnim = Cast<UAnimSequence>(Asset))
-	{
-		SkelAnim->AssetImportData = ImportData;
-	}
-	else if (UMaterialInterface* Material = Cast<UMaterialInterface>(Asset))
-	{
-		Material->AssetImportData = ImportData;
-	}
-	else if (UTexture* Texture = Cast<UTexture>(Asset))
-	{
-		Texture->AssetImportData = ImportData;
-	}
-	else if (UGeometryCache* GeometryCache = Cast<UGeometryCache>(Asset))
-	{
-		GeometryCache->AssetImportData = ImportData;
-	}
-	else if (UGroomAsset* Groom = Cast<UGroomAsset>(Asset))
-	{
-		Groom->AssetImportData = ImportData;
-	}
-	else if (UGroomCache* GroomCache = Cast<UGroomCache>(Asset))
-	{
-		GroomCache->AssetImportData = ImportData;
-	}
-	else if (UStreamableSparseVolumeTexture* SparseVolumeTexture = Cast<UStreamableSparseVolumeTexture>(Asset))
-	{
-		SparseVolumeTexture->AssetImportData = ImportData;
-	}
-#endif	  // WITH_EDITOR
-}
-
-UUsdAssetUserData* UsdUtils::GetAssetUserData(const UObject* Object, TSubclassOf<UUsdAssetUserData> Class)
-{
-	if (!Object)
-	{
-		return nullptr;
-	}
-
-	if (!Class)
-	{
-		Class = UUsdAssetUserData::StaticClass();
-	}
-
-	const IInterface_AssetUserData* AssetUserDataInterface = Cast<const IInterface_AssetUserData>(Object);
-	if (!AssetUserDataInterface)
-	{
-		USD_LOG_WARNING(
-			TEXT("Tried getting AssetUserData from object '%s', but the class '%s' doesn't implement the AssetUserData interface!"),
-			*Object->GetPathName(),
-			*Object->GetClass()->GetName()
-		);
-		return nullptr;
-	}
-
-	// Const cast because there is no const access of asset user data on the interface
-	return Cast<UUsdAssetUserData>(const_cast<IInterface_AssetUserData*>(AssetUserDataInterface)->GetAssetUserDataOfClass(Class));
-}
-
-UUsdAssetUserData* UsdUtils::GetOrCreateAssetUserData(UObject* Object, TSubclassOf<UUsdAssetUserData> Class)
-{
-	if (!Object)
-	{
-		return nullptr;
-	}
-
-	if (!Class)
-	{
-		Class = UUsdAssetUserData::StaticClass();
-	}
-
-	IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(Object);
-	if (!AssetUserDataInterface)
-	{
-		USD_LOG_WARNING(
-			TEXT("Tried adding AssetUserData to object '%s', but it doesn't implement the AssetUserData interface!"),
-			*Object->GetPathName()
-		);
-		return nullptr;
-	}
-
-	UUsdAssetUserData* AssetUserData = Cast<UUsdAssetUserData>(AssetUserDataInterface->GetAssetUserDataOfClass(Class));
-	if (!AssetUserData)
-	{
-		// For now we're expecting objects to only have one instance of UUsdAssetUserData
-		ensure(!AssetUserDataInterface->HasAssetUserDataOfClass(UUsdAssetUserData::StaticClass()));
-
-		AssetUserData = NewObject<UUsdAssetUserData>(Object, Class, TEXT("UsdAssetUserData"));
-		AssetUserDataInterface->AddAssetUserData(AssetUserData);
-	}
-
-	return AssetUserData;
-}
-
-bool UsdUtils::SetAssetUserData(UObject* Object, UUsdAssetUserData* AssetUserData)
-{
-	if (!Object)
-	{
-		return false;
-	}
-
-	IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(Object);
-	if (!AssetUserDataInterface)
-	{
-		USD_LOG_WARNING(
-			TEXT("Tried adding AssetUserData to object '%s', but it doesn't implement the AssetUserData interface!"),
-			*Object->GetPathName()
-		);
-		return false;
-	}
-
-	while (AssetUserDataInterface->HasAssetUserDataOfClass(UUsdAssetUserData::StaticClass()))
-	{
-		AssetUserDataInterface->RemoveUserDataOfClass(UUsdAssetUserData::StaticClass());
-	}
-
-	AssetUserDataInterface->AddAssetUserData(AssetUserData);
-	return true;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if USE_USD_SDK
 FString UsdUtils::GetAssetHashPrefix(const pxr::UsdPrim& PrimForAsset, bool bShareAssetsForIdenticalPrims)
@@ -2704,6 +2560,13 @@ namespace UE::UsdConversionUtils::Private
 			return;
 		}
 
+		FString RelativePath = AbsoluteFilePath;
+		if (RelativePath.IsEmpty() && !TargetPrimPath.IsPrimPath())
+		{
+			// Nothing to target
+			return;
+		}
+
 		FScopedUsdAllocs UsdAllocs;
 
 		pxr::UsdPrim UsdPrim(Prim);
@@ -2715,7 +2578,6 @@ namespace UE::UsdConversionUtils::Private
 		}
 
 		// Turn our layer path into a relative one
-		FString RelativePath = AbsoluteFilePath;
 		if (!RelativePath.IsEmpty())
 		{
 			pxr::SdfLayerHandle EditLayer = UsdPrim.GetStage()->GetEditTarget().GetLayer();
@@ -2848,6 +2710,45 @@ bool UsdUtils::GetReferenceFilePath(const UE::FUsdPrim& Prim, const FString& Fil
 #endif	  // #if USE_USD_SDK
 
 	return false;
+}
+
+TArray<FString> UsdUtils::GetReferenceOrPayloadFilePaths(const UE::FUsdPrim& Prim)
+{
+	TArray<FString> FilePaths;
+
+#if USE_USD_SDK
+	pxr::UsdPrimCompositionQuery::Filter Filter;
+	Filter.dependencyTypeFilter = pxr::UsdPrimCompositionQuery::DependencyTypeFilter::Direct;
+
+	pxr::UsdPrimCompositionQuery PrimCompositionQuery = pxr::UsdPrimCompositionQuery(Prim, Filter);
+	for (const pxr::UsdPrimCompositionQueryArc& CompositionArc : PrimCompositionQuery.GetCompositionArcs())
+	{
+		if (CompositionArc.GetArcType() == pxr::PcpArcTypeReference)
+		{
+			pxr::SdfReferenceEditorProxy ReferenceEditor;
+			pxr::SdfReference UsdReference;
+
+			if (CompositionArc.GetIntroducingListEditor(&ReferenceEditor, &UsdReference))
+			{
+				FString FilePath = UsdToUnreal::ConvertString(UsdReference.GetAssetPath());
+				FilePaths.Add(FilePath);
+			}
+		}
+		else if (CompositionArc.GetArcType() == pxr::PcpArcTypePayload)
+		{
+			pxr::SdfPayloadEditorProxy PayloadEditor;
+			pxr::SdfPayload UsdPayload;
+
+			if (CompositionArc.GetIntroducingListEditor(&PayloadEditor, &UsdPayload))
+			{
+				FString FilePath = UsdToUnreal::ConvertString(UsdPayload.GetAssetPath());
+				FilePaths.Add(FilePath);
+			}
+		}
+	}
+#endif	  // #if USE_USD_SDK
+
+	return FilePaths;
 }
 
 void UsdUtils::AddPayload(
@@ -3058,16 +2959,6 @@ bool UsdUtils::RenamePrim(UE::FUsdPrim& Prim, const TCHAR* NewPrimName)
 #endif	  // #if USE_USD_SDK
 }
 
-bool UsdUtils::RemoveNumberedSuffix(FString& Prefix)
-{
-	return UsdUnreal::ObjectUtils::RemoveNumberedSuffix(Prefix);
-}
-
-FString UsdUtils::GetUniqueName(FString Name, const TSet<FString>& UsedNames)
-{
-	return UsdUnreal::ObjectUtils::GetUniqueName(Name, UsedNames);
-}
-
 #if USE_USD_SDK
 FString UsdUtils::GetValidChildName(FString InName, const pxr::UsdPrim& ParentPrim)
 {
@@ -3093,10 +2984,55 @@ FString UsdUtils::SanitizeUsdIdentifier(const TCHAR* InIdentifier)
 #if USE_USD_SDK
 	FScopedUsdAllocs Allocs;
 
-	std::string UsdInName = UnrealToUsd::ConvertString(InIdentifier).Get();
-	std::string UsdValidName = pxr::TfMakeValidIdentifier(UsdInName);
+	// We used to use pxr::TfMakeValidIdentifier() here, but it seems that that sanitizes away UTF8
+	// characters, which are otherwise supported.
+	//
+	// Now we implement something based on _IsValidIdentifier() from USD's sdf\path.cpp instead,
+	// as we need to actually produce a valid identifier and not only check if it's valid or not
 
-	return UsdToUnreal::ConvertString(UsdValidName);
+	std::string Identifier = UnrealToUsd::ConvertString(InIdentifier).Get();
+	if (Identifier.empty())
+	{
+		Identifier = "_";
+	}
+	else
+	{
+		std::string Sanitized;
+		Sanitized.reserve(Identifier.size());
+		std::stringstream Stream{Sanitized};
+
+		std::string_view View{Identifier};
+		pxr::TfUtf8CodePointIterator Iter{std::cbegin(View), std::cend(View)};
+
+		// First codepoint has a different rule
+		const pxr::TfUtf8CodePoint& FirstCodePoint = *Iter;
+		if (FirstCodePoint == pxr::TfUtf8CodePointFromAscii('_') || pxr::TfIsUtf8CodePointXidStart(FirstCodePoint))
+		{
+			Stream << FirstCodePoint;
+		}
+		else
+		{
+			Stream << '_';
+		}
+
+		// Sanitize remaining codepoints
+		for (++Iter; Iter != pxr::TfUtf8CodePointIterator::PastTheEndSentinel{}; ++Iter)
+		{
+			const pxr::TfUtf8CodePoint& CodePoint = *Iter;
+			if (TfIsUtf8CodePointXidContinue(CodePoint))
+			{
+				Stream << CodePoint;
+			}
+			else
+			{
+				Stream << '_';
+			}
+		}
+
+		Identifier = Stream.str();
+	}
+
+	return UsdToUnreal::ConvertString(Identifier);
 #else
 	return InIdentifier;
 #endif	  // USE_USD_SDK
@@ -3214,7 +3150,7 @@ TArray<UE::FUsdPrim> UsdUtils::GetVisibleChildren(const UE::FUsdPrim& Prim, EUsd
 	TFunction<void(const pxr::UsdPrim& Prim)> RecursivelyCollectVisibleMeshes;
 	RecursivelyCollectVisibleMeshes = [&RecursivelyCollectVisibleMeshes, &VisiblePrims, AllowedPurposes](const pxr::UsdPrim& Prim)
 	{
-		if (!Prim || !EnumHasAllFlags(AllowedPurposes, IUsdPrim::GetPurpose(Prim)))
+		if (!Prim)
 		{
 			return;
 		}
@@ -3232,7 +3168,13 @@ TArray<UE::FUsdPrim> UsdUtils::GetVisibleChildren(const UE::FUsdPrim& Prim, EUsd
 			}
 		}
 
-		VisiblePrims.Add(UE::FUsdPrim{Prim});
+		// We want to only collect meshes from visible purposes, but unlike for the visibility attribute itself,
+		// we don't want to stop traversal due to a hidden purpose, as a child prim may have a different purpose
+		// to its parent
+		if (EnumHasAllFlags(AllowedPurposes, IUsdPrim::GetPurpose(Prim)))
+		{
+			VisiblePrims.Add(UE::FUsdPrim{Prim});
+		}
 
 		for (const pxr::UsdPrim& ChildPrim : Prim.GetFilteredChildren(pxr::UsdTraverseInstanceProxies()))
 		{
@@ -4154,9 +4096,290 @@ bool UsdUtils::ClearNonEssentialPrimMetadata(const pxr::UsdPrim& Prim)
 }
 #endif	  // USE_USD_SDK
 
-// Deprecated
-void UsdUtils::CollectSchemaAnalytics(const UE::FUsdStage& Stage, const FString& EventName)
+void UsdUtils::CollectSchemaAnalytics(const UE::FUsdStage& Stage, TArray<FAnalyticsEventAttribute>& OutAttributes)
 {
+#if USE_USD_SDK
+	if (!Stage)
+	{
+		return;
+	}
+
+	// Last collected at cl 48758811
+	const static TSet<FString> NativeSchemaNames{
+		"AccessibilityAPI",
+		"AssetPreviewsAPI",
+		"Backdrop",
+		"BasisCurves",
+		"BendingWingAPI",
+		"BlendShape",
+		"Camera",
+		"Capsule",
+		"Capsule_1",
+		"ChaosFabricAPI",
+		"ChaosSolverPropertiesAPI",
+		"ClipsAPI",
+		"CloFabricAPI",
+		"CloSolverPropertiesAPI",
+		"ClothRootAPI",
+		"ClothSolverAPI",
+		"CollapsingAPI",
+		"CollectionAPI",
+		"ColorSpaceAPI",
+		"ColorSpaceDefinitionAPI",
+		"Cone",
+		"ConnectableAPI",
+		"ControlRigAPI",
+		"CoordSysAPI",
+		"Cube",
+		"Cylinder",
+		"CylinderLight",
+		"Cylinder_1",
+		"DiskLight",
+		"DistantLight",
+		"DomeLight",
+		"DomeLight_1",
+		"Field3DAsset",
+		"GenerativeProcedural",
+		"GeomModelAPI",
+		"GeomSubset",
+		"GeometryLight",
+		"GroomAPI",
+		"GroomBindingAPI",
+		"HermiteCurves",
+		"HydraGenerativeProceduralAPI",
+		"LightAPI",
+		"LightFilter",
+		"LightListAPI",
+		"ListAPI",
+		"LiveLinkAPI",
+		"LodSubtreeAPI",
+		"Material",
+		"MaterialBindingAPI",
+		"MaterialXConfigAPI",
+		"Mesh",
+		"MeshLightAPI",
+		"ModelAPI",
+		"MotionAPI",
+		"NaniteAssemblyExternalRefAPI",
+		"NaniteAssemblyRootAPI",
+		"NaniteAssemblySkelBindingAPI",
+		"NodeDefAPI",
+		"NodeGraph",
+		"NodeGraphNodeAPI",
+		"NurbsCurves",
+		"NurbsPatch",
+		"OpenVDBAsset",
+		"PhysicsArticulationRootAPI",
+		"PhysicsCollisionAPI",
+		"PhysicsCollisionGroup",
+		"PhysicsDistanceJoint",
+		"PhysicsDriveAPI",
+		"PhysicsFilteredPairsAPI",
+		"PhysicsFixedJoint",
+		"PhysicsJoint",
+		"PhysicsLimitAPI",
+		"PhysicsMassAPI",
+		"PhysicsMaterialAPI",
+		"PhysicsMeshCollisionAPI",
+		"PhysicsPrismaticJoint",
+		"PhysicsRevoluteJoint",
+		"PhysicsRigidBodyAPI",
+		"PhysicsScene",
+		"PhysicsSphericalJoint",
+		"PinAPI",
+		"Plane",
+		"PluginLight",
+		"PluginLightFilter",
+		"PointInstancer",
+		"Points",
+		"PortalLight",
+		"PrimvarsAPI",
+		"RectLight",
+		"RenderPass",
+		"RenderPatternAPI",
+		"RenderProduct",
+		"RenderSettings",
+		"RenderVar",
+		"RiMaterialAPI",
+		"RiSplineAPI",
+		"SceneGraphPrimAPI",
+		"Scope",
+		"SemanticsLabelsAPI",
+		"SewingAPI",
+		"Shader",
+		"ShadowAPI",
+		"ShapingAPI",
+		"SimMeshDataAPI",
+		"SimPatternAPI",
+		"SkelAnimation",
+		"SkelBindingAPI",
+		"SkelRoot",
+		"Skeleton",
+		"SparseVolumeTextureAPI",
+		"SpatialAudio",
+		"Sphere",
+		"SphereLight",
+		"SpringAPI",
+		"StatementsAPI",
+		"SubdivisionAPI",
+		"TackSpringAPI",
+		"TetMesh",
+		"VisibilityAPI",
+		"Volume",
+		"VolumeLightAPI",
+		"Xform",
+		"XformCommonAPI"
+	};
+
+	// clang-format off
+	// "Interesting" here means either something we don't support, or something that would be interesting
+	// to check the usage of, like for our Groom/ControlRig/LiveLink support, or whether the new support
+	// for OpenVDB is used, etc.
+	TMap<FString, int32> InterestingNativeSchemaCounts{
+		{"AssetPreviewsAPI", 0},
+		{"Backdrop", 0},
+		{"BasisCurves", 0},
+		{"Capsule_1", 0},
+		{"ClipsAPI", 0},
+		{"CollapsingAPI", 0},
+		{"CollectionAPI", 0},
+		{"ControlRigAPI", 0},
+		{"CoordSysAPI", 0},
+		{"Cylinder_1", 0},
+		{"CylinderLight", 0},
+		{"Field3DAsset", 0},
+		{"GenerativeProcedural", 0},
+		{"GeometryLight", 0},
+		{"GroomAPI", 0},
+		{"GroomBindingAPI", 0},
+		{"HermiteCurves", 0},
+		{"HydraGenerativeProceduralAPI", 0},
+		{"LightFilter", 0},
+		{"LightListAPI", 0},
+		{"ListAPI", 0},
+		{"LiveLinkAPI", 0},
+		{"LodSubtreeAPI", 0},
+		{"MeshLightAPI", 0},
+		{"MotionAPI", 0},
+		{"NaniteAssemblyExternalRefAPI", 0},
+		{"NaniteAssemblyRootAPI", 0},
+		{"NaniteAssemblySkelBindingAPI", 0},
+		{"NurbsCurves", 0},
+		{"NurbsPatch", 0},
+		{"OpenVDBAsset", 0},
+		{"PhysicsArticulationRootAPI", 0},
+		{"PhysicsCollisionAPI", 0},
+		{"PhysicsCollisionGroup", 0},
+		{"PhysicsDistanceJoint", 0},
+		{"PhysicsDriveAPI", 0},
+		{"PhysicsFilteredPairsAPI", 0},
+		{"PhysicsFixedJoint", 0},
+		{"PhysicsJoint", 0},
+		{"PhysicsLimitAPI", 0},
+		{"PhysicsMassAPI", 0},
+		{"PhysicsMaterialAPI", 0},
+		{"PhysicsMeshCollisionAPI", 0},
+		{"PhysicsPrismaticJoint", 0},
+		{"PhysicsRevoluteJoint", 0},
+		{"PhysicsRigidBodyAPI", 0},
+		{"PhysicsScene", 0},
+		{"PhysicsSphericalJoint", 0},
+		{"PluginLight", 0},
+		{"PluginLightFilter", 0},
+		{"Points", 0},
+		{"PortalLight", 0},
+		{"RenderDenoisePass", 0},
+		{"RenderPass", 0},
+		{"RenderProduct", 0},
+		{"RenderSettings", 0},
+		{"RenderVar", 0},
+		{"RiMaterialAPI", 0},
+		{"RiRenderPassAPI", 0},
+		{"RiSplineAPI", 0},
+		{"SceneGraphPrimAPI", 0},
+		{"ShadowAPI", 0},
+		{"SparseVolumeTextureAPI", 0},
+		{"SpatialAudio", 0},
+		{"StatementsAPI", 0},
+		{"SubdivisionAPI", 0},
+		{"TetMesh", 0},
+		{"VisibilityAPI", 0},
+		{"Volume", 0},
+		{"VolumeLightAPI", 0}
+	};
+	// clang-format on
+
+	TSet<FString> SeenSchemas;
+
+	int32 CustomSchemaCount = 0;
+	{
+		FScopedUsdAllocs Allocs;
+
+		pxr::UsdPrimRange PrimRange{Stage.GetPseudoRoot(), pxr::UsdTraverseInstanceProxies()};
+		for (pxr::UsdPrimRange::iterator PrimRangeIt = ++PrimRange.begin(); PrimRangeIt != PrimRange.end(); ++PrimRangeIt)
+		{
+			// It's perfectly fine to have a typeless prim (e.g. "def 'Cube'")
+			if (PrimRangeIt->HasAuthoredTypeName())
+			{
+				const pxr::TfToken& TypeName = PrimRangeIt->GetTypeName();
+				const FString TypeNameStr = UsdToUnreal::ConvertToken(TypeName);
+
+				if (!TypeNameStr.IsEmpty())
+				{
+					SeenSchemas.Add(TypeNameStr);
+
+					if (int32* InterestingSchemaCount = InterestingNativeSchemaCounts.Find(TypeNameStr))
+					{
+						*InterestingSchemaCount = *InterestingSchemaCount + 1;
+					}
+				}
+			}
+
+			const pxr::UsdPrimTypeInfo& PrimTypeInfo = PrimRangeIt->GetPrimTypeInfo();
+			for (const pxr::TfToken& AppliedSchema : PrimTypeInfo.GetAppliedAPISchemas())
+			{
+				std::pair<pxr::TfToken, pxr::TfToken> Pair = pxr::UsdSchemaRegistry::GetTypeNameAndInstance(AppliedSchema);
+				FString TypeName = UsdToUnreal::ConvertToken(Pair.first);
+
+				// These applied schema names shouldn't ever end up as the empty string... but we don't really want to pop
+				// an ensure or show a warning when analytics fails
+				if (!TypeName.IsEmpty())
+				{
+					SeenSchemas.Add(TypeName);
+
+					if (int32* InterestingSchemaCount = InterestingNativeSchemaCounts.Find(TypeName))
+					{
+						*InterestingSchemaCount = *InterestingSchemaCount + 1;
+					}
+				}
+			}
+		}
+	}
+
+	for (const FString& SchemaName : SeenSchemas)
+	{
+		// We only care about non-native schemas
+		if (!NativeSchemaNames.Contains(SchemaName))
+		{
+			++CustomSchemaCount;
+		}
+	}
+
+	if (CustomSchemaCount > 0)
+	{
+		OutAttributes.Emplace(TEXT("CustomSchemas"), CustomSchemaCount);
+	}
+
+	for (const TPair<FString, int32>& Pair : InterestingNativeSchemaCounts)
+	{
+		const FString& InterestingNativeSchemaName = Pair.Key;
+		int32 Count = Pair.Value;
+		if (Count > 0)
+		{
+			OutAttributes.Emplace(InterestingNativeSchemaName, Count);
+		}
+	}
+#endif	  // USE_USD_SDK
 }
 
 void UsdUtils::ReadStageMetaData(UE::FUsdStage Stage, TMap<FString, FString>& OutMetaDataMap)

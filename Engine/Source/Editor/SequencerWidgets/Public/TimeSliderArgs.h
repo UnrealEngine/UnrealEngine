@@ -142,9 +142,6 @@ struct FTimeSliderArgs
 	/** Called when a marked frame is added */
 	FOnAddMarkedFrame OnAddMarkedFrame;
 
-	/** Called when a marked frame is deleted */
-	FOnDeleteMarkedFrame OnDeleteMarkedFrame;
-
 	/** Called when all marked frames should be deleted */
 	FSimpleDelegate OnDeleteAllMarkedFrames;
 

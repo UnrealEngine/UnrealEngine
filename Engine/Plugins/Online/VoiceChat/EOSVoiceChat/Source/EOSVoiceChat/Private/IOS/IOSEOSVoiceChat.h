@@ -9,7 +9,7 @@
 class FIOSEOSVoiceChat : public FEOSVoiceChat
 {
 public:
-	FIOSEOSVoiceChat(IEOSSDKManager& InSDKManager, const IEOSPlatformHandlePtr& InPlatformHandle);
+	FIOSEOSVoiceChat(IEOSSDKManager& InSDKManager);
 	virtual ~FIOSEOSVoiceChat() = default;
 
 	// ~Begin IVoiceChat Interface

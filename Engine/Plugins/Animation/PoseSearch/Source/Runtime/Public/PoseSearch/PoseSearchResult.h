@@ -115,7 +115,7 @@ struct FSearchResult : FDatabasePoseIdx
 	}
 
 	// Experimental, this feature might be removed without warning, not for production use
-	void InitFrom(const FPoseSearchBlueprintResult& BlueprintResult);
+	UE_API void InitFrom(const FPoseSearchBlueprintResult& BlueprintResult);
 };
 
 // Experimental, this feature might be removed without warning, not for production use
@@ -126,11 +126,11 @@ struct FSearchResults
 		, FinalizeResults([]() {})
 		, GetBestResult([]() { return FSearchResult(); })
 		, ShouldPerformSearch([](float) { return true; })
-		, IterateOverSearchResults([](const TFunctionRef<bool(const FSearchResult& SearchResult)>) { return true; })
+		, IterateOverSearchResults([](const TFunctionRef<bool(FSearchResult& SearchResult)>) { return true; })
 	{
 	}
 
-	virtual ~FSearchResults() {}
+	virtual ~FSearchResults() = default;
 
 	FSearchResults(const FSearchResults& Other) = delete;
 	FSearchResults(FSearchResult&& Other) = delete;
@@ -147,7 +147,7 @@ struct FSearchResults
 
 	// calls IterateOverSearchResultsFunction for each FSearchResult this FSearchResults is holding
 	// is IterateOverSearchResultsFunction returns true, the iteration will stop and IterateOverSearchResults will return true otherwise will return false (useful to implement contains / find methods)
-	TFunction<bool(const TFunctionRef<bool(const FSearchResult& SearchResult)>)> IterateOverSearchResults;
+	TFunction<bool(const TFunctionRef<bool(FSearchResult& SearchResult)>)> IterateOverSearchResults;
 };
 
 // Experimental, this feature might be removed without warning, not for production use
@@ -194,12 +194,6 @@ struct FPoseSearchBlueprintResult
 {
 	GENERATED_BODY()
 
-#if WITH_EDITORONLY_DATA
-	// Deprecated in 5.6. Use "SelectedAnim" property instead
-	UPROPERTY(Transient, meta = (DeprecatedProperty, DeprecationMessage = "Use SelectedAnim instead"))
-	TObjectPtr<const UObject> SelectedAnimation_DEPRECATED = nullptr;
-#endif // WITH_EDITORONLY_DATA
-
 	// selected animation selected by the motion matching alghoritm that matches the query (trajectory + historical pose) the best
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
 	TObjectPtr<UObject> SelectedAnim = nullptr;
@@ -244,6 +238,11 @@ struct FPoseSearchBlueprintResult
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Experimental|Interaction", meta = (Experimental))
 	FName Role = UE::PoseSearch::DefaultRole;
 
+	// assigned role index to this character. If this result is from a motion matched interaction, every interacting Actors will be assigned a different Role index.
+	// It can be used to find this actor properies from ActorRootTransforms, ActorRootBoneTransforms, and AnimContexts
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Experimental|Interaction", meta = (Experimental))
+	int32 RoleIndex = INDEX_NONE;
+
 	// cached actors root transforms for all the roles in SelectedAnim (as UMultiAnimAsset). For all the optional missing roles (where the associated AnimContexts[i] is null), the ActorRootTransform will be identity
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Experimental|Interaction", meta = (Experimental))
 	TArray<FTransform> ActorRootTransforms;
@@ -255,7 +254,7 @@ struct FPoseSearchBlueprintResult
 	// Experimental, this feature might be removed without warning, not for production use
 	// AnimContexts involved in this interaction for all the roles in SelectedAnim (as UMultiAnimAsset). If the role is missing because optional the AnimContext will be null
 	// BE CAREFUL HOW YOU USE THEM! since accessing data from other actors without proper tick dependencies leads to threading problems!
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Experimental|Interaction", meta = (Experimental))
 	TArray<TObjectPtr<const UObject>> AnimContexts;
 
 	// Experimental, this feature might be removed without warning, not for production use

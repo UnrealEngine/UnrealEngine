@@ -19,6 +19,7 @@ class SWindow;
 class UBodySetup;
 class UMaterialInstanceDynamic;
 class UTextureRenderTarget2D;
+enum ETextureRenderTargetFormat : int;
 
 UENUM(BlueprintType)
 enum class EWidgetSpace : uint8
@@ -558,6 +559,14 @@ protected:
 	/** The blend mode for the widget. */
 	UPROPERTY(EditAnywhere, Category=Rendering)
 	EWidgetBlendMode BlendMode;
+
+	/** When enabled, overrides the render target pixel format instead of using the default Slate format (RGBA8). */
+	UPROPERTY(EditAnywhere, Category=Rendering, AdvancedDisplay)
+	bool bOverrideRenderTargetFormat;
+
+	/** The render target format to use when bOverrideRenderTargetFormat is true. */
+	UPROPERTY(EditAnywhere, Category=Rendering, AdvancedDisplay, meta=(EditCondition="bOverrideRenderTargetFormat"))
+	TEnumAsByte<ETextureRenderTargetFormat> RenderTargetFormatOverride;
 
 	/** Is the component visible from behind? */
 	UPROPERTY(EditAnywhere, Category=Rendering)

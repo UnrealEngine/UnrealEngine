@@ -39,7 +39,7 @@ namespace EpicGames.Core.Telemetry
 		/// Fetch the data at a given endpoint and return it as string
 		/// </summary>
 		public async Task<T?> GetAsync<T>(string endPoint)
-			where T: new()
+			where T : new()
 		{
 			try
 			{

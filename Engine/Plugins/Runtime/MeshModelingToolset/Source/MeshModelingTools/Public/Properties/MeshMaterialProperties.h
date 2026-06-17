@@ -154,7 +154,7 @@ public:
 
 	//~ Could have used the same property as Color, above, but the user may want different saved values for the two
 	UPROPERTY(EditAnywhere, Category = Rendering, meta = (EditConditionHides, EditCondition = "MaterialMode == EMeshEditingMaterialModes::Transparent", DisplayName = "Color"))
-	FLinearColor TransparentMaterialColor = FLinearColor(0.0606, 0.309, 0.842);
+	FLinearColor TransparentMaterialColor = FLinearColor(0.0606f, 0.309f, 0.842f);
 
 	/** Although a two-sided transparent material causes rendering issues with overlapping faces, it is still frequently useful to see the shape when sculpting around other objects. */
 	UPROPERTY(EditAnywhere, Category = Rendering, meta = (EditConditionHides, EditCondition = "MaterialMode == EMeshEditingMaterialModes::Transparent"))

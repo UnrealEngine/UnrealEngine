@@ -34,16 +34,16 @@ bool FSpectatorReservation::IsValid(bool bIsValidationStrRequired) const
 
 void FSpectatorReservation::Dump() const
 {
-	UE_LOG(LogSpectatorBeacon, Display, TEXT("Spectator Reservation:"));
-	UE_LOG(LogSpectatorBeacon, Display, TEXT("  Spectator: %s"), *SpectatorId.ToDebugString());
-	UE_LOG(LogSpectatorBeacon, Display, TEXT("  UniqueId: %s"), *Spectator.UniqueId.ToDebugString());
-	UE_LOG(LogSpectatorBeacon, Display, TEXT("	Crossplay: %s"), *LexToString(Spectator.bAllowCrossplay));
+	UE_LOGF(LogSpectatorBeacon, Display, "Spectator Reservation:");
+	UE_LOGF(LogSpectatorBeacon, Display, "  Spectator: %ls", *SpectatorId.ToDebugString());
+	UE_LOGF(LogSpectatorBeacon, Display, "  UniqueId: %ls", *Spectator.UniqueId.ToDebugString());
+	UE_LOGF(LogSpectatorBeacon, Display, "	Crossplay: %ls", *LexToString(Spectator.bAllowCrossplay));
 #if UE_BUILD_SHIPPING
-		UE_LOG(LogSpectatorBeacon, Display, TEXT("  ValidationStr: %d bytes"), Spectator.ValidationStr.Len());
+		UE_LOGF(LogSpectatorBeacon, Display, "  ValidationStr: %d bytes", Spectator.ValidationStr.Len());
 #else
-		UE_LOG(LogSpectatorBeacon, Display, TEXT("  ValidationStr: %s"), *Spectator.ValidationStr);
+		UE_LOGF(LogSpectatorBeacon, Display, "  ValidationStr: %ls", *Spectator.ValidationStr);
 #endif
-		UE_LOG(LogSpectatorBeacon, Display, TEXT("  ElapsedTime: %0.2f"), Spectator.ElapsedTime);
+		UE_LOGF(LogSpectatorBeacon, Display, "  ElapsedTime: %0.2f", Spectator.ElapsedTime);
 }
 
 USpectatorBeaconState::USpectatorBeaconState(const FObjectInitializer& ObjectInitializer) :
@@ -107,7 +107,7 @@ bool USpectatorBeaconState::DoesReservationFit(const FSpectatorReservation& Rese
 {
 	const bool bRoomForReservation = (NumConsumedReservations + 1) <= MaxReservations;
 
-	UE_LOG(LogSpectatorBeacon, Verbose, TEXT("USpectatorBeaconState::DoesReservationFit: NumConsumedReservations: %d MaxReservations: %d"), NumConsumedReservations, MaxReservations);
+	UE_LOGF(LogSpectatorBeacon, Verbose, "USpectatorBeaconState::DoesReservationFit: NumConsumedReservations: %d MaxReservations: %d", NumConsumedReservations, MaxReservations);
 
 	return bRoomForReservation;
 }
@@ -116,12 +116,12 @@ bool USpectatorBeaconState::AddReservation(const FSpectatorReservation& Reservat
 {
 	if (UE_LOG_ACTIVE(LogSpectatorBeacon, Verbose))
 	{
-		UE_LOG(LogSpectatorBeacon, Verbose, TEXT("USpectatorBeaconState::AddReservation"));
+		UE_LOGF(LogSpectatorBeacon, Verbose, "USpectatorBeaconState::AddReservation");
 		ReservationRequest.Dump();
 	}
 	
 	NumConsumedReservations += 1;
-	UE_LOG(LogSpectatorBeacon, Verbose, TEXT("UsPECTATORBeaconState::AddReservation: Setting NumConsumedReservations to %d"), NumConsumedReservations);
+	UE_LOGF(LogSpectatorBeacon, Verbose, "UsPECTATORBeaconState::AddReservation: Setting NumConsumedReservations to %d", NumConsumedReservations);
 	int32 ResIdx = Reservations.Add(ReservationRequest);
 	SanityCheckReservations(false);
 
@@ -134,7 +134,7 @@ bool USpectatorBeaconState::RemoveReservation(const FUniqueNetIdRepl& Spectator)
 	if (ExistingReservationIdx != INDEX_NONE)
 	{
 		NumConsumedReservations -= 1;
-		UE_LOG(LogSpectatorBeacon, Verbose, TEXT("USpectatorBeaconState::RemoveReservation: %s, setting NumConsumedReservations to %d"), *Spectator.ToString(), NumConsumedReservations);
+		UE_LOGF(LogSpectatorBeacon, Verbose, "USpectatorBeaconState::RemoveReservation: %ls, setting NumConsumedReservations to %d", *Spectator.ToString(), NumConsumedReservations);
 
 		const FPlayerReservation& PlayerRes = Reservations[ExistingReservationIdx].Spectator;
 		FUniqueNetIdMatcher PlayerMatch(*PlayerRes.UniqueId);
@@ -169,11 +169,11 @@ void USpectatorBeaconState::RegisterAuthTicket(const FUniqueNetIdRepl& InSpectat
 			{
 				if (PlayerRes.ValidationStr.IsEmpty())
 				{
-					UE_LOG(LogSpectatorBeacon, VeryVerbose, TEXT("Setting auth ticket for spectator %s."), *InSpectatorId.ToDebugString());
+					UE_LOGF(LogSpectatorBeacon, VeryVerbose, "Setting auth ticket for spectator %ls.", *InSpectatorId.ToDebugString());
 				}
 				else if (PlayerRes.ValidationStr != InAuthTicket)
 				{
-					UE_LOG(LogSpectatorBeacon, Warning, TEXT("Auth ticket changing for spectator %s."), *InSpectatorId.ToDebugString());
+					UE_LOGF(LogSpectatorBeacon, Warning, "Auth ticket changing for spectator %ls.", *InSpectatorId.ToDebugString());
 				}
 
 				PlayerRes.ValidationStr = InAuthTicket;
@@ -184,7 +184,7 @@ void USpectatorBeaconState::RegisterAuthTicket(const FUniqueNetIdRepl& InSpectat
 
 		if (!bFoundReservation)
 		{
-			UE_LOG(LogSpectatorBeacon, Warning, TEXT("Found no reservation for player %s, while registering auth ticket."), *InSpectatorId.ToDebugString());
+			UE_LOGF(LogSpectatorBeacon, Warning, "Found no reservation for player %ls, while registering auth ticket.", *InSpectatorId.ToDebugString());
 		}
 	}
 }
@@ -192,7 +192,7 @@ void USpectatorBeaconState::RegisterAuthTicket(const FUniqueNetIdRepl& InSpectat
 
 bool USpectatorBeaconState::RemovePlayer(const FUniqueNetIdRepl& PlayerId)
 {
-	UE_LOG(LogSpectatorBeacon, VeryVerbose, TEXT("USpectatrBeaconState::RemovePlayer: %s"), *PlayerId.ToDebugString());
+	UE_LOGF(LogSpectatorBeacon, VeryVerbose, "USpectatrBeaconState::RemovePlayer: %ls", *PlayerId.ToDebugString());
 	bool bWasRemoved = false;
 
 	for (int32 ResIdx = 0; ResIdx < Reservations.Num() && !bWasRemoved; ResIdx++)
@@ -207,11 +207,11 @@ bool USpectatorBeaconState::RemovePlayer(const FUniqueNetIdRepl& PlayerId)
 			NumConsumedReservations--;
 			if (UE_LOG_ACTIVE(LogSpectatorBeacon, Verbose))
 			{
-				UE_LOG(LogSpectatorBeacon, Verbose, TEXT("USpectatorBeaconState::RemovePlayer: Player found in reservation with id %s, setting NumConsumedReservations to %d"), *Reservation.SpectatorId.ToString(), NumConsumedReservations);
+				UE_LOGF(LogSpectatorBeacon, Verbose, "USpectatorBeaconState::RemovePlayer: Player found in reservation with id %ls, setting NumConsumedReservations to %d", *Reservation.SpectatorId.ToString(), NumConsumedReservations);
 				Reservation.Dump();
 			}
 			SanityCheckReservations(true);
-			UE_LOG(LogSpectatorBeacon, Verbose, TEXT("USpectatorBeaconState::RemovePlayer: Empty reservation found with spectator %s, removing"), *Reservation.SpectatorId.ToString());
+			UE_LOGF(LogSpectatorBeacon, Verbose, "USpectatorBeaconState::RemovePlayer: Empty reservation found with spectator %ls, removing", *Reservation.SpectatorId.ToString());
 			Reservations.RemoveAtSwap(ResIdx--);
 		}
 	}
@@ -298,20 +298,20 @@ void USpectatorBeaconState::DumpReservations() const
 	FUniqueNetIdRepl NetId;
 	FPlayerReservation PlayerRes;
 
-	UE_LOG(LogSpectatorBeacon, Display, TEXT("Session that reservations are for: %s"), *SessionName.ToString());
-	UE_LOG(LogSpectatorBeacon, Display, TEXT("Number total reservations: %d"), MaxReservations);
-	UE_LOG(LogSpectatorBeacon, Display, TEXT("Number consumed reservations: %d"), NumConsumedReservations);
-	UE_LOG(LogSpectatorBeacon, Display, TEXT("Number of spectator reservations: %d"), Reservations.Num());
+	UE_LOGF(LogSpectatorBeacon, Display, "Session that reservations are for: %ls", *SessionName.ToString());
+	UE_LOGF(LogSpectatorBeacon, Display, "Number total reservations: %d", MaxReservations);
+	UE_LOGF(LogSpectatorBeacon, Display, "Number consumed reservations: %d", NumConsumedReservations);
+	UE_LOGF(LogSpectatorBeacon, Display, "Number of spectator reservations: %d", Reservations.Num());
 
 	// Log each spectator that has a reservation
 	for (int32 ResIndex = 0; ResIndex < Reservations.Num(); ResIndex++)
 	{
 		NetId = Reservations[ResIndex].SpectatorId;
-		UE_LOG(LogSpectatorBeacon, Display, TEXT("\t Spectator: %s"), *NetId->ToDebugString());
+		UE_LOGF(LogSpectatorBeacon, Display, "\t Spectator: %ls", *NetId->ToDebugString());
 		PlayerRes = Reservations[ResIndex].Spectator;
-		UE_LOG(LogSpectatorBeacon, Display, TEXT("\t  Member: %s [%s] Cross: %s"), *PlayerRes.UniqueId->ToString(), *PlayerRes.Platform, *LexToString(PlayerRes.bAllowCrossplay));
+		UE_LOGF(LogSpectatorBeacon, Display, "\t  Member: %ls [%ls] Cross: %ls", *PlayerRes.UniqueId->ToString(), *PlayerRes.Platform, *LexToString(PlayerRes.bAllowCrossplay));
 	}
-	UE_LOG(LogSpectatorBeacon, Display, TEXT(""));
+	UE_LOGF(LogSpectatorBeacon, Display, "");
 }
 
 void USpectatorBeaconState::SanityCheckReservations(const bool bIgnoreEmptyReservations) const

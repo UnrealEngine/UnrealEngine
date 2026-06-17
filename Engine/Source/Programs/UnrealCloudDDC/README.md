@@ -25,7 +25,6 @@ Unreal Cloud DDC can signficantly help teams speed up their cook processes in th
   - [Health Checks](#health-checks)
 - [Authentication](#authentication)
   - [IdentityProvider setup](#identityprovider-setup)
-  - [Namespace access (legacy setup)](#namespace-access-legacy-setup)
   - [ACL Policies](#acl-policies)
 - [Common Configuration](#common-configuration)
   - [DDC](#ddc)
@@ -154,77 +153,14 @@ We recommend naming your scheme `Bearer` if its your first and only scheme. You 
 
 The implementation field is usually `JWTBearer` but we do offer a `Okta` if you are using Okta with custom auth servers, for Okta using the org auth server you will need to use `JWTBearer` as well.
 
-## Namespace access (legacy setup)
-
-This section refers to the legacy way of setting up access control whithin Cloud DDC which only supports access control for global actions and namespaces (not buckets). Some APIs still use this but its being phased out.
-
-Access to operations within UnrealCloudDDC is controlled using a set of actions:
-```
-    - ReadObject
-    - WriteObject
-    - DeleteObject
-    - DeleteBucket
-    - DeleteNamespace
-    - ReadTransactionLog
-    - WriteTransactionLog
-    - AdminAction
-```
-
-These can be assigned either per namespace using the acls in each namespace policy or by assigning them to the acls in the Auth settings (which applies them across all namespaces and for operations not associated with a namespace)
-Example configuration that sets transaction log access for users that have access to it, admin access for admins and then per namespace access.
-```
-auth:
-    acls:
-    - claims: 
-        - groups=app-ddc-storage-transactionlog
-        actions:
-        - ReadTransactionLog
-        - WriteTransactionLog
-
-    - claims: 
-        - groups=app-ddc-storage-admin
-        actions:
-        - ReadObject
-        - WriteObject
-        - DeleteObject
-        - DeleteBucket
-        - DeleteNamespace
-        - AdminAction
-
-namespace:
-  policies:
-    example-namespace:
-      acls:
-      - actions: 
-        - ReadObject
-        - WriteObject
-        claims: 
-        - ExampleClaim
-     - actions: 
-        - ReadObject
-        - WriteObject
-        claims: 
-        - AnotherClaim
-    open-namespace:
-      acls:
-      - actions: 
-        - ReadObject
-        - WriteObject
-        claims: 
-        - "*"
-```
-
-If you specify multiple claims in the claims array these are ANDed together thus requiring all the claims. A claim statement like `A=B` requires claim `A` to have value `B` (or contain value `B` in the case of a array).
-You can also specify the `*` claim which grants access for any valid token no matter which claims it has, this is mostly for debug / testing scenarios and shouldnt be used for production data.
-
 ## ACL Policies
-This section refers to the new way to setup access control that allows for access control on buckets for the apis that support this.
-
 Access to operations within UnrealCloudDDC is controlled using a set of actions:
 ```
     - ReadObject
     - WriteObject
     - DeleteObject
+    - ReadBuildPart
+    - WriteBuildPart
     - EnumerateBucket
     - DeleteBucket
     - DeleteNamespace
@@ -255,6 +191,8 @@ Example configuration that sets transaction log access for users that have acces
       - ReadObject
       - WriteObject
       - EnumerateObject
+      - ReadBuildPart
+      - WriteBuildPart
       scope:
         namespaces:
         - values: 
@@ -275,20 +213,23 @@ Example configuration that sets transaction log access for users that have acces
       - ReadObject
       - WriteObject
       - DeleteObject
+      - ReadBuildPart
+      - WriteBuildPart
       - DeleteBucket
       - DeleteNamespace
       - AdminAction
 
 ```
 If you specify multiple claims in the claims array these are ANDed together thus requiring all the claims. A claim statement like `A=B` requires claim `A` to have value `B` (or contain value `B` in the case of a array).
-You can also specify the `*` claim which grants access for any valid token no matter which claims it has, this is mostly for debug / testing scenarios and shouldnt be used for production data.
+You can also specify the `*` claim which grants access for any valid token no matter which claims it has, this is mostly for debug / testing scenarios and should not be used for production data.
 
 If you specify multiple values under namespace and/or bucket they are ORed (it matches that list of namespaces and buckets).
-Multiple statments under the namespaces and buckets directly are ANDed (all of them have to be satisfied).
+Multiple statements under the namespaces and buckets directly are ANDed (all of them have to be satisfied).
 
 You can also use the `match` and `not` values to create more advanced rules that exclude certain patterns and uses regular expressions to extract only a part of the bucket or namespace.
 
-This is an example of an advanced setup for builds that exclude access to certain platforms (in this example linux is considered a secret platform):
+This is an example of an advanced setup for builds that exclude access to certain platforms (in this example linux is considered a secret platform) as well as excluding access to a build part called "sensitive" unless 
+explicit access is granted via a seperate claim:
 
 ```
     - claims:
@@ -303,10 +244,18 @@ This is an example of an advanced setup for builds that exclude access to certai
           - "linux"
           match: .*\..*\.*\.(.*)
           not: true
+        resources:
+        # access to all parts except the sensitive part
+        - resourceType: "parts"
+          values: 
+          - "sensitive"
+          not: true
       actions:
       - ReadObject
       - WriteObject
       - EnumerateObject
+      - ReadBuildPart
+      - WriteBuildPart
 
     - claims:
       - groups=app-ddc-storage-ue-platform-linux
@@ -322,6 +271,23 @@ This is an example of an advanced setup for builds that exclude access to certai
         - values: 
           - linux
           match: .*\..*\.*\.(.*)
+
+    - claims:
+      - groups=app-ddc-storage-ue-sensitive-access
+      actions:
+      - ReadBuildPart
+      - WriteBuildPart
+      scopes:
+        namespaces:
+        - values: 
+          - ue.builds
+        buckets:
+        - values: 
+          - *
+        resources:
+        - resourceType: "parts"
+          values: 
+          - "sensitive"
 ```
 
 # Common Configuration
@@ -345,20 +311,7 @@ This is an example of how the policies for a namespace could be configured for o
 ```
 namespace:
   policies:
-    ue.ddc:
-      acls:
-      - actions: 
-        - ReadObject
-        - WriteObject
-        claims: 
-        - ExampleClaim   
     ue.oplog:
-      acls:
-      - actions: 
-        - ReadObject
-        - WriteObject
-        claims: 
-        - ExampleClaim   
       storagePool: "oplog"
       UseBlobIndexForExists: true
       GcMethod: TTL

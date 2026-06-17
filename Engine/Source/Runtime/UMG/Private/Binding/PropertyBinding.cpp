@@ -24,7 +24,7 @@ bool UPropertyBinding::IsSupportedDestination(FProperty* Property) const
 
 void UPropertyBinding::Bind(FProperty* Property, FScriptDelegate* Delegate)
 {
-	static const FName BinderFunction(TEXT("GetValue"));
+	static const FName BinderFunction("GetValue");
 	Delegate->BindUFunction(this, BinderFunction);
 }
 

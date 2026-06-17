@@ -172,7 +172,7 @@ USkeleton* USkeletalMergingLibrary::MergeSkeletons(const FSkeletonMergeParams& P
 					// If the hash differs from the existing one it means skeletons are incompatible
 					if (ExistingPathHash != BonePathHash)
 					{
-						UE_LOG(LogSkeletalMeshMerge, Error, TEXT("Failed to merge skeletons. Skeleton %s has an invalid bone chain."), *Skeleton->GetName());
+						UE_LOGF(LogSkeletalMeshMerge, Error, "Failed to merge skeletons. Skeleton %ls has an invalid bone chain.", *Skeleton->GetName());
 						bMergeSkeletonsFailed = true;
 						break;
 					}
@@ -180,7 +180,7 @@ USkeleton* USkeletalMergingLibrary::MergeSkeletons(const FSkeletonMergeParams& P
 					// Bone poses will be overwritten, check if they are the same
 					if (!bConflictivePoseFound && !BoneNamesToBonePose[Bone.Name].Equals(BonePoses[BoneIndex]))
 					{
-						UE_LOG(LogSkeletalMeshMerge, Warning, TEXT("Skeleton %s has a different reference pose, reference pose will be overwritten."), *Skeleton->GetName());
+						UE_LOGF(LogSkeletalMeshMerge, Warning, "Skeleton %ls has a different reference pose, reference pose will be overwritten.", *Skeleton->GetName());
 						bConflictivePoseFound = true;
 					}
 				}
@@ -248,7 +248,7 @@ USkeleton* USkeletalMergingLibrary::MergeSkeletons(const FSkeletonMergeParams& P
 
 	if (bMergeSkeletonsFailed)
 	{
-		UE_LOG(LogSkeletalMeshMerge, Error, TEXT("Failed to merge skeletons. One or more skeletons with invalid parent chains were found."));
+		UE_LOGF(LogSkeletalMeshMerge, Error, "Failed to merge skeletons. One or more skeletons with invalid parent chains were found.");
 		return nullptr;
 	}
 
@@ -394,7 +394,7 @@ USkeletalMesh* USkeletalMergingLibrary::MergeMeshes(const FSkeletalMeshMergePara
 
 	if (MeshesToMergeCopy.Num() <= 1)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Must provide multiple valid Skeletal Meshes in order to perform a merge."));
+		UE_LOGF(LogTemp, Warning, "Must provide multiple valid Skeletal Meshes in order to perform a merge.");
 		return nullptr;
 	}
 
@@ -414,7 +414,7 @@ USkeletalMesh* USkeletalMergingLibrary::MergeMeshes(const FSkeletalMeshMergePara
 		{
 			if (Socket)
 			{
-				UE_LOG(LogTemp, Warning, TEXT("SkelMeshSocket: %s"), *(Socket->SocketName.ToString()));
+				UE_LOGF(LogTemp, Warning, "SkelMeshSocket: %ls", *(Socket->SocketName.ToString()));
 			}
 		}
 
@@ -422,7 +422,7 @@ USkeletalMesh* USkeletalMergingLibrary::MergeMeshes(const FSkeletalMeshMergePara
 		{
 			if (Socket)
 			{
-				UE_LOG(LogTemp, Warning, TEXT("SkelSocket: %s"), *(Socket->SocketName.ToString()));
+				UE_LOGF(LogTemp, Warning, "SkelSocket: %ls", *(Socket->SocketName.ToString()));
 			}
 		}
 	}
@@ -432,7 +432,7 @@ USkeletalMesh* USkeletalMergingLibrary::MergeMeshes(const FSkeletalMeshMergePara
 	FSkeletalMeshMerge Merger(BaseMesh, MeshesToMergeCopy, Params.MeshSectionMappings, Params.StripTopLODS, BufferAccess, &Mapping);
 	if (!Merger.DoMerge())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Merge failed!"));
+		UE_LOGF(LogTemp, Warning, "Merge failed!");
 		return nullptr;
 	}
 
@@ -451,7 +451,7 @@ USkeletalMesh* USkeletalMergingLibrary::MergeMeshes(const FSkeletalMeshMergePara
 			if (Socket)
 			{
 				SkelMeshSockets.Add(Socket->GetFName());
-				UE_LOG(LogTemp, Warning, TEXT("SkelMeshSocket: %s"), *(Socket->SocketName.ToString()));
+				UE_LOGF(LogTemp, Warning, "SkelMeshSocket: %ls", *(Socket->SocketName.ToString()));
 			}
 		}
 
@@ -460,7 +460,7 @@ USkeletalMesh* USkeletalMergingLibrary::MergeMeshes(const FSkeletalMeshMergePara
 			if (Socket)
 			{
 				SkelSockets.Add(Socket->GetFName());
-				UE_LOG(LogTemp, Warning, TEXT("SkelSocket: %s"), *(Socket->SocketName.ToString()));
+				UE_LOGF(LogTemp, Warning, "SkelSocket: %ls", *(Socket->SocketName.ToString()));
 			}
 		}
 
@@ -473,9 +473,9 @@ USkeletalMesh* USkeletalMergingLibrary::MergeMeshes(const FSkeletalMeshMergePara
 		int32 Total = SkelSockets.Num() + SkelMeshSockets.Num();
 		int32 UniqueTotal = UniqueSkelMeshSockets.Num() + UniqueSkelSockets.Num();
 
-		UE_LOG(LogTemp, Warning, TEXT("SkelMeshSocketCount: %d | SkelSocketCount: %d | Combined: %d"), SkelMeshSockets.Num(), SkelSockets.Num(), Total);
-		UE_LOG(LogTemp, Warning, TEXT("SkelMeshSocketCount: %d | SkelSocketCount: %d | Combined: %d"), UniqueSkelMeshSockets.Num(), UniqueSkelSockets.Num(), UniqueTotal);
-		UE_LOG(LogTemp, Warning, TEXT("Found Duplicates: %s"), *((Total != UniqueTotal) ? FString("True") : FString("False")));
+		UE_LOGF(LogTemp, Warning, "SkelMeshSocketCount: %d | SkelSocketCount: %d | Combined: %d", SkelMeshSockets.Num(), SkelSockets.Num(), Total);
+		UE_LOGF(LogTemp, Warning, "SkelMeshSocketCount: %d | SkelSocketCount: %d | Combined: %d", UniqueSkelMeshSockets.Num(), UniqueSkelSockets.Num(), UniqueTotal);
+		UE_LOGF(LogTemp, Warning, "Found Duplicates: %ls", *((Total != UniqueTotal) ? FString("True") : FString("False")));
 	}
 
 	return BaseMesh;

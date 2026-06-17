@@ -79,11 +79,10 @@ struct FMaterialCachedParameterEditorInfo
 
 	FMaterialCachedParameterEditorInfo() = default;
 	FMaterialCachedParameterEditorInfo(const FGuid& InGuid) : ExpressionGuid(InGuid) {}
-	FMaterialCachedParameterEditorInfo(const FGuid& InGuid, const FString& InDescription, const FName& InGroup, int32 InSortPriority, int32 InAssetIndex)
+	FMaterialCachedParameterEditorInfo(const FGuid& InGuid, const FString& InDescription, const FName& InGroup, int32 InSortPriority)
 		: Description(InDescription)
 		, Group(InGroup)
 		, SortPriority(InSortPriority)
-		, AssetIndex(InAssetIndex)
 		, ExpressionGuid(InGuid)
 	{}
 
@@ -95,9 +94,6 @@ struct FMaterialCachedParameterEditorInfo
 
 	UPROPERTY()
 	int32 SortPriority = 0;
-
-	UPROPERTY()
-	int32 AssetIndex = INDEX_NONE;
 
 	UPROPERTY()
 	FGuid ExpressionGuid;
@@ -130,6 +126,17 @@ struct FMaterialCachedExpressionContext
 	const UMaterialFunctionInterface* CurrentFunction = nullptr;
 	const FMaterialLayersFunctions* LayerOverrides = nullptr;
 	bool bUpdateFunctionExpressions = true;
+};
+
+USTRUCT()
+struct FParameterAssetPathsEntry
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY()
+	TMap<FString, int32> AssetPaths;
+
+	ENGINE_API FString ToString() const;
 };
 
 USTRUCT()
@@ -179,7 +186,7 @@ struct FMaterialCachedExpressionEditorOnlyData
 	FMaterialLayersFunctionsEditorOnlyData MaterialLayers;
 
 	UPROPERTY()
-	TArray<FString> AssetPaths;
+	TMap<FName, FParameterAssetPathsEntry> AssetPathsMap;
 
 	UPROPERTY()
 	TArray<FName> LandscapeLayerNames;
@@ -192,6 +199,10 @@ struct FMaterialCachedExpressionEditorOnlyData
 
 	UPROPERTY()
 	TArray<FName> ShaderTags;
+
+	/** All the default textures present in the nodes of the material this represents. */
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> EditorReferencedDefaultTextures;
 };
 
 USTRUCT()
@@ -205,19 +216,20 @@ struct FMaterialCachedExpressionData
 
 #if WITH_EDITOR
 	void UpdateForExpressions(const FMaterialCachedExpressionContext& Context, TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions, EMaterialParameterAssociation Association, int32 ParameterIndex);
+	void UpdatePropertyConnections(UMaterial& Material);
 	void UpdateForFunction(const FMaterialCachedExpressionContext& Context, UMaterialFunctionInterface* Function, EMaterialParameterAssociation Association, int32 ParameterIndex);
 	void UpdateForLayerFunctions(const FMaterialCachedExpressionContext& Context, const FMaterialLayersFunctions& LayerFunctions);
-	void AnalyzeMaterial(UMaterial& Material);
+	void AnalyzeMaterial(UMaterial& Material, const FMaterialLayersFunctions* LayersOverrides = nullptr);
 
 	void Validate(const UMaterialInterface& Material);
 
 	/** Adds a parameter. If this returns false, a parameter with identical name has already been added but it was set to a different value. */
-	bool AddParameter(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& ParameterMeta, UObject*& OutReferencedTexture, UTextureCollection*& OutReferencedTextureCollection, FText& OutErrorMessage);
+	void AddParameter(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& ParameterMeta, const FString& InAssetPath ,UObject*& OutReferencedTexture, UTextureCollection*& OutReferencedTextureCollection, UMaterialExpression* InExpression);
 
-	bool AddParameter(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& ParameterMeta, UObject*& OutReferencedTexture, FText& OutErrorMessage)
+	void AddParameter(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& ParameterMeta, const FString& InAssetPath, UObject*& OutReferencedTexture, UMaterialExpression* InExpression)
 	{
 		UTextureCollection* UnusedReferencedTextureCollection = nullptr;
-		return AddParameter(ParameterInfo, ParameterMeta, OutReferencedTexture, UnusedReferencedTextureCollection, OutErrorMessage);
+		return AddParameter(ParameterInfo, ParameterMeta, InAssetPath, OutReferencedTexture, UnusedReferencedTextureCollection, InExpression);
 	}
 #endif // WITH_EDITOR
 
@@ -261,6 +273,11 @@ struct FMaterialCachedExpressionData
 	void GetAllGlobalParametersOfType(EMaterialParameterType Type, TMap<FMaterialParameterInfo, FMaterialParameterMetadata>& OutParameters) const;
 	void GetAllGlobalParameterInfoOfType(EMaterialParameterType Type, TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const;
 
+#if WITH_EDITORONLY_DATA
+	/** @return The index at which the given texture sits in the default textures array or INDEX_NONE if not present. */
+	int32 GetDefaultTextureIdx(UObject* InTexture) const;
+#endif
+
 	ENGINE_API void AddReferencedObjects(FReferenceCollector& Collector);
 
 	/** Returns an array of the guids of functions used, with the call hierarchy flattened. */
@@ -270,7 +287,7 @@ struct FMaterialCachedExpressionData
 	void AppendReferencedParameterCollectionIdsTo(TArray<FGuid>& OutIds) const;
 
 	/** Returns a hash over all external code references from this cache. */
-	void GetExternalCodeReferencesHash(FSHAHash& OutHash) const;
+	uint64 GetExternalCodeReferencesHash() const;
 
 	bool IsPropertyConnected(EMaterialProperty Property) const
 	{
@@ -284,6 +301,16 @@ struct FMaterialCachedExpressionData
 
 	bool Serialize(FArchive& Ar);
 	void PostSerialize(const FArchive& Ar);
+
+private:
+#if WITH_EDITOR
+	void DoPostAnalyzeChecks(const UMaterial& BaseMat);
+#endif
+	bool CheckDuplicateParameterValuesEqual(const int32 InExistingParamIdx, const FMaterialParameterMetadata& DuplicateParameterMeta);
+	FString GetParameterValueAsText(const FMaterialParameterMetadata& ParameterMeta);
+	void InsertParameterValue(const FMaterialParameterMetadata& ParameterMeta, const int32 Index, UObject*& OutReferencedTexture, UTextureCollection*& OutReferencedTextureCollection);
+
+public:
 
 #if WITH_EDITORONLY_DATA
 	TSharedPtr<FMaterialCachedExpressionEditorOnlyData> EditorOnlyData;
@@ -334,10 +361,6 @@ struct FMaterialCachedExpressionData
 	UPROPERTY()
 	TArray<TSoftObjectPtr<USparseVolumeTexture>> SparseVolumeTextureValues;
 
-	/** Array of all texture referenced by this material */
-	UPROPERTY()
-	TArray<TObjectPtr<UObject>> ReferencedTextures;
-
 	UPROPERTY()
 	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;
 
@@ -357,9 +380,14 @@ struct FMaterialCachedExpressionData
 	UPROPERTY()
 	TArray<FMaterialParameterCollectionInfo> ParameterCollectionInfos;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
-	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypes;
-	
+	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypes_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA	
+
+	UPROPERTY()
+	TMap<FName, TObjectPtr<ULandscapeGrassType>> NamedGrassTypes;
+
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialCacheVirtualTextureTag>> MaterialCacheTags;
 
@@ -428,8 +456,30 @@ struct FMaterialCachedExpressionData
 	uint64 PropertyConnectedMask = 0;
 
 #if WITH_EDITOR
-	/** Array of errors reporting a parameter being set multiple times to distinct values. */
-	TArray<TPair<TObjectPtr<class UMaterialExpression>, FString>> DuplicateParameterErrors;
+	struct FParamExpressionsValues
+	{
+		TArray<TPair<TObjectPtr<class UMaterialExpression>, FString>> ExpressionsValues;
+		bool bHasDuplicatesWithDifferentValues = false;
+	};
+	/** Stores Parameters to expresions and string values. Can be used for error logging duplicates.*/
+	TMap<FName, FParamExpressionsValues> ParameterExpressionsAndValues;
+
+	struct FParsedExpressionData
+	{
+		UMaterialExpression* Expression = nullptr;
+
+		// These are optional in case the expression is a Parameter
+		int32 ParameterIdx = INDEX_NONE;
+		FName ParameterName;
+		
+		// This could theoretically be gathered from Expression 
+		// but being in a Material Function can override values
+		FMaterialParameterMetadata ParameterMeta;
+	};
+
+	// Used for any post analyze checks
+	// Should be cleared after AnalyzeMaterial
+	TArray<FParsedExpressionData> ParsedExpressions;
 #endif
 };
 

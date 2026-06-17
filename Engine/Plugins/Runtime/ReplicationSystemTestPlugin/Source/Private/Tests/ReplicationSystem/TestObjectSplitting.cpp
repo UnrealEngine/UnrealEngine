@@ -1206,6 +1206,37 @@ UE_NET_TEST_FIXTURE(FSplitObjectTestFixture, TestHugeObjectCanBeSentDuringReplic
 	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerHugeObject->NetRefHandle));
 }
 
+UE_NET_TEST_FIXTURE(FSplitObjectTestFixture, TestHugeObjectCreatedAndDestroyedSameFrameReplicatesIfFlushedWithPacketLoss)
+{
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Create huge object so that the ReplicationWriter will use the huge object path.
+	UTestReplicatedIrisObject* ServerObject = CreateHugeObject(Server);
+
+	FNetRefHandle ObjectHandle = ServerObject->NetRefHandle;
+
+	// Destroy object indicating that it should be flushed that is that the final state should be replicated to all clients with the object in scope, this invalidates the creationinfo which has to be cached in order for this to work.
+	Server->DestroyObject(ServerObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Send update, dropping data
+	Server->UpdateAndSend({Client}, false);
+
+	UTestReplicatedIrisObject* ClientObject = nullptr;
+	for (uint32 RetryIt = 0; RetryIt != HugeObjectMaxNetTickCountToArrive && ClientObject == nullptr; ++RetryIt)
+	{
+		Server->UpdateAndSend({Client});
+		ClientObject = Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+	}
+	// Verify that object is created
+	UE_NET_ASSERT_NE(ClientObject, nullptr);
+
+	// Deliver a packet, make sure that object is destroyed on the client.
+	Server->UpdateAndSend({Client});
+
+	// Verify that object is destroyed
+	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle), nullptr);
+}
+
 // Below test will fail as we only have a special path for reliable attachments for objects that stopped replicating, not for being filtered out.
 #if 0
 UE_NET_TEST_FIXTURE(FSplitObjectTestFixture, TestReliableAttachmentAddedAfterSplittingHugeObjectIsDeliveredBeforeObjectIsFilteredOut)

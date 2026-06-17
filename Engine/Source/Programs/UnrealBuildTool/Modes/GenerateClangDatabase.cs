@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -15,9 +14,12 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Generate a clang compile_commands file for a target
 	/// </summary>
-	[ToolMode("GenerateClangDatabase", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime)]
-	class GenerateClangDatabase : ToolMode
+	internal sealed class GenerateClangDatabase : IToolMode<GenerateClangDatabase>
 	{
+		public static string Name => "GenerateClangDatabase";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime;
+
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Optional set of source files to include in the compile database. If this is empty, all files will be included by default and -Exclude can be used to exclude some.
 		/// Relative to the root directory, or to the project file.
@@ -31,6 +33,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-Exclude=")]
 		List<string> ExcludeRules = new List<string>();
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Execute any actions which result in code generation (eg. ISPC compilation)
@@ -57,7 +60,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 
@@ -152,7 +155,7 @@ namespace UnrealBuildTool
 
 							// Create the command
 							StringBuilder CommandBuilder = new StringBuilder();
-							string CommandPath = Action.CommandPath.FullName.Contains(' ') ? Utils.MakePathSafeToUseWithCommandLine(Action.CommandPath) : Action.CommandPath.FullName;
+							string CommandPath = Action.CommandPath.FullName.Contains(' ', StringComparison.Ordinal) ? Utils.MakePathSafeToUseWithCommandLine(Action.CommandPath) : Action.CommandPath.FullName;
 							CommandBuilder.AppendFormat("{0} {1}", CommandPath, Action.CommandArguments);
 
 							foreach (string ExtraArgument in GetExtraPlatformArguments(TargetToolChain))
@@ -184,14 +187,14 @@ namespace UnrealBuildTool
 					}
 					Writer.WriteArrayEnd();
 				}
-				Logger.LogInformation($"ClangDatabase written to {DatabaseFile.FullName}");
+				Logger.LogInformation("ClangDatabase written to {DatabasePath}", DatabaseFile.FullName);
 
 			}
 
 			return 0;
 		}
 
-		private IEnumerable<string> GetExtraPlatformArguments(UEToolChain TargetToolChain)
+		private static IEnumerable<string> GetExtraPlatformArguments(UEToolChain TargetToolChain)
 		{
 			IList<string> ExtraPlatformArguments = new List<string>();
 

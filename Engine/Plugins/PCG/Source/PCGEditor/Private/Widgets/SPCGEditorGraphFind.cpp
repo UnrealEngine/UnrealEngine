@@ -72,7 +72,7 @@ FReply FPCGEditorGraphFindResult::OnClick(TWeakPtr<FPCGEditor> InPCGEditorPtr)
 	}
 
 	UEdGraphPin* ResolvedPin = Pin.Get();
-	if (ResolvedPin && ResolvedPin->GetOwningNode()->GetGraph() == Editor->GetPCGEditorGraph())
+	if (ResolvedPin && ResolvedPin->GetOwningNode()->GetGraph() == Editor->GetFocusedEditorGraph())
 	{
 		Editor->JumpToNode(ResolvedPin->GetOwningNode());
 	}
@@ -88,10 +88,14 @@ FReply FPCGEditorGraphFindResult::OnDoubleClick(TWeakPtr<FPCGEditor> InPCGEditor
 {
 	TSharedPtr<FPCGEditor> CurrentEditor = InPCGEditorPtr.Pin();
 	TSharedPtr<FPCGEditor> Editor = CurrentEditor;
+	if (!Editor)
+	{
+		return FReply::Unhandled();
+	}
 
 	if (ParentGraph)
 	{
-		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ParentGraph->GetPCGGraph());
+		Editor->OpenEditorForGraph(ParentGraph->GetPCGGraph());
 		Editor = ParentGraph->GetEditor().Pin();
 	}
 
@@ -635,7 +639,7 @@ namespace PCGEditorGraphFind
 void SPCGEditorGraphFind::MatchTokens(const TArray<FString>& InTokens)
 {
 	TSharedPtr<FPCGEditor> PCGEditor = PCGEditorPtr.Pin();
-	UPCGEditorGraph* PCGEditorGraph = PCGEditor ? PCGEditor->GetPCGEditorGraph() : nullptr;
+	UPCGEditorGraph* PCGEditorGraph = PCGEditor ? PCGEditor->GetMainEditorGraph() : nullptr;
 	
 	if (!PCGEditor || !PCGEditorGraph)
 	{
@@ -651,7 +655,7 @@ void SPCGEditorGraphFind::MatchTokens(const TArray<FString>& InTokens)
 	GraphRoot.Graph = ThisGraph;
 	GraphRoot.Node = nullptr;
 
-	auto VisitAllNodes = [&AllGraphs](UPCGEditorGraph* EditorGraph, PCGEditorGraphFind::GraphTree& Parent, auto&& RecursiveCall)
+	auto VisitAllNodes = [&AllGraphs, PCGEditor](UPCGEditorGraph* EditorGraph, PCGEditorGraphFind::GraphTree& Parent, auto&& RecursiveCall)
 	{
 		if (!EditorGraph)
 		{
@@ -672,7 +676,7 @@ void SPCGEditorGraphFind::MatchTokens(const TArray<FString>& InTokens)
 							AllGraphs.Add(Subgraph);
 							if (PCGEditorGraphFind::GraphTree* Child = Parent.FindOrCreateChild(Node, Subgraph))
 							{
-								RecursiveCall(FPCGEditor::GetPCGEditorGraph(Subgraph), *Child, RecursiveCall);
+								RecursiveCall(PCGEditor->GetOrCreatePCGEditorGraph(Subgraph), *Child, RecursiveCall);
 							}
 						}
 					}
@@ -753,7 +757,7 @@ void SPCGEditorGraphFind::MatchTokens(const TArray<FString>& InTokens)
 					AllGraphs.Add(Subgraph);
 					// Find/Create child on current
 					Current = Current->FindOrCreateChild(SubgraphEditorNode, Subgraph);
-					CurrentEditorGraph = Current && Subgraph ? FPCGEditor::GetPCGEditorGraph(Subgraph) : nullptr;
+					CurrentEditorGraph = Current && Subgraph ? PCGEditor->GetOrCreatePCGEditorGraph(Subgraph) : nullptr;
 
 					if (Current && CurrentEditorGraph)
 					{
@@ -780,7 +784,7 @@ void SPCGEditorGraphFind::MatchTokens(const TArray<FString>& InTokens)
 
 	if(FindMode == EPCGGraphFindMode::ShowMinimumTree || FindMode == EPCGGraphFindMode::ShowFullTree)
 	{
-		auto RecurseInGraphTree = [this, &InTokens](const PCGEditorGraphFind::GraphTree& Node, TFunctionRef<FPCGEditorGraphFindResultPtr()> GetParentFunc, auto&& RecurseCall) -> void
+		auto RecurseInGraphTree = [this, &InTokens, PCGEditor](const PCGEditorGraphFind::GraphTree& Node, TFunctionRef<FPCGEditorGraphFindResultPtr()> GetParentFunc, auto&& RecurseCall) -> void
 		{
 			check(Node.Graph);
 
@@ -792,7 +796,7 @@ void SPCGEditorGraphFind::MatchTokens(const TArray<FString>& InTokens)
 				NodeString = FString::Printf(TEXT("%s (%s)"), *FName::NameToDisplayString(Node.Graph->GetName(), /*bIsBool=*/false), *Node.Node->GetNodeTitle(ENodeTitleType::ListView).ToString());
 			}
 
-			auto GetOrCreateNodeResult = [this, &Node, &NodeString, &ThisResult, &GetParentFunc]()
+			auto GetOrCreateNodeResult = [this, &Node, &NodeString, &ThisResult, &GetParentFunc, PCGEditor]()
 			{
 				FPCGEditorGraphFindResultPtr Parent = GetParentFunc();
 				check(Parent);
@@ -800,7 +804,7 @@ void SPCGEditorGraphFind::MatchTokens(const TArray<FString>& InTokens)
 				if(!ThisResult.IsValid() && Node.Node)
 				{
 					ThisResult = MakeShared<FPCGEditorGraphFindResult>(NodeString, Parent, Node.Node);
-					ThisResult->ParentGraph = FPCGEditor::GetPCGEditorGraph(Node.Graph);
+					ThisResult->ParentGraph = PCGEditor->GetOrCreatePCGEditorGraph(Node.Graph);
 					Parent->Children.Add(ThisResult);
 				}
 
@@ -814,7 +818,7 @@ void SPCGEditorGraphFind::MatchTokens(const TArray<FString>& InTokens)
 			}
 
 			// Create local elements
-			MatchTokensInternal(InTokens, FPCGEditor::GetPCGEditorGraph(Node.Graph), GetOrCreateNodeResult/*, MatchedTokens*/);
+			MatchTokensInternal(InTokens, PCGEditor->GetOrCreatePCGEditorGraph(Node.Graph), GetOrCreateNodeResult/*, MatchedTokens*/);
 
 			// Continue through the tree
 			for (const PCGEditorGraphFind::GraphTree& Child : Node.GetChildren())
@@ -837,7 +841,7 @@ void SPCGEditorGraphFind::MatchTokens(const TArray<FString>& InTokens)
 			FPCGEditorGraphFindResultPtr GraphNodePtr;
 			const FString GraphString = FName::NameToDisplayString(Graph->GetName(), /*bIsBool=*/false);
 
-			auto CreateGraphNode = [Graph, &GraphString, &GraphNodePtr, &GraphRoot]()
+			auto CreateGraphNode = [Graph, &GraphString, &GraphNodePtr, &GraphRoot, PCGEditor]()
 			{
 				if (!GraphNodePtr.IsValid())
 				{
@@ -860,7 +864,7 @@ void SPCGEditorGraphFind::MatchTokens(const TArray<FString>& InTokens)
 					}
 
 					GraphNodePtr = MakeShared<FPCGEditorGraphFindResult>(GraphString, FPCGEditorGraphFindResultPtr(), EditorNode);
-					GraphNodePtr->ParentGraph = FPCGEditor::GetPCGEditorGraph(Graph);
+					GraphNodePtr->ParentGraph = PCGEditor->GetOrCreatePCGEditorGraph(Graph);
 					GraphNodePtr->RootGraphNode = RootEditorNode;
 				}
 
@@ -873,7 +877,7 @@ void SPCGEditorGraphFind::MatchTokens(const TArray<FString>& InTokens)
 				CreateGraphNode()->bIsMatch = true;
 			}
 
-			MatchTokensInternal(InTokens, FPCGEditor::GetPCGEditorGraph(Graph), CreateGraphNode/*, Results*/);
+			MatchTokensInternal(InTokens,  PCGEditor->GetOrCreatePCGEditorGraph(Graph), CreateGraphNode/*, Results*/);
 
 			if (GraphNodePtr)
 			{

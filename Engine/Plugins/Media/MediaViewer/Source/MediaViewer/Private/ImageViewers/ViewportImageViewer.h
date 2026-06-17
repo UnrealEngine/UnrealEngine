@@ -24,7 +24,7 @@ struct FViewportImageViewerSettings
 	UPROPERTY(VisibleAnywhere, Category = "Material")
 	TObjectPtr<UTextureRenderTarget2D> RenderTarget = nullptr;
 
-	/** Will render the material every frame. */
+	/** Will render the viewport every frame. */
 	UPROPERTY(EditAnywhere, Category = "Material")
 	bool bRealTime = true;
 };
@@ -43,12 +43,17 @@ public:
 	virtual bool IsValid() const override;
 	virtual TOptional<TVariant<FColor, FLinearColor>> GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const override;
 	virtual TSharedPtr<FStructOnScope> GetCustomSettingsOnScope() const override;
+	virtual void OnMirrored() override;
 	//~ End FMediaImageViewer
 
 	//~ Begin FGCObject
 	virtual FString GetReferencerName() const override;
 	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
 	//~ End FGCObject
+
+	//~ Begin FNotifyHook
+	virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged) override;
+	//~ End FNotifyHook
 
 protected:
 	enum class ERenderState : uint8

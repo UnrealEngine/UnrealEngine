@@ -7,6 +7,16 @@
 #include "GameInputLogging.h"
 #include "GameInputDeveloperSettings.h"
 #include "HAL/IConsoleManager.h"
+#include "Processors/IGameInputDeviceProcessor.h"
+#include "Processors/GameInputDeviceProcessor_Touch.h"
+#include "Processors/GameInputDeviceProcessor_Sensor.h"
+#include "Processors/GameInputDeviceProcessor_Raw.h"
+#include "Processors/GameInputDeviceProcessor_RacingWheel.h"
+#include "Processors/GameInputDeviceProcessor_KeyboardMouse.h"
+#include "Processors/GameInputDeviceProcessor_Gamepad.h"
+#include "Processors/GameInputDeviceProcessor_FlightStick.h"
+#include "Processors/GameInputDeviceProcessor_Controller.h"
+#include "Processors/GameInputDeviceProcessor_ArcadeStick.h"
 
 #if GAME_INPUT_SUPPORT
 
@@ -53,15 +63,15 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors()
 
 	const GameInputKind DeviceKind = Info->supportedInput;
 
-	UE_LOG(LogGameInput, Log, TEXT("InitalizeDeviceProcessors for device kind %s with an allowed kind of %s"), *UE::GameInput::LexToString(DeviceKind), *UE::GameInput::LexToString(AllowedGameInputKinds));
+	UE_LOGF(LogGameInput, Log, "InitalizeDeviceProcessors for device kind %ls with an allowed kind of %ls", *UE::GameInput::LexToString(DeviceKind), *UE::GameInput::LexToString(AllowedGameInputKinds));
 
 	InitalizeDeviceProcessors_Impl();
 }
 
 void FGameInputDeviceContainer::RecreateDeviceProcessors(const GameInputKind InAllowedGameInputKinds)
 {
-	UE_CLOG(AllowedGameInputKinds != InAllowedGameInputKinds,
-		LogGameInput, Log, TEXT("[%hs] Recreating device processors with new allowance. Changing from %s to %s"),
+	UE_CLOGF(AllowedGameInputKinds != InAllowedGameInputKinds,
+		LogGameInput, Log, "[%s] Recreating device processors with new allowance. Changing from %ls to %ls",
 		__func__, *UE::GameInput::LexToString(AllowedGameInputKinds), *UE::GameInput::LexToString(InAllowedGameInputKinds));
 	
 	AllowedGameInputKinds = InAllowedGameInputKinds;
@@ -128,10 +138,10 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors_Impl()
 		}
 		else
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogGameInput,
 				Warning,
-				TEXT("A game input controller device (%s) was connected but will not be processed because it does not have an explict device configuration"),
+				"A game input controller device (%ls) was connected but will not be processed because it does not have an explict device configuration",
 				*UE::GameInput::LexToString(Device));
 		}
 	}
@@ -151,10 +161,10 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors_Impl()
 		}
 		else
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogGameInput,
 				Warning,
-				TEXT("A raw game input device (%s) was connected but will not be processed because it does not have an explict device configuration"),
+				"A raw game input device (%ls) was connected but will not be processed because it does not have an explicit device configuration",
 				*UE::GameInput::LexToString(Device));
 		}
 	}
@@ -177,6 +187,14 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors_Impl()
 	{
 		Processors.Emplace(MakeShared<FGameInputFlightStickProcessor>());
 	}
+
+	// If this gamepad device has any "Sensor" support, then add that as well.
+#if UE_GAMEINPUT_SUPPORTS_SENSORS
+	if (DeviceKind & AllowedGameInputKinds & GameInputKindSensors)
+	{
+		Processors.Emplace(MakeShared<FGameInputGamepadSensorDeviceProcessor>());
+	}
+#endif
 }
 
 const GameInputKind FGameInputDeviceContainer::ProcessInput(IGameInput* GameInput, const GameInputKind CurrentSupportedKind, const GameInputKind ProcessedKindsForPlatformUserThisFrame)
@@ -197,6 +215,25 @@ const GameInputKind FGameInputDeviceContainer::ProcessInput(IGameInput* GameInpu
 
 	const bool bDoNotProcessDuplicateCapabilitiesForSingleUser = GetDefault<UGameInputDeveloperSettings>()->bDoNotProcessDuplicateCapabilitiesForSingleUser;
 
+#if UE_GAME_INPUT_SUPPORTS_DLI
+	// We can send a Synchronization Hint to Game Input to make possible improvements to input latency with
+	// Dynamic Latency Input (DLI) interface. The docs say to send this hint just before the first read of any input
+	// on the device for the simulation, which will be directly below in the "GetCurrentReading" call.
+	// 
+	// For supported devices, DLI will then attempt to sync the reporting rate of the controller 
+	// with that of the game simulation, providing better input latency.
+	//
+	// Note: If you call this at higher than 125hz, the DLI interface will disable itself
+	{
+		const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device);
+		
+		if (Info && (Info->capabilities & GameInputDeviceCapabilitySynchronization) != 0)
+		{
+			Device->SendInputSynchronizationHint();
+		}
+	}
+#endif	// #if UE_GAME_INPUT_SUPPORTS_DLI
+	
 	// keep reading the input snapshots for this device
 	if (!LastReading.IsValid())
 	{				
@@ -295,7 +332,7 @@ const GameInputKind FGameInputDeviceContainer::ProcessInput(IGameInput* GameInpu
 		LastReadingTimestamp = LastReading->GetTimestamp();
 	}
 
-	UE_LOG(LogGameInput, VeryVerbose, TEXT("Processed '%d' GameInput readings off the input stack for device: %s"), NumReadingsProcessed, *UE::GameInput::LexToString(Device));
+	UE_CLOGF(NumReadingsProcessed > 0, LogGameInput, VeryVerbose, "Processed '%d' GameInput readings off the input stack for device: %ls", NumReadingsProcessed, *UE::GameInput::LexToString(Device));
 
 	return OutProcessedInputKinds;
 }

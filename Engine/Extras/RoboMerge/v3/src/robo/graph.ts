@@ -432,7 +432,7 @@ export function addBranchGraph(graph: Graph, branchGraph: BranchGraphInterface) 
 	// }
 }
 
-export type MergeMode = 'safe' | 'normal' | 'null' | 'clobber' | 'skip'
+export type MergeMode = 'safe' | 'normal' | 'null' | 'clobber' | 'skip' | 'manual'
 
 class Test {
 	graph = new Graph
@@ -500,6 +500,12 @@ class Test {
 				this.targets.set(this.getNode(targetChar), 'null')
 			}
 		}
+
+		if (targetBits.length > 3) {
+			for (const targetChar of targetBits[3]) {
+				this.targets.set(this.getNode(targetChar), 'manual')
+			}
+		}
 	}
 
 	private formatNode(node: Node) {
@@ -507,7 +513,8 @@ class Test {
 		const mm = this.targets.get(node)
 		const prefix = !mm || mm === 'normal' ? '' :
 			mm === 'skip' ? '-' :
-			mm === 'null' ? '!' : '@'
+			mm === 'null' ? '!' :
+			mm === 'manual' ? '~' : '@'
 
 		return prefix + node.debugName[5]
 	}
@@ -723,10 +730,10 @@ function parseTargetsAndFlagsImpl(tokens: string[], logger: ContextualLogger, fo
 
 		let targetName = token
 		let mergeMode = forcedMode || 'normal'
-		if (prefix === '!' || prefix === '-')
+		if (prefix === '!' || prefix === '-' || prefix === '~')
 		{
 			targetName = token.substring(1)
-			mergeMode = prefix === '!' ? 'null' : 'skip'
+			mergeMode = prefix === '!' ? 'null' : prefix === '-' ? 'skip' : 'manual'
 		}
 
 		const existingMergeMode = targets.get(targetName)

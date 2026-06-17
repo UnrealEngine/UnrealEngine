@@ -37,9 +37,14 @@ public:
 
 	/**
 	 * Force Python to be enabled and initialized, regardless of the settings that control its default enabled state.
-	 * @return True if Python was requested to be enabled. Use IsPythonInitialized to verify that it actually initialized.
+	 * @return False if Python can't be enabled ever. Use IsPythonInitialized to verify that it actually initialized.
 	 */
 	virtual bool ForceEnablePythonAtRuntime(UE::FSourceLocation Location = UE::FSourceLocation::Current()) = 0;
+
+	/**
+	 * Force Python to shutdown.
+	 */
+	virtual void ForceDisablePythonAtRuntime(UE::FSourceLocation Location = UE::FSourceLocation::Current()) = 0;
 
 	/**
 	 * Execute the given Python command.
@@ -103,4 +108,17 @@ public:
 			OnPythonInitialized().Add(MoveTemp(Callback));
 		}
 	}
+
+	/**
+	* Add allowed paths for startup script filtering in restrictive mode.
+	* @param Owner Owner name for cleanup
+	* @param Path The path prefix to allow
+	*/
+	virtual void AddStartupScriptAllowPath(FName Owner, const FString& Path) = 0;
+
+	/**
+	 * Remove all startup script allow paths registered by the given owner.
+	 * @param Owner - Owner name whose entries should be removed
+	 */
+	virtual void RemoveStartupScriptAllowPath(FName Owner) = 0;
 };

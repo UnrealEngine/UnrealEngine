@@ -50,6 +50,11 @@ enum pas_mmap_capability {
        special way and with special permissions. */
     pas_may_not_mmap,
 
+    /*
+        Everything that pas_may_not_mmap implies, with the added constraint that the memory is never committed at all
+    */
+    pas_may_not_mmap_or_commit,
+
     /* Indicates that libpas should assume that the memory is mmapped in some canonical way (anonymous, RW but
        not X, etc). Libpas may call mmap, mprotect and other such functions on this memory so long as it
        returns it to the canonical state before the memory is returned by some allocate function. Libpas could
@@ -72,6 +77,8 @@ static inline const char* pas_mmap_capability_get_string(pas_mmap_capability cap
     switch (capability) {
     case pas_may_not_mmap:
         return "may_not_mmap";
+    case pas_may_not_mmap_or_commit:
+        return "may_not_mmap_or_commit";
     case pas_may_mmap:
         return "may_mmap";
     }

@@ -13,6 +13,7 @@ UCompositeShadowReflectionCatcherComponent::UCompositeShadowReflectionCatcherCom
 {
 	PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
 
+	ShowFlags.SetAtmosphere(false);
 	ShowFlags.SetGrain(false);
 	ShowFlags.SetScreenSpaceReflections(false);
 }

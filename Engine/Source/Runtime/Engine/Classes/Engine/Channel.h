@@ -83,6 +83,7 @@ public:
 	uint32				bPooled:1;			// Set when placed in the actor channel pool
 	uint32				OpenedLocally:1;	// Whether channel was opened locally or by remote.
 	uint32				bOpenedForCheckpoint:1;	// Whether channel was opened by replay checkpoint recording
+	uint32				bSupportsParallelTick:1; // Indicates if this channel can be ticked in parallel with other NetConnection::Tick steps. Set this in the Init function of derived class
 	int32				ChIndex;			// Index of this channel.
 	FPacketIdRange		OpenPacketId;		// If OpenedLocally is true, this is the packet we sent the bOpen bunch on. Otherwise, it's the packet we received the bOpen bunch on.
 	FName				ChName;				// Name of the type of this channel.
@@ -185,6 +186,12 @@ public:
 	/** Returns true if this channel has flushed and acknowledged pending reliable data during a graceful close (when net.EnableGracefulClose is true) */
 	ENGINE_API virtual bool HasAcknowledgedAllReliableData() const;
 
+	/** Indicates if this channel can be ticked in parallel with other NetConnection::Tick steps*/
+	bool SupportsParallelTick() const
+	{
+		return bSupportsParallelTick;
+	}
+	
 protected:
 
 	/** Closes the actor channel but with a 'dormant' flag set so it can be reopened */

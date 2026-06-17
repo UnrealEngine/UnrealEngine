@@ -4,6 +4,8 @@
 
 #include "Components/SkinnedMeshComponent.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
+#include "ComputeWorkerInterface.h"
+#include "OptimusSkinnedMeshTrackingExtension.h"
 #include "OptimusDataDomain.h"
 #include "RenderGraphBuilder.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
@@ -14,9 +16,9 @@
 #include "SkeletalRenderPublic.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Animation/MeshDeformerInstance.h"
+#include "OptimusDeformerInstance.h"
 
 #if WITH_EDITORONLY_DATA
-#include "OptimusDeformerInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "MeshAttributes.h"
@@ -166,13 +168,27 @@ UOptimusSkinnedMeshWriteDataProvider::UOptimusSkinnedMeshWriteDataProvider(FVTab
 {
 }
 
+void UOptimusSkinnedMeshWriteDataProvider::InitializePerKernelInputOutputMasks(TMap<int32, FInputOutputMask>&& InPerKernelMasks)
+{
+	PerKernelMasks = MoveTemp(InPerKernelMasks);
+}
+
 FComputeDataProviderRenderProxy* UOptimusSkinnedMeshWriteDataProvider::GetRenderProxy()
 {
 	FOptimusSkinnedMeshWriteDataProviderProxy* Proxy = new FOptimusSkinnedMeshWriteDataProviderProxy();
-	
-	Proxy->SkeletalMeshObject = SkinnedMesh.IsValid() ? SkinnedMesh->MeshObject : nullptr;
+
+	if (SkinnedMesh.IsValid() && SkinnedMesh->IsRegistered())
+	{
+		Proxy->SceneInterface = SkinnedMesh->GetScene();
+		Proxy->ComponentId = SkinnedMesh->GetPrimitiveSceneId();
+	}
 	Proxy->OutputMask = OutputMask;
-	Proxy->LastLodIndexPtr = &LastLodIndexCachedByRenderProxy;
+	Proxy->PerKernelMasks = PerKernelMasks;
+
+	if (WeakDeformerInstance.IsValid())
+	{
+		Proxy->ExecutionGroup = WeakDeformerInstance->CurrentExecutionGroupName;
+	}
 
 #if WITH_EDITORONLY_DATA
 	Proxy->FrameNumber = GFrameNumber;
@@ -196,17 +212,20 @@ bool UOptimusSkinnedMeshWriteDataProvider::RequestReadbackDeformerGeometry(TUniq
 }
 #endif // WITH_EDITORONLY_DATA
 
+void UOptimusSkinnedMeshWriteDataProvider::SetDeformerInstance(UOptimusDeformerInstance* InInstance)
+{
+	WeakDeformerInstance = InInstance;
+}
+
 bool FOptimusSkinnedMeshWriteDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
 	if (InValidationData.ParameterStructSize != sizeof(FParameters))
 	{
 		return false;
 	}
-	if (SkeletalMeshObject == nullptr)
-	{
-		return false;
-	}
-	if (SkeletalMeshObject->IsCPUSkinned())
+
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+	if (!SkeletalMeshObject)
 	{
 		return false;
 	}
@@ -232,17 +251,10 @@ bool FOptimusSkinnedMeshWriteDataProviderProxy::IsValid(FValidationData const& I
 
 void FOptimusSkinnedMeshWriteDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+
 	// Allocate required buffers
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
-
-	// Avoid using previous position buffer from when this LOD was last active to compute motion vectors.
-	// The position delta between that previous position (could be from any time ago) and the current position can be any crazy value that is not meaningful.
-	bool bInvalidatePreviousPosition = false;
-	if (LodIndex != *LastLodIndexPtr)
-	{
-		bInvalidatePreviousPosition = true;
-		*LastLodIndexPtr = LodIndex;
-	}
 
 	if (OutputMask & static_cast<uint64>(ESkinnedMeshWriteDataInterfaceOutputSelectorMask::Position))
 	{
@@ -303,11 +315,41 @@ void FOptimusSkinnedMeshWriteDataProviderProxy::AllocateResources(FRDGBuilder& G
 		ColorBufferUAV = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(GWhiteVertexBufferWithRDG->Buffer), PF_A32B32G32R32F);
 	}
 
-	FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(GraphBuilder, SkeletalMeshObject, LodIndex, bInvalidatePreviousPosition);
+}
+
+void FOptimusSkinnedMeshWriteDataProviderProxy::PostSubmit(FComputeContext& Context) const
+{
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+	if (!SkeletalMeshObject)
+	{
+		return;
+	}
+
+	const uint64 KernelOutputMask = PerKernelMasks.FindChecked(Context.GraphKernelIndex).OutputMask;
+
+	EMeshDeformerOutputBuffer DeformerOutputBuffers = EMeshDeformerOutputBuffer::None;
+
+	if (KernelOutputMask & static_cast<uint64>(ESkinnedMeshWriteDataInterfaceOutputSelectorMask::Position))
+	{
+		DeformerOutputBuffers |= EMeshDeformerOutputBuffer::SkinnedMeshPosition;
+	}
+	if ((KernelOutputMask & static_cast<uint64>(ESkinnedMeshWriteDataInterfaceOutputSelectorMask::TangentX)) ||
+		(KernelOutputMask & static_cast<uint64>(ESkinnedMeshWriteDataInterfaceOutputSelectorMask::TangentZ)))
+	{
+		DeformerOutputBuffers |= EMeshDeformerOutputBuffer::SkinnedMeshTangents;
+	}
+	if (KernelOutputMask & static_cast<uint64>(ESkinnedMeshWriteDataInterfaceOutputSelectorMask::Color))
+	{
+		DeformerOutputBuffers |= EMeshDeformerOutputBuffer::SkinnedMeshVertexColor;
+	}
+
+	FOptimusSkinnedMeshTrackingExtension::MarkDeformed(Context.GraphBuilder, SceneInterface, ComponentId, SkeletalMeshObject, DeformerOutputBuffers, ExecutionGroup);
 }
 
 void FOptimusSkinnedMeshWriteDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
@@ -315,8 +357,6 @@ void FOptimusSkinnedMeshWriteDataProviderProxy::GatherDispatchData(FDispatchData
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
-		FSkelMeshRenderSection const& RenderSection = LodRenderData->RenderSections[InvocationIndex];
-
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.NumVertices =LodRenderData->GetNumVertices();
 		Parameters.PositionBufferUAV = PositionBufferUAV;
@@ -342,8 +382,10 @@ void FOptimusSkinnedMeshWriteDataProviderProxy::GetReadbackData(TArray<FReadback
 		{
 			GeometryReadback->GeometryReadbackRequests.Add(MoveTemp(Request));
 		}
+		GeometryReadbackRequests.Reset();
 		GeometryReadback->SkeletalMesh = SkeletalMeshAsset;
-		GeometryReadback->LodIndex = SkeletalMeshObject->GetLOD();
+		FSkeletalMeshObject* ReadbackMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+		GeometryReadback->LodIndex = ReadbackMeshObject ? ReadbackMeshObject->GetLOD() : 0;
 
 		auto SetupBufferReadback = [&OutReadbackData, this](FRDGBuffer* GPUBuffer, FBufferReadback& BufferReadback)
 		{

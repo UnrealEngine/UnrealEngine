@@ -14,7 +14,7 @@ class IFilter
 public:
 	typedef TItemType ItemType;
 
-	virtual ~IFilter(){ }
+	virtual ~IFilter()= default;
 	
 	/** Convenience function for identifying types of filter in logging, telemetry, etc. */
 	virtual FString GetName() const { return FString{}; };

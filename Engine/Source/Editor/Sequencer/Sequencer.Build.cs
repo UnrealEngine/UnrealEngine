@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class Sequencer : ModuleRules
 {
 	public Sequencer(ReadOnlyTargetRules Target) : base(Target)
@@ -14,6 +15,7 @@ public class Sequencer : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"ActorPickerMode",
 				"AppFramework", 
 				"ApplicationCore",
 				"AssetRegistry",
@@ -23,8 +25,10 @@ public class Sequencer : ModuleRules
 				"Core", 
 				"CoreUObject", 
 				"CurveEditor",
+				"DeveloperSettings",
 				"InputCore",
 				"Engine", 
+				"EditorInteractiveToolsFramework",
 				"Slate", 
 				"SlateCore",
 				"SceneOutliner",
@@ -52,9 +56,15 @@ public class Sequencer : ModuleRules
 				"TypedElementRuntime",
 				"UniversalObjectLocator",
 				"UniversalObjectLocatorEditor",
-				"RenderCore"
-				}
+				"RenderCore",
+				"WorkspaceMenuStructure"
+			}
 			);
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("WorkspaceMenuStructure");
+		}
 
 		CircularlyReferencedDependentModules.AddRange(
 			new string[] {

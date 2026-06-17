@@ -33,4 +33,5 @@ private:
 	FString DestinationFolder;
 	bool bReportOnly;
 	bool bRemoveContentBundleAction;
+	bool bDeleteHLODs;
 };

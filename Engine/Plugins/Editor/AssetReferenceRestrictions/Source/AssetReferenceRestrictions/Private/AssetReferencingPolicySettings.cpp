@@ -31,9 +31,10 @@ UAssetReferencingPolicySettings::UAssetReferencingPolicySettings(const FObjectIn
 #if WITH_EDITOR
 void UAssetReferencingPolicySettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	UAssetReferencingPolicySubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetReferencingPolicySubsystem>();
-	check(Subsystem);
-	Subsystem->GetDomainDB()->MarkDirty();
+	if (UAssetReferencingPolicySubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetReferencingPolicySubsystem>())
+	{
+		Subsystem->GetDomainDB()->MarkDirty();
+	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
@@ -55,9 +56,10 @@ TArray<FString> UAssetReferencingPolicySettings::GetListOfDomains(bool bAllowPlu
 
 	if (bAllowPlugins)
 	{
-		UAssetReferencingPolicySubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetReferencingPolicySubsystem>();
-		check(Subsystem);
-		Result.Append(Subsystem->GetDomainDB()->GetDomainsDefinedByPlugins());
+		if (UAssetReferencingPolicySubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetReferencingPolicySubsystem>())
+		{
+			Result.Append(Subsystem->GetDomainDB()->GetDomainsDefinedByPlugins());
+		}
 	}
 
 	if (bAllowEngine)

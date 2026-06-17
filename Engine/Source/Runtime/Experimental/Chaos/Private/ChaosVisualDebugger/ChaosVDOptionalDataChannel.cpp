@@ -26,9 +26,10 @@ FAutoConsoleCommand SetCVDDataChannelEnabledCommand(
 
 			for (const FString& ChannelName : ParsedChannels)
 			{
-				if (const TSharedPtr<FChaosVDOptionalDataChannel> ChannelInstance = FChaosVDDataChannelsManager::Get().GetChannelById(FName(ChannelName)))
+				TWeakPtr<FChaosVDOptionalDataChannel> ChannelInstance = FChaosVDDataChannelsManager::Get().GetChannelById(FName(ChannelName));
+				if (TSharedPtr<FChaosVDOptionalDataChannel> LockedChannelInstance = ChannelInstance.Pin())
 				{
-					ChannelInstance->SetChannelEnabled(bNewEnabledState);
+					LockedChannelInstance->SetChannelEnabled(bNewEnabledState);
 				}
 			}
 		}
@@ -37,9 +38,14 @@ FAutoConsoleCommand SetCVDDataChannelEnabledCommand(
 
 namespace Chaos::VisualDebugger
 {
+	FChaosVDOptionalDataChannel::~FChaosVDOptionalDataChannel()
+	{
+		FChaosVDDataChannelsManager::Get().UnregisterChannel(*ChannelId);
+	}
+	
 	void FChaosVDOptionalDataChannel::Initialize()
 	{
-		FChaosVDDataChannelsManager::Get().RegisterChannel(AsShared());
+		FChaosVDDataChannelsManager::Get().RegisterChannel(AsWeak());
 	}
 
 	const FText& FChaosVDOptionalDataChannel::GetDisplayName() const
@@ -73,6 +79,14 @@ namespace Chaos::VisualDebugger
 
 		return NewChannel;
 	}
+
+	TSharedPtr<FChaosVDOptionalDataChannel> CreateDataChannelShared(FName InChannelID, const TSharedRef<FText>& InDisplayName, EChaosVDDataChannelInitializationFlags InitializationFlags)
+	{
+		TSharedPtr<FChaosVDOptionalDataChannel> NewChannel = MakeShared<FChaosVDOptionalDataChannel>(MakeShared<FName>(InChannelID), InDisplayName, InitializationFlags);
+		NewChannel->Initialize();
+
+		return NewChannel;
+	}
 }
 
 CVD_DEFINE_OPTIONAL_DATA_CHANNEL(Default, EChaosVDDataChannelInitializationFlags::StartEnabled);
@@ -90,5 +104,7 @@ CVD_DEFINE_OPTIONAL_DATA_CHANNEL(JointNonLinearConstraints, EChaosVDDataChannelI
 CVD_DEFINE_OPTIONAL_DATA_CHANNEL(CharacterGroundConstraints, EChaosVDDataChannelInitializationFlags::CanChangeEnabledState);
 CVD_DEFINE_OPTIONAL_DATA_CHANNEL(AccelerationStructures, EChaosVDDataChannelInitializationFlags::CanChangeEnabledState);
 CVD_DEFINE_OPTIONAL_DATA_CHANNEL(ClusterParticlesChildData, EChaosVDDataChannelInitializationFlags::CanChangeEnabledState);
+CVD_DEFINE_OPTIONAL_DATA_CHANNEL(CameraPaths, EChaosVDDataChannelInitializationFlags::StartEnabled | EChaosVDDataChannelInitializationFlags::CanChangeEnabledState);
+CVD_DEFINE_OPTIONAL_DATA_CHANNEL(ResimDetails, EChaosVDDataChannelInitializationFlags::CanChangeEnabledState);
 
 #endif

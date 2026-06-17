@@ -15,6 +15,10 @@
 #include "SGraphEditorActionMenuAI.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "GraphDiffControl.h"
+#include "Editor.h"
+#include "SourceCodeNavigation.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeGraphNode)
 
@@ -393,6 +397,51 @@ void UBehaviorTreeGraphNode::AddContextMenuActionsServices(UToolMenu* Menu, cons
 		LOCTEXT("AddService", "Add Service..." ),
 		LOCTEXT("AddServiceTooltip", "Adds new service as a subnode" ),
 		FNewToolMenuDelegate::CreateUObject(this, &UBehaviorTreeGraphNode::CreateAddServiceSubMenu, (UEdGraph*)Context->Graph));
+}
+
+void UBehaviorTreeGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const
+{
+	Super::GetNodeContextMenuActions(Menu, Context);
+
+	const UBTNode* BTNode = Cast<UBTNode>(NodeInstance);
+	if (BTNode == nullptr)
+	{
+		return;
+	}
+
+	const UClass* NodeClass = BTNode->GetClass();
+	if (NodeClass && !NodeClass->ClassGeneratedBy && FSourceCodeNavigation::CanNavigateToClass(NodeClass))
+	{
+		FToolMenuSection& Section = Menu->FindOrAddSection("BehaviorTreeGraphNode_SourceCode");
+		Section.AddMenuEntry(
+			"OpenSourceCode",
+			FText::Format( LOCTEXT("OpenSourceCodeFor", "Open Source Code for {0}"), FText::FromString(NodeClass->GetAuthoredName())),
+			LOCTEXT("OpenSourceCodeTooltip", "Open the C++ source file for this node"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.C++"),
+			FUIAction(FExecuteAction::CreateLambda([NodeClass]()
+			{
+				FSourceCodeNavigation::NavigateToClass(NodeClass);
+			}))
+		);
+	}
+	else if (NodeClass && NodeClass->ClassGeneratedBy)
+	{
+		UObject* BlueprintAsset = NodeClass->ClassGeneratedBy;
+		FToolMenuSection& Section = Menu->FindOrAddSection("BehaviorTreeGraphNode_Blueprint");
+		Section.AddMenuEntry(
+			"OpenBlueprint",
+			FText::Format(LOCTEXT("OpenBlueprintFor", "Open Blueprint for {0}"), FText::FromString(NodeClass->GetAuthoredName())),
+			LOCTEXT("OpenBlueprintTooltip", "Open the Blueprint asset for this node"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Blueprint"),
+			FUIAction(FExecuteAction::CreateLambda([BlueprintAsset]()
+			{
+				if (BlueprintAsset)
+				{
+					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(BlueprintAsset);
+				}
+			}))
+		);
+	}
 }
 
 void UBehaviorTreeGraphNode::ClearDebuggerState()

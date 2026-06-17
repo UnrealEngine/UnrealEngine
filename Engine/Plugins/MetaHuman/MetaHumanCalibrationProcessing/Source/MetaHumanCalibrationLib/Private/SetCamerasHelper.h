@@ -17,13 +17,13 @@ namespace UE
 		 * @param[in] InCalibration An array of camera calibrations.
 		 * @param[out] OutCameras The cameras in the form required by the titan API
 		 */
-		void SetCamerasHelper(const TArray<FCameraCalibration>& InCalibrations, std::map<std::string, TITAN_API_NAMESPACE::OpenCVCamera>& OutCameras);
+		void SetCamerasHelper(const TArray<FCameraCalibration>& InCalibrations, std::map<std::string, TITAN_API_NAMESPACE::OpenCVCameraD>& OutCameras);
 
 		/**
 		 * Convert a map of the titan API cameras to an array of camera calibrations
 		 * @param[in] InCameras A map of the cameras in form given by the titan API
 		 * @param[out] OutCalibrations An array of camera calibrations
 		 */
-		void GetCalibrationsHelper(const std::map<std::string, TITAN_API_NAMESPACE::OpenCVCamera>& InCameras, TArray<FCameraCalibration>& OutCalibrations);
+		void GetCalibrationsHelper(const std::map<std::string, TITAN_API_NAMESPACE::OpenCVCameraD>& InCameras, TArray<FCameraCalibration>& OutCalibrations);
     }
 }

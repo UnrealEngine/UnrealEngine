@@ -6,6 +6,7 @@
 #include "AudioParameterControllerInterface.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "IAudioParameterTransmitter.h"
+#include "Interfaces/IPluginManager.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
 #include "Interfaces/MetasoundInputFormatInterfaces.h"
@@ -26,8 +27,35 @@
 
 namespace Metasound::Engine
 {
+	namespace InterfacePrivate
+	{
+		struct FDefaultTransform : public Frontend::IBuilderVersionTransform
+		{
+			const FMetasoundFrontendVersion Version;
+
+			FDefaultTransform(FMetasoundFrontendVersion InVersion)
+				: Version(InVersion)
+			{
+			}
+
+			virtual ~FDefaultTransform() = default;
+
+			virtual const FMetasoundFrontendVersion& GetVersion() const override
+			{
+				return Version;
+			}
+
+			virtual bool Transform(FMetaSoundFrontendDocumentBuilder& InOutBuilder) const override
+			{
+				InOutBuilder.AddInterface(Version.Name);
+				return true;
+			}
+		};
+	}
+
 	FInterfaceRegistryEntry::FInterfaceRegistryEntry(FMetasoundFrontendInterface&& InInterface, FName InRouterName, bool bInIsDeprecated)
 		: Interface(MoveTemp(InInterface))
+		, UpdateTransform(MakeShareable(new InterfacePrivate::FDefaultTransform(Interface.Metadata.Version)))
 		, RouterName(InRouterName)
 		, bIsDeprecated(bInIsDeprecated)
 	{
@@ -35,17 +63,53 @@ namespace Metasound::Engine
 
 	FInterfaceRegistryEntry::FInterfaceRegistryEntry(const FMetasoundFrontendInterface& InInterface, FName InRouterName, bool bInIsDeprecated)
 		: Interface(InInterface)
+		, UpdateTransform(MakeShareable(new InterfacePrivate::FDefaultTransform(Interface.Metadata.Version)))
 		, RouterName(InRouterName)
 		, bIsDeprecated(bInIsDeprecated)
 	{
 	}
 
-	FInterfaceRegistryEntry::FInterfaceRegistryEntry(const FMetasoundFrontendInterface& InInterface, TUniquePtr<Frontend::IDocumentTransform>&& InUpdateTransform, FName InRouterName, bool bInIsDeprecated)
-		: Interface(InInterface)
-		, UpdateTransform(MoveTemp(InUpdateTransform))
+	FInterfaceRegistryEntry::FInterfaceRegistryEntry(FMetasoundFrontendInterface InInterface, TUniquePtr<Frontend::IBuilderVersionTransform>&& InUpdateTransform, FName InRouterName, bool bInIsDeprecated)
+		: Interface(MoveTemp(InInterface))
+		, UpdateTransform(MakeShareable(InUpdateTransform.Release()))
 		, RouterName(InRouterName)
 		, bIsDeprecated(bInIsDeprecated)
 	{
+		check(UpdateTransform.IsValid());
+	}
+
+	FInterfaceRegistryEntry::FInterfaceRegistryEntry(const FMetasoundFrontendInterface& InInterface, TUniquePtr<Frontend::IDocumentTransform>&& InUpdateTransform, FName InRouterName, bool bInIsDeprecated)
+		: Interface(InInterface)
+		, RouterName(InRouterName)
+		, bIsDeprecated(bInIsDeprecated)
+	{
+		using FDocTransform = TUniquePtr<Frontend::IDocumentTransform>;
+
+		struct FDefaultBuilderTransform : public Frontend::IBuilderVersionTransform
+		{
+			FDocTransform DocTransform;
+			FMetasoundFrontendVersion Version;
+
+			FDefaultBuilderTransform(const FMetasoundFrontendVersion& UpdateVersion, FDocTransform&& InTransform)
+				: DocTransform(MoveTemp(InTransform))
+				, Version(UpdateVersion)
+			{
+			}
+
+			virtual ~FDefaultBuilderTransform() = default;
+
+			virtual const FMetasoundFrontendVersion& GetVersion() const
+			{
+				return Version;
+			}
+
+			virtual bool Transform(FMetaSoundFrontendDocumentBuilder& InOutBuilder) const override
+			{
+				DocTransform->Transform(InOutBuilder.GetMetasoundAsset().GetDocumentHandle());
+				return true;
+			}
+		};
+		UpdateTransform = MakeShareable(new FDefaultBuilderTransform(Interface.Metadata.Version, MoveTemp(InUpdateTransform)));
 	}
 
 	FName FInterfaceRegistryEntry::GetRouterName() const
@@ -64,23 +128,18 @@ namespace Metasound::Engine
 	}
 
 	bool FInterfaceRegistryEntry::UpdateRootGraphInterface(Frontend::FDocumentHandle InDocument) const
-	{
-		if (UpdateTransform.IsValid())
-		{
-			return UpdateTransform->Transform(InDocument);
-		}
-		
+	{		
 		return false;
 	}
 
 	bool FInterfaceRegistryEntry::UpdateRootGraphInterface(FMetaSoundFrontendDocumentBuilder& InDocumentBuilder) const
 	{
-		if (UpdateTransform.IsValid())
-		{
-			return UpdateRootGraphInterface(InDocumentBuilder.GetMetasoundAsset().GetDocumentHandle());
-		}
+		return false;
+	}
 
-		return InDocumentBuilder.AddInterface(GetInterface().Metadata.Version.Name);
+	TSharedRef<Frontend::IBuilderVersionTransform> FInterfaceRegistryEntry::GetUpdateTransform() const
+	{
+		return UpdateTransform.ToSharedRef();
 	}
 
 	void RegisterAudioFormatInterfaces()
@@ -105,6 +164,14 @@ namespace Metasound::Engine
 			Reg.RegisterInterface(MakeUnique<FInterfaceRegistryEntry>(OutputFormatQuadInterface::CreateInterface()));
 			Reg.RegisterInterface(MakeUnique<FInterfaceRegistryEntry>(OutputFormatFiveDotOneInterface::CreateInterface()));
 			Reg.RegisterInterface(MakeUnique<FInterfaceRegistryEntry>(OutputFormatSevenDotOneInterface::CreateInterface()));
+		}
+
+		// Channel Agnostic (CAT) format interfaces — only registered when MetasoundExperimental plugin is enabled.
+		// Without this gate, CAT output would appear as an option even without the experimental plugin loaded.
+		if (IPluginManager::Get().FindEnabledPlugin(TEXT("MetasoundExperimental")))
+		{
+			Reg.RegisterInterface(MakeUnique<FInterfaceRegistryEntry>(InputFormatChannelAgnosticInterface::CreateInterface()));
+			Reg.RegisterInterface(MakeUnique<FInterfaceRegistryEntry>(OutputFormatChannelAgnosticInterface::CreateInterface()));
 		}
 	}
 
@@ -133,7 +200,7 @@ namespace Metasound::Engine
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Parameter interface '%s' not supported by MetaSounds"), *Interface->GetName().ToString());
+				UE_LOGF(LogMetaSound, Warning, "Parameter interface '%ls' not supported by MetaSounds", *Interface->GetName().ToString());
 			}
 		};
 

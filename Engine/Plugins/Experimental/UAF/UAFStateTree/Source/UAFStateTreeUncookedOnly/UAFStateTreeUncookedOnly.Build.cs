@@ -27,6 +27,7 @@ namespace UnrealBuildTool.Rules
 					"UAFUncookedOnly",
 					"UAFStateTree",
 					"UAFAnimGraph",
+					"UAFAnimNode",
 					"UAFAnimGraphUncookedOnly"
 				}
 			);

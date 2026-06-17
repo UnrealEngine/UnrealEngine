@@ -109,7 +109,7 @@ void FCameraCalibrationStepsController::CreateSteps()
 
 	if (!Subsystem)
 	{
-		UE_LOG(LogCameraCalibrationEditor, Error, TEXT("Could not find UCameraCalibrationSubsystem"));
+		UE_LOGF(LogCameraCalibrationEditor, Error, "Could not find UCameraCalibrationSubsystem");
 		return;
 	}
 
@@ -413,7 +413,7 @@ void FCameraCalibrationStepsController::InitializeMediaPlayer()
 
 	if (!InternalMediaPlayer.IsValid())
 	{
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to create MediaPlayer"));
+		UE_LOGF(LogCameraCalibrationEditor, Warning, "Failed to create MediaPlayer");
 		Cleanup();
 		return;
 	}
@@ -1264,22 +1264,31 @@ bool FCameraCalibrationStepsController::CalculateNormalizedMouseClickPosition(co
 
 	if (ViewportPortion == ESimulcamViewportPortion::CameraFeed)
 	{
-		ULensFile* LensFilePtr = GetLensFile();
-		if (!LensFilePtr)
+		FIntRect CropRegion;
+		FIntPoint CropSize;
+		if (!CalculateCameraFeedCropRegion(CropRegion, CropSize))
 		{
 			return false;
 		}
-
-		const FIntPoint CameraFeedDimensions = LensFilePtr->CameraFeedInfo.GetDimensions();
+		
 		const FIntPoint MediaOverlayResolution = GetMediaOverlayResolution();
+		
+		// Convert normalized viewport coordinates to media texture coordinates
+		const float MediaX = XNormalized * MediaOverlayResolution.X;
+		const float MediaY = YNormalized * MediaOverlayResolution.Y;
+		
+		// Check if the click is within the cropped region
+		if (MediaX < CropRegion.Min.X || MediaX > CropRegion.Max.X ||
+		    MediaY < CropRegion.Min.Y || MediaY > CropRegion.Max.Y)
+		{
+			return false;
+		}
+		
+		// Map from cropped region to normalized camera feed coordinates
+		XNormalized = (MediaX - CropRegion.Min.X) / CropSize.X;
+		YNormalized = (MediaY - CropRegion.Min.Y) / CropSize.Y;
 
-		const float AspectRatioCorrectionX = MediaOverlayResolution.X / (float)CameraFeedDimensions.X;
-		const float AspectRatioCorrectionY = MediaOverlayResolution.Y / (float)CameraFeedDimensions.Y;
-
-		XNormalized = ((XNormalized - 0.5f) * AspectRatioCorrectionX) + 0.5f;
-		YNormalized = ((YNormalized - 0.5f) * AspectRatioCorrectionY) + 0.5f;
-
-		// If the scaled values for X or Y are outside the range of [0,1], then the position is invalid (not on the camera feed)
+		// Ensure normalized values are within valid range (defensive check)
 		if (XNormalized < 0.0f || XNormalized > 1.0f || YNormalized < 0.0f || YNormalized > 1.0f)
 		{
 			return false;
@@ -1350,20 +1359,42 @@ bool FCameraCalibrationStepsController::ReadMediaPixels(TArray<FColor>& Pixels, 
 	if ((ViewportPortion == ESimulcamViewportPortion::CameraFeed) && LensFilePtr->CameraFeedInfo.IsValid())
 	{
 		Size = LensFilePtr->CameraFeedInfo.GetDimensions();
+		
+		// Protect against invalid dimensions
+		if (Size.X <= 0 || Size.Y <= 0)
+		{
+			OutErrorMessage = LOCTEXT("InvalidCameraFeedDimensions", "Camera feed dimensions are invalid (zero or negative).");
+			return false;
+		}
+		
 		Pixels.SetNumUninitialized(Size.X * Size.Y);
 
 		const FIntPoint MediaResolution = MediaRenderTarget->GetSizeXY();
-		const FIntPoint MediaCenterPoint = MediaResolution / 2;
-		const float AspectRatioCorrectionX = MediaResolution.X / (float)Size.X;
-		const float AspectRatioCorrectionY = MediaResolution.Y / (float)Size.Y;
-
-		// Only return pixels from the actual camera feed (which may be smaller than the full media render target)
+		
+		// Protect against invalid media resolution
+		if (MediaResolution.X <= 0 || MediaResolution.Y <= 0)
+		{
+			OutErrorMessage = LOCTEXT("InvalidMediaResolution", "Media resolution is invalid (zero or negative).");
+			return false;
+		}
+		
+		// Use the common function to calculate crop region
+		FIntRect CropRegion;
+		FIntPoint CropSize;
+		if (!CalculateCameraFeedCropRegion(CropRegion, CropSize))
+		{
+			OutErrorMessage = LOCTEXT("InvalidCropCalculation", "Failed to calculate valid crop region.");
+			return false;
+		}
+		
+		// Map each output pixel to the fitted media region
 		for (int32 YCoordinate = 0; YCoordinate < Size.Y; YCoordinate++)
 		{
 			for (int32 XCoordinate = 0; XCoordinate < Size.X; XCoordinate++)
 			{
-				const int32 ScaledX = (((XCoordinate * AspectRatioCorrectionX) - MediaCenterPoint.X) / AspectRatioCorrectionX) + MediaCenterPoint.X;
-				const int32 ScaledY = (((YCoordinate * AspectRatioCorrectionY) - MediaCenterPoint.Y) / AspectRatioCorrectionY) + MediaCenterPoint.Y;
+				// Map output coordinates to crop region coordinates
+				const int32 ScaledX = CropRegion.Min.X + (XCoordinate * CropSize.X) / Size.X;
+				const int32 ScaledY = CropRegion.Min.Y + (YCoordinate * CropSize.Y) / Size.Y;
 
 				Pixels[YCoordinate * Size.X + XCoordinate] = MediaPixels[ScaledY * MediaResolution.X + ScaledX];
 			}
@@ -1395,6 +1426,51 @@ void FCameraCalibrationStepsController::OnActiveMediaProfileChanged(UMediaProfil
 	}
 
 	ClearMedia();
+}
+
+bool FCameraCalibrationStepsController::CalculateCameraFeedCropRegion(FIntRect& OutCropRegion, FIntPoint& OutCropSize) const
+{
+	ULensFile* LensFilePtr = GetLensFile();
+	if (!LensFilePtr || !LensFilePtr->CameraFeedInfo.IsValid())
+	{
+		return false;
+	}
+
+	const FIntPoint CameraFeedDimensions = LensFilePtr->CameraFeedInfo.GetDimensions();
+	const FIntPoint MediaResolution = GetMediaOverlayResolution();
+	
+	// Protect against invalid dimensions
+	if (CameraFeedDimensions.X <= 0 || CameraFeedDimensions.Y <= 0 || 
+	    MediaResolution.X <= 0 || MediaResolution.Y <= 0)
+	{
+		return false;
+	}
+	
+	// Calculate the center-crop/fit region
+	const float MediaAspect = (float)MediaResolution.X / (float)MediaResolution.Y;
+	const float DesiredAspect = (float)CameraFeedDimensions.X / (float)CameraFeedDimensions.Y;
+	
+	if (MediaAspect > DesiredAspect)
+	{
+		// Media is wider - fit by height, center horizontally
+		OutCropSize.Y = MediaResolution.Y;
+		OutCropSize.X = FMath::RoundToInt(MediaResolution.Y * DesiredAspect);
+		OutCropRegion.Min.X = (MediaResolution.X - OutCropSize.X) / 2;
+		OutCropRegion.Min.Y = 0;
+	}
+	else
+	{
+		// Media is taller - fit by width, center vertically
+		OutCropSize.X = MediaResolution.X;
+		OutCropSize.Y = FMath::RoundToInt(MediaResolution.X / DesiredAspect);
+		OutCropRegion.Min.X = 0;
+		OutCropRegion.Min.Y = (MediaResolution.Y - OutCropSize.Y) / 2;
+	}
+	
+	OutCropRegion.Max = OutCropRegion.Min + OutCropSize;
+	
+	// Validate crop size
+	return (OutCropSize.X > 0 && OutCropSize.Y > 0);
 }
 
 #undef LOCTEXT_NAMESPACE

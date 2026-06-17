@@ -76,7 +76,7 @@ namespace AutomationTool
 
 		private static void GetFileListByPatchLayers(FileInfo[] PakFiles, out List<string>[] PatchLayers)
 		{
-			var SortedLayers = SortFilesByPatchLayers(PakFiles);
+			List<FileInfo>[] SortedLayers = SortFilesByPatchLayers(PakFiles);
 
 			PatchLayers = SortedLayers.Select(patchLayer => patchLayer.Select(fileInfo => fileInfo.Name).ToList()).ToArray();
 		}
@@ -94,7 +94,7 @@ namespace AutomationTool
 		/// <returns></returns>
 		public static void ExtractPakFiles(DirectoryInfo SourceDirectory, string TargetDirectory, string CryptoKeysFilename, string AdditionalArgs, bool bExtractByLayers, FileReference ProjectFile=null)
 		{
-			var PakFiles = SourceDirectory.GetFiles("*.pak", SearchOption.TopDirectoryOnly);
+			FileInfo[] PakFiles = SourceDirectory.GetFiles("*.pak", SearchOption.TopDirectoryOnly);
 
 			if (bExtractByLayers)
 			{

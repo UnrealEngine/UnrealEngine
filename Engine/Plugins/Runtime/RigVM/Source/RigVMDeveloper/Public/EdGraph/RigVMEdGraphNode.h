@@ -4,15 +4,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
+#include "Kismet2/Kismet2NameValidators.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-#include "RigVMModel/RigVMGraph.h"
 #include "Blueprint/BlueprintExtension.h"
 #include "RigVMEdGraphNode.generated.h"
 
 #define UE_API RIGVMDEVELOPER_API
 
-class IRigVMAssetInterface;
+class IRigVMEditorAssetInterface;
 class URigVMBlueprint;
 class FBlueprintActionDatabaseRegistrar;
 class UEdGraph;
@@ -158,9 +158,9 @@ public:
 	UE_API void CopyPinDefaultsToModel(UEdGraphPin* Pin, bool bUndo = false, bool bPrintPythonCommand = false);
 
 	/** Get the blueprint that this node is contained within */
-	UE_DEPRECATED(5.7, "Please use FRigVMAssetInterfacePtr GetAsset() const")
+	UE_DEPRECATED(5.7, "Please use FRigVMEditorAssetInterfacePtr GetAsset() const")
 	UE_API URigVMBlueprint* GetBlueprint() const;
-	UE_API FRigVMAssetInterfacePtr GetAsset() const;
+	UE_API FRigVMEditorAssetInterfacePtr GetAsset() const;
 
 	/** Get the VM model this node lives within */
 	UE_API URigVMGraph* GetModel() const;
@@ -292,8 +292,6 @@ protected:
 
 	/** Sets the body + title color from a color provided by the model */
 	UE_API void SetColorFromModel(const FLinearColor& InColor);
-
-	UE_API UClass* GetRigVMGeneratedClass() const;
 
 	static UE_API FEdGraphPinType GetPinTypeForModelPin(const URigVMPin* InModelPin);
 	static UE_API FEdGraphPinType GetPinTypeForCategoryPin();

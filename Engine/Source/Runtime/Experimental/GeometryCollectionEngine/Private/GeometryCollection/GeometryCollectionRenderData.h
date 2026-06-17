@@ -8,6 +8,7 @@
 #include "Rendering/NaniteResources.h"
 #include "Rendering/PositionVertexBuffer.h"
 #include "Rendering/StaticMeshVertexBuffer.h"
+#include "RayTracingGeometry.h"
 
 class FGeometryCollection;
 class UGeometryCollection;
@@ -105,6 +106,15 @@ struct FGeometryCollectionMeshDescription
 	void Serialize(FArchive& Ar);
 };
 
+#if RHI_RAYTRACING
+/** Set of resources required to ray trace a geometry collection. */
+struct FGeometryCollectionRayTracingResources
+{
+	RayTracing::FGeometryGroupHandle GroupHandle;
+	TArray<FRayTracingGeometry> PartGeometries;
+};
+#endif
+
 /** Built render data compiled and ready for use by the geometry collection scene proxy. */
 class FGeometryCollectionRenderData
 {
@@ -155,6 +165,10 @@ public:
 
 	/** Object local bounds before any animation. */
 	FBoxSphereBounds PreSkinnedBounds = FBoxSphereBounds(ForceInitToZero);
+
+#if RHI_RAYTRACING
+	FGeometryCollectionRayTracingResources RayTracingResource;
+#endif
 
 private:
 	bool bIsInitialized = false;

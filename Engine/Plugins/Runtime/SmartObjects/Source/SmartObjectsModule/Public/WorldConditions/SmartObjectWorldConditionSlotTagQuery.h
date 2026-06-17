@@ -30,9 +30,7 @@ struct FSmartObjectWorldConditionSlotTagQuery : public FSmartObjectWorldConditio
 	using FStateType = FSmartObjectWorldConditionSlotTagQueryState;
 
 protected:
-#if WITH_EDITOR
 	UE_API virtual FText GetDescription() const override;
-#endif
 	virtual TObjectPtr<const UStruct>* GetRuntimeStateType() const override
 	{
 		static TObjectPtr<const UStruct> Ptr{FStateType::StaticStruct()};

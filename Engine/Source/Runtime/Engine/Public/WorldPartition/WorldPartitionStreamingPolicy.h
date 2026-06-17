@@ -12,6 +12,7 @@
 #include "Async/TaskGraphFwd.h"
 #include "Containers/Set.h"
 #include "Misc/CoreDelegates.h"
+#include "ProfilingDebugging/WorldStreamingTrace.h"
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
 #include "WorldPartition/WorldPartitionStreamingSource.h"
@@ -67,6 +68,10 @@ struct FWorldPartitionUpdateStreamingTargetState
 
 	bool bUpdateServerEpoch = false;
 
+#if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+	TArray<TPair<FGuid, float>> DeferredPriorityTraceData;
+#endif
+
 	bool IsEmpty() const;
 	void Reset();
 };
@@ -108,9 +113,6 @@ public:
 	virtual void OnCellShown(const UWorldPartitionRuntimeCell* InCell);
 	virtual void OnCellHidden(const UWorldPartitionRuntimeCell* InCell);
 
-	UE_DEPRECATED(5.3, "CanAddLoadedLevelToWorld is deprecated.")
-	virtual bool CanAddLoadedLevelToWorld(class ULevel* InLevel) const { return true; }
-
 #if WITH_EDITOR
 	virtual TSubclassOf<class UWorldPartitionRuntimeCell> GetRuntimeCellClass() const PURE_VIRTUAL(UWorldPartitionStreamingPolicy::GetRuntimeCellClass, return UWorldPartitionRuntimeCell::StaticClass(); );
 
@@ -119,8 +121,6 @@ public:
 	virtual void SetContainerResolver(const FWorldPartitionRuntimeContainerResolver& InContainerResolver) {}
 	virtual void RemapSoftObjectPath(FSoftObjectPath& ObjectPath) const {}
 
-	UE_DEPRECATED(5.4, "Use StoreStreamingContentToExternalStreamingObject instead.")
-	virtual bool StoreToExternalStreamingObject(URuntimeHashExternalStreamingObjectBase& OutExternalStreamingObject) { return StoreStreamingContentToExternalStreamingObject(OutExternalStreamingObject); }
 	virtual bool StoreStreamingContentToExternalStreamingObject(URuntimeHashExternalStreamingObjectBase& OutExternalStreamingObject) { return true; }
 	virtual bool ConvertContainerPathToEditorPath(const FActorContainerID& InContainerID, const FSoftObjectPath& InPath, FSoftObjectPath& OutPath) const { return false; }
 #endif
@@ -152,8 +152,6 @@ protected:
 	virtual void GetCellsToReprioritize(TArray<const UWorldPartitionRuntimeCell*>& OutToLoadCells, TArray<const UWorldPartitionRuntimeCell*>& OutToActivateCells);
 	virtual void UpdateStreamingSources(bool bCanOptimizeUpdate);
 
-	UE_DEPRECATED(5.6, "Use version that also sets if streaming should block on slow loading")
-	void UpdateStreamingPerformance(EWorldPartitionStreamingPerformance NewStreamingPerformance);
 	void UpdateStreamingPerformance(EWorldPartitionStreamingPerformance NewStreamingPerformance, bool bBlockOnSlowStreaming);
 	bool IsInBlockTillLevelStreamingCompleted(bool bIsCausedByBadStreamingPerformance = false) const;
 
@@ -184,6 +182,9 @@ private:
 		const bool bIsPlaybackEnabled;
 		const bool bMatchStarted;
 		const bool bShouldMergeStreamingSourceInfo;
+#if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+		const bool bShouldTraceContainerPriorities;
+#endif
 		const int32 PolicyUpdateStreamingStateEpoch;
 		const EWorldPartitionDataLayersLogicOperator DataLayersLogicOperator;
 		const FTransform WorldPartitionInstanceTransform;
@@ -192,6 +193,9 @@ private:
 		TSet<const UWorldPartitionRuntimeCell*>& FrameActivateCells;
 		TSet<const UWorldPartitionRuntimeCell*>& FrameLoadCells;
 		TSet<const UWorldPartitionRuntimeCell*>& FrameAnalysePerformanceCells;
+#if WITH_EDITOR
+		const FDynamicLoadingRangeScales DynamicLoadingRangeScales;
+#endif // WITH_EDITOR
 
 		const FWorldDataLayersEffectiveStates& GetWorldDataLayersEffectiveStates() const { return WorldDataLayersEffectiveStatesCopy.Get(WorldDataLayersEffectiveStatesRef); }
 	private:
@@ -267,9 +271,11 @@ private:
 	static FAutoConsoleVariableRef CVarAsyncUpdateStreamingStateEnabled;
 	static FAutoConsoleVariableRef CVarForceUpdateFrameCount;
 
-#if !UE_BUILD_SHIPPING
-	static void UpdateDebugCellsStreamingPriority(const TSet<const UWorldPartitionRuntimeCell*>& InActivateStreamingCells, const TSet<const UWorldPartitionRuntimeCell*>& InLoadStreamingCells, bool bInShouldMergeStreamingSourceInfo);
+#if !UE_BUILD_SHIPPING || UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+	static void UpdateDebugCellsStreamingPriority(const TSet<const UWorldPartitionRuntimeCell*>& InActivateStreamingCells, const TSet<const UWorldPartitionRuntimeCell*>& InLoadStreamingCells, bool bInShouldMergeStreamingSourceInfo, TArray<TPair<FGuid, float>>* OutTraceData);
+#endif
 
+#if !UE_BUILD_SHIPPING
 	double OnScreenMessageStartTime;
 	EWorldPartitionStreamingPerformance  OnScreenMessageStreamingPerformance;
 	bool bOnScreenMessageShouldBlock;

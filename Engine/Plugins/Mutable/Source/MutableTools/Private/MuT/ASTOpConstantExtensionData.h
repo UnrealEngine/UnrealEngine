@@ -18,18 +18,14 @@ namespace UE::Mutable::Private
 	class ASTOpConstantExtensionData final : public ASTOp
 	{
 	public:
-
-		//!
-		TSharedPtr<const FExtensionData> Value;
-
-	public:
+		PASSTHROUGH_ID ExtensionDataId = PASSTHROUGH_ID_INVALID;
 
 		// ASTOp interface
 		EOpType GetOpType() const override { return EOpType::ED_CONSTANT; }
 		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override {}
 		bool IsEqual(const ASTOp& OtherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef MapChild) const override;
-		uint64 Hash() const override;
+		uint32 Hash() const override;
 		void Link(FProgram& Program, FLinkerOptions*) override;
 	};
 

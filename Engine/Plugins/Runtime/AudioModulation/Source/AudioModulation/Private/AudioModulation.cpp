@@ -15,6 +15,7 @@
 #include "SoundModulationPatch.h"
 #include "SoundModulatorAsset.h"
 #include "UObject/NoExportTypes.h"
+#include "AudioModulationStatics.h"
 
 #if WITH_AUDIOMODULATION_METASOUND_SUPPORT
 #include "MetasoundDataTypeRegistrationMacro.h"
@@ -24,6 +25,8 @@
 REGISTER_METASOUND_DATATYPE(AudioModulation::FSoundModulatorAsset, "Modulator", Metasound::ELiteralType::UObjectProxy, USoundModulatorBase);
 REGISTER_METASOUND_DATATYPE(AudioModulation::FSoundModulationParameterAsset, "ModulationParameter", Metasound::ELiteralType::UObjectProxy, USoundModulationParameter);
 #endif // WITH_AUDIOMODULATION_METASOUND_SUPPORT
+
+
 
 namespace AudioModulationCVars
 {
@@ -57,9 +60,14 @@ namespace AudioModulation
 		ModSystem->OnAuditionEnd();
 	}
 
+	void FAudioModulationManager::GetControlBusAssetPath(TArray<FTopLevelAssetPath>& OutClassNames)
+	{
+		OutClassNames.Add(USoundControlBus::StaticClass()->GetClassPathName());
+	}
+
 	void FAudioModulationManager::ActivateBus(const USoundControlBus& InBus)
 	{
-		UE_LOG(LogAudioModulation, VeryVerbose, TEXT("FAudioModulationManager::ActivateBus is deprecated. Use UAudioModulationDestination API (see SetModulator) instead to enforce bus lifetime"));
+		UE_LOGF(LogAudioModulation, VeryVerbose, "FAudioModulationManager::ActivateBus is deprecated. Use UAudioModulationDestination API (see SetModulator) instead to enforce bus lifetime");
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ModSystem->ActivateBus(InBus);
@@ -73,21 +81,21 @@ namespace AudioModulation
 
 	void FAudioModulationManager::ActivateGenerator(const USoundModulationGenerator& InGenerator)
 	{
-		UE_LOG(LogAudioModulation, VeryVerbose, TEXT("FAudioModulationManager::ActivateGenerator is deprecated. Use UAudioModulationDestination API (see SetModulator) instead to enforce generator lifetime"));
+		UE_LOGF(LogAudioModulation, VeryVerbose, "FAudioModulationManager::ActivateGenerator is deprecated. Use UAudioModulationDestination API (see SetModulator) instead to enforce generator lifetime");
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ModSystem->ActivateGenerator(InGenerator);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	USoundControlBusMix* FAudioModulationManager::CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime, float ReleaseTime)
+	USoundControlBusMix* FAudioModulationManager::CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime, float ReleaseTime, UObject* InOuter)
 	{
-		return ModSystem->CreateBusMixFromValue(Name, Buses, Value, AttackTime, ReleaseTime);
+		return ModSystem->CreateBusMixFromValue(Name, Buses, Value, AttackTime, ReleaseTime, InOuter);
 	}
 
 	void FAudioModulationManager::DeactivateBus(const USoundControlBus& InBus)
 	{
-		UE_LOG(LogAudioModulation, VeryVerbose, TEXT("FAudioModulationManager::DeactivateBus is deprecated. Use UAudioModulationDestination API (see ClearModulator) instead to enforce bus lifetime."));
+		UE_LOGF(LogAudioModulation, VeryVerbose, "FAudioModulationManager::DeactivateBus is deprecated. Use UAudioModulationDestination API (see ClearModulator) instead to enforce bus lifetime.");
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ModSystem->DeactivateBus(InBus);
@@ -99,6 +107,11 @@ namespace AudioModulation
 		ModSystem->DeactivateBusMix(InBusMix);
 	}
 
+	void FAudioModulationManager::DeactivateBusMixByID(const uint32 ID)
+	{
+		ModSystem->DeactivateBusMixByID(ID);
+	}
+
 	void FAudioModulationManager::DeactivateAllBusMixes()
 	{
 		ModSystem->DeactivateAllBusMixes();
@@ -106,7 +119,7 @@ namespace AudioModulation
 
 	void FAudioModulationManager::DeactivateGenerator(const USoundModulationGenerator& InGenerator)
 	{
-		UE_LOG(LogAudioModulation, VeryVerbose, TEXT("FAudioModulationManager::DeactivateGenerator is deprecated. Use UAudioModulationDestination API (see ClearModulator) instead to enforce generator lifetime"));
+		UE_LOGF(LogAudioModulation, VeryVerbose, "FAudioModulationManager::DeactivateGenerator is deprecated. Use UAudioModulationDestination API (see ClearModulator) instead to enforce generator lifetime");
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ModSystem->DeactivateGenerator(InGenerator);
@@ -324,7 +337,7 @@ void FAudioModulationModule::StartupModule()
 	}
 
 #if WITH_AUDIOMODULATION_METASOUND_SUPPORT
-	UE_LOG(LogAudioModulation, Log, TEXT("Registering Modulation MetaSound Nodes..."));
+	UE_LOGF(LogAudioModulation, Log, "Registering Modulation MetaSound Nodes...");
 
 	// All MetaSound interfaces are required to be loaded prior to registering & loading MetaSound assets,
 	// so check that the MetaSoundEngine is loaded prior to pending Modulation defined classes
@@ -333,7 +346,7 @@ void FAudioModulationModule::StartupModule()
 	METASOUND_REGISTER_ITEMS_IN_MODULE
 #endif // WITH_AUDIOMODULATION_METASOUND_SUPPORT
 
-	UE_LOG(LogAudioModulation, Log, TEXT("Audio Modulation Initialized"));
+	UE_LOGF(LogAudioModulation, Log, "Audio Modulation Initialized");
 }
 
 void FAudioModulationModule::ShutdownModule()
@@ -342,11 +355,11 @@ void FAudioModulationModule::ShutdownModule()
 	IModularFeatures::Get().UnregisterModularFeature(FAudioModulationPluginFactory::GetModularFeatureName(), &ModulationPluginFactory);
 
 #if WITH_AUDIOMODULATION_METASOUND_SUPPORT
-	UE_LOG(LogAudioModulation, Log, TEXT("Unregistering Modulation MetaSound Nodes..."));
+	UE_LOGF(LogAudioModulation, Log, "Unregistering Modulation MetaSound Nodes...");
 	METASOUND_UNREGISTER_ITEMS_IN_MODULE
 #endif // WITH_AUDIOMODULATION_METASOUND_SUPPORT
 
-	UE_LOG(LogAudioModulation, Log, TEXT("Audio Modulation Shutdown"));
+	UE_LOGF(LogAudioModulation, Log, "Audio Modulation Shutdown");
 }
 
 #if WITH_AUDIOMODULATION_METASOUND_SUPPORT

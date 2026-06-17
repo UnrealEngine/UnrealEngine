@@ -10,7 +10,7 @@ public:
 	virtual ~ISparseSampledSequenceTransportCoordinator() = default;
 
 	virtual const TRange<double> GetDisplayRange() const = 0;
-	virtual const float GetFocusPoint() const = 0;
+	virtual const double GetFocusPoint() const = 0;
 	virtual void ScrubFocusPoint(const float InTargetFocusPoint, const bool bIsMoving) = 0;
 	virtual const bool IsScrubbing() const = 0;
 

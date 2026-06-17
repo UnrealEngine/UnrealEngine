@@ -15,6 +15,23 @@ DEFINE_STAT(STAT_SlateTextureDataMemory);
 DECLARE_MEMORY_STAT(TEXT("Texture Atlas Memory (CPU)"), STAT_SlateTextureAtlasMemory, STATGROUP_SlateMemory);
 
 
+const TCHAR* LexToString(ESlateTextureAtlasThreadId ThreadId)
+{
+	switch (ThreadId)
+	{
+		case ESlateTextureAtlasThreadId::Unknown: 
+			return TEXT("Unknown");
+		case ESlateTextureAtlasThreadId::Game: 
+			return TEXT("Game");
+		case ESlateTextureAtlasThreadId::Render: 
+			return TEXT("Render");
+		default:
+			checkNoEntry();
+			break;
+	}
+	return TEXT("Unsupported thread ID");
+}
+
 ESlateTextureAtlasThreadId GetCurrentSlateTextureAtlasThreadId()
 {
 	// Note: For Game thread ownership, there is a point at which multiple worker threads operate on text simultaneously while the game thread is blocked
@@ -30,6 +47,11 @@ ESlateTextureAtlasThreadId GetCurrentSlateTextureAtlasThreadId()
 	}
 
 	return ESlateTextureAtlasThreadId::Unknown;
+}
+
+const TCHAR* GetCurrentSlateTextureAtlasThreadIdAsString()
+{
+	return LexToString(GetCurrentSlateTextureAtlasThreadId());
 }
 
 uint32 GetSlateFontAtlasContentBytesPerPixel(ESlateFontAtlasContentType InContentType)
@@ -157,7 +179,7 @@ void FSlateTextureAtlas::InitAtlasData()
 #endif
 
 	INC_MEMORY_STAT_BY(STAT_SlateTextureAtlasMemory, AtlasData.GetAllocatedSize());
-} //-V773
+}
 
 
 void FSlateTextureAtlas::CopyRow( const FCopyRowData& CopyRowData )
@@ -439,7 +461,7 @@ bool FSlateFlushableAtlasCache::UpdateInternal(int32 CurrentNum, int32& MaxNum, 
 		else if (LastFlushRequestFrameDelta <= FrameWindowNum)
 		{
 			MaxNum = CurrentNum;
-			UE_LOG(LogSlate, Warning, TEXT("Setting the threshold to trigger a flush to %d non-atlased textures as there is a lot of font data being cached."), CurrentNum);
+			UE_LOGF(LogSlate, Warning, "Setting the threshold to trigger a flush to %d non-atlased textures as there is a lot of font data being cached.", CurrentNum);
 		}
 		else
 		{

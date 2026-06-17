@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Elements/PCGDataFromTool.h"
-#include "PCGActorAndComponentMapping.h"
 #include "PCGComponent.h"
 #include "PCGCustomVersion.h"
 #include "PCGSubsystem.h"
+#include "PCGTrackingManager.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/Tool/PCGToolBaseData.h"
 #include "Elements/PCGAddComponent.h"
@@ -20,7 +20,7 @@
 
 FString UPCGDataFromTool::GetAdditionalTitleInformation() const
 {
-	FStringBuilderBase Builder;
+	TStringBuilder<128> Builder;
 	if (ToolTag.IsNone() == false)
 	{
 		Builder.Append(ToolTag.ToString());
@@ -42,7 +42,7 @@ FString UPCGDataFromTool::GetAdditionalTitleInformation() const
 		Builder.Append(DataInstance.ToString());
 	}
 	
-	return Builder.ToString();
+	return FString(Builder);
 }
 
 #if WITH_EDITOR

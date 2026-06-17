@@ -35,7 +35,7 @@ TOnlineResult<FLobbyClientDataPrepareServiceSnapshot> FLobbyClientData::PrepareS
 		InternalPublicData->SchemaData.PrepareServiceSnapshot({ TOptional<FSchemaId>(), MoveTemp(Params.LobbySnapshot.SchemaServiceSnapshot) });
 	if (PrepareLobbyServiceSnapshotResult.IsError())
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyClientData::PrepareServiceSnapshot] Failed to prepare lobby service snapshot: Lobby[%s], Result[%s]"),
+		UE_LOGF(LogOnlineServices, Warning, "[FLobbyClientData::PrepareServiceSnapshot] Failed to prepare lobby service snapshot: Lobby[%ls], Result[%ls]",
 			*ToLogString(InternalPublicData->LobbyId), *PrepareLobbyServiceSnapshotResult.GetErrorValue().GetLogString());
 		return TOnlineResult<FLobbyClientDataPrepareServiceSnapshot>(MoveTemp(PrepareLobbyServiceSnapshotResult.GetErrorValue()));
 	}
@@ -60,7 +60,7 @@ TOnlineResult<FLobbyClientDataPrepareServiceSnapshot> FLobbyClientData::PrepareS
 			{
 				const ELobbyMemberLeaveReason DefaultLeaveReason = ELobbyMemberLeaveReason::Disconnected;
 				NewPreparedServiceChanges.LeavingMembers.Add({ MemberData.Value, DefaultLeaveReason });
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyClientData::PrepareServiceSnapshot] Member left lobby without giving reason, defaulting to %s: Lobby[%s], Member[%s]"),
+				UE_LOGF(LogOnlineServices, Warning, "[FLobbyClientData::PrepareServiceSnapshot] Member left lobby without giving reason, defaulting to %ls: Lobby[%ls], Member[%ls]",
 					*ToLogString(InternalPublicData->LobbyId), LexToString(DefaultLeaveReason), *ToLogString(MemberData.Key));
 			}
 		}
@@ -72,7 +72,7 @@ TOnlineResult<FLobbyClientDataPrepareServiceSnapshot> FLobbyClientData::PrepareS
 	{
 		if (!Params.LobbySnapshot.Members.Contains(MemberSnapshotPair.Key))
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyClientData::PrepareServiceSnapshot] Member update ignored for unknown member: Lobby[%s], Member[%s]"),
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyClientData::PrepareServiceSnapshot] Member update ignored for unknown member: Lobby[%ls], Member[%ls]",
 				*ToLogString(InternalPublicData->LobbyId), *ToLogString(MemberSnapshotPair.Key));
 		}
 		else
@@ -100,7 +100,7 @@ TOnlineResult<FLobbyClientDataPrepareServiceSnapshot> FLobbyClientData::PrepareS
 				PreparingMemberData->SchemaData.PrepareServiceSnapshot({ NewDerivedSchemaId, MoveTemp(MemberSnapshot.SchemaServiceSnapshot) });
 			if (PrepareLobbyMemberServiceSnapshotResult.IsError())
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyClientData::PrepareServiceSnapshot] Failed to prepare lobby member service snapshot: Lobby[%s], Member[%s], Result[%s]"),
+				UE_LOGF(LogOnlineServices, Warning, "[FLobbyClientData::PrepareServiceSnapshot] Failed to prepare lobby member service snapshot: Lobby[%ls], Member[%ls], Result[%ls]",
 					*ToLogString(InternalPublicData->LobbyId), *ToLogString(MemberSnapshot.AccountId), *PrepareLobbyMemberServiceSnapshotResult.GetErrorValue().GetLogString());
 				return TOnlineResult<FLobbyClientDataPrepareServiceSnapshot>(MoveTemp(PrepareLobbyMemberServiceSnapshotResult.GetErrorValue()));
 			}
@@ -112,7 +112,7 @@ TOnlineResult<FLobbyClientDataPrepareServiceSnapshot> FLobbyClientData::PrepareS
 	{
 		if (!Params.LobbySnapshot.Members.Contains(Params.LobbySnapshot.OwnerAccountId))
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyClientData::PrepareServiceSnapshot] Lobby owner chage failed - lobby member data not found: Lobby[%s], Member[%s]"),
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyClientData::PrepareServiceSnapshot] Lobby owner chage failed - lobby member data not found: Lobby[%ls], Member[%ls]",
 				*ToLogString(InternalPublicData->LobbyId), *ToLogString(Params.LobbySnapshot.OwnerAccountId));
 			return TOnlineResult<FLobbyClientDataPrepareServiceSnapshot>(Errors::InvalidState());
 		}
@@ -145,7 +145,7 @@ FLobbyClientDataCommitServiceSnapshot::Result FLobbyClientData::CommitServiceSna
 
 	if (!PreparedServiceChanges)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyClientData::CommitServiceSnapshot] Commit failed, no pending changes found: Lobby[%s]"),
+		UE_LOGF(LogOnlineServices, Warning, "[FLobbyClientData::CommitServiceSnapshot] Commit failed, no pending changes found: Lobby[%ls]",
 			*ToLogString(InternalPublicData->LobbyId));
 		return CommitResult;
 	}
@@ -311,7 +311,7 @@ TOnlineResult<FLobbyClientDataPrepareClientChanges> FLobbyClientData::PrepareCli
 		{
 			if (InternalPublicData->LocalName != FName())
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyClientData::PrepareClientChanges] Local name chage failed - local name cannot be changed once set: Lobby[%s], CurrentName[%s], NewName[%s]"),
+				UE_LOGF(LogOnlineServices, Warning, "[FLobbyClientData::PrepareClientChanges] Local name chage failed - local name cannot be changed once set: Lobby[%ls], CurrentName[%ls], NewName[%ls]",
 					*ToLogString(InternalPublicData->LobbyId), *InternalPublicData->LocalName.ToString().ToLower(), *Params.ClientChanges.LocalName->ToString().ToLower());
 				return TOnlineResult<FLobbyClientDataPrepareClientChanges>(Errors::InvalidParams());
 			}
@@ -332,7 +332,7 @@ TOnlineResult<FLobbyClientDataPrepareClientChanges> FLobbyClientData::PrepareCli
 		{
 			if (!MemberDataStorage.Contains(*Params.ClientChanges.OwnerAccountId))
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyClientData::PrepareClientChanges] Lobby owner chage failed - new owner is not in lobby: Lobby[%s], NewOwner[%s]"),
+				UE_LOGF(LogOnlineServices, Warning, "[FLobbyClientData::PrepareClientChanges] Lobby owner chage failed - new owner is not in lobby: Lobby[%ls], NewOwner[%ls]",
 					*ToLogString(InternalPublicData->LobbyId), *ToLogString(*Params.ClientChanges.OwnerAccountId));
 				return TOnlineResult<FLobbyClientDataPrepareClientChanges>(Errors::InvalidParams());
 			}
@@ -347,7 +347,7 @@ TOnlineResult<FLobbyClientDataPrepareClientChanges> FLobbyClientData::PrepareCli
 		{
 			if (!MemberDataStorage.Contains(*Params.ClientChanges.KickedTargetMember))
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyClientData::PrepareClientChanges] Kick target member failed - target is not in the lobby: Lobby[%s], KickedTargetMember[%s]"),
+				UE_LOGF(LogOnlineServices, Warning, "[FLobbyClientData::PrepareClientChanges] Kick target member failed - target is not in the lobby: Lobby[%ls], KickedTargetMember[%ls]",
 					*ToLogString(InternalPublicData->LobbyId), *ToLogString(*Params.ClientChanges.KickedTargetMember));
 				return TOnlineResult<FLobbyClientDataPrepareClientChanges>(Errors::InvalidParams());
 			}
@@ -381,7 +381,7 @@ TOnlineResult<FLobbyClientDataPrepareClientChanges> FLobbyClientData::PrepareCli
 				InternalPublicData->SchemaData.PrepareClientChanges(MoveTemp(PrepareClientChangesParams));
 			if (PrepareClientChangesResult.IsError())
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyClientData::PrepareClientChanges] Failed to prepare lobby attribute changes: Lobby[%s], Result[%s]"),
+				UE_LOGF(LogOnlineServices, Warning, "[FLobbyClientData::PrepareClientChanges] Failed to prepare lobby attribute changes: Lobby[%ls], Result[%ls]",
 					*ToLogString(InternalPublicData->LobbyId), *PrepareClientChangesResult.GetErrorValue().GetLogString());
 				return TOnlineResult<FLobbyClientDataPrepareClientChanges>(MoveTemp(PrepareClientChangesResult.GetErrorValue()));
 			}
@@ -398,7 +398,7 @@ TOnlineResult<FLobbyClientDataPrepareClientChanges> FLobbyClientData::PrepareCli
 			// Check that the local user can make lobby changes.
 			if (Params.LocalAccountId != InternalPublicData->OwnerAccountId)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyClientData::PrepareClientChanges] Failed to prepare lobby changes. LocalAccountId is not the lobby owner: Lobby[%s], LocalAccountId[%s], OwnerAccountId[%s]"),
+				UE_LOGF(LogOnlineServices, Warning, "[FLobbyClientData::PrepareClientChanges] Failed to prepare lobby changes. LocalAccountId is not the lobby owner: Lobby[%ls], LocalAccountId[%ls], OwnerAccountId[%ls]",
 					*ToLogString(InternalPublicData->LobbyId), *ToLogString(Params.LocalAccountId), *ToLogString(InternalPublicData->OwnerAccountId));
 				return TOnlineResult<FLobbyClientDataPrepareClientChanges>(Errors::InvalidParams());
 			}
@@ -406,7 +406,7 @@ TOnlineResult<FLobbyClientDataPrepareClientChanges> FLobbyClientData::PrepareCli
 			// Check that the local user is not trying to change the lobby while leaving.
 			if (Params.ClientChanges.LocalUserLeaveReason)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyClientData::PrepareClientChanges] Failed to prepare lobby changes. Unable to modify the lobby while leaving: Lobby[%s], LocalAccountId[%s]"),
+				UE_LOGF(LogOnlineServices, Warning, "[FLobbyClientData::PrepareClientChanges] Failed to prepare lobby changes. Unable to modify the lobby while leaving: Lobby[%ls], LocalAccountId[%ls]",
 					*ToLogString(InternalPublicData->LobbyId), *ToLogString(Params.LocalAccountId));
 				return TOnlineResult<FLobbyClientDataPrepareClientChanges>(Errors::InvalidParams());
 			}
@@ -418,7 +418,7 @@ TOnlineResult<FLobbyClientDataPrepareClientChanges> FLobbyClientData::PrepareCli
 		// Check that the local user is not joining and leaving.
 		if (Params.ClientChanges.MemberAttributes && Params.ClientChanges.LocalUserLeaveReason)
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyClientData::PrepareClientChanges] Failed to prepare lobby member changes. Member cannot be updated and removed: Lobby[%s], LocalAccountId[%s]"),
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyClientData::PrepareClientChanges] Failed to prepare lobby member changes. Member cannot be updated and removed: Lobby[%ls], LocalAccountId[%ls]",
 				*ToLogString(InternalPublicData->LobbyId), *ToLogString(Params.LocalAccountId));
 			return TOnlineResult<FLobbyClientDataPrepareClientChanges>(Errors::InvalidParams());
 		}
@@ -463,7 +463,7 @@ TOnlineResult<FLobbyClientDataPrepareClientChanges> FLobbyClientData::PrepareCli
 				PreparingMemberData->SchemaData.PrepareClientChanges(MoveTemp(PrepareClientChangesParams));
 			if (PrepareClientChangesResult.IsError())
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyClientData::PrepareClientChanges] Failed to prepare lobby member attribute changes: Lobby[%s], LocalMember[%s], Result[%s]"),
+				UE_LOGF(LogOnlineServices, Warning, "[FLobbyClientData::PrepareClientChanges] Failed to prepare lobby member attribute changes: Lobby[%ls], LocalMember[%ls], Result[%ls]",
 					*ToLogString(InternalPublicData->LobbyId), *ToLogString(Params.LocalAccountId), *PrepareClientChangesResult.GetErrorValue().GetLogString());
 				return TOnlineResult<FLobbyClientDataPrepareClientChanges>(MoveTemp(PrepareClientChangesResult.GetErrorValue()));
 			}
@@ -478,7 +478,7 @@ TOnlineResult<FLobbyClientDataPrepareClientChanges> FLobbyClientData::PrepareCli
 		{
 			if (!MemberDataStorage.Contains(Params.LocalAccountId))
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyClientData::PrepareClientChanges] Local user leave faild - user is not in the lobby: Lobby[%s], LocalAccountId[%s]"),
+				UE_LOGF(LogOnlineServices, Warning, "[FLobbyClientData::PrepareClientChanges] Local user leave faild - user is not in the lobby: Lobby[%ls], LocalAccountId[%ls]",
 					*ToLogString(InternalPublicData->LobbyId), *ToLogString(Params.LocalAccountId));
 				return TOnlineResult<FLobbyClientDataPrepareClientChanges>(Errors::InvalidParams());
 			}
@@ -498,7 +498,7 @@ FLobbyClientDataCommitClientChanges::Result FLobbyClientData::CommitClientChange
 
 	if (!PreparedClientChanges)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyClientData::CommitClientChanges] Commit failed, no pending changes found: Lobby[%s]"),
+		UE_LOGF(LogOnlineServices, Warning, "[FLobbyClientData::CommitClientChanges] Commit failed, no pending changes found: Lobby[%ls]",
 			*ToLogString(InternalPublicData->LobbyId));
 		return CommitResult;
 	}

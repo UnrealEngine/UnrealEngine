@@ -150,7 +150,7 @@ namespace Metasound
 			{
 				if (*Trigger)
 				{
-					UE_LOG(LogMetaSound, Display, TEXT("[%s:%llu]: %s %s"), *GraphName, InstanceID, *(*Label), *LexToString(*ValueToLog));
+					UE_LOGF(LogMetaSound, Display, "[%ls:%llu]: %ls %ls", *GraphName, InstanceID, *(*Label), *LexToString(*ValueToLog));
 				}
 			}
 

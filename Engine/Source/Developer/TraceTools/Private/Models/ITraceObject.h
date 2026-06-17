@@ -10,7 +10,7 @@ namespace UE::TraceTools
 class ITraceObject : public TSharedFromThis<ITraceObject>
 {
 public:
-	virtual ~ITraceObject() {}
+	virtual ~ITraceObject() = default;
 
 	/** Returns the name representing this object */
 	virtual FString GetName() const = 0;

@@ -3,6 +3,7 @@
 #include "ProjectLauncherModule.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+#include "Dialog/DialogCommands.h"
 #include "Framework/Docking/TabManager.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SProjectLauncher.h"
@@ -12,6 +13,7 @@
 #include "ProfileTree/ILaunchProfileTreeBuilder.h"
 #include "ProfileTree/BasicProfileTreeBuilder.h"
 #include "ProfileTree/CustomProfileTreeBuilder.h"
+#include "Extension/BuildCookRunLaunchExtension.h"
 #include "Model/ProjectLauncherModel.h"
 
 #define LOCTEXT_NAMESPACE "FProjectLauncherModule"
@@ -25,6 +27,9 @@ namespace ProjectLauncher
 
 	extern void RegisterExtension( TSharedRef<FLaunchExtension> Extension );
 	extern void UnregisterExtension( TSharedRef<FLaunchExtension> Extension );
+
+	extern void ShutdownLaunchExtensions();
+
 }
 
 
@@ -38,8 +43,15 @@ public:
 		RegisterTreeBuilder( MakeShared<ProjectLauncher::FBasicProfileTreeBuilderFactory>() );
 		RegisterTreeBuilder( MakeShared<ProjectLauncher::FCustomProfileTreeBuilderFactory>() );
 
-		// register custom styles
+		// register built-in extensions
+		RegisterExtension( MakeShared<ProjectLauncher::FBuildCookRunLaunchExtension>() );
+
+		// register custom styles & other UI elements
 		FProjectLauncherStyle::Initialize();
+		if (!FDialogCommands::IsRegistered())
+		{
+			FDialogCommands::Register();
+		}
 
 		// register main tab
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabName, FOnSpawnTab::CreateRaw(this, &FProjectLauncherModule::HandleSpawnTab))
@@ -53,6 +65,8 @@ public:
 	{
 		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TabName);
 		FProjectLauncherStyle::Shutdown();
+		ProjectLauncher::ShutdownLaunchExtensions();
+		Model.Reset();
 	}
 
 	virtual void RegisterTreeBuilder( TSharedRef<ProjectLauncher::ILaunchProfileTreeBuilderFactory> TreeBuilderFactory ) override
@@ -86,9 +100,13 @@ private:
 		ILauncherServicesModule& LauncherServicesModule = FModuleManager::LoadModuleChecked<ILauncherServicesModule>("LauncherServices");
 		ITargetDeviceServicesModule& TargetDeviceServicesModule = FModuleManager::LoadModuleChecked<ITargetDeviceServicesModule>("TargetDeviceServices");
 
-		TSharedRef<ProjectLauncher::FModel> Model = MakeShared<ProjectLauncher::FModel>(TargetDeviceServicesModule.GetDeviceProxyManager(), LauncherServicesModule.CreateLauncher(), LauncherServicesModule.GetProfileManager() );
+		if (!Model.IsValid())
+		{
+			Model = MakeShared<ProjectLauncher::FModel>(TargetDeviceServicesModule.GetDeviceProxyManager(), LauncherServicesModule.CreateLauncher(), LauncherServicesModule.GetProfileManager() );
+			Model->Init();
+		}
 		
-		auto OnTabActivated = [Model](TSharedRef<SDockTab>, ETabActivationCause Cause)
+		auto OnTabActivated = [this](TSharedRef<SDockTab>, ETabActivationCause Cause)
 		{
 			if (Cause == ETabActivationCause::UserClickedOnTab)
 			{
@@ -105,9 +123,11 @@ private:
 		.TabRole(ETabRole::NomadTab)
 		.OnTabActivated_Lambda(OnTabActivated)
 		[
-			SNew(SProjectLauncher, Model)
+			SNew(SProjectLauncher, Model.ToSharedRef())
 		];
 	}
+
+	TSharedPtr<ProjectLauncher::FModel> Model;
 };
 
 

@@ -191,8 +191,8 @@ void USphericalLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuilder& 
 	// Early out if the distortion map has invalid dimensions.
 	if (DistortionMapResolution.X <= 0 || DistortionMapResolution.Y <= 0)
 	{
-		UE_LOG(LogCameraCalibrationCore, Warning, 
-			TEXT("SphericalLensDistortionModelHandler: Skipping distortion shader execution due to invalid distortion map dimensions (%dx%d)"), 
+		UE_LOGF(LogCameraCalibrationCore, Warning, 
+			"SphericalLensDistortionModelHandler: Skipping distortion shader execution due to invalid distortion map dimensions (%dx%d)", 
 			DistortionMapResolution.X, DistortionMapResolution.Y);
 		return;
 	}
@@ -220,8 +220,8 @@ void USphericalLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuilder& 
 	}
 	else
 	{
-		UE_LOG(LogCameraCalibrationCore, Warning, 
-			TEXT("SphericalLensDistortionModelHandler: Invalid parameter count (%d), expected exactly 5. Using default values."), 
+		UE_LOGF(LogCameraCalibrationCore, Warning, 
+			"SphericalLensDistortionModelHandler: Invalid parameter count (%d), expected exactly 5. Using default values.", 
 			InCurrentState.DistortionInfo.Parameters.Num()
 		);
 

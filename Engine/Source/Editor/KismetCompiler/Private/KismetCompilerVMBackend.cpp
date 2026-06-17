@@ -98,7 +98,7 @@ public:
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 		ScriptPointerType D = (ScriptPointerType)Res.GetHandle().PointerOrRef;
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
-		ScriptPointerType D = (ScriptPointerType)Res.GetHandle().PointerOrHandle;
+		ScriptPointerType D = (ScriptPointerType)Res.GetHandle().Payload;
 #else
 		ScriptPointerType D = (ScriptPointerType)Res.GetHandle();
 #endif
@@ -725,11 +725,23 @@ public:
 						// If we're gathering editor-only text then we'll pick up the version with the package localization ID from the property/pin rather than the bytecode
 						const FString Namespace = TextNamespaceUtil::StripPackageNamespace(TextId.GetNamespace().ToString());
 						const FString Key = TextId.GetKey().ToString();
+#if WITH_EDITORONLY_DATA
+						const FString& DevNotes = Term->TextLiteral.GetDevNotes();
+						const bool bEmitDevNotes = !Writer.IsFilterEditorOnly() && !DevNotes.IsEmpty();
+#else
+						constexpr bool bEmitDevNotes = false;
+#endif
 
-						Writer << EBlueprintTextLiteralType::LocalizedText;
+						Writer << (bEmitDevNotes ? EBlueprintTextLiteralType::LocalizedTextWithNotes : EBlueprintTextLiteralType::LocalizedText);
 						EmitStringLiteral(*SourceString);
 						EmitStringLiteral(Key);
 						EmitStringLiteral(Namespace);
+#if WITH_EDITORONLY_DATA
+						if (bEmitDevNotes)
+						{
+							EmitStringLiteral(DevNotes);
+						}
+#endif
 					}
 					else
 					{
@@ -937,7 +949,7 @@ public:
 					Struct->InitializeStruct(StructData, ArrayDim);
 					if (!ensure(bAllowStaticArray || 1 == ArrayDim))
 					{
-						UE_LOG(LogK2Compiler, Error, TEXT("Unsupported static array. Property: %s, Struct: %s"), *GetPathNameSafe(StructProperty), *Struct->GetName());
+						UE_LOGF(LogK2Compiler, Error, "Unsupported static array. Property: %ls, Struct: %ls", *GetPathNameSafe(StructProperty), *Struct->GetName());
 					}
 
 					// Assume that any errors on the import of the name string have been caught in the function call generation
@@ -2264,7 +2276,7 @@ public:
 			EmitCastStatement(Statement);
 			break;
 		default:
-			UE_LOG(LogK2Compiler, Warning, TEXT("VM backend encountered unsupported statement type %d"), (int32)Statement.Type);
+			UE_LOGF(LogK2Compiler, Warning, "VM backend encountered unsupported statement type %d", (int32)Statement.Type);
 		}
 	}
 

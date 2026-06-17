@@ -17,7 +17,7 @@ public:
 
 	/** Color used for erasing color painting */
 	UPROPERTY(EditAnywhere, Category = ColorPainting)
-	FLinearColor EraseColor = FLinearColor::Black;
+	FLinearColor EraseColor = FLinearColor::Transparent;
 
 	/** Enables "Flow" painting where paint is continually applied from the brush every tick */
 	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayName = "Enable Brush Flow"))

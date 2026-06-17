@@ -14,7 +14,7 @@ namespace UE::MetaHuman::Pipeline
 	{
 		TEXT("mh.Pipeline.BalancedGPUSelection"),
 		false,
-		TEXT("The MeshTracker pipeline will try to balance out the workload on multiple GPUs."),
+		TEXT("The depth processing pipeline will try to balance out the workload on multiple GPUs."),
 		ECVF_Default
 	};
 
@@ -195,7 +195,7 @@ void FPipeline::Run(const FPipelineRunParameters &InPipelineRunParameters)
 		{
 			if (Params.GetCheckThreadLimit())
 			{
-				UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Not enough background threads available: required %i, available %i. The MetaHuman pipeline is going to run on a single thread."), NumOfRequiredThreads, FTaskGraphInterface::Get().GetNumBackgroundThreads());
+				UE_LOGF(LogMetaHumanPipeline, Warning, "Not enough background threads available: required %i, available %i. The MetaHuman pipeline is going to run on a single thread.", NumOfRequiredThreads, FTaskGraphInterface::Get().GetNumBackgroundThreads());
 
 				if (Mode == EPipelineMode::PushSyncNodes)
 				{

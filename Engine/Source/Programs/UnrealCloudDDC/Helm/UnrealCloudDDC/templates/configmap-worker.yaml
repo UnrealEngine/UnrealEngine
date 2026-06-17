@@ -34,6 +34,10 @@ UnrealCloudDDC:
   # And you would typically not want to extend the lifetime of refs based on them being accessed by scheduled tasks
   EnableLastAccessTracking: {{ default "false" $config.EnableLastAccessTracking }}
 
+{{- if hasKey $config "RemoveReferencesOnBlobDeletion" }}
+  RemoveReferencesOnBlobDeletion: {{ $config.RemoveReferencesOnBlobDeletion }}
+{{- end }}
+
 {{ if $config.StorageImplementations }}
   StorageImplementations:
   {{- range $config.StorageImplementations -}}
@@ -65,7 +69,8 @@ Replication:
 {{ range . }}
   - ReplicatorName: {{ required "ReplicatorName must be specified for a replicator" .ReplicatorName }}
     NamespaceToReplicate: {{ required "Namespace must be specified for a replicator" .Namespace }}
-    MaxParallelReplications: {{ default 128  .MaxParallelReplications }} 
+    MaxParallelReplications: {{ default 128  .MaxParallelReplications }}
+    EnableMultipartReplications: {{ default false  .EnableMultipartReplications }}
     SkipSnapshot: {{ default true  .SkipSnapshot }}
     PageSize: {{ default 1000  .PageSize }}
     Version: {{ default "Refs"  .Version }}

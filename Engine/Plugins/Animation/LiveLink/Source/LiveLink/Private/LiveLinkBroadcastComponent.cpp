@@ -15,6 +15,8 @@
 #include "Roles/LiveLinkAnimationRole.h"
 #include "Roles/LiveLinkCameraRole.h"
 #include "Roles/LiveLinkCameraTypes.h"
+#include "Roles/LiveLinkCharacterRole.h"
+#include "Roles/LiveLinkCharacterTypes.h"
 #include "Roles/LiveLinkTransformRole.h"
 #include "Roles/LiveLinkTransformTypes.h"
 #include "UObject/UObjectGlobals.h"
@@ -51,7 +53,21 @@ void ULiveLinkBroadcastComponent::PostEditChangeProperty(struct FPropertyChanged
 		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkBroadcastComponent, Role)
 		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkBroadcastComponent, AllowedCurveNames)
 		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkBroadcastComponent, AllowedBoneNames);
-	
+
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkBroadcastComponent, bEnable))
+	{
+		if (!bEnable && bRemoveSubjectWhenDisabled)
+		{
+			if (ULiveLinkBroadcastSubsystem* BroadcastSubsystem = GEngine->GetEngineSubsystem<ULiveLinkBroadcastSubsystem>())
+			{
+				BroadcastSubsystem->RemoveSubject(SubjectKey);
+			}
+		}
+		else
+		{
+			MarkDirty();
+		}
+	}
 }
 
 void ULiveLinkBroadcastComponent::OnObjectModified(UObject* ModifiedObject)
@@ -122,11 +138,7 @@ void ULiveLinkBroadcastComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	{
 		if (SubjectName == NAME_None)
 		{
-#if WITH_EDITOR
-			SubjectName = *GetTypedOuter<AActor>()->GetActorLabel();
-#else
-			SubjectName = GetTypedOuter<AActor>()->GetFName();
-#endif
+			SubjectName = *GetTypedOuter<AActor>()->GetActorNameOrLabel();
 		}
 
 		CachedResolvedObject = SourceMesh.GetComponent(GetOwner());
@@ -141,15 +153,30 @@ void ULiveLinkBroadcastComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	BroadcastFrameData();
 }
 
+void ULiveLinkBroadcastComponent::SetEnabled(bool bInEnabled)
+{
+	bEnable = bInEnabled;
+
+	if (bRemoveSubjectWhenDisabled && !bEnable)
+	{
+		ULiveLinkBroadcastSubsystem* BroadcastSubsystem = GEngine->GetEngineSubsystem<ULiveLinkBroadcastSubsystem>();
+		BroadcastSubsystem->RemoveSubject(SubjectKey);
+	}
+	else
+	{
+		MarkDirty();
+	}
+}
+
 void ULiveLinkBroadcastComponent::InitiateLiveLink()
 {
-	if (Role && !SourceMesh.PathToComponent.IsEmpty())
+	if (Role && (!SourceMesh.PathToComponent.IsEmpty() || !SourceMesh.ComponentProperty.IsNone()))
 	{
 		SubjectKey = GEngine->GetEngineSubsystem<ULiveLinkBroadcastSubsystem>()->CreateSubject(SubjectName, Role);
 	}
 	else
 	{
-		UE_LOG(LogTemp, Warning, TEXT("LiveLinkBroadcastComponent role or source mesh isn't set on %s"), *GetOwner()->GetName());
+		UE_LOGF(LogTemp, Warning, "LiveLinkBroadcastComponent role or source mesh isn't set on %ls", *GetOwner()->GetName());
 	}
 }
 
@@ -214,20 +241,47 @@ TArray<FTransform> ULiveLinkBroadcastComponent::GetBoneTransforms() const
 
 	if (USkeletalMeshComponent* SourceSkelMesh = Cast<USkeletalMeshComponent>(SourceMesh.GetComponent(GetOwner())))
 	{
+		auto GetBoneTransform = [SourceSkelMesh](int32 BoneIndex, TOptional<FName> BoneName = {})
+		{
+			if (!BoneName)
+			{
+				check(BoneIndex != INDEX_NONE);
+				BoneName = SourceSkelMesh->GetBoneName(BoneIndex);
+			}
+			else
+			{
+				check(BoneName);
+				BoneIndex = SourceSkelMesh->GetBoneIndex(*BoneName);
+			}
+
+			// Note: we purposefully don't call the SourceSkelMesh::GetBoneTransform override that takes a bone name, since it calls down into GetSocketTransform,
+			// which is problematic when a socket has the same name as a bone.
+			FTransform BoneTransform = SourceSkelMesh->GetBoneTransform(BoneIndex);
+
+			FName ParentBone = SourceSkelMesh->GetParentBone(*BoneName);
+			int32 ParentIndex = SourceSkelMesh->GetBoneIndex(ParentBone);
+			if (ParentIndex != INDEX_NONE)
+			{
+				return BoneTransform.GetRelativeTransform(SourceSkelMesh->GetBoneTransform(ParentIndex));
+			}
+			else
+			{
+				return BoneTransform.GetRelativeTransform(SourceSkelMesh->GetComponentTransform());
+			}
+		};
+
 		if (AllowedBoneNames.Num() > 0) //If there are any entries in the allowed bones list, just use those bones names.
 		{
 			for (FName BoneName : AllowedBoneNames)
 			{
-				FTransform BoneTransform = SourceSkelMesh->GetSocketTransform(BoneName, RTS_ParentBoneSpace);
-				BoneTransforms.Add(BoneTransform);
+				BoneTransforms.Add(GetBoneTransform(INDEX_NONE, BoneName));
 			}
 		}
 		else
 		{
-			for (int32 Index = 0; Index < SourceSkelMesh->GetNumBones(); Index++)
+			for (int32 BoneIndex = 0; BoneIndex < SourceSkelMesh->GetNumBones(); BoneIndex++)
 			{
-				FTransform BoneTransform = SourceSkelMesh->GetSocketTransform(SourceSkelMesh->GetBoneName(Index), RTS_ParentBoneSpace);
-				BoneTransforms.Add(BoneTransform);
+				BoneTransforms.Add(GetBoneTransform(BoneIndex));
 			}
 		}
 	}
@@ -278,7 +332,11 @@ void ULiveLinkBroadcastComponent::BroadcastStaticData() const
 
 	FLiveLinkStaticDataStruct StaticDataStruct;
 
-	if (Role->IsChildOf<ULiveLinkAnimationRole>())
+	if (Role->IsChildOf<ULiveLinkCharacterRole>())
+	{
+		StaticDataStruct = GetCharacterStaticData();
+	}
+	else if (Role->IsChildOf<ULiveLinkAnimationRole>())
 	{
 		StaticDataStruct = GetSkeletonStaticData();
 	}
@@ -313,6 +371,40 @@ FLiveLinkFrameDataStruct ULiveLinkBroadcastComponent::GetSkeletonFrameData() con
 	FLiveLinkAnimationFrameData& FrameData = *FrameDataStruct.Cast<FLiveLinkAnimationFrameData>();
 	FrameData.Transforms = GetBoneTransforms();
 	FrameData.PropertyValues = GetCurveValues();
+
+	return FrameDataStruct;
+}
+
+
+FLiveLinkStaticDataStruct ULiveLinkBroadcastComponent::GetCharacterStaticData() const
+{
+	FLiveLinkStaticDataStruct StaticDataStruct(FLiveLinkCharacterStaticData::StaticStruct());
+	FLiveLinkCharacterStaticData& StaticData = *StaticDataStruct.Cast<FLiveLinkCharacterStaticData>();
+
+	StaticData.BoneNames = GetSkeletalBoneNames();
+	StaticData.BoneParents = GetSkeletalBoneParents();
+	StaticData.PropertyNames = GetCurveNames();
+
+	StaticData.bIsLocationSupported = true;
+	StaticData.bIsRotationSupported = true;
+	StaticData.bIsScaleSupported = true;
+
+	return StaticDataStruct;
+}
+
+FLiveLinkFrameDataStruct ULiveLinkBroadcastComponent::GetCharacterFrameData() const
+{
+
+	FLiveLinkFrameDataStruct FrameDataStruct(FLiveLinkCharacterFrameData::StaticStruct());
+	FLiveLinkCharacterFrameData& FrameData = *FrameDataStruct.Cast<FLiveLinkCharacterFrameData>();
+
+	FrameData.Transforms = GetBoneTransforms();
+	FrameData.PropertyValues = GetCurveValues();
+
+	if (USceneComponent* SceneComponent = Cast<USceneComponent>(SourceMesh.GetComponent(GetOwner())))
+	{
+		FrameData.Transform = SceneComponent->GetComponentTransform();
+	}
 
 	return FrameDataStruct;
 }
@@ -408,7 +500,11 @@ void ULiveLinkBroadcastComponent::BroadcastFrameData() const
 
 	FLiveLinkFrameDataStruct FrameDataStruct;
 
-	if (Role->IsChildOf<ULiveLinkAnimationRole>())
+	if (Role->IsChildOf<ULiveLinkCharacterRole>())
+	{
+		FrameDataStruct = GetCharacterFrameData();
+	}
+	else if (Role->IsChildOf<ULiveLinkAnimationRole>())
 	{
 		FrameDataStruct = GetSkeletonFrameData();
 	}

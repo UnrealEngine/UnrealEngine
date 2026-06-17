@@ -4,6 +4,8 @@
 
 #include "SceneStateBindingDataHandle.generated.h"
 
+#define UE_API SCENESTATEBINDING_API
+
 UENUM()
 enum class ESceneStateDataType : uint8
 {
@@ -14,6 +16,7 @@ enum class ESceneStateDataType : uint8
 	StateMachine,
 	Transition,
 	Function,
+	State,
 };
 
 USTRUCT()
@@ -29,7 +32,7 @@ struct FSceneStateBindingDataHandle
 		int32 Index = INDEX_NONE;
 		int32 SubIndex = INDEX_NONE;
 	};
-	SCENESTATEBINDING_API static FSceneStateBindingDataHandle MakeExternalDataHandle(const FExternalData& InExternalData);
+	UE_API static FSceneStateBindingDataHandle MakeExternalDataHandle(const FExternalData& InExternalData);
 
 	explicit FSceneStateBindingDataHandle(ESceneStateDataType InDataType, int32 InDataIndex = INDEX_NONE, int32 InDataSubIndex = INDEX_NONE)
 		: Type(static_cast<uint16>(InDataType))
@@ -112,3 +115,5 @@ private:
 	UPROPERTY()
 	uint16 SubIndex = InvalidIndex;
 };
+
+#undef UE_API

@@ -65,22 +65,12 @@ namespace EpicGames.Core
 			{
 				Interlocked.Add(ref _cache._mappedSize, -_data.Length);
 				_data = ReadOnlyMemory<byte>.Empty;
-
-				if (_memoryMappedView != null)
-				{
-					_memoryMappedView.Dispose();
-					_memoryMappedView = null;
-				}
-				if (_memoryMappedViewAccessor != null)
-				{
-					_memoryMappedViewAccessor.Dispose();
-					_memoryMappedViewAccessor = null;
-				}
-				if (_memoryMappedFile != null)
-				{
-					_memoryMappedFile.Dispose();
-					_memoryMappedFile = null;
-				}
+				_memoryMappedView?.Dispose();
+				_memoryMappedView = null;
+				_memoryMappedViewAccessor?.Dispose();
+				_memoryMappedViewAccessor = null;
+				_memoryMappedFile?.Dispose();
+				_memoryMappedFile = null;
 
 				if (_deleteOnDispose)
 				{
@@ -158,9 +148,9 @@ namespace EpicGames.Core
 			}
 		}
 
-		readonly object _lockObject = new object();
+		readonly Lock _lockObject = new();
 		readonly Dictionary<FileReference, MappedFile> _pathToMappedFile = [];
-		readonly LinkedList<MappedFile> _mappedFiles = new LinkedList<MappedFile>();
+		readonly LinkedList<MappedFile> _mappedFiles = new();
 
 		long _mappedSize;
 

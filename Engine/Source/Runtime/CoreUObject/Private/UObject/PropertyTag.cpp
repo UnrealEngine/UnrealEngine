@@ -10,8 +10,18 @@
 #include "UObject/BlueprintsObjectVersion.h"
 #include "UObject/DebugSerializationFlags.h"
 #include "UObject/OverriddenPropertySet.h"
+#include "UObject/OverriddenObjectsExternalHandler.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
+#include "UObject/UObjectThreadContext.h"
+
+#ifndef UE_ENABLE_SERIALIZE_TAGGED_PROPERTY_TRACING
+#define UE_ENABLE_SERIALIZE_TAGGED_PROPERTY_TRACING 0
+#endif
+
+#if UE_ENABLE_SERIALIZE_TAGGED_PROPERTY_TRACING
+#include "Trace/Trace.inl"
+#endif
 
 /** Flags used for serialization of FPropertyTag. DO NOT EDIT THESE VALUES! */
 enum class EPropertyTagFlags : uint8
@@ -39,6 +49,7 @@ enum class EPropertyTagExtension : uint8
 	////////////////////////////////////////////////
 	// First extension group
 	OverridableInformation		= 0x02,
+	HasExternalsObjects			= 0x04,
 
 	//
 	// Add more extensions for the first group here
@@ -73,9 +84,7 @@ FPropertyTag::FPropertyTag(FProperty* Property, int32 InIndex, uint8* Value)
 
 void FPropertyTag::SetProperty(FProperty* Property)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Prop = Property;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FPropertyTag::SetPropertyGuid(const FGuid& InPropertyGuid)
@@ -88,38 +97,6 @@ void FPropertyTag::SetType(UE::FPropertyTypeName InFullType)
 {
 	TypeName = InFullType;
 	Type = TypeName.GetName();
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (const EName* TagType = Type.ToEName(); TagType && Type.GetNumber() == NAME_NO_NUMBER_INTERNAL)
-	{
-		switch (*TagType)
-		{
-		case NAME_StructProperty:
-			StructName = TypeName.GetParameterName(0);
-			if (FName StructGuidName = TypeName.GetParameterName(1);
-				StructGuidName.IsNone() || !FGuid::Parse(StructGuidName.ToString(), StructGuid))
-			{
-				StructGuid.Invalidate();
-			}
-			break;
-		case NAME_ByteProperty:
-		case NAME_EnumProperty:
-			EnumName = TypeName.GetParameterName(0);
-			break;
-		case NAME_ArrayProperty:
-		case NAME_OptionalProperty:
-		case NAME_SetProperty:
-			InnerType = TypeName.GetParameterName(0);
-			break;
-		case NAME_MapProperty:
-			InnerType = TypeName.GetParameterName(0);
-			ValueType = TypeName.GetParameterName(1);
-			break;
-		default:
-			break;
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 static EPropertyTagExtension CalculatePropertyExtensionFlags(FArchive& UnderlyingArchive, FPropertyTag& Tag)
@@ -147,6 +124,20 @@ static EPropertyTagExtension CalculatePropertyExtensionFlags(FArchive& Underlyin
 		{
 			Tag.bExperimentalOverridableLogic = false;
 		}
+		
+		Tag.bExperimentalExternalObjects = false;
+#if WITH_EDITOR
+		if (Tag.GetProperty()->HasAllPropertyFlags(CPF_ExperimentalOverridableLogic|CPF_ExperimentalExternalObjects) && !UnderlyingArchive.IsCooking())
+		{
+			FUObjectSerializeContext* Context = FUObjectThreadContext::Get().GetSerializeContext();
+			if (Context->SerializedObject)
+			{
+				Tag.bExperimentalExternalObjects = FPropertyArrayExternalObjectHandler::Get().IsSavingExternal(Context->SerializedObject, Tag.GetProperty());
+			}
+			
+			PropertyTagExtensions |= EPropertyTagExtension::HasExternalsObjects;
+		}		
+#endif // WITH_EDITOR
 	}
 
 	return PropertyTagExtensions;
@@ -169,6 +160,13 @@ static void SerializePropertyExtensions(FStructuredArchive::FSlot Slot, EPropert
 	{
 		Slot << SA_ATTRIBUTE(TEXT("OverriddenPropertyOperation"), Tag.OverrideOperation);
 		Slot << SA_ATTRIBUTE(TEXT("ExperimentalOverridableLogic"), Tag.bExperimentalOverridableLogic);
+	}
+
+	if (EnumHasAnyFlags(PropertyTagExtensions, EPropertyTagExtension::HasExternalsObjects))
+	{
+		bool bValue = Tag.bExperimentalExternalObjects.Get(false);
+		Slot << SA_ATTRIBUTE(TEXT("ExperimentalExternalObjects"), bValue);
+		Tag.bExperimentalExternalObjects = bValue;
 	}
 }
 
@@ -262,10 +260,6 @@ FORCENOINLINE void LoadPropertyTagNoFullType(FStructuredArchive::FSlot Slot, FPr
 				}
 			}
 			TypeBuilder.EndParameters();
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			Tag.StructName = StructName;
-			Tag.StructGuid = StructGuid;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		// only need to serialize this for bools
 		else if (TagType == NAME_BoolProperty && !UnderlyingArchive.IsTextFormat())
@@ -298,9 +292,6 @@ FORCENOINLINE void LoadPropertyTagNoFullType(FStructuredArchive::FSlot Slot, FPr
 				AddEnumPath(TypeBuilder, EnumName);
 				TypeBuilder.EndParameters();
 			}
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			Tag.EnumName = EnumName;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (TagType == NAME_EnumProperty)
 		{
@@ -310,9 +301,6 @@ FORCENOINLINE void LoadPropertyTagNoFullType(FStructuredArchive::FSlot Slot, FPr
 			AddEnumPath(TypeBuilder, EnumName);
 			TypeBuilder.AddName(NAME_ByteProperty);
 			TypeBuilder.EndParameters();
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			Tag.EnumName = EnumName;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		// need to serialize the InnerType for arrays
 		else if (TagType == NAME_ArrayProperty)
@@ -325,9 +313,6 @@ FORCENOINLINE void LoadPropertyTagNoFullType(FStructuredArchive::FSlot Slot, FPr
 			TypeBuilder.BeginParameters();
 			TypeBuilder.AddName(InnerType);
 			TypeBuilder.EndParameters();
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			Tag.InnerType = InnerType;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		// need to serialize the InnerType for optionals.
 		else if (TagType == NAME_OptionalProperty)
@@ -337,9 +322,6 @@ FORCENOINLINE void LoadPropertyTagNoFullType(FStructuredArchive::FSlot Slot, FPr
 			TypeBuilder.BeginParameters();
 			TypeBuilder.AddName(InnerType);
 			TypeBuilder.EndParameters();
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			Tag.InnerType = InnerType;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (Version >= VER_UE4_PROPERTY_TAG_SET_MAP_SUPPORT)
 		{
@@ -350,9 +332,6 @@ FORCENOINLINE void LoadPropertyTagNoFullType(FStructuredArchive::FSlot Slot, FPr
 				TypeBuilder.BeginParameters();
 				TypeBuilder.AddName(InnerType);
 				TypeBuilder.EndParameters();
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				Tag.InnerType = InnerType;
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else if (TagType == NAME_MapProperty)
 			{
@@ -364,10 +343,6 @@ FORCENOINLINE void LoadPropertyTagNoFullType(FStructuredArchive::FSlot Slot, FPr
 				TypeBuilder.AddName(InnerType);
 				TypeBuilder.AddName(ValueType);
 				TypeBuilder.EndParameters();
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				Tag.InnerType = InnerType;
-				Tag.ValueType = ValueType;
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
@@ -492,7 +467,7 @@ void operator<<(FStructuredArchive::FSlot Slot, FPropertyTag& Tag)
 		}
 		if (Tag.HasPropertyGuid)
 		{
-			PropertyTagFlags = EPropertyTagFlags::HasPropertyGuid;
+			PropertyTagFlags |= EPropertyTagFlags::HasPropertyGuid;
 		}
 		if (PropertyTagExtensions != EPropertyTagExtension::NoExtension)
 		{
@@ -550,8 +525,19 @@ void FPropertyTag::SerializeTaggedProperty(FArchive& Ar, FProperty* Property, ui
 	SerializeTaggedProperty(FStructuredArchiveFromArchive(Ar).GetSlot(), Property, Value, Defaults);
 }
 
+#if UE_ENABLE_SERIALIZE_TAGGED_PROPERTY_TRACING
+UE_TRACE_EVENT_BEGIN(Cpu, SerializeTaggedProperty, NoSync)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, PropertyName)
+UE_TRACE_EVENT_END()
+#endif
+
 void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProperty* Property, uint8* Value, const uint8* Defaults) const
 {
+#if UE_ENABLE_SERIALIZE_TAGGED_PROPERTY_TRACING
+	UE_TRACE_LOG_SCOPED_T(Cpu, SerializeTaggedProperty, CpuChannel)
+		<< SerializeTaggedProperty.PropertyName(*WriteToString<256>(Property->GetFName()));
+#endif
+
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 	const int64 StartOfProperty = UnderlyingArchive.Tell();
 
@@ -572,22 +558,34 @@ void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProp
 	else
 	{
 #if WITH_EDITOR
-		static const FName NAME_SerializeTaggedProperty = FName(TEXT("SerializeTaggedProperty"));
+		static const FName NAME_SerializeTaggedProperty = FName("SerializeTaggedProperty");
 		FArchive::FScopeAddDebugData P(UnderlyingArchive, NAME_SerializeTaggedProperty);
 		FArchive::FScopeAddDebugData A(UnderlyingArchive, Property->GetFName());
 #endif
 		FSerializedPropertyScope SerializedProperty(UnderlyingArchive, Property);
 		FPropertyTagScope CurrentPropertyTagScope(this);
+		
+#if UE_INTERNAL_LINKER_BOUNDS
+		// Update archive bounds with tagged property known size:
+		FArchiveBoundsScope ArchiveBounds(UnderlyingArchive.SetBounds(Size)); 
+#endif // UE_INTERNAL_LINKER_BOUNDS
 
 		Property->SerializeItem(Slot, Value, Defaults);
 	}
 
 	// Ensure that we serialize what we expected to serialize.
 	const int64 EndOfProperty = UnderlyingArchive.Tell();
-	if (Size && (EndOfProperty - StartOfProperty != Size))
+	if ((Size && (EndOfProperty - StartOfProperty != Size))
+#if UE_INTERNAL_LINKER_BOUNDS
+	|| UnderlyingArchive.IsCriticalError()
+#endif//UE_INTERNAL_LINKER_BOUNDS
+	)
 	{
 		UE_LOG(LogClass, Error, TEXT("Failed loading tagged %s. Read %" INT64_FMT "B, expected %dB. Package: %s"), *GetFullNameSafe(Property), EndOfProperty - StartOfProperty, Size, *UnderlyingArchive.GetArchiveName());
 		UnderlyingArchive.Seek(StartOfProperty + Size);
 		Property->ClearValue(Value);
+#if UE_INTERNAL_LINKER_BOUNDS
+		UnderlyingArchive.ClearCriticalError();
+#endif//UE_INTERNAL_LINKER_BOUNDS
 	}
 }

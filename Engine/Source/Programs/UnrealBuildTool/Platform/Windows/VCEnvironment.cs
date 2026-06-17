@@ -97,6 +97,11 @@ namespace UnrealBuildTool
 		public readonly FileReference ResourceCompilerPath;
 
 		/// <summary>
+		/// Path to the resource to object converter from the toolchain
+		/// </summary>
+		public readonly FileReference ResourceToObjectConverterPath;
+
+		/// <summary>
 		/// The path to the toolchain compiler for compiling code
 		/// </summary>
 		public readonly FileReference ToolchainCompilerPath;
@@ -143,9 +148,10 @@ namespace UnrealBuildTool
 			LinkerPath = GetLinkerToolPath(Compiler, Architecture, CompilerDir, ToolChainDir);
 			LibraryManagerPath = GetLibraryLinkerToolPath(Compiler, Architecture, ToolChainDir);
 			ToolchainCompilerPath = GetCompilerToolPath(ToolChain, Architecture, ToolChainDir);
+			ResourceToObjectConverterPath = GetResourceToObjectConverterToolPath(Architecture, ToolChainDir);
 
 			// Get the resource compiler path from the Windows SDK
-			ResourceCompilerPath = GetResourceCompilerToolPath(WindowsSdkDir, WindowsSdkVersion, Logger);
+			ResourceCompilerPath = GetResourceCompilerToolPath(WindowsSdkDir, WindowsSdkVersion);
 
 			// Register any executables for cross-architecture support with UBA
 			RegisterCrossArchitectureToolPaths(WindowsSdkDir, WindowsSdkVersion);
@@ -190,7 +196,8 @@ namespace UnrealBuildTool
 		public static DirectoryReference GetVCToolPath(DirectoryReference VCToolChainDir, UnrealArch Architecture)
 		{
 			FileReference CompilerPath = FileReference.Combine(VCToolChainDir, "bin", MicrosoftPlatformSDK.MSVCHostDirectoryName, Architecture.WindowsToolChain, "cl.exe");
-			if (FileReference.Exists(CompilerPath))
+			FileItem FileItem = FileItem.GetItemByFileReference(CompilerPath); // FileItem is cached
+			if (FileItem.Exists)
 			{
 				return CompilerPath.Directory;
 			}
@@ -269,20 +276,31 @@ namespace UnrealBuildTool
 			if (bAllowClangLinker && Compiler.IsClang())
 			{
 				// Since obj files could be LLVM IR Stream file format (when building with ltcg) we can't use link.exe. UbaObjTool support all formats and produce identical lib files as link.exe when running non-ltcg
+#pragma warning disable CA1308 // Normalize strings to uppercase - the directory names are lowercased in VCS
 				DirectoryReference Dir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "UnrealBuildAccelerator", RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant());
+#pragma warning restore CA1308
 				return FileReference.Combine(Dir, "UbaObjTool.exe");
 			}
 			return FileReference.Combine(GetVCToolPath(ToochainDir, Architecture), "link.exe"); // We add /LIB to cmd line so we can use link.exe directly instead of going via lib.exe
 		}
 
 		/// <summary>
+		/// Gets the path to the resource to object converter.
+		/// </summary>
+		private static FileReference GetResourceToObjectConverterToolPath(UnrealArch Architecture, DirectoryReference ToochainDir)
+		{
+			return FileReference.Combine(GetVCToolPath(ToochainDir, Architecture), "cvtres.exe");
+		}
+
+		/// <summary>
 		/// Gets the path to the resource compiler.
 		/// </summary>
-		protected virtual FileReference GetResourceCompilerToolPath(DirectoryReference WindowsSdkDir, VersionNumber WindowsSdkVersion, ILogger Logger)
+		private static FileReference GetResourceCompilerToolPath(DirectoryReference WindowsSdkDir, VersionNumber WindowsSdkVersion)
 		{
 			string BuildHostArch = RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64";
 			FileReference ResourceCompilerPath = FileReference.Combine(WindowsSdkDir, "bin", WindowsSdkVersion.ToString(), BuildHostArch, "rc.exe");
-			if (FileReference.Exists(ResourceCompilerPath))
+			FileItem FileItem = FileItem.GetItemByFileReference(ResourceCompilerPath);
+			if (FileItem.Exists)
 			{
 				return ResourceCompilerPath;
 			}
@@ -307,7 +325,7 @@ namespace UnrealBuildTool
 				DirectoryReference CrossBinDir = DirectoryReference.Combine(ToolPath, !MicrosoftPlatformSDK.MSVCHostUnrealArch.bIsX64 ? "x64" : "arm64");
 				if (DirectoryReference.Exists(HostBinDir) && DirectoryReference.Exists(CrossBinDir))
 				{
-					EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBinDir.FullName, CrossBinDir.FullName);
+					EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBinDir, CrossBinDir);
 				}
 			}
 		}
@@ -315,16 +333,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Return the standard Clang C++ library path.
 		/// </summary>
-		protected virtual DirectoryReference GetClangLibsDir()
+		private DirectoryReference GetClangLibsDir()
 		{
 			VersionNumber ClangVersion = Compiler.IsIntel() ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(CompilerPath) : CompilerVersion;
 			return DirectoryReference.Combine(CompilerDir, "lib", "clang", ClangVersion.GetComponent(0).ToString(), "lib", "windows");
 		}
 
+#pragma warning disable CA2214 // Do not call overridable methods in constructors - happens to be safe as of 2025-10-24, impractical to restructure code to avoid
 		/// <summary>
 		/// Return the standard Visual C++ library path.
 		/// </summary>
 		protected virtual DirectoryReference GetToolChainLibsDir() => DirectoryReference.Combine(ToolChainDir, "lib", Architecture.WindowsSystemLibDir);
+#pragma warning restore CA2214
 
 		/// <summary>
 		/// Sets up the standard compile environment for the toolchain

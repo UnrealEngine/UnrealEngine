@@ -186,7 +186,7 @@ void UExternalDataLayerEngineSubsystem::RegisterExternalDataLayerAsset(const UEx
 	{
 		if ((InExternalDataLayerAsset != ExternalDataLayerAsset) && (InExternalDataLayerAsset->GetUID() == ExternalDataLayerAsset->GetUID()))
 		{
-			UE_LOG(LogWorldPartition, Error, TEXT("External Data Layer Asset %s is already registered with UID %s. Can't register External Data Layer Asset %s under the same UID."), 
+			UE_LOGF(LogWorldPartition, Error, "External Data Layer Asset %ls is already registered with UID %ls. Can't register External Data Layer Asset %ls under the same UID.", 
 				*ExternalDataLayerAsset->GetPathName(), *ExternalDataLayerAsset->GetUID().ToString(), *InExternalDataLayerAsset->GetPathName());
 			return;
 		}
@@ -208,7 +208,7 @@ void UExternalDataLayerEngineSubsystem::ActivateExternalDataLayerAsset(const UEx
 	check(IsValid(InExternalDataLayerAsset));
 	if (!IsExternalDataLayerAssetRegistered(InExternalDataLayerAsset, InClient))
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("External Data Layer Asset %s is not registered."), *InExternalDataLayerAsset->GetPathName());
+		UE_LOGF(LogWorldPartition, Error, "External Data Layer Asset %ls is not registered.", *InExternalDataLayerAsset->GetPathName());
 		return;
 	}
 

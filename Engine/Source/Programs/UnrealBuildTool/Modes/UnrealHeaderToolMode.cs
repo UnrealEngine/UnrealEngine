@@ -1,18 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System.Reflection;
-using System.Text;
-using System.Threading.Tasks;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool.Modes
@@ -96,7 +96,7 @@ namespace UnrealBuildTool.Modes
 		/// <summary>
 		/// If true, UInterface properties are enabled in RigVM
 		/// </summary>
-		private readonly bool _areRigVMUInterfaceProeprtiesEnabled = false;
+		private readonly bool _areRigVMUInterfacePropertiesEnabled = false;
 
 		/// <summary>
 		/// Collection of known documentation policies
@@ -146,7 +146,7 @@ namespace UnrealBuildTool.Modes
 		/// <summary>
 		/// If true, UInterface properties are enabled in RigVM
 		/// </summary>
-		public bool AreRigVMUInterfaceProeprtiesEnabled => _areRigVMUInterfaceProeprtiesEnabled;
+		public bool AreRigVMUInterfacePropertiesEnabled => _areRigVMUInterfacePropertiesEnabled;
 
 		/// <summary>
 		/// If true, deprecation warnings should be shown
@@ -243,6 +243,31 @@ namespace UnrealBuildTool.Modes
 			_ini.GetBool("UnrealHeaderTool", Name, out bool Value);
 			return Value;
 		}
+
+		/// <inheritdoc/>
+		public void Write(IMemoryWriter writer)
+		{
+			writer.WriteDictionary(_typeRedirectMap, (writer, key) => writer.WriteString(key.ToString()), (writer, value) => writer.WriteString(value.ToString()));
+			writer.WriteDictionary(_metaDataRedirectMap, (writer, key) => writer.WriteString(key), (writer, value) => writer.WriteString(value));
+			writer.WriteVariableLengthArray(_structsWithNoPrefix.ToArray(), (writer, key) => writer.WriteString(key.ToString()));
+			writer.WriteVariableLengthArray(_structsWithTPrefix.ToArray(), (writer, value) => writer.WriteString(value.ToString()));
+			writer.WriteVariableLengthArray(_units.ToArray(), (writer, value) => writer.WriteString(value.ToString()));
+			writer.WriteVariableLengthArray(_delegateParameterCountStrings.ToArray(), (writer, value) => writer.WriteString(value.ToString()));
+			writer.WriteInt32((int)_defaultGeneratedCodeVersion);
+			_nativePointerMemberBehavior.Write(writer);
+			_objectPtrMemberBehavior.Write(writer);
+			_missingGeneratedHeaderIncludeBehavior.Write(writer);
+			_enumUnderlyingTypeNotSet.Write(writer);
+			writer.WriteBoolean(_areRigVMUObjectPropertiesEnabled);
+			writer.WriteBoolean(_areRigVMUInterfacePropertiesEnabled);
+			writer.WriteBoolean(_showDeprecations);
+			writer.WriteDictionary(_documentationPolicies, (writer, key) => writer.WriteString(key.ToString()), (writer, value) => value.Write(writer));
+			writer.WriteString(_defaultDocumentationPolicy);
+			writer.WriteString(_valkyrieDevelopmentStatusKey);
+			writer.WriteString(_valkyrieDevelopmentStatusValueExperimental);
+			writer.WriteString(_valkyrieDeprecationStatusKey);
+			writer.WriteString(_valkyrieDeprecationStatusValueDeprecated);
+		}
 		#endregion
 
 		/// <summary>
@@ -266,7 +291,7 @@ namespace UnrealBuildTool.Modes
 			_missingGeneratedHeaderIncludeBehavior = GetIssueBehaviorSet2("UnrealHeaderTool", "MissingGeneratedHeaderIncludeBehavior", _missingGeneratedHeaderIncludeBehavior);
 			_enumUnderlyingTypeNotSet = GetIssueBehaviorSet2("UnrealHeaderTool", "EnumUnderlyingTypeNotSet", _enumUnderlyingTypeNotSet);
 			_areRigVMUObjectPropertiesEnabled = GetBoolean("UnrealHeaderTool", "AreRigVMUObjectPropertiesEnabled", false);
-			_areRigVMUInterfaceProeprtiesEnabled = GetBoolean("UnrealHeaderTool", "AreRigVMUInterfaceProeprtiesEnabled", false);
+			_areRigVMUInterfacePropertiesEnabled = GetBoolean("UnrealHeaderTool", "AreRigVMUInterfacePropertiesEnabled", false);
 			_showDeprecations = GetBoolean("UnrealHeaderTool", "ShowDeprecations", true);
 			GetDocumentationPolicies("UnrealHeaderTool", "DocumentationPolicies");
 			_defaultDocumentationPolicy = GetString("UnrealHeaderTool", "DefaultDocumentationPolicy", "");
@@ -278,7 +303,7 @@ namespace UnrealBuildTool.Modes
 		/// <param name="ProjectPath"></param>
 		public void ProjectSpecificConfigs(string? ProjectPath)
 		{
-			if (string.IsNullOrEmpty(ProjectPath))
+			if (String.IsNullOrEmpty(ProjectPath))
 			{
 				return;
 			}
@@ -449,6 +474,15 @@ namespace UnrealBuildTool.Modes
 				FloatRangesRequired = true,
 			};
 
+			_documentationPolicies["None"] = new()
+			{
+				ClassOrStructCommentRequired = false,
+				FunctionToolTipsRequired = false,
+				MemberToolTipsRequired = false,
+				ParameterToolTipsRequired = false,
+				FloatRangesRequired = false,
+			};
+
 			if (_ini.TryGetValues(Section, Key, out IReadOnlyList<string>? StringList))
 			{
 				foreach (string Value in StringList)
@@ -495,6 +529,9 @@ namespace UnrealBuildTool.Modes
 		[CommandLine(Prefix = "--help")]
 		public bool bGetHelp = false;
 
+		[CommandLine("-Mode", Description = "Optional UBT mode used to invoke the tool")]
+		public string? Mode = null;
+
 		/// <summary>
 		/// The amount of detail to write to the log
 		/// </summary>
@@ -526,9 +563,6 @@ namespace UnrealBuildTool.Modes
 		[CommandLine(Prefix = "-NoLog", Description = "Disable log file creation including the default log file")]
 		public bool bNoLog = false;
 
-		[CommandLine(Prefix = "-Test", Description = "Run testing scripts")]
-		public bool bTest = false;
-
 		[CommandLine("-WarningsAsErrors", Description = "Treat warnings as errors")]
 		public bool bWarningsAsErrors = false;
 
@@ -553,6 +587,21 @@ namespace UnrealBuildTool.Modes
 		[CommandLine("-NoDefaultExporters", Description = "Disable all default exporters.  Useful for when a specific exporter is to be run")]
 		public bool bNoDefaultExporters = false;
 
+		[CommandLine("-EnableAllCodeGen", Description = "Include both the params and constinit code generation")]
+		public bool bEnableAllCodeGen = false;
+
+		[CommandLine("-EnableInputCache", Description = "Enable the input cache in read/write mode")]
+		public bool bEnableInputCache = false;
+
+		[CommandLine("-EnableInputCacheRead", Description = "Enable the input cache in read mode")]
+		public bool bEnableInputCacheRead = false;
+
+		[CommandLine("-EnableInputCacheWrite", Description = "Enable the input cache in write mode")]
+		public bool bEnableInputCacheWrite = false;
+
+		[CommandLine("-ReportEmptyHeaders", Description = "Report on any headers that don't contain types but were parsed")]
+		public bool bReportEmptyHeaders = false;
+
 		/// <summary>
 		/// Initialize the options with the given command line arguments
 		/// </summary>
@@ -564,490 +613,13 @@ namespace UnrealBuildTool.Modes
 	}
 
 	/// <summary>
-	/// File manager for the test harness
-	/// </summary>
-	/// <remarks>
-	/// Construct a new instance of the test file manager
-	/// </remarks>
-	/// <param name="RootDirectory">Root directory of the UE</param>
-	public class UhtTestFileManager(string RootDirectory) : IUhtFileManager
-	{
-		/// <summary>
-		/// Collection of test fragments that can be read
-		/// </summary>
-		public Dictionary<string, UhtSourceFragment> SourceFragments = [];
-
-		/// <summary>
-		/// All output segments generated by code gen
-		/// </summary>
-		public SortedDictionary<string, string> Outputs = [];
-
-		private readonly UhtStdFileManager InnerManager = new();
-		private readonly string? RootDirectory = RootDirectory;
-
-		/// <inheritdoc/>
-		public string GetFullFilePath(string FilePath)
-		{
-			if (RootDirectory == null)
-			{
-				return FilePath;
-			}
-			else
-			{
-				return Path.Combine(RootDirectory, FilePath);
-			}
-		}
-
-		/// <inheritdoc/>
-		public bool ReadSource(string FilePath, out UhtSourceFragment Fragment)
-		{
-			if (SourceFragments.TryGetValue(FilePath, out Fragment))
-			{
-				return true;
-			}
-
-			return InnerManager.ReadSource(GetFullFilePath(FilePath), out Fragment);
-		}
-
-		/// <inheritdoc/>
-		[Obsolete("Use the new ReadOutput with UhtPoolBuffer")]
-		public UhtBuffer? ReadOutput(string FilePath)
-		{
-			return null;
-		}
-
-		/// <inheritdoc/>
-		public bool ReadOutput(string FilePath, out UhtPoolBuffer<char> Output)
-		{
-			Output = default;
-			return false;
-		}
-
-		/// <inheritdoc/>
-		public bool WriteOutput(string FilePath, ReadOnlySpan<char> Contents)
-		{
-			lock (Outputs)
-			{
-				Outputs.Add(FilePath, Contents.ToString());
-			}
-			return true;
-		}
-
-		/// <inheritdoc/>
-		public bool RenameOutput(string OldFilePath, string NewFilePath)
-		{
-			lock (Outputs)
-			{
-				if (Outputs.TryGetValue(OldFilePath, out string? Content))
-				{
-					Outputs.Remove(OldFilePath);
-					Outputs.Add(NewFilePath, Content);
-				}
-			}
-			return true;
-		}
-
-		/// <summary>
-		/// Add a source file fragment to the session.  When requests are made to read sources, the 
-		/// fragment list will be searched first.
-		/// </summary>
-		/// <param name="SourceFile">Source file</param>
-		/// <param name="FilePath">The relative path to add</param>
-		/// <param name="LineNumber">Starting line number</param>
-		/// <param name="Data">The data associated with the path</param>
-		public void AddSourceFragment(UhtSourceFile SourceFile, string FilePath, int LineNumber, StringView Data)
-		{
-			SourceFragments.Add(FilePath, new UhtSourceFragment { SourceFile = SourceFile, FilePath = FilePath, LineNumber = LineNumber, Data = Data });
-		}
-	}
-
-	/// <summary>
-	/// Testing harness to run the test scripts
-	/// </summary>
-	class UhtTestHarness
-	{
-		private enum ScriptFragmentType
-		{
-			Unknown,
-			Manifest,
-			Header,
-			Console,
-			Output,
-		}
-
-		private struct ScriptFragment
-		{
-			public ScriptFragmentType Type;
-			public string Name;
-			public int LineNumber;
-			public StringView Header;
-			public StringView Body;
-			public bool External;
-		}
-
-		private static bool RunScriptTest(UhtTables Tables, IUhtConfig Config, UhtGlobalOptions Options, string TestDirectory, string TestOutputDirectory, string Script, ILogger Logger)
-		{
-			string InPath = Path.Combine(TestDirectory, Script);
-			string OutPath = Path.Combine(TestOutputDirectory, Script);
-
-			UhtTestFileManager TestFileManager = new(TestDirectory);
-			UhtSession Session = new(Logger)
-			{
-				Tables = Tables,
-				Config = Config,
-				FileManager = TestFileManager,
-				RootDirectory = TestDirectory,
-				WarningsAsErrors = Options.bWarningsAsErrors,
-				RelativePathInLog = true,
-				GoWide = !Options.bNoGoWide,
-				NoOutput = false,
-				CullOutput = false,
-				CacheMessages = true,
-				IncludeDebugOutput = true,
-			};
-
-			// Read the testing script
-			List<ScriptFragment> ScriptFragments = [];
-			int ManifestIndex = -1;
-			int ConsoleIndex = -1;
-			UhtSourceFile ScriptSourceFile = new(Session, Script);
-			Dictionary<string, int> OutputFragments = [];
-			Session.Try(ScriptSourceFile, () =>
-			{
-				ScriptSourceFile.Read();
-				UhtTokenBufferReader Reader = new(ScriptSourceFile, ScriptSourceFile.Data.Memory);
-
-				bool done = false;
-				while (!done)
-				{
-
-					// Scan for the fragment header
-					ScriptFragmentType Type = ScriptFragmentType.Unknown;
-					string Name = "";
-					int HeaderStartPos = Reader.InputPos;
-					int HeaderEndPos = HeaderStartPos;
-					int LineNumber = 1;
-					while (true)
-					{
-						using UhtTokenSaveState SaveState = new(Reader);
-						UhtToken Token = Reader.GetLine();
-						if (Token.TokenType == UhtTokenType.EndOfFile)
-						{
-							break;
-						}
-						if (Token.Value.Span.Length == 0 || (Token.Value.Span.Length > 0 && Token.Value.Span[0] != '!'))
-						{
-							break;
-						}
-						HeaderEndPos = Reader.InputPos;
-
-						int EndCommandPos = Token.Value.Span.IndexOf(' ');
-						if (EndCommandPos == -1)
-						{
-							EndCommandPos = Token.Value.Span.Length;
-						}
-						string ScriptFragmentTypeString = Token.Value.Span[1..EndCommandPos].Trim().ToString();
-
-						if (!System.Enum.TryParse<ScriptFragmentType>(ScriptFragmentTypeString, true, out Type))
-						{
-							continue;
-						}
-						if (Type == ScriptFragmentType.Unknown)
-						{
-							continue;
-						}
-
-						Name = Token.Value.Span[EndCommandPos..].Trim().ToString();
-						LineNumber = Token.InputLine;
-						SaveState.AbandonState();
-						break;
-					}
-
-					// Scan for the fragment body
-					int BodyStartPos = Reader.InputPos;
-					int BodyEndPos = BodyStartPos;
-					while (true)
-					{
-						using UhtTokenSaveState SaveState = new(Reader);
-						UhtToken Token = Reader.GetLine();
-						if (Token.TokenType == UhtTokenType.EndOfFile)
-						{
-							done = true;
-							break;
-						}
-						if (Token.Value.Span.Length > 0 && Token.Value.Span[0] == '!')
-						{
-							break;
-						}
-						BodyEndPos = Reader.InputPos;
-						SaveState.AbandonState();
-					}
-
-					ScriptFragments.Add(new ScriptFragment
-					{
-						Type = Type,
-						Name = Name.Replace("\\\\", "\\"), // Be kind to people cut/copy/paste escaped strings around
-						LineNumber = LineNumber,
-						Header = new StringView(ScriptSourceFile.Data.Memory[HeaderStartPos..HeaderEndPos]),
-						Body = new StringView(ScriptSourceFile.Data.Memory[BodyStartPos..BodyEndPos]),
-						External = false,
-					});
-				}
-
-				// Search for the manifest and any output.  Add fragments to the session
-				for (int i = 0; i < ScriptFragments.Count; ++i)
-				{
-					switch (ScriptFragments[i].Type)
-					{
-						case ScriptFragmentType.Manifest:
-							if (ManifestIndex != -1)
-							{
-								ScriptSourceFile.LogError(ScriptFragments[i].LineNumber, "There can be only one manifest section in a test script");
-								break;
-							}
-							ManifestIndex = i;
-							if (ScriptFragments[i].Name.Length == 0)
-							{
-								ScriptSourceFile.LogError(ScriptFragments[i].LineNumber, "Manifest name can not be blank");
-								break;
-							}
-							TestFileManager.AddSourceFragment(ScriptSourceFile, ScriptFragments[i].Name, ScriptFragments[i].LineNumber, ScriptFragments[i].Body);
-							break;
-
-						case ScriptFragmentType.Console:
-							if (ConsoleIndex != -1)
-							{
-								ScriptSourceFile.LogError(ScriptFragments[i].LineNumber, "There can be only one console section in a test script");
-								break;
-							}
-							ConsoleIndex = i;
-							break;
-
-						case ScriptFragmentType.Header:
-							if (ScriptFragments[i].Name.Length == 0)
-							{
-								ScriptSourceFile.LogError(ScriptFragments[i].LineNumber, "Header name can not be blank");
-								break;
-							}
-							if (ScriptFragments[i].Body.Length == 0)
-							{
-								// Read the NoExportTypes.h file from the engine source so we don't have to keep a copy
-								if (Path.GetFileName(ScriptFragments[i].Name).Equals("NoExportTypes.h", StringComparison.OrdinalIgnoreCase))
-								{
-									string ExternalPath = Path.Combine(Unreal.EngineDirectory.FullName, ScriptFragments[i].Name);
-									if (File.Exists(ExternalPath))
-									{
-										ScriptFragment Copy = ScriptFragments[i];
-										Copy.Body = new StringView(File.ReadAllText(ExternalPath));
-										Copy.External = true;
-										ScriptFragments[i] = Copy;
-									}
-								}
-							}
-							TestFileManager.AddSourceFragment(ScriptSourceFile, ScriptFragments[i].Name, ScriptFragments[i].LineNumber, ScriptFragments[i].Body);
-							break;
-
-						case ScriptFragmentType.Output:
-							OutputFragments.Add(ScriptFragments[i].Name, i);
-							break;
-					}
-				}
-
-				if (ManifestIndex == -1)
-				{
-					ScriptSourceFile.LogError("There must be a manifest section in a test script");
-				}
-
-				if (ConsoleIndex == -1)
-				{
-					ScriptSourceFile.LogError("There must be a console section in a test script");
-				}
-			});
-
-			// Run UHT
-			if (!Session.HasErrors)
-			{
-				Session.Run(ScriptFragments[ManifestIndex].Name);
-			}
-
-			// If we have no console index, then there is nothing we can do.  This is a fatal error than can not be tested
-			bool bSuccess = true;
-			if (ConsoleIndex == -1)
-			{
-				ScriptSourceFile.LogError("Unable to do any verification without a console section");
-				Session.LogMessages();
-				File.Copy(InPath, OutPath, true);
-				bSuccess = false;
-			}
-			else
-			{
-
-				// Generate the console block
-				List<string> ConsoleLines = Session.CollectMessages();
-				StringBuilder SBConsole = new();
-				foreach (string Line in ConsoleLines)
-				{
-					SBConsole.AppendLine(Line);
-				}
-
-				// Verify the console block 
-				// We trim the ends because it is too easy to leave off the ending CRLF in the script file.
-				if (ScriptFragments[ConsoleIndex].Body.ToString().TrimEnd() != SBConsole.ToString().TrimEnd())
-				{
-					Logger.LogError("Console output failed to match");
-					bSuccess = false;
-				}
-
-				// Check the output
-				foreach (KeyValuePair<string, string> KVP in TestFileManager.Outputs)
-				{
-					if (OutputFragments.TryGetValue(KVP.Key, out int Index))
-					{
-						if (ScriptFragments[Index].Body.ToString().TrimEnd() != KVP.Value.TrimEnd())
-						{
-							Logger.LogError("Output \"{Key}\" failed to match", KVP.Key);
-							bSuccess = false;
-						}
-						OutputFragments.Remove(KVP.Key);
-					}
-					else
-					{
-						Logger.LogError("Output \"{Key}\" not found in test script", KVP.Key);
-					}
-				}
-				foreach (KeyValuePair<string, int> KVP in OutputFragments)
-				{
-					Logger.LogError("Output \"{Key}\" in test script but not generated", KVP.Key);
-				}
-
-				// Create the complete output.  Output includes all of the source fragments and console fragments
-				// and followed the output data sorted by file name.
-				StringBuilder SBTest = new();
-				for (int i = 0; i < ScriptFragments.Count; ++i)
-				{
-					if (ScriptFragments[i].Type != ScriptFragmentType.Output)
-					{
-						SBTest.Append(ScriptFragments[i].Header);
-						if (i == ConsoleIndex)
-						{
-							SBTest.Append(SBConsole);
-						}
-						else if (!ScriptFragments[i].External)
-						{
-							SBTest.Append(ScriptFragments[i].Body);
-						}
-					}
-				}
-
-				// Add the output
-				foreach (KeyValuePair<string, string> KVP in TestFileManager.Outputs)
-				{
-					SBTest.Append($"!output {KVP.Key}\r\n");
-					SBTest.Append(KVP.Value);
-				}
-
-				// Write the final content
-				try
-				{
-					File.WriteAllText(OutPath, SBTest.ToString());
-				}
-				catch (Exception E)
-				{
-					Logger.LogError(E, "Unable to write test result to \"{Ex}\"", E.Message);
-				}
-			}
-
-			if (bSuccess)
-			{
-				Logger.LogInformation("Test {InPath} succeeded", InPath);
-			}
-			else
-			{
-				Logger.LogError("Test {InPath} failed", InPath);
-			}
-			return bSuccess;
-		}
-
-		private static bool RunScriptTests(UhtTables Tables, IUhtConfig Config, UhtGlobalOptions Options, string TestDirectory, string TestOutputDirectory, List<string> Scripts, ILogger Logger)
-		{
-			bool bResult = true;
-			foreach (string Script in Scripts)
-			{
-				bResult &= RunScriptTest(Tables, Config, Options, TestDirectory, TestOutputDirectory, Script, Logger);
-			}
-			return bResult;
-		}
-
-		private static bool RunDirectoryTests(UhtTables Tables, IUhtConfig Config, UhtGlobalOptions Options, string TestDirectory, string TestOutputDirectory, List<string> Directories, ILogger Logger)
-		{
-			bool bResult = true;
-			foreach (string Directory in Directories)
-			{
-				bResult &= RunTests(Tables, Config, Options, Path.Combine(TestDirectory, Directory), Path.Combine(TestOutputDirectory, Directory), Logger);
-			}
-			return bResult;
-		}
-
-		private static bool RunTests(UhtTables Tables, IUhtConfig Config, UhtGlobalOptions Options, string TestDirectory, string TestOutputDirectory, ILogger Logger)
-		{
-			// Create output directory
-			Directory.CreateDirectory(TestOutputDirectory);
-
-			List<string> Scripts = [];
-			foreach (string Script in Directory.EnumerateFiles(TestDirectory, "*.uhttest"))
-			{
-				Scripts.Add(Path.GetFileName(Script));
-			}
-			Scripts.Sort(StringComparer.OrdinalIgnoreCase);
-
-			List<string> Directories = [];
-			foreach (string Directory in Directory.EnumerateDirectories(TestDirectory))
-			{
-				Directories.Add(Path.GetFileName(Directory));
-			}
-			Directories.Sort(StringComparer.OrdinalIgnoreCase);
-
-			List<string> Manifests = [];
-			foreach (string Manifest in Directory.EnumerateFiles(TestDirectory, "*.uhtmanifest"))
-			{
-				Manifests.Add(Path.GetFileName(Manifest));
-			}
-			Manifests.Sort(StringComparer.OrdinalIgnoreCase);
-
-			return
-				RunScriptTests(Tables, Config, Options, TestDirectory, TestOutputDirectory, Scripts, Logger) &&
-				RunDirectoryTests(Tables, Config, Options, TestDirectory, TestOutputDirectory, Directories, Logger);
-		}
-
-		public static bool RunTests(UhtTables Tables, IUhtConfig Config, UhtGlobalOptions Options, ILogger Logger)
-		{
-			DirectoryReference EngineSourceProgramDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Source", "Programs");
-			string TestDirectory = FileReference.Combine(EngineSourceProgramDirectory, "UnrealBuildTool.Tests", "UHT").FullName;
-			string TestOutputDirectory = FileReference.Combine(EngineSourceProgramDirectory, "UnrealBuildTool.Tests", "UHT.Out").FullName;
-
-			// Clear the output directory
-			try
-			{
-				Directory.Delete(TestOutputDirectory, true);
-			}
-			catch (Exception)
-			{ }
-
-			// Collect a list of all the test scripts
-			Logger.LogInformation("Running tests in {TestDirectory}", TestDirectory);
-			Logger.LogInformation("Output can be compared in {TestOutputDirectory}", TestOutputDirectory);
-
-			// Run the tests on the directory
-			return RunTests(Tables, Config, Options, TestDirectory, TestOutputDirectory, Logger);
-		}
-	}
-
-	/// <summary>
 	/// Invoke UHT
 	/// </summary>
-	[ToolMode("UnrealHeaderTool", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.ShowExecutionTime)]
-	class UnrealHeaderToolMode : ToolMode
+	internal sealed class UnrealHeaderToolMode : IToolMode<UnrealHeaderToolMode>
 	{
+		public static string Name => "UnrealHeaderTool";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.ShowExecutionTime;
+
 		/// <summary>
 		/// Directory for saved application settings (typically Engine/Programs)
 		/// </summary>
@@ -1129,7 +701,7 @@ namespace UnrealBuildTool.Modes
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			try
 			{
@@ -1158,7 +730,7 @@ namespace UnrealBuildTool.Modes
 						}
 					}
 				}
-				int RequiredArgCount = TargetArgumentIndex >= 0 || Options.bTest ? 0 : 2;
+				int RequiredArgCount = TargetArgumentIndex >= 0 ? 0 : 2;
 				if (Arguments.GetPositionalArgumentCount() != RequiredArgCount || Options.bGetHelp)
 				{
 					PrintUsage(Tables.ExporterTable, Config);
@@ -1192,12 +764,6 @@ namespace UnrealBuildTool.Modes
 					}
 				}
 
-				// If we are running test scripts
-				if (Options.bTest)
-				{
-					return UhtTestHarness.RunTests(Tables, Config, Options, Logger) ? (int)CompilationResult.Succeeded : (int)CompilationResult.OtherCompilationError;
-				}
-
 				string? ProjectFile = null;
 				string? ManifestPath = null;
 
@@ -1227,10 +793,10 @@ namespace UnrealBuildTool.Modes
 					// Create the makefile
 					TargetMakefile Makefile = await Target.BuildAsync(BuildConfiguration, WorkingSet, TargetDesc, Logger, true);
 
-					FileReference ModuleInfoFileName = ExternalExecution.GetUHTModuleInfoFileName(Makefile, Target.TargetName);
-					FileReference DepsFileName = ExternalExecution.GetUHTDepsFileName(ModuleInfoFileName);
+					FileReference ModuleInfoFileName = UHTExecution.GetUHTModuleInfoFileName(Makefile, Target.TargetName);
+					FileReference DepsFileName = UHTExecution.GetUHTDepsFileName(ModuleInfoFileName);
 					ManifestPath = ModuleInfoFileName.FullName;
-					ExternalExecution.WriteUHTManifest(Makefile, Target.TargetName, ModuleInfoFileName, DepsFileName);
+					UHTExecution.WriteUHTManifest(Makefile, Target.TargetName, ModuleInfoFileName, DepsFileName);
 
 					if (Target.ProjectFile != null)
 					{
@@ -1262,7 +828,23 @@ namespace UnrealBuildTool.Modes
 					NoOutput = Options.bNoOutput,
 					IncludeDebugOutput = Options.bIncludeDebugOutput,
 					NoDefaultExporters = Options.bNoDefaultExporters,
+					ReportEmptyHeaders = Options.bReportEmptyHeaders,
 				};
+
+				if (Options.bEnableInputCacheRead | Options.bEnableInputCache)
+				{
+					Session.EnableInputCacheRead = true;
+				}
+
+				if (Options.bEnableInputCacheWrite | Options.bEnableInputCache)
+				{
+					Session.EnableInputCacheWrite = true;
+				}
+
+				if (Options.bEnableAllCodeGen)
+				{
+					Session.CompiledInObjectFormat = UhtCompiledInObjectFormat.All;
+				}
 
 				if (Options.bWriteRef)
 				{
@@ -1279,10 +861,29 @@ namespace UnrealBuildTool.Modes
 
 				// Generate summary message
 				stopwatch.Stop();
-				if (!Session.HasErrors || Session.TotalFilesWritten != 0)
+				double elapsed = stopwatch.Elapsed.TotalSeconds;
+				LogLevel level = elapsed > 5 || Options.Mode != null || Unreal.IsBuildMachine() ? LogLevel.Information : LogLevel.Debug;
+				if (!Session.HasErrors || Session.FilesWritten.Count != 0)
 				{
 					string ActualTargetName = Session.Manifest != null ? Session.Manifest.TargetName : "UnknownTarget";
-					Logger.LogInformation("UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} files written)", ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.TotalFilesWritten);
+					if (Session.EnableInputCacheRead || Session.EnableInputCacheWrite)
+					{
+						Logger.Log(level,
+							"UHT processed {TargetName} in {Time} seconds, Generated Files: {FilesWritten}, Source Files Read (disk/cache): {FilesRead}/{FileCacheRead}, Cache Files (written/read): {CacheFilesWritten}/{CacheFilesRead}, Cache Skipped (fnf/version/assembly/config/corrupted) {CacheFilesSkippedFNF}/{CacheFilesSkippedVersion}/{CacheFilesSkippedAssemblyDateTime}/{CacheFilesSkippedConfigChanged}/{CacheFilesSkippedCorrupted}",
+							ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.FilesWritten.Count, Session.FilesRead.Count, Session.FilesCacheRead.Count,
+							Session.CacheFilesWritten.Count, Session.CacheFilesRead.Count, Session.CacheFilesSkippedFNF.Count, Session.CacheFilesSkippedVersion.Count,
+							Session.CacheFilesSkippedAssemblyDateTime.Count, Session.CacheFilesSkippedConfigChanged.Count, Session.CacheFilesSkippedCorrupted.Count);
+					}
+					else
+					{
+						Logger.Log(level, "UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} generated files written)",
+							ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.FilesWritten.Count);
+					}
+				}
+				if (Session.FilesCacheReadErrors.Count != 0 || Session.FilesCacheWriteErrors.Count != 0)
+				{
+					Logger.Log(level, "UHT input cache had errors ({TotalFilesCacheReadErrors} file failed deserialization, {TotalFilesCacheReadErrors} files failed serialization)",
+						Session.FilesCacheReadErrors.Count, Session.FilesCacheWriteErrors.Count);
 				}
 
 				return (int)(Session.HasErrors ? CompilationResult.OtherCompilationError : CompilationResult.Succeeded);

@@ -13,7 +13,6 @@ struct FRigVMRegistryHandle
 public:
 
 	UE_API FRigVMRegistryHandle();
-	FRigVMRegistryHandle(FRigVMRegistryHandle& InOther) = delete;
 
 	UE_API bool IsValid() const;
 	
@@ -23,8 +22,7 @@ public:
 	UE_API FRigVMRegistry_NoLock* GetRegistry();
 	UE_API const FRigVMRegistry_NoLock* GetRegistry() const;
 
-	FRigVMRegistryHandle& operator=(FRigVMRegistryHandle& InOther) = delete;
-	FRigVMRegistryHandle& operator=(const FRigVMRegistryHandle& InOther) = delete;
+	UE_NONCOPYABLE(FRigVMRegistryHandle);
 
 protected:
 	UE_API FRigVMRegistryHandle(const FRigVMRegistry_NoLock* InRegistry);
@@ -42,9 +40,11 @@ struct FRigVMRegistryHandleLock : public FRigVMRegistryHandle
 		, bLockEnabled(bInLockEnabled)
 	{
 	}
+
+	UE_NONCOPYABLE(FRigVMRegistryHandleLock);
 	
 protected:
-	const bool bLockEnabled;
+	bool bLockEnabled;
 };
 
 #undef UE_API

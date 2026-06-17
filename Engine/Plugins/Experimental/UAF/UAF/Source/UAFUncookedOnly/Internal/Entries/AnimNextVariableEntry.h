@@ -12,11 +12,11 @@
 #include "Variables/AnimNextVariableBinding.h"
 #include "AnimNextVariableEntry.generated.h"
 
-class UAnimNextRigVMAssetEditorData;
-class UAnimNextModule_EditorData;
-class UAnimNextSharedVariables_EditorData;
+class UUAFRigVMAssetEditorData;
+class UUAFSystem_EditorData;
+class UUAFSharedVariables_EditorData;
 class UAnimNextVariableBinding;
-class UAnimNextSharedVariablesEntry;
+class UUAFSharedVariablesEntry;
 class FAnimationAnimNextRuntimeTest_Variables;
 
 namespace UE::UAF::Editor
@@ -33,6 +33,9 @@ namespace UE::UAF::Editor
 	class SVariablesOutlinerEntryLabel;
 	class SVariablesOutlinerAssetLabel;
 	class SVariablesOutlinerCategoryLabel;
+	struct FVariablesOutlinerCategoryItem;
+	struct FVariablesOutlinerEntryItem;
+	class FVariablesOutlinerMode;
 }
 
 namespace UE::UAF::Tests
@@ -41,23 +44,25 @@ namespace UE::UAF::Tests
 	class FVariables_UOLBindings;
 	class FEditor_AnimGraph_Variables;
 	class FDataInterfaceCompile;
+	class FVariableReferenceTest;
 }
 
 namespace UE::UAF::UncookedOnly
 {
 	struct FPublicVariablesImpl;
 	struct FUtils;
+	class FModule;
 }
 
 UCLASS(MinimalAPI, Category = "Variables", DisplayName = "Variable")
-class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNextRigVMVariableInterface, public IAnimNextRigVMExportInterface
+class UAnimNextVariableEntry : public UUAFRigVMAssetEntry, public IUAFRigVMVariableInterface, public IUAFRigVMExportInterface
 {
 	GENERATED_BODY()
 
-	friend class UAnimNextRigVMAssetEditorData;
-	friend class UAnimNextModule_EditorData;
-	friend class UAnimNextSharedVariables_EditorData;
-	friend class UAnimNextSharedVariablesEntry;
+	friend class UUAFRigVMAssetEditorData;
+	friend class UUAFSystem_EditorData;
+	friend class UUAFSharedVariables_EditorData;
+	friend class UUAFSharedVariablesEntry;
 	friend class UAnimNextStateTreeTreeEditorData;
 	friend class UE::UAF::Tests::FEditor_Variables;
 	friend class UE::UAF::Tests::FEditor_AnimGraph_Variables;
@@ -79,6 +84,13 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	friend class UE::UAF::Editor::SVariablesOutlinerAssetLabel;
 	friend class UE::UAF::Editor::SVariablesOutlinerCategoryLabel;
 	friend class UAnimNextAssetFindReplaceVariables;
+	friend struct UE::UAF::Editor::FVariablesOutlinerCategoryItem;
+	friend struct UE::UAF::Editor::FVariablesOutlinerEntryItem;
+	friend class UE::UAF::Editor::FVariablesOutlinerMode;
+	friend class UE::UAF::UncookedOnly::FModule;
+	friend class UE::UAF::Tests::FVariableReferenceTest;
+	friend struct FAssetVariableTests;
+
 
 	UAnimNextVariableEntry();
 
@@ -95,7 +107,7 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	virtual EAnimNextExportAccessSpecifier GetExportAccessSpecifier() const override;
 	virtual void SetExportAccessSpecifier(EAnimNextExportAccessSpecifier InAccessSpecifier, bool bSetupUndoRedo = true) override;
 
-	// UAnimNextRigVMAssetEntry interface
+	// UUAFRigVMAssetEntry interface
 	virtual FName GetEntryName() const override;
 	virtual void SetEntryName(FName InName, bool bSetupUndoRedo = true) override;
 	virtual FText GetDisplayName() const override;
@@ -116,12 +128,13 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	virtual TConstStructView<FAnimNextVariableBindingData> GetBinding() const override;
 	virtual FStringView GetVariableCategory() const override;
 	virtual void SetVariableCategory(FStringView InCategoryName, bool bSetupUndoRedo = true) override;
+	virtual const FGuid& GetGuid() const override { return Guid; }
 
 	// Set the default value
 	template<typename ValueType>
 	bool SetDefaultValue(const ValueType& InValue, bool bSetupUndoRedo = true)
 	{
-		const FPropertyBagPropertyDesc* Desc = DefaultValue.FindPropertyDescByName(IAnimNextRigVMVariableInterface::ValueName);
+		const FPropertyBagPropertyDesc* Desc = DefaultValue.FindPropertyDescByName(IUAFRigVMVariableInterface::ValueName);
 		if(Desc == nullptr)
 		{
 			UE_LOGFMT(LogAnimation, Error, "UAnimNextVariableEntry::SetDefaultValue: Could not find default value in property bag");
@@ -166,4 +179,8 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	/** Property bag holding the default value of the variable */
 	UPROPERTY()
 	FInstancedPropertyBag DefaultValue;
+	
+	/** Stable (unique) Guid used to reference variable without requiring ParameterName */
+	UPROPERTY()
+	FGuid Guid;
 };

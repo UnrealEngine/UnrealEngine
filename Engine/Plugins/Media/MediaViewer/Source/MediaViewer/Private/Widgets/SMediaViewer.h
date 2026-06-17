@@ -19,6 +19,7 @@ class SViewportToolBar;
 class UCanvas;
 class UPackage;
 class UWorld;
+enum class EMediaImageMirrorPlane : uint8;
 struct FMediaViewerState;
 
 namespace UE::MediaViewer
@@ -59,7 +60,7 @@ class SMediaViewer : public SCompoundWidget, public FGCObject
 	SLATE_END_ARGS()
 
 public:
-	static constexpr float MaxScale = 10.f;
+	static constexpr float MaxScale = 20.f;
 	static constexpr float MinScale = 0.01f;
 
 	SMediaViewer();
@@ -224,6 +225,9 @@ protected:
 	/** Copies the transform of the given image viewer to all other image viewers. */
 	void CopyTransformToAll(EMediaImageViewerPosition InPosition) const;
 
+	/** Sets the mirror plane flag on all image viewers. */
+	void MirrorAll(EMediaImageMirrorPlane InPlane, bool bInSet);
+
 	/**
 	 * Returns the coordinates of the given image that the mousee is currently hovering.
 	 * May not be inside the image.
@@ -272,6 +276,9 @@ protected:
 	void OnPackageDeleted(UPackage* InPackage);
 
 	void OnAssetsDeleted(const TArray<UObject*>& InAssets);
+
+	/** Forwards the mirror bind to the first valid viewer. */
+	void Mirror(EMediaImageMirrorPlane InPlane);
 };
 
 } // UE::MediaViewer::Private

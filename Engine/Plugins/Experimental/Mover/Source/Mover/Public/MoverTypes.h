@@ -19,8 +19,10 @@ MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_IsFlying);
 MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_IsSwimming);
 MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_IsCrouching);
 MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_IsNavWalking);
+MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_AnimRootMotion);
 MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_SkipAnimRootMotion);
 MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_SkipVerticalAnimRootMotion);
+MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_DisableLanding);
 
 /** List of Mover tick phases where different parts of work are being performed */
 UENUM(BlueprintType)
@@ -81,6 +83,67 @@ struct FMoverOnImpactParams
 	FVector AttemptedMoveDelta;
 };
 
+// Struct containing additional context about an event occurrence, such as what led to it
+USTRUCT(BlueprintType)
+struct FMoverEventContext
+{
+	GENERATED_BODY()
+
+	UE_API FMoverEventContext();
+	UE_API FMoverEventContext(const FMoverTimeStep& InEventTime);
+
+	// Simulation time that this event occurred (in server simulation timespace)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	double EventTimeMs = -1.0;
+
+	// Server frame that this event occurred
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	int32 ServerFrame = INDEX_NONE;
+
+	// Did this event occur while resimulating a past sim frame?
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	uint8 bIsDuringResimulation : 1 = 0;
+
+	// Did this event occur during the instant that the simulation rolled back to an earlier state? Note this is different than during resim. See also @bIsDuringResimulation
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	uint8 bIsCausedByRollback : 1 = 0;
+};
+
+// A time that can be a frame count or a floating point value.
+// When time advances in fixed time steps a frame count will be provided to allow for exact time arithmetic
+// A floating point time will also be provided in milliseconds
+// When time advances in variable time steps, the frame count will be INDEX_NONE (-1) and only the floating point time will be valid
+USTRUCT(BlueprintType)
+struct FMoverTime
+{
+	GENERATED_BODY()
+
+	FString ToString() const
+	{
+		return (FrameCount != INDEX_NONE) ? FString::Printf(TEXT("FrameCount = %d, TimeMs = %.3f"), FrameCount, TimeMs) : FString::Printf(TEXT("TimeMs = %.3f"), TimeMs);
+	}
+
+	// Returns elapsed time in seconds from this time to Other.
+	// In fixed time steps (FrameCount != INDEX_NONE), uses integer frame arithmetic for exactness.
+	// (but intra step time differences, smaller than FixedFrameDtSeconds, will have to use other functions)
+	// In variable time steps (FrameCount == INDEX_NONE), uses floating-point ms arithmetic.
+	double ElapsedSecondsTo(const FMoverTime& Other, double FixedFrameDtSeconds) const
+	{
+		if (FrameCount != INDEX_NONE)
+			return (double)(Other.FrameCount - FrameCount) * FixedFrameDtSeconds;
+		else
+			return (Other.TimeMs - TimeMs) * 0.001;
+	}
+
+	// Number of fixed time steps that have occurred since time 0. Only valid when time advances in fixed time steps.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Mover)
+	int32 FrameCount=INDEX_NONE;
+
+	// Time in milliseconds. In fixed time steps this should always be equal to FrameCount * Duration of a Fixed Time Step
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Mover)
+	double TimeMs=-1.0;
+};
+
 
 USTRUCT(BlueprintType)
 struct FMoverTimeStep
@@ -90,7 +153,7 @@ struct FMoverTimeStep
 
 	// The server simulation frame this timestep is associated with. This is the frame that's being worked on now.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Mover)
-	int32 ServerFrame=-1;
+	int32 ServerFrame=INDEX_NONE;
 
 	// Starting simulation time (in server simulation timespace)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Mover)
@@ -101,8 +164,35 @@ struct FMoverTimeStep
 	float StepMs=1.0;
 
 	// Indicates whether this time step is re-simulating based on prior inputs, such as during a correction
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Mover)
 	uint8 bIsResimulating : 1 = 0;
 
+	// If resimulating, is this the first frame after the rollback?
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Mover)
+	uint8 bIsFirstResimFrame : 1 = 0;
+
+	// Returns an FMoverTime representing the start of this time step.
+	// Both FrameCount and TimeMs are always populated; ElapsedSecondsTo uses whichever is appropriate
+	// based on the reference FMoverTime's FrameCount (INDEX_NONE = variable dt, otherwise fixed dt).
+	FMoverTime ToStartTime() const
+	{
+		FMoverTime T;
+		T.FrameCount = ServerFrame;
+		T.TimeMs = BaseSimTimeMs;
+		return T;
+	}
+
+	// Returns an FMoverTime representing the start of the next step.
+	// With regard to time difference calculation, it also represents the time at the end of the current 
+	// step, but with a frame count incremented by one. Otherwise the distance between ToStartTime and
+	// ToNextTime in async mode would be 0, since it base time arithmetic on frame counts.
+	FMoverTime ToNextTime() const
+	{
+		FMoverTime T;
+		T.FrameCount = ServerFrame + 1;
+		T.TimeMs = BaseSimTimeMs + (double)StepMs;
+		return T;
+	}
 };
 
 
@@ -115,7 +205,7 @@ struct FMoverDataStructBase
 	GENERATED_BODY()
 
 	UE_API FMoverDataStructBase();
-	virtual ~FMoverDataStructBase() {}
+	virtual ~FMoverDataStructBase() = default;
 
 	/** return newly allocated copy of this FMoverDataStructBase. MUST be overridden by derived types. */
 	UE_API virtual FMoverDataStructBase* Clone() const;

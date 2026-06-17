@@ -13,8 +13,12 @@
 #include "Engine/SkeletalMesh.h"
 #include "Retargeter/RetargetOps/CopyBasePoseOp.h"
 #include "Retargeter/RetargetOps/ScaleSourceOp.h"
+#include "Retargeter/RetargetOps/RetargetCurvesOp.h"
+#include "Retargeter/RetargetOps/RetargetPoseOp.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetProcessor)
+
+DEFINE_STAT(STAT_Anim_RetargetProcessorRun);
 
 #define LOCTEXT_NAMESPACE "IKRetargetProcessor"
 
@@ -706,8 +710,8 @@ FTransform FResolvedBoneChain::GetTransformAtChainParam(const TArray<FTransform>
 		return FTransform(Rotation,Position, Scale);
 	}
 
-	checkNoEntry();
-	return FTransform::Identity;
+	// fallback — can be reached with degenerate chains (zero-length bones, duplicate params)
+	return Transforms.Last();
 }
 
 double FResolvedBoneChain::GetStretchAtParam(
@@ -1091,81 +1095,9 @@ void FRetargeterBoneChains::Reset()
 	TargetBoneChains.Reset();
 }
 
-void FIKRetargetProcessor::Initialize(
-		const USkeletalMesh* SourceSkeletalMesh,
-		const USkeletalMesh* TargetSkeletalMesh,
-		const UIKRetargeter* InRetargeterAsset,
-		const FRetargetProfile& InRetargetProfile,
-		const bool bSuppressWarnings)
-{
-	check(InRetargeterAsset && SourceSkeletalMesh && TargetSkeletalMesh);
-	
-	// don't attempt reinitialization unless inputs have changed
-	if (WasInitializedWithTheseAssets(SourceSkeletalMesh, TargetSkeletalMesh, InRetargeterAsset))
-	{
-		return;
-	}
-	
-	// assumed initialization fails unless we get to the bottom of this function
-	bIsInitialized = false;
-
-	// record source asset
-	RetargeterAsset = InRetargeterAsset;
-
-	// check prerequisite assets
-	if (!RetargeterAsset)
-	{
-		Log.LogError(LOCTEXT("MissingRetargetAsset", "IK Retargeter unable to initialize because no IK Retargeter asset was supplied."));
-		return;
-	}
-	if (!SourceSkeletalMesh)
-	{
-		Log.LogError(LOCTEXT("MissingSourceMesh", "IK Retargeter unable to initialize. Missing source Skeletal Mesh asset."));
-		return;
-	}
-	if (!TargetSkeletalMesh)
-	{
-		Log.LogError(LOCTEXT("MissingTargetMesh", "IK Retargeter unable to initialize. Missing target Skeletal Mesh asset."));
-		return;
-	}
-	
-	// initialize source skeleton
-	SourceSkeleton.Initialize(
-		SourceSkeletalMesh,
-		ERetargetSourceOrTarget::Source,
-		RetargeterAsset,
-		GetPelvisBone(ERetargetSourceOrTarget::Source, ERetargetOpsToSearch::AssetOps),
-		GetPoseScale(ERetargetSourceOrTarget::Source));
-	
-	// initialize target skeleton
-	TargetSkeleton.Initialize(
-		TargetSkeletalMesh,
-		ERetargetSourceOrTarget::Target,
-		RetargeterAsset,
-		GetPelvisBone(ERetargetSourceOrTarget::Target, ERetargetOpsToSearch::AssetOps),
-		GetPoseScale(ERetargetSourceOrTarget::Target));
-
-	// copy ops from asset 
-	InitialOpStackSetup(RetargeterAsset->GetRetargetOps(), InRetargetProfile);
-	
-	// initialize all the retarget ops
-	InitializeRetargetOps();
-
-	// confirm for the user that the retargeter is initialized
-	Log.LogInfo(FText::Format(
-			LOCTEXT("SuccessfulInit", "Success! The IK Retargeter is ready to transfer animation from the source, {0} to the target, {1}"),
-			FText::FromString(SourceSkeletalMesh->GetName()), FText::FromString(TargetSkeletalMesh->GetName())));
-	
-	bIsInitialized = true;
-	AssetVersionInitializedWith = RetargeterAsset->GetVersion();
-#if WITH_EDITOR
-	RetargeterInitialized.Broadcast();
-#endif
-}
-
 void FIKRetargetProcessor::InitialOpStackSetup(
 	const TArray<FInstancedStruct>& OpsFromAsset,
-	const FRetargetProfile& InRetargetProfile)
+	const FRetargetProfile* InRetargetProfile)
 {
 	// create copies of all the ops in the asset
 	OpStack.Reset(OpsFromAsset.Num());
@@ -1181,7 +1113,10 @@ void FIKRetargetProcessor::InitialOpStackSetup(
 		// create a copy of the op
 		int32 NewOpIndex = OpStack.Emplace(AssetOpStruct);
 		// apply the profile settings to the op (may be different than what was loaded from the asset)
-		InRetargetProfile.ApplyOpProfilesToOpStruct(OpStack[NewOpIndex], ECopyOpSettingsContext::PreInitialize);
+		if (InRetargetProfile)
+		{
+			InRetargetProfile->ApplyOpProfilesToOpStruct(OpStack[NewOpIndex], ECopyOpSettingsContext::PreInitialize);
+		}
 		
 #if WITH_EDITOR
 		FIKRetargetOpBase& NewOp = OpStack[NewOpIndex].GetMutable<FIKRetargetOpBase>();
@@ -1190,10 +1125,11 @@ void FIKRetargetProcessor::InitialOpStackSetup(
 		// asset instance gets reference to running editor instance
 		AssetOpSettings->EditorInstance = NewOp.GetSettings();
 		AssetOp->EditorInstance = &NewOp;
-		NewOp.ResetExecutionTime();
+		NewOp.Timer.Reset();
 		// references the skeletons are used for bone selector widgets in the details panel
-		AssetOpSettings->SourceSkeletonAsset = SourceSkeleton.SkeletalMesh->GetSkeleton();
-		AssetOpSettings->TargetSkeletonAsset = TargetSkeleton.SkeletalMesh->GetSkeleton();
+		AssetOpSettings->AssignSkeletonAssets(
+			SourceSkeleton.SkeletalMesh->GetSkeleton(),
+			TargetSkeleton.SkeletalMesh->GetSkeleton());
 #endif
 
 	}
@@ -1219,66 +1155,154 @@ void FIKRetargetProcessor::InitialOpStackSetup(
 	
 	// resolve all bone chains onto the skeletons
 	AllBoneChains.Initialize(RetargeterAsset, AllIKRigs, SourceSkeleton, TargetSkeleton, Log);
+
+	// record meta-data to build execution order
+	InitializeOpEntries();
 }
 
 void FIKRetargetProcessor::InitializeRetargetOps()
 {
+	auto PostInitializeProcessor = [this]()
+		{
+			// gather retargeted bones from each op
+			TSet<int32> AllRetargetedBones;
+			for (FInstancedStruct& OpStruct : OpStack)
+			{
+				FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
+				if (Op.IsInitialized())
+				{
+					Op.CollectRetargetedBones(AllRetargetedBones);
+				}
+			}
+	
+			// store retargeted bone mask on target skeleton
+			TargetSkeleton.SetRetargetedBones(AllRetargetedBones);
+		};
+	
+	// build a stack of op calls in the correct order for initialization
+	TArray<FRetargetOpCall> InitializationStack;
+	BuildInitializationStack(InitializationStack);
+
 	// initialize the ops
-	TArray<FIKRetargetOpBase*> OpsInitBeforeChildrenThisTick;
-	for (FInstancedStruct& OpStruct : OpStack)
+	for (FRetargetOpCall& Call : InitializationStack)
 	{
-		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
-		FIKRetargetOpBase* ParentOp = GetRetargetOpByName(Op.GetParentOpName());
-
-		// give parent ops a chance to initialize right before their children
-		if (ParentOp && !OpsInitBeforeChildrenThisTick.Contains(ParentOp))
-		{
-			ParentOp->InitializeBeforeChildren(*this, SourceSkeleton, TargetSkeleton, Log);
-			OpsInitBeforeChildrenThisTick.Add(ParentOp);
-		}
+		FIKRetargetOpBase* Op = Call.GetOp();
 		
-		Op.Initialize(*this, SourceSkeleton, TargetSkeleton, ParentOp, Log);
-	}
-	
-	// gather retargeted bones from each op
-	TSet<int32> AllRetargetedBones;
-	for (FInstancedStruct& OpStruct : OpStack)
-	{
-		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
-		if (Op.IsEnabled() && Op.IsInitialized())
+		switch (Call.Phase)
 		{
-			Op.CollectRetargetedBones(AllRetargetedBones);
-		}
-	}
-	
-	// store retargeted bone mask on target skeleton
-	TargetSkeleton.SetRetargetedBones(AllRetargetedBones);
+		case ERetargetOpPhase::InitializeBeforeChildren:
+			Op->InitializeBeforeChildren(*this, SourceSkeleton, TargetSkeleton, Log);
+			break;
 
-	// run PostInitialize() on all ops
-	for (FInstancedStruct& OpStruct : OpStack)
-	{
-		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
-		if (Op.IsEnabled() && Op.IsInitialized())
-		{
-			Op.PostInitialize(*this, SourceSkeleton, TargetSkeleton, Log);
+		case ERetargetOpPhase::Initialize:
+			Op->Initialize(*this, SourceSkeleton, TargetSkeleton, Call.GetParentOp(), Log);
+			break;
+
+		case ERetargetOpPhase::PostInitializeProcessor:
+			PostInitializeProcessor();
+			break;
+
+		case ERetargetOpPhase::PostInitializeOp:
+			Op->PostInitialize(*this, SourceSkeleton, TargetSkeleton, Log);
+			break;
+
+		default:
+			checkNoEntry();
 		}
 	}
 }
 
-TArray<FTransform>&  FIKRetargetProcessor::RunRetargeter(
-	TArray<FTransform>& InSourceGlobalPose,
-	const FRetargetProfile& InProfile,
-	const float InDeltaTime,
-	const int32 InLOD)
+void FIKRetargetProcessor::Initialize(const FRetargetInitParameters& Params)
 {
+	// check prerequisite assets
+	if (!Params.RetargeterAsset)
+	{
+		Log.LogError(LOCTEXT("MissingRetargetAsset", "IK Retargeter unable to initialize because no IK Retargeter asset was supplied."));
+		bIsInitialized = false;
+		return;
+	}
+	if (!Params.SourceSkeletalMesh)
+	{
+		Log.LogError(LOCTEXT("MissingSourceMesh", "IK Retargeter unable to initialize. Missing source Skeletal Mesh asset."));
+		bIsInitialized = false;
+		return;
+	}
+	if (!Params.TargetSkeletalMesh)
+	{
+		Log.LogError(LOCTEXT("MissingTargetMesh", "IK Retargeter unable to initialize. Missing target Skeletal Mesh asset."));
+		bIsInitialized = false;
+		return;
+	}
+	
+	// don't attempt reinitialization unless inputs have changed
+	if (WasInitializedWithTheseAssets(Params.SourceSkeletalMesh, Params.TargetSkeletalMesh, Params.RetargeterAsset))
+	{
+		return;
+	}
+
+	// assumed initialization fails unless we get to the bottom of this function
+	bIsInitialized = false;
+
+	// record source asset
+	RetargeterAsset = Params.RetargeterAsset;
+	
+	// initialize source skeleton
+	SourceSkeleton.Initialize(
+		Params.SourceSkeletalMesh,
+		ERetargetSourceOrTarget::Source,
+		RetargeterAsset,
+		GetPelvisBone(ERetargetSourceOrTarget::Source, ERetargetOpsToSearch::AssetOps),
+		GetPoseScale(ERetargetSourceOrTarget::Source));
+	
+	// initialize target skeleton
+	TargetSkeleton.Initialize(
+		Params.TargetSkeletalMesh,
+		ERetargetSourceOrTarget::Target,
+		RetargeterAsset,
+		GetPelvisBone(ERetargetSourceOrTarget::Target, ERetargetOpsToSearch::AssetOps),
+		GetPoseScale(ERetargetSourceOrTarget::Target));
+
+	// copy ops from asset 
+	InitialOpStackSetup(RetargeterAsset->GetRetargetOps(), Params.CustomProfile);
+	
+	// initialize all the retarget ops
+	InitializeRetargetOps();
+
+	// rebuild the override cache with new memory locations
+	OverrideManager.DirtyProfileCache();
+
+	// confirm for the user that the retargeter is initialized
+	Log.LogInfo(FText::Format(
+			LOCTEXT("SuccessfulInit", "Success! The IK Retargeter is ready to transfer animation from the source, {0} to the target, {1}"),
+			FText::FromString(Params.SourceSkeletalMesh->GetName()), FText::FromString(Params.TargetSkeletalMesh->GetName())));
+	
+	bIsInitialized = true;
+	AssetVersionInitializedWith = RetargeterAsset->GetVersion();
+#if WITH_EDITOR
+	RetargeterInitialized.Broadcast();
+#endif
+}
+
+TArray<FTransform>& FIKRetargetProcessor::RunRetargeter(const FRetargetRunParameters& Params)
+{
+	SCOPE_CYCLE_COUNTER(STAT_Anim_RetargetProcessorRun);
+
+	if (!ensure(Params.SourceGlobalPose))
+	{
+		Log.LogError(LOCTEXT("MissingInputPose", "IK Retargeter unable to run. Missing input source pose."));
+		return TargetSkeleton.OutputGlobalPose;
+	}
+	
 	if (!ensure(bIsInitialized))
 	{
-		return InSourceGlobalPose;
+		Log.LogError(LOCTEXT("NotInitialized", "IK Retargeter unable to run. Was not successfully initialized first."));
+		return TargetSkeleton.OutputGlobalPose;
 	}
 	
 #if WITH_EDITOR
 	// validate system running the retargeter has stripped all the scale out of the incoming pose
-	for (const FTransform& Transform : InSourceGlobalPose)
+	const TArray<FTransform>& SourcePose = *Params.SourceGlobalPose;
+	for (const FTransform& Transform : SourcePose)
 	{
 		const bool bHasNoScale = Transform.GetScale3D().Equals(FVector::OneVector);
 		ensureMsgf(bHasNoScale, TEXT("Found scale values on incoming pose in retarget processor. Scale should be baked into translation and set to 1,1,1. "));
@@ -1286,19 +1310,19 @@ TArray<FTransform>&  FIKRetargetProcessor::RunRetargeter(
 #endif
 
 	// apply the retargeting settings
-	ApplyProfileAtRuntime(InProfile);
+	UpdateSettingsAtRuntime(Params.Profile, Params.OverrideSetsToApply, Params.Variables, Params.BoundCurveValues);
 
 	// applying settings can cause the retargeter to require reinitialization (when enabling/disabling IK on a chain)
 	// we should be able to safely reinitialize here because we are already initialized or it wouldn't pass the check() at the top
 	if (!IsInitialized())
 	{
-		constexpr bool bSuppressWarnings = false;
-		Initialize(
-			SourceSkeleton.SkeletalMesh,
-			TargetSkeleton.SkeletalMesh,
-			RetargeterAsset,
-			InProfile,
-			bSuppressWarnings);
+		FRetargetInitParameters InitParams;
+		InitParams.SourceSkeletalMesh = SourceSkeleton.SkeletalMesh;
+		InitParams.TargetSkeletalMesh = TargetSkeleton.SkeletalMesh;
+		InitParams.RetargeterAsset = RetargeterAsset;
+		InitParams.CustomProfile = Params.Profile;
+		InitParams.bSuppressWarnings = false;
+		Initialize(InitParams);
 
 		if (!IsInitialized())
 		{
@@ -1308,13 +1332,47 @@ TArray<FTransform>&  FIKRetargetProcessor::RunRetargeter(
 	}
 	
 	// generate the pose to start retargeting from
-	GenerateBasePoses(InSourceGlobalPose);
+	GenerateBasePoses(*Params.SourceGlobalPose);
 	
 	// run the stack of retargeting operations
-	RunRetargetOps(InSourceGlobalPose, TargetSkeleton.OutputGlobalPose, InDeltaTime, InLOD);
+	RunRetargetOps(*Params.SourceGlobalPose, TargetSkeleton.OutputGlobalPose, Params.DeltaTime, Params.LOD);
 	
 	return TargetSkeleton.OutputGlobalPose;
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void FIKRetargetProcessor::Initialize(
+    const USkeletalMesh* SourceSkeletalMesh, 
+    const USkeletalMesh* TargetSkeletalMesh,
+    const UIKRetargeter* InRetargeterAsset, 
+    const FRetargetProfile& InCustomProfile, 
+    const bool bSuppressWarnings)
+{
+	// forward to the new struct-based API
+    FRetargetInitParameters Params;
+    Params.SourceSkeletalMesh = SourceSkeletalMesh;
+    Params.TargetSkeletalMesh = TargetSkeletalMesh;
+    Params.RetargeterAsset = InRetargeterAsset;
+    Params.CustomProfile = &InCustomProfile;
+    Params.bSuppressWarnings = bSuppressWarnings;
+    Initialize(Params);
+}
+
+TArray<FTransform>& FIKRetargetProcessor::RunRetargeter(
+	TArray<FTransform>& InSourceGlobalPose,
+	const FRetargetProfile& InProfile,
+	const float InDeltaTime, 
+	const int32 InLOD)
+{
+	// forward to the new struct-based API
+	FRetargetRunParameters Params;
+	Params.SourceGlobalPose = &InSourceGlobalPose;
+	Params.Profile = &InProfile;
+	Params.DeltaTime = InDeltaTime;
+	Params.LOD = InLOD;
+	return RunRetargeter(Params);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FIKRetargetProcessor::GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose)
 {
@@ -1329,56 +1387,278 @@ void FIKRetargetProcessor::RunRetargetOps(
 	const double InDeltaTime,
 	const int32 InLOD)
 {
-	auto ShouldExecuteOp = [&InLOD](FIKRetargetOpBase& InOp)
-	{
-		if (!InOp.IsEnabled())
-		{
-			return false; // disabled
-		}
-		if (!InOp.IsInitialized())
-		{
-			return false; // not initialized
-		}
-			
-		const int32 LODThreshold = InOp.GetSettings()->LODThreshold;
-		if (LODThreshold != INDEX_NONE && InLOD > LODThreshold)
-		{
-			return false; // LOD'd off
-		}
-
-		return true;
-	};
-
-	TArray<FIKRetargetOpBase*> OpsRunBeforeChildrenThisTick;
-	
+#if WITH_EDITOR
+	// reset op timers for this frame (editor only)
 	for (FInstancedStruct& OpStruct : OpStack)
 	{
-		// collect profiling data per op
-		#if WITH_EDITOR
-		double StartTime = FPlatformTime::Seconds();
-		#endif
-
-		// execute the op
 		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
+		Op.Timer.StartNewFrame();
+	}
+#endif
 
-		// give parent ops a chance to run right before their children
-		FIKRetargetOpBase* ParentOp = GetRetargetOpByName(Op.GetParentOpName());
-		if (ParentOp && !OpsRunBeforeChildrenThisTick.Contains(ParentOp))
+	// build a stack of op calls in the correct order
+	TArray<FRetargetOpCall> ExecutionStack;
+	BuildExecutionStack(InLOD, ExecutionStack);
+
+	// run the ops
+	for (FRetargetOpCall& Call : ExecutionStack)
+	{
+		
+#if WITH_EDITOR
+		const double StartTime = FPlatformTime::Seconds();
+#endif
+
+		FIKRetargetOpBase* Op = Call.GetOp();
+
+		switch (Call.Phase)
 		{
-			ParentOp->RunBeforeChildren(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);
-			OpsRunBeforeChildrenThisTick.Add(ParentOp);
+		case ERetargetOpPhase::RunBeforeChildren:
+			Op->RunBeforeChildren(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);
+			break;
+
+		case ERetargetOpPhase::Run:
+			Op->Run(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);
+			break;
+
+		case ERetargetOpPhase::RunAfterParent:
+			Op->RunAfterParent(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);
+			break;
+
+		default:
+			checkNoEntry();
+		}
+
+#if WITH_EDITOR
+		Op->Timer.AddTimeThisFrame(FPlatformTime::Seconds() - StartTime);
+#endif
+	}
+}
+
+bool FIKRetargetProcessor::ShouldExecuteOp(const FIKRetargetOpBase& InOp, int32 InLOD)
+{
+	if (!InOp.IsEnabled())
+	{
+		return false;
+	}
+	if (!InOp.IsInitialized())
+	{
+		return false;
+	}
+
+	const int32 LODThreshold = InOp.GetSettingsConst()->LODThreshold;
+	if (LODThreshold != INDEX_NONE && InLOD > LODThreshold)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+FIKRetargetOpBase* FIKRetargetProcessor::FRetargetOpCall::GetOp()
+{
+	if (!OpEntry)
+	{
+		return nullptr;
+	}
+	
+	return OpEntry->Op;
+}
+
+FIKRetargetOpBase* FIKRetargetProcessor::FRetargetOpCall::GetParentOp()
+{
+	if (!OpEntry)
+	{
+		return nullptr;
+	}
+	
+	if (!OpEntry->Parent)
+	{
+		return nullptr;
+	}
+
+	return OpEntry->Parent->Op;
+}
+
+void FIKRetargetProcessor::BuildExecutionStack(int32 InLOD, TArray<FRetargetOpCall>& OutStack)
+{
+	OutStack.Reset();
+
+	// 1st pass update bExecute
+	for (FOpEntry& Entry : OpEntries)
+	{
+		Entry.bExecute = ShouldExecuteOp(*Entry.Op, InLOD);
+	}
+
+	// 2nd pass, generate execution order and store in stack
+	for (FOpEntry& OpEntry : OpEntries)
+	{
+		if (!OpEntry.bExecute)
+		{
+			// op not running this frame
+			// NOTE: this implies it's children will not run either (by design)
+			continue;
+		}
+
+		const bool bIsChild = OpEntry.Parent != nullptr;
+		const bool bIsParent = OpEntry.Op->CanHaveChildOps();
+
+		if (bIsChild)
+		{
+			continue; // children ops managed by parent
+		}
+
+		// neither a child or a parent, ie a simple op, just run Main once.
+		if (!bIsParent && !bIsChild)
+		{
+			OutStack.Add({ ERetargetOpPhase::Run, &OpEntry });
+			continue;
+		}
+
+		// Parent with children execution order:
+		// NOTE: parents run all steps even if they don't have children
+		// but children don't run at all if the parent is disabled.
+		// 1. Parent->RunBeforeChildren
+		// 2. Children->Run
+		// 3. Parent->Run
+		// 4. Children->RunAfterParent
+
+		// 1. Parent->RunBeforeChildren()
+		OutStack.Emplace(ERetargetOpPhase::RunBeforeChildren, &OpEntry);
+
+		// 2. Children->Run()
+		for (FOpEntry* ChildEntry : OpEntry.Children)
+		{
+			if (ChildEntry->bExecute)
+			{
+				OutStack.Emplace(ERetargetOpPhase::Run, ChildEntry);
+			}
+		}
+
+		// 3. Parent->Run()
+		OutStack.Emplace(ERetargetOpPhase::Run, &OpEntry);
+
+		// 4. Children->RunAfterParent()
+		for (FOpEntry* ChildEntry : OpEntry.Children)
+		{
+			if (ChildEntry->bExecute)
+			{
+				OutStack.Emplace(ERetargetOpPhase::RunAfterParent, ChildEntry);
+			}
+		}
+	}
+}
+
+void FIKRetargetProcessor::BuildInitializationStack(TArray<FRetargetOpCall>& OutStack)
+{
+	OutStack.Reset();
+
+	// NOTE: we initialize all ops regardless of if they are disabled
+	// this is because ops can be toggled on/off at runtime
+
+	// 1st pass add Initialize and InitializeBeforeChildren calls
+	for (FOpEntry& OpEntry : OpEntries)
+	{
+		const bool bIsChild = OpEntry.Parent != nullptr;
+		const bool bIsParent = OpEntry.Op->CanHaveChildOps();
+
+		if (bIsChild)
+		{
+			continue; // children ops managed by parent
+		}
+
+		// neither a child or a parent, ie a simple op, just run Initialize.
+		if (!bIsParent && !bIsChild)
+		{
+			OutStack.Add({ ERetargetOpPhase::Initialize, &OpEntry });
+			continue;
+		}
+
+		if (bIsParent)
+		{
+			// Parent->InitializeBeforeChildren()
+			// Child0...N->Initialize()
+			// Parent->Initialize()
+			OutStack.Emplace(ERetargetOpPhase::InitializeBeforeChildren, &OpEntry);
+			for (FOpEntry* Child : OpEntry.Children)
+			{
+				OutStack.Add({ ERetargetOpPhase::Initialize, Child });
+			}
+			OutStack.Add({ ERetargetOpPhase::Initialize, &OpEntry });
+		}
+	}
+
+	// 2nd pass, give processor a chance to gather data from initialized ops
+	OutStack.Add({ERetargetOpPhase::PostInitializeProcessor, nullptr});
+
+	// 3nd pass, add PostInitialize() for all ops
+	for (FOpEntry& OpEntry : OpEntries)
+	{
+		OutStack.Add({ ERetargetOpPhase::PostInitializeOp, &OpEntry });
+	}
+}
+
+void FIKRetargetProcessor::InitializeOpEntries()
+{
+	auto FindOpEntry = [this](const FIKRetargetOpBase* InOpToFind) -> FOpEntry*
+	{
+		for (FOpEntry& Entry : OpEntries)
+		{
+			if (Entry.Op == InOpToFind)
+			{
+				return &Entry;
+			}
+		}
+		return nullptr;
+	};
+	
+	OpEntries.Reset(OpStack.Num());
+
+	// create entries for each op in the stack
+	for (int32 Index = 0; Index < OpStack.Num(); ++Index)
+	{
+		FIKRetargetOpBase& Op = OpStack[Index].GetMutable<FIKRetargetOpBase>();
+		
+		FOpEntry& Entry = OpEntries.AddDefaulted_GetRef();
+		Entry.Op = &Op;
+		Entry.StackIndex = Index;
+		Entry.bExecute = true; // default to true, set during runtime
+	}
+
+	// wire up parent/children on the entries
+	for (FOpEntry& Entry : OpEntries)
+	{
+		const FName ParentName = Entry.Op->GetParentOpName();
+		if (ParentName.IsNone())
+		{
+			continue; // no parent
+		}
+
+		FIKRetargetOpBase* ParentOp = GetRetargetOpByName(ParentName);
+		if (!ensure(ParentOp))
+		{
+			continue; // should not happen, ill formed op stack referencing missing parent
 		}
 		
-		if (ShouldExecuteOp(Op))
+		FOpEntry* ParentEntry = FindOpEntry(ParentOp);
+		if (!ensure(ParentEntry))
 		{
-			// run the op
-			Op.Run(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);	
+			continue; // should not happen, entries out of sync with op stack
 		}
 
-		// END op profiler scope
-		#if WITH_EDITOR
-		Op.SetLatestExecutionTime( FPlatformTime::Seconds() - StartTime);
-		#endif
+		Entry.Parent = ParentEntry;
+		ParentEntry->Children.Add(&Entry);
+	}
+
+	// keep children ordered by stack index
+	for (FOpEntry& Entry : OpEntries)
+	{
+		if (Entry.Children.Num() > 1)
+		{
+			Entry.Children.Sort([](const FOpEntry& A, const FOpEntry& B)
+			{
+				return A.StackIndex < B.StackIndex;
+			});
+		}
 	}
 }
 
@@ -1438,10 +1718,17 @@ void FIKRetargetProcessor::OnAnimGraphEvaluateAnyThread(FPoseContext& Output)
 	bool bFirstCurveOp = true;
 	for (FInstancedStruct& OpStruct : OpStack)
 	{
+		const UStruct* StructType = OpStruct.GetScriptStruct();
 		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
-		Op.SetTakeInputCurvesFromSourceAnimInstance(bFirstCurveOp);
+		bool bHasCurveProcessing = false;
+		if (StructType && StructType->IsChildOf(FIKRetargetCurvesOpBase::StaticStruct()))
+		{
+			FIKRetargetCurvesOpBase& CurveOp = OpStruct.GetMutable<FIKRetargetCurvesOpBase>();
+			CurveOp.SetTakeInputCurvesFromSourceAnimInstance(bFirstCurveOp);
+			bHasCurveProcessing = CurveOp.IsEnabled() && CurveOp.HasCurveProcessing();
+		}
 		Op.AnimGraphEvaluateAnyThread(Output);
-		if (Op.IsEnabled() && Op.HasCurveProcessing())
+		if (bHasCurveProcessing)
 		{
 			bFirstCurveOp = false;
 		}
@@ -1493,7 +1780,7 @@ bool FIKRetargetProcessor::WasInitializedWithTheseAssets(
 
 #if WITH_EDITOR
 
-bool FIKRetargetProcessor::IsBoneInAMappedChain(
+bool FIKRetargetProcessor::IsBoneMapped(
 	const FName BoneName,
 	const ERetargetSourceOrTarget SourceOrTarget) const
 {
@@ -1502,39 +1789,29 @@ bool FIKRetargetProcessor::IsBoneInAMappedChain(
 	// NOTE: cannot use Skeleton.IsBoneRetargeted because that only exists
 	// on the target skeleton and this function needs to work for either skeleton
 
-	// bone must exist
-	const FRetargetSkeleton& Skeleton = GetSkeleton(SourceOrTarget);
-	const int32 BoneIndex = Skeleton.FindBoneIndexByName(BoneName);
-	if (BoneIndex == INDEX_NONE)
+	if (BoneName == NAME_None)
 	{
 		return false;
 	}
 
-	// pelvis is always retargeted
+	// special case: if the bone is a pelvis, check if it's mapped to a pelvis on the other side
 	const FName PelvisBoneName = GetPelvisBone(SourceOrTarget, ERetargetOpsToSearch::AssetOps);
 	if (BoneName == PelvisBoneName)
 	{
-		return true;
-	}
-	
-	// bones must be in at least one resolved chain
-	const TSet<FName> ChainsThatContainBone = AllBoneChains.GetChainsThatContainBone(BoneIndex, SourceOrTarget);
-	if (ChainsThatContainBone.IsEmpty())
-	{
-		return false;
-	}
-
-	// bone's chain must be mapped to alternate chain (source-to-target or vice versa)
-	for (const FName ChainContainingBone : ChainsThatContainBone)
-	{
-		const FName MappedChain = GetFirstChainMappedToChain(ChainContainingBone, SourceOrTarget);
-		if (MappedChain != NAME_None)
+		const ERetargetSourceOrTarget OtherSide = SourceOrTarget == ERetargetSourceOrTarget::Source ? ERetargetSourceOrTarget::Target : ERetargetSourceOrTarget::Source;
+		const FName OtherPelvisBoneName = GetPelvisBone(OtherSide, ERetargetOpsToSearch::AssetOps);
+		if (OtherPelvisBoneName != NAME_None)
 		{
 			return true;
 		}
 	}
 	
-	return false;
+	// find chains on both sides
+	FName ChainWithBone;
+	FName MappedChain;
+	const bool bFoundMapping = GetFirstChainMappingForBone(BoneName, SourceOrTarget, ChainWithBone, MappedChain);
+
+	return bFoundMapping;
 }
 
 int32 FIKRetargetProcessor::GetBoneIndexFromName(
@@ -1550,47 +1827,56 @@ const FRetargeterBoneChains& FIKRetargetProcessor::GetBoneChains()
 	return AllBoneChains;
 }
 
-FName FIKRetargetProcessor::GetChainNameForBone(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const
+FName FIKRetargetProcessor::GetFirstChainForBone(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const
 {
-	const bool bUseSource = SourceOrTarget == ERetargetSourceOrTarget::Source;
-	const FRetargetSkeleton& Skeleton = bUseSource ? SourceSkeleton : TargetSkeleton;
 	const int32 BoneIndex = GetBoneIndexFromName(BoneName, SourceOrTarget);
-	const FName RootBoneName = GetPelvisBone(SourceOrTarget, ERetargetOpsToSearch::AssetOps);
-	if (BoneName == RootBoneName)
-	{
-		return FName("Retarget Pelvis");
-	}
-
-	auto GetCombinedName = [](const TSet<FName>& NameSet) -> FName
-	{
-		if (NameSet.Num() == 0)
-		{
-			return NAME_None;
-		}
-    
-		if (NameSet.Num() == 1)
-		{
-			return NameSet.Array()[0];
-		}
-    
-		FString Result;
-		bool bFirst = true;
-    
-		for (const FName& Name : NameSet)
-		{
-			if (!bFirst)
-			{
-				Result += TEXT(", ");
-			}
-			Result += Name.ToString();
-			bFirst = false;
-		}
-    
-		return FName(Result);
-	};
-	
 	const TSet<FName> ChainsThatContainBone = AllBoneChains.GetChainsThatContainBone(BoneIndex, SourceOrTarget);
-	return GetCombinedName(ChainsThatContainBone);
+	return !ChainsThatContainBone.IsEmpty() ? *ChainsThatContainBone.begin() : NAME_None;
+}
+
+TSet<FName> FIKRetargetProcessor::GetAllChainNamesForBone(
+	const FName BoneName,
+	const ERetargetSourceOrTarget SourceOrTarget) const
+{
+	const int32 BoneIndex = GetBoneIndexFromName(BoneName, SourceOrTarget);
+	return AllBoneChains.GetChainsThatContainBone(BoneIndex, SourceOrTarget);
+}
+
+bool FIKRetargetProcessor::GetFirstChainMappingForBone(
+	const FName BoneName,
+	const ERetargetSourceOrTarget SourceOrTarget,
+	FName& OutChainContainingBone,
+	FName& OutMappedChain) const
+{
+	if (!ensure(bIsInitialized))
+	{
+		return false;
+	}
+	
+	OutChainContainingBone = NAME_None;
+	OutMappedChain = NAME_None;
+
+	// bone must exist
+	const int32 BoneIndex = GetBoneIndexFromName(BoneName, SourceOrTarget);
+	if (BoneIndex == INDEX_NONE)
+	{
+		return false;
+	}
+	
+	// bone must be in a chain that is mapped to alternate chain (source-to-target or vice versa)
+	const TSet<FName> ChainsThatContainBone = AllBoneChains.GetChainsThatContainBone(BoneIndex, SourceOrTarget);
+	for (const FName ChainContainingBone : ChainsThatContainBone)
+	{
+		const FName MappedChain = GetFirstChainMappedToChain(ChainContainingBone, SourceOrTarget);
+		if (MappedChain != NAME_None)
+		{
+			OutChainContainingBone = ChainContainingBone;
+			OutMappedChain = MappedChain;
+			return true;
+		}
+	}
+	
+	return false;
 }
 
 FTransform FIKRetargetProcessor::GetGlobalRetargetPoseAtParam(
@@ -1626,9 +1912,15 @@ FTransform FIKRetargetProcessor::GetRetargetPoseBoneTransform(
 
 float FIKRetargetProcessor::GetParamOfBoneInChain(
 	const FName InBoneName,
-	const ERetargetSourceOrTarget SourceOrTarget) const
+	const ERetargetSourceOrTarget SourceOrTarget,
+	const FName InChainName) const
 {
-	const FName ChainName = GetChainNameForBone(InBoneName, SourceOrTarget);
+	FName ChainName = InChainName;
+	if (ChainName == NAME_None)
+	{
+		ChainName = GetFirstChainForBone(InBoneName, SourceOrTarget);
+	}
+	
 	const FResolvedBoneChain* Chain = GetBoneChains().GetResolvedBoneChainByName(ChainName, SourceOrTarget);
 	if (!Chain)
 	{
@@ -1637,7 +1929,13 @@ float FIKRetargetProcessor::GetParamOfBoneInChain(
 
 	const int32 BoneIndexInSkeleton = GetBoneIndexFromName(InBoneName, SourceOrTarget);
 	const int32 BoneIndexInChain =  Chain->BoneIndices.Find(BoneIndexInSkeleton);
-	return Chain->Params[BoneIndexInChain];
+	if (Chain->Params.IsValidIndex(BoneIndexInChain))
+	{
+		return Chain->Params[BoneIndexInChain];	
+	}
+
+	ensureMsgf(false, TEXT("Should never fail to find a chain index if bone exists in chain."));
+	return INDEX_NONE;
 }
 
 FName FIKRetargetProcessor::GetClosestBoneToParam(
@@ -1722,16 +2020,32 @@ void FIKRetargetProcessor::DebugDrawAllOps(
 	const FTransform SourceTransform = FTransform(FQuat::Identity, RetargetAsset->SourceMeshOffset, FVector::OneVector);
 
 	// debug draw each op in the stack
-	for (int32 OpIndex=0; OpIndex<OpStack.Num(); ++OpIndex)
+	for (const FOpEntry& OpEntry : OpEntries)
 	{
+		const FIKRetargetOpBase* Op = OpEntry.Op;
+
 		// filter disabled or uninitialized ops
-		const FIKRetargetOpBase* Op = OpStack[OpIndex].GetPtr<FIKRetargetOpBase>();
 		if (!Op->IsEnabled() || !Op->IsInitialized() || !Op->GetSettingsConst()->bDebugDraw)
 		{
 			continue;
 		}
 
+		// skip if parent is disabled
+		if (OpEntry.Parent != nullptr && !OpEntry.Parent->Op->IsEnabled())
+		{
+			continue;
+		}
+
 		Op->DebugDraw(InPDI, SourceTransform, TargetTransform, TargetScale, EditorState);
+	}
+}
+
+void FIKRetargetProcessor::UpdateOpsFromAnimSequence(UAnimSequence* Sequence, float FrameTime)
+{
+	for (FInstancedStruct& OpStruct : OpStack)
+	{
+		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
+		Op.UpdateFromAnimSequence(Sequence, FrameTime);
 	}
 }
 
@@ -1767,21 +2081,61 @@ void FIKRetargetProcessor::SetNeedsInitialized()
 	}
 }
 
-void FIKRetargetProcessor::ApplyProfileAtRuntime(const FRetargetProfile& Profile)
+void FIKRetargetProcessor::UpdateSettingsAtRuntime(
+	const FRetargetProfile* InProfile,
+	const TArrayView<const FName> InOverrideSetsToApply,
+	FInstancedPropertyBag* InVariables,
+	TMap<FName, float>* InBoundCurveValues)
 {
 	// apply op settings from the profile
-	for (FInstancedStruct& OpStruct : OpStack)
+	if (InProfile)
 	{
-		Profile.ApplyOpProfilesToOpStruct(OpStruct, ECopyOpSettingsContext::Runtime);
+		for (FInstancedStruct& OpStruct : OpStack)
+		{
+			InProfile->ApplyOpProfilesToOpStruct(OpStruct, ECopyOpSettingsContext::Runtime);
+		}
 	}
 
+	// apply stored property overrides
+	OverrideManager.ApplyPropertyOverridesToOps(*this, InOverrideSetsToApply, InVariables, InBoundCurveValues);
+
 	// apply flag to force IK off
-	bIKForcedOff = Profile.bForceAllIKOff;
+	if (InProfile)
+	{
+		bIKForcedOff = InProfile->bForceAllIKOff;
+	}
+
+	// update retarget poses
+	{
+		FName SourcePoseToApply = NAME_None;
+		FName TargetPoseToApply = NAME_None;
+
+		// allow profile to override retarget poses
+		if (InProfile)
+		{
+			SourcePoseToApply = InProfile->SourceRetargetPoseName;
+			TargetPoseToApply = InProfile->TargetRetargetPoseName;
+		}
+
+		// allow retarget pose op to override
+		if (const FIKRetargetPoseOp* RetargetPoseOp = GetFirstRetargetOpOfType<FIKRetargetPoseOp>())
+		{
+			const FIKRetargetPoseOpSettings* Settings = reinterpret_cast<const FIKRetargetPoseOpSettings*>(RetargetPoseOp->GetSettingsConst());
+			if (Settings->bOverrideSourcePose && !Settings->SourcePoseToUse.IsNone())
+			{
+				SourcePoseToApply = Settings->SourcePoseToUse;
+			}
+			if (Settings->bOverrideTargetPose && !Settings->TargetPoseToUse.IsNone())
+			{
+				TargetPoseToApply = Settings->TargetPoseToUse;
+			}
+		}
 	
-	// apply retarget poses specified in the profile
-	// NOTE: must be done AFTER applying op settings because it uses the SourceScaleFactor in the ScaleSourceOp settings
-	UpdateRetargetPoseAtRuntime(Profile.SourceRetargetPoseName, ERetargetSourceOrTarget::Source);
-	UpdateRetargetPoseAtRuntime(Profile.TargetRetargetPoseName, ERetargetSourceOrTarget::Target);
+		// apply retarget poses specified in the profile
+		// NOTE: must be done AFTER applying op settings because it uses the SourceScaleFactor in the ScaleSourceOp settings
+		UpdateRetargetPoseAtRuntime(SourcePoseToApply, ERetargetSourceOrTarget::Source);
+		UpdateRetargetPoseAtRuntime(TargetPoseToApply, ERetargetSourceOrTarget::Target);
+	}	
 }
 
 void FIKRetargetProcessor::UpdateRetargetPoseAtRuntime(

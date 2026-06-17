@@ -105,6 +105,14 @@ class UMaterialEditorSettings : public UObject
 	GENERATED_BODY()
 
 public:
+
+	/** The configuration used in the Material Asset Wizard when creating a new Material. If not set, Content Browser uses the old factory without wizard. */
+	UPROPERTY(config, EditAnywhere, Category = Wizard, meta=(AllowedClasses="/Script/UserAssetTagsEditor.TaggedAssetBrowserConfiguration"))
+	FSoftObjectPath MaterialWizardConfiguration;
+
+	/** The configuration used in the Material Asset Wizard when creating a new Material Instance. If not set, Content Browser uses the old factory without wizard. */
+	UPROPERTY(config, EditAnywhere, Category = Wizard, meta=(AllowedClasses="/Script/UserAssetTagsEditor.TaggedAssetBrowserConfiguration"))
+	FSoftObjectPath MaterialInstanceWizardConfiguration;
 	
 	/**
 	Allow ignoring compilation errors of platform shaders and derived materials.
@@ -155,9 +163,6 @@ public:
 	*/
 	UPROPERTY(config, EditAnywhere, Category = "Offline Shader Compilers", meta = (DisplayName = "Offline Shader Compiler"))
 	EOfflineShaderCompiler OfflineCompiler;
-
-	UE_DEPRECATED(5.5, "This property has been deprecated, please use OfflineCompilerPath instead.")
-	FFilePath MaliOfflineCompilerPath;
 	
 	/**
 	Path to user installed shader compiler that can be used by the material editor to compile and extract shader informations for Android platforms.

@@ -2,21 +2,21 @@
 
 #include "TakeRecorderWorldSource.h"
 
-#include "AssetRegistry/AssetData.h"
 #include "TakeRecorderSources.h"
 #include "TakeRecorderActorSource.h"
 #include "TakeRecorderSourcesUtils.h"
-#include "TakesUtils.h"
 
 #include "LevelSequence.h"
 #include "GameFramework/WorldSettings.h"
 
+#include "ITakeRecorderSourcesManager.h"
+#include "Engine/Level.h"
+
+#if WITH_EDITOR
 #include "ISequencer.h"
-#include "MovieSceneFolder.h"
-
-
 #include "ILevelSequenceEditorToolkit.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderWorldSource)
 
@@ -24,9 +24,12 @@ UTakeRecorderWorldSourceSettings::UTakeRecorderWorldSourceSettings(const FObject
 	: Super(ObjInit)
 	, bRecordWorldSettings(true)
 	, bAutotrackActors(true)
+	, bAllowEditorOnlyActors(false)
+	, bOnlyRecordMoveableActors(true)
 {
 }
 
+#if WITH_EDITOR
 void UTakeRecorderWorldSourceSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -36,6 +39,7 @@ void UTakeRecorderWorldSourceSettings::PostEditChangeProperty(FPropertyChangedEv
 		SaveConfig();
 	}
 }
+#endif // WITH_EDITOR
 
 UTakeRecorderWorldSource::UTakeRecorderWorldSource(const FObjectInitializer& ObjInit)
 	: Super(ObjInit)
@@ -47,7 +51,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderWorldSource::PreRecording(ULevelSequen
 {
 	TArray<UTakeRecorderSource*> NewSources;
 
-	UTakeRecorderSources* Sources = InSequence->FindOrAddMetaData<UTakeRecorderSources>();
+	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(InSequence);
 
 	// Get the first PIE world's world settings
 	UWorld* World = TakeRecorderSourcesUtils::GetSourceWorld(InSequence);
@@ -82,12 +86,8 @@ TArray<UTakeRecorderSource*> UTakeRecorderWorldSource::PreRecording(ULevelSequen
 		}
 
 		UTakeRecorderActorSource* ActorSource = NewObject<UTakeRecorderActorSource>(Sources, UTakeRecorderActorSource::StaticClass(), NAME_None, RF_Transactional);
-		ActorSource->Target = WorldSettings;
-
-		// Send a PropertyChangedEvent so the class catches the callback and rebuilds the property map. We can't rely on the Actor rebuilding the map on PreRecording
-		// because that would wipe out any user adjustments from one added natively.
-		FPropertyChangedEvent PropertyChangedEvent(UTakeRecorderActorSource::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UTakeRecorderActorSource, Target)), EPropertyChangeType::ValueSet);
-		ActorSource->PostEditChangeProperty(PropertyChangedEvent);
+		// Setting the source actor through the function ensures internal property maps are also updated.
+		ActorSource->SetSourceActor(WorldSettings);
 
 		NewSources.Add(ActorSource);
 		WorldSource = ActorSource;
@@ -96,6 +96,13 @@ TArray<UTakeRecorderSource*> UTakeRecorderWorldSource::PreRecording(ULevelSequen
 	if (bAutotrackActors)
 	{
 		AutotrackActors(InSequence, World);
+		for (const TWeakObjectPtr<UTakeRecorderActorSource>& Source : AutotrackedSources)
+		{
+			if (Source.IsValid())
+			{
+				NewSources.Add(Source.Get());
+			}
+		}		
 	}
 
 	return NewSources;
@@ -109,6 +116,15 @@ TArray<UTakeRecorderSource*> UTakeRecorderWorldSource::PostRecording(class ULeve
 	{
 		SourcesToRemove.Add(WorldSource.Get());
 	}
+
+	for (const TWeakObjectPtr<UTakeRecorderActorSource>& Source : AutotrackedSources)
+	{
+		if (Source.IsValid())
+		{
+			SourcesToRemove.Add(Source.Get());
+		}
+	}
+
 	return SourcesToRemove;
 }
 
@@ -136,11 +152,20 @@ bool UTakeRecorderWorldSource::CanAddSource(UTakeRecorderSources* InSources) con
 
 void UTakeRecorderWorldSource::AutotrackActors(class ULevelSequence* InSequence, UWorld* InWorld)
 {
-	if (!InWorld || !GEditor)
+	if (!InWorld)
 	{
 		return;
 	}
 
+#if WITH_EDITOR
+	if (!GEditor)
+	{
+		return;
+	}
+
+	// To review - this whole chunk seems a little pointless as we dont use it at all other than to check if a ISequencer is valid.
+	// This is not though used elsewhere, and is bringing in Editor dependencies. I wonder if we need this at all as we look to move away
+	// from ISequencer?
 	IAssetEditorInstance*        AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(InSequence, false);
 	ILevelSequenceEditorToolkit* LevelSequenceEditor = static_cast<ILevelSequenceEditorToolkit*>(AssetEditor);
 
@@ -150,10 +175,16 @@ void UTakeRecorderWorldSource::AutotrackActors(class ULevelSequence* InSequence,
 	{
 		return;
 	}
+#endif // WITH_EDITOR
 
-	UTakeRecorderSources* Sources = InSequence->FindOrAddMetaData<UTakeRecorderSources>();
+	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(InSequence);
 
 	TArray<AActor*> ActorsBeingRecorded;
+	if (WorldSource.IsValid() && WorldSource.Get()->Target.IsValid())
+	{
+		ActorsBeingRecorded.Add(WorldSource.Get()->Target.Get());
+	}
+
 	if (Sources)
 	{
 		for (UTakeRecorderSource* Source : Sources->GetSources())
@@ -161,7 +192,7 @@ void UTakeRecorderWorldSource::AutotrackActors(class ULevelSequence* InSequence,
 			if (Source->IsA<UTakeRecorderActorSource>())
 			{
 				UTakeRecorderActorSource* ActorSource = Cast<UTakeRecorderActorSource>(Source);
-				if (ActorSource->Target.IsValid())
+				if (ActorSource && ActorSource->Target.IsValid())
 				{
 					ActorsBeingRecorded.Add(ActorSource->Target.Get());
 				}
@@ -169,46 +200,51 @@ void UTakeRecorderWorldSource::AutotrackActors(class ULevelSequence* InSequence,
 		}
 	}
 
-	TArray<TWeakObjectPtr<AActor>> ActorsToAdd;
+	AutotrackedSources.Reset();
 	for (ULevel* Level : InWorld->GetLevels())
 	{
 		if (Level)
 		{
 			for (AActor* Actor : Level->Actors)
 			{
-				if (!ActorsBeingRecorded.Contains(Actor))
+				if (Actor && !ActorsBeingRecorded.Contains(Actor))
 				{
-					ActorsToAdd.Add(Actor);
-				}
+					if (CanRecordActor(Actor))
+					{
+						UTakeRecorderActorSource* ActorSource = NewObject<UTakeRecorderActorSource>(Sources, UTakeRecorderActorSource::StaticClass(), NAME_None, RF_Transactional);
+						// Setting the source actor through the function ensures internal property maps are also updated.
+						ActorSource->SetSourceActor(Actor);
+
+						// Add the source to our tracking table.
+						AutotrackedSources.Add(ActorSource);
+					}
+				}				
 			}
 		}
 	}
+}
 
-	TArray<FGuid> AddedGuids = SequencerPtr->AddActors(ActorsToAdd, false);
-
-	// Add to the "Autotracked Changes" folder
-	UMovieScene* MovieScene = InSequence->GetMovieScene();
-	FName AutotrackedFolderName = FName(TEXT("Autotracked Changes"));
-
-	UMovieSceneFolder* FolderToUse = nullptr;
-	for (UMovieSceneFolder* Folder : MovieScene->GetRootFolders())
+bool UTakeRecorderWorldSource::CanRecordActor(AActor* Actor) const
+{
+	if (!::IsValid(Actor))
 	{
-		if (Folder->GetFolderName() == AutotrackedFolderName)
+		return false;
+	}
+
+	// Skip editor-only actors
+	if (!bAllowEditorOnlyActors && Actor->IsEditorOnly())
+	{
+		return false;
+	}
+
+	// Skip actors with no root component or root component not movable
+	if (bOnlyRecordMoveableActors)
+	{
+		if (!Actor->GetRootComponent() || Actor->GetRootComponent()->Mobility == EComponentMobility::Static)
 		{
-			FolderToUse = Folder;
-			break;
+			return false;
 		}
 	}
 
-	if (FolderToUse == nullptr)
-	{
-		FolderToUse = NewObject<UMovieSceneFolder>(MovieScene, NAME_None, RF_Transactional);
-		FolderToUse->SetFolderName(AutotrackedFolderName);
-		MovieScene->AddRootFolder(FolderToUse);
-	}
-
-	for (FGuid AddedGuid : AddedGuids)
-	{
-		FolderToUse->AddChildObjectBinding(AddedGuid);
-	}
+	return true;
 }

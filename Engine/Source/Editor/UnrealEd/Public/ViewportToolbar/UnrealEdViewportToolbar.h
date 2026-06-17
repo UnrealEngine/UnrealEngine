@@ -16,7 +16,6 @@ class FEditorViewportClient;
 class FTabManager;
 class FText;
 class IPreviewProfileController;
-class IPreviewProfileController;
 class IPreviewLODController;
 class SEditorViewport;
 class UToolMenu;
@@ -34,8 +33,7 @@ namespace UE::UnrealEd
 enum EHidableViewModeMenuSections : uint8
 {
 	Exposure = 0,
-	GPUSkinCache = 1,
-	RayTracingDebug = 2
+	GPUSkinCache = 1
 };
 
 /** The value of this function is controlled by the CVAR "ToolMenusViewportToolbars". */

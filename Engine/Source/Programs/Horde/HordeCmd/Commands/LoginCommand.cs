@@ -4,7 +4,6 @@ using System.ComponentModel;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Server;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Horde.Commands
@@ -24,12 +23,10 @@ namespace Horde.Commands
 		[Description("Echo the bearer token acquired from the server to stdout")]
 		public bool Token { get; set; }
 
-		readonly IServiceProvider _serviceProvider;
 		readonly IHordeClient _hordeClient;
 
-		public LoginCommand(IServiceProvider serviceProvider, IHordeClient hordeClient)
+		public LoginCommand(IHordeClient hordeClient)
 		{
-			_serviceProvider = serviceProvider;
 			_hordeClient = hordeClient;
 		}
 
@@ -43,9 +40,7 @@ namespace Horde.Commands
 
 			if (Token)
 			{
-				HordeHttpAuthHandlerState state = _serviceProvider.GetRequiredService<HordeHttpAuthHandlerState>();
-
-				string? accessToken = await state.GetAccessTokenAsync(true, CancellationToken.None);
+				string? accessToken = await _hordeClient.GetAccessTokenAsync(true, CancellationToken.None);
 				if (accessToken != null)
 				{
 					Console.WriteLine($"Bearer {accessToken}");

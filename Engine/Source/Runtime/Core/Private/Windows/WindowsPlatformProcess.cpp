@@ -8,6 +8,7 @@
 #include "Async/Fundamental/Oversubscription.h"
 #include "CoreGlobals.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+#include "HAL/Platform.h"
 #include "HAL/PlatformAffinity.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/FileManager.h"
@@ -22,6 +23,7 @@
 #include "Misc/Fork.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/SingleThreadEvent.h"
 #include "Misc/PathViews.h"
 #include "Misc/TrackedActivity.h"
@@ -36,6 +38,7 @@
 #include "Windows/AllowWindowsPlatformTypes.h"
 	#include <shellapi.h>
 	#include <ShlObj.h>
+	#include <Shlwapi.h>
 	#include <LM.h>
 	#include <Psapi.h>
 	#include <TlHelp32.h>
@@ -101,6 +104,33 @@ namespace WindowsPlatformProcess
 	}
 }
 
+/**
+ * Checks if a given handle can be inherited by a child process.
+ * 
+ * @param Handle	The handle to check
+ * @param Label		A descriptor used to improve logging if an error is encountered.
+ * 
+ * @return If the handle is valid and can inherited (has the HANDLE_FLAG_INHERIT flag)
+ * then this returns the handle, otherwise it will return nullptr.
+ */
+static void* VerifyHandleIsInheritable(void* Handle, const ANSICHAR* Label)
+{
+	if (!Handle)
+	{
+		return nullptr;
+	}
+
+	DWORD Flags = 0;
+	ensure(GetHandleInformation(HANDLE(Handle), &Flags));
+	if (!(Flags & HANDLE_FLAG_INHERIT))
+	{
+		UE_LOGF(LogWindows, Error, "%s passed to CreateProc is not inheritable.", Label);
+		return nullptr;
+	}
+
+	return Handle;
+}
+
 static bool bCustomProcessAffinity = false;
 bool FWindowsPlatformProcess::SetProcessAffinity(uint32 NumCoresForAffinity, bool bPhysicalCoresOnly)
 {
@@ -114,7 +144,7 @@ bool FWindowsPlatformProcess::SetProcessAffinity(uint32 NumCoresForAffinity, boo
 	{
 		if (NumCoresForAffinity > 64)
 		{
-			UE_LOG(LogWindows, Warning, TEXT("Requested process affinity to %d logical cores but the maximum affinity is 64 cores. Will use 64."), NumCoresForAffinity);
+			UE_LOGF(LogWindows, Warning, "Requested process affinity to %d logical cores but the maximum affinity is 64 cores. Will use 64.", NumCoresForAffinity);
 			NumCoresForAffinity = 64;
 		}
 
@@ -131,7 +161,7 @@ bool FWindowsPlatformProcess::SetProcessAffinity(uint32 NumCoresForAffinity, boo
 	{
 		if (NumCoresForAffinity > 32)
 		{
-			UE_LOG(LogWindows, Warning, TEXT("Requested process affinity to %d physical cores but the maximum affinity is 32 cores. Will use 32."), NumCoresForAffinity);
+			UE_LOGF(LogWindows, Warning, "Requested process affinity to %d physical cores but the maximum affinity is 32 cores. Will use 32.", NumCoresForAffinity);
 			NumCoresForAffinity = 32;
 		}
 
@@ -156,11 +186,11 @@ bool FWindowsPlatformProcess::SetProcessAffinity(uint32 NumCoresForAffinity, boo
 		DWORD LastError = GetLastError();
 		TCHAR ErrorMsg[1024];
 		FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, LastError);
-		UE_LOG(LogWindows, Error, TEXT("Failed to set process affinity, process may run on all available logical cores. Error: %d [%s]"), LastError, ErrorMsg);
+		UE_LOGF(LogWindows, Error, "Failed to set process affinity, process may run on all available logical cores. Error: %d [%ls]", LastError, ErrorMsg);
 	}
 	else
 	{
-		UE_LOG(LogWindows, Log, TEXT("Successfully set process affinity, process will only use %d cores"), NumCoresForAffinity);
+		UE_LOGF(LogWindows, Log, "Successfully set process affinity, process will only use %d cores", NumCoresForAffinity);
 		bCustomProcessAffinity = true;
 	}
 
@@ -319,23 +349,39 @@ void FWindowsPlatformProcess::PopDllDirectory(const TCHAR* Directory)
 
 static void LaunchWebURL( const FString& URLParams, FString* Error )
 {
-	UE_LOG(LogWindows, Log, TEXT("LaunchURL %s"), *URLParams);
+	UE_LOGF(LogWindows, Log, "LaunchURL %ls", *URLParams);
 
 	FString BrowserOpenCommand;
+	BrowserOpenCommand.GetCharArray().SetNumUninitialized(MAX_PATH);
 
-	// First lookup the program Id for the default browser.
-	FString ProgId;
-	if (FWindowsPlatformMisc::QueryRegKey(HKEY_CURRENT_USER, TEXT("Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\http\\UserChoice"), TEXT("Progid"), ProgId))
+	// Look up the shell open command for the http protocol
+	bool bRetry = true;
+	for (;;)
 	{
-		// If we found it, then lookup it's open shell command in the classes registry.
-		FString BrowserRegPath = ProgId + TEXT("\\shell\\open\\command");
-		FWindowsPlatformMisc::QueryRegKey(HKEY_CLASSES_ROOT, *BrowserRegPath, NULL, BrowserOpenCommand);
-	}
+		// Query the command
+		DWORD Size = BrowserOpenCommand.GetCharArray().Num();
+		HRESULT hResult = AssocQueryString(ASSOCF_NOTRUNCATE | ASSOCF_IS_PROTOCOL, ASSOCSTR_COMMAND, TEXT("http"), TEXT("open"), BrowserOpenCommand.GetCharArray().GetData(), &Size);
 
-	// If we failed to find a default browser using the newer location, revert to using shell open command for the HTTP file association.
-	if (BrowserOpenCommand.IsEmpty())
-	{
-		FWindowsPlatformMisc::QueryRegKey(HKEY_CLASSES_ROOT, TEXT("http\\shell\\open\\command"), NULL, BrowserOpenCommand);
+		// Retry once if the buffer isn't big enough
+		if (hResult == E_POINTER || hResult == S_FALSE || hResult == HRESULT_FROM_WIN32(ERROR_MORE_DATA))
+		{
+			if (bRetry && Size <= (DWORD)MIN_int32)
+			{
+				bRetry = false;
+				BrowserOpenCommand.GetCharArray().SetNum((int32)Size);
+				continue;
+			}
+		}
+
+		// If there's still an error, assume the command couldn't be found
+		if (hResult != S_OK)
+		{
+			Size = 0;
+		}
+
+		// Resize the string to the right size
+		BrowserOpenCommand.GetCharArray().SetNum((int32)Size);
+		break;
 	}
 
 	// If we have successfully looked up the correct shell command, then we can create a new process using that command
@@ -464,75 +510,32 @@ void FWindowsPlatformProcess::LaunchURLInternal(const TCHAR* URL, const TCHAR* P
 
 FProcHandle FWindowsPlatformProcess::CreateProc(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild)
 {
-	if (PipeWriteChild)
-	{
-		DWORD Flags;
-		ensure(GetHandleInformation(HANDLE(PipeWriteChild), &Flags));
-		if (!(Flags & HANDLE_FLAG_INHERIT))
-		{
-			UE_LOG(LogWindows, Error, TEXT("PipeWriteChild passed to CreateProc is not inheritable."));
-			PipeWriteChild = nullptr;
-		}
-	}
-	if (PipeReadChild)
-	{
-		DWORD Flags;
-		ensure(GetHandleInformation(HANDLE(PipeReadChild), &Flags));
-		if (!(Flags & HANDLE_FLAG_INHERIT))
-		{
-			UE_LOG(LogWindows, Error, TEXT("PipeReadChild passed to CreateProc is not inheritable."));
-			PipeReadChild = nullptr;
-		}
-	}
+	PipeWriteChild	= VerifyHandleIsInheritable(PipeWriteChild, "PipeWriteChild");
+	PipeReadChild	= VerifyHandleIsInheritable(PipeReadChild, "PipeReadChild");
+
 	// CreateProc used to only have a single "write" pipe argument that both stdout and stderr would be piped into on Windows,
 	// so for this overload we'll preserve that behaviour for compatibility with existing code
-	return CreateProcInternal(URL, Parms, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, OutProcessID, PriorityModifier, OptionalWorkingDirectory, PipeWriteChild, PipeReadChild, PipeWriteChild, false);
+	return CreateProcInternal(URL, Parms, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, false, OutProcessID, PriorityModifier, OptionalWorkingDirectory, PipeWriteChild, PipeReadChild, PipeWriteChild, false);
 }
 
 FProcHandle FWindowsPlatformProcess::CreateProc(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild, void* PipeStdErrChild)
 {
-	if (PipeWriteChild)
-	{
-		DWORD Flags;
-		ensure(GetHandleInformation(HANDLE(PipeWriteChild), &Flags));
-		if (!(Flags & HANDLE_FLAG_INHERIT))
-		{
-			UE_LOG(LogWindows, Error, TEXT("PipeWriteChild passed to CreateProc is not inheritable."));
-			PipeWriteChild = nullptr;
-		}
-	}
-	if (PipeReadChild)
-	{
-		DWORD Flags;
-		ensure(GetHandleInformation(HANDLE(PipeReadChild), &Flags));
-		if (!(Flags & HANDLE_FLAG_INHERIT))
-		{
-			UE_LOG(LogWindows, Error, TEXT("PipeReadChild passed to CreateProc is not inheritable."));
-			PipeReadChild = nullptr;
-		}
-	}
-	if (PipeStdErrChild)
-	{
-		DWORD Flags;
-		ensure(GetHandleInformation(HANDLE(PipeStdErrChild), &Flags));
-		if (!(Flags & HANDLE_FLAG_INHERIT))
-		{
-			UE_LOG(LogWindows, Error, TEXT("PipeStdErrChild passed to CreateProc is not inheritable."));
-			PipeStdErrChild = nullptr;
-		}
-	}
-	return CreateProcInternal(URL, Parms, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, OutProcessID, PriorityModifier, OptionalWorkingDirectory, PipeWriteChild, PipeReadChild, PipeStdErrChild, false);
+	PipeWriteChild	= VerifyHandleIsInheritable(PipeWriteChild, "PipeWriteChild");
+	PipeReadChild	= VerifyHandleIsInheritable(PipeReadChild, "PipeReadChild");
+	PipeStdErrChild	= VerifyHandleIsInheritable(PipeStdErrChild, "PipeStdErrChild");
+
+	return CreateProcInternal(URL, Parms, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, false, OutProcessID, PriorityModifier, OptionalWorkingDirectory, PipeWriteChild, PipeReadChild, PipeStdErrChild, false);
 }
 
 TTuple<FProcHandle, UE::HAL::EProcessId> FWindowsPlatformProcess::CreateProc(const UE::HAL::FProcessStartInfo& StartInfo)
 {
 	uint32 Id;
-	FProcHandle Handle = CreateProcInternal(StartInfo.Uri, StartInfo.Arguments, StartInfo.bDetached, false, StartInfo.bHidden, &Id, StartInfo.PriorityModifier, StartInfo.WorkingDirectory, StartInfo.StdOut, StartInfo.StdIn, StartInfo.StdErr, StartInfo.bInheritHandles);
+	FProcHandle Handle = CreateProcInternal(StartInfo.Uri, StartInfo.Arguments, StartInfo.bDetached, false, StartInfo.bHidden, StartInfo.bBreakawayFromJob, &Id, StartInfo.PriorityModifier, StartInfo.WorkingDirectory, StartInfo.StdOut, StartInfo.StdIn, StartInfo.StdErr, StartInfo.bInheritHandles);
 	return {Handle, UE::HAL::EProcessId{Id}};
 }
 
 #include "Windows/AllowWindowsPlatformTypes.h"
-FProcHandle FWindowsPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild, void* PipeStdErrChild, bool bInheritHandles)
+FProcHandle FWindowsPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, bool bBreakawayFromJob, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild, void* PipeStdErrChild, bool bInheritHandles)
 {
 	check(URL);
 	check(URL[0] != '\"');
@@ -545,14 +548,14 @@ FProcHandle FWindowsPlatformProcess::CreateProcInternal(const TCHAR* URL, const 
 		TCHAR ErrorMessage[512];
 		FWindowsPlatformMisc::GetSystemErrorMessage(ErrorMessage, 512, Error);
 
-		UE_LOG(LogWindows, Warning, TEXT("CreateProc failed: %s (0x%08x)"), ErrorMessage, Error);
+		UE_LOGF(LogWindows, Warning, "CreateProc failed: %ls (0x%08x)", ErrorMessage, Error);
 		if (Error == ERROR_NOT_ENOUGH_MEMORY || Error == ERROR_OUTOFMEMORY)
 		{
 			// These errors are common enough that we want some available memory information
 			FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
-			UE_LOG(LogWindows, Warning, TEXT("Mem used: %.2f MB, OS Free %.2f MB"), Stats.UsedPhysical / 1048576.0f, Stats.AvailablePhysical / 1048576.0f);
+			UE_LOGF(LogWindows, Warning, "Mem used: %.2f MB, OS Free %.2f MB", Stats.UsedPhysical / 1048576.0f, Stats.AvailablePhysical / 1048576.0f);
 		}
-		UE_LOG(LogWindows, Warning, TEXT("URL: %s %s"), URL, Parms);
+		UE_LOGF(LogWindows, Warning, "URL: %ls %ls", URL, Parms);
 		
 #endif
 		if (OutProcessID)
@@ -582,6 +585,11 @@ FProcHandle FWindowsPlatformProcess::CreateProcInternal(const TCHAR* URL, const 
 		// CREATE_NO_WINDOW because DETACHED_PROCESS can cause console windows to appear if the child spawns a process
 		// https://ikriv.com/dev/cpp/ConsoleProxy/flags has the best explanation
 		CreationFlags |= bLaunchReallyHidden ? CREATE_NO_WINDOW : DETACHED_PROCESS;
+	}
+
+	if (bBreakawayFromJob)
+	{
+		CreationFlags |= CREATE_BREAKAWAY_FROM_JOB;
 	}
 
 	DWORD Flags;
@@ -671,22 +679,22 @@ FProcHandle FWindowsPlatformProcess::CreateProcInternal(const TCHAR* URL, const 
 		},
 		AttributeList
 	};
-	PROCESS_INFORMATION ProcessInfomation;
+	PROCESS_INFORMATION ProcessInformation;
 
-	if (!CreateProcess(nullptr, CommandLine.GetCharArray().GetData(), nullptr, nullptr, bInheritHandles || AttributeList, CreationFlags, nullptr, OptionalWorkingDirectory, &StartupInfoEx.StartupInfo, &ProcessInfomation))
+	if (!CreateProcess(nullptr, CommandLine.GetCharArray().GetData(), nullptr, nullptr, bInheritHandles || AttributeList, CreationFlags, nullptr, OptionalWorkingDirectory, &StartupInfoEx.StartupInfo, &ProcessInformation))
 	{
 		HandleError();
 		return {};
 	}
 
-	CloseHandle(ProcessInfomation.hThread);
+	CloseHandle(ProcessInformation.hThread);
 
 	if (OutProcessID)
 	{
-		*OutProcessID = ProcessInfomation.dwProcessId;
+		*OutProcessID = ProcessInformation.dwProcessId;
 	}
 
-	return FProcHandle{ProcessInfomation.hProcess};
+	return FProcHandle{ProcessInformation.hProcess};
 }
 #include "Windows/HideWindowsPlatformTypes.h"
 
@@ -1027,7 +1035,7 @@ bool FWindowsPlatformProcess::IsApplicationRunning( const TCHAR* ProcName )
 
 FString FWindowsPlatformProcess::GetApplicationName( uint32 ProcessId )
 {
-	FString Output = TEXT("");
+	FString Output;
 	HANDLE ProcessHandle = ::OpenProcess(PROCESS_QUERY_INFORMATION, false, ProcessId);
 	if (ProcessHandle != NULL)
 	{
@@ -1072,7 +1080,7 @@ bool FWindowsPlatformProcess::ExecProcess(const TCHAR* URL, const TCHAR* Params,
 		GhJob = CreateJobObject(NULL, NULL);
 		if (!GhJob)
 		{
-			UE_LOG(LogWindows, Warning, TEXT("Failed to create Job Object"));
+			UE_LOGF(LogWindows, Warning, "Failed to create Job Object");
 		}
 		else
 		{
@@ -1082,7 +1090,7 @@ bool FWindowsPlatformProcess::ExecProcess(const TCHAR* URL, const TCHAR* Params,
 			LimitInformation.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
 			if (0 == SetInformationJobObject(GhJob, JobObjectExtendedLimitInformation, &LimitInformation, sizeof(LimitInformation)))
 			{
-				UE_LOG(LogWindows, Warning, TEXT("Could not SetInformationJobObject"));
+				UE_LOGF(LogWindows, Warning, "Could not SetInformationJobObject");
 			}
 		}
 		IsJobObjectSet = true;
@@ -1162,7 +1170,7 @@ bool FWindowsPlatformProcess::ExecProcess(const TCHAR* URL, const TCHAR* Params,
 			int RetVal = AssignProcessToJobObject(GhJob, ProcInfo.hProcess);
 			if (RetVal == 0)
 			{
-				UE_LOG(LogWindows, Warning, TEXT("AssignProcessToObject failed."));
+				UE_LOGF(LogWindows, Warning, "AssignProcessToObject failed.");
 			}
 		}
 		if (hStdOutRead != NULL)
@@ -1227,14 +1235,14 @@ bool FWindowsPlatformProcess::ExecProcess(const TCHAR* URL, const TCHAR* Params,
 		TCHAR ErrorMessage[512];
 		FWindowsPlatformMisc::GetSystemErrorMessage(ErrorMessage, 512, ErrorCode);
 
-		UE_LOG(LogWindows, Warning, TEXT("CreateProc failed: %s (0x%08x)"), ErrorMessage, ErrorCode);
+		UE_LOGF(LogWindows, Warning, "CreateProc failed: %ls (0x%08x)", ErrorMessage, ErrorCode);
 		if (ErrorCode == ERROR_NOT_ENOUGH_MEMORY || ErrorCode == ERROR_OUTOFMEMORY)
 		{
 			// These errors are common enough that we want some available memory information
 			FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
-			UE_LOG(LogWindows, Warning, TEXT("Mem used: %.2f MB, OS Free %.2f MB"), Stats.UsedPhysical / 1048576.0f, Stats.AvailablePhysical / 1048576.0f);
+			UE_LOGF(LogWindows, Warning, "Mem used: %.2f MB, OS Free %.2f MB", Stats.UsedPhysical / 1048576.0f, Stats.AvailablePhysical / 1048576.0f);
 		}
-		UE_LOG(LogWindows, Warning, TEXT("URL: %s %s"), URL, Params);
+		UE_LOGF(LogWindows, Warning, "URL: %ls %ls", URL, Params);
 	}
 
 	if(StartupInfoEx.StartupInfo.hStdOutput != NULL)
@@ -1307,13 +1315,14 @@ FProcHandle FWindowsPlatformProcess::CreateElevatedProcess(const TCHAR* URL, con
 	return FProcHandle{};
 }
 
+static TCHAR GBaseDirectory[512] = TEXT("");
+
 const TCHAR* FWindowsPlatformProcess::BaseDir()
 {
-	static TCHAR Result[512]=TEXT("");
-	if( !Result[0] )
+	if( !GBaseDirectory[0] )
 	{
 #if WINDOWS_ALLOW_BASEDIR_OVERRIDE
-		// Normally the BaseDir is determined from the path of the running process module, 
+		// Normally the BaseDir is determined from the path of the running process module,
 		// but for debugging, particularly client or server, it can be useful to point the
 		// code at an existing cooked directory. If using -BaseFromWorkingDir set the
 		// workingdir in your debugger to the <path>/Project/Binaries/Win64 of your cooked
@@ -1329,19 +1338,19 @@ const TCHAR* FWindowsPlatformProcess::BaseDir()
 			{
 				BaseArg += TEXT('/');
 			}
-			FCString::Strcpy(Result, *BaseArg);
+			FCString::Strcpy(GBaseDirectory, *BaseArg);
 		}
 		else if (FCString::Stristr(::GetCommandLineW(), TEXT("-BaseFromWorkingDir")))
 		{
-			::GetCurrentDirectory(512, Result);
+			::GetCurrentDirectory(512, GBaseDirectory);
 
-			FString TempResult(Result);
+			FString TempResult(GBaseDirectory);
 			TempResult = TempResult.Replace(TEXT("\\"), TEXT("/"));
 			if (!TempResult.EndsWith(TEXT("/")))
 			{
 				TempResult += TEXT('/');
 			}
-			FCString::Strcpy(Result, *TempResult);
+			FCString::Strcpy(GBaseDirectory, *TempResult);
 		}
 		else
 #endif // WINDOWS_ALLOW_BASEDIR_OVERRIDE
@@ -1352,26 +1361,26 @@ const TCHAR* FWindowsPlatformProcess::BaseDir()
 			{
 				hCurrentModule = hInstance;
 			}
-			GetModuleFileName(hCurrentModule, Result, UE_ARRAY_COUNT(Result));
-			FString TempResult(Result);
+			GetModuleFileName(hCurrentModule, GBaseDirectory, UE_ARRAY_COUNT(GBaseDirectory));
+			FString TempResult(GBaseDirectory);
 			TempResult = TempResult.Replace(TEXT("\\"), TEXT("/"));
 
-			FCString::Strcpy(Result, *TempResult);
-			int32 StringLength = FCString::Strlen(Result);
+			FCString::Strcpy(GBaseDirectory, *TempResult);
+			int32 StringLength = FCString::Strlen(GBaseDirectory);
 			if (StringLength > 0)
 			{
 				--StringLength;
 				for (; StringLength > 0; StringLength--)
 				{
-					if (Result[StringLength - 1] == TEXT('/') || Result[StringLength - 1] == TEXT('\\'))
+					if (GBaseDirectory[StringLength - 1] == TEXT('/') || GBaseDirectory[StringLength - 1] == TEXT('\\'))
 					{
 						break;
 					}
 				}
 			}
-			Result[StringLength] = TCHAR('\0');
+			GBaseDirectory[StringLength] = TCHAR('\0');
 
-			FString CollapseResult(Result);
+			FString CollapseResult(GBaseDirectory);
 #ifdef UE_RELATIVE_BASE_DIR
 			// this may have been defined at compile time because we are in Restricted, but then we have been staged as a program, and then remapped out of Restricted
 			// so if we are already in a Binaries/Win64 directory
@@ -1381,11 +1390,18 @@ const TCHAR* FWindowsPlatformProcess::BaseDir()
 			}
 #endif
 			FPaths::CollapseRelativeDirectories(CollapseResult);
-			FCString::Strcpy(Result, *CollapseResult);
+			FCString::Strcpy(GBaseDirectory, *CollapseResult);
 		}
 	}
-	return Result;
+	return GBaseDirectory;
 }
+
+#if WITH_LOW_LEVEL_TESTS
+void FWindowsPlatformProcess::SetBaseDirForTesting(const TCHAR* InBaseDir)
+{
+	FCString::Strncpy(GBaseDirectory, InBaseDir, UE_ARRAY_COUNT(GBaseDirectory));
+}
+#endif
 
 const TCHAR* FWindowsPlatformProcess::UserDir()
 {
@@ -1728,11 +1744,7 @@ const TCHAR* FWindowsPlatformProcess::GetModuleExtension()
 
 const TCHAR* FWindowsPlatformProcess::GetBinariesSubdirectory()
 {
-	if (PLATFORM_64BITS)
-	{
-		return TEXT("Win64");
-	}
-	return TEXT("Win32");
+	return TEXT("Win64");
 }
 
 const FString FWindowsPlatformProcess::GetModulesDirectory()
@@ -1764,7 +1776,7 @@ bool FWindowsPlatformProcess::LaunchFileInDefaultExternalApplication( const TCHA
 	const TCHAR* VerbString = Verb == ELaunchVerb::Edit ? TEXT("edit") : TEXT("open");
 
 	// First attempt to open the file in its default application
-	UE_LOG(LogWindows, Log,  TEXT("LaunchFileInExternalEditor %s %s"), FileName, Parms ? Parms : TEXT("") );
+	UE_LOGF(LogWindows, Log,  "LaunchFileInExternalEditor %ls %ls", FileName, Parms ? Parms : TEXT("") );
 	HINSTANCE Code = ::ShellExecuteW( NULL, VerbString, FileName, Parms ? Parms : TEXT(""), TEXT(""), SW_SHOWNORMAL );
 	
 	UE_LOG(LogWindows, Log,  TEXT("Launch application code for %s %s: %" PTRINT_FMT), FileName, Parms ? Parms : TEXT(""), (PTRINT)Code );
@@ -1981,28 +1993,22 @@ bool FWindowsPlatformProcess::CreatePipe( void*& ReadPipe, void*& WritePipe, boo
 	return true;
 }
 
-FString FWindowsPlatformProcess::ReadPipe( void* ReadPipe )
+FString FWindowsPlatformProcess::ReadPipe(void* ReadPipe)
 {
-	FString Output;
-
 	// Note: String becomes corrupted when more than one byte per character and all bytes are not available
-	uint32 BytesAvailable = 0;
-	if (::PeekNamedPipe(ReadPipe, NULL, 0, NULL, (::DWORD*)&BytesAvailable, NULL) && (BytesAvailable > 0))
+	::DWORD BytesAvailable;
+	if (::PeekNamedPipe(ReadPipe, nullptr, 0, nullptr, &BytesAvailable, nullptr) && BytesAvailable)
 	{
-		UTF8CHAR* Buffer = new UTF8CHAR[BytesAvailable + 1];
-		uint32 BytesRead = 0;
-		if (::ReadFile(ReadPipe, Buffer, BytesAvailable, (::DWORD*)&BytesRead, NULL))
+		TUtf8StringBuilder<256> Buffer;
+		Buffer.AddUninitialized(int32(BytesAvailable));
+		::DWORD BytesRead;
+		if (::ReadFile(ReadPipe, Buffer.GetData(), BytesAvailable, &BytesRead, nullptr))
 		{
-			if (BytesRead > 0)
-			{
-				Buffer[BytesRead] = (UTF8CHAR)'\0';
-				Output += FUTF8ToTCHAR((const ANSICHAR*)Buffer).Get();
-			}
+			return FString{Buffer.ToView().Left(int32(BytesRead))};
 		}
-		delete [] Buffer;
 	}
 
-	return Output;
+	return {};
 }
 
 bool FWindowsPlatformProcess::ReadPipeToArray(void* ReadPipe, TArray<uint8> & Output)
@@ -2106,7 +2112,7 @@ void FWindowsPlatformProcess::FWindowsSemaphore::Lock()
 	if (WaitResult != WAIT_OBJECT_0)
 	{
 		DWORD ErrNo = GetLastError();
-		UE_LOG(LogHAL, Warning, TEXT("WaitForSingleObject(,INFINITE) for semaphore '%s' failed with return code 0x%08x and LastError = %d"),
+		UE_LOGF(LogHAL, Warning, "WaitForSingleObject(,INFINITE) for semaphore '%ls' failed with return code 0x%08x and LastError = %d",
 			GetName(),
 			WaitResult,
 			ErrNo);
@@ -2121,7 +2127,7 @@ bool FWindowsPlatformProcess::FWindowsSemaphore::TryLock(uint64 NanosecondsToWai
 	if (WaitResult != WAIT_OBJECT_0 && WaitResult != WAIT_TIMEOUT)	// timeout is not a warning
 	{
 		DWORD ErrNo = GetLastError();
-		UE_LOG(LogHAL, Warning, TEXT("WaitForSingleObject(,INFINITE) for semaphore '%s' failed with return code 0x%08x and LastError = %d"),
+		UE_LOGF(LogHAL, Warning, "WaitForSingleObject(,INFINITE) for semaphore '%ls' failed with return code 0x%08x and LastError = %d",
 			GetName(),
 			WaitResult,
 			ErrNo);
@@ -2136,7 +2142,7 @@ void FWindowsPlatformProcess::FWindowsSemaphore::Unlock()
 	if (!ReleaseSemaphore(Semaphore, 1, NULL))
 	{
 		DWORD ErrNo = GetLastError();
-		UE_LOG(LogHAL, Warning, TEXT("ReleaseSemaphore(,ReleaseCount=1,) for semaphore '%s' failed with LastError = %d"),
+		UE_LOGF(LogHAL, Warning, "ReleaseSemaphore(,ReleaseCount=1,) for semaphore '%ls' failed with LastError = %d",
 			GetName(),
 			ErrNo);
 	}
@@ -2157,7 +2163,7 @@ FWindowsPlatformProcess::FSemaphore* FWindowsPlatformProcess::NewInterprocessSyn
 		if (NULL == Semaphore)
 		{
 			DWORD ErrNo = GetLastError();
-			UE_LOG(LogHAL, Warning, TEXT("CreateSemaphore(Attrs=NULL, InitialValue=%d, MaxValue=%d, Name='%s') failed with LastError = %d"),
+			UE_LOGF(LogHAL, Warning, "CreateSemaphore(Attrs=NULL, InitialValue=%d, MaxValue=%d, Name='%ls') failed with LastError = %d",
 				MaxLocks, MaxLocks,
 				Name,
 				ErrNo);
@@ -2177,12 +2183,12 @@ FWindowsPlatformProcess::FSemaphore* FWindowsPlatformProcess::NewInterprocessSyn
 
 			if (ErrNo == ERROR_FILE_NOT_FOUND)
 			{
-				UE_LOG(LogHAL, Verbose, TEXT("OpenSemaphore(AccessRights=0x%08x, bInherit=false, Name='%s') returned ERROR_FILE_NOT_FOUND (LastError = %d)"),
+				UE_LOGF(LogHAL, Verbose, "OpenSemaphore(AccessRights=0x%08x, bInherit=false, Name='%ls') returned ERROR_FILE_NOT_FOUND (LastError = %d)",
 					AccessRights, Name, ErrNo);
 			}
 			else
 			{
-				UE_LOG(LogHAL, Warning, TEXT("OpenSemaphore(AccessRights=0x%08x, bInherit=false, Name='%s') failed with LastError = %d"),
+				UE_LOGF(LogHAL, Warning, "OpenSemaphore(AccessRights=0x%08x, bInherit=false, Name='%ls') failed with LastError = %d",
 					AccessRights, Name, ErrNo);
 			}
 
@@ -2212,7 +2218,7 @@ bool FWindowsPlatformProcess::DeleteInterprocessSynchObject(FSemaphore * Object)
 		if (!bSucceeded)
 		{
 			DWORD ErrNo = GetLastError();
-			UE_LOG(LogHAL, Warning, TEXT("CloseHandle() for semaphore '%s' failed with LastError = %d"),
+			UE_LOGF(LogHAL, Warning, "CloseHandle() for semaphore '%ls' failed with LastError = %d",
 				Object->GetName(),
 				ErrNo);
 		}
@@ -2460,7 +2466,7 @@ static void LogImportDiagnostics(const FString& FileName, TConstArrayView<FStrin
 		{
 			if(GetModuleHandle(*ImportName) == nullptr)
 			{
-				UE_LOG(LogWindows, Log, TEXT("  Missing import: %s"), *ImportName);
+				UE_LOGF(LogWindows, Log, "  Missing import: %ls", *ImportName);
 				bIncludeSearchPaths = true;
 			}
 		}
@@ -2468,7 +2474,7 @@ static void LogImportDiagnostics(const FString& FileName, TConstArrayView<FStrin
 		{
 			for (const FString& SearchPath : SearchPaths)
 			{
-				UE_LOG(LogWindows, Log, TEXT("  Looked in: %s"), *SearchPath);
+				UE_LOGF(LogWindows, Log, "  Looked in: %ls", *SearchPath);
 			}
 		}
 	}
@@ -2526,7 +2532,7 @@ void* FWindowsPlatformProcess::LoadLibraryWithSearchPaths(const FString& FileNam
 				
 				if (DependencyHandle)
 				{
-					UE_LOG(LogWindows, Verbose, TEXT("Preloaded '%s'"), *ImportFileName);
+					UE_LOGF(LogWindows, Verbose, "Preloaded '%ls'", *ImportFileName);
 				}
 				else
 				{
@@ -2539,7 +2545,7 @@ void* FWindowsPlatformProcess::LoadLibraryWithSearchPaths(const FString& FileNam
 		{
 			if (!GetModuleHandle(*Import.Key))
 			{
-				UE_LOG(LogWindows, Log, TEXT("Failed to preload '%s' (GetLastError=%d)"), *Import.Key, Import.Value);
+				UE_LOGF(LogWindows, Log, "Failed to preload '%ls' (GetLastError=%d)", *Import.Key, Import.Value);
 				LogImportDiagnostics(Import.Key, SearchPaths);
 			}
 		}
@@ -2557,18 +2563,18 @@ void* FWindowsPlatformProcess::LoadLibraryWithSearchPaths(const FString& FileNam
 	
 	if(Handle)
 	{
-		UE_LOG(LogWindows, Verbose, TEXT("Loaded %s"), *FullFileName);
+		UE_LOGF(LogWindows, Verbose, "Loaded %ls", *FullFileName);
 	}
 	else
 	{
-		UE_LOG(LogWindows, Log, TEXT("Failed to load '%s' (GetLastError=%d)"), *FileName, ::GetLastError());
+		UE_LOGF(LogWindows, Log, "Failed to load '%ls' (GetLastError=%d)", *FileName, ::GetLastError());
 		if (PlatformFile.FileExists(*FileName))
 		{
 			LogImportDiagnostics(FileName, SearchPaths);
 		}
 		else
 		{
-			UE_LOG(LogWindows, Log, TEXT("File '%s' does not exist"), *FileName);
+			UE_LOGF(LogWindows, Log, "File '%ls' does not exist", *FileName);
 		}
 	}
 	return Handle;
@@ -2666,7 +2672,7 @@ bool FWindowsPlatformProcess::TryGetMemoryUsage(FProcHandle& ProcessHandle, FPla
 		}
 		else
 		{
-			UE_LOG(LogWindows, Warning, TEXT("Failure in call to GetProcessMemoryInfo (GetLastError=%d)"), ::GetLastError());
+			UE_LOGF(LogWindows, Warning, "Failure in call to GetProcessMemoryInfo (GetLastError=%d)", ::GetLastError());
 		}
 		return false;
 	}
@@ -2748,10 +2754,9 @@ namespace WindowsPlatformProcessImpl
 
 		typedef HRESULT(WINAPI *SetThreadDescriptionFnPtr)(HANDLE hThread, PCWSTR lpThreadDescription);
 
-	#pragma warning( push )
-	#pragma warning( disable: 4191 )	// unsafe conversion from 'type of expression' to 'type required'
+	PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 		static SetThreadDescriptionFnPtr RealSetThreadDescription = (SetThreadDescriptionFnPtr) GetProcAddress(GetModuleHandle(TEXT("kernel32.dll")), "SetThreadDescription");
-	#pragma warning( pop )
+	PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 		if (RealSetThreadDescription)
 		{
@@ -2826,7 +2831,7 @@ public:
 		{
 			if (IFileManager::Get().FileExists(*Filename))
 			{
-				UE_LOG(LogWindows, Error, TEXT("WindowsSentinel: Didn't expect the file to exist if the Handle is invalid!"));
+				UE_LOGF(LogWindows, Error, "WindowsSentinel: Didn't expect the file to exist if the Handle is invalid!");
 			}
 
 			return false;

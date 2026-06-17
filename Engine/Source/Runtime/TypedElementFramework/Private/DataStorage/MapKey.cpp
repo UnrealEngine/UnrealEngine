@@ -32,6 +32,14 @@ namespace UE::Editor::DataStorage
 			return CityHash64WithSeed(reinterpret_cast<const char*>(*SubPath), SubPath.Len() * sizeof(**SubPath), Hash);
 		}
 		uint64 operator()(const TUniquePtr<FSoftObjectPath>& Value) { return operator()(Value.Get()); }
+		uint64 operator()(const FKeyIssue& Value)
+		{
+			return operator()(Value.Description);
+		}
+		uint64 operator()(const FKeyIssueView& Value)
+		{
+			return operator()(Value.Description);
+		}
 	};
 
 	struct FKeyToKeyViewConverter
@@ -40,6 +48,11 @@ namespace UE::Editor::DataStorage
 		FMapKeyView::KeyViewType operator()(const T& Value)
 		{
 			return FMapKeyView::KeyViewType(TInPlaceType<T>(), Value);
+		}
+
+		FMapKeyView::KeyViewType operator()(const FKeyIssue& Value)
+		{
+			return FMapKeyView::KeyViewType(TInPlaceType<FKeyIssueView>(), Value);
 		}
 
 		FMapKeyView::KeyViewType operator()(const FString& Value)
@@ -69,6 +82,11 @@ namespace UE::Editor::DataStorage
 		FMapKey operator()(const T& Value)
 		{
 			return FMapKey(Value);
+		}
+
+		FMapKey operator()(const FKeyIssueView& Value)
+		{
+			return FMapKey(FKeyIssue(Value.Description));
 		}
 
 		FMapKey operator()(const FStringView& Value)
@@ -167,6 +185,18 @@ namespace UE::Editor::DataStorage
 			return Local ? *Local == Other : false;
 		}
 
+		bool operator()(const FKeyIssue& Other)
+		{
+			const FKeyIssueView* Local = Key.TryGet<FKeyIssueView>();
+			return Local ? *Local == Other : false;
+		}
+
+		bool operator()(const FKeyIssueView& Other)
+		{
+			const FKeyIssueView* Local = Key.TryGet<FKeyIssueView>();
+			return Local ? *Local == Other : false;
+		}
+
 		bool operator()(const FString& Other)
 		{
 			const FStringView* Local = Key.TryGet<FStringView>();
@@ -211,6 +241,13 @@ namespace UE::Editor::DataStorage
 	struct FToString
 	{
 		FString operator()(FEmptyVariantState) { return TEXT("Empty"); }
+		FString operator()(const FKeyIssue& Value) { return FString::Printf(TEXT("Issue: '%s'"), *Value.Description); }
+		FString operator()(const FKeyIssueView& Value)
+		{ 
+			return Value.Description.IsEmpty()
+				? FString(TEXT("Issue: <no description>"))
+				: FString::Printf(TEXT("Issue: '%.*s'"), Value.Description.Len(), Value.Description.GetData());
+		}
 		FString operator()(const void* Value) { return FString::Printf(TEXT("Pointer(0x%p)"), Value); }
 		FString operator()(const UObject* Value) { return FString::Printf(TEXT("UObject(0x%p)"), Value); }
 		FString operator()(int64 Value) { return FString::Printf(TEXT("%lld"), Value); }
@@ -224,6 +261,67 @@ namespace UE::Editor::DataStorage
 		FString operator()(const FSoftObjectPath* Value) { return Value->ToString(); }
 		FString operator()(const TUniquePtr<FSoftObjectPath>& Value) { return Value ? Value->ToString() : TEXT("Empty path"); }
 	};
+
+	//
+	// FKeyIssue
+	//
+
+	FKeyIssue::FKeyIssue(const FString::ElementType* Description)
+		: Description(Description)
+	{
+	}
+
+	FKeyIssue::FKeyIssue(FString Description)
+		: Description(MoveTemp(Description))
+	{
+	}
+	
+	FKeyIssue::FKeyIssue(FStringView Description)
+		: Description(Description)
+	{
+	}
+
+	FKeyIssue::FKeyIssue(const FKeyIssueView& Description)
+		: Description(Description.Description)
+	{
+	}
+
+	bool FKeyIssue::operator==(const FKeyIssueView& Rhs) const
+	{
+		return Description == Rhs.Description;
+	}
+
+	bool FKeyIssue::operator!=(const FKeyIssueView& Rhs) const
+	{
+		return Description != Rhs.Description;
+	}
+
+
+	//
+	// FKeyIssueView
+	//
+
+	FKeyIssueView::FKeyIssueView(FStringView Description)
+		: Description(Description)
+	{
+	}
+
+	FKeyIssueView::FKeyIssueView(const FKeyIssue& Description)
+		: Description(Description.Description)
+	{
+	}
+
+	bool FKeyIssueView::operator==(const FKeyIssue& Rhs) const
+	{
+		return Description == Rhs.Description;
+	}
+
+	bool FKeyIssueView::operator!=(const FKeyIssue& Rhs) const
+	{
+		return Description != Rhs.Description;
+	}
+
+
 
 	//
 	// FMapKey
@@ -244,6 +342,11 @@ namespace UE::Editor::DataStorage
 
 	FMapKey::FMapKey(const FMapKey& Key)
 		: Key(Visit(FKeyCopy(), Key.Key))
+	{
+	}
+
+	FMapKey::FMapKey(FKeyIssue Key)
+		: Key(TInPlaceType<FKeyIssue>(), MoveTemp(Key))
 	{
 	}
 
@@ -346,6 +449,16 @@ namespace UE::Editor::DataStorage
 
 	FMapKeyView::FMapKeyView(const FMapKey& InKey)
 		: Key(Visit(FKeyToKeyViewConverter(), InKey.Key))
+	{
+	}
+
+	FMapKeyView::FMapKeyView(const FKeyIssue& Key)
+		: Key(TInPlaceType<FKeyIssueView>(), Key)
+	{
+	}
+
+	FMapKeyView::FMapKeyView(FKeyIssueView Key)
+		: Key(TInPlaceType<FKeyIssueView>(), Key)
 	{
 	}
 

@@ -10,17 +10,18 @@
 
 #include "LiveLinkBroadcastComponent.generated.h"
 
-
 class FLiveLinkBroadcastSource;
 
-UCLASS(BlueprintType, DisplayName="Live Link Broadcast", ClassGroup=("LiveLink"), meta=(BlueprintSpawnableComponent), HideCategories=(Navigation, Tags, AssetUserData, Activation))
+#define UE_API LIVELINK_API
+
+UCLASS(BlueprintType, DisplayName="Live Link Broadcast", ClassGroup=("LiveLink"), meta=(BlueprintSpawnableComponent), HideCategories=(Navigation, Tags, AssetUserData, Activation), MinimalAPI)
 class ULiveLinkBroadcastComponent : public UActorComponent 
 {
 	GENERATED_BODY()
 
 public:
 	// Sets default values for this component's properties
-	ULiveLinkBroadcastComponent();
+	UE_API ULiveLinkBroadcastComponent();
 
 	/** Whether this component should broadcast data. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Live Link Broadcast")
@@ -58,8 +59,21 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Live Link Broadcast", meta=(ToolTip="Curve data will be added to the broadcast data if listed here"))
 	TArray<FName> AllowedCurveNames;
 
+	/** Whether the livelink subject should be removed when broadcasting is disabled. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Live Link Broadcast")
+	bool bRemoveSubjectWhenDisabled = false;
+
 	//~ UActorComponent interface
-	LIVELINK_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+	/** Trigger retransmission of static data on the next tick. */
+	void MarkDirty()
+	{
+		bIsDirty = true;
+	}
+
+	/** Sets whether this component should broadcast live link data. */
+	UE_API void SetEnabled(bool bInEnabled);
 
 private:
 	/** Creates the rebroadcast source if it doesn't exist. */
@@ -67,11 +81,13 @@ private:
 
 	//~ Populates a static data struct from the chosen mesh
 	FLiveLinkStaticDataStruct GetSkeletonStaticData() const;
+	FLiveLinkStaticDataStruct GetCharacterStaticData() const;
 	FLiveLinkStaticDataStruct GetCameraStaticData() const;
 	FLiveLinkStaticDataStruct GetTransformStaticData() const;
 
 	//~ Populates a frame data struct from the chosen mesh
 	FLiveLinkFrameDataStruct GetSkeletonFrameData() const;
+	FLiveLinkFrameDataStruct GetCharacterFrameData() const;
 	FLiveLinkFrameDataStruct GetCameraFrameData() const;
 	FLiveLinkFrameDataStruct GetTransformFrameData() const;
 
@@ -98,13 +114,13 @@ private:
 	
 protected:
 	//~ Begin UActorComponent interface
-	virtual void OnComponentCreated() override;
-	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
+	UE_API virtual void OnComponentCreated() override;
+	UE_API virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 	//~ End UActorComponent interface
 	
 #if WITH_EDITOR
 	//~ Begin UObject interface 
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject interface 
 
 	/** Object modified callback used to trigger the dirty flag if one of the properties on the tracked source object is modified. */
@@ -120,4 +136,4 @@ private:
 	FLiveLinkSubjectKey SubjectKey;
 };
 
-
+#undef UE_API

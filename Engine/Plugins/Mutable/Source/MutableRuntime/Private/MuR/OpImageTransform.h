@@ -12,7 +12,7 @@
 
 namespace UE::Mutable::Private
 {
-	void ImageTransform(
+	inline void ImageTransform(
 			FImage* pDestImage, const FImage* pImage,
 			FTransform2f Transform, float MipFactor, EAddressMode AddressMode, bool bUseVectorImplCvar)
     {

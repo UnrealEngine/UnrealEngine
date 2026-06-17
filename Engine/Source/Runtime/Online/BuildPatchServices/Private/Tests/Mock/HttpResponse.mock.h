@@ -77,6 +77,12 @@ namespace BuildPatchServices
 			return None;
 		}
 
+		virtual TArray<uint8> TakeContent() override
+		{
+			MOCK_FUNC_NOT_IMPLEMENTED("FMockHttpRequest::TakeContent");
+			return {};
+		}
+
 		virtual EHttpRequestStatus::Type GetStatus() const override
 		{
 			MOCK_FUNC_NOT_IMPLEMENTED("FMockHttpRequest::GetStatus");

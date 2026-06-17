@@ -11,12 +11,16 @@
 #include "StateTreeEditor.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorNodeUtils.h"
+#include "StateTreeEditorSchema.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreeEditorDataExtension.h"
+#include "StateTreeEditorUserSettings.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeSchema.h"
 #include "StateTreeStateParametersDetails.h"
+#include "StructUtilsMetadata.h"
 #include "Debugger/StateTreeDebuggerUIExtensions.h"
+#include "SWarningOrErrorBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
@@ -59,22 +63,24 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	}
 
 	// Find StateTreeState associated with this panel.
-	TWeakObjectPtr<UStateTreeState> WeakState;
+	UStateTreeState* State = nullptr;
 	for (TWeakObjectPtr<UObject>& WeakObject : Objects)
 	{
 		if (UObject* Object = WeakObject.Get())
 		{
-			if (UStateTreeState* State = Cast<UStateTreeState>(Object))
+			if (UStateTreeState* StateTreeState = Cast<UStateTreeState>(Object))
 			{
-				WeakState = State;
+				State = StateTreeState;
 				break;
 			}
 		}
 	}
+	WeakState = State;
 
 	const UStateTreeSchema* Schema = EditorData ? EditorData->Schema.Get() : nullptr;
+	const UStateTreeEditorSchema* EditorSchema = EditorData ? EditorData->EditorSchema.Get() : nullptr;
 	const FString SchemaPath = Schema ? Schema->GetClass()->GetPathName() : FString();
-	TWeakObjectPtr<UStateTreeEditorData> WeakEditorData = EditorData;
+	WeakEditorData = EditorData;
 
 	TSharedPtr<FStateTreeViewModel> ViewModel;
 	if (UStateTreeEditingSubsystem* StateTreeEditingSubsystem = EditorData != nullptr ? GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>() : nullptr)
@@ -86,6 +92,7 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	const TSharedPtr<IPropertyHandle> NameProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, Name));
 	const TSharedPtr<IPropertyHandle> TagProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, Tag));
 	const TSharedPtr<IPropertyHandle> ColorRefProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, ColorRef));
+	const TSharedPtr<IPropertyHandle> DescriptionProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, Description));
 	const TSharedPtr<IPropertyHandle> EnabledProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, bEnabled));
 	const TSharedPtr<IPropertyHandle> TasksProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, Tasks));
 	const TSharedPtr<IPropertyHandle> SingleTaskProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, SingleTask));
@@ -102,6 +109,7 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	const TSharedPtr<IPropertyHandle> RequiredEventToEnterProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, RequiredEventToEnter));
 	const TSharedPtr<IPropertyHandle> CheckPrerequisitesProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, bCheckPrerequisitesWhenActivatingChildDirectly));
 	const TSharedPtr<IPropertyHandle> WeightProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, Weight));
+	const TSharedPtr<IPropertyHandle> CopyParameterBindingsOnTickProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, bCopyParameterBindingsOnTick));
 
 	// Never show enabled
 	EnabledProperty->MarkHiddenByCustomization();
@@ -182,6 +190,10 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		StateCategory.AddProperty(CustomTickRateProperty);
 	}
 
+	// Description
+	DescriptionProperty->MarkHiddenByCustomization();
+	StateCategory.AddProperty(DescriptionProperty);
+
 	// Type
 	TypeProperty->MarkHiddenByCustomization();
 	if (Schema)
@@ -232,6 +244,12 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	}
 	else if (StateType == EStateTreeStateType::LinkedAsset)
 	{
+		if (!OverrideFactoryForLinkedAsset)
+		{
+			OverrideFactoryForLinkedAsset = TStrongObjectPtr<UStateTreeFactory>(NewObject<UStateTreeFactory>());
+			OverrideFactoryForLinkedAsset->SetSchemaClass(Schema->GetClass());
+		}
+
 		// Custom widget for the linked asset, to add filtering to the assets.
 		IDetailPropertyRow& Row = StateCategory.AddProperty(LinkedAssetProperty);
 		Row.CustomWidget()
@@ -244,18 +262,36 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 			SNew(SObjectPropertyEntryBox)
 			.PropertyHandle(LinkedAssetProperty)
 			.AllowedClass(UStateTree::StaticClass())
+			.AllowCreate(true)
+			.NewAssetFactories(TArray<UFactory*>({ OverrideFactoryForLinkedAsset.Get() }))
 			.ThumbnailPool(DetailBuilder.GetPropertyUtilities()->GetThumbnailPool())
 			.OnShouldFilterAsset_Lambda([SchemaPath](const FAssetData& InAssetData)
 			{
 				return !SchemaPath.IsEmpty() && !InAssetData.TagsAndValues.ContainsKeyValue(UE::StateTree::SchemaTag, SchemaPath);
 			})
 		];
+
+		const FButtonStyle* const CloseButtonStyle = &FAppStyle::Get().GetWidgetStyle<FDockTabStyle>("Docking.Tab").CloseButtonStyle;
+		StateCategory.AddCustomRow(LOCTEXT("WarningBindingWithLinkedAsset", "WarningBindingWithLinkedAsset"))
+			.Visibility(MakeAttributeSP(this, &FStateTreeStateDetails::HandleDisableLinkedAssetOverrideVisibility))
+			.WholeRowContent()
+			[
+				SNew(SWarningOrErrorBox)
+					.MessageStyle(EMessageStyle::Warning)
+					.IconSize(FVector2D(16.0f, 16.0f))
+					.Padding(FMargin(0.0f))
+					.Message(LOCTEXT("WarningBindingWithLinkedAssetMess", "Override will be disabled because of the binding(s)."))
+			];
 	}
 
 	// Parameters category
-	const FText ParametersDisplayName = LOCTEXT("EditorStateDetailsParameters", "Parameters");
+	int32 NumParameters = WeakState.IsValid() ? WeakState->Parameters.Parameters.GetNumPropertiesInBag() : 0;
+	const FText ParametersDisplayName = EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(), EStateTreeEditorUserSettingsNodeType::Parameter)
+		? FText::Format(LOCTEXT("EditorStateDetailsParametersCounted", "Parameters ({0})"), NumParameters)
+		: LOCTEXT("EditorStateDetailsParameters", "Parameters");
 	IDetailCategoryBuilder& ParametersCategory = DetailBuilder.EditCategory(TEXT("Parameters"), ParametersDisplayName);
 	ParametersCategory.SetSortOrder(1);
+	ParametersCategory.SetColor(UE::StateTree::Colors::Blue);
 	{
 		// Show parameters as a category.
 		ParametersProperty->MarkHiddenByCustomization();
@@ -294,6 +330,16 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 
 		if (!bFixedLayout)
 		{
+			if (EditorSchema)
+			{
+				TOptional<FString> SchemaMetaData = EditorSchema->GetParametersSchemaClass();
+				if (SchemaMetaData.IsSet())
+				{
+					using namespace UE::StructUtils::Metadata;
+					ParametersProperty->SetInstanceMetaData(PropertyBagSchemaClassName, SchemaMetaData.GetValue());
+				}
+			}
+
 			HeaderContentWidget->AddSlot()
 				.FillWidth(1.f)
 				.HAlign(HAlign_Right)
@@ -316,18 +362,24 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		TSharedRef<FStateTreeStateParametersInstanceDataDetails> InstanceDetails =
 			MakeShareable(new FStateTreeStateParametersInstanceDataDetails(ParametersProperty, ParametersProperty, PropUtils, bFixedLayout, ID, WeakEditorData, WeakState));
 		ParametersCategory.AddCustomBuilder(InstanceDetails);
+
+		// Tick Parameter Bindings option
+		CopyParameterBindingsOnTickProperty->MarkHiddenByCustomization();
+		ParametersCategory.AddProperty(CopyParameterBindingsOnTickProperty);
 	}
 
 	// Enter conditions
 	const FName EnterConditionsCategoryName(TEXT("Enter Conditions"));
 	if (Schema && Schema->AllowEnterConditions())
 	{
-
+		int32 NumEnterConditions = WeakState.IsValid() ? WeakState->EnterConditions.Num() : 0;
 		IDetailCategoryBuilder& EnterConditionsCategory = UE::StateTreeEditor::EditorNodeUtils::MakeArrayCategory(
 			DetailBuilder,
 			EnterConditionsProperty,
 			EnterConditionsCategoryName,
-			LOCTEXT("StateDetailsEnterConditions", "Enter Conditions"),
+			EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(), EStateTreeEditorUserSettingsNodeType::Condition)
+				? FText::Format(LOCTEXT("StateDetailsEnterConditionsCounted", "Enter Conditions ({0})"), NumEnterConditions)
+				: LOCTEXT("StateDetailsEnterConditions", "Enter Conditions"),
 			FName("StateTreeEditor.Conditions"),
 			UE::StateTree::Colors::Yellow,
 			UE::StateTree::Colors::Yellow.WithAlpha(192),
@@ -353,20 +405,31 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	ConsiderationsProperty->MarkHiddenByCustomization();
 	if (Schema && Schema->AllowUtilityConsiderations())
 	{
-		const FName UtilityCategoryName(TEXT("Selection Utility"));
-		IDetailCategoryBuilder& UtilityConsiderationsCategory = UE::StateTreeEditor::EditorNodeUtils::MakeArrayCategory(
-			DetailBuilder,
-			ConsiderationsProperty,
-			UtilityCategoryName,
-			LOCTEXT("StateDetailsSelectionUtility", "Selection Utility"),
-			FName("StateTreeEditor.Utility"),
-			UE::StateTree::Colors::Orange,
-			UE::StateTree::Colors::Orange.WithAlpha(192),
-			LOCTEXT("UtilityAddTooltip", "Add new Utility Consideration"),
-			/*SortOrder*/3);
+		const bool bDisplayUtilityConsideration = State
+			&& State->Parent
+			&& UE::StateTree::IsSelectionBehaviorUsingUtility(State->Parent->SelectionBehavior);
+		if (bDisplayUtilityConsideration)
+		{
+			const FName UtilityCategoryName(TEXT("Selection Utility"));
+			int32 NumConsiderations = WeakState.IsValid() ? WeakState->Considerations.Num() : 0;
+			FText UtilityCategoryText = EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(), EStateTreeEditorUserSettingsNodeType::Utility)
+				? FText::Format(LOCTEXT("StateDetailsSelectionUtilityCounted", "Selection Utility ({0})"), NumConsiderations)
+				: LOCTEXT("StateDetailsSelectionUtility", "Selection Utility");
 
-		// Weight
-		UtilityConsiderationsCategory.AddProperty(WeightProperty);
+			IDetailCategoryBuilder& UtilityConsiderationsCategory = UE::StateTreeEditor::EditorNodeUtils::MakeArrayCategory(
+				DetailBuilder,
+				ConsiderationsProperty,
+				UtilityCategoryName,
+				UtilityCategoryText,
+				FName("StateTreeEditor.Utility"),
+				UE::StateTree::Colors::Orange,
+				UE::StateTree::Colors::Orange.WithAlpha(192),
+				LOCTEXT("UtilityAddTooltip", "Add new Utility Consideration"),
+				/*SortOrder*/3);
+
+			// Weight
+			UtilityConsiderationsCategory.AddProperty(WeightProperty);
+		}
 	}
 
 	// Tasks
@@ -374,13 +437,16 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	{
 		if (Schema && Schema->AllowMultipleTasks())
 		{
+			int32 NumTasks = WeakState.IsValid() ? WeakState->Tasks.Num() : 0;
 			const bool bAllowTasksCompletion = Schema->AllowTasksCompletion();
 			const FName TasksCategoryName(TEXT("Tasks"));
 			IDetailCategoryBuilder& TasksCategory = UE::StateTreeEditor::EditorNodeUtils::MakeArrayCategoryHeader(
 				DetailBuilder,
 				TasksProperty,
 				TasksCategoryName,
-				LOCTEXT("StateDetailsTasks", "Tasks"),
+				EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(), EStateTreeEditorUserSettingsNodeType::Task)
+					? FText::Format(LOCTEXT("StateDetailsTasksCounted", "Tasks ({0})"), NumTasks)
+					: LOCTEXT("StateDetailsTasks", "Tasks"),
 				FName("StateTreeEditor.Tasks"),
 				UE::StateTree::Colors::Cyan,
 				bAllowTasksCompletion ? TasksCompletionProperty->CreatePropertyValueWidget(/*bDisplayDefaultPropertyButtons*/false) : TSharedPtr<SWidget>(),
@@ -409,11 +475,14 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	}
 
 	// Transitions
+	int32 NumTransitions = WeakState.IsValid() ? WeakState->Transitions.Num() : 0;
 	UE::StateTreeEditor::EditorNodeUtils::MakeArrayCategory(
 		DetailBuilder,
 		TransitionsProperty,
 		"Transitions",
-		LOCTEXT("StateDetailsTransitions", "Transitions"),
+		EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(), EStateTreeEditorUserSettingsNodeType::Transition)
+			? FText::Format(LOCTEXT("StateDetailsTransitionsCounted", "Transitions ({0})"), NumTransitions)
+			: LOCTEXT("StateDetailsTransitions", "Transitions"),
 		FName("StateTreeEditor.Transitions"),
 		UE::StateTree::Colors::Magenta,
 		UE::StateTree::Colors::Magenta.WithAlpha(192),
@@ -429,13 +498,42 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 			}
 		}));
 
-	for (UStateTreeEditorDataExtension* Extension : EditorData->Extensions)
+	if (EditorData)
 	{
-		if (Extension)
+		for (UStateTreeEditorDataExtension* Extension : EditorData->Extensions)
 		{
-			Extension->CustomizeDetails(WeakState.Get(), DetailBuilder);
+			if (Extension)
+			{
+				Extension->CustomizeDetails(WeakState.Get(), DetailBuilder);
+			}
 		}
 	}
+}
+
+EVisibility FStateTreeStateDetails::HandleDisableLinkedAssetOverrideVisibility() const
+{
+	const UStateTreeEditorData* EditorData = WeakEditorData.Get();
+	const UStateTreeState* State = WeakState.Get();
+
+	if (EditorData
+		&& State
+		&& State->Type == EStateTreeStateType::LinkedAsset
+		&& State->Tag.IsValid())
+	{
+		const EStateTreeVisitor VisitResult = EditorData->VisitStateBindings(State, [](TNotNull<const UStateTreeState*> State, const FStateTreePropertyPathBinding& Binding, const FStateTreeBindableStructDesc& BindingTargetNodeDesc, const FStateTreeDataView BindingTargetNodeValue)
+			{
+				if (Binding.GetTargetPath().GetStructID() == State->Parameters.ID || Binding.GetSourcePath().GetStructID() == State->Parameters.ID)
+				{
+					return EStateTreeVisitor::Break;
+				}
+
+				return EStateTreeVisitor::Continue;
+			});
+
+		return VisitResult == EStateTreeVisitor::Break ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+
+	return EVisibility::Collapsed;
 }
 
 void FStateTreeStateDetails::PostUndo(bool bSuccess)

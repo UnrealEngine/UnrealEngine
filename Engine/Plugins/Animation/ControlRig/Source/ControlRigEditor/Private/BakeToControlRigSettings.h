@@ -27,7 +27,8 @@ public:
 	FSmartReduceParams SmartReduce;
 
 	/** Reset controls to initial value on every frame */
-	UPROPERTY(EditAnywhere, Category = "Reset Controls")
+	UE_DEPRECATED(5.8, "When baking onto a new control rig always reset controls")
+	UPROPERTY()
 	bool bResetControls = true;
 
 	/** Resets the default properties. */

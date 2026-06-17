@@ -5,6 +5,7 @@
 #include "Rendering/RenderCommandPipes.h"
 #include "ScenePrivate.h"
 #include "SkeletalMeshSceneProxy.h"
+#include "SkeletalMeshUpdater.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "StateStreamCreator.h"
@@ -75,8 +76,7 @@ void FSkinnedMeshObject::OnTransformObjectDirty()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FSkinnedMeshStateStreamImpl::FSkinnedMeshStateStreamImpl(FSceneInterface& InScene)
-:	Scene(InScene)
+FSkinnedMeshStateStreamImpl::FSkinnedMeshStateStreamImpl()
 {
 }
 
@@ -108,6 +108,8 @@ void FSkinnedMeshStateStreamImpl::Render_OnCreate(const FSkinnedMeshStaticState&
 	{
 		return;
 	}
+
+	FSceneInterface& Scene = *LaneUserData;
 
 	FSkinnedMeshObject& Object = *new FSkinnedMeshObject();
 	Object.AddRef();
@@ -164,7 +166,7 @@ void FSkinnedMeshStateStreamImpl::Render_OnCreate(const FSkinnedMeshStaticState&
 	//Desc.TextureStreamingTransformScale = Transform.GetMaximumAxisScale();
 	#endif
 
-	FPrimitiveSceneProxy* SceneProxy = FSkinnedMeshSceneProxyDesc::CreateSceneProxy(Desc, false, 0);
+	FPrimitiveSceneProxy* SceneProxy = FSkinnedMeshSceneProxyDesc::CreateSceneProxy(Desc, false);
 	Object.PrimitiveSceneData.SceneProxy = SceneProxy;
 
 	SceneProxy->SetPrimitiveColor(FLinearColor::White);
@@ -201,8 +203,20 @@ void FSkinnedMeshStateStreamImpl::Render_OnDestroy(const FSkinnedMeshStaticState
 {
 	if (Object)
 	{
+		Object->MeshObject->ReleaseResources();
 		Object->Release();
+		Object = nullptr;
 	}
+}
+
+void FSkinnedMeshStateStreamImpl::Render_PostUpdate()
+{
+	TStateStream<FSkinnedMeshStateStreamSettings>::Render_PostUpdate();
+
+	FSceneInterface& Scene = *LaneUserData;
+
+	// TODO: Get rid of this entirely.. no need to create these queues of stuff when it can be done directly render side
+	Scene.GetSkeletalMeshUpdater()->PushChangesToStream();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

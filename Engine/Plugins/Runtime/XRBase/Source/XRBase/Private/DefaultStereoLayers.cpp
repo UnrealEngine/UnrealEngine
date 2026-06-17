@@ -4,17 +4,13 @@
 #include "HeadMountedDisplayBase.h"
 
 #include "EngineModule.h"
-#include "Engine/World.h"
-#include "Engine/Engine.h"
 #include "RendererInterface.h"
 #include "StereoLayerRendering.h"
 #include "RHIStaticStates.h"
-#include "StaticBoundShaderState.h"
 #include "PipelineStateCache.h"
 #include "ClearQuad.h"
 #include "SceneView.h"
 #include "CommonRenderResources.h"
-#include "IXRLoadingScreen.h"
 #include "RenderGraphUtils.h"
 
 namespace 
@@ -29,7 +25,6 @@ namespace
 	//=============================================================================
 	static FMatrix ConvertTransform(const FTransform& In)
 	{
-
 		const FQuat InQuat = In.GetRotation();
 		FQuat OutQuat(-InQuat.Y, -InQuat.Z, -InQuat.X, -InQuat.W);
 
@@ -51,16 +46,18 @@ namespace
 FDefaultStereoLayers::FDefaultStereoLayers(const FAutoRegister& AutoRegister, FHeadMountedDisplayBase* InHMDDevice) 
 	: FHMDSceneViewExtension(AutoRegister)
 	, HMDDevice(InHMDDevice)
-{
-
-}
+{}
 
 //=============================================================================
 
 // static
-void FDefaultStereoLayers::StereoLayerRender(FRHICommandListImmediate& RHICmdList, TArrayView<const FStereoLayerToRender> LayersToRender, const FDefaultStereoLayers_LayerRenderParams& RenderParams)
+void FDefaultStereoLayers::StereoLayerRender(
+	FRHICommandListImmediate& RHICmdList,
+	TArrayView<const FStereoLayerToRender> LayersToRender,
+	const FDefaultStereoLayers_LayerRenderParams& RenderParams)
 {
 	check(IsInRenderingThread());
+	
 	if (!LayersToRender.Num())
 	{
 		return;
@@ -76,9 +73,17 @@ void FDefaultStereoLayers::StereoLayerRender(FRHICommandListImmediate& RHICmdLis
 
 	GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None, ERasterizerDepthClipMode::DepthClip, false>::GetRHI();
 	GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-	RHICmdList.SetScissorRect(false, 0, 0, 0, 0);
-	RHICmdList.SetViewport((float)RenderParams.Viewport.Min.X, (float)RenderParams.Viewport.Min.Y, 0, (float)RenderParams.Viewport.Max.X, (float)RenderParams.Viewport.Max.Y, 1.0f);
-
+	
+	RHICmdList.SetViewport(
+		(float)RenderParams.Viewport.Min.X,
+		(float)RenderParams.Viewport.Min.Y,
+		0.f,
+		(float)RenderParams.Viewport.Max.X, 
+		(float)RenderParams.Viewport.Max.Y,
+		1.0f);
+	
+	RHICmdList.SetScissorRect(false, 0,0,0,0);
+	
 	// Set initial shader state
 	auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	TShaderMapRef<FStereoLayerVS> VertexShader(ShaderMap);
@@ -97,7 +102,12 @@ void FDefaultStereoLayers::StereoLayerRender(FRHICommandListImmediate& RHICmdLis
 	// For each layer
 	for (const FStereoLayerToRender& Layer : LayersToRender)
 	{
-		check(Layer.Texture != nullptr && !(Layer.Flags & LAYER_FLAG_HIDDEN));
+		// We should have tested for this when building the LayersToRender array, but just in case lets check here.
+		if (Layer.Texture == nullptr || (Layer.Flags & LAYER_FLAG_HIDDEN))
+		{
+			continue;
+		}
+
 		const bool bIsOpaque = (Layer.Flags & LAYER_FLAG_TEX_NO_ALPHA_CHANNEL) != 0;
 		const bool bIsExternal = (Layer.Flags & LAYER_FLAG_TEX_EXTERNAL) != 0;
 		bool bPipelineStateNeedsUpdate = false;
@@ -155,20 +165,139 @@ void FDefaultStereoLayers::StereoLayerRender(FRHICommandListImmediate& RHICmdLis
 			TStaticSamplerState<SF_Trilinear>::GetRHI(),
 			Tex,
 			bIsOpaque);
-
+		
 		const FIntPoint TargetSize = RenderParams.Viewport.Size();
+		
 		// Draw primitive
 		RendererModule.DrawRectangle(
 			RHICmdList,
-			0.0f, 0.0f,
-			(float)TargetSize.X, (float)TargetSize.Y,
-			0.0f, 0.0f,
-			1.0f, 1.0f,
+			0.0f,
+			0.0f,
+			(float)TargetSize.X,
+			(float)TargetSize.Y,
+			0.0f,
+			0.0f,
+			1.0f,
+			1.0f,
 			TargetSize,
 			FIntPoint(1, 1),
 			VertexShader
 		);
 	}
+}
+
+void FDefaultStereoLayers::StereoLayerRender(
+	FRHICommandListImmediate& RHICmdList,
+	const FStereoLayerToRender& Layer,
+	const FDefaultStereoLayers_LayerRenderParams& RenderParams)
+{
+	check(IsInRenderingThread());
+
+	if (Layer.Texture == nullptr || (Layer.Flags & LAYER_FLAG_HIDDEN))
+	{
+		return;
+	}
+
+	RHICmdList.SetViewport(
+		(float)RenderParams.Viewport.Min.X,
+		(float)RenderParams.Viewport.Min.Y,
+		0.f,
+		(float)RenderParams.Viewport.Max.X, 
+		(float)RenderParams.Viewport.Max.Y,
+		1.0f);
+	
+	RHICmdList.SetScissorRect(false, 0,0,0,0);
+
+	IRendererModule& RendererModule = GetRendererModule();
+	using TOpaqueBlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_Zero, BO_Add, BF_One, BF_Zero>;
+	using TAlphaBlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>;
+
+	// Set render state
+	FGraphicsPipelineStateInitializer GraphicsPSOInit;
+	RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+
+	GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None, ERasterizerDepthClipMode::DepthClip, false>::GetRHI();
+	GraphicsPSOInit.DepthStencilState = Layer.Flags & LAYER_FLAG_SUPPORT_DEPTH ? TStaticDepthStencilState<true, CF_DepthNear>::GetRHI() : TStaticDepthStencilState<true, CF_Always>::GetRHI();
+	
+	// Set initial shader state
+	auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	TShaderMapRef<FStereoLayerVS> VertexShader(ShaderMap);
+	TShaderMapRef<FStereoLayerPS> PixelShader(ShaderMap);
+	TShaderMapRef<FStereoLayerPS_External> PixelShader_External(ShaderMap);
+
+	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
+	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+
+	GraphicsPSOInit.PrimitiveType = PT_TriangleList;
+
+	check(Layer.Texture != nullptr && !(Layer.Flags & LAYER_FLAG_HIDDEN));
+	const bool bIsOpaque = Layer.Flags & LAYER_FLAG_TEX_NO_ALPHA_CHANNEL;
+	const bool bIsExternal = Layer.Flags & LAYER_FLAG_TEX_EXTERNAL;
+
+	GraphicsPSOInit.BlendState = bIsOpaque ? TOpaqueBlendState::GetRHI() : TAlphaBlendState::GetRHI();
+	GraphicsPSOInit.BoundShaderState.PixelShaderRHI = bIsExternal ? PixelShader_External.GetPixelShader() : PixelShader.GetPixelShader();
+
+	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+	
+	FMatrix LayerMatrix = ConvertTransform(Layer.Transform);
+
+	const FTextureRHIRef Tex = Layer.Texture;
+	FVector2D QuadSize = Layer.QuadSize * 0.5f;
+	if (Layer.Flags & LAYER_FLAG_QUAD_PRESERVE_TEX_RATIO)
+	{
+		if (Tex && Tex->GetDesc().Dimension == ETextureDimension::Texture2D)
+		{
+			const float SizeX = (float)Tex->GetSizeX();
+			const float SizeY = (float)Tex->GetSizeY();
+			if (SizeX != 0)
+			{
+				const float AspectRatio = SizeY / SizeX;
+				QuadSize.Y = QuadSize.X * AspectRatio;
+			}
+		}
+	}
+
+	// Set shader uniforms
+	SetShaderParametersLegacyVS(
+		RHICmdList,
+		VertexShader,
+		QuadSize,
+		Layer.UVRect,
+		RenderParams.RenderMatrices[static_cast<int>(Layer.PositionType)],
+		LayerMatrix);
+
+	SetShaderParametersLegacyPS(
+		RHICmdList,
+		PixelShader,
+		TStaticSamplerState<SF_Trilinear>::GetRHI(),
+		Tex,
+		bIsOpaque);
+
+	const FIntPoint TargetSize = RenderParams.Viewport.Size();
+	// Draw primitive
+	RendererModule.DrawRectangle(
+		RHICmdList,
+		0.0f,
+		0.0f,
+		(float)TargetSize.X,
+		(float)TargetSize.Y,
+		0.0f,
+		0.0f,
+		1.0f,
+		1.0f,
+		TargetSize,
+		FIntPoint(1, 1),
+		VertexShader);
+}
+
+bool FDefaultStereoLayers::FStereoLayerToRender::operator<(const FDefaultStereoLayers::FStereoLayerToRender& Rhs)
+{
+	return this->Priority < Rhs.Priority;
+}
+
+bool FDefaultStereoLayers::FStereoLayerToRender::operator>(const FDefaultStereoLayers::FStereoLayerToRender& Rhs)
+{
+	return this->Priority > Rhs.Priority;
 }
 
 FDefaultStereoLayers::FStereoLayerToRenderTransfer::FStereoLayerToRenderTransfer(const FLayerDesc& Desc)
@@ -180,9 +309,6 @@ FDefaultStereoLayers::FStereoLayerToRenderTransfer::FStereoLayerToRenderTransfer
 	, UVRect(Desc.UVRect)
 	, Transform(Desc.Transform)
 	, Texture(Desc.TextureObj.IsValid() ? Desc.TextureObj->GetResource() : nullptr)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	, Texture_Deprecated(Desc.Texture)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 }
 
@@ -194,7 +320,10 @@ FDefaultStereoLayers::FStereoLayerToRender::FStereoLayerToRender(const FStereoLa
 	, QuadSize(Transfer.QuadSize)
 	, UVRect(Transfer.UVRect)
 	, Transform(Transfer.Transform)
-	, Texture(Transfer.Texture ? Transfer.Texture->GetTextureRHI() : Transfer.Texture_Deprecated)
+	, Texture(Transfer.Texture ? Transfer.Texture->GetTextureRHI() : nullptr)
+#if WITH_EDITOR
+	 , Name(Transfer.Name)
+#endif
 {
 }
 
@@ -232,9 +361,7 @@ void FDefaultStereoLayers::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 	SceneLayers.Sort(SortLayersPredicate);
 	OverlayLayers.Sort(SortLayersPredicate);
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bool bClearLayerBackgroundThisFrame = bSplashIsShown || !IsBackgroundLayerVisible();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	bool bClearLayerBackgroundThisFrame = !IsBackgroundLayerVisible();
 
 	ENQUEUE_RENDER_COMMAND(FDefaultStereoLayers_CommitLayersToRender)(
 		[this, SceneLayers = MoveTemp(SceneLayers), OverlayLayers = MoveTemp(OverlayLayers), bClearLayerBackgroundThisFrame](FRHICommandListImmediate& RHICmdList) mutable
@@ -289,8 +416,8 @@ void FDefaultStereoLayers::PostRenderView_RenderThread(FRDGBuilder& GraphBuilder
 
 	FViewMatrices ModifiedViewMatrices = InView.ViewMatrices;
 	ModifiedViewMatrices.HackRemoveTemporalAAProjectionJitter();
-	const FMatrix& ProjectionMatrix = ModifiedViewMatrices.GetProjectionMatrix();
-	const FMatrix& ViewProjectionMatrix = ModifiedViewMatrices.GetViewProjectionMatrix();
+	const FMatrix& ProjectionMatrix = ModifiedViewMatrices.GetViewToClip();
+	const FMatrix& ViewProjectionMatrix = ModifiedViewMatrices.GetWorldToClip();
 
 	// Calculate a view matrix that only adjusts for eye position, ignoring head position, orientation and world position.
 	FVector EyeShift;
@@ -378,31 +505,6 @@ TArray<FTextureRHIRef, TInlineAllocator<2>> FDefaultStereoLayers::GetDebugLayerT
 	}
 
 	return DebugLayers;
-}
-
-void FDefaultStereoLayers::GetAllocatedTexture(uint32 LayerId, FTextureRHIRef& Texture, FTextureRHIRef& LeftTexture)
-{
-	check(IsInRenderingThread());
-
-	Texture = nullptr;
-	LeftTexture = nullptr;
-
-	for (const FStereoLayerToRender& Layer : SortedSceneLayers)
-	{
-		if (Layer.Id == LayerId)
-		{
-			Texture = Layer.Texture;
-			return;
-		}
-	}
-	for (const FStereoLayerToRender& Layer : SortedOverlayLayers)
-	{
-		if (Layer.Id == LayerId)
-		{
-			Texture = Layer.Texture;
-			return;
-		}
-	}
 }
 
 TArray<FTextureRHIRef, TInlineAllocator<2>> FDefaultStereoLayers::GetDebugLayerTextures_RenderThread()

@@ -88,7 +88,7 @@ void UInterpToMovementComponent::TickComponent(float DeltaTime, enum ELevelTick 
 	FVector WaitPos = FVector::ZeroVector;
 	if (bIsWaiting == true)
 	{
-		WaitPos = UpdatedComponent->GetComponentLocation(); //-V595
+		WaitPos = UpdatedComponent->GetComponentLocation();
 	}
 	while (RemainingTime >= MIN_TICK_TIME && (Iterations < MaxSimulationIterations) && IsValid(ActorOwner) && UpdatedComponent && IsActive())
 	{
@@ -105,7 +105,7 @@ void UInterpToMovementComponent::TickComponent(float DeltaTime, enum ELevelTick 
 		Velocity = MoveDelta / TimeTick;
 
 		// Update the rotation on the spline if required
-		FRotator CurrentRotation = UpdatedComponent->GetComponentRotation(); //-V595
+		FRotator CurrentRotation = UpdatedComponent->GetComponentRotation();
 		
 		// Move the component
  		if ((bPauseOnImpact == false ) && (BehaviourType != EInterpToBehaviourType::OneShot))
@@ -403,7 +403,7 @@ bool UInterpToMovementComponent::CheckStillInWorld()
 			Box.Min.Y < -HALF_WORLD_MAX || Box.Max.Y > HALF_WORLD_MAX ||
 			Box.Min.Z < -HALF_WORLD_MAX || Box.Max.Z > HALF_WORLD_MAX)
 		{
-			UE_LOG(LogInterpToMovementComponent, Warning, TEXT("%s is outside the world bounds!"), *ActorOwner->GetName());
+			UE_LOGF(LogInterpToMovementComponent, Warning, "%ls is outside the world bounds!", *ActorOwner->GetName());
 			ActorOwner->OutsideWorldBounds();
 			// not safe to use physics or collision at this point
 			ActorOwner->SetActorEnableCollision(false);
@@ -437,7 +437,7 @@ float UInterpToMovementComponent::GetSimulationTimeStep(float RemainingTime, int
 			static uint32 s_WarningCount = 0;
 			if ((s_WarningCount++ < 100) || (GFrameCounter & 15) == 0)
 			{
-				UE_LOG(LogInterpToMovementComponent, Warning, TEXT("GetSimulationTimeStep() - Max iterations %d hit while remaining time %.6f > MaxSimulationTimeStep (%.3f) for '%s'"), MaxSimulationIterations, RemainingTime, MaxSimulationTimeStep, *GetPathNameSafe(UpdatedComponent));
+				UE_LOGF(LogInterpToMovementComponent, Warning, "GetSimulationTimeStep() - Max iterations %d hit while remaining time %.6f > MaxSimulationTimeStep (%.3f) for '%ls'", MaxSimulationIterations, RemainingTime, MaxSimulationTimeStep, *GetPathNameSafe(UpdatedComponent));
 			}
 #endif
 		}
@@ -536,7 +536,7 @@ void UInterpToMovementComponent::ReverseDirection(const FHitResult& Hit, float T
 
 void UInterpToMovementComponent::AddControlPointPosition(FVector Pos,bool bPositionIsRelative)
 {
-	UE_LOG(LogInterpToMovementComponent, Verbose, TEXT("Pos:%s"),*Pos.ToString());
+	UE_LOGF(LogInterpToMovementComponent, Verbose, "Pos:%ls",*Pos.ToString());
 	ControlPoints.Add( FInterpControlPoint(Pos,bPositionIsRelative));
 }
 

@@ -128,7 +128,7 @@ namespace
 	{
 		if (!BinaryFile.Load(BinaryPath))
 		{
-			UE_LOG(LogSymsLibDump, Error, TEXT("Failed to load '%s' binary file"), BinaryPath);
+			UE_LOGF(LogSymsLibDump, Error, "Failed to load '%ls' binary file", BinaryPath);
 			return false;
 		}
 
@@ -136,7 +136,7 @@ namespace
 		SYMS_BinAccel* BinAccel = syms_bin_accel_from_file(Arena, BinaryFile.GetData(), Accel);
 		if (!syms_accel_is_good(BinAccel))
 		{
-			UE_LOG(LogSymsLibDump, Error, TEXT("Cannot parse '%s' binary file"), BinaryPath);
+			UE_LOGF(LogSymsLibDump, Error, "Cannot parse '%ls' binary file", BinaryPath);
 			return false;
 		}
 
@@ -161,7 +161,7 @@ namespace
 		SYMS_ExtFileList List = syms_ext_file_list_from_bin(Arena, BinaryFile.GetData(), Bundle.bin);
 		if (!List.first)
 		{
-			UE_LOG(LogSymsLibDump, Error, TEXT("Binary file '%s' built without debug info"), BinaryPath);
+			UE_LOGF(LogSymsLibDump, Error, "Binary file '%ls' built without debug info", BinaryPath);
 			return false;
 		}
 
@@ -170,7 +170,7 @@ namespace
 
 		if (!DebugFile.Load(*DebugFilePath))
 		{
-			UE_LOG(LogSymsLibDump, Error, TEXT("Failed to load debug file '%s'"), *DebugFilePath);
+			UE_LOGF(LogSymsLibDump, Error, "Failed to load debug file '%ls'", *DebugFilePath);
 			return false;
 		}
 
@@ -179,7 +179,7 @@ namespace
 		SYMS_DbgAccel* DbgAccel = syms_dbg_accel_from_bin(Arena, DebugFile.GetData(), BinAccel);
 		if (!syms_accel_is_good(DbgAccel))
 		{
-			UE_LOG(LogSymsLibDump, Error, TEXT("Cannot parse '%s' debug file"), *DebugFilePath);
+			UE_LOGF(LogSymsLibDump, Error, "Cannot parse '%ls' debug file", *DebugFilePath);
 			return false;
 		}
 
@@ -620,13 +620,13 @@ namespace
 
 		if (!LoadBinary(*BinaryPath, Group->arena, Bundle, BinaryFile))
 		{
-			UE_LOG(LogSymsLibDump, Warning, TEXT("Failed to load binary file '%s'"), *BinaryPath);
+			UE_LOGF(LogSymsLibDump, Warning, "Failed to load binary file '%ls'", *BinaryPath);
 			return false;
 		}
 
 		if (!LoadDebug(*BinaryPath, Group->arena, Bundle, BinaryFile, DebugFile))
 		{
-			UE_LOG(LogSymsLibDump, Warning, TEXT("Failed to load debug file from binary path '%s'"), *BinaryPath);
+			UE_LOGF(LogSymsLibDump, Warning, "Failed to load debug file from binary path '%ls'", *BinaryPath);
 			return false;
 		}
 
@@ -664,7 +664,7 @@ namespace
 		}
 		else
 		{
-			UE_LOG(LogSymsLibDump, Error, TEXT("Failed to open '%s' for writing"), *OutputFile);
+			UE_LOGF(LogSymsLibDump, Error, "Failed to open '%ls' for writing", *OutputFile);
 		}
 
 		// Clean up Arenas, only do once done with the memory
@@ -698,17 +698,17 @@ namespace
 
 		if (!FParse::Value(*CommandLine, TEXT("input "), BinaryFile))
 		{
-			UE_LOG(LogSymsLibDump, Error, TEXT("Missing binary file, pass in `-input <path/to/binary>`"));
+			UE_LOGF(LogSymsLibDump, Error, "Missing binary file, pass in `-input <path/to/binary>`");
 			return -1;
 		}
 
 		if (!FParse::Value(*CommandLine, TEXT("output "), OutputFile))
 		{
-			UE_LOG(LogSymsLibDump, Error, TEXT("Missing output path, pass in `-output <path>`"));
+			UE_LOGF(LogSymsLibDump, Error, "Missing output path, pass in `-output <path>`");
 			return -1;
 		}
 
-		UE_LOG(LogSymsLibDump, Log, TEXT("Binary: '%s' Output: '%s'"), *BinaryFile, *OutputFile);
+		UE_LOGF(LogSymsLibDump, Log, "Binary: '%ls' Output: '%ls'", *BinaryFile, *OutputFile);
 
 		if (!ProcessAndProducePortableSymbolFile(BinaryFile, OutputFile))
 		{

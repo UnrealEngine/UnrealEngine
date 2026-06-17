@@ -1,7 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -20,25 +19,8 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Utilities related to code sign for Apple Platforms
 	/// </summary>
-	public class AppleCodeSign
+	public static class AppleCodeSign
 	{
-		/// <summary>
-		/// A logger
-		/// </summary>
-		static ILogger? _logger;
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		public AppleCodeSign()
-		{
-			ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
-			{
-				builder.AddConsole();
-			});
-			_logger = loggerFactory.CreateLogger("AppleCodeSign");
-		}
-
 		/// <summary>
 		/// The shared provision library directory (on PC)
 		/// </summary>
@@ -59,7 +41,7 @@ namespace UnrealBuildTool
 			foreach (string Part in NameParts)
 			{
 				string CleanPart = Part.Trim();
-				if (CleanPart.StartsWith("CN="))
+				if (CleanPart.StartsWith("CN=", StringComparison.Ordinal))
 				{
 					CommonName = CleanPart.Substring(3);
 				}
@@ -104,9 +86,41 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Finds all valid installed certificates
+		/// Finds all identites that could be used for apple code signing and gets their certificate hashes
 		/// </summary>
-		public static List<string> FindCertificates()
+		public static HashSet<string> GetCodeSigningIdentityHashes()
+		{
+			CertToolData = "";
+			HashSet<string> Identities = new HashSet<string>();
+			Process CertTool = new Process();
+			CertTool.StartInfo.FileName = "/usr/bin/security";
+			CertTool.StartInfo.UseShellExecute = false;
+			CertTool.StartInfo.Arguments = String.Format("find-identity -v -p codesigning");
+			CertTool.StartInfo.RedirectStandardOutput = true;
+			CertTool.StartInfo.StandardOutputEncoding = Encoding.UTF8;
+			CertTool.OutputDataReceived += new DataReceivedEventHandler(OutputReceivedCertToolProcessCall);
+			CertTool.Start();
+			CertTool.BeginOutputReadLine();
+			CertTool.WaitForExit();
+
+			if (CertTool.ExitCode == 0)
+			{
+				const string IdentityHashPattern = @"^\s*\d+\)\s+([A-F0-9]{40})\s+";
+				Identities = 
+					Regex.Matches(CertToolData, IdentityHashPattern, RegexOptions.Multiline).Cast<Match>()
+					.Select(Match => Match.Groups[1].Value)
+					.ToHashSet();
+			}
+
+			CertTool.Dispose();
+
+			return Identities;
+		}
+
+		/// <summary>
+		/// Finds all installed certificates with known Apple development/distro prefixes as a X509Certificate2Collection
+		/// </summary>
+		public static X509Certificate2Collection FindCertificateCollection()
 		{
 			string[] ValidCertificatePrefixes = { "iPhone Developer", "iPhone Distribution", "Apple Development", "Apple Distribution" };
 
@@ -132,16 +146,16 @@ namespace UnrealBuildTool
 					{
 						string header = "-----BEGIN CERTIFICATE-----\n";
 						string footer = "-----END CERTIFICATE-----";
-						int start = CertToolData.IndexOf(header);
+						int start = CertToolData.IndexOf(header, StringComparison.Ordinal);
 						while (start != -1)
 						{
 							start += header.Length;
-							int end = CertToolData.IndexOf(footer, start);
+							int end = CertToolData.IndexOf(footer, start, StringComparison.Ordinal);
 							string base64 = CertToolData.Substring(start, (end - start));
 							byte[] certData = Convert.FromBase64String(base64);
-							X509Certificate2 cert = new X509Certificate2(certData);
+							X509Certificate2 cert = X509CertificateLoader.LoadCertificate(certData);
 							FoundCerts.Add(cert);
-							start = CertToolData.IndexOf(header, start);
+							start = CertToolData.IndexOf(header, start, StringComparison.Ordinal);
 						}
 					}
 				}
@@ -160,6 +174,16 @@ namespace UnrealBuildTool
 				Store.Close();
 			}
 
+			return FoundCerts;
+		}
+
+		/// <summary>
+		/// Finds all valid installed certificates
+		/// </summary>
+		public static List<string> FindCertificates()
+		{
+			X509Certificate2Collection FoundCerts = FindCertificateCollection();
+			
 			List<string> Certs = new();
 			foreach (X509Certificate2 TestCert in FoundCerts)
 			{
@@ -169,7 +193,7 @@ namespace UnrealBuildTool
 
 				bool bCertTimeIsValid = (EffectiveDate < Now) && (ExpirationDate > Now);
 				string CertLine = String.Format("CERTIFICATE-Name:{0},Validity:{1},StartDate:{2},EndDate:{3}", GetFriendlyNameFromCert(TestCert), bCertTimeIsValid ? "VALID" : "EXPIRED", EffectiveDate.ToString("o"), ExpirationDate.ToString("o"));
-				_logger?.LogInformation(CertLine);
+				Log.Logger.LogInformation("{Certificate}", CertLine);
 				Certs.Add(CertLine);
 			}
 			return Certs;
@@ -186,7 +210,7 @@ namespace UnrealBuildTool
 
 			if (!Directory.Exists(ProvisionDirectory))
 			{
-				_logger?.LogError("Could not find provision directory '{0}'.", ProvisionDirectory);
+				Log.Logger.LogError("Could not find provision directory '{ProvisionDirectory}'.", ProvisionDirectory);
 				MatchedProvision = null;
 				return Provisions;
 			}
@@ -232,14 +256,14 @@ namespace UnrealBuildTool
 				bool bPassesNameCheck = p.ApplicationIdentifier.Substring(p.ApplicationIdentifierPrefix.Length + 1) == CFBundleIdentifier;
 				bool bPassesCompanyCheck = false;
 				bool bPassesWildCardCheck = false;
-				if (p.ApplicationIdentifier.Contains('*'))
+				if (p.ApplicationIdentifier.Contains('*', StringComparison.Ordinal))
 				{
 					string CompanyName = p.ApplicationIdentifier.Substring(p.ApplicationIdentifierPrefix.Length + 1);
 
 					if (CompanyName != "*")
 					{
-						CompanyName = CompanyName.Substring(0, CompanyName.LastIndexOf("."));
-						bPassesCompanyCheck = CFBundleIdentifier.StartsWith(CompanyName);
+						CompanyName = CompanyName.Substring(0, CompanyName.LastIndexOf('.'));
+						bPassesCompanyCheck = CFBundleIdentifier.StartsWith(CompanyName, StringComparison.Ordinal);
 					}
 					else
 					{
@@ -293,14 +317,14 @@ namespace UnrealBuildTool
 				}
 				if (p != null)
 				{
-					_logger?.LogInformation("PROVISION-File:{0},Name:{1},Validity:{2},StartDate:{3},EndDate:{4},Type:{5}", Path.GetFileName(ProvisionFile), p.ProvisionName, Validity, EffectiveDate.ToString(), ExpirationDate.ToString(), bDistribution ? "DISTRIBUTION" : "DEVELOPMENT");
+					Log.Logger.LogInformation("PROVISION-File:{Filename},Name:{Name},Validity:{Validity},StartDate:{StartDate},EndDate:{EndDate},Type:{Type}", Path.GetFileName(ProvisionFile), p.ProvisionName, Validity, EffectiveDate.ToString(), ExpirationDate.ToString(), bDistribution ? "DISTRIBUTION" : "DEVELOPMENT");
 				}
 				if (ProvisionFile != null)
 				{
 					Provisions.Add(new FileReference(ProvisionFile));
 				}
 			}
-			_logger?.LogInformation(" MATCHED-Provision:{0},File:{1},Cert:{2} ", SelectedProvision, SelectedFile, SelectedCert);
+			Log.Logger.LogInformation(" MATCHED-Provision:{Name},File:{Filename},Cert:{Cert} ", SelectedProvision, SelectedFile, SelectedCert);
 			if (!String.IsNullOrEmpty(SelectedProvision))
 			{
 				MatchedProvision = new FileReference(SelectedProvision);
@@ -319,7 +343,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static X509Certificate2? FindCertificate(MobileProvision ProvisionToWorkFrom)
 		{
-			_logger?.LogInformation("  Looking for a certificate that matches the application identifier '{0}'", ProvisionToWorkFrom.ApplicationIdentifier);
+			Log.Logger.LogInformation("  Looking for a certificate that matches the application identifier '{ApplicationIdentifier}'", ProvisionToWorkFrom.ApplicationIdentifier);
 
 			X509Certificate2? Result = null;
 
@@ -338,20 +362,20 @@ namespace UnrealBuildTool
 				CertTool.BeginOutputReadLine();
 				CertTool.WaitForExit();
 
-				_logger?.LogInformation("  Running {0} {1}\n{2}", CertTool.StartInfo.FileName, CertTool.StartInfo.Arguments, CertToolData);
+				Log.Logger.LogInformation("  Running {CertToolPath} {CertToolArguments}\n{CertToolData}", CertTool.StartInfo.FileName, CertTool.StartInfo.Arguments, CertToolData);
 
 				if (CertTool.ExitCode == 0)
 				{
-					_logger?.LogInformation("  Provisioning profile contains the following certificate hashes:");
+					Log.Logger.LogInformation("  Provisioning profile contains the following certificate hashes:");
 					foreach (X509Certificate2 SourceCert in ProvisionToWorkFrom.DeveloperCertificates)
 					{
 						X509Certificate2? ValidInTimeCert = null;
 						// see if certificate can be found by serial number
 						string CertHash = SourceCert.GetCertHashString();
 
-						_logger?.LogInformation("    {0}", CertHash);
+						Log.Logger.LogInformation("    {CertHash}", CertHash);
 
-						if (CertToolData.Contains(CertHash))
+						if (CertToolData.Contains(CertHash, StringComparison.Ordinal))
 						{
 							ValidInTimeCert = SourceCert;
 						}
@@ -360,7 +384,7 @@ namespace UnrealBuildTool
 						{
 							// Found a cert in the valid time range, quit now!
 							Result = ValidInTimeCert;
-							_logger?.LogInformation("  Matches!");
+							Log.Logger.LogInformation("  Matches!");
 							break;
 						}
 					}
@@ -377,7 +401,7 @@ namespace UnrealBuildTool
 				{
 					X509Certificate2Collection FoundCerts = Store.Certificates.Find(X509FindType.FindBySerialNumber, SourceCert.SerialNumber, false);
 
-					_logger?.LogInformation("  .. Provision entry SN '{0}' matched {1} installed certificate(s)", SourceCert.SerialNumber, FoundCerts.Count);
+					Log.Logger.LogInformation("  .. Provision entry SN '{SerialNumber}' matched {NumFoundCerts} installed certificate(s)", SourceCert.SerialNumber, FoundCerts.Count);
 
 					X509Certificate2? ValidInTimeCert = null;
 					foreach (X509Certificate2 TestCert in FoundCerts)
@@ -388,7 +412,7 @@ namespace UnrealBuildTool
 
 						bool bCertTimeIsValid = (EffectiveDate < Now) && (ExpirationDate > Now);
 
-						_logger?.LogInformation("  .. .. Installed certificate '{0}' is {1} (range '{2}' to '{3}')", GetFriendlyNameFromCert(TestCert), bCertTimeIsValid ? "valid (choosing it)" : "EXPIRED", TestCert.GetEffectiveDateString(), TestCert.GetExpirationDateString());
+						Log.Logger.LogInformation("  .. .. Installed certificate '{CertFriendlyName}' is {Validity} (range '{StartDate}' to '{EndDate}')", GetFriendlyNameFromCert(TestCert), bCertTimeIsValid ? "valid (choosing it)" : "EXPIRED", TestCert.GetEffectiveDateString(), TestCert.GetExpirationDateString());
 						if (bCertTimeIsValid)
 						{
 							ValidInTimeCert = TestCert;
@@ -409,7 +433,7 @@ namespace UnrealBuildTool
 
 			if (Result == null)
 			{
-				_logger?.LogInformation("  .. Failed to find a valid certificate that was in date");
+				Log.Logger.LogInformation("  .. Failed to find a valid certificate that was in date");
 			}
 
 			return Result;
@@ -455,11 +479,6 @@ namespace UnrealBuildTool
 					Console.WriteLine(ex.Message);
 				}
 
-				if (Info == null)
-				{
-					return false;
-				}
-
 				// Get the name of the bundle
 				Info.GetString("CFBundleIdentifier", out CFBundleIdentifier);
 				if (CFBundleIdentifier == null)
@@ -468,7 +487,8 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					CFBundleIdentifier = CFBundleIdentifier.Replace("${BUNDLE_IDENTIFIER}", Path.GetFileNameWithoutExtension(CodeSigningConfig.ProjectFile));
+					string ProjectFilenameNoExt = Path.GetFileNameWithoutExtension(CodeSigningConfig.ProjectFile);
+					CFBundleIdentifier = CFBundleIdentifier.Replace("${BUNDLE_IDENTIFIER}", ProjectFilenameNoExt, StringComparison.Ordinal);
 				}
 			}
 
@@ -539,12 +559,12 @@ namespace UnrealBuildTool
 					// print out the provision and cert name
 					Provision = new FileReference(FileName);
 					CertName = GetFriendlyNameFromCert(Cert!);
-					_logger?.LogInformation("CERTIFICATE-{0},PROVISION-{1}", CertName, Provision.FullName);
+					Log.Logger.LogInformation("CERTIFICATE-{Name},PROVISION-{ProvisionFilePath}", CertName, Provision.FullName);
 					return true;
 				}
 			}
 
-			_logger?.LogInformation("No matching Signing Data found!");
+			Log.Logger.LogInformation("No matching Signing Data found!");
 			Provision = null;
 			CertName = "";
 			return false;
@@ -562,25 +582,6 @@ namespace UnrealBuildTool
 		public static string FindPrefixedFile(string BasePath, string FileName)
 		{
 			return FindPrefixedFileOrDirectory(BasePath, FileName, false);
-		}
-
-		/// <summary>
-		/// Finds the first file in the directory with a given extension (if it exists).  This method is to provide some
-		/// idiot-proofing (for example, .mobileprovision files, which will be expected to be saved from the website as
-		/// GameName.mobileprovision or Distro_GameName.mobileprovision, but falling back to using the first one we find
-		/// if the correctly named one is not found helps the user if they mess up during the process.
-		/// </summary>
-		public static string FindAnyFileWithExtension(string BasePath, string FileExt)
-		{
-			string[] FileList = Directory.GetFiles(BasePath);
-			foreach (string Filename in FileList)
-			{
-				if (Path.GetExtension(Filename).Equals(FileExt, StringComparison.InvariantCultureIgnoreCase))
-				{
-					return Filename;
-				}
-			}
-			return "";
 		}
 
 		/// <summary>
@@ -602,99 +603,6 @@ namespace UnrealBuildTool
 			else
 			{
 				return Path.Combine(BasePath, Name);
-			}
-		}
-	}
-
-	internal class Utilities
-	{
-		static ILogger? _logger;
-
-		/// <summary>
-		/// The constructor
-		/// </summary>
-		public Utilities()
-		{
-			ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
-			{
-				builder.AddConsole();
-			});
-			_logger = loggerFactory.CreateLogger("CodeSigningUtilities");
-		}
-
-		/// <summary>
-		/// Get the string from the plist
-		/// </summary>
-		public static string GetStringFromPList(string KeyName)
-		{
-			// Open the .plist and read out the specified key
-			string PListAsString;
-			if (!Utilities.GetSourcePList(out PListAsString))
-			{
-				return "(unknown)";
-			}
-
-			PListHelper Helper = new PListHelper(PListAsString);
-
-			string Result;
-			if (Helper.GetString(KeyName, out Result))
-			{
-				return Result;
-			}
-			else
-			{
-				return "(unknown)";
-			}
-		}
-
-		/// <summary>
-		/// Get the precompile source plist filename
-		/// </summary>
-		public static string GetPrecompileSourcePListFilename()
-		{
-			// check for one in the project directory
-			string SourceName = FileOperations.FindPrefixedFile(CodeSigningConfig.IntermediateDirectory, CodeSigningConfig.Program_GameName + "-Info.plist");
-
-			if (!File.Exists(SourceName))
-			{
-				// Check for a premade one
-				SourceName = FileOperations.FindPrefixedFile(CodeSigningConfig.BuildDirectory, CodeSigningConfig.Program_GameName + "-Info.plist");
-
-				if (!File.Exists(SourceName))
-				{
-					// fallback to the shared one
-					SourceName = FileOperations.FindPrefixedFile(CodeSigningConfig.EngineBuildDirectory, "UnrealGame-Info.plist");
-
-					if (!File.Exists(SourceName))
-					{
-						_logger?.LogInformation("Failed to find " + CodeSigningConfig.Program_GameName + "-Info.plist. Please create new .plist or copy a base .plist from a provided game sample.");
-					}
-				}
-			}
-
-			return SourceName;
-		}
-
-		/**
-		 * Handle grabbing the initial plist
-		 */
-		public static bool GetSourcePList(out string PListSource)
-		{
-			// Check for a premade one
-			string SourceName = GetPrecompileSourcePListFilename();
-
-			if (File.Exists(SourceName))
-			{
-				_logger?.LogInformation(" ... reading source .plist: " + SourceName);
-				PListSource = File.ReadAllText(SourceName);
-				return true;
-			}
-			else
-			{
-				_logger?.LogError(" ... failed to locate the source .plist file");
-				//Program.ReturnCode = (int)ErrorCodes.Error_KeyNotFoundInPList;
-				PListSource = "";
-				return false;
 			}
 		}
 	}
@@ -795,7 +703,7 @@ namespace UnrealBuildTool
 			string ProvisionDirectory = AppleCodeSign.ProvisionDirectory;
 			if (!Directory.Exists(ProvisionDirectory))
 			{
-				_logger?.LogInformation("Provision Folder {0} doesn't exist, creating..", ProvisionDirectory);
+				_logger?.LogInformation("Provision Folder {ProvisionDirectory} doesn't exist, creating..", ProvisionDirectory);
 				Directory.CreateDirectory(ProvisionDirectory);
 			}
 
@@ -827,10 +735,10 @@ namespace UnrealBuildTool
 			{
 				if (Directory.Exists(ProvisionCopySrcDirectory))
 				{
-					_logger?.LogInformation("Finding provisions in {0}", ProvisionCopySrcDirectory);
+					_logger?.LogInformation("Finding provisions in {ProvisionCopySrcDirectory}", ProvisionCopySrcDirectory);
 					foreach (string Provision in Directory.EnumerateFiles(ProvisionCopySrcDirectory, "*.mobileprovision", SearchOption.AllDirectories))
 					{
-						string TargetFile = ProvisionDirectory + Path.GetFileName(Provision);
+						string TargetFile = Path.Combine(ProvisionDirectory, Path.GetFileName(Provision));
 						if (!File.Exists(TargetFile) || File.GetLastWriteTime(TargetFile) < File.GetLastWriteTime(Provision))
 						{
 							FileInfo DestFileInfo;
@@ -839,18 +747,18 @@ namespace UnrealBuildTool
 								DestFileInfo = new FileInfo(TargetFile);
 								DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 							}
-							_logger?.LogInformation("  Copying {0} -> {1}", Provision, TargetFile);
+							_logger?.LogInformation("  Copying {ProvisionFilePath} -> {TargetFilePath}", Provision, TargetFile);
 							File.Copy(Provision, TargetFile, true);
 							DestFileInfo = new FileInfo(TargetFile);
 							DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 							if (!File.Exists(TargetFile))
 							{
-								_logger?.LogInformation("ERROR: Failed to copy {0} -> {1}", Provision, TargetFile);
+								_logger?.LogInformation("ERROR: Failed to copy {ProvisionFilePath} -> {TargetFilePath}", Provision, TargetFile);
 							}
 						}
 						else
 						{
-							_logger?.LogInformation("  Not copying {0} as {1} already exists and is not older", Provision, TargetFile);
+							_logger?.LogInformation("  Not copying {ProvisionFilePath} as {TargetFilePath} already exists and is not older", Provision, TargetFile);
 						}
 					}
 				}
@@ -864,11 +772,11 @@ namespace UnrealBuildTool
 		{
 			if (!Directory.Exists(AppleCodeSign.ProvisionDirectory))
 			{
-				_logger?.LogInformation("Provision Folder {0} doesn't exist, nothing to do.", AppleCodeSign.ProvisionDirectory);
+				_logger?.LogInformation("Provision Folder {ProvisionDirectory} doesn't exist, nothing to do.", AppleCodeSign.ProvisionDirectory);
 			}
 			else
 			{
-				_logger?.LogInformation("Cleaning out contents of  Provision Folder {0}", AppleCodeSign.ProvisionDirectory);
+				_logger?.LogInformation("Cleaning out contents of Provision Folder {ProvisionDirectory}", AppleCodeSign.ProvisionDirectory);
 				foreach (string Provision in Directory.GetFiles(AppleCodeSign.ProvisionDirectory))
 				{
 					File.Delete(Provision);
@@ -920,7 +828,7 @@ namespace UnrealBuildTool
 				if (p != null)
 				{
 					ProvisionLibrary.Add(Provision, p);
-					if (p.FileName != null && p.UUID != null && p.FileName.Contains(p.UUID) && !File.Exists(Path.Combine(ProvisionDirectory, "UE4_" + p.UUID + ".mobileprovision")))
+					if (p.FileName != null && p.UUID != null && p.FileName.Contains(p.UUID, StringComparison.Ordinal) && !File.Exists(Path.Combine(ProvisionDirectory, "UE4_" + p.UUID + ".mobileprovision")))
 					{
 						File.Copy(Provision, Path.Combine(ProvisionDirectory, "UE4_" + p.UUID + ".mobileprovision"));
 						p = MobileProvisionParser.ParseFile(Path.Combine(ProvisionDirectory, "UE4_" + p.UUID + ".mobileprovision"));
@@ -932,7 +840,12 @@ namespace UnrealBuildTool
 				}
 			}
 
-			_logger?.LogInformation("Searching for mobile provisions that match the game '{0}' (distribution: {3}) with CFBundleIdentifier='{1}' in '{2}'", GameName, CFBundleIdentifier, ProvisionDirectory, CodeSigningConfig.bForDistribution);
+			_logger?.LogInformation(
+				"Searching for mobile provisions that match the game '{GameName}' (distribution: {ForDistribution}) with CFBundleIdentifier='{CFBundleIdentifier}' in '{ProvisionDirectory}'",
+				GameName,
+				CodeSigningConfig.bForDistribution,
+				CFBundleIdentifier,
+				ProvisionDirectory);
 
 			// first sort all profiles so we look at newer ones first.
 			IEnumerable<string> ProfileKeys = ProvisionLibrary.Select(KV => KV.Key)
@@ -954,12 +867,12 @@ namespace UnrealBuildTool
 
 					// make sure the file is not managed by Xcode
 					if (TestProvision.FileName != null && TestProvision.UUID != null &&
-					Path.GetFileName(TestProvision.FileName).ToLower().Equals(TestProvision.UUID.ToLower() + ".mobileprovision"))
+					Path.GetFileName(TestProvision.FileName).Equals($"{TestProvision.UUID}.mobileprovision", StringComparison.OrdinalIgnoreCase))
 					{
 						continue;
 					}
 
-					_logger?.LogInformation(" Phase {0} considering provision '{1}' named '{2}'", Phase, DebugName, TestProvision.ProvisionName);
+					_logger?.LogInformation(" Phase {Phase} considering provision '{Filename}' named '{Name}'", Phase, DebugName, TestProvision.ProvisionName);
 
 					if (TestProvision.ProvisionName == "iOS Team Provisioning Profile: " + CFBundleIdentifier)
 					{
@@ -970,7 +883,7 @@ namespace UnrealBuildTool
 					// check to see if the platform is the same as what we are looking for
 					if (!String.IsNullOrEmpty(TestProvision.Platform) && TestProvision.Platform != CodeSigningConfig.OSString && !String.IsNullOrEmpty(CodeSigningConfig.OSString))
 					{
-						_logger?.LogInformation("  Failing platform {0} Config: {1}", TestProvision.Platform, CodeSigningConfig.OSString);
+						_logger?.LogInformation("  Failing platform {Platform} Config: {OS}", TestProvision.Platform, CodeSigningConfig.OSString);
 						continue;
 					}
 
@@ -988,19 +901,19 @@ namespace UnrealBuildTool
 					}
 					else if (Phase == 1)
 					{
-						if (TestProvision.ApplicationIdentifier.Contains('*'))
+						if (TestProvision.ApplicationIdentifier.Contains('*', StringComparison.Ordinal))
 						{
 							string CompanyName = TestProvision.ApplicationIdentifier.Substring(TestProvision.ApplicationIdentifierPrefix.Length + 1);
 							if (CompanyName != "*")
 							{
-								CompanyName = CompanyName.Substring(0, CompanyName.LastIndexOf("."));
-								bPassesNameCheck = CFBundleIdentifier.StartsWith(CompanyName);
+								CompanyName = CompanyName.Substring(0, CompanyName.LastIndexOf('.'));
+								bPassesNameCheck = CFBundleIdentifier.StartsWith(CompanyName, StringComparison.Ordinal);
 							}
 						}
 					}
 					else
 					{
-						if (TestProvision.ApplicationIdentifier.Contains('*'))
+						if (TestProvision.ApplicationIdentifier.Contains('*', StringComparison.Ordinal))
 						{
 							string CompanyName = TestProvision.ApplicationIdentifier.Substring(TestProvision.ApplicationIdentifierPrefix.Length + 1);
 							bPassesNameCheck = CompanyName == "*";
@@ -1008,7 +921,7 @@ namespace UnrealBuildTool
 					}
 					if (!bPassesNameCheck && bCheckIdentifier)
 					{
-						_logger?.LogInformation("  .. Failed phase {0} name check (provision app ID was {1})", Phase, TestProvision.ApplicationIdentifier);
+						_logger?.LogInformation("  .. Failed phase {Phase} name check (provision app ID was {ApplicationIdentifier})", Phase, TestProvision.ApplicationIdentifier);
 						continue;
 					}
 
@@ -1017,9 +930,13 @@ namespace UnrealBuildTool
 						// Check to see if this is a distribution provision. get-task-allow must be false for distro profiles.
 						// TestProvision.ProvisionedDeviceIDs.Count==0 is not a valid check as ad-hoc distro profiles do list devices.
 						bool bDistroProv = !TestProvision.bDebug;
-						if (TestProvision != null && !bDistroProv)
+						if (!bDistroProv)
 						{
-							_logger?.LogInformation("  .. Failed distribution check (mode={0}, get-task-allow={1}, #devices={2})", CodeSigningConfig.bForDistribution, TestProvision.bDebug, TestProvision.ProvisionedDeviceIDs?.Count);
+							_logger?.LogInformation(
+								"  .. Failed distribution check (mode={ForDistribution}, get-task-allow={Debug}, #devices={NumDevices})",
+								CodeSigningConfig.bForDistribution,
+								TestProvision.bDebug,
+								TestProvision.ProvisionedDeviceIDs?.Count);
 							continue;
 						}
 					}
@@ -1027,25 +944,29 @@ namespace UnrealBuildTool
 					{
 						if (bCheckDistro)
 						{
-							bool bPassesDebugCheck = TestProvision?.bDebug ?? false;
+							bool bPassesDebugCheck = TestProvision.bDebug;
 							if (!bPassesDebugCheck)
 							{
-								_logger?.LogInformation(" .. Failed debugging check (mode={0}, get-task-allow={1}, #devices={2})", CodeSigningConfig.bForDistribution, TestProvision?.bDebug ?? false, TestProvision?.ProvisionedDeviceIDs?.Count ?? 0);
+								_logger?.LogInformation(
+									" .. Failed debugging check (mode={ForDistribution}, get-task-allow={Debug}, #devices={NumDevices})",
+									CodeSigningConfig.bForDistribution,
+									TestProvision.bDebug,
+									TestProvision.ProvisionedDeviceIDs?.Count ?? 0);
 								continue;
 							}
 						}
-						else if (!TestProvision?.bDebug ?? true)
+						else if (!TestProvision.bDebug)
 						{
 							CodeSigningConfig.bForceStripSymbols = true;
 						}
 					}
 
 					DateTime CurrentUTCTime = DateTime.UtcNow;
-					bool bPassesDateCheck = (CurrentUTCTime >= TestProvision?.CreationDate) && (CurrentUTCTime < TestProvision?.ExpirationDate);
+					bool bPassesDateCheck = (CurrentUTCTime >= TestProvision.CreationDate) && (CurrentUTCTime < TestProvision.ExpirationDate);
 					if (!bPassesDateCheck)
 					{
-						_logger?.LogInformation("  .. Failed time period check (valid from {0} to {1}, but UTC time is now {2})",
-						TestProvision?.CreationDate, TestProvision?.ExpirationDate, CurrentUTCTime);
+						_logger?.LogInformation("  .. Failed time period check (valid from {StartDate} to {EndDate}, but UTC time is now {CurrentDate})",
+						TestProvision.CreationDate, TestProvision.ExpirationDate, CurrentUTCTime);
 						continue;
 					}
 
@@ -1057,10 +978,6 @@ namespace UnrealBuildTool
 						X509Certificate2? Cert;
 						try
 						{
-							if (TestProvision == null)
-							{
-								throw new ArgumentNullException(nameof(TestProvision));
-							}
 							Cert = AppleCodeSign.FindCertificate(TestProvision);
 						}
 						catch (Exception ex)
@@ -1087,7 +1004,12 @@ namespace UnrealBuildTool
 					}
 
 					// Made it past all the tests
-					_logger?.LogInformation("  Picked '{0}' with AppID '{1}' and Name '{2}' as a matching provision for the game '{3}'", DebugName, TestProvision?.ApplicationIdentifier, TestProvision?.ProvisionName, GameName);
+					_logger?.LogInformation(
+						"  Picked '{Filename}' with AppID '{ApplicationIdentifier}' and Name '{Name}' as a matching provision for the game '{GameName}'",
+						DebugName,
+						TestProvision.ApplicationIdentifier,
+						TestProvision.ProvisionName,
+						GameName);
 					return Key;
 				}
 			}
@@ -1135,7 +1057,7 @@ namespace UnrealBuildTool
 				for (int i = 0; i < KeyGroups.Count; ++i)
 				{
 					string Entry = KeyGroups[i];
-					if (Entry.Contains('*'))
+					if (Entry.Contains('*', StringComparison.Ordinal))
 					{
 						Entry = NewApplicationIdentifier;
 					}
@@ -1168,7 +1090,7 @@ namespace UnrealBuildTool
 						string UbiquityKvstoreString;
 						XCentPList.GetString("com.apple.developer.ubiquity-kvstore-identifier", out UbiquityKvstoreString);
 
-						int DotPosition = UbiquityKvstoreString.LastIndexOf("*");
+						int DotPosition = UbiquityKvstoreString.LastIndexOf('*');
 						if (DotPosition >= 0)
 						{
 							string TeamPrefix = DotPosition > 1 ? UbiquityKvstoreString.Substring(0, DotPosition - 1) : TeamIdentifier;
@@ -1184,7 +1106,7 @@ namespace UnrealBuildTool
 
 						for (int i = 0; i < UbiquityContainerIdentifiersGroups.Count; i++)
 						{
-							int DotPosition = UbiquityContainerIdentifiersGroups[i].LastIndexOf("*");
+							int DotPosition = UbiquityContainerIdentifiersGroups[i].LastIndexOf('*');
 							if (DotPosition >= 0)
 							{
 								string TeamPrefix = DotPosition > 1 ? UbiquityContainerIdentifiersGroups[i].Substring(0, DotPosition - 1) : TeamIdentifier;
@@ -1209,7 +1131,7 @@ namespace UnrealBuildTool
 						XCentPList.GetString("com.apple.developer.associated-domains", out AssociatedDomainsString);
 
 						//check if the value is string
-						if (AssociatedDomainsString != null && AssociatedDomainsString.Contains('*'))
+						if (AssociatedDomainsString != null && AssociatedDomainsString.Contains('*', StringComparison.Ordinal))
 						{
 							XCentPList.RemoveKeyValue("com.apple.developer.associated-domains");
 						}
@@ -1218,7 +1140,7 @@ namespace UnrealBuildTool
 							//check if the value is an array
 							List<string> AssociatedDomainsGroup = XCentPList.GetArray("com.apple.developer.associated-domains", "string");
 
-							if (AssociatedDomainsGroup.Count == 1 && AssociatedDomainsGroup[0].Contains('*'))
+							if (AssociatedDomainsGroup.Count == 1 && AssociatedDomainsGroup[0].Contains('*', StringComparison.Ordinal))
 							{
 								XCentPList.RemoveKeyValue("com.apple.developer.associated-domains");
 							}
@@ -1285,12 +1207,11 @@ namespace UnrealBuildTool
 			}
 
 			// Key: DeveloperCertificates, Array<Data> (uuencoded)
-			string CertificatePassword = "";
 			List<string> CertificateList = Data.GetArray("DeveloperCertificates", "data");
 			foreach (string EncodedCert in CertificateList)
 			{
 				byte[] RawCert = Convert.FromBase64String(EncodedCert);
-				DeveloperCertificates.Add(new X509Certificate2(RawCert, CertificatePassword));
+				DeveloperCertificates.Add(X509CertificateLoader.LoadCertificate(RawCert));
 			}
 
 			// Key: Name, String
@@ -1353,7 +1274,7 @@ namespace UnrealBuildTool
 			{
 				foreach (string TestUDID in ProvisionedDeviceIDs)
 				{
-					if (TestUDID.Equals(UDID, StringComparison.InvariantCultureIgnoreCase))
+					if (TestUDID.Equals(UDID, StringComparison.OrdinalIgnoreCase))
 					{
 						bFound = true;
 						break;
@@ -1368,22 +1289,8 @@ namespace UnrealBuildTool
 	/// This class understands how to get the embedded plist in a .mobileprovision file.  It doesn't
 	/// understand the full format and is not capable of writing a new one out or anything similar.
 	/// </summary>
-	public class MobileProvisionParser
+	public static class MobileProvisionParser
 	{
-		static ILogger? _logger;
-
-		/// <summary>
-		/// The mobile provision parser
-		/// </summary>
-		public MobileProvisionParser()
-		{
-			ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
-			{
-				builder.AddConsole();
-			});
-			_logger = loggerFactory.CreateLogger("MobileProvisionParser");
-		}
-
 		private static int StrStrByteArray(byte[] Haystack, int Offset, string Needle)
 		{
 			byte[] NeedleBytes = Encoding.UTF8.GetBytes(Needle);
@@ -1442,7 +1349,7 @@ namespace UnrealBuildTool
 			}
 
 			// Unable to find the start of the plist data
-			_logger?.LogError("Failed to find embedded plist in .mobileprovision file");
+			Log.Logger.LogError("Failed to find embedded plist in .mobileprovision file");
 			return null;
 		}
 
@@ -1454,7 +1361,7 @@ namespace UnrealBuildTool
 			// Read in the entire file
 			int NumBytes = (int)InputStream.Length;
 			byte[] RawData = new byte[NumBytes];
-			InputStream.Read(RawData, 0, NumBytes);
+			InputStream.ReadExactly(RawData, 0, NumBytes);
 
 			return ParseFile(RawData);
 		}
@@ -1480,7 +1387,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// The code signing config class
 	/// </summary>
-	public class CodeSigningConfig
+	public static class CodeSigningConfig
 	{
 		/// <summary>
 		/// The display name in title bars, popups, etc ...
@@ -1749,7 +1656,8 @@ namespace UnrealBuildTool
 		/// Whether to use None or Best for the compression setting when repackaging IPAs (int version of Ionic.Zlib.CompressionLevel)
 		/// By making this an int, we are able to delay load the Ionic assembly from a different path (which is required)
 		/// </summary>
-		public static int RecompressionSetting = 0; //Ionic.Zlib.CompressionLevel.None;
+		[Obsolete("Deprecated in 5.8. The Ionic compression library is no longer used.")]
+		public static int RecompressionSetting = 0;
 
 		/// <summary>
 		/// If the requirements blob is present in the existing executable when code signing, should it be carried forward
@@ -1786,8 +1694,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static bool Initialize(FileReference? ProjectFile, bool bIsTVOS)
 		{
-			bool bIsEpicInternal = File.Exists(@"..\..\EpicInternal.txt");
-
 			// if the path is a directory (relative to where the game was launched from), then get the absolute directory
 			string FullGamePath;
 			string OrigGamePath;
@@ -1827,14 +1733,14 @@ namespace UnrealBuildTool
 			}
 
 			// special case handling for anything inside Engine/Source, it will go to the Engine/Binaries directory, not the Game's binaries directory
-			if (OrigGamePath.Replace("\\", "/").Contains("Engine/Source"))
+			if (OrigGamePath.Replace("\\", "/", StringComparison.Ordinal).Contains("Engine/Source", StringComparison.Ordinal))
 			{
-				BinariesDirectory = Path.Combine(Unreal.EngineDirectory.FullName, "Binaries", CodeSigningConfig.OSString);
+				BinariesDirectory = Path.Combine(Unreal.EngineDirectory.FullName, "Binaries", OSString);
 			}
-			else if (!OrigGamePath.Replace("\\", "/").Contains(@"Binaries/" + CodeSigningConfig.OSString))
+			else if (!OrigGamePath.Replace("\\", "/", StringComparison.Ordinal).Contains(@"Binaries/" + OSString, StringComparison.Ordinal))
 			{
 				// no sense in adding Binaries\IOS when it's already there. This is a special case to handle packaging UnrealLaunchDaemon from the command line.
-				BinariesDirectory = Path.Combine(GameDirectory, "Binaries", CodeSigningConfig.OSString) + "/";
+				BinariesDirectory = Path.Combine(GameDirectory, "Binaries", OSString) + "/";
 			}
 			else
 			{

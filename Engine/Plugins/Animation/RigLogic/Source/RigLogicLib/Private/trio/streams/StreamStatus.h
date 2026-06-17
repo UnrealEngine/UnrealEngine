@@ -9,14 +9,13 @@
 namespace trio {
 
 class StreamStatus {
-    public:
-        sc::StatusProvider* operator->() {
-            return &status;
-        }
+public:
+    sc::StatusProvider* operator->() {
+        return &status;
+    }
 
-    private:
-        static sc::StatusProvider status;
-
+private:
+    static sc::StatusProvider status;
 };
 
 }  // namespace trio

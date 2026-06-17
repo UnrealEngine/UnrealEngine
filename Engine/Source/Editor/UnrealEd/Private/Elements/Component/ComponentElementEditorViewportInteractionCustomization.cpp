@@ -8,13 +8,19 @@
 #include "Editor.h"
 #include "EditorModeManager.h"
 #include "EditorSupportDelegates.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "EditorGizmos/TransformGizmoInterfaces.h"
 
 #include "Toolkits/IToolkitHost.h"
 
 bool FComponentElementEditorViewportInteractionCustomization::GetGizmoPivotLocation(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, FVector& OutPivotLocation)
 {
-	const UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandleChecked(InElementWorldHandle);
+	const UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InElementWorldHandle);
+	if (!Component)
+	{
+		UE_LOGF(LogTemp, Warning, "FComponentElementEditorViewportInteractionCustomization::GetGizmoPivotLocation: Failed to resolve component from element handle");
+		return false;
+	}
 
 	if (const USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
 	{
@@ -33,7 +39,12 @@ bool FComponentElementEditorViewportInteractionCustomization::GetGizmoPivotLocat
 
 void FComponentElementEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, const EAxisList::Type InDragAxis, const FInputDeviceState& InInputState, const FTransform& InDeltaTransform, const FVector& InPivotLocation)
 {
-	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandleChecked(InElementWorldHandle);
+	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InElementWorldHandle);
+	if (!Component)
+	{
+		UE_LOGF(LogTemp, Warning, "FComponentElementEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate: Failed to resolve component from element handle");
+		return;
+	}
 
 	if (USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
 	{
@@ -90,6 +101,16 @@ bool FComponentElementEditorViewportInteractionCustomization::GetFocusBounds(con
 				return false;
 			}
 
+			// For components with an active deformer graph the true world-space vertex positions live in a GPU buffer
+			// and are not yet reflected in PrimitiveComponent::Bounds. Their real bounds have to be computed via an async GPU readback.
+#if WITH_EDITORONLY_DATA
+			const USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(PrimitiveComponent);
+			if (SkinnedMeshComponent && SkinnedMeshComponent->HasMeshDeformer())
+			{
+				return false;
+			}
+#endif
+
 			AActor* AlignActor = Component->GetOwner();
 			if (!AlignActor)
 			{
@@ -145,7 +166,7 @@ bool FComponentElementEditorViewportInteractionCustomization::GetScaleForGizmo(c
 				return false;
 			}
 
-			OutScale = PrimitiveComponent->GetComponentScale();
+			OutScale = PrimitiveComponent->GetRelativeScale3D();
 			return true;
 		}
 	}

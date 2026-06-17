@@ -98,7 +98,7 @@ void FGameplayDebuggerCategory_MLAdapter::CollectData(APlayerController* OwnerPC
 	}
 	else
 	{
-		AddTextLine(FString::Printf(TEXT("{orange}No agent selected"), CachedAgentID));
+		AddTextLine(TEXT("{orange}No agent selected"));
 	}
 }
 

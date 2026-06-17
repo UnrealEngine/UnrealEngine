@@ -10,6 +10,10 @@
 #define MUTABLE_CPUPROFILER_SCOPE(Name) \
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mutable_##Name)
 
+/** Custom Mutable profiler scope. */
+#define MUTABLE_EDITOR_CPUPROFILER_SCOPE(Name) \
+	TRACE_CPUPROFILER_EVENT_SCOPE(MutableEditor_##Name)
+
 
 /** Simple class that saves the time the scope is alive in the given location. */
 class FMutableScopeTimer

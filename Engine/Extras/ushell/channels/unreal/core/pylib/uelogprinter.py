@@ -7,6 +7,7 @@ import prettyprinter
 #-------------------------------------------------------------------------------
 class Printer(prettyprinter.Printer):
     def __init__(self):
+        super().__init__()
         self._log_re = re.compile(r"(\[.+\]|)Log(\w+):\s+(\w+):\s?")
         self._decorators = (
             flow.cmd.text.green,

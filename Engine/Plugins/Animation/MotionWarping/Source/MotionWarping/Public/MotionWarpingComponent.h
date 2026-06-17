@@ -19,6 +19,7 @@ class UCharacterMovementComponent;
 class UMotionWarpingBaseAdapter;
 class UMotionWarpingComponent;
 class UAnimNotifyState_MotionWarping;
+struct FAnimMontageInstance;
 struct FCompactPose;
 template<class PoseType> struct FCSPose;
 
@@ -102,6 +103,10 @@ class UMotionWarpingComponent : public UActorComponent
 
 public:
 
+	friend class UMotionWarpingMontageTrajectoryAdapter;
+
+public:
+
 	/** Whether to look inside animations within montage when looking for warping windows */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
 	bool bSearchForWindowsInAnimsWithinMontages;
@@ -128,10 +133,6 @@ public:
 	/** Get the current adapter to the owner */
 	UMotionWarpingBaseAdapter* GetOwnerAdapter() const { return OwnerAdapter; }
 
-	/** Gets the Character this component belongs to. Returns null if not owned by a Character actor. */
-	UE_DEPRECATED(5.5, "Motion Warping is no longer limited to Character actors. Use GetOwnerAdapter()->GetActor() instead.")
-	UE_API ACharacter* GetCharacterOwner() const;
-
 	/** Returns the list of root motion modifiers */
 	inline const TArray<URootMotionModifier*>& GetModifiers() const { return Modifiers; }
 
@@ -148,10 +149,29 @@ public:
 	UE_API URootMotionModifier* AddModifierFromTemplate(URootMotionModifier* Template, const UAnimSequenceBase* Animation, float StartTime, float EndTime);
 
 	/** Find the target associated with a specified name */
-	inline const FMotionWarpingTarget* FindWarpTarget(const FName& WarpTargetName) const 
-	{ 
+	inline const FMotionWarpingTarget* FindWarpTarget(const FName& WarpTargetName) const
+	{
 		return WarpTargets.FindByPredicate([&WarpTargetName](const FMotionWarpingTarget& WarpTarget){ return WarpTarget.Name == WarpTargetName; });
 	}
+
+	UE_EXPERIMENTAL(5.8, "This API is experimental and might be removed without warning, not for production use.")
+	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
+	UE_API void FindWarpTarget(FName WarpTargetName, FMotionWarpingTarget& MotionWarpingTarget, bool& bFound)
+	{
+		if (const FMotionWarpingTarget* FoundMotionWarpingTarget = FindWarpTarget(WarpTargetName))
+		{
+			MotionWarpingTarget = *FoundMotionWarpingTarget;
+			bFound = true;
+		}
+		else
+		{
+			MotionWarpingTarget = FMotionWarpingTarget();
+			bFound = false;
+		}
+	}
+
+	/** Returns the full list of warp targets */
+	inline TConstArrayView<FMotionWarpingTarget> GetWarpTargets() const { return WarpTargets; }
 
 	/** Adds or update a warp target */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
@@ -223,21 +243,45 @@ public:
 	
 	UE_API FSwitchOffConditionData* FindSwitchOffConditionData(FName WarpTargetName);
 
+	/** Creates Prediction adapter if needed and swaps state to prediction state */
+	UE_API void BeginTrajectoryPredictions(const FAnimMontageInstance* MontageInstance);
+
+	/** Reverts state back to before any predictions */
+	UE_API void EndTrajectoryPredictions();
+
+	/** True if we are currentl prediciting a trajectory */
+	UE_API bool IsPredictingTrajectory() const;
+
 protected:
 
 	/** Adapter that connects motion warping to an owner */
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, VisibleInstanceOnly, Category = "Warp State")
 	TObjectPtr<UMotionWarpingBaseAdapter> OwnerAdapter;
+
+	/** Experimental. Adapter used to predict trajectories. */
+	UE_EXPERIMENTAL(5.8, "Prediction Warping API subject to change.")
+	UPROPERTY(Transient, VisibleInstanceOnly, Category = "Warp State")
+	TObjectPtr<UMotionWarpingBaseAdapter> PredictionAdapter;
+
+	/** Experimental. Cache of owner adapter before swapped out to do prediction, swapped back post prediction */
+	UE_EXPERIMENTAL(5.8, "Prediction Warping API subject to change.")
+	UPROPERTY(Transient, VisibleInstanceOnly, Category = "Warp State")
+	TObjectPtr<UMotionWarpingBaseAdapter> CachedOwnerAdapter;
 	
 	/** List of root motion modifiers */
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, VisibleInstanceOnly, Category = "Warp State")
 	TArray<TObjectPtr<URootMotionModifier>> Modifiers;
 
-	UPROPERTY(Transient, Replicated)
+	UPROPERTY(Transient, Replicated, VisibleInstanceOnly, Category = "Warp State")
 	TArray<FMotionWarpingTarget> WarpTargets;
 		
-	UPROPERTY(Transient, Experimental)
+	UPROPERTY(Transient, Experimental, VisibleInstanceOnly, Category = "Warp State")
     TArray<FSwitchOffConditionData> SwitchOffConditions;
+
+	/** True if we are predicting trajectory via a temp swap state. */
+	UE_EXPERIMENTAL(5.8, "Prediction Warping API subject to change.")
+	UPROPERTY(Transient, Experimental, VisibleInstanceOnly, Category = "Warp State")
+	bool bPredictingTrajectory = false;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	TOptional<FVector> OriginalRootMotionAccum;

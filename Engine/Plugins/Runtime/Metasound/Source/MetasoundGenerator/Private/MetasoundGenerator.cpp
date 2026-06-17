@@ -23,6 +23,9 @@
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
 #include "Modules/ModuleManager.h"
 #include "AutoRTFM.h"
+#include "ChannelAgnostic/ChannelAgnosticTranscoding.h"
+#include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
+#include "DSP/MultiMono.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 
 #ifndef ENABLE_METASOUNDGENERATOR_INVALID_SAMPLE_VALUE_LOGGING 
@@ -66,7 +69,7 @@ namespace Metasound
 					{
 						if (!FMath::IsFinite(Data[i]))
 						{
-							UE_LOG(LogMetaSound, Error, TEXT("Found non-finite sample (%f) in channel %d of MetaSound %s"), Data[i], ChannelIndex, *InAssetPath.ToString());
+							UE_LOGF(LogMetaSound, Error, "Found non-finite sample (%f) in channel %d of MetaSound %ls", Data[i], ChannelIndex, *InAssetPath.ToString());
 							break;
 						}
 					}
@@ -78,7 +81,7 @@ namespace Metasound
 						const float MaxAbsValue = Audio::ArrayMaxAbsValue(Buffer);
 						if (MaxAbsValue > Threshold)
 						{
-							UE_LOG(LogMetaSound, Warning, TEXT("Found sample (absolute value: %f) exceeding threshold (%f) in channel %d of MetaSound %s"), MaxAbsValue, Threshold, ChannelIndex, *InAssetPath.ToString());
+							UE_LOGF(LogMetaSound, Warning, "Found sample (absolute value: %f) exceeding threshold (%f) in channel %d of MetaSound %ls", MaxAbsValue, Threshold, ChannelIndex, *InAssetPath.ToString());
 						}
 					}
 				}
@@ -183,7 +186,7 @@ namespace Metasound
 		{
 			if (IsAudioOutputVertex(InVertexName))
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot modify vertex %s. %s"), *InVertexName.ToString(), Message);
+				UE_LOGF(LogMetaSound, Error, "Cannot modify vertex %ls. %ls", *InVertexName.ToString(), Message);
 			}
 		};
 #else
@@ -260,6 +263,7 @@ namespace Metasound
 		InParams.DefaultParameters = {};
 		InParams.DataChannel.Reset();
 		InParams.GraphRenderCost.Reset();
+		InParams.SourceFormatName = NAME_None;
 	}
 
 	void FMetasoundDynamicGraphGeneratorInitParams::Reset(FMetasoundDynamicGraphGeneratorInitParams& InParams)
@@ -299,10 +303,44 @@ namespace Metasound
 		return OnSetGraph.Add(Delegate);
 	}
 
+	// Clamp a channel count to the nearest mixer-compatible value (1, 2, 4, 6, 8).
+	static int32 ClampToMixerChannelCount(int32 InChannels)
+	{
+		if (InChannels <= 1) return 1;
+		if (InChannels <= 2) return 2;
+		if (InChannels <= 4) return 4;
+		if (InChannels <= 6) return 6;
+		return 8;
+	}
+
+	// Resolve the mixer-compatible channel count from a CAT SourceFormatName.
+	static int32 ResolveNumChannelsFromFormat(FName InSourceFormatName)
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		if (const Audio::FChannelTypeFamily* Found = Audio::GetChannelRegistry().FindChannel(InSourceFormatName))
+		{
+			return ClampToMixerChannelCount(Found->NumChannels());
+		}
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		UE_LOGF(LogMetaSound, Warning, "CAT format '%ls' not found in channel registry; defaulting to stereo.", *InSourceFormatName.ToString());
+		return 2;
+	}
+
 	void FMetasoundGenerator::InitBase(FGeneratorInitParams& InInitParams)
 	{
 		AssetPath = InInitParams.AssetPath;
-		NumChannels = InInitParams.AudioOutputNames.Num();
+		SourceFormatName = InInitParams.SourceFormatName;
+
+		if (!SourceFormatName.IsNone())
+		{
+			// CAT path: derive mixer-compatible channel count from format name.
+			NumChannels = ResolveNumChannelsFromFormat(SourceFormatName);
+		}
+		else
+		{
+			// Discrete path: channel count equals number of audio output vertices.
+			NumChannels = InInitParams.AudioOutputNames.Num();
+		}
 		NumSamplesPerExecute = NumChannels * NumFramesPerExecute;
 
 #if ENABLE_METASOUND_GENERATOR_INSTANCE_COUNTING
@@ -372,7 +410,76 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		VertexInterfaceData = MoveTemp(InData->VertexInterfaceData);
 
 		GraphOutputAudio.Reset();
-		if (InData->OutputBuffers.Num() == NumChannels)
+		GraphCatOutput.Reset();
+
+		if (InData->OutputChannelAgnosticRef.IsSet())
+		{
+			// The MixerOutput must be a format AudioMixer supports (1/2/4/6/8 channels).
+			// SourceFormatName carries the CAT format identity for the graph side (via Environment),
+			// but the mixer-facing output is always determined from NumChannels (already clamped to
+			// mixer-compatible values). This is intentionally lossy — the transcoder handles the
+			// conversion from whatever the graph produces to the mixer's discrete format.
+			//
+			// IMPORTANT: Do NOT early-return from this block. SetGraph must complete operator
+			// installation below regardless of CAT setup success. Early returns after buffer
+			// resets and MoveTemp leave the generator in a stranded partial-init state with
+			// no retry path (the pending graph has already been consumed).
+			const TSharedPtr<const Audio::FDiscreteChannelTypeFamily> MixerFormat =
+				Audio::FChannelAgnosticUtils::FindDiscreteFormatFromNumChannels(NumChannels);
+			const Audio::FChannelTypeFamily* MixerChannel = nullptr;
+			if (MixerFormat.IsValid())
+			{
+				MixerChannel = Audio::GetChannelRegistry().FindConcreteChannel(MixerFormat->GetName());
+			}
+
+			if (ensureMsgf(MixerChannel, TEXT("Failed to resolve mixer channel format for %d channels. CAT output will be silent."), NumChannels))
+			{
+				// Check if the graph output format already matches the mixer format.
+				// If so, skip the intermediate buffer and transcoder entirely — just interleave
+				// directly from the graph output. This avoids allocating a redundant MixerOutput
+				// buffer and a no-op memcpy transcode on every block. (Addresses Phil Popp's
+				// memory bloat concern: most CAT sources output a mixer-compatible format.)
+				const Audio::FChannelTypeFamily& GraphOutputType = InData->OutputChannelAgnosticRef->Get()->GetType();
+				const bool bIdentity = (&GraphOutputType == MixerChannel) || (GraphOutputType.GetName() == MixerChannel->GetName());
+
+				if (bIdentity)
+				{
+					// Identity: graph output IS the mixer format. No transcode, no extra buffer.
+					GraphCatOutput.Emplace(FChannelAgnosticState{
+						*InData->OutputChannelAgnosticRef,	// GraphOutput
+						{},					// MixerOutput — not allocated
+						{},					// Transcoder — not needed
+						true					// bIdentityTranscode
+					});
+				}
+				else
+				{
+					// Non-identity: allocate mixer buffer and resolve transcoder.
+					Audio::FChannelAgnosticType MixOut(*MixerChannel, NumFramesPerExecute);
+					Audio::ChannelAgnosticTranscoder::FTranscoder Transcoder = Audio::FTranscoderResolver::Resolve(
+						GraphOutputType,
+						{
+							.ToType = MixOut.GetType(),
+							.TranscodeMethod = Audio::EChannelTranscodeMethod::MixUpOrDown,
+							.MixMethod = Audio::EChannelMapMonoUpmixMethod::EqualPower,
+						});
+					if (ensureMsgf(Transcoder.IsSet(), TEXT("Failed to resolve CAT transcoder from '%s' to '%s'. CAT output will be silent."),
+						*GraphOutputType.GetName().ToString(), *MixerChannel->GetName().ToString()))
+					{
+						GraphCatOutput.Emplace(FChannelAgnosticState{
+							*InData->OutputChannelAgnosticRef,	// GraphOutput
+							MoveTemp(MixOut),			// MixerOutput
+							MoveTemp(Transcoder),			// Transcoder
+							false					// bIdentityTranscode
+						});
+					}
+					// On transcoder failure: GraphCatOutput stays empty → InterleaveGeneratedAudio
+					// skips CAT path → silence for this source, but generator completes init normally.
+				}
+			}
+			// On MixerChannel failure: GraphCatOutput stays empty → silence, but generator init completes.
+		}
+		else if (InData->OutputBuffers.Num() == NumChannels)
 		{
 			if (InData->OutputBuffers.Num() > 0)
 			{
@@ -383,7 +490,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			int32 FoundNumChannels = InData->OutputBuffers.Num();
 
-			UE_LOG(LogMetaSound, Warning, TEXT("Metasound generator expected %d number of channels, found %d"), NumChannels, FoundNumChannels);
+			UE_LOGF(LogMetaSound, Warning, "Metasound generator expected %d number of channels, found %d", NumChannels, FoundNumChannels);
 
 			int32 NumChannelsToCopy = FMath::Min(FoundNumChannels, NumChannels);
 			int32 NumChannelsToCreate = NumChannels - NumChannelsToCopy;
@@ -405,9 +512,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		RootExecuter.SetOperator(MoveTemp(InData->GraphOperator));
 
 
-		// Query the graph output to get the number of output audio channels.
-		// Multichannel version:
-		check(NumChannels == GraphOutputAudio.Num());
+		// Validate that either discrete output buffers or CAT output is configured.
+		// If CAT setup failed (ensureMsgf above), both may be empty — that's a valid
+		// degraded state (silence), not a crash. Only assert if we have neither AND
+		// NumChannels expects output (which would cause OOB in InterleaveGeneratedAudio).
+		ensureMsgf(NumChannels == GraphOutputAudio.Num() || GraphCatOutput.IsSet() || NumChannels == 0,
+			TEXT("MetaSound generator has %d expected channels but no audio output configured (GraphOutputAudio=%d, CatOutput=%s)"),
+			NumChannels, GraphOutputAudio.Num(), GraphCatOutput.IsSet() ? TEXT("set") : TEXT("unset"));
 
 		if (NumSamplesPerExecute > 0)
 		{
@@ -468,6 +579,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		RootExecuter.ReleaseOperator();
 		VertexInterfaceData = FVertexInterfaceData();
 		GraphOutputAudio.Reset();
+		GraphCatOutput.Reset();
 		OnFinishedTriggerRef = TDataWriteReference<FTrigger>::CreateNew(OperatorSettings);
 		GraphAnalyzer.Reset();
 		OutputAnalyzers.Reset();
@@ -678,7 +790,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				
 				if (ThisLoopNumSamplesWritten <= 0)
 				{
-					UE_LOG(LogMetasoundGenerator, Warning, TEXT("Terminating OnGenerateAudio() loop for MetaSound %s -- FillWithBuffer() returned %i"), *AssetPath.ToString(), ThisLoopNumSamplesWritten);
+					UE_LOGF(LogMetasoundGenerator, Warning, "Terminating OnGenerateAudio() loop for MetaSound %ls -- FillWithBuffer() returned %i", *AssetPath.ToString(), ThisLoopNumSamplesWritten);
 					break;
 				}
 			}
@@ -797,19 +909,60 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		MetasoundGeneratorPrivate::LogInvalidAudioSampleValues(AssetPath, GraphOutputAudio);
 #endif // if ENABLE_METASOUNDGENERATOR_INVALID_SAMPLE_VALUE_LOGGING
 
-		// Iterate over channels
-		for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
+		if (GraphCatOutput.IsSet())
 		{
-			const FAudioBuffer& InputBuffer = *GraphOutputAudio[ChannelIndex];
+			// Pointer to the multi-mono data we'll interleave from.
+			const Audio::FChannelAgnosticType* SourceData = nullptr;
 
-			const float* InputPtr = InputBuffer.GetData();
-			float* OutputPtr = &InterleavedAudioBuffer.GetData()[ChannelIndex];
-
-			// Assign values to output for single channel.
-			for (int32 FrameIndex = 0; FrameIndex < NumFramesPerExecute; FrameIndex++)
+			if (GraphCatOutput->bIdentityTranscode)
 			{
-				*OutputPtr = InputPtr[FrameIndex];
-				OutputPtr += NumChannels;
+				// Fast path: graph output format matches mixer format — no transcode needed,
+				// no intermediate buffer allocated. Read directly from graph output.
+				SourceData = GraphCatOutput->GraphOutput.operator->();
+			}
+			else
+			{
+				// Transcode path: graph output format differs from mixer format.
+				// Convert into the pre-allocated MixerOutput buffer, then interleave from that.
+				check(GraphCatOutput->MixerOutput.IsSet());
+				Audio::TStackArrayOfPointers<const float> Src = Audio::MakeMultiMonoPointersFromView(GraphCatOutput->GraphOutput->GetRawMultiMono(), NumFramesPerExecute, GraphCatOutput->GraphOutput->NumChannels());
+				Audio::TStackArrayOfPointers<float> Dst = Audio::MakeMultiMonoPointersFromView(GraphCatOutput->MixerOutput->GetRawMultiMono(), NumFramesPerExecute, GraphCatOutput->MixerOutput->NumChannels());
+				GraphCatOutput->Transcoder(Src, Dst, NumFramesPerExecute);
+				SourceData = &GraphCatOutput->MixerOutput.GetValue();
+			}
+
+			// Interleave from SourceData into the output buffer.
+			for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
+			{
+				const TArrayView<const float> InputBuffer = SourceData->GetChannel(ChannelIndex);
+
+				const float* InputPtr = InputBuffer.GetData();
+				float* OutputPtr = &InterleavedAudioBuffer.GetData()[ChannelIndex];
+
+				// Assign values to output for single channel.
+				for (int32 FrameIndex = 0; FrameIndex < NumFramesPerExecute; FrameIndex++)
+				{
+					*OutputPtr = InputPtr[FrameIndex];
+					OutputPtr += NumChannels;
+				}
+			}
+		}
+		else
+		{
+			// Iterate over channels
+			for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
+			{
+				const FAudioBuffer& InputBuffer = *GraphOutputAudio[ChannelIndex];
+
+				const float* InputPtr = InputBuffer.GetData();
+				float* OutputPtr = &InterleavedAudioBuffer.GetData()[ChannelIndex];
+
+				// Assign values to output for single channel.
+				for (int32 FrameIndex = 0; FrameIndex < NumFramesPerExecute; FrameIndex++)
+				{
+					*OutputPtr = InputPtr[FrameIndex];
+					OutputPtr += NumChannels;
+				}
 			}
 		}
 		// TODO: memcpy for single channel. 
@@ -951,7 +1104,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			FOperatorAndInputs GraphOperatorAndInputs = OperatorPool->ClaimOperator(*OperatorPoolID, FOperatorContext::FromInitParams(InInitParams));
 			if (GraphOperatorAndInputs.Operator.IsValid())
 			{
-				UE_LOG(LogMetasoundGenerator, VeryVerbose, TEXT("Using cached operator %s for MetaSound %s"), *OperatorPoolID->ToString(), *InInitParams.AssetPath.ToString());
+				UE_LOGF(LogMetasoundGenerator, VeryVerbose, "Using cached operator %ls for MetaSound %ls", *OperatorPoolID->ToString(), *InInitParams.AssetPath.ToString());
 				bUseOperatorPool = true; // raise this flag to make sure we put the operator back in the pool (regardless of CVAR state)
 
 				// Apply and default inputs to the operator.
@@ -1000,7 +1153,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (OperatorPool.IsValid() && GraphOperator.IsValid())
 			{
 				// Release graph operator and input data to the cache
-				UE_LOG(LogMetasoundGenerator, VeryVerbose, TEXT("Caching operator %s"), *OperatorPoolID->ToString());
+				UE_LOGF(LogMetasoundGenerator, VeryVerbose, "Caching operator %ls", *OperatorPoolID->ToString());
 
 				// give the operator a chance to reduce its memory footprint before being cached
 				// in the future this should be a conanical phase of an operator's lifecycle (i.e. Reset, Execute, Hybernate)
@@ -1141,7 +1294,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		int32 AudioOutputIndex = AudioOutputNames.IndexOfByKey(InVertexName);
 		if (INDEX_NONE != AudioOutputIndex)
 		{
-			GraphOutputAudio[AudioOutputIndex] = InGraphOutputs.GetDataReadReference<FAudioBuffer>(InVertexName);
+			// For CAT sources, the audio output vertex carries FChannelAgnosticType instead of
+			// FAudioBuffer. GraphOutputAudio is empty in the CAT path, so update GraphCatOutput
+			// instead. MixerOutput buffer and Transcoder are format-dependent (not reference-
+			// dependent) and remain valid across reference updates.
+			if (GraphCatOutput.IsSet())
+			{
+				GraphCatOutput->GraphOutput = InGraphOutputs.GetDataReadReference<FChannelAgnosticType>(InVertexName);
+			}
+			else
+			{
+				GraphOutputAudio[AudioOutputIndex] = InGraphOutputs.GetDataReadReference<FAudioBuffer>(InVertexName);
+			}
 		}
 		// If it's the on-finished trigger, update the internal reference
 		else if (Frontend::SourceOneShotInterface::Outputs::OnFinished == InVertexName)

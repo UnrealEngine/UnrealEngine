@@ -52,21 +52,26 @@ void VEnumeration::SerializeImpl(FAllocationContext Context, FStructuredArchiveV
 	Visitor.Visit(Enumerators, NumEnumerators, TEXT("Enumerators"));
 }
 
-TSharedPtr<FJsonValue> VEnumeration::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VEnumeration::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
+	// Ignore the final enumerator, which is the MAX error sentinel used when serializing unrecognized enumerator names.
 	TArray<TSharedPtr<FJsonValue>> Values;
-	Values.Reserve(NumEnumerators);
-	for (int32 Index = 0; Index < NumEnumerators; ++Index)
+	Values.Reserve(NumEnumerators - 1);
+	for (int32 Index = 0; Index < NumEnumerators - 1; ++Index)
 	{
 		Values.Emplace(MakeShared<FJsonValueString>(Enumerators[Index]->GetName()->AsString()));
 	}
 
 	TSharedPtr<FJsonObject> Object = MakeShared<FJsonObject>();
-	Object->SetArrayField(PERSONA_FIELD(Enum), ::MoveTemp(Values));
+	Object->SetStringField(JSON_FIELD(Type), Persona::StringString);
+	TUtf8StringBuilder<Names::DefaultNameLength> Description;
+	AppendScopeName(Description);
+	Object->SetStringField(JSON_FIELD(Description), Description.ToString());
+	Object->SetArrayField(JSON_FIELD(Enum), ::MoveTemp(Values));
 	return MakeShared<FJsonValueObject>(Object);
 }
 
-VValue VEnumeration::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VEnumeration::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback)
 {
 	FUtf8String Name;
 	if (!JsonValue.TryGetUtf8String(Name))
@@ -98,7 +103,7 @@ void VEnumeration::VisitReferencesImpl(TVisitor& Visitor)
 }
 
 VEnumeration::VEnumeration(FAllocationContext Context, VPackage* InPackage, VArray* InRelativePath, VArray* InEnumName, VArray* InAttributeIndices, VArray* InAttributes, UEnum* InImportEnum, bool bInNative, const TArray<VEnumerator*>& InEnumerators)
-	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), InPackage, InRelativePath, InEnumName, InAttributeIndices, InAttributes, InImportEnum, bInNative)
+	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), InPackage, InRelativePath, InEnumName, InAttributeIndices, InAttributes, InImportEnum ? InImportEnum : VValue(), bInNative)
 	, NumEnumerators(InEnumerators.Num())
 {
 	for (VEnumerator* Enumerator : InEnumerators)
@@ -107,22 +112,19 @@ VEnumeration::VEnumeration(FAllocationContext Context, VPackage* InPackage, VArr
 		new (&Enumerators[Enumerator->GetIntValue()]) TWriteBarrier<VEnumerator>(Context, Enumerator);
 	}
 
-	if (InImportEnum != nullptr)
+	if (UVerseEnum* UeEnum = Cast<UVerseEnum>(InImportEnum))
 	{
-		if (UVerseEnum* UeEnum = Cast<UVerseEnum>(InImportEnum))
+		if (EnumHasAnyFlags(UeEnum->VerseEnumFlags, EVerseEnumFlags::UHTNative))
 		{
-			if (EnumHasAnyFlags(UeEnum->VerseEnumFlags, EVerseEnumFlags::UHTNative))
-			{
-				UeEnum->Enumeration.Set(Context, this);
-				Private::FVerseVMInitOrValidate<UVerseEnum> InitOrValidate(UeEnum);
-				Prepare(InitOrValidate);
-			}
+			UeEnum->Enumeration.Set(Context, this);
+			Private::FVerseVMInitOrValidate<UVerseEnum> InitOrValidate(UeEnum);
+			Prepare(InitOrValidate);
 		}
 	}
 }
 
 VEnumeration::VEnumeration(FAllocationContext Context, int32 InNumEnumerators)
-	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false)
+	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), nullptr, nullptr, nullptr, nullptr, nullptr, VValue(), false)
 	, NumEnumerators(InNumEnumerators)
 {
 	for (int32 Index = 0; Index < NumEnumerators; ++Index)
@@ -150,15 +152,16 @@ void VEnumeration::Prepare(const FInitOrValidateUVerseEnum& InitOrValidate)
 	Name.Append(TEXT("::"));
 	int NamePrefix = Name.Len();
 
+	// Ignore the final enumerator, which is the MAX error sentinel that also exists implicitly in UEnums.
 	TArray<TPair<FName, int64>> NameValuePairs;
-	for (int32 Index = 0; Index < NumEnumerators; ++Index)
+	for (int32 Index = 0; Index < NumEnumerators - 1; ++Index)
 	{
 		VEnumerator& Enumerator = *Enumerators[Index].Get();
 		Name.RemoveSuffix(Name.Len() - NamePrefix);
 		Name.Append(Enumerator.GetName()->AsStringView());
 		NameValuePairs.Emplace(FName(Name.ToView()), Enumerator.GetIntValue());
 	}
-	InitOrValidate.SetEnums(NameValuePairs, UEnum::ECppForm::EnumClass);
+	InitOrValidate.SetEnums(NameValuePairs, UEnum::ECppForm::EnumClass, UEnum::EUnderlyingType::uint8);
 }
 
 UEnum* VEnumeration::CreateUEType(FAllocationContext Context)

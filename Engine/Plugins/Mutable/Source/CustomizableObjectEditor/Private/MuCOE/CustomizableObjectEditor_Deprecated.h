@@ -9,12 +9,10 @@
 #include "CustomizableObjectEditor_Deprecated.generated.h"
 
 class UTexture2D;
-struct FLODReductionSettings;
-
 
 // Place to hide all deprecated data structures. They are still needed for deserialization backwards compatibility.
 
-// UCustomizableObjectNodeMaterial
+// UCONodeSkeletalMeshSection
 // Deprecated, do not use!
 USTRUCT()
 struct FCustomizableObjectNodeMaterialImage
@@ -72,7 +70,7 @@ struct FCustomizableObjectNodeMaterialScalar
 // Deprecated, do not use!
 constexpr int32 UV_LAYOUT_DEFAULT = -2;
 
-// UCustomizableObjectNodeModifierEditMeshSection
+// UCONodeModifierEditSkeletalMeshSection
 // Deprecated, do not use!
 USTRUCT()
 struct FCustomizableObjectNodeEditMaterialImage
@@ -83,7 +81,7 @@ struct FCustomizableObjectNodeEditMaterialImage
 	FString Name;
 };
 
-// UCustomizableObjectNodeModifierExtendMeshSection
+// UCONodeModifierExtendSkeletalMeshSection
 // Deprecated, do not use!
 USTRUCT()
 struct FCustomizableObjectNodeExtendMaterialImage
@@ -187,9 +185,6 @@ struct FComponentSettings
 	
 	UPROPERTY()
 	FString ComponentName;
-
-	UPROPERTY()
-	TArray<FLODReductionSettings> LODReductionSettings;
 };
 
 

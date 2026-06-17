@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TemplateSequenceCustomizationBase.h"
+
+#include "BakingAnimationKeySettings.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
@@ -8,8 +10,12 @@
 #include "ISequencer.h"
 #include "LevelSequenceFBXInterop.h"
 #include "Misc/TemplateSequenceEditorUtil.h"
+#include "MovieScene.h"
+#include "MovieSceneTimeHelpers.h"
 #include "ScopedTransaction.h"
+#include "SequencerUtilities.h"
 #include "TemplateSequence.h"
+#include "Widgets/SLevelSequenceBakeTransform.h"
 
 #define LOCTEXT_NAMESPACE "TemplateSequenceCustomizationBase"
 
@@ -100,6 +106,56 @@ void FTemplateSequenceCustomizationBase::ExtendObjectBindingContextMenu(FMenuBui
 	using namespace UE::Sequencer;
 
 	MenuBuilder.BeginSection("Import/Export", LOCTEXT("ImportExportMenuSectionName", "Import/Export"));
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BakeTransform", "Bake Transform"),
+		LOCTEXT("BakeTransformTooltip", "Bake transform in world space, removing any existing transform and attach tracks"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([this] {
+				const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+				if (!Sequencer.IsValid())
+				{
+					return;
+				}
+
+				UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
+				UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
+				if (!MovieScene)
+				{
+					return;
+				}
+
+				TArray<FGuid> ObjectBindings;
+				Sequencer->GetSelectedObjects(ObjectBindings);
+
+				TArray<FMovieSceneBindingProxy> BindingProxies;
+				for (FGuid Guid : ObjectBindings)
+				{
+					BindingProxies.Add(FMovieSceneBindingProxy(Guid, Sequence));
+				}
+
+				static FBakingAnimationKeySettings Settings; //reuse the settings except for the range
+				Settings.StartFrame = UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange());
+				Settings.EndFrame = UE::MovieScene::DiscreteExclusiveUpper(MovieScene->GetPlaybackRange());
+
+				TSharedRef<SLevelSequenceBakeTransform> BakeWidget =
+					SNew(SLevelSequenceBakeTransform)
+					.Settings(Settings)
+					.Sequencer(Sequencer.Get())
+					.OnBake_Lambda([this, &BindingProxies, Sequencer](FBakingAnimationKeySettings InSettings)
+						{
+							if (FSequencerUtilities::BakeTransform(Sequencer.ToSharedRef(), BindingProxies, InSettings))
+							{
+								Settings = InSettings;
+							}
+
+							return FReply::Handled();
+						});
+
+				BakeWidget->OpenDialog(true);
+			})
+		));
 
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("ImportFBX", "Import..."),

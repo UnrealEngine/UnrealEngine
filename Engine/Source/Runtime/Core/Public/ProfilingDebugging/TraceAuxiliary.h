@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/AnsiString.h"
 #include "Containers/StringFwd.h"
 #include "CoreGlobals.h"
 #include "Delegates/Delegate.h"
@@ -31,6 +32,7 @@ public:
 		Available,
 		TracingToServer,
 		TracingToFile,
+		TracingToSecureNetwork,
 		TracingToCustomRelay,
 
 		NumValues, // This must be the last value.
@@ -90,6 +92,10 @@ public:
 		 */
 		Relay,
 		/**
+		 * Connect to a receiver using a secure socket connection.
+		 */
+		SecureNetwork,
+		/**
 		 * Don't connect, just start tracing to memory.
 		 */
 		None,
@@ -100,13 +106,19 @@ public:
 	 */
 	DECLARE_TS_MULTICAST_DELEGATE(FOnConnection);
 
+	/**
+	 * Callback when a connection is closed.
+	 */
+	DECLARE_TS_MULTICAST_DELEGATE(FOnClosed);
+
 	/** Callback whenever a trace is started */
 	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnTraceStarted, FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 
 	/**
 	 * Callback whenever a trace recording is stopped.
-	 * TraceType tells what kind of trace it is.
-	 * TraceDestination will be either the filename and path for a file trace or the network connection for a network trace
+	 * @param TraceType Kind of trace
+	 * @param TraceDestination Either filename and path for a file trace or the network connection for a network trace
+	 * @note Callback will not trigger if trace is stopped by TraceLog itself, for example network interuptions or disk write errors.
 	 */
 	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnTraceStopped, FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 
@@ -150,6 +162,67 @@ public:
 	 */
 	static CORE_API bool Relay(UPTRINT Handle, UE::Trace::IoWriteFunc WriteFunc, UE::Trace::IoCloseFunc CloseFunc, const TCHAR* Channels = TEXT("default"), const FOptions* Options = nullptr);
 
+
+#if UE_TRACE_ALLOW_SECURE_TRACING
+
+	enum class ESecureMode : uint8
+	{
+		/**
+		 * Creates a self signed certficate, accessible via /ref GetSecureCertificate. Connecting peer is 
+		 * expected to send the authorization token before data will be received.
+		 */
+		SelfSignedCertAndAuthToken,
+		/**
+		 * Use a externally generated certificate and private key. Connecting peer is expected to have 
+		 * loaded the same certificate. Connecting peer is expected to send the authorization token 
+		 * before data will be received.
+		 */
+		CertFileAndAuthToken,
+		/**
+		 * Use authorization token as Pre-Shared Key verification.
+		 */
+		AuthToken
+	};
+
+	struct FSecureOptions 
+	{
+		// Specifies identity of the peer expected to connect if mode is AuthToken
+		FAnsiString Identity;
+		// Authorization token
+		TArray<uint8> AuthorizationToken;
+		// Timeout for connecting steps. A zero value means no timeouts.
+		float TimeoutSeconds = 0;
+	};
+
+	/**
+	 * Start tracing to network using a secure socket. This method is different from other tracing methods as it requires
+	 * the receiving peer to connect to this machine. Note that some options are controlled at the application level.
+	 * @param SecureOptions Options for how the secure connection is made
+	 * @param Options Optional additional tracing options.
+	 * @param Channels Comma separated list of channels to enable. Default set of channels are enabled if argument is not specified. If the pointer is null no channels are enabled.
+	 */
+	static CORE_API bool StartSecure(FSecureOptions& SecureOptions, FOptions* Options = nullptr, const TCHAR* Channels = TEXT("default"));
+
+	/**
+	 * Retrieve the certificate if secure tracing was initialized with using self-signed certificates.
+	 * @return The certificate in DER format if using self-signed certificates. Otherwise an empty view. The view is valid for the remainder of the
+	 * process lifetime.
+	 */
+	static CORE_API TArrayView<uint8> GetSecureCertificate();
+
+	/**
+	 * Gets the configured hostname connecting peers needs to use.
+	 * @return Hostname or IP
+	 */
+	static CORE_API FString GetSecureHost();
+
+	/**
+	 * Gets the configured port connecting peers should use.
+	 * @return Port number secure connection will listen to.
+	 */
+	static CORE_API uint16 GetSecurePort();
+#endif
+
 	/**
 	 * Stop tracing.
 	 * @return True if the trace was stopped, false if there was no data connection.
@@ -174,14 +247,19 @@ public:
 	/**
 	 * Write tailing memory state to a utrace file.
 	 * @param FilePath Path to the file to write the snapshot to. If it is null or empty a file path will be generated.
+	 * @param MaxTailSize Maximum size of tail buffer to write. Zero means no limit. Total file size may be larger due to important events and
+	 * overhead.
 	 */
-	static CORE_API bool WriteSnapshot(const TCHAR* FilePath);
+	static CORE_API bool WriteSnapshot(const TCHAR* FilePath, uint32 MaxTailSize = 0);
 
 	/**
 	 * Write tailing memory state to a trace server.
-	 * @param FilePath Path to the file to write the snapshot to. If it is null or empty a file path will be generated.
+	 * @param Host Host to send snapshot to
+	 * @param Port Port to connect to host on. Zero means default port is used 
+	 * @param MaxTailSize Maximum size of tail buffer to write. Zero means no limit. Total stream size may be larger due to important events and
+	 * overhead.
 	 */
-	static CORE_API bool SendSnapshot(const TCHAR* Host = nullptr, uint32 Port = 0);
+	static CORE_API bool SendSnapshot(const TCHAR* Host = nullptr, uint32 Port = 0, uint32 MaxTailSize = 0);
 
 	/**
 	 * Initialize Trace systems.
@@ -302,6 +380,11 @@ public:
 	 * @param Callback Delegate to call on new connections.
 	 */
 	static CORE_API FOnConnection OnConnection;
+
+	/**
+	 * Delegate that triggers when a connection is closed.
+	 */
+	static CORE_API FOnClosed OnClosed;
 
 	/**
 	 * Delegate that triggers when a trace session is started.

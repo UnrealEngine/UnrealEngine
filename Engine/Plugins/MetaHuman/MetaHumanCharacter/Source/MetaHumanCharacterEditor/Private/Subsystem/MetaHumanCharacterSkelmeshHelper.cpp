@@ -16,16 +16,16 @@
 #include "StaticMeshOperations.h"
 #include "RenderingThread.h"
 
-#include "ConversionUtils/DynamicMeshToVolume.h"
 #include "AssetUtils/CreateStaticMeshUtil.h"
 #include "AssetUtils/CreateSkeletalMeshUtil.h"
-#include "AssetUtils/CreateTexture2DUtil.h"
-#include "ModelingObjectsCreationAPI.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
 #include "MeshConversionOptions.h"
 #include "DynamicMeshToMeshDescription.h"
+#include "BoneWeights.h"
+#include "SkeletalMeshOperations.h"
+#include "SkinnedAssetCompiler.h"
 
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterBuild"
@@ -63,7 +63,7 @@ namespace UE::MetaHuman::Build
 		TArray<FName> Profiles = MeshAttributes.GetSkinWeightProfileNames();
 		if (Profiles.IsEmpty())
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Mesh description doesn't have a skin weight attribute."));
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "Mesh description doesn't have a skin weight attribute.");
 			return false;
 		}
 
@@ -77,7 +77,7 @@ namespace UE::MetaHuman::Build
 			{
 				if (BoneWeight.GetBoneIndex() >= BoneIndexMax)
 				{
-					UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Mesh description's skin weight refers to a non-existent bone (%d of %d)."), BoneWeight.GetBoneIndex(), BoneIndexMax);
+					UE_LOGF(LogMetaHumanCharacterEditor, Error, "Mesh description's skin weight refers to a non-existent bone (%d of %d).", BoneWeight.GetBoneIndex(), BoneIndexMax);
 					return false;
 				}
 			}
@@ -102,13 +102,13 @@ namespace UE::MetaHuman::Build
 
 		if (!InSkeletalMesh->GetImportedModel()->LODModels.IsEmpty())
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Skeletal mesh '%s' is not empty"), *InSkeletalMesh->GetPathName());
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "Skeletal mesh '%ls' is not empty", *InSkeletalMesh->GetPathName());
 			return false;
 		}
 
 		if (InMeshDescriptions.IsEmpty())
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("No mesh descriptions given"));
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "No mesh descriptions given");
 			return false;
 		}
 

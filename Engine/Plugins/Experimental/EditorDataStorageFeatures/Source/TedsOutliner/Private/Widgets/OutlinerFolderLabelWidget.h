@@ -26,32 +26,38 @@ public:
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
-// Label widget for folders in the Outliner that shows an icon + a text label
+// Icon component widget for folder rows.
 USTRUCT()
-struct FOutlinerFolderLabelWidgetConstructor : public FSimpleWidgetConstructor
+struct FOutlinerFolderIconWidgetConstructor : public FSimpleWidgetConstructor
 {
 	GENERATED_BODY()
 
 public:
-	TEDSOUTLINER_API FOutlinerFolderLabelWidgetConstructor(); 
-	~FOutlinerFolderLabelWidgetConstructor() override = default;
+	TEDSOUTLINER_API FOutlinerFolderIconWidgetConstructor();
+	~FOutlinerFolderIconWidgetConstructor() override = default;
 
 	TEDSOUTLINER_API virtual TSharedPtr<SWidget> CreateWidget(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
-		UE::Editor::DataStorage::RowHandle WidgetRow, 
+		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+};
 
-protected:
- 
-	TSharedRef<SWidget> CreateLabel(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow,
-		UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments);
+// Text component widget for folder rows. Registered to the "SceneOutliner/RowLabel/Text" sub-purpose.
+USTRUCT()
+struct FOutlinerFolderTextWidgetConstructor : public FSimpleWidgetConstructor
+{
+	GENERATED_BODY()
 
-	static FText GetDisplayText(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow);
-	static FText GetTooltipText(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow);
-	static FSlateColor GetForegroundColor(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow);
-	
-	static TWeakPtr<ISceneOutlinerTreeItem> GetTreeItemForRow(UE::Editor::DataStorage::ICoreProvider* DataStorage,
-		UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow);
+public:
+	TEDSOUTLINER_API FOutlinerFolderTextWidgetConstructor();
+	~FOutlinerFolderTextWidgetConstructor() override = default;
+
+	TEDSOUTLINER_API virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };

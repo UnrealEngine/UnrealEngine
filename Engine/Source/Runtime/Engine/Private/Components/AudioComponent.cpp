@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/AudioComponent.h"
+
+#include "Algo/AllOf.h"
+#include "Algo/Transform.h"
 #include "Audio/ActorSoundParameterInterface.h"
 #include "Audio/AudioTraceUtil.h"
 #include "AudioDevice.h"
@@ -73,6 +76,39 @@ FTransactionallySafeCriticalSection UAudioComponent::AudioIDToComponentMapLock;
 static const TCHAR* GAudioSpriteAssetNameAutoActivate = TEXT("/Engine/EditorResources/AudioIcons/S_AudioComponent_AutoActivate.S_AudioComponent_AutoActivate");
 static const TCHAR* GAudioSpriteAssetName = TEXT("/Engine/EditorResources/AudioIcons/S_AudioComponent.S_AudioComponent");
 #endif
+
+namespace AudioComponentPrivate
+{
+	struct FModulatorWeakAccessor
+	{
+	private:
+		TSet<TWeakObjectPtr<USoundModulatorBase>> WeakModulators;
+
+	public:
+		FModulatorWeakAccessor(const TSet<TObjectPtr<USoundModulatorBase>>& Modulators)
+		{
+			Algo::Transform(Modulators, WeakModulators, [](const TObjectPtr<USoundModulatorBase>& Obj)
+			{
+				return TWeakObjectPtr<USoundModulatorBase>(Obj.Get());
+			});
+		}
+
+		bool TryGetSafe(TSet<TObjectPtr<USoundModulatorBase>>& OutModulators) const
+		{
+			OutModulators.Reset();
+
+			auto IsValid = [](const TWeakObjectPtr<USoundModulatorBase>& WeakPtr) { return WeakPtr.IsValid(); };
+			if (!Algo::AllOf(WeakModulators, IsValid))
+			{
+				return false;
+			}
+
+			auto AsObjectPtr = [](const TWeakObjectPtr<USoundModulatorBase>& WeakPtr) { return WeakPtr.Get(); };
+			Algo::Transform(WeakModulators, OutModulators, AsObjectPtr);
+			return true;
+		}
+	};
+} // namespace AudioComponentPrivate
 
 UInitialActiveSoundParams::UInitialActiveSoundParams(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -147,7 +183,7 @@ void UAudioComponent::BeginDestroy()
 {
 	if (IsActive() && Sound && Sound->IsLooping())
 	{
-		UE_LOG(LogAudio, Verbose, TEXT("Audio Component is being destroyed prior to stopping looping sound '%s' directly."), *Sound->GetFullName());
+		UE_LOGF(LogAudio, Verbose, "Audio Component is being destroyed prior to stopping looping sound '%ls' directly.", *Sound->GetFullName());
 		Stop();
 	}
 
@@ -586,12 +622,12 @@ void UAudioComponent::PlayQueuedQuantizedInternal(const UObject* WorldContextObj
 				// validate clock existence 
 				if (!Handle)
 				{
-					UE_LOG(LogAudioQuartz, Warning, TEXT("Attempting to play Quantized Sound without supplying a Clock Handle"));
+					UE_LOGF(LogAudioQuartz, Warning, "Attempting to play Quantized Sound without supplying a Clock Handle");
 					bIsValidCommand = false;
 				}
 				else if (!Handle->DoesClockExist(WorldContextObject))
 				{
-					UE_LOG(LogAudioQuartz, Warning, TEXT("Clock: '%s' Does not exist! Cannot play quantized sound: '%s'"), *InternalRequestData.QuantizedRequestData.ClockName.ToString(), *this->Sound->GetName());
+					UE_LOGF(LogAudioQuartz, Warning, "Clock: '%ls' Does not exist! Cannot play quantized sound: '%ls'", *InternalRequestData.QuantizedRequestData.ClockName.ToString(), *this->Sound->GetName());
 					bIsValidCommand = false;
 				}
 
@@ -599,7 +635,7 @@ void UAudioComponent::PlayQueuedQuantizedInternal(const UObject* WorldContextObj
 				if (PendingData.bHasBeenStoppedWhileQueued)
 				{
 					InternalRequestData.QuantizedRequestData.QuantizedCommandPtr->FailedToQueue(InternalRequestData.QuantizedRequestData);
-					UE_LOG(LogAudioQuartz, Verbose, TEXT("Sound (%s) to be played (on Clock: %s) was stopped before being evaluated to play internally"), *InternalRequestData.QuantizedRequestData.ClockName.ToString(), *this->Sound->GetName());
+					UE_LOGF(LogAudioQuartz, Verbose, "Sound (%ls) to be played (on Clock: %ls) was stopped before being evaluated to play internally", *InternalRequestData.QuantizedRequestData.ClockName.ToString(), *this->Sound->GetName());
 					bIsValidCommand = false;
 				}
 
@@ -614,7 +650,7 @@ void UAudioComponent::PlayQueuedQuantizedInternal(const UObject* WorldContextObj
 			}
 			else // this component does not have a Sound to play
 			{
-				UE_LOG(LogAudioQuartz, Warning, TEXT("Attempting to play Quantized Sound without supplying a valid Sound to play"));
+				UE_LOGF(LogAudioQuartz, Warning, "Attempting to play Quantized Sound without supplying a valid Sound to play");
 			}
 
 
@@ -628,7 +664,7 @@ void UAudioComponent::PlayQueuedQuantizedInternal(const UObject* WorldContextObj
 
 	if (!bFoundQuantizedCommand)
 	{
-		UE_LOG(LogAudioQuartz, Warning, TEXT("Failed to find command ID '%d' for sound '%s'."),
+		UE_LOGF(LogAudioQuartz, Warning, "Failed to find command ID '%d' for sound '%ls'.",
 			InCommandInfo.CommandID,
 			*this->Sound->GetName());
 	}
@@ -643,7 +679,7 @@ void UAudioComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestD
 	USoundBase* SoundToPlay = InSoundOverride ? InSoundOverride : Sound.Get();
 	if (SoundToPlay)
 	{
-		UE_LOG(LogAudio, Verbose, TEXT("%g: Playing AudioComponent : '%s' with Sound: '%s'. OneShot?: '%s'"), AudioTimeSeconds, *GetFullName(), *SoundToPlay->GetName(), !SoundToPlay->IsLooping() ? TEXT("YES") : TEXT("NO"));
+		UE_LOGF(LogAudio, Verbose, "%g: Playing AudioComponent : '%ls' with Sound: '%ls'. OneShot?: '%ls'", AudioTimeSeconds, *GetFullName(), *SoundToPlay->GetName(), !SoundToPlay->IsLooping() ? TEXT("YES") : TEXT("NO"));
 	}
 
 	// Reset our fading out flag in case this is a reused audio component and we are replaying after previously fading out
@@ -666,7 +702,7 @@ void UAudioComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestD
 
 	if (!SoundToPlay)
 	{
-		UE_LOG(LogAudio, Verbose, TEXT("%g: AudioComponent '%s' failed to play sound: No sound to play specified.'"), World ? World->GetAudioTimeSeconds() : 0.0f, *GetFullName());
+		UE_LOGF(LogAudio, Verbose, "%g: AudioComponent '%ls' failed to play sound: No sound to play specified.'", World ? World->GetAudioTimeSeconds() : 0.0f, *GetFullName());
 		return;
 	}
 
@@ -853,7 +889,7 @@ void UAudioComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestD
 	{
 		if (bCanPlayMultipleInstances)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("'Can Play Multiple Instances' disabled: Sound '%s' set to looping"), *SoundToPlay->GetName());
+			UE_LOGF(LogAudio, Warning, "'Can Play Multiple Instances' disabled: Sound '%ls' set to looping", *SoundToPlay->GetName());
 		}
 
 		AudioDevice->SetCanHaveMultipleActiveSounds(AudioComponentID, false);
@@ -1054,7 +1090,7 @@ void UAudioComponent::Stop()
 	// Set this to immediately be inactive
 	SetActiveFlag(false);
 
-	UE_LOG(LogAudio, Verbose, TEXT("%g: Stopping AudioComponent : '%s' with Sound: '%s'"), GetAudioTimeSeconds(), *GetFullName(), Sound ? *Sound->GetName() : TEXT("nullptr"));
+	UE_LOGF(LogAudio, Verbose, "%g: Stopping AudioComponent : '%ls' with Sound: '%ls'", GetAudioTimeSeconds(), *GetFullName(), Sound ? *Sound->GetName() : TEXT("nullptr"));
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 	const FString* EventLogID = &Audio::Trace::EventLog::ID::StopRequestAudioComponent;
@@ -1093,7 +1129,7 @@ void UAudioComponent::StopDelayed(float DelayTime)
 	{
 		if (const USoundBase* StoppingSound = ActiveSound.GetSound())
 		{
-			UE_LOG(LogAudio, Verbose, TEXT("%g: Delayed Stop requested for sound '%s'"),
+			UE_LOGF(LogAudio, Verbose, "%g: Delayed Stop requested for sound '%ls'",
 				ActiveSound.GetWorld() ? ActiveSound.GetWorld()->GetAudioTimeSeconds() : 0.0f,
 				*StoppingSound->GetName());
 		}
@@ -1131,7 +1167,7 @@ void UAudioComponent::SetPaused(bool bPause)
 
 		if (IsActive())
 		{
-			UE_LOG(LogAudio, Verbose, TEXT("%g: Pausing AudioComponent : '%s' with Sound: '%s'"), GetAudioTimeSeconds(), *GetFullName(), Sound ? *Sound->GetName() : TEXT("nullptr"));
+			UE_LOGF(LogAudio, Verbose, "%g: Pausing AudioComponent : '%ls' with Sound: '%ls'", GetAudioTimeSeconds(), *GetFullName(), Sound ? *Sound->GetName() : TEXT("nullptr"));
 
 			if (FAudioDevice* AudioDevice = GetAudioDevice())
 			{
@@ -1575,7 +1611,25 @@ void UAudioComponent::SetBusSendEffectInternal(USoundSourceBus* InSourceBus, UAu
 			DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.AudioSetBusSend"), STAT_SetBusSend, STATGROUP_AudioThreadCommands);
 			AudioDevice->SendCommandToActiveSounds(AudioComponentID, [InBusSendType, BusSendInfo](FActiveSound& ActiveSound)
 			{
-				ActiveSound.SetSourceBusSend(InBusSendType, BusSendInfo);
+				// Preserve existing filter state - this function only changes send level,
+				// so don't clobber filter enable/cutoff fields on an existing override entry.
+				FSoundSourceBusSendInfo InfoToSend = BusSendInfo;
+				TArray<FSoundSourceBusSendInfo> CurrentSends;
+				ActiveSound.GetBusSends(InBusSendType, CurrentSends);
+				for (const FSoundSourceBusSendInfo& Existing : CurrentSends)
+				{
+					const bool bSameSourceBus = InfoToSend.SoundSourceBus && (InfoToSend.SoundSourceBus == Existing.SoundSourceBus);
+					const bool bSameAudioBus  = InfoToSend.AudioBus && (InfoToSend.AudioBus == Existing.AudioBus);
+					if (bSameSourceBus || bSameAudioBus)
+					{
+						InfoToSend.bEnableLPFCutoff = Existing.bEnableLPFCutoff;
+						InfoToSend.LPFCutoff = Existing.LPFCutoff;
+						InfoToSend.bEnableHPFCutoff = Existing.bEnableHPFCutoff;
+						InfoToSend.HPFCutoff = Existing.HPFCutoff;
+						break;
+					}
+				}
+				ActiveSound.SetSourceBusSend(InBusSendType, InfoToSend);
 			}, GET_STATID(STAT_SetBusSend));
 		}
 	}
@@ -1599,6 +1653,11 @@ void UAudioComponent::SetSourceBusSendPostEffect(USoundSourceBus* SoundSourceBus
 	SetBusSendEffectInternal(SoundSourceBus, nullptr, SourceBusSendLevel, EBusSendType::PostEffect);
 }
 
+void UAudioComponent::SetSourceBusSendPostAttenuation(USoundSourceBus* SoundSourceBus, float SourceBusSendLevel)
+{
+	SetBusSendEffectInternal(SoundSourceBus, nullptr, SourceBusSendLevel, EBusSendType::PostAttenuation);
+}
+
 void UAudioComponent::SetAudioBusSendPreEffect(UAudioBus* AudioBus, float AudioBusSendLevel)
 {
 	SetBusSendEffectInternal(nullptr, AudioBus, AudioBusSendLevel, EBusSendType::PreEffect);
@@ -1607,6 +1666,11 @@ void UAudioComponent::SetAudioBusSendPreEffect(UAudioBus* AudioBus, float AudioB
 void UAudioComponent::SetAudioBusSendPostEffect(UAudioBus* AudioBus, float AudioBusSendLevel)
 {
 	SetBusSendEffectInternal(nullptr, AudioBus, AudioBusSendLevel, EBusSendType::PostEffect);
+}
+
+void UAudioComponent::SetAudioBusSendPostAttenuation(UAudioBus* AudioBus, float AudioBusSendLevel)
+{
+	SetBusSendEffectInternal(nullptr, AudioBus, AudioBusSendLevel, EBusSendType::PostAttenuation);
 }
 
 void UAudioComponent::SetLowPassFilterEnabled(bool InLowPassFilterEnabled)
@@ -1891,6 +1955,45 @@ bool UAudioComponent::GetCookedEnvelopeDataForAllPlayingSounds(TArray<FSoundWave
 
 void UAudioComponent::SetModulationRouting(const TSet<USoundModulatorBase*>& Modulators, const EModulationDestination Destination, const EModulationRouting RoutingMethod)
 {
+	struct FModulatorWeakRoutingAccessor
+	{
+	private:
+		TArray<TWeakObjectPtr<UObject>> WeakCollection;
+		const FSoundModulationDefaultRoutingSettings Settings;
+
+	public:
+		FModulatorWeakRoutingAccessor(const FSoundModulationDefaultRoutingSettings& RoutingSettings)
+			: Settings(RoutingSettings)
+		{
+			auto GatherModulators = [&](const TSet<TObjectPtr<USoundModulatorBase>>& InModulators)
+			{
+				for (const TObjectPtr<USoundModulatorBase>& Modulator : InModulators)
+				{
+					if (USoundModulatorBase* ModPtr = Modulator.Get())
+					{
+						WeakCollection.Add(TWeakObjectPtr<UObject>(ModPtr));
+					}
+				}
+			};
+
+			GatherModulators(RoutingSettings.VolumeModulationDestination.Modulators);
+			GatherModulators(RoutingSettings.PitchModulationDestination.Modulators);
+			GatherModulators(RoutingSettings.HighpassModulationDestination.Modulators);
+			GatherModulators(RoutingSettings.LowpassModulationDestination.Modulators);
+		}
+
+		const FSoundModulationDefaultRoutingSettings* GetSafe() const
+		{
+			auto IsValid = [](const TWeakObjectPtr<UObject>& WeakPtr) { return WeakPtr.IsValid(); };
+			if (Algo::AllOf(WeakCollection, IsValid))
+			{
+				return &Settings;
+			}
+
+			return nullptr;
+		}
+	};
+
 	FAudioDevice* AudioDevice = GetAudioDevice();
 	if (!AudioDevice)
 	{
@@ -1924,15 +2027,20 @@ void UAudioComponent::SetModulationRouting(const TSet<USoundModulatorBase*>& Mod
 	}
 
 	// Tell the active sounds on the component to use the new Modulation Routing
-	AudioDevice->SendCommandToActiveSounds(AudioComponentID, [NewRouting = ModulationRouting](FActiveSound& ActiveSound)
+	AudioDevice->SendCommandToActiveSounds(AudioComponentID, [NewRouting = FModulatorWeakRoutingAccessor(ModulationRouting)](FActiveSound& ActiveSound)
 	{
-		ActiveSound.SetNewModulationRouting(NewRouting);
+		if (const FSoundModulationDefaultRoutingSettings* SafeSettings = NewRouting.GetSafe())
+		{
+			ActiveSound.SetNewModulationRouting(*SafeSettings);
+		}
 	});
 
 }
 
 void UAudioComponent::AddModulationRouting(const TSet<USoundModulatorBase*>& Modulators, const EModulationDestination Destination)
 {
+	using namespace AudioComponentPrivate;
+
 	FAudioDevice* AudioDevice = GetAudioDevice();
 	if (!AudioDevice)
 	{
@@ -1972,14 +2080,20 @@ void UAudioComponent::AddModulationRouting(const TSet<USoundModulatorBase*>& Mod
 	}
 
 	// Tell the active sounds on the component to use the new Modulation Routing
-	AudioDevice->SendCommandToActiveSounds(AudioComponentID, [NewModulators = ConvertedModulators, Destination](FActiveSound& ActiveSound)
+	AudioDevice->SendCommandToActiveSounds(AudioComponentID, [Accessor = FModulatorWeakAccessor(ConvertedModulators), Destination](FActiveSound& ActiveSound)
 	{
-		ActiveSound.AddModulationRouting(NewModulators, Destination);
+		TSet<TObjectPtr<USoundModulatorBase>> NewModulators;
+		if (Accessor.TryGetSafe(NewModulators))
+		{
+			ActiveSound.AddModulationRouting(NewModulators, Destination);
+		}
 	});
 }
 
 void UAudioComponent::RemoveModulationRouting(const TSet<USoundModulatorBase*>& Modulators, const EModulationDestination Destination)
 {
+	using namespace AudioComponentPrivate;
+
 	FAudioDevice* AudioDevice = GetAudioDevice();
 	if (!AudioDevice)
 	{
@@ -2014,10 +2128,14 @@ void UAudioComponent::RemoveModulationRouting(const TSet<USoundModulatorBase*>& 
 		}
 	}
 
-	// Tell the active sounds on the component to use the new Modulation Routing
-	AudioDevice->SendCommandToActiveSounds(AudioComponentID, [NewModulators = ConvertedModulators, Destination](FActiveSound& ActiveSound)
+	// Tell the active sounds on the component to remove the given modulators
+	AudioDevice->SendCommandToActiveSounds(AudioComponentID, [Accessor = FModulatorWeakAccessor(ConvertedModulators), Destination](FActiveSound& ActiveSound)
 	{
-		ActiveSound.RemoveModulationRouting(NewModulators, Destination);
+		TSet<TObjectPtr<USoundModulatorBase>> ModulatorsToRemove;
+		if (Accessor.TryGetSafe(ModulatorsToRemove))
+		{
+			ActiveSound.RemoveModulationRouting(ModulatorsToRemove, Destination);
+		}
 	});
 }
 

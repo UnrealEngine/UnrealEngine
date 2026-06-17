@@ -44,34 +44,71 @@ namespace cv
 
 #endif	// WITH_OPENCV
 
+
 UENUM(BlueprintType)
 enum class EArucoDictionary : uint8
 {
 	None                 UMETA(DisplayName = "None"),
 	DICT_4X4_50          UMETA(DisplayName = "DICT_4X4_50"),
-	DICT_4X4_100		 UMETA(DisplayName = "DICT_4X4_100"),
-	DICT_4X4_250		 UMETA(DisplayName = "DICT_4X4_250"),
-	DICT_4X4_1000		 UMETA(DisplayName = "DICT_4X4_1000"),
-	DICT_5X5_50			 UMETA(DisplayName = "DICT_5X5_50"),
-	DICT_5X5_100		 UMETA(DisplayName = "DICT_5X5_100"),
-	DICT_5X5_250		 UMETA(DisplayName = "DICT_5X5_250"),
-	DICT_5X5_1000		 UMETA(DisplayName = "DICT_5X5_1000"),
-	DICT_6X6_50			 UMETA(DisplayName = "DICT_6X6_50"),
-	DICT_6X6_100		 UMETA(DisplayName = "DICT_6X6_100"),
-	DICT_6X6_250		 UMETA(DisplayName = "DICT_6X6_250"),
-	DICT_6X6_1000		 UMETA(DisplayName = "DICT_6X6_1000"),
-	DICT_7X7_50			 UMETA(DisplayName = "DICT_7X7_50"),
-	DICT_7X7_100		 UMETA(DisplayName = "DICT_7X7_100"),
-	DICT_7X7_250		 UMETA(DisplayName = "DICT_7X7_250"),
-	DICT_7X7_1000		 UMETA(DisplayName = "DICT_7X7_1000"),
-	DICT_ARUCO_ORIGINAL	 UMETA(DisplayName = "DICT_ARUCO_ORIGINAL")
+	DICT_4X4_100         UMETA(DisplayName = "DICT_4X4_100"),
+	DICT_4X4_250         UMETA(DisplayName = "DICT_4X4_250"),
+	DICT_4X4_1000        UMETA(DisplayName = "DICT_4X4_1000"),
+	DICT_5X5_50          UMETA(DisplayName = "DICT_5X5_50"),
+	DICT_5X5_100         UMETA(DisplayName = "DICT_5X5_100"),
+	DICT_5X5_250         UMETA(DisplayName = "DICT_5X5_250"),
+	DICT_5X5_1000        UMETA(DisplayName = "DICT_5X5_1000"),
+	DICT_6X6_50          UMETA(DisplayName = "DICT_6X6_50"),
+	DICT_6X6_100         UMETA(DisplayName = "DICT_6X6_100"),
+	DICT_6X6_250         UMETA(DisplayName = "DICT_6X6_250"),
+	DICT_6X6_1000        UMETA(DisplayName = "DICT_6X6_1000"),
+	DICT_7X7_50          UMETA(DisplayName = "DICT_7X7_50"),
+	DICT_7X7_100         UMETA(DisplayName = "DICT_7X7_100"),
+	DICT_7X7_250         UMETA(DisplayName = "DICT_7X7_250"),
+	DICT_7X7_1000        UMETA(DisplayName = "DICT_7X7_1000"),
+	DICT_ARUCO_ORIGINAL  UMETA(DisplayName = "DICT_ARUCO_ORIGINAL")
 };
+
 
 struct FArucoMarker
 {
 	int32 MarkerID = 0;
 	FVector2f Corners[4];
 };
+
+
+/** Structure representing a Charuco board configuration */
+struct FCharucoBoardConfig
+{
+	/** Number of chessboard squares in X direction */
+	int32 SquaresX = 5;
+	
+	/** Number of chessboard squares in Y direction */
+	int32 SquaresY = 7;
+	
+	/** Size of each square in the board (in cm) */
+	float SquareSize = 4.0f;
+	
+	/** Size of the ArUco markers (in cm) */
+	float MarkerSize = 3.0f;
+	
+	/** ArUco dictionary to use for the markers. Smaller dictionaries tend to be easier to parse */
+	EArucoDictionary Dictionary = EArucoDictionary::DICT_4X4_50;
+};
+
+
+/** Structure representing detected Charuco corners */
+struct FCharucoCorners
+{
+	/** 2D image coordinates of detected corners */
+	TArray<FVector2f> Corners;
+	
+	/** IDs of the detected corners (based on board layout) */
+	TArray<int32> CornerIds;
+	
+	/** Detected ArUco markers in the Charuco board */
+	TArray<FArucoMarker> Markers;
+};
+
 
 class FOpenCVHelper
 {
@@ -180,6 +217,15 @@ public:
 
 	/** Project the 3D objects points to the 2D image plane represented by the input camera intrinsics and pose, and compute the reprojection error (euclidean distance) between the input image points and the reprojected points */
 	static OPENCVHELPER_API double ComputeReprojectionError(const TArray<FVector>& ObjectPoints, const TArray<FVector2f>& ImagePoints, const FVector2D& FocalLength, const FVector2D& ImageCenter, const FTransform& CameraPose);
+
+	/** Identify Charuco corners in the input image with the given board configuration, and output the detected corners and their IDs */
+	static OPENCVHELPER_API bool IdentifyCharucoCorners(TArray<FColor>& Image, FIntPoint ImageSize, const FCharucoBoardConfig& BoardConfig, FCharucoCorners& OutCorners, const FIntRect& ROI = FIntRect());
+
+	/** Draw a debug view of the input Charuco corners on top of the input texture */
+	static OPENCVHELPER_API bool DrawCharucoCorners(const FCharucoCorners& Corners, UTexture2D* DebugTexture);
+
+	/** Generate a Charuco board image with the given configuration for display or printing */
+	static OPENCVHELPER_API UTexture2D* GenerateCharucoBoard(const FCharucoBoardConfig& BoardConfig, FIntPoint ImageSize, int32 MarginSize = 10);
 };
 
 /**

@@ -14,6 +14,7 @@ class IPCGGraphExecutionSource;
 class UPCGComponent;
 class UPCGData;
 class UPCGGraphInterface;
+class UPCGParamData;
 class UPCGSettings;
 
 struct FPCGBlueprintContextHandle;
@@ -171,4 +172,21 @@ public:
 	/** Return a copy of the data, with Metadata inheritance for spatial data. */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Data", meta = (ScriptMethod))
 	static PCG_API UPCGData* DuplicateDataWithContext(const UPCGData* InData, const FPCGBlueprintContextHandle& ContextHandle, bool bInitializeMetadata = true);
+
+private:
+	// ~ This method cannot be called outside of BP, use PCGPropertyHelpers::ExtractPropertyAsAttributeSet.
+	/**
+	 * Extract a given property from a structure into an Attribute Set. If the Property is None, will extract the full structure. Only works with a structure as input.
+	 * @param Struct Structure to extract
+	 * @param PropertyPath Path to the property in the structure to extract. Must be a valid property. If None, will extract the structure as input.
+	 * @param OutputAttributeName If the property to extract is not a struct/object, can provide an override to the output attribute name. Use @Source to use the PropertyName.
+	 * @param bExtract If the property path is not None and reference an object/struct, give the possibility to extract all its members in one go.
+	 * @param bStrictlySanitizeNames Output attribute name are already sanitized by default but it keeps some characters like spaces.
+	 * This is a stricter option and if the name is not following the object name rule (pretty much only alphanumerical and "_"), it will be sanitized.
+	 * Necessary if we have cases with spaces, which doesn't play nicely with PCG attributes.
+	 * @return Extracted param data. Can be null if something went wrong.
+	 */
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = "PCG|Data", meta = (CustomStructureParam = "Struct", AllowAbstract = "false"))
+	static PCG_API UPCGParamData* ExtractStructureAsAttributeSet(UPARAM(DisplayName = "Structure To Convert") const int32& Struct, const FName PropertyPath = NAME_None, const FName OutputAttributeName = "@Source", const bool bExtract = true, const bool bStrictlySanitizeNames = true);
+	DECLARE_FUNCTION(execExtractStructureAsAttributeSet);
 };

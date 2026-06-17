@@ -32,14 +32,6 @@
 
 // Static member definitions
 
-//~ Begin Deprecated
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FOnActorFolderCreate	FActorFolders::OnFolderCreate;
-FOnActorFolderMove		FActorFolders::OnFolderMove;
-FOnActorFolderDelete	FActorFolders::OnFolderDelete;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-//~ End Deprecated
-
 FOnActorFolderCreated	FActorFolders::OnFolderCreated;
 FOnActorFolderMoved		FActorFolders::OnFolderMoved;
 FOnActorFolderDeleted	FActorFolders::OnFolderDeleted;
@@ -48,10 +40,8 @@ FActorFolders::FActorFolders()
 {
 	check(GEngine);
 	GEngine->OnLevelActorFolderChanged().AddRaw(this, &FActorFolders::OnActorFolderChanged);
-	GEngine->OnLevelActorListChanged().AddRaw(this, &FActorFolders::OnLevelActorListChanged);
 	GEngine->OnActorFolderAdded().AddRaw(this, &FActorFolders::OnActorFolderAdded);
-
-	FEditorDelegates::MapChange.AddRaw(this, &FActorFolders::OnMapChange);
+	
 	FEditorDelegates::PostSaveWorldWithContext.AddRaw(this, &FActorFolders::OnWorldSaved);
 	FEditorDelegates::PostSaveExternalActors.AddRaw(this, &FActorFolders::SaveWorldFoldersState);
 
@@ -65,17 +55,18 @@ FActorFolders::~FActorFolders()
 	if (GEngine)
 	{
 		GEngine->OnLevelActorFolderChanged().RemoveAll(this);
-		GEngine->OnLevelActorListChanged().RemoveAll(this);
 		GEngine->OnActorFolderAdded().RemoveAll(this);
 	}
 
-	FEditorDelegates::MapChange.RemoveAll(this);
 	FEditorDelegates::PostSaveWorldWithContext.RemoveAll(this);
 	FEditorDelegates::PostSaveExternalActors.RemoveAll(this);
 
 	if (GEditor)
 	{
-		UActorEditorContextSubsystem::Get()->UnregisterClient(this);
+		if (UActorEditorContextSubsystem* ActorEditorContextSubsystem = UActorEditorContextSubsystem::Get())
+		{
+			ActorEditorContextSubsystem->UnregisterClient(this);
+		}
 	}
 }
 
@@ -96,6 +87,7 @@ void FActorFolders::Housekeeping()
 	{
 		if (!It.Key().Get())
 		{
+			It.Value()->OnRemoved();
 			It.RemoveCurrent();
 		}
 	}
@@ -104,72 +96,24 @@ void FActorFolders::Housekeeping()
 void FActorFolders::BroadcastOnActorFolderCreated(UWorld& InWorld, const FFolder& InFolder)
 {
 	OnFolderCreated.Broadcast(InWorld, InFolder);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (InFolder.IsRootObjectPersistentLevel())
-	{
-		OnFolderCreate.Broadcast(InWorld, InFolder.GetPath());
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	BroadcastOnActorEditorContextClientChanged(InWorld);
 }
 
 void FActorFolders::BroadcastOnActorFolderDeleted(UWorld& InWorld, const FFolder& InFolder)
 {
 	OnFolderDeleted.Broadcast(InWorld, InFolder);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (InFolder.IsRootObjectPersistentLevel())
-	{
-		OnFolderDelete.Broadcast(InWorld, InFolder.GetPath());
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	BroadcastOnActorEditorContextClientChanged(InWorld);
 }
 
 void FActorFolders::BroadcastOnActorFolderMoved(UWorld& InWorld, const FFolder& InSrcFolder, const FFolder& InDstFolder)
 {
 	OnFolderMoved.Broadcast(InWorld, InSrcFolder, InDstFolder);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (InSrcFolder.IsRootObjectPersistentLevel() && InDstFolder.IsRootObjectPersistentLevel())
-	{
-		OnFolderMove.Broadcast(InWorld, InSrcFolder.GetPath(), InDstFolder.GetPath());
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	BroadcastOnActorEditorContextClientChanged(InWorld);
 }
 
 static bool IsRunningGameOrPIE()
 {
 	return (GIsEditor && GEditor && GEditor->GetPIEWorldContext()) || IsRunningGame();
-}
-
-void FActorFolders::OnLevelActorListChanged()
-{
-	if (!IsRunningGameOrPIE())
-	{
-		bAnyLevelsChanged = true;
-	}
-}
-
-void FActorFolders::OnAllLevelsChanged()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FActorFolders::OnAllLevelsChanged);
-
-	if (bAnyLevelsChanged && !IsRunningGameOrPIE())
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(FActorFolders_OnAllLevelsChanged);
-		bAnyLevelsChanged = false;
-		Housekeeping();
-
-		if (UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr)
-		{
-			RebuildFolderListForWorld(*World);
-		}
-	}
-}
-
-void FActorFolders::OnMapChange(uint32 MapChangeFlags)
-{
-	OnLevelActorListChanged();
 }
 
 void FActorFolders::OnWorldSaved(UWorld* World, FObjectPostSaveContext ObjectSaveContext)
@@ -188,6 +132,11 @@ void FActorFolders::SaveWorldFoldersState(UWorld* World)
 bool FActorFolders::IsInitializedForWorld(UWorld& InWorld) const
 {
 	return !!WorldFolders.Find(&InWorld);
+}
+
+void FActorFolders::InitializeForWorld(UWorld& InWorld)
+{
+	GetOrCreateWorldFolders(InWorld);
 }
 
 UWorldFolders& FActorFolders::GetOrCreateWorldFolders(UWorld& InWorld)
@@ -215,24 +164,6 @@ void FActorFolders::OnActorFolderChanged(const AActor* InActor, FName OldPath)
 	}
 }
 
-void FActorFolders::RebuildFolderListForWorld(UWorld& InWorld)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FActorFolders::RebuildFolderListForWorld);
-
-	if (auto* Folders = WorldFolders.Find(&InWorld))
-	{
-		// For world folders, we don't empty the existing folders so that we keep empty ones.
-		// Explicitly deleted folders will already be removed from the list.
-		
-		(*Folders)->RebuildList();
-	}
-	else
-	{
-		// No folders exist for this world yet - creating them will ensure they're up to date
-		CreateWorldFolders(InWorld);
-	}
-}
-
 FActorFolderProps* FActorFolders::GetFolderProperties(UWorld& InWorld, const FFolder& InFolder)
 {
 	return GetOrCreateWorldFolders(InWorld).GetFolderProperties(InFolder);
@@ -242,9 +173,6 @@ UWorldFolders& FActorFolders::CreateWorldFolders(UWorld& InWorld)
 {
 	// Clean up any stale worlds
 	Housekeeping();
-
-	InWorld.OnLevelsChanged().AddRaw(this, &FActorFolders::OnLevelActorListChanged);
-	InWorld.OnAllLevelsChanged().AddRaw(this, &FActorFolders::OnAllLevelsChanged);
 
 	// We intentionally don't pass RF_Transactional to ConstructObject so that we don't record the creation of the object into the undo buffer
 	// (to stop it getting deleted on undo as we manage its lifetime), but we still want it to be RF_Transactional so we can record any changes later
@@ -788,59 +716,5 @@ void FActorFolders::GetWeakActorsFromFolders(UWorld& InWorld, const TSet<FName>&
 		return true;
 	}, FolderRootObject);
 }
-
-////////////////////////////////////////////
-//~ Begin Deprecated
-
-FActorFolderProps* FActorFolders::GetFolderProperties(UWorld& InWorld, FName InPath)
-{
-	return GetFolderProperties(InWorld, FFolder(GetWorldFolderRootObject(InWorld), InPath));
-}
-
-FName FActorFolders::GetDefaultFolderName(UWorld& InWorld, FName ParentPath)
-{
-	FFolder DefaultFolderName = GetDefaultFolderName(InWorld, FFolder(GetWorldFolderRootObject(InWorld), ParentPath));
-	return DefaultFolderName.GetPath();
-}
-
-FName FActorFolders::GetDefaultFolderNameForSelection(UWorld& InWorld)
-{
-	FFolder FolderName = GetDefaultFolderForSelection(InWorld);
-	return FolderName.GetPath();
-}
-
-FName FActorFolders::GetFolderName(UWorld& InWorld, FName InParentPath, FName InFolderName)
-{
-	FFolder FolderName = GetFolderName(InWorld, FFolder(GetWorldFolderRootObject(InWorld), InParentPath), InFolderName);
-	return FolderName.GetPath();
-}
-
-void FActorFolders::CreateFolder(UWorld& InWorld, FName Path)
-{
-	CreateFolder(InWorld, FFolder(GetWorldFolderRootObject(InWorld), Path));
-}
-
-void FActorFolders::CreateFolderContainingSelection(UWorld& InWorld, FName Path)
-{
-	CreateFolderContainingSelection(InWorld, FFolder(GetWorldFolderRootObject(InWorld), Path));
-}
-
-void FActorFolders::SetSelectedFolderPath(FName Path) const
-{
-	SetSelectedFolderPath(FFolder(FFolder::GetInvalidRootObject(), Path));
-}
-
-void FActorFolders::DeleteFolder(UWorld& InWorld, FName FolderToDelete)
-{
-	DeleteFolder(InWorld, FFolder(GetWorldFolderRootObject(InWorld), FolderToDelete));
-}
-
-bool FActorFolders::RenameFolderInWorld(UWorld& InWorld, FName OldPath, FName NewPath)
-{
-	return RenameFolderInWorld(InWorld, FFolder(GetWorldFolderRootObject(InWorld), OldPath), FFolder(GetWorldFolderRootObject(InWorld), NewPath));
-}
-
-//~ End Deprecated
-////////////////////////////////////////////
 
 #undef LOCTEXT_NAMESPACE

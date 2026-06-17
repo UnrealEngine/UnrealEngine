@@ -5,6 +5,14 @@
 #include "VT/VirtualTexturePhysicalSpace.h"
 #include "VT/VirtualTextureSystem.h"
 
+static TAutoConsoleVariable<int32> CVarVTEnableNotifyCompleted(
+	TEXT("r.VT.EnableNotifyCompleted"),
+	0,
+	TEXT("Enable calls to OnRequestsCompleted().\n")
+	TEXT("Note that support for OnRequestsCompleted() callbacks is deprecated in 5.8 and will be removed in a later version."),
+	ECVF_RenderThreadSafe
+);
+
 FVirtualTextureProducer::~FVirtualTextureProducer()
 {
 }
@@ -94,8 +102,37 @@ FVirtualTextureProducerHandle FVirtualTextureProducerCollection::RegisterProduce
 		Entry.Producer.PhysicalGroups[PhysicalGroupIndex].PhysicalSpace = System->AcquirePhysicalSpace(RHICmdList, PhysicalSpaceDesc);
 	}
 
+	if (InDesc.bTrackSamplingHistory)
+	{
+		Entry.LastFramePerMip.SetNumZeroed(InDesc.MaxLevel + 1);
+	}
+
 	const FVirtualTextureProducerHandle Handle(Index, Entry.Magic);
 	return Handle;
+}
+
+void FVirtualTextureProducerCollection::UpdateSamplingHistory(uint32 PackedProducerHandle, uint8 MipLevel, uint32 Frame)
+{
+	const FVirtualTextureProducerHandle Handle(PackedProducerHandle);
+	if (FProducerEntry* Entry = GetEntry(Handle))
+	{
+		if (MipLevel < (uint8)Entry->LastFramePerMip.Num())
+		{
+			Entry->LastFramePerMip[MipLevel] = Frame;
+		}
+	}
+}
+
+TConstArrayView<uint32> FVirtualTextureProducerCollection::GetLastFramePerMip(const FVirtualTextureProducerHandle& Handle) const
+{
+	if (FProducerEntry const* Entry = GetEntry(Handle))
+	{
+		if (!Entry->LastFramePerMip.IsEmpty())
+		{
+			return Entry->LastFramePerMip;
+		}
+	}
+	return {};
 }
 
 void FVirtualTextureProducerCollection::ReleaseProducer(FVirtualTextureSystem* System, const FVirtualTextureProducerHandle& Handle)
@@ -248,14 +285,19 @@ uint32 FVirtualTextureProducerCollection::RemoveAllCallbacks(const void* Baton)
 
 void FVirtualTextureProducerCollection::NotifyRequestsCompleted()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualTextureSystem::NotifyRequestsComplete);
-
-	for (FProducerEntry& Entry : Producers)
+	if (CVarVTEnableNotifyCompleted.GetValueOnAnyThread() != 0)
 	{
-		if (Entry.Producer.Description.bNotifyCompleted)
+		TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualTextureSystem::NotifyRequestsComplete);
+
+		for (FProducerEntry& Entry : Producers)
 		{
-			Entry.Producer.GetVirtualTexture()->OnRequestsCompleted();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			if (Entry.Producer.Description.bNotifyCompleted)
+			{
+				Entry.Producer.GetVirtualTexture()->OnRequestsCompleted();
+			}
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
@@ -272,6 +314,20 @@ FVirtualTextureProducer& FVirtualTextureProducerCollection::GetProducer(const FV
 	FProducerEntry& Entry = Producers[Index];
 	check(Entry.Magic == Handle.Magic);
 	return Entry.Producer;
+}
+
+FVirtualTextureProducerCollection::FProducerEntry const* FVirtualTextureProducerCollection::GetEntry(const FVirtualTextureProducerHandle& Handle) const
+{
+	const uint32 Index = Handle.Index;
+	if (Index < (uint32)Producers.Num())
+	{
+		FProducerEntry const& Entry = Producers[Index];
+		if (Entry.Magic == Handle.Magic)
+		{
+			return &Entry;
+		}
+	}
+	return nullptr;
 }
 
 FVirtualTextureProducerCollection::FProducerEntry* FVirtualTextureProducerCollection::GetEntry(const FVirtualTextureProducerHandle& Handle)

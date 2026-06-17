@@ -2,14 +2,14 @@
 
 #pragma once
 
+#include "AssetTypeActions/AssetDefinitionDefault_AudioDiffable.h"
 #include "CoreMinimal.h"
 #include "Sound/AudioBus.h"
-#include "AssetDefinitionDefault.h"
 
 #include "AssetDefinition_AudioBus.generated.h"
 
 UCLASS()
-class UAssetDefinition_AudioBus : public UAssetDefinitionDefault
+class UAssetDefinition_AudioBus : public UAssetDefinitionDefault_AudioDiffable
 {
 	GENERATED_BODY()
 
@@ -20,7 +20,12 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UAudioBus::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Audio, NSLOCTEXT("AssetTypeActions", "AssetAudioBusMenu", "Mix")) };
+		static const auto Categories = 
+			{
+				FAssetCategoryPath(EAssetCategoryPaths::Audio, 
+					NSLOCTEXT("AssetTypeActions", "AssetAudioBusMenu", "Advanced"), 
+					FCategoryPath(NSLOCTEXT("AssetTypeActions", "AssetAudioBusSubMenuSection", "Routing"), ECategoryMenuType::Section))
+			};
 		return Categories;
 	}
 	// UAssetDefinition End

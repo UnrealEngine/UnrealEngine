@@ -97,10 +97,10 @@ namespace EpicGames.Horde.Jobs.Schedules
 		/// </summary>
 		public GetScheduleResponse()
 		{
-			Patterns = new List<GetSchedulePatternResponse>();
-			TemplateParameters = new Dictionary<string, string>();
-			NextTriggerTimesUTC = new List<DateTime>();
-			ActiveJobs = new List<JobId>();
+			Patterns = [];
+			TemplateParameters = [];
+			NextTriggerTimesUTC = [];
+			ActiveJobs = [];
 		}
 
 		/// <summary>
@@ -120,10 +120,10 @@ namespace EpicGames.Horde.Jobs.Schedules
 			Patterns = schedule.Patterns.ConvertAll(x => new GetSchedulePatternResponse(x));
 			LastTriggerCommitId = schedule.LastTriggerCommitId;
 			LastTriggerTime = schedule.LastTriggerTimeUtc;
-			ActiveJobs = new List<JobId>(schedule.ActiveJobs);
+			ActiveJobs = [.. schedule.ActiveJobs];
 
 			DateTime curTime = schedule.LastTriggerTimeUtc;
-			NextTriggerTimesUTC = new List<DateTime>();
+			NextTriggerTimesUTC = [];
 			for (int i = 0; i < 16; i++)
 			{
 				DateTime? nextTime = schedule.GetNextTriggerTimeUtc(curTime, schedulerTimeZone);

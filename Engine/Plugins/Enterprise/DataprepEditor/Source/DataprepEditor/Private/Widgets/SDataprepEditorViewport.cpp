@@ -20,6 +20,7 @@
 #include "EngineLogs.h"
 #include "StaticMeshSceneProxy.h"
 #include "Engine/TextureCube.h"
+#include "SceneInterface.h"
 #include "EngineUtils.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Materials/Material.h"
@@ -86,7 +87,7 @@ namespace ViewportDebug
 		{
 			if( bLogTiming )
 			{
-				UE_LOG( LogDataprepEditor, Log, TEXT("%s ..."), *Text );
+				UE_LOGF( LogDataprepEditor, Log, "%ls ...", *Text );
 			}
 		}
 
@@ -99,7 +100,7 @@ namespace ViewportDebug
 
 				int ElapsedMin = int(ElapsedSeconds / 60.0);
 				ElapsedSeconds -= 60.0 * (double)ElapsedMin;
-				UE_LOG( LogDataprepEditor, Log, TEXT("%s took [%d min %.3f s]"), *Text, ElapsedMin, ElapsedSeconds );
+				UE_LOGF( LogDataprepEditor, Log, "%ls took [%d min %.3f s]", *Text, ElapsedMin, ElapsedSeconds );
 			}
 		}
 
@@ -221,7 +222,7 @@ SDataprepEditorViewport::SDataprepEditorViewport()
 
 SDataprepEditorViewport::~SDataprepEditorViewport()
 {
-	CastChecked<UEditorEngine>(GEngine)->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+	CastChecked<UEditorEngine>(GEngine)->OnPreviewShaderPlatformChanged().Remove(PreviewFeatureLevelChangedHandle);
 	ClearScene();
 }
 
@@ -233,16 +234,16 @@ void SDataprepEditorViewport::Construct(const FArguments& InArgs, TSharedPtr<FDa
 
 	// restore last used feature level
 	UWorld* PreviewSceneWorld = PreviewScene->GetWorld();
-	if (ensure(PreviewSceneWorld))
+	if (ensure(PreviewSceneWorld) && GWorld != nullptr && GWorld->Scene != nullptr)
 	{
-		PreviewSceneWorld->ChangeFeatureLevel(GWorld->GetFeatureLevel());
+		PreviewSceneWorld->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 	}
 
-	// Listen to and act on changes in feature level
+	// Listen to and act on changes in preview platform
 	UEditorEngine* Editor = CastChecked<UEditorEngine>(GEngine);
-	PreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda([&PreviewSceneWorld](ERHIFeatureLevel::Type NewFeatureLevel)
+	PreviewFeatureLevelChangedHandle = Editor->OnPreviewShaderPlatformChanged().AddLambda([&PreviewSceneWorld](EShaderPlatform NewShaderPlatform)
 	{
-		PreviewSceneWorld->ChangeFeatureLevel(NewFeatureLevel);
+		PreviewSceneWorld->ShaderPlatformChanged(NewShaderPlatform);
 	});
 
 	// Create root actor of 3D viewport's world
@@ -1691,14 +1692,14 @@ FPrimitiveSceneProxy* UCustomStaticMeshComponent::CreateSceneProxy()
 	const EShaderPlatform ShaderPlatform = Scene ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform;
 	if (Mesh->HasValidNaniteData() && Mesh->HasNaniteFallbackMesh(ShaderPlatform))
 	{
-		UE_LOG(LogStaticMesh, Warning, TEXT("Unable to create a proxy for StaticMeshComponent [%s] because it doesn't have a fallback mesh."), *GetFullName());
+		UE_LOGF(LogStaticMesh, Warning, "Unable to create a proxy for StaticMeshComponent [%ls] because it doesn't have a fallback mesh.", *GetFullName());
 		return nullptr;
 	}
 
 	const FStaticMeshLODResourcesArray& LODResources = Mesh->GetRenderData()->LODResources;
 	if (LODResources.Num() == 0	|| LODResources[FMath::Clamp<int32>(Mesh->GetDefaultMinLOD(), 0, LODResources.Num()-1)].VertexBuffers.StaticMeshVertexBuffer.GetNumVertices() == 0)
 	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (LOD problems)"), *GetFullName());
+		UE_LOGF(LogStaticMesh, Verbose, "Skipping CreateSceneProxy for StaticMeshComponent %ls (LOD problems)", *GetFullName());
 		return nullptr;
 	}
 	LLM_SCOPE(ELLMTag::StaticMesh);

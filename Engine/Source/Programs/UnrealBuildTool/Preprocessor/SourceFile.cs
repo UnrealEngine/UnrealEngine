@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -12,7 +11,6 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Encapsulates metadata for a C++ source file
 	/// </summary>
-	[Serializable]
 	class SourceFile
 	{
 		/// <summary>
@@ -135,7 +133,7 @@ namespace UnrealBuildTool
 			int length = (int)stream.Length;
 
 			byte[] data = new byte[length + 1];
-			stream.Read(data, 0, length);
+			stream.ReadExactly(data, 0, length);
 
 			return ConvertToNullTerminatedUtf8(data, length);
 		}

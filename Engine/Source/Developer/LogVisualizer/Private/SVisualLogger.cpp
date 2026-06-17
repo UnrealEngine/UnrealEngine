@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SVisualLogger.h"
+
+#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
@@ -481,10 +483,12 @@ void SVisualLogger::HandleStopRecordingCommandExecute()
 {
 	UWorld* World = FLogVisualizer::Get().GetWorld();
 
+#if UE_DEBUG_RECORDING_USING_VLOG
 	if (FParse::Param(FCommandLine::Get(), TEXT("LogNavOctree")) == true && GetDefault<ULogVisualizerSettings>()->bLogNavOctreeOnStop)
 	{
 		FVisualLogger::NavigationDataDump(World, LogNavigation, ELogVerbosity::Log, FBox());
 	}
+#endif // UE_DEBUG_RECORDING_USING_VLOG
 
 	FVisualLogger::Get().SetIsRecording(false);
 
@@ -743,7 +747,7 @@ void SVisualLogger::HandleSaveCommand(bool bSaveAllData)
 					}
 					else
 					{
-						UE_LOG(LogVisualLogger, Error, TEXT("Failed to create file \"%s\""), *SaveFilenames[0]);
+						UE_LOGF(LogVisualLogger, Error, "Failed to create file \"%ls\"", *SaveFilenames[0]);
 					}
 				}
 			}
@@ -955,7 +959,7 @@ void SVisualLogger::OnFiltersChanged()
 		}
 		if (bAllFuturesReady == false)
 		{
-			FPlatformProcess::Sleep(0.01);
+			FPlatformProcess::Sleep(0.01f);
 		}
 	} while (bAllFuturesReady != true);
 
@@ -982,7 +986,7 @@ void SVisualLogger::OnFiltersChanged()
 			}
 		}
 	}
-	UE_LOG(LogVisualLogger, Display, TEXT("SVisualLogger::OnFiltersChanged: %5.2fms"), FPlatformTime::ToMilliseconds(BlockingCycles));
+	UE_LOGF(LogVisualLogger, Display, "SVisualLogger::OnFiltersChanged: %5.2fms", FPlatformTime::ToMilliseconds(BlockingCycles));
 }
 
 void SVisualLogger::OnFiltersSearchChanged(const FText& Filter)
@@ -1022,7 +1026,7 @@ void SVisualLogger::OnFiltersSearchChanged(const FText& Filter)
 		}
 		if (bAllFuturesReady == false)
 		{
-			FPlatformProcess::Sleep(0.01);
+			FPlatformProcess::Sleep(0.01f);
 		}
 	} while (bAllFuturesReady != true);
 
@@ -1044,7 +1048,7 @@ void SVisualLogger::OnFiltersSearchChanged(const FText& Filter)
 	}
 
 	const int32 BlockingCycles = int32(FPlatformTime::Cycles() - StartCycles);
-	UE_LOG(LogVisualLogger, Display, TEXT("SVisualLogger::OnFiltersSearchChanged: %5.2fms"), FPlatformTime::ToMilliseconds(BlockingCycles));
+	UE_LOGF(LogVisualLogger, Display, "SVisualLogger::OnFiltersSearchChanged: %5.2fms", FPlatformTime::ToMilliseconds(BlockingCycles));
 }
 
 void SVisualLogger::OnNewItemHandler(const FVisualLoggerDBRow& DBRow, int32 ItemIndex)
@@ -1264,3 +1268,4 @@ FReply SVisualLogger::OnKeyboardRedirection(const FGeometry& MyGeometry, const F
 }
 
 #undef LOCTEXT_NAMESPACE
+#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

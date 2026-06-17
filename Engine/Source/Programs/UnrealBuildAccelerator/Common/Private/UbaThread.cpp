@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaThread.h"
+#include "UbaDefinitions.h"
 #include "UbaEnvironment.h"
 #include "UbaPlatform.h"
+#include "UbaUnorderedMap.h"
 
 #if PLATFORM_WINDOWS
 #include <tlhelp32.h>
@@ -86,7 +88,7 @@ namespace uba
 #else
 		int err = 0;
 
-		m_finished.Create(true);
+		m_finished.Create(EventResetType_Manual);
 		static_assert(sizeof(pthread_t) <= sizeof(m_handle), "");
 		auto& pth = *(pthread_t*)&m_handle;
 
@@ -104,16 +106,24 @@ namespace uba
 		err = pthread_create(&pth, &tattr, [](void* p) -> void*
 			{
 				// Ignore sigint. Uba is designed for someone else to cancel it
-				#if !PLATFORM_WINDOWS
 				sigset_t set;
 				sigemptyset(&set);
 				sigaddset(&set, SIGINT);
 				pthread_sigmask(SIG_BLOCK, &set, NULL);		
+
+				#if UBA_DISABLE_PTHREAD_CANCELLATIONS
+				int old;
+				pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &old);
 				#endif
 
 				auto& t = *(Thread*)p;
 				int res = t.m_func();
 				t.m_finished.Set();
+				
+				#if UBA_DISABLE_PTHREAD_CANCELLATIONS
+				pthread_setcancelstate(old, NULL);
+				#endif
+
 				return (void*)(uintptr_t)res;
 			}, this);
 		UBA_ASSERT(err == 0); (void)err;
@@ -162,7 +172,7 @@ namespace uba
 			};
 
 #if PLATFORM_WINDOWS // Optimization, not needed in initial implementation
-		if (wakeupEvent)
+		if (wakeupEvent && EventIsNative)
 		{
 			HANDLE h[] = { m_handle, wakeupEvent->GetHandle() };
 			DWORD res = WaitForMultipleObjects(2, h, false, milliseconds);
@@ -306,7 +316,7 @@ namespace uba
 		// TODO: None of these approaches work.
 		// signal path will break if thread is in certain system calls.. and ptrace does not work either :-/
 
-		static Event s_ev(false);
+		static Event s_ev(EventResetType_Auto);
 		static const TraverseThreadFunc* s_func;
 		s_func = &func;
 
@@ -458,16 +468,16 @@ namespace uba
 			return false;
 		auto tsg = MakeGuard([&] { vm_deallocate(mach_task_self(), (vm_address_t)threads, thread_count * sizeof(thread_t)); });
 
-		for (int i = 0; i < thread_count; i++)
+		for (int threadIt = 0; threadIt < thread_count; threadIt++)
 		{
-			if (threads[i] == mach_thread_self())
+			auto thread = threads[threadIt];
+
+			if (thread == mach_thread_self())
 				continue;
 
-			auto thread = threads[i];
 			thread_suspend(thread);
 			auto g = MakeGuard([&] { thread_resume(thread); });
 
-			kern_return_t kr;
 			uint64_t pc = 0, fp = 0;
 
 			#if defined(__x86_64__)

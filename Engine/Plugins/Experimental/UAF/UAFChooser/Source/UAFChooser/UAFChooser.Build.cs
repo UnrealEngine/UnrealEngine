@@ -6,6 +6,9 @@ namespace UnrealBuildTool.Rules
 	{
 		public UAFChooser(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bAllowUETypesInNamespaces = true;
+			
+			PublicDependencyModuleNames.AddRange(new string[] { "UAF", "Chooser"});
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
@@ -14,11 +17,25 @@ namespace UnrealBuildTool.Rules
 					"RigVM",
 					"ControlRig",
 					"Engine",
-					"UAF",
 					"Chooser",
 					"UAFAnimGraph",
+					"UAFAnimNode",
 				}
 			);
+			
+			if (Target.bBuildEditor)
+			{
+				PrivateDependencyModuleNames.AddRange(
+					new string[]
+					{
+						"UAFUncookedOnly",
+						"UAFEditor",
+						"WorkspaceEditor",
+						"UAFChooserUncookedOnly"
+					}
+				);
+			}
+			
 		}
 	}
 }

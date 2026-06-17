@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Logic/Validators/ValidatorBase.h"
 #include "Parameters/SubmitToolParameters.h"
-#include "Services/Interfaces/ISubmitToolService.h"
+#include "Logic/Services/Interfaces/ISubmitToolService.h"
 
 class FChangelistService;
 class FTagService;

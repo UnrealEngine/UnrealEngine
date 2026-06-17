@@ -194,7 +194,7 @@ namespace UnrealBuildTool
 				result.Append('#');
 				if (Type != SourceFileMarkupType.OtherDirective)
 				{
-					result.Append(Type.ToString().ToLowerInvariant());
+					result.Append(Type.ToString().ToUpperInvariant());
 				}
 				if (Tokens != null && Tokens.Count > 0)
 				{

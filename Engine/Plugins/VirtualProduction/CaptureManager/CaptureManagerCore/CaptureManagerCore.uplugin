@@ -28,6 +28,26 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "CaptureManagerCPSClient",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "CaptureManagerPipeline",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "CaptureManagerMediaRW",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "CaptureDataConverter",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "DataIngestCore",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
@@ -46,11 +66,28 @@
 			"Name": "CaptureManagerTakeMetadata",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "CaptureMetadataExtraction",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
 		{
 			"Name": "CaptureData",
+			"Enabled": true
+		},
+		{
+			"Name": "ControlFlows",
+			"Enabled": true
+		},
+		{
+			"Name": "NamingTokens",
+			"Enabled": true
+		},
+		{
+			"Name": "ElectraPlayer",
 			"Enabled": true
 		}
 	]

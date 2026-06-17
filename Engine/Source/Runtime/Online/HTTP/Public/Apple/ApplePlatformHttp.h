@@ -4,6 +4,9 @@
 
 #include "GenericPlatform/GenericPlatformHttp.h"
 
+@class NSURLSessionTask;
+@class NSURLSession;
+
 /**
  * Platform specific Http implementations
  */
@@ -42,8 +45,8 @@ public:
 
 private:
     /** Session used to create Apple based requests */
-    static inline NSURLSession* Session = nil;
-	static inline NSURLSession* BackgroundSession = nil;
+    static inline NSURLSession* Session = nullptr;
+	static inline NSURLSession* BackgroundSession = nullptr;
 
 	static FRWLock TaskRequestMapLock;
 	static TMap<NSURLSessionTask*, TSharedPtr<class FAppleHttpRequest>> TaskRequestMap;

@@ -54,7 +54,7 @@ void UMockRootMotionSourceClassMap::BuildClassMap_Internal()
 	TArray<UClass*> Classes;
 	GetDerivedClasses(UMockRootMotionSource::StaticClass(), Classes, true);
 
-	//UE_LOG(LogTemp, Warning, TEXT("UMockRootMotionSourceClassMap::BuildClassMap. Found %d classes."), Classes.Num());
+	//UE_LOGF(LogTemp, Warning, "UMockRootMotionSourceClassMap::BuildClassMap. Found %d classes.", Classes.Num());
 
 	SourceList.Reset();
 	LookupMap.Reset();
@@ -80,13 +80,13 @@ void UMockRootMotionSourceClassMap::BuildClassMap_Internal()
 	
 	TArray<FAssetData> AssetDataList;
 
-	//UE_LOG(LogTemp, Warning, TEXT("Scanning Asset Registry for root motion source objects"));
+	//UE_LOGF(LogTemp, Warning, "Scanning Asset Registry for root motion source objects");
 
 	UObjectLibrary* Lib = UObjectLibrary::CreateLibrary(UMockRootMotionSource::StaticClass(), true, true);
 
 	Lib->LoadBlueprintAssetDataFromPath(TEXT("/Game"));
 	Lib->GetAssetDataList(AssetDataList);
-	//UE_LOG(LogTemp, Warning, TEXT("Found %d items in AssetDataList"), AssetDataList.Num());
+	//UE_LOGF(LogTemp, Warning, "Found %d items in AssetDataList", AssetDataList.Num());
 
 	AssetDataList.Reset();
 	Lib->LoadBlueprintAssetDataFromPath(TEXT("/NetworkPredictionExtras"));
@@ -114,7 +114,7 @@ void UMockRootMotionSourceClassMap::BuildClassMap_Internal()
 			LookupMap.Add(LoadedClass, It.GetIndex());
 		}
 
-		//UE_LOG(LogTemp, Warning, TEXT("%s = %d (%s)"), *Subclass.ToString(), It.GetIndex(), LoadedClass ? TEXT("Loaded") : TEXT("Unloaded"));
+		//UE_LOGF(LogTemp, Warning, "%ls = %d (%ls)", *Subclass.ToString(), It.GetIndex(), LoadedClass ? TEXT("Loaded") : TEXT("Unloaded"));
 	}
 
 	// Verify lookup table (note that unloaded entries won't be in LookupMap
@@ -161,7 +161,7 @@ FMockRootMotionReturnValue UMockRootMotionSource_Montage::Step(const FMockRootMo
 	ReturnValue.DeltaTransform = Montage->ExtractRootMotionFromTrackRange(StartPlayPosition, EndPlayPosition, FAnimExtractContext());
 	ReturnValue.TransformType = FMockRootMotionReturnValue::ETransformType::AnimationRelative;
 
-	//UE_LOG(LogTemp, Warning, TEXT("%.4f: Delta: %s"), EndPosition, *NewTransform.GetTranslation().ToString());
+	//UE_LOGF(LogTemp, Warning, "%.4f: Delta: %ls", EndPosition, *NewTransform.GetTranslation().ToString());
 	return ReturnValue;
 }
 

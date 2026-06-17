@@ -148,7 +148,7 @@ namespace Chaos
 			//	float BetaADeg = RadToDeg(BetaA);
 			//	float BetaBDeg = RadToDeg(BetaB);
 
-			//	UE_LOG(LogChaos, Warning, TEXT("%f %f"), BetaADeg - 18.0f, BetaBDeg - 18.0f);
+			//	UE_LOGF(LogChaos, Warning, "%f %f", BetaADeg - 18.0f, BetaBDeg - 18.0f);
 			//}
 		}
 		*/

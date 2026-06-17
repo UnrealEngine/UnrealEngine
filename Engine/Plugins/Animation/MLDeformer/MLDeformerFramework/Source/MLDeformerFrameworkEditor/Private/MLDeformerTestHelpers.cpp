@@ -62,13 +62,13 @@ namespace UE::MLDeformer
 	{
 		if (Asset == nullptr)
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("Asset is a nullptr."));
+			UE_LOGF(LogMLDeformer, Error, "Asset is a nullptr.");
 			return nullptr;
 		}
 
 		if (!GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Asset))
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("Failed to open the asset editor for ML Deformer asset '%s'"), *Asset->GetName());
+			UE_LOGF(LogMLDeformer, Error, "Failed to open the asset editor for ML Deformer asset '%ls'", *Asset->GetName());
 			return nullptr;
 		}
 
@@ -76,7 +76,7 @@ namespace UE::MLDeformer
 		FMLDeformerEditorToolkit* Editor = static_cast<FMLDeformerEditorToolkit*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Asset, true));
 		if (Editor == nullptr)
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("Failed to open asset editor for ML Deformer asset %s, as we couldn't find the editor."), *Asset->GetName());
+			UE_LOGF(LogMLDeformer, Error, "Failed to open asset editor for ML Deformer asset %ls, as we couldn't find the editor.", *Asset->GetName());
 			return nullptr;
 		}
 
@@ -92,7 +92,7 @@ namespace UE::MLDeformer
 		UMLDeformerAsset* Asset = Cast<UMLDeformerAsset>(Object);
 		if (Asset == nullptr)
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("Failed to load ML Deformer asset from '%s'"), *AssetName);
+			UE_LOGF(LogMLDeformer, Error, "Failed to load ML Deformer asset from '%ls'", *AssetName);
 			return nullptr;
 		}
 
@@ -104,7 +104,7 @@ namespace UE::MLDeformer
 		FProperty* Property = Model->GetClass()->FindPropertyByName(PropertyName);
 		if (Property == nullptr)
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("Failed to find property '%s' in class '%s'"), *PropertyName.ToString(), *Model->GetName());
+			UE_LOGF(LogMLDeformer, Error, "Failed to find property '%ls' in class '%ls'", *PropertyName.ToString(), *Model->GetName());
 			return false;
 		}
 

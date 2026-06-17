@@ -48,14 +48,14 @@ public:
 
 	UE_API TSharedRef<ITableRow> GenerateRow(FCurveEditorTreeItemID ItemID, const TSharedRef<STableViewBase>& OwnerTable);
 	
+	UE_API void GetTreeItemChildren(FCurveEditorTreeItemID Parent, TArray<FCurveEditorTreeItemID>& OutChildren);
+
 private:
 
 	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
 
-
-	UE_API void GetTreeItemChildren(FCurveEditorTreeItemID Parent, TArray<FCurveEditorTreeItemID>& OutChildren);
 
 	UE_API void OnTreeSelectionChanged(FCurveEditorTreeItemID, ESelectInfo::Type);
 
@@ -68,6 +68,12 @@ private:
 	UE_API void RefreshTreeWidgetSelection();
 
 	UE_API void ToggleExpansionState(bool bRecursive);
+
+	UE_API void ExpandAllNodes();
+
+	UE_API void CollapseAllNodes();
+
+	UE_API FCurveEditorTreeItemID FindVisibleSelectionProxy(const FCurveEditorTreeItemID InItemID) const;
 
 private:
 

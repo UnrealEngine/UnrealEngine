@@ -14,6 +14,7 @@
 #include "Modules/MemoryModule.h"
 #include "Modules/ModuleManager.h"
 #include "Modules/NetProfilerModule.h"
+#include "Modules/ObjectModule.h"
 #include "Modules/PlatformEventsModule.h"
 #include "Modules/StatsModule.h"
 #include "Modules/TasksModule.h"
@@ -49,6 +50,7 @@ private:
 	TraceServices::FPlatformEventsModule PlatformEventsModule;
 	TraceServices::FTasksModule TasksModule;
 	TraceServices::FCookProfilerModule CookProfilingModule;
+	TraceServices::FObjectModule ObjectModule;
 };
 
 TSharedPtr<TraceServices::IAnalysisService> FTraceServicesModule::GetAnalysisService()
@@ -104,7 +106,7 @@ void FTraceServicesModule::StartupModule()
 
 	// Load the analysis module.
 	IModuleInterface& TraceAnalysisModule = FModuleManager::LoadModuleChecked<IModuleInterface>("TraceAnalysis");
-	
+
 	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &TimingProfilerModule);
 	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &CsvProfilerModule);
 	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &CountersModule);
@@ -116,12 +118,14 @@ void FTraceServicesModule::StartupModule()
 	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &MemoryModule);
 	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &TasksModule);
 	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &CookProfilingModule);
+	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &ObjectModule);
 }
 
 void FTraceServicesModule::ShutdownModule()
 {
 	LLM_SCOPE_BYTAG(Insights_TraceServices);
 
+	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &ObjectModule);
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &CookProfilingModule);
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &TasksModule);
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &MemoryModule);

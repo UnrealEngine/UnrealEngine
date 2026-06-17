@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Generators/SoundWaveScrubber.h"
+#include "Sound/SoundWaveProxyPlayer.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundWaveScrubber)
@@ -21,14 +22,15 @@ FSoundWaveScrubber::~FSoundWaveScrubber()
 {
 }
 
-void FSoundWaveScrubber::Init(FSoundWaveProxyPtr InSoundWaveProxyPtr, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds)
+void FSoundWaveScrubber::Init(TSharedRef<const FSoundWaveProxy> InSoundWaveProxyRef, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds)
 {
-	check(InSoundWaveProxyPtr.IsValid());
-	SoundWaveProxyPtr = InSoundWaveProxyPtr;
+	SoundWaveDataPtr = InSoundWaveProxyRef->GetSoundWaveDataRef();
+	check(SoundWaveDataPtr.IsValid());
+	check(InSampleRate > 0);
 
 	AudioMixerSampleRate = InSampleRate;
-	SourceFileSampleRate = SoundWaveProxyPtr->GetSampleRate();
-	SourceFileDurationSeconds = SoundWaveProxyPtr->GetDuration();
+	SourceFileSampleRate = SoundWaveDataPtr->GetSampleRate();
+	SourceFileDurationSeconds = SoundWaveDataPtr->GetDuration();
 	NumChannels = InNumChannels;
 
 	TargetGrainDurationRange = { 0.4f, 0.05f };
@@ -48,6 +50,17 @@ void FSoundWaveScrubber::Init(FSoundWaveProxyPtr InSoundWaveProxyPtr, float InSa
 
 	// This could result in a decoder error if there is an issue with the sound wave proxy
 	DecodeToDataChunk(DecodedChunks[0], DecoderSeekTimeSeconds);
+}
+
+void FSoundWaveScrubber::Init(FSoundWaveProxyPtr InSoundWaveProxyPtr, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds)
+{
+	if (!ensure(InSoundWaveProxyPtr))
+	{
+		return;
+	}
+
+	TSharedRef<const FSoundWaveProxy> ProxyRef = InSoundWaveProxyPtr->AsShared();
+	this->Init(ProxyRef, InSampleRate, InNumChannels, InPlayheadTimeSeconds);
 }
 
 int32 FSoundWaveScrubber::GetDecodedDataChunkIndexForCurrentReadIndex(int32 InReadFrameIndex)
@@ -106,32 +119,35 @@ void FSoundWaveScrubber::DecodeToDataChunk(FDecodedDataChunk& InOutDataChunk, fl
 	check(SourceFileSampleRate > 0.0f);
 	check(InDecoderSeekTimeSeconds >= 0.0f);
 	check(NumChannels > 0);
-	check(SoundWaveProxyPtr.IsValid());
+	check(SoundWaveDataPtr.IsValid());
 
-	if (!SoundWaveProxyReaderPtr.IsValid())
+	if (!SoundWaveProxyPlayerPtr.IsValid())
 	{
 		// Make sure we haven't already tried to create a proxy reader (decoder)
 		check(!bHasErrorWithDecoder);
 
-		// Create the proxy reader, which is our decoder. Initialize it at the initial playhead time
-		FSoundWaveProxyReader::FSettings ProxyReaderSettings;
-		ProxyReaderSettings.MaxDecodeSizeInFrames = DecodedAudioSizeInSeconds * SourceFileSampleRate;
-		ProxyReaderSettings.StartTimeInSeconds = InDecoderSeekTimeSeconds;
-		SoundWaveProxyReaderPtr = FSoundWaveProxyReader::Create(SoundWaveProxyPtr.ToSharedRef(), ProxyReaderSettings);
+		// Create the proxy player, which is our decoder. Initialize it at the initial playhead time
+		int32 SourceFileNumChanels = SoundWaveDataPtr->GetNumChannels();
+		FSoundWaveProxyPlayer::FSettings ProxyPlayerSettings(SourceFileSampleRate, SourceFileNumChanels);
+		ProxyPlayerSettings.MaxDecodeSizeFrames = DecodedAudioSizeInSeconds * SourceFileSampleRate;
+		SoundWaveProxyPlayerPtr = FSoundWaveProxyPlayer::Create(ProxyPlayerSettings);
+		SoundWaveProxyPlayerPtr->SetSoundWave(SoundWaveDataPtr.ToSharedRef());
 
-		if (!SoundWaveProxyReaderPtr.IsValid())
+		if (!SoundWaveProxyPlayerPtr->IsPlayerValid())
 		{
 			bHasErrorWithDecoder = true;
-			UE_LOG(LogAudioMixer, Warning, TEXT("Unable to make a sound wave proxy reader for sound wave '%s' in the sound wave scrubber."), *SoundWaveProxyPtr->GetFName().ToString());
+			UE_LOGF(LogAudioMixer, Warning, "Unable to make a Sound Wave Proxy Player for sound wave '%ls' in the sound wave scrubber.", *SoundWaveDataPtr->GetFName().ToString());
 			return;
 		}
+
+		SoundWaveProxyPlayerPtr->SeekToTime(InDecoderSeekTimeSeconds);
 	}
 	else
 	{
-		check(SoundWaveProxyReaderPtr.IsValid());
+		check(SoundWaveProxyPlayerPtr.IsValid());
 		float DecoderSeekTimeSeconds = InDecoderSeekTimeSeconds;
-		// If proxy reader already exists, then simply seek the decoder to the desired location
-		SoundWaveProxyReaderPtr->SeekToTime(DecoderSeekTimeSeconds);
+		// If proxy player already exists, then simply seek the decoder to the desired location
+		SoundWaveProxyPlayerPtr->SeekToTime(DecoderSeekTimeSeconds);
 	}
 
 	InOutDataChunk.FrameStart = InDecoderSeekTimeSeconds * AudioMixerSampleRate;
@@ -143,7 +159,7 @@ void FSoundWaveScrubber::DecodeToDataChunk(FDecodedDataChunk& InOutDataChunk, fl
 	InOutDataChunk.PCMAudio.AddUninitialized(DecodedAudioSize);
 
 	// This does the actual decoding of the audio to match the size of the input buffer
-	SoundWaveProxyReaderPtr->PopAudio(InOutDataChunk.PCMAudio);
+	SoundWaveProxyPlayerPtr->GenerateSourceAudio(InOutDataChunk.PCMAudio);
 
 	// Check if we need to do SRC. If we do, this will change the allocated 
 	// size (potentially expanding or shrinking) to match 
@@ -159,8 +175,11 @@ void FSoundWaveScrubber::DecodeToDataChunk(FDecodedDataChunk& InOutDataChunk, fl
 
 FSoundWaveScrubber::FGrain FSoundWaveScrubber::SpawnGrain()
 {
-	// Make sure we don't have a decoder error when we're trying to spawn grains
-	check(!bHasErrorWithDecoder);
+	// If we have a decoder error, spawn null grains vs asserting
+	if (bHasErrorWithDecoder)
+	{
+		return { 0 };
+	}
 	
 	// Try to retrieve a decoded data chunk for the current read frame based on the curret, interpolated playhead time seconds value
 	int32 CurrentReadFrame = CurrentPlayheadTimeSeconds.GetValue() * AudioMixerSampleRate;
@@ -169,7 +188,11 @@ FSoundWaveScrubber::FGrain FSoundWaveScrubber::SpawnGrain()
 	{
 		DecodedDataChunkIndex = DecodeDataChunkIndexForCurrentReadIndex(CurrentReadFrame);
 	}
-	check(DecodedDataChunkIndex != INDEX_NONE);
+
+	if (!ensureMsgf(DecodedDataChunkIndex != INDEX_NONE, TEXT("Failed to retreived decoded chunk for read frame index: %d"), CurrentReadFrame))
+	{
+		return { 0 };
+	}
 
 	// Get the grain runtime data for the new grain spawn
 	FGrain NewGrain;
@@ -220,7 +243,7 @@ int32 FSoundWaveScrubber::RenderAudio(TArrayView<float>& OutAudio)
 
 	// If we have an error with our decoder, we don't need to render audio
 	// To avoid spamming, we'll allow it to render silence
-	if (bHasErrorWithDecoder)
+	if (bHasErrorWithDecoder || !SoundWaveDataPtr.IsValid())
 	{
 		return OutAudio.Num();
 	}
@@ -291,7 +314,11 @@ int32 FSoundWaveScrubber::RenderAudio(TArrayView<float>& OutAudio)
 	{
 		if (!ActiveGrains.Num())
 		{
-			ActiveGrains.Add(SpawnGrain());
+			FSoundWaveScrubber::FGrain NewGrain = SpawnGrain();
+			if (NewGrain.GrainDurationFrames > 0)
+			{
+				ActiveGrains.Add(NewGrain);
+			}
 
 			NumFramesTillNextGrainSpawn = CurrentHalfGrainDurationFrames;
 		}
@@ -303,9 +330,12 @@ int32 FSoundWaveScrubber::RenderAudio(TArrayView<float>& OutAudio)
 
 		while (RemainingFrames > 0)
 		{
-			// This renders the currently active grains (which should only ever max 2 grains)
-			// starting from the given start render frame and for the  numbe of indicated frames
-			RenderActiveGrains(OutAudio, StartRenderFrame, NumFramesToRender);
+			if (ActiveGrains.Num() > 0)
+			{
+				// This renders the currently active grains (which should only ever max 2 grains)
+				// starting from the given start render frame and for the  numbe of indicated frames
+				RenderActiveGrains(OutAudio, StartRenderFrame, NumFramesToRender);
+			}
 
 			// Update the number of frames rendered this render block
 			NumFramesRendered += NumFramesToRender;
@@ -321,7 +351,11 @@ int32 FSoundWaveScrubber::RenderAudio(TArrayView<float>& OutAudio)
 			{
 				// Spawn a new grain with a frame start 
 				StartRenderFrame = NumFrames - RemainingFrames;
-				ActiveGrains.Add(SpawnGrain());
+				FSoundWaveScrubber::FGrain NewGrain = SpawnGrain(); 
+				if (NewGrain.GrainDurationFrames > 0)
+				{
+					ActiveGrains.Add(NewGrain);
+				}
 
 				// If we still have frames remaining in the buffer, then 
 				NumFramesTillNextGrainSpawn = CurrentHalfGrainDurationFrames;
@@ -336,6 +370,15 @@ int32 FSoundWaveScrubber::RenderAudio(TArrayView<float>& OutAudio)
 
 void FSoundWaveScrubber::UpdateGrainDecodeData(FGrain& InGrain)
 {
+	// Check for invalid chunk index 
+	if (!ensureMsgf(DecodedChunks.IsValidIndex(InGrain.DecodedDataChunkIndex), TEXT("Decoded data chunk index was invalid: %d"), InGrain.DecodedDataChunkIndex))
+	{
+		// If the index is invalid, finish the grain by setting it's rendered frame count to the grain duration. This kills the grain.
+		InGrain.DecodedDataChunkIndex = INDEX_NONE;
+		InGrain.CurrentRenderedFramesCount = InGrain.GrainDurationFrames;
+		return;
+	}
+
 	FDecodedDataChunk& DecodedData = DecodedChunks[InGrain.DecodedDataChunkIndex];
 
 	// Total number of frames of decoded data in the chunk
@@ -344,25 +387,63 @@ void FSoundWaveScrubber::UpdateGrainDecodeData(FGrain& InGrain)
 	// The number of frames that this grain is offset from the decoded data
 	int32 NumFramesOffsetInDecodedData = InGrain.CurrentReadFrame - DecodedData.FrameStart;
 	int32 NumFramesPossibleToRenderInChunk = NumReadFramesInDecodedData - NumFramesOffsetInDecodedData;
-	check(NumFramesPossibleToRenderInChunk >= 0);
 
+	// If our current grain chunk is out of range of the current chunk, lets re-acquire the chunk
+	// note this can happen to slight SRC rounding errors, etc.
+	if (NumFramesOffsetInDecodedData < 0 || NumFramesPossibleToRenderInChunk < 0)
+	{
+		// first decrement the current decoded data chunk
+		DecodedData.NumGrainsUsingChunk = FMath::Max(DecodedData.NumGrainsUsingChunk - 1, 0);
+		int32 NewIndex = GetDecodedDataChunkIndexForCurrentReadIndex(InGrain.CurrentReadFrame);
+		if (NewIndex == INDEX_NONE)
+		{
+			NewIndex = DecodeDataChunkIndexForCurrentReadIndex(InGrain.CurrentReadFrame);
+		}
+
+		// Failed to reacquire the decode chunk
+		if (!ensureMsgf(NewIndex != INDEX_NONE, TEXT("Failed to reacquire decode chunk in soundwave scrubber at current read frame: %d"), InGrain.CurrentReadFrame))
+		{
+			InGrain.DecodedDataChunkIndex = INDEX_NONE;
+			InGrain.CurrentRenderedFramesCount = InGrain.GrainDurationFrames;
+			return;
+		}
+
+		// Update the grain to the refreshed decode chunk
+		InGrain.DecodedDataChunkIndex = NewIndex;
+		DecodedChunks[InGrain.DecodedDataChunkIndex].NumGrainsUsingChunk++;
+	}
 	// If we've totally consumed this decoded audio chunk, we need to get a new decoded audio chunk
-	if (!NumFramesPossibleToRenderInChunk)
+	else if (NumFramesPossibleToRenderInChunk == 0)
 	{
 		// We're no longer using this decoded audio chunk
-		DecodedData.NumGrainsUsingChunk--;
-		check(DecodedData.NumGrainsUsingChunk >= 0);
+		DecodedData.NumGrainsUsingChunk  = FMath::Max(DecodedData.NumGrainsUsingChunk - 1, 0);
 
-		InGrain.DecodedDataChunkIndex = GetDecodedDataChunkIndexForCurrentReadIndex(InGrain.CurrentReadFrame);
-		if (InGrain.DecodedDataChunkIndex == INDEX_NONE)
+		int32 NewIndex = GetDecodedDataChunkIndexForCurrentReadIndex(InGrain.CurrentReadFrame);
+		if (NewIndex == INDEX_NONE)
 		{
-			InGrain.DecodedDataChunkIndex = DecodeDataChunkIndexForCurrentReadIndex(InGrain.CurrentReadFrame);
+			NewIndex = DecodeDataChunkIndexForCurrentReadIndex(InGrain.CurrentReadFrame);
 		}
-		check(InGrain.DecodedDataChunkIndex != INDEX_NONE);
+		if (!ensureMsgf(NewIndex != INDEX_NONE, TEXT("Couldn't find a decoded data chunk for current read frame: %d"), InGrain.CurrentReadFrame))
+		{
+			// Kill the grain
+			InGrain.DecodedDataChunkIndex = INDEX_NONE;
+			InGrain.CurrentRenderedFramesCount = InGrain.GrainDurationFrames;
+			return;
+		}
 
-		check(InGrain.CurrentReadFrame >= DecodedChunks[InGrain.DecodedDataChunkIndex].FrameStart);
-		check(InGrain.CurrentReadFrame < DecodedChunks[InGrain.DecodedDataChunkIndex].FrameStart + DecodedChunks[InGrain.DecodedDataChunkIndex].PCMAudio.Num() / NumChannels);
+		// Defensive, non-fatal range validation
+		// We very rarely get out-of-range due to slight rounding errors.
+		const int32 NewFrameStart = DecodedChunks[NewIndex].FrameStart;
+		const int32 NewFrameEnd = NewFrameStart + DecodedChunks[NewIndex].PCMAudio.Num() / NumChannels;
+		if (!ensureMsgf(InGrain.CurrentReadFrame >= NewFrameStart && InGrain.CurrentReadFrame < NewFrameEnd, TEXT("Current read frame (%d) is out of range [%d, %d)."), InGrain.CurrentReadFrame, NewFrameStart, NewFrameEnd))
+		{
+			// We're out of range, kill the grain
+			InGrain.CurrentRenderedFramesCount = InGrain.GrainDurationFrames;
+			return;
+		}
 
+		// this chunk is good and we're in the right range
+		InGrain.DecodedDataChunkIndex = NewIndex;
 		DecodedChunks[InGrain.DecodedDataChunkIndex].NumGrainsUsingChunk++;
 	}
 }
@@ -379,15 +460,22 @@ void FSoundWaveScrubber::RenderActiveGrains(TArrayView<float>& OutAudio, int32 I
 		// This is the number of frames we have left to render for this grain
 		int32 NumFramesLeftInGrain = Grain.GrainDurationFrames - Grain.CurrentRenderedFramesCount;
 		int32 NumFramesLeftToRender = FMath::Min(NumFramesToRender, NumFramesLeftInGrain);
-		check(NumFramesLeftToRender > 0);
+		NumFramesLeftToRender = FMath::Max(NumFramesLeftToRender, 0);
 
 		int32 GrainWriteIndex = InStartFrame;
 
-		bool bGrainFinished = false;
+		bool bGrainFinished = (NumFramesLeftInGrain == 0);
 		while (NumFramesLeftToRender > 0 && !bGrainFinished)
 		{
 			// Make sure we have a valid decode data chunk ready for rendering
 			UpdateGrainDecodeData(Grain);
+
+			// It's possible we still don't have a valid decoded data chunk index
+			if (!DecodedChunks.IsValidIndex(Grain.DecodedDataChunkIndex))
+			{
+				bGrainFinished = true;
+				break;
+			}
 
 			// Retrieve the decoded data.
 			const FDecodedDataChunk& DecodedData = DecodedChunks[Grain.DecodedDataChunkIndex];
@@ -396,16 +484,13 @@ void FSoundWaveScrubber::RenderActiveGrains(TArrayView<float>& OutAudio, int32 I
 			int32 NumReadFramesInDecodedData = DecodedData.PCMAudio.Num() / NumChannels;
 
 			// The number of frames that this grain is offset from the decoded data
-			int32 NumFramesOffsetInDecodedData = Grain.CurrentReadFrame - DecodedData.FrameStart;
-			check(NumFramesOffsetInDecodedData >= 0);
-
-			int32 NumFramesPossibleToRenderInChunk = NumReadFramesInDecodedData - NumFramesOffsetInDecodedData;
-			check(NumFramesPossibleToRenderInChunk >= 0);
+			int32 NumFramesOffsetInDecodedData = FMath::Max(Grain.CurrentReadFrame - DecodedData.FrameStart, 0);
+			int32 NumFramesPossibleToRenderInChunk = FMath::Max(NumReadFramesInDecodedData - NumFramesOffsetInDecodedData, 0);
 
 			// This may completely consume the decoded chunk here, so only render the maximum number of frames in the 
 			// chunk. if NumFramesToRender is smaller than that, then we won't completely consume the decoded data
 			int32 NumFramesToRenderInThisChunk = FMath::Min(NumFramesPossibleToRenderInChunk, NumFramesLeftToRender);
-			check(NumFramesToRenderInThisChunk >= 0);
+			NumFramesToRenderInThisChunk = FMath::Max(NumFramesToRenderInThisChunk, 0);
 
 			int32 SampleWriteIndex = GrainWriteIndex * NumChannels;
 			int32 SampleReadIndex = NumFramesOffsetInDecodedData * NumChannels;
@@ -446,18 +531,32 @@ void FSoundWaveScrubber::RenderActiveGrains(TArrayView<float>& OutAudio, int32 I
 		// If the grain has finished, then remove it from the active grain list
 		if (bGrainFinished)
 		{
-			DecodedChunks[Grain.DecodedDataChunkIndex].NumGrainsUsingChunk--;
-			check(DecodedChunks[Grain.DecodedDataChunkIndex].NumGrainsUsingChunk >= 0);
+			if (DecodedChunks.IsValidIndex(Grain.DecodedDataChunkIndex))
+			{
+				FDecodedDataChunk& DataChunk = DecodedChunks[Grain.DecodedDataChunkIndex];
+				DataChunk.NumGrainsUsingChunk = FMath::Max(DataChunk.NumGrainsUsingChunk - 1, 0);
+			}
 			ActiveGrains.RemoveAtSwap(GrainIndex, EAllowShrinking::No);
-			NumActiveGrains--;
+			NumActiveGrains = FMath::Max(NumActiveGrains - 1, 0);
 		}
 	}
 }
 
-void FSoundWaveScrubberGenerator::Init(FSoundWaveProxyPtr InSoundWaveProxyPtr, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds)
+void FSoundWaveScrubberGenerator::Init(TSharedRef<const FSoundWaveProxy> InSoundWaveProxyRef, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds)
 {
 	NumChannels = InNumChannels;
-	SoundWaveScrubber.Init(InSoundWaveProxyPtr, InSampleRate, InNumChannels, InPlayheadTimeSeconds);
+	SoundWaveScrubber.Init(InSoundWaveProxyRef, InSampleRate, InNumChannels, InPlayheadTimeSeconds);
+}
+
+void FSoundWaveScrubberGenerator::Init(FSoundWaveProxyPtr InSoundWaveProxyPtr, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds)
+{
+	if (!ensure(InSoundWaveProxyPtr))
+	{
+		return;
+	}
+
+	TSharedRef<const FSoundWaveProxy> ProxyRef = InSoundWaveProxyPtr->AsShared();
+	this->Init(ProxyRef, InSampleRate, InNumChannels, InPlayheadTimeSeconds);
 }
 
 void FSoundWaveScrubberGenerator::SetIsScrubbing(bool bInIsScrubbing)
@@ -512,12 +611,12 @@ ISoundGeneratorPtr UScrubbedSound::CreateSoundGenerator(const FSoundGeneratorIni
 
 	if (SoundWaveToScrub)
 	{
-		FSoundWaveProxyPtr SoundWaveProxyPtr = SoundWaveToScrub->CreateSoundWaveProxy();
+		TSharedRef<const FSoundWaveProxy> SoundWaveProxyRef = SoundWaveToScrub->GetSoundWaveProxy();
 
 		SoundWaveScrubber = ISoundGeneratorPtr(new FSoundWaveScrubberGenerator());
 
 		FSoundWaveScrubberGenerator* Scrubber = static_cast<FSoundWaveScrubberGenerator*>(SoundWaveScrubber.Get());
-		Scrubber->Init(SoundWaveProxyPtr, InParams.SampleRate, NumChannels, PlayheadTimeSeconds);
+		Scrubber->Init(SoundWaveProxyRef, InParams.SampleRate, NumChannels, PlayheadTimeSeconds);
 		Scrubber->SetIsScrubbing(bIsScrubbing);
 		Scrubber->SetIsScrubbingWhileStationary(bScrubWhileStationary);
 		Scrubber->SetGrainDurationRange(GrainDurationRange);

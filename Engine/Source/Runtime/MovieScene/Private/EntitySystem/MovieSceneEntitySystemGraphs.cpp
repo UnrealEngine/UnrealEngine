@@ -251,7 +251,7 @@ FString FMovieSceneEntitySystemGraph::ToString() const
 		TEXT("\tsubgraph cluster_flow_3 { label=\"Finalization\"; color=\"#aa42f5\";\n"),
 	};
 
-	FString ReferenceGraphString = TEXT("\tsubgraph cluster_references { label=\"Explicit Reference Graph (connections imply ownership)\"; color=\"#bfc74c\";\n");
+	FString ReferenceGraphString = "\tsubgraph cluster_references { label=\"Explicit Reference Graph (connections imply ownership)\"; color=\"#bfc74c\";\n";
 
 	TBitArray<> FlowFilter[4];
 	TBitArray<> ReferencedSystems;
@@ -419,8 +419,6 @@ void FMovieSceneEntitySystemGraph::ExecutePhase(UE::MovieScene::ESystemPhase Pha
 	using namespace UE::MovieScene;
 
 	const bool bCustomSchedulingEnabled = FEntitySystemScheduler::IsCustomSchedulingEnabled();
-
-	Linker->EntityManager.UpdateThreadingModel();
 
 	const EEntityThreadingModel ThreadingModel = Linker->EntityManager.GetThreadingModel();
 
@@ -602,9 +600,14 @@ void FMovieSceneEntitySystemGraph::Shutdown()
 
 	for (int32 Index = 0; Index < Nodes.Array.GetMaxIndex(); ++Index)
 	{
-		if (Nodes.Array.IsAllocated(Index))
+		// When reference elimination is enabled, it's possible for the pointers in this array
+		//    to become null during a GC pass which is also likely to be when Shutdown is called,
+		//    so we have to check for null here, even though that is not necessary if reference
+		//    elimination is disabled
+		UMovieSceneEntitySystem* System = Nodes.Array.IsAllocated(Index) ? Nodes.Array[Index].System : nullptr;
+		if (System)
 		{
-			Nodes.Array[Index].System->Abandon();
+			System->Abandon();
 		}
 	}
 

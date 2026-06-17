@@ -33,7 +33,7 @@ void FDiscoveryCommunication::SendMessage(FDiscoveryPacket InMessage, const FStr
 
 	if (SerializeResult.HasError())
 	{
-		UE_LOG(LogCPSDiscoveryCommunication, Error, TEXT("Invalid message: %s"), *(SerializeResult.StealError().GetMessage()));
+		UE_LOGF(LogCPSDiscoveryCommunication, Error, "Invalid message: %ls", *(SerializeResult.StealError().GetMessage()));
 		return;
 	}
 
@@ -57,7 +57,7 @@ void FDiscoveryCommunication::OnPacketArrived(const FArrayReaderPtr& InPayload, 
 	TProtocolResult<FDiscoveryPacket> DeserializeResult = FDiscoveryPacket::Deserialize(Payload);
 	if (DeserializeResult.HasError())
 	{
-		UE_LOG(LogCPSDiscoveryCommunication, Error, TEXT("Invalid message: %s"), *(DeserializeResult.StealError().GetMessage()));
+		UE_LOGF(LogCPSDiscoveryCommunication, Error, "Invalid message: %ls", *(DeserializeResult.StealError().GetMessage()));
 		return;
 	}
 

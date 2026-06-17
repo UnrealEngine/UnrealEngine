@@ -409,7 +409,7 @@ void FControlRigLayerInstanceProxy::ResetCounter(FAnimInstanceProxy* InAnimInsta
 //////////////////////////////////////////////////////////////////////////////////////////////////
 void FAnimNode_ControlRigInputPose::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
-	if (InputProxy)
+	if (InputProxy && InputProxy->GetAnimInstanceObject())
 	{
 		FAnimationInitializeContext InputContext(InputProxy);
 		if (InputPose.GetLinkNode())
@@ -425,7 +425,7 @@ void FAnimNode_ControlRigInputPose::Initialize_AnyThread(const FAnimationInitial
 
 void FAnimNode_ControlRigInputPose::CacheBones_AnyThread(const FAnimationCacheBonesContext& Context)
 {
-	if (InputProxy)
+	if (InputProxy && InputProxy->GetAnimInstanceObject())
 	{
 		FAnimationCacheBonesContext InputContext(InputProxy);
 		if (InputPose.GetLinkNode())
@@ -441,7 +441,7 @@ void FAnimNode_ControlRigInputPose::CacheBones_AnyThread(const FAnimationCacheBo
 
 void FAnimNode_ControlRigInputPose::Update_AnyThread(const FAnimationUpdateContext& Context)
 {
-	if (InputProxy)
+	if (InputProxy && InputProxy->GetAnimInstanceObject())
 	{
 		FAnimationUpdateContext InputContext = Context.WithOtherProxy(InputProxy);
 		if (FAnimNode_Base* InputNode = InputPose.GetLinkNode())
@@ -461,7 +461,7 @@ void FAnimNode_ControlRigInputPose::Update_AnyThread(const FAnimationUpdateConte
 
 void FAnimNode_ControlRigInputPose::Evaluate_AnyThread(FPoseContext& Output)
 {
-	if (InputProxy)
+	if (InputProxy && InputProxy->GetAnimInstanceObject())
 	{
 		FBoneContainer& RequiredBones = InputProxy->GetRequiredBones();
 		if (RequiredBones.IsValid())
@@ -497,7 +497,7 @@ void FAnimNode_ControlRigInputPose::GatherDebugData(FNodeDebugData& DebugData)
 	FString DebugLine = DebugData.GetNodeName(this);
 	DebugData.AddDebugItem(DebugLine);
 
-	if (InputProxy)
+	if (InputProxy && InputProxy->GetAnimInstanceObject())
 	{
 		if (InputPose.GetLinkNode())
 		{

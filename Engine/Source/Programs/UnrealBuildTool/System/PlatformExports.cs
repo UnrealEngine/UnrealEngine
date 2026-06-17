@@ -11,7 +11,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// General platform support functions, exported for UAT
 	/// </summary>
-	public class PlatformExports
+	public static class PlatformExports
 	{
 		/// <summary>
 		/// Checks whether the given platform is available
@@ -104,7 +104,7 @@ namespace UnrealBuildTool
 		/// <param name="Platform">Platform to check</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <returns>True if the platform supports the parallel executor in UAT</returns>
-		[Obsolete]
+		[Obsolete("Deprecated in UE5.8. All platforms support the parallel executor")]
 		public static bool CanUseParallelExecutor(UnrealTargetPlatform Platform, ILogger Logger)
 		{
 			return true;

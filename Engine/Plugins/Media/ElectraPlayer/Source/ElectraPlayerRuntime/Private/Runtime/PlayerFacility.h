@@ -29,6 +29,9 @@ namespace Electra
 			MP4PlaylistReader,
 			MP4Playlist,
 			MP4StreamReader,
+			ISOBMFFPlaylistReader,
+			ISOBMFFPlaylist,
+			ISOBMFFStreamReader,
 			MKVPlaylistReader,
 			MKVPlaylist,
 			MKVStreamReader,
@@ -90,6 +93,12 @@ namespace Electra
 					return TEXT("MP4 playlist");
 				case EFacility::MP4StreamReader:
 					return TEXT("MP4 reader");
+				case EFacility::ISOBMFFPlaylistReader:
+					return TEXT("ISOBMFF playlist reader");
+				case EFacility::ISOBMFFPlaylist:
+					return TEXT("ISOBMFF playlist");
+				case EFacility::ISOBMFFStreamReader:
+					return TEXT("ISOBMFF reader");
 				case EFacility::LicenseKey:
 					return TEXT("License key");
 				case EFacility::DASHMPDReader:

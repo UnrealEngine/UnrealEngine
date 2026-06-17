@@ -7,7 +7,7 @@
 #include "../SceneData.ush"
 #include "../WaveOpUtil.ush"
 #include "../BoneTransform.ush"
-#include "../Skinning/SkinningDataDecode.ush"
+#include "../Skinning/SkinningSceneDataDecode.ush"
 #include "/Engine/Shared/NaniteDefinitions.h"
 #include "/Engine/Shared/SkinningDefinitions.h"
 #include "/Engine/Shared/HLSLStaticAssert.h"
@@ -32,6 +32,7 @@
 #define NANITE_CLUSTER_TYPE_UNKNOWN		0
 #define NANITE_CLUSTER_TYPE_TRIANGLES	1
 #define NANITE_CLUSTER_TYPE_VOXELS		2
+#define NANITE_CLUSTER_TYPE_CURVES		3
 
 uint GetHWClusterCounterIndex(uint InRenderFlags)
 {
@@ -98,6 +99,7 @@ struct FCluster
 	bool	bHasTangents;
 	bool	bSkinning;
 	bool	bVoxel;
+	bool	bCurve;
 	uint	NumUVs;
 	uint	ColorMode;
 	uint	UVBitOffsets;
@@ -132,6 +134,18 @@ struct FCluster
 
 	uint	BrickDataOffset;
 	uint	BrickDataNum;
+
+	uint 	NumCurves;
+	uint	NumPointsPerCurve;
+
+	bool	CompileTimeCouldBeCurve;
+	bool	bHasCurveRadius;
+	uint	CurveRadiusBits;
+	float	CurveRadiusScale;
+	uint	CurveFadingIndex;
+
+	float	ParentLODError;
+	float	ParentSphereBoundRadius;
 };
 
 struct FBrick
@@ -165,6 +179,8 @@ struct FHierarchyNodeSlice
 	uint	NumChildren;
 	uint	ResourcePageRangeKey;
 	uint 	AssemblyTransformIndex;
+	uint	NumBones;
+	uint	BoneIndicesOffsetInDwords;
 	bool	bEnabled;
 	bool	bLoaded;
 	bool	bLeaf;
@@ -194,6 +210,7 @@ struct FNaniteView
 
 	float3x3	FirstPersonTransform;
 	float3x3	PrevFirstPersonTransform;
+	float3x3	InvFirstPersonTransform;
 
 	float4		TranslatedGlobalClipPlane;
 
@@ -227,6 +244,7 @@ struct FNaniteView
 	uint		LightingChannelMask;
 	int			SceneRendererPrimaryViewId;
 	float2		DynamicDepthCullRange;
+	uint		FrameIndex;
 };
 
 struct FInstanceDraw
@@ -250,6 +268,7 @@ struct FNaniteFullscreenVSToPS
 	#define ClusterPageData			NaniteRayTracing.ClusterPageData
 	#define HierarchyBuffer			NaniteRayTracing.HierarchyBuffer
 	#define RayTracingDataBuffer	NaniteRayTracing.RayTracingDataBuffer
+	#define UsingCLAS				NaniteRayTracing.UsingCLAS
 
 	// These parameters shouldn't be used in RT shaders
 	#define RenderFlags				0
@@ -267,6 +286,8 @@ struct FNaniteFullscreenVSToPS
 	#define InvDiceRate				NaniteRaster.InvDiceRate
 	#define RenderFlags				NaniteRaster.RenderFlags
 	#define DebugFlags				NaniteRaster.DebugFlags
+	#define CurveSubdivisionThreshold   NaniteRaster.CurveSubdivisionThreshold
+	#define CurveSubdivisionMaxSegments NaniteRaster.CurveSubdivisionMaxSegments
 #else
 	uint4 							PageConstants;
 	uint							MaxNodes;
@@ -276,6 +297,8 @@ struct FNaniteFullscreenVSToPS
 	float							InvDiceRate;
 	uint							RenderFlags;
 	uint							DebugFlags;
+	float							CurveSubdivisionThreshold;
+	uint							CurveSubdivisionMaxSegments;
 #endif
 
 #if NANITE_USE_SHADING_UNIFORM_BUFFER
@@ -432,37 +455,9 @@ FVisibleCluster GetVisibleCluster( uint ClusterIdx, bool bHasPageData )
 #endif
 }
 
-bool IsVisibleClusterIndexImposter(uint ClusterIndex)
-{
-#if NANITE_IMPOSTERS_SUPPORTED
-	return ClusterIndex >= (1 << 24);
-#else
-	return false;
-#endif
-}
-
 FVisibleCluster GetVisibleCluster( uint ClusterIndex )
 {
-	FVisibleCluster VisibleCluster;
-
-#if NANITE_IMPOSTERS_SUPPORTED
-	if( IsVisibleClusterIndexImposter(ClusterIndex) )
-	{
-		// Couldn't have been stored so signals this is an imposter
-		VisibleCluster.Flags = 1 << NANITE_NUM_CULLING_FLAG_BITS;
-		VisibleCluster.ViewId = 0;	// TODO
-		VisibleCluster.InstanceId = BitFieldExtractU32( ClusterIndex, NANITE_MAX_INSTANCES_BITS - 1, 1 );
-		VisibleCluster.AssemblyTransformIndex = uint32(-1);
-		VisibleCluster.PageIndex = 0;
-		VisibleCluster.ClusterIndex = ClusterIndex & 1;
-	}
-	else
-#endif
-	{
-		VisibleCluster = GetVisibleCluster( ClusterIndex, false );
-	}
-
-	return VisibleCluster;
+	return GetVisibleCluster( ClusterIndex, false );
 }
 
 bool IsValidHierarchyAssemblyTransformIndex(uint Index)
@@ -530,9 +525,6 @@ FCluster UnpackCluster(uint4 ClusterData[NANITE_NUM_PACKED_CLUSTER_FLOAT4S], FPa
 	Cluster.DecodeInfoOffset	= BitFieldExtractU32(ClusterData[5].y, 22,  0);
 	Cluster.bHasTangents		= BitFieldExtractU32(ClusterData[5].y,  1, 22);
 	Cluster.bSkinning			= BitFieldExtractU32(ClusterData[5].y,  1, 23);
-	Cluster.bVoxel				=	ClusterType == NANITE_CLUSTER_TYPE_TRIANGLES ? false :
-									ClusterType == NANITE_CLUSTER_TYPE_VOXELS ? true :
-									(Cluster.NumTris == 0) && NANITE_VOXEL_DATA;
 	Cluster.NumUVs				= BitFieldExtractU32(ClusterData[5].y,  3, 24);
 	Cluster.ColorMode			= BitFieldExtractU32(ClusterData[5].y,  1, 27);
 	Cluster.UVBitOffsets		= ClusterData[5].z;
@@ -543,6 +535,22 @@ FCluster UnpackCluster(uint4 ClusterData[NANITE_NUM_PACKED_CLUSTER_FLOAT4S], FPa
 
 	Cluster.BrickDataOffset		= BitFieldExtractU32(ClusterData[6].y, 22,  0);
 	Cluster.BrickDataNum		= BitFieldExtractU32(ClusterData[6].y, 10, 22);
+
+	Cluster.NumCurves			= BitFieldExtractU32(ClusterData[6].z, 8, 0);
+	Cluster.NumPointsPerCurve	= BitFieldExtractU32(ClusterData[6].z, 8, 8);
+
+	Cluster.bVoxel				=	(ClusterType == NANITE_CLUSTER_TYPE_TRIANGLES || ClusterType == NANITE_CLUSTER_TYPE_CURVES) ? false :
+									ClusterType == NANITE_CLUSTER_TYPE_VOXELS ? true :
+									(Cluster.NumTris == 0 && Cluster.NumCurves == 0) && NANITE_VOXEL_DATA;
+	Cluster.bCurve				= ClusterType == NANITE_CLUSTER_TYPE_CURVES ? true : (Cluster.NumCurves > 0) && NANITE_CURVE_DATA;
+	Cluster.CompileTimeCouldBeCurve = ClusterType == NANITE_CLUSTER_TYPE_UNKNOWN || ClusterType == NANITE_CLUSTER_TYPE_CURVES;
+
+	Cluster.CurveRadiusScale	= Unpack10F(BitFieldExtractU32(ClusterData[6].z, 10, 16));
+	Cluster.CurveRadiusBits		= BitFieldExtractU32(ClusterData[6].z, 4, 26);
+	Cluster.bHasCurveRadius 	= BitFieldExtractU32(ClusterData[6].z, 1, 30) && Cluster.bCurve;
+	Cluster.CurveFadingIndex	= BitFieldExtractU32(ClusterData[6].y, 10, 22); // Aliased with BrickDataNum, since Curve and Voxel are mutually exclusive
+	Cluster.ParentLODError 		= f16tof32(ClusterData[6].w);
+	Cluster.ParentSphereBoundRadius= f16tof32(ClusterData[6].w>>16);
 
 	// Material Table Range Encoding (32 bits)
 	// uint TriStart        :  8;  // max 128 triangles
@@ -594,7 +602,7 @@ FCluster UnpackCluster(uint4 ClusterData[NANITE_NUM_PACKED_CLUSTER_FLOAT4S], FPa
 		Cluster.VertReuseBatchInfo = 0;
 	}
 
-	Cluster.MaterialTotalLength = Cluster.bVoxel ? Cluster.BrickDataNum : Cluster.NumTris;
+	Cluster.MaterialTotalLength = Cluster.bVoxel ? Cluster.BrickDataNum : (Cluster.bCurve ? Cluster.NumCurves : Cluster.NumTris);
 
 	const uint ClusterBoneInfluenceAddress = PageBaseAddress + NANITE_GPU_PAGE_HEADER_SIZE + NANITE_NUM_PACKED_CLUSTER_FLOAT4S * 16 * PageHeader.NumClusters;
 	uint VoxelBoneInfluenceAddress = ClusterBoneInfluenceAddress + PageHeader.NumClusters * PageHeader.MaxClusterBoneInfluences * (uint)sizeof(FClusterBoneInfluence);
@@ -678,11 +686,11 @@ FCluster GetCluster(uint PageIndex, uint ClusterIndex, uint ClusterType = NANITE
 	return GetCluster(ClusterPageData, PageHeader, PageBaseAddress, ClusterIndex, ClusterType);
 }
 
-FHierarchyNodeSlice UnpackHierarchyNodeSlice(uint4 RawData0, uint4 RawData1, uint4 RawData2, uint2 RawData3)
+FHierarchyNodeSlice UnpackHierarchyNodeSlice(uint4 RawData0, uint4 RawData1, uint4 RawData2, uint3 RawData3)
 {
 	const uint4 Misc0 = RawData1;
 	const uint4 Misc1 = RawData2;
-	const uint2 Misc2 = RawData3;
+	const uint3 Misc2 = RawData3;
 
 	FHierarchyNodeSlice Node;
 	Node.LODBounds				= asfloat(RawData0);
@@ -709,6 +717,9 @@ FHierarchyNodeSlice UnpackHierarchyNodeSlice(uint4 RawData0, uint4 RawData1, uin
 		Node.ResourcePageRangeKey = NANITE_PAGE_RANGE_KEY_EMPTY_RANGE;
 		Node.bEnabled = true;
 	}
+	
+	Node.BoneIndicesOffsetInDwords	= BitFieldExtractU32(Misc2.z, NANITE_HIERARCHY_BONE_INDICES_OFFSET_BITS, 0);
+	Node.NumBones					= BitFieldExtractU32(Misc2.z, NANITE_HIERARCHY_NUM_BONES_BITS, NANITE_HIERARCHY_BONE_INDICES_OFFSET_BITS);
 
 	return Node;
 }
@@ -726,7 +737,7 @@ FHierarchyNodeSlice GetHierarchyNodeSlice(ByteAddressBuffer InputBuffer, uint No
 	const uint4 RawData0	= InputBuffer.Load4(BaseAddress + 16 * ChildIndex);
 	const uint4 RawData1	= InputBuffer.Load4(BaseAddress + (NANITE_MAX_BVH_NODE_FANOUT * 16) + 16 * ChildIndex);
 	const uint4 RawData2	= InputBuffer.Load4(BaseAddress + (NANITE_MAX_BVH_NODE_FANOUT * 32) + 16 * ChildIndex);
-	const uint2 RawData3	= InputBuffer.Load2(BaseAddress + (NANITE_MAX_BVH_NODE_FANOUT * 48) +  8 * ChildIndex);
+	const uint3 RawData3	= InputBuffer.Load3(BaseAddress + (NANITE_MAX_BVH_NODE_FANOUT * 48) + 12 * ChildIndex);
 	
 	return UnpackHierarchyNodeSlice(RawData0, RawData1, RawData2, RawData3);
 }
@@ -739,7 +750,7 @@ FHierarchyNodeSlice GetHierarchyNodeSlice(RWByteAddressBuffer InputBuffer, uint 
 	const uint4 RawData0	= InputBuffer.Load4(BaseAddress + 16 * ChildIndex);
 	const uint4 RawData1	= InputBuffer.Load4(BaseAddress + (NANITE_MAX_BVH_NODE_FANOUT * 16) + 16 * ChildIndex);
 	const uint4 RawData2	= InputBuffer.Load4(BaseAddress + (NANITE_MAX_BVH_NODE_FANOUT * 32) + 16 * ChildIndex);
-	const uint2 RawData3	= InputBuffer.Load2(BaseAddress + (NANITE_MAX_BVH_NODE_FANOUT * 48) +  8 * ChildIndex);
+	const uint3 RawData3	= InputBuffer.Load3(BaseAddress + (NANITE_MAX_BVH_NODE_FANOUT * 48) + 12 * ChildIndex);
 	
 	return UnpackHierarchyNodeSlice(RawData0, RawData1, RawData2, RawData3);
 }
@@ -755,12 +766,27 @@ void StoreHierarchyNodeChildStartReference(RWByteAddressBuffer OutputBuffer, uin
 	OutputBuffer.Store(Address, ChildStartReference);
 }
 
+uint3 DecodeSegmentIndices(FCluster Cluster, uint TriIndex)
+{
+	// TriIndex : global point index within the cluster
+	uint3 Out;
+	Out.x = TriIndex;
+	Out.y = TriIndex + 1;
+	Out.z = 0;
+	return Out;
+}
+
 // Decode triangle that is represented by one base index and two 5-bit offsets.
 uint3 DecodeTriangleIndices(FCluster Cluster, uint TriIndex)
 {
 	if( Cluster.bVoxel )
+	{
 		return uint3( TriIndex, TriIndex, TriIndex );
-
+	}
+	else if( Cluster.bCurve )
+	{
+		return DecodeSegmentIndices(Cluster, TriIndex);
+	}
 	const uint BitsPerTriangle = Cluster.BitsPerIndex + 2 * 5;
 
 	FBitStreamReaderState BitStreamReader = BitStreamReader_Create_Aligned(Cluster.PageBaseAddress + Cluster.IndexOffset, TriIndex * BitsPerTriangle, 8 + 2*5);
@@ -798,6 +824,7 @@ struct FShadingMask
 	bool bIsNanitePixel;
 	bool bIsDecalReceiver;
 	bool bHasRayTracingRepresentation;
+	bool bCastShadow;
 	uint LightingChannels;
 	uint ShadingBin;
 	uint ShadingRate;
@@ -808,6 +835,7 @@ uint PackShadingMask(
 	uint ShadingRate,
 	bool bIsDecalReceiver,
 	bool bHasRayTracingRepresentation,
+	bool bCastShadow,
 	uint LightingChannels
 )
 {
@@ -816,7 +844,8 @@ uint PackShadingMask(
 	Packed |= (BitFieldMaskU32(14, 4) & (ShadingBin << 4u));
 	Packed |= select(bIsDecalReceiver, 1u << 18u, 0u);
 	Packed |= select(bHasRayTracingRepresentation, 1u << 19u, 0u);
-	Packed |= (BitFieldMaskU32(4, 20) & (ShadingRate << 20u)); // 4 bits for 2x2 tier2 VRS
+	Packed |= select(bCastShadow, 1u << 20u, 0u);
+	Packed |= (BitFieldMaskU32(4, 21) & (ShadingRate << 21u)); // 4 bits for 2x2 tier2 VRS
 	return Packed;
 }
 
@@ -827,6 +856,7 @@ uint PackShadingMask(FShadingMask Mask)
 		Mask.ShadingRate,
 		Mask.bIsDecalReceiver,
 		Mask.bHasRayTracingRepresentation,
+		Mask.bCastShadow,
 		Mask.LightingChannels
 	);
 }
@@ -839,44 +869,45 @@ FShadingMask UnpackShadingMask(uint Packed)
 	UnpackedMask.ShadingBin						= BitFieldExtractU32(Packed.x, 14,  4);
 	UnpackedMask.bIsDecalReceiver				= BitFieldExtractU32(Packed.x,  1, 18) != 0;
 	UnpackedMask.bHasRayTracingRepresentation	= BitFieldExtractU32(Packed.x,  1, 19) != 0;
-	UnpackedMask.ShadingRate					= BitFieldExtractU32(Packed.x,  4, 20);
+	UnpackedMask.bCastShadow					= BitFieldExtractU32(Packed.x,  1, 20) != 0;
+	UnpackedMask.ShadingRate					= BitFieldExtractU32(Packed.x,  4, 21);
 	return UnpackedMask;
+}
+
+// PackClusterIndexAndTriIndex/UnpackClusterIndexAndTriIndex are used internally by triangle tesselation code
+uint PackClusterIndexAndTriIndex(uint VisibleClusterIndex, uint TriIndex)
+{
+	return (VisibleClusterIndex << 7) | TriIndex;
+}
+
+void UnpackClusterIndexAndTriIndex(uint In, out uint OutVisibleClusterIndex, out uint OutTriIndex)
+{
+	OutVisibleClusterIndex = In >> 7;
+	OutTriIndex = In & 0x7F;
+}
+
+// PackVisPixelX/UnpackVisPixelX/UnpackVisPixel are used by all rasterizers and material evaluation
+uint PackVisPixelX(uint VisibleClusterIndex, uint TriIndex)
+{
+	return ((VisibleClusterIndex + 1) << 8) | TriIndex;
+}
+
+void UnpackVisPixelX(uint Unpacked, out uint OutVisibleClusterIndex, out uint OutTriIndex)
+{
+	OutVisibleClusterIndex = (Unpacked >> 8) - 1;
+	OutTriIndex = Unpacked & 0xFF;
 }
 
 void UnpackVisPixel(
 	UlongType Pixel,
 	out uint DepthInt,
-	out uint VisibleClusterIndex, 
+	out uint VisibleClusterIndex,
 	out uint TriIndex
 	)
 {
 	const uint2 Unpacked = UnpackUlongType(Pixel);
-	VisibleClusterIndex = Unpacked.x >> 7;
-	TriIndex = Unpacked.x & 0x7F;
+	UnpackVisPixelX(Unpacked.x, VisibleClusterIndex, TriIndex);
 	DepthInt = Unpacked.y;
-
-	VisibleClusterIndex--;
-}
-
-void UnpackVisPixel(
-	UlongType Pixel,
-	out uint DepthInt,
-	out uint VisibleClusterIndex, 
-	out uint TriIndex,
-	out bool bIsImposter
-	)
-{
-	const uint2 Unpacked = UnpackUlongType(Pixel);
-	VisibleClusterIndex = Unpacked.x >> 7;
-	TriIndex = Unpacked.x & 0x7F;
-	DepthInt = Unpacked.y;
-#if NANITE_IMPOSTERS_SUPPORTED
-	bIsImposter = (Unpacked.x >> 31);
-#else
-	bIsImposter = false;
-#endif
-
-	VisibleClusterIndex--;
 }
 
 void UnpackDbgPixel(
@@ -975,21 +1006,24 @@ FNaniteView UnpackNaniteView(FPackedNaniteView PackedView)
 	NaniteView.InstanceOcclusionQueryMask	= PackedView.InstanceOcclusionQueryMask;
 	NaniteView.bUseLightingChannelMask		= (PackedView.LightingChannelMask & 0x8u) > 0;	// 0b1000 with COMPILER_SUPPORTS_HLSL2021
 	NaniteView.LightingChannelMask			= (PackedView.LightingChannelMask & 0x7u);		// 0b0111
-	NaniteView.FirstPersonTransform			= float3x3(
-		f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.x       ), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.x >> 16u), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.y       ),
-		f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.y >> 16u), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.z       ), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.z >> 16u),
-		f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.w       ), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.w >> 16u), f16tof32(PackedView.FirstPersonTransformRow2Z));
-	NaniteView.PrevFirstPersonTransform = float3x3(
-		f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.x), f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.x >> 16u), f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.y),
-		f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.y >> 16u), f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.z), f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.z >> 16u),
-		f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.w), f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.w >> 16u), f16tof32(PackedView.PrevFirstPersonTransformRow2Z));
+	NaniteView.FirstPersonTransform			= float3x3(PackedView.FirstPersonTransform0.xyz, float3(PackedView.FirstPersonTransform0.w, PackedView.FirstPersonTransform1.xy), float3(PackedView.FirstPersonTransform1.zw, PackedView.FirstPersonTransform2));
+	NaniteView.PrevFirstPersonTransform		= float3x3(PackedView.PrevFirstPersonTransform0.xyz, float3(PackedView.PrevFirstPersonTransform0.w, PackedView.PrevFirstPersonTransform1.xy), float3(PackedView.PrevFirstPersonTransform1.zw, PackedView.PrevFirstPersonTransform2));
+	NaniteView.InvFirstPersonTransform		= float3x3(PackedView.InvFirstPersonTransform0.xyz, float3(PackedView.InvFirstPersonTransform0.w, PackedView.InvFirstPersonTransform1.xy), float3(PackedView.InvFirstPersonTransform1.zw, PackedView.InvFirstPersonTransform2));
 	
 	NaniteView.SceneRendererPrimaryViewId	= PackedView.SceneRendererPrimaryViewId;
 	NaniteView.DynamicDepthCullRange 		= PackedView.DynamicDepthCullRange;
+	NaniteView.FrameIndex					= PackedView.FrameIndex;
 	return NaniteView;
 }
 
-StructuredBuffer< FPackedNaniteView > InViews;
+#ifndef NANITE_VIEWS_DECLARATION
+#define NANITE_VIEWS_DECLARATION 1
+#endif
+
+#if NANITE_VIEWS_DECLARATION
+StructuredBuffer<FPackedNaniteView> InViews;
+#endif
+
 FNaniteView GetNaniteView( uint ViewIndex )
 {
 #if NANITE_USE_VIEW_UNIFORM_BUFFER
@@ -1043,8 +1077,9 @@ FNaniteView GetNaniteView( uint ViewIndex )
 
 	NaniteView.FirstPersonTransform			= (float3x3)LocalView.FirstPersonTransform;
 	NaniteView.PrevFirstPersonTransform		= (float3x3)LocalView.PrevFirstPersonTransform;
+	NaniteView.InvFirstPersonTransform		= (float3x3)LocalView.InvFirstPersonTransform;
 	NaniteView.SceneRendererPrimaryViewId	= LocalView.GPUSceneViewId;
-
+	NaniteView.FrameIndex					= LocalView.StateFrameIndex;
 #else // !NANITE_USE_VIEW_UNIFORM_BUFFER
 
 #if NANITE_MULTI_VIEW
@@ -1083,7 +1118,7 @@ void PatchViewState(FNaniteView NaniteView, inout ViewState InOutView)
 	InOutView.WorldCameraOrigin				= NaniteView.WorldCameraOrigin;
 	InOutView.ViewForward					= NaniteView.ViewForward;
 	InOutView.NearPlane						= NaniteView.NearPlane;
-
+	InOutView.StateFrameIndex				= NaniteView.FrameIndex;
 #if VIEW_HAS_TILEOFFSET_DATA
 	InOutView.TileOffset.PreViewTranslation = DFToTileOffset(InOutView.PreViewTranslation); //DF_TODO: should we upload TO data?
 	InOutView.TileOffset.PrevPreViewTranslation = DFToTileOffset(InOutView.PrevPreViewTranslation);
@@ -1098,6 +1133,16 @@ float GetProjectedEdgeLengthAtDepth(float InLength, float ViewZ, FNaniteView Nan
 {
 	const bool bOrtho = NaniteView.ViewToClip[3][3] >= 1;
 	return (InLength * NaniteView.LODScale) / (bOrtho ? 1.0f : ViewZ);
+}
+
+float GetdViewPosdXY(FNaniteView InView, float InSvPositionZ, bool bInv=false)
+{
+	const float Depth = InView.ViewToClip[3][2] / ( InSvPositionZ - InView.ViewToClip[2][2] );
+	const bool bOrtho = InView.ViewToClip[3][3] >= 1;
+	const float ViewToPixels = InView.ViewToClip[1][1] * InView.ViewSizeAndInvSize.y * 0.5f;
+	const float dViewPos_dXY = (bOrtho ? 1.0f : Depth) / ViewToPixels;
+	const float dXY_dViewPos =  ViewToPixels / (bOrtho ? 1.0f : Depth);
+	return bInv ? dXY_dViewPos : dViewPos_dXY;
 }
 
 void WriteDispatchArgsSWHW(RWBuffer<uint> RasterizerArgsSWHW, uint ArgsOffset, uint NumClustersSW, uint NumClustersHW)

@@ -4,6 +4,7 @@
 #include "Engine/ChildConnection.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/ScriptViewportClient.h"
 #include "Misc/FileHelper.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/WorldSettings.h"
@@ -241,6 +242,18 @@ ULocalPlayer::ULocalPlayer(FVTableHelper& Helper)
 {
 }
 
+UScriptViewportClient* ULocalPlayer::GetViewportClient() const
+{
+	return ViewportClientOverride
+		? ViewportClientOverride.Get()
+		: ViewportClient.Get();
+}
+
+void ULocalPlayer::OverrideViewportClient(UScriptViewportClient* InViewportClient)
+{
+	ViewportClientOverride = InViewportClient;
+}
+
 void ULocalPlayer::PlayerAdded(UGameViewportClient* InViewportClient, int32 InControllerID)
 {
 	ViewportClient = InViewportClient;
@@ -340,7 +353,7 @@ void ULocalPlayer::SendSplitJoin(TArray<FString>& Options, UNetDriver* NetDriver
 {
 	if (NetDriver == NULL || NetDriver->ServerConnection == NULL || NetDriver->ServerConnection->GetConnectionState() != USOCK_Open)
 	{
-		UE_LOG(LogPlayerManagement, Warning, TEXT("SendSplitJoin(): Not connected to a server"));
+		UE_LOGF(LogPlayerManagement, Warning, "SendSplitJoin(): Not connected to a server");
 	}
 	else if (!bSentSplitJoin)
 	{
@@ -569,18 +582,8 @@ public:
 
 		if (bPrintHelp)
 		{
-			UE_LOG(LogConsoleResponse,Display,
-				TEXT("Locks the player view and rendering time.\n")
-				TEXT("r.LockView ?\n")
-				TEXT("   Displays this message.\n")
-				TEXT("r.LockView\n")
-				TEXT("   Toggles whether the view is currently locked.\n")
-				TEXT("r.LockView <name>\n")
-				TEXT("   Locks the view at the named location. If there is no stored view with that name the current view is stored with that name.\n")
-				TEXT("r.LockView x y z pitch yaw roll\n")
-				TEXT("   Locks the view at the specified location and rotation.\n")
-				TEXT("r.LockView <name> x y z pitch yaw roll\n")
-				TEXT("   Locks the view at the specified location and rotation and stores it with the specified name.\n")
+			UE_LOGF(LogConsoleResponse,Display,
+				"Locks the player view and rendering time.\n" "r.LockView ?\n" "   Displays this message.\n" "r.LockView\n" "   Toggles whether the view is currently locked.\n" "r.LockView <name>\n" "   Locks the view at the named location. If there is no stored view with that name the current view is stored with that name.\n" "r.LockView x y z pitch yaw roll\n" "   Locks the view at the specified location and rotation.\n" "r.LockView <name> x y z pitch yaw roll\n" "   Locks the view at the specified location and rotation and stores it with the specified name.\n"
 				);
 		}
 	}
@@ -688,7 +691,7 @@ private:
 			bFirst = false;
 		}
 		FPlatformApplicationMisc::ClipboardCopy(*LockedViewsStr);
-		UE_LOG(LogConsoleResponse,Display,TEXT("%s"),*LockedViewsStr);
+		UE_LOGF(LogConsoleResponse,Display,"%ls",*LockedViewsStr);
 	}
 
 	static FAutoConsoleCommand CmdCopyLockedViews;
@@ -718,7 +721,7 @@ void ULocalPlayer::GetViewPoint(FMinimalViewInfo& OutViewInfo) const
 		}
 	}
 
-	if (ViewportClient != nullptr)
+	if (ViewportClient != nullptr && ViewportClientOverride == nullptr)
 	{
 		FSceneViewExtensionContext SceneViewExtensionContext(ViewportClient->Viewport);
 		SceneViewExtensionContext.bStereoEnabled = true;
@@ -754,7 +757,7 @@ bool ULocalPlayer::CalcSceneViewInitOptions(
 	int32 StereoViewIndex)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_CalcSceneViewInitOptions);
-	if ((PlayerController == NULL) || (Size.X <= 0.f) || (Size.Y <= 0.f) || (Viewport == NULL))
+	if ((PlayerController == nullptr) || (Size.X <= 0.f) || (Size.Y <= 0.f) || (Viewport == nullptr))
 	{
 		return false;
 	}
@@ -832,28 +835,42 @@ bool ULocalPlayer::CalcSceneViewInitOptions(
 
 	check(PlayerController && PlayerController->GetWorld());
 
-	const uint32 ViewIndex = StereoViewIndex != INDEX_NONE ? StereoViewIndex : 0;
+	// True when this view should use a device-managed ViewState.
+	const bool bUseExternalViewState = GEngine->IsStereoscopic3D(Viewport)
+		&& GEngine->StereoRenderingDevice->HasExternalViewState(StereoViewIndex);
 
-	// Make sure the ViewStates array has enough elements for the given ViewIndex.
+	if (!bUseExternalViewState)
 	{
-		const int32 RequiredViewStates = (ViewIndex + 1) - ViewStates.Num();
-		
-		if (RequiredViewStates > 0)
+		const uint32 ViewIndex = StereoViewIndex != INDEX_NONE ? StereoViewIndex : 0;
+
+		// Make sure the ViewStates array has enough elements for the given ViewIndex.
 		{
-			ViewStates.AddDefaulted(RequiredViewStates);		
+			const int32 RequiredViewStates = (ViewIndex + 1) - ViewStates.Num();
+
+			if (RequiredViewStates > 0)
+			{
+				ViewStates.AddDefaulted(RequiredViewStates);
+			}
 		}
-	}
 
-	// Allocate the current ViewState if necessary
-	if (ViewStates[ViewIndex].GetReference() == nullptr)
+		// Allocate the current ViewState if necessary
+		if (ViewStates[ViewIndex].GetReference() == nullptr)
+		{
+			const UWorld* CurrentWorld = GetWorld();
+			const ERHIFeatureLevel::Type FeatureLevel = CurrentWorld ? CurrentWorld->GetFeatureLevel() : GMaxRHIFeatureLevel;
+
+			ViewStates[ViewIndex].Allocate(FeatureLevel);
+		}
+
+		// Use ViewState from ULocalPlayer
+		ViewInitOptions.SceneViewStateInterface = ViewStates[ViewIndex].GetReference();
+	}
+	else
 	{
-		const UWorld* CurrentWorld = GetWorld();
-		const ERHIFeatureLevel::Type FeatureLevel = CurrentWorld ? CurrentWorld->GetFeatureLevel() : GMaxRHIFeatureLevel;
-
-		ViewStates[ViewIndex].Allocate(FeatureLevel);
+		// Use ViewState from IStereoRendering
+		ViewInitOptions.SceneViewStateInterface = GEngine->StereoRenderingDevice->GetExternalViewState(StereoViewIndex);
 	}
 
-	ViewInitOptions.SceneViewStateInterface = ViewStates[ViewIndex].GetReference();
 	ViewInitOptions.ViewActor = PlayerController->GetViewTarget();
 
 	// TODO: Switch to GetLocalPlayerIndex during GetControllerId deprecation, this is only used by MotionControllerComponent
@@ -1130,7 +1147,7 @@ bool ULocalPlayer::GetPixelPoint(const FSceneViewProjectionData& ProjectionData,
 bool ULocalPlayer::GetProjectionData(FViewport* Viewport, FSceneViewProjectionData& ProjectionData, int32 StereoViewIndex) const
 {
 	// If the actor
-	if ((Viewport == NULL) || (PlayerController == NULL) || (Viewport->GetSizeXY().X == 0) || (Viewport->GetSizeXY().Y == 0) || (Size.X == 0) || (Size.Y == 0))
+	if ((Viewport == nullptr) || (PlayerController == nullptr) || (Viewport->GetSizeXY().X == 0) || (Viewport->GetSizeXY().Y == 0) || (Size.X == 0) || (Size.Y == 0))
 	{
 		return false;
 	}
@@ -1231,9 +1248,15 @@ bool ULocalPlayer::GetProjectionData(FViewport* Viewport, FSceneViewProjectionDa
 	ULevelEditorPlaySettings* PlaySettingsConfig = GetMutableDefault<ULevelEditorPlaySettings>();
 	if (PlaySettingsConfig != nullptr && PlaySettingsConfig->DeviceToEmulate.IsEmpty())
 	{
-		if (GEditor != nullptr && GEditor->IsFeatureLevelPreviewActive() && GEditor->GetAllowConstrainedAspectRatioInPreview())
+		if (GEditor != nullptr && GEditor->IsPreviewPlatformActive() && GEditor->GetAllowConstrainedAspectRatioInPreview())
 		{
-			FSlateApplication::Get().OnConstrainedAspectRatioChanged.Broadcast(GEditor->PreviewPlatform.GetConstrainedAspectRatio());
+			float PlatformAspectRatio = GEditor->PreviewPlatform.GetConstrainedAspectRatio();
+			if (GEditor->GetFlipConstrainedAspectRatioInPreview() && PlatformAspectRatio != 0.f)
+			{
+				PlatformAspectRatio = 1 / PlatformAspectRatio;
+			}
+
+			FSlateApplication::Get().OnConstrainedAspectRatioChanged.Broadcast(PlatformAspectRatio);
 
 			FMargin Safezones(GEditor->PreviewPlatform.GetSafeZones());
 			if (Safezones != FSlateApplication::Get().GetCustomSafeZone())
@@ -1301,7 +1324,7 @@ bool ULocalPlayer::HandleDNCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 		NewNote.Rotation = PlayerController->GetControlRotation();
 		NewNote.Comment = Comment;
-		UE_LOG(LogPlayerManagement, Log, TEXT("Note Dropped: (%3.2f,%3.2f,%3.2f) - '%s'"), NewNote.Location.X, NewNote.Location.Y, NewNote.Location.Z, *NewNote.Comment);
+		UE_LOGF(LogPlayerManagement, Log, "Note Dropped: (%3.2f,%3.2f,%3.2f) - '%ls'", NewNote.Location.X, NewNote.Location.Y, NewNote.Location.Z, *NewNote.Comment);
 	}
 	return true;
 }
@@ -1379,7 +1402,7 @@ bool ULocalPlayer::HandleListSkelMeshesCommand( const TCHAR* Cmd, FOutputDevice&
 			// Dump information about skeletal mesh.
 			FSkeletalMeshRenderData* SkelMeshRenderData = SkeletalMesh->GetResourceForRendering();
 			check(SkelMeshRenderData->LODRenderData.Num());
-			UE_LOG(LogPlayerManagement, Log, TEXT("%5i Vertices for LOD 0 of %s"), SkelMeshRenderData->LODRenderData[0].GetNumVertices(),*SkeletalMesh->GetFullName());
+			UE_LOGF(LogPlayerManagement, Log, "%5i Vertices for LOD 0 of %ls", SkelMeshRenderData->LODRenderData[0].GetNumVertices(),*SkeletalMesh->GetFullName());
 
 			// Dump all instances.
 			for( int32 InstanceIndex=0; InstanceIndex<SkeletalMeshComponents.Num(); InstanceIndex++ )
@@ -1390,16 +1413,16 @@ bool ULocalPlayer::HandleListSkelMeshesCommand( const TCHAR* Cmd, FOutputDevice&
 				check(World);
 				float TimeSinceLastRender = World->GetTimeSeconds() - SkeletalMeshComponent->GetLastRenderTime();
 
-				UE_LOG(LogPlayerManagement, Log, TEXT("%s%2i  Component    : %s"),
+				UE_LOGF(LogPlayerManagement, Log, "%ls%2i  Component    : %ls",
 					(TimeSinceLastRender > 0.5) ? TEXT(" ") : TEXT("*"),
 					InstanceIndex,
 					*SkeletalMeshComponent->GetFullName() );
 				if( SkeletalMeshComponent->GetOwner() )
 				{
-					UE_LOG(LogPlayerManagement, Log, TEXT("     Owner        : %s"),*SkeletalMeshComponent->GetOwner()->GetFullName());
+					UE_LOGF(LogPlayerManagement, Log, "     Owner        : %ls",*SkeletalMeshComponent->GetOwner()->GetFullName());
 				}
-				UE_LOG(LogPlayerManagement, Log, TEXT("     LastRender   : %f"), TimeSinceLastRender);
-				UE_LOG(LogPlayerManagement, Log, TEXT("     CullDistance : %f   Distance: %f   Location: (%7.1f,%7.1f,%7.1f)"),
+				UE_LOGF(LogPlayerManagement, Log, "     LastRender   : %f", TimeSinceLastRender);
+				UE_LOGF(LogPlayerManagement, Log, "     CullDistance : %f   Distance: %f   Location: (%7.1f,%7.1f,%7.1f)",
 					SkeletalMeshComponent->CachedMaxDrawDistance,
 					FVector::Dist( PlayerLocation, SkeletalMeshComponent->Bounds.Origin ),
 					SkeletalMeshComponent->Bounds.Origin.X,
@@ -1416,14 +1439,14 @@ bool ULocalPlayer::HandleListPawnComponentsCommand( const TCHAR* Cmd, FOutputDev
 	for( TObjectIterator<APawn> It; It; ++It )
 	{
 		APawn *Pawn = *It;
-		UE_LOG(LogPlayerManagement, Log, TEXT("Components for pawn: %s (collision component: %s)"),*Pawn->GetName(),*Pawn->GetRootComponent()->GetName());
+		UE_LOGF(LogPlayerManagement, Log, "Components for pawn: %ls (collision component: %ls)",*Pawn->GetName(),*Pawn->GetRootComponent()->GetName());
 
 		int32 CompIdx = 0;
 		for (UActorComponent* Comp : Pawn->GetComponents())
 		{
 			if (Comp && Comp->IsRegistered())
 			{
-				UE_LOG(LogPlayerManagement, Log, TEXT("  %d: %s"),CompIdx,*Comp->GetName());
+				UE_LOGF(LogPlayerManagement, Log, "  %d: %ls",CompIdx,*Comp->GetName());
 			}
 			++CompIdx;
 		}
@@ -1449,12 +1472,12 @@ bool ULocalPlayer::HandleToggleDrawEventsCommand( const TCHAR* Cmd, FOutputDevic
 	if( GetEmitDrawEvents() )
 	{
 		SetEmitDrawEvents(false);
-		UE_LOG(LogEngine, Warning, TEXT("Draw events are now DISABLED"));
+		UE_LOGF(LogEngine, Warning, "Draw events are now DISABLED");
 	}
 	else
 	{
 		SetEmitDrawEvents(true);
-		UE_LOG(LogEngine, Warning, TEXT("Draw events are now ENABLED"));
+		UE_LOGF(LogEngine, Warning, "Draw events are now ENABLED");
 	}
 #endif
 	return true;
@@ -1627,14 +1650,14 @@ void ULocalPlayer::ExecMacro( const TCHAR* Filename, FOutputDevice& Ar )
 	FString FixedFilename;
 	if (!FCString::Stristr(Filename, TEXT("Binaries")))
 	{
-		FixedFilename = FString(TEXT("../../Binaries/")) + Filename;
+		FixedFilename = FString("../../Binaries/") + Filename;
 		Filename = *FixedFilename;
 	}
 
 	FString Text;
 	if (FFileHelper::LoadFileToString(Text, Filename))
 	{
-		UE_LOG(LogPlayerManagement, Log, TEXT("Execing %s"), Filename);
+		UE_LOGF(LogPlayerManagement, Log, "Execing %ls", Filename);
 		const TCHAR* Data = *Text;
 		FString Line;
 		while( FParse::Line(&Data, Line) )
@@ -1652,7 +1675,7 @@ void ULocalPlayer::SetControllerId( int32 NewControllerId )
 {
 	if ( ControllerId != NewControllerId )
 	{
-		UE_LOG(LogPlayerManagement, Log, TEXT("%s changing ControllerId from %i to %i"), *GetFName().ToString(), ControllerId, NewControllerId);
+		UE_LOGF(LogPlayerManagement, Log, "%ls changing ControllerId from %i to %i", *GetFName().ToString(), ControllerId, NewControllerId);
 
 		const int32 CurrentControllerId = ControllerId;
 

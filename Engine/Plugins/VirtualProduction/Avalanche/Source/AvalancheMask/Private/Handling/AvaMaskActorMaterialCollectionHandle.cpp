@@ -153,7 +153,7 @@ void FAvaMaskActorMaterialCollectionHandle::SetMaterial(
 		{
 			if (!ensure(InSlotIdx < Component->GetNumMaterials()))
 			{
-				UE_LOG(LogAvaMask, Error, TEXT("SlotIdx (%u) was greater than the number of materials (%u)"), InSlotIdx, Component->GetNumMaterials());
+				UE_LOGF(LogAvaMask, Error, "SlotIdx (%u) was greater than the number of materials (%u)", InSlotIdx, Component->GetNumMaterials());
 				return;
 			}
 			
@@ -184,7 +184,7 @@ void FAvaMaskActorMaterialCollectionHandle::SetMaterials(
 				{
 					if (!InMaterials.IsValidIndex(MtlIdx + 1))
 					{
-						UE_LOG(LogAvaMask, Error, TEXT("MtlIdx (%u) out of range (%u maaterials)"), MtlIdx + 1, InMaterials.Num())
+						UE_LOGF(LogAvaMask, Error, "MtlIdx (%u) out of range (%u maaterials)", MtlIdx + 1, InMaterials.Num())
 						return;
 					}
 
@@ -418,7 +418,7 @@ void FAvaMaskActorMaterialCollectionHandle::OnMaterialAssignmentChanged(UPrimiti
 		const TArray<TSharedPtr<IAvaMaskMaterialHandle>>* ComponentMaterialHandles = MaterialHandles.Find(ComponentReference);
 		if (!ComponentMaterialHandles)
 		{
-			UE_LOG(LogAvaMask, Error, TEXT("MaterialHandles not found for component: %s"), *InPrimitiveComponent->GetName());
+			UE_LOGF(LogAvaMask, Error, "MaterialHandles not found for component: %ls", *InPrimitiveComponent->GetName());
 			return;
 		}
 
@@ -429,7 +429,7 @@ void FAvaMaskActorMaterialCollectionHandle::OnMaterialAssignmentChanged(UPrimiti
 		{
 			if (!ComponentMaterialHandles->IsValidIndex(ChangedMaterialIdx))
 			{
-				UE_LOG(LogAvaMask, Error, TEXT("No MaterialHandle found for component: %s at slot: %i"), *InPrimitiveComponent->GetName(), ChangedMaterialIdx);
+				UE_LOGF(LogAvaMask, Error, "No MaterialHandle found for component: %ls at slot: %i", *InPrimitiveComponent->GetName(), ChangedMaterialIdx);
 				ChangedHandles.Emplace(nullptr); // Still need something at this index
 			}
 			else
@@ -499,7 +499,7 @@ bool FAvaMaskActorMaterialCollectionHandle::RefreshMaterials()
 	UAvaObjectHandleSubsystem* HandleSubsystem = UE::Ava::Internal::GetObjectHandleSubsystem();
 	if (!HandleSubsystem)
 	{
-		UE_LOG(LogAvaMask, Error, TEXT("ObjectHandleSubsystem was invalid"));
+		UE_LOGF(LogAvaMask, Error, "ObjectHandleSubsystem was invalid");
 		return false;
 	}
 

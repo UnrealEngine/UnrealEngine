@@ -6,6 +6,7 @@
 #include "LatticeDeformer2D.h"
 #include "LatticeFwd.h"
 #include "Math/TransformCalculus2D.h"
+#include "Tools/Lattice/LatticePointMetaData.h"
 
 class FCurveEditor;
 struct FCurveModelID;
@@ -13,9 +14,9 @@ struct FKeyHandle;
 
 namespace UE::CurveEditorTools
 {
-	struct FLatticeBounds;
+struct FLatticeBounds;
 
-	/** Data stored per curve in FCurveEditorLatticeTool. */
+/** Data stored per curve in FCurveEditorLatticeTool. */
 struct FPerCurveLatticeData
 {
 	/**

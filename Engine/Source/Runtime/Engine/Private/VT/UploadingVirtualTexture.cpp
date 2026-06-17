@@ -391,7 +391,7 @@ FVTDataAndStatus FUploadingVirtualTexture::ReadData(FGraphEventArray& OutComplet
 		{
 			if (!InvalidChunks[ChunkIndex])
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("BulkData for chunk %d in file '%s' is empty."), ChunkIndex, *BulkData.GetDebugName());
+				UE_LOGF(LogConsoleResponse, Display, "BulkData for chunk %d in file '%ls' is empty.", ChunkIndex, *BulkData.GetDebugName());
 				InvalidChunks[ChunkIndex] = true;
 			}
 			return EVTRequestPageStatus::Invalid;
@@ -418,7 +418,7 @@ FVTDataAndStatus FUploadingVirtualTexture::ReadData(FGraphEventArray& OutComplet
 		{
 			if (!InvalidChunks[ChunkIndex])
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Could not create a file cache for '%s'."), *ChunkFileName);
+				UE_LOGF(LogConsoleResponse, Display, "Could not create a file cache for '%ls'.", *ChunkFileName);
 				InvalidChunks[ChunkIndex] = true;
 			}
 			return EVTRequestPageStatus::Invalid;
@@ -440,15 +440,15 @@ FVTDataAndStatus FUploadingVirtualTexture::ReadData(FGraphEventArray& OutComplet
 
 void FUploadingVirtualTexture::DumpToConsole(bool verbose)
 {
-	UE_LOG(LogConsoleResponse, Display, TEXT("Uploading virtual texture"));
-	UE_LOG(LogConsoleResponse, Display, TEXT("FirstMipOffset: %i"), FirstMipOffset);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Current Size: %i x %i"), Data->Width >> FirstMipOffset, Data->Height >> FirstMipOffset);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Cooked Size: %i x %i"), Data->Width, Data->Height);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Cooked Tiles: %i x %i"), Data->GetWidthInTiles(), Data->GetHeightInTiles());
-	UE_LOG(LogConsoleResponse, Display, TEXT("Tile Size: %i"), Data->TileSize);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Tile Border: %i"), Data->TileBorderSize);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Chunks: %i"), Data->Chunks.Num());
-	UE_LOG(LogConsoleResponse, Display, TEXT("Layers: %i"), Data->GetNumLayers());
+	UE_LOGF(LogConsoleResponse, Display, "Uploading virtual texture");
+	UE_LOGF(LogConsoleResponse, Display, "FirstMipOffset: %i", FirstMipOffset);
+	UE_LOGF(LogConsoleResponse, Display, "Current Size: %i x %i", Data->Width >> FirstMipOffset, Data->Height >> FirstMipOffset);
+	UE_LOGF(LogConsoleResponse, Display, "Cooked Size: %i x %i", Data->Width, Data->Height);
+	UE_LOGF(LogConsoleResponse, Display, "Cooked Tiles: %i x %i", Data->GetWidthInTiles(), Data->GetHeightInTiles());
+	UE_LOGF(LogConsoleResponse, Display, "Tile Size: %i", Data->TileSize);
+	UE_LOGF(LogConsoleResponse, Display, "Tile Border: %i", Data->TileBorderSize);
+	UE_LOGF(LogConsoleResponse, Display, "Chunks: %i", Data->Chunks.Num());
+	UE_LOGF(LogConsoleResponse, Display, "Layers: %i", Data->GetNumLayers());
 
 	TSet<FString> BulkDataFiles;
 
@@ -466,7 +466,7 @@ void FUploadingVirtualTexture::DumpToConsole(bool verbose)
 
 	for (const auto& FileName : BulkDataFiles)
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Bulk data file / DDC entry: %s"), *FileName);
+		UE_LOGF(LogConsoleResponse, Display, "Bulk data file / DDC entry: %ls", *FileName);
 	}
 
 #if 0
@@ -493,8 +493,7 @@ void FUploadingVirtualTexture::DumpToConsole(bool verbose)
 				{
 					uint32 pX = FMath::ReverseMortonCode2(pAddr);
 					uint32 pY = FMath::ReverseMortonCode2(pAddr >> 1);
-					UE_LOG(LogConsoleResponse, Display, TEXT(
-						"Tile: Level %i, lAddr %i (%i,%i), vAddr %i (%i,%i), pAddr %i (%i,%i), Chunk %i, Offset %i, Size %i %i %i %i"),
+					UE_LOGF(LogConsoleResponse, Display, "Tile: Level %i, lAddr %i (%i,%i), vAddr %i (%i,%i), pAddr %i (%i,%i), Chunk %i, Offset %i, Size %i %i %i %i",
 						L, T, lX, lY,
 						SpaceAddress, vX, vY,
 						pAddr, pX, pY,
@@ -504,13 +503,13 @@ void FUploadingVirtualTexture::DumpToConsole(bool verbose)
 				{
 					if (Tile.Chunk < 0 || Tile.Size.Num() == 0)
 					{
-						UE_LOG(LogConsoleResponse, Display, TEXT("Tile: Level %i, lAddr %i (%i,%i), vAddr %i (%i,%i) - No Data Associated"),
+						UE_LOGF(LogConsoleResponse, Display, "Tile: Level %i, lAddr %i (%i,%i), vAddr %i (%i,%i) - No Data Associated",
 							L, T, lX, lY,
 							SpaceAddress, vX, vY);
 					}
 					else
 					{
-						UE_LOG(LogConsoleResponse, Display, TEXT("Tile: Level %i, lAddr %i (%i,%i), vAddr %i (%i,%i), Chunk %i, Offset %i, Size %i %i %i %i"),
+						UE_LOGF(LogConsoleResponse, Display, "Tile: Level %i, lAddr %i (%i,%i), vAddr %i (%i,%i), Chunk %i, Offset %i, Size %i %i %i %i",
 							L, T, lX, lY,
 							SpaceAddress, vX, vY,
 							Tile.Chunk, Tile.Offset, Tile.Size[0], (NumLayers > 1) ? Tile.Size[1] : 0, (NumLayers > 2) ? Tile.Size[2] : 0, (NumLayers > 3) ? Tile.Size[3] : 0);

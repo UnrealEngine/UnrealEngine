@@ -36,6 +36,7 @@ public:
 	virtual bool UsesToolkits() const override;
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override;
 	virtual void Initialize() override;
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 	/** End FEdMode interface */
 
 	/** End the mode */

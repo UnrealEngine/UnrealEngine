@@ -83,8 +83,8 @@ public:
 		TSharedPtr<const FDataTree> Child = GetChild(InName);
 		if (!Child)
 		{
-			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to find [%s]"), *InName);
-			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Tree [%s]"), *ToString());
+			UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to find [%ls]", *InName);
+			UE_LOGF(LogMetaHumanPipeline, Warning, "Tree [%ls]", *ToString());
 		}
 		checkf(Child, TEXT("Data does not exist"));
 		checkf(Child->Data.IsType<T>(), TEXT("Data is wrong type"));
@@ -102,8 +102,8 @@ public:
 		TSharedPtr<FDataTree> Child = GetChild(InName);
 		if (!Child)
 		{
-			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to find [%s]"), *InName);
-			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Tree [%s]"), *ToString());
+			UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to find [%ls]", *InName);
+			UE_LOGF(LogMetaHumanPipeline, Warning, "Tree [%ls]", *ToString());
 		}
 		checkf(Child, TEXT("Data does not exist"));
 		checkf(Child->Data.IsType<T>(), TEXT("Data is wrong type"));

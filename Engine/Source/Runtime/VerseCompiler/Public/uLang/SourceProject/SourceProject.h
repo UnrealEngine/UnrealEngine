@@ -21,7 +21,7 @@ class ISourceSnippet : public CSharedMix
 {
 public:
 
-    virtual ~ISourceSnippet() {}
+    virtual ~ISourceSnippet() = default;
 
     /**
      * Globally unique path of this snippet, e.g. a fully qualified file path
@@ -41,8 +41,8 @@ public:
      * When the result is EResult::Unspecified, no Vst representation exists
      * When the result is EResult::Error, Vst representation exists, but an error occurred retrieving it
      **/
-    virtual TOptional<TSRef<Verse::Vst::Snippet>> GetVst() const = 0;
-    virtual void SetVst(TSRef<Verse::Vst::Snippet> Snippet) = 0;
+    virtual TOptional<Verse::Vst::TNodeRef<Verse::Vst::Snippet>> GetVst() const = 0;
+    virtual void SetVst(Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet) = 0;
 
     /**
      * Source version tracking to facilitate some VST reuse across compiles
@@ -88,7 +88,7 @@ public:
     bool VisitAll(FunctionType&& Lambda); // non-const version
 
     /// For lookup by name
-    ULANG_FORCEINLINE bool operator==(const CUTF8StringView& Name) const { return _Name == Name; }
+    bool operator==(const CUTF8StringView& Name) const { return _Name == Name; }
 
 protected:
 
@@ -116,6 +116,7 @@ public:
         TOptional<CUTF8String> _VniDestDir;           // Destination directory for VNI generated C++ code (fully qualified)
         bool                   _bAllowExperimental = false; // If true, this package can use experimental definitions (but cannot publish in UEFN).
         bool                   _bEnableSceneGraph = false; // If true, Scene Graph is enabled. This impacts the asset digest that is generated.
+        bool                   _bEnableSceneGraphAnimation = false; // If true, Scene Graph Animation is enabled. This impacts the asset digest that is generated.
         bool                   _bDefsInClassesInAssetManifests = true; // See FVersePackageSettings::_bDefsInClassesInAssetManifests
 
         uint32_t GetUploadedAtFNVersion(uint32_t Default) const
@@ -167,6 +168,7 @@ public:
             }
             Generator->Update(&_bAllowExperimental, sizeof(_bAllowExperimental), "SSettings::_bAllowExperimental");
             Generator->Update(&_bEnableSceneGraph, sizeof(_bEnableSceneGraph), "SSettings::_bEnableSceneGraph");
+            Generator->Update(&_bEnableSceneGraphAnimation, sizeof(_bEnableSceneGraphAnimation), "SSettings::_bEnableSceneGraphAnimation");
             Generator->Update(&_bDefsInClassesInAssetManifests, sizeof(_bDefsInClassesInAssetManifests), "SSettings::_bDefsInClassesInAssetManifests");
         }
     };

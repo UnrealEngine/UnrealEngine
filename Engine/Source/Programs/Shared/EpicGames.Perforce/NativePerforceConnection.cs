@@ -14,6 +14,7 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using OpenTelemetry.Trace;
 
 namespace EpicGames.Perforce
 {
@@ -78,6 +79,9 @@ namespace EpicGames.Perforce
 		static extern void Client_Command(IntPtr client, [MarshalAs(UnmanagedType.LPStr)] string command, int numArgs, IntPtr[] args, byte[]? inputData, int inputLength, byte[]? promptResponse, bool interceptIo);
 
 		[DllImport(NativeDll, CallingConvention = CallingConvention.Cdecl)]
+		static extern void Client_CancelCommand(IntPtr client);
+
+		[DllImport(NativeDll, CallingConvention = CallingConvention.Cdecl)]
 		static extern void Client_Destroy(IntPtr client);
 
 		/// <summary>
@@ -85,7 +89,7 @@ namespace EpicGames.Perforce
 		/// </summary>
 		class PinnedBuffer : IDisposable
 		{
-			static readonly byte[] s_guardBytes = Enumerable.Repeat<byte>(0xfd, 16).ToArray();
+			static readonly byte[] s_guardBytes = [.. Enumerable.Repeat<byte>(0xfd, 16)];
 
 			public byte[] AllocatedData { get; private set; }
 			public Memory<byte> Data { get; private set; }
@@ -153,6 +157,9 @@ namespace EpicGames.Perforce
 			int _nextBufferPos;
 			int _nextBufferLen;
 
+			CancellationTokenRegistration _cancelRegistration;
+			bool _cancelRegistered;
+
 			public Channel<(PinnedBuffer Buffer, int Length)> _readBuffers = Channel.CreateUnbounded<(PinnedBuffer, int)>();
 
 			public ReadOnlyMemory<byte> Data => (_buffer == null) ? ReadOnlyMemory<byte>.Empty : _buffer.Data.Slice(_bufferPos, _bufferLen - _bufferPos);
@@ -164,6 +171,8 @@ namespace EpicGames.Perforce
 
 			public async ValueTask DisposeAsync()
 			{
+				_cancelRegistration.Dispose();
+
 				if (_buffer != null)
 				{
 					_outer._writeBuffers.Add(_buffer);
@@ -185,11 +194,11 @@ namespace EpicGames.Perforce
 				_outer._responseCompleteEvent.Set();
 			}
 
-			async Task<(PinnedBuffer?, int)> GetNextReadBufferAsync()
+			async Task<(PinnedBuffer?, int)> GetNextReadBufferAsync(CancellationToken token = default)
 			{
 				for (; ; )
 				{
-					if (!await _readBuffers.Reader.WaitToReadAsync())
+					if (!await _readBuffers.Reader.WaitToReadAsync(token))
 					{
 						return (null, 0);
 					}
@@ -204,10 +213,17 @@ namespace EpicGames.Perforce
 
 			public async Task<bool> ReadAsync(CancellationToken token)
 			{
+				if (!_cancelRegistered && token.CanBeCanceled)
+				{
+					_cancelRegistered = true;
+					IntPtr clientPtr = _outer._client;
+					_cancelRegistration = token.Register(() => Client_CancelCommand(clientPtr));
+				}
+
 				// If we don't have any data yet, wait until a read completes
 				if (_buffer == null)
 				{
-					(_buffer, _bufferLen) = await GetNextReadBufferAsync();
+					(_buffer, _bufferLen) = await GetNextReadBufferAsync(token);
 					return _buffer != null;
 				}
 
@@ -249,7 +265,7 @@ namespace EpicGames.Perforce
 				// Read the next buffer
 				if (_nextBuffer == null)
 				{
-					(_nextBuffer, _nextBufferLen) = await GetNextReadBufferAsync();
+					(_nextBuffer, _nextBufferLen) = await GetNextReadBufferAsync(token);
 					if (_nextBuffer == null)
 					{
 						return false;
@@ -291,11 +307,11 @@ namespace EpicGames.Perforce
 		readonly OnBufferReadyFn _onBufferReadyInst;
 		readonly IntPtr _onBufferReadyFnPtr;
 		Thread? _backgroundThread;
-		readonly BlockingCollection<(Action, Response)?> _requests = new BlockingCollection<(Action, Response)?>();
-		readonly BlockingCollection<PinnedBuffer> _writeBuffers = new BlockingCollection<PinnedBuffer>();
+		readonly BlockingCollection<(Action, Response)?> _requests = [];
+		readonly BlockingCollection<PinnedBuffer> _writeBuffers = [];
 		Response? _currentResponse;
 		readonly ManualResetEvent _responseCompleteEvent;
-		readonly Stopwatch _stallTimer = new Stopwatch();
+		readonly Stopwatch _stallTimer = new();
 		readonly HangMonitor _hangMonitor;
 		bool _disposed;
 
@@ -303,15 +319,19 @@ namespace EpicGames.Perforce
 		public IPerforceSettings Settings { get; }
 
 		/// <inheritdoc/>
-		public ILogger Logger { get; }
+		public ILogger Logger { get; set; }
+
+		/// <inheritdoc/>
+		public Tracer Tracer { get; set; }
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="settings">Settings for the connection</param>
 		/// <param name="logger">Logger for messages</param>
-		public NativePerforceConnection(IPerforceSettings settings, ILogger logger)
-			: this(settings, 2, 128 * 1024, logger)
+		/// <param name="tracer">Tracer</param>
+		public NativePerforceConnection(IPerforceSettings settings, ILogger logger, Tracer? tracer = null)
+			: this(settings, 2, 128 * 1024, logger, tracer)
 		{
 		}
 
@@ -322,10 +342,12 @@ namespace EpicGames.Perforce
 		/// <param name="bufferCount">Number of buffers to create for streaming response data</param>
 		/// <param name="bufferSize">Size of each buffer</param>
 		/// <param name="logger">Logger for messages</param>
-		public NativePerforceConnection(IPerforceSettings settings, int bufferCount, int bufferSize, ILogger logger)
+		/// <param name="tracer">Tracer</param> 
+		public NativePerforceConnection(IPerforceSettings settings, int bufferCount, int bufferSize, ILogger logger, Tracer? tracer = null)
 		{
 			Settings = settings;
 			Logger = logger;
+			Tracer = tracer ?? PerforceConnection.DefaultTracer;
 
 			_uniqueId = Interlocked.Increment(ref s_nextUniqueId);
 
@@ -354,15 +376,12 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// Create an instance of the native client
 		/// </summary>
-		/// <param name="settings"></param>
-		/// <param name="logger"></param>
-		/// <returns></returns>
-		public static async Task<NativePerforceConnection> CreateAsync(IPerforceSettings settings, ILogger logger)
+		public static async Task<NativePerforceConnection> CreateAsync(IPerforceSettings settings, ILogger logger, Tracer? tracer = null)
 		{
 			NativePerforceConnection? connection = null;
 			try
 			{
-				connection = new NativePerforceConnection(settings, logger);
+				connection = new NativePerforceConnection(settings, logger, tracer);
 				await connection.ConnectAsync();
 				return connection;
 			}
@@ -496,7 +515,7 @@ namespace EpicGames.Perforce
 		/// <returns>Error returned when attempting to connect</returns>
 		private async Task<PerforceError?> TryConnectAsync()
 		{
-			await using Response response = new Response(this);
+			await using Response response = new(this);
 
 			NativeSettings? nativeSettings = null;
 			if (Settings != null)
@@ -513,7 +532,7 @@ namespace EpicGames.Perforce
 
 			_requests.Add((() =>
 			{
-				NativeWriteBuffer writeBuffer = new NativeWriteBuffer();
+				NativeWriteBuffer writeBuffer = new();
 				GetNextWriteBuffer(writeBuffer, 1);
 				_client = Client_Create(nativeSettings, writeBuffer, _onBufferReadyFnPtr);
 			}, response));
@@ -602,20 +621,20 @@ namespace EpicGames.Perforce
 				specData = Encoding.UTF8.GetBytes(FormatSpec(inputData));
 			}
 
-			List<string> allArguments = new List<string>(arguments);
+			List<string> allArguments = [.. arguments];
 			if (fileArguments != null)
 			{
 				allArguments.AddRange(fileArguments);
 			}
 
-			Response response = new Response(this);
+			Response response = new(this);
 			_requests.Add((() => ExecCommand(command, allArguments, specData, promptResponse, interceptIo), response));
 			return response;
 		}
 
 		private void ExecCommand(string command, List<string> args, byte[]? inputData, string? promptResponse, bool interceptIo)
 		{
-			StringBuilder argList = new StringBuilder();
+			StringBuilder argList = new();
 			for (int idx = 0; idx < args.Count; idx++)
 			{
 				CommandLineArguments.Append(argList, args[idx]);
@@ -632,7 +651,7 @@ namespace EpicGames.Perforce
 			using IDisposable scope = _hangMonitor.Start($"{command} {argList}");
 			long initialAllocatedSize = GetAllocatedSize();
 
-			List<IntPtr> nativeArgs = new List<IntPtr>();
+			List<IntPtr> nativeArgs = [];
 			try
 			{
 				foreach (string arg in args)
@@ -653,7 +672,7 @@ namespace EpicGames.Perforce
 
 				try
 				{
-					Client_Command(_client, command, nativeArgs.Count, nativeArgs.ToArray(), inputData, inputData?.Length ?? 0, promptResponseBytes, interceptIo);
+					Client_Command(_client, command, nativeArgs.Count, [.. nativeArgs], inputData, inputData?.Length ?? 0, promptResponseBytes, interceptIo);
 				}
 				catch (Exception ex)
 				{
@@ -697,7 +716,7 @@ namespace EpicGames.Perforce
 		{
 			int pos = 0;
 
-			List<KeyValuePair<Utf8String, PerforceValue>> rows = new List<KeyValuePair<Utf8String, PerforceValue>>();
+			List<KeyValuePair<Utf8String, PerforceValue>> rows = [];
 			if (!PerforceOutput.ParseRecord(inputData, ref pos, rows))
 			{
 				throw new PerforceException("Unable to parse input data as record");
@@ -707,7 +726,7 @@ namespace EpicGames.Perforce
 				throw new PerforceException("Garbage after end of spec data");
 			}
 
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			foreach ((Utf8String key, PerforceValue value) in rows)
 			{
 				string[] valueLines = value.ToString().Split('\n');

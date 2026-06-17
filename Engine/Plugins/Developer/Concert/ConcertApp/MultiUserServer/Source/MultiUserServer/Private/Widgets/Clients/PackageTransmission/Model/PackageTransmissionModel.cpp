@@ -68,7 +68,7 @@ namespace UE::MultiUserServer
 
 	void FPackageTransmissionModel::HandleBeginSend(EPackageSendDirection SendDirection, const ConcertSyncCore::ConcertPackageEvents::FConcertBeginSendPackageParams& Args)
 	{
-		UE_LOG(LogConcert, Verbose, TEXT("OnLocalBeginSendPackage: %s"), *Args.TransmissionId.ToString(EGuidFormats::DigitsWithHyphens));
+		UE_LOGF(LogConcert, Verbose, "OnLocalBeginSendPackage: %ls", *Args.TransmissionId.ToString(EGuidFormats::DigitsWithHyphens));
 		check(Args.PackageNumBytes > 0);
 
 		const FPackageTransmissionId ID = Entries.Num();
@@ -99,13 +99,13 @@ namespace UE::MultiUserServer
 		const TSharedPtr<IConcertServerSession> Session = ConcertUtil::GetLiveSessionClientConnectedTo(*Server->GetConcertServer(), Args.RemoteEndpointId);
 		if (!Session)
 		{
-			UE_LOG(LogConcert, Warning, TEXT("Processing package event: failed to get head revision because no session was found for client."));
+			UE_LOGF(LogConcert, Warning, "Processing package event: failed to get head revision because no session was found for client.");
 			return ErrorResult;
 		}
 		const TOptional<FConcertSyncSessionDatabaseNonNullPtr> Database = Server->GetLiveSessionDatabase(Session->GetId());
 		if (!Database)
 		{
-			UE_LOG(LogConcert, Warning, TEXT("Processing package event: failed to get head revision because session database could not be accessed."));
+			UE_LOGF(LogConcert, Warning, "Processing package event: failed to get head revision because session database could not be accessed.");
 			return ErrorResult;
 		}
 
@@ -118,7 +118,7 @@ namespace UE::MultiUserServer
 				: PackageRevision;
 		}
 
-		UE_LOG(LogConcert, Error, TEXT("Processing package event: failed to get head revision because the package was not saved in the database."));
+		UE_LOGF(LogConcert, Error, "Processing package event: failed to get head revision because the package was not saved in the database.");
 		return ErrorResult;
 	}
 

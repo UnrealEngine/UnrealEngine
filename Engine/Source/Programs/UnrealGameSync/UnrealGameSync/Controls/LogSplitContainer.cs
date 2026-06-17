@@ -31,10 +31,11 @@ namespace UnrealGameSync
 		public event Action<bool>? OnVisibilityChanged;
 
 		[Browsable(true)]
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public string Caption
 		{
 			get;
-			set;
+			set => field = value ?? string.Empty;
 		}
 
 		public LogSplitContainer()

@@ -26,15 +26,19 @@
 	],
 
 	"//02.1": "Version number is the MSVC family, which is the version in the Visual Studio folder",
-	"//02.2": "14.44.35207-14.44.99999 = VS2022 17.14.x",
+	"//02.2": "14.50.35717-14.50.99999 = VS2026 18.0",
+	"//02.3": "14.44.35207-14.44.99999 = VS2022 17.14",
 	"PreferredVisualCppVersions": [
+		"14.50.35717-14.50.99999",
 		"14.44.35207-14.44.99999"
 	],
 
-	"//03.1": "14.44.35207 -- VS2022 17.14.0 - 17.4.3: Template compile error. Resolved with 14.44.35211",
-	"//03.2": "14.40.x -- VS2022 17.10.0: Codegen issue causes runtime crash for AVX/2/512. 17.10.x: PGO optimize issue causes runtime crash",
-	"//03.3": "14.39.x -- VS2022 17.9.0 - 17.9.3: Internal compiler errors. 17.9.x: Codegen issue causes runtime crash for AVX/2/512",
+	"//03.1": "14.50.35717 -- VS2026 18.0.0 - 18.2.0: Internal compiler errors. Resolved with 14.50.35723",
+	"//03.2": "14.44.35207 -- VS2022 17.14.0 - 17.4.3: Template compile error. Resolved with 14.44.35211",
+	"//03.3": "14.40.x -- VS2022 17.10.0: Codegen issue causes runtime crash for AVX/2/512. 17.10.x: PGO optimize issue causes runtime crash",
+	"//03.4": "14.39.x -- VS2022 17.9.0 - 17.9.3: Internal compiler errors. 17.9.x: Codegen issue causes runtime crash for AVX/2/512",
 	"BannedVisualCppVersions": [
+		"14.50.0-14.50.35722",
 		"14.44.0-14.44.35210",
 		"14.40.0-14.43.99999",
 		"14.39.0-14.39.99999"
@@ -42,18 +46,12 @@
 	"MinimumVisualCppVersion": "14.38.33130",
 
 	"PreferredIntelOneApiVersions": [
-		"2025.2.0-2025.2.9999"
+		"2026.0.0-2026.0.9999"
 	],
-	"MinimumIntelOneApiVersion": "2025.2.0",
+	"MinimumIntelOneApiVersion": "2026.0.0",
 
-	"//04.1": "Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64 -- Only LTSC versions of MSVC should be suggested",
-	"//04.2": "Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL -- Match version of MSVC",
 	"VisualStudioSuggestedComponents": [
 		"Microsoft.Net.Component.4.6.2.TargetingPack",
-		"Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64",
-		"Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL",
-		"Microsoft.VisualStudio.Component.VC.14.38.17.8.x86.x64",
-		"Microsoft.VisualStudio.Component.VC.14.38.17.8.ATL",
 		"Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
 		"Microsoft.VisualStudio.Component.Windows11SDK.22621",
 		"Microsoft.VisualStudio.Component.VC.Llvm.Clang",
@@ -69,17 +67,27 @@
 		"Microsoft.VisualStudio.Workload.NativeCrossPlat"
 	],
 
+	"//04.1": "Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64 -- Only LTSC versions of MSVC should be suggested",
+	"//04.2": "Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL -- Match version of MSVC",
 	"VisualStudio2022SuggestedComponents": [
+		"Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64",
+		"Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL"
 	],
 
+	"//05.1": "Microsoft.VisualStudio.Component.VC.14.50.18.0.x86.x64 -- Only LTSC versions of MSVC should be suggested",
+	"//05.2": "Microsoft.VisualStudio.Component.VC.14.50.18.0.ATL -- Match version of MSVC",
 	"VisualStudio2026SuggestedComponents": [
+		"Microsoft.VisualStudio.Component.VC.14.50.18.0.x86.x64",
+		"Microsoft.VisualStudio.Component.VC.14.50.18.0.ATL"
 	],
 
 	"MinimumVisualStudio2022Version": "17.8",
 	"MinimumVisualStudio2026Version": "18.0",
 
-	"//05.1": "X64 -- 0xA00 = Win10",
-	"//05.2": "Arm64 -- 0xA00 = Win10",
+	"//06.1": "X64 -- 0xA00 = Win10",
+	"//06.2": "Arm64 -- 0xA00 = Win10",
 	"MinimumWindowsX64TargetVersion": "0xA00",
-	"MinimumWindowsArm64TargetVersion": "0xA00"
+	"MinimumWindowsArm64TargetVersion": "0xA00",
+
+	"IncludeSDKFile": "$(EngineDir)/Config/Microsoft/GDK_SDK.json"
 }

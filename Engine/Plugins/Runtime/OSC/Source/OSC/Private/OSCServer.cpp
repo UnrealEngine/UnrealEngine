@@ -272,7 +272,7 @@ void UOSCServer::BroadcastBundle(const FOSCBundle& InBundle)
 		}
 		else
 		{
-			UE_LOG(LogOSC, Warning, TEXT("Failed to parse invalid received message. Invalid OSC type (packet is neither identified as message nor bundle)."));
+			UE_LOGF(LogOSC, Warning, "Failed to parse invalid received message. Invalid OSC type (packet is neither identified as message nor bundle).");
 		}
 	}
 }
@@ -288,7 +288,7 @@ void UOSCServer::BroadcastMessage(const FOSCMessage& InMessage)
 	OnOscMessageReceived.Broadcast(InMessage, AddrStr, Endpoint.Port);
 	OnOscMessageReceivedNative.Broadcast(InMessage, AddrStr, Endpoint.Port);
 
-	UE_LOG(LogOSC, Verbose, TEXT("Message received from IP endpoint '%s', OSCAddress of '%s'."), *Endpoint.ToString(), *InMessage.GetAddress().GetFullPath());
+	UE_LOGF(LogOSC, Verbose, "Message received from IP endpoint '%ls', OSCAddress of '%ls'.", *Endpoint.ToString(), *InMessage.GetAddress().GetFullPath());
 
 	for (const TPair<FOSCAddress, FOSCDispatchMessageEvent>& Pair : AddressPatterns)
 	{
@@ -296,7 +296,7 @@ void UOSCServer::BroadcastMessage(const FOSCMessage& InMessage)
 		if (Pair.Key.Matches(InMessage.GetAddress()))
 		{
 			DispatchEvent.Broadcast(Pair.Key, InMessage, AddrStr, Endpoint.Port);
-			UE_LOG(LogOSC, Verbose, TEXT("Message dispatched from IP endpoint '%s', OSCAddress path of '%s' matched OSCAddress pattern '%s'."),
+			UE_LOGF(LogOSC, Verbose, "Message dispatched from IP endpoint '%ls', OSCAddress path of '%ls' matched OSCAddress pattern '%ls'.",
 				*Endpoint.ToString(),
 				*InMessage.GetAddress().GetFullPath(),
 				*Pair.Key.GetFullPath());
@@ -327,7 +327,7 @@ void UOSCServer::PumpPacketQueue()
 			}
 			else
 			{
-				UE_LOG(LogOSC, Warning, TEXT("Failed to parse invalid received message. Invalid OSC type (packet is neither identified as message nor bundle)."));
+				UE_LOGF(LogOSC, Warning, "Failed to parse invalid received message. Invalid OSC type (packet is neither identified as message nor bundle).");
 			}
 		}
 	}

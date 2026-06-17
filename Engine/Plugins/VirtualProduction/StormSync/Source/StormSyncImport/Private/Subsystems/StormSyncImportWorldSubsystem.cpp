@@ -13,7 +13,7 @@
 void UStormSyncImportWorldSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-	UE_LOG(LogStormSyncImport, Verbose, TEXT("UStormSyncImportWorldSubsystem::Initialize (World: %s) - %s"), *GetNameSafe(GetWorld()), *GetName());
+	UE_LOGF(LogStormSyncImport, Verbose, "UStormSyncImportWorldSubsystem::Initialize (World: %ls) - %ls", *GetNameSafe(GetWorld()), *GetName());
 
 	FStormSyncCoreDelegates::OnRequestImportFile.AddUObject(this, &UStormSyncImportWorldSubsystem::HandleImportFile);
 	FStormSyncCoreDelegates::OnRequestImportBuffer.AddUObject(this, &UStormSyncImportWorldSubsystem::HandleImportBuffer);
@@ -22,7 +22,7 @@ void UStormSyncImportWorldSubsystem::Initialize(FSubsystemCollectionBase& Collec
 void UStormSyncImportWorldSubsystem::Deinitialize()
 {
 	Super::Deinitialize();
-	UE_LOG(LogStormSyncImport, Verbose, TEXT("UStormSyncImportWorldSubsystem::Deinitialize (World: %s) - %s"), *GetNameSafe(GetWorld()), *GetName());
+	UE_LOGF(LogStormSyncImport, Verbose, "UStormSyncImportWorldSubsystem::Deinitialize (World: %ls) - %ls", *GetNameSafe(GetWorld()), *GetName());
 
 	FStormSyncCoreDelegates::OnRequestImportFile.RemoveAll(this);
 	FStormSyncCoreDelegates::OnRequestImportBuffer.RemoveAll(this);
@@ -30,11 +30,11 @@ void UStormSyncImportWorldSubsystem::Deinitialize()
 
 void UStormSyncImportWorldSubsystem::HandleImportFile(const FString& InFilename) const
 {
-	UE_LOG(LogStormSyncImport, Verbose, TEXT("UStormSyncImportWorldSubsystem::HandleImportFile InFilename: %s (World: %s)"), *InFilename, *GetNameSafe(GetWorld()));
+	UE_LOGF(LogStormSyncImport, Verbose, "UStormSyncImportWorldSubsystem::HandleImportFile InFilename: %ls (World: %ls)", *InFilename, *GetNameSafe(GetWorld()));
 	const UWorld* World = GetWorld();
 	if (!World)
 	{
-		UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportWorldSubsystem::ImportNextTick failed because of invalid world (World: %s)"), *GetNameSafe(GetWorld()));
+		UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportWorldSubsystem::ImportNextTick failed because of invalid world (World: %ls)", *GetNameSafe(GetWorld()));
 		return;
 	}
 
@@ -45,13 +45,13 @@ void UStormSyncImportWorldSubsystem::HandleImportBuffer(const FStormSyncPackageD
 {
 	if (!InArchive.IsValid())
 	{
-		UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::HandleImportBuffer failed from invalid archive"));
+		UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportSubsystem::HandleImportBuffer failed from invalid archive");
 		return;
 	}
 	
-	UE_LOG(LogStormSyncImport, 
+	UE_LOGF(LogStormSyncImport, 
 		Verbose,
-		TEXT("UStormSyncImportWorldSubsystem::HandleImportBuffer InPackageDescriptor: %s, BufferSize: %lld (World: %s)"),
+		"UStormSyncImportWorldSubsystem::HandleImportBuffer InPackageDescriptor: %ls, BufferSize: %lld (World: %ls)",
 		*InPackageDescriptor.ToString(),
 		InArchive->TotalSize(),
 		*GetNameSafe(GetWorld())
@@ -60,7 +60,7 @@ void UStormSyncImportWorldSubsystem::HandleImportBuffer(const FStormSyncPackageD
 	const UWorld* World = GetWorld();
 	if (!World)
 	{
-		UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportWorldSubsystem::HandleImportBuffer failed because of invalid world (World: %s)"), *GetNameSafe(GetWorld()));
+		UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportWorldSubsystem::HandleImportBuffer failed because of invalid world (World: %ls)", *GetNameSafe(GetWorld()));
 		return;
 	}
 

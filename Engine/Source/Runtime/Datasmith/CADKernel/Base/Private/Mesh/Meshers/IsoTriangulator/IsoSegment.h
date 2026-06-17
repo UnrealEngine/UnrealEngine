@@ -3,7 +3,6 @@
 
 #include "Core/Types.h"
 #include "Mesh/Meshers/IsoTriangulator/IsoNode.h"
-#include "UI/Display.h"
 
 namespace UE::CADKernel
 {

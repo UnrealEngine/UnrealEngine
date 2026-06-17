@@ -38,7 +38,7 @@ class IDetailLayoutBuilder
 public:
 	using FOnCategorySortOrderFunction = TFunction<void(const TMap<FName, IDetailCategoryBuilder*>& /* AllCategoryMap */)>;
 
-	virtual ~IDetailLayoutBuilder(){}
+	virtual ~IDetailLayoutBuilder()= default;
 
 	/**
 	 * @return the font used for properties and details

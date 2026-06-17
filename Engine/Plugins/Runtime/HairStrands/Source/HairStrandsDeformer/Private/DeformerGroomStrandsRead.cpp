@@ -14,6 +14,7 @@
 #include "HairStrandsInterpolation.h"
 #include "SystemTextures.h"
 #include "ComputeFramework/ComputeKernelPermutationVector.h"
+#include "GroomVisualizationData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DeformerGroomStrandsRead)
 

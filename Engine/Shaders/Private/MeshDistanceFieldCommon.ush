@@ -8,7 +8,7 @@
 
 float DistanceToNearestSurfaceForObject(FDFObjectData DFObjectData, FDFVector3 WorldPosition, float MaxDistance)
 {
-	const float3 VolumePosition = DFMultiplyDemote(WorldPosition, DFObjectData.WorldToVolume);
+	const float3 VolumePosition = DFMultiplyAffineDemote(WorldPosition, DFObjectData.WorldToVolume);
 
 	const float3 ClampedVolumePosition = clamp(VolumePosition, -DFObjectData.VolumePositionExtent, DFObjectData.VolumePositionExtent);
 

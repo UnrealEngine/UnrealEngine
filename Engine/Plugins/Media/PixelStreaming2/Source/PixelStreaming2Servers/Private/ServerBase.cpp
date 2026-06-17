@@ -73,7 +73,7 @@ namespace UE::PixelStreaming2Servers
 
 			if (TestConnection())
 			{
-				UE_LOG(LogPixelStreaming2Servers, Log, TEXT("Connected to the server. Server is now ready.  - Broadcasting OnReady event..."));
+				UE_LOGF(LogPixelStreaming2Servers, Log, "Connected to the server. Server is now ready.  - Broadcasting OnReady event...");
 				OnReady.Broadcast(Endpoints);
 				// No need to poll anymore we are connected
 				bAllowedToTick = false;
@@ -82,14 +82,14 @@ namespace UE::PixelStreaming2Servers
 			}
 			else
 			{
-				UE_LOG(LogPixelStreaming2Servers, Log, TEXT("Polling again in another %.f seconds for server to become ready..."), LaunchArgs.ReconnectionIntervalSeconds);
+				UE_LOGF(LogPixelStreaming2Servers, Log, "Polling again in another %.f seconds for server to become ready...", LaunchArgs.ReconnectionIntervalSeconds);
 				LastReconnectionTimeSeconds = FPlatformTime::Seconds();
 			}
 		}
 		else
 		{
 			// No need to poll anymore we timed out
-			UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Server was not ready after %.f seconds, polling timed out."), LaunchArgs.ReconnectionTimeoutSeconds);
+			UE_LOGF(LogPixelStreaming2Servers, Error, "Server was not ready after %.f seconds, polling timed out.", LaunchArgs.ReconnectionTimeoutSeconds);
 			bAllowedToTick = false;
 			bTimedOut = true;
 			OnFailedToReady.Broadcast();

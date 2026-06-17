@@ -203,7 +203,7 @@ bool FJacobianSolverBase::DidConverge(const TArray<FFBIKLinkData>& InLinkData, c
 			if (FMath::Abs(Distance - ConvergeDistance) > Tolerance)
 			{
 				bConvergedAll = false;
-				UE_LOG(LogIKSolver, Log, TEXT("Converge Location Test - Iteration Count : %d, LinkIndex : %d, Current Distance of %0.5f"),
+				UE_LOGF(LogIKSolver, Log, "Converge Location Test - Iteration Count : %d, LinkIndex : %d, Current Distance of %0.5f",
 					Count, Index, Distance);
 				break;
 			}
@@ -220,7 +220,7 @@ bool FJacobianSolverBase::DidConverge(const TArray<FFBIKLinkData>& InLinkData, c
 			if (FMath::Abs(Distance) > 0.1f)
 			{
 				bConvergedAll = false;
-				UE_LOG(LogIKSolver, Log, TEXT("Converge Rotation Test - Count : %d, LinkIndex : %d, Current Distance of %0.5f"),
+				UE_LOGF(LogIKSolver, Log, "Converge Rotation Test - Count : %d, LinkIndex : %d, Current Distance of %0.5f",
 							Count, Index, Distance);
 				break;
 			}

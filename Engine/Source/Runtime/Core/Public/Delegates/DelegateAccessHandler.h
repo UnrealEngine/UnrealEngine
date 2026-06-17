@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "CoreTypes.h"
 #include "HAL/CriticalSection.h"  // jira SOL-6812: Remove this.
 #include "Misc/MTAccessDetector.h"
@@ -31,6 +33,8 @@ class TDelegateAccessHandlerBase;
 
 template <typename ThreadSafetyMode>
 struct TWriteLockedDelegateAllocation;
+
+// IWYU pragma: end_exports
 
 /**
  * non thread-safe version that does not do any race detection. supposed to be used in a controlled environment that provides own

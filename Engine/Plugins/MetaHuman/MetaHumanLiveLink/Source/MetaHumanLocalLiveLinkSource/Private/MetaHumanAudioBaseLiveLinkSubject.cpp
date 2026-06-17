@@ -25,7 +25,7 @@ FMetaHumanAudioBaseLiveLinkSubject::FMetaHumanAudioBaseLiveLinkSubject(ILiveLink
 	RealtimeAudioSolver = MakeShared<UE::MetaHuman::Pipeline::FRealtimeSpeechToAnimNode>("RealtimeAudioSolver");
 	if (!RealtimeAudioSolver->LoadModels())
 	{
-		UE_LOG(LogMetaHumanAudioBaseLiveLinkSourceProcessing, Warning, TEXT("Failed to load realtime model"));
+		UE_LOGF(LogMetaHumanAudioBaseLiveLinkSourceProcessing, Warning, "Failed to load realtime model");
 	}
 
 	Pipeline.AddNode(AudioSource);

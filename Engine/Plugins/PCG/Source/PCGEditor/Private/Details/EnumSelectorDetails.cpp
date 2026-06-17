@@ -7,7 +7,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "ScopedTransaction.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "EnumSelectorDetails"

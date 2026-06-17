@@ -81,6 +81,7 @@ const FName FBuildOptions::BuildAll(TEXT("BuildAll"));
 const FName FBuildOptions::BuildAllSubmit(TEXT("BuildAllSubmit"));
 const FName FBuildOptions::BuildAllOnlySelectedPaths(TEXT("BuildAllOnlySelectedPaths"));
 const FName FBuildOptions::BuildHierarchicalLOD(TEXT("BuildHierarchicalLOD"));
+const FName FBuildOptions::BuildHierarchicalLOD_SelectedActors(TEXT("BuildHierarchicalLOD_SelectedActors"));
 const FName FBuildOptions::BuildMinimap(TEXT("BuildMinimap"));
 const FName FBuildOptions::BuildLandscapeSplineMeshes(TEXT("BuildLandscapeSplineMeshes"));
 const FName FBuildOptions::BuildTextureStreaming(TEXT("BuildTextureStreaming"));
@@ -558,7 +559,7 @@ bool FEditorBuildUtils::EditorBuild( UWorld* InWorld, FName Id, const bool bAllo
 	}
 	else
 	{
-		UE_LOG(LogEditorBuildUtils, Warning, TEXT("Invalid build Id: %s"), *Id.ToString());
+		UE_LOGF(LogEditorBuildUtils, Warning, "Invalid build Id: %ls", *Id.ToString());
 		bDoBuild = false;
 	}
 
@@ -575,7 +576,7 @@ bool FEditorBuildUtils::EditorBuild( UWorld* InWorld, FName Id, const bool bAllo
 	if ( bDoBuild && BuildProgressWidget.IsValid() )
 	{
 		// Display elapsed build time.
-		UE_LOG(LogEditorBuildUtils, Log,  TEXT("Build time %s"), *BuildProgressWidget.Pin()->BuildElapsedTimeText().ToString() );
+		UE_LOGF(LogEditorBuildUtils, Log,  "Build time %ls", *BuildProgressWidget.Pin()->BuildElapsedTimeText().ToString() );
 	}
 
 	// Build completed, hide the build progress dialog.
@@ -617,7 +618,7 @@ bool FEditorBuildUtils::EditorBuild( UWorld* InWorld, FName Id, const bool bAllo
 void FEditorBuildUtils::LogErrorMessage( const FText& InErrorMessage, FText& OutAccumulatedErrors )
 {
 	OutAccumulatedErrors = FText::Format( LOCTEXT("AccumulateErrors", "{0}\n{1}"), OutAccumulatedErrors, InErrorMessage );
-	UE_LOG(LogEditorBuildUtils, Warning, TEXT("%s"), *InErrorMessage.ToString() );
+	UE_LOGF(LogEditorBuildUtils, Warning, "%ls", *InErrorMessage.ToString() );
 }
 
 /**
@@ -969,9 +970,19 @@ void FEditorBuildUtils::TriggerNavigationBuilder(UWorld*& InOutWorld, FName Id)
 
 		if (UE::EditorBuildUtils::bNavmeshAllowPartitionedBuildingFromEditor && InOutWorld->IsPartitionedWorld())
 		{
-			const FString& LongPackageName = GetNameSafe(InOutWorld->GetPackage());
-			WorldPartitionBuildNavigation(LongPackageName);
-			InOutWorld = GEditor->GetEditorWorldContext().World();
+			// Ask user to save dirty packages before getting the package name since it might change (for untitled worlds).
+			if (FEditorFileUtils::SaveDirtyPackages(
+					/*bPromptUserToSave=*/true,
+					/*bSaveMapPackages=*/true,
+					/*bSaveContentPackages=*/false,
+					/*bFastSave*/false,
+					/*bNotifyNoPackagesSaved=*/false,
+					/*bCanBeDeclined=*/false))
+			{
+				const FString& LongPackageName = GetNameSafe(InOutWorld->GetPackage());
+				WorldPartitionBuildNavigation(LongPackageName);
+				InOutWorld = GEditor->GetEditorWorldContext().World();
+			}
 		}
 		else
 		{
@@ -1020,11 +1031,13 @@ bool FEditorBuildUtils::WorldPartitionBuildNavigation(const FString& InLongPacka
 				DefaultBuildNavigationOptions->bVerbose ? TEXT("-Verbose") : TEXT(""),
 				DefaultBuildNavigationOptions->bCleanPackages ? TEXT("-CleanPackages") : TEXT(""));
 		
-		RunWorldPartitionBuilder(InLongPackageName,
+		const bool bSuccess = RunWorldPartitionBuilder(InLongPackageName,
 			LOCTEXT("WorldPartitionBuildNavigationProgress", "Building navigation..."),
 			LOCTEXT("WorldPartitionBuildNavigationCancelled", "Building navigation cancelled!"),
 			LOCTEXT("WorldPartitionBuildNavigationFailed", "Errors occured during the build process, please refer to the logs ('WPNavigationBuilderLog.txt')."),
 			Arguments);
+
+		return bSuccess;
 	}
 	
 	return false;
@@ -1035,7 +1048,8 @@ bool FEditorBuildUtils::RunWorldPartitionBuilder(
 	const FText& ProgressText,
 	const FText& CancelledText,
 	const FText& FailureText,
-	const FString& CommandLineArguments
+	const FString& CommandLineArguments,
+	TFunction<void(FScopedSlowTask&)> UpdateSlowTask
 	)
 {
 	// Ask user to save dirty packages
@@ -1081,8 +1095,13 @@ bool FEditorBuildUtils::RunWorldPartitionBuilder(
 				break;
 			}
 
+			if (UpdateSlowTask.IsSet())
+			{
+				UpdateSlowTask(SlowTask);
+			}
+
 			SlowTask.EnterProgressFrame(0);
-			FPlatformProcess::Sleep(0.1);
+			FPlatformProcess::Sleep(0.1f);
 		}
 	}
 
@@ -1470,6 +1489,11 @@ EDebugViewShaderMode ViewModeIndexToDebugViewShaderMode(EViewModeIndex SelectedV
 		return DVSM_LWCComplexity;
 	case VMI_ShadowCasters:
 		return DVSM_ShadowCasters;
+	case VMI_StreamingTextureDeficit:
+	case VMI_StreamingTextureResidency:
+	case VMI_StreamingMeshLODDeficit:
+	case VMI_StreamingMeshLODResidency:
+		return DVSM_StreamingDeficit;
 	case VMI_Unknown:
 	default :
 		return DVSM_None;
@@ -1607,7 +1631,7 @@ bool FEditorBuildUtils::EditorBuildTextureStreaming(UWorld* InWorld, EViewModeIn
 					FMaterialUtilities::ExportMaterialUVDensities(MaterialInterface, QualityLevel, ShaderPlatform, ExportErrors);
 				}
 			}
-			UE_LOG(LogLevel, Display, TEXT("Export Material TexCoord Scales took %.3f seconds."), FPlatformTime::Seconds() - StartTime);
+			UE_LOGF(LogLevel, Display, "Export Material TexCoord Scales took %.3f seconds.", FPlatformTime::Seconds() - StartTime);
 			ExportErrors.OutputToLog();
 		}
 		else

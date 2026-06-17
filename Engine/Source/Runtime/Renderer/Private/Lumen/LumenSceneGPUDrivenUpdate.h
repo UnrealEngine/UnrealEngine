@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "RenderGraphResources.h"
 #include "RHIGPUReadback.h"
+#include "RenderResource.h"
 
 class FScene;
 class FViewInfo;
@@ -63,10 +64,11 @@ private:
 namespace LumenScene
 {
 	float GetCardMaxDistance(const FViewInfo& View);
-	float GetCardTexelDensity();
+	float GetCardTexelDensity(float SurfaceCacheResolution);
 	float GetFarFieldCardTexelDensity();
 	float GetFarFieldCardMaxDistance();
-	int32 GetCardMinResolution(bool bOrthographicCamera);
+	int32 GetCardMinResolution(bool bOrthographicCamera, float LumenSceneDetail, float SurfaceCacheResolution);
 
+	bool UseGPUDrivenUpdate();
 	void GPUDrivenUpdate(FRDGBuilder& GraphBuilder, const FScene* Scene, TArray<FViewInfo>& Views, const FLumenSceneFrameTemporaries& FrameTemporaries);
 };

@@ -26,7 +26,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
 
-#define LOCTEXT_NAMESPACE "SmartObjectEditor"
+#define LOCTEXT_NAMESPACE "PropertyBindingExtension"
 
 struct FStateTreeBlueprintPropertyRef;
 struct FStateTreeEditorNode;
@@ -150,6 +150,17 @@ TSharedPtr<const IPropertyHandle> MakeStructPropertyPathFromPropertyHandle(
 	FGuid StructID;
 	TArray<FPropertyBindingPathSegment> PathSegments;
 
+	auto ExtractStructIdFromPropertyHandle = [&StructID](const TSharedPtr<const IPropertyHandle>& ParentHandle)
+	{
+		if (const FString* IDString = ParentHandle->GetInstanceMetaData(MetaDataStructIDName))
+		{
+			LexFromString(StructID, **IDString);
+			return true;
+		}
+
+		return false;
+	};
+
 	TSharedPtr<const IPropertyHandle> BindablePropertyHandle;
 	TSharedPtr<const IPropertyHandle> CurrentPropertyHandle = InPropertyHandle;
 	while (CurrentPropertyHandle.IsValid())
@@ -223,15 +234,29 @@ TSharedPtr<const IPropertyHandle> MakeStructPropertyPathFromPropertyHandle(
 			}
 
 			// Bindable property must have node ID
-			if (const FString* IDString = CurrentPropertyHandle->GetInstanceMetaData(MetaDataStructIDName))
+			if (ExtractStructIdFromPropertyHandle(CurrentPropertyHandle))
 			{
-				LexFromString(StructID, **IDString);
 				BindablePropertyHandle = CurrentPropertyHandle;
 				break;
 			}
 		}
+
+		TSharedPtr<IPropertyHandle> ParentHandle = CurrentPropertyHandle->GetParentHandle();
+		if (ParentHandle)
+		{
+			// Let's check if a property is acting as the root of the property path
+			if (ParentHandle->HasMetaData(MetaDataBindingRoot))
+			{
+				if (ExtractStructIdFromPropertyHandle(ParentHandle))
+				{
+					BindablePropertyHandle = CurrentPropertyHandle;
+				}
+
+				break;
+			}
+		}
 		
-		CurrentPropertyHandle = CurrentPropertyHandle->GetParentHandle();
+		CurrentPropertyHandle = MoveTemp(ParentHandle);
 	}
 
 	if (!StructID.IsValid() && InFallbackStructID.IsValid())
@@ -304,10 +329,15 @@ void FMenuSectionHelper::SetSection(const FText& InSection)
 	}
 }
 
+// deprecated
 FText GetPropertyTypeText(const FProperty* Property)
 {
+	return GetPropertyTypeText(GetDefault<UEdGraphSchema_K2>(), Property);
+}
+
+FText GetPropertyTypeText(TNotNull<const UEdGraphSchema_K2*> Schema, const FProperty* Property)
+{
 	FEdGraphPinType PinType;
-	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
 	Schema->ConvertPropertyToPinType(Property, PinType);
 				
 	const FName PinSubCategory = PinType.PinSubCategory;
@@ -324,10 +354,10 @@ FText GetPropertyTypeText(const FProperty* Property)
 	return UEdGraphSchema_K2::GetCategoryText(PinType.PinCategory, NAME_None, true);
 }
 
-TSharedRef<SWidget> MakeBindingPropertyInfoWidget(const FText& InDisplayText, const FEdGraphPinType& InPinType)
+TSharedRef<SWidget> MakeBindingPropertyInfoWidget(TNotNull<const UEdGraphSchema_K2*> Schema, const FText& InDisplayText, const FEdGraphPinType& InPinType)
 {
 	const FSlateBrush* Icon = FBlueprintEditorUtils::GetIconFromPin(InPinType, /*bIsLarge*/true);
-	const FLinearColor IconColor = GetDefault<UEdGraphSchema_K2>()->GetPinTypeColor(InPinType);
+	const FLinearColor IconColor = Schema->GetPinTypeColor(InPinType);
 
 	return SNew(SHorizontalBox)
 		+SHorizontalBox::Slot()
@@ -483,16 +513,28 @@ void FCachedBindingData::RemoveBinding(const FPropertyBindingBindingCollection::
 	BindingOwner->OnPropertyBindingChanged(SourcePath, TargetPath);
 }
 
+// deprecated
 bool FCachedBindingData::GetPinTypeAndIconForProperty(const FProperty& InProperty, FPropertyBindingDataView InTargetDataView
 	, FEdGraphPinType& OutPinType, FName& OutIconName) const
 {
 	return false;
 }
 
+// deprecated
 bool FCachedBindingData::GetPinTypeAndIconForProperty(const FProperty& InProperty, FPropertyBindingDataView InTargetDataView
 	, FEdGraphPinType& OutPinType, const FSlateBrush*& OutIconBrush) const
 {
 	return false;
+}
+
+FCachedBindingData::FPinInfo FCachedBindingData::GetPinInfoForProperty(const TNotNull<const FProperty*> InProperty, FPropertyBindingDataView InTargetDataView) const
+{
+	FPinInfo Info;
+	const UEdGraphSchema_K2* Schema = GetEdGraphSchema();
+	Schema->ConvertPropertyToPinType(InProperty, Info.Type);
+	Info.IconBrush = FAppStyle::GetBrush("Kismet.Tabs.Variables");
+	Info.IconColor = Schema->GetPinTypeColor(Info.Type);
+	return Info;
 }
 
 bool FCachedBindingData::IsPropertyReference(const FProperty& InProperty)
@@ -540,24 +582,14 @@ void FCachedBindingData::UpdateData()
 		return;
 	}
 
-	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+	const UEdGraphSchema_K2* Schema = GetEdGraphSchema();
 	check(Schema);
-
-	FEdGraphPinType PinType;
-	const FSlateBrush* Icon = nullptr;
-	Schema->ConvertPropertyToPinType(Property, PinType);
 
 	FPropertyBindingDataView TargetDataView;
 	BindingOwner->GetBindingDataViewByID(TargetPath.GetStructID(), TargetDataView);
 
 	const bool bIsPropertyReference = IsPropertyReference(*Property);
-
-	const bool bFound = GetPinTypeAndIconForProperty(*Property, TargetDataView, PinType, Icon);
-	if (!bFound)
-	{
-		Schema->ConvertPropertyToPinType(Property, PinType);
-		Icon = FAppStyle::GetBrush("Kismet.Tabs.Variables");
-	}
+	FPinInfo PinInfo = GetPinInfoForProperty(Property, TargetDataView);
 
 	FTextBuilder TooltipBuilder;
 
@@ -640,13 +672,14 @@ void FCachedBindingData::UpdateData()
 
 				// Update pin type with source property so property reference that can bind
 				// to multiple types display the bound one.
-				if (bIsPropertyReference)
+				if (bIsPropertyReference && SourceLeafProperty)
 				{
-					Schema->ConvertPropertyToPinType(SourceLeafProperty, PinType);
+					Schema->ConvertPropertyToPinType(SourceLeafProperty, PinInfo.Type);
+					PinInfo.IconColor = Schema->GetPinTypeColor(PinInfo.Type);
 				}
 
-				Image = Icon;
-				Color = Schema->GetPinTypeColor(PinType);
+				Image = PinInfo.IconBrush;
+				Color = PinInfo.IconColor;
 
 				bIsCachedDataValid = true;
 			}
@@ -655,13 +688,13 @@ void FCachedBindingData::UpdateData()
 				FText SourceType;
 				if (SourceLeafProperty)
 				{
-					SourceType = GetPropertyTypeText(SourceLeafProperty);
+					SourceType = GetPropertyTypeText(Schema, SourceLeafProperty);
 				}
 				else if (SourceStruct)
 				{
 					SourceType = SourceStruct->GetDisplayNameText();
 				}
-				FText TargetType = GetPropertyTypeText(Property);
+				FText TargetType = GetPropertyTypeText(Schema, Property);
 
 				if (SourcePath.IsPathEmpty())
 				{
@@ -700,10 +733,10 @@ void FCachedBindingData::UpdateData()
 	{
 		// No bindings
 		FormatableText = FText::GetEmpty();
-		TooltipBuilder.AppendLineFormat(LOCTEXT("BindTooltip", "Bind {0} to value from another property."), UE::PropertyBinding::GetPropertyTypeText(Property));
+		TooltipBuilder.AppendLineFormat(LOCTEXT("BindTooltip", "Bind {0} to value from another property."), UE::PropertyBinding::GetPropertyTypeText(GetEdGraphSchema(), Property));
 
-		Image = Icon;
-		Color = Schema->GetPinTypeColor(PinType);
+		Image = PinInfo.IconBrush;
+		Color = PinInfo.IconColor;
 
 		bIsCachedDataValid = true;
 
@@ -828,7 +861,10 @@ void FCachedBindingData::PromoteToParameter(const FName InPropertyName, TConstSt
 	if (BindingsOwner->GetBindingDataViewByID(TargetPath.GetStructID(), TargetDataView) && TargetDataView.IsValid())
 	{
 		TArray<FPropertyBindingPathIndirection> TargetIndirections;
-		if (ensure(TargetPath.ResolveIndirectionsWithValue(TargetDataView, TargetIndirections)))
+		FString Error;
+		const bool bResolved = TargetPath.ResolveIndirectionsWithValue(TargetDataView, TargetIndirections, &Error);
+
+		if (ensureMsgf(bResolved, TEXT("Failed to resolve indirections: %s"), *Error))
 		{
 			const FPropertyBindingPathIndirection& LastIndirection = TargetIndirections.Last();
 			TargetProperty = LastIndirection.GetProperty();
@@ -927,6 +963,11 @@ bool FCachedBindingData::CanCreateParameter(const FPropertyBindingBindableStruct
 }
 
 bool FCachedBindingData::ArePropertyAndContextStructCompatible(const UStruct* SourceStruct, const FProperty* TargetProperty) const
+{
+	return DeterminePropertyAndContextStructCompatibleInternal(SourceStruct, TargetProperty);
+}
+
+bool FCachedBindingData::DeterminePropertyAndContextStructCompatibleInternal(const UStruct* SourceStruct, const FProperty* TargetProperty) const
 {
 	if (const FStructProperty* TargetStructProperty = CastField<FStructProperty>(TargetProperty))
 	{
@@ -1108,6 +1149,12 @@ const FSlateBrush* FCachedBindingData::GetImage()
 	return Image;
 }
 
+
+TNotNull<const UEdGraphSchema_K2*> FCachedBindingData::GetEdGraphSchema() const
+{
+	return GetDefault<UEdGraphSchema_K2>();
+}
+
 void FCachedBindingData::ConditionallyUpdateData()
 {
 	IPropertyBindingBindingCollectionOwner* BindingOwner = WeakBindingsOwner.Get();
@@ -1144,7 +1191,7 @@ bool IsPropertyBindable(const FProperty& Property)
 	const bool bIsUserEditable = Property.HasAnyPropertyFlags(CPF_Edit);
 	if (!bIsUserEditable)
 	{
-		UE_LOG(LogPropertyBindingUtils, Verbose, TEXT("Property %s is not bindable because it's not user-settable in the editor"),
+		UE_LOGF(LogPropertyBindingUtils, Verbose, "Property %ls is not bindable because it's not user-settable in the editor",
 			*Property.GetName());
 		return false;
 	}
@@ -1153,7 +1200,7 @@ bool IsPropertyBindable(const FProperty& Property)
 	const bool bPrivateButBlueprintAccessible = Property.GetBoolMetaData(FBlueprintMetadata::MD_AllowPrivateAccess);
 	if (!bPrivateOrProtected && !bPrivateButBlueprintAccessible)
 	{
-		UE_LOG(LogPropertyBindingUtils, Verbose, TEXT("Property %s is not bindable because it's either private or protected and not private-accessible to blueprints"),
+		UE_LOGF(LogPropertyBindingUtils, Verbose, "Property %ls is not bindable because it's either private or protected and not private-accessible to blueprints",
 			*Property.GetName());
 		return false;
 	}
@@ -1258,22 +1305,6 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 	}
 
 	TSharedPtr<FCachedBindingData> CachedBindingData = CreateCachedBindingData(BindingsOwner, TargetPath, InPropertyHandle, AccessibleStructs);
-
-	// Wrap value widget
-	auto IsValueVisible = TAttribute<EVisibility>::Create([CachedBindingData]() -> EVisibility
-	{
-		return CachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Exact) ? EVisibility::Collapsed : EVisibility::Visible;
-	});
-
-	TSharedPtr<SWidget> ValueWidget = InWidgetRow.ValueContent().Widget;
-	InWidgetRow.ValueContent()
-	[
-		SNew(SBox)
-		.Visibility(IsValueVisible)
-		[
-			ValueWidget.ToSharedRef()
-		]
-	];
 
 	FPropertyBindingWidgetArgs Args;
 	Args.Property = InPropertyHandle->GetProperty();
@@ -1386,11 +1417,11 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 										{
 											PromoteToParameterAndRefresh(PropertyName, TConstStructView<FPropertyBindingBindableStructDescriptor>(ContextStruct), nullptr);
 										}),
-									MakeContextStructWidget(ContextStruct));
+									MakeContextStructWidget(InCachedBindingData->GetEdGraphSchema(), ContextStruct));
 							}
 							else
 							{
-								InMenuBuilder.AddSubMenu(MakeContextStructWidget(ContextStruct),
+								InMenuBuilder.AddSubMenu(MakeContextStructWidget(InCachedBindingData->GetEdGraphSchema(), ContextStruct),
 									FNewMenuDelegate::CreateLambda([InCachedBindingData, PropertyName, ContextStruct, PropertyInfoOverrides = MoveTemp(PropertyInfoOverrides), PromoteToParameterAndRefresh](FMenuBuilder& InSubMenuBuilder)
 										{
 											FMenuSectionHelper SectionHelper(InSubMenuBuilder);
@@ -1403,7 +1434,7 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 														{
 															PromoteToParameterAndRefresh(PropertyName, TConstStructView<FPropertyBindingBindableStructDescriptor>(ContextStruct), PropertyInfoOverride);
 														}),
-													MakeBindingPropertyInfoWidget(PropertyInfoOverride->TypeNameText, PropertyInfoOverride->PinType));
+													MakeBindingPropertyInfoWidget(InCachedBindingData->GetEdGraphSchema(), PropertyInfoOverride->TypeNameText, PropertyInfoOverride->PinType));
 											}
 										}));
 							}
@@ -1473,27 +1504,51 @@ void FPropertyBindingExtension::UpdateContextStruct(TConstStructView<FPropertyBi
 
 void FPropertyBindingExtension::CustomizeDetailWidgetRow(FDetailWidgetRow& InWidgetRow, const IDetailLayoutBuilder& InDetailBuilder, IPropertyBindingBindingCollectionOwner* InBindingsOwner, TSharedPtr<IPropertyHandle> InPropertyHandle, const FPropertyBindingPath& InTargetPath, TSharedPtr<UE::PropertyBinding::FCachedBindingData> InCachedBindingData) const
 {
-	// ResetToDefault
+	WrapValueWidget(InWidgetRow, InCachedBindingData);
+	CustomizeResetToDefault(InWidgetRow, InDetailBuilder, InPropertyHandle, InCachedBindingData);
+}
+
+void FPropertyBindingExtension::WrapValueWidget(FDetailWidgetRow& InWidgetRow,
+	const TSharedPtr<UE::PropertyBinding::FCachedBindingData>& InCachedBindingData) const
+{
+	auto IsValueVisible = TAttribute<EVisibility>::Create([InCachedBindingData]() -> EVisibility
 	{
-		InWidgetRow.CustomResetToDefault = FResetToDefaultOverride::Create(
-			MakeAttributeLambda([InCachedBindingData, InPropertyHandle]()
+		return InCachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Exact) ? EVisibility::Collapsed : EVisibility::Visible;
+	});
+
+	TSharedPtr<SWidget> ValueWidget = InWidgetRow.ValueContent().Widget;
+	InWidgetRow.ValueContent()
+	[
+		SNew(SBox)
+		.Visibility(IsValueVisible)
+		[
+			ValueWidget.ToSharedRef()
+		]
+	];
+}
+
+void FPropertyBindingExtension::CustomizeResetToDefault(FDetailWidgetRow& InWidgetRow,
+	const IDetailLayoutBuilder& InDetailBuilder, const TSharedPtr<IPropertyHandle>& InPropertyHandle,
+	const TSharedPtr<UE::PropertyBinding::FCachedBindingData>& InCachedBindingData) const
+{
+	InWidgetRow.CustomResetToDefault = FResetToDefaultOverride::Create(
+		MakeAttributeLambda([InCachedBindingData, InPropertyHandle]()
+			{
+				return InPropertyHandle->CanResetToDefault() || InCachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Includes);
+			}),
+		FSimpleDelegate::CreateLambda([InCachedBindingData, &InDetailBuilder, InPropertyHandle]()
+			{
+				if (InCachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Includes))
 				{
-					return InPropertyHandle->CanResetToDefault() || InCachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Includes);
-				}),
-			FSimpleDelegate::CreateLambda([InCachedBindingData, &InDetailBuilder, InPropertyHandle]()
+					InCachedBindingData->RemoveBinding(FPropertyBindingBindingCollection::ESearchMode::Includes);
+					InDetailBuilder.GetPropertyUtilities()->RequestForceRefresh();
+				}
+				if (InPropertyHandle->CanResetToDefault())
 				{
-					if (InCachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Includes))
-					{
-						InCachedBindingData->RemoveBinding(FPropertyBindingBindingCollection::ESearchMode::Includes);
-						InDetailBuilder.GetPropertyUtilities()->RequestForceRefresh();
-					}
-					if (InPropertyHandle->CanResetToDefault())
-					{
-						InPropertyHandle->ResetToDefault();
-					}
-				}),
-			false);
-	}
+					InPropertyHandle->ResetToDefault();
+				}
+			}),
+		false);
 }
 
 void FPropertyBindingExtension::CustomizePropertyBindingWidgetArgs(FPropertyBindingWidgetArgs& Args,
@@ -1580,7 +1635,18 @@ bool FPropertyBindingExtension::CanBindToArrayElements() const
 	return false;
 }
 
+TNotNull<const UEdGraphSchema_K2*> FPropertyBindingExtension::GetEdGraphSchema() const
+{
+	return GetDefault<UEdGraphSchema_K2>();
+}
+
+// deprecated
 TSharedRef<SWidget> FPropertyBindingExtension::MakeContextStructWidget(const FPropertyBindingBindableStructDescriptor& InContextStruct)
+{
+	return MakeContextStructWidget(GetDefault<UEdGraphSchema_K2>(), InContextStruct);
+}
+
+TSharedRef<SWidget> FPropertyBindingExtension::MakeContextStructWidget(TNotNull<const UEdGraphSchema_K2*> Schema, const FPropertyBindingBindableStructDescriptor& InContextStruct)
 {
 	FEdGraphPinType PinType;
 
@@ -1600,7 +1666,7 @@ TSharedRef<SWidget> FPropertyBindingExtension::MakeContextStructWidget(const FPr
 	}
 
 	const FSlateBrush* Icon = FBlueprintEditorUtils::GetIconFromPin(PinType, true);
-	const FLinearColor IconColor = GetDefault<UEdGraphSchema_K2>()->GetPinTypeColor(PinType);
+	const FLinearColor IconColor = Schema->GetPinTypeColor(PinType);
 
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()

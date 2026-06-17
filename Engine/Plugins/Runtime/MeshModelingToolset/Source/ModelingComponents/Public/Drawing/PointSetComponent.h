@@ -75,6 +75,8 @@ public:
 		return AddPoint(FRenderablePoint(InPosition, InColor, InSize, InDepthBias));
 	}
 
+	UE_API int32 AddPoints(const TArray<FRenderablePoint>& InPoints);
+
 	/** 
 	 * Add points to be rendered using the component. 
 	 * @return Number of added points

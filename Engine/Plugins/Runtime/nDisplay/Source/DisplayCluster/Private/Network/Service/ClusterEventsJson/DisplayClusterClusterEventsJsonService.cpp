@@ -33,13 +33,12 @@ FDisplayClusterClusterEventsJsonService::~FDisplayClusterClusterEventsJsonServic
 
 FString FDisplayClusterClusterEventsJsonService::GetProtocolName() const
 {
-	static const FString ProtocolName(DisplayClusterClusterEventsJsonStrings::ProtocolName);
-	return ProtocolName;
+	return DisplayClusterClusterEventsJsonStrings::ProtocolName;
 }
 
 TSharedPtr<IDisplayClusterSession> FDisplayClusterClusterEventsJsonService::CreateSession(FDisplayClusterSessionInfo& SessionInfo)
 {
-	SessionInfo.SessionName = FString::Printf(TEXT("%s_%lu_%s_%s"),
+	SessionInfo.SessionName = FString::Printf(TEXT("%s_%llu_%s_%s"),
 		*GetName(),
 		SessionInfo.SessionId,
 		*SessionInfo.Endpoint.ToString(),
@@ -76,27 +75,27 @@ typename IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::
 	// Check the pointer
 	if (!Request.IsValid())
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Invalid request data (nullptr)"), *GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - Invalid request data (nullptr)", *GetName());
 		return IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::ReturnType();
 	}
 
 	bool MandatoryFieldsExist = true;
 
-	if (!Request->GetJsonData()->HasField(FString(DisplayClusterClusterEventsJsonStrings::ArgName)))
+	if (!Request->GetJsonData()->HasField(DisplayClusterClusterEventsJsonStrings::ArgName))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Json packet doesn't have a mandatory field: %s"), DisplayClusterClusterEventsJsonStrings::ArgName);
+		UE_LOGF(LogDisplayClusterNetwork, Error, "Json packet doesn't have a mandatory field: %ls", *DisplayClusterClusterEventsJsonStrings::ArgName);
 		return IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::ReturnType();
 	}
 
-	if (!Request->GetJsonData()->HasField(FString(DisplayClusterClusterEventsJsonStrings::ArgType)))
+	if (!Request->GetJsonData()->HasField(DisplayClusterClusterEventsJsonStrings::ArgType))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Json packet doesn't have a mandatory field: %s"), DisplayClusterClusterEventsJsonStrings::ArgType);
+		UE_LOGF(LogDisplayClusterNetwork, Error, "Json packet doesn't have a mandatory field: %ls", *DisplayClusterClusterEventsJsonStrings::ArgType);
 		return IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::ReturnType();
 	}
 
-	if (!Request->GetJsonData()->HasField(FString(DisplayClusterClusterEventsJsonStrings::ArgCategory)))
+	if (!Request->GetJsonData()->HasField(DisplayClusterClusterEventsJsonStrings::ArgCategory))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Json packet doesn't have a mandatory field: %s"), DisplayClusterClusterEventsJsonStrings::ArgCategory);
+		UE_LOGF(LogDisplayClusterNetwork, Error, "Json packet doesn't have a mandatory field: %ls", *DisplayClusterClusterEventsJsonStrings::ArgCategory);
 		return IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::ReturnType();
 	}
 
@@ -104,12 +103,12 @@ typename IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::
 	FDisplayClusterClusterEventJson ClusterEvent;
 	if(!UE::nDisplay::DisplayClusterNetworkDataConversion::JsonPacketToJsonEvent(Request, ClusterEvent))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - couldn't translate net packet data to json event"), *GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - couldn't translate net packet data to json event", *GetName());
 		return IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::ReturnType();
 	}
 
 	// Emit the event
-	UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("%s - re-emitting cluster event for internal replication..."), *GetName());
+	UE_LOGF(LogDisplayClusterNetwork, Verbose, "%ls - re-emitting cluster event for internal replication...", *GetName());
 	EmitClusterEventJson(ClusterEvent);
 
 	return IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::ReturnType();

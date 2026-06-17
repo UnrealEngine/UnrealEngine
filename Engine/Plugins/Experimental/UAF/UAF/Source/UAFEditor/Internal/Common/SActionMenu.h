@@ -14,7 +14,7 @@
 #include "Widgets/SWidget.h"
 
 struct FWorkspaceOutlinerItemExport;
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 class URigVMSchema;
 class SEditableTextBox;
 class SGraphActionMenu;
@@ -36,7 +36,7 @@ struct FActionMenuContextData
 	URigVMHost* RigVMHost = nullptr;
 	IRigVMClientHost* RigVMClientHost = nullptr;
 	URigVMController* RigVMController = nullptr;
-	UAnimNextRigVMAssetEditorData* EditorData = nullptr;
+	UUAFRigVMAssetEditorData* EditorData = nullptr;
 	bool bShowGlobalManifestNodes = true;
 };
 

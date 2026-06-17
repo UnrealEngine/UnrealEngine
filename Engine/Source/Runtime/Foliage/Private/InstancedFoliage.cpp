@@ -630,8 +630,10 @@ UFoliageType::UFoliageType(const FObjectInitializer& ObjectInitializer)
 	OverriddenLightMapRes = 8;
 	bUseAsOccluder = false;
 	bVisibleInRayTracing = true;
+	bVisibleInReflections = true;
 	bEvaluateWorldPositionOffset = true;
 	WorldPositionOffsetDisableDistance = 0;
+	NanitePixelProgrammableDistance = 0.f;
 
 	ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Auto;
 
@@ -1717,6 +1719,11 @@ void FFoliageStaticMesh::UpdateComponentSettings(const UFoliageType_InstancedSta
 			Component->bVisibleInRayTracing = FoliageType->bVisibleInRayTracing;
 			bNeedsMarkRenderStateDirty = true;
 		}
+		if (Component->bVisibleInReflections != FoliageType->bVisibleInReflections)
+		{
+			Component->bVisibleInReflections = FoliageType->bVisibleInReflections;
+			bNeedsMarkRenderStateDirty = true;
+		}
 		if (Component->bEvaluateWorldPositionOffset != FoliageType->bEvaluateWorldPositionOffset)
 		{
 			Component->bEvaluateWorldPositionOffset = FoliageType->bEvaluateWorldPositionOffset;
@@ -1730,6 +1737,12 @@ void FFoliageStaticMesh::UpdateComponentSettings(const UFoliageType_InstancedSta
 		if (Component->WorldPositionOffsetDisableDistance != FoliageType->WorldPositionOffsetDisableDistance)
 		{
 			Component->WorldPositionOffsetDisableDistance = FoliageType->WorldPositionOffsetDisableDistance;
+			bNeedsMarkRenderStateDirty = true;
+		}
+
+		if(Component->NanitePixelProgrammableDistance != FoliageType->NanitePixelProgrammableDistance)
+		{
+			Component->NanitePixelProgrammableDistance = FoliageType->NanitePixelProgrammableDistance;
 			bNeedsMarkRenderStateDirty = true;
 		}
 
@@ -2211,7 +2224,7 @@ void FFoliageInfo::CheckValid()
 		
 	if (MismatchCount != 0)
 	{
-		UE_LOG(LogInstancedFoliage, Log, TEXT("transform mismatch: %d"), MismatchCount);
+		UE_LOGF(LogInstancedFoliage, Log, "transform mismatch: %d", MismatchCount);
 	}
 #endif
 
@@ -4496,9 +4509,9 @@ void AInstancedFoliageActor::PostLoad()
 
 	ULevel* OwningLevel = GetLevel();
 	// We can't check the ActorPartitionSubsystem here because World is not initialized yet. So we fallback on the bIsPartitioned
-	// to know if multiple InstanceFoliageActors is valid or not.
+	// to know if multiple InstanceFoliageActors is valid or not. 
 	// For levels that are World Partition runtime cells. Having multiple IFAs is valid so skip validation.
-	if (OwningLevel && !OwningLevel->bIsPartitioned && !OwningLevel->IsWorldPartitionRuntimeCell())
+	if (OwningLevel && !OwningLevel->bIsPartitioned && !OwningLevel->IsWorldPartitionRuntimeCell() && !APartitionActor::IsPartitioned(this))
 	{
 		if (!OwningLevel->InstancedFoliageActor.IsValid())
 		{
@@ -4732,8 +4745,10 @@ void AInstancedFoliageActor::PostLoad()
 			{
 				TPair<FFoliageInstanceBaseId, FFoliageInstanceBaseInfo>& Pair = *Iter;
 				FFoliageInstanceBaseInfo& BaseInfo = Pair.Value;
-				UActorComponent* Component = BaseInfo.BasePtr_DEPRECATED.Get();
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			UActorComponent* Component = BaseInfo.BasePtr_DEPRECATED.Get();
 				BaseInfo.BasePtr_DEPRECATED.Reset();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				if (Component != nullptr)
 				{
@@ -4765,10 +4780,12 @@ void AInstancedFoliageActor::PostLoad()
 				TArray<FFoliageInstanceBasePtr_DEPRECATED>& BaseInfo_DEPRECATED = Pair.Value;
 				TArray<FFoliageInstanceBasePtr> BaseInfo;
 
-				for (FFoliageInstanceBasePtr_DEPRECATED& BasePtr_DEPRECATED : BaseInfo_DEPRECATED)
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			for (FFoliageInstanceBasePtr_DEPRECATED& BasePtr_DEPRECATED : BaseInfo_DEPRECATED)
 				{
 					UActorComponent* Component = BasePtr_DEPRECATED.Get();
 					BasePtr_DEPRECATED.Reset();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					if (Component != nullptr)
 					{
@@ -5262,20 +5279,22 @@ bool AInstancedFoliageActor::FoliageTrace(const UWorld* InWorld, FHitResult& Out
 		}
 
 		const UPrimitiveComponent* HitComponent = Hit.GetComponent();
-		check(HitComponent);
-
-		// In the editor traces can hit "No Collision" type actors, so ugh. (ignore these)
-		if (!HitComponent->IsQueryCollisionEnabled() || HitComponent->GetCollisionResponseToChannel(ECC_WorldStatic) != ECR_Block)
+		
+		if (HitComponent)
 		{
-			bOutDiscardHit = true;
-			return true;
-		}
+			// In the editor traces can hit "No Collision" type actors, so ugh. (ignore these)
+			if (!HitComponent->IsQueryCollisionEnabled() || HitComponent->GetCollisionResponseToChannel(ECC_WorldStatic) != ECR_Block)
+			{
+				bOutDiscardHit = true;
+				return true;
+			}
 
-		// Don't place foliage on invisible walls / triggers / volumes
-		if (HitComponent->IsA<UBrushComponent>())
-		{
-			bOutDiscardHit = true;
-			return true;
+			// Don't place foliage on invisible walls / triggers / volumes
+			if (HitComponent->IsA<UBrushComponent>())
+			{
+				bOutDiscardHit = true;
+				return true;
+			}
 		}
 
 		// Don't place foliage on itself
@@ -5284,6 +5303,8 @@ bool AInstancedFoliageActor::FoliageTrace(const UWorld* InWorld, FHitResult& Out
 
 		if (HitActor)
 		{
+			check(HitComponent);
+
 			// Don't place foliage on hidden actors.
 			if (HitActor->IsTemporarilyHiddenInEditor())
 			{
@@ -5462,7 +5483,7 @@ bool AInstancedFoliageActor::CheckCollisionWithWorld(const UWorld* InWorld, cons
 	FBoxSphereBounds LocalBound(Settings->MeshBounds.GetBox());
 	FBoxSphereBounds WorldBound = LocalBound.TransformBy(OriginalTransform);
 
-	static FName NAME_FoliageCollisionWithWorld = FName(TEXT("FoliageCollisionWithWorld"));
+	static FName NAME_FoliageCollisionWithWorld = FName("FoliageCollisionWithWorld");
 	if (InWorld->OverlapBlockingTestByChannel(WorldBound.Origin, FQuat(Inst.Rotation), ECC_WorldStatic, FCollisionShape::MakeBox(LocalBound.BoxExtent * (FVector)Inst.DrawScale3D * Settings->CollisionScale), FCollisionQueryParams(NAME_FoliageCollisionWithWorld, false, HitComponent != nullptr ? HitComponent->GetOwner() : nullptr)))
 	{
 		return false;

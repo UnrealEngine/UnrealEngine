@@ -91,7 +91,7 @@ void FPyOnlineDocsWriter::GenerateConfigFile()
 	FString ConfigTemplate;
 	if (!FFileHelper::LoadFileToString(ConfigTemplate, *ConfigTemplatePath))
 	{
-		UE_LOG(LogPython, Warning, TEXT("Documentation generation template file '%s' failed to load!"), *ConfigTemplatePath);
+		UE_LOGF(LogPython, Warning, "Documentation generation template file '%ls' failed to load!", *ConfigTemplatePath);
 		return;
 	}
 
@@ -103,7 +103,7 @@ void FPyOnlineDocsWriter::GenerateConfigFile()
 	const FString ConfigPath = GetSourcePath() / TEXT("conf.py");
 	if (!PyGenUtil::SaveGeneratedTextFile(*ConfigPath, ConfigText))
 	{
-		UE_LOG(LogPython, Warning, TEXT("Documentation generation file '%s' failed to write!"), *ConfigPath);
+		UE_LOGF(LogPython, Warning, "Documentation generation file '%ls' failed to write!", *ConfigPath);
 	}
 }
 
@@ -114,7 +114,7 @@ void FPyOnlineDocsWriter::GenerateIndexFile()
 	FString IndexTemplate;
 	if (!FFileHelper::LoadFileToString(IndexTemplate, *IndexTemplatePath))
 	{
-		UE_LOG(LogPython, Warning, TEXT("Documentation generation template file '%s' failed to load!"), *IndexTemplatePath);
+		UE_LOGF(LogPython, Warning, "Documentation generation template file '%ls' failed to load!", *IndexTemplatePath);
 		return;
 	}
 
@@ -189,7 +189,7 @@ void FPyOnlineDocsWriter::GenerateIndexFile()
 	const FString IndexPath = GetSourcePath() / TEXT("index.rst");
 	if (!PyGenUtil::SaveGeneratedTextFile(*IndexPath, IndexText))
 	{
-		UE_LOG(LogPython, Warning, TEXT("Documentation generation file '%s' failed to write!"), *IndexPath);
+		UE_LOGF(LogPython, Warning, "Documentation generation file '%ls' failed to write!", *IndexPath);
 	}
 }
 
@@ -200,7 +200,7 @@ void FPyOnlineDocsWriter::GenerateModuleFiles()
 	FString ModuleTemplate;
 	if (!FFileHelper::LoadFileToString(ModuleTemplate, *ModuleTemplatePath))
 	{
-		UE_LOG(LogPython, Warning, TEXT("Documentation generation template file '%s' failed to load!"), *ModuleTemplatePath);
+		UE_LOGF(LogPython, Warning, "Documentation generation template file '%ls' failed to load!", *ModuleTemplatePath);
 		return;
 	}
 
@@ -231,7 +231,7 @@ void FPyOnlineDocsWriter::GenerateModuleFiles()
 		}
 		else
 		{
-			UE_LOG(LogPython, Warning, TEXT("Documentation generation file '%s' failed to write!"), *ModulePath);
+			UE_LOGF(LogPython, Warning, "Documentation generation file '%ls' failed to write!", *ModulePath);
 		}
 	}
 
@@ -246,7 +246,7 @@ void FPyOnlineDocsWriter::GenerateClassFiles()
 	FString ClassTemplate;
 	if (!FFileHelper::LoadFileToString(ClassTemplate, *ClassTemplatePath))
 	{
-		UE_LOG(LogPython, Warning, TEXT("Documentation generation template file '%s' failed to load!"), *ClassTemplatePath);
+		UE_LOGF(LogPython, Warning, "Documentation generation template file '%ls' failed to load!", *ClassTemplatePath);
 		return;
 	}
 
@@ -271,7 +271,7 @@ void FPyOnlineDocsWriter::GenerateClassFiles()
 			}
 			else
 			{
-				UE_LOG(LogPython, Warning, TEXT("Documentation generation file '%s' failed to write!"), *ClassPath);
+				UE_LOGF(LogPython, Warning, "Documentation generation file '%ls' failed to write!", *ClassPath);
 			}
 		}
 	}
@@ -282,7 +282,7 @@ void FPyOnlineDocsWriter::GenerateClassFiles()
 
 void FPyOnlineDocsWriter::GenerateFiles(const FString& InPythonStubPath)
 {
-	UE_LOG(LogPython, Display, TEXT("Generating Python API online docs used by Sphinx to generate static HTML..."));
+	UE_LOGF(LogPython, Display, "Generating Python API online docs used by Sphinx to generate static HTML...");
 
 	const FString PythonStubDestPath = GetSphinxDocsPath() / TEXT("modules") / FPaths::GetCleanFilename(InPythonStubPath);
 	
@@ -293,12 +293,12 @@ void FPyOnlineDocsWriter::GenerateFiles(const FString& InPythonStubPath)
 		{
 			if (!PyGenUtil::SaveGeneratedTextFile(*PythonStubDestPath, SourceFileContents))
 			{
-				UE_LOG(LogPython, Warning, TEXT("Documentation generation file '%s' failed to write!"), *PythonStubDestPath);
+				UE_LOGF(LogPython, Warning, "Documentation generation file '%ls' failed to write!", *PythonStubDestPath);
 			}
 		}
 		else
 		{
-			UE_LOG(LogPython, Warning, TEXT("Documentation generation file '%s' failed to load!"), *InPythonStubPath);
+			UE_LOGF(LogPython, Warning, "Documentation generation file '%ls' failed to load!", *InPythonStubPath);
 		}
 	}
 
@@ -307,7 +307,7 @@ void FPyOnlineDocsWriter::GenerateFiles(const FString& InPythonStubPath)
 	GenerateModuleFiles();
 	GenerateClassFiles();
 
-	UE_LOG(LogPython, Display, TEXT("  ... finished generating Sphinx files."));
+	UE_LOGF(LogPython, Display, "  ... finished generating Sphinx files.");
 
 	bool bIsEnginePython = false;
 	const FString PythonPath = PyUtil::GetInterpreterExecutablePath(&bIsEnginePython);
@@ -325,13 +325,13 @@ void FPyOnlineDocsWriter::GenerateFiles(const FString& InPythonStubPath)
 		PyCommandStr.Append(TEXT("import subprocess\n"));
 		PyCommandStr.Appendf(TEXT("subprocess.check_call(['%s', '%s'])\n"), *PythonPath, *PythonStubDestPath);
 
-		UE_LOG(LogPython, Display, TEXT("Validating the unreal generated stub file..."));
+		UE_LOGF(LogPython, Display, "Validating the unreal generated stub file...");
 		if (!IPythonScriptPlugin::Get()->ExecPythonCommand(*PyCommandStr))
 		{
-			UE_LOG(LogPython, Error, TEXT("The unreal generated stub file failed to import. Aborting!"));
+			UE_LOGF(LogPython, Error, "The unreal generated stub file failed to import. Aborting!");
 			return;
 		}
-		UE_LOG(LogPython, Display, TEXT("  ... finished validating file."));
+		UE_LOGF(LogPython, Display, "  ... finished validating file.");
 	}
 
 	if (bUseSphinx)
@@ -359,9 +359,9 @@ void FPyOnlineDocsWriter::GenerateFiles(const FString& InPythonStubPath)
 			//PyCommandStr.Append(TEXT("import pip\n"));
 			//PyCommandStr.Append(TEXT("pip.main(['install', 'sphinx'])\n"));
 
-			UE_LOG(LogPython, Display, TEXT("Installing Sphinx..."));
+			UE_LOGF(LogPython, Display, "Installing Sphinx...");
 			IPythonScriptPlugin::Get()->ExecPythonCommand(*PyCommandStr);
-			UE_LOG(LogPython, Display, TEXT("  ... finished installing Sphinx."));
+			UE_LOGF(LogPython, Display, "  ... finished installing Sphinx.");
 		}
 
 		// Run Sphinx to build the docs
@@ -388,7 +388,7 @@ void FPyOnlineDocsWriter::GenerateFiles(const FString& InPythonStubPath)
 #endif // !NO_LOGGING
 
 			// Run the Python commands
-			UE_LOG(LogPython, Display, TEXT("Calling Sphinx in PythonPlugin/SphinxDocs to generate the HTML. This can take a long time - 25+ minutes for full build on test system..."));
+			UE_LOGF(LogPython, Display, "Calling Sphinx in PythonPlugin/SphinxDocs to generate the HTML. This can take a long time - 25+ minutes for full build on test system...");
 			bool PyRunSuccess = IPythonScriptPlugin::Get()->ExecPythonCommand(*PyCommandStr);
 
 #if !NO_LOGGING
@@ -408,23 +408,21 @@ void FPyOnlineDocsWriter::GenerateFiles(const FString& InPythonStubPath)
 			//		"  You could call the commandlet again with the '-HTMLLog' option to see more information.\n"));
 			//}
 
-			UE_LOG(LogPython, Display, TEXT(
-				"  ... finished generating Python API online docs!\n\n"
+			UE_LOGF(LogPython, Display, "  ... finished generating Python API online docs!\n\n"
 				"Find them in the following directory:\n"
-				"  %s\n\n"
+				"  %ls\n\n"
 				"See additional instructions and information in:\n"
-				"  PythonScriptPlugin/SphinxDocs/PythonAPI_docs_readme.txt\n"),
+				"  PythonScriptPlugin/SphinxDocs/PythonAPI_docs_readme.txt\n",
 				*GetBuildPath());
 		}
 	}
 	else
 	{
 		// Prompt to manually call Sphinx to generate online Python API docs.
-		UE_LOG(LogPython, Display, TEXT(
-			"To build the Python API online docs manually follow the instructions in:\n"
+		UE_LOGF(LogPython, Display, "To build the Python API online docs manually follow the instructions in:\n"
 			"  PythonScriptPlugin/SphinxDocs/PythonAPI_docs_readme.txt\n\n"
 			"And then call:"
-			"  PythonScriptPlugin/SphinxDocs/sphinx-build -b html source/ build/"));
+			"  PythonScriptPlugin/SphinxDocs/sphinx-build -b html source/ build/");
 	}
 }
 

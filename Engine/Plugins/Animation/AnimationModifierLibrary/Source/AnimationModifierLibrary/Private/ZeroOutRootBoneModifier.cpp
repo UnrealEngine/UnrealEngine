@@ -23,7 +23,7 @@ void UZeroOutRootBoneModifier::OnApply_Implementation(UAnimSequence* Animation)
 {
 	if (Animation == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("ZeroOutRootBoneModifier failed. Reason: Invalid Animation"));
+		UE_LOGF(LogAnimation, Error, "ZeroOutRootBoneModifier failed. Reason: Invalid Animation");
 		return;
 	}
 
@@ -32,21 +32,21 @@ void UZeroOutRootBoneModifier::OnApply_Implementation(UAnimSequence* Animation)
 
 	if (Model == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("ZeroOutRootBoneModifier failed. Reason: Invalid Data Model. Animation: %s"), *GetNameSafe(Animation));
+		UE_LOGF(LogAnimation, Error, "ZeroOutRootBoneModifier failed. Reason: Invalid Data Model. Animation: %ls", *GetNameSafe(Animation));
 		return;
 	}
 
 	const USkeleton* Skeleton = Animation->GetSkeleton();
 	if (Skeleton == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("ZeroOutRootBoneModifier failed. Reason: Invalid Skeleton. Animation: %s"), *GetNameSafe(Animation));
+		UE_LOGF(LogAnimation, Error, "ZeroOutRootBoneModifier failed. Reason: Invalid Skeleton. Animation: %ls", *GetNameSafe(Animation));
 		return;
 	}
 
 	const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
 	if (RefSkeleton.GetNum() == 0)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("ZeroOutRootBoneModifier failed. Reason: Ref Skeleton. Animation: %s"), *GetNameSafe(Animation));
+		UE_LOGF(LogAnimation, Error, "ZeroOutRootBoneModifier failed. Reason: Ref Skeleton. Animation: %ls", *GetNameSafe(Animation));
 		return;
 	}
 

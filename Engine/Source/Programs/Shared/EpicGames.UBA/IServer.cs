@@ -17,7 +17,7 @@ namespace EpicGames.UBA
 		/// <param name="crypto">Enable crypto by using a 32 character crypto string (representing a 16 byte value)</param>
 		/// <returns></returns>
 		public abstract bool StartServer(string ip = "", int port = -1, string crypto = "");
-		
+
 		/// <summary>
 		/// Stop the server
 		/// </summary>
@@ -40,6 +40,12 @@ namespace EpicGames.UBA
 		public abstract bool AddClient(string ip, int port, string crypto = "");
 
 		/// <summary>
+		/// Set config (.toml) that should be used by all clients.
+		/// </summary>
+		/// <param name="config"></param>
+		public abstract void SetClientsConfig(IConfig config);
+
+		/// <summary>
 		/// Create a IServer object
 		/// </summary>
 		/// <param name="maxWorkers">Maximum number of workers</param>
@@ -51,5 +57,10 @@ namespace EpicGames.UBA
 		{
 			return new ServerImpl(maxWorkers, sendSize, logger, useQuic);
 		}
+
+		/// <summary>
+		/// Create a null server
+		/// </summary>
+		public static IServer CreateNullServer() => new NullServer();
 	}
 }

@@ -14,7 +14,6 @@ using System.Xml;
 using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Build.Evaluation;
-using Microsoft.Build.Locator;
 using Microsoft.Extensions.Logging;
 
 namespace EpicGames.MsBuild
@@ -26,7 +25,7 @@ namespace EpicGames.MsBuild
 	{
 		static FileReference ConstructBuildRecordPath(CsProjBuildHook hook, FileReference projectPath, IEnumerable<DirectoryReference> baseDirectories)
 		{
-			DirectoryReference basePath = null;
+			DirectoryReference? basePath = null;
 
 			foreach (DirectoryReference scriptFolder in baseDirectories)
 			{
@@ -57,18 +56,16 @@ namespace EpicGames.MsBuild
 		/// <param name="hook">Interface to fetch data about the building environment</param>
 		/// <param name="baseDirectories">Base directories of the engine and project</param>
 		/// <param name="defineConstants">Collection of constants to be defined while building projects</param>
-		/// <param name="onBuildingProjects">Action invoked to notify caller regarding the number of projects being built</param>
 		/// <param name="logger">Destination logger</param>
 		public static Dictionary<FileReference, CsProjBuildRecordEntry> Build(HashSet<FileReference> foundProjects,
 			bool bForceCompile, out bool bBuildSuccess, CsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
-			IEnumerable<string> defineConstants, Action<int> onBuildingProjects, ILogger logger)
+			IEnumerable<string> defineConstants, ILogger logger)
 		{
-
 			// Register the MS build path prior to invoking the internal routine.  By not having the internal routine
 			// inline, we avoid having the issue of the Microsoft.Build libraries being resolved prior to the build path
 			// being set.
-			RegisterMsBuildPath(hook);
-			return BuildInternal(foundProjects, bForceCompile, out bBuildSuccess, hook, baseDirectories, defineConstants, onBuildingProjects, logger);
+			MsBuildSupport.RegisterMsBuildPath(hook);
+			return BuildInternal(foundProjects, bForceCompile, out bBuildSuccess, hook, baseDirectories, defineConstants, logger);
 		}
 
 		/// <summary>
@@ -80,20 +77,20 @@ namespace EpicGames.MsBuild
 		/// <param name="hook">Interface to fetch data about the building environment</param>
 		/// <param name="baseDirectories">Base directories of the engine and project</param>
 		/// <param name="defineConstants">Collection of constants to be defined while building projects</param>
-		/// <param name="onBuildingProjects">Action invoked to notify caller regarding the number of projects being built</param>
 		/// <param name="logger">Destination logger</param>
 		private static Dictionary<FileReference, CsProjBuildRecordEntry> BuildInternal(HashSet<FileReference> foundProjects,
-			bool bForceCompile, out bool bBuildSuccess, CsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories, IEnumerable<string> defineConstants,
-			Action<int> onBuildingProjects, ILogger logger)
+			bool bForceCompile, out bool bBuildSuccess, CsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
+			IEnumerable<string> defineConstants, ILogger logger)
 		{
-			Stopwatch stopwatch = new();
+			Stopwatch stopwatch = Stopwatch.StartNew();
 			FileReference csharpTargetsFile = FileReference.Combine(hook.EngineDirectory, "Source", "Programs", "Shared", "UnrealEngine.CSharp.targets");
-			Dictionary<string, string> globalProperties = new Dictionary<string, string>
+			Dictionary<string, string> globalProperties = new()
 			{
 				{ "EngineDir", hook.EngineDirectory.FullName },
 				{ "EnginePath", hook.EngineDirectory.FullName },
 				{ "EpicGamesMsBuild", "true" },
 				{ "CustomAfterMicrosoftCommonProps", csharpTargetsFile.FullName },
+				{ "UnrealEngineCSharpTargetsImported", "true" },
 				{ "NoWarn", "$(NoWarn);MSB3026;NETSDK1206".Replace(";", "%3B", StringComparison.Ordinal) },
 #if DEBUG
 				{ "Configuration", "Debug" },
@@ -110,16 +107,26 @@ namespace EpicGames.MsBuild
 			ConcurrentDictionary<FileReference, CsProjBuildRecordEntry> buildRecords = new(hook.ValidBuildRecords);
 			IEnumerable<FileReference> outOfDateProjects = foundProjects.Except(buildRecords.Keys).Distinct();
 
-			using ProjectCollection projectCollection = new ProjectCollection(globalProperties);
+			using ProjectCollection projectCollection = new(globalProperties);
 			ConcurrentDictionary<FileReference, Project> projects = new();
-			ConcurrentBag<FileReference> platformSpecificProjects = new();
+			ConcurrentBag<FileReference> platformSpecificProjects = [];
+			
+			// Projects whose TargetFramework we don't build directly (e.g. netstandard2.0
+			// Roslyn analyzers, or platform-restricted frameworks on the wrong host). We
+			// still load and generate build records for these so that consumers' build
+			// records can validate their ProjectReferences against a real entry, but we
+			// can skip passing them to MSBuild as they will be built when required as
+			// dependencies automatically.
+			// @todo Should we really be skipping netstandard projects in all cases?
+			ConcurrentBag<FileReference> skippedProjects = [];
+			logger.LogDebug("Setup {Count} projects time: {TimeSeconds:0.00} s", foundProjects.Count, stopwatch.Elapsed.TotalSeconds);
 
 			stopwatch.Restart();
 			// Load all found projects
 			IEnumerable<FileReference> toProcess = outOfDateProjects;
 			while (toProcess.Any())
 			{
-				ConcurrentBag<FileReference> referencedProjects = new();
+				ConcurrentBag<FileReference> referencedProjects = [];
 				Parallel.ForEach(toProcess, (foundProject) =>
 				{
 					string projectPath = Path.GetFullPath(foundProject.FullName);
@@ -130,26 +137,64 @@ namespace EpicGames.MsBuild
 					try
 					{
 						project = new Project(projectPath, globalProperties, toolsVersion: null, projectCollection: projectCollection);
+
+						HashSet<string> targetFrameworks = [.. (project.GetProperty("TargetFrameworks")?.EvaluatedValue ?? String.Empty)
+							.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
+						if (targetFrameworks.Count > 0)
+						{
+							Dictionary<string, string> innerProps = project.GlobalProperties.ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
+#if NET10_0_OR_GREATER
+							if (!innerProps.ContainsKey("TargetFramework") && targetFrameworks.Contains("net10.0"))
+							{
+								innerProps["TargetFramework"] = "net10.0";
+							}
+#endif
+#if NET9_0_OR_GREATER
+							if (!innerProps.ContainsKey("TargetFramework") && targetFrameworks.Contains("net9.0"))
+							{
+								innerProps["TargetFramework"] = "net9.0";
+							}
+#endif
+#if NET8_0_OR_GREATER
+							if (!innerProps.ContainsKey("TargetFramework") && targetFrameworks.Contains("net8.0"))
+							{
+								innerProps["TargetFramework"] = "net8.0";
+							}
+#endif
+							if (!innerProps.ContainsKey("TargetFramework"))
+							{
+								innerProps["TargetFramework"] = targetFrameworks.Order().Last();
+							}
+							project = new Project(project.FullPath, innerProps, project.ToolsVersion, project.ProjectCollection);
+						}
 					}
 					catch (Microsoft.Build.Exceptions.InvalidProjectFileException iPFEx)
 					{
-						logger.LogWarning("Could not load project file {ProjectPath}: {Message}", projectPath, iPFEx.BaseMessage);
+						logger.LogWarning(iPFEx, "Could not load project file {ProjectPath}: {Message}", projectPath, iPFEx.BaseMessage);
 						return;
 					}
 
-					if (!OperatingSystem.IsWindows())
-					{
-						// check the TargetFramework of the project: we can't build Windows-only projects on 
-						// non-Windows platforms.
-						if (project.GetProperty("TargetFramework").EvaluatedValue.Contains("windows", StringComparison.Ordinal))
-						{
-							logger.LogInformation("Skipping windows-only project {ProjectPath}", projectPath);
-							return;
-						}
-					}
+					// check the TargetFramework for unsupported versions. see https://learn.microsoft.com/en-us/dotnet/standard/frameworks
+					string targetFramework = project.GetProperty("TargetFramework")?.EvaluatedValue ?? String.Empty;
+					bool skipFramework = String.IsNullOrEmpty(targetFramework)
+						| targetFramework.Contains("netstandard", StringComparison.Ordinal)
+						| targetFramework.Contains("netcoreapp", StringComparison.Ordinal)
+						| targetFramework.Contains("uap", StringComparison.Ordinal)
+						| targetFramework.Contains("netnano", StringComparison.Ordinal)
+						| !targetFramework.Contains('.', StringComparison.Ordinal) // only .NET Core versions are supported and will always contain a period
+#if NET8_0_OR_GREATER
+						| targetFramework.Contains("net5.0", StringComparison.Ordinal)
+						| targetFramework.Contains("net6.0", StringComparison.Ordinal)
+						| targetFramework.Contains("net7.0", StringComparison.Ordinal)
+#endif
+#if NET9_0_OR_GREATER
+						| targetFramework.Contains("net8.0", StringComparison.Ordinal)
+#endif
+#if NET10_0_OR_GREATER
+						| targetFramework.Contains("net9.0", StringComparison.Ordinal)
+#endif
+					;
 
-					string targetFramework = project.GetProperty("TargetFramework").EvaluatedValue;
-					bool skipFramework = false;
 					// check the TargetFramework of the project: we can't build Windows-only projects on non-Windows platforms etc.
 					if (targetFramework.Contains('-', StringComparison.Ordinal))
 					{
@@ -159,18 +204,20 @@ namespace EpicGames.MsBuild
 						platformSpecificProjects.Add(foundProject);
 					}
 
-					skipFramework |= targetFramework.Contains("net6.0", StringComparison.Ordinal);
-
 					if (skipFramework)
 					{
 						logger.LogInformation("Skipping {Framework} project {ProjectPath}", targetFramework, projectPath);
+
+						projects.TryAdd(foundProject, project);
+						skippedProjects.Add(foundProject);
+
 						return;
 					}
 
 					projects.TryAdd(foundProject, project);
 					foreach (ProjectItem reference in project.GetItems("ProjectReference"))
 					{
-						referencedProjects.Add(FileReference.FromString(Path.GetFullPath(reference.EvaluatedInclude, foundProject.Directory.FullName)));
+						referencedProjects.Add(new(Path.GetFullPath(reference.EvaluatedInclude, foundProject.Directory.FullName)));
 					}
 				});
 
@@ -187,19 +234,23 @@ namespace EpicGames.MsBuild
 			stopwatch.Restart();
 			Parallel.ForEach(projects.Values, (project) =>
 			{
+				if (String.IsNullOrEmpty(project.FullPath))
+				{
+					return;
+				}
 				string targetPath = Path.GetRelativePath(project.DirectoryPath, project.ExpandString(project.GetPropertyValue("TargetPath")));
 
-				FileReference projectPath = FileReference.FromString(project.FullPath);
+				FileReference projectPath = new(project.FullPath);
 				FileReference buildRecordPath = ConstructBuildRecordPath(hook, projectPath, baseDirectories);
 
-				CsProjBuildRecord buildRecord = new CsProjBuildRecord()
+				CsProjBuildRecord buildRecord = new()
 				{
 					Version = CsProjBuildRecord.CurrentVersion,
 					TargetPath = targetPath,
 					TargetBuildTime = hook.GetLastWriteTime(project.DirectoryPath, targetPath),
 					ProjectPath = Path.GetRelativePath(buildRecordPath.Directory.FullName, project.FullPath)
 				};
-				
+
 				// the .csproj
 				buildRecord.Dependencies.Add(Path.GetRelativePath(project.DirectoryPath, project.FullPath));
 
@@ -251,19 +302,19 @@ namespace EpicGames.MsBuild
 					Remove = [.. glob.Removes.Select(CleanGlobString).Order()]
 				}));
 
-				CsProjBuildRecordEntry entry = new CsProjBuildRecordEntry(projectPath, buildRecordPath, buildRecord);
+				CsProjBuildRecordEntry entry = new(projectPath, buildRecordPath, buildRecord);
 				buildRecords.AddOrUpdate(entry.ProjectFile, entry, (key, oldValue) => entry);
 			});
 
-			logger.LogDebug("Generate build records {Count} projects time: {TimeSeconds:0.00} s", projects.Count, stopwatch.Elapsed.TotalSeconds);
+			logger.LogDebug("Generate {Count} projects build records time: {TimeSeconds:0.00} s", projects.Count, stopwatch.Elapsed.TotalSeconds);
 
 			// Ensure no projects are set to the same OutputPath, as this will cause build issues with multiprocess compiling
 			{
 				Dictionary<DirectoryReference, HashSet<FileReference>> outputPaths = [];
 				foreach (CsProjBuildRecordEntry entry in buildRecords.Values)
 				{
-					DirectoryReference outputDirectory = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.TargetPath).Directory;
-					FileReference projectPath = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.ProjectPath);
+					DirectoryReference outputDirectory = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.TargetPath!).Directory;
+					FileReference projectPath = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.ProjectPath!);
 					if (!outputPaths.TryAdd(outputDirectory, [projectPath]))
 					{
 						outputPaths[outputDirectory].Add(projectPath);
@@ -294,9 +345,15 @@ namespace EpicGames.MsBuild
 				outOfDateProjects = buildRecords.Where(x => x.Value.Status == CsProjBuildRecordStatus.Invalid).Select(x => x.Key);
 			}
 
+			// Remove skipped projects from the out of date list. If a project was skipped and
+			// we try to rebuild it the result is that skipped project failing to build, and
+			// projects that depend on the skipped project will be recompiled when they didn't
+			// need to be.
+			outOfDateProjects = outOfDateProjects.Except(skippedProjects);
+
 			if (outOfDateProjects.Any())
 			{
-				onBuildingProjects(outOfDateProjects.Count());
+				logger.LogInformation("Building {Count} projects...", outOfDateProjects.Count());
 
 				IEnumerable<FileReference> singleBuildProjects = outOfDateProjects.Intersect(platformSpecificProjects);
 				bBuildSuccess = RunDotnetBuildAsync(outOfDateProjects.Except(singleBuildProjects), globalProperties, hook, logger, default).Result;
@@ -315,7 +372,7 @@ namespace EpicGames.MsBuild
 			Parallel.ForEach(buildRecords.Values, entry =>
 			{
 				// Update the target times
-				FileReference fullPath = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.TargetPath);
+				FileReference fullPath = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.TargetPath!);
 				entry.BuildRecord.TargetBuildTime = FileReference.GetLastWriteTime(fullPath);
 			});
 
@@ -324,8 +381,8 @@ namespace EpicGames.MsBuild
 			{
 				foreach (CsProjBuildRecordRef referencedProject in entry.BuildRecord.ProjectReferencesAndTimes)
 				{
-					FileReference refProjectPath = FileReference.FromString(Path.GetFullPath(referencedProject.ProjectPath, entry.ProjectFile.Directory.FullName));
-					if (buildRecords.TryGetValue(refProjectPath, out CsProjBuildRecordEntry refEntry))
+					FileReference refProjectPath = new(Path.GetFullPath(referencedProject.ProjectPath!, entry.ProjectFile.Directory.FullName));
+					if (buildRecords.TryGetValue(refProjectPath, out CsProjBuildRecordEntry? refEntry))
 					{
 						referencedProject.TargetBuildTime = refEntry.BuildRecord.TargetBuildTime;
 					}
@@ -333,7 +390,7 @@ namespace EpicGames.MsBuild
 			});
 
 			// write all build records
-			JsonSerializerOptions jsonOptions = new JsonSerializerOptions { WriteIndented = true };
+			JsonSerializerOptions jsonOptions = new() { WriteIndented = true };
 			Parallel.ForEach(buildRecords.Values, entry =>
 			{
 				// write all build records
@@ -385,7 +442,7 @@ namespace EpicGames.MsBuild
 			FileReference projectPath = FileReference.Combine(hook.EngineDirectory, "Intermediate", "Build", "EpicGames.ScriptBuild.props");
 
 			XNamespace ns = XNamespace.Get("http://schemas.microsoft.com/developer/msbuild/2003");
-			XDocument document = new XDocument(
+			XDocument document = new(
 				new XElement(ns + "Project",
 					new XAttribute("ToolsVersion", "Current"),
 					new XElement(ns + "ItemGroup",
@@ -400,10 +457,10 @@ namespace EpicGames.MsBuild
 				)
 			);
 
-			StringBuilder output = new StringBuilder();
+			StringBuilder output = new();
 			output.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
 
-			XmlWriterSettings xmlSettings = new XmlWriterSettings();
+			XmlWriterSettings xmlSettings = new();
 			xmlSettings.Async = true;
 			xmlSettings.Encoding = new UTF8Encoding(false);
 			xmlSettings.Indent = true;
@@ -420,7 +477,7 @@ namespace EpicGames.MsBuild
 
 		private static async Task<bool> RunDotnetAsync(IEnumerable<string> arguments, CsProjBuildHook hook, ILogger logger, CancellationToken cancellationToken)
 		{
-			ProcessStartInfo startInfo = new ProcessStartInfo
+			ProcessStartInfo startInfo = new()
 			{
 				FileName = hook.DotnetPath.FullName,
 				Arguments = String.Join(' ', arguments),
@@ -432,16 +489,18 @@ namespace EpicGames.MsBuild
 			};
 			startInfo.EnvironmentVariables["DOTNET_MULTILEVEL_LOOKUP"] = "0"; // use only the bundled dotnet installation - ignore any other/system dotnet install
 
+			using LogEventParser parser = new(logger);
+			parser.AddMatchers(Log.EventParser.EnabledMatchers);
+
 			logger.LogDebug("Running: {Application} {Arguments}", startInfo.FileName, startInfo.Arguments);
-			PrefixLogger prefixLogger = new($"[dotnet {arguments.First()}]", logger);
-			using Process dotnetProcess = new Process();
+			using Process dotnetProcess = new();
 			dotnetProcess.StartInfo = startInfo;
 			dotnetProcess.OutputDataReceived += (sender, args) =>
 			{
 				string output = args.Data?.TrimEnd() ?? String.Empty;
 				if (!String.IsNullOrEmpty(output))
 				{
-					prefixLogger.LogInformation("{Message}", output);
+					parser.WriteLine(output);
 				}
 			};
 			dotnetProcess.ErrorDataReceived += (sender, args) =>
@@ -449,7 +508,7 @@ namespace EpicGames.MsBuild
 				string output = args.Data?.TrimEnd() ?? String.Empty;
 				if (!String.IsNullOrEmpty(output))
 				{
-					prefixLogger.LogError("{Message}", output);
+					parser.WriteLine(output);
 				}
 			};
 			dotnetProcess.Start();
@@ -457,7 +516,6 @@ namespace EpicGames.MsBuild
 			dotnetProcess.BeginErrorReadLine();
 			await dotnetProcess.WaitForExitAsync(cancellationToken);
 			return dotnetProcess.ExitCode == 0;
-
 		}
 
 		private static async Task<bool> RunDotnetBuildAsync(IEnumerable<FileReference> projects, Dictionary<string, string> globalProperties, CsProjBuildHook hook, ILogger logger, CancellationToken cancellationToken)
@@ -468,7 +526,7 @@ namespace EpicGames.MsBuild
 			}
 
 			// Acquire a mutex to prevent running builds from different processes concurrently
-			Task<IDisposable> mutexTask = SingleInstanceMutex.AcquireAsync($"Global\\CsProj_{Sha1Hash.Compute(Encoding.Default.GetBytes(hook.EngineDirectory.FullName)).ToString()}", cancellationToken);
+			Task<IDisposable> mutexTask = SingleInstanceMutex.AcquireAsync($"Global\\CsProj_{Sha1Hash.Compute(Encoding.Default.GetBytes(hook.EngineDirectory.FullName))}", cancellationToken);
 
 			Task delayTask = Task.Delay(TimeSpan.FromSeconds(1.0), cancellationToken);
 			if (Task.WhenAny(mutexTask, delayTask) == delayTask)
@@ -478,8 +536,7 @@ namespace EpicGames.MsBuild
 
 			using IDisposable mutex = await mutexTask;
 
-			Stopwatch stopwatch = new();
-			stopwatch.Start();
+			Stopwatch stopwatch = Stopwatch.StartNew();
 
 			FileReference buildProject;
 			if (projects.Count() > 1)
@@ -545,59 +602,6 @@ namespace EpicGames.MsBuild
 			logger.LogInformation("Build {Count} projects time: {TimeSeconds:0.00} s", projects.Count(), stopwatch.Elapsed.TotalSeconds);
 
 			return result;
-		}
-
-		static bool s_hasRegisteredMsBuildPath = false;
-
-		/// <summary>
-		/// Register our bundled dotnet installation to be used by Microsoft.Build
-		/// This needs to happen in a function called before the first use of any Microsoft.Build types
-		/// </summary>
-		public static void RegisterMsBuildPath(CsProjBuildHook hook)
-		{
-			if (s_hasRegisteredMsBuildPath)
-			{
-				return;
-			}
-			s_hasRegisteredMsBuildPath = true;
-
-			// Find our bundled dotnet SDK
-			List<string> listOfSdks = [];
-			ProcessStartInfo startInfo = new ProcessStartInfo
-			{
-				FileName = hook.DotnetPath.FullName,
-				RedirectStandardOutput = true,
-				UseShellExecute = false,
-				ArgumentList = { "--list-sdks" }
-			};
-			startInfo.EnvironmentVariables["DOTNET_MULTILEVEL_LOOKUP"] = "0"; // use only the bundled dotnet installation - ignore any other/system dotnet install
-
-			Process dotnetProcess = Process.Start(startInfo);
-			{
-				string line;
-				while ((line = dotnetProcess.StandardOutput.ReadLine()) != null)
-				{
-					listOfSdks.Add(line);
-				}
-			}
-			dotnetProcess.WaitForExit();
-
-			if (listOfSdks.Count != 1)
-			{
-				throw new Exception("Expected only one sdk installed for bundled dotnet");
-			}
-
-			// Expected output has this form:
-			// 3.1.403 [D:\UE5_Main\engine\binaries\ThirdParty\DotNet\Windows\sdk]
-			string sdkVersion = listOfSdks[0].Split(' ')[0];
-
-			DirectoryReference dotnetSdkDirectory = DirectoryReference.Combine(hook.DotnetDirectory, "sdk", sdkVersion);
-			if (!DirectoryReference.Exists(dotnetSdkDirectory))
-			{
-				throw new Exception($"Failed to find .NET SDK directory: {dotnetSdkDirectory.FullName}");
-			}
-
-			MSBuildLocator.RegisterMSBuildPath(dotnetSdkDirectory.FullName);
 		}
 	}
 }

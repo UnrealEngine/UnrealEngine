@@ -6,6 +6,7 @@
 #include "Variants/MovieSceneTimeWarpGetter.h"
 #include "MovieSceneTimeWarpCurve.generated.h"
 
+class UMovieSceneSection;
 
 /**
  * A custom time-warp curve providing a mapping from unwarped time to warped time
@@ -24,7 +25,7 @@ public:
 	TOptional<FFrameTime> InverseRemapTimeCycled(FFrameTime InValue, FFrameTime InTimeHint, const UE::MovieScene::FInverseTransformTimeParams& Params) const override;
 	TRange<FFrameTime> ComputeTraversedHull(const TRange<FFrameTime>& Range) const override;
 	bool InverseRemapTimeWithinRange(FFrameTime InTime, FFrameTime RangeStart, FFrameTime RangeEnd, const TFunctionRef<bool(FFrameTime)>& VisitorCallback) const override;
-	void InitializeDefaults() override;
+	void InitializeDefaults(UMovieSceneSection* Section) override;
 	EMovieSceneChannelProxyType PopulateChannelProxy(FMovieSceneChannelProxyData& OutProxyData, EAllowTopLevelChannels AllowTopLevel) override;
 	bool DeleteChannel(FMovieSceneTimeWarpVariant& OutVariant, FName ChannelName) override;
 	void ScaleBy(double UnwarpedScaleFactor) override;

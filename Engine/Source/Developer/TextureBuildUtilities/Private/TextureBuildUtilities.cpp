@@ -105,7 +105,7 @@ TEXTUREBUILDUTILITIES_API const FName TextureFormatRemovePrefixFromName(FName co
 	{
 		// prefix not recognized
 		// LogTexture doesn't exist in SCW
-		UE_LOG(LogCore,Warning,TEXT("Texture Format Prefix not recognized: %s [%s]"),*Prefix,*InNameWithPlatform.ToString());
+		UE_LOGF(LogCore,Warning,"Texture Format Prefix not recognized: %ls [%ls]",*Prefix,*InNameWithPlatform.ToString());
 		
 		return NameWithoutPlatform;
 	}
@@ -144,7 +144,7 @@ TEXTUREBUILDUTILITIES_API ERawImageFormat::Type GetVirtualTextureBuildIntermedia
 static EPixelFormat GetPixelFormatFromUtf8(const FUtf8StringView& InPixelFormatStr)
 {
 #define TEXT_TO_PIXELFORMAT(f) TEXT_TO_ENUM(f, InPixelFormatStr);
-	FOREACH_ENUM_EPIXELFORMAT(TEXT_TO_PIXELFORMAT)
+	FOREACH_ENUM_EPIXELFORMAT_CORE(TEXT_TO_PIXELFORMAT)
 #undef TEXT_TO_PIXELFORMAT
 		return PF_Unknown;
 }
@@ -401,7 +401,7 @@ static int GetWithinSliceRDOMemoryUsePerPixel(EPixelFormat PixelFormat)
 	default:
 		// is this possible?
 		UE_CALL_ONCE([&]() {
-			UE_LOG(LogTextureBuildUtilities, Display, TEXT("Unexpected non-BC PixelFormat: %d."), (int)PixelFormat);
+			UE_LOGF(LogTextureBuildUtilities, Display, "Unexpected non-BC PixelFormat: %d.", (int)PixelFormat);
 		});
 
 		return 100;
@@ -696,7 +696,7 @@ TEXTUREBUILDUTILITIES_API int64 GetVirtualTextureRequiredMemoryEstimate(const FT
 
 	MemoryEstimate += 1024 * 1024; // overhead room
 
-	//UE_LOG(LogTextureBuildUtilities,Display,TEXT("GetBuildRequiredMemoryEstimate VT : %.3f MB"),MemoryEstimate/(1024*1024.f));
+	//UE_LOGF(LogTextureBuildUtilities,Display,"GetBuildRequiredMemoryEstimate VT : %.3f MB",MemoryEstimate/(1024*1024.f));
 
 	return MemoryEstimate;
 }
@@ -927,7 +927,7 @@ TEXTUREBUILDUTILITIES_API int64 GetPhysicalTextureBuildMemoryEstimate(const FTex
 
 	MemoryEstimate += 1024 * 1024; // overhead room
 
-	//UE_LOG(LogTextureBuildUtilities,Display,TEXT("GetBuildRequiredMemoryEstimate non-VT : %.3f MB"),MemoryEstimate/(1024*1024.f));
+	//UE_LOGF(LogTextureBuildUtilities,Display,"GetBuildRequiredMemoryEstimate non-VT : %.3f MB",MemoryEstimate/(1024*1024.f));
 
 	return MemoryEstimate;
 

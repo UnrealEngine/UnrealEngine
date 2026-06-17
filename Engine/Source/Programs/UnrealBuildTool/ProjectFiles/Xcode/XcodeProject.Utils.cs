@@ -7,7 +7,6 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool.XcodeProjectXcconfig
 {
@@ -51,7 +50,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			};
 		}
 
-		public static bool ShouldIncludeProjectInWorkspace(ProjectFile Proj, ILogger Logger)
+		public static bool ShouldIncludeProjectInWorkspace(ProjectFile Proj)
 		{
 			// since IOS/TVOS don't have the UnrealEditor project as valid, force it so that we get the source code
 			// this is likely temporary until we can put source code into UnrealGame
@@ -65,7 +64,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				{
 					foreach (UnrealTargetConfiguration Config in GetSupportedConfigurations())
 					{
-						if (MSBuildProjectFile.IsValidProjectPlatformAndConfiguration(ProjectTarget, Platform, Config, Logger))
+						if (MSBuildProjectFile.IsValidProjectPlatformAndConfiguration(ProjectTarget, Platform, Config))
 						{
 							return true;
 						}
@@ -77,7 +76,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		}
 
 		// cache for the below function
-		static Dictionary<string, UnrealArchitectures> CachedMacProjectArchitectures = new();
+		static readonly Dictionary<string, UnrealArchitectures> CachedMacProjectArchitectures = new();
 
 		/// <summary>
 		/// Returns the Mac architectures that should be configured for the provided target. If the target has a project we'll adhere
@@ -127,7 +126,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			string Identifier = Plist($"Print :{Key}", PlistItem.File.FullName);
 
 			// handle error
-			if (String.IsNullOrEmpty(Identifier) || Identifier.StartsWith("Print:"))
+			if (String.IsNullOrEmpty(Identifier) || Identifier.StartsWith("Print:", StringComparison.Ordinal))
 			{
 				if (PlistItem.Mode == MetadataMode.UsePremade)
 				{
@@ -149,7 +148,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public static string Plist(string Command, string PlistFile)
 		{
-			Command = Command.Replace("\"", "\\\"");
+			Command = Command.Replace("\"", "\\\"", StringComparison.Ordinal);
 			return Utils.RunLocalProcessAndReturnStdOut("/usr/libexec/PlistBuddy", $"-c \"{Command}\" \"{PlistFile}\"");
 		}
 
@@ -174,7 +173,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			string ExistingSetting = Plist($"Print {Entry}");
 
 			// Print errors start with Print
-			if (!ExistingSetting.StartsWith("Print:") && ExistingSetting != Value)
+			if (!ExistingSetting.StartsWith("Print:", StringComparison.Ordinal) && ExistingSetting != Value)
 			{
 				Plist($"Set {Entry} {Value}");
 
@@ -187,8 +186,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public static IEnumerable<string> PlistArray(string Entry)
 		{
 			return Plist($"Print {Entry}")
-				.Replace("Array {", "")
-				.Replace("}", "")
+				.Replace("Array {", "", StringComparison.Ordinal)
+				.Replace("}", "", StringComparison.Ordinal)
 				.Trim()
 				.ReplaceLineEndings()
 				.Split(Environment.NewLine)
@@ -219,7 +218,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		{
 			string ExistingPath = Plist($"Print {Entry}");
 			// skip of errors, or it's an absolute path
-			if (!ExistingPath.StartsWith("Print:") && !ExistingPath.StartsWith("/"))
+			if (!ExistingPath.StartsWith("Print:", StringComparison.Ordinal) && !ExistingPath.StartsWith('/'))
 			{
 				// fixup the path to be relative to new project instead of old
 				string FixedPath = Utils.CollapseRelativeDirectories(Path.Combine(RelativeToProject, ExistingPath));
@@ -236,7 +235,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		{
 			List<string> Orientations = new();
 
-			bool bSupported = true;
+			bool bSupported;
 			if (Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsPortraitOrientation", out bSupported) && bSupported)
 			{
 				Orientations.Add("UIInterfaceOrientationPortrait");
@@ -246,12 +245,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				Orientations.Add("UIInterfaceOrientationPortraitUpsideDown");
 			}
 
-			string? PreferredLandscapeOrientation;
-			Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "PreferredLandscapeOrientation", out PreferredLandscapeOrientation);
-			bool bSupportsLandscapeLeft = false;
-			Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeLeftOrientation", out bSupportsLandscapeLeft);
-			bool bSupportsLandscapeRight = false;
-			Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeRightOrientation", out bSupportsLandscapeRight);
+			Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "PreferredLandscapeOrientation", out string? PreferredLandscapeOrientation);
+			Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeLeftOrientation", out bool bSupportsLandscapeLeft);
+			Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeRightOrientation", out bool bSupportsLandscapeRight);
 
 			if (bSupportsLandscapeLeft && PreferredLandscapeOrientation == "LandscapeLeft")
 			{

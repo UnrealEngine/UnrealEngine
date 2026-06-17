@@ -359,8 +359,7 @@ namespace UnrealGameSync
 			string? newSelectedStream = null;
 			if (StreamsTreeView.SelectedNode != null)
 			{
-				StreamNode streamNode = (StreamNode)StreamsTreeView.SelectedNode.Tag;
-				if (streamNode != null)
+				if (StreamsTreeView.SelectedNode.Tag is StreamNode streamNode)
 				{
 					newSelectedStream = streamNode.Record.Stream;
 				}

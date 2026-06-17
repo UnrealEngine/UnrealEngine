@@ -4,13 +4,15 @@
 
 #include "Cloner/CEClonerComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "DataInterface/NiagaraDataInterfaceArrayMesh.h"
 #include "DynamicMeshActor.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "NiagaraDataChannelAccessor.h"
-#include "PrimitiveSceneProxy.h"
+#include "NiagaraFunctionLibrary.h"
 #include "PrimitiveDrawingUtils.h"
+#include "PrimitiveSceneProxy.h"
 #include "UObject/UObjectGlobals.h"
 
 #if WITH_EDITOR
@@ -125,6 +127,15 @@ void FCEClonerEffectorChannelData::Read(const UNiagaraDataChannelReader* InReade
 	DragForceLinear = InReader->ReadFloat(DragForceLinearName, Identifier, bIsValid);
 	DragForceRotational = InReader->ReadFloat(DragForceRotationalName, Identifier, bIsValid);
 	VectorNoiseForceAmount = InReader->ReadFloat(VectorNoiseForceAmountName, Identifier, bIsValid);
+}
+
+UNiagaraDataInterfaceArrayMesh* UE::ClonerEffector::FindMeshArrayDataInterface(UCEClonerComponent* InClonerComponent)
+{
+	if (!InClonerComponent || !InClonerComponent->GetAsset())
+	{
+		return nullptr;
+	}
+	return UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceArrayMesh>(InClonerComponent, UE::ClonerEffector::MeshArrayName);
 }
 
 #if WITH_EDITOR

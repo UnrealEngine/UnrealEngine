@@ -58,10 +58,9 @@ namespace UE::AvaPlaybackServerTransition::Private
 		return nullptr;
 	}
 
-	
 	// Check if the given set of playback instances are preventing the start of the transition.
 	bool CanStartTransition(const UAvaPlaybackServerTransition* InTransition,
-		const TArray<TWeakPtr<FAvaPlaybackInstance>>& InPlaybackInstancesWeak, bool& bOutShouldDiscard)
+		const TArray<TWeakPtr<FAvaPlaybackInstance>>& InPlaybackInstancesWeak, EAvaPlayableTransitionEntryRole InEntryRole, bool& bOutShouldDiscard)
 	{
 		using namespace UE::AvaPlayback::Utils;
 		for (const TWeakPtr<FAvaPlaybackInstance>& InstanceWeak : InPlaybackInstancesWeak)
@@ -70,8 +69,8 @@ namespace UE::AvaPlaybackServerTransition::Private
 			if (!Instance)
 			{
 				// For now, we discard transitions with invalid instance.
-				UE_LOG(LogAvaPlaybackServer, Warning,
-					TEXT("%s Discarding Playback Transition {%s}. Reason: Invalid Instance. "),
+				UE_LOGF(LogAvaPlaybackServer, Warning,
+					"%ls Discarding Playback Transition {%ls}. Reason: Invalid Instance. ",
 					*GetBriefFrameInfo(), *InTransition->GetPrettyTransitionInfo());
 
 				bOutShouldDiscard = true;
@@ -90,8 +89,8 @@ namespace UE::AvaPlaybackServerTransition::Private
 			if (PlayableStatus == EAvaPlayableStatus::Unknown
 				|| PlayableStatus == EAvaPlayableStatus::Error)
 			{
-				UE_LOG(LogAvaPlaybackServer, Warning,
-            		TEXT("%s Discarding Playback Transition {%s}. Reason: Playable status: \"%s\". "),
+				UE_LOGF(LogAvaPlaybackServer, Warning,
+            		"%ls Discarding Playback Transition {%ls}. Reason: Playable status: \"%ls\". ",
             		*GetBriefFrameInfo(), *InTransition->GetPrettyTransitionInfo(), *StaticEnumToString(PlayableStatus));
 
 				// Discard the command
@@ -102,8 +101,8 @@ namespace UE::AvaPlaybackServerTransition::Private
 			// todo: this might cause commands to become stale and fill the pending command list
 			if (PlayableStatus == EAvaPlayableStatus::Unloaded)
 			{
-				UE_LOG(LogAvaPlaybackServer, Warning,
-					TEXT("%s Playback Transition {%s}: Playable \"%s\" (Id:%s) is unloaded."),
+				UE_LOGF(LogAvaPlaybackServer, Warning,
+					"%ls Playback Transition {%ls}: Playable \"%ls\" (Id:%ls) is unloaded.",
 					*GetBriefFrameInfo(), *InTransition->GetPrettyTransitionInfo(), *Playable->GetSourceAssetPath().GetAssetName(), *Playable->GetInstanceId().ToString());
 
 				return false;
@@ -112,6 +111,15 @@ namespace UE::AvaPlaybackServerTransition::Private
 			// Asset status must be visible to run the command.
 			// If not visible, the components are not yet added to the world.
 			if (PlayableStatus != EAvaPlayableStatus::Visible)
+			{
+				// Keep the command in the queue for next tick.
+				bOutShouldDiscard = false;
+				return false;
+			}
+
+			// Only check ready to play for enter playables,
+			// as these are the ones that could be introducing a new asset to prepare
+			if (InEntryRole == EAvaPlayableTransitionEntryRole::Enter && !Playable->IsReadyToPlay())
 			{
 				// Keep the command in the queue for next tick.
 				bOutShouldDiscard = false;
@@ -298,7 +306,7 @@ bool UAvaPlaybackServerTransition::CanStart(bool& bOutShouldDiscard)
 		AsyncAssetLoader->BeginLoadingAssets(Assets.Array());
 	}
 
-	if (!CanStartTransition(this, EnterPlaybackInstancesWeak, bOutShouldDiscard))
+	if (!CanStartTransition(this, EnterPlaybackInstancesWeak, EAvaPlayableTransitionEntryRole::Enter, bOutShouldDiscard))
 	{
 		return false;
 	}
@@ -306,12 +314,12 @@ bool UAvaPlaybackServerTransition::CanStart(bool& bOutShouldDiscard)
 	// Note: need to check the "non-entering" instances too in case the playback commands got delayed
 	// causing playables to also need loading/recovering.
 	
-	if (!CanStartTransition(this, PlayingPlaybackInstancesWeak, bOutShouldDiscard))
+	if (!CanStartTransition(this, PlayingPlaybackInstancesWeak, EAvaPlayableTransitionEntryRole::Playing, bOutShouldDiscard))
 	{
 		return false;
 	}
 
-	if (!CanStartTransition(this, ExitPlaybackInstancesWeak, bOutShouldDiscard))
+	if (!CanStartTransition(this, ExitPlaybackInstancesWeak, EAvaPlayableTransitionEntryRole::Exit, bOutShouldDiscard))
 	{
 		return false;
 	}
@@ -408,8 +416,8 @@ void UAvaPlaybackServerTransition::Stop()
 	{
 		if (!PlaybackServer->RemovePlaybackInstanceTransition(TransitionId))
 		{
-			UE_LOG(LogAvaPlaybackServer, Error,
-				TEXT("%s Failed to remove Playback Transition {%s}. Reason: not found in server's active transitions."),
+			UE_LOGF(LogAvaPlaybackServer, Error,
+				"%ls Failed to remove Playback Transition {%ls}. Reason: not found in server's active transitions.",
 				*UE::AvaPlayback::Utils::GetBriefFrameInfo(), *GetPrettyTransitionInfo());
 		}
 
@@ -515,8 +523,8 @@ void UAvaPlaybackServerTransition::OnTransitionEvent(UAvaPlayable* InPlayable, U
 			// Validating that we are not removing an "enter" playable.
 			if (PlayableTransition->IsEnterPlayable(InPlayable))
 			{
-				UE_LOG(LogAvaPlaybackServer, Error,
-					TEXT("%s Playback Transition {%s} Error: An \"enter\" playable is being discarded for instance {%s}."),
+				UE_LOGF(LogAvaPlaybackServer, Error,
+					"%ls Playback Transition {%ls} Error: An \"enter\" playable is being discarded for instance {%ls}.",
 					*GetBriefFrameInfo(), *GetPrettyTransitionInfo(), *GetPrettyPlaybackInstanceInfo(Instance.Get()));
 			}
 
@@ -533,8 +541,8 @@ void UAvaPlaybackServerTransition::OnTransitionEvent(UAvaPlayable* InPlayable, U
 				{
 					if (!PlaybackServer->RemoveActivePlaybackInstance(Instance->GetInstanceId()))
 					{
-						UE_LOG(LogAvaPlaybackServer, Error,
-							TEXT("%s Playback Transition {%s} Error: \"exit\" instance {%s} was not found in server's active instances. "),
+						UE_LOGF(LogAvaPlaybackServer, Error,
+							"%ls Playback Transition {%ls} Error: \"exit\" instance {%ls} was not found in server's active instances. ",
 							*GetBriefFrameInfo(), *GetPrettyTransitionInfo(), *GetPrettyPlaybackInstanceInfo(Instance.Get()));
 					}
 				}
@@ -601,8 +609,8 @@ void UAvaPlaybackServerTransition::MakePlayableTransition()
 				else
 				{
 					// If this happens, likely the playable is not yet loaded.
-					UE_LOG(LogAvaPlaybackServer, Error,
-						TEXT("%s Playback Transition {%s} Error: Failed to retrieve \"%s\" playable for instance {%s}."),
+					UE_LOGF(LogAvaPlaybackServer, Error,
+						"%ls Playback Transition {%ls} Error: Failed to retrieve \"%ls\" playable for instance {%ls}.",
 						*GetBriefFrameInfo(), *GetPrettyTransitionInfo(), InCategory, *GetPrettyPlaybackInstanceInfo(Instance.Get()));
 				}
 			}
@@ -628,7 +636,7 @@ void UAvaPlaybackServerTransition::MakePlayableTransition()
 void UAvaPlaybackServerTransition::LogDetailedTransitionInfo() const
 {
 	using namespace UE::AvaPlayback::Utils;
-	UE_LOG(LogAvaPlaybackServer, Verbose, TEXT("%s Playback Transition {%s}:"), *GetBriefFrameInfo(), *GetPrettyTransitionInfo());
+	UE_LOGF(LogAvaPlaybackServer, Verbose, "%ls Playback Transition {%ls}:", *GetBriefFrameInfo(), *GetPrettyTransitionInfo());
 
 	auto LogInstances = [](const TArray<TWeakPtr<FAvaPlaybackInstance>>& InPlaybackInstancesWeak, const TCHAR* InCategory)
 	{
@@ -638,7 +646,7 @@ void UAvaPlaybackServerTransition::LogDetailedTransitionInfo() const
 		{
 			if (const TSharedPtr<FAvaPlaybackInstance> Instance = InstanceWeak.Pin())
 			{
-				UE_LOG(LogAvaPlaybackServer, Verbose, TEXT("- %s Instance: {%s}."), InCategory, *GetPrettyPlaybackInstanceInfo(Instance.Get()));
+				UE_LOGF(LogAvaPlaybackServer, Verbose, "- %ls Instance: {%ls}.", InCategory, *GetPrettyPlaybackInstanceInfo(Instance.Get()));
 			}
 		}
 	};
@@ -685,8 +693,8 @@ void UAvaPlaybackServerTransition::UpdateChannelName(const FAvaPlaybackInstance*
 		// Validate the channel is the same.
 		if (ChannelName != InPlaybackInstance->GetChannelFName())
 		{
-			UE_LOG(LogAvaPlaybackServer, Error,
-				TEXT("%s Playback Transition {%s}: Adding Playback Instance {%s} in a different channel than previous playback instance (\"%s\")."),
+			UE_LOGF(LogAvaPlaybackServer, Error,
+				"%ls Playback Transition {%ls}: Adding Playback Instance {%ls} in a different channel than previous playback instance (\"%ls\").",
 				*GetBriefFrameInfo(), *GetPrettyTransitionInfo(), *GetPrettyPlaybackInstanceInfo(InPlaybackInstance), *ChannelName.ToString());
 		}
 	}

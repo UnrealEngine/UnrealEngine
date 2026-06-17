@@ -12,6 +12,10 @@
 #include "Widgets/SWindow.h"
 #include "EditorUndoClient.h"
 
+#include "Misc/TransactionObjectEvent.h"
+
+class SIKRetargetVariablesEditor;
+class SIKRetargetOverrideManager;
 class SRetargetOpStack;
 enum class ERetargetSourceOrTarget : uint8;
 class SIKRetargetHierarchy;
@@ -79,7 +83,7 @@ class FIKRetargetEditorController :
 {
 public:
 
-	virtual ~FIKRetargetEditorController() override {};
+	virtual ~FIKRetargetEditorController() override = default;
 
 	// Initialize the editor
 	void Initialize(TSharedPtr<FIKRetargetEditor> InEditor, UIKRetargeter* InAsset);
@@ -88,7 +92,8 @@ public:
 
 	/** FSelfRegisteringEditorUndoClient interface */
 	virtual void PostUndo( bool bSuccess );
-	virtual void PostRedo( bool bSuccess );
+	virtual void PostRedo(bool bSuccess);
+	virtual bool MatchesContext( const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts ) const;	
 	/** END FSelfRegisteringEditorUndoClient interface */
 	
 	// Bind callbacks to this IK Rig
@@ -105,9 +110,11 @@ public:
 	void HandleRetargeterNeedsInitialized() const;
 	// reinitialize retargeter without refreshing UI
 	void ReinitializeRetargeterNoUIRefresh() const;
+	// delegate handles to un-bind
 	FDelegateHandle RetargeterReInitDelegateHandle;
-	// refresh op stack whenever it's modified
 	FDelegateHandle OpStackModifiedDelegateHandle;
+	FDelegateHandle OverrideSetsModifiedDelegateHandle;
+	FDelegateHandle VariablesModifiedDelegateHandle;
 	// callback when IK Rig asset has been swapped out
 	void HandleIKRigReplaced(ERetargetSourceOrTarget SourceOrTarget);
 	FDelegateHandle IKRigReplacedDelegateHandle;
@@ -150,6 +157,8 @@ public:
 	void SetOutputLogView(const TSharedPtr<SIKRigOutputLog>& InOutputLogView) { OutputLogView = InOutputLogView; };
 	void SetHierarchyView(const TSharedPtr<SIKRetargetHierarchy>& InHierarchyView) { HierarchyView = InHierarchyView; };
 	void SetOpStackView(const TSharedPtr<SRetargetOpStack>& InOpStackView) { OpStackView = InOpStackView; };
+	void SetOverrideSetsView(const TSharedPtr<SIKRetargetOverrideManager>& InOverrideSetView) { OverrideSetView = InOverrideSetView; };
+	void SetVariablesView(const TSharedPtr<SIKRetargetVariablesEditor>& InVariablesView) { VariablesView = InVariablesView; };
 	bool IsObjectInDetailsView(const UObject* Object);
 	
 	// force refresh all views in the editor
@@ -158,6 +167,8 @@ public:
 	void RefreshAssetBrowserView() const;
 	void RefreshHierarchyView() const;
 	void RefreshOpStackView() const;
+	void RefreshOverrideSetView() const;
+	void RefreshVariablesView() const;
 	void RefreshPoseList() const;
 	void SetDetailsObject(UObject* DetailsObject) const;
 	void SetDetailsObjects(const TArray<UObject*>& DetailsObjects) const;
@@ -254,12 +265,16 @@ public:
 	int32 GetSelectedOpIndex() const;
 	// END op selection
 
+	// SELECTION - OVERRIDE SETS
+	FName GetSelectedOverrideSet() const;
+	// END override set selection
+
 	// ------------------------- END SELECTION -----------------------------
 
 	// determine if bone in the specified skeleton is part of the retarget (in a mapped chain)
 	bool IsBoneRetargeted(const FName& BoneName, ERetargetSourceOrTarget SourceOrTarget) const;
 	// get the name of the chain that contains this bone
-	FName GetChainNameFromBone(const FName& BoneName, ERetargetSourceOrTarget SourceOrTarget) const;
+	FName GetChainDisplayNameForBone(const FName& BoneName, ERetargetSourceOrTarget SourceOrTarget) const;
 
 	// factory to get/create bone details UObject
 	TObjectPtr<UIKRetargetBoneDetails> GetOrCreateBoneDetailsObject(const FName& BoneName);
@@ -334,6 +349,10 @@ private:
 	TSharedPtr<SIKRetargetHierarchy> HierarchyView;
 	// op stack widget
 	TSharedPtr<SRetargetOpStack> OpStackView;
+	// overrides widget
+	TSharedPtr<SIKRetargetOverrideManager> OverrideSetView;
+	// variables widget
+	TSharedPtr<SIKRetargetVariablesEditor> VariablesView;
 
 	// when prompting user to assign an IK Rig
 	TSharedPtr<SWindow> IKRigPickerWindow;

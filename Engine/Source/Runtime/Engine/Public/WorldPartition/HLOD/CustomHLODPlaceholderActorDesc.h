@@ -2,20 +2,10 @@
 
 #pragma once
 
-#include "WorldPartition/WorldPartitionActorDesc.h"
+UE_DEPRECATED_HEADER(5.8, "Use WorldPartition/HLOD/HLODSourceCellPlaceholderActorDesc.h instead of WorldPartition/HLOD/CustomHLODPlaceholderActorDesc.h")
+#include "WorldPartition/HLOD/HLODSourceCellPlaceholderActorDesc.h"
 
 #if WITH_EDITOR
-class FCustomHLODPlaceholderActorDesc : public FWorldPartitionActorDesc
-{
-public:
-	virtual void Init(const AActor* InActor) override;
-	virtual bool Equals(const FWorldPartitionActorDesc* Other) const override;
-	const FGuid& GetCustomHLODActorGuid() const;
-
-protected:
-	virtual uint32 GetSizeOf() const override;
-	virtual void Serialize(FArchive& Ar) override;
-
-	FGuid CustomHLODActorGuid;
-};
+UE_DEPRECATED(5.8, "FCustomHLODPlaceholderActorDesc has been renamed to FHLODSourceCellPlaceholderActorDesc")
+typedef FHLODSourceCellPlaceholderActorDesc FCustomHLODPlaceholderActorDesc;
 #endif

@@ -47,48 +47,22 @@ export class CommitCache {
             return;
         }
 
-        const cminCL = 999999999999;
-        const cmaxCL = -1;
-        const maxDelta = 131072;
+        // Filter to only changes we don't already have cached
+        const uncachedChanges = changes.filter(c => !map!.get(c));
 
-        let minCL = cminCL;
-        let maxCL = cmaxCL;
-
-        changes.forEach(c => {
-            const change = map!.get(c);
-
-            if (!change) {
-
-                if (c < minCL && (minCL === cminCL || Math.abs(minCL - c) < maxDelta)) {
-                    minCL = c;
-                }
-
-                if (c > maxCL && (maxCL === cmaxCL || Math.abs(maxCL - c) < maxDelta)) {
-                    maxCL = c;
-                }
-            }
-        })
-
-        if (maxCL === cmaxCL && minCL === cminCL) {
+        if (!uncachedChanges.length) {
             return;
         }
 
-        changes.forEach(c => {
-
-            const change = map!.get(c);
-            if (change) {
-                return;
-            }
-
+        // Set placeholders for changes we're about to fetch
+        uncachedChanges.forEach(c => {
             map!.set(c, {
-                number: 0, description: "", dateUtc: "", authorInfo : { id : "", email:"", name: ""}
-            })
+                number: 0, description: "", dateUtc: "", authorInfo: { id: "", email: "", name: "" }
+            });
+        });
 
-        })
-
-        // new query
         try {
-            const commits = await backend.getChangeSummaries(streamId, minCL, maxCL, undefined, undefined, maxCL - minCL + 1);
+            const commits = await backend.getBatchChangeSummaries(streamId, uncachedChanges);
             commits.forEach(c => map!.set(c.number, c));
             this.setUpdated();
         } catch (reason) {

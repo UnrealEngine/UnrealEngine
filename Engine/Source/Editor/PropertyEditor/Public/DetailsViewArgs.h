@@ -15,7 +15,7 @@ class FUICommandList;
 class IClassViewerFilter;
 class FDetailsViewStyleKey;
 class FDetailsViewStyleKeys;
-class FPropertyNode;
+class IPropertyHandle;
 
 enum class EEditDefaultsOnlyNodeVisibility : uint8
 {
@@ -27,7 +27,7 @@ enum class EEditDefaultsOnlyNodeVisibility : uint8
 	Automatic,
 };
 
-/**Ã©Ã©
+/**
  * Init params for a details view widget
  */
 struct FDetailsViewArgs
@@ -42,6 +42,20 @@ struct FDetailsViewArgs
 		ActorsUseNameArea = 1<<1,
 		/** Components and actors prioritize using the name area. Components will display their actor owner as the name */
 		ComponentsAndActorsUseNameArea = 1<<2 | ActorsUseNameArea,
+	};
+
+	/** Enum to set expansion persistence. Used to support saving expansion per details view. */
+	enum class EExpansionPersistenceMethod : uint8
+	{
+		/** Expansion will use default persistence (Global shared per struct type) */
+		Default = 0,
+		/** 
+		 * Expansion will be stored transiently per details view identifier and persist in a single editor session.
+		 * The Expansion will be written to EditorPerProjectUserSettings.ini, but will be cleared without read on editor startup.
+		 */
+		TransientPerViewIdentifier = 1,
+		/** Expansion will be stored per details view identifier and persist on disk. */
+		PersistentPerViewIdentifier = 2,
 	};
 
 	/** Controls how CPF_DisableEditOnInstance nodes will be treated */
@@ -66,6 +80,8 @@ struct FDetailsViewArgs
 	TSharedPtr<FExtender> OptionsExtender;
 	/** Identifier for this details view; NAME_None if this view is anonymous */
 	FName ViewIdentifier;
+	/** Persistence method for expansion in this details view */
+	EExpansionPersistenceMethod ExpansionPersistenceMethod;
 	/** Notify hook to call when properties are changed */
 	FNotifyHook* NotifyHook;
 	/** Settings for displaying the name area (@see ENameAreaSettings) */
@@ -88,6 +104,8 @@ struct FDetailsViewArgs
 	bool bShowPropertyMatrixButton : 1;
 	/** Allow options to be changed */
 	bool bShowOptions : 1;
+	/** Allow headers to be hidden */
+	bool bShowHeaders : 1;
 	/** True if you want to show the object label */
 	bool bShowObjectLabel : 1;
 	UE_DEPRECATED(5.0, "bShowActorLabel has been renamed bShowObjectLabel")
@@ -120,9 +138,9 @@ struct FDetailsViewArgs
 	bool bShowSectionSelector : 1;
 	/** If true, loose properties should be shown. */
 	bool bShowLooseProperties : 1;
-
+	
 	/** Delegate that determines whether a property should be forced hidden - evaluated on panel refresh */
-	DECLARE_DELEGATE_RetVal_OneParam(bool, FShouldForceHideProperty, const TSharedRef<FPropertyNode>&);
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FShouldForceHideProperty, const TSharedRef<IPropertyHandle>&);
 	FShouldForceHideProperty ShouldForceHideProperty;
 
 	/** Resolve any UObject* to their IDO counterparts if they exist */
@@ -131,6 +149,9 @@ struct FDetailsViewArgs
 	/** Initial sections to be shown enabled in the filter */
 	TSet<FName> InitialSections;
 
+	/** Initial categories to be shown enabled in the filter */
+	TSet<FName> InitialCategories;
+
 public:
 
 	FDetailsViewArgs()
@@ -138,6 +159,7 @@ public:
 		, ScrollbarAlignment(HAlign_Right)
 	    , DetailsNameWidgetOverrideCustomization(nullptr)
 		, ViewIdentifier(NAME_None)
+		, ExpansionPersistenceMethod(EExpansionPersistenceMethod::Default)
 		, NotifyHook(nullptr)
 		, NameAreaSettings(ActorsUseNameArea)
 		, ColumnWidth(.6f)
@@ -149,6 +171,7 @@ public:
 		, bSearchInitialKeyFocus(false)
 		, bShowPropertyMatrixButton(true)
 		, bShowOptions(true)
+		, bShowHeaders(true)
 		, bShowObjectLabel(true)
 		, bShowModifiedPropertiesOption(true)
 		, bShowDifferingPropertiesOption(false)

@@ -114,12 +114,12 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Implicit conversion operator from datetime values.
 		/// </summary>
-		public static implicit operator RefCacheTime(DateTime time) => new RefCacheTime(time);
+		public static implicit operator RefCacheTime(DateTime time) => new(time);
 
 		/// <summary>
 		/// Implicit conversion operator from timespan values.
 		/// </summary>
-		public static implicit operator RefCacheTime(TimeSpan age) => new RefCacheTime(age);
+		public static implicit operator RefCacheTime(TimeSpan age) => new(age);
 	}
 
 	/// <summary>
@@ -130,7 +130,7 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Stat name to value
 		/// </summary>
-		public List<(string, long)> Values { get; } = new List<(string, long)>();
+		public List<(string, long)> Values { get; } = [];
 
 		/// <summary>
 		/// Add a new stat to the list
@@ -153,7 +153,7 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		public static StorageStats GetDelta(StorageStats initial, StorageStats finish)
 		{
-			StorageStats result = new StorageStats();
+			StorageStats result = new();
 
 			Dictionary<string, long> initialValues = initial.Values.ToDictionary(x => x.Item1, x => x.Item2, StringComparer.Ordinal);
 			foreach ((string name, long value) in finish.Values.ToArray())
@@ -273,7 +273,7 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		/// <param name="store">The store instance to read from</param>
 		/// <param name="refName">Ref name to use as a base path</param>
-		public static IBlobWriter CreateBlobWriter(this IStorageNamespace store, RefName refName) 
+		public static IBlobWriter CreateBlobWriter(this IStorageNamespace store, RefName refName)
 			=> store.CreateBlobWriter(refName.ToString());
 
 		#endregion
@@ -397,7 +397,7 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		public static StorageStats GetStats(this IStorageNamespace store)
 		{
-			StorageStats stats = new StorageStats();
+			StorageStats stats = new();
 			store.GetStats(stats);
 			return stats;
 		}

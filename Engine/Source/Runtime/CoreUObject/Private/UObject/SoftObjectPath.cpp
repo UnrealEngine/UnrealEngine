@@ -7,7 +7,9 @@
 #include "UObject/Package.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/LinkerLoad.h"
@@ -32,21 +34,13 @@ static FAutoConsoleVariableRef CVarEnablePathFixupOutsideEditor(TEXT("SoftObject
 #endif
 }
 
+static FTransactionallySafeRWLock PIEPackageNamesLock;
+
 #if WITH_EDITOR
 FName FSoftObjectPath::NAME_Untracked(TEXT("Untracked"));
 #endif
 
 /** Static methods for more meaningful construction sites. */
-FSoftObjectPath FSoftObjectPath::ConstructFromPackageAssetSubpath(FName InPackageName, FName InAssetName, const FString& InSubPathString)
-{
-	return FSoftObjectPath(FTopLevelAssetPath(InPackageName, InAssetName), FUtf8String(InSubPathString));
-}
-
-FSoftObjectPath FSoftObjectPath::ConstructFromPackageAsset(FName InPackageName, FName InAssetName)
-{
-	return FSoftObjectPath(FTopLevelAssetPath(InPackageName, InAssetName), {});
-}
-
 FSoftObjectPath FSoftObjectPath::ConstructFromAssetPathAndSubpath(FTopLevelAssetPath InAssetPath, TStringOverload<FWideString> InSubPathString)
 {
 	return FSoftObjectPath(InAssetPath, FUtf8String(InSubPathString.MoveTemp()));
@@ -323,10 +317,6 @@ void FSoftObjectPath::SetPath(const UObject* InObject)
 	SubPathString = SubPathStringBuilder.ToString();
 }
 
-#if WITH_EDITOR
-	extern bool* GReportSoftObjectPathRedirects;
-#endif
-
 bool FSoftObjectPath::PreSavePath(bool* bReportSoftObjectPathRedirects)
 {
 #if WITH_EDITOR
@@ -387,7 +377,7 @@ void FSoftObjectPath::SerializePath(FArchive& Ar)
 #if WITH_EDITOR
 	if (Ar.IsSaving() && !(Ar.IsModifyingWeakAndStrongReferences() && Ar.IsObjectReferenceCollector()))
 	{
-		PreSavePath(false ? GReportSoftObjectPathRedirects : nullptr);
+		PreSavePath(nullptr);
 	}
 
 	// Only read serialization options in editor as it is a bit slow
@@ -471,7 +461,7 @@ void SoftObjectPathLoadSubPathWorkaround(FArchive& Ar, FUtf8String& OutStr)
 		if (SaveNum == MIN_int32)
 		{
 			Ar.SetCriticalError();
-			UE_LOG(LogCore, Error, TEXT("Archive is corrupted"));
+			UE_LOGF(LogCore, Error, "Archive is corrupted");
 			return;
 		}
 
@@ -509,9 +499,6 @@ void SoftObjectPathLoadSubPathWorkaround(FArchive& Ar, FUtf8String& OutStr)
 	if (bLoadUnicodeChar && ((UCS2CHAR*)SavedBytes.GetData())[SaveNum - 1] == (UCS2CHAR)0)
 	{
 		FString Temp = (UCS2CHAR*)SavedBytes.GetData();
-
-		// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-		StringConv::InlineCombineSurrogates(Temp);
 
 		// Since Microsoft's vsnwprintf implementation raises an invalid parameter warning
 		// with a character of 0xffff, scan for it and terminate the string there.
@@ -669,11 +656,15 @@ bool FSoftObjectPath::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObj
 
 		if (*Buffer == TCHAR('\''))
 		{
-			// A ' token likely means we're looking at a path string in the form "Texture2d'/Game/UI/HUD/Actions/Barrel'" and we need to read and append the path part
-			// We have to skip over the first ' as FPropertyHelpers::ReadToken doesn't read single-quoted strings correctly, but does read a path correctly
-			Buffer++; // Skip the leading '
+			// This is likely the remnants of stripping off the class part of a fully qualified object path
+			// eg) /Script/Module.Class'/Game/Foo.Foo:Name With A Space.Bar' -> '/Game/Foo.Foo:Name With A Space.Bar'
+			// We walk to the next ' so that we correctly handle object paths with spaces in them, which is technically 
+			// not allowed by INVALID_OBJECTNAME_CHARACTERS, but happens all the time in BPs
 			ImportedPath.Reset();
-			NewBuffer = FPropertyHelpers::ReadToken(Buffer, /* out */ ImportedPath, /* dotted names */ true);
+			{
+				const int32 MaxTokenLength = FName::StringBufferSize - 1;
+				NewBuffer = FPropertyHelpers::ReadTerminatedToken(++Buffer, /*Out*/ImportedPath, TEXT('\''), &MaxTokenLength);
+			}
 			if (!NewBuffer)
 			{
 				return false;
@@ -778,7 +769,7 @@ bool FSoftObjectPath::RemapPackage(FName OldPackageName, FName NewPackageName)
 	return AssetPath.RemapPackage(OldPackageName, NewPackageName);
 }
 
-UObject* FSoftObjectPath::TryLoad(FUObjectSerializeContext* InLoadContext) const
+UObject* FSoftObjectPath::TryLoad(FUObjectSerializeContext* InLoadContext, ELoadFlags LoadFlags /* = LOAD_None */) const
 {
 	UObject* LoadedObject = nullptr;
 
@@ -815,7 +806,7 @@ UObject* FSoftObjectPath::TryLoad(FUObjectSerializeContext* InLoadContext) const
 			}
 #endif
 
-			LoadedObject = StaticLoadObject(UObject::StaticClass(), nullptr, *PathString, nullptr, LOAD_None, nullptr, true);
+			LoadedObject = StaticLoadObject(UObject::StaticClass(), nullptr, *PathString, nullptr, LoadFlags, nullptr, true);
 
 			// Look at core redirects if we didn't find the object
 			if (!LoadedObject && SoftObjectPath::bResolveCoreRedirects)
@@ -823,7 +814,7 @@ UObject* FSoftObjectPath::TryLoad(FUObjectSerializeContext* InLoadContext) const
 				FSoftObjectPath FixupObjectPath = *this;
 				if (FixupObjectPath.FixupCoreRedirects())
 				{
-					LoadedObject = LoadObject<UObject>(nullptr, *FixupObjectPath.ToString());
+					LoadedObject = LoadObject<UObject>(nullptr, *FixupObjectPath.ToString(), {}, LoadFlags);
 				}
 			}
 
@@ -875,7 +866,7 @@ UObject* FSoftObjectPath::ResolveObject() const
 {
 	// Don't try to resolve if we're saving a package because StaticFindObject can't be used here
 	// and we usually don't want to force references to weak pointers while saving.
-	if (IsNull() || UE::IsSavingPackage())
+	if (IsNull() || (UE::IsSavingPackage() && !IsInAsyncLoadingThread()))
 	{
 		return nullptr;
 	}
@@ -945,11 +936,13 @@ FSoftObjectPath FSoftObjectPath::GetOrCreateIDForObject(FObjectPtr Object)
 
 void FSoftObjectPath::AddPIEPackageName(FName NewPIEPackageName)
 {
+	UE::TWriteScopeLock WriteLock(PIEPackageNamesLock);
 	PIEPackageNames.Add(NewPIEPackageName);
 }
 
 void FSoftObjectPath::ClearPIEPackageNames()
 {
+	UE::TWriteScopeLock WriteLock(PIEPackageNamesLock);
 	PIEPackageNames.Empty();
 }
 
@@ -973,7 +966,12 @@ bool FSoftObjectPath::FixupForPIE(int32 InPIEInstance, TFunctionRef<void(int32, 
 			const FName PIEPackage = (!bIsChildOfLevel ? FName(*FPackageName::ObjectPathToPackageName(PIEPath)) : NAME_None);
 
 			// Duplicate if this an already registered PIE package or this looks like a level subobject reference
-			if (bIsChildOfLevel || PIEPackageNames.Contains(PIEPackage))
+			bool bIsPIEPackage;
+			{
+				UE::TReadScopeLock ReadLock(PIEPackageNamesLock);
+				bIsPIEPackage = PIEPackageNames.Contains(PIEPackage);
+			}
+			if (bIsChildOfLevel || bIsPIEPackage)
 			{
 				// Need to prepend PIE prefix, as we're in PIE and this refers to an object in a PIE package
 				SetPath(MoveTemp(PIEPath));

@@ -229,7 +229,16 @@ public:
 	{
 		return LogicObj.IsFinished(Args...);
 	}
-	
+
+	template <typename... ArgsT>
+	void OnStart_Async(ArgsT&&... Args) { LogicObj.OnStart_Async(Args...); }
+
+	template <typename... ArgsT>
+	bool GenerateMove_Async(ArgsT&&... Args) { return LogicObj.GenerateMove_Async(Args...); }
+
+	template <typename... ArgsT>
+	void OnEnd_Async(ArgsT&&... Args) { LogicObj.OnEnd_Async(Args...); }
+
 	~FScopedMoveLogicExecContext()
 	{
 		LogicObj.CurrentInstancedData.Reset();
@@ -287,6 +296,42 @@ bool FLayeredMoveInstance::IsFinished(const FMoverTimeStep& TimeStep, const UMov
 		return LogicExecContext.IsFinished(TimeStep, SimBlackboard);
 	}
 	return true;
+}
+
+void FLayeredMoveInstance::StartMove_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime) const
+{
+	if (ensure(MoveLogic))
+	{
+		FScopedMoveLogicExecContext LogicExecContext(*MoveLogic, InstanceMoveData.ToSharedRef());
+		LogicExecContext.OnStart_Async(SimBlackboard, SimTime);
+		InstanceMoveData->StartSimTimeMs = SimTime.TimeMs;
+	}
+}
+
+bool FLayeredMoveInstance::GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) const
+{
+	if (ensure(MoveLogic))
+	{
+		FScopedMoveLogicExecContext LogicExecContext(*MoveLogic, InstanceMoveData.ToSharedRef());
+		if (LogicExecContext.GenerateMove_Async(TimeStep, SimBlackboard, StartState, OutProposedMove))
+		{
+			if (InstanceMoveData->GetStartSimTimeMs() < TimeStep.BaseSimTimeMs)
+			{
+				OutProposedMove.PreferredMode = NAME_None;
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+void FLayeredMoveInstance::EndMove_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime) const
+{
+	if (ensure(MoveLogic))
+	{
+		FScopedMoveLogicExecContext LogicExecContext(*MoveLogic, InstanceMoveData.ToSharedRef());
+		LogicExecContext.OnEnd_Async(SimBlackboard, SimTime);
+	}
 }
 
 const FLayeredMoveFinishVelocitySettings& FLayeredMoveInstance::GetFinishVelocitySettings() const
@@ -366,14 +411,14 @@ void FLayeredMoveInstance::NetSerialize(FArchive& Ar)
 		}
 		else
 		{
-			UE_LOG(LogMover, Error, TEXT("FLayeredMoveInstanceGroup::NetSerialize: ScriptStruct [%s] not derived from FLayeredMoveInstancedData attempted to serialize."),
+			UE_LOGF(LogMover, Error, "FLayeredMoveInstanceGroup::NetSerialize: ScriptStruct [%ls] not derived from FLayeredMoveInstancedData attempted to serialize.",
 				*DataStructType->GetName());
 			Ar.SetError();
 		}
 	}
 	else if (DataStructType.IsError())
 	{
-		UE_LOG(LogMover, Error, TEXT("FLayeredMoveInstanceGroup::NetSerialize: Invalid ScriptStruct serialized."));
+		UE_LOGF(LogMover, Error, "FLayeredMoveInstanceGroup::NetSerialize: Invalid ScriptStruct serialized.");
 		Ar.SetError();
 	}
 }
@@ -404,12 +449,12 @@ bool FLayeredMoveInstance::PopulateMissingActiveMoveLogic(const TArray<TObjectPt
 
 			if (!bFoundMissingLogic)
 			{
-				UE_LOG(LogMover, Warning, TEXT("Active Layered Move couldn't find it's serialized MoveLogicClass (%s) among registered MoveLogic"), *MoveLogicClassType->GetName());
+				UE_LOGF(LogMover, Warning, "Active Layered Move couldn't find it's serialized MoveLogicClass (%ls) among registered MoveLogic", *MoveLogicClassType->GetName());
 			}
 		}
 		else
 		{
-			UE_LOG(LogMover, Warning, TEXT("Active Layered Move didn't have a valid logic class or class type to search for"));
+			UE_LOGF(LogMover, Warning, "Active Layered Move didn't have a valid logic class or class type to search for");
 		}
 
 		return bFoundMissingLogic;

@@ -73,7 +73,3 @@ private:
 	/** Critical section to keep JobActorMap/ToProcessJobs access thread-safe */
 	FCriticalSection StateLock;	
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "GameFramework/WorldSettings.h"
-#endif

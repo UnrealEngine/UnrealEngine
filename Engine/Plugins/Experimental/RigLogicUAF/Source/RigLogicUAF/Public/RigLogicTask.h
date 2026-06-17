@@ -38,7 +38,7 @@ struct RIGLOGICUAF_API FUAFRigLogicTask : public FAnimNextEvaluationTask
 	void UpdateControlCurves(FRigInstance* InRigInstance,
 		const FBlendedCurve& Curves,
 		const FCachedIndexedCurve& ControlAttributeCurves,
-		const FCachedIndexedCurve& NeuralNetworkMaskCurves,
+		const FCachedIndexedCurve& MLMaskCurves,
 		const TArrayView<const float> NeutralJointValues,
 		const TArrayView<const UE::UAF::FPoseBoneControlAttributeMapping> SparseDriverJointsToControlAttributesMap,
 		const TArrayView<const UE::UAF::FPoseBoneControlAttributeMapping> DenseDriverJointsToControlAttributesMap,

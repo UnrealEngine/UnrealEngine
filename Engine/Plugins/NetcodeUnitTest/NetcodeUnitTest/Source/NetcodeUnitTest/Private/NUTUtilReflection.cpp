@@ -1395,22 +1395,22 @@ FVMReflection& FVMReflection::operator ,(FString* OutHistory)
 
 void FVMReflection::DebugDump()
 {
-	UE_LOG(LogUnitTest, Log, TEXT("FVMReflection Dump:"));
+	UE_LOGF(LogUnitTest, Log, "FVMReflection Dump:");
 
-	UE_LOG(LogUnitTest, Log, TEXT("     - BaseAddress: %s"), (BaseAddress != NULL ? TEXT("Valid") : TEXT("NULL")));
+	UE_LOGF(LogUnitTest, Log, "     - BaseAddress: %ls", (BaseAddress != NULL ? TEXT("Valid") : TEXT("NULL")));
 
-	UE_LOG(LogUnitTest, Log, TEXT("     - FieldInstance: %s"),
+	UE_LOGF(LogUnitTest, Log, "     - FieldInstance: %ls",
 			(FieldInstance.IsValid() ? *FieldInstance.GetFullName() : TEXT("NULL")));
-	UE_LOG(LogUnitTest, Log, TEXT("     - FieldAddress: %s"), (FieldAddress != NULL ? TEXT("Valid") : TEXT("NULL")));
-	UE_LOG(LogUnitTest, Log, TEXT("     - bVerifiedFieldType: %i"), (int32)bVerifiedFieldType);
-	UE_LOG(LogUnitTest, Log, TEXT("     - bSkipFieldVerification: %i"), (int32)bSkipFieldVerification);
-	UE_LOG(LogUnitTest, Log, TEXT("     - bSetArrayElement: %i"), (int32)bSetArrayElement);
+	UE_LOGF(LogUnitTest, Log, "     - FieldAddress: %ls", (FieldAddress != NULL ? TEXT("Valid") : TEXT("NULL")));
+	UE_LOGF(LogUnitTest, Log, "     - bVerifiedFieldType: %i", (int32)bVerifiedFieldType);
+	UE_LOGF(LogUnitTest, Log, "     - bSkipFieldVerification: %i", (int32)bSkipFieldVerification);
+	UE_LOGF(LogUnitTest, Log, "     - bSetArrayElement: %i", (int32)bSetArrayElement);
 
-	UE_LOG(LogUnitTest, Log, TEXT("     - bNextActionMustBeCast: %i"), (int32)!!bNextActionMustBeCast);
-	UE_LOG(LogUnitTest, Log, TEXT("     - NextActionError: %s"), *NextActionError);
+	UE_LOGF(LogUnitTest, Log, "     - bNextActionMustBeCast: %i", (int32)!!bNextActionMustBeCast);
+	UE_LOGF(LogUnitTest, Log, "     - NextActionError: %ls", *NextActionError);
 
-	UE_LOG(LogUnitTest, Log, TEXT("     - bIsError: %i"), (int32)!!bIsError);
-	UE_LOG(LogUnitTest, Log, TEXT("     - bOutError: %s"), (bOutError != NULL ? TEXT("Valid") : TEXT("NULL")));
+	UE_LOGF(LogUnitTest, Log, "     - bIsError: %i", (int32)!!bIsError);
+	UE_LOGF(LogUnitTest, Log, "     - bOutError: %ls", (bOutError != NULL ? TEXT("Valid") : TEXT("NULL")));
 
 	FString FullHistory = TEXT("");
 
@@ -1419,10 +1419,10 @@ void FVMReflection::DebugDump()
 		FullHistory += CurEntry;
 	}
 
-	UE_LOG(LogUnitTest, Log, TEXT("     - History: %s"), *FullHistory);
-	UE_LOG(LogUnitTest, Log, TEXT("     - OutHistoryPtr: %s"), (OutHistoryPtr != NULL ? TEXT("Valid") : TEXT("NULL")));
+	UE_LOGF(LogUnitTest, Log, "     - History: %ls", *FullHistory);
+	UE_LOGF(LogUnitTest, Log, "     - OutHistoryPtr: %ls", (OutHistoryPtr != NULL ? TEXT("Valid") : TEXT("NULL")));
 
-	UE_LOG(LogUnitTest, Log, TEXT("     - WarnLevel: %i (%s)"),
+	UE_LOGF(LogUnitTest, Log, "     - WarnLevel: %i (%ls)",
 			(int32)WarnLevel, (WarnLevel == EVMRefWarning::Warn ? TEXT("Warn") : TEXT("NoWarn")));
 
 
@@ -1497,7 +1497,7 @@ void FVMReflection::SetError(FString InError, bool bCastError/*=false*/)
 				CurHistory += CurString;
 			}
 
-			UE_LOG(LogUnitTest, Log, TEXT("Reflection Err: History dump: %s"), *CurHistory);
+			UE_LOGF(LogUnitTest, Log, "Reflection Err: History dump: %ls", *CurHistory);
 		}
 	}
 }

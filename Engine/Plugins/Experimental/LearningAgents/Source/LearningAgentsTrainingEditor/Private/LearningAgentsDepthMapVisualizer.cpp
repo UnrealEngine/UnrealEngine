@@ -20,7 +20,7 @@ void ULearningAgentsDepthMapVisualizerComponent::TickComponent(float DeltaTime, 
 	
 	if (!DepthMapComp)
 	{
-		UE_LOG(LogLearning, Error, TEXT("Unable to find a corresponding LearningAgentsDepthMapComponent! Failed to render texture."));
+		UE_LOGF(LogLearning, Error, "Unable to find a corresponding LearningAgentsDepthMapComponent! Failed to render texture.");
 		return;
 	}
 
@@ -34,7 +34,7 @@ void ULearningAgentsDepthMapVisualizerComponent::BeginPlay()
 	DepthMapComp = GetOwner()->FindComponentByClass<ULearningAgentsDepthMapComponent>();
 	if (!DepthMapComp)
 	{
-		UE_LOG(LogLearning, Error, TEXT("Unable to find a corresponding LearningAgentsDepthMapComponent! Failed to render texture."));
+		UE_LOGF(LogLearning, Error, "Unable to find a corresponding LearningAgentsDepthMapComponent! Failed to render texture.");
 		return;
 	}
 

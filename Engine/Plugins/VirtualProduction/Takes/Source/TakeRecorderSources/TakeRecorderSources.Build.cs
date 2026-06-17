@@ -11,25 +11,17 @@ public class TakeRecorderSources : ModuleRules
                 "CinematicCamera",
                 "Core",
 				"CoreUObject",
-				"EditorFramework",
 				"Engine",
-				"AudioCaptureEditor",
 				"InputCore",
-				"LevelEditor",
 				"LevelSequence",
-                "LevelSequenceEditor",
                 "MovieScene",
 				"MovieSceneTracks",
-                "SceneOutliner",
-				"SequenceRecorder", // For FTimecodeBoneMethod
 				"SerializedRecorderInterface",
                 "Slate",
 				"SlateCore",
 				"TakesCore",
 				"TakeRecorder",
-				"TakeMovieScene",
-				"UnrealEd",
-				"Sequencer"
+				"TakeMovieScene"
 			}
 		);
 
@@ -40,5 +32,21 @@ public class TakeRecorderSources : ModuleRules
                 "Core",
             }
         );
+
+		if (Target.bBuildEditor == true)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"EditorFramework",
+					"AudioCaptureEditor",
+					"LevelEditor",
+					"LevelSequenceEditor",
+					"SceneOutliner",
+					"SequenceRecorder", // For FTimecodeBoneMethod
+					"UnrealEd",
+					"Sequencer",
+				}
+			);
+		}
 	}
 }

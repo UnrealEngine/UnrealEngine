@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanPipelineMediaPlayerWMFNode.h"
+
+#if PLATFORM_WINDOWS
+
 #include "MetaHumanLocalLiveLinkSubject.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -602,3 +605,5 @@ bool FMediaPlayerWMFNode::Close()
 }
 
 }
+
+#endif // PLATFORM_WINDOWS

@@ -50,11 +50,11 @@ void LogNoCompatibleCommunicationPluginEnabled()
 	CompatibleTransportPlugins = GetServerCompatibleCommunicationPlugins();
 	if (CompatibleTransportPlugins.Num() == 1)
 	{
-		UE_LOG(LogConcert, Warning, TEXT("The '%s' plugin is disabled. Multi-User requires '%s' to function correctly"), *CompatibleTransportPlugins[0], *CompatibleTransportPlugins[0]);
+		UE_LOGF(LogConcert, Warning, "The '%ls' plugin is disabled. Multi-User requires '%ls' to function correctly", *CompatibleTransportPlugins[0], *CompatibleTransportPlugins[0]);
 	}
 	else
 	{
-		UE_LOG(LogConcert, Warning, TEXT("Multi-User requires one of the following plugins to function correctly: %s"), *FString::Join(CompatibleTransportPlugins, TEXT(", ")));
+		UE_LOGF(LogConcert, Warning, "Multi-User requires one of the following plugins to function correctly: %ls", *FString::Join(CompatibleTransportPlugins, TEXT(", ")));
 	}
 }
 

@@ -1,5 +1,718 @@
 # Release Notes
 
+## 2026-03-23
+
+* EpicGames.OIDC: Prevent refresh token loss when process shuts down during token rotation (51945923)
+* Horde Dashboard - Add "Open in Build Storage Tool" button for Cloud Artifacts (51945444)
+* Pass job ID to label hover card ChangeButton for context menu
+  ChangeButton in LabelHoverCard was missing job ID, causing Open Job
+  Details and Copy Job links to point to /job/undefined. Pass jobId for
+  current build and prev.jobId for previous build CL buttons. (51928097)
+* [Horde Dashboard] Ensure unnamed pools aren't displayed in pool view filter results (51922279)
+* Fix JobView label layout when no label columns defined (51919471)
+* Label hover card with server-side details endpoint
+  Add GET /api/v1/jobs/{jobId}/labels/{labelIndex}/details endpoint
+  returning label state, failing steps with log events, build health
+  issues (with Slack/Jira links), previous build status, and
+  cross-stream merge flow in a single response.
+  New shared LabelBadge and LabelHoverCard frontend components used
+  across JobView, JobViewIncremental, JobViewAll, and JobDetailLabels.
+  Compact badge sizing for non-failure labels, hover row highlights,
+  inline issue modal on click, and configurable external issue URL. (51915812)
+* Ignore file actions of type "unknown" when unshelving changes in PerforceMaterializer (51892769)
+* Add template filter to job search (51889166)
+* Sending step messages to databricks. (51864061)
+* Disable expensive C# analyzers
+  CA5390 and CA5403 are very expensive analyzers to run under some conditions, and provide very little value.
+  This is especially noticable when building UGS with analyzers. Build time for that single .csproj went from 117s -> 19s when disabled.
+  A full Horde.sln build 160s -> 92s. (51820071)
+* Remove unused using directive in JobsController (51789024)
+* Add optimized label details endpoint for hover card
+  New GET /api/v1/jobs/{jobId}/labels/{labelIndex}/details endpoint that
+  aggregates steps, log events, issues, previous build, and cross-stream
+  merge chain in a single response. Replaces N+1 per-hover API calls. (51785105)
+* Move Robomerge config from server config to global config for dynamic reload via globals.json (51782440)
+* Add RoboMerge merge graph service to Build plugin
+  Parses branchmap JSON files from Perforce and serves merge topology
+  via REST API. Includes ticking service with change detection, merge
+  chain computation, reachability index, and stream-level authorization. (51771667)
+* EpicGames.OIDC: Use new name for token state file
+  Recent bug fixes to this library fixed a race condition where long running processes would save stale token data. By changing the name of this file, any apps using the outdated version of this library can no longer interfere. This adds an initial browser login to authenticate but after that, new and old can better co-exist. MacOS provider is not affected since it addresses token data directly by provider name (no saving/loading of file with mixed provider state). (51761382)
+* Simplify session conflict handling to use debug logging + batched Slack report
+  Replace the unused auto-quarantine implementation with a lightweight Redis sorted set: the first 20 mismatches per agent log at error level subsequent ones log at debug. (51708749)
+* Cloud Storage - Implemented the wrapper for listing file contents using ICloudStorage (51674981)
+* Swap registration order of exception logger vs handler
+  Surfaces the error messages in ExceptionLoggingMiddleware, which previously got silenced. This so we can control the format of "Unhandled exception" log lines. Once verified, we'll disable the generic ASP.NET based logger. (51674205)
+* Add more generic xcode parsing to find pre-compile errors arising from the .xcodeproj files. (51673579)
+* Always register BisectService for DI even when bisection is feature-flagged off
+  BisectService already checks DisableBisection at runtime in TickAsync,
+  so it is safe to register unconditionally. This ensures the controller
+  and related services remain available for dependency injection. (51669557)
+* EpicGames.OIDC: Use SingleInstanceMutex to avoid cross-thread lock release (51668299)
+
+## 2026-03-12
+
+* Feature flag bisection - disabled by default (51640744)
+* EpicGames.OIDC: Fix concurrent refresh token handling
+  Fix a race condition where multiple concurrent processes (UBT, UGS, HordeCmd) could race on OIDC refresh token rotation, causing invalid_grant errors when one process uses a token already rotated by another.
+  * Always read the refresh token fresh from the backing store rather than caching it in memory
+  * Add a machine-wide file lock around the refresh operation so only one process refreshes at a time
+  * Retry with a re-read token on invalid_grant as a fallback for older binaries without the lock
+  * Add tests for refresh retry logic and WindowsTokenStore DPAPI round-trip (51629776)
+* Add ResolveSecret to TokenConfig.ClientId and ClientSecret (51622248)
+* Fix error 'Change has shelved files associated with it and can't be deleted' during conforms (51622061)
+* Handle missing log blobs gracefully in step history events
+  When log blob data has been garbage collected from storage, the
+  GetEventsAsync and GetBatchEventsAsync endpoints now catch
+  StorageException and skip the unavailable event instead of
+  returning a 500 error to the dashboard. (51592668)
+* Make tool deployment retention limit configurable
+  Adds a MaxDeployments property to ToolConfig (defaulting to 5, preserving existing behavior) to allow per-tool configuration of how many deployments are retained. (51589319)
+* Set a default telemetry store for compute (51549153)
+* Increase MongoDB batch size for agent reads to reduce getMore errors
+  Set a batch size of 10000 when fetching agent documents from MongoDB to minimize getMore commands on secondary reads. The agents collection is updated frequently, making multi-batch cursor reads prone to errors when reading from replicas. (51504525)
+* Fix build warnings in Storage and Build plugins
+  Add missing XML doc comments to CollectionStatsService and GcMetricsCollection.
+  Remove unused using directive in CollectionStatsService.
+  Make BuildStatusResponse static in StorageController (CA1822).
+  Suppress CA1505 on CreateOrUpdateWorkflowThreadAsync in SlackNotificationSink. (51465969)
+* Only register TunnelService when tunnel port is configured
+  Also make StopAsync log exceptions as warnings. (51465212)
+* Fix Analyze build configuration having no effect when building via .csproj
+  * .sln-based builds set the platform as "Any CPU" but direct .csproj builds do not unless you explicitly set this
+  * This causes certain C# builds to fail reporting warnings from analyze configuration
+  * Fix by conditioning only on Configuration, since Platform is irrelevant for these settings. This matches how the property is consumed in CI and locally. (51464192)
+
+## 2026-03-05
+
+* EpicGames.LogMatchers: Fix a static analysis warning by specifying ordinal string comparison when checking if a log line contains the callstack indicator. (51456221)
+* Group crash callstack lines into single events in log matchers (51451038)
+* Add Storage Dashboard frontend view (51433116)
+* Add Storage Dashboard backend: GC metrics, collection stats, API endpoint (51423509)
+* Add per-stream RetentionOptions with safety valves for job and artifact expiration (51411407)
+* Fix crash in GetIssueEventsAsync when logIds contains invalid values (51397115)
+* Add jobId, batchId, stepId, workflowId, fingerprintType params to debug create-test-issue endpoint (51393039)
+* Add fingerprintType parameter to debug create-test-issue endpoint (51390872)
+* Add debug endpoint for creating test issues with suspects (51379057)
+* Suppress Slack @-mentions for low-context issue types (Hashed, Gauntlet) (51373817)
+* Fix getMore failures in AgentCollection.FindAsync (51340180)
+* Detect edge server change in PerforceMaterializer to force clean re-sync (51338317)
+* EpicGames.Perforce: Fix unshelve not invalidating deleted files in workspace tracking (51298759)
+* Fix empty pool notification spam, Only fire OnJobScheduled once per batch instead of every 5s queue refresh, preventing 73K+ entries accumulating in Redis batch queue (51292704)
+* Fix OnJobScheduled handler leak in NotificationService.DisposeAsync (51292392)
+* Improve truncation of over-sized log messages (51292253)
+* Update Build Health documentation with comprehensive workflow reference and examples (51273164)
+* Config loading fault tolerance: missing base references and diamond include scoping (51269740)
+
+## 2026-02-26
+
+* Make agent session conflict detection disabled as default (51262410)
+* Invite users nominated to fix build health issue to Slack triage channel
+  Add InviteUsersAsync call after posting nomination message in CreateOrUpdateWorkflowThreadAsync, ensuring the user receives a notification.
+  Suppress already_in_channel warning in non-admin invite path, matching existing admin path behavior, to reduce noise in logs. (51241288)
+* Add session conflict detection and auto-quarantine to agents
+  Detect agents experiencing repeated session ID mismatches (e.g. cloned VMs sharing an agent ID) and automatically quarantine them after a configurable threshold. Conflicts are tracked in Redis using a sliding-window sorted set; once the threshold is reached the agent is disabled with a diagnostic comment listing the offending IPs. Suppresses log spam for already-quarantined agents and surfaces them in the daily Slack agent report. (51232325)
+* Make log and HTTP blob uploading more robust
+  - Use a bare SocketsHttpHandler for upload redirect clients instead of the Horde-server-tuned Polly retry/timeout policies
+  - Prevent ServerLogger.DisposeAsync from propagating exceptions thrown by the tail task or blob writer
+  - Fix redirect uploads to presigned URLs sending an empty body on retry by creating a fresh StreamContent and resetting stream position per attempt (51224648)
+* Change conform check when assigning a job task to have up to date free disk space for the agent
+  On lease completion disk free space property of the agent is updated to become available for the next lease assignment.
+  Implements a minimal ISystemMetrics for macOS to support disk usage. (51212055)
+* Limit size of log messages in server
+  Too large log messages can cause issues with external log handling pipelines (containerd/FluentBit/OTel etc). This change prevents too deep destructuring of exceptions, a common source of over-sized messages.
+  Also inserts a JSON formatter for Serilog that caps log entries by size, replacing them with a compact JSON stub with the bare minimum information. (51211255)
+* Optimize FindIssuesV2 to use aggregate for distinct issue IDs and fetch spans only for paginated results (51210130)
+* Tune the step events for job step history (51208415)
+* Update TestIgnorePattern_StructuredProperties for LogValue
+  Test now validates IgnoredLine as a LogValue with nested properties
+  instead of top-level state entries. (51183653)
+* Fix breadcrumbs on tools view (51172192)
+* Add batch log events API and inline error/warning display in step history
+  New POST /api/v1/logs/events endpoint for fetching events across multiple logs
+  in a single request with severity filtering and count limiting. Step history
+  panel shows expandable error/warning events inline with log links. (51164657)
+* Add time-based persistent flushing to ServerLogger
+  ServerLogger previously only flushed buffered log data to blob storage when the buffer exceeded 1 MB or at end-of-stream, leaving slow-streaming jobs without visible log updates for several minutes when the tail mechanism was inactive. (51159252)
+* Fix preflight commit ID parsing (51158668)
+* Fix up and unify change list preflight display (51157338)
+* Add batch log events API and step history error/warning display
+  Add POST /api/v1/logs/events endpoint for fetching events across multiple logs in a single request.
+  Display error/warning events inline in step history table with expand/collapse buttons. (51157086)
+* Ensure perforce service check (51155190)
+* Fix preflight config check warning overflow (51154487)
+* Fix compilation warnings (51100244)
+* Broaden exception handling in StreamsController batch commit retrieval
+  Catch all exceptions (not just PerforceException) when retrieving batch commits so failures are logged and reported via MissingCommitsHeader regardless of the error type. (51096190)
+* Add include support to ComputeConfig for pool configuration
+  Allows pool definitions to be split across multiple included files
+  via the standard ConfigInclude mechanism. (51069581)
+* Resolve diamond include dependencies in config system
+  Detect and deduplicate diamond includes in the config preprocessor.
+  When file A includes B and C and both B and C include D, D is now
+  merged only once per [ConfigIncludeRoot] scope. A warning is emitted
+  identifying both the first includer and the duplicate requester.
+  Add ResolveWithOverridesAsync to IConfigService so callers can get
+  the fully resolved GlobalConfig (with plugins) from a set of file
+  overrides. Used by the pool migration diff endpoint to compare
+  proposed pool configs against the current database.
+  Propagate config warnings through preflight validation, pool-diff,
+  and their corresponding dashboard UIs. (51064451)
+* Add IgnorePatterns documentation (51054716)
+* Batch fetch agent sessions from Redis when loading multiple agents
+  Replace sequential per-agent Redis GET calls in AgentCollection with a single MGET, which reduces Redis round-trips. (51051204)
+
+## 2026-02-19
+
+* Handle client cancellation gracefully in DownloadSoftware gRPC method (51012208)
+* Fix PerforceServiceCache not picking up stream view changes (50991273)
+* Add redis-backed queue infrastructure for auto-RCA (50988984)
+* Introducing standard const for invalid commit id (50957351)
+* Shadow pool deletion from dashboard, add configVersion to dashboard config, fix IDE0052 warning (50944559)
+* Move EnableExpandedIgnorePatterns from static BuildServerConfig to dynamic BuildConfig global config (50939977)
+* Update TestExecutor to support loading ignore patterns (50933712)
+* Add temporary Pool Migration dashboard page (50933156)
+* Add TestExecutor case for matching ignore patterns (50932488)
+* Emit telemetry on lease completion (50903649)
+* Add OptionalRequires support for BuildGraph nodes (50865502)
+* Adding computed stream property to use for synthesized value (branch & stream id) (50829790)
+* V3 IncrementalPoolMigration - safe hybrid mode for incremental pool migration (50826729)
+
+## 2026-02-12
+
+* Make the perforce change exception raise error logging (50799777)
+* When processing a single commit, exceptions can occur causing a cascading abandonment of other records. (50799254)
+* Adding more support for ICommit interface (50784079)
+* Upgrade to .NET 10 SDK in BuildHorde.xml
+  Uses UE's bundled .NET SDK. (50776723)
+* Update the version of dotnet used to build to 10.0. (50767114)
+* [Horde Dashboard] Added raw `agent hours` metric to pool utilization report view and functionality to click bar chart segments for a fixed overview popup (50747397)
+* [Horde Dashboard] Adding system storage view option to agent page columns (50710586)
+* Add material-based grouping to ShaderIssueHandler
+  This ensures all failures for the same material are tracked together.
+  Fix LogShaderCompilers grouping by expanding ShaderEventMatcher to capture continuation lines and extract material paths. (50699041)
+* Expanding base context to include some hardware capabilities, and replacing DataSource with new "TestIdentity" nomenclature. (50669442)
+* Fix gRPC streaming errors in UpdateLogTail
+  The UpdateLogTail bidirectional streaming RPC was throwing unhandled exceptions under certain conditions when clients closed connections (timeout, process termination, or intentional closure). (50651383)
+* EpicGames.Oodle: Restructure to follow the standard pattern for importing native dependencies in dotnet and remove the custom assembly loader code now it's no longer required. Generate as much marshalling code at compile-time as possible. Only include the relevant platform native binaries if we're building for a specific RuntimeIdentifier. (50650488)
+* Analytics Updating key stats record. (50617535)
+* Backend library now supports cancellations. (50614189)
+* [Horde Dashboard] Fixing improper property names for fetching storage metrics within `Agents` view (50558077)
+
+## 2026-02-05
+
+* Improve checkbox visibility in dark mode
+  Brighten enabled checkbox border and add brighter hover state for better contrast.
+  Add explicit disabled state border to distinguish from enabled.
+  Fix label hover to match checkbox box hover behavior, preserving existing Fluent checked+hover state with :not(.is-checked) pattern. (50525707)
+* [Horde Server][Analytics] Propagating full agent telemetry events to associated data sinks (50509499)
+* Refactor SlackClient error handling to use enum-based behavior instead of boolean predicates
+  * Logs "not_in_channel" error message at log level warning instead of error. This error can be common if the Horde Slack bot has not been invited to a channel.
+  * For throw error behavior, it's assumed that the caller will take care of logging any exceptions (previously the exception was logged, and then re-thrown) (50483048)
+* [Horde Server][Horde Dashboard][Analytics] Adding system drive stats to CapabilitiesService + displaying new drive stats on Horde Dashboard
+  - Added new set of system drive related disk info events propagated through the CapabilitiesService (`C:\` on Windows and `/` on Unix). 
+  - Added HordeDashboard boilerplate to support these new analytics events, and modified nomenclature of pre-existing "working drive" telemetry (50452739)
+* Remove full URL from OpenTelemetry trace name in Horde Agent
+  * It has too high cardinality when IDs, CLs etc get included
+  * Added support for passing along a request option called "url.template" to let calling code provide a better name hint (50436066)
+* Fix build health compiler warnings (50435967)
+* Add the option to clean into RetrieveCloudArtifact so we can clean the folder for test jobs. (50403203)
+* Dispose Perforce PoolConnectionHandle when there is an exception during login (50395731)
+* Add optional helpSlack/helpEmail overrides to ErrorInfo for per-error support contact customization (50381085)
+* [Horde Server][Horde Agent][Analytics] Propagation of Agent's system drive usage stats to Agent telemetry reporting
+  Modifies the original set of system metrics propagated into mongodb to split the concept of agent disk (what we're currently tracking) and system disk (C:\ on Windows, '/' on Unix. This data will eventually be consumed by the Horde telemetry dashboard to show a 2nd graph tracking system disk size alongside the pre-existing agent disk size graph. (50354394)
+* Make upgrade of Windows agent more robust with retry logic
+  Add retry for file deletion and move operations during agent self-upgrade to handle lingering file locks after service stop. (50350263)
+* Ensure we use the targeted framework (.net 8)
+  By default we use LatestMajor which may not be desired. (50316173)
+* Missed file for agent telemetry (50306429)
+
+## 2026-01-29
+
+* Add error handling for stuck step timeout check in JobExpirationService (50303167)
+* Increase max command line length for process memory tracking (50300448)
+* Fix race condition in agent relay long-poll mechanism (50299104)
+* Fix compiler warning in WindowsProcessMemoryTrackerTests.cs (50296706)
+* Output logs from child process memory tracking in the batch/lease logger (50296181)
+* Add IRcaProcessor framework and config options. 
+  Enables licensees to implement their own root cause analysis pipelines by introducing an extensible IRcaProcessor interface in HordeServer.Shared. (50284420)
+* Add bidirectional commit queries, parallel scoring, and fingerprint fallback for issue processing
+  Support ascending/descending sort order in ICommitCollection.FindAsync. Enable optional bidirectional suspect search that
+  queries from both ends of the commit range to better identify root causes. Add parallel commit scoring with configurable
+  concurrency. Add fingerprint-based fallback to match existing issues when no suspects found, preventing duplicate issues
+  when commit range exceeds MaxChanges. All features are config-driven and default to off. (50256512)
+* Remove vertical boundary lines from telemetry lease overlays and hide overlays entirely when all leases are too narrow (<4px) to be visually meaningful. (50250137)
+* Add ACL-gated AI Analysis link to issue modal (50186747)
+* Implement dashboard plugin permission check (50177903)
+* Fix stuck job/lease when retrying or aborting running steps
+  When retrying or aborting a running step, mark the step for abort and set the batch error to NoLongerNeeded or Cancelled. This signals that the lease should be cancelled. Also add a 24-hour timeout for stuck running steps that never complete, with periodic detection via JobExpirationService. (50164696)
+* Adding stream aliasing feature backend and frontend (50161443)
+* Fix sparklines cloning lease overlays (50160749)
+* Updated perf record for use in new API endpoints with more context. (50148423)
+* Update placeholder to handle between "New" and "Select..." labels based on admin access. (50124878)
+* Add a tool tip for cancelled batch texts explaining the reasons (50099723)
+* Propagate lease cancellation reason for cancelled job batches (50099511)
+* Support both ordered and unordered commit id. (50084686)
+
+## 2026-01-22
+
+* Reducing the severity of noisy error on duplicate payload properties due to the benign nature. (50024919)
+* Refactor lease outcome reason merging
+  Also improve server-initiated termination handling by passing better defaults. (50023636)
+* Exception logging for background process in metrics collection. (50018209)
+* removing debug probe (50007684)
+* Updating default view to align with telemetry (50006350)
+* Add NoReasonReported lease outcome reason
+  To handle cases where a lease is cancelled without an explicit reason from the agent. (49992140)
+* Add support for change button to not require job object (49969938)
+* Enable cache when requesting access token via EpicGames.OIDC
+  Uses new caching functionality from 49949594 (49950769)
+* Log reason for job driver performing cleanup (49950560)
+* Expose LeaseOutcomeReason in GetJobBatchResponse
+  Only fetches lease data when batch has an error to avoid unnecessary DB queries for successful batches. (49949816)
+* EpicGames.OIDC: Add opt-in access token caching
+  Currently only refresh tokens are cached to disk. This change adds the ability to also cache access tokens, reducing unnecessary calls when tokens are still valid.
+  Still writes refresh tokens in the old format as "Providers" key, while also writing a new "Providers2" key which includes a cached access tokens. (49949594)
+* Temporarily removing constraint of unused key in order to update sparse. (49930492)
+* Add diagnostic logging to schedule gate job searches
+  Track why jobs are skipped (failed, incomplete, or missing target) and log summary when all candidates are exhausted. (49899154)
+* Introducing key stat performance records. (49898834)
+* Much better dashboard commit cache behavior (49897270)
+* Minor improvements to nullability check & safe fallback for ColumnAttribute with no name (49893700)
+* Expanding capabilities of Analytics.Telemetry to simplify telemetry emissions & reduce duplication keys across code. (49892781)
+* Removal of sparse constraint as it's less effective on queryPlanner version 1 (49890466)
+* Add retry logic to TestAgentMessageLoopTcpAesAsync to handle CI load variability (49884945)
+* Fix compiler warnings for JobDriver.Tests after upgrading MSTest (49884863)
+* Adding new Performance Trends c# project (49874115)
+* Exposing existing Session ID to the telemetry api (49862415)
+* Adds IPluginDashboardAcls interface for plugins to control dashboard feature visibility based on user permissions (49857922)
+
+## 2026-01-15
+
+* Address issues with on prem Jira service build health (49818828)
+* Add lease divisions in agent telemetry view (49814164)
+* Use MSBuildThisFileDirectory for MetaData.cs path, this allows for dotnet run <project> to work as it uses a different working directory (49813633)
+* Support Jira Cloud and On Premise for Build Health (49809016)
+* Fix conform in PerforceMaterializer to run cleanup after sync and improve error handling (49767276)
+* Add GetJobsAsync to HordeHttpClient (49700421)
+* Expose optional force parameter for the device reservation deletion endpoint
+  This will allow users to fully delete reservations and associated reservation blocks where appropriate (49690413)
+* Fix Telemetry Service to use linked CancellationTokenSource for FLTMC command (49647092)
+* Conforms that are scheduled due to low free disk space upon execution check if the agent's available disk space still requires the conform to be run (49624335)
+* The task argument for jobs and conforms is passed using an environment variable (49619111)
+* Create jobid,batchid,stepid column hierarchy within JobStepRef. (49604444)
+* Adding metadata & specific summary table emissions (49602718)
+* Cleaning up telemetry records to use base class for common attributes & supporting inheritance for AnalyticsTableGenerator. (49595510)
+* Fix potential issue with CPU time calculations in agent
+  Also wrap lease execution to ensure any exceptions are immediately surfaced. (49414139)
+* Cloud Storage - Added another longer wait (this time for 60 minutes before retrying). We have seen extreme cases were issues take about an hour to settle and a retry in this scenario would have recovered the build rather then forcing us to rerun the build which takes much longer then this 1 hour wait time. (49372727)
+* Instrument gate handling for schedules (49372088)
+* Refreshed stale files from shelve for build break (49354227)
+* Build health filter QoL improvements, preparation for wide users, and minor bug fixes:
+  - Description field
+  - Full ownership context returned with object
+  - Dropdown to use seach & items ordered alphabetically
+  - Dropdown tooltips to include owner, proper time format, and description
+  - Labels more intuitive based on whether the owner has authority to CRUD build filters, or not
+  - Syntheized job step outcomes for when batches fail (49353237)
+* Description field & admin powers for Build health filter, as well as returning full owner object for better messaging around follow-ups. (49353218)
+* Fix issue with agent tooltip on job timeline (49332510)
+* Another take on duplicate json Telemetry key exceptions (49282234)
+* Move ISystemMetrics to shared (49278929)
+* Fix an analysis warning with EpicGames.Analytics.Generators. (49272410)
+* Add a runtime watchdog to agent to monitor for GC or thread pool stalls (49209914)
+* Fix exception during PerforceMaterializer clean when in dirty state
+  Parallel directory deletion did assume workspace directory exists, which is not always true. (49204635)
+
+## 2025-12-11
+
+* Using nullable type for IJob as per CreateJobObject return specification. (49147810)
+* Adding telemetry Post api for clients (49140339)
+* Add ability to export basic query params for new build (49139846)
+* JobStepRef telemetry emissions for skipped steps. (49134073)
+* Add metadata to Analytics (49121215)
+* Fixing default configs for Analytics Project. (49115652)
+* JobDriver Perforce updates
+  * Ensure PerforceMaterializer has support for and uses maxFileConcurrency and maxFileScanConcurrency as the ManagedWorkspace, ensures cleaning can run file operations in parallel
+  * PerforceExecutor - conforms now obey the maxFileConcurrency option to ensure deletes are run in parallel as well (49107432)
+* New Analytics projects (49087766)
+* Time formatting pass (user pref based - UTC & 24h clock) (49087746)
+* Adding configurable User1, 2, 3 status colors (49082227)
+* Suppress telemetry events with duplicate keys (49049332)
+* Fix situation where credentials would be printed to log on Mac/Linux because we compared conformed environment variable names against non-conformed credential key names.  Now doing the comparison with conformed values on both sides of the comparison. (49049136)
+* Add append option for retrieving cloud artifacts (49046639)
+* Ensure untracked files are removed in PerforceMaterializer (48991402)
+* Add an EpicGames.Build.Tests project with tests for the MSBuild project parsing logic. (48985777)
+* Pass along old project id to prevent full refresh. (48967771)
+* More polish on default heights for right top edge alignment (48964876)
+* Minor polish for sticky & more appropriate default height. (48961671)
+* Initialize PerforceMetadataLogger even if retrieved after a sync (48953485)
+
+## 2025-12-04
+
+* Initialize PerforceMetadataLogger even if retrieved after a sync (48953485)
+* Save lease metrics reported by agent to database (48944287)
+* Add step report color hinting (48920015)
+* Updating naming of request to be more appropriate & minor polish. (48919764)
+* Global config flag to enable and disable RCA notifications to be sent (48910456)
+* Use the correct Perforce metadata logger for PerforceMaterializer
+  Refactored IWorkspaceMaterializer to support loggers. (48901078)
+* Export Summary column to CSV report, and sorting step rows by capabilities. (48897489)
+* BuildHealthFilter support (48861859)
+* BuildHealthFilter collection + API endpoints (48860965)
+* Improve logging when saving lease outcomes (48847790)
+* Removing dev suffix. (48835366)
+* Adding new columns for SubmittedBy, PreflightTag, Virtualized (string-bool), as well as UserId conversions from usernames. (48831291)
+* Capture CPU seconds spent during a lease on the agent (48806744)
+* Fix .NET 10 warnings (48803780)
+* Store list of files for replicated Perforce changelists (48803432)
+* Duration label cleanup. (48789113)
+* Add the shared LogMatchers project and its tests to the Shared solution. (48783326)
+* Support -x for opened (48770142)
+* Align submitted naming with existing schema (48768458)
+* [Converting commit telemetry stream to prod (48764675)
+* Have the compile event matcher recognise extensionless files containing underscores
+  UBT fails to recognise a diagnostic in files like "type_traits" (48741032)
+
+## 2025-11-25
+
+* Perf & tests for commit regex (48627869)
+* Skip RCA escalation on a weekend. (48622101)
+* Use p4 print for unshelving in PerforceMaterializer (48607376)
+* EpicGames.Perforce: Add support for snapshot-based testing (48607305)
+* Removal of old JobStepRef "skipped state" emission code in entirety in preparation for V2. (48573938)
+* Add schedule filter to summary pane (48564369)
+* Adding Epic Sandbox project to soluthon and improving conditional (48563137)
+* EpicGames.Perforce: Improve fixture with deletes from shelve (48555287)
+* Improve VSCode support (48552892)
+* Null check for defensive programming. (48499986)
+* Modify RCA escalation message to inform user that only category is required (48482600)
+* Implement feedback from older swarm: code cleanliness (48479865)
+* Support JobStepId tags in log renders (48466761)
+* Timeout P4 issue rank queries after 2 minutes (48465686)
+* Only require RCA category, don't escalate for missing summary (48459016)
+* JobStepRef metadata to be emitted under more circumstances & ensure backwards compatibility on old result set. (48363489)
+* Initial work centralizing some Horde environment variables and dashboard routes used by various C# code (48352701)
+* Fix conform issue where mixing materializers caused deleted workspace dirs (48349168)
+* Adding additional style icons. (48347457)
+* Linked mode QoL features:
+  - Added link action button to streams
+  - Cascade link action button to the entire hierarchy (stream -> template -> step & label
+  - Edge case saitated where when a stream is added, implicitly link all the hierarhcy
+  - Only on the affirmative case, we do not issue this for the removal case (otherwise we would remove all hierarchy of the newly added stream)
+  - Optimizations made to only issue hierarchy refresh when receipts have diffs (48347284)
+* Toggle to filter out cancelled jobs from the toplevel history, allow for filtering of jobs based on whether it was scheduled or manually kicked, and a big fix for stale data bindings on D3. (48297767)
+* Commit telemetry integration into the p4 cache service. (48296707)
+* Improve issue matching across job steps in no suspects case (48293032)
+* Use rootCauseOwnerInfo exclusively (48290903)
+
+## 2025-11-14
+
+* Fix compiler warning in IssueServiceTests (48281019)
+* Make ModTime flag disabled by default for PerforceMaterializer (48280995)
+* Add current user to dropdown hints for root cause owner (48275734)
+* Move Me option for Root Cause Owner to top of selection to match existing UI layout (48275511)
+* Avoid multiple occurences of the same user in Slack workflow root cause owner options (48275417)
+* Skip RCA escalation for issues resolved by Horde (48257790)
+* Fix issue determining latest change number in PerforceMaterializer
+  Use workspace root instead of stream. (48246872)
+* Display user name for rootCauseOwnerId in issue modal (48230199)
+* Improve issue matching across job steps in no suspects case (48293032)
+* Use rootCauseOwnerInfo exclusively (48290903)
+
+## 2025-11-13
+
+* Use a real stream client in PerforceMaterializer
+  Previously, a classic workspace client was created with views copied from the stream. This is/was to allow Horde-based views to be added in addition. (48226301)
+* Determine latest change number via p4 changes in PerforceMaterializer (48222459)
+* Add test for sparse streams in PerforceMaterializer (48216462)
+* Do not include duplicate issues in root cause summary escalation notifications, and do not require Root Commit Id for a notification to be closed (48216270)
+* EpicGames.Perforce: Add sparse streams to fixture (48215972)
+* EpicGames.Perforce: Add support for streamlog command (48215109)
+* Add RCA owner input to dashbaord (48202681)
+* Always set ResolvedById in Slack workflow for resolved issues (non-null fixCommitId) (48200054)
+* JobStepRef parity changes. (48192973)
+* Root Cause Summary Escalation Notifications to Slack (48167554)
+* IssueTelemetry event name fix (48161594)
+* Expose lease outcome reasons in REST API (48153944)
+* Fix issue with case-sensitive materializer name comparison for conforms (48140462)
+* Add lastSuccessTime and firstFailureTime to FindSuspectsForSpanAsync and use them for time delta gate.
+  Fetching these times via GetAsync was causing exceptions to be raised when commits were out of stream and thus exiting suspect finding altogether. (48100206)
+* Fix Horde server build by adding and removing paths to reflect the migration of log matchers to their own project. (48079442)
+* Skipped steps as a summarized metric & manual invocation metadata for CSV. (48062467)
+* Add options for controlling sync threads and batches in PerforceMaterializer
+  Also add support for ModTime as a flag. (48029020)
+* Updated RetrieveBlockAsync to no longer enable verbose logging on retries of extracting the directory node. We suspect that verbose logging was causing a large amount of overhead resulting in steps timing out and cancelling. We still enable hash verification of files though. (48024878)
+* Remove dependency lib inclusion (48009192)
+* Including ODBC reference (47977362)
+* Updating dev environment dependencies due to transient dependecy postinstall changes. (47974458)
+* Fix issue with logging of config exception stacktraces (47961496)
+* Make awaiting on background notification tasks more robust
+  - Catches any exception directly in the task
+  - Simplify by using a list and only waiting in StopAsync (47960832)
+* Fix config object append bug leading to infinite loop (47953303)
+* Add reason to lease outcomes (47921082)
+* Fixing an issue where we were disposing of the HttpResponse content before reading it. (47903704)
+
+## 2025-11-06
+
+* Fixing an issue where we were disposing of the HttpResponse content before reading it. (47903704)
+* Send cancellation request to Job Driver process When then Job Handler receives a (47638012)
+* Restore throwing cancellation exception when step is abort and run step clean up (47657684)
+* Set the Job Driver cancellation event to nonsignaled after process exit (47659409)
+* Update log message when the job executor receives cancellation signal (47728221)
+* Add support for conforming with PerforceMaterializer (47733607)
+* Correctly consume cascaded command option & simplified label styling. (47740983)
+* Introduce parallel data source mode for new API endpoint (47741988)
+* Update log message to include Agent ID when lease cannot be assigned due to conf (47776364)
+* Add additional logging to conform check (47776588)
+* Update message when lease cannot be assigned to agent due to conform being requi (47783624)
+* Fixed an error where we retry a read request but re-use the same request message (47847344)
+* Fixed a bug where we re-use the same HttpRequestMessage when retrying a WriteReq (47851781)
+* Moving MultipartFormDataContent creation outside of the Polly retry loop. (47855479)
+* Fixing issue where the HttpContent of the request would be re-used between retry (47858228)
+* Adding context to the issue telemetry. (47862369)
+* Optionally re-open issue when assigning to other user (47866841)
+* Only assign issue to user if previously unassigned when marking fixed via Slack (47871287)
+* Update message when lease cannot be assigned to agent due to a pending conform (47898336)
+
+## 2025-10-30
+
+* Add prevention suggestion wording to root cause summary placeholder (47573311)
+* Link to step history panel in Slack thread when there is no regression range (47545130)
+* Step Outcome view Label styling:
+  - Updated modal noun for "Step Link", "View Step", and "Step" so that it now properly uses "Step" | "Label".
+  - Updated tooltip onmouseover to use label where applicable
+  - Specific label styling fo step name column (47525598)
+* New workspace option, maxFileScanConcurrency, to control file scanning and writing independently (47506990)
+* Remove index hint for listing jobs per stream
+  After upgrading to DocumentDB 5, this index hint does more harm than good.
+  Running manual explain on this exact query in production shows significant speedups. (47493366)
+* Avoid logging too large config exception stacktraces
+  Causes log lines to get dropped by log processor. (47490436)
+* Add filter-by-tag functionality to the test automation hub. This adds a tag filter to the Test Automation Hub (V2) landing page and to the Phase View page. (47440781)
+* Bugfix for backspaces causes a desync with the rendered state. (47434123)
+* Move EnableJobTaskConformCheck from BuildServerConfig to BuildConfig (47418622)
+* Step Outcome view QoL enhancements:
+  - Persist view options to query url.
+  - Disable auto-select all for templates.
+  - Callout on dropdown moved down to avoid clashing with header dropdowns (when filter box changes).
+  - Select all now available in stream dropdown.
+    -- Code infrastructure is now there for templates, but is not connected due to server load issues that come from this.
+  - Minor fix where clearAll was not being reflected.
+  - Minor fix where UI properties were precipitating data refresh.
+  - Possible fix for filter <> selection desync (47401550)
+* Disable analyzers in Dockerfile build for Horde Server
+  They should be run in the already existing but separate BuildGraph target for better parallelism. (47321321)
+* Adding labels to option filters (47317161)
+* Improve file count and download speed log lines in PerforceMaterializer (47313084)
+* Make dirty checking more robust in PerforceMaterializer
+  Prevents unnecessary p4 flushes. (47311776)
+* Set env vars for UAT/BuildGraph in PerforceMaterializer (47267210)
+* Minor change to improve the 'no data' case styling (47266542)
+
+## 2025-10-23
+
+* Make disposing of JobStepLogger more resilient
+  - If a network error occurs during disposal it may prevent job step from being updated
+  - Also make Polly retry on connect timeouts (speculative fix) (47256245)
+* Fix free space calculation. This change allows the use of drives mounted as paths, not just drive letters. (47250181)
+* Merge "Root Cause" Slack workflow into the "Mark Fixed" button (47233499)
+* Batch API for JobStepRef (47213312)
+* Added AllowRetry flag to build graph nodes. (47205038)
+* Attach exception to trace span when agent relay allocations fail (47203856)
+* Use ManagedWorkspace for AutoSDK when PerforceMaterializer is active
+  AutoSDK heavily rely on Horde-based view filtering which is not implemented in PerforceMaterializer.
+  This avoids massive syncs during experimentation. (47203029)
+* Fix issue with multiple claims getting overwritten for built-in OAuth2
+  - Only last claim was ever written
+  - Applies when auth mode is set to Horde accounts (47200703)
+* [Build Health Dashboard] Bring audit log dropdown inline with Horde standard, correctly set defaults, and update options based on backend fetches when live tailing (47179708)
+* Adding isPreflight column to JobSummary data. (47175049)
+* D3 container fixes for label/no-label toggle (47174819)
+* Enable parallel test running for all Horde server related projects (47158966)
+* Enable parallel test execution for HordeServer.Build.Tests and HordeServer.Compute.Tests (47154960)
+* Add support for parallel test execution for database integration tests (MongoDB and Redis) (47150628)
+* Check if a conform is required before asssigning a Job Task lease to an agent (47147172)
+* State filter & minor fix for batch sync failed. (47111953)
+* EpicGames.Perforce: Add support for modtime client option
+  - Maintains the original Perforce timestamp when moved to/from the cache
+  - Requires opting in via "method" setting for the workspace type, like how use of have table works (47099206)
+* Adding step messages to dashboard step view, step details, log view, and history (47051698)
+* Bake report step message/severtity into ref metadata (47041541)
+* Adding job/step messages/severity to job reports (47015259)
+
+## 2025-10-16
+
+* Refactor issue config to be a root object (46971377)
+* Add support for grouping issues on log channel boundaries (46967755)
+* Updated Label telemetry to emit individual events in addition to summary. (46958593)
+* Log info from FindOrAddIssueForSpanAsync to issue audit as well (46956201)
+* Add ability to clean up orphaned agent session IDs (46930732)
+* Add overload of MultiLog function to capture exception object and use it for suspect finding exceptions (46898218)
+* Update labels for select/clear all buttons + remove the clear-all filtered subset behaviour (46893975)
+* Added suspect finding info to issue audit log (46892792)
+* Label support within table (46880003)
+* Include job name in <title> for job details view (46840656)
+* Build health make issue suspect max days and scoring time configuration, also bump defaults (46803980)
+* Add Build Health node annotation to suppress warning issues (46803820)
+* Use full stream name for tab title if available (46766042)
+* Sending up schema version as well (46744094)
+* Fix issue with assignment/acknowledgement (46734592)
+* Increase per stream limit for historical views (46732352)
+* Replace PerformanceCounter with WINAPI GetSystemTimes
+* Updating API used for obtaining changelist results (46721751)
+
+## 2025-10-09
+
+* [Build Health Dashboard] Updating API used for obtaining changelist result (46721751)
+* Fix issue with ignoring Horde views for Perforce materializer (46717212)
+* Ignore Horde-based views in Perforce materializer temporarily (46714793)
+* Fixing test to use proper where clause on any. (46705063)
+* Missed an edge case for automatic schema upgrades - select all was implied on schema 1 for a template; we are now explicit in schema version 2+. (46701236)
+* Fully qualified label names + categories. (46699620)
+* [Build Health Dashboard][Step Outcome] Introduce POST API for changes in order to support single request of batch data (46699481)
+* StepOutcome table supports N values for the same cell (46682375)
+* Avoid infinite trace span for background task in Perforce cache (46667057)
+* EpicGames.Perforce: Add OpenTelemetry tracing (46665044)
+* Add RCA Change Backout category (46662844)
+* Bumping SchemaVersion now we have added RCA data. (46607473)
+* Updated RCA information to be included in the issue telemetry. (46605642)
+* Apply tree filtering to current APIs (46605166)
+* Add extended bearer token ACL (46601390)
+* Surface Gauntlet ensure warnings and make the issue summary reflects having a callstack (46583249)
+* Fix server warning in Slack notifications (46580566)
+* Adding Root Cause Analysis Slack support (46580346)
+* Lint support & unit test support (46580285)
+* Collection of QoL UI features for interacting with dropdowns:
+  - clear all + select all (for each group)
+  -- filter context is applied
+  - sticky search field
+  - Jump to top/bottom of scrollable
+  - Jump up group and down group
+  - optimizations to dropdown to reduce load on heavy case (removal of ToolTipHost)
+  - Compression of step names in query param (remove duplicates of data across all stepnames)
+  -- query param schema version & auto-upgrades to v1
+  - NaN fix for summary where no completed steps exist (46580282)
+* Fix issue with issue generation delta comparison (46577182)
+* Address issue update, issues (46576547)
+* Do not generate a flood of Build Health issues for a small set of known Gauntlet log event warnings
+  If we identify cases where we want these warnings, they should be defined as new log events, and force their warning in the issue handler
+  Though, we have been unable to come up with a single case in exploration (46575909)
+* Instrument CachedCommitSource.FindAsync (46518362)
+* Downgrade OpenTelemetry.Instrumentation.StackExchangeRedis to match OTel version
+  * 1.0.0-rc9.15 requires OpenTelemetry 1.9.0+
+  * Everything compiles fine but fails silently at runtime unless you enable diagnostics logs for OTel (46502090)
+* More tweaks to the Issue Modal for new functionality (46465830)
+* Fix clearing root cause change in modal (46462618)
+* Horde - Removed running of deleted test project HordeServer.Ddc.Tests.csproj (46462588)
+* Fixing some issues with the issue view (46462221)
+* Deleted HordeServer.DDC - This was never a supported way to use Horde as DDC cache. We recommend using Zen for most of these needs, or Cloud DDC if you need a cloud based geo replicated DDC. (46461947)
+* Tweak deployment issue messaging (46460552)
+
+## 2025-10-02
+
+* Root Cause Analysis, dashboard side (46444423)
+* Avoid duplicate id setting recursion (46432719)
+* Adding support for Build Health duplicate issue flagging, server side (46432088)
+* Added a fix where we would not delete the cleanup batch file if there is a timeout. (46423682)
+* Improve tracing and logging for issue locks
+* Root Cause Analysis server side (46416008)
+* Added root commit to issues (46383352)
+* Show changes from restricted in release tool (46372449)
+* Linked selection mode, clear all filters functionality, and hierarchical clearing bug (edge case of last item). (46335934)
+* Adding symbolic link support to vite configuration (46294583)
+* Improve logging of AWS EC2 errors in fleet manager (46259788)
+* Optimize CreateAgentObjectAsync to only fetch agent document if update fails (46254913)
+* Updating the Horde retry warnings to no longer create Build Health issues. (46211569)
+* Remove stream salt from Gauntlet issues as they are generating too many individual issues (46203692)
+* JobLabelSummary telemetry (46137130)
+* Added columns to CSV export to help with diagnosis. (46070819)
+* Getting Horde Agent to work with an "Unreal root" hierarchy in a subfolder of the workspace root (46066712)
+* Respect Horde-based views in PerforceMaterializer (46059466)
+* EpicGames.Perforce: Add client name for stream view lookups (46059408)
+* Remove Win64 agent type fallback for installer tools (46055811)
+* Add ellipsis to job operation menu items that seem risky (46020531)
+* Fixing telemetry to use a string version of the commit ID to avoid complex objects. (46007646)
+* Quick UI fixes (46006113)
+* Forward schedule-based claims when scheduled jobs are created (46000083)
+* Add missing ExamplePluginController (45964397)
+* Avoid logging entire stack trace for Horde-related compute allocation errors (45952021)
+* Minor fix to missing relay error message (45951809)
+* Add setting for overriding available RAM in agent (45907276)
+* Reduce cookie size by removing tokens for OIDC and Okta auth (45906522)
+* Text filtering & combo box conversion (45895296)
+* Fixed coding standard violations from CL 45881300 (45883055)
+* Added feature to Horde's issues to be grouped based on customizable rules (45881300)
+* Temp Storage to allow the maximum number of exports to write in a single request to be configurable from the agent settings (45862422)
+* Styling pass V3 & general UI improvements (45849344)
+* Improve retry mechanism for Slack API client (45782122)
+* Export to csv button. (45763412)
+* Filter more files and improve description generation in release notes tool (45729945)
+* Summary column & hours label for title & improving the console.log for change summary request count so we can see the *actual* request (45714224)
+* JobSummary telemetry (45677295)
+* Add flag to report diagnostics during execution of a step (45619267)
+* Remove left-click to add highlighted text to search box in log view (45606471)
+* Horde Dashboard: Put error handling in own component to keep root view from needing to be an observer (45543682)
+* Increase title size to match changelist/date anchors & checkbox to hide date anchors (45535364)
+* Move Job/Step logging to information level (45494424)
+* Change Headers anchored by submit times (45494125)
+* Expand streams/{streamId}/changes api to support batch semantics. It can take a manually specified set of changes to obtain. (45494088)
+* Add using declaration to new JsonDocument reference to ensure disposal (45482577)
+* Resolve workspace materializer through workspace config/type (45478698)
+* Add support for file structured logging property to hashed issue handler (45441165)
+* Add support for LatestChangeNumber constant in PerforceMaterializer (45437537)
+* Add new PerforceMaterializer (45432379)
+* EpicGames.Perforce: Add a secondary release stream to fixtures (45431610)
+* Fix the DatabaseIntegrationTest class to properly forward dispose calls to the mongoDBRunner. (45403945)
+* UseEffect in order to calculate proper height. (45387504)
+* Selective dropdown updates on change & Step filters no longer being applied across streams (45340847)
+* Backing out JobExecutor killing jobs on UAT process hangs, we need to tweak this logic as it's killing jobs too early. (45313353)
+* Minor UI enhancements for 5.7 (45301672, 45280879)
+
+## 2025-09-18
+
+* Add example backend api calls for dashboard (45941624)
+* Add Example Horde Server Plugin, Tests, and Dashboard (45940896)
+* Text filtering & combo box conversion (45895296)
+* Styling pass V3 & general UI improvements:
+  - Styling for aborted
+  - Styling for skipped
+  - Sticky summary columns
+  - Min width reduced for smaller screens
+  - Skipped as red (+ view/ui options segregation refactor)
+  - Warnings as summary success
+  - Patch changelist UTC skew in UI
+  - Fall back to job start when no changelist data is available from server
+  - Clearing project cascades correctly (45849344)
+* Export to csv button. (45763412)
+
+## 2025-09-11
+
+* Summary column & hours label for title & improving the console.log for change summary request count so we can see the *actual* request (45714224)
+* Silence static analysis complaint about large function (45701060)
+* Fix for MSVC compiler bug - provide all designated initializers for FRigVMCompiledInFunction including for predicates. (45698719)
+* JobSummary telemetry (45677295)
+* Remove left-click to add highlighted text to search box in log view (45606471)
+* Put error handling in own component to keep root view from needing to be an observer (45543682)
+* Increase title size to match changelist/date anchors & checkbox to hide date anchors (45535364)
+* Move Job/Step logging to information level (45494424)
+* Change Headers anchored by submit times (45494125)
+* Expand streams/{streamId}/changes api to support batch semantics. It can take a manually specified set of changes to obtain. (45494088)
+* Add using declaration to new JsonDocument reference to ensure disposal (45482577)
+* Resolve workspace materializer through workspace config/type. Also add a factory for the PerforceMaterializer. (45478698)
+* Add support for file structured logging property to hashed issue handler (45441165)
+* Add support for LatestChangeNumber constant in PerforceMaterializer (45437537)
+* Add new PerforceMaterializer. Uses plain workspaces in Perforce, currently optimized for single stream use. (45432379)
+* Selective dropdown updates on change & Step filters no longer being applied across streams (45340847)
+* Backing out JobExecutor killing jobs on UAT process hangs, we need to tweak this logic as it's killing jobs too early. (45313353)
+* Minor UI:
+  - Last refresh time
+  - Snap to right (most recent date)
+  - Add a 2 week option for time filter (45301672)
+* Minor UI:
+  - Disable date anchors in headers for preflights. Changelist <> Dates can fall out of sync easily, causing date header anchor instability. (45280879)
+
 ## 2025-08-28
 
 * [Horde][BuildHealth][Dashboard] Minor UI enhancements for 5.7:

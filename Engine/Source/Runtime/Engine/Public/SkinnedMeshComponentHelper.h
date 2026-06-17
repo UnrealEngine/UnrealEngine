@@ -196,6 +196,10 @@ bool FSkinnedMeshComponentHelper::HasValidNaniteData(const T& InComponent)
 template <typename T>
 bool FSkinnedMeshComponentHelper::ShouldNaniteSkin(const T& InComponent)
 {
+	if (InComponent.IsDisallowNanite() || InComponent.IsForceDisableNanite())
+	{
+		return false;
+	}
 	const EShaderPlatform ShaderPlatform = InComponent.GetScene() ? InComponent.GetScene()->GetShaderPlatform() : GMaxRHIShaderPlatform;
 	return USkinnedMeshComponent::ShouldRenderNaniteSkinnedMeshes() && UseNanite(ShaderPlatform) && HasValidNaniteData(InComponent);
 }

@@ -17,10 +17,11 @@
 #include "Modules/ModuleManager.h"
 #include "Runtime/Engine/Classes/Animation/Skeleton.h"
 #include "Runtime/Engine/Classes/Animation/AnimSequence.h"
+#include "Animation/IAnimationSequenceCompiler.h"
 
 
 // The threshold is selected to address a hardware related difference
-float UContourDataComparisonHelper::ContourComparisonTolerance = 2.4;
+float UContourDataComparisonHelper::ContourComparisonTolerance = 2.4f;
 
 bool UContourDataComparisonHelper::ComparePerformanceContourData(const UMetaHumanPerformance* InOriginal, const UMetaHumanPerformance* InNew)
 {
@@ -28,13 +29,13 @@ bool UContourDataComparisonHelper::ComparePerformanceContourData(const UMetaHuma
 
 	if (!InOriginal || !InNew)
 	{
-		UE_LOG(LogMetaHumanPerformance, Error, TEXT("Invalid performance asset was specified for contour data comparison"));
+		UE_LOGF(LogMetaHumanPerformance, Error, "Invalid performance asset was specified for contour data comparison");
 		return false;
 	}
 
 	if (InOriginal->ContourTrackingResults.Num() != InNew->ContourTrackingResults.Num())
 	{
-		UE_LOG(LogMetaHumanPerformance, Error, TEXT("Mismatch in number of frames for contour data"));
+		UE_LOGF(LogMetaHumanPerformance, Error, "Mismatch in number of frames for contour data");
 		return false;
 	}
 
@@ -63,7 +64,7 @@ bool UContourDataComparisonHelper::ComparePerformanceContourData(const UMetaHuma
 
 			if (!bSchemesMatch)
 			{
-				UE_LOG(LogTemp, Error, TEXT("A mismatch for following contour names:%s"), *MismatchedCurves);
+				UE_LOGF(LogTemp, Error, "A mismatch for following contour names:%ls", *MismatchedCurves);
 				return false;
 			}
 
@@ -72,7 +73,7 @@ bool UContourDataComparisonHelper::ComparePerformanceContourData(const UMetaHuma
 		}
 		else if (bGoldDataFrameProcessed != bGeneratedDataFrameProcessed)
 		{
-			UE_LOG(LogTemp, Error, TEXT("A mismatch in contour data presence between gold and test data for frame %d"), FirstValidFrame);
+			UE_LOGF(LogTemp, Error, "A mismatch in contour data presence between gold and test data for frame %d", FirstValidFrame);
 			return false;
 		}
 
@@ -86,7 +87,7 @@ bool UContourDataComparisonHelper::ComparePerformanceContourData(const UMetaHuma
 	{
 		if (OriginalFrameContourData.ContainsData() != NewContours[FrameNum].ContainsData())
 		{
-			UE_LOG(LogTemp, Error, TEXT("Contour data presence mismatch for frame %i"), FrameNum);
+			UE_LOGF(LogTemp, Error, "Contour data presence mismatch for frame %i", FrameNum);
 			bMatch = false;
 		}
 
@@ -111,7 +112,7 @@ bool UContourDataComparisonHelper::ComparePerformanceContourData(const UMetaHuma
 
 			if (!bDensePointsMatch)
 			{
-				UE_LOG(LogTemp, Error, TEXT("Contour data mismatch for frame %i curve %s. Maximum point delta for this curve was %f"), FrameNum, *PerCurveData.Key, MaximumCurveDelta);
+				UE_LOGF(LogTemp, Error, "Contour data mismatch for frame %i curve %ls. Maximum point delta for this curve was %f", FrameNum, *PerCurveData.Key, MaximumCurveDelta);
 				bMatch = false;
 			}
 		}
@@ -172,7 +173,7 @@ bool FMetaHumanPerformanceExportAnimationSequenceTest::RunTest(const FString& In
 	ExportAnimSettings->bShowExportDialog = false;
 	ExportAnimSettings->TargetSkeletonOrSkeletalMesh = FaceArchetypeSkeleton;
 	ExportAnimSettings->ExportRange = EPerformanceExportRange::ProcessingRange;
-	ExportAnimSettings->bRemoveRedundantKeys = false;
+	ExportAnimSettings->bRemoveRedundantCurveKeys = false;
 
 	// Export the animation sequence so we can compare the data in the Anim Sequence with the reference data
 	UAnimSequence* ExportedAnimSequence = UMetaHumanPerformanceExportUtils::ExportAnimationSequence(Performance, ExportAnimSettings);
@@ -180,6 +181,10 @@ bool FMetaHumanPerformanceExportAnimationSequenceTest::RunTest(const FString& In
 	// Clean up anim sequence
 	ON_SCOPE_EXIT
 	{
+		// Wait for any in-flight async compression tasks to complete before cleanup,
+		// otherwise GC can collect the AnimSequence while compression is still running
+		UE::Anim::IAnimSequenceCompilingManager::FinishCompilation(MakeArrayView(&ExportedAnimSequence, 1));
+
 		// Notify the asset registry
 		FAssetRegistryModule::AssetDeleted(ExportedAnimSequence);
 	
@@ -215,7 +220,7 @@ bool FMetaHumanPerformanceExportAnimationSequenceTest::RunTest(const FString& In
 	
 
 	// Export with key reduction and check result matches
-	ExportAnimSettings->bRemoveRedundantKeys = true;
+	ExportAnimSettings->bRemoveRedundantCurveKeys = true;
 	ExportAnimSettings->PackagePath = FPackageName::GetLongPackagePath(Performance->GetPathName());
 	ExportAnimSettings->AssetName = TEXT("KeyReductionTest");
 	UAnimSequence* ExportedWithKeyReductionAnimSequence = UMetaHumanPerformanceExportUtils::ExportAnimationSequence(Performance, ExportAnimSettings);
@@ -223,6 +228,10 @@ bool FMetaHumanPerformanceExportAnimationSequenceTest::RunTest(const FString& In
 	// Clean up anim sequence
 	ON_SCOPE_EXIT
 	{
+		// Wait for any in-flight async compression tasks to complete before cleanup,
+		// otherwise GC can collect the AnimSequence while compression is still running
+		UE::Anim::IAnimSequenceCompilingManager::FinishCompilation(MakeArrayView(&ExportedWithKeyReductionAnimSequence, 1));
+
    		//Notify the asset registry
    		FAssetRegistryModule::AssetDeleted(ExportedWithKeyReductionAnimSequence);
 		

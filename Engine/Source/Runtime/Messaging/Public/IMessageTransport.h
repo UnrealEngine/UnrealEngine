@@ -56,5 +56,5 @@ public:
 protected:
 
 	/** Virtual destructor. */
-	virtual ~IMessageTransport() { }
+	virtual ~IMessageTransport() = default;
 };

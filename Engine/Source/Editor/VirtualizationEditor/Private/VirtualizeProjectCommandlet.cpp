@@ -24,27 +24,27 @@ int32 UVirtualizeProjectCommandlet::Main(const FString& Params)
 
 	if (!ParseCmdline(Params))
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Failed to parse the command line correctly"));
+		UE_LOGF(LogVirtualization, Error, "Failed to parse the command line correctly");
 		return -1;
 	}
 
-	UE_LOG(LogVirtualization, Display, TEXT("Scanning for project packages..."));
+	UE_LOGF(LogVirtualization, Display, "Scanning for project packages...");
 	TArray<FString> Packages = UE::Virtualization::DiscoverPackages(Params, UE::Virtualization::EFindPackageFlags::ExcludeEngineContent);
-	UE_LOG(LogVirtualization, Display, TEXT("Virtualizing packages..."));
+	UE_LOGF(LogVirtualization, Display, "Virtualizing packages...");
 
 	UE::Virtualization::IVirtualizationSystem& System = UE::Virtualization::IVirtualizationSystem::Get();
 	UE::Virtualization::FVirtualizationResult Result = System.TryVirtualizePackages(Packages, UE::Virtualization::EVirtualizationOptions::Checkout);
 	if (Result.WasSuccessful())
 	{
-		UE_LOG(LogVirtualization, Display, TEXT("Virtualized %d package(s)"), Result.VirtualizedPackages.Num());
+		UE_LOGF(LogVirtualization, Display, "Virtualized %d package(s)", Result.VirtualizedPackages.Num());
 		if (!Result.CheckedOutPackages.IsEmpty())
 		{
-			UE_LOG(LogVirtualization, Display, TEXT("Checked out %d package(s) from revision control"), Result.CheckedOutPackages.Num());
+			UE_LOGF(LogVirtualization, Display, "Checked out %d package(s) from revision control", Result.CheckedOutPackages.Num());
 		}
 
 		if (bAutoCheckIn && !Result.CheckedOutPackages.IsEmpty())
 		{
-			UE_LOG(LogVirtualization, Display, TEXT("Attempting to check in modified packages to revision control..."));
+			UE_LOGF(LogVirtualization, Display, "Attempting to check in modified packages to revision control...");
 
 			TArray<FString> CheckedOutPackages = SourceControlHelpers::PackageFilenames(Result.CheckedOutPackages);
 
@@ -64,13 +64,13 @@ int32 UVirtualizeProjectCommandlet::Main(const FString& Params)
 			ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 			if (SourceControlProvider.Execute(CheckInOperation, CheckedOutPackages) == ECommandResult::Succeeded)
 			{
-				UE_LOG(LogVirtualization, Display, TEXT("Success! - %s"), *CheckInOperation->GetSuccessMessage().ToString());
+				UE_LOGF(LogVirtualization, Display, "Success! - %ls", *CheckInOperation->GetSuccessMessage().ToString());
 			}
 			else
 			{
 				// The FCheckIn operation tends to log error messages so we don't need to extract the result info
 				// from the operation.
-				UE_LOG(LogVirtualization, Error, TEXT("Failed to check in the package(s) see the above LogSourceControl errors"));
+				UE_LOGF(LogVirtualization, Error, "Failed to check in the package(s) see the above LogSourceControl errors");
 			}
 		}
 

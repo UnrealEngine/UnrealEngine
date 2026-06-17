@@ -144,7 +144,7 @@ void FInstancedActorsSettings::OverrideIfDefault(FConstStructView InOverrideSett
 
 FString FInstancedActorsSettings::DebugToString(bool bOverridesOnly) const
 {
-	FStringBuilderBase SettingsString;
+	TStringBuilder<0> SettingsString;
 	
 	IASETTINGS_SETTING_TO_STRING(bInstancesCastShadows);
 	IASETTINGS_FLOAT_SETTING_TO_STRING(MaxActorDistance);
@@ -174,5 +174,5 @@ FString FInstancedActorsSettings::DebugToString(bool bOverridesOnly) const
 		SettingsString << FString::JoinBy(AppliedSettingsOverrides, TEXT(","), [](const FName& SettingsName) { return SettingsName.ToString(); });
 	}
 
-	return SettingsString.ToString();
+	return FString(SettingsString);
 }

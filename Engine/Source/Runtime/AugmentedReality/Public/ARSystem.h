@@ -219,7 +219,7 @@ public:
 	/** @return the AR texture for the specified type */
 	virtual UARTexture* OnGetARTexture(EARTextureType TextureType) const { return nullptr; }
 	
-	virtual ~IARSystemSupport(){}
+	virtual ~IARSystemSupport()= default;
 
 	/**
 	 * Delegate called when an ar item is added to the scene
@@ -253,26 +253,26 @@ public:
 
 	virtual bool ArePinsReadyToLoad()
 	{
-		//UE_LOG(LogHMD, Log, TEXT("Pin Local Store is not supported on this platform"));
+		//UE_LOGF(LogHMD, Log, "Pin Local Store is not supported on this platform");
 		return false;
 	}
 
 	virtual void LoadARPins(TMap<FName, UARPin*>& LoadedPins)
 	{
-		//UE_LOG(LogHMD, Log, TEXT("Pin Local Store is not supported on this platform"));
+		//UE_LOGF(LogHMD, Log, "Pin Local Store is not supported on this platform");
 	}
 	virtual bool SaveARPin(FName InName, UARPin* InPin)
 	{
-		//UE_LOG(LogHMD, Log, TEXT("Pin Local Store is not supported on this platform"));
+		//UE_LOGF(LogHMD, Log, "Pin Local Store is not supported on this platform");
 		return false;
 	}
 	virtual void RemoveSavedARPin(FName InName)
 	{
-		//UE_LOG(LogHMD, Log, TEXT("Pin Local Store is not supported on this platform"));
+		//UE_LOGF(LogHMD, Log, "Pin Local Store is not supported on this platform");
 	}
 	virtual void RemoveAllSavedARPins()
 	{
-		//UE_LOG(LogHMD, Log, TEXT("Pin Local Store is not supported on this platform"));
+		//UE_LOGF(LogHMD, Log, "Pin Local Store is not supported on this platform");
 	}
 	
 	virtual bool OnGetCameraIntrinsics(FARCameraIntrinsics& OutCameraIntrinsics) const { return false; }

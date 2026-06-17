@@ -109,5 +109,5 @@ void FAvaModifierTestUtils::LogMissingModifiers(const TSet<FName>& InMissingModi
 		MismatchingModifiers.Append(*Elem.ToString());
 	}
 
-	UE_LOG(LogAvaModifiersTest, Warning, TEXT("List of mismatching modifiers: %s"), *MismatchingModifiers);
+	UE_LOGF(LogAvaModifiersTest, Warning, "List of mismatching modifiers: %ls", *MismatchingModifiers);
 }

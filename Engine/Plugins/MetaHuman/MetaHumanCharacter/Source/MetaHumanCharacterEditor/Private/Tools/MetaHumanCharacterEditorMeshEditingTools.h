@@ -9,6 +9,7 @@
 #include "DynamicMesh/DynamicMeshOctree3.h"
 #include "Engine/HitResult.h"
 #include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterBodyIdentity.h"
 #include "MetaHumanCharacterEditorToolCommandChange.h"
 
 #include "MetaHumanCharacterEditorMeshEditingTools.generated.h"
@@ -62,7 +63,7 @@ class UMetaHumanCharacterEditorMeshEditingToolProperties : public UInteractiveTo
 
 public:
 
-	/** Size of manipulator */
+	/** Scales the size of the on-screen blend handle in the viewport. Useful on high-DPI displays or when precision clicking is difficult. */
 	UPROPERTY(EditAnywhere, Category = "Manipulators", meta = (UIMin = "0", UIMax = "5", ClampMin = "0", ClampMax = "5"))
 	float Size = 1.0f;
 
@@ -74,7 +75,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Manipulators")
 	bool bHideWhileDragging = true;
 
-	/** Toggle whether modeling is applied symmetrically */
+	/** When enabled, any edits made to one side of the face are automatically mirrored to the other.. Disable to sculpt asymmetric features. */
 	UPROPERTY(EditAnywhere, DisplayName = "Symmetric Manipulation", Category = "Manipulators")
 	bool bSymmetricModeling = true;
 };
@@ -191,9 +192,8 @@ protected:
 	FDelegateHandle DelegateHandle;
 };
 
-
 UCLASS()
-class UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties : public UInteractiveToolPropertySet
+class UMetaHumanCharacterEditorHeadAndBodyParameterProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -202,26 +202,43 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~End UObject Interface
 
+	void OnPostEditChangeProperty(const FPropertyChangedEvent& PropertyChangedEvent);
+
 	/**
-	* Delegate that executes on EPropertyChangeType::ValueSet property change event, i.e. when a property
-	* value has finished being updated
-	*/
+	 * Delegate that executes on EPropertyChangeType::ValueSet property change event for face evaluation settings
+	 * (FaceDelta, HeadScale). Mirrors the pattern from the former UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties.
+	 */
 	DECLARE_DELEGATE_OneParam(FOnPropertyValueSetDelegate, const FPropertyChangedEvent&);
 	FOnPropertyValueSetDelegate OnPropertyValueSetDelegate;
 
+	FSimpleMulticastDelegate OnBodyParameterChangedDelegate;
+
+	void OnBodyStateChanged();
+	void ResetBody();
+
 	void CopyFrom(const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings);
-	void CopyTo(FMetaHumanCharacterFaceEvaluationSettings& OutFaceEvaluationSettings);
+	void CopyTo(FMetaHumanCharacterFaceEvaluationSettings& OutFaceEvaluationSettings) const;
 
-public:
-	/** Scale of vertex delta not represented by the head model */
-	UPROPERTY(EditAnywhere, Category = "Head Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
-	float GlobalDelta = 1.0f;
+	// ---- Body parameters ----
 
-	/** Scale of the head relative to the body */
+	/** When fitting, the underlying body model won't perfectly match the input. The small difference, or 'vertex delta,' is stored and this slider controls its application to the body mesh. */
+	UPROPERTY(EditAnywhere, Category = "Body Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float BodyDelta = 1.0f;
+
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> PreviousBodyState;
+
+	// ---- Head parameters (merged from UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties) ----
+
+	/** When fitting, the underlying head model won't perfectly match the input. The small difference, or 'vertex delta,' is stored and this slider controls its application to the head mesh. */
+	UPROPERTY(EditAnywhere, Category = "Head Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", DisplayName = "Global Delta"))
+	float FaceDelta = 1.0f;
+
+	/** Changes the global scale of the head relative to the body. */
 	UPROPERTY(EditAnywhere, Category = "Head Parameters", meta = (UIMin = "0.8", UIMax = "1.3", ClampMin = "0.8", ClampMax = "1.3"))
 	float HeadScale = 1.0f;
-};
 
+	FMetaHumanCharacterFaceEvaluationSettings PreviousFaceEvaluationSettings;
+};
 
 UCLASS(Abstract)
 class UMetaHumanCharacterEditorFaceTool : public UMetaHumanCharacterEditorMeshEditingTool
@@ -229,7 +246,7 @@ class UMetaHumanCharacterEditorFaceTool : public UMetaHumanCharacterEditorMeshEd
 	GENERATED_BODY()
 
 public:
-	UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties* GetFaceToolHeadParameterProperties() const { return FaceToolHeadParameterProperties; }
+	UMetaHumanCharacterEditorHeadAndBodyParameterProperties* GetHeadAndBodyParameterProperties() const { return HeadAndBodyParameterProperties; }
 
 	void ResetFace();
 
@@ -243,13 +260,9 @@ protected:
 
 protected:
 	UPROPERTY()
-	TObjectPtr<class UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties> FaceToolHeadParameterProperties;
+	TObjectPtr<UMetaHumanCharacterEditorHeadAndBodyParameterProperties> HeadAndBodyParameterProperties;
 
-	void UpdateFaceToolHeadParameterProperties(TWeakObjectPtr<UInteractiveToolManager> ToolManager, const FMetaHumanCharacterFaceEvaluationSettings& FaceEvaluationSettings);
-
-private:
-	/** Keep track of previously set face evaluation settings */
-	FMetaHumanCharacterFaceEvaluationSettings PreviousFaceEvaluationSettings;
+	void UpdateHeadAndBodyParameterProperties(TWeakObjectPtr<UInteractiveToolManager> ToolManager, const FMetaHumanCharacterFaceEvaluationSettings& FaceEvaluationSettings);
 };
 
 UCLASS()
@@ -270,6 +283,8 @@ public:
 	virtual void AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset, int32 InItemIndex) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::AddMetaHumanCharacterPreset,);
 	virtual void RemoveMetaHumanCharacterPreset(int32 InItemIndex) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::RemoveMetaHumanCharacterPreset, );
 	virtual void BlendToMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::BlendToMetaHumanCharacterPreset);
+	virtual void BlendToMetaHumanCharacterPresetHeadOnly(UMetaHumanCharacter* InCharacterPreset) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::BlendToMetaHumanCharacterPresetHeadOnly);
+	virtual void BlendToMetaHumanCharacterPresetBodyOnly(UMetaHumanCharacter* InCharacterPreset) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::BlendToMetaHumanCharacterPresetBodyOnly);
 
 	//~Begin UMeshSurfacePointTool interface
 	virtual void Setup() override;

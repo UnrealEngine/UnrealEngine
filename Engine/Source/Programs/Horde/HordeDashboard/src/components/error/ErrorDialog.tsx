@@ -32,8 +32,8 @@ export const ErrorDialog: React.FC = observer(() => {
       title: title
    };
 
-   const helpEmail = dashboard.helpEmail;
-   const helpSlack = dashboard.helpSlack;
+   const helpEmail = error.helpEmail ?? dashboard.helpEmail;
+   const helpSlack = error.helpSlack ?? dashboard.helpSlack;
 
    let fontSize = 13;
 

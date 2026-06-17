@@ -46,7 +46,7 @@ namespace UE::Chaos::ClothGenerator
 		
 			if (!FRegexMatcher(AllowedCharsPattern, FramesString).FindNext())
 			{
-			    UE_LOG(LogChaosClothGenerator, Error, TEXT("Input contains invalid characters."));
+			    UE_LOGF(LogChaosClothGenerator, Error, "Input contains invalid characters.");
 			    return Result;
 			}
 		
@@ -84,7 +84,7 @@ namespace UE::Chaos::ClothGenerator
 		    	
 		    	if (!bSegmentValid)
 		    	{
-		    	    UE_LOG(LogChaosClothGenerator, Error, TEXT("Invalid format in segment: %s"), *Segment);
+		    	    UE_LOGF(LogChaosClothGenerator, Error, "Invalid format in segment: %ls", *Segment);
 		    	}
 		    }
 		
@@ -387,7 +387,7 @@ namespace UE::Chaos::ClothGenerator
 			constexpr int32 LODIndex = 0;
 			if (!RenderData || !RenderData->LODRenderData.IsValidIndex(LODIndex))
 			{
-				UE_LOG(LogChaosClothGenerator, Error, TEXT("SkeletalMesh has no render data. Failed to create track writers."));
+				UE_LOGF(LogChaosClothGenerator, Error, "SkeletalMesh has no render data. Failed to create track writers.");
 				return 0;
 			}
 			const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
@@ -395,26 +395,26 @@ namespace UE::Chaos::ClothGenerator
 			const FMeshDescription* MeshDescription = SkeletalMesh.GetMeshDescription(LODIndex);
 			if (!MeshDescription || MeshDescription->IsEmpty())
 			{
-				UE_LOG(LogChaosClothGenerator, Error, TEXT("SkeletalMesh has no mesh description. Failed to create track writers."));
+				UE_LOGF(LogChaosClothGenerator, Error, "SkeletalMesh has no mesh description. Failed to create track writers.");
 				return 0;
 			}
 			FSkeletalMeshConstAttributes MeshAttributes(*MeshDescription);
 			if (!MeshAttributes.HasSourceGeometryParts())
 			{
-				UE_LOG(LogChaosClothGenerator, Error, TEXT("SkeletalMesh has no source geometry parts. Failed to create track writers."));
+				UE_LOGF(LogChaosClothGenerator, Error, "SkeletalMesh has no source geometry parts. Failed to create track writers.");
 				return 0;
 			}
 			const int32 NumParts = MeshAttributes.GetNumSourceGeometryParts();
 			if (NumParts <= 0)
 			{
-				UE_LOG(LogChaosClothGenerator, Error, TEXT("SkeletalMesh has no source geometry parts. Failed to create track writers."));
+				UE_LOGF(LogChaosClothGenerator, Error, "SkeletalMesh has no source geometry parts. Failed to create track writers.");
 				return 0;
 			}
 
 			const FSkeletalMeshModel* const ImportModel = SkeletalMesh.GetImportedModel();
 			if (!ImportModel || !ImportModel->LODModels.IsValidIndex(LODIndex))
 			{
-				UE_LOG(LogChaosClothGenerator, Error, TEXT("SkeletalMesh has no import model. Failed to create track writers."));
+				UE_LOGF(LogChaosClothGenerator, Error, "SkeletalMesh has no import model. Failed to create track writers.");
 				return 0;
 			}
 			const TArray<int32>& MeshToImportVertexMap = ImportModel->LODModels[LODIndex].MeshToImportVertexMap;
@@ -436,7 +436,7 @@ namespace UE::Chaos::ClothGenerator
 			const TOptional<TArray<int32>> OptionalTriangleToPart = GetTriangleToPart(Indices, VertexToPart);
 			if (!OptionalTriangleToPart.IsSet())
 			{
-				UE_LOG(LogChaosClothGenerator, Error, TEXT("Assuming all vertices in the same triangle are in the same part but some triangles are not. Failed to create track writers."));
+				UE_LOGF(LogChaosClothGenerator, Error, "Assuming all vertices in the same triangle are in the same part but some triangles are not. Failed to create track writers.");
 				return 0;
 			}
 			const TArray<int32>& TriangleToPart = OptionalTriangleToPart.GetValue();
@@ -504,7 +504,7 @@ namespace UE::Chaos::ClothGenerator
 			PositionsToMoveFrom = ShrinkToValidFrames(PositionsToMoveFrom, NumVertices);
 			if (PositionsToMoveFrom.IsEmpty())
 			{
-				UE_LOG(LogChaosClothGenerator, Error, TEXT("There is no valid data in PositionsToMoveFrom. No geometry cache is saved."));
+				UE_LOGF(LogChaosClothGenerator, Error, "There is no valid data in PositionsToMoveFrom. No geometry cache is saved.");
 				return;
 			}
 		
@@ -516,7 +516,7 @@ namespace UE::Chaos::ClothGenerator
 			const int32 NumTracks = AddTrackWritersFromSkeletalMesh(Writer, SkeletalMesh);
 			if (NumTracks == 0)
 			{
-				UE_LOG(LogChaosClothGenerator, Error, TEXT("Failed to add track writers. No geometry cache is saved."));
+				UE_LOGF(LogChaosClothGenerator, Error, "Failed to add track writers. No geometry cache is saved.");
 				return;
 			}
 			for (int32 Index = 0; Index < NumTracks; ++Index)
@@ -538,7 +538,7 @@ namespace UE::Chaos::ClothGenerator
 			~FTimeScope()
 			{
 				const FTimespan Duration = FDateTime::UtcNow() - StartTime;
-				UE_LOG(LogChaosClothGenerator, Log, TEXT("%s took %f secs"), *Name, Duration.GetTotalSeconds());
+				UE_LOGF(LogChaosClothGenerator, Log, "%ls took %f secs", *Name, Duration.GetTotalSeconds());
 			}
 		private:
 			FString Name;
@@ -557,7 +557,7 @@ namespace UE::Chaos::ClothGenerator
 		{
 			if (!SkeletalMeshAsset.IsA<USkeletalMesh>())
 			{
-				UE_LOG(LogChaosClothGenerator, Warning, TEXT("SkeletalMeshAsset is not a SkeletalMesh."));
+				UE_LOGF(LogChaosClothGenerator, Warning, "SkeletalMeshAsset is not a SkeletalMesh.");
 				return false;
 			}
 			constexpr int32 LODIndex = 0;
@@ -571,20 +571,20 @@ namespace UE::Chaos::ClothGenerator
 			const TArray<int32>& Map = MLDLOD.MeshToImportVertexMap;
 			if (Map.IsEmpty())
 			{
-				UE_LOG(LogChaosClothGenerator, Warning, TEXT("MeshToImportVertexMap is empty. MLDeformer Asset should be an imported SkeletalMesh (e.g. from fbx)."));
+				UE_LOGF(LogChaosClothGenerator, Warning, "MeshToImportVertexMap is empty. MLDeformer Asset should be an imported SkeletalMesh (e.g. from fbx).");
 				return false;
 			}
 			const FSkeletalMeshModel* const ClothModel = ClothAsset.GetImportedModel();
 			if (!ClothModel || !ClothModel->LODModels.IsValidIndex(LODIndex))
 			{
-				UE_LOG(LogChaosClothGenerator, Warning, TEXT("ClothAsset has no imported model."));
+				UE_LOGF(LogChaosClothGenerator, Warning, "ClothAsset has no imported model.");
 				return false;
 			}
 			const FSkeletalMeshLODModel& ClothLOD = ClothModel->LODModels[LODIndex];
 
 			if (MLDLOD.NumVertices != ClothLOD.NumVertices || MLDLOD.Sections.Num() != ClothLOD.Sections.Num())
 			{
-				UE_LOG(LogChaosClothGenerator, Warning, TEXT("SkeletalMeshAsset and ClothAsset have different number of vertices or sections. Check if the assets have the same mesh."));
+				UE_LOGF(LogChaosClothGenerator, Warning, "SkeletalMeshAsset and ClothAsset have different number of vertices or sections. Check if the assets have the same mesh.");
 				return false;
 			}
 
@@ -594,7 +594,7 @@ namespace UE::Chaos::ClothGenerator
 				const FSkelMeshSection& ClothSection = ClothLOD.Sections[SectionIndex];
 				if (MLDSection.NumVertices != ClothSection.NumVertices)
 				{
-					UE_LOG(LogChaosClothGenerator, Warning, TEXT("SkeletalMeshAsset and ClothAsset have different number of vertices in section %d. Check if the assets have the same mesh."), SectionIndex);
+					UE_LOGF(LogChaosClothGenerator, Warning, "SkeletalMeshAsset and ClothAsset have different number of vertices in section %d. Check if the assets have the same mesh.", SectionIndex);
 					return false;
 				}
 				for (int32 VertexIndex = 0; VertexIndex < MLDSection.NumVertices; ++VertexIndex)
@@ -603,7 +603,7 @@ namespace UE::Chaos::ClothGenerator
 					const FVector3f& ClothPosition = ClothSection.SoftVertices[VertexIndex].Position;
 					if (!MLDPosition.Equals(ClothPosition, UE_KINDA_SMALL_NUMBER))
 					{
-						UE_LOG(LogChaosClothGenerator, Warning, TEXT("SkeletalMeshAsset and ClothAsset have different vertex positions. Check if the assets have the same vertex order."));
+						UE_LOGF(LogChaosClothGenerator, Warning, "SkeletalMeshAsset and ClothAsset have different vertex positions. Check if the assets have the same vertex order.");
 						return false;
 					}
 				}
@@ -767,7 +767,7 @@ namespace UE::Chaos::ClothGenerator
 	
 			if (SimResource.Proxy == nullptr || SimResource.Pipe == nullptr)
 			{
-				UE_LOG(LogChaosClothGenerator, Error, TEXT("Failed to allocate simulation resources"));
+				UE_LOGF(LogChaosClothGenerator, Error, "Failed to allocate simulation resources");
 				return false;
 			}
 		}
@@ -1018,32 +1018,32 @@ namespace UE::Chaos::ClothGenerator
 		check(PendingAction == EClothGeneratorActions::StartGenerate);
 		if (Properties->ClothAsset == nullptr)
 		{
-			UE_LOG(LogChaosClothGenerator, Error, TEXT("ClothAsset is null."));
+			UE_LOGF(LogChaosClothGenerator, Error, "ClothAsset is null.");
 			PendingAction = EClothGeneratorActions::NoAction;
 			return;
 		}
 		if (Properties->SkeletalMeshAsset == nullptr)
 		{
-			UE_LOG(LogChaosClothGenerator, Error, TEXT("SkeletalMeshAsset is null."));
+			UE_LOGF(LogChaosClothGenerator, Error, "SkeletalMeshAsset is null.");
 			PendingAction = EClothGeneratorActions::NoAction;
 			return;
 		}
 		if (Properties->AnimationSequence == nullptr)
 		{
-			UE_LOG(LogChaosClothGenerator, Error, TEXT("AnimationSequence is null."));
+			UE_LOGF(LogChaosClothGenerator, Error, "AnimationSequence is null.");
 			PendingAction = EClothGeneratorActions::NoAction;
 			return;
 		}
 		UGeometryCache* const Cache = GetCache();
 		if (Cache == nullptr)
 		{
-			UE_LOG(LogChaosClothGenerator, Error, TEXT("Cannot find or create geometry cache."));
+			UE_LOGF(LogChaosClothGenerator, Error, "Cannot find or create geometry cache.");
 			PendingAction = EClothGeneratorActions::NoAction;
 			return;
 		}
 		if (TaskResource != nullptr)
 		{
-			UE_LOG(LogChaosClothGenerator, Error, TEXT("Previous generation is still running."));
+			UE_LOGF(LogChaosClothGenerator, Error, "Previous generation is still running.");
 			PendingAction = EClothGeneratorActions::NoAction;
 			return;
 		}
@@ -1159,7 +1159,7 @@ namespace UE::Chaos::ClothGenerator
 		TaskResource->Notification->SetProgressText(LOCTEXT("Finishing", "Finishing, please wait"));
 		TaskResource->FreeSimResources_GameThread();
 		const FDateTime CurrentTime = FDateTime::UtcNow();
-		UE_LOG(LogChaosClothGenerator, Log, TEXT("Training finished in %f seconds"), (CurrentTime - TaskResource->StartTime).GetTotalSeconds());
+		UE_LOGF(LogChaosClothGenerator, Log, "Training finished in %f seconds", (CurrentTime - TaskResource->StartTime).GetTotalSeconds());
 	
 		{
 			UE::Chaos::ClothGenerator::Private::FTimeScope TimeScope(TEXT("Saving"));

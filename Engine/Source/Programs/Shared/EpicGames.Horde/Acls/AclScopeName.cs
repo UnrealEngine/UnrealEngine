@@ -28,11 +28,11 @@ namespace EpicGames.Horde.Acls
 		/// </summary>
 		/// <param name="name">Name to append</param>
 		/// <returns>New scope name</returns>
-		public AclScopeName Append(string name) 
-			=> String.IsNullOrEmpty(Text)? new AclScopeName(name) : new AclScopeName($"{Text}/{name}");
+		public AclScopeName Append(string name)
+			=> String.IsNullOrEmpty(Text) ? new AclScopeName(name) : new AclScopeName($"{Text}/{name}");
 
 		/// <inheritdoc/>
-		public bool Equals(AclScopeName other) 
+		public bool Equals(AclScopeName other)
 			=> String.Equals(Text ?? String.Empty, other.Text ?? String.Empty, StringComparison.Ordinal);
 
 		/// <inheritdoc/>
@@ -48,7 +48,7 @@ namespace EpicGames.Horde.Acls
 	class AclScopeNameJsonConverter : JsonConverter<AclScopeName>
 	{
 		/// <inheritdoc/>
-		public override AclScopeName Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new AclScopeName(reader.GetString() ?? String.Empty);
+		public override AclScopeName Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new(reader.GetString() ?? String.Empty);
 
 		/// <inheritdoc/>
 		public override void Write(Utf8JsonWriter writer, AclScopeName value, JsonSerializerOptions options) => writer.WriteStringValue(value.Text);

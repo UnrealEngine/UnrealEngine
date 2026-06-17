@@ -67,11 +67,11 @@ namespace ParticleEditorPromotionTestUtils
 			// Mark the package dirty...
 			AssetPackage->MarkPackageDirty();
 
-			UE_LOG(LogParticleEditorPromotionTests, Display, TEXT("Created asset %s (%s)"), *AssetName, *AssetClass->GetName());
+			UE_LOGF(LogParticleEditorPromotionTests, Display, "Created asset %ls (%ls)", *AssetName, *AssetClass->GetName());
 		}
 		else
 		{
-			UE_LOG(LogParticleEditorPromotionTests, Error, TEXT("Unable to create asset of type %s"), *AssetClass->GetName());
+			UE_LOGF(LogParticleEditorPromotionTests, Error, "Unable to create asset of type %ls", *AssetClass->GetName());
 		}
 
 		return CreatedAsset;
@@ -162,11 +162,11 @@ namespace ParticleEditorPromotionTestHelper
 			{
 				// @TODO: Add verification that this completed successfully.
 				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(CreatedPS);
-				UE_LOG(LogParticleEditorPromotionTests, Display, TEXT("Opened the cascade editor"));
+				UE_LOGF(LogParticleEditorPromotionTests, Display, "Opened the cascade editor");
 			}
 			else
 			{
-				UE_LOG(LogParticleEditorPromotionTests, Error, TEXT("Failed to create a new ParticleSystem"));
+				UE_LOGF(LogParticleEditorPromotionTests, Error, "Failed to create a new ParticleSystem");
 			}
 
 			return true;
@@ -199,21 +199,21 @@ namespace ParticleEditorPromotionTestHelper
 
 				if (bModifiedSize)
 				{
-					UE_LOG(LogParticleEditorPromotionTests, Display, TEXT("Modified ParticleSystem StartSize (Min and Max)"));
+					UE_LOGF(LogParticleEditorPromotionTests, Display, "Modified ParticleSystem StartSize (Min and Max)");
 					// @TODO: Do this with actual editor instead of simulated keyboard commands
 					ParticleEditorPromotionTestUtils::SendSaveCascadeCommand();
 					// @TODO: Is saving necessary? If so, do we save all assets created during test? If not, why not?
 					// @TODO: If we are going to save, verify saving succeeded before counting as a pass
-					UE_LOG(LogParticleEditorPromotionTests, Display, TEXT("Saved the particle system"));
+					UE_LOGF(LogParticleEditorPromotionTests, Display, "Saved the particle system");
 				}
 				else
 				{
-					UE_LOG(LogParticleEditorPromotionTests, Error, TEXT("Failed to modify ParticleSystem StartSize"));
+					UE_LOGF(LogParticleEditorPromotionTests, Error, "Failed to modify ParticleSystem StartSize");
 				}
 
 				// @TODO: Close only Cascade instead of all editors
 				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllAssetEditors();
-				UE_LOG(LogParticleEditorPromotionTests, Display, TEXT("Closed the cascade editor"));
+				UE_LOGF(LogParticleEditorPromotionTests, Display, "Closed the cascade editor");
 			}
 			// @TODO: Return false if test failed after removing sequential-testing setup
 			return true;

@@ -7,37 +7,42 @@
 
 #include "CustomizableObjectNodeMeshMorph.generated.h"
 
-#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
-
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
 class UObject;
+struct FMutableGraphGenerationContext;
 struct FMeshReshapeBoneReference;
 enum class EBoneDeformSelectionMethod : uint8;
 
-UCLASS(MinimalAPI)
+
+UCLASS()
 class UCustomizableObjectNodeMeshMorph : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
-
-	UE_API UCustomizableObjectNodeMeshMorph();
-
+	
 	// Begin EdGraphNode interface
-	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	UE_API virtual FLinearColor GetNodeTitleColor() const override;
-	UE_API virtual FText GetTooltipText() const override;
+	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	UE_API virtual bool IsNodeOutDatedAndNeedsRefresh() override;
-	UE_API virtual FString GetRefreshMessage() const override;
-	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
-	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	virtual bool IsNodeOutDatedAndNeedsRefresh() override;
+	virtual FString GetRefreshMessage() const override;
+	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	virtual bool CanRenamePin(const UEdGraphPin& Pin) const override;
+	virtual FText GetPinEditableName(const UEdGraphPin& Pin) const override;
+	virtual void SetPinEditableName(const UEdGraphPin& Pin, const FText& Value) override;
 
+protected:
+	// UCustomizableObjectNode interface
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
+public:
+	
 	// Own interface
-	UE_API class UCustomizableObjectNodeSkeletalMesh* GetSourceSkeletalMesh() const;
+	class UCustomizableObjectNodeSkeletalMesh* GetSourceSkeletalMesh() const;
 
 	UEdGraphPin* MeshPin() const
 	{
@@ -49,35 +54,35 @@ public:
 		return FindPin(TEXT("Factor"));
 	}
 
-	UE_API UEdGraphPin* MorphTargetNamePin() const;
+	UEdGraphPin* MorphTargetNamePin() const;
 
-	UE_API void Serialize(FArchive& Ar) override;
+	virtual void Serialize(FArchive& Ar) override;
+	
+	FName GetMorphTargetName(FMutableGraphGenerationContext& GenerationContext) const;
 
-	UPROPERTY(Category=MeshMorph, EditAnywhere)
+private:
+	UPROPERTY()
 	FString MorphTargetName;
 
-	/** Experimental - Enable the deformation of the skeleton of the base mesh. */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	bool bReshapeSkeleton = false;
+public:
 
-	/** Experimental - Enable the deformation of physics volumes of the base mesh */
-    UPROPERTY(EditAnywhere, Category = CustomizableObject)
-    bool bReshapePhysicsVolumes = false;
+	UPROPERTY()
+	bool bReshapeSkeleton_DEPRECATED = false;
 
-	/** Bone Reshape Selection Method */
-	UPROPERTY(EditAnywhere, Category = ReshapeBones, meta = (EditCondition = "bReshapeSkeleton"))
-	EBoneDeformSelectionMethod SelectionMethod;
-	
-	/** Array with selected bones that will be deformed */
-	UPROPERTY(EditAnywhere, Category = ReshapeBones, meta = (EditCondition = "bReshapeSkeleton && (SelectionMethod == EBoneDeformSelectionMethod::ONLY_SELECTED || SelectionMethod == EBoneDeformSelectionMethod::ALL_BUT_SELECTED)"))
-	TArray<FMeshReshapeBoneReference> BonesToDeform;
+	UPROPERTY()
+	bool bReshapePhysicsVolumes_DEPRECATED = false;
 
-	UPROPERTY(EditAnywhere, Category = ReshapePhysics, meta = (DisplayName = "Selection Method", EditCondition = "bReshapePhysicsVolumes"))
-	EBoneDeformSelectionMethod PhysicsSelectionMethod;
+	UPROPERTY()
+	EBoneDeformSelectionMethod SelectionMethod_DEPRECATED = EBoneDeformSelectionMethod::ONLY_SELECTED;
 
-	/** Array with bones with physics bodies that will be deformed */
-	UPROPERTY(EditAnywhere, Category = ReshapePhysics, meta = (EditCondition = "bReshapePhysicsVolumes && (PhysicsSelectionMethod == EBoneDeformSelectionMethod::ONLY_SELECTED || PhysicsSelectionMethod == EBoneDeformSelectionMethod::ALL_BUT_SELECTED)"))
-	TArray<FMeshReshapeBoneReference> PhysicsBodiesToDeform;
+	UPROPERTY()
+	EBoneDeformSelectionMethod PhysicsSelectionMethod_DEPRECATED = EBoneDeformSelectionMethod::ONLY_SELECTED;
+
+	UPROPERTY()
+	TArray<FMeshReshapeBoneReference> BonesToDeform_DEPRECATED;
+
+	UPROPERTY()
+	TArray<FMeshReshapeBoneReference> PhysicsBodiesToDeform_DEPRECATED;
 
 	UPROPERTY()
 	bool bDeformAllBones_DEPRECATED = false;

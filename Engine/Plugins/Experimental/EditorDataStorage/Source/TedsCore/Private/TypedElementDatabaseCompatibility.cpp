@@ -2,9 +2,11 @@
 
 #include "TypedElementDatabaseCompatibility.h"
 
+#include <cinttypes>
 #include <utility>
 #include "Algo/Unique.h"
 #include "Async/UniqueLock.h"
+#include "DataStorage/Debug/Log.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
@@ -14,6 +16,7 @@
 #include "Elements/Columns/TypedElementTransformColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Framework/TypedElementQueryContext.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
 #include "Memento/TypedElementMementoRowTypes.h"
@@ -22,8 +25,6 @@
 #include "TypedElementDataStorageProfilingMacros.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementDatabaseCompatibility)
-
-DEFINE_LOG_CATEGORY_STATIC(LogTedsCompat, Log, All);
 
 namespace UE::Editor::DataStorage::Private
 {
@@ -95,16 +96,24 @@ namespace UE::Editor::DataStorage::Private
 	static const FName CompatibilityUsesCommandBufferExtensionName(TEXT("CompatiblityUsesCommandBuffer"));
 } // namespace UE::Editor::DataStorage::Private
 
+thread_local UE::Editor::DataStorage::FObjectCompatibilityImmediateScope* UEditorDataStorageCompatibility::ImmediateModeTracker = nullptr;
+
+UEditorDataStorageCompatibility::~UEditorDataStorageCompatibility()
+{
+	UE_LOGF(LogEditorDataStorage, Log, "Destroyed TEDS Compatibility.");
+}
+
 void UEditorDataStorageCompatibility::Initialize(UEditorDataStorage* InStorage)
 {
 	using namespace UE::Editor::DataStorage;
 
+	UE_LOGF(LogEditorDataStorage, Log, "Initializing TEDS Compatibility.");
 	checkf(InStorage, TEXT("TEDS Compatibility is being initialized with an invalid storage target."));
 	
 	FScopedExclusiveLock Lock(EGlobalLockScope::Public);
 
 	Storage = InStorage;
-	Environment = InStorage->GetEnvironment();
+	Environment = InStorage->GetEnvironmentPtr();
 	QueuedCommands.Initialize(Environment->GetScratchBuffer());
 	
 	Prepare();
@@ -117,6 +126,8 @@ void UEditorDataStorageCompatibility::Initialize(UEditorDataStorage* InStorage)
 	ObjectReinstancedDelegateHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddUObject(this, &UEditorDataStorageCompatibility::OnObjectReinstanced);
 	
 	PostGcUnreachableAnalysisHandle = FCoreUObjectDelegates::PostReachabilityAnalysis.AddUObject(this, &UEditorDataStorageCompatibility::OnPostGcUnreachableAnalysis);
+
+	UE_LOGF(LogEditorDataStorage, Log, "Initialized TEDS Compatibility.");
 }
 
 void UEditorDataStorageCompatibility::PostInitialize(UEditorDataStorage* InStorage)
@@ -127,8 +138,10 @@ void UEditorDataStorageCompatibility::Deinitialize()
 {
 	using namespace UE::Editor::DataStorage;
 
+	UE_LOGF(LogEditorDataStorage, Log, "De-initializing TEDS Compatibility.");
+
 	FScopedExclusiveLock Lock(EGlobalLockScope::Public);
-	
+
 	FCoreUObjectDelegates::PostReachabilityAnalysis.Remove(PostGcUnreachableAnalysisHandle);
 
 	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(ObjectReinstancedDelegateHandle);
@@ -143,6 +156,17 @@ void UEditorDataStorageCompatibility::Deinitialize()
 
 	Environment.Reset();
 	Storage = nullptr;
+	
+	ObjectRegistrationFilters.Reset();
+	ObjectToRowDialiasers.Reset();
+	TypeToTableMap.Reset();
+	ObjectAddedCallbackList.Reset();
+	PreObjectRemovedCallbackList.Reset();
+
+	StandardUObjectTable = InvalidTableHandle;
+	StandardExternalObjectTable = InvalidTableHandle;
+
+	UE_LOGF(LogEditorDataStorage, Log, "De-initialized TEDS Compatibility.");
 }
 
 void UEditorDataStorageCompatibility::RegisterRegistrationFilter(ObjectRegistrationFilter Filter)
@@ -166,14 +190,19 @@ void UEditorDataStorageCompatibility::RegisterTypeTableAssociation(
 {
 	using namespace UE::Editor::DataStorage;
 	
-	if (Private::bUseCommandBuffer)
+	if (Storage)
 	{
-		QueuedCommands.AddCommand(UE::Editor::DataStorage::FRegisterTypeTableAssociation{ .TypeInfo = TypeInfo, .Table = Table });
-	}
-	else
-	{
-		FScopedExclusiveLock Lock(EGlobalLockScope::Public);
-		TypeToTableMap.Add(TypeInfo, Table);
+		checkf(Storage->IsTableValid(Table), TEXT("Attempting to associate invalid table %" PRIu64 " with object type %s"),
+			Table, TypeInfo.IsValid() ? *TypeInfo->GetName() : TEXT("<unknown>"));
+		if (Private::bUseCommandBuffer)
+		{
+			QueuedCommands.AddCommand(UE::Editor::DataStorage::FRegisterTypeTableAssociation{ .TypeInfo = TypeInfo, .Table = Table });
+		}
+		else
+		{
+			FScopedExclusiveLock Lock(EGlobalLockScope::Public);
+			TypeToTableMap.Add(TypeInfo, Table);
+		}
 	}
 }
 
@@ -243,7 +272,8 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorageCompatibility::AddCompatibl
 	// Because AddCompatibleObjectExplicitTransactionable needs a finer grained control over the lock, there's no higher up lock here.
 
 	bool bCanAddObject =
-		ensureMsgf(Storage, TEXT("Trying to add a UObject to Typed Element's Data Storage before the storage is available.")) &&
+		ensureMsgf(Storage, TEXT("Trying to add a UObject to the editor's Data Storage before it's available.")) &&
+		Object != nullptr &&
 		ShouldAddObject(Object);
 	return bCanAddObject ? AddCompatibleObjectExplicitTransactionable<true>(Object) : UE::Editor::DataStorage::InvalidRowHandle;
 }
@@ -252,22 +282,34 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorageCompatibility::AddCompatibl
 UE::Editor::DataStorage::RowHandle UEditorDataStorageCompatibility::AddCompatibleObjectExplicit(void* Object, TWeakObjectPtr<const UScriptStruct> TypeInfo)
 {
 	using namespace UE::Editor::DataStorage;
+
+	if (Object == nullptr)
+	{
+		return InvalidRowHandle;
+	}
 	
-	checkf(Storage, TEXT("Trying to add an object to Typed Element's Data Storage before the storage is available."));
+	checkf(Storage, TEXT("Trying to add an object to the editor's Data Storage before it's available."));
 	FScopedExclusiveLock Lock(EGlobalLockScope::Public);
 	
 	RowHandle Result = FindRowWithCompatibleObjectExplicit(Object);
 	if (!Storage->IsRowAvailable(Result))
 	{
-		Result = Storage->ReserveRow();
-		Storage->MapRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(Object), Result);
-		if (Private::bUseCommandBuffer)
+		if (const UScriptStruct* TypeInfoPtr = TypeInfo.Get(true))
 		{
-			QueuedCommands.AddCommand(FAddCompatibleExternalObject{ .Object = Object, .TypeInfo = TypeInfo, .Row = Result });
-		}
-		else
-		{
-			ExternalObjectsPendingRegistration.Add(Result, ExternalObjectRegistration{ .Object = Object, .TypeInfo = TypeInfo });
+			Result = Storage->ReserveRow();
+			Storage->MapRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(Object), Result);
+			if (ImmediateModeTracker)
+			{
+				FObjectCompatibilityImmediateScopeWriteAccess::RegisterObject(*ImmediateModeTracker, Object, TypeInfo.Get(true), Result);
+			}
+			else if (Private::bUseCommandBuffer)
+			{
+				QueuedCommands.AddCommand(FAddCompatibleExternalObject{ .Object = Object, .TypeInfo = TypeInfo, .Row = Result });
+			}
+			else
+			{
+				ExternalObjectsPendingRegistration.Add(Result, ExternalObjectRegistration{ .Object = Object, .TypeInfo = TypeInfo });
+			}
 		}
 	}
 	return Result;
@@ -366,6 +408,55 @@ void UEditorDataStorageCompatibility::ListExtensions(TFunctionRef<void(FName)> C
 	}
 }
 
+void UEditorDataStorageCompatibility::EnterImmediateMode(UE::Editor::DataStorage::FObjectCompatibilityImmediateScope& Scope)
+{
+	FObjectCompatibilityImmediateScopeWriteAccess::SetPrevious(Scope, ImmediateModeTracker);
+	ImmediateModeTracker = &Scope;
+}
+
+void UEditorDataStorageCompatibility::LeaveImmediateMode(UE::Editor::DataStorage::FObjectCompatibilityImmediateScope& Scope)
+{
+	using namespace UE::Editor::DataStorage;
+
+	FObjectCompatibilityImmediateScope* CurrentTracker = ImmediateModeTracker;
+	checkf(CurrentTracker, 
+		TEXT("Attempting to leave immediate mode in the editor data storage's compatibility layer, but immediate was never entered."));
+	checkf(CurrentTracker == &Scope, TEXT("Attempting to leave immediate mode in the editor data storage's compatibility ")
+		TEXT("layer, but the active scope doesn't match the provided scope."));
+
+	if (Scope.GetObjectCount() > 0)
+	{
+		FScopedExclusiveLock Lock(EGlobalLockScope::Public);
+
+		FObjectCompatibilityImmediateScopeWriteAccess::ListUObjects(*CurrentTracker,
+			[this](RowHandle Row, UObject* Object, const UClass* TypeInfo)
+			{
+				TableHandle Table = FindBestMatchingTable(TypeInfo);
+				checkf(Table != InvalidTableHandle,
+					TEXT("Unable to find a matching table in the compatibility layer for the editor's data storage for type '%s'"),
+					*Object->GetClass()->GetName());
+
+				Storage->AddRow(Row, Table, [this, Object](RowHandle Row)
+					{
+						FCommandProcessor::SetupRow(*Storage, *this, Row, Object);
+					});
+			});
+
+		FObjectCompatibilityImmediateScopeWriteAccess::ListExternalObjects(*CurrentTracker,
+			[this](RowHandle Row, void* Object, const UScriptStruct* TypeInfo)
+			{
+				TableHandle Table = FindBestMatchingTable(TypeInfo);
+				Table = (Table != InvalidTableHandle) ? Table : StandardExternalObjectTable;
+				Storage->AddRow(Row, Table, [this, Object, TypeInfo](RowHandle Row)
+					{
+						FCommandProcessor::SetupRow(*Storage, *this, Row, Object, TypeInfo);
+					});
+			});
+	}
+
+	ImmediateModeTracker = FObjectCompatibilityImmediateScopeWriteAccess::GetPrevious(*CurrentTracker);
+}
+
 void UEditorDataStorageCompatibility::Prepare()
 {
 	// Thread-safe as this is only called from a function that has an exclusive lock.
@@ -375,19 +466,45 @@ void UEditorDataStorageCompatibility::Prepare()
 
 void UEditorDataStorageCompatibility::CreateStandardArchetypes()
 {
+	using namespace UE::Editor::DataStorage::Queries;
+
 	// Thread-safe as this is only called from a function that has an exclusive lock.
 	using namespace UE::Editor::DataStorage;
-	StandardUObjectTable = Storage->RegisterTable(TTypedElementColumnTypeList<
+	StandardUObjectTable = Storage->RegisterTable<
 			FTypedElementUObjectColumn, FTypedElementUObjectIdColumn, FUObjectIdNameColumn,
-			FTypedElementClassTypeInfoColumn, FTypedElementSyncFromWorldTag>(),
-		FName("Editor_StandardUObjectTable"));
+			FTypedElementClassTypeInfoColumn, FTypedElementSyncFromWorldTag>
+		(FName("Editor_StandardUObjectTable"));
 
-	StandardExternalObjectTable = Storage->RegisterTable(TTypedElementColumnTypeList<
-			FTypedElementExternalObjectColumn, FTypedElementScriptStructTypeInfoColumn,
-			FTypedElementSyncFromWorldTag>(), 
-		FName("Editor_StandardExternalObjectTable"));
-
+	Storage->RegisterTableForeignKey(StandardUObjectTable, FName("Serialization"), 
+			[](TConstQueryContext<RowBatchInfo> Context, TResult<FForeignKey>& Result, TConstBatch<FTypedElementUObjectColumn> Objects)
+			{
+				Context.ForEachRow([&Result](RowHandle Row, const FTypedElementUObjectColumn& Object)
+					{
+						const UObject* ObjectPtr = Object.Object.Get(true);
+						Result.Add(Row, ObjectPtr
+							? FForeignKey(ObjectPtr->GetPathName())
+							: FForeignKey(FKeyIssue(TEXT("Row doesn't contain a valid UObject.")))
+						);
+					}, Objects);
+			});
+	Storage->RegisterTableForeignKey(StandardUObjectTable, FName("Memento"),
+			[](TConstQueryContext<RowBatchInfo> Context, TResult<FForeignKey>& Result, TConstBatch<FTypedElementUObjectColumn> Objects)
+			{
+				Context.ForEachRow([&Result](RowHandle Row, const FTypedElementUObjectColumn& Object)
+					{
+						const UObject* ObjectPtr = Object.Object.Get(true);
+						Result.Add(Row, ObjectPtr
+							? FForeignKey(ObjectPtr)
+							: FForeignKey(FKeyIssue(TEXT("Row doesn't contain a valid UObject.")))
+						);
+					}, Objects);
+			});
 	RegisterTypeTableAssociation(UObject::StaticClass(), StandardUObjectTable);
+
+	StandardExternalObjectTable = Storage->RegisterTable<
+			FTypedElementExternalObjectColumn, FTypedElementScriptStructTypeInfoColumn,
+			FTypedElementSyncFromWorldTag>
+		(FName("Editor_StandardExternalObjectTable"));
 }
 
 void UEditorDataStorageCompatibility::RegisterTypeInformationQueries()
@@ -441,6 +558,7 @@ UE::Editor::DataStorage::TableHandle UEditorDataStorageCompatibility::FindBestMa
 	{
 		if (const TableHandle* Table = TypeToTableMap.Find(TypeInfo))
 		{
+			checkf(Storage && Storage->IsTableValid(*Table), TEXT("A previously registered table (%" PRIu64 ") has become invalid."), *Table);
 			return *Table;
 		}
 		TypeInfo = TypeInfo->GetSuperStruct();
@@ -458,25 +576,39 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorageCompatibility::AddCompatibl
 
 	RowHandle Result = FindRowWithCompatibleObjectExplicit(Object);
 	if (!Storage->IsRowAvailable(Result))
-	{
-		if (Private::GetAsyncLoadStrategy() == Private::EAsyncUObjectLoadStrategy::Assert)
+	{	
+		if (ImmediateModeTracker)
 		{
-			EInternalObjectFlags Flags = Object->GetInternalFlags();
-			ensureMsgf(
-				!(Flags & EInternalObjectFlags_AsyncLoading),
-				TEXT("Cannot add object that is being asynchronously loaded to TEDS"));
-			return InvalidRowHandle;
-		}
-		
-		Result = Storage->ReserveRow();
-		Storage->MapRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(Object), Result);
-		if (Private::bUseCommandBuffer)
-		{
-			QueuedCommands.AddCommand(FAddCompatibleUObject{ .Object = Object, .Row = Result });
+			checkf(
+				!(Object->GetInternalFlags() & EInternalObjectFlags_AsyncLoading),
+				TEXT("Cannot add object '%s' as it's being asynchronously loaded to the editor's data storage while in immediate mode."),
+				*Object->GetName());
+
+			Result = Storage->ReserveRow();
+			Storage->MapRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(Object), Result);
+			FObjectCompatibilityImmediateScopeWriteAccess::RegisterObject(*ImmediateModeTracker, Object, nullptr, Result);
 		}
 		else
 		{
-			UObjectsPendingRegistration.Add(Result, Object);
+			if (Private::GetAsyncLoadStrategy() == Private::EAsyncUObjectLoadStrategy::Assert)
+			{
+				EInternalObjectFlags Flags = Object->GetInternalFlags();
+				ensureMsgf(
+					!(Flags & EInternalObjectFlags_AsyncLoading),
+					TEXT("Cannot add object that is being asynchronously loaded to TEDS"));
+				return InvalidRowHandle;
+			}
+			Result = Storage->ReserveRow();
+			Storage->MapRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(Object), Result);
+
+			if (Private::bUseCommandBuffer)
+			{
+				QueuedCommands.AddCommand(FAddCompatibleUObject{ .Object = Object, .Row = Result });
+			}
+			else
+			{
+				UObjectsPendingRegistration.Add(Result, Object);
+			}
 		}
 		
 		if constexpr (bEnableTransactions)
@@ -759,8 +891,12 @@ void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::ProcessE
 	// Thread-safe as it's only called from functions that already lock using.
 	using namespace UE::Editor::DataStorage;
 
+	// Double buffer because new entries can be added during processing of the queue. This can happen if there are observers that add
+	// new UObjects or external objects in response to one being registered.
+	Swap(Entries, ProcessingEntries);
+
 	// Start by removing any entries that are no longer valid.
-	for (auto It = Entries.CreateIterator(); It; ++It)
+	for (auto It = ProcessingEntries.CreateIterator(); It; ++It)
 	{
 		bool bIsValid = StorageInterface.IsRowAvailable(It->Row);
 		if constexpr (std::is_same_v<AddressType, TWeakObjectPtr<UObject>>)
@@ -793,10 +929,10 @@ void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::ProcessE
 
 	// Check for empty here are the above code could potentially leave an empty array behind. This would result in break the assumption
 	// that there is at least one entry later in this function.
-	if (!Entries.IsEmpty())
+	if (!ProcessingEntries.IsEmpty())
 	{
 		// Next resolve the required table handles.
-		for (FEntry& Entry : Entries)
+		for (FEntry& Entry : ProcessingEntries)
 		{
 			if constexpr (std::is_same_v<AddressType, TWeakObjectPtr<UObject>>)
 			{
@@ -809,6 +945,9 @@ void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::ProcessE
 							TEXT("The data storage could not find any matching tables for object of type '%s'. "
 							"This can mean that the object doesn't derive from UObject or that a table for UObject is no longer registered."), 
 							*Entry.Address->GetClass()->GetFName().ToString());
+						checkf(StorageInterface.IsTableValid(Entry.Table),
+							TEXT("Retrieved table (%" PRIu64 ") for object %s of type %s is invalid."), Entry.Table,
+							*Entry.Address->GetName(), *Entry.Address->GetClass()->GetFName().ToString());
 						break;
 					}
 					case Private::EAsyncUObjectLoadStrategy::DeferRegistration:
@@ -825,6 +964,9 @@ void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::ProcessE
 								TEXT("The data storage could not find any matching tables for object of type '%s'. "
 								"This can mean that the object doesn't derive from UObject or that a table for UObject is no longer registered."), 
 								*Entry.Address->GetClass()->GetFName().ToString());
+							checkf(StorageInterface.IsTableValid(Entry.Table),
+								TEXT("Retrieved table (%" PRIu64 ") for object %s of type %s is invalid."), Entry.Table,
+								*Entry.Address->GetName(), *Entry.Address->GetClass()->GetFName().ToString());
 						}
 						break;
 					}
@@ -846,7 +988,7 @@ void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::ProcessE
 		}
 
 		// Next sort them by table then by row handle to allow batch insertion.
-		Entries.Sort(
+		ProcessingEntries.Sort(
 			[](const FEntry& Lhs, const FEntry& Rhs)
 			{
 				if (Lhs.Table < Rhs.Table)
@@ -864,20 +1006,24 @@ void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::ProcessE
 			});
 
 		// Batch up the entries and add them to the storage.
-		FEntry* Current = Entries.GetData();
-		FEntry* End = Current + Entries.Num();
+		FEntry* Current = ProcessingEntries.GetData();
+		FEntry* End = Current + ProcessingEntries.Num();
 		
 		FEntry* TableFront = Current;
 
 		// It is expected that InvalidTableHandle should always be sorted at the end
-		// This assertion ensures that we catch a change in this behaviour should the constant
+		// This assertion ensures that we catch a change in this behavior should the constant
 		// be modified. 
 		static_assert(InvalidTableHandle == TNumericLimits<TableHandle>::Max()); 
-		if (Entries[0].Table == InvalidTableHandle)
+		if (ProcessingEntries[0].Table == InvalidTableHandle)
 		{
+			Entries.Append(ProcessingEntries);
+			ProcessingEntries.Reset();
 			return;
 		}
-		TableHandle CurrentTable = Entries[0].Table;
+		TableHandle CurrentTable = ProcessingEntries[0].Table;
+		checkf(CurrentTable == InvalidTableHandle || StorageInterface.IsTableValid(CurrentTable),
+			TEXT("The table (%" PRIu64 ") starting the processing queue has an unsupported value."), CurrentTable);
 
 		Compatibility.RowScratchBuffer.Reset();
 		
@@ -885,10 +1031,6 @@ void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::ProcessE
 		{
 			if (Current->Table != CurrentTable)
 			{
-				if (CurrentTable == InvalidTableHandle)
-				{
-					break;
-				}
 				StorageInterface.BatchAddRow(CurrentTable, Compatibility.RowScratchBuffer,
 					[&SetupRowCallback, &TableFront](RowHandle Row)
 					{
@@ -897,7 +1039,14 @@ void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::ProcessE
 					});
 
 				CurrentTable = Current->Table;
+				checkf(CurrentTable == InvalidTableHandle || StorageInterface.IsTableValid(CurrentTable),
+					TEXT("The next table (%" PRIu64 ") in the processing queue is invalid."), CurrentTable);
 				Compatibility.RowScratchBuffer.Reset();
+
+				if (CurrentTable == InvalidTableHandle)
+				{
+					break;
+				}
 			}
 			Compatibility.RowScratchBuffer.Add(Current->Row);
 		}
@@ -911,22 +1060,19 @@ void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::ProcessE
 				});
 			// The last entry was able to be added to TEDS
 			// therefore none remain in the list.
-			Entries.Reset();
 		}
 		else
 		{
-			// There are some objects that couldn't be added this frame
-			// Return how many remain in the list, we will try again next frame
+			// There are some objects that couldn't be added this frame. Take that list
+			// and add it to the active entries list so they get picked up next frame.
 			const int32 RemainingEntries = static_cast<int32>(End - Current);
-			// Shuffle all the remaining entries to the front of the list and then
-			// truncate the list
-			const int32 ProcessedEntries = Entries.Num() - RemainingEntries;
-			for (int32 Index = 0; Index < RemainingEntries; ++Index)
+			Entries.Reserve(Entries.Num() + RemainingEntries);
+			for (; Current != End; ++Current)
 			{
-				Entries[Index] = Entries[ProcessedEntries + Index];
+				Entries.Add(*Current);
 			}
-			Entries.SetNum(RemainingEntries, EAllowShrinking::No);
 		}
+		ProcessingEntries.Reset();
 		Compatibility.RowScratchBuffer.Reset();
 	}
 }
@@ -967,7 +1113,7 @@ void UEditorDataStorageCompatibility::TickPendingCommands()
 		{
 			TEDS_EVENT_SCOPE(TEXT("Compatibility Tick - Logging"))
 			FString CommandsAsString = FRecordCommands::PrintToString(PendingCommands, Private::PrintCompatCommandBuffer == 2);
-			UE_LOG(LogTedsCompat, Log, TEXT("Pending Commands:\n%s%u Nops"), 
+			UE_LOGF(LogEditorDataStorage, Log, "Pending Commands:\n%ls%u Nops",
 				*CommandsAsString, PendingCommands.GetCommandCount<FNopCommand>());
 		}
 
@@ -979,47 +1125,34 @@ void UEditorDataStorageCompatibility::TickPendingCommands()
 
 void UEditorDataStorageCompatibility::TickPendingUObjectRegistration()
 {
-	// Thread safe because it's only called from functions that already lock.
+	using namespace UE::Editor::DataStorage;
 
-	if (!UObjectsPendingRegistration.IsEmpty())
+	// Thread safe because it's only called from functions that already lock.
+	
+	if (Storage && !UObjectsPendingRegistration.IsEmpty())
 	{
+		checkf(Storage->IsTableValid(StandardUObjectTable), TEXT("Default UObject table has become invalid."));
 		UObjectsPendingRegistration.ProcessEntries(*Storage, *this,
 			[this](UE::Editor::DataStorage::RowHandle Row, const TWeakObjectPtr<UObject>& Object)
 			{
-				UE::Editor::DataStorage::ICoreProvider* Interface = Storage;
-				Interface->AddColumn(Row, FTypedElementUObjectColumn{ .Object = Object });
-				Interface->AddColumn(Row, FTypedElementUObjectIdColumn
-					{ 
-						.Id = Object->GetUniqueID(), 
-						.SerialNumber = GUObjectArray.GetSerialNumber(Object->GetUniqueID())
-					});
-				Interface->AddColumn(Row, FTypedElementClassTypeInfoColumn{ .TypeInfo = Object->GetClass() });
-				if (Object->HasAnyFlags(RF_ClassDefaultObject))
-				{
-					Interface->AddColumn<FTypedElementClassDefaultObjectTag>(Row);
-				}
-				// Make sure the new row is tagged for update.
-				Interface->AddColumn<FTypedElementSyncFromWorldTag>(Row);
-				TriggerOnObjectAdded(Object.Get(), Object->GetClass(), Row);
+				FCommandProcessor::SetupRow(*Storage, *this, Row, Object.Get());
 			});
 	}
 }
 
 void UEditorDataStorageCompatibility::TickPendingExternalObjectRegistration()
 {
+	using namespace UE::Editor::DataStorage;
+
 	// Thread safe because it's only called from functions that already lock.
 
-	if (!ExternalObjectsPendingRegistration.IsEmpty())
+	if (Storage && !ExternalObjectsPendingRegistration.IsEmpty())
 	{
+		checkf(Storage->IsTableValid(StandardExternalObjectTable), TEXT("Default external object table has become invalid."));
 		ExternalObjectsPendingRegistration.ProcessEntries(*Storage, *this,
 			[this](UE::Editor::DataStorage::RowHandle Row, const ExternalObjectRegistration& Object)
 			{
-				UE::Editor::DataStorage::ICoreProvider* Interface = Storage;
-				Interface->AddColumn(Row, FTypedElementExternalObjectColumn{ .Object = Object.Object });
-				Interface->AddColumn(Row, FTypedElementScriptStructTypeInfoColumn{ .TypeInfo = Object.TypeInfo });
-				// Make sure the new row is tagged for update.
-				Interface->AddColumn<FTypedElementSyncFromWorldTag>(Row);
-				TriggerOnObjectAdded(Object.Object, Object.TypeInfo.Get(), Row);
+				FCommandProcessor::SetupRow(*Storage, *this, Row, Object.Object, Object.TypeInfo);
 			});
 	}
 }

@@ -443,7 +443,7 @@ FArchive& operator<<(FArchive& Ar, FSkelMeshSection& S)
 			}
 			else
 			{
-				UE_LOG(LogSkeletalMesh, Warning, TEXT("Cannot set FSkelMeshSection::NumVertices for older content, loading in non-editor build."));
+				UE_LOGF(LogSkeletalMesh, Warning, "Cannot set FSkelMeshSection::NumVertices for older content, loading in non-editor build.");
 				S.NumVertices = 0;
 			}
 		}
@@ -475,7 +475,7 @@ FArchive& operator<<(FArchive& Ar, FSkelMeshSection& S)
 
 			if (DummyNumRigidVerts + DummyNumSoftVerts != S.SoftVertices.Num())
 			{
-				UE_LOG(LogSkeletalMesh, Error, TEXT("Legacy NumSoftVerts + NumRigidVerts != SoftVertices.Num()"));
+				UE_LOGF(LogSkeletalMesh, Error, "Legacy NumSoftVerts + NumRigidVerts != SoftVertices.Num()");
 			}
 		}
 
@@ -695,7 +695,7 @@ struct FLegacySkelMeshChunk
 
 			if (DummyNumRigidVerts + DummyNumSoftVerts != C.SoftVertices.Num())
 			{
-				UE_LOG(LogSkeletalMesh, Error, TEXT("Legacy NumSoftVerts + NumRigidVerts != SoftVertices.Num()"));
+				UE_LOGF(LogSkeletalMesh, Error, "Legacy NumSoftVerts + NumRigidVerts != SoftVertices.Num()");
 			}
 		}
 
@@ -818,7 +818,7 @@ void FSkeletalMeshLODModel::Serialize(FArchive& Ar, UObject* Owner, int32 Idx)
 			}
 			else
 			{
-				UE_LOG(LogSkeletalMesh, Warning, TEXT("Cannot set FSkelMeshSection::NumVertices for older content, loading in non-editor build."));
+				UE_LOGF(LogSkeletalMesh, Warning, "Cannot set FSkelMeshSection::NumVertices for older content, loading in non-editor build.");
 				Section.NumVertices = 0;
 			}
 		}
@@ -1009,7 +1009,7 @@ void FSkeletalMeshLODModel::GetSectionFromVertexIndex(int32 InVertIndex, int32& 
 	//check(false);
 }
 
-void FSkeletalMeshLODModel::GetVertices(TArray<FSoftSkinVertex>& Vertices) const
+void FSkeletalMeshLODModel::GetVertices(TArray<FSoftSkinVertex>& Vertices, const FSkeletalMeshUnifiedBoneIndices* UnifiedBoneIndices) const
 {
 	Vertices.Empty(NumVertices);
 	Vertices.AddUninitialized(NumVertices);
@@ -1025,18 +1025,31 @@ void FSkeletalMeshLODModel::GetVertices(TArray<FSoftSkinVertex>& Vertices) const
 		{
 			// hitting this means NumVertices didn't match the sum of the vertex counts of all the sections,
 			// which could potentially overrun the Vertices buffer's allocation
-			UE_LOG(LogSkeletalMesh, Fatal, TEXT("NumVertices (%i) != TotalSoftVertices (%i)"), NumVertices, TotalSoftVertices);
+			UE_LOGF(LogSkeletalMesh, Fatal, "NumVertices (%i) != TotalSoftVertices (%i)", NumVertices, TotalSoftVertices);
 		}
 	}
 
 	// Initialize the vertex data
 	// All chunks are combined into one (rigid first, soft next)
-	FSoftSkinVertex* DestVertex = (FSoftSkinVertex*)Vertices.GetData();
-	for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); SectionIndex++)
+	FSoftSkinVertex* DstVertices = (FSoftSkinVertex*)Vertices.GetData();
+
+	for (const FSkelMeshSection& Section : Sections)
 	{
-		const FSkelMeshSection& Section = Sections[SectionIndex];
-		FMemory::Memcpy(DestVertex, Section.SoftVertices.GetData(), Section.SoftVertices.Num() * sizeof(FSoftSkinVertex));
-		DestVertex += Section.SoftVertices.Num();
+		if (UnifiedBoneIndices && UnifiedBoneIndices->IsValid())
+		{
+			for (int32 VertexIndex = 0; VertexIndex < Section.SoftVertices.Num(); ++VertexIndex)
+			{
+				FSoftSkinVertex& DstVertex = DstVertices[VertexIndex];
+				DstVertex = Section.SoftVertices[VertexIndex];
+				UnifiedBoneIndices->RemapVertex(Section.BoneMap, DstVertex);
+			}
+		}
+		else
+		{
+			FMemory::Memcpy(DstVertices, Section.SoftVertices.GetData(), Section.SoftVertices.Num() * sizeof(FSoftSkinVertex));
+		}
+
+		DstVertices += Section.SoftVertices.Num();
 	}
 }
 
@@ -1128,7 +1141,7 @@ int32 FSkeletalMeshLODModel::GetNumNonClothingVertices() const
 	return NumVerts;
 }
 
-void FSkeletalMeshLODModel::GetNonClothVertices(TArray<FSoftSkinVertex>& OutVertices) const
+void FSkeletalMeshLODModel::GetNonClothVertices(TArray<FSoftSkinVertex>& OutVertices, const FSkeletalMeshUnifiedBoneIndices* UnifiedBoneIndices) const
 {
 	// Get the number of sections to copy
 	int32 NumSections = Sections.Num();
@@ -1141,16 +1154,29 @@ void FSkeletalMeshLODModel::GetNonClothVertices(TArray<FSoftSkinVertex>& OutVert
 
 	// Initialize the vertex data
 	// All chunks are combined into one (rigid first, soft next)
-	FSoftSkinVertex* DestVertex = (FSoftSkinVertex*)OutVertices.GetData();
-	for (int32 SectionIndex = 0; SectionIndex < NumSections; SectionIndex++)
+	FSoftSkinVertex* DstVertices = (FSoftSkinVertex*)OutVertices.GetData();
+	for (const FSkelMeshSection& Section : Sections)
 	{
-		const FSkelMeshSection& Section = Sections[SectionIndex];
 		if (Section.ClothingData.AssetGuid.IsValid())
 		{
 			continue;
 		}
-		FMemory::Memcpy(DestVertex, Section.SoftVertices.GetData(), Section.SoftVertices.Num() * sizeof(FSoftSkinVertex));
-		DestVertex += Section.SoftVertices.Num();
+
+		if (UnifiedBoneIndices && UnifiedBoneIndices->IsValid())
+		{
+			for (int32 VertexIndex = 0; VertexIndex < Section.SoftVertices.Num(); ++VertexIndex)
+			{
+				FSoftSkinVertex& DstVertex = DstVertices[VertexIndex];
+				DstVertex = Section.SoftVertices[VertexIndex];
+				UnifiedBoneIndices->RemapVertex(Section.BoneMap, DstVertex);
+			}
+		}
+		else
+		{
+			FMemory::Memcpy(DstVertices, Section.SoftVertices.GetData(), Section.SoftVertices.Num() * sizeof(FSoftSkinVertex));
+		}
+
+		DstVertices += Section.SoftVertices.Num();
 	}
 }
 
@@ -1225,7 +1251,7 @@ void FSkeletalMeshLODModel::SyncronizeUserSectionsDataArray(bool bResetNonUsedSe
 
 FString FSkeletalMeshLODModel::GetLODModelDeriveDataKey() const
 {
-	FString KeySuffix = TEXT("LODMODEL");
+	FString KeySuffix = "LODMODEL";
 
 	TArray<uint8> ByteData;
 	FMemoryWriter Ar(ByteData, true);
@@ -1257,15 +1283,9 @@ void FSkeletalMeshLODModel::UpdateChunkedSectionInfo(const FString& SkeletalMesh
 	int32 LODModelSectionNum = Sections.Num();
 	//Fill the ChunkedParentSectionIndex data, we assume that every section using the same material are chunked
 	int32 LastMaterialIndex = INDEX_NONE;
-	uint32 LastBoneCount = 0;
 	int32 LastOriginalDataSectionIndex = INDEX_NONE;
 	int32 CurrentParentChunkIndex = INDEX_NONE;
 	int32 OriginalIndex = 0;
-	//We assume here that if the project use per platform chunking, the minimum value will be the same has the prior project settings.
-	//If this assumption is false its possible some cloth do not hook up to the correct section. There is no other data we can use to discover
-	//previously chunk sectionfor asset imported with 4.23 and older version.
-	const uint32 MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GetMinimumPerPlatformMaxGPUSkinBonesValue();
-	check(MaxGPUSkinBones <= FGPUBaseSkinVertexFactory::GHardwareMaxGPUSkinBones);
 
 	for (int32 LODModelSectionIndex = 0; LODModelSectionIndex < LODModelSectionNum; ++LODModelSectionIndex)
 	{
@@ -1274,7 +1294,7 @@ void FSkeletalMeshLODModel::UpdateChunkedSectionInfo(const FString& SkeletalMesh
 		//If we have already chunked data in this LODModel use it to know if we need to chunk a section or not, this can happen when we load reduction data.
 		const bool bIsOldChunkingSection = LastOriginalDataSectionIndex != INDEX_NONE && Section.OriginalDataSectionIndex == LastOriginalDataSectionIndex;
 		//If we have cloth on a chunked section we treat the chunked section has a parent section (this is to get the same result has before the refactor)
-		if ((bIsOldChunkingSection || LastBoneCount >= MaxGPUSkinBones) && Section.MaterialIndex == LastMaterialIndex && !Section.ClothingData.AssetGuid.IsValid())
+		if (bIsOldChunkingSection && Section.MaterialIndex == LastMaterialIndex && !Section.ClothingData.AssetGuid.IsValid())
 		{
 			Section.ChunkedParentSectionIndex = CurrentParentChunkIndex;
 			Section.OriginalDataSectionIndex = Sections[CurrentParentChunkIndex].OriginalDataSectionIndex;
@@ -1317,7 +1337,6 @@ void FSkeletalMeshLODModel::UpdateChunkedSectionInfo(const FString& SkeletalMesh
 
 		LastMaterialIndex = Section.MaterialIndex;
 		LastOriginalDataSectionIndex = Section.OriginalDataSectionIndex;
-		LastBoneCount = (uint32)Sections[LODModelSectionIndex].BoneMap.Num();
 	}
 }
 

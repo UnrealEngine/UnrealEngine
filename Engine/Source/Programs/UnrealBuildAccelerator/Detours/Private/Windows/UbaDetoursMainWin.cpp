@@ -8,21 +8,29 @@
 
 #include "UbaProtocol.h"
 #include "UbaProcessStats.h"
+#include "UbaDefinitions.h"
 #include "UbaDetoursPayload.h"
 #include "UbaDetoursShared.h"
 #include "UbaDetoursFunctionsWin.h"
+#include "UbaFileMapping.h"
 #include <detours/detours.h>
 #include <stdio.h>
 
 namespace uba
 {
-	HANDLE g_hostProcess;
+	struct Bottleneck { Bottleneck(...) {} };
+	struct BottleneckScope { BottleneckScope(Bottleneck&, Timer&) {} };
+}
+#include "UbaFileMappingWin.inl"
+
+namespace uba
+{
 	HANDLE g_writeEvent;
 	HANDLE g_readEvent;
 	HANDLE g_cancelEvent;
 	HANDLE g_messageMappingHandle;
-	u8* g_readMessageMappingMem;
 	u8* g_writeMessageMappingMem;
+	bool g_useSignalObjectAndWait;
 
 	bool WasCancelled()
 	{
@@ -47,56 +55,78 @@ namespace uba
 		if (!DuplicateHandle(g_hostProcess, payload.writeEvent, GetCurrentProcess(), &g_readEvent, SYNCHRONIZE, false, 0))
 			return -3;
 
-		if (!DuplicateHandle(g_hostProcess, payload.communicationHandle, GetCurrentProcess(), &g_messageMappingHandle, FILE_MAP_READ | FILE_MAP_WRITE, false, 0))
+		FileMappingHandle communicationHandle = FileMapping_DuplicateFromHost(FileMappingHandle::FromU64(payload.communicationHandle), "Communication");
+		u8* mem = FileMapping_MapFromHost(communicationHandle, CommunicationMemSize, payload.communicationOffset, true, "Communication");
+		if (!mem)
 		{
-			UBA_ASSERT(!WasCancelled());
-			return -4;
+			return -5;
 		}
+		
+		g_useSignalObjectAndWait = !IsRunningWine(); // There seems to be a bug in wine (as of 11.0) for using this function. It can return before it should
+		g_writeMessageMappingMem = mem;
 
-		u8* mem = (u8*)::MapViewOfFile(g_messageMappingHandle, FILE_MAP_READ | FILE_MAP_WRITE, ToHigh(payload.communicationOffset), ToLow(payload.communicationOffset), CommunicationMemSize);
-		g_readMessageMappingMem = mem;
-		g_writeMessageMappingMem = mem;// +CommunicationMemSize / 2;
+		SetMemoryWorkingSet(CommunicationMemSize*2);
+
+		VirtualLock(mem, CommunicationMemSize);
 
 		return 0;
 	}
 
 	int Disconnect()
 	{
-		UnmapViewOfFile(g_writeMessageMappingMem);
-		CloseHandle(g_messageMappingHandle);
-		CloseHandle(g_cancelEvent);
-		CloseHandle(g_readEvent);
-		CloseHandle(g_writeEvent);
+		::UnmapViewOfFile(g_writeMessageMappingMem);
+		::CloseHandle(g_messageMappingHandle);
+		::CloseHandle(g_cancelEvent);
+		::CloseHandle(g_readEvent);
+		::CloseHandle(g_writeEvent);
 
-		CloseHandle(g_hostProcess);
+		::CloseHandle(g_hostProcess);
 		return 0;
 	}
 
 	ANALYSIS_NORETURN void TerminateCurrentProcess(u32 exitCode)
 	{
-		if (True_TerminateProcess)
-			True_TerminateProcess(GetCurrentProcess(), exitCode);
+		if (True_NtTerminateProcess)
+			True_NtTerminateProcess(GetCurrentProcess(), exitCode);
 		else
 			TerminateProcess(GetCurrentProcess(), exitCode);
 	}
 
-	BinaryWriter::BinaryWriter()
+	BinaryWriter::BinaryWriter(ProcessCommunication)
 	{
 		m_begin = g_writeMessageMappingMem;
 		m_pos = m_begin;
 		m_end = m_begin + CommunicationMemSize;// / 2;
+
+		#if UBA_PROTOCOL_GUARD
+		WriteU32(0xdeadbeef);
+		#endif
 	}
 
-	void BinaryWriter::Flush(bool waitOnResponse)
+	BinaryReader BinaryWriter::Flush(bool waitOnResponse)
 	{
+		#if UBA_PROTOCOL_GUARD
+		if (BinaryReader(g_writeMessageMappingMem, 0, CommunicationMemSize).ReadU32() != 0xdeadbeef)
+			ExitProcess(2345);
+		#endif
+
 		if (!waitOnResponse)
 		{
 			SetEvent(g_writeEvent);
-			return;
+			return BinaryReader(nullptr, 0, 0);
 		}
 
 		TimerScope ts(g_stats.waitOnResponse);
-		DWORD res = SignalObjectAndWait(g_writeEvent, g_readEvent, 1000, FALSE);
+		DWORD res;
+		
+		if (g_useSignalObjectAndWait)
+			res = SignalObjectAndWait(g_writeEvent, g_readEvent, 1000, FALSE);
+		else
+		{
+			if (!SetEvent(g_writeEvent))
+				ExitProcess(1339);
+			res = True_WaitForSingleObject(g_readEvent, 1000);
+		}
 
 		do
 		{
@@ -106,11 +136,12 @@ namespace uba
 			if (res != WAIT_TIMEOUT)
 				TerminateCurrentProcess(1337);
 
-			DWORD exitCode;
-			if (!True_GetExitCodeProcess(g_hostProcess, &exitCode))
+			// Using True_NtQueryInformationProcess to get rid of spam in logs
+			PROCESS_BASIC_INFORMATION pbi;
+			if (True_NtQueryInformationProcess(g_hostProcess, ProcessBasicInformation, &pbi, sizeof(pbi), NULL) != STATUS_SUCCESS)
 				TerminateCurrentProcess(1338);
-
-			if (exitCode != STILL_ACTIVE)
+			auto exitCode = (NTSTATUS)(ULONG_PTR)pbi.Reserved1;
+			if (exitCode != STATUS_PENDING)
 				TerminateCurrentProcess(1339);
 
 			DWORD cancelRes = True_WaitForSingleObject(g_cancelEvent, 0);
@@ -122,13 +153,20 @@ namespace uba
 			res = True_WaitForSingleObject(g_readEvent, 500);
 
 		} while (true);
-	}
 
-	BinaryReader::BinaryReader()
-	{
-		m_begin = g_readMessageMappingMem;
-		m_pos = m_begin;
-		m_end = m_begin + CommunicationMemSize;// / 2;
+		BinaryReader reader(m_begin, 0, CommunicationMemSize);
+	
+		#if UBA_PROTOCOL_GUARD
+		u32 baadfood = reader.ReadU32();
+		if (baadfood != 0xbaadf00d)
+			ExitProcess(2345);
+		BinaryWriter(g_writeMessageMappingMem, 0, CommunicationMemSize).WriteU32(0xcafebabe);
+		#endif
+
+		m_begin = nullptr;
+		m_pos = 0;
+		m_end = m_begin;
+		return reader;
 	}
 }
 
@@ -145,6 +183,7 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD dwReason, LPVOID reserved)
 
 	if (dwReason == DLL_PROCESS_ATTACH)
 	{
+		SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, nullptr);
 		GetThreadGroupAffinity(GetCurrentThread(), &GroupAffinity);
 
 		if (!DetourRestoreAfterWith())
@@ -169,7 +208,13 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD dwReason, LPVOID reserved)
 	}
 	else if (dwReason == DLL_THREAD_ATTACH)
 	{
+		//DEBUG_LOG_TRUE(TC("DllMain"), TC("THREAD_ATTACH %u"), GetCurrentThreadId());
+		SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, nullptr);
 		SetThreadGroupAffinity(GetCurrentThread(), &GroupAffinity, NULL);
+	}
+	else if (dwReason == DLL_THREAD_DETACH)
+	{
+		//DEBUG_LOG_TRUE(TC("DllMain"), TC("THREAD_DETACH %u"), GetCurrentThreadId());
 	}
 	else if (dwReason == DLL_PROCESS_DETACH)
 	{

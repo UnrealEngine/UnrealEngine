@@ -29,7 +29,7 @@ public:
 	 */
 	FTypeInfoColumn( ISceneOutliner& Outliner);
 
-	virtual ~FTypeInfoColumn() {}
+	virtual ~FTypeInfoColumn() = default;
 
 	static FName GetID() { return FSceneOutlinerBuiltInColumnTypes::ActorInfo(); }
 

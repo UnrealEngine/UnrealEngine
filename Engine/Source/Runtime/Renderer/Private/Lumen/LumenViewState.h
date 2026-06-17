@@ -8,7 +8,7 @@
 
 #include "RenderGraphResources.h"
 #include "SceneTexturesConfig.h"
-#include "Math/LFSR.h"
+#include "SceneRendering.h"
 
 const static int32 NumLumenDiffuseIndirectTextures = 2;
 // Must match shader
@@ -183,10 +183,6 @@ public:
 	TRefCountPtr<IPooledRenderTarget> SpecularAndSecondMomentHistory;
 	TRefCountPtr<IPooledRenderTarget> NumFramesAccumulatedHistory;
 
-	// Only valid for Front Layer Transparency
-	TRefCountPtr<IPooledRenderTarget> LayerSceneDepthHistory;
-	TRefCountPtr<IPooledRenderTarget> LayerSceneNormalHistory;
-
 	uint32 HistoryFrameIndex = 0;
 	FIntRect HistoryViewRect = FIntRect(0, 0, 0, 0);
 	FVector4f HistoryScreenPositionScaleBias = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
@@ -198,9 +194,6 @@ public:
 	{
 		SpecularAndSecondMomentHistory.SafeRelease();
 		NumFramesAccumulatedHistory.SafeRelease();
-
-		LayerSceneDepthHistory.SafeRelease();
-		LayerSceneNormalHistory.SafeRelease();
 	}
 
 #if WITH_MGPU
@@ -211,9 +204,6 @@ public:
 
 		TRANSFER_LUMEN_RESOURCE(SpecularAndSecondMomentHistory);
 		TRANSFER_LUMEN_RESOURCE(NumFramesAccumulatedHistory);
-
-		TRANSFER_LUMEN_RESOURCE(LayerSceneDepthHistory);
-		TRANSFER_LUMEN_RESOURCE(LayerSceneNormalHistory);
 
 		#undef TRANSFER_LUMEN_RESOURCE
 	}
@@ -252,6 +242,7 @@ public:
 	float ClipmapWorldExtent = 0.0f;
 	float ClipmapDistributionBase = 0.0f;
 	float CachedLightingPreExposure = 0.0f;
+	int32 ProbeOffsetMode = 0;
 
 	/** Clipmaps of probe indexes, used to lookup the probe index for a world space position. */
 	TRefCountPtr<IPooledRenderTarget> RadianceProbeIndirectionTexture;
@@ -272,6 +263,11 @@ public:
 	TRefCountPtr<FRDGPooledBuffer> ProbeLastUsedFrame;
 	TRefCountPtr<FRDGPooledBuffer> ProbeLastTracedFrame;
 	TRefCountPtr<FRDGPooledBuffer> ProbeWorldOffset;
+	EPixelFormat ProbeWorldOffsetFormat = PF_R8;
+
+	TRefCountPtr<FRDGPooledBuffer> ProbeInterpolationMisses;
+	TRefCountPtr<FRDGPooledBuffer> ProbeAdaptiveIndices;
+	TRefCountPtr<FRDGPooledBuffer> ProbeValid;
 
 	void ReleaseTextures()
 	{
@@ -289,6 +285,9 @@ public:
 		ProbeLastUsedFrame.SafeRelease();
 		ProbeLastTracedFrame.SafeRelease();
 		ProbeWorldOffset.SafeRelease();
+		ProbeInterpolationMisses.SafeRelease();
+		ProbeAdaptiveIndices.SafeRelease();
+		ProbeValid.SafeRelease();
 	}
 
 #if WITH_MGPU
@@ -310,6 +309,9 @@ public:
 		TRANSFER_LUMEN_RESOURCE(ProbeLastUsedFrame);
 		TRANSFER_LUMEN_RESOURCE(ProbeLastTracedFrame);
 		TRANSFER_LUMEN_RESOURCE(ProbeWorldOffset);
+		TRANSFER_LUMEN_RESOURCE(ProbeInterpolationMisses);
+		TRANSFER_LUMEN_RESOURCE(ProbeAdaptiveIndices);
+		TRANSFER_LUMEN_RESOURCE(ProbeValid);
 
 		#undef TRANSFER_LUMEN_RESOURCE
 	}
@@ -329,6 +331,8 @@ public:
 	FReflectionTemporalState WaterReflectionState;
 
 	// Translucency
+	FIntVector PrevTranslucencyGridSize = FIntVector::ZeroValue;
+
 	TRefCountPtr<IPooledRenderTarget> TranslucencyVolume0;
 	TRefCountPtr<IPooledRenderTarget> TranslucencyVolume1;
 
@@ -348,6 +352,7 @@ public:
 
 		RadianceCacheState.ReleaseTextures();
 		TranslucencyVolumeRadianceCacheState.ReleaseTextures();
+		PrevTranslucencyGridSize = FIntVector::ZeroValue;
 	}
 
 #if WITH_MGPU
@@ -374,6 +379,9 @@ public:
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenCardPassUniformParameters, RENDERER_API)
 	SHADER_PARAMETER_STRUCT(FSceneTextureUniformParameters, SceneTextures)
+	SHADER_PARAMETER_STRUCT(FForwardLightUniformParameters, Forward)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
 	SHADER_PARAMETER(float, CachedLightingPreExposure)
+	SHADER_PARAMETER_TEXTURE(Texture2D, PreIntegratedGFTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, PreIntegratedGFSampler)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()

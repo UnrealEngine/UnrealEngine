@@ -28,6 +28,7 @@ private:
 	virtual void EnsureProperGeneratedClass(UClass*& InOutTargetClass) override;
 	virtual void SaveSubObjectsFromCleanAndSanitizeClass(FSubobjectCollection& OutSubObjectsToSave, UBlueprintGeneratedClass* InClassToClean) override;
 	virtual void MergeUbergraphPagesIn(UEdGraph* InUbergraph) override;
+	virtual void FinishCompilingClass(UClass* InClass) override;
 	virtual void OnPostCDOCompiled(const UObject::FPostCDOCompiledContext& InContext) override;
 	//~ End FKismetCompilerContext
 
@@ -41,6 +42,9 @@ private:
 
 	/** Sets the Task Index and Parent State Index of each Task */
 	void UpdateTaskIndices();
+
+	/** Sets the indices of each mapped type (State, StateMachine, Task) to their editor node for debugging */
+	void SetCompiledIndices();
 
 	void CompileBindings();
 

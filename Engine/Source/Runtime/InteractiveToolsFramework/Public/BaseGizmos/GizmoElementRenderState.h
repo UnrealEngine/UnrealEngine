@@ -187,7 +187,14 @@ struct FGizmoElementLineRenderStateAttributes
 	// Returns the line color corresponding to the input interaction state
 	INTERACTIVETOOLSFRAMEWORK_API FLinearColor GetLineColor(EGizmoElementInteractionState InteractionState);
 
+	// Returns the line color corresponding to the input interaction state
+	INTERACTIVETOOLSFRAMEWORK_API FLinearColor GetLineColor(EGizmoElementInteractionState InteractionState) const;
+
 	// Update this line render state based on a child mesh render state attribute.
 	INTERACTIVETOOLSFRAMEWORK_API void Update(FGizmoElementLineRenderStateAttributes& InChildAttributes);
+
+private:
+	// Returns the line color corresponding to the input interaction state, shared between the public const and non-const versions
+	FLinearColor GetLineColorInternal(EGizmoElementInteractionState InteractionState) const;
 };
 

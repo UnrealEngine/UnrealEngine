@@ -6,6 +6,7 @@
 #include "MovieSceneTrack.h"
 #include "MovieSceneSequence.h"
 #include "Sequencer.h"
+#include "SSequencer.h"
 #include "SequencerSettings.h"
 #include "SequencerCommonHelpers.h"
 #include "MVVM/Selection/Selection.h"
@@ -731,7 +732,7 @@ void FMoveKeysAndSections::AddModel(TSharedPtr<UE::Sequencer::FViewModel> Model)
 		if (UMovieSceneSection* Section = SectionModel->GetSection())
 		{
 			Sections.Add(Section);
-	
+
 			if (UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>())
 			{
 				// If the section is in a group, we also want to add the sections it is grouped with
@@ -752,7 +753,21 @@ void FMoveKeysAndSections::AddModel(TSharedPtr<UE::Sequencer::FViewModel> Model)
 	if (TSharedPtr<IDraggableTrackAreaExtension> DraggableItem = Model->CastThisShared<IDraggableTrackAreaExtension>())
 	{
 		DraggedItems.Add(DraggableItem);
+
+		// Cache the drag owner track model if not already set (used for hover suppression during drag)
+		if (!CachedDragOwnerTrackModel.IsValid())
+		{
+			if (TViewModelPtr<ISectionDragOwnerExtension> TrackExt = Model->FindAncestorOfType<ISectionDragOwnerExtension>(true))
+			{
+				CachedDragOwnerTrackModel = TrackExt.AsModel();
+			}
+		}
 	}
+}
+
+TSharedPtr<UE::Sequencer::FViewModel> FMoveKeysAndSections::GetDragOwnerTrackModel() const
+{
+	return CachedDragOwnerTrackModel.Pin();
 }
 
 void FMoveKeysAndSections::OnBeginDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea)
@@ -794,6 +809,34 @@ void FMoveKeysAndSections::OnBeginDrag(const FPointerEvent& MouseEvent, FVector2
 		for (UMovieSceneSection* Section : Track->GetAllSections())
 		{
 			InitialSectionRowIndicies.Add(FInitialRowIndex{ Section, Section->GetRowIndex() });
+		}
+	}
+
+	// Notify all drag owners that drag is beginning
+	FSectionModelStorageExtension* SectionStorage = Sequencer.GetViewModel()->GetRootModel()->CastDynamic<FSectionModelStorageExtension>();
+	if (SectionStorage)
+	{
+		TSet<TSharedPtr<FViewModel>> ProcessedDragOwners;
+		for (UMovieSceneSection* Section : Sections)
+		{
+			TSharedPtr<FSectionModel> SectionModel = SectionStorage->FindModelForSection(Section);
+			TViewModelPtr<ISectionOwnerExtension> SectionOwner = SectionModel ? SectionModel->GetParentSectionOwnerModel() : nullptr;
+			if (!SectionOwner)
+			{
+				continue;
+			}
+
+			TViewModelPtr<ISectionDragOwnerExtension> DragOwner = SectionOwner.ImplicitCast();
+			if (!DragOwner)
+			{
+				DragOwner = SectionOwner.AsModel()->FindAncestorOfType<ISectionDragOwnerExtension>();
+			}
+
+			if (DragOwner && !ProcessedDragOwners.Contains(DragOwner.AsModel()))
+			{
+				DragOwner->OnBeginSectionVerticalDrag();
+				ProcessedDragOwners.Add(DragOwner.AsModel());
+			}
 		}
 	}
 
@@ -887,11 +930,12 @@ void FMoveKeysAndSections::OnDrag(const FPointerEvent& MouseEvent, FVector2D Loc
 	// Get a list of the unique tracks in this selection and update their easing so previews draw interactively as you drag.
 	TSet<UMovieSceneTrack*> Tracks;
 	FMovieSceneSectionMovedParams SectionMovedParams(EPropertyChangeType::Interactive);
+	EMovieSceneSectionMovedResult SectionMovedResult = EMovieSceneSectionMovedResult::None;
 	for (UMovieSceneSection* Section : Sections)
 	{
 		if (UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>())
 		{
-			Track->OnSectionMoved(*Section, SectionMovedParams);
+			SectionMovedResult |= Track->OnSectionMoved(*Section, SectionMovedParams);
 			Tracks.Add(Track);
 		}
 	}
@@ -902,6 +946,10 @@ void FMoveKeysAndSections::OnDrag(const FPointerEvent& MouseEvent, FVector2D Loc
 	}
 
 	// If we changed the layout by rearranging sections we need to tell the Sequencer to rebuild things, otherwise just re-evaluate existing tracks.
+	if (EnumHasAnyFlags(SectionMovedResult, EMovieSceneSectionMovedResult::SectionsChanged))
+	{
+		bSectionMovementModifiedStructure = true;
+	}
 	if (bSectionMovementModifiedStructure)
 	{
 		Sequencer.NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
@@ -952,8 +1000,7 @@ void FMoveKeysAndSections::OnEndDrag(const FPointerEvent& MouseEvent, FVector2D 
 	FMovieSceneSectionMovedParams SectionMovedParams(EPropertyChangeType::ValueSet);
 	for (UMovieSceneSection* Section : Sections)
 	{
-		UMovieSceneTrack* OuterTrack = Cast<UMovieSceneTrack>(Section->GetOuter());
-
+		UMovieSceneTrack* OuterTrack = Section->GetTypedOuter<UMovieSceneTrack>();
 		if (OuterTrack)
 		{
 			OuterTrack->Modify();
@@ -974,7 +1021,103 @@ void FMoveKeysAndSections::OnEndDrag(const FPointerEvent& MouseEvent, FVector2D 
 		}
 	}
 
+	// Notify track models that vertical drag has ended
+	if (bAllowVerticalMovement && Sections.Num() > 0)
+	{
+		FSectionModelStorageExtension* SectionStorage = Sequencer.GetViewModel()->GetRootModel()->CastDynamic<FSectionModelStorageExtension>();
+		if (SectionStorage)
+		{
+			TSet<TSharedPtr<FViewModel>> ProcessedDragOwners;
+
+			// Notify all unique drag owners that drag ended
+			for (UMovieSceneSection* Section : Sections)
+			{
+				TSharedPtr<FSectionModel> SectionModel = SectionStorage->FindModelForSection(Section);
+				TViewModelPtr<ISectionOwnerExtension> SectionOwner = SectionModel ? SectionModel->GetParentSectionOwnerModel() : nullptr;
+				if (!SectionOwner)
+				{
+					continue;
+				}
+
+				// Find the drag owner (track model that implements ISectionDragOwnerExtension)
+				TViewModelPtr<ISectionDragOwnerExtension> DragOwner = SectionOwner.ImplicitCast();
+				if (!DragOwner)
+				{
+					DragOwner = SectionOwner.AsModel()->FindAncestorOfType<ISectionDragOwnerExtension>();
+				}
+
+				if (DragOwner && !ProcessedDragOwners.Contains(DragOwner.AsModel()))
+				{
+					// Build context for the end of drag (preview-based tracks need this to apply changes)
+					FSectionVerticalDragContext EndDragContext;
+					EndDragContext.Section = Section;
+					EndDragContext.DraggedSections = &Sections;
+					EndDragContext.InitialSectionRowIndices = &InitialSectionRowIndicies;
+
+					// Notify the drag owner that drag ended
+					DragOwner->OnEndSectionVerticalDrag(EndDragContext);
+					ProcessedDragOwners.Add(DragOwner.AsModel());
+				}
+			}
+		}
+	}
+
 	EndTransaction();
+}
+
+int32 FMoveKeysAndSections::OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
+{
+	using namespace UE::Sequencer;
+
+	// Let drag owners paint their drop indicators
+	if (bAllowVerticalMovement && Sections.Num() > 0)
+	{
+		// Get the VirtualTrackArea for coordinate conversion
+		TSharedRef<SSequencer> SequencerWidget = Sequencer.GetUnderlyingSequencerWidget();
+		FVirtualTrackArea VirtualTrackArea = SequencerWidget->GetVirtualTrackArea();
+
+		FSectionModelStorageExtension* SectionStorage = Sequencer.GetViewModel()->GetRootModel()->CastDynamic<FSectionModelStorageExtension>();
+		if (SectionStorage)
+		{
+			TSet<TSharedPtr<FViewModel>> ProcessedDragOwners;
+
+			// Find unique drag owners
+			for (UMovieSceneSection* Section : Sections)
+			{
+				TSharedPtr<FSectionModel> SectionModel = SectionStorage->FindModelForSection(Section);
+				TViewModelPtr<ISectionOwnerExtension> SectionOwner = SectionModel ? SectionModel->GetParentSectionOwnerModel() : TViewModelPtr<ISectionOwnerExtension>();
+				if (!SectionOwner)
+				{
+					continue;
+				}
+
+				// Find the drag owner (track model that implements ISectionDragOwnerExtension)
+				TViewModelPtr<ISectionDragOwnerExtension> DragOwner = SectionOwner.ImplicitCast();
+				if (!DragOwner)
+				{
+					DragOwner = SectionOwner.AsModel()->FindAncestorOfType<ISectionDragOwnerExtension>();
+				}
+
+				if (DragOwner && !ProcessedDragOwners.Contains(DragOwner.AsModel()))
+				{
+					// Let the drag owner paint its preview indicators
+					LayerId = DragOwner->OnPaintSectionDragPreview(
+						AllottedGeometry,
+						VirtualTrackArea,
+						MyCullingRect,
+						OutDrawElements,
+						LayerId,
+						FWidgetStyle(),
+						true
+					);
+
+					ProcessedDragOwners.Add(DragOwner.AsModel());
+				}
+			}
+		}
+	}
+
+	return LayerId;
 }
 
 void FMoveKeysAndSections::ModifyNonSelectedSections()
@@ -1144,204 +1287,40 @@ bool FMoveKeysAndSections::HandleSectionMovement(FFrameTime MouseTime, FVector2D
 
 		Tracks.AddUnique(TrackExtModel.AsModel());
 
-		int32 TargetRowIndex = Section->GetRowIndex();
+		// Get the drag owner (track model that implements ISectionDragOwnerExtension)
+		TViewModelPtr<ISectionDragOwnerExtension> DragOwner = TrackExtModel.ImplicitCast();
+		if (!DragOwner)
+		{
+			DragOwner = TrackExtModel.AsModel()->FindAncestorOfType<ISectionDragOwnerExtension>();
+		}
 
 		// @todo_sequencer_mvvm: need to go through this dragging code and figure out what's going on and what it means
 		//                       now that models and views have separated concerns
 
-		// Handle vertical dragging to re-arrange tracks. We don't support vertical rearranging if you're dragging via
-		// a key, as the built in offset causes it to always jump down a row even without moving the mouse.
-		if (Track->SupportsMultipleRows() && AllSections.Num() > 1 && bAllowVerticalMovement)
-		{
-			// Compute the max row index whilst disregarding the one we're dragging
-			int32 MaxRowIndex = 0;
-			for (UMovieSceneSection* NonDraggedSection : NonDraggedSections)
-			{
-				if (NonDraggedSection != Section)
-				{
-					MaxRowIndex = FMath::Max(NonDraggedSection->GetRowIndex() + 1, MaxRowIndex);
-				}
-			}
-
-			// Handle sub-track and non-sub-track dragging
-			if (TViewModelPtr<FTrackModel> TrackModel = TrackExtModel.ImplicitCast())
-			{
-				const int32 NumRows = FMath::Max(Section->GetRowIndex() + 1, MaxRowIndex);
-
-				// Find the total height of the track - this is necessary because tracks may contain key areas, but they will not use sub tracks unless there is more than one row
-				const FVirtualGeometry VirtualGeometry = TrackModel->GetVirtualGeometry();
-
-				// Assume same height rows
-				const float VirtualSectionHeight = VirtualGeometry.NestedBottom - VirtualGeometry.Top;
-				const float VirtualRowHeight = VirtualSectionHeight / NumRows;
-				const float MouseOffsetWithinRow = VirtualMousePos.Y - (VirtualGeometry.Top + (VirtualRowHeight * TargetRowIndex));
-
-				const int32 NewIndex = FMath::FloorToInt((VirtualMousePos.Y - VirtualGeometry.Top) / VirtualRowHeight);
-				TargetRowIndex = FMath::Clamp(NewIndex, 0, MaxRowIndex);
-
-				// If close to the top of the row, move else everything down
-				if (VirtualMousePos.Y <= VirtualGeometry.Top || LocalMousePos.Y <= 0)
-				{
-					TargetRowIndex = -1;
-				}
-			}
-			else if (TViewModelPtr<FTrackRowModel> TrackRow = TrackExtModel.ImplicitCast())
-			{
-				TSharedPtr<FTrackModel> ParentTrack = TrackExtModel.AsModel()->FindAncestorOfType<FTrackModel>();
-				if (ensure(ParentTrack.IsValid()))
-				{
-					int32 ChildIndex = 0;
-					for (TSharedPtr<FViewModel> ChildNode : ParentTrack->GetChildren())
-					{
-						FVirtualGeometry ChildVirtualGeometry;
-						if (IGeometryExtension* ChildGeometryExtension = ChildNode->CastThis<IGeometryExtension>())
-						{
-							ChildVirtualGeometry = ChildGeometryExtension->GetVirtualGeometry();
-						}
-
-						float VirtualSectionTop = ChildVirtualGeometry.Top;
-						float VirtualSectionBottom = ChildVirtualGeometry.NestedBottom;
-
-						if (ChildIndex == 0 && (VirtualMousePos.Y <= VirtualSectionTop || LocalMousePos.Y <= 0))
-						{
-							TargetRowIndex = 0;
-							for (TSharedPtr<FSectionModel> SectionNode : TrackRow->GetTrackAreaModelListAs<FSectionModel>())
-							{
-								if (!Sections.Contains(SectionNode->GetSection()))
-								{
-									TargetRowIndex = -1;
-									break;
-								}
-							}
-							break;
-						}
-						else if (VirtualMousePos.Y < VirtualSectionBottom)
-						{
-							TargetRowIndex = ChildIndex;
-							break;
-						}
-						else
-						{
-							TargetRowIndex = ChildIndex + 1;
-						}
-
-						++ChildIndex;
-					}
-				
-					// Track if we're expanding a parent track so we can unexpand it if we stop targeting it
-					if (TargetRowIndex > 0)
-					{
-						if (!ParentTrack->IsExpanded() && ParentTrack != ExpandedParentTrack)
-						{
-							if (TSharedPtr<FTrackModel> ExpandedParentTrackPinned = ExpandedParentTrack.Pin())
-							{
-								ExpandedParentTrackPinned->SetExpansion(false);
-								ExpandedParentTrack = nullptr;
-							}
-							ExpandedParentTrack = ParentTrack;
-							ParentTrack->SetExpansion(true);
-						}
-					}
-					else if (TSharedPtr<FTrackModel> ExpandedParentTrackPinned = ExpandedParentTrack.Pin())
-					{
-						ExpandedParentTrackPinned->SetExpansion(false);
-						ExpandedParentTrack = nullptr;
-					}
-				}
-			}
-		}
-
-		bool bDeltaX = DesiredDeltaX != 0;
-		bool bDeltaY = TargetRowIndex != Section->GetRowIndex();
-		const int32 TargetRowDelta = TargetRowIndex - Section->GetRowIndex();
-
-		// Prevent flickering by only moving sections if the user has actually made an effort to do so
-		if (bDeltaY && PrevMousePosY.IsSet())
-		{
-			// Check mouse has been moved in the direction of intended move
-			if ((TargetRowDelta < 0 && LocalMousePos.Y - PrevMousePosY.GetValue() > 1.0f) || (TargetRowDelta > 0 && LocalMousePos.Y - PrevMousePosY.GetValue() < 1.0f))
-			{
-				// Mouse was not moved in the direction the section wants to swap
-				// Assume offset is due to UI relayout and block moving the section
-				bDeltaY = false;
-			}
-		}
-
 		// Horizontal movement
+		bool bDeltaX = DesiredDeltaX != 0;
 		if (bDeltaX)
 		{
 			Section->MoveSection(MaxDeltaX.Get(DesiredDeltaX));
 		}
 
-
-		// Vertical movement
-		if (bDeltaY && !bSectionsAreOnDifferentRows &&
-			(
-				Section->GetBlendType().IsValid() ||
-				!Section->OverlapsWithSections(NonDraggedSections, TargetRowIndex - Section->GetRowIndex(), DesiredDeltaX.Value)
-				)
-			)
+		// Vertical movement - delegate to drag owner
+		if (DragOwner.IsValid())
 		{
-			// Reached the top, move everything else we're not moving downwards
-			if (TargetRowIndex == -1)
-			{
-				if (!bSectionsAreOnDifferentRows)
-				{
-					// If the sections being moved are all at the top, and all others are below it, do nothing
-					bool bSectionsBeingMovedAreAtTop = true;
-					for (const FInitialRowIndex& InitialRowIndex : InitialSectionRowIndicies)
-					{
-						if (!Sections.Contains(InitialRowIndex.Section))
-						{
-							if (LowestRowIndex.IsSet() && InitialRowIndex.RowIndex <= LowestRowIndex.GetValue())
-							{
-								bSectionsBeingMovedAreAtTop = false;
-								break;
-							}
-						}
-					}
+			// Build context for vertical drag
+			FSectionVerticalDragContext DragContext;
+			DragContext.Section = Section;
+			DragContext.VirtualMousePos = VirtualMousePos;
+			DragContext.LocalMousePos = LocalMousePos;
+			DragContext.DraggedSections = &Sections;
+			DragContext.InitialSectionRowIndices = &InitialSectionRowIndicies;
+			DragContext.bSectionsAreOnDifferentRows = bSectionsAreOnDifferentRows;
+			DragContext.LowestDraggedRow = LowestRowIndex;
+			DragContext.HighestDraggedRow = HighestRowIndex;
+			DragContext.PrevMousePosY = PrevMousePosY;
 
-					if (!bSectionsBeingMovedAreAtTop)
-					{
-						for (const FInitialRowIndex& InitialRowIndex : InitialSectionRowIndicies)
-						{
-							if (!Sections.Contains(InitialRowIndex.Section))
-							{
-								InitialRowIndex.Section->Modify();
-								InitialRowIndex.Section->SetRowIndex(InitialRowIndex.RowIndex + 1);
-								bRowIndexChanged = true;
-							}
-						}
-					}
-				}
-			}
-			else
-			{
-				if (!bSectionsAreOnDifferentRows)
-				{
-					// If the sections being moved are all at the bottom, and all others are aove it, do nothing
-					bool bSectionsBeingMovedAreAtBottom = true;
-
-					for (const FInitialRowIndex& InitialRowIndex : InitialSectionRowIndicies)
-					{
-						if (!Sections.Contains(InitialRowIndex.Section))
-						{
-							if (HighestRowIndex.IsSet() && InitialRowIndex.RowIndex >= HighestRowIndex.GetValue())
-							{
-								bSectionsBeingMovedAreAtBottom = false;
-								break;
-							}
-						}
-					}
-
-					if (!bSectionsBeingMovedAreAtBottom || TargetRowIndex < Section->GetRowIndex())
-					{
-						Section->Modify();
-						Section->SetRowIndex(TargetRowIndex);
-						bRowIndexChanged = true;
-					}
-				}
-			}
+			bool bSectionRowChanged = DragOwner->OnSectionVerticalDrag(DragContext);
+			bRowIndexChanged |= bSectionRowChanged;
 		}
 	}
 
@@ -1400,7 +1379,20 @@ void FMoveKeysAndSections::HandleKeyMovement(const FPointerEvent& MouseEvent, TO
 		// transformed (moving the section moves the keys + we add the delta to the key positions).
 		if (!bOwningSectionIsSelected)
 		{
-			CurrentKeyTimes[Index] += MaxDeltaX.Get(DesiredDeltaX);
+			const FFrameNumber NewKeyTime = CurrentKeyTimes[Index] + MaxDeltaX.Get(DesiredDeltaX);
+
+			const UMovieSceneTrack* Track = SelectedKey.Section->GetTypedOuter<UMovieSceneTrack>();
+			check(Track);
+
+			if (Track->bAutoExpandToKeyframes) // Auto expand allows keyframes to be dragged outside sections and sections will resize to keyframes
+			{
+				CurrentKeyTimes[Index] = NewKeyTime;
+			}
+			// Without auto expand, ensure that keyframe is within section bounds. We include exclusive end frame to allow keyframes to visually align with section rendering
+			else if (NewKeyTime <= SelectedKey.Section->GetExclusiveEndFrame() && NewKeyTime >= SelectedKey.Section->GetInclusiveStartFrame())
+			{
+				CurrentKeyTimes[Index] = NewKeyTime;
+			}
 		}
 	}
 
@@ -1420,7 +1412,10 @@ void FMoveKeysAndSections::HandleKeyMovement(const FPointerEvent& MouseEvent, TO
 			const FFrameNumber   NewKeyTime = CurrentKeyTimes[Index];
 			TRange<FFrameNumber> SectionRange = Section->GetRange();
 
-			if (!SectionRange.Contains(NewKeyTime))
+			const UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
+			check(Track);
+
+			if (!SectionRange.Contains(NewKeyTime) && Track->bAutoExpandToKeyframes) // If we can auto expand and we are out of bounds, expand to new range
 			{
 				TRange<FFrameNumber> NewRange = TRange<FFrameNumber>::Hull(SectionRange, TRange<FFrameNumber>(NewKeyTime));
 				Section->SetRange(NewRange);
@@ -1467,6 +1462,13 @@ void FMoveKeysAndSections::HandleMarkedFrameMovement(TOptional<FFrameNumber> Max
 
 	const FFrameNumber EffectiveDelta = MaxDeltaX.Get(DesiredDeltaX);
 	UMovieScene* FocusedMovieScene = Sequencer.GetFocusedMovieSceneSequence()->GetMovieScene();
+	if (!FocusedMovieScene || FocusedMovieScene->AreMarkedFramesLocked())
+	{
+		return;
+	}
+
+	FocusedMovieScene->Modify();
+
 	const TArray<FMovieSceneMarkedFrame>& AllMarkedFrames = FocusedMovieScene->GetMarkedFrames();
 
 	for (TSet<int32>::TConstIterator It = MarkedFrames.CreateConstIterator(); It; ++It)

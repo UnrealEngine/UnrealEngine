@@ -38,7 +38,7 @@ FSVGPolyLine::FSVGPolyLine(float InPathLength, const TArray<FVector2D>& InPoints
 
 	if (Points.IsEmpty())
 	{
-		UE_LOG(LogSVGImporter, Warning, TEXT("Trying to setup SVG Polygon with empty points list."));
+		UE_LOGF(LogSVGImporter, Warning, "Trying to setup SVG Polygon with empty points list.");
 		return;
 	}
 
@@ -60,7 +60,7 @@ FSVGPolygon::FSVGPolygon(float InPathLength, const TArray<FVector2D>& InPoints)
 
 	if (Points.IsEmpty())
 	{
-		UE_LOG(LogSVGImporter, Warning, TEXT("Trying to setup SVG Polygon with empty points list."));
+		UE_LOGF(LogSVGImporter, Warning, "Trying to setup SVG Polygon with empty points list.");
 		return;
 	}
 
@@ -156,7 +156,7 @@ FSVGCircle::FSVGCircle(float InCx, float InCy, float InR)
 
 	if (R <= 0.0f)
 	{
-		UE_LOG(LogSVGImporter, Warning, TEXT("Trying to setup SVG Circle with zero or negative radius"));
+		UE_LOGF(LogSVGImporter, Warning, "Trying to setup SVG Circle with zero or negative radius");
 		return;
 	}
 
@@ -181,7 +181,7 @@ FSVGEllipse::FSVGEllipse(float InCx, float InCy, float InRx, float InRy)
 
 	if (Rx <= 0.0f || Ry <= 0.0f)
 	{
-		UE_LOG(LogSVGImporter, Warning, TEXT("Trying to setup SVG Ellipse with zero or negative value for X and/or Y radius"));
+		UE_LOGF(LogSVGImporter, Warning, "Trying to setup SVG Ellipse with zero or negative value for X and/or Y radius");
 		return;
 	}
 

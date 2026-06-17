@@ -10,6 +10,7 @@
 		<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
         <AssemblyName>UIX.Studio.Runtime</AssemblyName>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
 
     <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">
@@ -38,7 +39,9 @@
 
     <ItemGroup>
       <PackageReference Include="Avalonia" Version="11.1.1" />
+      <PackageReference Include="Avalonia.AvaloniaEdit" Version="11.0.1" />
       <PackageReference Include="Avalonia.Controls.DataGrid" Version="11.1.1" />
+      <PackageReference Include="Avalonia.Controls.PanAndZoom" Version="11.1.0.1" />
       <PackageReference Include="Avalonia.Controls.TreeDataGrid" Version="11.0.10" />
       <PackageReference Include="Avalonia.ReactiveUI" Version="11.1.1" />
       <PackageReference Include="Dock.Avalonia" Version="11.0.0" />
@@ -105,6 +108,14 @@
         <DesignTime>True</DesignTime>
         <AutoGen>True</AutoGen>
         <DependentUpon>Resources.resx</DependentUpon>
+      </Compile>
+      <Compile Update="Views\Controls\LocatorViewHost.axaml.cs">
+        <DependentUpon>LocatorViewHost.axaml</DependentUpon>
+        <SubType>Code</SubType>
+      </Compile>
+      <Compile Update="Themes\SliderRange.axaml.cs">
+        <DependentUpon>SliderRange.axaml</DependentUpon>
+        <SubType>Code</SubType>
       </Compile>
     </ItemGroup>
 

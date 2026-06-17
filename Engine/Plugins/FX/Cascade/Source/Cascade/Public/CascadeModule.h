@@ -36,7 +36,4 @@ public:
 
 	/** Converts all the modules in the specified particle system to seeded modules */
 	virtual void ConvertModulesToSeeded(UParticleSystem* ParticleSystem) = 0;
-	
-protected:
-	TArray<TSharedRef<IAssetTypeActions>> RegisteredAssetTypeActions;
 };

@@ -241,3 +241,25 @@ TSharedPtr<SWindow> FNativeWebBrowserProxy::GetParentWindow() const
 void FNativeWebBrowserProxy::SetParentWindow(TSharedPtr<SWindow> Window)
 {
 }
+
+void FNativeWebBrowserProxy::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	// Not supported on this platform
+}
+
+FReply FNativeWebBrowserProxy::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	// Not supported on this platform
+	return FReply::Unhandled();
+}
+
+void FNativeWebBrowserProxy::OnDragLeave(const FDragDropEvent& DragDropEvent)
+{
+	// Not supported on this platform
+}
+
+FReply FNativeWebBrowserProxy::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	// Not supported on this platform
+	return FReply::Unhandled();
+}

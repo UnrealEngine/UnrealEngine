@@ -14,8 +14,8 @@
 #include "genesplicer/splicedata/genepool/GenePoolInterface.h"
 #include "genesplicer/splicedata/genepool/SkinWeightPool.h"
 #include "genesplicer/types/Aliases.h"
-#include "genesplicer/types/Matrix.h"
 #include "genesplicer/types/BlockStorage.h"
+#include "genesplicer/types/Matrix.h"
 #include "genesplicer/types/VariableWidthMatrix.h"
 
 #ifdef _MSC_VER
@@ -40,11 +40,11 @@ void SkinWeightSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSp
     const auto& baseArch = spliceData->getBaseArchetype();
 
     auto skinWeightPredicate = [](const RawGenes& baseArchetype, const PoolSpliceParamsImpl* pool, std::uint16_t meshIndex) {
-            return baseArchetype.getSkinWeightsCount(meshIndex) == pool->getGenePool()->getSkinWeightsCount(meshIndex);
-        };
+        return baseArchetype.getSkinWeightsCount(meshIndex) == pool->getGenePool()->getSkinWeightsCount(meshIndex);
+    };
     auto poolsToSplice = filterPoolSpliceParamsPerMesh(spliceData, skinWeightPredicate, outputMemRes);
 
-    for (std::uint16_t meshIdx = 0u; meshIdx <  baseArch.getMeshCount(); meshIdx++) {
+    for (std::uint16_t meshIdx = 0u; meshIdx < baseArch.getMeshCount(); meshIdx++) {
         auto baseArchSkinWeights = baseArch.getSkinWeights();
         SkinWeightMeshSplicer<CT> meshSkinWeightPoolViewer{poolsToSplice[meshIdx], meshIdx, outputMemRes};
         auto meshResult = meshSkinWeightPoolViewer.spliceMesh(baseArchSkinWeights[meshIdx], outputMemRes);

@@ -81,7 +81,7 @@ namespace EpicGames.UHT.Types
 
 		/// <inheritdoc/>
 		public override string EngineClassName => IsVerseField ? "VerseStruct" : "Struct";
-		
+
 		/// <summary>
 		/// Super type
 		/// </summary>
@@ -134,7 +134,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		private static readonly ThreadLocal<List<UhtType>> s_scanForInstanceReferencedStack = new(() =>
 		{
-			return new List<UhtType>();
+			return [];
 		});
 
 		/// <summary>
@@ -146,6 +146,30 @@ namespace EpicGames.UHT.Types
 		/// <param name="lineNumber">Line number where definition begins</param>
 		protected UhtStruct(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
 		{
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		protected UhtStruct(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			GeneratedCodeVersion = (EGeneratedCodeVersion)reader.ReadUInt8();
+			SuperIdentifier = reader.ReadTokenArray();
+			BaseIdentifiers = reader.ReadOptionalList<UhtToken[]>((reader) => reader.ReadTokenArray());
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteUInt8((byte)GeneratedCodeVersion);
+			writer.WriteVariableLengthTokenArray(SuperIdentifier);
+			writer.WriteOptionalVariableLengthArray(BaseIdentifiers, (writer, tokens) => writer.WriteVariableLengthTokenArray(tokens));
 		}
 
 		/// <summary>
@@ -169,7 +193,7 @@ namespace EpicGames.UHT.Types
 			return false;
 		}
 
-		private static readonly List<UhtStruct> s_emptyBases = new();
+		private static readonly List<UhtStruct> s_emptyBases = [];
 		private List<UhtStruct>? _bases = null;
 
 		#region Resolution support
@@ -194,21 +218,19 @@ namespace EpicGames.UHT.Types
 			if (phase == UhtResolvePhase.Final)
 			{
 				// Build a linked list of each property of this struct/class/function
-				using (UhtDefineScopeListBuilder<UhtProperty> propertyList = new(DefineScope))
+				using UhtDefineScopeListBuilder<UhtProperty> propertyList = new(DefineScope);
+				foreach (UhtType type in Children)
 				{
-					foreach (UhtType type in Children)
+					if (type is UhtProperty property)
 					{
-						if (type is UhtProperty property)
+						if (property.NextProperty is not null)
 						{
-							if (property.NextProperty is not null)
-							{
-								throw new Exception("Unexpectedly initialized next link on property");
-							}
-							property.NextProperty = propertyList.Add(property);
+							throw new Exception("Unexpectedly initialized next link on property");
 						}
+						property.NextProperty = propertyList.Add(property);
 					}
-					FirstProperty = propertyList.Head;
 				}
+				FirstProperty = propertyList.Head;
 			}
 		}
 
@@ -231,7 +253,7 @@ namespace EpicGames.UHT.Types
 			{
 				return ScanForInstancedReferencedInternal(deepScan);
 			}
-			finally 
+			finally
 			{
 				scanForInstanceReferencedStack.RemoveAt(scanForInstanceReferencedStack.Count - 1);
 			}
@@ -301,7 +323,7 @@ namespace EpicGames.UHT.Types
 					UhtStruct? baseStruct = (UhtStruct?)FindType(findOptions | UhtFindOptions.Class | UhtFindOptions.ScriptStruct | UhtFindOptions.SourceName | UhtFindOptions.NoSelf, baseIdentifier);
 					if (baseStruct != null)
 					{
-						_bases ??= new List<UhtStruct>();
+						_bases ??= [];
 						_bases.Add(baseStruct);
 						HeaderFile.AddReferencedHeader(baseStruct);
 					}
@@ -321,11 +343,18 @@ namespace EpicGames.UHT.Types
 
 		private static bool CheckUIMinMaxRangeFromMetaData(UhtType child)
 		{
+			bool inputFlag = child.MetaData.ContainsKey(UhtNames.Input);
+			bool visibleFlag = child.MetaData.ContainsKey(UhtNames.Visible);
+			if (!inputFlag && !visibleFlag)
+			{
+				return true;
+			}
+
 			string uiMin = child.MetaData.GetValueOrDefault(UhtNames.UIMin);
 			string uiMax = child.MetaData.GetValueOrDefault(UhtNames.UIMax);
 			if (uiMin.Length == 0 || uiMax.Length == 0)
 			{
-				return false;
+				return true;
 			}
 
 			// NOTE: Old UHT didn't handle parse errors
@@ -357,9 +386,19 @@ namespace EpicGames.UHT.Types
 
 			if (policy.MemberToolTipsRequired)
 			{
-				Dictionary<string, UhtProperty> toolTipToType = new();
+				Dictionary<string, UhtProperty> toolTipToType = [];
 				foreach (UhtProperty property in Properties)
 				{
+					// we don't require tooltips / comments on hidden properties.
+					// only properties exposed to the user interface require documentation.
+					bool inputFlag = property.MetaData.ContainsKey(UhtNames.Input);
+					bool outputFlag = property.MetaData.ContainsKey(UhtNames.Output);
+					bool visibleFlag = property.MetaData.ContainsKey(UhtNames.Visible);
+					if (!inputFlag && !outputFlag && !visibleFlag)
+					{
+						continue;
+					}
+
 					string toolTip = property.GetToolTipText();
 					if (toolTip.Length == 0 || toolTip == property.GetDisplayNameText())
 					{
@@ -397,7 +436,7 @@ namespace EpicGames.UHT.Types
 			{
 				if (this is UhtClass)
 				{
-					Dictionary<string, UhtType> toolTipToType = new();
+					Dictionary<string, UhtType> toolTipToType = [];
 					foreach (UhtType child in Children)
 					{
 						if (child is UhtFunction function)
@@ -458,30 +497,30 @@ namespace EpicGames.UHT.Types
 				SparseClassDataStruct = Session.FindType(null, UhtFindOptions.EngineName | UhtFindOptions.ScriptStruct, sparseClassDataTypeName) as UhtScriptStruct;
 
 				// make sure the sparse class data struct actually exists
-				if (SparseClassDataStruct  == null)
+				if (SparseClassDataStruct == null)
 				{
 					this.LogError($"Unable to find sparse data type '{sparseClassDataTypeName}' for class '{SourceName}'");
 					continue;
 				}
 
 				// check the data struct for invalid properties
-				foreach (UhtProperty property in SparseClassDataStruct  .Properties)
+				foreach (UhtProperty property in SparseClassDataStruct.Properties)
 				{
 					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintAssignable))
 					{
-						property.LogError($"Sparse class data types can not contain blueprint assignable delegates. Type '{SparseClassDataStruct  .EngineName}' Delegate '{property.SourceName}'");
+						property.LogError($"Sparse class data types can not contain blueprint assignable delegates. Type '{SparseClassDataStruct.EngineName}' Delegate '{property.SourceName}'");
 					}
 
 					// all sparse properties should have EditDefaultsOnly
 					if (!property.PropertyFlags.HasFlag(EPropertyFlags.Deprecated) && !property.PropertyFlags.HasAllFlags(EPropertyFlags.Edit | EPropertyFlags.DisableEditOnInstance))
 					{
-						property.LogError($"Sparse class data types must be VisibleDefaultsOnly or EditDefaultsOnly. Type '{SparseClassDataStruct  .EngineName}' Property '{property.SourceName}'");
+						property.LogError($"Sparse class data types must be VisibleDefaultsOnly or EditDefaultsOnly. Type '{SparseClassDataStruct.EngineName}' Property '{property.SourceName}'");
 					}
 
 					// no sparse properties should have BlueprintReadWrite
 					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintVisible) && !property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintReadOnly))
 					{
-						property.LogError($"Sparse class data types must not be BlueprintReadWrite. Type '{SparseClassDataStruct  .EngineName}' Property '{property.SourceName}'");
+						property.LogError($"Sparse class data types must not be BlueprintReadWrite. Type '{SparseClassDataStruct.EngineName}' Property '{property.SourceName}'");
 					}
 				}
 
@@ -497,11 +536,11 @@ namespace EpicGames.UHT.Types
 							UhtScriptStruct? superSparseScriptStruct = Session.FindType(null, UhtFindOptions.EngineName | UhtFindOptions.ScriptStruct, superSparseClassDataTypeName) as UhtScriptStruct;
 							if (superSparseScriptStruct != null)
 							{
-								if (!SparseClassDataStruct  .IsChildOf(superSparseScriptStruct))
+								if (!SparseClassDataStruct.IsChildOf(superSparseScriptStruct))
 								{
 									this.LogError(
 										$"Class '{SourceName}' is a child of '{superClass.SourceName}' but its sparse class data struct " +
-										$"'{SparseClassDataStruct  .EngineName}', does not inherit from '{superSparseScriptStruct.EngineName}'.");
+										$"'{SparseClassDataStruct.EngineName}', does not inherit from '{superSparseScriptStruct.EngineName}'.");
 								}
 							}
 						}
@@ -515,7 +554,7 @@ namespace EpicGames.UHT.Types
 		public override void CollectReferences(IUhtReferenceCollector collector)
 		{
 			base.CollectReferences(collector);
-			collector.AddCrossModuleReference(SparseClassDataStruct, UhtSingletonType.ConstInit);
+			collector.AddObjectReference(SparseClassDataStruct, UhtSingletonType.ConstInit);
 		}
 	}
 }

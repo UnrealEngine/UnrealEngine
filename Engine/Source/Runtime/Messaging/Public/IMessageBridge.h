@@ -58,8 +58,14 @@ public:
 	 */
 	virtual FGuid LookupAddress(const FMessageAddress& InAddress) = 0;
 
+	/**
+	 * @param MessageType The type of message to check.
+	 * @return True if the bridge is subscribed to the parameter MessageType.
+	 */
+	virtual bool IsSubscribed(const FTopLevelAssetPath& MessageType) const = 0;
+
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMessageBridge() { }
+	virtual ~IMessageBridge() = default;
 };

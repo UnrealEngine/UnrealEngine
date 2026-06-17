@@ -205,17 +205,17 @@ FString	FKPIValue::GetValueAsString( float Value, FKPIValue::EDisplayType Displa
 
 		case EDisplayType::Bytes:
 		{
-			return FString::Printf(TEXT("%.2fb"), Value);
+			return FString::Printf(TEXT("%.2fB"), Value);
 		}
 
 		case EDisplayType::MegaBytes:
 		{
-			return FString::Printf(TEXT("%.2fMb"), Value);
+			return FString::Printf(TEXT("%.2fMB"), Value);
 		}
 
 		case EDisplayType::GigaBytes:
 		{
-			return FString::Printf(TEXT("%.2fGb"), Value);
+			return FString::Printf(TEXT("%.2fGB"), Value);
 		}
 
 		case EDisplayType::MegaBitsPerSecond:
@@ -244,7 +244,7 @@ FString	FKPIValue::GetValueAsString( float Value, FKPIValue::EDisplayType Displa
 
 FGuid FKPIRegistry::DeclareKPIValue(const FName Category, const FText DisplayCategory, const FName Name, const FText DisplayName, float InitialValue, TOptional<float> ThresholdValue, FKPIValue::ECompare Compare, FKPIValue::EDisplayType Type)
 {
-	return DeclareKPIValue(FKPIValue(Category, DisplayCategory, Name, DisplayName, InitialValue, ThresholdValue, Compare, Type, FKPIValue::EState::NotSet));
+	return DeclareKPIValue(FKPIValue(Category, DisplayCategory, Name, DisplayName, FKPIValue::ESeverity::Minor, InitialValue, ThresholdValue, Compare, Type, FKPIValue::EState::NotSet));
 }
 
 FGuid FKPIRegistry::DeclareKPIValue( const FKPIValue& Value )
@@ -257,7 +257,7 @@ FGuid FKPIRegistry::DeclareKPIValue( const FKPIValue& Value )
 	return FGuid();
 }
 
-bool FKPIRegistry::DeclareKPIHint(FGuid Id, const FText& HintMessage, const FText& HintURL)
+bool FKPIRegistry::DeclareKPIHint(FGuid Id, const FText& HintMessage, const FString& DocumentationLink)
 {
 	if (Values.Find(Id) != nullptr)
 	{
@@ -265,7 +265,7 @@ bool FKPIRegistry::DeclareKPIHint(FGuid Id, const FText& HintMessage, const FTex
 
 		NewKPIHint.Id = Id;
 		NewKPIHint.Message = HintMessage;
-		NewKPIHint.URL = HintURL;
+		NewKPIHint.DocumentationLink = DocumentationLink;
 
 		FKPIHint* KPIHint = Hints.Find(Id);
 

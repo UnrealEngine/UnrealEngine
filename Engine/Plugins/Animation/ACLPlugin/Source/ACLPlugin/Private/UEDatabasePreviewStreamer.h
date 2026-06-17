@@ -40,13 +40,13 @@ public:
 
 	virtual void stream_in(uint32_t Offset, uint32_t Size, bool CanAllocateBulkData, acl::quality_tier Tier, acl::streaming_request_id RequestID) override
 	{
-		UE_LOG(LogAnimationCompression, Log, TEXT("ACL database bulk data is streaming in!"));
+		UE_LOGF(LogAnimationCompression, Log, "ACL database bulk data is streaming in!");
 		complete(RequestID);
 	}
 
 	virtual void stream_out(uint32_t Offset, uint32_t Size, bool CanDeallocateBulkData, acl::quality_tier Tier, acl::streaming_request_id RequestID) override
 	{
-		UE_LOG(LogAnimationCompression, Log, TEXT("ACL database bulk data is streaming out!"));
+		UE_LOGF(LogAnimationCompression, Log, "ACL database bulk data is streaming out!");
 		complete(RequestID);
 	}
 

@@ -103,7 +103,7 @@ public:
 	FMeshRefinerBase(FMeshRefinerBase&&) = delete;
 	FMeshRefinerBase& operator=(const FMeshRefinerBase&) = delete;
 	FMeshRefinerBase& operator=(FMeshRefinerBase&&) = delete;
-	virtual ~FMeshRefinerBase() {}
+	virtual ~FMeshRefinerBase() = default;
 
 	/** Get the current mesh we are operating on */
 	FDynamicMesh3* GetMesh() { return Mesh; }

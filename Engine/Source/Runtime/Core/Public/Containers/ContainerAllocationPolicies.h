@@ -8,6 +8,7 @@
 #include "HAL/UnrealMemory.h"
 #include "Math/NumericLimits.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/CoreMiscDefines.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/IsPolymorphic.h"
 #include "Templates/MemoryOps.h"
@@ -441,7 +442,7 @@ namespace UE::Core::Private
 	[[noreturn]] CORE_API void OnInvalidSizedHeapAllocatorNum(int32 IndexSize, int64 NewNum, SIZE_T NumBytesPerElement);
 }
 
-/** The indirect allocation policy always allocates the elements indirectly. */
+/** A TArray allocator (32-bit sizetype only) that allocates from FMemory and allows specifying alignment for all allocations. */
 template<uint32 Alignment = DEFAULT_ALIGNMENT>
 class TAlignedHeapAllocator
 {
@@ -612,15 +613,19 @@ template <> struct TBitsToSizeType<16> { using Type = int16; };
 template <> struct TBitsToSizeType<32> { using Type = int32; };
 template <> struct TBitsToSizeType<64> { using Type = int64; };
 
-/** The indirect allocation policy always allocates the elements indirectly. */
-template <int IndexSize, typename BaseMallocType = FMemory>
-class TSizedHeapAllocator
+/**
+ * BaseClass for TArray Allocators.
+ * Templated to support the container's sizetype (e.g. int32 (IndexSize==32) or int64 (IndexSize==64)).
+ * Uses non-virtual inheritance via the CuriouslyRecurringTemplatePattern; concrete subclasses must pass
+ * their own type in as the SubClass template parameter.
+ */
+template <int IndexSize, typename SubClass>
+class TSizedAllocatorBase
 {
 public:
 	using SizeType = typename TBitsToSizeType<IndexSize>::Type;
-	using BaseMalloc = BaseMallocType;
 
-private:
+protected:
 	using USizeType = std::make_unsigned_t<SizeType>;
 
 public:
@@ -630,16 +635,17 @@ public:
 	class ForAnyElementType
 	{
 		template <int, typename>
-		friend class TSizedHeapAllocator;
+		friend class TSizedAllocatorBase;
 
 	public:
 		/** Default constructor. */
-		constexpr ForAnyElementType()
+		UE_NODEBUG constexpr ForAnyElementType()
 			: Data(nullptr)
-		{}
+		{
+		}
 
 		/** Explicitly consteval constructor. */
-		explicit consteval ForAnyElementType(EConstEval)
+		UE_NODEBUG explicit consteval ForAnyElementType(EConstEval)
 			: Data(nullptr)
 		{}
 
@@ -650,17 +656,14 @@ public:
 		 * @param Other - The allocator to move the state from.  This allocator should be left in a valid empty state.
 		 */
 		template <typename OtherAllocator>
-		UE_FORCEINLINE_HINT void MoveToEmptyFromOtherAllocator(typename OtherAllocator::ForAnyElementType& Other)
+		UE_NODEBUG UE_FORCEINLINE_HINT void MoveToEmptyFromOtherAllocator(typename OtherAllocator::ForAnyElementType& Other)
 		{
 			checkSlow((void*)this != (void*)&Other);
 
 			if (Data)
 			{
-#if UE_ENABLE_ARRAY_SLACK_TRACKING
-				FArraySlackTrackingHeader::Free(Data);
-#else
-				BaseMallocType::Free(Data);
-#endif
+				// Call subclass Free using CuriouslyRecurringTemplatePattern.
+				static_cast<SubClass::ForAnyElementType*>(this)->CallFree(Data);
 			}
 
 			Data = Other.Data;
@@ -668,36 +671,32 @@ public:
 		}
 
 		/**
-		 * Moves the state of another allocator into this one.
-		 * Moves the state of another allocator into this one.  The allocator can be different.
+		 * Moves the state of another allocator into this one. The allocator is the same class.
 		 *
 		 * Assumes that the allocator is currently empty, i.e. memory may be allocated but any existing elements have already been destructed (if necessary).
 		 * @param Other - The allocator to move the state from.  This allocator should be left in a valid empty state.
 		 */
-		UE_FORCEINLINE_HINT void MoveToEmpty(ForAnyElementType& Other)
+		UE_NODEBUG UE_FORCEINLINE_HINT void MoveToEmpty(SubClass::ForAnyElementType& Other)
 		{
-			this->MoveToEmptyFromOtherAllocator<TSizedHeapAllocator>(Other);
+			this->MoveToEmptyFromOtherAllocator<SubClass>(Other);
 		}
 
 		/** Destructor. */
-		UE_FORCEINLINE_HINT ~ForAnyElementType()
+		UE_NODEBUG UE_FORCEINLINE_HINT ~ForAnyElementType()
 		{
-			if(Data)
+			if (Data)
 			{
-#if UE_ENABLE_ARRAY_SLACK_TRACKING
-				FArraySlackTrackingHeader::Free(Data);
-#else
-				BaseMallocType::Free(Data);
-#endif
+				// Call subclass Free using CuriouslyRecurringTemplatePattern.
+				static_cast<SubClass::ForAnyElementType*>(this)->CallFree(Data);
 			}
 		}
 
 		// FContainerAllocatorInterface
-		UE_FORCEINLINE_HINT FScriptContainerElement* GetAllocation() const
+		UE_NODEBUG UE_FORCEINLINE_HINT FScriptContainerElement* GetAllocation() const
 		{
 			return Data;
 		}
-		void ResizeAllocation(SizeType CurrentNum, SizeType NewMax, SIZE_T NumBytesPerElement)
+		UE_NODEBUG void ResizeAllocation(SizeType CurrentNum, SizeType NewMax, SIZE_T NumBytesPerElement)
 		{
 			// Avoid calling FMemory::Realloc( nullptr, 0 ) as ANSI C mandates returning a valid pointer which is not what we want.
 			if (Data || NewMax)
@@ -715,16 +714,13 @@ public:
 					UE::Core::Private::OnInvalidSizedHeapAllocatorNum(IndexSize, NewMax, NumBytesPerElement);
 				}
 
-#if UE_ENABLE_ARRAY_SLACK_TRACKING
-				Data = (FScriptContainerElement*)FArraySlackTrackingHeader::Realloc(Data, NewMax, NumBytesPerElement, 0);
-#else
-				Data = (FScriptContainerElement*)BaseMallocType::Realloc( Data, NewMax*NumBytesPerElement );
-#endif
+				// Call subclass Realloc using CuriouslyRecurringTemplatePattern.
+				Data = (FScriptContainerElement*)static_cast<SubClass::ForAnyElementType*>(this)->CallRealloc(Data, NewMax, NumBytesPerElement);
 			}
 		}
-		void ResizeAllocation(SizeType CurrentNum, SizeType NewMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement)
+		UE_NODEBUG void ResizeAllocation(SizeType CurrentNum, SizeType NewMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement)
 		{
-			// Avoid calling FMemory::Realloc( nullptr, 0 ) as ANSI C mandates returning a valid pointer which is not what we want.
+			// Avoid calling Realloc( nullptr, 0 ) as ANSI C mandates returning a valid pointer which is not what we want.
 			if (Data || NewMax)
 			{
 				static_assert(sizeof(SizeType) <= sizeof(SIZE_T), "SIZE_T is expected to handle all possible sizes");
@@ -740,68 +736,73 @@ public:
 					UE::Core::Private::OnInvalidSizedHeapAllocatorNum(IndexSize, NewMax, NumBytesPerElement);
 				}
 
-#if UE_ENABLE_ARRAY_SLACK_TRACKING
-				Data = (FScriptContainerElement*)FArraySlackTrackingHeader::Realloc(Data, NewMax, NumBytesPerElement, AlignmentOfElement > alignof(FArraySlackTrackingHeader) ? AlignmentOfElement : alignof(FArraySlackTrackingHeader));
-#else
-				Data = (FScriptContainerElement*)BaseMallocType::Realloc( Data, NewMax*NumBytesPerElement, AlignmentOfElement );
-#endif
+				// Call subclass Realloc using CuriouslyRecurringTemplatePattern.
+				Data = (FScriptContainerElement*)static_cast<SubClass::ForAnyElementType*>(this)->CallRealloc(Data, NewMax, NumBytesPerElement, AlignmentOfElement);
 			}
 		}
-		UE_FORCEINLINE_HINT SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
+		UE_NODEBUG UE_FORCEINLINE_HINT SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackReserve(NewMax, NumBytesPerElement, true);
 		}
-		UE_FORCEINLINE_HINT SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
+		UE_NODEBUG UE_FORCEINLINE_HINT SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
 		{
 			return DefaultCalculateSlackReserve(NewMax, NumBytesPerElement, true, (uint32)AlignmentOfElement);
 		}
-		UE_FORCEINLINE_HINT SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		UE_NODEBUG UE_FORCEINLINE_HINT SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackShrink(NewMax, CurrentMax, NumBytesPerElement, true);
 		}
-		UE_FORCEINLINE_HINT SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
+		UE_NODEBUG UE_FORCEINLINE_HINT SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
 		{
 			return DefaultCalculateSlackShrink(NewMax, CurrentMax, NumBytesPerElement, true, (uint32)AlignmentOfElement);
 		}
-		UE_FORCEINLINE_HINT SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		UE_NODEBUG UE_FORCEINLINE_HINT SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackGrow(NewMax, CurrentMax, NumBytesPerElement, true);
 		}
-		UE_FORCEINLINE_HINT SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
+		UE_NODEBUG UE_FORCEINLINE_HINT SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
 		{
 			return DefaultCalculateSlackGrow(NewMax, CurrentMax, NumBytesPerElement, true, (uint32)AlignmentOfElement);
 		}
 
-		SIZE_T GetAllocatedSize(SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		UE_NODEBUG SIZE_T GetAllocatedSize(SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			return CurrentMax * NumBytesPerElement;
 		}
 
-		bool HasAllocation() const
+		UE_NODEBUG bool HasAllocation() const
 		{
 			return !!Data;
 		}
 
-		constexpr SizeType GetInitialCapacity() const
+		UE_NODEBUG constexpr SizeType GetInitialCapacity() const
 		{
 			return 0;
 		}
 
+	public:
+		// Optional template functions to override on ForAnyElementType on the SubClass.
 #if UE_ENABLE_ARRAY_SLACK_TRACKING
-		UE_FORCEINLINE_HINT void SlackTrackerLogNum(SizeType NewNumUsed)
+		UE_NODEBUG UE_FORCEINLINE_HINT void SlackTrackerLogNum(SizeType NewNumUsed)
 		{
-			FArraySlackTrackingHeader::UpdateNumUsed(Data, (int64)NewNumUsed);
+			// Base implementation does not report to SlackTracking; subclasses must override if they need to report
+			// to slacktracking, @see TSizedHeapAllocator. 
 		}
 
 		// Suppress slack tracking on an allocation -- should be called whenever the container may have been resized.
 		// Useful for debug allocations you don't want to show up in slack reports.
-		UE_FORCEINLINE_HINT void DisableSlackTracking()
+		UE_NODEBUG UE_FORCEINLINE_HINT void DisableSlackTracking()
 		{
-			FArraySlackTrackingHeader::DisableTracking(Data);
+			// Base implementation does not report to SlackTracking; subclasses must override if they need to report
+			// to slacktracking, @see TSizedHeapAllocator. 
 		}
 #endif
 
-	private:
+		// Required template functions to override on ForAnyElementType on the SubClass.
+		void* CallRealloc(void* InData, SizeType NewMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement = DEFAULT_ALIGNMENT) = delete;
+		void CallFree(void* InData) = delete;
+
+	protected:
 		ForAnyElementType(const ForAnyElementType&);
 		ForAnyElementType& operator=(const ForAnyElementType&);
 
@@ -810,13 +811,197 @@ public:
 	};
 
 	template<typename ElementType>
+	class ForElementType : public SubClass::ForAnyElementType
+	{
+	public:
+		ForElementType() = default;
+		UE_NODEBUG UE_FORCEINLINE_HINT ElementType* GetAllocation() const
+		{
+			return (ElementType*)ForAnyElementType::GetAllocation();
+		}
+	};
+};
+
+/**
+ * A TArray allocator that allocates from FMemory.
+ * The BaseMallocType template parameter is deprecated and passing it in will be a compile error in a future release.
+ * Use TSizedExternalAllocator instead to provide an ExternalMallocType,
+ */
+template <int IndexSize, typename BaseMallocType = FMemory>
+class TSizedHeapAllocator : public TSizedAllocatorBase<IndexSize, TSizedHeapAllocator<IndexSize, BaseMallocType>>
+{
+public:
+	using MyClass = TSizedHeapAllocator<IndexSize, BaseMallocType>;
+	using SuperClass = TSizedAllocatorBase<IndexSize, MyClass>;
+	using BaseMalloc = BaseMallocType;
+	using SizeType = SuperClass::SizeType;
+
+	class ForAnyElementType : public SuperClass::ForAnyElementType
+	{
+	public:
+		// Declare we are using constructors from ForAnyElementType on SuperClass
+		using SuperClass::ForAnyElementType::ForAnyElementType;
+
+		// Declare we are using Data pointer on the superclass; the compiler can't figure this out automatically due
+		// to two-phase template compile.
+		using SuperClass::ForAnyElementType::Data;
+
+		// Declare our constructor so we can add deprecation handling for BaseMallocType.
+		UE_NODEBUG constexpr ForAnyElementType()
+		{
+			UE_STATIC_DEPRECATE(5.8, (!std::is_same_v<BaseMallocType, FMemory>), "Overriding the MallocType in TSizedHeapAllocator is deprecated. Use TSizedExternalAllocator<int IndexSize, typename ExternalMallocType> instead");
+		}
+
+		// Override the ResizeAllocation functions so they can be defined as exported to avoid bloat
+#if !UE_MERGED_MODULES && !defined(UE_HEADER_UNITS)
+		UE_NODEBUG void ResizeAllocation(SizeType CurrentNum, SizeType NewMax, SIZE_T NumBytesPerElement)
+		{
+			SuperClass::ForAnyElementType::ResizeAllocation(CurrentNum, NewMax, NumBytesPerElement);
+		}
+		UE_NODEBUG void ResizeAllocation(SizeType CurrentNum, SizeType NewMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement)
+		{
+			SuperClass::ForAnyElementType::ResizeAllocation(CurrentNum, NewMax, NumBytesPerElement, AlignmentOfElement);
+		}
+#endif
+
+	public:
+#if UE_ENABLE_ARRAY_SLACK_TRACKING
+		UE_NODEBUG UE_FORCEINLINE_HINT void SlackTrackerLogNum(SizeType NewNumUsed)
+		{
+			FArraySlackTrackingHeader::UpdateNumUsed(Data, (int64)NewNumUsed);
+		}
+
+		UE_NODEBUG UE_FORCEINLINE_HINT void DisableSlackTracking()
+		{
+			FArraySlackTrackingHeader::DisableTracking(Data);
+		}
+#endif
+
+		UE_NODEBUG UE_FORCEINLINE_HINT void* CallRealloc(void* InData, SuperClass::SizeType NewMax,
+			SIZE_T NumBytesPerElement, uint32 AlignmentOfElement = DEFAULT_ALIGNMENT)
+		{
+#if UE_ENABLE_ARRAY_SLACK_TRACKING
+			AlignmentOfElement = AlignmentOfElement == 0
+				? 0
+				: (AlignmentOfElement > alignof(FArraySlackTrackingHeader)
+					? AlignmentOfElement : alignof(FArraySlackTrackingHeader));
+			return (FScriptContainerElement*)FArraySlackTrackingHeader::Realloc(InData, NewMax, NumBytesPerElement, AlignmentOfElement);
+#else
+			return (FScriptContainerElement*)BaseMalloc::Realloc(InData, NewMax * NumBytesPerElement, AlignmentOfElement);
+#endif
+		}
+		UE_NODEBUG UE_FORCEINLINE_HINT void CallFree(void* InData)
+		{
+#if UE_ENABLE_ARRAY_SLACK_TRACKING
+			FArraySlackTrackingHeader::Free(InData);
+#else
+			BaseMalloc::Free(InData);
+#endif
+		}
+	};
+
+	// Special implementation of ForElementType that implements the consteval constructor.
+	template<typename ElementType>
 	class ForElementType : public ForAnyElementType
 	{
 	public:
-		/** Default constructor. */
-		ForElementType() = default;
-		explicit consteval ForElementType(EConstEval)
+		UE_NODEBUG ForElementType() = default;
+		UE_NODEBUG explicit consteval ForElementType(EConstEval)
 			: ForAnyElementType(ConstEval)
+		{
+		}
+		UE_NODEBUG UE_FORCEINLINE_HINT ElementType* GetAllocation() const
+		{
+			return (ElementType*)ForAnyElementType::GetAllocation();
+		}
+	};
+};
+
+/** A SizedAllocator that allocates from a compile-time-provided set of allocation functions. */
+template <int IndexSize, typename ExternalMallocType>
+class TSizedExternalAllocator : public TSizedAllocatorBase<IndexSize, TSizedExternalAllocator<IndexSize, ExternalMallocType>>
+{
+public:
+	using MyClass = TSizedExternalAllocator<IndexSize, ExternalMallocType>;
+	using SuperClass = TSizedAllocatorBase<IndexSize, MyClass>;
+	using ExternalMalloc = ExternalMallocType;
+
+	class ForAnyElementType : public SuperClass::ForAnyElementType
+	{
+	public:
+		// Declare we are using constructors from ForAnyElementType on SuperClass
+		using SuperClass::ForAnyElementType::ForAnyElementType;
+
+	public:
+		UE_FORCEINLINE_HINT void* CallRealloc(void* InData, SuperClass::SizeType NewMax,
+			SIZE_T NumBytesPerElement, uint32 AlignmentOfElement = DEFAULT_ALIGNMENT)
+		{
+			return (FScriptContainerElement*)ExternalMalloc::Realloc(InData, NewMax * NumBytesPerElement, AlignmentOfElement);
+		}
+		UE_FORCEINLINE_HINT void CallFree(void* InData)
+		{
+			ExternalMalloc::Free(InData);
+		}
+	};
+};
+
+/**
+ * A SizedAllocator that allocates from a runtime-provided pointer to an FMalloc interface.
+ * TArrays using this allocator must be constructed with the TArray constructors that take an ElementAllocatorType&&
+ * argument; attempting to construct them without that argument will intentionally fail due to lack of a default constructor
+ * on ForAnyElementType.
+*/
+template <int IndexSize>
+class TSizedMallocAllocator : public TSizedAllocatorBase<IndexSize, TSizedMallocAllocator<IndexSize>>
+{
+public:
+	using MyClass = TSizedMallocAllocator<IndexSize>;
+	using SuperClass = TSizedAllocatorBase<IndexSize, MyClass>;
+
+	class ForAnyElementType : public SuperClass::ForAnyElementType
+	{
+	public:
+		// Declare we are using Data pointer on the superclass; the compiler can't figure this out automatically due
+		// to two-phase template compile.
+		using SuperClass::ForAnyElementType::Data;
+
+		explicit ForAnyElementType(FMalloc* InMalloc)
+			: Malloc(InMalloc)
+		{
+		}
+		ForAnyElementType(ForAnyElementType&& Other)
+			: Malloc(Other.Malloc)
+		{
+			Data = Other.Data;
+			Other.Data = nullptr;
+		}
+
+	public:
+		UE_FORCEINLINE_HINT void* CallRealloc(void* InData, SuperClass::SizeType NewMax,
+			SIZE_T NumBytesPerElement, uint32 AlignmentOfElement = DEFAULT_ALIGNMENT)
+		{
+			return Malloc->Realloc(InData, NewMax * NumBytesPerElement, AlignmentOfElement);
+		}
+		UE_FORCEINLINE_HINT void CallFree(void* InData)
+		{
+			Malloc->Free(InData);
+		}
+
+	protected:
+		FMalloc* Malloc;
+	};
+
+	// Declare our own ForElementType so we can support our constructor parameters.
+	template<typename ElementType>
+	class ForElementType : public ForAnyElementType
+	{
+	public:
+		explicit ForElementType(FMalloc* InMalloc)
+			: ForAnyElementType(InMalloc)
+		{
+		}
+		ForElementType(ForElementType&& Other)
+			: ForAnyElementType(MoveTemp(Other))
 		{
 		}
 
@@ -829,6 +1014,8 @@ public:
 
 template <int IndexSize> class TSizedDefaultAllocator : public TSizedHeapAllocator<IndexSize> { public: typedef TSizedHeapAllocator<IndexSize> Typedef; };
 using FDefaultAllocator = TSizedDefaultAllocator<32>;
+
+using FDefaultMallocAllocator = TSizedMallocAllocator<32>;
 
 /** TSizedNonshrinkingAllocator behaves like TSizedDefaultAllocator, but prevents arrays from automatically shrinking unless EAllowShrinking::Yes is used. */
 template <int IndexSize> class TSizedNonshrinkingAllocator : public TSizedHeapAllocator<IndexSize>
@@ -945,7 +1132,7 @@ public:
 		}
 
 		// FContainerAllocatorInterface
-		UE_FORCEINLINE_HINT ElementType* GetAllocation() const
+		UE_NODEBUG UE_FORCEINLINE_HINT ElementType* GetAllocation() const
 		{
 			if (ElementType* Result = SecondaryData.GetAllocation())
 			{
@@ -954,29 +1141,30 @@ public:
 			return GetInlineElements();
 		}
 
-		void ResizeAllocation(SizeType CurrentNum, SizeType NewMax,SIZE_T NumBytesPerElement)
+		void ResizeAllocation(SizeType CurrentNum, SizeType NewMax, SIZE_T NumBytesPerElement)
+			requires (!TAllocatorTraits<SecondaryAllocator>::SupportsElementAlignment)
 		{
 			// Make sure the number of live elements is still withing the allocation since we only memmove, not destruct
 			checkSlow(CurrentNum <= NewMax);
 
 			// Check if the new allocation will fit in the inline data area.
-			if(NewMax <= NumInlineElements)
+			if (NewMax <= NumInlineElements)
 			{
 				// If the old allocation wasn't in the inline data area, relocate it into the inline data area.
-				if(SecondaryData.GetAllocation())
+				if (SecondaryData.GetAllocation())
 				{
 					RelocateConstructItems<ElementType>((void*)InlineData, (ElementType*)SecondaryData.GetAllocation(), CurrentNum);
 
 					// Free the old indirect allocation.
-					SecondaryData.ResizeAllocation(0,0,NumBytesPerElement);
+					SecondaryData.ResizeAllocation(0, 0, NumBytesPerElement);
 				}
 			}
 			else
 			{
-				if(!SecondaryData.GetAllocation())
+				if (!SecondaryData.GetAllocation())
 				{
 					// Allocate new indirect memory for the data.
-					SecondaryData.ResizeAllocation(0,NewMax,NumBytesPerElement);
+					SecondaryData.ResizeAllocation(0, NewMax, NumBytesPerElement);
 
 					// Move the data out of the inline data area into the new allocation.
 					RelocateConstructItems<ElementType>((void*)SecondaryData.GetAllocation(), GetInlineElements(), CurrentNum);
@@ -989,21 +1177,76 @@ public:
 			}
 		}
 
-		UE_FORCEINLINE_HINT SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
+		void ResizeAllocation(SizeType CurrentNum, SizeType NewMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement = DEFAULT_ALIGNMENT)
+			requires (!!TAllocatorTraits<SecondaryAllocator>::SupportsElementAlignment)
+		{
+			// Make sure the number of live elements is still withing the allocation since we only memmove, not destruct
+			checkSlow(CurrentNum <= NewMax);
+
+			// Check if the new allocation will fit in the inline data area.
+			if (NewMax <= NumInlineElements)
+			{
+				// If the old allocation wasn't in the inline data area, relocate it into the inline data area.
+				if (SecondaryData.GetAllocation())
+				{
+					RelocateConstructItems<ElementType>((void*)InlineData, (ElementType*)SecondaryData.GetAllocation(), CurrentNum);
+
+					// Free the old indirect allocation.
+					SecondaryData.ResizeAllocation(0, 0, NumBytesPerElement, AlignmentOfElement);
+				}
+			}
+			else
+			{
+				if (!SecondaryData.GetAllocation())
+				{
+					// Allocate new indirect memory for the data.
+					SecondaryData.ResizeAllocation(0, NewMax, NumBytesPerElement, AlignmentOfElement);
+
+					// Move the data out of the inline data area into the new allocation.
+					RelocateConstructItems<ElementType>((void*)SecondaryData.GetAllocation(), GetInlineElements(), CurrentNum);
+				}
+				else
+				{
+					// Reallocate the indirect data for the new size.
+					SecondaryData.ResizeAllocation(CurrentNum, NewMax, NumBytesPerElement, AlignmentOfElement);
+				}
+			}
+		}
+
+		UE_NODEBUG UE_FORCEINLINE_HINT SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
+			requires (!TAllocatorTraits<SecondaryAllocator>::SupportsElementAlignment)
 		{
 			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
 			return NewMax <= NumInlineElements ?
 				NumInlineElements :
 				SecondaryData.CalculateSlackReserve(NewMax, NumBytesPerElement);
 		}
-		UE_FORCEINLINE_HINT SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		UE_NODEBUG UE_FORCEINLINE_HINT SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement = DEFAULT_ALIGNMENT) const
+			requires (!!TAllocatorTraits<SecondaryAllocator>::SupportsElementAlignment)
+		{
+			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
+			return NewMax <= NumInlineElements ?
+				NumInlineElements :
+				SecondaryData.CalculateSlackReserve(NewMax, NumBytesPerElement, AlignmentOfElement);
+		}
+		UE_NODEBUG UE_FORCEINLINE_HINT SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+			requires (!TAllocatorTraits<SecondaryAllocator>::SupportsElementAlignment)
 		{
 			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
 			return NewMax <= NumInlineElements ?
 				NumInlineElements :
 				SecondaryData.CalculateSlackShrink(NewMax, CurrentMax, NumBytesPerElement);
 		}
-		UE_FORCEINLINE_HINT SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		UE_NODEBUG UE_FORCEINLINE_HINT SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement = DEFAULT_ALIGNMENT) const
+			requires (!!TAllocatorTraits<SecondaryAllocator>::SupportsElementAlignment)
+		{
+			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
+			return NewMax <= NumInlineElements ?
+				NumInlineElements :
+				SecondaryData.CalculateSlackShrink(NewMax, CurrentMax, NumBytesPerElement, AlignmentOfElement);
+		}
+		UE_NODEBUG UE_FORCEINLINE_HINT SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+			requires (!TAllocatorTraits<SecondaryAllocator>::SupportsElementAlignment)
 		{
 			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
 			// Also, when computing slack growth, don't count inline elements -- the slack algorithm has a special
@@ -1013,8 +1256,19 @@ public:
 				NumInlineElements :
 				SecondaryData.CalculateSlackGrow(NewMax, CurrentMax <= NumInlineElements ? 0 : CurrentMax, NumBytesPerElement);
 		}
+		UE_NODEBUG UE_FORCEINLINE_HINT SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement = DEFAULT_ALIGNMENT) const
+			requires (!!TAllocatorTraits<SecondaryAllocator>::SupportsElementAlignment)
+		{
+			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
+			// Also, when computing slack growth, don't count inline elements -- the slack algorithm has a special
+			// case to save memory on the initial heap allocation, versus subsequent reallocations, and we don't
+			// want the inline elements to be treated as if they were the first heap allocation.
+			return NewMax <= NumInlineElements ?
+				NumInlineElements :
+				SecondaryData.CalculateSlackGrow(NewMax, CurrentMax <= NumInlineElements ? 0 : CurrentMax, NumBytesPerElement, AlignmentOfElement);
+		}
 
-		SIZE_T GetAllocatedSize(SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		UE_NODEBUG UE_FORCEINLINE_HINT SIZE_T GetAllocatedSize(SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			if (CurrentMax > NumInlineElements)
 			{
@@ -1023,7 +1277,7 @@ public:
 			return 0;
 		}
 
-		bool HasAllocation() const
+		UE_REWRITE bool HasAllocation() const
 		{
 			return SecondaryData.HasAllocation();
 		}
@@ -1054,7 +1308,7 @@ public:
 		typename SecondaryAllocator::template ForElementType<ElementType> SecondaryData;
 
 		/** @return the base of the aligned inline element data */
-		ElementType* GetInlineElements() const
+		UE_REWRITE ElementType* GetInlineElements() const
 		{
 			return (ElementType*)InlineData;
 		}
@@ -1066,6 +1320,7 @@ public:
 template <uint32 NumInlineElements, int IndexSize, typename SecondaryAllocator>
 struct TAllocatorTraits<TSizedInlineAllocator<NumInlineElements, IndexSize, SecondaryAllocator>> : TAllocatorTraitsBase<TSizedInlineAllocator<NumInlineElements, IndexSize, SecondaryAllocator>>
 {
+	enum { SupportsElementAlignment = TAllocatorTraits<SecondaryAllocator>::SupportsElementAlignment };
 	enum { SupportsSlackTracking = true };
 };
 
@@ -1432,14 +1687,23 @@ public:
 // Compact set allocation definitions - It operates entirely with uint8 because it includes its lookup table inline with the overall allocation
 //
 
+// If enabled store a copy of the 'key' (key % hashcount - 1, so lookup index) for quick removal
+// This takes more space but allows compact sets to be used with garbage reference removal
+#if !defined UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+#define UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE 1
+#endif
+
 namespace UE::Core::Private::CompactSetAllocatorHelpers
 {
+	static constexpr uint8 KeyStorageMultiplier = UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE ? 2 : 1;
+
 	template <uint32 NumInlineElements, int32 ElementSize>
 	constexpr int32 CalculateRequiredBytes()
 	{
 		constexpr uint32 TypeSize = 1 + (NumInlineElements > 0xff) + (NumInlineElements > 0xffff) * 2;
 		constexpr uint32 HashSize = NumInlineElements < 8 ? 4 : FGenericPlatformMath::RoundUpToPowerOfTwo((NumInlineElements / 2) + 1);
-		return Align(NumInlineElements*ElementSize, 4) + 4 + (NumInlineElements + HashSize) * TypeSize;
+		constexpr uint32 IndexStorageSize = NumInlineElements * KeyStorageMultiplier;
+		return Align(NumInlineElements*ElementSize, 4) + 4 + (IndexStorageSize + HashSize) * TypeSize;
 	}
 }
 

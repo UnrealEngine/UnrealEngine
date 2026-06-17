@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Callout, DefaultButton, DetailsList, DetailsListLayoutMode, DetailsRow, DirectionalHint, Dropdown, FocusZone, FocusZoneDirection, FontIcon, IColumn, Icon, IconButton, IContextualMenuItem, IContextualMenuProps, IDetailsListProps, ITextField, List, mergeStyles, MessageBar, MessageBarType, Modal, PrimaryButton, ProgressIndicator, ScrollToMode, Selection, SelectionMode, SelectionZone, Separator, Spinner, SpinnerSize, Stack, Text, TextField, TooltipHost } from '@fluentui/react';
+import { Callout, DefaultButton, DetailsList, DetailsListLayoutMode, DetailsRow, DirectionalHint, Dropdown, FocusZone, FocusZoneDirection, FontIcon, IColumn, Icon, IconButton, IContextualMenuItem, IContextualMenuProps, IDetailsListProps, ITextField, List, mergeStyles, MessageBar, MessageBarType, Modal, PrimaryButton, ProgressIndicator, ScrollToMode, Selection, SelectionMode, SelectionZone, Separator, setMonth, Spinner, SpinnerSize, Stack, Text, TextField, TooltipHost } from '@fluentui/react';
 import { observer } from 'mobx-react-lite';
 import moment from 'moment-timezone';
 import React, { useEffect, useId, useState } from 'react';
@@ -27,6 +27,7 @@ import { TopNav } from '../TopNav';
 import { isBright } from 'horde/base/utilities/colors';
 import { JobLogSource, LogSource } from './LogSource';
 import { JobDetailsV2 } from '../jobDetailsV2/JobDetailsViewCommon';
+import { getStepMessageInfo } from '../jobDetailsV2/JobDetailsUtils';
 import { LogHandler } from './LogHandler';
 import { updateLineQuery, getQueryLine } from 'horde/base/utilities/logUtils';
 
@@ -409,9 +410,9 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
    function searchSelectedText() {
       const selection = window.getSelection();
       const selected_text = selection ? selection.toString() : '';
-      
+
       if (selected_text) {
-         setSearchState({...searchState, text: selected_text})
+         setSearchState({ ...searchState, text: selected_text })
       }
    }
 
@@ -434,7 +435,7 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
             e.preventDefault();
 
             searchSelectedText();
-            
+
             if (searchState.text !== '') {
                searchBox.current?.setSelectionRange(0, searchBox.current.value!.length)
             }
@@ -480,7 +481,7 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
          <Stack horizontal style={{ paddingTop: 48 }}>
             <div key={`windowsize_logview1_${windowSize.width}_${windowSize.height}`} style={{ width: vw / 2 - 720, flexShrink: 0, backgroundColor: hordeTheme.horde.contentBackground }} />
             <Stack horizontalAlign="center" style={{ width: 1440 }}>
-               <div style={{whiteSpace:"pre"}}> {error} </div>
+               <div style={{ whiteSpace: "pre" }}> {error} </div>
             </Stack>
          </Stack>
       )
@@ -488,7 +489,7 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
    }
 
    // Important: This should come before handler init below
-   if(logError) {
+   if (logError) {
       return (
          <Stack horizontalAlign='center' style={{ paddingTop: 24 }} >
             <Text variant='mediumPlus'>{`Unable to load log data - ${logError.message}`}</Text>
@@ -496,7 +497,7 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
       )
    }
 
-   if(!handler){
+   if (!handler) {
       let lineIndexQuery: number | undefined;
       if (query.get("lineIndex")) {
          lineIndexQuery = parseInt(query.get("lineIndex")!);
@@ -517,7 +518,7 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
 
    // subscribe
    if (handler.updated) { }
-   
+
    const logSource = handler.logSource!;
    const logSourceIsJobLogSource = logSource instanceof JobLogSource;
    const warnings = logSource.warnings.sort((a, b) => a.lineIndex - b.lineIndex);
@@ -618,10 +619,10 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
             const href = `${location.pathname}?${newQuery.toString()}`;
 
             const fontStyle = {
-               fontFamily: "Horde Open Sans SemiBold, sans-serif, sans-serif", color: error ? errorButtonTextColor: warningButtonTextColor, fontSize: handler.fontSize, textDecoration: !item!.issue?.resolvedAt ? undefined : "line-through"
+               fontFamily: "Horde Open Sans SemiBold, sans-serif, sans-serif", color: error ? errorButtonTextColor : warningButtonTextColor, fontSize: handler.fontSize, textDecoration: !item!.issue?.resolvedAt ? undefined : "line-through"
             }
 
-            return <Stack style={{width: 80}}>
+            return <Stack style={{ width: 80 }}>
                <TooltipHost
                   content={timestamp}
                   id={tooltipId}
@@ -739,7 +740,7 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
    let summaryText = logSource.summary;
 
    let largeLogWarning = logSource.logItems?.length > 1500000;
-   let largeLogWarningText= `Warning: large log file (${logSource.logItems?.length} lines) may not display entirely.  Please download to view full log and consider reducing verbosity.`;
+   let largeLogWarningText = `Warning: large log file (${logSource.logItems?.length} lines) may not display entirely.  Please download to view full log and consider reducing verbosity.`;
 
    let baseUrl = location.pathname;
 
@@ -760,10 +761,10 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
          logListKey++;
 
          setSearchState({
-               search: '',
-               curRequest: undefined,
-               results: undefined,
-               text: ''
+            search: '',
+            curRequest: undefined,
+            results: undefined,
+            text: ''
          });
 
          // Reset current line and scroll to value before search was cleared
@@ -776,7 +777,8 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
          updateLineQuery(currentLine, navigate);
 
          inTimeout = true;
-         setTimeout(() => {inTimeout = false; listRef?.scrollToIndex(lineIdx, () => { return handler.lineHeight; }, ScrollToMode.top);
+         setTimeout(() => {
+            inTimeout = false; listRef?.scrollToIndex(lineIdx, () => { return handler.lineHeight; }, ScrollToMode.top);
          }, 10)
 
       } else if (newValue !== searchState.search) {
@@ -1143,41 +1145,44 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
    const prevWarningBlockEnabled: boolean = !!handler?.getPrevLogEventBlock(true);
 
    let jobDetails: JobDetailsV2 | undefined;
-   if(logSourceIsJobLogSource) {
+   if (logSourceIsJobLogSource) {
       jobDetails = (logSource as JobLogSource).jobDetails;
    }
 
+   const report = jobDetails?.stepByLogId(logId)?.reports?.find(r => !!r.message);
+   const { message: stepMessage, color: stepMessageColor } = getStepMessageInfo(report);
+
    return <Stack>
       {logSourceIsJobLogSource && <IssueModalV2 issueId={query.get("issue")} popHistoryOnClose={issueHistory} />}
-      
+
       {
-         logSourceIsJobLogSource 
-         && logHistory 
-         && 
-            <StepHistoryModal 
-               jobDetails={jobDetails!} 
-               stepId={jobDetails!.stepByLogId(logId)?.id} 
-               onClose={() => setLogHistory(false)} 
-            />
+         logSourceIsJobLogSource
+         && logHistory
+         &&
+         <StepHistoryModal
+            jobDetails={jobDetails!}
+            stepId={jobDetails!.stepByLogId(logId)?.id}
+            onClose={() => setLogHistory(false)}
+         />
       }
-      
+
       {
-         logSourceIsJobLogSource 
+         logSourceIsJobLogSource
          && !!artifactContext
-         && <JobArtifactsModal 
-               jobId={jobDetails!.jobData!.id} 
-               stepId={jobDetails!.stepByLogId(logId)?.id!} 
-               artifacts={(logSource as JobLogSource).artifactsV2} 
-               contextType={artifactContext} artifactPath={artifactPath} 
-               artifactId={artifactId} 
-               onClose={() => { navigate(window.location.pathname, { replace: true }) }} 
-            /> 
+         && <JobArtifactsModal
+            jobId={jobDetails!.jobData!.id}
+            stepId={jobDetails!.stepByLogId(logId)?.id!}
+            artifacts={(logSource as JobLogSource).artifactsV2}
+            contextType={artifactContext} artifactPath={artifactPath}
+            artifactId={artifactId}
+            onClose={() => { navigate(window.location.pathname, { replace: true }) }}
+         />
       }
 
       {!!historyAgentId && <HistoryModal agentId={historyAgentId} onDismiss={() => { navigate(baseUrl, { replace: true }); setHistoryAgentId(undefined) }} />}
-      
+
       <Breadcrumbs items={logSource?.crumbs ?? []} title={logSource?.crumbTitle} />
-      
+
       <Stack tokens={{ childrenGap: 0 }} style={{ backgroundColor: hordeTheme.horde.contentBackground, paddingTop: 12 }}>
          <Stack horizontal >
             <div key={`windowsize_logview1_${windowSize.width}_${windowSize.height}`} style={{ width: vw / 2 - (1440 / 2), flexShrink: 0 }} />
@@ -1187,8 +1192,8 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
                      <Stack horizontal tokens={{ childrenGap: 2 }}>
 
                         <Stack horizontal verticalAlign='center'>
-                           <Stack horizontal verticalAlign='center' style={{position: 'relative'}}>
-                              <TooltipHost content={nextErrorEnabled ? 'Navigate to next error': ''}>
+                           <Stack horizontal verticalAlign='center' style={{ position: 'relative' }}>
+                              <TooltipHost content={nextErrorEnabled ? 'Navigate to next error' : ''}>
                                  <DefaultButton disabled={!nextErrorEnabled} className={nextErrorEnabled ? handler.style.errorButton : handler.style.errorButtonDisabled}
                                     text={`${errorText} ${errors.length === 1 ? "Error" : "Errors"}`}
                                     onClick={() => {
@@ -1198,7 +1203,7 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
                                     {!!errors.length && <Icon style={{ fontSize: 19, paddingLeft: 4, paddingRight: 0 }} iconName='ChevronDown' />}
                                  </DefaultButton>
                               </TooltipHost>
-                              {!!errors.length && <div style={{backgroundColor: errorButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }} />}
+                              {!!errors.length && <div style={{ backgroundColor: errorButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }} />}
                            </Stack>
                            {!!errors.length && <TooltipHost content={'Navigate to previous error'}>
                               <IconButton disabled={!prevErrorEnabled} className={prevErrorEnabled ? handler.style.errorButton : handler.style.errorButtonDisabled} style={{ color: errorButtonTextColor, height: 30, fontSize: 19, padding: 2, borderRadius: '0 4px 4px 0' }} iconProps={{ iconName: 'ChevronUp' }} onClick={(event: any) => {
@@ -1208,22 +1213,22 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
                            </TooltipHost>}
                         </Stack>
 
-                        {!!errors.length && <Stack horizontal verticalAlign='center' style={{paddingLeft: 1}} >
-                           <Stack horizontal verticalAlign='center' style={{position: 'relative'}}>
+                        {!!errors.length && <Stack horizontal verticalAlign='center' style={{ paddingLeft: 1 }} >
+                           <Stack horizontal verticalAlign='center' style={{ position: 'relative' }}>
                               <TooltipHost content={'Skip to next block of errors or issue'}>
                                  <IconButton disabled={!nextErrorBlockEnabled} className={nextErrorBlockEnabled ? handler.style.errorButton : handler.style.errorButtonDisabled}
                                     style={{ color: errorButtonTextColor, height: 30, fontSize: 19, padding: 9, borderRadius: '4px 0 0 4px' }}
-                                    styles={{rootPressed: {border: 'none', boxShadow: 'none'}}} 
+                                    styles={{ rootPressed: { border: 'none', boxShadow: 'none' } }}
                                     iconProps={{ iconName: 'DoubleChevronDown' }}
                                     onClick={() => {
                                        nextErrorBlock();
                                     }} />
                               </TooltipHost>
-                                 <div style={{backgroundColor: errorButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }}></div>
+                              <div style={{ backgroundColor: errorButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }}></div>
                            </Stack>
                            <TooltipHost content={'Skip to previous block of errors or issue'}>
                               <IconButton disabled={!prevErrorBlockEnabled} className={prevErrorBlockEnabled ? handler.style.errorButton : handler.style.errorButtonDisabled}
-                                 style={{ color: errorButtonTextColor, height: 30, fontSize: 19, padding: 9,  borderRadius: '0 4px 4px 0'}} 
+                                 style={{ color: errorButtonTextColor, height: 30, fontSize: 19, padding: 9, borderRadius: '0 4px 4px 0' }}
                                  iconProps={{ iconName: 'DoubleChevronUp' }}
                                  onClick={(event: any) => {
                                     event?.stopPropagation();
@@ -1234,22 +1239,22 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
 
 
                         <Stack horizontal verticalAlign='center' style={{ paddingLeft: 12 }} >
-                           <Stack horizontal verticalAlign='center' style={{position: 'relative'}}>
-                              <TooltipHost content={nextWarningEnabled ? 'Navigate to next warning': ''}>
+                           <Stack horizontal verticalAlign='center' style={{ position: 'relative' }}>
+                              <TooltipHost content={nextWarningEnabled ? 'Navigate to next warning' : ''}>
                                  <DefaultButton disabled={!nextWarningEnabled} className={nextWarningEnabled ? handler.style.warningButton : handler.style.warningButtonDisabled}
                                     text={`${warningsText} ${warnings.length === 1 ? "Warning" : "Warnings"}`}
                                     onClick={() => {
                                        nextWarning();
                                     }}
-                                    style={{ color: warnings.length ? warningButtonTextColor : buttonNoneTextColor, height: 30, fontSize: 19, paddingLeft:  warnings.length ? 12 : 8, borderRadius: warnings.length ? '4px 0 0 4px': '4px' }} >
+                                    style={{ color: warnings.length ? warningButtonTextColor : buttonNoneTextColor, height: 30, fontSize: 19, paddingLeft: warnings.length ? 12 : 8, borderRadius: warnings.length ? '4px 0 0 4px' : '4px' }} >
                                     {!!warnings.length && <Icon style={{ fontSize: 19, paddingLeft: 4, paddingRight: 0 }} iconName='ChevronDown' />}
                                  </DefaultButton>
-                              </TooltipHost>     
-                              {!!warnings.length && <div style={{backgroundColor: warningButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }} />}
+                              </TooltipHost>
+                              {!!warnings.length && <div style={{ backgroundColor: warningButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }} />}
                            </Stack>
                            {!!warnings.length && <Stack>
                               <TooltipHost content={'Navigate to previous warning'}>
-                                 <IconButton disabled={!prevWarningEnabled} className={prevWarningEnabled ? handler.style.warningButton : handler.style.warningButtonDisabled} style={{ height: 30, fontSize: 19, padding: 2, color: warningButtonTextColor, borderRadius: '0 4px 4px 0'}} iconProps={{ iconName: 'ChevronUp' }} onClick={(event: any) => {
+                                 <IconButton disabled={!prevWarningEnabled} className={prevWarningEnabled ? handler.style.warningButton : handler.style.warningButtonDisabled} style={{ height: 30, fontSize: 19, padding: 2, color: warningButtonTextColor, borderRadius: '0 4px 4px 0' }} iconProps={{ iconName: 'ChevronUp' }} onClick={(event: any) => {
                                     event?.stopPropagation();
                                     prevWarning();
                                  }} />
@@ -1257,22 +1262,22 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
                            </Stack>}
                         </Stack>
 
-                        {!!warnings.length && <Stack horizontal verticalAlign='center' style={{paddingLeft: 1}} >
-                           <Stack horizontal verticalAlign='center' style={{position: 'relative'}}>
+                        {!!warnings.length && <Stack horizontal verticalAlign='center' style={{ paddingLeft: 1 }} >
+                           <Stack horizontal verticalAlign='center' style={{ position: 'relative' }}>
                               <TooltipHost content={'Skip to next block of warnings or issue'}>
                                  <IconButton disabled={!nextWarningBlockEnabled} className={nextWarningBlockEnabled ? handler.style.warningButton : handler.style.warningButtonDisabled}
                                     style={{ color: warningButtonTextColor, height: 30, fontSize: 19, padding: 9, borderRadius: '4px 0 0 4px' }}
-                                    styles={{rootPressed: {border: 'none', boxShadow: 'none'}}} 
+                                    styles={{ rootPressed: { border: 'none', boxShadow: 'none' } }}
                                     iconProps={{ iconName: 'DoubleChevronDown' }}
                                     onClick={() => {
                                        nextWarningBlock();
                                     }} />
                               </TooltipHost>
-                                 <div style={{backgroundColor: warningButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }}></div>
+                              <div style={{ backgroundColor: warningButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }}></div>
                            </Stack>
                            <TooltipHost content={'Skip to previous block of warnings or issue'}>
                               <IconButton disabled={!prevWarningBlockEnabled} className={prevWarningBlockEnabled ? handler.style.warningButton : handler.style.warningButtonDisabled}
-                                 style={{ color: warningButtonTextColor, height: 30, fontSize: 19, padding: 9,  borderRadius: '0 4px 4px 0'}} 
+                                 style={{ color: warningButtonTextColor, height: 30, fontSize: 19, padding: 9, borderRadius: '0 4px 4px 0' }}
                                  iconProps={{ iconName: 'DoubleChevronUp' }}
                                  onClick={(event: any) => {
                                     event?.stopPropagation();
@@ -1287,6 +1292,16 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
                      </Stack>
                      <Stack>
                         {logSource.active && <LogProgressIndicator logSource={logSource} />}
+                        {!!stepMessage && <Stack horizontalAlign='center'>
+                           <Stack style={{ paddingLeft: 4 }} horizontal verticalAlign="center" tokens={{ childrenGap: 4 }}>
+                              <Text style={{ fontSize: 11, fontFamily: "Horde Open Sans Semibold" }}>Step:</Text>
+                              <Stack horizontal verticalFill verticalAlign="center" style={{ paddingTop: 2 }} tokens={{ childrenGap: 4 }}>
+                                 {!!stepMessageColor && <FontIcon style={{ fontSize: 13, color: stepMessageColor, paddingTop: 1 }} iconName="Square" />}
+                                 <Text style={{ maxWidth: 190, fontSize: 11, fontFamily: "Horde Open Sans Semibold", overflow: "hidden", textOverflow: "ellipsis" }}>{stepMessage}</Text>
+                              </Stack>
+                           </Stack>
+                        </Stack>}
+
                      </Stack>
                   </Stack>
 
@@ -1305,23 +1320,23 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
                                     validateOnLoad={false}
                                     componentRef={searchBox}
                                     value={searchState.text ? searchState.text : ''}
-                                    onChange={(ev, value) => { setSearchState({...searchState, text: value}); }}
-                                    
+                                    onChange={(ev, value) => { setSearchState({ ...searchState, text: value }); }}
+
                                     onRenderSuffix={
                                        !!searchState.text ? () => (
                                           <Stack verticalAlign="center" horizontalAlign="center" horizontal tokens={{ childrenGap: 2 }} styles={{ root: { padding: 0 } }}>
-                                             <IconButton iconProps={{ iconName: 'Cancel'}} styles={{ root: { padding: 12, height: 20, width: 20 }, icon: { fontSize: 15 } }}
-                                             onClick={() => { doQuery('') }}
+                                             <IconButton iconProps={{ iconName: 'Cancel' }} styles={{ root: { padding: 12, height: 20, width: 20 }, icon: { fontSize: 15 } }}
+                                                onClick={() => { doQuery('') }}
                                              />
-                                             <span className={mergeStyles({ paddingLeft: 1, paddingRight: 7, paddingBottom: 1})}>
+                                             <span className={mergeStyles({ paddingLeft: 1, paddingRight: 7, paddingBottom: 1 })}>
                                                 {searchState?.results ? searchState?.results?.length ? `${curSearchIdx + 1}/${searchState?.results?.length}` : '0/0' : undefined}
-                                             </span>               
+                                             </span>
                                           </Stack>
                                        ) : undefined
                                     }
 
                                     styles={{
-                                       root: { width: 280, fontSize: 12 }, 
+                                       root: { width: 280, fontSize: 12 },
                                        fieldGroup: { borderWidth: 1 },
                                        suffix: { padding: '0 2px', height: 30 }
                                     }}
@@ -1393,7 +1408,7 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
                      </Stack>
                   </Stack>
                   {logTelemetry && !!logSource.agentTelemetry && <AgentTelemetrySparkline handler={logSource.agentTelemetry} />}
-                  {largeLogWarning && <Stack style={{ paddingBottom: 12, paddingTop: 12, margin: 'auto'}}>
+                  {largeLogWarning && <Stack style={{ paddingBottom: 12, paddingTop: 12, margin: 'auto' }}>
                      <MessageBar
                         messageBarType={MessageBarType.warning} isMultiline={false} >
                         <Markdown styles={{ root: { fontSize: 12, fontFamily: "Horde Open Sans Bold" } }}>{largeLogWarningText}</Markdown>

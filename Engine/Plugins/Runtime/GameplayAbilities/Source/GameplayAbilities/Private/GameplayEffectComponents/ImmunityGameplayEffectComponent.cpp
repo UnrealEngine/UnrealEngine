@@ -50,11 +50,6 @@ bool UImmunityGameplayEffectComponent::AllowGameplayEffectApplication(const FAct
 	SCOPE_CYCLE_COUNTER(STAT_HasApplicationImmunityToSpec)
 
 	const UAbilitySystemComponent* ASC = ActiveGEContainer.Owner;
-	if (ASC != ImmunityActiveGEHandle.GetOwningAbilitySystemComponent())
-	{
-		ensureMsgf(false, TEXT("Something went wrong where an ActiveGameplayEffect jumped AbilitySystemComponents"));
-		return false;
-	}
 
 	// ActiveGE can be null (IsPendingRemove) but we could have not yet received OnEffectRemoved. This can happen when applying more effects during its removal.
 	const FActiveGameplayEffect* ActiveGE = ASC->GetActiveGameplayEffect(ImmunityActiveGEHandle);
@@ -62,6 +57,8 @@ bool UImmunityGameplayEffectComponent::AllowGameplayEffectApplication(const FAct
 	{
 		return true;
 	}
+
+	ensureMsgf(ASC == ImmunityActiveGEHandle.GetOwningAbilitySystemComponent(), TEXT("%hs: FActiveGameplayEffectHandle lost its Owning ASC"), __FUNCTION__);
 
 	for (const FGameplayEffectQuery& ImmunityQuery : ImmunityQueries)
 	{

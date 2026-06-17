@@ -7,6 +7,7 @@
 #include "PhysicsProxy/JointConstraintProxy.h"
 #include "Chaos/PBDJointConstraintData.h"
 #include "HAL/ConsoleManager.h"
+#include "PhysicsInterfaceDeclaresCore.h"
 
 namespace ChaosTest
 {
@@ -37,9 +38,9 @@ namespace ChaosTest
 			CVarMomentumPropagation->Set(MomentumPropagation_UnitTestDefault);
 
 			CVarPartialSleepCollisionConstraintsOnly = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.CollisionConstraintsOnly"), false);
-			check(CVarPartialSleepCollisionConstraintsOnly && CVarPartialSleepCollisionConstraintsOnly->IsVariableBool());
-			bPartialSleepCollisionConstraintsOnly_EditorDefault = CVarPartialSleepCollisionConstraintsOnly->GetBool();
-			CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnly_UnitTestDefault);
+			check(CVarPartialSleepCollisionConstraintsOnly && CVarPartialSleepCollisionConstraintsOnly->IsVariableInt());
+			PartialSleepCollisionConstraintsOnly_EditorDefault = CVarPartialSleepCollisionConstraintsOnly->GetInt();
+			CVarPartialSleepCollisionConstraintsOnly->Set(PartialSleepCollisionConstraintsOnly_UnitTestDefault);
 
 			CVarPartialWakePreIntegration = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.PartialWakePreIntegration"), false);
 			check(CVarPartialWakePreIntegration && CVarPartialWakePreIntegration->IsVariableBool());
@@ -71,7 +72,7 @@ namespace ChaosTest
 		{
 			CVarPostStepWake->Set(PostStepWake_EditorDefault);
 			CVarMomentumPropagation->Set(MomentumPropagation_EditorDefault);
-			CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnly_EditorDefault);
+			CVarPartialSleepCollisionConstraintsOnly->Set(PartialSleepCollisionConstraintsOnly_EditorDefault);
 			CVarPartialWakePreIntegration->Set(bPartialWakePreIntegration_EditorDefault);
 			CVarMinMotionlessRatio->Set(MinimumMotionlessThreshold_EditorDefault);
 			CVarLinearWakeThresholdMultiplier->Set(LinearWakeThresholdMultiplier_EditorDefault);
@@ -82,7 +83,7 @@ namespace ChaosTest
 		// Default values for unit testing
 		FRealSingle PostStepWake_UnitTestDefault = 0.0f;
 		FRealSingle MomentumPropagation_UnitTestDefault = 0.0f;
-		bool bPartialSleepCollisionConstraintsOnly_UnitTestDefault = false;
+		int32 PartialSleepCollisionConstraintsOnly_UnitTestDefault = 0;
 		bool bPartialWakePreIntegration_UnitTestDefault = false;
 		FRealSingle MinimumMotionlessThreshold_UnitTestDefault = 0.0f;
 		FRealSingle LinearWakeThresholdMultiplier_UnitTestDefault = 1.0f;
@@ -92,7 +93,7 @@ namespace ChaosTest
 		// Storage for default values editor hard-coded in IslandManager.cpp
 		FRealSingle PostStepWake_EditorDefault;
 		FRealSingle MomentumPropagation_EditorDefault;
-		bool bPartialSleepCollisionConstraintsOnly_EditorDefault;
+		int32 PartialSleepCollisionConstraintsOnly_EditorDefault;
 		bool bPartialWakePreIntegration_EditorDefault;
 		FRealSingle MinimumMotionlessThreshold_EditorDefault;
 		FRealSingle LinearWakeThresholdMultiplier_EditorDefault;
@@ -116,6 +117,7 @@ namespace ChaosTest
 	public:
 		FSleepingTest(const bool bPartialSleeping)
 			: MaterialData()
+			, NoSleepMaterialData()
 			, FloorProxy()
 			, ParticleProxies()
 			, ParticleHandles()
@@ -123,7 +125,7 @@ namespace ChaosTest
 			, TickCount(0)
 			, CVarPartialSleeping()
 		{
-			// Create a new material before creating the solver
+			// Create materials before creating the solver so they are included in SimMaterials
 			FMaterialHandle MaterialHandle = FPhysicalMaterialManager::Get().Create();
 			FPhysicsMaterial* PhysicsMaterial = MaterialHandle.Get();
 			PhysicsMaterial->Friction = 0.7;
@@ -134,6 +136,17 @@ namespace ChaosTest
 			PhysicsMaterial->SleepingAngularThreshold = 0.05;
 			PhysicsMaterial->SleepCounterThreshold = 4;
 			MaterialData.Materials.Add(MaterialHandle);
+
+			FMaterialHandle NoSleepMaterialHandle = FPhysicalMaterialManager::Get().Create();
+			FPhysicsMaterial* NoSleepPhysicsMaterial = NoSleepMaterialHandle.Get();
+			NoSleepPhysicsMaterial->Friction = 0.7;
+			NoSleepPhysicsMaterial->StaticFriction = 0.0;
+			NoSleepPhysicsMaterial->Restitution = 0.0;
+			NoSleepPhysicsMaterial->Density = 1.0;
+			NoSleepPhysicsMaterial->SleepingLinearThreshold = 0.0;
+			NoSleepPhysicsMaterial->SleepingAngularThreshold = 0.0;
+			NoSleepPhysicsMaterial->SleepCounterThreshold = 4;
+			NoSleepMaterialData.Materials.Add(NoSleepMaterialHandle);
 
 			Module = FChaosSolversModule::GetModule();
 			Solver = Module->CreateSolver(nullptr, /*AsyncDt=*/-1);
@@ -204,7 +217,7 @@ namespace ChaosTest
 			return BoxParticle;
 		}
 
-		FRigidBodyHandle_External* MakeCube(const FVec3& Position, const FReal Size = 200, const FReal Mass = 1)
+		FRigidBodyHandle_External* MakeCube(const FVec3& Position, const FReal Size = 200, const FReal Mass = 1, const FMaterialData* OverrideMaterialData = nullptr)
 		{
 			FSingleParticlePhysicsProxy* CubeProxy = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
 			FRigidBodyHandle_External* CubeParticle = &CubeProxy->GetGameThreadAPI();
@@ -216,9 +229,10 @@ namespace ChaosTest
 			CubeParticle->SetX(Position);
 			SetCubeInertiaTensor(*CubeParticle, /*Dimension=*/Size, /*Mass=*/Mass);
 			ChaosTest::SetParticleSimDataToCollide({ CubeProxy->GetParticle_LowLevel() });
+			const FMaterialData& ShapeMaterial = OverrideMaterialData ? *OverrideMaterialData : MaterialData;
 			for (const TUniquePtr<FPerShapeData>& Shape : CubeParticle->ShapesArray())
 			{
-				Shape->SetMaterialData(MaterialData);
+				Shape->SetMaterialData(ShapeMaterial);
 			}
 
 			ParticleProxies.Add(CubeProxy);
@@ -390,6 +404,7 @@ namespace ChaosTest
 		}
 
 		FMaterialData MaterialData;
+		FMaterialData NoSleepMaterialData;
 
 		FSingleParticlePhysicsProxy* FloorProxy;
 		TArray<FSingleParticlePhysicsProxy*> ParticleProxies;
@@ -1384,9 +1399,9 @@ namespace ChaosTest
 	// Since joint constraints don't support partial sleeping, the entire island wakes up.
 	TEST_P(SleepingTests, PartiallySleepingIslandWithJoints)
 	{
-		const bool bPartialSleepCollisionConstraintsOnly = GetParam();
-		const bool bPartialSleepCollisionConstraintsOnlyDefault = CVarPartialSleepCollisionConstraintsOnly->GetBool();
-		CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnly);
+		const int32 PartialSleepCollisionConstraintsOnly = GetParam() ? 1 : 0;
+		const int32 PartialSleepCollisionConstraintsOnlyDefault = CVarPartialSleepCollisionConstraintsOnly->GetInt();
+		CVarPartialSleepCollisionConstraintsOnly->Set(PartialSleepCollisionConstraintsOnly);
 
 		const bool bPartialSleepEnabled = true;
 		FSleepingTest Test(bPartialSleepEnabled);
@@ -1400,7 +1415,7 @@ namespace ChaosTest
 
 		Test.Advance();
 
-		if (bPartialSleepCollisionConstraintsOnly)
+		if (PartialSleepCollisionConstraintsOnly == 1)
 		{
 			// All particles wake up since the connecting constraints don't support partial sleeping
 			for (int32 Id = 1; Id < Test.ParticleHandles.Num(); ++Id)
@@ -1409,7 +1424,7 @@ namespace ChaosTest
 				EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Dynamic);
 			}
 		}
-		else
+		else if (PartialSleepCollisionConstraintsOnly == 0)
 		{
 			// Partial sleep supported, no state change
 			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Static);
@@ -1418,16 +1433,15 @@ namespace ChaosTest
 			EXPECT_TRUE(Test.ParticleHandles[3]->ObjectState() == EObjectStateType::Sleeping);
 			EXPECT_TRUE(Test.ParticleHandles[4]->ObjectState() == EObjectStateType::Dynamic);
 		}
-		CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnlyDefault);
+		CVarPartialSleepCollisionConstraintsOnly->Set(PartialSleepCollisionConstraintsOnlyDefault);
 	}
 
-	// TODO: Test with CVars::bChaosSolverPartialSleepCollisionConstraintsOnly == true
 	// Same as PartiallySleepingIslandWithJoints, just assign a different particle to be awake.
 	TEST_P(SleepingTests, PartiallySleepingIslandWithJoints_2)
 	{
-		const bool bPartialSleepCollisionConstraintsOnly = GetParam();
-		const bool bPartialSleepCollisionConstraintsOnlyDefault = CVarPartialSleepCollisionConstraintsOnly->GetBool();
-		CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnly);
+		const int32 PartialSleepCollisionConstraintsOnly = GetParam() ? 1 : 0;
+		const int32 PartialSleepCollisionConstraintsOnlyDefault = CVarPartialSleepCollisionConstraintsOnly->GetInt();
+		CVarPartialSleepCollisionConstraintsOnly->Set(PartialSleepCollisionConstraintsOnly);
 
 		const bool bPartialSleepEnabled = true;
 		FSleepingTest Test(bPartialSleepEnabled);
@@ -1441,7 +1455,7 @@ namespace ChaosTest
 
 		Test.Advance();
 
-		if (bPartialSleepCollisionConstraintsOnly)
+		if (PartialSleepCollisionConstraintsOnly == 1)
 		{
 			// All particles wake up since the connecting constraints don't support partial sleeping
 			for (int32 Id = 1; Id < Test.ParticleHandles.Num(); ++Id)
@@ -1450,7 +1464,7 @@ namespace ChaosTest
 				EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Dynamic);
 			}
 		}
-		else
+		else if (PartialSleepCollisionConstraintsOnly == 0)
 		{
 			// Partial sleep supported, no state change
 			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Static);
@@ -1459,7 +1473,7 @@ namespace ChaosTest
 			EXPECT_TRUE(Test.ParticleHandles[3]->ObjectState() == EObjectStateType::Sleeping);
 			EXPECT_TRUE(Test.ParticleHandles[4]->ObjectState() == EObjectStateType::Sleeping);
 		}
-		CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnlyDefault);
+		CVarPartialSleepCollisionConstraintsOnly->Set(PartialSleepCollisionConstraintsOnlyDefault);
 	}
 
 	// TODO: Test with CVars::bChaosSolverPartialSleepCollisionConstraintsOnly == true
@@ -1467,9 +1481,9 @@ namespace ChaosTest
 	// Since all constraints already sleep, the entire island remains asleep.
 	TEST_P(SleepingTests, FullySleepingIslandWithJoints)
 	{
-		const bool bPartialSleepCollisionConstraintsOnly = GetParam();
-		const bool bPartialSleepCollisionConstraintsOnlyDefault = CVarPartialSleepCollisionConstraintsOnly->GetBool();
-		CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnly);
+		const int32 PartialSleepCollisionConstraintsOnly = GetParam() ? 1 : 0;
+		const int32 PartialSleepCollisionConstraintsOnlyDefault = CVarPartialSleepCollisionConstraintsOnly->GetInt();
+		CVarPartialSleepCollisionConstraintsOnly->Set(PartialSleepCollisionConstraintsOnly);
 
 		const bool bPartialSleepEnabled = true;
 		FSleepingTest Test(bPartialSleepEnabled);
@@ -1489,7 +1503,103 @@ namespace ChaosTest
 			const FRigidBodyHandle_External* ParticleHandle = Test.ParticleHandles[Id];
 			EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Sleeping);
 		}
-		CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnlyDefault);
+		CVarPartialSleepCollisionConstraintsOnly->Set(PartialSleepCollisionConstraintsOnlyDefault);
+	}
+
+	TEST_P(SleepingTests, StackOfCubesNeverSleep)
+	{
+		const bool bPartialSleeping = GetParam();
+		FSleepingTest Test(bPartialSleeping);
+
+		// This test builds the stack top-down to reverse the processing order SleepNonMovingParticles() vs level information.
+		// If we build the stack bottom-up, we always put particles to sleep bottom-up. 
+		// This hides issues with sleeping particles on top of particles which cannot sleep.
+		const int32 Num = 6;
+		const FReal Size = 200;
+		const FVec3 Pos = FVec3(0);
+		const FReal InitialHeight = Size / 2.0f;
+		for (int32 Id = Num - 1; Id >= 0; --Id)
+		{
+			const FReal Z = InitialHeight + Size * Id;
+			Test.MakeCube(Pos + FVec3(0, 0, Z), Size);
+		}
+		Test.MakeFloor();
+
+		// Tick once to create constraints
+		Test.Advance();
+
+		// The SingleParticlePhysicsProxy will automatically update sleep thresholds when calling SetSleepType.
+		Test.ParticleHandles[2]->SetSleepType(ESleepType::NeverSleep);
+
+		for (int32 Tick = 0; Tick < 200; ++Tick)
+		{
+			Test.Advance();
+		}
+
+		if (bPartialSleeping)
+		{
+			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[1]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[2]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[3]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[4]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[5]->ObjectState() == EObjectStateType::Sleeping);
+		}
+		else
+		{
+			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[1]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[2]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[3]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[4]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[5]->ObjectState() == EObjectStateType::Dynamic);
+		}
+	}
+
+	TEST_P(SleepingTests, StackOfCubesZeroSleepThreshold)
+	{
+		const bool bPartialSleeping = GetParam();
+		FSleepingTest Test(bPartialSleeping);
+
+		// Build the stack from top to bottom so that the island manager processes sleeping from highest to lowest level.
+		// Inject one cube into the stack that has zero sleep threshold.
+		// All levels above should remain awake.
+		const FReal Size = 200;
+		const int32 Num = 6;
+		Test.MakeFloor();
+		const FReal InitialHeight = Size / 2.0f;
+		for (int32 Id = Num - 1; Id >= 0; --Id)
+		{
+			// ParticleHandles[2] cannot sleep (3rd cube from bottom starting from 0)
+			const FMaterialData* OverrideMaterialData = (Id == 3) ? &Test.NoSleepMaterialData : nullptr;
+			const FReal Z = InitialHeight + Size * Id;
+			Test.MakeCube(FVec3(0, 0, Z), Size, 1, OverrideMaterialData);
+		}
+
+		for (int32 Tick = 0; Tick < 200; ++Tick)
+		{
+			Test.Advance();
+		}
+
+		if (bPartialSleeping)
+		{
+			// ParticleHandles[2] keeps all cubes above and one cube below awake
+			EXPECT_TRUE(Test.ParticleHandles[5]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[4]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[3]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[2]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[1]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Dynamic);
+		}
+		else
+		{
+			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[1]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[2]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[3]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[4]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[5]->ObjectState() == EObjectStateType::Dynamic);
+		}
 	}
 
 	INSTANTIATE_TEST_SUITE_P(, SleepingTests, testing::Bool());

@@ -4,6 +4,8 @@
 #include "BackChannelCommon.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
+#include "IPAddress.h"
+#include "SocketSubsystem.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Sockets.h"
@@ -84,7 +86,7 @@ void FBackChannelConnection::Close()
 	FScopeLock Lock(&SocketMutex);
 	if (Socket)
 	{
-		UE_LOG(LogBackChannel, Log, TEXT("Closing connection %s"), *Socket->GetDescription());
+		UE_LOGF(LogBackChannel, Log, "Closing connection %ls", *Socket->GetDescription());
 		Socket->Close();
 		ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->DestroySocket(Socket);
 		Socket = nullptr;
@@ -102,7 +104,7 @@ void FBackChannelConnection::CloseWithError(const TCHAR* Error, FSocket* InSocke
 
 	FString SockDesc = InSocket != nullptr ? InSocket->GetDescription() : TEXT("(No Socket)");
 
-	UE_LOG(LogBackChannel, Error, TEXT("%s, Err: %s, Socket:%s"), Error, SocketErr, *SockDesc);
+	UE_LOGF(LogBackChannel, Error, "%ls, Err: %ls, Socket:%ls", Error, SocketErr, *SockDesc);
 
 	Close();
 }
@@ -119,8 +121,60 @@ bool FBackChannelConnection::Connect(const TCHAR* InEndPoint)
 	IsAttemptingConnection = true;
 
 	FString LocalEndPoint = InEndPoint;
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 
-	FSocket* NewSocket = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateSocket(NAME_Stream, TEXT("FBackChannelConnection Client Socket"));
+	// Parse the endpoint — try IPv4 first (fast path), then fall back to generic parsing for IPv6
+	TSharedPtr<FInternetAddr> TargetAddr;
+	FIPv4Endpoint EndPointv4;
+	if (FIPv4Endpoint::Parse(LocalEndPoint, EndPointv4))
+	{
+		TargetAddr = EndPointv4.ToInternetAddr();
+	}
+	else
+	{
+		// Try generic parsing for IPv6, e.g. "[::1]:2049"
+		FString AddressPart;
+		int32 Port = 0;
+		if (LocalEndPoint.StartsWith(TEXT("[")))
+		{
+			// Format: [IPv6Address]:Port
+			int32 CloseBracket;
+			if (LocalEndPoint.FindChar(TEXT(']'), CloseBracket))
+			{
+				AddressPart = LocalEndPoint.Mid(1, CloseBracket - 1);
+				FString PortStr = LocalEndPoint.Mid(CloseBracket + 1);
+				if (PortStr.StartsWith(TEXT(":")))
+				{
+					LexFromString(Port, *PortStr.Mid(1));
+				}
+			}
+		}
+
+		if (!AddressPart.IsEmpty())
+		{
+			if (Port <= 0 || Port > 65535)
+			{
+				UE_LOGF(LogBackChannel, Error, "Invalid or missing port in endpoint '%ls'", InEndPoint);
+				return false;
+			}
+
+			TargetAddr = SocketSubsystem->GetAddressFromString(AddressPart);
+			if (TargetAddr.IsValid())
+			{
+				TargetAddr->SetPort(Port);
+			}
+		}
+	}
+
+	if (!TargetAddr.IsValid())
+	{
+		UE_LOGF(LogBackChannel, Error, "Failed to parse endpoint '%ls'", InEndPoint);
+		return false;
+	}
+
+	// Create socket with the correct protocol family for the target address
+	FName ProtocolType = TargetAddr->GetProtocolType();
+	FSocket* NewSocket = SocketSubsystem->CreateSocket(NAME_Stream, TEXT("FBackChannelConnection Client Socket"), ProtocolType);
 	if (NewSocket)
 	{
 		NewSocket->SetNonBlocking();
@@ -128,18 +182,11 @@ bool FBackChannelConnection::Connect(const TCHAR* InEndPoint)
 		// set buffer sizes
 		SetSocketBufferSizes(NewSocket, SendBufferSize, ReceiveBufferSize);
 
-		bool Success = false;
-
-		FIPv4Endpoint EndPointv4;
-		// Check for a valid IPv4 address string
-		if (FIPv4Endpoint::Parse(LocalEndPoint, EndPointv4))
-		{
-			Success = NewSocket->Connect(*EndPointv4.ToInternetAddr());
-		}
+		bool Success = NewSocket->Connect(*TargetAddr);
 
 		if (!Success)
 		{
-			ESocketErrors LastErr = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLastErrorCode();
+			ESocketErrors LastErr = SocketSubsystem->GetLastErrorCode();
 
 			if (LastErr == SE_EINPROGRESS || LastErr == SE_EWOULDBLOCK)
 			{
@@ -147,20 +194,19 @@ bool FBackChannelConnection::Connect(const TCHAR* InEndPoint)
 			}
 			else
 			{
-				UE_LOG(LogBackChannel, Log, TEXT("Connect failed with error code (%d) error (%s)"), LastErr, ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetSocketError(LastErr));
+				UE_LOGF(LogBackChannel, Warning, "Connect failed with error code (%d) error (%ls)", LastErr, SocketSubsystem->GetSocketError(LastErr));
 			}
 		}
 
 		if (Success)
 		{
-			UE_LOG(LogBackChannel, Log, TEXT("Opening connection to %s (localport: %d)"), *NewSocket->GetDescription(), NewSocket->GetPortNo());
+			UE_LOGF(LogBackChannel, Log, "Opening connection to %ls (localport: %d)", *NewSocket->GetDescription(), NewSocket->GetPortNo());
 			Attach(NewSocket);
 		}
 		else
 		{
-
 			CloseWithError(*FString::Printf(TEXT("Failed to open connection to %s."), InEndPoint), NewSocket);
-			ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->DestroySocket(NewSocket);
+			SocketSubsystem->DestroySocket(NewSocket);
 		}
 	}
 
@@ -208,11 +254,11 @@ void FBackChannelConnection::SetSocketBufferSizes(FSocket* NewSocket, int32 Desi
 	
 	if (AllocatedSendSize != DesiredSendSize)
 	{
-		UE_LOG(LogBackChannel, Warning, TEXT("Wanted send buffer of %d for %s but OS only allowed %d"), DesiredSendSize, *NewSocket->GetDescription(), AllocatedSendSize);
+		UE_LOGF(LogBackChannel, Warning, "Wanted send buffer of %d for %ls but OS only allowed %d", DesiredSendSize, *NewSocket->GetDescription(), AllocatedSendSize);
 	}
 	else
 	{
-		UE_LOG(LogBackChannel, Log, TEXT("Set send buffer to %d bytes for %s"), AllocatedSendSize, *NewSocket->GetDescription());
+		UE_LOGF(LogBackChannel, Log, "Set send buffer to %d bytes for %ls", AllocatedSendSize, *NewSocket->GetDescription());
 	}
 	
 	bWasSet = false;
@@ -233,11 +279,11 @@ void FBackChannelConnection::SetSocketBufferSizes(FSocket* NewSocket, int32 Desi
 	
 	if (AllocatedReceiveSize != DesiredReceiveSize)
 	{
-		UE_LOG(LogBackChannel, Warning, TEXT("Wanted receive buffer of %d for %s but OS only allowed %d"), DesiredReceiveSize, *NewSocket->GetDescription(), AllocatedReceiveSize);
+		UE_LOGF(LogBackChannel, Warning, "Wanted receive buffer of %d for %ls but OS only allowed %d", DesiredReceiveSize, *NewSocket->GetDescription(), AllocatedReceiveSize);
 	}
 	else
 	{
-		UE_LOG(LogBackChannel, Log, TEXT("Set receive buffer to %d bytes for %s"), AllocatedSendSize, *NewSocket->GetDescription());
+		UE_LOGF(LogBackChannel, Log, "Set receive buffer to %d bytes for %ls", AllocatedSendSize, *NewSocket->GetDescription());
 	}
 }
 
@@ -246,11 +292,38 @@ bool FBackChannelConnection::Listen(const int16 Port)
 	FScopeLock Lock(&SocketMutex);
 
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	FSocket* NewSocket = SocketSubsystem->CreateSocket(NAME_Stream, TEXT("FBackChannelConnection Client Socket"));
+
+	// Try IPv6 dual-stack first (accepts both IPv4 and IPv6 connections)
+	FSocket* NewSocket = nullptr;
+	TSharedRef<FInternetAddr> BindAddr = SocketSubsystem->CreateInternetAddr();
+
+#if PLATFORM_HAS_BSD_IPV6_SOCKETS
+	NewSocket = SocketSubsystem->CreateSocket(NAME_Stream, TEXT("FBackChannelConnection Listener"), FNetworkProtocolTypes::IPv6);
+	if (NewSocket)
+	{
+		// Platform socket subsystems already set IPV6_V6ONLY=false in CreateSocket(),
+		// enabling dual-stack: this IPv6 socket will accept IPv4 connections too.
+
+		// Bind to IPv6 any-address (::)
+		BindAddr = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv6);
+		BindAddr->SetAnyAddress();
+		BindAddr->SetPort(Port);
+	}
+#endif
+
+	if (!NewSocket)
+	{
+		// Fall back to IPv4-only
+		NewSocket = SocketSubsystem->CreateSocket(NAME_Stream, TEXT("FBackChannelConnection Listener"), FNetworkProtocolTypes::IPv4);
+		if (NewSocket)
+		{
+			FIPv4Endpoint Endpoint(FIPv4Address::Any, Port);
+			BindAddr = Endpoint.ToInternetAddr();
+		}
+	}
+
 	if (NewSocket != nullptr)
 	{
-		FIPv4Endpoint Endpoint(FIPv4Address::Any, Port);
-
 		bool Error = !NewSocket->SetReuseAddr(true);
 
 		if (!Error)
@@ -263,10 +336,9 @@ bool FBackChannelConnection::Listen(const int16 Port)
 			Error = !NewSocket->SetNonBlocking();
 		}
 
-
 		if (!Error)
 		{
-			Error = !NewSocket->Bind(*Endpoint.ToInternetAddr());
+			Error = !NewSocket->Bind(*BindAddr);
 		}
 
 		if (!Error)
@@ -289,12 +361,12 @@ bool FBackChannelConnection::Listen(const int16 Port)
 	{
 		const TCHAR* SocketErr = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetSocketError(SE_GET_LAST_ERROR_CODE);
 
-		UE_LOG(LogBackChannel, Error, TEXT("Failed to open socket on port %d. Err: %s"), Port, SocketErr);
+		UE_LOGF(LogBackChannel, Error, "Failed to open socket on port %d. Err: %ls", Port, SocketErr);
 		CloseWithError(*FString::Printf(TEXT("Failed to start listening on port %d"), Port));
 	}
 	else
 	{
-		UE_LOG(LogBackChannel, Log, TEXT("Listening on %s (localport: %d)"), *NewSocket->GetDescription(), NewSocket->GetPortNo());
+		UE_LOGF(LogBackChannel, Log, "Listening on %ls (localport: %d)", *NewSocket->GetDescription(), NewSocket->GetPortNo());
 		Attach(NewSocket);
 		IsListener = true;
 	}
@@ -308,7 +380,7 @@ bool FBackChannelConnection::WaitForConnection(double InTimeout, TFunction<bool(
 
 	if (!Socket)
 	{
-		UE_LOG(LogBackChannel, Error, TEXT("Connection has no socket. Call Listen/Connect before WaitForConnection"));
+		UE_LOGF(LogBackChannel, Error, "Connection has no socket. Call Listen/Connect before WaitForConnection");
 		return false;
 	}
 
@@ -338,7 +410,7 @@ bool FBackChannelConnection::WaitForConnection(double InTimeout, TFunction<bool(
 			else
 			{
 				const TCHAR* SocketErr = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetSocketError(Err);
-				UE_LOG(LogBackChannel, Warning, TEXT("Socket has error %s"), SocketErr);
+				UE_LOGF(LogBackChannel, Warning, "Socket has error %ls", SocketErr);
 			}
 		}
 		else
@@ -352,7 +424,7 @@ bool FBackChannelConnection::WaitForConnection(double InTimeout, TFunction<bool(
 	{
 		if (HasConnection)
 		{
-			UE_LOG(LogBackChannel, Log, TEXT("Found connection on %s"), *Socket->GetDescription());
+			UE_LOGF(LogBackChannel, Log, "Found connection on %ls", *Socket->GetDescription());
 
 			if (IsListener == false)
 			{
@@ -379,12 +451,12 @@ bool FBackChannelConnection::WaitForConnection(double InTimeout, TFunction<bool(
 
 					if (InDelegate(BCConnection) == false)
 					{
-						UE_LOG(LogBackChannel, Warning, TEXT("Calling code rejected connection on %s"), *Socket->GetDescription());
+						UE_LOGF(LogBackChannel, Warning, "Calling code rejected connection on %ls", *Socket->GetDescription());
 						BCConnection->Close();
 					}
 					else
 					{
-						UE_LOG(LogBackChannel, Log, TEXT("Accepted connection from %s on %s"), *RemoteAddress->ToString(true),  *Socket->GetDescription());
+						UE_LOGF(LogBackChannel, Log, "Accepted connection from %ls on %ls", *RemoteAddress->ToString(true),  *Socket->GetDescription());
 					}
 				}
 			}
@@ -428,7 +500,7 @@ int32 FBackChannelConnection::SendData(const void* InData, const int32 InSize)
 		{
 			ESocketErrors LastError = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLastErrorCode();
 			const TCHAR* SocketErr = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetSocketError(LastError);
-			UE_CLOG(GBackChannelLogErrors, LogBackChannel, Error, TEXT("Failed to send %d bytes of data to %s. Err: %s"), InSize, *GetDescription(), SocketErr);
+			UE_CLOGF(GBackChannelLogErrors, LogBackChannel, Error, "Failed to send %d bytes of data to %ls. Err: %ls", InSize, *GetDescription(), SocketErr);
 		}
 
 		ConnectionStats.Errors++;
@@ -441,7 +513,7 @@ int32 FBackChannelConnection::SendData(const void* InData, const int32 InSize)
 		ConnectionStats.LastSuccessTime = FPlatformTime::Seconds();
 		ConnectionStats.LastSendTime = ConnectionStats.LastSuccessTime;
 
-		UE_CLOG(GBackChannelLogPackets, LogBackChannel, Log, TEXT("Sent %d bytes of data"), BytesSent);
+		UE_CLOGF(GBackChannelLogPackets, LogBackChannel, Log, "Sent %d bytes of data", BytesSent);
 	}
 	return BytesSent;
 }
@@ -466,7 +538,7 @@ int32 FBackChannelConnection::ReceiveData(void* OutBuffer, const int32 BufferSiz
 		ConnectionStats.BytesReceived += BytesRead;
 		ConnectionStats.LastSuccessTime = FPlatformTime::Seconds();
 		ConnectionStats.LastReceiveTime = ConnectionStats.LastSuccessTime;
-		UE_CLOG(GBackChannelLogPackets, LogBackChannel, Log, TEXT("Received %d bytes of data"), BytesRead);
+		UE_CLOGF(GBackChannelLogPackets, LogBackChannel, Log, "Received %d bytes of data", BytesRead);
 	}
 	else if (BytesRead < 0)
 	{

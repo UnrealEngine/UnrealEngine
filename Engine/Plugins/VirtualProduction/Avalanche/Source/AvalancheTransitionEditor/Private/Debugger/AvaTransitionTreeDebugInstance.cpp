@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_STATETREE_DEBUGGER
-
 #include "AvaTransitionTreeDebugInstance.h"
+
+#if UE_AVA_WITH_TRANSITION_DEBUG
+
 #include "Extensions/IAvaTransitionDebuggableExtension.h"
 #include "StateTreeExecutionTypes.h"
 
@@ -72,4 +73,4 @@ void FAvaTransitionTreeDebugInstance::Reset()
 	Debuggables.Reset();
 }
 
-#endif // WITH_STATETREE_DEBUGGER
+#endif // UE_AVA_WITH_TRANSITION_DEBUG

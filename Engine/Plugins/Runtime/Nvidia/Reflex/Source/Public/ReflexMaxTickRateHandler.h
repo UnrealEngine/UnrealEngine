@@ -9,7 +9,7 @@
 class FReflexMaxTickRateHandler : public IMaxTickRateHandlerModule, public FSelfRegisteringExec
 {
 public:
-	virtual ~FReflexMaxTickRateHandler() {}
+	virtual ~FReflexMaxTickRateHandler() = default;
 
 	virtual void Initialize() override;
 	virtual void SetEnabled(bool bInEnabled) override;

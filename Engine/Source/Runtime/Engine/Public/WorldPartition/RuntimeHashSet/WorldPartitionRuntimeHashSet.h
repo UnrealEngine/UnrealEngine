@@ -2,9 +2,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Math/StaticSpatialIndex.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
 #include "WorldPartition/RuntimeHashSet/RuntimePartition.h"
-#include "WorldPartition/RuntimeHashSet/StaticSpatialIndex.h"
 #include "WorldPartitionRuntimeHashSet.generated.h"
 
 #define UE_API ENGINE_API
@@ -58,12 +58,21 @@ struct FRuntimePartitionDesc
 {
 	GENERATED_USTRUCT_BODY()
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+    FRuntimePartitionDesc() = default;
+    ~FRuntimePartitionDesc() = default;
+    FRuntimePartitionDesc(const FRuntimePartitionDesc&) = default;
+    FRuntimePartitionDesc(FRuntimePartitionDesc&&) = default;
+    FRuntimePartitionDesc& operator=(const FRuntimePartitionDesc&) = default;
+    FRuntimePartitionDesc& operator=(FRuntimePartitionDesc&&) = default;
+    PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/** Name for this partition, used to map actors to it through the Actor.RuntimeGrid property  */
 	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Meta = (EditCondition = "MainLayer != nullptr", HideEditConditionToggle))
 	FName Name;
 
 	/** Partition class */
-	//UE_DEPRECATED(5.7, "This property isn't used anymore")
+	UE_DEPRECATED(5.8, "This property is replaced by MainLayer")
 	UPROPERTY()
 	TSubclassOf<URuntimePartition> Class;
 
@@ -91,6 +100,7 @@ struct FRuntimePartitionStreamingData
 
 	void CreatePartitionsSpatialIndex() const;
 	void DestroyPartitionsSpatialIndex() const;
+	bool HasSpatialIndex() const { return SpatialIndex.IsValid() || SpatialIndexForce2D.IsValid() || SpatialIndex2D.IsValid(); }
 
 	ENGINE_API int32 GetLoadingRange() const;
 
@@ -166,10 +176,9 @@ class UWorldPartitionRuntimeHashSet final : public UWorldPartitionRuntimeHash
 public:
 	ENGINE_API virtual bool Draw2D(FWorldPartitionDraw2DContext& DrawContext) const override;
 	ENGINE_API virtual void Draw3D(const TArray<FWorldPartitionStreamingSource>& Sources) const override;
+	ENGINE_API virtual bool ContainsRuntimeHash(const FString& Name) const override;
 	ENGINE_API virtual const FGuid* GetStandaloneHLODActorSourceCellOverride(const FGuid& InActorGuid) const override;
 	ENGINE_API virtual const FGuid* GetCustomHLODActorSourceCellOverride(const FGuid& InActorGuid) const override;
-	ENGINE_API void ForEachHLODLayer(TFunctionRef<bool(FName, FName, int32)> Func) const; // RuntimePartitionName, HLODSetupName, HLODSetupIndex
-	ENGINE_API int32 ComputeHLODHierarchyDepth() const;
 
 #if WITH_EDITOR
 	// Streaming generation interface
@@ -180,7 +189,12 @@ public:
 	ENGINE_API virtual FName GetDefaultGrid() const override;
 	ENGINE_API virtual bool IsValidGrid(FName GridName, const UClass* ActorClass) const override;
 	ENGINE_API virtual bool IsValidHLODLayer(FName GridName, const FSoftObjectPath& HLODLayerPath) const override;
+	ENGINE_API virtual TOptional<FFixedGridInfo> GetFixedGridInfo(FName InGridName) const override;
 	ENGINE_API virtual void DumpStateLog(FHierarchicalLogArchive& Ar) const override;
+	ENGINE_API virtual void ForEachHLODLayer(TFunctionRef<bool(FName, FName, int32)> Func) const override; // RuntimePartitionName, HLODSetupName, HLODSetupIndex
+	ENGINE_API virtual int32 ComputeHLODHierarchyDepth() const override;
+	ENGINE_API virtual FName ResolveRuntimeGridNameForHLODLayer(FName RuntimeGrid, const FSoftObjectPath& HLODLayerPath) const override;
+	ENGINE_API virtual bool CopyGridSetupFrom(const UWorldPartitionRuntimeHash* Other) override;
 #endif
 
 	// Helpers

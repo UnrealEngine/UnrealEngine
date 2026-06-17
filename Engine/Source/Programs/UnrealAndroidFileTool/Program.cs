@@ -1,18 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Diagnostics;
-using System.Reflection;
-using System.IO;
 using System.Collections.Generic;
-using System.Text;
-using System.Linq;
+using System.IO;
 using AutomationTool;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace UnrealAndroidFileTool
 {
@@ -1205,18 +1198,6 @@ namespace UnrealAndroidFileTool
 			int Port = AndroidFileClient.GetDefaultPort();
 			string PackageName = "";
 			string Token = "";
-
-			// Ensure we can resolve any external assemblies as necessary.
-			Assembly? assembly = Assembly.GetEntryAssembly();
-			if (assembly != null)
-			{
-				string? PathToBinariesDotNET = Path.GetDirectoryName(AppContext.BaseDirectory);//assembly.GetOriginalLocation());
-				if (PathToBinariesDotNET != null)
-				{
-					AssemblyUtils.InstallAssemblyResolver(PathToBinariesDotNET);
-					AssemblyUtils.InstallRecursiveAssemblyResolver(PathToBinariesDotNET);
-				}
-			}
 
 			if (args.Length == 0 || (args.Length == 1 && args[0] == "help"))
 			{

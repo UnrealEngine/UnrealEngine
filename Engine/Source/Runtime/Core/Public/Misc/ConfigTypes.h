@@ -10,26 +10,20 @@
 #include "CoreGlobals.h"
 
 
-class FConfigFileHierarchy : public TMap<int32, FUtf8String>
+class FConfigFileHierarchy : public TSparseMap<int32, FUtf8String>
 {
-private:
-	int32 KeyGen = 0;
-
 public:
 	FConfigFileHierarchy();
 
 	friend FArchive& operator<<(FArchive& Ar, FConfigFileHierarchy& ConfigFileHierarchy)
 	{
 		Ar << static_cast<FConfigFileHierarchy::Super&>(ConfigFileHierarchy);
-		Ar << ConfigFileHierarchy.KeyGen;
 		return Ar;
 	}
 
 private:
-	int32 GenerateDynamicKey();
 
 	int32 AddStaticLayer(const FString& Filename, int32 LayerIndex, int32 ExpansionIndex, int32 PlatformIndex, int32 Flags);
-	int32 AddDynamicLayer(const FString& Filename);
 
 	friend class FConfigFile;
 	friend class FConfigContext;
@@ -51,6 +45,7 @@ enum class EConfigLayerFlags : int32
 	RequiresCustomConfig = (1 << 5), // disabled if no custom config specified
 	UseGlobalConfigCache = (1 << 6),
 	UsePluginConfigCache = (1 << 7),
+	Deprecated = (1 << 8), // allowed but will ensure or show some other deprecated message
 };
 ENUM_CLASS_FLAGS(EConfigLayerFlags);
 
@@ -65,6 +60,8 @@ struct FConfigLayer
 	const TCHAR* Path;
 	// Special flag
 	EConfigLayerFlags Flag;
+	// Message to display if a deprecated file is found
+	const FString DeprecatedMessage;
 
 	// Will be cached early on to avoid threading issues
 	uint8 bHasCheckedExist = false;

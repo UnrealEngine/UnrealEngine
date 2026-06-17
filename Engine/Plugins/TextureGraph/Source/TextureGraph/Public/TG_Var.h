@@ -15,7 +15,7 @@ class UTG_Expression;
 template <typename T>
 void TG_Var_SetValueFromString(T& Value, const FString& StrVal)
 {
-	UE_LOG(LogTemp, Warning, TEXT("Need To Implement TG_Var_SetValueFromString"));
+	UE_LOGF(LogTemp, Warning, "Need To Implement TG_Var_SetValueFromString");
 }
 
 
@@ -172,7 +172,7 @@ private:
 
 	struct FConcept
 	{
-		virtual ~FConcept() {}
+		virtual ~FConcept() = default;
 
 		virtual FString LogValue() = 0;
 		virtual void SetValueFromString(const FString& String) = 0;

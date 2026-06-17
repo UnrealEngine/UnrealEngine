@@ -3,6 +3,7 @@
 
 #include "Framework/Views/ITypedTableView.h"
 #include "Templates/SharedPointerFwd.h"
+#include "Textures/SlateIcon.h"
 #include "Widgets/SCompoundWidget.h"
 
 class SDockTab;
@@ -35,6 +36,8 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		TSharedRef<SWidget> GetViewModesMenuWidget();
 		FText GetCurrentViewModeText() const;
 		static FText GetViewModeAsText(ETableViewMode::Type InViewMode);
+		FSlateIcon GetCurrentViewModeIcon() const;
+		static FSlateIcon GetViewModeAsIcon(ETableViewMode::Type InViewMode);
 		
 	private:
 		

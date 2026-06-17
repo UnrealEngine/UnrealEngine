@@ -17,7 +17,6 @@
 UPCGGetLandscapeSettings::UPCGGetLandscapeSettings()
 {
 	Mode = EPCGGetDataFromActorMode::ParseActorComponents;
-	ActorSelector.bShowActorFilter = false;
 	ActorSelector.bIncludeChildren = false;
 	ActorSelector.bShowActorSelectionClass = false;
 	ActorSelector.bSelectMultiple = true;
@@ -272,7 +271,8 @@ FString UPCGGetVirtualTextureSettings::GetAdditionalTitleInformation() const
 TArray<FPCGPinProperties> UPCGGetVirtualTextureSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	PinProperties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::VirtualTexture);
+	FPCGPinProperties& Pin = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultOutputLabel, EPCGDataType::VirtualTexture);
+	Pin.bAllowMultipleData = false; // Must be set after pin properties constructed
 
 	return PinProperties;
 }

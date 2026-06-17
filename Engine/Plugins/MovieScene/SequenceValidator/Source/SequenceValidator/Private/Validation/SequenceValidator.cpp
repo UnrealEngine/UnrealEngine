@@ -123,7 +123,7 @@ void FSequenceValidatorTask::Run()
 
 void FSequenceValidatorTaskRunner::Start(FSequenceValidatorTaskScheduler& InScheduler)
 {
-	UE_LOG(LogSequenceValidator, Log, TEXT("Starting sequence validator runner %d"), RunnerIndex);
+	UE_LOGF(LogSequenceValidator, Log, "Starting sequence validator runner %d", RunnerIndex);
 	bIsRunning = true;
 
 	UE::Tasks::Launch(
@@ -147,7 +147,7 @@ void FSequenceValidatorTaskRunner::ThreadedRun(FSequenceValidatorTaskScheduler& 
 		}
 	}
 
-	UE_LOG(LogSequenceValidator, Log, TEXT("Stopping sequence validator runner %d"), RunnerIndex);
+	UE_LOGF(LogSequenceValidator, Log, "Stopping sequence validator runner %d", RunnerIndex);
 	bIsRunning = false;
 	InScheduler.OnRunnerFinished(RunnerIndex);
 }
@@ -177,7 +177,7 @@ void FSequenceValidatorTaskScheduler::RunQueue(TArrayView<UMovieSceneSequence*> 
 	NextTaskIndex = 0;
 	NumRemainingRunners = NumConcurrentTasks;
 
-	UE_LOG(LogSequenceValidator, Log, TEXT("Preparing %d sequence validator runners"), NumConcurrentTasks);
+	UE_LOGF(LogSequenceValidator, Log, "Preparing %d sequence validator runners", NumConcurrentTasks);
 	TArray<FSequenceValidatorTaskRunner> Runners;
 	Runners.Reserve(NumConcurrentTasks); // Important: we don't want runners to be re-allocated elsewhere once they start.
 	for (int32 RunnerIndex = 0; RunnerIndex < NumConcurrentTasks; ++RunnerIndex)
@@ -191,7 +191,7 @@ void FSequenceValidatorTaskScheduler::RunQueue(TArrayView<UMovieSceneSequence*> 
 		MainSignal->Wait();
 	}
 
-	UE_LOG(LogSequenceValidator, Log, TEXT("All sequence validator runners finished!"));
+	UE_LOGF(LogSequenceValidator, Log, "All sequence validator runners finished!");
 	const bool bAllRunnersFinished = Algo::AllOf(Runners, 
 			[](const FSequenceValidatorTaskRunner& InRunner)
 			{
@@ -253,7 +253,7 @@ FSequenceValidatorTask* FSequenceValidatorTaskScheduler::AcquireNextTask(int32 I
 	const int32 CurrentTaskIndex = NewNextTaskIndex - 1;
 	if (CurrentTaskIndex < Tasks.Num())
 	{
-		UE_LOG(LogSequenceValidator, Log, TEXT("Dispatching sequence validation task %d to runner %d"), CurrentTaskIndex, InRunnerIndex);
+		UE_LOGF(LogSequenceValidator, Log, "Dispatching sequence validation task %d to runner %d", CurrentTaskIndex, InRunnerIndex);
 		return &Tasks[CurrentTaskIndex];
 	}
 	return nullptr;
@@ -262,7 +262,7 @@ FSequenceValidatorTask* FSequenceValidatorTaskScheduler::AcquireNextTask(int32 I
 void FSequenceValidatorTaskScheduler::OnRunnerFinished(int32 InRunnerIndex)
 {
 	const int32 NewNumRemainingRunners = FPlatformAtomics::InterlockedDecrement(&NumRemainingRunners);
-	UE_LOG(LogSequenceValidator, Log, TEXT("Sequence validator runner %d finished, %d runners remaining"), InRunnerIndex, NewNumRemainingRunners);
+	UE_LOGF(LogSequenceValidator, Log, "Sequence validator runner %d finished, %d runners remaining", InRunnerIndex, NewNumRemainingRunners);
 	if (NewNumRemainingRunners == 0)
 	{
 		MainSignal->Trigger();

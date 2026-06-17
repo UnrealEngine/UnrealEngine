@@ -9,6 +9,7 @@
 #include "NiagaraSystemSimulation.h"
 #include "NiagaraTypes.h"
 #include "NiagaraParameterCollection.h"
+#include "NiagaraParameterCollectionResolver.h"
 #include "NiagaraSystemInstance.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/GameViewportClient.h"
@@ -28,6 +29,7 @@
 #include "SceneView.h"
 #include "UObject/UObjectIterator.h"
 #include "Logging/StructuredLog.h"
+#include "NiagaraDataManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraWorldManager)
 
@@ -43,9 +45,17 @@ DECLARE_CYCLE_STAT(TEXT("Niagara Manager Wait Pre Garbage Collect [GT]"), STAT_N
 DECLARE_CYCLE_STAT(TEXT("Niagara Manager Refresh Owner Allows Scalability"), STAT_NiagaraWorldManRefreshOwnerAllowsScalability, STATGROUP_Niagara);
 DECLARE_CYCLE_STAT(TEXT("Niagara Manager Tick Parameter Collections [GT]"), STAT_NiagaraWorldManTickParamCollections, STATGROUP_Niagara);
 
-
 namespace NiagaraRollbackCVars
 {
+	//Rollback gate for culling more proxyless systems
+	bool GAggressiveProxylessCulling = true;
+	static FAutoConsoleVariableRef CVarRollback_AggressiveProxylessCulling(
+		TEXT("fx.Niagara.Rollback.AggressiveProxylessCulling"),
+		GAggressiveProxylessCulling,
+		TEXT("When true components without proxies will be more aggresively culled."),
+		ECVF_Default
+	);
+
 	//Rollback gate for new world cleanup flow.
 	//Scheduled for removal in UE-347574
 	bool NewWorldCleanup = true;
@@ -212,7 +222,7 @@ FAutoConsoleCommandWithWorldAndArgs GCmdNiagaraPlaybackMode(
 			{
 				if (Args.Num() != 1)
 				{
-					UE_LOG(LogNiagara, Log, TEXT("fx.Niagara.Debug.PlaybackMode %d"), (int32)WorldManager->GetDebugPlaybackMode());
+					UE_LOGF(LogNiagara, Log, "fx.Niagara.Debug.PlaybackMode %d", (int32)WorldManager->GetDebugPlaybackMode());
 				}
 				else
 				{
@@ -234,7 +244,7 @@ FAutoConsoleCommandWithWorldAndArgs GCmdNiagaraPlaybackRate(
 			{
 				if (Args.Num() != 1)
 				{
-					UE_LOG(LogNiagara, Log, TEXT("fx.Niagara.Debug.PlaybackRate %5.2f"), WorldManager->GetDebugPlaybackRate());
+					UE_LOGF(LogNiagara, Log, "fx.Niagara.Debug.PlaybackRate %5.2f", WorldManager->GetDebugPlaybackRate());
 				}
 				else
 				{
@@ -259,11 +269,11 @@ FAutoConsoleCommandWithWorldAndArgs GCmdNiagaraScalabilityCullingMode(
 			{
 				if (Args.Num() != 1 || Args[0].IsNumeric() == false)
 				{
-					UE_LOG(LogNiagara, Log, TEXT("fx.Niagara.ScalabililityCullingMode %d"), (int32)WorldManager->GetScalabilityCullingMode());
-					UE_LOG(LogNiagara, Log, TEXT("Set scalability culling mode"));
-					UE_LOG(LogNiagara, Log, TEXT("0 - Enabled. Culling is enabled as normal."));
-					UE_LOG(LogNiagara, Log, TEXT("1 - Paused. No culling will occur but FX will still be tracked internally so culling can be resumed correctly later."));
-					UE_LOG(LogNiagara, Log, TEXT("2 - Disabled. No culling will occur and no FX will be tracked. Culling may not work correctly for some FX if enabled again after this."));
+					UE_LOGF(LogNiagara, Log, "fx.Niagara.ScalabililityCullingMode %d", (int32)WorldManager->GetScalabilityCullingMode());
+					UE_LOGF(LogNiagara, Log, "Set scalability culling mode");
+					UE_LOGF(LogNiagara, Log, "0 - Enabled. Culling is enabled as normal.");
+					UE_LOGF(LogNiagara, Log, "1 - Paused. No culling will occur but FX will still be tracked internally so culling can be resumed correctly later.");
+					UE_LOGF(LogNiagara, Log, "2 - Disabled. No culling will occur and no FX will be tracked. Culling may not work correctly for some FX if enabled again after this.");
 				}
 				else
 				{
@@ -273,7 +283,7 @@ FAutoConsoleCommandWithWorldAndArgs GCmdNiagaraScalabilityCullingMode(
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Cannot set Niagara Scalability Culling Mode on a null world."));
+				UE_LOGF(LogNiagara, Warning, "Cannot set Niagara Scalability Culling Mode on a null world.");
 			}
 		}
 	)
@@ -317,6 +327,12 @@ namespace NiagaraWorldManagerInternal
 	{
 		const int ActualTickGroup = FMath::Clamp(TickGroup - NiagaraFirstTickGroup, 0, NiagaraNumTickGroups - 1);
 		return ActualTickGroup;
+	}
+
+	ETickingGroup GetTickingGroupFromNiagara(int ActualTickGroup)
+	{
+		const int32 TickGroup = FMath::Clamp(ActualTickGroup + NiagaraFirstTickGroup, 0, TG_MAX - 1);
+		return ETickingGroup(TickGroup);
 	}
 
 	bool GetNiagaraTickGroupPriority(int32 NiagaraTickGroup)
@@ -488,9 +504,9 @@ FNiagaraWorldManager* FNiagaraWorldManager::Get(const UWorld* World)
 	FNiagaraWorldManager** OutWorld = WorldManagers.Find(World);
 	if (OutWorld == nullptr)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Calling FNiagaraWorldManager::Get \"%s\", but Niagara has never encountered this world before. "
+		UE_LOGF(LogNiagara, Warning, "Calling FNiagaraWorldManager::Get \"%ls\", but Niagara has never encountered this world before. "
 			" This means that WorldInit never happened. This may happen in some edge cases in the editor, like saving invisible child levels, "
-			"in which case the calling context needs to be safe against this returning nullptr."), World ? *World->GetName() : TEXT("nullptr"));
+			"in which case the calling context needs to be safe against this returning nullptr.", World ? *World->GetName() : TEXT("nullptr"));
 		return nullptr;
 	}
 	return *OutWorld;
@@ -594,6 +610,8 @@ void FNiagaraWorldManager::AddReferencedObjects(FReferenceCollector& Collector)
 	Collector.AddReferencedObjects(ReferencedObjects);
 
 	DataChannelManager->AddReferencedObjects(Collector);
+
+	Collector.AddReferencedObjects(DataManagers);
 }
 
 FString FNiagaraWorldManager::GetReferencerName() const
@@ -707,6 +725,9 @@ FNiagaraSystemSimulationRef FNiagaraWorldManager::GetSystemSimulation(ETickingGr
 	{
 		int32 DemotedTickGroup = NiagaraWorldManagerInternal::GetNiagaraTickGroup((ETickingGroup)(TickGroup + 1));
 		ActualTickGroup = DemotedTickGroup == ActualTickGroup ? 0 : DemotedTickGroup;
+		
+		// Note we must change TickGroup to the new tick group in case we need to create a new simulation, otherwise it will have the wrong TickGroup assigned to it
+		TickGroup = NiagaraWorldManagerInternal::GetTickingGroupFromNiagara(ActualTickGroup);
 	}
 
 	const bool bCanOverlapTickGroups = System->AsyncWorkCanOverlapTickGroups();
@@ -719,7 +740,7 @@ FNiagaraSystemSimulationRef FNiagaraWorldManager::GetSystemSimulation(ETickingGr
 	
 	FNiagaraSystemSimulationRef Sim = MakeShared<FNiagaraSystemSimulation, ESPMode::ThreadSafe>();
 	SystemSimulations[ActualTickGroup][int(TickPass)].Add(System, Sim);
-	Sim->Init(System, World, false, TickGroup);
+	Sim->Init(System, World, false, TickGroup, FNiagaraParameterCollectionResolver(nullptr, System, this));
 
 	// Old path which will block simulation at tick boundaries
 	if (bUseTickPasses == false)
@@ -833,6 +854,8 @@ void FNiagaraWorldManager::CleanupTransientObjectsAndManagers()
 	CullProxyMap.Empty();
 
 	ScalabilityManagers.Empty();
+
+	DataManagers.Empty();
 }
 
 void FNiagaraWorldManager::OnWorldBeginTearDown()
@@ -918,6 +941,8 @@ void FNiagaraWorldManager::LegacyOnWorldBeginTearDown()
 		ComponentPool->Cleanup(World);
 	}
 	DataChannelManager->Cleanup();
+	
+	DataManagers.Empty();
 }
 
 void FNiagaraWorldManager::LegacyOnWorldCleanup(bool bSessionEnded, bool bCleanupResources)
@@ -931,6 +956,8 @@ void FNiagaraWorldManager::LegacyOnWorldCleanup(bool bSessionEnded, bool bCleanu
 	}
 
 	DataChannelManager->Cleanup();
+	
+	DataManagers.Empty();
 
 	for (int TG = 0; TG < NiagaraNumTickGroups; ++TG)
 	{
@@ -975,6 +1002,8 @@ void FNiagaraWorldManager::LegacyOnPostWorldCleanup(bool bSessionEnded, bool bCl
 	}
 
 	DataChannelManager->Cleanup();
+	
+	DataManagers.Empty();
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -1014,10 +1043,15 @@ void FNiagaraWorldManager::PostReachabilityAnalysis()
 	// We must also mark the component render data as dirty to ensure any material references in renderers are updated as they could also have become nullptr.
 	for (TObjectIterator<UNiagaraComponent> ComponentIt; ComponentIt; ++ComponentIt)
 	{
-		ComponentIt->GetOverrideParameters().MarkUObjectsDirty();
-		if (ComponentIt->GetOverrideParameters().GetUObjects().Num() > 0)
+		UNiagaraComponent* Component = *ComponentIt;
+		if (IsValid(Component) && !Component->HasAnyFlags(EObjectFlags::RF_ClassDefaultObject))
 		{
-			ComponentIt->MarkRenderStateDirty();
+			FNiagaraUserRedirectionParameterStore& ParameterStore = Component->GetOverrideParameters();
+			if (ParameterStore.GetUObjects().Num() > 0)
+			{
+				ParameterStore.MarkUObjectsDirty();
+				Component->MarkRenderStateDirty();
+			}
 		}
 	}
 }
@@ -1304,6 +1338,15 @@ void FNiagaraWorldManager::TickStart(float DeltaSeconds)
 
 	DataChannelManager->BeginFrame(DeltaSeconds);
 
+	for(auto& Pair : DataManagers)
+	{
+		UNiagaraDataManager* Manager = Pair.Value.Get();
+		if(Manager)
+		{
+			Manager->BeginFrame();
+		}
+	}
+
 #if WITH_NIAGARA_LEAK_DETECTOR
 	if (ComponentLeakDetector.IsValid() && HasActiveWorld())
 	{
@@ -1346,6 +1389,15 @@ void FNiagaraWorldManager::TickEnd(float DeltaSeconds)
 	HandleCSVStats(DeltaSeconds);
 
 	DataChannelManager->EndFrame(DeltaSeconds);
+	
+	for(auto& Pair : DataManagers)
+	{
+		UNiagaraDataManager* Manager = Pair.Value.Get();
+		if(Manager)
+		{
+			Manager->EndFrame();
+		}
+	}
 }
 
 void FNiagaraWorldManager::PreActorTick(ELevelTick InLevelTick, float InDeltaSeconds)
@@ -1626,6 +1678,15 @@ void FNiagaraWorldManager::ExecutePreTickWork(ETickingGroup TickGroup, float Del
 
 	//Tick DataChannel Manager.
 	DataChannelManager->Tick(DeltaSeconds, TickGroup);
+	
+	for(auto& Pair : DataManagers)
+	{
+		UNiagaraDataManager* Manager = Pair.Value.Get();
+		if(Manager)
+		{
+			Manager->PreTick(TickGroup, DeltaSeconds);
+		}
+	}
 
 	// We do book keeping in the first tick group
 	if ( TickGroup == NiagaraFirstTickGroup )
@@ -2080,12 +2141,22 @@ void FNiagaraWorldManager::CalculateScalabilityState(UNiagaraSystem* System, con
 	OutState.bCulled = false;
 
 	DistanceCull(EffectType, ScalabilitySettings, Component, OutState);
-	
+
 	if (GEnableNiagaraVisCulling)
 	{
 		FBoxSphereBounds Bounds = Component->CalcBounds(Component->GetComponentToWorld());		
 
-		const float TimeSinceRendered = float(FMath::Max(0.0f, GetWorld()->LastRenderTime - Component->GetLastRenderTime() - World->GetDeltaSeconds() - RenderThreadWorldTimeLag - GLastRenderTimeSafetyBias));
+		// If we don't have a scene proxy we can not cull against last render time
+		// We also make sure to update the last render time so when the proxy becomes visible we don't get a potential invalid frame before we get data back from the render thread
+		float TimeSinceRendered = 0.0f;
+		if (Component->GetSceneProxy() || (NiagaraRollbackCVars::GAggressiveProxylessCulling && !Component->ShouldComponentAddToScene()))
+		{
+			TimeSinceRendered = float(FMath::Max(0.0f, GetWorld()->LastRenderTime - Component->GetLastRenderTime() - World->GetDeltaSeconds() - RenderThreadWorldTimeLag - GLastRenderTimeSafetyBias));
+		}
+		else
+		{
+			Component->SetLastRenderTime(GetWorld()->LastRenderTime);
+		}
 
 		if(bIsPreCull)
 		{
@@ -2624,9 +2695,9 @@ void FNiagaraWorldManager::SetTickGroupPriority(const int32 NiagaraTickGroupInde
 
 void FNiagaraWorldManager::DumpScalabilityState()
 {
-	UE_LOG(LogNiagara, Display, TEXT("========================================================================"));
-	UE_LOG(LogNiagara, Display, TEXT("Niagara World Manager Scalability State. %0xP - %s"), World, *World->GetPathName());
-	UE_LOG(LogNiagara, Display, TEXT("========================================================================"));
+	UE_LOGF(LogNiagara, Display, "========================================================================");
+	UE_LOGF(LogNiagara, Display, "Niagara World Manager Scalability State. 0x%p - %ls", World, *World->GetPathName());
+	UE_LOGF(LogNiagara, Display, "========================================================================");
 
 	for (auto& Pair : ScalabilityManagers)
 	{
@@ -2634,7 +2705,7 @@ void FNiagaraWorldManager::DumpScalabilityState()
 		ScalabilityMan.Dump();
 	}
 
-	UE_LOG(LogNiagara, Display, TEXT("========================================================================"));
+	UE_LOGF(LogNiagara, Display, "========================================================================");
 }
 
 

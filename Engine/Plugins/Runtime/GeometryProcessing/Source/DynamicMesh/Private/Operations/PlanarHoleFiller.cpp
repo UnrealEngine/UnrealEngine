@@ -2,6 +2,7 @@
 
 #include "Operations/PlanarHoleFiller.h"
 #include "Curve/PlanarComplex.h"
+#include "Operations/HoleFillUtil.h"
 
 using namespace UE::Geometry;
 
@@ -56,6 +57,11 @@ bool FPlanarHoleFiller::Fill(int GroupID)
 				NewTriangles.Add(NewTID);
 			}
 		}
+	}
+
+	if (bAutoFillPrimaryColors)
+	{
+		HoleFillUtil::FillColorOverlay(*Mesh, *VertexLoops, NewTriangles);
 	}
 	
 	return bAddedAll;

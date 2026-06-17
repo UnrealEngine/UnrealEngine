@@ -268,9 +268,16 @@ struct FNamedValueArrayUtils
 		const int32 NumElements0 = InOutValueArray0.Num();	// ValueArray1 elements remain constant, but ValueArray0 can have entries added.
 		const int32 NumElements1 = InValueArray1.Num();
 
-		// Early out if we have no elements to union
+		// Nothing to merge, just run the predicate on every elements.
 		if (NumElements1 == 0)
 		{
+			InOutValueArray0.SortElementsIfRequired();
+			ElementTypeParam DefaultElement;
+			for (auto& Element : InOutValueArray0.Elements)
+			{
+				DefaultElement.Name = Element.Name;
+				InPredicate(Element, DefaultElement, UE::Anim::ENamedValueUnionFlags::ValidArg0);
+			}
 			return;
 		}
 
@@ -346,8 +353,18 @@ struct FNamedValueArrayUtils
 			}
 		}
 
-		// Tape merge is done, copy anything that might be remaining
-		if (ElementPtr1 < ElementEndPtr1)
+		// Tape merge is done, process anything that might be remaining
+		if (ElementPtr0 < ElementEndPtr0)
+		{
+			// Reached end of ValueArray1 with remaining elements in ValueArray0, call predicate on each
+			for (; ElementPtr0 < ElementEndPtr0; ++ElementPtr0)
+			{
+				DefaultElement.Name = ElementPtr0->Name;
+
+				InPredicate(*ElementPtr0, DefaultElement, UE::Anim::ENamedValueUnionFlags::ValidArg0);
+			}
+		}
+		else if (ElementPtr1 < ElementEndPtr1)
 		{
 			// Reached end of ValueArray0 with remaining in ValueArray1, we can just copy the remainder of ValueArray1
 			const int32 NumResults = InOutValueArray0.Elements.Num();
@@ -770,7 +787,7 @@ struct FNamedValueArrayUtils
 	}
 
 	/**
-	 * Removes elements in InOutValueArray0 that match InValueArray1 if predicate returns false
+	 * Removes elements in InOutValueArray0 that match InValueArray1 if predicate returns true
 	 **/
 	template<typename AllocatorType0, typename ElementType0, typename AllocatorType1, typename ElementType1, typename PredicateType>
 	static void RemoveByPredicate(TNamedValueArray<AllocatorType0, ElementType0>& InOutValueArray0, const TNamedValueArray<AllocatorType1, ElementType1>& InValueArray1, PredicateType InPredicate)

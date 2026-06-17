@@ -34,6 +34,34 @@
 
 namespace
 {
+	
+	class FNiagaraDistributionCurveEditorModel : public FRichCurveEditorModel
+	{
+	public:
+		FNiagaraDistributionCurveEditorModel(TSharedRef<INiagaraDistributionAdapter> InDistributionAdapter, int32 InChannelIndex)
+			: FRichCurveEditorModel(GetOwnerFromDistribution(InDistributionAdapter.Get()))
+			, DistributionAdapter(InDistributionAdapter)
+			, ChannelIndex(InChannelIndex)
+		{
+		}
+
+		virtual bool IsValid() const override { return DistributionAdapter.IsValid() && DistributionAdapter->GetCurveValue(ChannelIndex) != nullptr; }
+		virtual FRichCurve& GetRichCurve() { return *DistributionAdapter->GetCurveValue(ChannelIndex); }
+		virtual const FRichCurve& GetReadOnlyRichCurve() const override { return *DistributionAdapter->GetCurveValue(ChannelIndex); }
+
+	private:
+		static UObject* GetOwnerFromDistribution(INiagaraDistributionAdapter& InDistribution)
+		{
+			TArray<UObject*> Owners;
+			InDistribution.GetOwners(Owners);
+			return Owners.Num() == 1 ? Owners[0] : nullptr;
+		}
+
+	private:
+		TSharedPtr<INiagaraDistributionAdapter>	DistributionAdapter;
+		int32 ChannelIndex = 0;
+	};
+
 	struct FNiagaraDistributionCurveEditorBounds : public ICurveEditorBounds
 	{
 		FNiagaraDistributionCurveEditorBounds(TSharedRef<FNiagaraDistributionCurveEditorOptions> InCurveEditorOptions)
@@ -58,21 +86,14 @@ namespace
 
 	struct FNiagaraDistributionCurveEditorDetailsTreeItem : public ICurveEditorTreeItem, TSharedFromThis<FNiagaraDistributionCurveEditorDetailsTreeItem>
 	{
-		FNiagaraDistributionCurveEditorDetailsTreeItem(TSharedRef<INiagaraDistributionAdapter> InDistributionAdapter, int InChannelIndex)
-			: DistributionAdapter(InDistributionAdapter)
-			, ChannelIndex(InChannelIndex)
+		void Initialize(TSharedRef<INiagaraDistributionAdapter> InDistributionAdapter, int InChannelIndex)
 		{
-			Curve			= *DistributionAdapter->GetCurveValue(ChannelIndex);
+			DistributionAdapter = InDistributionAdapter;
+			ChannelIndex = InChannelIndex;
+
 			CurveName		= DistributionAdapter->GetChannelDisplayName(ChannelIndex);
 			CurveToolTip	= DistributionAdapter->GetChannelToolTip(ChannelIndex);
 			CurveColor		= DistributionAdapter->GetChannelColor(ChannelIndex).GetSpecifiedColor();
-
-			if ( TSharedPtr<IPropertyHandle> PropertyHandle = DistributionAdapter->GetPropertyHandle() )
-			{
-				TArray<UObject*> OwnerObjects;
-				PropertyHandle->GetOuterObjects(OwnerObjects);
-				WeakOwnerObject = OwnerObjects.Num() > 0 ? OwnerObjects[0] : nullptr;
-			}
 		}
 
 		virtual TSharedPtr<SWidget> GenerateCurveEditorTreeWidget(const FName& InColumnName, TWeakPtr<FCurveEditor> InCurveEditor, FCurveEditorTreeItemID InTreeItemID, const TSharedRef<ITableRow>& TableRow) override
@@ -121,13 +142,14 @@ namespace
 
 		virtual void CreateCurveModels(TArray<TUniquePtr<FCurveModel>>& OutCurveModels) override
 		{
-			UObject* OwnerObject = WeakOwnerObject.Get();
-			if (OwnerObject == nullptr)
+			TArray<UObject*> OwnerObjects;
+			DistributionAdapter->GetOwners(OwnerObjects);
+			if (OwnerObjects.Num() != 1)
 			{
 				return;
 			}
 
-			TUniquePtr<FRichCurveEditorModelRaw> NewCurve = MakeUnique<FRichCurveEditorModelRaw>(&Curve, OwnerObject);
+			TUniquePtr<FNiagaraDistributionCurveEditorModel> NewCurve = MakeUnique<FNiagaraDistributionCurveEditorModel>(DistributionAdapter.ToSharedRef(), ChannelIndex);
 			NewCurve->SetShortDisplayName(CurveName);
 			NewCurve->SetColor(CurveColor);
 			NewCurve->OnCurveModified().AddSP(this, &FNiagaraDistributionCurveEditorDetailsTreeItem::OnCurveChanged);
@@ -139,19 +161,12 @@ namespace
 	private:
 		void OnCurveChanged()
 		{
-			DistributionAdapter->SetCurveValue(ChannelIndex, Curve, false);
-
-			if (TSharedPtr<IPropertyHandle> PropertyHandle = DistributionAdapter->GetPropertyHandle())
-			{
-				PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
-			}
+			DistributionAdapter->NotifyCurveValueChangedExternally(ChannelIndex);
 		}
 
 	private:
-		TSharedRef<INiagaraDistributionAdapter>	DistributionAdapter;
-		TWeakObjectPtr<UObject>					WeakOwnerObject;
+		TSharedPtr<INiagaraDistributionAdapter>	DistributionAdapter;
 		int										ChannelIndex = 0;
-		FRichCurve								Curve;
 		FText									CurveName;
 		FText									CurveToolTip;
 		FLinearColor							CurveColor;
@@ -779,7 +794,8 @@ void SNiagaraDistributionCurveEditor::Construct(const FArguments& InArgs, TShare
 	TArray<FCurveEditorTreeItemID> TreeItemIds;
 	for (int iChannel=0; iChannel < NumChannels; ++iChannel)
 	{
-		TSharedRef<FNiagaraDistributionCurveEditorDetailsTreeItem> TreeItem = MakeShared<FNiagaraDistributionCurveEditorDetailsTreeItem>(DistributionAdapter.ToSharedRef(), iChannel);
+		TSharedRef<FNiagaraDistributionCurveEditorDetailsTreeItem> TreeItem = MakeShared<FNiagaraDistributionCurveEditorDetailsTreeItem>();
+		TreeItem->Initialize(DistributionAdapter.ToSharedRef(), iChannel);
 		FCurveEditorTreeItem* NewItem = CurveEditor->AddTreeItem(FCurveEditorTreeItemID::Invalid());
 		NewItem->SetStrongItem(TreeItem);
 		TreeItemIds.Add(NewItem->GetID());
@@ -815,13 +831,7 @@ void SNiagaraDistributionCurveEditor::Construct(const FArguments& InArgs, TShare
 				+ SVerticalBox::Slot()
 				.Padding(0, 0, 0, 5)
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Fill)
-					.FillWidth(1.0f)
-					[
-						CurveEditorPanel.ToSharedRef()
-					]
+					CurveEditorPanel.ToSharedRef()
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()

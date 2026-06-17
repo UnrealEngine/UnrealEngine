@@ -46,6 +46,20 @@ const FGamepadKeyNames::Type FGamepadKeyNames::RightStickDown("Gamepad_RightStic
 const FGamepadKeyNames::Type FGamepadKeyNames::RightStickRight("Gamepad_RightStick_Right");
 const FGamepadKeyNames::Type FGamepadKeyNames::RightStickLeft("Gamepad_RightStick_Left");
 
+// The FInputDeviceRegistry should be used instead of the FInputDeviceScope for setting 
+// device metadata like the name and type of device. The FInputDeviceRegistry improves on
+// the FInputDeviceScope by being thread safe, as well as only being required once upon
+// device connection, instead of being scoped around every single input event.
+//
+// If your project does depend on the FInputDeviceScope stack, you can set this in your *.Target.cs file:
+//
+// 	GlobalDefinitions.Add("UE_USE_LEGACY_INPUT_DEVICE_SCOPE=1");
+#ifndef UE_USE_LEGACY_INPUT_DEVICE_SCOPE
+	#define UE_USE_LEGACY_INPUT_DEVICE_SCOPE 0
+#endif
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 namespace UE::InputDeviceScope::Private
 {
 using TArrayInputDeviceScope = TArray<FInputDeviceScope*, TInlineAllocator<16>>; 
@@ -62,17 +76,21 @@ FInputDeviceScope::FInputDeviceScope(IInputDevice* InInputDevice, FName InInputD
 	, HardwareDeviceHandle(InHardwareDeviceHandle)
 	, HardwareDeviceIdentifier(InHardwareDeviceIdentifier)
 {
+#if UE_USE_LEGACY_INPUT_DEVICE_SCOPE
 	// Add to scope stack
 	UE::InputDeviceScope::Private::GetScopeStack().Add(this);
+#endif
 }
 
 FInputDeviceScope::~FInputDeviceScope()
 {
+#if UE_USE_LEGACY_INPUT_DEVICE_SCOPE
 	UE::InputDeviceScope::Private::TArrayInputDeviceScope& ScopeStack = UE::InputDeviceScope::Private::GetScopeStack();
 
 	// This should always be the top of the stack
 	ensureMsgf((ScopeStack.Num() > 0 && ScopeStack.Last() == this), TEXT("FInputDeviceScope was not destroyed in correct order!"));
 	ScopeStack.Remove(this);
+#endif
 }
 
 const FInputDeviceScope* FInputDeviceScope::GetCurrent()
@@ -84,6 +102,8 @@ const FInputDeviceScope* FInputDeviceScope::GetCurrent()
 	}
 	return nullptr;
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 float GDebugSafeZoneRatio = 1.0f;
 float GDebugActionZoneRatio = 1.0f;
@@ -135,6 +155,51 @@ FPlatformRect FDisplayMetrics::GetMonitorWorkAreaFromPoint(const FVector2D& Poin
 	}
 
 	return FPlatformRect(0, 0, 0, 0);
+}
+
+int32 FDisplayMetrics::GetClosestMonitorFromIDAndIndex(const FString& MonitorID, int32 MonitorIndex) const
+{
+	if (!MonitorID.IsEmpty())
+	{
+		// Match monitor by ID and index
+		for (int32 Index = 0, Num = MonitorInfo.Num(); Index < Num; ++Index)
+		{
+			const FMonitorInfo& Monitor = MonitorInfo[Index];
+			if (Monitor.ID == MonitorID && Index == MonitorIndex)
+			{
+				return Index;
+			}
+		}
+
+		// Match monitor by just ID
+		for (int32 Index = 0, Num = MonitorInfo.Num(); Index < Num; ++Index)
+		{
+			const FMonitorInfo& Monitor = MonitorInfo[Index];
+			if (Monitor.ID == MonitorID)
+			{
+				return Index;
+			}
+		}
+	}
+
+	// Match monitor by just index
+	if (MonitorInfo.IsValidIndex(MonitorIndex))
+	{
+		return MonitorIndex;
+	}
+
+	// Grab the primary monitor
+	for (int32 Index = 0, Num = MonitorInfo.Num(); Index < Num; ++Index)
+	{
+		const FMonitorInfo& Monitor = MonitorInfo[Index];
+		if (Monitor.bIsPrimary)
+		{
+			return Index;
+		}
+	}
+
+	// First monitor if there is one
+	return MonitorInfo.IsEmpty() ? -1 : 0;
 }
 
 float FDisplayMetrics::GetDebugTitleSafeZoneRatio()
@@ -190,34 +255,34 @@ void FDisplayMetrics::ApplyDefaultSafeZones()
 
 void FDisplayMetrics::PrintToLog() const
 {
-	UE_LOG(LogInit, Log, TEXT("Display metrics:"));
-	UE_LOG(LogInit, Log, TEXT("  PrimaryDisplayWidth: %d"), PrimaryDisplayWidth);
-	UE_LOG(LogInit, Log, TEXT("  PrimaryDisplayHeight: %d"), PrimaryDisplayHeight);
-	UE_LOG(LogInit, Log, TEXT("  PrimaryDisplayWorkAreaRect:"));
-	UE_LOG(LogInit, Log, TEXT("    Left=%d, Top=%d, Right=%d, Bottom=%d"), 
+	UE_LOGF(LogInit, Log, "Display metrics:");
+	UE_LOGF(LogInit, Log, "  PrimaryDisplayWidth: %d", PrimaryDisplayWidth);
+	UE_LOGF(LogInit, Log, "  PrimaryDisplayHeight: %d", PrimaryDisplayHeight);
+	UE_LOGF(LogInit, Log, "  PrimaryDisplayWorkAreaRect:");
+	UE_LOGF(LogInit, Log, "    Left=%d, Top=%d, Right=%d, Bottom=%d", 
 		PrimaryDisplayWorkAreaRect.Left, PrimaryDisplayWorkAreaRect.Top, 
 		PrimaryDisplayWorkAreaRect.Right, PrimaryDisplayWorkAreaRect.Bottom);
 
-	UE_LOG(LogInit, Log, TEXT("  VirtualDisplayRect:"));
-	UE_LOG(LogInit, Log, TEXT("    Left=%d, Top=%d, Right=%d, Bottom=%d"), 
+	UE_LOGF(LogInit, Log, "  VirtualDisplayRect:");
+	UE_LOGF(LogInit, Log, "    Left=%d, Top=%d, Right=%d, Bottom=%d", 
 		VirtualDisplayRect.Left, VirtualDisplayRect.Top, 
 		VirtualDisplayRect.Right, VirtualDisplayRect.Bottom);
 
-	UE_LOG(LogInit, Log, TEXT("  TitleSafePaddingSize: %s"), *TitleSafePaddingSize.ToString());
-	UE_LOG(LogInit, Log, TEXT("  ActionSafePaddingSize: %s"), *ActionSafePaddingSize.ToString());
+	UE_LOGF(LogInit, Log, "  TitleSafePaddingSize: %ls", *TitleSafePaddingSize.ToString());
+	UE_LOGF(LogInit, Log, "  ActionSafePaddingSize: %ls", *ActionSafePaddingSize.ToString());
 
 	const int NumMonitors = MonitorInfo.Num();
-	UE_LOG(LogInit, Log, TEXT("  Number of monitors: %d"), NumMonitors);
+	UE_LOGF(LogInit, Log, "  Number of monitors: %d", NumMonitors);
 
 	for (int MonitorIdx = 0; MonitorIdx < NumMonitors; ++MonitorIdx)
 	{
 		const FMonitorInfo & Info = MonitorInfo[MonitorIdx];
-		UE_LOG(LogInit, Log, TEXT("    Monitor %d"), MonitorIdx);
-		UE_LOG(LogInit, Log, TEXT("      Name: %s"), *Info.Name);
-		UE_LOG(LogInit, Log, TEXT("      ID: %s"), *Info.ID);
-		UE_LOG(LogInit, Log, TEXT("      NativeWidth: %d"), Info.NativeWidth);
-		UE_LOG(LogInit, Log, TEXT("      NativeHeight: %d"), Info.NativeHeight);
-		UE_LOG(LogInit, Log, TEXT("      bIsPrimary: %s"), Info.bIsPrimary ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogInit, Log, "    Monitor %d", MonitorIdx);
+		UE_LOGF(LogInit, Log, "      Name: %ls", *Info.Name);
+		UE_LOGF(LogInit, Log, "      ID: %ls", *Info.ID);
+		UE_LOGF(LogInit, Log, "      NativeWidth: %d", Info.NativeWidth);
+		UE_LOGF(LogInit, Log, "      NativeHeight: %d", Info.NativeHeight);
+		UE_LOGF(LogInit, Log, "      bIsPrimary: %ls", Info.bIsPrimary ? TEXT("true") : TEXT("false"));
 	}
 }
 

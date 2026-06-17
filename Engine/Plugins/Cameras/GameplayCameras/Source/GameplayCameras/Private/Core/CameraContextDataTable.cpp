@@ -7,6 +7,9 @@
 namespace UE::Cameras
 {
 
+const uint32 FCameraContextDataTable::GDefaultCapacity = 64;
+const uint32 FCameraContextDataTable::GDefaultAlignment = alignof(void*);
+
 FCameraContextDataTable::FCameraContextDataTable()
 {
 }
@@ -99,8 +102,8 @@ void FCameraContextDataTable::Initialize(const FCameraContextDataTableAllocation
 	EntryLookup.Reset();
 
 	// Compute the total buffer size we need, and create our entries as we go.
-	const uint32 FirstAlignOf = 32u;
 	uint32 TotalSizeOf = 0;
+	uint32 MaxAlignOf = 0;
 	uint32 CurSizeOf, CurAlignOf;
 
 	for (const FCameraContextDataDefinition& DataDefinition : AllocationInfo.DataDefinitions)
@@ -108,29 +111,20 @@ void FCameraContextDataTable::Initialize(const FCameraContextDataTableAllocation
 		GetDataTypeAllocationInfo(DataDefinition.DataType, DataDefinition.DataContainerType, DataDefinition.DataTypeObject, CurSizeOf, CurAlignOf);
 		const uint32 NewEntryOffset = Align(TotalSizeOf, CurAlignOf);
 		TotalSizeOf = NewEntryOffset + CurSizeOf;
+		MaxAlignOf = FMath::Max(MaxAlignOf, CurAlignOf);
 
 		FEntry NewEntry;
-		NewEntry.ID = DataDefinition.DataID;
-		NewEntry.Type = DataDefinition.DataType;
-		NewEntry.ContainerType = DataDefinition.DataContainerType;
-		NewEntry.TypeObject = DataDefinition.DataTypeObject;
+		CreateEntry(DataDefinition, NewEntry);
 		NewEntry.Offset = NewEntryOffset;
-		NewEntry.Flags = EEntryFlags::None;
-		if (DataDefinition.bAutoReset)
-		{
-			NewEntry.Flags |= EEntryFlags::AutoReset;
-		}
-#if WITH_EDITORONLY_DATA
-		NewEntry.DebugName = DataDefinition.DataName;
-#endif
-
 		Entries.Add(NewEntry);
 		EntryLookup.Add(NewEntry.ID, Entries.Num() - 1);
 	}
 
 	// Allocate the memory buffer.
-	Memory = reinterpret_cast<uint8*>(FMemory::Malloc(TotalSizeOf, FirstAlignOf));
+	MaxAlignOf = FMath::Max(GDefaultAlignment, MaxAlignOf);
+	Memory = reinterpret_cast<uint8*>(FMemory::Malloc(TotalSizeOf, MaxAlignOf));
 	Capacity = TotalSizeOf;
+	Alignment = MaxAlignOf;
 	Used = TotalSizeOf;
 
 	// Go back to our entries and initialize each entry to the default value for that data type.
@@ -139,6 +133,59 @@ void FCameraContextDataTable::Initialize(const FCameraContextDataTableAllocation
 		uint8* DataPtr = Memory + Entry.Offset;
 		ConstructDataValue(Entry.Type, Entry.ContainerType, Entry.TypeObject, DataPtr);
 	}
+}
+
+bool FCameraContextDataTable::EnsureData(const FCameraContextDataTableAllocationInfo& AllocationInfo)
+{
+	uint32 TotalSizeOf = Used;
+	uint32 MaxAlignOf = 0;
+	uint32 CurSizeOf, CurAlignOf;
+
+	bool bAllExist = true;
+	int32 FirstNewEntry = Entries.Num();
+
+	for (const FCameraContextDataDefinition& DataDefinition : AllocationInfo.DataDefinitions)
+	{
+		if (EntryLookup.Contains(DataDefinition.DataID))
+		{
+			continue;
+		}
+
+		GetDataTypeAllocationInfo(DataDefinition.DataType, DataDefinition.DataContainerType, DataDefinition.DataTypeObject, CurSizeOf, CurAlignOf);
+		const uint32 NewEntryOffset = Align(TotalSizeOf, CurAlignOf);
+		TotalSizeOf = NewEntryOffset + CurSizeOf;
+		MaxAlignOf = FMath::Max(MaxAlignOf, CurAlignOf);
+
+		FEntry NewEntry;
+		CreateEntry(DataDefinition, NewEntry);
+		NewEntry.Offset = NewEntryOffset;
+		Entries.Add(NewEntry);
+		EntryLookup.Add(NewEntry.ID, Entries.Num() - 1);
+
+		bAllExist = false;
+	}
+
+	if (!bAllExist)
+	{
+		// Alignment may not have been initialized yet.
+		Alignment = FMath::Max(Alignment, MaxAlignOf);
+
+		if (TotalSizeOf > Capacity)
+		{
+			ReallocateBuffer(TotalSizeOf);
+		}
+
+		Used = TotalSizeOf;
+
+		for (int32 Index = FirstNewEntry; Index < Entries.Num(); ++Index)
+		{
+			const FEntry& Entry = Entries[Index];
+			uint8* DataPtr = Memory + Entry.Offset;
+			ConstructDataValue(Entry.Type, Entry.ContainerType, Entry.TypeObject, DataPtr);
+		}
+	}
+
+	return bAllExist;
 }
 
 void FCameraContextDataTable::AddData(const FCameraContextDataDefinition& DataDefinition)
@@ -156,6 +203,9 @@ void FCameraContextDataTable::AddData(const FCameraContextDataDefinition& DataDe
 
 	if (NewUsed > Capacity)
 	{
+		// Alignment may not have been initialized yet.
+		Alignment = FMath::Max(AlignOf, GDefaultAlignment);
+
 		ReallocateBuffer(NewUsed);
 
 		DataPtr = Align(Memory + Used, AlignOf);
@@ -164,24 +214,29 @@ void FCameraContextDataTable::AddData(const FCameraContextDataDefinition& DataDe
 	Used = NewUsed;
 
 	FEntry NewEntry;
-	NewEntry.ID = DataDefinition.DataID;
-	NewEntry.Type = DataDefinition.DataType;
-	NewEntry.ContainerType = DataDefinition.DataContainerType;
-	NewEntry.TypeObject = DataDefinition.DataTypeObject;
+	CreateEntry(DataDefinition, NewEntry);
 	NewEntry.Offset = DataPtr - Memory;
-	NewEntry.Flags = EEntryFlags::None;
-	if (DataDefinition.bAutoReset)
-	{
-		NewEntry.Flags |= EEntryFlags::AutoReset;
-	}
-#if WITH_EDITORONLY_DATA
-	NewEntry.DebugName = DataDefinition.DataName;
-#endif
-	
 	Entries.Add(NewEntry);
 	EntryLookup.Add(DataDefinition.DataID, Entries.Num() - 1);
 
 	ConstructDataValue(NewEntry.Type, NewEntry.ContainerType, NewEntry.TypeObject, Memory + NewEntry.Offset);
+}
+
+void FCameraContextDataTable::CreateEntry(const FCameraContextDataDefinition& DataDefinition, FEntry& OutEntry)
+{
+	OutEntry.ID = DataDefinition.DataID;
+	OutEntry.Type = DataDefinition.DataType;
+	OutEntry.ContainerType = DataDefinition.DataContainerType;
+	OutEntry.TypeObject = DataDefinition.DataTypeObject;
+	OutEntry.Offset = 0;
+	OutEntry.Flags = EEntryFlags::None;
+	if (DataDefinition.bAutoReset)
+	{
+		OutEntry.Flags |= EEntryFlags::AutoReset;
+	}
+#if WITH_EDITORONLY_DATA
+	OutEntry.DebugName = DataDefinition.DataName;
+#endif
 }
 
 bool FCameraContextDataTable::GetDataTypeAllocationInfo(ECameraContextDataType DataType, const UObject* DataTypeObject, uint32& OutSizeOf, uint32& OutAlignOf)
@@ -197,8 +252,8 @@ bool FCameraContextDataTable::GetDataTypeAllocationInfo(ECameraContextDataType D
 			OutAlignOf = alignof(FString);
 			break;
 		case ECameraContextDataType::Enum:
-			OutSizeOf = sizeof(uint8);
-			OutAlignOf = alignof(uint8);
+			OutSizeOf = sizeof(uint32);
+			OutAlignOf = alignof(uint32);
 			break;
 		case ECameraContextDataType::Struct:
 			{
@@ -255,7 +310,7 @@ bool FCameraContextDataTable::ConstructDataValue(ECameraContextDataType DataType
 				const UEnum* EnumType = Cast<const UEnum>(DataTypeObject);
 				if (ensure(EnumType))
 				{
-					*reinterpret_cast<uint8*>(DataPtr) = (uint8)EnumType->GetValueByIndex(0);
+					*reinterpret_cast<uint32*>(DataPtr) = (uint32)EnumType->GetValueByIndex(0);
 				}
 			}
 			break;
@@ -350,17 +405,14 @@ bool FCameraContextDataTable::DestroyDataValue(ECameraContextDataType DataType, 
 
 void FCameraContextDataTable::ReallocateBuffer(uint32 MinRequired)
 {
-	static const uint32 DefaultCapacity = 64u;
-	static const uint32 DefaultAlignment = 32u;
-
-	uint32 NewCapacity = Capacity <= 0 ? DefaultCapacity : Capacity * 2;
+	uint32 NewCapacity = Capacity <= 0 ? GDefaultCapacity : Capacity * 2;
 	if (MinRequired > 0)
 	{
 		NewCapacity = FMath::Max(NewCapacity, MinRequired);
 	}
 
 	uint8* OldMemory = Memory;
-	uint8* NewMemory = reinterpret_cast<uint8*>(FMemory::Malloc(NewCapacity, DefaultAlignment));
+	uint8* NewMemory = reinterpret_cast<uint8*>(FMemory::Malloc(NewCapacity, Alignment));
 
 	if (OldMemory)
 	{
@@ -407,7 +459,7 @@ const FName& FCameraContextDataTable::GetNameData(FCameraContextDataID InID) con
 
 const FString& FCameraContextDataTable::GetStringData(FCameraContextDataID InID) const
 {
-	if (const FString* Value = GetDataImpl<FString>(InID, ECameraContextDataType::Name, nullptr))
+	if (const FString* Value = GetDataImpl<FString>(InID, ECameraContextDataType::String, nullptr))
 	{
 		return *Value;
 	}
@@ -416,9 +468,9 @@ const FString& FCameraContextDataTable::GetStringData(FCameraContextDataID InID)
 	return DefaultValue;
 }
 
-uint8 FCameraContextDataTable::GetEnumData(FCameraContextDataID InID, const UEnum* EnumType) const
+uint32 FCameraContextDataTable::GetEnumData(FCameraContextDataID InID, const UEnum* EnumType) const
 {
-	if (const uint8* Value = GetDataImpl<uint8>(InID, ECameraContextDataType::Enum, EnumType))
+	if (const uint32* Value = GetDataImpl<uint32>(InID, ECameraContextDataType::Enum, EnumType))
 	{
 		return *Value;
 	}
@@ -450,7 +502,7 @@ FInstancedStruct FCameraContextDataTable::GetInstancedStructData(FCameraContextD
 
 UObject* FCameraContextDataTable::GetObjectData(FCameraContextDataID InID) const
 {
-	if (const TObjectPtr<UObject>* Value = GetDataImpl<TObjectPtr<UObject>>(InID, ECameraContextDataType::Name, nullptr))
+	if (const TObjectPtr<UObject>* Value = GetDataImpl<TObjectPtr<UObject>>(InID, ECameraContextDataType::Object, nullptr))
 	{
 		return Value->Get();
 	}
@@ -459,7 +511,7 @@ UObject* FCameraContextDataTable::GetObjectData(FCameraContextDataID InID) const
 
 UClass* FCameraContextDataTable::GetClassData(FCameraContextDataID InID) const
 {
-	if (const TObjectPtr<UClass>* Value = GetDataImpl<TObjectPtr<UClass>>(InID, ECameraContextDataType::Name, nullptr))
+	if (const TObjectPtr<UClass>* Value = GetDataImpl<TObjectPtr<UClass>>(InID, ECameraContextDataType::Class, nullptr))
 	{
 		return Value->Get();
 	}
@@ -476,7 +528,7 @@ void FCameraContextDataTable::SetStringData(FCameraContextDataID InID, const FSt
 	SetDataImpl(InID, ECameraContextDataType::String, nullptr, InData);
 }
 
-void FCameraContextDataTable::SetEnumData(FCameraContextDataID InID, const UEnum* EnumType, uint8 InData)
+void FCameraContextDataTable::SetEnumData(FCameraContextDataID InID, const UEnum* EnumType, uint32 InData)
 {
 	SetDataImpl(InID, ECameraContextDataType::Enum, EnumType, InData);
 }
@@ -533,7 +585,7 @@ void FCameraContextDataTable::SetStringArrayData(FCameraContextDataID InID, TCon
 	SetArrayDataImpl(InID, ECameraContextDataType::String, nullptr, InData);
 }
 
-void FCameraContextDataTable::SetEnumArrayData(FCameraContextDataID InID, const UEnum* EnumType, TConstArrayView<uint8> InData)
+void FCameraContextDataTable::SetEnumArrayData(FCameraContextDataID InID, const UEnum* EnumType, TConstArrayView<uint32> InData)
 {
 	SetArrayDataImpl(InID, ECameraContextDataType::Enum, EnumType, InData);
 }
@@ -769,12 +821,19 @@ bool FCameraContextDataTable::TrySetArrayData(
 		return false;
 	}
 
-	if (!ensure(Entry->ContainerType == ECameraContextDataContainerType::Array))
+	if (!ensure(Entry->Type == ExpectedDataType && 
+				Entry->ContainerType == ECameraContextDataContainerType::Array &&
+				Entry->TypeObject == ExpectedDataTypeObject))
 	{
 		return false;
 	}
 
 	FArrayEntryHelper Helper(*Entry, Memory);
+	if (!ensure(Helper.IsValidIndex(Index)))
+	{
+		return false;
+	}
+
 	uint8* DataPtr = Helper.GetRawPtr(Index);
 	SetDataValue(Entry->Type, Entry->TypeObject, DataPtr, InRawDataPtr);
 
@@ -842,7 +901,7 @@ bool FCameraContextDataTable::SetDataValue(ECameraContextDataType DataType, cons
 			*reinterpret_cast<FString*>(DestDataPtr) = *reinterpret_cast<const FString*>(SrcDataPtr);
 			break;
 		case ECameraContextDataType::Enum:
-			*reinterpret_cast<uint8*>(DestDataPtr) = *reinterpret_cast<const uint8*>(SrcDataPtr);
+			*reinterpret_cast<uint32*>(DestDataPtr) = *reinterpret_cast<const uint32*>(SrcDataPtr);
 			break;
 		case ECameraContextDataType::Struct:
 			{

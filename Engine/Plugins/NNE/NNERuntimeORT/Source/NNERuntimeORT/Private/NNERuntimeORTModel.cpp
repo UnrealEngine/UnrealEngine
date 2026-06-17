@@ -11,6 +11,7 @@
 #include "NNERuntimeORTSettings.h"
 #include "NNERuntimeORTUtils.h"
 #include "RenderGraphUtils.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "Serialization/MemoryReader.h"
 
 #if PLATFORM_WINDOWS
@@ -81,7 +82,7 @@ namespace Detail
 
 		if (ModelBuffer.Num() == 0)
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Cannot create ORT session: Input model data is empty."));
+			UE_LOGF(LogNNERuntimeORT, Error, "Cannot create ORT session: Input model data is empty.");
 			return false;
 		}
 
@@ -100,7 +101,7 @@ namespace Detail
 				if (!FFileHelper::SaveArrayToFile(ModelBuffer, *Filepath))
 				{
 					IFileManager::Get().DeleteDirectory(*TempDirForModelWithExternalData, false, true);
-					UE_LOG(LogNNERuntimeORT, Error, TEXT("Large models are an experimental feature at the moment. Could not write model to disk at %s."), *Filepath);
+					UE_LOGF(LogNNERuntimeORT, Error, "Large models are an experimental feature at the moment. Could not write model to disk at %ls.", *Filepath);
 					return false;
 				}
 
@@ -112,7 +113,7 @@ namespace Detail
 					if (!FFileHelper::SaveArrayToFile(AdditionalDataBuffer, *AdditionalDataFilename))
 					{
 						IFileManager::Get().DeleteDirectory(*TempDirForModelWithExternalData, false, true);
-						UE_LOG(LogNNERuntimeORT, Error, TEXT("Large models are an experimental feature at the moment. Could not write additional data to disk at %s."), *AdditionalDataFilename);
+						UE_LOGF(LogNNERuntimeORT, Error, "Large models are an experimental feature at the moment. Could not write additional data to disk at %ls.", *AdditionalDataFilename);
 						return false;
 					}
 				}
@@ -138,7 +139,7 @@ namespace Detail
 
 		if (InInputShapes.Num() != InputSymbolicTensors.Num())
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Number of input shapes does not match number of input tensors"));
+			UE_LOGF(LogNNERuntimeORT, Error, "Number of input shapes does not match number of input tensors");
 			return false;
 		}
 
@@ -147,7 +148,7 @@ namespace Detail
 			const NNE::FTensorDesc SymbolicDesc = InputSymbolicTensors[i];
 			if (!InInputShapes[i].IsCompatibleWith(SymbolicDesc.GetShape()))
 			{
-				UE_LOG(LogNNERuntimeORT, Error, TEXT("Input shape does not match input tensor %s of index %d"), *SymbolicDesc.GetName(), i);
+				UE_LOGF(LogNNERuntimeORT, Error, "Input shape does not match input tensor %ls of index %d", *SymbolicDesc.GetName(), i);
 				return false;
 			}
 		}
@@ -211,7 +212,7 @@ FModelInstanceORTRunSync<ModelInterface, TensorBinding>::~FModelInstanceORTRunSy
 	{
 		if (!IFileManager::Get().DeleteDirectory(*TempDirForModelWithExternalData, false, true))
 		{
-			UE_LOG(LogNNERuntimeORT, Warning, TEXT("Large models are an experimental feature at the moment. Could not delete temp directy %s on model instance destruction."), *TempDirForModelWithExternalData);
+			UE_LOGF(LogNNERuntimeORT, Warning, "Large models are an experimental feature at the moment. Could not delete temp directy %ls on model instance destruction.", *TempDirForModelWithExternalData);
 		}
 	}
 }
@@ -225,36 +226,36 @@ bool FModelInstanceORTRunSync<ModelInterface, TensorBinding>::Init(TConstArrayVi
 	{
 		if (!InitializedAndConfigureMembers())
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("InitializedAndConfigureMembers failed."));
+			UE_LOGF(LogNNERuntimeORT, Error, "InitializedAndConfigureMembers failed.");
 			return false;
 		}
 
 		if (!Detail::CreateSession(ModelData, *SessionOptions, *Environment, Session, TempDirForModelWithExternalData))
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Session creation failed."));
+			UE_LOGF(LogNNERuntimeORT, Error, "Session creation failed.");
 			return false;
 		}
 
 		if (!ConfigureTensors(true))
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to configure Inputs tensors."));
+			UE_LOGF(LogNNERuntimeORT, Error, "Failed to configure Inputs tensors.");
 			return false;
 		}
 		if (!ConfigureTensors(false))
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to configure Outputs tensors."));
+			UE_LOGF(LogNNERuntimeORT, Error, "Failed to configure Outputs tensors.");
 			return false;
 		}
 	}
 #if WITH_EDITOR
 	catch (const Ort::Exception& Exception)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("%s"), UTF8_TO_TCHAR(Exception.what()));
+		UE_LOGF(LogNNERuntimeORT, Error, "%ls", UTF8_TO_TCHAR(Exception.what()));
 		return false;
 	}
 	catch (...)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Unknown exception!"));
+		UE_LOGF(LogNNERuntimeORT, Error, "Unknown exception!");
 		return false;
 	}
 #endif // WITH_EDITOR
@@ -378,14 +379,14 @@ typename ModelInterface::ERunSyncStatus FModelInstanceORTRunSync<ModelInterface,
 
 	if (!Session.IsValid())
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Called without a Session."));
+		UE_LOGF(LogNNERuntimeORT, Error, "Called without a Session.");
 		return ModelInterface::ERunSyncStatus::Fail;
 	}
 
 	// Verify the model inputs were prepared
 	if (FModelInstanceORTBase<ModelInterface>::InputTensorShapes.IsEmpty())
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Input shapes are not set, please call SetInputTensorShapes."));
+		UE_LOGF(LogNNERuntimeORT, Error, "Input shapes are not set, please call SetInputTensorShapes.");
 		return ModelInterface::ERunSyncStatus::Fail;
 	}
 
@@ -395,7 +396,7 @@ typename ModelInterface::ERunSyncStatus FModelInstanceORTRunSync<ModelInterface,
 
 	if (InInputBindings.Num() != InputTensors.Num())
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Input bindings need to match input tensor descriptor count (got %d, expected %d)."), InInputBindings.Num(), InputTensors.Num());
+		UE_LOGF(LogNNERuntimeORT, Error, "Input bindings need to match input tensor descriptor count (got %d, expected %d).", InInputBindings.Num(), InputTensors.Num());
 		return ModelInterface::ERunSyncStatus::Fail;
 	}
 
@@ -403,7 +404,7 @@ typename ModelInterface::ERunSyncStatus FModelInstanceORTRunSync<ModelInterface,
 
 	if (!InOutputBindings.IsEmpty() && InOutputBindings.Num() != OutputTensorNames.Num())
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Output binding can be empty or needs to match output tensor descriptor count (got %d, expected %d)."), InOutputBindings.Num(), OutputTensorNames.Num());
+		UE_LOGF(LogNNERuntimeORT, Error, "Output binding can be empty or needs to match output tensor descriptor count (got %d, expected %d).", InOutputBindings.Num(), OutputTensorNames.Num());
 		return ModelInterface::ERunSyncStatus::Fail;
 	}
 
@@ -479,12 +480,12 @@ typename ModelInterface::ERunSyncStatus FModelInstanceORTRunSync<ModelInterface,
 #if WITH_EDITOR
 	catch (const Ort::Exception& Exception)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("%s"), UTF8_TO_TCHAR(Exception.what()));
+		UE_LOGF(LogNNERuntimeORT, Error, "%ls", UTF8_TO_TCHAR(Exception.what()));
 		return ModelInterface::ERunSyncStatus::Fail;
 	}
 	catch (...)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Unknown exception!"));
+		UE_LOGF(LogNNERuntimeORT, Error, "Unknown exception!");
 		return ModelInterface::ERunSyncStatus::Fail;
 	}
 #endif // WITH_EDITOR
@@ -601,7 +602,7 @@ public:
 	{
 		if (!IFileManager::Get().DeleteDirectory(*TempDirForModelWithExternalData, false, true))
 		{
-			UE_LOG(LogNNERuntimeORT, Warning, TEXT("Large models are an experimental feature at the moment. FModelInstanceORTDmlRDG could not delete temp directy %s on model instance destruction."), *TempDirForModelWithExternalData);
+			UE_LOGF(LogNNERuntimeORT, Warning, "Large models are an experimental feature at the moment. FModelInstanceORTDmlRDG could not delete temp directy %ls on model instance destruction.", *TempDirForModelWithExternalData);
 		}
 	}
 	}
@@ -734,7 +735,7 @@ bool FModelInstanceORTDmlRDG::Init()
 		Proxy->SessionOptions = CreateSessionOptionsForDirectML(Proxy->Environment);
 		if (!Proxy->SessionOptions.IsValid())
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to configure session options for DirectML Execution Provider."));
+			UE_LOGF(LogNNERuntimeORT, Error, "Failed to configure session options for DirectML Execution Provider.");
 			return false;
 		}
 		
@@ -742,18 +743,18 @@ bool FModelInstanceORTDmlRDG::Init()
 
 		if (!Detail::CreateSession(Proxy->ModelData->GetView(), *Proxy->SessionOptions, *Proxy->Environment, Proxy->Session, Proxy->TempDirForModelWithExternalData))
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Session creation failed."));
+			UE_LOGF(LogNNERuntimeORT, Error, "Session creation failed.");
 			return false;
 		}
 
 		if (!Proxy->ConfigureTensors(true))
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to configure Inputs tensors."));
+			UE_LOGF(LogNNERuntimeORT, Error, "Failed to configure Inputs tensors.");
 			return false;
 		}
 		if (!Proxy->ConfigureTensors(false))
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to configure Outputs tensors."));
+			UE_LOGF(LogNNERuntimeORT, Error, "Failed to configure Outputs tensors.");
 			return false;
 		}
 
@@ -763,12 +764,12 @@ bool FModelInstanceORTDmlRDG::Init()
 #if WITH_EDITOR
 	catch (const Ort::Exception& Exception)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("%s"), UTF8_TO_TCHAR(Exception.what()));
+		UE_LOGF(LogNNERuntimeORT, Error, "%ls", UTF8_TO_TCHAR(Exception.what()));
 		return false;
 	}
 	catch (...)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Unknown exception!"));
+		UE_LOGF(LogNNERuntimeORT, Error, "Unknown exception!");
 		return false;
 	}
 #endif // WITH_EDITOR
@@ -838,7 +839,7 @@ FModelInstanceORTDmlRDG::ESetInputTensorShapesStatus FModelInstanceORTDmlRDG::Se
 {
 	SCOPED_NAMED_EVENT_TEXT("FModelInstanceORTDmlRDG::SetInputTensorShapes_RenderThread", FColor::Magenta);
 
-	check(IsInRenderingThread());
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
 	Proxy->SetOutputTensorShapes({});
 
@@ -856,7 +857,6 @@ FModelInstanceORTDmlRDG::ESetInputTensorShapesStatus FModelInstanceORTDmlRDG::Se
 		InputTensors.Emplace(Tensor);
 	}
 
-	FRHICommandListImmediate &RHICmdList = GetImmediateCommandList_ForRenderCommand();
 	RHICmdList.EnqueueLambda([Proxy = Proxy, InputTensorShapes = InputTensorShapes](FRHICommandListImmediate& RHICmdList)
 	{
 		GetID3D12PlatformDynamicRHI()->RHIRunOnQueue(ED3D12RHIRunOnQueueType::Graphics, [Proxy = Proxy, InputTensorShapes = InputTensorShapes] (ID3D12CommandQueue* D3D12CommandQueue)
@@ -893,7 +893,7 @@ FModelInstanceORTDmlRDG::ESetInputTensorShapesStatus FModelInstanceORTDmlRDG::Se
 					}
 					else
 					{
-						UE_LOG(LogNNERuntimeORT, Warning, TEXT("One or more output tensors contain free dimensions, but input tensors are all concrete!"));
+						UE_LOGF(LogNNERuntimeORT, Warning, "One or more output tensors contain free dimensions, but input tensors are all concrete!");
 						return;
 					}
 				}
@@ -907,7 +907,7 @@ FModelInstanceORTDmlRDG::ESetInputTensorShapesStatus FModelInstanceORTDmlRDG::Se
 			Proxy->SessionOptions = CreateSessionOptionsForDirectML(Proxy->Environment);
 			if (!Proxy->SessionOptions.IsValid())
 			{
-				UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to recreate session options!"));
+				UE_LOGF(LogNNERuntimeORT, Error, "Failed to recreate session options!");
 				return;
 			}
 
@@ -938,14 +938,14 @@ FModelInstanceORTDmlRDG::ESetInputTensorShapesStatus FModelInstanceORTDmlRDG::Se
 
 			if (!Detail::CreateSession(Proxy->ModelData->GetView(), *Proxy->SessionOptions, *Proxy->Environment, Proxy->Session, Proxy->TempDirForModelWithExternalData))
 			{
-				UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to recreate session!"));
+				UE_LOGF(LogNNERuntimeORT, Error, "Failed to recreate session!");
 				return;
 			}
 
 			// Need to configure output tensors with new session (to apply free dimension overrides)
 			if (!Proxy->ConfigureTensors(false))
 			{
-				UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to configure tensors!"));
+				UE_LOGF(LogNNERuntimeORT, Error, "Failed to configure tensors!");
 				return;
 			}
 
@@ -966,11 +966,11 @@ FModelInstanceORTDmlRDG::ESetInputTensorShapesStatus FModelInstanceORTDmlRDG::Se
 					{
 						if (SymbolicTensorDesc.GetShape().GetData()[j] < 0)
 						{
-							UE_LOG(LogNNERuntimeORT, Warning, TEXT("Tensor '%hs' has free dimension '%s'."), Proxy->OutputTensorNames[i], *Proxy->OutputSymbolicDimensionNames[i][j]);
+							UE_LOGF(LogNNERuntimeORT, Warning, "Tensor '%s' has free dimension '%ls'.", Proxy->OutputTensorNames[i], *Proxy->OutputSymbolicDimensionNames[i][j]);
 						}
 					}
 
-					UE_LOG(LogNNERuntimeORT, Error, TEXT("One or more output tensors contain free dimensions!"));
+					UE_LOGF(LogNNERuntimeORT, Error, "One or more output tensors contain free dimensions!");
 					return;
 				}
 			}
@@ -1027,19 +1027,19 @@ FModelInstanceORTDmlRDG::EEnqueueRDGStatus FModelInstanceORTDmlRDG::EnqueueRDG(F
 
 	if (InputTensorShapes.IsEmpty())
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Input shapes are not set, please call SetInputTensorShapes."));
+		UE_LOGF(LogNNERuntimeORT, Error, "Input shapes are not set, please call SetInputTensorShapes.");
 		return EEnqueueRDGStatus::Fail;
 	}
 
 	if (Inputs.Num() != InitialInputSymbolicTensors.Num())
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Input bindings need to match input tensor descriptor count (got %d, expected %d)."), Inputs.Num(), InitialInputSymbolicTensors.Num());
+		UE_LOGF(LogNNERuntimeORT, Error, "Input bindings need to match input tensor descriptor count (got %d, expected %d).", Inputs.Num(), InitialInputSymbolicTensors.Num());
 		return EEnqueueRDGStatus::Fail;
 	}
 
 	if (!Outputs.IsEmpty() && Outputs.Num() != InitialOutputSymbolicTensors.Num())
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Output binding can be empty or needs to match output tensor descriptor count (got %d, expected %d)."), Outputs.Num(), InitialOutputSymbolicTensors.Num());
+		UE_LOGF(LogNNERuntimeORT, Error, "Output binding can be empty or needs to match output tensor descriptor count (got %d, expected %d).", Outputs.Num(), InitialOutputSymbolicTensors.Num());
 		return EEnqueueRDGStatus::Fail;
 	}
 
@@ -1062,7 +1062,6 @@ FModelInstanceORTDmlRDG::EEnqueueRDGStatus FModelInstanceORTDmlRDG::EnqueueRDG(F
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNERuntimeORTDmlRDG, "FModelInstanceORTDmlRDG::EnqueueRDG");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, FNNERuntimeORTDmlRDG);
 
 	GraphBuilder.AddPass(RDG_EVENT_NAME("FModelInstanceORTDmlRDG::EnqueueRDG.AddPass"), PassParameters, ERDGPassFlags::Readback,
 	[Proxy = Proxy, InputTensors = InputTensors, PassParameters](FRHICommandListImmediate& RHICmdList)
@@ -1097,7 +1096,7 @@ FModelInstanceORTDmlRDG::EEnqueueRDGStatus FModelInstanceORTDmlRDG::EnqueueRDG(F
 				{
 					if (!Proxy->Session.IsValid())
 					{
-						UE_LOG(LogNNERuntimeORT, Error, TEXT("Invalid Session, may be Init() should have been called."));
+						UE_LOGF(LogNNERuntimeORT, Error, "Invalid Session, may be Init() should have been called.");
 						return;
 					}
 
@@ -1147,11 +1146,11 @@ FModelInstanceORTDmlRDG::EEnqueueRDGStatus FModelInstanceORTDmlRDG::EnqueueRDG(F
 #if WITH_EDITOR
 				catch (const Ort::Exception& Exception)
 				{
-					UE_LOG(LogNNERuntimeORT, Error, TEXT("ORT Exception: %s"), UTF8_TO_TCHAR(Exception.what()));
+					UE_LOGF(LogNNERuntimeORT, Error, "ORT Exception: %ls", UTF8_TO_TCHAR(Exception.what()));
 				}
 				catch (...)
 				{
-					UE_LOG(LogNNERuntimeORT, Error, TEXT("ORT Exception: Unknown!"));
+					UE_LOGF(LogNNERuntimeORT, Error, "ORT Exception: Unknown!");
 				}
 #endif // WITH_EDITOR
 			}, false);
@@ -1159,43 +1158,6 @@ FModelInstanceORTDmlRDG::EEnqueueRDGStatus FModelInstanceORTDmlRDG::EnqueueRDG(F
 	});
 
 	return EEnqueueRDGStatus::Ok;
-}
-
-TSharedPtr<NNE::IModelInstanceNPU> FModelORTNpu::CreateModelInstanceNPU()
-{
-	const FRuntimeConf RuntimeConfig = Detail::MakeRuntimeConfigFromSettings(GetDefault<UNNERuntimeORTSettings>());
-
-	TSharedPtr<FModelInstanceORTNpu> ModelInstance = MakeShared<FModelInstanceORTNpu>(RuntimeConfig, Environment);
-	if (!ModelInstance->Init(ModelData->GetView()))
-	{
-		return {};
-	}
-
-	return ModelInstance;
-}
-
-FModelORTNpu::FModelORTNpu(TSharedRef<FEnvironment> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InModelData) :
-	Environment(InEnvironment), ModelData(InModelData)
-{
-}
-
-bool FModelInstanceORTNpu::InitializedAndConfigureMembers()
-{
-	if (!FModelInstanceORTRunSync::InitializedAndConfigureMembers())
-	{
-		return false;
-	}
-
-	SessionOptions = CreateSessionOptionsForDirectMLNpu(Environment);
-	if (!SessionOptions.IsValid())
-	{
-		return false;
-	}
-
-	SessionOptions->SetExecutionMode(RuntimeConf.ExecutionMode);
-	SessionOptions->SetGraphOptimizationLevel(GetGraphOptimizationLevelForDML(true));
-
-	return true;
 }
 #endif //PLATFORM_WINDOWS
 	

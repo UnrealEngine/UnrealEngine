@@ -56,6 +56,9 @@ public:
 
 	UPROPERTY(Instanced)
 	TObjectPtr<USubobjectInstancingTestObject> InnerObject;
+
+	UPROPERTY(Instanced)
+	TObjectPtr<USubobjectInstancingTestObject> EditTimeInnerObject;
 };
 
 UCLASS()
@@ -68,6 +71,12 @@ public:
 
 	UPROPERTY(Instanced)
 	TObjectPtr<USubobjectInstancingTestDirectlyNestedObject> InnerObject;
+};
+
+UCLASS(Transient)
+class USubobjectInstancingTransientTestObject : public USubobjectInstancingTestObject
+{
+	GENERATED_BODY()
 };
 
 UCLASS(DefaultToInstanced)
@@ -125,6 +134,12 @@ public:
 	UPROPERTY(Instanced)
 	TObjectPtr<USubobjectInstancingTestObject> EditTimeInnerObject;
 
+	UPROPERTY(Transient, Instanced)
+	TObjectPtr<USubobjectInstancingTestObject> TransientEditTimeInnerObject;
+
+	UPROPERTY(DuplicateTransient, Instanced)
+	TObjectPtr<USubobjectInstancingTestObject> DuplicateTransientEditTimeInnerObject;
+
 	UPROPERTY(Instanced)
 	TObjectPtr<USubobjectInstancingTestObject> LocalOnlyInnerObject;
 
@@ -132,10 +147,25 @@ public:
 	TObjectPtr<USubobjectInstancingDefaultToInstancedTestObject> InnerObjectFromType;
 
 	UPROPERTY(Instanced)
+	TObjectPtr<USubobjectInstancingTransientTestObject> TransientInnerObjectFromType;
+
+	UPROPERTY(Instanced)
 	TObjectPtr<USubobjectInstancingTestObject> InnerObjectUsingNew;
+
+	UPROPERTY(Transient, Instanced)
+	TObjectPtr<USubobjectInstancingTestObject> TransientInnerObjectUsingNew;
+
+	UPROPERTY(DuplicateTransient, Instanced)
+	TObjectPtr<USubobjectInstancingTestObject> DuplicateTransientInnerObjectUsingNew;
+
+	UPROPERTY(NonPIEDuplicateTransient, Instanced)
+	TObjectPtr<USubobjectInstancingTestObject> NonPIEDuplicateTransientInnerObjectUsingNew;
 
 	UPROPERTY(Instanced)
 	TObjectPtr<USubobjectInstancingTestObject> InnerObjectPostInit;
+
+	UPROPERTY(Transient, Instanced)
+	TObjectPtr<USubobjectInstancingTestObject> TransientInnerObjectPostInit;
 
 	UPROPERTY(Instanced)
 	TArray<TObjectPtr<USubobjectInstancingTestObject>> InnerObjectArray;
@@ -143,17 +173,26 @@ public:
 	UPROPERTY()
 	TArray<TObjectPtr<USubobjectInstancingDefaultToInstancedTestObject>> InnerObjectFromTypeArray;
 
+	UPROPERTY(Instanced, Transient)
+	TArray<TObjectPtr<USubobjectInstancingTestObject>> TransientInnerObjectArray;
+
 	UPROPERTY(Instanced)
 	TSet<TObjectPtr<USubobjectInstancingTestObject>> InnerObjectSet;
 
 	UPROPERTY()
 	TSet<TObjectPtr<USubobjectInstancingDefaultToInstancedTestObject>> InnerObjectFromTypeSet;
 
+	UPROPERTY(Instanced, Transient)
+	TSet<TObjectPtr<USubobjectInstancingTestObject>> TransientInnerObjectSet;
+
 	UPROPERTY(Instanced)
 	TMap<TObjectPtr<USubobjectInstancingTestObject>, TObjectPtr<USubobjectInstancingTestObject>> InnerObjectMap;
 
 	UPROPERTY()
 	TMap<TObjectPtr<USubobjectInstancingDefaultToInstancedTestObject>, TObjectPtr<USubobjectInstancingDefaultToInstancedTestObject>> InnerObjectFromTypeMap;
+
+	UPROPERTY(Instanced, Transient)
+	TMap<TObjectPtr<USubobjectInstancingTestObject>, TObjectPtr<USubobjectInstancingTestObject>> TransientInnerObjectMap;
 
 	UPROPERTY()
 	FSubobjectInstancingTestStructType StructWithInnerObjects;
@@ -164,8 +203,14 @@ public:
 	UPROPERTY()
 	TOptional<TObjectPtr<USubobjectInstancingDefaultToInstancedTestObject>> OptionalInnerObjectFromType;
 
+	UPROPERTY(Instanced, Transient)
+	TOptional<TObjectPtr<USubobjectInstancingTestObject>> OptionalTransientInnerObject;
+
 	UPROPERTY(Instanced)
 	TOptional<TArray<TObjectPtr<USubobjectInstancingTestObject>>>  OptionalInnerObjectArray;
+
+	UPROPERTY(Instanced)
+	TOptional<TObjectPtr<USubobjectInstancingTestObject>> OptionalNullableInnerObjectUnset;
 
 	UPROPERTY(Instanced)
 	TObjectPtr<USubobjectInstancingTestDirectlyNestedObject> InnerObjectWithDirectlyNestedObject;

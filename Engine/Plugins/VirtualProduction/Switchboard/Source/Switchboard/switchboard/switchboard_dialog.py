@@ -280,7 +280,8 @@ class SwitchboardDialog(QtCore.QObject):
         ConsoleStream.stderr().message_written.connect(self._console_pipe)
 
         # Create an instance of the UI class
-        self.window = Ui_switchboard_window()
+        self.window: Ui_switchboard_window = Ui_switchboard_window()
+        self.window.setupUi(self.window)
 
         # Accept copy-paste, intended for uassets or umaps from Unreal Engine's Content Browser
         QtGui.QShortcut(QtGui.QKeySequence.Paste, self.window).activated.connect(self.on_paste)
@@ -310,6 +311,11 @@ class SwitchboardDialog(QtCore.QObject):
         self._level = None
         self._multiuser_session_name = None
         self._is_recording = False
+        self._recording_start_time: datetime.datetime | None = None
+        self._recording_end_time: datetime.datetime | None = None
+        self._recording_timer = QtCore.QTimer(self)
+        self._recording_timer.timeout.connect(self._on_recording_timer)
+        self._update_recording_status()
         self._description = 'description'
 
         # Recording Manager
@@ -2479,7 +2485,7 @@ class SwitchboardDialog(QtCore.QObject):
             self.p4_refresh_project_cl()
 
     def osc_take(self, address, command, value):
-        device = self._device_from_address(address, command, value=value)
+        device = self._osc_device_from_address(address, command, value=value)
 
         if not device:
             return
@@ -2488,7 +2494,7 @@ class SwitchboardDialog(QtCore.QObject):
 
     # OSC: Set Slate
     def osc_slate(self, address, command, value):
-        device = self._device_from_address(address, command, value=value)
+        device = self._osc_device_from_address(address, command, value=value)
         if not device:
             return
 
@@ -2510,11 +2516,16 @@ class SwitchboardDialog(QtCore.QObject):
             LOGGER.debug('Record start button pressed')
             self._record_start(self.slate, self.take, self.description)
 
-    def _device_from_address(self, address, command, value=''):
-        device = self.device_manager.device_with_address(address[0])
+    def _osc_device_from_address(self, address, command, value=''):
+        device: Device | None = None
+
+        for check_device in self.device_manager.devices():
+            if (check_device.address == address[0]) and (check_device.osc_client is not None):
+                device = check_device
+                break
 
         if not device:
-            LOGGER.warning(f'{address} is not registered with a device in Switchboard')
+            LOGGER.warning(f'{address} is not registered with an OSC device in Switchboard')
             return None
 
         # Do not receive osc from disconnected devices
@@ -2530,7 +2541,7 @@ class SwitchboardDialog(QtCore.QObject):
         '''
         OSC message Recieved /RecordStart
         '''
-        device = self._device_from_address(address, command, value=[slate, take, description])
+        device = self._osc_device_from_address(address, command, value=[slate, take, description])
         if not device:
             return
 
@@ -2546,6 +2557,33 @@ class SwitchboardDialog(QtCore.QObject):
 
         self._record_start(self.slate, self.take, self.description, exclude_address=device.address)
 
+    def _on_recording_timer(self):
+        self._update_recording_status()
+
+    def _fmt_rec_duration(self, timedelta: datetime.timedelta) -> str:
+        mm, ss = divmod(int(timedelta.total_seconds() + 0.5), 60)
+        hh, mm = divmod(mm, 60)
+        result = ''
+        if hh:
+            result += f'{hh:02}' + (' hours, ' if hh != 1 else ' hour, ')
+        if mm or hh:
+            result += f'{mm:02}' + (' mins, ' if mm != 1 else ' min, ')
+        result += f'{ss:02}'  + (' secs ' if ss != 1 else ' sec ')
+        return result
+
+    def _update_recording_status(self):
+        self.window.recording_status.setStyleSheet('')
+
+        if not self._recording_start_time:
+            self.window.recording_status.setText('Not Recording ')
+        elif self._recording_end_time:
+            recording_duration = self._recording_end_time - self._recording_start_time
+            self.window.recording_status.setText('Last Recording: ' + self._fmt_rec_duration(recording_duration))
+        else:
+            recording_duration = datetime.datetime.now() - self._recording_start_time
+            self.window.recording_status.setText('Recording Duration: ' + self._fmt_rec_duration(recording_duration))
+            self.window.recording_status.setStyleSheet('color: #e52d00;')
+
     def _record_start(self, slate, take, description, exclude_address=None):
         LOGGER.success(f'Record Start: "{self.slate}" {self.take}')
 
@@ -2558,6 +2596,10 @@ class SwitchboardDialog(QtCore.QObject):
 
         # Start a new recording
         self._is_recording = True
+        self._recording_start_time = datetime.datetime.now()
+        self._recording_end_time = None
+        self._recording_timer.start(1000)
+        self._update_recording_status()
 
         # TODO: Lock SLATE/TAKE/SESSION/CL
 
@@ -2569,7 +2611,7 @@ class SwitchboardDialog(QtCore.QObject):
         new_recording.slate = self.slate
         new_recording.take = self.take
         new_recording.description = self.description
-        new_recording.date = switchboard_utils.date_to_string(datetime.date.today())
+        new_recording.date = switchboard_utils.date_to_string(self._recording_start_time.date())
         new_recording.map = self.level
         new_recording.multiuser_session = self.multiuser_session_name()
         new_recording.changelist = self.project_changelist
@@ -2601,6 +2643,9 @@ class SwitchboardDialog(QtCore.QObject):
 
         # End the recording
         self._is_recording = False
+        self._recording_end_time = datetime.datetime.now()
+        self._recording_timer.stop()
+        self._update_recording_status()
 
         # Pull the latest recording down
         new_recording = self.recording_manager.latest_recording
@@ -2633,21 +2678,21 @@ class SwitchboardDialog(QtCore.QObject):
         #self.take = new_recording.take + 1
 
     def osc_record_start_confirm(self, address, command, timecode):
-        device = self._device_from_address(address, command, value=timecode)
+        device = self._osc_device_from_address(address, command, value=timecode)
         if not device:
             return
 
         device.record_start_confirm(timecode)
 
     def osc_record_stop(self, address, command):
-        device = self._device_from_address(address, command)
+        device = self._osc_device_from_address(address, command)
         if not device:
             return
 
         self._record_stop(exclude_address=device.address)
 
     def osc_record_stop_confirm(self, address, command, timecode, *paths):
-        device = self._device_from_address(address, command, value=timecode)
+        device = self._osc_device_from_address(address, command, value=timecode)
         if not device:
             return
 
@@ -2660,7 +2705,7 @@ class SwitchboardDialog(QtCore.QObject):
         This is called when record has been pressed and stopped before the countdown in take recorder
         has finished
         """
-        device = self._device_from_address(address, command)
+        device = self._osc_device_from_address(address, command)
         if not device:
             return
 
@@ -2668,14 +2713,14 @@ class SwitchboardDialog(QtCore.QObject):
 
     def osc_record_cancel_confirm(self, address, command, timecode):
         pass
-        #device = self._device_from_address(address, command, value=timecode)
+        #device = self._osc_device_from_address(address, command, value=timecode)
         #if not device:
         #    return
 
         #self.record_cancel_confirm(device, timecode)
 
     def osc_ue4_launch_confirm(self, address, command):
-        device = self._device_from_address(address, command)
+        device = self._osc_device_from_address(address, command)
         if not device:
             return
 
@@ -2697,7 +2742,7 @@ class SwitchboardDialog(QtCore.QObject):
         LOGGER.debug(f'osc_arsession_stop_confirm {value}')
 
     def osc_arsession_start_confirm(self, address, command, value):
-        device = self._device_from_address(address, command, value=value)
+        device = self._osc_device_from_address(address, command, value=value)
         if not device:
             return
 
@@ -2718,7 +2763,7 @@ class SwitchboardDialog(QtCore.QObject):
         device_widget.set_battery(value)
 
     def osc_data(self, address, command, value):
-        device = self._device_from_address(address, command)
+        device = self._osc_device_from_address(address, command)
         if not device:
             return
 

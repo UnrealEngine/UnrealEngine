@@ -18,11 +18,12 @@
 #endif
 #include "RigVMEditorModule.h"
 #include "Textures/SlateIcon.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "PropertyPathHelpers.h"
 #include "RigVMBlueprintLegacy.h"
 #include "RigVMBlueprintUtils.h"
 #include "RigVMStringUtils.h"
+#include "RigVMDeveloperTypeUtils.h"
 #include "RigVMCore/RigVMExecuteContext.h"
 #include "RigVMFunctions/RigVMDispatch_CastEnum.h"
 #include "RigVMFunctions/RigVMDispatch_CastObject.h"
@@ -132,7 +133,7 @@ FText URigVMEdGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 
 				if (SubTitle.Len() == 0)
 				{
-					if(FRigVMAssetInterfacePtr Blueprint = GetAsset())
+					if(FRigVMEditorAssetInterfacePtr Blueprint = GetAsset())
 					{
 						const FName VariableName = VariableNode->GetVariableName();
 						for(const FRigVMGraphVariableDescription& NewVariable : Blueprint->GetAssetVariables())
@@ -146,7 +147,7 @@ FText URigVMEdGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 								}
 								else
 								{
-									const FEdGraphPinType PinType = NewVariable.ToPinType();
+									const FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromRigVMVariableDescription(NewVariable);
 									// Change the order of values in rotators so that they match the pin order
 									if (!PinType.IsContainer() && PinType.PinSubCategoryObject == TBaseStructure<FRotator>::Get())
 									{
@@ -248,7 +249,7 @@ void URigVMEdGraphNode::ReconstructNode_Internal(bool bForce)
 	// Maintain watches up to date
 	if (const URigVMNode* Node = GetModelNode())
 	{
-		FRigVMAssetInterfacePtr RigVMBlueprint = GetAsset();
+		FRigVMEditorAssetInterfacePtr RigVMBlueprint = GetAsset();
 		for (UEdGraphPin* NewPin : Pins)
 		{
 			const FString PinName = NewPin->GetName();
@@ -371,7 +372,7 @@ void URigVMEdGraphNode::DestroyPinList(TArray<UEdGraphPin*>& InPins)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	const FRigVMAssetInterfacePtr Blueprint = GetAsset();
+	const FRigVMEditorAssetInterfacePtr Blueprint = GetAsset();
 	bool bNotify = false;
 	if (Blueprint != nullptr)
 	{
@@ -627,6 +628,7 @@ void URigVMEdGraphNode::SynchronizeGraphPinNameWithModelPin(const URigVMPin* InM
 				
 				GraphPin->PinName = *NewPinName;
 				GraphPin->PinFriendlyName = DisplayName;
+				GraphPin->bOrphanedPin = InModelPin->IsOrphanPin() ? 1 : 0;
 
 				PinPathToModelPin.Add(NewPinName, (URigVMPin*)InModelPin);
 				return true;
@@ -772,6 +774,15 @@ bool URigVMEdGraphNode::CreateGraphPinFromModelPin(const URigVMPin* InModelPin, 
 		return false;
 	}
 
+	// obey to the schema. certain pins may be hidden as per schema contract.
+	if (const URigVMEdGraphSchema* Schema = Cast<URigVMEdGraphSchema>(GetSchema()))
+	{
+		if (Schema->ShouldHidePinOnNode(InModelPin))
+		{
+			return false;
+		}
+	}
+
 	const FString Category = InModelPin->GetCategory();
 	if(!Category.IsEmpty())
 	{
@@ -789,14 +800,16 @@ bool URigVMEdGraphNode::CreateGraphPinFromModelPin(const URigVMPin* InModelPin, 
 		// check if we already have a pin like this in the last pins arrays
 		const FString PinPath = InModelPin->GetPinPath();
 		const FEdGraphPinType PinType = GetPinTypeForModelPin(InModelPin);
+		const bool bShouldDisplayAsMutableRef = InModelPin->IsWildCard() || InModelPin->IsDefinedAsInputVariable();
 
 		UEdGraphPin* GraphPin = nullptr;
-		UEdGraphPin** ExistingEdGraphPinPtr = LastEdGraphPins.FindByPredicate([PinPath, InDirection, PinType](const UEdGraphPin* ExistingPin) -> bool
+		UEdGraphPin** ExistingEdGraphPinPtr = LastEdGraphPins.FindByPredicate([PinPath, InDirection, PinType, bShouldDisplayAsMutableRef](const UEdGraphPin* ExistingPin) -> bool
 		{
 			return !ExistingPin->bWasTrashed &&
 				ExistingPin->GetName() == PinPath &&
 				ExistingPin->Direction == InDirection &&
-				ExistingPin->PinType == PinType;
+				ExistingPin->PinType == PinType &&
+				ExistingPin->bDisplayAsMutableRef == bShouldDisplayAsMutableRef;
 		});
 		if(ExistingEdGraphPinPtr)
 		{
@@ -1504,19 +1517,50 @@ float URigVMEdGraphNode::GetFadedOutState() const
 	{
 		return FadedOutOverride.GetValue();
 	}
-	if(GetInstructionIndex(true) == INDEX_NONE)
+	
+	bool bIsVariableUsed = false;
+	if (URigVMNode* ModelNode = GetModelNode())
 	{
-		if (GetDefault<URigVMEditorSettings>()->bFadeOutUnrelatedNodes)
-    	{
-			return 0.25f;
+		if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(ModelNode))
+		{
+			if (VariableNode->IsGetter())
+			{
+				if (URigVMEdGraph* Graph = Cast<URigVMEdGraph>(GetGraph()))
+				{
+					TArray<URigVMNode*> TargetNodes = VariableNode->GetLinkedTargetNodes();
+					for (URigVMNode* TargetNode : TargetNodes)
+					{
+						if (URigVMEdGraphNode* TargetEdNode = Cast<URigVMEdGraphNode>(Graph->FindNodeForModelNodeName(TargetNode->GetFName())))
+						{
+							if (!TargetEdNode->IsFadedOut())
+							{
+								bIsVariableUsed = true;
+								break;
+							}
+						}
+					}
+				}
+			}
 		}
 	}
+	
+	if (!bIsVariableUsed)
+	{
+		if(GetInstructionIndex(true) == INDEX_NONE)
+		{
+			if (GetDefault<URigVMEditorSettings>()->bFadeOutUnrelatedNodes)
+			{
+				return 0.25f;
+			}
+		}
+	}
+	
 	if (IsExcludedFromPreview())
 	{
 		bool bWasRunDuringLastEval = false;
 		if (CachedModelNode.IsValid())
 		{
-			if(IRigVMAssetInterface* Blueprint = GetImplementingOuter<IRigVMAssetInterface>())
+			if(IRigVMEditorAssetInterface* Blueprint = GetImplementingOuter<IRigVMEditorAssetInterface>())
 			{
 				if(URigVMHost* DebuggedHost = Cast<URigVMHost>(Blueprint->GetObjectBeingDebugged()))
 				{
@@ -1655,26 +1699,13 @@ void URigVMEdGraphNode::AllocateDefaultPins()
 	{
 		if(FunctionReferenceNode->RequiresVariableRemapping())
 		{
-			TArray<FRigVMExternalVariable> CurrentExternalVariables = FunctionReferenceNode->GetExternalVariables(false);
+			TArray<FRigVMExternalVariable> CurrentExternalVariables = FunctionReferenceNode->GetExternalVariables();
 			for(const FRigVMExternalVariable& CurrentExternalVariable : CurrentExternalVariables)
 			{
 				ExternalVariables.Add(MakeShared<FRigVMExternalVariable>(CurrentExternalVariable));
 			}
 		}
 	}
-}
-
-UClass* URigVMEdGraphNode::GetRigVMGeneratedClass() const
-{
-	if(const IRigVMAssetInterface* Blueprint = GetImplementingOuter<IRigVMAssetInterface>())
-	{
-		if (const UClass* GeneratedClass = Blueprint->GetRigVMGeneratedClass())
-		{
-			check(GeneratedClass->IsChildOf(URigVMHost::StaticClass()));
-			return const_cast<UClass*>(GeneratedClass);
-		}
-	}
-	return nullptr;
 }
 
 FLinearColor URigVMEdGraphNode::GetNodeTitleColor() const
@@ -1834,7 +1865,7 @@ void URigVMEdGraphNode::GetNodeContextMenuActions(class UToolMenu* Menu, class U
 {
 #if WITH_EDITOR
 	const URigVMEdGraphSchema* Schema = Cast<URigVMEdGraphSchema>(GetSchema());
-	if(const FRigVMAssetInterfacePtr Blueprint = GetAsset())
+	if(const FRigVMEditorAssetInterfacePtr Blueprint = GetAsset())
 	{
 		return Blueprint->GetEditorModule()->GetContextMenuActions(Schema, Menu, Context);
 	}
@@ -1859,7 +1890,7 @@ void URigVMEdGraphNode::DestroyNode()
 	{
 		BreakAllNodeLinks();
 
-		if(IRigVMAssetInterface* RigVMBlueprint = Graph->GetImplementingOuter<IRigVMAssetInterface>())
+		if(IRigVMEditorAssetInterface* RigVMBlueprint = Graph->GetImplementingOuter<IRigVMEditorAssetInterface>())
 		{
 			if(PropertyName_DEPRECATED.IsValid())
 			{
@@ -1932,7 +1963,7 @@ URigVMBlueprint* URigVMEdGraphNode::GetBlueprint() const
 	return nullptr;
 }
 
-FRigVMAssetInterfacePtr URigVMEdGraphNode::GetAsset() const
+FRigVMEditorAssetInterfacePtr URigVMEdGraphNode::GetAsset() const
 {
 	if(const URigVMEdGraph* Graph = Cast<URigVMEdGraph>(GetOuter()))
 	{
@@ -2258,6 +2289,7 @@ FEdGraphPinType URigVMEdGraphNode::GetPinTypeForModelPin(const URigVMPin* InMode
 {
 	FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromCPPType(*InModelPin->GetCPPType(), InModelPin->GetCPPTypeObject());
 	PinType.bIsConst = InModelPin->IsDefinedAsConstant();
+	PinType.bIsReference = InModelPin->IsDefinedAsInputVariable();
 	return PinType;
 }
 
@@ -2288,7 +2320,23 @@ void URigVMEdGraphNode::ConfigurePin(UEdGraphPin* EdGraphPin, const URigVMPin* M
 	EdGraphPin->PinFriendlyName = FText::FromName(ModelPin->GetDisplayName());
 	EdGraphPin->bNotConnectable = !bConnectable  || ModelPin->IsFixedSizeArray();
 	EdGraphPin->bOrphanedPin = ModelPin->IsOrphanPin() ? 1 : 0; 
-	EdGraphPin->bDisplayAsMutableRef = ModelPin->IsWildCard();
+	EdGraphPin->bDisplayAsMutableRef = ModelPin->IsWildCard() || ModelPin->IsDefinedAsInputVariable();
+	if (!EdGraphPin->bDisplayAsMutableRef)
+	{
+		if(ModelPin->GetDirection() == ERigVMPinDirection::Output && ModelPin->IsRootPin())
+		{
+			if (const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(ModelPin->GetNode()))
+			{
+				if (!VariableNode->IsInputArgument())
+				{
+					if (VariableNode->GetValuePin() == ModelPin)
+					{
+						EdGraphPin->bDisplayAsMutableRef = true;
+					}
+				}
+			}
+		}
+	}
 }
 
 TArray<URigVMPin*>& URigVMEdGraphNode::PinListForPin(const URigVMPin* InModelPin)
@@ -2327,12 +2375,12 @@ void URigVMEdGraphNode::UpdateVisualSettings()
 	
 	if(const URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(GetOuter()))
 	{
-		if(const FRigVMAssetInterfacePtr RigBlueprint = RigGraph->GetAsset())
+		if(const FRigVMEditorAssetInterfacePtr RigBlueprint = RigGraph->GetAsset())
 		{
 			bEnableProfiling = RigBlueprint->GetVMRuntimeSettings().bEnableProfiling;
 			if (bEnableProfiling.Get(false))
 			{
-				if(IRigVMAssetInterface* Blueprint = GetImplementingOuter<IRigVMAssetInterface>())
+				if(IRigVMEditorAssetInterface* Blueprint = GetImplementingOuter<IRigVMEditorAssetInterface>())
 				{
 					if(URigVMHost* DebuggedHost = Cast<URigVMHost>(Blueprint->GetObjectBeingDebugged()))
 					{

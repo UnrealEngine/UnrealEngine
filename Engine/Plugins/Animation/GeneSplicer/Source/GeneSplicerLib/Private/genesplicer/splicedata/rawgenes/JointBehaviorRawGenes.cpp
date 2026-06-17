@@ -4,11 +4,11 @@
 
 #include "genesplicer/TypeDefs.h"
 #include "genesplicer/dna/Aliases.h"
-#include "genesplicer/splicedata/rawgenes/RawGenesUtils.h"
 #include "genesplicer/splicedata/rawgenes/JointGroupOutputIndicesMerger.h"
+#include "genesplicer/splicedata/rawgenes/RawGenesUtils.h"
 #include "genesplicer/types/Aliases.h"
-#include "genesplicer/types/Vec3.h"
 #include "genesplicer/types/VariableWidthMatrix.h"
+#include "genesplicer/types/Vec3.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -52,8 +52,7 @@ void JointBehaviorRawGenes::accustomizeJointGroup(ConstArrayView<std::uint16_t> 
                                                   std::uint16_t jointGroupIndex) {
     RawJointGroup& jointGroup = jointGroups[jointGroupIndex];
 
-    JointGroupOutputIndicesMerger merger{ConstArrayView<std::uint16_t>{jointGroup.jointIndices},
-                                         memRes};
+    JointGroupOutputIndicesMerger merger{ConstArrayView<std::uint16_t>{jointGroup.jointIndices}, memRes};
     merger.add(jointGroup);
     merger.add(outputIndicesOther, lodsOther);
 
@@ -87,4 +86,4 @@ ConstArrayView<RawJointGroup> JointBehaviorRawGenes::getJointGroups() const {
     return {jointGroups.data(), jointGroups.size()};
 }
 
-}
+}  // namespace gs4

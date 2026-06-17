@@ -27,6 +27,7 @@ public class LearningAgentsTraining : ModuleRules
 				"Learning",
 				"LearningAgents",
 				"LearningTraining",
+				"Projects",
 			});
 
 		if (Target.bBuildEditor)

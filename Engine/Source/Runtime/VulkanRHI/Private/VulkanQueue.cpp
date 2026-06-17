@@ -48,9 +48,10 @@ static TAutoConsoleVariable<int32> CVarVulkanExtendedLifetimeFrames(
 	ECVF_ReadOnly
 );
 
-static TAutoConsoleVariable<int32> CVarVulkanDiagnosticBuffer(
+int32 GVulkanDiagnosticBuffer = 1;
+static FAutoConsoleVariableRef CVarVulkanDiagnosticBuffer(
 	TEXT("r.Vulkan.DiagnosticBuffer"),
-	1,
+	GVulkanDiagnosticBuffer,
 	TEXT("0: Disable the diagnostic buffer\n")
 	TEXT("1: Enable the diagnostic buffer with less perf impact (default)")
 	TEXT("2: Enable the diagnostic buffer with more precision"),
@@ -172,8 +173,8 @@ int32 FVulkanQueue::SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSigna
 {
 	auto CanBeProcessed = [&SignaledSemas, &Device=Device](FVulkanPayload* Payload)
 	{
-		const TArray<FVulkanSemaphore*>& WaitSemas = Payload->WaitSemaphores;
-		for (FVulkanSemaphore* WaitSema : WaitSemas)
+		const TArray<TRefCountPtr<FVulkanSemaphore>>& WaitSemas = Payload->WaitSemaphores;
+		for (const TRefCountPtr<FVulkanSemaphore>& WaitSema : WaitSemas)
 		{
 			const VkSemaphore SemaphoreHandle = WaitSema->GetHandle();
 			if (!WaitSema->IsExternallySignaled() && !SignaledSemas.Contains(SemaphoreHandle))
@@ -182,7 +183,6 @@ int32 FVulkanQueue::SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSigna
 			}
 		}
 
-#if RHI_NEW_GPU_PROFILER
 		// Find the maximum timeline value to wait on for each queue
 		uint64 MaxTimelineWaitValue[(int32)EVulkanQueueType::Count] = {};
 		for (FVulkanSemaphore* WaitSema : WaitSemas)
@@ -209,10 +209,9 @@ int32 FVulkanQueue::SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSigna
 					SubmitTime, MaxTimelineWaitValue[QueueTypeIndex], SignalQueue->GetProfilerQueue());
 			}
 		}
-#endif
 
 		// We can only remove them from the list if they are all present
-		for (FVulkanSemaphore* WaitSema : WaitSemas)
+		for (const TRefCountPtr<FVulkanSemaphore>& WaitSema : WaitSemas)
 		{
 			if (!WaitSema->IsExternallySignaled())
 			{
@@ -227,8 +226,7 @@ int32 FVulkanQueue::SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSigna
 
 	// Accumulate a list of the payloads we can submit
 	TArray<FVulkanPayload*> Payloads;
-	FVulkanPayload* Payload = nullptr;
-	while (PendingSubmission.Peek(Payload))
+	while (FVulkanPayload * Payload = PendingSubmission.Peek())
 	{
 		// We can only submit the payload if all its wait semas have been signaled
 		if (!CanBeProcessed(Payload))
@@ -322,7 +320,6 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 	{
 		Payload->PreExecute();
 
-#if RHI_NEW_GPU_PROFILER
 		const bool bHasExternalGPUTime = Payload->ExternalGPUTime.IsSet();
 		if (bHasExternalGPUTime)
 		{
@@ -343,7 +340,6 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 				Device.GetCalibrationTimestamp(*LocalTiming);
 			}
 		}
-#endif // RHI_NEW_GPU_PROFILER
 
 		// Some payloads have nothing to submit because they are only used to trigger CPU events
 		if (!Payload->WaitSemaphores.Num() && !Payload->CommandBuffers.Num() && !Payload->SignalSemaphores.Num() && !Payload->ReservedResourcesToCommit.Num())
@@ -396,13 +392,13 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 			for (FVulkanCommandBuffer* CommandBuffer : Payload->CommandBuffers)
 			{
 				CommandBufferStorage.Add(CommandBuffer->GetHandle());
-#if RHI_NEW_GPU_PROFILER
+
 				CommandBuffer->FlushProfilerEvents(Payload->EventStream, SubmitTime);
 				for (FVulkanCommandBuffer* SecondaryCommandBuffer : CommandBuffer->ExecutedSecondaryCommandBuffers)
 				{
 					SecondaryCommandBuffer->FlushProfilerEvents(Payload->EventStream, SubmitTime);
 				}
-#endif // RHI_NEW_GPU_PROFILER
+
 				CommandBuffer->SetSubmitted();
 			}
 			SubmitInfo.commandBufferCount = Payload->CommandBuffers.Num();
@@ -422,10 +418,9 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 			SubmitInfo.pSignalSemaphores = &SemaphoreStorage[FirstSempahoreIndex];
 		}
 
-#if RHI_NEW_GPU_PROFILER
 		Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FSignalFence>(
-			SubmitTime, NextTimelineSemaphoreValue);
-#endif
+			SubmitTime, NextTimelineSemaphoreValue
+		);
 
 		if (bUseTimelineSemaphores)
 		{
@@ -510,16 +505,15 @@ int32 FVulkanQueue::ProcessInterruptQueue(uint64 Timeout)
 	if (bUseTimelineSemaphores)
 	{
 		checkSlow(TimelineSempahore);
-		CompletedTimelineSemaphoreValue = TimelineSempahore->GetTimelineSemaphoreValue();
+		TimelineSempahore->GetTimelineSemaphoreValue(CompletedTimelineSemaphoreValue);
 	}
 
 	int32 NumPayloads = 0;
-	FVulkanPayload* Payload = nullptr;
 	bool bSuccess;
 	do
 	{
 		bSuccess = false;
-		if (PendingInterrupt.Peek(Payload))
+		if (FVulkanPayload* Payload = PendingInterrupt.Peek())
 		{
 			if (Payload->TimelineSemaphoreValue <= CompletedTimelineSemaphoreValue)
 			{
@@ -531,7 +525,7 @@ int32 FVulkanQueue::ProcessInterruptQueue(uint64 Timeout)
 				if (Timeout > 0)
 				{
 					bSuccess = TimelineSempahore->WaitForTimelineSemaphoreValue(Payload->TimelineSemaphoreValue, Timeout);
-					CompletedTimelineSemaphoreValue = TimelineSempahore->GetTimelineSemaphoreValue();
+					TimelineSempahore->GetTimelineSemaphoreValue(CompletedTimelineSemaphoreValue);
 				}
 			}
 			else
@@ -548,19 +542,18 @@ int32 FVulkanQueue::ProcessInterruptQueue(uint64 Timeout)
 					CompletedTimelineSemaphoreValue = Payload->TimelineSemaphoreValue;
 				}
 			}
+
+			if (bSuccess)
+			{
+				++NumPayloads;
+
+				// Resolve any pending actions from the payload being completed
+				FVulkanDynamicRHI::Get().CompletePayload(Payload);
+
+				PendingInterrupt.Pop();
+				delete Payload;
+			}
 		}
-
-		if (bSuccess)
-		{
-			++NumPayloads;
-
-			// Resolve any pending actions from the payload being completed
-			FVulkanDynamicRHI::Get().CompletePayload(Payload);
-
-			PendingInterrupt.Pop();
-			delete Payload;
-		}
-
 	} while (bSuccess);
 
 	return NumPayloads;
@@ -666,7 +659,6 @@ void FVulkanQueue::FillSupportedStageBits()
 	}
 }
 
-#if RHI_NEW_GPU_PROFILER
 UE::RHI::GPUProfiler::FQueue FVulkanQueue::GetProfilerQueue() const
 {
 	UE::RHI::GPUProfiler::FQueue ProfilerQueue;
@@ -683,7 +675,6 @@ UE::RHI::GPUProfiler::FQueue FVulkanQueue::GetProfilerQueue() const
 
 	return ProfilerQueue;
 }
-#endif // RHI_NEW_GPU_PROFILER
 
 FVulkanCommandBufferPool* FVulkanQueue::AcquireCommandBufferPool(EVulkanCommandBufferType CommandBufferType)
 {
@@ -707,17 +698,11 @@ void FVulkanQueue::ReleaseCommandBufferPool(FVulkanCommandBufferPool* CommandBuf
 void FVulkanQueue::InitDiagnosticBuffer()
 {
 	check(!DiagnosticBuffer.IsValid());
-	if (CVarVulkanDiagnosticBuffer->GetInt())
+	if (GVulkanDiagnosticBuffer != 0)
 	{
 		DiagnosticBuffer = MakeUnique<FVulkanDiagnosticBuffer>(Device, *this);
 	}
 }
-
-
-
-
-
-
 
 FVulkanDiagnosticBuffer::FVulkanDiagnosticBuffer(FVulkanDevice& InDevice, FVulkanQueue& InQueue)
 	: Device(InDevice)
@@ -768,7 +753,7 @@ static void ManuallyWriteMarker(const VkCommandBuffer CommandBufferHandle, const
 {
 	// When using precise barriers, make sure any work before or after can't overlap with the marker's write.
 	// When aiming for minimal cost, use a single barrier before the writing the marker (the fact we write markers on in and out should mean we're never more than off by one)
-	const bool bUsePreciseBarriers = (CVarVulkanDiagnosticBuffer->GetInt() > 1);
+	const bool bUsePreciseBarriers = (GVulkanDiagnosticBuffer > 1);
 	const VkPipelineStageFlags DestStage = bUsePreciseBarriers ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_TRANSFER_BIT;
 	VulkanDynamicAPI::vkCmdPipelineBarrier(CommandBufferHandle, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, DestStage, 0, 0, nullptr, 0, nullptr, 0, nullptr);
 

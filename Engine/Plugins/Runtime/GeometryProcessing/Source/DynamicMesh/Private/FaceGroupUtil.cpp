@@ -3,6 +3,7 @@
 #include "FaceGroupUtil.h"
 #include "Selections/MeshConnectedComponents.h"
 #include "Async/ParallelFor.h"
+#include "Polygroups/GroupSetAdapter.h"
 
 using namespace UE::Geometry;
 
@@ -184,15 +185,25 @@ bool FaceGroupUtil::FindTrianglesByGroup(FDynamicMesh3& Mesh, int32 FindGroupID,
 
 void FaceGroupUtil::SeparateMeshByGroups(FDynamicMesh3& Mesh, TArray<FDynamicMesh3>& SplitMeshes)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FDynamicMeshEditor::SplitMesh(&Mesh, SplitMeshes, [&Mesh](int32 TID)
+	{
+		return Mesh.GetTriangleGroup(TID);
+	});
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void FaceGroupUtil::SeparateMeshByGroups(FDynamicMesh3& Mesh, TArray<TUniquePtr<FDynamicMesh3>>& SplitMeshes)
+{
+	FDynamicMeshEditor::SplitMesh(&Mesh, SplitMeshes, true, [&Mesh](int32 TID)
 	{
 		return Mesh.GetTriangleGroup(TID);
 	});
 }
 
-
 void FaceGroupUtil::SeparateMeshByGroups(FDynamicMesh3& Mesh, TArray<FDynamicMesh3>& SplitMeshes, TArray<int32>& GroupIDs)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// build split meshes
 	SeparateMeshByGroups(Mesh, SplitMeshes);
 
@@ -203,6 +214,15 @@ void FaceGroupUtil::SeparateMeshByGroups(FDynamicMesh3& Mesh, TArray<FDynamicMes
 		check(M.TriangleCount() > 0); // SplitMesh should never add an empty mesh
 		GroupIDs.Add(M.GetTriangleGroup(0));
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void FaceGroupUtil::SeparateMeshByGroups(FDynamicMesh3& Mesh, TArray<TUniquePtr<FDynamicMesh3>>& SplitMeshes, TArray<int32>& GroupIDs)
+{
+	FDynamicMeshEditor::SplitMesh(&Mesh, SplitMeshes, true, [&Mesh](int32 TID)
+	{
+		return Mesh.GetTriangleGroup(TID);
+	}, INDEX_NONE, &GroupIDs);
 }
 
 
@@ -212,17 +232,25 @@ void FGroupVisualizationCache::UpdateGroupInfo_ConnectedComponents(
 	const FPolygroupSet& GroupSet,
 	bool bParallel)
 {
-	
+	const FPolygroupLayerAdapter Adapter(GroupSet.Mesh, GroupSet.PolygroupAttrib);
+	UpdateGroupInfo_ConnectedComponents(SourceMesh, Adapter, bParallel);
+}
+
+void FGroupVisualizationCache::UpdateGroupInfo_ConnectedComponents(
+	const FDynamicMesh3& SourceMesh,
+	const ITriangleGroupSetAdapter& Adapter,
+	bool bParallel)
+{
 	// find connected group components
 	FMeshConnectedComponents Components(&SourceMesh);
-	Components.FindConnectedTriangles([&](int32 t1, int32 t2) { return GroupSet.GetGroup(t1) == GroupSet.GetGroup(t2); });
+	Components.FindConnectedTriangles([&](int32 t1, int32 t2) { return Adapter.GetGroup(t1) == Adapter.GetGroup(t2); });
 
 	GroupInfo.SetNum(Components.Num());
 
 	EParallelForFlags UseParallelFlags = (bParallel) ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
 	ParallelFor(Components.Num(), [&](int32 ci) {
 		const FMeshConnectedComponents::FComponent& Component = Components[ci];
-		GroupInfo[ci].GroupID = GroupSet.GetGroup(Component.Indices[0]);
+		GroupInfo[ci].GroupID = Adapter.GetGroup(Component.Indices[0]);
 
 		// compute bounds
 		GroupInfo[ci].Bounds = FAxisAlignedBox3d::Empty();

@@ -92,7 +92,7 @@ static USoundWave* LoadSoundWave(const FString& SoundWavePath)
 
 	if (!Sound)
 	{
-		UE_LOG(AudioMixerCommandlet, Error, TEXT("Failed to find a USoundWave for asset path %s"), *SoundWavePath);
+		UE_LOGF(AudioMixerCommandlet, Error, "Failed to find a USoundWave for asset path %ls", *SoundWavePath);
 	}
 	return Sound;
 }
@@ -145,7 +145,7 @@ static void LoadEditorAndEngineObjects(TArray<FString>& SearchPaths, TArray<T*>&
 		}
 	}
 
-	UE_LOG(AudioMixerCommandlet, Log, TEXT("Loaded %d objects from engine content directory"), OutObjects.Num());
+	UE_LOGF(AudioMixerCommandlet, Log, "Loaded %d objects from engine content directory", OutObjects.Num());
 }
 
 static void PlayOneShotSound(FAudioDevice* InAudioDevice, const TArray<USoundWave*>& InSounds)
@@ -301,7 +301,7 @@ public:
 				{
 
 					CurrentTime = AudioDevice->GetAudioTime();
-					UE_LOG(AudioMixerCommandlet, Log, TEXT("Current Time: %.2f"), CurrentTime);
+					UE_LOGF(AudioMixerCommandlet, Log, "Current Time: %.2f", CurrentTime);
 
 					if (CurrentTime - StartTime >= TimeToRunSec)
 					{
@@ -392,9 +392,6 @@ public:
 						TimeCount = 0.0f;
 					}
 				}
-
-				// Teardown the audio device
-				AudioDevice->Teardown();
 			}
 
 		}
@@ -468,9 +465,6 @@ public:
 						TimeCount = 0.0f;
 					}
 				}
-
-				// Teardown the audio device
-				AudioDevice->Teardown();
 			}
 		}
 
@@ -550,9 +544,6 @@ public:
 						TimeCount = 0.0f;
 					}
 				}
-
-				// Teardown the audio device
-				AudioDevice->Teardown();
 			}
 		}
 
@@ -667,11 +658,6 @@ public:
 			// Sleep 33 ms
 			FPlatformProcess::Sleep(DeltaTime);
 		}
-
-		// Teardown the audio device
-		AudioDevice->Teardown();
-
-		return true;
 	}
 };
 FPlaySoundWaveLooping2DPitched PlaySoundWaveLooping2DPitched;
@@ -778,7 +764,7 @@ public:
 				Rotator.Update();
 				FVector Position = Rotator.GetPosition();
 
-				UE_LOG(LogTemp, Log, TEXT("Position - X: %.2f, Y: %.2f, Z: %.2f"), Position.X, Position.Y, Position.Z);
+				UE_LOGF(LogTemp, Log, "Position - X: %.2f, Y: %.2f, Z: %.2f", Position.X, Position.Y, Position.Z);
 
 				AudioComponents[i]->SetWorldLocationAndRotation(Position, FRotator::ZeroRotator);
 
@@ -806,11 +792,6 @@ public:
 			// Sleep 33 ms
 			FPlatformProcess::Sleep(DeltaTime);
 		}
-
-		// Teardown the audio device
-		AudioDevice->Teardown();
-
-		return true;
 	}
 };
 FPlaySoundWaveLooping3DPitched PlaySoundWaveLooping3DPitched;
@@ -830,17 +811,17 @@ UAudioMixerCommandlet::UAudioMixerCommandlet(const FObjectInitializer& ObjectIni
 void UAudioMixerCommandlet::PrintUsage() const
 {
 #if ENABLE_AUDIO_MIXER_COMMANDLET
-	UE_LOG(AudioMixerCommandlet, Display, TEXT("AudioMixerCommandlet Usage: {Editor}.exe UnrealEd.AudioMixerCommandlet {CommandName} {Args}"));
-	UE_LOG(AudioMixerCommandlet, Display, TEXT("Possible commands:\n"));
+	UE_LOGF(AudioMixerCommandlet, Display, "AudioMixerCommandlet Usage: {Editor}.exe UnrealEd.AudioMixerCommandlet {CommandName} {Args}");
+	UE_LOGF(AudioMixerCommandlet, Display, "Possible commands:\n");
 
-	UE_LOG(AudioMixerCommandlet, Display, TEXT("Command Name, Command Description, Number of Arguments, Argument Description"));
+	UE_LOGF(AudioMixerCommandlet, Display, "Command Name, Command Description, Number of Arguments, Argument Description");
 
 	TArray<FAudioMixerCommand*>& Commands = FAudioMixerCommand::GetCommands();
 
 	for (int32 i = 0; i < Commands.Num(); ++i)
 	{
 		const FAudioMixerCommand* MixerCommand = Commands[i];
-		UE_LOG(AudioMixerCommandlet, Display, TEXT("%s, %s, %d, %s"), *MixerCommand->GetName(), *MixerCommand->GetDescription(), MixerCommand->GetNumArgs(), *MixerCommand->GetArgDescription());
+		UE_LOGF(AudioMixerCommandlet, Display, "%ls, %ls, %d, %ls", *MixerCommand->GetName(), *MixerCommand->GetDescription(), MixerCommand->GetNumArgs(), *MixerCommand->GetArgDescription());
 	}
 #endif
 }
@@ -889,7 +870,7 @@ int32 UAudioMixerCommandlet::Main(const FString& InParams)
 			}
 
 			bool bSuccess = Commands[i]->Run(World, Args);
-			UE_LOG(AudioMixerCommandlet, Display, TEXT("Command %s %s."), *Commands[i]->GetName(), bSuccess ? TEXT("succeeded") : TEXT("failed"));
+			UE_LOGF(AudioMixerCommandlet, Display, "Command %ls %ls.", *Commands[i]->GetName(), bSuccess ? TEXT("succeeded") : TEXT("failed"));
 
 			break;
 		}
@@ -900,7 +881,7 @@ int32 UAudioMixerCommandlet::Main(const FString& InParams)
 
 	if (!bFoundTest)
 	{
-		UE_LOG(AudioMixerCommandlet, Display, TEXT("Unknown test '%s'. Exiting."), *CommandName);
+		UE_LOGF(AudioMixerCommandlet, Display, "Unknown test '%ls'. Exiting.", *CommandName);
 		return 0;
 	}
 

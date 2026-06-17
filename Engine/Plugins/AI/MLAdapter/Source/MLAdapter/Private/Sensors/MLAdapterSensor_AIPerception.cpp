@@ -130,11 +130,11 @@ void UMLAdapterSensor_AIPerception::OnAvatarSet(AActor* Avatar)
 void UMLAdapterSensor_AIPerception::GetViewPoint(AActor& Avatar, FVector& POVLocation, FRotator& POVRotation) const
 {
 	APlayerController* PC = Cast<APlayerController>(&Avatar);
-	if (PC && PC->PlayerCameraManager && false)
+	/*if (PC && PC->PlayerCameraManager && false)
 	{
 		PC->PlayerCameraManager->GetCameraViewPoint(POVLocation, POVRotation);
 	}
-	else
+	else*/
 	{
 		Avatar.GetActorEyesViewPoint(POVLocation, POVRotation);
 	}

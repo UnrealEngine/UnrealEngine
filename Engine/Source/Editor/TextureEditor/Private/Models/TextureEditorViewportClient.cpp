@@ -3,6 +3,7 @@
 #include "Models/TextureEditorViewportClient.h"
 #include "Widgets/Layout/SScrollBar.h"
 #include "CanvasItem.h"
+#include "EngineFontServices.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Engine/Texture2D.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
@@ -205,10 +206,38 @@ void FTextureEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 	Canvas->Clear( Settings.BackgroundColor );
 	
 	UFont* ReportingFont = GEngine->GetLargeFont();
-	const int32 ReportingLineSpacing = 2;
-	const int32 ReportingLineHeight = FMath::CeilToInt(ReportingFont->GetMaxCharHeight()) + ReportingLineSpacing;
-	const int32 ReportingLineX = 8;
-	int32 ReportingLineY = 8;
+	constexpr double ReportingLineSpacing = 2;
+	double ReportingLineX = 8;
+	double ReportingLineY = 8;
+	float FontScale = 1.f;
+
+	checkf(ReportingFont, TEXT("Texture Editor : Engine large font must be set"));
+
+	FSlateFontInfo FontInfo(ReportingFont, ReportingFont->LegacyFontSize);
+	double ReportingLineHeight = 0;
+	{
+		const UTextureEditorSettings* TextureEditorSettings = GetDefault<UTextureEditorSettings>();
+		const TSharedPtr<FSlateFontCache> FontCache = FEngineFontServices::Get().GetFontCache();
+		if (TextureEditorSettings && FontCache)
+		{
+			FontScale = FMath::Max(0.1f, TextureEditorSettings->ViewportTextScale);
+			ReportingLineHeight = FontCache->GetCharacterList(FontInfo, FontScale).GetMaxHeight();
+		}
+		else
+		{
+			ReportingLineHeight = FMath::CeilToInt(ReportingFont->GetMaxCharHeight());
+		}
+		ReportingLineHeight += ReportingLineSpacing;
+	}
+	
+	auto DrawText = [&FontInfo, &Canvas, &FontScale](const double LineX, const double LineY, const FText& InText, const FLinearColor& InColor)->FVector2D
+		{
+			const FVector2D InPosition(LineX, LineY);
+			FCanvasTextItem TextItem(InPosition, InText, FontInfo, InColor);
+			TextItem.Scale = FVector2D(FontScale);
+			Canvas->DrawItem(TextItem);
+			return TextItem.DrawnSize;
+		};
 
 	// make sure error messages are shown last, no matter if we return early or not
 	ON_SCOPE_EXIT {
@@ -216,7 +245,7 @@ void FTextureEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 		FScopeLock _(&TextureConsoleCapture->LogLinesLock);
 		for (TPair<bool, FString>& ReportedLine : TextureConsoleCapture->RelevantLogLines)
 		{
-			ReportingLineY += Canvas->DrawShadowedText(ReportingLineX, ReportingLineY, FText::FromString(ReportedLine.Value), ReportingFont, ReportedLine.Key ? FLinearColor::Red : FLinearColor::Yellow);
+			ReportingLineY += DrawText(ReportingLineX, ReportingLineY, FText::FromString(ReportedLine.Value), ReportedLine.Key ? FLinearColor::Red : FLinearColor::Yellow).Y;
 			ReportingLineY += ReportingLineSpacing;
 		}
 	};
@@ -224,7 +253,7 @@ void FTextureEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 	if ( Texture->IsCompiling() )
 	{
 		const FText Message = NSLOCTEXT("TextureEditor", "Compiling", "Compiling...");
-		Canvas->DrawShadowedText(ReportingLineX, ReportingLineY, Message, ReportingFont, FLinearColor::White);
+		DrawText(ReportingLineX, ReportingLineY, Message, FLinearColor::White);
 		ReportingLineY += ReportingLineHeight;
 		return;
 	}
@@ -427,7 +456,7 @@ void FTextureEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 		if (NumPixels >= NumPhysicalPixels)
 		{
 			const FText Message = NSLOCTEXT("TextureEditor", "InvalidVirtualTextureMipDisplay", "Displaying a virtual texture on a mip level that is larger than the physical cache. Rendering will probably be invalid!");
-			Canvas->DrawShadowedText(ReportingLineX, ReportingLineY, Message, ReportingFont, FLinearColor::Red);
+			DrawText(ReportingLineX, ReportingLineY, Message, FLinearColor::Red);
 			ReportingLineY += ReportingLineHeight;
 		}
 	}
@@ -436,7 +465,7 @@ void FTextureEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 	if (Texture->DeferCompression)
 	{
 		const FText Message = NSLOCTEXT("TextureEditor", "CompressionDeferred", "Compression Deferred: Viewing unencoded data!");
-		Canvas->DrawShadowedText(ReportingLineX, ReportingLineY, Message, ReportingFont, FLinearColor::Yellow);
+		DrawText(ReportingLineX, ReportingLineY, Message, FLinearColor::Yellow);
 		ReportingLineY += ReportingLineHeight;
 	}
 	else
@@ -457,7 +486,7 @@ void FTextureEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 			if (PlatformDataPtr[0]->ResultMetadata.bWasEditorCustomEncoding)
 			{
 				const FText LeadInText = NSLOCTEXT("TextureEditor", "ViewingCustom", "Viewing custom encoding");
-				Canvas->DrawShadowedText(ReportingLineX, ReportingLineY, LeadInText, ReportingFont, FLinearColor::Yellow);
+				DrawText(ReportingLineX, ReportingLineY, LeadInText, FLinearColor::Yellow);
 				ReportingLineY += ReportingLineHeight;
 			}
 			else if (bEncodingDiffers &&
@@ -465,29 +494,24 @@ void FTextureEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 				PlatformDataPtr[0]->ResultMetadata.EncodeSpeed != (uint8)ETextureEncodeSpeed::Final)
 			{
 				// We aren't final - which might not matter if they encode the same way, so just show the differences from final.
-				int32 CurrentX = ReportingLineX;
+				double CurrentX = ReportingLineX;
 
-				auto DrawComma = [&CurrentX, &ReportingFont, &Canvas, &ReportingLineY]()
+				auto DrawComma = [&DrawText, &CurrentX, &ReportingLineY]()
 				{
-					const TCHAR* Comma = TEXT(", ");
-					int32 CommaWidth = ReportingFont->GetStringSize(Comma);
-					Canvas->DrawShadowedString(CurrentX, ReportingLineY, Comma, ReportingFont, FLinearColor::Yellow);
-					CurrentX += CommaWidth;
+					CurrentX += DrawText(CurrentX, ReportingLineY, FText::FromString(TEXT(", ")), FLinearColor::Yellow).X;
 				};
 
 				const FText LeadInText = NSLOCTEXT("TextureEditor", "EncodingDifference", "Viewing non-shipping encoding, differences are: ");
-				Canvas->DrawShadowedText(CurrentX, ReportingLineY, LeadInText, ReportingFont, FLinearColor::Yellow);
-				CurrentX += ReportingFont->GetStringSize(*LeadInText.ToString()); // afaict you always need to ToString to measure the text.
+				CurrentX += DrawText(CurrentX, ReportingLineY, LeadInText, FLinearColor::Yellow).X;
 
 				const FText HelpText = NSLOCTEXT("TextureEditor", "ShowFinal", "Check \"Editor Show Final Encoding\" to see shipping encoding.");
-				Canvas->DrawShadowedText(ReportingLineX, ReportingLineY + ReportingLineHeight, HelpText, ReportingFont, FLinearColor::Yellow);
+				DrawText(ReportingLineX, ReportingLineY + ReportingLineHeight, HelpText, FLinearColor::Yellow);
 
 				bool bNeedComma = false;
 				if (EncodeSettings.Project.bFastUsesRDO != EncodeSettings.Project.bFinalUsesRDO)
 				{
 					const FText RDOText = NSLOCTEXT("TextureEditor", "RDODifference", "RDO On/Off");
-					Canvas->DrawShadowedText(CurrentX, ReportingLineY, RDOText, ReportingFont, FLinearColor::Yellow);
-					CurrentX += ReportingFont->GetStringSize(*RDOText.ToString());
+					CurrentX += DrawText(CurrentX, ReportingLineY, RDOText, FLinearColor::Yellow).X;
 					bNeedComma = true;
 				}
 				else if (EncodeSettings.Project.bFinalUsesRDO)
@@ -500,8 +524,7 @@ void FTextureEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 							DrawComma();
 						}
 						const FText RDOText = NSLOCTEXT("TextureEditor", "RDOLambdaDifference", "RDO Lambda");
-						Canvas->DrawShadowedText(CurrentX, ReportingLineY, RDOText, ReportingFont, FLinearColor::Yellow);
-						CurrentX += ReportingFont->GetStringSize(*RDOText.ToString());
+						CurrentX += DrawText(CurrentX, ReportingLineY, RDOText, FLinearColor::Yellow).X;
 						bNeedComma = true;
 					}
 					if (EncodeSettings.Project.FastUniversalTiling != EncodeSettings.Project.FinalUniversalTiling)
@@ -511,8 +534,7 @@ void FTextureEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 							DrawComma();
 						}
 						const FText EffortText = NSLOCTEXT("TextureEditor", "UTDifference", "RDO Universal Tiling");
-						Canvas->DrawShadowedText(CurrentX, ReportingLineY, EffortText, ReportingFont, FLinearColor::Yellow);
-						CurrentX += ReportingFont->GetStringSize(*EffortText.ToString());;
+						CurrentX += DrawText(CurrentX, ReportingLineY, EffortText, FLinearColor::Yellow).X;
 						bNeedComma = true;
 					}
 				}
@@ -523,8 +545,7 @@ void FTextureEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 						DrawComma();
 					}
 					const FText EffortText = NSLOCTEXT("TextureEditor", "EffortDifference", "Encode Effort");
-					Canvas->DrawShadowedText(CurrentX, ReportingLineY, EffortText, ReportingFont, FLinearColor::Yellow);
-					CurrentX += ReportingFont->GetStringSize(*EffortText.ToString());;
+					CurrentX += DrawText(CurrentX, ReportingLineY, EffortText, FLinearColor::Yellow).X;
 					bNeedComma = true;
 				}
 
@@ -626,7 +647,7 @@ EMouseCursor::Type FTextureEditorViewportClient::GetCursor(FViewport* Viewport, 
 	return ShouldUseMousePanning(Viewport) ? EMouseCursor::GrabHandClosed : EMouseCursor::Default;
 }
 
-bool FTextureEditorViewportClient::InputGesture(FViewport* Viewport, const FInputDeviceId DeviceId, EGestureEvent GestureType, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice, const uint64 Timestamp)
+bool FTextureEditorViewportClient::InputGesture(FViewport* Viewport, const FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice, const uint64 Timestamp)
 {
 	const bool LeftMouseButtonDown = Viewport->KeyState(EKeys::LeftMouseButton);
 	const bool RightMouseButtonDown = Viewport->KeyState(EKeys::RightMouseButton);

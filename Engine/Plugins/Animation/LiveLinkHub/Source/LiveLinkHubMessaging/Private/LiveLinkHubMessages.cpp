@@ -3,11 +3,16 @@
 #include "LiveLinkHubMessages.h"
 
 #include "Engine/Engine.h"
+#include "Engine/EngineCustomTimeStep.h"
 #include "Engine/SystemTimeTimecodeProvider.h"
+#include "Engine/TimecodeProvider.h"
 #include "Engine/World.h"
 #include "Features/IModularFeatures.h"
 #include "ILiveLinkClient.h"
 #include "ILiveLinkModule.h"
+#include "LiveLinkCustomTimeStep.h"
+#include "LiveLinkTimecodeProvider.h"
+#include "TimecodeCustomTimeStep.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkHubMessages)
 
@@ -15,6 +20,7 @@ const FName UE::LiveLinkHub::Private::LiveLinkHubProviderType = TEXT("LiveLinkHu
 FName FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation = TEXT("ProviderType");
 FName FLiveLinkHubMessageAnnotation::AutoConnectModeAnnotation = TEXT("AutoConnect");
 FName FLiveLinkHubMessageAnnotation::IdAnnotation = TEXT("Id");
+FName FLiveLinkHubMessageAnnotation::ExplicitConnectAnnotation = TEXT("ExplicitConnect");
 
 
 DEFINE_LOG_CATEGORY_STATIC(LogLiveLinkHubMessages, Log, All);
@@ -54,18 +60,32 @@ void FLiveLinkHubCustomTimeStepSettings::AssignCustomTimeStepToEngine() const
 	{
 		UEngineCustomTimeStep* CurrentCustomTimeStep = GEngine->GetCustomTimeStep();
 
-		if (Cast<ULiveLinkHubCustomTimeStep>(CurrentCustomTimeStep))
+		// Only reset a custom time step that the hub owns, so we don't clobber one the user set in the editor.
+		// Hub-owned markers: ULiveLinkHubCustomTimeStep (LiveLink-driven) and ULiveLinkHubTimecodeCustomTimeStep (Timecode-driven).
+		if (Cast<ULiveLinkHubCustomTimeStep>(CurrentCustomTimeStep) || Cast<ULiveLinkHubTimecodeCustomTimeStep>(CurrentCustomTimeStep))
 		{
-			UE_LOG(LogLiveLinkHubMessages, Display, TEXT("CustomTimeStep reset event"));
+			UE_LOGF(LogLiveLinkHubMessages, Display, "CustomTimeStep reset event");
 
-			// We only issue a timestep reset if we are a LiveLinkHubCustomTimeStep.  This way we don't reset any custom time step that the user
-			// may have set in the editor.
 			GEngine->Exec(GEngine->GetCurrentPlayWorld(nullptr), TEXT("CustomTimeStep.reset"));
 		}
 		return;
 	}
-	
-	UE_LOG(LogLiveLinkHubMessages, Display, TEXT("CustomTimeStep change event %s - %s"), *SubjectName.ToString(), *CustomTimeStepRate.ToPrettyText().ToString());
+
+	if (Kind == ELiveLinkHubCustomTimeStepKind::Timecode)
+	{
+		UE_LOGF(LogLiveLinkHubMessages, Display, "CustomTimeStep change event (Timecode) - MaxDeltaTime %f", MaxDeltaTime);
+
+		ULiveLinkHubTimecodeCustomTimeStep* NewCustomTimeStep = NewObject<ULiveLinkHubTimecodeCustomTimeStep>(GEngine, ULiveLinkHubTimecodeCustomTimeStep::StaticClass());
+		NewCustomTimeStep->bErrorIfFrameAreNotConsecutive = bErrorIfFrameAreNotConsecutive;
+		NewCustomTimeStep->bErrorIfTimecodeProviderChanged = bErrorIfTimecodeProviderChanged;
+		NewCustomTimeStep->bIgnoreSubframes = bIgnoreSubframes;
+		NewCustomTimeStep->MaxDeltaTime = MaxDeltaTime;
+
+		GEngine->SetCustomTimeStep(NewCustomTimeStep);
+		return;
+	}
+
+	UE_LOGF(LogLiveLinkHubMessages, Display, "CustomTimeStep change event (LiveLink) %ls - %ls", *SubjectName.ToString(), *CustomTimeStepRate.ToPrettyText().ToString());
 
 	ILiveLinkClient* LiveLinkClient = &ModularFeatures.GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
 
@@ -98,16 +118,16 @@ void FLiveLinkHubTimecodeSettings::AssignTimecodeSettingsAsProviderToEngine() co
 
 	ILiveLinkClient* LiveLinkClient = &ModularFeatures.GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
 
-	UE_LOG(LogLiveLinkHubMessages, Display, TEXT("Time code change event %s - %s"), *UEnum::GetValueAsName(Source).ToString(), *SubjectName.ToString());
+	UE_LOGF(LogLiveLinkHubMessages, Display, "Time code change event %ls - %ls", *UEnum::GetValueAsName(Source).ToString(), *SubjectName.ToString());
 	if (Source == ELiveLinkHubTimecodeSource::SystemTimeEditor)
 	{
 		// If we are using system time, construct a new system time code provider with the target framerate.
-		FName ObjectName = MakeUniqueObjectName(GEngine, USystemTimeTimecodeProvider::StaticClass(), "DefaultTimecodeProvider");
+		FName ObjectName = MakeUniqueObjectName(GEngine, USystemTimeTimecodeProvider::StaticClass(), "LiveLinkHubSystemTimecodeProvider");
 		USystemTimeTimecodeProvider* NewTimecodeProvider = NewObject<USystemTimeTimecodeProvider>(GEngine, ObjectName);
 		NewTimecodeProvider->FrameRate = DesiredFrameRate;
 		NewTimecodeProvider->FrameDelay = FrameDelay;
 		GEngine->SetTimecodeProvider(NewTimecodeProvider);
-		UE_LOG(LogLiveLinkHubMessages, Display, TEXT("System Time Timecode provider set."));
+		UE_LOGF(LogLiveLinkHubMessages, Display, "System Time Timecode provider set.");
 	}
 	else if (Source == ELiveLinkHubTimecodeSource::UseSubjectName)
 	{
@@ -119,24 +139,104 @@ void FLiveLinkHubTimecodeSettings::AssignTimecodeSettingsAsProviderToEngine() co
 		if (Target)
 		{
 			LiveLinkProvider->SetTargetSubjectKey(*Target);
+			LiveLinkProvider->OverrideFrameRate = DesiredFrameRate;
 		}
 		else
 		{
 			// Create a mock subject key in order to match a subject when it comes online.
 			LiveLinkProvider->SetTargetSubjectKey(FLiveLinkSubjectKey{ FGuid{}, SubjectName });
-			UE_LOG(LogLiveLinkHubMessages, Warning, TEXT("Assigned tiemcode provider with invalid subject %s."), *SubjectName.ToString());
+			UE_LOGF(LogLiveLinkHubMessages, Warning, "Assigned Timecode provider with invalid subject %ls.", *SubjectName.ToString());
 		}
 
 		LiveLinkProvider->OverrideFrameRate = DesiredFrameRate;
+		LiveLinkProvider->bOverrideFrameRate = true;
 		LiveLinkProvider->FrameDelay = FrameDelay;
 		LiveLinkProvider->BufferSize = BufferSize;
 		LiveLinkProvider->Evaluation = OverrideEvaluationType ? *OverrideEvaluationType : EvaluationType;
 		GEngine->SetTimecodeProvider(LiveLinkProvider);
-		UE_LOG(LogLiveLinkHubMessages, Display, TEXT("Live Link Timecode provider assigned to %s."), *SubjectName.ToString());
+		UE_LOGF(LogLiveLinkHubMessages, Display, "Live Link Timecode provider assigned to %ls at %ls", *SubjectName.ToString(), *DesiredFrameRate.ToPrettyText().ToString());
 	}
 	else
 	{
 		// Force the timecode provider to reset back to the default setting.
 		GEngine->Exec( GEngine->GetCurrentPlayWorld(nullptr), TEXT( "TimecodeProvider.reset" ) );
 	}
+}
+
+FLiveLinkHubTimecodeSettings FLiveLinkHubTimecodeSettings::FromTimecodeProvider(const UTimecodeProvider* InTimecodeProvider)
+{
+	FLiveLinkHubTimecodeSettings Settings;
+
+	if (!InTimecodeProvider)
+	{
+		Settings.Source = ELiveLinkHubTimecodeSource::NotDefined;
+		return Settings;
+	}
+
+	if (const ULiveLinkTimecodeProvider* LiveLinkProvider = Cast<ULiveLinkTimecodeProvider>(InTimecodeProvider))
+	{
+		Settings.Source = ELiveLinkHubTimecodeSource::UseSubjectName;
+		Settings.SubjectName = LiveLinkProvider->SubjectKey.SubjectName;
+		Settings.DesiredFrameRate = LiveLinkProvider->GetQualifiedFrameTime().Rate;
+		//If the user has bOverrideFrameRate = true, use the override frame rate.
+		if(LiveLinkProvider->bOverrideFrameRate)
+		{
+			Settings.DesiredFrameRate = LiveLinkProvider->OverrideFrameRate;
+		}
+		Settings.FrameDelay = LiveLinkProvider->FrameDelay;
+		Settings.BufferSize = LiveLinkProvider->BufferSize;
+		Settings.EvaluationType = LiveLinkProvider->Evaluation;
+		return Settings;
+	}
+
+	if (const USystemTimeTimecodeProvider* SystemTimeProvider = Cast<USystemTimeTimecodeProvider>(InTimecodeProvider))
+	{
+		Settings.Source = ELiveLinkHubTimecodeSource::SystemTimeEditor;
+		Settings.DesiredFrameRate = SystemTimeProvider->FrameRate;
+		Settings.FrameDelay = SystemTimeProvider->FrameDelay;
+		return Settings;
+	}
+
+	UE_LOGF(LogLiveLinkHubMessages, Warning, "Unsupported timecode provider type '%ls' for LiveLinkHub broadcast. Falling back to NotDefined.", *InTimecodeProvider->GetClass()->GetName());
+	Settings.Source = ELiveLinkHubTimecodeSource::NotDefined;
+	return Settings;
+}
+
+FLiveLinkHubCustomTimeStepSettings FLiveLinkHubCustomTimeStepSettings::FromCustomTimeStep(const UEngineCustomTimeStep* InCustomTimeStep)
+{
+	FLiveLinkHubCustomTimeStepSettings Settings;
+
+	if (!InCustomTimeStep)
+	{
+		Settings.Kind = ELiveLinkHubCustomTimeStepKind::Reset;
+		Settings.bResetCustomTimeStep = true;
+		return Settings;
+	}
+
+	if (const ULiveLinkCustomTimeStep* LiveLinkTimeStep = Cast<ULiveLinkCustomTimeStep>(InCustomTimeStep))
+	{
+		Settings.Kind = ELiveLinkHubCustomTimeStepKind::LiveLink;
+		Settings.bResetCustomTimeStep = false;
+		Settings.SubjectName = LiveLinkTimeStep->SubjectKey.SubjectName;
+		Settings.CustomTimeStepRate = LiveLinkTimeStep->LiveLinkDataRate;
+		Settings.bLockStepMode = LiveLinkTimeStep->bLockStepMode;
+		Settings.FrameRateDivider = LiveLinkTimeStep->FrameRateDivider;
+		return Settings;
+	}
+
+	if (const UTimecodeCustomTimeStep* TimecodeTimeStep = Cast<UTimecodeCustomTimeStep>(InCustomTimeStep))
+	{
+		Settings.Kind = ELiveLinkHubCustomTimeStepKind::Timecode;
+		Settings.bResetCustomTimeStep = false;
+		Settings.bErrorIfFrameAreNotConsecutive = TimecodeTimeStep->bErrorIfFrameAreNotConsecutive;
+		Settings.bErrorIfTimecodeProviderChanged = TimecodeTimeStep->bErrorIfTimecodeProviderChanged;
+		Settings.bIgnoreSubframes = TimecodeTimeStep->bIgnoreSubframes;
+		Settings.MaxDeltaTime = TimecodeTimeStep->MaxDeltaTime;
+		return Settings;
+	}
+
+	UE_LOGF(LogLiveLinkHubMessages, Warning, "Unsupported custom time step type '%ls' for LiveLinkHub broadcast. Falling back to reset.", *InCustomTimeStep->GetClass()->GetName());
+	Settings.Kind = ELiveLinkHubCustomTimeStepKind::Reset;
+	Settings.bResetCustomTimeStep = true;
+	return Settings;
 }

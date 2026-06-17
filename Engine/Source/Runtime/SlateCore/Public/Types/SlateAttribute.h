@@ -176,6 +176,12 @@ ENUM_CLASS_FLAGS(ESlateAttributeBindAction)
 #	define UE_SLATE_WITH_ATTRIBUTE_DEFAULT_INITIALIZATION_ACTION ESlateAttributeBindAction::None
 #endif
 
+enum class ESlateAttributeInitialization
+{
+	None = 0, // Do not initialize Slate Attributes values
+	AfterConstruct, // Initialize all Slate Attributes values after Construct
+};
+
 /** Base struct of all SlateAttribute type. */
 struct FSlateAttributeBase
 {
@@ -271,4 +277,5 @@ struct TSlateDeprecatedTAttribute
 #include "Types/Attributes/SlateAttributeContained.inl"
 #include "Types/Attributes/SlateAttributeManaged.inl"
 #include "Types/Attributes/SlateAttributeMember.inl"
+#include "Types/Attributes/SlateAttributeNestedMember.inl"
 // IWYU pragma: end_exports

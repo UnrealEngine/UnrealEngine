@@ -22,14 +22,14 @@ struct VScope : VCell
 	TWriteBarrier<VValue> Captures[];
 
 	static VScope& New(FAllocationContext, VScope* ParentScope, uint32 NumCaptures);
-	static VScope& New(FAllocationContext, VClass* SuperClass);
+	static VScope& New(FAllocationContext, VArchetype& Archetype);
 	static VScope& New(FAllocationContext Context);
 	static VScope& NewUninitialized(FAllocationContext, uint32 NumCaptures);
 
 	VScope& GetRootScope();
 
-	static void SerializeLayout(FAllocationContext, VScope*& This, FStructuredArchiveVisitor&);
-	void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext, VScope*& This, FStructuredArchiveVisitor&);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
 
 private:
 	static size_t NumBytes(uint32 NumCaptures);

@@ -44,7 +44,7 @@ bool UPixelStreaming2VideoComponent::StreamerWatch(FString StreamerId, FString P
 {
 	if (!IPixelStreaming2Module::IsAvailable())
 	{
-		UE_LOG(LogPixelStreaming2, Verbose, TEXT("Pixel Streaming video component could not watch anything because Pixel Streaming module is not loaded. This is expected on dedicated servers."));
+		UE_LOGF(LogPixelStreaming2, Verbose, "Pixel Streaming video component could not watch anything because Pixel Streaming module is not loaded. This is expected on dedicated servers.");
 		return false;
 	}
 
@@ -146,7 +146,7 @@ void UPixelStreaming2VideoComponent::TickComponent(float DeltaTime, ELevelTick T
 
 	if (StreamerWatch(StreamerToWatch, PlayerToWatch))
 	{
-		UE_LOG(LogPixelStreaming2, Log, TEXT("PixelStreaming2 video component found a WebRTC peer to watch."));
+		UE_LOGF(LogPixelStreaming2, Log, "PixelStreaming2 video component found a WebRTC peer to watch.");
 	}
 }
 

@@ -55,18 +55,18 @@ UNiagaraDataInterfaceBase* INiagaraShaderModule::RequestDefaultDataInterface(con
 {
 	if (!OnRequestDefaultDataInterface.IsBound())
 	{
-		UE_LOG(LogTemp, Log, TEXT("NiagaraShader requires data interface '%s' and is serialized before Niagara module startup, attempting to load Niagara module."), *DIClassName);
+		UE_LOGF(LogTemp, Log, "NiagaraShader requires data interface '%ls' and is serialized before Niagara module startup, attempting to load Niagara module.", *DIClassName);
 
 		EModuleLoadResult LoadResult;
 		FModuleManager::Get().LoadModuleWithFailureReason(TEXT("Niagara"), LoadResult);
 		if (LoadResult != EModuleLoadResult::Success)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Module manager failed to load Niagara module LoadResult(%d)."), int(LoadResult));
+			UE_LOGF(LogTemp, Warning, "Module manager failed to load Niagara module LoadResult(%d).", int(LoadResult));
 		}
 
 		if ( !OnRequestDefaultDataInterface.IsBound() )
 		{
-			UE_LOG(LogTemp, Fatal, TEXT("Failed to start Niagara module for serialization of shader that requires data interface '%s'.  This is a load order issue that can not be resolved, content dependencies will need fixing."), *DIClassName);
+			UE_LOGF(LogTemp, Fatal, "Failed to start Niagara module for serialization of shader that requires data interface '%ls'.  This is a load order issue that can not be resolved, content dependencies will need fixing.", *DIClassName);
 		}
 	}
 

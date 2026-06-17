@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
+#include "Engine/NetDriver.h"
 #include "IMovieSceneObjectSpawner.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
@@ -26,8 +27,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSpawnableActorBinding)
 
-static const FName SequencerActorTag(TEXT("SequencerActor"));
-static const FName SequencerPreviewActorTag(TEXT("SequencerPreviewActor"));
+static const FName SequencerActorTag("SequencerActor");
+static const FName SequencerPreviewActorTag("SequencerPreviewActor");
 #define LOCTEXT_NAMESPACE "MovieScene"
 
 namespace UE::MovieSceneTracks
@@ -72,7 +73,7 @@ static void LogRemovedExternalObjects(UObject* ReferencingObject, const TArray<U
 	{
 		return ensure(Object) ? Object->GetPathName() : TEXT("null");
 	});
-	UE_LOG(LogMovieScene, Warning, TEXT("While saving %s, the following references were cleared because they were private and external: %s"),
+	UE_LOGF(LogMovieScene, Warning, "While saving %ls, the following references were cleared because they were private and external: %ls",
 		*ReferencingObject->GetPathName(), *List
 		);
 }
@@ -211,6 +212,7 @@ void UMovieSceneSpawnableActorBindingBase::DestroySpawnedObjectInternal(UObject*
 	UWorld* World = Actor->GetWorld();
 	if (World)
 	{
+		UE::Net::FScopedIgnoreStaticActorDestruction ScopedIgnoreDestruction; // net addressable actors normally have a destruction info created for them, we don't want that as these actors were spawned at runtime
 		const bool bNetForce = false;
 		const bool bShouldModifyLevel = false;
 		World->DestroyActor(Actor, bNetForce, bShouldModifyLevel);
@@ -301,7 +303,7 @@ UWorld* UMovieSceneSpawnableActorBinding::GetWorldContext(TSharedRef<const UE::M
 			}
 			else
 			{
-				UE_LOG(LogMovieScene, Warning, TEXT("Can't find sublevel '%s' to spawn into, defaulting to Persistent level"), *DesiredLevelName.ToString());
+				UE_LOGF(LogMovieScene, Warning, "Can't find sublevel '%ls' to spawn into, defaulting to Persistent level", *DesiredLevelName.ToString());
 			}
 		}
 	}
@@ -445,8 +447,6 @@ void UMovieSceneSpawnableActorBinding::CopyObjectTemplate(UObject* InSourceObjec
 
 		// TODO: We should move this out of FMovieSceneSpawnable eventually
 		FMovieSceneSpawnable::MarkSpawnableTemplate(*ActorTemplate);
-
-		AutoSetNetAddressableName();
 
 		MovieSceneSequence.MarkPackageDirty();
 	}
@@ -627,7 +627,6 @@ void UMovieSceneSpawnableActorBinding::PostDuplicate(EDuplicateMode::Type Duplic
 			{
 				FMovieSceneSpawnable::MarkSpawnableTemplate(*ActorTemplate);
 			}
-			AutoSetNetAddressableName();
 		}
 	}
 }

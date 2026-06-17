@@ -30,7 +30,7 @@ namespace UE::Mutable::Private
 
 
 	//! A table that contains many rows and defines attributes like meshes, images,
-	//! colours, etc. for every column. It is useful to define a big number of similarly structured
+	//! colors, etc. for every column. It is useful to define a big number of similarly structured
 	//! objects, by using the NodeDatabase in a model expression.
 	//! \ingroup model
 	class FTable : public RefCounted
@@ -60,8 +60,8 @@ namespace UE::Mutable::Private
         UE_API void SetCell( int32 Column, uint32 RowId, int32 IntValue, const void* ErrorContext = nullptr);
         UE_API void SetCell( int32 Column, uint32 RowId, float Value, const void* ErrorContext = nullptr);
         UE_API void SetCell( int32 Column, uint32 RowId, const FVector4f& Value, const void* ErrorContext = nullptr);
-		UE_API void SetCell( int32 Column, uint32 RowId, TResourceProxy<FImage>* Value, const void* ErrorContext = nullptr);
-		UE_API void SetCell( int32 Column, uint32 RowId, const TSharedPtr<FMesh>& Value, const void* ErrorContext = nullptr);
+		UE_API void SetCell( int32 Column, uint32 RowId, const UE::Mutable::Private::TManagedPtr<FImage>& Value, const void* ErrorContext = nullptr);
+		UE_API void SetCell( int32 Column, uint32 RowId, const UE::Mutable::Private::TManagedPtr<FMesh>& Value, const void* ErrorContext = nullptr);
         UE_API void SetCell( int32 Column, uint32 RowId, const FString& Value, const void* ErrorContext = nullptr);
 
 

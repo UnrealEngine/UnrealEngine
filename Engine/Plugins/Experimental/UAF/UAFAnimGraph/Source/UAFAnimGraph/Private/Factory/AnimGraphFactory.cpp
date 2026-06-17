@@ -2,6 +2,7 @@
 
 #include "Factory/AnimGraphFactory.h"
 
+#include "Asset/UAFAnimGraphAssetData.h"
 #include "Factory/AnimGraphBuilderContext.h"
 #include "Containers/StripedMap.h"
 #include "Factory/AnimNextAnimGraphBuilder.h"
@@ -15,52 +16,59 @@ namespace UE::UAF::Private
 static FDelegateHandle GAnimGraphFactoryPreExitHandle;
 
 // References to all generated factory graphs, keyed by method
-static TStripedMap<32, uint64, TWeakObjectPtr<const UAnimNextAnimationGraph>> GAnimationGraphMap;
-
-// All registered object -> param mappings
-static TMap<const UClass*, TPair<FAnimNextFactoryParams, FAnimGraphFactory::FParamsInitializer>> GDefaultParamsForObject;
-static TArray<UClass*> GAllFactoryClasses;
-
-const TPair<FAnimNextFactoryParams, FAnimGraphFactory::FParamsInitializer>* FindParamsForClass(const UClass* InClass)
-{
-	const UClass* CurrentClass = InClass;
-	const TPair<FAnimNextFactoryParams, FAnimGraphFactory::FParamsInitializer>* FoundParams = nullptr;
-	while (FoundParams == nullptr && CurrentClass != nullptr)
-	{
-		FoundParams = GDefaultParamsForObject.Find(CurrentClass);
-		CurrentClass = CurrentClass->GetSuperClass();
-	}
-
-	return FoundParams;
-}
-
+static TStripedMap<32, uint64, TWeakObjectPtr<const UUAFAnimGraph>> GAnimationGraphMap;
 }
 
 namespace UE::UAF
 {
-
 uint64 IAnimGraphBuilder::GetKey() const
 {
 	return 0;
 }
 
-const UAnimNextAnimationGraph* FAnimGraphFactory::GetDefaultGraphHost()
+TMap<FTopLevelAssetPath, TPair<FAnimNextFactoryParams, FAnimGraphFactory::FParamsInitializer>> FAnimGraphFactory::DefaultParamsForObject;
+// All registered object -> param mappings
+TArray<TSoftObjectPtr<UScriptStruct>> FAnimGraphFactory::AllFactoryStructs;
+
+const TPair<FAnimNextFactoryParams, FAnimGraphFactory::FParamsInitializer>* FAnimGraphFactory::FindGraphParamsForAssetData(FGraphAssetHandleConstView AssetData)
 {
-	const TPair<FAnimNextFactoryParams, FParamsInitializer>* ParamsTask = Private::FindParamsForClass(UAnimNextAnimationGraph::StaticClass());
+	const UStruct* SearchStruct = AssetData.GetScriptStruct();
+	TPair<FAnimNextFactoryParams, FAnimGraphFactory::FParamsInitializer>* FoundItem = nullptr;
+	while (SearchStruct != nullptr && FoundItem == nullptr)
+	{
+		FoundItem = DefaultParamsForObject.Find(SearchStruct->GetStructPathName());
+		SearchStruct = SearchStruct->GetSuperStruct();
+	}
+	return FoundItem;
+}
+
+const UUAFAnimGraph* FAnimGraphFactory::GetDefaultGraphHost()
+{
+	const TPair<FAnimNextFactoryParams, FParamsInitializer>* ParamsTask = FindGraphParamsForAssetData(FUAFGraphFactoryAsset_Graph() );
 	return BuildGraph(ParamsTask->Key.GetBuilder());
 }
 
-const UAnimNextAnimationGraph* FAnimGraphFactory::GetOrBuildGraph(const UObject* InObject, const IAnimGraphBuilder& InBuilder)
+const UUAFAnimGraph* FAnimGraphFactory::GetOrBuildGraph(UE::UAF::FGraphAssetHandleConstView AssetHandle, const FAnimNextFactoryParams& InParams)
 {
-	if (const UAnimNextAnimationGraph* AnimationGraph = Cast<UAnimNextAnimationGraph>(InObject))
+	if (AssetHandle.IsValid() == false)
 	{
-		return AnimationGraph;
+		return nullptr;
+	}
+	// If a graph was provided directly, just use it
+	if (const FUAFGraphFactoryAsset_Graph* AnimationGraphAssetData = AssetHandle.GetPtr<FUAFGraphFactoryAsset_Graph>())
+	{
+		return AnimationGraphAssetData->AnimationGraph;
 	}
 
-	return BuildGraph(InBuilder);
+	FAnimNextFactoryParams Params = InParams.IsValid() ? InParams : GetDefaultParamsForAsset(AssetHandle);
+
+	// Apply default initializer
+	InitializeDefaultParamsForAsset(AssetHandle, Params);
+
+	return BuildGraph(Params.GetBuilder());
 }
 
-const UAnimNextAnimationGraph* FAnimGraphFactory::BuildGraph(const IAnimGraphBuilder& InBuilder)
+const UUAFAnimGraph* FAnimGraphFactory::BuildGraph(const IAnimGraphBuilder& InBuilder)
 {
 	uint64 Key = InBuilder.GetKey();
 	if (Key == 0)
@@ -68,7 +76,7 @@ const UAnimNextAnimationGraph* FAnimGraphFactory::BuildGraph(const IAnimGraphBui
 		return nullptr;
 	}
 
-	auto ProduceGraph = [&InBuilder]() -> TWeakObjectPtr<const UAnimNextAnimationGraph>
+	auto ProduceGraph = [&InBuilder]() -> TWeakObjectPtr<const UUAFAnimGraph>
 	{
 		FAnimGraphBuilderContext Context;
 		if (InBuilder.Build(Context))
@@ -78,8 +86,8 @@ const UAnimNextAnimationGraph* FAnimGraphFactory::BuildGraph(const IAnimGraphBui
 		return nullptr;
 	};
 
-	TWeakObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
-	auto ApplyWeakGraph = [&ProduceGraph, &AnimationGraph](TWeakObjectPtr<const UAnimNextAnimationGraph>& InFoundAnimationGraph)
+	TWeakObjectPtr<const UUAFAnimGraph> AnimationGraph;
+	auto ApplyWeakGraph = [&ProduceGraph, &AnimationGraph](TWeakObjectPtr<const UUAFAnimGraph>& InFoundAnimationGraph)
 	{
 		if (InFoundAnimationGraph.IsStale())
 		{
@@ -93,55 +101,60 @@ const UAnimNextAnimationGraph* FAnimGraphFactory::BuildGraph(const IAnimGraphBui
 	return AnimationGraph.Get();
 }
 
-const FAnimNextFactoryParams& FAnimGraphFactory::GetDefaultParamsForClass(const UClass* InClass)
+FAnimNextFactoryParams FAnimGraphFactory::GetDefaultParamsForAsset(FGraphAssetHandleConstView Asset)
 {
-	check(InClass);
-	const TPair<FAnimNextFactoryParams, FParamsInitializer>* ParamsTask = Private::FindParamsForClass(InClass);
-	check(ParamsTask != nullptr);	// Unregistered object type
-	return ParamsTask->Key;
-}
-
-FAnimNextFactoryParams FAnimGraphFactory::GetDefaultParamsForObject(const UObject* InObject)
-{
-	check(InObject);
-	const TPair<FAnimNextFactoryParams, FParamsInitializer>* ParamsTask = Private::FindParamsForClass(InObject->GetClass());
+	check(Asset.IsValid());
+	const TPair<FAnimNextFactoryParams, FParamsInitializer>* ParamsTask = FindGraphParamsForAssetData(Asset);
 	check(ParamsTask != nullptr);	// Unregistered object type
 
 	FAnimNextFactoryParams ParamsCopy = ParamsTask->Key;
 	if (ParamsCopy.Builder.Stacks.Num() > 0)
 	{
-		FFactoryParamsInitializerContext Context;
-		Context.Object = InObject;
-		Context.StructDatas = ParamsCopy.Builder.Stacks[0].TraitStructs;
-		ParamsTask->Value(Context);
+		// Temp array used for init callback
+		TArray<TArrayView<FAnimNextSimpleAnimGraphBuilderTraitDesc>, TInlineAllocator<8>> TraitDescs;
+		TraitDescs.Reserve(ParamsCopy.Builder.Stacks.Num());
+		for (FAnimNextSimpleAnimGraphBuilderTraitStackDesc& StackDesc : ParamsCopy.Builder.Stacks)
+		{
+			TraitDescs.Add(StackDesc.TraitDescs);
+		}
+
+		if (ParamsTask->Value)
+		{
+			ParamsTask->Value(Asset, ParamsCopy);
+		}
 	}
 	return ParamsCopy;
 }
 
-void FAnimGraphFactory::InitializeDefaultParamsForObject(const UObject* InObject, FAnimNextFactoryParams& InOutParams)
+void FAnimGraphFactory::InitializeDefaultParamsForAsset(FGraphAssetHandleConstView Asset, FAnimNextFactoryParams& InOutParams)
 {
-	check(InObject);
-	const TPair<FAnimNextFactoryParams, FParamsInitializer>* ParamsTask = Private::FindParamsForClass(InObject->GetClass());
+	check(Asset.IsValid());
+	const TPair<FAnimNextFactoryParams, FParamsInitializer>* ParamsTask = FindGraphParamsForAssetData(Asset);
 	check(ParamsTask != nullptr);	// Unregistered object type
 
 	if (InOutParams.Builder.Stacks.Num() > 0)
 	{
-		FFactoryParamsInitializerContext Context;
-		Context.Object = InObject;
-		Context.StructDatas = InOutParams.Builder.Stacks[0].TraitStructs;
-		ParamsTask->Value(Context);
+		// Temp array used for init callback
+		TArray<TArrayView<FAnimNextSimpleAnimGraphBuilderTraitDesc>, TInlineAllocator<8>> TraitDescs;
+		TraitDescs.Reserve(InOutParams.Builder.Stacks.Num());
+		for (FAnimNextSimpleAnimGraphBuilderTraitStackDesc& StackDesc : InOutParams.Builder.Stacks)
+		{
+			TraitDescs.Add(StackDesc.TraitDescs);
+		}
+		
+		if (ParamsTask->Value)
+		{
+			ParamsTask->Value(Asset, InOutParams);
+		}
 	}
 }
 
-void FAnimGraphFactory::RegisterDefaultParamsForClass(const UClass* InClass, FAnimNextFactoryParams&& InParams, FParamsInitializer&& InInitializer)
+void FAnimGraphFactory::RegisterAsset(const TSubScriptStructOf<FUAFGraphFactoryAsset>& ScriptStruct, FAnimNextFactoryParams&& InParams, FParamsInitializer&& InInitializer)
 {
-	Private::GDefaultParamsForObject.Add(InClass, { MoveTemp(InParams), MoveTemp(InInitializer) });
-	Private::GAllFactoryClasses.Add(const_cast<UClass*>(InClass));
-}
+	checkf(AllFactoryStructs.Contains(ScriptStruct.Get()) == false, TEXT("Attempting to register ScriptStruct %s twice"), *ScriptStruct->GetStructPathName().ToString());
 
-TConstArrayView<UClass*> FAnimGraphFactory::GetRegisteredClasses()
-{
-	return Private::GAllFactoryClasses;
+	DefaultParamsForObject.Add(ScriptStruct->GetStructPathName(), { MoveTemp(InParams), MoveTemp(InInitializer) });
+	AllFactoryStructs.Add(TSoftObjectPtr<UScriptStruct>(ScriptStruct.Get()));
 }
 
 void FAnimGraphFactory::Init()
@@ -158,8 +171,8 @@ void FAnimGraphFactory::Destroy()
 void FAnimGraphFactory::OnPreExit()
 {
 	Private::GAnimationGraphMap.Empty();
-	Private::GDefaultParamsForObject.Empty();
-	Private::GAllFactoryClasses.Empty();
+	DefaultParamsForObject.Empty();
+	AllFactoryStructs.Empty();
 }
 
 }

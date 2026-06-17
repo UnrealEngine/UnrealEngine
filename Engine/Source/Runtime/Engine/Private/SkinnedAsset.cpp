@@ -14,6 +14,7 @@
 #if WITH_EDITORONLY_DATA
 #include "Streaming/UVChannelDensity.h"
 #endif
+#include "ObjectCacheContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinnedAsset)
 
@@ -38,7 +39,7 @@ DEFINE_LOG_CATEGORY(LogSkinnedAsset)
 
 static TAutoConsoleVariable<int32> CVarMemoryForSkinnedAssetCompile (
 	TEXT("Memory.MemoryForSkinnedAssetCompile"),
-	1024 * 4, // 4GiB
+	4608,		//	4.5 GiB
 	TEXT("Memory in MiB set aside for a SkinnedAsset compile job\n"),
 	ECVF_Default);
 
@@ -140,10 +141,9 @@ void USkinnedAsset::PostLoad()
 		EQueuedWorkPriority BasePriority = FSkinnedAssetCompilingManager::Get().GetBasePriority(this);
 
 		AsyncTask = MakeUnique<FSkinnedAssetAsyncBuildTask>(this, MoveTemp(Context));
-		int64 RequiredMemory = 1024 * 1024 * CVarMemoryForSkinnedAssetCompile.GetValueOnAnyThread();
 		if (!HasAnyDependenciesCompiling())
 		{
-			AsyncTask->StartBackgroundTask(ThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, RequiredMemory, TEXT("SkinnedAsset"));
+			AsyncTask->StartBackgroundTask(ThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, GetRequiredMemoryForCompile(), TEXT("SkinnedAsset"));
 		}
 		
 		if (HasCompileDependencies())
@@ -244,7 +244,7 @@ void USkinnedAsset::GetVertexFactoryTypesPerMaterialIndex(FPSOPrecacheVertexFact
 					VFsPerMaterial->VertexFactoryDataList.AddUnique(FPSOPrecacheVertexFactoryData(CPUSkinVFType));
 				}
 			}
-			else if (!SkelMeshRenderData->RequiresCPUSkinning(FeatureLevel, LODIndex))
+			else
 			{
 				// Add all the vertex factories which can be used for gpu skinning
 				FSkeletalMeshObjectGPUSkin::GetUsedVertexFactoryData(SkelMeshRenderData, LODIndex, SkinnedMeshComponent, RenderSection, FeatureLevel, VFsPerMaterial->VertexFactoryDataList);
@@ -258,6 +258,12 @@ bool USkinnedAsset::IsCompiling() const
 {
 	return AsyncTask != nullptr || AccessedProperties.load(std::memory_order_relaxed) != 0;
 }
+
+int64 USkinnedAsset::GetRequiredMemoryForCompile() const
+{
+	return 1024ull * 1024ull * CVarMemoryForSkinnedAssetCompile.GetValueOnAnyThread();
+}
+
 #endif // WITH_EDITOR
 
 void USkinnedAsset::UpdateUVChannelData(bool bRebuildAll)
@@ -376,12 +382,12 @@ void USkinnedAsset::WaitUntilAsyncPropertyReleasedInternal(uint64 AsyncPropertie
 
 				if (IsInGameThread())
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogSkinnedAsset,
 						Verbose,
-						TEXT("Accessing property %s of the SkinnedAsset while it is still being built asynchronously will force it to be compiled before continuing. "
+						"Accessing property %ls of the SkinnedAsset while it is still being built asynchronously will force it to be compiled before continuing. "
 							"For better performance, consider making the caller async aware so it can wait until the static mesh is ready to access this property."
-							"To better understand where those calls are coming from, you can use Editor.AsyncAssetDumpStallStacks on the console."),
+							"To better understand where those calls are coming from, you can use Editor.AsyncAssetDumpStallStacks on the console.",
 						*PropertyName
 					);
 
@@ -430,11 +436,11 @@ static bool IsISPCEnabled()
 		static bool bWarningLogged = false;
 		if (!bWarningLogged)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogSkinnedAsset,
 				Warning,
-				TEXT("ANIM_SKELETAL_MESH_ISPC_ENABLED_DEFAULT and CVar 'a.SkeletalMesh.ISPC' are deprecated and will be removed in future releases."
-					"Please switch to ANIM_SKINNED_ASSET_ISPC_ENABLED_DEFAULT and 'a.SkinnedAsset.ISPC'")
+				"ANIM_SKELETAL_MESH_ISPC_ENABLED_DEFAULT and CVar 'a.SkeletalMesh.ISPC' are deprecated and will be removed in future releases."
+					"Please switch to ANIM_SKINNED_ASSET_ISPC_ENABLED_DEFAULT and 'a.SkinnedAsset.ISPC'"
 			);
 			bWarningLogged = true;
 		}
@@ -458,8 +464,10 @@ void USkinnedAsset::FillComponentSpaceTransforms(const TArray<FTransform>& InBon
 	ANIM_MT_SCOPE_CYCLE_COUNTER(FillComponentSpaceTransforms, !IsInGameThread());
 
 	// right now all this does is populate DestSpaceBases
-	check(GetRefSkeleton().GetNum() == InBoneSpaceTransforms.Num());
-	check(GetRefSkeleton().GetNum() == OutComponentSpaceTransforms.Num());
+	checkf(GetRefSkeleton().GetNum() == InBoneSpaceTransforms.Num(),
+		TEXT("RefSkeleton bone count (%d) and input bone transforms array count (%d) mismatches. Skinned Asset: [%s]"), GetRefSkeleton().GetNum(), InBoneSpaceTransforms.Num(), *GetPathName());
+	checkf(GetRefSkeleton().GetNum() == OutComponentSpaceTransforms.Num(),
+		TEXT("RefSkeleton bone count (%d) and output bone transforms array count (%d) mismatches. Skinned Asset: [%s]"), GetRefSkeleton().GetNum(), OutComponentSpaceTransforms.Num(), *GetPathName());
 
 	const int32 NumBones = InBoneSpaceTransforms.Num();
 	
@@ -492,8 +500,8 @@ void USkinnedAsset::FillComponentSpaceTransforms(const TArray<FTransform>& InBon
 	{
 #if INTEL_ISPC
 		// Disable validation as open writes can cause false-positives with
-		// the memory validator.
-		UE_AUTORTFM_OPEN_NO_VALIDATION
+		// the AutoRTFM sanitizer.
+		UE_AUTORTFM_OPEN_NO_SANITIZE
 		{
 			AutoRTFM::RecordOpenWrite(
 				ComponentSpaceData,
@@ -580,48 +588,66 @@ FString USkinnedAsset::GetLODPathName(const USkinnedAsset* Mesh, int32 LODIndex)
 FSkinnedMeshComponentRecreateRenderStateContext::FSkinnedMeshComponentRecreateRenderStateContext(USkinnedAsset* InSkinnedAsset, bool InRefreshBounds /*= false*/)
 	: bRefreshBounds(InRefreshBounds)
 {
-	bool bRequireFlushRenderingCommands = false;
-	for (TObjectIterator<USkinnedMeshComponent> It; It; ++It)
-	{
-		if (It->GetSkinnedAsset() == InSkinnedAsset)
-		{
-			checkf(!It->IsUnreachable(), TEXT("%s"), *It->GetFullName());
+	TSet<FSceneInterface*> Scenes;
 
-			if (It->IsRenderStateCreated())
-			{
-				check(It->IsRegistered());
-				It->DestroyRenderState_Concurrent();
-				bRequireFlushRenderingCommands = true;
-			}
-			MeshComponents.Add(*It);
+	FObjectCacheContextScope ObjectCacheScope;
+	TObjectCacheIterator<ISkinnedMeshComponent> SkinnedMeshComponentsIter = InSkinnedAsset
+		? ObjectCacheScope.GetContext().GetSkinnedMeshComponents(InSkinnedAsset)
+		: ObjectCacheScope.GetContext().GetSkinnedMeshComponents();
+
+	for (ISkinnedMeshComponent* Component : SkinnedMeshComponentsIter)
+	{
+		IPrimitiveComponent* PrimitiveComponent = Component->GetPrimitiveComponentInterface();
+
+		if (PrimitiveComponent->IsRenderStateCreated())
+		{
+			check(PrimitiveComponent->IsRegistered());
+			PrimitiveComponent->DestroyRenderState();
+			SkinnedMeshComponents.Add({PrimitiveComponent->GetUObject(), Component});
+			Scenes.Add(PrimitiveComponent->GetScene());
 		}
 	}
 
-	// Flush the rendering commands generated by the detachments.
-	// The static mesh scene proxies reference the UStaticMesh, and this ensures that they are cleaned up before the UStaticMesh changes.
-	if (bRequireFlushRenderingCommands)
+	if (Scenes.Num())
 	{
+		UpdateAllPrimitiveSceneInfosForScenes(MoveTemp(Scenes));
+
+		// Flush the rendering commands generated by the detachments.
+		// The skeletal mesh scene proxies reference the USkinnedAsset, and this ensures that they are cleaned up before the USkinnedAsset changes.
 		FlushRenderingCommands();
 	}
 }
 
 FSkinnedMeshComponentRecreateRenderStateContext::~FSkinnedMeshComponentRecreateRenderStateContext()
 {
-	const int32 ComponentCount = MeshComponents.Num();
-	for (int32 ComponentIndex = 0; ComponentIndex < ComponentCount; ++ComponentIndex)
+	TSet<FSceneInterface*> Scenes;
+
+	for (const TPair<TWeakObjectPtr<>, ISkinnedMeshComponent*>& ComponentPair : SkinnedMeshComponents)
 	{
-		if(USkinnedMeshComponent* Component = MeshComponents[ComponentIndex].Get())
+		// Check if the object is stale and early out if so
+		if (ComponentPair.Key.Get() == nullptr)
+		{
+			continue;
+		}
+
+		IPrimitiveComponent* PrimitiveComponent = ComponentPair.Value->GetPrimitiveComponentInterface();
+
+		// TODO: Perhaps move UpdateBounds calcs into IPrimitiveComponent, or introduce ISceneComponent?
+		if (USceneComponent* SceneComponent = Cast<USceneComponent>(PrimitiveComponent->GetUObject()))
 		{
 			if (bRefreshBounds)
 			{
-				Component->UpdateBounds();
-			}
-
-			if (Component->IsRegistered() && !Component->IsRenderStateCreated() && Component->ShouldCreateRenderState())
-			{
-				Component->CreateRenderState_Concurrent(nullptr);
+				SceneComponent->UpdateBounds();
 			}
 		}
+
+		if (PrimitiveComponent->IsRegistered() && !PrimitiveComponent->IsRenderStateCreated() && PrimitiveComponent->ShouldCreateRenderState())
+		{
+			PrimitiveComponent->CreateRenderState(nullptr);
+			Scenes.Add(PrimitiveComponent->GetScene());
+		}
 	}
+
+	UpdateAllPrimitiveSceneInfosForScenes(MoveTemp(Scenes));
 }
 

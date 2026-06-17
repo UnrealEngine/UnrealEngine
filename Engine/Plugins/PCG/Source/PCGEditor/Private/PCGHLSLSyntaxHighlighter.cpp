@@ -4,11 +4,36 @@
 
 #include "Compute/PCGHLSLSyntaxTokenizer.h"
 
+#include "PCGEditorSettings.h"
 #include "PCGEditorStyle.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Framework/Text/IRun.h"
 #include "Framework/Text/TextLayout.h"
 #include "Framework/Text/SlateTextUnderlineLineHighlighter.h"
+
+namespace PCGHLSLSyntaxHighlighterHelpers
+{
+	FHLSLSyntaxHighlighterMarshaller::FSyntaxTextStyle BuildSyntaxTextStyle(int32 InFontSize)
+	{
+		auto GetStyle = [InFontSize](const TCHAR* StyleName)
+		{
+			FTextBlockStyle Style(FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>(StyleName));
+			Style.Font.Size = InFontSize;
+			return Style;
+		};
+
+		return FHLSLSyntaxHighlighterMarshaller::FSyntaxTextStyle(
+			GetStyle(TEXT("SyntaxHighlight.SourceCode.Normal")),
+			GetStyle(TEXT("SyntaxHighlight.SourceCode.Operator")),
+			GetStyle(TEXT("SyntaxHighlight.SourceCode.Keyword")),
+			GetStyle(TEXT("SyntaxHighlight.SourceCode.String")),
+			GetStyle(TEXT("SyntaxHighlight.SourceCode.Number")),
+			GetStyle(TEXT("SyntaxHighlight.SourceCode.Comment")),
+			GetStyle(TEXT("SyntaxHighlight.SourceCode.PreProcessorKeyword")),
+			GetStyle(TEXT("SyntaxHighlight.SourceCode.Error")));
+	}
+}
 
 TSharedRef<FPCGHLSLSyntaxHighlighter> FPCGHLSLSyntaxHighlighter::Create(const FSyntaxTextStyle& InSyntaxTextStyle)
 {
@@ -40,6 +65,22 @@ void FPCGHLSLSyntaxHighlighter::ClearCompilerMessages()
 FPCGHLSLSyntaxHighlighter::FPCGHLSLSyntaxHighlighter(TSharedPtr<ISyntaxTokenizer> InTokenizer, const FSyntaxTextStyle& InSyntaxTextStyle) :
 	FHLSLSyntaxHighlighterMarshaller(MoveTemp(InTokenizer), InSyntaxTextStyle)
 {
+}
+
+void FPCGHLSLSyntaxHighlighter::Tick(float DeltaTime)
+{
+	const int32 FontSize = GetDefault<UPCGEditorSettings>()->CodeEditorFontSize;
+	if (FontSize != CachedFontSize)
+	{
+		CachedFontSize = FontSize;
+		SyntaxTextStyle = PCGHLSLSyntaxHighlighterHelpers::BuildSyntaxTextStyle(FontSize);
+		MakeDirty();
+	}
+}
+
+TStatId FPCGHLSLSyntaxHighlighter::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(FPCGHLSLSyntaxHighlighter, STATGROUP_Tickables);
 }
 
 void FPCGHLSLSyntaxHighlighter::ParseTokens(const FString& SourceString, FTextLayout& TargetTextLayout,	TArray<ISyntaxTokenizer::FTokenizedLine> TokenizedLines)
@@ -87,13 +128,5 @@ FTextLayout::FNewLineData FPCGHLSLSyntaxHighlighter::ProcessTokenizedLine(const 
 
 FPCGHLSLSyntaxHighlighter::FSyntaxTextStyle FPCGHLSLSyntaxHighlighter::GetSyntaxTextStyle()
 {
-	return FSyntaxTextStyle(
-		FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("SyntaxHighlight.SourceCode.Normal"),
-		FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("SyntaxHighlight.SourceCode.Operator"),
-		FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("SyntaxHighlight.SourceCode.Keyword"),
-		FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("SyntaxHighlight.SourceCode.String"),
-		FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("SyntaxHighlight.SourceCode.Number"),
-		FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("SyntaxHighlight.SourceCode.Comment"),
-		FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("SyntaxHighlight.SourceCode.PreProcessorKeyword"),
-		FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("SyntaxHighlight.SourceCode.Error"));
+	return PCGHLSLSyntaxHighlighterHelpers::BuildSyntaxTextStyle(GetDefault<UPCGEditorSettings>()->CodeEditorFontSize);
 }

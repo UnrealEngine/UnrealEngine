@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "SDropTarget.h"
+#include "UObject/ObjectKey.h"
 #include "IDetailsView.h"
 #include "DataHierarchyEditorStyle.h"
 #include "Widgets/Views/STreeView.h"
@@ -161,7 +162,6 @@ private:
 	UE_API void NavigateToMatchingHierarchyElementFromSelectedSourceElement() const;
 	UE_API bool CanNavigateToMatchingHierarchyElementFromSelectedSourceElement() const;
 	
-	UE_API void OnHierarchyElementChanged(TInstancedStruct<FHierarchyElementChangedPayload> Payload);
 	UE_API void OnHierarchySectionActivated(TSharedPtr<FHierarchySectionViewModel> Section);
 	UE_API void OnSourceSectionActivated(TSharedPtr<FHierarchySectionViewModel> Section);
 	UE_API void OnHierarchySectionAdded(TSharedPtr<FHierarchySectionViewModel> AddedSection);
@@ -183,6 +183,10 @@ private:
 	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
+	UE_API FReply OnHierarchyRowDragDetected(TSharedRef<FHierarchyElementViewModel> DraggedRow, const FGeometry& Geometry, const FPointerEvent& PointerEvent);
+	UE_API FReply OnSourceRowDragDetected(TSharedRef<FHierarchyElementViewModel> DraggedRow, const FGeometry& Geometry, const FPointerEvent& PointerEvent);
+	UE_API FReply HandleMultiDragDetected(const TArray<TSharedPtr<FHierarchyElementViewModel>>& ItemsToDrag, bool bIsSource);
 
 	UE_API FReply OnAddCategoryClicked() const;
 	UE_API FReply OnAddSectionClicked() const;
@@ -214,6 +218,11 @@ private:
 	UE_API TOptional<SSearchBox::FSearchResultData> GetSearchResultData() const;
 
 	void ExpandEntriesByDefault(TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> TreeView) const;
+
+	/** Saves the expansion state of all items in the given tree view, keyed by FHierarchyElementIdentity when available, falling back to TObjectKey. */
+	void SaveExpansionState(TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> TreeView) const;
+	/** Restores previously saved expansion state. Items not in the saved state fall back to IsExpandedByDefault(). */
+	void RestoreExpansionState(TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> TreeView) const;
 	
 	FHierarchyElementViewModel::FResultWithUserFeedback CanDropOnRoot(TSharedPtr<FHierarchyElementViewModel> DraggedItem) const;
 
@@ -232,7 +241,8 @@ private:
 	TArray<FSearchItem> SourceSearchResults;
 	TOptional<FSearchItem> FocusedSearchResult;
 	
-	mutable TWeakPtr<FHierarchyElementViewModel> SelectedDetailsPanelItemViewModel;
+	mutable TArray<TWeakPtr<FHierarchyElementViewModel>> SelectedDetailsPanelItemViewModels;
+	mutable bool bIsUpdatingSelection = false;
 
 private:
 	TStrongObjectPtr<UHierarchyRoot> SourceRoot;
@@ -252,6 +262,10 @@ private:
 	TSharedPtr<FActiveTimerHandle> RefreshHierarchyViewNextFrameHandle;
 	TSharedPtr<FActiveTimerHandle> RefreshSourceViewNextFrameHandle;
 	TSharedPtr<FActiveTimerHandle> RefreshSectionsViewNextFrameHandle;
+
+	/** Saved expansion state. Uses FHierarchyElementIdentity when available, falls back to TObjectKey for elements without a valid identity. */
+	mutable TMap<FHierarchyElementIdentity, bool> SavedExpansionByIdentity;
+	mutable TMap<TObjectKey<const UHierarchyElement>, bool> SavedExpansionByObjectKey;
 };
 
 class SHierarchyElement : public SCompoundWidget
@@ -272,6 +286,7 @@ public:
 	UE_API FText GetElementText() const;
 	UE_API void OnRenameElement(const FText& NewText, ETextCommit::Type) const;
 	
+	FText GetTooltipText() const;
 private:
 	TWeakPtr<struct FHierarchyElementViewModel> ElementViewModelWeak;
 	TSharedPtr<SInlineEditableTextBlock> InlineEditableTextBlock;

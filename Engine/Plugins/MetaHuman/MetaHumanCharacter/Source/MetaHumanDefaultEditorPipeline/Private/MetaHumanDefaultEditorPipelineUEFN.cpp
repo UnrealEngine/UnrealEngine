@@ -7,9 +7,9 @@
 #include "MetaHumanCollection.h"
 #include "SubobjectDataSubsystem.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanSDKEditor.h"
 #include "MetaHumanComponentUE.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 
 #include "Algo/RemoveIf.h"
 #include "Logging/StructuredLog.h"
@@ -65,121 +65,6 @@ namespace UE::MetaHuman::Private
 		Package->SetPackageFlags(PKG_NotExternallyReferenceable);
 
 		UPackage::SavePackage(Package, nullptr, *PackageFilename, SaveArgs);
-	}
-
-	static void ResizeTexture(TNotNull<UTexture2D*> InTexture)
-	{
-		// Maximum resolution for textures in UEFN is 2048 so make sure all textures are resized before saving
-		ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-		FMetaHumanCharacterEditorBuild::DownsizeTexture(InTexture, static_cast<int32>(EMetaHumanBuildTextureResolution::Res2048), RunningPlatform);
-	}
-
-	static TArray<UMaterialExpression*> ReconnectPathTracingQualitySwitches(TNotNull<UObject*> InMaterialOrMaterialFunction)
-	{
-		TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions;
-
-		if (UMaterial* Material = Cast<UMaterial>(InMaterialOrMaterialFunction))
-		{
-			Expressions = Material->GetExpressions();
-		}
-		else if (UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(InMaterialOrMaterialFunction))
-		{
-			Expressions = MaterialFunction->GetExpressions();
-		}
-		else
-		{
-			checkNoEntry();
-		}
-
-		TArray<UMaterialExpression*> PathTracingQualitySwitchExpressions = Expressions.FilterByPredicate(
-			[](const UMaterialExpression* Expression)
-			{
-				TArray<FString> Captions;
-				Expression->GetCaption(Captions);
-
-				// Expression is a UMaterialExpressionPathTracingQualitySwitch
-				return !Captions.IsEmpty() && Captions[0] == TEXT("PathTracingQualitySwitchReplace");
-			}
-		);
-
-		for (UMaterialExpression* PathTrackingQualitySwitchExpression : PathTracingQualitySwitchExpressions)
-		{
-			// Get the input expression connected to the Normal input
-			FExpressionInput* NormalExpressionInput = PathTrackingQualitySwitchExpression->GetInput(0);
-
-			// Now find all other expressions that have their input as the quality switch
-			for (UMaterialExpression* CandidateExpression : Expressions)
-			{
-				for (FExpressionInputIterator InputIt{ CandidateExpression }; InputIt; ++InputIt)
-				{
-					if (InputIt->Expression == PathTrackingQualitySwitchExpression)
-					{
-						// Connect the expression that was connected to the normal input of quality switch
-						// to the input of where the output of the quality switch was connected to
-						InputIt->Connect(NormalExpressionInput->OutputIndex, NormalExpressionInput->Expression);
-					}
-				}
-			}
-
-			if (UMaterial* Material = Cast<UMaterial>(InMaterialOrMaterialFunction))
-			{
-				// Check material parameter inputs, to make sure that if the expression is not connected to it
-				// the correct link will be made
-				for (int32 InputIndex = 0; InputIndex < MP_MAX; InputIndex++)
-				{
-					FExpressionInput* Input = Material->GetExpressionInputForProperty((EMaterialProperty) InputIndex);
-					if (Input && Input->Expression == PathTrackingQualitySwitchExpression)
-					{
-						Input->Connect(NormalExpressionInput->OutputIndex, NormalExpressionInput->Expression);
-					}
-				}
-			}
-		}
-
-		return PathTracingQualitySwitchExpressions;
-	}
-
-	static void RemovePathTracingQualitySwitches(TNotNull<UObject*> InMaterialOrMaterialFunction)
-	{
-		TArray<UMaterialExpression*> ToDelete;
-
-		if (UMaterial* Material = Cast<UMaterial>(InMaterialOrMaterialFunction))
-		{
-			ToDelete = ReconnectPathTracingQualitySwitches(Material);
-
-			for (UMaterialExpression* Expression : ToDelete)
-			{
-				UMaterialEditingLibrary::DeleteMaterialExpression(Material, Expression);
-			}
-
-			if (!ToDelete.IsEmpty())
-			{
-				UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Display, "{NumSwitches} PathTracingQualitySwithces removed from Material {Material}", ToDelete.Num(), Material->GetName());
-			}
-		}
-		else if (UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(InMaterialOrMaterialFunction))
-		{
-			ToDelete = ReconnectPathTracingQualitySwitches(MaterialFunction);
-
-			for (UMaterialExpression* Expression : ToDelete)
-			{
-				UMaterialEditingLibrary::DeleteMaterialExpressionInFunction(MaterialFunction, Expression);
-			}
-
-			if (!ToDelete.IsEmpty())
-			{
-				UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Display, "{NumSwitches} PathTracingQualitySwithces removed from Material Function {MaterialFunction}", ToDelete.Num(), MaterialFunction->GetName());
-			}
-		}
-	}
-
-	static void RemoveAssetGuidelines(TNotNull<UObject*> InObject)
-	{
-		if (IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(InObject))
-		{
-			// Asset Guidelines are not supported in UEFN
-			AssetUserDataInterface->RemoveUserDataOfClass(UAssetGuideline::StaticClass());
-		}
 	}
 
 	/**
@@ -277,32 +162,6 @@ namespace UE::MetaHuman::Private
 		return false;
 	}
 
-	static void SaveObjectForUEFNProject(TNotNull<UObject*> TargetObject)
-	{
-		if (UTexture2D* Texture = Cast<UTexture2D>(TargetObject))
-		{
-			UE::MetaHuman::Private::ResizeTexture(Texture);
-		}
-		else if (UMaterialInterface* Material = Cast<UMaterialInterface>(TargetObject))
-		{
-			// Trying the solution from UE-23902
-			// Call PostEditChange to regenerate material proxies
-			Material->PostEditChange();
-		}
-		else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(TargetObject))
-		{
-			FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh });
-		}
-		else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(TargetObject))
-		{
-			FStaticMeshCompilingManager::Get().FinishCompilation({ StaticMesh });
-		}
-
-		UE::MetaHuman::Private::RemoveAssetGuidelines(TargetObject);
-		UE::MetaHuman::Private::RemovePathTracingQualitySwitches(TargetObject);
-		UE::MetaHuman::Private::SavePackageDirect(TargetObject);
-	}
-
 	// Adds the UEFN MH Component to the input BP, and set its properties from the input base MH Component
 	static void AddUEFNMetaHumanComponent(
 		TNotNull<const UMetaHumanComponentBase*> MetaHumanComponentBase, 
@@ -336,7 +195,7 @@ namespace UE::MetaHuman::Private
 		MetaHumanComponentUEFNClass->PropertyLink = MetaHumanComponentBaseClass->PropertyLink;
 
 		// Add an extra property for the BodyLODThreshold that is specific to the MetaHuman Component for UEFN
-		FIntProperty* BodyLODThresholdProperty = new FIntProperty(MetaHumanComponentUEFNClass, TEXT("BodyLODThreshold"), EObjectFlags::RF_NoFlags);
+		FIntProperty* BodyLODThresholdProperty = new FIntProperty(MetaHumanComponentUEFNClass, TEXT("BodyLODThreshold"));
 		MetaHumanComponentUEFNClass->AddCppProperty(BodyLODThresholdProperty);
 		MetaHumanComponentUEFNClass->SetPropertiesSize(MetaHumanComponentBaseClass->PropertiesSize + sizeof(int32));
 
@@ -375,93 +234,238 @@ namespace UE::MetaHuman::Private
 	}
 }
 
+void UMetaHumanDefaultEditorPipelineUEFN::ResizeTexture(TNotNull<UTexture2D*> InTexture)
+{
+	// Maximum resolution for textures in UEFN is 2048 so make sure all textures are resized before saving
+	ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	FMetaHumanCharacterEditorBuild::DownsizeTexture(InTexture, static_cast<int32>(EMetaHumanBuildTextureResolution::Res2048), RunningPlatform);
+}
+
+TArray<UMaterialExpression*> UMetaHumanDefaultEditorPipelineUEFN::ReconnectPathTracingQualitySwitches(TNotNull<UObject*> InMaterialOrMaterialFunction)
+{
+	TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions;
+
+	if (UMaterial* Material = Cast<UMaterial>(InMaterialOrMaterialFunction))
+	{
+		Expressions = Material->GetExpressions();
+	}
+	else if (UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(InMaterialOrMaterialFunction))
+	{
+		Expressions = MaterialFunction->GetExpressions();
+	}
+	else
+	{
+		checkNoEntry();
+	}
+
+	TArray<UMaterialExpression*> PathTracingQualitySwitchExpressions = Expressions.FilterByPredicate(
+		[](const UMaterialExpression* Expression)
+		{
+			TArray<FString> Captions;
+			Expression->GetCaption(Captions);
+
+			// Expression is a UMaterialExpressionPathTracingQualitySwitch
+			return !Captions.IsEmpty() && Captions[0] == TEXT("PathTracingQualitySwitchReplace");
+		}
+	);
+
+	for (UMaterialExpression* PathTrackingQualitySwitchExpression : PathTracingQualitySwitchExpressions)
+	{
+		// Get the input expression connected to the Normal input
+		FExpressionInput* NormalExpressionInput = PathTrackingQualitySwitchExpression->GetInput(0);
+
+		// Now find all other expressions that have their input as the quality switch
+		for (UMaterialExpression* CandidateExpression : Expressions)
+		{
+			for (FExpressionInputIterator InputIt{ CandidateExpression }; InputIt; ++InputIt)
+			{
+				if (InputIt->Expression == PathTrackingQualitySwitchExpression)
+				{
+					// Connect the expression that was connected to the normal input of quality switch
+					// to the input of where the output of the quality switch was connected to
+					InputIt->Connect(NormalExpressionInput->OutputIndex, NormalExpressionInput->Expression);
+				}
+			}
+		}
+
+		if (UMaterial* Material = Cast<UMaterial>(InMaterialOrMaterialFunction))
+		{
+			// Check material parameter inputs, to make sure that if the expression is not connected to it
+			// the correct link will be made
+			for (int32 InputIndex = 0; InputIndex < MP_MAX; InputIndex++)
+			{
+				FExpressionInput* Input = Material->GetExpressionInputForProperty((EMaterialProperty)InputIndex);
+				if (Input && Input->Expression == PathTrackingQualitySwitchExpression)
+				{
+					Input->Connect(NormalExpressionInput->OutputIndex, NormalExpressionInput->Expression);
+				}
+			}
+		}
+	}
+
+	return PathTracingQualitySwitchExpressions;
+}
+
+void UMetaHumanDefaultEditorPipelineUEFN::RemovePathTracingQualitySwitches(TNotNull<UObject*> InMaterialOrMaterialFunction)
+{
+	TArray<UMaterialExpression*> ToDelete;
+
+	if (UMaterial* Material = Cast<UMaterial>(InMaterialOrMaterialFunction))
+	{
+		ToDelete = ReconnectPathTracingQualitySwitches(Material);
+
+		for (UMaterialExpression* Expression : ToDelete)
+		{
+			UMaterialEditingLibrary::DeleteMaterialExpression(Material, Expression);
+		}
+
+		if (!ToDelete.IsEmpty())
+		{
+			UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Display, "{NumSwitches} PathTracingQualitySwithces removed from Material {Material}", ToDelete.Num(), Material->GetName());
+		}
+	}
+	else if (UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(InMaterialOrMaterialFunction))
+	{
+		ToDelete = ReconnectPathTracingQualitySwitches(MaterialFunction);
+
+		for (UMaterialExpression* Expression : ToDelete)
+		{
+			UMaterialEditingLibrary::DeleteMaterialExpressionInFunction(MaterialFunction, Expression);
+		}
+
+		if (!ToDelete.IsEmpty())
+		{
+			UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Display, "{NumSwitches} PathTracingQualitySwithces removed from Material Function {MaterialFunction}", ToDelete.Num(), MaterialFunction->GetName());
+		}
+	}
+}
+
+void UMetaHumanDefaultEditorPipelineUEFN::RemoveAssetGuidelines(TNotNull<UObject*> InObject)
+{
+	if (IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(InObject))
+	{
+		// Asset Guidelines are not supported in UEFN
+		AssetUserDataInterface->RemoveUserDataOfClass(UAssetGuideline::StaticClass());
+	}
+}
+
+void UMetaHumanDefaultEditorPipelineUEFN::SaveObjectForUEFNProject(TNotNull<UObject*> TargetObject)
+{
+	if (UTexture2D* Texture = Cast<UTexture2D>(TargetObject))
+	{
+		ResizeTexture(Texture);
+	}
+	else if (UMaterialInterface* Material = Cast<UMaterialInterface>(TargetObject))
+	{
+		// Trying the solution from UE-23902
+		// Call PostEditChange to regenerate material proxies
+		Material->PostEditChange();
+	}
+	else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(TargetObject))
+	{
+		// AnimBPs are not supported in UEFN
+		SkeletalMesh->SetPostProcessAnimBlueprint(nullptr);
+
+		FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh });
+	}
+	else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(TargetObject))
+	{
+		FStaticMeshCompilingManager::Get().FinishCompilation({ StaticMesh });
+	}
+
+	RemoveAssetGuidelines(TargetObject);
+	RemovePathTracingQualitySwitches(TargetObject);
+}
+
+void UMetaHumanDefaultEditorPipelineUEFN::RemoveAllGraphsFromBlueprint(UBlueprint* Blueprint)
+{
+	TArray<UEdGraph*> Graphs;
+	Blueprint->GetAllGraphs(Graphs);
+	FBlueprintEditorUtils::RemoveGraphs(Blueprint, Graphs);
+}
+
 UMetaHumanDefaultEditorPipelineUEFN::UMetaHumanDefaultEditorPipelineUEFN()
 {
 }
 
-bool UMetaHumanDefaultEditorPipelineUEFN::PreBuildCollection(TNotNull<UMetaHumanCollection*> InCollection, const FString& InCharacterName)
+bool UMetaHumanDefaultEditorPipelineUEFN::BeginCharacterEditorAssemble(TNotNull<UMetaHumanCollection*> InCollection, const FString& InCharacterName)
 {
-	if (Super::PreBuildCollection(InCollection, InCharacterName))
+	if (!Super::BeginCharacterEditorAssemble(InCollection, InCharacterName))
 	{
-		// Load the UEFN plugin so we can export the assets
-
-		if (UefnProjectFilePath.FilePath.IsEmpty())
-		{
-			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("UEFNExportFailure_NoCollection", "No UEFN project file set for the UEFN export pipeline."));
-			return false;
-		}
-
-		FString TargetUEFNPluginFilename;
-		FText LoadFailReason;
-		if (UE::MetaHuman::Private::GetTargetUEFNRootPluginForProject(UefnProjectFilePath.FilePath, TargetUEFNPluginFilename, LoadFailReason))
-		{
-			FPluginUtils::FLoadPluginParams LoadParams =
-			{
-				.bSynchronousAssetsScan = true,
-				.OutFailReason = &LoadFailReason
-			};
-
-			UEFNPlugin = FPluginUtils::LoadPlugin(TargetUEFNPluginFilename, LoadParams);
-		}
-
-		if (!UEFNPlugin.IsValid())
-		{
-			FMessageLog(UE::MetaHuman::MessageLogName)
-				.Error(LOCTEXT("UEFNExportFailure_ErrorLoadingPlugin", "Failed to load UEFN plugin."))
-				->AddText(FText::FromString(TargetUEFNPluginFilename))
-				->AddText(LoadFailReason);
-
-			return false;
-		}
-
-		InCollection->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
-		InCollection->UnpackFolderPath = UEFNPlugin->GetMountedAssetPath() / TEXT("MetaHumans") / InCharacterName;
+		return false;
 	}
+
+	// Load the UEFN plugin so we can export the assets
+
+	if (UefnProjectFilePath.FilePath.IsEmpty())
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("UEFNExportFailure_NoCollection", "No UEFN project file set for the UEFN export pipeline."));
+		return false;
+	}
+
+	FString TargetUEFNPluginFilename;
+	FText LoadFailReason;
+	if (UE::MetaHuman::Private::GetTargetUEFNRootPluginForProject(UefnProjectFilePath.FilePath, TargetUEFNPluginFilename, LoadFailReason))
+	{
+		FPluginUtils::FLoadPluginParams LoadParams =
+		{
+			.bSynchronousAssetsScan = true,
+			.OutFailReason = &LoadFailReason
+		};
+
+		UEFNPlugin = FPluginUtils::LoadPlugin(TargetUEFNPluginFilename, LoadParams);
+	}
+
+	if (!UEFNPlugin.IsValid())
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName)
+			.Error(LOCTEXT("UEFNExportFailure_ErrorLoadingPlugin", "Failed to load UEFN plugin."))
+			->AddText(FText::FromString(TargetUEFNPluginFilename))
+			->AddText(LoadFailReason);
+
+		return false;
+	}
+
+	InCollection->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
+	InCollection->UnpackFolderPath = UEFNPlugin->GetMountedAssetPath() / TEXT("MetaHumans") / InCharacterName;
+
+	// Override the common dependencies path for UEFN export
+	const bool bWithoutSlashes = false;
+	const FString UnpackFolder = InCollection->GetUnpackFolder();
+	MountingPoint = FPackageName::GetPackageMountPoint(UnpackFolder, bWithoutSlashes).ToString();
 
 	return true;
 }
 
-void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
-	TNotNull<UMetaHumanCollection*> InCharacterPalette, 
-	FMetaHumanCollectionBuiltData& InCollectionBuiltData,
-	const FOnUnpackComplete& InOnComplete) const
+void UMetaHumanDefaultEditorPipelineUEFN::EndCharacterEditorAssemble(TNotNull<class UMetaHumanCollection*> InCollection)
 {
-	ON_SCOPE_EXIT
+	Super::EndCharacterEditorAssemble(InCollection);
+
+	// Unload the UEFN plugin
+	if (UEFNPlugin.IsValid())
 	{
-		if (UEFNPlugin.IsValid())
+		// TODO: Disables the verification for assets that are still in memory when unloading a plugin
+		// This is a hack to prevent an engine crash until this issue is resolved. 
+		// For some reason, the texture graph instances are keeping references to the assets in the UEFN plugin
+		IConsoleVariable* CVarVerifyUnload = IConsoleManager::Get().FindConsoleVariable(TEXT("PluginManager.VerifyUnload"));
+		check(CVarVerifyUnload);
+
+		const bool bPreviousValue = CVarVerifyUnload->GetBool();
+
+		CVarVerifyUnload->Set(false);
+
+		FText UnloadFailReason;
+		if (!FPluginUtils::UnloadPlugin(UEFNPlugin.ToSharedRef(), &UnloadFailReason))
 		{
-			// TODO: Disables the verification for assets that are still in memory when unloading a plugin
-			// This is a hack to prevent an engine crash until this issue is resolved. 
-			// For some reason, the texture graph instances are keeping references to the assets in the UEFN plugin
-			IConsoleVariable* CVarVerifyUnload = IConsoleManager::Get().FindConsoleVariable(TEXT("PluginManager.VerifyUnload"));
-			check(CVarVerifyUnload);
-
-			const bool bPreviousValue = CVarVerifyUnload->GetBool();
-
-			CVarVerifyUnload->Set(false);
-
-			FText UnloadFailReason;
-			if (!FPluginUtils::UnloadPlugin(UEFNPlugin.ToSharedRef(), &UnloadFailReason))
-			{
-				FMessageLog(UE::MetaHuman::MessageLogName)
-					.Error(LOCTEXT("UEFNExportFailure_Unload", "Faled to unload UEFN project"))
-					->AddText(UnloadFailReason);
-			}
-
-			CVarVerifyUnload->Set(bPreviousValue);
-
-			UEFNPlugin.Reset();
+			FMessageLog(UE::MetaHuman::MessageLogName)
+				.Error(LOCTEXT("UEFNExportFailure_Unload", "Faled to unload UEFN project"))
+				->AddText(UnloadFailReason);
 		}
-	};
 
-	// Override the common dependencies path for UEFN export
-	const bool bWithoutSlashes = false;
-	const FString UnpackFolder = InCharacterPalette->GetUnpackFolder();
-	MountingPoint = FPackageName::GetPackageMountPoint(UnpackFolder, bWithoutSlashes).ToString();
+		CVarVerifyUnload->Set(bPreviousValue);
 
-	// WriteActorBlueprint() will also be called during this as it triggers the OnComplete delegate
-	// See FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter()
-	Super::UnpackCollectionAssets(InCharacterPalette, InCollectionBuiltData, InOnComplete);
+		UEFNPlugin.Reset();
+	}
 }
 
 UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const
@@ -510,9 +514,7 @@ UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FWrit
 		}
 
 		// Remove all graphs from the blueprint to prevent validation issues in UEFN
-		TArray<UEdGraph*> Graphs;
-		Blueprint->GetAllGraphs(Graphs);
-		FBlueprintEditorUtils::RemoveGraphs(Blueprint, Graphs);
+		RemoveAllGraphsFromBlueprint(Blueprint);
 
 		FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipGarbageCollection);
 	}
@@ -573,9 +575,7 @@ UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FWrit
 				}
 
 				// Remove all graphs from the blueprint to prevent validation issues in UEFN
-				TArray<UEdGraph*> Graphs;
-				Blueprint->GetAllGraphs(Graphs);
-				FBlueprintEditorUtils::RemoveGraphs(Blueprint, Graphs);
+				RemoveAllGraphsFromBlueprint(Blueprint);
 
 				FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipGarbageCollection);
 			}
@@ -585,7 +585,7 @@ UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FWrit
 	return Blueprint;
 }
 
-bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const
+bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanInstance* InCharacterInstance, UBlueprint* InBlueprint) const
 {
 	if (!InCharacterInstance)
 	{
@@ -604,7 +604,7 @@ bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanC
 		FGCScopeGuard GCGuard;
 
 		TArray<UObject*> RootObjects;
-		const FInstancedStruct& AssemblyOutput = InCharacterInstance->GetAssemblyOutput();
+		const FInstancedStruct& AssemblyOutput = InCharacterInstance->GetExistingAssemblyOutput();
 		FMetaHumanCharacterEditorBuild::CollectUObjectReferencesFromStruct(AssemblyOutput.GetScriptStruct(), AssemblyOutput.GetMemory(), RootObjects);
 
 		UnpackCommonDependencies(RootObjects, InCharacterInstance->GetMetaHumanCollection(), DuplicatedRootObjects);
@@ -788,7 +788,8 @@ void UMetaHumanDefaultEditorPipelineUEFN::OnCommonDependenciesUnpacked(const TMa
 
 		if (UObject* TargetObject = It.Value)
 		{
-			UE::MetaHuman::Private::SaveObjectForUEFNProject(TargetObject);
+			SaveObjectForUEFNProject(TargetObject);
+			UE::MetaHuman::Private::SavePackageDirect(TargetObject);
 		}
 	}
 }
@@ -870,7 +871,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(TArray<UObjec
 	UnpackedDependencies.Remove(nullptr);
 
 	TMap<UObject*, UObject*> DuplicatedDependencies;
-	FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(PluginDependencies, CommonFolderPath, UnpackedDependencies, DuplicatedDependencies,
+	if (!FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(PluginDependencies, CommonFolderPath, UnpackedDependencies, DuplicatedDependencies,
 		[](const UObject* InObject) -> bool
 		{
 			// AnimBlueprints are not supported in UEFN
@@ -880,7 +881,11 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(TArray<UObjec
 			}
 
 			return true;
-		});
+		}))
+	{
+		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to unpack Common dependencies due to conflicting assets. Check the Message Log for details.");
+		return;
+	}
 
 	// If the anim preset was duplicated, replace the blueprint's parent class
 	// with the AnimPreset_BipedLocomotion that is in UEFN
@@ -921,7 +926,8 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(TArray<UObjec
 	{
 		if (Object)
 		{
-			UE::MetaHuman::Private::SaveObjectForUEFNProject(Object);
+			SaveObjectForUEFNProject(Object);
+			UE::MetaHuman::Private::SavePackageDirect(Object);
 		}
 	}
 }

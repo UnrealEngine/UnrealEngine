@@ -619,9 +619,6 @@ public:
 	virtual bool GetValueInArray(UObject*& OutValue, int32 InIndex) const override;
 	//~ End IRemoteControlPropertyHandle Interface
 
-	/** Set a Static Mesh value using the handled Object */
-	bool SetStaticMeshValue(UObject* InValue) const;
-
 	/** Set a Material value using the handled Object */
 	bool SetMaterialValue(UObject* InValue, int32 InIndex) const;
 };

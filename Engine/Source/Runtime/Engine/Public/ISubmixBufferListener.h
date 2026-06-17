@@ -40,7 +40,7 @@ public:
 
 	virtual const FString& GetListenerName() const
 	{
-		static FString UnsetName = TEXT("Unset");
+		static FString UnsetName = "Unset";
 		return UnsetName;
 	}
 

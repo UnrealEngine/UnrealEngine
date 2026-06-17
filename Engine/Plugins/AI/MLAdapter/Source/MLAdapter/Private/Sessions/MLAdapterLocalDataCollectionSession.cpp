@@ -35,7 +35,7 @@ void UMLAdapterLocalDataCollectionSession::PostInitProperties()
 		OutputFilePath += "mladapter.data";
 	}
 
-	UE_LOG(LogMLAdapter, Log, TEXT("LocalDataCollectionSession: Writing data to %s"), *OutputFilePath);
+	UE_LOGF(LogMLAdapter, Log, "LocalDataCollectionSession: Writing data to %ls", *OutputFilePath);
 }
 
 void UMLAdapterLocalDataCollectionSession::OnPostWorldInit(UWorld& World)
@@ -68,7 +68,7 @@ void UMLAdapterLocalDataCollectionSession::Tick(float DeltaTime)
 
 	if (Agent ==  nullptr)
 	{
-		UE_LOG(LogMLAdapter, Log, TEXT("LocalDataCollectionSession: Player-controlled agent not found yet."));
+		UE_LOGF(LogMLAdapter, Log, "LocalDataCollectionSession: Player-controlled agent not found yet.");
 		return;
 	}
 
@@ -80,7 +80,7 @@ void UMLAdapterLocalDataCollectionSession::Tick(float DeltaTime)
 	const bool bSuccess = FFileHelper::SaveArrayToFile(Buffer, *OutputFilePath, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 	if (!bSuccess)
 	{
-		UE_LOG(LogMLAdapter, Error, TEXT("LocalDataCollectionSession: Failed to write data to output file."));
+		UE_LOGF(LogMLAdapter, Error, "LocalDataCollectionSession: Failed to write data to output file.");
 	}
 }
 

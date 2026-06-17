@@ -175,6 +175,12 @@ public:
 			// Tries to set the native interface instance, this will set it to null for BP-implemented interfaces
 			InInterfaceType* SourceInterface = Cast<InInterfaceType>(SourceObject);
 			SetInterface(SourceInterface);
+			if( SourceObject && 
+				!SourceInterface && 
+				!SourceObject->GetClass()->ImplementsInterface(InterfaceType::UClassType::StaticClass()))
+			{
+				SetObject(nullptr);
+			}
 		}
 	}
 
@@ -198,22 +204,8 @@ public:
 	 */
 	template <typename ObjectType>
 	TScriptInterface(TObjectPtr<ObjectType> SourceObject)
+		: TScriptInterface(SourceObject.Get())
 	{
-		// Always set the object
-		SetObject(SourceObject);
-
-		if constexpr (std::is_base_of<InInterfaceType, ObjectType>::value)
-		{
-			// If we know at compile time that we got passed some subclass of InInterfaceType, set it
-			// without a cast (avoiding the cast also allows us to not require linking to its module)
-			SetInterface(SourceObject.Get());
-		}
-		else
-		{
-			// Tries to set the native interface instance, this will set it to null for BP-implemented interfaces
-			InInterfaceType* SourceInterface = Cast<InInterfaceType>(ToRawPtr(SourceObject));
-			SetInterface(SourceInterface);
-		}
 	}
 
 	/**

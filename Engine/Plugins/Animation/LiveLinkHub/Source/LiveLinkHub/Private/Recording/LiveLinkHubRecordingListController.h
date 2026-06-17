@@ -81,7 +81,7 @@ private:
 			UObject* RecordingAssetData = AssetData.GetAsset();
 			if (!RecordingAssetData)
 			{
-				UE_LOG(LogLiveLinkHub, Warning, TEXT("Failed to import recording %s"), *AssetData.AssetName.ToString());
+				UE_LOGF(LogLiveLinkHub, Warning, "Failed to import recording %ls", *AssetData.AssetName.ToString());
 				return;
 			}
 
@@ -91,7 +91,7 @@ private:
 			{
 				// With async saving we risk triggering checks during StaticFindObjectFast, even if the package we are loading isn't the one
 				// being saved. This won't occur if the recording is fully loaded into memory already.
-				UE_LOG(LogLiveLinkHub, Warning, TEXT("Can't start recording because a package is saving"));
+				UE_LOGF(LogLiveLinkHub, Warning, "Can't start recording because a package is saving");
 				return;
 			}
 			

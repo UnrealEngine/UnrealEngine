@@ -155,14 +155,6 @@ public:
 	CORE_API void Serialize(FStructuredArchive::FSlot Slot, ECustomVersionSerializationFormat Format = ECustomVersionSerializationFormat::Latest);
 
 	/**
-	 * Gets a singleton with the registered versions.
-	 *
-	 * @return The registered version container.
-	 */
-	UE_DEPRECATED(4.24, "Use one of the thread-safe FCurrentCustomVersions methods instead")
-	static CORE_API const FCustomVersionContainer& GetRegistered();
-
-	/**
 	 * Empties the custom version container.
 	 */
 	CORE_API void Empty();

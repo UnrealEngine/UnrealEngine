@@ -46,7 +46,7 @@ bool AreInstancedObjectsIdentical( UObject* ObjectA, UObject* ObjectB, uint32 Po
 			return ObjectA == Other.ObjectA && ObjectB == Other.ObjectB && PortFlags == Other.PortFlags;
 		}
 	};
-	static TArray<FRecursionCheck> RecursionCheck;
+	static thread_local TArray<FRecursionCheck> RecursionCheck;
 	FRecursionCheck Test;
 	Test.ObjectA = ObjectA;
 	Test.ObjectB = ObjectB;
@@ -280,7 +280,7 @@ const TCHAR* DelegatePropertyTools::ImportDelegateFromText( FScriptDelegate& Del
 		}
 	}
 
-	//UE_LOG(LogProperty, Log, TEXT("... importing delegate FunctionName:'%s'(%.*s)   Object:'%s'(%.*s)"),Func != nullptr ? *Func->GetName() : TEXT("nullptr"), FuncNameView.Len(), FuncNameView.GetData(), Object != nullptr ? *Object->GetFullName() : TEXT("nullptr"), ObjNameView.Len(), ObjNameView.GetData());
+	//UE_LOGF(LogProperty, Log, "... importing delegate FunctionName:'%ls'(%.*ls)   Object:'%ls'(%.*ls)",Func != nullptr ? *Func->GetName() : TEXT("nullptr"), FuncNameView.Len(), FuncNameView.GetData(), Object != nullptr ? *Object->GetFullName() : TEXT("nullptr"), ObjNameView.Len(), ObjNameView.GetData());
 
 	Delegate.BindUFunction(Object, Func->GetFName());
 
@@ -327,20 +327,11 @@ UObject* FindObjectByTypePath(UClass* Class, FPropertyTypeName TypePath)
 #if WITH_EDITORONLY_DATA
 const FString* FindOriginalTypeName(const UField* Field)
 {
-	if (Field && FUObjectThreadContext::Get().GetSerializeContext()->bImpersonateProperties)
-	{
-		return Field->FindMetaData(NAME_OriginalType);
-	}
-	return nullptr;
+	return Field ? Field->FindMetaData(NAME_OriginalType) : nullptr;
 }
 
 const FString* FindOriginalTypeName(const FProperty* Property)
 {
-	if (!FUObjectThreadContext::Get().GetSerializeContext()->bImpersonateProperties)
-	{
-		return nullptr;
-	}
-
 	// Prioritize metadata on the property over metadata on the type.
 	if (const FString* OriginalType = Property->FindMetaData(NAME_OriginalType))
 	{

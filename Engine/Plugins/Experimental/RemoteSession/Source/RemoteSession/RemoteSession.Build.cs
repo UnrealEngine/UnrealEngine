@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
 
 public class RemoteSession : ModuleRules
 {
 	public RemoteSession(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		PrivateIncludePaths.AddRange(
 			new string[] {
 			}
@@ -41,10 +44,27 @@ public class RemoteSession : ModuleRules
 				"EngineSettings",
 				"HeadMountedDisplay",
 				"AugmentedReality",
+				"AnalyticsET",
 				// iOS uses the Apple Image Utils plugin for GPU accellerated JPEG compression
 				"AppleImageUtils"
 			}
 		);
+
+		// NetworkServiceDiscovery is optional - used for mDNS host advertisement.
+		// We add the include path directly (not via PrivateIncludePathModuleNames)
+		// to avoid UBT enforcing a plugin dependency, since this is a soft/runtime dependency.
+		{
+			string NSDPublicPath = Path.Combine(PluginDirectory, "..", "NetworkServiceDiscovery", "Source", "NetworkServiceDiscovery", "Public");
+			if (Directory.Exists(NSDPublicPath))
+			{
+				PrivateIncludePaths.Add(NSDPublicPath);
+				PrivateDefinitions.Add("WITH_NETWORK_SERVICE_DISCOVERY=1");
+			}
+			else
+			{
+				PrivateDefinitions.Add("WITH_NETWORK_SERVICE_DISCOVERY=0");
+			}
+		}
 
 		if (Target.bBuildEditor == true)
 		{

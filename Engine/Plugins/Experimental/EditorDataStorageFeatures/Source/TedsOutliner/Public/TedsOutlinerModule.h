@@ -7,7 +7,15 @@
 #include "Templates/SharedPointer.h"
 #include "Delegates/IDelegateInstance.h"
 #include "DataStorage/Queries/Description.h"
+#include "TedsOutlinerFilter.h"
+#include "Elements/Framework/TypedElementQueryContext.h"
 
+namespace UE::Editor::DataStorage
+{
+	class IUiProvider;
+}
+
+struct FTypedElementWorldColumn;
 class ISceneOutliner;
 struct FSceneOutlinerInitializationOptions;
 class SDockTab;
@@ -17,6 +25,7 @@ class FSpawnTabArgs;
 namespace UE::Editor::Outliner
 {
 	struct FTedsOutlinerParams;
+	struct FTedsOutlinerColumnDescription;
 
 /**
  * Implements the Scene Outliner module.
@@ -31,9 +40,8 @@ public:
 	/**
 	 * Creates a TEDS-Outliner widget
 	 *
-	 * @param	InitOptions						Programmer-driven configuration for the scene outliner
+	 * @param	InInitOptions						Programmer-driven configuration for the scene outliner
 	 * @param	InInitTedsOptions				Programmer-driven configuration for the TEDS queries that drive the outliner
-	 * @param   ColumnQuery						Query to describe which columns will be available in the TEDS-Outliner
 	 *
 	 * @return	New scene outliner widget
 	 */
@@ -43,9 +51,9 @@ public:
 	// IModuleInterface interface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
-
-	// Get the column query the default table viewer uses
-	virtual UE::Editor::DataStorage::FQueryDescription GetLevelEditorTedsOutlinerColumnQueryDescription();
+	
+	// Get the column description the default table viewer uses
+	virtual FTedsOutlinerColumnDescription GetLevelEditorTedsOutlinerColumnDescription();
 
 	// The name of the tab the default table viewer is opened in
 	FName GetTedsOutlinerTabName();
@@ -60,6 +68,37 @@ private:
 private:
 	FName TedsOutlinerTabName;
 	FDelegateHandle LevelEditorTabManagerChangedHandle;
+	FDelegateHandle TedsInitializedHandle;
+	FDelegateHandle EditorInitializedHandle;
 	DataStorage::ICoreProvider* Storage = nullptr;
+	DataStorage::IUiProvider* StorageUi = nullptr;
+};
+
+class FTedsSceneOutlinerWorldFilter : public FTedsOutlinerFilter
+{
+public:
+	FTedsSceneOutlinerWorldFilter(const FName& InFilterName, const TWeakObjectPtr<UWorld>& InSpecifiedWorldToDisplay = nullptr);
+
+	~FTedsSceneOutlinerWorldFilter();
+	
+	void BuildWorldFilter();
+	
+	void QueryFunction(TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns);
+
+	void SetUserChosenWorld(const TWeakObjectPtr<UWorld>& InWorld);
+	
+	TWeakObjectPtr<UWorld> GetRepresentingWorld() const;
+
+	TWeakObjectPtr<UWorld> GetUserChosenWorld() const;
+	
+protected:
+	/** The world which we are currently filtering for */
+	TWeakObjectPtr<UWorld> RepresentingWorld;
+	
+	/** The world that has been manually picked by the user */
+	TWeakObjectPtr<UWorld> UserChosenWorld;
+
+	/** If this mode was created to display a specific world, don't allow it to be reassigned */
+	const TWeakObjectPtr<UWorld> SpecifiedWorldToDisplay;
 };
 } // namespace UE::Editor::Outliner

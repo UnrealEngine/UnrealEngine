@@ -31,7 +31,7 @@ public:
 
 	bool InitializeForScene(const TSharedRef<IDatasmithScene>& Scene)
 	{
-		UE_LOG(LogDatasmithDirectLinkExporterAPI, Log, TEXT("InitializeForScene"));
+		UE_LOGF(LogDatasmithDirectLinkExporterAPI, Log, "InitializeForScene");
 
 		Endpoint->RemoveSource(Source);
 
@@ -48,7 +48,7 @@ public:
 
 	bool UpdateScene(const TSharedRef<IDatasmithScene>& Scene)
 	{
-		UE_LOG(LogDatasmithDirectLinkExporterAPI, Log, TEXT("UpdateScene"));
+		UE_LOGF(LogDatasmithDirectLinkExporterAPI, Log, "UpdateScene");
 		if (CurrentScene != Scene)
 		{
 			InitializeForScene(Scene);

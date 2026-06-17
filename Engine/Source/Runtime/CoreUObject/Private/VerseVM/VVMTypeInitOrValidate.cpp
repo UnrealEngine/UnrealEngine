@@ -49,12 +49,13 @@ void FInitOrValidateUField::SetMetaData(bool bEnabled, FName MetaDataName, const
 }
 #endif
 
-void FInitOrValidateUEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCppForm) const
+void FInitOrValidateUEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCppForm, UEnum::EUnderlyingType InUnderlyingType) const
 {
 	if (bIsValidating)
 	{
 		UEnum* Enum = GetUEnum();
 		CheckValueMismatch(Enum->GetCppForm(), InCppForm, TEXT("CppForm"));
+		CheckValueMismatch(Enum->GetUnderlyingType(), InUnderlyingType, TEXT("UnderlyingType"));
 
 		int32 ExistingCount = Enum->NumEnums();
 		TMap<FName, int64> ExistingValues;
@@ -82,7 +83,7 @@ void FInitOrValidateUEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum:
 	}
 	else
 	{
-		GetUEnum()->SetEnums(InNames, InCppForm);
+		GetUEnum()->SetEnums(InNames, InCppForm, InUnderlyingType, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::Yes);
 	}
 }
 

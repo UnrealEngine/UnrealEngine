@@ -90,6 +90,7 @@ public:
 	// IOnlinePurchase
 
 	virtual bool IsAllowedToPurchase(const FUniqueNetId& UserId) override;
+	virtual bool IsAllowedToPurchase(const FUniqueNetId& UserId, FOnlineError& Error) override;
 	virtual void Checkout(const FUniqueNetId& UserId, const FPurchaseCheckoutRequest& CheckoutRequest, const FOnPurchaseCheckoutComplete& Delegate) override;
 	virtual void Checkout(const FUniqueNetId& UserId, const FPurchaseCheckoutRequest& CheckoutRequest, const FOnPurchaseReceiptlessCheckoutComplete& Delegate) override;
 	virtual void FinalizePurchase(const FUniqueNetId& UserId, const FString& ReceiptId) override;
@@ -116,6 +117,12 @@ public:
 	/** Initialize the interface */
 	void Init();
 
+	/** Show the required Google Play system alternative billing informational dialog */
+	virtual void ShowAlternativeBillingInformationDialog(const FOnShowAlternativeBillingInformationDialogComplete& Delegate) override;
+
+	/** Handle response from showing the Google Play alternative billing only information dialog **/
+	void OnAlternativeBillingOnlyInformationDialogComplete(EGooglePlayBillingResponseCode InResponseCode);
+
 	/** Handle Java side transaction completed notification */
 	void OnTransactionCompleteResponse(EGooglePlayBillingResponseCode InResponseCode, const FGoogleTransactionData& InTransactionData);
 
@@ -124,6 +131,9 @@ public:
 
 	static bool IsSubscriptionProductId(const FString& ProductId);
 private:
+
+	/** Returns true if the Billing Client is connected and ready */
+	bool IsBillingClientConnected();
 	
 	/**
 	 * Info used to cache and track orders in progress.
@@ -147,6 +157,12 @@ private:
 	
 	/** Transient delegate to fire when query receipts has completed */
 	FOnQueryReceiptsComplete QueryReceiptsComplete;
+
+	/** Is the system dialog already being shown */
+	bool bRequestedAlternativeBillingOnlyInformationDialog = false;
+
+	/** Delegate to call when the system dialog is finished */
+	FOnShowAlternativeBillingInformationDialogComplete AlternativeBillingOnlyInformationDialogComplete;
 
 	/** Keeps track of pending user transactions */
 	TSharedPtr<FOnlinePurchaseInProgressTransaction> InProgressTransaction;

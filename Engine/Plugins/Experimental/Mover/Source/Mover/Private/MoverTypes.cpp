@@ -21,8 +21,10 @@ UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mover_IsFlying, "Mover.IsFlying", "Default Mover 
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mover_IsSwimming, "Mover.IsSwimming", "Default Mover state flag indicating character is swimming.");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mover_IsCrouching, "Mover.Stance.IsCrouching", "Default Mover state flag indicating character is crouching.");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mover_IsNavWalking, "Mover.IsNavWalking", "Default Mover state flag indicating character is NavWalking.");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mover_AnimRootMotion, "Mover.AnimRootMotion", "Default Mover state flag indicating some form of animation root motion is active.");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mover_SkipAnimRootMotion, "Mover.SkipAnimRootMotion", "Default Mover state flag indicating Animation Root Motion proposed movement should be skipped.");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mover_SkipVerticalAnimRootMotion, "Mover.SkipVerticalAnimRootMotion", "Default Mover state flag indicating Animation Root Motion proposed movements should not include a vertical velocity component (along the up/down axis).");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mover_DisableLanding, "Mover.DisableLanding", "Default Mover state flag indicating the transition to landing is not allowed.")
 
 FMoverOnImpactParams::FMoverOnImpactParams() 
 	: AttemptedMoveDelta(0) 
@@ -33,6 +35,17 @@ FMoverOnImpactParams::FMoverOnImpactParams(const FName& ModeName, const FHitResu
 	: MovementModeName(ModeName)
 	, HitResult(Hit)
 	, AttemptedMoveDelta(Delta)
+{
+}
+
+FMoverEventContext::FMoverEventContext()
+{
+}
+
+FMoverEventContext::FMoverEventContext(const FMoverTimeStep& InEventTime)
+	: EventTimeMs(InEventTime.BaseSimTimeMs)
+	, ServerFrame(InEventTime.ServerFrame)
+	, bIsDuringResimulation(InEventTime.bIsResimulating)
 {
 }
 
@@ -208,7 +221,7 @@ FMoverDataCollection& FMoverDataCollection::operator=(const FMoverDataCollection
 				}
 				else
 				{
-					UE_LOG(LogMover, Warning, TEXT("FMoverDataCollection::operator= trying to copy invalid Other DataArray element"));
+					UE_LOGF(LogMover, Warning, "FMoverDataCollection::operator= trying to copy invalid Other DataArray element");
 				}
 			}
 		}
@@ -570,21 +583,21 @@ void FMoverDataCollection::NetSerializeDataArray(FArchive& Ar, UPackageMap* Map,
 
 				if (!bArrayElementSuccess)
 				{
-					UE_LOG(LogMover, Error, TEXT("FMoverDataCollection::NetSerialize: Failed to serialize ScriptStruct %s"), *ScriptStruct->GetName());
+					UE_LOGF(LogMover, Error, "FMoverDataCollection::NetSerialize: Failed to serialize ScriptStruct %ls", *ScriptStruct->GetName());
 					Ar.SetError();
 					break;
 				}
 			}
 			else
 			{
-				UE_LOG(LogMover, Error, TEXT("FMoverDataCollection::NetSerialize: ScriptStruct not derived from FMoverDataStructBase attempted to serialize."));
+				UE_LOGF(LogMover, Error, "FMoverDataCollection::NetSerialize: ScriptStruct not derived from FMoverDataStructBase attempted to serialize.");
 				Ar.SetError();
 				break;
 			}
 		}
 		else if (ScriptStruct.IsError())
 		{
-			UE_LOG(LogMover, Error, TEXT("FMoverDataCollection::NetSerialize: Invalid ScriptStruct serialized."));
+			UE_LOGF(LogMover, Error, "FMoverDataCollection::NetSerialize: Invalid ScriptStruct serialized.");
 			Ar.SetError();
 			break;
 		}
@@ -644,7 +657,7 @@ DEFINE_FUNCTION(UMoverDataCollectionLibrary::execK2_AddDataToCollection)
 			}
 			else
 			{
-				UE_LOG(LogMover, Warning, TEXT("AddDataToCollection: invalid struct type submitted: %s"), *SourceStructProp->Struct->GetName());
+				UE_LOGF(LogMover, Warning, "AddDataToCollection: invalid struct type submitted: %ls", *SourceStructProp->Struct->GetName());
 			}
 		}
 

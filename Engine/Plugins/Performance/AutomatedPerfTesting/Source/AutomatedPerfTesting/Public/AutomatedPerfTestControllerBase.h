@@ -14,15 +14,6 @@
 #define UE_API AUTOMATEDPERFTESTING_API
 #endif
 
-UENUM()
-enum class EAutomatedPerfTestCSVOutputMode : uint8
-{
-	Single UMETA(DisplayName = "Single CSV", ToolTip = "Output a single CSV with all of the results for the entire session, from SetupTest to ExitTest."),
-	Separate UMETA(DisplayName = "Separate CSVs", ToolTip = "Output CSVs from RunTest to TeardownTest. May result into multiple output CSVs that require special processing."),
-	Granular UMETA(DisplayName = "Granular CSVs", ToolTip = "Output granular CSVs during the test run, resulting in multiple CSVs between RunTest and TeardownTest.")
-};
-
-
 class AGameModeBase;
 
 namespace AutomatedPerfTest
@@ -91,21 +82,18 @@ public:
 	UE_API virtual void OnPreWorldInitialize(UWorld* World);
 
 	UFUNCTION()
-	UE_API void TryEarlyExec(UWorld* const World);
-	
-	UFUNCTION()
 	UE_API void OnWorldBeginPlay();
-
-	UFUNCTION()
-	UE_API void OnGameStateSet(AGameStateBase* const GameStateBase);
 
 // Base functionality
 public:
 	UE_API UAutomatedPerfTestControllerBase(const FObjectInitializer& ObjectInitializer);
 
-	UE_API FString GetTestName();
-	UE_API FString GetDeviceProfile();
-	UE_API virtual FString GetTestID();
+	UE_API FString GetTestName() const;
+	UE_API FString GetTestID() const;
+
+	// Unique identifier for the class type provided to output artifact generation.
+	UE_API virtual FString GetPerfTestTypeID() const;
+
 	UE_API FString GetOverallRegionName();
 	UE_API FString GetTraceChannels();
 	
@@ -118,8 +106,7 @@ public:
 	UE_API bool TryStartInsightsTrace();
 	UE_API bool TryStopInsightsTrace();
 
-	UE_API virtual bool TryStartCSVProfiler();
-	UE_API virtual bool TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder = FString(), int32 Frames = -1);
+	UE_API bool TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder = FString(), int32 Frames = -1);
 	UE_API bool TryStopCSVProfiler();
 	
 	UE_API bool TryStartFPSChart();
@@ -128,22 +115,21 @@ public:
 	UE_API bool TryStartVideoCapture();
 	UE_API bool TryFinalizingVideoCapture(const bool bStopAutoContinue = false);
 
+	// Gather test metadata key-value pairs for profiling instruments.
+	//
+	// Override this method to add controller specific metadata (map names, material names, etc). Always call 
+	// Super::GatherTestMetadata() to include base metadata.
+	UE_API virtual void GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const;
+
 	UE_API virtual void SetupTest();
 	UE_API virtual void RunTest();
 	UE_API virtual void TeardownTest(bool bExitAfterTeardown = true);
 	UE_API virtual void TriggerExitAfterDelay();
 	UE_API virtual void Exit();
 
-	UE_API virtual FString GetInsightsFilename();
-	UE_API virtual FString GetCSVFilename();
-
 	UE_API AGameModeBase* GetGameMode() const;
 
 	UE_API void TakeScreenshot(FString ScreenshotName);
-
-	// you'll need to set this via your subclass if you want to customize the behavior otherwise it will default to a single CSV per session
-	UE_API void SetCSVOutputMode(EAutomatedPerfTestCSVOutputMode NewOutputMode);
-	UE_API EAutomatedPerfTestCSVOutputMode GetCSVOutputMode() const;
 
 	UE_API void ConsoleCommand(const TCHAR* Cmd);
 
@@ -151,16 +137,18 @@ protected:
 	// ~Begin UGauntletTestController Interface
 	UE_API virtual void OnInit() override;
 	UE_API virtual void OnTick(float TimeDelta) override;
-	UE_API virtual void OnStateChange(FName OldState, FName NewState) override;
-	UE_API virtual void OnPreMapChange() override;
 	UE_API virtual void BeginDestroy() override;
 	// ~End UGauntletTestController Interface
 
+	// Shut down and queue an exit with an exit code of 0 to indicate success.
 	UFUNCTION()
-	UE_API virtual void EndAutomatedPerfTest(const int32 ExitCode = 0);
+	void EndTestSuccess();
 
-	void EndTestSuccess() { EndAutomatedPerfTest(0); }
-	void EndTestFailure() { EndAutomatedPerfTest(-1); }
+	// Shut down and queue an exit with an exit code of 1 to indicate generic failure. A custom non-zero value may be
+	// provided if needed, though any new systemic failures should be implemented as a new function with a custom 
+	// reserved value.
+	UFUNCTION()
+	void EndTestFailure(const int32 ExitCode = 1);
 
 	UFUNCTION()
 	UE_API virtual void OnVideoRecordingFinalized(bool Succeeded, const FString& FilePath);
@@ -181,10 +169,12 @@ protected:
 	/* End Profiling Functions*/
 
 private:
+	// Shut down and request the process exit with the provided error code. 
+	UE_API void EndAutomatedPerfTest(const int32 ExitCode);
+	
 	FString TraceChannels;
 	FString TestDatetime;
 	FString TestID;
-	FString DeviceProfileOverride;
 	bool bRequestsFPSChart;
 	bool bRequestsInsightsTrace;
 	bool bRequestsCSVProfiler;
@@ -195,13 +185,13 @@ private:
 
 	FText VideoRecordingTitle;
 	
-	const TArray<FString> CmdsToExecEarly = { };
-	
 	AGameModeBase* GameMode;
 
-	FDelegateHandle CsvProfilerDelegateHandle;
+	// Event for the most recent call to TryStopCSVProfiler. Used to ensure the resulting csv file is flushed 
+	// before exiting via EndAutomatedPerfTest().
+	FGraphEventRef CsvProfileEndCaptureEvent;
 
-	EAutomatedPerfTestCSVOutputMode CSVOutputMode;
+	FDelegateHandle CsvProfilerDelegateHandle;
 };
 
 #undef UE_API

@@ -48,7 +48,6 @@ void FModuleAnalyzer::OnAnalysisEnd()
 	}
 }
 
-
 ////////////////////////////////////////////////////////////////////////////////
 
 bool FModuleAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
@@ -77,14 +76,12 @@ bool FModuleAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 		case RouteId_ModuleLoad:
 			if (Provider != nullptr)
 			{
-				//todo: Use string store
 				FStringView ModuleName;
 				if (Context.EventData.GetString("Name", ModuleName))
 				{
 					const uint64 Base = GetBaseAddress(Context.EventData);
 					const uint32 Size = Context.EventData.GetValue<uint32>("Size");
 					const TArrayReader<uint8>& ImageId = Context.EventData.GetArray<uint8>("ImageId");
-
 					Provider->OnModuleLoad(ModuleName, Base, Size, ImageId.GetData(), ImageId.Num());
 				}
 			}

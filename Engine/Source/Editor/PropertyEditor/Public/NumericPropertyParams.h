@@ -69,7 +69,7 @@ public:
 
 		if (ClampMin >= ClampMax && (ClampMinString.Len() || ClampMaxString.Len()))
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Clamp Min (%s) >= Clamp Max (%s) for Ranged Numeric property %s"), *ClampMinString, *ClampMaxString, Property ? *Property->GetPathName() : TEXT(""));
+			UE_LOGF(LogTemp, Warning, "Clamp Min (%ls) >= Clamp Max (%ls) for Ranged Numeric property %ls", *ClampMinString, *ClampMaxString, Property ? *Property->GetPathName() : TEXT(""));
 		}
 
 		const NumericType ActualUIMin = FMath::Max(UIMin, ClampMin);
@@ -82,7 +82,7 @@ public:
 
 		if ((ActualUIMin >= ActualUIMax) && (MinSliderValue.IsSet() && MaxSliderValue.IsSet()))
 		{
-			UE_LOG(LogTemp, Warning, TEXT("UI Min (%s) >= UI Max (%s) for Ranged Numeric property %s"), *ActualUIMinString, *ActualUIMaxString, Property ? *Property->GetPathName() : TEXT(""));
+			UE_LOGF(LogTemp, Warning, "UI Min (%ls) >= UI Max (%ls) for Ranged Numeric property %ls", *ActualUIMinString, *ActualUIMaxString, Property ? *Property->GetPathName() : TEXT(""));
 		}
 		
 		SliderExponent = NumericType(1);

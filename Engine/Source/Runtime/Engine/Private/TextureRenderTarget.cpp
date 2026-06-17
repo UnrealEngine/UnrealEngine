@@ -14,6 +14,7 @@
 #include "Logging/MessageLog.h"
 #include "Hash/xxhash.h"
 #include "ImageCoreUtils.h"
+#include "RendererInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TextureRenderTarget)
 

@@ -60,7 +60,7 @@ public:
 					CHECK(Result.IsOk() == ExpectedResult.IsOk());
 					if (Result.IsError())
 					{
-						UE::Online::FOnlineError Error = ExpectedResult.IsError() ? ExpectedResult.GetErrorValue() : UE::Online::FOnlineError(Errors::Unknown());
+						UE::Online::FOnlineError Error = ExpectedResult.IsError() ? ExpectedResult.GetErrorValue() : UE::Online::FOnlineError(UE::Online::Errors::Unknown());
 						CHECK(Result.GetErrorValue() == Error);
 					}
 				}

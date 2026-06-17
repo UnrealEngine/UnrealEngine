@@ -90,6 +90,13 @@ FAutoConsoleVariableRef CVarSkylightIntensityMultiplier(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
 
+// The project setting for the sky light component to affect the height fog in scattering (disable runtime and shader code)
+static TAutoConsoleVariable<int32> CVarSupportsSkyLightCaptureAffectsHeightFogInScattering(
+	TEXT("r.SupportsSkyLightCaptureAffectsHeightFogInScattering"),
+	0,
+	TEXT("Enables the inscattering of the sky light capture into the distant height fog."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
 void OnChangeSkylightRealTimeReflectionCapture(IConsoleVariable* Var)
 {
 	if (!GIsRHIInitialized)
@@ -363,13 +370,8 @@ void USkyLightComponent::SetCaptureIsDirty()
 
 void USkyLightComponent::SanitizeCubemapSize()
 {
-	const int32 MaxCubemapResolution = GetMaxCubeTextureDimension();
 	const int32 MinCubemapResolution = 8;
-
-	if (GSkylightCubemapMaxResolution > 0)
-	{
-		CubemapResolution = GSkylightCubemapMaxResolution;
-	}
+	const int32 MaxCubemapResolution = GSkylightCubemapMaxResolution > 0 ? FMath::Clamp(uint32(GSkylightCubemapMaxResolution), uint32(MinCubemapResolution), GetMaxCubeTextureDimension()) : GetMaxCubeTextureDimension();
 
 	CubemapResolution = FMath::Clamp(int32(FMath::RoundUpToPowerOfTwo(CubemapResolution)), MinCubemapResolution, MaxCubemapResolution);
 
@@ -905,6 +907,16 @@ void USkyLightComponent::UpdateSkyCaptureContentsArray(UWorld* WorldToUpdate, TA
 	}
 }
 
+bool USkyLightComponent::HasSkyCapturesToUpdate()
+{
+	if (GUpdateSkylightsEveryFrame || !SkyCapturesToUpdateBlendDestinations.IsEmpty())
+	{
+		return true;
+	}
+	UE::TScopeLock Lock(SkyCapturesToUpdateLock);
+	return !SkyCapturesToUpdate.IsEmpty();
+}
+
 void USkyLightComponent::UpdateSkyCaptureContents(UWorld* WorldToUpdate)
 {
 	if (WorldToUpdate && WorldToUpdate->Scene)
@@ -923,12 +935,14 @@ void USkyLightComponent::UpdateSkyCaptureContents(UWorld* WorldToUpdate)
 			}
 		}
 
-		if (SkyCapturesToUpdate.Num() > 0)
 		{
 			UE::TScopeLock Lock(SkyCapturesToUpdateLock);
-			// Remove the sky captures if real time capture is enabled. 
-			SkyCapturesToUpdate.RemoveAll([WorldToUpdate](const USkyLightComponent* CaptureComponent) { return CaptureComponent->GetWorld() == WorldToUpdate && CaptureComponent->IsRealTimeCaptureEnabled(); });
-			UpdateSkyCaptureContentsArray(WorldToUpdate, SkyCapturesToUpdate, true);
+			if (SkyCapturesToUpdate.Num() > 0)
+			{
+				// Remove the sky captures if real time capture is enabled. 
+				SkyCapturesToUpdate.RemoveAll([WorldToUpdate](const USkyLightComponent* CaptureComponent) { return CaptureComponent->GetWorld() == WorldToUpdate && CaptureComponent->IsRealTimeCaptureEnabled(); });
+				UpdateSkyCaptureContentsArray(WorldToUpdate, SkyCapturesToUpdate, true);
+			}
 		}
 		
 		if (SkyCapturesToUpdateBlendDestinations.Num() > 0)

@@ -4,7 +4,6 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using UnrealBuildBase;
 
 // This namespace is intentional for backwards compatibility.
 // BuildException will eventually be marked Obsolete in favor of BuildLogEventException

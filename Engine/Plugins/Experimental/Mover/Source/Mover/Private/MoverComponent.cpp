@@ -2,8 +2,10 @@
 
 
 #include "MoverComponent.h"
+#include "MoverGameplayTagLog.h"
 #include "MoverSimulationTypes.h"
 #include "MovementModeStateMachine.h"
+#include "MoverSimulation.h"
 #include "MotionWarpingMoverAdapter.h"
 #include "DefaultMovementSet/Modes/WalkingMode.h"
 #include "DefaultMovementSet/Modes/FallingMode.h"
@@ -11,11 +13,13 @@
 #include "MoveLibrary/MovementMixer.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/FloorQueryUtils.h"
-#include "MoveLibrary/RollbackBlackboard.h"
+#include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "InputContainerStruct.h"
 #include "MoverLog.h"
 #include "InstantMovementEffect.h"
 #include "Backends/MoverNetworkPredictionLiaison.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Components/MeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/ScopedMovementUpdate.h"
@@ -28,6 +32,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "MotionWarpingComponent.h"
 #include "ChaosVisualDebugger/MoverCVDRuntimeTrace.h"
+#include "MoverSchedulingUtils.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -37,6 +42,25 @@
 
 #define LOCTEXT_NAMESPACE "Mover"
 
+namespace MoverCVars
+{
+	bool bEnableGameplayTagLog = false;
+	FAutoConsoleVariableRef CVarEnableGameplayTagLog(
+		TEXT("mover.debug.EnableGameplayTagLog"),
+		bEnableGameplayTagLog,
+		TEXT("Enable Mover gameplay tag event logging across the worker thread (WT:*) and game thread (GT:*)."),
+		ECVF_Default
+	);
+
+	bool bEnableAsyncMontageSimMaster = true;
+	FAutoConsoleVariableRef CVarEnableAsyncMontageSimMaster(
+		TEXT("mover.anim.AsyncMontageSimMaster"),
+		bEnableAsyncMontageSimMaster,
+		TEXT("true (default): simulation is master of montage position, GT advances to interpolated simulation position in post sim. false: GT starts playing montage in presim, then snaps position to interpolated sim in post sim to avoid drift"),
+		ECVF_Default
+	);
+}
+
 namespace MoverComponentCVars
 {
 	static int32 WarnOnPostSimDifference = 0;
@@ -44,6 +68,16 @@ namespace MoverComponentCVars
 		TEXT("mover.debug.WarnOnPostSimDifference"),
 		WarnOnPostSimDifference,
 		TEXT("If != 0, then any differences between the sim sync state and the component locations just after movement simulation will emit warnings.\n")
+	);
+
+	// When enabled, GetGameplayTags() and HasGameplayTag() use the AllGameplayTags snapshot in the synchronous (non-async) backend,
+	// matching the behavior of the async (ChaosMover) backend. The snapshot is rebuilt each FinalizeFrame and whenever external tags
+	// are added or removed. When disabled (default), both functions perform a live walk of the active sync state instead.
+	static int32 UseSnapshotGameplayTagsForSyncBackend = 0;
+	FAutoConsoleVariableRef CVarUseSnapshotGameplayTagsForSyncBackend(
+		TEXT("mover.UseSnapshotGameplayTagsForSyncBackend"),
+		UseSnapshotGameplayTagsForSyncBackend,
+		TEXT("If != 0, GetGameplayTags() and HasGameplayTag() use the cached AllGameplayTags snapshot in the synchronous backend rather than performing a live walk.\n")
 	);
 
 } // end MoverComponentCVars
@@ -57,7 +91,7 @@ namespace MoverComponentConstants
 }
 
 
-static constexpr float ROTATOR_TOLERANCE = (1e-3);
+static constexpr float ROTATOR_TOLERANCE = (1e-3f);
 
 UMoverComponent::UMoverComponent()
 {
@@ -88,86 +122,40 @@ void UMoverComponent::InitializeComponent()
 
 	if (MyWorld && MyWorld->IsGameWorld())
 	{
-		if (SimBlackboard)
-		{
-			SimBlackboard->InvalidateAll();
-		}
-
-		SimBlackboard = NewObject<UMoverBlackboard>(this, TEXT("MoverBlackboard"), RF_Transient);
-
-		RollbackBlackboard = NewObject<URollbackBlackboard>(this, TEXT("RollbackBlackboard"), RF_Transient);
-		RollbackBlackboard_InternalWrapper = NewObject<URollbackBlackboard_InternalWrapper>(this, TEXT("RollbackBlackboard_Internal"), RF_Transient);
-		RollbackBlackboard_InternalWrapper->Init(*RollbackBlackboard);
-
-		// create any internal entries
-		static URollbackBlackboard::EntrySettings ModeChangeRecordSettings;
-		ModeChangeRecordSettings.SizingPolicy = EBlackboardSizingPolicy::FixedDeclaredSize;
-		ModeChangeRecordSettings.FixedSize = 4;
-		ModeChangeRecordSettings.PersistencePolicy = EBlackboardPersistencePolicy::Forever;
-		ModeChangeRecordSettings.RollbackPolicy = EBlackboardRollbackPolicy::InvalidatedOnRollback;
-
-		RollbackBlackboard->CreateEntry<FMovementModeChangeRecord>(CommonBlackboard::LastModeChangeRecord, ModeChangeRecordSettings);
-
 
 		FindDefaultUpdatedComponent();
 
-		// Set up FSM and initial movement states
-		ModeFSM = NewObject<UMovementModeStateMachine>(this, TEXT("MoverStateMachine"), RF_Transient);
-		ModeFSM->ClearAllMovementModes();
-		ModeFSM->ClearAllGlobalTransitions();
-
-		bool bHasMatchingStartingState = false;
-
-		for (const TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : MovementModes)
-		{
-			if (Element.Value.Get() == nullptr)
-			{
-				UE_LOG(LogMover, Warning, TEXT("Invalid Movement Mode type '%s' detected on %s. Mover actor will not function correctly."),
-					*Element.Key.ToString(), *GetNameSafe(GetOwner()));
-				continue;
-			}
-
-			ModeFSM->RegisterMovementMode(Element.Key, Element.Value);
-
-			bHasMatchingStartingState |= (StartingMovementMode == Element.Key);
-		}
-
-		for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
-		{
-			ModeFSM->RegisterGlobalTransition(Transition);
-		}
-
-		UE_CLOG(!bHasMatchingStartingState, LogMover, Warning, TEXT("Invalid StartingMovementMode '%s' specified on %s. Mover actor will not function."),
-			*StartingMovementMode.ToString(), *GetNameSafe(GetOwner()));
-
-		if (bHasMatchingStartingState && StartingMovementMode != NAME_None)
-		{
-			ModeFSM->SetDefaultMode(StartingMovementMode);
-			ModeFSM->QueueNextMode(StartingMovementMode);
-		}
 
 		// Instantiate our sister backend component that will actually talk to the system driving the simulation
 		if (BackendClass)
 		{
-			UActorComponent* NewLiaisonComp = NewObject<UActorComponent>(this, BackendClass, TEXT("BackendLiaisonComponent"));
+			UActorComponent* NewLiaisonComp = Cast<UActorComponent>(GetOwner()->FindComponentByInterface<IMoverBackendLiaisonInterface>());
+			if (!NewLiaisonComp)
+			{
+				NewLiaisonComp = NewObject<UActorComponent>(this, BackendClass, TEXT("BackendLiaisonComponent"));
+			}
+
 			BackendLiaisonComp.SetObject(NewLiaisonComp);
 			BackendLiaisonComp.SetInterface(CastChecked<IMoverBackendLiaisonInterface>(NewLiaisonComp));
 			if (BackendLiaisonComp)
 			{
 				NewLiaisonComp->RegisterComponent();
-				NewLiaisonComp->InitializeComponent();
+				if (!NewLiaisonComp->HasBeenInitialized())
+				{
+					NewLiaisonComp->InitializeComponent();
+				}
 				NewLiaisonComp->SetNetAddressable();
 			}
 		}
 		else
 		{
-			UE_LOG(LogMover, Error, TEXT("No backend class set on %s. Mover actor will not function."), *GetNameSafe(GetOwner()));
+			UE_LOGF(LogMover, Error, "No backend class set on %ls. Mover actor will not function.", *GetNameSafe(GetOwner()));
 		}
 	}
 
 	// Gather initial state to fulfill queries
 	FMoverSyncState DefaultMoverSyncState;
-	CreateDefaultInputAndState(CachedLastProducedInputCmd, DefaultMoverSyncState, CachedLastAuxState);
+	GetDefaultInputAndState(OUT CachedLastProducedInputCmd, OUT DefaultMoverSyncState, OUT CachedLastAuxState);
 	MoverSyncStateDoubleBuffer.SetBufferedData(DefaultMoverSyncState);
 	CachedLastUsedInputCmd = CachedLastProducedInputCmd;
 	LastMoverDefaultSyncState = MoverSyncStateDoubleBuffer.GetReadable().SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
@@ -181,16 +169,12 @@ void UMoverComponent::UninitializeComponent()
 		LiaisonAsComp->DestroyComponent();
 	}
 	BackendLiaisonComp = nullptr;
+	Simulation = nullptr;
 
 	if (SimBlackboard)
 	{
 		SimBlackboard->InvalidateAll();
-	}
-
-	if (ModeFSM)
-	{
-		ModeFSM->ClearAllMovementModes();
-		ModeFSM->ClearAllGlobalTransitions();
+		SimBlackboard = nullptr;
 	}
 
 	Super::UninitializeComponent();
@@ -203,7 +187,11 @@ void UMoverComponent::OnRegister()
 
 	Super::OnRegister();
 
-	FindDefaultUpdatedComponent();
+	RefreshSharedSettings();
+	
+	// JAH NOTE: here we may need to do something to cause the simulation to re-initialize since its modes pointers are now wrong
+	//  Likely: can we just trigger a re-init of the Simulation?  Might need to be via the backend component's OnRegister
+	FindAndRegisterDefaults();
 }
 
 
@@ -251,7 +239,16 @@ void UMoverComponent::PostLoad()
 void UMoverComponent::BeginPlay()
 {
 	Super::BeginPlay();
-	
+
+	ensureMsgf(Simulation != nullptr, TEXT("MoverComponent requires a Simulation to be set during initialization. The backend should have done this already."));
+
+	static URollbackBlackboard::EntrySettings ModeChangeRecordSettings;
+	ModeChangeRecordSettings.SizingPolicy = EBlackboardSizingPolicy::FixedDeclaredSize;
+	ModeChangeRecordSettings.FixedSize = 4;
+	ModeChangeRecordSettings.PersistencePolicy = EBlackboardPersistencePolicy::Forever;
+	ModeChangeRecordSettings.RollbackPolicy = EBlackboardRollbackPolicy::InvalidatedOnRollback;
+	RollbackBlackboardExternalWrapper.CreateEntry<FMovementModeChangeRecord>(CommonBlackboard::LastModeChangeRecord, ModeChangeRecordSettings);
+
 	FindDefaultUpdatedComponent();
 	ensureMsgf(UpdatedComponent != nullptr, TEXT("No root component found on %s. Simulation initialization will most likely fail."), *GetPathNameSafe(GetOwner()));
 
@@ -319,12 +316,15 @@ void UMoverComponent::BeginPlay()
 	{
 		MovementMixer = NewObject<UMovementMixer>(this, TEXT("Default Movement Mixer"));
 	}
+}
 
-	// Initialize the fixed delay for event scheduling
-	if (BackendLiaisonComp)
-	{
-		EventSchedulingMinDelaySeconds = BackendLiaisonComp->GetEventSchedulingMinDelaySeconds();
-	}
+void UMoverComponent::EndPlay(const EEndPlayReason::Type Reason)
+{
+	Simulation = nullptr;
+	BackendLiaisonComp = nullptr;
+	SimBlackboard = nullptr;
+
+	Super::EndPlay(Reason);
 }
 
 void UMoverComponent::BindProcessGeneratedMovement(FMover_ProcessGeneratedMovement ProcessGeneratedMovementEvent)
@@ -352,14 +352,6 @@ void UMoverComponent::ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContex
 	CachedLastProducedInputCmd = *Cmd;
 }
 
-void UMoverComponent::RestoreFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep)
-{
-	const FMoverSyncState& InvalidSyncState = GetSyncState();
-	const FMoverAuxStateContext& InvalidAuxState = CachedLastAuxState;
-	OnSimulationPreRollback(&InvalidSyncState, SyncState, &InvalidAuxState, AuxState, NewBaseTimeStep);
-	SetFrameStateFromContext(SyncState, AuxState, /* rebase? */ true);
-	OnSimulationRollback(SyncState, AuxState, NewBaseTimeStep);
-}
 
 void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
 {
@@ -371,11 +363,25 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 			(UpdatedComponent->GetComponentLocation().Equals(MoverState->GetLocation_WorldSpace()) == false ||
 			 UpdatedComponent->GetComponentQuat().Rotator().Equals(MoverState->GetOrientation_WorldSpace(), ROTATOR_TOLERANCE) == false))
 	{
-		SetFrameStateFromContext(SyncState, AuxState, /* rebase? */ false);
+		SetFrameStateFromContext(SyncState, AuxState, /* bDueToRollback= */ false);
 	}
 	else
 	{
 		UpdateCachedFrameState(SyncState, AuxState);
+	}
+
+	// In the NP and standalone backends, tag state is not accumulated via simulation events during SimulationTick.
+	// Instead, tags are derived by walking the committed sync state once per finalized frame, and transition
+	// events (add/remove) are then fired based on the delta from the previous frame.
+	// (ChaosMover has its own FinalizeFrame with a different signature that calls SetSimulationOutput
+	// directly and never reaches this code path.)
+	{
+		FGameplayTagContainer CollectedTags;
+		CollectGameplayTagsFromSyncState(*SyncState, CollectedTags);
+		const FGameplayTagContainer PreviousGameplayTags = InternalGameplayTags;
+		InternalGameplayTags = CollectedTags;
+		RebuildAllGameplayTags();
+		DispatchGameplayTagTransitionEvents(PreviousGameplayTags, InternalGameplayTags, {}, CachedLastSimTickTimeStep);
 	}
 
 	if (PrimaryVisualComponent)
@@ -385,7 +391,7 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 			PrimaryVisualComponent->SetRelativeTransform(BaseVisualComponentTransform);
 		}
 	}
-	
+
 	if (OnPostFinalize.IsBound())
 	{
 		OnPostFinalize.Broadcast(MoverSyncStateDoubleBuffer.GetReadable(), CachedLastAuxState);
@@ -505,183 +511,26 @@ void UMoverComponent::TickInterpolatedSimProxy(const FMoverTimeStep& TimeStep, c
 	{
 		Modifier->OnEnd(MoverComp, TimeStep, SyncState, AuxState);
 	}
+
+	// Emit events when movement mode changes
+	if (CachedSyncState.MovementMode != SyncState.MovementMode)
+	{
+		OnMovementModeChanged.Broadcast(CachedSyncState.MovementMode, SyncState.MovementMode);
+	}
 }
 
 
-void UMoverComponent::InitializeSimulationState(FMoverSyncState* OutSync, FMoverAuxStateContext* OutAux)
+void UMoverComponent::OnSimulationStateInitialized(const FMoverSyncState& InitialSyncState, const FMoverAuxStateContext& InitialAuxState)
 {
-	npCheckSlow(UpdatedComponent);
-	npCheckSlow(OutSync);
-	npCheckSlow(OutAux);
+	// Our initial state is decided, but we haven't produced any inputs yet so just fill it in with a default
+	CachedLastUsedInputCmd = CachedLastProducedInputCmd = FMoverInputCmdContext();
+	// TODO: here is where we'd add persistent input cmd struct types once they're supported
 
-	CreateDefaultInputAndState(CachedLastProducedInputCmd, *OutSync, *OutAux);
-
-	CachedLastUsedInputCmd = CachedLastProducedInputCmd;
-	MoverSyncStateDoubleBuffer.SetBufferedData(*OutSync);
+	MoverSyncStateDoubleBuffer.SetBufferedData(InitialSyncState);
 	LastMoverDefaultSyncState = MoverSyncStateDoubleBuffer.GetReadable().SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-	
-	CachedLastAuxState = *OutAux;
-
+	CachedLastAuxState = InitialAuxState;
 }
 
-void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMoverTickStartData& SimInput, OUT FMoverTickEndData& SimOutput)
-{
-	// Send mover info to the Chaos Visual Debugger (this will do nothing if CVD is not recording, or the mover info data channel not enabled)
-	UE::MoverUtils::FMoverCVDRuntimeTrace::TraceMoverData(this, &SimInput.InputCmd, &SimInput.SyncState);
-
-	const bool bIsResimulating = InTimeStep.BaseSimTimeMs <= CachedNewestSimTickTimeStep.BaseSimTimeMs;
-
-	FMoverTimeStep MoverTimeStep(InTimeStep);
-	MoverTimeStep.bIsResimulating = bIsResimulating;
-
-	if (bHasRolledBack)
-	{
-		ProcessFirstSimTickAfterRollback(InTimeStep);
-	}
-
-	PreSimulationTick(MoverTimeStep, SimInput.InputCmd);
-
-	if (!ModeFSM)
-	{
-		SimOutput.SyncState = SimInput.SyncState;
-		SimOutput.AuxState = SimInput.AuxState;
-		return;
-	}
-
-	CheckForExternalMovement(SimInput);
-
-	// Some sync state data should carry over between frames
-	for (const FMoverDataPersistence& PersistentSyncEntry : PersistentSyncStateDataTypes)
-	{
-		bool bShouldAddDefaultData = true;
-
-		if (PersistentSyncEntry.bCopyFromPriorFrame)
-		{
-			if (const FMoverDataStructBase* PriorFrameData = SimInput.SyncState.SyncStateCollection.FindDataByType(PersistentSyncEntry.RequiredType))
-			{
-				SimOutput.SyncState.SyncStateCollection.AddDataByCopy(PriorFrameData);
-				bShouldAddDefaultData = false;
-			}
-		}
-
-		if (bShouldAddDefaultData)
-		{
-			SimOutput.SyncState.SyncStateCollection.FindOrAddDataByType(PersistentSyncEntry.RequiredType);
-		}
-	}
-
-	// Make sure any other sync state structs that aren't supposed to be persistent are removed
-	const TArray<TSharedPtr<FMoverDataStructBase>>& AllSyncStructs = SimOutput.SyncState.SyncStateCollection.GetDataArray();
-	for (int32 i = AllSyncStructs.Num()-1; i >= 0; --i)
-	{
-		bool bShouldRemoveStructType = true;
-
-		const UScriptStruct* ScriptStruct = AllSyncStructs[i]->GetScriptStruct();
-
-		for (const FMoverDataPersistence& PersistentSyncEntry : PersistentSyncStateDataTypes)
-		{
-			if (PersistentSyncEntry.RequiredType == ScriptStruct)
-			{
-				bShouldRemoveStructType = false;
-				break;
-			}
-		}
-
-		if (bShouldRemoveStructType)
-		{
-			SimOutput.SyncState.SyncStateCollection.RemoveDataByType(ScriptStruct);
-		}	
-	}
-
-	SimOutput.AuxState = SimInput.AuxState;
-
-	FCharacterDefaultInputs* Input = SimInput.InputCmd.InputCollection.FindMutableDataByType<FCharacterDefaultInputs>();
-
-
-	if (Input && !Input->SuggestedMovementMode.IsNone())
-	{
-		ModeFSM->QueueNextMode(Input->SuggestedMovementMode);
-	}
-
-	if (OnPreMovement.IsBound())
-	{
-		OnPreMovement.Broadcast(MoverTimeStep, SimInput.InputCmd, SimInput.SyncState, SimInput.AuxState);
-	}
-
-	RollbackBlackboard_InternalWrapper->BeginSimulationFrame(MoverTimeStep);
-
-	// Tick the actual simulation. This is where the proposed moves are queried and executed, affecting change to the moving actor's gameplay state and captured in the output sim state
-	if (IsInGameThread())
-	{
-		// If we're on the game thread, we can make use of a scoped movement update for better perf of multi-step movements.  If not, then we're definitely not moving the component in immediate mode so the scope would have no effect.
-		FScopedMovementUpdate ScopedMovementUpdate(UpdatedComponent, EScopedUpdate::DeferredUpdates);
-		ModeFSM->OnSimulationTick(UpdatedComponent, UpdatedCompAsPrimitive, SimBlackboard.Get(), SimInput, MoverTimeStep, SimOutput);
-	}
-	else
-	{
-		ModeFSM->OnSimulationTick(UpdatedComponent, UpdatedCompAsPrimitive, SimBlackboard.Get(), SimInput, MoverTimeStep, SimOutput);
-	}
-
-	if (FMoverDefaultSyncState* OutputSyncState = SimOutput.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
-	{
-		const FName MovementModeAfterTick = ModeFSM->GetCurrentModeName();
-		SimOutput.SyncState.MovementMode = MovementModeAfterTick;
-
-		if (MoverComponentCVars::WarnOnPostSimDifference)
-		{
-			if (UpdatedComponent->GetComponentLocation().Equals(OutputSyncState->GetLocation_WorldSpace()) == false ||
-				UpdatedComponent->GetComponentQuat().Equals(OutputSyncState->GetOrientation_WorldSpace().Quaternion(), UE_KINDA_SMALL_NUMBER) == false)
-			{
-				UE_LOG(LogMover, Warning, TEXT("Detected pos/rot difference between Mover actor (%s) sync state and scene component after sim ticking. This indicates a movement mode may not be authoring the final state correctly."), *GetNameSafe(UpdatedComponent->GetOwner()));
-			}
-		}
-	}
-
-	RollbackBlackboard_InternalWrapper->EndSimulationFrame();
-
-	if (!SimOutput.MoveRecord.GetTotalMoveDelta().IsZero())
-	{
-		UE_LOG(LogMover, VeryVerbose, TEXT("KinematicSimTick: %s (role %i) frame %d: %s"),
-			*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), MoverTimeStep.ServerFrame, *SimOutput.MoveRecord.ToString());
-	}
-
-	if (OnPostMovement.IsBound())
-	{
-		OnPostMovement.Broadcast(MoverTimeStep, SimOutput.SyncState, SimOutput.AuxState);
-	}
-
-	CachedLastUsedInputCmd = SimInput.InputCmd;
-
-	if (bSupportsKinematicBasedMovement)
-	{ 
-		UpdateBasedMovementScheduling(SimOutput);
-	}
-
-	OnPostSimulationTick.Broadcast(MoverTimeStep);
-
-	CachedLastSimTickTimeStep = MoverTimeStep;
-
-	if (MoverTimeStep.ServerFrame > CachedNewestSimTickTimeStep.ServerFrame || MoverTimeStep.BaseSimTimeMs > CachedNewestSimTickTimeStep.BaseSimTimeMs)
-	{
-		CachedNewestSimTickTimeStep = MoverTimeStep;
-	}	
-
-	if (bSyncInputsForSimProxy)
-	{
-		// stow all inputs away in a special container struct that avoids causing potential rollbacks 
-		// so they can be available to other clients even if they're only interpolated sim proxies
-		if (FMoverInputContainerDataStruct* InputContainer = static_cast<FMoverInputContainerDataStruct*>(SimOutput.SyncState.SyncStateCollection.FindOrAddDataByType(FMoverInputContainerDataStruct::StaticStruct())))
-		{	
-			for (auto InputCmdIt = SimInput.InputCmd.InputCollection.GetCollectionDataIterator(); InputCmdIt; ++InputCmdIt)
-			{
-				if (InputCmdIt->Get())
-				{
-					InputContainer->InputCollection.AddDataByCopy(InputCmdIt->Get());
-				}
-			}
-		}
-	}
-}
 
 UBaseMovementMode* UMoverComponent::FindMovementMode(TSubclassOf<UBaseMovementMode> MovementMode) const
 {
@@ -762,7 +611,7 @@ const FMovementModifierBase* UMoverComponent::FindMovementModifier(const FMoveme
 	{
 		return nullptr;
 	}
-	
+
 	const FMoverSyncState& CachedSyncState = MoverSyncStateDoubleBuffer.GetReadable();
 	
 	// Check active modifiers for modifier handle
@@ -787,11 +636,18 @@ const FMovementModifierBase* UMoverComponent::FindMovementModifier(const FMoveme
 		}
 	}
 	
-	return ModeFSM->FindQueuedModifier(ModifierHandle);
+	if (Simulation)
+	{
+		return Simulation->FindQueuedModifier(ModifierHandle);
+	}
+	
+	return nullptr;
 }
 
 const FMovementModifierBase* UMoverComponent::FindMovementModifierByType(const UScriptStruct* DataStructType) const
 {
+
+
 	const FMoverSyncState& CachedSyncState = MoverSyncStateDoubleBuffer.GetReadable();
 	
 	// Check active modifiers for modifier handle
@@ -799,7 +655,7 @@ const FMovementModifierBase* UMoverComponent::FindMovementModifierByType(const U
 	{
 		const TSharedPtr<FMovementModifierBase> ActiveModifierFromSyncState = *ActiveModifierFromSyncStateIt;
 
-		if (DataStructType == ActiveModifierFromSyncState->GetScriptStruct())
+		if (ActiveModifierFromSyncState->GetScriptStruct()->IsChildOf(DataStructType))
 		{
 			return ActiveModifierFromSyncState.Get();
 		}
@@ -810,17 +666,27 @@ const FMovementModifierBase* UMoverComponent::FindMovementModifierByType(const U
 	{
 		const TSharedPtr<FMovementModifierBase> QueuedModifierFromSyncState = *QueuedModifierFromSyncStateIt;
 
-		if (DataStructType == QueuedModifierFromSyncState->GetScriptStruct())
+		if (QueuedModifierFromSyncState->GetScriptStruct()->IsChildOf(DataStructType))
 		{
 			return QueuedModifierFromSyncState.Get();
 		}
 	}
 	
-	return ModeFSM->FindQueuedModifierByType(DataStructType);
+	if (Simulation)
+	{
+		return Simulation->FindQueuedModifierByType(DataStructType);
+	}
+
+	return nullptr;
 }
 
 bool UMoverComponent::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const
 {
+	if ((BackendLiaisonComp && BackendLiaisonComp->IsAsync()) || MoverComponentCVars::UseSnapshotGameplayTagsForSyncBackend != 0)
+	{
+		return bExactMatch ? AllGameplayTags.HasTagExact(TagToFind) : AllGameplayTags.HasTag(TagToFind);
+	}
+
 	return HasGameplayTagInState(MoverSyncStateDoubleBuffer.GetReadable(), TagToFind, bExactMatch);
 }
 
@@ -878,31 +744,113 @@ bool UMoverComponent::HasGameplayTagInState(const FMoverSyncState& SyncState, FG
 
 void UMoverComponent::AddGameplayTag(FGameplayTag TagToAdd)
 {
-	ExternalGameplayTags.AddTag(TagToAdd);
+	if (!ExternalGameplayTags.HasTagExact(TagToAdd))
+	{
+		ExternalGameplayTags.AddTag(TagToAdd);
+		RebuildAllGameplayTags();
+
+		if (InternalGameplayTags.HasTagExact(TagToAdd))
+		{
+			UE_LOGF(LogMover, Verbose, "External gameplay tag '%ls' added but tag is already active via the simulation - event suppressed to avoid a duplicate added event.", *TagToAdd.ToString());
+		}
+		else
+		{
+			FMoverEventContext EventContext;
+			if (BackendLiaisonComp)
+			{
+				EventContext.EventTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
+				EventContext.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
+			}
+
+			OnGameplayTagAdded.Broadcast(TagToAdd, EventContext, /* bIsExternalTag = */ true);
+		}
+	}
 }
 
 void UMoverComponent::AddGameplayTags(const FGameplayTagContainer& TagsToAdd)
 {
-	ExternalGameplayTags.AppendTags(TagsToAdd);
+	for (const FGameplayTag& Tag : TagsToAdd)
+	{
+		AddGameplayTag(Tag);
+	}
 }
 
 void UMoverComponent::RemoveGameplayTag(FGameplayTag TagToRemove)
 {
-	ExternalGameplayTags.RemoveTag(TagToRemove);
+	if (ExternalGameplayTags.HasTagExact(TagToRemove))
+	{
+		ExternalGameplayTags.RemoveTag(TagToRemove);
+		RebuildAllGameplayTags();
+
+		if (InternalGameplayTags.HasTagExact(TagToRemove))
+		{
+			UE_LOGF(LogMover, Verbose, "External gameplay tag '%ls' removed but tag is still active via the simulation - event suppressed to avoid a duplicate removed event.", *TagToRemove.ToString());
+		}
+		else
+		{
+			FMoverEventContext EventContext;
+			if (BackendLiaisonComp)
+			{
+				EventContext.EventTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
+				EventContext.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
+			}
+
+			OnGameplayTagRemoved.Broadcast(TagToRemove, EventContext, /* bIsExternalTag = */ true);
+		}
+	}
 }
 
 void UMoverComponent::RemoveGameplayTags(const FGameplayTagContainer& TagsToRemove)
 {
-	ExternalGameplayTags.RemoveTags(TagsToRemove);
+	for (const FGameplayTag& Tag : TagsToRemove)
+	{
+		RemoveGameplayTag(Tag);
+	}
 }
 
-void UMoverComponent::PreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd)
+UObject* UMoverComponent::GetMovementOwner() const
 {
-	if (OnPreSimulationTick.IsBound())
+	return GetOwner();
+}
+
+UObject* UMoverComponent::GetUpdatedObject() const
+{
+	return UpdatedComponent;
+}
+
+FTransform UMoverComponent::GetTransform() const
+{
+	if (LastMoverDefaultSyncState)
 	{
-		OnPreSimulationTick.Broadcast(TimeStep, InputCmd);
+		return LastMoverDefaultSyncState->GetTransform_WorldSpace();
 	}
 
+	return FTransform::Identity;
+}
+
+void UMoverComponent::RequestStopMovement()
+{
+	// Todo when stop movement function is implemented
+}
+
+void UMoverComponent::OnPreSimulate(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartingData)
+{
+	// Temporarily disabled for standalone async support
+	//ensureMsgf(IsInGameThread(), TEXT("%hs must only be called on the game thread"), __FUNCTION__);
+
+	// Send mover info to the Chaos Visual Debugger (this will do nothing if CVD is not recording, or the mover info data channel not enabled)
+	UE::MoverUtils::FMoverCVDRuntimeTrace::TraceMoverData(this, &StartingData.InputCmd, &StartingData.SyncState);
+
+	if (OnPreSimulationTick.IsBound())
+	{
+		OnPreSimulationTick.Broadcast(TimeStep, StartingData.InputCmd);
+	}
+
+	FlushPendingMoveRegistrations();
+}
+
+void UMoverComponent::FlushPendingMoveRegistrations()
+{
 	for (const TSubclassOf<ULayeredMoveLogic>& PendingRegistrantClass : MovesPendingRegistration)
 	{
 		TObjectPtr<ULayeredMoveLogic> RegisteredMove = NewObject<ULayeredMoveLogic>(this, PendingRegistrantClass);
@@ -918,13 +866,70 @@ void UMoverComponent::PreSimulationTick(const FMoverTimeStep& TimeStep, const FM
 				{
 					return true;
 				}
-				
+
 				return false;
 			});
 	}
-	
+
 	MovesPendingRegistration.Empty();
 	MovesPendingUnregistration.Empty();
+
+}
+
+void UMoverComponent::OnPostSimulate(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData)
+{
+	// Temporarily disabled for standalone async support
+	//ensureMsgf(IsInGameThread(), TEXT("%hs must only be called on the game thread"), __FUNCTION__);
+
+	if (OnPostMovement.IsBound())
+	{
+		// Event allowing final changes to the simulation state (uncommon to use)
+		OnPostMovement.Broadcast(TimeStep, EndData.SyncState, EndData.AuxState);
+	}
+
+	if (bSyncInputsForSimProxy)
+	{
+		// stow all inputs away in a special container struct that avoids causing potential rollbacks 
+		// so they can be available to other clients even if they're only interpolated sim proxies
+		if (FMoverInputContainerDataStruct* InputContainer = static_cast<FMoverInputContainerDataStruct*>(EndData.SyncState.SyncStateCollection.FindOrAddDataByType(FMoverInputContainerDataStruct::StaticStruct())))
+		{
+			for (auto InputCmdIt = StartData.InputCmd.InputCollection.GetCollectionDataIterator(); InputCmdIt; ++InputCmdIt)
+			{
+				if (InputCmdIt->Get())
+				{
+					InputContainer->InputCollection.AddDataByCopy(InputCmdIt->Get());
+				}
+			}
+		}
+	}
+
+
+	if (MoverComponentCVars::WarnOnPostSimDifference)
+	{
+		if (FMoverDefaultSyncState* OutputSyncState = EndData.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
+		{
+			if (UpdatedComponent->GetComponentLocation().Equals(OutputSyncState->GetLocation_WorldSpace()) == false ||
+				UpdatedComponent->GetComponentQuat().Equals(OutputSyncState->GetOrientation_WorldSpace().Quaternion(), UE_KINDA_SMALL_NUMBER) == false)
+			{
+				UE_LOGF(LogMover, Warning, "Detected pos/rot difference between Mover actor (%ls) sync state and scene component after sim ticking. This indicates a movement mode may not be authoring the final state correctly.", *GetNameSafe(UpdatedComponent->GetOwner()));
+			}
+		}
+	}
+
+	CachedLastUsedInputCmd = StartData.InputCmd;
+	CachedLastSimTickTimeStep = TimeStep;
+
+	if (TimeStep.ServerFrame > CachedNewestSimTickTimeStep.ServerFrame || TimeStep.BaseSimTimeMs > CachedNewestSimTickTimeStep.BaseSimTimeMs)
+	{
+		CachedNewestSimTickTimeStep = TimeStep;
+	}
+
+	OnPostSimulationTick.Broadcast(TimeStep);
+
+	if (bSupportsKinematicBasedMovement)
+	{
+		UpdateBasedMovementScheduling(EndData);
+	}
 }
 
 void UMoverComponent::UpdateCachedFrameState(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
@@ -941,13 +946,15 @@ void UMoverComponent::UpdateCachedFrameState(const FMoverSyncState* SyncState, c
 	CachedLastSimTickTimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
 }
 
-void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, bool bRebaseBasedState)
+void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, bool bDueToRollback)
 {
 	UpdateCachedFrameState(SyncState, AuxState);
 
 	if (FMoverDefaultSyncState* MoverState = const_cast<FMoverDefaultSyncState*>(LastMoverDefaultSyncState))
 	{
-		if (bRebaseBasedState && MoverState->GetMovementBase())
+		const bool bShouldRebaseBasedState = bDueToRollback;
+
+		if (bShouldRebaseBasedState && MoverState->GetMovementBase())
 		{
 			// Note that this is modifying our cached mover state from what we received from Network Prediction. We are resampling
 			// the transform of the movement base, in case it has changed as well during the rollback.
@@ -961,31 +968,34 @@ void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState,
 
 		// Apply the desired transform to the scene component
 
+		// For rollbacks, we want any physics objects attached to us to come along for the ride without affecting their local state
+		ETeleportType TeleportType = bDueToRollback ? ETeleportType::TeleportPhysics : ETeleportType::None;
+
 		// If we can, then we can utilize grouped movement updates to reduce the number of calls to SendPhysicsTransform
 		if (IsUsingDeferredGroupMovement())
 		{
 			// Signal to the USceneComponent that we are moving that this should be in a grouped update
-			// and not apply changes on the physics thread immediately
+			// and not apply changes on the worker thread immediately
 			FScopedMovementUpdate MovementUpdate(
 				UpdatedComponent,
 				EScopedUpdate::DeferredGroupUpdates,
 				/*bRequireOverlapsEventFlagToQueueOverlaps*/ true);
 
 			FTransform Transform(WorldOrientation, WorldLocation, UpdatedComponent->GetComponentTransform().GetScale3D());
-			UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, ETeleportType::TeleportPhysics);
+			UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, TeleportType);
 			UpdatedComponent->ComponentVelocity = WorldVelocity;
 		}
 		else
 		{
 			FTransform Transform(WorldOrientation, WorldLocation, UpdatedComponent->GetComponentTransform().GetScale3D());
-			UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, ETeleportType::TeleportPhysics);
+			UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, TeleportType);
 			UpdatedComponent->ComponentVelocity = WorldVelocity;
 		}
 	}
 }
 
 
-void UMoverComponent::CreateDefaultInputAndState(FMoverInputCmdContext& OutInputCmd, FMoverSyncState& OutSyncState, FMoverAuxStateContext& OutAuxState) const
+void UMoverComponent::GetDefaultInputAndState(FMoverInputCmdContext& OutInputCmd, FMoverSyncState& OutSyncState, FMoverAuxStateContext& OutAuxState) const
 {
 	OutInputCmd = FMoverInputCmdContext();
 	// TODO: here is where we'd add persistent input cmd struct types once they're supported
@@ -1008,7 +1018,7 @@ void UMoverComponent::CreateDefaultInputAndState(FMoverInputCmdContext& OutInput
 		MoverState->SetTransforms_WorldSpace(
 			UpdatedComponent->GetComponentLocation(),
 			UpdatedComponent->GetComponentRotation(),
-			FVector::ZeroVector, // no initial velocity
+			UpdatedComponent->GetComponentVelocity(),
 			FVector::ZeroVector);
 	}
 
@@ -1018,13 +1028,18 @@ void UMoverComponent::CreateDefaultInputAndState(FMoverInputCmdContext& OutInput
 
 }
 
+void UMoverComponent::SetSimulation(UMoverSimulation& InSimulation)
+{
+	Simulation = &InSimulation;
+	check(Simulation->RollbackBlackboard != nullptr);
+	
+	SimBlackboard = InSimulation.GetBlackboard_Mutable();
+
+	RollbackBlackboardExternalWrapper = FRollbackBlackboardExternalWrapper(*Simulation->RollbackBlackboard);
+}
+
 void UMoverComponent::HandleImpact(FMoverOnImpactParams& ImpactParams)
 {
-	if (ImpactParams.MovementModeName.IsNone())
-	{
-		ImpactParams.MovementModeName = ModeFSM->GetCurrentModeName();
-	}
-	
 	OnHandleImpact(ImpactParams);
 }
 
@@ -1050,6 +1065,10 @@ void UMoverComponent::UpdateBasedMovementScheduling(const FMoverTickEndData& Sim
 	{
 		UBasedMovementUtils::RemoveTickDependency(BasedMovementTickFunction, MovementBaseDependency);
 		MovementBaseDependency = nullptr;
+
+		// Denote that there will no longer be based movement changes, since we no longer have a base
+		RollbackBlackboardExternalWrapper.TrySet(CommonBlackboard::AccumulatedBasedTransformDelta, FTransform::Identity);
+		OnBasedMovementApplied.Broadcast(FTransform::Identity, GetLastTimeStep());
 	}
 
 	// Set up current dependencies
@@ -1078,7 +1097,6 @@ void UMoverComponent::UpdateBasedMovementScheduling(const FMoverTickEndData& Sim
 		MovementBaseDependency = nullptr;
 
 		SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
-		SimBlackboard->Invalidate(CommonBlackboard::LastAppliedDynamicMovementBase);
 	}
 }
 
@@ -1102,35 +1120,30 @@ void UMoverComponent::FindDefaultUpdatedComponent()
 }
 
 
+void UMoverComponent::FindAndRegisterDefaults()
+{
+	FindDefaultUpdatedComponent();
+}
+
 void UMoverComponent::UpdateTickRegistration()
 {
 	const bool bHasUpdatedComponent = (UpdatedComponent != NULL);
 	SetComponentTickEnabled(bHasUpdatedComponent && bAutoActivate);
 }
 
-void UMoverComponent::OnSimulationPreRollback(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep)
-{
-	ModeFSM->OnSimulationPreRollback(InvalidSyncState, SyncState, InvalidAuxState, AuxState, NewBaseTimeStep);
-}
-
-
 void UMoverComponent::OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep)
 {
-	SimBlackboard->Invalidate(EInvalidationReason::Rollback);
-
-	RollbackBlackboard_InternalWrapper->BeginRollback(NewBaseTimeStep);
-
-	ModeFSM->OnSimulationRollback(SyncState, AuxState, NewBaseTimeStep);
-
-	RollbackBlackboard_InternalWrapper->EndRollback();
-	bHasRolledBack = true;
-}
+	SetFrameStateFromContext(SyncState, AuxState, /* bDueToRollback? */ true);
 
 
-void UMoverComponent::ProcessFirstSimTickAfterRollback(const FMoverTimeStep& TimeStep)
-{
-	OnPostSimulationRollback.Broadcast(TimeStep, CachedLastSimTickTimeStep);
-	bHasRolledBack = false;
+	// Mover Gameplay Tag Logging
+	const FString DebugActorName = FString::Printf(TEXT("%s[%s]"), *GetNameSafe(GetOwner()), GetOwner() && GetOwner()->GetWorld() ? *GetOwner()->GetWorld()->GetOutermost()->GetName() : TEXT("null"));
+	const FString DebugActorRole = GetOwner() ? UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()) : FString(TEXT("null"));
+	MOVER_TAG_LOG(LogMover, "[GT:RollbackNotify] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d | FromFrame=%d FromTimeMs=%.3f",
+		*DebugActorName, *DebugActorRole, NewBaseTimeStep.ServerFrame, (int32)NewBaseTimeStep.bIsResimulating, (int32)true,
+		CachedLastSimTickTimeStep.ServerFrame, CachedLastSimTickTimeStep.BaseSimTimeMs);
+
+	OnPostSimulationRollback.Broadcast(NewBaseTimeStep, CachedLastSimTickTimeStep);
 }
 
 
@@ -1428,7 +1441,7 @@ void UMoverComponent::RefreshSharedSettings()
 			{
 				if (SharedSettingsType.Get() == nullptr)
 				{
-					UE_LOG(LogMover, Warning, TEXT("Invalid shared setting class detected on Movement Mode %s."), *Mode->GetName());
+					UE_LOGF(LogMover, Warning, "Invalid shared setting class detected on Movement Mode %ls.", *Mode->GetName());
 					continue;
 				}
 
@@ -1461,7 +1474,7 @@ void UMoverComponent::RefreshSharedSettings()
 				{
 					if (SharedSettingsType.Get() == nullptr)
 					{
-						UE_LOG(LogMover, Warning, TEXT("Invalid shared setting class detected on Transition on Movement Mode %s."), *Mode->GetName());
+						UE_LOGF(LogMover, Warning, "Invalid shared setting class detected on Transition on Movement Mode %ls.", *Mode->GetName());
 						continue;
 					}
 
@@ -1497,7 +1510,7 @@ void UMoverComponent::RefreshSharedSettings()
 		{
 			if (SharedSettingsType.Get() == nullptr)
 			{
-				UE_LOG(LogMover, Warning, TEXT("Invalid shared setting class detected on Transition."));
+				UE_LOGF(LogMover, Warning, "Invalid shared setting class detected on Transition.");
 				continue;
 			}
 
@@ -1644,10 +1657,52 @@ DEFINE_FUNCTION(UMoverComponent::execK2_QueueLayeredMove)
 	P_NATIVE_END;
 }
 
+void UMoverComponent::ScheduleLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMove)
+{
+	ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::ScheduleLayeredMove should only be called from the game thread. Inspect code for incorrect calls."));
+	FMoverTimeStep TimeStep;
+	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::ScheduleLayeredMove was unexpectedly called with a null backend liaison component. The move will be ignored.")))
+	{
+		if (ensure(LayeredMove.IsValid()))
+		{
+			TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
+			TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
+			// TimeStep.StepMs is not used by UE::Mover::MakeScheduledMove so we don't set it here
+			QueueScheduledLayeredMove(UE::Mover::MakeScheduledMove(BackendLiaisonComp, TimeStep, LayeredMove));
+		}
+	}
+}
 
 void UMoverComponent::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMove)
-{	
-	ModeFSM->QueueLayeredMove(LayeredMove);
+{
+	// Temporarily disabled for standalone async support
+	//ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::QueueLayeredMove(TSharedPtr<FLayeredMoveBase>) should only be called from the game thread. Inspect code for incorrect calls."));
+
+	FMoverTimeStep TimeStep;
+	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::QueueLayeredMove was unexpectedly called with a null backend liaison component. The move will be ignored.")))
+	{
+		if (ensure(LayeredMove.IsValid()))
+		{
+			TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
+			TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
+			// TimeStep.StepMs is not used by UE::Mover::ScheduleMove so we don't set it here
+			QueueScheduledLayeredMove(UE::Mover::MakeScheduledMoveForNextFrame(BackendLiaisonComp, TimeStep, LayeredMove));
+		}
+	}
+}
+
+void UMoverComponent::QueueScheduledLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove)
+{
+	if (Simulation)
+	{
+		Simulation->QueueLayeredMove(ScheduledLayeredMove);
+	}
+
+#if !UE_BUILD_SHIPPING
+	ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
+	UE_LOGF(LogMover, Verbose, "(%ls) UMoverComponent::QueueScheduledLayeredMove: %ls thread queueing a layered move scheduled at [%ls]: %ls.",
+		*ToString(NetMode), IsInGameThread() ? TEXT("Game") : TEXT("Physics"), *ScheduledLayeredMove.SchedulingInfo.ToString(), ScheduledLayeredMove.Move.IsValid() ? *ScheduledLayeredMove.Move->ToSimpleString() : TEXT("INVALID MOVE"));
+#endif // !UE_BUILD_SHIPPING
 }
 
 FMovementModifierHandle UMoverComponent::K2_QueueMovementModifier(const int32& MoveAsRawData)
@@ -1685,20 +1740,39 @@ DEFINE_FUNCTION(UMoverComponent::execK2_QueueMovementModifier)
 
 FMovementModifierHandle UMoverComponent::QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier)
 {
-	return ModeFSM->QueueMovementModifier(Modifier);
+	if (Simulation)
+	{
+		return Simulation->QueueMovementModifier(Modifier);
+	}
+
+	return FMovementModifierHandle(MODIFIER_INVALID_HANDLE);
 }
 
 void UMoverComponent::CancelModifierFromHandle(FMovementModifierHandle ModifierHandle)
 {
-	ModeFSM->CancelModifierFromHandle(ModifierHandle);
+	if (Simulation)
+	{
+		Simulation->CancelModifierFromHandle(ModifierHandle);
+	}
 }
-
 
 void UMoverComponent::CancelFeaturesWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch)
 {
-	ModeFSM->CancelFeaturesWithTag(TagToCancel, bRequireExactMatch);
+	if (Simulation)
+	{
+		Simulation->CancelFeaturesWithTag(TagToCancel, bRequireExactMatch);
+	}
 }
 
+bool UMoverComponent::HasFeaturesWithTag(FGameplayTag TagToMatch, bool bRequireExactMatch) const
+{
+	if (Simulation)
+	{
+		return Simulation->HasFeaturesWithTag(TagToMatch, bRequireExactMatch);
+	}
+
+	return false;
+}
 
 void UMoverComponent::K2_QueueInstantMovementEffect(const int32& EffectAsRawData)
 {
@@ -1768,58 +1842,52 @@ void UMoverComponent::ScheduleInstantMovementEffect(TSharedPtr<FInstantMovementE
 	FMoverTimeStep TimeStep;
 	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::ScheduleInstantMovementEffect was unexpectedly called with a null backend liaison component. The instant movement effect will be ignored.")))
 	{
-		TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
-		TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
-		// TimeStep.StepMs is not used by FScheduledInstantMovementEffect::ScheduleEffect
-		QueueInstantMovementEffect(FScheduledInstantMovementEffect::ScheduleEffect(GetWorld(), TimeStep, InstantMovementEffect, /* SchedulingDelaySeconds = */ EventSchedulingMinDelaySeconds));
+		if (ensure(InstantMovementEffect.IsValid()))
+		{
+			TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
+			TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
+			// TimeStep.StepMs is not used by UE::Mover::MakeScheduledEffect so we don't set it here
+			QueueScheduledInstantMovementEffect(UE::Mover::MakeScheduledEffect(BackendLiaisonComp, TimeStep, InstantMovementEffect));
+		}
 	}
 }
 
 void UMoverComponent::QueueInstantMovementEffect_Internal(const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
 {
-	QueueInstantMovementEffect(FScheduledInstantMovementEffect::ScheduleEffect(GetWorld(), TimeStep, InstantMovementEffect, /* SchedulingDelaySeconds = */ 0.0f));
+	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::QueueInstantMovementEffect_Internal was unexpectedly called with a null backend liaison component. The instant movement effect will be ignored.")))
+	{
+		QueueScheduledInstantMovementEffect(UE::Mover::MakeScheduledEffect(BackendLiaisonComp, TimeStep, InstantMovementEffect));
+	}
 }
 
 void UMoverComponent::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
 {
 	ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect>) should only be called from the game thread. Inspect code for incorrect calls."));
 	FMoverTimeStep TimeStep;
-	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::ScheduleInstantMovementEffect was unexpectedly called with a null backend liaison component. The instant movement effect will be ignored.")))
+	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::QueueInstantMovementEffect was unexpectedly called with a null backend liaison component. The instant movement effect will be ignored.")))
 	{
-		TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
-		TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
-		// TimeStep.StepMs is not used by FScheduledInstantMovementEffect::ScheduleEffect
-		QueueInstantMovementEffect(FScheduledInstantMovementEffect::ScheduleEffect(GetWorld(), TimeStep, InstantMovementEffect, /* SchedulingDelaySeconds = */ 0.0f));
+		if (ensure(InstantMovementEffect.IsValid()))
+		{
+			TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
+			TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
+			// TimeStep.StepMs is not used by UE::Mover::MakeScheduledEffect so we don't set it here
+			QueueScheduledInstantMovementEffect(UE::Mover::MakeScheduledEffectForNextFrame(BackendLiaisonComp, TimeStep, InstantMovementEffect));
+		}
 	}
 }
 
-void UMoverComponent::QueueInstantMovementEffect(const FScheduledInstantMovementEffect& InstantMovementEffect)
+void UMoverComponent::QueueScheduledInstantMovementEffect(const FScheduledInstantMovementEffect& InstantMovementEffect)
 {
-	// TODO Move QueueInstantMovementEffect to UMoverSimulation and implement differently in sync or async mode
-	if (IsInGameThread())
+	if (Simulation)
 	{
-		QueuedInstantMovementEffects.Add(InstantMovementEffect);
+		Simulation->QueueInstantMovementEffect(InstantMovementEffect);
 	}
-	else
-	{
-		ModeFSM->QueueInstantMovementEffect_Internal(InstantMovementEffect);
-	}	
 
-#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
+#if !UE_BUILD_SHIPPING
 	ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
-	UE_LOG(LogMover, Verbose, TEXT("(%s) UMoverComponent::QueueInstantMovementEffect: Game Thread queueing an instant movement effect scheduled for frame %d: %s."),
-		*ToString(NetMode), InstantMovementEffect.ExecutionServerFrame, InstantMovementEffect.Effect.IsValid() ? *InstantMovementEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
-#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
-}
-
-const TArray<FScheduledInstantMovementEffect>& UMoverComponent::GetQueuedInstantMovementEffects() const
-{
-	return QueuedInstantMovementEffects;
-}
-
-void UMoverComponent::ClearQueuedInstantMovementEffects()
-{
-	QueuedInstantMovementEffects.Empty();
+	UE_LOGF(LogMover, Verbose, "(%ls) UMoverComponent::QueueScheduledInstantMovementEffect: %ls thread queueing an instant movement effect scheduled at [%ls]: %ls.",
+		*ToString(NetMode), IsInGameThread() ? TEXT("Game") : TEXT("Physics"), *InstantMovementEffect.SchedulingInfo.ToString(), InstantMovementEffect.Effect.IsValid() ? *InstantMovementEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
+#endif // !UE_BUILD_SHIPPING
 }
 
 UBaseMovementMode* UMoverComponent::FindMovementModeByName(FName MovementModeName) const
@@ -1906,19 +1974,22 @@ void UMoverComponent::QueueNextMode(FName DesiredModeName, bool bShouldReenter)
 
 void UMoverComponent::DoQueueNextMode(FName DesiredModeName, bool bShouldReenter)
 {
-	ModeFSM->QueueNextMode(DesiredModeName, bShouldReenter);
+	if (HasBegunPlay() && Simulation)
+	{
+		Simulation->QueueNextMode({ DesiredModeName, bShouldReenter });
+	}
 }
 
 UBaseMovementMode* UMoverComponent::AddMovementModeFromClass(FName ModeName, TSubclassOf<UBaseMovementMode> MovementMode)
 {
 	if (!MovementMode)
 	{
-		UE_LOG(LogMover, Warning, TEXT("Attempted to add a movement mode that wasn't valid. AddMovementModeFromClass will not add anything. (%s)"), *GetNameSafe(GetOwner()));
+		UE_LOGF(LogMover, Warning, "Attempted to add a movement mode that wasn't valid. AddMovementModeFromClass will not add anything. (%ls)", *GetNameSafe(GetOwner()));
 		return nullptr;
 	}
 	if (MovementMode->HasAnyClassFlags(CLASS_Abstract))
 	{
-		UE_LOG(LogMover, Warning, TEXT("The Movement Mode class (%s) is abstract and is not a valid class to instantiate. AddMovementModeFromClass will not do anything. (%s)"), *GetNameSafe(MovementMode), *GetNameSafe(GetOwner()));
+		UE_LOGF(LogMover, Warning, "The Movement Mode class (%ls) is abstract and is not a valid class to instantiate. AddMovementModeFromClass will not do anything. (%ls)", *GetNameSafe(MovementMode), *GetNameSafe(GetOwner()));
 		return nullptr;
 	}
 
@@ -1932,7 +2003,7 @@ bool UMoverComponent::AddMovementModeFromObject(FName ModeName, UBaseMovementMod
 	{
 		if (MovementMode->GetClass()->HasAnyClassFlags(CLASS_Abstract))
 		{
-			UE_LOG(LogMover, Warning, TEXT("The Movement Mode class (%s) is abstract and is not a valid class to instantiate. AddMovementModeFromObject will not do anything. (%s)"), *GetNameSafe(MovementMode), *GetNameSafe(GetOwner()));
+			UE_LOGF(LogMover, Warning, "The Movement Mode class (%ls) is abstract and is not a valid class to instantiate. AddMovementModeFromObject will not do anything. (%ls)", *GetNameSafe(MovementMode), *GetNameSafe(GetOwner()));
 			return false;
 		}
 		
@@ -1940,7 +2011,7 @@ bool UMoverComponent::AddMovementModeFromObject(FName ModeName, UBaseMovementMod
 		{
 			if (FoundMovementMode->Get()->GetClass() == MovementMode->GetClass())
 			{
-				UE_LOG(LogMover, Warning, TEXT("Added the same movement mode (%s) for a movement mode name (%s). AddMovementModeFromObject will add the mode but is likely unwanted/unnecessary behavior. (%s)"), *GetNameSafe(MovementMode), *ModeName.ToString(), *GetNameSafe(GetOwner()));
+				UE_LOGF(LogMover, Warning, "Added the same movement mode (%ls) for a movement mode name (%ls). AddMovementModeFromObject will add the mode but is likely unwanted/unnecessary behavior. (%ls)", *GetNameSafe(MovementMode), *ModeName.ToString(), *GetNameSafe(GetOwner()));
 			}
 
 			RemoveMovementMode(ModeName);
@@ -1948,16 +2019,20 @@ bool UMoverComponent::AddMovementModeFromObject(FName ModeName, UBaseMovementMod
 		
 		if (MovementMode->GetOuter() != this)
 		{
-			UE_LOG(LogMover, Verbose, TEXT("Movement modes are expected to be parented to the MoverComponent. The %s movement mode was reparented to %s! (%s)"), *GetNameSafe(MovementMode), *GetNameSafe(this), *GetNameSafe(GetOwner()));
+			UE_LOGF(LogMover, Verbose, "Movement modes are expected to be parented to the MoverComponent. The %ls movement mode was reparented to %ls! (%ls)", *GetNameSafe(MovementMode), *GetNameSafe(this), *GetNameSafe(GetOwner()));
 			MovementMode->Rename(nullptr, this, REN_DoNotDirty | REN_NonTransactional);
 		}
 		
 		MovementModes.Add(ModeName, MovementMode);
-		ModeFSM->RegisterMovementMode(ModeName, MovementMode);
+
+		if (Simulation)
+		{
+			Simulation->RegisterMovementMode({ ModeName, MovementMode, false });
+		}
 	}
 	else
 	{
-		UE_LOG(LogMover, Warning, TEXT("Attempted to add %s movement mode that wasn't valid to %s. AddMovementModeFromObject did not add anything. (%s)"), *GetNameSafe(MovementMode), *GetNameSafe(this), *GetNameSafe(GetOwner()));
+		UE_LOGF(LogMover, Warning, "Attempted to add %ls movement mode that wasn't valid to %ls. AddMovementModeFromObject did not add anything. (%ls)", *GetNameSafe(MovementMode), *GetNameSafe(this), *GetNameSafe(GetOwner()));
 		return false;
 	}
 
@@ -1966,16 +2041,15 @@ bool UMoverComponent::AddMovementModeFromObject(FName ModeName, UBaseMovementMod
 
 bool UMoverComponent::RemoveMovementMode(FName ModeName)
 {
-	if (ModeFSM->GetCurrentModeName() == ModeName)
-	{
-		UE_LOG(LogMover, Warning, TEXT("The mode being removed (%s Movement Mode) is the mode this actor (%s) is currently in. It was removed but may cause issues. Consider waiting to remove the mode or queueing a different valid mode to avoid issues."), *ModeName.ToString(), *GetNameSafe(GetOwner()));
-	}
-	
 	TObjectPtr<UBaseMovementMode>* ModeToRemove = MovementModes.Find(ModeName);
 	const bool ModeRemoved = MovementModes.Remove(ModeName) > 0;
 	if (ModeRemoved && ModeToRemove)
 	{
-		ModeFSM->UnregisterMovementMode(ModeName);
+		if (Simulation)
+		{
+			Simulation->UnregisterMovementMode({ ModeName });
+		}
+
 		ModeToRemove->Get()->ConditionalBeginDestroy();
 	}
 	
@@ -2201,8 +2275,8 @@ void UMoverComponent::SetUpDirectionOverride(bool bOverrideUpDirection, FVector 
 	{
 		if (UpDirection.IsNearlyZero())
 		{
-			UE_LOG(LogMover, Warning, TEXT("Ignoring the provided UpDirection (%s) override because it is a zero vector. (%s)"), *UpDirection.ToString(), *GetNameSafe(GetOwner()));
-			bHasGravityOverride = false;
+			UE_LOGF(LogMover, Warning, "Ignoring the provided UpDirection (%ls) override because it is a zero vector. (%ls)", *UpDirection.ToString(), *GetNameSafe(GetOwner()));
+			bHasUpDirectionOverride = false;
 			return;
 		}
 		UpDirectionOverride = UpDirection.GetSafeNormal();
@@ -2263,8 +2337,13 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetFutureTrajectory(float FutureS
 
 TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPredictTrajectoryParams PredictionParams)
 {
-	if (ModeFSM)
+	if (Simulation)
 	{
+		FMoverSimContext SimContext;
+		SimContext.Simulation = Simulation;
+		SimContext.Blackboard = Simulation->GetRollbackBlackboardPredictionWrapper();
+		SimContext.SimulationOwner = this;
+
 		FMoverTickStartData StepState;
 
 		// Use the last-known input if none are specified.
@@ -2295,8 +2374,17 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 
 		FMoverTimeStep FutureTimeStep;
 		FutureTimeStep.StepMs = (PredictionParams.SecondsPerSample * 1000.f);
-		FutureTimeStep.BaseSimTimeMs = CachedLastSimTickTimeStep.BaseSimTimeMs;
-		FutureTimeStep.ServerFrame = 0;
+
+		if (PredictionParams.OptionalStartTime.IsSet())
+		{
+			FutureTimeStep.BaseSimTimeMs = FMath::Max(0.0, PredictionParams.OptionalStartTime.GetValue().TimeMs);
+			FutureTimeStep.ServerFrame   = FMath::Max(0, PredictionParams.OptionalStartTime.GetValue().FrameCount);
+		}
+		else
+		{
+			FutureTimeStep.BaseSimTimeMs = FMath::Max(0.0, CachedLastSimTickTimeStep.BaseSimTimeMs);
+			FutureTimeStep.ServerFrame   = FMath::Max(0, CachedLastSimTickTimeStep.ServerFrame);
+		}
 
 		if (const UBaseMovementMode* CurrentMovementMode = GetMovementMode())
 		{
@@ -2319,6 +2407,8 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 
 				for (int32 i = 0; i < PredictionParams.NumPredictionSamples; ++i)
 				{
+					Simulation->RollbackBlackboard->BeginPredictionFrame(FutureTimeStep);
+
 					// If no further inputs are specified, the previous input cmd will continue to be used
 					if (i < PredictionParams.OptionalInputCmds.Num())
 					{
@@ -2343,7 +2433,7 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 
 					// Generate next move from current step state
 					FProposedMove StepMove;
-					CurrentMovementMode->GenerateMove(StepState, FutureTimeStep, StepMove);
+					CurrentMovementMode->GenerateMove(SimContext, StepState, FutureTimeStep, StepMove);
 
 					// Advance state based on move
 					StepSyncState->SetTransforms_WorldSpace(StepSyncState->GetLocation_WorldSpace() + (StepMove.LinearVelocity * PredictionParams.SecondsPerSample),
@@ -2377,9 +2467,20 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 					SetGravityOverride(bOrigHasGravityOverride, OrigGravityAccelOverride);
 				}
 
+				Simulation->RollbackBlackboard->EndPrediction();
+
 				return OutSamples;
 			}
 		}
+	}
+
+	
+	// Editor/editor preview worlds i.e. thumbnails/blueprint actor previews have undefined init orders. We can skip warning in those cases.
+	// TODO Revisit if we expect/need trajectory to work in an editor preview world.
+	const UWorld* World = GetWorld();
+	if (World && World->WorldType != EWorldType::EditorPreview && World->WorldType != EWorldType::Editor)
+	{
+		UE_LOGF(LogMover, Warning, "Cannot predict trajectory on a MoverComponent that is not initialized. Returning defaulted samples. Actor: %ls  Initialized? %i BegunPlay? %i BeingDestroyed? %i WorldType: %ls", *GetNameSafe(GetOwner()), HasBeenInitialized(), HasBegunPlay(), IsBeingDestroyed(), LexToString(World->WorldType));
 	}
 
 	TArray<FTrajectorySampleInfo> BlankDefaultSamples;
@@ -2392,6 +2493,17 @@ FName UMoverComponent::GetMovementModeName() const
 { 
 	return MoverSyncStateDoubleBuffer.GetReadable().MovementMode;
 }
+
+FName UMoverComponent::GetNextMovementModeName() const
+{
+	if (Simulation)
+	{
+		return Simulation->GetNextModeName();
+	}
+
+	return GetMovementModeName();
+}
+
 
 const UBaseMovementMode* UMoverComponent::GetMovementMode() const
 {
@@ -2589,7 +2701,7 @@ bool UMoverComponent::MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogi
 		}
 		else
 		{
-			UE_LOG(LogMover, Warning, TEXT("%s activation was queued on %s but the move was NOT queued since it did not have valid data. InstancedDataStructType on Move Logic needs to be a FLayeredMoveInstancedData or child struct of."),
+			UE_LOGF(LogMover, Warning, "%ls activation was queued on %ls but the move was NOT queued since it did not have valid data. InstancedDataStructType on Move Logic needs to be a FLayeredMoveInstancedData or child struct of.",
 				*MoveLogicClass->GetName(),
 				*GetOwner()->GetName());
 			
@@ -2598,7 +2710,7 @@ bool UMoverComponent::MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogi
 	}
 	else
 	{
-		UE_LOG(LogMover, Warning, TEXT("%s activation was queued on %s and the move was not registered. Any move activated on a MoverComponent Needs to be Registered with the MoverCompoent. The layered move will not be queued for activation."),
+		UE_LOGF(LogMover, Warning, "%ls activation was queued on %ls and the move was not registered. Any move activated on a MoverComponent Needs to be Registered with the MoverCompoent. The layered move will not be queued for activation.",
 			*MoveLogicClass->GetName(),
 			*GetOwner()->GetName());
 			
@@ -2606,7 +2718,11 @@ bool UMoverComponent::MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogi
 	}
 	
 	const TSharedPtr<FLayeredMoveInstance> ActiveMoveToQueue = MakeShared<FLayeredMoveInstance>(QueuedInstancedData.ToSharedRef(), ActiveMoveLogic);
-	ModeFSM->QueueActiveLayeredMove(ActiveMoveToQueue);
+
+	if (Simulation)
+	{
+		Simulation->QueueLayeredMoveInstance(ActiveMoveToQueue);
+	}
 	
 	return true;
 }
@@ -2615,6 +2731,13 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 {
 	CachedLastSimTickTimeStep = TimeStep;
 
+	// Keep CachedNewestSimTickTimeStep up to date for backends (e.g. ChaosMover) that drive
+	// the mover via SetSimulationOutput rather than SimulationTick.
+	if (TimeStep.ServerFrame > CachedNewestSimTickTimeStep.ServerFrame || TimeStep.BaseSimTimeMs > CachedNewestSimTickTimeStep.BaseSimTimeMs)
+	{
+		CachedNewestSimTickTimeStep = TimeStep;
+	}
+
 	CachedLastUsedInputCmd = OutputData.LastUsedInputCmd;
 
 	FMoverSyncState& BufferedSyncState = MoverSyncStateDoubleBuffer.GetWritable();
@@ -2622,6 +2745,30 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 	LastMoverDefaultSyncState = BufferedSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	MoverSyncStateDoubleBuffer.Flip();
 
+	// Replace the tag snapshot wholesale before dispatching events, so GetGameplayTags() is always consistent.
+	// Preserve the previous snapshot to detect drift, i.e. tags that changed due to a correction and have no corresponding event.
+	const FGameplayTagContainer PreviousGameplayTags = InternalGameplayTags;
+	InternalGameplayTags = OutputData.InternalGameplayTags;
+	RebuildAllGameplayTags();
+
+	DispatchUnexpectedTagDriftEvents(PreviousGameplayTags, InternalGameplayTags, OutputData.Events, TimeStep);
+
+	DispatchSimulationEvents(OutputData);
+
+	// This is for things like the ground info that we want to cache and interpolate but isn't part of the networked sync state.
+	// AdditionalOutputData is generic because ground info might not be useful for platforms, say, but platforms may want to store something else.
+	SetAdditionalSimulationOutput(OutputData.AdditionalOutputData);
+
+	// Flush montage states immediately after additional output is set, this drives the position of animation progress (in sim master mode)
+	// or adjusts their position to prevent drift (when GT is allowed to predictively start playing montages, non sim master mode)
+	if (const FMoverSimDrivenMontageData* MontageData = OutputData.AdditionalOutputData.FindDataByType<FMoverSimDrivenMontageData>())
+	{
+		FlushMontageStates(*MontageData);
+	}
+}
+
+void UMoverComponent::DispatchSimulationEvents(const UE::Mover::FSimulationOutputData& OutputData)
+{
 	for (const TSharedPtr<FMoverSimulationEventData>& EventData : OutputData.Events)
 	{
 		if (const FMoverSimulationEventData* Data = EventData.Get())
@@ -2629,10 +2776,128 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 			DispatchSimulationEvent(*Data);
 		}
 	}
+}
 
-	// This is for things like the ground info that we want to cache and interpolate but isn't part of the networked sync state.
-	// AdditionalOutputData is generic because ground info might not be useful for platforms, say, but platforms may want to store something else.
-	SetAdditionalSimulationOutput(OutputData.AdditionalOutputData);
+void UMoverComponent::DispatchGameplayTagTransitionEvents(const FGameplayTagContainer& PreviousTags, const FGameplayTagContainer& NewTags, const TArray<TSharedPtr<FMoverSimulationEventData>>& EventsToSkip, const FMoverTimeStep& TimeStep)
+{
+	const FMoverEventContext EventContext(TimeStep);
+
+	for (const FGameplayTag& Tag : PreviousTags)
+	{
+		if (!NewTags.HasTagExact(Tag))
+		{
+			const bool bAlreadyCovered = EventsToSkip.ContainsByPredicate([&Tag](const TSharedPtr<FMoverSimulationEventData>& E)
+			{
+				const FMoverGameplayTagChangeEventData* TagEvent = E.IsValid() ? E->CastTo<FMoverGameplayTagChangeEventData>() : nullptr;
+				return TagEvent && !TagEvent->bWasAdded && TagEvent->Tag == Tag;
+			});
+
+			if (!bAlreadyCovered)
+			{
+				if (ExternalGameplayTags.HasTagExact(Tag))
+				{
+					UE_LOGF(LogMover, Verbose, "Gameplay tag '%ls' removed event suppressed on frame %d - tag is also held externally.", *Tag.ToString(), TimeStep.ServerFrame);
+				}
+				else
+				{
+					OnGameplayTagRemoved.Broadcast(Tag, EventContext, /* bIsExternalTag = */ false);
+				}
+			}
+		}
+	}
+
+	for (const FGameplayTag& Tag : NewTags)
+	{
+		if (!PreviousTags.HasTagExact(Tag))
+		{
+			const bool bAlreadyCovered = EventsToSkip.ContainsByPredicate([&Tag](const TSharedPtr<FMoverSimulationEventData>& E)
+			{
+				const FMoverGameplayTagChangeEventData* TagEvent = E.IsValid() ? E->CastTo<FMoverGameplayTagChangeEventData>() : nullptr;
+				return TagEvent && TagEvent->bWasAdded && TagEvent->Tag == Tag;
+			});
+
+			if (!bAlreadyCovered)
+			{
+				if (ExternalGameplayTags.HasTagExact(Tag))
+				{
+					UE_LOGF(LogMover, Verbose, "Gameplay tag '%ls' added event suppressed on frame %d - tag is also held externally.", *Tag.ToString(), TimeStep.ServerFrame);
+				}
+				else
+				{
+					OnGameplayTagAdded.Broadcast(Tag, EventContext, /* bIsExternalTag = */ false);
+				}
+			}
+		}
+	}
+}
+
+void UMoverComponent::DispatchUnexpectedTagDriftEvents(const FGameplayTagContainer& PreviousTags, const FGameplayTagContainer& NewTags, const TArray<TSharedPtr<FMoverSimulationEventData>>& Events, const FMoverTimeStep& TimeStep)
+{
+	const AActor* DebugOwner = GetOwner();
+	const UWorld* DebugWorld = DebugOwner ? DebugOwner->GetWorld() : nullptr;
+	const FString DebugActorName = FString::Printf(TEXT("%s[%s]"), *GetNameSafe(DebugOwner), DebugWorld ? *DebugWorld->GetOutermost()->GetName() : TEXT("null"));
+	const FString DebugActorRole = DebugOwner ? UEnum::GetValueAsString(TEXT("Engine.ENetRole"), DebugOwner->GetLocalRole()) : FString(TEXT("null"));
+
+	// Every change between PreviousTags and NewTags should ideally be accounted for by a corresponding
+	// FMoverGameplayTagChangeEventData in the simulation output events. These two sources of truth -
+	// the PT snapshot and the PT event log - are both produced by the same simulation tick and should
+	// always agree. Any divergence is flagged as PT/GT drift via an ensure and a warning log.
+	//
+	// Exception: during resimulation the GT's tag history may be discontinuous. Events that were
+	// in flight before the rollback are pruned, and the PT may not re-emit them if its own
+	// LastKnownGameplayTags was already at the post-transition state when the rollback fired
+	// (e.g. a prediction that reached IsOnGround is rolled back to a frame where the authority
+	// also has IsOnGround, so the PT sees no diff and produces no events). The GT then observes
+	// a tag change with no covering event, which is an expected consequence of the rollback
+	// correction rather than a real PT/GT mismatch.
+	//
+	// In all cases we recover by emitting the missing events via DispatchGameplayTagTransitionEvents.
+	if (!TimeStep.bIsResimulating)
+	{
+		for (const FGameplayTag& Tag : PreviousTags)
+		{
+			if (!NewTags.HasTagExact(Tag))
+			{
+				const bool bAlreadyCovered = Events.ContainsByPredicate([&Tag](const TSharedPtr<FMoverSimulationEventData>& E)
+				{
+					const FMoverGameplayTagChangeEventData* TagEvent = E.IsValid() ? E->CastTo<FMoverGameplayTagChangeEventData>() : nullptr;
+					return TagEvent && !TagEvent->bWasAdded && TagEvent->Tag == Tag;
+				});
+
+				if (!bAlreadyCovered)
+				{
+					ensureMsgf(false, TEXT("Gameplay tag '%s' was removed on frame %d without a corresponding simulation event - possible PT/GT drift [Actor=%s Role=%s]"), *Tag.ToString(), TimeStep.ServerFrame, *DebugActorName, *DebugActorRole);
+					UE_LOGF(LogMover, Warning, "Gameplay tag '%ls' was removed on frame %d without a corresponding simulation event - possible PT/GT drift [Actor=%ls Role=%ls]", *Tag.ToString(), TimeStep.ServerFrame, *DebugActorName, *DebugActorRole);
+
+					// Mover Gameplay Tag Logging
+					LogGameplayTagDriftDetect(DebugActorName, *DebugActorRole, TimeStep, Tag, /* bWasAdded= */ false, Events, PreviousTags, NewTags);
+				}
+			}
+		}
+
+		for (const FGameplayTag& Tag : NewTags)
+		{
+			if (!PreviousTags.HasTagExact(Tag))
+			{
+				const bool bAlreadyCovered = Events.ContainsByPredicate([&Tag](const TSharedPtr<FMoverSimulationEventData>& E)
+				{
+					const FMoverGameplayTagChangeEventData* TagEvent = E.IsValid() ? E->CastTo<FMoverGameplayTagChangeEventData>() : nullptr;
+					return TagEvent && TagEvent->bWasAdded && TagEvent->Tag == Tag;
+				});
+
+				if (!bAlreadyCovered)
+				{
+					ensureMsgf(false, TEXT("Gameplay tag '%s' was added on frame %d without a corresponding simulation event - possible PT/GT drift [Actor=%s Role=%s]"), *Tag.ToString(), TimeStep.ServerFrame, *DebugActorName, *DebugActorRole);
+					UE_LOGF(LogMover, Warning, "Gameplay tag '%ls' was added on frame %d without a corresponding simulation event - possible PT/GT drift [Actor=%ls Role=%ls]", *Tag.ToString(), TimeStep.ServerFrame, *DebugActorName, *DebugActorRole);
+
+					// Mover Gameplay Tag Logging
+					LogGameplayTagDriftDetect(DebugActorName, *DebugActorRole, TimeStep, Tag, /* bWasAdded= */ true, Events, PreviousTags, NewTags);
+				}
+			}
+		}
+	}
+
+	DispatchGameplayTagTransitionEvents(PreviousTags, NewTags, Events, TimeStep);
 }
 
 void UMoverComponent::DispatchSimulationEvent(const FMoverSimulationEventData& EventData)
@@ -2664,7 +2929,7 @@ void UMoverComponent::ProcessSimulationEvent(const FMoverSimulationEventData& Ev
 				UBaseMovementMode* PrevMode = PrevModePtr->Get();
 				if (PrevMode && PrevMode->bSupportsAsync)
 				{
-					PrevMode->Deactivate_External();
+					PrevMode->Deactivate_External(EventData.Context);
 				}
 			}
 		}
@@ -2676,7 +2941,7 @@ void UMoverComponent::ProcessSimulationEvent(const FMoverSimulationEventData& Ev
 				UBaseMovementMode* NewMode = NewModePtr->Get();
 				if (NewMode && NewMode->bSupportsAsync)
 				{
-					NewMode->Activate_External();
+					NewMode->Activate_External(EventData.Context);
 				}
 			}
 		}
@@ -2691,53 +2956,233 @@ void UMoverComponent::ProcessSimulationEvent(const FMoverSimulationEventData& Ev
 	{
 		OnTeleportFailed.Broadcast(TeleportFailedEventData->FromLocation, TeleportFailedEventData->FromRotation, TeleportFailedEventData->ToLocation, TeleportFailedEventData->ToRotation, TeleportFailedEventData->TeleportFailureReason);
 	}
+	else if (const FMoverGameplayTagChangeEventData* TagStateChangeData = EventData.CastTo<FMoverGameplayTagChangeEventData>())
+	{
+		if (TagStateChangeData->bWasAdded)
+		{
+			if (ExternalGameplayTags.HasTagExact(TagStateChangeData->Tag))
+			{
+				UE_LOGF(LogMover, Verbose, "Simulation gameplay tag '%ls' added but tag is already active externally - event suppressed to avoid a duplicate added event.", *TagStateChangeData->Tag.ToString());
+			}
+			else
+			{
+				OnGameplayTagAdded.Broadcast(TagStateChangeData->Tag, TagStateChangeData->Context, TagStateChangeData->bIsExternalTag);
+			}
+		}
+		else
+		{
+			if (ExternalGameplayTags.HasTagExact(TagStateChangeData->Tag))
+			{
+				UE_LOGF(LogMover, Verbose, "Simulation gameplay tag '%ls' removed but tag is still active externally - event suppressed to avoid a duplicate removed event.", *TagStateChangeData->Tag.ToString());
+			}
+			else
+			{
+				OnGameplayTagRemoved.Broadcast(TagStateChangeData->Tag, TagStateChangeData->Context, TagStateChangeData->bIsExternalTag);
+			}
+		}
+	}
+}
+
+FGameplayTagContainer UMoverComponent::GetGameplayTags() const
+{
+	if ((BackendLiaisonComp && BackendLiaisonComp->IsAsync()) || MoverComponentCVars::UseSnapshotGameplayTagsForSyncBackend != 0)
+	{
+		return AllGameplayTags;
+	}
+
+	FGameplayTagContainer LiveTags;
+	CollectGameplayTagsFromSyncState(MoverSyncStateDoubleBuffer.GetReadable(), LiveTags);
+	LiveTags.AppendTags(ExternalGameplayTags);
+	return LiveTags;
+}
+
+void UMoverComponent::RebuildAllGameplayTags()
+{
+	AllGameplayTags = InternalGameplayTags;
+	AllGameplayTags.AppendTags(ExternalGameplayTags);
+}
+
+void UMoverComponent::CollectGameplayTagsFromSyncState(const FMoverSyncState& SyncState, FGameplayTagContainer& OutTags) const
+{
+	if (const UBaseMovementMode* ActiveMovementMode = FindMovementModeByName(SyncState.MovementMode))
+	{
+		ActiveMovementMode->GetGameplayTags(OutTags);
+	}
+
+	for (auto ModifierIt = SyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierIt; ++ModifierIt)
+	{
+		if (const TSharedPtr<FMovementModifierBase> Modifier = *ModifierIt)
+		{
+			Modifier->GetGameplayTags(OutTags);
+		}
+	}
+
+	for (const TSharedPtr<FLayeredMoveBase>& LayeredMove : SyncState.LayeredMoves.GetActiveMoves())
+	{
+		if (LayeredMove.IsValid())
+		{
+			LayeredMove->GetGameplayTags(OutTags);
+		}
+	}
 }
 
 void UMoverComponent::SetAdditionalSimulationOutput(const FMoverDataCollection& Data)
 {
-
 }
 
-
-void UMoverComponent::CheckForExternalMovement(const FMoverTickStartData& SimStartingData)
+void UMoverComponent::FlushMontageStates(const FMoverSimDrivenMontageData& MontageData)
 {
-	if (!bWarnOnExternalMovement && !bAcceptExternalMovement)
+	UAnimInstance* AnimInstance = nullptr;
+	if (const USkeletalMeshComponent* MeshComp = Cast<USkeletalMeshComponent>(GetPrimaryVisualComponent()))
+	{
+		AnimInstance = MeshComp->GetAnimInstance();
+	}
+
+	// Apply all entries present in the latest simulation snapshot
+	TSet<UAnimMontage*> SeenMontages;
+	SeenMontages.Reserve(MontageData.MontageStates.Num());
+	for (const FMoverSimDrivenMontageEntry& Entry : MontageData.MontageStates)
+	{
+		SeenMontages.Add(Entry.Montage);
+		ApplyMontageEntry(Entry, AnimInstance);
+	}
+
+	// Stop any montages that disappeared from simulation output without a normal finish signal (abrupt cancel)
+	TArray<UAnimMontage*> ToRemove;
+	for (const auto& [Montage, LastEntry] : DrivenMontageStateMap)
+	{
+		if (!SeenMontages.Contains(Montage))
+		{
+			if (!LastEntry.bShouldBlendOut && !LastEntry.bIsFinished)
+			{
+				// Abrupt cancellation -- no lifecycle signal was sent by the simulation, hard stop
+				StopDrivenMontage(LastEntry, AnimInstance);
+			}
+			ToRemove.Add(Montage);
+		}
+	}
+	for (UAnimMontage* Montage : ToRemove)
+	{
+		DrivenMontageStateMap.Remove(Montage);
+	}
+}
+
+void UMoverComponent::ApplyMontageEntry(const FMoverSimDrivenMontageEntry& Entry, UAnimInstance* AnimInstance)
+{
+	// Read previous state before updating so we can detect edge transitions
+	const FMoverSimDrivenMontageEntry* Previous = DrivenMontageStateMap.Find(Entry.Montage);
+	const bool bWasBlendOutTriggered = Previous ? Previous->bShouldBlendOut : false;
+
+	// Always update to the latest simulation state
+	DrivenMontageStateMap.FindOrAdd(Entry.Montage) = Entry;
+
+	if (!AnimInstance || !Entry.Montage)
 	{
 		return;
 	}
 
-	if (const FMoverDefaultSyncState* StartingSyncState = SimStartingData.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
-	{		
-		if (StartingSyncState->GetMovementBase())
+	// In async mode. when the simulation owns montage position, PlayRate is held at 0 between flushes
+	// so the GT tick cannot advance position independently. We use SetNextPositionWithEvents to
+	// move the montage to the sim-authoritative position and fire notifies for the traversed range;
+	// this also drains any accumulated FMontageSubStepper::TimeRemaining, preventing the overshoot
+	// that occurs when Advance() is called directly with PlayRate locked at 0.
+	// In non-async mode the GT tick is the sole driver of position so we leave it alone entirely.
+	if (IsBackendAsync())
+	{
+		// GetInstanceForMontage returns the instance even while blending out, which we need
+		// so position stays correct through the entire blend-out window.
+		FAnimMontageInstance* MontageInst = AnimInstance->GetInstanceForMontage(Entry.Montage);
+		if (!MontageInst && !Previous)
 		{
-			return;	// TODO: need alternative handling of movement checks when based on another object
+			// Montage not yet started on the GT. Start with rate 1 (PlayRate=0 is not guaranteed
+			// to create an active instance), then lock to 0 so the anim graph cannot advance
+			// between this call and our SetPlayRate below -- we are in the game thread flush path.
+			AnimInstance->Montage_Play(Entry.Montage, /* InPlayRate= */ 1.f);
+			MontageInst = AnimInstance->GetInstanceForMontage(Entry.Montage);
 		}
 
-		const FTransform& ComponentTransform = UpdatedComponent->GetComponentTransform();
-
-		if (!ComponentTransform.GetLocation().Equals(StartingSyncState->GetLocation_WorldSpace()))
+		if (MontageInst)
 		{
-			if (bWarnOnExternalMovement)
+			if (MoverCVars::bEnableAsyncMontageSimMaster)
 			{
-				UE_LOG(LogMover, Warning, TEXT("%s %s: Simulation start location (%s) disagrees with actual mover component location (%s). This indicates movement of the component out-of-band with the simulation, and may cause poor quality motion."),
-					*GetNameSafe(GetOwner()),
-					*StaticEnum<ENetRole>()->GetValueAsString(GetOwnerRole()),
-					*StartingSyncState->GetLocation_WorldSpace().ToCompactString(),
-					*UpdatedComponent->GetComponentLocation().ToCompactString());
+				if (!Previous)
+				{
+					// First encounter: jump directly to the sim-authoritative position and lock.
+					// SetNextPositionWithEvents(0, CurrentPosition) would fire notifies for the
+					// entire range [0, CurrentPosition), retroactively triggering notifies the
+					// move started past. SetPosition bypasses that. No TimeRemaining has
+					// accumulated yet (montage was just created by Montage_Play above), so
+					// skipping the FMontageSubStepper drain path is safe here.
+					MontageInst->SetPosition(Entry.CurrentPosition);
+					MontageInst->SetPlayRate(0.f);
+				}
+				else
+				{
+					// Subsequent frames: advance with events so notifies fire for the traversed
+					// range and any accumulated FMontageSubStepper::TimeRemaining is drained,
+					// preventing the overshoot that Advance() causes with PlayRate locked at 0.
+					MontageInst->SetNextPositionWithEvents(Previous->CurrentPosition, Entry.CurrentPosition);
+				}
 			}
-
-			if (bAcceptExternalMovement)
+			else
 			{
-				FMoverDefaultSyncState* MutableSyncState = const_cast<FMoverDefaultSyncState*>(StartingSyncState);
-
-				MutableSyncState->SetTransforms_WorldSpace(ComponentTransform.GetLocation(), 
-				                                           ComponentTransform.GetRotation().Rotator(),
-				                                           MutableSyncState->GetVelocity_WorldSpace(),
-				                                           MutableSyncState->GetAngularVelocityDegrees_WorldSpace());
+				// GT-playing mode: snap the montage position to the sim value at each flush but
+				// leave PlayRate unlocked so the anim graph animates bones freely between flushes.
+				MontageInst->SetPosition(Entry.CurrentPosition);
 			}
 		}
 	}
+
+	// Trigger blend-out once on the first simulation substep that signals it.
+	// In async mode the blend-out is always a natural completion driven by the simulation,
+	// so pass bInterrupt=false. UAnimInstance::Montage_Stop always passes bInterrupt=true,
+	// which would fire OnInterrupted instead of OnBlendOut/OnCompleted.
+	if (Entry.bShouldBlendOut && !bWasBlendOutTriggered)
+	{
+		if (IsBackendAsync())
+		{
+			if (FAnimMontageInstance* MontageInst = AnimInstance->GetInstanceForMontage(Entry.Montage))
+			{
+				MontageInst->Stop(FAlphaBlend(Entry.BlendOutTimeSeconds), /* bInterrupt= */ false);
+			}
+		}
+		else
+		{
+			AnimInstance->Montage_Stop(Entry.BlendOutTimeSeconds, Entry.Montage);
+		}
+	}
+	else if (Entry.bIsFinished && !Entry.bShouldBlendOut)
+	{
+		// Montage played to natural completion with no blend-out phase configured.
+		if (IsBackendAsync())
+		{
+			if (FAnimMontageInstance* MontageInst = AnimInstance->GetInstanceForMontage(Entry.Montage))
+			{
+				MontageInst->Stop(FAlphaBlend(0.f), /* bInterrupt= */ false);
+			}
+		}
+		else
+		{
+			AnimInstance->Montage_Stop(0.f, Entry.Montage);
+		}
+	}
+
+	// Remove from tracking once the simulation marks the move as fully done
+	if (Entry.bIsFinished)
+	{
+		DrivenMontageStateMap.Remove(Entry.Montage);
+	}
 }
+
+void UMoverComponent::StopDrivenMontage(const FMoverSimDrivenMontageEntry& LastEntry, UAnimInstance* AnimInstance)
+{
+	if (AnimInstance && LastEntry.Montage)
+	{
+		AnimInstance->Montage_Stop(0.f, LastEntry.Montage);
+	}
+}
+
+
 
 
 #undef LOCTEXT_NAMESPACE

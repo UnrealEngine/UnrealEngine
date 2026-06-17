@@ -20,7 +20,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IRenameableExtension)
 
-	virtual ~IRenameableExtension(){}
+	virtual ~IRenameableExtension()= default;
 
 	FSimpleMulticastDelegate& OnRenameRequested() { return RenameRequestedEvent; }
 

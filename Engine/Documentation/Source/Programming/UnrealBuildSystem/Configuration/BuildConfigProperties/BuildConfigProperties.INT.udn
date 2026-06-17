@@ -2,7 +2,7 @@ Availability: NoPublish
 Title: Build Configuration Properties Page
 Crumbs:
 Description: This is a procedurally generated markdown page.
-Version: 5.7
+Version: 5.8
 
 ### BuildConfiguration
 
@@ -52,10 +52,14 @@ $ bUseUnityBuild : Whether to unify C++ code into larger files for faster compil
 
 $ bForceUnityBuild : Whether to force C++ source files to be combined into larger files for faster compilation.
 
+$ bParallelMakefileGeneration : Whether to generate target makefiles in parallel.
+
 $ UnsafeTypeCastWarningLevel : Indicates what warning/error level to treat unsafe type casts as on platforms that support it (e.g., double->float or int64->int32) MSVC - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-levels-3-and-4-c4244 4244 - conversion from 'type1' to 'type2', possible loss of data 44244 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-1-c4838 4838 - conversion from 'type1' to 'type2' requires a narrowing conversion 44838 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wfloat-conversion https://clang.llvm.org/docs/DiagnosticsReference.html#wimplicit-float-conversion https://clang.llvm.org/docs/DiagnosticsReference.html#wimplicit-int-conversion https://clang.llvm.org/docs/DiagnosticsReference.html#wc-11-narrowing 
     * To enable (too many hits right now) https://clang.llvm.org/docs/DiagnosticsReference.html#wshorten-64-to-32 https://clang.llvm.org/docs/DiagnosticsReference.html#wsign-conversion
 
 $ UndefinedIdentifierWarningLevel : Indicates what warning/error level to treat undefined identifiers in conditional expressions. MSVC - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4668 4668 - 'symbol' is not defined as a preprocessor macro, replacing with '0' for 'directives' 44668 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wundef
+
+$ UnreachableCodeWarningLevel : Indicates what warning/error level to treat unreachable code. MSVC - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4702 4702 - unreachable code 44702 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wunreachable-code-aggressive
 
 $ SwitchUnhandledEnumeratorWarningLevel : Indicates what warning/error level to treat unhandled enumerators in switches on enumeration-typed values. MSVC - 4061 - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4061 44061 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wswitch-enum
 
@@ -83,6 +87,8 @@ $ bDebugBuildsActuallyUseDebugCRT : Enables the debug C++ runtime (CRT) for debu
 
 $ bLegalToDistributeBinary : Whether the output from this target can be publicly distributed, even if it has dependencies on modules that are in folders with special restrictions (eg. CarefullyRedist, NotForLicensees, NoRedist).
 
+$ bBuildAllModules : Build all the modules that are valid for this target type. Used for CIS and making installed engine builds.
+
 $ bUseVerseBPVM : Whether to use the BPVM to run Verse.
 
 $ bForceNoAutoRTFMCompiler : Whether to use force AutoRTFM Clang compiler off.
@@ -93,19 +99,29 @@ $ bAutoRTFMVerify : Whether to run LLVM verification after the AutoRTFM compiler
 
 $ bAutoRTFMClosedStaticLinkage : Whether to link closed function declarations statically.
 
+$ bAutoRTFMRedirectionInstrumentation : Whether to instrument all memory accesses for redirection.
+
 $ bUseInlining : Enable inlining for all modules.
 
 $ bWithLiveCoding : Whether to enable support for live coding
 
 $ bUseDebugLiveCodingConsole : Whether to enable support for live coding
 
+$ bUseSparseSetStrictMode : If enabled sparse set will have additional runtime checks against usage that conflicts with compact sets. This can be used to catch
+
+$ bUseCompactSetAsDefault : By default TSparseSet is used as the underlying TSet container. Use this flag to change that to use TCompactSet instead.
+
 $ bUseXGEController : Whether the XGE controller worker and modules should be included in the engine build. These are required for distributed shader compilation using the XGE interception interface.
+
+$ bIncludeHeaders : Adds header files in included modules to the build.
 
 $ bAlwaysUseUnityForGeneratedFiles : Whether to force generated files to be placed in a unity file even when unity files are otherwise disabled. It is not recommended to disable this unless debugging issues with UHT file generation.
 
 $ bUseAdaptiveUnityBuild : Use a heuristic to determine which files are currently being iterated on and exclude them from unity blobs. This results in faster incremental compile times. For Perforce repositories, the current implementation uses the read-only flag to distinguish the working set, assuming that files will be made writable by the source control system if they are being modified. For Git repositories, the implementation uses the git status command. Source code archives downloaded from Git as .zip files are not supported.
 
 $ bAdaptiveUnityDisablesOptimizations : Disable optimization for files that are in the adaptive non-unity working set.
+
+$ AdaptiveUnityDisablesOptimizationsConfigurations : Disable optimizations for files that are in the adaptive non-unity working set for the given configurations.
 
 $ bAdaptiveUnityDisablesPCH : Disables force-included PCHs for files that are in the adaptive non-unity working set.
 
@@ -157,7 +173,7 @@ $ bUseVFS : Experimental work in progress: Set flags to use toolchain virtual fi
 
 $ CacheSalt : Salt value to modify cache bucket calculation, can be used to invalidate cached actions outputs
 
-$ bChainPCHs : Whether PCHs should be chained when compiling with clang.
+$ bChainPCHs : Whether PCHs should be chained when compiling with clang. Note: The earliest PCH a header is included in the chain will be included, so if there is a mismatch in preprocessor state this can cause an unexpected version of a header to be included. Currently disabled as this is the case.
 
 $ bForceIncludePCHHeadersForGenCppFilesWhenPCHIsDisabled : Whether PCH headers should be force included for gen.cpp files when PCH is disabled.
 
@@ -221,6 +237,8 @@ $ CrashDiagnosticDirectory : Directory where to put crash report files for platf
 
 $ bCheckSystemHeadersForModification : Whether headers in system paths should be checked for modification when determining outdated actions.
 
+$ bDisableLinking : Whether to disable linking for this target.
+
 $ bFlushBuildDirOnRemoteMac : Whether to clean Builds directory on a remote Mac before building.
 
 $ bPrintToolChainTimingInfo : Whether to write detailed timing info from the compiler and linker.
@@ -241,6 +259,8 @@ $ CStandard : Which C standard to use for compiling this target
 
 $ MinCpuArchX64 : Direct the compiler to generate AVX instructions wherever SSE or AVX intrinsics are used, on the x64 platforms that support it. Ignored for arm64. Note that by enabling this you are changing the minspec for the target platform, and the resultant executable will crash on machines without AVX support.
 
+$ bMinCpuArchAPX : Direct the compiler to compile with APX support for X64. Note that by enabling this you are changing the minspec for the PC platform, and the resultant executable will crash on machines without APX support.
+
 $ MinArm64CpuTarget : Select a minimum ARM64 target CPU. This will change what ARMv8(9)-A ISA + extension code will be compiled for. Changing it from default will guarantee not to work on all ARM64 CPUs. Currently supported by clang compiler only
 
 $ bDetailedUnityFiles : Whether to add additional information to the unity files, such as '_of_X' in the file name. Not recommended.
@@ -248,10 +268,6 @@ $ bDetailedUnityFiles : Whether to add additional information to the unity files
 $ bDisableDebugInfo : Whether to globally disable debug info generation; Obsolete, please use TargetRules.DebugInfoMode instead
 
 $ bUndefinedIdentifierErrors : Forces the use of undefined identifiers in conditional expressions to be treated as errors.
-
-$ ActionStallReportTime : Number of second of no completed actions to trigger an action stall report. If zero, stall reports will not be enabled.
-
-$ ActionStallTerminateTime : Number of second of no completed actions to trigger to terminate the queue. If zero, force termination not be enabled.
 
 $ bPrioritizeDependencyScanning : When enabled, dependency scanning is prioritized to avoid being slowed down by running local jobs.
 
@@ -262,6 +278,14 @@ $ bXGENoWatchdogThread : Whether to use the no_watchdog_thread option to prevent
 $ bShowXGEMonitor : Whether to display the XGE build monitor.
 
 $ bStopXGECompilationAfterErrors : When enabled, XGE will stop compiling targets after a compile error occurs.  Recommended, as it saves computing resources for others.
+
+$ bShowTimeline : If set and tool execution was successful, then display an unreal build tool script execution timeline summary. If unset or the tool execution failed, print the same information silently to the log.
+
+$ TempDirectory : If set TMP\TEMP will be overidden to this directory, each process will create a unique subdirectory in this folder.
+
+$ bDeleteTempDirectory : If set the application temp directory will be deleted on exit, only when running with a single instance mutex.
+
+$ bUseIpv6 : Whether telemetry/horde should use ipv6 or not. If network does not support ipv6 then using ipv6 can cause multi-second stalls
 
 $ BaseLogFileName : Specifies the file to use for logging.
 
@@ -279,17 +303,23 @@ $ bEnableThreadSanitizer : Enables thread sanitizer (TSan).
 
 $ bEnableUndefinedBehaviorSanitizer : Enables undefined behavior sanitizer (UBSan)
 
+$ bUsePortableToolchain : Experimental: Enable portable toolchain for distributed compilation. Separates SDK-dependent files (local) from portable files (remote). Requires Auto SDK (UE_SDKS_ROOT).
+
 $ bUseDSYMFiles : Enables the generation of .dsym files. This can be disabled to enable faster iteration times during development.
 
 $ bEnableLibFuzzer : Enables LibFuzzer.
 
 $ bEnableMemorySanitizer : Enables memory sanitizer (MSan)
 
+$ bEnableAutoRTFMSanitizer : Enables AutoRTFM sanitizer (AutoRTFMSan)
+
 $ bTuneDebugInfoForLLDB : Turns on tuning of debug info for LLDB
 
 $ bDisableDumpSyms : Whether to globally disable calling dump_syms
 
 $ bDisableStripSymbols : Whether to globally skip symbol stripping
+
+$ bLinuxSampleBasedPGO : If specified along with -PGOProfile, use sample-based PGO instead of instrumented.
 
 $ bEnableInstrumentation : Enables instrumentation.
 
@@ -303,15 +333,11 @@ $ bUsePerFileIntellisense : Whether to generate per-file intellisense data.
 
 $ bEditorDependsOnShaderCompileWorker : Whether to include a dependency on ShaderCompileWorker when generating project files for the editor.
 
-$ bShowTimeline : If set and tool execution was successful, then display an unreal build tool script execution timeline summary. If unset or the tool execution failed, print the same information silently to the log.
-
-$ TempDirectory : If set TMP\TEMP will be overidden to this directory, each process will create a unique subdirectory in this folder.
-
-$ bDeleteTempDirectory : If set the application temp directory will be deleted on exit, only when running with a single instance mutex.
-
 ### UEBuildConfiguration
 
 $ bForceHeaderGeneration : If true, force header regeneration. Intended for the build machine.
+
+$ bEnableUHTInputCache : If true, enable the UHT input cache for both reading and writing
 
 $ bDoNotBuildUHT : If true, do not build UHT, assume it is already built.
 
@@ -369,6 +395,8 @@ $ PCHMemoryAllocationFactor : Determines the amount of memory that the compiler 
 
 $ AdditionalLinkerOptions : Allow the target to specify extra options for linking that aren't otherwise noted here
 
+$ bSyntaxCheckOnly : Tells the compiler to check only the syntax of the source files on the command line. (/Zs)
+
 $ bReducedOptimizeHugeFunctions : Whether to reduce optimizations for huge functions over an instruction threshold to improve compile time https://devblogs.microsoft.com/cppblog/msvc-backend-updates-in-visual-studio-2019-versions-16-3-and-16-4/
 
 $ ReducedOptimizeHugeFunctionsThreshold : The instruction threshold to use when reducing optimizations for huge functions, default 20000.
@@ -376,8 +404,6 @@ $ ReducedOptimizeHugeFunctionsThreshold : The instruction threshold to use when 
 $ bClangTimeTrace : (Experimental) Appends the -ftime-trace argument to the command line for Clang to output a JSON file containing a timeline for the compile. See http://aras-p.info/blog/2019/01/16/time-trace-timeline-flame-chart-profiler-for-Clang/ for more info.
 
 $ bCompilerTrace : Outputs compile timing information so that it can be analyzed.
-
-$ bEnableExperimentalRemoteDebugging : Whether to enable the experimental remote debugging configuration.
 
 $ bSetResourceVersions : If enabled will set the ProductVersion embeded in windows executables and dlls to contain BUILT_FROM_CHANGELIST and BuildVersion Enabled by default for all precompiled and Shipping configurations. Regardless of this setting, the versions from Build.version will be available via the BuildSettings module Note: Embedding these versions will cause resource files to be recompiled whenever changelist is updated which will cause binaries to relink
 
@@ -399,8 +425,6 @@ $ bUpdatedCPPMacro : Enables updated __cplusplus macro (/Zc:__cplusplus).
 
 $ bStrictInlineConformance : Enables inline conformance (Remove unreferenced COMDAT) (/Zc:inline).
 
-$ bStrictPreprocessorConformance : Enables preprocessor conformance (/Zc:preprocessor).
-
 $ bStrictEnumTypesConformance : Enables enum types conformance (/Zc:enumTypes).
 
 $ bStrictODRViolationConformance : Enables enforcing standard C++ ODR violations (/Zc:checkGwOdr).
@@ -409,19 +433,16 @@ $ bDisableVolatileMetadata : Volatile Metadata is enabled by default and improve
 
 $ StructMemberAlignment : Controls how the members of a structure are packed into memory and specifies the same packing for all structures in a module. See https://learn.microsoft.com/en-us/cpp/build/reference/zp-struct-member-alignment
 
-$ bPerProjectRemoteDebugPaths : When disabled, the remote debug directory is expected to be the root of a staged build. When enabled, the project name and target will be appended to the remote debug directory, allowing multiple projects to be more easily debugged. ...this can be used alongside RunUAT BuildCookRun [...] -archive -archivedirectory=\\remotepc\Share\MyProject\
+$ bConfigureVSRemoteDebugger : This will configure the Visual Studio project settings for remote debugging based on the fields below. Refer to https://learn.microsoft.com/en-us/visualstudio/debugger/remote-debugging-cpp for details on setting up Visual Studio and the remote device for remote debugging. 
+    * The is also dependent on the new remote Windows dev tools. See https://aka.ms/GameRemoteDevtools and assumes the remote device has the game deployed already
 
-$ RemoteDebugMachineX64 : Remote machine name for Windows X64 remote debugging
+$ RemoteWinRoot : Default remote deployment path for Windows Remote Deployment. Must match wdendpoint
 
-$ RemoteDebugDirectoryX64 : Local shared folder path on the remote Windows X64 remote machine to deploy to.
+$ RemoteDebugMachineX64 : Default remote machine name for Windows X64 remote debugging. Must previously be paired
 
-$ RemoteDebugMachineArm64 : Remote machine name for Windows Arm64 remote debugging
+$ RemoteDebugMachineArm64 : Default remote machine name for Windows Arm64 and Arm64ec remote debugging. Must previously be paired
 
-$ RemoteDebugDirectoryArm64 : Local shared folder path on the remote Windows Arm64 remote machine to deploy to.
-
-$ RemoteDebugMachineArm64ec : Remote machine name for Windows Arm64ec remote debugging
-
-$ RemoteDebugDirectoryArm64ec : Local shared folder path on the remote Windows Arm64ec remote machine to deploy to.
+$ bRemoteDebuggerAuthentication : Whether remote debugging should use authentication or not
 
 ### ModuleConfiguration
 
@@ -440,6 +461,10 @@ $ OptimizeForSizeAndSpeed : List of modules to optimize for size and speed. This
 ### TargetRules
 
 $ bCompileChaosVisualDebuggerSupport : Whether to compile in Chaos Visual Debugger (CVD) support features to record the state of the physics simulation
+
+$ bCompileRewindDebuggerSupport : Whether to compile in RewindDebugger (RWD) support features to record traces for debug primitives and logs
+
+$ bCompileAsioSSLSupport : Whether to compile in ssl support in the third party asio module
 
 ### UnrealBuildAccelerator
 
@@ -525,9 +550,17 @@ $ bDetailedLog : Set to true to see more info about what is happening inside uba
 
 $ AllowDetour : Disable all detouring making all actions run outside uba
 
+$ WritePlaceholders : Write zero-byte placeholder files for exe/dll/pdb instead of the full files. This can be useful for validation builds or builds just populating cache
+
+$ SharedMemoryTempFile : Makes the shared memory used in UBA to be backed by a Temp+DeleteOnClose file. This trades committed memory charge for the risk of more I/O under RAM pressure
+
+$ MaxRacingPercent : With this enabled local machine will start local processes to race remotes when utilization goes under percent number So if local machine can run 20 actions and only run 10, that means that it is 50% utilized. If MaxRacingPercent is set to 70%, local machine will look at what actions remotes are running and start running them too until it reaches 70% utilization
+
 $ CacheMaxWorkers : Max number of cache download tasks that can execute in parallel
 
 $ CacheShuffle : Shuffle the list of cache servers before each read attempt
+
+$ ForceNoCache : Shuffle the list of cache servers before each read attempt
 
 $ ReportCacheMissReason : Report reason a cache miss happened. Useful when searching for determinism/portability issues
 
@@ -540,6 +573,10 @@ $ bDisableHorde : Disable horde all together
 ### TestTargetRules
 
 $ bCompileChaosVisualDebuggerSupport : Whether to compile in Chaos Visual Debugger (CVD) support features to record the state of the physics simulation
+
+$ bCompileRewindDebuggerSupport : Whether to compile in RewindDebugger (RWD) support features to record traces for debug primitives and logs
+
+$ bCompileAsioSSLSupport : Whether to compile in ssl support in the third party asio module
 
 ### FASTBuild
 
@@ -565,9 +602,13 @@ $ MsvcCRTRedistVersion : Which MSVC CRT Redist version to use
 
 $ CompilerVersion : Which MSVC Compiler version to use
 
-### ParallelExecutor
+### SNDBS
 
-$ MaxProcessorCount : Maximum processor count for local execution.
+$ bAllowOverVpn : When set to false, SNDBS will not be enabled when running connected to the coordinator over VPN. Configure VPN-assigned subnets via the VpnSubnets parameter.
+
+$ VpnSubnets : List of subnets containing IP addresses assigned by VPN
+
+### ParallelExecutor
 
 $ ProcessorCountMultiplier : Processor count multiplier for local execution. Can be below 1 to reserve CPU for other tasks. When using the local executor (not XGE), run a single action on each CPU core. Note that you can set this to a larger value to get slightly faster build times in many cases, but your computer's responsiveness during compiling may be much worse. This value is ignored if the CPU does not support hyper-threading.
 
@@ -577,6 +618,8 @@ $ ProcessPriority : The priority to set for spawned processes. Valid Settings: I
 
 $ bStopCompilationAfterErrors : When enabled, will stop compiling targets after a compile error occurs.
 
+$ StopCompilationAfterNumErrors : When set, will stop compiling targets after a set number of errors occurs.
+
 $ bShowCompilationTimes : Whether to show compilation times along with worst offenders or not.
 
 $ bShowPerActionCompilationTimes : Whether to show compilation times for each executed action
@@ -585,15 +628,7 @@ $ bLogActionCommandLines : Whether to log command lines for actions being execut
 
 $ bPrintActionTargetNames : Add target names for each action executed
 
-$ bUseActionWeights : Whether to take into account the Action's weight when determining to do more work or not.
-
 $ bShowCPUUtilization : Whether to show CPU utilization after the work is complete.
-
-### SNDBS
-
-$ bAllowOverVpn : When set to false, SNDBS will not be enabled when running connected to the coordinator over VPN. Configure VPN-assigned subnets via the VpnSubnets parameter.
-
-$ VpnSubnets : List of subnets containing IP addresses assigned by VPN
 
 ### Horde
 
@@ -633,6 +668,10 @@ $ Encryption : Encryption to use for agent/compute communication. Note that UBA 
 
 $ UBASentryUrl : Sentry URL to send box data to. Optional.
 
+$ AgentPlatform : Set which platform the agents requested should have. If not set, default will be host platform
+
+$ VerboseAuthLogging : When true, enables verbose OIDC auth logging for diagnostics
+
 ### XGE
 
 $ bAllowOverVpn : When set to false, XGE will not be enabled when running connected to the coordinator over VPN. Configure VPN-assigned subnets via the VpnSubnets parameter.
@@ -646,6 +685,16 @@ $ bUseVCCompilerMode : Whether to enable the VCCompiler=true setting. This requi
 $ MinActions : Minimum number of actions to use XGE execution.
 
 $ bUnavailableIfInUse : Check for a concurrent XGE build and treat the XGE executor as unavailable if it's in use. This will allow UBT to fall back to another executor such as the parallel executor.
+
+### Log
+
+$ bBackupLogFiles : Whether to backup an existing log file, rather than overwriting it.
+
+$ LogFileBackupCount : The number of log file backups to preserve. Older backups will be deleted.
+
+### Telemetry
+
+$ Providers : Providers to load opt-in telemetry connection information from ini. If unset, or the provider categories do not contain connection info, no telemetry will be sent.
 
 ### BuildMode
 
@@ -706,6 +755,18 @@ $ bIncludeDebugConfigs : Whether we should include configurations for "Debug" an
 $ bIncludeDevelopmentConfigs : Whether we should include configurations for "Development" in generated projects. Pass "-NoDevelopmentConfigs" to disable this.
 
 $ bVisualStudioLinux : True if visual studio project should be generated in linux mode.
+
+### RemoteMac
+
+$ ServerName : These two variables will be loaded from the XML config file in XmlConfigLoader.Init().
+
+$ UserName : The remote username.
+
+$ SshPrivateKey : If set, instead of looking for RemoteToolChainPrivate.key in the usual places (Documents/Unreal, Engine/UnrealBuildTool/SSHKeys or Engine/Build/SSHKeys), this private key will be used.
+
+$ RsyncAuthentication : The authentication used for Rsync (for the -e rsync flag).
+
+$ SshAuthentication : The authentication used for SSH (probably similar to RsyncAuthentication).
 
 ### IOSToolChain
 
@@ -979,6 +1040,8 @@ $ NoCompileCommands : Do not create compile commands json files with compiler ar
 
 $ UseVSCodeExtension : Create a workspace file for use with VS Code extension that communicates directly with UBT.
 
+$ LinuxDebuggerType : Debugger type to be used with Linux.  Defaults to cppdbg.
+
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
 
 $ bUsePrecompiled : True if build targets should pass the -useprecompiled argument.
@@ -1113,25 +1176,11 @@ $ RepositoryPath : Sets the path to use for the repository. Interpreted relative
 
 $ GitPath : Sets the path to use for the Git executable. Defaults to "git" (assuming it is in the PATH).
 
-### RemoteMac
+### GDKPlatform
 
-$ ServerName : These two variables will be loaded from the XML config file in XmlConfigLoader.Init().
+$ ContentOnlyDebugProject : Path to the .uproject file to use when F5 debugging a content-only project via the UE5 engine project
 
-$ UserName : The remote username.
+$ bVerifyLibGDKEditions : Whether to verify that any libs the application links to are using the same GDK edition
 
-$ SshPrivateKey : If set, instead of looking for RemoteToolChainPrivate.key in the usual places (Documents/Unreal, Engine/UnrealBuildTool/SSHKeys or Engine/Build/SSHKeys), this private key will be used.
-
-$ RsyncAuthentication : The authentication used for Rsync (for the -e rsync flag).
-
-$ SshAuthentication : The authentication used for SSH (probably similar to RsyncAuthentication).
-
-### Log
-
-$ bBackupLogFiles : Whether to backup an existing log file, rather than overwriting it.
-
-$ LogFileBackupCount : The number of log file backups to preserve. Older backups will be deleted.
-
-### Telemetry
-
-$ Providers : Providers to load opt-in telemetry connection information from ini. If unset, or the provider categories do not contain connection info, no telemetry will be sent.
+$ bVerifyDLLGDKEditions : Whether to verify that any DLLs the application links to are using the same GDK edition
 

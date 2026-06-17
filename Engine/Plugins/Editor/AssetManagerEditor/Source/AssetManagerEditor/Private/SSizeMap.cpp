@@ -24,6 +24,9 @@
 #include "STreeMap.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Engine/ExternalObjectAndActorDependencyGatherer.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "Interfaces/IPluginManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SSizeMap)
 
@@ -139,6 +142,88 @@ FText SSizeMap::GetDependencyTypeText(ESizeMapDependencyType DependencyType) con
 	}
 }
 
+TSharedRef<SWidget> SSizeMap::GenerateSourceComboItem(TSharedPtr<FString> InItem) const
+{
+	return SNew(STextBlock).Text(FText::FromString(*InItem));
+}
+
+void SSizeMap::HandleSourceComboChanged(TSharedPtr<FString> Item, ESelectInfo::Type SelectInfo)
+{
+	if (Item.IsValid())
+	{
+		EditorModule->SetCurrentRegistrySource(*Item);
+	}
+}
+
+FText SSizeMap::GetSourceComboText() const
+{
+	if (CurrentRegistrySource)
+	{
+		return FText::FromString(CurrentRegistrySource->SourceName);
+	}
+	return FText::GetEmpty();
+}
+
+TSharedRef<SWidget> SSizeMap::GeneratePluginComboItem(TSharedPtr<FString> InItem) const
+{
+	const FText DisplayText = InItem->IsEmpty()
+		? LOCTEXT("PluginFilter_None", "None")
+		: FText::FromString(*InItem);
+	return SNew(STextBlock).Text(DisplayText);
+}
+
+void SSizeMap::HandlePluginComboChanged(TSharedPtr<FString> Item, ESelectInfo::Type SelectInfo)
+{
+	if (Item.IsValid())
+	{
+		CurrentPluginSelection = *Item;
+		if (!CurrentPluginSelection.IsEmpty())
+		{
+			SetRootAssetIdentifiersFromPlugin(CurrentPluginSelection);
+		}
+	}
+}
+
+FText SSizeMap::GetPluginComboText() const
+{
+	return CurrentPluginSelection.IsEmpty()
+		? LOCTEXT("PluginFilter_None", "None")
+		: FText::FromString(CurrentPluginSelection);
+}
+
+void SSizeMap::SetRootAssetIdentifiersFromPlugin(const FString& PluginName)
+{
+	TSet<FString> AllPluginNames;
+	// Only support a single plugin being collected right now. Too many will overload the display.
+	AllPluginNames.Add(PluginName);
+
+	// Gather all asset package names from those plugins via the editor asset registry
+	IPluginManager& PluginManager = IPluginManager::Get();
+	FARFilter Filter;
+	Filter.bRecursivePaths = true;
+	for (const FString& Name : AllPluginNames)
+	{
+		TSharedPtr<IPlugin> Plugin = PluginManager.FindPlugin(Name);
+		if (!Plugin.IsValid() || !Plugin->CanContainContent())
+		{
+			continue;
+		}
+		Filter.PackagePaths.Add(FName(FString::Printf(TEXT("/%s/"), *Plugin->GetName())));
+	}
+
+	TArray<FAssetData> FoundAssets;
+	CurrentRegistrySource->GetAssets(Filter, FoundAssets);
+	TSet<FAssetIdentifier> AssetIdentifiers;
+	AssetIdentifiers.Reserve(FoundAssets.Num());
+	for (const FAssetData& Asset : FoundAssets)
+	{
+		AssetIdentifiers.Add(FAssetIdentifier(Asset.PackageName));
+	}
+
+	// Replace existing roots — SetRootAssetIdentifiers clears before setting
+	SetRootAssetIdentifiers(AssetIdentifiers.Array());
+}
+
 void SSizeMap::Construct(const FArguments& InArgs)
 {
 	IAssetManagerEditorModule& ManagerEditorModule = IAssetManagerEditorModule::Get();
@@ -153,6 +238,21 @@ void SSizeMap::Construct(const FArguments& InArgs)
 	DependencyTypeComboList.Add(MakeShared<ESizeMapDependencyType>(ESizeMapDependencyType::All));
 	DependencyTypeComboList.Add(MakeShared<ESizeMapDependencyType>(ESizeMapDependencyType::Game));
 	DependencyTypeComboList.Add(MakeShared<ESizeMapDependencyType>(ESizeMapDependencyType::EditorOnly));
+
+	// Populate plugin picker list — all enabled plugins that can contain content, sorted by name
+	PluginComboList.Add(MakeShared<FString>(TEXT(""))); // "None" sentinel (empty string)
+	{
+		IPluginManager& PluginManager = IPluginManager::Get();
+		TArray<TSharedRef<IPlugin>> EnabledPlugins = PluginManager.GetEnabledPluginsWithContent();
+		EnabledPlugins.Sort([](const TSharedRef<IPlugin>& A, const TSharedRef<IPlugin>& B)
+		{
+			return A->GetName() < B->GetName();
+		});
+		for (const TSharedRef<IPlugin>& Plugin : EnabledPlugins)
+		{
+			PluginComboList.Add(MakeShared<FString>(Plugin->GetName()));
+		}
+	}
 
 	Commands = MakeShareable(new FUICommandList());
 
@@ -194,6 +294,11 @@ void SSizeMap::Construct(const FArguments& InArgs)
 		FAssetManagerEditorCommands::Get().MakeSharedCollectionWithDependencies,
 		FExecuteAction::CreateSP(this, &SSizeMap::MakeCollectionWithDependencies, ECollectionShareType::CST_Shared),
 		FCanExecuteAction::CreateSP(this, &SSizeMap::CanMakeCollectionWithDependencies, ECollectionShareType::CST_Shared));
+
+	Commands->MapAction(
+		FAssetManagerEditorCommands::Get().CopyPaths,
+		FExecuteAction::CreateSP(this, &SSizeMap::CopyPackageName),
+		FCanExecuteAction::CreateSP(this, &SSizeMap::IsAnythingSelected));
 
 	CurrentRegistrySource = EditorModule->GetCurrentRegistrySource(false);
 	bMemorySizeCached = false;
@@ -265,6 +370,31 @@ void SSizeMap::Construct(const FArguments& InArgs)
 			.AutoWidth()
 			[
 				SNew(STextBlock)
+				.ToolTipText(LOCTEXT("Platform_Tooltip", "Select which platform to display size data for. Platforms are only available if a cooked DevelopmentAssetRegistry.bin exists in Saved/Cooked/[Platform]/Metadata."))
+				.Text(LOCTEXT("PlatformLabel", "Selected Platform: "))
+			]
+			+SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.Padding(2.f)
+			.AutoWidth()
+			[
+				SAssignNew(SourceComboBoxWidget, SComboBox<TSharedPtr<FString>>)
+				.OptionsSource(&SourceComboList)
+				.OnGenerateWidget(this, &SSizeMap::GenerateSourceComboItem)
+				.OnSelectionChanged(this, &SSizeMap::HandleSourceComboChanged)
+				[
+					SNew(STextBlock)
+					.Text(this, &SSizeMap::GetSourceComboText)
+				]
+			]
+			+SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.Padding(2.f)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
 				.Text(LOCTEXT("SizeToDisplay", "Size to Display:"))
 			]
 			+SHorizontalBox::Slot()
@@ -286,12 +416,44 @@ void SSizeMap::Construct(const FArguments& InArgs)
 			]
 		]
 		+SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(2.f)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("PluginFilter_Label", "Plugin Filter:"))
+				.ToolTipText(LOCTEXT("PluginFilter_Tooltip", "Select a plugin to use as the size map root. All assets from the selected plugin will be shown."))
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(2.f)
+			[
+				SAssignNew(PluginComboBoxWidget, SComboBox<TSharedPtr<FString>>)
+				.OptionsSource(&PluginComboList)
+				.OnGenerateWidget(this, &SSizeMap::GeneratePluginComboItem)
+				.OnSelectionChanged(this, &SSizeMap::HandlePluginComboChanged)
+				.ToolTipText(LOCTEXT("PluginFilter_Combo_Tooltip", "Select a plugin. All assets from this plugin will replace the current size map roots."))
+				[
+					SNew(STextBlock)
+					.Text(this, &SSizeMap::GetPluginComboText)
+				]
+			]
+		]
+		+SVerticalBox::Slot()
 		.FillHeight(1.f)
 		[
 			SAssignNew(TreeMapWidget, STreeMap, RootTreeMapNode.ToSharedRef(), nullptr)
 				.OnTreeMapNodeRightClicked(this, &SSizeMap::OnTreeMapNodeRightClicked)
 		]
 	];
+
+	// Refresh registry data to discover any available platform registries (e.g. DevelopmentAssetRegistry.bin)
+	EditorModule->RefreshRegistryData();
 }
 
 FReply SSizeMap::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -339,11 +501,9 @@ FReply SSizeMap::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragD
 
 void SSizeMap::SetRootAssetIdentifiers(const TArray<FAssetIdentifier>& NewRootAssetIdentifiers)
 {
-	if (RootAssetIdentifiers != NewRootAssetIdentifiers)
-	{
-		bMemorySizeCached = false;
-		RootAssetIdentifiers = NewRootAssetIdentifiers;
-	}
+	bMemorySizeCached = false;
+	RootAssetIdentifiers.Reset();
+	RootAssetIdentifiers.Append(NewRootAssetIdentifiers);
 	
 	RefreshMap();
 }
@@ -361,7 +521,20 @@ void SSizeMap::SetCurrentRegistrySource(const FAssetManagerEditorRegistrySource*
 			SizeTypeComboBoxWidget->ClearSelection();
 		}
 	}
-	
+
+	// Refresh the platform combo list to reflect current available registry sources
+	TArray<const FAssetManagerEditorRegistrySource*> AvailableSources;
+	EditorModule->GetAvailableRegistrySources(AvailableSources);
+	SourceComboList.Reset();
+	for (const FAssetManagerEditorRegistrySource* ValidSource : AvailableSources)
+	{
+		SourceComboList.Add(MakeShared<FString>(ValidSource->SourceName));
+	}
+	if (SourceComboBoxWidget.IsValid())
+	{
+		SourceComboBoxWidget->RefreshOptions();
+	}
+
 	RefreshMap();
 }
 
@@ -468,7 +641,7 @@ namespace SizeMapInternals
 	}
 }
 
-void SSizeMap::GatherDependenciesRecursively(TSharedPtr<FAssetThumbnailPool>& InAssetThumbnailPool, TMap<FAssetIdentifier, TSharedPtr<FTreeMapNodeData>>& VisitedAssetIdentifiers, const TArray<FAssetIdentifier>& AssetIdentifiers, const FPrimaryAssetId& FilterPrimaryAsset, const TSharedPtr<FTreeMapNodeData>& Node, TSharedPtr<FTreeMapNodeData>& SharedRootNode, int32& NumAssetsWhichFailedToLoad)
+void SSizeMap::GatherDependenciesRecursively(TSharedPtr<FAssetThumbnailPool>& InAssetThumbnailPool, TMap<FAssetIdentifier, TSharedPtr<FTreeMapNodeData>>& VisitedAssetIdentifiers, const TSet<FAssetIdentifier>& AssetIdentifiers, const FPrimaryAssetId& FilterPrimaryAsset, const TSharedPtr<FTreeMapNodeData>& Node, TSharedPtr<FTreeMapNodeData>& SharedRootNode, int32& NumAssetsWhichFailedToLoad)
 {
 	if (!CurrentRegistrySource->HasRegistry())
 	{
@@ -583,9 +756,7 @@ void SSizeMap::GatherDependenciesRecursively(TSharedPtr<FAssetThumbnailPool>& In
 				NodeSizeMapData.AssetData.AssetName = AssetPackageName;
 				NodeSizeMapData.AssetData.AssetClassPath = FTopLevelAssetPath(TEXT("/None"), *LOCTEXT("MissingAsset", "MISSING!").ToString());
 
-				const FString AssetPathString = AssetPackageNameString + TEXT(".") + FPackageName::GetLongPackageAssetName(AssetPackageNameString);
-				FAssetData FoundData = CurrentRegistrySource->GetAssetByObjectPath(FSoftObjectPath(AssetPathString));
-
+				FAssetData FoundData = CurrentRegistrySource->GetAssetByPackageName(AssetPackageName);
 				if (FoundData.IsValid())
 				{
 					NodeSizeMapData.AssetData = MoveTemp(FoundData);
@@ -598,6 +769,7 @@ void SSizeMap::GatherDependenciesRecursively(TSharedPtr<FAssetThumbnailPool>& In
 			
 			NodeSizeMapData.AssetSize = 0;
 			NodeSizeMapData.bHasKnownSize = false;
+			NodeSizeMapData.ExternalPackageCount = 0;
 
 			if (NodeSizeMapData.AssetData.IsValid())
 			{
@@ -641,7 +813,7 @@ void SSizeMap::GatherDependenciesRecursively(TSharedPtr<FAssetThumbnailPool>& In
 				// Filter for registry source
 				IAssetManagerEditorModule::Get().FilterAssetIdentifiersForCurrentRegistrySource(References, DependencyQuery, true);
 
-				TArray<FAssetIdentifier> ReferencedAssetIdentifiers;
+				TSet<FAssetIdentifier> ReferencedAssetIdentifiers;
 
 				for (FAssetIdentifier& FoundAssetIdentifier : References)
 				{
@@ -683,7 +855,7 @@ void SSizeMap::GatherDependenciesRecursively(TSharedPtr<FAssetThumbnailPool>& In
 
 				if (AssetPackageName != NAME_None)
 				{
-					if (EditorModule->GetIntegerValueForCustomColumn(NodeSizeMapData.AssetData, GetDefault<USizeMapSettings>()->SizeType, FoundSize))
+					if (EditorModule->GetIntegerValueForCustomColumn(NodeSizeMapData.AssetData, GetDefault<USizeMapSettings>()->SizeType, FoundSize, CurrentRegistrySource))
 					{
 						// If we're reading cooked data, this will fail for dependencies that are editor only. This is fine, they will have 0 size
 						NodeSizeMapData.AssetSize = FoundSize;
@@ -696,12 +868,140 @@ void SSizeMap::GatherDependenciesRecursively(TSharedPtr<FAssetThumbnailPool>& In
 					NodeSizeMapData.bHasKnownSize = true;
 				}
 
+				// External / generated packages discovery
+				GatherExternalPackages(NodeSizeMapData.AssetData, AssetPackageName, ChildTreeMapNode, VisitedAssetIdentifiers);
+
 				// Now visit all of the assets that we are referencing
 				GatherDependenciesRecursively(InAssetThumbnailPool, VisitedAssetIdentifiers, ReferencedAssetIdentifiers, ChunkId != INDEX_NONE ? AssetPrimaryId : FilterPrimaryAsset, ChildTreeMapNode, SharedRootNode, NumAssetsWhichFailedToLoad);
 			}
 			else
 			{
 				++NumAssetsWhichFailedToLoad;
+			}
+		}
+	}
+}
+
+void SSizeMap::GatherExternalPackages(const FAssetData CurrentAssetData, FName AssetPackageName, TSharedRef<FTreeMapNodeData> ChildTreeMapNode, TMap<FAssetIdentifier, TSharedPtr<FTreeMapNodeData>>& VisitedAssetIdentifiers)
+{
+	auto GetExternalPackageSize = [this](const FAssetData& ExternalPackageAsset) -> int64
+	{
+		int64 Size = 0;
+		if (EditorModule->GetIntegerValueForCustomColumn(ExternalPackageAsset, GetDefault<USizeMapSettings>()->SizeType, Size, CurrentRegistrySource))
+		{
+			return Size;
+		}
+		return 0;
+	};
+
+	auto AddExternalPackageNode = [&](const FAssetData& ExternalPackageAsset, const TSharedPtr<FTreeMapNodeData>& ParentNode)
+	{
+		FAssetIdentifier AssetIdentifier(ExternalPackageAsset.PackageName);
+		if (VisitedAssetIdentifiers.Contains(AssetIdentifier))
+		{
+			return;
+		}
+
+		FTreeMapNodeDataRef TreeNode = MakeShareable(new FTreeMapNodeData());
+		ParentNode->Children.Add(TreeNode);
+		TreeNode->Parent = ParentNode.Get();
+
+		VisitedAssetIdentifiers.Add(AssetIdentifier, TreeNode);
+
+		FNodeSizeMapData& ExternalPackageNode = NodeSizeMapDataMap.Add(TreeNode);
+		ExternalPackageNode.AssetData = ExternalPackageAsset;
+		ExternalPackageNode.AssetSize = GetExternalPackageSize(ExternalPackageAsset);
+		ExternalPackageNode.bHasKnownSize = true;
+	};
+
+	if (CurrentRegistrySource->bIsEditor)
+	{
+		// Scan external actor and object paths
+		TArray<FAssetData> ExternalPackagesAssets;
+		{
+			FARFilter QueryFilter = FExternalObjectAndActorDependencyGatherer::GetQueryFilter(AssetPackageName);
+			CurrentRegistrySource->GetAssets(QueryFilter, ExternalPackagesAssets);
+		}
+
+		// Group external packages by class
+		if (ExternalPackagesAssets.Num() > 0)
+		{
+			TMap<FTopLevelAssetPath, TArray<const FAssetData*>> ClassGroups;
+			for (const FAssetData& ExternalPackageAsset : ExternalPackagesAssets)
+			{
+				ClassGroups.FindOrAdd(ExternalPackageAsset.AssetClassPath).Add(&ExternalPackageAsset);
+			}
+
+			for (const TPair<FTopLevelAssetPath, TArray<const FAssetData*>>& ClassGroup : ClassGroups)
+			{
+				const FTopLevelAssetPath ClassPath = ClassGroup.Key;
+				const TArray<const FAssetData*> Assets = ClassGroup.Value;
+
+				int64 GroupTotalSize = 0;
+				for (const FAssetData* Asset : Assets)
+				{
+					GroupTotalSize += GetExternalPackageSize(*Asset);
+				}
+
+				FTreeMapNodeDataRef GroupNode = MakeShareable(new FTreeMapNodeData());
+				ChildTreeMapNode->Children.Add(GroupNode);
+				GroupNode->Parent = &ChildTreeMapNode.Get();
+
+				const FString ClassName = ClassPath.GetAssetName().ToString();
+				GroupNode->Name = FString::Printf(TEXT("%s  (%d %s, %s)"), *ClassName, Assets.Num(), Assets.Num() == 1 ? TEXT("package") : TEXT("packages"), *SizeMapInternals::MakeBestSizeString(GroupTotalSize, true));
+				GroupNode->Size = 0.0f;
+
+				for (const FAssetData* Asset : Assets)
+				{
+					AddExternalPackageNode(*Asset, GroupNode);
+				}
+			}
+
+			// Store count for display in FinalizeNodesRecursively
+			NodeSizeMapDataMap.FindChecked(ChildTreeMapNode).ExternalPackageCount = ExternalPackagesAssets.Num();
+		}
+	}
+	else
+	{
+		// Cooked: scan generated packages
+		TArray<FAssetData> GeneratedAssets;
+		{
+			const FString GeneratedPath = AssetPackageName.ToString() / FPackageName::GetGeneratedPackageSubPath();
+
+			FARFilter GeneratedFilter;
+			GeneratedFilter.bRecursivePaths = true;
+			GeneratedFilter.bIncludeOnlyOnDiskAssets = true;
+			GeneratedFilter.PackagePaths.Add(FName(*GeneratedPath));
+
+			CurrentRegistrySource->GetAssets(GeneratedFilter, GeneratedAssets);
+		}
+
+		if (GeneratedAssets.Num() > 0)
+		{
+			// Compute children's total size before adding nodes
+			SIZE_T ChildrenTotalSize = 0;
+			for (const FAssetData& GenAsset : GeneratedAssets)
+			{
+				ChildrenTotalSize += GetExternalPackageSize(GenAsset);
+			}
+
+			// Put all the generated packages in a single "Generated Packages" container
+			FTreeMapNodeDataRef GeneratedGroupNode = MakeShareable(new FTreeMapNodeData());
+			ChildTreeMapNode->Children.Add(GeneratedGroupNode);
+			GeneratedGroupNode->Parent = &ChildTreeMapNode.Get();
+			GeneratedGroupNode->Name = FString::Printf(TEXT("Generated Packages  (%d %s, %s)"), GeneratedAssets.Num(), GeneratedAssets.Num() == 1 ? TEXT("package") : TEXT("packages"), *SizeMapInternals::MakeBestSizeString(ChildrenTotalSize, true));
+			GeneratedGroupNode->Size = 0.0f;
+
+			for (const FAssetData& GenAsset : GeneratedAssets)
+			{
+				AddExternalPackageNode(GenAsset, GeneratedGroupNode);
+			}
+
+			// Substract the generated packages size from the generator package size
+			{
+				FNodeSizeMapData& GeneratorPackageEntry = NodeSizeMapDataMap.FindChecked(ChildTreeMapNode);
+				GeneratorPackageEntry.ExternalPackageCount = GeneratedAssets.Num();
+				GeneratorPackageEntry.AssetSize -= FMath::Min(GeneratorPackageEntry.AssetSize, ChildrenTotalSize);
 			}
 		}
 	}
@@ -739,6 +1039,11 @@ void SSizeMap::FinalizeNodesRecursively(TSharedPtr<FTreeMapNodeData>& Node, cons
 	else if (Node->Parent == nullptr)
 	{
 		// Tree root is always auto-sized
+		Node->Size = 0.0f;
+	}
+	else if (!NodeSizeMapDataMap.Contains(Node.ToSharedRef()))
+	{
+		// Container node without asset data
 		Node->Size = 0.0f;
 	}
 	else
@@ -780,7 +1085,21 @@ void SSizeMap::FinalizeNodesRecursively(TSharedPtr<FTreeMapNodeData>& Node, cons
 		{
 			Node->LogicalName = NodeSizeMapData.AssetData.PackageName.ToString();
 		}
-		
+
+		// For generated packages, use the package short name instead of the asset name
+		FString DisplayName;
+		{
+			const FString PackageNameStr = NodeSizeMapData.AssetData.PackageName.ToString();
+			if (FPackageName::IsUnderGeneratedPackageSubPath(PackageNameStr))
+			{
+				DisplayName = FPackageName::GetShortName(PackageNameStr);
+			}
+			else
+			{
+				DisplayName = NodeSizeMapData.AssetData.AssetName.ToString();
+			}
+		}
+
 		if (Node->IsLeafNode())
 		{
 			Node->CenterText = SizeMapInternals::MakeBestSizeString(NodeSizeMapData.AssetSize, NodeSizeMapData.bHasKnownSize);
@@ -806,7 +1125,7 @@ void SSizeMap::FinalizeNodesRecursively(TSharedPtr<FTreeMapNodeData>& Node, cons
 			{
 				// "Asset name"
 				// "Asset type"
-				Node->Name = NodeSizeMapData.AssetData.AssetName.ToString();
+				Node->Name = DisplayName;
 				Node->Name2 = NodeSizeMapData.AssetData.AssetClassPath.ToString();
 			}
 		}
@@ -815,19 +1134,31 @@ void SSizeMap::FinalizeNodesRecursively(TSharedPtr<FTreeMapNodeData>& Node, cons
 			// Container nodes are always auto-sized
 			Node->Size = 0.0f;
 
+			const FString SizeString = SizeMapInternals::MakeBestSizeString(SubtreeSize + NodeSizeMapData.AssetSize, !bAnyUnknownSizesInSubtree && NodeSizeMapData.bHasKnownSize);
+
+			// Append external/generated package count when present
+			FString ExternalPackageSuffix;
+			if (NodeSizeMapData.ExternalPackageCount > 0)
+			{
+				const bool bIsCooked = CurrentRegistrySource && !CurrentRegistrySource->bIsEditor;
+				ExternalPackageSuffix = FString::Printf(TEXT(", %d %s %s"), NodeSizeMapData.ExternalPackageCount, bIsCooked ? TEXT("generated") : TEXT("external"), NodeSizeMapData.ExternalPackageCount == 1 ? TEXT("package") : TEXT("packages"));
+			}
+
 			if (PrimaryAssetId.IsValid())
 			{
-				Node->Name = FString::Printf(TEXT("%s  (%s)"),
+				Node->Name = FString::Printf(TEXT("%s  (%s%s)"),
 					*PrimaryAssetId.ToString(),
-					*SizeMapInternals::MakeBestSizeString(SubtreeSize + NodeSizeMapData.AssetSize, !bAnyUnknownSizesInSubtree && NodeSizeMapData.bHasKnownSize));
+					*SizeString,
+					*ExternalPackageSuffix);
 			}
 			else
 			{
-				// "Asset name (asset type, size)"
-				Node->Name = FString::Printf(TEXT("%s  (%s, %s)"),
-					*NodeSizeMapData.AssetData.AssetName.ToString(),
+				// "Asset name (asset type, size, N external/Generated Package(s))"
+				Node->Name = FString::Printf(TEXT("%s  (%s, %s%s)"),
+					*DisplayName,
 					*NodeSizeMapData.AssetData.AssetClassPath.ToString(),
-					*SizeMapInternals::MakeBestSizeString(SubtreeSize + NodeSizeMapData.AssetSize, !bAnyUnknownSizesInSubtree && NodeSizeMapData.bHasKnownSize));
+					*SizeString,
+					*ExternalPackageSuffix);
 			}
 
 			const bool bNeedsSelfNode = NodeSizeMapData.AssetSize > 0;
@@ -913,7 +1244,7 @@ void SSizeMap::RefreshMap()
 	// Create a nice name for the tree!
 	if (RootAssetIdentifiers.Num() == 1 && !SharedRootNode.IsValid())
 	{
-		FString OnlyAssetName = RootAssetIdentifiers[0].ToString();
+		FString OnlyAssetName = RootAssetIdentifiers.FindArbitraryElement()->ToString();
 		if (OnlyAssetName.StartsWith(TEXT("/")))
 		{
 			OnlyAssetName = FPackageName::GetShortName(*OnlyAssetName);
@@ -1094,6 +1425,15 @@ void SSizeMap::ShowAssetAuditForReferencedAssets() const
 	}
 }
 
+void SSizeMap::CopyPackageName() const
+{
+	const FNodeSizeMapData* NodeSizeMapData = GetCurrentSizeMapData(true);
+	if (NodeSizeMapData)
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*NodeSizeMapData->AssetData.PackageName.ToString());
+	}
+}
+
 void SSizeMap::GetReferencedPackages(TSet<FName>& OutPackageNames, TSharedPtr<FTreeMapNodeData> RootNode, bool bRecurse) const
 {
 	if (!RootNode.IsValid())
@@ -1180,52 +1520,85 @@ void SSizeMap::OnTreeMapNodeRightClicked(FTreeMapNodeData& TreeMapNodeData, cons
 {
 	CurrentSelectedNode = TreeMapNodeData.AsShared();
 
+	// Determine the node type to show appropriate context menu entries
+	const FNodeSizeMapData* NodeData = NodeSizeMapDataMap.Find(TreeMapNodeData.AsShared());
+	const bool bIsContainerNode = (NodeData == nullptr);
+	bool bIsExternalPackage = false;
+	bool bIsGeneratedPackage = false;
+	if (NodeData)
+	{
+		const FString PackageNameStr = NodeData->AssetData.PackageName.ToString();
+		bIsGeneratedPackage = FPackageName::IsUnderGeneratedPackageSubPath(PackageNameStr);
+		bIsExternalPackage = !bIsGeneratedPackage &&
+			(PackageNameStr.Contains(FPackagePath::GetExternalActorsFolderName()) || 
+			 PackageNameStr.Contains(FPackagePath::GetExternalObjectsFolderName()));
+	}
+	const bool bIsRegularAsset = NodeData && !bIsExternalPackage && !bIsGeneratedPackage;
+
 	// Construct menu, this can't support keybinds
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, Commands);
 
 	MenuBuilder.BeginSection(TEXT("Asset"), LOCTEXT("AssetSectionLabel", "Asset"));
 	{
-		MenuBuilder.AddMenuEntry(FGlobalEditorCommonCommands::Get().FindInContentBrowser);
-		MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().OpenSelectedInAssetEditor);
+		if (bIsRegularAsset)
+		{
+			MenuBuilder.AddMenuEntry(FGlobalEditorCommonCommands::Get().FindInContentBrowser);
+			MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().OpenSelectedInAssetEditor);
+		}
+
+		if (!bIsContainerNode)
+		{
+			MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().CopyPaths);
+		}
 	}
 	MenuBuilder.EndSection();
 
 	MenuBuilder.BeginSection(TEXT("References"), LOCTEXT("ReferencesSectionLabel", "References"));
 	{
-		MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().ViewReferences);
-		MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().ViewAssetAudit);
-		MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().AuditReferencedObjects);
-
-		ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
-
-		TArray<TSharedPtr<ICollectionContainer>> CollectionContainers;
-		CollectionManager.GetVisibleCollectionContainers(CollectionContainers);
-
-		if (!CollectionContainers.IsEmpty())
+		if (bIsRegularAsset || bIsExternalPackage)
 		{
-			FNewMenuDelegate SubMenu;
-			if (CollectionContainers.Num() == 1)
+			MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().ViewReferences);
+			MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().ViewAssetAudit);
+		}
+
+		if (!bIsGeneratedPackage)
+		{
+			MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().AuditReferencedObjects);
+		}
+
+		if (bIsRegularAsset)
+		{
+			ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+
+			TArray<TSharedPtr<ICollectionContainer>> CollectionContainers;
+			CollectionManager.GetVisibleCollectionContainers(CollectionContainers);
+
+			if (!CollectionContainers.IsEmpty())
 			{
-				if (CollectionContainers[0] == CollectionManager.GetProjectCollectionContainer())
+				FNewMenuDelegate SubMenu;
+				if (CollectionContainers.Num() == 1)
 				{
-					// Use the command version to show key bindings.
-					SubMenu = FNewMenuDelegate::CreateSP(this, &SSizeMap::GetMakeCollectionWithDependenciesShareTypeSubMenu);
+					if (CollectionContainers[0] == CollectionManager.GetProjectCollectionContainer())
+					{
+						// Use the command version to show key bindings.
+						SubMenu = FNewMenuDelegate::CreateSP(this, &SSizeMap::GetMakeCollectionWithDependenciesShareTypeSubMenu);
+					}
+					else
+					{
+						SubMenu = FNewMenuDelegate::CreateSP(this, &SSizeMap::GetMakeCollectionWithDependenciesShareTypeSubMenu, CollectionContainers[0]);
+					}
 				}
 				else
 				{
-					SubMenu = FNewMenuDelegate::CreateSP(this, &SSizeMap::GetMakeCollectionWithDependenciesShareTypeSubMenu, CollectionContainers[0]);
+					// Create a sub menu to select the collection container.
+					SubMenu = FNewMenuDelegate::CreateSP(this, &SSizeMap::GetMakeCollectionWithDependenciesCollectionContainersSubMenu, MoveTemp(CollectionContainers));
 				}
+				MenuBuilder.AddSubMenu(
+					LOCTEXT("MakeCollectionWithTitle", "Make Collection With References"),
+					LOCTEXT("MakeCollectionWithTooltip", "Makes a collection with all assets referenced by this node."),
+					MoveTemp(SubMenu)
+				);
 			}
-			else
-			{
-				// Create a sub menu to select the collection container.
-				SubMenu = FNewMenuDelegate::CreateSP(this, &SSizeMap::GetMakeCollectionWithDependenciesCollectionContainersSubMenu, MoveTemp(CollectionContainers));
-			}
-			MenuBuilder.AddSubMenu(
-				LOCTEXT("MakeCollectionWithTitle", "Make Collection With References"),
-				LOCTEXT("MakeCollectionWithTooltip", "Makes a collection with all assets referenced by this node."),
-				MoveTemp(SubMenu)
-			);
 		}
 	}
 	MenuBuilder.EndSection();

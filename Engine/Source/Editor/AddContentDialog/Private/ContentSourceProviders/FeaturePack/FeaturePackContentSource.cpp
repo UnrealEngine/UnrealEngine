@@ -283,7 +283,7 @@ bool FFeaturePackContentSource::InstallToProject(FString InstallPath)
 	bool bResult = false;
 	if( IsDataValid() == false )
 	{
-		UE_LOG(LogFeaturePack, Warning, TEXT("Trying to install invalid pack %s"), *InstallPath);
+		UE_LOGF(LogFeaturePack, Warning, "Trying to install invalid pack %ls", *InstallPath);
 	}
 	else
 	{
@@ -307,7 +307,7 @@ bool FFeaturePackContentSource::InstallToProject(FString InstallPath)
 
 			if (ImportedObjects.Num() == 0)
 			{
-				UE_LOG(LogFeaturePack, Warning, TEXT("No objects imported installing pack %s"), *InstallPath);
+				UE_LOGF(LogFeaturePack, Warning, "No objects imported installing pack %ls", *InstallPath);
 			}
 			else
 			{
@@ -563,7 +563,7 @@ void FFeaturePackContentSource::ParseAndImportPacks()
 
 			if (EachPackData.ImportedObjects.Num() == 0)
 			{
-				UE_LOG(LogFeaturePack, Warning, TEXT("No objects imported installing pack %s"), *EachPackData.PackSource);
+				UE_LOGF(LogFeaturePack, Warning, "No objects imported installing pack %ls", *EachPackData.PackSource);
 			}
 			else
 			{
@@ -582,12 +582,12 @@ void FFeaturePackContentSource::ParseAndImportPacks()
 			}
 		}
 	}
-	UE_LOG(LogFeaturePack, Log, TEXT("Inserted %d feature packs"), PacksInserted);
+	UE_LOGF(LogFeaturePack, Log, "Inserted %d feature packs", PacksInserted);
 }
 
 void FFeaturePackContentSource::RecordAndLogError(const FString& ErrorString)
 {
-	UE_LOG(LogFeaturePack, Error, TEXT("%s"), *ErrorString);
+	UE_LOGF(LogFeaturePack, Error, "%ls", *ErrorString);
 	ParseErrors.Add(ErrorString);
 }
 
@@ -647,7 +647,7 @@ void FFeaturePackContentSource::CopyAdditionalFilesToFolder( const FString& Dest
 			}
 			else
 			{
-				UE_LOG(LogFeaturePack, Warning, TEXT("Failed to copy %s to %s"), *EachFile, *FinalDestination);
+				UE_LOGF(LogFeaturePack, Warning, "Failed to copy %ls to %ls", *EachFile, *FinalDestination);
 			}
 		}
 	}
@@ -727,12 +727,12 @@ bool FFeaturePackContentSource::InsertAdditionalResources(TArray<FFeaturePackLev
 				}
 				else
 				{
-					UE_LOG(LogFeaturePack, Warning, TEXT("Unable to install feature pack: '%s'"), *FullPath);
+					UE_LOGF(LogFeaturePack, Warning, "Unable to install feature pack: '%ls'", *FullPath);
 				}
 			}
 			else
 			{
-				UE_LOG(LogFeaturePack, Warning, TEXT("Unable to find feature pack: '%s'"), *FullPath);
+				UE_LOGF(LogFeaturePack, Warning, "Unable to find feature pack: '%ls'", *FullPath);
 			}
 		}
 		// Add to the list of files copied

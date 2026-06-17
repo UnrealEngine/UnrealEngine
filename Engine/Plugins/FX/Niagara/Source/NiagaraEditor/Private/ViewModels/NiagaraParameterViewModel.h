@@ -32,7 +32,7 @@ public:
 	};
 
 public:
-	virtual ~INiagaraParameterViewModel() {}
+	virtual ~INiagaraParameterViewModel() = default;
 
 	virtual FNiagaraVariable GetVariable() const = 0;
 	

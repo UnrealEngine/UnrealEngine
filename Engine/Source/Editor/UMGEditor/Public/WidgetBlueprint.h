@@ -35,13 +35,11 @@ class FWidgetBlueprintDelegates
 {
 public:
 	// delegate for generating widget asset registry tags.
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FGetAssetTagsWithContext, const UWidgetBlueprint*, FAssetRegistryTagsContext);
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FGetAssetTags, const UWidgetBlueprint*, TArray<UObject::FAssetRegistryTag>&);
+	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FGetAssetTagsWithContext, const UWidgetBlueprint*, FAssetRegistryTagsContext);
+	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FGetAssetTags, const UWidgetBlueprint*, TArray<UObject::FAssetRegistryTag>&);
 
 	// called by UWdgetBlueprint::GetAssetRegistryTags()
 	static UE_API FGetAssetTagsWithContext GetAssetTagsWithContext;
-	UE_DEPRECATED(5.4, "Subscribe to GetAssetTagsWithContext instead.")
-	static UE_API FGetAssetTags GetAssetTags;
 };
 
 
@@ -273,8 +271,6 @@ public:
 
 #if WITH_EDITOR
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	UE_API virtual void NotifyGraphRenamed(class UEdGraph* Graph, FName OldName, FName NewName) override;
 	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 	UE_API bool DetectSlateWidgetLeaks(class FDataValidationContext& Context) const;
@@ -320,7 +316,11 @@ public:
 	
 	static UE_API TSharedPtr<FKismetCompilerContext> GetCompilerForWidgetBP(UBlueprint* BP, FCompilerResultsLog& InMessageLog, const FKismetCompilerOptions& InCompileOptions);
 
+	UE_DEPRECATED(5.8, "Use UpdateTickabilityStatsAndInputRegistration instead.")
 	UE_API void UpdateTickabilityStats(bool& OutHasLatentActions, bool& OutHasAnimations, bool& OutClassRequiresNativeTick);
+	
+	/** Queries the parent widget chain to determine which features we can enable/disable based on what is needed. */
+	UE_API void UpdateTickabilityStatsAndInputRegistration(bool& OutHasLatentActions, bool& OutHasAnimations, bool& OutClassRequiresNativeTick, bool& OutClassRequiresInputReg);
 
 	UE_API bool ArePropertyBindingsAllowed() const;
 

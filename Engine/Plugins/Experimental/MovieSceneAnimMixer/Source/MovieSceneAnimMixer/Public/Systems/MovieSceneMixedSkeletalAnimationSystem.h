@@ -10,6 +10,7 @@
 #include "EvaluationVM/EvaluationTask.h"
 #include "AnimSequencerInstanceProxy.h"
 #include "Systems/MovieSceneRootMotionSystem.h"
+#include "Animation/AnimNotifyQueue.h"
 #include "MovieSceneMixedSkeletalAnimationSystem.generated.h"
 
 struct FAnimSequencerData;
@@ -38,6 +39,13 @@ struct FMixedAnimSkeletalAnimationData
 
 	UPROPERTY()
 	bool bAdditive = false;
+
+	UPROPERTY()
+	bool bSuppressForceRootLock = false;
+
+	// Notifies harvested from the source UAnimSequence for this frame's evaluation window.
+	// Not a UPROPERTY: FAnimNotifyEventReference holds raw pointers, not GC references.
+	TArray<FAnimNotifyEventReference> PendingNotifies;
 };
 
 USTRUCT()

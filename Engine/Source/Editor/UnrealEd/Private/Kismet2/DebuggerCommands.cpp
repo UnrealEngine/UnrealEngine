@@ -61,7 +61,6 @@
 #include "Interfaces/IProjectManager.h"
 
 #include "InstalledPlatformInfo.h"
-#include "PIEPreviewDeviceProfileSelectorModule.h"
 #include "IDesktopPlatform.h"
 #include "DesktopPlatformModule.h"
 #include "CookerSettings.h"
@@ -162,9 +161,6 @@ public:
 	static void PlayInVR_Clicked();
 	static bool PlayInVR_CanExecute();
 	static bool PlayInModeIsChecked(EPlayModeType PlayMode);
-
-	static void PlayInNewProcessPreviewDevice_Clicked(FString PIEPreviewDeviceName);
-	static bool PlayInModeAndPreviewDeviceIsChecked(FString PIEPreviewDeviceName);
 
 	static bool PlayInLocation_CanExecute(EPlayModeLocations Location);
 	static void PlayInLocation_Clicked(EPlayModeLocations Location);
@@ -373,37 +369,6 @@ void FPlayWorldCommands::RegisterCommands()
 	UI_COMMAND(StepInto, "Step Into", "Step Into the next node to be executed", EUserInterfaceActionType::Button, PLATFORM_MAC ? FInputChord(EModifierKey::Control, EKeys::F11) : FInputChord(EKeys::F11));
 	UI_COMMAND(StepOver, "Step Over", "Step to the next node to be executed in the current graph", EUserInterfaceActionType::Button, FInputChord(EKeys::F10));
 	UI_COMMAND(StepOut, "Step Out", "Step Out to the next node to be executed in the parent graph", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt | EModifierKey::Shift, EKeys::F11));
-
-	// PIE mobile preview devices.
-	AddPIEPreviewDeviceCommands();
-}
-
-void FPlayWorldCommands::AddPIEPreviewDeviceCommands()
-{
-	auto PIEPreviewDeviceModule = FModuleManager::LoadModulePtr<FPIEPreviewDeviceModule>(TEXT("PIEPreviewDeviceProfileSelector"));
-	if (PIEPreviewDeviceModule)
-	{
-		TArray<TSharedPtr<FUICommandInfo>>& TargetedMobilePreviewDeviceCommands = PlayInTargetedMobilePreviewDevices;
-		const TArray<FString>& Devices = PIEPreviewDeviceModule->GetPreviewDeviceContainer().GetDeviceSpecificationsLocalizedName();
-		PlayInTargetedMobilePreviewDevices.SetNum(Devices.Num());
-		for (int32 DeviceIndex = 0; DeviceIndex < Devices.Num(); DeviceIndex++)
-		{
-			FFormatNamedArguments Args;
-			Args.Add(TEXT("Device"), FText::FromString(Devices[DeviceIndex]));
-			const FText CommandLabel = FText::Format(LOCTEXT("DevicePreviewLaunchCommandLabel", "{Device}"), Args);
-			const FText CommandDesc = FText::Format(LOCTEXT("DevicePreviewLaunchCommandDesc", "Launch on this computer using {Device}'s settings."), Args);
-
-			FUICommandInfo::MakeCommandInfo(
-				this->AsShared(),
-				TargetedMobilePreviewDeviceCommands[DeviceIndex],
-				FName(*CommandLabel.ToString()),
-				CommandLabel,
-				CommandDesc,
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "PlayWorld.PlayInMobilePreview"),
-				EUserInterfaceActionType::Check,
-				FInputChord());
-		}
-	}
 }
 
 void FPlayWorldCommands::BindGlobalPlayWorldCommands()
@@ -606,28 +571,6 @@ void FPlayWorldCommands::BindGlobalPlayWorldCommands()
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateStatic(&FInternalPlayWorldCommandCallbacks::IsStoppedAtBreakpoint)
 	);
-
-	AddPIEPreviewDeviceActions(Commands, ActionList);
-}
-
-void FPlayWorldCommands::AddPIEPreviewDeviceActions(const FPlayWorldCommands &Commands, FUICommandList &ActionList)
-{
-	// PIE preview devices.
-	auto PIEPreviewDeviceModule = FModuleManager::LoadModulePtr<FPIEPreviewDeviceModule>(TEXT("PIEPreviewDeviceProfileSelector"));
-	if (PIEPreviewDeviceModule)
-	{
-		const TArray<TSharedPtr<FUICommandInfo>>& TargetedMobilePreviewDeviceCommands = Commands.PlayInTargetedMobilePreviewDevices;
-		const TArray<FString>& Devices = PIEPreviewDeviceModule->GetPreviewDeviceContainer().GetDeviceSpecifications();
-		for (int32 DeviceIndex = 0; DeviceIndex < Devices.Num(); DeviceIndex++)
-		{
-			ActionList.MapAction(TargetedMobilePreviewDeviceCommands[DeviceIndex],
-				FExecuteAction::CreateStatic(&FInternalPlayWorldCommandCallbacks::PlayInNewProcessPreviewDevice_Clicked, Devices[DeviceIndex]),
-				FCanExecuteAction::CreateStatic(&FInternalPlayWorldCommandCallbacks::PlayInNewProcess_CanExecute),
-				FIsActionChecked::CreateStatic(&FInternalPlayWorldCommandCallbacks::PlayInModeAndPreviewDeviceIsChecked, Devices[DeviceIndex]),
-				FIsActionButtonVisible::CreateStatic(&FInternalPlayWorldCommandCallbacks::CanShowNonPlayWorldOnlyActions)
-			);
-		}
-	}
 }
 
 void FPlayWorldCommands::BuildToolbar(FToolMenuSection& InSection)
@@ -774,46 +717,6 @@ void FPlayWorldCommands::BuildToolbar(FToolMenuSection& InSection)
 	InSection.AddEntry(StepOutEntry);
 }
 
-static void MakePreviewDeviceMenu(FMenuBuilder& MenuBuilder)
-{
-	struct FLocal
-	{
-		static void AddDevicePreviewSubCategories(FMenuBuilder& MenuBuilderIn, TSharedPtr<FPIEPreviewDeviceContainerCategory> PreviewDeviceCategory)
-		{
-			const TArray<TSharedPtr<FUICommandInfo>>& TargetedMobilePreviewDeviceCommands = FPlayWorldCommands::Get().PlayInTargetedMobilePreviewDevices;
-			int32 StartIndex = PreviewDeviceCategory->GetDeviceStartIndex();
-			int32 EndIndex = StartIndex + PreviewDeviceCategory->GetDeviceCount();
-			for (int32 Device = StartIndex; Device < EndIndex; Device++)
-			{
-				MenuBuilderIn.AddMenuEntry(TargetedMobilePreviewDeviceCommands[Device]);
-			}
-
-			// let other classes add to this menu
-			FPIEPreviewDeviceModule* PIEPreviewDeviceModule = FModuleManager::LoadModulePtr<FPIEPreviewDeviceModule>(TEXT("PIEPreviewDeviceProfileSelector"));
-			PIEPreviewDeviceModule->AddToDevicePreviewMenuDelegates.Broadcast(PreviewDeviceCategory->GetCategoryDisplayName(), MenuBuilderIn);
-
-			for (TSharedPtr<FPIEPreviewDeviceContainerCategory> SubCategory : PreviewDeviceCategory->GetSubCategories())
-			{
-				MenuBuilderIn.AddSubMenu(
-					SubCategory->GetCategoryDisplayName(),
-					SubCategory->GetCategoryToolTip(),
-					FNewMenuDelegate::CreateStatic(&FLocal::AddDevicePreviewSubCategories, SubCategory)
-				);
-			}
-		}
-	};
-
-	const TArray<TSharedPtr<FUICommandInfo>>& TargetedMobilePreviewDeviceCommands = FPlayWorldCommands::Get().PlayInTargetedMobilePreviewDevices;
-	auto PIEPreviewDeviceModule = FModuleManager::LoadModulePtr<FPIEPreviewDeviceModule>(TEXT("PIEPreviewDeviceProfileSelector"));
-	if (PIEPreviewDeviceModule)
-	{
-		const FPIEPreviewDeviceContainer& DeviceContainer = PIEPreviewDeviceModule->GetPreviewDeviceContainer();
-		MenuBuilder.BeginSection("LevelEditorPlayModesPreviewDevice", LOCTEXT("PreviewDevicePlayButtonModesSection", "Preview Devices"));
-		FLocal::AddDevicePreviewSubCategories(MenuBuilder, DeviceContainer.GetRootCategory());
-		MenuBuilder.EndSection();
-	}
-}
-
 void SetLastExecutedPlayMode(EPlayModeType PlayMode)
 {
 	ULevelEditorPlaySettings* PlaySettings = GetMutableDefault<ULevelEditorPlaySettings>();
@@ -891,18 +794,6 @@ TSharedRef< SWidget > FPlayWorldCommands::GeneratePlayMenuContent(TSharedRef<FUI
 			FLocal::AddPlayModeMenuEntry(Section, PlayMode_InViewPort);
 			FLocal::AddPlayModeMenuEntry(Section, PlayMode_InEditorFloating);
 			FLocal::AddPlayModeMenuEntry(Section, PlayMode_InVR);
-
-			if (GetDefault<UEditorExperimentalSettings>()->bMobilePIEPreviewDeviceLaunch)
-			{
-				Section.AddSubMenu(
-					"TargetedMobilePreview",
-					LOCTEXT("TargetedMobilePreviewSubMenu", "Standalone Game Target Device Mobile"),
-					LOCTEXT("TargetedMobilePreviewSubMenu_ToolTip", "Play this level using a specified mobile device preview (runs in its own process)"),
-					FNewMenuDelegate::CreateStatic(&MakePreviewDeviceMenu), false,
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "PlayWorld.PlayInMobilePreview")
-				);
-			}
-
 			FLocal::AddPlayModeMenuEntry(Section, PlayMode_InMobilePreview);
 			FLocal::AddPlayModeMenuEntry(Section, PlayMode_InNewProcess);
 
@@ -959,9 +850,9 @@ TSharedRef< SWidget > FPlayWorldCommands::GeneratePlayMenuContent(TSharedRef<FUI
 			{
 				TSharedRef<SWidget> NumPlayers = SNew(SSpinBox<int32>)	// Copy limits from PlayNumberOfClients meta data
 					.MinValue(1)
-					.MaxValue(64)
+					.MaxValue(MAX_PIE_INSTANCES - 1)
 					.MinSliderValue(1)
-					.MaxSliderValue(4)
+					.MaxSliderValue(MAX_PIE_INSTANCES - 1)
 					.Delta(1)
 					.ToolTipText(LOCTEXT("NumberOfClientsToolTip", "How many client instances do you want to create? The first instance respects the Play Mode location (PIE/PINW) and additional instances respect the RunUnderOneProcess setting."))
 					.Value_Static(&FInternalPlayWorldCommandCallbacks::GetNumberOfClients)
@@ -1013,52 +904,96 @@ TSharedRef< SWidget > FPlayWorldCommands::GeneratePlayMenuContent(TSharedRef<FUI
 
 void FPlayWorldCommandCallbacks::StartPlayFromHere()
 {
-	// Figure out the start location of the player
-	UClass* const PlayerStartClass = GUnrealEd->PlayFromHerePlayerStartClass ? (UClass*)GUnrealEd->PlayFromHerePlayerStartClass : APlayerStart::StaticClass();
-	UCapsuleComponent* DefaultCollisionComponent = CastChecked<UCapsuleComponent>(PlayerStartClass->GetDefaultObject<AActor>()->GetRootComponent());
-	FVector	CollisionExtent = FVector(DefaultCollisionComponent->GetScaledCapsuleRadius(), DefaultCollisionComponent->GetScaledCapsuleRadius(), DefaultCollisionComponent->GetScaledCapsuleHalfHeight());
-	FVector StartLocation = GEditor->UnsnappedClickLocation + GEditor->ClickPlane * (FVector::BoxPushOut(GEditor->ClickPlane, CollisionExtent) + 0.1f);
-	TOptional<FRotator> StartRotation;
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-
-	TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule.GetFirstActiveViewport();
-
-	if (ActiveLevelViewport.IsValid() && ActiveLevelViewport->GetAssetViewportClient().IsPerspective())
-	{
-		StartRotation = ActiveLevelViewport->GetAssetViewportClient().GetViewRotation();
-	}
-
-	StartPlayFromHere(StartLocation, StartRotation, ActiveLevelViewport);
+	FStartPlayFromHereOptions Options;
+	Options.Mode = EPlayFromHereMode::Click;
+	Options.DestinationSlateViewport = LevelEditorModule.GetFirstActiveViewport();
+	StartPlayFromHere(Options);
 }
 
 void FPlayWorldCommandCallbacks::StartPlayFromHere(const TOptional<FVector>& Location, const TOptional<FRotator>& Rotation, const TSharedPtr<IAssetViewport>& ActiveLevelViewport)
 {
+	FStartPlayFromHereOptions Options;
+	Options.Mode = EPlayFromHereMode::Custom;
+	Options.Location = Location;
+	Options.Rotation = Rotation;
+	Options.DestinationSlateViewport = ActiveLevelViewport;
+	StartPlayFromHere(Options);
+}
+
+bool FPlayWorldCommandCallbacks::StartPlayFromHere(const FStartPlayFromHereOptions& InOptions)
+{
 	if (FInternalPlayWorldCommandCallbacks::IsStoppedAtBreakpoint_InEngineMode() || DebuggerCommands::IsVREditorActive())
 	{
-		return;
+		return false;
+	}
+
+	TOptional<FVector> StartLocation = InOptions.Location;
+	TOptional<FRotator> StartRotation = InOptions.Rotation;
+
+	bool bCanProceed = InOptions.Mode == EPlayFromHereMode::Custom;
+	if (InOptions.Mode == EPlayFromHereMode::Click)
+	{
+		// Figure out the start location of the player
+		const UClass* const PlayerStartClass = GUnrealEd->PlayFromHerePlayerStartClass ? (UClass*)GUnrealEd->PlayFromHerePlayerStartClass : APlayerStart::StaticClass();
+		const UCapsuleComponent* DefaultCollisionComponent = CastChecked<UCapsuleComponent>(PlayerStartClass->GetDefaultObject<AActor>()->GetRootComponent());
+		const FVector CollisionExtent = FVector(DefaultCollisionComponent->GetScaledCapsuleRadius(), DefaultCollisionComponent->GetScaledCapsuleRadius(), DefaultCollisionComponent->GetScaledCapsuleHalfHeight());
+		StartLocation = GEditor->UnsnappedClickLocation + GEditor->ClickPlane * (FVector::BoxPushOut(GEditor->ClickPlane, CollisionExtent) + 0.1f);
+		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+
+		const TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule.GetFirstActiveViewport();
+		if (ActiveLevelViewport.IsValid() && ActiveLevelViewport->GetAssetViewportClient().IsPerspective())
+		{
+			StartRotation = ActiveLevelViewport->GetAssetViewportClient().GetViewRotation();
+		}
+
+		bCanProceed = true;
+	}
+	else if (InOptions.Mode == EPlayFromHereMode::SelectedActor)
+	{
+		if (GEditor->GetSelectedActorCount() == 1)
+		{
+			if (AActor* Actor = Cast<AActor>(*GEditor->GetSelectedActorIterator()))
+			{
+				if (const UWorld* ActorWorld = Actor->GetWorld())
+				{
+					if (ActorWorld->PersistentLevel)
+					{
+						ActorWorld->PersistentLevel->PlayFromHereActor = Actor;
+					}
+				}
+				StartLocation = Actor->GetActorLocation();
+				StartRotation = Actor->GetActorRotation();
+				bCanProceed = true;
+			}
+		}
+	}
+	
+	if (!bCanProceed)
+	{
+		return false;
+	}
+
+	FRequestPlaySessionParams SessionParams;
+	SessionParams.StartLocation = StartLocation;
+	SessionParams.StartRotation = StartRotation;
+
+	if (InOptions.DestinationSlateViewport.IsValid() && InOptions.DestinationSlateViewport->GetAssetViewportClient().IsPerspective())
+	{
+		// If there is no level viewport, a new window will be spawned to play in.
+		SessionParams.DestinationSlateViewport = InOptions.DestinationSlateViewport;
 	}
 
 	// Is a PIE session already running?  If so we close it first
-	if (GUnrealEd->PlayWorld != NULL)
+	if (GUnrealEd->PlayWorld != nullptr)
 	{
 		GUnrealEd->EndPlayMap();
 	}
 
-	FRequestPlaySessionParams SessionParams;
-	SessionParams.StartLocation = Location;
-	SessionParams.StartRotation = Rotation;
-
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-
-	if (ActiveLevelViewport.IsValid() && ActiveLevelViewport->GetAssetViewportClient().IsPerspective())
-	{
-		// If there is no level viewport, a new window will be spawned to play in.
-		SessionParams.DestinationSlateViewport = ActiveLevelViewport;
-	}
-
 	GUnrealEd->RequestPlaySession(SessionParams);
-}
 
+	return true;
+}
 
 void FPlayWorldCommandCallbacks::ResumePlaySession_Clicked()
 {
@@ -1303,21 +1238,6 @@ const TSharedRef < FUICommandInfo > GetLastPlaySessionCommand()
 		Command = Commands.PlayInMobilePreview.ToSharedRef();
 		break;
 
-	case PlayMode_InTargetedMobilePreview:
-	{
-		// Scan through targeted mobile preview commands to find our match.
-		for (auto PreviewerCommand : Commands.PlayInTargetedMobilePreviewDevices)
-		{
-			FName LastExecutedPIEPreviewDevice = FName(*PlaySettings->LastExecutedPIEPreviewDevice);
-			if (PreviewerCommand->GetCommandName() == LastExecutedPIEPreviewDevice)
-			{
-				Command = PreviewerCommand.ToSharedRef();
-				break;
-			}
-		}
-		break;
-	}
-
 	case PlayMode_InNewProcess:
 		Command = Commands.PlayInNewProcess.ToSharedRef();
 		break;
@@ -1371,10 +1291,6 @@ void RecordLastExecutedPlayMode()
 
 		case PlayMode_InMobilePreview:
 			PlayModeString = TEXT("InMobilePreview");
-			break;
-
-		case PlayMode_InTargetedMobilePreview:
-			PlayModeString = TEXT("InTargetedMobilePreview");
 			break;
 
 		case PlayMode_InNewProcess:
@@ -1431,7 +1347,7 @@ void FInternalPlayWorldCommandCallbacks::RepeatLastPlay_Clicked()
 	{
 		// Grab the play command and execute it
 		TSharedRef<FUICommandInfo> LastCommand = GetLastPlaySessionCommand();
-		UE_LOG(LogDebuggerCommands, Log, TEXT("Repeating last play command: %s"), *LastCommand->GetLabel().ToString());
+		UE_LOGF(LogDebuggerCommands, Log, "Repeating last play command: %ls", *LastCommand->GetLabel().ToString());
 
 		FPlayWorldCommands::GlobalPlayWorldActions->ExecuteAction(LastCommand);
 	}
@@ -1675,17 +1591,10 @@ void SetLastExecutedPIEPreviewDevice(FString PIEPreviewDevice)
 	PlaySettings->SaveConfig();
 }
 
-void FInternalPlayWorldCommandCallbacks::PlayInNewProcessPreviewDevice_Clicked(FString PIEPreviewDeviceName)
-{
-	SetLastExecutedPIEPreviewDevice(PIEPreviewDeviceName);
-	PlayInNewProcess_Clicked(PlayMode_InTargetedMobilePreview);
-}
-
 void FInternalPlayWorldCommandCallbacks::PlayInNewProcess_Clicked(EPlayModeType PlayModeType)
 {
 	check(PlayModeType == PlayMode_InNewProcess 
-		|| PlayModeType == PlayMode_InMobilePreview
-		|| PlayModeType == PlayMode_InTargetedMobilePreview);
+		|| PlayModeType == PlayMode_InMobilePreview);
 
 	if (IsStoppedAtBreakpoint_InEngineMode() || DebuggerCommands::IsVREditorActive())
 	{
@@ -1712,13 +1621,8 @@ void FInternalPlayWorldCommandCallbacks::PlayInNewProcess_Clicked(EPlayModeType 
 			}
 		}
 
-		if (PlayModeType == PlayMode_InMobilePreview || PlayModeType == PlayMode_InTargetedMobilePreview)
+		if (PlayModeType == PlayMode_InMobilePreview)
 		{
-			if (PlayModeType == PlayMode_InTargetedMobilePreview)
-			{
-				SessionParams.MobilePreviewTargetDevice = GetDefault<ULevelEditorPlaySettings>()->LastExecutedPIEPreviewDevice;
-			}
-
 			SessionParams.SessionPreviewTypeOverride = EPlaySessionPreviewType::MobilePreview;
 		}
 
@@ -1748,11 +1652,6 @@ bool FInternalPlayWorldCommandCallbacks::PlayInNewProcess_CanExecute()
 	return true;
 }
 
-
-bool FInternalPlayWorldCommandCallbacks::PlayInModeAndPreviewDeviceIsChecked(FString PIEPreviewDeviceName)
-{
-	return PlayInModeIsChecked(PlayMode_InTargetedMobilePreview) && GetDefault<ULevelEditorPlaySettings>()->LastExecutedPIEPreviewDevice == PIEPreviewDeviceName;
-}
 
 bool FInternalPlayWorldCommandCallbacks::PlayInModeIsChecked(EPlayModeType PlayMode)
 {

@@ -17,7 +17,7 @@
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/Revision.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 #include <cmath> // isnan
 
 #define UE_API VERSECOMPILER_API
@@ -138,7 +138,7 @@ class CTypeBase
 {
 public:
     CTypeBase(CSemanticProgram& Program): _Program(Program) {}
-    virtual ~CTypeBase() {}
+    virtual ~CTypeBase() = default;
 
     CSemanticProgram& GetProgram() const { return _Program; }
 
@@ -208,8 +208,22 @@ public:
 private:
     friend class CSemanticProgram;
     CSemanticProgram& _Program;
-    mutable TURefArray<CTupleType> _TupleTypesStartingWithThisType;
-    mutable TURefArray<CFunctionType> _FunctionTypesWithThisParameterType;
+
+    // We introduce a custom type that just contains a unique pointer to tuple types,
+    // but compares on the pointee rather than the pointer. While we could use `TURefSet`,
+    // that requires us to deeply copy the contents of `CTupleType` to provide a `Key`,
+    // which includes a `TArray`. Yuck! Much faster to just introduce a new type.
+    struct CUniqueTupleTypeWithPointeeEquality;
+
+    mutable TSet<CUniqueTupleTypeWithPointeeEquality> _TupleTypesStartingWithThisType;
+
+    // We introduce a custom type that just contains a unique pointer to function types,
+    // but compares on the pointee rather than the pointer. While we could use `TURefSet`,
+    // that requires us to deeply copy the contents of `CFunctionType` to provide a `Key`,
+    // which includes a `TArray`. Yuck! Much faster to just introduce a new type.
+    struct CUniqueFunctionTypeWithPointeeEquality;
+
+    mutable TSet<CUniqueFunctionTypeWithPointeeEquality> _FunctionTypesWithThisParameterType;
 };
 
 /// A normal type: a head normal form of types where the head is not a parametric type instantiation.
@@ -263,9 +277,9 @@ public:
      * Look up a member in this type.
      */
     UE_API SmallDefinitionArray FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage = nullptr) const;
-    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const { return {}; }
+    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const { return {}; }
     UE_API SmallDefinitionArray FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier) const;
-    virtual SmallDefinitionArray FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, VisitStampType VisitStamp) const { return {}; }
+    virtual SmallDefinitionArray FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, CVisitSet& VisitSet) const { return {}; }
 
     // CTypeBase interface.
     virtual const CNormalType& GetNormalType() const override { return *this; }
@@ -396,9 +410,9 @@ public:
         EMemberOrigin Origin,
         const SQualifier& Qualifier,
         const CAstPackage* ContextPackage,
-        VisitStampType VisitStamp) const override
+        CVisitSet& VisitSet) const override
     {
-        return PositiveType()->GetNormalType().FindTypeMember(MemberName, Origin, Qualifier, VisitStamp);
+        return PositiveType()->GetNormalType().FindTypeMember(MemberName, Origin, Qualifier, VisitSet);
     }
 
     const CTypeBase* NegativeType() const { return _NegativeType; }
@@ -516,13 +530,13 @@ public:
 
     virtual bool CanBeCustomAccessorDataType() const override { return false; }
 
-    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const override
+    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const override
     {
-        return _SuperType->GetNormalType().FindInstanceMember(MemberName, Origin, Qualifier, ContextPackage, VisitStamp);
+        return _SuperType->GetNormalType().FindInstanceMember(MemberName, Origin, Qualifier, ContextPackage, VisitSet);
     }
-    virtual SmallDefinitionArray FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, VisitStampType VisitStamp) const override
+    virtual SmallDefinitionArray FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, CVisitSet& VisitSet) const override
     {
-        return _SuperType->GetNormalType().FindTypeMember(MemberName, Origin, Qualifier, VisitStamp);
+        return _SuperType->GetNormalType().FindTypeMember(MemberName, Origin, Qualifier, VisitSet);
     }
 
 protected:
@@ -589,13 +603,13 @@ public:
 
     virtual bool CanBeCustomAccessorDataType() const override { return false; }
 
-    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const override
+    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const override
     {
-        return _SuperType->GetNormalType().FindInstanceMember(MemberName, Origin, Qualifier, ContextPackage, VisitStamp);
+        return _SuperType->GetNormalType().FindInstanceMember(MemberName, Origin, Qualifier, ContextPackage, VisitSet);
     }
-    virtual SmallDefinitionArray FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, VisitStampType VisitStamp) const override
+    virtual SmallDefinitionArray FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, CVisitSet& VisitSet) const override
     {
-        return _SuperType->GetNormalType().FindTypeMember(MemberName, Origin, Qualifier, VisitStamp);
+        return _SuperType->GetNormalType().FindTypeMember(MemberName, Origin, Qualifier, VisitSet);
     }
 
 protected:
@@ -807,6 +821,7 @@ public:
         return CUTF8String("[]%s", GetElementType()->AsCodeRecursive(ETypeSyntaxPrecedence::Call, VisitedFlowTypes, bLinkable, Flag).AsCString());
     }
     virtual bool CanBeCustomAccessorDataType() const override { return _ValueType->CanBeCustomAccessorDataType(); }
+    virtual bool CanBePredictsVarDataType() const override { return GetElementType()->GetNormalType().CanBePredictsVarDataType(); }
 
     // CNormalType interface.
     virtual EComparability GetComparability() const override
@@ -1015,12 +1030,11 @@ public:
         : CNormalType(ETypeKind::Tuple, Program)
         , _Elements(Move(Elements))
         , _FirstNamedIndex(FirstNamedIndex)
-        , _LastVisitStamp(0u)
     {}
 
-    ULANG_FORCEINLINE bool TryMarkVisited(VisitStampType VisitStamp) const { if (_LastVisitStamp == VisitStamp) { return false; } else { _LastVisitStamp = VisitStamp; return true; } }
+    bool TryMarkVisited(CVisitSet& VisitSet) const { return VisitSet.TryVisit(_LastVisitKey); }
 
-    ULANG_FORCEINLINE int32_t Num() const { return _Elements.Num(); }
+    int32_t Num() const { return _Elements.Num(); }
     const CTypeBase* operator[](int32_t Index) const { return _Elements[Index]; }
     const ElementArray& GetElements() const { return _Elements; }
     UE_API ElementArray ElementsWithSortedNames() const;
@@ -1048,7 +1062,7 @@ private:
     int32_t _FirstNamedIndex;
 
     // Used to detect reentrant visits to a tuple.
-    mutable VisitStampType _LastVisitStamp;
+    CVisitKey _LastVisitKey;
 };
 
 class CFunctionType : public CNormalType
@@ -1063,19 +1077,27 @@ public:
         const CTypeBase& ParamsType,
         const CTypeBase& ReturnType,
         const SEffectSet Effects,
+        bool bClosed,
         TArray<const CTypeVariable*>&& TypeVariables = {},
-        bool ImplicitlySpecialized = false)
+        bool bImplicitlySpecialized = false)
         : CNormalType(ETypeKind::Function, Program)
         , _ParamsType(&ParamsType)
         , _ReturnType(ReturnType)
         , _Effects(Effects)
+        , _bClosed(bClosed)
         , _TypeVariables(Move(TypeVariables))
-        , _bImplicitlySpecialized(ImplicitlySpecialized)
-    {}
+        , _bImplicitlySpecialized(bImplicitlySpecialized)
+    {
+        for (const CTypeVariable* TypeVariable : _TypeVariables)
+        {
+            ULANG_ASSERT(TypeVariable);
+        }
+    }
 
     const CTypeBase& GetParamsType() const                 { return *_ParamsType; }
     const CTypeBase& GetReturnType() const                 { return _ReturnType; }
     SEffectSet GetEffects() const                          { return _Effects; }
+    bool IsClosed() const                                  { return _bClosed; }
     bool ImplicitlySpecialized() const                     { return _bImplicitlySpecialized; }
     const TArray<const CTypeVariable*>& GetTypeVariables() const { return _TypeVariables; }
 
@@ -1124,6 +1146,7 @@ private:
     const CTypeBase* _ParamsType;
     const CTypeBase& _ReturnType;
     SEffectSet _Effects;
+    bool _bClosed;
     TArray<const CTypeVariable*> _TypeVariables;
     bool _bImplicitlySpecialized;
 };
@@ -1200,6 +1223,29 @@ struct STypeVariableSubstitution
             Left._TypeVariable == Right._TypeVariable &&
             Left._NegativeType == Right._NegativeType &&
             Left._PositiveType == Right._PositiveType;
+    }
+
+    friend bool operator<(const STypeVariableSubstitution& Left, const STypeVariableSubstitution& Right)
+    {
+        if (Left._TypeVariable < Right._TypeVariable)
+        {
+            return true;
+        }
+        else if (Right._TypeVariable < Left._TypeVariable)
+        {
+            return false;
+        }
+
+        if (Left._NegativeType < Right._NegativeType)
+        {
+            return true;
+        }
+        else if (Right._NegativeType < Left._NegativeType)
+        {
+            return false;
+        }
+
+        return Left._PositiveType < Right._PositiveType;
     }
 };
 
@@ -1381,6 +1427,43 @@ public:
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
     virtual bool CanBePredictsVarDataType() const override { return true; }
 
+    struct Key final
+    {
+        const FIntOrNegativeInfinity& _MinInclusive;
+        const FIntOrPositiveInfinity& _MaxInclusive;
+
+        friend bool operator==(const Key& Left, const Key& Right)
+        {
+            return
+                (Left._MinInclusive == Right._MinInclusive) && (Left._MaxInclusive == Right._MaxInclusive);
+        }
+
+        friend bool operator!=(const Key& Left, const Key& Right)
+        {
+            return
+                (Left._MinInclusive != Right._MinInclusive) || (Left._MaxInclusive != Right._MaxInclusive);
+        }
+
+        friend bool operator<(const Key& Left, const Key& Right)
+        {
+            if (Left._MinInclusive < Right._MinInclusive)
+            {
+                return true;
+            }
+            else if (Right._MinInclusive < Left._MinInclusive)
+            {
+                return false;
+            }
+
+            return Left._MaxInclusive < Right._MaxInclusive;
+        }
+    };
+
+    operator Key() const
+    {
+        return { _MinInclusive, _MaxInclusive };
+    }
+
 private:
     FIntOrNegativeInfinity _MinInclusive;
     FIntOrPositiveInfinity _MaxInclusive;
@@ -1421,11 +1504,143 @@ public:
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
     virtual bool CanBePredictsVarDataType() const override { return true; }
 
+    struct Key final
+    {
+        int64_t _MinRanking;
+        int64_t _MaxRanking;
+
+        friend bool operator==(const Key& Left, const Key& Right)
+        {
+            return
+                (Left._MinRanking == Right._MinRanking) && (Left._MaxRanking == Right._MaxRanking);
+        }
+
+        friend bool operator!=(const Key& Left, const Key& Right)
+        {
+            return
+                (Left._MinRanking != Right._MinRanking) || (Left._MaxRanking != Right._MaxRanking);
+        }
+
+        friend bool operator<(const Key& Left, const Key& Right)
+        {
+            if (Left._MinRanking < Right._MinRanking)
+            {
+                return true;
+            }
+            else if (Right._MinRanking < Left._MinRanking)
+            {
+                return false;
+            }
+
+            return Left._MaxRanking < Right._MaxRanking;
+        }
+    };
+
+    operator Key() const
+    {
+        return { _MinRanking, _MaxRanking };
+    }
+
 private:
     double _MinInclusive;
     double _MaxInclusive;
     int64_t _MinRanking;
     int64_t _MaxRanking;
+};
+
+struct CTypeBase::CUniqueTupleTypeWithPointeeEquality final
+{
+    template<typename... CtorArgsType>
+    CUniqueTupleTypeWithPointeeEquality(CtorArgsType&&... CtorArgs) :
+        Payload(TUPtr<CTupleType>::New(uLang::ForwardArg<CtorArgsType>(CtorArgs)...)) {
+    }
+
+    operator CTupleType& () const
+    {
+        return *Payload;
+    }
+
+    bool operator==(const CUniqueTupleTypeWithPointeeEquality& Other) const
+    {
+        return
+            Other.Payload->GetElements() == Payload->GetElements() &&
+            Other.Payload->GetFirstNamedIndex() == Payload->GetFirstNamedIndex();
+    }
+
+    friend uint32_t GetTypeHash(const CUniqueTupleTypeWithPointeeEquality& TupleType)
+    {
+        uint32_t SmooshedHash = TupleType.Payload->GetFirstNamedIndex();
+
+        for (const CTypeBase* const Element : TupleType.Payload->GetElements())
+        {
+            SmooshedHash = HashCombineFast(SmooshedHash, GetTypeHash(Element));
+        }
+
+        return SmooshedHash;
+    }
+
+private:
+    TUPtr<CTupleType> Payload;
+};
+
+struct CTypeBase::CUniqueFunctionTypeWithPointeeEquality final
+{
+    template<typename... CtorArgsType>
+    CUniqueFunctionTypeWithPointeeEquality(CtorArgsType&&... CtorArgs) :
+        Payload(TUPtr<CFunctionType>::New(uLang::ForwardArg<CtorArgsType>(CtorArgs)...)) {
+    }
+
+    operator CFunctionType& () const
+    {
+        return *Payload;
+    }
+
+    bool operator==(const CUniqueFunctionTypeWithPointeeEquality& Other) const
+    {
+        return
+            Other.Payload->GetEffects() == Payload->GetEffects() &&
+            Other.Payload->IsClosed() == Payload->IsClosed() &&
+            &Other.Payload->GetParamsType() == &Payload->GetParamsType() &&
+            &Other.Payload->GetReturnType() == &Payload->GetReturnType() &&
+            Other.Payload->GetTypeVariables() == Payload->GetTypeVariables() &&
+            Other.Payload->ImplicitlySpecialized() == Payload->ImplicitlySpecialized();
+    }
+
+    friend uint32_t GetTypeHash(const CUniqueFunctionTypeWithPointeeEquality& FunctionType)
+    {
+        const uint32_t Hashes[] = {
+            GetTypeHash(FunctionType.Payload->GetEffects()),
+            GetTypeHash(FunctionType.Payload->IsClosed()),
+            GetTypeHash(&FunctionType.Payload->GetParamsType()),
+            GetTypeHash(&FunctionType.Payload->GetReturnType()),
+            GetTypeHash(FunctionType.Payload->GetTypeVariables()),
+            GetTypeHash(FunctionType.Payload->ImplicitlySpecialized()),
+        };
+
+        uint32_t SmooshedHash = 0;
+
+        for (const uint32_t Hash : Hashes)
+        {
+            SmooshedHash = HashCombineFast(SmooshedHash, Hash);
+        }
+
+        return SmooshedHash;
+    }
+    
+private:
+    TUPtr<CFunctionType> Payload;
+};
+
+template <typename T, typename U>
+struct TPair
+{
+    T First;
+    U Second;
+
+    friend bool operator==(const TPair& Left, const TPair& Right)
+    {
+        return Left.First == Right.First && Left.Second == Right.Second;
+    }
 };
 
 struct STypeVariablePolarity
@@ -1480,9 +1695,15 @@ namespace SemanticTypeUtils
     /// type variables are erased.
     VERSECOMPILER_API const CTypeBase& Canonicalize(const CTypeBase&);
 
+    VERSECOMPILER_API const CTypeBase& Canonicalize(const CTypeBase&, ETypePolarity);
+
     VERSECOMPILER_API const CFunctionType& Canonicalize(const CFunctionType&);
 
+    VERSECOMPILER_API const CFunctionType& Canonicalize(const CFunctionType&, ETypePolarity);
+
     VERSECOMPILER_API const CTupleType& Canonicalize(const CTupleType&);
+
+    VERSECOMPILER_API const CTupleType& Canonicalize(const CTupleType&, ETypePolarity);
 
     VERSECOMPILER_API const CTypeBase& AsPolarity(const CTypeBase&, const TArray<SInstantiatedTypeVariable>&, ETypePolarity);
     VERSECOMPILER_API const CTypeBase& AsPositive(const CTypeBase&, const TArray<SInstantiatedTypeVariable>&);
@@ -1519,6 +1740,19 @@ namespace SemanticTypeUtils
 
     VERSECOMPILER_API bool IsAttributeType(const CTypeBase* Type);
 
+    VERSECOMPILER_API void ForEachType(
+        const CTypeBase*, ETypePolarity,
+        const TFunction<void(const CTypeBase*, ETypePolarity)>&);
+
+    VERSECOMPILER_API void ForEachTypeRecursive(
+        TArray<TPair<const CTypeBase*, ETypePolarity>>& Visited,
+        const CTypeBase*, ETypePolarity,
+        const TFunction<void(const CTypeBase*, ETypePolarity)>&);
+
+    VERSECOMPILER_API void ForEachTypeRecursive(
+        const CTypeBase*, ETypePolarity,
+        const TFunction<void(const CTypeBase*, ETypePolarity)>&);
+
     VERSECOMPILER_API void VisitAllDefinitions(const CTypeBase* Type, const CAstPackage* VisitorPackage, const TFunction<void(const CDefinition&,const CSymbol&)>& Functor);
 
     /// Apply a function to each immediately possibly contained value's type.
@@ -1538,13 +1772,16 @@ namespace SemanticTypeUtils
     }
 
     // Returns whether the type is a localizable message type
-    bool IsMessageType(const CNormalType& NormalType);
+    bool IsMessageType(const CTypeBase*, uint32_t UploadedAtFnVersion);
 
     // Returns whether the type is agent
     bool IsAgentTypeExclusive(const CTypeBase* Type);
 
     // Returns whether the type is a leaderboard type
-    bool IsLeaderboardType(const CNormalType& NormalType);
+    bool IsLeaderboardType(const CTypeBase*, uint32_t UploadedAtFnVersion);
+
+    // Returns whether the type is an entitlement type
+    bool IsEntitlementType(const CTypeBase*, uint32_t UploadedAtFnVersion);
 
     // Returns whether a type can be used with @editable.
     // An enum is used instead of a bool to make it possible to produce a more informative error message.
@@ -1563,8 +1800,9 @@ namespace SemanticTypeUtils
 
     VERSECOMPILER_API const CTypeBase* RemovePointer(const CTypeBase* Type /* can be null */, ETypePolarity Polarity);
     VERSECOMPILER_API const CTypeBase* RemoveReference(const CTypeBase* Type /* can be null */, ETypePolarity Polarity);
+    VERSECOMPILER_API const CTypeBase& StripCastableAndConcrete(const CTypeBase&, ETypeConstraintFlags&);
     VERSECOMPILER_API const CNormalType& StripVariableAndConstraints(const CNormalType&);
-    VERSECOMPILER_API const CNormalType& StripVariableAndConstraints(const CNormalType&, ETypeConstraintFlags& outConstraintFlags);
+    VERSECOMPILER_API const CNormalType& StripVariableAndConstraints(const CNormalType&, ETypeConstraintFlags& OutConstraintFlags);
     VERSECOMPILER_API CClassDefinition* EnclosingClassOfDataDefinition(const CDataDefinition* Def /* can be null */);
 
     VERSECOMPILER_API const CTypeBase* DecayReference(const CTypeBase*);

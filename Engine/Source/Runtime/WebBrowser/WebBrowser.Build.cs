@@ -7,6 +7,8 @@ public class WebBrowser : ModuleRules
 {
 	public WebBrowser(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -16,7 +18,7 @@ public class WebBrowser : ModuleRules
 				"RHI",
 				"InputCore",
 				"Serialization",
-				"HTTP",
+				"HTTP"
 			}
 		);
 
@@ -36,7 +38,6 @@ public class WebBrowser : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"Engine",
 					"JsonUtilities",
 					"WebBrowserTexture",
 					"Json"
@@ -60,34 +61,31 @@ public class WebBrowser : ModuleRules
 			CircularlyReferencedDependentModules.Add("WebBrowserTexture");
 		}
 		
-		if (Target.bCompileAgainstEngine && Target.Platform == UnrealTargetPlatform.Linux)
+		if (Target.bCompileAgainstEngine)
 		{
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"Engine"
-				}
-			);
-		}
+			if (Target.Platform == UnrealTargetPlatform.Win64)
+			{
+				PrivateDependencyModuleNames.Add("RenderCore");
+			}
 		
-		if (Target.bCompileAgainstEngine && Target.Platform == UnrealTargetPlatform.Win64)
-        {
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"Engine",
-					"RenderCore"
-				}
-			);
+			PrivateDependencyModuleNames.Add("Engine");
 		}
 
 		if (Target.Platform == UnrealTargetPlatform.Android)
 		{
 			PublicSystemLibraries.Add("libjnigraphics");
+
+			string ModulePath = Utils.MakePathRelativeTo(ModuleDirectory, Target.RelativeEnginePath);
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModulePath, "WebBrowser_UPL.xml"));
 		}
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
+			PrivateIncludePathModuleNames.AddRange([
+				"D3D11RHI",
+				"D3D12RHI"
+			]);
+
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11");
 		}
 
@@ -106,7 +104,7 @@ public class WebBrowser : ModuleRules
 				}
 				else
 				{
-					if (Target.Architecture == UnrealArch.Arm64 || Target.Architecture == UnrealArch.Arm64ec)
+					if (Target.Architecture == UnrealArch.Arm64)
 					{
 						RuntimeDependencies.Add("$(EngineDir)/Binaries/" + Target.Platform.ToString() + "/EpicWebHelperarm64.exe");
 					}

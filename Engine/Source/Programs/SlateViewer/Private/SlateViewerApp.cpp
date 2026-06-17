@@ -90,9 +90,8 @@ int RunSlateViewer( const TCHAR* CommandLine )
 #endif
 
 
-	// initialize the web browser
-	FWebBrowserInitSettings BrowserInitSettings = FWebBrowserInitSettings();
-	IWebBrowserModule::Get().CustomInitialize(BrowserInitSettings);
+	// initialize the web browser module
+	IWebBrowserModule::Get();
 	
 	// loop while the server does the rest
 	while (!IsEngineExitRequested())
@@ -104,7 +103,7 @@ int RunSlateViewer( const TCHAR* CommandLine )
 		FTSTicker::GetCoreTicker().Tick(FApp::GetDeltaTime());
 		FSlateApplication::Get().PumpMessages();
 		FSlateApplication::Get().Tick();		
-		FPlatformProcess::Sleep(0.01);
+		FPlatformProcess::Sleep(0.01f);
 	
 		GFrameCounter++;
 	}

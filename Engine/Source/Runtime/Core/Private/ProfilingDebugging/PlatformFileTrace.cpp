@@ -16,7 +16,7 @@
 
 #define PLATFORMFILETRACE_DEBUG_ENABLED 0
 
-UE_TRACE_CHANNEL(FileChannel)
+UE_TRACE_CHANNEL(FileChannel, "Platform file I/O operations: open, close, read, and write events with file handle, offset, size, and cycle timestamps.")
 
 UE_TRACE_EVENT_BEGIN(PlatformFile, BeginOpen)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
@@ -162,13 +162,13 @@ void FPlatformFileTrace::EndClose(uint64 FileHandle)
 	}
 	if (bUnderflow)
 	{
-		UE_LOG(LogCore, Error, TEXT("FPlatformFileTrace Close without an Open: FileHandle %llu."), FileHandle);
+		UE_LOGF(LogCore, Error, "FPlatformFileTrace Close without an Open: FileHandle %llu.", FileHandle);
 	}
 #else
 	int32 NewValue = --OpenFileHandleCount;
 	if (NewValue == -1)
 	{
-		UE_LOG(LogCore, Error, TEXT("FPlatformFileTrace Close without an Open"));
+		UE_LOGF(LogCore, Error, "FPlatformFileTrace Close without an Open");
 		++OpenFileHandleCount; // clamp the value to 0
 	}
 #endif

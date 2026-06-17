@@ -15,7 +15,7 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// List of entries for this change view
 		/// </summary>
-		public List<PerforceChangeViewEntry> Entries { get; } = new List<PerforceChangeViewEntry>();
+		public List<PerforceChangeViewEntry> Entries { get; } = [];
 
 		/// <summary>
 		/// Determines if a file revision is visible 
@@ -42,7 +42,7 @@ namespace EpicGames.Perforce
 		/// <param name="ignoreCase">Whether this will be evaluated in the context of a case-insensitive server</param>
 		public static PerforceChangeView Parse(IEnumerable<string> lines, bool ignoreCase)
 		{
-			PerforceChangeView changeView = new PerforceChangeView();
+			PerforceChangeView changeView = new();
 			foreach (string line in lines)
 			{
 				if (!String.IsNullOrWhiteSpace(line))

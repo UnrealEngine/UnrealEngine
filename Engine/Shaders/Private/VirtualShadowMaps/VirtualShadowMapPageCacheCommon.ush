@@ -65,8 +65,13 @@ bool GetCacheInstanceAsDynamic(uint InstanceId, int SceneRendererPrimaryViewId)
 {
 	uint WordOffset = InstanceId / 32U;
 	uint WordMask = 1U << (InstanceId % 32U);
+#if USE_GLOBAL_GPU_SCENE_DATA
+	// TODO: Need to implement this properly for previous frame data UE-368517
+	return false;
+#else
 	uint ViewWordOffset = Scene.VSMCache.InstanceStateViewWordStride * SceneRendererPrimaryViewId * 2;
 	return (Scene.VSMCache.CacheInstanceAsDynamic[ViewWordOffset + WordOffset] & WordMask) != 0;
+#endif
 }
 
 /**
@@ -76,9 +81,14 @@ bool GetCacheTransitioned(uint InstanceId, int SceneRendererPrimaryViewId)
 {
 	uint WordOffset = InstanceId / 32U;
 	uint WordMask = 1U << (InstanceId % 32U);
+#if USE_GLOBAL_GPU_SCENE_DATA
+	// TODO: Need to implement this properly for previous frame data UE-368517
+	return false;
+#else
 	// Note: transitioned bits are stored after the other ones.
 	uint ViewWordOffset = Scene.VSMCache.InstanceStateViewWordStride * SceneRendererPrimaryViewId * 2 + Scene.VSMCache.InstanceStateViewWordStride;
 	return (Scene.VSMCache.CacheInstanceAsDynamic[ViewWordOffset + WordOffset] & WordMask) != 0;
+#endif
 }
 
 bool ShouldCacheInstanceAsStatic(uint InstanceId, bool bViewUncached, bool bAllowWPO, int SceneRendererPrimaryViewId)

@@ -350,14 +350,14 @@ bool FMemTagBudget::ReLoadFromFile()
 	FXmlFile XmlFile;
 	if (!XmlFile.LoadFile(FilePath, EConstructMethod::ConstructFromFile))
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("Could not load memory budget file \"%s\"."), *FilePath);
+		UE_LOGF(LogMemoryProfiler, Warning, "Could not load memory budget file \"%ls\".", *FilePath);
 		return false;
 	}
 
 	FXmlNode* RootNode = XmlFile.GetRootNode();
 	if (RootNode == nullptr)
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("Could not parse memory budget file as an XML file; make sure it has only one root node."));
+		UE_LOGF(LogMemoryProfiler, Warning, "Could not parse memory budget file as an XML file; make sure it has only one root node.");
 		return false;
 	}
 
@@ -370,7 +370,7 @@ bool FMemTagBudget::ReLoadFromFile()
 		}
 		else
 		{
-			UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown XML child node <%s>."), *ChildNode->GetTag());
+			UE_LOGF(LogMemoryProfiler, Warning, "Ignoring unknown XML child node <%ls>.", *ChildNode->GetTag());
 		}
 	}
 
@@ -399,7 +399,7 @@ bool FMemTagBudget::ProcessBudgetNode(FXmlNode* BudgetNode)
 		}
 		else
 		{
-			UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown XML child node <%s> in <%s>."), *ChildNode->GetTag(), *STR_Budget);
+			UE_LOGF(LogMemoryProfiler, Warning, "Ignoring unknown XML child node <%ls> in <%ls>.", *ChildNode->GetTag(), *STR_Budget);
 		}
 	}
 
@@ -424,7 +424,7 @@ bool FMemTagBudget::ProcessPlatformNode(FXmlNode* PlatformNode, FMemTagBudgetMod
 		}
 		else
 		{
-			UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown XML child node <%s> in <%s>."), *ChildNode->GetTag(), *STR_Platform);
+			UE_LOGF(LogMemoryProfiler, Warning, "Ignoring unknown XML child node <%ls> in <%ls>.", *ChildNode->GetTag(), *STR_Platform);
 		}
 	}
 
@@ -460,13 +460,13 @@ bool FMemTagBudget::ProcessTagSetNode(FXmlNode* TagSetNode, FMemTagBudgetPlatfor
 		else
 		{
 			CachedTagSetName = StoreString(TagSetName);
-			UE_LOG(LogMemoryProfiler, Warning, TEXT("Unknown tag set \"%s\"."), *TagSetName);
+			UE_LOGF(LogMemoryProfiler, Warning, "Unknown tag set \"%ls\".", *TagSetName);
 		}
 #endif
 	}
 	if (!CachedTagSetName)
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown tag set \"%s\"."), *TagSetName);
+		UE_LOGF(LogMemoryProfiler, Warning, "Ignoring unknown tag set \"%ls\".", *TagSetName);
 		return false;
 	}
 
@@ -485,7 +485,7 @@ bool FMemTagBudget::ProcessTagSetNode(FXmlNode* TagSetNode, FMemTagBudgetPlatfor
 		}
 		else
 		{
-			UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown XML child node <%s> in <%s>."), *ChildNode->GetTag(), *STR_Set);
+			UE_LOGF(LogMemoryProfiler, Warning, "Ignoring unknown XML child node <%ls> in <%ls>.", *ChildNode->GetTag(), *STR_Set);
 		}
 	}
 
@@ -512,13 +512,13 @@ bool FMemTagBudget::ProcessTrackerNode(FXmlNode* TrackerNode, FMemTagBudgetTagSe
 		else
 		{
 			CachedTrackerName = StoreString(TrackerName);
-			UE_LOG(LogMemoryProfiler, Warning, TEXT("Unknown tracker \"%s\" in tag set \"%s\"."), *TrackerName, BudgetTagSet.GetName());
+			UE_LOGF(LogMemoryProfiler, Warning, "Unknown tracker \"%ls\" in tag set \"%ls\".", *TrackerName, BudgetTagSet.GetName());
 		}
 #endif
 	}
 	if (!CachedTrackerName)
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown tracker \"%s\" in tag set \"%s\"."), *TrackerName, BudgetTagSet.GetName());
+		UE_LOGF(LogMemoryProfiler, Warning, "Ignoring unknown tracker \"%ls\" in tag set \"%ls\".", *TrackerName, BudgetTagSet.GetName());
 		return false;
 	}
 
@@ -533,7 +533,7 @@ bool FMemTagBudget::ProcessTrackerNode(FXmlNode* TrackerNode, FMemTagBudgetTagSe
 		}
 		else
 		{
-			UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown XML child node <%s> in <%s>."), *ChildNode->GetTag(), *STR_Tracker);
+			UE_LOGF(LogMemoryProfiler, Warning, "Ignoring unknown XML child node <%ls> in <%ls>.", *ChildNode->GetTag(), *STR_Tracker);
 		}
 	}
 
@@ -547,7 +547,7 @@ bool FMemTagBudget::ProcessTagNode(FXmlNode* TagNode, FMemTagBudgetTracker& Budg
 	FString TagName = TagNode->GetAttribute(STR_Name);
 	if (TagName.IsEmpty())
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring budget value for empty tag."));
+		UE_LOGF(LogMemoryProfiler, Warning, "Ignoring budget value for empty tag.");
 		return false;
 	}
 	const TCHAR* CachedTagName = StoreString(TagName);
@@ -558,14 +558,14 @@ bool FMemTagBudget::ProcessTagNode(FXmlNode* TagNode, FMemTagBudgetTracker& Budg
 
 	if (BudgetTracker.FindValue(CachedTagName) != nullptr)
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring budget value for tag \"%s\" (defined multiple times)."), *TagName);
+		UE_LOGF(LogMemoryProfiler, Warning, "Ignoring budget value for tag \"%ls\" (defined multiple times).", *TagName);
 		return false;
 	}
 
 	int64 Value;
 	if (!ReadMemValue(TagNode, STR_TagMemMax, Value))
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("Cannot parse value for tag \"%s\"."), *TagName);
+		UE_LOGF(LogMemoryProfiler, Warning, "Cannot parse value for tag \"%ls\".", *TagName);
 		return false;
 	}
 
@@ -586,7 +586,7 @@ bool FMemTagBudget::ProcessGroupingNode(FXmlNode* TrackerNode, FMemTagBudgetTagS
 		}
 		else
 		{
-			UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown XML child node <%s> in <%s>."), *ChildNode->GetTag(), *STR_Grouping);
+			UE_LOGF(LogMemoryProfiler, Warning, "Ignoring unknown XML child node <%ls> in <%ls>.", *ChildNode->GetTag(), *STR_Grouping);
 		}
 	}
 
@@ -600,7 +600,7 @@ bool FMemTagBudget::ProcessGroupNode(FXmlNode* GroupNode, FMemTagBudgetTagSet& B
 	FString GroupName = GroupNode->GetAttribute(STR_Name);
 	if (GroupName.IsEmpty())
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unnamed group."));
+		UE_LOGF(LogMemoryProfiler, Warning, "Ignoring unnamed group.");
 		return false;
 	}
 	const TCHAR* CachedGroupName = StoreString(GroupName);
@@ -612,7 +612,7 @@ bool FMemTagBudget::ProcessGroupNode(FXmlNode* GroupNode, FMemTagBudgetTagSet& B
 	int64 Value;
 	if (!ReadMemValue(GroupNode, STR_TagMemMax, Value))
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("Cannot parse value for group \"%s\"."), *GroupName);
+		UE_LOGF(LogMemoryProfiler, Warning, "Cannot parse value for group \"%ls\".", *GroupName);
 		return false;
 	}
 
@@ -643,14 +643,14 @@ bool FMemTagBudget::ReadMemValue(FXmlNode* TagNode, const FString& Attribute, in
 	TValueOrError<FNumericUnit<double>, FText> Result = FNumericUnit<double>::TryParseExpression(*Value, EUnit::Bytes, 0);
 	if (!Result.IsValid())
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("Failed to parse value. %s"), *(Result.GetError().ToString()));
+		UE_LOGF(LogMemoryProfiler, Warning, "Failed to parse value. %ls", *(Result.GetError().ToString()));
 		return false;
 	}
 
 	TOptional<FNumericUnit<double>> MemoryValueInBytes = Result.GetValue().ConvertTo(EUnit::Bytes);
 	if (!MemoryValueInBytes.IsSet())
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("Failed to parse value."));
+		UE_LOGF(LogMemoryProfiler, Warning, "Failed to parse value.");
 		return false;
 	}
 

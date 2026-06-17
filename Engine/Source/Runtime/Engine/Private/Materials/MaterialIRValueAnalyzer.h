@@ -10,6 +10,7 @@
 #include "Materials/MaterialIRTypes.h"
 #include "Materials/MaterialIRInternal.h"
 #include "Materials/MaterialInsights.h"
+#include "Materials/MaterialIRPreshader.h"
 #include "MaterialShared.h"
 #include "Engine/Texture.h"
 
@@ -42,6 +43,36 @@
 // For example, it can verify that no other value sets a specific graph property upstream.
 struct FMaterialIRValueAnalyzer
 {
+	// Resets the analyzer to process a new translation run.
+	void Setup(UMaterialInterface* InMaterialInterface, FMaterialIRModule* InModule, FMaterialIRPreshader* InPreshader, FMaterialInsights* InInsights = nullptr);
+		
+	// Performs stage-agnostic analysis on the given value.
+	void Analyze(MIR::FValue* Value);
+
+	// Performs stage-specific analysis on the given value, if the value kind requires some.
+	void AnalyzeInStage(MIR::FValue* Value, MIR::EStage Stage);
+
+	// The material being built.
+	UMaterialInterface* MaterialInterface{};
+	
+	// The destination module that will contain the result of material translation.
+	FMaterialIRModule* Module{};
+	
+	// Optional. Specifies the target MaterialInsights to populate, if provided.
+	FMaterialInsights* Insights{};
+
+	// Preshader intermediate representation
+	FMaterialIRPreshader* Preshader{};
+
+	// The destination compilation output whose state to populate, based on the values being analyzed.
+	FMaterialCompilationOutput* CompilationOutput{};
+		
+	// Maps default values to their default-value offset, as used in UniformExpressionSet (e.g. UniformExpressionSet.AddDefaultParameterValue() and UniformExpressionSet.FindOrAddNumericParameter()).
+	TMap<UE::Shader::FValue, uint32> UniformPrimitiveDefaultValueOffsets{};
+
+	// List of enabled shader environment defines.
+	TSet<FName> EnvironmentDefines;
+
 	// Translator specific structure during generation of VT stacks. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet.
 	// The equivalent in the old translator is FHLSLMaterialTranslator::FMaterialVTStackEntry.
 	struct FVTStackEntry
@@ -52,37 +83,10 @@ struct FMaterialIRValueAnalyzer
 		TextureAddress AddressV{ TA_MAX };
 		MIR::FValue* MipValue{};
 		ETextureMipValueMode MipValueMode{ TMVM_None };
+		bool bIsAdaptive{};
+		float AspectRatio{ 1.0f };
+		int32 PreallocatedStackTextureIndex{ INDEX_NONE };
 	};
-
-	// Resets the analyzer to process a new translation run.
-	void Setup(UMaterial* InMaterial, FMaterialIRModule* InModule, FMaterialCompilationOutput* InCompilationOutput, FMaterialInsights* InInsights = nullptr);
-		
-	// Performs stage-agnostic analysis on the given value.
-	void Analyze(MIR::FValue* Value);
-
-	// Performs stage-specific analysis on the given value, if the value kind requires some.
-	void AnalyzeInStage(MIR::FValue* Value, MIR::EStage Stage);
-
-	// The material being built.
-	UMaterial* Material{};
-	
-	// The destination module that will contain the result of material translation.
-	FMaterialIRModule* Module{};
-	
-	// Optional. Specifies the target MaterialInsights to populate, if provided.
-	FMaterialInsights* Insights{};
-
-	// The destination compilation output whose state to populate, based on the values being analyzed.
-	FMaterialCompilationOutput* CompilationOutput{};
-		
-	// Maps default values to their default-value offset, as used in UniformExpressionSet (e.g. UniformExpressionSet.AddDefaultParameterValue() and UniformExpressionSet.FindOrAddNumericParameter()).
-	TMap<UE::Shader::FValue, uint32> UniformDefaultValueOffsets{};
-		
-	// Stores free uniform buffer offsets for 1, 2, and 3 leftover components to optimize float4 packing
-	TArray<uint32, TInlineAllocator<8>> FreeOffsetsPerNumComponents[3];
-
-	// List of enabled shader environment defines.
-	TSet<FName> EnvironmentDefines;
 
 	// VT stack entries during analysis. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet.
 	TArray<FVTStackEntry> VTStacks;

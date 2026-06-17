@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Trace/Config.h"
+#include "Trace/Lock.h"
 
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 
 #include "Message.h"
 #include "Platform.h"
+#include "ThreadRegistry.h"
 #include "Trace/Detail/Atomic.h"
 #include "Trace/Detail/Channel.h"
 #include "Trace/Detail/Protocol.h"
@@ -37,24 +39,27 @@ namespace Trace {
 namespace Private {
 
 ////////////////////////////////////////////////////////////////////////////////
+int32			EncodeInstr(const void*, int32, void*, int32);
 int32			Encode(const void*, int32, void*, int32);
-int32			EncodeNoInstr(const void*, int32, void*, int32);
 void			Writer_SetUpdateCallback(OnUpdateFunc* Callback);
 void			Writer_SendData(uint32, uint8* __restrict, uint32);
 void			Writer_InitializeTail(int32);
 void			Writer_ShutdownTail();
-void			Writer_TailOnConnect();
+void			Writer_TailOnConnect(uint32 MaxSize = 0);
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 void			Writer_InitializeSharedBuffers();
 void			Writer_ShutdownSharedBuffers();
 void			Writer_UpdateSharedBuffers();
 void			Writer_InitializeCache();
 void			Writer_ShutdownCache();
 void			Writer_CacheOnConnect();
+#endif
 void			Writer_CallbackOnConnect();
 void			Writer_InitializePool();
 void			Writer_ShutdownPool();
 void			Writer_DrainBuffers();
 void			Writer_DrainLocalBuffers();
+void			Writer_DrainBufferList(uint32, FWriteBuffer*);
 void			Writer_EndThreadBuffer();
 uint32			Writer_GetControlPort();
 void			Writer_UpdateControl();
@@ -65,7 +70,14 @@ static bool		Writer_SessionPrologue();
 void			Writer_FreeBlockListToPool(FWriteBuffer*, FWriteBuffer*);
 void			Writer_SetBlockPoolLimit(uint32);
 void			Writer_UnsetBlockPoolLimit();
+void			Writer_ClearPendingHandle();
+static void		Writer_Close();
+static void		Writer_CloseNoFlush();
 
+////////////////////////////////////////////////////////////////////////////////
+void Writer_LogThreadGroupBegin(const ANSICHAR*, uint32);
+void Writer_LogThreadGroupEnd();
+void Writer_LogThreadInfo(uint32, uint32, int32, const ANSICHAR*, uint32);
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FTraceGuid
@@ -74,7 +86,7 @@ struct FTraceGuid
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, NewTrace, Important | NoSync)
+UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, NewTrace, NoSync)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, StartCycle)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, CycleFrequency)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint16, Endian)
@@ -82,9 +94,26 @@ UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, NewTrace, Important | NoSync)
 	UE_TRACE_MINIMAL_EVENT_FIELD(double, StartDateTime)
 UE_TRACE_MINIMAL_EVENT_END()
 
+UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, BandwidthStats)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, DeltaBytesSent)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, DeltaBytesEmitted)
+UE_TRACE_MINIMAL_EVENT_END()
+
+UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, MemoryStats)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_MINIMAL_EVENT_FIELD(float,	 BlockPoolUsage)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, MemoryUsed)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, BlockPoolAllocated)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, FixedBufferAllocated)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, CacheAllocated)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, SharedAllocated)
+UE_TRACE_MINIMAL_EVENT_END()
+
 ////////////////////////////////////////////////////////////////////////////////
 static volatile bool			GInitialized;		// = false;
 FStatistics						GTraceStatistics;	// = {};
+static double					GStartDateTime;     // = 0;
 TRACELOG_API uint64				GStartCycle;		// = 0;
 TRACELOG_API uint32 volatile	GLogSerial;			// = 0;
 // Counter of calls to Writer_WorkerUpdate to enable regular flushing of output buffers
@@ -99,10 +128,14 @@ struct FWriterState
 {
 	IoWriteFunc* Write = nullptr;
 	IoCloseFunc* Close = nullptr;
+	IoUpdateFunc* Update = nullptr;
+	IoIsReadyFunc* IsReady = nullptr;
 };
 
 static FWriterState GWriterState;
 static FWriterState GPendingWriterState;
+static uint8 GPendingWriterLock;
+
 
 ////////////////////////////////////////////////////////////////////////////////
 // When a thread terminates we want to recover its trace buffer. To do this we
@@ -267,7 +300,11 @@ void* Writer_MemoryAllocate(SIZE_T Size, uint32 Alignment)
 #if defined(_MSC_VER)
 		Ret = _aligned_malloc(Size, Alignment);
 #elif (defined(__ANDROID_API__) && __ANDROID_API__ < 28) || defined(__APPLE__)
-		posix_memalign(&Ret, Alignment, Size);
+		int Result = posix_memalign(&Ret, Alignment, Size);
+		if (Result != 0)
+		{
+			UE_TRACE_MESSAGE_F(OOMFatal, "Failed to allocate %llu bytes with alignment %u: %d", uint64(Size), Alignment, Result);
+		}
 #else
 		Ret = aligned_alloc(Alignment, Size);
 #endif
@@ -335,13 +372,12 @@ uint8* GSendBuffer; // = nullptr;
 uint8* GSendBufferCursor; // = nullptr;
 static bool Writer_FlushSendBuffer()
 {
-	if( GSendBufferCursor > GSendBuffer )
+	if( GDataHandle && GSendBufferCursor > GSendBuffer )
 	{
 		if (!GWriterState.Write(GDataHandle, GSendBuffer, GSendBufferCursor - GSendBuffer))
 		{
 			UE_TRACE_ERRORMESSAGE(WriteError, GetLastErrorCode());
-			GWriterState.Close(GDataHandle);
-			GDataHandle = 0;
+			Writer_CloseNoFlush(); // Don't flush or we'll recurse
 			return false;
 		}
 		GSendBufferCursor = GSendBuffer;
@@ -374,8 +410,7 @@ static void Writer_SendDataImplNoInstr(const void* Data, uint32 Size)
 	{
 		if (!GWriterState.Write(GDataHandle, Data, Size))
 		{
-			GWriterState.Close(GDataHandle);
-			GDataHandle = 0;
+			Writer_CloseNoFlush();
 		}
 	}
 	// Otherwise append to the buffer
@@ -388,8 +423,7 @@ static void Writer_SendDataImplNoInstr(const void* Data, uint32 Size)
 	if (!GWriterState.Write(GDataHandle, Data, Size))
 	{
 		UE_TRACE_ERRORMESSAGE(WriteError, GetLastErrorCode());
-		GWriterState.Close(GDataHandle);
-		GDataHandle = 0;
+		Writer_CloseNoFlush();
 	}
 #endif
 }
@@ -436,7 +470,7 @@ void Writer_SendDataNoInstr(uint32 ThreadId, uint8* __restrict Data, uint32 Size
 		TTidPacketEncoded<MaxEncodedBuffer + EncodingOverhead> Packet;
 
 		Packet.DecodedSize = uint16(Size);
-		Packet.PacketSize = uint16(EncodeNoInstr(Data, Packet.DecodedSize, Packet.Data, sizeof(Packet.Data)));
+		Packet.PacketSize = uint16(Encode(Data, Packet.DecodedSize, Packet.Data, sizeof(Packet.Data)));
 
 		if (Packet.PacketSize > 0 &&
 			Packet.PacketSize < (Packet.DecodedSize + EncodingOverhead))
@@ -507,7 +541,7 @@ void Writer_SendData(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 		TTidPacketEncoded<MaxEncodedBuffer + EncodingOverhead> Packet;
 
 		Packet.DecodedSize = uint16(Size);
-		Packet.PacketSize = uint16(Encode(Data, Packet.DecodedSize, Packet.Data, sizeof(Packet.Data)));
+		Packet.PacketSize = uint16(EncodeInstr(Data, Packet.DecodedSize, Packet.Data, sizeof(Packet.Data)));
 
 		if (Packet.PacketSize > 0 &&
 			Packet.PacketSize < (Packet.DecodedSize + EncodingOverhead))
@@ -562,15 +596,18 @@ static void Writer_DescribeEvents(FEventNode::FIter Iter)
 	// Since we are using on stack buffer to collect the describing events we
 	// cannot emit additional data on this thread. So use the un-instrumented
 	// send data functions here.
-	TWriteBufferRedirect<4096> TraceData;
+	TBoundedRedirectScope<4096> TraceData;
+	// Defines the maximum size an event description is allowed to take. This
+	// controls the minimal available headroom in the above buffer.
+	constexpr uint32 MaxEventDescBytes = 1024;
 
 	while (const FEventNode* Event = Iter.GetNext())
 	{
 		Event->Describe();
 
-		// Flush just in case an NewEvent event will be larger than 512 bytes.
+		// Flush just in case an NewEvent event will be larger than MaxEventDescBytes.
 		uint32 RedirectSize = TraceData.GetSize();
-		if (RedirectSize >= (TraceData.GetCapacity() - 512))
+		if (RedirectSize >= (TraceData.GetCapacity() - MaxEventDescBytes))
 		{
 			Writer_SendDataNoInstr(ETransportTid::Events, TraceData.GetData(), RedirectSize);
 			if (TraceData.GetSize() != RedirectSize)
@@ -620,16 +657,105 @@ static void Writer_DescribeAnnounce()
 	Writer_DescribeEvents(FEventNode::ReadNew());
 }
 
+////////////////////////////////////////////////////////////////////////////////
+void EmitThreadGroups(volatile FThreadGroupNode* Group)
+{
+    // Emit GroupBegin
+	Writer_LogThreadGroupBegin((const ANSICHAR*)Group->GroupName, (uint32)strlen((const ANSICHAR*)Group->GroupName) + 1);
 
+	// Emit ThreadInfo for each thread in this group
+	for (volatile FThreadInfoNode* Thread = AtomicLoadRelaxed(&Group->ThreadInfoHead); Thread != nullptr; Thread = AtomicLoadRelaxed(&Thread->Next))
+	{
+		Writer_LogThreadInfo(Thread->ThreadId, Thread->SystemId, Thread->SortHint, (const ANSICHAR*)Thread->Name, (uint32)strlen((const ANSICHAR*)Thread->Name) + 1);
+	}
+
+	// Emit GroupEnd if we know this group has ended
+	volatile FThreadGroupNode* CurrentGroup = Writer_GetCurrentGroup();
+    if (Group != CurrentGroup)
+    {
+	    Writer_LogThreadGroupEnd();
+    }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void EmitUngroupedThreads(volatile FThreadInfoNode* Thread)
+{
+	Writer_LogThreadInfo(Thread->ThreadId, Thread->SystemId, Thread->SortHint, (const ANSICHAR*)Thread->Name, (uint32)strlen((const ANSICHAR*)Thread->Name) + 1);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+static void Writer_EnumerateThreadEventsOnConnect()
+{
+	FProfilerScope _(__func__);
+
+	// Enumerate ungrouped first as the last thread group emitted may still be open.
+	Writer_EnumerateUngroupedThreads(&EmitUngroupedThreads);
+	Writer_EnumerateThreadGroups(&EmitThreadGroups);
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 static int8				GSyncPacketCountdown; // = 0
 static const int8		GNumSyncPackets = 3;
 static OnConnectFunc*	GOnConnection = nullptr;
+static OnCloseFunc*		GOnClose = nullptr;
 static OnUpdateFunc*	GOnUpdate = nullptr;
 static FTraceGuid		GSessionGuid; // = {0, 0, 0, 0};
 static FTraceGuid		GTraceGuid; // = {0, 0, 0, 0};
+static const float		GMemoryStatsFrequencySeconds = 1.0f; // Every second
 
+////////////////////////////////////////////////////////////////////////////////
+static void Writer_TraceStats(const FStatistics& InStats)
+{
+#if UE_TRACE_EMIT_STATISTICS
+	static uint64 LastMemoryStatsCycle = 0;
+	static uint64 LastSent = InStats.BytesSent;
+	static uint64 LastTraced = InStats.BytesTraced;
+	static uint64 LastEmitted = InStats.BytesEmitted;
+
+	// Only send stats when there is an actual connection, so we
+	// don't use the tail buffer unnecessarily.
+	if (GDataHandle)
+	{
+		const uint64 CurrentTimeCycle = TimeGetRelativeTimestamp();
+		const float BlockPoolFreeFraction = InStats.BlockPoolAllocatedBlocks ?
+			float(InStats.BlockPoolFreeBlocks) / float(InStats.BlockPoolAllocatedBlocks) : 1.0f;
+		const float BlockPoolUsage = 1.0f - BlockPoolFreeFraction;
+		const uint32 DeltaEmitted = uint32(InStats.BytesEmitted - LastEmitted);
+		uint32 DeltaSent = uint32(InStats.BytesSent - LastSent);
+		if (InStats.BytesSent < LastSent)
+		{
+			// BytesSent is reset on every new connection
+			DeltaSent = uint32(InStats.BytesSent);
+		}
+
+		// Send bandwidth stats every update
+		UE_TRACE_MINIMAL_LOG($Trace, BandwidthStats, TraceLogChannel)
+			<< BandwidthStats.Cycle(CurrentTimeCycle)
+			<< BandwidthStats.DeltaBytesSent(DeltaSent)
+			<< BandwidthStats.DeltaBytesEmitted(DeltaEmitted);
+
+		// Only send memory stats on configured frequency
+		const float MemoryStatDeltaSeconds = float(CurrentTimeCycle - LastMemoryStatsCycle) / float(TimeGetFrequency());
+		if (MemoryStatDeltaSeconds > GMemoryStatsFrequencySeconds)
+		{
+			UE_TRACE_MINIMAL_LOG($Trace, MemoryStats, TraceLogChannel)
+				<< MemoryStats.Cycle(CurrentTimeCycle)
+				<< MemoryStats.MemoryUsed(InStats.MemoryUsed)
+				<< MemoryStats.BlockPoolAllocated(InStats.BlockPoolAllocated)
+				<< MemoryStats.FixedBufferAllocated(InStats.FixedBufferAllocated)
+				<< MemoryStats.CacheAllocated(InStats.CacheAllocated)
+				<< MemoryStats.SharedAllocated(InStats.SharedBufferAllocated)
+				<< MemoryStats.BlockPoolUsage(BlockPoolUsage);
+
+			LastMemoryStatsCycle = CurrentTimeCycle;
+		}
+	}
+
+	LastSent = InStats.BytesSent;
+	LastTraced = InStats.BytesTraced;
+	LastEmitted = InStats.BytesEmitted;
+#endif
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 static void Writer_SendSync()
@@ -657,12 +783,21 @@ static void Writer_SendSync()
 ////////////////////////////////////////////////////////////////////////////////
 static void Writer_Close()
 {
+	Writer_FlushSendBuffer();
+	Writer_CloseNoFlush();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+static void Writer_CloseNoFlush()
+{
 	if (GDataHandle)
 	{
-		Writer_FlushSendBuffer();
 		GWriterState.Close(GDataHandle);
+		if (GOnClose)
+		{
+			GOnClose();
+		}
 	}
-
 	GDataHandle = 0;
 }
 
@@ -671,12 +806,25 @@ static bool Writer_UpdateConnection()
 {
 	UPTRINT PendingDataHandle = AtomicLoadRelaxed(&GPendingDataHandle);
 
+	// Update active connection if an update function has been set
+	if (GDataHandle && GWriterState.Update != nullptr)
+	{
+		if (!GWriterState.Update(GDataHandle))
+		{
+			Writer_CloseNoFlush();
+		}
+	}
+
 	if (!PendingDataHandle)
 	{
 		return false;
 	}
 
 	FProfilerScope _(__func__);
+	
+	// Pending writer state is guaranteed to be written if the
+	// pending data handle is set. See Writer_SetPendingHandle
+	FWriterState PendingWriterState = GPendingWriterState;
 
 	// Is this a close request? So that we capture some of the events around
 	// the closure we will add some inertia before enacting the close.
@@ -695,10 +843,7 @@ static bool Writer_UpdateConnection()
 
 		return true;
 	}
-
-	FWriterState PendingWriterState = GPendingWriterState;
-	AtomicStoreRelaxed(&GPendingDataHandle, UPTRINT(0));
-
+	
 	// Extract send flags
 	uint32 SendFlags = uint32(PendingDataHandle >> 48ull);
 	PendingDataHandle &= 0x0000'ffff'ffff'ffffull;
@@ -706,9 +851,29 @@ static bool Writer_UpdateConnection()
 	// Reject the pending connection if we've already got a connection
 	if (GDataHandle)
 	{
-		GWriterState.Close(PendingDataHandle);
+		PendingWriterState.Close(PendingDataHandle);
+		Writer_ClearPendingHandle();
 		return false;
 	}
+
+	// Update the pending connection
+	if (PendingWriterState.Update != nullptr)
+	{
+		if(!PendingWriterState.Update(PendingDataHandle))
+		{
+			PendingWriterState.Close(PendingDataHandle);
+			Writer_ClearPendingHandle();
+			return false;
+		}
+	}
+	// Check if the pending connection is ready
+	if (PendingWriterState.IsReady != nullptr && !PendingWriterState.IsReady(PendingDataHandle))
+	{
+		return false;
+	}
+
+	// Now clear pending handle, we're committing to this as the new active connection
+	Writer_ClearPendingHandle();
 
 	// Generate Guid for new connection
 	Writer_CreateGuid(&GTraceGuid);
@@ -728,7 +893,9 @@ static bool Writer_UpdateConnection()
 	Writer_DescribeEvents(FEventNode::ReadNew());
 
 	// Send cached events (i.e. importants)
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 	Writer_CacheOnConnect();
+#endif
 
 	// Issue on connection callback. This allows writing events that are
 	// not cached but important for the cache
@@ -797,11 +964,43 @@ static bool Writer_SessionPrologue()
 	} TransportHeader;
 	bOk &= GWriterState.Write(GDataHandle, &TransportHeader, sizeof(TransportHeader));
 
+	// Transmit New Trace before any other events
+	if (bOk)
+	{
+		TBoundedRedirectScope<64> NewTraceBuffer;
+		UE_TRACE_MINIMAL_LOG($Trace, NewTrace, TraceLogChannel)
+		   << NewTrace.StartCycle(GStartCycle)
+		   << NewTrace.CycleFrequency(TimeGetFrequency())
+		   << NewTrace.Endian(uint16(0x524d))
+		   << NewTrace.PointerSize(uint8(sizeof(void*)))
+		   << NewTrace.StartDateTime(GStartDateTime);
+
+		if (uint32 Size = NewTraceBuffer.GetSize())
+		{
+			uint8* Data = NewTraceBuffer.GetData();
+
+			Data -= sizeof(FTidPacket);
+			Size += sizeof(FTidPacket);
+			FTidPacket* Packet = (FTidPacket*)Data;
+			Packet->ThreadId = uint16(Writer_GetThreadId() & FTidPacketBase::ThreadIdMask);
+			Packet->PacketSize = uint16(Size);
+
+			// Transmit as a single packet of data
+			bOk &= GWriterState.Write(GDataHandle, Data, Size);
+#if UE_TRACE_PACKET_VERIFICATION
+			if (bOk)
+			{
+				const uint64 Serial = GPacketSerial++;
+				bOk &= GWriterState.Write(GDataHandle, &Serial, sizeof(uint64));
+			}
+#endif
+		}
+	}
+
 	if (!bOk)
 	{
 		UE_TRACE_ERRORMESSAGE(WriteError, GetLastErrorCode());
-		GWriterState.Close(GDataHandle);
-		GDataHandle = 0;
+		Writer_CloseNoFlush();
 		return false;
 	}
 
@@ -816,19 +1015,20 @@ void Writer_CallbackOnConnect()
 		return;
 	}
 
-	// Prior to letting callbacks trace events we need to flush any pending
-	// trace data to that tail. We do not want that data to be sent over the
-	// wire as that would cause data to be sent out-of-order.
-	UPTRINT DataHandle = GDataHandle;
-	AtomicStoreRelaxed(&GDataHandle, (UPTRINT)0);
-	Writer_DrainLocalBuffers();
-	AtomicStoreRelaxed(&GDataHandle, DataHandle);
+	// In order for events to appear ahead of the tail emit
+	// them on a special thread id.
+	FOnConnectRedirectScope OnConnectEvents;
 
 	// Issue callback. We assume any events emitted here are not marked as
 	// important and emitted on this thread.
 	GOnConnection();
-}
 
+	// Send thread events
+	Writer_EnumerateThreadEventsOnConnect();
+
+	// Write the contents of the redirect buffers to the stream
+	Writer_DrainBufferList(ETransportTid::PseudoImportants, OnConnectEvents.Head);
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 static UPTRINT			GWorkerThread;		// = 0;
@@ -850,8 +1050,11 @@ static void Writer_WorkerUpdateInternal()
 	Writer_UpdateControl();
 	Writer_UpdateConnection();
 	Writer_DescribeAnnounce();
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 	Writer_UpdateSharedBuffers();
+#endif
 	Writer_DrainBuffers();
+	Writer_TraceStats(GTraceStatistics);
 	Writer_SendSync();
 
 #if TRACE_PRIVATE_BUFFER_SEND
@@ -887,7 +1090,12 @@ static void Writer_WorkerThread()
 	ThreadRegister(TEXT("Trace"), 0, INT_MAX);
 
 	// Don't set GBlockPoolMaxSize until the spawning thread is fully done
-	while (!AtomicCompareExchangeAcquire(&GUpdateInProgress, 1u, 0u)) {}
+	while (!AtomicCompareExchangeAcquire(&GUpdateInProgress, 1u, 0u)) {
+		if (AtomicLoadRelaxed(&GWorkerThreadQuit))
+		{
+			return;
+		}
+	}
 
 	// Enable the pool limit when the worker thread is running
 	Writer_SetBlockPoolLimit(GBlockPoolMaxSize);
@@ -913,7 +1121,7 @@ static void Writer_WorkerThread()
 ////////////////////////////////////////////////////////////////////////////////
 void Writer_WorkerCreate()
 {
-	if (GWorkerThread)
+	if (GWorkerThread || AtomicLoadRelaxed(&GWorkerThreadQuit))
 	{
 		return;
 	}
@@ -949,23 +1157,18 @@ static void Writer_InternalInitializeImpl()
 		return;
 	}
 
-	double StartDateTime = std::chrono::duration_cast<std::chrono::duration<double>>
-	(std::chrono::system_clock::now().time_since_epoch()).count();
-	
+	GStartDateTime = std::chrono::duration_cast<std::chrono::duration<double>>
+		(std::chrono::system_clock::now().time_since_epoch()).count();
+
 	GStartCycle = TimeGetTimestamp();
-	
+
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 	Writer_InitializeSharedBuffers();
+#endif
 	Writer_InitializePool();
 	Writer_InitializeControl();
 
 	AtomicStoreRelaxed(&GInitialized, true);
-
-	UE_TRACE_MINIMAL_LOG($Trace, NewTrace, TraceLogChannel)
-		<< NewTrace.StartCycle(GStartCycle)
-		<< NewTrace.CycleFrequency(TimeGetFrequency())
-		<< NewTrace.Endian(uint16(0x524d))
-		<< NewTrace.PointerSize(uint8(sizeof(void*)))
-		<< NewTrace.StartDateTime(StartDateTime);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -977,18 +1180,14 @@ static void Writer_InternalShutdown()
 	}
 
 	Writer_WorkerJoin();
-
-	if (GDataHandle)
-	{
-		Writer_FlushSendBuffer();
-		GWriterState.Close(GDataHandle);
-		GDataHandle = 0;
-	}
+	Writer_Close();
 
 	Writer_ShutdownControl();
 	Writer_ShutdownPool();
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 	Writer_ShutdownSharedBuffers();
 	Writer_ShutdownCache();
+#endif
 	Writer_ShutdownTail();
 
 #if TRACE_PRIVATE_BUFFER_SEND
@@ -1046,10 +1245,12 @@ void Writer_Initialize(const FInitializeDesc& Desc)
 
 	Writer_InitializeTail(Desc.TailSizeBytes);
 
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 	if (Desc.bUseImportantCache)
 	{
 		Writer_InitializeCache();
 	}
+#endif
 
 	if (Desc.ThreadSleepTimeInMS != 0)
 	{
@@ -1074,6 +1275,7 @@ void Writer_Initialize(const FInitializeDesc& Desc)
 	// Store callback on connection
 	GOnConnection = Desc.OnConnectionFunc;
 	AtomicStoreRelaxed(&GOnUpdate, Desc.OnUpdateFunc);
+	GOnClose = Desc.OnCloseFunc;
 
 	// Allow the worker thread to start updating
 	AtomicStoreRelease(&GUpdateInProgress, uint32(0));
@@ -1095,7 +1297,7 @@ void Writer_Update()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static UPTRINT Writer_PackSendFlags(UPTRINT DataHandle, uint32 Flags)
+UPTRINT Writer_PackSendFlags(UPTRINT DataHandle, uint32 Flags)
 {
 	// Passing ownership of IO to the worker thread via a single 64 bit value is
 	// convenient and saves a lot of machinery for something that mostly never
@@ -1111,6 +1313,30 @@ static UPTRINT Writer_PackSendFlags(UPTRINT DataHandle, uint32 Flags)
 	}
 
 	return DataHandle | (UPTRINT(Flags) << 48ull);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool Writer_SetPendingHandle(UPTRINT NewHandle, IoWriteFunc Write, IoCloseFunc Close, IoUpdateFunc Update = nullptr, IoIsReadyFunc IsReady = nullptr)
+{
+	FLock Lock(&GPendingWriterLock);
+	if (AtomicLoadAcquire(&GPendingDataHandle))
+	{
+		// Some other thread has already set the pending handle
+		return false;
+	}
+	// Write the pending writer state first, then release the
+	// pending data handle to guarantee the state is available.
+	GPendingWriterState = {Write, Close, Update, IsReady};
+	AtomicStoreRelease(&GPendingDataHandle, NewHandle);
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void Writer_ClearPendingHandle()
+{
+	FLock Lock(&GPendingWriterLock);
+	GPendingWriterState = {nullptr, nullptr, nullptr, nullptr};
+	AtomicStoreRelease(&GPendingDataHandle, UPTRINT(0));
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1139,10 +1365,7 @@ bool Writer_SendTo(const ANSICHAR* Host, uint32 Flags, uint32 Port)
 		return false;
 	}
 
-	GPendingWriterState = { &IoWrite, &IoClose };
-
-	AtomicStoreRelease(&GPendingDataHandle, DataHandle);
-	return true;
+	return Writer_SetPendingHandle(DataHandle, &IoWrite, &IoClose);
 #else
 	return false;
 #endif
@@ -1172,10 +1395,7 @@ bool Writer_WriteTo(const ANSICHAR* Path, uint32 Flags)
 		return false;
 	}
 
-	GPendingWriterState = { &IoWrite, &IoClose };
-
-	AtomicStoreRelease(&GPendingDataHandle, DataHandle);
-	return true;
+	return Writer_SetPendingHandle(DataHandle, &IoWrite, &IoClose);
 #else
 	return false;
 #endif
@@ -1198,10 +1418,7 @@ bool Writer_RelayTo(UPTRINT InHandle, IoWriteFunc WriteFunc, IoCloseFunc CloseFu
 		return false;
 	}
 
-	GPendingWriterState = { WriteFunc, CloseFunc };
-
-	AtomicStoreRelease(&GPendingDataHandle, DataHandle);
-	return true;
+	return Writer_SetPendingHandle(DataHandle, WriteFunc, CloseFunc);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1277,6 +1494,7 @@ struct FSnapshotTarget
 {
 	enum EType { FileTarget, HostTarget };
 	EType Type;
+	uint32 MaxTailSize;
 	union
 	{
 		 struct
@@ -1333,11 +1551,12 @@ bool Writer_WriteSnapshot(const FSnapshotTarget& Target)
 		TStashGlobal DataHandle(GDataHandle);
 		TStashGlobal StateWrite(GWriterState.Write);
 		TStashGlobal StateClose(GWriterState.Close);
-		TStashGlobal PendingDataHandle(GPendingDataHandle);
+		TStashGlobal StateUpdate(GWriterState.Update);
+		TStashGlobal StateIsReady(GWriterState.IsReady);
 		TStashGlobal SyncPacketCountdown(GSyncPacketCountdown, GNumSyncPackets);
 		TStashGlobal TraceStatistics(GTraceStatistics);
 
-		GWriterState = { &IoWrite, &IoClose };
+		GWriterState = { &IoWrite, &IoClose, nullptr, nullptr };
 
 		if (Target.Type == FSnapshotTarget::EType::FileTarget)
 		{
@@ -1376,14 +1595,16 @@ bool Writer_WriteSnapshot(const FSnapshotTarget& Target)
 		Writer_DescribeEvents(FEventNode::Read());
 
 		// Send cached events (i.e. importants)
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 		Writer_CacheOnConnect();
+#endif
 
 		// Issue on connection callback. This allows writing events that are
 		// not cached but important for the cache
 		Writer_CallbackOnConnect();
 
 		// Finally write the events in the tail buffer
-		Writer_TailOnConnect();
+		Writer_TailOnConnect(Target.MaxTailSize);
 
 		// Send sync packets to help parsers digest any out-of-order events
 		GSyncPacketCountdown = GNumSyncPackets;
@@ -1399,19 +1620,21 @@ bool Writer_WriteSnapshot(const FSnapshotTarget& Target)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool Writer_WriteSnapshotTo(const ANSICHAR* Path)
+bool Writer_WriteSnapshotTo(const ANSICHAR* Path, uint32 MaxTailSize)
 {
 	FSnapshotTarget Target;
 	Target.Type = FSnapshotTarget::EType::FileTarget;
+	Target.MaxTailSize = MaxTailSize;
 	Target.File.Path = Path;
 	return Writer_WriteSnapshot(Target);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool Writer_SendSnapshotTo(const ANSICHAR* Host, uint32 Port)
+bool Writer_SendSnapshotTo(const ANSICHAR* Host, uint32 Port, uint32 MaxTailSize)
 {
 	FSnapshotTarget Target;
 	Target.Type = FSnapshotTarget::EType::HostTarget;
+	Target.MaxTailSize = MaxTailSize;
 	Target.Host.Host = Host;
 	Target.Host.Port = Port;
 	return Writer_WriteSnapshot(Target);
@@ -1445,6 +1668,21 @@ bool Writer_Stop()
 
 	AtomicStoreRelaxed(&GPendingDataHandle, ~UPTRINT(0));
 	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void Writer_Panic()
+{
+	AtomicStoreRelease(&GWorkerThreadQuit, true);
+	if (GWorkerThread && GWorkerThread != Writer_GetThreadId())
+	{
+		ThreadDestroy(GWorkerThread);
+	}
+	// Set the update in progress to make sure updates cannot be executed
+	// and snapshots cannot be written.
+	AtomicStoreRelease(&GUpdateInProgress, 1u);
+	GWorkerThread = 0;
+	UE_TRACE_MESSAGE(PanicError, "Trace has encountered a catastrophic failure. Tracing will be unavailable for the rest of the process lifetime.");
 }
 
 } // namespace Private

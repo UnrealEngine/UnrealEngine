@@ -2,7 +2,6 @@
 
 #include "RuntimeGen/PCGRuntimeGenChangeDetection.h"
 
-#include "PCGComponent.h"
 #include "RuntimeGen/GenSources/PCGGenSourceBase.h"
 
 namespace PCGRuntimeGenChangeDetection
@@ -114,16 +113,16 @@ namespace PCGRuntimeGenChangeDetection
 		StateCache.FindOrAdd(InInputs).UpdateFromInputs(InInputs);
 	}
 
-	void FDetector::FlushCachedState(const UPCGComponent* InOptionalOriginalComponent)
+	void FDetector::FlushCachedState(const IPCGGraphExecutionSource* InOptionalOriginalExecutionSource)
 	{
-		if (InOptionalOriginalComponent)
+		if (InOptionalOriginalExecutionSource)
 		{
 			TArray<FDetectionInputs, TInlineAllocator<32>> KeysToRemove;
 
 			for (const TPair<FDetectionInputs, FCachedState>& Entry : StateCache)
 			{
-				const UPCGComponent* Component = Entry.Key.GetOriginalComponent();
-				if (!Component || Component == InOptionalOriginalComponent)
+				const IPCGGraphExecutionSource* ExecutionSource = Entry.Key.GetOriginalExecutionSource();
+				if (!ExecutionSource || ExecutionSource == InOptionalOriginalExecutionSource)
 				{
 					KeysToRemove.Add(Entry.Key);
 				}

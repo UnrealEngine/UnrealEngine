@@ -170,9 +170,7 @@ public:
 	}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual ~FWorkspaceItem()
-	{
-	}
+	virtual ~FWorkspaceItem() = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 protected:

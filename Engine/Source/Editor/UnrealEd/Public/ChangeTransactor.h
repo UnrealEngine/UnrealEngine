@@ -19,7 +19,7 @@ struct FChangeTransactor
 {
 	FChangeTransactor() : TransactionObject(nullptr), PendingTransactionIndex(INDEX_NONE), TransactedChanges(0) {}
 	FChangeTransactor(UObject* InTransactionObject) : TransactionObject(InTransactionObject), PendingTransactionIndex(INDEX_NONE), TransactedChanges(0) {}
-	~FChangeTransactor() {}
+	~FChangeTransactor() = default;
 	
 	/**
 	* Set the UObject instance for which to transact FChange's

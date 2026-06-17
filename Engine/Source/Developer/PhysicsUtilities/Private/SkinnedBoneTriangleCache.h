@@ -37,6 +37,8 @@ public:
 	// Vertex positions will be transformed by PrimaryBoneIndex's transform matrix.
 	void GetVerticesAndIndicesForBones(const int32 PrimaryBoneIndex, const TArray<int32>& BoneIndices, TArray<FVector3f>& OutVertexPositions, TArray<uint32>& OutIndices, TArray<uint32>& OutLocalToSkinnedVertexIndex) const;
 
+	bool IsBuilt() const { return !BoneIndexToInfluencedVertices.IsEmpty() || !BoneIndexToTriangles.IsEmpty(); }
+
 private:
 	typedef int32 FBoneIndex;
 	typedef uint32 FSkinnedVertexIndex;

@@ -192,7 +192,7 @@ void SBlueprintWarningsConfigurationPanel::Construct(const FArguments& InArgs)
 			SAssignNew(Label, SBorder)
 				.Padding(3.0f)
 				.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryTop"))
-				.BorderBackgroundColor(FLinearColor(.6, .6, .6, 1.0f))
+				.BorderBackgroundColor(FLinearColor(.6f, .6f, .6f, 1.0f))
 			[
 				SNew(STextBlock)
 				.Font(FAppStyle::GetFontStyle("DetailsView.CategoryFontStyle"))

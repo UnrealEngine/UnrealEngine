@@ -13,7 +13,7 @@ DEFINE_LOG_CATEGORY_STATIC(AFleshLogging, Log, All);
 AFleshActor::AFleshActor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	//UE_LOG(AFleshLogging, Verbose, TEXT("AFleshActor::AFleshActor()"));
+	//UE_LOGF(AFleshLogging, Verbose, "AFleshActor::AFleshActor()");
 	FleshComponent = CreateDefaultSubobject<UFleshComponent>(TEXT("FleshComponent0"));
 	RootComponent = FleshComponent;
 	PrimaryActorTick.bCanEverTick = true;

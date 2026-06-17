@@ -32,7 +32,7 @@ namespace Geometry
 class FEmbedPolygonsOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FEmbedPolygonsOp() {}
+	virtual ~FEmbedPolygonsOp() = default;
 
 	
 	// inputs

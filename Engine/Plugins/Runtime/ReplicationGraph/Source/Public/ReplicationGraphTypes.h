@@ -516,11 +516,6 @@ struct FActorRepListRefView
 	{
 		return RepList.RemoveSingleSwap(ElementToRemove, AllowShrink) > 0;
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveFast")
-	inline bool RemoveFast(const FActorRepListType& ElementToRemove, bool bAllowShrink)
-	{
-		return RemoveFast(ElementToRemove, bAllowShrink ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/** Removes the element but keeps the order intact. Generally not recommended for large lists. */
 	bool RemoveSlow(const FActorRepListType& ElementToRemove)
@@ -1151,7 +1146,7 @@ struct TClassMap
 		GetDerivedClasses(InClass, Classes, true);
 		for (UClass* Class : Classes)
 		{
-			UE_LOG(LogTemp, Display, TEXT("Adding for %s [From %s]"), *GetNameSafe(Class), *GetNameSafe(InClass));
+			UE_LOGF(LogTemp, Display, "Adding for %ls [From %ls]", *GetNameSafe(Class), *GetNameSafe(InClass));
 			Map.Add(FObjectKey(Class)) = Value;
 		}*/
 	}
@@ -1924,13 +1919,13 @@ struct FReplicationGraphCSVTracker
 #if REPGRAPH_CSV_TRACKER
 		if (UntrackedReplications.Num())
 		{
-			UE_LOG(LogReplicationGraph, Log, TEXT("Untracked CSV Classes:"));
+			UE_LOGF(LogReplicationGraph, Log, "Untracked CSV Classes:");
 
 			UntrackedReplications.ValueSort(TGreater<uint32>());
 
 			for (const TPair<TObjectKey<UClass>, uint32>& Untracked : UntrackedReplications)
 			{
-				UE_LOG(LogReplicationGraph, Log, TEXT("    %s : %u"), *GetNameSafe(Untracked.Key.ResolveObjectPtr()), Untracked.Value);
+				UE_LOGF(LogReplicationGraph, Log, "    %ls : %u", *GetNameSafe(Untracked.Key.ResolveObjectPtr()), Untracked.Value);
 			}
 		}
 #endif

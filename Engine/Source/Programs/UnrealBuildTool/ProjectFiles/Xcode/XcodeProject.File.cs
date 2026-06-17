@@ -128,6 +128,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			".xcprivacy",
 			".plist",
 			".bin",
+			".wav",
+			".aiff",
+			".caff",
 			// no extensions will be folders, like "cookeddata" that we want to copy as a resource
 			"",
 		};
@@ -162,7 +165,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			{ ".storyboardc", "wrapper.storyboardc" },
 			{ ".storyboard", "file.storyboard" },
 			{ ".xcframework", "wrapper.xcframework" },
-			{ ".bundle", "\"wrapper.plug-in\"" }
+			{ ".bundle", "\"wrapper.plug-in\"" },
+			{ ".ush", "sourcecode.metal" },
+			{ ".usf", "sourcecode.metal" }
 		};
 
 		const string FileTypeDefault = "file.txt";
@@ -178,7 +183,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		}
 
 		// we need relative paths, so this is the directory that paths are relative to
-		private DirectoryReference ProjectDirectory;
+		private readonly DirectoryReference ProjectDirectory;
 
 		// the location of the uproject file, or the engine directory for non-uproject projects
 		public DirectoryReference RootDirectory;
@@ -191,8 +196,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		internal List<Tuple<XcodeSourceFile, string>> BuildableResourceFiles = new();
 		internal List<XcodeSourceFile> AllFiles = new();
 
-		private List<ManualFileReference> ManualFiles = new();
-		private Dictionary<string, string> GuidsForGroups = new();
+		private readonly List<ManualFileReference> ManualFiles = new();
+		private readonly Dictionary<string, string> GuidsForGroups = new();
 
 		public XcodeFileCollection(XcodeProjectFile ProjectFile)
 		{
@@ -221,7 +226,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public void SetUProjectLocation(FileReference? UProjectLocation)
 		{
-			RootDirectory = UProjectLocation == null || UProjectLocation.ContainsName("Programs", 0) ? (Unreal.EngineDirectory) : UProjectLocation!.Directory;
+			RootDirectory = UProjectLocation == null || (UProjectLocation.IsUnderDirectory(Unreal.EngineDirectory) && UProjectLocation.ContainsName("Programs", Unreal.EngineDirectory.FullName.Length))
+				? (Unreal.EngineDirectory)
+				: UProjectLocation!.Directory;
 		}
 
 		public void ProcessFile(XcodeSourceFile File, bool bIsForBuild, bool bIsFolder, string? GroupName = null, string ExtraResourceSettings = "", Dictionary<DirectoryReference, int>? SourceToBuildFileMap = null)
@@ -262,7 +269,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					{
 						// first find the build.cs file 
 						// look if it contains any of the excluded names, and is so, don't include it
-						bool isExtension = File.Reference.FullName.Contains("Extensions");
+						bool isExtension = File.Reference.FullName.Contains("Extensions", StringComparison.Ordinal);
 						if (isExtension || !ExcludedFolders.Any(x => File.Reference.ContainsName(x, BuildFileOffset)))
 						{
 							// will fill in the response file later
@@ -317,7 +324,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				RelativePath = RelativePath,
 				FileKey = FileKey,
 				FileType = FileType,
-				SourceTree = SourceTree.StartsWith("<") ? $"\"{SourceTree}\"" : SourceTree,
+				SourceTree = SourceTree.StartsWith('<') ? $"\"{SourceTree}\"" : SourceTree,
 				GroupName = GroupName,
 			});
 
@@ -392,7 +399,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				string RelativePath = Utils.CleanDirectorySeparators(File.Reference.MakeRelativeTo(ProjectDirectory), '/');
 				string SourceTree = "SOURCE_ROOT";
 
-				if (FileName.Contains("UserNotifications.framework"))
+				if (FileName.Contains("UserNotifications.framework", StringComparison.Ordinal))
 				{
 					SourceTree = "DEVELOPER_DIR";
 					RelativePath = File.Reference.FullName;
@@ -402,7 +409,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			foreach (ManualFileReference File in ManualFiles)
 			{
 				string FileName = Path.GetFileName(File.RelativePath);
-				if (FileName.Contains("UserNotifications.framework"))
+				if (FileName.Contains("UserNotifications.framework", StringComparison.Ordinal))
 				{
 					File.SourceTree = "PLATFORM_DEVELOPER_SDK_DIR";
 					File.RelativePath = "iPhoneOS.sdk/System/Library/Frameworks/UserNotifications.framework";
@@ -567,7 +574,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <summary>
 		/// Cache the folders excluded by Mac
 		/// </summary>
-		static string[] ExcludedFolders = PlatformExports.GetExcludedFolderNames(UnrealTargetPlatform.Mac);
+		static readonly string[] ExcludedFolders = PlatformExports.GetExcludedFolderNames(UnrealTargetPlatform.Mac);
 
 		/// <summary>
 		/// Returns a project navigator group to which the file should belong based on its path.
@@ -600,7 +607,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						return null;
 					}
 
-					CurrentGroup = new XcodeFileGroup(Path.GetFileName(CurrentPath), CurrentPath, GetFileType(Path.GetExtension(CurrentPath)).StartsWith("folder"));
+					CurrentGroup = new XcodeFileGroup(Path.GetFileName(CurrentPath), CurrentPath, GetFileType(Path.GetExtension(CurrentPath)).StartsWith("folder", StringComparison.Ordinal));
 					if (Groups.Count == 0)
 					{
 						MainGroupGuid = CurrentGroup.GroupGuid;
@@ -630,7 +637,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <returns>The normalized path</returns>
 		internal static string ConvertPath(string InPath)
 		{
-			return InPath.Replace("\\", "/");
+			return InPath.Replace("\\", "/", StringComparison.Ordinal);
 		}
 	}
 }

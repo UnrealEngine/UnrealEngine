@@ -9,14 +9,15 @@
 
 DEFINE_LOG_CATEGORY(LogMetalVisionOS);
 
-void MetalRHIVisionOS::PresentImmersive(const MetalRHIVisionOS::PresentImmersiveParams* Params)
+void MetalRHIVisionOS::PresentImmersive(const MetalRHIVisionOS::PresentImmersiveParams& Params)
 {
-    FMetalRHICommandContext* RHICommandContext = static_cast<FMetalRHICommandContext*>(RHIGetDefaultContext());
-    check(RHICommandContext);
-    check(RHICommandContext->CustomPresentViewport);
-    FMetalViewport* Viewport = ResourceCast(RHICommandContext->CustomPresentViewport);
-    check(Viewport);
+	FMetalRHICommandContext* RHICommandContext = static_cast<FMetalRHICommandContext*>(Params.RHICommandContext);
+	check(RHICommandContext);
+	check(RHICommandContext->CustomPresentViewport);
 
-    Viewport->PresentImmersive(Params);
+	FMetalViewport* Viewport = ResourceCast(RHICommandContext->CustomPresentViewport);
+	check(Viewport);
+	
+	Viewport->PresentImmersive(Params);
 }
 #endif // PLATFORM_VISIONOS

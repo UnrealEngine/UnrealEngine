@@ -186,7 +186,7 @@ void USynthComponent::Initialize(int32 SampleRateOverride)
 
 		if (NumChannels < 0 || NumChannels > 8)
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Synthesis component '%s' has set an invalid channel count '%d'."), *GetName(), NumChannels);
+			UE_LOGF(LogAudioMixer, Error, "Synthesis component '%ls' has set an invalid channel count '%d'.", *GetName(), NumChannels);
 		}
 
 		NumChannels = FMath::Clamp(NumChannels, 1, 8);
@@ -631,7 +631,7 @@ void USynthComponent::SynthCommand(TFunction<void()> Command)
 {
 	if (SoundGenerator.IsValid())
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Synthesis component '%s' has implemented a sound generator interface. Do not call SynthCommand on the USynthComponent)."), *GetName());
+		UE_LOGF(LogAudioMixer, Error, "Synthesis component '%ls' has implemented a sound generator interface. Do not call SynthCommand on the USynthComponent).", *GetName());
 	}
 	else
 	{

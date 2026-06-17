@@ -129,14 +129,21 @@ struct FMassEntityTemplateData
 	template<typename T>
 	void AddFragment()
 	{
-		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
-		Composition.GetFragments().Add<T>();
+		MASS_STATIC_CHECK_FRAGMENT(T);
+		Composition.GetElementsBitSet().Add<T>();
 	}
 
+	void AddFragment(TNotNull<const UScriptStruct*> FragmentType)
+
+	{
+		checkf(UE::Mass::IsA<FMassFragment>(FragmentType), TEXT(MASS_INVALID_FRAGMENT_MSG_F), *FragmentType->GetName());
+		Composition.GetElementsBitSet().Add(FragmentType);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
 	void AddFragment(const UScriptStruct& FragmentType)
 	{
-		checkf(UE::Mass::IsA<FMassFragment>(&FragmentType), TEXT(MASS_INVALID_FRAGMENT_MSG_F), *FragmentType.GetName());
-		Composition.GetFragments().Add(FragmentType);
+		AddFragment(TNotNull<const UScriptStruct*>(&FragmentType));
 	}
 
 	// @todo this function is doing nothing if a given fragment's initial value has already been created. This seems inconsistent with the other AddFragment functions (especially AddFragment_GetRef).
@@ -145,9 +152,9 @@ struct FMassEntityTemplateData
 		const UScriptStruct* FragmentType = Fragment.GetScriptStruct();
 		checkf(UE::Mass::IsA<FMassFragment>(FragmentType), TEXT(MASS_INVALID_FRAGMENT_MSG_F), *GetNameSafe(FragmentType));
 
-		if (!Composition.GetFragments().Contains(*FragmentType))
+		if (!Composition.GetElementsBitSet().Contains(FragmentType))
 		{
-			Composition.GetFragments().Add(*FragmentType);
+			Composition.GetElementsBitSet().Add(FragmentType);
 			InitialFragmentValues.Emplace(Fragment);
 		}
 		else if (!InitialFragmentValues.ContainsByPredicate(FStructTypeEqualOperator(FragmentType)))
@@ -159,10 +166,10 @@ struct FMassEntityTemplateData
 	template<typename T>
 	T& AddFragment_GetRef()
 	{
-		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
-		if (!Composition.GetFragments().Contains<T>())
+		MASS_STATIC_CHECK_FRAGMENT(T);
+		if (!Composition.GetElementsBitSet().Contains<T>())
 		{
-			Composition.GetFragments().Add<T>();
+			Composition.GetElementsBitSet().Add<T>();
 		}
 		else if (FInstancedStruct* Fragment = InitialFragmentValues.FindByPredicate(FStructTypeEqualOperator(T::StaticStruct())))
 		{
@@ -176,7 +183,7 @@ struct FMassEntityTemplateData
 	template<typename T>
 	T* GetMutableFragment()
 	{
-		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
+		MASS_STATIC_CHECK_FRAGMENT(T);
 		FInstancedStruct* Fragment = InitialFragmentValues.FindByPredicate(FStructTypeEqualOperator(T::StaticStruct()));
 		return Fragment ? &Fragment->template GetMutable<T>() : (T*)nullptr;
 	}
@@ -185,36 +192,48 @@ struct FMassEntityTemplateData
 	void AddTag()
 	{
 		static_assert(UE::Mass::CTag<T>, "Given struct doesn't represent a valid mass tag type. Make sure to inherit from FMassTag or one of its child-types.");
-		Composition.GetTags().Add<T>();
+		Composition.GetElementsBitSet().Add<T>();
 	}
 	
+	void AddTag(TNotNull<const UScriptStruct*> TagType)
+	{
+		checkf(UE::Mass::IsA<FMassTag>(TagType), TEXT("Given struct doesn't represent a valid mass tag type. Make sure to inherit from FMassTag or one of its child-types."));
+		Composition.GetElementsBitSet().Add(TagType);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
 	void AddTag(const UScriptStruct& TagType)
 	{
-		checkf(UE::Mass::IsA<FMassTag>(&TagType), TEXT("Given struct doesn't represent a valid mass tag type. Make sure to inherit from FMassTag or one of its child-types."));
-		Composition.GetTags().Add(TagType);
+		AddTag(&TagType);
 	}
 
 	template<typename T>
 	void RemoveTag()
 	{
 		static_assert(UE::Mass::CTag<T>, "Given struct doesn't represent a valid mass tag type. Make sure to inherit from FMassTag or one of its child-types.");
-		Composition.GetTags().Remove<T>();
+		Composition.GetElementsBitSet().Remove<T>();
 	}
 
+	void RemoveTag(TNotNull<const UScriptStruct*> TagType)
+	{
+		checkf(UE::Mass::IsA<FMassTag>(TagType), TEXT("Given struct doesn't represent a valid mass tag type. Make sure to inherit from FMassTag or one of its child-types."));
+		Composition.GetElementsBitSet().Remove(TagType);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
 	void RemoveTag(const UScriptStruct& TagType)
 	{
-		checkf(UE::Mass::IsA<FMassTag>(&TagType), TEXT("Given struct doesn't represent a valid mass tag type. Make sure to inherit from FMassTag or one of its child-types."));
-		Composition.GetTags().Remove(TagType);
+		RemoveTag(&TagType);
 	}
 
-	const FMassTagBitSet& GetTags() const;
-	FMassTagBitSet& GetMutableTags();
+	FMassTagBitSet GetTags() const;
+	FMassElementBitSet& GetMutableTags();
 
 	template<typename T>
 	void AddChunkFragment()
 	{
 		static_assert(UE::Mass::CChunkFragment<T>, "Given struct doesn't represent a valid chunk fragment type. Make sure to inherit from FMassChunkFragment or one of its child-types.");
-		Composition.GetChunkFragments().Add<T>();
+		Composition.GetElementsBitSet().Add<T>();
 	}
 
 	void AddConstSharedFragment(const FConstSharedStruct& SharedFragment)
@@ -222,9 +241,9 @@ struct FMassEntityTemplateData
 		const UScriptStruct* FragmentType = SharedFragment.GetScriptStruct();
 		if(ensureMsgf(UE::Mass::IsA<FMassConstSharedFragment>(FragmentType), TEXT("Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.")))
 		{
-			if (!Composition.GetConstSharedFragments().Contains(*FragmentType))
+			if (!Composition.GetElementsBitSet().Contains(FragmentType))
 			{
-				Composition.GetConstSharedFragments().Add(*FragmentType);
+				Composition.GetElementsBitSet().Add(FragmentType);
 				SharedFragmentValues.Add(SharedFragment);
 			}
 #if DO_ENSURE
@@ -243,9 +262,9 @@ struct FMassEntityTemplateData
 		const UScriptStruct* FragmentType = SharedFragment.GetScriptStruct();
 		if(ensureMsgf(UE::Mass::IsA<FMassSharedFragment>(FragmentType), TEXT("Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.")))
 		{
-			if (!Composition.GetSharedFragments().Contains(*FragmentType))
+			if (!Composition.GetElementsBitSet().Contains(FragmentType))
 			{
-				Composition.GetSharedFragments().Add(*FragmentType);
+				Composition.GetElementsBitSet().Add(FragmentType);
 				SharedFragmentValues.Add(SharedFragment);
 			}
 	#if DO_ENSURE
@@ -259,49 +278,70 @@ struct FMassEntityTemplateData
 		}
 	}
 
-	template<typename T>
+	template<UE::Mass::CFragment T>
 	bool HasFragment() const
 	{
-		return Composition.GetFragments().Contains<T>();
+		return Composition.GetElementsBitSet().Contains<T>();
 	}
 	
-	bool HasFragment(const UScriptStruct& ScriptStruct) const
+	bool HasFragment(TNotNull<const UScriptStruct*> ScriptStruct) const
 	{
-		return Composition.GetFragments().Contains(ScriptStruct);
+		check(UE::Mass::IsA<FMassFragment>(ScriptStruct))
+		return Composition.GetElementsBitSet().Contains(ScriptStruct);
 	}
 
-	template<typename T>
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	void HasFragment(const UScriptStruct& ScriptStruct)
+	{
+		HasFragment(&ScriptStruct);
+	}
+
+	template<UE::Mass::CTag T>
 	bool HasTag() const
 	{
-		return Composition.GetTags().Contains<T>();
+		return Composition.GetElementsBitSet().Contains<T>();
 	}
 
-	template<typename T>
+	template<UE::Mass::CChunkFragment T>
 	bool HasChunkFragment() const
 	{
-		return Composition.GetChunkFragments().Contains<T>();
+		return Composition.GetElementsBitSet().Contains<T>();
 	}
 
-	template<typename T>
+	template<UE::Mass::CSharedFragment T>
 	bool HasSharedFragment() const
 	{
-		return Composition.GetSharedFragments().Contains<T>();
+		return Composition.GetElementsBitSet().Contains<T>();
 	}
 
-	bool HasSharedFragment(const UScriptStruct& ScriptStruct) const
+	bool HasSharedFragment(TNotNull<const UScriptStruct*> ScriptStruct) const
 	{
-		return Composition.GetSharedFragments().Contains(ScriptStruct);
+		check(UE::Mass::IsA<FMassSharedFragment>(ScriptStruct))
+		return Composition.GetElementsBitSet().Contains(ScriptStruct);
 	}
 
-	template<typename T>
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	void HasSharedFragment(const UScriptStruct& ScriptStruct)
+	{
+		HasSharedFragment(&ScriptStruct);
+	}
+
+	template<UE::Mass::CConstSharedFragment T>
 	bool HasConstSharedFragment() const
 	{
-		return Composition.GetConstSharedFragments().Contains<T>();
+		return Composition.GetElementsBitSet().Contains<T>();
 	}
 
-	bool HasConstSharedFragment(const UScriptStruct& ScriptStruct) const
+	bool HasConstSharedFragment(TNotNull<const UScriptStruct*> ScriptStruct) const
 	{
-		return Composition.GetConstSharedFragments().Contains(ScriptStruct);
+		check(UE::Mass::IsA<FMassConstSharedFragment>(ScriptStruct))
+		return Composition.GetElementsBitSet().Contains(ScriptStruct);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	void HasConstSharedFragment(const UScriptStruct& ScriptStruct)
+	{
+		HasConstSharedFragment(&ScriptStruct);
 	}
 
 	void Sort()
@@ -429,14 +469,14 @@ inline void FMassEntityTemplateData::SetTemplateName(const FString& Name)
 	TemplateName = Name; 
 }
 
-inline const FMassTagBitSet& FMassEntityTemplateData::GetTags() const
+inline FMassTagBitSet FMassEntityTemplateData::GetTags() const
 {
-	return Composition.GetTags();
+	return Composition.GetElementsBitSet().Get<FMassTagBitSet>();
 }
 
-inline FMassTagBitSet& FMassEntityTemplateData::GetMutableTags()
+inline FMassElementBitSet& FMassEntityTemplateData::GetMutableTags()
 {
-	return Composition.GetTags();
+	return Composition.GetElementsBitSet();
 }
 
 inline FMassArchetypeCreationParams& FMassEntityTemplateData::GetArchetypeCreationParams()

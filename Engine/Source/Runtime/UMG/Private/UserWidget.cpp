@@ -1061,7 +1061,7 @@ bool UUserWidget::IsAnimationPlayingForward(const UWidgetAnimation* InAnimation)
 		}
 	}
 
-	return true;
+	return false;
 }
 
 void UUserWidget::BroadcastAnimationFinishedPlaying(FWidgetAnimationState& State)
@@ -1146,18 +1146,24 @@ bool UUserWidget::SetDesiredFocusWidget(FName WidgetName)
 
 bool UUserWidget::SetDesiredFocusWidget(UWidget* Widget)
 {
-	if (Widget && WidgetTree)
+	// If the widget is invalid or not contained within our known widget tree, return false
+	if (!Widget)
+	{
+		return false;
+	}
+
+	if (WidgetTree)
 	{
 		TArray<UWidget*> AllWidgets;
 		WidgetTree->GetAllWidgets(AllWidgets);
 
-		if (AllWidgets.Contains(Widget))
+		if (!AllWidgets.Contains(Widget))
 		{
-			DesiredFocusWidget = FWidgetChild(this, Widget->GetFName());
-			return DesiredFocusWidget.GetWidget() != nullptr;
+			return false;
 		}
 	}
-	return false;
+	// Otherwise, we should still remember the name to allow to resolve later against a valid tree.
+	return SetDesiredFocusWidget(Widget->GetFName());
 }
 
 
@@ -1168,7 +1174,12 @@ FName UUserWidget::GetDesiredFocusWidgetName() const
 
 UWidget* UUserWidget::GetDesiredFocusWidget() const
 {
-	return DesiredFocusWidget.GetWidget();
+	if (WidgetTree)
+	{
+		// Ensure that we are always resolving against the widget tree
+		return const_cast<FWidgetChild&>(DesiredFocusWidget).Resolve(WidgetTree);
+	}
+	return nullptr;
 }
 
 UWidget* UUserWidget::GetWidgetHandle(TSharedRef<SWidget> InWidget)
@@ -1354,7 +1365,7 @@ UWidget* UUserWidget::GetRootWidget() const
 
 void UUserWidget::AddToViewport(int32 ZOrder)
 {
-	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 	{
 		FGameViewportWidgetSlot ViewportSlot;
 		if (bIsManagedByGameViewportSubsystem)
@@ -1368,7 +1379,7 @@ void UUserWidget::AddToViewport(int32 ZOrder)
 
 bool UUserWidget::AddToPlayerScreen(int32 ZOrder)
 {
-	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 	{
 		if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
 		{
@@ -1515,7 +1526,7 @@ APlayerCameraManager* UUserWidget::GetOwningPlayerCameraManager() const
 
 void UUserWidget::SetPositionInViewport(FVector2D Position, bool bRemoveDPIScale)
 {
-	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 	{
 		if (bIsManagedByGameViewportSubsystem)
 		{
@@ -1533,7 +1544,7 @@ void UUserWidget::SetPositionInViewport(FVector2D Position, bool bRemoveDPIScale
 
 void UUserWidget::SetDesiredSizeInViewport(FVector2D DesiredSize)
 {
-	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 	{
 		if (bIsManagedByGameViewportSubsystem)
 		{
@@ -1551,7 +1562,7 @@ void UUserWidget::SetDesiredSizeInViewport(FVector2D DesiredSize)
 
 void UUserWidget::SetAnchorsInViewport(FAnchors Anchors)
 {
-	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 	{
 		if (bIsManagedByGameViewportSubsystem)
 		{
@@ -1573,7 +1584,7 @@ void UUserWidget::SetAnchorsInViewport(FAnchors Anchors)
 
 void UUserWidget::SetAlignmentInViewport(FVector2D Alignment)
 {
-	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 	{
 		if (bIsManagedByGameViewportSubsystem)
 		{
@@ -1597,7 +1608,7 @@ FMargin UUserWidget::GetFullScreenOffset() const
 {
 	if (bIsManagedByGameViewportSubsystem)
 	{
-		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 		{
 			return Subsystem->GetWidgetSlot(this).Offsets;
 		}
@@ -1609,7 +1620,7 @@ FAnchors UUserWidget::GetAnchorsInViewport() const
 {
 	if (bIsManagedByGameViewportSubsystem)
 	{
-		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 		{
 			return Subsystem->GetWidgetSlot(this).Anchors;
 		}
@@ -1621,7 +1632,7 @@ FVector2D UUserWidget::GetAlignmentInViewport() const
 {
 	if (bIsManagedByGameViewportSubsystem)
 	{
-		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 		{
 			return Subsystem->GetWidgetSlot(this).Alignment;
 		}
@@ -1948,13 +1959,17 @@ void UUserWidget::CreateInputComponent()
 		return;
 	}
 	
-	// The widget tree may be constructed from instanced subobjects so we need to set this value
-	// based on this widget's actual CDO.
+	// Just an editor-time sanity check for this behavior.
+	// bAutomaticallyRegisterInputOnConstruction should be true if this widget or any of its
+	// BP parent classes have input nodes in their graphs which we want to set up
+	// automatic bindings for.
+#if WITH_EDITOR
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		const UUserWidget* DefaultWidget = CastChecked<UUserWidget>(GetClass()->GetDefaultObject());
-		bAutomaticallyRegisterInputOnConstruction = DefaultWidget->bAutomaticallyRegisterInputOnConstruction;
+		ensure(bAutomaticallyRegisterInputOnConstruction == DefaultWidget->bAutomaticallyRegisterInputOnConstruction);
 	}
+#endif	// #if WITH_EDITOR
 
 	// If bAutomaticallyRegisterInputOnConstruction is false, then there are no input delegates in this widget
 	// that need to be processed. There is no need to create an input component
@@ -2416,10 +2431,21 @@ FReply UUserWidget::NativeOnFocusReceived( const FGeometry& InGeometry, const FF
 	FReply Reply = OnFocusReceived( InGeometry, InFocusEvent ).NativeReply;
 
 	// Forward focus if Desired Focus is set
-	if (UWidget * WidgetToFocus = DesiredFocusWidget.Resolve(WidgetTree))
+	if (UWidget* WidgetToFocus = GetDesiredFocusWidget())
 	{
-		return FReply::Handled().SetUserFocus(WidgetToFocus->GetCachedWidget().ToSharedRef(),InFocusEvent.GetCause());
+		if (TSharedPtr<SWidget> SlateWidget = WidgetToFocus->GetCachedWidget())
+		{
+			FWidgetPath Path;
+			// Ensure that the widget is actually hosted/ the Widget tree is not null
+			if (FSlateApplication::Get().GeneratePathToWidgetUnchecked(SlateWidget.ToSharedRef(), Path) && Path.IsValid() && Path.ContainsWidget(GetCachedWidget().Get()))
+			{
+				// Execute full slate focus tunneling using the path
+				FSlateApplication::Get().SetUserFocus(InFocusEvent.GetUser(), Path, InFocusEvent.GetCause());
+				return FReply::Handled();
+			}
+		}
 	}
+
 	return Reply;
 }
 
@@ -2756,7 +2782,7 @@ UUserWidget* UUserWidget::CreateInstanceInternal(UObject* Outer, TSubclassOf<UUs
 #else
 	if (!UserWidgetClass)
 	{
-		UE_LOG(LogUMG, Error, TEXT("CreateWidget called with a null class."));
+		UE_LOGF(LogUMG, Error, "CreateWidget called with a null class.");
 		return nullptr;
 	}
 #endif
@@ -2917,6 +2943,15 @@ UUserWidgetExtension* UUserWidget::AddExtension(TSubclassOf<UUserWidgetExtension
 		}
 	}
 	return Extension;
+}
+
+UUserWidgetExtension* UUserWidget::GetOrAddExtension(TSubclassOf<UUserWidgetExtension> InExtensionType)
+{
+	if (UUserWidgetExtension* ExistingExtension = GetExtension(InExtensionType))
+	{
+		return ExistingExtension;
+	}
+	return AddExtension(InExtensionType);
 }
 
 void UUserWidget::RemoveExtension(UUserWidgetExtension* InExtension)

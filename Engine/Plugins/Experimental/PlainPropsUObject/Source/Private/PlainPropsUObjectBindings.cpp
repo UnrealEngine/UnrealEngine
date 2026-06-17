@@ -1,62 +1,44 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "PlainPropsUObjectBindingsInternal.h"
 #include "PlainPropsRoundtripTest.h"
-#include "PlainPropsUObjectRuntime.h"
+#include "PlainPropsUObjectMetaBindingsInternal.h"
 #include "PlainPropsUObjectModule.h"
-#include "PlainPropsBuildSchema.h"
-#include "PlainPropsDiff.h"
-#include "PlainPropsParse.h"
-#include "PlainPropsPrint.h"
-#include "PlainPropsRead.h"
+#include "PlainPropsUObjectRuntime.h"
 #include "PlainPropsUeCoreBindings.h"
 #include "PlainPropsVisualize.h"
-#include "PlainPropsWrite.h"
+#include "PlainPropsRestoreOverridableInternal.h"
+#include "PlainPropsSaveOverridableInternal.h"
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Containers/PagedArray.h"
-#include "HAL/FileManager.h"
 #include "Hash/xxhash.h"
-#include "JsonObjectConverter.h"
 #include "Logging/StructuredLog.h"
 #include "Math/PreciseFP.h"
-#include "Misc/AsciiSet.h"
-#include "Misc/CommandLine.h"
-#include "Misc/CoreDelegates.h"
 #include "Misc/DefinePrivateMemberPtr.h"
-#include "Misc/Filehelper.h"
-#include "Misc/Paths.h"
-#include "Misc/PackageName.h"
-#include "Serialization/Archive.h"
-#include "Serialization/BufferWriter.h"
-#include "Serialization/LargeMemoryReader.h"
-#include "Serialization/MemoryReader.h"
-#include "Serialization/MemoryWriter.h"
-#include "Serialization/UnversionedPropertySerializationInternal.h"
+#include "StructUtils/PropertyBag.h"
 #include "StructUtils/UserDefinedStruct.h"
+#include "Templates/SharedPointer.h"
+#include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/AnsiStrProperty.h"
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/FieldPathProperty.h"
-#include "UObject/LinkerLoad.h"
-#include "UObject/LinkerSave.h"
-#include "UObject/NameBatchSerialization.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectHandle.h"
 #include "UObject/ObjectResource.h"
 #include "UObject/PropertyOptional.h"
-#include "UObject/SavePackage.h"
 #include "UObject/StrProperty.h"
-#include "UObject/TextProperty.h"
-#include "UObject/Utf8StrProperty.h"
-#include "UObject/UnrealType.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectThreadContext.h"
-#include "UObject/VerseValueProperty.h"
+#include "UObject/UnrealType.h"
+#include "UObject/Utf8StrProperty.h"
 #include "UObject/VerseStringProperty.h"
+#include "UObject/VerseValueProperty.h"
+#include "UObject/OverriddenPropertySet.h"
+#include "VerseVM/VVMNativeString.h"
 
-
-#define PP_WITH_ENGINE_HOOKS 0
 
 using FUnicastScriptDelegate = TScriptDelegate<FNotThreadSafeNotCheckedDelegateMode>;
 using FMulticastInvocationList = TArray<FUnicastScriptDelegate>;
@@ -99,14 +81,32 @@ struct FDelegateAccess
 #endif // UE_DETECT_DELEGATES_RACE_CONDITIONS
 
 
-DEFINE_LOG_CATEGORY_STATIC(LogPlainPropsUObject, Log, All);
+DEFINE_LOG_CATEGORY(LogPlainPropsUObject);
 
 namespace PlainProps::UE
 {
 
-static constexpr ESizeType DefaultRangeMax = RangeSizeOf(FDefaultAllocator::SizeType{});
+////////////////////////////////////////////////////////////////////////////////////////////////
 
-inline FMemberSpec DefaultRangeOf(FMemberSpec Item) { return FMemberSpec(DefaultRangeMax, Item); }
+inline ELeafWidth WidthOfEnum(const UEnum* Enum)
+{
+	using UnderlyingType = std::underlying_type_t<UEnum::EUnderlyingType>;
+	static_assert(static_cast<UnderlyingType>(UEnum::EUnderlyingType::int8)   == 0);
+	static_assert(static_cast<UnderlyingType>(UEnum::EUnderlyingType::int64)  == 3);
+	static_assert(static_cast<UnderlyingType>(UEnum::EUnderlyingType::uint8)  == 4);
+	static_assert(static_cast<UnderlyingType>(UEnum::EUnderlyingType::uint64) == 7);
+
+	using enum ELeafWidth;
+	static constexpr ELeafWidth Widths[8] = { B8, B16, B32, B64, B8, B16, B32, B64 };
+	UnderlyingType Value = static_cast<UnderlyingType>(Enum->GetUnderlyingType());
+	check(0 <= Value && Value < 8);
+	return Widths[Value];
+}
+
+inline bool IsSigned(const UEnum* Enum)
+{
+	return Enum->GetUnderlyingType() < UEnum::EUnderlyingType::uint8;
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -280,8 +280,8 @@ const void* FDefaultStructs::Get(FBindId Id)
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FCommonScopeIds::FCommonScopeIds(TIdIndexer<FSensitiveName>& Names)
-: Core(						Names.MakeScope("/Script/Core"))
-, CoreUObject(				Names.MakeScope("/Script/CoreUObject"))
+: CoreUObject(				Names.MakeScope("/Script/CoreUObject"))
+, Engine(					Names.MakeScope("/Script/Engine"))
 {}
 
 FCommonTypenameIds::FCommonTypenameIds(TIdIndexer<FSensitiveName>& Names)
@@ -302,11 +302,33 @@ FCommonTypenameIds::FCommonTypenameIds(TIdIndexer<FSensitiveName>& Names)
 , VerseString(				Names.NameType("VerseString"))
 {}
 
+FCommonEnumIds::FCommonEnumIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
+: PixelFormat(Names.IndexEnum({Scopes.CoreUObject, Names.MakeTypename("PixelFormat")}))
+{}
+
+FCommonPropertyStructIds::FCommonPropertyStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
+: Property(					Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FProperty")}))
+, EnumProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FEnumProperty")}))
+, BoolProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FBoolProperty")}))
+, ByteProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FByteProperty") }))
+, StructProperty(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FStructProperty")}))
+, ClassProperty(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FClassProperty")}))
+, ObjectPropertyBase(		Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FObjectPropertyBase")}))
+, ArrayProperty(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FArrayProperty")}))
+, SetProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FSetProperty")}))
+, MapProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FMapProperty")}))
+, OptionalProperty(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FOptionalProperty")}))
+{}
+
 FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
-: Name(						Names.IndexStruct({Scopes.Core, Names.MakeTypename("Name")}))
-, Text(						Names.IndexStruct({Scopes.Core, Names.MakeTypename("Text")}))
-, Guid(						Names.IndexStruct({Scopes.Core, Names.MakeTypename("Guid")}))
+: Name(						Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Name")}))
+, Text(						Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Text")}))
+, Guid(						Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Guid")}))
 , FieldPath(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FieldPath")}))
+, Struct(					Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Struct")}))
+, Class(					Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Class")}))
+, Function(					Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Function")}))
+, ScriptStruct(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ScriptStruct")}))
 , SoftObjectPath(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("SoftObjectPath")}))
 , ClassPtr(					Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ClassPtr")}))
 , ObjectPtr(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ObjectPtr")}))
@@ -321,6 +343,8 @@ FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSe
 , VerseFunction(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("VerseFunction")}))
 , DynamicallyTypedValue(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("DynamicallyTypedValue")}))
 , ReferencePropertyValue(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ReferencePropertyValue")}))
+, PropertyBag(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("PropertyBag")}))
+, InstancedStruct(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("InstancedStruct")}))
 {}
 
 FCommonMemberIds::FCommonMemberIds(TIdIndexer<FSensitiveName>& Names)
@@ -329,6 +353,7 @@ FCommonMemberIds::FCommonMemberIds(TIdIndexer<FSensitiveName>& Names)
 , Assign(					Names.NameMember("Assign"))
 , Remove(					Names.NameMember("Remove"))
 , Insert(					Names.NameMember("Insert"))
+, Modify(					Names.NameMember("Modify"))
 , Id(						Names.NameMember("Id"))
 , Object(					Names.NameMember("Object"))
 , Function(					Names.NameMember("Function"))
@@ -342,9 +367,12 @@ FCommonMemberIds::FCommonMemberIds(TIdIndexer<FSensitiveName>& Names)
 FGlobals::FGlobals() 
 : Enums(FDebugIds(Names))
 , Schemas(FDebugIds(Names))
+, Metadatas(FDebugIds(Names))
 , Customs(FDebugIds(Names))
 , Scopes(Names)
+, EnumIds(Scopes, Names)
 , Structs(Scopes, Names)
+, Properties(Scopes, Names)
 , Typenames(Names)
 , Members(Names)
 , Numerals(Names)
@@ -384,7 +412,7 @@ static FBindId FlagsToCommonBindId(uint64 MaskedCastFlags)
 
 	check(MaskedCastFlags); // @pre violated
 	check((MaskedCastFlags & CommonStructMask) == MaskedCastFlags); // @pre violated
-	checkf(FMath::CountBits(MaskedCastFlags) == 1, TEXT("Masked CASTCLASS flags %llx match more than one common property type"), MaskedCastFlags);
+	checkf(FMath::CountBits64(MaskedCastFlags) == 1, TEXT("Masked CASTCLASS flags %llx match more than one common property type"), MaskedCastFlags);
 	check(false); // Mismatch between this function and CommonStructMask
 	return {};
 }
@@ -397,19 +425,39 @@ static bool HasAny(uint64 Flags)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-static FType IndexType(const UField* Field)
+static FScopeId IndexScope(const UField* Field)
 {
-	check(Field);
-	FTypenameId Name = GUE.Names.MakeTypename(Field->GetFName());
-	
 	// This wouldn't be needed in an intrusive or cached solution
 	TArray<FFlatScopeId, TInlineAllocator<64>> ReversedOuters;
 	for (const UObject* Outer = Field->GetOuter(); Outer; Outer = Outer->GetOuter())
 	{
 		ReversedOuters.Add(GUE.Names.NameScope(Outer->GetFName()));
 	}
-	
-	return { GUE.Names.NestReversedScopes(ReversedOuters), Name };
+	return GUE.Names.NestReversedScopes(ReversedOuters);
+}
+
+static FType IndexType(const UField* Field)
+{
+	return { IndexScope(Field), GUE.Names.MakeTypename(Field->GetFName()) };
+}
+
+static FType IndexType(const UField* Field, const char* Suffix)
+{
+	TUtf8StringBuilder<64> Str;
+	Field->GetFName().AppendString(Str);
+	Str.Append(Suffix);
+	FTypenameId Typename = GUE.Names.MakeTypename(*Str);
+	return { IndexScope(Field), Typename };
+}
+
+FType IndexStruct(const UStruct* Struct)
+{
+	return IndexType(Struct);
+}
+
+FType IndexStructMeta(const UStruct* Struct)
+{
+	return IndexType(Struct, "_Meta");
 }
 
 static EMemberPresence GetOccupancy(const UStruct* Struct)
@@ -448,8 +496,8 @@ static void LoadNames(TArray<FName>& Dst, FStructRangeLoadView Src)
 FFieldPathBinding::FFieldPathBinding(TPropertySpecifier<2>& Spec)
 : MemberIds{GUE.Members.Path, GUE.Members.Owner}
 {
-	Spec.Members[0] = DefaultRangeOf(FDeclId(GUE.Structs.Name));
-	Spec.Members[1] = FDeclId(GUE.Structs.WeakObjectPtr);
+	Spec.Members[0] = DefaultRangeOf(GUE.Structs.Name);
+	Spec.Members[1] = GUE.Structs.WeakObjectPtr;
 }
 
 void FFieldPathBinding::Save(FMemberBuilder& Dst, const FFieldPath& Src, const FFieldPath*, const FSaveContext& Ctx) const
@@ -560,7 +608,7 @@ static FTypedRange SaveInvocations(const FMulticastInvocationList& In, const FSa
 
 static FStructDeclarationPtr DeclareMulticastDelegate()
 {
-	return Declare({GUE.Structs.MulticastDelegate, NoId, 0, EMemberPresence::RequireAll, {GUE.Members.Invocations}, {DefaultRangeOf(FDeclId(GUE.Structs.Delegate))}});
+	return Declare({GUE.Structs.MulticastDelegate, NoId, 0, EMemberPresence::RequireAll, {GUE.Members.Invocations}, {DefaultRangeOf(GUE.Structs.Delegate)}});
 }
 
 static void SaveMulticastDelegate(FMemberBuilder& Dst, const FMulticastScriptDelegate& Src, const FSaveContext& Ctx)
@@ -622,7 +670,7 @@ static bool DiffMulticastDelegate(const FMulticastScriptDelegate& A, const FMult
 FMulticastInlineDelegateBinding::FMulticastInlineDelegateBinding(TPropertySpecifier<1>& Spec)
 : MemberIds{GUE.Members.Invocations}
 {
-	Spec.Members[0] = DefaultRangeOf(FDeclId(GUE.Structs.Delegate));
+	Spec.Members[0] = DefaultRangeOf(GUE.Structs.Delegate);
 }
 
 void FMulticastInlineDelegateBinding::Save(FMemberBuilder& Dst, const FMulticastScriptDelegate& Src, const FMulticastScriptDelegate* Default, const FSaveContext& Ctx) const
@@ -654,8 +702,9 @@ struct FMulticastSparseDelegateBinding final : ICustomBinding
 	const FName OwningClassName;
 	const FName DelegateName;
 
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
 	{
+		const void* Default = Base.Get();
 		if (!Default || DiffCustom(Src, Default, Ctx))
 		{
 			Save(Dst, *static_cast<const FSparseDelegate*>(Src), Ctx);
@@ -746,6 +795,107 @@ static FBindId BindSparseDelegate(FBindId Owner, FMulticastSparseDelegatePropert
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+// Todo: Temporary utilities that allow us to access overridable serialization state with just a pointer
+// to property data. These should be replaced by keeping track of the current override node.
+
+static void FindPropertyWithData(UObject* Owner, const void* PropertyData,
+								 const TFunctionRef<void(const FPropertyVisitorContext& /*Context*/)> PropertyMatchFunc)
+{
+	TSet<const FProperty*> VisitedProperties;
+
+	Owner->GetClass()->Visit(Owner, [&VisitedProperties, PropertyData, &PropertyMatchFunc](const FPropertyVisitorContext& Context)->EPropertyVisitorControlFlow
+	{
+		const FPropertyVisitorPath& PropertyPath = Context.Path;
+		const FPropertyVisitorData& Data = Context.Data;
+
+		const FProperty* Property = PropertyPath.Top().Property;
+
+		if (!Property || VisitedProperties.Contains(Property))
+		{
+			return EPropertyVisitorControlFlow::StepOver;
+		}
+
+		if (Data.PropertyData == PropertyData)
+		{
+			// We don't stop the visit here because we want to find the innermost matching property.
+			PropertyMatchFunc(Context);
+		}
+
+		VisitedProperties.Emplace(Property);
+
+		// Don't step into references to other objects to avoid cycles.
+		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+		{
+			return EPropertyVisitorControlFlow::StepOver;
+		}
+		else
+		{
+			return EPropertyVisitorControlFlow::StepInto;
+		}
+	});
+}
+
+static const FOverriddenPropertyNode* GetOverriddenNode(const FOverriddenPropertySet& Overrides, const void* PropertyData)
+{
+	const FOverriddenPropertyNode* CurrentNode = nullptr;
+
+	FindPropertyWithData(Overrides.GetOwner(), PropertyData, [&CurrentNode, &Overrides](const FPropertyVisitorContext& Context)
+	{
+		const FPropertyVisitorPath& PropertyPath = Context.Path;
+
+		FArchiveSerializedPropertyChain PropertyChain = PropertyPath.ToSerializedPropertyChain();
+
+		if (const FOverriddenPropertyNode* Node = Overrides.GetOverriddenPropertyNode(&PropertyChain))
+		{
+			CurrentNode = Node;
+		}
+	});
+
+	return CurrentNode;
+}
+
+static EOverriddenPropertyOperation GetOverriddenOperation(const FOverriddenPropertySet& Overrides, const void* PropertyData)
+{
+	FPropertyVisitorPath FoundPath;
+
+	FindPropertyWithData(Overrides.GetOwner(), PropertyData, [&FoundPath](const FPropertyVisitorContext& Context)
+	{
+		FoundPath = Context.Path;
+	});
+
+	EOverriddenPropertyOperation Operation = EOverriddenPropertyOperation::None;
+
+	if (FoundPath.Num() > 0)
+	{
+		Operation = Overrides.GetOverriddenPropertyOperation(FoundPath.GetRootIterator());
+	}
+
+	return Operation;
+}
+
+static FOverriddenPropertyNode* RestoreOverriddenOperation(FOverriddenPropertySet& Overrides, EOverriddenPropertyOperation Operation, const void* PropertyData)
+{
+	FPropertyVisitorPath FoundPath;
+
+	FindPropertyWithData(Overrides.GetOwner(), PropertyData, [&FoundPath](const FPropertyVisitorContext& Context)
+	{
+		FoundPath = Context.Path;
+	});
+
+	FOverriddenPropertyNode* OverriddenNode = nullptr;
+
+	if (FoundPath.Num() > 0)
+	{
+		FArchiveSerializedPropertyChain PropertyChain = FoundPath.ToSerializedPropertyChain();
+		OverriddenNode = Overrides.RestoreOverriddenPropertyOperation(Operation, &PropertyChain, /*Property*/nullptr);
+
+	}
+
+	return OverriddenNode;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 FVerseFunctionBinding::FVerseFunctionBinding(TPropertySpecifier<1>& Spec)
 : MemberIds{GUE.Members.Value}
 {
@@ -818,14 +968,100 @@ bool FReferencePropertyBinding::Diff(const FReferencePropertyValue& A, const FRe
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+FInstancedStructBinding::FInstancedStructBinding(TPropertySpecifier<2>& Spec)
+	: MemberIds{ GUE.Names.NameMember("ScriptStruct"), GUE.Names.NameMember("ScriptMemory")}
+{
+	Spec.Members[0] = GUE.Structs.ObjectPtr;
+	Spec.Members[1] = SpecDynamicStruct;
+}
+
+void FInstancedStructBinding::Save(FMemberBuilder& Dst, const FInstancedStruct& Src, const FInstancedStruct* Default, const FSaveContext& Ctx) const
+{
+	const TObjectPtr<const UScriptStruct> StructRef(Src.GetScriptStruct());
+	
+	// todo: remove once we have UPropertyBag support
+	if (StructRef && StructRef->IsA<UPropertyBag>())
+	{
+		return;
+	}
+
+	Dst.AddStruct(MemberIds[0], GUE.Structs.ObjectPtr, SaveStruct(&StructRef, GUE.Structs.ObjectPtr, Ctx));
+
+	if (!StructRef)
+	{
+		return;
+	}
+
+	const FBindId BindId = GUE.DynamicIds.GetStruct(StructRef);
+	if (Default && Default->GetScriptStruct() == StructRef)
+	{
+		Dst.AddStruct(MemberIds[1], BindId, SaveStructDelta(Src.GetMemory(), FBaseline(Default->GetMemory()), BindId, Ctx));
+	}
+	else 
+	{
+		Dst.AddStruct(MemberIds[1], BindId, SaveStructDelta(Src.GetMemory(), GUE.Defaults.Get(BindId), BindId, Ctx));
+	}
+}
+
+void FInstancedStructBinding::Load(FInstancedStruct& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	FMemberLoader It(Src);
+
+	// todo: remove once we have UPropertyBag support
+	if (!It.HasMore())
+	{
+		return;
+	}
+
+	TObjectPtr<UObject> StructRef;
+	LoadStruct(&StructRef, It.GrabStruct());
+	
+	const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(StructRef);
+	if (!ScriptStruct)
+	{
+		Dst.Reset();
+		return;
+	}
+
+	if (Dst.GetScriptStruct() != ScriptStruct)
+	{
+		Dst.InitializeAs(ScriptStruct);
+	}
+
+	LoadStruct(Dst.GetMutableMemory(), It.GrabStruct());
+}
+
+bool FInstancedStructBinding::Diff(const FInstancedStruct& A, const FInstancedStruct& B, const FBindContext& Ctx)
+{
+	if (A.GetScriptStruct() != B.GetScriptStruct())
+	{
+		return true;
+	}
+	else if (!A.GetScriptStruct())
+	{
+		return false;
+	}
+	// todo: remove once we have UPropertyBag support
+	else if (A.GetScriptStruct()->IsA<UPropertyBag>())
+	{
+		return false;
+	}
+
+	const FBindId BindId = GUE.DynamicIds.GetStruct(A.GetScriptStruct());
+	return DiffStructs(A.GetMemory(), B.GetMemory(), BindId, Ctx);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 struct FInterfaceBinding final : ICustomBinding
 {
 	explicit FInterfaceBinding(UClass* Class) : InterfaceClass(Class) {}
 
 	const TObjectPtr<UClass> InterfaceClass;
 
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
 	{
+		const void* Default = Base.Get();
 		if (!Default || DiffCustom(Src, Default, Ctx))
 		{
 			Save(Dst, *static_cast<const FScriptInterface*>(Src), Ctx);
@@ -905,13 +1141,13 @@ inline uint32 HashRangeBindings(TConstArrayView<FRangeBinding> In)
 
 inline uint32 HashSkipOffset(FMemberBinding In)
 {
-	uint32 Out = HashCombineFast(GetTypeHash(In.InnermostSchema), GetTypeHash(In.InnermostType));
+	uint32 Out = HashCombineFast(GetTypeHash(In.InnermostId), GetTypeHash(In.InnermostType));
 	return In.RangeBindings.IsEmpty() ? Out : HashCombineFast(Out, HashRangeBindings(In.RangeBindings));
 }
 
 inline bool EqSkipOffset(FMemberBinding A, FMemberBinding B)
 {
-	return A.InnermostType == B.InnermostType && A.InnermostSchema == B.InnermostSchema && Algo::Compare(A.RangeBindings, B.RangeBindings);
+	return A.InnermostType == B.InnermostType && A.InnermostId == B.InnermostId && Algo::Compare(A.RangeBindings, B.RangeBindings);
 }
 
 // Helper to cache various property bindings instead of a TMap KeyFunc
@@ -953,6 +1189,15 @@ static bool DenyMaxValue(FName Enum)
 	return !Algo::Find(AllowsMax, Enum);
 }
 
+static bool FitsInWidth(int64 Value, ELeafWidth Width)
+{
+	const uint32 Bits = 8u << (uint32)Width;
+	const uint32 Shift = 64 - Bits;
+	// The upper bits beyond the width are expected to be all zero (unsigned)
+	// or the Value should survive a truncation + sign-extension roundtrip
+	return (Value >> Bits) == 0 || Value == (static_cast<int64>(static_cast<uint64>(Value) << Shift) >> Shift);
+}
+
 static FEnumId DeclareEnum(UEnum* Enum)
 {
 	FType Type = IndexType(Enum);
@@ -976,11 +1221,17 @@ static FEnumId DeclareEnum(UEnum* Enum)
 				EndsWithDelimitedSuffix<All>(EnumName, Enum->GetNameByIndex(Num - 1));
 	}
 
+	const ELeafWidth Width = WidthOfEnum(Enum);
+	const uint64 ValueMasks[4] = { uint8(~0), uint16(~0), uint32(~0), ~uint64(0) };
+	const uint64 ValueMask = ValueMasks[(uint8)Width];
 	TArray<FEnumerator, TInlineAllocator<64>> Enumerators;
 	for (int32 Idx = 0; Idx < Num; ++Idx)
 	{
 		FName ValueName = Enum->GetNameByIndex(Idx);
-		Enumerators.Emplace(GUE.Names.MakeName(ValueName), static_cast<uint64>(Enum->GetValueByIndex(Idx)));
+		int64 Value = Enum->GetValueByIndex(Idx);
+		Enumerators.Emplace(GUE.Names.MakeName(ValueName), static_cast<uint64>(Value) & ValueMask);
+		checkf(FitsInWidth(Value, Width), TEXT("Enumerator constant %s=%llx doesn't fit in declared width"),
+			*ValueName.ToString(), Value);
 	}
 
 #if WITH_METADATA
@@ -988,7 +1239,8 @@ static FEnumId DeclareEnum(UEnum* Enum)
 	checkSlow(Enumerators.Num() == Num || Enum->ContainsExistingMax() || Enum->HasMetaData(TEXT("Hidden"), Num));
 #endif
 
-	GUE.Enums.Declare(Id, Type, Mode, Enumerators, EEnumAliases::Strip);
+	GUE.Enums.Declare(Id, Type, Mode, Width, Enumerators, EEnumAliases::Strip);
+	GUE.DynamicIds.AddEnum(Enum, Id);
 	return Id;
 }
 
@@ -1193,6 +1445,9 @@ struct TLeafArrayBinding : ILeafRangeBinding
 	}
 };
 
+struct FOverridableArrayPropertyBinding;
+inline FOverridableArrayPropertyBinding* CreateAndLeakOverridableArrayBinding(FArrayProperty* ArrayProperty, FMemberBinding InnerBinding, FBindId BindId, FDeclId DeclId);
+
 // Reusable cache of FArrayProperty range bindings
 class FArrayPropertyBindings
 {
@@ -1212,6 +1467,7 @@ class FArrayPropertyBindings
 	const FRangeBinding											Integers[2][4];
 
 	TMap<FArrayPropertyInfo, IItemRangeBinding*>				Others;
+	TMap<FParameterBinding, FBindId>							OverridableBindings;
 
 	inline const ILeafRangeBinding& DownCast(const ILeafRangeBinding& In) { return In; }
 
@@ -1257,6 +1513,31 @@ public:
 		return FRangeBinding(*New, SizeType);
 	}
 
+	FBindId BindOverridableArray(FArrayProperty* Property, FMemberBinding InnerBinding)
+	{
+		FProperty* Inner = Property->Inner;
+		FArrayPropertyInfo Info(Property);
+
+		check(Info.IsTrivial());
+
+		if (const FBindId* BindId = OverridableBindings.Find(FParameterBinding(InnerBinding)))
+		{
+			return *BindId;
+		}
+
+		FBothType Param = InnerBinding.IndexParameterName(GUE.Names);
+		FType BindType = FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.TrivialArray, MakeArrayView(&Param.BindType, 1))) };
+		FType DeclType = Param.IsLowered()
+			? FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.TrivialArray, MakeArrayView(&Param.DeclType, 1))) }
+		: BindType;
+		FBindId BindId = GUE.Names.IndexBindId(BindType);
+		FDeclId DeclId = Param.IsLowered() ? GUE.Names.IndexDeclId(DeclType) : LowerCast(BindId);
+
+		CreateAndLeakOverridableArrayBinding(Property, InnerBinding, BindId, DeclId);
+
+		return OverridableBindings.Emplace(InnerBinding, BindId);
+	}
+
 	template<typename ScriptArray>
 	IItemRangeBinding* CreateAndCache(FArrayPropertyInfo Info)
 	{
@@ -1288,6 +1569,59 @@ static FRangeBinding AllocateArrayBinding(FArrayProperty* Property)
 	return FRangeBinding(*Out, ESizeType::S32);
 }
 
+class FRangeBindingAllocator
+{
+public:
+	TConstArrayView<FRangeBinding> Clone(FRangeBinding Head, TConstArrayView<FRangeBinding> Tail)
+	{
+		if (Tail.Num() == 0)
+		{
+			return MakeArrayView(&Ranges.Add_GetRef(Head), 1);
+		}
+		
+		// Ensure contiguous out range by padding up with dummy tail slice
+		static constexpr uint32 PageMax = decltype(Ranges)::MaxPerPage();
+		const int32 OutNum = 1 + Tail.Num();
+		check(OutNum <= PageMax);
+		const int32 NewPages = Align(Ranges.Num() + OutNum, PageMax) / PageMax;
+		if (NewPages > Ranges.NumPages() && !Ranges.IsEmpty())
+		{
+			int32 NumPad = Align(Ranges.Num(), PageMax) - Ranges.Num();
+			Ranges.Append(Tail.Slice(0, NumPad));
+			check(Ranges.Num() % PageMax == 0);
+		}
+
+		const FRangeBinding* OutData = &Ranges.Add_GetRef(Head);
+		Ranges.Append(Tail);
+		return MakeArrayView(OutData, OutNum);
+	}
+
+	TConstArrayView<FRangeBinding> Clone(TConstArrayView<FRangeBinding> Src)
+	{
+		if (Src.Num())
+		{
+			return Clone(Src[0], Src.RightChop(1));
+		}
+		return {};
+	}
+
+	void Reset()
+	{
+		Ranges.Reset();
+	}
+
+	void Empty()
+	{
+		Ranges.Empty();
+	}
+
+private:
+	TPagedArray<FRangeBinding, 1024> Ranges;
+};
+
+static FRangeBindingAllocator GScratchRanges;
+static FRangeBindingAllocator GRanges;
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 // Helpers to avoid using leaf FProperty instances after binding
@@ -1299,7 +1633,7 @@ inline uint32	LeafPropertyHash(double In)											{ return ::UE::PreciseFPHash
 inline bool		LeafPropertyIdentical(float A, float B)								{ return ::UE::PreciseFPEqual(A, B); }
 inline bool		LeafPropertyIdentical(double A, double B)							{ return ::UE::PreciseFPEqual(A, B); }
 template<typename T>
-inline uint32	LeafPropertyHash(T In) requires (std::is_unsigned_v<T>)				{ return GetTypeHash(In); }
+inline uint32	LeafPropertyHash(T In) requires (std::is_unsigned_v<T>)				{ return ::GetTypeHash(In); }
 template<typename T>
 inline bool		LeafPropertyIdentical(T A, T B) requires (std::is_unsigned_v<T>)	{ return A == B; }
 
@@ -1531,7 +1865,7 @@ struct TLeafRangeSerializer
 
 	explicit TLeafRangeSerializer(FMemberBinding In)
 	: InnerType(ToLeafType(In.InnermostType.AsLeaf()))
-	, EnumId(In.InnermostSchema)
+	, EnumId(In.InnermostId)
 	{
 		check(In.RangeBindings.IsEmpty());
 		check(InnerType.AsLeaf().Width == WidthOf(Size));
@@ -1577,7 +1911,7 @@ struct FStructRangeSerializer
 
 	explicit FStructRangeSerializer(FMemberBinding Item)
 	: InnerType(Item.InnermostType.AsStruct())
-	, SaveId(Item.InnermostSchema.Get().AsStruct())
+	, SaveId(Item.InnermostId.Get().AsStruct())
 	{
 		check(Item.RangeBindings.IsEmpty());
 	}
@@ -1615,7 +1949,7 @@ struct FNestedRangeSerializer
 	TArray<FRangeBinding, TInlineAllocator<2>>		InnerBindings;
 
 	explicit FNestedRangeSerializer(FMemberBinding Item)
-	: InnermostSaveId(Item.InnermostSchema)
+	: InnermostSaveId(Item.InnermostId)
 	, NumInners(IntCastChecked<uint16>(1 + Item.RangeBindings.Num()))
 	, InnerBindings(Item.RangeBindings)
 	{
@@ -1638,7 +1972,7 @@ struct FNestedRangeSerializer
 	inline FMemberSpec SpecMember() const
 	{
 		// InnermostSaveId is safe since FProperty doesnt support type-erasure
-		return FMemberSpec(InnerTypes, InnermostSaveId);
+		return DefaultRangeOf(FMemberSpec(InnerTypes, InnermostSaveId));
 	}
 
 	FBuiltRange* SaveItem(const void* In, const FSaveContext& Ctx) const
@@ -1833,6 +2167,45 @@ void SaveSetDelta(const BindingType& Binding, FMemberBuilder& Dst, const ScriptT
 }
 
 template<typename BindingType, typename ScriptType>
+void SaveSetOverrides(const BindingType& Binding, FMemberBuilder& Dst, const ScriptType& Src, const ScriptType* Default, const FSaveContext& Ctx,
+					  const FOverriddenPropertySet* Overrides)
+{
+	if (Overrides && Default)
+	{
+		TBitArray<> RemoveIds(false, Default->GetMaxIndex());
+		TBitArray<> InsertIds(false, Src.GetMaxIndex());
+		TBitArray<> ModifyIds(false, Src.GetMaxIndex());
+		bool bIsFullyReplaced = false;
+
+		Binding.SaveOverrides(Dst, Src, *Default, *Overrides, RemoveIds, InsertIds, ModifyIds, bIsFullyReplaced);
+
+		if (bIsFullyReplaced)
+		{
+			Dst.AddRange(GUE.Members.Assign, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
+		}
+		else
+		{
+			if (typename BindingType::SubSetIterator Removed{ Binding.Layout, *Default, RemoveIds })
+			{
+				Dst.AddRange(GUE.Members.Remove, SaveSome(Removed, Binding.GetKeyRange(), Ctx));
+			}
+			if (typename BindingType::SubSetIterator Inserted{ Binding.Layout, Src, InsertIds })
+			{
+				Dst.AddRange(GUE.Members.Insert, SaveSome(Inserted, Binding.GetItemRange(), Ctx));
+			}
+			if (typename BindingType::SubSetIterator Modified{ Binding.Layout, Src, ModifyIds })
+			{
+				Dst.AddRange(GUE.Members.Modify, SaveSome(Modified, Binding.GetItemRange(), Ctx));
+			}
+		}
+	}
+	else
+	{
+		SaveSetDelta(Binding, Dst, Src, Default, Ctx);
+	}
+}
+
+template<typename BindingType, typename ScriptType>
 void InsertSetItems(const BindingType& Binding, ScriptType& Dst, FRangeLoadView Items)
 {
 	// Insert
@@ -1847,7 +2220,7 @@ void InsertSetItems(const BindingType& Binding, ScriptType& Dst, FRangeLoadView 
 }
 
 template<typename BindingType, typename ScriptType>
-void LoadSetDelta(const BindingType& Binding, ScriptType& Dst, FStructLoadView Src)
+void LoadSetDelta(const BindingType& Binding, ScriptType& Dst, FStructLoadView Src, FOverriddenPropertySet* Overrides = nullptr)
 {
 	FMemberLoader Members(Src);
 	FOptionalMemberId Name = Members.PeekName();
@@ -1855,22 +2228,33 @@ void LoadSetDelta(const BindingType& Binding, ScriptType& Dst, FStructLoadView S
 	if (Name == GUE.Members.Insert)
 	{
 		InsertSetItems(Binding, Dst, Range);
-	} 
+
+		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Add);
+	}
 	else if (Name == GUE.Members.Assign)
 	{
 		Binding.DestroyAll(Dst);
 		Dst.Empty(Dst.Max(), Binding.Layout);
 		Binding.AssignEmpty(Dst, Range);
+
+		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Replace);
 	}
-	else
+	else if (Name == GUE.Members.Remove)
 	{
-		checkSlow(Name == GUE.Members.Remove);
+		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Remove);
+
 		Binding.Remove(Dst, Range);
 		if (Members.HasMore())
 		{
 			checkSlow(Members.PeekNameUnchecked() == GUE.Members.Insert);
 			InsertSetItems(Binding, Dst, Members.GrabRange());
 		}
+	}
+	else
+	{
+		checkSlow(Name == GUE.Members.Modify);
+
+		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Modified);
 	}
 
 	checkSlow(!Members.HasMore());
@@ -1898,12 +2282,24 @@ inline bool DiffSet(const BindingType& Binding, const ScriptType& A, const Scrip
 	return false;
 }
 
+// FDiffContext version of DiffSet that tries to generate extra debug info for nested differences inside TMaps
 template<typename BindingType, typename ScriptType>
 bool DiffMap(const BindingType& Binding, const ScriptType& A, const ScriptType& B, FDiffContext& Ctx)
 {
+	auto VerifyDebugDiff = [&Binding, &A, &B](bool bDebugDiff) -> bool
+	{
+#if DO_CHECK
+		bool bActualDiff = DiffSet<BindingType, ScriptType>(Binding, A, B);
+		check(bDebugDiff == bActualDiff);
+		return bActualDiff;
+#else
+		return bDebugDiff;
+#endif
+	};
+
 	if (A.NumUnchecked() != B.NumUnchecked())
 	{
-		return true;
+		return VerifyDebugDiff(true);
 	}
 
 	if (A.NumUnchecked() > 0)
@@ -1918,27 +2314,28 @@ bool DiffMap(const BindingType& Binding, const ScriptType& A, const ScriptType& 
 			int32 IdxB = Binding.FindKey(B, KeyA);
 			if (IdxB == INDEX_NONE)
 			{
-				// Todo: Add specific diff entry for missing key.
-				return true;
+				return VerifyDebugDiff(true);
 			}
 
 			const void* PairA = KeyA;
 			const void* PairB = B.GetData(IdxB, Binding.Layout);
 			FBindId ValueId = Binding.PairRange.SaveId;
-			// Diff the whole Pair to generate the full nested diff path for diffing values
+			// Diff the whole Pair to try to generate extra nested diffs for the different values
 			if (DiffStructs(PairA, PairB, ValueId, Ctx))
 			{
-				check(!Binding.HasItem(B, PairA));
-				return true;
+				return VerifyDebugDiff(true);
 			}
 
-			// Temp comment: Fails for Lyra -loadmaps since FInstancedStruct is unbound,
-			//				 so all instanceed structs are considered equal
-			check(Binding.HasItem(B, PairA));
+			// Fallback to the DiffSet version.
+			// This is required since custom bindings may diff a more restricted subset of members than Identical.
+			if (!Binding.HasItem(B, PairA))
+			{
+				return VerifyDebugDiff(true);
+			}
 		}
 	}
 
-	return false;
+	return VerifyDebugDiff(false);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1987,18 +2384,32 @@ struct TSetPropertyBinding : IItemRangeBinding, ICustomBinding
 		return Set.FindIndex(Elem, Layout, MakeHashFn(Inner), MakeIdenticalFn(Inner));
 	}
 
+#if UE_USE_COMPACT_SET_AS_DEFAULT
+	inline void RemoveElem(FScriptSet& Set, const void* Elem) const
+	{
+		if (int32 Idx = FindIndex(Set, Elem); Idx != INDEX_NONE)
+		{
+			Set.RemoveAt(Idx, Layout, MakeHashFn(Inner), [this](void* Data)
+				{
+					Inner.DestroyItem(Data);
+				});
+		}
+	}
+#else
+	inline void DestroyElem(FScriptSet& Set, int32 Idx) const
+	{
+		Inner.DestroyItem(Set.GetData(Idx, Layout));
+	}
+
 	inline void RemoveElem(FScriptSet& Set, const void* Elem) const
 	{
 		if (int32 Idx = FindIndex(Set, Elem); Idx != INDEX_NONE)
 		{
 			DestroyElem(Set, Idx);
-#if UE_USE_COMPACT_SET_AS_DEFAULT
-			Set.RemoveAt(Idx, Layout, MakeHashFn(Inner));
-#else
 			Set.RemoveAt(Idx, Layout);
-#endif
 		}
 	}
+#endif
 	
 	inline bool HasItem(const FScriptSet& Set, const void* Elem) const
 	{
@@ -2008,12 +2419,6 @@ struct TSetPropertyBinding : IItemRangeBinding, ICustomBinding
 	inline bool HasKey(const FScriptSet& Set, const void* Elem) const
 	{
 		return HasItem(Set, Elem);
-	}
-
-	inline void DestroyElem(FScriptSet& Set) const requires (bLeaves) {}
-	inline void DestroyElem(FScriptSet& Set, int32 Idx) const
-	{
-		Inner.DestroyItem(Set.GetData(Idx, Layout));
 	}
 	
 	inline void DestroyAll(FScriptSet& Set) const requires (bLeaves) {}
@@ -2036,6 +2441,10 @@ struct TSetPropertyBinding : IItemRangeBinding, ICustomBinding
 				It += Stride;
 			}
 		}
+	}
+
+	inline void RestoreOverrides(const FScriptSet& Set, FRangeLoadView Items, FOverriddenPropertySet* Overrides, EOverriddenPropertyOperation Operation) const
+	{
 	}
 	
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override
@@ -2072,9 +2481,9 @@ struct TSetPropertyBinding : IItemRangeBinding, ICustomBinding
 		}
 	}
 
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
 	{
-		SaveSetDelta(*this, Dst, *static_cast<const FScriptSet*>(Src), static_cast<const FScriptSet*>(Default), Ctx);
+		SaveSetDelta(*this, Dst, *static_cast<const FScriptSet*>(Src), static_cast<const FScriptSet*>(Base.Get()), Ctx);
 	}
 
 	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override
@@ -2282,14 +2691,18 @@ public:
 
 		// Index custom delta binding struct name
 		FBothType Param = Elem.IndexParameterName(GUE.Names);
-		FType BindType = FType{ GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.BindType, 1))) };
+		FType BindType = FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.BindType, 1))) };
 		FType DeclType = Param.IsLowered()
-						 ? FType{ GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.DeclType, 1))) }
+						 ? FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.DeclType, 1))) }
 						 : BindType;
 		FBindId BindId = GUE.Names.IndexBindId(BindType);
 		FDeclId DeclId = Param.IsLowered() ? GUE.Names.IndexDeclId(DeclType) : LowerCast(BindId);
 
 		DeltaBindNew(Property, Elem, {BindId, DeclId});
+		if (Elem.RangeBindings.Num())
+		{
+			Elem.RangeBindings = GRanges.Clone(Elem.RangeBindings);
+		}
 		return Bindings.Emplace(Elem, BindId);
 	}
 };
@@ -2310,7 +2723,10 @@ struct TMapPropertyItemBinding : IItemRangeBinding
 	, Layout(In->MapLayout)
 	, InnerKey(In->KeyProp)
 	, InnerValue(In->ValueProp)
-	{}
+	{
+		check(InnerKey.Size <= static_cast<uint64>(Layout.ValueOffset));
+		check(InnerValue.Size <= static_cast<uint64>(Layout.SetLayout.Size - Layout.ValueOffset));
+	}
 
 	inline SIZE_T GetStride() const	{ return Layout.SetLayout.Size; }
 
@@ -2458,6 +2874,10 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 		return false;
 	}
 
+	inline void RestoreOverrides(const FScriptMap& Map, FRangeLoadView Src, FOverriddenPropertySet* Overrides, EOverriddenPropertyOperation Operation) const
+	{
+	}
+
 	inline uint8* AddPair(FScriptMap& Dst, int32& OutIdx) const
 	{
 		OutIdx = Dst.AddUninitialized(Layout);
@@ -2467,6 +2887,19 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 		return Out;
 	}
 
+#if UE_USE_COMPACT_SET_AS_DEFAULT
+	inline void RemoveKey(FScriptMap& Map, const void* Key) const
+	{
+		if (int32 Idx = FindKey(Map, Key); Idx != INDEX_NONE)
+		{
+			Map.RemoveAt(Idx, Layout, MakeHashFn(InnerKey), [this](void* Pair)
+				{
+					InnerKey.DestroyItem(Pair);
+					InnerValue.DestroyItem(static_cast<uint8*>(Pair) + Layout.ValueOffset);
+				});
+		}
+	}
+#else
 	inline void DestroyPair(FScriptMap& Map, int32 Idx) const
 	{
 		if (InnerKey.bDestruct || InnerValue.bDestruct)
@@ -2482,17 +2915,14 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 		if (int32 Idx = FindKey(Map, Key); Idx != INDEX_NONE)
 		{
 			DestroyPair(Map, Idx);
-#if UE_USE_COMPACT_SET_AS_DEFAULT
-			Map.RemoveAt(Idx, Layout, MakeHashFn(InnerKey));
-#else
 			Map.RemoveAt(Idx, Layout);
-#endif
 		}
 	}
+#endif
 
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
 	{
-		SaveSetDelta(*this, Dst, *static_cast<const FScriptMap*>(Src), static_cast<const FScriptMap*>(Default), Ctx);
+		SaveSetDelta(*this, Dst, *static_cast<const FScriptMap*>(Src), static_cast<const FScriptMap*>(Base.Get()), Ctx);
 	}
 
 	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override
@@ -2529,16 +2959,12 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 
 	// Load structs or ranges into non-empty map
 	inline void InsertNonEmpty(FScriptMap& Dst, FRangeLoadView Src) const
-	{
-		auto HashFn = MakeHashFn(InnerKey);
-
-		// Written to avoid FProperty::CopyCompleteValue_InContainer dependency
-		// Items are loaded directly into sparse array and then removed if a duplicate existed
-
-		const int32 OldNum = Dst.NumUnchecked();
-		const int32 ValueOffset = Layout.ValueOffset;
-		int32 TmpIdx;
-		uint8* Tmp = AddPair(Dst, /* out*/ TmpIdx);
+	{		
+		// Create temporary key
+		TArray<uint8, TInlineAllocator<32>> TmpData;
+		TmpData.SetNumUninitialized(InnerKey.Size);
+		void* TmpKey = TmpData.GetData();
+		InnerKey.InitItem(TmpKey);
 
 		FOptionalSchemaId InnerLoadIds[2];
 		FStructRangeLoadView Structs = Src.AsStructs();
@@ -2547,31 +2973,19 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 		{
 			// Equivalent to LoadStruct(It, Struct);
 			FBitCacheReader Bits;
-			KeyRange.LoadItem(Tmp,					/* in-out */ Struct.Values, /* in-out */ Bits, InnerLoadIds[0], Struct.Schema.Batch);
+			KeyRange.LoadItem(/* out*/ TmpKey,	/* in-out */ Struct.Values, /* in-out */ Bits, InnerLoadIds[0], Struct.Schema.Batch);
 
-			if (int32 Idx = FindKey(Dst, Tmp); Idx != INDEX_NONE)
+			void* Value = Dst.FindOrAdd(TmpKey, Layout, MakeHashFn(InnerKey), MakeIdenticalFn(InnerKey), [this, TmpKey](void* K, void* V)
 			{
-				// Load value into existing pair
-				uint8* Pair = static_cast<uint8*>(Dst.GetData(Idx, Layout));
-				ValueRange.LoadItem(Pair + ValueOffset,	/* in-out */ Struct.Values, /* in-out */ Bits, InnerLoadIds[1], Struct.Schema.Batch);
-			}
-			else
-			{
-				// Load value into tmp pair and add new temporary
-				ValueRange.LoadItem(Tmp + ValueOffset,	/* in-out */ Struct.Values, /* in-out */ Bits, InnerLoadIds[1], Struct.Schema.Batch);
-				Dst.CommitLastUninitialized(Layout, HashFn);
-				Tmp = AddPair(Dst, /* out*/ TmpIdx);
-			}
+				FMemory::Memcpy(K, TmpKey, InnerKey.Size);	// Move construct K (assuming trivial relocatability)
+				InnerKey.InitItem(TmpKey);					// Reinit moved from tmp key
+				InnerValue.InitItem(V);						// Default construct V
+			});
+
+			ValueRange.LoadItem(/* out */ Value, /* in-out */ Struct.Values, /* in-out */ Bits, InnerLoadIds[1], Struct.Schema.Batch);
 		}
 
-		InnerKey.DestroyItem(Tmp);
-		InnerValue.DestroyItem(Tmp + ValueOffset);
-		Dst.RemoveAtUninitialized(Layout, TmpIdx);
-
-		if (Dst.NumUnchecked() != OldNum)
-		{
-			Dst.CommitAllUninitialized(Layout, HashFn);
-		}
+		InnerKey.DestroyItem(TmpKey);
 	}
 
 	inline void Remove(FScriptMap& Dst, FRangeLoadView Src) const
@@ -2624,6 +3038,157 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 	}
 };
 
+template <EPropertyKind KeyKind, EPropertyKind ValueKind>
+struct TOverridableMapBinding : TMapPropertyCustomBinding<KeyKind, ValueKind>
+{
+	using Super = TMapPropertyCustomBinding<KeyKind, ValueKind>;
+	using Super::Layout;
+	using Super::InnerKey;
+	using Super::InnerValue;
+	using Super::KeyRange;
+	using Super::PairRange;
+
+	FMapProperty*	MapProperty;
+
+	TOverridableMapBinding(FMapProperty* Map, FMapMemberBindings Members)
+		: Super(Map, Members)
+		, MapProperty(Map)
+	{
+	}
+
+	FStructDeclarationPtr Declare(FDeclId Id) const
+	{
+		FMemberId Members[] = { GUE.Members.Assign, GUE.Members.Remove, GUE.Members.Insert, GUE.Members.Modify };
+		FMemberSpec KeysSpec = KeyRange.SpecMember();
+		FMemberSpec PairsSpec = PairRange.SpecMember();
+		return PlainProps::Declare({ Id, NoId, 0, EMemberPresence::AllowSparse, Members, {PairsSpec, KeysSpec, PairsSpec, PairsSpec} });
+	}
+
+	inline void SaveOverrides(FMemberBuilder& Dst, const FScriptMap& Map, const FScriptMap& Default,
+							  const FOverriddenPropertySet& Overrides,
+							  TBitArray<>& RemoveIds, TBitArray<>& InsertIds, TBitArray<>& ModifyIds, bool& bIsFullyReplaced) const
+	{
+		bIsFullyReplaced = false;
+
+		if (const FOverriddenPropertyNode* MapNode = GetOverriddenNode(Overrides, &Map))
+		{
+			if (MapNode->GetOperation() == EOverriddenPropertyOperation::Replace)
+			{
+				bIsFullyReplaced = true;
+			}
+			else
+			{
+				FScriptMapHelper MapHelper(MapProperty, &Map);
+				FScriptMapHelper DefaultMapHelper(MapProperty, &Default);
+
+				for (const FOverriddenPropertyNode& SubNode : MapNode->GetSubPropertyNodes())
+				{
+					switch (SubNode.GetOperation())
+					{
+					case EOverriddenPropertyOperation::Remove:
+					{
+						const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(DefaultMapHelper);
+						if (InternalIndex != INDEX_NONE)
+						{
+							check(InternalIndex < Default.GetMaxIndex());
+							RemoveIds[InternalIndex] = 1;
+						}
+						break;
+					}
+					case EOverriddenPropertyOperation::Add:
+					{
+						const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(MapHelper);
+						if (InternalIndex != INDEX_NONE)
+						{
+							check(InternalIndex < Map.GetMaxIndex());
+							InsertIds[InternalIndex] = 1;
+						}
+						break;
+					}
+					case EOverriddenPropertyOperation::Modified:
+					{
+						const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(MapHelper);
+						if (InternalIndex != INDEX_NONE)
+						{
+							check(InternalIndex < Map.GetMaxIndex());
+							ModifyIds[InternalIndex] = 1;
+						}
+						break;
+					}
+					case EOverriddenPropertyOperation::Externalized:
+					{
+						// Todo: Handle external objects.
+						break;
+					}
+					default:
+						checkf(false, TEXT("Unsupported map operation"));
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	inline void RestoreOverrides(const FScriptMap& Map, FRangeLoadView Src,
+								 FOverriddenPropertySet* Overrides, EOverriddenPropertyOperation Operation) const
+	{
+		if (Overrides)
+		{
+			if (Operation == EOverriddenPropertyOperation::Replace)
+			{
+				RestoreOverriddenOperation(*Overrides, EOverriddenPropertyOperation::Replace, &Map);
+			}
+			else if (Operation == EOverriddenPropertyOperation::Add ||
+					 Operation == EOverriddenPropertyOperation::Remove ||
+					 Operation == EOverriddenPropertyOperation::Modified)
+			{
+				TArray<uint8, TInlineAllocator<64>> Buffer;
+				Buffer.SetNumUninitialized(Layout.SetLayout.Size);
+				void* Tmp = Buffer.GetData();
+
+				InnerKey.InitItem(Tmp);
+				InnerValue.InitItem(static_cast<uint8*>(Tmp) + Layout.ValueOffset);
+
+				if (!Src.IsEmpty())
+				{
+					FOptionalSchemaId InnerLoadIds[2];
+					FStructRangeLoadView Structs = Src.AsStructs();
+					Structs.GetSchema().GetInnerLoadIds(/* out */ MakeArrayView(InnerLoadIds));
+					for (FStructLoadView Struct : Structs)
+					{
+						LoadStruct(Tmp, Struct);
+
+						// Need to fetch the ArrayNode every loop as the previous iteration might have reallocated the node.
+						if (FOverriddenPropertyNode* MapNode = RestoreOverriddenOperation(*Overrides, EOverriddenPropertyOperation::Modified, &Map))
+						{
+							FOverriddenPropertyNodeID KeyID = FOverriddenPropertyNodeID::FromMapKey(MapProperty->GetKeyProperty(), Tmp);
+							Overrides->RestoreSubPropertyOperation(Operation, *MapNode, KeyID);
+						}
+					}
+				}
+
+				InnerKey.DestroyItem(Tmp);
+				InnerValue.DestroyItem(static_cast<uint8*>(Tmp) + Layout.ValueOffset);
+			}
+			else
+			{
+				checkf(false, TEXT("Unsupported override operation for maps"));
+			}
+		}
+	}
+
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
+	{
+		SaveSetOverrides(*this, Dst, *static_cast<const FScriptMap*>(Src), static_cast<const FScriptMap*>(Base.Get()), Ctx, GetSaveOverrides());
+	}
+
+	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override
+	{
+		check(Method == ECustomLoadMethod::Assign);
+		LoadSetDelta(*this, *static_cast<FScriptMap*>(Dst), Src, GetRestoreOverrides());
+	}
+};
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FMapBindings
@@ -2639,6 +3204,8 @@ class FMapBindings
 			return new TMapPropertyItemBinding<FFreezableScriptMap, KeyKind, ValueKind>(Property);
 		}
 
+		const bool bIsOverridable = Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic);
+
 		// Index custom delta binding struct name
 		FBothStructId BothPair;
 		TArray<FInnerStruct, TInlineAllocator<3>> Inners;
@@ -2649,11 +3216,11 @@ class FMapBindings
 			checkf(BothKey.IsLowered() || BothValue.IsLowered(), TEXT("Key or Value is range-bound and should be type-erased / lowered"));
 			FType BindParams[2] = {BothKey.BindType, BothValue.BindType};
 			FType DeclParams[2] = {BothKey.DeclType, BothValue.DeclType};
-			FType BindType = { GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, BindParams)) };
-			FType DeclType = { GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, DeclParams)) };
+			FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, BindParams)) };
+			FType DeclType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, DeclParams)) };
 			BothPair = { GUE.Names.IndexBindId(BindType), GUE.Names.IndexDeclId(DeclType) };
 
-			FBindId PairId = Members.Pair.InnermostSchema.Get().AsStructBindId();
+			FBindId PairId = Members.Pair.InnermostId.Get().AsStructBindId();
 			if (BothKey.IsLowered())
 			{
 				FBindId KeyId = GUE.Names.IndexBindId(BothKey.BindType);
@@ -2666,23 +3233,40 @@ class FMapBindings
 				Inners.Emplace(GUE.Members.Assign, PairId);
 				Inners.Emplace(GUE.Members.Insert, PairId);
 			}
+
+			if (bIsOverridable)
+			{
+				Inners.Emplace(GUE.Members.Modify, PairId);
+			}
 		}
 		else
 		{
 			checkf(!Members.Key.IndexParameterName(GUE.Names).IsLowered(), TEXT("Only range-bound keys or values should be type-erased / lowered"));
 			checkf(!Members.Value.IndexParameterName(GUE.Names).IsLowered(), TEXT("Only range-bound keys or values should be type-erased / lowered"));
 
-			FParametricTypeId PairTypename = GUE.Names.Resolve(Members.Pair.InnermostSchema.Get().AsStruct()).Name.AsParametric();
-			TConstArrayView<FType> Params = GUE.Names.Resolve(PairTypename).GetParameters();
-			FType Type = { GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, Params)) };
+			FParametricTypeId PairTypename = GUE.Names.Resolve(Members.Pair.InnermostId.Get().AsStruct()).Name.AsParametric();
+			TConstArrayView<FType> PairParams = GUE.Names.Resolve(PairTypename).GetParameters();
+			FType MapParams[2] = { PairParams[0], PairParams[1] };
+			FType Type = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, MapParams)) };
 			FDualStructId Dual{GUE.Names.IndexStruct(Type)};
 			BothPair = { Dual, Dual };
 		}
 
 		// Todo: Ownership / memory leak
-		auto Out = new TMapPropertyCustomBinding<KeyKind, ValueKind>(Property, Members);
-		GUE.Customs.BindStruct(BothPair.BindId, *Out, Out->Declare(BothPair.DeclId), Inners);
+		TMapPropertyCustomBinding<KeyKind, ValueKind>* Out = nullptr;
 
+		if (bIsOverridable)
+		{
+			auto Binding = new TOverridableMapBinding<KeyKind, ValueKind>(Property, Members);
+			GUE.Customs.BindStruct(BothPair.BindId, *Binding, Binding->Declare(BothPair.DeclId), Inners);
+			Out = Binding;
+		}
+		else
+		{
+			Out = new TMapPropertyCustomBinding<KeyKind, ValueKind>(Property, Members);
+			GUE.Customs.BindStruct(BothPair.BindId, *Out, Out->Declare(BothPair.DeclId), Inners);
+		}
+		
 		*OutCustomId = BothPair.BindId;
 		return Out;
 	}
@@ -2750,14 +3334,407 @@ static FMapBindings GMaps;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// @pre Binding.InnermostSchema isn't lowered
+// Utilities to allow the overridable array binding to use the underlying array as a set.
+// This is so we can use the templated set utilities (Save, Load, Diff, etc).
+
+struct FOverridableScriptArrayLayout
+{
+	int32 NumBytesPerElement;
+	uint32 AlignmentOfElement;
+};
+
+class FOverridableScriptArray : public FScriptArray
+{
+public:
+
+	[[nodiscard]] int32 GetMaxIndex() const
+	{
+		return Num();
+	}
+	[[nodiscard]] void* GetData(int32 Index, const FOverridableScriptArrayLayout& Layout)
+	{
+		void* Elems = FScriptArray::GetData();
+		return static_cast<uint8*>(Elems) + (Index * Layout.NumBytesPerElement);
+	}
+	[[nodiscard]] const void* GetData(int32 Index, const FOverridableScriptArrayLayout& Layout) const
+	{
+		const void* Elems = FScriptArray::GetData();
+		return static_cast<const uint8*>(Elems) + (Index * Layout.NumBytesPerElement);
+	}
+	void Empty(int32 Slack, const FOverridableScriptArrayLayout& Layout)
+	{
+		FScriptArray::Empty(Slack, Layout.NumBytesPerElement, Layout.AlignmentOfElement);
+	}
+	int32 AddUninitialized(const FOverridableScriptArrayLayout& Layout)
+	{
+		return Add(1, Layout.NumBytesPerElement, Layout.AlignmentOfElement);
+	}
+	void RemoveAtUninitialized(const FOverridableScriptArrayLayout& Layout, int32 Index)
+	{
+		FScriptArray::Remove(Index, /*Count*/1, Layout.NumBytesPerElement, Layout.AlignmentOfElement);
+	}
+};
+
+struct FOverridableArrayPropertyBinding : IItemRangeBinding, ICustomBinding
+{
+	using SubSetIterator = TSubSetIterator<FOverridableScriptArray, FOverridableScriptArrayLayout>;
+
+	const FOverridableScriptArrayLayout						Layout;
+	const TInnerProperty<EPropertyKind::Struct>				Inner;
+	const TPropertyRangeSerializer<EPropertyKind::Struct>	Range;
+
+	const TPropertyRangeSerializer<EPropertyKind::Struct>& GetKeyRange() const { return Range; }
+	const TPropertyRangeSerializer<EPropertyKind::Struct>& GetItemRange() const { return Range; }
+
+	FOverridableArrayPropertyBinding(FArrayProperty* In, FMemberBinding Elem)
+		: IItemRangeBinding(GUE.Typenames.TrivialArray)
+		, Layout(In->Inner->GetElementSize(), In->Inner->GetMinAlignment())
+		, Inner(In->Inner)
+		, Range(Elem)
+	{
+		check(Inner.bHashable);
+		checkf(CastField<FObjectProperty>(Inner.Property) && Inner.Property->HasAnyPropertyFlags(CPF_PersistentInstance), 
+			TEXT("Only instanced sub-object arrays can be overridable"));
+	}
+
+	inline FStructDeclarationPtr DeclareCustom(FDeclId Id) const
+	{
+		FMemberId Members[] = { GUE.Members.Assign, GUE.Members.Remove, GUE.Members.Insert, GUE.Members.Modify };
+		FMemberSpec RangeSpec = Range.SpecMember();
+		return Declare({ Id, NoId, 0, EMemberPresence::AllowSparse, Members, {RangeSpec, RangeSpec, RangeSpec, RangeSpec} });
+	}
+
+	inline SIZE_T GetStride() const { return Layout.NumBytesPerElement; }
+
+	inline int32 FindIndex(const FOverridableScriptArray& Array, const void* Elem) const
+	{
+		int32 Num = Array.Num();
+		int32 Result = INDEX_NONE;
+
+		if (const UObject** Obj = (const UObject**)Elem)
+		{
+			for (int32 Idx = 0; Idx < Num; ++Idx)
+			{
+				UObject** TestObj = (UObject**)Array.GetData(Idx, Layout);
+
+				if (TestObj && *TestObj == *Obj)
+				{
+					Result = Idx;
+					break;
+				}
+			}
+		}
+
+		return Result;
+	}
+
+	inline int32 FindIndexFromNode(const FOverriddenPropertyNodeID& Node, const FOverridableScriptArray& Array) const
+	{
+		int32 Num = Array.Num();
+
+		for (int32 Idx = 0; Idx < Num; ++Idx)
+		{
+			UObject** Item = (UObject**)Array.GetData(Idx, Layout);
+
+			if (Node == FOverriddenPropertyNodeID(*Item))
+			{
+				return Idx;
+			}
+		}
+
+		return INDEX_NONE;
+	}
+
+	inline void SaveOverrides(FMemberBuilder& Dst, const FOverridableScriptArray& Array, const FOverridableScriptArray& Default,
+								const FOverriddenPropertySet& Overrides, 
+								TBitArray<>& RemoveIds, TBitArray<>& InsertIds, TBitArray<>& ModifyIds, bool& bIsFullyReplaced) const
+	{
+		bIsFullyReplaced = false;
+
+		if (const FOverriddenPropertyNode* ArrayNode = GetOverriddenNode(Overrides, &Array))
+		{
+			if (ArrayNode->GetOperation() == EOverriddenPropertyOperation::Replace)
+			{
+				bIsFullyReplaced = true;
+			}
+			else
+			{
+				for (const FOverriddenPropertyNode& SubNode : ArrayNode->GetSubPropertyNodes())
+				{
+					EOverriddenPropertyOperation Op = SubNode.GetOperation();
+
+					switch (Op)
+					{
+					case EOverriddenPropertyOperation::Remove:
+					{
+						const int32 DefaultIdx = FindIndexFromNode(SubNode.GetNodeID(), Default);
+						if (DefaultIdx != INDEX_NONE)
+						{
+							RemoveIds[DefaultIdx] = 1;
+						}
+						else
+						{
+							UE_LOGFMT(LogPlainPropsUObject, VeryVerbose, "Unable to save deleted item '{Item}'.", *SubNode.GetNodeID().ToDebugString());
+						}
+						break;
+					}
+					case EOverriddenPropertyOperation::Add:
+					{
+						const int32 Idx = FindIndexFromNode(SubNode.GetNodeID(), Array);
+						if (Idx != INDEX_NONE)
+						{
+							InsertIds[Idx] = 1;
+						}
+						else
+						{
+							UE_LOGFMT(LogPlainPropsUObject, VeryVerbose, "Unable to save added item '{Item}'.", *SubNode.GetNodeID().ToDebugString());
+						}
+						break;
+					}
+					case EOverriddenPropertyOperation::Modified:
+					{
+						const int32 Idx = FindIndexFromNode(SubNode.GetNodeID(), Array);
+						if (Idx != INDEX_NONE)
+						{
+							ModifyIds[Idx] = 1;
+						}
+						else
+						{
+							UE_LOGFMT(LogPlainPropsUObject, VeryVerbose, "Unable to save modified item '{Item}'.", *SubNode.GetNodeID().ToDebugString());
+						}
+						break;
+					}
+					case EOverriddenPropertyOperation::Externalized:
+					{
+						// Todo: Handle external objects.
+						break;
+					}
+					default:
+						checkf(false, TEXT("Unsupported operation type"));
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	inline void RestoreOverrides(const FOverridableScriptArray& Array, FRangeLoadView Items,
+								 FOverriddenPropertySet* Overrides, EOverriddenPropertyOperation Operation) const
+	{
+		if (Overrides)
+		{
+			if (Operation == EOverriddenPropertyOperation::Replace)
+			{
+				RestoreOverriddenOperation(*Overrides, EOverriddenPropertyOperation::Replace, &Array);
+			}
+			else if (Operation == EOverriddenPropertyOperation::Add || 
+					 Operation == EOverriddenPropertyOperation::Remove ||
+					 Operation == EOverriddenPropertyOperation::Modified)
+			{
+				// We need to add a temporary item to the array which we will remove
+				// after iterating over the items.
+				FOverridableScriptArray& MutArray = const_cast<FOverridableScriptArray&>(Array);
+
+				int32 TmpIdx;
+				void* Tmp = AddItem(MutArray, /* out */ TmpIdx);
+				for (FStructLoadView Item : Items.AsStructs())
+				{
+					LoadStruct(Tmp, Item);
+					int32 Idx = FindIndex(Array, Tmp);
+
+					if (Idx != INDEX_NONE && Idx != TmpIdx)
+					{
+						UObject** SubObject = (UObject**)Array.GetData(Idx, Layout);
+
+						if (*SubObject)
+						{
+							// Need to fetch the ArrayNode every loop as the previous iteration might have reallocated the node.
+							if (FOverriddenPropertyNode* ArrayNode = RestoreOverriddenOperation(*Overrides, EOverriddenPropertyOperation::Modified, &Array))
+							{
+								// Rebuild the overridden info
+								Overrides->RestoreSubObjectOperation(Operation, *ArrayNode, *SubObject);
+							}
+						}
+					}
+				}
+
+				Inner.DestroyItem(Tmp);
+				MutArray.RemoveAtUninitialized(Layout, TmpIdx);
+			}
+			else
+			{
+				checkf(false, TEXT("Unsupported override operation for arrays"));
+			}
+		}
+	}
+
+	inline void DestroyElem(FOverridableScriptArray& Array, int32 Idx) const
+	{
+		if (Idx < Array.Num())
+		{
+			Inner.DestroyItem(Array.GetData(Idx, Layout));
+		}
+	}
+
+	inline void RemoveElem(FOverridableScriptArray& Array, const void* Elem) const
+	{
+		if (int32 Idx = FindIndex(Array, Elem); Idx != INDEX_NONE)
+		{
+			DestroyElem(Array, Idx);
+			Array.Remove(Idx, 1, 8, 16);
+		}
+	}
+
+	inline bool HasItem(const FOverridableScriptArray& Array, const void* Elem) const
+	{
+		return FindIndex(Array, Elem) != INDEX_NONE;
+	}
+
+	inline bool HasKey(const FOverridableScriptArray& Array, const void* Elem) const
+	{
+		return HasItem(Array, Elem);
+	}
+
+	inline void DestroyAll(FOverridableScriptArray& Array) const
+	{
+		for (int32 Idx = 0; Idx < Array.Num(); ++Idx)
+		{
+			void* Item = Array.GetData(Idx, Layout);
+			DestroyValue(Inner.Property, Item);
+		}
+	}
+
+	virtual void ReadItems(FSaveRangeContext& Ctx) const override
+	{
+		const FScriptArray& Array = Ctx.Request.GetRange<FScriptArray>();
+		Ctx.Items.SetAll(Array.GetData(), static_cast<uint64>(Array.Num()), GetStride());
+	}
+
+	virtual void MakeItems(FLoadRangeContext& Ctx) const override
+	{
+		FScriptArray& Array = Ctx.Request.GetRange<FScriptArray>();
+
+		SIZE_T Stride = GetStride();
+
+		int32 NewNum = static_cast<int32>(Ctx.Request.NumTotal());
+		Array.SetNumUninitialized(NewNum, Stride, Layout.AlignmentOfElement);
+		if (NewNum)
+		{
+			FMemory::Memzero(Array.GetData(), NumBytes(NewNum, Stride));
+		}
+
+		Ctx.Items.Set(Array.GetData(), static_cast<uint64>(NewNum), Stride);
+	}
+
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
+	{
+		SaveSetOverrides(*this, Dst, *static_cast<const FOverridableScriptArray*>(Src), static_cast<const FOverridableScriptArray*>(Base.Get()),
+						 Ctx, GetSaveOverrides());
+	}
+
+	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override
+	{
+		check(Method == ECustomLoadMethod::Assign);
+		LoadSetDelta(*this, *static_cast<FOverridableScriptArray*>(Dst), Src, GetRestoreOverrides());
+	}
+
+	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override
+	{
+		return DiffSet(*this, *static_cast<const FOverridableScriptArray*>(A), *static_cast<const FOverridableScriptArray*>(B));
+	}
+
+	// Load into empty array
+	inline void AssignEmpty(FOverridableScriptArray& Dst, FRangeLoadView Src) const
+	{
+		SIZE_T Stride = GetStride();
+		uint8* It = SetNumUninitialized(Dst, Layout, Src.Num());
+		InitStridedItems(Inner, It, Src.Num(), Stride);
+
+		for (FStructLoadView Item : Src.AsStructs())
+		{
+			LoadStruct(It, Item);
+			It += Stride;
+		}
+	}
+
+	inline void* AddItem(FOverridableScriptArray& Dst, int32& OutIdx) const
+	{
+		OutIdx = Dst.AddUninitialized(Layout);
+		void* Out = Dst.GetData(OutIdx, Layout);
+		Inner.InitItem(Out);
+		return Out;
+	}
+
+	// Load structs into non-empty array
+	inline void InsertNonEmpty(FOverridableScriptArray& Dst, FRangeLoadView Src) const
+	{
+		// Written to avoid FProperty::CopyCompleteValue_InContainer dependency
+		// Items are loaded directly into a temporary entry at the end of the array 
+		// and then removed if a duplicate existed.
+
+		int32 TmpIdx;
+		void* Tmp = AddItem(Dst, /* out */ TmpIdx);
+		for (FStructLoadView Item : Src.AsStructs())
+		{
+			LoadStruct(Tmp, Item);
+			int32 FoundIdx = FindIndex(Dst, Tmp);
+
+			if (FoundIdx == TmpIdx)
+			{
+				Tmp = AddItem(Dst, /* out */ TmpIdx);
+			}
+		}
+
+		Inner.DestroyItem(Tmp);
+		Dst.RemoveAtUninitialized(Layout, TmpIdx);
+
+		check(Dst.NumUnchecked() >= Src.Num());
+	}
+
+	inline void Remove(FOverridableScriptArray& Dst, FRangeLoadView Src) const
+	{
+		TArray<uint8, TInlineAllocator<64>> Buffer;
+		Buffer.SetNumUninitialized(Inner.Size);
+		Inner.InitItem(Buffer.GetData());
+		void* Tmp = Buffer.GetData();
+
+		for (FStructLoadView Item : Src.AsStructs())
+		{
+			LoadStruct(Tmp, Item);
+			RemoveElem(Dst, Tmp);
+		}
+
+		Inner.DestroyItem(Tmp);
+	}
+
+	inline void DestroyRemoved(FOverridableScriptArray& Dst, int32 Idx) const
+	{
+		checkSlow(Idx < Dst.GetMaxIndex());
+		checkSlow(!Dst.IsValidIndex(Idx));
+		void* Elem = Dst.GetData(Idx, Layout);
+		Inner.DestroyItem(Elem);
+	}
+};
+
+// Utility that allows us to forward declare FOverridableArrayPropertyBinding.
+inline FOverridableArrayPropertyBinding* CreateAndLeakOverridableArrayBinding(FArrayProperty* Property, FMemberBinding InnerBinding, 
+																			  FBindId BindId, FDeclId DeclId)
+{
+	FOverridableArrayPropertyBinding* New = new FOverridableArrayPropertyBinding(Property, InnerBinding);
+	GUE.Customs.BindStruct(BindId, *New, New->DeclareCustom(DeclId), {});
+	return New;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// @pre Binding.InnermostId isn't lowered
 static FMemberSpec ToSpec(FMemberBinding Binding)
 {
 	FMemberSpec Out = Binding.InnermostType.IsLeaf() 
-		? FMemberSpec(ToLeafType(Binding.InnermostType.AsLeaf()), ToOptionalEnum(Binding.InnermostSchema))
-		: FMemberSpec(Binding.InnermostSchema.Get().AsStructDeclId());
+		? FMemberSpec(ToLeafType(Binding.InnermostType.AsLeaf()), ToOptionalEnum(Binding.InnermostId))
+		: FMemberSpec(Binding.InnermostId.Get().AsStructDeclId());
 
-	for (FRangeBinding RangeBinding : Binding.RangeBindings)
+	for (FRangeBinding RangeBinding : ReverseIterate(Binding.RangeBindings))
 	{
 		Out.RangeWrap(RangeBinding.GetSizeType());
 	}
@@ -2790,8 +3767,8 @@ class FPairBindings
 		FBothType ValueParam = Pair.KV[1].IndexParameterName(GUE.Names);
 		FType BindParams[2] = { KeyParam.BindType, ValueParam.BindType };
 		FType DeclParams[2] = { KeyParam.DeclType, ValueParam.DeclType };
-		FType BindType = { GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, BindParams)) };
-		FType DeclType = { GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, DeclParams)) };
+		FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, BindParams)) };
+		FType DeclType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, DeclParams)) };
 		FBindId BindId = GUE.Names.IndexBindId(BindType);
 		FDeclId DeclId = GUE.Names.IndexDeclId(DeclType);
 
@@ -2810,7 +3787,7 @@ public:
 	inline FMemberBinding Bind(FMemberBinding Key, FMemberBinding Value)
 	{
 		FMemberBinding Out(0);
-		Out.InnermostSchema = FInnerId(BindImpl(FPair{Key, Value}));
+		Out.InnermostId = FInnerId(BindImpl(FPair{Key, Value}));
 		Out.InnermostType = DefaultStructBindType;
 		return Out;
 	}
@@ -2988,6 +3965,10 @@ public:
 
 		// Todo: Ownership / memory leak
 		const IItemRangeBinding* Out = bIntrusive ? new FIntrusiveOptionalBinding(Inner) : BindNew(Inner);
+		if (Key.RangeBindings.Num())
+		{
+			Key.RangeBindings = GRanges.Clone(Key.RangeBindings);
+		}
 		return Bindings.Emplace(Key, FRangeBinding(*Out, ESizeType::Uni));
 	}
 };
@@ -2996,12 +3977,38 @@ static FOptionalBindings GOptionals;
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 
+// Temporary unsafe helper for Verse::FNativeString that uses a FUtf8String wrapped in a TSharedPtr
+struct FVerseStringBinding : TStringBinding<FUtf8String>
+{
+	using TStringBinding<FUtf8String>::TStringBinding;
+	
+	virtual void SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const override
+	{
+		const void** Ptr = reinterpret_cast<const void**>(const_cast<void*>(Range));
+		TStringBinding<FUtf8String>::SaveLeaves(*Ptr, Out);
+	}
+
+	virtual void LoadLeaves(void* Range, FLeafRangeLoadView Items) const override
+	{
+		FUtf8String Str;
+		TStringBinding<FUtf8String>::LoadLeaves(&Str, Items);
+		*static_cast<Verse::FNativeString*>(Range) = MoveTemp(Str);
+	}
+
+	virtual bool DiffLeaves(const void* RangeA, const void* RangeB) const override
+	{
+		const void** A = reinterpret_cast<const void**>(const_cast<void*>(RangeA));
+		const void** B = reinterpret_cast<const void**>(const_cast<void*>(RangeB));
+		return TStringBinding<FUtf8String>::DiffLeaves(*A, *B);
+	}
+};
+
 struct FStringBindings
 {
 	TStringBinding<FString>			TCharInstance{GUE.Typenames.String};
 	TStringBinding<FUtf8String>		Utf8Instance{GUE.Typenames.Utf8String};
 	TStringBinding<FAnsiString>		AnsiInstance{GUE.Typenames.AnsiString};
-	TStringBinding<FUtf8String>		VerseInstance{GUE.Typenames.VerseString}; // Bypass Verse::FNativeString for now
+	FVerseStringBinding				VerseInstance{GUE.Typenames.VerseString};
 	FRangeBinding					TChar{TCharInstance, DefaultRangeMax};
 	FRangeBinding					Utf8{Utf8Instance, DefaultRangeMax};
 	FRangeBinding					Ansi{AnsiInstance, DefaultRangeMax};
@@ -3017,7 +4024,7 @@ struct FStringBindings
 			case CASTCLASS_FVerseStringProperty:	return Verse;
 			default:								break;
 		}
-		check(FMath::CountBits(CastFlags & StringMask) == 1);
+		check(FMath::CountBits64(CastFlags & StringMask) == 1);
 		check(false);
 		return TChar;
 	}
@@ -3061,7 +4068,7 @@ struct FStaticArrayBinding : IItemRangeBinding
 //		UObjects are never instantiated during serialization so can be safely simplified.
 //
 // These heuristics might need more tuning
-static const UStruct* SkipEmptyBases(const UStruct* In)
+const UStruct* SkipEmptyBases(const UStruct* In)
 {
 	const UStruct* FirstOwner = In->PropertyLink ? In->PropertyLink->GetOwnerChecked<UStruct>() : In;
 	if (In != FirstOwner)
@@ -3091,7 +4098,10 @@ public:
 
 	void											BindSuper(FDeclId SuperId);
 	void											BindMember(FProperty* Property);
+	void											Interlace(TConstArrayView<FAuxMember> Members);
 	TConstArrayView<FMemberBinding>					GetMembers() const { return Members; }
+	TConstArrayView<EPropertyFlags>					GetMembersFlags() const { return MemberFlags; }
+
 	FStructDeclarationPtr							Declare() const;	
 
 	// Only true for noexport UScriptStruct with STRUCT_Immutable | STRUCT_Atomic flags
@@ -3102,39 +4112,15 @@ private:
 	FOptionalDeclId									Super;
 	TOptional<FScopeId>								OwnerScope;
 	const EMemberPresence							Occupancy;
-	TPagedArray<FRangeBinding, 1024>				Ranges;
 	TArray<FMemberId, TInlineAllocator<64>>			Names;
 	TArray<FMemberBinding, TInlineAllocator<64>>	Members;
 	TArray<FMemberSpec, TInlineAllocator<64>>		Specs;
+	TArray<EPropertyFlags, TInlineAllocator<64>>	MemberFlags;
 
 	// BPVM only?
 	const FName										VerseFunctionProperty{"VerseFunctionProperty"};
 	const FName										VerseDynamicProperty{"VerseDynamicProperty"};
 	const FName										ReferenceProperty{"ReferenceProperty"}; // Verse reference + FProperty*
-
-	TConstArrayView<FRangeBinding> AllocateRangeBindings(FRangeBinding Head, TConstArrayView<FRangeBinding> Tail)
-	{
-		if (Tail.Num() == 0)
-		{
-			return MakeArrayView(&Ranges.Add_GetRef(Head), 1);
-		}
-		
-		// Ensure contiguous out range by padding up with dummy tail slice
-		static constexpr uint32 PageMax = decltype(Ranges)::MaxPerPage();
-		const int32 OutNum = 1 + Tail.Num();
-		check(OutNum <= PageMax);
-		const int32 NewPages = Align(Ranges.Num() + OutNum, PageMax) / PageMax;
-		if (NewPages > Ranges.NumPages() && !Ranges.IsEmpty())
-		{
-			int32 NumPad = Align(Ranges.Num(), PageMax) - Ranges.Num();
-			Ranges.Append(Tail.Slice(0, NumPad));
-			check(Ranges.Num() % PageMax == 0);
-		}
-
-		const FRangeBinding* OutData = &Ranges.Add_GetRef(Head);
-		Ranges.Append(Tail);
-		return MakeArrayView(OutData, OutNum);
-	}
 
 	static FMemberBinding Todo(FProperty* Property)
 	{
@@ -3156,22 +4142,23 @@ private:
 	{
 		if (Inner.InnermostType.IsLeaf() && Inner.InnermostType.AsLeaf().Bind.Type == ELeafBindType::BitfieldBool)
 		{
-			UE_LOGFMT(LogPlainPropsUObject, Warning, "Property '{Property}' is a '{Container}' of bitfield bools, which make no sense. Binding as range of bools.", 
-				Property->GetFName(), GUE.Debug.Print(RangeBinding.GetBindName()));
+			UE_LOGFMT(LogPlainPropsUObject, Warning,
+				"Property '{Property}' in '{Owner}' is a '{Container}' of bitfield bools, which make no sense. Binding as range of bools.", 
+				Property->GetFName(), *Property->GetOwnerStruct()->GetPathName(), GUE.Debug.Print(RangeBinding.GetBindName()));
 			Inner.InnermostType = FMemberBindType(ReflectArithmetic<bool>);
 		}
 
 		FMemberBinding Out(Property->GetOffset_ForInternal());
 		Out.InnermostType = Inner.InnermostType;
-		Out.InnermostSchema = Inner.InnermostSchema;
-		Out.RangeBindings = AllocateRangeBindings(RangeBinding, Inner.RangeBindings);
+		Out.InnermostId = Inner.InnermostId;
+		Out.RangeBindings = GScratchRanges.Clone(RangeBinding, Inner.RangeBindings);
 		return Out;
 	}
 
 	inline FMemberBinding BindAsStruct(FProperty* Property, FBindId Id)
 	{
 		FMemberBinding Out(Property->GetOffset_ForInternal());
-		Out.InnermostSchema = FInnerId(Id);
+		Out.InnermostId = FInnerId(Id);
 		Out.InnermostType = DefaultStructBindType;
 		return Out;
 	}
@@ -3201,8 +4188,9 @@ private:
 	inline FMemberBinding BindEnum(FEnumProperty* Property)
 	{
 		FMemberBinding Out(Property->GetOffset_ForInternal());
-		Out.InnermostSchema = FInnerId(GUE.Names.IndexEnum(IndexType(Property->GetEnum())));
-		FUnpackedLeafType Leaf = {ELeafType::Enum, WidthOf(Property->GetElementSize())};
+		FEnumId Id = GUE.Names.IndexEnum(IndexType(Property->GetEnum()));
+		Out.InnermostId = FInnerId(Id);
+		FUnpackedLeafType Leaf = {ELeafType::Enum, WidthOfEnum(Property->GetEnum())};
 		Out.InnermostType = FMemberBindType(Leaf);
 		return Out;
 	}
@@ -3224,7 +4212,7 @@ private:
 		bool bIntS = HasAny<CASTCLASS_FInt8Property | CASTCLASS_FInt16Property | CASTCLASS_FIntProperty | CASTCLASS_FInt64Property>(Flags);
 		if (HasAny<CASTCLASS_FByteProperty>(Flags))
 		{
-			FLeafBindType Leaf = BindByte(static_cast<FByteProperty*>(Property), /* out enum */ Out.InnermostSchema);
+			FLeafBindType Leaf = BindByte(static_cast<FByteProperty*>(Property), /* out enum */ Out.InnermostId);
 			Out.InnermostType = FMemberBindType(Leaf);
 		}
 		else
@@ -3239,14 +4227,25 @@ private:
 	
 	inline FMemberBinding BindArray(FArrayProperty* Property)
 	{
-		return BindAsRange(Property, AllocateArrayBinding(Property), BindSingleProperty(Property->Inner));
+		FMemberBinding Inner = BindSingleProperty(Property->Inner);
+
+		const bool bIsOverridable = Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic);
+
+		if (bIsOverridable)
+		{
+			return BindAsStruct(Property, GCachedArrayBindings.BindOverridableArray(Property, Inner));
+		}
+		else
+		{
+			return BindAsRange(Property, AllocateArrayBinding(Property), Inner);
+		}
 	}
 	inline FMemberBinding BindMap(FMapProperty* Property)
 	{
 		FMemberBinding Key = BindSingleProperty(Property->KeyProp);
 		FMemberBinding Value = BindSingleProperty(Property->ValueProp);
 		FMemberBinding Pair = GPairs.Bind(Key, Value);
-		FBindId PairId = Pair.InnermostSchema.Get().AsStructBindId();
+		FBindId PairId = Pair.InnermostId.Get().AsStructBindId();
 
 		bool bFreezable = EnumHasAnyFlags(Property->MapFlags, EMapPropertyFlags::UsesMemoryImageAllocator);
 		return bFreezable	? BindAsRange(Property, GMaps.BindFreezable(Property, PairId, {Key, Value, Pair}), Pair)
@@ -3375,7 +4374,7 @@ private:
 			// Todo: Ownership / memory leak
 			const FStaticArrayBinding& ItemBinding = *new FStaticArrayBinding(ArrayDim, ElementSize);
 			ESizeType SizeType = ArrayDim < 256 ? ESizeType::U8 : ((ArrayDim < 65536) ? ESizeType::U16 : ESizeType::U32);
-			Out.RangeBindings =	AllocateRangeBindings(FRangeBinding(ItemBinding, SizeType), Out.RangeBindings);
+			Out.RangeBindings =	GScratchRanges.Clone(FRangeBinding(ItemBinding, SizeType), Out.RangeBindings);
 		}
 		else
 		{
@@ -3401,7 +4400,7 @@ private:
 			GUE.Schemas.BindStruct(StaticArrayId, ElemBindings, Spec);
 			
 			Out.InnermostType = DefaultStructBindType;
-			Out.InnermostSchema = FInnerId(StaticArrayId);
+			Out.InnermostId = FInnerId(StaticArrayId);
 			Out.RangeBindings = {};
 		}
 	
@@ -3417,7 +4416,7 @@ void FPropertyBinder::BindSuper(FDeclId SuperId)
 
 	FMemberBinding Member;
 	Member.InnermostType = SuperStructBindType;
-	Member.InnermostSchema = FInnerId(SuperId);
+	Member.InnermostId = FInnerId(SuperId);
 	Members.Emplace(Member);
 }
 
@@ -3426,6 +4425,7 @@ void FPropertyBinder::BindMember(FProperty* Property)
 	Members.Emplace(BindProperty(Property));
 	Specs.Emplace(ToSpec(Members.Last()));
 	Names.Emplace(GUE.Names.NameMember(Property->GetFName()));
+	MemberFlags.Emplace(Property->PropertyFlags);
 }
 
 FStructDeclarationPtr FPropertyBinder::Declare() const
@@ -3433,11 +4433,85 @@ FStructDeclarationPtr FPropertyBinder::Declare() const
 	return PlainProps::Declare({LowerCast(Owner), Super, 0, Occupancy, Names, {Specs}});
 }
 
+void FMetadataBindings::BindMetadata(FBindId Id, TConstArrayView<EPropertyFlags> Members)
+{
+	if (Id.Idx >= static_cast<uint32>(Metadatas.Num()))
+	{
+		Metadatas.SetNum(Id.Idx + 1);
+	}
+	checkf(!Metadatas[Id.Idx].IsValid(), TEXT("'%s' metadata already bound"), *Debug.Print(Id));
+	Metadatas[Id.Idx] = FMemberMetadata { .Flags = TArray<EPropertyFlags>(Members) };
+}
+
+void FMetadataBindings::DropMetadata(FBindId Id)
+{
+	checkf(Id.Idx < (uint32)Metadatas.Num(), TEXT("'%s' is unbound"), *Debug.Print(Id));
+	Metadatas[Id.Idx].Reset();
+}
+
+TConstArrayView<EPropertyFlags> FMetadataBindings::GetMemberFlags(FBindId Id) const
+{
+	checkf(Id.Idx < (uint32)Metadatas.Num(), TEXT("'%s' is unbound"), *Debug.Print(Id));
+	return Metadatas[Id.Idx].Flags;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Meta version with similar structure as FPropertyBinder::BindSingleProperty
+FDualStructId IndexPropertyMeta(const FField* Property)
+{
+	FName MemberTypename = Property->GetFName();
+	uint64 Flags = Property->GetCastFlags();
+	if (HasAny<LeafMask>(Flags))
+	{
+		if (HasAny<CASTCLASS_FNumericProperty>(Flags))
+		{
+			if (HasAny<CASTCLASS_FByteProperty>(Flags))
+			{
+				return GUE.Properties.ByteProperty;
+			}
+
+			return GUE.Properties.Property;
+		}
+		return HasAny<CASTCLASS_FEnumProperty>(Flags)
+			? GUE.Properties.EnumProperty
+			: GUE.Properties.BoolProperty;
+	}
+	else if (HasAny<CASTCLASS_FStructProperty>(Flags))
+	{
+		return GUE.Properties.StructProperty;
+	}
+	else if (HasAny<CASTCLASS_FClassProperty>(Flags))
+	{
+		return GUE.Properties.ClassProperty;
+	}
+	else if (HasAny<CASTCLASS_FObjectPropertyBase>(Flags))
+	{
+		return GUE.Properties.ObjectPropertyBase;
+	}
+	else if (HasAny<ContainerMask>(Flags))
+	{
+		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
+		{
+			return GUE.Properties.ArrayProperty;
+		}
+		if (HasAny<CASTCLASS_FMapProperty>(Flags))
+		{
+			return GUE.Properties.MapProperty;
+		}
+		return HasAny<CASTCLASS_FSetProperty>(Flags)
+			? GUE.Properties.SetProperty
+			: GUE.Properties.OptionalProperty;
+	}
+	// Todo: check for complete coverage after implementing all missing FProperty bindings.
+	// checkf(false, TEXT("Unrecognized class cast flags %llx in %s %s"),
+	// Flags, *MemberTypename.ToString(), *Field->GetName());
+	return GUE.Properties.Property;
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 static EPropertyFlags GDontBind;
-
-static bool ShouldBind(const UStruct* Struct);
 
 static bool ShouldBind(const FProperty* Property)
 {
@@ -3454,7 +4528,7 @@ static bool ShouldBind(const FProperty* Property)
 	return true;
 }
 
-static bool ShouldBind(const UStruct* Struct)
+bool ShouldBind(const UStruct* Struct)
 {
 	for (FProperty* Property = Struct->PropertyLink; Property; Property = Property->PropertyLinkNext)
 	{
@@ -3463,6 +4537,22 @@ static bool ShouldBind(const UStruct* Struct)
 			return true;
 		}
 	}
+	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
+	{
+		return !!(static_cast<const UScriptStruct*>(Struct)->StructFlags & STRUCT_SerializeNative);
+	}
+#if PP_OVERRIDE_OBJECT_LOADING
+	// Just as we need to include custom serialize structs without properties for BindMembers and GetSuperToBind,
+	// we also need to include all custom bound structs.
+	// temp: for now it is enough to check for the global common structs, but re-indexing every time is wasteful.
+	// todo: optimize and simplify and check for structs where the custom binding may not exist yet,
+	// probably needs a type trait...
+	FBindId Id = GUE.Names.IndexBindId(IndexType(Struct));
+	if (GUE.Customs.FindStruct(Id))
+	{
+		return true;
+	}
+#endif
 	return false;
 }
 
@@ -3503,7 +4593,7 @@ static const UStruct* GetSuperToBind(const UStruct* Struct)
 	return nullptr;
 }
 
-static void BindStruct(FBindId Id, const UStruct* Struct)
+void BindStruct(FBindId Id, const UStruct* Struct)
 {
 	if (GUE.Customs.FindStruct(Id))
 	{
@@ -3536,6 +4626,8 @@ static void BindStruct(FBindId Id, const UStruct* Struct)
 	BindMembers(/* out */ Binder, Struct);
 
 	GUE.Schemas.BindStruct(Id, Binder.GetMembers(), Binder.Declare());
+	GUE.Metadatas.BindMetadata(Id, Binder.GetMembersFlags());
+	GUE.DynamicIds.AddStruct(Struct, Id);
 	
 	// Don't bind CDO defaults, object defaults are passed in from top and objects aren't owned by containers 
 	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
@@ -3544,7 +4636,7 @@ static void BindStruct(FBindId Id, const UStruct* Struct)
 	}
 }
 
-EPropertyFlags GetPropertiesToSkip(EBindMode Mode)
+static EPropertyFlags GetPropertiesToSkip(EBindMode Mode)
 {
 	switch (Mode)
 	{
@@ -3554,32 +4646,32 @@ EPropertyFlags GetPropertiesToSkip(EBindMode Mode)
 	}
 }
 
-void SchemaBindAllTypes(EBindMode Mode)
+static TArray<FBindId> GetStructsToSkip(EBatchType BatchType)
 {
-	GDontBind = GetPropertiesToSkip(Mode);
-	
-	// Declare all UEnums
-	for (TObjectIterator<UEnum> It; It; ++It)
+	switch (BatchType)
 	{
-		DeclareEnum(*It);
-	}
-
-	// Bind all UScriptStruct/UClass/UFunction
-	static const FBindId SkipStructs[] = { GUE.Structs.VerseFunction };
-	for (TObjectIterator<UStruct> It; It; ++It)
-	{
-		const UStruct* Struct = *It;
-		FBindId Id = GUE.Names.IndexBindId(IndexType(Struct));
-		if (!Algo::Find(SkipStructs, Id))
-		{
-			BindStruct(Id, Struct);
-		}
+	case EBatchType::Plain:		return { GUE.Structs.VerseFunction };
+	case EBatchType::Linker:	return { GUE.Structs.VerseFunction, GUE.Structs.SoftObjectPath, GUE.Structs.PropertyBag };
+	default:					return {};
 	}
 }
 
-////////////////////////////////////////////////////////////////////////////////////////////////
+static void InitPropertiesMeta()
+{
+	GUE.Defaults.BindZeroes(GUE.Properties.Property, sizeof(FProperty), alignof(FProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.EnumProperty, sizeof(FEnumProperty), alignof(FEnumProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.BoolProperty, sizeof(FBoolProperty), alignof(FBoolProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.ByteProperty, sizeof(FByteProperty), alignof(FByteProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.StructProperty, sizeof(FStructProperty), alignof(FStructProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.ClassProperty, sizeof(FClassProperty), alignof(FClassProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.ObjectPropertyBase, sizeof(FObjectPropertyBase), alignof(FObjectPropertyBase));
+	GUE.Defaults.BindZeroes(GUE.Properties.ArrayProperty, sizeof(FArrayProperty), alignof(FArrayProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.SetProperty, sizeof(FSetProperty), alignof(FSetProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.MapProperty, sizeof(FMapProperty), alignof(FMapProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.OptionalProperty, sizeof(FOptionalProperty), alignof(FOptionalProperty));
+}
 
-static void InitBatchedProperties()
+static void InitBatchedProperties(EBatchType BatchType)
 {
 	GUE.Defaults.BindZeroes(GUE.Structs.FieldPath, sizeof(FFieldPath), alignof(FFieldPath));
 	GUE.Defaults.BindZeroes(GUE.Structs.Name, sizeof(FName), alignof(FName));
@@ -3589,1626 +4681,69 @@ static void InitBatchedProperties()
 	GUE.Defaults.BindZeroes(GUE.Structs.WeakObjectPtr, sizeof(FWeakObjectPtr), alignof(FWeakObjectPtr));
 	GUE.Defaults.BindZeroes(GUE.Structs.SoftObjectPtr, sizeof(FSoftObjectPtr), alignof(FSoftObjectPtr));
 	GUE.Defaults.BindZeroes(GUE.Structs.LazyObjectPtr, sizeof(FLazyObjectPtr), alignof(FLazyObjectPtr));
+	if (BatchType == EBatchType::Linker)
+	{
+		GUE.Defaults.BindZeroes(GUE.Structs.SoftObjectPath, sizeof(FSoftObjectPath), alignof(FSoftObjectPath));
+	}
 }
 
-struct FMemoryPropertyBatch
+void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType)
 {
-	TArray<FText> Texts; // Tricky to serialize intrusively
+	InitPropertiesMeta();
+	InitBatchedProperties(BatchType);
 
-	static FSoleMemberSpec Spec(FName*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, Specify<uint64>()};
-	}
-
-	static void Save(FMemberBuilder& Out, FName In, const FSaveContext&)
-	{
-		Out.Add(GUE.Members.Id, FSensitiveName(In).ToUnstableInt());
-	}
-
-	static void Load(FName& Out, FStructLoadView In)
-	{
-		Out = FSensitiveName::FromUnstableInt(LoadSole<FSensitiveName::IntType>(In)).ToName();
-	}
-
-	static FSoleMemberSpec Spec(FText*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, Specify<int32>()};
-	}
-
-	void Save(FMemberBuilder& Out, const FText& In, const FSaveContext&)
-	{
-		Out.Add(GUE.Members.Id, Texts.Num());
-		Texts.Add(In);
-	}
-
-	void Load(FText& Out, FStructLoadView In) const
-	{
-		Out = Texts[LoadSole<int32>(In)];
-	}
-
-	static FSoleMemberSpec Spec(FObjectHandle*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, Specify<uint64>()};
-	}
-
-	static void Save(FMemberBuilder& Out, FObjectHandle In, const FSaveContext&)
-	{
-		static_assert(sizeof(In) == sizeof(uint64));
-		Out.Add(GUE.Members.Id, reinterpret_cast<const uint64&>(In));
-	}
-
-	static void Load(FObjectHandle& Out, FStructLoadView In)
-	{
-		LoadSole<uint64>(&Out, In);
-	}
-
-	static FSoleMemberSpec Spec(FWeakObjectPtr*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, Specify<uint64>()};
-	}
-
-	static void Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext&)
-	{
-		// Save ObjectSerialNumber + ObjectIndex a single uint64
-		static_assert(sizeof(FWeakObjectPtr) == sizeof(uint64));
-		Out.Add(GUE.Members.Id, reinterpret_cast<const uint64&>(In));
-	}
-
-	static void Load(FWeakObjectPtr& Out, FStructLoadView In)
-	{
-		LoadSole<uint64>(&Out, In);
-	}
-
-	static FSoleMemberSpec Spec(FSoftObjectPtr*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, FMemberSpec(GUE.Structs.SoftObjectPath)};
-	}
-
-	static void Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx)
-	{
-		FBuiltStruct* SoftPath = SaveStruct(&In.GetUniqueID(), GUE.Structs.SoftObjectPath, Ctx);
-		Out.AddStruct(GUE.Members.Id, GUE.Structs.SoftObjectPath, SoftPath);
-	}
-
-	static void Load(FSoftObjectPtr& Out, FStructLoadView In)
-	{
-		Out.ResetWeakPtr();
-		LoadSoleStruct(&Out.GetUniqueID(), In);
-	}
+	GDontBind = GetPropertiesToSkip(Mode);
 	
-	static FSoleMemberSpec Spec(FLazyObjectPtr*, FDeclId Id)
+	// Declare all UEnums
+	for (TObjectIterator<UEnum> It; It; ++It)
 	{
-		return {Id, GUE.Members.Id, FMemberSpec(GUE.Structs.Guid)};
+		DeclareEnum(*It);
 	}
-	
-	static void Save(FMemberBuilder& Out, const FLazyObjectPtr& In, const FSaveContext& Ctx)
-	{
-		FBuiltStruct* Guid = SaveStruct(&In.GetUniqueID(), GUE.Structs.Guid, Ctx);
-		Out.AddStruct(GUE.Members.Id, GUE.Structs.Guid, Guid);
-	}
-
-	static void Load(FLazyObjectPtr& Out, FStructLoadView In)
-	{
-		Out.ResetWeakPtr();
-		LoadSoleStruct(&Out.GetUniqueID(), In);
-	}
-};
-
-inline bool DiffProperty(FName A, FName B) { return !A.IsEqual(B, ENameCase::CaseSensitive); }
-inline bool DiffProperty(const FText& A, const FText& B) { return !FTextProperty::Identical_Implementation(A, B, 0); }
-inline bool DiffProperty(FObjectHandle A, FObjectHandle B) { return A != B; }
-inline bool DiffProperty(const FWeakObjectPtr& A, const FWeakObjectPtr& B) { return A != B; }
-inline bool DiffProperty(const FSoftObjectPtr& A, const FSoftObjectPtr& B) { return A != B; }
-inline bool DiffProperty(const FLazyObjectPtr& A, const FLazyObjectPtr& B) { return A != B; }
-
-template<class Type, class BatchType>
-struct TCustomPropertyBinding final : ICustomBinding
-{
-	TCustomPropertyBinding(BatchType& InBatch) : Batch(InBatch) {}
-
-	BatchType& Batch;
-
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override
-	{
-		if (!Default || DiffCustom(Src, Default, Ctx))
-		{
-			Batch.Save(Dst, *static_cast<const Type*>(Src), Ctx);
-		}
-	}
-
-	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod) const override
-	{
-		Batch.Load(*static_cast<Type*>(Dst), Src);
-	}
-
-	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override
-	{
-		return DiffProperty(*static_cast<const Type*>(A), *static_cast<const Type*>(B));
-	}
-};
-
-template<class BatchType>
-struct TCustomPropertyBindings
-{
-	TCustomPropertyBindings(BatchType& Batch, const FCustomBindings& Underlay)
-	: Overlay(Underlay)
-	, Name(Batch)
-	, Text(Batch)
-	, ObjectPtr(Batch)
-	, SoftObjectPtr(Batch)
-	, WeakObjectPtr(Batch)
-	, LazyObjectPtr(Batch)
-	{
-		Bind(GUE.Structs.Name, Name);
-		Bind(GUE.Structs.Text, Text);
-		Bind(GUE.Structs.ClassPtr, ObjectPtr); // TSubclassOf<> is essentially a TObjectPtr
-		Bind(GUE.Structs.ObjectPtr, ObjectPtr);
-		Bind(GUE.Structs.SoftObjectPtr, SoftObjectPtr);
-		Bind(GUE.Structs.WeakObjectPtr, WeakObjectPtr);
-		Bind(GUE.Structs.LazyObjectPtr, LazyObjectPtr);
-	}
-
-	template<class Type>
-	void Bind(FDualStructId Id, TCustomPropertyBinding<Type, BatchType>& Binding)
-	{
-		Overlay.BindStruct(Id, Binding, Declare(BatchType::Spec((Type*)nullptr, Id)), {});
-	}
-
-	FCustomBindingsOverlay								Overlay;
-	TCustomPropertyBinding<FName, BatchType>			Name;
-	TCustomPropertyBinding<FText, BatchType>			Text;
-	TCustomPropertyBinding<FObjectHandle, BatchType>	ObjectPtr;
-	TCustomPropertyBinding<FSoftObjectPtr, BatchType>	SoftObjectPtr;
-	TCustomPropertyBinding<FWeakObjectPtr, BatchType>	WeakObjectPtr;
-	TCustomPropertyBinding<FLazyObjectPtr, BatchType>	LazyObjectPtr;
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-struct FMemoryBatch
-{
-	TArray64<uint8>				Data;
-	TArray<FStructId>			RuntimeIds; // To avoid reindexing schema FType
-	FMemoryPropertyBatch		Properties; // Contains FTexts referenced from Data
-};
-
-static constexpr uint32 Magics[] = { 0xFEEDF00D, 0xABCD1234, 0xDADADAAA, 0x99887766, 0xF0F1F2F3 };
-volatile static const UObject* GDebugNoteObject;
-
-class FBatchSaver
-{
-public:
-	FBatchSaver(FCustomBindings& Customs, int32 NumReserve)
-	: FlatCtx{{GUE.Schemas, Customs}, Scratch, nullptr}
-	, DeltaCtx{{GUE.Schemas, Customs}, Scratch, &GUE.Defaults}
-	{
-		SavedObjects.Reserve(NumReserve);
-		ObjectMap.Reserve(NumReserve);
-	}
-
-	// If Arch, delta serialize the matching part of the object inheritance chain
-	FBuiltStruct* SaveImpl(FBindId Id, const UStruct* Class, const UObject* Object, const UStruct* ArchClass, const UObject* Arch)
-	{
-		if (ArchClass == nullptr)
-		{
-			return SaveStruct(Object, Id, FlatCtx);
-		}
-		if (Class == ArchClass)
-		{
-			return SaveStructDelta(Object, Arch, Id, DeltaCtx);
-		}
-
-		Class = SkipEmptyBases(Class->GetInheritanceSuper());
-		FBindId SuperId = GUE.Names.IndexBindId(IndexType(Class));
-		FBuiltStruct* Super = SaveImpl(SuperId, Class, Object, ArchClass, Arch);
-		return SaveStructWithSuper(Object, Super, Id, FlatCtx);
-	}
-
-	void Save(FBindId Id, const UObject* Object, const UObject* Arch)
-	{
-		FBuiltStruct* Built;
-		if (Arch)
-		{
-			const UStruct* Class = SkipEmptyBases(Object->GetClass());
-			const UStruct* ArchClass = SkipEmptyBases(Arch->GetClass());
-			Built = SaveImpl(Id, Class, Object, ArchClass, Arch);
-		}
-		else
-		{
-			Built = SaveImpl(Id, Object->GetClass(), Object, nullptr, nullptr);
-		}
-		ObjectMap.Add(SavedObjects.Num());
-		SavedObjects.Emplace(Id, Built, Object);
-	}
-	
-	void Skip(FBindId Id, const UObject* Object)
-	{
-		ObjectMap.Add(~0u);
-	}
-
-	// Use existing SaveNameBatch() API for now, can be optimized later
-	void WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId> UsedNames) const
-	{
-		TArray<FDisplayNameEntryId> Entries;
-		TArray<int32> Numbers;
-		Entries.Reserve(UsedNames.Num());
-		Numbers.Reserve(UsedNames.Num());
-		for (FNameId NameId : UsedNames)
-		{
-			FSensitiveName SensitiveName = GUE.Names.ResolveName(NameId);
-			FName Name = SensitiveName.ToName();
-			Entries.Add(FDisplayNameEntryId(Name));
-			Numbers.Add(Name.GetNumber());
-		}
-
-		FBufferWriter NameMapArchive(nullptr, 0, EBufferWriterFlags::AllowResize | EBufferWriterFlags::TakeOwnership);
-		SaveNameBatch(Entries, NameMapArchive);
-
-		WriteNumAndArray(Out, TArrayView<uint8>(static_cast<uint8*>(NameMapArchive.GetWriterData()), static_cast<int32>(NameMapArchive.Tell())));
-		WriteNumAndArray(Out, Numbers);
-	}
-
-	TArray64<uint8>	Write(TArray<FStructId>* OutRuntimeIds = nullptr) const
-	{
-		ESchemaFormat Format = OutRuntimeIds ? ESchemaFormat::InMemoryNames : ESchemaFormat::StableNames;
-
-		// Build partial schemas
-		const FBindDeclarations Types(GUE.Enums, FlatCtx.Customs, GUE.Schemas);
-		FSchemasBuilder SchemaBuilders(GUE.Names, Types, Scratch, Format);
-		for (const FSavedObject& Object : SavedObjects)
-		{
-			GDebugNoteObject = Object.Input;
-			SchemaBuilders.NoteStructAndMembers(Object.Id, *Object.Built);
-		}
-		GDebugNoteObject = nullptr;
-		FBuiltSchemas Schemas = SchemaBuilders.Build();
-
-		// Save schema ids on the side when using InMemoryNames
-		if (OutRuntimeIds)
-		{
-			*OutRuntimeIds = ExtractRuntimeIds(Schemas);
-		}
-
-		FWriter Writer(GUE.Names, Types, Schemas, Format);
-		TArray64<uint8> Out;
-
-		WriteInt(Out, Magics[0]);
-		// Write out FNames when using StableNames
-		if (!OutRuntimeIds)
-		{
-			WriteStableNames(Out, Writer.GetUsedNames());
-		}
-
-		// Write schemas
-		WriteInt(Out, Magics[1]);
-		WriteAlignmentPadding<uint32>(Out);
-		TArray64<uint8> Tmp;
-		Writer.WriteSchemas(/* Out */ Tmp);
-		WriteNumAndArray(Out, TArrayView<const uint8, int64>(Tmp));
-		Tmp.Reset();
-
-		// Write objects
-		WriteInt(Out, Magics[2]);
-		for (const FSavedObject& Object : SavedObjects)
-		{
-			WriteInt(/* out */ Tmp, Magics[3]);
-			WriteInt(/* out */ Tmp, Writer.GetWriteId(Object.Id).Get().Idx);
-			Writer.WriteMembers(/* out */ Tmp, Object.Id, *Object.Built);
-			WriteSkippableSlice(Out, Tmp);
-			Tmp.Reset();
-		}
-
-		// Write object terminator
-		WriteSkippableSlice(Out, TConstArrayView64<uint8>());
-		WriteInt(Out, Magics[4]);
-
-		// Write object map that allows for empty objects/(indices) without built data
-		WriteNumAndArray(Out, ObjectMap);
-		
-		return Out;
-	}
-
-private:
-	struct FSavedObject
-	{
-		FBindId				Id;
-		FBuiltStruct*		Built;
-		const UObject*		Input; // For debug
-	};
-
-	TArray<FSavedObject>		SavedObjects;
-	TArray<uint32>				ObjectMap;
-	mutable FScratchAllocator	Scratch;
-	FSaveContext				FlatCtx;
-	FSaveContext				DeltaCtx;
-
-	template<typename ArrayType>
-	static void WriteNumAndArray(TArray64<uint8>& Out, const ArrayType& Items)
-	{
-		WriteInt(Out, IntCastChecked<uint32>(Items.Num()));
-		WriteArray(Out, Items);
-	}
-};
-
-class FMemoryBatchLoader
-{
-public:
-	FMemoryBatchLoader(const FCustomBindings& Customs, FMemoryView Data, TConstArrayView<FStructId> RuntimeIds)
-	{
-		// Read and mount schemas
-		FByteReader It(Data);
-		verify(It.Grab<uint32>() == Magics[0]);
-		verify(It.Grab<uint32>() == Magics[1]);
-		It.SkipAlignmentPadding<uint32>();
-		uint32 SchemasSize = It.Grab<uint32>();
-		const FSchemaBatch* SavedSchemas = ValidateSchemas(It.GrabSlice(SchemasSize));
-		verify(It.Grab<uint32>() == Magics[2]);
-		
-		FSchemaBatchId Batch = MountReadSchemas(SavedSchemas);
-
-		// Read objects
- 		while (uint64 NumBytes = It.GrabVarIntU())
-		{	
-			FByteReader ObjIt(It.GrabSlice(NumBytes));
-			verify(ObjIt.Grab<uint32>() == Magics[3]);
-			FStructSchemaId Id = { ObjIt.Grab<uint32>() };
-			check(Id != FStructSchemaId{});
-			Objects.Add({ { Id, Batch }, ObjIt });
-		}
-		
-		verify(It.Grab<uint32>() == Magics[4]);
-		verify(GrabNumAndArray<uint32>(It).Num() == Objects.Num());
-		It.CheckEmpty();
-		check(!Objects.IsEmpty());
-
-		// Finally create load plans
-		Plans = CreateLoadPlans(Batch, Customs, GUE.Schemas, RuntimeIds, ESchemaFormat::InMemoryNames);
-	}
-
-	~FMemoryBatchLoader()
-	{
-		check(LoadIdx == Objects.Num()); // Test should load all saved objects
-		Plans.Reset();
-		UnmountReadSchemas(Objects[0].Schema.Batch);
-	}
-
-	FORCENOINLINE void Load(UObject* Dst)
-	{
-		FStructView In = Objects[LoadIdx];
-		LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
-		++LoadIdx;
-	}
-
-	FORCENOINLINE void Reload(UObject* Dst, int32 ReloadIdx)
-	{
-		FStructView In = Objects[ReloadIdx];
-		LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
-	}
-
-private:
-	FLoadBatchPtr				Plans;
-	TArray<FStructView>			Objects;
-	int32						LoadIdx = 0;
-	
-	template<typename T>
-	static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
-	{
-		uint32 Num = It.Grab<uint32>();
-		return MakeArrayView(reinterpret_cast<const T*>(It.GrabBytes(Num * sizeof(T))), Num);
-	}
-};
-
-class FPersistentBatchLoader
-{
-public:
-	FPersistentBatchLoader(const FCustomBindings& Customs, FMemoryView Data)
-	{
-		// Read ids
-		FByteReader It(Data);
-		verify(It.Grab<uint32>() == Magics[0]);
-		ReadStableNames(It);
-
-		// Read and mount schemas
-		verify(It.Grab<uint32>() == Magics[1]);
-		It.SkipAlignmentPadding<uint32>();
-		uint32 SchemasSize = It.Grab<uint32>();
-		const FSchemaBatch* SavedSchemas = ValidateSchemas(It.GrabSlice(SchemasSize));
-		verify(It.Grab<uint32>() == Magics[2]);
-		
-		// Bind saved ids to runtime ids, make new schemas with new ids and mount them
-		FIdTranslator RuntimeIds(GUE.Names, MakeConstArrayView(Names), *SavedSchemas);
-		TranslatedSchemas = CreateTranslatedSchemas(*SavedSchemas, RuntimeIds.Translation);
-		FSchemaBatchId Batch = MountReadSchemas(TranslatedSchemas);
-
-		// Read objects
- 		while (uint64 NumBytes = It.GrabVarIntU())
-		{	
-			FByteReader ObjIt(It.GrabSlice(NumBytes));
-			verify(ObjIt.Grab<uint32>() == Magics[3]);
-			FStructSchemaId Id = { ObjIt.Grab<uint32>() };
-			Objects.Add({ { Id, Batch }, ObjIt });
-		}
-		
-		verify(It.Grab<uint32>() == Magics[4]);
-		ObjectMap = GrabNumAndArray<uint32>(It);
-		check(ObjectMap.Num() >= Objects.Num());
-		check(!Objects.IsEmpty());
-
-		// Finally create load plans
-		TConstArrayView<FStructId> LoadStructIds = RuntimeIds.Translation.GetStructIds(NumStructSchemas(Batch));
-		Plans = CreateLoadPlans(Batch, Customs, GUE.Schemas, LoadStructIds, ESchemaFormat::StableNames);
-	}
-
-	void ReadStableNames(FByteReader& It)
-	{
-		TConstArrayView64<uint8> NameBatch = GrabNumAndArray<uint8>(It);
-		TConstArrayView<int32> NameNumbers = GrabNumAndArray<int32>(It);
-		FMemoryReaderView Ar(MakeArrayView(NameBatch.GetData(), NameBatch.Num()));
-		TArray<FDisplayNameEntryId> NameEntries = LoadNameBatch(Ar);
-		Names.Reserve(NameEntries.Num());
-		check(NameEntries.Num() == NameNumbers.Num());
-		for (int64 Idx = 0, Num = NameEntries.Num(); Idx < Num; ++Idx)
-		{
-			Names.Emplace(NameEntries[Idx].ToName(NameNumbers[Idx]));
-		}
-	}
-
-	~FPersistentBatchLoader()
-	{
-		Plans.Reset();
-		UnmountReadSchemas(Objects[0].Schema.Batch);
-	}
-
-	FORCENOINLINE void Load(UObject* Dst)
-	{
-		FStructView In = Objects[LoadIdx];
-		LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
-		++LoadIdx;
-	}
-
-	bool HasObject(int32 ObjectIndex)
-	{
-		return ObjectMap[ObjectIndex] != ~0u;
-	}
-
-	FORCENOINLINE void LoadObject(UObject* Dst, int32 ObjectIndex)
-	{
-		FStructView In = Objects[ObjectMap[ObjectIndex]];
-		LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
-	}
-
-private:
-	const FSchemaBatch*			TranslatedSchemas = nullptr;
-	TArray<FSensitiveName>		Names;
-	FLoadBatchPtr				Plans;
-	TArray<FStructView>			Objects;
-	TConstArrayView<uint32>		ObjectMap;
-	int32						LoadIdx = 0;
-
-	template<typename T>
-	static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
-	{
-		uint32 Num = It.Grab<uint32>();
-		return MakeArrayView(reinterpret_cast<const T*>(It.GrabBytes(Num * sizeof(T))), Num);
-	}
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-// Similar to PlainProps FMemoryBatch but for storing FArchive property serialization results
-struct FArchivedProperties
-{
-	TArray<uint8>			Data;
-	TArray<FText>			Texts;
-};
-
-static constexpr uint32 RoundtripPortFlags = PPF_UseDeprecatedProperties | PPF_ForceTaggedSerialization;
-
-// Match FMemoryPropertyBatch somewhat for a fair comparison, e.g. save FText on side and FName as integer
-class FPropertyWriter final : public FMemoryWriter
-{
-	TArray<FText>& Texts;
-public:
-	FPropertyWriter(FArchivedProperties& Out) 
-	: FMemoryWriter(Out.Data)
-	, Texts(Out.Texts)
-	{
-		SetPortFlags(RoundtripPortFlags);
-	}
-
-	FORCENOINLINE void WriteProperties(UObject* Object, UObject* Defaults)
-	{
-		UClass* Class = Object->GetClass();
-		Class->SerializeTaggedProperties(*this, reinterpret_cast<uint8*>(Object), Class, reinterpret_cast<uint8*>(Defaults));
-	}
-
-	virtual FArchive& operator<<(FText& Value) override
-	{
-		int32 Idx = INDEX_NONE;
-		if (!Value.IsEmpty())
-		{
-			Idx = Texts.Num();
-			Texts.Add(Value);
-		}
-		return WriteValue(Idx);
-	}
-	virtual FArchive& operator<<(FName& Value) override				{ return WriteValue(FSensitiveName(Value).ToUnstableInt());}
-	virtual FArchive& operator<<(UObject*& Value) override			{ return WriteValue(reinterpret_cast<uint64&>(Value)); }
-	virtual FArchive& operator<<(FObjectPtr& Value) override		{ return WriteValue(reinterpret_cast<uint64&>(Value)); }
-	virtual FArchive& operator<<(FWeakObjectPtr& Value) override	{ return WriteValue(reinterpret_cast<uint64&>(Value)); }
-	virtual FArchive& operator<<(FLazyObjectPtr& Value) override	{ return WriteValue(Value.GetUniqueID()); }
-	virtual FArchive& operator<<(FSoftObjectPtr& Value) override	{ Value.GetUniqueID().SerializePath(*this); return *this; }
-	virtual FArchive& operator<<(FSoftObjectPath& Value) override	{ Value.SerializePath(*this); return *this; }
-	virtual FString GetArchiveName() const override					{ return "FPropertyWriter"; }
-
-	template<typename T>
-	FArchive& WriteValue(T Value)
-	{
-		return *this << Value;
-	}
-};
-
-class FPropertyReader final : public FMemoryReader
-{
-	const TArray<FText>& Texts;
-public:
-	FPropertyReader(const FArchivedProperties& Out)
-	: FMemoryReader(Out.Data)
-	, Texts(Out.Texts)
-	{
-		SetPortFlags(RoundtripPortFlags);
-	}
-
-	FORCENOINLINE void ReadProperties(UObject* Object, UObject* Defaults)
-	{
-		UClass* Class = Object->GetClass();
-		Class->SerializeTaggedProperties(*this, reinterpret_cast<uint8*>(Object), Class, reinterpret_cast<uint8*>(Defaults));
-	}
-
-	virtual FArchive& operator<<(FText& Value) override
-	{ 
-		int32 Idx = ReadValue<int32>();
-		Value = Idx == INDEX_NONE ? FText::GetEmpty() : Texts[Idx];
-		return *this;
-	}
-
-	virtual FArchive& operator<<(FName& Value) override
-	{
-		Value = FSensitiveName::FromUnstableInt(ReadValue<FSensitiveName::IntType>()).ToName();
-		return *this;
-	}
-
-	virtual FArchive& operator<<(UObject*& Value) override			{ reinterpret_cast<uint64&>(Value) = ReadValue<uint64>(); return *this; }
-	virtual FArchive& operator<<(FObjectPtr& Value) override		{ reinterpret_cast<uint64&>(Value) = ReadValue<uint64>(); return *this; }
-	virtual FArchive& operator<<(FWeakObjectPtr& Value) override	{ reinterpret_cast<uint64&>(Value) = ReadValue<uint64>(); return *this; }
-	virtual FArchive& operator<<(FLazyObjectPtr& Value) override	{ Value.ResetWeakPtr(); Value.GetUniqueID() = ReadValue<FUniqueObjectGuid>(); return *this; }
-	virtual FArchive& operator<<(FSoftObjectPtr& Value) override	{ Value.ResetWeakPtr(); Value.GetUniqueID().SerializePath(*this); return *this; }
-	virtual FArchive& operator<<(FSoftObjectPath& Value) override	{ Value.SerializePath(*this); return *this; }
-	virtual FString GetArchiveName() const override					{ return "FPropertyReader"; }
-
-	template<typename T>
-	T ReadValue()
-	{
-		T Out;
-		*this << Out;
-		return Out;
-	}
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-struct FInstance
-{
-	FString PathName;
-	UObject* Orig;
-	UObject* Arch;
-	UObject* Base;
-	UObject* PP;
-	UObject* TPS;
-	UObject* UPS;
-	FBindId Id;
-
-	void Init()
-	{
-		UClass* Class = Orig->GetClass();
-		Class->GetDefaultObject(/* create lazily */ true);
-		Arch = Orig->GetArchetype();
-		check(Arch != Orig);
-		Id = GUE.Names.IndexBindId(IndexType(Class));
-	}
-};
-
-static UObject* MakeEmptyInstance(UObject* Obj, FName Name)
-{
-	FStaticConstructObjectParameters Params(Obj->GetClass());
-	Params.Outer = Obj->GetOuter();//GetTransientPackage();
-	Params.Name = Name;
-	Params.SetFlags = Obj->GetFlags();
-	Params.Template = Obj->GetArchetype();
-	Params.bAssumeTemplateIsArchetype = true;
-	Params.bCopyTransientsFromClassDefaults = true;
-	return StaticConstructObject_Internal(Params);
-}
-
-static bool IncludeClass(UClass* Class)
-{
-	static const FName Exclusions[] = {
-		"CitySampleUnrealEdEngine", // Cloning MTAccessDetector crash
-		"GameFeaturePluginStateMachine", // Cloning ensure
-		"WorldSettings", // QAGame
-		// CitySample - Enum value 8 is undeclared in /Script/Engine.ERichCurveTangentMode, illegal value detected in /Script/Engine.RichCurveKey::TangentMode
-		"AnimSequence", "AnimationSequencerDataModel", "MovieSceneControlRigParameterSection",
-		// Enum value 7 is undeclared in /Script/Text3D.EText3DFontStyleFlags, illegal value detected in /Script/Text3DEditor.Text3DEditorFont::FontStyleFlags
-		// FontStyleFlags	Monospace | Bold | Italic (7 '\a')	UnrealEditor-Text3DEditor.dll!EText3DFontStyleFlags
-		"Text3DEditorFontSubsystem",
-	};
-	static const FName SuperExclusions[] = { "LevelScriptActor" };
-
-	if (!!Algo::Find(Exclusions, Class->GetFName()))
-	{
-		return false;
-	}
-
-	// Exclude IDOs
-	static constexpr EClassFlags IdoFlags = CLASS_NotPlaceable | CLASS_Hidden | CLASS_HideDropDown;
-	if (Class->HasAllClassFlags(IdoFlags))
-	{
-		return false;
-	}
-
-	for (UStruct* Super = Class->GetInheritanceSuper(); Super; Super = Super->GetInheritanceSuper())
-	{
-		if (!!Algo::Find(SuperExclusions, Super->GetFName()))
-		{
-			return false;
-		}
-	}
-	return true;
-}
-
-FORCENOINLINE static void SavePlainProps(FBatchSaver& Batch, TConstArrayView<FInstance> Instances)
-{
-	for (const FInstance& Instance : Instances)
-	{	
-		Batch.Save(Instance.Id, Instance.Orig, Instance.Base);
-	}
-}
-
-FORCENOINLINE static void LoadPlainProps(FMemoryBatchLoader& Batch, TConstArrayView<FInstance> Instances)
-{
-	for (const FInstance& Instance : Instances)
-	{	
-		Batch.Load(Instance.PP);
-	}
-}
-
-template<bool bUps>
-FORCENOINLINE void SaveArchive(FPropertyWriter& Archive, TConstArrayView<FInstance> Instances)
-{
-	Archive.SetUseUnversionedPropertySerialization(bUps);
-	for (const FInstance& Instance : Instances)
-	{
-		Archive.WriteProperties(Instance.Orig, Instance.Base);
-	}
-}
-
-template<bool bUps>
-FORCENOINLINE void LoadArchive(FPropertyReader& Archive, TConstArrayView<FInstance> Instances)
-{
-	Archive.SetUseUnversionedPropertySerialization(bUps);
-	for (const FInstance& Instance : Instances)
-	{
-		Archive.ReadProperties(bUps ? Instance.UPS : Instance.TPS, Instance.Base);
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-class FStableNameBatchIds final : public FStableBatchIds
-{
-	TConstArrayView<FSensitiveName> Names;
-public:
-	FStableNameBatchIds(FSchemaBatchId Batch, TConstArrayView<FSensitiveName> InNames) : FStableBatchIds(Batch), Names(InNames) {}
-	using FStableBatchIds::AppendString;
-
-	virtual uint32				NumNames() const override							{ return static_cast<uint32>(Names.Num()); }
-	virtual void				AppendString(FUtf8Builder& Out, FNameId Name) const override { Names[Name.Idx].AppendString(Out); }
-};
-
-[[nodiscard]] static FSchemaBatchId ParseBatch(
-	TArray64<uint8>& OutData,
-	TArray<FStructView>& OutObjects,
-	FUtf8StringView YamlView)
-{
-	// Parse yaml
-	ParseYamlBatch(OutData, YamlView);
-
-	// Grab and mount parsed schemas
-	FByteReader It(MakeMemoryView(OutData));
-	const uint32 SchemasSize = It.Grab<uint32>();
-	FMemoryView SchemasView = It.GrabSlice(SchemasSize);
-	const FSchemaBatch* Schemas = ValidateSchemas(SchemasView);
-	FSchemaBatchId Batch = MountReadSchemas(Schemas);
-
-	// Grab parsed objects
-	while (uint64 NumBytes = It.GrabVarIntU())
-	{	
-		FByteReader ObjIt(It.GrabSlice(NumBytes));
-		FStructSchemaId Schema = { ObjIt.Grab<uint32>() };
-		OutObjects.Add({ { Schema, Batch }, ObjIt });
-	}
-	
-	return Batch;
-}
-
-static void RoundtripText(
-	const FBatchIds& BatchIds,
-	TConstArrayView<FStructView> Objects,
-	TConstArrayView<FInstance> Instances,
-	ESchemaFormat Format,
-	FStringView AssetName = {})
-{
-	// Print yaml
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Printing to PlainProps text using {Format}...", ToString(Format));
-	TUtf8StringBuilder<256> Yaml;
-	Yaml.Reserve(INT_MAX);
-	PrintYamlBatch(Yaml, BatchIds, Objects);
-	FUtf8StringView YamlView = Yaml.ToView();
-
-	// Write to file
-	if (AssetName.Len() == 0)
-	{
-		AssetName = (Format == ESchemaFormat::InMemoryNames ? TEXTVIEW("DiffTest_InMemoryNames") : TEXTVIEW("DiffTest_StableNames"));
-	}
-	const FString YamlPath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlainProps"), AssetName) + TEXT(".yaml");
-	if (TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*YamlPath)); FileWriter)
-	{
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Writing {KB}KB yaml as {YamlPath}...", Yaml.Len() >> 10, *YamlPath);
-		FileWriter->Serialize((void*)YamlView.GetData(), YamlView.Len());
-	}
-
-	// Parse yaml
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Parsing PlainProps text using {Format}...", ToString(Format));
-	TArray64<uint8> Data;
-	TArray<FStructView> ParsedObjects;
-	FSchemaBatchId ParsedBatch = ParseBatch(Data, ParsedObjects, YamlView);
-
-	if (Format == ESchemaFormat::StableNames && Instances.Num())
-	{
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing PlainProps parsed objects using {Format}...", ToString(Format));
-
-		// Diff schemas
-		check(!DiffSchemas(BatchIds.GetBatchId(), ParsedBatch));
-
-		// Diff objects
-		check(Objects.Num() == ParsedObjects.Num());
-		check(Objects.Num() == Instances.Num());
-		const int32 NumObjects = FMath::Min(Objects.Num(), ParsedObjects.Num());
-		uint32 NumDiffs = 0;
-		TUtf8StringBuilder<256> Diffs;
-		for (int32 I = 0; I < NumObjects; ++I)
-		{
-			FStructView In = Objects[I];
-			FStructView Parsed = ParsedObjects[I];
-			FReadDiffPath DiffPath;
-			if (DiffStruct(In, Parsed, DiffPath))
-			{
-				PrintDiff(Diffs, BatchIds, DiffPath);
-				Diffs.Append(" in ");
-				Diffs.Append(Instances[I].PathName);
-				Diffs.Append("\n");
-				++NumDiffs;
-			}
-		}
-		UE_LOGFMT(LogPlainPropsUObject, Display,
-			"Detected {Diffs} diffs in {Objs} PlainProps parsed objects from {KB}KB yaml text using StableNames\n{Diffs}",
-			NumDiffs, NumObjects, Yaml.Len() >> 10, Diffs.ToString());
-	}
-
-	// Unmount parsed schemas
-	UnmountReadSchemas(ParsedBatch);
-}
-
-class FBatchTextRoundtripper
-{
-public:
-	FBatchTextRoundtripper(FMemoryView Data, ESchemaFormat InFormat) : Format(InFormat)
-	{
-		FByteReader It(Data);
-		verify(It.Grab<uint32>() == Magics[0]);
-
-		// Read FNames when using Stable Names
-		if (Format == ESchemaFormat::StableNames)
-		{
-			ReadStableNames(It);
-		}
-		
-		// Read and mount schemas
-		verify(It.Grab<uint32>() == Magics[1]);
-		It.SkipAlignmentPadding<uint32>();
-		const uint32 SchemasSize = It.Grab<uint32>();
-		FMemoryView SavedSchemasView = It.GrabSlice(SchemasSize);
-		const FSchemaBatch* SavedSchemas = ValidateSchemas(SavedSchemasView);
-		verify(It.Grab<uint32>() == Magics[2]);
-		FSchemaBatchId Batch = MountReadSchemas(SavedSchemas);
-		
-		// Read objects
-		while (uint64 NumBytes = It.GrabVarIntU())
-		{	
-			FByteReader ObjIt(It.GrabSlice(NumBytes));
-			verify(ObjIt.Grab<uint32>() == Magics[3]);
-			FStructSchemaId Id = { ObjIt.Grab<uint32>() };
-			Objects.Add({ { Id, Batch }, ObjIt });
-		}
-		
-		verify(It.Grab<uint32>() == Magics[4]);
-		check(!Objects.IsEmpty());
-
-		// Create BatchIds 
-		if (Format == ESchemaFormat::StableNames)
-		{
-			BatchIds = MakeUnique<FStableNameBatchIds>(Batch, Names);
-		}
-		else
-		{
-			BatchIds = MakeUnique<FMemoryBatchIds>(Batch, GUE.Names);
-		}
-	}
-
-	void ReadStableNames(FByteReader& It)
-	{
-		TConstArrayView<uint8> NameBatch = GrabNumAndArray<uint8>(It);
-		TConstArrayView<int32> Numbers = GrabNumAndArray<int32>(It);
-		FMemoryReaderView Ar(NameBatch);
-		TArray<FDisplayNameEntryId> Entries = LoadNameBatch(Ar);
-		Names.Reserve(Entries.Num());
-		check(Entries.Num() == Numbers.Num());
-		for (int64 Idx = 0, Num = Entries.Num(); Idx < Num; ++Idx)
-		{
-			Names.Emplace(Entries[Idx].ToName(Numbers[Idx]));
-		}
-	}
-
-	~FBatchTextRoundtripper()
-	{
-		UnmountReadSchemas(BatchIds->GetBatchId());
-	}
-
-	void RoundtripTextForDiffTest(TConstArrayView<FInstance> Instances) const
-	{
-		PlainProps::UE::RoundtripText(*BatchIds, Objects, Instances, Format, {});
-	}
-
-	void RoundtripTextForPackage(FStringView PackageName) const
-	{
-		PlainProps::UE::RoundtripText(*BatchIds, Objects, {}, Format, PackageName);
-	}
-
-private:
-	TArray<FStructView>			Objects;
-	TArray<FSensitiveName>		Names;
-	TUniquePtr<FBatchIds>		BatchIds;
-	ESchemaFormat				Format;
-	
-	template<typename T>
-	static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
-	{
-		uint32 Num = It.Grab<uint32>();
-		return MakeArrayView(reinterpret_cast<const T*>(It.GrabBytes(Num * sizeof(T))), Num);
-	}
-};
-
-////////////////////////////////////////////////////////////////////////////////
-
-struct FDiffDebug
-{
-	TArray<FInstance*> Instances;
-	volatile const UTF8CHAR* Str;
-};
-static FDiffDebug GPpDiff, GTpsDiff, GUpsDiff;
-
-static void DumpUObjectToJsonFile(const UObject* Object)
-{
-	FString JsonString;
-	if (FJsonObjectConverter::UStructToJsonObjectString(Object->GetClass(), Object, JsonString))
-	{
-		TStringBuilder<256> JsonPath;
-		JsonPath << FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlainProps"), Object->GetPackage()->GetName());
-		JsonPath << "." << Object->GetName() + ".json";
-
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Writing {JsonPath}...", JsonPath);
-		FFileHelper::SaveStringToFile(JsonString, JsonPath.ToString(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////
-
-#if WITH_EDITOR
-
-struct FLinkerPropertyBatch
-{
-	explicit FLinkerPropertyBatch(const FLinkerSave& InLinkerSave)
-		: LinkerSave(&InLinkerSave)
-	{
-	}
-
-	explicit FLinkerPropertyBatch(FLinkerLoad& InLinkerLoad)
-		: LinkerLoad(&InLinkerLoad)
-	{
-	}
-
-	static FSoleMemberSpec Spec(FName*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, Specify<uint64>()};
-	}
-
-	void Save(FMemberBuilder& Out, FName In, const FSaveContext&)
-	{
-		// see FLinkerSave::MapName
-		int32 Index = LinkerSave->NameIndices.FindRef(In.GetDisplayIndex(), INDEX_NONE);
-		int32 Number = In.GetNumber();
-		uint64 Id;
-		if (Index == INDEX_NONE)
-		{
-			UE_LOGFMT(LogPlainPropsUObject, Warning, "FName {Name} is not mapped.", In);
-			Id = 6666666;
-		}
-		else
-		{
-			Id = Index != INDEX_NONE ? ((uint64(Number) << 32) | Index) : 6666666;
-		}
-		Out.Add(GUE.Members.Id, Id);
-	}
-
-	void Load(FName& Out, FStructLoadView In)
-	{
-		uint64 Id;
-		LoadSole<uint64>(&Id, In);
-		if (Id != 6666666)
-		{
-			int32 Index = Id & 0xFFFFFFFF;
-			int32 Number = Id >> 32;
-			FNameEntryId Entry = LinkerLoad->NameMap[Index];
-			FName Name = FName::CreateFromDisplayId(Entry, Number);
-			Out = Name;
-		}
-		else
-		{
-			Out = FName();
-		}
-	}
-
-	static FSoleMemberSpec Spec(FText*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, Specify<int32>()};
-	}
-
-	void Save(FMemberBuilder& Out, const FText& In, const FSaveContext&)
-	{
-		Out.Add(GUE.Members.Id, Texts.Num());
-		Texts.Add(In);
-	}
-
-	void Load(FText& Out, FStructLoadView In) const
-	{
-		int32 Dummy = LoadSole<int32>(In);
-		Out = {};//TODO: Texts[LoadSole<int32>(In)];
-	}
-
-	static FSoleMemberSpec Spec(FObjectHandle*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, Specify<int32>()};
-	}
-
-	void Save(FMemberBuilder& Out, FObjectHandle In, const FSaveContext&)
-	{
-		// see FLinkerSave::MapObject
-		UObject* Object = FObjectPtr(In).Get();
-		FPackageIndex Index = LinkerSave->ObjectIndicesMap.FindRef(Object);
-		int32 Idx = *reinterpret_cast<int32*>(&Index);
-		if (Object && Index.IsNull())
-		{
-			UE_LOGFMT(LogPlainPropsUObject, Warning, "UObject {Object} is not mapped.", Object->GetFullName());
-			Idx = 9999999;
-		}
-		Out.Add(GUE.Members.Id, Idx);
-	}
-
-	void Load(FObjectHandle& Out, FStructLoadView In)
-	{
-		int32 Idx;
-		LoadSole<int32>(&Idx, In);
-		if (Idx != 9999999)
-		{
-			FPackageIndex PackageIdx = *reinterpret_cast<FPackageIndex*>(&Idx);
-			if (PackageIdx.IsImport())
-			{
-				UObject* Object = LinkerLoad->ImportMap[PackageIdx.ToImport()].XObject;
-				if (Object == nullptr)
-				{
-#if PP_WITH_ENGINE_HOOKS
-					// Object = LinkerLoad->ResolveResource(PackageIdx);
-#endif
-				}
-				Out = ::UE::CoreUObject::Private::MakeObjectHandle(Object);
-			}
-			else if (PackageIdx.IsExport())
-			{
-				UObject* Object = LinkerLoad->ExportMap[PackageIdx.ToExport()].Object;
-				if (Object == nullptr)
-				{
-#if PP_WITH_ENGINE_HOOKS
-					// Object = LinkerLoad->ResolveResource(PackageIdx);
-#endif
-				}
-				Out = ::UE::CoreUObject::Private::MakeObjectHandle(Object);
-			}
-			else
-			{
-				check(IsObjectHandleNull(Out));
-			}
-		}
-		else
-		{
-			Out = FObjectHandle();
-		}
-	}
-
-	static FSoleMemberSpec Spec(FWeakObjectPtr*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, Specify<uint64>()};
-	}
-
-	void Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext& Ctx)
-	{
-		// Save ObjectSerialNumber + ObjectIndex a single uint64
-		UObject* Object = In.Get(true);
-		Save(Out, ::UE::CoreUObject::Private::MakeObjectHandle(Object), Ctx);
-	}
-
-	void Load(FWeakObjectPtr& Out, FStructLoadView In)
-	{
-		FObjectHandle Handle;
-		Load(Handle, In);
-		Out = ::UE::CoreUObject::Private::ResolveObjectHandle(Handle);
-	}
-
-	static FSoleMemberSpec Spec(FSoftObjectPtr*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, FMemberSpec(GUE.Structs.SoftObjectPath)};
-	}
-
-	static void Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx)
-	{
-		FBuiltStruct* SoftPath = SaveStruct(&In.GetUniqueID(), GUE.Structs.SoftObjectPath, Ctx);
-		Out.AddStruct(GUE.Members.Id, GUE.Structs.SoftObjectPath, SoftPath);
-	}
-
-	static void Load(FSoftObjectPtr& Out, FStructLoadView In)
-	{
-		Out.ResetWeakPtr();
-		LoadSoleStruct(&Out.GetUniqueID(), In);
-	}
-
-	static FSoleMemberSpec Spec(FLazyObjectPtr*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, FMemberSpec(GUE.Structs.Guid)};
-	}
-	
-	static void Save(FMemberBuilder& Out, const FLazyObjectPtr& In, const FSaveContext& Ctx)
-	{
-		FBuiltStruct* Guid = SaveStruct(&In.GetUniqueID(), GUE.Structs.Guid, Ctx);
-		Out.AddStruct(GUE.Members.Id, GUE.Structs.Guid, Guid);
-	}
-
-	static void Load(FLazyObjectPtr& Out, FStructLoadView In)
-	{
-		Out.ResetWeakPtr();
-		LoadSoleStruct(&Out.GetUniqueID(), In);
-	}
-
-private:
-	union
-	{
-		const FLinkerSave* LinkerSave;
-		FLinkerLoad* LinkerLoad;
-		const FLinker* Linker;
-	};
-
-	TArray<FText> Texts; // Tricky to serialize non-intrusively
-};
-
-struct FPlainPropsLinkerSandbox
-{
-	static constexpr uint32 LoadFlags = (LOAD_Async | LOAD_NoVerify | LOAD_SkipLoadImportedPackages);
-	static constexpr uint32 CloneNumber = 8848;
-
-	struct FSavedPackage
-	{
-		FName PackageName;
-		FPackagePath PackagePath;
-		FSharedBuffer PackageData;
-		TArray64<uint8> PlainPropsData;
-	};
-
-	struct FLinkerBatch
-	{
-		FLinkerBatch(const FSavedPackage& Saved)
-			: PackagePath(Saved.PackagePath)
-			, PackageName(Saved.PackageName.GetNumber() ? FName(*Saved.PackageName.ToString(), CloneNumber) : FName(Saved.PackageName, CloneNumber))
-			, Package(NewObject<UPackage>(/*Outer*/nullptr, PackageName))
-			, LinkerReader(static_cast<const uint8*>(Saved.PackageData.GetData()), Saved.PackageData.GetSize(), ELargeMemoryReaderFlags::Persistent, PackageName)
-			, LinkerLoad(FLinkerLoad::CreateLinker(FUObjectThreadContext::Get().GetSerializeContext(), Package, PackagePath, LoadFlags, &LinkerReader))
-			, Properties(*LinkerLoad)
-			, Customs(Properties, GUE.Customs)
-			, BatchView(MakeMemoryView(Saved.PlainPropsData))
-			, BatchLoader(Customs.Overlay, BatchView)
-		{
-		}
-
-		FPackagePath PackagePath;
-		FName PackageName;
-		UPackage* Package;
-		FLargeMemoryReader LinkerReader;
-		FLinkerLoad* LinkerLoad;
-		FLinkerPropertyBatch Properties;
-		TCustomPropertyBindings<FLinkerPropertyBatch> Customs;
-		FMemoryView BatchView;
-		FPersistentBatchLoader BatchLoader;
-	};
-
-	static TMap<FName, FSavedPackage> SavedPackages;
-	static TMap<FName, TUniquePtr<FLinkerBatch>> LoadBatches;
-
-	static void SavePlainProps(const FLinkerSave& LinkerSave)
-	{
-		FName PackageName = LinkerSave.LinkerRoot->GetFName();
-
-		UE_LOGFMT(LogPlainPropsUObject, Log, " Saving PlainProps for {PackageName}...", PackageName);
-		FLinkerPropertyBatch Properties(LinkerSave);
-		TCustomPropertyBindings<FLinkerPropertyBatch> Customs(Properties, GUE.Customs);
-		FBatchSaver BatchSaver(Customs.Overlay, LinkerSave.ExportMap.Num());
-		for (const FObjectExport& Export : LinkerSave.ExportMap)
-		{
-			const UStruct* Struct = SkipEmptyBases(Export.Object->GetClass());
-			FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexType(Struct));
-			if (GUE.Schemas.FindStruct(Id))
-			{
-				BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype());
-			}
-			else
-			{
-				BatchSaver.Skip(Id, Export.Object);
-			}
-		}
-		TArray64<uint8> StableData = BatchSaver.Write();
-
-		FSavedPackage& SavedPackage = SavedPackages.FindOrAdd(PackageName);
-		SavedPackage.PackageName = PackageName;
-		SavedPackage.PackagePath = LinkerSave.LinkerRoot->GetLoadedPath();
-		SavedPackage.PlainPropsData = MoveTemp(StableData);
-	}
-
-	static void SavePackageToMemory(const FLinkerSave& LinkerSave, uint8* Data, int64 Size)
-	{
-		FName PackageName = LinkerSave.LinkerRoot->GetFName();
-		FSavedPackage& SavedPackage = SavedPackages.FindChecked(PackageName);
-		SavedPackage.PackageData = FSharedBuffer::TakeOwnership(Data, Size, FMemory::Free);
-	}
-
-	static bool OpenPackageReader(const FPackagePath& PackagePath, FArchive*& Ar)
-	{
-		FName PackageName = PackagePath.GetPackageFName();
-		if (FSavedPackage* SavedData = SavedPackages.Find(PackageName))
-		{
-			Ar = new FLargeMemoryReader(static_cast<const uint8*>(SavedData->PackageData.GetData()), SavedData->PackageData.GetSize(), ELargeMemoryReaderFlags::Persistent, PackageName);
-			return true;
-		}
-		return false;
-	}
-
-	static void MountPackageFromMemory(FName PackageName)
-	{
-		if (FSavedPackage* SavedData = SavedPackages.Find(PackageName))
-		{
-			FLinkerBatch* LinkerBatch = new FLinkerBatch(*SavedData);
-			LoadBatches.Emplace(PackageName, LinkerBatch);
-		}
-	}
-
-	static void LoadPackageFromMemory(FName PackageName)
-	{
-		if (TUniquePtr<FLinkerBatch>* LinkerBatch = LoadBatches.Find(PackageName))
-		{
-			UE_LOGFMT(LogPlainPropsUObject, Log, " Loading PlainProps for {Package}...", PackageName);
-			LoadPackage((*LinkerBatch)->Package, (*LinkerBatch)->PackagePath, LoadFlags);
-		}
-	}
-
-	static bool LoadObject(FStructuredArchive::FSlot& Slot, uint8* Data)
-	{
-		UObject* Object = (UObject*)Data;
-		FName PackageName = Object->GetPackage()->GetFName();
-		if (PackageName.GetNumber() == CloneNumber)
-		{
-			PackageName.SetNumber(0);
-		}
-
-		TUniquePtr<FLinkerBatch>* LinkerBatch = LoadBatches.Find(PackageName);
-		if (!LinkerBatch)
-		{
-			return false;
-		}
-
-		FPersistentBatchLoader& BatchLoader = (*LinkerBatch)->BatchLoader;
-		FLinkerLoad* LinkerLoad = (*LinkerBatch)->LinkerLoad;
-		check(LinkerLoad == Object->GetLinker());
-
-		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-		check(Object == SerializeContext->SerializedObject);
-
-		const int32 ExportIndex = Object->GetLinkerIndex();
-		const FObjectExport& Export = LinkerLoad->ExportMap[ExportIndex];
-		check(Export.Object == Object);
-
-		BatchLoader.LoadObject(Object, ExportIndex);
-
-		const int32 Pos = Slot.GetUnderlyingArchive().Tell();
-		check(Pos == SerializeContext->SerializedObjectScriptStartOffset);
-		const int32 ScriptSerializationSize = Export.ScriptSerializationEndOffset - Export.ScriptSerializationStartOffset;
-		check(ScriptSerializationSize >= 0);
-		Slot.GetUnderlyingArchive().Seek(Pos + ScriptSerializationSize);
-		return true;
-	}
-};
-
-TMap<FName, FPlainPropsLinkerSandbox::FSavedPackage> FPlainPropsLinkerSandbox::SavedPackages;
-TMap<FName, TUniquePtr<FPlainPropsLinkerSandbox::FLinkerBatch>> FPlainPropsLinkerSandbox::LoadBatches;
-
-#endif
-
-////////////////////////////////////////////////////////////////////////////////
-
-int32 RoundtripViaBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options)
-{
-	TArray<FInstance> Instances;
-	if (Objects.Num())
-	{
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Gathering UObjects in Assets...");
-		for (const UObject* Object : Objects)
-		{
-			ForEachObjectWithPackage(Object->GetPackage(), [&Instances](UObject* Obj)
-			{
-				UClass* Class = Obj->GetClass();
-				if (ShouldBind(Class) && IncludeClass(Class))
-				{
-					Instances.Emplace(Obj->GetPathName(), Obj);
-				}
-				return true;
-			});
-		}
-	}
-	else
-	{
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Gathering all non-empty UObjects...");
-	static constexpr EObjectFlags SkipFlags = RF_ClassDefaultObject | RF_MirroredGarbage | RF_InheritableComponentTemplate;
-	for (TObjectIterator<UObject> It(SkipFlags); It; ++It)
-	{
-		UObject* Object = *It;
-			UClass* Class = Object->GetClass();
-			if (ShouldBind(Class) && IncludeClass(Class))
-		{
-			Instances.Emplace(Object->GetPathName(), Object);
-		}
-	}
-	}
-
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Sorting {Num} UObjects ...", Instances.Num());
-	Algo::Sort(Instances, [](const FInstance& A, const FInstance& B)
-	{
-		return FPlatformString::Strcmp(*A.PathName, *B.PathName) < 0;
-	});
-
-	// Create CDOs if needed and then clones for PP and TPS tests
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Cloning {Num} UObjects up to 4 times...", Instances.Num());
-	for (FInstance& Instance : Instances)
-	{
-		Instance.Init();
-	}
-	FlushAsyncLoading();
-
-	for (FInstance& Instance : Instances)
-	{
-		uint32 N = 1 + &Instance - Instances.GetData();
-		Instance.Base = Instance.Arch ? MakeEmptyInstance(Instance.Orig, FName("Base", N)) : nullptr;
-		if (EnumHasAnyFlags(Options, ERoundtrip::PP))
-		{
-			Instance.PP = MakeEmptyInstance(Instance.Orig, FName("PP", N));
-		}
-		if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
-		{
-			Instance.TPS = MakeEmptyInstance(Instance.Orig, FName("TPS", N));
-		}
-		if (EnumHasAnyFlags(Options, ERoundtrip::UPS))
-		{
-			Instance.UPS = MakeEmptyInstance(Instance.Orig, FName("UPS", N));
-		}
-	}
-
-	// Save
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to PlainProps with InMemoryNames...");
-	FMemoryBatch Plain;
-	TCustomPropertyBindings<FMemoryPropertyBatch> Customs(Plain.Properties, GUE.Customs);
-	{
-		FBatchSaver Batch(Customs.Overlay, GUObjectArray.GetObjectArrayNum());
-		SavePlainProps(Batch, Instances);
-		Plain.Data = Batch.Write(/* out */ &Plain.RuntimeIds);
-
-		if (EnumHasAnyFlags(Options, ERoundtrip::TextMemory))
-		{
-			FBatchTextRoundtripper MemoryBatch(MakeMemoryView(Plain.Data), ESchemaFormat::InMemoryNames);
-			MemoryBatch.RoundtripTextForDiffTest(Instances);
-		}
-		if (EnumHasAnyFlags(Options, ERoundtrip::TextStable))
-		{
-			UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to PlainProps with StableNames...");
-			TArray64<uint8> StableData = Batch.Write();
-
-			FBatchTextRoundtripper StableBatch(MakeMemoryView(StableData), ESchemaFormat::StableNames);
-			StableBatch.RoundtripTextForDiffTest(Instances);
-		}
-	}
-
-	// Load
-	uint32 NumPpDiffs = 0;
-	if (EnumHasAnyFlags(Options, ERoundtrip::PP))
-	{
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Loading UObjects from PlainProps...");
-		FMemoryBatchLoader Batch(Customs.Overlay, MakeMemoryView(Plain.Data), Plain.RuntimeIds);
-		LoadPlainProps(Batch, Instances);
-
-		// Diff original vs PlainProps
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via PlainProps...");
-		FDiffContext DiffCtx = {{ GUE.Schemas, Customs.Overlay }};
-		TUtf8StringBuilder<256> PpDiffPaths;
-		for (FInstance& Instance : Instances)
-		{
-			if (DiffStructs(Instance.Orig, Instance.PP, Instance.Id, /* in-out */ DiffCtx))
-			{
-				PpDiffPaths.Append("\n");
-				GPpDiff.Instances.Add(&Instance);
-				PrintDiff(/* out */ PpDiffPaths, GUE.Names, DiffCtx.Out);
-
-				//Batch.Reload(Instance.UPS, &Instance - Instances.GetData());
-				DiffCtx.Out.Reset();
-				PpDiffPaths.Append(" in ");
-				PpDiffPaths.Append(Instance.Orig->GetFullName());
-				++NumPpDiffs;
-			}
-		}
-		GPpDiff.Str = PpDiffPaths.GetData();
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using PlainProps{DiffText}", NumPpDiffs, Instances.Num(), Plain.Data.NumBytes() / 1024, PpDiffPaths.ToString());
-		for (const FInstance* Instance : GPpDiff.Instances)
-		{
-			DumpUObjectToJsonFile(Instance->Orig);
-			DumpUObjectToJsonFile(Instance->PP);
-		}
-	}
-
-	FArchivedProperties Tps;
-	if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
-	{
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to TPS archive...");
-		FPropertyWriter Archive(/* out */ Tps);
-		SaveArchive<false>(Archive, Instances);
-	}
-
-	if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
-	{
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Loading UObjects from TPS archive...");
-		FPropertyReader Archive(Tps);
-		LoadArchive<false>(Archive, Instances);
-	}
-
-	static const FName SkipClasses[] = {
-		"BodySetup", // Skips some structs due to native FCollisionResponse::operator==
-		"NiagaraScript", "NiagaraNodeFunctionCall", "NiagaraMeshRendererProperties", // FNiagaraTypeDefinition::Serialize resets ClassStructOrEnum
-	};
-
-	if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
-	{
-		// Diff original vs TPS
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via TPS...");
-		FDiffContext DiffCtx = {{ GUE.Schemas, Customs.Overlay }};
-		TUtf8StringBuilder<256> TpsDiffs;
-		TArray<int32> TpsDiffIdxs;
-		for (FInstance& Instance : Instances)
-		{
-			if (Algo::Find(SkipClasses, Instance.Orig->GetClass()->GetFName()))
-			{
-				continue;
-			}
-
-			if (DiffStructs(Instance.Orig, Instance.TPS, Instance.Id, /* in-out */ DiffCtx))
-			{
-				GTpsDiff.Instances.Add(&Instance);
-				PrintDiff(/* out */ TpsDiffs, GUE.Names, DiffCtx.Out);
-				
-				DiffCtx.Out.Reset();
-				TpsDiffs.Append(" in ");
-				TpsDiffs.Append(Instance.Orig->GetFullName());
-				TpsDiffs.Append("\n");	
-				TpsDiffIdxs.Add(&Instance - &Instances[0]);
-				
-				//FArchivedProperties Tmp;
-				//FPropertyWriter(/* out */ Tmp).WriteProperties(Instance.Orig, Instance.Base);
-				//FPropertyReader(Tmp).ReadProperties(Instance.UPS, Instance.Base);
-
-				//FDiffContext TmpCtx = DiffCtx;
-				//bool bOU = DiffStructs(Instance.Id, Instance.Orig, Instance.UPS, /* in-out */ TmpCtx);
-				//bool bOT = DiffStructs(Instance.Id, Instance.Orig, Instance.TPS, /* in-out */ TmpCtx);
-				//bool bOP = DiffStructs(Instance.Id, Instance.Orig, Instance.PP, /* in-out */ TmpCtx);
-				//TUtf8StringBuilder<256> TmpDiff;
-				//PrintDiff(/* out */ TmpDiff, TmpCtx.Out, GUE.Names);
-			}
-		}
-		GTpsDiff.Str = TpsDiffs.GetData();
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using TPS", TpsDiffIdxs.Num(), Instances.Num(), Tps.Data.NumBytes() / 1024);
-	}
-
-
-	if (EnumHasAnyFlags(Options, ERoundtrip::UPS))
-	{
-		FArchivedProperties Ups;
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to UPS archive...");
-		{
-			FPropertyWriter Archive(/* out */ Ups);
-			SaveArchive<true>(Archive, Instances);
-		}
-
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Loading UObjects from UPS archive...");
-		{
-			FPropertyReader Archive(Ups);
-			LoadArchive<true>(Archive, Instances);
-		}
-
-		// Diff original vs UPS
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via UPS...");
-		FDiffContext DiffCtx = {{ GUE.Schemas, Customs.Overlay }};
-		TUtf8StringBuilder<256> UpsDiffs;
-		TArray<int32> UpsDiffIdxs;
-		for (FInstance& Instance : Instances)
-		{
-			if (Algo::Find(SkipClasses, Instance.Orig->GetClass()->GetFName()))
-			{
-				continue;
-			}
-
-			if (DiffStructs(Instance.Orig, Instance.UPS, Instance.Id, /* in-out */ DiffCtx))
-			{
-				GUpsDiff.Instances.Add(&Instance);
-				PrintDiff(/* out */ UpsDiffs, GUE.Names, DiffCtx.Out);
-				
-				DiffCtx.Out.Reset();
-				UpsDiffs.Append(" in ");
-				UpsDiffs.Append(Instance.Orig->GetFullName());
-				UpsDiffs.Append("\n");	
-				UpsDiffIdxs.Add(&Instance - &Instances[0]);
-			}
-		}
-		GUpsDiff.Str = UpsDiffs.GetData();
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using UPS", UpsDiffIdxs.Num(), Instances.Num(), Ups.Data.NumBytes() / 1024);
-	}
-
-	return NumPpDiffs;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-
-int32 RoundtripViaPackages(TConstArrayView<UObject*> Objects, ERoundtrip Options)
-{
-	TArray<UPackage*> Packages;
-	TArray<UObject*> AllPackages;
-
-	// Collect all packages
-	if (Objects.Num())
-	{
-		for (UObject* Object : Objects)
-		{
-			AllPackages.Add(Object->GetPackage());
-		}
-	}
-	else
-	{
-		GetObjectsOfClass(UPackage::StaticClass(), AllPackages);
-	}
 
-	// Filter out in-memory and BP packages
-	for (UObject* PackageObj : AllPackages)
+	// Bind all UScriptStruct/UClass/UFunction
+	TArray<FBindId> SkipStructs = GetStructsToSkip(BatchType);
+	for (TObjectIterator<UStruct> It; It; ++It)
 	{
-		if (!PackageObj->HasAnyFlags(RF_WasLoaded))
+		const UStruct* Struct = *It;
+		FBindId Id = GUE.Names.IndexBindId(IndexType(Struct));
+		if (Algo::Find(SkipStructs, Id))
 		{
 			continue;
 		}
-		UPackage* Package = Cast<UPackage>(PackageObj);
-		if (Package->HasAnyPackageFlags(PKG_CompiledIn))
+		
+		// Additional 'IsA' exclusion check (e.g., to exclude UPropertyBag types).
+		bool bSkipStruct = false;
+		for (const UStruct* Base : UStruct::FConstSuperStructIterator(Struct->GetClass()))
 		{
-			continue;
-		}
-		bool bExclude = false;
-		ForEachObjectWithPackage(Package, [&bExclude](UObject* Object)
-		{
-			UClass* Class = Object->GetClass();
-			if (Class->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
-		{
-				bExclude = true;
-				return false;
-		}
-			if (!IncludeClass(Class))
+			FBindId BaseId = GUE.Names.IndexBindId(IndexType(Base));
+			if (Algo::Find(SkipStructs, BaseId))
 			{
-				UE_LOGFMT(LogPlainPropsUObject, Log, " Excluding PlainProps for {Package}", Object->GetPackage()->GetName());
-				bExclude = true;
-				return false;
-	}
-			return true;
-		});
-		if (bExclude)
-	{
+				bSkipStruct = true;
+				break;
+			}
+		}
+
+		if (bSkipStruct)
+		{
 			continue;
 		}
-		Packages.Add(Package);
-	}
 
-#if PP_WITH_ENGINE_HOOKS
-	// Todo consider TGuardValue
-	FSavePackageSettings& SavePackageSettings = FSavePackageSettings::GetDefaultSettings();
-	SavePackageSettings.ExternalWriteExportsFunc = &FPlainPropsLinkerSandbox::SavePlainProps;
-	SavePackageSettings.ExternalWriteFileFunc = &FPlainPropsLinkerSandbox::SavePackageToMemory;
-	GSerializePropertiesOverride = &FPlainPropsLinkerSandbox::LoadObject;
-	GLoadFromPackageFileOverride = &FPlainPropsLinkerSandbox::OpenPackageReader;
+		BindStruct(Id, Struct);
+#if PP_OVERRIDE_OBJECT_LOADING
+		BindStructMeta(GUE.Names.IndexBindId(IndexStructMeta(Struct)), Struct);
 #endif
 
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving {SaveNum} packages...", Packages.Num());
-	for (UPackage* Package : Packages)
-		{
-		UObject* Asset = Package->FindAssetInPackage();
-		FSavePackageArgs SaveArgs;
-		SaveArgs.TopLevelFlags = RF_Standalone;
-		SaveArgs.SaveFlags = SAVE_Async; // Write progress to temp memory instead of a temp file
-		const FString& Extension = Package->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
-		FString TempFilename = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("PlainProps"), Package->GetName() + Extension);
-		// FString ActualFilename = FPackageName::LongPackageNameToFilename(Asset->GetPackage()->GetName(), Extension);
-
-		UPackage::Save(Package, Asset, *TempFilename, SaveArgs);
+		GScratchRanges.Reset();
 	}
-
-#if WITH_EDITOR
-	FPlainPropsLinkerSandbox::SavedPackages.Reserve(Packages.Num());
-	FPlainPropsLinkerSandbox::LoadBatches.Reserve(Packages.Num());
-
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Mounting {SaveNum} packages...", Packages.Num());
-	for (UPackage* Package : Packages)
-	{
-		FPlainPropsLinkerSandbox::MountPackageFromMemory(Package->GetFName());
-	}
-
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Loading {SaveNum} packages...", Packages.Num());
-	for (UPackage* Package : Packages)
-	{
-		FPlainPropsLinkerSandbox::LoadPackageFromMemory(Package->GetFName());
-	}
-#endif
-
-#if PP_WITH_ENGINE_HOOKS
-	SavePackageSettings.ExternalWriteExportsFunc = nullptr;
-	GSerializePropertiesOverride = nullptr;
-#endif
-
-	return 0;
+	GScratchRanges.Empty();
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FPlainPropsBindingScope
 {
+	inline static const FTransform DefaultTransform;
+
 	FPlainPropsBindingScope()
 		: Transform()
 		, Guid()
@@ -5216,11 +4751,48 @@ struct FPlainPropsBindingScope
 		, LinearColor()
 		, FieldPath(GUE.Structs.FieldPath)
 		, Delegate(GUE.Structs.Delegate)
+		, InstancedStruct(GUE.Structs.InstancedStruct)
 		, InlineMulticast({ GUE.Structs.MulticastInlineDelegate, GUE.Structs.MulticastDelegate })
 		, VerseFunction(GUE.Structs.VerseFunction)
 		, DynamicallyTypedValue(GUE.Structs.DynamicallyTypedValue)
 		, ReferencePropertyValue(GUE.Structs.ReferencePropertyValue)
+#if PP_OVERRIDE_OBJECT_LOADING
+		, ClassFlags()
+		, FunctionFlags()
+		, StructFlags()
+		, PropertyFlags()
+		, Property(GUE.Properties.Property)
+		, EnumProperty(GUE.Properties.EnumProperty)
+		, BoolProperty(GUE.Properties.BoolProperty)
+		, ByteProperty(GUE.Properties.ByteProperty)
+		, StructProperty(GUE.Properties.StructProperty)
+		, ClassProperty(GUE.Properties.ClassProperty)
+		, ArrayProperty(GUE.Properties.ArrayProperty)
+		, SetProperty(GUE.Properties.SetProperty)
+		, MapProperty(GUE.Properties.MapProperty)
+		, OptionalProperty(GUE.Properties.OptionalProperty)
+		, ObjectPropertyBase(GUE.Properties.ObjectPropertyBase)
+		, Struct(GUE.Structs.Struct)
+		, Class(GUE.Structs.Class)
+		, Function(GUE.Structs.Function)
+		, ScriptStruct(GUE.Structs.ScriptStruct)
+		, ImplementedInterface()
+#endif
 	{
+		GUE.Defaults.BindStatic(Transform.BindId, &DefaultTransform);
+		GUE.Defaults.BindZeroes<FGuid>(Guid.BindId);
+		GUE.Defaults.BindZeroes<FColor>(Color.BindId);
+		GUE.Defaults.BindZeroes<FLinearColor>(LinearColor.BindId);
+		GUE.Defaults.BindZeroes<FInstancedStruct>(InstancedStruct.BindId);
+	}
+
+	~FPlainPropsBindingScope()
+	{
+		GUE.Defaults.Drop(Transform.BindId);
+		GUE.Defaults.Drop(Guid.BindId);
+		GUE.Defaults.Drop(Color.BindId);
+		GUE.Defaults.Drop(LinearColor.BindId);
+		GUE.Defaults.Drop(InstancedStruct.BindId);
 	}
 
 	TScopedStructBinding<FTransform, FDefaultRuntime> Transform;
@@ -5229,15 +4801,41 @@ struct FPlainPropsBindingScope
 	TScopedStructBinding<FLinearColor, FDefaultRuntime> LinearColor;
 	TScopedStructBinding<FFieldPath, FDefaultRuntime> FieldPath;
 	TScopedStructBinding<FScriptDelegate, FDefaultRuntime> Delegate;
+	TScopedStructBinding<FInstancedStruct, FDefaultRuntime> InstancedStruct;
 	// MulticastDelegate declaration is shared with MulticastSparseDelegate
 	TScopedStructBinding<FMulticastScriptDelegate, FDefaultRuntime> InlineMulticast;
 	// Verse
 	TScopedStructBinding<FVerseFunction, FDefaultRuntime> VerseFunction;
 	TScopedStructBinding<::UE::FDynamicallyTypedValue, FDefaultRuntime> DynamicallyTypedValue;
 	TScopedStructBinding<FReferencePropertyValue, FDefaultRuntime> ReferencePropertyValue;
+
+#if PP_OVERRIDE_OBJECT_LOADING
+	TScopedEnumDeclaration<EClassFlags, EEnumMode::Flag, FDefaultRuntime> ClassFlags;
+	TScopedEnumDeclaration<EFunctionFlags, EEnumMode::Flag, FDefaultRuntime> FunctionFlags;
+	TScopedEnumDeclaration<EStructFlags, EEnumMode::Flag, FDefaultRuntime> StructFlags;
+	TScopedEnumDeclaration<EPropertyFlags, EEnumMode::Flag, FDefaultRuntime> PropertyFlags;
+	TScopedStructBinding<FProperty, FDefaultRuntime> Property;
+	TScopedStructBinding<FEnumProperty, FDefaultRuntime> EnumProperty;
+	TScopedStructBinding<FBoolProperty, FDefaultRuntime> BoolProperty;
+	TScopedStructBinding<FByteProperty, FDefaultRuntime> ByteProperty;
+	TScopedStructBinding<FStructProperty, FDefaultRuntime> StructProperty;
+	TScopedStructBinding<FClassProperty, FDefaultRuntime> ClassProperty;
+	TScopedStructBinding<FArrayProperty, FDefaultRuntime> ArrayProperty;
+	TScopedStructBinding<FSetProperty, FDefaultRuntime> SetProperty;
+	TScopedStructBinding<FMapProperty, FDefaultRuntime> MapProperty;
+	TScopedStructBinding<FOptionalProperty, FDefaultRuntime> OptionalProperty;
+	TScopedStructBinding<FObjectPropertyBase, FDefaultRuntime> ObjectPropertyBase;
+	TScopedStructBinding<UStruct, FDefaultRuntime> Struct;
+	TScopedStructBinding<UClass, FDefaultRuntime> Class;
+	TScopedStructBinding<UFunction, FDefaultRuntime> Function;
+	TScopedStructBinding<UScriptStruct, FDefaultRuntime> ScriptStruct;
+	TScopedStructBinding<FImplementedInterface, FDefaultRuntime> ImplementedInterface;
+#endif
 };
 
 } // namespace PlainProps::UE
+
+////////////////////////////////////////////////////////////////////////////////////////////////
 
 static TUniquePtr<PlainProps::UE::FPlainPropsBindingScope> BindingScopePtr = nullptr;
 static TUniquePtr<PlainProps::DbgVis::FIdScope> DebugIdScopePtr = nullptr;
@@ -5246,9 +4844,8 @@ void FPlainPropsUObjectModule::StartupModule()
 {
 	using namespace PlainProps;
 	using namespace PlainProps::UE;
-	BindingScopePtr = MakeUnique<FPlainPropsBindingScope>();
 	DebugIdScopePtr = MakeUnique<DbgVis::FIdScope>(GUE.Names, "SensName");
-	InitBatchedProperties();
+	BindingScopePtr = MakeUnique<FPlainPropsBindingScope>();
 }
 
 void FPlainPropsUObjectModule::ShutdownModule()

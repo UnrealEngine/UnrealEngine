@@ -8,7 +8,7 @@
 #include "genesplicer/GeneSplicerDNAReader.h"
 
 FGeneSplicerDNAReader::FGeneSplicerDNAReader(IDNAReader* Source) :
-	ReaderPtr{new FDNAReader<gs4::GeneSplicerDNAReader>{gs4::GeneSplicerDNAReader::create(Source->Unwrap(), FMemoryResource::Instance())}}
+	ReaderPtr{new FDNAReader<gs4::GeneSplicerDNAReader>{gs4::GeneSplicerDNAReader::create(Source->Unwrap(), FMemoryResource::Instance()), Source->GetConfig()}}
 {
 }
 
@@ -78,6 +78,20 @@ ERotationUnit FGeneSplicerDNAReader::GetRotationUnit() const
 FCoordinateSystem FGeneSplicerDNAReader::GetCoordinateSystem() const
 {
 	return ReaderPtr->GetCoordinateSystem();
+}
+
+ERotationSequence FGeneSplicerDNAReader::GetRotationSequence() const
+{
+	return ReaderPtr->GetRotationSequence();
+}
+FRotationSign FGeneSplicerDNAReader::GetRotationSign() const
+{
+	return ReaderPtr->GetRotationSign();
+}
+
+EFaceWindingOrder FGeneSplicerDNAReader::GetFaceWindingOrder() const
+{
+	return ReaderPtr->GetFaceWindingOrder();
 }
 
 uint16 FGeneSplicerDNAReader::GetLODCount() const
@@ -783,6 +797,76 @@ TArrayView<const uint16> FGeneSplicerDNAReader::GetSwingOutputJointIndices(uint1
 TArrayView<const float> FGeneSplicerDNAReader::GetSwingBlendWeights(uint16 SwingIndex) const
 {
 	return ReaderPtr->GetSwingBlendWeights(SwingIndex);
+}
+
+uint16 FGeneSplicerDNAReader::GetMLTypeCount() const
+{
+	return ReaderPtr->GetMLTypeCount();
+}
+
+uint16 FGeneSplicerDNAReader::GetMLOperationSetCount(uint16 MLTypeIndex) const
+{
+	return ReaderPtr->GetMLOperationSetCount(MLTypeIndex);
+}
+
+uint16 FGeneSplicerDNAReader::GetMLOperationCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const
+{
+	return ReaderPtr->GetMLOperationCount(MLTypeIndex, MLOperationSetIndex);
+}
+
+EMachineLearnedBehaviorOperationType FGeneSplicerDNAReader::GetMLOperationType(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+{
+	return static_cast<EMachineLearnedBehaviorOperationType>(ReaderPtr->GetMLOperationType(MLTypeIndex, MLOperationSetIndex, MLOperationIndex));
+}
+
+TArrayView<const uint32> FGeneSplicerDNAReader::GetMLOperationParameters(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+{
+	return ReaderPtr->GetMLOperationParameters(MLTypeIndex, MLOperationSetIndex, MLOperationIndex);
+}
+
+TArrayView<const uint16> FGeneSplicerDNAReader::GetMLOperationDependencyOperationSetIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+{
+	return ReaderPtr->GetMLOperationDependencyOperationSetIndices(MLTypeIndex, MLOperationSetIndex, MLOperationIndex);
+}
+
+TArrayView<const uint16> FGeneSplicerDNAReader::GetMLOperationDependencyOperationIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+{
+	return ReaderPtr->GetMLOperationDependencyOperationIndices(MLTypeIndex, MLOperationSetIndex, MLOperationIndex);
+}
+
+uint16 FGeneSplicerDNAReader::GetMLOperationIndexListCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const
+{
+	return ReaderPtr->GetMLOperationIndexListCount(MLTypeIndex, MLOperationSetIndex);
+}
+
+TArrayView<const uint16> FGeneSplicerDNAReader::GetMLOperationIndicesForLOD(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 LOD) const
+{
+	return ReaderPtr->GetMLOperationIndicesForLOD(MLTypeIndex, MLOperationSetIndex, LOD);
+}
+
+TArrayView<const uint16> FGeneSplicerDNAReader::GetMLJointsInputIndices() const
+{
+	return ReaderPtr->GetMLJointsInputIndices();
+}
+
+TArrayView<const uint16> FGeneSplicerDNAReader::GetMLJointsOutputIndices() const
+{
+	return ReaderPtr->GetMLJointsOutputIndices();
+}
+
+TArrayView<const uint16> FGeneSplicerDNAReader::GetMLJointsParameterKeys() const
+{
+	return ReaderPtr->GetMLJointsParameterKeys();
+}
+
+TArrayView<const uint16> FGeneSplicerDNAReader::GetMLJointsParameterValues() const
+{
+	return ReaderPtr->GetMLJointsParameterValues();
+}
+
+const FDNAConfig& FGeneSplicerDNAReader::GetConfig() const
+{
+	return ReaderPtr->GetConfig();
 }
 
 void FGeneSplicerDNAReader::Unload(EDNADataLayer Layer) {

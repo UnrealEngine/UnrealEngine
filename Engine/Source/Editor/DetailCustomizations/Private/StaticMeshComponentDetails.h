@@ -36,4 +36,5 @@ private:
 private:
 	TArray<TWeakObjectPtr<UObject>> ObjectsCustomized;
 	TSharedPtr<IPropertyHandle> OverrideLightResProperty;
+	TSharedPtr<IPropertyHandle> StaticMeshProperty;
 };

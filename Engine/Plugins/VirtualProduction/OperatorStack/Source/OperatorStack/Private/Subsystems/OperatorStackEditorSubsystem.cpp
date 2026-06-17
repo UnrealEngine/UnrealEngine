@@ -72,7 +72,7 @@ bool UOperatorStackEditorSubsystem::RegisterStackCustomization(const TSubclassOf
 
 	CustomizationStacks.Add(StackIdentifier, StackCustomization);
 
-	UE_LOG(LogOperatorStackEditorSubsystem, Display, TEXT("OperatorStack customization registered : Class %s - Identifier %s"), *InStackCustomizationClass->GetName(), *StackIdentifier.ToString());
+	UE_LOGF(LogOperatorStackEditorSubsystem, Display, "OperatorStack customization registered : Class %ls - Identifier %ls", *InStackCustomizationClass->GetName(), *StackIdentifier.ToString());
 
 	return true;
 }
@@ -94,7 +94,7 @@ bool UOperatorStackEditorSubsystem::UnregisterStackCustomization(const TSubclass
 
     CustomizationStacks.Remove(StackIdentifier);
 
-	UE_LOG(LogOperatorStackEditorSubsystem, Display, TEXT("OperatorStack customization unregistered : Class %s - Identifier %s"), *InStackCustomizationClass->GetName(), *StackIdentifier.ToString());
+	UE_LOGF(LogOperatorStackEditorSubsystem, Display, "OperatorStack customization unregistered : Class %ls - Identifier %ls", *InStackCustomizationClass->GetName(), *StackIdentifier.ToString());
 
     return true;
 }

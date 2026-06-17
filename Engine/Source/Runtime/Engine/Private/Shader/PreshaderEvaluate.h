@@ -16,14 +16,15 @@ class FPreshaderData;
 
 struct FPreshaderDataContext
 {
-	explicit FPreshaderDataContext(const FPreshaderData& InData);
+	explicit FPreshaderDataContext(const FPreshaderData& InData, TArrayView<float> InResultsBuffer = {});
 	FPreshaderDataContext(const FPreshaderDataContext& InContext, uint32 InOffset, uint32 InSize);
 
 	const uint8* RESTRICT Ptr;
 	const uint8* RESTRICT EndPtr;
 	TArrayView<const FScriptName> Names;
-	TArrayView<const FPreshaderStructType> StructTypes;
-	TArrayView<const EValueComponentType> StructComponentTypes;
+	TArrayView<float> ResultsBuffer;				// Used by Preshader2 for results and intermediates
+
+	bool IsPreshader2() const { return !ResultsBuffer.IsEmpty(); }
 };
 
 ENGINE_API FPreshaderValue EvaluatePreshader(const FUniformExpressionSet* UniformExpressionSet, const FMaterialRenderContext& Context, FPreshaderStack& Stack, FPreshaderDataContext& RESTRICT Data);

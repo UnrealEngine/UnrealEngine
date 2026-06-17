@@ -21,12 +21,22 @@
 #include "Layout/SeparatorTemplates.h"
 #include "Styling/SlateIconFinder.h"
 #include "Tools/Line/PCGDrawSplineTool.h"
+#include "Tools/ManualEdit/PCGManualEditTool.h"
 #include "Tools/Paint/PCGPaintTool.h"
+#include "Tools/Query/PCGQueryTool.h"
 #include "Tools/Volume/PCGVolumeTool.h"
 #include "Widgets/SPCGToolPresetSection.h"
 #include "Widgets/Input/STextComboBox.h"
 
 #define LOCTEXT_NAMESPACE "PCGEditorModeToolkit"
+
+namespace PCGEdModeToolkit
+{
+	static TAutoConsoleVariable<bool> CVarEnableManualEditPalette(
+		TEXT("pcg.Editor.EnableManualEditPalette"),
+		true,
+		TEXT("Whether the Manual Edit tool palette is shown in the PCG Editor Mode toolkit."));
+}
 
 FPCGEditorModeToolkitBuilder::FPCGEditorModeToolkitBuilder(FToolkitBuilderArgs& Args) : FToolkitBuilder(Args)
 {
@@ -507,20 +517,33 @@ void FPCGEditorModeToolkit::RegisterPalettes()
 		
 	{
 		FString ToolIdentifier = UPCGInteractiveToolSettings_Spline::StaticGetToolTag().ToString();
-		const TSharedPtr<FPCGToolPalette> DrawSplineToolSection = MakeShared<FPCGToolPalette>(PaletteCommands.LoadSplineContextPalette, ToolCommands.GetLineContextToolCommands());
-		ToolkitBuilder->AddPalette(std::move(DrawSplineToolSection));
+		TSharedPtr<FPCGToolPalette> DrawSplineToolSection = MakeShared<FPCGToolPalette>(PaletteCommands.LoadSplineContextPalette, ToolCommands.GetLineContextToolCommands());
+		ToolkitBuilder->AddPalette(MoveTemp(DrawSplineToolSection));
 	}
 
 	{
 		FString ToolIdentifier = UPCGInteractiveToolSettings_PaintTool::StaticGetToolTag().ToString();
-		const TSharedPtr<FPCGToolPalette> PaintToolPalette = MakeShared<FPCGToolPalette>(PaletteCommands.LoadPaintContextPalette, ToolCommands.GetPaintContextToolCommands());
-		ToolkitBuilder->AddPalette(std::move(PaintToolPalette));
+		TSharedPtr<FPCGToolPalette> PaintToolPalette = MakeShared<FPCGToolPalette>(PaletteCommands.LoadPaintContextPalette, ToolCommands.GetPaintContextToolCommands());
+		ToolkitBuilder->AddPalette(MoveTemp(PaintToolPalette));
 	}
 
 	{
 		FString ToolIdentifier = UPCGInteractiveToolSettings_Volume::StaticGetToolTag().ToString();
-		const TSharedPtr<FPCGToolPalette> VolumeToolPalette = MakeShared<FPCGToolPalette>(PaletteCommands.LoadVolumeContextPalette, ToolCommands.GetVolumeContextToolCommands());
-		ToolkitBuilder->AddPalette(std::move(VolumeToolPalette));
+		TSharedPtr<FPCGToolPalette> VolumeToolPalette = MakeShared<FPCGToolPalette>(PaletteCommands.LoadVolumeContextPalette, ToolCommands.GetVolumeContextToolCommands());
+		ToolkitBuilder->AddPalette(MoveTemp(VolumeToolPalette));
+	}
+
+	{
+		FString ToolIdentifier = UPCGQueryTool::StaticGetToolTag().ToString();
+		TSharedPtr<FPCGToolPalette> QueryToolPalette = MakeShared<FPCGToolPalette>(PaletteCommands.LoadQueryContextPalette, ToolCommands.GetQueryContextToolCommands());
+		ToolkitBuilder->AddPalette(MoveTemp(QueryToolPalette));
+	}
+
+	if (PCGEdModeToolkit::CVarEnableManualEditPalette.GetValueOnAnyThread())
+	{
+		FString ToolIdentifier = UPCGInteractiveToolSettings_ManualEdit::StaticGetToolTag().ToString();
+		TSharedPtr<FPCGToolPalette> ManualEditPalette = MakeShared<FPCGToolPalette>(PaletteCommands.LoadManualContextPalette, ToolCommands.GetManualEditContextToolCommands());
+		ToolkitBuilder->AddPalette(MoveTemp(ManualEditPalette));
 	}
 
 	ToolkitBuilder->SetActivePaletteOnLoad(PaletteCommands.LoadSplineContextPalette.Get());

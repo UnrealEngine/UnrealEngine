@@ -383,7 +383,7 @@ FString UE::RenderGrid::Private::FRenderGridUtils::GetRemoteControlValueJsonFrom
 
 TArray<uint8> UE::RenderGrid::Private::FRenderGridUtils::GetRemoteControlValueBytesFromJson(const TArray<uint8>& OldValueBytes, const FString& NewValueJson)
 {
-	FString OldValueKey;
+	UE::FSharedString OldValueKey;
 	{
 		const FUTF16ToTCHAR ConvertedString(reinterpret_cast<UTF16CHAR*>(const_cast<uint8*>(OldValueBytes.GetData())), OldValueBytes.Num() / sizeof(UTF16CHAR));
 		const FString Json = FString::ConstructFromPtrSize(ConvertedString.Get(), ConvertedString.Length());
@@ -396,7 +396,7 @@ TArray<uint8> UE::RenderGrid::Private::FRenderGridUtils::GetRemoteControlValueBy
 			return TArray<uint8>();
 		}
 
-		TArray<FString> Keys;
+		TArray<FJsonObject::FStringType> Keys;
 		JsonObjectData->Values.GenerateKeyArray(Keys);
 		if (Keys.Num() != 1)
 		{
@@ -410,7 +410,7 @@ TArray<uint8> UE::RenderGrid::Private::FRenderGridUtils::GetRemoteControlValueBy
 	TSharedPtr<FJsonValue> Value = ParseJson(NewValueJson);
 	if (!Value.IsValid())
 	{
-		UE_LOG(LogRenderGrid, Warning, TEXT("Unable to retrieve remote control value from provided json. The json is invalid: '%s'"), *NewValueJson);
+		UE_LOGF(LogRenderGrid, Warning, "Unable to retrieve remote control value from provided json. The json is invalid: '%ls'", *NewValueJson);
 		return TArray<uint8>();
 	}
 

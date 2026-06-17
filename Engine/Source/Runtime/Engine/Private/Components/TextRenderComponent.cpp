@@ -958,24 +958,24 @@ void FTextRenderSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 
 	if (bRayTracingWithWPO && VertexFactory.GetType()->SupportsRayTracingDynamicGeometry())
 	{
-		Collector.AddRayTracingGeometryUpdate(
-			FirstActiveViewIndex, // BLAS is shared across all views
-			FRayTracingDynamicGeometryUpdateParams
-			{
-				CachedRayTracingMaterials, // TODO: this copy can be avoided if FRayTracingDynamicGeometryUpdateParams supported array views
-				false,
-				(uint32)VertexBuffers.PositionVertexBuffer.GetNumVertices(),
-				uint32((SIZE_T)VertexBuffers.PositionVertexBuffer.GetNumVertices() * sizeof(FVector3f)),
-				RayTracingGeometry.Initializer.TotalPrimitiveCount,
-				&RayTracingGeometry,
-				nullptr /* VertexBuffer */,
-				true
-			}
-		);
+		FRayTracingDynamicGeometryUpdateParams UpdateParams;
+		UpdateParams.MeshBatchesView = CachedRayTracingMaterials;
+		UpdateParams.NumVertices = (uint32)VertexBuffers.PositionVertexBuffer.GetNumVertices();
+		UpdateParams.VertexBufferSize = uint32((SIZE_T)VertexBuffers.PositionVertexBuffer.GetNumVertices() * sizeof(FVector3f));
+		UpdateParams.NumTriangles = RayTracingGeometry.GetInitializer().TotalPrimitiveCount;
+		UpdateParams.Geometry = &RayTracingGeometry;
+
+		Collector.AddRayTracingGeometryUpdate(FirstActiveViewIndex, MoveTemp(UpdateParams));
 	}
+	else if (RayTracingGeometry.IsEvicted())
+	{
+		Collector.AddReferencedGeometry(RayTracingGeometry.GetGeometryHandle());
+		return;
+	}
+
 	check(CachedRayTracingMaterials.Num() == RayTracingInstance.GetMaterials().Num());
-	checkf(RayTracingInstance.Geometry->Initializer.Segments.Num() == CachedRayTracingMaterials.Num(), TEXT("Segments/Materials mismatch. Number of segments: %d. Number of Materials: %d."),
-		RayTracingInstance.Geometry->Initializer.Segments.Num(),
+	checkf(RayTracingInstance.Geometry->GetInitializer().Segments.Num() == CachedRayTracingMaterials.Num(), TEXT("Segments/Materials mismatch. Number of segments: %d. Number of Materials: %d."),
+		RayTracingInstance.Geometry->GetInitializer().Segments.Num(),
 		CachedRayTracingMaterials.Num());
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
@@ -1588,20 +1588,28 @@ FVertexDeclarationElementList InitDummyVertexDeclarationElementsForText()
 
 void UTextRenderComponent::PrecachePSOs()
 {
-	if (((IsComponentPSOPrecachingEnabled() && RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))) && TextMaterial)
+	if (IsComponentPSOPrecachingEnabled() && TextMaterial)
 	{
-		// FIXME: need to collect an actual vertex declaration for non-MVF path
 		FPSOPrecacheParams PrecachePSOParams;
 		SetupPrecachePSOParams(PrecachePSOParams);
 
 		// Overwrite the cast shadow flag because MeshBatch setup in DrawStaticElements doesn't set the correct CastShadow flag from the proxy or component
 		// and leaves the default CastShadow value which is true
 		PrecachePSOParams.bCastShadow = true;
-
-		const FVertexFactoryType* VFType = &FLocalVertexFactory::StaticType;
-		FPSOPrecacheVertexFactoryDataList VFDataList;
-		VFDataList.Add(FPSOPrecacheVertexFactoryData(VFType));
-		TextMaterial->PrecachePSOs(VFType, PrecachePSOParams);
+	
+		FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
+		if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
+		{
+			VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
+		}
+		else
+		{
+			const static FVertexDeclarationElementList Elements = InitDummyVertexDeclarationElementsForText();
+			VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType, Elements));
+		}
+				
+		TArray<FMaterialPSOPrecacheRequestID> MaterialPrecacheRequestIDs;
+		TextMaterial->PrecachePSOs(VertexFactoryDataList, PrecachePSOParams, EPSOPrecachePriority::Medium, MaterialPrecacheRequestIDs);
 	}
 }
 

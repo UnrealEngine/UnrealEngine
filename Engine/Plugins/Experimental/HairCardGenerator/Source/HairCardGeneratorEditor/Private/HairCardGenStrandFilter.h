@@ -48,6 +48,10 @@ public:
     const float& GetVertexWidth(int Index) const;
     TArrayView<const float> GetVertexWidths() const;
 
+	bool HasVertexAO() const;
+	const float& GetVertexAO(int Index) const;
+	TArrayView<const float> GetVertexAOs() const;
+
 
 private:
     FHairStrandAttribsRefProxy() = delete;
@@ -70,6 +74,7 @@ private:
     TStrandAttributesConstRef<int> StrandVertCounts;
     TVertexAttributesConstRef<FVector3f> VertexPositions;
     TVertexAttributesConstRef<float> VertexWidths;
+	TVertexAttributesConstRef<float> VertexAOs;
 };
 
 

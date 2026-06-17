@@ -8,7 +8,6 @@ namespace UnrealBuildTool.Rules
 		{
 			DynamicallyLoadedModuleNames.AddRange(
 				new string[] {
-					"ImageWrapper",
 					"Media",
 				});
 
@@ -27,11 +26,11 @@ namespace UnrealBuildTool.Rules
 					"RHI",
 					"Slate",
 					"SlateCore",
+					"TmvMedia"
 				});
 
 			PrivateIncludePathModuleNames.AddRange(
 				new string[] {
-					"ImageWrapper",
 					"Media",
 				});
 

@@ -90,17 +90,12 @@ public:
 		bEditAfterNew = true;
 	}
 
-	FText GetDisplayName() const override
-	{
-		return LOCTEXT("DisplayName", "Tool Preset");
-	}
-
-	FText GetToolTip() const override
+	virtual FText GetToolTip() const override
 	{
 		return LOCTEXT("Tooltip", "Tool Presets capture the state of tool settings for later reloading.");
 	}
 
-	UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override
+	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override
 	{
 		UInteractiveToolsPresetCollectionAsset* Preset = nullptr;
 		if (ensure(SupportedClass == Class))
@@ -112,18 +107,12 @@ public:
 		return Preset;
 	}
 
-	uint32 GetMenuCategories() const override
-	{
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		return AssetTools.RegisterAdvancedAssetCategory("ToolPresets", LOCTEXT("AssetCategoryName", "Tool Presets"));
-	}
-
-	FString GetDefaultNewAssetName() const override
+	virtual FString GetDefaultNewAssetName() const override
 	{
 		return TEXT("Tool Preset");
 	}
 
-	bool ShouldShowInNewMenu() const override { return true; }
+	virtual bool ShouldShowInNewMenu() const override { return true; }
 };
 
 #undef LOCTEXT_NAMESPACE

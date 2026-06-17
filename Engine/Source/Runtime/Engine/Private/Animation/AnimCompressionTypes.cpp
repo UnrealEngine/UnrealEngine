@@ -16,6 +16,7 @@
 #include "BonePose.h"
 #include "Misc/CommandLine.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/GarbageCollection.h"
 #include "Animation/AnimSequenceHelpers.h"
 #include "Animation/AnimData/AnimDataModel.h"
 #include "Misc/FileHelper.h"
@@ -47,6 +48,8 @@ ICompressedAnimData& ICompressedAnimData::operator=(const ICompressedAnimData&) 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
+int32 FCompressibleAnimData::GUseHighFidelityAdditiveCurveCompression = 0;
+static FAutoConsoleVariableRef CVarUseHighFidelityAdditiveCurveCompression(TEXT("a.Compression.UseHighFidelityAdditiveCurves"), FCompressibleAnimData::GUseHighFidelityAdditiveCurveCompression, TEXT("When enabled, uses improved additive curve baking that preserves source curve fidelity for non-AnimScaled types and correctly determines interpolation modes for AnimScaled."));
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FCompressibleAnimData::FCompressibleAnimData(const FCompressibleAnimData&) = default;
@@ -300,6 +303,7 @@ void FCompressibleAnimData::BakeOutAdditiveIntoRawData(const FFrameRate& SampleR
 		FBlendedCurve Curve;
 		FBlendedCurve DummyBaseCurve;
 
+		TMap<FName, TArray<float, FAnimStackAllocator>> PerFrameCurveValues;
 		for (int32 KeyIndex = 0; KeyIndex < SampledKeys; ++KeyIndex)
 		{
 			// Initialise curve data from Skeleton
@@ -307,9 +311,7 @@ void FCompressibleAnimData::BakeOutAdditiveIntoRawData(const FFrameRate& SampleR
 			DummyBaseCurve.InitFrom(EvalContext.RequiredBones);
 
 			//Grab pose for this frame
-			const double PreviousKeyTime = SampleRate.AsSeconds(KeyIndex - 1);
 			const double CurrentKeyTime = SampleRate.AsSeconds(KeyIndex);
-			FFrameTime CurrentFrameTime = KeyIndex;
 
 			ExtractContext.CurrentTime = CurrentKeyTime;
 
@@ -328,46 +330,188 @@ void FCompressibleAnimData::BakeOutAdditiveIntoRawData(const FFrameRate& SampleR
 				CopyTransformToRawAnimationData(BasePose[TrackIndex], AdditiveBaseAnimationData[TrackIndex.GetInt()], KeyIndex);
 			}
 
-			//Write out curve data for this frame
-			Curve.ForEachElement([this, &FloatCurves, KeyIndex, PreviousKeyTime, CurrentKeyTime, CurrentFrameTime, &SampleRate](const UE::Anim::FCurveElement& InElement)
+			if (GUseHighFidelityAdditiveCurveCompression && AnimSequence->RefPoseType == EAdditiveBasePoseType::ABPT_AnimScaled)
 			{
-				const float CurveWeight = InElement.Value;
-				FFloatCurve* RawCurve = GetFloatCurve(FloatCurves, InElement.Name);
-				if (!RawCurve && !FMath::IsNearlyZero(CurveWeight)) //Only make a new curve if we are going to give it data
+				// Store results of float curve evaluation(s), non-singular pose additive type only - used for further processing
+				Curve.ForEachElement([&PerFrameCurveValues, KeyIndex, SampledKeys](const UE::Anim::FCurveElement& InElement)
 				{
-					// curve flags don't matter much for compressed curves
-					RawCurve = FindOrAddCurve(FloatCurves, InElement.Name);
-				}
-
-				if (RawCurve)
-				{
-					const bool bHasKeys = RawCurve->FloatCurve.GetNumKeys() > 0;
-					if (!bHasKeys)
+					TArray<float, FAnimStackAllocator>& Values = PerFrameCurveValues.FindOrAdd(InElement.Name);
+					if (Values.IsEmpty())
 					{
-						//Add pre key of 0
-						if (KeyIndex > 0)
+						Values.SetNumZeroed(SampledKeys);
+					}
+					Values[KeyIndex] = InElement.Value;
+				});
+			}
+			else
+			{
+				const double PreviousKeyTime = SampleRate.AsSeconds(KeyIndex - 1);
+			    const FFrameTime CurrentFrameTime = KeyIndex;
+				//Write out curve data for this frame
+			    Curve.ForEachElement([this, &FloatCurves, KeyIndex, PreviousKeyTime, CurrentKeyTime, CurrentFrameTime, &SampleRate](const UE::Anim::FCurveElement& InElement)
+			    {
+				    const float CurveWeight = InElement.Value;
+				    FFloatCurve* RawCurve = GetFloatCurve(FloatCurves, InElement.Name);
+				    if (!RawCurve && !FMath::IsNearlyZero(CurveWeight)) //Only make a new curve if we are going to give it data
+				    {
+					    // curve flags don't matter much for compressed curves
+					    RawCurve = FindOrAddCurve(FloatCurves, InElement.Name);
+				    }
+    
+				    if (RawCurve)
+				    {
+					    const bool bHasKeys = RawCurve->FloatCurve.GetNumKeys() > 0;
+					    if (!bHasKeys)
+					    {
+						    //Add pre key of 0
+						    if (KeyIndex > 0)
+						    {
+							    RawCurve->UpdateOrAddKey(0.f, PreviousKeyTime);
+						    }
+					    }
+    
+					    if (!bHasKeys || IsNewKeyDifferent(RawCurve->FloatCurve.GetLastKey(), CurveWeight))
+					    {
+						    RawCurve->UpdateOrAddKey(CurveWeight, CurrentKeyTime);
+						    TArray<FRichCurveKey>& CurveKeys = RawCurve->FloatCurve.Keys;
+						    if (CurveKeys.Num() > 1)
+						    {
+							    FRichCurveKey& PrevKey = CurveKeys.Last(1);
+							    // Round to frame here as it would have been added at a specific frame boundary (though float->double conversion might mean the value is off)
+							    const FFrameTime PrevKeyTime = SampleRate.AsFrameTime(PrevKey.Time).RoundToFrame();
+							    if (PrevKeyTime < CurrentFrameTime - 1) // Did we skip a frame, if so need to make previous key const
+							    {
+								    PrevKey.InterpMode = RCIM_Constant;
+							    }
+						    }
+					    }
+				    }
+			    });
+			}
+		}
+
+		if (GUseHighFidelityAdditiveCurveCompression)
+		{
+			// Can skip any processing and copy float curves directly (offset with constant base animation curve value for RefPose/LocalAnimFrame/AnimFrame) 
+			if (AnimSequence->RefPoseType != EAdditiveBasePoseType::ABPT_AnimScaled)
+			{
+				const TArray<FFloatCurve>& SourceCurves = DataModelInterface->GetFloatCurves();
+				for (const FFloatCurve& SourceCurve : SourceCurves)
+				{
+					FFloatCurve* RawCurve = FindOrAddCurve(FloatCurves, SourceCurve.GetName());
+					RawCurve->FloatCurve = SourceCurve.FloatCurve;
+
+					if (AnimSequence->RefPoseType == EAdditiveBasePoseType::ABPT_LocalAnimFrame)
+					{
+						const double BaseTime = AnimSequence->GetTimeAtFrame(AnimSequence->RefFrameIndex);
+						const float BaseValue = AnimSequence->EvaluateCurveData(SourceCurve.GetName(), BaseTime, true);
+						if (!FMath::IsNearlyZero(BaseValue))
 						{
-							RawCurve->UpdateOrAddKey(0.f, PreviousKeyTime);
+							for (FRichCurveKey& Key : RawCurve->FloatCurve.Keys)
+							{
+								Key.Value -= BaseValue;
+							}
 						}
 					}
-
-					if (!bHasKeys || IsNewKeyDifferent(RawCurve->FloatCurve.GetLastKey(), CurveWeight))
+					else if (AnimSequence->RefPoseType == EAdditiveBasePoseType::ABPT_AnimFrame && AdditiveBaseAnimation)
 					{
-						RawCurve->UpdateOrAddKey(CurveWeight, CurrentKeyTime);
-						TArray<FRichCurveKey>& CurveKeys = RawCurve->FloatCurve.Keys;
-						if (CurveKeys.Num() > 1)
+						const double BaseTime = AdditiveBaseAnimation->GetTimeAtFrame(AnimSequence->RefFrameIndex);
+						const float BaseValue = AdditiveBaseAnimation->EvaluateCurveData(SourceCurve.GetName(), BaseTime, true);
+						if (!FMath::IsNearlyZero(BaseValue))
 						{
-							FRichCurveKey& PrevKey = CurveKeys.Last(1);
-							// Round to frame here as it would have been added at a specific frame boundary (though float->double conversion might mean the value is off)
-							const FFrameTime PrevKeyTime = SampleRate.AsFrameTime(PrevKey.Time).RoundToFrame();
-							if (PrevKeyTime < CurrentFrameTime - 1) // Did we skip a frame, if so need to make previous key const
+							for (FRichCurveKey& Key : RawCurve->FloatCurve.Keys)
 							{
-								PrevKey.InterpMode = RCIM_Constant;
+								Key.Value -= BaseValue;
 							}
 						}
 					}
 				}
-			});
+			}
+			// Otherwise do sub-sampling to produce linear/constant keyed curve values
+			else if (AnimSequence->RefPoseType == EAdditiveBasePoseType::ABPT_AnimScaled)
+			{
+				// Helper to evaluate a single additive curve value at an arbitrary time using per-curve EvaluateCurveData, matches ConvertToAdditive
+				auto EvaluateAdditiveCurveAtTime = [AnimSequence, AdditiveBaseAnimation](FName CurveName, double Time) -> float
+				{
+					constexpr bool bEvaluateRawCurveData = true;
+					const float SourceValue = AnimSequence->EvaluateCurveData(CurveName, Time, bEvaluateRawCurveData);
+					check(AdditiveBaseAnimation);
+					const double Fraction = AnimSequence->GetPlayLength() > 0.0 ? FMath::Clamp(Time / AnimSequence->GetPlayLength(), 0.0, 1.0) : 0.0;
+					const double BaseTime = AdditiveBaseAnimation->GetPlayLength() * Fraction;
+					return SourceValue - AdditiveBaseAnimation->EvaluateCurveData(CurveName, BaseTime, bEvaluateRawCurveData);
+				};
+
+				for (const TPair<FName, TArray<float, FAnimStackAllocator>>& Pair : PerFrameCurveValues)
+				{
+					const FName& CurveName = Pair.Key;
+					const TArray<float, FAnimStackAllocator>& FrameValues = Pair.Value;
+
+					FFloatCurve* RawCurve = nullptr;
+
+					for (int32 SampledFrameIndex = 0; SampledFrameIndex < FrameValues.Num(); ++SampledFrameIndex)
+					{
+						const float CurveWeight = FrameValues[SampledFrameIndex];
+						const double CurrentKeyTime = SampleRate.AsSeconds(SampledFrameIndex);
+						const double PreviousKeyTime = SampleRate.AsSeconds(SampledFrameIndex - 1);
+
+						if (!RawCurve && !FMath::IsNearlyZero(CurveWeight))
+						{
+							RawCurve = FindOrAddCurve(FloatCurves, CurveName);
+						}
+
+						if (RawCurve)
+						{
+							const bool bHasKeys = RawCurve->FloatCurve.GetNumKeys() > 0;
+							if (!bHasKeys)
+							{
+								// Add pre (leading) key of 0
+								if (SampledFrameIndex > 0)
+								{
+									RawCurve->UpdateOrAddKey(0.f, PreviousKeyTime);
+								}
+								
+								// Add current non-zero key
+								RawCurve->UpdateOrAddKey(CurveWeight, CurrentKeyTime);
+							}
+							
+							// Compare against previously set key value
+							else if (IsNewKeyDifferent(RawCurve->FloatCurve.GetLastKey(), CurveWeight))
+							{
+								RawCurve->UpdateOrAddKey(CurveWeight, CurrentKeyTime);
+								TArray<FRichCurveKey>& CurveKeys = RawCurve->FloatCurve.Keys;
+								if (CurveKeys.Num() > 1)
+								{
+									FRichCurveKey& PrevKey = CurveKeys.Last(1);
+
+									// Sample at quarter and three-quarter points. Default to Linear; set to Constant only when both samples are held at PrevKey.Value
+									const double KeySpan = CurrentKeyTime - PrevKey.Time;
+									const double QuarterTime = PrevKey.Time + KeySpan * 0.25;
+									const double ThreeQuarterTime = PrevKey.Time + KeySpan * 0.75;
+
+									const float QuarterSample = EvaluateAdditiveCurveAtTime(CurveName, QuarterTime);
+									const float ThreeQuarterSample = EvaluateAdditiveCurveAtTime(CurveName, ThreeQuarterTime);
+
+									const bool bQuarterIsConstant = FMath::IsNearlyEqual(QuarterSample, PrevKey.Value, UE_KINDA_SMALL_NUMBER);
+									const bool bThreeQuarterIsConstant = FMath::IsNearlyEqual(ThreeQuarterSample, PrevKey.Value, UE_KINDA_SMALL_NUMBER);
+
+									if (bQuarterIsConstant && bThreeQuarterIsConstant)
+									{
+										PrevKey.InterpMode = RCIM_Constant;
+									}
+									else
+									{
+										PrevKey.InterpMode = RCIM_Linear;
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+			else
+            {
+				ensureAlwaysMsgf(false, TEXT("Invalid additive animation type value %i"), (int32)AnimSequence->RefPoseType);
+            }
 		}
 	}
 }
@@ -796,22 +940,51 @@ FCompressibleAnimData::FCompressibleAnimData(class UAnimSequence* InSeq, const b
 	, TargetPlatform(InTargetPlatform)
 {
 }
-void FCompressibleAnimData::FetchData(const ITargetPlatform* InPlatform)
+
+bool FCompressibleAnimData::FetchData(const ITargetPlatform* InPlatform)
 {
 #if WITH_EDITOR
 	if (bDataFetched)
-		return;
+	{
+		return true;
+	}
 
+	// GC can mark sequence as unreachable during mark phase which makes TWeakObjPtr return nullptr. Cannot control all downstream calls of .Get() so use scope-guard instead
+	FGCScopeGuard GCScopeGuard;
+	
+	// Could have been cancelled after reachability phase 
+	if (IsCancelled())
+	{		
+		return false;
+	}
+	
 	checkf(InPlatform, TEXT("Invalid target platform while trying to fetch to-compress animation data"));
 
-	bDataFetched = true;
 	TRACE_CPUPROFILER_EVENT_SCOPE(FCompressibleAnimData::FetchData);
 
-	const UAnimSequence* AnimSequence = WeakSequence.GetEvenIfUnreachable();
-	checkf(AnimSequence, TEXT("Invalid animation sequence while trying to fetch to-compress animation data"));
+	// Attempt to retrieve animation sequence, if null check whether it is actually null or just unreachable (GC-ed but not yet destroyed)
+	const UAnimSequence* AnimSequence = WeakSequence.Get();
+	if (!AnimSequence)
+	{
+		if ( WeakSequence.GetEvenIfUnreachable() != nullptr)
+		{
+			UE_LOGF(LogAnimation, Display, "%ls was marked as garbage, but compression task has not been cancelled yet - skipping.", *FullName);
+		}
+		else
+		{
+			UE_LOGF(LogAnimation, Display, "%ls became null, invalid state - skipping.", *FullName);
+		}
+		
+		return false;
+	}
+	
 	USkeleton* Skeleton = AnimSequence->GetSkeleton();
-	checkf(Skeleton, TEXT("Invalid Skeleton while trying to fetch to-compress animation data, %s"), *AnimSequence->GetPathName());
-
+	if (!Skeleton)
+	{
+		UE_LOGF(LogAnimation, Display, "Invalid Skeleton while trying to fetch to-compress animation data - skipping %ls.", *AnimSequence->GetPathName());
+		return false;
+	}
+	
 	FAnimationUtils::BuildSkeletonMetaData(Skeleton, BoneData);
 
 	const FFrameRate FrameRateToSampleWith = UE::Anim::Compression::GetCompressionFrameRate(*AnimSequence, InPlatform);
@@ -847,7 +1020,7 @@ void FCompressibleAnimData::FetchData(const ITargetPlatform* InPlatform)
 
 	if (IsCancelled())
 	{		
-		return;
+		return false;
 	}
 
 	for (const FBoneAnimationTrack& AnimTrack : ResampledTrackData)
@@ -1010,24 +1183,21 @@ void FCompressibleAnimData::FetchData(const ITargetPlatform* InPlatform)
 		}
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	NumberOfFrames = NumberOfKeys;
-    PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	if (GCompressionJsonOutput.Len())
 	{
 		WriteCompressionDataToJSON(MakeArrayView(OriginalTrackNames), MakeArrayView(RawAnimationData), MakeArrayView(FinalTrackNames));	
 	}
+	
+	bDataFetched = true;
 #endif
+
+	return bDataFetched;
 }
 FCompressibleAnimData::FCompressibleAnimData(UAnimBoneCompressionSettings* InBoneCompressionSettings, UAnimCurveCompressionSettings* InCurveCompressionSettings, USkeleton* InSkeleton, EAnimInterpolationType InInterpolation, float InSequenceLength, int32 InNumberOfKeys, const ITargetPlatform* InTargetPlatform)
 	: CurveCompressionSettings(InCurveCompressionSettings)
 	, BoneCompressionSettings(InBoneCompressionSettings)
 	, Interpolation(InInterpolation)
 	, SequenceLength(InSequenceLength)
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	, NumberOfFrames(InNumberOfKeys)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, NumberOfKeys(InNumberOfKeys)
 	, AdditiveType(AAT_None)
 	, bIsValidAdditive(false)
@@ -1046,9 +1216,6 @@ FCompressibleAnimData::FCompressibleAnimData()
 , BoneCompressionSettings(nullptr)
 , Interpolation((EAnimInterpolationType)0)
 , SequenceLength(0.f)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-, NumberOfFrames(0)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 , NumberOfKeys(0)
 , AdditiveType(AAT_None)
 , bIsValidAdditive(false)
@@ -1219,10 +1386,11 @@ template void FUECompressedAnimData::ByteSwapData(TArrayView<uint8> CompressedDa
 
 void ValidateUObjectLoaded(UObject* Obj, UObject* Source)
 {
-#if WITH_EDITOR
+	// Multi-threaded async loading does not enforce pre-load dependencies specified during cook
+	// and instead requires explicit dependencies
 	Obj->ConditionalPreload();
-#endif
-	checkf(!Obj->HasAnyFlags(RF_NeedLoad), TEXT("Failed to load %s in %s"), *Obj->GetFullName(), *Source->GetFullName()); // in non editor should have been preloaded by GetPreloadDependencies
+
+	checkf(!Obj->HasAnyFlags(RF_NeedLoad), TEXT("Failed to load %s in %s"), *Obj->GetFullName(), *Source->GetFullName());
 }
 
 void FUECompressedAnimDataMutable::BuildFinalBuffer(TArray<uint8>& OutCompressedByteStream)
@@ -1241,10 +1409,6 @@ void ICompressedAnimData::SerializeCompressedData(FArchive& Ar)
 	Ar << CompressedNumberOfKeys;
 
 #if WITH_EDITORONLY_DATA
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-    CompressedNumberOfFrames = CompressedNumberOfKeys;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
 	if (!Ar.IsFilterEditorOnly())
 	{
 		Ar << BoneCompressionErrorStats;
@@ -1329,6 +1493,8 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 			Ar << bUseBulkDataForLoad;
 		}
 
+		bool bBoneDataLoadSuccessful = true;
+
 		TArray<uint8> SerializedData;
 		if (bUseBulkDataForLoad)
 		{
@@ -1347,20 +1513,39 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 
 			FOwnedBulkDataPtr* OwnedPtr = OptionalBulk.StealFileMapping();
 
-			// Decompression will crash later if the data failed to load so assert now to make it easier to debug in the future.
-			checkf(OwnedPtr->GetPointer() != nullptr || Size == 0, TEXT("Compressed animation data failed to load")); 
-
-#if WITH_EDITOR
-			check(!bUseMapping && !OwnedPtr->GetMappedHandle());
-			CompressedByteStream.Empty(Size);
-			CompressedByteStream.AddUninitialized(Size);
-			if (Size)
+			bool bIsDataPresent;
+			if (Size == 0)
 			{
-				FMemory::Memcpy(&CompressedByteStream[0], OwnedPtr->GetPointer(), Size);
+				// If we have no bone data, there is nothing to load
+				bIsDataPresent = true;
 			}
+			else
+			{
+				// We expect some data
+				bIsDataPresent = OwnedPtr->GetPointer() != nullptr;
+			}
+
+			if (ensureMsgf(bIsDataPresent, TEXT("Compressed animation data failed to load")))
+			{
+#if WITH_EDITOR
+				check(!bUseMapping && !OwnedPtr->GetMappedHandle());
+				CompressedByteStream.Empty(Size);
+				CompressedByteStream.AddUninitialized(Size);
+				if (Size)
+				{
+					FMemory::Memcpy(&CompressedByteStream[0], OwnedPtr->GetPointer(), Size);
+				}
 #else
-			CompressedByteStream.AcceptOwnedBulkDataPtr(OwnedPtr, Size);
+				CompressedByteStream.AcceptOwnedBulkDataPtr(OwnedPtr, Size);
 #endif
+			}
+			else
+			{
+				// Memory mapping failed, this is unexpected
+				// We'll clear everything and output a warning below
+				bBoneDataLoadSuccessful = false;
+			}
+
 			delete OwnedPtr;
 		}
 		else
@@ -1396,12 +1581,25 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 		Ar.Serialize(CompressedCurveByteStream.GetData(), NumCurveBytes);
 
 		// Lookup our codecs in our settings assets
+		// We need them to be fully loaded in order to be able to look up the codec used to compress our data within
+		// The codec typically lives with the compressed data which ends up in the DDC, as such we cannot maintain
+		// a stable UObject reference. We use a lookup mechanism instead.
 		ValidateUObjectLoaded(BoneCompressionSettings, DataOwner);
 		ValidateUObjectLoaded(CurveCompressionSettings, DataOwner);
 		BoneCompressionCodec = BoneCompressionSettings->GetCodec(BoneCodecDDCHandle);
 		CurveCompressionCodec = CurveCompressionSettings->GetCodec(CurveCodecPath);
 
-		if (BoneCompressionCodec != nullptr)
+		if (!BoneCompressionCodec && BoneCodecDDCHandle.Len() > 0)
+		{
+			UE_LOGF(LogAnimation, Warning, "%ls: Failed to find bone compression codec for DDC handle '%ls'. Compressed bone data will not be available.", *DataOwner->GetPathName(), *BoneCodecDDCHandle);
+		}
+
+		if (!CurveCompressionCodec && CurveCodecPath.Len() > 0)
+		{
+			UE_LOGF(LogAnimation, Warning, "%ls: Failed to find curve compression codec for codec path '%ls'. Compressed curve data will not be available.", *DataOwner->GetPathName(), *CurveCodecPath);
+		}
+
+		if (BoneCompressionCodec != nullptr && bBoneDataLoadSuccessful)
 		{
 			CompressedDataStructure = BoneCompressionCodec->AllocateAnimData();
 			CompressedDataStructure->SerializeCompressedData(DataOwner, Ar);
@@ -1419,6 +1617,39 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 		}
 
 		RebuildCurveIndexTable();
+
+		if (!bBoneDataLoadSuccessful)
+		{
+			{
+				// Still consume the codec-side archive bytes to keep Ar position correct.
+				TUniquePtr<ICompressedAnimData> Throwaway(BoneCompressionCodec->AllocateAnimData());
+				Throwaway->SerializeCompressedData(DataOwner, Ar);
+			}
+
+			CompressedDataStructure = nullptr;
+			BoneCompressionCodec = nullptr;
+			CompressedByteStream.Empty(0);
+			CompressedTrackToSkeletonMapTable.Empty(0);
+
+#if !NO_LOGGING
+			// Warn once per process so the failure is visible without spamming every frame.
+			static bool bHasWarnedMissingCompressedData = false;
+			if (!bHasWarnedMissingCompressedData)
+			{
+				bHasWarnedMissingCompressedData = true;
+				UE_LOG(LogAnimation, Error,
+					TEXT("Failed to serialize bone data on load for AnimSequence '%s'; returning ref pose. ")
+					TEXT("Likely cause: a memory-mapped bulk-data chunk failed to install (IoStore On-Demand). ")
+					TEXT("Subsequent occurrences this session will be suppressed."),
+					*DataOwner->GetPathName());
+			}
+#endif
+		}
+
+#if WITH_EDITOR
+		// Mark as containing valid compressed data. Covers all deserialization paths (cooked load, DDC fetch, duplication).
+		bHasValidCompressedData = true;
+#endif
 	}
 	else if (Ar.IsSaving() || Ar.IsCountingMemory())
 	{
@@ -1500,7 +1731,7 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 			OptionalBulk.ClearBulkDataFlags(BULKDATA_ForceInlinePayload);
 			OptionalBulk.Serialize(Ar, DataOwner);
 #else
-			UE_LOG(LogAnimation, Fatal, TEXT("Can't save animation as bulk data in non-editor builds!"));
+			UE_LOGF(LogAnimation, Fatal, "Can't save animation as bulk data in non-editor builds!");
 #endif
 		}
 		else
@@ -1584,9 +1815,14 @@ void FCompressedAnimSequence::Reset()
 {
 	CompressedTrackToSkeletonMapTable.Empty();
 	IndexedCurveNames.Empty();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ClearCompressedBoneData();
 	ClearCompressedCurveData();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	CompressedRawDataSize = 0;
+#if WITH_EDITOR
+	bHasValidCompressedData = false;
+#endif
 }
 
 void FCompressedAnimSequence::ClearCompressedBoneData()
@@ -1605,7 +1841,8 @@ void FCompressedAnimSequence::ClearCompressedCurveData()
 bool FCompressedAnimSequence::IsValid(const UAnimSequence* AnimSequence, bool bLogInformation/*=false*/) const
 {
 #if WITH_EDITOR
-	return IsBoneDataValid(AnimSequence, bLogInformation) && IsCurveDataValid(AnimSequence, bLogInformation);
+	// Flag ensures data was fetched or locally compressed, catches default constructed FCompressedAnimSequence false-positive
+	return (bHasValidCompressedData || AnimSequence->GetOutermost()->HasAnyPackageFlags(PKG_Cooked)) && IsBoneDataValid(AnimSequence, bLogInformation) && IsCurveDataValid(AnimSequence, bLogInformation);
 #else
 	return true;
 #endif
@@ -1619,7 +1856,7 @@ bool FCompressedAnimSequence::IsBoneDataValid(const UAnimSequence* AnimSequence,
 	const bool bValidCompressedData = !bHasBoneTracks || bHasValidCompressedBoneData;
 	if(bLogInformation && !bValidCompressedData)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("%s: Num Bone Tracks: %i\nNum Curves: %i\nCompressed bone data: %i (%i)\nCompressed curve data %i\nValid additive: %i"), *AnimSequence->GetName(), AnimSequence->GetDataModelInterface()->GetNumBoneTracks(), AnimSequence->GetDataModelInterface()->GetNumberOfFloatCurves(), CompressedDataStructure != nullptr ? 1 : 0, CompressedTrackToSkeletonMapTable.Num(), CompressedCurveByteStream.Num() != 0 ? 1 : 0, AnimSequence->IsValidAdditive() ? 1 : 0);
+		UE_LOGF(LogAnimation, Warning, "%ls: Num Bone Tracks: %i\nNum Curves: %i\nCompressed bone data: %i (%i)\nCompressed curve data %i\nValid additive: %i", *AnimSequence->GetName(), AnimSequence->GetDataModelInterface()->GetNumBoneTracks(), AnimSequence->GetDataModelInterface()->GetNumberOfFloatCurves(), CompressedDataStructure != nullptr ? 1 : 0, CompressedTrackToSkeletonMapTable.Num(), CompressedCurveByteStream.Num() != 0 ? 1 : 0, AnimSequence->IsValidAdditive() ? 1 : 0);
 	}
 	return bValidCompressedData;
 #else
@@ -1636,30 +1873,13 @@ bool FCompressedAnimSequence::IsCurveDataValid(const UAnimSequence* AnimSequence
 
 	if(bLogInformation && !bValidCompressedData)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Num Curves: %i\nCompressed curve data %i\nValid additive: %i"), AnimSequence->GetDataModelInterface()->GetNumberOfFloatCurves(), CompressedCurveByteStream.Num() != 0 ? 1 : 0, AnimSequence->IsValidAdditive() ? 1 : 0);
+		UE_LOGF(LogAnimation, Warning, "Num Curves: %i\nCompressed curve data %i\nValid additive: %i", AnimSequence->GetDataModelInterface()->GetNumberOfFloatCurves(), CompressedCurveByteStream.Num() != 0 ? 1 : 0, AnimSequence->IsValidAdditive() ? 1 : 0);
 	}
 
 	return bValidCompressedData;
 #else
 	return true;
 #endif
-}
-
-void DecompressPose(FCompactPose& OutPose, const FCompressedAnimSequence& CompressedData, const FAnimExtractContext& ExtractionContext, USkeleton* SourceSkeleton, float SequenceLength, EAnimInterpolationType Interpolation, bool bIsBakedAdditive, FName RetargetSource, FName SourceName, const FRootMotionReset& RootMotionReset)
-{
-	const TArray<FTransform>& RetargetTransforms = SourceSkeleton->GetRefLocalPoses(RetargetSource);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FAnimSequenceDecompressionContext DecompressionContext(SequenceLength, Interpolation, SourceName, *CompressedData.CompressedDataStructure.Get(), SourceSkeleton->GetRefLocalPoses(), CompressedData.CompressedTrackToSkeletonMapTable);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	UE::Anim::Decompression::DecompressPose(OutPose, CompressedData, ExtractionContext, DecompressionContext, RetargetTransforms, RootMotionReset);
-}
-
-void DecompressPose(FCompactPose& OutPose, const FCompressedAnimSequence& CompressedData, const FAnimExtractContext& ExtractionContext, USkeleton* SourceSkeleton, float SequenceLength, EAnimInterpolationType Interpolation, bool bIsBakedAdditive, const TArray<FTransform>& RetargetTransforms, FName SourceName, const FRootMotionReset& RootMotionReset)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FAnimSequenceDecompressionContext DecompressionContext(SequenceLength, Interpolation, SourceName, *CompressedData.CompressedDataStructure.Get(), SourceSkeleton->GetRefLocalPoses(), CompressedData.CompressedTrackToSkeletonMapTable);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	UE::Anim::Decompression::DecompressPose(OutPose, CompressedData, ExtractionContext, DecompressionContext, RetargetTransforms, RootMotionReset);
 }
 
 FArchive& operator<<(FArchive& Ar, FCompressedOffsetData& D)

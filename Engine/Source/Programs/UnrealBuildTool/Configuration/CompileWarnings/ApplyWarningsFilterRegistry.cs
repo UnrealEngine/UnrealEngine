@@ -34,6 +34,7 @@ namespace UnrealBuildTool
 	[ToolChainVersionConstrainedFilter(FilterID.Version14Min, [14])]
 	[ToolChainVersionConstrainedFilter(FilterID.Version16Min, [16])]
 	[ToolChainVersionConstrainedFilter(FilterID.Version18Min, [18])]
+	[ToolChainVersionConstrainedFilter(FilterID.Version18Point1Min, [18, 1])]
 	[ToolChainVersionConstrainedFilter(FilterID.Version19Min, [19])]
 	[ToolChainVersionConstrainedFilter(FilterID.Version20Min, [20])]
 	[CppStandardConstrainedFilter(FilterID.Cpp20Min, CppStandardVersion.Cpp20)]

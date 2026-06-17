@@ -13,6 +13,12 @@
 
 class FArrangedChildren;
 
+template <>
+struct TWidgetTypeTraits<class SWrapBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * With EOrientation::Orient_Horizontal
  * Arranges widgets left-to-right.

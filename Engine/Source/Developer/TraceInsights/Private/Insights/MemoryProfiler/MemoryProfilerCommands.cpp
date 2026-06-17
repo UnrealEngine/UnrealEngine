@@ -4,7 +4,6 @@
 
 #include "DesktopPlatformModule.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
 
 // TraceInsights
 #include "Insights/InsightsManager.h"
@@ -17,23 +16,6 @@
 
 namespace UE::Insights::MemoryProfiler
 {
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// FMemoryProfilerMenuBuilder
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FMemoryProfilerMenuBuilder::AddMenuEntry(FMenuBuilder& MenuBuilder, const TSharedPtr< FUICommandInfo >& UICommandInfo, const FUIAction& UIAction)
-{
-	MenuBuilder.AddMenuEntry
-	(
-		UICommandInfo->GetLabel(),
-		UICommandInfo->GetDescription(),
-		UICommandInfo->GetIcon(),
-		UIAction,
-		NAME_None,
-		UICommandInfo->GetUserInterfaceType()
-	);
-}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // FMemoryProfilerCommands
@@ -90,45 +72,10 @@ UE_ENABLE_OPTIMIZATION_SHIP
 // Toggle Commands
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#define IMPLEMENT_TOGGLE_COMMAND(CmdName, IsEnabled, SetIsEnabled) \
-	\
-	void FMemoryProfilerActionManager::Map_##CmdName##_Global()\
-	{\
-		This->CommandList->MapAction(This->GetCommands().CmdName, CmdName##_Custom());\
-	}\
-	\
-	const FUIAction FMemoryProfilerActionManager::CmdName##_Custom() \
-	{\
-		FUIAction UIAction;\
-		UIAction.ExecuteAction = FExecuteAction::CreateRaw(this, &FMemoryProfilerActionManager::CmdName##_Execute);\
-		UIAction.CanExecuteAction = FCanExecuteAction::CreateRaw(this, &FMemoryProfilerActionManager::CmdName##_CanExecute);\
-		UIAction.GetActionCheckState = FGetActionCheckState::CreateRaw(this, &FMemoryProfilerActionManager::CmdName##_GetCheckState);\
-		return UIAction;\
-	}\
-	\
-	void FMemoryProfilerActionManager::CmdName##_Execute()\
-	{\
-		const bool b##IsEnabled = !This->IsEnabled();\
-		This->SetIsEnabled(b##IsEnabled);\
-	}\
-	\
-	bool FMemoryProfilerActionManager::CmdName##_CanExecute() const\
-	{\
-		return FInsightsManager::Get()->GetSession().IsValid();\
-	}\
-	\
-	ECheckBoxState FMemoryProfilerActionManager::CmdName##_GetCheckState() const\
-	{\
-		const bool b##IsEnabled = This->IsEnabled();\
-		return b##IsEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;\
-	}
-
-IMPLEMENT_TOGGLE_COMMAND(ToggleTimingViewVisibility, IsTimingViewVisible, ShowHideTimingView)
-IMPLEMENT_TOGGLE_COMMAND(ToggleMemInvestigationViewVisibility, IsMemInvestigationViewVisible, ShowHideMemInvestigationView)
-IMPLEMENT_TOGGLE_COMMAND(ToggleMemTagTreeViewVisibility, IsMemTagTreeViewVisible, ShowHideMemTagTreeView)
-IMPLEMENT_TOGGLE_COMMAND(ToggleModulesViewVisibility, IsModulesViewVisible, ShowHideModulesView)
-
-#undef IMPLEMENT_TOGGLE_COMMAND
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FMemoryProfilerActionManager, This, ToggleTimingViewVisibility, IsTimingViewVisible, ShowHideTimingView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FMemoryProfilerActionManager, This, ToggleMemInvestigationViewVisibility, IsMemInvestigationViewVisible, ShowHideMemInvestigationView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FMemoryProfilerActionManager, This, ToggleMemTagTreeViewVisibility, IsMemTagTreeViewVisible, ShowHideMemTagTreeView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FMemoryProfilerActionManager, This, ToggleModulesViewVisibility, IsModulesViewVisible, ShowHideModulesView)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

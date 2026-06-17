@@ -133,7 +133,7 @@ half GetSpecularOcclusion(half NoV, half RoughnessSq, half AO)
 	return saturate( pow( NoV + AO, RoughnessSq ) - 1 + AO );
 }
 
-float3 GetLookupVectorForBoxCapture(float3 ReflectionVector, float3 WorldPosition, float4 BoxCapturePositionAndRadius, float4x4 RelativeWorldToBox, float4 BoxScales, float3 LocalCaptureOffset, out float DistanceAlpha)
+float3 GetLookupVectorForBoxCapture(float3 ReflectionVector, float3 WorldPosition, float4 BoxCapturePositionAndRadius, float4x4 RelativeWorldToBox, float4 BoxScales, float3 LocalCaptureOffset, float NormalAdjust, out float DistanceAlpha)
 {
 	// Transform the ray into the local space of the box, where it is an AABB with mins at -1 and maxs at 1
 	float3 LocalRayStart		= mul(float4(WorldPosition - BoxCapturePositionAndRadius.xyz, 1), RelativeWorldToBox).xyz;
@@ -142,9 +142,9 @@ float3 GetLookupVectorForBoxCapture(float3 ReflectionVector, float3 WorldPositio
 	float3 InvRayDir = rcp(LocalRayDirection);
 	
 	//find the ray intersection with each of the 3 planes defined by the minimum extrema.
-	float3 FirstPlaneIntersections = -InvRayDir - LocalRayStart * InvRayDir;
+	float3 FirstPlaneIntersections = InvRayDir * (-1.0 - LocalRayStart);
 	//find the ray intersection with each of the 3 planes defined by the maximum extrema.
-	float3 SecondPlaneIntersections = InvRayDir - LocalRayStart * InvRayDir;
+	float3 SecondPlaneIntersections = InvRayDir * (1.0 - LocalRayStart);
 	//get the furthest of these intersections along the ray
 	float3 FurthestPlaneIntersections = max(FirstPlaneIntersections, SecondPlaneIntersections);
 
@@ -158,10 +158,42 @@ float3 GetLookupVectorForBoxCapture(float3 ReflectionVector, float3 WorldPositio
 	// Compute the distance from the receiving pixel to the box for masking
 	// Apply local to world scale to take scale into account without transforming back to world space
 	// Shrink the box by the transition distance (BoxScales.w) so that the fade happens inside the box influence area	
-	float BoxDistance = ComputeDistanceFromBoxToPoint(-(BoxScales.xyz - .5f * BoxScales.w), BoxScales.xyz - .5f * BoxScales.w, LocalRayStart * BoxScales.xyz);
+	float BoxDistance = ComputeDistanceFromBoxToPoint(-(BoxScales.xyz - .5f * (BoxScales.w + NormalAdjust)), BoxScales.xyz - .5f * (BoxScales.w + NormalAdjust), LocalRayStart * BoxScales.xyz);
 
 	// Setup a fade based on receiver distance to the box, hides the box influence shape
 	DistanceAlpha = 1.0 - smoothstep(0, .7f * BoxScales.w, BoxDistance);
+
+	return ProjectedCaptureVector;
+}
+
+// Version of function above for diffuse irradiance direction calculation.  Includes an intersection distance clamp to solve artifacts
+// near the box boundary, and leaves out unused DistanceAlpha computation.
+float3 GetLookupVectorForBoxCaptureDiffuse(float3 NormalVector, float3 WorldPosition, float4 BoxCapturePositionAndRadius, float4x4 RelativeWorldToBox, float4 BoxScales, float3 LocalCaptureOffset)
+{
+	// Transform the ray into the local space of the box, where it is an AABB with mins at -1 and maxs at 1
+	float3 LocalRayStart = mul(float4(WorldPosition - BoxCapturePositionAndRadius.xyz, 1), RelativeWorldToBox).xyz;
+	float3 LocalRayDirection = mul(float4(NormalVector, 0), RelativeWorldToBox).xyz;
+
+	float3 InvRayDir = rcp(LocalRayDirection);
+	
+	//find the ray intersection with each of the 3 planes defined by the minimum extrema.
+	float3 FirstPlaneIntersections = InvRayDir * (-1.0 - LocalRayStart);
+	//find the ray intersection with each of the 3 planes defined by the maximum extrema.
+	float3 SecondPlaneIntersections = InvRayDir * (1.0 - LocalRayStart);
+	//get the furthest of these intersections along the ray
+	float3 FurthestPlaneIntersections = max(FirstPlaneIntersections, SecondPlaneIntersections);
+
+	//clamp the intersections to be between RayOrigin and RayEnd on the ray
+	float Intersection = min(FurthestPlaneIntersections.x, min(FurthestPlaneIntersections.y, FurthestPlaneIntersections.z));
+
+	// Apply an arbitrary minimum to the intersection distance, to avoid artifacts for points near the boundary (with short
+	// intersection distances).  This effectively biases ProjectedCaptureVector towards "NormalVector" in such cases, at a
+	// minimum additional ALU cost.  An "add" was also tried, but this produced better visual results.
+	Intersection = max(Intersection, 1000.0);
+	
+	// Compute the reprojected vector
+	float3 IntersectPosition = WorldPosition + Intersection * NormalVector;
+	float3 ProjectedCaptureVector = IntersectPosition - (BoxCapturePositionAndRadius.xyz + LocalCaptureOffset);
 
 	return ProjectedCaptureVector;
 }

@@ -8,6 +8,7 @@
 
 #include "CoreMinimal.h"
 #include "RigVMSettings.h"
+#include "RigVMFunctions/Math/RigVMMathLibrary.h"
 #include "Rigs/RigHierarchyDefines.h"
 #include "ControlRigGizmoLibrary.h"
 
@@ -16,6 +17,8 @@
 #endif
 
 #include "ControlRigSettings.generated.h"
+
+#define UE_API CONTROLRIG_API
 
 class UStaticMesh;
 class UControlRig;
@@ -37,6 +40,18 @@ enum class EMultiRigTreeDisplayMode
 	SelectedModules // show only modules with selected controls (for modular rigs)
 };
 
+UENUM()
+enum class EModularRigHierarchyEditorConnectorVisibilityFlags : uint8
+{
+	ShowPrimaryConnectors = 1,
+	ShowSecondaryConnectors = 1 << 1,
+	ShowOptionalConnectors = 1 << 2,
+	ShowUnresolvedConnectors = 1 << 3,
+
+	Default = ShowPrimaryConnectors | ShowUnresolvedConnectors
+};
+ENUM_CLASS_FLAGS(EModularRigHierarchyEditorConnectorVisibilityFlags);
+
 /**
  * Default ControlRig settings.
  */
@@ -51,11 +66,11 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Shapes)
 	TSoftObjectPtr<UControlRigShapeLibrary> DefaultShapeLibrary;
 
-	UPROPERTY(EditAnywhere, config, Category = ModularRigging, meta=(AllowedClasses="/Script/ControlRigDeveloper.ControlRigBlueprint"))
+	UPROPERTY(EditAnywhere, config, Category = ModularRigging, meta=(AllowedClasses="/Script/ControlRigDeveloper.ControlRigBlueprint, /Script/ControlRig.ControlRigBlueprintGeneratedClass"))
 	FSoftObjectPath DefaultRootModule;
 #endif
-	
-	static UControlRigSettings * Get() { return GetMutableDefault<UControlRigSettings>(); }
+
+	static UControlRigSettings* Get() { return GetMutableDefault<UControlRigSettings>(); }
 };
 
 /**
@@ -135,6 +150,12 @@ public:
 	bool bShowSchematicViewInModularRig;
 
 	/**
+	 * When set to true, only shows empty sockets in the schematic viewport
+	 */
+	UPROPERTY(EditAnywhere, config, Category = Viewport)
+	bool bSchematicViewportShowEmptySocketsOnly = true;
+
+	/**
 	 * Option to toggle displaying the stacked hierarchy items.
 	 * Note that changing this option potentially requires to re-open the editors in question. 
 	 */
@@ -184,8 +205,63 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Outliner)
 	bool bFocusOnSelection;
 
-#endif
+	/** Whether to show all nulls in the hierarchy */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
+	bool bDisplayNulls = false;
+
+	/** Should we show sockets in the viewport */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
+	bool bDisplaySockets = false;
+
+	/** When true, controls are hidden in editor */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings", meta = (EditCondition = "!bHideControlShapes"))
+	bool bHideControlShapes = false;
+
+	/** Determines if controls should be rendered on top of other controls */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings", meta = (EditCondition = "!bHideControlShapes"))
+	bool bShowControlsAsOverlay = false;
+
+	/** Should we show axes for the selected elements */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
+	bool bDisplayAxesOnSelection = true;
+
+	/** The scale for axes to draw on the selection */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
+	float AxisScale = 10.f;
+
+	/** The mirror settings to use when mirroring rig elements */
+	UPROPERTY(config)
+	FRigVMMirrorSettings MirrorSettings;
+
+	/** Hidden columns in the modular rig hierarchy tree view */
+	UPROPERTY(config)
+	TArray<FName> ModularRigHierarchyHiddenColums = { "ModuleClass", "ModuleTags" };
+
+	/** When true the Event Queue is reset to Forward Solve after compiling */
+	UPROPERTY(config)
+	bool bCompileResetsEventQueue = true;
+	
+private:
+	/**
+	 * Visibility flags for different types of connectors in the rig hierarchy.
+	 * Private since UProperties don't serialize enum flags correctly, hence flags are stored as uint8. Use related methods to access.
+	 */
+	UPROPERTY(config)
+	uint8 ModularRigHierarchyConnectorVisibilityFlags = static_cast<uint8>(EModularRigHierarchyEditorConnectorVisibilityFlags::Default);
+
+#endif // WITH_EDITORONLY_DATA
+
+public:
 #if WITH_EDITOR
+	/** Gets the modular rig hierarchy connector visibility flags */
+	UE_API EModularRigHierarchyEditorConnectorVisibilityFlags GetModularRigHierarchyConnectorVisibilityFlags() const;
+
+	/** Returns true if these settings have any modular rig hierarchy connector visibility flags */
+	UE_API bool HasAnyModularRigHierarchyConnectorVisibilityFlags(const EModularRigHierarchyEditorConnectorVisibilityFlags Flags) const;
+
+	/** Sets the modular rig hierarchy connector visibility flags */
+	UE_API void SetModularRigHierarchyConnectorVisibilityFlags(const EModularRigHierarchyEditorConnectorVisibilityFlags Flags);
+
 	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 	{
 		Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -198,9 +274,9 @@ public:
 		
 		OnSettingChanged().Broadcast(this, PropertyChangedEvent);
 	}
-#endif
+#endif // WITH_EDITOR
 
 	static UControlRigEditorSettings * Get() { return GetMutableDefault<UControlRigEditorSettings>(); }
 };
 
-
+#undef UE_API

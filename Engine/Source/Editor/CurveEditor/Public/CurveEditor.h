@@ -58,6 +58,8 @@ struct FCurveEditorInitParams;
 struct FCurveEditorSnapMetrics;
 struct FGeometry;
 namespace UE::CurveEditor { class FSelectionCleanser; }
+namespace UE::CurveEditor { struct FCurveModelIdCache; }
+namespace UE::CurveEditor { class FResolveCurveModelPasskey; }
 
 DECLARE_DELEGATE_OneParam(FOnSetBoolean, bool)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnActiveToolChanged, FCurveEditorToolID)
@@ -147,6 +149,8 @@ public:
 	UE_API virtual int32 GetSupportedTangentTypes();
 
 	UE::CurveEditor::FTransactionManager* GetTransactionManager() const { return TransactionManager.Get(); }
+	/** @return Metadata cache for reusing FCurveModelIDs when re-adding curves. For now, not API exported as it's for internal CurveEditor use only. */
+	UE::CurveEditor::FCurveModelIdCache* GetCurveMetaDataCache() const { return CurveModelIdCache.Get(); }
 
 public:
 
@@ -266,9 +270,12 @@ public:
 	UE_API void SnapToSelectedKey();
 
 	/** Selection range for ie. looping playback */
-	UE_API void SetSelectionRangeStart();
-	UE_API void SetSelectionRangeEnd();
-	UE_API void ClearSelectionRange();
+	UE_DEPRECATED(5.8, "SetSelectionRangeStart is no longer specialized for the Curve Editor")
+	UE_API void SetSelectionRangeStart() {}
+	UE_DEPRECATED(5.8, "SetSelectionRangeEnd is no longer specialized for the Curve Editor")
+	UE_API void SetSelectionRangeEnd() {}
+	UE_DEPRECATED(5.8, "ClearSelectionRange is no longer specialized for the Curve Editor")
+	UE_API void ClearSelectionRange() {}
 
 	/** Selection */
 	UE_API void SelectAllKeys();
@@ -280,18 +287,28 @@ public:
 	/** Toggle the expansion state of the selected nodes or all nodes if none selected */
 	UE_API void ToggleExpandCollapseNodes(bool bRecursive);
 
+	/** Expand all nodes in the tree */
+	UE_API void ExpandAllNodes();
+
+	/** Collapse all nodes in the tree */
+	UE_API void CollapseAllNodes();
+
+	/** Sort all nodes in the tree */
+	UE_API void SortAllNodes();
+
 	/**
 	 * Find a curve by its ID
 	 *
 	 * @return a ptr to the curve if found, nullptr otherwise
 	 */
 	UE_API FCurveModel* FindCurve(FCurveModelID CurveID) const;
+	
 	/**
 	* Add a new curve to this editor
 	*/
 	UE_API FCurveModelID AddCurve(TUniquePtr<FCurveModel>&& InCurve);
 	UE_API FCurveModelID AddCurveForTreeItem(TUniquePtr<FCurveModel>&& InCurve, FCurveEditorTreeItemID TreeItemID);
-
+	
 	/**
 	* Remove a curve from this editor.
 	*/
@@ -590,6 +607,16 @@ public:
 	UE_API void DeleteSelection();
 
 	/**
+	 * Reset selected keys to their curve's default value, for curves that support it.
+	 */
+	UE_API void ResetSelectedKeysToDefaultValues();
+
+	/**
+	 * Returns true if any selected key belongs to a curve that has a default value.
+	 */
+	UE_API bool CanResetSelectedKeysToDefaultValues() const;
+
+	/**
 	 * Flatten the tangents on the selected keys
 	 */
 	UE_API void FlattenSelection();
@@ -765,6 +792,25 @@ protected:
 	
 	/** Makes sure that selection does not reference stale FKeyHandles or FCurveModelIds, i.e. after undo or an operation has removed keys. */
 	TPimplPtr<UE::CurveEditor::FSelectionCleanser> SelectionCleanser;
+
+	/**
+	 * Tries to re-use FCurveModelIDs when the conceptually same FCurveModel is added back to FCurveEditor using AddCurve.
+	 * @see FCurveModelIdCache.
+	 */
+	TPimplPtr<UE::CurveEditor::FCurveModelIdCache> CurveModelIdCache;
+
+private:
+
+	friend class UE::CurveEditor::FResolveCurveModelPasskey;
+	
+	/**
+	 * Internally used for editing FCurveModels after they've been removed FCurveEditor::CurveData (e.g. once they're no longer visible).
+	 * Important for applying undo / redo commands on curves that are not visible when the user issues the undo / redo operation.
+	 */
+	UE::CurveEditor::FResolveCurveModelDelegate ResolveCurveModelDelegate;
+	
+	/** Tries to re-create a FCurveModel that was in this FCurveEditor previously but has since been removed. */
+	TUniquePtr<FCurveModel> ResolveCurve(const FCurveModelID& InCurveID) const;
 
 private:
 

@@ -32,6 +32,7 @@
 #include "LevelEditorViewport.h"
 #include "EditorModes.h"
 #include "LevelEditor.h"
+#include "LevelEditorInternalTools.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "AssetSelection.h"
 #include "LevelEditorActions.h"
@@ -71,6 +72,9 @@ public:
 	 * @param MenuBuilder	The menu to add items to
 	 */
 	static void FillActorVisibilityMenu(UToolMenu* Menu);
+
+	/** Fills in menu options for typed element visibility menu */
+	static void FillElementVisibilityMenu(UToolMenu* Menu);
 
 	/**
 	 * Fills in menu options for the actor level menu
@@ -369,13 +373,20 @@ void FLevelEditorContextMenu::RegisterActorContextMenu()
 			LevelEditorCreateActorMenu::FillAddReplaceContextMenuSections(Section, LevelEditorContext);
 		}
 		
+		if(FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" ).GetCanUsePropertyMatrix() 
+			&& NumSelectedActors >= 2)
 		{
-			if(FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" ).GetCanUsePropertyMatrix() && NumSelectedActors >= 2)
+			// Options that relate to bulk editing assets
+			// In most cases, you DO NOT want to extend this section; look at ActorUETools or ActorTypeTools below
+			
+			// Figure out whether the selected actors are actually the same thing we would see in a detail panel,
+			//  or whether they are actually stand-ins for some non-actors.
+			bool bDetailsObjectsAreNotActors = InternalEditorLevelLibrary::DoesDetailSelectionContainNonActorsOrComponents(LevelEditorContext->CurrentSelection);
+
+			if (!bDetailsObjectsAreNotActors || FPropertyEditorModule::CVarAllowPropertyMatrixForNonActors.GetValueOnAnyThread())
 			{
-				// Options that relate to bulk editing assets
-				// In most cases, you DO NOT want to extend this section; look at ActorUETools or ActorTypeTools below
 				FToolMenuSection& Section = InMenu->AddSection("ActorBulkEdit", LOCTEXT("ActorBulkEditHeading", "Bulk Editing"));
-				
+
 				Section.AddMenuEntry(
 					FLevelEditorCommands::Get().OpenSelectionInPropertyMatrix,
 					TAttribute<FText>(), // use command's label
@@ -383,16 +394,25 @@ void FLevelEditorContextMenu::RegisterActorContextMenu()
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "DetailsView.EditRawProperties")
 				);
 
-				Section.AddSubMenu(
-					"BulkEditComponentsSubmenu",
-					LOCTEXT("BulkEditComponentsSubmenuName", "Edit Components in the Property Matrix"),
-					LOCTEXT("BulkEditComponentsSubmenuTooltip", "Bulk Edit any editable components that are common between the selected actors in the Property Matrix"),
-					FNewToolMenuDelegate::CreateStatic(&FLevelEditorContextMenuImpl::FillBulkEditComponentsMenu),
-					FUIAction(),
-					EUserInterfaceActionType::Button,
-					false, // default value
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "DetailsView.EditRawProperties")
-				);
+				// The previous entry for opening the selection in the property matrix works even in cases where 
+				//  the selected actors are stand-ins for something different that is editable (since the true 
+				//  targets will be gotten via ITypedElementDetailsInterface). On the other hand, editing components
+				//  of the selection is harder to generalize in a way that is overridable by plugins. So, we will
+				//  not add this entry in that case. A plugin that uses stand-in actors can add its own "Edit Components"
+				//  entry if it likes.
+				if (!bDetailsObjectsAreNotActors)
+				{
+					Section.AddSubMenu(
+						"BulkEditComponentsSubmenu",
+						LOCTEXT("BulkEditComponentsSubmenuName", "Edit Components in the Property Matrix"),
+						LOCTEXT("BulkEditComponentsSubmenuTooltip", "Bulk Edit any editable components that are common between the selected actors in the Property Matrix"),
+						FNewToolMenuDelegate::CreateStatic(&FLevelEditorContextMenuImpl::FillBulkEditComponentsMenu),
+						FUIAction(),
+						EUserInterfaceActionType::Button,
+						false, // default value
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "DetailsView.EditRawProperties")
+					);
+				}
 			}
 		}
 
@@ -462,6 +482,10 @@ void FLevelEditorContextMenu::RegisterActorContextMenu()
 								FText::Format(LOCTEXT("PilotActor", "Pilot '{0}'"), FText::FromString(SelectedActors[0]->GetActorLabel()))
 								);
 						}
+
+						// Only allowed on actor with bCanPlayFromHere = true
+						FToolMenuEntry& PlayFromHereEntry = Section.AddMenuEntry(FLevelEditorCommands::Get().PlayFromHere);
+						PlayFromHereEntry.Visibility = FIsActionButtonVisible::CreateStatic(&FLevelEditorActionCallbacks::PlayFromHere_IsVisible);
 					}
 				}
 			}
@@ -588,12 +612,8 @@ void FLevelEditorContextMenu::RegisterActorContextMenu()
 				// Only extend if above PlayFromHere option isn't available
 				if (!FLevelEditorActionCallbacks::PlayFromHere_IsVisible())
 				{
-					// Note: not using a command for play from here since it requires a mouse click
-					FUIAction PlayFromHereAction(
-						FExecuteAction::CreateStatic(&FPlayWorldCommandCallbacks::StartPlayFromHere));
-
 					const FText PlayFromHereLabel = GEditor->OnlyLoadEditorVisibleLevelsInPIE() ? LOCTEXT("PlayFromHereVisible", "Play From Here (visible levels)") : LOCTEXT("PlayFromHere", "Play From Here");
-					Section.AddMenuEntry(NAME_None, PlayFromHereLabel, LOCTEXT("PlayFromHere_ToolTip", "Starts a game preview from the clicked location"), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Play"), PlayFromHereAction);
+					Section.AddMenuEntry(FLevelEditorCommands::Get().PlayFromHere, PlayFromHereLabel);
 				}
 			}
 
@@ -620,18 +640,136 @@ void FLevelEditorContextMenu::RegisterElementContextMenu()
 	UToolMenu* Menu = ToolMenus->RegisterMenu("LevelEditor.ElementContextMenu");
 	Menu->AddDynamicSection("ElementContextMenuDynamic", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
 	{
+		ULevelEditorContextMenuContext* LevelEditorContext = InMenu->FindContext<ULevelEditorContextMenuContext>();
+		if (!LevelEditorContext || !LevelEditorContext->LevelEditor.IsValid())
 		{
-			FToolMenuSection& Section = InMenu->AddSection("ElementEditActions", LOCTEXT("ElementEditActions", "Edit"));
-			FLevelEditorContextMenuImpl::FillEditMenu(InMenu, &Section);
+			return;
+		}
+
+		// This menu will mostly follow FLevelEditorContextMenu::RegisterActorContextMenu as more support for
+		//  non-actors is added.
+
+		{
+			// Options that affect the current viewport.
+			FToolMenuSection& Section = InMenu->AddSection("ElementViewOptions", LOCTEXT("ViewOptionsHeading", "View Options"));
+			const FVector* ClickLocation = &GEditor->ClickLocation;
+
+			Section.AddMenuEntry(
+				FEditorViewportCommands::Get().FocusViewportToSelection,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FrameActor")
+			);
+
+			// This keys off the mouse position so can only appear in the viewport
+			if (LevelEditorContext->ContextType == ELevelEditorMenuContext::Viewport)
+			{
+				FUIAction GoHereAction;
+				GoHereAction.ExecuteAction = FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::GoHere_Clicked, ClickLocation);
+				Section.AddMenuEntry(
+					FLevelEditorCommands::Get().GoHere,
+					TAttribute<FText>(),
+					TAttribute<FText>(),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Actors.GoHere")
+				);
+			}
+
+			Section.AddMenuEntry(
+				FLevelEditorCommands::Get().SnapCameraToObject,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Actors.SnapViewToObject")
+			);
+
+			Section.AddMenuEntry(
+				FLevelEditorCommands::Get().SnapObjectToCamera,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Actors.SnapObjectToView")
+			);
+
+			// TODO: Support piloting like we do for actors. This requires changes to viewport code.
 		}
 
 		{
-			FToolMenuSection& Section = InMenu->AddSection("ElementLevelActions", LOCTEXT("ElementLevelActions", "Level"));
+			// Options for editing, transforming, and manipulating this element
+			FToolMenuSection& Section = InMenu->AddSection("ElementOptions", LOCTEXT("ElementOptionsHeading", "Element Options"));
+
+			// TODO: Duplicate and Rename in this submenu still need implementing. Duplicate requires implementing
+			//  UEntityElementWorldInterface::DuplicateElements, whereas Rename requires support from the outliner,
+			//  as the outliner requires something to be selected in it.
+			Section.AddSubMenu(
+				"EditSubMenu",
+				LOCTEXT("EditSubMenu", "Edit"),
+				FText::GetEmpty(),
+				FNewToolMenuDelegate::CreateStatic(&FLevelEditorContextMenuImpl::FillEditMenu),
+				false, // default value
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"));
+
+			Section.AddSubMenu(
+				"VisibilitySubMenu",
+				LOCTEXT("VisibilityElementSubMenu", "Visibility"),
+				LOCTEXT("VisibilityElementSubMenu_ToolTip", "Selected element visibility options"),
+				FNewToolMenuDelegate::CreateStatic(&FLevelEditorContextMenuImpl::FillElementVisibilityMenu),
+				false, // default value
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Visibility"));
+
 			Section.AddSubMenu(
 				"TransformSubMenu",
-				LOCTEXT("TransformSubMenu", "Transform"),
-				LOCTEXT("TransformSubMenu_ToolTip_Element", "Element transform utils"),
-				FNewToolMenuDelegate::CreateStatic(&FLevelEditorContextMenuImpl::FillTransformMenu));
+				LOCTEXT("TransformElementSubMenu", "Transform"),
+				LOCTEXT("TransformElementSubMenu_ToolTip", "Element transform utils"),
+				FNewToolMenuDelegate::CreateStatic(&FLevelEditorContextMenuImpl::FillTransformMenu),
+				false, // default value
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Transform"));
+
+			Section.AddSubMenu(
+				"SnapAlignSubMenu",
+				LOCTEXT("SnapAlignElementSubMenu", "Snapping"),
+				LOCTEXT("SnapAlignElementSubMenu_ToolTip", "Element snap/align utils"),
+				FNewToolMenuDelegate::CreateStatic(&FLevelEditorContextMenuImpl::FillSnapAlignMenu),
+				false, // default value
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Snap"));
+
+			Section.AddSubMenu(
+				"PivotSubMenu",
+				LOCTEXT("PivotElementSubMenu", "Pivot"),
+				LOCTEXT("PivotElementSubMenu_ToolTip", "Element pivoting utils"),
+				FNewToolMenuDelegate::CreateStatic(&FLevelEditorContextMenuImpl::FillPivotMenu),
+				false, // default value
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.SetShowPivot"));
+
+			// TODO: Attach/detach requires additional support. Attach, in particular, requires ability to show
+			//  elements to which attachment is possible.
+			//Section.AddSubMenu(
+			//	"ElementAttachToSubMenu",
+			//	LOCTEXT("ElementAttachToSubMenu", "Attach To"),
+			//	LOCTEXT("ElementAttachToSubMenu_ToolTip", "Attach Element as child"),
+			//	FNewToolMenuDelegate::CreateStatic(&FLevelEditorContextMenuImpl::FillActorMenu),
+			//	false, // default value
+			//	FSlateIcon(FAppStyle::GetAppStyleSetName(), "Actors.Attach"));
+			//Section.AddMenuEntry(
+			//	FLevelEditorCommands::Get().DetachFromParent,
+			//	TAttribute<FText>(), // Use command title
+			//	TAttribute<FText>(), // Use command tooltip
+			//	FSlateIcon(FAppStyle::GetAppStyleSetName(), "Actors.Detach"));
+		}
+			
+		// General-purpose extension point for tools that apply to many types of elements, analogous to ActorUETools
+		if (LevelEditorContext->ContextType == ELevelEditorMenuContext::MainMenu)
+		{
+			FToolMenuSection& Section = InMenu->AddSection("ElementUETools", LOCTEXT("UEToolsHeading", "UE Tools"));
+		}
+
+		// General-purpose extension point for tools that only appear for certain types of elements, analogous to ActorTypeTools
+		FToolMenuSection& ElementTypeToolsSection = InMenu->AddSection("ElementTypeTools");
+
+		{
+			// Play from here
+			// TODO: May someday support custom play-from-here behavior the way that some actors do, and
+			//  may someday support simulation changes
+			FToolMenuSection& Section = InMenu->AddSection("ElementPreview", LOCTEXT("PreviewHeading", "Preview"));
+			const FText PlayFromHereLabel = GEditor->OnlyLoadEditorVisibleLevelsInPIE() ? LOCTEXT("PlayFromHereVisible", "Play From Here (visible levels)") : LOCTEXT("PlayFromHere", "Play From Here");
+			Section.AddMenuEntry(FLevelEditorCommands::Get().PlayFromHere, PlayFromHereLabel);
 		}
 	}));
 }
@@ -714,6 +852,39 @@ void FLevelEditorContextMenu::RegisterEmptySelectionContextMenu()
 			}
 		}
 	}));
+}
+
+void FLevelEditorContextMenu::RegisterAsDerivedMenu(FName MenuNameToUse, FName BaseMenuName, const FToolMenuInsert& InsertLocation)
+{
+	UToolMenus* ToolMenus = UToolMenus::Get();
+	if (!ensure(ToolMenus))
+	{
+		return;
+	}
+
+	if (!ToolMenus->IsMenuRegistered(MenuNameToUse))
+	{
+		// Inherit from the passed-in context
+		UToolMenu* Menu = ToolMenus->RegisterMenu(MenuNameToUse, BaseMenuName);
+
+		// Add everything that we would show in the level editor context menu
+		FToolMenuSection& Section = Menu->AddDynamicSection("LevelEditorContextMenu", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+		{
+			ULevelEditorContextMenuContext* LevelEditorContext = InMenu->FindContext<ULevelEditorContextMenuContext>();
+			if (!LevelEditorContext)
+			{
+				return;
+			}
+
+			FName LevelContextMenuName = FLevelEditorContextMenu::GetContextMenuName(ELevelEditorMenuContext::SceneOutliner, LevelEditorContext->CurrentSelection);
+			if (LevelContextMenuName != NAME_None)
+			{
+				UToolMenu* OtherMenu = UToolMenus::Get()->GenerateMenu(LevelContextMenuName, InMenu->Context);
+				InMenu->Sections.Append(OtherMenu->Sections);
+			}
+		}));
+		Section.InsertPosition = InsertLocation;
+	}
 }
 
 FName FLevelEditorContextMenu::GetContextMenuName(ELevelEditorMenuContext ContextType, const UTypedElementSelectionSet* InSelectionSet)
@@ -1067,7 +1238,7 @@ void FLevelEditorContextMenu::BuildGroupMenu(FToolMenuSection& Section, const FS
 	}
 }
 
-void FLevelEditorContextMenuImpl::FillActorVisibilityMenu(UToolMenu* Menu)
+void FLevelEditorContextMenuImpl::FillElementVisibilityMenu(UToolMenu* Menu)
 {
 	{
 		FToolMenuSection& Section = Menu->AddSection("VisibilitySelected", LOCTEXT("VisibilitySelectedHeader", "Selection"));
@@ -1084,6 +1255,11 @@ void FLevelEditorContextMenuImpl::FillActorVisibilityMenu(UToolMenu* Menu)
 		Section.AddMenuEntry(FLevelEditorCommands::Get().ShowSelectedOnly);
 		Section.AddMenuEntry(FLevelEditorCommands::Get().ShowAll);
 	}
+}
+
+void FLevelEditorContextMenuImpl::FillActorVisibilityMenu(UToolMenu* Menu)
+{
+	FillElementVisibilityMenu(Menu);
 
 	{
 		FToolMenuSection& Section = Menu->AddSection("VisibilityStartup", LOCTEXT("VisibilityStartupHeader", "Startup"));
@@ -1154,25 +1330,22 @@ void FLevelEditorContextMenuImpl::FillTransformMenu(UToolMenu* Menu)
 			Section.AddMenuEntry(FLevelEditorCommands::Get().DeltaTransformToActors);
 		}
 
-		if (LevelEditorContext->CurrentSelection->HasSelectedObjects<AActor>())
+		FToolMenuSection& Section = Menu->AddSection("MirrorLock");
+
+		if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
 		{
-			FToolMenuSection& Section = Menu->AddSection("MirrorLock");
-
-			if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
-			{
-				Section.AddMenuEntry(FLevelEditorCommands::Get().MirrorActorY);
-				Section.AddMenuEntry(FLevelEditorCommands::Get().MirrorActorZ);
-				Section.AddMenuEntry(FLevelEditorCommands::Get().MirrorActorX);
-			}
-			else
-			{
-				Section.AddMenuEntry(FLevelEditorCommands::Get().MirrorActorX);
-				Section.AddMenuEntry(FLevelEditorCommands::Get().MirrorActorY);
-				Section.AddMenuEntry(FLevelEditorCommands::Get().MirrorActorZ);
-			}
-
-			Section.AddMenuEntry(FLevelEditorCommands::Get().LockActorMovement);
+			Section.AddMenuEntry(FLevelEditorCommands::Get().MirrorActorY);
+			Section.AddMenuEntry(FLevelEditorCommands::Get().MirrorActorZ);
+			Section.AddMenuEntry(FLevelEditorCommands::Get().MirrorActorX);
 		}
+		else
+		{
+			Section.AddMenuEntry(FLevelEditorCommands::Get().MirrorActorX);
+			Section.AddMenuEntry(FLevelEditorCommands::Get().MirrorActorY);
+			Section.AddMenuEntry(FLevelEditorCommands::Get().MirrorActorZ);
+		}
+
+		Section.AddMenuEntry(FLevelEditorCommands::Get().LockActorMovement);
 	}
 }
 

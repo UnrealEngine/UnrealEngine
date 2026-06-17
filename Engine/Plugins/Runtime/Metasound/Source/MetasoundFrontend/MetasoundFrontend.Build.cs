@@ -22,9 +22,16 @@ namespace UnrealBuildTool.Rules
 					"JsonUtilities",
 					"Serialization",
 					"SignalProcessing",
-					"MetasoundGraphCore"
+					"MetasoundGraphCore",
+					"AudioChannelAgnosticCore",
 				}
 			);
+			
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"Projects",	// For IPluginManager
+				});
 
 			if (Target.bBuildWithEditorOnlyData)
 			{
@@ -47,6 +54,9 @@ namespace UnrealBuildTool.Rules
 
 			PrivateDefinitions.Add("METASOUND_PLUGIN=Metasound");
 			PrivateDefinitions.Add("METASOUND_MODULE=MetasoundFrontend");
+
+			// Disable experimental warnings
+			bValidateExperimentalApi = false;
 		}
 	}
 }

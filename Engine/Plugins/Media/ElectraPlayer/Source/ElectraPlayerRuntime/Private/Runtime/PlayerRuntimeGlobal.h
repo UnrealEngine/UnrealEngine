@@ -8,7 +8,7 @@
 namespace Electra
 {
 	struct Configuration
-	{	
+	{
 		TMap<FString, bool>	EnabledAnalyticsEvents;
 	};
 
@@ -28,6 +28,9 @@ namespace Electra
 	//! Check if an analytics event is enabled
 	bool IsAnalyticsEventEnabled(const FString& AnalyticsEventName);
 
+	//! Returns if all decoders must be suspended when the application goes into background mode,
+	//! either because of platform requirements or because of ini settings.
+	bool MustSuspendDecodersInBackground(bool bInDecoderPreference);
 
 	//! Application termination
 	struct FApplicationTerminationHandler

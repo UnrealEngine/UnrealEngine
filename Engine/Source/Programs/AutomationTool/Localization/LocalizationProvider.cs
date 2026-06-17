@@ -56,10 +56,10 @@ namespace EpicGames.Localization
 		public void CalculateSplitPlatformNames(string RootWorkingDirectory)
 		{
 			// Is this isn't a single culture import/export, then also check for split platform sub-folders
-			var NewSplitPlatformNames = new List<string>();
+			List<string> NewSplitPlatformNames = new List<string>();
 			if (bUseCultureDirectory)
 			{
-				var PlatformSourceDirectory = new DirectoryReference(CommandUtils.CombinePaths(RootWorkingDirectory, DestinationPath, PlatformLocalizationFolderName));
+				DirectoryReference PlatformSourceDirectory = new DirectoryReference(CommandUtils.CombinePaths(RootWorkingDirectory, DestinationPath, PlatformLocalizationFolderName));
 				if (DirectoryReference.Exists(PlatformSourceDirectory))
 				{
 					foreach (DirectoryReference FoundDirectory in DirectoryReference.EnumerateDirectories(PlatformSourceDirectory, "*", SearchOption.TopDirectoryOnly))
@@ -101,7 +101,7 @@ namespace EpicGames.Localization
 		public List<string> GetConfigFilesToRun(List<string> RequestedLocalizationStepNames)
 		{
 			List<string> ConfigFiles = new();
-			foreach (var LocalizationStep in LocalizationSteps)
+			foreach (ProjectStepInfo LocalizationStep in LocalizationSteps)
 			{
 				if (RequestedLocalizationStepNames.Contains(LocalizationStep.Name))
 				{
@@ -179,28 +179,45 @@ namespace EpicGames.Localization
 				CachedLocalizationProviderTypes = new Dictionary<string, Type>();
 				foreach (Assembly Dll in ScriptManager.AllScriptAssemblies)
 				{
-					var AllTypes = Dll.GetTypes();
-					foreach (var PotentialLocalizationNodeType in AllTypes)
+					Type[] AllTypes = Dll.GetTypes();
+					foreach (Type PotentialLocalizationNodeType in AllTypes)
 					{
 						if (PotentialLocalizationNodeType != typeof(LocalizationProvider) && !PotentialLocalizationNodeType.IsAbstract && !PotentialLocalizationNodeType.IsInterface && typeof(LocalizationProvider).IsAssignableFrom(PotentialLocalizationNodeType))
 						{
 							// Types should implement a static StaticGetLocalizationProviderId method
-							var Method = PotentialLocalizationNodeType.GetMethod("StaticGetLocalizationProviderId");
+							MethodInfo Method = PotentialLocalizationNodeType.GetMethod("StaticGetLocalizationProviderId");
 							if (Method != null)
 							{
+								string LocalizationProviderId = null;
+
 								try
 								{
-									var LocalizationProviderId = Method.Invoke(null, null) as string;
-									CachedLocalizationProviderTypes.Add(LocalizationProviderId, PotentialLocalizationNodeType);
+									LocalizationProviderId = Method.Invoke(null, null) as string;
 								}
-								catch
+								catch(Exception ex)
 								{
-									Logger.LogWarning("Type '{Name}' threw when calling its StaticGetLocalizationProviderId method.", PotentialLocalizationNodeType.FullName);
+									Logger.LogWarning("Type '{Name}' threw when calling its StaticGetLocalizationProviderId method. Exception: {Message}. (Assembly={Assembly}, AssemblyQualifiedName={AssemblyQualifiedName})", PotentialLocalizationNodeType.FullName, ex.Message, PotentialLocalizationNodeType.Assembly.FullName, PotentialLocalizationNodeType.AssemblyQualifiedName);
+								}
+
+								if (!String.IsNullOrEmpty(LocalizationProviderId))
+								{
+									if(CachedLocalizationProviderTypes.TryAdd(LocalizationProviderId, PotentialLocalizationNodeType))
+									{
+										Logger.LogInformation("Registered '{Name}' in the localization provider cache using id '{Id}'. (Assembly={Assembly}, AssemblyQualifiedName={AssemblyQualifiedName})", PotentialLocalizationNodeType.FullName, LocalizationProviderId, PotentialLocalizationNodeType.Assembly.FullName, PotentialLocalizationNodeType.AssemblyQualifiedName);
+									}
+									else
+									{
+										Logger.LogWarning("Could not add '{Name}' in the localization provider cache using id '{Id}'. (Assembly={Assembly}, AssemblyQualifiedName={AssemblyQualifiedName})", PotentialLocalizationNodeType.FullName, LocalizationProviderId, PotentialLocalizationNodeType.Assembly.FullName, PotentialLocalizationNodeType.AssemblyQualifiedName);
+									}
+								}
+								else
+								{
+									Logger.LogWarning("{Name}.StaticGetLocalizationProviderId method returned an empty ID. (Assembly={Assembly}, AssemblyQualifiedName={AssemblyQualifiedName})", PotentialLocalizationNodeType.FullName, PotentialLocalizationNodeType.Assembly.FullName, PotentialLocalizationNodeType.AssemblyQualifiedName);
 								}
 							}
 							else
 							{
-								Logger.LogWarning("Type '{Name}' derives from LocalizationProvider but is missing its StaticGetLocalizationProviderId method.", PotentialLocalizationNodeType.FullName);
+								Logger.LogWarning("Type '{Name}' derives from LocalizationProvider but is missing its StaticGetLocalizationProviderId method. (Assembly={Assembly}, AssemblyQualifiedName={AssemblyQualifiedName})", PotentialLocalizationNodeType.FullName, PotentialLocalizationNodeType.Assembly.FullName, PotentialLocalizationNodeType.AssemblyQualifiedName);
 							}
 						}
 					}

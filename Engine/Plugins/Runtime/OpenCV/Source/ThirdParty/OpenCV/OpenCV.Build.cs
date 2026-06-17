@@ -43,12 +43,21 @@ public class OpenCV : ModuleRules
 		else if (Target.Platform == UnrealTargetPlatform.Linux)
 		{
 			PublicSystemIncludePaths.Add(IncPath);
-			
+
 			string LibName = "libopencv_world.so";
 			PublicAdditionalLibraries.Add(Path.Combine(BinaryPath, LibName));
 			PublicRuntimeLibraryPaths.Add(BinaryPath);
 			RuntimeDependencies.Add(Path.Combine(BinaryPath, LibName));
 			RuntimeDependencies.Add(Path.Combine(BinaryPath, "libopencv_world.so.405"));
+			PublicDefinitions.Add("WITH_OPENCV=1");
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			PublicSystemIncludePaths.Add(IncPath);
+
+			string VersionedDylibName = "libopencv_world.4.5.5.dylib";
+			PublicAdditionalLibraries.Add(Path.Combine(BinaryPath, VersionedDylibName));
+			RuntimeDependencies.Add(Path.Combine(BinaryPath, VersionedDylibName));
 			PublicDefinitions.Add("WITH_OPENCV=1");
 		}
 		else // unsupported platform

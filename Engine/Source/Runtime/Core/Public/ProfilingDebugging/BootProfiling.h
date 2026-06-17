@@ -26,7 +26,13 @@ struct FBootProfiling
 	static CORE_API void OnPreInitPostStartupScreenComplete();
 	static CORE_API void OnInitComplete();
 
-	/* Returns the amount of times the app has been suspended (mobile/switch) during the specified phase. 
+	/** Accumulate time spent in blocking dialogs (e.g. driver denylist) during boot. */
+	static CORE_API void AddBlockingDialogDuration(double Seconds);
+
+	/** Returns total time spent in blocking dialogs during boot. */
+	static CORE_API double GetBlockingDialogDuration();
+
+	/* Returns the amount of times the app has been suspended (mobile/switch) during the specified phase.
 	 * NOTE: returns -1 when an incorrect phase is passed.
 	 */
 	static CORE_API int GetAppSuspendedCounter(ECounterPhase phase);

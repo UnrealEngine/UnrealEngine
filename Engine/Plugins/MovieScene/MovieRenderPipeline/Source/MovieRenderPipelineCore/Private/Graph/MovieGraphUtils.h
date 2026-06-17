@@ -7,6 +7,8 @@
 // Forward declares
 class FAudioDevice;
 class UMovieGraphPin;
+class UMovieGraphPipeline;
+class UMovieGraphEvaluatedConfig;
 struct FMovieGraphEvaluationContext;
 namespace Audio
 {
@@ -43,6 +45,14 @@ namespace UE::MovieGraph
 
 		/** Determines if the pipeline can generate audio. */
 		bool IsMoviePipelineAudioOutputSupported(const UObject* InWorldContextObject);
+	}
+
+	namespace Capture
+	{
+		FString PrepareCapturePath(
+			const UMovieGraphPipeline* InPipeline,
+			const TObjectPtr<UMovieGraphEvaluatedConfig>& InEvaluatedConfig,
+			const FString& InPathFormat, const FString& InExt, bool InForShot);
 	}
 
 #if WITH_EDITOR

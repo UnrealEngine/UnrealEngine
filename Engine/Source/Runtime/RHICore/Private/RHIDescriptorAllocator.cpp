@@ -1,8 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RHIDescriptorAllocator.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformStackWalk.h"
 #include "Misc/ScopeLock.h"
+#include "RHICore.h"
 #include "RHIDefinitions.h"
+
+#if DO_CHECK
+static bool GRHITrackOutstandingDescriptorAllocations = false;
+static FAutoConsoleVariableRef CVarRHITrackOutstandingDescriptorAllocations(
+	TEXT("rhi.TrackOutstandingDescriptorAllocations"),
+	GRHITrackOutstandingDescriptorAllocations,
+	TEXT("When enabled, tracks outstanding descriptor allocations to detect double-free and leak bugs."),
+	ECVF_ReadOnly
+);
+
+static bool GRHITrackDescriptorCallstacks = false;
+static FAutoConsoleVariableRef CVarRHITrackDescriptorCallstacks(
+	TEXT("rhi.TrackDescriptorCallstacks"),
+	GRHITrackDescriptorCallstacks,
+	TEXT("When enabled, captures callstacks for descriptor allocations to help diagnose double-free bugs. Requires rhi.TrackOutstandingDescriptorAllocations."),
+	ECVF_ReadOnly
+);
+#endif
 
 FRHIDescriptorAllocator::FRHIDescriptorAllocator()
 {
@@ -15,6 +36,29 @@ FRHIDescriptorAllocator::FRHIDescriptorAllocator(uint32 InNumDescriptors, TConst
 
 FRHIDescriptorAllocator::~FRHIDescriptorAllocator()
 {
+#if DO_CHECK
+	if (GRHITrackOutstandingDescriptorAllocations && !DebugOutstandingAllocations.IsEmpty())
+	{
+		UE_LOGF(LogRHICore, Error, "FRHIDescriptorAllocator destroyed with %d outstanding allocations. Possible descriptor leak.",
+			DebugOutstandingAllocations.Num());
+
+		for (const TPair<uint32, FDebugDescriptorAllocation>& Pair : DebugOutstandingAllocations)
+		{
+			UE_LOGF(LogRHICore, Error, "  Leaked allocation: Offset=%u, Count=%u", Pair.Key, Pair.Value.Count);
+			for (uint64 Address : Pair.Value.Callstack)
+			{
+				FProgramCounterSymbolInfo SymbolInfo;
+				FPlatformStackWalk::ProgramCounterToSymbolInfo(Address, SymbolInfo);
+				ANSICHAR HumanReadableString[1024] = {};
+				FPlatformStackWalk::SymbolInfoToHumanReadableString(SymbolInfo, HumanReadableString, UE_ARRAY_COUNT(HumanReadableString));
+				UE_LOGF(LogRHICore, Error, "    %s", HumanReadableString);
+			}
+		}
+
+		checkf(false, TEXT("FRHIDescriptorAllocator destroyed with %d outstanding allocations. See log above for details."),
+			DebugOutstandingAllocations.Num());
+	}
+#endif
 }
 
 void FRHIDescriptorAllocator::Init(uint32 InNumDescriptors, TConstArrayView<TStatId> InStats)
@@ -71,6 +115,15 @@ TOptional<FRHIDescriptorAllocation> FRHIDescriptorAllocator::Allocate(uint32 Num
 	return AllocateInternal(NumDescriptors);
 }
 
+FRHIDescriptorHandle FRHIDescriptorAllocator::Allocate(ERHIDescriptorType InType)
+{
+	if (TOptional<FRHIDescriptorAllocation> Allocation = Allocate(1))
+	{
+		return FRHIDescriptorHandle(InType, Allocation->StartIndex);
+	}
+	return FRHIDescriptorHandle();
+}
+
 TOptional<FRHIDescriptorAllocation> FRHIDescriptorAllocator::AllocateInternal(uint32 NumDescriptors)
 {
 	if (const uint32 NumRanges = Ranges.Num(); NumRanges > 0)
@@ -95,6 +148,20 @@ TOptional<FRHIDescriptorAllocation> FRHIDescriptorAllocator::AllocateInternal(ui
 
 				RecordAlloc(NumDescriptors);
 
+#if DO_CHECK
+				if (GRHITrackOutstandingDescriptorAllocations)
+				{
+					FDebugDescriptorAllocation& DebugAlloc = DebugOutstandingAllocations.Add(First);
+					DebugAlloc.Count = NumDescriptors;
+					if (GRHITrackDescriptorCallstacks)
+					{
+						DebugAlloc.Callstack.SetNumUninitialized(16);
+						uint32 Depth = FPlatformStackWalk::CaptureStackBackTrace(reinterpret_cast<uint64*>(DebugAlloc.Callstack.GetData()), 16);
+						DebugAlloc.Callstack.SetNum(Depth);
+					}
+				}
+#endif
+
 				return FRHIDescriptorAllocation(First, NumDescriptors);
 			}
 			++Index;
@@ -104,7 +171,7 @@ TOptional<FRHIDescriptorAllocation> FRHIDescriptorAllocator::AllocateInternal(ui
 	return TOptional<FRHIDescriptorAllocation>();
 }
 
-void FRHIDescriptorAllocator::Free(FRHIDescriptorAllocation Allocation)
+void FRHIDescriptorAllocator::FreeInternal(FRHIDescriptorAllocation Allocation)
 {
 	const uint32 Offset = Allocation.StartIndex;
 	const uint32 NumDescriptors = Allocation.Count;
@@ -114,7 +181,31 @@ void FRHIDescriptorAllocator::Free(FRHIDescriptorAllocation Allocation)
 		return;
 	}
 
-	FScopeLock Lock(&CriticalSection);
+#if DO_CHECK
+	if (GRHITrackOutstandingDescriptorAllocations)
+	{
+		FDebugDescriptorAllocation RemovedAlloc;
+		if (!DebugOutstandingAllocations.RemoveAndCopyValue(Offset, RemovedAlloc))
+		{
+			UE_LOGF(LogRHICore, Fatal, "FRHIDescriptorAllocator::Free - Allocation at offset %u (count %u) was not found in outstanding allocations. Possible double-free.",
+				Offset, NumDescriptors);
+		}
+		else if (RemovedAlloc.Count != NumDescriptors)
+		{
+			UE_LOGF(LogRHICore, Error, "FRHIDescriptorAllocator::Free - Allocation at offset %u has mismatched count: freeing %u but allocated %u. Original allocation callstack:",
+				Offset, NumDescriptors, RemovedAlloc.Count);
+			for (uint64 Address : RemovedAlloc.Callstack)
+			{
+				FProgramCounterSymbolInfo SymbolInfo;
+				FPlatformStackWalk::ProgramCounterToSymbolInfo(Address, SymbolInfo);
+				ANSICHAR HumanReadableString[1024] = {};
+				FPlatformStackWalk::SymbolInfoToHumanReadableString(SymbolInfo, HumanReadableString, UE_ARRAY_COUNT(HumanReadableString));
+				UE_LOGF(LogRHICore, Error, "    %s", HumanReadableString);
+			}
+			UE_LOGF(LogRHICore, Fatal, "FRHIDescriptorAllocator::Free - Mismatched allocation count.");
+		}
+	}
+#endif
 
 	const uint32 End = Offset + NumDescriptors;
 	// Binary search of the range list
@@ -210,20 +301,35 @@ void FRHIDescriptorAllocator::Free(FRHIDescriptorAllocation Allocation)
 	}
 }
 
-FRHIDescriptorHandle FRHIDescriptorAllocator::Allocate(ERHIDescriptorType InType)
+void FRHIDescriptorAllocator::Free(FRHIDescriptorAllocation Allocation)
 {
-	if (TOptional<FRHIDescriptorAllocation> Allocation = Allocate(1))
+	FScopeLock Lock(&CriticalSection);
+	FreeInternal(Allocation);
+}
+
+void FRHIDescriptorAllocator::Free(TConstArrayView<FRHIDescriptorHandle> InHandles)
+{
+	if (InHandles.Num() == 0)
 	{
-		return FRHIDescriptorHandle(InType, Allocation->StartIndex);
+		return;
 	}
-	return FRHIDescriptorHandle();
+
+	FScopeLock Lock(&CriticalSection);
+	for (FRHIDescriptorHandle Handle : InHandles)
+	{
+		if (Handle.IsValid())
+		{
+			FreeInternal(FRHIDescriptorAllocation(Handle.GetIndex(), 1));
+		}
+	}
 }
 
 void FRHIDescriptorAllocator::Free(FRHIDescriptorHandle InHandle)
 {
 	if (InHandle.IsValid())
 	{
-		Free(FRHIDescriptorAllocation(InHandle.GetIndex(), 1));
+		FScopeLock Lock(&CriticalSection);
+		FreeInternal(FRHIDescriptorAllocation(InHandle.GetIndex(), 1));
 	}
 }
 
@@ -278,6 +384,21 @@ FRHIDescriptorHandle FRHIHeapDescriptorAllocator::Allocate(ERHIDescriptorType In
 	return FRHIDescriptorAllocator::Allocate(InType);
 }
 
+void FRHIHeapDescriptorAllocator::Free(TConstArrayView<FRHIDescriptorHandle> InHandles)
+{
+	if (InHandles.Num() > 0)
+	{
+#if DO_GUARD_SLOW
+		for (const FRHIDescriptorHandle& Handle : InHandles)
+		{
+			checkSlow(HandlesAllocation(Handle.GetType()));
+		}
+#endif
+
+		FRHIDescriptorAllocator::Free(InHandles);
+	}
+}
+
 void FRHIHeapDescriptorAllocator::Free(FRHIDescriptorHandle InHandle)
 {
 	if (InHandle.IsValid())
@@ -324,3 +445,20 @@ void FRHIOffsetHeapDescriptorAllocator::Free(const FRHIDescriptorHandle InHandle
 		FRHIHeapDescriptorAllocator::Free(AdjustedHandle);
 	}
 }
+
+TOptional<FRHIDescriptorAllocation> FRHIOffsetHeapDescriptorAllocator::Allocate(uint32 NumDescriptors)
+{
+	TOptional<FRHIDescriptorAllocation> Allocation = FRHIHeapDescriptorAllocator::Allocate(NumDescriptors);
+	if (Allocation)
+	{
+		Allocation->StartIndex += HeapOffset;
+	}
+	return Allocation;
+}
+
+void FRHIOffsetHeapDescriptorAllocator::Free(FRHIDescriptorAllocation Allocation)
+{
+	Allocation.StartIndex -= HeapOffset;
+	FRHIHeapDescriptorAllocator::Free(Allocation);
+}
+

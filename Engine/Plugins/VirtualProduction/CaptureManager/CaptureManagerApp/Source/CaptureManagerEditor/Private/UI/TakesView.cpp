@@ -21,6 +21,7 @@
 #include "Ingest/LiveLinkDeviceCapability_Ingest.h"
 #include "Ingest/IngestCapability_Events.h"
 #include "Ingest/IngestCapability_TakeInformation.h"
+#include "CaptureManagerConversionTypes.h"
 
 #define LOCTEXT_NAMESPACE "CaptureManagerPanelViews"
 
@@ -56,7 +57,18 @@ bool EqualTo(const TArray<ElementType>& InFirstArray, const TArray<OtherElementT
 
 	return true;
 }
+
+static EImageRotation ToImageRotation(EMediaOrientation InOrientation)
+{
+	switch (InOrientation)
+	{
+		case EMediaOrientation::CW90:  return EImageRotation::CW_90;
+		case EMediaOrientation::CW180: return EImageRotation::CW_180;
+		case EMediaOrientation::CW270: return EImageRotation::CW_270;
+		default: return EImageRotation::None;
+	}
 }
+} // namespace UE::CaptureManager
 
 static const FText JobPipelineText = LOCTEXT("JobPipelineText", "Pipeline");
 
@@ -363,21 +375,6 @@ FTakesView::FTakesView(TWeakPtr<FCaptureManagerPanelController> InController) :
 	CreateTakesView();
 }
 
-EImageRotation FTakesView::ConvertOrientation(TOptional<FTakeMetadata::FVideo::EOrientation> InOrientation) const
-{
-	switch (InOrientation.Get(FTakeMetadata::FVideo::EOrientation::Original))
-	{
-		case FTakeMetadata::FVideo::EOrientation::CW90:
-			return EImageRotation::CW_270;
-		case FTakeMetadata::FVideo::EOrientation::CW180:
-			return EImageRotation::CW_180;
-		case FTakeMetadata::FVideo::EOrientation::CW270:
-			return EImageRotation::CW_90;
-		case FTakeMetadata::FVideo::EOrientation::Original:
-		default:
-			return EImageRotation::None;
-	}
-}
 
 void FTakesView::AddTakesToIngestQueue(const TArray<TObjectPtr<UTakeVirtualAsset>>& InTakeAssets, const UIngestJobSettings& InJobSettings)
 {
@@ -387,7 +384,7 @@ void FTakesView::AddTakesToIngestQueue(const TArray<TObjectPtr<UTakeVirtualAsset
 
 	if (!Controller)
 	{
-		UE_LOG(LogTakesView, Error, TEXT("Failed to add takes to the ingest queue, controller is not available"));
+		UE_LOGF(LogTakesView, Error, "Failed to add takes to the ingest queue, controller is not available");
 		return;
 	}
 
@@ -397,8 +394,11 @@ void FTakesView::AddTakesToIngestQueue(const TArray<TObjectPtr<UTakeVirtualAsset
 	const FPipelineDetails Pipeline = Controller->GetIngestPipelineManager()->GetSelectedPipeline();
 	for (const TObjectPtr<UTakeVirtualAsset>& TakeAsset : InTakeAssets)
 	{
-		EImageRotation ImageRotationToApply =
-			TakeAsset->Metadata.Video.IsEmpty() ? InJobSettings.ImageRotation : ConvertOrientation(TakeAsset->Metadata.Video[0].Orientation);
+		EImageRotation ImageRotationToApply = InJobSettings.ImageRotation;
+		if (!TakeAsset->Metadata.Video.IsEmpty() && TakeAsset->Metadata.Video[0].Orientation.IsSet())
+		{
+			ImageRotationToApply = ToImageRotation(UE::CaptureManager::ToUprightRotation(TakeAsset->Metadata.Video[0].Orientation.GetValue()));
+		}
 
 		// We convert the UObject based settings into something that the ingest job can truly own
 		FIngestJob::FSettings IngestJobSettings =
@@ -430,7 +430,7 @@ void FTakesView::AddTakesToIngestQueue(const TArray<TObjectPtr<UTakeVirtualAsset
 
 	if (NumAdded != ExpectedNumAdded)
 	{
-		UE_LOG(LogTakesView, Error, TEXT("Some ingest jobs were not added to the queue (%d out of %d added)"), NumAdded, ExpectedNumAdded);
+		UE_LOGF(LogTakesView, Error, "Some ingest jobs were not added to the queue (%d out of %d added)", NumAdded, ExpectedNumAdded);
 	}
 }
 
@@ -479,29 +479,35 @@ void FTakesView::Refresh()
 
 	if (SelectedItem.IsValid() && SelectedItem->Implements<ULiveLinkDeviceCapability_Ingest>())
 	{
-		RefreshSingleTake(SelectedItem.Get());
+		RefreshSingleDevice(SelectedItem.Get());
 	}
 	else
 	{
-		RefreshAllTakes();
+		RefreshAllDevices();
 	}
 }
 
-void FTakesView::RefreshSingleTake(TObjectPtr<ULiveLinkDevice> InDevice)
+void FTakesView::RefreshSingleDevice(TObjectPtr<ULiveLinkDevice> InDevice)
 {
 	ResetTakesCache(InDevice->GetDeviceId());
+
+	TSharedPtr<FCaptureManagerPanelController> Controller = PanelController.Pin();
+
+	if (!Controller)
+	{
+		return;
+	}
+
+	TakesTileView->UpdateTakeListStarted();
 
 	FIngestUpdateTakeListCallback Callback =
 		FIngestUpdateTakeListCallback::Type::CreateRaw(this, &FTakesView::UpdateTakeListCallback, InDevice->GetDeviceId());
 
-	UIngestCapability_UpdateTakeListCallback* UpdateTakeListCallback = NewObject<UIngestCapability_UpdateTakeListCallback>();
-	UpdateTakeListCallback->Callback = MoveTemp(Callback);
-
-	TakesTileView->UpdateTakeListStarted();
-	ILiveLinkDeviceCapability_Ingest::Execute_UpdateTakeList(InDevice, UpdateTakeListCallback);
+	TSharedRef<FUpdateTakeListManager> UpdateTakeListManager = Controller->GetUpdateTakeListManager();
+	UpdateTakeListManager->UpdateTakeListForDevice(InDevice->GetDeviceId(), MoveTemp(Callback));
 }
 
-void FTakesView::RefreshAllTakes()
+void FTakesView::RefreshAllDevices()
 {
 	TSharedPtr<FCaptureManagerPanelController> Controller = PanelController.Pin();
 
@@ -512,7 +518,7 @@ void FTakesView::RefreshAllTakes()
 
 	for (const TObjectPtr<ULiveLinkDevice>& Device : Controller->GetCaptureDevices())
 	{
-		RefreshSingleTake(Device);
+		RefreshSingleDevice(Device);
 	}
 }
 
@@ -572,13 +578,6 @@ void FTakesView::CreateTakesView()
 
 	TSharedRef<UE::CaptureManager::FIngestPipelineManager> IngestPipelineManager = Controller->GetIngestPipelineManager();
 	TSharedRef<UE::CaptureManager::FIngestJobSettingsManager> IngestJobSettingsManager = Controller->GetIngestJobSettingsManager();
-
-	ILiveLinkDeviceModule& Module = ILiveLinkDeviceModule::Get();
-	Module.OnSelectionChanged().AddLambda([this](ULiveLinkDevice* InSelectedDevice)
-		{
-			SelectedItem = InSelectedDevice;
-			RefreshTakesViewDelegate.ExecuteIfBound(true);
-		});
 
 	TUniquePtr<FGetCurrentSelectionDelegate> GetCurrentSelectionDelegate = MakeUnique<FGetCurrentSelectionDelegate>();
 
@@ -645,17 +644,7 @@ void FTakesView::CaptureDeviceStarted(FGuid InCaptureDeviceId)
 				return;
 			}
 
-			ResetTakesCache(InCaptureDeviceId);
-
-			FIngestUpdateTakeListCallback Callback = 
-				FIngestUpdateTakeListCallback::Type::CreateRaw(this, &FTakesView::UpdateTakeListCallback, InCaptureDeviceId);
-
-			UIngestCapability_UpdateTakeListCallback* UpdateTakeListCallback = NewObject<UIngestCapability_UpdateTakeListCallback>();
-			UpdateTakeListCallback->Callback = MoveTemp(Callback);
-
-			TakesTileView->UpdateTakeListStarted();
-
-			ILiveLinkDeviceCapability_Ingest::Execute_UpdateTakeList(Device, UpdateTakeListCallback);
+			RefreshSingleDevice(Device);
 		});
 }
 
@@ -831,12 +820,18 @@ void FTakesView::CaptureDeviceRemoved(ULiveLinkDevice* InDevice)
 			int32 NumJobsRemoved = IngestJobProcessor->RemoveJobsForDevice(Device->GetDeviceId());
 			if (NumJobsRemoved > 0)
 			{
-				UE_LOG(LogTakesView, Display, TEXT("Device '%s' removed. Removed %d corresponding ingest jobs from the queue."), *Device->GetDisplayName().ToString(), NumJobsRemoved);
+				UE_LOGF(LogTakesView, Display, "Device '%ls' removed. Removed %d corresponding ingest jobs from the queue.", *Device->GetDisplayName().ToString(), NumJobsRemoved);
 			}
 			
 			CaptureDeviceTakesMap.Remove(Device->GetDeviceId());
 			RefreshTakesViewDelegate.ExecuteIfBound(true);
 		});
+}
+
+void FTakesView::DeviceSelectionChanged(ULiveLinkDevice* InDevice)
+{
+	SelectedItem = InDevice;
+	RefreshTakesViewDelegate.ExecuteIfBound(true);
 }
 
 TArray<TUniqueObjectPtr<UTakeVirtualAsset>> FTakesView::MakeTakeObjects(FGuid InCaptureDeviceId, TOptional<TArray<UE::CaptureManager::FTakeId>> InTakeIds)

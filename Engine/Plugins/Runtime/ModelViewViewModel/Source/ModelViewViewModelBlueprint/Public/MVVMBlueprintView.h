@@ -175,6 +175,7 @@ public:
 	}
 
 	UE_API TArray<FText> GetBindingMessages(FGuid Id, UE::MVVM::EBindingMessageType InMessageType) const;
+	UE_API bool HasBindingMessage(FGuid Id) const;
 	UE_API bool HasBindingMessage(FGuid Id, UE::MVVM::EBindingMessageType InMessageType) const;
 	UE_API void AddMessageToBinding(FGuid Id, UE::MVVM::FBindingMessage MessageToAdd);
 	UE_API void ResetBindingMessages();

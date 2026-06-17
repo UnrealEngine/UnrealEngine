@@ -22,12 +22,12 @@ namespace UnrealBuildTool
 		/// Whether Android Game Development Extension is installed in the system. See https://developer.android.com/games/agde for more details.
 		/// May be disabled by using -noagde on commandline
 		/// </summary>
-		private bool AGDEInstalled { get => AGDEInstalledTask.Result; }
+		private bool AGDEInstalled => AGDEInstalledTask.Result;
 
-		private Task<bool> AGDEInstalledTask;
+		private readonly Task<bool> AGDEInstalledTask;
 
 		public AndroidProjectGenerator(CommandLineArguments Arguments, ILogger Logger)
-			: base(Arguments, Logger)
+			: base(Logger)
 		{
 			AGDEInstalledTask = Task.Run(() =>
 			{
@@ -57,7 +57,7 @@ namespace UnrealBuildTool
 									};
 									p.StartInfo = info;
 									p.Start();
-									return p.StandardOutput.ReadToEnd().Contains("Google.VisualStudio.Android.dll");
+									return p.StandardOutput.ReadToEnd().Contains("Google.VisualStudio.Android.dll", StringComparison.Ordinal);
 								}
 							}
 						}
@@ -109,7 +109,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private string GetShortAbi(VSSettings InVSSettings)
+		private static string GetShortAbi(VSSettings InVSSettings)
 		{
 			if (InVSSettings.Architecture == null)
 			{
@@ -129,7 +129,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private string GetLongAbi(VSSettings InVSSettings)
+		private static string GetLongAbi(VSSettings InVSSettings)
 		{
 			if (InVSSettings.Architecture == null)
 			{
@@ -211,7 +211,7 @@ namespace UnrealBuildTool
 					// It's critical to have AndroidDebugTarget here and for it to be before properties that use it (e.g. AndroidPostApkInstallCommands), otherwise MSBuild will evaluate it to empty string.
 					Out.AppendLine("    <AndroidDebugTarget></AndroidDebugTarget>");
 
-					string UatPath = Path.Combine(Unreal.RootDirectory.FullName, "RunUAT.bat");
+					string UatPath = Path.Combine(Unreal.RootDirectory.FullName, "Engine", "Build", "BatchFiles", "RunUAT.bat");
 					string ShortAbi = GetShortAbi(InVSSettings);
 
 					// AGDE specifies current debug target in AndroidDebugTarget property in a form of "model:serial:arch".
@@ -224,7 +224,7 @@ namespace UnrealBuildTool
 						string ClientParam = InTargetRules.Type == TargetRules.TargetType.Client ? "-client" : "";
 						string GetTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
 						Out.AppendLine(
-							$"    <AndroidPostApkInstallCommands>CALL \"{UatPath}\" BuildCookRun -project=\"{UProjectPath.Replace("\"", "")}\" -FastIterate -FromMsBuild {ClientParam} -skipbuild -skipcook -skipstage -deploy -config={InVSSettings.Configuration} -platform={InVSSettings.Platform} -clientarchitecture={ShortAbi} -device=\"{GetTargetDeviceSerial}\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
+							$"    <AndroidPostApkInstallCommands>CALL \"{UatPath}\" BuildCookRun -project=\"{UProjectPath.Replace("\"", "", StringComparison.Ordinal)}\" -FastIterate -FromMsBuild {ClientParam} -skipbuild -skipcook -skipstage -deploy -config={InVSSettings.Configuration} -platform={InVSSettings.Platform} -clientarchitecture={ShortAbi} -device=\"{GetTargetDeviceSerial}\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
 					}
 					else
 					{
@@ -247,6 +247,43 @@ namespace UnrealBuildTool
 			}
 
 			return String.Empty;
+		}
+		
+		public override IList<string> GetSystemIncludePaths(UEBuildTarget InTarget)
+		{
+			UnrealArch Architecture = InTarget.Architectures.Architectures.Count >= 1 ? InTarget.Architectures.Architectures[0] : UnrealArch.X64;
+			string NDKArch = UEDeployAndroid.GetNDKArch(Architecture);
+			string NDKTargetTripletName = (NDKArch == "x86_64") ? "x86_64-linux-android" : "aarch64-linux-android";
+			string PlatformNDKHostName = UEDeployAndroid.GetPlatformNDKHostName();
+			string LLVMRoot = Path.Combine(Environment.ExpandEnvironmentVariables("%NDKROOT%"), "toolchains", "llvm", "prebuilt",
+				PlatformNDKHostName);
+			string SysRootInclude = Path.Combine(LLVMRoot, "sysroot", "usr", "include");
+
+			List<string> Result = new List<string>();
+			Result.Add(SysRootInclude);
+			Result.Add(Path.Combine(SysRootInclude, "c++", "v1"));
+			Result.Add(Path.Combine(SysRootInclude, NDKTargetTripletName));
+
+			try
+			{
+				string VersionFileName = Path.Combine(LLVMRoot, "AndroidVersion.txt");
+				using StreamReader VersionFile = new StreamReader(VersionFileName);
+				string LibsVersion = VersionFile.ReadLine()!;
+				int MajorVersionIndex = LibsVersion.IndexOf('.', StringComparison.Ordinal);
+				if (MajorVersionIndex != -1)
+				{
+					LibsVersion = LibsVersion.Substring(0, MajorVersionIndex);
+				}
+				
+				string ClangIncludePath = Path.Combine(LLVMRoot, "lib", "clang", LibsVersion, "include");
+				Result.Add(ClangIncludePath);
+			}
+			catch (Exception e)
+			{
+				Logger.LogWarning(e, "{Message}", e.Message);
+			}
+			
+			return Result;
 		}
 	}
 }

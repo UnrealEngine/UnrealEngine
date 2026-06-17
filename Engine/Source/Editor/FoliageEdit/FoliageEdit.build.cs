@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class FoliageEdit : ModuleRules
 {
 	public FoliageEdit(ReadOnlyTargetRules Target) : base(Target)

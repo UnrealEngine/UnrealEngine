@@ -5,6 +5,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "EdGraphSchema_K2.h"
+#include "EditorUtils.h"
 #include "InstancedPropertyBagStructureDataProvider.h"
 #include "UncookedOnlyUtils.h"
 #include "PropertyHandle.h"
@@ -35,7 +36,7 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	}
 		
 	bool bVariablesArePartOfSameAsset = true;
-	UAnimNextRigVMAsset* MainAsset = nullptr;
+	UUAFRigVMAsset* MainAsset = nullptr;
 	
 	for(TWeakObjectPtr<UObject> WeakObject : Objects)
 	{
@@ -47,7 +48,7 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 
 		Variables.Add(Variable);
 
-		UAnimNextRigVMAsset* Asset = Variable->GetTypedOuter<UAnimNextRigVMAsset>();
+		UUAFRigVMAsset* Asset = Variable->GetTypedOuter<UUAFRigVMAsset>();
 
 		if (Asset && MainAsset == nullptr)
 		{
@@ -59,7 +60,7 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		}
 
 		// Disable access specifier switching specifically for shared variables
-		if(ExactCast<UAnimNextSharedVariables>(Asset))
+		if(ExactCast<UUAFSharedVariables>(Asset))
 		{
 			TSharedPtr<IPropertyHandle> AccessProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UAnimNextVariableEntry, Access));
 			AccessProperty->MarkHiddenByCustomization();
@@ -123,6 +124,30 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 			]
 		];
 	}
+	
+	// Register modified notify callback to force update the details customization (handle mismatch of property value widget vs new type) 
+	for (const TWeakObjectPtr<UObject>& CustomizedObject : Objects)
+	{
+		if (CustomizedObject.Get())
+		{
+			if (UUAFRigVMAssetEditorData* OuterEditorData = CustomizedObject->GetTypedOuter<UUAFRigVMAssetEditorData>())
+			{
+				if (WeakLayoutBuilder.IsValid())
+				{
+					OuterEditorData->ModifiedDelegate.AddSPLambda(this, [LocalWeakLayoutBuilder = WeakLayoutBuilder, WeakObject = CustomizedObject](UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, const UObject* InSubject)
+					{
+						if (InType == EAnimNextEditorDataNotifType::VariableTypeChanged && WeakObject.Get() == InSubject) 
+						{
+							if (auto SharedLayoutBuilder = LocalWeakLayoutBuilder.Pin())
+							{
+								SharedLayoutBuilder->ForceRefreshDetails();
+							}
+						}
+					});
+				}
+			}
+		}
+	}
 
 	// Don't customize default value if we have multi-selection
 	if(Objects.Num() > 1)
@@ -140,10 +165,10 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		TArray<IDetailPropertyRow*> DetailPropertyRows;
 
 		FInstancedPropertyBag& PropertyBag = Variable->GetMutablePropertyBag();
-		const FPropertyBagPropertyDesc* PropertyDesc = PropertyBag.FindPropertyDescByName(IAnimNextRigVMVariableInterface::ValueName);
+		const FPropertyBagPropertyDesc* PropertyDesc = PropertyBag.FindPropertyDescByName(IUAFRigVMVariableInterface::ValueName);
 		if (PropertyDesc != nullptr)
 		{
-			IDetailPropertyRow* DetailPropertyRow = DefaultValueCategory.AddExternalStructureProperty(MakeShared<FInstancePropertyBagStructureDataProvider>(PropertyBag), IAnimNextRigVMVariableInterface::ValueName, EPropertyLocation::Default, AddPropertyParams);
+			IDetailPropertyRow* DetailPropertyRow = DefaultValueCategory.AddExternalStructureProperty(MakeShared<FInstancePropertyBagStructureDataProvider>(PropertyBag), IUAFRigVMVariableInterface::ValueName, EPropertyLocation::Default, AddPropertyParams);
 			
 			DetailPropertyRow->ShouldAutoExpand(true);
 			
@@ -164,26 +189,61 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 				Handle->SetOnChildPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateLambda(OnPropertyValueChange));
 			}
 		}
+		
+		
+		// Handle renaming of the parameter name and validating that name before commit 
+		const TSharedPtr<IPropertyHandle> ParameterNameProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UAnimNextVariableEntry, ParameterName));
+		IDetailPropertyRow& ParameterNameRow = DetailBuilder.AddPropertyToCategory(ParameterNameProperty);	
+		ParameterNameRow.CustomWidget()
+		.NameContent()
+		[
+			ParameterNameProperty->CreatePropertyNameWidget()
+		]
+		.ValueContent()
+		[
+			SNew(SEditableTextBox)
+			.OnVerifyTextChanged(this, &FVariableCustomization::OnVerifyNameChanged)
+			.Text(this, &FVariableCustomization::GetName)
+			.OnTextCommitted(this, &FVariableCustomization::SetName)
+		
+		];
 	}
 }
 
 void FVariableCustomization::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder) 
 {
+	WeakLayoutBuilder = DetailBuilder;
 	CustomizeDetails(*DetailBuilder);
 }
 
 FText FVariableCustomization::GetName() const
 {
+	// Only allow name interaction in single select case 
+	if (Variables.Num() == 1 && Variables[0].IsValid())
+	{
+		return Variables[0]->GetDisplayName();
+	}
 	return FText();
 }
 
 void FVariableCustomization::SetName(const FText& InNewText, ETextCommit::Type InCommitType)
 {
+	// Only allow name interaction in single select case 
+	if (Variables.Num() == 1 && Variables[0].IsValid())
+	{
+		UE::UAF::UncookedOnly::FUtils::RenameVariable(Variables[0].Get(), FName(InNewText.ToString()));
+	}
 }
 
 bool FVariableCustomization::OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage)
 {
-	return true;
+	// Only allow name interaction in single select case 
+	if (Variables.Num() == 1 && Variables[0].IsValid())
+	{
+		return FUtils::IsValidParameterNameForEntry(Variables[0].Get(), InText, OutErrorMessage);
+	}
+	
+	return false;
 }
 
 FText FVariableCustomization::GetCategory() const
@@ -193,18 +253,20 @@ FText FVariableCustomization::GetCategory() const
 	for(int32 Index = 0; Index < Variables.Num(); Index++)
 	{
 		TWeakObjectPtr<UAnimNextVariableEntry> WeakVariable = Variables[Index];
-		UAnimNextVariableEntry* PinnedVariable = WeakVariable.Get();
-		check(PinnedVariable);
-
-		if (Index == 0)
+		if (WeakVariable.IsValid())
 		{
-			CommonCategory = PinnedVariable->GetVariableCategory(); 	
-		}
-		else
-		{
-			if (CommonCategory != PinnedVariable->GetVariableCategory())
+			const UAnimNextVariableEntry* PinnedVariable = WeakVariable.Get();
+			check(PinnedVariable);
+			if (Index == 0)
 			{
-				return LOCTEXT("MultipleValuesLabel", "Multiple Values");
+				CommonCategory = PinnedVariable->GetVariableCategory(); 	
+			}
+			else
+			{
+				if (CommonCategory != PinnedVariable->GetVariableCategory())
+				{
+					return LOCTEXT("MultipleValuesLabel", "Multiple Values");
+				}
 			}
 		}
 	}
@@ -214,9 +276,9 @@ FText FVariableCustomization::GetCategory() const
 
 void FVariableCustomization::SetCategory(const FText& InNewCategory, ETextCommit::Type InCommitType)
 {
-	if(const UAnimNextRigVMAsset* RigVMAsset = OuterRigVMAsset.Get())
+	if(const UUAFRigVMAsset* RigVMAsset = OuterRigVMAsset.Get())
 	{
-		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(RigVMAsset);
+		UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(RigVMAsset);
 		const FString CategoryString = InNewCategory.ToString();
 
 		const FScopedTransaction Transaction(LOCTEXT("ChangeVariableCategory", "Change Variable Category"));
@@ -262,9 +324,9 @@ void FVariableCustomization::OnCategorySelectionChanged(TSharedPtr<FText> Propos
 void FVariableCustomization::PopulateCategories()
 {
 	Categories.Empty();
-	if(const UAnimNextRigVMAsset* RigVMAsset = OuterRigVMAsset.Get())
+	if(const UUAFRigVMAsset* RigVMAsset = OuterRigVMAsset.Get())
 	{
-		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(RigVMAsset);
+		UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(RigVMAsset);
 		Algo::Transform(EditorData->VariableAndFunctionCategories, Categories, [](const FString& InCategory)
 		{
 			return MakeShared<FText>(FText::FromString(InCategory));

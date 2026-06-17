@@ -13,7 +13,7 @@ class FScreenshotProvider
 {
 public:
 	explicit FScreenshotProvider(IAnalysisSession& Session);
-	virtual ~FScreenshotProvider() {}
+	virtual ~FScreenshotProvider() = default;
 
 	TSharedPtr<FScreenshot> AddScreenshot(uint32 Id);
 	void AddScreenshotChunk(uint32 Id, uint32 ChunkNum, uint16 Size, const TArrayView<const uint8>& ChunkData);

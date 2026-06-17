@@ -210,9 +210,9 @@ public:
 	template<typename T>
 	TViewModelPtr<T> FindAncestorOfType(bool bIncludeThis = false) const
 	{
-		for (TViewModelPtr<T> FirstAncestor : GetAncestorsOfType<T>(bIncludeThis))
+		if (auto AncestorsIt = GetAncestorsOfType<T>(bIncludeThis); AncestorsIt)
 		{
-			return FirstAncestor;
+			return *AncestorsIt;
 		}
 		return nullptr;
 	}
@@ -240,6 +240,25 @@ public:
 	TParentModelIterator<T> GetAncestorsOfType(bool bIncludeThis = false) const
 	{
 		return TParentModelIterator<T>(SharedThis(const_cast<FViewModel*>(this)), bIncludeThis);
+	}
+
+	/**
+	 * Returns true if this view model is an ancestor of the given view model.
+	 * @param InDescendant The potential descendant to check
+	 * @param bIncludeThis If true, returns true when InDescendant.Get() == this
+	 */
+	bool IsAncestorOf(const TSharedPtr<FViewModel>& InDescendant, bool bIncludeThis = false) const
+	{
+		TSharedPtr<FViewModel> Current = bIncludeThis ? InDescendant : (InDescendant ? InDescendant->WeakParent.Pin() : nullptr);
+		while (Current)
+		{
+			if (Current.Get() == this)
+			{
+				return true;
+			}
+			Current = Current->WeakParent.Pin();
+		}
+		return false;
 	}
 
 protected:

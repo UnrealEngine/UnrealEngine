@@ -153,7 +153,7 @@ bool FSubTrackEditorMode::UsesTransformWidget() const
 	{
 		return DoesSubSectionHaveTransformOverrides(*SubSection);
 	}
-	return FEdMode::UsesTransformWidget();
+	return false;
 }
 
 bool FSubTrackEditorMode::UsesTransformWidget(UE::Widget::EWidgetMode CheckMode) const
@@ -163,7 +163,7 @@ bool FSubTrackEditorMode::UsesTransformWidget(UE::Widget::EWidgetMode CheckMode)
 	{
 		return DoesSubSectionHaveTransformOverrides(*SubSection);
 	}
-	return FEdMode::UsesTransformWidget(CheckMode);
+	return false;
 }
 
 TOptional<FMovieSceneSequenceID> FSubTrackEditorMode::GetSequenceIDForSubSection(const UMovieSceneSubSection* InSubSection) const

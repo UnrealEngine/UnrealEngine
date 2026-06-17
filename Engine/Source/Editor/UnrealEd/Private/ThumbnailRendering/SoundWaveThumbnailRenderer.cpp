@@ -90,7 +90,7 @@ void USoundWaveThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32
 				bool bLooksSane = (WaveInfo.pChannels && *WaveInfo.pChannels == 1);
 				if (!bLooksSane)
 				{
-					UE_LOG(LogAudio, Warning, TEXT("USoundWaveThumbnailRenderer::Draw: Not rendering thumbnail for Wave '%s', as its supposed to be mono and has '%d' channels."), 
+					UE_LOGF(LogAudio, Warning, "USoundWaveThumbnailRenderer::Draw: Not rendering thumbnail for Wave '%ls', as its supposed to be mono and has '%d' channels.", 
 						*GetNameSafe(SoundWave), WaveInfo.pChannels ? *WaveInfo.pChannels : -1);
 
 					continue;
@@ -101,7 +101,7 @@ void USoundWaveThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32
 				bool bLooksSane = WaveInfo.pChannels && *WaveInfo.pChannels == SoundWave->NumChannels;
 				if (!bLooksSane)
 				{
-					UE_LOG(LogAudio, Warning, TEXT("USoundWaveThumbnailRenderer::Draw: Not rendering thumbnail for Wave '%s', as pChannels('%d') != SoundWave->NumChannels('%d')"),
+					UE_LOGF(LogAudio, Warning, "USoundWaveThumbnailRenderer::Draw: Not rendering thumbnail for Wave '%ls', as pChannels('%d') != SoundWave->NumChannels('%d')",
 						*GetNameSafe(SoundWave), WaveInfo.pChannels ? *WaveInfo.pChannels : -1, SoundWave->NumChannels);
 							
 					continue;

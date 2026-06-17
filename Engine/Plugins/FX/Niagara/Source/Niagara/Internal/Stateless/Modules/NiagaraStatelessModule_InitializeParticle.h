@@ -11,37 +11,37 @@
 #include "NiagaraStatelessModule_InitializeParticle.generated.h"
 
 // Initialize common particle attributes using common settings and options.
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Initialize Particle"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Initialize Particle", ShowTopLevelCategories))
 class UNiagaraStatelessModule_InitializeParticle : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Lifetime", Units="s"))
+	UPROPERTY(EditAnywhere, Category = "Point Attributes", meta = (DisplayName = "Lifetime", Units="s"))
 	FNiagaraDistributionRangeFloat LifetimeDistribution = FNiagaraDistributionRangeFloat(FNiagaraStatelessGlobals::GetDefaultLifetimeValue());
 
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Color", DistributionLookupValueEnumPath = "/Script/Niagara.ENiagaraDistributionInitialLookupValueMode"))
+	UPROPERTY(EditAnywhere, Category = "Point Attributes", meta = (DisplayName = "Color", DistributionLookupValueEnumPath = "/Script/Niagara.ENiagaraDistributionInitialLookupValueMode"))
 	FNiagaraDistributionColor ColorDistribution = FNiagaraDistributionColor(FNiagaraStatelessGlobals::GetDefaultColorValue());
 
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Mass"))
+	UPROPERTY(EditAnywhere, Category = "Point Attributes", meta = (DisplayName = "Mass"))
 	FNiagaraDistributionRangeFloat MassDistribution = FNiagaraDistributionRangeFloat(FNiagaraStatelessGlobals::GetDefaultMassValue());
 
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Sprite Size"))
+	UPROPERTY(EditAnywhere, Category = "Sprite Attributes", meta = (DisplayName = "Sprite Size"))
 	FNiagaraDistributionRangeVector2 SpriteSizeDistribution = FNiagaraDistributionRangeVector2(FNiagaraStatelessGlobals::GetDefaultSpriteSizeValue());
 
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Sprite Rotation", Units="deg"))
+	UPROPERTY(EditAnywhere, Category = "Sprite Attributes", meta = (DisplayName = "Sprite Rotation", Units="deg"))
 	FNiagaraDistributionRangeFloat SpriteRotationDistribution = FNiagaraDistributionRangeFloat(FNiagaraStatelessGlobals::GetDefaultSpriteRotationValue());
 
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Mesh Scale"))
+	UPROPERTY(EditAnywhere, Category = "Mesh Attributes", meta = (DisplayName = "Mesh Scale"))
 	FNiagaraDistributionRangeVector3 MeshScaleDistribution = FNiagaraDistributionRangeVector3(FNiagaraStatelessGlobals::GetDefaultScaleValue());
 
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Ribbon Attributes", meta = (InlineEditConditionToggle))
 	bool bWriteRibbonWidth = false;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Ribbon Width", EditCondition="bWriteRibbonWidth"))
+	UPROPERTY(EditAnywhere, Category = "Ribbon Attributes", meta = (DisplayName = "Ribbon Width", EditCondition="bWriteRibbonWidth"))
 	FNiagaraDistributionRangeFloat RibbonWidthDistribution = FNiagaraDistributionRangeFloat(FNiagaraStatelessGlobals::GetDefaultRibbonWidthValue());
 
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DistributionLookupValueEnumPath = "/Script/Niagara.ENiagaraDistributionInitialLookupValueMode"))
+	UPROPERTY(EditAnywhere, Category = "Point Attributes", meta = (DistributionLookupValueEnumPath = "/Script/Niagara.ENiagaraDistributionInitialLookupValueMode"))
 	FNiagaraDistributionPosition InitialPositionDistribution = FNiagaraDistributionPosition(FVector3f::ZeroVector);
 
 	virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;

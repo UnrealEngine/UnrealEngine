@@ -12,7 +12,7 @@ class UMovieSceneSequence;
 
 struct FMovieSceneSequenceEditor
 {
-	virtual ~FMovieSceneSequenceEditor(){}
+	virtual ~FMovieSceneSequenceEditor()= default;
 
 
 	/**

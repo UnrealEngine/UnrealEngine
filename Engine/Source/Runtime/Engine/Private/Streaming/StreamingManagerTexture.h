@@ -146,6 +146,14 @@ struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager
 	/** Only call on the game thread. */
 	virtual bool IsFullyStreamedIn(UStreamableRenderAsset* RenderAsset) override;
 
+	virtual bool TryRegisterStreamOutProtectedAsset(UStreamableRenderAsset* Asset) override;
+	virtual void UnregisterStreamOutProtectedAsset(UStreamableRenderAsset* Asset) override;
+
+	/** Calls Asset->StreamOut() unless the asset is registered as protected.
+	 *  The read lock is held across the StreamOut call.
+	 *  Returns Asset->StreamOut()'s result, or false if the asset is protected. */
+	bool StreamOutProtected(UStreamableRenderAsset* Asset, int32 NewMipCount);
+
 	/** Adds a ULevel to the streaming manager. */
 	virtual void AddLevel( class ULevel* Level ) override;
 
@@ -158,13 +166,13 @@ struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager
 	virtual void NotifyActorDestroyed( AActor* Actor ) override;
 
 	/** Called when a primitive is detached from an actor or another component. */
-	virtual void NotifyPrimitiveDetached( const UPrimitiveComponent* Primitive ) override;
+	virtual void NotifyPrimitiveDetached( const IPrimitiveComponent* Primitive ) override;
 
 	/** Called when a primitive streaming data needs to be updated. */
-	virtual void NotifyPrimitiveUpdated( const UPrimitiveComponent* Primitive ) override;
+	virtual void NotifyPrimitiveUpdated( const IPrimitiveComponent* Primitive ) override;
 
 	/**  Called when a primitive streaming data needs to be updated in the last stage of the frame. */
-	virtual void NotifyPrimitiveUpdated_Concurrent( const UPrimitiveComponent* Primitive ) override;
+	virtual void NotifyPrimitiveUpdated_Concurrent( const IPrimitiveComponent* Primitive ) override;
 
 	/** Returns the corresponding FStreamingRenderAsset for a texture or mesh. */
 	FStreamingRenderAsset* GetStreamingRenderAsset( const UStreamableRenderAsset* RenderAsset );
@@ -178,7 +186,7 @@ struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager
 	/** Return all bounds related to the ref object */
 	virtual void GetObjectReferenceBounds(const UObject* RefObject, TArray<FBox>& AssetBoxes) override;
 
-	virtual void GetAssetComponents(const UStreamableRenderAsset* RenderAsset, TArray<const UPrimitiveComponent*>& OutComps, TFunction<bool(const UPrimitiveComponent*)> ShouldChoose) override;
+	virtual void GetAssetComponents(const UStreamableRenderAsset* RenderAsset, TArray<const IPrimitiveComponent*>& OutComps, TFunction<bool(const IPrimitiveComponent*)> ShouldChoose) override;
 
 	/** Propagates a change to the active lighting scenario. */
 	void PropagateLightingScenarioChange() override;
@@ -195,6 +203,9 @@ struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager
 	 */
 	void SetRenderAssetsRemovedTimestamp(const FRemovedRenderAssetArray& RemovedRenderAssets);
 
+	/* Schedules file recache */
+	virtual void InvalidateFileCache() override;
+
 	/** Whether it is allowed for this manager to use more cores using ParallelFor when doing the incremental update. */
 	static bool IsParallelForAllowedDuringIncrementalUpdate(int32 NumElementsToProcess, int32& OutParallelForMinBatchSize);
 
@@ -204,7 +215,7 @@ private:
 		friend class FUpdateStreamingRenderAssetsTask;
 
 		/** Remove any references in level managers to this component */
-		void RemoveStaticReferences(const UPrimitiveComponent* Primitive);
+		void RemoveStaticReferences(const IPrimitiveComponent* Primitive);
 
 		/**
 		 * Not thread-safe: Updates a portion (as indicated by 'StageIndex') of all streaming textures/meshes,
@@ -214,7 +225,7 @@ private:
 		 * @param NumUpdateStages	Number of texture/mesh update stages
 		 * @Param bAsync			Whether this is called on an async task
 		 */
-		void UpdateStreamingRenderAssets(int32 StageIndex, int32 NumStages, bool bWaitForMipFading, bool bAsync = false);
+		void UpdateStreamingRenderAssets(int32 StageIndex, int32 NumStages, bool bAsync = false);
 
 		/** Check visibility of fast response assets and initiate stream-in requests if necessary. */
 		void TickFastResponseAssets();
@@ -248,23 +259,19 @@ private:
 		 */
 		void StreamRenderAssets( bool bProcessEverything );
 
-		int32 GetNumStreamedMipsArray(EStreamableRenderAssetType AssetType, const int32*& OutArray)
+		TConstArrayView<int32> GetNumStreamedMipsArray(EStreamableRenderAssetType AssetType) const
 		{
 			switch (AssetType)
 			{
 			case EStreamableRenderAssetType::Texture:
-				OutArray = NumStreamedMips_Texture;
-				return TEXTUREGROUP_MAX;
+				return MakeArrayView(NumStreamedMips_Texture);
 			case EStreamableRenderAssetType::StaticMesh:
-				OutArray = NumStreamedMips_StaticMesh.GetData();
-				return NumStreamedMips_StaticMesh.Num();
+				return MakeArrayView(NumStreamedMips_StaticMesh);
 			case EStreamableRenderAssetType::SkeletalMesh:
-				OutArray = NumStreamedMips_SkeletalMesh.GetData();
-				return NumStreamedMips_SkeletalMesh.Num();
+				return MakeArrayView(NumStreamedMips_SkeletalMesh);
 			default:
 				check(false);
-				OutArray = nullptr;
-				return -1;
+				return TConstArrayView<int32>();
 			}
 		}
 
@@ -452,11 +459,16 @@ private:
 	ENGINE_API virtual void MarkMountedStateDirty(FIoFilenameHash FilenameHash) override;
 
 	// A critical section use around code that could be called in parallel with NotifyPrimitiveUpdated() or NotifyPrimitiveUpdated_Concurrent().
-	FCriticalSection CriticalSection;
+	FTransactionallySafeCriticalSection CriticalSection;
 
 	// An event used to prevent FUpdateStreamingRenderAssetsTask from overlapping with related work
 	FGraphEventRef StreamingRenderAssetsSyncEvent;
 	TArray<FStreamingRenderAsset>& GetStreamingRenderAssetsAsyncSafe();
+
+
+	 // Assets temporarily protected from StreamOut 
+	TArray<UStreamableRenderAsset*> StreamOutProtectedAssets;
+	mutable FRWLock StreamOutProtectedAssetsLock;
 
 	FAbandonedRenderAssetUpdateManager AbandonedRenderAssetUpdateManager;
 

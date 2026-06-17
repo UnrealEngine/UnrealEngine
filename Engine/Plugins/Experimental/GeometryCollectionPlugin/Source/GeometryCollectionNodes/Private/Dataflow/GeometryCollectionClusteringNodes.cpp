@@ -144,41 +144,12 @@ void FAutoClusterDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 			}
 			else
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Dataflow: AutoCluster Node input selection size does not match the collection size, skipping clustering"));
+				UE_LOGF(LogChaos, Warning, "Dataflow: AutoCluster Node input selection size does not match the collection size, skipping clustering");
 			}
 			SetValue<const FManagedArrayCollection&>(Context, *GeomCollection, &Collection);
 		}
 	}
 }
-
-#if WITH_EDITOR
-bool FAutoClusterDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FAutoClusterDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Geometry;
-
-	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
-	{
-		if (const FDataflowOutput* Output = FindOutput(&Collection))
-		{
-			const FManagedArrayCollection& OutCollection = Output->GetValue(Context, Collection);
-
-			UE::Dataflow::Utils::DebugDrawProximity(DataflowRenderingInterface,
-				OutCollection,
-				Color,
-				LineWidthMultiplier,
-				CenterSize,
-				CenterColor,
-				bRandomizeColor,
-				ColorRandomSeed);
-		}
-	}
-}
-#endif
 
 /* ---------------------------------------------------------------------------------------------------------------------------------*/
 

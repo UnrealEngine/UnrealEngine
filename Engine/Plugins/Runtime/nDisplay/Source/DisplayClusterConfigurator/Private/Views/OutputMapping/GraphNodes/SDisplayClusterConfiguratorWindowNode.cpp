@@ -219,6 +219,11 @@ public:
 
 	FText GetNodeName() const
 	{
+		if (!ParentNode->IsGraphNodeValid())
+		{
+			return FText::GetEmpty();
+		}
+
 		UDisplayClusterConfiguratorWindowNode* WindowEdNode = ParentNode->GetGraphNodeChecked<UDisplayClusterConfiguratorWindowNode>();
 		const FText NodeName = FText::FromString(WindowEdNode->GetNodeName());
 		if (WindowEdNode->IsPrimary())
@@ -233,6 +238,11 @@ public:
 
 	FText GetPositionAndSizeText() const
 	{
+		if (!ParentNode->IsGraphNodeValid())
+		{
+			return FText::GetEmpty();
+		}
+
 		UDisplayClusterConfiguratorWindowNode* WindowEdNode = ParentNode->GetGraphNodeChecked<UDisplayClusterConfiguratorWindowNode>();
 		FDisplayClusterConfigurationRectangle WindowRect = WindowEdNode->GetCfgWindowRect();
 		return FText::Format(LOCTEXT("ResAndOffset", "[{0} x {1}] @ {2}, {3}"), WindowRect.W, WindowRect.H, WindowRect.X, WindowRect.Y);
@@ -240,6 +250,11 @@ public:
 
 	FOptionalSize GetTitleWidth() const
 	{
+		if (!ParentNode->IsGraphNodeValid())
+		{
+			return FOptionalSize();
+		}
+
 		UDisplayClusterConfiguratorWindowNode* WindowEdNode = ParentNode->GetGraphNodeChecked<UDisplayClusterConfiguratorWindowNode>();
 		return WindowEdNode->NodeWidth;
 	}
@@ -261,6 +276,11 @@ private:
 
 SDisplayClusterConfiguratorWindowNode::~SDisplayClusterConfiguratorWindowNode()
 {
+	if (!IsGraphNodeValid())
+	{
+		return;
+	}
+
 	UDisplayClusterConfiguratorWindowNode* WindowEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorWindowNode>();
 	WindowEdNode->UnregisterOnPreviewImageChanged(ImageChangedHandle);
 }
@@ -365,12 +385,22 @@ FVector2f SDisplayClusterConfiguratorWindowNode::GetPosition2f() const
 
 bool SDisplayClusterConfiguratorWindowNode::IsAspectRatioFixed() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return false;
+	}
+
 	UDisplayClusterConfiguratorWindowNode* WindowEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorWindowNode>();
 	return WindowEdNode->IsFixedAspectRatio();
 }
 
 int32 SDisplayClusterConfiguratorWindowNode::GetNodeLogicalLayer() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return 0;
+	}
+
 	UDisplayClusterConfiguratorWindowNode* WindowEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorWindowNode>();
 	if (bLayerAboveViewports)
 	{
@@ -395,6 +425,11 @@ int32 SDisplayClusterConfiguratorWindowNode::GetNodeLogicalLayer() const
 
 TSharedRef<SWidget> SDisplayClusterConfiguratorWindowNode::CreateBackground(const TAttribute<FSlateColor>& InColorAndOpacity)
 {
+	if (!IsGraphNodeValid())
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	UDisplayClusterConfiguratorWindowNode* WindowEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorWindowNode>();
 
 	return SNew(SOverlay)
@@ -441,6 +476,11 @@ const FSlateBrush* SDisplayClusterConfiguratorWindowNode::GetBorderBrush() const
 
 int32 SDisplayClusterConfiguratorWindowNode::GetBorderLayerOffset() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return 0;
+	}
+
 	// If the window node is selected, we want to render the border at the same layer as the viewport nodes to ensure it is visible
 	// in the case that the child viewport nodes completely fill the window, since the border is a key indicator that the window node is selected.
 	if (GetOwnerPanel()->SelectionManager.SelectedNodes.Contains(GraphNode))
@@ -496,6 +536,11 @@ FVector2D SDisplayClusterConfiguratorWindowNode::GetPreviewImageSize() const
 
 EVisibility SDisplayClusterConfiguratorWindowNode::GetPreviewImageVisibility() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return EVisibility::Collapsed;
+	}
+
 	UDisplayClusterConfiguratorWindowNode* WindowEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorWindowNode>();
 	const FString& PreviewImagePath = WindowEdNode->GetPreviewImagePath();
 	return !PreviewImagePath.IsEmpty() ? EVisibility::Visible : EVisibility::Hidden;
@@ -504,6 +549,11 @@ EVisibility SDisplayClusterConfiguratorWindowNode::GetPreviewImageVisibility() c
 
 int32 SDisplayClusterConfiguratorWindowNode::GetNodeTitleLayerOffset() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return 0;
+	}
+
 	UDisplayClusterConfiguratorWindowNode* WindowEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorWindowNode>();
 	return WindowEdNode->GetAuxiliaryLayer(ObjectPtrDecay(GetOwnerPanel()->SelectionManager.SelectedNodes));
 }
@@ -551,6 +601,11 @@ bool SDisplayClusterConfiguratorWindowNode::IsClusterNodeLocked() const
 
 void SDisplayClusterConfiguratorWindowNode::OnPreviewImageChanged()
 {
+	if (!IsGraphNodeValid())
+	{
+		return;
+	}
+
 	if (PreviewImageWidget.IsValid())
 	{
 		UDisplayClusterConfiguratorWindowNode* WindowEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorWindowNode>();

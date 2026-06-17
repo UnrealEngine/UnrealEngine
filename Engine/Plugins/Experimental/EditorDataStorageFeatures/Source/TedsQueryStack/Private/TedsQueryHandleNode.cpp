@@ -20,9 +20,14 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Revision;
 	}
 
-	void FQueryHandleNode::Update()
+	void FQueryHandleNode::Update(FTimespan AllottedTime)
 	{
 		// Nothing to update.
+	}
+
+	void FQueryHandleNode::VisitParents(ParentListCallback Callback)
+	{
+		// No parents to visit.
 	}
 
 	QueryHandle FQueryHandleNode::GetQuery() const

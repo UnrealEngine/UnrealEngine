@@ -28,10 +28,13 @@ namespace Metasound::Test
 
 		FNodeHandle Node = INodeController::GetInvalidHandle();
 		FMetasoundFrontendClass NodeClass;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (ISearchEngine::Get().FindClassWithHighestMinorVersion(ClassName, MajorVersion, NodeClass))
 		{
 			Node = RootGraph->AddNode(NodeClass.Metadata);
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		return Node;
 	}

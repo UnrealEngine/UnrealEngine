@@ -200,26 +200,18 @@ void SMutableMeshViewer::Construct(const FArguments& InArgs)
 }
 
 
-void SMutableMeshViewer::SetMesh(const TSharedPtr<const UE::Mutable::Private::FMesh>& InMesh)
+void SMutableMeshViewer::SetMesh(const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>& InMesh)
 {
 	if (InMesh != MutableMesh)
 	{
 		MutableMesh = InMesh;
-
-		// Extract a copy of the tags
-		int32 TagCount = MutableMesh ? MutableMesh->GetTagCount() : 0;
-		MeshTagList.SetNum(TagCount, EAllowShrinking::No);
-		for (int32 TagIndex=0; TagIndex<TagCount; ++TagIndex)
-		{
-			MeshTagList[TagIndex] = MakeShared<FString>(MutableMesh->GetTag(TagIndex));
-		}
-
+		
 		if (MutableMesh)
 		{
 			OnMeshChanged();
 
 			// Skeleton slate viewer update
-			if (TSharedPtr<const UE::Mutable::Private::FSkeleton> MutableSkeleton = MutableMesh->GetSkeleton())
+			if (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton> MutableSkeleton = MutableMesh->GetSkeleton())
 			{
 				MutableSkeletonViewer->SetSkeleton(MutableSkeleton);
 
@@ -232,7 +224,7 @@ void SMutableMeshViewer::SetMesh(const TSharedPtr<const UE::Mutable::Private::FM
 
 			FString DebugLog;
 			MutableMesh->Log(DebugLog, 8);
-			UE_LOG(LogMutable, Warning, TEXT("[%s]"), *DebugLog);
+			UE_LOGF(LogMutable, Warning, "[%ls]", *DebugLog);
 		}
 
 		MeshViewport->SetMesh(MutableMesh);
@@ -482,24 +474,6 @@ TSharedRef<SWidget> SMutableMeshViewer::GenerateDataTableSlates()
 			[
 				SAssignNew(MutableSkeletonViewer, SMutableSkeletonViewer)
 			]
-			// ---------------------------------
-
-			// Tags
-			+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					SNew(STextBlock).
-					Text(LOCTEXT("Tags", "Tags"))
-				]
-
-			+ SVerticalBox::Slot()
-				.Padding(IndentationSpace, AfterTitleSpacing)
-				.AutoHeight()
-				[
-					SNew(SListView< TSharedPtr<FString> >)
-					.ListItemsSource(&MeshTagList)
-					.OnGenerateRow(this, &SMutableMeshViewer::GenerateTagRow)
-				]
 			// ---------------------------------
 		]
 	]
@@ -800,7 +774,7 @@ FText SMutableMeshViewer::GetFaceCount() const
 
 FText SMutableMeshViewer::GetBoneCount() const
 {
-	return FText::AsNumber(MutableMesh && MutableMesh->GetSkeleton() ? MutableMesh->GetSkeleton()->GetBoneCount() : 0);
+	return FText::AsNumber(MutableMesh && MutableMesh->GetSkeleton() ? MutableMesh->GetSkeleton()->GetNumBones() : 0);
 }
 
 FText SMutableMeshViewer::GetMeshIdPrefix() const

@@ -22,18 +22,16 @@ void FCameraAssetReference::ApplyParameterOverrides(UE::Cameras::FCameraNodeEval
 	using namespace UE::Cameras;
 	if (CameraAsset)
 	{
-		FCameraObjectInterfaceParameterOverrideHelper Helper(&OutResult.VariableTable, &OutResult.ContextDataTable);
-		Helper.ApplyParameterOverrides(CameraAsset, CameraAsset->GetParameterDefinitions(), Parameters, bDrivenOnly);
-	}
-}
-
-void FCameraAssetReference::ApplyParameterOverrides(const FInstancedPropertyBag& CachedParameters, UE::Cameras::FCameraNodeEvaluationResult& OutResult) const
-{
-	using namespace UE::Cameras;
-	if (CameraAsset)
-	{
-		FCameraObjectInterfaceParameterOverrideHelper Helper(&OutResult.VariableTable, &OutResult.ContextDataTable);
-		Helper.ApplyParameterOverrides(CameraAsset, CameraAsset->GetParameterDefinitions(), Parameters, CachedParameters);
+		FCameraObjectInterfaceParameterOverrideHelper Helper(OutResult);
+		Helper.bDrivenOnly = bDrivenOnly;
+		Helper.ApplyFilteredParameters(
+				CameraAsset, 
+				CameraAsset->GetParameterDefinitions(),
+				Parameters,
+				[this](const FCameraObjectInterfaceParameterDefinition& Definition) -> bool
+				{
+					return Parameters.IsPropertyOverriden(Definition.ParameterGuid);
+				});
 	}
 }
 

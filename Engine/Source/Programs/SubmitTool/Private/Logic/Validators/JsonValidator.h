@@ -5,15 +5,20 @@
 #include "ValidatorBaseAsync.h"
 #include "Tasks/Task.h"
 
+namespace SubmitToolParseConstants
+{
+	const FString JsonValidator = TEXT("JsonValidator");
+}
+
 class FJsonValidator final : public FValidatorBaseAsync
 {
 public:
 	FJsonValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition);
 
-	virtual void StartAsyncWork(const FString& CLDescription, const TArray<FSourceControlStateRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) override;
+	virtual void StartAsyncWork(const FString& CLDescription, const TArray<FSCFileRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) override;
 
 protected:
-	bool ValidateJson(const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const UE::Tasks::FCancellationToken& InCancellationToken) const;
+	bool ValidateJson(const TArray<FSCFileRef>& InFilteredFilesInCL, const UE::Tasks::FCancellationToken& InCancellationToken) const;
 	virtual void ParseDefinition(const FString& InDefinition) override;
 
 	virtual const FString& GetValidatorTypeName() const override

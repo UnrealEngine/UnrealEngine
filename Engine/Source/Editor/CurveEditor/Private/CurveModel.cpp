@@ -7,6 +7,18 @@
 #include "Curves/KeyHandle.h"
 #include "HAL/PlatformCrt.h"
 #include "Math/NumericLimits.h"
+#include "UObject/Class.h"
+#include "UObject/Object.h"
+
+UObject* FCurveModel::GetOwningObjectOrOuter(UClass* Class) const
+{
+	UObject* Obj = GetOwningObject();
+	if (Obj && Class && Obj->IsA(Class))
+	{
+		return Obj;
+	}
+	return Obj ? Obj->GetTypedOuter(Class) : nullptr;
+}
 
 void FCurveModel::GetAllKeys(TArray<FKeyHandle>& OutKeyHandles) const
 {
@@ -20,6 +32,8 @@ void FCurveModel::PutKeys(
 	TConstArrayView<FKeyHandle> InKeys, TConstArrayView<FKeyPosition> InKeyPositions, TConstArrayView<FKeyAttributes> InAttributes
 	)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCurveModel::PutKeys)
+	
 	const int32 Num = InKeys.Num();
 	if (ensure(InKeyPositions.Num() == Num && InAttributes.Num() == Num))
 	{

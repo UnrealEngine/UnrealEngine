@@ -1,19 +1,73 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "LumenSceneLighting.h"
-#include "Materials/Material.h"
-#include "RendererPrivate.h"
-#include "ScenePrivate.h"
-#include "SceneUtils.h"
-#include "PipelineStateCache.h"
-#include "ShaderParameterStruct.h"
-#include "ShaderPermutationUtils.h"
-#include "VolumeLighting.h"
+#include "CoreMinimal.h"
+#include "Containers/ArrayView.h"
+#include "Containers/StaticArray.h"
+#include "ConvexVolume.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "DecalRenderingShared.h"
+#include "DeferredShadingRenderer.h"
+#include "DeferredShadingRendererTypes.h"
 #include "DistanceFieldLightingShared.h"
-#include "VolumetricCloudRendering.h"
-#include "LumenTracingUtils.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
+#include "GlobalShader.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "LightFunctionAtlas.h"
 #include "LightFunctionRendering.h"
+#include "LightRendering.h"
+#include "LightSceneInfo.h"
+#include "LightSceneProxy.h"
+#include "Logging/LogMacros.h"
+#include "Lumen/Lumen.h"
+#include "Lumen/LumenSceneData.h"
+#include "Lumen/LumenSceneGPUDrivenUpdate.h"
+#include "Lumen/LumenSceneLighting.h"
+#include "Lumen/LumenSparseSpanArray.h"
+#include "MaterialDomain.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "MaterialShader.h"
+#include "MaterialShaderType.h"
+#include "MaterialShared.h"
+#include "Math/Color.h"
+#include "Math/DoubleFloat.h"
+#include "Math/Plane.h"
+#include "Math/Sphere.h"
+#include "MeshMaterialShader.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "PipelineStateCache.h"
+#include "PrimitiveUniformShaderParameters.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/TagTrace.h"
+#include "RayTracing/RaytracingOptions.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RenderUtils.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "SceneInterface.h"
+#include "SceneManagement.h"
+#include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneTypes.h"
+#include "SceneView.h"
+#include "SceneVisibility.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShaderParameterUtils.h"
+#include "ShaderPrintParameters.h"
+#include "ShadowRendering.h"
+#include "ShowFlags.h"
+#include "Stats/Stats.h"
+#include "SystemTextures.h"
+#include "Tasks/Task.h"
+#include "UniformBuffer.h"
+#include "VolumetricCloudRendering.h"
+#include "SceneViewState.h"
 
 using namespace LightFunctionAtlas;
 
@@ -102,6 +156,18 @@ static TAutoConsoleVariable<int32> CVarLumenDirectLightingBatchShadows(
 	TEXT("Whether to enable batching lumen light shadow passes. This cvar mainly exists for debugging."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CVarLumenDirectLightingShowLightDrawEvents(
+	TEXT("r.LumenScene.DirectLighting.ShowLightDrawEvents"),
+	false,
+	TEXT("Whether to show standalone light names. If all light names are needed, batching needs to be disabled."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<bool> CVarLumenDirectLightingBuildLightTilesOneGroupPerTile(
+	TEXT("r.LumenScene.DirectLighting.BuildLightTiles.OneGroupPerTile"),
+	true,
+	TEXT("Whether to cull lights to tiles by dispatching one group per tile or one thread per tile."),
+	ECVF_RenderThreadSafe);
+
 uint32 GetLumenLightingStatMode();
 
 float LumenSceneDirectLighting::GetMeshSDFShadowRayBias()
@@ -127,6 +193,11 @@ float LumenSceneDirectLighting::GetHardwareRayTracingShadowRayBias()
 bool LumenSceneDirectLighting::UseLightTilesPerLightType()
 {
 	return CVarLumenDirectLightingBatchShadows.GetValueOnRenderThread() == 2;
+}
+
+bool LumenSceneDirectLighting::ShowStandaloneLightNames()
+{
+	return CVarLumenDirectLightingShowLightDrawEvents.GetValueOnRenderThread();
 }
 
 EPixelFormat Lumen::GetDirectLightingAtlasFormat()
@@ -177,8 +248,6 @@ public:
 			LightFunctionMaterialProxy = nullptr;
 		}
 		const bool bBatchableLightFunction = LightFunctionMaterialProxy == nullptr || (LightFunctionAtlas::IsEnabled(View, ELightFunctionAtlasSystem::Lumen) && LightSceneInfo->Proxy->HasValidLightFunctionAtlasSlot());
-		
-		FSceneRenderer::GetLightNameForDrawEvent(Proxy, Name);
 
 		bNeedsShadowMask = bHasShadows || bMayCastCloudTransmittance || LightFunctionMaterialProxy;
 
@@ -224,7 +293,6 @@ public:
 	bool bMayCastCloudTransmittance = false;
 	bool bNeedsShadowMask = false;
 	bool bBatchedShadowsEligible = false;
-	FString Name;
 	TArray<TUniformBufferRef<FDeferredLightUniformStruct>, TInlineAllocator<4>> DeferredLightUniformBuffers;
 };
 
@@ -425,28 +493,81 @@ class FBuildLightTilesCS : public FGlobalShader
 		SHADER_PARAMETER_ARRAY(FMatrix44f, FrustumTranslatedWorldToClip, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationHigh, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationLow, [LUMEN_MAX_VIEWS])
-		SHADER_PARAMETER(FVector2f, ViewExposure)
+		SHADER_PARAMETER_SCALAR_ARRAY(float, ViewExposure, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER(int32, bUseLightTilesPerLightType)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FMaxLightSamples : SHADER_PERMUTATION_SPARSE_INT("MAX_LIGHT_SAMPLES", 1, 2, 4, 8, 16, 32);
-	using FPermutationDomain = TShaderPermutationDomain<FMaxLightSamples>;
+	class FOneGroupPerTile : SHADER_PERMUTATION_BOOL("ONE_GROUP_PER_TILE");
+	class FWaveOpWaveSize : SHADER_PERMUTATION_SPARSE_INT("WAVE_OP_WAVE_SIZE", 0, 32, 64);
+	using FPermutationDomain = TShaderPermutationDomain<FMaxLightSamples, FOneGroupPerTile, FWaveOpWaveSize>;
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		if (!PermutationVector.Get<FOneGroupPerTile>())
+		{
+			PermutationVector.Set<FWaveOpWaveSize>(0);
+		}
+
+		return PermutationVector;
+	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (!UE::ShaderPermutationUtils::ShouldCompileWithWaveSize(Parameters, PermutationVector.Get<FWaveOpWaveSize>()))
+		{
+			return false;
+		}
+
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FShaderPermutationParameters& Parameters)
+	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (!UE::ShaderPermutationUtils::ShouldPrecacheWithWaveSize(Parameters, PermutationVector.Get<FWaveOpWaveSize>()))
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
+		return FGlobalShader::ShouldPrecachePermutation(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
-		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
+
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FWaveOpWaveSize>() > 0)
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
+			
+			if (PermutationVector.Get<FWaveOpWaveSize>() == 32)
+			{
+				OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
+			}
+		}
+		else
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
+		}
+
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize(PermutationVector));
+		
 	}
 
-	static int32 GetGroupSize()
+	static int32 GetGroupSize(FPermutationDomain PermutationVector)
 	{
-		return 64;
+		return PermutationVector.Get<FWaveOpWaveSize>() == 32 ? 32 : 64;
 	}
 };
 
@@ -632,7 +753,7 @@ class FLumenCardBatchDirectLightingCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint4>, RWTileShadowDownsampleFactorAtlas)
 		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationHigh, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationLow, [LUMEN_MAX_VIEWS])
-		SHADER_PARAMETER(FVector2f, ViewExposure)
+		SHADER_PARAMETER_SCALAR_ARRAY(float, ViewExposure, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
 		SHADER_PARAMETER(float, CachedLightingPreExposure)
 	END_SHADER_PARAMETER_STRUCT()
@@ -704,6 +825,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenDirectLightingNonRayTracedShadowsParameters,
 	SHADER_PARAMETER(uint32, NumViews)
 	SHADER_PARAMETER(uint32, DummyZeroForFixingShaderCompilerBug)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardDirectionalLightShadowMapParameters, ForwardDirLightShadowStruct)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FLightCloudTransmittanceParameters, LightCloudTransmittanceParameters)
 	SHADER_PARAMETER(float, HeightfieldShadowReceiverBias)
 	SHADER_PARAMETER(float, StepFactor)
@@ -918,7 +1040,7 @@ class FLumenSceneDirectLightingTraceDistanceFieldShadowsCS : public FGlobalShade
 			return false;
 		}
 
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	FORCENOINLINE static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment) 
@@ -1119,7 +1241,7 @@ static void RenderDirectLightIntoLumenCardsBatched(
 
 		PassParameters->PreViewTranslationHigh[OriginIndex] = ViewOrigin.PreViewTranslationDF.High;
 		PassParameters->PreViewTranslationLow[OriginIndex] = ViewOrigin.PreViewTranslationDF.Low;
-		PassParameters->ViewExposure[OriginIndex] = ViewOrigin.LastEyeAdaptationExposure;
+		GET_SCALAR_ARRAY_ELEMENT(PassParameters->ViewExposure, OriginIndex) = ViewOrigin.LastEyeAdaptationExposure;
 	}
 
 	int32 WaveOpWaveSize = 0;
@@ -1205,6 +1327,7 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 		CommonParameters.NumViews = NumViews;
 		CommonParameters.DummyZeroForFixingShaderCompilerBug = 0;
 		CommonParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
+		CommonParameters.ForwardDirLightShadowStruct = View.ForwardLightingResources.ForwardDirLightShadowUniformBuffer;
 		CommonParameters.MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
 		CommonParameters.StepFactor = FMath::Clamp(GOffscreenShadowingTraceStepFactor, .1f, 10.0f);
 		CommonParameters.HeightfieldShadowReceiverBias = Lumen::GetHeightfieldReceiverBias();
@@ -1227,6 +1350,12 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 		const bool bMayUseCloudTransmittance = GLumenDirectLightingCloudTransmittance != 0 && Light.bMayCastCloudTransmittance;
 		const uint32 SlotIndex = LumenSceneDirectLighting::NumBatchableLightTypes + Light.LightIndex;
 		const uint32 DispatchIndirectArgOffset = (SlotIndex * NumViews + ViewIndex) * sizeof(FRHIDispatchIndirectParameters);
+
+		FString LightName;
+		if (LumenSceneDirectLighting::ShowStandaloneLightNames() && Light.LightSceneInfo)
+		{
+			FSceneRenderer::GetLightNameForDrawEvent(Light.LightSceneInfo->Proxy, LightName);
+		}
 
 		if (LightFunctionMaterialProxy)
 		{
@@ -1255,7 +1384,7 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 			ClearUnusedGraphResources(ComputeShader, PassParameters, { IndirectArgsBuffer });
 
 			GraphBuilder.AddPass(
-				RDG_EVENT_NAME("ShadowMaskFromLightAttenuationPass(LF,%s)", *Light.Name),
+				RDG_EVENT_NAME("ShadowMaskFromLightAttenuationPass(LF,%s)", *LightName),
 				PassParameters,
 				ComputePassFlags,
 				[PassParameters, ComputeShader, IndirectArgsBuffer, DispatchIndirectArgOffset, LightFunctionMaterialProxy, &Material, &View](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
@@ -1292,7 +1421,7 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
-				RDG_EVENT_NAME("ShadowMaskFromLightAttenuationPass(%s)", *Light.Name),
+				RDG_EVENT_NAME("ShadowMaskFromLightAttenuationPass(%s)", *LightName),
 				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
@@ -1363,7 +1492,7 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 							const uint32 SlotIndex = LumenSceneDirectLighting::NumBatchableLightTypes + LightParameterValues.LightIndex;
 							const uint32 IndirectArgsOffset = (SlotIndex * NumViews + ViewIndex) * sizeof(FRHIDispatchIndirectParameters);
 
-							// TODO: Only set changed paramters
+							// TODO: Only set changed parameters
 							PassParameters->Common.LightParameters = LightParameterValues;
 							FComputeShaderUtils::DispatchIndirect(RHICmdList, ComputeShader, *PassParameters, IndirectArgsBuffer->GetIndirectRHICallBuffer(), IndirectArgsOffset);
 						}
@@ -1454,7 +1583,7 @@ void TraceDistanceFieldShadows(
 		// Whether to trace individual mesh SDFs or heightfield objects for higher quality offscreen shadowing
 		const bool bTraceMeshObjects = Light.bHasShadows
 			&& Light.Type == ELumenLightType::Directional
-			&& DoesPlatformSupportDistanceFieldShadowing(View.GetShaderPlatform())
+			&& ShouldCompileDistanceFieldShaders(View.GetShaderPlatform())
 			&& GLumenDirectLightingOffscreenShadowingTraceMeshSDFs != 0;
 
 		const bool bTraceMeshSDFs = bTraceMeshObjects
@@ -1521,9 +1650,15 @@ void TraceDistanceFieldShadows(
 		const uint32 SlotIndex = LumenSceneDirectLighting::NumBatchableLightTypes + Light.LightIndex;
 		const uint32 DispatchIndirectArgOffset = (SlotIndex * NumViews + ViewIndex) * sizeof(FRHIDispatchIndirectParameters);
 
+		FString LightName;
+		if (LumenSceneDirectLighting::ShowStandaloneLightNames() && Light.LightSceneInfo)
+		{
+			FSceneRenderer::GetLightNameForDrawEvent(Light.LightSceneInfo->Proxy, LightName);
+		}
+
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("DistanceFieldShadowPass %s", *Light.Name),
+			RDG_EVENT_NAME("DistanceFieldShadowPass %s", *LightName),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
@@ -1590,7 +1725,7 @@ void TraceDistanceFieldShadows(
 							const uint32 SlotIndex = LumenSceneDirectLighting::NumBatchableLightTypes + LightParameterValues.LightIndex;
 							const uint32 IndirectArgsOffset = (SlotIndex * NumViews + ViewIndex) * sizeof(FRHIDispatchIndirectParameters);
 
-							// TODO: Only set changed paramters
+							// TODO: Only set changed parameters
 							PassParameters->LightParameters = MoveTemp(LightParameterValues);
 							FComputeShaderUtils::DispatchIndirect(RHICmdList, ComputeShader, *PassParameters, IndirectArgsBuffer->GetIndirectRHICallBuffer(), IndirectArgsOffset);
 						}
@@ -1747,22 +1882,41 @@ static void CullDirectLightingTiles(
 			PassParameters->FrustumTranslatedWorldToClip[OriginIndex] = ViewOrigin.FrustumTranslatedWorldToClip;
 			PassParameters->PreViewTranslationHigh[OriginIndex] = ViewOrigin.PreViewTranslationDF.High;
 			PassParameters->PreViewTranslationLow[OriginIndex] = ViewOrigin.PreViewTranslationDF.Low;
-			PassParameters->ViewExposure[OriginIndex] = ViewOrigin.LastEyeAdaptationExposure;
+			GET_SCALAR_ARRAY_ELEMENT(PassParameters->ViewExposure, OriginIndex) = ViewOrigin.LastEyeAdaptationExposure;
+		}
+
+		const bool bOneGroupPerTile = CVarLumenDirectLightingBuildLightTilesOneGroupPerTile.GetValueOnRenderThread();
+		int32 WaveOpWaveSize = 0;
+
+		if (Lumen::UseWaveOps(Views[0].GetShaderPlatform()))
+		{
+			// Wave32 is preferred
+			if (GRHIMinimumWaveSize <= 32 && GRHIMaximumWaveSize >= 32)
+			{
+				WaveOpWaveSize = 32;
+			}
+			else if (GRHIMinimumWaveSize <= 64 && GRHIMaximumWaveSize >= 64)
+			{
+				WaveOpWaveSize = 64;
+			}
 		}
 
 		FBuildLightTilesCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FBuildLightTilesCS::FMaxLightSamples>(MaxLightsPerTile);
+		PermutationVector.Set<FBuildLightTilesCS::FOneGroupPerTile>(bOneGroupPerTile);
+		PermutationVector.Set<FBuildLightTilesCS::FWaveOpWaveSize>(WaveOpWaveSize);
+		PermutationVector = FBuildLightTilesCS::RemapPermutation(PermutationVector);
 
 		auto ComputeShader = GlobalShaderMap->GetShader<FBuildLightTilesCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("BuildLightTiles"),
+			RDG_EVENT_NAME("BuildLightTiles MaxLightsPerTile=%d GroupPerTile=%d", MaxLightsPerTile, bOneGroupPerTile ? 1 : 0),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			DispatchCardTilesIndirectArgs,
-			(uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneThreadPerCardTile);
+			bOneGroupPerTile ? (uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneGroupPerCardTile : (uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneThreadPerCardTile);
 	}
 
 	// Compute prefix sum for card tile array
@@ -1941,9 +2095,8 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 		constexpr int32 NumLightTypes = (int32)ELumenLightType::MAX;
 		int32 BatchedLightCounts[NumLightTypes] = {};
 
-		for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+		for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)		
 		{
-			const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 			const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
 			if (LightSceneInfo->ShouldRenderLightViewIndependent()

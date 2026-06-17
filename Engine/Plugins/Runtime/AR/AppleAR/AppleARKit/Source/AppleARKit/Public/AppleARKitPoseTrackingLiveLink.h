@@ -13,7 +13,7 @@
 
 struct FAppleARKitAnchorData;
 
-class APPLEARKIT_API IAppleARKitPoseTrackingLiveLink
+class IAppleARKitPoseTrackingLiveLink
 	: public IModularFeature
 {
 public:

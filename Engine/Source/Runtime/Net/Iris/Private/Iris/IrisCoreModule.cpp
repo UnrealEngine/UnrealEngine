@@ -10,9 +10,11 @@
 #include "Net/Core/Connection/NetEnums.h"
 #include "Net/Core/Trace/Private/NetTraceInternal.h"
 
+#include "Iris/Config/IrisDynamicConfig.h"
 #include "Iris/Core/IrisLog.h"
 #include "Iris/ReplicationState/DefaultPropertyNetSerializerInfos.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
+#include "Iris/ReplicationSystem/IrisCreationFlowLog.h"
 #include "Iris/ReplicationSystem/LegacyPushModel.h"
 #include "Iris/ReplicationSystem/ReplicationOperations.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -56,7 +58,11 @@ private:
 		RegisterPropertyNetSerializerSelectorTypes();
 
 		UE_NET_IRIS_INIT_LEGACY_PUSH_MODEL();
-		
+
+#if UE_NET_ENABLE_IRISCREATIONFLOWLOG
+		UE::Net::CreationFlowLog::Init();
+#endif // UE_NET_ENABLE_IRISCREATIONFLOWLOG
+
 		ModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddRaw(this, &FIrisCoreModule::OnModulesChanged);
 		RepSysCreatedHandle = UE::Net::FReplicationSystemFactory::GetReplicationSystemCreatedDelegate().AddRaw(this, &FIrisCoreModule::OnRepSystemCreated);
 		RepSysDestroyedHandle = UE::Net::FReplicationSystemFactory::GetReplicationSystemDestroyedDelegate().AddRaw(this, &FIrisCoreModule::OnRepSystemDestroyed);
@@ -66,13 +72,6 @@ private:
 		{
 			RepSystemCount += (RepSystem != nullptr ? 1 : 0);
 		}
-
-#if UE_NET_TRACE_ENABLED
-		FNetTrace::OnResetPersistentNetDebugNames.AddLambda([]() 
-		{
-			UE::Net::ResetLifetimeConditionDebugNames();
-		});
-#endif
 	}
 
 	virtual void ShutdownModule() override
@@ -89,6 +88,10 @@ private:
 		RepSysCreatedHandle.Reset();
 		RepSysDestroyedHandle.Reset();
 
+#if UE_NET_ENABLE_IRISCREATIONFLOWLOG
+		UE::Net::CreationFlowLog::Shutdown();
+#endif // UE_NET_ENABLE_IRISCREATIONFLOWLOG
+
 		UE_NET_IRIS_SHUTDOWN_LEGACY_PUSH_MODEL();
 	}
 
@@ -96,7 +99,7 @@ private:
 	{
 		return false;
 	}
-
+	 
 	void OnAllModuleLoadingPhasesComplete()
 	{
 		FCoreDelegates::OnAllModuleLoadingPhasesComplete.RemoveAll(this);
@@ -148,11 +151,11 @@ private:
 		{
 			if (RepSystemCount > 0)
 			{
-				UE_LOG(LogIris, Warning, TEXT("FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() called while there are %d active ReplicationSystems. If polymorphic types are registered we may have corrupt data. A restart of the ReplicationSystem or NetDriver is recommended. Total loaded modules: %u."), RepSystemCount, LoadedModulesCount);
+				UE_LOGF(LogIris, Warning, "FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() called while there are %d active ReplicationSystems. If polymorphic types are registered we may have corrupt data. A restart of the ReplicationSystem or NetDriver is recommended. Total loaded modules: %u.", RepSystemCount, LoadedModulesCount);
 			}
 			else
 			{
-				UE_LOG(LogIris, Display, TEXT("FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() called while there are %d active ReplicationSystems. This is %s. Total loaded modules: %u."), RepSystemCount, (RepSystemCount == 0 ? TEXT("good") : TEXT("unexpected")), LoadedModulesCount);
+				UE_LOGF(LogIris, Display, "FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() called while there are %d active ReplicationSystems. This is %ls. Total loaded modules: %u.", RepSystemCount, (RepSystemCount == 0 ? TEXT("good") : TEXT("unexpected")), LoadedModulesCount);
 			}
 
 			BroadcastModulesUpdatedHandle.Reset();
@@ -181,7 +184,7 @@ private:
 		}
 		else if (RepSystemCount == 0)
 		{
-			UE_LOG(LogIris, Display, TEXT("FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() not called when creating ReplicationSystem since no additional modules have been loaded since last broadcast. This is good. Total loaded modules: %u."), RepSystemCount, LoadedModulesCount);
+			UE_LOGF(LogIris, Display, "FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() not called when creating ReplicationSystem since no additional modules have been loaded since last broadcast. This is good. Total loaded modules: %u.", LoadedModulesCount);
 		}
 
 		// Update RepSystemCount after broadcasting such that we get logging ideally saying there weren't any active replication systems.

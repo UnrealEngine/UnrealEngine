@@ -40,6 +40,8 @@ public:
 	/** Sets the InstanceId to control. Supports invalid guid value for disabled state. */
 	void SetInstanceId(const FGuid& Id);
 
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
 protected:
 	void OnInstanceSelectionChanged(const TSharedPtr<class ISessionInstanceInfo>&, bool);
 
@@ -63,6 +65,8 @@ private:
 	TSet<FGuid> SelectedSessionsIds;
 
 	bool bAutoDetectSelectedSession;
+
+	double AccumulatedTime = 0.0f;
 };
 
 } // namespace UE::TraceTools

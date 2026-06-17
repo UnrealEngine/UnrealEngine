@@ -12,7 +12,7 @@
 #include "../Substrate/Substrate.ush"
 #include "../Lumen/LumenPosition.ush"
 
-#include "/Engine/Shared/RayTracingDebugDefinitions.h"
+#include "/Engine/Shared/RaytracingDebugDefinitions.h"
 
 #include "TraceRayInline.ush"
 

@@ -2,6 +2,16 @@
 
 #include "Interfaces/IHttpRequest.h"
 
+namespace HttpRequestOptions
+{
+	const FName HttpVersion("HttpVersion");
+	const FName RequestMode("RequestMode");
+#if UE_HTTP_SUPPORT_UNIX_SOCKET
+	const FName UnixSocketPath("UnixSocketPath");
+#endif //UE_HTTP_SUPPORT_UNIX_SOCKET
+	const FName EnableCookies("EnableCookies");
+}
+
 const TCHAR* LexToString(EHttpRequestMode Mode)
 {
 	switch (Mode)

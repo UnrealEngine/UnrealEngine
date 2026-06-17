@@ -16,7 +16,7 @@
 namespace Verse
 {
 
-struct VAccessor : VCell
+struct AUTORTFM_DISABLE VAccessor : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -31,25 +31,24 @@ struct VAccessor : VCell
 	COREUOBJECT_API void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	// `NumParams` -1 and -2 for getters and setters respectively to align them to trailing array positions
-	TWriteBarrier<VUniqueString>* FindGetter(uint32 NumParams)
+	TWriteBarrier<VUniqueString>& FindGetter(uint32 NumParams)
 	{
-		return (GetGettersBegin() + (NumParams - 1));
+		return GetGettersBegin()[NumParams - 1];
 	}
-	TWriteBarrier<VUniqueString>* FindSetter(uint32 NumParams)
+	TWriteBarrier<VUniqueString>& FindSetter(uint32 NumParams)
 	{
-		return (GetSettersBegin() + (NumParams - 2));
+		return GetSettersBegin()[NumParams - 2];
 	}
 	void AddGetter(FAllocationContext Context, uint32 NumParams, VUniqueString& Name)
 	{
-		FindGetter(NumParams)->Set(Context, Name);
+		FindGetter(NumParams).Set(Context, Name);
 	}
 	void AddSetter(FAllocationContext Context, uint32 NumParams, VUniqueString& Name)
 	{
-		FindSetter(NumParams)->Set(Context, Name);
+		FindSetter(NumParams).Set(Context, Name);
 	}
 
 private:
-	friend struct VAccessChain;
 	TWriteBarrier<VUniqueString>* GetGettersBegin() { return BitCast<TWriteBarrier<VUniqueString>*>(BitCast<std::byte*>(this) + GetLayout().GettersOffset); }
 	TWriteBarrier<VUniqueString>* GetGettersEnd() { return GetGettersBegin() + NumAccessors; }
 
@@ -91,104 +90,80 @@ private:
 		{
 			new (Getter) TWriteBarrier<VUniqueString>{};
 		}
-		for (TWriteBarrier<VUniqueString>* Setter = GetSettersBegin(); Setter != GetGettersEnd(); ++Setter)
+		for (TWriteBarrier<VUniqueString>* Setter = GetSettersBegin(); Setter != GetSettersEnd(); ++Setter)
 		{
 			new (Setter) TWriteBarrier<VUniqueString>{};
 		}
 	}
 };
 
-struct VAccessChain : VHeapValue
+struct AUTORTFM_DISABLE VAccessorRef : VHeapValue
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	COREUOBJECT_API static TGlobalHeapPtr<VEnumerator> AccessorEnum;
 
-	uint32 ChainNum;
-	TWriteBarrier<VAccessor> Accessor;
-	TWriteBarrier<VValue> Self;
+	// The source this ref was projected from. Either an object or another VAccessorRef.
+	TWriteBarrier<VValue> Base;
 
-	static VAccessChain& New(FAllocationContext Context, VAccessor* InAccessor, VValue InSelf)
+	// The member projected from Base. Either a VAccessor or an argument to the getter/setter.
+	TWriteBarrier<VValue> Member;
+
+	VAccessorRef& Flatten(FAllocationContext Context, TArray<TWriteBarrier<VValue>>& OutArguments, int32 Depth);
+
+	static VAccessorRef& New(FAllocationContext Context, VValue Base, VAccessor& Member)
 	{
-		FLayout Layout = CalcLayout(InAccessor->NumAccessors);
-		return *new (Context.AllocateFastCell(Layout.TotalSize)) VAccessChain(Context, InAccessor, InSelf);
+		return *new (Context.AllocateFastCell(sizeof(VAccessorRef))) VAccessorRef(Context, Base, Member);
 	}
 
-	static VAccessChain& New(FAllocationContext Context, VAccessChain& Other, VValue Value)
+	static VAccessorRef& New(FAllocationContext Context, VAccessorRef& Base, VValue Member)
 	{
-		FLayout Layout = CalcLayout(Other.Accessor->NumAccessors);
-		return *new (Context.AllocateFastCell(Layout.TotalSize)) VAccessChain(Context, Other, Value);
-	}
-
-	TArrayView<TWriteBarrier<VValue>> GetChain()
-	{
-		return TArrayView<TWriteBarrier<VValue>>(GetChainBegin(), ChainNum);
+		return *new (Context.AllocateFastCell(sizeof(VAccessorRef))) VAccessorRef(Context, Base, Member);
 	}
 
 private:
-	TWriteBarrier<VCell> Trailing[];
-
-	void Add(FAllocationContext Context, VValue Value)
-	{
-		checkSlow(ChainNum + 1 <= MaxArgs());
-		(GetChainBegin() + ChainNum)->Set(Context, Value);
-		++ChainNum;
-	}
-
-	TWriteBarrier<VValue>* GetChainBegin() { return BitCast<TWriteBarrier<VValue>*>(BitCast<std::byte*>(this) + GetLayout().ChainOffset); }
-	TWriteBarrier<VValue>* GetChainEnd() { return GetChainBegin() + MaxArgs(); }
-
-	struct FLayout
-	{
-		int32 ChainOffset;
-		int32 TotalSize;
-	};
-
-	uint32 MaxArgs()
-	{
-		return Accessor->NumAccessors + 1;
-	}
-
-	static FLayout CalcLayout(uint32 NumAccessors)
-	{
-		FStructBuilder StructBuilder;
-		StructBuilder.AddMember(offsetof(VAccessChain, Trailing), alignof(VAccessChain));
-
-		FLayout Layout;
-		Layout.ChainOffset = StructBuilder.AddMember(sizeof(TWriteBarrier<VValue>) * NumAccessors + 1, alignof(TWriteBarrier<VValue>));
-		Layout.TotalSize = StructBuilder.GetSize();
-		return Layout;
-	}
-
-	FLayout GetLayout() const
-	{
-		return CalcLayout(Accessor->NumAccessors);
-	}
-
-	VAccessChain(FAllocationContext Context, VAccessor* InAccessor, VValue InSelf)
+	VAccessorRef(FAllocationContext Context, VValue InBase, VValue InMember)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
-		, ChainNum(0)
-		, Accessor(Context, InAccessor)
-		, Self(Context, InSelf)
+		, Base(Context, InBase)
+		, Member(Context, InMember)
 	{
-		checkSlow(Accessor.Get() != nullptr);
-		for (TWriteBarrier<VValue>* Arg = GetChainBegin(); Arg != GetChainEnd(); ++Arg)
-		{
-			new (Arg) TWriteBarrier<VValue>{};
-		}
-		Add(Context, *AccessorEnum.Get());
+	}
+};
+
+// A postponed setter call. Used when verse.UObjectLeniency is disabled.
+struct AUTORTFM_DISABLE VAccessorSuspension : VCell
+{
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
+	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
+
+	TWriteBarrier<VAccessorSuspension> Next;
+	TWriteBarrier<VAccessorSuspension> Prev;
+
+	TWriteBarrier<VAccessorRef> Ref;
+	TWriteBarrier<VValue> Value;
+
+	static VAccessorSuspension& New(FAllocationContext Context, VAccessorRef& Ref, VValue Value)
+	{
+		return *new (Context.AllocateFastCell(sizeof(VAccessorSuspension))) VAccessorSuspension(Context, Ref, Value);
 	}
 
-	VAccessChain(FAllocationContext Context, VAccessChain& Other, VValue Value)
-		: VAccessChain(Context, Other.Accessor.Get(), Other.Self.Get())
+	void Append(FAllocationContext Context, VAccessorSuspension& Other)
 	{
-		ChainNum = Other.ChainNum;
-		for (uint32 Index = 0; Index < ChainNum; ++Index)
-		{
-			(GetChainBegin() + Index)->Set(Context, (Other.GetChainBegin() + Index)->Get());
-		}
-		Add(Context, Value);
+		Prev->Next.Set(Context, Other);
+		Other.Prev.Set(Context, *Prev);
+		Other.Next.Set(Context, *this);
+		Prev.Set(Context, Other);
+	}
+
+private:
+	VAccessorSuspension(FAllocationContext Context, VAccessorRef& InRef, VValue InValue)
+		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
+		, Next(Context, this)
+		, Prev(Context, this)
+		, Ref(Context, InRef)
+		, Value(Context, InValue)
+	{
 	}
 };
 

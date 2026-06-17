@@ -23,7 +23,6 @@ class FRigVMInlineFunctionExprAST;
 class FRigVMNoOpExprAST;
 class FRigVMVarExprAST;
 class FRigVMLiteralExprAST;
-class FRigVMExternalVarExprAST;
 class FRigVMAssignExprAST;
 class FRigVMCopyExprAST;
 class FRigVMCachedValueExprAST;
@@ -90,7 +89,6 @@ public:
 		NoOp,
 		Var,
 		Literal,
-		ExternalVar,
 		Assign,
 		Copy,
 		CachedValue,
@@ -99,7 +97,7 @@ public:
 	};
 
 	// virtual destructor
-	virtual ~FRigVMExprAST() {}
+	virtual ~FRigVMExprAST() = default;
 
 	// disable copy constructor
 	FRigVMExprAST(const FRigVMExprAST&) = delete;
@@ -463,17 +461,6 @@ inline const FRigVMLiteralExprAST* FRigVMExprAST::To() const
 }
 
 // specialized cast for type checking
-// for a External Variable / FRigVMExternalVarExprAST expression
-// will raise if types are not compatible
-// @return this expression cast to FRigVMExternalVarExprAST
-template<>
-inline const FRigVMExternalVarExprAST* FRigVMExprAST::To() const
-{
-	ensure(IsA(EType::ExternalVar));
-	return (const FRigVMExternalVarExprAST*)this;
-}
-
-// specialized cast for type checking
 // for a Assign / FRigVMAssignExprAST expression
 // will raise if types are not compatible
 // @return this expression cast to FRigVMAssignExprAST
@@ -527,7 +514,7 @@ class FRigVMBlockExprAST : public FRigVMExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMBlockExprAST() {}
+	virtual ~FRigVMBlockExprAST() = default;
 
 	// disable copy constructor
 	FRigVMBlockExprAST(const FRigVMBlockExprAST&) = delete;
@@ -579,7 +566,7 @@ class FRigVMNodeExprAST : public FRigVMBlockExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMNodeExprAST() {}
+	virtual ~FRigVMNodeExprAST() = default;
 
 	// disable copy constructor
 	FRigVMNodeExprAST(const FRigVMNodeExprAST&) = delete;
@@ -622,6 +609,7 @@ private:
 	FRigVMASTProxy Proxy;
 	friend class FRigVMParserAST;
 	friend class URigVMCompiler;
+	friend struct FRigVMCompilerWorkData;
 };
 
 /*
@@ -634,7 +622,7 @@ class FRigVMEntryExprAST : public FRigVMNodeExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMEntryExprAST() {}
+	virtual ~FRigVMEntryExprAST() = default;
 
 	// disable copy constructor
 	FRigVMEntryExprAST(const FRigVMEntryExprAST&) = delete;
@@ -674,7 +662,7 @@ class FRigVMInvokeEntryExprAST : public FRigVMNodeExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMInvokeEntryExprAST() {}
+	virtual ~FRigVMInvokeEntryExprAST() = default;
 
 	// disable copy constructor
 	FRigVMInvokeEntryExprAST(const FRigVMInvokeEntryExprAST&) = delete;
@@ -717,7 +705,7 @@ class FRigVMCallExternExprAST: public FRigVMNodeExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMCallExternExprAST() {}
+	virtual ~FRigVMCallExternExprAST() = default;
 
 	// disable copy constructor
 	FRigVMCallExternExprAST(const FRigVMCallExternExprAST&) = delete;
@@ -748,7 +736,7 @@ class FRigVMInlineFunctionExprAST: public FRigVMNodeExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMInlineFunctionExprAST() {}
+	virtual ~FRigVMInlineFunctionExprAST() = default;
 
 	// disable copy constructor
 	FRigVMInlineFunctionExprAST(const FRigVMInlineFunctionExprAST&) = delete;
@@ -786,7 +774,7 @@ class FRigVMNoOpExprAST : public FRigVMNodeExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMNoOpExprAST() {}
+	virtual ~FRigVMNoOpExprAST() = default;
 
 	// disable copy constructor
 	FRigVMNoOpExprAST(const FRigVMNoOpExprAST&) = delete;
@@ -820,7 +808,7 @@ class FRigVMVarExprAST: public FRigVMExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMVarExprAST() {}
+	virtual ~FRigVMVarExprAST() = default;
 
 	// disable copy constructor
 	FRigVMVarExprAST(const FRigVMVarExprAST&) = delete;
@@ -843,7 +831,7 @@ public:
 
 	// returns the pin in the model this variable is representing
 	// @return the pin in the model this variable is representing
-	URigVMPin* GetPin() const { return GetProxy().GetSubjectChecked<URigVMPin>(); }
+	URigVMPin* GetPin() const { if (ensure(GetProxy().GetSubject()))  { return GetProxy().GetSubjectChecked<URigVMPin>(); } return nullptr; }
 
 	// returns the C++ data type of this variable
 	// @return the C++ data type of this variable
@@ -875,6 +863,12 @@ public:
 	// returns true if this variable allows links to be "soft", so without a cache / computed value.
 	UE_API bool SupportsSoftLinks() const;
 
+	// Returns the clone this variable expression is using.
+	const FRigVMVarExprAST* GetVariableCloneExpr() const
+	{
+		return ClonedVarExpr;
+	}
+
 protected:
 
 	// default constructor (protected so that only parser can access it)
@@ -887,6 +881,7 @@ protected:
 private:
 
 	FRigVMASTProxy Proxy;
+	const FRigVMVarExprAST* ClonedVarExpr = nullptr;
 
 	friend class FRigVMParserAST;
 	friend class URigVMCompiler;
@@ -903,7 +898,7 @@ class FRigVMLiteralExprAST : public FRigVMVarExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMLiteralExprAST() {}
+	virtual ~FRigVMLiteralExprAST() = default;
 
 	// disable copy constructor
 	FRigVMLiteralExprAST(const FRigVMLiteralExprAST&) = delete;
@@ -936,42 +931,6 @@ private:
 };
 
 /*
- * An abstract syntax tree external variable expression represents the reference 
- * of unowned / external memory.
- */
-class FRigVMExternalVarExprAST : public FRigVMVarExprAST
-{
-public:
-
-	// virtual destructor
-	virtual ~FRigVMExternalVarExprAST() {}
-
-	// disable copy constructor
-	FRigVMExternalVarExprAST(const FRigVMExternalVarExprAST&) = delete;
-
-	// overload of the type checking mechanism
-	virtual bool IsA(EType InType) const override
-	{
-		if (FRigVMVarExprAST::IsA(InType))
-		{
-			return true;
-		}
-		return InType == EType::ExternalVar;
-	};
-
-protected:
-
-	// default constructor (protected so that only parser can access it)
-	FRigVMExternalVarExprAST(const FRigVMASTProxy& InPinProxy)
-		: FRigVMVarExprAST(EType::ExternalVar, InPinProxy)
-	{}
-
-private:
-
-	friend class FRigVMParserAST;
-};
-
-/*
  * An abstract syntax tree assign expression represents the assignment of one
  * expression to another. This can result in referencing memory from a to b or
  * copying memory from a to b (thus the copy expression inherits the assign).
@@ -983,7 +942,7 @@ class FRigVMAssignExprAST : public FRigVMExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMAssignExprAST() {}
+	virtual ~FRigVMAssignExprAST() = default;
 
 	// disable copy constructor
 	FRigVMAssignExprAST(const FRigVMAssignExprAST&) = delete;
@@ -1040,7 +999,7 @@ class FRigVMCopyExprAST : public FRigVMAssignExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMCopyExprAST() {}
+	virtual ~FRigVMCopyExprAST() = default;
 
 	// disable copy constructor
 	FRigVMCopyExprAST(const FRigVMCopyExprAST&) = delete;
@@ -1079,7 +1038,7 @@ class FRigVMCachedValueExprAST : public FRigVMExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMCachedValueExprAST() {}
+	virtual ~FRigVMCachedValueExprAST() = default;
 
 	// disable copy constructor
 	FRigVMCachedValueExprAST(const FRigVMCachedValueExprAST&) = delete;
@@ -1120,7 +1079,7 @@ class FRigVMExitExprAST : public FRigVMExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMExitExprAST() {}
+	virtual ~FRigVMExitExprAST() = default;
 
 	// disable copy constructor
 	FRigVMExitExprAST(const FRigVMExitExprAST&) = delete;
@@ -1175,6 +1134,13 @@ struct FRigVMParserASTSettings
 	// links to be ignored during the parse
 	UPROPERTY()
 	TArray<TObjectPtr<URigVMLink>> LinksToSkip;
+
+	// nodes whose input literals must not be shared with other nodes' literals.
+	// used by Direct Manipulation to keep per-node registers during interactive editing
+	// so that writing to one node's literal register does not affect other nodes.
+	// stored as FObjectKey rather than FName to correctly handle duplicate node names
+	// inside collapsed graphs. not a UPROPERTY — session-only, intentionally not serialized.
+	TSet<FObjectKey> InteractiveNodes;
 
 	FRigVMReportDelegate ReportDelegate;
 
@@ -1438,12 +1404,15 @@ private:
 	// traverse a single link (constructs assign + copy expressions)
 	UE_API FRigVMExprAST* TraverseLink(int32 InLinkIndex, FRigVMExprAST* InParentExpr);
 
+	UE_API bool TraverseNodeExpressionForRequiredVariableClone(FRigVMNodeExprAST* InNodeExpr);
+
 	UE_API bool ShouldLinkBeSkipped(const FRigVMASTLinkDescription& InLink) const;
 
 	static UE_API FString GetLinkAsString(const FRigVMASTLinkDescription& InLink);
 
 	UE_API void IncrementCacheVersion() const;
 
+	static bool IsNoOpUnitNode(const URigVMNode* InNode);
 	static bool IsConstantDispatchNode(const URigVMNode* InNode);
 	static bool IsConstantDispatchValuePin(const URigVMPin* InPin);
  	static bool IsMakeStructDispatchNode(const URigVMNode* InNode);

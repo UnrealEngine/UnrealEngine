@@ -232,17 +232,17 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 	// Display help
 	if (Switches.Contains("help"))
 	{
-		UE_LOG(LogCookShadersCommandlet, Log, TEXT("CookShadersCommandlet"));
-		UE_LOG(LogCookShadersCommandlet, Log, TEXT("Cook shaders based upon the options, ideal for generating symbols for shaders you need"));
-		UE_LOG(LogCookShadersCommandlet, Log, TEXT("Options:"));
-		UE_LOG(LogCookShadersCommandlet, Log, TEXT(" Required: -targetPlatform=<platform>     (Which target platform do you want results, e.g. WindowsClient, etc."));
-		UE_LOG(LogCookShadersCommandlet, Log, TEXT(" Required: -ShaderSymbolsExport=<path>    (Set shader symbols output location."));
-		UE_LOG(LogCookShadersCommandlet, Log, TEXT(" Optional: -infoFile=<path>               (Path to ShaderSymbols.info file you want to find shaders from."));
-		UE_LOG(LogCookShadersCommandlet, Log, TEXT(" Optional: -filter=<string>               (Recommended! Filter to shaders with <string> in their hash or info data, requires -infoFile)."));
-		UE_LOG(LogCookShadersCommandlet, Log, TEXT(" Optional: -material=<string>             (Cook this material if you don't have a .info file, can be Global for global shaders)."));
-		UE_LOG(LogCookShadersCommandlet, Log, TEXT(" Optional: -noglobals                     (Don't do global shaders, even if they match the filter.)"));
-		UE_LOG(LogCookShadersCommandlet, Log, TEXT(" Optional: -nomaterialinstances           (Don't do material instances)"));
-		UE_LOG(LogCookShadersCommandlet, Log, TEXT(" Optional: -useshortnames				  (ShaderSymbols.info was produced with r.DumpShaderDebugShortNames=1. We need to convert back the vertex factory names"));
+		UE_LOGF(LogCookShadersCommandlet, Log, "CookShadersCommandlet");
+		UE_LOGF(LogCookShadersCommandlet, Log, "Cook shaders based upon the options, ideal for generating symbols for shaders you need");
+		UE_LOGF(LogCookShadersCommandlet, Log, "Options:");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Required: -targetPlatform=<platform>     (Which target platform do you want results, e.g. WindowsClient, etc.");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Required: -ShaderSymbolsExport=<path>    (Set shader symbols output location.");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -infoFile=<path>               (Path to ShaderSymbols.info file you want to find shaders from.");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -filter=<string>               (Recommended! Filter to shaders with <string> in their hash or info data, requires -infoFile).");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -material=<string>             (Cook this material if you don't have a .info file, can be Global for global shaders).");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -noglobals                     (Don't do global shaders, even if they match the filter.)");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -nomaterialinstances           (Don't do material instances)");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -useshortnames				  (ShaderSymbols.info was produced with r.DumpShaderDebugShortNames=1. We need to convert back the vertex factory names");
 
 		return 0;
 	}
@@ -279,7 +279,7 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 	{
 		if (!LoadAndParse(InfoFilePath, Filter, Info, bUseShortNames))
 		{
-			UE_LOG(LogCookShadersCommandlet, Log, TEXT("Unabled to read / parse info file '%s'"), *InfoFilePath);
+			UE_LOGF(LogCookShadersCommandlet, Log, "Unabled to read / parse info file '%ls'", *InfoFilePath);
 			return 0;
 		}
 	}
@@ -321,7 +321,7 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 	}
 
 	// Load asset lists
-	UE_LOG(LogCookShadersCommandlet, Display, TEXT("Loading Asset Registry..."));
+	UE_LOGF(LogCookShadersCommandlet, Display, "Loading Asset Registry...");
 	IAssetRegistry& AssetRegistry = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 	AssetRegistry.SearchAllAssets(true);
 
@@ -446,7 +446,7 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 	// Did we find anything to do? 
 	if (MaterialsRequested.IsEmpty() && GlobalsToFind.IsEmpty() && IndividualRequests.IsEmpty())
 	{
-		UE_LOG(LogCookShadersCommandlet, Display, TEXT("Couldn't find anything to process!"));
+		UE_LOGF(LogCookShadersCommandlet, Display, "Couldn't find anything to process!");
 		return 0;
 	}
 
@@ -466,7 +466,7 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 			FString PlatformName = Platform->PlatformName();
 			ERHIFeatureLevel::Type FeatureLevel = GetMaxSupportedFeatureLevel(ShaderPlatform);
 
-			UE_LOG(LogCookShadersCommandlet, Log, TEXT("Working on %s %s"), *PlatformName, *ShaderPlatformName);
+			UE_LOGF(LogCookShadersCommandlet, Log, "Working on %ls %ls", *PlatformName, *ShaderPlatformName);
 
 			// Setup
 			TArray<uint8> OutGlobalShaderMap;
@@ -478,7 +478,7 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 			// Cook individual requests
 			if (!IndividualRequests.IsEmpty())
 			{
-				UE_LOG(LogCookShadersCommandlet, Display, TEXT("Cooking Individual Shaders..."));
+				UE_LOGF(LogCookShadersCommandlet, Display, "Cooking Individual Shaders...");
 
 				// Adjust our requests for the current Platform and Feature Level and run them
 				for (auto& I : IndividualRequests)
@@ -494,7 +494,7 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 			if (!bNoGlobals && !GlobalsToFind.IsEmpty())
 			{
 				// GlobalsToFind has the list of global shaders we are interested in, although we can only compile all globals today
-				UE_LOG(LogCookShadersCommandlet, Display, TEXT("Cooking Global Shaders..."));
+				UE_LOGF(LogCookShadersCommandlet, Display, "Cooking Global Shaders...");
 				Arguments.CommandType = ODSCRecompileCommand::Global;
 				RecompileShadersForRemote(Arguments, OutputDir);
 			}
@@ -502,7 +502,7 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 			// Cook materials
 			if (!MaterialsRequested.IsEmpty())
 			{
-				UE_LOG(LogCookShadersCommandlet, Display, TEXT("Cooking Materials..."));
+				UE_LOGF(LogCookShadersCommandlet, Display, "Cooking Materials...");
 				Arguments.CommandType = ODSCRecompileCommand::Material;
 				Arguments.MaterialsToLoad = MaterialsRequested;
 				Arguments.ShadersToRecompile.Empty();
@@ -525,12 +525,12 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 			FString Path = ExportPath + TEXT("\\") + I.Hash;
 			if (!IFileManager::Get().FileExists(*Path))
 			{
-				UE_LOG(LogCookShadersCommandlet, Warning, TEXT("Did not generate symbol file '%s' for '%s'"), *I.Hash, *I.Name);
+				UE_LOGF(LogCookShadersCommandlet, Warning, "Did not generate symbol file '%ls' for '%ls'", *I.Hash, *I.Name);
 			}
 		}
 	}
 
-	UE_LOG(LogCookShadersCommandlet, Display, TEXT("Done CookShadersCommandlet"));
+	UE_LOGF(LogCookShadersCommandlet, Display, "Done CookShadersCommandlet");
 	return 0;
 }
 

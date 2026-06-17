@@ -12,8 +12,38 @@
 struct FManagedArrayCollection;
 class UPVLineBatchComponent;
 
+enum class EPointDrawSettings : uint8
+{
+	None,
+	Start,
+	End,
+	Both
+};
+
+struct FPVLineInfo
+{
+	FVector StartPos;
+	FVector EndPos;
+	FLinearColor Color;
+	ESceneDepthPriorityGroup DepthPriorityGroup = SDPG_World;
+	EPointDrawSettings PointDrawSettings = EPointDrawSettings::None;
+};
+
+struct FPVPointInfo
+{
+	FVector PointLocation;
+	float PointSize;
+	FLinearColor Color;
+	ESceneDepthPriorityGroup DepthPriorityGroup = SDPG_World;
+};
+
 class FPVLineSceneProxy final : public FPrimitiveSceneProxy
 {
+private:
+	TArray<FPVLineInfo> Lines;
+	TArray<FPVPointInfo> Points;
+	float PointSize;
+
 public:
 	FPVLineSceneProxy(const UPVLineBatchComponent* InComponent);
 
@@ -27,32 +57,7 @@ public:
 
 	virtual SIZE_T GetTypeHash() const override;
 	virtual uint32 GetMemoryFootprint(void) const override;
-
 	virtual bool CanBeOccluded() const override;
-
-private:
-	const TObjectPtr<const UPVLineBatchComponent> LineComponent;
-};
-
-UENUM()
-enum class EPointDrawSettings : uint8
-{
-	None,
-	Start,
-	End,
-	Both
-};
-
-USTRUCT()
-struct FPVLineInfo
-{
-	GENERATED_BODY()
-
-	FVector StartPos;
-	FVector EndPos;
-	FLinearColor Color;
-	ESceneDepthPriorityGroup DepthPriorityGroup = SDPG_World;
-	EPointDrawSettings PointDrawSettings = EPointDrawSettings::None;
 };
 
 UCLASS(Blueprintable, BlueprintType, meta=(BlueprintSpawnableComponent), MinimalAPI)
@@ -60,15 +65,21 @@ class UPVLineBatchComponent : public UPrimitiveComponent
 {
 	GENERATED_BODY()
 
+private:
+	friend class FPVLineSceneProxy;
+
 public:
 	UPVLineBatchComponent();
 
 	void InitBounds();
-	void AddLine(const FVector& InStartPos, const FVector& InEndPos, const FLinearColor& InColor = FLinearColor::White,
-				const ESceneDepthPriorityGroup InDepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World,
-				const EPointDrawSettings InPointDrawSettings = EPointDrawSettings::None);
+	
+	void AddLine(const FVector& InStartPos, const FVector& InEndPos, const FLinearColor& InColor, const ESceneDepthPriorityGroup InDepthPriorityGroup, const EPointDrawSettings InPointDrawSettings = EPointDrawSettings::None);
 
-	void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) const;
+	void AddSphere(const FVector& InPos, float Radius, const FLinearColor& InColor, const ESceneDepthPriorityGroup InDepthPriorityGroup);
+
+	void AddPoint(const FVector& PointLocation, float PointSize, const FLinearColor& InColor, const ESceneDepthPriorityGroup InDepthPriorityGroup);
+
+	void AddPoints(const TArray<FPVPointInfo>& InPoints);
 
 	void Flush();
 	
@@ -78,7 +89,8 @@ public:
 protected:
 	FBox BBox;
 	TArray<FPVLineInfo> Lines;
+	TArray<FPVPointInfo> Points;
 
 private:
-	const float PointSize = 7.5f;
+	const float PointSize = 5.0f;
 };

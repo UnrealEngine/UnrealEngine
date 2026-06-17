@@ -54,6 +54,7 @@ public:
 
 	virtual ILauncherProfilePtr GetProfile( const FGuid& ProfileId ) const override;
 
+	UE_DEPRECATED(5.8, "Please use LoadJSONProfile")
 	virtual ILauncherProfilePtr LoadProfile( FArchive& Archive ) override;
 
 	virtual ILauncherProfilePtr LoadJSONProfile(FString ProfileFile) override;
@@ -90,19 +91,26 @@ public:
 		return ProcessProcessLaunchCommandLine;
 	}
 
+	UE_DEPRECATED(5.8, "Use OnPostProcessUATCommandLine")
 	virtual FOnLauncherProfilePostProcessAutomatedTestCommandLine& OnPostProcessAutomatedTestCommandLine( ) override
 	{
 		return PostProcessAutomatedTestCommandLine;
 	}
 
+	virtual FOnLauncherProfilePostProcessUATCommandLine& OnPostProcessUATCommandLine( ) override
+	{
+		return PostProcessUATCommandLine;
+	}
+
 	virtual void RemoveDeviceGroup( const ILauncherDeviceGroupRef& DeviceGroup ) override;
 
-	virtual void SaveDeviceGroups() override;
+	virtual void SaveDeviceGroups( bool bTrimUnused = false ) override;
 
 	virtual void RemoveSimpleProfile(const ILauncherSimpleProfileRef& SimpleProfile) override;
 
 	virtual void RemoveProfile( const ILauncherProfileRef& Profile ) override;
 
+	UE_DEPRECATED(5.8, "Please use SaveJSONProfile")
 	virtual bool SaveProfile( const ILauncherProfileRef& Profile) override;
 
 	virtual bool SaveJSONProfile(const ILauncherProfileRef& Profile) override;
@@ -129,7 +137,8 @@ public:
 
 	virtual void SetBuildTarget( const FString& InBuildTarget ) override;
 
-	virtual const TArray<FString>& GetAllExplicitBuildTargetNames() const override;
+	UE_DEPRECATED(5.8, "this was only used for the legacy project launcher")
+	virtual const TArray<FString> GetAllExplicitBuildTargetNames() const override;
 
 	virtual FString MakeBuildCookRunParamsForProjectCustomBuild(const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms) const override;
 
@@ -197,12 +206,12 @@ private:
 
 	// Holds the currently selected build target
 	FString BuildTarget;
-
-	// Holds the current explicit build targets
-	TArray<FString> ExplicitBuildTargets;
 	
 	// Holds all registered profile wizards
 	TArray<ILauncherProfileWizardPtr> ProfileWizards;
+
+	// Holds the config file name to save to
+	FString ConfigFileName;
 
 private:
 
@@ -227,4 +236,6 @@ private:
 	// Holds a delegate to be involked to modify the command line for an automated test before launching
 	FOnLauncherProfilePostProcessAutomatedTestCommandLine PostProcessAutomatedTestCommandLine;
 
+	// Holds a delegate to be involked to modify the command line for an extra UAT command before launching
+	FOnLauncherProfilePostProcessUATCommandLine PostProcessUATCommandLine;
 };

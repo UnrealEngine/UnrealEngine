@@ -12,7 +12,8 @@ public class GameInputBaseEditor : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"GameInputBase",
-				"Settings"
+				"Settings",
+				"UnrealEd"
 			}
 		);
 	}

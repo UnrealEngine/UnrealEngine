@@ -23,23 +23,38 @@
 		{
 			"Name": "FullBodyIK",
 			"Enabled": true
+		},
+		{
+			"Name": "UAF",
+			"Enabled": false,
+			"Optional": true
+		},
+		{
+			"Name": "UAFAnimGraph",
+			"Enabled": false,
+			"Optional": true
 		}
 	],
 	"Modules": [
 		{
 			"Name": "IKRig",
 			"Type": "Runtime",
-			"LoadingPhase": "PreDefault"
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "IKRigDeveloper",
 			"Type": "UncookedOnly",
-			"LoadingPhase": "PreDefault"
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "IKRigEditor",
 			"Type": "Editor",
 			"LoadingPhase": "PostEngineInit"
+		},
+		{
+			"Name": "IKRigUAF",
+			"Type": "Runtime",
+			"LoadingPhase": "None"
 		}
 	]
 }

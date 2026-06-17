@@ -65,9 +65,7 @@ public class WindowsCapabilities(IOptionsMonitor<AgentSettings> settings, ILogge
 	}
 	
 	private static void SetProp(RpcAgentCapabilities caps, string key, string value) => caps.Properties.Add($"{key}={value}");
-	private static void SetProp(RpcAgentCapabilities caps, string key, int value) => caps.Properties.Add($"{key}={value}");
 	private static void SetProp(RpcAgentCapabilities caps, string key, bool value) => caps.Properties.Add($"{key}={value}");
-	private static void SetResource(RpcAgentCapabilities caps, string key, int value) => caps.Resources.Add(key, value);
 	
 	/// <summary>
 	/// Gets details of current system's physical memory
@@ -89,8 +87,64 @@ public class WindowsCapabilities(IOptionsMonitor<AgentSettings> settings, ILogge
 		}
 		return (0, 0);
 	}
-	
-	private static int GetNumLogicalCores()
+
+    private sealed class CpuMetrics
+    {
+        internal static FILETIME Idle, System, User;
+
+        internal static bool IsFirstRun()
+        {
+            return Idle.IsZero && System.IsZero && User.IsZero;
+        }
+    }
+
+    /// <summary>
+    /// Gets details of the current system's CPU
+    /// </summary>
+    /// <returns>Non-zero if the function succeeds, zero if it fails. On success, the output parameters contain cumulative idle, system, and user times.</returns>
+    public static (float idle, float system, float user) GetCpuMetrics()
+    {
+        try
+        {
+            if (GetSystemTimes(out FILETIME idle, out FILETIME system, out FILETIME user))
+            {
+                // On first run, assign CPU metrics and return (mimics PerformanceCounter logic).
+                if (CpuMetrics.IsFirstRun())
+                {
+                    // Snapshot CPU metrics and return.
+                    CpuMetrics.Idle = idle;
+                    CpuMetrics.System = system;
+                    CpuMetrics.User = user;
+                    return (0.0f, 0.0f, 0.0f);
+                }
+
+                // Compute deltas.
+                ulong idleDelta = idle.ToUInt64() - CpuMetrics.Idle.ToUInt64();
+                ulong systemDelta = system.ToUInt64() - CpuMetrics.System.ToUInt64();
+                ulong userDelta = user.ToUInt64() - CpuMetrics.User.ToUInt64();
+                ulong total = systemDelta + userDelta;
+
+                // Compute percentages.
+                float idlePercentage = total > 0 ? (idleDelta * 100.0f) / total : 0.0f;
+                float systemPercentage = total > 0 ? ((systemDelta - idleDelta) * 100.0f) / total : 0.0f;
+                float userPercentage = total > 0 ? (userDelta * 100.0f) / total : 0.0f;
+
+                // Update previous snapshots.
+                CpuMetrics.Idle = idle;
+                CpuMetrics.System = system;
+                CpuMetrics.User = user;
+
+                return (idlePercentage, systemPercentage, userPercentage);
+            }
+        }
+        catch
+        {
+            // Ignore any error.
+        }
+        return (0.0f, 0.0f, 0.0f);
+    }
+
+    private static int GetNumLogicalCores()
 	{
 		int total = 0;
 		ushort groupCount = GetActiveProcessorGroupCount();
@@ -187,6 +241,19 @@ public class WindowsCapabilities(IOptionsMonitor<AgentSettings> settings, ILogge
 		public ulong ullTotalVirtual;
 		public ulong ullAvailVirtual;
 		public ulong ullAvailExtendedVirtual;
+	}
+
+	[DllImport("kernel32.dll", SetLastError = true)]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	internal static extern bool GetSystemTimes(out FILETIME idle, out FILETIME system, out FILETIME user);
+
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct FILETIME
+	{
+		public uint dwLowDateTime;
+		public uint dwHighDateTime;
+		public ulong ToUInt64() => ((ulong)dwHighDateTime << 32) | dwLowDateTime;
+		public bool IsZero => dwLowDateTime == 0 && dwHighDateTime == 0;
 	}
 	#pragma warning enable
 	

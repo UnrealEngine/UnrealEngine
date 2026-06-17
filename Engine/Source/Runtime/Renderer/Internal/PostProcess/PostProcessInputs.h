@@ -12,6 +12,7 @@ struct FPostProcessingInputs
 	FRDGTextureRef ViewFamilyDepthTexture = nullptr;
 	FRDGTextureRef CustomDepthTexture = nullptr;
 	FRDGTextureRef ExposureIlluminance = nullptr;
+	FRDGTextureRef OriginalSceneDepthForStencil = nullptr;
 	FTranslucencyViewResourcesMap TranslucencyViewResourcesMap;
 	FPathTracingResources PathTracingResources;
 

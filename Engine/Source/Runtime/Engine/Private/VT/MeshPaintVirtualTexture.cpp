@@ -94,7 +94,7 @@ namespace MeshPaintVirtualTexture
 
 	static bool UseCompressedTextureFormat()
 	{
-		return CVarMeshPaintVirtualTextureUseCompression.GetValueOnGameThread();
+		return CVarMeshPaintVirtualTextureUseCompression.GetValueOnAnyThread();
 	}
 
 	static uint32 GetTileSize()
@@ -151,9 +151,7 @@ namespace MeshPaintVirtualTexture
 		OutParams.PackedUniform.Y = FMath::AsUInt((float)vPageSize * RcpPhysicalTextureSize);
 		OutParams.PackedUniform.Z = FMath::AsUInt((float)PageBorderSize * RcpPhysicalTextureSize);
 		
-		const bool bPageTableExtraBits = InAllocatedVT->GetPageTableFormat() == EVTPageTableFormat::UInt32;
-		const float PackedSignBit = bPageTableExtraBits ? 1.f : -1.f;
-		OutParams.PackedUniform.W = FMath::AsUInt((float)pPageSize * RcpPhysicalTextureSize * PackedSignBit);
+		OutParams.PackedUniform.W = FMath::AsUInt((float)pPageSize * RcpPhysicalTextureSize);
 	}
 
 	/** A global set to track allocated mesh paint virtual textures. */
@@ -270,11 +268,12 @@ namespace MeshPaintVirtualTexture
 		const uint32 vPageTableMipBias = FMath::FloorLog2(AllocatedVT->GetVirtualTileSize());
 		const uint32 SpaceID = AllocatedVT->GetSpaceID();
 		const uint32 MaxLevel = AllocatedVT->GetMaxLevel();
+		const uint32 PageTable32Bit = AllocatedVT->GetPageTableFormat() == EVTPageTableFormat::UInt32 ? 1 : 0;
 
 		// Descriptor layout should match shader unpacking in VTPageTableUniform_Unpack().
 		// We optionally pack a coordinate index which is used for debug views.
 		Descriptor.X = vPageX | (vPageY << 12) | (vPageTableMipBias << 24) | (SpaceID << 28);
-		Descriptor.Y = WidthInPages | (HeightInPages << 12) | (MaxLevel << 24) | (InOptionalCoordinateIndex << 30);
+		Descriptor.Y = WidthInPages | (HeightInPages << 12) | (MaxLevel << 24) | PageTable32Bit << 28 | (InOptionalCoordinateIndex << 30);
 		
 		return Descriptor;
 	}
@@ -285,7 +284,11 @@ UMeshPaintVirtualTexture::UMeshPaintVirtualTexture(const FObjectInitializer& Obj
 	: UTexture2D(ObjectInitializer)
 {
 	VirtualTextureStreaming = true;
-	
+
+	// Mesh paint textures usually don't tile. We should default to clamping borders during texture build.
+	AddressX = TA_Clamp;
+	AddressY = TA_Clamp;
+
 #if WITH_EDITORONLY_DATA
 	CompressionNone = !MeshPaintVirtualTexture::UseCompressedTextureFormat();
 
@@ -317,6 +320,9 @@ void UMeshPaintVirtualTexture::UpdateResourceWithParams(EUpdateResourceFlags InF
 	{
 		PrimitiveComponent->MarkRenderStateDirty();
 	}
+
+	// Notify that we are done updating resource
+	OnResourceUpdated.Broadcast();
 }
 
 #if WITH_EDITOR
@@ -326,7 +332,7 @@ void UMeshPaintVirtualTexture::BeginCacheForCookedPlatformData(const ITargetPlat
 	// Even though we skip the cook of this object for non VT platforms in URuntimeVirtualTexture::Serialize()
 	// we still load the object at cook time and kick off the DDC build. This will trigger an error in the texture DDC code.
 	// Either we need to make the DDC code more robust for non VT platforms or we can skip the process here...
-	if (!UseVirtualTexturing(GMaxRHIShaderPlatform, TargetPlatform))
+	if (!UseVirtualTexturing(TargetPlatform))
 	{
 		return;
 	}
@@ -336,7 +342,7 @@ void UMeshPaintVirtualTexture::BeginCacheForCookedPlatformData(const ITargetPlat
 
 bool UMeshPaintVirtualTexture::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
 {
-	if (!UseVirtualTexturing(GMaxRHIShaderPlatform, TargetPlatform))
+	if (!UseVirtualTexturing(TargetPlatform))
 	{
 		return true;
 	}
@@ -346,7 +352,7 @@ bool UMeshPaintVirtualTexture::IsCachedCookedPlatformDataLoaded(const ITargetPla
 
 void UMeshPaintVirtualTexture::ClearCachedCookedPlatformData(const ITargetPlatform* TargetPlatform)
 {
-	if (!UseVirtualTexturing(GMaxRHIShaderPlatform, TargetPlatform))
+	if (!UseVirtualTexturing(TargetPlatform))
 	{
 		return;
 	}

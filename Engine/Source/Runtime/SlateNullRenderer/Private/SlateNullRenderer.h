@@ -41,11 +41,13 @@ public:
 	virtual FSlateUpdatableTexture* CreateSharedHandleTexture(void* SharedHandle) override;
 	virtual void ReleaseUpdatableTexture(FSlateUpdatableTexture* Texture) override;
 	virtual FCriticalSection* GetResourceCriticalSection() override;
-	virtual int32 RegisterCurrentScene(FSceneInterface* Scene) override;
 	virtual int32 GetCurrentSceneIndex() const override;
 	virtual void SetCurrentSceneIndex(int32 InIndex) override;
 	virtual void ClearScenes() override;
 	virtual void Sync() const override;
+
+protected:
+	virtual void RegisterCurrentScene_Impl(FSceneInterface* Scene) override;
 
 private:
 	TSharedPtr<FSlateShaderResourceManager> ResourceManager;

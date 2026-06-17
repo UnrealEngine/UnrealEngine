@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MassProcessor.h"
+#include "MassObserverProcessor.h"
 #include "MassEntityQuery.h"
 #include "MassEntityTypes.h"
 #include "MassEntityManager.h"
@@ -13,13 +14,41 @@
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Misc/MTAccessDetector.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #include "MassProcessingPhaseManager.h"
 #include "MassSubsystemBase.h"
 #include "MassEntityTestTypes.generated.h"
 
 #define UE_API MASSENTITYTESTSUITE_API
 
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+/** Works with checks too, but didn't want to make the name too lon */
+#define MASS_SCOPED_ENSURE_TEST(PartialTextToExpect, NumOccurrences) \
+	GetTestRunner().AddExpectedErrorPlain(PartialTextToExpect, EAutomationExpectedErrorFlags::Contains, NumOccurrences); \
+	ON_SCOPE_EXIT \
+	{ \
+		--UE::Mass::Test::TestsInProgress; \
+		FAutomationTestExecutionInfo ExecutionInfo; \
+		GetTestRunner().GetExecutionInfo(ExecutionInfo); \
+		if (ExecutionInfo.GetWarningTotal() + ExecutionInfo.GetErrorTotal() > 0) \
+		{ \
+			UE::AITestSuite::ConditionallyBreakOnTestFail(); \
+		} \
+	}; \
+	++UE::Mass::Test::TestsInProgress
+#else
+#define MASS_SCOPED_ENSURE_TEST(PartialTextToExpect, NumOccurrences) \
+	GetTestRunner().AddExpectedErrorPlain(PartialTextToExpect, EAutomationExpectedErrorFlags::Contains, NumOccurrences); \
+	ON_SCOPE_EXIT \
+	{ \
+		FAutomationTestExecutionInfo ExecutionInfo; \
+		GetTestRunner().GetExecutionInfo(ExecutionInfo); \
+		if (ExecutionInfo.GetWarningTotal() + ExecutionInfo.GetErrorTotal() > 0) \
+		{ \
+			UE::AITestSuite::ConditionallyBreakOnTestFail(); \
+		} \
+	}
+#endif 
 
 struct FMassEntityManager;
 struct FMassProcessingPhaseManager;
@@ -27,6 +56,17 @@ namespace UE::Mass::Testing
 {
 	struct FMassTestProcessingPhaseManager;
 }
+
+USTRUCT()
+struct FTestFragment_EntityHandle : public FMassFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FMassEntityHandle Value;
+
+	FTestFragment_EntityHandle(const FMassEntityHandle InValue = FMassEntityHandle()) : Value(InValue) {}
+};
 
 USTRUCT()
 struct FTestFragment_Float : public FMassFragment
@@ -41,6 +81,8 @@ USTRUCT()
 struct FTestFragment_Int : public FMassFragment
 {
 	GENERATED_BODY()
+
+	UPROPERTY()
 	int32 Value = 0;
 
 	FTestFragment_Int(const int32 InValue = 0) : Value(InValue) {}
@@ -61,6 +103,8 @@ USTRUCT()
 struct FTestFragment_Large : public FMassFragment
 {
 	GENERATED_BODY()
+
+	UPROPERTY()
 	uint8 Value[64];
 
 	FTestFragment_Large(uint8 Fill = 0)
@@ -73,6 +117,8 @@ USTRUCT()
 struct FTestFragment_Array : public FMassFragment
 {
 	GENERATED_BODY()
+
+	UPROPERTY()
 	TArray<int32> Value;
 
 	FTestFragment_Array(uint8 Num = 0)
@@ -94,6 +140,7 @@ USTRUCT()
 struct FFragmentWithSharedPtr : public FMassFragment
 {
 	GENERATED_BODY()
+
 	TSharedPtr<int32> Data;
 
 	FFragmentWithSharedPtr() = default;
@@ -115,6 +162,8 @@ USTRUCT()
 struct FTestChunkFragment_Int : public FMassChunkFragment
 {
 	GENERATED_BODY()
+
+	UPROPERTY()
 	int32 Value = 0;
 
 	FTestChunkFragment_Int(const int32 InValue = 0) : Value(InValue) {}
@@ -124,6 +173,8 @@ USTRUCT()
 struct FTestChunkFragment_Float : public FMassChunkFragment
 {
 	GENERATED_BODY()
+
+	UPROPERTY()
 	float Value = 0.f;
 
 	FTestChunkFragment_Float(const float InValue = 0.f) : Value(InValue) {}
@@ -235,6 +286,44 @@ struct FTestTag_D : public FMassTag
 	GENERATED_BODY()
 };
 
+USTRUCT()
+struct FTestFragment_SparseInt : public FMassSparseFragment
+{
+	GENERATED_BODY()
+
+	FTestFragment_SparseInt(const int32 InValue = 0)
+		: Value(InValue)
+	{
+	}
+
+	int32 Value = 0;
+};
+
+USTRUCT()
+struct FTestFragment_SparseFloat : public FMassSparseFragment
+{
+	GENERATED_BODY()
+
+	FTestFragment_SparseFloat(const float InValue = 0.f)
+		: Value(InValue)
+	{
+	}
+
+	float Value = 0.f;
+};
+
+USTRUCT()
+struct FTestTag_SparseA : public FMassSparseTag
+{
+	GENERATED_BODY()
+};
+
+USTRUCT()
+struct FTestTag_SparseB : public FMassSparseTag
+{
+	GENERATED_BODY()
+};
+
 
 UCLASS(MinimalAPI)
 class UMassTestProcessorBase : public UMassProcessor
@@ -264,6 +353,11 @@ public:
 
 	UE_API void SetUseParallelForEachEntityChunk(bool bEnable);
 	UE_API void TestExecute(TSharedPtr<FMassEntityManager>& EntityManager);
+
+	FMassEntityCreationRequirements& GetEntityCreationRequirements()
+	{
+		return ProcessorEntityCreationRequirements;
+	}
 
 	/** public on purpose, this is a test processor, no worries about access*/
 	FMassEntityQuery EntityQuery;
@@ -408,6 +502,7 @@ struct FEntityTestBase : FExecutionTestBase
 	FMassArchetypeHandle FloatsArchetype;
 	FMassArchetypeHandle IntsArchetype;
 	FMassArchetypeHandle FloatsIntsArchetype;
+	FMassArchetypeHandle LargeArchetype;
 
 	FInstancedStruct InstanceInt;
 
@@ -558,5 +653,46 @@ struct FMassTestProcessingPhaseManager : public FMassProcessingPhaseManager
 };
 
 } // namespace UE::Mass::Testing
+
+/**
+ * Minimal concrete multi-type observer processor for unit tests.
+ * Counts invocations of Execute() to verify deduplication guarantees.
+ * bAutoRegisterWithObserverRegistry is set to false in the constructor so that the CDO
+ * produced during module init does not attempt to contact UMassObserverRegistry.
+ */
+UCLASS(MinimalAPI)
+class UMassTestCompositeObserverProcessor : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+public:
+	UMassTestCompositeObserverProcessor()
+	{
+		bAutoRegisterWithObserverRegistry = false;
+		QueryBasedPruning = EMassQueryBasedPruning::Never;
+	}
+
+	int32 ExecuteCallCount = 0;
+
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override
+	{
+		++ExecuteCallCount;
+	}
+
+	/** Sets the observed types list directly for test configuration. */
+	void SetObservedTypesForTest(std::initializer_list<const UScriptStruct*> Types)
+	{
+		ObservedTypes.Reset(static_cast<int32>(Types.size()));
+		for (const UScriptStruct* T : Types)
+		{
+			ObservedTypes.Add(T);
+		}
+	}
+
+	/** Sets the observed operation flags directly for test configuration. */
+	void SetObservedOperationsForTest(const EMassObservedOperationFlags InFlags)
+	{
+		ObservedOperations = InFlags;
+	}
+};
 
 #undef UE_API

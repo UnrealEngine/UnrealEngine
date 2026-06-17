@@ -1975,6 +1975,75 @@ bool FTriangleMesh::PointClosestTriangleQuery(const TSpatialHashType<T>& Spatial
 template CHAOS_API bool FTriangleMesh::PointClosestTriangleQuery<FRealSingle>(const TSpatialHashType<FRealSingle>& SpatialHash, const TConstArrayView<TVector<FRealSingle, 3>>& Points, const int32 PointIndex, const TVector<FRealSingle, 3>& PointPosition, const FRealSingle PointThickness, const FRealSingle ThisThickness, TFunctionRef<bool(const int32 PointIndex, const int32 TriangleIndex)> BroadphaseTest, TArray<TTriangleCollisionPoint<FRealSingle>>& Result) const;
 template CHAOS_API bool FTriangleMesh::PointClosestTriangleQuery<FRealDouble>(const TSpatialHashType<FRealDouble>& SpatialHash, const TConstArrayView<TVector<FRealDouble, 3>>& Points, const int32 PointIndex, const TVector<FRealDouble, 3>& PointPosition, const FRealDouble PointThickness, const FRealDouble ThisThickness, TFunctionRef<bool(const int32 PointIndex, const int32 TriangleIndex)> BroadphaseTest, TArray<TTriangleCollisionPoint<FRealDouble>>& Result) const;
 
+template<typename T>
+bool FTriangleMesh::PointClosestTriangleQuery(const TSpatialHashType<T>& SpatialHash, TFunctionRef<const TVec3<T>& (int32 PointIndex)> GetPosition, const int32 PointIndex, const TVec3<T>& PointPosition, const T PointThickness, const T ThisThickness,
+	TFunctionRef<bool(const int32 PointIndex, const int32 TriangleIndex)> BroadphaseTest, TArray<TTriangleCollisionPoint<T>>& Result) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTriangleMesh_PointClosestTriangleQuery);
+	const T TotalThickness = ThisThickness + PointThickness;
+	const T TotalThicknessSq = TotalThickness * TotalThickness;
+	typename TSpatialHashType<T>::FVectorAABB QueryBounds(PointPosition);
+	QueryBounds.Thicken(TotalThickness);
+
+	const TArray<int32> PotentialIntersections = SpatialHash.FindAllIntersections(QueryBounds,
+		[PointIndex, &BroadphaseTest](int32 Payload)
+		{
+			return BroadphaseTest(PointIndex, Payload);
+		});
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTriangleMesh_PointClosestTriangleQueryAddTriangle);
+	Result.Reset(0);
+	T MinDistanceSq = TotalThicknessSq;
+	int32 MinTriId = INDEX_NONE;
+	for (int32 TriIdx : PotentialIntersections)
+	{
+		const TVec3<T>& A = GetPosition(MElements[TriIdx][0]);
+		const TVec3<T>& B = GetPosition(MElements[TriIdx][1]);
+		const TVec3<T>& C = GetPosition(MElements[TriIdx][2]);
+		TVec3<T> Bary;
+		const TVec3<T> ClosestPoint = FindClosestPointAndBaryOnTriangle(A, B, C, PointPosition, Bary);
+
+		const T DistSq = (PointPosition - ClosestPoint).SizeSquared();
+		if (DistSq >= TotalThicknessSq || DistSq >= MinDistanceSq) // also filters 0 vs 0 case
+		{
+			// Failed narrow test.
+			continue;
+		}
+		else
+		{
+			MinDistanceSq = DistSq;
+			MinTriId = TriIdx;
+		}
+	}
+	if (MinTriId != INDEX_NONE)
+	{
+		const TVec3<T>& A = GetPosition(MElements[MinTriId][0]);
+		const TVec3<T>& B = GetPosition(MElements[MinTriId][1]);
+		const TVec3<T>& C = GetPosition(MElements[MinTriId][2]);
+		const TTriangle<T> Triangle(A, B, C);
+		TVec3<T> Bary;
+		const TVec3<T> ClosestPoint = FindClosestPointAndBaryOnTriangle(A, B, C, PointPosition, Bary);
+		const T DistSq = (PointPosition - ClosestPoint).SizeSquared();
+		const TVec3<T> Normal = Triangle.GetNormal();
+
+		TTriangleCollisionPoint<T> CollisionPoint;
+		CollisionPoint.ContactType = TTriangleCollisionPoint<T>::EContactType::PointFace;
+		CollisionPoint.Indices[0] = PointIndex;
+		CollisionPoint.Indices[1] = MinTriId;
+		CollisionPoint.Bary = TVec4<T>((T)1., Bary.X, Bary.Y, Bary.Z);
+		CollisionPoint.Location = ClosestPoint;
+		CollisionPoint.Normal = Normal;
+		CollisionPoint.Phi = FMath::Sqrt(DistSq);
+		if (TVec3<T>::DotProduct(Normal, PointPosition - A) > 0) //Point is inside of triangle (normal is pointing inward)
+		{
+			CollisionPoint.Phi = -CollisionPoint.Phi;
+		}
+		Result.Add(CollisionPoint);
+	}
+	return Result.Num() > 0;
+}
+template CHAOS_API bool FTriangleMesh::PointClosestTriangleQuery<FRealSingle>(const TSpatialHashType<FRealSingle>& SpatialHash, TFunctionRef<const TVec3<FRealSingle>& (int32 PointIndex)> GetPosition, const int32 PointIndex, const TVector<FRealSingle, 3>& PointPosition, const FRealSingle PointThickness, const FRealSingle ThisThickness, TFunctionRef<bool(const int32 PointIndex, const int32 TriangleIndex)> BroadphaseTest, TArray<TTriangleCollisionPoint<FRealSingle>>& Result) const;
+template CHAOS_API bool FTriangleMesh::PointClosestTriangleQuery<FRealDouble>(const TSpatialHashType<FRealDouble>& SpatialHash, TFunctionRef<const TVec3<FRealDouble>& (int32 PointIndex)> GetPosition, const int32 PointIndex, const TVector<FRealDouble, 3>& PointPosition, const FRealDouble PointThickness, const FRealDouble ThisThickness, TFunctionRef<bool(const int32 PointIndex, const int32 TriangleIndex)> BroadphaseTest, TArray<TTriangleCollisionPoint<FRealDouble>>& Result) const;
+
 
 template<typename T>
 bool FTriangleMesh::EdgeIntersectionQuery(const TSpatialHashType<T>& SpatialHash, const TConstArrayView<TVec3<T>>& Points, const int32 EdgeIndex, const TVec3<T>& EdgePosition1, const TVec3<T>& EdgePosition2,

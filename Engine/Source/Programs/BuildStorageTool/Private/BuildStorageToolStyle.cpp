@@ -10,6 +10,7 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/CoreStyle.h"
+#include "Styling/StyleColors.h"
 
 #define EDITOR_IMAGE_BRUSH(RelativePath, ...) IMAGE_BRUSH("../Editor/Slate/" RelativePath, __VA_ARGS__)
 #define EDITOR_IMAGE_BRUSH_SVG(RelativePath, ...) IMAGE_BRUSH_SVG("../Editor/Slate/" RelativePath, __VA_ARGS__)
@@ -58,14 +59,65 @@ TSharedRef< FSlateStyleSet > FBuildStorageToolStyle::Create()
 	const FVector2D Icon12x12(12.0f, 12.0f);
 	const FVector2D Icon16x16(16.0f, 16.0f);
 
-	Style.Set( "AppIcon", new IMAGE_BRUSH( "Icons/DefaultAppIcon", FVector2D(20,20)) );
+	// {
+	// 	const FString IconPath = FPaths::EngineDir() / TEXT("Programs/BuildStorageTool/Resources/Windows/icon_24x24.png");
+	// 	Style.Set("AppIcon", new FSlateImageBrush(IconPath, FVector2D(24, 24)));
+	// 	Style.Set("AppIcon.Small", new FSlateImageBrush(IconPath, FVector2D(24, 24)));
+	// 	Style.Set("AppIconPadding", FMargin(5.f, 5.f, 5.f, 5.f));
+	// 	Style.Set("AppIconPadding.Small", FMargin(4.f, 4.f, 4.f, 4.f));
+	// }
 
 	Style.Set("Zen.FolderExplore", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/ContentBrowser", Icon12x12));
 	Style.Set("Zen.BrowseContent", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/BrowseContent", Icon16x16));
 	Style.Set("Zen.Clipboard", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Clipboard", Icon16x16));
+	Style.Set("Zen.Filter", new CORE_IMAGE_BRUSH_SVG("Starship/Common/filter", Icon16x16));
 
 	Style.Set("Zen.FolderView", new CORE_IMAGE_BRUSH_SVG("Starship/Common/folder-open", Icon12x12));
 	Style.Set("Zen.BrowserView", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/WebBrowser", Icon12x12));
+
+	Style.Set("Zen.Cancel", new CORE_IMAGE_BRUSH_SVG("Starship/Common/reject", Icon12x12));
+
+	const FButtonStyle NoPaddingSimpleButton = FButtonStyle()
+	.SetNormal(FSlateNoResource())
+	.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Dropdown, 4.0f))
+	.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Dropdown, 4.0f))
+	.SetDisabled(FSlateNoResource())
+	.SetNormalForeground(FStyleColors::Foreground)
+	.SetHoveredForeground(FStyleColors::ForegroundHover)
+	.SetPressedForeground(FStyleColors::Primary)
+	.SetDisabledForeground(FStyleColors::Foreground)
+	.SetNormalPadding(0)
+	.SetPressedPadding(0);
+	FComboButtonStyle SmallContextCombo = FComboButtonStyle(Style.GetWidgetStyle<FComboButtonStyle>("ComboButton"))
+		.SetContentPadding(FMargin(3.f, 0.f))
+		.SetButtonStyle(NoPaddingSimpleButton)
+		.SetDownArrowImage(IMAGE_BRUSH_SVG("Starship/Common/ellipsis-vertical-narrow", FVector2f(4.f, 16.f)));
+
+	Style.Set("Artifact.SmallContext", SmallContextCombo);
+
+	// FlatButton styles — square-cornered buttons matching the editor's StarshipStyle definitions.
+	// Not inherited from CoreStyle so must be defined here for the standalone tool.
+	{
+		const FButtonStyle& BaseButton = FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
+		const FLinearColor SelectionColor = FStyleColors::Primary.GetSpecifiedColor();
+		const FLinearColor SelectionColorPressed = SelectionColor * 0.75f;
+
+		Style.Set("FlatButton", FButtonStyle(BaseButton)
+			.SetNormal(FSlateNoResource())
+			.SetHovered(BOX_BRUSH("Common/FlatButton", 2.0f / 8.0f, SelectionColor))
+			.SetPressed(BOX_BRUSH("Common/FlatButton", 2.0f / 8.0f, SelectionColorPressed))
+		);
+
+		const FLinearColor DarkNormal(0.125f, 0.125f, 0.125f, 0.8f);
+
+		Style.Set("FlatButton.Dark", FButtonStyle(BaseButton)
+			.SetNormal(BOX_BRUSH("Common/FlatButton", 2.0f / 8.0f, DarkNormal))
+			.SetHovered(BOX_BRUSH("Common/FlatButton", 2.0f / 8.0f, SelectionColor))
+			.SetPressed(BOX_BRUSH("Common/FlatButton", 2.0f / 8.0f, SelectionColorPressed))
+		);
+
+		Style.Set("FlatButton.Default", Style.GetWidgetStyle<FButtonStyle>("FlatButton.Dark"));
+	}
 
 	const FTextBlockStyle DefaultText = FTextBlockStyle()
 		.SetFont(DEFAULT_FONT("Bold", 10))

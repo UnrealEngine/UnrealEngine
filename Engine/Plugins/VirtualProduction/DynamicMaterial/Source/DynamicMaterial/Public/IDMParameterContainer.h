@@ -41,12 +41,12 @@ public:
 
 	void CopyParametersTo(UObject* InOther)
 	{
-		CopyParametersBetween(_getUObject(), InOther);
+		CopyParametersBetween(Cast<UObject>(this), InOther);
 	}
 
 	void CopyParametersFromWrapper(UObject* InOther)
 	{
-		CopyParametersBetween(InOther, _getUObject());
+		CopyParametersBetween(InOther, Cast<UObject>(this));
 	}
 
 	/** Copies the parameter-based value of the given value to this value, if possible. */

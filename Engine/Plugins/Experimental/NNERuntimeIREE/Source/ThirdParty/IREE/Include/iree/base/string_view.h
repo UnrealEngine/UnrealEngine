@@ -52,6 +52,37 @@ static inline iree_string_view_t iree_make_cstring_view(const char* str) {
   return v;
 }
 
+// A mutable string view into a non-NUL-terminated char buffer.
+// Unlike iree_string_view_t, the data pointer is non-const for writing.
+// Useful for output buffers where we track capacity and written length.
+typedef struct iree_mutable_string_view_t {
+  char* data;
+  iree_host_size_t size;
+} iree_mutable_string_view_t;
+
+// Returns an empty mutable string view.
+static inline iree_mutable_string_view_t iree_mutable_string_view_empty(void) {
+  iree_mutable_string_view_t v = {NULL, 0};
+  return v;
+}
+
+// Returns true if the given mutable string view is empty.
+#define iree_mutable_string_view_is_empty(sv) \
+  (((sv).data == NULL) || ((sv).size == 0))
+
+static inline iree_mutable_string_view_t iree_make_mutable_string_view(
+    char* str, iree_host_size_t str_length) {
+  iree_mutable_string_view_t v = {str, str_length};
+  return v;
+}
+
+// Converts a mutable string view to a const string view.
+static inline iree_string_view_t iree_make_const_string_view(
+    iree_mutable_string_view_t mutable_view) {
+  iree_string_view_t v = {mutable_view.data, mutable_view.size};
+  return v;
+}
+
 // A pair of strings.
 typedef struct iree_string_pair_t {
   union {
@@ -104,7 +135,8 @@ static inline iree_string_pair_list_t iree_string_pair_list_empty(void) {
 }
 
 #define iree_string_view_literal(str) \
-  { .data = (str), .size = IREE_ARRAYSIZE(str) - 1 }
+  {/*.data=*/                         \
+   (str), /*.size=*/IREE_ARRAYSIZE(str) - 1}
 
 // Returns a string view initialized with the given cstring.
 #define IREE_SV(cstr) iree_make_cstring_view(cstr)
@@ -182,6 +214,27 @@ IREE_API_EXPORT iree_string_view_t iree_string_view_strip_suffix(
 IREE_API_EXPORT bool iree_string_view_consume_prefix(iree_string_view_t* value,
                                                      iree_string_view_t prefix);
 
+// Removes a single character prefix from the string view if it matches |c|.
+// Returns true if the character was consumed. This is faster than
+// iree_string_view_consume_prefix for single-character checks as it avoids
+// strncmp() overhead.
+static inline bool iree_string_view_consume_prefix_char(
+    iree_string_view_t* value, char c) {
+  if (value->size > 0 && value->data[0] == c) {
+    value->data++;
+    value->size--;
+    return true;
+  }
+  return false;
+}
+
+// Returns true if the string starts with the given character |c|.
+// Faster than iree_string_view_starts_with for single-character checks.
+static inline bool iree_string_view_starts_with_char(iree_string_view_t value,
+                                                     char c) {
+  return value.size > 0 && value.data[0] == c;
+}
+
 // Removes the given substring suffix from the string view if present in-place.
 // Returns true if the strip succeeded.
 IREE_API_EXPORT bool iree_string_view_consume_suffix(iree_string_view_t* value,
@@ -232,10 +285,19 @@ IREE_API_EXPORT iree_host_size_t iree_string_view_append_to_buffer(
     iree_string_view_t source_value, iree_string_view_t* target_value,
     char* buffer);
 
+IREE_API_EXPORT bool iree_string_view_atoi_int32_base(iree_string_view_t value,
+                                                      int base,
+                                                      int32_t* out_value);
 IREE_API_EXPORT bool iree_string_view_atoi_int32(iree_string_view_t value,
                                                  int32_t* out_value);
+IREE_API_EXPORT bool iree_string_view_atoi_uint32_base(iree_string_view_t value,
+                                                       int base,
+                                                       uint32_t* out_value);
 IREE_API_EXPORT bool iree_string_view_atoi_uint32(iree_string_view_t value,
                                                   uint32_t* out_value);
+IREE_API_EXPORT bool iree_string_view_atoi_int64_base(iree_string_view_t value,
+                                                      int base,
+                                                      int64_t* out_value);
 IREE_API_EXPORT bool iree_string_view_atoi_int64(iree_string_view_t value,
                                                  int64_t* out_value);
 IREE_API_EXPORT bool iree_string_view_atoi_uint64_base(iree_string_view_t value,

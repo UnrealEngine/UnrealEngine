@@ -66,7 +66,7 @@ public:
     SLATE_END_ARGS()
 
     void Construct(const FArguments& InArgs);
-    ~SCustomizableObjectNodeSkeletalMeshRTMorphSelector() {};
+    ~SCustomizableObjectNodeSkeletalMeshRTMorphSelector() = default;
 
     void AddReferencedObjects(FReferenceCollector& Collector) override;
 
@@ -77,6 +77,7 @@ public:
     TSharedRef<ITableRow> GenerateRow(
             TSharedPtr<ItemType> InItem, 
             const TSharedRef<STableViewBase>& OwnerTable);
+    bool IsRuntimeMorphsListEnabled() const;
 
     ECheckBoxState IsSelectAllChecked() const;
     void OnSelectAllCheckStateChanged(ECheckBoxState CheckBoxState);

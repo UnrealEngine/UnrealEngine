@@ -6,10 +6,13 @@
 #include "PostProcess/PostProcessMotionBlur.h"
 #include "PostProcess/LensDistortion.h"
 #include "TemporalUpscaler.h"
+#include "MegaFiltersInterface.h"
+#include "TranslucentPassResource.h"
+#include "SceneRendering.h"
 
 struct FTemporalAAHistory;
 struct FTranslucencyPassResources;
-
+struct FTSRHistory;
 
 /** Configuration of the main temporal AA pass. */
 enum class EMainTAAPassConfig : uint8
@@ -107,6 +110,11 @@ struct FTAAPassParameters
 	bool bDownsample = false;
 	EPixelFormat DownsampleOverrideFormat = PF_Unknown;
 
+	// Not null if this texture should be used as the half resolution render target when bDownsample=true.
+	FRDGTexture* DownsampleRenderTarget = nullptr;
+	// Mip level to write to when writing to DownsampleRenderTarget.
+	uint8 DownsampleRenderTargetMipLevel = 0;
+
 	// Viewport rectangle of the input and output of TAA at ResolutionDivisor == 1.
 	FIntRect InputViewRect;
 	FIntRect OutputViewRect;
@@ -124,6 +132,9 @@ struct FTAAPassParameters
 
 	// Optional information that get anti aliased, such as separate CoC for DOF.
 	FRDGTexture* SceneMetadataInput = nullptr;
+
+	// Optional override for stencil source (when depth has been swapped but stencil lives elsewhere, e.g., translucency early velocity pass)
+	FRDGTexture* StencilDepthTexture = nullptr;
 
 	// If 1, a bilateral filter based on the circle-of-confusion for depth-of-field is used to reject history.
 	// If 0, this is disabled.
@@ -180,6 +191,9 @@ bool IsTSRLensDistortionEnabled(EShaderPlatform ShaderPlatform);
 bool NeedTSRAntiFlickeringPass(const FViewInfo& View);
 
 bool NeedTSRThinGeometryDetectionPass(const FViewInfo& View);
+
+/** Returns whether TSR needs the bits set by translucent clipped depth pass*/
+bool NeedTSRTranslucentClippedDepthPass(const FViewInfo& View);
 
 /** Returns whether TSR internal visualization is enabled on the view. */
 bool IsVisualizeTSREnabled(const FViewInfo& View);
@@ -270,6 +284,8 @@ struct FTSRPassConfig
 
 	float VelocityWeightClampingSampleCount = 4.0f;
 	float VelocityWeightClampingPixelSpeed = 1.0f;
+	
+	bool  MotionBlurValidInCurrentFrame = true;
 
 	int32  Visualize = -1;
 
@@ -308,3 +324,16 @@ struct FVisualizeTemporalUpscalerInputs
 };
 
 FScreenPassTexture AddVisualizeTemporalUpscalerPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeTemporalUpscalerInputs& Inputs);
+
+UE::Renderer::Private::IMegaFilters::FOutputs AddMegaFiltersPass(
+	FRDGBuilder& GraphBuilder, 
+	const FViewInfo& View,
+	const TCHAR* Name,
+	const UE::Renderer::Private::IMegaFilters::FInputs& Inputs);
+
+FRDGTextureRef AddMegaFiltersTextureCopy(
+    FRDGBuilder& GraphBuilder,
+    const FViewInfo& View,
+    FRDGTextureRef SourceTexture,
+    UE::Renderer::Private::EMegaFiltersPassType PassType,
+    const TCHAR* TextureName);

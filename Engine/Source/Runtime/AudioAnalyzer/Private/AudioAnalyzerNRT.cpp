@@ -138,7 +138,7 @@ void UAudioAnalyzerNRT::AnalyzeAudio()
 	{
 		if (Sound->bProcedural)
 		{
-			UE_LOG(LogAudioAnalyzer, Warning, TEXT("Soundwave '%s' is procedural. NRT audio analysis is not currently supported for this."), *Sound->GetFullName());
+			UE_LOGF(LogAudioAnalyzer, Warning, "Soundwave '%ls' is procedural. NRT audio analysis is not currently supported for this.", *Sound->GetFullName());
 			SetResult(nullptr);
 			return;
 		}
@@ -146,7 +146,7 @@ void UAudioAnalyzerNRT::AnalyzeAudio()
 		// Read audio while Sound object is assured safe. 
 		if (Sound->ChannelSizes.Num() > 0)
 		{
-			UE_LOG(LogAudioAnalyzer, Warning, TEXT("Soundwave '%s' has multi-channel audio (channels greater than 2). Audio analysis is not currently supported for this yet."), *Sound->GetFullName());
+			UE_LOGF(LogAudioAnalyzer, Warning, "Soundwave '%ls' has multi-channel audio (channels greater than 2). Audio analysis is not currently supported for this yet.", *Sound->GetFullName());
 			SetResult(nullptr);
 			return;
 		}
@@ -158,14 +158,14 @@ void UAudioAnalyzerNRT::AnalyzeAudio()
 
 		if (!Sound->GetImportedSoundWaveData(RawWaveData, SampleRate, NumChannels))
 		{
-			UE_LOG(LogAudioAnalyzer, Error, TEXT("Could not analyze audio due to failed import of sound wave data from Soundwave '%s'."), *Sound->GetFullName());
+			UE_LOGF(LogAudioAnalyzer, Error, "Could not analyze audio due to failed import of sound wave data from Soundwave '%ls'.", *Sound->GetFullName());
 			SetResult(nullptr);
 			return;
 		}
 
 		if (SampleRate == 0 || NumChannels == 0)
 		{
-			UE_LOG(LogAudioAnalyzer, Error, TEXT("Failed to parse the raw imported data for '%s' for analysis."), *Sound->GetFullName());
+			UE_LOGF(LogAudioAnalyzer, Error, "Failed to parse the raw imported data for '%ls' for analysis.", *Sound->GetFullName());
 			SetResult(nullptr);
 			return;
 		}

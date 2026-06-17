@@ -126,14 +126,15 @@ void UNiagaraNodeInput::BuildParameterMapHistory(FNiagaraParameterMapHistoryBuil
 	}
 }
 
-void UNiagaraNodeInput::AppendFunctionAliasForContext(const FNiagaraGraphFunctionAliasContext& InFunctionAliasContext, FString& InOutFunctionAlias, bool& OutOnlyOncePerNodeType) const
+void UNiagaraNodeInput::UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const
 {
 	if (Usage == ENiagaraInputNodeUsage::TranslatorConstant && Input == TRANSLATOR_PARAM_CALL_ID)
 	{
-		OutOnlyOncePerNodeType = true;
+		static const FName NAME_ScriptUsage = TEXT("ScriptUsage");
+
 		// The call ID should be unique for each translated node as it is used by the seeded random functions.
 		// We don't want it to be shared across the spawn and update script, so functions including it will have the usage added to their name.
-		InOutFunctionAlias += "_ScriptUsage" + FString::FormatAsNumber((uint8)InFunctionAliasContext.ScriptUsage);
+		InOutFunctionAliasContext.AddPermutationIdentifier(NAME_ScriptUsage, FString::FormatAsNumber(static_cast<uint8>(InOutFunctionAliasContext.ScriptUsage)));
 	}
 }
 
@@ -153,7 +154,7 @@ void UNiagaraNodeInput::AllocateDefaultPins()
 
 	const UEdGraphSchema_Niagara* Schema = GetDefault<UEdGraphSchema_Niagara>();
 
-	//If we're a parameter node for a funciton or a module the we allow a "default" input pin.
+	//If we're a parameter node for a function or a module the we allow a "default" input pin.
 	UNiagaraScript* OwnerScript = GetTypedOuter<UNiagaraScript>();
 	if (OwnerScript)
 	{

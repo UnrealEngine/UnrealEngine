@@ -438,7 +438,7 @@ based on requirements and acceptable overhead.
 
         // Set up device creation info.
         VkDeviceCreateInfo deviceInfo = {};
-        deviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+        deviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
         deviceInfo.pNext = &aftermathInfo;
         deviceInfo.queueCreateInfoCount = 1;
         deviceInfo.pQueueCreateInfos = &queueInfo;
@@ -874,9 +874,9 @@ the time of the GPU crash or hang could look like this:
             // Print information for each active shader
             for (const GFSDK_Aftermath_GpuCrashDump_ShaderInfo& shaderInfo : shaderInfos)
             {
-                Utility::Printf("Active shader: ShaderHash = 0x%016llx ShaderInstance = 0x%016llx Shadertype = %u",
+                Utility::Printf("Active shader: ShaderHash = 0x%016llx ShaderDebugInfoUid = 0x%016llx Shadertype = %u",
                     shaderInfo.shaderHash,
-                    shaderInfo.shaderInstance,
+                    shaderInfo.shaderDebugInfoUid,
                     shaderInfo.shaderType);
             }
         }
@@ -1164,7 +1164,7 @@ of generating source shader debug information:
 
    The (crash dump decoder) application then needs to pass the contents of the
    `full/shader.spv` and `stripped/shader.spv` pair to
-   `GFSDK_Aftermath_GetDebugNameSpirv` to generate the shader DebugName to use
+   `GFSDK_Aftermath_GetShaderDebugNameSpirv` to generate the shader DebugName to use
    with `ShaderSourceDebugInfoLookupCallback`.
 
 # Limitations and Known Issues

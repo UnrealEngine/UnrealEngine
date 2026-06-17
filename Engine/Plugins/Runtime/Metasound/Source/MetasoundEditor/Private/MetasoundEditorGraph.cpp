@@ -64,7 +64,12 @@ namespace Metasound::Editor
 		void OnLiteralChanged(UMetasoundEditorGraphMember& InMember, const FGuid* InPageID, EPropertyChangeType::Type InChangeType)
 		{
 			constexpr bool bPostTransaction = false;
-			InMember.UpdateFrontendDefaultLiteral(bPostTransaction, InPageID);
+			EMetaSoundLiteralChangeType LiteralChangeType = EMetaSoundLiteralChangeType::Set;
+			if (InChangeType & EPropertyChangeType::ResetToDefault)
+			{
+				LiteralChangeType = EMetaSoundLiteralChangeType::Reset;
+			}
+			InMember.UpdateFrontendDefaultLiteral(bPostTransaction, InPageID, LiteralChangeType);
 
 			const bool bCommitChange = InChangeType != EPropertyChangeType::Interactive;
 			if (bCommitChange)
@@ -173,7 +178,7 @@ void UMetasoundEditorGraphMember::InitializeLiteral(bool bForceRebind)
 	using namespace Metasound::Frontend;
 
 	FDataTypeRegistryInfo DataTypeInfo;
-	IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
+	IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
 	IDataTypeRegistry::Get().GetDataTypeInfo(TypeName, DataTypeInfo);
 	const EMetasoundFrontendLiteralType LiteralType = static_cast<EMetasoundFrontendLiteralType>(DataTypeInfo.PreferredLiteralType);
 
@@ -376,7 +381,7 @@ bool UMetasoundEditorGraphVertex::SetIsAdvancedDisplay(const bool IsAdvancedDisp
 		return false;
 	}
 
-	const FText TransactionLabel = FText::Format(LOCTEXT("SetGraphVertexIsAdvancedDisplayState", "Set Metasound {0} IsAdvancedDislay"), GetGraphMemberLabel());
+	const FText TransactionLabel = FText::Format(LOCTEXT("SetGraphVertexIsAdvancedDisplayState", "Set Metasound {0} IsAdvancedDisplay"), GetGraphMemberLabel());
 	const FScopedTransaction Transaction(TransactionLabel, true);
 
 	Graph->Modify();
@@ -474,14 +479,20 @@ bool UMetasoundEditorGraphVertex::NameContainsInterfaceNamespace(FMetasoundFront
 	FName ParamName;
 	Audio::FParameterPath::SplitName(MemberName, InterfaceNamespace, ParamName);
 
-	FMetasoundFrontendInterface FoundInterface;
-	if (!InterfaceNamespace.IsNone() && ISearchEngine::Get().FindInterfaceWithHighestVersion(InterfaceNamespace, FoundInterface))
+	if (!InterfaceNamespace.IsNone())
 	{
-		if (OutInterface)
+		FMetasoundFrontendVersion InterfaceVersion;
+		const bool bFoundVersion = ISearchEngine::Get().FindHighestInterfaceVersion(InterfaceNamespace, InterfaceVersion);
+		if (bFoundVersion)
 		{
-			*OutInterface = MoveTemp(FoundInterface);
+			if (OutInterface)
+			{
+				const bool bIsValid = IInterfaceRegistry::Get().FindInterface(InterfaceVersion, *OutInterface);
+				checkf(bIsValid, TEXT("Version found in search engine must be registered with interface registry"));
+				return bIsValid;
+			}
+			return true;
 		}
-		return true;
 	}
 
 	if (OutInterface)
@@ -494,7 +505,7 @@ bool UMetasoundEditorGraphVertex::NameContainsInterfaceNamespace(FMetasoundFront
 bool UMetasoundEditorGraphVertex::CanRename() const
 {
 	FMetaSoundFrontendDocumentBuilder& Builder = GetFrontendBuilderChecked();
-	return !Builder.IsPreset() && !IsInterfaceMember();
+	return Builder.GetIsGraphEditable() && !IsInterfaceMember();
 }
 
 bool UMetasoundEditorGraphVertex::CanRename(const FText& InNewText, FText& OutError) const
@@ -527,9 +538,9 @@ bool UMetasoundEditorGraphVertex::CanRename(const FText& InNewText, FText& OutEr
 	}
 
 	const FMetaSoundFrontendDocumentBuilder& Builder = GetFrontendBuilderChecked();
-	if (Builder.IsPreset())
+	if (!Builder.GetIsGraphEditable())
 	{
-		OutError = FText::Format(LOCTEXT("GraphVertexRenameInvalid_Preset", "{0} is a vertex in a preset graph and cannot be renamed."), InNewText);
+		OutError = FText::Format(LOCTEXT("GraphVertexRenameInvalid_Preset", "{0} is a vertex in a read-only graph and cannot be renamed."), InNewText);
 		return false;
 	}
 
@@ -1092,7 +1103,7 @@ void UMetasoundEditorGraphInput::CacheBreadcrumb()
 	}
 }
 
-void UMetasoundEditorGraphInput::UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID)
+void UMetasoundEditorGraphInput::UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID, EMetaSoundLiteralChangeType InChangeType)
 {
 	using namespace Metasound::Editor;
 
@@ -1113,7 +1124,7 @@ void UMetasoundEditorGraphInput::UpdateFrontendDefaultLiteral(bool bPostTransact
 				const FMetasoundFrontendLiteral* ExistingDefault = Builder.GetGraphInputDefault(MemberName, InPageID);
 				if (!ExistingDefault || *ExistingDefault != Default)
 				{
-					Builder.SetGraphInputDefault(MemberName, Default, InPageID);
+					Builder.SetGraphInputDefault(MemberName, Default, InPageID, InChangeType);
 				}
 			}
 		}
@@ -1134,7 +1145,7 @@ void UMetasoundEditorGraphInput::UpdateFrontendDefaultLiteral(bool bPostTransact
 			const FMetasoundFrontendClassInput* GraphInput = Builder.FindGraphInput(MemberName);
 			if (!GraphInput || bDefaultsModified || NewDefaults.Num() != GraphInput->GetDefaults().Num())
 			{
-				Builder.SetGraphInputDefaults(MemberName, MoveTemp(NewDefaults));
+				Builder.SetGraphInputDefaults(MemberName, MoveTemp(NewDefaults), InChangeType);
 			}
 		}
 	}
@@ -1394,7 +1405,7 @@ void UMetasoundEditorGraphOutput::SetVertexAccessType(EMetasoundFrontendVertexAc
 	}
 }
 
-void UMetasoundEditorGraphOutput::UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID)
+void UMetasoundEditorGraphOutput::UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID, EMetaSoundLiteralChangeType InChangeType)
 {
 	using namespace Metasound;
 	using namespace Metasound::Editor;
@@ -2051,7 +2062,7 @@ bool UMetasoundEditorGraphVariable::Synchronize()
 	return bModified;
 }
 
-void UMetasoundEditorGraphVariable::UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID)
+void UMetasoundEditorGraphVariable::UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID, EMetaSoundLiteralChangeType InChangeType)
 {
 	using namespace Metasound;
 	using namespace Metasound::Editor;
@@ -2131,15 +2142,20 @@ void UMetasoundEditorGraph::PreSave(FObjectPreSaveContext InSaveContext)
 {
 	using namespace Metasound::Frontend;
 
-	TArray<UMetasoundEditorGraphNode*> MetaSoundNodes;
-	GetNodesOfClass<UMetasoundEditorGraphNode>(MetaSoundNodes);
-	for (UMetasoundEditorGraphNode* Node : MetaSoundNodes)
+#if WITH_EDITOR
+	if (!InSaveContext.IsCooking())
 	{
-		if (const FMetasoundFrontendNode* FrontendNode = Node->GetFrontendNode())
+		TArray<UMetasoundEditorGraphNode*> MetaSoundNodes;
+		GetNodesOfClass<UMetasoundEditorGraphNode>(MetaSoundNodes);
+		for (UMetasoundEditorGraphNode* Node : MetaSoundNodes)
 		{
-			FrontendNode->Style.bMessageNodeUpdated = false;
+			if (const FMetasoundFrontendNode* FrontendNode = Node->GetFrontendNode())
+			{
+				FrontendNode->Style.bMessageNodeUpdated = false;
+			}
 		}
 	}
+#endif // WITH_EDITOR
 
 	Super::PreSave(InSaveContext);
 }
@@ -2585,32 +2601,36 @@ void UMetasoundEditorGraph::MigrateEditorDocumentData(FMetaSoundFrontendDocument
 				if (UMetasoundEditorGraphMemberDefaultLiteral* DefaultLiteral = Input.GetLiteral())
 				{
 					TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> SubClass = DefaultLiteral->GetClass();
-
-					// Migration can occur on async thread, and bind can create a new literal
-					FGCScopeGuard ScopeGuard;
 					EditorSubsystem->BindMemberMetadata(OutBuilder, Input, SubClass, DefaultLiteral);
-					DefaultLiteral->ClearInternalFlags(EInternalObjectFlags::Async);
 				}
 			}
 		}
 #endif // WITH_EDITOR
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Presets get rebuilt anyway and may have invalid connections (newly referenced vertices)
 		// that need to be rebuilt later in asset load.
-		if (OutBuilder.IsPreset())
+		if (OutBuilder.GetConstDocumentChecked().RootGraph.PresetOptions.bIsPreset)
 		{
 			return;
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Cache data to be used in edge swapping below, being careful to not reference the input node pointer
 		// or vertex reference within the lower inner loop as the underlying node array may be reallocated by
 		// template nodes being added.
-		const FName InputName = Input.GetMemberName();
-		const FMetasoundFrontendNode* InputNode = OutBuilder.FindGraphInputNode(InputName);
+		const FMetasoundFrontendNode* InputNode = OutBuilder.FindNode(Input.NodeID);
 
 		// Potentially not used input, which is perfectly valid so early out
 		if (!InputNode)
 		{
+			return;
+		}
+
+		const FName InputName = InputNode->Name;
+		if (InputNode->Interface.Outputs.IsEmpty())
+		{
+			UE_LOGF(LogMetaSound, Error, "Failed to migrate input node '%ls': Input has no outputs assigned on interface.", *InputName.ToString());
 			return;
 		}
 
@@ -2662,7 +2682,7 @@ void UMetasoundEditorGraph::MigrateEditorDocumentData(FMetaSoundFrontendDocument
 								bool bEdgeRemoved = OutBuilder.RemoveEdge(EdgeToRemove);
 								if (!bEdgeRemoved)
 								{
-									UE_LOG(LogMetaSound, Display, TEXT("Editor graph '%s' migration failed to remove exact node '%s' connection to class output '%s': Removing any existing connections."),
+									UE_LOGF(LogMetaSound, Display, "Editor graph '%ls' migration failed to remove exact node '%ls' connection to class output '%ls': Removing any existing connections.",
 										*ConnectedNode->GetDisplayName().ToString(),
 										*Linked->GetName(),
 										*InputName.ToString());
@@ -2681,7 +2701,7 @@ void UMetasoundEditorGraph::MigrateEditorDocumentData(FMetaSoundFrontendDocument
 								}
 								else
 								{
-									UE_LOG(LogMetaSound, Display, TEXT("Editor graph '%s' migration failed to remove connected for node '%s' class output '%s': Ignoring connection upgrade from input '%s' "),
+									UE_LOGF(LogMetaSound, Display, "Editor graph '%ls' migration failed to remove connected for node '%ls' class output '%ls': Ignoring connection upgrade from input '%ls' ",
 										*OutBuilder.GetDebugName(),
 										*ConnectedNode->GetDisplayName().ToString(),
 										*Linked->GetName(),
@@ -2690,7 +2710,7 @@ void UMetasoundEditorGraph::MigrateEditorDocumentData(FMetaSoundFrontendDocument
 							}
 							else
 							{
-								UE_LOG(LogMetaSound, Display, TEXT("Editor graph '%s' migration failed to find node '%s' class output '%s': Ignoring connection upgrade from input '%s'"),
+								UE_LOGF(LogMetaSound, Display, "Editor graph '%ls' migration failed to find node '%ls' class output '%ls': Ignoring connection upgrade from input '%ls'",
 									*OutBuilder.GetDebugName(),
 									*ConnectedNode->GetDisplayName().ToString(),
 									*Linked->GetName(),
@@ -2703,10 +2723,12 @@ void UMetasoundEditorGraph::MigrateEditorDocumentData(FMetaSoundFrontendDocument
 		}
 	});
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// 4. Add comment nodes as builder graph comments to frontend document
 	// (No need to propagate comments for presets)
-	if (!OutBuilder.IsPreset())
+	if (!OutBuilder.GetConstDocumentChecked().RootGraph.PresetOptions.bIsPreset)
 	{
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TArray<UEdGraphNode_Comment*> CommentNodes;
 		GetNodesOfClass(CommentNodes);
 		for (UEdGraphNode_Comment* Node : CommentNodes)

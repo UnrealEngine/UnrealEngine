@@ -17,9 +17,13 @@ namespace EpicGames.Perforce.Fixture;
 [TestClass]
 public abstract class BasePerforceFixtureTest : IDisposable
 {
-	private const string EnvVar = "EPICGAMES_P4_FIXTURE_SERVER_URL";
+	internal const string EnvVar = "EPICGAMES_P4_FIXTURE_SERVER_URL";
+	internal const string EdgeEnvVar = "EPICGAMES_P4_FIXTURE_EDGE_SERVER_URL";
 	private const string UseDefaultMarker = "default";
 	private const string DefaultUrl = "p4://test.user@localhost:1666";
+#pragma warning disable CA1823, IDE0051 // Unused field - kept for future use
+	private const string DefaultEdgeUrl = "p4://test.user@localhost:1667";
+#pragma warning restore CA1823, IDE0051
 
 	/// <summary>
 	/// Console-based logger factory
@@ -46,7 +50,7 @@ public abstract class BasePerforceFixtureTest : IDisposable
 	/// Unique ID to avoid tests clashing with each other
 	/// </summary>
 	protected string TestGuid { get; }
-	
+
 	private readonly string _clientName;
 
 	protected BasePerforceFixtureTest()
@@ -77,7 +81,7 @@ public abstract class BasePerforceFixtureTest : IDisposable
 
 	protected DirectoryReference CreateTempDir()
 	{
-		DirectoryReference dir = new (Path.Join(Path.GetTempPath(), "p4-" + _clientName));
+		DirectoryReference dir = new(Path.Join(Path.GetTempPath(), "p4-" + _clientName));
 		DirectoryReference.CreateDirectory(dir);
 		TempDir = dir;
 		return dir;
@@ -96,7 +100,7 @@ public abstract class BasePerforceFixtureTest : IDisposable
 			// Remove the read-only flags set by the P4 client
 			foreach (string filePath in Directory.EnumerateFiles(dirPath, "*", SearchOption.AllDirectories))
 			{
-				FileInfo fileInfo = new FileInfo(filePath);
+				FileInfo fileInfo = new(filePath);
 				fileInfo.IsReadOnly = false;
 			}
 
@@ -105,6 +109,11 @@ public abstract class BasePerforceFixtureTest : IDisposable
 	}
 
 	private PerforceConnection GetPerforceConnection(string connectionString)
+	{
+		return GetPerforceConnection(connectionString, _clientName, LoggerFactory.CreateLogger<PerforceConnection>());
+	}
+
+	internal static PerforceConnection GetPerforceConnection(string connectionString, string clientName, ILogger logger)
 	{
 		connectionString = connectionString == UseDefaultMarker ? DefaultUrl : connectionString;
 		Uri uri = new(connectionString);
@@ -117,7 +126,7 @@ public abstract class BasePerforceFixtureTest : IDisposable
 		PerforceSettings perforceSettings = new(serverAndPort, username)
 		{
 			AppName = "Perforce Test Fixture",
-			ClientName = _clientName,
+			ClientName = clientName,
 			PreferNativeClient = true
 		};
 
@@ -126,7 +135,7 @@ public abstract class BasePerforceFixtureTest : IDisposable
 			perforceSettings.Password = password;
 		}
 
-		return new PerforceConnection(perforceSettings, LoggerFactory.CreateLogger<PerforceConnection>());
+		return new PerforceConnection(perforceSettings, logger);
 	}
 
 	private static (string username, string? password) GetCredentialsFromUri(Uri uri)

@@ -129,8 +129,6 @@ void FBlueprintEditorApplicationMode::RegisterTabFactories(TSharedPtr<FTabManage
 	BP->PushTabFactories(CoreTabFactories);
 	BP->PushTabFactories(BlueprintEditorOnlyTabFactories);
 	BP->PushTabFactories(BlueprintEditorTabFactories);
-
-	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 void FBlueprintEditorApplicationMode::PreDeactivateMode()
@@ -193,8 +191,6 @@ void FBlueprintDefaultsApplicationMode::RegisterTabFactories(TSharedPtr<FTabMana
 
 	// Mode-specific setup
 	BP->PushTabFactories(BlueprintDefaultsTabFactories);
-
-	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 void FBlueprintDefaultsApplicationMode::PostActivateMode()
@@ -271,8 +267,6 @@ void FBlueprintComponentsApplicationMode::RegisterTabFactories(TSharedPtr<FTabMa
 
 	// Mode-specific setup
 	BP->PushTabFactories(BlueprintComponentsTabFactories);
-
-	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 void FBlueprintComponentsApplicationMode::PreDeactivateMode()
@@ -402,8 +396,6 @@ void FBlueprintInterfaceApplicationMode::RegisterTabFactories(TSharedPtr<FTabMan
 
 	// Mode-specific setup
 	BP->PushTabFactories(BlueprintInterfaceTabFactories);
-
-	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 void FBlueprintInterfaceApplicationMode::PreDeactivateMode()
@@ -499,8 +491,6 @@ void FBlueprintMacroApplicationMode::RegisterTabFactories(TSharedPtr<FTabManager
 
 	// Mode-specific setup
 	BP->PushTabFactories(BlueprintMacroTabFactories);
-
-	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 void FBlueprintMacroApplicationMode::PreDeactivateMode()
@@ -687,8 +677,6 @@ void FBlueprintEditorUnifiedMode::RegisterTabFactories(TSharedPtr<FTabManager> I
 	BP->PushTabFactories(CoreTabFactories);
 	BP->PushTabFactories(BlueprintEditorOnlyTabFactories);
 	BP->PushTabFactories(BlueprintEditorTabFactories);
-
-	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 void FBlueprintEditorUnifiedMode::PreDeactivateMode()

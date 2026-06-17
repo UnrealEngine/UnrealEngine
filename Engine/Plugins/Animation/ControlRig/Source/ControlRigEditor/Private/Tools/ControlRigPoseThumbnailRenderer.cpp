@@ -80,7 +80,8 @@ bool FControlRigPoseThumbnailScene::SetControlRigPoseAsset(UControlRigPoseAsset*
 
 			bSetSucessfully = true;
 			//now set up the control rig and the anim instance fo rit
-			UControlRig* TempControlRig = NewObject<UControlRig>(GetTransientPackage(), ControlRig->GetClass(),NAME_None, RF_Transient);
+			FControlRigAssetStrongReference AssetReference = ControlRig->GetAssetReference();
+			UControlRig* TempControlRig = AssetReference.CreateInstance(GetTransientPackage(),NAME_None, RF_Transient);
 			TempControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
 			TempControlRig->GetObjectBinding()->BindToObject(SkeletalMesh);
 			TempControlRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, TempControlRig->GetObjectBinding()->GetBoundObject());

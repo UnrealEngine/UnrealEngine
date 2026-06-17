@@ -20,6 +20,8 @@ public:
 	HTTP_API virtual FString GetURLParameter(const FString& ParameterName) const override;
 
 	// IHttpRequest
+	HTTP_API virtual void SetHeader(const FString& HeaderName, const FString& HeaderValue) override;
+	HTTP_API virtual FString GetHeader(const FString& HeaderName) const override;
 	HTTP_API virtual EHttpRequestStatus::Type GetStatus() const override;
 	HTTP_API virtual const FString& GetEffectiveURL() const override;
 	HTTP_API virtual EHttpFailureReason GetFailureReason() const override;
@@ -52,17 +54,22 @@ public:
 	HTTP_API virtual float GetElapsedTime() const override;
 
 	virtual bool IsThreadedRequestComplete() = 0;
-	virtual bool StartThreadedRequest() = 0;
+	virtual bool StartThreadedRequest();
 	virtual void TickThreadedRequest(float DeltaSeconds) = 0;
 
 	HTTP_API void StartWaitingInQueue();
-	HTTP_API float GetTimeStartedWaitingInQueue() const;
+	HTTP_API double GetTimeStartedWaitingInQueue() const;
 
 	HTTP_API virtual void SetURL(const FString& InURL) override;
 	HTTP_API virtual const FString& GetURL() const override;
 
 	HTTP_API virtual void SetPriority(EHttpRequestPriority InPriority) override;
 	HTTP_API virtual EHttpRequestPriority GetPriority() const override;
+
+	HTTP_API virtual void ClearInCaseOfRetry();
+
+	HTTP_API void SetStatus(EHttpRequestStatus::Type InCompletionStatus);
+	HTTP_API void SetFailureReason(EHttpFailureReason InFailureReason);
 
 protected:
 	/**
@@ -73,10 +80,6 @@ protected:
 	HTTP_API void PopulateUserAgentHeader();
 	virtual bool SetupRequest() = 0;
 	HTTP_API bool PreCheck() const;
-	HTTP_API virtual void ClearInCaseOfRetry();
-
-	HTTP_API void SetStatus(EHttpRequestStatus::Type InCompletionStatus);
-	HTTP_API void SetFailureReason(EHttpFailureReason InFailureReason);
 
 	/**
 	 * Finish the request when it's not in http manager
@@ -114,7 +117,10 @@ protected:
 	HTTP_API void CloseRequestPayloadDefaultImpl();
 
 	HTTP_API void LogFailure() const;
-	HTTP_API void LogResponse(const TSharedPtr<IHttpResponse>& InResponse);
+	HTTP_API void LogRequest() const;
+	HTTP_API void LogResponse(const TSharedPtr<FHttpResponseCommon>& InResponse) const;
+	HTTP_API void LogHeaders(const TMap<FString, FString>& Headers, bool bShouldLogAsWarning, bool bIsResponse) const;
+	HTTP_API void LogContent(bool bShouldLogDetails, const IHttpBase& HttpBase, bool bIsResponse) const;
 	HTTP_API bool TriggerMockResponse();
 
 	HTTP_API void InitResponse();
@@ -188,6 +194,9 @@ protected:
 	// null later on internally, the request itself won't cache received data anymore
 	std::atomic<bool> bInitializedWithValidStream = false;
 
+	/** Mapping of header section to values. */
+	TMap<FString, FString> RequestHeaders;
+
 	/** Payload to use with the request. Typically for POST, PUT, or PATCH */
 	TUniquePtr<FRequestPayload> RequestPayload;
 
@@ -198,7 +207,7 @@ protected:
 	float ElapsedTime = 0.0f;
 
 	/** Record the time started to wait in the queue */
-	float TimeStartedWaitingInQueue = 0.0f;
+	double TimeStartedWaitingInQueue = 0.0;
 
 	EHttpRequestPriority Priority = EHttpRequestPriority::Normal;
 };

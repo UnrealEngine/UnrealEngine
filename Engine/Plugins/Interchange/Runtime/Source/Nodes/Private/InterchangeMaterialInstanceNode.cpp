@@ -11,6 +11,11 @@ FString UInterchangeMaterialInstanceNode::GetTypeName() const
     return TEXT("MaterialInstanceNode");
 }
 
+FName UInterchangeMaterialInstanceNode::GetIconName() const
+{
+	return FName(TEXT("ClassIcon.MaterialInstanceConstant"));
+}
+
 FString UInterchangeMaterialInstanceNode::MakeNodeUid(const FStringView NodeName, const FStringView ParentNodeUid)
 {
 	FString MaterialInstanceNodeUid = FString(UInterchangeBaseNode::HierarchySeparator) + TEXT("MaterialInstances") + FString(UInterchangeBaseNode::HierarchySeparator);
@@ -89,12 +94,32 @@ bool UInterchangeMaterialInstanceNode::GetStaticSwitchParameterValue(const FStri
 	return GetBooleanAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(ParameterName), AttributeValue);
 }
 
-bool UInterchangeMaterialInstanceNode::GetCustomBlendMode(int& AttributeValue) const
+bool UInterchangeMaterialInstanceNode::GetCustomBlendMode(int32& AttributeValue) const
 {
-	IMPLEMENT_NODE_ATTRIBUTE_GETTER(BlendMode, int);
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(BlendMode, int32);
 }
 
-bool UInterchangeMaterialInstanceNode::SetCustomBlendMode(int AttributeValue)
+bool UInterchangeMaterialInstanceNode::SetCustomBlendMode(int32 AttributeValue)
 {
-	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(BlendMode, int);
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(BlendMode, int32);
+}
+
+bool UInterchangeMaterialInstanceNode::GetCustomTwoSided(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(TwoSided, bool);
+}
+
+bool UInterchangeMaterialInstanceNode::SetCustomTwoSided(bool AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(TwoSided, bool);
+}
+
+bool UInterchangeMaterialInstanceNode::GetCustomEnableTessellation(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(EnableTessellation, bool);
+}
+
+bool UInterchangeMaterialInstanceNode::SetCustomEnableTessellation(bool AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(EnableTessellation, bool);
 }

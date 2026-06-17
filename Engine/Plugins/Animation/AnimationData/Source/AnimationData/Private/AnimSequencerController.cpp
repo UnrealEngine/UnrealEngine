@@ -44,7 +44,12 @@ void UAnimSequencerController::OpenBracket(const FText& InTitle, bool bShouldTra
 {
 	ValidateModel();
 
-	if (UE::FChangeTransactor::CanTransactChanges() && !ChangeTransactor.IsTransactionPending() && bShouldTransact)
+	if (BracketDepth == 0)
+	{
+		bShouldTransactBracket = bShouldTransact;
+	}
+
+	if (UE::FChangeTransactor::CanTransactChanges() && !ChangeTransactor.IsTransactionPending() && ShouldTransact(bShouldTransact))
 	{
 		ChangeTransactor.OpenTransaction(InTitle);
 
@@ -78,7 +83,7 @@ void UAnimSequencerController::CloseBracket(bool bShouldTransact /*= true*/)
 
 	if (BracketDepth == 0)
 	{
-		if (UE::FChangeTransactor::CanTransactChanges() && bShouldTransact)
+		if (UE::FChangeTransactor::CanTransactChanges() && ShouldTransact(bShouldTransact && bShouldTransactBracket))
 		{
 			ensure(ChangeTransactor.IsTransactionPending());
 
@@ -90,6 +95,8 @@ void UAnimSequencerController::CloseBracket(bool bShouldTransact /*= true*/)
 		Model->GetNotifier().Notify(EAnimDataModelNotifyType::BracketClosed);
 		
 		Model->UnlockEvaluationAndModification();
+
+		bShouldTransactBracket = false;
 	}
 }
 
@@ -272,6 +279,11 @@ bool UAnimSequencerController::IgnoreSkeletonValidation() const
 	return Model->GetSkeleton() == nullptr && Model->bPopulated == false;
 }
 
+bool UAnimSequencerController::ShouldTransact(bool bInLocalShouldTransact) const
+{
+	return bInLocalShouldTransact && (BracketDepth == 0 || bShouldTransactBracket);
+}
+
 void UAnimSequencerController::ResizePlayLength(float Length, float T0, float T1, bool bShouldTransact)
 {
 	ResizeNumberOfFrames(ConvertSecondsToFrameNumber(Length), ConvertSecondsToFrameNumber(T0), ConvertSecondsToFrameNumber(T1), bShouldTransact);
@@ -344,42 +356,53 @@ bool UAnimSequencerController::RemoveBoneTracksMissingFromSkeleton(const USkelet
 
 	if (Skeleton)
 	{
-		const UObject* BoundControlRigObject = Model->GetControlRig()->GetObjectBinding()->GetBoundObject();
-		if (BoundControlRigObject == Skeleton)
+		if(UControlRig* ControlRig = Model->GetControlRig())
 		{
-			TArray<FName> TracksToBeRemoved;
-			const FReferenceSkeleton& ReferenceSkeleton = Skeleton->GetReferenceSkeleton();
-
-			IAnimationDataModel::FEvaluationAndModificationLock Lock(*ModelInterface);
-			if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
+			TSharedPtr<IControlRigObjectBinding> Binding = ControlRig->GetObjectBinding();
+			const UObject* BoundControlRigObject = Binding.IsValid() ? Binding->GetBoundObject() : nullptr;
+			if (BoundControlRigObject && BoundControlRigObject == Skeleton)
 			{
-				const TArray<FTransformParameterNameAndCurves>& BoneTrackCurves = Section->GetTransformParameterNamesAndCurves();
-				for (const FTransformParameterNameAndCurves& BoneCurve : BoneTrackCurves)
+				TArray<FName> TracksToBeRemoved;
+				const FReferenceSkeleton& ReferenceSkeleton = Skeleton->GetReferenceSkeleton();
+
+				IAnimationDataModel::FEvaluationAndModificationLock Lock(*ModelInterface);
+				if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
 				{
-					const FName ExpectedBoneName = UFKControlRig::GetControlTargetName(BoneCurve.ParameterName, ERigElementType::Bone);
-					
-					if (ReferenceSkeleton.FindBoneIndex(ExpectedBoneName) == INDEX_NONE)
+					const TArray<FTransformParameterNameAndCurves>& BoneTrackCurves = Section->GetTransformParameterNamesAndCurves();
+					for (const FTransformParameterNameAndCurves& BoneCurve : BoneTrackCurves)
 					{
-						// Bone does not exist in the skeleton
-						TracksToBeRemoved.Add(ExpectedBoneName);
+						const FName ExpectedBoneName = UFKControlRig::GetControlTargetName(BoneCurve.ParameterName, ERigElementType::Bone);
+					
+						if (ReferenceSkeleton.FindBoneIndex(ExpectedBoneName) == INDEX_NONE)
+						{
+							// Bone does not exist in the skeleton
+							TracksToBeRemoved.Add(ExpectedBoneName);
+						}
 					}
 				}
-			}
 
-			if (TracksToBeRemoved.Num())
-			{
-				FBracket Bracket = ConditionalBracket(LOCTEXT("RemoveBoneTracksMissingFromSkeleton", "Validating Bone Animation Track Data against Skeleton"), bShouldTransact);
-				for (const FName& TrackName : TracksToBeRemoved)
+				if (TracksToBeRemoved.Num())
 				{
-					RemoveBoneTrack(TrackName);
+					FBracket Bracket = ConditionalBracket(LOCTEXT("RemoveBoneTracksMissingFromSkeleton", "Validating Bone Animation Track Data against Skeleton"), bShouldTransact);
+					for (const FName& TrackName : TracksToBeRemoved)
+					{
+						RemoveBoneTrack(TrackName, bShouldTransact);
+					}
+				}
+
+				return TracksToBeRemoved.Num() > 0;
+			}
+			else
+			{
+				if (!BoundControlRigObject)
+				{
+					ReportErrorf(LOCTEXT("MissingControlRigBinding", "ControlRig has no bound object; cannot validate against Skeleton {0}"),  FText::FromString(Skeleton->GetName()));
+				}
+				else
+				{
+					ReportErrorf(LOCTEXT("SkeletonNotBoundToControlRig", "Provided Skeleton {0} does not match bound ControlRigObject {1}"), FText::FromString(Skeleton->GetName()), FText::FromString(BoundControlRigObject->GetName()));
 				}
 			}
-
-			return TracksToBeRemoved.Num() > 0;
-		}
-		else
-		{
-			ReportErrorf(LOCTEXT("SkeletonNotBoundToControlRig", "Provided Skeleton {0} does not match bound ControlRigObject {1}"), FText::FromString(Skeleton->GetName()), FText::FromString(BoundControlRigObject ? BoundControlRigObject->GetName() : TEXT("null")));
 		}
 	}
 	else
@@ -420,7 +443,7 @@ void UAnimSequencerController::UpdateAttributesFromSkeleton(const USkeleton* Ske
 			FBracket Bracket = ConditionalBracket(LOCTEXT("VerifyAttributeBoneNames", "Remapping Animation Attribute Data"), bShouldTransact);
 			for (const FAnimationAttributeIdentifier& Identifier : ToRemoveIdentifiers)
 			{
-				RemoveAttribute(Identifier);
+				RemoveAttribute(Identifier, bShouldTransact);
 			}
 			
 			for (const TPair<FAnimationAttributeIdentifier, int32>& Pair : ToDuplicateIdentifiers)
@@ -428,8 +451,8 @@ void UAnimSequencerController::UpdateAttributesFromSkeleton(const USkeleton* Ske
 				const FAnimationAttributeIdentifier& DuplicateIdentifier = Pair.Key;								
 				FAnimationAttributeIdentifier NewIdentifier(DuplicateIdentifier.GetName(), Pair.Value, DuplicateIdentifier.GetBoneName(), DuplicateIdentifier.GetType());
 
-				DuplicateAttribute(Pair.Key, NewIdentifier);
-				RemoveAttribute(Pair.Key);
+				DuplicateAttribute(Pair.Key, NewIdentifier, bShouldTransact);
+				RemoveAttribute(Pair.Key, bShouldTransact);
 			}	
 		}
 	}
@@ -1201,7 +1224,7 @@ bool UAnimSequencerController::SetCurveKey(const FAnimationCurveIdentifier& Curv
 		};
 
 		// Set or add rich curve value
-		const FKeyHandle Handle = RichCurve->FindKey(Key.Time, 0.f);
+		const FKeyHandle Handle = RichCurve->FindKey(Key.Time);
 		if (Handle != FKeyHandle::Invalid())
 		{
 			IAnimationDataModel::FEvaluationAndModificationLock Lock(*ModelInterface);
@@ -1256,7 +1279,7 @@ bool UAnimSequencerController::RemoveCurveKey(const FAnimationCurveIdentifier& C
 		Payload.Identifier = CurveId;
 
 		// Remove key at time value		
-		const FKeyHandle Handle = RichCurve->FindKey(Time, 0.f);
+		const FKeyHandle Handle = RichCurve->FindKey(Time);
 		if (Handle != FKeyHandle::Invalid())
 		{
 			IAnimationDataModel::FEvaluationAndModificationLock Lock(*ModelInterface);
@@ -2348,7 +2371,7 @@ void UAnimSequencerController::UpdateWithSkeleton(USkeleton* TargetSkeleton, boo
 			// Notify of skeleton change
 			Model->GetNotifier().Notify(EAnimDataModelNotifyType::SkeletonChanged);
 		}
-		CloseBracket();
+		CloseBracket(bShouldTransact);
 	}	
 }
 

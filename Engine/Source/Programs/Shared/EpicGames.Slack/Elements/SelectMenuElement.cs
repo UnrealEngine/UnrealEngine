@@ -77,7 +77,7 @@ namespace EpicGames.Slack.Elements
 			: base("static_select", actionId)
 		{
 			Placeholder = placeholder;
-			Options = new List<SlackOption>(options);
+			Options = [.. options];
 		}
 
 		/// <summary>
@@ -87,7 +87,7 @@ namespace EpicGames.Slack.Elements
 			: base("static_select", actionId)
 		{
 			Placeholder = placeholder;
-			OptionGroups = new List<SlackOptionGroup>(optionGroups);
+			OptionGroups = [.. optionGroups];
 		}
 	}
 }

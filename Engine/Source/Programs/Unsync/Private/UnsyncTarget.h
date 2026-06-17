@@ -18,6 +18,7 @@ struct FBuildTargetResult
 	bool   bSuccess	   = false;
 	uint64 SourceBytes = 0;
 	uint64 BaseBytes   = 0;
+	uint64 InSituBytes = 0;
 };
 
 struct FBuildTargetParams

@@ -76,6 +76,33 @@ class UNNEModelData : public UObject
 
 public:
 
+	enum class EDeserializeRuntimeSettings : uint8
+	{
+		Success = 0,
+		InvalidCustomVersion = 1,
+		NewerCustomVersion = 2,
+		SerializationError = 3,
+	};
+
+	enum class EGetRuntimeSettingsStatus : uint8
+	{
+		Success = 0,
+		RuntimeNotFound = 1,
+		RuntimeUnsupported = 2,
+		InvalidCustomVersion = 3,
+		NewerCustomVersion = 4,
+		SerializationError = 5,
+	};
+
+	enum class ESetRuntimeSettingsStatus : uint8
+	{
+		Success = 0,
+		RuntimeNotFound = 1,
+		RuntimeUnsupported = 2,
+		WrongSettingType = 3,
+		SerializationError = 4,
+	};
+
 	// UObject interface
 	NNE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	NNE_API virtual void Serialize(FArchive& Ar) override;
@@ -144,6 +171,38 @@ public:
 	 */
 	NNE_API void ClearFileDataAndFileType();
 
+
+	/**
+	 * Uses AdditionalFileData that is passed into CanCreateModelData and CreateModelData to populate InOutSettings
+	 *
+	 * @param InAdditionalFileData The AdditionalFileData argument that was passed into INNERuntime::CanCreateModelData or INNERuntime::CreateModelData
+	 * @param InOutSettings An instance of the RuntimeSettings that is returned from INNERuntime::CreateDefaultRuntimeSettings. If the user hasn't changed
+	 * the runtime settings this will be unchanged. Else InOutSettings will be deserialized. On failure the value of InOutSettings is undefined.
+	 *
+	 * @return Status of deserializing the settings.
+	 */
+	NNE_API static EDeserializeRuntimeSettings DeserializeRuntimeSettings(const TMap<FString, TConstArrayView64<uint8>>& InAdditionalFileData, UObject& InOutSettings);
+
+	/**
+	 * Gets the setting of the given runtime.
+	 *
+	 * @param InRuntimeName The name of the runtime whose setting to get.
+	 * @param OutSettings On success points to the created settings. On Failure OutSettings is left unchanged.
+	 *
+	 * @return Status of getting the setting.
+	 */
+	NNE_API EGetRuntimeSettingsStatus GetRuntimeSettings(const FString& InRuntimeName, UObject*& OutSettings) const;
+
+	/**
+	 * Sets the setting of the given runtime.
+	 *
+	 * @param InRuntimeName The name of the runtime whose setting to set.
+	 * @param InSettings The setting to set. This needs to have the same type as gets returned by the runtime through INNERuntime::CreateDefaultRuntimeSettings().
+	 *
+	 * @return Status of setting the setting.
+	 */
+	NNE_API ESetRuntimeSettingsStatus SetRuntimeSettings(const FString& InRuntimeName, UObject& InSettings);
+
 	/**
 	 * Get the FGuid identifying the FileData.
 	 *
@@ -193,6 +252,11 @@ private:
 	TMap<FString, TArray64<uint8>> AdditionalFileData;
 
 	/**
+	 * Mapping between a runtime name and the serialized version of it's runtime settings.
+	 */
+	TMap<FString, TArray64<uint8>> RuntimeSettings;
+
+	/**
 	 * A Guid that uniquely identifies this model. This is used to cache optimized models in the editor.
 	 */
 	FGuid FileId;
@@ -201,4 +265,14 @@ private:
 	 * The processed / optimized model data for the different runtimes.
 	 */
 	TMap<FString, TSharedPtr<UE::NNE::FSharedModelData>> ModelData;
+
+	/**
+	* Helper method for creating shared model data
+	*/
+	TSharedPtr<UE::NNE::FSharedModelData> CreateModelData(const FString& RuntimeName, const ITargetPlatform* TargetPlatform) const;
+
+	/**
+	* Prefix of the key that stores serialized runtime settings in the version of AdditionalFileData that is passed into INNERuntime::CanCreateModelData and INNERuntime::CreateModelData
+	*/
+	static inline const FString RuntimeSettingsKeyPrefix = TEXT("RuntimeSettings");
 };

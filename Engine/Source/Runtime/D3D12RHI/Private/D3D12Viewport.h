@@ -8,6 +8,7 @@
 
 #include "D3D12RHICommon.h"
 #include "D3D12Texture.h"
+#include "D3D12Submission.h"
 #include "HAL/Runnable.h"
 #include "MultiGPU.h"
 #include "RHIResources.h"
@@ -44,10 +45,27 @@ public:
 	 */
 	void ConditionalResetSwapChain(bool bIgnoreFocus);
 
+	/** Schedule Present from the RHI Thread to the Submission Thread
+	* Returns true if Present was correctly setup.
+	*/
+	bool SchedulePresent(class FD3D12CommandContextBase* BaseContext, const FRHIPresentArgs& InPresentArgs);
+	
+	/** Presents the swap chain on the Submission Thread
+	*/
+	void PresentOnSubmissionThread(FD3D12PresentArgs& PresentArgs);
+
+	/** Wait for the last Present to be called from the Submission Thread
+	*/
+	void WaitForLastPresent() const;
+
+	/** Signal that the Presents on the device has been completed and the backbuffer index has been update
+	*/
+	FGraphEventRef			PresentEvent;
+
 	/** Presents the swap chain.
 	 * Returns true if Present was done by Engine.
 	 */
-	bool Present(class FD3D12CommandContextBase& Context, bool bLockToVsync);
+	bool EndRendering(class FD3D12CommandContextBase& Context, const FRHIPresentArgs& InPresentArgs);
 
 	// Accessors.
 	FIntPoint GetSizeXY() const
@@ -66,23 +84,14 @@ public:
 #endif
 	}
 
-#if D3D12RHI_SUPPORTS_UAV_BACKBUFFER
-	FD3D12UnorderedAccessView_RHI* GetBackBufferUAV_RenderThread() const
-	{
-		checkSlow(CurrentBackBuffer_RenderThread);
-		return CurrentBackBuffer_RenderThread->UAV;
-	}
-#endif
+	FD3D12Texture* GetBackBuffer_RHIThread(bool bWaitForLastPresent = true) const;
 
-	FD3D12Texture* GetBackBuffer_RHIThread() const
+	FD3D12Texture* GetSDRBackBuffer_RHIThread(bool bWaitForLastPresent = true) const
 	{
-		checkSlow(CurrentBackBuffer_RHIThread);
-		return CurrentBackBuffer_RHIThread->Texture;
-	}
-
-	FD3D12Texture* GetSDRBackBuffer_RHIThread() const
-	{
-		checkSlow(CurrentBackBuffer_RHIThread);
+		if (bWaitForLastPresent)
+		{
+			WaitForLastPresent();
+		}
 
 #if D3D12RHI_USE_SDR_BACKBUFFER
 		if (PixelFormat != SDRPixelFormat)
@@ -141,13 +150,17 @@ public:
 	bool CurrentOutputSupportsHDR() const;
 
 	/** Advance and get the next present GPU index */
-	void AdvanceExpectedBackBufferIndex_RenderThread();
+	void AdvanceExpectedBackBufferIndex_RenderThread(bool bPresent);
 
 	void OnResumeRendering();
 	void OnSuspendRendering();
 
+	bool PresentedLastFrame(){ return bLastFramePresented; }
+
 private:
 	bool IsPresentAllowed();
+	bool CheckSwapChain();
+	void SyncToSubmissionThread(FD3D12CommandContextBase& ContextBase);
 
 	FString GetStateString();
 
@@ -157,9 +170,8 @@ private:
 
 	/**
 	 * Presents the swap chain checking the return result.
-	 * Returns true if Present was done by Engine.
 	 */
-	bool PresentChecked(IRHICommandContext& RHICmdContext, int32 SyncInterval);
+	void PresentChecked(int32 SyncInterval);
 
 	/**
 	 * Presents the backbuffer to the viewport window.
@@ -184,6 +196,9 @@ private:
 	void ShutdownHDR();
 
 #if D3D12RHI_USE_DXGI_COLOR_SPACE
+	/** Ensure the correct color space is set on the swap chain */
+	void EnsureColorSpace(DXGI_COLOR_SPACE_TYPE NewColorSpace);
+
 	/** Ensure the correct color space is set on the swap chain */
 	void EnsureColorSpace(EDisplayColorGamut DisplayGamut, EDisplayOutputFormat OutputDevice);
 #endif
@@ -214,6 +229,8 @@ private:
 	bool bIsValid = true;
 	bool bAllowTearing = true;
 	bool bNeedSwapChain = false;
+	bool bLastFramePresented = true;
+	bool bResizeInProgress = false;
 
 	uint32 CheckedPresentFailureCounter = 0;
 
@@ -236,16 +253,13 @@ private:
 
 	struct FBackBufferData
 	{
-		TRefCountPtr<FD3D12Texture>                 Texture;
+		TRefCountPtr<FD3D12Texture> Texture;
 #if D3D12RHI_USE_SDR_BACKBUFFER
 		// When HDR is enabled, SDR backbuffers may be required on some architectures for game DVR or broadcasting
-		TRefCountPtr<FD3D12Texture>                 TextureSDR;
-#endif
-#if D3D12RHI_SUPPORTS_UAV_BACKBUFFER
-		TRefCountPtr<FD3D12UnorderedAccessView_RHI> UAV;
+		TRefCountPtr<FD3D12Texture> TextureSDR;
 #endif
 #if WITH_MGPU
-		uint32                                      GPUIndex = 0;
+		uint32                      GPUIndex = 0;
 #endif
 	};
 
@@ -277,6 +291,7 @@ private:
 	// Can very rarely be modified on the RHI thread as well if present is skipped
 	mutable FCriticalSection ExpectedBackBufferIndexLock;
 #endif
+
 };
 
 template<>

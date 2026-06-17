@@ -17,7 +17,7 @@ FMQTTClient::FMQTTClient(const FMQTTURL& InURL)
 	FText URLMessage;
 	if(!InURL.IsValid(URLMessage))
 	{
-		UE_LOG(LogMQTTCore, Error, TEXT("URL is not valid: %s"), *URLMessage.ToString());
+		UE_LOGF(LogMQTTCore, Error, "URL is not valid: %ls", *URLMessage.ToString());
 		return;
 	}
 
@@ -25,7 +25,7 @@ FMQTTClient::FMQTTClient(const FMQTTURL& InURL)
 	TSharedPtr<FInternetAddr> InternetAddr;
 	if(!URL.GetAddress(SocketSubsystem, InternetAddr))
 	{
-		UE_LOG(LogMQTTCore, Error, TEXT("Cannot create MQTTConnection: Invalid IP address: %s"), *InURL.Host);
+		UE_LOGF(LogMQTTCore, Error, "Cannot create MQTTConnection: Invalid IP address: %ls", *InURL.Host);
 		URL.SetInvalid();
 	}
 	else
@@ -63,7 +63,7 @@ TFuture<EMQTTConnectReturnCode> FMQTTClient::Connect(const bool bCleanSession)
 		{
 			// Set immediately to prevent multiple requests
 			Connection->SetState(EMQTTState::Connecting);
-			UE_LOG(LogTemp, VeryVerbose, TEXT("QUEUED CONNECT"));
+			UE_LOGF(LogTemp, VeryVerbose, "QUEUED CONNECT");
 			Result = Connection->QueueOperation<FMQTTConnectOperation>(
 					FMQTTConnectPacket(
 						URL.ToGuid().ToString(),
@@ -73,7 +73,7 @@ TFuture<EMQTTConnectReturnCode> FMQTTClient::Connect(const bool bCleanSession)
 						bCleanSession))
 				.Next([Self = TWeakPtr<FMQTTClient, ESPMode::ThreadSafe>(AsShared())](const FMQTTConnectAckPacket InResponse)
 				{
-					UE_LOG(LogTemp, VeryVerbose, TEXT("GOT CONNACK"));
+					UE_LOGF(LogTemp, VeryVerbose, "GOT CONNACK");
 					if(!Self.IsValid())
 					{
 						return EMQTTConnectReturnCode::SocketError;
@@ -81,7 +81,7 @@ TFuture<EMQTTConnectReturnCode> FMQTTClient::Connect(const bool bCleanSession)
 					
 					if (InResponse.ReturnCode > EMQTTConnectReturnCode::Accepted && InResponse.ReturnCode != EMQTTConnectReturnCode::AlreadyConnected)
 					{
-						UE_LOG(LogMQTTCore, Warning, TEXT("Couldn't connect to MQTT server: %s"), MQTT::GetMQTTConnectReturnCodeDescription(InResponse.ReturnCode));
+						UE_LOGF(LogMQTTCore, Warning, "Couldn't connect to MQTT server: %ls", MQTT::GetMQTTConnectReturnCodeDescription(InResponse.ReturnCode));
 					}
 
 					Self.Pin()->Connection->SetState(EMQTTState::Connected);
@@ -151,13 +151,13 @@ TFuture<bool> FMQTTClient::Publish(const FString& InTopic, const TArray<uint8>& 
 
 		if(PublishPacket.Topic.IsEmpty())
 		{
-			UE_LOG(LogMQTTCore, Warning, TEXT("Attempted to publish message without topic"));
+			UE_LOGF(LogMQTTCore, Warning, "Attempted to publish message without topic");
 			return MakeFulfilledPromise<bool>(false).GetFuture();			
 		}
 
 		if(!FMQTTTopic::IsValid(InTopic))
 		{
-			UE_LOG(LogMQTTCore, Warning, TEXT("Attempted to publish with an invalid or malformed topic: \'%s\'"), *InTopic);
+			UE_LOGF(LogMQTTCore, Warning, "Attempted to publish with an invalid or malformed topic: \'%ls\'", *InTopic);
 			return MakeFulfilledPromise<bool>(false).GetFuture();			
 		}
 
@@ -216,7 +216,7 @@ TFuture<TArray<FMQTTSubscribeResult>> FMQTTClient::Subscribe(const TArray<TPair<
 	
 	if(InTopicFilterQoSPairs.IsEmpty())
 	{
-		UE_LOG(LogMQTTCore, Warning, TEXT("Attempted to subscribe without specifying a topic"));		
+		UE_LOGF(LogMQTTCore, Warning, "Attempted to subscribe without specifying a topic");		
 		return MakeFulfilledPromise<TArray<FMQTTSubscribeResult>>(FailureResponse).GetFuture();
 	}
 	
@@ -232,13 +232,13 @@ TFuture<TArray<FMQTTSubscribeResult>> FMQTTClient::Subscribe(const TArray<TPair<
 		{
 			if(TopicFilterQoSPair.Key.IsEmpty())
 			{
-				UE_LOG(LogMQTTCore, Warning, TEXT("Attempted to subscribe with an empty topic"));
+				UE_LOGF(LogMQTTCore, Warning, "Attempted to subscribe with an empty topic");
 				return MakeFulfilledPromise<TArray<FMQTTSubscribeResult>>(FailureResponse).GetFuture();	
 			}
 
 			if(!FMQTTTopic::IsValid(TopicFilterQoSPair.Key))
 			{
-				UE_LOG(LogMQTTCore, Warning, TEXT("Attempted to subscribe with an invalid or malformed topic: \'%s\'"), *TopicFilterQoSPair.Key);
+				UE_LOGF(LogMQTTCore, Warning, "Attempted to subscribe with an invalid or malformed topic: \'%ls\'", *TopicFilterQoSPair.Key);
 				return MakeFulfilledPromise<TArray<FMQTTSubscribeResult>>(FailureResponse).GetFuture();
 			}
 			
@@ -248,7 +248,7 @@ TFuture<TArray<FMQTTSubscribeResult>> FMQTTClient::Subscribe(const TArray<TPair<
 
 		const uint16 PacketId = Connection->PopId();
 
-		UE_LOG(LogMQTTCore, Verbose, TEXT("Queued Subscribe message with PacketId %d., and Topic Filter: \'%s\'"), PacketId, *TopicFilters[0]);
+		UE_LOGF(LogMQTTCore, Verbose, "Queued Subscribe message with PacketId %d., and Topic Filter: \'%ls\'", PacketId, *TopicFilters[0]);
 		
 		return Connection->QueueOperation<FMQTTSubscribeOperation>(
 			FMQTTSubscribePacket(

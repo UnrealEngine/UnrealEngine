@@ -3,34 +3,47 @@
 #pragma once
 
 #include "ISceneOutlinerTreeItem.h"
+#include "Common/Outliner/OutlinerEntryItem.h"
 
-class UAnimNextSharedVariablesEntry;
+class UUAFSharedVariablesEntry;
 class UAnimNextVariableEntry;
 
 namespace UE::UAF::Editor
 {
 
-struct FVariablesOutlinerEntryItem : ISceneOutlinerTreeItem
+struct FVariablesOutlinerEntryItem : FOutlinerEntryItem
 {
 	static const FSceneOutlinerTreeItemType Type;
+	
+	struct FItemData 
+	{
+		UAnimNextVariableEntry* Entry;
+		const FProperty* Property;
+		int32 SortValue;
+	};
 
-	FVariablesOutlinerEntryItem(UAnimNextVariableEntry* InEntry);
-	FVariablesOutlinerEntryItem(const FProperty* InProperty);
+	FVariablesOutlinerEntryItem() = delete;
+	FVariablesOutlinerEntryItem(const FVariablesOutlinerEntryItem::FItemData& InItemData);
 
 	// Begin ISceneOutlinerTreeItem overrides
 	virtual bool IsValid() const override;
 	virtual FSceneOutlinerTreeItemID GetID() const override;
 	virtual FString GetDisplayString() const override;
 	virtual bool CanInteract() const override { return true; }
-	virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
 	virtual FString GetPackageName() const override;
 	// End ISceneOutlinerTreeItem overrides
 
 	// Renames the item to the specified name
-	void Rename(const FText& InNewName) const;
+	virtual void Rename(const FText& InNewName) const override;
 
 	// Validates the new item name
-	bool ValidateName(const FText& InNewName, FText& OutErrorMessage) const;
+	virtual bool ValidateName(const FText& InNewName, FText& OutErrorMessage) const override;
+
+	virtual void SetAccessSpecifier(const EAnimNextExportAccessSpecifier& InSpecifier) const override;
+	virtual EAnimNextExportAccessSpecifier GetAccessSpecifier() const override;
+	virtual bool CanSetAccessSpecifier() const override;
+	virtual FStringView GetCategoryPath() const override;
+	virtual bool IsReadOnly() const override;
 
 	bool HasStructOwner() const { return bStructOwner; }
 
@@ -38,14 +51,12 @@ struct FVariablesOutlinerEntryItem : ISceneOutlinerTreeItem
 	TWeakObjectPtr<UAnimNextVariableEntry> WeakEntry;
 
 	// The data interface entry this entry is from, if any
-	TWeakObjectPtr<const UAnimNextSharedVariablesEntry> WeakSharedVariablesEntry;
+	TWeakObjectPtr<const UUAFSharedVariablesEntry> WeakSharedVariablesEntry;
 
 	// Ptr to the property if this variable came from a struct
 	TFieldPath<const FProperty> PropertyPath;
 
 	bool bStructOwner = false;
-
-	int32 SortValue = 0;
 };
 
 }

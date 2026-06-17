@@ -7,6 +7,7 @@
 #include "PCGContext.h"
 #include "PCGData.h"
 #include "PCGGraph.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGCollisionShapeData.h"
@@ -20,6 +21,7 @@
 #include "Data/PCGUnionData.h"
 #include "Data/PCGVirtualTextureData.h"
 #include "Data/PCGVolumeData.h"
+#include "Data/Registry/PCGDataFunctionRegistryHelpers.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGBlueprintHelpers.h"
@@ -38,6 +40,8 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Volume.h"
 #include "VT/RuntimeVirtualTexture.h"
+
+#define LOCTEXT_NAMESPACE "PCGGetDataFunctionRegistry"
 
 FPCGGetDataFunctionRegistry::FFunctionHandle FPCGGetDataFunctionRegistry::RegisterDataFromActorFunction(const FPCGGetDataFunctionRegistry::FDataFromActorFunction& InFunction)
 {
@@ -107,7 +111,7 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 
 	const EPCGDataType InDataFilter = InParams.DataTypeFilter;
 	const bool bParseActor = InParams.bParseActor;
-	const UPCGComponent* Component = InParams.SourceComponent;
+	const IPCGGraphExecutionSource* Source = InParams.Source;
 
 	auto NameTagsToStringTags = [](const FName& InName) { return InName.ToString(); };
 	TSet<FString> ActorTags;
@@ -128,9 +132,57 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 		TaggedData.Data = Data;
 		TaggedData.Tags = ActorTags;
 	}
+	else if (InDataFilter == EPCGDataType::Point)
+	{
+		// Implementation note: when we're asking explicitly for point data, this behaves like the 'level to asset' workflow
+		// but operates on all primitive components (not just SMCs).
+		UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(InContext);
+		UPCGMetadata* PointMetadata = PointData->MutableMetadata();
+		PointData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::MetadataEntry | EPCGPointNativeProperties::BoundsMin | EPCGPointNativeProperties::BoundsMax | EPCGPointNativeProperties::Seed);
+
+		FPCGMetadataAttribute<FSoftObjectPath>* MeshAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(PCGLevelToAssetConstants::MeshAttributeName, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
+		FPCGMetadataAttribute<FSoftObjectPath>* SkeletalMeshAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(PCGLevelToAssetConstants::SkeletalMeshAttributeName, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
+		FPCGMetadataAttribute<FSoftObjectPath>* MaterialAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(PCGLevelToAssetConstants::MaterialAttributeName, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
+		FPCGMetadataAttribute<FSoftObjectPath>* ActorReferenceAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(PCGAttributeNameConstants::ActorReferenceAttribute, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
+		FPCGMetadataAttribute<FSoftObjectPath>* ComponentReferenceAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(PCGAttributeNameConstants::ComponentReferenceAttribute, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
+
+		TMap<FName, FPCGMetadataAttributeBase*> TagToAttributeMap;
+		TSet<FName> SanitizedAttributeNames;
+
+		FPCGActorMeshParsingContext Context;
+		Context.PointData = PointData;
+		Context.PointMetadata = PointMetadata;
+		Context.MeshAttribute = MeshAttribute;
+		Context.SkeletalMeshAttribute = SkeletalMeshAttribute;
+		Context.MaterialAttribute = MaterialAttribute;
+		Context.ActorReferenceAttribute = ActorReferenceAttribute;
+		Context.ComponentReferenceAttribute = ComponentReferenceAttribute;
+		Context.TagToAttributeMap = &TagToAttributeMap;
+		Context.SanitizedAttributeNames = &SanitizedAttributeNames;
+		Context.bOnlyMeshComponents = false;
+		Context.bIgnorePCGCreatedComponents = InParams.bIgnorePCGGeneratedComponents;
+
+		if (Context.ParseActorComponents(Actor) == 0)
+		{
+			// Fallback on standard single point per actor path
+			PointData->AddSinglePointFromActor(Actor, &Output.bSanitizedTagAttributeNames);
+		}
+
+		FPCGTaggedData& TaggedData = Output.Collection.TaggedData.Emplace_GetRef();
+		TaggedData.Data = PointData;
+		TaggedData.Tags = ActorTags;
+	}
 	else if (PartitionActor)
 	{
-		check(!Component || Component->GetOwner() == Actor); // Invalid processing otherwise because of the this usage
+		// If we have a Partition Actor, the execution source must be a PCG Component.
+		const UPCGComponent* Component = Cast<UPCGComponent>(Source);
+
+		// Invalid processing otherwise because of the this usage
+		if (!Component || Component->GetOwner() != Actor)
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidComponent", "Could not get data from actor {0}, execution source is invalid."), FText::FromString(PartitionActor->GetActorNameOrLabel())), InContext);
+			return 0;
+		}
 
 		UPCGVolumeData* VolumeData = FPCGContext::NewObject_AnyThread<UPCGVolumeData>(InContext);
 		UPCGSpatialData* Result = VolumeData;
@@ -162,14 +214,14 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 	else if (LandscapeActor)
 	{
 		UPCGLandscapeData* Data = FPCGContext::NewObject_AnyThread<UPCGLandscapeData>(InContext);
-		const UPCGGraph* PCGGraph = Component ? Component->GetGraph() : nullptr;
+		const UPCGGraph* PCGGraph = Source ? Source->GetExecutionState().GetGraph() : nullptr;
 
 		FPCGLandscapeDataProps LandscapeDataProps;
 		LandscapeDataProps.bGetHeightOnly = false;
 		LandscapeDataProps.bGetLayerWeights = (!PCGGraph || PCGGraph->bLandscapeUsesMetadata);
 		LandscapeDataProps.bSampleVirtualTextures = false;
 
-		Data->Initialize({ LandscapeActor }, PCGHelpers::GetGridBounds(Actor, Component), LandscapeDataProps);
+		Data->Initialize({ LandscapeActor }, PCGHelpers::GetGridBounds(Actor, Source), LandscapeDataProps);
 
 		FPCGTaggedData& TaggedData = Output.Collection.TaggedData.Emplace_GetRef();
 		TaggedData.Data = Data;
@@ -330,3 +382,5 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromComponent(FPCGContext* InContext
 		return 0;
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

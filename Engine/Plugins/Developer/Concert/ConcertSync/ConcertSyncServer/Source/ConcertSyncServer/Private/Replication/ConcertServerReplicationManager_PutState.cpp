@@ -244,7 +244,7 @@ namespace UE::ConcertSyncServer::Replication
 					AppendSyncControl(ClientChanges.FindOrAdd(EndpointId).SyncControlChange, SyncControlChange);
 				}
 			});
-			UE_CLOG(!bSuccess, LogConcert, Error, TEXT("Failed to apply mute request as part of put state request from %s"), *RequestingEndpointId.ToString());
+			UE_CLOGF(!bSuccess, LogConcert, Error, "Failed to apply mute request as part of put state request from %ls", *RequestingEndpointId.ToString());
 		}
 	}
 	
@@ -369,7 +369,7 @@ namespace UE::ConcertSyncServer::Replication
 
 #if UE_BUILD_DEBUG
 			ensure(RejectedObjects.IsEmpty());
-			UE_CLOG(!RejectedObjects.IsEmpty(), LogConcert, Warning, TEXT("Authority portion for client %s was not validated correctly for request %s."), *EndpointId.ToString(), *Private::RequestToString(Request));
+			UE_CLOGF(!RejectedObjects.IsEmpty(), LogConcert, Warning, "Authority portion for client %ls was not validated correctly for request %ls.", *EndpointId.ToString(), *Private::RequestToString(Request));
 #endif
 		}
 	}

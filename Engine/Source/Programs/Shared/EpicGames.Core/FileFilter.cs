@@ -111,7 +111,7 @@ namespace EpicGames.Core
 			FileFilter? filter = null;
 			if (rules != null && rules.Count > 0)
 			{
-				FileFilterType defaultType = rules[0].StartsWith("-", StringComparison.Ordinal) ? FileFilterType.Include : FileFilterType.Exclude;
+				FileFilterType defaultType = rules[0].StartsWith('-') ? FileFilterType.Include : FileFilterType.Exclude;
 				filter = new FileFilter(defaultType);
 				filter.AddRules(rules);
 			}
@@ -152,7 +152,7 @@ namespace EpicGames.Core
 				}
 
 				// Check there's a matching tag
-				string[] ruleTags = cleanRule.Substring(1, conditionEnd - 1).Split(',').Select(x => x.Trim()).ToArray();
+				string[] ruleTags = [.. cleanRule.Substring(1, conditionEnd - 1).Split(',').Select(x => x.Trim())];
 				if (!ruleTags.Any(x => allowTags.Contains(x)))
 				{
 					return;
@@ -416,7 +416,7 @@ namespace EpicGames.Core
 		{
 			string[] tokens = NormalizePath(folderName).Trim('/').Split('/');
 
-			FileFilterNode matchingNode = FindMatchingNode(_rootNode, tokens.Union([""]).ToArray(), 0, _defaultNode);
+			FileFilterNode matchingNode = FindMatchingNode(_rootNode, [.. tokens.Union([""])], 0, _defaultNode);
 
 			return matchingNode.Type == FileFilterType.Include || HighestPossibleIncludeMatch(_rootNode, tokens, 0, matchingNode.RuleNumber) > matchingNode.RuleNumber;
 		}
@@ -538,7 +538,7 @@ namespace EpicGames.Core
 		/// <returns>List of files matching the wildcard</returns>
 		public static List<FileReference> ResolveWildcard(DirectoryReference baseDir, string pattern)
 		{
-			FileFilter filter = new FileFilter(FileFilterType.Exclude);
+			FileFilter filter = new(FileFilterType.Exclude);
 			filter.AddRule(pattern);
 			return filter.ApplyToDirectory(baseDir, true);
 		}

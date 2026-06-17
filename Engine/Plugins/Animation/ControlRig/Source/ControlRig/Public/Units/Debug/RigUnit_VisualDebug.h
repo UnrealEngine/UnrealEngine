@@ -191,7 +191,7 @@ struct FRigUnit_VisualDebugTransform : public FRigUnit_DebugBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
-	UPROPERTY(meta = (Input, Output))
+	UPROPERTY(meta = (Input, Output, Constant))
 	FTransform Value;
 
 	UPROPERTY(meta = (Input))
@@ -230,7 +230,7 @@ struct FRigUnit_VisualDebugTransformItemSpace : public FRigUnit_DebugBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
-	UPROPERTY(meta = (Input, Output))
+	UPROPERTY(meta = (Input, Output, Constant))
 	FTransform Value;
 
 	UPROPERTY(meta = (Input))

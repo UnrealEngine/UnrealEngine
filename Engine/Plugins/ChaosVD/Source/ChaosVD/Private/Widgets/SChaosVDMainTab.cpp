@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SChaosVDMainTab.h"
 
@@ -24,6 +24,7 @@
 #include "Components/ChaosVDSceneQueryDataComponent.h"
 #include "DesktopPlatformModule.h"
 #include "Editor.h"
+#include "IAssetViewport.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SWindowTitleBar.h"
 #include "Framework/Commands/UICommandList.h"
@@ -31,6 +32,8 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "IDesktopPlatform.h"
 #include "PropertyEditorModule.h"
+#include "SChaosVDPlaybackViewport.h"
+#include "Widgets/SConnectionStatusBar.h"
 #include "Misc/MessageDialog.h"
 #include "StatusBarSubsystem.h"
 #include "ToolMenu.h"
@@ -58,7 +61,7 @@
 #include "Styling/StyleColors.h"
 #include "Styling/ToolBarStyle.h"
 #include "TabSpawers/ChaosVDSceneQueryBrowserTab.h"
-#include "Trace/ChaosVDTraceManager.h"
+#include "TraceSessionsManager.h"
 #include "Visualizers/ChaosVDCharacterGroundConstraintsDataComponentVisualizer.h"
 #include "Visualizers/ChaosVDJointConstraintsDataComponentVisualizer.h"
 #include "Visualizers/ChaosVDParticleDataComponentVisualizer.h"
@@ -66,7 +69,7 @@
 #include "Visualizers/ChaosVDSolverCollisionDataComponentVisualizer.h"
 #include "Widgets/SChaosBrowseTraceFileSourceModal.h"
 #include "Widgets/SChaosVDBrowseSessionsModal.h"
-#include "Widgets/SChaosVDRecordingControls.h"
+#include "Widgets/ChaosVDRecordingControls.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -77,7 +80,8 @@
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
-const FName SChaosVDMainTab::MainToolBarName = FName("ChaosVD.MainToolBar");
+const FName SChaosVDMainTab::MainToolBarName = FName("ChaosVD.MainToolBar"); 
+const FName SChaosVDMainTab::MainMenuName = FName("ChaosVD.MainMenuBar");
 
 void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEngine> InChaosVDEngine)
 {
@@ -133,11 +137,12 @@ void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEng
 	
 	if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
 	{
-		 StatusBarWidget = StatusBarSubsystem->MakeStatusBarWidget(StatusBarID, TabManager->GetOwnerTab().ToSharedRef());
+		using namespace UE::Editor::Toolbars;
+		ECreateStatusBarOptions StatusBarOptions = ECreateStatusBarOptions::HideContentBrowser | ECreateStatusBarOptions::HideOutputLog| ECreateStatusBarOptions::HideSourceControl;
 
-		// Status bars come with the output log and content browser drawers by default, therefore we need to remove them otherwise they will be on the tool's window
-		StatusBarSubsystem->UnregisterDrawer(StatusBarID, "ContentBrowser");
-		StatusBarSubsystem->UnregisterDrawer(StatusBarID, "OutputLog");
+		StatusBarWidget = StatusBarSubsystem->MakeStatusBarWidget(StatusBarID, TabManager->GetOwnerTab().ToSharedRef(), StatusBarOptions);
+
+		ExtendStatusToolbar();
 	}
 	else
 	{
@@ -151,7 +156,7 @@ void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEng
 			.Text(LOCTEXT("MainTabStatusBarError", " There was an issue trying to get the status bar ready. The status bar will not be available"))
 		];
 
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed to obtain the status bar subsystem - The status bar will not be available"), ANSI_TO_TCHAR(__FUNCTION__));		
+		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed to obtain the status bar subsystem - The status bar will not be available", ANSI_TO_TCHAR(__FUNCTION__));		
 	}
 
 	GenerateMainWindowMenu();
@@ -179,21 +184,8 @@ void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEng
 					SNew(SHorizontalBox)
 					+SHorizontalBox::Slot()
 					.HAlign(HAlign_Left)
-					.AutoWidth()
 					[
 						GenerateMainToolbarWidget()
-					]
-					+SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.AutoWidth()
-					[
-						SNew(SChaosVDRecordingControls, StaticCastSharedRef<SChaosVDMainTab>(AsShared()))
-					]
-					+SHorizontalBox::Slot()
-					.HAlign(HAlign_Right)
-					.AutoWidth()
-					[
-						GenerateSettingsMenuWidget()
 					]
 				]
 			]
@@ -218,23 +210,95 @@ void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEng
 	TabManager->TryInvokeTab(FChaosVDTabID::SolversTrack);
 	TabManager->TryInvokeTab(FChaosVDTabID::DetailsPanel);
 
+	FChaosVDExtensionsManager::Get().EnumerateExtensions([this](const TSharedRef<FChaosVDExtension>& Extension)
+	{
+		Extension->PostMainTabInitialization(StaticCastSharedRef<SChaosVDMainTab>(AsShared()));
+		return true;
+	});
+
 	SetUpDisableCPUThrottlingDelegate();
 
-	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
+	if (TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetSessionsManager())
 	{
-		RemoteSessionManager->StartSessionDiscovery();
+		RemoteSessionManager->StartSessionDiscovery(Chaos::VD::DebuggerGuid);
 	}
 }
 
 SChaosVDMainTab::~SChaosVDMainTab()
 {
-	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
+	if (TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetSessionsManager())
 	{
-		RemoteSessionManager->StopSessionDiscovery();
+		RemoteSessionManager->StopSessionDiscovery(Chaos::VD::DebuggerGuid);
 	}
 
 	FChaosVDExtensionsManager::Get().OnExtensionRegistered().RemoveAll(this);
 	CleanUpDisableCPUThrottlingDelegate();
+
+	if (UToolMenus* ToolMenus = UToolMenus::Get())
+	{
+		if(ToolMenus->IsMenuRegistered(MainMenuName))
+		{
+			ToolMenus->RemoveMenu(MainMenuName);
+		}
+	}
+}
+
+void SChaosVDMainTab::AddViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget, int32 ZOrder, TSharedPtr<IAssetViewport> InViewport)
+{
+	if (InViewport)
+	{
+		InViewport->AddOverlayWidget(InOverlaidWidget, ZOrder);
+		return;
+	}
+	
+	{
+		TSharedPtr<FChaosVDPlaybackViewportTab> PlaybackViewportTab = GetTabSpawnerInstance<FChaosVDPlaybackViewportTab>(FChaosVDTabID::PlaybackViewport).Pin();
+		TSharedPtr<SChaosVDPlaybackViewport> PlaybackViewportWidget = PlaybackViewportTab ? PlaybackViewportTab->GetPlaybackViewportWidget().Pin() : nullptr;
+		if (PlaybackViewportWidget)
+		{
+			PlaybackViewportWidget->AddViewportOverlayWidget(InOverlaidWidget, ZOrder);
+		}
+	}
+}
+
+void SChaosVDMainTab::ExtendMainToolbar()
+{
+	if (!RecordingControls)
+	{
+		if (TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetSessionsManager())
+		{
+			RecordingControls = MakeShared<FChaosVDRecordingControls>(StaticCastSharedRef<SChaosVDMainTab>(AsShared()), RemoteSessionManager.ToSharedRef());
+			RecordingControls->Initialize();
+		}
+	}
+
+	if (RecordingControls)
+	{
+		RecordingControls->AddToMenu(MainToolBarName);
+	}
+
+	AddSettingsMenu();
+}
+
+void SChaosVDMainTab::ExtendStatusToolbar()
+{
+	if (TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetSessionsManager())
+	{
+		FName StatusBarToolbarID = FName(StatusBarID.ToString() + TEXT(".Toolbar"));
+	
+		if (UToolMenu* StatusToolBarMenu = UToolMenus::Get()->ExtendMenu(StatusBarToolbarID))
+		{
+			FToolMenuSection& ConnectionStatusSection = StatusToolBarMenu->AddSection("ConnectionStatus");
+	
+			constexpr bool bNoIndent = true;
+			constexpr bool bSearchable = false;
+			ConnectionStatusSection.AddEntry(FToolMenuEntry::InitWidget("ConnectionStatusBar"
+				, SNew(UE::TraceBasedDebuggers::SConnectionStatusBar, Chaos::VD::DebuggerGuid, RemoteSessionManager.ToSharedRef())
+				, FText::GetEmpty()
+				, bNoIndent
+				, bSearchable));
+		}
+	}
 }
 
 void SChaosVDMainTab::BindUICommands(const TSharedRef<FUICommandList>& InGlobalUICommandsRef)
@@ -256,7 +320,11 @@ void SChaosVDMainTab::BindUICommands(const TSharedRef<FUICommandList>& InGlobalU
 	FUIAction BrowseLiveSessionsAction;
 	BrowseLiveSessionsAction.ExecuteAction.BindSP(SharedThis(this), &SChaosVDMainTab::BrowseLiveSessionsFromTraceStore);
 	InGlobalUICommandsRef->MapAction(Commands.BrowseLiveSessions, BrowseLiveSessionsAction);
-	
+
+	FUIAction DisconnectFromLiveSessionAction;
+	DisconnectFromLiveSessionAction.ExecuteAction.BindSP(SharedThis(this), &SChaosVDMainTab::HandleDisconnectSessionClicked);
+	InGlobalUICommandsRef->MapAction(Commands.DisconnectFromLiveSession, DisconnectFromLiveSessionAction);
+
 	FUIAction OpenSceneQueryBrowserAction;
 	OpenSceneQueryBrowserAction.ExecuteAction.BindSPLambda(SharedThis(this), [this]()
 	{
@@ -340,9 +408,9 @@ void SChaosVDMainTab::UpdateTraceProcessingNotificationUpdate()
 	TSharedRef<FChaosVDEngine> CVDEngineInstance = GetChaosVDEngineInstance();
 
 	// Live sessions should not show the notification pop up. When CVD is connected in live debugging mode the UI already has feedback to inform the user.
-	if (CVDEngineInstance->GetCurrentSessionDescriptors().Num() > 0 && !CVDEngineInstance->HasAnyLiveSessionActive())
+	if (CVDEngineInstance->GetTraceSessionDescriptors().Num() > 0 && !CVDEngineInstance->HasAnyLiveSessionActive())
 	{
-		FChaosVDModule::Get().GetTraceManager()->EnumerateActiveSessions([&bIsTraceAnalysisInProgress](const TSharedRef<const TraceServices::IAnalysisSession>& InSession)
+		FChaosVDModule::Get().GetTraceSessionsManager()->EnumerateActiveSessions([&bIsTraceAnalysisInProgress](const TSharedRef<const TraceServices::IAnalysisSession>& InSession)
 		{
 			// TODO: We should implement a way to gather the actual progress so we can report that in the UI
 			// but the Trace API don't have that data yet.
@@ -586,32 +654,63 @@ void SChaosVDMainTab::CombineOpenSessions()
 
 void SChaosVDMainTab::GenerateMainWindowMenu()
 {
-	FMenuBarBuilder MenuBarBuilder = FMenuBarBuilder(TSharedPtr<FUICommandList >());
-	MenuBarBuilder.AddPullDownMenu(
+	FToolMenuContext MenuContext(GlobalCommandList);
+
+	UToolMenus* ToolMenus = UToolMenus::Get();
+
+	UToolMenu* MenuBar;
+
+	if (!ToolMenus->IsMenuRegistered(MainMenuName))
+	{
+		MenuBar = ToolMenus->RegisterMenu(MainMenuName, NAME_None, EMultiBoxType::MenuBar);
+	}
+	else
+	{
+		MenuBar = ToolMenus->ExtendMenu(MainMenuName);
+	}
+
+	MenuBar->StyleName = FName("WindowMenuBar");
+
+	UToolMenu* FileEntry = MenuBar->AddSubMenu(
+		"MainMenuBar",
+		NAME_None,
+		"File",
 		LOCTEXT("FileMenuLabel", "File"),
-		FText::GetEmpty(),
-		FNewMenuDelegate::CreateSPLambda(this, [this](FMenuBuilder& MenuBuilder)
-		{
-			MenuBuilder.AddSubMenu(LOCTEXT("RecentFilesMenuLabel", "Recent Files"), LOCTEXT("RecentFilesMenuLabelToolTip", "Shows a list of recently used CVD Files"), FNewMenuDelegate::CreateSP(this, &SChaosVDMainTab::GenerateRecentFilesMenu));
-		}),
-		"File"
+		FText::GetEmpty()
 	);
 
-	MenuBarBuilder.AddPullDownMenu(
+	UToolMenu* RecentSubMenu = FileEntry->AddSubMenu("File", NAME_None, "Recent Files", LOCTEXT("RecentFilesMenuLabel", "Recent Files"), LOCTEXT("RecentFilesMenuLabelToolTip", "Shows a list of recently used CVD Files"));
+	RecentSubMenu->AddDynamicSection(NAME_None, FNewSectionConstructChoice(FNewToolMenuDelegateLegacy::CreateSP(this, &SChaosVDMainTab::GenerateRecentFilesMenu)));
+
+	const FChaosVDCommands& Commands = FChaosVDCommands::Get();
+	FToolMenuSection& SessionsSection = FileEntry->AddSection("LegacySessionSection", LOCTEXT("LegacySessionSectionLabel", "Legacy Sessions Management"));
+	SessionsSection.AddMenuEntry(Commands.BrowseLiveSessions);
+	SessionsSection.AddMenuEntry(Commands.DisconnectFromLiveSession);
+
+	UToolMenu* WindowEntry = MenuBar->AddSubMenu(
+		"MainMenuBar",
+		NAME_None,
+		"Window",
 		LOCTEXT("WindowMenuLabel", "Window"),
-		FText::GetEmpty(),
-		FNewMenuDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
-		{
-			TabManager->PopulateLocalTabSpawnerMenu(MenuBuilder);
-		}),
-		"Window"
+		FText::GetEmpty()
 	);
 
-	TabManager->SetAllowWindowMenuBar(true);
-	TabManager->SetMenuMultiBox(MenuBarBuilder.GetMultiBox(), MenuBarBuilder.MakeWidget());
+	WindowEntry->AddDynamicSection(NAME_None, FNewSectionConstructChoice(FNewToolMenuDelegateLegacy::CreateSPLambda(this, [this](FMenuBuilder& MenuBuilder, UToolMenu* Menu)
+	{
+		TabManager->PopulateLocalTabSpawnerMenu(MenuBuilder);
+	})));
+
+	TSharedRef<SWidget> MenuBarWidget = UToolMenus::Get()->GenerateWidget(MainMenuName, MenuContext);
+	if (MenuBarWidget != SNullWidget::NullWidget)
+	{
+		TSharedRef<SMultiBoxWidget> MultiBoxWidget = StaticCastSharedRef<SMultiBoxWidget>(MenuBarWidget);
+
+		TabManager->SetAllowWindowMenuBar(true);
+		TabManager->SetMenuMultiBox(ConstCastSharedRef<FMultiBox>(MultiBoxWidget->GetMultiBox()), MultiBoxWidget);
+	}
 }
 
-void SChaosVDMainTab::GenerateRecentFilesMenu(FMenuBuilder& MenuBuilder)
+void SChaosVDMainTab::GenerateRecentFilesMenu(FMenuBuilder& MenuBuilder, UToolMenu* Menu)
 {
 	if (UChaosVDMiscSettings* MiscSettings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDMiscSettings>())
 	{
@@ -640,18 +739,19 @@ FReply SChaosVDMainTab::BrowseAndOpenChaosVDRecording()
 				BrowseChaosVDRecordingFromFolder(TEXT(""), LoadingMode);
 				break;
 			}
-		case EChaosVDBrowseFileModalResponse::Profiling:
+		case EChaosVDBrowseFileModalResponse::CurrentSaveFolder:
 			{
-				BrowseChaosVDRecordingFromFolder(*FPaths::ProfilingDir(), LoadingMode);
+				// GetSaveDirPath will return the path to use base on the current ChaosVDGeneralSettings (i.e., using DefaultSavePathOverride if set)
+				const FString FolderPath = FChaosVDModule::Get().GetTraceSessionsManager()->GetSaveDirPath();
+				BrowseChaosVDRecordingFromFolder(*FolderPath, LoadingMode);
 				break;
 			}
-		case EChaosVDBrowseFileModalResponse::TraceStore:
+		case EChaosVDBrowseFileModalResponse::LocalTraceStore:
 			{
-				//TODO: Support remote Trace Stores
-				const FString TraceStorePath = FChaosVDModule::Get().GetTraceManager()->GetLocalTraceStoreDirPath();
+				const FString TraceStorePath = FChaosVDModule::Get().GetTraceSessionsManager()->GetLocalTraceStoreDirPath();
 				if (TraceStorePath.IsEmpty())
 				{
-					UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed to access Trace Store..."), ANSI_TO_TCHAR(__FUNCTION__));
+					UE_LOGF(LogChaosVDEditor, Error, "[%s] Failed to access Trace Store...", __func__);
 					FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("OpenTraceStoreFailedMessage", "Failed to access the Trace Store, The default profiling folder will be open. \n Please see the logs for mor details... "));
 				}
 
@@ -661,7 +761,7 @@ FReply SChaosVDMainTab::BrowseAndOpenChaosVDRecording()
 		case EChaosVDBrowseFileModalResponse::Cancel:
 			break;
 		default:
-				ensureMsgf(false, TEXT("Invalid responce received"));
+				ensureMsgf(false, TEXT("Invalid response received"));
 			break;
 	}
 
@@ -704,31 +804,16 @@ TSharedRef<SButton> SChaosVDMainTab::CreateSimpleButton(TFunction<FText()>&& Get
 
 TSharedRef<SWidget> SChaosVDMainTab::GenerateMainToolbarWidget()
 {
-	RegisterMainTabMenu();
+	CreateMainToolbarMenu();
 
 	FToolMenuContext MenuContext;
-
 	UChaosVDMainToolbarMenuContext* CommonContextObject = NewObject<UChaosVDMainToolbarMenuContext>();
 	CommonContextObject->MainTab = SharedThis(this);
-
 	MenuContext.AddObject(CommonContextObject);
+
+	ExtendMainToolbar();
 
 	return UToolMenus::Get()->GenerateWidget(MainToolBarName, MenuContext);
-}
-
-TSharedRef<SWidget> SChaosVDMainTab::GenerateSettingsMenuWidget()
-{
-	RegisterSettingsMenu();
-
-	FToolMenuContext MenuContext;
-
-	UChaosVDMainToolbarMenuContext* CommonContextObject = NewObject<UChaosVDMainToolbarMenuContext>();
-	CommonContextObject->MainTab = SharedThis(this);
-
-	MenuContext.AddObject(CommonContextObject);
-
-	const FName SettingsMenuName = FName("ChaosVDMainTabSettingsMenu");
-	return UToolMenus::Get()->GenerateWidget(SettingsMenuName, MenuContext);
 }
 
 void SChaosVDMainTab::LoadCVDFile(const FString& InFilename, EChaosVDLoadRecordedDataMode LoadingMode)
@@ -739,7 +824,7 @@ void SChaosVDMainTab::LoadCVDFile(const FString& InFilename, EChaosVDLoadRecorde
 	}
 	else
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Invalid file extension | Only UTrace files are supported | Filename [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *InFilename)			
+		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Invalid file extension | Only UTrace files are supported | Filename [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *InFilename)			
 	}
 }
 
@@ -753,7 +838,7 @@ void SChaosVDMainTab::LoadCVDFiles(TConstArrayView<FString> InFilenames, EChaosV
 		GetChaosVDEngineInstance()->CloseActiveTraceSessions();
 		LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource;
 	
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Single source mode was selected with multiple files. Overriding mode to Multi Source..."), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Single source mode was selected with multiple files. Overriding mode to Multi Source...", ANSI_TO_TCHAR(__FUNCTION__));
 	}
 
 	for (const FString& Filename : InFilenames)
@@ -911,7 +996,13 @@ bool SChaosVDMainTab::ConnectToLiveSession(int32 SessionID, const FString& InSes
 
 bool SChaosVDMainTab::ConnectToLiveSession_Direct(EChaosVDLoadRecordedDataMode LoadingMode) const
 {
-	return GetChaosVDEngineInstance()->ConnectToLiveSession_Direct(LoadingMode);
+	UE_LOGF(LogChaosVDEditor, Error, "[%s] This method is no longer supported. Please use the overload that takes a Remote Session ID.", __func__);
+	return false;
+}
+
+bool SChaosVDMainTab::ConnectToLiveSession_Direct(FGuid RemoteSessionID, EChaosVDLoadRecordedDataMode LoadingMode) const
+{
+	return GetChaosVDEngineInstance()->ConnectToLiveSession_Direct(RemoteSessionID, LoadingMode);
 }
 
 bool SChaosVDMainTab::ConnectToLiveSession_Relay(FGuid RemoteSessionID, EChaosVDLoadRecordedDataMode LoadingMode) const
@@ -944,7 +1035,7 @@ void SChaosVDMainTab::CleanUpDisableCPUThrottlingDelegate() const
 	}
 }
 
-void SChaosVDMainTab::RegisterMainTabMenu()
+void SChaosVDMainTab::CreateMainToolbarMenu()
 {
 	const UToolMenus* ToolMenus = UToolMenus::Get();
 	if (ToolMenus->IsMenuRegistered(MainToolBarName))
@@ -982,105 +1073,6 @@ void SChaosVDMainTab::RegisterMainTabMenu()
 			FToolMenuEntry::InitWidget(
 				"OpenFileButton",
 				OpenFileButton,
-				FText::GetEmpty(),
-				true,
-				false
-			));
-	}));
-
-	Section.AddDynamicEntry("ConnectToSession", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
-	{
-		const UChaosVDMainToolbarMenuContext* Context = InSection.FindContext<UChaosVDMainToolbarMenuContext>();
-		TSharedPtr<SChaosVDMainTab> MainTabPtr = Context->MainTab.Pin();
-		if (!MainTabPtr)
-		{
-			return;
-		}
-
-		TFunction<FText()> GetTextDelegate = [WeakTab = MainTabPtr.ToWeakPtr()]()
-		{
-			return LOCTEXT("ConnectToSession", "Connect to Session");
-		};
-
-		TFunction<FText()> GetTooltipTextDelegate = [WeakTab = MainTabPtr.ToWeakPtr()]()
-		{
-			return LOCTEXT("ConnectToSessionTooltip", "Opens a panel where you can browse active live sessions and connect to one");
-		};
-		
-		FOnClicked OnClickedDelegate = FOnClicked::CreateLambda([WeakTab = StaticCastWeakPtr<SChaosVDMainTab>(MainTabPtr->AsWeak())]()
-		{
-			if (TSharedPtr<SChaosVDMainTab> TabPtr = WeakTab.Pin())
-			{
-				return TabPtr->HandleSessionConnectionClicked();
-			}
-
-			return FReply::Handled();
-		});
-
-		TSharedRef<SButton> ConnectToSessionButton = MainTabPtr->CreateSimpleButton(MoveTemp(GetTextDelegate), MoveTemp(GetTooltipTextDelegate), FChaosVDStyle::Get().GetBrush("OpenSessionIcon"), Context, MoveTemp(OnClickedDelegate));
-
-		InSection.AddEntry(
-			FToolMenuEntry::InitWidget(
-				"ConnectToSession",
-				ConnectToSessionButton,
-				FText::GetEmpty(),
-				true,
-				false
-			));
-	}));
-
-	Section.AddDynamicEntry("DisconnectFromSession", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
-	{
-		const UChaosVDMainToolbarMenuContext* Context = InSection.FindContext<UChaosVDMainToolbarMenuContext>();
-		TSharedPtr<SChaosVDMainTab> MainTabPtr = Context->MainTab.Pin();
-		if (!MainTabPtr)
-		{
-			return;
-		}
-
-		TFunction<FText()> GetTextDelegate = [WeakTab = MainTabPtr.ToWeakPtr()]()
-		{
-			if (TSharedPtr<SChaosVDMainTab> TabPtr = WeakTab.Pin())
-			{
-				return TabPtr->GetDisconnectButtonText();
-			}
-
-			return FText();
-		};
-
-		TFunction<FText()> GetTooltipTextDelegate = [WeakTab = MainTabPtr.ToWeakPtr()]()
-		{
-			return LOCTEXT("DisconnectFromSessionTooltip", "Disconnects from the current live session but it does not stop it");
-		};
-			
-		FOnClicked OnClickedDelegate = FOnClicked::CreateLambda([WeakTab = StaticCastWeakPtr<SChaosVDMainTab>(MainTabPtr->AsWeak())]()
-		{
-			if (TSharedPtr<SChaosVDMainTab> TabPtr = WeakTab.Pin())
-			{
-				return TabPtr->HandleDisconnectSessionClicked();
-			}
-
-			return FReply::Handled();
-		});
-
-		TAttribute<EVisibility> ButtonVisibilityAttribute;
-		ButtonVisibilityAttribute.BindLambda([WeakTab = MainTabPtr.ToWeakPtr()]
-		{
-			if (TSharedPtr<SChaosVDMainTab> TabPtr = WeakTab.Pin())
-			{
-				return TabPtr->GetChaosVDEngineInstance()->HasAnyLiveSessionActive() ? EVisibility::Visible : EVisibility::Collapsed;
-			}
-			return EVisibility::Collapsed;
-		});
-
-		TSharedRef<SButton> DisconnectFromSessionButton = MainTabPtr->CreateSimpleButton(MoveTemp(GetTextDelegate), MoveTemp(GetTooltipTextDelegate), FChaosVDStyle::Get().GetBrush("OpenSessionIcon"), Context, MoveTemp(OnClickedDelegate));
-
-		DisconnectFromSessionButton->SetVisibility(ButtonVisibilityAttribute);
-
-		InSection.AddEntry(
-			FToolMenuEntry::InitWidget(
-				"DisconnectFromSessionButton",
-				DisconnectFromSessionButton,
 				FText::GetEmpty(),
 				true,
 				false
@@ -1176,16 +1168,9 @@ void SChaosVDMainTab::RegisterMainTabMenu()
 	}));
 }
 
-void SChaosVDMainTab::RegisterSettingsMenu()
+void SChaosVDMainTab::AddSettingsMenu()
 {
-	const UToolMenus* ToolMenus = UToolMenus::Get();
-	const FName SettingsMenuName = FName("ChaosVDMainTabSettingsMenu");
-	if (ToolMenus->IsMenuRegistered(SettingsMenuName))
-	{
-		return;
-	}
-
-	UToolMenu* ToolBar = UToolMenus::Get()->RegisterMenu(SettingsMenuName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+	UToolMenu* ToolBar = UToolMenus::Get()->ExtendMenu(MainToolBarName);
 	if (!ToolBar)
 	{
 		return;
@@ -1263,7 +1248,7 @@ FReply SChaosVDMainTab::HandleSessionConnectionClicked()
 	return FReply::Handled();
 }
 
-FReply SChaosVDMainTab::HandleDisconnectSessionClicked()
+void SChaosVDMainTab::HandleDisconnectSessionClicked()
 {
 	if (TSharedPtr<FChaosVDPlaybackController> PlaybackControllerPtr =  GetChaosVDEngineInstance()->GetPlaybackController())
 	{
@@ -1271,25 +1256,25 @@ FReply SChaosVDMainTab::HandleDisconnectSessionClicked()
 	
 		if (bIsAlreadyInLiveSession)
 		{
-			TArrayView<FChaosVDTraceSessionDescriptor> ActiveSessions = GetChaosVDEngineInstance()->GetCurrentSessionDescriptors();
-			for (FChaosVDTraceSessionDescriptor& ActiveSession : ActiveSessions)
+			using namespace UE::TraceBasedDebuggers;
+			const TSharedPtr<FTraceSessionsManager> SessionsManager = FChaosVDModule::Get().GetTraceSessionsManager();
+			const TArrayView<FTraceSessionDescriptor> ActiveSessions = GetChaosVDEngineInstance()->GetTraceSessionDescriptors();
+			for (FTraceSessionDescriptor& ActiveSession : ActiveSessions)
 			{
-				FChaosVDModule::Get().GetTraceManager()->CloseSession(ActiveSession.SessionName);
+				SessionsManager->CloseSession(ActiveSession.SessionName);
 				ActiveSession.bIsLiveSession = false;
 			}
 
 			PlaybackControllerPtr->HandleDisconnectedFromSession();
 		}
 	}
-
-	return FReply::Handled();
 }
 
 FText SChaosVDMainTab::GetDisconnectButtonText() const
 {
 	if (GetChaosVDEngineInstance()->HasAnyLiveSessionActive())
 	{
-		if (GetChaosVDEngineInstance()->GetCurrentSessionDescriptors().Num() > 1)
+		if (GetChaosVDEngineInstance()->GetTraceSessionDescriptors().Num() > 1)
 		{
 			return LOCTEXT("DisconnectFromMultipleSessions", "Disconnect from all Sessions");
 		}

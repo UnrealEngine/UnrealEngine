@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public UAFWarping(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bAllowUETypesInNamespaces = true;
+			
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
@@ -16,6 +18,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"UAF",
 					"UAFAnimGraph",
+					"UAFAnimNode",
 				}
 			);
 		}

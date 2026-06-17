@@ -69,7 +69,7 @@ public:
 	/** @return string describing this change sequenece */
 	virtual FString ToString() const override
 	{
-		FString Result = TEXT("FCommandChangeSequence: ");
+		FString Result = "FCommandChangeSequence: ";
 		for (int k = 0; k < Sequence.Num(); ++k)
 		{
 			Result = Result + Sequence[k]->Change->ToString() + TEXT(" ");

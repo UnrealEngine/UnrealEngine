@@ -12,14 +12,14 @@ UCLASS(MinimalAPI)
 class ASlateIMInGameWindow : public ASlateIMInGameWidgetBase
 {
 	GENERATED_BODY()
-public:
-	ASlateIMInGameWindow(const FObjectInitializer& ObjectInitializer);
-	UE_API ASlateIMInGameWindow(const FName& InWindowName, const FStringView& InWindowTitle);
 
 protected:
-	UE_API virtual void DrawWidget(const float DeltaTime) override;
+	UE_API void Init(const FName& InWindowName, const FStringView& InWindowTitle);
 
 	virtual void DrawContent(const float DeltaTime) {};
+
+private:
+	UE_API virtual void DrawWidget(const float DeltaTime) override;
 
 	FName WindowName;
 	FString WindowTitle;

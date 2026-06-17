@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM/AutoRTFMUE.h"
+#include "HAL/Platform.h"
+#include <cstdint>
 
 #if UE_AUTORTFM
 
@@ -8,30 +10,42 @@
 #include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
+#include "GenericPlatform/GenericPlatformStackWalk.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/UnrealMemory.h"
-#include "Logging/LogMacros.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/AssertionMacros.h"
+#include "Templates/Function.h"
 
 #include <cstdarg>
 #include <cstdio>
 #include <memory>
 
-DECLARE_LOG_CATEGORY_EXTERN(LogAutoRTFM, Display, All)
-
 DEFINE_LOG_CATEGORY(LogAutoRTFM)
 
 static_assert(UE_AUTORTFM_ENABLED, "AutoRTFM/AutoRTFMUE.cpp requires the compiler flag '-fautortfm'");
 
+namespace AutoRTFM
+{
+
 namespace
 {
+
+static bool IsDisable(const FString& String)
+{
+	return String == "disable" || String == "disabled" || String == "false" || String == "off" || String == "0";
+}
+
+static bool IsEnable(const FString& String)
+{
+	return String == "enable" || String == "enabled" || String == "true" || String == "on" || String == "1";
+}
 
 void OnAutoRTFMRuntimeEnabledChanged()
 {
 	const bool bEnabled = AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled();
-	UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM: %s"), bEnabled ? TEXT("enabled") : TEXT("disabled"));
+	UE_LOGF(LogAutoRTFM, Log, "AutoRTFM: %ls", bEnabled ? TEXT("enabled") : TEXT("disabled"));
 	FGenericCrashContext::SetGameData(TEXT("IsAutoRTFMRuntimeEnabled"), bEnabled ? TEXT("true") : TEXT("false"));
 }
 
@@ -41,49 +55,41 @@ void OnAutoRTFMRetryTransactionsChanged()
 	switch (Value)
 	{
 	case AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry:
-		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Retry Transactions: disabled"));
+		UE_LOGF(LogAutoRTFM, Log, "AutoRTFM Retry Transactions: disabled");
 		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMRetryTransactionState"), TEXT("NoRetry"));
 	case AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::RetryNonNested:
-		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Retry Transactions: retry-non-nested"));
+		UE_LOGF(LogAutoRTFM, Log, "AutoRTFM Retry Transactions: retry-non-nested");
 		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMRetryTransactionState"), TEXT("RetryNonNested"));
 	case AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::RetryNestedToo:
-		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Retry Transactions: retry-nested-too"));
+		UE_LOGF(LogAutoRTFM, Log, "AutoRTFM Retry Transactions: retry-nested-too");
 		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMRetryTransactionState"), TEXT("RetryNestedToo"));
 	}
 }
 
-void OnAutoRTFMMemoryValidationLevelChanged()
+#if AUTORTFM_SANITIZER
+void OnAutoRTFMSanitizerModeChanged()
 {
-	AutoRTFM::EMemoryValidationLevel Value = AutoRTFM::ForTheRuntime::GetMemoryValidationLevel();
-	switch (Value)
+	switch (AutoRTFM::Sanitizer::GetMode())
 	{
-	case AutoRTFM::EMemoryValidationLevel::Disabled:
-		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation: disabled"));
-		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Disabled"));
-	case AutoRTFM::EMemoryValidationLevel::Warn:
-		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation: enabled as warning"));
-		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Warn"));
-	case AutoRTFM::EMemoryValidationLevel::Error:
-		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation: enabled as error"));
-		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Enabled"));
+	case AutoRTFM::Sanitizer::EMode::Disabled:
+		UE_LOGF(LogAutoRTFM, Log, "AutoRTFM Sanitizer: disabled");
+		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMSanitizerMode"), TEXT("Disabled"));
+	case AutoRTFM::Sanitizer::EMode::Warn:
+		UE_LOGF(LogAutoRTFM, Log, "AutoRTFM Sanitizer: enabled as warning");
+		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMSanitizerMode"), TEXT("Warn"));
+	case AutoRTFM::Sanitizer::EMode::Error:
+		UE_LOGF(LogAutoRTFM, Log, "AutoRTFM Sanitizer: enabled as error");
+		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMSanitizerMode"), TEXT("Enabled"));
 	}
 }
 
-void OnAutoRTFMMemoryValidationThrottlingChanged()
+void OnAutoRTFMSanitizerRecordClosedWriteCallstacksChanged()
 {
-	bool bEnabled = AutoRTFM::ForTheRuntime::GetMemoryValidationThrottlingEnabled();
-	const TCHAR* Text = bEnabled ? TEXT("true") : TEXT("false");
-	UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation Throttling Enabled: %s"), Text);
-	return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationThrottlingEnabled"), Text);
+	UE_LOGF(LogAutoRTFM, Log, "AutoRTFM Sanitizer: %ls recording of closed write callstacks",
+		AutoRTFM::Sanitizer::RecordClosedWriteCallstacks() ? TEXT("enabled") : TEXT("disabled"));
 }
 
-void OnAutoRTFMMemoryValidationStatisticsChanged()
-{
-	bool bEnabled = AutoRTFM::ForTheRuntime::GetMemoryValidationStatisticsEnabled();
-	const TCHAR* Text = bEnabled ? TEXT("true") : TEXT("false");
-	UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation Statistics Enabled: %s"), Text);
-	return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationStatisticsEnabled"), Text);
-}
+#endif // AUTORTFM_SANITIZER
 
 static FAutoConsoleVariable CVarAutoRTFMRuntimeEnabled(
 	TEXT("AutoRTFMRuntimeEnabled"),
@@ -126,7 +132,7 @@ static FAutoConsoleVariable CVarAutoRTFMRuntimeEnabled(
 			AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_ForcedEnabled);
 			return;
 		}
-		UE_LOG(LogAutoRTFM, Fatal, TEXT("'AutoRTFMRuntimeEnabled' CVar was set to '%s' which is not one of 'ForceOn', 'ForceOff', 'On', or 'Off'!"), *Value);
+		UE_LOGF(LogAutoRTFM, Fatal, "'AutoRTFMRuntimeEnabled' CVar was set to '%ls' which is not one of 'ForceOn', 'ForceOff', 'On', or 'Off'!", *Value);
 	}),
 	ECVF_Default
 );
@@ -152,7 +158,7 @@ static FAutoConsoleVariable CVarAutoRTFMInternalAbortAction(
 			AutoRTFM::ForTheRuntime::SetInternalAbortAction(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort);
 			return;
 		}
-		UE_LOG(LogAutoRTFM, Fatal, TEXT("'AutoRTFMInternalAbortAction' CVar was set to '%s' which is not one of 'Crash' or 'Abort'!"), *Value);
+		UE_LOGF(LogAutoRTFM, Fatal, "'AutoRTFMInternalAbortAction' CVar was set to '%ls' which is not one of 'Crash' or 'Abort'!", *Value);
 
 	})
 );
@@ -169,41 +175,56 @@ static FAutoConsoleVariable CVarAutoRTFMRetryTransactions(
 	ECVF_Default
 );
 
-static FAutoConsoleVariable CVarAutoRTFMMemoryValidationLevel(
-	TEXT("AutoRTFMMemoryValidationLevel"),
-	static_cast<int>(AutoRTFM::ForTheRuntime::GetMemoryValidationLevel()),
+#if AUTORTFM_SANITIZER
+static FAutoConsoleVariable CVarAutoRTFMSanitizerMode(
+	TEXT("AutoRTFMSanitizerMode"),
+	static_cast<int>(AutoRTFM::Sanitizer::GetMode()),
 	TEXT("Detects potential memory corruption due to writes made both by a transaction and open-code"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 	{
-		const int Value = Variable->GetInt();
-		AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(static_cast<AutoRTFM::EMemoryValidationLevel>(Value));
+		FString Value = Variable->GetString().ToLower();
+		if (IsDisable(Value))
+		{
+			AutoRTFM::Sanitizer::SetMode(AutoRTFM::Sanitizer::EMode::Disabled);
+			return;
+		}
+		if (Value == "warn")
+		{
+			AutoRTFM::Sanitizer::SetMode(AutoRTFM::Sanitizer::EMode::Warn);
+			return;
+		}
+		if (Value == "error" || IsEnable(Value))
+		{
+			AutoRTFM::Sanitizer::SetMode(AutoRTFM::Sanitizer::EMode::Error);
+			return;
+		}
+		UE_LOGF(LogAutoRTFM, Fatal, "'AutoRTFMSanitizerMode' CVar was set to '%ls' which is not one of 'disable', 'warn' or 'error'!", *Value);
 	}),
 	ECVF_Default
 );
 
-static FAutoConsoleVariable CVarAutoRTFMMemoryValidationThrottlingEnabled(
-	TEXT("AutoRTFMMemoryValidationThrottlingEnabled"),
-	AutoRTFM::ForTheRuntime::GetMemoryValidationThrottlingEnabled(),
-	TEXT("Automatically skips memory validation on opens if validation is taking an excessive amount of time"),
+static FAutoConsoleVariable CVarAutoRTFMSanitizerRecordWriteCallstacks(
+	TEXT("AutoRTFMSanitizerRecordWriteCallstacks"),
+	AutoRTFM::Sanitizer::RecordClosedWriteCallstacks(),
+	TEXT("Enables the recording of callstacks for closed writes, providing more information on AutoRTFMSan failures"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 	{
-		const bool bValue = Variable->GetBool();
-		AutoRTFM::ForTheRuntime::SetMemoryValidationThrottlingEnabled(bValue);
+		FString Value = Variable->GetString().ToLower();
+		if (IsDisable(Value))
+		{
+			AutoRTFM::Sanitizer::SetRecordClosedWriteCallstacks(false);
+			return;
+		}
+		if (IsEnable(Value))
+		{
+			AutoRTFM::Sanitizer::SetRecordClosedWriteCallstacks(true);
+			return;
+		}
+		UE_LOGF(LogAutoRTFM, Fatal, "'AutoRTFMSanitizerRecordWriteCallstacks' CVar was set to '%ls' which is not one of 'enable' or 'disable'!", *Value);
 	}),
 	ECVF_Default
 );
-
-static FAutoConsoleVariable CVarAutoRTFMMemoryValidationStatisticsEnabled(
-	TEXT("AutoRTFMMemoryValidationStatisticsEnabled"),
-	AutoRTFM::ForTheRuntime::GetMemoryValidationStatisticsEnabled(),
-	TEXT("Disable logging of memory validation statistics"),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
-	{
-		const bool bValue = Variable->GetBool();
-		AutoRTFM::ForTheRuntime::SetMemoryValidationStatisticsEnabled(bValue);
-	}),
-	ECVF_Default
-);
+#endif
 
 static FAutoConsoleVariable CVarAutoRTFMEnabledProbability(
 	TEXT("AutoRTFMEnabledProbability"),
@@ -217,7 +238,7 @@ static FAutoConsoleVariable CVarAutoRTFMEnabledProbability(
 	ECVF_Default
 );
 
-bool IsSeverityActive(autortfm_log_severity Severity)
+bool AutoRTFMIsSeverityActive(autortfm_log_severity Severity)
 {
 	switch (Severity)
 	{
@@ -259,16 +280,16 @@ TStringConversion<TStringConvert<UTF8CHAR, TCHAR>, 128> FmtToTChar(const char* F
 }
 
 UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
-void AutoRTFMLog(const char* File, int Line, void* ProgramCounter, autortfm_log_severity Severity, const char* Format, va_list Args)
+void AutoRTFMLogV(const char* File, int Line, void* ProgramCounter, autortfm_log_severity Severity, const char* Format, va_list Args)
 {
 #if !NO_LOGGING
-	if (!IsSeverityActive(Severity))
+	if (!AutoRTFMIsSeverityActive(Severity))
 	{
 		return;
 	}
 
 	static ::UE::Logging::Private::FStaticBasicLogDynamicData DynamicData;
-	UE::Logging::Private::FStaticBasicLogRecord Record(
+	UE::Logging::Private::TStaticBasicLogRecord<TCHAR> Record(
 		/* Format */ TEXT("%s"),
 		/* File */ File,
 		/* Line */ Line,
@@ -292,9 +313,34 @@ void AutoRTFMLog(const char* File, int Line, void* ProgramCounter, autortfm_log_
 			UE::Logging::Private::BasicLog<ELogVerbosity::Error>(Record, &LogAutoRTFM, Message.Get());
 			break;
 		case autortfm_log_fatal:
-			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Error);
 			UE::Logging::Private::BasicFatalLogWithProgramCounter(Record, &LogAutoRTFM, ProgramCounter, Message.Get());
 			break;
+	}
+#endif
+}
+
+void AutoRTFMLogf(const char* File, int Line, void* ProgramCounter, autortfm_log_severity Severity, const char* Format, ...)
+{
+	va_list Args;
+	va_start(Args, Format);
+	AutoRTFMLogV(File, Line, ProgramCounter, Severity, Format, Args);
+	va_end(Args);
+}
+
+size_t AutoRTFMCaptureCallstack(size_t MaxCount, autortfm_callstack_frame* StackOut)
+{
+	return FPlatformStackWalk::CaptureStackBackTrace(StackOut, static_cast<uint32>(MaxCount));
+}
+
+void AutoRTFMLogCallstack(autortfm_log_severity Severity, size_t Count, autortfm_callstack_frame const* Stack)
+{
+#if !NO_LOGGING
+	for (size_t CurrentDepth = 0; CurrentDepth < Count; CurrentDepth++)
+	{
+		static constexpr size_t StringSize = 1024;
+		ANSICHAR String[StringSize] {'\0'};
+		FPlatformStackWalk::ProgramCounterToHumanReadableString(CurrentDepth, Stack[CurrentDepth], String, StringSize);
+		AutoRTFMLogf(/* File */ nullptr, /* Line */ 0, /* ProgramCounter */ nullptr, Severity, "%s", String);
 	}
 #endif
 }
@@ -303,30 +349,31 @@ UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
 void AutoRTFMLogWithCallstack(void* ProgramCounter, autortfm_log_severity Severity, const char* Format, va_list Args)
 {
 #if !NO_LOGGING
-	if (!IsSeverityActive(Severity))
+	if (!AutoRTFMIsSeverityActive(Severity))
 	{
 		return;
 	}
 
-	auto Message = FmtToTChar(Format, Args);
-
-	switch (Severity)
+	AutoRTFMLogV(/* File */ nullptr, /* Line */ 0, ProgramCounter, Severity, Format, Args);
+	constexpr uint32 MaxBacktrace = 512;
+	uint64 Backtrace[MaxBacktrace];
+	uint32 Count = FPlatformStackWalk::CaptureStackBackTrace(Backtrace, MaxBacktrace);
+	uint32 NumFramesToSkip = 2;
+	if (ProgramCounter)
 	{
-		case autortfm_log_verbose:
-			FDebug::DumpStackTraceToLog(Message.Get(), ELogVerbosity::Verbose);
-			break;
-		case autortfm_log_info:
-			FDebug::DumpStackTraceToLog(Message.Get(), ELogVerbosity::Display);
-			break;
-		case autortfm_log_warn:
-			FDebug::DumpStackTraceToLog(Message.Get(), ELogVerbosity::Warning);
-			break;
-		case autortfm_log_error:
-			FDebug::DumpStackTraceToLog(Message.Get(), ELogVerbosity::Error);
-			break;
-		case autortfm_log_fatal:
-			FDebug::DumpStackTraceToLog(Message.Get(), ELogVerbosity::Fatal);
-			break;
+		for (uint32 I = 0; I < Count; I++)
+		{
+			if (Backtrace[I] == static_cast<uint64>(reinterpret_cast<uintptr_t>(ProgramCounter)))
+			{
+				NumFramesToSkip = I;
+				break;
+			}
+		}
+	}
+
+	if (Count > NumFramesToSkip)
+	{
+		AutoRTFMLogCallstack(Severity, Count - NumFramesToSkip, Backtrace + NumFramesToSkip);
 	}
 #endif
 }
@@ -348,14 +395,18 @@ void AutoRTFMEnsureFailure(const char* File, int Line, void* ProgramCounter, con
 
 LLM_DEFINE_TAG(AutoRTFM);
 
+// Set by InterceptExternAPIs() in AutoRTFMTestingUE.cpp
+TFunction<void(autortfm_extern_api&)> GInterceptExternAPIsForTesting;
+
 static void* AutoRTFMAllocate(size_t Size, size_t Alignment)
 {
 	LLM_SCOPE_BYTAG(AutoRTFM);
 	return FMemory::Malloc(Size, Alignment);
 }
 
-static void* AutoRTFMReallocate(void* Pointer, size_t Size, size_t Alignment)
+static void* AutoRTFMReallocate(void* Pointer, size_t Size, size_t Alignment, size_t PreviousSize)
 {
+	(void) PreviousSize;
 	LLM_SCOPE_BYTAG(AutoRTFM);
 	return FMemory::Realloc(Pointer, Size, Alignment);
 }
@@ -366,39 +417,53 @@ static void* AutoRTFMAllocateZeroed(size_t Size, size_t Alignment)
 	return FMemory::MallocZeroed(Size, Alignment);
 }
 
-static void AutoRTFMFree(void* Pointer)
+static void AutoRTFMFree(void* Pointer, size_t Size)
 {
+	(void) Size;
 	LLM_SCOPE_BYTAG(AutoRTFM);
 	FMemory::Free(Pointer);
 }
 
-CORE_API void AutoRTFM::InitializeForUE()
+CORE_API void InitializeForUE(RollbackWriteFn RollbackWrite /* = nullptr */)
 {
-	AutoRTFM::ForTheRuntime::FExternAPI ExternAPI;
-	ExternAPI.Allocate = AutoRTFMAllocate;
-	ExternAPI.Reallocate = AutoRTFMReallocate;
-	ExternAPI.AllocateZeroed = AutoRTFMAllocateZeroed;
-	ExternAPI.Free = AutoRTFMFree;
-	ExternAPI.EnsureFailure = AutoRTFMEnsureFailure;
-	ExternAPI.Log = AutoRTFMLog;
-	ExternAPI.LogWithCallstack = AutoRTFMLogWithCallstack;
-	ExternAPI.IsLogActive = IsSeverityActive;
+	AutoRTFM::FExternAPI ExternAPI
+	{
+		.Allocate = AutoRTFMAllocate,
+		.Reallocate = AutoRTFMReallocate,
+		.AllocateZeroed = AutoRTFMAllocateZeroed,
+		.Free = AutoRTFMFree,
+		.Log = AutoRTFMLogV,
+		.LogWithCallstack = AutoRTFMLogWithCallstack,
+		.EnsureFailure = AutoRTFMEnsureFailure,
+		.IsLogActive = AutoRTFMIsSeverityActive,
+		.CaptureCallstack = AutoRTFMCaptureCallstack,
+		.LogCallstack = AutoRTFMLogCallstack,
+		.OnRuntimeEnabledChanged = OnAutoRTFMRuntimeEnabledChanged,
+		.OnRetryTransactionsChanged = OnAutoRTFMRetryTransactionsChanged,
+#if AUTORTFM_SANITIZER
+		.OnSanitizerModeChanged = OnAutoRTFMSanitizerModeChanged,
+		.OnSanitizerRecordClosedWriteCallstacksChanged = OnAutoRTFMSanitizerRecordClosedWriteCallstacksChanged,
+#endif
+		.RollbackWrite = RollbackWrite,
+	};
 
-	ExternAPI.OnRuntimeEnabledChanged = OnAutoRTFMRuntimeEnabledChanged;
-	ExternAPI.OnRetryTransactionsChanged = OnAutoRTFMRetryTransactionsChanged;
-	ExternAPI.OnMemoryValidationLevelChanged = OnAutoRTFMMemoryValidationLevelChanged;
-	ExternAPI.OnMemoryValidationThrottlingChanged = OnAutoRTFMMemoryValidationThrottlingChanged;
-	ExternAPI.OnMemoryValidationStatisticsChanged = OnAutoRTFMMemoryValidationStatisticsChanged;
-
-	AutoRTFM::ForTheRuntime::Initialize(ExternAPI);
+	if (GInterceptExternAPIsForTesting.IsSet())
+	{
+		GInterceptExternAPIsForTesting(ExternAPI);
+	}
+	
+	AutoRTFM::Initialize(ExternAPI);
 
 	// Call the OnAutoRTFMXXXChanged() handlers now so that values are logged
 	// and crash context data is set.
 	OnAutoRTFMRuntimeEnabledChanged();
 	OnAutoRTFMRetryTransactionsChanged();
-	OnAutoRTFMMemoryValidationLevelChanged();
-	OnAutoRTFMMemoryValidationThrottlingChanged();
-	OnAutoRTFMMemoryValidationStatisticsChanged();
+#if AUTORTFM_SANITIZER
+	OnAutoRTFMSanitizerModeChanged();
+	OnAutoRTFMSanitizerRecordClosedWriteCallstacksChanged();
+#endif
 }
+
+} // namespace AutoRTFM
 
 #endif // UE_AUTORTFM

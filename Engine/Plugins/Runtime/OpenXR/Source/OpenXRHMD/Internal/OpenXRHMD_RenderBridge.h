@@ -24,9 +24,7 @@ public:
 	void SetOpenXRHMD(FOpenXRHMD* InHMD) { OpenXRHMD = InHMD; }
 	virtual uint64 GetGraphicsAdapterLuid(XrSystemId InSystem) { return 0; };
 	virtual void* GetGraphicsBinding(XrSystemId InSystem) = 0;
-
-	virtual FXRSwapChainPtr CreateSwapchain(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags = ETextureCreateFlags::None) = 0;
-
+	virtual FXRSwapChainPtr CreateSwapchain(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureDimension Dimension, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags = ETextureCreateFlags::None) = 0;
 	FXRSwapChainPtr CreateSwapchain(XrSession InSession, FRHITexture* Template, ETextureCreateFlags CreateFlags)
 	{
 		if (!Template)
@@ -40,9 +38,10 @@ public:
 			UnusedOutFormat,
 			Template->GetSizeX(),
 			Template->GetSizeY(),
-			1,
+			Template->GetDesc().Dimension == ETextureDimension::Texture3D ? 1 : Template->GetSizeZ(),
 			Template->GetNumMips(),
 			Template->GetNumSamples(),
+			Template->GetDesc().Dimension,
 			Template->GetFlags() | CreateFlags,
 			Template->GetClearBinding());
 	}
@@ -62,7 +61,8 @@ public:
 	};
 
 	/** FRHICustomPresent */
-	virtual bool Present(IRHICommandContext& RHICmdContext, int32& InOutSyncInterval) override;
+	virtual bool Present(FRHIViewport* Viewport, IRHICommandContext& RHICmdContext, int32& InOutSyncInterval) override;
+	virtual bool PresentOnSubmissionThread(int32& InOutSyncInterval) override;
 
 	virtual bool Support10BitSwapchain() const { return false; }
 
@@ -71,6 +71,7 @@ public:
 	virtual void SetSkipRate(uint32 SkipRate) {}
 
 	virtual void HMDOnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext);
+	virtual void HMDOnFinishRendering_SubmissionThread();
 
 protected:
 	XrInstance Instance;

@@ -73,13 +73,13 @@ void UVolumeCache::InitData()
 #if UE_USE_OPENVDB
 			CachedVolumeFiles = TSharedPtr<FVolumeCacheData>(new FOpenVDBCacheData());
 #else
-			UE_LOG(LogVolumeCache, Warning, TEXT("OpenVDB not supported on the platform"));
+			UE_LOGF(LogVolumeCache, Warning, "OpenVDB not supported on the platform");
 #endif
 
 			break;
 		}
 		default:
-			UE_LOG(LogVolumeCache, Warning, TEXT("Invalid Volume Cache type"));
+			UE_LOGF(LogVolumeCache, Warning, "Invalid Volume Cache type");
 	}
 		
 	CachedVolumeFiles->Init(Resolution);	
@@ -187,7 +187,7 @@ bool FOpenVDBCacheData::LoadFile(FString Path, int frame)
 		}
 		catch (openvdb::Exception e)
 		{
-			UE_LOG(LogVolumeCache, Warning, TEXT("Cache File not Found: %s"), *FullPath);
+			UE_LOGF(LogVolumeCache, Warning, "Cache File not Found: %ls", *FullPath);
 			return false;
 		}
 
@@ -206,7 +206,7 @@ bool FOpenVDBCacheData::LoadFile(FString Path, int frame)
 			}
 			else if (DenseResolution != Size)
 			{
-				UE_LOG(LogVolumeCache, Warning, TEXT("Grids are not the same size: %s"), *FullPath);
+				UE_LOGF(LogVolumeCache, Warning, "Grids are not the same size: %ls", *FullPath);
 				return false;
 			}
 
@@ -214,7 +214,7 @@ bool FOpenVDBCacheData::LoadFile(FString Path, int frame)
 
 			if (UseFloatGrids)
 			{
-				UE_LOG(LogVolumeCache, Warning, TEXT("Cache has float grids, which are not used for cache reading: %s"), *FullPath);
+				UE_LOGF(LogVolumeCache, Warning, "Cache has float grids, which are not used for cache reading: %ls", *FullPath);
 				return false;
 			}
 			else
@@ -224,7 +224,7 @@ bool FOpenVDBCacheData::LoadFile(FString Path, int frame)
 
 				if (ColorGrid == nullptr)
 				{
-					UE_LOG(LogVolumeCache, Warning, TEXT("Cache has invalid grids: %s"), *FullPath);
+					UE_LOGF(LogVolumeCache, Warning, "Cache has invalid grids: %ls", *FullPath);
 					return false;
 				}
 
@@ -258,7 +258,7 @@ bool FOpenVDBCacheData::LoadFile(FString Path, int frame)
 		}
 		catch (openvdb::Exception e)
 		{
-			UE_LOG(LogVolumeCache, Warning, TEXT("No cache metadata found: %s"), *FullPath);
+			UE_LOGF(LogVolumeCache, Warning, "No cache metadata found: %ls", *FullPath);
 			return false;
 		}
 
@@ -313,7 +313,7 @@ bool FOpenVDBCacheData::Fill3DTexture_RenderThread(int frame, FTextureRHIRef Tex
 
 		if (TextureToFill->GetSizeXYZ() != DenseResolution)
 		{
-			UE_LOG(LogVolumeCache, Warning, TEXT("Target texture resolution %s doesn't match OpenVDB grid resolution %s.  Regenerate your cache"), *TextureToFill->GetSizeXYZ().ToString(), *DenseResolution.ToString());
+			UE_LOGF(LogVolumeCache, Warning, "Target texture resolution %ls doesn't match OpenVDB grid resolution %ls.  Regenerate your cache", *TextureToFill->GetSizeXYZ().ToString(), *DenseResolution.ToString());
 		}
 		else
 		{

@@ -36,6 +36,7 @@ class FUICommandList_Pinnable;
 class IPersonaPreviewScene;
 class SBlendProfilePicker;
 class SComboButton;
+template <typename ItemType> class SSkeletonTreeView;
 class UBlendProfile;
 class UToolMenu;
 struct FNotificationInfo;
@@ -79,7 +80,7 @@ public:
 	virtual void SetSelectedBone(const FName& InBoneName, ESelectInfo::Type InSelectInfo) override;
 	virtual void SetSelectedBones(const TArray<FName>& InBoneNames, ESelectInfo::Type InSelectInfo) override;
 	virtual void DeselectAll() override;
-	virtual TArray<TSharedPtr<ISkeletonTreeItem>> GetSelectedItems() const override { return SkeletonTreeView->GetSelectedItems(); }
+	virtual TArray<TSharedPtr<ISkeletonTreeItem>> GetSelectedItems() const override;
 	virtual void SelectItemsBy(TFunctionRef<bool(const TSharedRef<ISkeletonTreeItem>&, bool&)> Predicate, const ESelectInfo::Type SelectInfo) const override;
 	virtual void DuplicateAndSelectSocket(const FSelectedSocketInfo& SocketInfoToDuplicate, const FName& NewParentBoneName = FName()) override;
 	virtual void ResetBoneTransforms(const bool bSelectedOnly) override;
@@ -98,6 +99,9 @@ public:
 	virtual void AttachAssets(const TSharedRef<ISkeletonTreeItem>& TargetItem, const TArray<FAssetData>& AssetData) override;
 	virtual TSharedPtr<SWidget> GetSearchWidget() const override { return NameFilterBox; }
 	virtual TSharedPtr<IPinnedCommandList> GetPinnedCommandList() const override { return PinnedCommands; }
+
+	bool ShouldAllowSkeletonOperations() const { return bAllowSkeletonOperations; }
+	bool ShouldAllowMeshOperations() const { return bAllowMeshOperations; }
 
 	/** FSelfRegisteringEditorUndoClient interface */
 	virtual void PostUndo(bool bSuccess) override;
@@ -129,9 +133,22 @@ public:
 
 	/** Set Bone Translation Retargeting Mode for bone selection, and their children. */
 	void SetBoneTranslationRetargetingModeRecursive(EBoneTranslationRetargetingMode::Type NewRetargetingMode);
+	
+	enum class EBoneReductionSelectionMode : uint8
+	{
+		SelectedBones,
+		ChildrenOfSelectedBones,
+		AllUnusedBones
+	};
+	void RemoveFromLOD(int32 LODIndex, EBoneReductionSelectionMode SelectionMode, bool bIncludeBelowLODs);
 
 	/** Remove the selected bones from LOD of LODIndex when using simplygon **/
-	void RemoveFromLOD(int32 LODIndex, bool bIncludeSelected, bool bIncludeBelowLODs);
+	UE_DEPRECATED(5.8, "RemoveFromLOD(int32, bool, bool) is deprecated. Use RemoveFromLOD(int32, bool, ERemoveFromLODMode).")
+	inline void RemoveFromLOD(int32 LODIndex, bool bIncludeSelected, bool bIncludeBelowLODs)
+	{
+		const EBoneReductionSelectionMode SelectionMode = bIncludeSelected ? EBoneReductionSelectionMode::SelectedBones : EBoneReductionSelectionMode::ChildrenOfSelectedBones;
+		RemoveFromLOD(LODIndex, SelectionMode, bIncludeBelowLODs);
+	}
 
 	/** Called when the preview mesh is changed - simply rebuilds the skeleton tree for the new mesh */
 	void OnLODSwitched();
@@ -375,7 +392,7 @@ private:
 	TSharedPtr<SOverlay> TreeHolder;
 
 	/** Widget used to display the skeleton hierarchy */
-	TSharedPtr<STreeView<TSharedPtr<class ISkeletonTreeItem>>> SkeletonTreeView;
+	TSharedPtr<SSkeletonTreeView<TSharedPtr<class ISkeletonTreeItem>>> SkeletonTreeView;
 
 	/** A tree of unfiltered items */
 	TArray<TSharedPtr<class ISkeletonTreeItem>> Items;
@@ -442,6 +459,9 @@ private:
 
 	/** Whether to show the filter option to allow filtering of debug draw elements in the viewport. */
 	bool bShowDebugVisualizationOptions;
+
+	/** Wether children can remain selected while their parent is collapsed in the tree */
+	bool bAllowInvisibleItemSelection = false;
 
 	/** Extenders for menus */
 	TSharedPtr<FExtender> Extenders;

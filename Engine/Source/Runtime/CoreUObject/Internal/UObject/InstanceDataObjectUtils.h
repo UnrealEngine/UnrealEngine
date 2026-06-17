@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Misc/NotNull.h"
 
 #if WITH_EDITORONLY_DATA
 
@@ -19,6 +20,7 @@ class UStruct;
 namespace UE { class FPropertyPathNameTree; }
 namespace UE { class FUnknownEnumNames; }
 namespace UE::Serialization::Private { class FImportTypeHierarchy; }
+namespace UE::Serialization::Private { struct FTypeResource; }
 
 namespace UE
 {
@@ -43,12 +45,19 @@ UE_API bool IsInstanceDataObjectOuterChainEnabled();
 UE_API bool StructContainsLooseProperties(const UStruct* Struct);
 UE_API bool StructIsInstanceDataObjectStruct(const UStruct* Struct);
 
-UE_API bool IsPropertyLoose(const FProperty* Property);
+/** @return Whether the property's has the "LooseProperty" MetaData */
+UE_API bool IsPropertyLoose(TNotNull<const FProperty*> Property);
+/** @return Whether the provided property's or any properties in the archive serialization chain has the "LooseProperty" MetaData */
+UE_API bool IsSerializingUnknownData(const FArchive& Archive, const FProperty* InProperty = nullptr);
 
 /** Query if placeholder support is enabled for a specific import class type. */
 bool CanCreatePropertyBagPlaceholderTypeForImportClass(const UClass* ClassKind, const UE::Serialization::Private::FImportTypeHierarchy* ImportTypeHierarchy);
 /** Query if placeholder support is enabled for a specific type. */
 bool CanCreatePropertyBagPlaceholderForType(const UClass* ClassKind, const UStruct* Type);
+
+/** Query if a given type can serve as a super-type for a placeholder type. */
+bool CanCreatePropertyBagPlaceholderSuperType(const UE::Serialization::Private::FTypeResource& SuperType);
+UE_API bool CanCreatePropertyBagPlaceholderSuperType(const UStruct* SuperType);
 
 /** Helper to check if a class is an IDO class. */
 UE_API bool IsClassOfInstanceDataObjectClass(const UStruct* Class);
@@ -89,11 +98,6 @@ UE_API UObject* CreateInstanceDataObject(UObject* Owner, FArchive& Ar, int64 Sta
 
 /** Returns the IDO for the object if it has one, otherwise returns the object. */
 UE_API UObject* ResolveInstanceDataObject(UObject* Object);
-
-namespace Private
-{
-	UE_API bool TryCreateIDOForConstructedObject(UObject* Object, bool bCreateIDOsForSubObjects = true);
-} // Private
 
 } // UE
 

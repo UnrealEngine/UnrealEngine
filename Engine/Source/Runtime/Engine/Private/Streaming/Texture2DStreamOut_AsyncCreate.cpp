@@ -68,15 +68,17 @@ void FTexture2DStreamOut_AsyncCreate::Finalize(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamOut_AsyncReallocate::Finalize"), STAT_Texture2DStreamOutAsyncCreate_Finalize, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 	if (!IsCancelled() && IntermediateTextureRHI && Context.Resource)
 	{
 		UE::RHI::CopySharedMips_AssumeSRVMaskState(
-			FRHICommandListExecutor::GetImmediateCommandList(),
+			RHICmdList,
 			Context.Resource->GetTexture2DRHI(),
 			IntermediateTextureRHI);
 	}
 
-	DoFinishUpdate(Context);
+	DoFinishUpdate(RHICmdList, Context);
 }
 
 // ****************************
@@ -89,5 +91,7 @@ void FTexture2DStreamOut_AsyncCreate::Cancel(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamOut_AsyncCreate::Cancel"), STAT_Texture2DStreamOutAsyncCreate_Cancel, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoFinishUpdate(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoFinishUpdate(RHICmdList, Context);
 }

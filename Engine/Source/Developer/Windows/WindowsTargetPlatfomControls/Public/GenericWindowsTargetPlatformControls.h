@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "CoreMinimal.h"
 #include "Common/TargetPlatformControlsBase.h"
 #include "AnalyticsEventAttribute.h"
@@ -13,6 +15,9 @@
 #endif
 #include "SteamDeck/SteamDeckDevice.h"
 #include "GenericWindowsTargetPlatformSettings.h"
+#include "RemoteWindowsDevice.h"
+
+// IWYU pragma: end_exports
 
 #define LOCTEXT_NAMESPACE "TGenericWindowsTargetPlatformControls"
 
@@ -41,11 +46,12 @@ public:
 		// only add local device if actually running on Windows
 		LocalDevice = MakeShareable(new TTargetDevice(*this));
 
-		// quick solution to not having WinGDK steamdeck devices
+		// quick solution to not having WinGDK devices
 		if (this->PlatformName().StartsWith(TEXT("Windows")))
 		{
-			// Check if we have any SteamDeck devices around
+			// Check if we have any SteamDeck or other remote devices around
 			SteamDevices = TSteamDeckDevice<FLocalPcTargetDevice>::DiscoverDevices(*this, TEXT("Proton"));
+			RemoteDevices = FRemoteWindowsDevice::DiscoverDevices(*this);
 		}
 #endif
 		GenericWindowsTargetPlatformSettings = (TSuperSettings*)TargetPlatformSettings;
@@ -70,6 +76,14 @@ public:
 			if (SteamDeck.IsValid())
 			{
 				OutDevices.Add(SteamDeck);
+			}
+		}
+
+		for (const ITargetDevicePtr& RemoteDevice : RemoteDevices)
+		{
+			if (RemoteDevice.IsValid())
+			{
+				OutDevices.Add(RemoteDevice);
 			}
 		}
 	}
@@ -104,13 +118,15 @@ public:
 			}
 		}
 
-		return nullptr;
-	}
+		for (const ITargetDevicePtr& RemoteDevice : RemoteDevices)
+		{
+			if (RemoteDevice.IsValid() && DeviceId == RemoteDevice->GetId())
+			{
+				return RemoteDevice;
+			}
+		}
 
-	virtual bool IsRunningPlatform( ) const override
-	{
-		// Must be Windows platform as editor for this to be considered a running platform
-		return PLATFORM_WINDOWS && !UE_SERVER && !UE_GAME && WITH_EDITOR && TProperties::HasEditorOnlyData();
+		return nullptr;
 	}
 
 	virtual void GetShaderCompilerDependencies(TArray<FString>& OutDependencies) const override
@@ -161,14 +177,6 @@ public:
 		}
 	}
 
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override
-	{
-		if (!TProperties::IsServerOnly())
-		{
-			GetAllDefaultTextureFormats(GenericWindowsTargetPlatformSettings, OutFormats);
-		}
-	}
-
 #endif //WITH_ENGINE
 
 	virtual bool SupportsVariants() const override
@@ -188,6 +196,7 @@ private:
 	ITargetDevicePtr LocalDevice;
 
 	TArray<ITargetDevicePtr> SteamDevices;
+	TArray<ITargetDevicePtr> RemoteDevices;
 
 	TSuperSettings* GenericWindowsTargetPlatformSettings;
 };

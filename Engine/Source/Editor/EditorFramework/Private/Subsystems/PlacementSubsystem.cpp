@@ -18,14 +18,14 @@ class FSubsystemCollectionBase;
 
 void UPlacementSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
-	FCoreDelegates::OnPostEngineInit.AddUObject(this, &UPlacementSubsystem::RegisterPlacementFactories);
+	FCoreDelegates::GetOnPostEngineInit().AddUObject(this, &UPlacementSubsystem::RegisterPlacementFactories);
 	FCoreDelegates::OnEnginePreExit.AddUObject(this, &UPlacementSubsystem::UnregisterPlacementFactories);
 }
 
 void UPlacementSubsystem::Deinitialize()
 {
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 }
 
 TArray<FTypedElementHandle> UPlacementSubsystem::PlaceAsset(const FAssetPlacementInfo& InPlacementInfo, const FPlacementOptions& InPlacementOptions)

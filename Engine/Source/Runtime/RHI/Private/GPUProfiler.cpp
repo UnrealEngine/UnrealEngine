@@ -9,6 +9,7 @@
 #include "Misc/WildcardString.h"
 #include "Misc/CommandLine.h"
 #include "RHI.h"
+#include "DynamicRHI.h"
 #include "GpuProfilerTrace.h"
 #include "Containers/AnsiString.h"
 #include "Stats/StatsData.h"
@@ -51,6 +52,12 @@ static TAutoConsoleVariable<float> GCVarProfileGPU_ThresholdPercent(
 	TEXT("r.ProfileGPU.ThresholdPercent"),
 	0.0f,
 	TEXT("Percent of the total execution duration the event needs to be larger than to be printed."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<bool> GCVarProfileGPU_TableFormatting(
+	TEXT("r.ProfileGPU.TableFormatting"),
+	true,
+	TEXT("When enabled, the output results will be formatted in a table with many secondary stats. When disabled, only inclusive times and event names are printed in an indented list for compactness."),
 	ECVF_Default);
 
 static TAutoConsoleVariable<bool> GCVarProfileGPU_UnicodeOutput(
@@ -113,697 +120,62 @@ static TAutoConsoleVariable<int> CVarGPUCsvStatsEnabled(
 	0,
 	TEXT("Enables or disables GPU stat recording to CSVs"));
 
-#if (RHI_NEW_GPU_PROFILER == 0)
+CSV_DEFINE_CATEGORY(RHI, true);
 
-static TAutoConsoleVariable<FString> GProfileGPUPatternCVar(
-	TEXT("r.ProfileGPU.Pattern"),
-	TEXT("*"),
-	TEXT("Allows to filter the entries when using ProfileGPU, the pattern match is case sensitive.\n")
-	TEXT("'*' can be used in the end to get all entries starting with the string.\n")
-	TEXT("    '*' without any leading characters disables the pattern matching and uses a time threshold instead (default).\n")
-	TEXT("'?' allows to ignore one character.\n")
-	TEXT("e.g. AmbientOcclusionSetup, AmbientOcclusion*, Ambient???lusion*, *"),
-	ECVF_Default);
-
-static TAutoConsoleVariable<int32> GProfileShowEventHistogram(
-	TEXT("r.ProfileGPU.ShowEventHistogram"),
-	0,
-	TEXT("Whether the event histogram should be shown."),
-	ECVF_Default);
-
-TAutoConsoleVariable<int32> GProfileGPUTransitions(
-	TEXT("r.ProfileGPU.ShowTransitions"),
-	0,
-	TEXT("Allows profileGPU to display resource transition events."),
-	ECVF_Default);
-
-// Should we print a summary at the end?
-static TAutoConsoleVariable<int32> GProfilePrintAssetSummary(
-	TEXT("r.ProfileGPU.PrintAssetSummary"),
-	0,
-	TEXT("Should we print a summary split by asset (r.ShowMaterialDrawEvents is strongly recommended as well).\n"),
-	ECVF_Default);
-
-// Should we print a summary at the end?
-static TAutoConsoleVariable<FString> GProfileAssetSummaryCallOuts(
-	TEXT("r.ProfileGPU.AssetSummaryCallOuts"),
-	TEXT(""),
-	TEXT("Comma separated list of substrings that deserve special mention in the final summary (e.g., \"LOD,HeroName\"\n")
-	TEXT("r.ProfileGPU.PrintAssetSummary must be true to enable this feature"),
-	ECVF_Default);
-
-static TAutoConsoleVariable<int32> GSaveScreenshotAfterProfilingGPUCVar(
-	TEXT("r.ProfileGPU.Screenshot"),
-	1,
-	TEXT("Whether a screenshot should be taken when profiling the GPU. 0:off, 1:on (default)"),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<float> GGPUHitchThresholdCVar(
-	TEXT("RHI.GPUHitchThreshold"),
-	100.0f,
-	TEXT("Threshold for detecting hitches on the GPU (in milliseconds).")
-);
-
-static TAutoConsoleVariable<int32> CVarGPUCrashDataCollectionEnable(
-	TEXT("r.gpucrash.collectionenable"),
-	1,
-	TEXT("Stores GPU crash data from scoped events when a applicable crash debugging system is available."),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarGPUCrashDataDepth(
-	TEXT("r.gpucrash.datadepth"),
-	-1,
-	TEXT("Limits the amount of marker scope depth we record for GPU crash debugging to the given scope depth."),
-	ECVF_RenderThreadSafe);
-
-namespace RHIConfig
-{
-	bool ShouldSaveScreenshotAfterProfilingGPU()
-	{
-		return GSaveScreenshotAfterProfilingGPUCVar.GetValueOnAnyThread() != 0;
-	}
-
-	bool ShouldShowProfilerAfterProfilingGPU()
-	{
-		return GCVarProfileGPU_ShowUI.GetValueOnAnyThread() != 0;
-	}
-
-	float GetGPUHitchThreshold()
-	{
-		return GGPUHitchThresholdCVar.GetValueOnAnyThread() * 0.001f;
-	}
-}
-
-/** Recursively generates a histogram of nodes and stores their timing in TimingResult. */
-static void GatherStatsEventNode(FGPUProfilerEventNode* Node, int32 Depth, TMap<FString, FGPUProfilerEventNodeStats>& EventHistogram)
-{
-	if (Node->NumDraws > 0 || Node->NumDispatches > 0 || Node->Children.Num() > 0)
-	{
-		Node->TimingResult = Node->GetTiming() * 1000.0f;
-		Node->NumTotalDraws = Node->NumDraws;
-		Node->NumTotalDispatches = Node->NumDispatches;
-		Node->NumTotalPrimitives = Node->NumPrimitives;
-		Node->NumTotalVertices = Node->NumVertices;
-
-		FGPUProfilerEventNode* Parent = Node->Parent;		
-		while (Parent)
-		{
-			Parent->NumTotalDraws += Node->NumDraws;
-			Parent->NumTotalDispatches += Node->NumDispatches;
-			Parent->NumTotalPrimitives += Node->NumPrimitives;
-			Parent->NumTotalVertices += Node->NumVertices;
-
-			Parent = Parent->Parent;
-		}
-
-		for (int32 ChildIndex = 0; ChildIndex < Node->Children.Num(); ChildIndex++)
-		{
-			// Traverse children
-			GatherStatsEventNode(Node->Children[ChildIndex], Depth + 1, EventHistogram);
-		}
-
-		FGPUProfilerEventNodeStats* FoundHistogramBucket = EventHistogram.Find(Node->Name);
-		if (FoundHistogramBucket)
-		{
-			FoundHistogramBucket->NumDraws += Node->NumTotalDraws;
-			FoundHistogramBucket->NumPrimitives += Node->NumTotalPrimitives;
-			FoundHistogramBucket->NumVertices += Node->NumTotalVertices;
-			FoundHistogramBucket->TimingResult += Node->TimingResult;
-			FoundHistogramBucket->NumEvents++;
-		}
-		else
-		{
-			FGPUProfilerEventNodeStats NewNodeStats;
-			NewNodeStats.NumDraws = Node->NumTotalDraws;
-			NewNodeStats.NumPrimitives = Node->NumTotalPrimitives;
-			NewNodeStats.NumVertices = Node->NumTotalVertices;
-			NewNodeStats.TimingResult = Node->TimingResult;
-			NewNodeStats.NumEvents = 1;
-			EventHistogram.Add(Node->Name, NewNodeStats);
-		}
-	}
-}
-
-struct FGPUProfileInfoPair
-{
-	int64 Triangles;
-	int32 DrawCalls;
-
-	FGPUProfileInfoPair()
-		: Triangles(0)
-		, DrawCalls(0)
-	{
-	}
-
-	void AddDraw(int64 InTriangleCount)
-	{
-		Triangles += InTriangleCount;
-		++DrawCalls;
-	}
-};
-
-struct FGPUProfileStatSummary
-{
-	TMap<FString, FGPUProfileInfoPair> TrianglesPerMaterial;
-	TMap<FString, FGPUProfileInfoPair> TrianglesPerMesh;
-	TMap<FString, FGPUProfileInfoPair> TrianglesPerNonMesh;
-
-	int32 TotalNumNodes;
-	int32 TotalNumDraws;
-
-	bool bGatherSummaryStats;
-	bool bDumpEventLeafNodes;
-
-	FGPUProfileStatSummary()
-		: TotalNumNodes(0)
-		, TotalNumDraws(0)
-		, bGatherSummaryStats(false)
-		, bDumpEventLeafNodes(false)
-	{
-		bDumpEventLeafNodes = GCVarProfileGPU_ShowLeafEvents.GetValueOnRenderThread() != 0;
-		bGatherSummaryStats = GProfilePrintAssetSummary.GetValueOnRenderThread() != 0;
-	}
-
-	void ProcessMatch(FGPUProfilerEventNode* Node)
-	{
-		if (bGatherSummaryStats && (Node->NumTotalPrimitives > 0) && (Node->NumTotalVertices > 0) && (Node->Children.Num() == 0))
-		{
-			FString MaterialPart;
-			FString AssetPart;
-			if (Node->Name.Split(TEXT(" "), &MaterialPart, &AssetPart, ESearchCase::CaseSensitive))
-			{
-				TrianglesPerMaterial.FindOrAdd(MaterialPart).AddDraw(Node->NumTotalPrimitives);
-				TrianglesPerMesh.FindOrAdd(AssetPart).AddDraw(Node->NumTotalPrimitives);
-			}
-			else
-			{
-				TrianglesPerNonMesh.FindOrAdd(Node->Name).AddDraw(Node->NumTotalPrimitives);
-			}
-		}
-	}
-
-	void PrintSummary()
-	{
-		UE_LOG(LogRHI, Log, TEXT("Total Nodes %u Draws %u"), TotalNumNodes, TotalNumDraws);
-		UE_LOG(LogRHI, Log, TEXT(""));
-		UE_LOG(LogRHI, Log, TEXT(""));
-
-		if (bGatherSummaryStats)
-		{
-			// Sort the lists and print them out
-			TrianglesPerMesh.ValueSort([](const FGPUProfileInfoPair& A, const FGPUProfileInfoPair& B){ return A.Triangles > B.Triangles; });
-			UE_LOG(LogRHI, Log, TEXT(""));
-			UE_LOG(LogRHI, Log, TEXT("MeshList,TriangleCount,DrawCallCount"));
-			for (auto& Pair : TrianglesPerMesh)
-			{
-				UE_LOG(LogRHI, Log, TEXT("%s,%" INT64_FMT ",%d"), *Pair.Key, Pair.Value.Triangles, Pair.Value.DrawCalls);
-			}
-
-			TrianglesPerMaterial.ValueSort([](const FGPUProfileInfoPair& A, const FGPUProfileInfoPair& B){ return A.Triangles > B.Triangles; });
-			UE_LOG(LogRHI, Log, TEXT(""));
-			UE_LOG(LogRHI, Log, TEXT("MaterialList,TriangleCount,DrawCallCount"));
-			for (auto& Pair : TrianglesPerMaterial)
-			{
-				UE_LOG(LogRHI, Log, TEXT("%s,%" INT64_FMT ",%d"), *Pair.Key, Pair.Value.Triangles, Pair.Value.DrawCalls);
-			}
-
-			TrianglesPerNonMesh.ValueSort([](const FGPUProfileInfoPair& A, const FGPUProfileInfoPair& B){ return A.Triangles > B.Triangles; });
-			UE_LOG(LogRHI, Log, TEXT(""));
-			UE_LOG(LogRHI, Log, TEXT("MiscList,TriangleCount,DrawCallCount"));
-			for (auto& Pair : TrianglesPerNonMesh)
-			{
-				UE_LOG(LogRHI, Log, TEXT("%s,%" INT64_FMT ",%d"), *Pair.Key, Pair.Value.Triangles, Pair.Value.DrawCalls);
-			}
-
-			// See if we want to call out any particularly interesting matches
-			TArray<FString> InterestingSubstrings;
-			GProfileAssetSummaryCallOuts.GetValueOnRenderThread().ParseIntoArray(InterestingSubstrings, TEXT(","), true);
-
-			if (InterestingSubstrings.Num() > 0)
-			{
-				UE_LOG(LogRHI, Log, TEXT(""));
-				UE_LOG(LogRHI, Log, TEXT("Information about specified mesh substring matches (r.ProfileGPU.AssetSummaryCallOuts)"));
-				for (const FString& InterestingSubstring : InterestingSubstrings)
-				{
-					int32 InterestingNumDraws = 0;
-					int64 InterestingNumTriangles = 0;
-
-					for (auto& Pair : TrianglesPerMesh)
-					{
-						if (Pair.Key.Contains(InterestingSubstring))
-						{
-							InterestingNumDraws += Pair.Value.DrawCalls;
-							InterestingNumTriangles += Pair.Value.Triangles;
-						}
-					}
-
-					UE_LOG(LogRHI, Log, TEXT("Matching '%s': %d draw calls, with %" INT64_FMT " tris (%.2f M)"), *InterestingSubstring, InterestingNumDraws, InterestingNumTriangles, InterestingNumTriangles * 1e-6);
-				}
-				UE_LOG(LogRHI, Log, TEXT(""));
-			}
-		}
-	}
-};
-
-/** Recursively dumps stats for each node with a depth first traversal. */
-static void DumpStatsEventNode(FGPUProfilerEventNode* Node, float RootResult, int32 Depth, const FWildcardString& WildcardFilter, bool bParentMatchedFilter, float& ReportedTiming, FGPUProfileStatSummary& Summary)
-{
-	Summary.TotalNumNodes++;
-	ReportedTiming = 0;
-
-	if (Node->NumDraws > 0 || Node->NumDispatches > 0 || Node->Children.Num() > 0 || Summary.bDumpEventLeafNodes)
-	{
-		Summary.TotalNumDraws += Node->NumDraws;
-		// Percent that this node was of the total frame time
-		const float Percent = Node->TimingResult * 100.0f / (RootResult * 1000.0f);
-		const float PercentThreshold = GCVarProfileGPU_ThresholdPercent.GetValueOnRenderThread();
-		const int32 EffectiveDepth = FMath::Max(Depth - 1, 0);
-		const bool bDisplayEvent = (bParentMatchedFilter || WildcardFilter.IsMatch(Node->Name)) && (Percent > PercentThreshold || Summary.bDumpEventLeafNodes);
-
-		if (bDisplayEvent)
-		{
-			FString NodeStats = TEXT("");
-
-			if (Node->NumTotalDraws > 0)
-			{
-				NodeStats = FString::Printf(TEXT("%u %s %u prims %u verts "), Node->NumTotalDraws, Node->NumTotalDraws == 1 ? TEXT("draw") : TEXT("draws"), Node->NumTotalPrimitives, Node->NumTotalVertices);
-			}
-
-			if (Node->NumTotalDispatches > 0)
-			{
-				NodeStats += FString::Printf(TEXT("%u %s"), Node->NumTotalDispatches, Node->NumTotalDispatches == 1 ? TEXT("dispatch") : TEXT("dispatches"));
-			
-				// Cumulative group stats are not meaningful, only include dispatch stats if there was one in the current node
-				if (Node->GroupCount.X > 0 && Node->NumDispatches == 1)
-				{
-					NodeStats += FString::Printf(TEXT(" %u"), Node->GroupCount.X);
-
-					if (Node->GroupCount.Y > 1)
-					{
-						NodeStats += FString::Printf(TEXT("x%u"), Node->GroupCount.Y);
-					}
-
-					if (Node->GroupCount.Z > 1)
-					{
-						NodeStats += FString::Printf(TEXT("x%u"), Node->GroupCount.Z);
-					}
-
-					NodeStats += TEXT(" groups");
-				}
-			}
-
-			// Print information about this node, padded to its depth in the tree
-			UE_LOG(LogRHI, Log, TEXT("%s%4.1f%%%5.2fms   %s %s"), 
-				*FString(TEXT("")).LeftPad(EffectiveDepth * 3), 
-				Percent,
-				Node->TimingResult,
-				*Node->Name,
-				*NodeStats
-				);
-
-			ReportedTiming = Node->TimingResult;
-			Summary.ProcessMatch(Node);
-		}
-
-		struct FCompareGPUProfileNode
-		{
-			EGPUProfileSortMode SortMode;
-			FCompareGPUProfileNode(EGPUProfileSortMode InSortMode)
-				: SortMode(InSortMode)
-			{}
-			FORCEINLINE bool operator()(const FGPUProfilerEventNode* A, const FGPUProfilerEventNode* B) const
-			{
-				switch (SortMode)
-				{
-					case EGPUProfileSortMode::NumPrims:
-						return B->NumTotalPrimitives < A->NumTotalPrimitives;
-					case EGPUProfileSortMode::NumVerts:
-						return B->NumTotalVertices < A->NumTotalVertices;
-					case EGPUProfileSortMode::TimeElapsed:
-					default:
-						return B->TimingResult < A->TimingResult;
-				}
-			}
-		};
-
-		EGPUProfileSortMode SortMode = (EGPUProfileSortMode)FMath::Clamp(GCVarProfileGPU_Sort.GetValueOnRenderThread(), 0, ((int32)EGPUProfileSortMode::Max - 1));
-		if (SortMode != EGPUProfileSortMode::Chronological)
-		{
-			Node->Children.Sort(FCompareGPUProfileNode(SortMode));
-		}
-
-		float TotalChildTime = 0;
-		uint32 TotalChildDraws = 0;
-		for (int32 ChildIndex = 0; ChildIndex < Node->Children.Num(); ChildIndex++)
-		{
-			FGPUProfilerEventNode* ChildNode = Node->Children[ChildIndex];
-
-			// Traverse children			
-			const int32 PrevNumDraws = Summary.TotalNumDraws;
-			float ChildReportedTiming = 0;
-			DumpStatsEventNode(Node->Children[ChildIndex], RootResult, Depth + 1, WildcardFilter, bDisplayEvent, ChildReportedTiming, Summary);
-			const int32 NumChildDraws = Summary.TotalNumDraws - PrevNumDraws;
-
-			TotalChildTime += ChildReportedTiming;
-			TotalChildDraws += NumChildDraws;
-		}
-
-		const float UnaccountedTime = FMath::Max(Node->TimingResult - TotalChildTime, 0.0f);
-		const float UnaccountedPercent = UnaccountedTime * 100.0f / (RootResult * 1000.0f);
-
-		// Add an 'Other Children' node if necessary to show time spent in the current node that is not in any of its children
-		if (bDisplayEvent && Node->Children.Num() > 0 && TotalChildDraws > 0 && (UnaccountedPercent > 2.0f || UnaccountedTime > .2f))
-		{
-			UE_LOG(LogRHI, Log, TEXT("%s%4.1f%%%5.2fms   Other Children"), 
-				*FString(TEXT("")).LeftPad((EffectiveDepth + 1) * 3), 
-				UnaccountedPercent,
-				UnaccountedTime);
-		}
-	}
-}
-
-#if !UE_BUILD_SHIPPING
-
-/**
- * Converts GPU profile data to Visualizer data
- *
- * @param InProfileData GPU profile data
- * @param OutVisualizerData Visualizer data
- */
-static TSharedPtr< FVisualizerEvent > CreateVisualizerDataRecursively( const TRefCountPtr< class FGPUProfilerEventNode >& InNode, TSharedPtr< FVisualizerEvent > InParentEvent, const double InStartTimeMs, const double InTotalTimeMs )
-{
-	TSharedPtr< FVisualizerEvent > VisualizerEvent( new FVisualizerEvent( InStartTimeMs / InTotalTimeMs, InNode->TimingResult / InTotalTimeMs, InNode->TimingResult, 0, InNode->Name ) );
-	VisualizerEvent->ParentEvent = InParentEvent;
-
-	double ChildStartTimeMs = InStartTimeMs;
-	for( int32 ChildIndex = 0; ChildIndex < InNode->Children.Num(); ChildIndex++ )
-	{
-		TRefCountPtr< FGPUProfilerEventNode > ChildNode = InNode->Children[ ChildIndex ];
-		TSharedPtr< FVisualizerEvent > ChildEvent = CreateVisualizerDataRecursively( ChildNode, VisualizerEvent, ChildStartTimeMs, InTotalTimeMs );
-		VisualizerEvent->Children.Add( ChildEvent );
-
-		ChildStartTimeMs += ChildNode->TimingResult;
-	}
-
-	return VisualizerEvent;
-}
-
-/**
- * Converts GPU profile data to Visualizer data
- *
- * @param InProfileData GPU profile data
- * @param OutVisualizerData Visualizer data
- */
-static TSharedPtr< FVisualizerEvent > CreateVisualizerData( const TArray<TRefCountPtr<class FGPUProfilerEventNode> >& InProfileData )
-{
-	// Calculate total time first
-	double TotalTimeMs = 0.0;
-	for( int32 Index = 0; Index < InProfileData.Num(); ++Index )
-	{
-		TotalTimeMs += InProfileData[ Index ]->TimingResult;
-	}
-	
-	// Assumption: InProfileData contains only one (root) element. Otherwise an extra FVisualizerEvent root event is required.
-	TSharedPtr< FVisualizerEvent > DummyRoot;
-	// Recursively create visualizer event data.
-	TSharedPtr< FVisualizerEvent > StatEvents( CreateVisualizerDataRecursively( InProfileData[0], DummyRoot, 0.0, TotalTimeMs ) );
-	return StatEvents;
-}
-
-#endif
-
-void FGPUProfilerEventNodeFrame::DumpEventTree()
-{
-	if (EventTree.Num() > 0)
-	{
-		float RootResult = GetRootTimingResults();
-
-		FString ConfigString;
-
-		if (GCVarProfileGPU_Root.GetValueOnRenderThread() != TEXT("*"))
-		{
-			ConfigString += FString::Printf(TEXT("Root filter: %s "), *GCVarProfileGPU_Root.GetValueOnRenderThread());
-		}
-
-		if (GCVarProfileGPU_ThresholdPercent.GetValueOnRenderThread() > 0.0f)
-		{
-			ConfigString += FString::Printf(TEXT("Threshold: %.2f%% "), GCVarProfileGPU_ThresholdPercent.GetValueOnRenderThread());
-		}
-
-		if (ConfigString.Len() > 0)
-		{
-			ConfigString = FString(TEXT(", ")) + ConfigString;
-		}
-
-		UE_LOG(LogRHI, Log, TEXT("Perf marker hierarchy, total GPU time %.2fms%s"), RootResult * 1000.0f, *ConfigString);
-		UE_LOG(LogRHI, Log, TEXT(""));
-
-		// Display a warning if this is a GPU profile and the GPU was profiled with v-sync enabled
-		FText VsyncEnabledWarningText = FText::GetEmpty();
-		static IConsoleVariable* CVSyncVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VSync"));
-		if (CVSyncVar->GetInt() != 0 && !PlatformDisablesVSync())
-		{
-			VsyncEnabledWarningText = LOCTEXT("GpuProfileVsyncEnabledWarning", "WARNING: This GPU profile was captured with v-sync enabled.  V-sync wait time may show up in any bucket, and as a result the data in this profile may be skewed. Please profile with v-sync disabled to obtain the most accurate data.");
-			UE_LOG(LogRHI, Log, TEXT("%s"), *(VsyncEnabledWarningText.ToString()));
-		}
-
-		LogDisjointQuery();
-
-		TMap<FString, FGPUProfilerEventNodeStats> EventHistogram;
-		for (int32 BaseNodeIndex = 0; BaseNodeIndex < EventTree.Num(); BaseNodeIndex++)
-		{
-			GatherStatsEventNode(EventTree[BaseNodeIndex], 0, EventHistogram);
-		}
-
-		FString RootWildcardString = GCVarProfileGPU_Root.GetValueOnRenderThread();
-		FWildcardString RootWildcard(RootWildcardString);
-
-		FGPUProfileStatSummary Summary;
-		for (int32 BaseNodeIndex = 0; BaseNodeIndex < EventTree.Num(); BaseNodeIndex++)
-		{
-			float Unused = 0;
-			DumpStatsEventNode(EventTree[BaseNodeIndex], RootResult, 0, RootWildcard, false, Unused, /*inout*/ Summary);
-		}
-		Summary.PrintSummary();
-
-		const bool bShowHistogram = GProfileShowEventHistogram.GetValueOnRenderThread() != 0;
-
-		if (RootWildcardString == TEXT("*") && bShowHistogram)
-		{
-			struct FNodeStatsCompare
-			{
-				/** Sorts nodes by descending durations. */
-				FORCEINLINE bool operator()(const FGPUProfilerEventNodeStats& A, const FGPUProfilerEventNodeStats& B) const
-				{
-					return B.TimingResult < A.TimingResult;
-				}
-			};
-
-			// Sort descending based on node duration
-			EventHistogram.ValueSort( FNodeStatsCompare() );
-
-			// Log stats about the node histogram
-			UE_LOG(LogRHI, Log, TEXT("Node histogram %u buckets"), EventHistogram.Num());
-
-			// bad: reading on render thread but we don't support ECVF_RenderThreadSafe on strings yet
-			// It's very unlikely to cause a problem as the cvar is only changes by the user.
-			FString WildcardString = GProfileGPUPatternCVar.GetValueOnRenderThread();
-
-			FGPUProfilerEventNodeStats Sum;
-
-			const float ThresholdInMS = 5.0f;
-
-			if(WildcardString == FString(TEXT("*")))
-			{
-				// disable Wildcard functionality
-				WildcardString.Empty();
-			}
-
-			if(WildcardString.IsEmpty())
-			{
-				UE_LOG(LogRHI, Log, TEXT(" r.ProfileGPU.Pattern = '*' (using threshold of %g ms)"), ThresholdInMS);
-			}
-			else
-			{
-				UE_LOG(LogRHI, Log, TEXT(" r.ProfileGPU.Pattern = '%s' (not using time threshold)"), *WildcardString);
-			}
-
-			FWildcardString Wildcard(WildcardString);
-
-			int32 NumNotShown = 0;
-			for (TMap<FString, FGPUProfilerEventNodeStats>::TIterator It(EventHistogram); It; ++It)
-			{
-				const FGPUProfilerEventNodeStats& NodeStats = It.Value();
-
-				bool bDump = NodeStats.TimingResult > RootResult * ThresholdInMS;
-
-				if(!Wildcard.IsEmpty())
-				{
-					// if a Wildcard string was specified, we want to always dump all entries
-					bDump = Wildcard.IsMatch(*It.Key());
-				}
-
-				if (bDump)
-				{
-					UE_LOG(LogRHI, Log, TEXT("   %.2fms   %s   Events %u   Draws %u"), NodeStats.TimingResult, *It.Key(), NodeStats.NumEvents, NodeStats.NumDraws);
-					Sum += NodeStats;
-				}
-				else
-				{
-					NumNotShown++;
-				}
-			}
-
-			UE_LOG(LogRHI, Log, TEXT("   Total %.2fms   Events %u   Draws %u,    %u buckets not shown"), 
-				Sum.TimingResult, Sum.NumEvents, Sum.NumDraws, NumNotShown);
-		}
-
-#if !UE_BUILD_SHIPPING
-		// Create and display profile visualizer data
-		if (RHIConfig::ShouldShowProfilerAfterProfilingGPU())
-		{
-
-		// execute on main thread
-			{
-				struct FDisplayProfilerVisualizer
-				{
-					void Thread( TSharedPtr<FVisualizerEvent> InVisualizerData, const FText InVsyncEnabledWarningText )
-					{
-						static FName ProfileVisualizerModule(TEXT("ProfileVisualizer"));			
-						if (FModuleManager::Get().IsModuleLoaded(ProfileVisualizerModule))
-						{
-							IProfileVisualizerModule& ProfileVisualizer = FModuleManager::GetModuleChecked<IProfileVisualizerModule>(ProfileVisualizerModule);
-							// Display a warning if this is a GPU profile and the GPU was profiled with v-sync enabled (otherwise InVsyncEnabledWarningText is empty)
-							ProfileVisualizer.DisplayProfileVisualizer( InVisualizerData, TEXT("GPU"), InVsyncEnabledWarningText, FLinearColor::Red );
-						}
-					}
-				} DisplayProfilerVisualizer;
-
-				TSharedPtr<FVisualizerEvent> VisualizerData = CreateVisualizerData( EventTree );
-
-				DECLARE_CYCLE_STAT(TEXT("FSimpleDelegateGraphTask.DisplayProfilerVisualizer"),
-					STAT_FSimpleDelegateGraphTask_DisplayProfilerVisualizer,
-					STATGROUP_TaskGraphTasks);
-
-				FSimpleDelegateGraphTask::CreateAndDispatchWhenReady(
-					FSimpleDelegateGraphTask::FDelegate::CreateRaw(&DisplayProfilerVisualizer, &FDisplayProfilerVisualizer::Thread, VisualizerData, VsyncEnabledWarningText),
-					GET_STATID(STAT_FSimpleDelegateGraphTask_DisplayProfilerVisualizer), nullptr, ENamedThreads::GameThread
-				);
-			}
-
-			
-		}
-#endif
-	}
-}
-
-void FGPUProfiler::PushEvent(const TCHAR* Name, FColor Color)
-{
-	if (bTrackingEvents)
-	{
-		check(StackDepth >= 0);
-		StackDepth++;
-
-		check(IsInRenderingThread() || IsInRHIThread());
-		if (CurrentEventNode)
-		{
-			// Add to the current node's children
-			CurrentEventNode->Children.Add(CreateEventNode(Name, CurrentEventNode));
-			CurrentEventNode = CurrentEventNode->Children.Last();
-		}
-		else
-		{
-			// Add a new root node to the tree
-			CurrentEventNodeFrame->EventTree.Add(CreateEventNode(Name, NULL));
-			CurrentEventNode = CurrentEventNodeFrame->EventTree.Last();
-		}
-
-		check(CurrentEventNode);
-		// Start timing the current node
-		CurrentEventNode->StartTiming();
-	}
-}
-
-void FGPUProfiler::PopEvent()
-{
-	if (bTrackingEvents)
-	{
-		check(StackDepth >= 1);
-		StackDepth--;
-
-		check(CurrentEventNode && (IsInRenderingThread() || IsInRHIThread()));
-		// Stop timing the current node and move one level up the tree
-		CurrentEventNode->StopTiming();
-		CurrentEventNode = CurrentEventNode->Parent;
-	}
-}
-
-/** Whether GPU timing measurements are supported by the driver. */
-bool FGPUTiming::GIsSupported = false;
-
-/** Frequency for the timing values, in number of ticks per seconds, or 0 if the feature isn't supported. */
-TStaticArray<uint64, MAX_NUM_GPUS> FGPUTiming::GTimingFrequency(InPlace, 0);
-
-/**
-* Two timestamps performed on GPU and CPU at nearly the same time.
-* This can be used to visualize GPU and CPU timing events on the same timeline.
-*/
-TStaticArray<FGPUTimingCalibrationTimestamp, MAX_NUM_GPUS> FGPUTiming::GCalibrationTimestamp;
-
-/** Whether the static variables have been initialized. */
-bool FGPUTiming::GAreGlobalsInitialized = false;
-
+#if UE_BUILD_SHIPPING
+	CSV_DEFINE_CATEGORY(DrawCall, false);
 #else
+	CSV_DEFINE_CATEGORY(DrawCall, true);
+#endif
 
 namespace UE::RHI::GPUProfiler
 {
+	FEvent::FFrameBoundary::FFrameBoundary(ERHIPipeline Pipeline, FRHIEndFrameArgs const& Args, uint64 CPUTimestamp)
+		: CPUTimestamp     (CPUTimestamp)
+		, FrameNumber	   (Args.FrameNumber)
+		, bProfileNextFrame(Args.bProfileNextFrame)
+	#if STATS
+		, bStatsFrameSet   (Args.StatsFrame.IsSet())
+		, StatsFrame       (Args.StatsFrame.IsSet() ? *Args.StatsFrame : 0)
+	#endif
+	#if WITH_RHI_BREADCRUMBS
+		, Breadcrumb	   ((Pipeline != ERHIPipeline::None) ? Args.GPUBreadcrumbs[Pipeline] : nullptr)
+	#endif
+	{}
+
 	TLockFreePointerListUnordered<void, PLATFORM_CACHE_LINE_SIZE> FEventStream::FChunk::MemoryPool;
 
-	static TArray<FEventSink*>& GetSinks()
+	FEvent const* FEventStream::Peek() const
 	{
-		static TArray<FEventSink*> Sinks;
-		return Sinks;
-	}
-
-	FEventSink::FEventSink()
-	{
-		GetSinks().Add(this);
-	}
-
-	FEventSink::~FEventSink()
-	{
-		GetSinks().RemoveSingle(this);
-	}
-
-	void ProcessEvents(TArrayView<FEventStream> EventStreams)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UE::RHI::GPUProfiler::ProcessEvents);
-
-		TArray<TSharedRef<FEventStream>> SharedStreams;
-		SharedStreams.Reserve(EventStreams.Num());
-
-		for (FEventStream& Stream : EventStreams)
+		if (!First)
 		{
-			if (!Stream.IsEmpty())
-			{
-				SharedStreams.Emplace(MakeShared<FEventStream>(MoveTemp(Stream)));
-			}
+			return nullptr;
 		}
 
-		if (SharedStreams.Num())
-		{
-			for (FEventSink* Sink : GetSinks())
-			{
-				Sink->ProcessStreams(SharedStreams);
-			}
-		}
+		return First->GetElement(First->Header.Iter);
 	}
 
-	void InitializeQueues(TConstArrayView<FQueue> Queues)
+	void FEventStream::Pop()
 	{
-		for (FEventSink* Sink : GetSinks())
+		++First->Header.Iter;
+
+		if (First->Header.Iter == First->Header.Num)
 		{
-			Sink->InitializeQueues(Queues);
+			FChunk* Next = First->Header.Next;
+			if (!Next)
+			{
+				check(First == Current);
+				Current = nullptr;
+			}
+
+			delete First;
+			First = Next;
+
+			check(!First || (First->Header.Iter == 0 && First->Header.Num > 0));
+		}
+		else
+		{
+			check(First->Header.Iter < First->Header.Num);
 		}
 	}
 
@@ -876,6 +248,11 @@ namespace UE::RHI::GPUProfiler
 				return FPlatformTime::ToMilliseconds64(BusyCycles);
 			}
 
+			double GetWaitMilliseconds() const
+			{
+				return FPlatformTime::ToMilliseconds64(WaitCycles);
+			}
+
 			bool HasWork() const
 			{
 				return NumDraws > 0 || NumDispatches > 0;
@@ -925,8 +302,6 @@ namespace UE::RHI::GPUProfiler
 	struct FTable
 	{
 		bool const bUnicodeOutput;
-		bool const bShowHeader;
-		bool const bShowEmptyQueues;
 		bool const bShowStats;
 		bool const bShowPercent;
 		bool const bShowInclusive;
@@ -934,8 +309,6 @@ namespace UE::RHI::GPUProfiler
 
 		FTable()
 			: bUnicodeOutput  (GCVarProfileGPU_UnicodeOutput    .GetValueOnAnyThread())
-			, bShowHeader     (GCVarProfileGPU_ShowHeader       .GetValueOnAnyThread())
-			, bShowEmptyQueues(GCVarProfileGPU_ShowEmptyQueues  .GetValueOnAnyThread())
 			, bShowStats      (GCVarProfileGPU_ShowStats        .GetValueOnAnyThread())
 			, bShowPercent    (GCVarProfileGPU_ShowPercentColumn.GetValueOnAnyThread())
 			, bShowInclusive  (GCVarProfileGPU_ShowInclusive    .GetValueOnAnyThread())
@@ -1424,7 +797,7 @@ namespace UE::RHI::GPUProfiler
 	// Per queue GPU stats
 
 	// Total busy time on the current queue. StatName == "Unaccounted" is used by the Csv profiler
-	static FGPUStat GPUStat_Total(TEXT("Unaccounted"), TEXT("Queue Total"));
+	static FGPUStat GPUStat_Total(TEXT("Unaccounted"), TEXT("Queue Total"), nullptr);
 #endif
 
 #if STATS
@@ -1466,9 +839,9 @@ namespace UE::RHI::GPUProfiler
 		switch (Type)
 		{
 		default: checkNoEntry(); [[fallthrough]];
-		case EType::Busy: return Instance.Busy; break;
-		case EType::Wait: return Instance.Wait; break;
-		case EType::Idle: return Instance.Idle; break;
+		case EType::Busy: return Instance.Busy;
+		case EType::Wait: return Instance.Wait;
+		case EType::Idle: return Instance.Idle;
 		}
 	}
 
@@ -1514,8 +887,7 @@ namespace UE::RHI::GPUProfiler
 
 #endif
 
-	// Handles computing the "stat unit" GPU time, "stat gpu" stats, and "profilegpu".
-	struct FGPUProfilerSink_StatSystem final : public FEventSink
+	struct FGPUProfiler
 	{
 		class FTimestampStream
 		{
@@ -1651,7 +1023,7 @@ namespace UE::RHI::GPUProfiler
 			}
 
 		#if HAS_GPU_STATS
-			void EmitResults(FQueue Queue, FGPUStat& GPUStat
+			void EmitResults(FQueue Queue, FGPUStat& GPUStat, TSet<FGPUStat*>& OutStatsToDelete
 			#if STATS
 				, FEndOfPipeStats* Stats
 			#endif
@@ -1661,13 +1033,16 @@ namespace UE::RHI::GPUProfiler
 			) const
 			{
 			#if STATS
-				Stats->AddMessage(GPUStat.GetStatId(Queue, FGPUStat::EType::Busy).GetName(), EStatOperation::Set, FPlatformTime::ToMilliseconds64(Inclusive.BusyCycles));
-				Stats->AddMessage(GPUStat.GetStatId(Queue, FGPUStat::EType::Idle).GetName(), EStatOperation::Set, FPlatformTime::ToMilliseconds64(Inclusive.IdleCycles));
-				Stats->AddMessage(GPUStat.GetStatId(Queue, FGPUStat::EType::Wait).GetName(), EStatOperation::Set, FPlatformTime::ToMilliseconds64(Inclusive.WaitCycles));
+				if (GPUStat.bEmitToEngineStats)
+				{
+					Stats->AddMessage(GPUStat.GetStatId(Queue, FGPUStat::EType::Busy).GetName(), EStatOperation::Set, FPlatformTime::ToMilliseconds64(Inclusive.BusyCycles));
+					Stats->AddMessage(GPUStat.GetStatId(Queue, FGPUStat::EType::Idle).GetName(), EStatOperation::Set, FPlatformTime::ToMilliseconds64(Inclusive.IdleCycles));
+					Stats->AddMessage(GPUStat.GetStatId(Queue, FGPUStat::EType::Wait).GetName(), EStatOperation::Set, FPlatformTime::ToMilliseconds64(Inclusive.WaitCycles));
+				}
 			#endif
 
 			#if CSV_PROFILER_STATS
-				if (CsvProfiler && Queue.Type == FQueue::EType::Graphics && Queue.Index == 0)
+				if (GPUStat.bEmitToEngineStats && CsvProfiler && Queue.Type == FQueue::EType::Graphics && Queue.Index == 0)
 				{
 					if (!GPUStat.CsvStat.IsSet())
 					{
@@ -1692,13 +1067,54 @@ namespace UE::RHI::GPUProfiler
 					CsvProfiler->RecordEndOfPipeCustomStat(GPUStat.CsvStat->Name, GPUStat.CsvStat->CategoryIndex, FPlatformTime::ToMilliseconds64(TotalCycles), ECsvCustomStatOp::Set);
 				}
 			#endif
+
+				if (GPUStat.OnTimingResults(Queue, FPlatformTime::ToMilliseconds64(Inclusive.BusyCycles), FPlatformTime::ToMilliseconds64(Inclusive.IdleCycles), FPlatformTime::ToMilliseconds64(Inclusive.WaitCycles)) == FGPUStat::EOnTimingResultsAction::Delete)
+				{
+					OutStatsToDelete.Add(&GPUStat);
+				}
 			}
 		#endif
 		};
 
-		struct FQueueTimestamps
+		struct FQueueDrawStats
 		{
-			FTimestampStream Queue;
+		#if HAS_GPU_STATS
+			// The +1 is for "uncategorised"
+			static constexpr int32 NumCategories = FRHIDrawStatsCategory::MAX_DRAWCALL_CATEGORY + 1;
+		#else
+			static constexpr int32 NumCategories = 1;
+		#endif
+
+			static constexpr int32 NoCategory = NumCategories - 1;
+			FEvent::FStats Categories[NumCategories];
+
+			void AddStats(FEvent::FStats const& Event, FRHIDrawStatsCategory const* Category)
+			{
+				uint32 CategoryIndex = Category ? Category->Index : NoCategory;
+				Categories[CategoryIndex] += Event;
+			}
+
+			FQueueDrawStats() = default;
+			FQueueDrawStats(FQueueDrawStats&& Other)
+			{
+				FMemory::Memcpy(Categories, Other.Categories, sizeof(Categories));
+				FMemory::Memzero(Other.Categories, sizeof(Categories));
+			}
+
+			FQueueDrawStats& operator += (FQueueDrawStats const& RHS)
+			{
+				for (int32 Index = 0; Index < NumCategories; ++Index)
+				{
+					Categories[Index] += RHS.Categories[Index];
+				}
+
+				return *this;
+			}
+		};
+
+		struct FQueueFrameState
+		{
+			FTimestampStream Timestamps;
 			FStatState WholeQueueStat;
 
 			uint64 CPUFrameBoundary = 0;
@@ -1706,8 +1122,10 @@ namespace UE::RHI::GPUProfiler
 			// Used to override the GPU time calculation for this queue, if an FFrameTime event is in the stream
 			TOptional<uint64> TotalBusyCycles;
 
+			FQueueDrawStats DrawStats;
+
 		#if WITH_RHI_BREADCRUMBS
-			TMap<FRHIBreadcrumbData_Stats, FStatState> Stats;
+			TMap<UE::RHI::GPUProfiler::FGPUStat*, FStatState> Stats;
 		#endif
 		};
 
@@ -1723,7 +1141,7 @@ namespace UE::RHI::GPUProfiler
 			uint64 Value = 0;
 		};
 
-		struct FFrameState : TMap<FQueue, FQueueTimestamps>
+		struct FFrameState : TMap<FQueue, FQueueFrameState>
 		{
 		#if STATS
 			TOptional<int64> StatsFrame;
@@ -1733,7 +1151,7 @@ namespace UE::RHI::GPUProfiler
 		struct FQueueState
 		{
 			FQueue const Queue;
-			TSpscQueue<FEventSink::FIterator> PendingStreams;
+			FEventStream EventStream;
 
 			// Array of fence signal history. Events are kept until all queues have processed events
 			// later than the CPU timestamps of these signals. The old events are then trimmed.
@@ -1745,17 +1163,17 @@ namespace UE::RHI::GPUProfiler
 			// The GPU timestamp of the last event processed.
 			uint64 LastGPUCycles = 0;
 
-			FQueueTimestamps Timestamps;
+			FQueueFrameState QueueFrameState;
 
 			bool bBusy = false;
-
 			bool bWasTraced = false;
 
 		#if WITH_RHI_BREADCRUMBS
-			TMap<FRHIBreadcrumbData_Stats, int32> ActiveStats;
-			TArray<FRHIBreadcrumbData_Stats> ActiveStatsStack;
-			FRHIBreadcrumbNodeRef Breadcrumb {};
+			TMap<UE::RHI::GPUProfiler::FGPUStat*, int32> ActiveStats;
+			TArray<UE::RHI::GPUProfiler::FGPUStat*> ActiveStatsStack;
 		#endif
+
+			TArray<FRHIDrawStatsCategory const*> DrawStatsStack { nullptr };
 
 		#if WITH_PROFILEGPU
 			struct
@@ -1797,12 +1215,11 @@ namespace UE::RHI::GPUProfiler
 
 				void LogTree(FQueueState const& QueueState, uint32 FrameNumber) const
 				{
-					FTable Table;
-
 					EGPUProfileSortMode SortMode = (EGPUProfileSortMode)FMath::Clamp(GCVarProfileGPU_Sort.GetValueOnAnyThread(), 0, ((int32)EGPUProfileSortMode::Max - 1));
 					FWildcardString RootWildcard(GCVarProfileGPU_Root.GetValueOnAnyThread());
 					const bool bShowEmptyNodes = GCVarProfileGPU_ShowLeafEvents.GetValueOnAnyThread();
 					const double PercentThreshold = FMath::Clamp(GCVarProfileGPU_ThresholdPercent.GetValueOnAnyThread(), 0.0f, 100.0f);
+					const bool bGraphicsPipeline = QueueState.Queue.Type == FQueue::EType::Graphics;
 
 					if (SortMode != EGPUProfileSortMode::Chronological)
 					{
@@ -1821,10 +1238,28 @@ namespace UE::RHI::GPUProfiler
 						}
 					}
 
+					bool bHasRows = false;
+					const bool bTableFormatting = GCVarProfileGPU_TableFormatting.GetValueOnAnyThread() != 0;
+
+					FTable Table;
+					FString NodeOutput;
+					double FrameInclusiveTime = 0.0;
+					
+					if (First)
+					{
+						FrameInclusiveTime = First->Inclusive.GetBusyMilliseconds();
+
+						if (bGraphicsPipeline)
+						{
+							FrameInclusiveTime += First->Inclusive.GetWaitMilliseconds();
+						}
+					}
+
 					auto Recurse = [&](auto& Recurse, FNode* Root, FNode* CurrentNode, bool bParentMatchedFilter, int32 Level) -> bool
 					{
 						// Percent that this node was of the total frame time
-						const double Percent = Root ? (CurrentNode->Inclusive.GetBusyMilliseconds() / Root->Inclusive.GetBusyMilliseconds()) * 100.0 : 100.0;
+						const double WaitMilliseconds = bGraphicsPipeline ? CurrentNode->Inclusive.GetWaitMilliseconds() : 0.0;
+						const double Percent = ((CurrentNode->Inclusive.GetBusyMilliseconds() + WaitMilliseconds) / FrameInclusiveTime) * 100.0;
 
 						// Filter nodes according to cvar settings
 						const bool bAboveThreshold = Percent >= PercentThreshold;
@@ -1832,7 +1267,7 @@ namespace UE::RHI::GPUProfiler
 						const bool bHasWork = bShowEmptyNodes || CurrentNode->Inclusive.HasWork();
 
 						const bool bDisplayEvent = bNameMatches && bHasWork && bAboveThreshold;
-			
+
 						if (bDisplayEvent)
 						{
 							if (Root == nullptr)
@@ -1840,13 +1275,24 @@ namespace UE::RHI::GPUProfiler
 								Root = CurrentNode;
 							}
 
-							Table.AddRow(
-								Root,
-								CurrentNode->Inclusive,
-								CurrentNode->Exclusive,
-								CurrentNode->Name,
-								Level
-							);
+							if (bTableFormatting)
+							{
+								Table.AddRow(
+									Root,
+									CurrentNode->Inclusive,
+									CurrentNode->Exclusive,
+									CurrentNode->Name,
+									Level);
+							}
+							else
+							{
+								NodeOutput += FString::Printf(TEXT("%s%4.1f%% %5.2fms%s   %s\n"),
+									*FString().LeftPad(Level * 3),
+									Percent,
+									CurrentNode->Inclusive.GetBusyMilliseconds(),
+									WaitMilliseconds > 0 && (CurrentNode->Children.Num() == 0 || CurrentNode == First) ? *FString::Printf(TEXT(" + %2.2f Wait"), WaitMilliseconds) : TEXT(""),
+									*CurrentNode->Name);
+							}
 						}
 
 						FNode::FStats OtherChildrenInclusive;
@@ -1867,19 +1313,34 @@ namespace UE::RHI::GPUProfiler
 
 						if (bDisplayEvent && NumHiddenChildren > 0)
 						{
-							// Don't show the "other children" node if their total inclusive time is still below the percent threshold
-							if ((double(OtherChildrenInclusive.BusyCycles) / Root->Inclusive.BusyCycles) >= PercentThreshold)
+							const double OtherChildrenInclusiveWaitMs = bGraphicsPipeline ? FPlatformTime::ToMilliseconds64(OtherChildrenInclusive.WaitCycles) : 0.0;
+							const double OtherChildrenInclusiveMs = FPlatformTime::ToMilliseconds64(OtherChildrenInclusive.BusyCycles) + OtherChildrenInclusiveWaitMs;
+							const double OtherChildrenPercent = (OtherChildrenInclusiveMs / FrameInclusiveTime) * 100.0;
+							// Show the "other children" node if their total inclusive time is above the threshold
+							if (OtherChildrenPercent >= PercentThreshold)
 							{
-								Table.AddRow(
-									Root,
-									OtherChildrenInclusive,
-									OtherChildrenExclusive,
-									FString::Printf(TEXT("%d Other %s"), NumHiddenChildren, NumHiddenChildren >= 2 ? TEXT("Children") : TEXT("Child")),
-									Level + 1
-								);
+								if (bTableFormatting)
+								{
+									Table.AddRow(
+										Root,
+										OtherChildrenInclusive,
+										OtherChildrenExclusive,
+										FString::Printf(TEXT("%d Other %s"), NumHiddenChildren, NumHiddenChildren >= 2 ? TEXT("Children") : TEXT("Child")),
+										Level + 1
+									);
+								}
+								else
+								{
+									NodeOutput += FString::Printf(TEXT("%s%4.1f%% %5.2fms%s   %d Other Children\n"),
+										*FString().LeftPad(Level * 3),
+										OtherChildrenPercent,
+										OtherChildrenInclusiveMs,
+										OtherChildrenInclusiveWaitMs > 0 ? *FString::Printf(TEXT(" + %2.2f Wait"), OtherChildrenInclusiveWaitMs) : TEXT(""),
+										NumHiddenChildren);
+								}
 							}
 						}
-			
+
 						return bDisplayEvent;
 					};
 
@@ -1890,7 +1351,7 @@ namespace UE::RHI::GPUProfiler
 					}
 
 					FString Header;
-					if (Table.bShowHeader)
+					if (GCVarProfileGPU_ShowHeader.GetValueOnAnyThread() != 0)
 					{
 						Header = FString::Printf(
 							TEXT("    - %-30s: %.2fms\n")
@@ -1899,7 +1360,7 @@ namespace UE::RHI::GPUProfiler
 							TEXT("    - %-30s: %s\n")
 							TEXT("\n")
 							, TEXT("Frame Time")
-							, First ? First->Inclusive.GetBusyMilliseconds() : 0.0
+							, First ? (First->Inclusive.GetBusyMilliseconds() + (bGraphicsPipeline ? First->Inclusive.GetWaitMilliseconds() : 0.0)) : 0.0
 							, *IConsoleManager::Get().FindConsoleObjectName(GCVarProfileGPU_Root.AsVariable())
 							, *RootWildcard
 							, *IConsoleManager::Get().FindConsoleObjectName(GCVarProfileGPU_ThresholdPercent.AsVariable())
@@ -1909,38 +1370,59 @@ namespace UE::RHI::GPUProfiler
 						);
 					}
 
-					FString GPUString = FString::Printf(TEXT("Frame %d - %s %d - GPU %d")
-						, FrameNumber
+					FString PipelineString = FString::Printf(TEXT("%s pipeline %d - GPU %d")
 						, QueueState.Queue.GetTypeString()
 						, QueueState.Queue.Index
 						, QueueState.Queue.GPU
 					);
 
-					FString Final = FString::Printf(
-						TEXT("\n")
-						TEXT("GPU Profile for %s\n")
-						TEXT("\n")
-						TEXT("%s")
-						TEXT("%s")
-						, *GPUString
-						, *Header
-						, Table.HasRows() ? *Table.ToString() : TEXT("    No recorded work for this queue.\n")
-					);
+					bool bShowQueue = false;
 
-					if (Table.HasRows() || Table.bShowEmptyQueues)
+					if (bTableFormatting)
+					{
+						NodeOutput = Table.HasRows() ? *Table.ToString() : TEXT("    No recorded work for this queue.\n");
+						bShowQueue = Table.HasRows()  || GCVarProfileGPU_ShowEmptyQueues.GetValueOnAnyThread() != 0;
+					}
+					else
+					{
+						bShowQueue = NodeOutput.Len() > 0;
+					}
+
+					FString Final;
+
+					if (bGraphicsPipeline)
+					{
+						Final = FString::Printf(
+							TEXT("\n")
+							TEXT("GPU Profile for Frame %d - %s\n")
+							TEXT("\n")
+							TEXT("%s")
+							TEXT("%s")
+							, FrameNumber
+							, *PipelineString
+							, *Header
+							, *NodeOutput
+						);
+					}
+					else
+					{
+						Final = FString::Printf(TEXT("%s\n\n%s"), *PipelineString, *NodeOutput);
+					}
+
+					if (bShowQueue)
 					{
 						TArray<FString> Lines;
 						Final.ParseIntoArrayLines(Lines, false);
 
 						for (FString const& Line : Lines)
 						{
-							UE_LOG(LogRHI, Display, TEXT("%s"), *Line);
+							UE_LOGF(LogRHI, Display, "%ls", *Line);
 						}
 					}
 
 				#if !UE_BUILD_SHIPPING
 					// Create and display profile visualizer data for the graphics queue
-					if (GCVarProfileGPU_ShowUI.GetValueOnAnyThread() && QueueState.Queue.Type == FQueue::EType::Graphics && Table.HasRows())
+					if (GCVarProfileGPU_ShowUI.GetValueOnAnyThread() && bGraphicsPipeline && bShowQueue)
 					{
 						// Count the total number of exclusive cycles in the frame. Needed to draw the horizontal bars in the visualizer.
 						uint64 TotalBusyCycles = 0;
@@ -1981,11 +1463,11 @@ namespace UE::RHI::GPUProfiler
 
 						// Launch the visualizer on the game thread
 						FFunctionGraphTask::CreateAndDispatchWhenReady([
-							Title = GPUString,
+							Title = PipelineString,
 							VisualizerData = BuildData(BuildData, First, nullptr)
 						]
 						{
-							static FName ProfileVisualizerModule(TEXT("ProfileVisualizer"));
+							static FName ProfileVisualizerModule("ProfileVisualizer");
 							if (FModuleManager::Get().IsModuleLoaded(ProfileVisualizerModule))
 							{
 								IProfileVisualizerModule& ProfileVisualizer = FModuleManager::GetModuleChecked<IProfileVisualizerModule>(ProfileVisualizerModule);
@@ -2001,6 +1483,7 @@ namespace UE::RHI::GPUProfiler
 
 			FQueueState(FQueue const& Queue)
 				: Queue(Queue)
+				, EventStream(Queue)
 			{}
 
 			void ResolveSignal(FEvent::FSignalFence const& Event)
@@ -2059,7 +1542,7 @@ namespace UE::RHI::GPUProfiler
 				// Apply the timings to all active stats
 				for (auto const& [Stat, RefCount] : ActiveStats)
 				{
-					FStatState& State = Timestamps.Stats.FindChecked(Stat);
+					FStatState& State = QueueFrameState.Stats.FindChecked(Stat);
 					State.Inclusive.Accumulate(Busy, Wait, Idle);
 
 					if (ActiveStatsStack.Num() > 0 && ActiveStatsStack.Last() == Stat)
@@ -2071,10 +1554,10 @@ namespace UE::RHI::GPUProfiler
 				if (ActiveStatsStack.Num() == 0)
 			#endif
 				{
-					Timestamps.WholeQueueStat.Exclusive.Accumulate(Busy, Wait, Idle);
+					QueueFrameState.WholeQueueStat.Exclusive.Accumulate(Busy, Wait, Idle);
 				}
 
-				Timestamps.WholeQueueStat.Inclusive.Accumulate(Busy, Wait, Idle);
+				QueueFrameState.WholeQueueStat.Inclusive.Accumulate(Busy, Wait, Idle);
 
 			#if WITH_PROFILEGPU
 				for (FNode* Node = Profile.Current; Node; Node = Node->Parent)
@@ -2091,7 +1574,7 @@ namespace UE::RHI::GPUProfiler
 
 			void BeginWork(FEvent::FBeginWork const& Event)
 			{
-				Timestamps.Queue.AddTimestamp(Event.GPUTimestampTOP, true);
+				QueueFrameState.Timestamps.AddTimestamp(Event.GPUTimestampTOP, true);
 
 				uint64 Idle = Event.CPUTimestamp > LastGPUCycles
 					? Event.CPUTimestamp - LastGPUCycles
@@ -2106,7 +1589,7 @@ namespace UE::RHI::GPUProfiler
 
 			void EndWork(FEvent::FEndWork const& Event)
 			{
-				Timestamps.Queue.AddTimestamp(Event.GPUTimestampBOP, false);
+				QueueFrameState.Timestamps.AddTimestamp(Event.GPUTimestampBOP, false);
 
 				uint64 Busy = Event.GPUTimestampBOP > LastGPUCycles
 					? Event.GPUTimestampBOP - LastGPUCycles
@@ -2129,22 +1612,28 @@ namespace UE::RHI::GPUProfiler
 				AccumulateTime(Busy, 0, 0);
 				LastGPUCycles = FMath::Max(LastGPUCycles, Event.GPUTimestampTOP);
 
-				FRHIBreadcrumbData_Stats const& Stat = Event.Breadcrumb->Data;
-				if (Stat.ShouldComputeStat())
+			#if HAS_GPU_STATS
+				UE::RHI::GPUProfiler::FGPUStat* GPUStat = Event.Breadcrumb->GPUStat;
+				if (GPUStat != nullptr)
 				{
 					// Disregard the stat if it is nested within itself (i.e. its already in the ActiveStats map with a non-zero ref count).
 					// Only the outermost stat will count the busy time, otherwise we'd be double-counting the nested time.
-					int32 RefCount = ActiveStats.FindOrAdd(Stat)++;
+					int32 RefCount = ActiveStats.FindOrAdd(GPUStat)++;
 					if (RefCount == 0)
 					{
-						Timestamps.Stats.FindOrAdd(Stat);
+						QueueFrameState.Stats.FindOrAdd(GPUStat);
 					}
 
-					ActiveStatsStack.Add(Stat);
-				}
+					ActiveStatsStack.Add(GPUStat);
 
-				Breadcrumb = Event.Breadcrumb;
-				Breadcrumb->TraceBeginGPU(Queue.Value, Event.GPUTimestampTOP);
+					if (GPUStat->DrawStatsCategory)
+					{
+						DrawStatsStack.Add(GPUStat->DrawStatsCategory);
+					}
+				}
+			#endif
+
+				Event.Breadcrumb->TraceBeginGPU(Queue.Value, Event.GPUTimestampTOP);
 
 			#if WITH_PROFILEGPU
 				if (Profile.bProfileFrame)
@@ -2167,22 +1656,29 @@ namespace UE::RHI::GPUProfiler
 				AccumulateTime(Busy, 0, 0);
 				LastGPUCycles = FMath::Max(LastGPUCycles, Event.GPUTimestampBOP);
 
-				FRHIBreadcrumbData_Stats const& Stat = Event.Breadcrumb->Data;
-				if (Stat.ShouldComputeStat())
+			#if HAS_GPU_STATS
+				UE::RHI::GPUProfiler::FGPUStat* GPUStat = Event.Breadcrumb->GPUStat;
+				if (GPUStat != nullptr)
 				{
 					// Pop the stat when the refcount hits zero.
-					int32 RefCount = --ActiveStats.FindChecked(Stat);
+					int32 RefCount = --ActiveStats.FindChecked(GPUStat);
 					if (RefCount == 0)
 					{
-						ActiveStats.FindAndRemoveChecked(Stat);
+						ActiveStats.FindAndRemoveChecked(GPUStat);
 					}
 
-					check(ActiveStatsStack.Last() == Stat);
+					check(ActiveStatsStack.Last() == GPUStat);
 					ActiveStatsStack.RemoveAt(ActiveStatsStack.Num() - 1, EAllowShrinking::No);
+
+					if (GPUStat->DrawStatsCategory)
+					{
+						check(DrawStatsStack.Last() == GPUStat->DrawStatsCategory);
+						DrawStatsStack.RemoveAt(DrawStatsStack.Num() - 1, EAllowShrinking::No);
+					}
 				}
-				
-				Breadcrumb->TraceEndGPU(Queue.Value, Event.GPUTimestampBOP);
-				Breadcrumb = Event.Breadcrumb->GetParent();
+			#endif
+
+				Event.Breadcrumb->TraceEndGPU(Queue.Value, Event.GPUTimestampBOP);
 
 			#if WITH_PROFILEGPU
 				if (Profile.bProfileFrame)
@@ -2206,6 +1702,9 @@ namespace UE::RHI::GPUProfiler
 					}
 				}
 			#endif
+				
+				QueueFrameState.DrawStats.AddStats(Event, DrawStatsStack.Last());
+
 				FGpuProfilerTrace::Stats(Queue.Value, Event.NumDraws, Event.NumPrimitives);
 			}
 
@@ -2246,13 +1745,13 @@ namespace UE::RHI::GPUProfiler
 
 			void FrameTime(uint64 TotalGPUTime)
 			{
-				Timestamps.TotalBusyCycles = TotalGPUTime;
+				QueueFrameState.TotalBusyCycles = TotalGPUTime;
 			}
 
-			void FrameBoundary(FEvent::FFrameBoundary const& Event, FFrameState& FrameState, uint32 InProfileFrameNumber)
+			void FrameBoundary(FEvent::FFrameBoundary const& Event, FFrameState& FrameState)
 			{
 				check(!bBusy);
-				Timestamps.CPUFrameBoundary = Event.CPUTimestamp;
+				QueueFrameState.CPUFrameBoundary = Event.CPUTimestamp;
 
 				FGpuProfilerTrace::FrameBoundary(Queue.Value, Event.FrameNumber);
 
@@ -2264,19 +1763,19 @@ namespace UE::RHI::GPUProfiler
 				}
 			#endif
 
-				FrameState.Emplace(Queue, MoveTemp(Timestamps));
+				FrameState.Emplace(Queue, MoveTemp(QueueFrameState));
 
 			#if WITH_RHI_BREADCRUMBS
 				// Reinsert timestamp streams for the current active stats on 
 				// this queue, since these got moved into the frame state.
-				for (auto& [Stat, RefCount] : ActiveStats)
+				for (auto& [GPUStat, RefCount] : ActiveStats)
 				{
-					Timestamps.Stats.FindOrAdd(Stat);
+					QueueFrameState.Stats.FindOrAdd(GPUStat);
 				}
 			#endif
 
 			#if WITH_PROFILEGPU
-				if (InProfileFrameNumber == Event.FrameNumber + 1)
+				if (Event.bProfileNextFrame)
 				{
 					Profile.bProfileFrame = true;
 
@@ -2303,11 +1802,8 @@ namespace UE::RHI::GPUProfiler
 			}
 		};
 
-		std::atomic<bool> bTriggerProfile{ false };
-		std::atomic<bool> bIsProfiling{ false };
-
-		uint32 ProfileFrameNumber = 0;
-		uint32 MaxFrameNumber = 0;
+		std::atomic<int32> TriggerProfileRefCount { 0 };
+		std::atomic<int32> IsProfilingRefCount    { 0 };
 
 		TMap<uint32, FFrameState> Frames;
 		TMap<FQueue, TUniquePtr<FQueueState>> QueueStates;
@@ -2358,7 +1854,7 @@ namespace UE::RHI::GPUProfiler
 			}
 		}
 
-		void InitializeQueues(TConstArrayView<FQueue> Queues) override
+		void InitializeQueues(TConstArrayView<FQueue> Queues)
 		{
 			FGpuProfilerTrace::Initialize();
 
@@ -2372,15 +1868,17 @@ namespace UE::RHI::GPUProfiler
 			}
 		}
 
-		bool ProcessQueue(FQueueState& QueueState, FIterator& Iterator)
+		bool ProcessQueue(FQueueState& QueueState)
 		{
+			bool bProgress = false;
+
 			if (FGpuProfilerTrace::IsAvailable() && !QueueState.bWasTraced)
 			{
 				FGpuProfilerTrace::InitializeQueue(QueueState.Queue.Value, QueueState.Queue.GetTypeString());
 				QueueState.bWasTraced = true;
 			}
 
-			while (FEvent const* Event = Iterator.Peek())
+			while (FEvent const* Event = QueueState.EventStream.Peek())
 			{
 				switch (Event->GetType())
 				{
@@ -2416,14 +1914,12 @@ namespace UE::RHI::GPUProfiler
 					break;
 			#endif // WITH_RHI_BREADCRUMBS
 
-			#if WITH_PROFILEGPU
 				case FEvent::EType::Stats:
 					{
 						check(QueueState.bBusy);
 						QueueState.Stats(Event->Value.Get<FEvent::FStats>());
 					}
 					break;
-			#endif // WITH_PROFILEGPU
 
 				case FEvent::EType::SignalFence:
 					{
@@ -2441,7 +1937,7 @@ namespace UE::RHI::GPUProfiler
 						if (!ResolvedWait.IsSet())
 						{
 							// Unresolved fence, pause processing
-							return false;
+							return bProgress;
 						}
 
 						QueueState.Wait(*ResolvedWait, WaitFence);
@@ -2467,24 +1963,22 @@ namespace UE::RHI::GPUProfiler
 					#endif
 
 					#if WITH_PROFILEGPU
-						// Latch the index of the next frame to profile
-						MaxFrameNumber = FMath::Max(FrameBoundary.FrameNumber, MaxFrameNumber);
-						if (bTriggerProfile.exchange(false))
+						if (QueueState.Profile.bProfileFrame)
 						{
-							ProfileFrameNumber = MaxFrameNumber + 1;
+							IsProfilingRefCount--;
 						}
-					#endif // WITH_PROFILEGPU
+					#endif
 
-						QueueState.FrameBoundary(FrameBoundary, FrameState, ProfileFrameNumber);
+						QueueState.FrameBoundary(FrameBoundary, FrameState);
 
 						if (FrameState.Num() == QueueStates.Num())
 						{
 							// Trim the Signals array in each queue, up to the lowest frame boundary CPU timestamp.
 							{
 								uint64 MinFrameBoundary = TNumericLimits<uint64>::Max();
-								for (auto& [Queue, QueueTimestamps] : FrameState)
+								for (auto& [Queue, QueueFrameState] : FrameState)
 								{
-									MinFrameBoundary = FMath::Min(MinFrameBoundary, QueueTimestamps.CPUFrameBoundary);
+									MinFrameBoundary = FMath::Min(MinFrameBoundary, QueueFrameState.CPUFrameBoundary);
 								}
 
 								for (auto& [Queue, LocalQueueState] : QueueStates)
@@ -2498,22 +1992,16 @@ namespace UE::RHI::GPUProfiler
 							ProcessFrame(FrameState);
 
 							Frames.Remove(FrameBoundary.FrameNumber);
-
-						#if WITH_PROFILEGPU
-							if (ProfileFrameNumber == FrameBoundary.FrameNumber)
-							{
-								bIsProfiling = false;
-							}
-						#endif
 						}
 					}
 					break;
 				}
 
-				Iterator.Pop();
+				QueueState.EventStream.Pop();
+				bProgress = true;
 			}
 
-			return true;
+			return bProgress;
 		}
 
 		void ProcessFrame(FFrameState& FrameState)
@@ -2530,19 +2018,32 @@ namespace UE::RHI::GPUProfiler
 			const bool bCsvStatsEnabled = !!CVarGPUCsvStatsEnabled.GetValueOnAnyThread();
 			FCsvProfiler* CsvProfiler = FCsvProfiler::Get();
 			CsvProfiler->BeginFrameEOP();
-		#else
-			const bool bCsvStatsEnabled = false;
 		#endif
+
+		#if HAS_GPU_STATS
+			FRHIDrawStatsCategory::FManager::FDrawCounts DrawCounts;
+		#endif
+
+			// Summed stats across all GPUs
+			FEvent::FStats Total = {};
+			TStaticArray<FEvent::FStats, FQueueDrawStats::NumCategories> TotalPerCategory { InPlace };
+			TStaticArray<FEvent::FStats, MAX_NUM_GPUS> TotalPerGPU { InPlace };
 
 			TOptional<uint64> MaxQueueBusyCycles;
 
-			for (auto const& [Queue, QueueTimestamps] : FrameState)
+#if WITH_RHI_BREADCRUMBS && HAS_GPU_STATS
+			// Stats that requested deletion are collected here and deleted after all per-queue callbacks have fired. Using a TSet ensures each stat is deleted exactly once even if it spans multiple
+			// queues (e.g. mGPU) and OnTimingResults is called more than once for it.
+			TSet<FGPUStat*> StatsToDelete;
+#endif
+
+			for (auto const& [Queue, QueueFrameState] : FrameState)
 			{
 			#if WITH_RHI_BREADCRUMBS && HAS_GPU_STATS
 				// Compute the individual GPU stats
-				for (auto const& [Stat, StatState] : QueueTimestamps.Stats)
+				for (auto const& [GPUStat, StatState] : QueueFrameState.Stats)
 				{
-					StatState.EmitResults(Queue, *Stat.GPUStat
+					StatState.EmitResults(Queue, *GPUStat, StatsToDelete
 					#if STATS
 						, Stats
 					#endif
@@ -2555,7 +2056,7 @@ namespace UE::RHI::GPUProfiler
 
 				// Set the whole-frame per queue stat
 			#if HAS_GPU_STATS
-				QueueTimestamps.WholeQueueStat.EmitResults(Queue, GPUStat_Total
+				QueueFrameState.WholeQueueStat.EmitResults(Queue, GPUStat_Total, StatsToDelete
 				#if STATS
 					, Stats
 				#endif
@@ -2565,12 +2066,68 @@ namespace UE::RHI::GPUProfiler
 				);
 			#endif
 
-				if (QueueTimestamps.TotalBusyCycles.IsSet())
+				if (QueueFrameState.TotalBusyCycles.IsSet())
 				{
 					uint64 CurrentMax = MaxQueueBusyCycles ? *MaxQueueBusyCycles : 0;
-					MaxQueueBusyCycles = FMath::Max(CurrentMax, *QueueTimestamps.TotalBusyCycles);
+					MaxQueueBusyCycles = FMath::Max(CurrentMax, *QueueFrameState.TotalBusyCycles);
+				}
+
+				for (int32 CategoryIndex = 0; CategoryIndex < FQueueDrawStats::NumCategories; ++CategoryIndex)
+				{
+					FEvent::FStats const& Category = QueueFrameState.DrawStats.Categories[CategoryIndex];
+					TotalPerCategory[CategoryIndex] += Category;
+					TotalPerGPU[Queue.GPU]          += Category;
+					Total                           += Category;
+
+				#if HAS_GPU_STATS
+					if (CategoryIndex < DrawCounts.Num())
+					{
+						DrawCounts[CategoryIndex][Queue.GPU] += Category.NumDraws;
+					}
+				#endif
 				}
 			}
+
+#if WITH_RHI_BREADCRUMBS && HAS_GPU_STATS
+			for (FGPUStat* Stat : StatsToDelete)
+			{
+				delete Stat;
+			}
+			StatsToDelete.Reset();
+#endif
+
+			for (uint32 GPUIndex = 0; GPUIndex < GNumExplicitGPUsForRendering; ++GPUIndex)
+			{
+				GNumDrawCallsRHI      [GPUIndex] = TotalPerGPU[GPUIndex].NumDraws;
+				GNumPrimitivesDrawnRHI[GPUIndex] = TotalPerGPU[GPUIndex].NumPrimitives;
+			}
+
+		#if CSV_PROFILER_STATS
+			// Multi-GPU support : CSV stats do not support MGPU yet. We're summing the totals across all GPUs here.
+			CsvProfiler->RecordEndOfPipeCustomStat("DrawCalls"      , CSV_CATEGORY_INDEX(RHI), Total.NumDraws     , ECsvCustomStatOp::Set);
+			CsvProfiler->RecordEndOfPipeCustomStat("PrimitivesDrawn", CSV_CATEGORY_INDEX(RHI), Total.NumPrimitives, ECsvCustomStatOp::Set);
+		#endif
+
+	#if HAS_GPU_STATS
+
+			FRHIDrawStatsCategory::FManager& Manager = FRHIDrawStatsCategory::GetManager();
+			Manager.AccumulateFrameStats(DrawCounts);
+
+		#if STATS
+			Stats->AddMessage(GET_STATFNAME(STAT_RHIDraws     ), EStatOperation::Set, int64(Total.NumDraws     ));
+			Stats->AddMessage(GET_STATFNAME(STAT_RHIDispatches), EStatOperation::Set, int64(Total.NumDispatches));
+			Stats->AddMessage(GET_STATFNAME(STAT_RHIPrimitives), EStatOperation::Set, int64(Total.NumPrimitives));
+			Stats->AddMessage(GET_STATFNAME(STAT_RHIVertices  ), EStatOperation::Set, int64(Total.NumVertices  ));
+		#endif
+
+		#if CSV_PROFILER_STATS
+			for (int32 CategoryIndex = 0; CategoryIndex < Manager.NumCategory; ++CategoryIndex)
+			{
+				FCsvProfiler::RecordCustomStat(Manager.Array[CategoryIndex]->Name, CSV_CATEGORY_INDEX(DrawCall), int32(TotalPerCategory[CategoryIndex].NumDraws), ECsvCustomStatOp::Set);
+			}
+		#endif
+
+	#endif // HAS_GPU_STATS
 
 			if (MaxQueueBusyCycles.IsSet())
 			{
@@ -2581,18 +2138,15 @@ namespace UE::RHI::GPUProfiler
 			{
 				// Compute the whole-frame total GPU time.
 				TArray<FTimestampStream::FState, TInlineAllocator<GetRHIPipelineCount() * MAX_NUM_GPUS>> StreamPointers;
-				for (auto const& [Queue, State] : FrameState)
+				for (auto const& [Queue, QueueFrameState] : FrameState)
 				{
-					StreamPointers.Emplace(State.Queue);
+					StreamPointers.Emplace(QueueFrameState.Timestamps);
 				}
 				uint64 WholeFrameUnion = FTimestampStream::ComputeUnion(StreamPointers);
 
 				// Update the global GPU frame time stats
 				GRHIGPUFrameTimeHistory.PushFrameCycles(1.0 / FPlatformTime::GetSecondsPerCycle64(), WholeFrameUnion);
 			}
-
-			// @todo set global csv GPU time
-			//RHISetGPUStatTotals(bCsvStatsEnabled, FPlatformTime::ToMilliseconds64(WholeFrameUnion));
 
 		#if STATS
 			Stats->Flush();
@@ -2601,50 +2155,44 @@ namespace UE::RHI::GPUProfiler
 
 		void ProcessAllQueues()
 		{
-			// Process the queue as far as possible
+			// Process the queues as far as possible
 			bool bProgress;
 			do
 			{
 				bProgress = false;
 				for (auto& [Queue, QueueState] : QueueStates)
 				{
-					while (FIterator* Iterator = QueueState->PendingStreams.Peek())
-					{
-						FEvent const* Start = Iterator->Peek();
-
-						bool bPaused = !ProcessQueue(*QueueState.Get(), *Iterator);
-
-						FEvent const* End = Iterator->Peek();
-						bProgress |= End != Start;
-
-						if (bPaused)
-						{
-							// The queue was paused by a Wait event
-							check(End);
-							break;
-						}
-
-						if (!End)
-						{
-							// This stream has been fully processed.
-							QueueState->PendingStreams.Dequeue();
-						}
-					}
+					bProgress |= ProcessQueue(*QueueState.Get());
 				}
 			} while (bProgress);
 		}
 
-		void ProcessStreams(TConstArrayView<TSharedRef<FEventStream>> EventStreams) override
+		void ProcessEvents(TArrayView<FEventStream> EventStreams)
 		{
-			for (TSharedRef<FEventStream> const& Stream : EventStreams)
+			for (FEventStream& Stream : EventStreams)
 			{
-				FQueueState& QueueState = *QueueStates.FindChecked(Stream->Queue);
-				QueueState.PendingStreams.Enqueue(FIterator(Stream));
+				if (!Stream.IsEmpty())
+				{
+					FQueueState& QueueState = *QueueStates.FindChecked(Stream.Queue);
+					QueueState.EventStream.Append(MoveTemp(Stream));
+				}
 			}
 
 			ProcessAllQueues();
 		}
-	} GGPUProfilerSink_StatSystem;
+
+	} GGPUProfiler;
+
+	void ProcessEvents(TArrayView<FEventStream> EventStreams)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::RHI::GPUProfiler::ProcessEvents);
+		GGPUProfiler.ProcessEvents(EventStreams);
+	}
+
+	void InitializeQueues(TConstArrayView<FQueue> Queues)
+	{
+		GGPUProfiler.InitializeQueues(Queues);
+	}
 
 #if WITH_PROFILEGPU
 	static FAutoConsoleCommand GCommand_ProfileGPU(
@@ -2652,22 +2200,33 @@ namespace UE::RHI::GPUProfiler
 		TEXT("Captures statistics about a frame of GPU work and prints the results to the log."),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
-			GGPUProfilerSink_StatSystem.bIsProfiling = true;
-			GGPUProfilerSink_StatSystem.bTriggerProfile = true;
+			GGPUProfiler.IsProfilingRefCount += GGPUProfiler.QueueStates.Num();
+			GGPUProfiler.TriggerProfileRefCount++;
 		}));
 #endif // WITH_PROFILEGPU
 
 	RHI_API bool IsProfiling()
 	{
 	#if WITH_PROFILEGPU
-		return GGPUProfilerSink_StatSystem.bIsProfiling;
+		return GGPUProfiler.IsProfilingRefCount > 0;
 	#else
 		return false;
 	#endif
 	}
-}
 
-#endif // RHI_NEW_GPU_PROFILER
+	RHI_API bool ShouldProfileNextFrame()
+	{
+	#if WITH_PROFILEGPU
+		if (GGPUProfiler.TriggerProfileRefCount > 0)
+		{
+			GGPUProfiler.TriggerProfileRefCount--;
+			return true;
+		}
+	#endif
+
+		return false;
+	}
+}
 
 RHI_API FRHIGPUFrameTimeHistory GRHIGPUFrameTimeHistory;
 
@@ -2703,6 +2262,8 @@ FRHIGPUFrameTimeHistory::EResult FRHIGPUFrameTimeHistory::PopFrameCycles(FState&
 	}
 }
 
+uint32 GGPUFrameTime = 0;
+
 void FRHIGPUFrameTimeHistory::PushFrameCycles(double GPUFrequency, uint64 GPUCycles)
 {
 	double Seconds = double(GPUCycles) / GPUFrequency;
@@ -2714,16 +2275,12 @@ void FRHIGPUFrameTimeHistory::PushFrameCycles(double GPUFrequency, uint64 GPUCyc
 		History[NextIndex++ % MaxLength] = uint64(Cycles64);
 	}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPlatformAtomics::InterlockedExchange(reinterpret_cast<volatile int32*>(&GGPUFrameTime), int32(Cycles32));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 RHI_API uint32 RHIGetGPUFrameCycles(uint32 GPUIndex)
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return (uint32)FPlatformAtomics::AtomicRead(reinterpret_cast<volatile int32*>(&GGPUFrameTime));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #undef LOCTEXT_NAMESPACE

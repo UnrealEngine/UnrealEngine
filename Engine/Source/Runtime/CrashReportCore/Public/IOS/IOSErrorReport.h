@@ -31,18 +31,18 @@ public:
 	 * Discover all files in the crash report directory
 	 * @param Directory Full path to directory containing the report
 	 */
-	explicit FIOSErrorReport(const FString& Directory);
+	CRASHREPORTCORE_API explicit FIOSErrorReport(const FString& Directory);
 
 	/**
 	 * Parse the callstack from the Apple-style crash report log
 	 * @return UE crash diagnosis text
 	 */
-	FText DiagnoseReport() const;
+	CRASHREPORTCORE_API FText DiagnoseReport() const;
 
 	/**
 	 * Get the full path of the crashed app from the report (hides implementation in FGenericErrorReport)
 	 */
-	FString FindCrashedAppPath() const;
+	CRASHREPORTCORE_API FString FindCrashedAppPath() const;
 
 	/**
 	 * Look for the most recent Mac Error Report

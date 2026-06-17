@@ -226,21 +226,27 @@ struct FRigUnit_ParentConstraint : public FRigUnit_HighlevelBaseMutable
 	RIGVM_METHOD()
     UE_API virtual void Execute() override;
 
+	// The child to constrain
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
-	
+
+	// If True the offset will be computed based on the current delta between each child and parent
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input))
 	bool bMaintainOffset;
 
+	// The filter to apply on the transform
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input)) 
 	FTransformFilter Filter;
-	
+
+	// The array of parents to constrain the child to
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault, DefaultArraySize = 1))
 	TArray<FConstraintParent> Parents;
-	
+
+	// The advanced settings of the constraint operation
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input)) 
 	FRigUnit_ParentConstraint_AdvancedSettings AdvancedSettings;
 
+	// The weight to use when applying the resulting transform to the child
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input))
 	float Weight;
 
@@ -290,13 +296,16 @@ struct FRigUnit_ParentConstraintMath : public FRigUnit_HighlevelBase
 	*/
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault))
 	FTransform Input;
-	
+
+	// The array of parents to compute the constrained transform for
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault, DefaultArraySize = 1))
 	TArray<FConstraintParent> Parents;
 
+	// The advanced settings to use for the constraint compute
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input)) 
 	FRigUnit_ParentConstraintMath_AdvancedSettings AdvancedSettings;
-	
+
+	// The resulting constrained transform
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Output))
 	FTransform Output;
 
@@ -363,18 +372,23 @@ struct FRigUnit_PositionConstraintLocalSpaceOffset : public FRigUnit_HighlevelBa
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The child to constrain
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
 	
+	// If True the offset will be computed based on the current delta between each child and parent
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input))
 	bool bMaintainOffset;
 
+	// The filter to apply on the transform
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input)) 
 	FFilterOptionPerAxis Filter;
 
+	// The array of parents to constrain the child to
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault, DefaultArraySize = 1))
 	TArray<FConstraintParent> Parents;
 
+	// The weight to use when applying the resulting transform to the child
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input))
 	float Weight;
 
@@ -471,21 +485,27 @@ struct FRigUnit_RotationConstraintLocalSpaceOffset : public FRigUnit_HighlevelBa
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
+	// The child to constrain
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
 	
+	// If True the offset will be computed based on the current delta between each child and parent
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input))
 	bool bMaintainOffset;
 
+	// The filter to apply on the transform
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input)) 
 	FFilterOptionPerAxis Filter;
 
+	// The array of parents to constrain the child to
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault, DefaultArraySize = 1))
 	TArray<FConstraintParent> Parents;
 	
+	// The advanced settings of the constraint operation
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input)) 
 	FRigUnit_RotationConstraint_AdvancedSettings AdvancedSettings;
 
+	// The weight to use when applying the resulting transform to the child
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input))
 	float Weight;
 
@@ -555,18 +575,23 @@ struct FRigUnit_ScaleConstraintLocalSpaceOffset : public FRigUnit_HighlevelBaseM
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
+	// The child to constrain
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
 	
+	// If True the offset will be computed based on the current delta between each child and parent
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input))
 	bool bMaintainOffset;
 
+	// The filter to apply on the transform
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input)) 
 	FFilterOptionPerAxis Filter;
 
+	// The array of parents to constrain the child to
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault, DefaultArraySize = 1))
 	TArray<FConstraintParent> Parents;
 
+	// The weight to use when applying the resulting transform to the child
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input))
 	float Weight;
 

@@ -40,7 +40,7 @@ namespace ComputeKernelShaderCookStats
 // Globals
 //
 TMap<FComputeKernelShaderMapId, FComputeKernelShaderMap*> FComputeKernelShaderMap::GIdToComputeKernelShaderMap[SP_NumPlatforms];
-TArray<FComputeKernelShaderMap*> FComputeKernelShaderMap::AllComputeKernelShaderMaps;
+FCriticalSection FComputeKernelShaderMap::ShaderMapRegistryMutex;
 
 #if WITH_EDITOR
 /** 
@@ -58,15 +58,14 @@ static inline bool ShouldCacheComputeKernelShader(const FComputeKernelShaderType
 
 
 /** Hashes the kernel specific part of this shader map Id. */
-void FComputeKernelShaderMapId::GetComputeKernelHash(FSHAHash& OutHash) const
+uint64 FComputeKernelShaderMapId::GetComputeKernelHash() const
 {
-	FSHA1 HashState;
+	FXxHash64Builder HashState;
 
 	HashState.Update((const uint8*)&ShaderCodeHash, sizeof(ShaderCodeHash));
 	HashState.Update((const uint8*)&FeatureLevel, sizeof(FeatureLevel));
 
-	HashState.Final();
-	HashState.GetHash(&OutHash.Hash[0]);
+	return HashState.Finalize().Hash;
 }
 
 /** 
@@ -142,7 +141,7 @@ void FComputeKernelShaderType::BeginCompileShader(
 {
 	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(
 		InShaderMapId, 
-		FShaderCompileJobKey(this, nullptr, PermutationId),
+		FShaderCompileJobKey(this, InPlatform, nullptr, PermutationId),
 		EShaderCompileJobPriority::Normal
 		);
 
@@ -156,13 +155,13 @@ void FComputeKernelShaderType::BeginCompileShader(
 	NewJob->Input.VirtualSourceFilePath = SourceFilePath;
 	NewJob->Input.EntryPointName = InKernel->GetEntryPoint();
 	NewJob->Input.Environment.IncludeVirtualPathToContentsMap.Add(GeneratedFilePath, InKernel->GetHLSLSource());
-	UE_LOG(LogComputeFramework, Verbose, TEXT("%s"), *InKernel->GetHLSLSource());
+	UE_LOGF(LogComputeFramework, Verbose, "%ls", *InKernel->GetHLSLSource());
 	
 	AddUniformBufferIncludesToEnvironment(NewJob->Input.Environment, InPlatform);
 
 	FShaderCompilerEnvironment& ShaderEnvironment = NewJob->Input.Environment;
 
-	UE_LOG(LogComputeFramework, Verbose, TEXT("			%s"), GetName());
+	UE_LOGF(LogComputeFramework, Verbose, "			%ls", GetName());
 	COOK_STAT(ComputeKernelShaderCookStats::ShadersCompiled++);
 
 	InKernel->SetupCompileEnvironment(PermutationId, ShaderEnvironment);
@@ -191,7 +190,7 @@ void FComputeKernelShaderType::BeginCompileShader(
  * @param InCurrentJob - Compile job that was enqueued by BeginCompileShader.
  */
 FShader* FComputeKernelShaderType::FinishCompileShader(
-	const FSHAHash& InShaderMapHash,
+	uint64 InShaderMapHash,
 	const FShaderCompileJob& InCurrentJob,
 	const FString& InDebugDescription
 	) const
@@ -221,9 +220,10 @@ FShader* FComputeKernelShaderType::FinishCompileShader(
  * @param InPlatform - The platform to lookup for
  * @return nullptr if no cached shader map was found.
  */
-FComputeKernelShaderMap* FComputeKernelShaderMap::FindId(const FComputeKernelShaderMapId& InShaderMapId, EShaderPlatform InPlatform)
+TRefCountPtr<FComputeKernelShaderMap> FComputeKernelShaderMap::FindId(const FComputeKernelShaderMapId& InShaderMapId, EShaderPlatform InPlatform)
 {
-	FComputeKernelShaderMap* Result = GIdToComputeKernelShaderMap[InPlatform].FindRef(InShaderMapId);
+	FScopeLock Lock(&ShaderMapRegistryMutex);
+	TRefCountPtr<FComputeKernelShaderMap> Result = GIdToComputeKernelShaderMap[InPlatform].FindRef(InShaderMapId);
 	check(Result == nullptr || !Result->bDeletedThroughDeferredCleanup);
 	return Result;
 }
@@ -245,8 +245,6 @@ void FComputeKernelShaderMap::LoadFromDerivedDataCache(const FComputeKernelResou
 	if (InOutShaderMap != nullptr)
 	{
 		check(InOutShaderMap->GetShaderPlatform() == InPlatform);
-		// If the shader map was non-NULL then it was found in memory but is incomplete, attempt to load the missing entries from memory
-		InOutShaderMap->LoadMissingShadersFromMemory(InKernel);
 	}
 	else
 	{
@@ -317,119 +315,113 @@ void FComputeKernelShaderMap::Compile(
 {
 	if (FPlatformProperties::RequiresCookedData())
 	{
-		UE_LOG(LogComputeFramework, Fatal, TEXT("Trying to compile ComputeKernel shader %s at run-time, which is not supported on consoles!"), *InKernel->GetFriendlyName() );
+		UE_LOGF(LogComputeFramework, Fatal, "Trying to compile ComputeKernel shader %ls at run-time, which is not supported on consoles!", *InKernel->GetFriendlyName() );
+		return;
 	}
-	else
+
+	check(IsInGameThread());
+
+	// Make sure we are operating on a referenced shader map or the below Find will cause this shader map to be deleted,
+	// Since it creates a temporary ref counted pointer.
+	check(NumRefs > 0);
+
+	if (TArray<FComputeKernelResource*>* ExistingKernels = ComputeKernelShaderMapsBeingCompiled.Find(this))
 	{
-		// Make sure we are operating on a referenced shader map or the below Find will cause this shader map to be deleted,
-		// Since it creates a temporary ref counted pointer.
-		check(NumRefs > 0);
-  
-		// Add this shader map and to ComputeKernelShaderMapsBeingCompiled
-		TArray<FComputeKernelResource*>* Kernel = ComputeKernelShaderMapsBeingCompiled.Find(this);
-  
-		if (Kernel)
+		check(!bSynchronousCompile);
+		ExistingKernels->AddUnique(InKernel);
+		return;
+	}
+
+	// Assign a unique identifier so that shaders from this shader map can be associated with it after a deferred compile
+	CompilingId = FShaderCommonCompileJob::GetNextJobId();
+	UE_LOGF(LogComputeFramework, Verbose, "CompilingId = %p %d", InKernel, CompilingId);
+	InKernel->AddCompileId(CompilingId);
+
+	// Setup the compilation environment.
+	InKernel->SetupShaderCompilationEnvironment(InPlatform, *InCompilationEnvironment);
+
+	// Store the kernel name for debugging purposes.
+	FComputeKernelShaderMapContent* NewContent = new FComputeKernelShaderMapContent(InPlatform);
+	NewContent->FriendlyName = InKernel->GetFriendlyName();
+	NewContent->CompilationOutput = InComputeKernelCompilationOutput;
+	NewContent->ShaderMapId = InShaderMapId;
+	AssignContent(NewContent);
+
+	uint32 NumShaders = 0;
+	TArray<FShaderCommonCompileJobPtr> NewJobs;
+
+	// Iterate over all shader types.
+	for(TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList());ShaderTypeIt;ShaderTypeIt.Next())
+	{
+		FComputeKernelShaderType* ShaderType = ShaderTypeIt->GetComputeKernelShaderType();
+		if (ShaderType && ShouldCacheComputeKernelShader(ShaderType, InPlatform, InKernel))
 		{
-			check(!bSynchronousCompile);
-			Kernel->AddUnique(InKernel);
-		}
-		else
-		{
-			// Assign a unique identifier so that shaders from this shader map can be associated with it after a deferred compile
-			CompilingId = FShaderCommonCompileJob::GetNextJobId();
-			UE_LOG(LogComputeFramework, Verbose, TEXT("CompilingId = %p %d"), InKernel, CompilingId);
-			InKernel->AddCompileId(CompilingId);
+			// Verify that the shader map Id contains inputs for any shaders that will be put into this shader map
+			checkf(InShaderMapId.ContainsShaderType(ShaderType), TEXT("Compute shader map %s missing expected shader type %s"), *GetFriendlyName(), ShaderType->GetName());
 
-			// Setup the compilation environment.
-			InKernel->SetupShaderCompilationEnvironment(InPlatform, *InCompilationEnvironment);
-  
-			// Store the kernel name for debugging purposes.
-			FComputeKernelShaderMapContent* NewContent = new FComputeKernelShaderMapContent(InPlatform);
-			NewContent->FriendlyName = InKernel->GetFriendlyName();
-			NewContent->CompilationOutput = InComputeKernelCompilationOutput;
-			NewContent->ShaderMapId = InShaderMapId;
-			AssignContent(NewContent);
+			// Compile this ComputeKernel shader.
+			TArray<FString> ShaderErrors;
 
-			uint32 NumShaders = 0;
-			TArray<FShaderCommonCompileJobPtr> NewJobs;
-	
-			// Iterate over all shader types.
-			for(TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList());ShaderTypeIt;ShaderTypeIt.Next())
+			for (int32 PermutationId = 0; PermutationId < InKernel->GetNumPermutations(); ++PermutationId)
 			{
-				FComputeKernelShaderType* ShaderType = ShaderTypeIt->GetComputeKernelShaderType();
-				if (ShaderType && ShouldCacheComputeKernelShader(ShaderType, InPlatform, InKernel))
+				// Only compile the shader if we don't already have it
+				if (!NewContent->HasShader(ShaderType, PermutationId))
 				{
-					// Verify that the shader map Id contains inputs for any shaders that will be put into this shader map
-					checkf(InShaderMapId.ContainsShaderType(ShaderType), TEXT("Compute shader map %s missing expected shader type %s"), *GetFriendlyName(), ShaderType->GetName());
-					
-					// Compile this ComputeKernel shader.
-					TArray<FString> ShaderErrors;
-  
-					for (int32 PermutationId = 0; PermutationId < InKernel->GetNumPermutations(); ++PermutationId)
-					{
-						// Only compile the shader if we don't already have it
-						if (!NewContent->HasShader(ShaderType, PermutationId))
-						{
-							ShaderType->BeginCompileShader(
-								CompilingId,
-								PermutationId,
-								InKernel,
-								InCompilationEnvironment,
-								InPlatform,
-								NewJobs,
-								FShaderTarget(ShaderType->GetFrequency(), GetShaderPlatform())
-								);
-						}
-						NumShaders++;
-					}
+					ShaderType->BeginCompileShader(
+						CompilingId,
+						PermutationId,
+						InKernel,
+						InCompilationEnvironment,
+						InPlatform,
+						NewJobs,
+						FShaderTarget(ShaderType->GetFrequency(), GetShaderPlatform())
+						);
 				}
-				else if (ShaderType)
-				{
-					InKernel->RemoveOutstandingCompileId(CompilingId);
-					const FString ShaderFormatName = FDataDrivenShaderPlatformInfo::GetShaderFormat(InPlatform).ToString();
-
-					FString Message = FString::Printf(TEXT("%s: Compilation not supported on %s."), 
-						*InKernel->GetFriendlyName(), 
-						*ShaderFormatName);
-					InKernel->NotifyCompilationFinished(Message);
-				}
-			}
-  
-			if (!Kernel)
-			{
-				UE_LOG(LogComputeFramework, Verbose, TEXT("		%u Shaders"), NumShaders);
-			}
-
-			// Register this shader map in the global ComputeKernel->shadermap map
-			Register(InPlatform);
-  
-			// Mark the shader map as not having been finalized with ProcessCompilationResults
-			bCompilationFinalized = false;
-  
-			// Mark as not having been compiled
-			bCompiledSuccessfully = false;
-  
-			if (NumShaders > 0)
-			{
-				GComputeKernelShaderCompilationManager.AddJobs(NewJobs);
-
-				TArray<FComputeKernelResource*> NewCorrespondingKernels;
-				NewCorrespondingKernels.Add(InKernel);
-				ComputeKernelShaderMapsBeingCompiled.Add(this, NewCorrespondingKernels);
-			}
-  
-			// Compile the shaders for this shader map now if not deferring and deferred compiles are not enabled globally
-			if (bSynchronousCompile)
-			{
-				TArray<int32> CurrentShaderMapId;
-				CurrentShaderMapId.Add(CompilingId);
-				GComputeKernelShaderCompilationManager.FinishCompilation(*NewContent->FriendlyName, CurrentShaderMapId);
+				NumShaders++;
 			}
 		}
+		else if (ShaderType)
+		{
+			InKernel->RemoveOutstandingCompileId(CompilingId);
+			const FString ShaderFormatName = FDataDrivenShaderPlatformInfo::GetShaderFormat(InPlatform).ToString();
+
+			FString Message = FString::Printf(TEXT("%s: Compilation not supported on %s."), 
+				*InKernel->GetFriendlyName(), 
+				*ShaderFormatName);
+			InKernel->NotifyCompilationFinished(Message);
+		}
+	}
+
+	UE_LOGF(LogComputeFramework, Verbose, "		%u Shaders", NumShaders);
+
+	// Register this shader map in the global ComputeKernel->shadermap map
+	Register(InPlatform);
+
+	// Mark the shader map as not having been finalized with ProcessCompilationResults
+	bCompilationFinalized = false;
+
+	// Mark as not having been compiled
+	bCompiledSuccessfully = false;
+
+	if (NumShaders > 0)
+	{
+		GComputeKernelShaderCompilationManager.AddJobs(NewJobs);
+
+		TArray<FComputeKernelResource*> NewCorrespondingKernels;
+		NewCorrespondingKernels.Add(InKernel);
+		ComputeKernelShaderMapsBeingCompiled.Add(this, NewCorrespondingKernels);
+	}
+
+	// Compile the shaders for this shader map now if not deferring and deferred compiles are not enabled globally
+	if (bSynchronousCompile)
+	{
+		TArray<int32> CurrentShaderMapId;
+		CurrentShaderMapId.Add(CompilingId);
+		GComputeKernelShaderCompilationManager.FinishCompilation(*NewContent->FriendlyName, CurrentShaderMapId);
 	}
 }
 
-FShader* FComputeKernelShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompileJob& CurrentJob, const FSHAHash& InShaderMapHash)
+FShader* FComputeKernelShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompileJob& CurrentJob, uint64 InShaderMapHash)
 {
 	check(CurrentJob.Id == CompilingId);
 
@@ -454,8 +446,7 @@ bool FComputeKernelShaderMap::ProcessCompilationResults(const TArray<FShaderComm
 
 	double StartTime = FPlatformTime::Seconds();
 
-	FSHAHash ShaderMapHash;
-	GetContent()->ShaderMapId.GetComputeKernelHash(ShaderMapHash);
+	uint64 ShaderMapHash = GetContent()->ShaderMapId.GetComputeKernelHash();
 
 	do
 	{
@@ -485,13 +476,13 @@ bool FComputeKernelShaderMap::ProcessCompilationResults(const TArray<FShaderComm
 bool FComputeKernelShaderMap::TryToAddToExistingCompilationTask(FComputeKernelResource* InKernel)
 {
 	check(NumRefs > 0);
-	TArray<FComputeKernelResource*>* CorrespondingKernels = FComputeKernelShaderMap::ComputeKernelShaderMapsBeingCompiled.Find(this);
+	check(IsInGameThread());
 
-	if (CorrespondingKernels)
+	if (TArray<FComputeKernelResource*>* CorrespondingKernels = ComputeKernelShaderMapsBeingCompiled.Find(this))
 	{
 		CorrespondingKernels->AddUnique(InKernel);
 
-		UE_LOG(LogComputeFramework, Verbose, TEXT("TryToAddToExistingCompilationTask %p %d"), InKernel, GetCompilingId());
+		UE_LOGF(LogComputeFramework, Verbose, "TryToAddToExistingCompilationTask %p %d", InKernel, GetCompilingId());
 
 		return true;
 	}
@@ -511,7 +502,7 @@ bool FComputeKernelShaderMap::IsComputeKernelShaderComplete(const FComputeKernel
 			{
 				if (!bSilent)
 				{
-					UE_LOG(LogComputeFramework, Warning, TEXT("Incomplete shader %s, missing FComputeKernelShader %s."), *InKernel->GetFriendlyName(), InShaderType->GetName());
+					UE_LOGF(LogComputeFramework, Warning, "Incomplete shader %ls, missing FComputeKernelShader %ls.", *InKernel->GetFriendlyName(), InShaderType->GetName());
 				}
 				return false;
 			}
@@ -528,9 +519,8 @@ bool FComputeKernelShaderMap::IsComplete(const FComputeKernelResource* InKernel,
 	check(NumRefs > 0);
 
 #if WITH_EDITOR
-	const TArray<FComputeKernelResource*>* CorrespondingKernels = FComputeKernelShaderMap::ComputeKernelShaderMapsBeingCompiled.Find(this);
-
-	if (CorrespondingKernels)
+	check(IsInGameThread());
+	if (ComputeKernelShaderMapsBeingCompiled.Contains(this))
 	{
 		check(!bCompilationFinalized);
 		return false;
@@ -551,47 +541,9 @@ bool FComputeKernelShaderMap::IsComplete(const FComputeKernelResource* InKernel,
 	return true;
 }
 
-#if WITH_EDITOR
-void FComputeKernelShaderMap::LoadMissingShadersFromMemory(const FComputeKernelResource* InKernel)
-{
-#if 0
-	// Make sure we are operating on a referenced shader map or the below Find will cause this shader map to be deleted,
-	// Since it creates a temporary ref counted pointer.
-	check(NumRefs > 0);
-
-	const TArray<FComputeKernelResource*>* CorrespondingKernels = FComputeKernelShaderMap::ComputeKernelShaderMapsBeingCompiled.Find(this);
-
-	if (CorrespondingKernels)
-	{
-		check(!bCompilationFinalized);
-		return;
-	}
-
-	FSHAHash ShaderMapHash;
-	ShaderMapId.GetComputeKernelHash(ShaderMapHash);
-
-	// Try to find necessary FComputeKernelShaderType's in memory
-	for (TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList());ShaderTypeIt;ShaderTypeIt.Next())
-	{
-		FComputeKernelShaderType* ShaderType = ShaderTypeIt->GetComputeKernelShaderType();
-		if (ShaderType && ShouldCacheComputeKernelShader(ShaderType, Platform, InKernel) && !HasShader(ShaderType, /* PermutationId = */ 0))
-		{
-			FShaderKey ShaderKey(ShaderMapHash, nullptr, nullptr, /** PermutationId = */ 0, Platform);
-			FShader* FoundShader = ShaderType->FindShaderByKey(ShaderKey);
-			if (FoundShader)
-			{
-				AddShader(ShaderType, /* PermutationId = */ 0, FoundShader);
-			}
-		}
-	}
-#endif
-}
-
-#endif // WITH_EDITOR
-
 void FComputeKernelShaderMap::GetShaderList(TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
 {
-	GetContent()->GetShaderList(*this, FSHAHash(), OutShaders);
+	GetContent()->GetShaderList(*this, 0u, OutShaders);
 }
 
 void FComputeKernelShaderMap::GetShaderList(TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const
@@ -609,36 +561,49 @@ void FComputeKernelShaderMap::GetShaderPipelineList(TArray<FShaderPipelineRef>& 
  */
 void FComputeKernelShaderMap::Register(EShaderPlatform InShaderPlatform)
 {
+	FScopeLock Lock(&ShaderMapRegistryMutex);
 	if (!bRegistered)
 	{
 		INC_DWORD_STAT(STAT_Shaders_NumShaderMaps);
+		bRegistered = true;
 	}
+	FComputeKernelShaderMap* Existing = GIdToComputeKernelShaderMap[GetShaderPlatform()].FindRef(GetContent()->ShaderMapId);
+	checkf(Existing == nullptr || Existing == this, TEXT("ComputeKernel shader map collision for id %s"), *GetContent()->FriendlyName);
 
-	GIdToComputeKernelShaderMap[GetShaderPlatform()].Add(GetContent()->ShaderMapId,this);
-	bRegistered = true;
+	GIdToComputeKernelShaderMap[GetShaderPlatform()].Add(GetContent()->ShaderMapId, this);
 }
 
 void FComputeKernelShaderMap::AddRef()
 {
+	FScopeLock Lock(&ShaderMapRegistryMutex);
 	check(!bDeletedThroughDeferredCleanup);
 	FPlatformAtomics::InterlockedIncrement(&NumRefs);
 }
 
 void FComputeKernelShaderMap::Release()
 {
-	check(NumRefs > 0);
-	if(FPlatformAtomics::InterlockedDecrement(&NumRefs) == 0)
+	bool bShouldBeginCleanup = false;
 	{
-		if (bRegistered)
+		FScopeLock Lock(&ShaderMapRegistryMutex);
+		check(NumRefs > 0);
+		if (FPlatformAtomics::InterlockedDecrement(&NumRefs) == 0)
 		{
-			DEC_DWORD_STAT(STAT_Shaders_NumShaderMaps);
+			if (bRegistered)
+			{
+				DEC_DWORD_STAT(STAT_Shaders_NumShaderMaps);
+				GIdToComputeKernelShaderMap[GetShaderPlatform()].Remove(GetContent()->ShaderMapId);
+				bRegistered = false;
+			}
 
-			GIdToComputeKernelShaderMap[GetShaderPlatform()].Remove(GetContent()->ShaderMapId);
-			bRegistered = false;
+			check(!bDeletedThroughDeferredCleanup);
+			bDeletedThroughDeferredCleanup = true;
+			bShouldBeginCleanup = true;
 		}
+	}
 
-		check(!bDeletedThroughDeferredCleanup);
-		bDeletedThroughDeferredCleanup = true;
+	if (bShouldBeginCleanup)
+	{
+		// BeginCleanup can run arbitrary deferred-cleanup work, so invoke it outside the lock.
 		BeginCleanup(this);
 	}
 }
@@ -653,7 +618,6 @@ FComputeKernelShaderMap::FComputeKernelShaderMap() :
 	bIsPersistent(true) 
 {
 	checkSlow(IsInGameThread() || IsAsyncLoading());
-	AllComputeKernelShaderMaps.Add(this);
 }
 
 FComputeKernelShaderMap::~FComputeKernelShaderMap()
@@ -661,7 +625,6 @@ FComputeKernelShaderMap::~FComputeKernelShaderMap()
 	checkSlow(IsInGameThread() || IsAsyncLoading());
 	check(bDeletedThroughDeferredCleanup);
 	check(!bRegistered);
-	AllComputeKernelShaderMaps.RemoveSwap(this);
 }
 
 bool FComputeKernelShaderMap::Serialize(FArchive& Ar)
@@ -677,15 +640,23 @@ bool FComputeKernelShaderMap::Serialize(FArchive& Ar)
 
 void FComputeKernelShaderMap::RemovePending(FComputeKernelResource* InKernel)
 {
+	check(IsInGameThread());
+
+	TArray<uint32> RemovedCompilingIds;
 	for (TMap<TRefCountPtr<FComputeKernelShaderMap>, TArray<FComputeKernelResource*> >::TIterator It(ComputeKernelShaderMapsBeingCompiled); It; ++It)
 	{
 		TArray<FComputeKernelResource*>& Kernels = It.Value();
 		int32 Result = Kernels.Remove(InKernel);
 		if (Result)
 		{
-			InKernel->RemoveOutstandingCompileId(It.Key()->CompilingId);
-			InKernel->NotifyCompilationFinished(FString::Printf(TEXT("%s: Removing compilation."), *InKernel->GetFriendlyName()));
+			RemovedCompilingIds.Add(It.Key()->CompilingId);
 		}
+	}
+
+	for (uint32 CompilingIdToRemove : RemovedCompilingIds)
+	{
+		InKernel->RemoveOutstandingCompileId(CompilingIdToRemove);
+		InKernel->NotifyCompilationFinished(FString::Printf(TEXT("%s: Removing compilation."), *InKernel->GetFriendlyName()));
 	}
 }
 

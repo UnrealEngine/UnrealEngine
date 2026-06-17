@@ -171,7 +171,7 @@ void FMfMediaTracks::Initialize(IMFMediaSource* InMediaSource, IMFSourceReaderCa
 {
 	Shutdown();
 
-	UE_LOG(LogMfMedia, Verbose, TEXT("Tracks: %p: Initializing tracks"), this);
+	UE_LOGF(LogMfMedia, Verbose, "Tracks: %p: Initializing tracks", this);
 
 	FScopeLock Lock(&CriticalSection);
 
@@ -187,27 +187,27 @@ void FMfMediaTracks::Initialize(IMFMediaSource* InMediaSource, IMFSourceReaderCa
 	{
 		if (FAILED(MFCreateAttributes(&Attributes, 1)))
 		{
-			UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Failed to create source reader attributes"), this);
+			UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Failed to create source reader attributes", this);
 			return;
 		}
 
 		if (FAILED(Attributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE)))
 		{
-			UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Failed to set one or more source reader attributes"), this);
+			UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Failed to set one or more source reader attributes", this);
 		}
 
 #if MFMEDIATRACKS_USE_DXVA
 		if (FAILED(Attributes->SetUINT32(MF_SOURCE_READER_D3D_MANAGER, D3dDeviceManager)) ||
 			FAILED(Attributes->SetUINT32(MF_SOURCE_READER_DISABLE_DXVA, FALSE)))
 		{
-			UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Failed to set DXVA source reader attributes"), this);
+			UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Failed to set DXVA source reader attributes", this);
 		}
 #endif
 
 #if MFMEDIATRACKS_USE_ASYNCREADER
 		if (FAILED(Attributes->SetUnknown(MF_SOURCE_READER_ASYNC_CALLBACK, InSourceReaderCallback)))
 		{
-			UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Failed to set async callback source reader attribute"), this);
+			UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Failed to set async callback source reader attribute", this);
 		}
 #endif
 	}
@@ -218,7 +218,7 @@ void FMfMediaTracks::Initialize(IMFMediaSource* InMediaSource, IMFSourceReaderCa
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Failed to create source reader: %s"), this, *MfMedia::ResultToString(Result));
+			UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Failed to create source reader: %ls", this, *MfMedia::ResultToString(Result));
 			return;
 		}
 	}
@@ -237,7 +237,7 @@ void FMfMediaTracks::Initialize(IMFMediaSource* InMediaSource, IMFSourceReaderCa
 		++StreamIndex;
 	}
 
-	UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Found %i streams"), this, StreamIndex);
+	UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Found %i streams", this, StreamIndex);
 
 	// Do platform-specific initialization, if required
 #if MFMEDIATRACKS_HAS_PLATFORM_INITIALIZE
@@ -294,7 +294,7 @@ void FMfMediaTracks::ProcessSample(IMFSample* Sample, HRESULT Status, DWORD Stre
 
 			if (((StreamFlags & MF_SOURCE_READERF_ENDOFSTREAM) != 0) || ((StreamFlags & MF_SOURCE_READERF_ERROR) != 0))
 			{
-				UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Audio done"), this);
+				UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Audio done", this);
 
 				AudioDone = true;
 			}
@@ -312,7 +312,7 @@ void FMfMediaTracks::ProcessSample(IMFSample* Sample, HRESULT Status, DWORD Stre
 					LastAudioSampleTime = AudioSample->GetTime().Time;
 
 					#if MFMEDIATRACKS_TRACE_SAMPLES
-						UE_LOG(LogMfMedia, VeryVerbose, TEXT("Tracks %p: Audio sample processed: %s"), this, *LastAudioSampleTime.ToString());
+						UE_LOGF(LogMfMedia, VeryVerbose, "Tracks %p: Audio sample processed: %ls", this, *LastAudioSampleTime.ToString());
 					#endif
 				}
 			}
@@ -338,7 +338,7 @@ void FMfMediaTracks::ProcessSample(IMFSample* Sample, HRESULT Status, DWORD Stre
 
 			if (((StreamFlags & MF_SOURCE_READERF_ENDOFSTREAM) != 0) || ((StreamFlags & MF_SOURCE_READERF_ERROR) != 0))
 			{
-				UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Caption done"), this);
+				UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Caption done", this);
 
 				CaptionDone = true;
 			}
@@ -360,7 +360,7 @@ void FMfMediaTracks::ProcessSample(IMFSample* Sample, HRESULT Status, DWORD Stre
 					LastCaptionSampleTime = FTimespan(SampleTime);
 
 					#if MFMEDIATRACKS_TRACE_SAMPLES
-						UE_LOG(LogMfMedia, VeryVerbose, TEXT("Tracks %p: Caption sample processed: %s"), this, *LastCaptionSampleTime.ToString());
+						UE_LOGF(LogMfMedia, VeryVerbose, "Tracks %p: Caption sample processed: %ls", this, *LastCaptionSampleTime.ToString());
 					#endif
 //				}
 			}
@@ -384,7 +384,7 @@ void FMfMediaTracks::ProcessSample(IMFSample* Sample, HRESULT Status, DWORD Stre
 
 			if (((StreamFlags & MF_SOURCE_READERF_ENDOFSTREAM) != 0) || ((StreamFlags & MF_SOURCE_READERF_ERROR) != 0))
 			{
-				UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Video done"), this);
+				UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Video done", this);
 
 				VideoDone = true;
 			}
@@ -402,7 +402,7 @@ void FMfMediaTracks::ProcessSample(IMFSample* Sample, HRESULT Status, DWORD Stre
 					LastVideoSampleTime = VideoSample->GetTime().Time;
 
 					#if MFMEDIATRACKS_TRACE_SAMPLES
-						UE_LOG(LogMfMedia, VeryVerbose, TEXT("Tracks %p: Video sample processed: %s"), this, *LastVideoSampleTime.ToString());
+						UE_LOGF(LogMfMedia, VeryVerbose, "Tracks %p: Video sample processed: %ls", this, *LastVideoSampleTime.ToString());
 					#endif
 				}
 			}
@@ -418,7 +418,7 @@ void FMfMediaTracks::ProcessSample(IMFSample* Sample, HRESULT Status, DWORD Stre
 
 void FMfMediaTracks::Restart()
 {
-	UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Restarting sample processing"), this);
+	UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Restarting sample processing", this);
 
 	FScopeLock Lock(&CriticalSection);
 
@@ -758,7 +758,7 @@ bool FMfMediaTracks::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 		return false; // not initialized
 	}
 
-	UE_LOG(LogMfMedia, Verbose, TEXT("Session %p: Selecting %s track %i"), this, *MediaUtils::TrackTypeToString(TrackType), TrackIndex);
+	UE_LOGF(LogMfMedia, Verbose, "Session %p: Selecting %ls track %i", this, *MediaUtils::TrackTypeToString(TrackType), TrackIndex);
 
 	FScopeLock Lock(&CriticalSection);
 
@@ -808,12 +808,12 @@ bool FMfMediaTracks::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Failed to deselect stream %i on source reader: %s"), this, StreamIndex, *MfMedia::ResultToString(Result));
+				UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Failed to deselect stream %i on source reader: %ls", this, StreamIndex, *MfMedia::ResultToString(Result));
 				return false;
 			}
 		}
 
-		UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Disabled stream %i"), this, StreamIndex);
+		UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Disabled stream %i", this, StreamIndex);
 
 		*SelectedTrack = INDEX_NONE;
 		SelectionChanged = true;
@@ -822,7 +822,7 @@ bool FMfMediaTracks::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Failed to flush deselected stream %i: %s"), this, StreamIndex, *MfMedia::ResultToString(Result));
+			UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Failed to flush deselected stream %i: %ls", this, StreamIndex, *MfMedia::ResultToString(Result));
 		}
 	}
 
@@ -834,11 +834,11 @@ bool FMfMediaTracks::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Failed to select stream %i on source reader: %s"), this, StreamIndex, *MfMedia::ResultToString(Result));
+			UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Failed to select stream %i on source reader: %ls", this, StreamIndex, *MfMedia::ResultToString(Result));
 			return false;
 		}
 
-		UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Enabled stream %i"), this, StreamIndex);
+		UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Enabled stream %i", this, StreamIndex);
 
 		*SelectedTrack = TrackIndex;
 		SelectionChanged = true;
@@ -899,13 +899,13 @@ bool FMfMediaTracks::SetTrackFormat(EMediaTrackType TrackType, int32 TrackIndex,
 	check(Format.OutputType.IsValid());
 
 	// set track format
-	UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Setting format %i instead of %i on %s track %i (%i formats)"), this, FormatIndex, Track.SelectedFormat, *MediaUtils::TrackTypeToString(TrackType), TrackIndex, Track.Formats.Num());
+	UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Setting format %i instead of %i on %ls track %i (%i formats)", this, FormatIndex, Track.SelectedFormat, *MediaUtils::TrackTypeToString(TrackType), TrackIndex, Track.Formats.Num());
 	{
 		HRESULT Result = SourceReader->SetCurrentMediaType(Track.StreamIndex, NULL, Format.OutputType);
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Failed to set selected media type on reader for stream %i: %s"), this, Track.StreamIndex, *MfMedia::ResultToString(Result));
+			UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Failed to set selected media type on reader for stream %i: %ls", this, Track.StreamIndex, *MfMedia::ResultToString(Result));
 			return false;
 		}
 	}
@@ -931,7 +931,7 @@ bool FMfMediaTracks::AddStreamToTracks(uint32 StreamIndex, FString& OutInfo)
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Failed to get current media type in stream %i: %s"), this, StreamIndex, *MfMedia::ResultToString(Result));
+			UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Failed to get current media type in stream %i: %ls", this, StreamIndex, *MfMedia::ResultToString(Result));
 			OutInfo += TEXT("\tfailed to get current format\n");
 
 			return false;
@@ -945,20 +945,20 @@ bool FMfMediaTracks::AddStreamToTracks(uint32 StreamIndex, FString& OutInfo)
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Failed to determine major type of stream %i: %s"), this, StreamIndex, *MfMedia::ResultToString(Result));
+			UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Failed to determine major type of stream %i: %ls", this, StreamIndex, *MfMedia::ResultToString(Result));
 			OutInfo += TEXT("\tfailed to determine MajorType\n");
 
 			return false;
 		}
 
-		UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Major type of stream %i is %s"), this, StreamIndex, *MfMedia::MajorTypeToString(MajorType));
+		UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Major type of stream %i is %ls", this, StreamIndex, *MfMedia::MajorTypeToString(MajorType));
 		OutInfo += FString::Printf(TEXT("\tType: %s\n"), *MfMedia::MajorTypeToString(MajorType));
 
 		if ((MajorType != MFMediaType_Audio) &&
 			(MajorType != MFMediaType_SAMI) &&
 			(MajorType != MFMediaType_Video))
 		{
-			UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Unsupported major type %s of stream %i"), this, *MfMedia::MajorTypeToString(MajorType), StreamIndex);
+			UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Unsupported major type %ls of stream %i", this, *MfMedia::MajorTypeToString(MajorType), StreamIndex);
 			OutInfo += TEXT("\tMajorType is not supported\n");
 
 			return false;
@@ -1046,7 +1046,7 @@ bool FMfMediaTracks::AddStreamToTracks(uint32 StreamIndex, FString& OutInfo)
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Failed to get sub-type of format %i in stream %i: %s"), this, TypeIndex, StreamIndex, *MfMedia::ResultToString(Result));
+				UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Failed to get sub-type of format %i in stream %i: %ls", this, TypeIndex, StreamIndex, *MfMedia::ResultToString(Result));
 				OutInfo += TEXT("\t\tfailed to get sub-type\n");
 
 				continue;;
@@ -1109,7 +1109,7 @@ bool FMfMediaTracks::AddStreamToTracks(uint32 StreamIndex, FString& OutInfo)
 
 				if (FAILED(Result))
 				{
-					UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Failed to get video output sub-type for stream %i: %s"), this, StreamIndex, *MfMedia::ResultToString(Result));
+					UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Failed to get video output sub-type for stream %i: %ls", this, StreamIndex, *MfMedia::ResultToString(Result));
 					OutInfo += FString::Printf(TEXT("\t\tfailed to get sub-type"));
 
 					continue;
@@ -1305,7 +1305,7 @@ bool FMfMediaTracks::AddStreamToTracks(uint32 StreamIndex, FString& OutInfo)
 			}
 			else
 			{
-				UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Failed to set current media type on reader for stream %i: %s"), this, Track->StreamIndex, *MfMedia::ResultToString(Result));
+				UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Failed to set current media type on reader for stream %i: %ls", this, Track->StreamIndex, *MfMedia::ResultToString(Result));
 			}
 		}
 	}
@@ -1320,7 +1320,7 @@ bool FMfMediaTracks::AddStreamToTracks(uint32 StreamIndex, FString& OutInfo)
 
 			if (SUCCEEDED(Result))
 			{
-				UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: Picked default format %i for stream %i"), this, FormatIndex, StreamIndex);
+				UE_LOGF(LogMfMedia, Verbose, "Tracks %p: Picked default format %i for stream %i", this, FormatIndex, StreamIndex);
 				Track->SelectedFormat = FormatIndex;
 				break;
 			}
@@ -1328,7 +1328,7 @@ bool FMfMediaTracks::AddStreamToTracks(uint32 StreamIndex, FString& OutInfo)
 
 		if (Track->SelectedFormat == INDEX_NONE)
 		{
-			UE_LOG(LogMfMedia, Verbose, TEXT("Tracks %p: No supported media types found in stream %i"), this, StreamIndex);
+			UE_LOGF(LogMfMedia, Verbose, "Tracks %p: No supported media types found in stream %i", this, StreamIndex);
 			OutInfo += TEXT("\tunsupported media type\n");
 		}
 	}
@@ -1474,7 +1474,7 @@ bool FMfMediaTracks::RequestSample(DWORD StreamIndex)
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMfMedia, VeryVerbose, TEXT("Tracks %p: Failed to request sample for stream %i: %s"), this, StreamIndex, *MfMedia::ResultToString(Result));
+		UE_LOGF(LogMfMedia, VeryVerbose, "Tracks %p: Failed to request sample for stream %i: %ls", this, StreamIndex, *MfMedia::ResultToString(Result));
 		return false;
 	}
 
@@ -1510,7 +1510,7 @@ void FMfMediaTracks::UpdateAudio()
 	}
 
 	#if MFMEDIATRACKS_TRACE_SAMPLES
-		UE_LOG(LogMfMedia, VeryVerbose, TEXT("Tracks %p: Requesting audio sample"), this);
+		UE_LOGF(LogMfMedia, VeryVerbose, "Tracks %p: Requesting audio sample", this);
 	#endif
 
 	AudioSamplePending = RequestSample(AudioTracks[SelectedAudioTrack].StreamIndex);
@@ -1535,7 +1535,7 @@ void FMfMediaTracks::UpdateCaptions()
 	}
 
 	#if MFMEDIATRACKS_TRACE_SAMPLES
-		UE_LOG(LogMfMedia, VeryVerbose, TEXT("Tracks %p: Requesting caption sample"), this);
+		UE_LOGF(LogMfMedia, VeryVerbose, "Tracks %p: Requesting caption sample", this);
 	#endif
 
 	CaptionSamplePending = RequestSample(CaptionTracks[SelectedCaptionTrack].StreamIndex);
@@ -1560,7 +1560,7 @@ void FMfMediaTracks::UpdateVideo()
 	}
 
 	#if MFMEDIATRACKS_TRACE_SAMPLES
-		UE_LOG(LogMfMedia, VeryVerbose, TEXT("Tracks %p: Requesting video sample"), this);
+		UE_LOGF(LogMfMedia, VeryVerbose, "Tracks %p: Requesting video sample", this);
 	#endif
 
 	VideoSamplePending = RequestSample(VideoTracks[SelectedVideoTrack].StreamIndex);

@@ -155,7 +155,8 @@ void UPCGVolumeTool::Setup()
 	CachedRayParams =
 	{
 		.World = GetWorld(),
-		.FilterRuleCollection = &ToolSettings->RaycastRuleCollection
+		.FilterRuleCollection = &ToolSettings->RaycastRuleCollection,
+		.bHitGroundPlanes = &ToolSettings->bHitGroundPlanes
 	};
 }
 
@@ -207,7 +208,7 @@ void UPCGVolumeTool::UpdateVolumeFromBox()
 		Extent.Z += 2.0 * FMath::Abs(SnappedCenter.Z - BoxCenter.Z);
 	}
 
-	if (AVolume* WorkingVolume = ToolSettings ? ToolSettings->GetWorkingVolume(ToolSettings->DataInstance) : nullptr)
+	if (AVolume* WorkingVolume = ToolSettings ? ToolSettings->GetWorkingVolume(ToolSettings->DataInstance) : nullptr; WorkingVolume && WorkingVolume->GetBrushComponent())
 	{
 		// Move actor to bounds center
 		WorkingVolume->SetActorTransform(FTransform(BoxCenter));
@@ -222,7 +223,10 @@ void UPCGVolumeTool::UpdateVolumeFromBox()
 	else if (UBoxComponent* WorkingBoxComponent = ToolSettings ? ToolSettings->GetWorkingBoxComponent(ToolSettings->DataInstance) : nullptr)
 	{
 		// If we've spawned this actor, we'll assume we can take over the root transform otherwise, everything will behave weirdly.
-		if (ToolSettings->HasSpawnedActor() && WorkingBoxComponent->GetOwner() && WorkingBoxComponent->GetOwner()->GetRootComponent() != WorkingBoxComponent)
+		if (ToolSettings->HasSpawnedActor() && 
+			WorkingBoxComponent->GetOwner() && 
+			WorkingBoxComponent->GetOwner()->GetRootComponent() &&
+			WorkingBoxComponent->GetOwner()->GetRootComponent() != WorkingBoxComponent)
 		{
 			WorkingBoxComponent->GetOwner()->GetRootComponent()->SetWorldTransform(FTransform(BoxCenter));
 

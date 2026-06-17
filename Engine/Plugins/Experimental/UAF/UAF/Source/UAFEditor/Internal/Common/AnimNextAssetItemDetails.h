@@ -4,7 +4,7 @@
 
 #include "IWorkspaceOutlinerItemDetails.h"
 
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 enum class EAnimNextEditorDataNotifType : uint8;
 
 namespace UE::UAF::Editor

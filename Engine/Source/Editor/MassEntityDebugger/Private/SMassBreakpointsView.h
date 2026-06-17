@@ -5,7 +5,7 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SCheckBox.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "MassDebugger.h"
 #include "MassDebuggerBreakpoints.h"
 

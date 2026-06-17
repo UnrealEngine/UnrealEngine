@@ -24,24 +24,38 @@ public:
 protected:
 	void DrawPivotPoints(const FVisualizerDrawContext& InContext);
 	void DrawAttributes(FVisualizerDrawContext& InContext);
-	void AddDrawAsPoint(const FVector& InPos);
+	void AddDrawAsPoint(const FVector& InPos, float PointScale, const FLinearColor& InColor = FLinearColor::White);
 	virtual TArray<FVector3f> GetPivotPositions(const FManagedArrayCollection& InCollection) = 0;
 	virtual void GetPivot(const FManagedArrayCollection& InCollection, const int InIndex, FVector3f& OutPos, float& OutScale) = 0;
 	
-	static void DrawAsText(FPCGSceneSetupParams& InOutParams, const FText& InTextToDraw, const FVector3f& InPos, const float& InScale, const FLinearColor& InColor = FLinearColor::White);
-	static void DrawAsDirection( FPCGSceneSetupParams& InOutParams, const FVector& InStartPos, const FVector& InEndPos, const FLinearColor& InColor = FLinearColor::White);
-	static void DrawAsPoint(FPCGSceneSetupParams& InOutParams,const TArray<FTransform>& InTransforms, const FLinearColor& InColor = FLinearColor::White);
-	
+	struct FPoint
+	{
+		FVector Position;
+		float Scale;
+		FLinearColor Color;
+	};
+
+	struct FSphere
+	{
+		FVector Position;
+		float Radius;
+		FLinearColor Color;
+	};
+
+	static void DrawAsText(FPCGSceneSetupParams& InOutParams, const FText& InTextToDraw, const FVector3f& InPos, float InScale, float TextSize, const FLinearColor& InColor = FLinearColor::White, const FVector3f TextOffset = FVector3f::Zero());
+	static void DrawAsLine(UPVLineBatchComponent* LineBatchComponent, const FVector& InStartPos, const FVector& InEndPos, const FLinearColor& InColor, ESceneDepthPriorityGroup InDepthPriorityGroup);
+	static void DrawAsSphere(UPVLineBatchComponent* LineBatchComponent, const FVector& InPos, float Radius, const FLinearColor& InColor, ESceneDepthPriorityGroup InDepthPriorityGroup);
+	static void DrawAsPoints(UPVLineBatchComponent* LineBatchComponent, const TArray<FPoint>& InPoints, ESceneDepthPriorityGroup InDepthPriorityGroup);
+	static void DrawAsMeshPoints(UInstancedStaticMeshComponent* InstancedStaticMeshComponent, const TArray<FPoint>& InPoints);
+	static void DrawAsMeshSpheres(UInstancedStaticMeshComponent* SphereComponent, const TArray<FSphere>& InSpheres);
+
 	static UPVLineBatchComponent* GetOrCreateLineComponent(FPCGSceneSetupParams& InOutParams);
-	static UInstancedStaticMeshComponent* GetOrCreatePointComponent(FPCGSceneSetupParams& InOutParams);
+	static UInstancedStaticMeshComponent* GetOrCreateSphereComponent(FPCGSceneSetupParams& InOutParams);
 
 	static void AddToScene(FPCGSceneSetupParams& InOutParams, UPrimitiveComponent* InComponent);
 	
-	TArray<FTransform> PointsToDraw;
-
-	static const float DefaultDirectionStrength;
-	static const float DefaultTextScale;
-	static const float DefaultPointScale;
+private:
+	TArray<FPoint> PointsToDraw;
 };
 typedef TSharedPtr<FPVDebugVisualizationBase> FPVDebugVisualizationPtr;
 

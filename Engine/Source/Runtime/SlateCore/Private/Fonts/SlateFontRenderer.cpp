@@ -39,6 +39,16 @@ FAutoConsoleVariableRef CVarEnableFontAntiAliasing(
 	EnableFontAntiAliasing,
 	TEXT("Enable or disable anti-aliasing for font rendering (0 = off, 1 = on). Enabled by default."));
 
+/**
+ * Enable or disable detection of async loading font faces. This impacts whether or not FTextLayout, FSlateTextLayout etc would be able to detect if font faces are loading asynchronously and respond accordingly.
+ * See FTextLayout::AreAnyFontFacesLoading() and FSlateTextLayout::OnPaint() to see how the detection of async loading font faces for a text widget has implications on rendering of text and execution of delegates.
+ */
+static bool GDetectAsyncLoadingFontFaces = false;
+FAutoConsoleVariableRef CVarDetectAsyncLoadingFontFaces(
+	TEXT("Slate.Font.DetectAsyncLoadingFontFaces"),
+	GDetectAsyncLoadingFontFaces,
+	TEXT("If set to true, text widgets will be able to detect if any of its font faces are loading asynchornously and respond accordingly.. This does nothing if Slate.Font.AsyncLazyLoad is set to false."));
+
 namespace SlateFontRendererUtils
 {
 
@@ -47,9 +57,7 @@ namespace SlateFontRendererUtils
 void AppendGlyphFlags(const FFreeTypeFace& InFace, const FFontData& InFontData, uint32& InOutGlyphFlags)
 {
 	// Setup additional glyph flags
-#if WITH_FREETYPE_V210
 	InOutGlyphFlags |= FT_LOAD_COLOR;
-#endif	// WITH_FREETYPE_V210
 	if (FT_IS_SCALABLE(InFace.GetFace()))
 	{
 		InOutGlyphFlags |= FT_LOAD_NO_BITMAP;
@@ -197,7 +205,7 @@ uint16 FSlateFontRenderer::GetMaxHeight(const FSlateFontInfo& InFontInfo, const 
 	const FFontData& FontData = CompositeFontCache->GetDefaultFontData(InFontInfo);
 	const FFreeTypeFaceGlyphData FaceGlyphData = GetFontFaceForCodepoint(FontData, Char, InFontInfo.FontFallback);
 
-	if (FaceGlyphData.FaceAndMemory.IsValid() && FaceGlyphData.FaceAndMemory->IsFaceValid())
+	if (FaceGlyphData.FaceAndMemory.IsValid() && FaceGlyphData.FaceAndMemory->IsFaceValid() && !FaceGlyphData.FaceAndMemory->IsFaceLoading())
 	{
 		FreeTypeUtils::ApplySizeAndScale(FaceGlyphData.FaceAndMemory->GetFace(), InFontInfo.Size, InScale);
 
@@ -220,7 +228,7 @@ int16 FSlateFontRenderer::GetBaseline(const FSlateFontInfo& InFontInfo, const fl
 	const FFontData& FontData = CompositeFontCache->GetDefaultFontData(InFontInfo);
 	const FFreeTypeFaceGlyphData FaceGlyphData = GetFontFaceForCodepoint(FontData, Char, InFontInfo.FontFallback);
 
-	if (FaceGlyphData.FaceAndMemory.IsValid() && FaceGlyphData.FaceAndMemory->IsFaceValid())
+	if (FaceGlyphData.FaceAndMemory.IsValid() && FaceGlyphData.FaceAndMemory->IsFaceValid() && !FaceGlyphData.FaceAndMemory->IsFaceLoading())
 	{
 		FreeTypeUtils::ApplySizeAndScale(FaceGlyphData.FaceAndMemory->GetFace(), InFontInfo.Size, InScale);
 
@@ -335,7 +343,7 @@ bool FSlateFontRenderer::CanLoadCodepoint(const FFontData& InFontData, const UTF
 
 #if WITH_FREETYPE
 	const FFreeTypeFaceGlyphData FaceGlyphData = GetFontFaceForCodepoint(InFontData, InCodepoint, MaxFallbackLevel);
-	bReturnVal = FaceGlyphData.FaceAndMemory.IsValid() && FaceGlyphData.GlyphIndex != 0;
+	bReturnVal = FaceGlyphData.FaceAndMemory.IsValid() && !FaceGlyphData.FaceAndMemory->IsFaceLoading() && FaceGlyphData.GlyphIndex != 0;
 #endif // WITH_FREETYPE
 
 	return bReturnVal;
@@ -356,9 +364,15 @@ FFreeTypeFaceGlyphData FSlateFontRenderer::GetFontFaceForCodepoint(const FFontDa
 		// If we have valid face and memory but it just hasn't finished loading,
 		// return like we found it, so that we don't immediately trigger falling back to yet another font
 		// when it may have the glyph once it's actually done loading.
+		// If we want to detect and handle still loading font faces, we avoid clearing the face in memory so text widgets are able to react accordingly when font faces are detected to still be loading.
 		if (ReturnVal.FaceAndMemory->IsFaceLoading())
 		{
-			ReturnVal.FaceAndMemory.Reset();
+			// This would prevent the detection of fonts that are still loading while text is being passed through the shaping pass
+			// By clearing the face in memory, there is no way for text widgets to detect which font faces are loading and thus react accordingly  
+			if (!GDetectAsyncLoadingFontFaces)
+			{
+				ReturnVal.FaceAndMemory.Reset();
+			}
 			ReturnVal.GlyphIndex = 0;
 			ReturnVal.CharFallbackLevel = EFontFallback::FF_NoFallback;
 			return ReturnVal;
@@ -377,7 +391,7 @@ FFreeTypeFaceGlyphData FSlateFontRenderer::GetFontFaceForCodepoint(const FFontDa
 
 		if (bCanFallback && FLegacySlateFontInfoCache::Get().IsLastResortFontAvailable())
 		{
-			UE_LOG(LogSlate, Warning, TEXT("Could not find Glyph Index %u with codepoint U+%x, getting last resort font data %s"), ReturnVal.GlyphIndex, InCodepoint, *InFontData.GetFontFilename());
+			UE_LOGF(LogSlate, Warning, "Could not find Glyph Index %u with codepoint U+%x, getting last resort font data %ls", ReturnVal.GlyphIndex, InCodepoint, *InFontData.GetFontFilename());
 			ReturnVal.FaceAndMemory = CompositeFontCache->GetFontFace(FLegacySlateFontInfoCache::Get().GetLastResortFontData(FLegacySlateFontInfoCache::FFallbackContext(&InFontData, InCodepoint)));
 
 			if (ReturnVal.FaceAndMemory.IsValid())
@@ -660,7 +674,7 @@ bool FSlateFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InF
 		FT_Error Error = FT_Render_Glyph(Slot, bIsMonochromeRendered ? FT_RENDER_MODE_MONO : FT_RENDER_MODE_NORMAL);
 		if (Error != 0)
 		{
-			UE_LOG(LogSlate, Warning, TEXT("FreeType error %x while trying to render glyph index %u from face %s %s (from outline path)"), Error, Slot->glyph_index, UTF8_TO_TCHAR(Face->family_name), UTF8_TO_TCHAR(Face->style_name));
+			UE_LOGF(LogSlate, Warning, "FreeType error %x while trying to render glyph index %u from face %ls %ls (from outline path)", Error, Slot->glyph_index, UTF8_TO_TCHAR(Face->family_name), UTF8_TO_TCHAR(Face->style_name));
 			return false;
 		}
 	}
@@ -670,21 +684,19 @@ bool FSlateFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InF
 		FT_Error Error = FT_Render_Glyph(Slot, bIsMonochromeRendered ? FT_RENDER_MODE_MONO : FT_RENDER_MODE_NORMAL);
 		if (Error != 0)
 		{
-			UE_LOG(LogSlate, Warning, TEXT("FreeType error %x while trying to render glyph index %u from face %s %s (from standard path)"), Error, Slot->glyph_index, UTF8_TO_TCHAR(Face->family_name), UTF8_TO_TCHAR(Face->style_name));
+			UE_LOGF(LogSlate, Warning, "FreeType error %x while trying to render glyph index %u from face %ls %ls (from standard path)", Error, Slot->glyph_index, UTF8_TO_TCHAR(Face->family_name), UTF8_TO_TCHAR(Face->style_name));
 			return false;
 		}
 
 		FT_Bitmap* Bitmap = nullptr;
 		FT_Bitmap TmpBitmap;
-#if WITH_FREETYPE_V210
+// Available from FreeType2-2.10.0 onwards 
 		if (Slot->bitmap.pixel_mode == FT_PIXEL_MODE_BGRA)
 		{
 			OutRenderData.ContentType = ESlateFontAtlasContentType::Color;
 			Bitmap = &Slot->bitmap;
 		}
-		else
-#endif	// WITH_FREETYPE_V210
-		if (Slot->bitmap.pixel_mode != FT_PIXEL_MODE_GRAY)
+		else if (Slot->bitmap.pixel_mode != FT_PIXEL_MODE_GRAY)
 		{
 			// Convert the bitmap to 8bpp grayscale
 			FT_Bitmap_New(&TmpBitmap);
@@ -695,11 +707,8 @@ bool FSlateFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InF
 		{
 			Bitmap = &Slot->bitmap;
 		}
-#if WITH_FREETYPE_V210
+
 		check(Bitmap && ((Bitmap->pixel_mode == FT_PIXEL_MODE_GRAY && OutRenderData.ContentType == ESlateFontAtlasContentType::Alpha) || (Slot->bitmap.pixel_mode == FT_PIXEL_MODE_BGRA && OutRenderData.ContentType == ESlateFontAtlasContentType::Color)));
-#else	// WITH_FREETYPE_V210
-		check(Bitmap && Bitmap->pixel_mode == FT_PIXEL_MODE_GRAY && OutRenderData.ContentType == ESlateFontAtlasContentType::Alpha);
-#endif	// WITH_FREETYPE_V210
 
 		const uint32 BytesPerPixel = GetSlateFontAtlasContentBytesPerPixel(OutRenderData.ContentType);
 		OutRenderData.RawPixels.Reset();
@@ -780,7 +789,7 @@ bool FSlateFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InF
 FT_Face FSlateFontRenderer::GetFontFace(const FFontData& InFontData) const
 {
 	TSharedPtr<FFreeTypeFace> FaceAndMemory = CompositeFontCache->GetFontFace(InFontData);
-	return (FaceAndMemory.IsValid()) ? FaceAndMemory->GetFace() : nullptr;
+	return (FaceAndMemory.IsValid() && !FaceAndMemory->IsFaceLoading()) ? FaceAndMemory->GetFace() : nullptr;
 }
 
 #endif // WITH_FREETYPE

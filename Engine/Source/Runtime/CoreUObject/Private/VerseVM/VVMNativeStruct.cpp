@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMNativeStruct.h"
+#include "AutoRTFM.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/TypeHash.h"
 #include "UObject/UnrealType.h"
@@ -73,8 +74,10 @@ VNativeStruct& VNativeStruct::Duplicate(FAllocationContext Context)
 	void* Data = GetData(*EmergentType->CppClassInfo);
 	void* NewData = NewObject.GetData(*EmergentType->CppClassInfo);
 
-	// TODO: AutoRTFM::Close and propagate any errors.
-	ScriptStruct->CopyScriptStruct(NewData, Data);
+	AutoRTFM::ETransactionStatus Status = AutoRTFM::CloseIfTransactional([&] {
+		ScriptStruct->CopyScriptStruct(NewData, Data);
+	});
+	V_DIE_IF(Status != AutoRTFM::ETransactionStatus::Executing);
 
 	return NewObject;
 }
@@ -93,8 +96,12 @@ ECompares VNativeStruct::EqualImpl(FAllocationContext Context, VCell* Other, con
 	UScriptStruct* ScriptStruct = GetUScriptStruct(*EmergentType);
 	VNativeStruct& OtherStruct = Other->StaticCast<VNativeStruct>();
 
-	// TODO: AutoRTFM::Close and propagate any errors.
-	bool bResult = ScriptStruct->CompareScriptStruct(GetData(*EmergentType->CppClassInfo), OtherStruct.GetData(*EmergentType->CppClassInfo), PPF_None);
+	bool bResult = false;
+	AutoRTFM::ETransactionStatus Status = AutoRTFM::CloseIfTransactional([&] {
+		bResult = ScriptStruct->CompareScriptStruct(GetData(*EmergentType->CppClassInfo), OtherStruct.GetData(*EmergentType->CppClassInfo), PPF_None);
+	});
+	V_DIE_IF(Status != AutoRTFM::ETransactionStatus::Executing);
+
 	return bResult ? ECompares::Eq : ECompares::Neq;
 }
 
@@ -104,10 +111,16 @@ uint32 VNativeStruct::GetTypeHashImpl()
 	VEmergentType* EmergentType = GetEmergentType();
 	UScriptStruct* ScriptStruct = GetUScriptStruct(*EmergentType);
 
-	// TODO: AutoRTFM::Close and propagate any errors.
 	if (UScriptStruct::ICppStructOps* CppStructOps = ScriptStruct->GetCppStructOps())
 	{
-		return CppStructOps->GetStructTypeHash(GetData(*EmergentType->CppClassInfo));
+		uint32 Hash = 0;
+
+		AutoRTFM::ETransactionStatus Status = AutoRTFM::CloseIfTransactional([&] {
+			Hash = CppStructOps->GetStructTypeHash(GetData(*EmergentType->CppClassInfo));
+		});
+		V_DIE_IF(Status != AutoRTFM::ETransactionStatus::Executing);
+
+		return Hash;
 	}
 	else
 	{
@@ -136,6 +149,7 @@ VValue VNativeStruct::MeltImpl(FAllocationContext Context)
 {
 	// First make a native copy, then run the melt process on top of that
 	VNativeStruct& NewObject = Duplicate(Context);
+	NewObject.SetIsMeltedNativeStruct();
 
 	// Now, do a second pass where we individually melt each VValue
 	// Imported native structs may not have a shape, in which case Duplicate is sufficient.
@@ -172,7 +186,7 @@ VValue VNativeStruct::MeltImpl(FAllocationContext Context)
 	return VValue(NewObject);
 }
 
-FOpResult VNativeStruct::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* AwaitPC)
+FOpResult VNativeStruct::FreezeImpl(FAllocationContext Context, VTask* Task)
 {
 	// First make a native copy, then run the freeze process on top of that
 	VNativeStruct& NewObject = Duplicate(Context);
@@ -198,13 +212,11 @@ FOpResult VNativeStruct::FreezeImpl(FAllocationContext Context, VTask* Task, FOp
 						Context,
 						FieldRestValue->Get(Context),
 						Task,
-						AwaitPC,
-						[&](VValue FieldValue) { FieldRestValue->Set(Context, FieldValue); });
-					FOpResult FrozenValue = VValue::Freeze(
-						Context,
-						FieldValue,
-						Task,
-						AwaitPC);
+						[&](VValue FieldValue) {
+							AUTORTFM_SANITIZER_DISABLE_SCOPE();
+							FieldRestValue->Set(Context, FieldValue);
+						});
+					FOpResult FrozenValue = VValue::Freeze(Context, FieldValue, Task);
 					V_DIE_UNLESS(FrozenValue.IsReturn()); // Verse properties should always contain valid data.
 					It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(NewData)->Set(Context, FrozenValue.Value);
 					break;

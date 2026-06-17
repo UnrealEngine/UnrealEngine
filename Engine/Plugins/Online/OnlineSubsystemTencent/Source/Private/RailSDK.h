@@ -5,19 +5,20 @@
 #if WITH_TENCENTSDK
 #if WITH_TENCENT_RAIL_SDK
 
+#include "HAL/Platform.h"
+
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
 #endif
 
-__pragma(warning(push))
-__pragma(warning(disable: 4191))  /* unsafe conversion from 'FARPROC' to 'rail::helper::*' */
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS  /* unsafe conversion from 'FARPROC' to 'rail::helper::*' */
 
 THIRD_PARTY_INCLUDES_START
 #include "rail/sdk/rail_api.h"
 #include "rail/sdk/rail_event.h"
 THIRD_PARTY_INCLUDES_END
 
-__pragma(warning(pop))
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 #if PLATFORM_WINDOWS
 #include "Windows/HideWindowsPlatformTypes.h"

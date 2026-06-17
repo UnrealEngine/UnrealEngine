@@ -2,7 +2,6 @@
 
 #include "Geo/Curves/CompositeCurve.h"
 
-#include "Core/System.h"
 #include "Math/Boundary.h"
 #include "Geo/GeoPoint.h"
 #include "UI/Message.h"

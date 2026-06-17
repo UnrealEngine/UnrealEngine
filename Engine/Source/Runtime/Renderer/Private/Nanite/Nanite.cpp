@@ -3,7 +3,6 @@
 #include "Nanite.h"
 #include "RHI.h"
 #include "SceneUtils.h"
-#include "ScenePrivate.h"
 #include "PixelShaderUtils.h"
 #include "ShaderPrintParameters.h"
 #include "ShadowRendering.h"
@@ -222,10 +221,11 @@ class FCalculateShadingStatsCS : public FNaniteGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, RenderFlags)
 		SHADER_PARAMETER(uint32, NumShadingBins)
+		SHADER_PARAMETER(uint32, NumShadingGroups)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteStats>, OutStatsBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ShadingBinData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteShadingBinStats>, ShadingBinStats)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ShadingBinArgs)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ShadingDispatchArgs)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FCalculateShadingStatsCS, "/Engine/Private/Nanite/NanitePrintStats.usf", "CalculateShadingStats", SF_Compute);
@@ -312,10 +312,10 @@ void ListStatFilters(FSceneRenderer* SceneRenderer)
 {
 	if (bNaniteListStatFilters && SceneRenderer)
 	{
-		UE_LOG(LogNanite, Warning, TEXT("** Available Filters **"));
+		UE_LOGF(LogNanite, Warning, "** Available Filters **");
 
 		// Primary view is always available.
-		UE_LOG(LogNanite, Warning, TEXT("Primary"));
+		UE_LOGF(LogNanite, Warning, "Primary");
 
 		const bool bListShadows = CVarNaniteShadows.GetValueOnRenderThread() != 0;
 
@@ -324,7 +324,7 @@ void ListStatFilters(FSceneRenderer* SceneRenderer)
 		{
 			if (SceneRenderer->VirtualShadowMapArray.GetNumShadowMaps() > 0)
 			{
-				UE_LOG(LogNanite, Warning, TEXT("VirtualShadowMaps"));
+				UE_LOGF(LogNanite, Warning, "VirtualShadowMaps");
 			}
 		}
 		
@@ -334,7 +334,7 @@ void ListStatFilters(FSceneRenderer* SceneRenderer)
 			const auto& ShadowMapAtlases = SceneRenderer->SortedShadowsForShadowDepthPass.ShadowMapAtlases;
 			for (int32 AtlasIndex = 0; AtlasIndex < ShadowMapAtlases.Num(); AtlasIndex++)
 			{
-				UE_LOG(LogNanite, Warning, TEXT("ShadowAtlas%d"), AtlasIndex);
+				UE_LOGF(LogNanite, Warning, "ShadowAtlas%d", AtlasIndex);
 			}
 		}
 
@@ -358,7 +358,7 @@ void ListStatFilters(FSceneRenderer* SceneRenderer)
 					{
 						FString CubeFaceFilterName = CubeFilterName;
 						CubeFaceFilterName.AppendInt(CubemapFaceIndex);
-						UE_LOG(LogNanite, Warning, TEXT("Shadow Cube Map: %s"), *CubeFaceFilterName);
+						UE_LOGF(LogNanite, Warning, "Shadow Cube Map: %ls", *CubeFaceFilterName);
 					}
 				}
 			}
@@ -372,7 +372,8 @@ void ExtractShadingDebug(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FShadeBinning& ShadeBinning,
-	uint32 NumShadingBins
+	uint32 NumShadingBins,
+	uint32 NumShadingGroups
 )
 {
 	LLM_SCOPE_BYTAG(Nanite);
@@ -401,6 +402,7 @@ void ExtractShadingDebug(
 		}
 
 		Nanite::GGlobalResources.GetShadingBinDataBufferRef() = GraphBuilder.ConvertToExternalBuffer(ShadingBinData);
+		Nanite::GGlobalResources.NumShadingGroups = NumShadingGroups;
 		Nanite::GGlobalResources.GetFastClearTileVisRef() = GraphBuilder.ConvertToExternalTexture(FastTileVis);
 	}
 
@@ -408,15 +410,18 @@ void ExtractShadingDebug(
 	{
 		FCalculateShadingStatsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCalculateShadingStatsCS::FParameters>();
 
+		const bool bBindless = (ShadeBinning.ThreadGroupData != nullptr);
+
 		PassParameters->RenderFlags = Nanite::GGlobalResources.StatsRenderFlags;
 
 		PassParameters->OutStatsBuffer = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(Nanite::GGlobalResources.GetStatsBufferRef()));
 
 		PassParameters->NumShadingBins = NumShadingBins;
+		PassParameters->NumShadingGroups = bBindless ? NumShadingGroups : 0xFFFFFFFFu;
 
 		PassParameters->ShadingBinData  = GraphBuilder.CreateSRV(ShadeBinning.ShadingBinData);
 		PassParameters->ShadingBinStats = GraphBuilder.CreateSRV(ShadeBinning.ShadingBinStats);
-		PassParameters->ShadingBinArgs = GraphBuilder.CreateSRV(ShadeBinning.ShadingBinArgs);
+		PassParameters->ShadingDispatchArgs = GraphBuilder.CreateSRV(ShadeBinning.ShadingDispatchArgs);
 
 		auto ComputeShader = View.ShaderMap->GetShader<FCalculateShadingStatsCS>();
 

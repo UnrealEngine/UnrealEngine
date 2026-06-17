@@ -16,6 +16,7 @@ struct FLinuxPlatformProcess : public FUnixPlatformProcess
 {
 	static CORE_API const TCHAR* BaseDir();
 	static CORE_API const TCHAR* GetBinariesSubdirectory();
+	static CORE_API EWaitAndForkResult WaitAndFork();
 };
 
 typedef FLinuxPlatformProcess FPlatformProcess;

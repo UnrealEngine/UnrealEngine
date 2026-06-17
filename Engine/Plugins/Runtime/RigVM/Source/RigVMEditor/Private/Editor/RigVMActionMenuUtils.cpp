@@ -6,6 +6,7 @@
 #include "Editor/RigVMActionMenuBuilder.h"
 #include "Editor/RigVMActionMenuItem.h"
 #include "K2Node.h"
+#include "EdGraph/NodeSpawners/RigVMEdGraphNodeSpawner.h"
 
 
 class UEdGraph;

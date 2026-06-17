@@ -26,20 +26,20 @@ bool UAjaFrameGrabberProtocol::StartCaptureImpl()
 {
 	if (MediaOutput == nullptr)
 	{
-		UE_LOG(LogAjaMediaOutput, Error, TEXT("Couldn't start the capture. No Media Output was provided."));
+		UE_LOGF(LogAjaMediaOutput, Error, "Couldn't start the capture. No Media Output was provided.");
 		return false;
 	}
 
 	TransientMediaOutputPtr = Cast<UAjaMediaOutput>(MediaOutput.TryLoad());
 	if (TransientMediaOutputPtr == nullptr)
 	{
-		UE_LOG(LogAjaMediaOutput, Error, TEXT("Couldn't start the capture. No Media Output was provided."));
+		UE_LOGF(LogAjaMediaOutput, Error, "Couldn't start the capture. No Media Output was provided.");
 		return false;
 	}
 
 	if (TransientMediaOutputPtr->GetRequestedFrameRate() != CaptureHost->GetCaptureFrameRate())
 	{
-		UE_LOG(LogAjaMediaOutput, Warning, TEXT("AjaMediaOutput %s FrameRate doesn't match sequence FrameRate."), *TransientMediaOutputPtr->GetName());
+		UE_LOGF(LogAjaMediaOutput, Warning, "AjaMediaOutput %ls FrameRate doesn't match sequence FrameRate.", *TransientMediaOutputPtr->GetName());
 		return false;
 	}
 
@@ -49,13 +49,13 @@ bool UAjaFrameGrabberProtocol::StartCaptureImpl()
 		bool bResult = TransientMediaCapturePtr->CaptureSceneViewport(InitSettings->SceneViewport, FMediaCaptureOptions());
 		if (!bResult)
 		{
-			UE_LOG(LogAjaMediaOutput, Error, TEXT("Could not initialize the Media Capture."));
+			UE_LOGF(LogAjaMediaOutput, Error, "Could not initialize the Media Capture.");
 			return false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogAjaMediaOutput, Error, TEXT("Could not create the Media Capture."));
+		UE_LOGF(LogAjaMediaOutput, Error, "Could not create the Media Capture.");
 		return false;
 	}
 

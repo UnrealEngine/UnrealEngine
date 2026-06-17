@@ -5,6 +5,7 @@
 #include "CoreGlobals.h"
 #include "Engine/NetworkObjectList.h"
 #include "Engine/NetConnection.h"
+#include "Engine/NetDriver.h"
 #include "Engine/ChildConnection.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -16,7 +17,9 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMath.h"
 #include "Kismet/GameplayStatics.h"
+#include "Net/OnlineEngineInterface.h"
 #include "Net/UnrealNetwork.h"
+#include "Net/Core/Trace/NetTrace.h"
 
 #if WITH_EDITOR
 #include "Settings/LevelEditorPlaySettings.h"
@@ -28,10 +31,36 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Package.h"
 
-#if WITH_EDITOR
-
 namespace UE::Net
 {
+
+FScopedNetEmulationOverride::FScopedNetEmulationOverride(UNetDriver* InNetDriver, const FPacketSimulationSettings& InSettings)
+	: WeakNetDriver(InNetDriver)
+#if DO_ENABLE_NET_TEST
+	, SavedSettings(InNetDriver->PacketSimulationSettings)
+#endif
+{
+#if DO_ENABLE_NET_TEST
+	InNetDriver->PacketSimulationSettings = InSettings;
+	InNetDriver->OnPacketSimulationSettingsChanged();
+#else
+	ensureMsgf(false, TEXT("FScopedNetEmulationOverride will have no effect since DO_ENABLE_NET_TEST is not defined."));
+#endif
+}
+
+FScopedNetEmulationOverride::~FScopedNetEmulationOverride()
+{
+#if DO_ENABLE_NET_TEST
+	UNetDriver* NetDriver = WeakNetDriver.Get();
+	if (ensureMsgf(NetDriver, TEXT("~FScopedNetEmulationOverride: WeakNetDriver is invalid.")))
+	{
+		NetDriver->PacketSimulationSettings = SavedSettings;
+		NetDriver->OnPacketSimulationSettingsChanged();
+	}
+#endif
+}
+
+#if WITH_EDITOR
 
 bool IsClientConnected(FTestWorldInstance& Instance)
 {
@@ -107,9 +136,16 @@ FTestWorldInstance FTestWorldInstance::CreateServer(const TCHAR* InURL, const ER
 
 	FTestWorldInstance NewInstance(ServerParams);
 
-	FURL LocalURL(nullptr, InURL, TRAVEL_Absolute);
-	FString BrowseError;
-	GEngine->Browse(*NewInstance.GameInstance->GetWorldContext(), LocalURL, BrowseError);
+	{
+		// If something calls a Function during initialization of this world it needs to have the PIE instance ID accurate or cleared, see UEngine::GetGlobalFunctionCallspace where GetCurrentPlayWorld is called.
+		FScopedNetTestPIERestoration PieScope;
+		UE::SetPlayInEditorID(-1);
+
+		FURL LocalURL(nullptr, InURL, TRAVEL_Absolute);
+		FString BrowseError;
+		const EBrowseReturnVal::Type Result = GEngine->Browse(*NewInstance.GameInstance->GetWorldContext(), LocalURL, BrowseError);
+		NewInstance.bIsLoaded = (Result == EBrowseReturnVal::Success);
+	}
 
 	if (ReplicationSystem != EReplicationSystem::Default)
 	{
@@ -141,13 +177,19 @@ FTestWorldInstance FTestWorldInstance::CreateClient(int32 ServerPort, int32 NumL
 
 	FString OutCreatePlayerError;
 	ViewportClient->SetupInitialLocalPlayer(OutCreatePlayerError);
-	GEngine->BrowseToDefaultMap(*ClientWorldContext);
+	{
+		// If something calls a Function during initialization of this world it needs to have the PIE instance ID accurate or cleared, see UEngine::GetGlobalFunctionCallspace where GetCurrentPlayWorld is called.
+		FScopedNetTestPIERestoration PieScope;
+		UE::SetPlayInEditorID(-1);
+		GEngine->BrowseToDefaultMap(*ClientWorldContext);
 
-	FString ClientURLString = FString::Format(TEXT("127.0.0.1:{0}"), {ServerPort});
+		FString ClientURLString = FString::Format(TEXT("127.0.0.1:{0}"), { ServerPort });
 
-	FURL ClientURL(nullptr, *ClientURLString, TRAVEL_Absolute);
-	FString ClientBrowseError;
-	GEngine->Browse(*ClientWorldContext, ClientURL, ClientBrowseError);
+		FURL ClientURL(nullptr, *ClientURLString, TRAVEL_Absolute);
+		FString ClientBrowseError;
+		const EBrowseReturnVal::Type Result = GEngine->Browse(*ClientWorldContext, ClientURL, ClientBrowseError);
+		NewInstance.bIsLoaded = (Result == EBrowseReturnVal::Success);
+	}
 
 	for (int32 LocalPlayerIndex = 1; LocalPlayerIndex < NumLocalPlayers; LocalPlayerIndex++)
 	{
@@ -190,12 +232,6 @@ FTestWorldInstance::FTestWorldInstance(const FGameInstancePIEParameters& Instanc
 	FWorldContext* WorldContext = GameInstance->GetWorldContext();
 }
 
-FTestWorldInstance::FTestWorldInstance(FTestWorldInstance&& Other)
-	: GameInstance(Other.GameInstance)
-{
-	Other.GameInstance = nullptr;
-}
-
 FTestWorldInstance& FTestWorldInstance::operator=(FTestWorldInstance&& Other)
 {
 	if (this != &Other)
@@ -203,7 +239,10 @@ FTestWorldInstance& FTestWorldInstance::operator=(FTestWorldInstance&& Other)
 		Shutdown();
 
 		GameInstance = Other.GameInstance;
+		bIsLoaded = Other.bIsLoaded;
+
 		Other.GameInstance = nullptr;
+		Other.bIsLoaded = false;
 	}
 
 	return *this;
@@ -217,14 +256,17 @@ FTestWorldInstance::~FTestWorldInstance()
 void FTestWorldInstance::Shutdown()
 {
 	UWorld* World = GetWorld();
+	FWorldContext* WorldContext = nullptr;
 
 	if (World)
 	{
+		TGuardConsoleVariable<bool> CVarOverrideRPCSendWarnings(TEXT("net.Iris.EnableRPCSendWarnings"), false);
 		World->EndPlay(EEndPlayReason::EndPlayInEditor);
 	}
 
 	if (GameInstance)
 	{
+		WorldContext = GetWorldContext();
 		GameInstance->Shutdown();
 		GameInstance->RemoveFromRoot();
 	}
@@ -232,6 +274,19 @@ void FTestWorldInstance::Shutdown()
 	if (World)
 	{
 		GEngine->ShutdownWorldNetDriver(World);
+
+		// Cleanup online subsystems instantiated during test
+		UOnlineEngineInterface* Online = UOnlineEngineInterface::Get();
+		if (Online && WorldContext)
+		{
+			FName OnlineIdentifier = Online->GetOnlineIdentifier(*WorldContext);
+			if (Online->DoesInstanceExist(OnlineIdentifier))
+			{
+				Online->ShutdownOnlineSubsystem(OnlineIdentifier);
+				Online->DestroyOnlineSubsystem(OnlineIdentifier);
+			}
+		}
+
 		constexpr bool bInformEngineOfDestroyedWorld = true;
 		World->DestroyWorld(bInformEngineOfDestroyedWorld);
 		GEngine->DestroyWorldContext(World);
@@ -294,7 +349,7 @@ void FTestWorldInstance::Tick(float DeltaSeconds)
 	}
 }
 
-int32 FTestWorldInstance::GetPort()
+int32 FTestWorldInstance::GetPort() const
 {
 	if (const UWorld* const World = GetWorld())
 	{
@@ -334,16 +389,12 @@ void FTestWorldInstance::UnloadStreamingLevel(FName LevelName)
 FTestWorlds::FTestWorlds(const EReplicationSystem ReplicationSystem)
 	: Server(true)
 {
-	InitDelegates();
-
 	Server = FTestWorldInstance::CreateServer(TEXT("/Engine/Maps/Entry?listen?Game=/Script/Engine.GameMode"), ReplicationSystem);
 }
 
 FTestWorlds::FTestWorlds(const FString& MapName, const FString& GameModeName, const EReplicationSystem ReplicationSystem)
 	: Server(true)
 {
-	InitDelegates();
-
 	FString URL = FString::Printf(TEXT("%s?listen?Game=%s"), *MapName, *GameModeName);
 
 	Server = FTestWorldInstance::CreateServer(*URL, ReplicationSystem);
@@ -352,30 +403,16 @@ FTestWorlds::FTestWorlds(const FString& MapName, const FString& GameModeName, co
 FTestWorlds::FTestWorlds(const TCHAR* ServerURL, const EReplicationSystem ReplicationSystem)
 	: Server(true)
 {
-	InitDelegates();
-
 	Server = FTestWorldInstance::CreateServer(ServerURL, ReplicationSystem);
 }
 
 FTestWorlds::~FTestWorlds()
 {
-	FWorldDelegates::OnNetDriverCreated.Remove(NetDriverCreatedHandle);
 }
 
 void FTestWorlds::SetTickInSeconds(float TickInSeconds)
 {
 	TickDeltaSeconds = TickInSeconds;
-}
-
-void FTestWorlds::InitDelegates()
-{
-	NetDriverCreatedHandle = FWorldDelegates::OnNetDriverCreated.AddRaw(this, &FTestWorlds::OnNetDriverCreated);
-}
-
-void FTestWorlds::OnNetDriverCreated(UWorld* InWorld, UNetDriver* InNetDriver)
-{
-	// Make sure NetDriver will tick every engine frame
-	InNetDriver->MaxNetTickRate = 0;
 }
 
 bool FTestWorlds::CreateAndConnectClient()
@@ -390,6 +427,26 @@ int32 FTestWorlds::ConnectNewClient()
 	Clients.Emplace(FTestWorldInstance::CreateClient(Server.GetPort()));
 	const bool bConnected = WaitForClientConnect(Clients.Last());
 	return bConnected ? (Clients.Num()-1) : INDEX_NONE;
+}
+
+int32 FTestWorlds::FindClientIdFromWorld(const UWorld* ClientWorld) const
+{
+	const int32 Index = Clients.IndexOfByPredicate([ClientWorld](const FTestWorldInstance& ClientInstance)
+	{
+		return ClientInstance.GetWorld() == ClientWorld;
+	});
+	
+	return Index;
+}
+
+FTestWorldInstance::FContext FTestWorlds::GetClientContext(int32 ClientId) const
+{
+	if (Clients.IsValidIndex(ClientId))
+	{
+		return Clients[ClientId].GetTestContext();
+	}
+
+	return {};
 }
 
 bool FTestWorlds::WaitForClientConnect(FTestWorldInstance& Client)
@@ -407,9 +464,29 @@ bool FTestWorlds::WaitForClientConnect(FTestWorldInstance& Client)
 	if (bConnected)
 	{
 		OnClientConnected.Broadcast(Client);
+		UE_NET_TRACE_UPDATE_INSTANCE(Client.GetNetDriver()->GetNetTraceId(), false, *Description);
 	}
 
 	return bConnected;
+}
+
+void FTestWorlds::SetDescription(const FString& InDescription)
+{
+	Description = InDescription;
+
+#if UE_NET_TRACE_ENABLED
+	if (Server.GetNetDriver())
+	{
+		UE_NET_TRACE_UPDATE_INSTANCE(Server.GetNetDriver()->GetNetTraceId(), true, *Description);
+	}
+	for (FTestWorldInstance& ClientIt : Clients)
+	{
+		if (ClientIt.GetNetDriver())
+		{
+			UE_NET_TRACE_UPDATE_INSTANCE(ClientIt.GetNetDriver()->GetNetTraceId(), false, *Description);
+		}
+	}
+#endif
 }
 
 void FTestWorlds::TickAll(int32 NumTicks)
@@ -449,7 +526,7 @@ void FTestWorlds::TickServerAndDrop()
 	NetDriver->PacketSimulationSettings.PktLoss = 0;
 	NetDriver->OnPacketSimulationSettingsChanged();
 #else
-	UE_LOG(LogNet, Error, TEXT("FTestWorlds::TickServerAndDrop does not work called without NetDriver Simulation Settings"));
+	UE_LOGF(LogNet, Error, "FTestWorlds::TickServerAndDrop does not work called without NetDriver Simulation Settings");
 #endif
 }
 
@@ -468,7 +545,7 @@ void FTestWorlds::TickClientsAndDrop()
 		NetDriver->OnPacketSimulationSettingsChanged();
 	}
 #else
-	UE_LOG(LogNet, Error, TEXT("FTestWorlds::TickClientsAndDrop does not work without NetDriver Simulation Settings"));
+	UE_LOGF(LogNet, Error, "FTestWorlds::TickClientsAndDrop does not work without NetDriver Simulation Settings");
 #endif
 }
 
@@ -484,7 +561,7 @@ void FTestWorlds::TickServerAndDelay(uint32 NumFramesToDelay)
 	NetDriver->PacketSimulationSettings.PktFrameDelay = 0;
 	NetDriver->OnPacketSimulationSettingsChanged();
 #else
-	UE_LOG(LogNet, Error, TEXT("FTestWorlds::TickServerAndDelay does not work without NetDriver Simulation Settings"));
+	UE_LOGF(LogNet, Error, "FTestWorlds::TickServerAndDelay does not work without NetDriver Simulation Settings");
 #endif
 }
 
@@ -503,7 +580,7 @@ void FTestWorlds::TickClientsAndDelay(uint32 NumFramesToDelay)
 		NetDriver->OnPacketSimulationSettingsChanged();
 	}
 #else
-	UE_LOG(LogNet, Error, TEXT("FTestWorlds::TickClientsAndDelay does not work without NetDriver Simulation Settings"));
+	UE_LOGF(LogNet, Error, "FTestWorlds::TickClientsAndDelay does not work without NetDriver Simulation Settings");
 #endif
 }
 
@@ -543,13 +620,50 @@ void FTestWorlds::TickClientsAndDelay(uint32 NumFramesToDelay)
 	return nullptr;
 }
 
+void FTestWorlds::MovePlayerToLocation(uint32 ClientIndex, const FVector& Location)
+{
+	if (Clients.IsValidIndex(ClientIndex) == false)
+	{
+		ensureMsgf(false, TEXT("No client exists for that index"));
+		return;
+	}
+
+	APlayerController* ClientPC = GetServerPlayerControllerOfClient(ClientIndex);
+	if (!ClientPC)
+	{
+		ensureMsgf(false, TEXT("No PlayerController found for this client"));
+		return;
+	}
+
+	AActor* ViewTarget = ClientPC->GetViewTarget();
+	ViewTarget->SetActorLocation(Location);
+}
+
 UObject* FTestWorlds::FindReplicatedObjectOnClient(UObject* ServerObject, uint32 ClientIndex) const
 {
 	using namespace UE::Net;
 
+	if (ClientIndex == UINT32_MAX)
+	{
+		if (Clients.IsEmpty())
+		{
+			ensureMsgf(false, TEXT("%hs failed. No client world exist"), __FUNCTION__);
+			return nullptr;
+		}
+
+		// Use the first client
+		ClientIndex = 0;
+	}
+
 	if (!Clients.IsValidIndex(ClientIndex))
 	{
 		ensureMsgf(false, TEXT("FTestWorlds::FindReplicatedObjectOnClient received invalid ClientIndex: %u"), ClientIndex);
+		return nullptr;
+	}
+
+	if (!ServerObject)
+	{
+		ensureMsgf(false, TEXT("Expected valid pointer"));
 		return nullptr;
 	}
 
@@ -572,7 +686,7 @@ UObject* FTestWorlds::FindReplicatedObjectOnClient(UObject* ServerObject, uint32
 			return nullptr;
 		}
 
-		return ClientContext.IrisRepBridge->GetReplicatedObject(NetHandle);
+		return ClientContext.IrisRepBridge ? ClientContext.IrisRepBridge->GetReplicatedObject(NetHandle) : nullptr;
 	}
 	else
 	{
@@ -620,7 +734,7 @@ bool FTestWorlds::IsServerObjectReplicated(const UObject* ServerObject) const
 //------------------------------------------------------------------------
 
 FScopedCVarOverrideInt::FScopedCVarOverrideInt(const TCHAR* VariableName, int32 Value)
-	: Variable(IConsoleManager::Get().FindConsoleVariable(VariableName))
+	: Variable(IConsoleManager::Get().FindConsoleVariable(VariableName, false /* false to avoid frequent find warnings */ ))
 {
 	if (Variable)
 	{
@@ -640,7 +754,7 @@ FScopedCVarOverrideInt::~FScopedCVarOverrideInt()
 //------------------------------------------------------------------------
 
 FScopedCVarOverrideFloat::FScopedCVarOverrideFloat(const TCHAR* VariableName, float Value)
-: Variable(IConsoleManager::Get().FindConsoleVariable(VariableName))
+: Variable(IConsoleManager::Get().FindConsoleVariable(VariableName, false /* false to avoid frequent find warnings */))
 {
 	if (Variable)
 	{
@@ -666,11 +780,20 @@ FScopedTestSettings::FScopedTestSettings()
 	, RepGraphBandwidthThrottlingDisabled(TEXT("Net.RepGraph.DisableBandwithLimit"), 1)
 	, RandomNetUpdateDelayDisabled(TEXT("net.DisableRandomNetUpdateDelay"), 1)
 	, GameplayDebuggerDisabled(TEXT("GameplayDebugger.AutoCreateGameplayDebuggerManager"), 0)
+#if WITH_EDITOR
+	, ClientsShareAudioDevice(TEXT("au.ForcePieClientsToShareAudio"), 1)
+#endif
 {
+	NetDriverCreatedHandle = FWorldDelegates::OnNetDriverCreated.AddLambda([](UWorld* InWorld, UNetDriver* InNetDriver)
+	{
+		// Make sure NetDriver will tick every engine frame
+		InNetDriver->MaxNetTickRate = 0;
+	});
 }
 
 FScopedTestSettings::~FScopedTestSettings()
 {
+	FWorldDelegates::OnNetDriverCreated.Remove(NetDriverCreatedHandle);
 }
 
 //------------------------------------------------------------------------
@@ -690,6 +813,6 @@ FScopedNetTestPIERestoration::~FScopedNetTestPIERestoration()
 	GIsPlayInEditorWorld = OldGIsPlayInEditorWorld;
 }
 
-} // end namespace UE::Net
-
 #endif // WITH_EDITOR
+
+} // end namespace UE::Net

@@ -60,7 +60,7 @@ bool FTcpDeserializedMessage::Deserialize(const TSharedPtr<FArrayReader, ESPMode
 		TypeInfo = TypeInfoPtr;
 		if (!TypeInfo.IsValid(false, true))
 		{
-			UE_LOG(LogTcpMessaging, Verbose, TEXT("Lookup for Message Type '%s' failed during Deserialization."), *MessageType.ToString());
+			UE_LOGF(LogTcpMessaging, Verbose, "Lookup for Message Type '%ls' failed during Deserialization.", *MessageType.ToString());
 			return false;
 		}
 	}

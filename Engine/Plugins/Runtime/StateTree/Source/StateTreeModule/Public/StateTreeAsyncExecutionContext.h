@@ -84,14 +84,17 @@ struct TStateTreeStrongExecutionContext
 		return Storage;
 	}
 
-	//@todo: Replace UE_REQUIRES with requires and UE_API once past 5.6 for c++20 support
+	/** @return the Temporary Storage. */
+	TSharedPtr<const UE::StateTree::ExecutionContext::ITemporaryStorage> GetTemporaryStorage() const
+	{
+		return TemporaryStorage;
+	}
 
 	/**
 	 * Sends event for the StateTree.
 	 * @return false if the context is not valid or the event could not be sent.
 	 */
-	template<bool bWriteAccess = bWithWriteAccess UE_REQUIRES(bWriteAccess)>
-	bool SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName()) const;
+	UE_API bool SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName()) const requires bWithWriteAccess;
 
 	/**
 	 * Requests transition to a state.
@@ -103,16 +106,14 @@ struct TStateTreeStrongExecutionContext
 	 * @param Fallback of the transition if it fails to select the target state.
 	 * @return false if the context is not valid or doesn't have a valid frame anymore or the request failed.
 	 */
-	template<bool bWriteAccess = bWithWriteAccess UE_REQUIRES(bWriteAccess)>
-	bool RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal, EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None) const;
+	UE_API bool RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal, EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None) const requires bWithWriteAccess;
 
 	/**
 	 * Broadcasts the delegate.
 	 * It executes bound delegates immediately and triggers bound transitions (when transitions are evaluated).
 	 * @return false if the context is not valid or doesn't have a valid frame anymore or the broadcast failed.
 	 */
-	template<bool bWriteAccess = bWithWriteAccess UE_REQUIRES(bWriteAccess)>
-	bool BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher) const;
+	UE_API bool BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher) const requires bWithWriteAccess;
 
 	/**
 	 * Registers the delegate to the listener.
@@ -120,15 +121,13 @@ struct TStateTreeStrongExecutionContext
 	 * The listener is bound to a dispatcher in the editor.
 	 * @return false if the context is not valid or doesn't have a valid frame anymore or the bind failed.
 	 */
-	template<bool bWriteAccess = bWithWriteAccess UE_REQUIRES(bWriteAccess)>
-	bool BindDelegate(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate) const;
+	UE_API bool BindDelegate(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate) const requires bWithWriteAccess;
 
 	/**
 	 * Unregisters the callback bound to the listener.
 	 * @return false if the context is not valid or the unbind failed.
 	 */
-	template<bool bWriteAccess = bWithWriteAccess UE_REQUIRES(bWriteAccess)>
-	bool UnbindDelegate(const FStateTreeDelegateListener& Listener) const;
+	UE_API bool UnbindDelegate(const FStateTreeDelegateListener& Listener) const requires bWithWriteAccess;
 
 	/**
 	 * Finishes a task.
@@ -136,15 +135,13 @@ struct TStateTreeStrongExecutionContext
 	 * If called outside of the tick processing, then the request is buffered and handled on the next tick.
 	 * @return false if the context is not valid or doesn't have a valid frame anymore or finish task failed.
 	 */
-	template<bool bWriteAccess = bWithWriteAccess UE_REQUIRES(bWriteAccess)>
-	bool FinishTask(EStateTreeFinishTaskType FinishType) const;
+	UE_API bool FinishTask(EStateTreeFinishTaskType FinishType) const requires bWithWriteAccess;
 
 	/**
 	 * Updates the scheduled tick of a previous request.
 	 * @return false if the context is not valid.
 	 */
-	template<bool bWriteAccess = bWithWriteAccess UE_REQUIRES(bWriteAccess)>
-	bool UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick) const;
+	UE_API bool UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick) const requires bWithWriteAccess;
 
 	/**
 	 * Get the Instance Data of recorded node. Only callable on lvalue because it would have lost the access track.
@@ -164,6 +161,43 @@ struct TStateTreeStrongExecutionContext
 
 	template<typename T>
 	std::conditional_t<bWithWriteAccess, T*, const T*> GetInstanceDataPtr() const&& = delete;
+
+	/**
+	 * Get the Execution Runtime Data of recorded node. Only callable on lvalue because it would have lost the access track.
+	 * @return nullptr if the frame or state containing the node is no longer active.
+	 */
+	template<typename T>
+	std::conditional_t<bWithWriteAccess, T*, const T*> GetExecutionRuntimeDataPtr() const&
+	{
+		FStateTreeDataView DataView = GetExecutionRuntimeDataPtrInternal();
+		if (DataView.IsValid() && ensure(DataView.GetStruct() == T::StaticStruct()))
+		{
+			return static_cast<T*>(DataView.GetMutableMemory());
+		}
+
+		return nullptr;
+	}
+
+	template<typename T>
+	std::conditional_t<bWithWriteAccess, T*, const T*> GetExecutionRuntimeDataPtr() const&& = delete;
+
+	/**
+	 * Copies the input bindings for the recorded node.
+	 * Propagates data FROM bound sources INTO the node's instance data (similar to what happens before Tick in normal execution).
+	 * Binding sources requiring context or external data are not available in async context and are skipped (and returns false).
+	 * Batches that include property functions cannot be evaluated without a full FStateTreeExecutionContext.
+	 * @return true if all bindings are copied.
+	 */
+	UE_API bool CopyInputBindings() const requires bWithWriteAccess;
+
+	/**
+	 * Copies the output bindings for the recorded node.
+	 * Propagates data FROM the node's instance data BACK to bound targets (similar to what happens after Tick in normal execution).
+	 * Output binding batches never contain property functions, so this call is always async-safe.
+	 * Binding targets requiring context or external data are skipped.
+	 * @return true if all bindings are copied.
+	 */
+	UE_API bool CopyOutputBindings() const requires bWithWriteAccess;
 
 	/**
 	 * Get the info of active frame, state and node this Context is based on
@@ -189,9 +223,10 @@ private:
 	}
 
 	UE_API FStateTreeDataView GetInstanceDataPtrInternal() const;
+	UE_API FStateTreeDataView GetExecutionRuntimeDataPtrInternal() const;
+	bool CopyBindingBatchForAsync(const FStateTreeExecutionFrame* CurrentFrame, const FStateTreeDataView TargetView, const FStateTreeIndex16 BindingsBatch) const requires bWithWriteAccess;
 
-	template<bool bWriteAccess = bWithWriteAccess UE_REQUIRES(bWriteAccess)>
-	static void ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage, UE::StateTree::ETickReason Reason);
+	UE_API static void ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage, UE::StateTree::ETickReason Reason) requires bWithWriteAccess;
 
 	TStrongObjectPtr<UObject> Owner;
 	TStrongObjectPtr<const UStateTree> StateTree;

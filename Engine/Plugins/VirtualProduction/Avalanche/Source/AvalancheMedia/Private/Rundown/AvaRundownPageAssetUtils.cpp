@@ -37,7 +37,7 @@ const IAvaSceneInterface* FAvaRundownPageAssetUtils::GetSceneInterface(const UOb
 	return GetInterfaceFromAsset<IAvaSceneInterface>(InLoadedAsset);
 }
 
-const UAvaTransitionTree* FAvaRundownPageAssetUtils::FindTransitionTree(const IAvaSceneInterface* InSceneInterface)
+const IAvaTransitionBehavior* FAvaRundownPageAssetUtils::FindTransitionBehavior(const IAvaSceneInterface* InSceneInterface)
 {
 	if (!InSceneInterface)
 	{
@@ -56,40 +56,11 @@ const UAvaTransitionTree* FAvaRundownPageAssetUtils::FindTransitionTree(const IA
 	{
 		if (const UAvaTransitionSubsystem* TransitionSubsystem = SceneWorld->GetSubsystem<UAvaTransitionSubsystem>())
 		{
-			if (const IAvaTransitionBehavior* TransitionBehavior = TransitionSubsystem->GetTransitionBehavior(SceneLevel))
-			{
-				if (const UAvaTransitionTree* TransitionTree = TransitionBehavior->GetTransitionTree())
-				{
-					return TransitionTree;
-				}
-			}
-			// If we had a subsystem and it didn't find the behavior then there was no state tree either and we are done.
-			return nullptr;
+			return TransitionSubsystem->GetTransitionBehavior(SceneLevel);
 		}
 	}
-	
+
 	// Method 2 - Fallback using direct lookup of the private actor class.
 	// This is needed to lookup in managed instances and source asset.
-
-	static FString AvaTransitionBehaviorActor(TEXT("AvaTransitionBehaviorActor"));
-	for (const AActor* Actor : SceneLevel->Actors)
-	{
-		const UClass* ActorClass = IsValid(Actor) ? Actor->GetClass() : nullptr;
-		if (ActorClass && ActorClass->GetName() == AvaTransitionBehaviorActor)
-		{
-			const FObjectPropertyBase* const Property = FindFProperty<FObjectPropertyBase>(ActorClass, TEXT("TransitionTree"));
-			if (Property
-				&& Property->PropertyClass
-				&& Property->PropertyClass->IsChildOf(UAvaTransitionTree::StaticClass()))
-			{
-				return Cast<UAvaTransitionTree>(Property->GetObjectPropertyValue_InContainer(Actor));
-			}
-		}
-	}
-	return nullptr;
-}
-
-FAvaTagHandle FAvaRundownPageAssetUtils::GetTransitionLayerTag(const UAvaTransitionTree* InTransitionTree)
-{
-	return InTransitionTree ? InTransitionTree->GetTransitionLayer() : FAvaTagHandle();
+	return UAvaTransitionSubsystem::FindTransitionBehavior(SceneLevel);
 }

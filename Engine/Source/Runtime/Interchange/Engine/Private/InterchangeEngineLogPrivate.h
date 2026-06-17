@@ -26,7 +26,7 @@ public:
 			+ TEXT(" Execute Start on ")
 			+ (IsInGameThread() ? TraceAsyncGameThreadStr : TraceAsyncBackgroundThreadStr);
 
-		UE_LOG(LogInterchangeEngine, Warning, TEXT("%s"), *MessageStr);
+		UE_LOGF(LogInterchangeEngine, Warning, "%ls", *MessageStr);
 	}
 
 	~FScopeInterchangeTraceAsyncTask()
@@ -41,14 +41,14 @@ public:
 			+ FString::FromInt(DeltaTime)
 			+ TEXT("ms");
 
-		UE_LOG(LogInterchangeEngine, Warning, TEXT("%s"), *MessageStr);
+		UE_LOGF(LogInterchangeEngine, Warning, "%ls", *MessageStr);
 	}
 private:
 	double StartTime = 0;
 	int32 TaskID = 0;
 	FString TaskName;
-	const FString TraceAsyncGameThreadStr = TEXT("Game Thread");
-	const FString TraceAsyncBackgroundThreadStr = TEXT("Background Thread");
+	const FString TraceAsyncGameThreadStr = "Game Thread";
+	const FString TraceAsyncBackgroundThreadStr = "Background Thread";
 };
 
 #define INTERCHANGE_TRACE_ASYNCHRONOUS_TASK(TaskName) \

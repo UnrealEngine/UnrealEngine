@@ -156,48 +156,47 @@ TYPED_TEST(TestArrayView, CreateConstFromLValue) {
 }
 
 TYPED_TEST(TestArrayView, RValueTContainerAssignment) {
-    EXPECT_FALSE(can_instantiate<ArrayView<TypeParam> >(std::vector<TypeParam> {}));
+    EXPECT_FALSE(can_instantiate<ArrayView<TypeParam>>(std::vector<TypeParam>{}));
 }
 
 TYPED_TEST(TestArrayView, MixDifferentTypesTContainerAssignment) {
     std::vector<void*> container;
-    EXPECT_FALSE(can_instantiate<ConstArrayView<TypeParam> >(container));
+    EXPECT_FALSE(can_instantiate<ConstArrayView<TypeParam>>(container));
 }
 
 TYPED_TEST(TestArrayView, NonConstFromConstAssignment) {
-    EXPECT_FALSE(can_instantiate<ArrayView<TypeParam> >(ConstArrayView<TypeParam>()));
+    EXPECT_FALSE(can_instantiate<ArrayView<TypeParam>>(ConstArrayView<TypeParam>()));
 }
 
 TYPED_TEST(TestArrayView, ConstFromNonConstAssignment) {
-    EXPECT_TRUE(can_instantiate<ConstArrayView<TypeParam> >(ArrayView<TypeParam>()));
+    EXPECT_TRUE(can_instantiate<ConstArrayView<TypeParam>>(ArrayView<TypeParam>()));
 }
 
 TYPED_TEST(TestArrayView, ConstFromConstDifferentTypeAssignment) {
-    EXPECT_FALSE(can_instantiate<ConstArrayView<TypeParam> >(ConstArrayView<void*>()));
+    EXPECT_FALSE(can_instantiate<ConstArrayView<TypeParam>>(ConstArrayView<void*>()));
 }
 
 TYPED_TEST(TestArrayView, ConstFromNonConstDifferentTypeAssignment) {
-    EXPECT_FALSE(can_instantiate<ConstArrayView<TypeParam> >(ArrayView<void*>()));
+    EXPECT_FALSE(can_instantiate<ConstArrayView<TypeParam>>(ArrayView<void*>()));
 }
 
 TYPED_TEST(TestArrayView, NonConstFromConstDifferentTypeAssignment) {
-    EXPECT_FALSE(can_instantiate<ArrayView<TypeParam> >(ConstArrayView<void*>()));
+    EXPECT_FALSE(can_instantiate<ArrayView<TypeParam>>(ConstArrayView<void*>()));
 }
 
 TYPED_TEST(TestArrayView, NonConstFromNonConstDifferentTypeAssignment) {
-    EXPECT_FALSE(can_instantiate<ArrayView<TypeParam> >(ArrayView<void*>()));
+    EXPECT_FALSE(can_instantiate<ArrayView<TypeParam>>(ArrayView<void*>()));
 }
 
 template<typename T>
 struct ExpectsArrayView {
-    ExpectsArrayView(ArrayView<T>  /*unused*/) {
+    ExpectsArrayView(ArrayView<T> /*unused*/) {
     }
-
 };
 
 TYPED_TEST(TestArrayView, ImplicitCastToVector) {
     std::vector<TypeParam> vec(length);
-    EXPECT_TRUE(can_instantiate<ExpectsArrayView<TypeParam> >(vec));
+    EXPECT_TRUE(can_instantiate<ExpectsArrayView<TypeParam>>(vec));
 }
 
 TYPED_TEST(TestArrayView, ChangeElement) {
@@ -312,7 +311,7 @@ TYPED_TEST(TestArrayView, CompareArrayViews) {
     ArrayView<TypeParam> arrView2{src1};
     EXPECT_EQ(arrView1, arrView2);
 
-    auto src2 = std::vector<TypeParam> {};
+    auto src2 = std::vector<TypeParam>{};
     arrView2 = ArrayView<TypeParam>{src2};
     EXPECT_NE(arrView1, arrView2);
     EXPECT_NE(arrView2, src1);

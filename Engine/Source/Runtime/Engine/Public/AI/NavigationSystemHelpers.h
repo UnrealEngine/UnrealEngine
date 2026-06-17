@@ -23,7 +23,7 @@ namespace Chaos
 
 struct FNavigableGeometryExport
 {
-	virtual ~FNavigableGeometryExport() {}
+	virtual ~FNavigableGeometryExport() = default;
 
 	virtual void ExportChaosTriMesh(const Chaos::FTriangleMeshImplicitObject* const TriMesh, const FTransform& LocalToWorld) = 0;
 	virtual void ExportChaosConvexMesh(const FKConvexElem* const Convex, const FTransform& LocalToWorld) = 0;

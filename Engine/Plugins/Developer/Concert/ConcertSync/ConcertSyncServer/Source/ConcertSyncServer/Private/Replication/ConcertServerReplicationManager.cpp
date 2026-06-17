@@ -96,7 +96,7 @@ namespace UE::ConcertSyncServer::Replication
 	{
 		const FGuid ClientId = ConcertSessionContext.SourceEndpointId;
 		// Have a pair of logs before and after processing in case of potential disaster
-		UE_LOG(LogConcert, Log, TEXT("Received replication join request from endpoint %s"), *ClientId.ToString());
+		UE_LOGF(LogConcert, Log, "Received replication join request from endpoint %ls", *ClientId.ToString());
 		
 		LogNetworkMessage(CVarLogAuthorityRequestsAndResponsesOnServer, Request, [&](){ return GetClientName(*Session, ClientId); });
 		const EConcertSessionResponseCode Result = InternalHandleJoinReplicationSessionRequest(ConcertSessionContext, Request, Response);
@@ -109,8 +109,8 @@ namespace UE::ConcertSyncServer::Replication
 			ServerObjectCache.OnJoin(ClientId, Request);
 		}
 		
-		UE_CLOG(bSuccess, LogConcert, Log, TEXT("Accepted replication join request"));
-		UE_CLOG(!bSuccess, LogConcert, Log, TEXT("Rejected replication join request. %s: %s"), *ConcertSyncCore::Replication::LexJoinErrorCode(Response.JoinErrorCode), *Response.DetailedErrorMessage);
+		UE_CLOGF(bSuccess, LogConcert, Log, "Accepted replication join request");
+		UE_CLOGF(!bSuccess, LogConcert, Log, "Rejected replication join request. %ls: %ls", *ConcertSyncCore::Replication::LexJoinErrorCode(Response.JoinErrorCode), *Response.DetailedErrorMessage);
 		return Result;
 	}
 
@@ -244,7 +244,7 @@ namespace UE::ConcertSyncServer::Replication
 		const FConcertReplication_LeaveEvent& EventData)
 	{
 		const FGuid ClientEndpointId = ConcertSessionContext.SourceEndpointId;
-		UE_LOG(LogConcert, Log, TEXT("Received replication leave request from endpoint %s"), *ClientEndpointId.ToString());
+		UE_LOGF(LogConcert, Log, "Received replication leave request from endpoint %ls", *ClientEndpointId.ToString());
 		
 		OnClientLeftReplication(ClientEndpointId);
 	}
@@ -319,7 +319,7 @@ namespace UE::ConcertSyncServer::Replication
 		const TUniquePtr<FConcertReplicationClient>* Client = Clients.Find(Object.SenderEndpointId);
 		if (!Client)
 		{
-			UE_LOG(LogConcert, Warning, TEXT("Requested frequency settings for unknown client %s"), *Object.SenderEndpointId.ToString());
+			UE_LOGF(LogConcert, Warning, "Requested frequency settings for unknown client %ls", *Object.SenderEndpointId.ToString());
 			return {};
 		}
 		
@@ -329,7 +329,7 @@ namespace UE::ConcertSyncServer::Replication
 			});
 		if (!Stream)
 		{
-			UE_LOG(LogConcert, Warning, TEXT("Requested frequency settings for unknown stream %s and object %s"), *Object.StreamId.ToString(), *Object.Object.ToString());
+			UE_LOGF(LogConcert, Warning, "Requested frequency settings for unknown stream %ls and object %ls", *Object.StreamId.ToString(), *Object.Object.ToString());
 			return {};
 		}
 			

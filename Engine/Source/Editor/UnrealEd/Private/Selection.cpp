@@ -193,6 +193,12 @@ UObject* USelection::GetObjectForElementHandle(const FTypedElementHandle& InElem
 {
 	check(InElementHandle && ElementSelectionSet);
 
+	// Defensive guard against stale handles
+	if (InElementHandle.GetId().GetTypeId() == 0)
+	{
+		return nullptr;
+	}
+
 	if (TTypedElement<ITypedElementObjectInterface> ObjectElement = ElementSelectionSet->GetElementList()->GetElement<ITypedElementObjectInterface>(InElementHandle))
 	{
 		UObject* Object = ObjectElement.GetObject();

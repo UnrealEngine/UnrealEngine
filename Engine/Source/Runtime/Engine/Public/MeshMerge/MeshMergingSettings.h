@@ -35,8 +35,24 @@ enum class EUVOutput : uint8
 };
 
 /**
-* Mesh merging settings
-*/
+ * Specifies how the pivot point of the merged mesh is determined.
+ */
+UENUM(BlueprintType)
+enum class EMeshMergePivotType : uint8
+{
+	/** Place pivot at the location of the first merged component. This is the default behavior. */
+    Automatic,
+
+    /** Place pivot at world origin (0, 0, 0). Useful for world-aligned merged meshes. */
+    WorldOrigin,
+
+    /** Place pivot at a user-specified location defined by CustomPivotLocation. */
+    Custom
+};
+
+/**
+ * Mesh merging settings
+ */
 USTRUCT(Blueprintable)
 struct FMeshMergingSettings
 {
@@ -73,10 +89,6 @@ struct FMeshMergingSettings
 	/** Whether or not the lightmap resolution should be computed by summing the lightmap resolutions for the input Mesh Components */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = MeshSettings, meta=(DisplayName="Computed Lightmap Resolution"))
 	uint8 bComputedLightMapResolution:1;
-
-	/** Whether merged mesh should have pivot at world origin, or at first merged component otherwise */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MeshSettings)
-	uint8 bPivotPointAtZero:1;
 
 	/** Whether to merge physics data (collision primitives)*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MeshSettings)
@@ -130,6 +142,22 @@ struct FMeshMergingSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NaniteSettings)
 	FMeshNaniteSettings NaniteSettings;
 
+	/**
+     * Determines how the pivot point of the merged mesh is calculated.
+     * - WorldOrigin: Pivot at (0,0,0)
+     * - Automatic: Pivot at the first merged component's location (default)
+     * - Custom: Pivot at CustomPivotLocation
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MeshSettings)
+    EMeshMergePivotType PivotType;
+
+    /**
+     * The world-space location to use as the merged mesh's pivot point.
+     * Only used when PivotType is set to Custom.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MeshSettings, meta = (EditCondition = "PivotType == EMeshMergePivotType::Custom"))
+    FVector CustomPivotLocation;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	uint8 bImportVertexColors_DEPRECATED:1;
@@ -162,7 +190,10 @@ struct FMeshMergingSettings
 	uint8 bGenerateNaniteEnabledMesh_DEPRECATED : 1;
 
 	UPROPERTY()
-	float NaniteFallbackTrianglePercent_DEPRECATED;	
+	float NaniteFallbackTrianglePercent_DEPRECATED;
+
+	UPROPERTY()
+	uint8 bPivotPointAtZero_DEPRECATED : 1;
 #endif
 
 	EMeshMergeType MergeType;

@@ -22,6 +22,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SToolTip.h"
+#include "Widgets/SDeferredToolTip.h"
 #include "Widgets/SViewport.h"
 #include "Framework/Application/SWindowTitleBar.h"
 #include "Input/Events.h"
@@ -30,6 +31,10 @@
 #include "HAL/PlatformStackWalk.h"
 #include "Null/NullPlatformApplicationMisc.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+
+#if PLATFORM_MAC || PLATFORM_IOS
+#include "Apple/AppleTagRect.h"
+#endif
 
 #if WITH_ACCESSIBILITY
 #include "Widgets/Accessibility/SlateAccessibleMessageHandler.h"
@@ -42,6 +47,7 @@
 #include "Framework/Application/IInputProcessor.h"
 #include "GenericPlatform/ITextInputMethodSystem.h"
 #include "Framework/Docking/TabCommands.h"
+#include "Framework/Docking/TabManager.h"
 #include "Math/UnitConversion.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/StallDetector.h"
@@ -540,6 +546,12 @@ struct FScopedNavigationTransition
 
 		ExecuteNavigationTransition(OldFocusedWidget, ENavigationTransitionDirection::Outgoing);
 		ExecuteNavigationTransition(NewFocusedWidget, ENavigationTransitionDirection::Incoming);
+
+		// Clear any pending navigation context - valid only for this navigation event.
+		if (User.IsValid())
+		{
+			FSlateApplication::Get().ClearPendingNavigationContext(User->GetUserIndex());
+		}
 	}
 
 	TWeakPtr<SWidget> GetFocusedWidget()
@@ -780,7 +792,7 @@ void FSlateApplication::OverridePlatformApplication(TSharedPtr<class GenericAppl
 	}
 	else
 	{
-		UE_LOG(LogSlate, Warning, TEXT("OverridePlatformApplication: Cannot override cursor with invalid value"));
+		UE_LOGF(LogSlate, Warning, "OverridePlatformApplication: Cannot override cursor with invalid value");
 	}
 }
 
@@ -1021,6 +1033,15 @@ void FSlateApplication::InitHighDPI(const bool bForceEnable)
 		if (bEnableHighDPI)
 		{
 			FPlatformApplicationMisc::SetHighDPIMode();
+
+			// If the Slate application already exists, its display metrics cache was
+			// populated before DPI awareness was set and needs to be updated.
+			if (FSlateApplication::IsInitialized())
+			{
+				FDisplayMetrics DisplayMetrics;
+				FSlateApplication::Get().GetDisplayMetrics(DisplayMetrics);
+				FSlateApplication::Get().OnVirtualDesktopSizeChanged(DisplayMetrics);
+			}
 		}
 	}
 }
@@ -1032,6 +1053,7 @@ const FStyleNode* FSlateApplication::GetRootStyle() const
 
 bool FSlateApplication::InitializeRenderer( TSharedRef<FSlateRenderer> InRenderer, bool bQuietMode )
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSlateApplication::InitializeRenderer);
 	Renderer = InRenderer;
 	bool bResult = Renderer->Initialize();
 	if (!bResult && !bQuietMode)
@@ -1086,6 +1108,10 @@ UE::Slate::FDeprecateVector2DResult FSlateApplication::GetLastCursorPos() const
 void FSlateApplication::SetCursorPos(const FVector2D& MouseCoordinate)
 {
 	GetCursorUser()->SetCursorPosition(UE::Slate::CastToVector2f(MouseCoordinate));
+	if (PlatformApplication->Cursor.IsValid())
+	{
+		LastPlatformCursorPosition = UE::Slate::CastToVector2f(PlatformApplication->Cursor->GetPosition());
+	}
 }
 
 void FSlateApplication::OverridePlatformTextField(TUniquePtr<IPlatformTextField> PlatformTextField)
@@ -1105,7 +1131,7 @@ void FSlateApplication::UsePlatformCursorForCursorUser(bool bUsePlatformCursor)
 			{
 				PlatformMouseMovementEvents = 0;
 				SlateUser->OverrideCursor(bUsePlatformCursor ? PlatformApplication->Cursor : MakeShared<FFauxSlateCursor>());
-				UE_LOG(LogSlate, Log, TEXT("User[%d] UsePlatformCursorForCursorUser(%s)"), SlateUser->GetUserIndex(), bUsePlatformCursor ? TEXT("true") : TEXT("false"));
+				UE_LOGF(LogSlate, Log, "User[%d] UsePlatformCursorForCursorUser(%ls)", SlateUser->GetUserIndex(), bUsePlatformCursor ? TEXT("true") : TEXT("false"));
 			}
 		}
 	}
@@ -1435,6 +1461,10 @@ void FSlateApplication::PrivateDrawWindows( TSharedPtr<SWindow> DrawOnlyThisWind
 	// Prepass the window
 	DrawPrepass( DrawOnlyThisWindow );
 
+#if WITH_SLATE_DEBUGGING
+	FSlateDebugging::ResetInvalidationPanelCount();
+#endif
+
 	{
 		FSlateRenderer::FScopedAcquireDrawBuffer ScopedDrawBuffer{ *Renderer };
 		FDrawWindowArgs DrawWindowArgs( ScopedDrawBuffer.GetDrawBuffer(), WidgetsToVisualizeUnderCursor);
@@ -1602,10 +1632,6 @@ void FSlateApplication::Tick(ESlateTickType TickType)
 
 	TGuardValue<bool> IsTickingGuard(bIsTicking, true);
 
-#if WITH_EDITOR
-	FScopedPreventDebuggingMode SlatePreventDebugginModeWhileTicking(NSLOCTEXT("EnterDebuggingMode", "WindowTicking", "The window is ticking."));
-#endif
-
 	SCOPED_NAMED_EVENT_F(TEXT("Slate::Tick (%s)"), FColor::Magenta, LexToString(TickType));
 
 	{
@@ -1707,9 +1733,13 @@ void FSlateApplication::TickPlatform(float DeltaTime)
 		bSynthesizedCursorMove = bSynthesizedCursorMoveThisFrame;
 
 		// Generate any simulated gestures that we've detected.
-		ForEachUser([this](FSlateUser& User) {
-			User.GetGestureDetector().GenerateGestures(*this, SimulateGestures);
-		});
+		// Skip the software gesture detector when native platform gesture recognizers are active.
+		if (!FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())
+		{
+			ForEachUser([this](FSlateUser& User) {
+				User.GetGestureDetector().GenerateGestures(*this, SimulateGestures);
+			});
+		}
 	}
 }
 
@@ -1903,10 +1933,15 @@ FWidgetPath FSlateApplication::LocateWidgetInWindow(UE::Slate::FDeprecateVector2
 		{
 			// Screen space mapping scales everything. When window resolution doesn't match platform resolution, 
 			// this causes offset cursor hit-tests in fullscreen. Correct in slate since we are first window-aware slate processor.
-			FVector2f WindowSize = Window->GetSizeInScreen();
-			FVector2f DisplaySize = { (float)CachedDisplayMetrics.PrimaryDisplayWidth, (float)CachedDisplayMetrics.PrimaryDisplayHeight };
+			const FVector2f WindowSize = Window->GetSizeInScreen();
+			const FVector2f DisplaySize = CachedDisplayMetrics.MonitorInfo.IsEmpty()
+				? FVector2f(CachedDisplayMetrics.PrimaryDisplayWidth, CachedDisplayMetrics.PrimaryDisplayHeight)
+				: Window->GetFullScreenInfo().GetSize2f();
 
+			const FVector2f PositionInScreen = Window->GetPositionInScreen();
+			CursorPosition -= PositionInScreen;
 			CursorPosition *= WindowSize / DisplaySize;
+			CursorPosition += PositionInScreen;
 		}
 
 		TArray<FWidgetAndPointer> WidgetsAndCursors = Window->GetHittestGrid().GetBubblePath(CursorPosition, GetCursorRadius(), bIgnoreEnabledStatus, UserIndex);
@@ -1921,6 +1956,7 @@ FWidgetPath FSlateApplication::LocateWidgetInWindow(UE::Slate::FDeprecateVector2
 
 TSharedRef<SWindow> FSlateApplication::AddWindow( TSharedRef<SWindow> InSlateWindow, const bool bShowImmediately )
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSlateApplication::AddWindow);
 	// Add the Slate window to the Slate application's top-level window array.  Note that neither the Slate window
 	// or the native window are ready to be used yet, however we need to make sure they're in the Slate window
 	// array so that we can properly respond to OS window messages as soon as they're sent.  For example, a window
@@ -2097,7 +2133,7 @@ void FSlateApplication::AddModalWindow( TSharedRef<SWindow> InSlateWindow, const
 
 	if( GIsRunningUnattendedScript && !bSlowTaskWindow )
 	{
-		UE_LOG(LogSlate, Warning, TEXT("A modal window tried to take control while running in unattended script mode. The window was canceled."));
+		UE_LOGF(LogSlate, Warning, "A modal window tried to take control while running in unattended script mode. The window was canceled.");
 		if (FPlatformMisc::IsDebuggerPresent())
 		{
 			UE_DEBUG_BREAK();
@@ -2110,7 +2146,13 @@ void FSlateApplication::AddModalWindow( TSharedRef<SWindow> InSlateWindow, const
 	}
 
 #if WITH_EDITOR
+	FCoreDelegates::PreSlateModalWithContext.Broadcast(
+		FCoreDelegates::FModalWindowContext{ 
+			.bIsSlowTaskWindow = bSlowTaskWindow,
+			.WindowIdentifier = (std::intptr_t)(&InSlateWindow.Get()) });
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
     FCoreDelegates::PreSlateModal.Broadcast();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
     // Push the active modal window onto the stack.
 	ActiveModalWindows.AddUnique( InSlateWindow );
@@ -2144,7 +2186,7 @@ void FSlateApplication::AddModalWindow( TSharedRef<SWindow> InSlateWindow, const
 		}
 		else
 		{
-			UE_LOG(LogSlate, Warning, TEXT("Modal Window fail to open as a native child. The path to the parent widget (%s) could not be found"), *InParentWidget->ToString());
+			UE_LOGF(LogSlate, Warning, "Modal Window fail to open as a native child. The path to the parent widget (%ls) could not be found", *InParentWidget->ToString());
 			AddWindow( InSlateWindow, bShowWindow );
 		}
 	}
@@ -2222,9 +2264,6 @@ void FSlateApplication::AddModalWindow( TSharedRef<SWindow> InSlateWindow, const
 				{
 					break;
 				}
-				
-				// Slate's Tick does not issue Begin/EndFrame so we'll do it ourselves.
-				Renderer->BeginFrame();
 
 				// Advance time for the application
 				TickTime();
@@ -2238,10 +2277,6 @@ void FSlateApplication::AddModalWindow( TSharedRef<SWindow> InSlateWindow, const
 			// Synchronize the game thread and the render thread so that the render thread doesn't get too far behind.
 			Renderer->Sync();
 		}
-		
-		// When we let the engine Tick as normal we need to restore the state as before.
-		// So we'll start a frame.
-		Renderer->BeginFrame();
 	}
 }
 
@@ -2304,7 +2339,7 @@ TSharedPtr<IMenu> FSlateApplication::PushMenu(const TSharedRef<SWidget>& InParen
 		return MenuStack.Push(WidgetPath, InContent, SummonLocation, TransitionEffect, bFocusImmediately, SummonLocationSize, Method, bIsCollapsedByParent, bEnablePerPixelTransparency, FocusUserIndex);
 	}
 
-	UE_LOG(LogSlate, Warning, TEXT("Menu could not be pushed.  A path to the parent widget(%s) could not be found"), *InParentWidget->ToString());
+	UE_LOGF(LogSlate, Warning, "Menu could not be pushed.  A path to the parent widget(%ls) could not be found", *InParentWidget->ToString());
 	return TSharedPtr<IMenu>();
 }
 
@@ -2393,7 +2428,7 @@ void FSlateApplication::RequestDestroyWindow( TSharedRef<SWindow> InWindowToDest
 
 	// Logging to track down window shutdown issues with movie loading threads. Too spammy in editor builds with all the windows
 #if !WITH_EDITOR
-	UE_LOG(LogSlate, Log, TEXT("Request Window '%s' being destroyed"), *InWindowToDestroy->GetTitle().ToString() );
+	UE_LOGF(LogSlate, Log, "Request Window '%ls' being destroyed", *InWindowToDestroy->GetTitle().ToString() );
 #endif
 	struct local
 	{
@@ -2484,11 +2519,6 @@ void FSlateApplication::ExternalModalStop()
 			}
 		}
 	}
-}
-
-void FSlateApplication::InvalidateAllViewports()
-{
-	Renderer->InvalidateAllViewports();
 }
 
 void FSlateApplication::RegisterGameViewport( TSharedRef<SViewport> InViewport )
@@ -2675,15 +2705,15 @@ void FSlateApplication::TryDumpNavigationConfig(TSharedPtr<FNavigationConfig> In
 {
 	if (GSlateTraceNavigationConfig && InNavigationConfig)
 	{
-		UE_LOG(LogSlate, Log, TEXT("Navigation Config Change:\n%s"), *InNavigationConfig->ToString());
+		UE_LOGF(LogSlate, Log, "Navigation Config Change:\n%ls", *InNavigationConfig->ToString());
 
 		const uint32 DumpCallstackSize = 65535;
 		ANSICHAR DumpCallstack[DumpCallstackSize] = { 0 };
 		FString ScriptStack = FFrame::GetScriptCallstack(true /* bReturnEmpty */);
 		FPlatformStackWalk::StackWalkAndDump(DumpCallstack, DumpCallstackSize, 0);
-		UE_LOG(LogSlate, Log, TEXT("--- Navigation Config Changing Callstack ---"));
-		UE_LOG(LogSlate, Log, TEXT("Script Stack:\n%s"), *ScriptStack);
-		UE_LOG(LogSlate, Log, TEXT("Callstack:\n%s"), ANSI_TO_TCHAR(DumpCallstack));
+		UE_LOGF(LogSlate, Log, "--- Navigation Config Changing Callstack ---");
+		UE_LOGF(LogSlate, Log, "Script Stack:\n%ls", *ScriptStack);
+		UE_LOGF(LogSlate, Log, "Callstack:\n%ls", ANSI_TO_TCHAR(DumpCallstack));
 	}
 }
 #endif // WITH_SLATE_DEBUGGING
@@ -2751,6 +2781,16 @@ void FSlateApplication::ClearUserFocus(uint32 UserIndex, EFocusCause ReasonFocus
 void FSlateApplication::ClearAllUserFocus(EFocusCause ReasonFocusIsChanging /*= EFocusCause::SetDirectly*/)
 {
 	SetAllUserFocus(FWidgetPath(), ReasonFocusIsChanging);
+}
+
+void FSlateApplication::SetPendingNavigationContext(uint32 UserIndex, TSharedPtr<ISlateMetaData> InContext)
+{
+	PendingNavigationContexts.Add(UserIndex, MoveTemp(InContext));
+}
+
+void FSlateApplication::ClearPendingNavigationContext(uint32 UserIndex)
+{
+	PendingNavigationContexts.Remove(UserIndex);
 }
 
 bool FSlateApplication::SetKeyboardFocus(const TSharedPtr< SWidget >& OptionalWidgetToFocus, EFocusCause ReasonFocusIsChanging /* = EFocusCause::SetDirectly*/)
@@ -2958,7 +2998,7 @@ bool FSlateApplication::SetUserFocus(FSlateUser& User, const FWidgetPath& InFocu
 #if WITH_SLATE_DEBUGGING
 			FSlateDebugging::BroadcastWarning(NSLOCTEXT("SlateDebugging", "SetUserFocusInvalidWindowFailed", "Ignoring SetUserFocus because it's not an active modal Window"), Window);
 #endif
-			UE_LOG(LogSlate, Warning, TEXT("Ignoring SetUserFocus because it's not an active modal Window (user %i not set to %s."), User.GetUserIndex(), *InFocusPath.GetLastWidget()->ToString());
+			UE_LOGF(LogSlate, Warning, "Ignoring SetUserFocus because it's not an active modal Window (user %i not set to %ls.", User.GetUserIndex(), *InFocusPath.GetLastWidget()->ToString());
 			return false;
 		}
 	}
@@ -2976,7 +3016,7 @@ bool FSlateApplication::SetUserFocus(FSlateUser& User, const FWidgetPath& InFocu
 
 	if (InFocusPath.IsValid())
 	{
-		//UE_LOG(LogSlate, Warning, TEXT("Focus for user %i seeking focus path:\n%s"), InUserIndex, *InFocusPath.ToString());
+		//UE_LOGF(LogSlate, Warning, "Focus for user %i seeking focus path:\n%ls", InUserIndex, *InFocusPath.ToString());
 
 		for (int32 WidgetIndex = InFocusPath.Widgets.Num() - 1; WidgetIndex >= 0; --WidgetIndex)
 		{
@@ -2988,7 +3028,7 @@ bool FSlateApplication::SetUserFocus(FSlateUser& User, const FWidgetPath& InFocu
 				// Is we aren't changing focus then simply return
 				if (WidgetToFocus.Widget == OldFocusedWidget)
 				{
-					//UE_LOG(LogSlate, Warning, TEXT("--Focus Has Not Changed--"));
+					//UE_LOGF(LogSlate, Warning, "--Focus Has Not Changed--");
 					return false;
 				}
 				NewFocusedWidget = WidgetToFocus.Widget;
@@ -3050,7 +3090,7 @@ bool FSlateApplication::SetUserFocus(FSlateUser& User, const FWidgetPath& InFocu
 		}
 	}
 
-	//UE_LOG(LogSlate, Warning, TEXT("Focus for user %i set to %s."), User.GetUserIndex(), NewFocusedWidget.IsValid() ? *NewFocusedWidget->ToString() : TEXT("Invalid"));
+	//UE_LOGF(LogSlate, Warning, "Focus for user %i set to %ls.", User.GetUserIndex(), NewFocusedWidget.IsValid() ? *NewFocusedWidget->ToString() : TEXT("Invalid"));
 
 	// Figure out if we should show focus for this focus entry
 	bool ShowFocus = false;
@@ -3077,6 +3117,12 @@ bool FSlateApplication::SetUserFocus(FSlateUser& User, const FWidgetPath& InFocu
 		// Switch worlds for widgets in the old path
 		FScopedSwitchWorldHack SwitchWorld(OldFocusedWidgetPath.Window.Pin());
 
+#if PLATFORM_UI_NEEDS_FOCUS_OUTLINES
+		if (OldFocusedWidget->CanSupportFocus() && OldFocusedWidget->SupportsKeyboardFocus())
+		{
+			OldFocusedWidget->Invalidate(EInvalidateWidgetReason::Paint);
+		}
+#endif
 #if WITH_SLATE_DEBUGGING
 		FSlateDebugging::BroadcastFocusLost(FocusEvent, OldFocusedWidgetPath, OldFocusedWidget, NewFocusedWidgetPath, NewFocusedWidget);
 #endif
@@ -3108,6 +3154,12 @@ bool FSlateApplication::SetUserFocus(FSlateUser& User, const FWidgetPath& InFocu
 		
 		const FArrangedWidget& WidgetToFocus = NewFocusedWidgetPath.Widgets.Last();
 
+#if PLATFORM_UI_NEEDS_FOCUS_OUTLINES
+		if (NewFocusedWidget->CanSupportFocus() && NewFocusedWidget->SupportsKeyboardFocus())
+		{
+			NewFocusedWidget->Invalidate(EInvalidateWidgetReason::Paint);
+		}
+#endif
 #if WITH_SLATE_DEBUGGING
 		FSlateDebugging::BroadcastFocusReceived(FocusEvent, OldFocusedWidgetPath, OldFocusedWidget, NewFocusedWidgetPath, NewFocusedWidget);
 #endif
@@ -3343,7 +3395,7 @@ void FSlateApplication::ProcessReply( const FWidgetPath& CurrentEventPath, const
 	uint32 PointerIndex = InMouseEvent != nullptr ? InMouseEvent->GetPointerIndex() : CursorPointerIndex;
 
 	TSharedRef<FSlateUser> SlateUser = GetOrCreateUser(UserIndex);
-	if (SlateUser->HasCapture(PointerIndex) && (TheReply.ShouldReleaseMouse() || bStartingDragDrop))
+ 	if (SlateUser->HasCapture(PointerIndex) && (TheReply.ShouldReleaseMouse() || bStartingDragDrop))
 	{
 		SlateUser->ReleaseCapture(PointerIndex);
 	}
@@ -3609,9 +3661,9 @@ void FSlateApplication::ProcessReply( const FWidgetPath& CurrentEventPath, const
 
 		if (NavigationSource.IsValid())
 		{
-			if (!GSlateEnableGamepadEditorNavigation && TheReply.GetNavigationGenesis() == ENavigationGenesis::Controller && !NavigationSource.GetLastWidget()->GetPersistentState().bIsInGameLayer)
+			if (!GSlateEnableGamepadEditorNavigation && TheReply.GetNavigationGenesis() == ENavigationGenesis::Controller && !NavigationSource.GetLastWidget()->GetPersistentState().IsProjectContent())
 			{
-				// Gamepad navigation while not in a game layer, do nothing as specified by GSlateEnableGamepadEditorNavigation
+				// Gamepad navigation while not in project content, do nothing as specified by GSlateEnableGamepadEditorNavigation
 			}
 			else if (TheReply.GetNavigationDestination().IsValid())
 			{
@@ -3779,9 +3831,10 @@ void FSlateApplication::EnterDebuggingMode()
 		{
 			FNotificationInfo Info(NSLOCTEXT("EnterDebuggingMode", "FailTitle", "Debugging Mode Fail"));
 			Info.SubText = SubText;
+			Info.ExpireDuration = 15.f;
 			Self->DebuggingModeNotificationMessage = FSlateNotificationManager::Get().AddNotification(Info);
 		}
-		UE_LOG(LogSlate, Warning, TEXT("Enter Debugging Mode failed."));
+		UE_LOGF(LogSlate, Warning, "Enter Debugging Mode failed.");
 
 		static volatile bool bDoDebugBreak = true;
 		if (bDoDebugBreak)
@@ -3815,6 +3868,22 @@ void FSlateApplication::EnterDebuggingMode()
 	}
 
 #if WITH_EDITOR
+	// If we enter debugging mode to debug a widget in the main editor window,
+	// the editor will become mostly unresponsive as it stops ticking the main editor window.
+	// Otherwise allow debugging within tick.
+	if (bIsTicking)
+	{
+		TSharedPtr<SWindow> RootWindow = FGlobalTabmanager::Get()->GetRootWindow();
+		TSharedPtr<SWidget> ContextWidgetPinned = CurrentDebugContextWidget.Pin();
+		TSharedPtr<SWindow> DebugWindow = ContextWidgetPinned.IsValid() ? FindWidgetWindow(ContextWidgetPinned.ToSharedRef()) : TSharedPtr<SWindow>();
+		if (DebugWindow.IsValid() && DebugWindow == RootWindow)
+		{
+			AddNotification(INVTEXT("Tried to enter debugging mode inside Tick in the main editor window.\n\n"
+				"Restart PIE using New Editor Window instead of Selected Viewport (or undock the viewport tab) and try again."));
+			return;
+		}
+	}
+
 	if (PreventDebuggingModeStack.Num() > 0)
 	{
 		AddNotification(PreventDebuggingModeStack.Last().Key);
@@ -3850,7 +3919,7 @@ void FSlateApplication::EnterDebuggingMode()
 		}
 		else
 		{
-			UE_LOG(LogSlate, Warning, TEXT("EnterDebuggingMode without blocking the window Paint. That may start a new Paint on the same Window while the previous Paint is not completed."));
+			UE_LOGF(LogSlate, Warning, "EnterDebuggingMode without blocking the window Paint. That may start a new Paint on the same Window while the previous Paint is not completed.");
 		}
 	}
 	TGuardValue TmpContext(CurrentDebugContextWidget, TWeakPtr<SWidget>());
@@ -3870,8 +3939,6 @@ void FSlateApplication::EnterDebuggingMode()
 	// Tick slate from here in the event that we should not return until the modal window is closed.
 	while (!bRequestLeaveDebugMode)
 	{
-		Renderer->BeginFrame();
-		
 		// Tick and render Slate
 		Tick();
 
@@ -3891,7 +3958,6 @@ void FSlateApplication::EnterDebuggingMode()
 #endif	//WITH_EDITORONLY_DATA
 	}
 	
-	Renderer->BeginFrame();
 	bRequestLeaveDebugMode = false;
 	
 	CurrentDebuggingWindow.Reset();
@@ -4054,6 +4120,16 @@ void FSlateApplication::SetAllowTooltips(bool bCanShow)
 bool FSlateApplication::GetAllowTooltips() const
 {
 	return bEnableTooltips;
+}
+
+void FSlateApplication::SetIsFakeTouch(bool bInIsFakingTouch)
+{
+	bIsFakingTouch = bInIsFakingTouch;
+}
+
+bool FSlateApplication::GetIsFakeTouch() const
+{
+	return bIsFakingTouch;
 }
 
 UE::Slate::FDeprecateVector2DResult FSlateApplication::CalculateTooltipWindowPosition( const FSlateRect& InAnchorRect, const UE::Slate::FDeprecateVector2DParameter& InSize, bool bAutoAdjustForDPIScale, EPopupCursorOverlapMode CursorOverlapMode) const
@@ -4329,7 +4405,8 @@ bool FSlateApplication::TakeHDRScreenshot(const TSharedRef<SWidget>& Widget, TAr
 	return TakeHDRScreenshot(Widget, FIntRect(), OutColorData, OutSize);
 }
 
-void TakeScreenshotCommon(const TSharedRef<SWidget>& Widget, const FIntRect& InnerWidgetArea, FIntRect& ScreenshotRect, SWindow* WidgetWindow)
+void TakeScreenshotCommon(const TSharedRef<SWidget>& Widget, const FIntRect& InnerWidgetArea, FIntRect& ScreenshotRect, 
+						  SWindow* WidgetWindow)
 {
 	FWidgetPath WidgetPath;
 	FSlateApplication::Get().GeneratePathToWidgetChecked(Widget, WidgetPath);
@@ -4345,6 +4422,8 @@ void TakeScreenshotCommon(const TSharedRef<SWidget>& Widget, const FIntRect& Inn
 	ScreenshotRect.Min.Y += ( Position.Y - WindowPosition.Y );
 	ScreenshotRect.Max.X += ( Position.X - WindowPosition.X );
 	ScreenshotRect.Max.Y += ( Position.Y - WindowPosition.Y );
+	
+	FSlateApplication::Get().OnPreScreenshot().Broadcast(Widget);
 }
 
 bool FSlateApplication::TakeScreenshot(const TSharedRef<SWidget>& Widget, const FIntRect& InnerWidgetArea, TArray<FColor>& OutColorData, FIntVector& OutSize)
@@ -4402,7 +4481,7 @@ TSharedPtr<FSlateUser> FSlateApplication::GetUser(FPlatformUserId PlatformUser)
 	}
 	else
 	{
-		UE_LOG(LogSlate, Warning, TEXT("SlateApplication::GetUser called with an invalid platform user! Defaulting to 0"));
+		UE_LOGF(LogSlate, Warning, "SlateApplication::GetUser called with an invalid platform user! Defaulting to 0");
 	}
 	return Users.IsValidIndex(InternalId) ? Users[InternalId] : nullptr;
 }
@@ -4524,7 +4603,7 @@ TSharedRef<FSlateUser> FSlateApplication::RegisterNewUser(FPlatformUserId Platfo
 		SetUserFocus(NewUser->GetUserIndex(), LastAllUsersFocusWidget.Pin(), LastAllUsersFocusCause);
 	}
 
-	UE_LOG(LogSlate, Log, TEXT("Slate User Registered.  User Index %d, Is Virtual User: %d"), UserIndex, bIsVirtual);
+	UE_LOGF(LogSlate, Log, "Slate User Registered.  User Index %d, Is Virtual User: %d", UserIndex, bIsVirtual);
 	UserRegisteredEvent.Broadcast(UserIndex);
 
 	return NewUser;
@@ -4534,9 +4613,10 @@ void FSlateApplication::UnregisterUser(int32 UserIndex)
 {
 	if ( UserIndex < Users.Num() )
 	{
-		UE_LOG(LogSlate, Log, TEXT("Slate User Unregistered.  User Index %d"), UserIndex);
+		UE_LOGF(LogSlate, Log, "Slate User Unregistered.  User Index %d", UserIndex);
 
 		ClearUserFocus(UserIndex, EFocusCause::SetDirectly);
+		ClearPendingNavigationContext(UserIndex);
 		Users[UserIndex].Reset();
 
 		NavigationConfig->OnUserRemoved(UserIndex);
@@ -4634,10 +4714,22 @@ FPointerEvent FSlateApplication::TransformPointerEvent(const FPointerEvent& Poin
 		{
 			// Screen space mapping scales everything. When window resolution doesn't match platform resolution, 
 			// this causes offset cursor hit-tests in fullscreen. Correct in slate since we are first window-aware slate processor.
-			FVector2f WindowSize = Window->GetSizeInScreen();
-			FVector2f DisplaySize = { (float)CachedDisplayMetrics.PrimaryDisplayWidth, (float)CachedDisplayMetrics.PrimaryDisplayHeight };
+			const FVector2f WindowSize = Window->GetSizeInScreen();
+			const FVector2f DisplaySize = CachedDisplayMetrics.MonitorInfo.IsEmpty()
+				? FVector2f(CachedDisplayMetrics.PrimaryDisplayWidth, CachedDisplayMetrics.PrimaryDisplayHeight)
+				: Window->GetFullScreenInfo().GetSize2f();
 
-			TransformedPointerEvent = FPointerEvent(PointerEvent, PointerEvent.GetScreenSpacePosition() * WindowSize / DisplaySize, PointerEvent.GetLastScreenSpacePosition() * WindowSize / DisplaySize);
+			const FVector2f PositionInScreen = Window->GetPositionInScreen();
+			const FVector2f Ratio = WindowSize / DisplaySize;
+			FVector2f Position = PointerEvent.GetScreenSpacePosition();
+			Position -= PositionInScreen;
+			Position *= Ratio;
+			Position += PositionInScreen;
+			FVector2f LastPosition = PointerEvent.GetLastScreenSpacePosition();
+			LastPosition -= PositionInScreen;
+			LastPosition *= Ratio;
+			LastPosition += PositionInScreen;
+			TransformedPointerEvent = FPointerEvent(PointerEvent, Position, LastPosition);
 		}
 	}
 
@@ -4779,15 +4871,13 @@ TSharedRef<SWidget> FSlateApplication::MakeWindowTitleBar(const FWindowTitleBarA
 
 TSharedRef<IToolTip> FSlateApplication::MakeToolTip(const TAttribute<FText>& ToolTipText)
 {
-	return SNew(SToolTip)
-		.Text(ToolTipText);
+	return MakeShared<SDeferredToolTipText>(ToolTipText);
 }
 
 
 TSharedRef<IToolTip> FSlateApplication::MakeToolTip( const FText& ToolTipText )
 {
-	return SNew(SToolTip)
-		.Text(ToolTipText);
+	return MakeShared<SDeferredToolTipText>(ToolTipText);
 }
 
 /* FGenericApplicationMessageHandler interface
@@ -5176,6 +5266,15 @@ bool FSlateApplication::OnMouseDown( const TSharedPtr< FGenericWindow >& Platfor
 
 	FKey Key = TranslateMouseButtonToKey( Button );
 
+	// Update PressedMouseButtons before constructing the event so that the value-copy
+	// snapshot in FPointerEvent reflects the post-press state. The matching Add inside
+	// ProcessMouseButtonDownEvent becomes a no-op for this path (TSet is idempotent)
+	// but is still needed for touch events that call ProcessMouseButtonDownEvent directly.
+	if (GetUserIndexForMouse() == CursorUserIndex)
+	{
+		PressedMouseButtons.Add(Key);
+	}
+
 	FPointerEvent MouseEvent(
 		GetUserIndexForMouse(),
 		CursorPointerIndex,
@@ -5322,7 +5421,7 @@ FReply FSlateApplication::RoutePointerDownEvent(const FWidgetPath& WidgetsUnderP
 	SlateUser->UpdatePointerPosition(PointerEvent);
 
 #if PLATFORM_MAC
-	NSWindow* ActiveWindow = [ NSApp keyWindow ];
+	void* ActiveWindow = FMacPlatformApplicationMisc::GetActiveWindowPtr();
 	const bool bNeedToActivateWindow = ( ActiveWindow == nullptr );
 #else
 	const bool bNeedToActivateWindow = false;
@@ -5415,7 +5514,7 @@ FReply FSlateApplication::RoutePointerDownEvent(const FWidgetPath& WidgetsUnderP
 				// Clicking on a context menu should not activate anything
 				// @todo: This needs to be updated when we have window type in SWindow and we no longer have to guess if WidgetsUnderCursor.TopLevelWindow is a menu
 				const bool bIsContextMenu = TopLevelWindow.IsValid() && !TopLevelWindow->IsRegularWindow() && TopLevelWindow->HasMinimizeBox() && TopLevelWindow->HasMaximizeBox();
-				if ( !bIsContextMenu && bIsDetectingLMBDrag && ActiveWindow == [NSApp keyWindow] )
+				if ( !bIsContextMenu && bIsDetectingLMBDrag && ActiveWindow == FMacPlatformApplicationMisc::GetActiveWindowPtr())
 				{
 					TMap<TSharedRef<FSlateUser>, TMap<uint32, FWeakWidgetPath>> AllPointerCaptors;
 					ForEachUser([&AllPointerCaptors](FSlateUser& User) { AllPointerCaptors.Add(User.AsShared(), User.GetCaptorPathsByIndex()); });
@@ -5570,7 +5669,7 @@ FReply FSlateApplication::RoutePointerUpEvent(const FWidgetPath& WidgetsUnderPoi
 				ActiveWindow->BringToFront(true);
 			}
 		}
-		else if ([NSApp keyWindow] == nullptr)
+		else if (FPlatformApplicationMisc::GetActiveWindowPtr() == nullptr)
 		{
 			FPlatformApplicationMisc::ActivateApplication();
 		}
@@ -5900,6 +5999,12 @@ bool FSlateApplication::OnMouseDoubleClick( const TSharedPtr< FGenericWindow >& 
 
 	FKey Key = TranslateMouseButtonToKey( Button );
 
+	// Update PressedMouseButtons before constructing the event — same reasoning as OnMouseDown.
+	if (GetUserIndexForMouse() == CursorUserIndex)
+	{
+		PressedMouseButtons.Add(Key);
+	}
+
 	FPointerEvent MouseEvent(
 		GetUserIndexForMouse(),
 		CursorPointerIndex,
@@ -5991,6 +6096,15 @@ bool FSlateApplication::OnMouseUp( const EMouseButtons::Type Button, const FVect
 	}
 
 	FKey Key = TranslateMouseButtonToKey( Button );
+
+	// Update PressedMouseButtons before constructing the event so the value-copy snapshot
+	// reflects the post-release state (button is no longer down). The matching Remove inside
+	// ProcessMouseButtonUpEvent becomes a no-op for this path but is still needed for touch
+	// events routed via ProcessTouchEndedEvent -> ProcessMouseButtonUpEvent directly.
+	if (GetUserIndexForMouse() == CursorUserIndex)
+	{
+		PressedMouseButtons.Remove(Key);
+	}
 
 	FPointerEvent MouseEvent(
 		GetUserIndexForMouse(),
@@ -6096,7 +6210,9 @@ bool FSlateApplication::ProcessMouseWheelOrGestureEvent( const FPointerEvent& In
 			bShouldProcessEvent = true;
 			break;
 		default:
-			bShouldProcessEvent = InGestureEvent->GetGestureDelta() != FVector2f::ZeroVector;
+			bShouldProcessEvent = (InGestureEvent->GetGestureDelta() != FVector2f::ZeroVector) ||
+				(InGestureEvent->GetGesturePhase() == EGesturePhase::Started) ||
+				(InGestureEvent->GetGesturePhase() == EGesturePhase::Ended);
 			break;
 		}
 	}
@@ -6355,7 +6471,7 @@ EUINavigation FSlateApplication::NavigateFromWidget(const uint32 InUserIndex, TS
 
 	if (!NavigationSourcePath.IsValid())
 	{
-		UE_LOG(LogSlate, Log, TEXT("Failed to navigate from widget %s. No widget currently in Focus"), *(InNavigationSource->ToString()));
+		UE_LOGF(LogSlate, Log, "Failed to navigate from widget %ls. No widget currently in Focus", *(InNavigationSource->ToString()));
 		return EUINavigation::Invalid;
 	}
 
@@ -6375,35 +6491,29 @@ EUINavigation FSlateApplication::NavigateFromWidget(const uint32 InUserIndex, TS
 		}
 	}
 
-	UE_LOG(LogSlate, Log, TEXT("Failed to navigate from widget %s. No neighboring widgets could be reached."), *(InNavigationSource->ToString()));
+	UE_LOGF(LogSlate, Log, "Failed to navigate from widget %ls. No neighboring widgets could be reached.", *(InNavigationSource->ToString()));
 	return EUINavigation::Invalid;
 }
 
-bool FSlateApplication::AttemptNavigation(const FWidgetPath& NavigationSource, const FNavigationEvent& NavigationEvent, const FNavigationReply& NavigationReply, const FArrangedWidget& BoundaryWidget)
+FSlateApplication::FNavigationResult FSlateApplication::CalculateDestinationWidget(const FWidgetPath& NavigationSource, const FNavigationReply& NavigationReply, EUINavigation NavigationType, uint32 UserIndex, const FArrangedWidget& BoundaryWidget) const
 {
-	if ( !NavigationSource.IsValid() )
+	if (!NavigationSource.IsValid())
 	{
-		return false;
+		return FNavigationResult();
 	}
 
-	TSharedPtr<SWidget> DestinationWidget = TSharedPtr<SWidget>();
-	bool bAlwaysHandleNavigationAttempt = false;
+	FNavigationResult Result;
 
-#if WITH_SLATE_DEBUGGING
-	ESlateDebuggingNavigationMethod NavigationMethod = ESlateDebuggingNavigationMethod::Unknown;
-#endif
-
-	EUINavigation NavigationType = NavigationEvent.GetNavigationType();
 	if ( NavigationReply.GetBoundaryRule() == EUINavigationRule::Explicit )
 	{
 		const SWidget* FocusRecipient = NavigationReply.GetFocusRecipient().Get();
 		if ( FocusRecipient && FocusRecipient->IsEnabled() && FocusRecipient->SupportsKeyboardFocus() )
 		{
-			DestinationWidget = NavigationReply.GetFocusRecipient();
-			bAlwaysHandleNavigationAttempt = true;
+			Result.DestinationWidget = NavigationReply.GetFocusRecipient();
+			Result.bAlwaysHandleNavigationAttempt = true;
 
 #if WITH_SLATE_DEBUGGING
-			NavigationMethod = ESlateDebuggingNavigationMethod::Explicit;
+			Result.NavigationMethod = ESlateDebuggingNavigationMethod::Explicit;
 #endif
 		}
 #if WITH_SLATE_DEBUGGING
@@ -6424,7 +6534,7 @@ bool FSlateApplication::AttemptNavigation(const FWidgetPath& NavigationSource, c
 				Reason = TEXT("Widget does not support keyboard focus");
 			}
 
-			UE_LOG(LogSlate, VeryVerbose, TEXT("Could not Explicitly navigate to widget '%s' because '%s'"), *FReflectionMetaData::GetWidgetDebugInfo(FocusRecipient), Reason);
+			UE_LOGF(LogSlate, VeryVerbose, "Could not Explicitly navigate to widget '%ls' because '%ls'", *FReflectionMetaData::GetWidgetDebugInfo(FocusRecipient), Reason);
 		}
 #endif
 	}
@@ -6436,17 +6546,17 @@ bool FSlateApplication::AttemptNavigation(const FWidgetPath& NavigationSource, c
 			// Switch worlds for widgets in the current path 
 			FScopedSwitchWorldHack SwitchWorld(NavigationSource);
 
-			DestinationWidget = FocusDelegate.Execute(NavigationType);
-			bAlwaysHandleNavigationAttempt = true;
+			Result.DestinationWidget = FocusDelegate.Execute(NavigationType);
+			Result.bAlwaysHandleNavigationAttempt = true;
 
 #if WITH_SLATE_DEBUGGING
-			NavigationMethod = ESlateDebuggingNavigationMethod::CustomDelegateBound;
+			Result.NavigationMethod = ESlateDebuggingNavigationMethod::CustomDelegateBound;
 #endif
 		}
 		else
 		{
 #if WITH_SLATE_DEBUGGING
-			NavigationMethod = ESlateDebuggingNavigationMethod::CustomDelegateUnbound;
+			Result.NavigationMethod = ESlateDebuggingNavigationMethod::CustomDelegateUnbound;
 #endif
 		}
 	}
@@ -6459,12 +6569,14 @@ bool FSlateApplication::AttemptNavigation(const FWidgetPath& NavigationSource, c
 			FWeakWidgetPath WeakNavigationSource(NavigationSource);
 			FWidgetPath NewFocusedWidgetPath = WeakNavigationSource.ToNextFocusedPath(NavigationType, NavigationReply, BoundaryWidget);
 
+			checkf(NewFocusedWidgetPath.IsValid(), TEXT("This was assuming the `NewFocusedWidgetPath` is valid already"));
+
 			// Resolve the Widget Path
 			FArrangedWidget& NewFocusedArrangedWidget = NewFocusedWidgetPath.Widgets.Last();
-			DestinationWidget = NewFocusedArrangedWidget.Widget;
+			Result.DestinationWidget = NewFocusedArrangedWidget.Widget;
 
 #if WITH_SLATE_DEBUGGING
-			NavigationMethod = ESlateDebuggingNavigationMethod::NextOrPrevious;
+			Result.NavigationMethod = ESlateDebuggingNavigationMethod::NextOrPrevious;
 #endif
 		}
 		else
@@ -6475,21 +6587,35 @@ bool FSlateApplication::AttemptNavigation(const FWidgetPath& NavigationSource, c
 			// Switch worlds for widgets in the current path 
 			FScopedSwitchWorldHack SwitchWorld(NavigationSource);
 
-			DestinationWidget = NavigationSource.GetDeepestWindow()->GetHittestGrid().FindNextFocusableWidget(FocusedArrangedWidget, NavigationType, NavigationReply, BoundaryWidget, NavigationEvent.GetUserIndex());
+			Result.DestinationWidget = NavigationSource.GetDeepestWindow()->GetHittestGrid().FindNextFocusableWidget(FocusedArrangedWidget, NavigationType, NavigationReply, BoundaryWidget, UserIndex);
 
 #if WITH_SLATE_DEBUGGING
-			NavigationMethod = ESlateDebuggingNavigationMethod::HitTestGrid;
+			Result.NavigationMethod = ESlateDebuggingNavigationMethod::HitTestGrid;
 #endif
 		}
 	}
 
+	return Result;
+}
+
+bool FSlateApplication::AttemptNavigation(const FWidgetPath& NavigationSource, const FNavigationEvent& NavigationEvent, const FNavigationReply& NavigationReply, const FArrangedWidget& BoundaryWidget)
+{
+	if ( !NavigationSource.IsValid() )
+	{
+		return false;
+	}
+
+	const EUINavigation NavigationType = NavigationEvent.GetNavigationType();
+	const uint32 UserIndex = NavigationEvent.GetUserIndex();
+	const FNavigationResult DestinationResult = CalculateDestinationWidget(NavigationSource, NavigationReply, NavigationType, UserIndex, BoundaryWidget);
+
 #if WITH_SLATE_DEBUGGING
-	FSlateDebugging::BroadcastAttemptNavigation(NavigationEvent, NavigationReply, NavigationSource, DestinationWidget, NavigationMethod);
+	FSlateDebugging::BroadcastAttemptNavigation(NavigationEvent, NavigationReply, NavigationSource, DestinationResult.DestinationWidget, DestinationResult.NavigationMethod);
 #endif
 
-	FScopedNavigationTransition ScopedNavigationTransition(NavigationType, GetUser(NavigationEvent.GetUserIndex()));
+	FScopedNavigationTransition ScopedNavigationTransition(NavigationType, GetUser(UserIndex));
 
-	return ExecuteNavigation(NavigationSource, DestinationWidget, NavigationEvent.GetUserIndex(), bAlwaysHandleNavigationAttempt);
+	return ExecuteNavigation(NavigationSource, DestinationResult.DestinationWidget, NavigationEvent.GetUserIndex(), DestinationResult.bAlwaysHandleNavigationAttempt);
 }
 
 bool FSlateApplication::ExecuteNavigation(const FWidgetPath& NavigationSource, TSharedPtr<SWidget> DestinationWidget, const uint32 UserIndex, bool bAlwaysHandleNavigationAttempt)
@@ -6583,31 +6709,56 @@ bool FSlateApplication::OnControllerButtonReleased(FGamepadKeyNames::Type KeyNam
 	return false;
 }
 
-bool FSlateApplication::OnTouchGesture( EGestureEvent GestureType, const FVector2D &Delta, const float MouseWheelDelta, bool bIsDirectionInvertedFromDevice )
+bool FSlateApplication::HandleTouchGesture( FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D &Delta, const float Value, bool bIsDirectionInvertedFromDevice )
 {
 	const FVector2f CurrentCursorPosition = GetCursorPos();
-	
+
 	FPointerEvent GestureEvent(
+		DeviceId,
 		CurrentCursorPosition,
 		CurrentCursorPosition,
 		PressedMouseButtons,
 		PlatformApplication->GetModifierKeys(),
 		GestureType,
+		GesturePhase,
 		Delta,
 		bIsDirectionInvertedFromDevice
 	);
 	
 	FPointerEvent MouseWheelEvent(
+		DeviceId,
 		CursorPointerIndex,
 		CurrentCursorPosition,
 		CurrentCursorPosition,
 		PressedMouseButtons,
 		EKeys::Invalid,
-		MouseWheelDelta,
+		Value,
 		PlatformApplication->GetModifierKeys()
 	);
 	
 	return ProcessMouseWheelOrGestureEvent( MouseWheelEvent, &GestureEvent );
+}
+
+bool FSlateApplication::OnTouchGesture( EGestureEvent GestureType, const FVector2D &Delta, const float MouseWheelDelta, bool bIsDirectionInvertedFromDevice )
+{
+	// Software gesture path (e.g. Mac trackpad via GestureRecognizer) has no device ID.
+	// Use device 0 to preserve the original UserIndex=0 routing behavior.
+	return HandleTouchGesture(FInputDeviceId::CreateFromInternalId(0), GestureType, EGesturePhase::Update, Delta, MouseWheelDelta, bIsDirectionInvertedFromDevice);
+}
+
+bool FSlateApplication::OnNativeGestureBegin(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+{
+	return HandleTouchGesture(DeviceId, GestureType, EGesturePhase::Started, Delta, Value, bIsDirectionInvertedFromDevice);
+}
+
+bool FSlateApplication::OnNativeGestureUpdate(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+{
+	return HandleTouchGesture(DeviceId, GestureType, EGesturePhase::Update, Delta, Value, bIsDirectionInvertedFromDevice);
+}
+
+bool FSlateApplication::OnNativeGestureEnd(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+{
+	return HandleTouchGesture(DeviceId, GestureType, EGesturePhase::Ended, Delta, Value, bIsDirectionInvertedFromDevice);
 }
 
 bool ValidateTouchIndex(int32 TouchIndex)
@@ -6622,7 +6773,7 @@ bool FSlateApplication::OnTouchStarted( const TSharedPtr< FGenericWindow >& Plat
 	{
 #if WITH_SLATE_DEBUGGING
 		// Only log when the touch starts, we don't want to spam the logs.
-		UE_LOG(LogSlate, Warning, TEXT("Maximum Touch Index Exceeded, %d, the maximum index allowed is %d"), TouchIndex, (((int32)ETouchIndex::CursorPointerIndex) - 1));
+		UE_LOGF(LogSlate, Warning, "Maximum Touch Index Exceeded, %d, the maximum index allowed is %d", TouchIndex, (((int32)ETouchIndex::CursorPointerIndex) - 1));
 #endif
 		return false;
 	}
@@ -6891,15 +7042,6 @@ bool FSlateApplication::BeginReshapingWindow( const TSharedRef< FGenericWindow >
 
 void FSlateApplication::FinishedReshapingWindow(const TSharedRef< FGenericWindow >& PlatformWindow)
 {
-#if WITH_EDITOR
-	TSharedPtr< SWindow > Window = FSlateWindowHelper::FindWindowByPlatformWindow(SlateWindows, PlatformWindow);
-
-	if (Window.IsValid())
-	{
-		Renderer->OnWindowFinishReshaped(Window);
-	}
-#endif
-
 	if (ThrottleHandle.IsValid())
 	{
 		FSlateThrottleManager::Get().LeaveResponsiveMode(ThrottleHandle);
@@ -6928,6 +7070,16 @@ void FSlateApplication::HandleDPIScaleChanged(const TSharedRef<FGenericWindow>& 
 		OnWindowDPIScaleChangedEvent.Broadcast(SlateWindow.ToSharedRef());
 	}
 #endif
+}
+
+void FSlateApplication::OnRegularWindowMovedOrResized(const TSharedRef<FGenericWindow>& PlatformWindow)
+{
+	TSharedPtr< SWindow > SlateWindow = FSlateWindowHelper::FindWindowByPlatformWindow(SlateWindows, PlatformWindow);
+
+	if (SlateWindow.IsValid() && SlateWindow->IsRegularWindow())
+	{
+		OnRegularWindowMovedOrResizedEvent.Broadcast(SlateWindow.ToSharedRef());
+	}
 }
 
 void FSlateApplication::OnMovedWindow( const TSharedRef< FGenericWindow >& PlatformWindow, const int32 X, const int32 Y )
@@ -6979,7 +7131,7 @@ bool FSlateApplication::OnWindowActivationChanged( const TSharedRef< FGenericWin
 
 bool FSlateApplication::ProcessWindowActivatedEvent( const FWindowActivateEvent& ActivateEvent )
 {
-	//UE_LOG(LogSlate, Warning, TEXT("Window being %s: %p"), ActivateEvent.GetActivationType() == FWindowActivateEvent::EA_Deactivate ? TEXT("Deactivated") : TEXT("Activated"), &(ActivateEvent.GetAffectedWindow().Get()));
+	//UE_LOGF(LogSlate, Warning, "Window being %ls: %p", ActivateEvent.GetActivationType() == FWindowActivateEvent::EA_Deactivate ? TEXT("Deactivated") : TEXT("Activated"), &(ActivateEvent.GetAffectedWindow().Get()));
 
 	TSharedPtr<SWindow> ActiveModalWindow = GetActiveModalWindow();
 
@@ -7041,7 +7193,6 @@ bool FSlateApplication::ProcessWindowActivatedEvent( const FWindowActivateEvent&
 			ActiveModalWindow->FlashWindow();
 		}
 
-		
 		TSharedRef<SWindow> Window = ActivateEvent.GetAffectedWindow();
 		TSharedPtr<ISlateViewport> Viewport = Window->GetViewport();
 		if (Viewport.IsValid())
@@ -7411,6 +7562,13 @@ EDropEffect::Type FSlateApplication::OnDragDrop(const TSharedPtr< FGenericWindow
 
 	if (GetCursorUser()->IsDragDropping())
 	{
+		// Update PressedMouseButtons before constructing the synthesized mouse-up event so
+		// the value-copy snapshot reflects the post-release state. Same reasoning as OnMouseUp.
+		if (GetUserIndexForMouse() == CursorUserIndex)
+		{
+			PressedMouseButtons.Remove(EKeys::LeftMouseButton);
+		}
+
 		FPointerEvent MouseEvent(
 			GetUserIndexForMouse(),
 			CursorPointerIndex,
@@ -7500,6 +7658,8 @@ TSharedRef<FSlateApplication> FSlateApplication::InitializeAsStandaloneApplicati
 
 TSharedRef<FSlateApplication> FSlateApplication::InitializeAsStandaloneApplication(const TSharedRef< class FSlateRenderer >& PlatformRenderer, const TSharedRef<class GenericApplication>& InPlatformApplication)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSlateApplication::InitializeAsStandaloneApplication);
+
 	// Initialise High DPI mode. This must be called before any window (including the splash screen is created).
 	// We don't need to use the force flag which was added for PIE.
 	const bool bForceEnable = false;
@@ -7541,6 +7701,11 @@ void FSlateApplication::SetWidgetReflector(const TSharedRef<IWidgetReflector>& W
 	if ( AssetAccessDelegate.IsBound() )
 	{
 		WidgetReflector->SetAssetAccessDelegate(AssetAccessDelegate);
+	}
+
+	if ( DebugObjectAccessDelegate.IsBound() )
+	{
+		WidgetReflector->SetDebugObjectAccessDelegate(DebugObjectAccessDelegate);
 	}
 
 	WidgetReflectorPtr = WidgetReflector;
@@ -7824,7 +7989,7 @@ bool VerifyParentChildrenRelationship_Recursive(SWidget* Parent, TMap<const SWid
 				if (AllWidgets.Find(&ChildWidget))
 				{
 					bResult = false;
-					UE_LOG(LogSlate, Warning, TEXT("The widget '%s' is owned by more than one parent. 1:'%s' 2:'%s'.")
+					UE_LOGF(LogSlate, Warning, "The widget '%ls' is owned by more than one parent. 1:'%ls' 2:'%ls'."
 						, *FReflectionMetaData::GetWidgetDebugInfo(ChildWidget)
 						, *FReflectionMetaData::GetWidgetDebugInfo(AllWidgets[&ChildWidget])
 						, *FReflectionMetaData::GetWidgetDebugInfo(Parent));
@@ -7837,7 +8002,7 @@ bool VerifyParentChildrenRelationship_Recursive(SWidget* Parent, TMap<const SWid
 				if (ChildWidget.GetParentWidget().Get() != Parent)
 				{
 					bResult = false;
-					UE_LOG(LogSlate, Warning, TEXT("The widget '%s' has the wrong parent."), *FReflectionMetaData::GetWidgetDebugInfo(ChildWidget));
+					UE_LOGF(LogSlate, Warning, "The widget '%ls' has the wrong parent.", *FReflectionMetaData::GetWidgetDebugInfo(ChildWidget));
 				}
 
 				bResult = bResult && VerifyParentChildrenRelationship_Recursive(&ChildWidget, AllWidgets);
@@ -7895,7 +8060,7 @@ bool VerifyWidgetLayerId_Recursive(SWidget& Widget, bool bInsideInvalidationRoot
 							if (!ParentWidget->GetProxyHandle().HasAnyInvalidationReason(ParentWidget, EInvalidateWidgetReason::Paint))
 							{
 								bResult = false;
-								UE_LOG(LogSlate, Warning, TEXT("The widget '%s' LayerId is invalid. Parent: [%d,%d] Child: [%d,%d].")
+								UE_LOGF(LogSlate, Warning, "The widget '%ls' LayerId is invalid. Parent: [%d,%d] Child: [%d,%d]."
 									, *FReflectionMetaData::GetWidgetDebugInfo(ChildWidget)
 									, InLayerId
 									, OutLayerId

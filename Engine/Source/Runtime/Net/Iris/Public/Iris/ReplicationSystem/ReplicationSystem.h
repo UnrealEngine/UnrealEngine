@@ -10,6 +10,8 @@
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "Iris/ReplicationSystem/NetObjectGroupHandle.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
+#include "Iris/ReplicationSystem/NetRefHandleGenerator.h"
+#include "Net/Core/Connection/NetEnums.h"
 #include "Net/Core/Connection/ConnectionHandle.h"
 #include "Net/Core/NetHandle/NetHandle.h"
 
@@ -21,6 +23,7 @@
 	#define UE_NUM_INLINE_REPLICATIONSYSTEMS 8
 #endif
 
+class FRPCDoSDetection;
 class UDataStreamManager;
 class UDataStream;
 class UFunction;
@@ -30,6 +33,10 @@ class UNetObjectFilter;
 class UNetObjectPrioritizer;
 class UObjectReplicationBridge;
 class UReplicationSystem;
+class UNetRefHandleGenerator;
+
+struct FNetObjectFilterDefinition;
+
 namespace UE::Net
 {
 	typedef uint32 FNetObjectFilterHandle;
@@ -53,6 +60,7 @@ namespace UE::Net
 	struct FNetMetrics;
 	struct FReplicationProtocol;
 
+	enum class ENetConnectionTraits : uint32;
 	enum class ENetFilterStatus : uint32;
 	enum class ENetObjectDeltaCompressionStatus : unsigned;
 	enum class ENetRefHandleError : uint32;
@@ -62,6 +70,8 @@ namespace UE::Net
 	{
 		class FReplicationSystemImpl;
 		class FReplicationSystemInternal;
+		class FObjectReferenceCache;
+		class FNetStatsContext;
 	}
 }
 
@@ -136,6 +146,12 @@ public:
 		/** When using remote objects with UE_WITH_REMOTE_OBJECT_HANDLE, determines whether or not TObjectPtr or TWeakObjectPtr properties are serialized as FRemoteObjectReferences */
 		bool bUseRemoteObjectReferences = false;
 
+		/**
+		 * If true, when using remote objects with UE_WITH_REMOTE_OBJECT_HANDLE, runs code that may dereference remote UObjects inside of a transaction.
+		 * If the replication system is being used by a NetDriver, the NetDriver should set this flag if the NetDriver is also replicating transactionally.
+		 */
+		bool bReplicateTransactionally = false;
+
 		/** 
 		*   When true, allow subsystems to run parallel workloads, such as the PollAndCopy step running several asynchronous tasks to speed up game thread execution time.
 		*   Only supported when bIsServer = true and bAllowObjectReplication = true
@@ -144,12 +160,54 @@ public:
 
 		/** If true we will only do a minimal update if there are no valid connections */
 		bool bAllowMinimalUpdateIfNoConnections = true;
+		
+		/** If true, call RepNotifies functions associated with replicated properties. */
+		bool bAllowExecuteRepNotifies = true;
+
+		/** If true, call RPC functions associated with replicated objects. */
+		bool bAllowExecuteRPC = true;
+
+		/** If true, swap local and remote roles before replicating ENetRole properties to clients. */
+		bool bAlwaysSwapRolesOnReplication = false;
 
 		/** Delegate that receives every RPC executed locally. */
 		UE::Net::FForwardNetRPCCallDelegate ForwardNetRPCCallDelegate;
 
 		/** NetTokenStore */
 		UE::Net::FNetTokenStore* NetTokenStore = nullptr;
+		
+		/** 
+		 * The initial index to use when assigning new NetRefHandle.
+		 * Must be greater than 0, because 0 is reserved for an invalid handle.
+		 */
+		uint32 InitialNetRefHandleIndex = 1;
+
+		/** Configure the replication system as a proxy. */
+		UE::Net::EProxyType ProxyType = UE::Net::EProxyType::None;
+
+		/** 
+		 * Map a UObject pointer to the unique serial field in a NetRefHandle. 
+		 *
+		 * This delegate is called when assigning a NetRefHandle to an object being
+		 * registered for replication.
+		 *
+		 * Assumes there's a one-to-one mapping between UObjects registered
+		 * for replication and the serial field in NetRefHandle.
+		 * 
+		 * If left unset, Iris uses an internal incrementing counter to assign
+		 * a value to the NetRefHandle serial field.
+		 */
+		UE::Net::FObjectToNetRefHandleSerial ObjectToNetRefHandleSerial;
+
+		/** 
+		 * Map a unique serial field from a NetRefHandle serial to a UObject pointer.
+		 *
+		 * Will always be passed a serial field that is greater than 0. 
+		 *
+		 * Assumes there's a one-to-one mapping between UObjects registered
+		 * for replication and the serial field in NetRefHandle.
+		 */
+		UE::Net::FNetRefHandleSerialToObject NetRefHandleSerialToObject;
 	};
 
 	/** @return The unique ID of the ReplicationSystem. */
@@ -160,6 +218,12 @@ public:
 
 	/** @return Whether the system is run on a server. */
 	bool IsServer() const { return bIsServer; }
+
+	bool AllowExecuteRPC() const { return bAllowExecuteRPC; }
+	bool AllowExecuteRepNotify() const { return bAllowExecuteRepNotify; };
+	bool AlwaysSwapRolesOnReplication() const { return bAlwaysSwapRolesOnReplication; };
+
+	UE::Net::EProxyType GetProxyType() const { return ProxyType; };
 
 	/** @return Is this system configured to replicate object properties. */
 	bool AllowObjectReplication() { return bAllowObjectReplication; }
@@ -201,14 +265,22 @@ public:
 	/**
 	 * Notify that a connection was added.
 	 * @param ConnectionId The ID of the added connection. Must not collide with an existing ID. Must be <= the maximum number of connections.
+	 * @param NetConnectionTraits Traits of the connection being added.
 	 */
-	IRISCORE_API void AddConnection(uint32 ConnectionId);
+	IRISCORE_API void AddConnection(uint32 ConnectionId, UE::Net::ENetConnectionTraits NetConnectionTraits = {});
 
 	/**
 	 * Notify that a connection was removed.
 	 * @param ConnectionId The ID of the removed connection. Must have previously been added.
 	 */
 	IRISCORE_API void RemoveConnection(uint32 ConnectionId);
+
+	/**
+	 * Query whether there's a connection with any of the supplied traits. 
+	 * @param NetConnectionTraits The sought after traits of a connection. If UE::Net::ENetConnectionTraits::None is specified it will match all connections.
+	 * @return true if a connection exists with the sought after traits.
+	 */
+	IRISCORE_API bool HasConnectionWithAnyTraits(UE::Net::ENetConnectionTraits NetConnectionTraits) const;
 
 	/**
 	 * Verify if a connection is valid, that is has been added to the system.
@@ -485,6 +557,9 @@ public:
 	/** Special group, root objects assigned to this group will be filtered out for all connections */
 	IRISCORE_API FNetObjectGroupHandle GetNotReplicatedNetObjectGroup() const;
 
+	/** Special group, used for async stop replication */
+	IRISCORE_API FNetObjectGroupHandle GetAsyncStopReplicationNetObjectGroup() const;
+
 	/** Special group, SubObjects assigned to this group will replicate to owner of RootParent */
 	IRISCORE_API FNetObjectGroupHandle GetNetGroupOwnerNetObjectGroup() const;
 
@@ -492,6 +567,36 @@ public:
 	IRISCORE_API FNetObjectGroupHandle GetNetGroupReplayNetObjectGroup() const;
 
 	// Filtering
+
+	/**
+	 * Create a filter at runtime.
+	 * 
+	 * Definition.FilterName must be unique.
+	 *
+	 * Rather than explicitly creating filters at runtime, they can be specified in config files and instantiated automatically by the network
+	 * system. See https://dev.epicgames.com/documentation/en-us/unreal-engine/iris-filtering-in-unreal-engine#dynamic-filter-configuration .
+	 *
+	 * If .ini configuration applies to the filter or its use, call UObjectReplicationBridge::ReloadConfig() after creating the filter to apply that
+	 * config.
+	 *
+	 * The filter is owned by the replication system, but can be accessed via the returned weak pointer.
+	 *
+	 * The filter can be destroyed later via DestroyFilter().
+	 *
+	 * @param Definition Filter definition (class, config).
+	 *
+	 * @return Weak pointer to filter instance, or nullptr.
+	 */
+	IRISCORE_API TWeakObjectPtr<UNetObjectFilter> CreateFilter(const FNetObjectFilterDefinition& Definition);
+
+	/**
+	 * Destroy a filter.
+	 *
+	 * Should only be used on filters created at runtime by calls to CreateFilter().
+	 *
+	 * Any objects still assigned to the filter are unassigned.
+	 */
+	IRISCORE_API void DestroyFilter(const FName Name);
 
 	/**
 	 * Sets the owning connection of an object. This can determine which properties are replicated 
@@ -582,6 +687,9 @@ public:
 	/** Set status of GroupFilter for specific connection. */
 	IRISCORE_API void SetGroupFilterStatus(FNetObjectGroupHandle GroupHandle, uint32 ConnectionId, UE::Net::ENetFilterStatus ReplicationStatus);
 
+	/** Set to true if a connection's remote endpoint is a proxy. */
+	IRISCORE_API void SetProxyConnection(uint32 ConnectionId, bool bEnabled);
+
 	/**
 	 * Set status of GroupFilter for connection marked in the Connections BitArray to the passed ReplicationStatus,
 	 * Connections not marked in the BitArray will be set to the opposite status.
@@ -658,6 +766,12 @@ public:
 	IRISCORE_API void TearOffNextUpdate(FNetRefHandle Handle);
 
 	/**
+	  * Mark an object as a being a debugobject. 
+	  * NOTE: Only allowed in non-shipping builds
+	  */
+	IRISCORE_API void SetIsDebugObject(FNetRefHandle Handle);
+
+	/**
 	 * Force the passed object to be considered for replication this frame.
 	 * This will also force it's sub objects, root object and any of it's dependents to also be considered for replication.
 	 * Normally an object is checked for replication only when it's poll frequency is hit.
@@ -700,6 +814,10 @@ public:
 	 */
 	IRISCORE_API UObject* GetConnectionUserData(uint32 ConnectionId) const;
 
+	IRISCORE_API void SetConnectionRPCDoS(uint32 ConnectionId, FRPCDoSDetection* InRPCDoS);
+
+	bool IsReplicatingTransactionally() const { return bReplicateTransactionally; }
+
 	int32 GetPIEInstanceID() const { return PIEInstanceID; }
 
 	/** Set the cull distance for an object temporarily instead of the default cull distance value associated with the object (ex: @see AActor::NetCullDistanceSquared) */
@@ -715,10 +833,10 @@ public:
 	double GetElapsedTime() const { return ElapsedTime; }
 
 	/** Called when a connection finds a protocol divergence when instantiating a replicated object. */
-	IRISCORE_API void ReportProtocolMismatch(uint64 NetRefHandleId, uint32 ConnectionId);
+	IRISCORE_API void ReportProtocolMismatch(uint64 NetRefHandleId, uint32 ConnectionId, const TArray<uint8>& ClientCDOStateBytes = TArray<uint8>());
 
-		/** Called when a connection reports a critical error with a netrefhandle object */
-	IRISCORE_API void ReportErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, uint64 NetRefHandleId, uint32 ConnectionId, const TArray<uint64>& ExtraNetRefHandles);
+	/** Called when a connection reports a critical error with a netrefhandle object */
+	IRISCORE_API void ReportErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, uint64 NetRefHandleId, uint32 ConnectionId, const TArray<uint64>& ExtraNetRefHandles, const FString& DiagnosticMessage = FString());
 
 	/** Collect relevant metrics that could be sent to analytics */
 	IRISCORE_API void CollectNetMetrics(UE::Net::FNetMetrics& OutNetMetrics) const;
@@ -727,6 +845,19 @@ public:
 	IRISCORE_API void ResetNetMetrics();
 
 	IRISCORE_API UE::Net::FReplicationSystemDelegates& GetDelegates();
+
+	IRISCORE_API void StartParallelPhase();
+	IRISCORE_API void StopParallelPhase();
+	IRISCORE_API bool IsInParallelPhase() const;
+
+	// Used to provide a NetStatsContext for the FNetSerializationContext - thread safe
+	IRISCORE_API UE::Net::Private::FNetStatsContext* AcquireStatsForSerializationContext();
+	// Used to free any aquired NetStatsContext used by this SerializationContext  thread safe
+	IRISCORE_API void ReleaseStatsForSerializationContext(UE::Net::Private::FNetStatsContext* NetStatsContext);
+
+	/** Function to query if a particular replicated object is relevant to a connection or not. */
+	UE_EXPERIMENTAL(5.7, "IsRelevantForConnection() is experimental and should not be used.")
+	IRISCORE_API bool IsRelevantForConnection(FNetRefHandle NetRefHandle, uint32 ConnectionId) const;
 
 public:
 	// For internal use and not exported.
@@ -758,6 +889,8 @@ private:
 
 	void SetPIEInstanceID(int32 InPIEInstanceID) { PIEInstanceID = InPIEInstanceID; }
 
+	void InitializeNetRefHandleGenerator(UReplicationSystem::FReplicationSystemParams& Params);
+
 private:
 
 	void PostGarbageCollection();
@@ -775,7 +908,16 @@ private:
 	int32 PIEInstanceID;
 	uint32 bIsServer : 1;
 	uint32 bAllowObjectReplication : 1;
+	uint32 bAllowExecuteRPC : 1;
+	uint32 bAllowExecuteRepNotify : 1;
+	uint32 bAlwaysSwapRolesOnReplication : 1;
 	uint32 bDoCollectGarbage : 1;
+	uint32 bReplicateTransactionally : 1;
+
+	UE::Net::EProxyType ProxyType = UE::Net::EProxyType::None;
+
+	UPROPERTY()
+	TObjectPtr<UNetRefHandleGenerator> NetRefHandleGenerator;
 };
 
 namespace UE::Net
@@ -811,9 +953,13 @@ public:
 	/** Static delegate that is triggered before we destroy a replication system. */
 	IRISCORE_API static FReplicationSystemDestroyedDelegate& GetReplicationSystemDestroyedDelegate();
 
+	static TSharedPtr<UE::Net::Private::FObjectReferenceCache> GetSharedObjectReferenceCache();
+
 private:
 
 	friend UReplicationSystem* GetReplicationSystem(uint32 Id);
+
+	static TSharedPtr<UE::Net::Private::FObjectReferenceCache> SharedObjectReferenceCache;
 
 	using FReplicationSystemArray = TArray<UReplicationSystem*, TInlineAllocator<UE_NUM_INLINE_REPLICATIONSYSTEMS>>;
 	IRISCORE_API static FReplicationSystemArray ReplicationSystems;
@@ -823,6 +969,28 @@ inline UReplicationSystem* GetReplicationSystem(uint32 Id)
 {
 	return Id >= static_cast<uint32>(FReplicationSystemFactory::ReplicationSystems.Num()) ? nullptr : FReplicationSystemFactory::ReplicationSystems[Id];
 }
+
+/**
+* A helper RAII class to allow thread-safe access to FNetStatsContext
+* If created within a ParallelPhase, the constructor acquires a ChildNetStatsContext,
+* otherwise it falls back to the ParentNetStatsContext. This means that we do not
+* lock any mutexes for the duration of this object, only briefly inside AcquireChildNetStatsContext
+*/
+class FScopedNetStatsContext
+{
+public:
+	
+	IRISCORE_API explicit FScopedNetStatsContext(UReplicationSystem* const InReplicationSystem);
+
+	IRISCORE_API ~FScopedNetStatsContext();
+
+	IRISCORE_API Private::FNetStatsContext* GetRawPtr();
+
+private:
+	class Private::FNetStatsContext* StoredNetStatsContext = nullptr;
+	UReplicationSystem* StoredReplicationSystem = nullptr;
+	bool bWasAcquiredInParallelPhase = false;
+};
 
 } // end namespace UE::Net
 

@@ -5,8 +5,6 @@
 #include "TextureResource.h"
 #include "RHICommandList.h"
 #include "ExternalTexture.h"
-#include "XRThreadUtils.h"
-
 
 class FARCoreCameraTextureResource : public FTextureResource
 {

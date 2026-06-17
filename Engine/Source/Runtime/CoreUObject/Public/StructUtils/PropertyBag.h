@@ -27,12 +27,15 @@ enum class EPropertyBagPropertyType : uint8
 	Name,
 	String,
 	Text,
-	Enum UMETA(Hidden),
-	Struct UMETA(Hidden),
-	Object UMETA(Hidden),
-	SoftObject UMETA(Hidden),
-	Class UMETA(Hidden),
-	SoftClass UMETA(Hidden),
+	Enum,
+	Struct,
+	Object,
+	SoftObject,
+	Class,
+	SoftClass,
+	Int8,	// Type not fully supported at UI, will work with restrictions to type editing
+	Int16,	// Type not fully supported at UI, will work with restrictions to type editing
+	UInt16,	// Type not fully supported at UI, will work with restrictions to type editing
 	UInt32,	// Type not fully supported at UI, will work with restrictions to type editing
 	UInt64, // Type not fully supported at UI, will work with restrictions to type editing
 
@@ -46,6 +49,7 @@ enum class EPropertyBagContainerType : uint8
 	None,
 	Array,
 	Set,
+	Map,
 
 	Count UMETA(Hidden)
 };
@@ -188,7 +192,8 @@ enum class EPropertyBagAlterationResult : uint8
 	PropertyNameInvalidCharacters,       // The property name contains illegal characters. Consider using FInstancedPropertyBag::SanitizePropertyName.
 	SourcePropertyNotFound,              // The source property or property name was not found.
 	TargetPropertyNotFound,              // The target property or property name was not found.
-	TargetPropertyAlreadyExists          // The target property or property name already exists.
+	TargetPropertyAlreadyExists,         // The target property or property name already exists.
+	PropertyKeyTypeNotHashable,          // The property has Map container type and the given key type is not hashable.
 };
 
 USTRUCT()
@@ -259,32 +264,39 @@ struct FPropertyBagPropertyDesc
 		, ValueType(InValueType)
 	{
 	}
-	FPropertyBagPropertyDesc(const FName InName, const EPropertyBagContainerType InContainerType, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject = nullptr, EPropertyFlags InPropertyFlags = CPF_Edit)
+	FPropertyBagPropertyDesc(const FName InName, const EPropertyBagContainerType InContainerType, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject = nullptr, EPropertyFlags InPropertyFlags = CPF_Edit, const EPropertyBagPropertyType InKeyType = EPropertyBagPropertyType::None, const UObject* InKeyTypeObject = nullptr)
 		: ValueTypeObject(InValueTypeObject)
 		, Name(InName)
 		, ValueType(InValueType)
 		, ContainerTypes(InContainerType)
 		, PropertyFlags((uint64)InPropertyFlags)
+		, KeyType(InKeyType)
+		, KeyTypeObject(InKeyTypeObject)
 	{
 	}
 
-	FPropertyBagPropertyDesc(const FName InName, const FPropertyBagContainerTypes& InNestedContainers, const EPropertyBagPropertyType InValueType, UObject* InValueTypeObject = nullptr, EPropertyFlags InPropertyFlags = CPF_Edit)
+	FPropertyBagPropertyDesc(const FName InName, const FPropertyBagContainerTypes& InNestedContainers, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject = nullptr, EPropertyFlags InPropertyFlags = CPF_Edit, const EPropertyBagPropertyType InKeyType = EPropertyBagPropertyType::None, const UObject* InKeyTypeObject = nullptr)
 		: ValueTypeObject(InValueTypeObject)
 		, Name(InName)
 		, ValueType(InValueType)
 		, ContainerTypes(InNestedContainers)
 		, PropertyFlags((uint64)InPropertyFlags)
+		, KeyType(InKeyType)
+		, KeyTypeObject(InKeyTypeObject)
 	{
 	}
 
 	/** @return true if the two descriptors have the same type. Object types are compatible if Other can be cast to this type. */
 	UE_API bool CompatibleType(const FPropertyBagPropertyDesc& Other) const;
 
-	/** @return true if the property type is numeric (bool, (u)int32, (u)int64, float, double, enum) */
+	/** @return true if the property type is numeric (bool, (u)int8, (u)int16, (u)int32, (u)int64, float, double, enum) */
 	UE_API bool IsNumericType() const;
 
-	/** @return true if the property type is unsigned (uint32, uint64) */
+	/** @return true if the property type is unsigned (uint8, uint16, uint32, uint64) */
 	UE_API bool IsUnsignedNumericType() const;
+
+	/** @return true if the property type is integral ((u)int8, (u)int16, (u)int32, (u)int64) */
+	UE_API bool IsNumericIntegralType() const;
 	
 	/** @return true if the property type is floating point numeric (float, double) */
 	UE_API bool IsNumericFloatType() const;
@@ -347,6 +359,14 @@ struct FPropertyBagPropertyDesc
 	UPROPERTY(EditAnywhere, Category = "Default")
 	uint64 PropertyFlags = (uint64)CPF_Edit;
 
+	/** Type of this property's key (for map containers only) */
+	UPROPERTY(EditAnywhere, Category = "Default")
+	EPropertyBagPropertyType KeyType = EPropertyBagPropertyType::None;
+
+	/** Pointer to object that defines the Enum, Struct, or Class of this property's key (for map containers only) */
+	UPROPERTY(EditAnywhere, Category = "Default")
+	TObjectPtr<const UObject> KeyTypeObject = nullptr;
+
 #if WITH_EDITORONLY_DATA
 	/** Editor-only metadata for CachedProperty */
 	UPROPERTY(EditAnywhere, Category="Default")
@@ -386,8 +406,8 @@ private:
  *
  * Changing the layout from code:
  *
- *		static const FName TemperatureName(TEXT("Temperature"));
- *		static const FName IsHotName(TEXT("bIsHot"));
+ *		static const FName TemperatureName("Temperature");
+ *		static const FName IsHotName("bIsHot");
  *
  *		FInstancedPropertyBag Bag;
  *
@@ -412,6 +432,7 @@ private:
 class UPropertyBag;
 class FPropertyBagArrayRef;
 class FPropertyBagSetRef;
+class FPropertyBagMapRef;
 
 USTRUCT()
 struct FInstancedPropertyBag
@@ -444,7 +465,7 @@ struct FInstancedPropertyBag
 	 * Copies matching property values from another bag of potentially mismatching layout.
 	 * The properties are matched between the bags based on the property ID.
 	 * @param Other Reference to the bag to copy the values from
-	 * @param OptionalPropertyIdsSubset Optional array of property ids subset to copy from NewDescs
+	 * @param OptionalPropertyIdsSubset Optional array of property ids subset to copy from Other
 	 */
 	UE_API void CopyMatchingValuesByID(const FInstancedPropertyBag& Other, TOptional<TConstArrayView<FGuid>> OptionalPropertyIdsSubset = {});
 
@@ -486,9 +507,11 @@ struct FInstancedPropertyBag
 	 * @param InValueType Type of the new property
 	 * @param InValueTypeObject Type object (for struct, class, enum) of the new property
 	 * @param bOverwrite Overwrite the property if it already exists.
+	 * @param InKeyType Type of the new property's key
+	 * @param InKeyTypeObject Type object (for struct, class, enum) of the new property's key
 	 * @return The result of the alteration.
 	 */
-	UE_API EPropertyBagAlterationResult AddContainerProperty(const FName InName, const EPropertyBagContainerType InContainerType, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject = nullptr, bool bOverwrite = true);
+	UE_API EPropertyBagAlterationResult AddContainerProperty(const FName InName, const EPropertyBagContainerType InContainerType, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject = nullptr, bool bOverwrite = true, const EPropertyBagPropertyType InKeyType = EPropertyBagPropertyType::None, const UObject* InKeyTypeObject = nullptr);
 
 	/**
 	 * Adds a new container property to the bag. If property of same name already exists, it will be replaced with the new type.
@@ -497,9 +520,24 @@ struct FInstancedPropertyBag
 	 * @param InValueType Type of the new property
 	 * @param InValueTypeObject Type object (for struct, class, enum) of the new property
 	 * @param bOverwrite Overwrite the property if it already exists.
+	 * @param InKeyType Type of the new property's key
+	 * @param InKeyTypeObject Type object (for struct, class, enum) of the new property's key
 	 * @return The result of the alteration.
 	 */
-	UE_API EPropertyBagAlterationResult AddContainerProperty(const FName InName, const FPropertyBagContainerTypes InContainerTypes, const EPropertyBagPropertyType InValueType, UObject* InValueTypeObject, bool bOverwrite = true);
+	UE_API EPropertyBagAlterationResult AddContainerProperty(const FName InName, const FPropertyBagContainerTypes InContainerTypes, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject, bool bOverwrite = true, const EPropertyBagPropertyType InKeyType = EPropertyBagPropertyType::None, const UObject* InKeyTypeObject = nullptr);
+
+	/**
+	 * Adds a new map property to the bag. If property of same name already exists, it will be replaced with the new type.
+	 * @param InName Name of the new property
+	 * @param InKeyType Type of the new property's key
+	 * @param InValueType Type of the new property
+	 * @param InKeyTypeObject Type object (for struct, class, enum) of the new property's key
+	 * @param InValueTypeObject Type object (for struct, class, enum) of the new property
+	 * @param InNestedContainerType Type of (optional) nested container to create
+	 * @param bOverwrite Overwrite the property if it already exists.
+	 * @return The result of the alteration.
+	 */
+	UE_API EPropertyBagAlterationResult AddMapProperty(const FName InName, const EPropertyBagPropertyType InKeyType, const EPropertyBagPropertyType InValueType, const UObject* InKeyTypeObject = nullptr, const UObject* InValueTypeObject = nullptr, const EPropertyBagContainerType InNestedContainerType = EPropertyBagContainerType::None, bool bOverwrite = true);
 
 	/**
 	 * Adds a new property to the bag. Property type duplicated from source property to. If property of same name already exists, it will be replaced with the new type.
@@ -616,11 +654,13 @@ struct FInstancedPropertyBag
 
 	/**
 	 * Getters
-	 * Numeric types (bool, (u)int32, (u)int64, float, double) support type conversion.
+	 * Numeric types (bool, (u)int8, (u)int16, (u)int32, (u)int64, float, double) support type conversion.
 	 */
-
 	UE_API TValueOrError<bool, EPropertyBagResult> GetValueBool(const FName Name) const;
+	UE_API TValueOrError<int8, EPropertyBagResult> GetValueInt8(const FName Name) const;
 	UE_API TValueOrError<uint8, EPropertyBagResult> GetValueByte(const FName Name) const;
+	UE_API TValueOrError<int16, EPropertyBagResult> GetValueInt16(const FName Name) const;
+	UE_API TValueOrError<uint16, EPropertyBagResult> GetValueUInt16(const FName Name) const;
 	UE_API TValueOrError<int32, EPropertyBagResult> GetValueInt32(const FName Name) const;
 	UE_API TValueOrError<uint32, EPropertyBagResult> GetValueUInt32(const FName Name) const;
 	UE_API TValueOrError<int64, EPropertyBagResult> GetValueInt64(const FName Name) const;
@@ -631,6 +671,7 @@ struct FInstancedPropertyBag
 	UE_API TValueOrError<FString, EPropertyBagResult> GetValueString(const FName Name) const;
 	UE_API TValueOrError<FText, EPropertyBagResult> GetValueText(const FName Name) const;
 	UE_API TValueOrError<uint8, EPropertyBagResult> GetValueEnum(const FName Name, const UEnum* RequestedEnum) const;
+	UE_API TValueOrError<int64, EPropertyBagResult> GetValueEnumInt64(const FName Name, const UEnum* RequestedEnum) const;
 	UE_API TValueOrError<FStructView, EPropertyBagResult> GetValueStruct(const FName Name, const UScriptStruct* RequestedStruct = nullptr) const;
 	UE_API TValueOrError<UObject*, EPropertyBagResult> GetValueObject(const FName Name, const UClass* RequestedClass = nullptr) const;
 	UE_API TValueOrError<UClass*, EPropertyBagResult> GetValueClass(const FName Name) const;
@@ -645,7 +686,7 @@ struct FInstancedPropertyBag
 	{
 		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
 		
-		TValueOrError<uint8, EPropertyBagResult> Result = GetValueEnum(Name, StaticEnum<T>());
+		TValueOrError<int64, EPropertyBagResult> Result = GetValueEnumInt64(Name, StaticEnum<T>());
 		if (!Result.IsValid())
 		{
 			return MakeError(Result.GetError());
@@ -691,8 +732,16 @@ struct FInstancedPropertyBag
 		return MakeError(EPropertyBagResult::TypeMismatch);
 	}
 
+private:
+	template<typename T>
+	TValueOrError<T, EPropertyBagResult> GetNumericalValue(const FName Desc) const;
+
+public:
 	UE_API TValueOrError<bool, EPropertyBagResult> GetValueBool(const FPropertyBagPropertyDesc& Desc) const;
+	UE_API TValueOrError<int8, EPropertyBagResult> GetValueInt8(const FPropertyBagPropertyDesc& Desc) const;
 	UE_API TValueOrError<uint8, EPropertyBagResult> GetValueByte(const FPropertyBagPropertyDesc& Desc) const;
+	UE_API TValueOrError<int16, EPropertyBagResult> GetValueInt16(const FPropertyBagPropertyDesc& Desc) const;
+	UE_API TValueOrError<uint16, EPropertyBagResult> GetValueUInt16(const FPropertyBagPropertyDesc& Desc) const;
 	UE_API TValueOrError<int32, EPropertyBagResult> GetValueInt32(const FPropertyBagPropertyDesc& Desc) const;
 	UE_API TValueOrError<uint32, EPropertyBagResult> GetValueUInt32(const FPropertyBagPropertyDesc& Desc) const;
 	UE_API TValueOrError<int64, EPropertyBagResult> GetValueInt64(const FPropertyBagPropertyDesc& Desc) const;
@@ -703,6 +752,7 @@ struct FInstancedPropertyBag
 	UE_API TValueOrError<FString, EPropertyBagResult> GetValueString(const FPropertyBagPropertyDesc& Desc) const;
 	UE_API TValueOrError<FText, EPropertyBagResult> GetValueText(const FPropertyBagPropertyDesc& Desc) const;
 	UE_API TValueOrError<uint8, EPropertyBagResult> GetValueEnum(const FPropertyBagPropertyDesc& Desc, const UEnum* RequestedEnum) const;
+	UE_API TValueOrError<int64, EPropertyBagResult> GetValueEnumInt64(const FPropertyBagPropertyDesc& Desc, const UEnum* RequestedEnum) const;
 	UE_API TValueOrError<FStructView, EPropertyBagResult> GetValueStruct(const FPropertyBagPropertyDesc& Desc, const UScriptStruct* RequestedStruct = nullptr) const;
 	UE_API TValueOrError<UObject*, EPropertyBagResult> GetValueObject(const FPropertyBagPropertyDesc& Desc, const UClass* RequestedClass = nullptr) const;
 	UE_API TValueOrError<UClass*, EPropertyBagResult> GetValueClass(const FPropertyBagPropertyDesc& Desc) const;
@@ -711,6 +761,8 @@ struct FInstancedPropertyBag
 	UE_API TValueOrError<const FPropertyBagArrayRef, EPropertyBagResult> GetArrayRef(const FPropertyBagPropertyDesc& Desc) const;
 	UE_API TValueOrError<FPropertyBagSetRef, EPropertyBagResult> GetMutableSetRef(const FPropertyBagPropertyDesc& Desc);
 	UE_API TValueOrError<const FPropertyBagSetRef, EPropertyBagResult> GetSetRef(const FPropertyBagPropertyDesc& Desc) const;
+	UE_API TValueOrError<FPropertyBagMapRef, EPropertyBagResult> GetMutableMapRef(const FPropertyBagPropertyDesc& Desc);
+	UE_API TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> GetMapRef(const FPropertyBagPropertyDesc& Desc) const;
 
 	/** @return enum value of specified type. */
 	template <typename T>
@@ -718,7 +770,7 @@ struct FInstancedPropertyBag
 	{
 		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
 
-		TValueOrError<uint8, EPropertyBagResult> Result = GetValueEnum(Desc, StaticEnum<T>());
+		TValueOrError<int64, EPropertyBagResult> Result = GetValueEnumInt64(Desc, StaticEnum<T>());
 		if (!Result.IsValid())
 		{
 			return MakeError(Result.GetError());
@@ -764,12 +816,20 @@ struct FInstancedPropertyBag
 		return MakeError(EPropertyBagResult::TypeMismatch);
 	}
 
+private:
+	template<typename T>
+	TValueOrError<T, EPropertyBagResult> GetNumericalValue(const FPropertyBagPropertyDesc& Desc) const;
+
+public:
 	/**
 	 * Value Setters. A property must exist in that bag before it can be set.  
-	 * Numeric types (bool, (u)int32, (u)int64, float, double) support type conversion.
+	 * Numeric types (bool, (u)int8, (u)int16, (u)int32, (u)int64, float, double) support type conversion.
 	 */
 	UE_API EPropertyBagResult SetValueBool(const FName Name, const bool bInValue);
+	UE_API EPropertyBagResult SetValueInt8(const FName Name, const int8 InValue);
 	UE_API EPropertyBagResult SetValueByte(const FName Name, const uint8 InValue);
+	UE_API EPropertyBagResult SetValueInt16(const FName Name, const int16 InValue);
+	UE_API EPropertyBagResult SetValueUInt16(const FName Name, const uint16 InValue);
 	UE_API EPropertyBagResult SetValueInt32(const FName Name, const int32 InValue);
 	UE_API EPropertyBagResult SetValueUInt32(const FName Name, const uint32 InValue);
 	UE_API EPropertyBagResult SetValueInt64(const FName Name, const int64 InValue);
@@ -779,7 +839,7 @@ struct FInstancedPropertyBag
 	UE_API EPropertyBagResult SetValueName(const FName Name, const FName InValue);
 	UE_API EPropertyBagResult SetValueString(const FName Name, const FString& InValue);
 	UE_API EPropertyBagResult SetValueText(const FName Name, const FText& InValue);
-	UE_API EPropertyBagResult SetValueEnum(const FName Name, const uint8 InValue, const UEnum* Enum);
+	UE_API EPropertyBagResult SetValueEnum(const FName Name, const int64 InValue, const UEnum* Enum);
 	UE_API EPropertyBagResult SetValueStruct(const FName Name, FConstStructView InValue);
 	UE_API EPropertyBagResult SetValueObject(const FName Name, UObject* InValue);
 	UE_API EPropertyBagResult SetValueClass(const FName Name, UClass* InValue);
@@ -797,7 +857,7 @@ struct FInstancedPropertyBag
 	EPropertyBagResult SetValueEnum(const FName Name, const T InValue)
 	{
 		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
-		return SetValueEnum(Name, static_cast<uint8>(InValue), StaticEnum<T>());
+		return SetValueEnum(Name, static_cast<int64>(InValue), StaticEnum<T>());
 	}
 
 	/** Sets struct value specified type. */
@@ -822,7 +882,10 @@ struct FInstancedPropertyBag
 	UE_API EPropertyBagResult SetValue(const FName Name, const FProperty* InSourceProperty, const void* InSourceContainerAddress);
 
 	UE_API EPropertyBagResult SetValueBool(const FPropertyBagPropertyDesc& Desc, const bool bInValue);
+	UE_API EPropertyBagResult SetValueInt8(const FPropertyBagPropertyDesc& Desc, const int8 InValue);
 	UE_API EPropertyBagResult SetValueByte(const FPropertyBagPropertyDesc& Desc, const uint8 InValue);
+	UE_API EPropertyBagResult SetValueInt16(const FPropertyBagPropertyDesc& Desc, const int16 InValue);
+	UE_API EPropertyBagResult SetValueUInt16(const FPropertyBagPropertyDesc& Desc, const uint16 InValue);
 	UE_API EPropertyBagResult SetValueInt32(const FPropertyBagPropertyDesc& Desc, const int32 InValue);
 	UE_API EPropertyBagResult SetValueUInt32(const FPropertyBagPropertyDesc& Desc, const uint32 InValue);
 	UE_API EPropertyBagResult SetValueInt64(const FPropertyBagPropertyDesc& Desc, const int64 InValue);
@@ -832,7 +895,7 @@ struct FInstancedPropertyBag
 	UE_API EPropertyBagResult SetValueName(const FPropertyBagPropertyDesc& Desc, const FName InValue);
 	UE_API EPropertyBagResult SetValueString(const FPropertyBagPropertyDesc& Desc, const FString& InValue);
 	UE_API EPropertyBagResult SetValueText(const FPropertyBagPropertyDesc& Desc, const FText& InValue);
-	UE_API EPropertyBagResult SetValueEnum(const FPropertyBagPropertyDesc& Desc, const uint8 InValue, const UEnum* Enum);
+	UE_API EPropertyBagResult SetValueEnum(const FPropertyBagPropertyDesc& Desc, const int64 InValue, const UEnum* Enum);
 	UE_API EPropertyBagResult SetValueStruct(const FPropertyBagPropertyDesc& Desc, FConstStructView InValue);
 	UE_API EPropertyBagResult SetValueObject(const FPropertyBagPropertyDesc& Desc, UObject* InValue);
 	UE_API EPropertyBagResult SetValueClass(const FPropertyBagPropertyDesc& Desc, UClass* InValue);
@@ -844,7 +907,7 @@ struct FInstancedPropertyBag
 	EPropertyBagResult SetValueEnum(const FPropertyBagPropertyDesc& Desc, const T InValue)
 	{
 		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
-		return SetValueEnum(Desc, static_cast<uint8>(InValue), StaticEnum<T>());
+		return SetValueEnum(Desc, static_cast<int64>(InValue), StaticEnum<T>());
 	}
 
 	/** Sets struct value specified type. */
@@ -889,6 +952,20 @@ struct FInstancedPropertyBag
 	 * @returns helper class to modify and access sets
 	*/
 	UE_API TValueOrError<const FPropertyBagSetRef, EPropertyBagResult> GetSetRef(const FName Name) const;
+
+	/**
+	 * Returns helper class to modify and access a map property.
+	 * Note: The map reference is not valid after the layout of the referenced property bag has changed!
+	 * @returns helper class to modify and access maps
+	*/
+	UE_API TValueOrError<FPropertyBagMapRef, EPropertyBagResult> GetMutableMapRef(const FName Name);
+
+	/**
+	 * Returns helper class to access a map property.
+	 * Note: The map reference is not valid after the layout of the referenced property bag has changed!
+	 * @returns helper class to modify and access maps
+	*/
+	UE_API TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> GetMapRef(const FName Name) const;
 
 	UE_API bool Identical(const FInstancedPropertyBag* Other, uint32 PortFlags) const;
 	UE_API bool Serialize(FArchive& Ar);
@@ -1010,11 +1087,14 @@ public:
 
 	/**
 	 * Getters
-	 * Numeric types (bool, (u)int32, (u)int64, float, double) support type conversion.
+	 * Numeric types (bool, (u)int8, (u)int16, (u)int32, (u)int64, float, double) support type conversion.
 	 */
 	
 	UE_API TValueOrError<bool, EPropertyBagResult> GetValueBool(const int32 Index) const;
+	UE_API TValueOrError<int8, EPropertyBagResult> GetValueInt8(const int32 Index) const;
 	UE_API TValueOrError<uint8, EPropertyBagResult> GetValueByte(const int32 Index) const;
+	UE_API TValueOrError<int16, EPropertyBagResult> GetValueInt16(const int32 Index) const;
+	UE_API TValueOrError<uint16, EPropertyBagResult> GetValueUInt16(const int32 Index) const;
 	UE_API TValueOrError<int32, EPropertyBagResult> GetValueInt32(const int32 Index) const;
 	UE_API TValueOrError<uint32, EPropertyBagResult> GetValueUInt32(const int32 Index) const;
 	UE_API TValueOrError<int64, EPropertyBagResult> GetValueInt64(const int32 Index) const;
@@ -1025,6 +1105,7 @@ public:
 	UE_API TValueOrError<FString, EPropertyBagResult> GetValueString(const int32 Index) const;
 	UE_API TValueOrError<FText, EPropertyBagResult> GetValueText(const int32 Index) const;
 	UE_API TValueOrError<uint8, EPropertyBagResult> GetValueEnum(const int32 Index, const UEnum* RequestedEnum) const;
+	UE_API TValueOrError<int64, EPropertyBagResult> GetValueEnumInt64(const int32 Index, const UEnum* RequestedEnum) const;
 	UE_API TValueOrError<FStructView, EPropertyBagResult> GetValueStruct(const int32 Index, const UScriptStruct* RequestedStruct = nullptr) const;
 	UE_API TValueOrError<UObject*, EPropertyBagResult> GetValueObject(const int32 Index, const UClass* RequestedClass = nullptr) const;
 	UE_API TValueOrError<UClass*, EPropertyBagResult> GetValueClass(const int32 Index) const;
@@ -1036,7 +1117,7 @@ public:
 	{
 		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
 		
-		TValueOrError<uint8, EPropertyBagResult> Result = GetValueEnum(Index, StaticEnum<T>());
+		TValueOrError<int64, EPropertyBagResult> Result = GetValueEnumInt64(Index, StaticEnum<T>());
 		if (!Result.IsValid())
 		{
 			return MakeError(Result.GetError());
@@ -1082,6 +1163,11 @@ public:
 		return MakeError(EPropertyBagResult::TypeMismatch);
 	}
 
+private:
+	template<typename T>
+	TValueOrError<T, EPropertyBagResult> GetNumericalValue(const int32 Index) const;
+
+public:
 	/**
      * Returns helper class to modify and access a nested array (mutable version).
      * Note: Note: The array reference is not valid after the layout of the referenced property bag has changed!
@@ -1098,10 +1184,13 @@ public:
 
 	/**
 	 * Value Setters. A property must exist in that bag before it can be set.  
-	 * Numeric types (bool, (u)int32, (u)int64, float, double) support type conversion.
+	 * Numeric types (bool, (u)int8, (u)int16, (u)int32, (u)int64, float, double) support type conversion.
 	 */
 	UE_API EPropertyBagResult SetValueBool(const int32 Index, const bool bInValue);
+	UE_API EPropertyBagResult SetValueInt8(const int32 Index, const int8 InValue);
 	UE_API EPropertyBagResult SetValueByte(const int32 Index, const uint8 InValue);
+	UE_API EPropertyBagResult SetValueInt16(const int32 Index, const int16 InValue);
+	UE_API EPropertyBagResult SetValueUInt16(const int32 Index, const uint16 InValue);
 	UE_API EPropertyBagResult SetValueInt32(const int32 Index, const int32 InValue);
 	UE_API EPropertyBagResult SetValueUInt32(const int32 Index, const uint32 InValue);
 	UE_API EPropertyBagResult SetValueInt64(const int32 Index, const int64 InValue);
@@ -1111,7 +1200,7 @@ public:
 	UE_API EPropertyBagResult SetValueName(const int32 Index, const FName InValue);
 	UE_API EPropertyBagResult SetValueString(const int32 Index, const FString& InValue);
 	UE_API EPropertyBagResult SetValueText(const int32 Index, const FText& InValue);
-	UE_API EPropertyBagResult SetValueEnum(const int32 Index, const uint8 InValue, const UEnum* Enum);
+	UE_API EPropertyBagResult SetValueEnum(const int32 Index, const int64 InValue, const UEnum* Enum);
 	UE_API EPropertyBagResult SetValueStruct(const int32 Index, FConstStructView InValue);
 	UE_API EPropertyBagResult SetValueObject(const int32 Index, UObject* InValue);
 	UE_API EPropertyBagResult SetValueClass(const int32 Index, UClass* InValue);
@@ -1123,7 +1212,7 @@ public:
 	EPropertyBagResult SetValueEnum(const int32 Index, const T InValue)
 	{
 		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
-		return SetValueEnum(Index, static_cast<uint8>(InValue), StaticEnum<T>());
+		return SetValueEnum(Index, static_cast<int64>(InValue), StaticEnum<T>());
 	}
 
 	/** Sets struct value specified type. */
@@ -1178,7 +1267,10 @@ public:
 
 	/** Add value to set. If value is already present, it will not be added */
 	UE_API EPropertyBagResult AddValueBool(const bool bInValue);
+	UE_API EPropertyBagResult AddValueInt8(const int8 InValue);
 	UE_API EPropertyBagResult AddValueByte(const uint8 InValue);
+	UE_API EPropertyBagResult AddValueInt16(const int16 InValue);
+	UE_API EPropertyBagResult AddValueUInt16(const uint16 InValue);
 	UE_API EPropertyBagResult AddValueInt32(const int32 InValue);
 	UE_API EPropertyBagResult AddValueUInt32(const uint32 InValue);
 	UE_API EPropertyBagResult AddValueInt64(const int64 InValue);
@@ -1199,7 +1291,7 @@ public:
 	EPropertyBagResult AddValueEnum(const T InValue)
 	{
 		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
-		return AddValueEnum(static_cast<uint8>(InValue), StaticEnum<T>());
+		return AddValueEnum(static_cast<int64>(InValue), StaticEnum<T>());
 	}
 
 	/** Adds struct value specified type. */
@@ -1320,6 +1412,13 @@ public:
 	 */
 	static UE_API const UPropertyBag* GetOrCreateFromDescs(const TConstArrayView<FPropertyBagPropertyDesc> InPropertyDescs, const TCHAR* PrefixName = nullptr);
 
+	/**
+	 * Fix property descriptions that are not properly formed.
+	 * Remove duplicated property descriptions.
+	 * Remove unsupported types.
+	 */
+	static UE_API TArray<FPropertyBagPropertyDesc> SanitizePropertyDescs(const TArrayView<const FPropertyBagPropertyDesc> PropertyDescs);
+
 	/** Returns property descriptions that specify this struct. */
 	TConstArrayView<FPropertyBagPropertyDesc> GetPropertyDescs() const { return PropertyDescs; }
 
@@ -1354,7 +1453,16 @@ protected:
 	UE_API virtual void InitializeStruct(void* Dest, int32 ArrayDim = 1) const override;
 	UE_API virtual void DestroyStruct(void* Dest, int32 ArrayDim = 1) const override;
 	UE_API virtual void FinishDestroy() override;
-	
+	UE_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
+
+	virtual bool ArePropertyGuidsAvailable() const override
+	{
+		return PropertyDescs.Num() > 0;
+	}
+
+	UE_API virtual FName FindPropertyNameFromGuid(const FGuid& PropertyID) const override;
+	UE_API virtual FGuid FindPropertyGuidFromName(const FName PropertyName) const override;
+
 	UPROPERTY()
 	TArray<FPropertyBagPropertyDesc> PropertyDescs;
 

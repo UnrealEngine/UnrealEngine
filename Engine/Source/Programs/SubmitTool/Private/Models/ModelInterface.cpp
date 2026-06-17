@@ -1,47 +1,47 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModelInterface.h"
-#include "SubmitToolUserPrefs.h"
+#include "Logic/ChangelistService.h"
+#include "Logic/TagService.h"
+#include "Logic/P4LockdownService.h"
+#include "Logic/CredentialsService.h"
+#include "Algo/Compare.h"
+#include "Models/SubmitToolUserPrefs.h"
 #include "Logic/JiraService.h"
 #include "Logic/PreflightService.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Version/AppVersion.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Containers/Ticker.h"
 #include "Configuration/Configuration.h"
-#include "SourceControlOperations.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Async/Async.h"
 #include "Misc/StringOutputDevice.h"
 #include "Telemetry/TelemetryService.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
-#include "Logic/Validators/CoreRedirectsValidator.h"
-#include "Logic/Validators/PreflightValidator.h"
-#include "Logic/Validators/TagValidator.h"
-#include "Logic/Validators/UBTValidator.h"
-#include "Logic/Validators/EditorCommandletValidator.h"
-#include "Logic/Validators/ValidatorBase.h"
-#include "Logic/Validators/ValidatorRunExecutable.h"
-#include "Logic/Validators/CrossChangelistValidator.h"
-#include "Logic/Validators/PackageDataValidator.h"
-#include "Logic/Validators/ShaderValidator.h"
-#include "Logic/Validators/JsonValidator.h"
-#include "Logic/PreSubmitOperations/VirtualizationOperation.h"
+#include "CommandLine/CmdLineParameters.h"
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Logic/Services/CacheDataService.h"
 #include "Logic/Services/SourceControl/SubmitToolPerforce.h"
+#include "SubmitToolCoreUtils.h"
 
 ESubmitToolAppState FModelInterface::SubmitToolState = ESubmitToolAppState::Initializing;
 FOnStateChanged FModelInterface::OnStateChanged;
 
-FModelInterface::FModelInterface(const FSubmitToolParameters& InParameters) :
-	Parameters(InParameters)
+FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSharedPtr<ISTSourceControlService>& InSourceControlService) :
+	Parameters(MoveTemp(InParameters)), SourceControlService(InSourceControlService)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::FModelInterface);
+
 	// initialize call backs
 	CLReadyCallback = FOnChangeListReadyDelegate::CreateRaw(this, &FModelInterface::OnChangelistReady);
 	CLRefreshCallback = FOnChangelistRefreshDelegate::CreateRaw(this, &FModelInterface::OnChangelistRefresh);
-	SubmitFinishedCallback = FSourceControlOperationComplete::CreateRaw(this, &FModelInterface::OnSubmitOperationComplete);
-	DeleteShelveCallback = FSourceControlOperationComplete::CreateRaw(this, &FModelInterface::OnDeleteShelveOperationComplete);
-	RevertUnchangedCallback = FSourceControlOperationComplete::CreateRaw(this, &FModelInterface::OnRevertUnchangedOperationComplete);
 
 	ServiceProvider = MakeShared<FSubmitToolServiceProvider>();
 	// Initialize services
@@ -54,35 +54,40 @@ FModelInterface::FModelInterface(const FSubmitToolParameters& InParameters) :
 		ServiceProvider->RegisterService<ICacheDataService>(MakeShared<FCacheDataService>(Parameters.GeneralParameters));
 	}
 
-	SourceControlService = MakeShared<FSubmitToolPerforce>(InParameters);
+	TArray<FString> DynamicLockdown;
+	FCmdLineParameters::Get().GetValueArray(FSubmitToolCmdLine::EnableLocks, DynamicLockdown);
+	FixedLockdownIds.Append(MoveTemp(DynamicLockdown));
+
+	SourceControlService->InitializeParameters(Parameters);
 	ServiceProvider->RegisterService<ISTSourceControlService>(SourceControlService.ToSharedRef());
-	ValidationService = MakeShared<FTasksService>(InParameters.Validators, TEXT("SubmitTool.StandAlone.Validator"));
+	ValidationService = MakeShared<FTasksService>(Parameters.Validators, TEXT("SubmitTool.StandAlone.Validator"));
 	ServiceProvider->RegisterService<FTasksService>(ValidationService.ToSharedRef(), TEXT("ValidationService"));
-	PresubmitOperationsService = MakeShared<FTasksService>(InParameters.PresubmitOperations, TEXT("SubmitTool.StandAlone.PresubmitOperation"));
+	PresubmitOperationsService = MakeShared<FTasksService>(Parameters.PresubmitOperations, TEXT("SubmitTool.StandAlone.PresubmitOperation"));
 	ServiceProvider->RegisterService<FTasksService>(PresubmitOperationsService.ToSharedRef(), TEXT("PresubmitOperationsService"));
-	CredentialsService = MakeShared<FCredentialsService>(InParameters.OAuthParameters);
-	ServiceProvider->RegisterService<FCredentialsService>(CredentialsService.ToSharedRef());
-	ChangelistService = MakeShared<FChangelistService>(InParameters.GeneralParameters, SourceControlService, CLReadyCallback, CLRefreshCallback);
-	ServiceProvider->RegisterService<FChangelistService>(ChangelistService.ToSharedRef());
-	P4LockdownService = MakeShared<FP4LockdownService>(InParameters.P4LockdownParameters, ServiceProvider);
-	ServiceProvider->RegisterService<FP4LockdownService>(P4LockdownService.ToSharedRef());
-	TagService = MakeShared<FTagService>(InParameters, ChangelistService);
-	ServiceProvider->RegisterService<FTagService>(TagService.ToSharedRef());
+	CredentialsService = MakeShared<FCredentialsService>(Parameters);
+	ServiceProvider->RegisterService<ICredentialsService>(CredentialsService.ToSharedRef());
+	ChangelistService = MakeShared<FChangelistService>(Parameters.GeneralParameters, ServiceProvider, CLReadyCallback, CLRefreshCallback);
+	ServiceProvider->RegisterService<IChangelistService>(ChangelistService.ToSharedRef());
+	P4LockdownService = MakeShared<FP4LockdownService>(Parameters.P4LockdownParameters, ServiceProvider);
+	ServiceProvider->RegisterService<ILockdownService>(P4LockdownService.ToSharedRef());
+	TagService = MakeShared<FTagService>(Parameters, ChangelistService);
+	ServiceProvider->RegisterService<ITagService>(TagService.ToSharedRef());
 	SwarmService = MakeShared<FSwarmService>(ServiceProvider);
 	ServiceProvider->RegisterService<FSwarmService>(SwarmService.ToSharedRef());
-	PreflightService = MakeShared<FPreflightService>(InParameters.HordeParameters, this, ServiceProvider);
+	PreflightService = MakeShared<FPreflightService>(Parameters.HordeParameters, this, ServiceProvider);
 	ServiceProvider->RegisterService<FPreflightService>(PreflightService.ToSharedRef());
-	JiraService = MakeShared<FJiraService>(InParameters.JiraParameters, 256, ServiceProvider);
+	JiraService = MakeShared<FJiraService>(Parameters.JiraParameters, 512, ServiceProvider);
 	ServiceProvider->RegisterService<FJiraService>(JiraService.ToSharedRef());
-	FNIntegrationService = MakeShared<FIntegrationService>(InParameters.IntegrationParameters, ServiceProvider);
-	ServiceProvider->RegisterService<FIntegrationService>(FNIntegrationService.ToSharedRef());
-	UpdateService = MakeShared<FUpdateService>(InParameters.HordeParameters, InParameters.AutoUpdateParameters, ServiceProvider);
+	IntegrationService = MakeShared<FIntegrationService>(Parameters.IntegrationParameters, ServiceProvider);
+	ServiceProvider->RegisterService<FIntegrationService>(IntegrationService.ToSharedRef());
+	UpdateService = MakeShared<FUpdateService>(Parameters.HordeParameters, Parameters.AutoUpdateParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FUpdateService>(UpdateService.ToSharedRef());
 
-	ParseValidators();
-	ParsePreSubmitOperations();
+	ParseTasksConfig(Parameters.Validators, ValidationService.ToSharedRef());
+	ParseTasksConfig(Parameters.PresubmitOperations, PresubmitOperationsService.ToSharedRef());
 
 	OnValidationStateUpdatedHandle = ValidationService->OnTasksRunResultUpdated.Add(FOnTaskRunStateChanged::FDelegate::CreateLambda([this](bool bIsValid) {
+		ReevaluateSubmitToolTag();
 		if (bIsValid)
 		{
 			bool bOptionalFailures = false;
@@ -94,14 +99,19 @@ FModelInterface::FModelInterface(const FSubmitToolParameters& InParameters) :
 				}
 			}
 
-			UE_LOG(LogSubmitTool, Log, TEXT("The required local validation has succeeded, you're ALLOWED TO SUBMIT."))
-				if (ValidationService->GetIsAnyTaskRunning())
-				{
-					UE_LOG(LogSubmitTool, Warning, TEXT("You still have optional validations running you might want to consider waiting for them to finish."))
-				}
+			if (EvaluateControlledLockdownAllowed())
+			{
+				UE_LOGF(LogSubmitTool, Log, "The required local validation has succeeded, you're ALLOWED TO SUBMIT.")
+			}
+
+			if (ValidationService->GetIsAnyTaskRunning())
+			{
+				UE_LOGF(LogSubmitTool, Warning, "You still have optional validations running you might want to consider waiting for them to finish.")
+			}
+
 			if (bOptionalFailures)
 			{
-				UE_LOG(LogSubmitTool, Warning, TEXT("You have optional validations that have failed, you can still proceed with the submission if you consider that these failures are not relevant. Please make sure this is the case."))
+				UE_LOGF(LogSubmitTool, Warning, "You have optional validations that have failed, you can still proceed with the submission if you consider that these failures are not relevant. Please make sure this is the case.")
 			}
 		}
 		}));
@@ -118,7 +128,10 @@ FModelInterface::FModelInterface(const FSubmitToolParameters& InParameters) :
 
 	OnValidationFinishedHandle = ValidationService->OnTasksQueueFinished.Add(FOnTaskFinished::FDelegate::CreateLambda([this](bool bIsValid)
 		{
-			MainTab.Pin()->GetParentWindow()->DrawAttention(FWindowDrawAttentionParameters());
+			if (!MainTab.Pin()->GetParentWindow()->HasAnyUserFocusOrFocusedDescendants())
+			{
+				MainTab.Pin()->GetParentWindow()->DrawAttention(FWindowDrawAttentionParameters());
+			}
 
 			if (bIsValid)
 			{
@@ -136,12 +149,12 @@ FModelInterface::FModelInterface(const FSubmitToolParameters& InParameters) :
 
 					if (bAllSucceedIncludingOptional)
 					{
-						UE_LOG(LogSubmitTool, Log, TEXT("User has opted in to automatically submit on validation successful. Proceeding with submission..."));
+						UE_LOGF(LogSubmitTool, Log, "User has opted in to automatically submit on validation successful. Proceeding with submission...");
 						StartSubmitProcess(true);
 					}
 					else
 					{
-						UE_LOG(LogSubmitTool, Warning, TEXT("User has opted in to automatically submit on validation successful but not all validations succeeded. Fix optional validation errors or submit manually if you want to bypass them."));
+						UE_LOGF(LogSubmitTool, Warning, "User has opted in to automatically submit on validation successful but not all validations succeeded. Fix optional validation errors or submit manually if you want to bypass them.");
 						FDialogFactory::ShowInformationDialog(FText::FromString(TEXT("Auto-Submit Cancelled")), FText::FromString(TEXT("Submit tool couldn't auto submit because there were optional validations that failed.\n\nFix these errors or manually submit if you are certain that you should ignore them.")));
 						bSubmitOnSuccessfulValidation = false;
 					}
@@ -159,10 +172,20 @@ FModelInterface::~FModelInterface()
 {
 	PrepareSubmitCallBack.Clear();
 	FileRefreshedCallback.Clear();
+	SubmitFinishedCallback.Clear();
 	ValidationService->OnTasksRunResultUpdated.Remove(OnValidationStateUpdatedHandle);
 	ValidationService->OnTasksQueueFinished.Remove(OnValidationFinishedHandle);
 	ValidationService->OnSingleTaskFinished.Remove(OnSingleValidationFinishedHandle);
 	PresubmitOperationsService->OnTasksQueueFinished.Remove(OnPresubmitFinishedHandle);
+
+
+	for (const TWeakPtr<const FValidatorBase>& Task : ValidationService->GetTasks())
+	{
+		if (Task.IsValid())
+		{
+			const_cast<FValidatorBase*>(Task.Pin().Get())->OnLockdownIdsChanged.RemoveAll(this);
+		}
+	}
 
 	ServiceProvider.Reset();
 }
@@ -171,9 +194,14 @@ void FModelInterface::Dispose() const
 {
 	ChangelistService->CancelP4Operations();
 
+	if (DescGenProcess != nullptr && DescGenProcess->IsRunning())
+	{
+		DescGenProcess->Stop();
+	}
+
 	if (GetInputEnabled())
 	{
-		ChangelistService->SendCLDescriptionToP4(EConcurrency::Synchronous);
+		ChangelistService->UpdateP4CLDescriptionSynchronously();
 	}
 
 	for (const TPair<FString, TSharedPtr<FIntegrationOptionBase>>& IntegrationOption : ServiceProvider->GetService<FIntegrationService>()->GetIntegrationOptions())
@@ -189,11 +217,12 @@ void FModelInterface::Dispose() const
 	ValidationService->StopTasks();
 }
 
-void FModelInterface::ParseValidators() const
+void FModelInterface::ParseTasksConfig(const TMap<FString, FString>& InTasksConfig, TSharedRef<FTasksService> InOutTaskService)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::ParseTasksConfig);
 	TArray<TSharedRef<FValidatorBase>> Tasks;
 
-	for (const TPair<FName, FString> DefinitionPair : Parameters.Validators)
+	for (const TPair<FString, FString>& DefinitionPair : InTasksConfig)
 	{
 		FValidatorDefinition TaskDefinition;
 		FStringOutputDevice Errors;
@@ -201,116 +230,108 @@ void FModelInterface::ParseValidators() const
 
 		if (!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 			continue;
 		}
 
 		if (TaskDefinition.Type.TrimStartAndEnd().IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Task %s didn't have a Type."), *DefinitionPair.Key.ToString());
+			UE_LOGF(LogSubmitTool, Error, "Task %ls didn't have a Type.", *DefinitionPair.Key);
 			continue;
 		}
 
 		if (TaskDefinition.bIsDisabled)
 		{
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("Task %s was disabled by configuration"), *DefinitionPair.Key.ToString());
+			UE_LOGF(LogSubmitToolDebug, Log, "Task %ls was disabled by configuration", *DefinitionPair.Key);
 			continue;
 		}
 
-		if (TaskDefinition.Type.Equals(SubmitToolParseConstants::TagValidator, ESearchCase::IgnoreCase))
+		TSharedPtr<FValidatorBase> Task = FValidatorFactory::Get().Create(TaskDefinition.Type, FName(DefinitionPair.Key), Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value);
+
+		if (Task == nullptr)
 		{
-			Tasks.Add(MakeShared<FTagValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
+			UE_LOGF(LogSubmitTool, Error, "[%ls] is not a recognized validator type.", *DefinitionPair.Key);
+			continue;
 		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::UBTValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FUBTValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::EditorValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FEditorCommandletValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::CustomValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FValidatorRunExecutable>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::CrossChangelistValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FCrossChangelistValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::PreflightValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FPreflightValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::PackageDataValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FPackageDataValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::ShaderValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FShaderValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::JsonValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FJsonValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::CoreRedirectsValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FCoreRedirectsValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else
-		{
-			UE_LOG(LogSubmitTool, Error, TEXT("[%s] is not a recognized validator type and has not been activated."), *DefinitionPair.Key.ToString());
-		}
+
+		Task->OnLockdownIdsChanged.AddRaw(this, &FModelInterface::DynamicValidatorLockdownRefreshed);
+		Tasks.Add(Task.ToSharedRef());
 	}
 
-
-	ValidationService->InitializeTasks(Tasks);
+	InOutTaskService->InitializeTasks(Tasks);
 }
 
-void FModelInterface::ParsePreSubmitOperations() const
+void FModelInterface::GenerateCLDescription()
 {
-	TArray<TSharedRef<FValidatorBase>> Tasks;
-
-	for (const TPair<FName, FString> DefinitionPair : Parameters.PresubmitOperations)
+	if (!Parameters.GeneralParameters.DescriptionGenProcess.IsEmpty() && (DescGenProcess == nullptr || !DescGenProcess->IsRunning()))
 	{
-		FValidatorDefinition TaskDefinition;
-		FStringOutputDevice Errors;
-		FValidatorDefinition::StaticStruct()->ImportText(*DefinitionPair.Value, &TaskDefinition, nullptr, 0, &Errors, FValidatorDefinition::StaticStruct()->GetName());
+		GeneratedDescription.Empty();
 
-		if (!Errors.IsEmpty())
+		FOnOutputLine LineHandler = FOnOutputLine::CreateLambda([this](FString InOutput, const EProcessOutputType& InType)
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
-			FModelInterface::SetErrorState();
-			continue;
-		}
+			if (InType == EProcessOutputType::ProcessError || InType == EProcessOutputType::STDErr)
+			{
+				UE_LOGF(LogSubmitTool, Error, "[Description Generation]: %ls", *InOutput);
+			}
+			else
+			{
 
-		if (TaskDefinition.Type.TrimStartAndEnd().IsEmpty())
-		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Task %s didn't have a Type."), *DefinitionPair.Key.ToString());
-			continue;
-		}
+				if (InOutput.StartsWith(Parameters.GeneralParameters.DescriptionGenParsing))
+				{
+					UE_LOGF(LogSubmitToolDebug, Log, "[Description Generation]: %ls", *InOutput);
+					FString Content = InOutput.RightChop(Parameters.GeneralParameters.DescriptionGenParsing.Len());
 
-		if (TaskDefinition.Type.Equals(SubmitToolParseConstants::CustomValidator, ESearchCase::IgnoreCase))
+					// Try to parse as JSON for multi-line support
+					TSharedPtr<FJsonObject> JsonObject;
+					TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Content);
+					if (FJsonSerializer::Deserialize(Reader, JsonObject) && JsonObject.IsValid())
+					{
+						FString DescriptionValue;
+						if (JsonObject->TryGetStringField(TEXT("description"), DescriptionValue))
+						{
+							GeneratedDescription = DescriptionValue;
+						}
+					}
+					else
+					{
+						// Fallback to plain text for backwards compatibility
+						GeneratedDescription = Content;
+					}
+				}
+				else
+				{
+					UE_LOGF(LogSubmitTool, Log, "[Description Generation]: %ls", *InOutput);
+				}
+			}
+		});
+
+		FOnCompleted CompleteHandler = FOnCompleted::CreateLambda([this](const int& InExitCode)
 		{
-			Tasks.Add(MakeShared<FValidatorRunExecutable>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::VirtualizationToolOp, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FVirtualizationOperation>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else
-		{
-			UE_LOG(LogSubmitTool, Error, TEXT("[%s] is not a recognized pre submit operation type and has not been activated."), *DefinitionPair.Key.ToString());
-		}
+			FTelemetryService::Get()->CustomEvent(TEXT("SubmitTool.StandAlone.GenerateDescription.Complete"),
+				MakeAnalyticsEventAttributeArray(
+					TEXT("ExitCode"), InExitCode
+				)
+			);
+
+			if(InExitCode == 0 && !GeneratedDescription.IsEmpty())
+			{
+				ChangelistService->SetCLDescription(GeneratedDescription);
+				TagService->ReApplyTags();
+				ValidateCLDescription();
+			}
+			else
+			{
+				UE_LOGF(LogSubmitTool, Error, "[Description Generation]: Process exited with code %d", InExitCode);
+			}
+		});
+
+		DescGenProcess = MakeUnique<FProcessWrapper>(TEXT("Description Gen Proc"), FConfiguration::Substitute(Parameters.GeneralParameters.DescriptionGenProcess), FConfiguration::Substitute(Parameters.GeneralParameters.DescriptionGenArgs), CompleteHandler, LineHandler);
+		DescGenProcess->Start();
 	}
-
-	PresubmitOperationsService->InitializeTasks(Tasks);
 }
 
-
-
-void FModelInterface::SetCLDescription(const FText& newDescription, bool DoNotInvalidate) const
+void FModelInterface::SetCLDescription(const FText& newDescription, bool DoNotInvalidate)
 {
 	if (ChangelistService->SetCLDescription(newDescription.ToString()))
 	{
@@ -329,11 +350,11 @@ void FModelInterface::SendDescriptionToP4() const
 	{
 		if (IsP4OperationRunning())
 		{
-			UE_LOG(LogSubmitToolP4, Log, TEXT("Attempted to send description to P4, but another operation is already running"));
+			UE_LOGF(LogSubmitToolP4, Log, "Attempted to send description to P4, but another operation is already running");
 			return;
 		}
 
-		ChangelistService->SendCLDescriptionToP4();
+		ChangelistService->UpdateP4CLDescription();
 	}
 }
 
@@ -366,30 +387,7 @@ void FModelInterface::EvaluateDisabledValidatorsTag()
 	FString DescriptionCopy = ChangelistService->GetCLDescription();
 	const FString DisabledTag = TEXT("#DisabledValidations ");
 
-	int32 Loc = DescriptionCopy.Find(DisabledTag);
-	if (Loc != INDEX_NONE)
-	{
-		size_t EndPos = Loc + DisabledTag.Len();
-		while (EndPos < DescriptionCopy.Len())
-		{
-			if (DescriptionCopy[EndPos] == TCHAR('\n'))
-			{
-				++EndPos;
-				break;
-			}
-			++EndPos;
-		}
-
-		if (Loc != 0 && DescriptionCopy[Loc - 1] == '\n' && (EndPos - DescriptionCopy.Len()) < 2)
-		{
-			Loc--;
-		}
-
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("Removed Disabled Validations tag %s"), *DescriptionCopy.Mid(Loc, EndPos - Loc));
-		DescriptionCopy.RemoveAt(Loc, EndPos - Loc);
-		bUpdateDescription = true;
-	}
-
+	bUpdateDescription = RemoveTagFromDescription(DisabledTag, DescriptionCopy);
 
 	TStringBuilder<256> DisabledValidatorsString;
 	for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
@@ -409,12 +407,71 @@ void FModelInterface::EvaluateDisabledValidatorsTag()
 	{
 		DisabledValidatorsString.InsertAt(0, DisabledTag);
 		const FString FinalString = DisabledValidatorsString.ToString();
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("Added Disabled validators tag %s"), *FinalString);
+		UE_LOGF(LogSubmitToolDebug, Log, "Added Disabled validators tag %ls", *FinalString);
 		DescriptionCopy.Append(TEXT("\n") + FinalString);
+		bUpdateDescription = true;
 	}
 
-	if (Loc != INDEX_NONE || DisabledValidatorsString.Len() != 0)
+
+	if (bUpdateDescription)
 	{
+		TSharedPtr<SWidget> PinnedDescriptionBox = DescriptionBox.Pin();
+		if (PinnedDescriptionBox != nullptr && PinnedDescriptionBox->HasKeyboardFocus())
+		{
+			FSlateApplication::Get().ClearKeyboardFocus();
+		}
+
+		ChangelistService->SetCLDescription(DescriptionCopy, true);
+		TagService->ParseCLDescription();
+	}
+}
+
+
+void FModelInterface::EvaluateFailedValidatorsTag()
+{
+	bool bUpdateDescription = false;
+
+	FString DescriptionCopy = ChangelistService->GetCLDescription();
+	const FString FailedTag = TEXT("#FailedValidations ");
+
+	bUpdateDescription = RemoveTagFromDescription(FailedTag, DescriptionCopy);
+
+	TStringBuilder<256> FailedValidatorsString;
+	for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
+	{
+		TSharedPtr<const FValidatorBase> ValidatorPtr = Validator.Pin();
+
+		if (ValidatorPtr != nullptr &&
+		ValidatorPtr->Definition->bRegisterFailureInCLDescription &&
+		!ValidatorPtr->GetHasPassed() &&
+		!ValidatorPtr->Definition->bIsDisabled)
+		{
+			if (FailedValidatorsString.Len() != 0)
+			{
+				FailedValidatorsString << TEXT(", ");
+			}
+
+			FailedValidatorsString << Validator.Pin()->GetValidatorNameId();
+		}
+	}
+
+	if (FailedValidatorsString.Len() != 0)
+	{
+		FailedValidatorsString.InsertAt(0, FailedTag);
+		const FString FinalString = FailedValidatorsString.ToString();
+		UE_LOGF(LogSubmitToolDebug, Log, "Added Failed validators tag %ls", *FinalString);
+		DescriptionCopy.Append(TEXT("\n") + FinalString);
+		bUpdateDescription = true;
+	}
+
+
+	if (bUpdateDescription)
+	{
+		TSharedPtr<SWidget> PinnedDescriptionBox = DescriptionBox.Pin();
+		if (PinnedDescriptionBox != nullptr && PinnedDescriptionBox->HasKeyboardFocus())
+		{
+			FSlateApplication::Get().ClearKeyboardFocus();
+		}
 		ChangelistService->SetCLDescription(DescriptionCopy, true);
 		TagService->ParseCLDescription();
 	}
@@ -435,35 +492,23 @@ void FModelInterface::UpdateSubmitToolTag(bool InbAdd)
 	{
 		if (!HasSubmitToolTag())
 		{
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("Added Submit Tool tag"));
+			TSharedPtr<SWidget> PinnedDescriptionBox = DescriptionBox.Pin();
+			if (PinnedDescriptionBox != nullptr && PinnedDescriptionBox->HasKeyboardFocus())
+			{
+				FSlateApplication::Get().ClearKeyboardFocus();
+			}
+			UE_LOGF(LogSubmitToolDebug, Log, "Added Submit Tool tag");
 			DescriptionCopy.Append(TEXT("\n") + SubmitToolTag);
 			ChangelistService->SetCLDescription(DescriptionCopy, true);
+			TagService->ParseCLDescription();
 		}
 	}
 	else if (HasSubmitToolTag())
 	{
-		FString VersionlessTag = TEXT("#submittool ");
-		int32 Loc = DescriptionCopy.Find(VersionlessTag);
-		if (Loc >= 0)
+		const FString VersionlessTag = TEXT("#submittool ");
+
+		if (RemoveTagFromDescription(VersionlessTag, DescriptionCopy))
 		{
-			size_t EndPos = Loc + VersionlessTag.Len();
-			while (EndPos < DescriptionCopy.Len())
-			{
-				if (DescriptionCopy[EndPos] == TCHAR('\n'))
-				{
-					++EndPos;
-					break;
-				}
-				++EndPos;
-			}
-
-			if (Loc != 0 && DescriptionCopy[Loc - 1] == '\n' && (EndPos - DescriptionCopy.Len()) < 2)
-			{
-				Loc--;
-			}
-
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("Removed Submit Tool tag"));
-			DescriptionCopy.RemoveAt(Loc, EndPos - Loc);
 			ChangelistService->SetCLDescription(DescriptionCopy, true);
 			TagService->ParseCLDescription();
 		}
@@ -480,7 +525,7 @@ bool FModelInterface::HasSubmitToolTag() const
 
 void FModelInterface::UpdateCLFromP4Async() const
 {
-	if (GetInputEnabled() || SubmitToolState == ESubmitToolAppState::Errored || SubmitToolState == ESubmitToolAppState::SubmitLocked)
+	if (GetInputEnabled() || SubmitToolState == ESubmitToolAppState::Errored)
 	{
 		ChangelistService->FetchChangelistDataAsync();
 	}
@@ -488,7 +533,7 @@ void FModelInterface::UpdateCLFromP4Async() const
 
 bool FModelInterface::GetInputEnabled()
 {
-	return SubmitToolState == ESubmitToolAppState::WaitingUserInput || SubmitToolState == ESubmitToolAppState::SubmitLocked;
+	return SubmitToolState == ESubmitToolAppState::WaitingUserInput;
 }
 
 void FModelInterface::RequestPreflight(bool bForceStart)
@@ -511,7 +556,7 @@ void FModelInterface::ShowSwarmReview()
 		FString Url;
 		if (SwarmService->GetCurrentReviewUrl(Url))
 		{
-			UE_LOG(LogSubmitTool, Log, TEXT("Swarm: Opening Swarm Review with URL: \"%s\""), *Url);
+			UE_LOGF(LogSubmitTool, Log, "Swarm: Opening Swarm Review with URL: \"%ls\"", *Url);
 
 			FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
 		}
@@ -524,17 +569,17 @@ void FModelInterface::RequestSwarmReview(const TArray<FString>& InReviewers)
 	{
 		if (!HasShelvedFiles())
 		{
-			ChangelistService->CreateShelvedFiles(FSourceControlOperationComplete::CreateLambda([this, InReviewers](const FSourceControlOperationRef& DeleteShelvedOp, ECommandResult::Type Result)
+			ChangelistService->CreateShelvedFiles([this, InReviewers](const FSCCommand& InCmd)
 				{
-					if (Result == ECommandResult::Succeeded && HasShelvedFiles())
+					if (InCmd.bSuccess && HasShelvedFiles())
 					{
 						RequestSwarmReview(InReviewers);
 					}
 					else
 					{
-						UE_LOG(LogSubmitTool, Error, TEXT("Failed to shelve files, Swarm Review request is cancelled"));
+						UE_LOGF(LogSubmitTool, Error, "Failed to shelve files, Swarm Review request is cancelled");
 					}
-				}));
+				});
 
 			return;
 		}
@@ -556,23 +601,106 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 			PrepareSubmitCallBack.Broadcast();
 		}
 
+		if (!EvaluateControlledLockdownAllowed())
+		{
+			return;
+		}
+
+		TStringBuilder<1024> SubmitOverFailedValidatorsMessages;
+
+		for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
+		{
+			TSharedPtr<const FValidatorBase> ValidatorPtr = Validator.Pin();
+
+			if (ValidatorPtr != nullptr)
+			{
+				// If it was an active validator that failed, and has a popup message set up, build the message
+				if (!ValidatorPtr->Definition->PopupMessageWhenFailed.IsEmpty() &&
+					!ValidatorPtr->Definition->bIsDisabled &&
+					!ValidatorPtr->GetHasPassed())
+				{
+					if (SubmitOverFailedValidatorsMessages.Len() != 0)
+					{
+						SubmitOverFailedValidatorsMessages << TEXT("\n");
+					}
+
+					SubmitOverFailedValidatorsMessages << TEXT("- <RichTextBlock.Red>") << ValidatorPtr->GetValidatorName() << TEXT("</> - ") << ValidatorPtr->GetPopupMessageWhenFailedText() << TEXT("\n");
+				}
+			}
+		}
+
+		if (SubmitOverFailedValidatorsMessages.Len() > 0)
+		{
+			SubmitOverFailedValidatorsMessages.InsertAt(0, TEXT("You have failed important validations, please review each one carefully and confirm you want to continue:\n\n"));
+
+			TArray<FString> Buttons{TEXT("Continue with submission"), TEXT("Cancel")};
+
+			bool bConfirmedSubmission = false;
+
+			TSharedPtr<SHorizontalBox> ConfirmSubmission = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SCheckBox)
+					.IsChecked_Lambda([&bConfirmedSubmission]() { return bConfirmedSubmission ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+					.OnCheckStateChanged_Lambda([&bConfirmedSubmission](ECheckBoxState InNewState)
+						{
+							bConfirmedSubmission = InNewState == ECheckBoxState::Checked;
+						})
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
+					.IsFocusable(false)
+					.OnClicked_Lambda([&bConfirmedSubmission]() { bConfirmedSubmission = !bConfirmedSubmission; return FReply::Handled(); })
+					[
+						SNew(STextBlock)
+							.Justification(ETextJustify::Left)
+							.MinDesiredWidth(60)
+							.Text(FText::FromString(TEXT("I confirm I want to submit with these failed validations")))
+					]
+			];
+
+			auto BtnEnabledFunc = [&bConfirmedSubmission](size_t InBtnIdx) 
+			{ 
+				if (InBtnIdx == static_cast<size_t>(EDialogFactoryResult::Confirm))
+				{
+					return bConfirmedSubmission;
+				}
+
+				return true;
+			};
+
+			EDialogFactoryResult DialogResult = FDialogFactory::ShowDialog(FText::FromString(TEXT("Submit with failed validators")), FText::FromString(SubmitOverFailedValidatorsMessages.ToString()), Buttons, ConfirmSubmission, BtnEnabledFunc);
+
+			if (DialogResult != EDialogFactoryResult::Confirm)
+			{
+				return;
+			}
+		}
+
+		EvaluateFailedValidatorsTag();
 		EvaluateDisabledValidatorsTag();
 		UpdateSubmitToolTag(true);
 
 		if (Parameters.IncompatibleFilesParams.IncompatibleFileGroups.Num() > 0)
 		{
-			const TArray<FString>& FilesInCL = ChangelistService->GetFilesDepotPaths();
+			const TArray<FSCFileRef>& FilesInCL = ChangelistService->GetFilesInCL();
 
 			for (const FIncompatibleFilesGroup& FileGroup : Parameters.IncompatibleFilesParams.IncompatibleFileGroups)
 			{
 				TArray<size_t, TInlineAllocator<8>> Indexes;
 
-				for (const FString& File : FilesInCL)
+				for (const FSCFileRef& File : FilesInCL)
 				{
 					for (size_t i = 0; i < FileGroup.FileGroups.Num(); ++i)
 					{
 						const FString ReplacedPath = FileGroup.FileGroups[i].Replace(TEXT("$(StreamRoot)"), *GetCurrentStream());
-						if (File.Contains(ReplacedPath, ESearchCase::IgnoreCase))
+						if (ReplacedPath.Equals(TEXT("*")) || File->GetDepotPath().Contains(ReplacedPath, ESearchCase::IgnoreCase))
 						{
 							if (!Indexes.Contains(i))
 							{
@@ -591,14 +719,14 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 					if (FileGroup.bIsError)
 					{
 						FDialogFactory::ShowInformationDialog(TextTitle, TextDescription);
-						UE_LOG(LogSubmitTool, Log, TEXT("Submission canceled due to incompatible files"));
+						UE_LOGF(LogSubmitTool, Log, "Submission canceled due to incompatible files");
 						return;
 					}
 					else
 					{
-						if (FDialogFactory::ShowConfirmDialog(TextTitle, TextDescription) != EDialogFactoryResult::Confirm)
+						if (FDialogFactory::ShowDialog(TextTitle, TextDescription, TArray<FString>{TEXT("Submit"), TEXT("Cancel")}) != EDialogFactoryResult::FirstButton)
 						{
-							UE_LOG(LogSubmitTool, Log, TEXT("Submission canceled by user"));
+							UE_LOGF(LogSubmitTool, Log, "Submission canceled by user");
 							return;
 						}
 					}
@@ -608,130 +736,155 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 
 		if (HasShelvedFiles())
 		{
-			const TArray<FString>& ShelvedFiles = ChangelistService->GetShelvedFilesDepotPaths();
-			const TArray<FString>& LocalFiles = ChangelistService->GetFilesDepotPaths();
-
-			EDialogFactoryResult DialogResult;
-			if (ShelvedFiles != LocalFiles)
+			if (!bSkipShelfDialog)
 			{
-				const FText TextTitle = NSLOCTEXT("SourceControl.SubmitWindow", "ShelveConflictTitle", "Shelve - Local conflict");
+				const TArray<FSCFileRef>& ShelvedFiles = ChangelistService->GetShelvedFilesInCL();
+				const TArray<FSCFileRef>& LocalFiles = ChangelistService->GetFilesInCL();
 
-				const size_t MaxFilesToList = 5;
-				TArray<FString> ShelvedList;
-				TArray<FString> LocalList;
-				for (size_t i = 0; i < MaxFilesToList; ++i)
-				{
-					if (i < ShelvedFiles.Num())
-					{
-						ShelvedList.Add(ShelvedFiles[i]);
-					}
+				bool bShelfDiffers;
 
-					if (i < LocalFiles.Num())
-					{
-						LocalList.Add(LocalFiles[i]);
-					}
-				}
-				FString LocalListString = FString::Join(LocalList, TEXT("\n - "));
-				if (LocalFiles.Num() > MaxFilesToList)
+				if (ShelvedFiles.Num() != LocalFiles.Num())
 				{
-					LocalListString = FString::Printf(TEXT("%s\n - And %d other files"), *LocalListString, LocalFiles.Num() - MaxFilesToList);
-				}
-
-				FString ShelveListString = FString::Join(ShelvedList, TEXT("\n - "));
-				if (ShelvedFiles.Num() > MaxFilesToList)
-				{
-					ShelveListString = FString::Printf(TEXT("%s\n - And %d other files"), *ShelveListString, ShelvedFiles.Num() - MaxFilesToList);
-				}
-
-				if (bSkipShelfDialog)
-				{
-					DialogResult = EDialogFactoryResult::Confirm;
+					bShelfDiffers = true;
 				}
 				else
 				{
+					// Sort and compare open vs. shelved files
+					Algo::StableSortBy(LocalFiles, [](const FSCFileRef& File) { return File->GetDepotPath(); });
+					Algo::StableSortBy(ShelvedFiles, [](const FSCFileRef& File) { return File->GetDepotPath(); });
+					bShelfDiffers = !Algo::Compare(LocalFiles, ShelvedFiles,
+						[](const FSCFileRef& A, const FSCFileRef& B)
+						{
+							return A->GetDepotPath().Equals(B->GetDepotPath(), ESearchCase::IgnoreCase) && A->GetState() == B->GetState();
+						});
+				}
+
+				if (bShelfDiffers)
+				{
+					const FText TextTitle = NSLOCTEXT("SourceControl.SubmitWindow", "ShelveConflictTitle", "Shelve - Local conflict");
+
+					const size_t MaxFilesToList = 5;
+					TArray<FString> ShelvedList;
+					TArray<FString> LocalList;
+					for (size_t i = 0; i < MaxFilesToList; ++i)
+					{
+						if (i < ShelvedFiles.Num())
+						{
+							ShelvedList.Add(ShelvedFiles[i]->GetDepotPath());
+						}
+
+						if (i < LocalFiles.Num())
+						{
+							LocalList.Add(LocalFiles[i]->GetDepotPath());
+						}
+					}
+					FString LocalListString = FSubmitToolCoreUtils::StringBuilderJoin<1024>(LocalList, TEXT("\n - "));
+					if (LocalFiles.Num() > MaxFilesToList)
+					{
+						LocalListString = FString::Printf(TEXT("%s\n - And %d other files"), *LocalListString, LocalFiles.Num() - MaxFilesToList);
+					}
+
+					FString ShelveListString = FSubmitToolCoreUtils::StringBuilderJoin<1024>(ShelvedList, TEXT("\n - "));
+					if (ShelvedFiles.Num() > MaxFilesToList)
+					{
+						ShelveListString = FString::Printf(TEXT("%s\n - And %d other files"), *ShelveListString, ShelvedFiles.Num() - MaxFilesToList);
+					}
+
 					const FString Description =
 						FString::Printf(TEXT("The shelve filelist does not match the local filelist, due to p4 restrictions submit tool can only submit local content do you want to continue with the submit?\nLocal Files:\n - %s\n\nShelved Files:\n - %s"),
 							*LocalListString,
 							*ShelveListString);
-					DialogResult = FDialogFactory::ShowDialog(TextTitle, FText::FromString(Description), TArray<FString>{TEXT("Delete Shelve and Submit"), TEXT("Cancel")});
-				}
-			}
-			else
-			{
-				if (bSkipShelfDialog)
-				{
-					DialogResult = EDialogFactoryResult::Confirm;
-				}
-				else
-				{
-					const FText TextTitle = NSLOCTEXT("SourceControl.SubmitWindow", "DeleteShelvedFilesDialogTitle", "Delete shelved files?");
-					const FText TextDescription = NSLOCTEXT("SourceControl.SubmitWindow", "DeleteShelvedFilesDialogDescription", "There are shelved files in this changelist. Do you want to delete your shelf?\nIf you do not, the submit will be cancelled.");
-
-					DialogResult = FDialogFactory::ShowConfirmDialog(TextTitle, TextDescription);
+					if (FDialogFactory::ShowDialog(TextTitle, FText::FromString(Description), TArray<FString>{TEXT("Delete Shelve and Submit"), TEXT("Cancel")}) != EDialogFactoryResult::Confirm)
+					{
+						UE_LOGF(LogSubmitTool, Log, "Submission canceled by user");
+						return;
+					}
 				}
 			}
 
-			if (DialogResult == EDialogFactoryResult::Confirm)
-			{
-				ChangeState(ESubmitToolAppState::Submitting, SubmitToolState == ESubmitToolAppState::SubmitLocked && bIsUserInAllowlist);
-				DeleteShelvedFiles();
-			}
+			ChangeState(ESubmitToolAppState::Submitting, LockdownStatus.LockdownType != ELockdownType::None && LockdownStatus.bIsAllowlisted);
+			ChangelistService->DeleteShelvedFiles(
+				[this](const FSCCommand& InCmd) {
+					check(SubmitToolState == ESubmitToolAppState::Submitting);
+					if (InCmd.bSuccess)
+					{
+						Submit();
+					}
+					else
+					{
+						ChangeState(ESubmitToolAppState::WaitingUserInput);
+					}
+				}
+			);
 		}
 		else
 		{
-			ChangeState(ESubmitToolAppState::Submitting, SubmitToolState == ESubmitToolAppState::SubmitLocked && bIsUserInAllowlist);
-			RevertUnchangedAndSubmit();
+			ChangeState(ESubmitToolAppState::Submitting, LockdownStatus.LockdownType != ELockdownType::None && LockdownStatus.bIsAllowlisted);
+			Submit();
 		}
 	}
 	else
 	{
-		UE_LOG(LogSubmitTool, Warning, TEXT("Attempted to submit, but all validators have not passed. Aborting submit."));
+		UE_LOGF(LogSubmitTool, Warning, "Attempted to submit, but all validators have not passed. Aborting submit.");
 	}
 }
 
-void FModelInterface::RequestIntegration() const
+void FModelInterface::RequestIntegration()
 {
-	FNIntegrationService->RequestIntegration(FOnBooleanValueChanged::CreateLambda([this](bool bSuccess)
-		{
-			if (bSuccess)
+	if (IsCLValid())
+	{
+		EvaluateFailedValidatorsTag();
+		EvaluateDisabledValidatorsTag();
+		UpdateSubmitToolTag(IsCLValid());
+		IntegrationService->RequestIntegration(FOnBooleanValueChanged::CreateLambda([this](bool bSuccess)
 			{
-				ChangeState(ESubmitToolAppState::Finished);
-			}
-		}));
+				if (bSuccess)
+				{
+					ChangeState(ESubmitToolAppState::Finished);
+				}
+			}));
+	}
 }
 void FModelInterface::RefreshStateBasedOnFiles()
 {
-	TArray<FSourceControlStateRef> LocalFiles = ChangelistService->GetFilesInCL();
+	TArray<FSCFileRef> LocalFiles = ChangelistService->GetFilesInCL();
 
 	if (LocalFiles.IsEmpty())
 	{
-		const TArray<FSourceControlStateRef>& ShelvedFiles = ChangelistService->GetShelvedFilesInCL();
+		const TArray<FSCFileRef>& ShelvedFiles = ChangelistService->GetShelvedFilesInCL();
 		if (ShelvedFiles.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("There are no files in CL %s, SUBMIT IS DISABLED"), *ChangelistService->GetCLID());
+			UE_LOGF(LogSubmitTool, Error, "There are no files in CL %ls, SUBMIT IS DISABLED", *ChangelistService->GetCLID());
 			ChangeState(ESubmitToolAppState::Errored);
 		}
 		else
 		{
 			if (!HasSubmitToolTag())
 			{
-				UE_LOG(LogSubmitTool, Warning, TEXT("This CL hasn't been validated and there are no local files. You need to unshelve and run validations."), *ChangelistService->GetCLID());
+				UE_LOGF(LogSubmitTool, Warning, "This CL hasn't been validated and there are no local files. You need to unshelve and run validations.");
 				ChangeState(ESubmitToolAppState::Errored);
 			}
 			else
 			{
-				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this] {
-					if (P4LockdownService->ArePathsInLockdown(ChangelistService->GetShelvedFilesDepotPaths(), bIsUserInAllowlist))
+				// Copy the shelved file depot paths on the main thread since they are not safe to reference from other threads
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, ShelvedFilesDepotPaths = ChangelistService->GetShelvedFilesInCL()] {
+					FSubmitToolLockdownData LockdownData = P4LockdownService->ArePathsInLockdown(ShelvedFilesDepotPaths, FixedLockdownIds);
+					UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LockdownData = MoveTemp(LockdownData)]() mutable
 					{
-						UE_LOG(LogSubmitTool, Log, TEXT("There are no local files in CL %s, Submit is disabled but you can still request an Integration with your shelved files"), *ChangelistService->GetCLID());
-						AsyncTask(ENamedThreads::GameThread, [] { ChangeState(ESubmitToolAppState::SubmitLocked); });
-					}
-					else
-					{
-						UE_LOG(LogSubmitTool, Error, TEXT("There are no files in CL %s, SUBMIT IS DISABLED"), *ChangelistService->GetCLID());
-						AsyncTask(ENamedThreads::GameThread, [] { ChangeState(ESubmitToolAppState::Errored); });
-					}
-					});
+						LockdownStatus = MoveTemp(LockdownData);
+						TitleMessage = FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.GroupMessages, TEXT("\n"));
+						if (LockdownStatus.LockdownType == ELockdownType::Hardcore)
+						{
+							UE_LOGF(LogSubmitTool, Log, "There are no local files in CL %ls, Submit is disabled but you can still request an Integration with your shelved files", *ChangelistService->GetCLID());
+							ChangeState(ESubmitToolAppState::WaitingUserInput);
+						}
+						else
+						{
+							UE_LOGF(LogSubmitTool, Error, "There are no files in CL %ls, SUBMIT IS DISABLED", *ChangelistService->GetCLID());
+							ChangeState(ESubmitToolAppState::Errored);
+						}
+					}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+				});
 			}
 		}
 	}
@@ -741,13 +894,13 @@ void FModelInterface::RefreshStateBasedOnFiles()
 		if (!Streams.IsEmpty())
 		{
 			FString StreamsMsg = FString::JoinBy(Streams, TEXT(" -> "), [](const FSCCStream* InStr) { return InStr->Name; });
-			for (const FString& File : ChangelistService->GetFilesDepotPaths())
+			for (const FSCFileRef& File : ChangelistService->GetFilesInCL())
 			{
 				bool bMappedToView = false;
 
 				for (const FSCCStream* Str : Streams)
 				{
-					if (File.StartsWith(Str->Name))
+					if (File->GetDepotPath().StartsWith(Str->Name))
 					{
 						bMappedToView = true;
 						break;
@@ -755,7 +908,7 @@ void FModelInterface::RefreshStateBasedOnFiles()
 
 					for (const FString& ImportStream : Str->AdditionalImportPaths)
 					{
-						if (File.StartsWith(ImportStream))
+						if (File->GetDepotPath().StartsWith(ImportStream))
 						{
 							bMappedToView = true;
 							break;
@@ -765,21 +918,21 @@ void FModelInterface::RefreshStateBasedOnFiles()
 
 				if (!bMappedToView)
 				{
-					UE_LOG(LogSubmitTool, Warning, TEXT("File %s is not in the stream that the workspace is set to: %s"), *File, *StreamsMsg);
+					UE_LOGF(LogSubmitTool, Warning, "File %ls is not in the stream that the workspace is set to: %ls", *File->GetDepotPath(), *StreamsMsg);
 				}
 			}
 		}
 
-		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this] {
-			if (P4LockdownService->ArePathsInLockdown(ChangelistService->GetFilesDepotPaths(), bIsUserInAllowlist))
+		// Copy the file depot paths on the main thread since they are not safe to reference from other threads
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FilesDepotPaths = ChangelistService->GetFilesInCL()] {
+			FSubmitToolLockdownData LockdownData = P4LockdownService->ArePathsInLockdown(FilesDepotPaths, FixedLockdownIds);
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LockdownData = MoveTemp(LockdownData)]() mutable
 			{
-				AsyncTask(ENamedThreads::GameThread, [] { ChangeState(ESubmitToolAppState::SubmitLocked); });
-			}
-			else
-			{
-				AsyncTask(ENamedThreads::GameThread, [] { ChangeState(ESubmitToolAppState::WaitingUserInput); });
-			}
-			});
+				LockdownStatus = MoveTemp(LockdownData);
+				TitleMessage = FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.GroupMessages, TEXT("\n"));
+				ChangeState(ESubmitToolAppState::WaitingUserInput);
+			}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+		});
 	}
 }
 
@@ -789,7 +942,7 @@ void FModelInterface::OnChangelistReady(bool bIsValid)
 	{
 		if (bIsValid)
 		{
-			UE_LOG(LogSubmitTool, Log, TEXT("Retrieved information for CL %s"), *ChangelistService->GetCLID());
+			UE_LOGF(LogSubmitTool, Log, "Retrieved information for CL %ls", *ChangelistService->GetCLID());
 			PreflightService->FetchPreflightInfo(true);
 
 			TagService->ParseCLDescription();
@@ -811,35 +964,49 @@ void FModelInterface::OnChangelistReady(bool bIsValid)
 					}
 				}
 
-				ValidationService->QueueByArea(ValidateArea);
+				if (!UpdateService->CheckForNewVersion())
+				{
+					// Delay auto-queuing of validators to allow the UI to be initialized
+					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, ValidateArea](float) { ValidateByArea(ValidateArea); return false; }), 0.1f);
+				}
 			}
 
 			FileRefreshedCallback.Broadcast();
 		}
 		else
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Couldn't retrieve information for CL %s"), *ChangelistService->GetCLID());
+			UE_LOGF(LogSubmitTool, Error, "Couldn't retrieve information for CL %ls", *ChangelistService->GetCLID());
 			ChangeState(ESubmitToolAppState::Errored);
 		}
 	}
 }
 
-
-void FModelInterface::RevertUnchangedAndSubmit()
+void FModelInterface::OnChangelistRefresh(ETaskArea InChangeType)
 {
-	bool bHasEditOrAdd = false;
-	for (const FSourceControlStateRef& file : ChangelistService->GetFilesInCL())
+	// If we're waiting for a shelf, check again here to detect same file number but different content when files were refreshed in P4V
+	if (!ChangelistService->IsShelfReady())
 	{
-		bHasEditOrAdd |= file->IsAdded() || file->IsCheckedOut();
+		ChangelistService->CheckShelfIsUpToDate(nullptr);
 	}
 
-	if (bHasEditOrAdd)
+	if (InChangeType != ETaskArea::None)
 	{
-		ChangelistService->RevertUnchangedFilesAsync(RevertUnchangedCallback);
-	}
-	else
-	{
-		Submit();
+		if ((InChangeType & ETaskArea::Changelist) == ETaskArea::Changelist)
+		{
+			TagService->ParseCLDescription();
+		}
+
+		if ((InChangeType & ETaskArea::LocalFiles) == ETaskArea::LocalFiles)
+		{
+			FileRefreshedCallback.Broadcast();
+		}
+
+		if ((InChangeType & (ETaskArea::LocalFiles | ETaskArea::ShelvedFiles)) != ETaskArea::None)
+		{
+			RefreshStateBasedOnFiles();
+		}
+
+		ValidationService->InvalidateForChanges(InChangeType);
 	}
 }
 
@@ -869,57 +1036,15 @@ void FModelInterface::Submit()
 	FString Addendums;
 	AddendumAccumulator(ValidationService->GetAddendums(), CLDescription, Addendums);
 	AddendumAccumulator(PresubmitOperationsService->GetAddendums(), CLDescription, Addendums);
+	AddendumAccumulator(Parameters.GeneralParameters.AutomaticChangelistTags, CLDescription, Addendums);
+	Addendums = FConfiguration::Substitute(Addendums);
 
-	ChangelistService->Submit(Addendums, SubmitFinishedCallback);
+	ChangelistService->Submit(Addendums, 
+		[this](const FSCCommand& InCmd) {
+			OnSubmitOperationComplete(InCmd);
+		}		
+	);
 }
-
-void FModelInterface::OnDeleteShelveOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result)
-{
-	if (SubmitToolState == ESubmitToolAppState::Submitting)
-	{
-		if (Result == ECommandResult::Succeeded)
-		{
-			RevertUnchangedAndSubmit();
-		}
-		else if (Result == ECommandResult::Failed)
-		{
-			ChangeState(ESubmitToolAppState::WaitingUserInput);
-		}
-		else if (Result == ECommandResult::Cancelled)
-		{
-			ChangeState(ESubmitToolAppState::WaitingUserInput);
-		}
-	}
-	else
-	{
-		ChangeState(ESubmitToolAppState::WaitingUserInput);
-	}
-}
-
-void FModelInterface::OnRevertUnchangedOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result)
-{
-	if (SubmitToolState == ESubmitToolAppState::Submitting)
-	{
-		// Revert Unchanged returns as failed if there were no files to revert, check ErrorMessages to see actual failures
-		if (Result == ECommandResult::Cancelled)
-		{
-			ChangeState(ESubmitToolAppState::WaitingUserInput);
-		}
-		else if (Result == ECommandResult::Succeeded || Operation->GetResultInfo().ErrorMessages.Num() == 0)
-		{
-			Submit();
-		}
-		else if (Result == ECommandResult::Failed)
-		{
-			ChangeState(ESubmitToolAppState::WaitingUserInput);
-		}
-	}
-	else
-	{
-		ChangeState(ESubmitToolAppState::WaitingUserInput);
-	}
-}
-
 
 void FModelInterface::OnPresubmitOperationsComplete(bool bInSuccess)
 {
@@ -929,16 +1054,27 @@ void FModelInterface::OnPresubmitOperationsComplete(bool bInSuccess)
 	}
 	else
 	{
-		UE_LOG(LogSubmitTool, Warning, TEXT("Presubmit operations have failed, submission is not possible, please fix errors and try again."));
+		UE_LOGF(LogSubmitTool, Warning, "Presubmit operations have failed, submission is not possible, please fix errors and try again.");
 		PresubmitOperationsService->ResetStates();
 	}
 }
 
 
-void FModelInterface::OnSubmitOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result)
+void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 {
-	if (Result == ECommandResult::Succeeded)
+	if (InCmd.bSuccess)
 	{
+		const FString* SubmittedCLString = nullptr;
+		for (const FSCCRecord& Record : InCmd.Values)
+		{
+			SubmittedCLString = Record.Find(TEXT("submittedChange"));
+			if (SubmittedCLString != nullptr)
+			{
+				UE_LOGF(LogSubmitToolP4, Log, "Submitted CL: %ls", **SubmittedCLString);
+				break;
+			}
+		}
+
 		for (const TWeakPtr<const FValidatorBase>& Task : ValidationService->GetTasks())
 		{
 			if (Task.Pin()->Definition->bIsDisabled)
@@ -949,22 +1085,47 @@ void FModelInterface::OnSubmitOperationComplete(const FSourceControlOperationRef
 					)
 				);
 			}
-		}
-	
-		FTelemetryService::Get()->SubmitSucceeded(MakeAnalyticsEventAttributeArray(
-			TEXT("Stream"), SourceControlService->GetCurrentStreamName()
-		));
+		}	
 
+		FString SubmittedCL;
+		int64 CLNumber;
+		if (SubmittedCLString == nullptr || !LexTryParseString(CLNumber, **SubmittedCLString))
+		{
+			CLNumber = 0;
+			SubmittedCL = TEXT("0");
+		}
+		else
+		{
+			SubmittedCL = *SubmittedCLString;
+		}
+
+
+		TArray<FAnalyticsEventAttribute> SubmitSuccessAttribs = MakeAnalyticsEventAttributeArray(
+			TEXT("Stream"), SourceControlService->GetCurrentStreamName(),
+			TEXT("SubmittedCL"), MoveTemp(SubmittedCL),
+			TEXT("SubmittedCLNumber"), MoveTemp(CLNumber));
+
+		for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
+		{
+			const TSharedPtr<const FValidatorBase> Ptr = Validator.Pin();
+			if (Ptr != nullptr)
+			{
+				EValidationStates State = Ptr->Definition->bIsStealthMode ? Ptr->GetStealthState() : Ptr->GetState();
+				AppendAnalyticsEventAttributeArray(SubmitSuccessAttribs,
+					FString::Printf(TEXT("V_%s"), *Ptr->GetValidatorNameId().ToString()), StaticEnum<EValidationStates>()->GetNameStringByValue(static_cast<int64>(State)).Replace(TEXT("_"), TEXT(" ")));
+			}
+		}
+
+		FTelemetryService::Get()->SubmitSucceeded(MoveTemp(SubmitSuccessAttribs));
+		
 		// We've submitted, or tried to submit and failed so we only let the user close the app
 		ChangeState(ESubmitToolAppState::Finished);
 		if(FSubmitToolUserPrefs::Get()->bOpenJiraOnSubmit)
-		{
-			TSharedRef<FCheckIn> CheckIn = StaticCastSharedRef<FCheckIn>(Operation);
-			const FString CLString = CheckIn->GetSuccessMessage().ToString().Replace(TEXT("Submitted changelist "), TEXT(""), ESearchCase::IgnoreCase).TrimStartAndEnd();
-			if (CLString.IsNumeric())
+		{			
+			if (SubmittedCLString != nullptr && SubmittedCLString->IsNumeric())
 			{
-				FPlatformApplicationMisc::ClipboardCopy(*CLString);
-				UE_LOG(LogSubmitToolP4, Log, TEXT("Submitted CL copied to clipboard: %s"), *CLString);
+				FPlatformApplicationMisc::ClipboardCopy(**SubmittedCLString);
+				UE_LOGF(LogSubmitToolP4, Log, "Submitted CL copied to clipboard: %ls", **SubmittedCLString);
 			}
 
 
@@ -975,12 +1136,14 @@ void FModelInterface::OnSubmitOperationComplete(const FSourceControlOperationRef
 				{
 					if (!JiraValue.Equals(TEXT("none"), ESearchCase::IgnoreCase) && !JiraValue.Equals(TEXT("nojira"), ESearchCase::IgnoreCase))
 					{
-						FString Url = FString::Printf(TEXT("https://%s/browse/%s}"), *Parameters.JiraParameters.ServerAddress, *JiraValue);
+						FString Url = FString::Printf(TEXT("https://%s/browse/%s"), *Parameters.JiraParameters.ServerAddress, *JiraValue);
 						FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
 					}
 				}
 			}
 		}
+
+		SubmitFinishedCallback.Broadcast(true);
 
 		if (FSubmitToolUserPrefs::Get()->bCloseOnSubmit)
 		{
@@ -990,6 +1153,7 @@ void FModelInterface::OnSubmitOperationComplete(const FSourceControlOperationRef
 	else
 	{
 		ChangeState(ESubmitToolAppState::WaitingUserInput);
+		SubmitFinishedCallback.Broadcast(false);
 	}
 }
 
@@ -1005,7 +1169,7 @@ bool FModelInterface::Tick(float InDeltaTime)
 			break;
 
 		case ESubmitToolAppState::P4BlockingOperation:
-			if (!SwarmService->IsRequestRunning() && !ChangelistService->IsP4OperationRunning() && !JiraService->IsBlockingRequestRunning())
+			if (!SwarmService->IsRequestRunning() && !ChangelistService->HasP4OperationsRunning() && !JiraService->IsBlockingRequestRunning())
 			{
 				ChangeState(ESubmitToolAppState::WaitingUserInput);
 			}
@@ -1030,7 +1194,7 @@ void FModelInterface::ChangeState(ESubmitToolAppState newState, bool bForce)
 	const ESubmitToolAppState CurrentState = SubmitToolState;
 	if (bForce)
 	{
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("Transitioned state from '%s' to '%s'"), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(SubmitToolState)), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(newState)));
+		UE_LOGF(LogSubmitToolDebug, Log, "Transitioned state from '%ls' to '%ls'", *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(SubmitToolState)), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(newState)));
 		SubmitToolState = newState;
 		OnStateChanged.Broadcast(CurrentState, SubmitToolState);
 	}
@@ -1041,18 +1205,18 @@ void FModelInterface::ChangeState(ESubmitToolAppState newState, bool bForce)
 			const TArray<ESubmitToolAppState>& allowedStates = SubmitToolAppState::AllowedTransitions[SubmitToolState];
 			if (allowedStates.Contains(newState))
 			{
-				UE_LOG(LogSubmitToolDebug, Log, TEXT("Transitioned state from '%s' to '%s'"), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(SubmitToolState)), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(newState)));
+				UE_LOGF(LogSubmitToolDebug, Log, "Transitioned state from '%ls' to '%ls'", *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(SubmitToolState)), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(newState)));
 				SubmitToolState = newState;
 				OnStateChanged.Broadcast(CurrentState, SubmitToolState);
 			}
 			else
 			{
-				UE_LOG(LogSubmitToolDebug, Warning, TEXT("Invalid state transition requested from '%s' to '%s'"), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(SubmitToolState)), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(newState)));
+				UE_LOGF(LogSubmitToolDebug, Warning, "Invalid state transition requested from '%ls' to '%ls'", *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(SubmitToolState)), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(newState)));
 			}
 		}
 		else
 		{
-			UE_LOG(LogSubmitToolDebug, Warning, TEXT("Transition not allowed from '%s' to '%s'"), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(SubmitToolState)), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(newState)));
+			UE_LOGF(LogSubmitToolDebug, Warning, "Transition not allowed from '%ls' to '%ls'", *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(SubmitToolState)), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(newState)));
 		}
 	}
 }
@@ -1061,7 +1225,7 @@ void FModelInterface::OnGetUsersFromSwarmCompleted(const TUniquePtr<FSwarmReview
 {
 	if (!InReview.IsValid())
 	{
-		UE_LOG(LogSubmitTool, Log, TEXT("Could not retrieve swarm review for current changelist. %s"), *InErrorMessage);
+		UE_LOGF(LogSubmitTool, Log, "Could not retrieve swarm review for current changelist. %ls", *InErrorMessage);
 		return;
 	}
 
@@ -1110,8 +1274,8 @@ void FModelInterface::OnGetUsersFromSwarmCompleted(const TUniquePtr<FSwarmReview
 
 			if (bApplied)
 			{
-				UE_LOG(LogSubmitTool, Log, TEXT("RB tag set to users that upvoted review '%d' Users: %s"), InReview->Id, *FString::Join(SwarmUserValues, TEXT(", ")));
-				UE_LOG(LogSubmitToolDebug, Log, TEXT("Re-running Tag validator after applying the #rb from swarm"));
+				UE_LOGF(LogSubmitTool, Log, "RB tag set to users that upvoted review '%d' Users: %ls", InReview->Id, *FSubmitToolCoreUtils::StringBuilderJoin<128>(SwarmUserValues, TEXT(", ")));
+				UE_LOGF(LogSubmitToolDebug, Log, "Re-running Tag validator after applying the #rb from swarm");
 				ValidateCLDescription();
 			}
 		}
@@ -1127,8 +1291,228 @@ void FModelInterface::OnSwarmCreateCompleted(bool InResult, const FString& InErr
 	}
 }
 
+
+void FModelInterface::ValidateChangelist() const
+{
+	TArray<const TWeakPtr<const FValidatorBase>> Validators;
+	for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
+	{
+		const TSharedPtr<const FValidatorBase> SharedValidator = Validator.Pin();
+		if (SharedValidator != nullptr && !SharedValidator->Definition->bIsDisabled && SharedValidator->IsRelevantToCL())
+		{
+			Validators.Add(Validator);
+		}
+	}
+
+	PreValidate(Validators);
+	ValidationService->QueueAll();
+}
+
+void FModelInterface::ValidateSingle(const FName& ValidatorId, bool bForce) const
+{
+	TArray<const TWeakPtr<const FValidatorBase>> Validators;
+	for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
+	{
+		const TSharedPtr<const FValidatorBase> SharedValidator = Validator.Pin();
+		if (SharedValidator != nullptr && SharedValidator->GetValidatorNameId() == ValidatorId && !SharedValidator->Definition->bIsDisabled && SharedValidator->IsRelevantToCL())
+		{
+			Validators.Add(Validator);
+		}
+	}
+
+	PreValidate(Validators);
+	ValidationService->QueueSingle(ValidatorId, bForce);
+}
+
+void FModelInterface::ValidateByArea(const ETaskArea InValidateArea) const
+{
+	TArray<const TWeakPtr<const FValidatorBase>> Validators;
+	for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
+	{
+		const TSharedPtr<const FValidatorBase> SharedValidator = Validator.Pin();
+		if (SharedValidator != nullptr && (SharedValidator->Definition->TaskArea & InValidateArea) != ETaskArea::None && !SharedValidator->Definition->bIsDisabled && SharedValidator->IsRelevantToCL())
+		{
+			Validators.Add(Validator);
+		}
+	}
+	PreValidate(Validators);
+	ValidationService->QueueByArea(InValidateArea);
+}
+
+void FModelInterface::PreValidate(const TArray<const TWeakPtr<const FValidatorBase>>& InValidators) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::PreValidate);
+	bool bRequiresShelf = false;
+	for (const TWeakPtr<const FValidatorBase>& Validator : InValidators)
+	{
+		const TSharedPtr<const FValidatorBase> SharedValidator = Validator.Pin();
+		if (SharedValidator != nullptr && !SharedValidator->Definition->bIsDisabled && SharedValidator->IsRelevantToCL())
+		{
+			bRequiresShelf |= SharedValidator->Definition->bRequireShelveOperation;
+		}
+	}
+
+	if (bRequiresShelf)
+	{
+		ChangelistService->EnsureShelfIsCurrent();
+	}
+}
+
 void FModelInterface::ToggleValidator(const FName& ValidatorId)
 {
 	ValidationService->ToggleEnabled(ValidatorId);
-	EvaluateDisabledValidatorsTag();	
+	EvaluateDisabledValidatorsTag();
+}
+
+bool FModelInterface::RemoveTagFromDescription(const FString& InTag, FString& InOutCLDescription) const
+{
+	int32 Loc = InOutCLDescription.Find(InTag);
+	if (Loc != INDEX_NONE)
+	{
+		size_t EndPos = Loc + InTag.Len();
+		while (EndPos < InOutCLDescription.Len())
+		{
+			if (InOutCLDescription[EndPos] == TCHAR('\n'))
+			{
+				++EndPos;
+				break;
+			}
+			++EndPos;
+		}
+
+		if (Loc != 0 && InOutCLDescription[Loc - 1] == '\n' && (EndPos - InOutCLDescription.Len()) < 2)
+		{
+			Loc--;
+		}
+
+		UE_LOGF(LogSubmitToolDebug, Log, "Removed tag %ls", *InOutCLDescription.Mid(Loc, EndPos - Loc));
+		InOutCLDescription.RemoveAt(Loc, EndPos - Loc);
+		return true;
+	}
+
+	return false;
+}
+
+const FString& FModelInterface::GetTitleMessage() const
+{
+	if (TitleMessage.IsEmpty())
+	{
+		if (FDateTime::Now().GetHour() < Parameters.GeneralParameters.EarlySubmitHour24 || FDateTime::Now().GetHour() >= Parameters.GeneralParameters.LateSubmitHour24)
+		{
+			TitleMessage = Parameters.GeneralParameters.OutOfHoursSubmitMessage.Replace(TEXT("$(DateTime)"), *FDateTime::Now().ToFormattedString(TEXT("%H:%M")));
+		}
+	}
+
+	return TitleMessage;
+}
+
+void FModelInterface::DynamicValidatorLockdownRefreshed(const FValidatorBase& InValidator)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::DynamicValidatorLockdownRefreshed);
+	bool bNeedsUpdate = false;
+	const TSet<FString>& NewSet = InValidator.GetLockdownIds();
+
+	if (DynamicValidatorLockdownIds.Contains(InValidator.GetValidatorNameId()))
+	{
+		const TSet<FString>& CurrentSet = DynamicValidatorLockdownIds[InValidator.GetValidatorNameId()];
+		bNeedsUpdate = NewSet.Num() != CurrentSet.Num() || !CurrentSet.Includes(NewSet);
+	}
+	else
+	{
+		bNeedsUpdate = !NewSet.IsEmpty();
+	}
+
+	if (bNeedsUpdate)
+	{
+		if (NewSet.IsEmpty())
+		{
+			DynamicValidatorLockdownIds.Remove(InValidator.GetValidatorNameId());
+		}
+		else
+		{
+			DynamicValidatorLockdownIds.FindOrAdd(InValidator.GetValidatorNameId()) = NewSet;
+		}
+
+		ReevaluateControlledLockdown();
+	}
+}
+
+void FModelInterface::ReevaluateControlledLockdown()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::ReevaluateControlledLockdown);
+	TSet<FString> NewLockdownIds = FixedLockdownIds;
+	for (const TPair<FName, TSet<FString>>& ValidatorLockdownIds : DynamicValidatorLockdownIds)
+	{
+		NewLockdownIds.Append(ValidatorLockdownIds.Value);
+	}
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FilesDepotPaths = ChangelistService->GetFilesInCL(), NewLockdownIds = MoveTemp(NewLockdownIds)]() mutable {
+		FSubmitToolLockdownData LockdownData = P4LockdownService->ArePathsInLockdown(FilesDepotPaths, MoveTemp(NewLockdownIds));
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LockdownData = MoveTemp(LockdownData)]() mutable
+			{
+				LockdownStatus = MoveTemp(LockdownData);
+				TitleMessage = FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.GroupMessages, TEXT("\n"));
+				EvaluateControlledLockdownAllowed();
+			}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+		});
+}
+
+bool FModelInterface::EvaluateControlledLockdownAllowed()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::EvaluateControlledLockdownAllowed);
+	if (LockdownStatus.LockdownType == ELockdownType::Controlled && !LockdownStatus.bIsAllowlisted)
+	{
+		bool bFillsRequirements = true;
+		for (const TPair<FString, TSet<FString, FCaseInsensitiveStringKeyFuncs>>& RequiredTag : LockdownStatus.RequiredTags)
+		{
+
+			FTagDefinition Definition;
+			Definition.TagId = RequiredTag.Key;
+			FTag TransientTag(Definition);
+			TransientTag.ParseTag(ChangelistService->GetCLDescription());
+
+			bool bFillsTagRequirements = TransientTag.IsEnabled() && RequiredTag.Value.Num() == 0;
+			for (const FString& Value : TransientTag.GetValues())
+			{
+				if (RequiredTag.Value.Contains(Value))
+				{
+					bFillsTagRequirements = true;
+					break;
+				}
+			}
+
+			if (!bFillsTagRequirements)
+			{
+				if (RequiredTag.Value.Num() == 0)
+				{
+					UE_LOGF(LogSubmitTool, Error, "Your CL contains changes under controlled lockdown %ls requiring the tag %ls", *FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.GroupNames, TEXT(", ")), *RequiredTag.Key);
+				}
+				else
+				{
+					UE_LOGF(LogSubmitTool, Error, "Your CL contains changes under controlled lockdown %ls requiring the tag %ls followed by one of approved allowlisters:\n%ls", *FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.GroupNames, TEXT(", ")), *RequiredTag.Key, *FSubmitToolCoreUtils::StringBuilderJoin(RequiredTag.Value, TEXT(", ")));
+				}
+			}
+
+			bFillsRequirements &= bFillsTagRequirements;
+		}
+
+		if (bFillsRequirements || LockdownStatus.RequiredTags.Num() == 0)
+		{
+			bIsControlledLock = false;
+			return !bIsControlledLock;
+		}
+		else
+		{
+			if (!bIsControlledLock)
+			{
+				UE_LOGF(LogSubmitTool, Error, "Additional info:\n%ls", *FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.GroupMessages, TEXT("\n")));
+			}
+
+			bIsControlledLock = true;
+			return !bIsControlledLock;
+		}
+	}
+
+	bIsControlledLock = false;
+	return !bIsControlledLock;
 }

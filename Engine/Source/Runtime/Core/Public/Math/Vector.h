@@ -131,7 +131,6 @@ public:
         if (ContainsNaN())
         {
             logOrEnsureNanError(TEXT("FVector contains NaN: %s"), *ToString());
-            *const_cast<TVector<T>*>(static_cast<const TVector<T>*>(this)) = ZeroVector;
         }
     }
 
@@ -140,7 +139,6 @@ public:
         if (ContainsNaN())
         {
             logOrEnsureNanError(TEXT("%s: FVector contains NaN: %s"), Message, *ToString());
-            *const_cast<TVector<T>*>(static_cast<const TVector<T>*>(this)) = ZeroVector;
         }
     }
 #else
@@ -2375,10 +2373,10 @@ inline FString TVector<T>::ToCompactString() const
 {
     if(IsNearlyZero())
     {
-        return FString(TEXT("V(0)"));
+        return FString("V(0)");
     }
 
-    FString ReturnString(TEXT("V("));
+    FString ReturnString("V(");
     bool bIsEmptyString = true;
     if(!FMath::IsNearlyZero(X))
     {
@@ -2389,7 +2387,7 @@ inline FString TVector<T>::ToCompactString() const
     {
         if(!bIsEmptyString)
         {
-            ReturnString += FString(TEXT(", "));
+            ReturnString += FString(", ");
         }
         ReturnString += FString::Printf(TEXT("Y=%.2f"), Y);
         bIsEmptyString = false;
@@ -2398,12 +2396,12 @@ inline FString TVector<T>::ToCompactString() const
     {
         if(!bIsEmptyString)
         {
-            ReturnString += FString(TEXT(", "));
+            ReturnString += FString(", ");
         }
         ReturnString += FString::Printf(TEXT("Z=%.2f"), Z);
         bIsEmptyString = false;
     }
-    ReturnString += FString(TEXT(")"));
+    ReturnString += FString(")");
     return ReturnString;
 }
 

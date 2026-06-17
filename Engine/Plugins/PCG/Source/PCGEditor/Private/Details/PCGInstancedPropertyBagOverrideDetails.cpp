@@ -7,8 +7,10 @@
 
 #include "DetailLayoutBuilder.h"
 #include "IDetailChildrenBuilder.h"
+#include "PropertyBagDetails.h"
 #include "PropertyCustomizationHelpers.h"
 #include "ScopedTransaction.h"
+#include "StructUtilsMetadata.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Images/SImage.h"
@@ -66,12 +68,24 @@ void FPCGOverrideInstancedPropertyBagDetails::CustomizeHeader(TSharedRef<IProper
 void FPCGOverrideInstancedPropertyBagDetails::CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& InChildrenBuilder, IPropertyTypeCustomizationUtils& InCustomizationUtils)
 {
 	TSharedPtr<IPropertyHandle> InstancedPropertyBagHandle = PropertyHandle.IsValid() ? PropertyHandle->GetChildHandle(TEXT("Parameters")) : nullptr;
-	const TSharedRef<FPCGOverrideInstancedPropertyBagDataDetails> InstanceDetails = MakeShareable(new FPCGOverrideInstancedPropertyBagDataDetails(InstancedPropertyBagHandle, InCustomizationUtils.GetPropertyUtilities()));
+	
+	// We forward the schema metadata
+	if (PropertyHandle.IsValid() && PropertyHandle->HasMetaData(UE::StructUtils::Metadata::PropertyBagSchemaClassName) && InstancedPropertyBagHandle.IsValid())
+	{
+		InstancedPropertyBagHandle->SetInstanceMetaData(UE::StructUtils::Metadata::PropertyBagSchemaClassName, *PropertyHandle->GetMetaData(UE::StructUtils::Metadata::PropertyBagSchemaClassName));
+	}
+	
+	const TSharedRef<FPCGOverrideInstancedPropertyBagDataDetails> InstanceDetails = MakeShared<FPCGOverrideInstancedPropertyBagDataDetails>(InstancedPropertyBagHandle, InCustomizationUtils.GetPropertyUtilities());
 	InChildrenBuilder.AddCustomBuilder(InstanceDetails);
 }
 
 FPCGOverrideInstancedPropertyBagDataDetails::FPCGOverrideInstancedPropertyBagDataDetails(TSharedPtr<IPropertyHandle> InStructProperty, const TSharedPtr<IPropertyUtilities>& InPropUtils)
-	: FInstancedStructDataDetails(InStructProperty.IsValid() ? InStructProperty->GetChildHandle(TEXT("Value")) : nullptr)
+	: FPropertyBagInstanceDataDetails(
+		FConstructParams{
+			.BagStructProperty = InStructProperty.IsValid() ? InStructProperty : nullptr,
+			.PropUtils = InPropUtils,
+			.ChildRowFeatures = EPropertyBagChildRowFeatures::Fixed
+		})
 {
 	if (InStructProperty.IsValid())
 	{

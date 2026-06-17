@@ -106,7 +106,7 @@ public:
 
 	virtual void DoRun(BenchmarkState& State)
 	{
-		UE_LOG(LogBenchmarkTool, Log, TEXT("Running '%s'..."), *this->Name);
+		UE_LOGF(LogBenchmarkTool, Log, "Running '%ls'...", *this->Name);
 
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*this->Name);
 		const uint64 StartTime = FPlatformTime::Cycles64();
@@ -229,8 +229,8 @@ public:
 
 		for (BenchmarkReporter::Run& Line : RunResults)
 		{
-			UE_LOG(LogBenchmarkTool, Display, 
-				TEXT("%-30s %10ld iterations took %5ld ms (%f us/iteration)"),
+			UE_LOGF(LogBenchmarkTool, Display, 
+				"%-30ls %10ld iterations took %5ld ms (%f us/iteration)",
 				*Line.Name,
 				Line.IterationCount,
 				(uint64)Line.DurationMs,
@@ -586,7 +586,7 @@ void BM_TSharedPtrAssign_NoTS(BenchmarkState& State)
 	}
 }
 
-struct DummyRefCount : public FRefCountBase
+struct DummyRefCount : public FRefCountedObject
 {
 	int _ = 0;
 };
@@ -717,15 +717,6 @@ void BM_Scheduling_ThreadPoolWrapperOverhead(BenchmarkState& State)
 
 // This test is probably only meaningful when comparing relative speed
 // of threadpool implementations and to profile the current one.
-void BM_Scheduling_ThreadPoolTaskGraphWrapperOverhead(BenchmarkState& State)
-{
-	FQueuedThreadPoolTaskGraphWrapper ThreadPoolWrapper(ENamedThreads::AnyThread);
-
-	BM_Scheduling_ThreadPoolOverhead_Impl(State, &ThreadPoolWrapper);
-}
-
-// This test is probably only meaningful when comparing relative speed
-// of threadpool implementations and to profile the current one.
 void BM_Scheduling_ThreadPoolLowLevelWrapperOverhead(BenchmarkState& State)
 {
 	TUniquePtr<FQueuedThreadPool> ThreadPool = MakeUnique<FQueuedLowLevelThreadPool>();
@@ -745,7 +736,6 @@ UE_BENCHMARK(BM_TSharedPtrAssign_NoTS)->Iterations(100000000);
 UE_BENCHMARK(BM_Scheduling_ThreadPoolOverhead)->Iterations(100000);
 UE_BENCHMARK(BM_Scheduling_ThreadPoolWrapperOverhead)->Iterations(100000);
 UE_BENCHMARK(BM_Scheduling_TaskGraphOverhead)->Iterations(100000);
-UE_BENCHMARK(BM_Scheduling_ThreadPoolTaskGraphWrapperOverhead)->Iterations(100000);
 UE_BENCHMARK(BM_Scheduling_ThreadPoolLowLevelWrapperOverhead)->Iterations(100000);
 
 //////////////////////////////////////////////////////////////////////////

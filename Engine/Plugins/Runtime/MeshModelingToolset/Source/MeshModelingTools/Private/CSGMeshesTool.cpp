@@ -92,7 +92,7 @@ void UCSGMeshesTool::UpdatePreviewsMaterial()
 {
 	if (!PreviewsGhostMaterial)
 	{
-		PreviewsGhostMaterial = ToolSetupUtil::GetSimpleCustomMaterial(GetToolManager(), FLinearColor::Black, .2);
+		PreviewsGhostMaterial = ToolSetupUtil::GetSimpleCustomMaterial(GetToolManager(), FLinearColor::Black, .2f);
 	}
 	FLinearColor Color;
 	float Opacity;

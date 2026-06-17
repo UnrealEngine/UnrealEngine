@@ -10,6 +10,7 @@
 #include "CoreTypes.h"
 #include "Containers/ContainersFwd.h"
 #include "Containers/StringFwd.h"
+#include "Templates/TupleFwd.h"
 
 #if PLATFORM_MAC
 // Fix type redefinition error of FVector
@@ -70,6 +71,12 @@ THIRD_PARTY_INCLUDES_START
 #pragma warning(disable: 4583) // 'type': destructor is not implicitly called
 #endif
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_version_macros.hpp>
+
+#if CATCH_VERSION_MAJOR >= 3 && CATCH_VERSION_MINOR >= 11
+#include <catch2/internal/catch_unreachable.hpp>
+#endif
+
 #ifdef _MSC_VER
 #pragma warning(pop)
 #pragma pack(pop)
@@ -102,8 +109,6 @@ THIRD_PARTY_INCLUDES_END
 #define DISABLED_SECTION(...) auto LLT_CONCAT(disabled_section_,__LINE__) = []()
 
 // Tell Catch how to print TTuple<KeyType, ValueType>
-template <typename... Types> struct TTuple;
-
 template <typename KeyType, typename ValueType>
 struct Catch::StringMaker<TTuple<KeyType, ValueType>>
 {
@@ -133,7 +138,6 @@ struct Catch::StringMaker<TTuple<KeyType, ValueType>>
 #define CHECK_NOT_EQUAL(Actual, Expected)\
 	CHECK(Actual != Expected)
 
-//-V:CHECK_MESSAGE:571
 #define CHECK_MESSAGE(What, Value) do { \
 	INFO(What); \
 	CHECK((Value)==true); \
@@ -150,7 +154,6 @@ struct Catch::StringMaker<TTuple<KeyType, ValueType>>
 #define REQUIRE_NOT_EQUAL(Actual, Expected)\
 	REQUIRE(Actual != Expected)
 
-//-V:REQUIRE_MESSAGE:571
 #define REQUIRE_MESSAGE(What, Value) do { \
 	INFO(What); \
 	REQUIRE((Value)==true); \

@@ -137,10 +137,7 @@ protected:
 	{
 	}
 
-	virtual ~FAnalyzeForSuggestions()
-	{
-
-	}
+	virtual ~FAnalyzeForSuggestions() = default;
 
 	TMultiMap<int32, FPermutationSuggestionData> Suggestions;
 
@@ -151,10 +148,7 @@ protected:
 struct FAnalyzeForIdenticalPermutationsAsyncTask : FAnalyzeForSuggestions
 {
 public:
-	virtual ~FAnalyzeForIdenticalPermutationsAsyncTask()
-	{
-
-	}
+	virtual ~FAnalyzeForIdenticalPermutationsAsyncTask() = default;
 
 	FAnalyzedMaterialNodeRef MaterialTreeRoot;
 

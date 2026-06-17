@@ -82,6 +82,7 @@ namespace UE::PixelStreaming2
 		virtual TArray<FString> GetConnectedPlayers() override;
 
 		virtual TWeakPtr<IPixelStreaming2InputHandler> GetInputHandler() override { return InputHandler; }
+		virtual void SetInputHandler(TSharedPtr<IPixelStreaming2InputHandler> Handler) override;
 
 		virtual TWeakPtr<IPixelStreaming2AudioSink> GetPeerAudioSink(FString PlayerId) override;
 		virtual TWeakPtr<IPixelStreaming2AudioSink> GetUnlistenedAudioSink() override;
@@ -250,7 +251,7 @@ namespace UE::PixelStreaming2
 
 		// Begin IPixelStreaming2DataTrackObserver
 		virtual void OnDataTrackState(EpicRtcDataTrackInterface* DataTrack, const EpicRtcTrackState State) override;
-		virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack) override;
+		virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack, const EpicRtcDataFrame& DataFrame) override;
 		virtual void OnDataTrackError(EpicRtcDataTrackInterface* DataTrack, const EpicRtcErrorCode Error) override;
 		// End IPixelStreaming2DataTrackObserver
 

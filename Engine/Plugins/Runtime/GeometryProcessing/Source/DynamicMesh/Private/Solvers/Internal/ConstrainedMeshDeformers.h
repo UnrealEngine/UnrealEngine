@@ -25,7 +25,7 @@ class FConstrainedMeshDeformer : public FConstrainedMeshDeformationSolver
 {
 public:
 	UE_API FConstrainedMeshDeformer(const FDynamicMesh3& DynamicMesh, const ELaplacianWeightScheme LaplacianType);
-	~FConstrainedMeshDeformer() override {}
+	~FConstrainedMeshDeformer() override = default;
 
 	// Generic mesh type, assume uniform weight scheme
 	template<typename MeshT>
@@ -79,7 +79,7 @@ class FSoftMeshDeformer : public FSoftMeshDeformationSolver
 {
 public:
 	UE_API FSoftMeshDeformer(const FDynamicMesh3& DynamicMesh);
-	~FSoftMeshDeformer() override {}
+	~FSoftMeshDeformer() override = default;
 
 	UE_API bool Deform(TArray<FVector3d>& PositionBuffer) override;
 

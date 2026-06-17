@@ -85,12 +85,12 @@ public:
 	/** 
 	 * returns true if the given light has any VSM set up (for any view in the case of view dependent)
 	 */
-	bool HasVirtualShadowMap(FLightSceneInfo::FPersistentId LightId) const { return CommonSetups[LightId].bHasVirtualShadowMap; }
+	bool HasVirtualShadowMap(FLightSceneId LightId) const { return CommonSetups[LightId].bHasVirtualShadowMap; }
 
 	/** 
 	 * returns true if the given light has a clipmap VSM set up for any view
 	 */
-	bool HasVirtualClipMap(FLightSceneInfo::FPersistentId LightId) const { return CommonSetups[LightId].bHasVirtualShadowMap && CommonSetups[LightId].bIsDirectional; }
+	bool HasVirtualClipMap(FLightSceneId LightId) const { return CommonSetups[LightId].bHasVirtualShadowMap && CommonSetups[LightId].bIsDirectional; }
 
 	/**
 	 */
@@ -114,7 +114,7 @@ public:
 	void RenderVirtualShadowMapProjection(
 		FRDGBuilder& GraphBuilder,
 		const FMinimalSceneTextures& SceneTextures,
-		FLightSceneInfo::FPersistentId LightId,
+		FLightSceneId LightId,
 		const FViewInfo& View, int32 ViewIndex,
 		const FIntRect ScissorRect,
 		EVirtualShadowMapProjectionInputType InputType,
@@ -142,7 +142,7 @@ public:
 	// One pass projection stuff. Set up in RenderVitualShadowMapProjectionMaskBits
 	FRDGTextureRef VirtualShadowMapMaskBits = nullptr;
 	FRDGTextureRef VirtualShadowMapMaskBitsHairStrands = nullptr;
-	FRDGBufferRef HairTransmittanceMaskBits = nullptr;
+	TArray<FRDGBufferRef> HairTransmittanceMaskBits;
 
 	bool UsePackedShadowMaskBits() const
 	{
@@ -223,14 +223,14 @@ private:
 
 	struct FLightCommonFrameSetup
 	{
-		uint32 bHasVirtualShadowMap : 1;
-		uint32 bIsDirectional : 1;
+		uint32 bHasVirtualShadowMap : 1 = 0;
+		uint32 bIsDirectional : 1 = 0;
 		// index into respective setup array, for a directional light this is the offset to the setup for the first view index 
-		uint32 SetupIndex : 30;
+		uint32 SetupIndex : 30 = 0;
 	};
 
 	// Indexed by light scene ID
-	TArray<FLightCommonFrameSetup, SceneRenderingAllocator> CommonSetups;
+	TSceneRendererLightArray<FLightCommonFrameSetup> CommonSetups;
 
 	struct FLocalLightShadowFrameSetup
 	{
@@ -246,11 +246,11 @@ private:
 	struct FDirectionalLightShadowFrameSetup
 	{
 		// Search key
-		FLightSceneInfo::FPersistentId LightId = -1;
+		FLightSceneId LightId = {};
 		// A clipmap may belong to more than one view (in stereo mode, specifically)
 		uint32 ViewMask = 0u;
 
-		FDirectionalLightShadowFrameSetup(FLightSceneInfo::FPersistentId InLightId, uint32 InViewMask) 
+		FDirectionalLightShadowFrameSetup(FLightSceneId InLightId, uint32 InViewMask) 
 			: LightId(InLightId)
 			, ViewMask(InViewMask)
 		{
@@ -270,7 +270,7 @@ private:
 	// Indexed by CommonSetups[LightId].SetupIndex + ViewIndex
 	TArray<FDirectionalLightShadowFrameSetup, SceneRenderingAllocator> DirectionalLights;
 
-	FDirectionalLightShadowFrameSetup* FindDirectional(const FLightSceneInfo::FPersistentId LightId, int32 ViewIndex);
+	FDirectionalLightShadowFrameSetup* FindDirectional(const FLightSceneId LightId, int32 ViewIndex);
 
 	// Links to other systems etc.
 	FDeferredShadingSceneRenderer& SceneRenderer;
@@ -285,9 +285,7 @@ private:
 
 	// One pass projection stuff. Set up in RenderVitualShadowMapProjectionMaskBits
 	bool bShouldUseVirtualShadowMapOnePassProjection = false;
-
-	// Base the distant light cutoff on the minimum mip level instead of the shadow resolution calculated through the old path.
-	bool bUseConservativeDistantLightThreshold = false;
+		
 	int32 DistantLightMode = 0;
 
 	// Tracking for a given frame/render of which passes we need - clear in BeginRender

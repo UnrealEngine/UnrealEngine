@@ -13,6 +13,7 @@ public class InteractiveToolsFramework : ModuleRules
 			{
                 "Core",
                 "CoreUObject",
+                "GeometryCore",
                 "InputCore",
                 "ApplicationCore",
 				"MeshDescription"
@@ -25,7 +26,6 @@ public class InteractiveToolsFramework : ModuleRules
 			{
 				"Engine",
                 "RHI",
-				"GeometryCore",
 				"RenderCore", // for gizmo components
 				"Slate",
 				//"SlateCore",

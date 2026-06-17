@@ -21,7 +21,12 @@ bool ISkeletalMeshEditingInterface::NeedsNotification() const
 	return Notifier && Notifier->Delegate().IsBound(); 
 }
 
-TWeakObjectPtr<USkeletonModifier> ISkeletalMeshEditingInterface::GetModifier() const
+bool ISkeletalMeshEditingInterface::CanModifySkeleton() const
+{
+	return false;
+}
+
+TSharedPtr<SWidget> ISkeletalMeshEditingInterface::GetCustomSkeletonTreeWidget(TSharedPtr<ISkeletalMeshEditorBinding> EditorBinding)
 {
 	return nullptr;
 }

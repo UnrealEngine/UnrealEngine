@@ -48,7 +48,7 @@ FGameplayCueTranslatorNodeIndex FGameplayCueTranslationManager::GetTranslationIn
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (Idx.IsValid() && TranslationLUT[Idx].CachedGameplayTagName.ToString().Contains(CVarGameplyCueTranslatorDebugTag->GetString()))
 	{
-		UE_LOG(LogGameplayCueTranslator, Log, TEXT("....."));
+		UE_LOGF(LogGameplayCueTranslator, Log, ".....");
 	}
 #endif
 
@@ -100,7 +100,7 @@ FGameplayCueTranslationLink& FGameplayCueTranslatorNode::FindOrCreateLink(const 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (CVarGameplyCueTranslatorDebugTag->GetString().IsEmpty() == false && this->CachedGameplayTagName.ToString().Contains(CVarGameplyCueTranslatorDebugTag->GetString()))
 	{
-		UE_LOG(LogGameplayCueTranslator, Log, TEXT("....."));
+		UE_LOGF(LogGameplayCueTranslator, Log, ".....");
 	}
 #endif
 
@@ -227,7 +227,7 @@ bool FGameplayCueTranslationManager::BuildTagTranslationTable_r(const FName& Tag
 	if (CVarGameplyCueTranslatorDebugTag->GetString().IsEmpty() == false && TagName.ToString().Contains(CVarGameplyCueTranslatorDebugTag->GetString()))
 	{
 		// 
-		UE_LOG(LogGameplayCueTranslator, Log, TEXT("....."));
+		UE_LOGF(LogGameplayCueTranslator, Log, ".....");
 	}
 #endif
 
@@ -296,7 +296,7 @@ bool FGameplayCueTranslationManager::BuildTagTranslationTable_r(const FName& Tag
 								ComposedString += FString::Printf(TEXT(".%s"), *SwappedNames[ComposeIdx].ToString());
 							}
 								
-							UE_LOG(LogGameplayCueTranslator, Log, TEXT("Found possible expanded tag. Original Child Tag: %s. Possible Parent Tag: %s"), *TagName.ToString(), *ComposedString);
+							UE_LOGF(LogGameplayCueTranslator, Log, "Found possible expanded tag. Original Child Tag: %ls. Possible Parent Tag: %ls", *TagName.ToString(), *ComposedString);
 							FName ComposedName = FName(*ComposedString);
 
 							// Look for this tag - is it an actual real tag? If not, continue on
@@ -304,7 +304,7 @@ bool FGameplayCueTranslationManager::BuildTagTranslationTable_r(const FName& Tag
 								FGameplayTag ComposedTag = TagManager->RequestGameplayTag(ComposedName, false);
 								if (ComposedTag.IsValid() == false)
 								{
-									UE_LOG(LogGameplayCueTranslator, Log, TEXT("   No tag match found, recursing..."));
+									UE_LOGF(LogGameplayCueTranslator, Log, "   No tag match found, recursing...");
 									
 									FGameplayCueTranslatorNodeIndex ParentIdx = GetTranslationIndexForName( ComposedName, false );
 									if (ParentIdx.IsValid() == false)
@@ -328,7 +328,7 @@ bool FGameplayCueTranslationManager::BuildTagTranslationTable_r(const FName& Tag
 								FGameplayCueTranslatorNodeIndex ParentIdx = GetTranslationIndexForName(ComposedName, true);
 								check(ParentIdx.IsValid());
 								
-								UE_LOG(LogGameplayCueTranslator, Log, TEXT("   Matches real tags! Adding to translation tree"));
+								UE_LOGF(LogGameplayCueTranslator, Log, "   Matches real tags! Adding to translation tree");
 
 								FGameplayCueTranslatorNodeIndex ChildIdx = GetTranslationIndexForName(TagName, true);
 								ensure(ChildIdx.IsValid());
@@ -351,7 +351,7 @@ bool FGameplayCueTranslationManager::BuildTagTranslationTable_r(const FName& Tag
 							}
 							else
 							{
-								UE_LOG(LogGameplayCueTranslator, Log, TEXT("   No tag match found after recursing. Dead end."));
+								UE_LOGF(LogGameplayCueTranslator, Log, "   No tag match found after recursing. Dead end.");
 							}
 
 							break;
@@ -415,7 +415,7 @@ void FGameplayCueTranslationManager::BuildTagTranslationTable_Forward_r(const FN
 	if (CVarGameplyCueTranslatorDebugTag->GetString().IsEmpty() == false && TagName.ToString().Contains(CVarGameplyCueTranslatorDebugTag->GetString()))
 	{
 		// 
-		UE_LOG(LogGameplayCueTranslator, Log, TEXT("....."));
+		UE_LOGF(LogGameplayCueTranslator, Log, ".....");
 	}
 #endif
 
@@ -469,7 +469,7 @@ void FGameplayCueTranslationManager::BuildTagTranslationTable_Forward_r(const FN
 						ComposedString += FString::Printf(TEXT(".%s"), *SwappedNames[ComposeIdx].ToString());
 					}
 						
-					UE_LOG(LogGameplayCueTranslator, Log, TEXT("Found possible new expanded tag. Original: %s. Parent: %s"), *TagName.ToString(), *ComposedString);
+					UE_LOGF(LogGameplayCueTranslator, Log, "Found possible new expanded tag. Original: %ls. Parent: %ls", *TagName.ToString(), *ComposedString);
 					FName ComposedName = FName(*ComposedString);
 
 					FGameplayCueTranslatorNodeIndex ChildIdx = GetTranslationIndexForName( ComposedName, true );
@@ -516,7 +516,7 @@ bool FGameplayCueTranslationManager::TranslateTag_Internal(FGameplayCueTranslato
 		{
 			if (Link.NodeLookup.IsValidIndex(TranslationIndex) == false)
 			{
-				UE_LOG(LogGameplayCueTranslator, Error, TEXT("FGameplayCueTranslationManager::TranslateTag_Internal %s invalid index %d was returned from GameplayCueToTranslationIndex. NodeLookup.Num=%d. Tag %s"), *GetNameSafe(Link.RulesCDO), TranslationIndex, Link.NodeLookup.Num(), *TagName.ToString());
+				UE_LOGF(LogGameplayCueTranslator, Error, "FGameplayCueTranslationManager::TranslateTag_Internal %ls invalid index %d was returned from GameplayCueToTranslationIndex. NodeLookup.Num=%d. Tag %ls", *GetNameSafe(Link.RulesCDO), TranslationIndex, Link.NodeLookup.Num(), *TagName.ToString());
 				continue;
 			}
 
@@ -526,14 +526,14 @@ bool FGameplayCueTranslationManager::TranslateTag_Internal(FGameplayCueTranslato
 			{
 				if (TranslationLUT.IsValidIndex(NodeIndex) == false)
 				{
-					UE_LOG(LogGameplayCueTranslator, Error, TEXT("FGameplayCueTranslationManager::TranslateTag_Internal %s invalid index %d was returned from NodeLookup. NodeLookup.Num=%d. Tag %s"), *GetNameSafe(Link.RulesCDO), NodeIndex.Index, TranslationLUT.Num(), *TagName.ToString());
+					UE_LOGF(LogGameplayCueTranslator, Error, "FGameplayCueTranslationManager::TranslateTag_Internal %ls invalid index %d was returned from NodeLookup. NodeLookup.Num=%d. Tag %ls", *GetNameSafe(Link.RulesCDO), NodeIndex.Index, TranslationLUT.Num(), *TagName.ToString());
 					continue;
 				}
 
 				// Warn if more links?
 				FGameplayCueTranslatorNode& InnerNode = TranslationLUT[NodeIndex];
 
-				UE_LOG(LogGameplayCueTranslator, Verbose, TEXT("Translating %s --> %s (via %s)"), *TagName.ToString(), *InnerNode.CachedGameplayTagName.ToString(), *GetNameSafe(Link.RulesCDO));
+				UE_LOGF(LogGameplayCueTranslator, Verbose, "Translating %ls --> %ls (via %ls)", *TagName.ToString(), *InnerNode.CachedGameplayTagName.ToString(), *GetNameSafe(Link.RulesCDO));
 
 				OutTag = InnerNode.CachedGameplayTag;
 				
@@ -548,7 +548,7 @@ bool FGameplayCueTranslationManager::TranslateTag_Internal(FGameplayCueTranslato
 
 void FGameplayCueTranslationManager::PrintTranslationTable()
 {
-	UE_LOG(LogGameplayCueTranslator, Display, TEXT("Printing GameplayCue Translation Table. * means tag is not created but could be."));
+	UE_LOGF(LogGameplayCueTranslator, Display, "Printing GameplayCue Translation Table. * means tag is not created but could be.");
 
 	TotalNumTranslations = 0;
 	TotalNumTheoreticalTranslations = 0;
@@ -557,9 +557,9 @@ void FGameplayCueTranslationManager::PrintTranslationTable()
 		PrintTranslationTable_r(Node);
 	}
 
-	UE_LOG(LogGameplayCueTranslator, Display, TEXT(""));
-	UE_LOG(LogGameplayCueTranslator, Display, TEXT("Total Number of Translations with valid tags: %d"), TotalNumTranslations);
-	UE_LOG(LogGameplayCueTranslator, Display, TEXT("Total Number of Translations without  valid tags: %d (theoretical translations)"), TotalNumTheoreticalTranslations);
+	UE_LOGF(LogGameplayCueTranslator, Display, "");
+	UE_LOGF(LogGameplayCueTranslator, Display, "Total Number of Translations with valid tags: %d", TotalNumTranslations);
+	UE_LOGF(LogGameplayCueTranslator, Display, "Total Number of Translations without  valid tags: %d (theoretical translations)", TotalNumTheoreticalTranslations);
 }
 
 void FGameplayCueTranslationManager::PrintTranslationTable_r(FGameplayCueTranslatorNode& Node, FString IdentStr)
@@ -568,7 +568,7 @@ void FGameplayCueTranslationManager::PrintTranslationTable_r(FGameplayCueTransla
 	{
 		if (IdentStr.IsEmpty())
 		{
-			UE_LOG(LogGameplayCueTranslator, Display, TEXT("%s %s"), *Node.CachedGameplayTagName.ToString(), Node.CachedGameplayTag.IsValid() ? TEXT("") : TEXT("*"));
+			UE_LOGF(LogGameplayCueTranslator, Display, "%ls %ls", *Node.CachedGameplayTagName.ToString(), Node.CachedGameplayTag.IsValid() ? TEXT("") : TEXT("*"));
 		}
 
 		for (FGameplayCueTranslationLink& Link : Node.Links)
@@ -581,12 +581,12 @@ void FGameplayCueTranslationManager::PrintTranslationTable_r(FGameplayCueTransla
 
 					if (InnerNode.CachedGameplayTag.IsValid())
 					{
-						UE_LOG(LogGameplayCueTranslator, Display, TEXT("%s -> %s [%s]"), *IdentStr, *InnerNode.CachedGameplayTag.ToString(), *GetNameSafe(Link.RulesCDO) );
+						UE_LOGF(LogGameplayCueTranslator, Display, "%ls -> %ls [%ls]", *IdentStr, *InnerNode.CachedGameplayTag.ToString(), *GetNameSafe(Link.RulesCDO) );
 						TotalNumTranslations++;
 					}
 					else
 					{
-						UE_LOG(LogGameplayCueTranslator, Display, TEXT("%s -> %s [%s] *"), *IdentStr, *InnerNode.CachedGameplayTagName.ToString(), *GetNameSafe(Link.RulesCDO) );
+						UE_LOGF(LogGameplayCueTranslator, Display, "%ls -> %ls [%ls] *", *IdentStr, *InnerNode.CachedGameplayTagName.ToString(), *GetNameSafe(Link.RulesCDO) );
 						TotalNumTheoreticalTranslations++;
 					}
 
@@ -595,7 +595,7 @@ void FGameplayCueTranslationManager::PrintTranslationTable_r(FGameplayCueTransla
 			}
 		}
 
-		UE_LOG(LogGameplayCueTranslator, Display, TEXT(""));
+		UE_LOGF(LogGameplayCueTranslator, Display, "");
 	}
 }
 
@@ -649,7 +649,7 @@ FGameplayTag FGameplayCueTranslationManager::SearchSlowForTranslationParent(FGam
 					if (LinkIdx.Index == FindIndex)
 					{
 						FGameplayCueTranslatorNode& Node = TranslationLUT[idx];
-						//UE_LOG(LogGameplayCueTranslator, Display, TEXT("%s links to %s"), *Node.CachedGameplayTag.ToString(), *TranslationLUT[FindIndex].CachedGameplayTag.ToString());
+						//UE_LOGF(LogGameplayCueTranslator, Display, "%ls links to %ls", *Node.CachedGameplayTag.ToString(), *TranslationLUT[FindIndex].CachedGameplayTag.ToString());
 
 						FGameplayTag ParentTag = FindParent_r(idx);
 						if (ParentTag.IsValid())

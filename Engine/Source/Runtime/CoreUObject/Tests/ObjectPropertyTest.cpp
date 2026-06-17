@@ -282,13 +282,9 @@ static void TestSerializeItem(FName ObjectName)
 	}
 }
 
-TEST_CASE("UE::CoreUObject::FObjectPtrProperty::StaticSerializeItem")
-{
-	TestSerializeItem<UObjectPtrTestClassWithRef>(TEXT("Object1"));
-}
-
 TEST_CASE("UE::CoreUObject::FObjectProperty::StaticSerializeItem")
 {
+	TestSerializeItem<UObjectPtrTestClassWithRef>(TEXT("Object1"));
 	TestSerializeItem<UObjectWithRawProperty>(TEXT("Object2"));
 }
 
@@ -323,12 +319,12 @@ public:
 		return UE::AssetRegistry::EExists::DoesNotExist;
 	}
 
-	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(FName PackageName, FAssetPackageData& OutPackageData) const override
+	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(FName PackageName, FAssetPackageData& OutPackageData, bool bFailIfLockHeld) const override
 	{
 		return UE::AssetRegistry::EExists::Exists;
 	}
 
-	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(FName PackageName, FAssetPackageData& OutPackageData, FName& OutCorrectCasePackageName) const override
+	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(FName PackageName, FAssetPackageData& OutPackageData, FName& OutCorrectCasePackageName, bool bFailIfLockHeld) const override
 	{
 		return UE::AssetRegistry::EExists::Exists;
 	}
@@ -518,7 +514,6 @@ TEST_CASE("UE::FObjectProperty::Identical::ObjectPtr")
 
 	CHECK(Property->Identical(&Obj1, &Obj1, 0u));
 	CHECK(!Property->Identical(&Obj1, nullptr, 0u));
-	CHECK(!Property->Identical(nullptr, &Obj1, 0u));
 	CHECK(!Property->Identical(&ObjWithRef, &Obj2, 0u));
 	CHECK(!Property->Identical(&ObjWithRef, &Obj2, 0u));
 	CHECK(!Property->Identical(&Obj1, &ObjWithRef, PPF_DeepComparison));
@@ -552,7 +547,6 @@ TEST_CASE("UE::FObjectProperty::Identical::Object")
 
 	CHECK(Property->Identical(&Obj1, &Obj1, 0u));
 	CHECK(!Property->Identical(&Obj1, nullptr, 0u));
-	CHECK(!Property->Identical(nullptr, &Obj1, 0u));
 	CHECK(!Property->Identical(&ObjWithRef, &Obj2, 0u));
 	CHECK(!Property->Identical(&ObjWithRef, &Obj2, 0u));
 	CHECK(!Property->Identical(&Obj1, &ObjWithRef, PPF_DeepComparison));

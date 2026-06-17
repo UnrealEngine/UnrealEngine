@@ -18,4 +18,5 @@ public:
 private:
 	TUniquePtr<FDataflowPhysicsAssetEditorOverride> EditorFeature;
 	FDelegateHandle AssetMenuExtenderHandle;
+	FDelegateHandle DataflowMenusHandle;
 };

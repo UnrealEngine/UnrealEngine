@@ -21,6 +21,7 @@ namespace UE::Geometry
 {
 	class FDynamicMesh3;
 	struct FDynamicSubmesh3;
+	class ITriangleGroupSetAdapter;
 }
 
 /**
@@ -58,6 +59,15 @@ enum class EConvertToPolygonsMode
 	FromFurthestPointSampling = 5 UMETA(DisplayName = "Furthest Point Sampling"),
 	/** Copy from existing Polygroup Layer */
 	CopyFromLayer = 6 UMETA(DisplayName = "Copy From Layer")
+};
+
+UENUM()
+enum class EPerTriangleAttributeType
+{
+	/** Create per-triangle integer attribute. */
+	Integer = 0 UMETA(DisplayName = "Int32"),
+	/** Create per-triangle label attribute. */
+	Label = 1 UMETA(DisplayName = "FName")
 };
 
 
@@ -149,6 +159,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = Output, meta = (TransientToolProperty, DisplayName = "New Layer Name",
 		EditCondition = "bShowNewLayerName", HideEditConditionToggle, NoResetToDefault))
 	FString NewLayerName = TEXT("polygroups");
+
+	/** Type of the new Group Layer */
+	UPROPERTY(EditAnywhere, Category = Output, meta = (TransientToolProperty,
+		EditCondition = "bShowNewLayerName", HideEditConditionToggle, NoResetToDefault))
+	EPerTriangleAttributeType LayerType = EPerTriangleAttributeType::Integer;
 };
 
 
@@ -231,10 +246,12 @@ protected:
 	UE_API void UpdateVisualization();
 
 	// current input group set used in CopyFromLayer mode, relative to ComputeOperatorSharedMesh
-	TSharedPtr<UE::Geometry::FPolygroupSet, ESPMode::ThreadSafe> ActiveFromGroupSet;
+	TSharedPtr<UE::Geometry::ITriangleGroupSetAdapter, ESPMode::ThreadSafe> ActiveFromGroupSetAdapter;
 	UE_API void OnSelectedFromGroupLayerChanged();
 	UE_API void UpdateFromGroupLayer();
-
+	
+	// updates the group layer data to the mesh 
+	void DoUpdateMeshAttribute(const FDynamicMesh3& InMesh) const;
 };
 
 #undef UE_API

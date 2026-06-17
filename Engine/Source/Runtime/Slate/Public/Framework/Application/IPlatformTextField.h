@@ -16,7 +16,7 @@ class IVirtualKeyboardEntry;
 class IPlatformTextField
 {
 public:
-	virtual ~IPlatformTextField() {};
+	virtual ~IPlatformTextField() = default;
 
 	virtual void ShowVirtualKeyboard(bool bShow, int32 UserIndex, TSharedPtr<IVirtualKeyboardEntry> TextEntryWidget) = 0;
 	virtual bool AllowMoveCursor() { return true; }

@@ -23,5 +23,6 @@ public:
 
 	// Begin UFactory Interface
 	virtual bool ConfigureProperties() override;
+	virtual TArray<FAssetCategoryPath> GetAssetMenuPathsForCategory(FName InCategory) const override;
 	// End UFactory Interface
 };

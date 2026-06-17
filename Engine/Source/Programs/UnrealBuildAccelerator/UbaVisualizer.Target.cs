@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedPlatforms("Win64")]
 public class UbaVisualizerTarget : TargetRules
 {
 	public UbaVisualizerTarget(TargetInfo Target) : base(Target)

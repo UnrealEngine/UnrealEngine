@@ -5,12 +5,18 @@
 #include "RigVMFunction_MathBase.h"
 #include "RigVMFunction_MathInt.generated.h"
 
+/*
+ * The base class for all pure int math nodes
+ */
 USTRUCT(meta=(Abstract, Category="Math|Int", MenuDescSuffix="(Int)"))
 struct FRigVMFunction_MathIntBase : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
 
+/*
+ * The base class for all unary int math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathIntUnaryOp : public FRigVMFunction_MathIntBase
 {
@@ -21,13 +27,18 @@ struct FRigVMFunction_MathIntUnaryOp : public FRigVMFunction_MathIntBase
 		Value = Result = 0;
 	}
 
+	// The input value
 	UPROPERTY(meta=(Input))
 	int32 Value;
 
+	// The result of the operation
 	UPROPERTY(meta=(Output))
 	int32 Result;
 };
 
+/*
+ * The base class for all binary int math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathIntBinaryOp : public FRigVMFunction_MathIntBase
 {
@@ -38,16 +49,22 @@ struct FRigVMFunction_MathIntBinaryOp : public FRigVMFunction_MathIntBase
 		A = B = Result = 0;
 	}
 
+	// The first value for the operation
 	UPROPERTY(meta=(Input))
 	int32 A;
 
+	// The second value for the operation
 	UPROPERTY(meta=(Input))
 	int32 B;
 
+	// The resulting value
 	UPROPERTY(meta=(Output))
 	int32 Result;
 };
 
+/*
+ * The base class for all aggregational int math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathIntBinaryAggregateOp : public FRigVMFunction_MathIntBase
 {
@@ -58,12 +75,15 @@ struct FRigVMFunction_MathIntBinaryAggregateOp : public FRigVMFunction_MathIntBa
 		A = B = Result = 0;
 	}
 
+	// The first value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	int32 A;
 
+	// The second value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	int32 B;
 
+	// The resulting value
 	UPROPERTY(meta=(Output, Aggregate))
 	int32 Result;
 };
@@ -84,7 +104,7 @@ struct FRigVMFunction_MathIntMake : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
-	UPROPERTY(meta=(Input, Output))
+	UPROPERTY(meta=(Input, Output, Constant))
 	int32 Value;
 
 	RIGVM_METHOD()
@@ -107,7 +127,7 @@ struct FRigVMFunction_MathIntAdd : public FRigVMFunction_MathIntBinaryAggregateO
  * Returns the difference of the two values
  */
 USTRUCT(meta=(DisplayName="Subtract", TemplateName="Subtract", Keywords="-"))
-struct FRigVMFunction_MathIntSub : public FRigVMFunction_MathIntBinaryOp
+struct FRigVMFunction_MathIntSub : public FRigVMFunction_MathIntBinaryAggregateOp
 {
 	GENERATED_BODY()
 
@@ -251,15 +271,17 @@ struct FRigVMFunction_MathIntToFloat : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The int to cast
 	UPROPERTY(meta=(Input))
 	int32 Value;
 
+	// The resulting float value
 	UPROPERTY(meta=(Output))
 	float Result;
 };
 
 /**
- * Returns the int cast to a float
+ * Returns the int cast to a double
  */
 USTRUCT(meta=(DisplayName="To Double", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext"))
 struct FRigVMFunction_MathIntToDouble : public FRigVMFunction_MathIntBase
@@ -275,9 +297,11 @@ struct FRigVMFunction_MathIntToDouble : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The int to cast to double
 	UPROPERTY(meta=(Input))
 	int32 Value;
 
+	// The resulting double value
 	UPROPERTY(meta=(Output))
 	double Result;
 };
@@ -310,15 +334,19 @@ struct FRigVMFunction_MathIntClamp : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The number to clamp
 	UPROPERTY(meta=(Input))
 	int32 Value;
 
+	// The Minimum for the resulting range
 	UPROPERTY(meta=(Input))
 	int32 Minimum;
-
+	
+	// The Maximum for the resulting range
 	UPROPERTY(meta=(Input))
 	int32 Maximum;
 
+	// The resulting clamped value
 	UPROPERTY(meta=(Output))
 	int32 Result;
 };
@@ -398,12 +426,15 @@ struct FRigVMFunction_MathIntGreater : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	int32 A;
 
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	int32 B;
 
+	// True if the value A is greater than B
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -425,12 +456,15 @@ struct FRigVMFunction_MathIntLess : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	int32 A;
 
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	int32 B;
 
+	// True if the value A is less than B
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -452,12 +486,15 @@ struct FRigVMFunction_MathIntGreaterEqual : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	int32 A;
 
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	int32 B;
 
+	// True if the value A is greater than or equal to B
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -479,12 +516,15 @@ struct FRigVMFunction_MathIntLessEqual : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	int32 A;
 
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	int32 B;
 
+	// True if the value A is less than or equal to B
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -506,9 +546,11 @@ struct FRigVMFunction_MathIntArraySum : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The array of numbers to add up
 	UPROPERTY(meta = (Input))
 	TArray<int32> Array;
 
+	// The resulting sum
 	UPROPERTY(meta = (Output))
 	int32 Sum;
 };
@@ -531,9 +573,11 @@ struct FRigVMFunction_MathIntArrayAverage : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The array of numbers to average
 	UPROPERTY(meta = (Input))
 	TArray<int32> Array;
 
+	// The resulting average
 	UPROPERTY(meta = (Output))
 	int32 Average;
 };
@@ -555,16 +599,18 @@ struct FRigVMFunction_MathIntToString : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The number to convert
 	UPROPERTY(meta = (Input))
 	int32 Number;
 
 	/*
-	 * For positive numbers you can pad the result to a required with
+	 * For positive numbers you can pad the result to a required width
 	 * so rather than '13' return '00013' for a padded size of 5.
 	 */
 	UPROPERTY(meta = (Input))
 	int32 PaddedSize;
 
+	// The resulting potentially padded string
 	UPROPERTY(meta = (Output))
 	FString Result;
 };
@@ -586,16 +632,18 @@ struct FRigVMFunction_MathIntToName : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The number to convert
 	UPROPERTY(meta = (Input))
 	int32 Number;
 
 	/*
-	 * For positive numbers you can pad the result to a required with
+	 * For positive numbers you can pad the result to a required width
 	 * so rather than '13' return '00013' for a padded size of 5.
 	 */
 	UPROPERTY(meta = (Input))
 	int32 PaddedSize;
 
+	// The resulting potentially padded name
 	UPROPERTY(meta = (Output))
 	FName Result;
 };

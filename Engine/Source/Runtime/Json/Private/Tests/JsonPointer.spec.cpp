@@ -112,7 +112,7 @@ void FJsonPointerSpec::Define()
 				TSharedPtr<FJsonValue> JsonValue;
 				const bool bFound = JsonPointer.TryGet(JsonObject, JsonValue);
 
-				const FString ExpectedValue = TEXT("foo");
+				const FString ExpectedValue = "foo";
 
 				if(TestTrue(TEXT("Value is found"), bFound))
 				{
@@ -127,7 +127,7 @@ void FJsonPointerSpec::Define()
 				TSharedPtr<FJsonValue> JsonValue;
 				const bool bFound = JsonPointer.TryGet(JsonObject, JsonValue);
 
-				const FString ExpectedValue = TEXT("bar");
+				const FString ExpectedValue = "bar";
 
 				if(TestTrue(TEXT("Value is found"), bFound))
 				{
@@ -157,7 +157,7 @@ void FJsonPointerSpec::Define()
 				TSharedPtr<FJsonValue> JsonValue;
 				const bool bFound = JsonPointer.TryGet(JsonObject, JsonValue);
 
-				const FString ExpectedValue = TEXT("bar");
+				const FString ExpectedValue = "bar";
 
 				if(TestTrue(TEXT("Value is found"), bFound))
 				{
@@ -229,7 +229,7 @@ void FJsonPointerSpec::Define()
 			TSharedPtr<FJsonValue> JsonValue;
 			const bool bFound = JsonPointer.TryGet(JsonObject, JsonValue);
 
-			const FString ExpectedValue = TEXT("bar");
+			const FString ExpectedValue = "bar";
 
 			TestFalse(TEXT("Value is found"), bFound);
 		});

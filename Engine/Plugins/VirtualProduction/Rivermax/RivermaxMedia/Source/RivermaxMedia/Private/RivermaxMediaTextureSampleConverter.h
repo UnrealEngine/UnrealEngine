@@ -16,7 +16,6 @@ namespace UE::RivermaxMedia
 	class FRivermaxMediaPlayer;
 
 	using FPreInputConvertFunc = TUniqueFunction<void(FRDGBuilder& GraphBuilder)>;
-	using FGetSystemBufferFunc = TFunction<const void* ()>;
 	using FGetGPUBufferFunc = TFunction<TRefCountPtr<FRDGPooledBuffer>()>;
 	using FPostInputConvertFunc = TUniqueFunction<void(FRDGBuilder& GraphBuilder)>;
 
@@ -25,9 +24,6 @@ namespace UE::RivermaxMedia
 	{
 		/** Function to be called before setting up the sample conversion graph */
 		FPreInputConvertFunc PreConvertFunc = nullptr;
-
-		/** Function used to retrieve which system buffer to use. Can block until data is available. */
-		FGetSystemBufferFunc GetSystemBufferFunc = nullptr;
 
 		/** Function used to retrieve gpu buffer if available */
 		FGetGPUBufferFunc GetGPUBufferFunc = nullptr;

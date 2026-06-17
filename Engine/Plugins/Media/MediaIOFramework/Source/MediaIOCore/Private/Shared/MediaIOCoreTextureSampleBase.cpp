@@ -3,6 +3,7 @@
 #include "MediaIOCoreTextureSampleBase.h"
 
 #include "Async/Async.h"
+#include "ColorManagement/TransferFunctions.h"
 #include "MediaIOCoreTextureSampleConverter.h"
 
 #include "OpenColorIOConfiguration.h"
@@ -25,15 +26,16 @@ FMediaIOCoreTextureSampleBase::FMediaIOCoreTextureSampleBase()
 	, Width(0)
 	, Height(0)
 	, bIsAwaitingForGPUTransfer(false)
+	, SourceColorSettings()
 {
 }
 
 
-bool FMediaIOCoreTextureSampleBase::Initialize(const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs)
+bool FMediaIOCoreTextureSampleBase::Initialize(const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings)
 {
 	FreeSample();
 
-	if (!SetProperties(InStride, InWidth, InHeight, InSampleFormat, InTime, InFrameRate, InTimecode, InColorFormatArgs))
+	if (!SetProperties(InStride, InWidth, InHeight, InSampleFormat, InTime, InFrameRate, InTimecode, InSourceColorSettings))
 	{
 		return false;
 	}
@@ -42,11 +44,11 @@ bool FMediaIOCoreTextureSampleBase::Initialize(const void* InVideoBuffer, uint32
 }
 
 
-bool FMediaIOCoreTextureSampleBase::Initialize(const TArray<uint8>& InVideoBuffer, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs)
+bool FMediaIOCoreTextureSampleBase::Initialize(const TArray<uint8>& InVideoBuffer, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings)
 {
 	FreeSample();
 
-	if (!SetProperties(InStride, InWidth, InHeight, InSampleFormat, InTime, InFrameRate, InTimecode, InColorFormatArgs))
+	if (!SetProperties(InStride, InWidth, InHeight, InSampleFormat, InTime, InFrameRate, InTimecode, InSourceColorSettings))
 	{
 		return false;
 	}
@@ -55,11 +57,11 @@ bool FMediaIOCoreTextureSampleBase::Initialize(const TArray<uint8>& InVideoBuffe
 }
 
 
-bool FMediaIOCoreTextureSampleBase::Initialize(TArray<uint8>&& InVideoBuffer, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs)
+bool FMediaIOCoreTextureSampleBase::Initialize(TArray<uint8>&& InVideoBuffer, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings)
 {
 	FreeSample();
 
-	if (!SetProperties(InStride, InWidth, InHeight, InSampleFormat, InTime, InFrameRate, InTimecode, InColorFormatArgs))
+	if (!SetProperties(InStride, InWidth, InHeight, InSampleFormat, InTime, InFrameRate, InTimecode, InSourceColorSettings))
 	{
 		return false;
 	}
@@ -106,7 +108,7 @@ bool FMediaIOCoreTextureSampleBase::SetBuffer(TArray<uint8>&& InVideoBuffer)
 	return true;
 }
 
-bool FMediaIOCoreTextureSampleBase::SetProperties(uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs)
+bool FMediaIOCoreTextureSampleBase::SetProperties(uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings)
 {
 	if (InSampleFormat == EMediaTextureSampleFormat::Undefined)
 	{
@@ -120,18 +122,16 @@ bool FMediaIOCoreTextureSampleBase::SetProperties(uint32 InStride, uint32 InWidt
 	Time = InTime;
 	Duration = FTimespan(ETimespan::TicksPerSecond * InFrameRate.AsInterval());
 	Timecode = InTimecode;
-	Encoding = InColorFormatArgs.Encoding;
-	ColorSpaceType = InColorFormatArgs.ColorSpaceType;
-	ColorSpaceStruct = UE::Color::FColorSpace(ColorSpaceType);
+	SourceColorSettings = InSourceColorSettings;
 
 	return true;
 }
 
-bool FMediaIOCoreTextureSampleBase::InitializeWithEvenOddLine(bool bUseEvenLine, const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs)
+bool FMediaIOCoreTextureSampleBase::InitializeWithEvenOddLine(bool bUseEvenLine, const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings)
 {
 	FreeSample();
 
-	if (!SetProperties(InStride, InWidth, InHeight/2, InSampleFormat, InTime, InFrameRate, InTimecode, InColorFormatArgs))
+	if (!SetProperties(InStride, InWidth, InHeight/2, InSampleFormat, InTime, InFrameRate, InTimecode, InSourceColorSettings))
 	{
 		return false;
 	}
@@ -231,9 +231,7 @@ void FMediaIOCoreTextureSampleBase::CopyConfiguration(const TSharedPtr<FMediaIOC
 	SampleFormat = SourceSample->SampleFormat;
 	Time = SourceSample->Time;
 	Timecode = SourceSample->Timecode;
-	Encoding = SourceSample->Encoding;
-	ColorSpaceType = SourceSample->ColorSpaceType;
-	ColorSpaceStruct = SourceSample->ColorSpaceStruct;
+	SourceColorSettings = SourceSample->SourceColorSettings;
 	ColorConversionSettings = SourceSample->ColorConversionSettings;
 	CachedOCIOResources = SourceSample->CachedOCIOResources;
 	Player = SourceSample->Player;
@@ -247,6 +245,34 @@ void FMediaIOCoreTextureSampleBase::CopyConfiguration(const TSharedPtr<FMediaIOC
 	// Save original sample
 	OriginalSample = SourceSample;
 }
+
+// Deprecated methods
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+bool FMediaIOCoreTextureSampleBase::Initialize(const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs)
+{
+	return Initialize(InVideoBuffer, InBufferSize, InStride, InWidth, InHeight, InSampleFormat, InTime, InFrameRate, InTimecode, nullptr);
+}
+
+bool FMediaIOCoreTextureSampleBase::Initialize(const TArray<uint8>& InVideoBuffer, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs)
+{
+	return Initialize(InVideoBuffer, InStride, InWidth, InHeight, InSampleFormat, InTime, InFrameRate, InTimecode, nullptr);
+}
+
+bool FMediaIOCoreTextureSampleBase::Initialize(TArray<uint8>&& InVideoBuffer, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs)
+{
+	return Initialize(InVideoBuffer, InStride, InWidth, InHeight, InSampleFormat, InTime, InFrameRate, InTimecode, nullptr);
+}
+
+bool FMediaIOCoreTextureSampleBase::SetProperties(uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs)
+{
+	return SetProperties(InStride, InWidth, InHeight, InSampleFormat, InTime, InFrameRate, InTimecode, nullptr);
+}
+
+bool FMediaIOCoreTextureSampleBase::InitializeWithEvenOddLine(bool bUseEvenLine, const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs)
+{
+	return InitializeWithEvenOddLine(bUseEvenLine, InVideoBuffer, InBufferSize, InStride, InWidth, InHeight, InSampleFormat, InTime, InFrameRate, InTimecode, nullptr);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FMediaIOCoreTextureSampleBase::CacheColorCoversionSettings_GameThread()
 {
@@ -268,7 +294,6 @@ bool FMediaIOCoreTextureSampleBase::ApplyColorConversion(FRHICommandListImmediat
 		
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, MediaIO_ColorConversion, "MediaIO_ColorConversion");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, MediaIO_ColorConversion);
 
 			const FRDGTextureRef ColorConversionInput = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InSrcTexture, TEXT("MediaTextureResourceColorConverisonInputRT")));
 			const FRDGTextureRef ColorConversionOutput = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InDstTexture, TEXT("MediaTextureResourceColorConverisonOutputRT")));
@@ -354,15 +379,21 @@ void FMediaIOCoreTextureSampleBase::ShutdownPoolable()
 
 const FMatrix& FMediaIOCoreTextureSampleBase::GetYUVToRGBMatrix() const
 {
-	switch (ColorSpaceType)
+	using namespace UE::Color;
+
+	const FColorSpace& SourceColorSpace = GetSourceColorSpace();
+
+	if (SourceColorSpace.Equals(FColorSpace::GetSRGB()))
 	{
-	case UE::Color::EColorSpace::sRGB:
-		return MediaShaders::YuvToRgbRec709Scaled;
-	case UE::Color::EColorSpace::Rec2020:
-		return MediaShaders::YuvToRgbRec2020Scaled;
-	default:
 		return MediaShaders::YuvToRgbRec709Scaled;
 	}
+	
+	if (SourceColorSpace.Equals(UE::Color::FColorSpace::GetRec2020()))
+	{
+		return MediaShaders::YuvToRgbRec2020Scaled;
+	}
+
+	return MediaShaders::YuvToRgbRec709Scaled;
 }
 
 bool FMediaIOCoreTextureSampleBase::IsOutputSrgb() const
@@ -371,39 +402,102 @@ bool FMediaIOCoreTextureSampleBase::IsOutputSrgb() const
 	{
 		return false; // Don't apply gamma correction as it will be handled by the OCIO conversion.
 	}
-	return Encoding == UE::Color::EEncoding::sRGB;
+
+	if (SourceColorSettings.IsValid())
+	{
+		const UE::Color::EEncoding EncodingOverride = SourceColorSettings->GetEncodingOverride();
+
+		if (EncodingOverride != UE::Color::EEncoding::None)
+		{
+			return EncodingOverride == UE::Color::EEncoding::sRGB;
+		}
+	}
+
+	return false;
 }
 
 const UE::Color::FColorSpace& FMediaIOCoreTextureSampleBase::GetSourceColorSpace() const
 {
-	return ColorSpaceStruct;
+	if (SourceColorSettings.IsValid())
+	{
+		return SourceColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
+	}
+
+	return IMediaTextureSample::GetSourceColorSpace();
+}
+
+bool FMediaIOCoreTextureSampleBase::HasEncodingOverride() const
+{
+	return SourceColorSettings.IsValid() ? SourceColorSettings->HasEncodingOverride() : false;
+}
+
+bool FMediaIOCoreTextureSampleBase::HasColorSpaceOverride() const
+{
+	return SourceColorSettings.IsValid() ? SourceColorSettings->HasColorSpaceOverride() : false;
 }
 
 UE::Color::EEncoding FMediaIOCoreTextureSampleBase::GetEncodingType() const
 {
 	if (ColorConversionSettings && ColorConversionSettings->IsValid())
-    {
-    	return UE::Color::EEncoding::Linear;
-    }
-    
-	return Encoding;
+	{
+		return UE::Color::EEncoding::Linear;
+	}
+
+	if (SourceColorSettings.IsValid())
+	{
+		const UE::Color::EEncoding EncodingOverride = SourceColorSettings->GetEncodingOverride();
+
+		if (EncodingOverride != UE::Color::EEncoding::None)
+		{
+			return EncodingOverride;
+		}
+	}
+
+	return IMediaTextureSample::GetEncodingType();
 }
 
-UE::Color::EColorSpace FMediaIOCoreTextureSampleBase::GetColorSpaceType() const
+UE::Color::EChromaticAdaptationMethod FMediaIOCoreTextureSampleBase::GetChromaticAdapationMethod() const
 {
-	if (ColorConversionSettings && ColorConversionSettings->IsValid())
+	if (SourceColorSettings.IsValid())
 	{
-		return UE::Color::EColorSpace::None;
+		return SourceColorSettings->GetChromaticAdaptationMethod();
 	}
-	return ColorSpaceType;
+
+	return IMediaTextureSample::GetChromaticAdapationMethod();
 }
 
 float FMediaIOCoreTextureSampleBase::GetHDRNitsNormalizationFactor() const
 {
+	// OCIO handles color conversion itself.
 	if (ColorConversionSettings && ColorConversionSettings->IsValid())
-    {
-    	return 1.0f;
-    }
-	
-	return IMediaTextureSample::GetHDRNitsNormalizationFactor();
+	{
+		return 1.0f;
+	}
+
+	const UE::Color::EEncoding CurrentEncoding = GetEncodingType();
+
+	// User override
+	// Note that None encodings automatically reset the reference white to None upstream.
+	if (SourceColorSettings.IsValid())
+	{
+		const UE::Color::EReferenceWhite UserReferenceWhite = SourceColorSettings->GetReferenceWhiteOverride();
+		if (UserReferenceWhite != UE::Color::EReferenceWhite::None)
+		{
+			return UE::Color::GetReferenceWhiteLinearScale(CurrentEncoding, UserReferenceWhite);
+		}
+	}
+
+	// MediaIO default: HDR streams follow BT.2408.
+	if (CurrentEncoding == UE::Color::EEncoding::ST2084 || CurrentEncoding == UE::Color::EEncoding::HLG)
+	{
+		return UE::Color::GetReferenceWhiteLinearScale(CurrentEncoding, UE::Color::EReferenceWhite::BT2408);
+	}
+
+	return 1.0f;
+}
+
+// Deprecated
+UE::Color::EColorSpace FMediaIOCoreTextureSampleBase::GetColorSpaceType() const
+{
+	return UE::Color::EColorSpace::None;
 }

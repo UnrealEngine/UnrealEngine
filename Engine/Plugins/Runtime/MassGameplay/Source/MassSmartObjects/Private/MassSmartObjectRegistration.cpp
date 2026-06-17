@@ -115,7 +115,7 @@ void UMassSmartObjectDeinitializerBase::Execute(FMassEntityManager& EntityManage
 //----------------------------------------------------------------------//
 UMassActiveSmartObjectInitializer::UMassActiveSmartObjectInitializer()
 {
-	ObservedType = FMassInActiveSmartObjectsRangeTag::StaticStruct();
+	ObservedTypes.Add(FMassInActiveSmartObjectsRangeTag::StaticStruct());
 	Signal = UE::Mass::Signals::SmartObjectActivationChanged;
 }
 
@@ -124,7 +124,7 @@ UMassActiveSmartObjectInitializer::UMassActiveSmartObjectInitializer()
 //----------------------------------------------------------------------//
 UMassActiveSmartObjectDeinitializer::UMassActiveSmartObjectDeinitializer()
 {
-	ObservedType = FMassInActiveSmartObjectsRangeTag::StaticStruct();
+	ObservedTypes.Add(FMassInActiveSmartObjectsRangeTag::StaticStruct());
 	Signal = UE::Mass::Signals::SmartObjectActivationChanged;
 }
 
@@ -133,7 +133,7 @@ UMassActiveSmartObjectDeinitializer::UMassActiveSmartObjectDeinitializer()
 //----------------------------------------------------------------------//
 UMassActorInstanceHandleInitializer::UMassActorInstanceHandleInitializer()
 {
-	ObservedType = FMassActorInstanceFragment::StaticStruct();
+	ObservedTypes.Add(FMassActorInstanceFragment::StaticStruct());
 	Signal = UE::Mass::Signals::ActorInstanceHandleChanged;
 }
 
@@ -142,7 +142,7 @@ UMassActorInstanceHandleInitializer::UMassActorInstanceHandleInitializer()
 //----------------------------------------------------------------------//
 UMassActorInstanceHandleDeinitializer::UMassActorInstanceHandleDeinitializer()
 {
-	ObservedType = FMassActorInstanceFragment::StaticStruct();
+	ObservedTypes.Add(FMassActorInstanceFragment::StaticStruct());
 	Signal = UE::Mass::Signals::ActorInstanceHandleChanged;
 }
 

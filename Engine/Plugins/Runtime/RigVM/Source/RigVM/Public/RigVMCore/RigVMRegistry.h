@@ -162,7 +162,7 @@ public:
 	UE_API virtual void Reset_NoLock();
 
 	// Serializes the registry to an archive. This throws for the global registry.
-	UE_API void Serialize_NoLock(FArchive& Ar);
+	UE_API void Serialize_NoLock(FArchive& Ar, const UObject* Owner = nullptr);
 
 	// Adds a type if it doesn't exist yet and returns its index.
 	// This function is thread-safe
@@ -287,6 +287,12 @@ public:
 	// Returns the type index of the element matching the given array type index
 	UE_API virtual TRigVMTypeIndex GetBaseTypeFromArrayTypeIndex_NoLock(TRigVMTypeIndex InTypeIndex) const;
 
+	// Returns true if the given type is specifically allowed 
+	UE_API virtual bool IsSpecificallyAllowedType_NoLock(const UObject* InObject) const;
+
+	// Sets a given type as specifically allowed 
+	UE_API virtual void AddSpecificallyAllowedType_NoLock(const UObject* InObject);
+
 	// Returns the function given its name (or nullptr)
 	UE_API virtual const FRigVMFunction* FindFunction_NoLock(const TCHAR* InName, const FRigVMUserDefinedTypeResolver& InTypeResolver = FRigVMUserDefinedTypeResolver()) const;
 
@@ -297,7 +303,7 @@ public:
 	UE_API virtual const TChunkedArray<FRigVMFunction>& GetFunctions_NoLock() const;
 
 	// Returns a template pointer given its notation (or nullptr)
-	UE_API virtual const FRigVMTemplate* FindTemplate_NoLock(const FName& InNotation, bool bIncludeDeprecated = false) const;
+	UE_API virtual const FRigVMTemplate* FindTemplate_NoLock(const FName& InNotation, bool bIncludeDeprecated = false, bool bRemapToCoreDispatch = true) const;
 
 	// Returns all current RigVM functions
 	UE_API virtual const TChunkedArray<FRigVMTemplate>& GetTemplates_NoLock() const;
@@ -540,16 +546,22 @@ protected:
 			// First, take the actual underlying lock.
 			if (DesiredLockType == LockType_Read)
 			{
-				// Only attempt to lock if we're not already holding the write lock.
-				if (Registry->WriteLockOwnerThread != FPlatformTLS::GetCurrentThreadId())
+				// Only attempt to lock if we're not already holding a write lock.
+				if (Registry->WriteLockOwnerThread == FPlatformTLS::GetCurrentThreadId())
 				{
-					Registry->Lock.ReadLock();
+					bLockEnabled = false;
+					return;
 				}
+				
+				Registry->Lock.ReadLock();
 			}
 			else if (DesiredLockType == LockType_Write)
 			{
 				Registry->Lock.WriteLock();
-				Registry->WriteLockOwnerThread = FPlatformTLS::GetCurrentThreadId();
+				UE_AUTORTFM_OPEN
+				{
+					Registry->WriteLockOwnerThread.store(FPlatformTLS::GetCurrentThreadId());
+				};
 			}
 
 			// Increment the matching lock count within the RigVM registry.
@@ -618,15 +630,17 @@ protected:
 				ensure(CurrentLockCount >= 0);
 				
 				// If we were already holding the write lock, we didn't apply a subsequent read lock.
-				if (Registry->WriteLockOwnerThread != FPlatformTLS::GetCurrentThreadId())
-				{
-					Registry->Lock.ReadUnlock();
-				}
+				ensure (Registry->WriteLockOwnerThread != FPlatformTLS::GetCurrentThreadId());
+
+				Registry->Lock.ReadUnlock();
 			}
 			else if (DesiredLockType == LockType_Write)
 			{
 				ensure(CurrentLockCount == 0);
-				Registry->WriteLockOwnerThread = static_cast<uint32>(-1);
+				UE_AUTORTFM_OPEN
+				{
+					Registry->WriteLockOwnerThread.store(static_cast<uint32>(-1));
+				};
 				Registry->Lock.WriteUnlock();
 			}
 		}
@@ -662,6 +676,8 @@ public:
 		: FConditionalReadScopeLock(FRigVMRegistry_RWLock::Get(), bInLockEnabled)
 		{
 		}
+
+		UE_NONCOPYABLE(FConditionalReadScopeLock);
 	};
 
 	class FConditionalWriteScopeLock : public FConditionalScopeLock
@@ -676,6 +692,15 @@ public:
 		: FConditionalWriteScopeLock(FRigVMRegistry_RWLock::Get(), bInLockEnabled)
 		{
 		}
+
+		UE_NONCOPYABLE(FConditionalWriteScopeLock);
+	};
+
+	class FSuspendPluginUnmounting
+	{
+	public:
+		UE_NODISCARD_CTOR FSuspendPluginUnmounting() { SuspendGlobalUnmount(); }
+		~FSuspendPluginUnmounting() { ResumeGlobalUnmount(); }
 	};
 
 	// Returns the singleton registry
@@ -845,7 +870,6 @@ public:
 	// Returns the type index given a cpp type and a type object
 	TRigVMTypeIndex GetTypeIndex(const FName& InCPPType, UObject* InCPPTypeObject) const
 	{
-		FConditionalReadScopeLock _(*this);
 		return GetTypeIndex(FRigVMTemplateArgumentType(InCPPType, InCPPTypeObject));
 	}
 
@@ -955,6 +979,20 @@ public:
 		return Super::GetBaseTypeFromArrayTypeIndex_NoLock(InTypeIndex);
 	}
 
+	// Returns true if the given type is specifically allowed 
+	bool IsSpecificallyAllowedType(const UObject* InObject) const
+	{
+		FConditionalReadScopeLock _(*this);
+		return Super::IsSpecificallyAllowedType_NoLock(InObject);
+	}
+
+	// Sets a given type as specifically allowed 
+	void AddSpecificallyAllowedType(const UObject* InObject)
+	{
+		FConditionalWriteScopeLock _(*this);
+		Super::AddSpecificallyAllowedType_NoLock(InObject);
+	}
+	
 	// Returns the function given its name (or nullptr)
 	const FRigVMFunction* FindFunction(const TCHAR* InName, const FRigVMUserDefinedTypeResolver& InTypeResolver = FRigVMUserDefinedTypeResolver()) const
 	{
@@ -977,10 +1015,10 @@ public:
 	}
 
 	// Returns a template pointer given its notation (or nullptr)
-	const FRigVMTemplate* FindTemplate(const FName& InNotation, bool bIncludeDeprecated = false) const
+	const FRigVMTemplate* FindTemplate(const FName& InNotation, bool bIncludeDeprecated = false, bool bRemapToCoreDispatch = true) const
 	{
 		FConditionalWriteScopeLock _(*this);
-		return Super::FindTemplate_NoLock(InNotation, bIncludeDeprecated);
+		return Super::FindTemplate_NoLock(InNotation, bIncludeDeprecated, bRemapToCoreDispatch);
 	}
 
 	// Returns all current RigVM functions
@@ -1370,6 +1408,20 @@ protected:
 		return Super::GetBaseTypeFromArrayTypeIndex_NoLock(InTypeIndex);
 	}
 
+	// Returns true if the given type is specifically allowed 
+	// Note: Only call NoLock methods on the FRigVMRegistry_NoLock
+	virtual bool IsSpecificallyAllowedType_NoLock(const UObject* InObject) const override
+	{
+		return Super::IsSpecificallyAllowedType_NoLock(InObject);
+	}
+
+	// Sets a given type as specifically allowed 
+	// Note: Only call NoLock methods on the FRigVMRegistry_NoLock
+	virtual void AddSpecificallyAllowedType_NoLock(const UObject* InObject) override
+	{
+		Super::AddSpecificallyAllowedType_NoLock(InObject);
+	}
+
 	// Returns the function given its name (or nullptr)
 	// Note: Only call NoLock methods on the FRigVMRegistry_NoLock
 	virtual const FRigVMFunction* FindFunction_NoLock(const TCHAR* InName, const FRigVMUserDefinedTypeResolver& InTypeResolver = FRigVMUserDefinedTypeResolver()) const override
@@ -1393,9 +1445,9 @@ protected:
 
 	// Returns a template pointer given its notation (or nullptr)
 	// Note: Only call NoLock methods on the FRigVMRegistry_NoLock
-	virtual const FRigVMTemplate* FindTemplate_NoLock(const FName& InNotation, bool bIncludeDeprecated = false) const override
+	virtual const FRigVMTemplate* FindTemplate_NoLock(const FName& InNotation, bool bIncludeDeprecated = false, bool bRemapToCoreDispatch = true) const override
 	{
-		return Super::FindTemplate_NoLock(InNotation, bIncludeDeprecated);
+		return Super::FindTemplate_NoLock(InNotation, bIncludeDeprecated, bRemapToCoreDispatch);
 	}
 
 	// Returns all current RigVM functions
@@ -1504,6 +1556,9 @@ private:
 	static void EnsureLocked(ELockType InLockType);
 
 	UE_API void Initialize_NoLock();
+	
+	UE_API static void SuspendGlobalUnmount();
+	UE_API static void ResumeGlobalUnmount();
 
 	mutable FTransactionallySafeRWLock Lock;
 	mutable std::atomic<ELockType> LockType = LockType_Invalid;

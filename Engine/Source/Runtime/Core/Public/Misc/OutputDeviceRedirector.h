@@ -98,8 +98,9 @@ public:
 	 * Enables or disables the backlog.
 	 *
 	 * @param bEnable   Starts saving a backlog if true, disables and discards any backlog if false.
+	 * @return true if the backlog was previously enabled or false if it was not.
 	 */
-	CORE_API void EnableBacklog(bool bEnable);
+	CORE_API bool EnableBacklog(bool bEnable);
 
 	/**
 	 * Sets the current thread to be the thread that redirects logs to buffered output devices.

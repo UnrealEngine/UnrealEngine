@@ -29,13 +29,13 @@ void FPlatformElectraDecodersWindows::Startup()
 	// Minimum of Windows 8 required.
 	if (!FPlatformMisc::VerifyWindowsVersion(6, 2))
 	{
-		UE_LOG(LogElectraDecoders, Error, TEXT("Need at least Windows 8.0."));
+		UE_LOGF(LogElectraDecoders, Error, "Need at least Windows 8.0.");
 		return;
 	}
 	// We need RHI to perform conversion from the decoder output.
 	if (GDynamicRHI == nullptr || RHIGetInterfaceType() == ERHIInterfaceType::Null)
 	{
-		UE_LOG(LogElectraDecoders, Log, TEXT("No or only dummy dynamic RHI detected, cannot use Electra decoders without RHI."));
+		UE_LOGF(LogElectraDecoders, Log, "No or only dummy dynamic RHI detected, cannot use Electra decoders without RHI.");
 		return;
 	}
 
@@ -45,13 +45,13 @@ void FPlatformElectraDecodersWindows::Startup()
 		&& FPlatformProcess::GetDllHandle(TEXT("msmpeg2vdec.dll"))
 		&& FPlatformProcess::GetDllHandle(TEXT("MSAudDecMFT.dll"))))
 	{
-		UE_LOG(LogElectraDecoders, Warning, TEXT("Could not load Media Foundation. One or more of these dlls not found - mf.dll, mfplat.dll, msmpeg2vdec.dll, MSAudDecMFT.dll. Usually this indicators running on a Windows Server OS."));
+		UE_LOGF(LogElectraDecoders, Warning, "Could not load Media Foundation. One or more of these dlls not found - mf.dll, mfplat.dll, msmpeg2vdec.dll, MSAudDecMFT.dll. Usually this indicators running on a Windows Server OS.");
 		return;
 	}
 	HRESULT Result = MFStartup(MF_VERSION);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogElectraDecoders, Error, TEXT("MFStartup failed with 0x%08x"), Result);
+		UE_LOGF(LogElectraDecoders, Error, "MFStartup failed with 0x%08x", Result);
 		return;
 	}
 	PlatformElectraDecodersWindows::bMFInitialized = true;

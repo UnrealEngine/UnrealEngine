@@ -16,7 +16,7 @@ namespace Geometry
 class FVoxelBaseOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FVoxelBaseOp() {}
+	virtual ~FVoxelBaseOp() = default;
 
 	// inputs
 	double MinComponentVolume = 0.0, MinComponentArea = 0.0;

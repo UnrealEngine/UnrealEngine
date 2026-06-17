@@ -130,13 +130,13 @@ void FScriptStackTracker::ToggleTracking()
 	// Enabled
 	if( bIsEnabled )
 	{
-		UE_LOG(LogScriptStackTracker, Log, TEXT("Script stack tracking is now enabled."));
+		UE_LOGF(LogScriptStackTracker, Log, "Script stack tracking is now enabled.");
 		StartFrameCounter = GFrameCounter;
 	}
 	// Disabled.
 	else
 	{
 		StopFrameCounter = GFrameCounter;
-		UE_LOG(LogScriptStackTracker, Log, TEXT("Script stack tracking is now disabled."));
+		UE_LOGF(LogScriptStackTracker, Log, "Script stack tracking is now disabled.");
 	}
 }

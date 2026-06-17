@@ -4,8 +4,39 @@
 
 #include "PCGSettings.h"
 
+#include "Curve/PolygonOffsetUtils.h"
+
+#include "PCGPolygon2DUtils.generated.h"
+
+UENUM(BlueprintType)
+enum class EPCGPolygonJoinType : uint8
+{
+	/* Uniform squaring on all convex edge joins. */
+	Square,
+	/* Arcs on all convex edge joins. */
+	Round,
+	/* Squaring of convex edge joins with acute angles ("spikes"). Use in combination with MiterLimit. */
+	Miter,
+};
+
+UENUM(BlueprintType)
+enum class EPCGPolygonEndType : uint8
+{
+	/* Offsets only one side of a closed path */
+	Polygon UMETA(Hidden),
+	/* Offsets both sides of a path, with square blunt ends */
+	Butt,
+	/* Offsets both sides of a path, with square extended ends */
+	Square,
+	/* Offsets both sides of a path, with round extended ends */
+	Round,
+};
+
 namespace PCGPolygon2DUtils
 {
+	UE::Geometry::EPolygonOffsetJoinType GetJoinType(EPCGPolygonJoinType JoinType);
+	UE::Geometry::EPolygonOffsetEndType GetEndType(EPCGPolygonEndType EndType);
+
 	namespace Constants
 	{
 		const FLazyName ClipPolysLabel = TEXT("ClipPolygons");

@@ -48,7 +48,7 @@ void UPCGVolumeData::Initialize(AVolume* InVolume)
 		const UBrushComponent* Brush = Volume->GetBrushComponent();
 		if (Brush && Brush->BodyInstance.GetCollisionProfileName() == UCollisionProfile::NoCollision_ProfileName)
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Volume Data points to a Brush Component which is set to NoCollision and may not function outside of editor."));
+			UE_LOGF(LogPCG, Warning, "Volume Data points to a Brush Component which is set to NoCollision and may not function outside of editor.");
 		}
 	}
 
@@ -95,40 +95,35 @@ void UPCGVolumeData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 {
 	Super::AddToCrc(Ar, bFullDataCrc);
 
+	// Implementation note: no metadata in this data at this point.
+
+	FString ClassName = StaticClass()->GetPathName();
+	Ar << ClassName;
+
 	if (VolumeBodyInstance)
 	{
-		// Implementation note: no metadata in this data at this point.
-
-		FString ClassName = StaticClass()->GetPathName();
-		Ar << ClassName;
-
 		// Weird implementation to fix ambiguous call between the FBodyInstance friend function (which isn't exposed) and the one in the FArchiveCrc32 code.
 		FBodyInstance::StaticStruct()->SerializeItem(Ar, const_cast<FBodyInstance*>(VolumeBodyInstance), nullptr);
-
-		// Implementation note: we will not consider the volume pointer in this instance
-		Ar.Serialize((void*)&VoxelSize, sizeof(FVector));
-
-		// TODO: move this to helper function
-		auto SerializeBounds = [&Ar](FBox* Box)
-		{
-			check(Box);
-			Ar << Box->IsValid;
-
-			if (Box->IsValid)
-			{
-				Ar << Box->Min;
-				Ar << Box->Max;
-			}
-		};
-
-		SerializeBounds(const_cast<FBox*>(&Bounds));
-		SerializeBounds(const_cast<FBox*>(&StrictBounds));
 	}
-	else
+
+	// Implementation note: we will not consider the volume pointer in this instance
+	Ar.Serialize((void*)&VoxelSize, sizeof(FVector));
+
+	// TODO: move this to helper function
+	auto SerializeBounds = [&Ar](FBox* Box)
 	{
-		// This data does not have a bespoke CRC implementation so just use a global unique data CRC.
-		AddUIDToCrc(Ar);
-	}
+		check(Box);
+		Ar << Box->IsValid;
+
+		if (Box->IsValid)
+		{
+			Ar << Box->Min;
+			Ar << Box->Max;
+		}
+	};
+
+	SerializeBounds(const_cast<FBox*>(&Bounds));
+	SerializeBounds(const_cast<FBox*>(&StrictBounds));
 }
 
 FBox UPCGVolumeData::GetBounds() const
@@ -165,7 +160,7 @@ const UPCGBasePointData* UPCGVolumeData::CreateBasePointData(FPCGContext* Contex
 
 	if (Data)
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("Volume extracted %d points"), Data->GetNumPoints());
+		UE_LOGF(LogPCG, Verbose, "Volume extracted %d points", Data->GetNumPoints());
 	}
 
 	return Data;

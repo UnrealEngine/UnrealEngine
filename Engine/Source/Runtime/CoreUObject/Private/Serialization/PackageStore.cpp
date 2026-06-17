@@ -27,6 +27,20 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogPackageStore, Log, All);
 
+const TCHAR* LexToString(EPackageStoreEntryStatus PackageLoader)
+{
+	switch (PackageLoader)
+	{
+	case EPackageStoreEntryStatus::None: return TEXT("None");
+	case EPackageStoreEntryStatus::Missing: return TEXT("Missing");
+	case EPackageStoreEntryStatus::NotInstalled: return TEXT("NotInstalled");
+	case EPackageStoreEntryStatus::Pending: return TEXT("Pending");
+	case EPackageStoreEntryStatus::Ok: return TEXT("Ok");
+	default:
+		checkNoEntry();
+		return TEXT("Not Implemented");
+	}
+};
 
 ///////////////////////////////////////
 // FLinkerLoadPackageStoreBackend
@@ -63,8 +77,7 @@ public:
 		// We need to defer registration for the AssetRegistry delegate since the registry might not be ready yet
 		FCoreDelegates::OnFEngineLoopInitComplete.AddLambda([this]()
 			{
-				IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr();
-				if (ensureMsgf(AssetRegistry, TEXT("It's expected we always have an AssetRegistry after Engine init.")))
+				if (IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr())
 				{
 					AssetRegistry->RegisterOnAssetsRemovedDelegate([this](TConstArrayView<FAssetData> RemovedAssets) 
 						{
@@ -96,7 +109,8 @@ public:
 				if (Entry.LoaderType == EPackageLoader::LinkerLoad)
 				{
 					OutPackageStoreEntry = Entry;
-					if (OutPackagePath)
+					// can't get the package path without a name! (which is valid for cooked flows)
+					if (OutPackagePath && !PackageName.IsNone())
 					{
 						*OutPackagePath = FPackagePath::FromPackageNameUnchecked(PackageName);
 						OutPackagePath->SetHeaderExtension(OutPackageStoreEntry.PackageExtension);
@@ -230,9 +244,13 @@ EPackageStoreEntryStatus FHybridPackageStoreBackend::GetPackageStoreEntry(FPacka
 	{
 		// get the readonly flag (without slowly touching the disk for each package)
 		FAssetPackageData AssetPackageData;
-		UE::AssetRegistry::EExists Result = IAssetRegistryInterface::GetPtr()->TryGetAssetPackageData(PackageName, AssetPackageData);
-		
-		
+		UE::AssetRegistry::EExists Result = UE::AssetRegistry::EExists::Unknown;
+		IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr();
+		if (ensureMsgf(AssetRegistry, TEXT("It's expected we always have an AssetRegistry after Engine init when using Hybrid PackageStore")))
+		{
+			Result = AssetRegistry->TryGetAssetPackageData(PackageName, AssetPackageData);
+		}
+
 		// if we did find it in the AR, and it's writeable, assume user wants local changes, so load loose
 		//
 		// if we don't know the state yet, then instead of just assuming the worst and loading the loose version,
@@ -254,21 +272,24 @@ EPackageStoreEntryStatus FHybridPackageStoreBackend::GetPackageStoreEntry(FPacka
 			// this way, we can just return the PackageEntry directly
 			if (LinkerLoadStore->GetPackageStoreEntryEx(PackageId, PackageName, TempLooseEntry, &TempPath) == EPackageStoreEntryStatus::Ok)
 			{
-				// now that we have determined the local path to the file, check if it's read only
-				const bool bIsReadOnly = FPlatformFileManager::Get().GetPlatformFile().IsReadOnly(*TempPath.GetLocalFullPath());
-				if (!bIsReadOnly)
+				// now that we have determined the local path to the file, check if it's read only (if a valid path was returned)
+				if (!TempPath.IsEmpty())
 				{
-					// if it's writeable, then we want to use the LinkerLoad version, so just return it
-					OutPackageStoreEntry = TempLooseEntry;
+					const bool bIsReadOnly = PackageName == NAME_None || FPlatformFileManager::Get().GetPlatformFile().IsReadOnly(*TempPath.GetLocalFullPath());
+					if (!bIsReadOnly)
+					{
+						// if it's writeable, then we want to use the LinkerLoad version, so just return it
+						OutPackageStoreEntry = TempLooseEntry;
 
-					// we are done!
-					InnerStatus = EPackageStoreEntryStatus::Ok;
-					bAllowZenLoad = false;
+						// we are done!
+						InnerStatus = EPackageStoreEntryStatus::Ok;
+						bAllowZenLoad = false;
+					}
 				}
 			}
 		}
 
-		UE_LOG(LogPackageStore, Verbose, TEXT("Hybrid Cooked Editor Discovery: Package: %s, AssetPackageData.Exists: %d, bAllowZen: %d"), 
+		UE_LOGF(LogPackageStore, Verbose, "Hybrid Cooked Editor Discovery: Package: %ls, AssetPackageData.Exists: %d, bAllowZen: %d", 
 			*PackageName.ToString(), (int)Result, bAllowZenLoad);
 	}
 
@@ -337,7 +358,7 @@ FCbWriter& operator<<(FCbWriter& Writer, const FPackageStoreEntryResource& Packa
 	if (PackageStoreEntry.ShaderMapHashes.Num())
 	{
 		Writer.BeginArray("shadermaphashes");
-		for (const FSHAHash& ShaderMapHash : PackageStoreEntry.ShaderMapHashes)
+		for (const FShaderHash& ShaderMapHash : PackageStoreEntry.ShaderMapHashes)
 		{
 			Writer << ShaderMapHash.ToString();
 		}
@@ -389,7 +410,7 @@ FPackageStoreEntryResource FPackageStoreEntryResource::FromCbObject(FCbObjectVie
 	{
 		for (FCbFieldView& ArrayField : Obj["shadermaphashes"].AsArrayView())
 		{
-			FSHAHash& ShaderMapHash = Entry.ShaderMapHashes.AddDefaulted_GetRef();
+			FShaderHash& ShaderMapHash = Entry.ShaderMapHashes.AddDefaulted_GetRef();
 			ShaderMapHash.FromString(FUTF8ToTCHAR(ArrayField.AsString()));
 		}
 	}
@@ -509,8 +530,12 @@ void FPackageStore::Mount(TSharedRef<IPackageStoreBackend> Backend, int32 Priori
 			{
 				LinkerLoad = Backend;
 			}
-			TSharedPtr<IPackageStoreBackend> Zen = Backend;
-			if (!(Zen->GetSupportedLoaders() & EPackageLoader::Zen) && !!(Backends[0].Value->GetSupportedLoaders() & EPackageLoader::Zen))
+			TSharedPtr<IPackageStoreBackend> Zen;
+			if (!!(Backend->GetSupportedLoaders() & EPackageLoader::Zen))
+			{
+				Zen = Backend;
+			}
+			if (!Zen && Backends.Num() > 0 && !!(Backends[0].Value->GetSupportedLoaders() & EPackageLoader::Zen))
 			{
 				Zen = Backends[0].Value;
 			}
@@ -537,16 +562,13 @@ void FPackageStore::Mount(TSharedRef<IPackageStoreBackend> Backend, int32 Priori
 	Backend->OnMounted(BackendContext);
 }
 
-EPackageStoreEntryStatus FPackageStore::GetPackageStoreEntry(FPackageId PackageId, FName PackageName,
-	FPackageStoreEntry& OutPackageStoreEntry)
+EPackageStoreEntryStatus FPackageStore::GetPackageStoreEntry(FPackageId PackageId, FName PackageName, FPackageStoreEntry& OutPackageStoreEntry)
 {
 	check(ThreadReadCount);
 	for (const FBackendAndPriority& Backend : Backends)
 	{
 		EPackageStoreEntryStatus Status = Backend.Value->GetPackageStoreEntry(PackageId, PackageName, OutPackageStoreEntry);
-		const bool bContinueSearch = 
-			Status == EPackageStoreEntryStatus::None || 
-			Status == EPackageStoreEntryStatus::Missing;
+		const bool bContinueSearch = Status == EPackageStoreEntryStatus::None || Status == EPackageStoreEntryStatus::Missing;
 
 		if (!bContinueSearch)
 		{
@@ -592,4 +614,18 @@ FPackageStoreBackendContext::FPendingEntriesAddedEvent& FPackageStore::OnPending
 bool FPackageStore::HasAnyBackendsMounted() const
 {
 	return !Backends.IsEmpty();
+}
+
+void FPackageStore::IterateBackends(FVisitPackageStoreBackend&& Visit)
+{
+	check(ThreadReadCount);
+	check(Visit != nullptr);
+
+	for (const FBackendAndPriority& Backend : Backends)
+	{
+		if (Visit(*Backend.Value) == false)
+		{
+			break;
+		}
+	}
 }

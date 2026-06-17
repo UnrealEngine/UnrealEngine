@@ -75,5 +75,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IToolTip( ) { }
+	virtual ~IToolTip( ) = default;
 };

@@ -35,7 +35,7 @@ FBlueprintAction_Graph::FBlueprintAction_Graph(const FArguments& InArgs)
 
 FName FBlueprintAction_Graph::StaticGetTypeId()
 {
-	static FName Type = TEXT("FEdGraphSchemaAction");
+	static FName Type = TEXT("UE::SceneState::Graph::FBlueprintAction_Graph");
 	return Type;
 }
 

@@ -21,6 +21,15 @@
 #define ALLOW_SSS_MATERIAL_OVERRIDE 1
 #endif
 
+#ifndef ALLOW_SSS_MATERIAL_CHECKERBOARD_OVERRIDE
+#define ALLOW_SSS_MATERIAL_CHECKERBOARD_OVERRIDE 1
+#endif
+
+// Whether to use only unlit or default lit shading model
+#ifndef FORCE_SIMPLE_SHADING
+	#define FORCE_SIMPLE_SHADING 0
+#endif
+
 #if SHADING_PATH_DEFERRED
 
 #if !SUPPORTS_INDEPENDENT_SAMPLERS
@@ -299,23 +308,45 @@ uint DecodeSelectiveOutputMask(float InPackedChannel)
 	return ((uint)round(InPackedChannel * (float)0xFF)) & ~SHADINGMODELID_MASK;
 }
 
+bool IsEyeModel(int ShadingModel)
+{
+#if FORCE_SIMPLE_SHADING || SUBSTRATE_FASTPATH
+	return false;
+#else
+	return ShadingModel == SHADINGMODELID_EYE;
+#endif
+}
+
 bool IsSubsurfaceModel(int ShadingModel)
 {
+#if FORCE_SIMPLE_SHADING || SUBSTRATE_FASTPATH
+	return false;
+#else
 	return ShadingModel == SHADINGMODELID_SUBSURFACE 
 		|| ShadingModel == SHADINGMODELID_PREINTEGRATED_SKIN 
 		|| ShadingModel == SHADINGMODELID_SUBSURFACE_PROFILE
 		|| ShadingModel == SHADINGMODELID_TWOSIDED_FOLIAGE
 		|| ShadingModel == SHADINGMODELID_HAIR
-		|| ShadingModel == SHADINGMODELID_EYE;
+		|| ShadingModel == SHADINGMODELID_EYE
+		|| ShadingModel == SHADINGMODELID_SUBSTRATE_TOON; // For shadow transmittance similar to Subsurface.
+#endif
 }
 
 bool UseSubsurfaceProfile(int ShadingModel)
 {
-	return ShadingModel == SHADINGMODELID_SUBSURFACE_PROFILE || ShadingModel == SHADINGMODELID_EYE;
+#if FORCE_SIMPLE_SHADING || SUBSTRATE_FASTPATH
+	return false;
+#else
+	return ShadingModel == SHADINGMODELID_SUBSURFACE_PROFILE 
+		|| ShadingModel == SHADINGMODELID_EYE;
+#endif
 }
 
 bool HasCustomGBufferData(int ShadingModelID)
 {
+#if FORCE_SIMPLE_SHADING || SUBSTRATE_FASTPATH
+	return false;
+#else
 	return ShadingModelID == SHADINGMODELID_SUBSURFACE
 		|| ShadingModelID == SHADINGMODELID_PREINTEGRATED_SKIN
 		|| ShadingModelID == SHADINGMODELID_CLEAR_COAT
@@ -323,12 +354,25 @@ bool HasCustomGBufferData(int ShadingModelID)
 		|| ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE
 		|| ShadingModelID == SHADINGMODELID_HAIR
 		|| ShadingModelID == SHADINGMODELID_CLOTH
-		|| ShadingModelID == SHADINGMODELID_EYE;
+		|| ShadingModelID == SHADINGMODELID_EYE
+		|| ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON;
+#endif
 }
 
 bool HasAnisotropy(int SelectiveOutputMask)
 {
 	return (SelectiveOutputMask & HAS_ANISOTROPY_MASK) != 0;
+}
+
+// When using substrate and a material that is legacy prlugged on the root node (not using front input), we need to skip writting anisotropy data.
+// That is because we use substrate unified lighting that supported anisotropy everywhere. So we have to disable anisotropy explicitely for some legacy shading model that did not support.
+// This in turn will result in correct classification when reading the gbuffer and skip some tiles that would have been complex with anisotropy to only be single/simple now.
+bool LegacyShadingModelSupportsAnisotropy(uint ShadingModelID)
+{
+	// See ShadingModels.ush for where this comes from.
+	return ShadingModelID == SHADINGMODELID_DEFAULT_LIT
+		|| ShadingModelID == SHADINGMODELID_CLEAR_COAT
+		|| ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON;
 }
 
 // all values that are output by the forward rendering pass
@@ -501,7 +545,7 @@ float4 ComputeIndirectLightingSampleE(uint2 TracingPixelCoord, uint TracingRayIn
 #if SHADING_PATH_MOBILE
 
 #ifndef ENABLE_SHADINGMODEL_SUPPORT_MOBILE_DEFERRED
-#define ENABLE_SHADINGMODEL_SUPPORT_MOBILE_DEFERRED 0
+#define ENABLE_SHADINGMODEL_SUPPORT_MOBILE_DEFERRED 1
 #endif
 
 #define MOBILE_SHADINGMODEL_SUPPORT (!MOBILE_DEFERRED_SHADING || ENABLE_SHADINGMODEL_SUPPORT_MOBILE_DEFERRED)
@@ -562,11 +606,15 @@ void MobileEncodeGBuffer(
 	}
 	else
 	{
-		OutGBufferA.rg = UnitVectorToOctahedron( normalize(GBuffer.WorldNormal) ) * 0.5f + 0.5f;
-#if ALLOW_STATIC_LIGHTING
-		OutGBufferA.b = EncodeIndirectIrradiance(GBuffer.IndirectIrradiance);
+#if	MOBILE_EXTENDED_GBUFFER && !ALLOW_STATIC_LIGHTING
+		OutGBufferA.rgb = EncodeNormal(GBuffer.WorldNormal);
 #else
-		OutGBufferA.b = 1;
+		OutGBufferA.rg = UnitVectorToOctahedron(normalize(GBuffer.WorldNormal)) * 0.5 + 0.5;
+		#if ALLOW_STATIC_LIGHTING
+			OutGBufferA.b = EncodeIndirectIrradiance(GBuffer.IndirectIrradiance);
+		#else
+			OutGBufferA.b = 1;
+		#endif
 #endif
 		OutGBufferA.a = GBuffer.PerObjectGBufferData;		
 
@@ -647,6 +695,15 @@ void MobileEncodeGBuffer(
 			OutGBufferC.a = GBuffer.CustomData.y; // IrisNormal_Oct.x
 			OutGBufferB.g = GBuffer.CustomData.z; // IrisNormal_Oct.y
 		}
+		else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
+		{
+			// This is the toon profile index.
+			OutGBufferC.a = GBuffer.CustomData.a;
+			// UVs are ignored and ramp offset or shadow hatching won't be used on mobile.
+
+			OutGBufferA.b = MobileEncodeIdAndColorChannel(GBuffer.ShadingModelID, 0, true);
+			// OutGBufferA.b and OutGBufferB.a could be used to store more data.
+		}
 		else
 		{
 			// encode 4 bits for shading model
@@ -660,11 +717,16 @@ void MobileEncodeGBuffer(
 FGBufferData MobileDecodeGBuffer(half4 InGBufferA, half4 InGBufferB, half4 InGBufferC, half4 InGBufferD)
 {
 	FGBufferData GBuffer = (FGBufferData)0;
-	GBuffer.WorldNormal = OctahedronToUnitVector(InGBufferA.xy * 2.0f - 1.0f);
-#if ALLOW_STATIC_LIGHTING
-	GBuffer.IndirectIrradiance = DecodeIndirectIrradiance(InGBufferA.z);
+
+#if	MOBILE_EXTENDED_GBUFFER && !ALLOW_STATIC_LIGHTING		
+	GBuffer.WorldNormal = normalize(DecodeNormal(InGBufferA.rgb));
 #else
-	GBuffer.IndirectIrradiance = 1;
+	GBuffer.WorldNormal = OctahedronToUnitVector(InGBufferA.rg * 2.0 - 1.0);
+	#if ALLOW_STATIC_LIGHTING
+		GBuffer.IndirectIrradiance = DecodeIndirectIrradiance(InGBufferA.b);
+	#else
+		GBuffer.IndirectIrradiance = 1;
+	#endif
 #endif
 	GBuffer.PerObjectGBufferData = InGBufferA.a;
 
@@ -757,6 +819,17 @@ FGBufferData MobileDecodeGBuffer(half4 InGBufferA, half4 InGBufferB, half4 InGBu
 			GBuffer.GBufferAO = 1;	// no space for AO
 			GBuffer.Specular = 0.5f;	// no space for Specular
 		}
+		else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
+		{
+			// This is the toon profile index.
+			GBuffer.CustomData.a = InGBufferC.a;
+			// UVs are ignored and ramp offset or shadow hatching won't be used on mobile.
+			GBuffer.CustomData.rgb = 0.0f.xxx;
+
+			// OutGBufferA.b and OutGBufferB.a could be used to store more data.
+
+			GBuffer.GBufferAO = 1;	// no space for AO
+		}
 	#endif
 
 	if (GBuffer.ShadingModelID == SHADINGMODELID_EYE)
@@ -773,6 +846,16 @@ FGBufferData MobileDecodeGBuffer(half4 InGBufferA, half4 InGBufferB, half4 InGBu
 		GBuffer.SpecularColor = ComputeF0(GBuffer.Specular, GBuffer.BaseColor, GBuffer.Metallic);
 		GBuffer.DiffuseColor = GBuffer.BaseColor - GBuffer.BaseColor * GBuffer.Metallic;
 	}
+
+#if USE_DEVELOPMENT_SHADERS
+	{
+		// this feature is only needed for development/editor - we can compile it out for a shipping build (see r.CompileShadersForDevelopment cvar help)
+		// These values are set the by the FSetupViewForRendering of the ViewportClient
+		GBuffer.DiffuseColor = GBuffer.DiffuseColor * View.DiffuseOverrideParameter.www + View.DiffuseOverrideParameter.xyz;
+		GBuffer.SpecularColor = GBuffer.SpecularColor * View.SpecularOverrideParameter.w + View.SpecularOverrideParameter.xyz;
+	}
+#endif
+
 	return GBuffer;
 }
 
@@ -796,6 +879,8 @@ void MobileFetchGBuffer(in float2 UV, out half4 GBufferA, out half4 GBufferB, ou
 	GBufferC = VulkanSubpassFetch3();
 	#if MOBILE_EXTENDED_GBUFFER
 		GBufferD = VulkanSubpassFetch4();
+	#else
+		GBufferD = 0;
 	#endif
 #elif (METAL_ES3_1_PROFILE && !MAC && FRAMEBUFFER_FETCH_ACCESS)
 	GBufferA = SubpassFetchRGBA_1(); 
@@ -803,6 +888,8 @@ void MobileFetchGBuffer(in float2 UV, out half4 GBufferA, out half4 GBufferB, ou
 	GBufferC = SubpassFetchRGBA_3(); 
 	#if MOBILE_EXTENDED_GBUFFER
 		GBufferD = SubpassFetchRGBA_4();
+	#else
+		GBufferD = 0;
 	#endif
 #elif (USE_GLES_FBF_DEFERRED && FRAMEBUFFER_FETCH_ACCESS)
 	GBufferA = GLSubpassFetch1(); 
@@ -815,6 +902,8 @@ void MobileFetchGBuffer(in float2 UV, out half4 GBufferA, out half4 GBufferB, ou
 	GBufferC = Texture2DSampleLevel(MobileSceneTextures.GBufferCTexture, MobileSceneTextures.GBufferCTextureSampler, UV, 0);
 	#if MOBILE_EXTENDED_GBUFFER
 		GBufferD = Texture2DSampleLevel(MobileSceneTextures.GBufferDTexture, MobileSceneTextures.GBufferDTextureSampler, UV, 0);
+	#else
+		GBufferD = 0;
 	#endif
 #endif
 
@@ -823,7 +912,7 @@ void MobileFetchGBuffer(in float2 UV, out half4 GBufferA, out half4 GBufferB, ou
 #elif (FRAMEBUFFER_FETCH_ACCESS && !MAC && (USE_SCENE_DEPTH_AUX || USE_GLES_FBF_DEFERRED))
 	SceneDepth = ConvertFromDeviceZ(DepthbufferFetchES2());
 #else
-	SceneDepth = ConvertFromDeviceZ(Texture2DSampleLevel(MobileSceneTextures.SceneDepthTexture, MobileSceneTextures.SceneDepthTextureSampler, UV, 0).r);
+	SceneDepth = ConvertFromDeviceZ(MobileSceneTextures.SceneDepthTexture.SampleLevel(MobileSceneTextures.SceneDepthTextureSampler, UV, 0).r);
 #endif
 }
 #endif //MOBILE_DEFERRED_SHADING
@@ -844,10 +933,10 @@ FGBufferData MobileFetchAndDecodeGBuffer(in float2 UV, in float2 PixelPos, uint 
 	GBuffer.Depth = CalcSceneDepth(UV);
 #endif
 #if	MOBILE_MULTI_VIEW
-	GBuffer.CustomDepth = ConvertFromDeviceZ(Texture2DArraySample(MobileSceneTextures.CustomDepthTextureArray, MobileSceneTextures.CustomDepthTextureSampler, float3(UV, ViewId)).r);
+	GBuffer.CustomDepth = ConvertFromDeviceZ(MobileSceneTextures.CustomDepthTextureArray.Load(int4(PixelPos.xy, ViewId, 0)).r);
 	GBuffer.CustomStencil = MobileSceneTextures.CustomStencilTextureArray.Load(int4(PixelPos.xy, ViewId, 0)) STENCIL_COMPONENT_SWIZZLE;
 #else
-	GBuffer.CustomDepth = ConvertFromDeviceZ(Texture2DSample(MobileSceneTextures.CustomDepthTexture, MobileSceneTextures.CustomDepthTextureSampler, float3(UV, ViewId)).r);
+	GBuffer.CustomDepth = ConvertFromDeviceZ(MobileSceneTextures.CustomDepthTexture.Load(int3(PixelPos.xy, 0)).r);
 	GBuffer.CustomStencil = MobileSceneTextures.CustomStencilTexture.Load(int3(PixelPos.xy, 0)) STENCIL_COMPONENT_SWIZZLE;
 #endif
 
@@ -863,7 +952,7 @@ FGBufferData MobileFetchAndDecodeGBuffer(in float2 UV, in float2 PixelPos)
 // Mirror desktop GetGBufferData() 
 FGBufferData GetGBufferData(float2 UV, bool bGetNormalizedNormal = true, bool bForceUnlitOrDefaultLit = false)
 {
-	float PixelPos = trunc(UV * View.BufferSizeAndInvSize.xy * View.BufferToSceneTextureScale.xy);
+	float2 PixelPos = trunc(UV * View.BufferSizeAndInvSize.xy * View.BufferToSceneTextureScale.xy);
 	FGBufferData GBuffer = MobileFetchAndDecodeGBuffer(UV, PixelPos);
 	if (bGetNormalizedNormal)
 	{
@@ -953,10 +1042,10 @@ bool AdjustBaseColorAndSpecularColorForSubsurfaceProfileLighting(inout float3 Ba
 	// ignore View.bCheckerboardSubsurfaceProfileRendering
 	const bool bCheckerboardRequired = View.bSubsurfacePostprocessEnabled > 0;
 #else
-	const bool bCheckerboardRequired = View.bSubsurfacePostprocessEnabled > 0 && View.bCheckerboardSubsurfaceProfileRendering > 0;
+	const bool bCheckerboardRequired = View.bSubsurfacePostprocessEnabled > 0 && View.bCheckerboardSubsurfaceProfileRendering > 0 && ALLOW_SSS_MATERIAL_OVERRIDE && ALLOW_SSS_MATERIAL_CHECKERBOARD_OVERRIDE;
 	BaseColor = (ALLOW_SSS_MATERIAL_OVERRIDE && View.bSubsurfacePostprocessEnabled) ? float3(1, 1, 1) : BaseColor;
 #endif
-	if (bCheckerboardRequired && ALLOW_SSS_MATERIAL_OVERRIDE)
+	if (bCheckerboardRequired)
 	{
 		// because we adjust the BaseColor here, we need StoredBaseColor
 		// we apply the base color later in SubsurfaceRecombinePS()
@@ -1049,7 +1138,7 @@ FGBufferData DecodeGBufferData(
 	GBuffer.StoredSpecular = GBuffer.Specular;
 
 	FLATTEN
-	if( GBuffer.ShadingModelID == SHADINGMODELID_EYE )
+	if (IsEyeModel(GBuffer.ShadingModelID))
 	{
 		GBuffer.Metallic = 0.0;
 #if IRIS_NORMAL
@@ -1114,6 +1203,11 @@ uint ExtractSubsurfaceProfileInt(FGBufferData BufferData)
 float ConvertSubsurfaceProfileToFloat(uint InProfileIdUint)
 {
 	return (0xFF & InProfileIdUint) * (1.f / 255.f);
+}
+
+bool ShouldUseHairComplexTransmittance(FGBufferData GBuffer)
+{
+	return GBuffer.CustomData.a > 0;
 }
 
 #if SHADING_PATH_DEFERRED
@@ -1275,4 +1369,5 @@ half3 AOMultiBounce(half3 BaseColor, half AO)
 	return max(AO, ((AO * a + b) * AO + c) * AO);
 }
 
-#define LIGHTING_CHANNELS_TEXTURE_RAY_TRACING_REPRESENTATION_BIT 3
+#define LIGHTING_CHANNELS_TEXTURE_RAY_TRACING_REPRESENTATION_BIT	3
+#define LIGHTING_CHANNELS_TEXTURE_CAST_SHADOWS_BIT					4

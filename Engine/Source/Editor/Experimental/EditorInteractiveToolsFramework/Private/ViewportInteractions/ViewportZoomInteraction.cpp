@@ -3,7 +3,7 @@
 #include "ViewportInteractions/ViewportZoomInteraction.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseBehaviors/KeyInputBehavior.h"
-#include "Behaviors/MultiButtonClickDragBehavior.h"
+#include "Behaviors/ViewportClickDragBehavior.h"
 #include "EditorViewportClient.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "Templates/Function.h"
@@ -12,72 +12,107 @@
 
 UViewportZoomInteraction::UViewportZoomInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::Zoom;
+	using namespace UE::Editor::ViewportInteractions;
 
-	InteractionName = TEXT("Zoom");
+	InteractionName = Zoom;
+	Groups = {
+		CameraDrag,
+		CameraFly
+	};
 
 	// Mousewheel zoom
 	UMouseWheelInputBehavior* MouseWheelInputBehavior = NewObject<UMouseWheelInputBehavior>();
 	MouseWheelInputBehavior->Initialize(this);
-	MouseWheelInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
+	MouseWheelInputBehavior->SetDefaultPriority(VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
+	MouseWheelInputBehavior->ModifierCheckFunc = [](const FInputDeviceState& InputDeviceState)
+	{
+		if (FInputDeviceState::IsAltKeyDown(InputDeviceState) || FInputDeviceState::IsCtrlKeyDown(InputDeviceState)
+			|| FInputDeviceState::IsShiftKeyDown(InputDeviceState) || FInputDeviceState::IsCmdKeyDown(InputDeviceState))
+		{
+			return false;
+		}
+
+		return true;
+	};
 
 	// Keyboard zoom
 	UKeyInputBehavior* KeyInputBehavior = NewObject<UKeyInputBehavior>();
 	// Hardcoded
 	KeyInputBehavior->Initialize(this, { ZoomIn, ZoomOut });
 	KeyInputBehavior->bRequireAllKeys = false;
-	KeyInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
+	KeyInputBehavior->SetDefaultPriority(VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
 
-	// LMB + RMB + Drag zoom.
-	UMultiButtonClickDragBehavior* MultiButtonClickDragBehavior = NewObject<UMultiButtonClickDragBehavior>();
-	MultiButtonClickDragBehavior->Initialize();
-	MultiButtonClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
-	MultiButtonClickDragBehavior->EnableButton(EKeys::RightMouseButton);
+	// Use two different behaviors to manage the two orthographic zoom bindings.
+	TArray<ULocalViewportClickDragBehavior*, TInlineAllocator<2>> OrthoZoomBehaviors;
+	
+	ULocalViewportClickDragBehavior* LmbAndRmbBehavior = NewObject<ULocalViewportClickDragBehavior>();
+	LmbAndRmbBehavior->Initialize();
+	LmbAndRmbBehavior->SetBindings({
+		// The legacy binding
+		EKeys::LeftMouseButton,
+		EKeys::RightMouseButton
+	});
+	OrthoZoomBehaviors.Add(LmbAndRmbBehavior);
+	
+	ULocalViewportClickDragBehavior* AltRmbBehavior = NewObject<ULocalViewportClickDragBehavior>();
+	AltRmbBehavior->Initialize();
+	AltRmbBehavior->SetBindings({
+		// This matches the binding in `UViewportDollyInteraction`
+		FButtonBinding(EKeys::RightMouseButton).TriggersStart(),
+		FButtonBinding(EKeys::LeftAlt).RequiredToContinue(false)
+	});
+	OrthoZoomBehaviors.Add(AltRmbBehavior);
 
-	MultiButtonClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
+	for (ULocalViewportClickDragBehavior* Behavior : OrthoZoomBehaviors)
 	{
-		bool bSuccess = IsEnabled();
-		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+		Behavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
 		{
-			bSuccess &= EditorViewportClient->IsOrtho();
-		}
+			bool bSuccess = IsEnabled();
+			if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+			{
+				bSuccess &= EditorViewportClient->IsOrtho();
+			}
 
-		return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
-	};
+			return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
+		};
 
-	MultiButtonClickDragBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InInputDeviceState)
-	{
-		return InInputDeviceState.Mouse.Left.bDown && InInputDeviceState.Mouse.Right.bDown;
-	};
+		Behavior->OnDragStartFunc = [this](const FInputDeviceRay& InDragStartPos)
+		{
+			OnDragStart();
+		};
 
-	MultiButtonClickDragBehavior->OnClickPressFunc = [this](const FInputDeviceRay& InPressPos)
-	{
-		OnClickPress(InPressPos);
-	};
+		Behavior->OnDragEndFunc = [this](const FInputDeviceRay& InDragEndPos)
+		{
+			OnDragEnd();
+		};
 
-	MultiButtonClickDragBehavior->OnClickReleaseFunc = [this](const FInputDeviceRay& InReleasePos)
-	{
-		OnClickRelease(InReleasePos);
-	};
+		Behavior->OnDragFunc = [this](const IViewportClickDragBehaviorTarget::FDragArgs& InDrag)
+		{
+			OnClickDrag(InDrag.ScreenDelta);
+		};
+		
+		Behavior->OnEndCaptureFunc = [this](const IViewportClickDragBehaviorTarget::EEndCaptureReason InReason)
+		{
+			OnForceEndCapture();
+		};
+	}
 
-	MultiButtonClickDragBehavior->OnClickDragFunc = [this](const FInputDeviceRay& InDragPos)
-	{
-		OnClickDrag(InDragPos);
-	};
-
-	MultiButtonClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_HIGH_PRIORITY);
-
-	RegisterInputBehaviors({ MouseWheelInputBehavior, KeyInputBehavior, MultiButtonClickDragBehavior });
+	RegisterInputBehaviors({
+		MouseWheelInputBehavior,
+		KeyInputBehavior,
+		LmbAndRmbBehavior,
+		AltRmbBehavior
+	});
 }
 
 FInputRayHit UViewportZoomInteraction::ShouldRespondToMouseWheel(const FInputDeviceRay& InCurrentPos)
 {
-	return IsEnabled() && !IsMouseLooking() ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
+	return IsEnabled() && !IsAnyMouseButtonDown() ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
 }
 
 void UViewportZoomInteraction::OnMouseWheelScrollUp(const FInputDeviceRay& InCurrentPos)
 {
-	if (!IsMouseLooking())
+	if (!IsAnyMouseButtonDown())
 	{
 		constexpr bool bZoomIn = false;
 		MouseWheelZoom(bZoomIn);
@@ -86,7 +121,7 @@ void UViewportZoomInteraction::OnMouseWheelScrollUp(const FInputDeviceRay& InCur
 
 void UViewportZoomInteraction::OnMouseWheelScrollDown(const FInputDeviceRay& InCurrentPos)
 {
-	if (!IsMouseLooking())
+	if (!IsAnyMouseButtonDown())
 	{
 		constexpr bool bZoomIn = true;
 		MouseWheelZoom(bZoomIn);
@@ -116,7 +151,7 @@ void UViewportZoomInteraction::OnKeyReleased(const FKey& InKeyID)
 void UViewportZoomInteraction::OnForceEndCapture()
 {
 	ZoomDirection = 0;
-	OnClickRelease(FInputDeviceRay());
+	OnDragEnd();
 }
 
 void UViewportZoomInteraction::Tick(float InDeltaTime) const
@@ -243,13 +278,17 @@ void UViewportZoomInteraction::OrthographicZoom(bool bInZoomIn, float InZoomMult
 		EditorViewportClient->UpdateLinkedOrthoViewports(bInvalidateViews);
 		EditorViewportClient->Invalidate(true, true);
 
-		UE::Editor::ViewportInteractions::LOG(TEXT("ITF CAMERA ORTHO ZOOM"));
+		UE_LOGF(LogITFViewportInteractions, Verbose, "ITF CAMERA ORTHO ZOOM");
 	}
 }
 
 void UViewportZoomInteraction::PerspectiveZoom(bool bInZoomIn) const
 {
 	FEditorViewportClient* EditorViewportClient = GetEditorViewportClient();
+	if (!EditorViewportClient)
+	{
+		return;
+	}
 
 	// Scrolling the mousewheel up/down moves the perspective viewport forwards/backwards.
 	FVector Drag;
@@ -274,57 +313,53 @@ void UViewportZoomInteraction::PerspectiveZoom(bool bInZoomIn) const
 
 	EditorViewportClient->Invalidate(true, true);
 
-	UE::Editor::ViewportInteractions::LOG(TEXT("ITF CAMERA PERSPECTIVE ZOOM"));
+	UE_LOGF(LogITFViewportInteractions, Verbose, "ITF CAMERA PERSPECTIVE ZOOM");
 }
 
 void UViewportZoomInteraction::MouseWheelZoom(bool bInZoomIn) const
 {
-	FEditorViewportClient* EditorViewportClient = GetEditorViewportClient();
-
-	if (EditorViewportClient->IsPerspective())
+	if (const FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
 	{
-		PerspectiveZoom(bInZoomIn);
-	}
-	else
-	{
-		OrthographicZoom(bInZoomIn);
+		if (EditorViewportClient->IsPerspective())
+		{
+			PerspectiveZoom(bInZoomIn);
+		}
+		else
+		{
+			OrthographicZoom(bInZoomIn);
+		}
 	}
 }
 
-void UViewportZoomInteraction::OnClickPress(const FInputDeviceRay& InPressPos)
+void UViewportZoomInteraction::OnDragStart()
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("ORTHO ZOOM LMB + RMB 1"));
+	UE_LOGF(LogITFViewportInteractions, Verbose, "ORTHO ZOOM LMB + RMB 1");
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
 		BehaviorSource->SetMouseCursorOverride(EMouseCursor::None);
 		BehaviorSource->SetIsMouseLooking(true);
 	}
-
-	LastZoomDragY = static_cast<float>(InPressPos.ScreenPosition.Y);
 }
 
-void UViewportZoomInteraction::OnClickRelease(const FInputDeviceRay& InReleasePos)
+void UViewportZoomInteraction::OnDragEnd()
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("ORTHO ZOOM LMB + RMB 0"));
+	UE_LOGF(LogITFViewportInteractions, Verbose, "ORTHO ZOOM LMB + RMB 0");
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
+		BehaviorSource->ClearMouseCursorOverride();
 		BehaviorSource->SetIsMouseLooking(false);
 	}
 }
 
-void UViewportZoomInteraction::OnClickDrag(const FInputDeviceRay& InDragPos)
+void UViewportZoomInteraction::OnClickDrag(const FVector2D& InDelta)
 {
-	const float ScreenPosY = static_cast<float>(InDragPos.ScreenPosition.Y);
-	const float DeltaY = ScreenPosY - LastZoomDragY;
-
 	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
-		FVector LocationDelta(0.0f, 0.0f, -DeltaY);
-		FVector& ViewportLocationDelta = EditorViewportClient->GetViewportNavigationHelper()->LocationDelta;
-		ViewportLocationDelta += LocationDelta;
+		const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>(); 
+		const float Direction = Settings->bInvertRightMouseDollyYAxis ? -1.0f : 1.0f;
+		FVector LocationDelta(0.0f, 0.0f, -InDelta.Y - InDelta.X);
+		EditorViewportClient->GetViewportNavigationHelper()->OrbitDelta += LocationDelta * Direction;
 	}
-
-	LastZoomDragY = ScreenPosY;
 }

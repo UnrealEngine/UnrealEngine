@@ -52,6 +52,11 @@ public:
 	/** What file and line this translation is from */
 	UPROPERTY(Category=Translation, VisibleAnywhere)
 	FString Context;
+	
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Category=Translation, VisibleAnywhere)
+	FString DevNotes;
+#endif
 
 	/** List of previous versions of the source text for this context */
 	UPROPERTY(Category=Translation, VisibleAnywhere)

@@ -9,6 +9,7 @@
 #include "Serialization/LargeMemoryData.h"
 #include "Templates/RefCounting.h"
 #include "UObject/UObjectThreadContext.h"
+#include "VerseVM/VVMDuplication.h"
 
 struct FObjectInstancingGraph;
 
@@ -22,7 +23,8 @@ class FDuplicateDataWriter : public FArchiveUObject
 {
 private:
 
-	class FUObjectAnnotationSparse<FDuplicatedObject,false>&	DuplicatedObjectAnnotation;
+	FDuplicatedObjectAnnotation&			DuplicatedObjectAnnotation;
+	Verse::FDuplicationContext*				DuplicatedCells;
 	FLargeMemoryData&						ObjectData;
 	int64									Offset;
 	EObjectFlags							FlagMask;
@@ -41,11 +43,14 @@ private:
 
 	virtual FArchive& operator<<(FName& N) override;
 	virtual FArchive& operator<<(UObject*& Object) override;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual FArchive& operator<<(Verse::VCell*& Cell) override;
+#endif
 	virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override;
 	virtual FArchive& operator<<(FField*& Field) override;
 	virtual FArchive& operator<<(FObjectPtr& Object) override;
 
-	virtual void Serialize(void* Data,int64 Num)
+	virtual void Serialize(void* Data,int64 Num) override
 	{
 		if (ObjectData.Write(Data, Offset, Num))
 		{
@@ -53,7 +58,7 @@ private:
 		}
 	}
 
-	virtual void Seek(int64 InPos)
+	virtual void Seek(int64 InPos) override
 	{
 		Offset = InPos;
 	}
@@ -109,7 +114,7 @@ public:
 	 * @param	InInstanceGraph			the instancing graph to use when creating the duplicate objects.
 	 */
 	FDuplicateDataWriter(
-		FUObjectAnnotationSparse<FDuplicatedObject, false>& InDuplicatedObjects,
+		FDuplicatedObjectAnnotation& InDuplicatedObjects,
 		FLargeMemoryData& InObjectData,
 		UObject* SourceObject,
 		UObject* DestObject,
@@ -120,4 +125,5 @@ public:
 		FObjectInstancingGraph* InInstanceGraph,
 		uint32 InPortFlags,
 		bool InAssignExternalPackages);
+	void SetDuplicatedCells(Verse::FDuplicationContext& InDuplicatedCells);
 };

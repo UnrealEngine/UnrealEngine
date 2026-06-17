@@ -9,13 +9,20 @@
 #include "Elements/Actor/ActorElementLevelEditorViewportInteractionCustomization.h"
 
 #include "Editor.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "LevelEditorViewport.h"
 #include "Kismet2/ComponentEditorUtils.h"
 #include "Settings/LevelEditorViewportSettings.h"
+#include "Misc/ScopeExit.h"
 
 void FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipulationStarted(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode)
 {
-	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandleChecked(InElementWorldHandle);
+	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InElementWorldHandle);
+	if (!Component)
+	{
+		UE_LOGF(LogTemp, Warning, "FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipulationStarted: Failed to resolve component from element handle");
+		return;
+	}
 
 	if (USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
 	{
@@ -34,7 +41,12 @@ void FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipula
 
 void FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, const EAxisList::Type InDragAxis, const FInputDeviceState& InInputState, const FTransform& InDeltaTransform, const FVector& InPivotLocation)
 {
-	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandleChecked(InElementWorldHandle);
+	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InElementWorldHandle);
+	if (!Component)
+	{
+		UE_LOGF(LogTemp, Warning, "FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate: Failed to resolve component from element handle");
+		return;
+	}
 
 	if (USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
 	{
@@ -55,7 +67,20 @@ void FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipula
 			}
 			else if (!GEditor->UsePercentageBasedScaling())
 			{
-				ModifyScale(SceneComponent, InDragAxis, AdjustedScale);
+				bool bNeedsModifyScale = true;
+				if(const FLevelEditorViewportClient* EditorViewportClient = GetLevelEditorViewportClient())
+				{
+					if (UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(EditorViewportClient->GetModeTools()))
+					{
+						// The new gizmo system handles snapping and other scale adjustments
+						bNeedsModifyScale = false;
+					}
+				}
+
+				if (bNeedsModifyScale)
+				{
+					ModifyScale(SceneComponent, InDragAxis, AdjustedScale);
+				}
 			}
 
 			ModifiedDeltaTransform.SetTranslation(AdjustedDrag);
@@ -69,32 +94,41 @@ void FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipula
 
 void FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipulationStopped(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, const ETypedElementViewportInteractionGizmoManipulationType InManipulationType)
 {
-	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandleChecked(InElementWorldHandle);
-
-	if (InManipulationType != ETypedElementViewportInteractionGizmoManipulationType::Drag)
+	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InElementWorldHandle);
+	if (!Component)
 	{
-		// Don't trigger an update if nothing actually moved, to preserve the old gizmo behavior
+		UE_LOGF(LogTemp, Warning, "FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipulationStopped: Failed to resolve component from element handle");
 		return;
 	}
 
-	if (USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
+	USceneComponent* SceneComponent = Cast<USceneComponent>(Component);
+	if (!SceneComponent)
 	{
-		// Broadcast Post Edit change notification, we can't call PostEditChangeProperty directly on Actor or ActorComponent from here since it wasn't pair with a proper PreEditChange
-		if (FProperty* TransformProperty = FComponentElementLevelEditorViewportInteractionCustomization::GetEditTransformProperty(InWidgetMode))
-		{
-			FPropertyChangedEvent PropertyChangedEvent(TransformProperty, EPropertyChangeType::ValueSet);
-			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(SceneComponent, PropertyChangedEvent);
-		}
-
-		SceneComponent->PostEditComponentMove(true);
-		GEditor->BroadcastEndObjectMovement(*SceneComponent);
+		return;
 	}
+
+	// Balance the unconditional Begin from GizmoManipulationStarted, even for click-only interactions.
+	ON_SCOPE_EXIT { GEditor->BroadcastEndObjectMovement(*SceneComponent); };
+
+	if (InManipulationType != ETypedElementViewportInteractionGizmoManipulationType::Drag)
+	{
+		return;
+	}
+
+	// Broadcast Post Edit change notification, we can't call PostEditChangeProperty directly on Actor or ActorComponent from here since it wasn't pair with a proper PreEditChange
+	if (FProperty* TransformProperty = FComponentElementLevelEditorViewportInteractionCustomization::GetEditTransformProperty(InWidgetMode))
+	{
+		FPropertyChangedEvent PropertyChangedEvent(TransformProperty, EPropertyChangeType::ValueSet);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(SceneComponent, PropertyChangedEvent);
+	}
+
+	SceneComponent->PostEditComponentMove(true);
 }
 
 void FComponentElementLevelEditorViewportInteractionCustomization::ModifyScale(USceneComponent* InComponent, const EAxisList::Type InDragAxis, FVector& ScaleDelta)
 {
 	AActor* Actor = InComponent->GetOwner();
-	const FTransform PreDragTransform = GetMutableLevelEditorViewportClient()->CachePreDragActorTransform(Actor);
+	const FTransform PreDragTransform = GetMutableLevelEditorViewportClient()->GetPreDragActorTransform(Actor);
 	const FBox LocalBox = Actor->GetComponentsBoundingBox(true);
 	const FVector ScaledExtents = LocalBox.GetExtent() * InComponent->GetRelativeScale3D();
 
@@ -108,6 +142,12 @@ void FComponentElementLevelEditorViewportInteractionCustomization::ModifyScale(U
 
 void FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale(const FVector& InOriginalPreDragScale, const EAxisList::Type InDragAxis, const FVector& InCurrentScale, const FVector& InBoxExtent, FVector& InOutScaleDelta, bool bInCheckSmallExtent)
 {
+	// If original scale has a zeroed axis, we apply the scale as-is
+	if (FMath::IsNearlyZero(InOriginalPreDragScale.X) || FMath::IsNearlyZero(InOriginalPreDragScale.Y) || FMath::IsNearlyZero(InOriginalPreDragScale.Z))
+	{
+		return;
+	}
+
 	static const float MIN_ACTOR_BOUNDS_EXTENT = 1.0f;
 
 	/** Convert the active Dragging Axis to per-axis flags */
@@ -184,7 +224,7 @@ void FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale
 	* @param	InOutScaleDelta				The scale delta we are potentially transforming.
 	* @return true if the axes should be snapped individually, according to the snap setting (i.e. this function had no effect)
 	*/
-	auto ApplyScalingOptions = [](const FVector& InOriginalPreDragScale, const bool bActiveAxes[3], FVector& InOutScaleDelta)
+	auto ApplyScalingOptions = [](const FVector& InOriginalPreDragScale, const FVector& InCurrentScale, const bool bActiveAxes[3], FVector& InOutScaleDelta)
 	{
 		int ActiveAxisCount = 0;
 		bool CurrentValueSameSign = true;
@@ -253,10 +293,10 @@ void FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale
 
 			check(MaxAxisIndex != -1);
 
-			FVector::FReal AbsoluteScaleValue = InOriginalPreDragScale[MaxAxisIndex] + InOutScaleDelta[MaxAxisIndex];
+			FVector::FReal AbsoluteScaleValue = InCurrentScale[MaxAxisIndex] + InOutScaleDelta[MaxAxisIndex];
 			if (ViewportSettings->SnapScaleEnabled)
 			{
-				AbsoluteScaleValue = FMath::GridSnap(InOriginalPreDragScale[MaxAxisIndex] + InOutScaleDelta[MaxAxisIndex], (FVector::FReal)GEditor->GetScaleGridSize());
+				AbsoluteScaleValue = FMath::GridSnap(AbsoluteScaleValue, (FVector::FReal)GEditor->GetScaleGridSize());
 				SnapScaleAfter = false;
 			}
 
@@ -265,7 +305,7 @@ void FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale
 			{
 				if (bActiveAxes[Axis])
 				{
-					InOutScaleDelta[Axis] = (InOriginalPreDragScale[Axis] * ScaleRatioMax) - InOriginalPreDragScale[Axis];
+					InOutScaleDelta[Axis] = (InOriginalPreDragScale[Axis] * ScaleRatioMax) - InCurrentScale[Axis];
 				}
 			}
 		}
@@ -281,7 +321,7 @@ void FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale
 
 	//When scaling with more then one active axis, We must make sure we apply the correct delta sign to each delta scale axis
 	//We also want to support the PreserveNonUniformScale option
-	bool bSnapAxes = ApplyScalingOptions(InOriginalPreDragScale, bActiveAxes, InOutScaleDelta);
+	bool bSnapAxes = ApplyScalingOptions(InOriginalPreDragScale, InCurrentScale, bActiveAxes, InOutScaleDelta);
 
 	// check each axis
 	for (int Axis = 0; Axis < 3; ++Axis)

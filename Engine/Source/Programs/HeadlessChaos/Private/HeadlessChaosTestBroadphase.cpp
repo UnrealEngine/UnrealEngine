@@ -919,7 +919,7 @@ namespace ChaosTest
 		const FStringView TimeSliceMode = FAABBTimeSliceCVars::bUseTimeSliceMillisecondBudget ? TEXT("MillisecondsBudget") : TEXT("AmountOfWorkToDo");
 		const double TotalGenerationTime = FPlatformTime::Seconds() - SlicedTreeGenerationStartTime;
 
-		UE_LOG(LogHeadlessChaos, Verbose, TEXT("Time Sliced Tree Generation took [%f] seconds | Using Mode [%s] | In [%d] Iterations | LargestSliceDuration [%f] | EvaluatedMaxTimeSlicedDurarion [%f]"), TotalGenerationTime, TimeSliceMode.GetData(), IterationNumber, LargestSliceDuration, MaxSliceDurationWithErrorMargin);
+		UE_LOGF(LogHeadlessChaos, Verbose, "Time Sliced Tree Generation took [%f] seconds | Using Mode [%ls] | In [%d] Iterations | LargestSliceDuration [%f] | EvaluatedMaxTimeSlicedDurarion [%f]", TotalGenerationTime, TimeSliceMode.GetData(), IterationNumber, LargestSliceDuration, MaxSliceDurationWithErrorMargin);
 
 		// now check both AABBs have the same hierarchy
 		// (indices will be different but walking tree should give same results)
@@ -1094,11 +1094,12 @@ namespace ChaosTest
 		const auto& ParticlesView = Particles.GetAllParticlesView();
 
 		// ensure these can't be filtered out.
-		FCollisionFilterData FilterData;
-		FilterData.Word0 = TNumericLimits<uint32>::Max();
-		FilterData.Word1 = TNumericLimits<uint32>::Max();
-		FilterData.Word2 = TNumericLimits<uint32>::Max();
-		FilterData.Word3 = TNumericLimits<uint32>::Max();
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		Chaos::Filter::FShapeFilterBuilder Builder;
+		Builder.SetBlockChannelMask(TNumericLimits<uint64>::Max());
+		Builder.SetOverlapChannelMask(TNumericLimits<uint64>::Max());
+		const Chaos::Filter::FShapeFilterData ShapeFilterData = Builder.Build();
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		Chaos::FImplicitObjectPtr Box( new TBox<FReal, 3>(FVec3(0, 0, 0), FVec3(BoxSize, BoxSize, BoxSize)));
 
@@ -1117,9 +1118,9 @@ namespace ChaosTest
 					Handle->SetR(FRotation3::Identity);
 					GTParticle->SetR(FRotation3::Identity);
 					Handle->SetGeometry(Box);
-					Handle->ShapesArray()[0]->SetQueryData(FilterData);
+					Handle->ShapesArray()[0]->SetShapeFilterData(ShapeFilterData);
 					GTParticle->SetGeometry(Box);
-					GTParticle->ShapesArray()[0]->SetQueryData(FilterData);
+					GTParticle->ShapesArray()[0]->SetShapeFilterData(ShapeFilterData);
 					Handle->SetUniqueIdx(FUniqueIdx(Idx));
 					GTParticle->SetUniqueIdx(FUniqueIdx(Idx));
 					++Idx;
@@ -1164,7 +1165,7 @@ namespace ChaosTest
 			float Milliseconds = FPlatformTime::ToMilliseconds(Cycles);
 			float AvgMicroseconds = (Milliseconds * 1000) / Queries;
 
-			UE_LOG(LogHeadlessChaos, Warning, TEXT("Raycast Test: Dirty Particles: %d, Queries: %d, Avg Query Time: %f(us), Total:%f(ms)"), DirtyNum, Queries, AvgMicroseconds, Milliseconds);
+			UE_LOGF(LogHeadlessChaos, Warning, "Raycast Test: Dirty Particles: %d, Queries: %d, Avg Query Time: %f(us), Total:%f(ms)", DirtyNum, Queries, AvgMicroseconds, Milliseconds);
 		}
 
 		// SWEEPS
@@ -1190,7 +1191,7 @@ namespace ChaosTest
 			float Milliseconds = FPlatformTime::ToMilliseconds(Cycles);
 			float AvgMicroseconds = (Milliseconds * 1000) / Queries;
 
-			UE_LOG(LogHeadlessChaos, Warning, TEXT("Sweep Test: Dirty Particles: %d, Queries: %d, Avg Query Time: %f(us), Total:%f(ms)"), DirtyNum, Queries, AvgMicroseconds, Milliseconds);
+			UE_LOGF(LogHeadlessChaos, Warning, "Sweep Test: Dirty Particles: %d, Queries: %d, Avg Query Time: %f(us), Total:%f(ms)", DirtyNum, Queries, AvgMicroseconds, Milliseconds);
 		}
 
 		// OVERLAPS
@@ -1212,7 +1213,7 @@ namespace ChaosTest
 			float Milliseconds = FPlatformTime::ToMilliseconds(Cycles);
 			float AvgMicroseconds = (Milliseconds * 1000) / Queries;
 
-			UE_LOG(LogHeadlessChaos, Error, TEXT("Overlap Test: Dirty Particles: %d, Queries: %d, Avg Query Time: %f(us), Total:%f(ms)"), DirtyNum, Queries, AvgMicroseconds, Milliseconds);
+			UE_LOGF(LogHeadlessChaos, Error, "Overlap Test: Dirty Particles: %d, Queries: %d, Avg Query Time: %f(us), Total:%f(ms)", DirtyNum, Queries, AvgMicroseconds, Milliseconds);
 		}
 	}
 

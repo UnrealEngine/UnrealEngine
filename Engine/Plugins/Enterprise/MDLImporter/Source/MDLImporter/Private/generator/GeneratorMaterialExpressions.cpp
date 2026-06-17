@@ -71,6 +71,7 @@
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
+#include "Materials/MaterialExpressionUtils.h"
 #include "generator/MaterialExpressionConnection.h"
 
 namespace Generator
@@ -1312,7 +1313,7 @@ namespace Generator
 
 		if (Expression->FunctionInputs.Num() < Inputs.Num())
 		{
-			UE_LOG(LogMDLImporter, Warning, TEXT("Function <%s> received too many inputs - expected %d, but got %d!\n"), *(Function->GetName()), Expression->FunctionInputs.Num(), Inputs.Num());
+			UE_LOGF(LogMDLImporter, Warning, "Function <%ls> received too many inputs - expected %d, but got %d!\n", *(Function->GetName()), Expression->FunctionInputs.Num(), Inputs.Num());
 		}
 		else
 		{
@@ -1627,7 +1628,7 @@ namespace Generator
 		if (Texture)
 		{
 			Expression->Texture = Texture;
-			Expression->SamplerType = UMaterialExpressionTextureBase::GetSamplerTypeForTexture(Texture);
+			Expression->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Texture);
 		}
 
 		return Expression;

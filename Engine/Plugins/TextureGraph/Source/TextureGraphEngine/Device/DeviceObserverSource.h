@@ -53,7 +53,7 @@ protected:
 
 public:
 	DeviceObserverSource()			= default;
-	virtual							~DeviceObserverSource() {}
+	virtual							~DeviceObserverSource() = default;
 
 	uint32							GetVersion() const { return Version; } /// THe version of the current state of the Device Cache. Incremented when Broadcast trigger
 };

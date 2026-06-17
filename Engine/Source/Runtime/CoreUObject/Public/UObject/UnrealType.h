@@ -241,7 +241,9 @@ public:
 
 public:
 	// Constructors.
-	COREUOBJECT_API FProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	COREUOBJECT_API FProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled-in properties
@@ -260,7 +262,7 @@ public:
 #if UE_WITH_CONSTINIT_UOBJECT
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	explicit consteval FProperty(UE::CodeGen::ConstInit::FPropertyParams InParams)
-		: Super(ConstEval, InParams.FieldClass, InParams.Owner, InParams.NextProperty, InParams.ObjectFlags, InParams.NameUTF8)
+		: Super(ConstEval, InParams.Owner, InParams.NextProperty, InParams.NameUTF8)
 		, ArrayDim(InParams.ArrayDim)
 		, ElementSize(InParams.ElementSize)
 		, PropertyFlags(InParams.PropertyFlags)
@@ -512,7 +514,7 @@ public:
 	 *
 	 * @return	true if the property values are identical
 	 */
-	virtual bool Identical( const void* A, const void* B, uint32 PortFlags=0 ) const PURE_VIRTUAL(FProperty::Identical,return false;);
+	virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags = 0) const PURE_VIRTUAL(FProperty::Identical, return false;);
 
 	/**
 	 * Determines whether the property values are identical.
@@ -523,9 +525,9 @@ public:
 	 *
 	 * @return	true if the property values are identical
 	 */
-	bool Identical_InContainer( const void* A, const void* B, int32 ArrayIndex = 0, uint32 PortFlags=0 ) const
+	bool Identical_InContainer(TNotNull<const void*> A, const void* B, int32 ArrayIndex = 0, uint32 PortFlags = 0) const
 	{
-		return Identical( ContainerPtrToValuePtr<void>(A, ArrayIndex), B ? ContainerPtrToValuePtr<void>(B, ArrayIndex) : NULL, PortFlags );
+		return Identical(ContainerPtrToValuePtr<void>(A, ArrayIndex), B ? ContainerPtrToValuePtr<void>(B, ArrayIndex) : nullptr, PortFlags);
 	}
 
 	/**
@@ -535,7 +537,7 @@ public:
 	 * @param	Data			pointer to the location of the beginning of the struct's property data
 	 * @param	ArrayIdx		if not -1 (default), only this array slot will be serialized
 	 */
-	void SerializeBinProperty( FStructuredArchive::FSlot Slot, void* Data, int32 ArrayIdx = -1 )
+	void SerializeBinProperty( FStructuredArchive::FSlot Slot, TNotNull<void*> Data, int32 ArrayIdx = -1 )
 	{
 		FStructuredArchive::FStream Stream = Slot.EnterStream();
 		if( ShouldSerializeValue(Slot.GetUnderlyingArchive()) )
@@ -558,7 +560,7 @@ public:
 	 * @param	DefaultData		pointer to the location of the beginning of the data that should be compared against
 	 * @param	DefaultStruct	struct corresponding to the block of memory located at DefaultData 
 	 */
-	void SerializeNonMatchingBinProperty( FStructuredArchive::FSlot Slot, void* Data, void const* DefaultData, UStruct* DefaultStruct)
+	void SerializeNonMatchingBinProperty(FStructuredArchive::FSlot Slot, TNotNull<void*> Data, void const* DefaultData, UStruct* DefaultStruct)
 	{
 		FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 		FStructuredArchive::FStream Stream = Slot.EnterStream();
@@ -578,16 +580,16 @@ public:
 		}
 	}
 
-	virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults = NULL) const PURE_VIRTUAL(FProperty::SerializeItem, );
-	COREUOBJECT_API virtual bool NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData = NULL ) const;
+	virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults = nullptr) const PURE_VIRTUAL(FProperty::SerializeItem, );
+	COREUOBJECT_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData = nullptr) const;
 	COREUOBJECT_API virtual bool SupportsNetSharedSerialization() const;
 
-	void ExportTextItem_Direct(FString& ValueStr, const void* PropertyValue, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope = nullptr) const
+	void ExportTextItem_Direct(FString& ValueStr, TNotNull<const void*> PropertyValue, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope = nullptr) const
 	{
 		ExportText_Internal(ValueStr, PropertyValue, EPropertyPointerType::Direct, DefaultValue, Parent, PortFlags, ExportRootScope);
 	}
 
-	void ExportTextItem_InContainer(FString& ValueStr, const void* Container, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope = nullptr) const
+	void ExportTextItem_InContainer(FString& ValueStr, TNotNull<const void*> Container, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope = nullptr) const
 	{
 		ExportText_Internal(ValueStr, Container, EPropertyPointerType::Container, DefaultValue, Parent, PortFlags, ExportRootScope);
 	}
@@ -601,7 +603,7 @@ public:
 	 * @param ErrorText	Output device for throwing warnings or errors on import
 	 * @returns Buffer pointer advanced by the number of characters consumed when reading the text value
 	 */
-	const TCHAR* ImportText_InContainer(const TCHAR* Buffer, void* Container, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText = (FOutputDevice*)GWarn) const
+	const TCHAR* ImportText_InContainer(const TCHAR* Buffer, TNotNull<void*> Container, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText = (FOutputDevice*)GWarn) const
 	{
 		if (!ValidateImportFlags(PortFlags, ErrorText) || Buffer == nullptr)
 		{
@@ -620,7 +622,7 @@ public:
 	 * @param ErrorText	Output device for throwing warnings or errors on import
 	 * @returns Buffer pointer advanced by the number of characters consumed when reading the text value
 	 */
-	const TCHAR* ImportText_Direct(const TCHAR* Buffer, void* PropertyPtr, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText = (FOutputDevice*)GWarn) const
+	const TCHAR* ImportText_Direct(const TCHAR* Buffer, TNotNull<void*> PropertyPtr, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText = (FOutputDevice*)GWarn) const
 	{
 		if (!ValidateImportFlags(PortFlags, ErrorText) || Buffer == NULL)
 		{
@@ -715,13 +717,13 @@ public:
 #endif
 protected:
 
-	virtual void ExportText_Internal(FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope = nullptr) const PURE_VIRTUAL(FProperty::ExportText, );
-	virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const PURE_VIRTUAL(FProperty::ImportText, return nullptr;);
+	virtual void ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope = nullptr) const PURE_VIRTUAL(FProperty::ExportText, );
+	virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const PURE_VIRTUAL(FProperty::ImportText, return nullptr;);
 
 public:
 	
-	COREUOBJECT_API bool ExportText_Direct(FString& ValueStr, const void* Data, const void* Delta, UObject* Parent, int32 PortFlags, UObject* ExportRootScope = nullptr) const;
-	UE_FORCEINLINE_HINT bool ExportText_InContainer(int32 Index, FString& ValueStr, const void* Data, const void* Delta, UObject* Parent, int32 PortFlags, UObject* ExportRootScope = nullptr) const
+	COREUOBJECT_API bool ExportText_Direct(FString& ValueStr, TNotNull<const void*> Data, const void* Delta, UObject* Parent, int32 PortFlags, UObject* ExportRootScope = nullptr) const;
+	UE_FORCEINLINE_HINT bool ExportText_InContainer(int32 Index, FString& ValueStr, TNotNull<const void*> Data, const void* Delta, UObject* Parent, int32 PortFlags, UObject* ExportRootScope = nullptr) const
 	{
 		return ExportText_Direct(ValueStr, ContainerPtrToValuePtr<void>(Data, Index), ContainerPtrToValuePtrForDefaults<void>(NULL, Delta, Index), Parent, PortFlags, ExportRootScope);
 	}
@@ -749,9 +751,9 @@ private:
 
 		// in the future, these checks will be tested if the property is supposed be from a UClass
 		// need something for networking, since those are NOT live uobjects, just memory blocks
-		check(((UObject*)ContainerPtr)->IsValidLowLevel()); // Check its a valid UObject that was passed in
-		check(((UObject*)ContainerPtr)->GetClass() != NULL);
-		check(GetOwner<UClass>()); // Check that the outer of this property is a UClass (not another property)
+		checkf(((UObject*)ContainerPtr)->IsValidLowLevel(), TEXT("%s does not belong to a valid ContainerPtr"), *GetName()); // Check its a valid UObject that was passed in
+		checkf(((UObject*)ContainerPtr)->GetClass() != NULL, TEXT("Expected that %s belongs to a class, and %s is not a class"), *GetName(), *((UObject*)ContainerPtr)->GetName());
+		checkf(GetOwner<UClass>(), TEXT("%s does not belong to a class"), *GetName()); // Check that the outer of this property is a UClass (not another property)
 
 		// Check that the object we are accessing is of the class that contains this property
 		checkf(((UObject*)ContainerPtr)->IsA(GetOwner<UClass>()), TEXT("'%s' is of class '%s' however property '%s' belongs to class '%s'")
@@ -1371,10 +1373,24 @@ public:
 class FPropertyHelpers
 {
 public:
-	static COREUOBJECT_API const TCHAR* ReadToken( const TCHAR* Buffer, FString& Out, bool DottedNames = false);
-
 	// @param Out Appended to
+	static COREUOBJECT_API const TCHAR* ReadToken( const TCHAR* Buffer, FString& Out, bool DottedNames = false);
 	static COREUOBJECT_API const TCHAR* ReadToken( const TCHAR* Buffer, FStringBuilderBase& Out, bool DottedNames = false);
+
+	/**
+	 * Parse a token from the given buffer until we find the given terminating character, or we run out of buffer/hit the given limit.
+	 * @note This will also parse and unescape any quoted strings found prior to the terminating character, 
+	 *       however a terminating character within a quoted string is not considered as a termination point.
+	 * 
+	 * @param Buffer		The buffer to parse from.
+	 * @param Out			The value to append to on success.
+	 * @param Terminator	The token terminator to stop at.
+	 * @param MaxTokenLen	Optional limit; will fail if we don't find the terminator within this limit.
+	 * 
+	 * @return The terminating character location in the buffer, or null if parsing failed.
+	 */
+	static COREUOBJECT_API const TCHAR* ReadTerminatedToken(const TCHAR* Buffer, FString& Out, const TCHAR Terminator, const int32* MaxTokenLen = nullptr);
+	static COREUOBJECT_API const TCHAR* ReadTerminatedToken(const TCHAR* Buffer, FStringBuilderBase& Out, const TCHAR Terminator, const int32* MaxTokenLen = nullptr);
 };
 
 namespace UEProperty_Private
@@ -1547,11 +1563,13 @@ public:
 	{
 	}
 
-	TProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-		: Super(InOwner, InName, InObjectFlags)
+	TProperty(FFieldVariant InOwner, const FName& InName)
+		: Super(InOwner, InName)
 	{
 		this->SetElementSize(TTypeFundamentals::CPPSize);
 	}
+	UE_DEPRECATED(5.8, "TProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	TProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : TProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -1703,10 +1721,12 @@ public:
 	{
 	}
 
-	TProperty_WithEqualityAndSerializer(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-		: Super(InOwner, InName, InObjectFlags)
+	TProperty_WithEqualityAndSerializer(FFieldVariant InOwner, const FName& InName)
+		: Super(InOwner, InName)
 	{
 	}
+	UE_DEPRECATED(5.8, "TProperty_WithEqualityAndSerializer constructor with InObjectFlags is deprecated, remove that parameter.")
+	TProperty_WithEqualityAndSerializer(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : TProperty_WithEqualityAndSerializer(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -1737,7 +1757,7 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 	// FProperty interface.
-	virtual bool Identical( const void* A, const void* B, uint32 PortFlags=0 ) const override
+	virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags = 0) const override
 	{
 		// `B` can be null, but we want to avoid the cost of copying a non-null `B` if we were to just use
 		// `TTypeFundamentals::GetOptionalPropertyValue(B)`. It is important that we branch on `B` here
@@ -1754,7 +1774,7 @@ public:
 		}
 	}
 
-	virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override
+	virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override
 	{
 		Slot << *TTypeFundamentals::GetPropertyValuePtr(Value);
 	}
@@ -1766,7 +1786,9 @@ class FNumericProperty : public FProperty
 {
 	DECLARE_FIELD_API(FNumericProperty, FProperty, CASTCLASS_FNumericProperty, UE_API)
 
-	UE_API FNumericProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FNumericProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FNumericProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FNumericProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FNumericProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -1787,8 +1809,8 @@ class FNumericProperty : public FProperty
 #endif // WITH_EDITORONLY_DATA
 
 	// FProperty interface.
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const override;
-	UE_API virtual void ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual void ExportText_Internal( FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
 	// End of FProperty interface
 
 	// FNumericProperty interface.
@@ -1910,10 +1932,12 @@ public:
 	{
 	}
 
-	TProperty_Numeric(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-		: Super(InOwner, InName, InObjectFlags)
+	TProperty_Numeric(FFieldVariant InOwner, const FName& InName)
+		: Super(InOwner, InName)
 	{
 	}
+	UE_DEPRECATED(5.8, "TProperty_Numeric constructor with InObjectFlags is deprecated, remove that parameter.")
+	TProperty_Numeric(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : TProperty_Numeric(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2170,7 +2194,9 @@ class FByteProperty : public TProperty_Numeric<uint8>
 	// Variables.
 	TObjectPtr<UEnum> Enum;
 
-	UE_API FByteProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FByteProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FByteProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FByteProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FByteProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2180,9 +2206,9 @@ class FByteProperty : public TProperty_Numeric<uint8>
 	UE_API FByteProperty(FFieldVariant InOwner, const UECodeGen_Private::FBytePropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FByteProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UEnum* InEnum)
+	explicit consteval FByteProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UEnum> InEnum)
 		: Super(InBaseParams)
-		, Enum(ConstEval, InEnum)
+		, Enum(InEnum)
 	{
 	}
 #endif
@@ -2195,6 +2221,9 @@ class FByteProperty : public TProperty_Numeric<uint8>
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface
@@ -2205,11 +2234,11 @@ class FByteProperty : public TProperty_Numeric<uint8>
 	// End of UHT interface
 
 	// FProperty interface.
-	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
-	UE_API virtual bool NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData = NULL ) const override;
+	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
+	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData = nullptr) const override;
 protected:
-	UE_API virtual void ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual void ExportText_Internal( FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const override;
 public:
 	UE_API virtual EConvertFromTypeResult ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults) override;
 #if WITH_EDITORONLY_DATA
@@ -2239,7 +2268,9 @@ class FInt8Property : public TProperty_Numeric<int8>
 {
 	DECLARE_FIELD_API(FInt8Property, TProperty_Numeric<int8>, CASTCLASS_FInt8Property, UE_API)
 
-	UE_API FInt8Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FInt8Property(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FInt8Property constructor with InObjectFlags is deprecated, remove that parameter.")
+	FInt8Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FInt8Property(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2271,7 +2302,9 @@ class FInt16Property : public TProperty_Numeric<int16>
 {
 	DECLARE_FIELD_API(FInt16Property, TProperty_Numeric<int16>, CASTCLASS_FInt16Property, UE_API)
 
-	UE_API FInt16Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FInt16Property(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FInt16Property constructor with InObjectFlags is deprecated, remove that parameter.")
+	FInt16Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FInt16Property(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2304,7 +2337,9 @@ class FIntProperty : public TProperty_Numeric<int32>
 {
 	DECLARE_FIELD_API(FIntProperty, TProperty_Numeric<int32>, CASTCLASS_FIntProperty, UE_API)
 
-	UE_API FIntProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FIntProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FIntProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FIntProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FIntProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2336,7 +2371,9 @@ class FInt64Property : public TProperty_Numeric<int64>
 {
 	DECLARE_FIELD_API(FInt64Property, TProperty_Numeric<int64>, CASTCLASS_FInt64Property, UE_API)
 
-	UE_API FInt64Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FInt64Property(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FInt64Property constructor with InObjectFlags is deprecated, remove that parameter.")
+	FInt64Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FInt64Property(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2368,7 +2405,9 @@ class FUInt16Property : public TProperty_Numeric<uint16>
 {
 	DECLARE_FIELD_API(FUInt16Property, TProperty_Numeric<uint16>, CASTCLASS_FUInt16Property, UE_API)
 
-	UE_API FUInt16Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FUInt16Property(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FUInt16Property constructor with InObjectFlags is deprecated, remove that parameter.")
+	FUInt16Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FUInt16Property(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2400,7 +2439,9 @@ class FUInt32Property : public TProperty_Numeric<uint32>
 {
 	DECLARE_FIELD_API(FUInt32Property, TProperty_Numeric<uint32>, CASTCLASS_FUInt32Property, UE_API)
 
-	UE_API FUInt32Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FUInt32Property(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FUInt32Property constructor with InObjectFlags is deprecated, remove that parameter.")
+	FUInt32Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FUInt32Property(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2432,7 +2473,9 @@ class FUInt64Property : public TProperty_Numeric<uint64>
 {
 	DECLARE_FIELD_API(FUInt64Property, TProperty_Numeric<uint64>, CASTCLASS_FUInt64Property, UE_API)
 
-	UE_API FUInt64Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FUInt64Property(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FUInt64Property constructor with InObjectFlags is deprecated, remove that parameter.")
+	FUInt64Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FUInt64Property(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2465,7 +2508,9 @@ class FFloatProperty : public TProperty_Numeric<float>
 {
 	DECLARE_FIELD_API(FFloatProperty, TProperty_Numeric<float>, CASTCLASS_FFloatProperty, UE_API)
 
-	UE_API FFloatProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FFloatProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FFloatProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FFloatProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FFloatProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2485,7 +2530,7 @@ class FFloatProperty : public TProperty_Numeric<float>
 	UE_API explicit FFloatProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA
 
-	UE_API virtual bool Identical(const void* A, const void* B, uint32 PortFlags) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
 
 protected:
 
@@ -2503,7 +2548,9 @@ class FDoubleProperty : public TProperty_Numeric<double>
 {
 	DECLARE_FIELD_API(FDoubleProperty, TProperty_Numeric<double>, CASTCLASS_FDoubleProperty, UE_API)
 
-	UE_API FDoubleProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FDoubleProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FDoubleProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FDoubleProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FDoubleProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2523,7 +2570,7 @@ class FDoubleProperty : public TProperty_Numeric<double>
 	UE_API explicit FDoubleProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA
 
-	UE_API virtual bool Identical(const void* A, const void* B, uint32 PortFlags) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
 
 protected:
 
@@ -2562,7 +2609,9 @@ private:
 
 public:
 
-	UE_API FBoolProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FBoolProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FBoolProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FBoolProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FBoolProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2607,12 +2656,12 @@ public:
 
 	// FProperty interface.
 	UE_API virtual void LinkInternal(FArchive& Ar) override;
-	UE_API virtual bool Identical( const void* A, const void* B, uint32 PortFlags ) const override;
-	UE_API virtual void SerializeItem( FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
-	UE_API virtual bool NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData = NULL ) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
+	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
+	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData = nullptr) const override;
 protected:
-	UE_API virtual void ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual void ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const override;
 public:
 	UE_API virtual void CopyValuesInternal( void* Dest, void const* Src, int32 Count ) const override;
 	UE_API virtual void ClearValueInternal( void* Data ) const override;
@@ -2730,7 +2779,9 @@ public:
 	// Variables.
 	TObjectPtr<class UClass> PropertyClass;
 
-	UE_API FObjectPropertyBase(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FObjectPropertyBase(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FObjectPropertyBase constructor with InObjectFlags is deprecated, remove that parameter.")
+	FObjectPropertyBase(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FObjectPropertyBase(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled-in properties
@@ -2742,12 +2793,9 @@ public:
 
 #if UE_WITH_CONSTINIT_UOBJECT
 protected:
-	explicit consteval FObjectPropertyBase(
-		UE::CodeGen::ConstInit::FPropertyParams InBaseParams, 
-		UClass* InPropertyClass
-	)
+	explicit consteval FObjectPropertyBase(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UClass> InPropertyClass)
 		: Super(InBaseParams)
-		, PropertyClass(ConstEval, InPropertyClass)
+		, PropertyClass(InPropertyClass)
 	{
 	}
 public:
@@ -2760,19 +2808,21 @@ public:
 	// UObject interface
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	UE_API virtual void BeginDestroy() override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface
 	UE_API virtual void PostDuplicate(const FField& InField) override;
 
 	// FProperty interface
-	UE_API virtual bool Identical( const void* A, const void* B, uint32 PortFlags ) const override;
-	UE_API virtual bool NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData = NULL ) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags ) const override;
+	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData = nullptr) const override;
 	virtual bool SupportsNetSharedSerialization() const override { return false; }
 protected:
-	UE_API virtual void ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual void ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 public:
 	UE_API virtual FName GetID() const override;
 	UE_API virtual void InstanceSubobjects( void* Data, void const* DefaultData, TNotNull<UObject*> Owner, struct FObjectInstancingGraph* InstanceGraph ) override;
@@ -2823,7 +2873,7 @@ public:
 	 */
 	UE_API static FString GetExportPath(FTopLevelAssetPath ClassPathName, const FString& ObjectPathName);
 
-	// Helper method for sharing code with FObjectPtrProperty even though one doesn't inherit from the other
+	// Helper method for deep comparing objects
 	UE_API static bool StaticIdentical(UObject* A, UObject* B, uint32 PortFlags);
 
 	virtual UObject* LoadObjectPropertyValue(const void* PropertyValueAddress) const
@@ -3016,11 +3066,13 @@ public:
 	{
 	}
 
-	TFObjectPropertyBase(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-		: Super(InOwner, InName, InObjectFlags)
+	TFObjectPropertyBase(FFieldVariant InOwner, const FName& InName)
+		: Super(InOwner, InName)
 	{
 		this->PropertyClass = nullptr;
 	}
+	UE_DEPRECATED(5.8, "TFObjectPropertyBase constructor with InObjectFlags is deprecated, remove that parameter.")
+	TFObjectPropertyBase(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : TFObjectPropertyBase(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled-in properties
@@ -3030,7 +3082,7 @@ public:
 	TFObjectPropertyBase(FFieldVariant InOwner, const UECodeGen_Private::FObjectPropertyParams& Prop)
 		: Super(InOwner, Prop)
 	{
-		this->PropertyClass = Prop.ClassFunc ? Prop.ClassFunc() : nullptr;
+		this->PropertyClass = Prop.ClassFunc ? Prop.ClassFunc(ETypeConstructPhase::Inner) : nullptr;
 	}
 	/**
 	 * Constructor used for constructing compiled-in properties
@@ -3046,10 +3098,7 @@ public:
 
 #if UE_WITH_CONSTINIT_UOBJECT
 protected:
-	explicit consteval TFObjectPropertyBase(
-		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
-		UClass* InPropertyClass
-	)
+	explicit consteval TFObjectPropertyBase(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UClass> InPropertyClass)
 		: Super(InBaseParams, InPropertyClass)
 	{
 	}
@@ -3087,7 +3136,9 @@ class FObjectProperty : public TFObjectPropertyBase<TObjectPtr<UObject>>
 {
 	DECLARE_FIELD_API(FObjectProperty, TFObjectPropertyBase<TObjectPtr<UObject>>, CASTCLASS_FObjectProperty, UE_API)
 
-	UE_API FObjectProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FObjectProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FObjectProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FObjectProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FObjectProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -3097,7 +3148,7 @@ class FObjectProperty : public TFObjectPropertyBase<TObjectPtr<UObject>>
 	UE_API FObjectProperty(FFieldVariant InOwner, const UECodeGen_Private::FObjectPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* PropertyClass)
+	explicit consteval FObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UClass> PropertyClass)
 		: Super(InBaseParams, PropertyClass)
 	{
 	}
@@ -3113,12 +3164,12 @@ class FObjectProperty : public TFObjectPropertyBase<TObjectPtr<UObject>>
 	// End of UHT interface
 
 	// FProperty interface
-	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
+	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8>* MetaData = nullptr) const override;
+	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData = nullptr) const override;
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	UE_API virtual void EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath) override;
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 	UE_API virtual EConvertFromTypeResult ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults) override;
 	UE_API virtual bool AllowCrossLevel() const override;
 private:
@@ -3131,7 +3182,7 @@ public:
 	UE_API virtual void CopyCompleteValueFromScriptVM( void* Dest, void const* Src ) const override;
 	UE_API virtual void CopyCompleteValueToScriptVM_InContainer( void* OutValue, void const* InContainer ) const override;
 	UE_API virtual void CopyCompleteValueFromScriptVM_InContainer( void* OutContainer, void const* InValue ) const override;
-	UE_API virtual bool Identical(const void* A, const void* B, uint32 PortFlags) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
 	// End of FProperty interface
 
 	// FObjectPropertyBase interface
@@ -3195,8 +3246,6 @@ public:
 	UE_API virtual void EmitIntrusiveOptionalReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath) override;
 };
 
-using FObjectPtrProperty UE_DEPRECATED(5.4, "FObjectPtrProperty is deprecated using FObjectProperty instead.")  = FObjectProperty;
-
 //
 // Describes a reference variable to another object which may be nil, and may turn nil at any point
 //
@@ -3204,7 +3253,9 @@ class FWeakObjectProperty : public TFObjectPropertyBase<FWeakObjectPtr>
 {
 	DECLARE_FIELD_API(FWeakObjectProperty, TFObjectPropertyBase<FWeakObjectPtr>, CASTCLASS_FWeakObjectProperty, UE_API)
 
-	UE_API FWeakObjectProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FWeakObjectProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FWeakObjectProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FWeakObjectProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FWeakObjectProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -3214,7 +3265,7 @@ class FWeakObjectProperty : public TFObjectPropertyBase<FWeakObjectPtr>
 	UE_API FWeakObjectProperty(FFieldVariant InOwner, const UECodeGen_Private::FWeakObjectPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FWeakObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* PropertyClass)
+	explicit consteval FWeakObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UClass> PropertyClass)
 		: Super(InBaseParams, PropertyClass)
 	{
 	}
@@ -3230,10 +3281,10 @@ class FWeakObjectProperty : public TFObjectPropertyBase<FWeakObjectPtr>
 	// End of UHT interface
 
 	// FProperty interface
-	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
+	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_API virtual bool Identical(const void* A, const void* B, uint32 PortFlags) const override;
-	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8>* MetaData = nullptr) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
+	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData = nullptr) const override;
 #endif
 protected:
 	UE_API virtual void LinkInternal(FArchive& Ar) override;
@@ -3269,7 +3320,9 @@ class FLazyObjectProperty : public TFObjectPropertyBase<FLazyObjectPtr>
 {
 	DECLARE_FIELD_API(FLazyObjectProperty, TFObjectPropertyBase<FLazyObjectPtr>, CASTCLASS_FLazyObjectProperty, UE_API)
 
-	UE_API FLazyObjectProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FLazyObjectProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FLazyObjectProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FLazyObjectProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FLazyObjectProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -3283,7 +3336,7 @@ class FLazyObjectProperty : public TFObjectPropertyBase<FLazyObjectPtr>
 #endif // WITH_EDITORONLY_DATA
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FLazyObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* PropertyClass)
+	explicit consteval FLazyObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UClass> PropertyClass)
 		: Super(InBaseParams, PropertyClass)
 	{
 	}
@@ -3296,8 +3349,8 @@ class FLazyObjectProperty : public TFObjectPropertyBase<FLazyObjectPtr>
 
 	// FProperty interface
 	UE_API virtual FName GetID() const override;
-	UE_API virtual bool Identical( const void* A, const void* B, uint32 PortFlags ) const override;
-	UE_API virtual void SerializeItem( FStructuredArchive::FSlot Slot, void* Value, void const* Defaults ) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
+	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
 	UE_API virtual void CopySingleValueToScriptVM( void* Dest, void const* Src ) const override;
 	UE_API virtual void CopySingleValueFromScriptVM( void* Dest, void const* Src ) const override;
 	UE_API virtual void CopyCompleteValueToScriptVM( void* Dest, void const* Src ) const override;
@@ -3331,7 +3384,9 @@ class FSoftObjectProperty : public TFObjectPropertyBase<FSoftObjectPtr>
 {
 	DECLARE_FIELD_API(FSoftObjectProperty, TFObjectPropertyBase<FSoftObjectPtr>, CASTCLASS_FSoftObjectProperty, UE_API)
 
-	UE_API FSoftObjectProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FSoftObjectProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FSoftObjectProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FSoftObjectProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FSoftObjectProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled-in properties
@@ -3349,7 +3404,7 @@ class FSoftObjectProperty : public TFObjectPropertyBase<FSoftObjectPtr>
 	UE_API FSoftObjectProperty(FFieldVariant InOwner, const UECodeGen_Private::FObjectPropertyParamsWithoutClass& Prop, UClass* InClass);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FSoftObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* PropertyClass)
+	explicit consteval FSoftObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UClass> PropertyClass)
 		: Super(InBaseParams, PropertyClass)
 	{
 	}
@@ -3365,13 +3420,13 @@ class FSoftObjectProperty : public TFObjectPropertyBase<FSoftObjectPtr>
 
 	// FProperty interface
 	UE_API virtual FName GetID() const override;
-	UE_API virtual bool Identical( const void* A, const void* B, uint32 PortFlags ) const override;
-	UE_API virtual void SerializeItem( FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
-	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData = NULL) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
+	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
+	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData = nullptr) const override;
 protected:
 	UE_API virtual void LinkInternal(FArchive& Ar) override;
-	UE_API virtual void ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual void ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 public:
 	UE_API virtual EConvertFromTypeResult ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults) override;
 	// End of FProperty interface
@@ -3415,7 +3470,9 @@ class FClassProperty : public FObjectProperty
 	TObjectPtr<class UClass> MetaClass;
 public:
 
-	UE_API FClassProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FClassProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FClassProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FClassProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FClassProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -3425,9 +3482,13 @@ public:
 	UE_API FClassProperty(FFieldVariant InOwner, const UECodeGen_Private::FClassPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FClassProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* InPropertyClass, UClass* InMetaClass)
+	explicit consteval FClassProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		UE::CodeGen::ConstInit::TObjectRefParam<UClass> InPropertyClass,
+		UE::CodeGen::ConstInit::TObjectRefParam<UClass> InMetaClass
+	)
 		: Super(InBaseParams, InPropertyClass)
-		, MetaClass(ConstEval, InMetaClass)
+		, MetaClass(InMetaClass)
 	{
 	}
 #endif
@@ -3439,7 +3500,9 @@ public:
 	// UObject interface
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	UE_API virtual void BeginDestroy() override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field Interface
@@ -3451,9 +3514,9 @@ public:
 	// End of UHT interface
 
 	// FProperty interface
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 	UE_API virtual bool SameType(const FProperty* Other) const override;
-	UE_API virtual bool Identical( const void* A, const void* B, uint32 PortFlags ) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags ) const override;
 #if WITH_EDITORONLY_DATA
 	UE_API virtual void AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnly) const override;
 #endif
@@ -3476,7 +3539,7 @@ public:
 #endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 };
 
-using FClassPtrProperty UE_DEPRECATED(5.4, "FClassPtrProperty is deprecated use FClassProperty instead.") = FClassProperty;
+
 /*-----------------------------------------------------------------------------
 	FSoftClassProperty.
 -----------------------------------------------------------------------------*/
@@ -3492,7 +3555,9 @@ class FSoftClassProperty : public FSoftObjectProperty
 	TObjectPtr<class UClass> MetaClass;
 public:
 
-	UE_API FSoftClassProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FSoftClassProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FSoftClassProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FSoftClassProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FSoftClassProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -3502,9 +3567,13 @@ public:
 	UE_API FSoftClassProperty(FFieldVariant InOwner, const UECodeGen_Private::FSoftClassPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FSoftClassProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* ClassClass, UClass* InMetaClass)
+	explicit consteval FSoftClassProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		UE::CodeGen::ConstInit::TObjectRefParam<UClass> ClassClass,
+		UE::CodeGen::ConstInit::TObjectRefParam<UClass> InMetaClass
+	)
 		: Super(InBaseParams, ClassClass)
-		, MetaClass(ConstEval, InMetaClass)
+		, MetaClass(InMetaClass)
 	{
 	}
 #endif
@@ -3524,7 +3593,9 @@ public:
 	// UObject interface
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	UE_API virtual void BeginDestroy() override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// FProperty interface
@@ -3568,7 +3639,9 @@ public:
 	typedef Super::TTypeFundamentals TTypeFundamentals;
 	typedef TTypeFundamentals::TCppType TCppType;
 
-	UE_API FInterfaceProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FInterfaceProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FInterfaceProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FInterfaceProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FInterfaceProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -3578,9 +3651,9 @@ public:
 	UE_API FInterfaceProperty(FFieldVariant InOwner, const UECodeGen_Private::FInterfacePropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FInterfaceProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* InInterfaceClass)
+	explicit consteval FInterfaceProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UClass> InInterfaceClass)
 		: Super(InBaseParams)
-		, InterfaceClass(ConstEval, InInterfaceClass)
+		, InterfaceClass(InInterfaceClass)
 	{
 	}
 #endif
@@ -3599,13 +3672,13 @@ public:
 
 	// FProperty interface
 	UE_API virtual void LinkInternal(FArchive& Ar) override;
-	UE_API virtual bool Identical( const void* A, const void* B, uint32 PortFlags ) const override;
-	UE_API virtual void SerializeItem( FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
-	UE_API virtual bool NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData = NULL ) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
+	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
+	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData = nullptr) const override;
 	virtual bool SupportsNetSharedSerialization() const override { return false; }
 protected:
-	UE_API virtual void ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual void ExportText_Internal( FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 public:
 	UE_API virtual bool ContainsObjectReference(TArray<const FStructProperty*>& EncounteredStructProps, EPropertyObjectReferenceType InReferenceType = EPropertyObjectReferenceType::Strong) const override;
 	UE_API virtual bool SameType(const FProperty* Other) const override;
@@ -3617,8 +3690,10 @@ public:
 	// UObject interface
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath) override;
-	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	/**
@@ -3652,7 +3727,9 @@ public:
 	typedef Super::TTypeFundamentals TTypeFundamentals;
 	typedef TTypeFundamentals::TCppType TCppType;
 
-	UE_API FNameProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FNameProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FNameProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FNameProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FNameProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -3674,8 +3751,8 @@ public:
 
 	// FProperty interface
 protected:
-	UE_API virtual void ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual void ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 public:
 	UE_API virtual EConvertFromTypeResult ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults) override;
 	UE_API uint32 GetValueTypeHashInternal(const void* Src) const override;
@@ -3692,9 +3769,7 @@ public:
 
 using FFreezableScriptArray = TScriptArray<TMemoryImageAllocator<DEFAULT_ALIGNMENT>>;
 
-#if !PLATFORM_ANDROID || !PLATFORM_32BITS
-	static_assert(sizeof(FScriptArray) == sizeof(FFreezableScriptArray) && alignof(FScriptArray) == alignof(FFreezableScriptArray), "FScriptArray and FFreezableScriptArray are expected to be layout-compatible");
-#endif
+static_assert(sizeof(FScriptArray) == sizeof(FFreezableScriptArray) && alignof(FScriptArray) == alignof(FFreezableScriptArray), "FScriptArray and FFreezableScriptArray are expected to be layout-compatible");
 
 class FScriptArrayHelper;
 
@@ -3718,7 +3793,9 @@ public:
 	using TTypeFundamentals = Super::TTypeFundamentals;
 	using TCppType = TTypeFundamentals::TCppType;
 
-	UE_API FArrayProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags, EArrayPropertyFlags InArrayPropertyFlags=EArrayPropertyFlags::None);
+	UE_API FArrayProperty(FFieldVariant InOwner, const FName& InName, EArrayPropertyFlags InArrayPropertyFlags=EArrayPropertyFlags::None);
+	UE_DEPRECATED(5.8, "FArrayProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FArrayProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags, EArrayPropertyFlags InArrayPropertyFlags=EArrayPropertyFlags::None) : FArrayProperty(InOwner, InName, InArrayPropertyFlags) {}
 
 	/** 
 	 * Constructor used for constructing compiled in properties
@@ -3748,6 +3825,9 @@ public:
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface
@@ -3764,12 +3844,12 @@ public:
 	UE_API virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const  override;
 	UE_API virtual FString GetCPPType( FString* ExtendedTypeText, uint32 CPPExportFlags ) const override;
 	UE_API virtual void LinkInternal(FArchive& Ar) override;
-	UE_API virtual bool Identical( const void* A, const void* B, uint32 PortFlags ) const override;
-	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
-	UE_API virtual bool NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData = NULL ) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
+	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
+	UE_API virtual bool NetSerializeItem( FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData = NULL ) const override;
 protected:
-	UE_API virtual void ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual void ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 	UE_API virtual bool ContainsClearOnFinishDestroyInternal(TArray<const FStructProperty*>& EncounteredStructProps) const override;
 	UE_API virtual void FinishDestroyInternal(void* Data) const override;
 public:
@@ -3777,8 +3857,6 @@ public:
 	{
 		if (EnumHasAnyFlags(ArrayFlags, EArrayPropertyFlags::UsesMemoryImageAllocator))
 		{
-			checkf(!PLATFORM_ANDROID || !PLATFORM_32BITS, TEXT("FFreezableScriptArray is not supported on Android 32 bit platform"));
-
 			for (int32 i = 0; i < this->ArrayDim; ++i)
 			{
 				new ((uint8*)Dest + i * static_cast<size_t>(this->GetElementSize())) FFreezableScriptArray;
@@ -3819,7 +3897,7 @@ public:
 	UE_API FString GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPExportFlags, const FString& InnerTypeText, const FString& InInnerExtendedTypeText) const;
 
 	/** Called by ExportText_Internal, but can also be used by a non-ArrayProperty whose ArrayDim is > 1. */
-	UE_API static void ExportTextInnerItem(FString& ValueStr, const FProperty* Inner, const void* PropertyValue, int32 PropertySize, const void* DefaultValue, int32 DefaultSize, UObject* Parent = nullptr, int32 PortFlags = 0, UObject* ExportRootScope = nullptr);
+	UE_API static void ExportTextInnerItem(FString& ValueStr, const FProperty* Inner, const void* PropertyValue, int32 NumElements, const void* DefaultValue, int32 DefaultSize, UObject* Parent = nullptr, int32 PortFlags = 0, UObject* ExportRootScope = nullptr);
 
 	/** Called by ImportTextItem, but can also be used by a non-ArrayProperty whose ArrayDim is > 1. ArrayHelper should be supplied by ArrayProperties and nullptr for fixed-size arrays. */
 	UE_API static const TCHAR* ImportTextInnerItem(const TCHAR* Buffer, const FProperty* Inner, void* Data, int32 PortFlags, UObject* OwnerObject, FScriptArrayHelper* ArrayHelper = nullptr, FOutputDevice* ErrorText = (FOutputDevice*)GWarn);
@@ -3866,7 +3944,9 @@ public:
 	using TTypeFundamentals = Super::TTypeFundamentals;
 	using TCppType = TTypeFundamentals::TCppType;
 
-	UE_API FMapProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags, EMapPropertyFlags InMapFlags=EMapPropertyFlags::None);
+	UE_API FMapProperty(FFieldVariant InOwner, const FName& InName, EMapPropertyFlags InMapFlags=EMapPropertyFlags::None);
+	UE_DEPRECATED(5.8, "FMapProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FMapProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags, EMapPropertyFlags InMapFlags=EMapPropertyFlags::None) : FMapProperty(InOwner, InName, InMapFlags) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -3906,6 +3986,9 @@ public:
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field Interface
@@ -3921,12 +4004,12 @@ public:
 	UE_API virtual FString GetCPPMacroType(FString& ExtendedTypeText) const  override;
 	UE_API virtual FString GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlags) const override;
 	UE_API virtual void LinkInternal(FArchive& Ar) override;
-	UE_API virtual bool Identical(const void* A, const void* B, uint32 PortFlags) const override;
-	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
-	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData = NULL) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
+	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
+	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData = NULL) const override;
 protected:
-	UE_API virtual void ExportText_Internal(FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual void ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 	UE_API virtual bool ContainsClearOnFinishDestroyInternal(TArray<const FStructProperty*>& EncounteredStructProps) const override;
 	UE_API virtual void FinishDestroyInternal(void* Data) const override;
 public:
@@ -4036,7 +4119,9 @@ public:
 	using TTypeFundamentals = Super::TTypeFundamentals;
 	using TCppType = TTypeFundamentals::TCppType;
 
-	UE_API FSetProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FSetProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FSetProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FSetProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FSetProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -4070,6 +4155,9 @@ public:
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface
@@ -4085,12 +4173,12 @@ public:
 	UE_API virtual FString GetCPPMacroType(FString& ExtendedTypeText) const  override;
 	UE_API virtual FString GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlags) const override;
 	UE_API virtual void LinkInternal(FArchive& Ar) override;
-	UE_API virtual bool Identical(const void* A, const void* B, uint32 PortFlags) const override;
-	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
-	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData = NULL) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
+	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
+	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData = NULL) const override;
 protected:
-	UE_API virtual void ExportText_Internal(FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual void ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 	UE_API virtual bool ContainsClearOnFinishDestroyInternal(TArray<const FStructProperty*>& EncounteredStructProps) const override;
 	UE_API virtual void FinishDestroyInternal(void* Data) const override;
 public:
@@ -4634,12 +4722,6 @@ struct TScriptContainerIterator
 	int32 GetLogicalIndex() const
 	{
 		return LogicalIndex;
-	}
-
-	UE_DEPRECATED(5.4, "Use Iterator directly, GetInternalIndex or GetLogicalIndex instead.")
-	int32 operator*() const
-	{
-		return InternalIndex;
 	}
 
 private:
@@ -6309,7 +6391,9 @@ class FStructProperty : public FProperty
 	// Variables.
 	TObjectPtr<class UScriptStruct> Struct;
 public:
-	UE_API FStructProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FStructProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FStructProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FStructProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FStructProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -6319,9 +6403,13 @@ public:
 	UE_API FStructProperty(FFieldVariant InOwner, const UECodeGen_Private::FStructPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FStructProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, int32 StructSize, UScriptStruct* InScriptStruct)
+	explicit consteval FStructProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		int32 StructSize,
+		UE::CodeGen::ConstInit::TObjectRefParam<UScriptStruct> InScriptStruct
+	)
 		: Super(InBaseParams.SetElementSize(StructSize))
-		, Struct(ConstEval, InScriptStruct)
+		, Struct(InScriptStruct)
 	{
 	}
 #endif
@@ -6334,6 +6422,9 @@ public:
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface
@@ -6343,13 +6434,13 @@ public:
 	UE_API virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const  override;
 	UE_API virtual FString GetCPPType( FString* ExtendedTypeText, uint32 CPPExportFlags ) const override;
 	UE_API virtual void LinkInternal(FArchive& Ar) override;
-	UE_API virtual bool Identical( const void* A, const void* B, uint32 PortFlags ) const override;
-	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
-	UE_API virtual bool NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData = NULL ) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags ) const override;
+	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
+	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData = nullptr) const override;
 	UE_API virtual bool SupportsNetSharedSerialization() const override;
 protected:
-	UE_API virtual void ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual void ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 	UE_API virtual bool ContainsClearOnFinishDestroyInternal(TArray<const FStructProperty*>& EncounteredStructProps) const override;
 	UE_API virtual void FinishDestroyInternal(void* Data) const override;
 public:
@@ -6404,7 +6495,9 @@ public:
 	using TTypeFundamentals = Super::TTypeFundamentals;
 	using TCppType = TTypeFundamentals::TCppType;
 
-	UE_API FDelegateProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FDelegateProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FDelegateProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FDelegateProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FDelegateProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -6414,9 +6507,9 @@ public:
 	UE_API FDelegateProperty(FFieldVariant InOwner, const UECodeGen_Private::FDelegatePropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FDelegateProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UFunction* InSignatureFunction)
+	explicit consteval FDelegateProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UFunction> InSignatureFunction)
 		: Super(InBaseParams)
-		, SignatureFunction(ConstEval, InSignatureFunction)
+		, SignatureFunction(InSignatureFunction)
 	{
 	}
 #endif
@@ -6428,7 +6521,9 @@ public:
 	// UObject interface
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	UE_API virtual void BeginDestroy() override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface
@@ -6436,12 +6531,12 @@ public:
 
 	// FProperty interface
 	UE_API virtual FString GetCPPType( FString* ExtendedTypeText, uint32 CPPExportFlags ) const override;
-	UE_API virtual bool Identical( const void* A, const void* B, uint32 PortFlags ) const override;
-	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
-	UE_API virtual bool NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData = NULL ) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags ) const override;
+	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
+	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData = nullptr) const override;
 protected:
-	UE_API virtual void ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual void ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 public:
 	UE_API virtual bool ContainsObjectReference(TArray<const FStructProperty*>& EncounteredStructProps, EPropertyObjectReferenceType InReferenceType = EPropertyObjectReferenceType::Strong) const override;
 	UE_API virtual void InstanceSubobjects( void* Data, void const* DefaultData, TNotNull<UObject*> Owner, struct FObjectInstancingGraph* InstanceGraph ) override;
@@ -6469,7 +6564,9 @@ class FMulticastDelegateProperty : public FProperty
 
 public:
 
-	UE_API FMulticastDelegateProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FMulticastDelegateProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FMulticastDelegateProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FMulticastDelegateProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FMulticastDelegateProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -6479,9 +6576,9 @@ public:
 	UE_API FMulticastDelegateProperty(FFieldVariant InOwner, const UECodeGen_Private::FMulticastDelegatePropertyParams& Prop, EPropertyFlags AdditionalPropertyFlags = CPF_None);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FMulticastDelegateProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UFunction* InSignatureFunction)
+	explicit consteval FMulticastDelegateProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UFunction> InSignatureFunction)
 		: Super(InBaseParams)
-		, SignatureFunction(ConstEval, InSignatureFunction)
+		, SignatureFunction(InSignatureFunction)
 	{
 	}
 #endif
@@ -6492,8 +6589,10 @@ public:
 
 	// UObject interface
 	UE_API virtual void Serialize( FArchive& Ar ) override;
-	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface
@@ -6501,10 +6600,10 @@ public:
 
 	// FProperty interface
 	UE_API virtual FString GetCPPType( FString* ExtendedTypeText, uint32 CPPExportFlags ) const override;
-	UE_API virtual bool Identical( const void* A, const void* B, uint32 PortFlags ) const override;
-	UE_API virtual bool NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData = NULL ) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
+	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData = nullptr) const override;
 protected:
-	UE_API virtual void ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
+	UE_API virtual void ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
 public:
 	UE_API virtual bool ContainsObjectReference(TArray<const FStructProperty*>& EncounteredStructProps, EPropertyObjectReferenceType InReferenceType = EPropertyObjectReferenceType::Strong) const override;
 	UE_API virtual void InstanceSubobjects( void* Data, void const* DefaultData, TNotNull<UObject*> Owner, struct FObjectInstancingGraph* InstanceGraph ) override;
@@ -6539,17 +6638,19 @@ public:
 	typedef TProperty<InTCppType, FMulticastDelegateProperty> Super;
 	typedef InTCppType TCppType;
 	typedef typename Super::TTypeFundamentals TTypeFundamentals;
-	TProperty_MulticastDelegate(FFieldVariant InOwner, const FName& InName, UFunction* InSignatureFunction = nullptr)
+	TProperty_MulticastDelegate(FFieldVariant InOwner, const FName& InName, UFunction* InSignatureFunction)
 		: Super(InOwner, InName)
 	{
 		this->SignatureFunction = InSignatureFunction;
 	}
 
-	TProperty_MulticastDelegate(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-		: Super(InOwner, InName, InObjectFlags)
+	TProperty_MulticastDelegate(FFieldVariant InOwner, const FName& InName)
+		: Super(InOwner, InName)
 	{
 		this->SignatureFunction = nullptr;
 	}
+	UE_DEPRECATED(5.8, "TProperty_MulticastDelegate constructor with InObjectFlags is deprecated, remove that parameter.")
+	TProperty_MulticastDelegate(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : TProperty_MulticastDelegate(InOwner, InName) {}
 
 	TProperty_MulticastDelegate(EInternal InInernal, FFieldClass* InClass)
 		: Super(EC_InternalUseOnlyConstructor, InClass)
@@ -6564,11 +6665,11 @@ public:
 	TProperty_MulticastDelegate(FFieldVariant InOwner, const UECodeGen_Private::FMulticastDelegatePropertyParams& Prop)
 		: Super(InOwner, Prop)
 	{
-		this->SignatureFunction = Prop.SignatureFunctionFunc ? Prop.SignatureFunctionFunc() : nullptr;
+		this->SignatureFunction = Prop.SignatureFunctionFunc ? Prop.SignatureFunctionFunc(ETypeConstructPhase::Inner) : nullptr;
 	}
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval TProperty_MulticastDelegate(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UFunction* InSignatureFunction)
+	explicit consteval TProperty_MulticastDelegate(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UFunction> InSignatureFunction)
 		: Super(InBaseParams, InSignatureFunction)
 	{
 	}
@@ -6595,10 +6696,12 @@ class FMulticastInlineDelegateProperty : public TProperty_MulticastDelegate<FMul
 
 public:
 
-	FMulticastInlineDelegateProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-		: TProperty_MulticastDelegate(InOwner, InName, InObjectFlags)
+	FMulticastInlineDelegateProperty(FFieldVariant InOwner, const FName& InName)
+		: TProperty_MulticastDelegate(InOwner, InName)
 	{
 	}
+	UE_DEPRECATED(5.8, "FMulticastInlineDelegateProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FMulticastInlineDelegateProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FMulticastInlineDelegateProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -6608,7 +6711,10 @@ public:
 	UE_API FMulticastInlineDelegateProperty(FFieldVariant InOwner, const UECodeGen_Private::FMulticastDelegatePropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FMulticastInlineDelegateProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UFunction* InSignatureFunction)
+	explicit consteval FMulticastInlineDelegateProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		UE::CodeGen::ConstInit::TObjectRefParam<UFunction> InSignatureFunction
+	)
 		: Super(InBaseParams, InSignatureFunction)
 	{
 	}
@@ -6622,8 +6728,8 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 	// FProperty interface
-	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 	// End of FProperty interface
 
 	// FMulticastDelegateProperty interface
@@ -6645,10 +6751,12 @@ class FMulticastSparseDelegateProperty : public TProperty_MulticastDelegate<FSpa
 
 public:
 
-	FMulticastSparseDelegateProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-		: TProperty_MulticastDelegate(InOwner, InName, InObjectFlags)
+	FMulticastSparseDelegateProperty(FFieldVariant InOwner, const FName& InName)
+		: TProperty_MulticastDelegate(InOwner, InName)
 	{
 	}
+	UE_DEPRECATED(5.8, "FMulticastSparseDelegateProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FMulticastSparseDelegateProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FMulticastSparseDelegateProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -6658,7 +6766,10 @@ public:
 	UE_API FMulticastSparseDelegateProperty(FFieldVariant InOwner, const UECodeGen_Private::FMulticastDelegatePropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FMulticastSparseDelegateProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UFunction* InSignatureFunction)
+	explicit consteval FMulticastSparseDelegateProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		UE::CodeGen::ConstInit::TObjectRefParam<UFunction> InSignatureFunction
+	)
 		: Super(InBaseParams, InSignatureFunction)
 	{
 	}
@@ -6672,8 +6783,8 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 	// FProperty interface
-	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 	UE_API virtual bool LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTag* Tag = nullptr) override;
 	// End of FProperty interface
 
@@ -7380,7 +7491,7 @@ T* FindFieldChecked( const UStruct* Scope, FName FieldName )
 			}
 		}
 	
-		UE_LOG( LogType, Fatal, TEXT("Failed to find %s %s in %s"), *T::StaticClass()->GetName(), *FieldName.ToString(), *InitialScope->GetFullName() );
+		UE_LOGF( LogType, Fatal, "Failed to find %ls %ls in %ls", *T::StaticClass()->GetName(), *FieldName.ToString(), *InitialScope->GetFullName() );
 	}
 
 	return NULL;

@@ -4,7 +4,7 @@ uint {DataInterfaceName}_NumVertices;
 uint {DataInterfaceName}_NumBoneInfluences;
 uint {DataInterfaceName}_InputWeightStride;
 uint {DataInterfaceName}_InputWeightIndexSize;
-Buffer<float4> {DataInterfaceName}_BoneMatrices;
+FCompressedBoneTransformBuffer {DataInterfaceName}_BoneMatrices;
 Buffer<float4> {DataInterfaceName}_BoneQuats;
 Buffer<uint> {DataInterfaceName}_InputWeightStream;
 Buffer<uint> {DataInterfaceName}_InputWeightLookupStream;
@@ -30,8 +30,7 @@ float4 GetBlendWeights_{DataInterfaceName}(uint StreamOffset, uint ExtraInfluenc
 
 float3x4 GetBoneMatrix_{DataInterfaceName}(uint BoneIndex)
 {
-	uint BufferIndex = BoneIndex * 3;
-	return float3x4({DataInterfaceName}_BoneMatrices[BufferIndex], {DataInterfaceName}_BoneMatrices[BufferIndex + 1], {DataInterfaceName}_BoneMatrices[BufferIndex + 2]);
+	return LoadCompressedBoneTransformTransposed({DataInterfaceName}_BoneMatrices, 0, BoneIndex);
 }
 
 uint ReadNumBones_{DataInterfaceName}(uint VertexIndex)

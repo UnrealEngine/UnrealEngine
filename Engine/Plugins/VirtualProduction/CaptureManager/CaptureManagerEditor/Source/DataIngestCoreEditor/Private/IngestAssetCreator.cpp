@@ -7,6 +7,7 @@
 #include "AssetToolsModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "FileHelpers.h"
 #include "ImgMediaSource.h"
 #include "Sound/SoundWave.h"
 #include "AssetImportTask.h"
@@ -217,7 +218,7 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(const TArray<FCreateAssets
 				FString AudioAssetName = AudioClipData.Name;
 				if (USoundWave* Asset = GetAssetIfExists<USoundWave>(CreateAssetData.PackagePath, AudioAssetName); Asset != nullptr)
 				{
-					UE_LOG(LogIngestAssetCreator, Display, TEXT("SoundWave asset created successfully"));
+					UE_LOGF(LogIngestAssetCreator, Display, "SoundWave asset created successfully");
 				}
 			}
 		}
@@ -246,7 +247,7 @@ TValueOrError<void, FText> FIngestAssetCreator::CreateTakeAssetViews_GameThread(
 		if (VideoAssetResult.HasError())
 		{
 			ErrorMessages.Add(VideoAssetResult.GetError());
-			UE_LOG(LogIngestAssetCreator, Error, TEXT("Failed to create UImgMediaSource asset for image sequence '%s'"), *(ImageSequence.Name));
+			UE_LOGF(LogIngestAssetCreator, Error, "Failed to create UImgMediaSource asset for image sequence '%ls'", *(ImageSequence.Name));
 			continue;
 		}
 
@@ -264,7 +265,7 @@ TValueOrError<void, FText> FIngestAssetCreator::CreateTakeAssetViews_GameThread(
 		if (DepthAssetResult.HasError())
 		{
 			ErrorMessages.Add(DepthAssetResult.GetError());
-			UE_LOG(LogIngestAssetCreator, Error, TEXT("Failed to create UImgMediaSource asset for depth sequence '%s'"), *(DepthSequence.Name));
+			UE_LOGF(LogIngestAssetCreator, Error, "Failed to create UImgMediaSource asset for depth sequence '%ls'", *(DepthSequence.Name));
 			continue;
 		}
 
@@ -292,7 +293,7 @@ TValueOrError<TObjectPtr<UImgMediaSource>, FText> FIngestAssetCreator::CreateIma
 	if (TObjectPtr<UImgMediaSource> ExistingImageSequenceAsset = GetAssetIfExists<UImgMediaSource>(InPackagePath, InImageSequenceData.AssetName))
 	{	
 		FText ErrorText = FText::Format(LOCTEXT("IngestAssetCreatorError_ImgMediaAlreadyExists", "Failed to create UImgMediaSource '{0}'. Asset with name '{1}' already exists at package path '{2}'"), FText::FromString(InImageSequenceData.AssetName), FText::FromString(InImageSequenceData.AssetName), FText::FromString(InPackagePath));		
-		UE_LOG(LogIngestAssetCreator, Error, TEXT("%s"), *ErrorText.ToString());
+		UE_LOGF(LogIngestAssetCreator, Error, "%ls", *ErrorText.ToString());
 		return MakeError(MoveTemp(ErrorText));
 	}
 	
@@ -300,7 +301,7 @@ TValueOrError<TObjectPtr<UImgMediaSource>, FText> FIngestAssetCreator::CreateIma
 	if (!ImageSequenceAsset)
 	{
 		FText ErrorText = FText::Format(LOCTEXT("IngestAssetCreatorError_FailedToCreateImgMedia", "Failed to create UImgMediaSource '{0}'"), FText::FromString(InImageSequenceData.AssetName));
-		UE_LOG(LogIngestAssetCreator, Error, TEXT("%s"), *ErrorText.ToString());
+		UE_LOGF(LogIngestAssetCreator, Error, "%ls", *ErrorText.ToString());
 		return MakeError(MoveTemp(ErrorText));
 	}
 
@@ -379,10 +380,10 @@ void FIngestAssetCreator::StampWithTakeMetadataTimecode(const FCreateAssetsData:
 		}
 		else
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogIngestAssetCreator,
 				Error,
-				TEXT("Audio timecode rate is invalid (%.2f): %s"),
+				"Audio timecode rate is invalid (%.2f): %ls",
 				InAudioClip.TimecodeRate.AsDecimal(),
 				*CreateAssetPathString(InAssetImportTask)
 			);
@@ -390,10 +391,10 @@ void FIngestAssetCreator::StampWithTakeMetadataTimecode(const FCreateAssetsData:
 	}
 	else
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogIngestAssetCreator,
 			Error,
-			TEXT("Audio sample rate is invalid (%d Hz): %s"),
+			"Audio sample rate is invalid (%d Hz): %ls",
 			SampleRate,
 			*CreateAssetPathString(InAssetImportTask)
 		);
@@ -409,7 +410,7 @@ bool FIngestAssetCreator::IsValidAudioTimecodeRate(FFrameRate InTimecodeRate, ui
 
 	if (bIsMissingXmlChunk)
 	{
-		UE_LOG(LogIngestAssetCreator, Warning, TEXT("Timecode rate in the imported audio is %.2f fps, perhaps a missing iXML chunk?"), InTimecodeRate.AsDecimal());
+		UE_LOGF(LogIngestAssetCreator, Warning, "Timecode rate in the imported audio is %.2f fps, perhaps a missing iXML chunk?", InTimecodeRate.AsDecimal());
 	}
 
 	return !(bIsMissingXmlChunk || bTimecodeRateIsDefaulted);
@@ -432,10 +433,10 @@ void FIngestAssetCreator::PrepareSoundWave(const FCreateAssetsData::FAudioData& 
 		{
 			if (InAudioClip.bTimecodePresent)
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogIngestAssetCreator,
 					Warning,
-					TEXT("Timecode is present in the audio file, but we could not determine a valid timecode rate (%s). Falling back to the value extracted from the take metadata (%s): %s"),
+					"Timecode is present in the audio file, but we could not determine a valid timecode rate (%ls). Falling back to the value extracted from the take metadata (%ls): %ls",
 					*CreateTimecodeString(SoundWaveTimecode, SoundWaveTimecodeInfo->TimecodeRate),
 					*CreateTimecodeString(InAudioClip.Timecode, InAudioClip.TimecodeRate),
 					*CreateAssetPathString(InAssetImportTask)
@@ -445,12 +446,11 @@ void FIngestAssetCreator::PrepareSoundWave(const FCreateAssetsData::FAudioData& 
 			}
 			else
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogIngestAssetCreator,
 					Warning,
-					TEXT("Timecode is present in the audio file, but we could not determine a valid timecode rate (%s). This will need to be fixed manually"),
-					*CreateTimecodeString(SoundWaveTimecode, SoundWaveTimecodeInfo->TimecodeRate),
-					*CreateAssetPathString(InAssetImportTask)
+					"Timecode is present in the audio file, but we could not determine a valid timecode rate (%ls). This will need to be fixed manually",
+					*CreateTimecodeString(SoundWaveTimecode, SoundWaveTimecodeInfo->TimecodeRate)
 				);
 			}
 		}
@@ -461,10 +461,10 @@ void FIngestAssetCreator::PrepareSoundWave(const FCreateAssetsData::FAudioData& 
 				// The user supplied a timecode in the take metadata, however the audio already has a valid timecode which we
 				// don't want to overwrite, so we warn the user that we are going to ignore it (Audio/Video alignment should not
 				// be achieved by altering the input data!)
-				UE_LOG(
+				UE_LOGF(
 					LogIngestAssetCreator,
 					Warning,
-					TEXT("Ignoring the timecode extracted from the take metadata (%s), the audio already has timecode (%s): %s"),
+					"Ignoring the timecode extracted from the take metadata (%ls), the audio already has timecode (%ls): %ls",
 					*CreateTimecodeString(InAudioClip.Timecode, InAudioClip.TimecodeRate),
 					*CreateTimecodeString(SoundWaveTimecode, SoundWaveTimecodeInfo->TimecodeRate),
 					*CreateAssetPathString(InAssetImportTask)
@@ -476,10 +476,10 @@ void FIngestAssetCreator::PrepareSoundWave(const FCreateAssetsData::FAudioData& 
 	{
 		// The audio file did not contain timecode which made it into the sound wave during import, however the user
 		// has supplied one in the take metadata, so we update the sound wave to use it.
-		UE_LOG(
+		UE_LOGF(
 			LogIngestAssetCreator,
 			Display,
-			TEXT("Imported audio does not have timecode, using the timecode extracted from the take metadata (%s): %s"),
+			"Imported audio does not have timecode, using the timecode extracted from the take metadata (%ls): %ls",
 			*CreateTimecodeString(InAudioClip.Timecode, InAudioClip.TimecodeRate),
 			*CreateAssetPathString(InAssetImportTask)
 		);
@@ -490,10 +490,10 @@ void FIngestAssetCreator::PrepareSoundWave(const FCreateAssetsData::FAudioData& 
 	if (!OutSoundWave->GetTimecodeInfo())
 	{
 		// Not an invalid state, but warn the user that their audio does not have timecode
-		UE_LOG(
+		UE_LOGF(
 			LogIngestAssetCreator,
 			Warning,
-			TEXT("No audio timecode in sound wave asset: %s"),
+			"No audio timecode in sound wave asset: %ls",
 			*CreateAssetPathString(InAssetImportTask)
 		);
 	}
@@ -501,8 +501,8 @@ void FIngestAssetCreator::PrepareSoundWave(const FCreateAssetsData::FAudioData& 
 
 #define CHECK_UOBJECT_RET(Obj, Name) if (!Obj) { return MakeError(FAssetCreationError(FText::Format(LOCTEXT("CheckError_AssetNotFound", "Asset doesn't exist: {0}"), FText::FromString(Name)), EAssetCreationError::NotFound)); }
 #define CHECK_RET(Condition, Message) if (!(Condition)) { return MakeError(FAssetCreationError(FText::Format(LOCTEXT("CheckError_IngestResultError", "Checking ingest result failed: {0}"), Message))); }
-#define CHECK_UOBJECT_WARN(Obj, Name) if (!Obj) { UE_LOG(LogIngestAssetCreator, Warning, TEXT("Asset doesn't exist: %s"), *Name); }
-#define CHECK_WARN(Condition, Message) if (!(Condition)) { UE_LOG(LogIngestAssetCreator, Warning, TEXT("Checking ingest result failed: %s"), *Message.ToString()); }
+#define CHECK_UOBJECT_WARN(Obj, Name) if (!Obj) { UE_LOGF(LogIngestAssetCreator, Warning, "Asset doesn't exist: %ls", *Name); }
+#define CHECK_WARN(Condition, Message) if (!(Condition)) { UE_LOGF(LogIngestAssetCreator, Warning, "Checking ingest result failed: %ls", *Message.ToString()); }
 
 void FIngestAssetCreator::VerifyIngestedData_GameThread(const TArray<FCreateAssetsData>& InCreateAssetsData,
 														const TArray<FCaptureDataAssetInfo>& InCreatedTakes,
@@ -573,8 +573,8 @@ void FIngestAssetCreator::VerifyIngestedData_GameThread(const TArray<FCreateAsse
 
 					if (!bHasCorrespondence)
 					{
-						UE_LOG(LogIngestAssetCreator, Warning, TEXT("The ingested Camera Calibration contains a CameraId \"%s\" which does not correspond to any of the ingested Image Sequences.\n"
-						"Expected: \"%s\", Found: \"%s\""), *Calib.CameraId, *Calib.CameraId, *ImageSequenceNamesString);
+						UE_LOGF(LogIngestAssetCreator, Warning, "The ingested Camera Calibration contains a CameraId \"%ls\" which does not correspond to any of the ingested Image Sequences.\n"
+						"Expected: \"%ls\", Found: \"%ls\"", *Calib.CameraId, *Calib.CameraId, *ImageSequenceNamesString);
 					}
 				}
 			}
@@ -701,7 +701,7 @@ FIngestAssetCreator::FAssetCreationResult FIngestAssetCreator::CheckTakeAssets(c
 	return MakeValue();
 }
 
-void FIngestAssetCreator::RemoveAssetsByPath(const FString& InPackagePath)
+bool FIngestAssetCreator::RemoveAssetsByPath(const FString& InPackagePath)
 {
 	IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 
@@ -710,13 +710,19 @@ void FIngestAssetCreator::RemoveAssetsByPath(const FString& InPackagePath)
 
 	if (AssetData.IsEmpty())
 	{
-		return;
+		return true;
 	}
 
-	if (ObjectTools::DeleteAssets(AssetData, false) != AssetData.Num())
+	const int32 DeletedCount = ObjectTools::DeleteAssets(AssetData, false);
+	if (DeletedCount != AssetData.Num())
 	{
-		UE_LOG(LogIngestAssetCreator, Warning, TEXT("Not all assets are deleted"));
+		UE_LOGF(LogIngestAssetCreator, Warning, "RemoveAssetsByPath: deleted %d of %d assets at '%ls'",
+			DeletedCount, AssetData.Num(), *InPackagePath
+		);
+		return false;
 	}
+
+	return true;
 }
 
 UObject* FIngestAssetCreator::GetAssetIfExists(const FString& InTargetPackagePath, const FString& InAssetName)

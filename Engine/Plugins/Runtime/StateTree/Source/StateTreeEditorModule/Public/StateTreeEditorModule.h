@@ -2,6 +2,7 @@
 
 #pragma  once
 
+#include "BlueprintEditorModule.h"
 #include "Modules/ModuleInterface.h"
 #include "Logging/LogMacros.h"
 #include "Templates/NonNullSubclassOf.h"
@@ -10,6 +11,7 @@
 
 #define UE_API STATETREEEDITORMODULE_API
 
+class FAssetRegistryTagsContext;
 class UStateTree;
 class UStateTreeEditorData;
 class UStateTreeEditorSchema;
@@ -72,11 +74,43 @@ public:
 		return RegisterLayoutExtensions;
 	}
 
+	DECLARE_EVENT_TwoParams(FStateTreeEditorModule, FOnAssetRegistryTags, TNotNull<const UStateTree*> /*StateTree*/, FAssetRegistryTagsContext& /*Context*/);
+	/** Handle GetAssetRegistryTags for a state tree asset. */
+	FOnAssetRegistryTags& OnAssetRegistryTags()
+	{
+		return AssetRegistryTags;
+	}
+
+	DECLARE_EVENT_OneParam(FStateTreeEditorModule, FValidateStateTree, TNotNull<UStateTree*> StateTree);
+	/**
+	 * Handle the validation a state tree asset.
+	 * This is before the engine validation. The Schema and EditorData will be correctly set.
+	 * You are allowed to modify the editor data.
+	 * @note Use the UStateTreeEditorDataExtension::PreValidate for controlling a single asset.
+	 * @note Use the UStateTreeEditorSchema::PreValidate for controlling a type of state tree asset.
+	 */
+	FValidateStateTree& OnPreValidateStateTree()
+	{
+		return PreValidateStateTree;
+	}
+
+	/**
+	 * Handle the validation a state tree asset.
+	 * Also serves as the "safety net" of fixing up editor data following an editor operation.
+	 * You are allowed to modify the editor data.
+	 * @note Use the UStateTreeEditorDataExtension::Validate for controlling a single asset.
+	 * @note Use the UStateTreeEditorSchema::Validate for controlling a type of state tree asset.
+	 */
+	FValidateStateTree& OnValidateStateTree()
+	{
+		return ValidateStateTree;
+	}
+
 	DECLARE_EVENT_OneParam(FStateTreeEditorModule, FPostInternalCompile, const UE::StateTree::Compiler::FPostInternalContext&);
 	/**
-	 * Handle post internal compilation for all state tree assets.
+	 * Handle post internal compilation for a state tree asset.
 	 * The state tree asset compiled successfully.
-	 * @note Use the UStateTreeEditorExtension::HandlePostInternalCompile for controlling a single asset.
+	 * @note Use the UStateTreeEditorDataExtension::HandlePostInternalCompile for controlling a single asset.
 	 * @note Use the UStateTreeEditorSchema::HandlePostInternalCompile for controlling a type of state tree asset.
 	 */
 	FPostInternalCompile& OnPostInternalCompile()
@@ -92,11 +126,19 @@ public:
 	UE_API TNonNullSubclassOf<UStateTreeEditorData> GetEditorDataClass(TNonNullSubclassOf<const UStateTreeSchema> Schema) const;
 
 	/** Register the editor schema type for a specific schema. */
-	void RegisterEditorSchemaClass(TNonNullSubclassOf<const UStateTreeSchema> Schema, TNonNullSubclassOf<const UStateTreeEditorSchema> EditorSchema);
+	UE_API void RegisterEditorSchemaClass(TNonNullSubclassOf<const UStateTreeSchema> Schema, TNonNullSubclassOf<const UStateTreeEditorSchema> EditorSchema);
 	/** Unregister the editor schema type for a specific schema. */
-	void UnregisterEditorSchemaClass(TNonNullSubclassOf<const UStateTreeSchema> Schema);
-	/** Get the editor data type for a specific schema. */
-	TNonNullSubclassOf<UStateTreeEditorSchema> GetEditorSchemaClass(TNonNullSubclassOf<const UStateTreeSchema> Schema) const;
+	UE_API void UnregisterEditorSchemaClass(TNonNullSubclassOf<const UStateTreeSchema> Schema);
+	/** Get the editor schema type for a specific schema. */
+	UE_API TNonNullSubclassOf<UStateTreeEditorSchema> GetEditorSchemaClass(TNonNullSubclassOf<const UStateTreeSchema> Schema) const;
+
+private:
+	uint32 HandleRequestEditorHash(const UStateTree& InStateTree);
+	void HandleCompileIfChanged(TNotNull<UStateTree*> InStateTree);
+	void HandleRequestAssetRegistryTags(TNotNull<const UStateTree*> InStateTree, FAssetRegistryTagsContext& Context);
+	void HandleStateTreeAssetLoaded(TNotNull<UStateTree*> InStateTree);
+	void HandleStateTreeEditorBindingUpdated(TNotNull<UStateTreeEditorData*> InStateTreeEditorData);
+	void HandleAppendToStateTreeClassSchema(FAppendToClassSchemaContext& Context);
 
 protected:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
@@ -121,6 +163,15 @@ protected:
 	UE_DEPRECATED(5.7, "OnUserDefinedStructReinstancedHandle is not used.")
 	FDelegateHandle OnUserDefinedStructReinstancedHandle;
 	FOnRegisterLayoutExtensions RegisterLayoutExtensions;
+
+	/** Handle for unregistering the categories registered with FBlueprintEditorModule. */
+	FBlueprintEditorModule::FAdditionalCategoryHandle ContextCategoryHandle;
+	FBlueprintEditorModule::FAdditionalCategoryHandle InputCategoryHandle;
+	FBlueprintEditorModule::FAdditionalCategoryHandle OutputCategoryHandle;
+
+	FOnAssetRegistryTags AssetRegistryTags;
+	FValidateStateTree PreValidateStateTree;
+	FValidateStateTree ValidateStateTree;
 	FPostInternalCompile PostInternalCompile;
 };
 

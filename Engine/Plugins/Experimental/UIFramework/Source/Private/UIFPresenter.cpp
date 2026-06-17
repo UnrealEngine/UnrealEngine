@@ -16,7 +16,7 @@ UUIFrameworkGameViewportPresenter::FWidgetPair::FWidgetPair(UWidget* InWidget, F
 
 void UUIFrameworkGameViewportPresenter::AddToViewport(UWidget* UMGWidget, const FUIFrameworkGameLayerSlot& Slot)
 {
-	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetOuterUUIFrameworkPlayerComponent()->GetWorld()))
+	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 	{
 		FGameViewportWidgetSlot GameViewportWidgetSlot;
 		GameViewportWidgetSlot.ZOrder = Slot.ZOrder;
@@ -39,7 +39,7 @@ void UUIFrameworkGameViewportPresenter::RemoveFromViewport(FUIFrameworkWidgetId 
 	int32 IndexOf = Widgets.IndexOfByPredicate([WidgetId](const FWidgetPair& Other) { return Other.WidgetId == WidgetId; });
 	if (IndexOf != INDEX_NONE)
 	{
-		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetOuterUUIFrameworkPlayerComponent()->GetWorld()))
+		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 		{
 			Subsystem->RemoveWidget(Widgets[IndexOf].UMGWidget.Get());
 		}
@@ -60,7 +60,7 @@ void UUIFrameworkGameViewportPresenter::BeginDestroy()
 {
 	if (GetOuter() && !IsTemplate())
 	{
-		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetOuterUUIFrameworkPlayerComponent()->GetWorld()))
+		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 		{
 			for (FWidgetPair& Pair : Widgets)
 			{

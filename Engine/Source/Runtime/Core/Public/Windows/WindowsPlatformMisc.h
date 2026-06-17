@@ -12,22 +12,6 @@ class GenericApplication;
 struct FGuid;
 class IPlatformChunkInstall;
 
-#if PLATFORM_CPU_X86_FAMILY
-namespace ECPUFeatureBits_X86
-{
-	inline constexpr uint32 SSE2 = 1U << 2;
-	inline constexpr uint32 SSSE3 = 1U << 3;
-	inline constexpr uint32 SSE42 = 1U << 4;
-	inline constexpr uint32 AVX = 1U << 5;
-	inline constexpr uint32 BMI1 = 1U << 6; // Bit Manipulation Instructions - 1
-	inline constexpr uint32 BMI2 = 1U << 7; // Bit Manipulation Instructions - 2
-	inline constexpr uint32 AVX2 = 1U << 8;
-	inline constexpr uint32 F16C = 1U << 9; // Float16 conversion instructions
-	inline constexpr uint32 AVX512 = 1U << 10; // Skylake feature set : AVXF512{ F,VL,BW,DQ}.
-	inline constexpr uint32 AVX512_NOCAVEATS = 1U << 11; // Set when we have AVX512 without caveats like throttling.
-}
-#endif
-
 /** Helper struct used to get the string version of the Windows version. */
 struct FWindowsOSVersionHelper
 {
@@ -90,6 +74,39 @@ struct FPlatformDriveStats
 	EStorageDeviceType DriveType;
 };
 
+enum class ETDRLevel
+{
+	/** TDR was disabled explicitly */
+	Disabled = 0,
+
+	/** Don't attempt to recover from a GPU or driver timeout and display a bugcheck screen instead */
+	BugCheck,
+
+	/** Not implemented */
+	RecoverVGA,
+
+	/** Recover adapter/driver on timeout (Default) */
+	Recover,
+
+	Invalid
+};
+
+CORE_API const TCHAR* LexToString(ETDRLevel TDRLevel);
+
+
+/**
+ *	Information about Windows' Timeout Detection and Recovery (TDR) mechanism for detecting display adapter hangs
+ */
+struct FTDRInfo
+{
+	static constexpr uint32 DefaultDelay = 2;
+	static constexpr uint32 DefaultDdiDelay = 5;
+
+	ETDRLevel Level;
+	uint32 Delay;		// GPU timeout threshold in seconds after which TDR will kick in
+	uint32 DdiDelay;	// Graphics driver timeout threshold in seconds after which TDR will kick in
+};
+
 /**
 * Windows implementation of the misc OS functions
 **/
@@ -105,9 +122,6 @@ struct FWindowsPlatformMisc
 	static CORE_API ECrashHandlingType SetCrashHandlingType(ECrashHandlingType);
 	static CORE_API int32 GetMaxPathLength();
 	static CORE_API int32 GetExternalAppMaxPathLength();
-
-	UE_DEPRECATED(4.21, "void FPlatformMisc::GetEnvironmentVariable(Name, Result, Length) is deprecated. Use FString FPlatformMisc::GetEnvironmentVariable(Name) instead.")
-	static CORE_API void GetEnvironmentVariable(const TCHAR* VariableName, TCHAR* Result, int32 ResultLength);
 
 	static CORE_API FString GetEnvironmentVariable(const TCHAR* VariableName);
 	static CORE_API void SetEnvironmentVar(const TCHAR* VariableName, const TCHAR* Value);
@@ -155,7 +169,6 @@ struct FWindowsPlatformMisc
 	static CORE_API void CreateGuid(struct FGuid& Result);
 	static CORE_API EAppReturnType::Type MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption );
 	static CORE_API bool CommandLineCommands();
-	static CORE_API bool Is64bitOperatingSystem();
 	static CORE_API bool IsValidAbsolutePathFormat(const FString& Path);
 	static CORE_API int32 NumberOfCores();
 	static CORE_API const FProcessorGroupDesc& GetProcessorGroupDesc();
@@ -229,21 +242,6 @@ struct FWindowsPlatformMisc
 	 */
 	static CORE_API bool HasCPUIDInstruction();
 
-#if PLATFORM_CPU_X86_FAMILY
-	// Query the CPUID and parse out various feature bits. This is safe to call multiple times and caches the result internally for rapid access.
-	// Bits are all from the ECPUFeatureBits_X86 namespace.
-	static CORE_API uint32 GetFeatureBits_X86();
-	static bool CheckFeatureBit_X86(uint32 FeatureBit_X86) { return (GetFeatureBits_X86() & FeatureBit_X86) != 0; }
-	static bool CheckAllFeatureBits_X86(uint32 FeatureBits_X86) { return (GetFeatureBits_X86() & FeatureBits_X86) == FeatureBits_X86; }
-#endif
-
-	/**
-	 * Determines if AVX2 instruction set is supported on this platform
-	 *
-	 * @return	Returns true if instruction-set is supported
-	 */
-	static CORE_API bool HasAVX2InstructionSupport();
-	
 	static CORE_API bool HasTPM2Support();
 	static CORE_API bool HasSecureBootSupport();
 	/**
@@ -259,6 +257,7 @@ struct FWindowsPlatformMisc
 
 	static CORE_API FString GetPrimaryGPUBrand();
 	static CORE_API struct FGPUDriverInfo GetGPUDriverInfo(const FString& DeviceDescription, bool bVerbose = true);
+	static CORE_API struct FTDRInfo GetTDRInfo();
 	static CORE_API void GetOSVersions( FString& out_OSVersionLabel, FString& out_OSSubVersionLabel );
 	static CORE_API FString GetOSVersion();
 	static CORE_API bool GetDiskTotalAndFreeSpace( const FString& InPath, uint64& TotalNumberOfBytes, uint64& NumberOfFreeBytes );
@@ -281,10 +280,6 @@ struct FWindowsPlatformMisc
 	 */
 	static CORE_API uint32 GetCPUInfo();
 
-	/** @return whether this cpu supports certain required instructions or not */
-	static CORE_API bool HasNonoptionalCPUFeatures();
-	/** @return whether to check for specific CPU compatibility or not */
-	static CORE_API bool NeedsNonoptionalCPUFeaturesCheck();
 	/** @return whether this cpu has timed pause instruction support or not */
 	static CORE_API bool HasTimedPauseCPUFeature();
 
@@ -313,8 +308,6 @@ struct FWindowsPlatformMisc
 	 */
 	static CORE_API bool GetVSComnTools(int32 Version, FString& OutData);
 
-	UE_DEPRECATED(5.2, "Please use PLATFORM_CACHE_LINE_SIZE instead, runtime query of cache line size not supported")
-	static CORE_API int32 GetCacheLineSize();
 	/**
 	* @return Windows path separator.
 	*/
@@ -333,10 +326,26 @@ struct FWindowsPlatformMisc
 	}
 
 	/**
-	 * Returns whether the device is considered an Handheld device. It's not a dynamic property, the status is cached at startup.
+	 * Returns the current network connection type using NLM (Network List Manager).
 	 */
+	static CORE_API ENetworkConnectionType GetNetworkConnectionType();
 
-	static CORE_API bool IsDeviceHandheld();
+	/**
+	 * Starts event-driven network connection monitoring via INetworkListManagerEvents.
+	 * Called from PlatformInit(). Updates network connection status on connectivity changes.
+	 */
+	static CORE_API void StartNetworkConnectionMonitoring();
+
+	/**
+	 * Stops network connection monitoring and releases NLM COM resources.
+	 * Called from PlatformTearDown().
+	 */
+	static CORE_API void StopNetworkConnectionMonitoring();
+
+	/**
+	 * Returns whether the device is considered a gaming handheld device. It's not a dynamic property, the status is cached at startup.
+	 */
+	static CORE_API bool IsDeviceGamingHandheld();
 	
 	/**
 	 * Returns whether the platform is running on battery power or not. For Windows laptops this is true regardless of charging state.
@@ -384,11 +393,20 @@ struct FWindowsPlatformMisc
 
 	static CORE_API int32 GetMaxRefreshRate();
 
-	/** Update statistics of free/used bytes on all drives. */
+	/** 
+	 * Update statistics of free/used bytes on all drives.
+	 * NOTE: This call will block (if GCollectStorageInformationAsync is enabled) until stats are available
+	 */
 	static CORE_API void UpdateDriveFreeSpace();
 
-	/** Retrieve information about a drive, or nullptr if no information is available. */
+	/**
+	 * Retrieve information about a drive, or nullptr if no information is available.
+	 * NOTE: This call will block (if GCollectStorageInformationAsync is enabled) until stats are available
+	 */
 	static CORE_API const FPlatformDriveStats* GetDriveStats(WIDECHAR DriveLetter);
+
+	static CORE_API void ApplyWindowsCompatConfigRules(void);
+	static CORE_API const class TMap<FString, FString>& GetConfigRuleVars();
 };
 
 

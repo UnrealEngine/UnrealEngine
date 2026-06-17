@@ -144,10 +144,19 @@ FAutoConsoleVariableRef CVarGeometryCollectionNetAwakeningMode(TEXT("p.Chaos.GC.
 bool bGeometryCollectionCustomRendererHiddenActorFix = true;
 FAutoConsoleVariableRef CVarGeometryCollectionCustomRendererHiddenActorFix(TEXT("p.Chaos.GC.CustomRendererHiddenActorFix"), bGeometryCollectionCustomRendererHiddenActorFix, TEXT("When true custom renderer will account for the actor hidden flag"));
 
+bool bChaos_GC_DestroyProxyOnSetSimulatePhysicsFalse = false;
+FAutoConsoleVariableRef CVarChaosGCDestroyProxyOnSetSimulatePhysicsFalse(TEXT("p.Chaos.GC.DestroyProxyOnSetSimulatePhysicsFalse"), bChaos_GC_DestroyProxyOnSetSimulatePhysicsFalse, TEXT("When true, calling SetSimulatePhysics(false) on a Geometry Collection component destroys its physics proxy. Default false preserves legacy behavior of keeping the proxy alive."));
+
 // this cvar enables by default the fix for the render issue happening when a cluster with children breaks from a remove on break cluster crumbling event 
 // this should remain true unless an issue is found with it ( note this was introduce right after 5.5 )
 bool bGeometryCollectionRemoveOnBreakDecayFix = true;
 FAutoConsoleVariableRef CVarGeometryCollectionRemoveOnBreakDecayFix(TEXT("p.Chaos.GC.RemoveOnBreakDecayFix"), bGeometryCollectionRemoveOnBreakDecayFix, TEXT("When true, fix the issue causing a remove on break cluster crumbling with simulating children from disappearing for several frames"));
+
+bool bUpdateProxyWorldTransformWhenSkippingPhysicsUpdate = true;
+FAutoConsoleVariableRef CVarUpdateProxyWorldTransformWhenSkippingPhysicsUpdate(
+	TEXT("p.Chaos.GC.UpdateProxyWorldTransformWhenSkippingPhysicsUpdate"), 
+	bUpdateProxyWorldTransformWhenSkippingPhysicsUpdate, 
+	TEXT("When true, bSkipPhysicsUpdate is true in OnUpdateTransform, the physics proxy will be requested to update it's world transform data internally - this fix issues when bUpdateComponentTransformToRootBone is enabled"));
 
 DEFINE_LOG_CATEGORY_STATIC(UGCC_LOG, Error, All);
 DEFINE_LOG_CATEGORY_STATIC(LogGeometryCollectionComponent, Warning, All);
@@ -193,18 +202,18 @@ FString RoleToString(ENetRole InRole)
 	switch(InRole)
 	{
 	case ROLE_None:
-		return FString(TEXT("None"));
+		return FString("None");
 	case ROLE_SimulatedProxy:
-		return FString(TEXT("SimProxy"));
+		return FString("SimProxy");
 	case ROLE_AutonomousProxy:
-		return FString(TEXT("AutoProxy"));
+		return FString("AutoProxy");
 	case ROLE_Authority:
-		return FString(TEXT("Auth"));
+		return FString("Auth");
 	default:
 		break;
 	}
 
-	return FString(TEXT("Invalid Role"));
+	return FString("Invalid Role");
 }
 
 int32 GetClusterLevel(const FTransformCollection* Collection, int32 TransformGroupIndex)
@@ -626,6 +635,7 @@ UGeometryCollectionComponent::UGeometryCollectionComponent(const FObjectInitiali
 	, bNotifyGlobalRemovals(false)
 	, bNotifyGlobalCrumblings(false)
 	, bGlobalCrumblingEventIncludesChildren(false)
+	, bNotifyGlobalTrailings(false)
 	, bStoreVelocities(false)
 	, bShowBoneColors(false)
 	, bUpdateComponentTransformToRootBone(false)
@@ -1144,7 +1154,13 @@ FPrimitiveSceneProxy* UGeometryCollectionComponent::CreateSceneProxy()
 	FPrimitiveSceneProxy* LocalSceneProxy = nullptr;
 
 	if (RestCollection && !IsUsingCustomRenderer())
-	{
+	{		
+		if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
+		{
+			UE_LOGF(LogGeometryCollectionComponent, Verbose, "Skipping CreateSceneProxy for UGeometryCollectionComponent %ls (UGeometryCollectionComponent PSOs are still compiling)", *GetFullName());
+			return nullptr;
+		}
+
 		if (UseNanite(GetScene()->GetShaderPlatform()) &&
 			RestCollection->EnableNanite &&
 			RestCollection->HasNaniteData() &&
@@ -1214,6 +1230,20 @@ void UGeometryCollectionComponent::SetNotifyCrumblings(bool bNewNotifyCrumblings
 	}
 }
 
+void UGeometryCollectionComponent::SetNotifyTrailings(bool bNewNotifyTrailings)
+{
+	if (bNotifyTrailing != bNewNotifyTrailings)
+	{
+		if (PhysicsProxy)
+		{
+			PhysicsProxy->SetNotifyTrailings_External(bNewNotifyTrailings);
+		}
+		bNotifyTrailing = bNewNotifyTrailings;
+		RegisterForEvents();
+	}
+}
+
+
 void UGeometryCollectionComponent::SetNotifyGlobalBreaks(bool bNewNotifyGlobalBreaks)
 {
 	if (bNotifyGlobalBreaks != bNewNotifyGlobalBreaks)
@@ -1262,6 +1292,18 @@ void UGeometryCollectionComponent::SetNotifyGlobalCrumblings(bool bNewNotifyGlob
 	}
 }
 
+void UGeometryCollectionComponent::SetNotifyGlobalTrailings(bool bNewNotifyGlobalTrailings)
+{
+	if (bNotifyGlobalTrailings != bNewNotifyGlobalTrailings)
+	{
+		if (PhysicsProxy)
+		{
+			PhysicsProxy->SetNotifyGlobalTrailings_External(bNewNotifyGlobalTrailings);
+		}
+		bNotifyGlobalTrailings = bNewNotifyGlobalTrailings;
+	}
+}
+
 FBodyInstance* UGeometryCollectionComponent::GetBodyInstance(FName BoneName /*= NAME_None*/, bool bGetWelded /*= true*/, int32 Index /*=INDEX_NONE*/) const
 {
 	return nullptr;
@@ -1297,6 +1339,10 @@ void UGeometryCollectionComponent::SetSimulatePhysics(bool bEnabled)
 		{
 			RegisterAndInitializePhysicsProxy();
 		}
+	}
+	else if (!bEnabled && PhysicsProxy && bChaos_GC_DestroyProxyOnSetSimulatePhysicsFalse)
+	{
+		DestroyPhysicsState();
 	}
 }
 
@@ -1536,8 +1582,8 @@ bool UGeometryCollectionComponent::DoCustomNavigableGeometryExport(FNavigableGeo
 
 	if (RestCollection->bStripOnCook)
 	{
-		UE_LOG(LogGeometryCollectionComponent, Log,
-			TEXT("Collection data is set to be stripped on cook so there is nothing left to export. Make sure to use bUseRootProxyForNavigation with bStripOnCook for %s."), *GetFullNameSafe(GetOwner()));
+		UE_LOGF(LogGeometryCollectionComponent, Log,
+			"Collection data is set to be stripped on cook so there is nothing left to export. Make sure to use bUseRootProxyForNavigation with bStripOnCook for %ls.", *GetFullNameSafe(GetOwner()));
 	}
 	
 	TArray<FVector> OutVertexBuffer;
@@ -2088,6 +2134,16 @@ void UGeometryCollectionComponent::RegisterForEvents()
 				Solver->EnqueueCommandImmediate([Solver]()
 					{
 						Solver->SetGenerateRemovalData(true);
+					});
+			}
+		}
+		if (bNotifyGlobalTrailings)
+		{
+			if (FPhysScene_Chaos* PhysicsScene = GetInnerChaosScene())
+			{
+				Solver->EnqueueCommandImmediate([Solver]()
+					{
+						Solver->SetGenerateTrailingData(true);
 					});
 			}
 		}
@@ -3086,11 +3142,17 @@ void UGeometryCollectionComponent::ProcessRepDataOnPT()
 		AActor* Owner = GetOwner();
 		const bool bReplicateMovement = Owner ? GetOwner()->IsReplicatingMovement() : true;
 
-		// Capture - VersionProcessed - LastHardsnapTimeInMs - OneOffActivatedProcessed
-		// which are only used in that function and in the reset function and both are executed on the Physics Thread
-		CurrSolver->EnqueueCommandImmediate([PhysicsProxy = PhysicsProxy, RepDataCopy = RepData, &VersionProcessed = VersionProcessed, &LastHardsnapTimeInMs = LastHardsnapTimeInMs, &OneOffActivatedProcessed = OneOffActivatedProcessed, bReplicateMovement](Chaos::FReal DeltaTime, Chaos::FReal SimTime)
+		// Capture a weak component pointer to make sure we can check for validity when executing the lambda 
+		// This is needed to access VersionProcessed, LastHardsnapTimeInMs, OneOffActivatedProcessed in Read/Write
+		// Note : those properties are only used in that function and in the reset function and both are executed on the Physics Thread
+
+		TWeakObjectPtr<UGeometryCollectionComponent> WeakThis(this);
+		CurrSolver->EnqueueCommandImmediate([WeakThis, PhysicsProxy = PhysicsProxy, RepDataCopy = RepData, bReplicateMovement](Chaos::FReal DeltaTime, Chaos::FReal SimTime)
 		{
-			::ProcessRepDataCommon(DeltaTime, SimTime, RepDataCopy, PhysicsProxy, VersionProcessed, OneOffActivatedProcessed, LastHardsnapTimeInMs, bReplicateMovement);
+			if (TStrongObjectPtr<UGeometryCollectionComponent> StrongThis = WeakThis.Pin())
+			{
+				::ProcessRepDataCommon(DeltaTime, SimTime, RepDataCopy, PhysicsProxy, StrongThis->VersionProcessed, StrongThis->OneOffActivatedProcessed, StrongThis->LastHardsnapTimeInMs, bReplicateMovement);
+			}
 		});
 	}
 }
@@ -3102,11 +3164,19 @@ void UGeometryCollectionComponent::ProcessRepStateDataOnPT()
 	if (Chaos::FPhysicsSolver* CurrSolver = GetSolver(*this))
 	{
 		// enqueue a callback to process the replicated state data on the physics thread 
+		// Capture a weak component pointer to make sure we can check for validity when executing the lambda 
+		// This is needed to access VersionProcessed in Read/Write
+		// Note : this property is only used in that function and in the reset function and both are executed on the Physics Thread
+
+		TWeakObjectPtr<UGeometryCollectionComponent> WeakThis(this);
 		CurrSolver->EnqueueCommandImmediate(
-			[PhysicsProxy = PhysicsProxy, RepStateDataCopy = RepStateData, &VersionProcessed = VersionProcessed]
+			[WeakThis, PhysicsProxy = PhysicsProxy, RepStateDataCopy = RepStateData]
 			(Chaos::FReal /*DeltaTime*/, Chaos::FReal /*SimTime*/)
 			{
-				::ProcessRepStateDataCommon(PhysicsProxy, RepStateDataCopy, VersionProcessed);
+				if (TStrongObjectPtr<UGeometryCollectionComponent> StrongThis = WeakThis.Pin())
+				{
+					::ProcessRepStateDataCommon(PhysicsProxy, RepStateDataCopy, StrongThis->VersionProcessed);
+				}
 			});
 	}
 }
@@ -3121,11 +3191,19 @@ void UGeometryCollectionComponent::ProcessRepDynamicDataOnPT()
 		const bool bReplicateMovement = Owner ? GetOwner()->IsReplicatingMovement() : true;
 
 		// enqueue a callback to process the replicated dynamic data on the physics thread 
+		// Capture a weak component pointer to make sure we can check for validity when executing the lambda 
+		// This is needed to access VersionProcessed, LastHardsnapTimeInMs, OneOffActivatedProcessed in Read/Write
+		// Note : those properties are only used in that function and in the reset function and both are executed on the Physics Thread
+
+		TWeakObjectPtr<UGeometryCollectionComponent> WeakThis(this);
 		CurrSolver->EnqueueCommandImmediate(
-			[PhysicsProxy = PhysicsProxy, RepDynamicDataCopy = RepDynamicData, &VersionProcessed = DynamicRepDataVersionProcessed, bReplicateMovement, &LastHardsnapTimeInMs = LastHardsnapTimeInMs]
+			[WeakThis, PhysicsProxy = PhysicsProxy, RepDynamicDataCopy = RepDynamicData, bReplicateMovement]
 			(Chaos::FReal DeltaTime, Chaos::FReal SimTime)
 			{
-				::ProcessRepDynamicDataCommon(PhysicsProxy, RepDynamicDataCopy, VersionProcessed, bReplicateMovement, SimTime, DeltaTime, LastHardsnapTimeInMs);
+				if (TStrongObjectPtr<UGeometryCollectionComponent> StrongThis = WeakThis.Pin())
+				{
+					::ProcessRepDynamicDataCommon(PhysicsProxy, RepDynamicDataCopy, StrongThis->DynamicRepDataVersionProcessed, bReplicateMovement, SimTime, DeltaTime, StrongThis->LastHardsnapTimeInMs);
+				}
 			});
 	}
 }
@@ -3284,7 +3362,7 @@ bool UGeometryCollectionComponent::MoveComponentImpl(const FVector& Delta, const
 	const bool bResult = Super::MoveComponentImpl(Delta, NewRotation, bSweep, Hit, MoveFlags, Teleport);
 
 #if WITH_EDITOR
-	// Make sure that custom renderer is updated _after_ any move has been applied to the full component hierachy.
+	// Make sure that custom renderer is updated _after_ any move has been applied to the full component hierarchy.
 	if (UWorld* World = GetWorld())
 	{
 		if (!World->IsGameWorld())
@@ -3304,9 +3382,22 @@ void UGeometryCollectionComponent::OnUpdateTransform(EUpdateTransformFlags Updat
 	Super::OnUpdateTransform(UpdateTransformFlags | EUpdateTransformFlags::SkipPhysicsUpdate, Teleport);
 
 	const bool bSkipPhysicsUpdate = ((UpdateTransformFlags & EUpdateTransformFlags::SkipPhysicsUpdate) == EUpdateTransformFlags::SkipPhysicsUpdate);
-	if (!bSkipPhysicsUpdate && PhysicsProxy)
+	if (PhysicsProxy)
 	{
-		PhysicsProxy->SetWorldTransform_External(GetComponentTransform());
+		// Even when skipping the physics push, keep the proxy's cached world transforms in sync
+		// with the actual component transform - the rebase that turns particle world XR into
+		// component-local transforms depends on them being accurate.
+		if (bSkipPhysicsUpdate)
+		{
+			if (bUpdateProxyWorldTransformWhenSkippingPhysicsUpdate)
+			{
+				PhysicsProxy->UpdateWorldTransformCaches_External(GetComponentTransform());
+			}
+		}
+		else
+		{
+			PhysicsProxy->SetWorldTransform_External(GetComponentTransform());
+		}
 	}
 
 	if (SceneProxy && SceneProxy->IsNaniteMesh())
@@ -3513,7 +3604,7 @@ bool UGeometryCollectionComponent::HasVisibleGeometry() const
 
 void UGeometryCollectionComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction)
 {
-	//UE_LOG(UGCC_LOG, Log, TEXT("GeometryCollectionComponent[%p]::TickComponent()"), this);
+	//UE_LOGF(UGCC_LOG, Log, "GeometryCollectionComponent[%p]::TickComponent()", this);
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	if (BrokenAndDecayedStates.HasAnyDecaying())
@@ -3571,7 +3662,7 @@ void UGeometryCollectionComponent::AsyncPhysicsTickComponent(float DeltaTime, fl
 
 void UGeometryCollectionComponent::OnRegister()
 {
-	//UE_LOG(UGCC_LOG, Log, TEXT("GeometryCollectionComponent[%p]::OnRegister()[%p]"), this,RestCollection );
+	//UE_LOGF(UGCC_LOG, Log, "GeometryCollectionComponent[%p]::OnRegister()[%p]", this,RestCollection );
 	ResetDynamicCollection();
 
 	bool bIsReplicated = false;
@@ -3928,6 +4019,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		SimulationParameters.bGenerateGlobalBreakingData = bNotifyGlobalBreaks;
 		SimulationParameters.bGenerateGlobalCollisionData = bNotifyGlobalCollisions;
 		SimulationParameters.bGenerateGlobalCrumblingData = bNotifyGlobalCrumblings;
+		SimulationParameters.bGenerateGlobalTrailingData = bNotifyGlobalTrailings;
 		SimulationParameters.bGenerateGlobalCrumblingChildrenData = bGlobalCrumblingEventIncludesChildren;
 		SimulationParameters.EnableGravity = BodyInstance.bEnableGravity;
 		SimulationParameters.GravityGroupIndex = GravityGroupIndex;
@@ -3947,6 +4039,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		SimulationParameters.InitialOverlapDepenetrationVelocity = BodyInstance.GetMaxDepenetrationVelocity();
 		SimulationParameters.SleepThresholdMultiplier = BodyInstance.GetSleepThresholdMultiplier();
 		SimulationParameters.bUseDamagePropagation = DamagePropagationData.bEnabled;
+		SimulationParameters.bGyroscopicTorqueEnabled = BodyInstance.bGyroscopicTorqueEnabled;
 		SimulationParameters.BreakDamagePropagationFactor = DamagePropagationData.BreakDamagePropagationFactor;
 		SimulationParameters.ShockDamagePropagationFactor = DamagePropagationData.ShockDamagePropagationFactor;
 		SimulationParameters.WorldTransform = GetComponentToWorld();
@@ -3989,7 +4082,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FRuntimeDataCollector::GetInstance().RemoveCollector(CollectorGuid);
 	}
 #endif
-	PhysicsProxy = new FGeometryCollectionPhysicsProxy(this, DynamicCollection.ToSharedRef(), SimulationParameters, InitialSimFilter, InitialQueryFilter, CollectorGuid);
+	PhysicsProxy = new FGeometryCollectionPhysicsProxy(this, DynamicCollection.ToSharedRef(), SimulationParameters, InitialShapeFilterData, InitialFilterInstanceData, CollectorGuid);
 
 	PhysicsProxy->SetPostPhysicsSyncCallback(
 		[WeakThis = MakeWeakObjectPtr(this)]()
@@ -4416,6 +4509,14 @@ void UGeometryCollectionComponent::MoveComponentToRootTransform()
 			FGeometryCollectionDynamicStateFacade DynamicStateFacade(*DynamicCollection);
 
 			const int32 RootIndex = GetRootIndex();
+
+			// bUpdateComponentTransformToRootBone only supports a dynamically simulated root that is
+			// not a cluster union member. Other configurations are out of scope for this feature.
+			if (!DynamicStateFacade.IsDynamicOrSleeping(RootIndex) || DynamicStateFacade.HasClusterUnionParent(RootIndex))
+			{
+				return;
+			}
+
 			const bool bIsRootActive = DynamicStateFacade.IsDynamicOrSleeping(RootIndex);
 			const bool bHasDynamicOPrClusterUnionParent = DynamicStateFacade.HasDynamicInternalClusterParent(RootIndex) || !DynamicStateFacade.HasClusterUnionParent(RootIndex);
 			if (bIsRootActive || bHasDynamicOPrClusterUnionParent)
@@ -4806,8 +4907,8 @@ void UGeometryCollectionComponent::LoadCollisionProfiles()
 
 		if (ProfileName == DefaultCollisionProfileName)
 		{
-			Cache.QueryFilter = InitialQueryFilter;
-			Cache.SimFilter = InitialSimFilter;
+			Cache.ShapeFilterData = InitialShapeFilterData;
+			Cache.FilterInstanceData = InitialFilterInstanceData;
 
 			Cache.bQueryEnabled = true;
 			Cache.bSimEnabled = true;
@@ -4818,13 +4919,19 @@ void UGeometryCollectionComponent::LoadCollisionProfiles()
 			const uint32 ActorID = Owner ? Owner->GetUniqueID() : 0;
 			const uint32 CompID = GetUniqueID();
 
-			Cache.QueryFilter = InitialQueryFilter;
-			Cache.SimFilter = InitialSimFilter;
-			CreateShapeFilterData(Template.ObjectType, BodyInstance.GetMaskFilter(), ActorID, Template.ResponseToChannels, CompID, INDEX_NONE, Cache.QueryFilter, Cache.SimFilter, BodyInstance.bUseCCD, bNotifyCollisions || bNotifyGlobalCollisions, false, false);
-
 			// Maintain parity with the rest of the geometry collection filters.
-			Cache.QueryFilter.Word3 |= (EPDF_SimpleCollision | EPDF_ComplexCollision);
-			Cache.SimFilter.Word3 |= (EPDF_SimpleCollision | EPDF_ComplexCollision);
+			FPhysicsFilterBuilder FilterBuilder;
+			FilterBuilder.SetOwnerID(ActorID);
+			FilterBuilder.SetComponentID(CompID);
+			FilterBuilder.SetCollisionChannelIndex(Template.ObjectType);
+			FilterBuilder.SetMaskFilter(BodyInstance.GetMaskFilter());
+			FilterBuilder.SetResponses(Template.ResponseToChannels);
+			FilterBuilder.SetFlags(Chaos::EFilterFlags::SimpleCollision | Chaos::EFilterFlags::ComplexCollision, true);
+			FilterBuilder.SetFlags(Chaos::EFilterFlags::CCD, BodyInstance.bUseCCD);
+			FilterBuilder.SetFlags(Chaos::EFilterFlags::ContactNotify, bNotifyCollisions || bNotifyGlobalCollisions);
+
+			Cache.FilterInstanceData = FilterBuilder.BuildInstanceData();
+			Cache.ShapeFilterData = FilterBuilder.BuildShapeFilterData();
 		
 			Cache.bQueryEnabled = CollisionEnabledHasQuery(Template.CollisionEnabled);
 			Cache.bSimEnabled = CollisionEnabledHasPhysics(Template.CollisionEnabled);
@@ -4868,6 +4975,10 @@ void UGeometryCollectionComponent::LoadCollisionProfiles()
 			{
 				Data = AbandonedData;
 			}
+			else // last resort use the body instance set collision settings
+			{
+				Data = CreateOrGetCollisionProfileData(DefaultCollisionProfileName);
+			}
 
 			if (Data)
 			{
@@ -4878,7 +4989,7 @@ void UGeometryCollectionComponent::LoadCollisionProfiles()
 
 				// Need to update on the GT too (physics proxy will just enqueue to do it on the PT) or else the changes won't take effect for GT SQ queries.
 				Interface->UpdateShapeCollisionFlags(ParticleView, ParticleData.bSimEnabled, ParticleData.bQueryEnabled);
-				Interface->UpdateCombinedShapeFilterData(ParticleView, Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(ParticleData.QueryFilter, ParticleData.SimFilter));
+				Interface->UpdateCombinedShapeFilterData(ParticleView, Chaos::Filter::FCombinedShapeFilterData(ParticleData.ShapeFilterData, ParticleData.FilterInstanceData));
 			}
 		}
 	}
@@ -4959,7 +5070,7 @@ void UGeometryCollectionComponent::SendDynamicDataToSceneProxy()
 
 void UGeometryCollectionComponent::SendRenderDynamicData_Concurrent()
 {
-	//UE_LOG(UGCC_LOG, Log, TEXT("GeometryCollectionComponent[%p]::SendRenderDynamicData_Concurrent()"), this);
+	//UE_LOGF(UGCC_LOG, Log, "GeometryCollectionComponent[%p]::SendRenderDynamicData_Concurrent()", this);
 	Super::SendRenderDynamicData_Concurrent();
 
 	SendDynamicDataToSceneProxy();
@@ -4974,7 +5085,7 @@ void UGeometryCollectionComponent::SetCollisionObjectType(ECollisionChannel Chan
 	// Update filters stored on proxy
 	if (PhysicsProxy)
 	{
-		PhysicsProxy->UpdateFilterData_External(Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(InitialQueryFilter, InitialSimFilter));
+		PhysicsProxy->UpdateFilterData_External(Chaos::Filter::FCombinedShapeFilterData(InitialShapeFilterData, InitialFilterInstanceData));
 	}
 }
 
@@ -4983,13 +5094,13 @@ void UGeometryCollectionComponent::OnActorEnableCollisionChanged()
 	// Update filters on BI
 	BodyInstance.UpdatePhysicsFilterData();
 
-	// Update InitialSimFilter and InitialQueryFilter
+	// Update Shape Filter and Instance data
 	BuildInitialFilterData();
 
 	// Update filters stored on proxy
 	if (PhysicsProxy)
 	{
-		PhysicsProxy->UpdateFilterData_External(Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(InitialQueryFilter, InitialSimFilter));
+		PhysicsProxy->UpdateFilterData_External(Chaos::Filter::FCombinedShapeFilterData(InitialShapeFilterData, InitialFilterInstanceData));
 	}
 
 }
@@ -4997,21 +5108,19 @@ void UGeometryCollectionComponent::OnActorEnableCollisionChanged()
 void UGeometryCollectionComponent::BuildInitialFilterData()
 {
 	FBodyCollisionFilterData FilterData;
-	FMaskFilter FilterMask = BodyInstance.GetMaskFilter();
 	BodyInstance.BuildBodyFilterData(FilterData);
-
-	InitialSimFilter = FilterData.SimFilter;
-	InitialQueryFilter = FilterData.QuerySimpleFilter;
-
+	
+	FPhysicsFilterBuilder Builder(FilterData.SimpleShapeFilterData, FilterData.FilterInstanceData);
 	// Enable for complex and simple (no dual representation currently like other meshes)
-	InitialQueryFilter.Word3 |= (EPDF_SimpleCollision | EPDF_ComplexCollision);
-	InitialSimFilter.Word3 |= (EPDF_SimpleCollision | EPDF_ComplexCollision);
-
+	Builder.SetFlags(Chaos::EFilterFlags::SimpleCollision | Chaos::EFilterFlags::ComplexCollision, true);	
+	// Should this actually clear the flag if the body is true but the geometry component is false?
 	if (bNotifyCollisions || bNotifyGlobalCollisions)
 	{
-		InitialQueryFilter.Word3 |= EPDF_ContactNotify;
-		InitialSimFilter.Word3 |= EPDF_ContactNotify;
+		Builder.SetFlags(Chaos::EFilterFlags::ContactNotify, true);
 	}
+
+	InitialFilterInstanceData = Builder.BuildInstanceData();
+	InitialShapeFilterData = Builder.BuildShapeFilterData();
 }
 
 void UGeometryCollectionComponent::ApplyAssetDefaults()
@@ -5043,7 +5152,7 @@ void UGeometryCollectionComponent::SetRestCollection(const UGeometryCollection* 
 		UnregisterCustomRenderer();
 	}
 
-	//UE_LOG(UGCC_LOG, Log, TEXT("GeometryCollectionComponent[%p]::SetRestCollection()"), this);
+	//UE_LOGF(UGCC_LOG, Log, "GeometryCollectionComponent[%p]::SetRestCollection()", this);
 	if (RestCollectionIn)
 	{
 		RestCollection = RestCollectionIn;
@@ -5080,6 +5189,8 @@ void UGeometryCollectionComponent::SetRestCollection(const UGeometryCollection* 
 		{
 			ApplyAssetDefaults();
 		}
+		
+		PrecachePSOs();
 	}
 }
 
@@ -5967,7 +6078,7 @@ FPhysScene_Chaos* UGeometryCollectionComponent::GetInnerChaosScene() const
 			return GWorld->GetPhysicsScene();
 		}
 
-		UE_LOG(LogPhysics, Error, TEXT("Failed to find valid UWorld in UGeometryCollectionComponent::GetInnerChaosScene"));
+		UE_LOGF(LogPhysics, Error, "Failed to find valid UWorld in UGeometryCollectionComponent::GetInnerChaosScene");
 		return nullptr;
 	}
 }
@@ -7010,6 +7121,52 @@ void UGeometryCollectionComponent::SetLocalRestTransforms(const TArray<FTransfor
 	}
 }
 
+TArray<FTransform> UGeometryCollectionComponent::GetCurrentTransforms()
+{
+	TArray<FTransform> ReturnedTransforms;
+
+	const TArray<FTransform3f>& AllTransforms = ComponentSpaceTransforms.RequestAllTransforms();
+	ReturnedTransforms.Reserve(AllTransforms.Num());
+
+	const TManagedArray<FTransform>* MassToLocal = nullptr;
+	if (RestCollection && RestCollection->GetGeometryCollection())
+	{
+		MassToLocal = RestCollection->GetGeometryCollection()->FindAttribute<FTransform>("MassToLocal", FGeometryCollection::TransformGroup);
+	}
+
+	for (int32 TransformIndex = 0; TransformIndex < AllTransforms.Num(); ++TransformIndex)
+	{
+		const FTransform MassToLocalTransform = (MassToLocal && MassToLocal->IsValidIndex(TransformIndex)) ? (*MassToLocal)[TransformIndex] : FTransform::Identity;
+		ReturnedTransforms.Emplace(MassToLocalTransform * FTransform(AllTransforms[TransformIndex]));
+	}
+
+	return ReturnedTransforms;
+}
+
+TArray<FTransform> UGeometryCollectionComponent::GetCurrentTransformsFromIndices(const TArray<int32>& TransformIndices)
+{
+	TArray<FTransform> ReturnedTransforms;
+	ReturnedTransforms.Reserve(TransformIndices.Num());
+
+	const TArray<FTransform3f>& AllTransforms = ComponentSpaceTransforms.RequestAllTransforms();
+
+	const TManagedArray<FTransform>* MassToLocal = nullptr;
+	if (RestCollection && RestCollection->GetGeometryCollection())
+	{
+		MassToLocal = RestCollection->GetGeometryCollection()->FindAttribute<FTransform>("MassToLocal", FGeometryCollection::TransformGroup);
+	}
+
+	for (const int32 TransformIndex : TransformIndices)
+	{
+		const FTransform MassToLocalTransform = (MassToLocal && MassToLocal->IsValidIndex(TransformIndex)) ? (*MassToLocal)[TransformIndex] : FTransform::Identity;
+		const FTransform Transform = (AllTransforms.IsValidIndex(TransformIndex)) ? FTransform(AllTransforms[TransformIndex]) : FTransform::Identity;
+		ReturnedTransforms.Emplace(MassToLocalTransform * Transform);
+
+	}
+
+	return ReturnedTransforms;
+}
+
 TArray<FMatrix> UGeometryCollectionComponent::ComputeGlobalMatricesFromComponentSpaceTransforms() const
 {
 	TArray<FMatrix> ComponentSpaceMatrices;
@@ -7322,6 +7479,40 @@ void UGeometryCollectionComponent::SetPhysMaterialOverride(UPhysicalMaterial* Ne
 		{
 			PhysicsProxy->SetPhysicsMaterial_External(EnginePhysicalMaterial->GetPhysicsMaterial());
 		}
+	}
+}
+
+void UGeometryCollectionComponent::SetLinearDamping(float InDamping)
+{
+	Super::SetLinearDamping(InDamping);
+	if (PhysicsProxy)
+	{
+		PhysicsProxy->SetLinearDamping_External(InDamping);
+	}
+}
+
+void UGeometryCollectionComponent::SetLinearDampingPerTransform(const TArray<int32>& TransformIndices, float InDamping)
+{
+	if (PhysicsProxy)
+	{
+		PhysicsProxy->SetLinearDampingPerTransform_External(TransformIndices, InDamping);
+	}
+}
+
+void UGeometryCollectionComponent::SetAngularDamping(float InDamping)
+{
+	Super::SetAngularDamping(InDamping);
+	if (PhysicsProxy)
+	{
+		PhysicsProxy->SetAngularDamping_External(InDamping);
+	}
+}
+
+void UGeometryCollectionComponent::SetAngularDampingPerTransform(const TArray<int32>& TransformIndices, float InDamping)
+{
+	if (PhysicsProxy)
+	{
+		PhysicsProxy->SetAngularDampingPerTransform_External(TransformIndices, InDamping);
 	}
 }
 

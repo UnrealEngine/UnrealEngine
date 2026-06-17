@@ -349,7 +349,7 @@ template<typename T> struct TTypeTraits : public TTypeTraitsBase<T> {};
 
 struct FVirtualDestructor
 {
-	virtual ~FVirtualDestructor() {}
+	virtual ~FVirtualDestructor() = default;
 };
 
 template <typename T, typename U>
@@ -484,7 +484,3 @@ public:																											\
 #undef IS_EMPTY
 #undef IS_POD
 #undef HAS_TRIVIAL_CONSTRUCTOR
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Templates/Requires.h"
-#endif

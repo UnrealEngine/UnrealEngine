@@ -3,20 +3,32 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Misc/NotifyHook.h"
-#include "Layout/Visibility.h"
-#include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Widgets/SWidget.h"
-#include "Widgets/SCompoundWidget.h"
-#include "Widgets/SOverlay.h"
+#include "Containers/Ticker.h"
 #include "ISettingsCategory.h"
 #include "ISettingsContainer.h"
 #include "ISettingsEditorModel.h"
+#include "ISettingsEditorModule.h"
 #include "ISettingsSection.h"
+#include "Layout/Visibility.h"
+#include "Misc/NotifyHook.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/SOverlay.h"
 
+class FTransactionObjectEvent;
 class IDetailsView;
-class SVerticalBox;
+class SAssetSearchBox;
+class SBox;
+class SScrollBox;
+class SSettingsEditorCategoryTree;
+class SSidebar;
+class SSidebarContainer;
+class USettingsEditorMenuContext;
+class UToolMenu;
+enum class ECheckBoxState : uint8;
+struct FAssetSearchBoxSuggestion;
 struct FPropertyChangedEvent;
+struct FToolMenuEntry;
 
 /**
  * Implements an editor widget for settings.
@@ -26,6 +38,9 @@ class SSettingsEditor
 	, public FNotifyHook
 {
 public:
+	/** Menu toolbar Identifier */
+	static FLazyName SettingsEditorToolbarName;
+	static FLazyName SettingsEditorSidebarId;
 
 	SLATE_BEGIN_ARGS(SSettingsEditor) { }
 		SLATE_EVENT( FSimpleDelegate, OnApplicationRestartRequired )
@@ -34,7 +49,7 @@ public:
 public:
 
 	/** Destructor. */
-	~SSettingsEditor();
+	virtual ~SSettingsEditor() override;
 
 public:
 
@@ -62,52 +77,30 @@ protected:
 	 */
 	TWeakObjectPtr<UObject> GetSelectedSettingsObject() const;
 
-	/**
-	 * Creates a widget for the given settings category.
-	 *
-	 * @param Category The category to create the widget for.
-	 * @return The created widget.
-	 */
-	TSharedRef<SWidget> MakeCategoryWidget( const ISettingsCategoryRef& Category, const TArray<ISettingsSectionPtr>& InSections );
-
 
 	/**
 	 * Reports a preference changed event to the analytics system.
 	 *
 	 * @param SelectedSection The currently selected settings section.
-	 * @param PropertyChangedEvent The event for the changed property.
+	 * @param ChangedProperty The member property that changed.
 	 */
-	void RecordPreferenceChangedAnalytics( ISettingsSectionPtr SelectedSection, const FPropertyChangedEvent& PropertyChangedEvent ) const;
-
-	/** Reloads the settings categories. */
-	void ReloadCategories();
-
+	void RecordPreferenceChangedAnalytics( ISettingsSectionPtr SelectedSection, const FProperty* ChangedProperty) const;
 
 private:
+	static const FTextFormat TokenCombineFormat;
+	static const FTextFormat TokenDelimiter;
 
-	/** Callback for when the user's culture has changed. */
-	void HandleCultureChanged();
+	static void FillSettingsFiltersSection(UToolMenu* InMenu);
+	static FToolMenuEntry CreateFiltersCheckboxEntry(const ISettingsEditorModule* InSettingsEditorModule, const USettingsEditorMenuContext* InContext, const FString& InKey, const TSet<FString>& InValues);
+
+	void HandleSettingsPropertyChanged(UObject* InObjectBeingEdited, const FProperty* InMemberProperty, const FProperty* InChangedProperty);
+	void HandleObjectTransacted(UObject* InObject, const FTransactionObjectEvent& InTransactionEvent);
 
 	/** Callback for changing the selected settings section. */
 	void HandleModelSelectionChanged();
 
-	/** Callback for navigating a settings section link. */
-	void HandleSectionLinkNavigate( ISettingsSectionPtr Section );
-
-	/** Callback for navigating the all settings link. */
-	void HandleAllSectionsLinkNavigate();
-
-	/** Callback for getting the visibility of a section link image. */
-	EVisibility HandleSectionLinkImageVisibility( ISettingsSectionPtr Section ) const;
-
-	/** Callback for getting the visibility of a the all sections link image. */
-	EVisibility HandleAllSectionsLinkImageVisibility() const;
-
 	/** Callback for determining the visibility of the settings box. */
 	EVisibility HandleSettingsBoxVisibility() const;
-
-	/** Callback for the modification of categories in the settings container. */
-	void HandleSettingsContainerCategoryModified( const FName& CategoryName );
 
 	/** Callback for checking whether the settings view is enabled. */
 	bool HandleSettingsViewEnabled() const;
@@ -115,21 +108,37 @@ private:
 	/** Callback for determining the visibility of the settings view. */
 	EVisibility HandleSettingsViewVisibility() const;
 
-	/** Callback when the timer has been ticked to refresh the categories latently. */
-	bool UpdateCategoriesCallback(float InDeltaTime);
-
 	/** Callback for exporting all sections as a single ini. */
 	FReply HandleExportButtonClicked();
 
 	/** Callback for importing all sections from a single ini. */
 	FReply HandleImportButtonClicked();
-private:
 
-	/** Holds the vertical box for settings categories. */
-	TSharedPtr<SVerticalBox> CategoriesBox;
+	FText GetSearchHintText() const;
+	void OnSearchTextChanged(const FText& InText);
+	void OnSearchTextCommitted(const FText& InText, ETextCommit::Type InType);
+	void OnAssetSearchSuggestionFilter(const FText& InText, TArray<FAssetSearchBoxSuggestion>& OutSuggestion, FText& OutText);
+	FText OnAssetSearchSuggestionChosen(const FText& InText, const FString& InSuggestion);
+
+	void ToggleSearchFilterAction(FString InFilter);
+	ECheckBoxState IsSearchFilterActive(FString InFilter);
+	void SetSearchFilter(const FText& InSearch, bool bInStrict = false);
+	bool IsSearchFilterVisible(FString InSearchTerm) const;
+	FName GetSelectedSectionName() const;
+	FText GetSearchFilterTooltip(const ISettingsEditorModule* InSettingsEditorModule, FString InKey) const;
+
+	void OnSectionSelectionChanged(TSharedPtr<ISettingsSection> InSection);
+	FReply OnSearchKeyDownHandler(const FGeometry& InGeometry, const FKeyEvent& InEvent);
+	void OnSearchTermsChanged(FName InContainerName, const FString& InKey);
+
+	void UpdateToolbarMenu();
+
+	/** Holds the settings category tree. */
+	TSharedPtr<SSettingsEditorCategoryTree> CategoryTree;
 
 	/** Holds the overlay slot for custom widgets. */
-	SOverlay::FOverlaySlot* CustomWidgetSlot;
+	SOverlay::FOverlaySlot* CustomWidgetSlot = nullptr;
+
 	/** Holds a pointer to the view model. */
 	ISettingsEditorModelPtr Model;
 
@@ -141,10 +150,34 @@ private:
 
 	/** Delegate called when this settings editor requests that the user be notified that the application needs to be restarted for some setting changes to take effect */
 	FSimpleDelegate OnApplicationRestartRequiredDelegate;
-
-	/** Is the active timer registered to refresh categories after the settings changed. */
-	bool bIsActiveTimerRegistered;
 	
 	/** Are we showing all settings at once */
-	bool bShowingAllSettings;
+	bool bShowingAllSettings = false;
+
+	/** Actual search box with suggestions */
+	TSharedPtr<SAssetSearchBox> SearchBox;
+	
+	/** Used to detect when to listen for key down events */
+	bool bAutoDetectKeybind = false;
+	
+	/** Box for the horizontal menu toolbar */
+	TSharedPtr<SBox> MenuToolbarBox = nullptr;
+	
+	/** Handle for when an update is planned */
+	FTSTicker::FDelegateHandle MenuToolbarUpdateHandle;
+
+	/** Used to store active search key */
+	FString SearchKey;
+
+	/** 
+	 * Cache of modified objects added to when the user changes properties in the details view.
+	 * Used to filter objects in a FCoreUObjectDelegates::OnObjectTransacted handler and only handle 
+	 * undo/redo events on objects that we've observed the user change a property of in the details view.
+	 * Note that these objects can be settings objects as well as sub-objects of a settings object.
+	 */
+	TSet<TWeakObjectPtr<UObject>> ModifiedObjectCache;
+
+	/** Sidebar (category tree) and sidebar panel (details view) */
+	TSharedPtr<SSidebar> Sidebar;
+	TSharedPtr<SWidget> SidebarPanel;
 };

@@ -7,6 +7,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace EpicGames.Core
 {
@@ -15,6 +17,7 @@ namespace EpicGames.Core
 	/// </summary>
 	[Serializable]
 	[TypeConverter(typeof(DirectoryReferenceTypeConverter))]
+	[JsonConverter(typeof(DirectoryReferenceJsonConverter))]
 	public class DirectoryReference : FileSystemReference, IEquatable<DirectoryReference>, IComparable<DirectoryReference>
 	{
 		/// <summary>
@@ -65,15 +68,15 @@ namespace EpicGames.Core
 		/// <returns>Path to the directory, with the correct trailing path separator</returns>
 		private static string FixTrailingPathSeparator(string dirName)
 		{
-			if(dirName.Length == 2 && dirName[1] == ':')
+			if (dirName.Length == 2 && dirName[1] == ':')
 			{
 				return dirName + Path.DirectorySeparatorChar;
 			}
-			else if(dirName.Length == 3 && dirName[1] == ':' && dirName[2] == Path.DirectorySeparatorChar)
+			else if (dirName.Length == 3 && dirName[1] == ':' && dirName[2] == Path.DirectorySeparatorChar)
 			{
 				return dirName;
 			}
-			else if(dirName.Length > 1 && dirName[^1] == Path.DirectorySeparatorChar)
+			else if (dirName.Length > 1 && dirName[^1] == Path.DirectorySeparatorChar)
 			{
 				return dirName.TrimEnd(Path.DirectorySeparatorChar);
 			}
@@ -161,7 +164,7 @@ namespace EpicGames.Core
 		/// <param name="baseDirectory">The base directory</param>
 		/// <param name="fragments">Fragments to combine with the base directory</param>
 		/// <returns>The new directory name</returns>
-		public static DirectoryReference Combine(DirectoryReference baseDirectory, params string[] fragments) => new(CombineStrings(baseDirectory, fragments), Sanitize.None);
+		public static DirectoryReference Combine(DirectoryReference baseDirectory, params string[] fragments) => fragments.Length == 0 ? baseDirectory : new(CombineStrings(baseDirectory, fragments), Sanitize.None);
 
 		/// <summary>
 		/// Compares two filesystem object names for equality. Uses the canonical name representation, not the display name representation.
@@ -228,7 +231,7 @@ namespace EpicGames.Core
 		/// <param name="destinationDir">The destination directory</param>
 		public static void Move(DirectoryReference sourceDir, DirectoryReference destinationDir)
 			=> Directory.Move(sourceDir.FullName, destinationDir.FullName);
-		
+
 		/// <summary>
 		/// Copies a directory from one location to another
 		/// </summary>
@@ -237,18 +240,18 @@ namespace EpicGames.Core
 		public static void Copy(DirectoryReference sourceDir, DirectoryReference destinationDir)
 		{
 			CreateDirectory(destinationDir);
-			
+
 			foreach (string file in Directory.GetFiles(sourceDir.FullName))
 			{
 				File.Copy(file, Path.Combine(destinationDir.FullName, Path.GetFileName(file)), true);
 			}
-			
+
 			foreach (string directory in Directory.GetDirectories(sourceDir.FullName))
 			{
 				Copy(new(directory), Combine(destinationDir, Path.GetFileName(directory)));
 			}
 		}
-		
+
 		/// <summary>
 		/// Calculates the total size in bytes of all files in a directory and its subdirectories
 		/// </summary>
@@ -268,7 +271,7 @@ namespace EpicGames.Core
 			}
 			return size;
 		}
-		
+
 		/// <summary>
 		/// Helper function to create a remote directory reference. Unlike normal DirectoryReference objects, these aren't converted to a full path in the local filesystem.
 		/// </summary>
@@ -285,11 +288,11 @@ namespace EpicGames.Core
 		public static DirectoryReference? FromFile(FileReference? file) => file?.Directory;
 
 		/// <summary>
-		/// Create a DirectoryReference from a string. If the string is null, returns a null DirectoryReference.
+		/// Create a DirectoryReference from a string. If the string is null or whitespace, returns a null DirectoryReference.
 		/// </summary>
 		/// <param name="directoryName">Path for the new object</param>
 		/// <returns>Returns a FileReference representing the given string, or null.</returns>
-		public static DirectoryReference? FromString(string? directoryName) => String.IsNullOrEmpty(directoryName) ? null : new(directoryName);
+		public static DirectoryReference? FromString(string? directoryName) => String.IsNullOrWhiteSpace(directoryName) ? null : new(directoryName);
 
 		/// <summary>
 		/// Finds the correct case to match the location of this file on disk. Uses the given case for parts of the path that do not exist.
@@ -302,7 +305,7 @@ namespace EpicGames.Core
 		/// Constructs a DirectoryInfo object from this reference
 		/// </summary>
 		/// <returns>New DirectoryInfo object</returns>
-		public DirectoryInfo ToDirectoryInfo() => new DirectoryInfo(FullName);
+		public DirectoryInfo ToDirectoryInfo() => new(FullName);
 
 		#region System.IO.Directory Wrapper Methods
 
@@ -439,6 +442,34 @@ namespace EpicGames.Core
 				return value?.ToString();
 			}
 			return base.ConvertTo(context, culture, value, destinationType);
+		}
+	}
+
+	internal class DirectoryReferenceJsonConverter : JsonConverter<DirectoryReference>
+	{
+		public override DirectoryReference? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			string? fullName = reader.GetString();
+			return fullName is null ? null : new(fullName);
+		}
+
+		public override DirectoryReference ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			if (reader.TokenType != JsonTokenType.PropertyName)
+			{
+				throw new JsonException("DirectoryReference keys must be represented as JSON strings");
+			}
+			return new(reader.GetString()!);
+		}
+
+		public override void Write(Utf8JsonWriter writer, DirectoryReference value, JsonSerializerOptions options)
+		{
+			writer.WriteStringValue(value.FullName);
+		}
+
+		public override void WriteAsPropertyName(Utf8JsonWriter writer, [DisallowNull] DirectoryReference value, JsonSerializerOptions options)
+		{
+			writer.WritePropertyName(value.FullName);
 		}
 	}
 

@@ -13,6 +13,8 @@
 #include "Containers/StringView.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/ConfigContext.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/ScopeRWLock.h"
@@ -84,6 +86,7 @@ public:
 
 private:
 	uint32 GetNumCachedSymbolsFromModule(uint64 Base, uint32 Size);
+	const TCHAR* GetSafeFullName(FStringView InName);
 
 	struct FSavedSymbol
 	{
@@ -265,7 +268,7 @@ FGraphEventRef TModuleProvider<SymbolResolverType>::LoadSymbolsForModuleUsingPat
 					return InModule->Status.load();
 				};
 
-				UE_LOG(LogTraceServices, Display, TEXT("[Modules] Queuing symbol loading using path %s."), *FullPath);
+				UE_LOGF(LogTraceServices, Display, "[Modules] Queuing symbol loading using path %ls.", *FullPath);
 
 				// Load the requested module
 				const EModuleStatus Result = ReloadModuleFn(Module, *FullPath);
@@ -302,7 +305,7 @@ FGraphEventRef TModuleProvider<SymbolResolverType>::LoadSymbolsForModuleUsingPat
 					}
 				}
 
-				UE_LOG(LogTraceServices, Display, TEXT("[Modules] Completed loading symbols for path %s."), *FullPath);
+				UE_LOGF(LogTraceServices, Display, "[Modules] Completed loading symbols for path %ls.", *FullPath);
 			});
 
 			return LoadSymbolsTask;
@@ -346,17 +349,54 @@ bool TModuleProvider<SymbolResolverType>::HasFinishedResolving() const
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 template<typename SymbolResolverType>
+const TCHAR* TModuleProvider<SymbolResolverType>::GetSafeFullName(FStringView InFullName)
+{
+	// Module names cannot start with a network path.
+	if (InFullName.StartsWith(TEXT("\\\\")))
+	{
+		// Read the list of allowed network paths once.
+		static TArray<FString> AllowedNetworkPaths = [](){
+			FString SettingsIni;
+			TArray<FString> OutPaths;
+			if (FConfigContext::ReadIntoGConfig().Load(TEXT("UnrealInsightsSettings"), SettingsIni) && GConfig != nullptr)
+			{
+				GConfig->GetArray(TEXT("Insights"), TEXT("AllowedNetworkPaths"), OutPaths, SettingsIni);
+			}
+			return MoveTemp(OutPaths);
+		}();
+
+		for (const auto& AllowedNetworkPath : AllowedNetworkPaths)
+		{
+			if (FPathViews::IsParentPathOf(AllowedNetworkPath, InFullName))
+			{
+				return Session.StoreString(InFullName);
+			}
+		}
+
+		UE_LOGF(LogTraceServices, Warning, "[Modules] Module '%.*ls' is ignored. If trusted add to 'AllowedNetworkPaths' setting.", InFullName.Len(), InFullName.GetData());
+		return nullptr;
+	}
+	return Session.StoreString(InFullName);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+template<typename SymbolResolverType>
 void TModuleProvider<SymbolResolverType>::OnModuleLoad(const FStringView& ModuleName, uint64 Base, uint32 Size, const uint8* ImageId, uint32 ImageIdSize)
 {
 	if (ModuleName.Len() == 0)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[Modules] No name module is ignored (Base=0x%llX, Size=%u) !!!"), Base, Size);
+		UE_LOGF(LogTraceServices, Warning, "[Modules] No name module is ignored (Base=0x%llX, Size=%u) !!!", Base, Size);
 		return;
 	}
 
 	const FStringView NameTemp = FPathViews::GetCleanFilename(ModuleName);
 	const TCHAR* Name = Session.StoreString(NameTemp);
-	const TCHAR* FullName = Session.StoreString(ModuleName);
+	const TCHAR* FullName = GetSafeFullName(ModuleName);
+	if (!FullName)
+	{
+		return;
+	}
 
 	FWriteScopeLock _(ModulesLock);
 
@@ -371,13 +411,13 @@ void TModuleProvider<SymbolResolverType>::OnModuleLoad(const FStringView& Module
 		{
 			if (LoadedModule.bIsUnloaded)
 			{
-				UE_LOG(LogTraceServices, Log, TEXT("[Modules] Re-loaded module %s (Base=0x%llX, Size=%u)."), LoadedModule.Name, LoadedModule.Base, LoadedModule.Size);
+				UE_LOGF(LogTraceServices, Log, "[Modules] Re-loaded module %ls (Base=0x%llX, Size=%u).", LoadedModule.Name, LoadedModule.Base, LoadedModule.Size);
 				LoadedModule.bIsUnloaded = false;
 			}
 			else
 			{
 				// Duplicated module !!!
-				UE_LOG(LogTraceServices, Warning, TEXT("[Modules] Duplicated module %s (Base=0x%llX, Size=%u) !!!"), LoadedModule.Name, LoadedModule.Base, LoadedModule.Size);
+				UE_LOGF(LogTraceServices, Warning, "[Modules] Duplicated module %ls (Base=0x%llX, Size=%u) !!!", LoadedModule.Name, LoadedModule.Base, LoadedModule.Size);
 			}
 			return;
 		}
@@ -388,14 +428,14 @@ void TModuleProvider<SymbolResolverType>::OnModuleLoad(const FStringView& Module
 			Base < LoadedModule.Base + LoadedModule.Size)
 		{
 			// Overlapping modules !!!
-			UE_LOG(LogTraceServices, Warning, TEXT("[Modules] Module %s (Base=0x%llX, Size=%u) overlaps with module %s (Base=0x%llX, Size=%u) !!!"),
+			UE_LOGF(LogTraceServices, Warning, "[Modules] Module %ls (Base=0x%llX, Size=%u) overlaps with module %ls (Base=0x%llX, Size=%u) !!!",
 				Name, Base, Size, LoadedModule.Name, LoadedModule.Base, LoadedModule.Size);
 		}
 	}
 
 	FModule& NewModule = Modules.EmplaceBack(Name, FullName, Base, Size, EModuleStatus::Discovered);
 
-	UE_LOG(LogTraceServices, Log, TEXT("[Modules] Loaded module %s (Base=0x%llX, Size=%u)."), NewModule.Name, NewModule.Base, NewModule.Size);
+	UE_LOGF(LogTraceServices, Log, "[Modules] Loaded module %ls (Base=0x%llX, Size=%u).", NewModule.Name, NewModule.Base, NewModule.Size);
 
 	// The number of cached symbols for this module is equal to the number
 	// of matching addresses in the cache.
@@ -419,13 +459,13 @@ void TModuleProvider<SymbolResolverType>::OnModuleUnload(uint64 Base)
 		if (LoadedModule.Base == Base && !LoadedModule.bIsUnloaded)
 		{
 			LoadedModule.bIsUnloaded = true;
-			UE_LOG(LogTraceServices, Log, TEXT("[Modules] Unloaded module %s (Base=0x%llX, Size=%u)."), LoadedModule.Name, LoadedModule.Base, LoadedModule.Size);
+			UE_LOGF(LogTraceServices, Log, "[Modules] Unloaded module %ls (Base=0x%llX, Size=%u).", LoadedModule.Name, LoadedModule.Base, LoadedModule.Size);
 			return;
 		}
 	}
 
 	// Unknown module !!!
-	UE_LOG(LogTraceServices, Warning, TEXT("[Modules] No module to unload with Base=0x%llX !!!"), Base);
+	UE_LOGF(LogTraceServices, Warning, "[Modules] No module to unload with Base=0x%llX !!!", Base);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -467,7 +507,7 @@ void TModuleProvider<SymbolResolverType>::SaveSymbolsToCache(IAnalysisCache& Cac
 		SavedSymbols.EmplaceBack(FSavedSymbol{*Address, ModuleOffset, NameOffset, FileOffset, Symbol.Line});
 		++NumSavedSymbols;
 	}
-	UE_LOG(LogTraceServices, Display, TEXT("[Modules] Added %d symbols to the %d previously saved symbols."), NumSavedSymbols, NumPreviouslySavedSymbols);
+	UE_LOGF(LogTraceServices, Display, "[Modules] Added %d symbols to the %d previously saved symbols.", NumSavedSymbols, NumPreviouslySavedSymbols);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -485,7 +525,7 @@ void TModuleProvider<SymbolResolverType>::LoadSymbolsFromCache(IAnalysisCache& C
 		const TCHAR* File = Strings.GetStringAtOffset(Symbol.FileOffset);
 		if (Module == nullptr || Name == nullptr || File == nullptr)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[Modules] Found cached symbol (address 0x%llX) which referenced unknown string !!!"), Symbol.Address);
+			UE_LOGF(LogTraceServices, Warning, "[Modules] Found cached symbol (address 0x%llX) which referenced unknown string !!!", Symbol.Address);
 			continue;
 		}
 		FResolvedSymbol& Resolved = SymbolCache.EmplaceBack(ESymbolQueryResult::OK, Module, Name, File, static_cast<uint16>(Symbol.Line), EResolvedSymbolFilterStatus::Unknown);
@@ -500,7 +540,7 @@ void TModuleProvider<SymbolResolverType>::LoadSymbolsFromCache(IAnalysisCache& C
 		},
 		EParallelForFlags::BackgroundPriority);
 
-	UE_LOG(LogTraceServices, Display, TEXT("[Modules] Loaded %d symbols from cache."), SymbolCacheLookup.Num());
+	UE_LOGF(LogTraceServices, Display, "[Modules] Loaded %d symbols from cache.", SymbolCacheLookup.Num());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

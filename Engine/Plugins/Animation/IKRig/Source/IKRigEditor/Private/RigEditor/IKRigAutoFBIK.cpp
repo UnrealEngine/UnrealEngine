@@ -52,7 +52,7 @@ void FAutoFBIKCreator::CreateFBIKSetup(const UIKRigController& IKRigController, 
 			}
 			else
 			{
-				UE_LOG(LogIKRigEditor, Warning, TEXT("Auto FBIK created goal for a limb, but it did not have a retarget chain. %s"), *ExpectedChain.ChainName.ToString());
+				UE_LOGF(LogIKRigEditor, Warning, "Auto FBIK created goal for a limb, but it did not have a retarget chain. %ls", *ExpectedChain.ChainName.ToString());
 			}
 		}
 
@@ -67,10 +67,10 @@ void FAutoFBIKCreator::CreateFBIKSetup(const UIKRigController& IKRigController, 
 	}
 
 	// set the root of the solver
-	const bool bSetRoot = IKRigController.SetStartBone(CharacterizeResults.AutoRetargetDefinition.RetargetDefinition.RootBone, SolverIndex);
+	const bool bSetRoot = IKRigController.SetStartBone(CharacterizeResults.AutoRetargetDefinition.RetargetDefinition.PelvisBone, SolverIndex);
 	if (!bSetRoot)
 	{
-		Results.Outcome = EAutoFBIKResult::MissingRootBone;
+		Results.Outcome = EAutoFBIKResult::MissingPelvisBone;
 		return;
 	}
 
@@ -80,6 +80,14 @@ void FAutoFBIKCreator::CreateFBIKSetup(const UIKRigController& IKRigController, 
 	Solver->Settings.RootBehavior = EPBIKRootBehavior::Free;
 	// removing pull chain alpha on all goals "calms" the motion down, especially when retargeting arms
 	Solver->Settings.GlobalPullChainAlpha = 0.0f;
+	// sub-iterations for chain-level sub-solves before each main iteration
+	Solver->Settings.SubIterations = 10;
+
+	// set chain depth on all goals
+	for (FIKRigFBIKGoalSettings& GoalSettings : Solver->AllGoalSettings)
+	{
+		GoalSettings.ChainDepth = 2;
+	}
 
 	// assign bone settings from template
 	const FAutoCharacterizer& Characterizer = IKRigController.GetAutoCharacterizer();
@@ -96,7 +104,7 @@ void FAutoFBIKCreator::CreateFBIKSetup(const UIKRigController& IKRigController, 
 		const int32 BoneIndex = MeshAbstractHierarchy.GetBoneIndex(BoneSettings.BoneToApplyTo, ECleanOrFullName::Clean);
 		if (BoneIndex == INDEX_NONE)
 		{
-			UE_LOG(LogIKRigEditor, Warning, TEXT("Auto FBIK using a template with settings for a bone that is not in this skeletal mesh: %s"), *BoneSettings.BoneToApplyTo.ToString());
+			UE_LOGF(LogIKRigEditor, Warning, "Auto FBIK using a template with settings for a bone that is not in this skeletal mesh: %ls", *BoneSettings.BoneToApplyTo.ToString());
 			continue;
 		}
 		const FName BoneFullName = MeshAbstractHierarchy.GetBoneName(BoneIndex, ECleanOrFullName::Full);
@@ -124,7 +132,14 @@ void FAutoFBIKCreator::CreateFBIKSetup(const UIKRigController& IKRigController, 
 			FIKRigFBIKBoneSettings* Settings = GetOrAddBoneSettings();
 			Settings->RotationStiffness = FMath::Clamp(BoneSettings.RotationStiffness, 0.f, 1.0f);
 		}
-		
+
+		// apply position stiffness
+		if (BoneSettings.PositionStiffness > 0.f)
+		{
+			FIKRigFBIKBoneSettings* Settings = GetOrAddBoneSettings();
+			Settings->PositionStiffness = FMath::Clamp(BoneSettings.PositionStiffness, 0.f, 1.0f);
+		}
+
 		// apply preferred angles
 		if (BoneSettings.PreferredAxis != EPreferredAxis::None)
 		{

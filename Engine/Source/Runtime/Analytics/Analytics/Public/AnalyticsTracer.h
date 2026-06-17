@@ -14,7 +14,7 @@ class FAnalyticsSpan : public IAnalyticsSpan
 public:
 
 	FAnalyticsSpan(FName SpanName): IAnalyticsSpan(SpanName), Name(SpanName) {};
-	~FAnalyticsSpan(){};
+	~FAnalyticsSpan()= default;
 
 	// Public IAnalyticsSpan implementation
 	virtual void SetProvider(TSharedPtr<IAnalyticsProvider> AnalyticsProvider) override;
@@ -33,7 +33,7 @@ public:
 
 private:
 
-	FName								Name = TEXT("None");
+	FName								Name = "None";
 	FGuid								Guid = FGuid();
 	FDateTime							StartTime = 0;
 	FDateTime							EndTime = 0;
@@ -53,7 +53,7 @@ class FAnalyticsTracer : public IAnalyticsTracer
 public:
 
 	FAnalyticsTracer(){};
-	~FAnalyticsTracer(){};
+	~FAnalyticsTracer()= default;
 	
 	// Public IAnalyticsTracer implementation
 	virtual void StartSession() override;

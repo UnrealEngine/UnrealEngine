@@ -24,15 +24,5 @@ struct EpicRtcStringView
 
 static_assert(sizeof(EpicRtcStringView) == 16);  // Ensure is expected size on all platforms
 
-/**
- * Represents a key-value parameter pair
- */
-struct EpicRtcParameterPair
-{
-    EpicRtcStringView _key;
-
-    EpicRtcStringView _value;
-};
-static_assert(sizeof(EpicRtcParameterPair) == 32);  // Ensure EpicRtcParameterPair is expected size on all platforms
 
 #pragma pack(pop)

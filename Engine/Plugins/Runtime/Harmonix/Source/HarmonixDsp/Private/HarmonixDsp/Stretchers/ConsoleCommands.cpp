@@ -61,7 +61,7 @@ static FAutoConsoleCommand ConsoleCmd_ListPitchShifters(
 		{
 			for (const FName& Name : IStretcherAndPitchShifterFactory::GetAllRegisteredFactoryNames())
 			{
-				UE_LOG(LogHarmonixDspConsoleCommands, Log, TEXT("%s %s"), 
+				UE_LOGF(LogHarmonixDspConsoleCommands, Log, "%ls %ls", 
 					   *Name.ToString(), FPitchShifter::IsEnabled(Name) ? TEXT("") : TEXT("(disabled)"));
 			}
 		}
@@ -79,8 +79,8 @@ static FAutoConsoleCommand ConsoleCmd_EnablePitchShifters(
 		{
 			if (Args.Num() < 2)
 			{
-				UE_LOG(LogHarmonixDspConsoleCommands, Warning,
-					TEXT("USAGE: hmx.pitchShifters ('enable'|'disable') ('all'|($PitchShifterName)+)"));
+				UE_LOGF(LogHarmonixDspConsoleCommands, Warning,
+					"USAGE: hmx.pitchShifters ('enable'|'disable') ('all'|($PitchShifterName)+)");
 				return;
 			}
 
@@ -88,8 +88,8 @@ static FAutoConsoleCommand ConsoleCmd_EnablePitchShifters(
 
 			if (!(Toggle == "enable" || Toggle == "disable"))
 			{
-				UE_LOG(LogHarmonixDspConsoleCommands, Warning,
-					TEXT("USAGE: hmx.pitchShifters ('enable'|'disable') ('all'|($PitchShifterName)+)"));
+				UE_LOGF(LogHarmonixDspConsoleCommands, Warning,
+					"USAGE: hmx.pitchShifters ('enable'|'disable') ('all'|($PitchShifterName)+)");
 				return;
 			}
 
@@ -109,7 +109,7 @@ static FAutoConsoleCommand ConsoleCmd_EnablePitchShifters(
 				// listo all the pitch shifter names
 				for (const FName& Name : IStretcherAndPitchShifterFactory::GetAllRegisteredFactoryNames())
 				{
-					UE_LOG(LogHarmonixDspConsoleCommands, Log, TEXT("%s %s"),
+					UE_LOGF(LogHarmonixDspConsoleCommands, Log, "%ls %ls",
 						*Name.ToString(), FPitchShifter::IsEnabled(Name) ? TEXT("(enabled)") : TEXT("(disabled)"));
 				}
 				return;
@@ -123,24 +123,24 @@ static FAutoConsoleCommand ConsoleCmd_EnablePitchShifters(
 				{
 					if (FPitchShifter::Enable(FName(Name)))
 					{
-						UE_LOG(LogHarmonixDspConsoleCommands, Log, TEXT("%s %s"), *Name, TEXT("(enabled)"));
+						UE_LOGF(LogHarmonixDspConsoleCommands, Log, "%ls %ls", *Name, TEXT("(enabled)"));
 					}
 					else
 					{
-						UE_LOG(LogHarmonixDspConsoleCommands, Warning,
-							TEXT("Invalid pitch shifter name: %s"), *Name);
+						UE_LOGF(LogHarmonixDspConsoleCommands, Warning,
+							"Invalid pitch shifter name: %ls", *Name);
 					}
 				}
 				else
 				{
 					if (FPitchShifter::Disable(FName(Name)))
 					{
-						UE_LOG(LogHarmonixDspConsoleCommands, Log, TEXT("%s %s"), *Name, TEXT("(disabled)"));
+						UE_LOGF(LogHarmonixDspConsoleCommands, Log, "%ls %ls", *Name, TEXT("(disabled)"));
 					}
 					else
 					{
-						UE_LOG(LogHarmonixDspConsoleCommands, Warning,
-							TEXT("invalid name: %s"), *Name);
+						UE_LOGF(LogHarmonixDspConsoleCommands, Warning,
+							"invalid name: %ls", *Name);
 					}
 				}
 			}

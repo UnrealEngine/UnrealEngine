@@ -437,6 +437,12 @@ namespace UnrealBuildTool
 	 * 	<!-- optional additional interfaces that GameApplication can implement in GameApplication.java (must start with a comma and list interfaces using commas) -->
 	 * 	<gameApplicationImplementsAdditions> </gameApplicationImplementsAdditions>
 	 * 	
+	 *	<!-- optional additions to GameApplication onCreate in GameApplication.java (all processes) -->
+	 *	<gameApplicationOnCreateAdditionsAlways> </gameApplicationOnCreateAdditionsAlways>
+	 *  
+	 *	<!-- optional additions to GameApplication onCreate in GameApplication.java (non-PSO processes) -->
+	 *	<gameApplicationOnCreateAdditions> </gameApplicationOnCreateAdditions>
+	 *  
 	 * 	<!-- optional libraries to load in GameActivity.java before libUnreal.so -->
 	 * 	<soLoadLibrary>	</soLoadLibrary>
 	 * 	
@@ -509,12 +515,12 @@ namespace UnrealBuildTool
 	class UnrealPluginLanguage
 	{
 		/** The merged XML program to run */
-		private XDocument XDoc;
+		private readonly XDocument XDoc;
 
 		/** XML namespace */
-		private XNamespace XMLDefaultNameSpace;
-		private Dictionary<string, XNamespace> XMLNameSpaceAliases = new Dictionary<string, XNamespace>();
-		private string XMLRootDefinition;
+		private readonly XNamespace XMLDefaultNameSpace;
+		private readonly Dictionary<string, XNamespace> XMLNameSpaceAliases = new Dictionary<string, XNamespace>();
+		private readonly string XMLRootDefinition;
 
 		private UnrealTargetPlatform TargetPlatform;
 
@@ -523,7 +529,7 @@ namespace UnrealBuildTool
 		private static bool bGlobalTraceFilename = false;
 
 		/** Project file reference */
-		private FileReference? ProjectFile;
+		private readonly FileReference? ProjectFile;
 
 		private static XDocument XMLDummy = XDocument.Parse("<manifest></manifest>");
 
@@ -554,8 +560,8 @@ namespace UnrealBuildTool
 				{
 					PluginDir = ".";
 				}
-				StringVariables["PluginDir"] = PluginDir.Replace("\\", "/");
-				StringVariables["AbsPluginDir"] = Path.GetFullPath(PluginDir).Replace("\\", "/");
+				StringVariables["PluginDir"] = PluginDir.Replace("\\", "/", StringComparison.Ordinal);
+				StringVariables["AbsPluginDir"] = Path.GetFullPath(PluginDir).Replace("\\", "/", StringComparison.Ordinal);
 
 				StringVariables["UnrealArch"] = Arch.UEArch;
 				StringVariables["Architecture"] = Arch.NativeArch;
@@ -565,11 +571,13 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private UPLContext GlobalContext;
-		private Dictionary<string, UPLContext> Contexts;
+		private readonly UPLContext GlobalContext;
+		private readonly Dictionary<string, UPLContext> Contexts;
 		private int ContextIndex;
+#pragma warning disable IDE0044 // Make field readonly - this field appears intended to be mutable.
 		private string? LastError;
-		private ILogger Logger;
+#pragma warning restore IDE0044
+		private readonly ILogger Logger;
 
 		// First entry in InXMLNameSpaceAliases will be used as default namespace
 		public UnrealPluginLanguage(FileReference? InProjectFile, List<string> InXMLFiles, List<(string UEArch, string NativeArch)> InArchs, List<AliasedXMLNamespace>? InXMLNameSpaceAliases, UnrealTargetPlatform InTargetPlatform, ILogger InLogger)
@@ -603,12 +611,12 @@ namespace UnrealBuildTool
 			}
 			TargetPlatform = InTargetPlatform;
 
-			string PathPrefix = Path.GetFileName(Directory.GetCurrentDirectory()).Equals("Source") ? ".." : "Engine";
+			string PathPrefix = Path.GetFileName(Directory.GetCurrentDirectory()).Equals("Source", StringComparison.Ordinal) ? ".." : "Engine";
 
 			XDoc = XDocument.Parse("<root " + XMLRootDefinition + "></root>");
 			foreach (string Basename in InXMLFiles)
 			{
-				string Filename = Path.Combine(PathPrefix, Basename.Replace("\\", "/"));
+				string Filename = Path.Combine(PathPrefix, Basename.Replace("\\", "/", StringComparison.Ordinal));
 				Logger.LogInformation("UPL: {FileName}", Filename);
 				if (File.Exists(Filename))
 				{
@@ -635,12 +643,12 @@ namespace UnrealBuildTool
 
 		public string? GetLastError() { return LastError; }
 
-		public bool GetTrace() { return bGlobalTrace; }
-		public void SetTrace() { bGlobalTrace = true; }
-		public void ClearTrace() { bGlobalTrace = false; }
-		public bool GetTraceFilename() { return bGlobalTraceFilename; }
-		public void SetTraceFilename() { bGlobalTraceFilename = true; }
-		public void ClearTraceFilename() { bGlobalTraceFilename = false; }
+		public static bool GetTrace() { return bGlobalTrace; }
+		public static void SetTrace() { bGlobalTrace = true; }
+		public static void ClearTrace() { bGlobalTrace = false; }
+		public static bool GetTraceFilename() { return bGlobalTraceFilename; }
+		public static void SetTraceFilename() { bGlobalTraceFilename = true; }
+		public static void ClearTraceFilename() { bGlobalTraceFilename = false; }
 
 		public string GetUPLHash()
 		{
@@ -699,12 +707,12 @@ namespace UnrealBuildTool
 			XDoc?.Save(Filename);
 		}
 
-		private string DumpContext(UPLContext Context)
+		private static string DumpContext(UPLContext Context)
 		{
 			StringBuilder Text = new StringBuilder();
 			foreach (KeyValuePair<string, bool> Variable in Context.BoolVariables)
 			{
-				Text.AppendLine(String.Format("\tbool {0} = {1}", Variable.Key, Variable.Value.ToString().ToLower()));
+				Text.AppendLine(String.Format("\tbool {0} = {1}", Variable.Key, Variable.Value ? "true" : "false"));
 			}
 			foreach (KeyValuePair<string, int> Variable in Context.IntVariables)
 			{
@@ -754,7 +762,7 @@ namespace UnrealBuildTool
 		private string ExpandVariables(UPLContext Context, string InputString)
 		{
 			string Result = InputString;
-			for (int Idx = Result.IndexOf("$B("); Idx != -1; Idx = Result.IndexOf("$B(", Idx))
+			for (int Idx = Result.IndexOf("$B(", StringComparison.Ordinal); Idx != -1; Idx = Result.IndexOf("$B(", Idx, StringComparison.Ordinal))
 			{
 				// Find the end of the variable name
 				int EndIdx = Result.IndexOf(')', Idx + 3);
@@ -778,9 +786,9 @@ namespace UnrealBuildTool
 				}
 
 				// Replace the variable, or skip past it
-				Result = Result.Substring(0, Idx) + Value.ToString().ToLower() + Result.Substring(EndIdx + 1);
+				Result = Result.Substring(0, Idx) + (Value ? "true" : "false") + Result.Substring(EndIdx + 1);
 			}
-			for (int Idx = Result.IndexOf("$I("); Idx != -1; Idx = Result.IndexOf("$I(", Idx))
+			for (int Idx = Result.IndexOf("$I(", StringComparison.Ordinal); Idx != -1; Idx = Result.IndexOf("$I(", Idx, StringComparison.Ordinal))
 			{
 				// Find the end of the variable name
 				int EndIdx = Result.IndexOf(')', Idx + 3);
@@ -806,7 +814,7 @@ namespace UnrealBuildTool
 				// Replace the variable, or skip past it
 				Result = Result.Substring(0, Idx) + Value.ToString() + Result.Substring(EndIdx + 1);
 			}
-			for (int Idx = Result.IndexOf("$S("); Idx != -1; Idx = Result.IndexOf("$S(", Idx))
+			for (int Idx = Result.IndexOf("$S(", StringComparison.Ordinal); Idx != -1; Idx = Result.IndexOf("$S(", Idx, StringComparison.Ordinal))
 			{
 				// Find the end of the variable name
 				int EndIdx = Result.IndexOf(')', Idx + 3);
@@ -832,7 +840,7 @@ namespace UnrealBuildTool
 				// Replace the variable, or skip past it
 				Result = Result.Substring(0, Idx) + Value + Result.Substring(EndIdx + 1);
 			}
-			for (int Idx = Result.IndexOf("$E("); Idx != -1; Idx = Result.IndexOf("$E(", Idx))
+			for (int Idx = Result.IndexOf("$E(", StringComparison.Ordinal); Idx != -1; Idx = Result.IndexOf("$E(", Idx, StringComparison.Ordinal))
 			{
 				// Find the end of the variable name
 				int EndIdx = Result.IndexOf(')', Idx + 3);
@@ -861,14 +869,14 @@ namespace UnrealBuildTool
 			return Result;
 		}
 
-		private string TraceNodeString(UPLContext Context, XElement Node, bool ShowFilename = true)
+		private static string TraceNodeString(UPLContext Context, XElement Node, bool ShowFilename = true)
 		{
 			XAttribute? LineAttrib = null;
 			string Result = Node.Name.ToString();
 			foreach (XAttribute Attrib in Node.Attributes())
 			{
 				string AttribStr = Attrib.ToString();
-				if (AttribStr.StartsWith("__line="))
+				if (AttribStr.StartsWith("__line=", StringComparison.Ordinal))
 				{
 					LineAttrib = Attrib;
 				}
@@ -890,20 +898,23 @@ namespace UnrealBuildTool
 			return Result;
 		}
 
-		private bool StringToBool(string? Input)
+		private static bool StringToBool(string? Input)
 		{
 			if (Input == null)
 			{
 				return false;
 			}
-			Input = Input.ToLower();
-			return !(Input.Equals("0") || Input.Equals("false") || Input.Equals("off") || Input.Equals("no"));
+			return !(
+				Input.Equals("0", StringComparison.OrdinalIgnoreCase) ||
+				Input.Equals("false", StringComparison.OrdinalIgnoreCase) ||
+				Input.Equals("off", StringComparison.OrdinalIgnoreCase) ||
+				Input.Equals("no", StringComparison.OrdinalIgnoreCase)
+			);
 		}
 
 		private int StringToInt(UPLContext Context, XElement Node, string? Input)
 		{
-			int Result = 0;
-			if (!Int32.TryParse(Input, out Result))
+			if (!Int32.TryParse(Input, out int Result))
 			{
 				Logger.LogWarning("\nInvalid integer '{Input}' in '{Node}' (defaulting to 0)", Input, TraceNodeString(Context, Node));
 			}
@@ -947,8 +958,7 @@ namespace UnrealBuildTool
 		private ConfigCacheIni_UPL GetConfigCacheIni_UPL(string baseIniName)
 		{
 			ConfigCache ??= new Dictionary<string, ConfigCacheIni_UPL>();
-			ConfigCacheIni_UPL? config = null;
-			if (!ConfigCache.TryGetValue(baseIniName, out config))
+			if (!ConfigCache.TryGetValue(baseIniName, out ConfigCacheIni_UPL? config))
 			{
 				// note: use our own ConfigCacheIni since EngineConfiguration.cs only parses RequiredSections!
 				config = ConfigCacheIni_UPL.CreateConfigCacheIni_UPL(TargetPlatform, baseIniName, DirectoryReference.FromFile(ProjectFile), Logger);
@@ -1050,7 +1060,7 @@ namespace UnrealBuildTool
 
 		XNamespace? TrimNamespaceAliasFromName(ref string Name)
 		{
-			int Index = Name.IndexOf(":");
+			int Index = Name.IndexOf(':', StringComparison.Ordinal);
 			if (Index >= 0)
 			{
 				XNamespace? Namespace;
@@ -1090,7 +1100,7 @@ namespace UnrealBuildTool
 			Attribute?.Remove();
 		}
 
-		private void AddElements(XElement Target, XElement Source)
+		private static void AddElements(XElement Target, XElement Source)
 		{
 			if (Source.HasElements)
 			{
@@ -1208,7 +1218,7 @@ namespace UnrealBuildTool
 					case "isArch":
 						{
 							string? arch = GetAttribute(CurrentContext, Node, "arch");
-							if (arch != null && arch.Equals(Architecture))
+							if (arch != null && arch.Equals(Architecture, StringComparison.Ordinal))
 							{
 								foreach (XElement instruction in Node.Elements().Reverse())
 								{
@@ -1220,8 +1230,7 @@ namespace UnrealBuildTool
 
 					case "isDistribution":
 						{
-							bool Result = false;
-							if (GetCondition(CurrentContext, Node, "Distribution", out Result))
+							if (GetCondition(CurrentContext, Node, "Distribution", out bool Result))
 							{
 								if (Result)
 								{
@@ -1287,7 +1296,7 @@ namespace UnrealBuildTool
 							while (ExecutionStack.Count > 0)
 							{
 								Node = ExecutionStack.Pop();
-								if (Node.Name.ToString().Equals("while"))
+								if (Node.Name.ToString().Equals("while", StringComparison.Ordinal))
 								{
 									break;
 								}
@@ -1301,7 +1310,7 @@ namespace UnrealBuildTool
 							while (ExecutionStack.Count > 0)
 							{
 								Node = ExecutionStack.Pop();
-								if (Node.Name.ToString().Equals("while"))
+								if (Node.Name.ToString().Equals("while", StringComparison.Ordinal))
 								{
 									ExecutionStack.Push(Node);
 									break;
@@ -1345,7 +1354,7 @@ namespace UnrealBuildTool
 							string? Value = GetAttribute(CurrentContext, Node, "value");
 							if (Tag != null && Name != null && Value != null)
 							{
-								if (Tag.StartsWith("$"))
+								if (Tag.StartsWith('$'))
 								{
 									XElement? Target = CurrentElement;
 									if (Tag.Length > 1)
@@ -1363,7 +1372,7 @@ namespace UnrealBuildTool
 								}
 								else
 								{
-									if (CurrentElement.Name.ToString().Equals(Tag))
+									if (CurrentElement.Name.ToString().Equals(Tag, StringComparison.Ordinal))
 									{
 										AddAttribute(CurrentElement, Name, Value);
 									}
@@ -1382,7 +1391,7 @@ namespace UnrealBuildTool
 							string? Name = GetAttribute(CurrentContext, Node, "name");
 							if (Tag != null && Name != null)
 							{
-								if (Tag.StartsWith("$"))
+								if (Tag.StartsWith('$'))
 								{
 									XElement? Target = CurrentElement;
 									if (Tag.Length > 1)
@@ -1400,7 +1409,7 @@ namespace UnrealBuildTool
 								}
 								else
 								{
-									if (CurrentElement.Name.ToString().Equals(Tag))
+									if (CurrentElement.Name.ToString().Equals(Tag, StringComparison.Ordinal))
 									{
 										RemoveAttribute(CurrentElement, Name);
 									}
@@ -1631,7 +1640,7 @@ namespace UnrealBuildTool
 										continue;
 									}
 								}
-								if (Tag.StartsWith("$"))
+								if (Tag.StartsWith('$'))
 								{
 									XElement? Target = CurrentElement;
 									if (Tag.Length > 1)
@@ -1649,7 +1658,7 @@ namespace UnrealBuildTool
 								}
 								else
 								{
-									if (CurrentElement.Name.ToString().Equals(Tag))
+									if (CurrentElement.Name.ToString().Equals(Tag, StringComparison.Ordinal))
 									{
 										CurrentElement.Add(new XElement(Element));
 									}
@@ -1679,7 +1688,7 @@ namespace UnrealBuildTool
 							bool bOnce = StringToBool(GetAttribute(CurrentContext, Node, "once", true, false));
 							if (Tag != null)
 							{
-								if (Tag.StartsWith("$"))
+								if (Tag.StartsWith('$'))
 								{
 									XElement? Target = CurrentElement;
 									if (Tag.Length > 1)
@@ -1697,7 +1706,7 @@ namespace UnrealBuildTool
 								}
 								else
 								{
-									if (CurrentElement.Name.ToString().Equals(Tag))
+									if (CurrentElement.Name.ToString().Equals(Tag, StringComparison.Ordinal))
 									{
 										AddElements(CurrentElement, Node);
 									}
@@ -1727,7 +1736,7 @@ namespace UnrealBuildTool
 							{
 								foreach (XElement Element in Node.Elements())
 								{
-									string Value = Element.ToString().Replace(" " + XMLRootDefinition + " ", "");
+									string Value = Element.ToString().Replace(" " + XMLRootDefinition + " ", "", StringComparison.Ordinal);
 									GlobalContext.StringVariables["Output"] += Value + "\n";
 								}
 							}
@@ -1781,7 +1790,7 @@ namespace UnrealBuildTool
 							string? With = GetAttribute(CurrentContext, Node, "with");
 							if (Find != null && With != null)
 							{
-								GlobalContext.StringVariables["Output"] = GlobalContext.StringVariables["Output"].Replace(Find, With);
+								GlobalContext.StringVariables["Output"] = GlobalContext.StringVariables["Output"].Replace(Find, With, StringComparison.Ordinal);
 							}
 						}
 						break;
@@ -1840,7 +1849,7 @@ namespace UnrealBuildTool
 							bool bRecursive = StringToBool(GetAttribute(CurrentContext, Node, "recursive", true, false, "false"));
 							if (Filespec != null)
 							{
-								if (Filespec.Contains(':') || Filespec.Contains(".."))
+								if (Filespec.Contains(':', StringComparison.Ordinal) || Filespec.Contains("..", StringComparison.Ordinal))
 								{
 									Logger.LogInformation("\nFilespec {FileSpec} not allowed; ignored.", Filespec);
 								}
@@ -1954,7 +1963,7 @@ namespace UnrealBuildTool
 										Value = false;
 										foreach (string Entry in StringList)
 										{
-											if (Entry.Equals(Contains))
+											if (Entry.Equals(Contains, StringComparison.Ordinal))
 											{
 												Value = true;
 												break;
@@ -1974,7 +1983,7 @@ namespace UnrealBuildTool
 							string Find = GetAttribute(CurrentContext, Node, "find", true, false, "");
 							if (Result != null)
 							{
-								CurrentContext.BoolVariables[Result] = Source.Contains(Find);
+								CurrentContext.BoolVariables[Result] = Source.Contains(Find, StringComparison.Ordinal);
 							}
 						}
 						break;
@@ -1986,7 +1995,7 @@ namespace UnrealBuildTool
 							string Find = GetAttribute(CurrentContext, Node, "find", true, false, "");
 							if (Result != null)
 							{
-								CurrentContext.BoolVariables[Result] = Source.StartsWith(Find);
+								CurrentContext.BoolVariables[Result] = Source.StartsWith(Find, StringComparison.Ordinal);
 							}
 						}
 						break;
@@ -1998,7 +2007,7 @@ namespace UnrealBuildTool
 							string Find = GetAttribute(CurrentContext, Node, "find", true, false, "");
 							if (Result != null)
 							{
-								CurrentContext.BoolVariables[Result] = Source.EndsWith(Find);
+								CurrentContext.BoolVariables[Result] = Source.EndsWith(Find, StringComparison.Ordinal);
 							}
 						}
 						break;
@@ -2045,7 +2054,7 @@ namespace UnrealBuildTool
 							string Arg2 = GetAttribute(CurrentContext, Node, "arg2", true, false, "");
 							if (Result != null)
 							{
-								CurrentContext.BoolVariables[Result] = Arg1.Equals(Arg2);
+								CurrentContext.BoolVariables[Result] = Arg1.Equals(Arg2, StringComparison.Ordinal);
 							}
 						}
 						break;
@@ -2255,7 +2264,7 @@ namespace UnrealBuildTool
 							string Find = GetAttribute(CurrentContext, Node, "find", true, false, "");
 							if (Result != null)
 							{
-								CurrentContext.IntVariables[Result] = Source.IndexOf(Find);
+								CurrentContext.IntVariables[Result] = Source.IndexOf(Find, StringComparison.Ordinal);
 							}
 						}
 						break;
@@ -2308,7 +2317,7 @@ namespace UnrealBuildTool
 							if (Result != null)
 							{
 								XElement? Element = CurrentElement;
-								if (Tag.StartsWith("$"))
+								if (Tag.StartsWith('$'))
 								{
 									if (Tag.Length > 1)
 									{
@@ -2335,7 +2344,7 @@ namespace UnrealBuildTool
 							if (Result != null && Tag != null && Name != null)
 							{
 								XElement? Element = CurrentElement;
-								if (Tag.StartsWith("$"))
+								if (Tag.StartsWith('$'))
 								{
 									if (Tag.Length > 1)
 									{
@@ -2365,7 +2374,7 @@ namespace UnrealBuildTool
 							if (Result != null)
 							{
 								XElement? Element = CurrentElement;
-								if (Tag.StartsWith("$"))
+								if (Tag.StartsWith('$'))
 								{
 									if (Tag.Length > 1)
 									{
@@ -2516,7 +2525,7 @@ namespace UnrealBuildTool
 							if (Result != null)
 							{
 								string Value = DefaultVal;
-								int Index = Source.IndexOf(Find);
+								int Index = Source.IndexOf(Find, StringComparison.Ordinal);
 								if (Index != -1)
 								{
 									Index += Find.Length;
@@ -2544,7 +2553,7 @@ namespace UnrealBuildTool
 							string With = GetAttribute(CurrentContext, Node, "with", true, false, "");
 							if (Result != null && Find != null)
 							{
-								string Value = Source.Replace(Find, With);
+								string Value = Source.Replace(Find, With, StringComparison.Ordinal);
 								if (Result == "Output")
 								{
 									GlobalContext.StringVariables["Output"] = Value;
@@ -2563,7 +2572,9 @@ namespace UnrealBuildTool
 							string Source = GetAttribute(CurrentContext, Node, "source", true, false, "");
 							if (Result != null)
 							{
-								string Value = Source.ToLower();
+#pragma warning disable CA1308 // Normalize strings to uppercase - specifically implementing a method of lowercasing a string
+								string Value = Source.ToLowerInvariant();
+#pragma warning restore CA1308
 								if (Result == "Output")
 								{
 									GlobalContext.StringVariables["Output"] = Value;
@@ -2582,7 +2593,7 @@ namespace UnrealBuildTool
 							string Source = GetAttribute(CurrentContext, Node, "source", true, false, "");
 							if (Result != null)
 							{
-								string Value = Source.ToUpper();
+								string Value = Source.ToUpperInvariant();
 								if (Result == "Output")
 								{
 									GlobalContext.StringVariables["Output"] = Value;
@@ -2644,9 +2655,9 @@ namespace UnrealBuildTool
 			GlobalContext.BoolVariables["IsEmbedded"] = bIsEmbedded;
 			GlobalContext.StringVariables["Configuration"] = Configuration;
 
-			GlobalContext.StringVariables["EngineDir"] = EngineDirectory.Replace("\\", "/");
-			GlobalContext.StringVariables["BuildDir"] = BuildDirectory.Replace("\\", "/");
-			GlobalContext.StringVariables["ProjectDir"] = ProjectDirectory.Replace("\\", "/");
+			GlobalContext.StringVariables["EngineDir"] = EngineDirectory.Replace("\\", "/", StringComparison.Ordinal);
+			GlobalContext.StringVariables["BuildDir"] = BuildDirectory.Replace("\\", "/", StringComparison.Ordinal);
+			GlobalContext.StringVariables["ProjectDir"] = ProjectDirectory.Replace("\\", "/", StringComparison.Ordinal);
 
 			ReadOnlyBuildVersion Version = ReadOnlyBuildVersion.Current;
 			GlobalContext.IntVariables["EngineMajorVersion"] = Version.MajorVersion;
@@ -2669,9 +2680,9 @@ namespace UnrealBuildTool
 				GlobalContext.StringVariables["ProjectDir"] = "./";
 			}
 
-			GlobalContext.StringVariables["AbsEngineDir"] = Path.GetFullPath(GlobalContext.StringVariables["EngineDir"]).Replace("\\", "/");
-			GlobalContext.StringVariables["AbsBuildDir"] = Path.GetFullPath(GlobalContext.StringVariables["BuildDir"]).Replace("\\", "/");
-			GlobalContext.StringVariables["AbsProjectDir"] = Path.GetFullPath(GlobalContext.StringVariables["ProjectDir"]).Replace("\\", "/");
+			GlobalContext.StringVariables["AbsEngineDir"] = Path.GetFullPath(GlobalContext.StringVariables["EngineDir"]).Replace("\\", "/", StringComparison.Ordinal);
+			GlobalContext.StringVariables["AbsBuildDir"] = Path.GetFullPath(GlobalContext.StringVariables["BuildDir"]).Replace("\\", "/", StringComparison.Ordinal);
+			GlobalContext.StringVariables["AbsProjectDir"] = Path.GetFullPath(GlobalContext.StringVariables["ProjectDir"]).Replace("\\", "/", StringComparison.Ordinal);
 
 			foreach (string Arch in Architectures)
 			{
@@ -2682,9 +2693,9 @@ namespace UnrealBuildTool
 					{
 						ActiveArch = ArchRemapping[ActiveArch];
 					}
-					string ArchBuildDirectory = Path.Combine(GlobalContext.StringVariables["BuildDir"], ActiveArch.Replace("-", "_"));
-					string ArchBuildDir = ArchBuildDirectory.Replace("\\", "/");
-					string ArchAbsBuildDir = Path.GetFullPath(ArchBuildDir).Replace("\\", "/");
+					string ArchBuildDirectory = Path.Combine(GlobalContext.StringVariables["BuildDir"], ActiveArch.Replace("-", "_", StringComparison.Ordinal));
+					string ArchBuildDir = ArchBuildDirectory.Replace("\\", "/", StringComparison.Ordinal);
+					string ArchAbsBuildDir = Path.GetFullPath(ArchBuildDir).Replace("\\", "/", StringComparison.Ordinal);
 
 					// add it to all the architecture contexts (overrides global context)
 					for (int Index = 1; Index <= ContextIndex; Index++)
@@ -2770,9 +2781,8 @@ namespace UnrealBuildTool
 		}
 
 		// cached ini files
-		static Dictionary<string, List<Command>> FileCache = new Dictionary<string, List<Command>>();
-		static Dictionary<string, ConfigCacheIni_UPL> IniCache = new Dictionary<string, ConfigCacheIni_UPL>();
-		static Dictionary<string, ConfigCacheIni_UPL> BaseIniCache = new Dictionary<string, ConfigCacheIni_UPL>();
+		static readonly Dictionary<string, List<Command>> FileCache = new Dictionary<string, List<Command>>();
+		static readonly Dictionary<string, ConfigCacheIni_UPL> IniCache = new Dictionary<string, ConfigCacheIni_UPL>();
 
 		// static creation functions for ini files
 		public static ConfigCacheIni_UPL CreateConfigCacheIni_UPL(UnrealTargetPlatform Platform, string BaseIniName, DirectoryReference? ProjectDirectory, ILogger Logger, DirectoryReference? EngineDirectory = null)
@@ -2782,18 +2792,11 @@ namespace UnrealBuildTool
 				EngineDirectory = Unreal.EngineDirectory;
 			}
 
-			// cache base ini for use as the seed for the rest
-			if (!BaseIniCache.ContainsKey(BaseIniName))
-			{
-				BaseIniCache.Add(BaseIniName, new ConfigCacheIni_UPL(BuildHostPlatform.Current.Platform, BaseIniName, null, Logger, EngineDirectory, EngineOnly: true));
-			}
-
 			// build the new ini and cache it for later re-use
-			ConfigCacheIni_UPL BaseCache = BaseIniCache[BaseIniName];
-			string Key = GetIniPlatformName(Platform) + BaseIniName + EngineDirectory.FullName + (ProjectDirectory != null ? ProjectDirectory.FullName : "");
+			string Key = ConfigHierarchy.GetIniPlatformName(Platform) + BaseIniName + EngineDirectory.FullName + (ProjectDirectory != null ? ProjectDirectory.FullName : "");
 			if (!IniCache.ContainsKey(Key))
 			{
-				IniCache.Add(Key, new ConfigCacheIni_UPL(Platform, BaseIniName, ProjectDirectory, Logger, EngineDirectory, BaseCache: BaseCache));
+				IniCache.Add(Key, new ConfigCacheIni_UPL(Platform, BaseIniName, ProjectDirectory, Logger));
 			}
 			return IniCache[Key];
 		}
@@ -2841,12 +2844,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// True if we are loading a hierarchy of config files that should be merged together
 		/// </summary>
-		bool bIsMergingConfigs;
+		readonly bool bIsMergingConfigs = false;
 
 		/// <summary>
 		/// All sections parsed from ini file
 		/// </summary>
-		Dictionary<string, IniSection> Sections;
+		readonly Dictionary<string, IniSection> Sections;
 
 		private ConfigCacheIni_UPL()
 		{
@@ -2870,9 +2873,8 @@ namespace UnrealBuildTool
 		/// <param name="BaseIniName">Ini name (Engine, Editor, etc)</param>
 		/// <param name="ProjectDirectory">Project path</param>
 		/// <param name="Logger">Logger for </param>
-		/// <param name="EngineDirectory"></param>
-		public ConfigCacheIni_UPL(string BaseIniName, string? ProjectDirectory, ILogger Logger, string? EngineDirectory = null)
-			: this(BuildHostPlatform.Current.Platform, BaseIniName, ProjectDirectory, Logger, EngineDirectory)
+		public ConfigCacheIni_UPL(string BaseIniName, string? ProjectDirectory, ILogger Logger)
+			: this(BuildHostPlatform.Current.Platform, BaseIniName, ProjectDirectory, Logger)
 		{
 		}
 
@@ -2882,9 +2884,8 @@ namespace UnrealBuildTool
 		/// <param name="BaseIniName">Ini name (Engine, Editor, etc)</param>
 		/// <param name="ProjectDirectory">Project path</param>
 		/// <param name="Logger">Logger for output</param>
-		/// <param name="EngineDirectory"></param>
-		public ConfigCacheIni_UPL(string BaseIniName, DirectoryReference ProjectDirectory, ILogger Logger, DirectoryReference? EngineDirectory = null)
-			: this(BuildHostPlatform.Current.Platform, BaseIniName, ProjectDirectory, Logger, EngineDirectory)
+		public ConfigCacheIni_UPL(string BaseIniName, DirectoryReference ProjectDirectory, ILogger Logger)
+			: this(BuildHostPlatform.Current.Platform, BaseIniName, ProjectDirectory, Logger)
 		{
 		}
 
@@ -2895,12 +2896,8 @@ namespace UnrealBuildTool
 		/// <param name="Platform">Target platform</param>
 		/// <param name="BaseIniName">Ini name (Engine, Editor, etc)</param>
 		/// <param name="Logger"></param>
-		/// <param name="EngineDirectory"></param>
-		public ConfigCacheIni_UPL(UnrealTargetPlatform Platform, string BaseIniName, string? ProjectDirectory, ILogger Logger, string? EngineDirectory = null)
-			: this(Platform, BaseIniName,
-				  (ProjectDirectory == null) ? null : new DirectoryReference(ProjectDirectory),
-				  Logger,
-				  (EngineDirectory == null) ? null : new DirectoryReference(EngineDirectory))
+		public ConfigCacheIni_UPL(UnrealTargetPlatform Platform, string BaseIniName, string? ProjectDirectory, ILogger Logger)
+			: this(Platform, BaseIniName, ProjectDirectory == null ? null : new DirectoryReference(ProjectDirectory), Logger)
 		{
 		}
 
@@ -2911,42 +2908,15 @@ namespace UnrealBuildTool
 		/// <param name="Platform">Target platform</param>
 		/// <param name="BaseIniName">Ini name (Engine, Editor, etc)</param>
 		/// <param name="Logger"></param>
-		/// <param name="EngineDirectory"></param>
-		/// <param name="EngineOnly"></param>
-		/// <param name="BaseCache"></param>
-		public ConfigCacheIni_UPL(UnrealTargetPlatform Platform, string BaseIniName, DirectoryReference? ProjectDirectory, ILogger Logger, DirectoryReference? EngineDirectory = null, bool EngineOnly = false, ConfigCacheIni_UPL? BaseCache = null) : this()
+		public ConfigCacheIni_UPL(UnrealTargetPlatform Platform, string BaseIniName, DirectoryReference? ProjectDirectory, ILogger Logger) : this()
 		{
 			bIsMergingConfigs = true;
-			if (EngineDirectory == null)
-			{
-				EngineDirectory = Unreal.EngineDirectory;
-			}
 
-			if (BaseCache != null)
+			foreach (FileReference IniFileName in EnumerateConfigFileLocations(Platform, BaseIniName, ProjectDirectory))
 			{
-				foreach (KeyValuePair<string, IniSection> Pair in BaseCache.Sections)
+				if (FileReference.Exists(IniFileName))
 				{
-					Sections.Add(Pair.Key, new IniSection(Pair.Value));
-				}
-			}
-			if (EngineOnly)
-			{
-				foreach (FileReference IniFileName in EnumerateEngineIniFileNames(EngineDirectory, BaseIniName))
-				{
-					if (FileReference.Exists(IniFileName))
-					{
-						ParseIniFile(IniFileName, Logger);
-					}
-				}
-			}
-			else
-			{
-				foreach (FileReference IniFileName in EnumerateCrossPlatformIniFileNames(ProjectDirectory, EngineDirectory, Platform, BaseIniName, BaseCache != null))
-				{
-					if (FileReference.Exists(IniFileName))
-					{
-						ParseIniFile(IniFileName, Logger);
-					}
+					ParseIniFile(IniFileName, Logger);
 				}
 			}
 		}
@@ -3041,11 +3011,11 @@ namespace UnrealBuildTool
 			if (Result)
 			{
 				// C# Boolean type expects "False" or "True" but since we're not case sensitive, we need to suppor that manually
-				if (String.Equals(TextValue, "true", StringComparison.CurrentCultureIgnoreCase) || String.Equals(TextValue, "1"))
+				if (String.Equals(TextValue, "true", StringComparison.OrdinalIgnoreCase) || String.Equals(TextValue, "1", StringComparison.Ordinal))
 				{
 					Value = true;
 				}
-				else if (String.Equals(TextValue, "false", StringComparison.CurrentCultureIgnoreCase) || String.Equals(TextValue, "0"))
+				else if (String.Equals(TextValue, "false", StringComparison.OrdinalIgnoreCase) || String.Equals(TextValue, "0", StringComparison.Ordinal))
 				{
 					Value = false;
 				}
@@ -3092,7 +3062,7 @@ namespace UnrealBuildTool
 			if (Result)
 			{
 				string HexString = "";
-				if (TextValue.Contains("A=") && TextValue.Contains("B=") && TextValue.Contains("C=") && TextValue.Contains("D="))
+				if (TextValue.Contains("A=", StringComparison.Ordinal) && TextValue.Contains("B=", StringComparison.Ordinal) && TextValue.Contains("C=", StringComparison.Ordinal) && TextValue.Contains("D=", StringComparison.Ordinal))
 				{
 					char[] Separators = new char[] { '(', ')', '=', ',', ' ', 'A', 'B', 'C', 'D' };
 					string[] ComponentValues = TextValue.Split(Separators, StringSplitOptions.RemoveEmptyEntries);
@@ -3164,7 +3134,7 @@ namespace UnrealBuildTool
 
 		private static bool ExtractPath(string Source, out string Path)
 		{
-			int start = Source.IndexOf('"');
+			int start = Source.IndexOf('"', StringComparison.Ordinal);
 			int end = Source.LastIndexOf('"');
 			if (start != 1 && end != -1 && start < end)
 			{
@@ -3211,16 +3181,16 @@ namespace UnrealBuildTool
 		/// </summary>
 		private ParseAction GetActionForLine(ref string Line)
 		{
-			if (String.IsNullOrEmpty(Line) || Line.StartsWith(";") || Line.StartsWith("//"))
+			if (String.IsNullOrEmpty(Line) || Line.StartsWith(';') || Line.StartsWith("//", StringComparison.Ordinal))
 			{
 				return ParseAction.None;
 			}
-			else if (Line.StartsWith("-"))
+			else if (Line.StartsWith('-'))
 			{
 				Line = Line.Substring(1).TrimStart();
 				return ParseAction.Remove;
 			}
-			else if (Line.StartsWith("+"))
+			else if (Line.StartsWith('+'))
 			{
 				Line = Line.Substring(1).TrimStart();
 				return ParseAction.Add;
@@ -3274,14 +3244,14 @@ namespace UnrealBuildTool
 					string TrimmedLine = Line.Trim();
 					// Multiline value support
 					bool bWasMultiLine = bMultiLine;
-					bMultiLine = TrimmedLine.EndsWith("\\");
+					bMultiLine = TrimmedLine.EndsWith('\\');
 					if (bMultiLine)
 					{
 						TrimmedLine = TrimmedLine.Substring(0, TrimmedLine.Length - 1).TrimEnd();
 					}
 					if (!bWasMultiLine)
 					{
-						if (TrimmedLine.StartsWith("["))
+						if (TrimmedLine.StartsWith('['))
 						{
 							CurrentSection = FindOrAddSection(TrimmedLine, Filename, LineIndex);
 							LastAction = ParseAction.None;
@@ -3360,7 +3330,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		private static void ParseKeyValuePair(string TrimmedLine, FileReference Filename, int LineIndex, out string Key, out string Value)
 		{
-			int AssignIndex = TrimmedLine.IndexOf('=');
+			int AssignIndex = TrimmedLine.IndexOf('=', StringComparison.Ordinal);
 			if (AssignIndex < 0)
 			{
 				throw new IniParsingException("Failed to find value when parsing {0}, line {1}: {2}", Filename, LineIndex, TrimmedLine);
@@ -3371,7 +3341,7 @@ namespace UnrealBuildTool
 				throw new IniParsingException("Empty key when parsing {0}, line {1}: {2}", Filename, LineIndex, TrimmedLine);
 			}
 			Value = TrimmedLine.Substring(AssignIndex + 1).Trim();
-			if (Value.StartsWith("\""))
+			if (Value.StartsWith('\"'))
 			{
 				// Remove quotes
 				int QuoteEnd = Value.LastIndexOf('\"');
@@ -3419,7 +3389,7 @@ namespace UnrealBuildTool
 						IniValues? Value;
 						if (CurrentSection.TryGetValue(Key, out Value))
 						{
-							int ExistingIndex = Value.FindIndex(X => (String.Equals(SingleValue, X, StringComparison.CurrentCultureIgnoreCase)));
+							int ExistingIndex = Value.FindIndex(X => (String.Equals(SingleValue, X, StringComparison.OrdinalIgnoreCase)));
 							if (ExistingIndex >= 0)
 							{
 								Value.RemoveAt(ExistingIndex);
@@ -3435,7 +3405,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		private IniSection FindOrAddSection(string TrimmedLine, FileReference Filename, int LineIndex)
 		{
-			int SectionEndIndex = TrimmedLine.IndexOf(']');
+			int SectionEndIndex = TrimmedLine.IndexOf(']', StringComparison.Ordinal);
 			if (SectionEndIndex < 1)
 			{
 				throw new IniParsingException("Mismatched brackets when parsing section name in {0}, line {1}: {2}", Filename, LineIndex, TrimmedLine);
@@ -3459,97 +3429,18 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Returns a list of INI filenames for the engine
+		/// Returns the ordered list of INI files that should be merged for the given
+		/// platform + project, matching the hierarchy used by C# build code
+		/// (ConfigHierarchy / ConfigCache). This keeps UPL and C# readers in agreement
+		/// on which files override which — including platform Base*.ini, Generated*.ini,
+		/// Custom/{CUSTOMCONFIG}/*.ini, LimitedAccess restricted layers, platform
+		/// extensions ({EXTENGINE}/{EXTPROJECT}) and the DataDrivenPlatformInfo
+		/// IniParentChain.
 		/// </summary>
-		private static IEnumerable<FileReference> EnumerateEngineIniFileNames(DirectoryReference EngineDirectory, string BaseIniName)
+		static IEnumerable<FileReference> EnumerateConfigFileLocations(UnrealTargetPlatform Platform, string BaseIniName, DirectoryReference? ProjectDirectory)
 		{
-			// Engine/Config/Base.ini (included in every ini type, required)
-			yield return FileReference.Combine(EngineDirectory, "Config", "Base.ini");
-
-			// Engine/Config/Base* ini
-			yield return FileReference.Combine(EngineDirectory, "Config", "Base" + BaseIniName + ".ini");
-
-			// Engine/Config/NotForLicensees/Base* ini
-			yield return FileReference.Combine(EngineDirectory, "Restricted", "NotForLicensees", "Config", "Base" + BaseIniName + ".ini");
-		}
-
-		/// <summary>
-		/// Returns a list of INI filenames for the given project
-		/// </summary>
-		private static IEnumerable<FileReference> EnumerateCrossPlatformIniFileNames(DirectoryReference? ProjectDirectory, DirectoryReference EngineDirectory, UnrealTargetPlatform Platform, string BaseIniName, bool SkipEngine)
-		{
-			if (!SkipEngine)
-			{
-				// Engine/Config/Base.ini (included in every ini type, required)
-				yield return FileReference.Combine(EngineDirectory, "Config", "Base.ini");
-
-				// Engine/Config/Base* ini
-				yield return FileReference.Combine(EngineDirectory, "Config", "Base" + BaseIniName + ".ini");
-
-				// Engine/Config/NotForLicensees/Base* ini
-				yield return FileReference.Combine(EngineDirectory, "Restricted", "NotForLicensees", "Config", "Base" + BaseIniName + ".ini");
-
-				// Engine/Config/NoRedist/Base* ini
-				yield return FileReference.Combine(EngineDirectory, "Restricted", "NoRedist", "Config", "Base" + BaseIniName + ".ini");
-			}
-
-			if (ProjectDirectory != null)
-			{
-				// Game/Config/Default* ini
-				yield return FileReference.Combine(ProjectDirectory, "Config", "Default" + BaseIniName + ".ini");
-
-				// Game/Config/NotForLicensees/Default* ini
-				yield return FileReference.Combine(ProjectDirectory, "Restricted", "NotForLicensees", "Config", "Default" + BaseIniName + ".ini");
-
-				// Game/Config/NoRedist/Default* ini
-				yield return FileReference.Combine(ProjectDirectory, "Restricted", "NoRedist", "Config", "Default" + BaseIniName + ".ini");
-			}
-
-			string PlatformName = GetIniPlatformName(Platform);
-			// Engine/Config/Platform/Platform* ini
-			yield return FileReference.Combine(EngineDirectory, "Config", PlatformName, PlatformName + BaseIniName + ".ini");
-
-			if (ProjectDirectory != null)
-			{
-				// Game/Config/Platform/Platform* ini
-				yield return FileReference.Combine(ProjectDirectory, "Config", PlatformName, PlatformName + BaseIniName + ".ini");
-			}
-
-			DirectoryReference? UserSettingsFolder = Unreal.UserSettingDirectory; // Match FPlatformProcess::UserSettingsDir()
-			DirectoryReference? PersonalFolder = Unreal.UserDirectory; // Match FPlatformProcess::UserDir()
-
-			if (UserSettingsFolder != null)
-			{
-				// <AppData>/Unreal/EngineConfig/User* ini
-				yield return FileReference.Combine(UserSettingsFolder, "Unreal Engine", "Engine", "Config", "User" + BaseIniName + ".ini");
-			}
-
-			if (PersonalFolder != null)
-			{
-				// <Documents>/Unreal/EngineConfig/User* ini
-				yield return FileReference.Combine(PersonalFolder, "Unreal Engine", "Engine", "Config", "User" + BaseIniName + ".ini");
-			}
-
-			// Game/Config/User* ini
-			if (ProjectDirectory != null)
-			{
-				yield return FileReference.Combine(ProjectDirectory, "Config", "User" + BaseIniName + ".ini");
-			}
-		}
-
-		/// <summary>
-		/// Returns the platform name to use as part of platform-specific config files
-		/// </summary>
-		private static string GetIniPlatformName(UnrealTargetPlatform TargetPlatform)
-		{
-			if (TargetPlatform == UnrealTargetPlatform.Win64)
-			{
-				return "Windows";
-			}
-			else
-			{
-				return TargetPlatform.ToString();
-			}
+			ConfigHierarchyType Type = Enum.Parse<ConfigHierarchyType>(BaseIniName, ignoreCase: true);
+			return ConfigHierarchy.EnumerateConfigFileLocations(Type, ProjectDirectory, Platform, CustomConfig: String.Empty, IncludePluginsForTargetType: null);
 		}
 	}
 }

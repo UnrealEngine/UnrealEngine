@@ -10,8 +10,9 @@ namespace rltests {
 
 rl4::BlendShapesOutputInstance::Factory BlendShapesFactory::getInstanceFactory(std::uint16_t bsCount) {
     return [bsCount](rl4::MemoryResource* memRes) {
-               return pma::UniqueInstance<rl4::BlendShapesImplOutputInstance,
-                                          rl4::BlendShapesOutputInstance>::with(memRes).create(bsCount, memRes);
+        return pma::UniqueInstance<rl4::BlendShapesImplOutputInstance, rl4::BlendShapesOutputInstance>::with(memRes).create(
+            bsCount,
+            memRes);
     };
 }
 
@@ -20,8 +21,7 @@ rl4::BlendShapesImpl BlendShapesFactory::createTestBlendShapes(rl4::MemoryResour
         rl4::Vector<std::uint16_t>{std::begin(LODs), std::end(LODs), memRes},
         rl4::Vector<std::uint16_t>{std::begin(blendShapeInputIndices), std::end(blendShapeInputIndices), memRes},
         rl4::Vector<std::uint16_t>{std::begin(blendShapeOutputIndices), std::end(blendShapeOutputIndices), memRes},
-        getInstanceFactory(blendShapeCount)
-    };
+        getInstanceFactory(blendShapeCount)};
 }
 
 }  // namespace rltests

@@ -63,7 +63,7 @@ namespace UE
 		class FUVEditorTexelDensityOp : public FDynamicMeshOperator
 		{
 		public:
-			virtual ~FUVEditorTexelDensityOp() {}
+			virtual ~FUVEditorTexelDensityOp() = default;
 
 			// inputs
 			TSharedPtr<FDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;

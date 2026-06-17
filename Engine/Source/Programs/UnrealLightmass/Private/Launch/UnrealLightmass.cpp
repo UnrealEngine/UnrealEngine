@@ -113,7 +113,7 @@ int LightmassMain(int argc, ANSICHAR* argv[])
 	};
 #endif // USE_LOCAL_SWARM_INTERFACE
 
-	UE_LOG(LogLightmass, Display,  TEXT("Lightmass %s started on: %s. Command-line: %s"), FPlatformMisc::GetUBTPlatform(), FPlatformProcess::ComputerName(), FCommandLine::Get() );
+	UE_LOGF(LogLightmass, Display,  "Lightmass %ls started on: %ls. Command-line: %ls", FPlatformMisc::GetUBTPlatform(), FPlatformProcess::ComputerName(), FCommandLine::Get() );
 
 	// parse commandline options
 	bool bRunUnitTest = false;
@@ -148,14 +148,14 @@ int LightmassMain(int argc, ANSICHAR* argv[])
 	{
 		if ((FCStringAnsi::Stricmp(argv[ArgIndex], "-help") == 0) || (FCStringAnsi::Stricmp(argv[ArgIndex], "-?") == 0))
 		{
-			UE_LOG(LogLightmass, Display, TEXT("Usage:\n  UnrealLightmass\n\t[SceneGuid]\n\t[-debug]\n\t[-unittest]\n\t[-dumptex]\n\t[-numthreads N]\n\t[-compare Dir1 Dir2 [-error N]]"));
-			UE_LOG(LogLightmass, Display, TEXT(""));
-			UE_LOG(LogLightmass, Display, TEXT("  SceneGuid : Guid of a scene file. 0x0000012300004567000089AB0000CDEF is the default"));
-			UE_LOG(LogLightmass, Display, TEXT("  -debug : Processes all mappings in the scene, instead of getting tasks from Swarm Coordinator"));
-			UE_LOG(LogLightmass, Display, TEXT("  -unittest : Runs a series of validations, then quits"));
-			UE_LOG(LogLightmass, Display, TEXT("  -dumptex : Outputs .bmp files to the current directory of 2D lightmap/shadowmap results"));
-			UE_LOG(LogLightmass, Display, TEXT("  -compare : Compares the binary dumps created by UnrealEd to compare Unreal vs LM lighting runs"));
-			UE_LOG(LogLightmass, Display, TEXT("  -error : Controls the threshold that an error is counted when comparing with -compare"));
+			UE_LOGF(LogLightmass, Display, "Usage:\n  UnrealLightmass\n\t[SceneGuid]\n\t[-debug]\n\t[-unittest]\n\t[-dumptex]\n\t[-numthreads N]\n\t[-compare Dir1 Dir2 [-error N]]");
+			UE_LOGF(LogLightmass, Display, "");
+			UE_LOGF(LogLightmass, Display, "  SceneGuid : Guid of a scene file. 0x0000012300004567000089AB0000CDEF is the default");
+			UE_LOGF(LogLightmass, Display, "  -debug : Processes all mappings in the scene, instead of getting tasks from Swarm Coordinator");
+			UE_LOGF(LogLightmass, Display, "  -unittest : Runs a series of validations, then quits");
+			UE_LOGF(LogLightmass, Display, "  -dumptex : Outputs .bmp files to the current directory of 2D lightmap/shadowmap results");
+			UE_LOGF(LogLightmass, Display, "  -compare : Compares the binary dumps created by UnrealEd to compare Unreal vs LM lighting runs");
+			UE_LOGF(LogLightmass, Display, "  -error : Controls the threshold that an error is counted when comparing with -compare");
 			return 0;
 		}
 		else if (FCStringAnsi::Stricmp(argv[ArgIndex], "-unittest") == 0)
@@ -187,7 +187,7 @@ int LightmassMain(int argc, ANSICHAR* argv[])
 			// validate it
 			if (NumThreads == 0)
 			{
-				UE_LOG(LogLightmass, Display, TEXT("The number of threads was not specified properly, use \"-numthreads N\""));
+				UE_LOGF(LogLightmass, Display, "The number of threads was not specified properly, use \"-numthreads N\"");
 				return 1;
 			}
 		}
@@ -197,7 +197,7 @@ int LightmassMain(int argc, ANSICHAR* argv[])
 
 			if (ArgIndex >= argc - 2)
 			{
-				UE_LOG(LogLightmass, Display, TEXT("-compare requires two directories to compare (-compare Dir1 Dir2)"));
+				UE_LOGF(LogLightmass, Display, "-compare requires two directories to compare (-compare Dir1 Dir2)");
 				return 1;
 			}
 			// cache the files to compare
@@ -209,7 +209,7 @@ int LightmassMain(int argc, ANSICHAR* argv[])
 			// use the next parameter as the number of threads (it must exist, or we fail)
 			if (ArgIndex >= argc - 1)
 			{
-				UE_LOG(LogLightmass, Display, TEXT("-error requires an error value following (-error N)"));
+				UE_LOGF(LogLightmass, Display, "-error requires an error value following (-error N)");
 				return 1;
 			}
 
@@ -251,7 +251,7 @@ int LightmassMain(int argc, ANSICHAR* argv[])
 	}
 
 	// Start the static lighting processing
-	UE_LOG(LogLightmass, Display,  TEXT("Processing scene GUID: %08X%08X%08X%08X with %d threads"), SceneGuid.A, SceneGuid.B, SceneGuid.C, SceneGuid.D, NumThreads );
+	UE_LOGF(LogLightmass, Display,  "Processing scene GUID: %08X%08X%08X%08X with %d threads", SceneGuid.A, SceneGuid.B, SceneGuid.C, SceneGuid.D, NumThreads );
 	BuildStaticLighting(SceneGuid, NumThreads, bDumpTextures);
 
 #if USE_LOCAL_SWARM_INTERFACE
@@ -385,7 +385,7 @@ public:
 				// if there was any interesting output, show it
 				if (Output != TEXT(""))
 				{
-					UE_LOG(LogLightmass, Display, TEXT("\n  %s:\n%s"), FilenameOrDirectory, *Output);
+					UE_LOGF(LogLightmass, Display, "\n  %ls:\n%ls", FilenameOrDirectory, *Output);
 
 					NumDifferentFiles++;
 				}
@@ -414,14 +414,14 @@ private:
  */
 void CompareLightingResults(const TCHAR* Dir1, const TCHAR* Dir2, float ErrorThreshold)
 {
-	UE_LOG(LogLightmass, Display, TEXT(""));
-	UE_LOG(LogLightmass, Display, TEXT("Comparing '%s' vs '%s'"), Dir1, Dir2);
+	UE_LOGF(LogLightmass, Display, "");
+	UE_LOGF(LogLightmass, Display, "Comparing '%ls' vs '%ls'", Dir1, Dir2);
 
 	FLocalCompareLightingResultsVisitor Visitor(Dir1, Dir2, ErrorThreshold);
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	PlatformFile.IterateDirectory(Dir1, Visitor);
 
-	UE_LOG(LogLightmass, Display, TEXT("\nFound %d issues (out of %d mappings)..."), Visitor.NumDifferentFiles, Visitor.TotalFiles);
+	UE_LOGF(LogLightmass, Display, "\nFound %d issues (out of %d mappings)...", Visitor.NumDifferentFiles, Visitor.TotalFiles);
 }
 
 void CriticalErrorCallback()
@@ -439,7 +439,7 @@ void CriticalErrorCallback()
 	}
 	else
 	{
-		UE_LOG(LogLightmass, Display, TEXT("--- Critical Error! Machine: %s. Logfile: %s. Crash report: %s. ---"), FPlatformProcess::ComputerName(), FLightmassLog::Get()->GetLogFilename(), TEXT("")/**CrashReporterURL*/ );
+		UE_LOGF(LogLightmass, Display, "--- Critical Error! Machine: %ls. Logfile: %ls. Crash report: %ls. ---", FPlatformProcess::ComputerName(), FLightmassLog::Get()->GetLogFilename(), TEXT("")/**CrashReporterURL*/ );
 	}
 }
 
@@ -450,7 +450,7 @@ bool VerifyDLL( const TCHAR* DLLFilename )
 	HMODULE DbgHelpDll = LoadLibrary( DLLFilename );
 	if ( DbgHelpDll == NULL )
 	{
-		UE_LOG(LogLightmass, Display,  TEXT("Failed to load %s!"), DLLFilename );
+		UE_LOGF(LogLightmass, Display,  "Failed to load %ls!", DLLFilename );
 		return false;
 	}
 	return true;

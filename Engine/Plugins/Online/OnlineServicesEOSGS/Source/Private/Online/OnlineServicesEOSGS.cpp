@@ -44,7 +44,7 @@ bool FOnlineServicesEOSGS::PreInit()
 	FString ErrorStr;
 	if (!SocketSubsystem->Init(ErrorStr))
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs] Unable to initialize Socket Subsystem. Error=[%s]"), __FUNCTION__, *ErrorStr);
+		UE_LOGF(LogOnlineServices, Warning, "[%s] Unable to initialize Socket Subsystem. Error=[%ls]", __FUNCTION__, *ErrorStr);
 		return false;
 	}
 #endif
@@ -110,9 +110,9 @@ TOnlineResult<FGetResolvedConnectString> FOnlineServicesEOSGS::GetResolvedConnec
 				if (Lobby->LobbyId == Params.LobbyId)
 				{
 #if WITH_ENGINE
-					//It should look like this: "EOS:0002aeeb5b2d4388a3752dd6d31222ec"
+					//It should look like this: "[EOS:0002aeeb5b2d4388a3752dd6d31222ec]"
 					FInternetAddrEOS TempAddr(GetProductUserIdChecked(Lobby->OwnerAccountId));
-					return TOnlineResult<FGetResolvedConnectString>({ TempAddr.ToString(true) });
+					return TOnlineResult<FGetResolvedConnectString>({ FString::Printf(TEXT("[%s]"), *TempAddr.ToString(true)) });
 #else
 					return TOnlineResult<FGetResolvedConnectString>(Errors::NotImplemented());
 #endif
@@ -138,9 +138,9 @@ TOnlineResult<FGetResolvedConnectString> FOnlineServicesEOSGS::GetResolvedConnec
 #if WITH_ENGINE
 			TSharedRef<const ISession> Session = Result.GetOkValue().Session;
 
-			//It should look like this: "EOS:0002aeeb5b2d4388a3752dd6d31222ec"
+			//It should look like this: "[EOS:0002aeeb5b2d4388a3752dd6d31222ec]"
 			FInternetAddrEOS TempAddr(GetProductUserIdChecked(Session->GetOwnerAccountId()));
-			return TOnlineResult<FGetResolvedConnectString>({ TempAddr.ToString(true) });
+			return TOnlineResult<FGetResolvedConnectString>({ FString::Printf(TEXT("[%s]"), *TempAddr.ToString(true)) });
 #else
 			return TOnlineResult<FGetResolvedConnectString>(Errors::NotImplemented());
 #endif

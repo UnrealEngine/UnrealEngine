@@ -836,7 +836,7 @@ void FHierarchicalLODBuilder::BuildMeshesForLODActors(bool bForceAll)
 
 				if(NumLODLevels > 0)
 				{
-					UE_LOG(LogLODGenerator, Log, TEXT("Building HLOD meshes for %s"), *LevelIter->GetOutermost()->GetName());
+					UE_LOGF(LogLODGenerator, Log, "Building HLOD meshes for %ls", *LevelIter->GetOutermost()->GetName());
 				}
 
 				for (int32 LODIndex = 0; LODIndex < NumLODLevels; ++LODIndex)
@@ -926,14 +926,32 @@ void FHierarchicalLODBuilder::BuildMeshesForLODActors(bool bForceAll)
 
 							FMeshDescription* SMDesc = StaticMesh->GetMeshDescription(0);
 
-							if (LODLevelSettings.SimplificationMethod != EHierarchicalSimplificationMethod::Merge || LODLevelSettings.MergeSetting.bPivotPointAtZero)
+							if (LODLevelSettings.SimplificationMethod != EHierarchicalSimplificationMethod::Merge)
 							{
 								LODActor->SetActorTransform(FTransform::Identity);
 								FStaticMeshOperations::ApplyTransform(*SMDesc, TransformInv);
 							}
 							else
 							{
-								FStaticMeshOperations::ApplyTransform(*SMDesc, FTransform(TransformInv.GetRotation()));
+								switch (LODLevelSettings.MergeSetting.PivotType)
+								{
+								case EMeshMergePivotType::WorldOrigin:
+									LODActor->SetActorTransform(FTransform::Identity);
+									FStaticMeshOperations::ApplyTransform(*SMDesc, TransformInv);
+									break;
+
+								case EMeshMergePivotType::Custom:
+									LODActor->SetActorTransform(FTransform(LODLevelSettings.MergeSetting.CustomPivotLocation));
+									FStaticMeshOperations::ApplyTransform(*SMDesc, TransformInv);
+									break;
+
+								case EMeshMergePivotType::Automatic:
+									FStaticMeshOperations::ApplyTransform(*SMDesc, FTransform(TransformInv.GetRotation()));
+									break;
+
+								default:
+									checkNoEntry();
+								}
 							}
 
 							StaticMesh->CommitMeshDescription(0);
@@ -1198,7 +1216,7 @@ void FHierarchicalLODBuilder::MergeClustersAndBuildActors(ULevel* InLevel, const
 					SlowTask.EnterProgressFrame(1.0f);
 
 					FLODCluster& Cluster = Clusters[ClusterId];
-					UE_LOG(LogLODGenerator, Verbose, TEXT("%d. %0.2f {%s}"), ClusterId + 1, Cluster.GetCost(), *Cluster.ToString());
+					UE_LOGF(LogLODGenerator, Verbose, "%d. %0.2f {%ls}", ClusterId + 1, Cluster.GetCost(), *Cluster.ToString());
 
 					if (Cluster.IsValid())
 					{
@@ -1241,7 +1259,7 @@ void FHierarchicalLODBuilder::MergeClustersAndBuildActors(ULevel* InLevel, const
 							ValidMergedClusters.Add(Cluster);
 						}
 
-						UE_LOG(LogLODGenerator, Verbose, TEXT("Processed(%s): %0.2f {%s}"), Cluster.IsValid() ? TEXT("Valid") : TEXT("Invalid"), Cluster.GetCost(), *Cluster.ToString());
+						UE_LOGF(LogLODGenerator, Verbose, "Processed(%ls): %0.2f {%ls}", Cluster.IsValid() ? TEXT("Valid") : TEXT("Invalid"), Cluster.GetCost(), *Cluster.ToString());
 					}
 				}
 

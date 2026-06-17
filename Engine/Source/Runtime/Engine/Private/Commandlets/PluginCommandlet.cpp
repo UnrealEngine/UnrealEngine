@@ -101,12 +101,12 @@ int32 UPluginCommandlet::Main(const FString& Params)
 
 					if (bSetPluginState)
 					{
-						UE_LOG(LogPluginCommandlet, Log, TEXT("Successfully %s plugin '%s'"),
+						UE_LOGF(LogPluginCommandlet, Log, "Successfully %ls plugin '%ls'",
 								(bEnable ? TEXT("enabled") : TEXT("disabled")), *PluginName);
 					}
 					else
 					{
-						UE_LOG(LogPluginCommandlet, Error, TEXT("Failed to %s plugin '%s' - error: %s"),
+						UE_LOGF(LogPluginCommandlet, Error, "Failed to %ls plugin '%ls' - error: %ls",
 								(bEnable ? TEXT("enable") : TEXT("disable")), *PluginName, *FailReason.ToString());
 
 						bSuccess = false;
@@ -115,28 +115,28 @@ int32 UPluginCommandlet::Main(const FString& Params)
 			}
 			else if (PluginArray.Num() == 0)
 			{
-				UE_LOG(LogPluginCommandlet, Error, TEXT("Failed to parse a plugin name."));
+				UE_LOGF(LogPluginCommandlet, Error, "Failed to parse a plugin name.");
 				bSuccess = false;
 			}
 			else
 			{
-				UE_LOG(LogPluginCommandlet, Error, TEXT("Failed to load project file."));
+				UE_LOGF(LogPluginCommandlet, Error, "Failed to load project file.");
 				bSuccess = false;
 			}
 		}
 		else
 		{
-			UE_LOG(LogPluginCommandlet, Error, TEXT("No command specified or unknown command."));
+			UE_LOGF(LogPluginCommandlet, Error, "No command specified or unknown command.");
 			bSuccess = false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogPluginCommandlet, Error, TEXT("No command specified. Example: 'PluginCommandlet Enable NetcodeUnitTest'"));
+		UE_LOGF(LogPluginCommandlet, Error, "No command specified. Example: 'PluginCommandlet Enable NetcodeUnitTest'");
 		bSuccess = false;
 	}
 #else
-	UE_LOG(LogPluginCommandlet, Error, TEXT("Plugin commandlet disabled in shipping mode."));
+	UE_LOGF(LogPluginCommandlet, Error, "Plugin commandlet disabled in shipping mode.");
 	bSuccess = false;
 #endif
 

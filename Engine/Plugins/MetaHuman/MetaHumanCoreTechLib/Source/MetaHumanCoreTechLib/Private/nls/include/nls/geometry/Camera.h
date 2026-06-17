@@ -41,7 +41,7 @@ public:
         , m_height(0)
     {}
 
-    virtual ~Camera() {}
+    virtual ~Camera() = default;
 
     int Width() const { return m_width; }
     void SetWidth(int width) { m_width = width; }

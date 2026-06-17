@@ -14,7 +14,7 @@ public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
 	FPerSkeletonAnimationSharingSetupCustomization() {}
-	virtual ~FPerSkeletonAnimationSharingSetupCustomization() {}
+	virtual ~FPerSkeletonAnimationSharingSetupCustomization() = default;
 
 	/** Begin IPropertyTypeCustomization interface */
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
@@ -33,7 +33,7 @@ public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
 	FAnimationStateEntryCustomization() : StatePropertyHandle(nullptr), ProcessorPropertyHandle(nullptr), CachedComboBoxEnumClass(nullptr) {}
-	virtual ~FAnimationStateEntryCustomization() {}
+	virtual ~FAnimationStateEntryCustomization() = default;
 
 	/** Begin IPropertyTypeCustomization interface */
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
@@ -62,7 +62,7 @@ public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
 	FAnimationSetupCustomization() {}
-	virtual ~FAnimationSetupCustomization() {}
+	virtual ~FAnimationSetupCustomization() = default;
 
 	/** Begin IPropertyTypeCustomization interface */
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;

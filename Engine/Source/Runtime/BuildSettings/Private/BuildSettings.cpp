@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BuildSettings.h"
+#include "Containers/StringView.h"
+#include "Misc/CString.h"
 
 namespace BuildSettings
 {
@@ -120,5 +122,43 @@ namespace BuildSettings
 	const TCHAR* GetVfsPathsWide()
 	{
 		return TEXT(UE_VFS_PATHS);
+	}
+
+	bool GetVariable(const TCHAR* InName, TCHAR* OutValue, int OutValueCapacity)
+	{
+		#ifdef UE_BUILDSETTINGS_VARIABLES
+		const TCHAR* Name = TEXT(UE_BUILDSETTINGS_VARIABLES);
+		while (true)
+		{
+			const TCHAR* NameEnd = FCString::Strchr(Name, ';');
+			if (!NameEnd)
+			{
+				return false;
+			}
+
+			const TCHAR* Value = NameEnd + 1;
+			const TCHAR* ValueEnd = FCString::Strchr(Value, ';');
+
+			FStringView NameView(Name, int32(NameEnd - Name));
+			if (NameView.Equals(InName))
+			{
+				if (OutValue)
+				{
+					FStringView ValueView(Value, int32(ValueEnd - Value));
+
+					checkf(OutValueCapacity > ValueView.Len(), TEXT("Capacity of string sent in to BuildSettings::GetVariable is too short"));
+
+					int32 CopyCount = ValueView.CopyString(OutValue, OutValueCapacity, 0);
+					OutValue[CopyCount] = 0;
+				}
+				return true;
+			}
+
+			Name = ValueEnd + 1;
+
+		}
+		#endif
+
+		return false;
 	}
 }

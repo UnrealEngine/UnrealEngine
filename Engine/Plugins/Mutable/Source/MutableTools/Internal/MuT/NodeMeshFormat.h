@@ -40,7 +40,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeMeshFormat() {}
+		~NodeMeshFormat() = default;
 
 	private:
 

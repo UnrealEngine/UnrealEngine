@@ -7,10 +7,10 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
-#include "Elements/Interfaces/Capabilities/TypedElementUiTextCapability.h"
-#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Styling/SlateIconFinder.h"
+#include "TedsOutlinerHelpers.h"
 #include "TedsTableViewerUtils.h"
+#include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Images/SImage.h"
 
@@ -25,15 +25,43 @@ namespace UE::Editor::DataStorage
 		return LOCTEXT("TypeInfoWidgetSorter", "Type Info Sorter");
 	}
 
-	int32 FTypeInfoWidgetSorter::Compare(const FTypedElementClassTypeInfoColumn& Left, const FTypedElementClassTypeInfoColumn& Right) const
+	FColumnSorterInterface::ESortType FTypeInfoWidgetSorter::GetSortType() const
 	{
-		return Left.TypeInfo->GetName().Compare(Right.TypeInfo->GetName(), ESearchCase::IgnoreCase);
+		return ESortType::HybridSort;
 	}
 
-	FPrefixInfo FTypeInfoWidgetSorter::CalculatePrefix(const FTypedElementClassTypeInfoColumn& Column, uint32 ByteIndex) const
+	FString GetTypeSortString(const ICoreProvider& Storage, RowHandle Row)
 	{
-		return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, Column.TypeInfo->GetName()));
+		if (const FTypedElementTypeInfoDisplayOverrideColumn* Override = Storage.GetColumn<FTypedElementTypeInfoDisplayOverrideColumn>(Row))
+		{
+			return Override->TypeDisplayName.ToString();
+		}
+		if (const FTypedElementClassTypeInfoColumn* TypeInfo = Storage.GetColumn<FTypedElementClassTypeInfoColumn>(Row))
+		{
+			if (TObjectPtr<const UClass> TypeInfoPtr = TypeInfo->TypeInfo.Get())
+			{
+				return TypeInfoPtr->GetName();
+			}
+		}
+		return FString("");
 	}
+
+	int32 FTypeInfoWidgetSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	{
+		return GetTypeSortString(Storage, Left).Compare(GetTypeSortString(Storage, Right), ESearchCase::IgnoreCase);
+	}
+
+	FPrefixInfo FTypeInfoWidgetSorter::CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	{
+		const FString TypeName = GetTypeSortString(Storage, Row);
+		return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, TypeName));
+	}
+
+	void FTypeInfoWidgetSearcher::GetSearchableString(FString& SearchableString, const ICoreProvider& Storage, RowHandle Row) const
+	{
+		SearchableString = GetTypeSortString(Storage, Row);
+	}
+
 }
 
 
@@ -41,29 +69,28 @@ void UTypeInfoWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage:
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-
+	
 	DataStorageUi.RegisterWidgetFactory<FTypeInfoWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
-		TColumn<FTypedElementClassTypeInfoColumn>());
+		TColumn<FTypedElementClassTypeInfoColumn>() || TColumn<FTypedElementTypeInfoDisplayOverrideColumn>());
 
 }
 
 FTypeInfoWidgetConstructor::FTypeInfoWidgetConstructor()
 	: Super(FTypeInfoWidgetConstructor::StaticStruct())
-	, bUseIcon(false)
 {
 }
 
 FTypeInfoWidgetConstructor::FTypeInfoWidgetConstructor(const UScriptStruct* InTypeInfo)
 	: Super(InTypeInfo)
-	, bUseIcon(false)
 {
 	
 }
 
-TSharedPtr<SWidget> FTypeInfoWidgetConstructor::CreateWidget(
-	const UE::Editor::DataStorage::FMetaDataView& Arguments	)
+TSharedPtr<SWidget> FTypeInfoWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
-	bUseIcon = false;
+	bool bUseIcon = false;
 	
 	// Check if the caller provided metadata to use an icon widget
 	UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = Arguments.FindGeneric("TypeInfoWidget_bUseIcon");
@@ -73,81 +100,26 @@ TSharedPtr<SWidget> FTypeInfoWidgetConstructor::CreateWidget(
 
 		bUseIcon = *MetaDataEntryView.TryGetExact<bool>();
 	}
-
+	
 	if(bUseIcon)
 	{
 		return SNew(SImage)
 					.DesiredSizeOverride(FVector2D(16.f, 16.f))
-					.ColorAndOpacity(FSlateColor::UseForeground());
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					// Icon doesn't really change post creation so this doesn't need to be an attribute
+					.Image(UE::Editor::DataStorage::TableViewerUtils::GetIconForRow(DataStorage, TargetRow));
 	}
 	else
 	{
-		return SNew(SHorizontalBox);
+		return SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(8, 0, 0, 0)
+					[
+						CreateTextWidget(DataStorage, TargetRow, WidgetRow)
+					];
 	}
-}
-
-bool FTypeInfoWidgetConstructor::FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
-	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
-	UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget)
-{
-	checkf(Widget, TEXT("Referenced widget is not valid. A constructed widget may not have been cleaned up. This can "
-		"also happen if this processor is running in the same phase as the processors responsible for cleaning up old "
-		"references."));
-
-	UE::Editor::DataStorage::RowHandle TargetRow = DataStorage->GetColumn<FTypedElementRowReferenceColumn>(Row)->Row;
-
-	if (const FTypedElementClassTypeInfoColumn* TypeInfoColumn = DataStorage->GetColumn<FTypedElementClassTypeInfoColumn>(TargetRow))
-	{
-		if(bUseIcon)
-		{
-			checkf(Widget->GetType() == SImage::StaticWidgetClass().GetWidgetType(),
-				TEXT("Stored widget with FTypedElementLabelWidgetConstructor doesn't match type %s, but was a %s."),
-				*(SImage::StaticWidgetClass().GetWidgetType().ToString()),
-				*(Widget->GetTypeAsString()));
-
-			SImage* WidgetInstance = static_cast<SImage*>(Widget.Get());
-			
-			WidgetInstance->SetImage(UE::Editor::DataStorage::TableViewerUtils::GetIconForRow(DataStorage, Row));
-		}
-		else
-		{
-			checkf(Widget->GetType() == SHorizontalBox::StaticWidgetClass().GetWidgetType(),
-				TEXT("Stored widget with FTypedElementLabelWidgetConstructor doesn't match type %s, but was a %s."),
-				*(SHorizontalBox::StaticWidgetClass().GetWidgetType().ToString()),
-				*(Widget->GetTypeAsString()));
-				
-			SHorizontalBox* WidgetInstance = static_cast<SHorizontalBox*>(Widget.Get());
-
-			TSharedPtr<SWidget> ActualWidget;
-
-			// Check if we have a hyperlink for this object
-			if (const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(TargetRow))
-			{
-				ActualWidget = SceneOutliner::FSceneOutlinerHelpers::GetClassHyperlink(ObjectColumn->Object.Get());
-			}
-
-			// If not, we simply show a text block with the type
-			if(!ActualWidget)
-			{
-				TSharedPtr<STextBlock> TextBlock = SNew(STextBlock)
-								.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-								.Text(FText::FromString(TypeInfoColumn->TypeInfo.Get()->GetName()));
-
-				TextBlock->AddMetadata(MakeShared<TTypedElementUiTextCapability<STextBlock>>(*TextBlock));
-				ActualWidget = TextBlock;
-			}
-
-			WidgetInstance->AddSlot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
-						.Padding(8, 0, 0, 0)
-						[
-							ActualWidget.ToSharedRef()
-						];
-		}
-	}
-
-	return true;
 }
 
 TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FTypeInfoWidgetConstructor::ConstructColumnSorters(
@@ -160,6 +132,54 @@ TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FTypeI
 		{
 			MakeShared<FTypeInfoWidgetSorter>()
 		});
+}
+
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>> FTypeInfoWidgetConstructor::ConstructColumnSearchers(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	return TArray<TSharedPtr<const FColumnSearcherInterface>>(
+		{
+			MakeShared<FTypeInfoWidgetSearcher>()
+		});
+}
+
+TSharedRef<SWidget> FTypeInfoWidgetConstructor::CreateTextWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow)
+{
+	using namespace UE::Editor::DataStorage;
+	// Check if we have a hyperlink for this object
+	if (const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(TargetRow))
+	{
+		if (TSharedPtr<SWidget> HyperlinkWidget = SceneOutliner::FSceneOutlinerHelpers::GetClassHyperlink(ObjectColumn->Object.Get()))
+		{
+			return HyperlinkWidget.ToSharedRef();
+		}
+	}
+	
+	// If not, we simply show a text block with the type
+	TSharedPtr<STextBlock> TextBlock = SNew(STextBlock)
+		.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+		.Text_Lambda([DataStorage, TargetRow]()
+			{
+				if (const FTypedElementTypeInfoDisplayOverrideColumn* Override = DataStorage->GetColumn<FTypedElementTypeInfoDisplayOverrideColumn>(TargetRow))
+				{
+					return Override->TypeDisplayName;
+				}
+				if (const FTypedElementClassTypeInfoColumn* TypeInfo = DataStorage->GetColumn<FTypedElementClassTypeInfoColumn>(TargetRow))
+				{
+					if (TObjectPtr<const UClass> TypeInfoPtr = TypeInfo->TypeInfo.Get())
+					{
+						return TypeInfoPtr->GetDisplayNameText();
+					}
+				}
+				return FText::GetEmpty();
+			})
+		.HighlightText(UE::Editor::Outliner::Helpers::GetHighlightTextAttribute(DataStorage, WidgetRow));
+	
+	return TextBlock.ToSharedRef();
 }
 
 #undef LOCTEXT_NAMESPACE

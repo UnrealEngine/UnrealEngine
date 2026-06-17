@@ -7,7 +7,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 class FTextFilterExpressionEvaluator;
 class SSearchBox;
 
@@ -23,12 +23,17 @@ namespace UE::UAF::Editor
 // The header passed when selecting 'None' will be invalid
 using FOnRigVMFunctionPicked = TDelegate<void(const FRigVMGraphFunctionHeader&)>;
 
+// Optional filter predicate: return true to include the function, false to exclude it
+using FOnFilterRigVMFunction = TDelegate<bool(const FRigVMGraphFunctionHeader&)>;
+
 // Picker widget the allows choosing a RigVM function
 class SRigVMFunctionPicker : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SRigVMFunctionPicker)
 		: _AllowNew(true)
 		, _AllowClear(true)
+		, _ContentOnly(false)
+		, _IsContextSensitive(true)
 	{}
 
 	// The 'current' asset, used for accessing private functions
@@ -52,6 +57,19 @@ class SRigVMFunctionPicker : public SCompoundWidget
 
 	// Whether to show the 'None' item
 	SLATE_ARGUMENT(bool, AllowClear)
+
+	// When true, renders only the search box + tree view (no combo button wrapper).
+	// Use this when embedding the picker inside another popup or tab.
+	SLATE_ARGUMENT(bool, ContentOnly)
+
+	// Optional filter for narrowing which functions appear. Return true to include, false to exclude.
+	SLATE_EVENT(FOnFilterRigVMFunction, OnFilterFunction)
+
+	// Assets to filter by when context-sensitive. Empty = no context filtering available.
+	SLATE_ARGUMENT(TArray<TWeakObjectPtr<const UUAFRigVMAsset>>, FilterAssets)
+
+	// Whether context sensitivity is initially enabled (only relevant when FilterAssets is non-empty).
+	SLATE_ARGUMENT(bool, IsContextSensitive)
 
 	SLATE_END_ARGS()
 
@@ -93,6 +111,9 @@ private:
 		{}
 
 		FRigVMGraphFunctionHeader FunctionHeader;
+		const FSlateBrush* ReturnTypeIcon = nullptr;
+		FSlateColor ReturnTypeColor = FLinearColor::Gray;
+		FText ReturnTypeName;
 	};
 
 	struct FAssetEntry : FEntry
@@ -121,7 +142,7 @@ private:
 	};
 
 	FAssetData CurrentAsset;
-	TWeakObjectPtr<UAnimNextRigVMAsset> WeakCurrentAsset;
+	TWeakObjectPtr<UUAFRigVMAsset> WeakCurrentAsset;
 	FOnRigVMFunctionPicked OnRigVMFunctionPicked;
 	FSimpleDelegate OnNewFunction;
 	TAttribute<FText> FunctionName;
@@ -132,6 +153,9 @@ private:
 	TArray<TSharedPtr<FEntry>> Entries;
 	TArray<TSharedPtr<FEntry>> FilteredEntries;
 	TSharedPtr<FTextFilterExpressionEvaluator> TextFilter;
+	FOnFilterRigVMFunction OnFilterFunction;
+	TArray<TWeakObjectPtr<const UUAFRigVMAsset>> FilterAssets;
+	bool bIsContextSensitive = true;
 	bool bAllowClear = false;
 	bool bAllowNew = false;
 };

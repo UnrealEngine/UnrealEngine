@@ -12,6 +12,7 @@
 #define UE_API MOVER_API
 
 class UNavMoverComponent;
+class UMoverComponent;
 class INavigationDataInterface;
 class UCommonLegacyMovementSettings;
 
@@ -33,8 +34,21 @@ enum class EOffNavMeshBehavior : uint8
 	RotateOnly = 3			   UMETA(DisplayName = "Rotate Only"),
 };
 
+/** Options for what to do when we are projecting nav movement onto geometry from the nav mesh */
+UENUM(BlueprintType)
+enum class EProjectNavMeshToGeometryBehavior : uint8
+{
+	/** Projects movement onto the closest geometry to the target location projected onto the navmesh. */
+	UseClosestGeometry = 0        UMETA(DisplayName = "Use closest Geometry"),
 
+	/** Projects movement onto the top most geometry in projection range of the navmesh */
+	UseTopGeometry = 1     UMETA(DisplayName = "Use Top Geometry"),
+};
 
+namespace NavWalkingUtils
+{
+	void CheckClientSideNavigationSettings(const UMoverComponent* MoverComponent);
+}
 
 /**
  * NavWalkingMode: a default movement mode for traversing surfaces and movement bases by using an active navmesh when moving the actor rather than collision checks.
@@ -49,10 +63,10 @@ class UNavWalkingMode : public UBaseMovementMode
 public:
 	UE_API UNavWalkingMode();
 	
-	UE_API virtual void Activate() override;
-	UE_API virtual void Deactivate() override;
+	UE_API virtual void Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState) override;
+	UE_API virtual void Deactivate(const FMoverEventContext& Context, FName NextModeName, const FMoverSimContext& SimContext) override;
 	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
-	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	UE_API virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 
 	/**
 	 * Whether or not the actor should sweep for collision geometry while walking.
@@ -86,6 +100,10 @@ public:
 	UPROPERTY(Category="NavMesh Movement", EditAnywhere, BlueprintReadWrite, meta=(editcondition = "bProjectNavMeshWalking", ClampMin="0", UIMin="0"))
 	float NavMeshProjectionInterpSpeed;
 
+	/** What to do when we are projecting nav movement onto geometry from the nav mesh */
+	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite, meta=(editcondition = "bProjectNavMeshWalking"))
+	EProjectNavMeshToGeometryBehavior ProjectNavMeshToGeometryBehavior = EProjectNavMeshToGeometryBehavior::UseTopGeometry;
+	
 	/** What should we do if we stray off the nav mesh? */
 	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite)
 	EOffNavMeshBehavior BehaviorOffNavMesh = EOffNavMeshBehavior::SwitchToWalking;
@@ -150,8 +168,8 @@ protected:
 	UE_API virtual FVector ProjectLocationFromNavMesh(float DeltaSeconds, const FVector& CurrentFeetLocation, const FVector& TargetNavLocation, float UpOffset, float DownOffset);
 
 	
-	UE_API virtual void OnRegistered(const FName ModeName) override;
-	UE_API virtual void OnUnregistered() override;
+	UE_API virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
+	UE_API virtual void OnUnregistered(const FMoverSimContext& SimContext) override;
 
 	UE_API void CaptureFinalState(USceneComponent* UpdatedComponent, const FMovementRecord& Record, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState) const;
 

@@ -102,18 +102,20 @@ static FString ConvertToResourceStateString(
 	return ResourceStateString;
 }
 
+#if D3D12RHI_BARRIER_LOGGING
+
 static void LogResourceBarriers(
 	TConstArrayView<D3D12_RESOURCE_BARRIER> Barriers,
 	ID3D12CommandList* const pCommandList,
-	ED3D12QueueType QueueType,
-	const FString& ResourceName)
+	ED3D12QueueType QueueType)
 {
 	// Configure what resource barriers are logged.
+	const FString& Filter = GD3D12LogBarriersResourceFilter;
 	const bool bLogAll = true;
 	const bool bLogTransitionDepth = true;
 	const bool bLogTransitionRenderTarget = true;
 	const bool bLogTransitionUAV = true;
-	const bool bCheckResourceName = ResourceName.IsEmpty() ? false : true;
+	const bool bCheckResourceName = !Filter.IsEmpty();
 
 	// Create the state bit mask to indicate what barriers should be logged.
 	uint32 ShouldLogMask = bLogAll ? static_cast<uint32>(-1) : 0;
@@ -147,9 +149,9 @@ static void LogResourceBarriers(
 			{
 				const FString BarrierResourceName = GetD312ObjectName(currentBarrier.Transition.pResource);
 
-				if ((bCheckResourceName == false) || (BarrierResourceName == ResourceName))
+				if (!bCheckResourceName || BarrierResourceName.Contains(Filter))
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX, Queue: %s) %u/%u: %s %016llX (Sub: %u), %s -> %s"), pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(),
+					UE_LOGF(LogD3D12RHI, Log, "*** BARRIER (CmdList: %016llX, Queue: %ls) %u/%u: %ls %016llX (Sub: %u), %ls -> %ls", pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(),
 						*BarrierResourceName,
 						currentBarrier.Transition.pResource,
 						currentBarrier.Transition.Subresource,
@@ -163,9 +165,9 @@ static void LogResourceBarriers(
 		case D3D12_RESOURCE_BARRIER_TYPE_UAV:
 			{
 				const FString BarrierResourceName = GetD312ObjectName(currentBarrier.UAV.pResource);
-				if ((bCheckResourceName == false) || (BarrierResourceName == ResourceName))
+				if (!bCheckResourceName || BarrierResourceName.Contains(Filter))
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX, Queue: %s) %u/%u: UAV Barrier %s"), pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(), *BarrierResourceName);
+					UE_LOGF(LogD3D12RHI, Log, "*** BARRIER (CmdList: %016llX, Queue: %ls) %u/%u: UAV Barrier %ls", pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(), *BarrierResourceName);
 				}
 			}
 			break;
@@ -175,9 +177,9 @@ static void LogResourceBarriers(
 				const FString BarrierResourceNameBefore = GetD312ObjectName(currentBarrier.Aliasing.pResourceBefore);
 				const FString BarrierResourceNameAfter = GetD312ObjectName(currentBarrier.Aliasing.pResourceAfter);
 				
-				if ((bCheckResourceName == false) || (BarrierResourceNameBefore == ResourceName) || (BarrierResourceNameAfter == ResourceName))
+				if (!bCheckResourceName || BarrierResourceNameBefore.Contains(Filter) || BarrierResourceNameAfter.Contains(Filter))
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX, Queue: %s) %u/%u: Aliasing Barrier, %016llX %s -> %016llX %s"), pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(), currentBarrier.Aliasing.pResourceBefore, *BarrierResourceNameBefore, currentBarrier.Aliasing.pResourceAfter, *BarrierResourceNameAfter);
+					UE_LOGF(LogD3D12RHI, Log, "*** BARRIER (CmdList: %016llX, Queue: %ls) %u/%u: Aliasing Barrier, %016llX %ls -> %016llX %ls", pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(), currentBarrier.Aliasing.pResourceBefore, *BarrierResourceNameBefore, currentBarrier.Aliasing.pResourceAfter, *BarrierResourceNameAfter);
 				}
 			}
 			break;
@@ -188,6 +190,8 @@ static void LogResourceBarriers(
 		}
 	}
 }
+
+#endif // D3D12RHI_BARRIER_LOGGING
 
 static D3D12_RESOURCE_STATES GetDiscardedResourceState(
 	const D3D12_RESOURCE_DESC& InDesc,
@@ -292,7 +296,7 @@ static D3D12_RESOURCE_STATES GetD3D12ResourceState(
 			{
 				State |= D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | ExtraReadState;
 			}
-			if (EnumHasAnyFlags(D3D12AccessWithoutDiscard, ED3D12Access::VertexOrIndexBuffer))
+			if (EnumHasAnyFlags(D3D12AccessWithoutDiscard, ED3D12Access::VertexOrIndexBuffer) && InQueueType == ED3D12QueueType::Direct)
 			{
 				State |= D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER;
 			}
@@ -304,15 +308,15 @@ static D3D12_RESOURCE_STATES GetD3D12ResourceState(
 			{
 				State |= D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
 			}
-			if (EnumHasAnyFlags(D3D12AccessWithoutDiscard, ED3D12Access::ResolveSrc))
+			if (EnumHasAnyFlags(D3D12AccessWithoutDiscard, ED3D12Access::ResolveSrc) && InQueueType == ED3D12QueueType::Direct)
 			{
 				State |= D3D12_RESOURCE_STATE_RESOLVE_SOURCE;
 			}
-			if (EnumHasAnyFlags(D3D12AccessWithoutDiscard, ED3D12Access::DSVRead))
+			if (EnumHasAnyFlags(D3D12AccessWithoutDiscard, ED3D12Access::DSVRead) && InQueueType == ED3D12QueueType::Direct)
 			{
 				State |= D3D12_RESOURCE_STATE_DEPTH_READ;
 			}
-			if (EnumHasAnyFlags(D3D12AccessWithoutDiscard, ED3D12Access::ShadingRateSource))
+			if (EnumHasAnyFlags(D3D12AccessWithoutDiscard, ED3D12Access::ShadingRateSource) && InQueueType == ED3D12QueueType::Direct)
 			{
 #if !UE_BUILD_SHIPPING
 				if (GRHISupportsAttachmentVariableRateShading == false)
@@ -320,7 +324,7 @@ static D3D12_RESOURCE_STATES GetD3D12ResourceState(
 					static bool bLogOnce = true;
 					if (bLogOnce)
 					{
-						UE_LOG(LogD3D12RHI, Warning, TEXT("(%s) Resource state is D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE but RHI does not support VRS."), InRHID3D12Texture == nullptr ? TEXT("Unknown") : *InRHID3D12Texture->GetName().GetPlainNameString());
+						UE_LOGF(LogD3D12RHI, Warning, "(%ls) Resource state is D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE but RHI does not support VRS.", InRHID3D12Texture == nullptr ? TEXT("Unknown") : *InRHID3D12Texture->GetName().GetPlainNameString());
 					}
 					bLogOnce = false;
 				}
@@ -392,7 +396,7 @@ void FD3D12LegacyBarriersForAdapterImpl::CreateTransition(
 	{
 		for (const FRHITransitionInfo& TransitionInfo : CreateInfo.TransitionInfos)
 		{
-			if (EnumHasAnyFlags(TransitionInfo.AccessAfter, ERHIAccess::SRVGraphics))
+			if (EnumHasAnyFlags(TransitionInfo.AccessAfter, ERHIAccess::GraphicsReadableMask))
 			{
 				Data->bAsyncToAllPipelines = true;
 				Data->bCrossPipeline = false;
@@ -409,7 +413,7 @@ void FD3D12LegacyBarriersForAdapterImpl::CreateTransition(
 			TRHIPipelineArray<FD3D12SyncPointRef>& DeviceSyncPoints = Data->SyncPoints.Emplace_GetRef();
 			for (ERHIPipeline Pipeline : MakeFlagsRange(CreateInfo.SrcPipelines))
 			{
-				DeviceSyncPoints[Pipeline] = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUOnly, TEXT("Transition"));
+				DeviceSyncPoints[Pipeline] = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUOnly, UE_D3D12_STATIC_FNAME("Transition"));
 			}
 		}
 	}
@@ -531,7 +535,7 @@ HRESULT FD3D12LegacyBarriersForAdapterImpl::CreateReservedResource(
 #if D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
 	if (InDesc.SupportsUncompressedUAV())
 	{
-		checkf(InInitialD3D12Access == ED3D12Access::Common, TEXT("RESOURCE_STATE_COMMON is required for castable resources (Given: %d)"), InInitialD3D12Access);
+		checkf(InInitialD3D12Access == ED3D12Access::Common, TEXT("RESOURCE_STATE_COMMON is required for castable resources (Given: %d)"), EnumToUnderlyingType(InInitialD3D12Access));
 
 		// Common layout is the require starting state for any "legacy" transitions
 		const D3D12_BARRIER_LAYOUT InitialLayout = D3D12_BARRIER_LAYOUT_COMMON;
@@ -797,6 +801,16 @@ void FD3D12LegacyBarriersBatcher::AddUAV(
 	Barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
 	Barrier.UAV.pResource = nullptr;	// Ignore the resource ptr for now. HW doesn't do anything with it.
 
+#if D3D12RHI_BARRIER_LOGGING
+	if (GD3D12LogBarriers & D3D12LogBarriersWhenBatched)
+	{
+		LogResourceBarriers(
+			MakeConstArrayView<D3D12_RESOURCE_BARRIER>({Barrier}),
+			Context.GetCommandList().BaseCommandList().Get(),
+			Context.GetCommandList().QueueType);
+	}
+#endif
+
 	if (!GD3D12BatchResourceBarriers)
 	{
 		FlushIntoCommandList(Context.GetCommandList(), Context.GetTimestampQueries());
@@ -815,21 +829,32 @@ int32 FD3D12LegacyBarriersBatcher::AddTransition(
 
 	if (Barriers.Num())
 	{
-		// Check if we are simply reverting the last transition. In that case, we can just remove both transitions.
-		// This happens fairly frequently due to resource pooling since different RHI buffers can point to the same underlying D3D buffer.
-		// Instead of ping-ponging that underlying resource between COPY_DEST and GENERIC_READ, several copies can happen without a ResourceBarrier() in between.
-		// Doing this check also eliminates a D3D debug layer warning about multiple transitions of the same subresource.
-		const FD3D12ResourceBarrier& Last = Barriers.Last();
-
+		// Check if the new transition is for the same (sub)resource as the prior barrier, which also must be a transition.
+		FD3D12ResourceBarrier& Last = Barriers.Last();
 		if (Last.Type == D3D12_RESOURCE_BARRIER_TYPE_TRANSITION
 			&& pResource->GetResource() == Last.Transition.pResource
 			&& Subresource == Last.Transition.Subresource
-			&& Before      == Last.Transition.StateAfter
-			&& After       == Last.Transition.StateBefore
-			)
+			// This should always be true (assuming the above are also true) but we don't want to obscure bugs by assuming it
+			&& Before == Last.Transition.StateAfter)
 		{
-			Barriers.RemoveAt(Barriers.Num() - 1);
-			return -1;
+			// Check if we are simply reverting the last transition. In that case, we can just remove both transitions.
+			// This happens fairly frequently due to resource pooling since different RHI buffers can point to the same underlying D3D buffer.
+			// Instead of ping-ponging that underlying resource between COPY_DEST and GENERIC_READ, several copies can happen without a ResourceBarrier() in between.
+			// Doing this check also eliminates a D3D debug layer warning about multiple transitions of the same subresource.
+			if (After == Last.Transition.StateBefore)
+			{
+				Barriers.RemoveAt(Barriers.Num() - 1);
+				return -1;
+			}
+			// No work was done between this and the last transition so we can replace the existing transition's after state with
+			// the new after state, effectively merging the two barriers. This commonly happens during copies since we "push" and 
+			// then "pop" the copy states and often there's no additional work done between that pop (e.g. transition from the copy
+			// state back to whatever state the resource was in before) and the next transition.
+			else
+			{
+				Last.Transition.StateAfter = After;
+				return 0;
+			}
 		}
 	}
 
@@ -840,6 +865,16 @@ int32 FD3D12LegacyBarriersBatcher::AddTransition(
 	{
 		Barrier.Flags |= BarrierFlag_CountAsIdleTime;
 	}
+
+#if D3D12RHI_BARRIER_LOGGING
+	if (GD3D12LogBarriers & D3D12LogBarriersWhenBatched)
+	{
+		LogResourceBarriers(
+			MakeConstArrayView<D3D12_RESOURCE_BARRIER>({Barrier}),
+			Context.GetCommandList().BaseCommandList().Get(),
+			Context.GetCommandList().QueueType);
+	}
+#endif
 
 	if (!GD3D12BatchResourceBarriers)
 	{
@@ -860,6 +895,16 @@ void FD3D12LegacyBarriersBatcher::AddAliasingBarrier(
 	Barrier.Aliasing.pResourceBefore = InResourceBefore;
 	Barrier.Aliasing.pResourceAfter = InResourceAfter;
 
+#if D3D12RHI_BARRIER_LOGGING
+	if (GD3D12LogBarriers & D3D12LogBarriersWhenBatched)
+	{
+		LogResourceBarriers(
+			MakeConstArrayView<D3D12_RESOURCE_BARRIER>({Barrier}),
+			Context.GetCommandList().BaseCommandList().Get(),
+			Context.GetCommandList().QueueType);
+	}
+#endif
+
 	if (!GD3D12BatchResourceBarriers)
 	{
 		FlushIntoCommandList(Context.GetCommandList(), Context.GetTimestampQueries());
@@ -872,7 +917,6 @@ void FD3D12LegacyBarriersBatcher::FlushIntoCommandList(
 {
 	auto InsertTimestamp = [&](bool bBegin)
 	{
-#if RHI_NEW_GPU_PROFILER
 		if (bBegin)
 		{
 			auto& Event = CommandList.EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
@@ -884,13 +928,6 @@ void FD3D12LegacyBarriersBatcher::FlushIntoCommandList(
 			auto& Event = CommandList.EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(0);
 			CommandList.EndQuery(TimestampAllocator.Allocate(ED3D12QueryType::ProfilerTimestampTOP, &Event.GPUTimestampTOP));
 		}
-#else
-		ED3D12QueryType Type = bBegin
-			? ED3D12QueryType::IdleBegin
-			: ED3D12QueryType::IdleEnd;
-
-		CommandList.EndQuery(TimestampAllocator.Allocate(Type, nullptr));
-#endif
 	};
 
 	for (int32 BatchStart = 0, BatchEnd = 0; BatchStart < Barriers.Num(); BatchStart = BatchEnd)
@@ -911,10 +948,13 @@ void FD3D12LegacyBarriersBatcher::FlushIntoCommandList(
 			InsertTimestamp(true);
 		}
 
-#if DEBUG_RESOURCE_STATES
-   		TArrayView<FD3D12ResourceBarrier> SubsetBarriers(Barriers.GetData() + BatchStart, BatchEnd - BatchStart);
-   		TConstArrayView<D3D12_RESOURCE_BARRIER> ConstArrayView(	reinterpret_cast<const D3D12_RESOURCE_BARRIER*>(SubsetBarriers.GetData()), SubsetBarriers.Num());
-		LogResourceBarriers(ConstArrayView, CommandList.Interfaces.CommandList.GetReference(), CommandList.QueueType, FString(DX12_RESOURCE_NAME_TO_LOG));
+#if D3D12RHI_BARRIER_LOGGING
+		if (GD3D12LogBarriers & D3D12LogBarriersWhenFlushed)
+		{
+			TArrayView<FD3D12ResourceBarrier> SubsetBarriers(Barriers.GetData() + BatchStart, BatchEnd - BatchStart);
+			TConstArrayView<D3D12_RESOURCE_BARRIER> ConstArrayView(reinterpret_cast<const D3D12_RESOURCE_BARRIER*>(SubsetBarriers.GetData()), SubsetBarriers.Num());
+			LogResourceBarriers(ConstArrayView, CommandList.BaseCommandList().Get(), CommandList.QueueType);
+		}
 #endif
 		CommandList.GraphicsCommandList()->ResourceBarrier(BatchEnd - BatchStart, &Barriers[BatchStart]);
 #if DEBUG_RESOURCE_STATES
@@ -1374,11 +1414,12 @@ void FD3D12LegacyBarriersForContext::HandleResourceTransitions(
 
 		const ED3D12QueueType QueueType = Context.GetCommandList().QueueType;
 
-		// Very specific case that needs to be removed with EB
+		// Edge case to handle graphics state transitions on the async compute pipe that needs to be removed with EB
+		// Transitions to read-only Gfx bits get handled on the Gfx pipe
 		// a UAV -> SRVMask on the AsyncPipe get split in two: UAV->SRVCompute on Async and SRVCompute->SRVMask on Gfx
 		// On the Async pipe is going to be : UAV->SRVMask(that is automatically converted in UAV->SRVCompute)
 		// On the Direct(Gfx) pipe instead needs to be SRVCompute->SRVMask therefore the check there to change the Before state only on the Direct pipe.
-		if (TransitionData->bAsyncToAllPipelines && (ResourceState.AccessAfter == ERHIAccess::SRVMask) && (QueueType == ED3D12QueueType::Direct))
+		if (TransitionData->bAsyncToAllPipelines && EnumHasAllFlags(ResourceState.AccessAfter, ERHIAccess::SRVMask) && (QueueType == ED3D12QueueType::Direct))
 		{
 			ResourceState.AccessBefore = ERHIAccess::SRVCompute;
 		}
@@ -1475,7 +1516,7 @@ void FD3D12LegacyBarriersForContext::TransitionResource(
 	FString IncompatibilityReason;
 	if (CheckResourceStateCompatibility(InAfterState, InResource->GetDesc().Flags, IncompatibilityReason) == false)
 	{
-		UE_LOG(LogRHI, Error, TEXT("Incompatible Transition State for Resource %s - %s"), *InResource->GetName().ToString(), *IncompatibilityReason);
+		UE_LOGF(LogRHI, Error, "Incompatible Transition State for Resource %ls - %ls", *InResource->GetName().ToString(), *IncompatibilityReason);
 	}
 #endif
 

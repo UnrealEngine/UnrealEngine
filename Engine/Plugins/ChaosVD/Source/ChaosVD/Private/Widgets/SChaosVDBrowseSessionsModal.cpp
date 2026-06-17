@@ -247,12 +247,12 @@ FChaosVDTraceSessionInfo SChaosVDBrowseSessionsModal::GetSelectedTraceInfo()
 		}
 		else
 		{
-			UE_LOG(LogChaosVDEditor, Error, TEXT("Selected session [%s] is no longer available"), *CurrentTraceSessionSelected.ToString())
+			UE_LOGF(LogChaosVDEditor, Error, "Selected session [%ls] is no longer available", *CurrentTraceSessionSelected.ToString())
 		}
 	}
 	else
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("Selected session [%s] is invalid"), *CurrentTraceSessionSelected.ToString())
+		UE_LOGF(LogChaosVDEditor, Error, "Selected session [%ls] is invalid", *CurrentTraceSessionSelected.ToString())
 	}
 
 	return FChaosVDTraceSessionInfo();
@@ -279,11 +279,11 @@ bool SChaosVDBrowseSessionsModal::CanOpenSession() const
 void SChaosVDBrowseSessionsModal::UpdateCurrentSessionInfoMap()
 {
 	using namespace UE::Trace;
-	const FStoreClient* StoreClient = FStoreClient::Connect(*CurrentTraceStoreAddress);
+	const TUniquePtr<FStoreClient> StoreClient = FStoreClient::Create(*CurrentTraceStoreAddress);
 
 	if (!StoreClient)
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("Failed to connect to trace store at [%s]"), *CurrentTraceStoreAddress)
+		UE_LOGF(LogChaosVDEditor, Error, "Failed to connect to trace store at [%ls]", *CurrentTraceStoreAddress)
 		return;
 	}
 

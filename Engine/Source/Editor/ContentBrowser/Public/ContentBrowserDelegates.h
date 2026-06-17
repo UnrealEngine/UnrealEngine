@@ -27,6 +27,9 @@ DECLARE_DELEGATE_TwoParams(FOnContentBrowserItemSelectionChanged, const FContent
 /** Called when the user double clicks, presses enter, or presses space on a Content Browser item */
 DECLARE_DELEGATE_TwoParams(FOnContentBrowserItemsActivated, TArrayView<const FContentBrowserItem> /*ActivatedItems*/, EAssetTypeActivationMethod::Type /*ActivationMethod*/);
 
+/** Called when the user drags one or more Content Browser items */
+DECLARE_DELEGATE_OneParam(FOnContentBrowserItemsDragged, TArrayView<const FContentBrowserItem> /*Items*/);
+
 /** Called to request the menu when right clicking on an selection of items (maybe be a mix of folders and files) */
 DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<SWidget>, FOnGetContentBrowserItemContextMenu, TArrayView<const FContentBrowserItem> /*SelectedItems*/);
 
@@ -45,6 +48,9 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FOnShouldFilterItem, const FContentBrowse
 /** Called to check if an asset tag should be display in details view. Return false to exclude the asset from the view. */
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnShouldDisplayAssetTag, FName /*AssetType*/, FName /*TagName*/);
 
+/** Fired when the search box text changes. Allows embedding widgets to observe the search text without replacing the built-in search behavior. */
+DECLARE_DELEGATE_OneParam(FOnSearchTextChanged, const FText& /*InSearchText*/)
+
 /** Called to clear the selection of the specified assetdata or all selection if an invalid assetdata is passed */
 DECLARE_DELEGATE( FClearSelectionDelegate );
 
@@ -60,6 +66,12 @@ DECLARE_DELEGATE_OneParam(FSyncToAssetsDelegate, const TArray< FAssetData >& /*A
 /** Called to force the asset view to refresh */
 DECLARE_DELEGATE_OneParam(FRefreshAssetViewDelegate, bool /*UpdateSources*/);
 
+/** Called to save the asset view settings (column widths, sort order, hidden columns, etc.) */
+DECLARE_DELEGATE(FSaveAssetViewSettingsDelegate);
+
+/** Called to load/restore the asset view settings */
+DECLARE_DELEGATE(FLoadAssetViewSettingsDelegate);
+
 /** Called to set a new filter for an existing asset picker */
 DECLARE_DELEGATE_OneParam(FSetARFilterDelegate, const FARFilter& /*NewFilter*/);
 
@@ -71,6 +83,12 @@ DECLARE_DELEGATE_OneParam(FOnAssetSelected, const FAssetData& /*AssetData*/);
 
 /** Called when the user double clicks, presses enter, or presses space on an asset */
 DECLARE_DELEGATE_TwoParams(FOnAssetsActivated, const TArray<FAssetData>& /*ActivatedAssets*/, EAssetTypeActivationMethod::Type /*ActivationMethod*/);
+
+/** Called when asset(s) are dragged in the asset view */
+DECLARE_DELEGATE_OneParam(FOnAssetsDragged, const TArray<FAssetData>& /*DraggedAssets*/);
+
+/** Called when the user changes which columns are hidden in the asset column/list view */
+DECLARE_DELEGATE_OneParam(FOnColumnVisibilityChanged, const TArray<FString>& /*HiddenColumnIds*/);
 
 /** Called when an asset is double clicked in the asset view */
 DECLARE_DELEGATE_OneParam(FOnAssetDoubleClicked, const FAssetData& /*AssetData*/);
@@ -98,6 +116,9 @@ DECLARE_DELEGATE_TwoParams(FContentBrowserCommandExtender, TSharedRef<FUICommand
 DECLARE_DELEGATE_RetVal(TSharedRef<FExtender>, FContentBrowserMenuExtender);
 DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<FExtender>, FContentBrowserMenuExtender_SelectedAssets, const TArray<FAssetData>& /*SelectedAssets*/);
 DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<FExtender>, FContentBrowserMenuExtender_SelectedPaths, const TArray<FString>& /*SelectedPaths*/);
+
+/** Called to check if should show menu entries to set asset public/private */
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnContentBrowserCanShowSetAssetAccessMenu, const FStringView /*AssetPath*/, const FAssetData& /*Asset*/);
 
 /** Called to request the menu when right clicking on an asset */
 DECLARE_DELEGATE_RetVal_ThreeParams(TSharedPtr<SWidget>, FOnGetFolderContextMenu, const TArray<FString>& /*SelectedPaths*/, FContentBrowserMenuExtender_SelectedPaths /*MenuExtender*/, FOnCreateNewFolder /*CreationDelegate*/);

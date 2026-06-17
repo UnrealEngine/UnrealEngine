@@ -35,29 +35,172 @@ inline static const UStruct* FindStructFromProperty(const FProperty* Property)
 	return nullptr;
 }
 
-// call the OnSegment method for every property resolved in the path. If a segment couldn't be resolved, break out early.
-static FPropertyValueInContainer TryIteratePropertyPath(const FPropertyPathName& Path, UObject* Object, TFunctionWithContext<void(const FPropertyPathNameSegment&, FPropertyValueInContainer&)> OnSegment)
+FPropertyValueInContainer TryResolvePropertyPath(const FPropertyPathName& Path, UObject* Object)
 {
-	const UStruct* NextStruct = Object ? Object->GetClass() : nullptr;
-	void* NextContainer = Object;
+	FPropertyPathNameResolver Resolver(Path, Object);
+	return Resolver.Value;
+}
 
-	FPropertyValueInContainer Value;
-	for (int32 Index = 0, Count = Path.GetSegmentCount(); Index < Count; ++Index)
+FPropertyPathNameResolver::FPropertyPathNameResolver(const FPropertyPathName& Path, UObject* Object)
+	: Path(Path)
+	, Object(Object)
+{
+	Resolve();
+}
+
+FPropertyPathNameResolver& FPropertyPathNameResolver::Next()
+{
+	while (!ActiveContainerIterators.IsEmpty())
+	{
+		FContainerIterator& Info = ActiveContainerIterators.Last();
+		++Info.CurIndex;
+		if (Info.Property->ArrayDim > 1) // static array
+		{
+			if (Info.CurIndex < Info.Property->ArrayDim)
+			{
+				return Resolve();
+			}
+		}
+		else
+		{
+			void* DataPtr = Info.Property->ContainerPtrToValuePtr<uint8>(Info.NextContainer);
+			if (const FArrayProperty* AsArrayProperty = CastField<FArrayProperty>(Info.Property))
+			{
+				FScriptArrayHelper Helper(AsArrayProperty, DataPtr);
+				if (Info.CurIndex < Helper.Num())
+				{
+					return Resolve();
+				}
+			}
+			else if (const FSetProperty* AsSetProperty = CastField<FSetProperty>(Info.Property))
+			{
+				FScriptSetHelper Helper(AsSetProperty, DataPtr);
+				if (Info.CurIndex < Helper.Num())
+				{
+					return Resolve();
+				}
+			}
+			else if (const FMapProperty* AsMapProperty = CastField<FMapProperty>(Info.Property))
+			{
+				FScriptMapHelper Helper(AsMapProperty, DataPtr);
+				if (Info.CurIndex < Helper.Num())
+				{
+					return Resolve();
+				}
+			}
+		}
+
+		ActiveContainerIterators.Pop();
+	}
+	Value = {};
+	return *this;
+}
+
+bool FPropertyPathNameResolver::BuildChangeEvent(TSharedPtr<FPropertyChangedChainEvent>& OutEvent, int32 ChangeType)
+{
+	if (Value)
+	{
+		EventArrayIndices.Empty();
+		EventArrayIndices.Emplace();
+		for (int32 PathIndex = 0, SegmentCount = Path.GetSegmentCount(); PathIndex < SegmentCount; ++PathIndex)
+		{
+			FPropertyPathNameSegment Segment = Path.GetSegment(PathIndex);
+			if (Segment.Index != INDEX_NONE)
+			{
+				EventArrayIndices[0].Add(Segment.Name.ToString(), Segment.Index);
+			}
+		}
+		for (const FContainerIterator& WildcardInfo : ActiveContainerIterators)
+		{
+			EventArrayIndices[0].Add(WildcardInfo.Property->GetName(), WildcardInfo.CurIndex);
+		}
+
+		FPropertyChangedEvent InnerEvent(const_cast<FProperty*>(Value.Property), ChangeType, { Object });
+		InnerEvent.ObjectIteratorIndex = 0;
+		OutEvent = MakeShared<FPropertyChangedChainEvent>(EventChain, InnerEvent);
+		OutEvent->SetArrayIndexPerObject(EventArrayIndices);
+		return true;
+	}
+	return false;
+}
+
+void FPropertyPathNameResolver::Reset()
+{
+	ActiveContainerIterators.Reset();
+	Resolve();
+}
+
+FPropertyPathNameResolver& FPropertyPathNameResolver::Resolve()
+{
+	const UStruct* NextStruct;
+	void* NextContainer;
+	int32 PathIndex;
+	if (ActiveContainerIterators.IsEmpty())
+	{
+		NextStruct = Object ? Object->GetClass() : nullptr;
+		NextContainer = Object;
+		PathIndex = 0;
+		EventChain.Empty();
+		ContainerValues.Reset();
+	}
+	else
+	{
+		// jump to the current container being entered
+		NextStruct = ActiveContainerIterators.Last().NextStruct;
+		NextContainer = ActiveContainerIterators.Last().NextContainer;
+		PathIndex = ActiveContainerIterators.Last().PathIndex;
+		while (EventChain.Num() > ActiveContainerIterators.Last().ChainLength)
+		{
+			EventChain.RemoveNode(EventChain.GetTail());
+		}
+		int32 NewContainerValuesNum = ActiveContainerIterators.Last().ContainerValuesNum;
+		if (ContainerValues.Num() > NewContainerValuesNum)
+		{
+			ContainerValues.RemoveAt(NewContainerValuesNum, ContainerValues.Num() - NewContainerValuesNum, EAllowShrinking::No);
+		}
+		
+	}
+
+	for (const int32 SegmentCount = Path.GetSegmentCount(); PathIndex < SegmentCount; ++PathIndex)
 	{
 		// Fail if the previous segment failed to resolve the struct or container for this segment.
 		if (!NextStruct || !NextContainer)
 		{
-			return {};
+			Value = {};
+			return *this;
 		}
 
-		const FPropertyPathNameSegment Segment = Path.GetSegment(Index);
+		FPropertyPathNameSegment Segment = Path.GetSegment(PathIndex);
 		const FProperty* Property = FindPropertyByNameAndTypeName(NextStruct, Segment.Name, Segment.Type);
 
 		if (!Property)
 		{
-			return {};
+			Value = {};
+			return *this;
 		}
 
+		// Support for wildcard Indices
+		if (PathIndex < SegmentCount - 1) // don't use wildcards for the last element in the path
+		{
+			if (Segment.Index == INDEX_NONE)
+			{
+				if (!ActiveContainerIterators.IsEmpty() && ActiveContainerIterators.Last().PathIndex == PathIndex)
+				{
+					// wildcard element detected! use the current index!
+					Segment.Index = ActiveContainerIterators.Last().CurIndex;
+				}
+				else if (Property->ArrayDim > 1 || Property->IsA<FArrayProperty>() || Property->IsA<FSetProperty>() || Property->IsA<FMapProperty>())
+				{
+					Segment.Index = 0;
+					ActiveContainerIterators.Emplace(PathIndex, Property, NextContainer, NextStruct, EventChain.Num(), ContainerValues.Num(), Segment.Index);
+				}
+			}
+		}
+
+		if (Value)
+		{
+			ContainerValues.Push(Value);
+		}
 		Value.Property = Property;
 		Value.Struct = NextStruct;
 		Value.Container = NextContainer;
@@ -68,7 +211,8 @@ static FPropertyValueInContainer TryIteratePropertyPath(const FPropertyPathName&
 		{
 			if (Segment.Index < 0 || Segment.Index >= Property->ArrayDim)
 			{
-				return {};
+				Value = {};
+				return *this;
 			}
 			Value.ArrayIndex = Segment.Index;
 		}
@@ -83,12 +227,13 @@ static FPropertyValueInContainer TryIteratePropertyPath(const FPropertyPathName&
 			FOptionalPropertyLayout OptionalHelper(OptionalProperty->GetValueProperty());
 			NextStruct = FindStructFromProperty(OptionalHelper.GetValueProperty());
 			NextContainer = OptionalHelper.GetValuePointerForReadOrReplaceIfSet(NextContainer);
+			if (!NextContainer && PathIndex < SegmentCount - 1)
+			{
+				return Next(); // this optional is unset. Try the next one in the list of wildcards
+			}
 		}
 
-		if (OnSegment)
-		{
-			OnSegment(Segment, Value);
-		}
+		EventChain.AddTail(const_cast<FProperty*>(Value.Property));
 
 		// Scalar values and static containers are finished resolving.
 		if (Property->ArrayDim > 1 || Segment.Index == INDEX_NONE)
@@ -104,7 +249,7 @@ static FPropertyValueInContainer TryIteratePropertyPath(const FPropertyPathName&
 			FScriptArrayHelper ArrayHelper(ArrayProperty, NextContainer);
 			if (!ArrayHelper.IsValidIndex(Segment.Index))
 			{
-				return {};
+				return Next(); // this index isn't in the array. Try the next one in the list of wildcards
 			}
 
 			NextStruct = FindStructFromProperty(ArrayProperty->Inner);
@@ -119,7 +264,7 @@ static FPropertyValueInContainer TryIteratePropertyPath(const FPropertyPathName&
 			NextContainer = SetHelper.FindNthElementPtr(Segment.Index);
 			if (!NextContainer)
 			{
-				return {};
+				return Next(); // this index isn't in the set. Try the next one in the list of wildcards
 			}
 			Value.Property = SetProperty->ElementProp;
 			Value.Container = NextContainer;
@@ -127,16 +272,18 @@ static FPropertyValueInContainer TryIteratePropertyPath(const FPropertyPathName&
 		else if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
 		{
 			FScriptMapHelper MapHelper(MapProperty, NextContainer);
-			if (++Index == Count)
+			if (++PathIndex == SegmentCount)
 			{
-				return {};
+				Value = {};
+				return *this;
 			}
 
 			// A Key or Value segment with no type or index is required to distinguish which property to resolve.
-			const FPropertyPathNameSegment MapSegment = Path.GetSegment(Index);
+			const FPropertyPathNameSegment MapSegment = Path.GetSegment(PathIndex);
 			if (!MapSegment.Type.IsEmpty() || MapSegment.Index != INDEX_NONE)
 			{
-				return {};
+				Value = {};
+				return *this;
 			}
 
 			if (MapSegment.Name == NAME_Key)
@@ -145,7 +292,7 @@ static FPropertyValueInContainer TryIteratePropertyPath(const FPropertyPathName&
 				NextContainer = MapHelper.FindNthKeyPtr(Segment.Index);
 				if (!NextContainer)
 				{
-					return {};
+					return Next(); // this index isn't in the map. Try the next one in the list of wildcards
 				}
 				Value.Property = MapProperty->KeyProp;
 			}
@@ -155,13 +302,14 @@ static FPropertyValueInContainer TryIteratePropertyPath(const FPropertyPathName&
 				NextContainer = MapHelper.FindNthValuePtr(Segment.Index);
 				if (!NextContainer)
 				{
-					return {};
+					return Next(); // this index isn't in the map. Try the next one in the list of wildcards
 				}
 				Value.Property = MapProperty->ValueProp;
 			}
 			else
 			{
-				return {};
+				Value = {};
+				return *this;
 			}
 
 			// The key and value property both have an offset relative to the pair.
@@ -169,41 +317,13 @@ static FPropertyValueInContainer TryIteratePropertyPath(const FPropertyPathName&
 		}
 		else
 		{
-			return {};
-		}
-
-		if (OnSegment)
-		{
-			OnSegment(Segment, Value);
+			Value = {};
+			return *this;
 		}
 	}
-	return Value;
+	return *this;
 }
 
-FPropertyValueInContainer TryResolvePropertyPath(const FPropertyPathName& Path, UObject* Object)
-{
-	return TryIteratePropertyPath(Path, Object, nullptr);
-}
 
-FPropertyValueInContainer TryResolvePropertyPathForChangeEvent(const FPropertyPathName& Path, UObject* Object, uint32 ChangeType, TSharedPtr<FPropertyChangedChainEvent>& OutEvent, FEditPropertyChain& OutChain)
-{
-	TMap<FString, int32> ArrayIndeces;
-	FPropertyValueInContainer Result = TryIteratePropertyPath(Path, Object, [&OutChain, &ArrayIndeces](const FPropertyPathNameSegment& Segment, FPropertyValueInContainer& Value)
-		{
-			OutChain.AddTail(const_cast<FProperty*>(Value.Property));
-			if (Segment.Index != INDEX_NONE)
-			{
-				ArrayIndeces.Add(Value.Property->GetName(), Segment.Index);
-			}
-		});
-
-	if (Result)
-	{
-		FPropertyChangedEvent InnerEvent(const_cast<FProperty*>(Result.Property), ChangeType, {Object});
-		OutEvent = MakeShared<FPropertyChangedChainEvent>(OutChain, InnerEvent);
-		OutEvent->SetArrayIndexPerObject({ ArrayIndeces });
-	}
-	return Result;
-}
 
 } // UE

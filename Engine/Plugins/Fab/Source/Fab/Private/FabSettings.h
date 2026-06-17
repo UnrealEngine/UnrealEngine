@@ -25,6 +25,13 @@ enum class EFabPreferredFormats : uint8
 };
 
 UENUM()
+enum class EFabExperienceMode : uint8
+{
+	Standard UMETA(DisplayName = "Standard"),
+	Performance UMETA(DisplayName = "Performance"),
+};
+
+UENUM()
 enum class EFabPreferredQualityTier : uint8
 {
 	Low UMETA(DisplayName = "low"),
@@ -49,9 +56,13 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=Frontend, meta=(DevOnly=true))
 	FString CustomUrl;
 
-	/** Custom auth token used when it's non empty */
+	/** Custom auth token used when it's non-empty */
 	UPROPERTY(config, EditAnywhere, Category=Frontend, meta=(DevOnly=true))
 	FString CustomAuthToken;
+
+	/** Experience mode: Standard uses OSR rendering, Performance uses native rendering (Windows only; Mac uses a single OSR tab) */
+	UPROPERTY(config, EditAnywhere, Category=General)
+	EFabExperienceMode ExperienceMode = EFabExperienceMode::Standard;
 
 	/** Enable chrome debug options - default is false */
 	UPROPERTY(config, EditAnywhere, Category = General)
@@ -64,7 +75,7 @@ public:
 	/** Cache directory */
 	UPROPERTY(config, VisibleAnywhere, Category = General)
 	FString CacheDirectorySize;
-	
+
 	/** Preferred default format */
 	/* The preferred format will always be selected, if not available, the best available format for the product will be chosen. */
 	UPROPERTY(config, VisibleAnywhere, Category = ProductFormats, meta=(DevOnly=true))

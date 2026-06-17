@@ -86,3 +86,19 @@ struct UE_INTERNAL FScopedSceneLockWithContext_Chaos : FScopedSceneLock_Chaos
 	ENGINE_API FScopedSceneLockWithContext_Chaos(const FPhysicsActorHandle& InActorHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext, EPhysicsInterfaceScopedTransactionMode InTransactionMode);
 	ENGINE_API FScopedSceneLockWithContext_Chaos(FPhysicsConstraintHandle const* InConstraintHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext, EPhysicsInterfaceScopedTransactionMode InTransactionMode);
 };
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+namespace Chaos::Private
+{
+	struct UE_INTERNAL FDstmScopedWriteLockInvalidationIgnore
+	{
+		ENGINE_API FDstmScopedWriteLockInvalidationIgnore(bool bInvalidate);
+		ENGINE_API ~FDstmScopedWriteLockInvalidationIgnore();
+
+		ENGINE_API static bool WriteLocksInvalidationAreIgnored();
+
+	private:
+		bool bOldState;
+	};
+} // namespace Chaos::Private
+#endif //  UE_WITH_REMOTE_OBJECT_HANDLE

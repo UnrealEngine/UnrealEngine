@@ -3,7 +3,7 @@
 #include "SRigMapperDefinitionStructureView.h"
 
 #include "RigMapperDefinition.h"
-#include "RigMapperDefinitionEditorGraphNode.h"
+#include "RigMapperDefinitionEditorGraph.h"
 #include "SlateOptMacros.h"
 #include "Widgets/Input/SSearchBox.h"
 
@@ -14,6 +14,7 @@ const int32 SRigMapperDefinitionStructureView::NumFeatureTypes = 3;
 const FString SRigMapperDefinitionStructureView::InputsNodeName = LOCTEXT("RigMapperDefinitionStructureViewInputs","Inputs").ToString();
 const FString SRigMapperDefinitionStructureView::FeaturesNodeName = LOCTEXT("RigMapperDefinitionStructureViewFeatures", "Features").ToString();
 const FString SRigMapperDefinitionStructureView::MultiplyNodeName = LOCTEXT("RigMapperDefinitionStructureViewMultiplyFeatures", "Multiply").ToString();
+const FString SRigMapperDefinitionStructureView::MathNodeName = LOCTEXT("RigMapperDefinitionStructureViewMathFeatures", "Math Ops").ToString();
 const FString SRigMapperDefinitionStructureView::WsNodeName = LOCTEXT("RigMapperDefinitionStructureViewWeightedSumsFeatures", "Weighted Sums").ToString();
 const FString SRigMapperDefinitionStructureView::SdkNodeName = LOCTEXT("RigMapperDefinitionStructureViewSDKsFeatures", "SDKs").ToString();
 const FString SRigMapperDefinitionStructureView::OutputNodeName = LOCTEXT("RigMapperDefinitionStructureViewOutputs", "Outputs").ToString();
@@ -22,15 +23,16 @@ const FString SRigMapperDefinitionStructureView::NullOutputNodeName = LOCTEXT("R
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-void SRigMapperDefinitionStructureView::Construct(const FArguments& InArgs, URigMapperDefinition* InDefinition)
+void SRigMapperDefinitionStructureView::Construct(const FArguments& InArgs, URigMapperDefinitionEditorGraph* InGraph)
 {
-	Definition = InDefinition;
+	Graph = InGraph;
 	GenerateParentNodes();
 	GenerateChildrenNodes();
 
 	TreeView = SNew(STreeView<TSharedPtr<FString>>)
 		.SelectionMode(ESelectionMode::Multi)
 		.HighlightParentNodesForSelection(true)
+		.ReturnFocusToSelection(false)
 		.OnGenerateRow(this, &SRigMapperDefinitionStructureView::OnGenerateTreeRow)
 		.OnGetChildren(this, &SRigMapperDefinitionStructureView::OnGetTreeNodeChildren)
 		.OnSelectionChanged(this, &SRigMapperDefinitionStructureView::HandleTreeNodesSelectionChanged)
@@ -64,7 +66,7 @@ void SRigMapperDefinitionStructureView::Construct(const FArguments& InArgs, URig
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 
-TSharedPtr<FString> SRigMapperDefinitionStructureView::GetParentAndChildrenNodes(ERigMapperNodeType NodeType, TArray<TSharedPtr<FString>>& OutChildren)
+TSharedPtr<FString> SRigMapperDefinitionStructureView::GetParentAndChildrenNodes(ERigMapperFeatureType NodeType, TArray<TSharedPtr<FString>>& OutChildren)
 {
 	if (const TSharedPtr<FString>* ParentNode = ParentNodesMapping.Find(NodeType))
 	{
@@ -77,7 +79,7 @@ TSharedPtr<FString> SRigMapperDefinitionStructureView::GetParentAndChildrenNodes
 	return nullptr;
 }
 
-TArray<TSharedPtr<FString>>* SRigMapperDefinitionStructureView::GetChildrenNodes(ERigMapperNodeType NodeType)
+TArray<TSharedPtr<FString>>* SRigMapperDefinitionStructureView::GetChildrenNodes(ERigMapperFeatureType NodeType)
 {
 	if (const TSharedPtr<FString>* ParentNode = ParentNodesMapping.Find(NodeType))
 	{
@@ -86,7 +88,7 @@ TArray<TSharedPtr<FString>>* SRigMapperDefinitionStructureView::GetChildrenNodes
 	return nullptr;
 }
 
-const TArray<TSharedPtr<FString>>* SRigMapperDefinitionStructureView::GetChildrenNodes(ERigMapperNodeType NodeType) const
+const TArray<TSharedPtr<FString>>* SRigMapperDefinitionStructureView::GetChildrenNodes(ERigMapperFeatureType NodeType) const
 {
 	if (const TSharedPtr<FString>* ParentNode = ParentNodesMapping.Find(NodeType))
 	{
@@ -95,7 +97,7 @@ const TArray<TSharedPtr<FString>>* SRigMapperDefinitionStructureView::GetChildre
 	return nullptr;
 }
 
-bool SRigMapperDefinitionStructureView::SelectNode(const FString& NodeName, ERigMapperNodeType NodeType, bool bSelected)
+bool SRigMapperDefinitionStructureView::SelectNode(const FString& NodeName, ERigMapperFeatureType NodeType, bool bSelected)
 {
 	if (const TArray<TSharedPtr<FString>>* ChildrenNodes = GetChildrenNodes(NodeType))
 	{
@@ -126,13 +128,14 @@ void SRigMapperDefinitionStructureView::ClearSelection() const
 	TreeView->ClearSelection();
 }
 
-bool SRigMapperDefinitionStructureView::IsNodeOrChildSelected(ERigMapperNodeType NodeType, int32 ArrayIndex) const
+bool SRigMapperDefinitionStructureView::IsNodeOrChildSelected(ERigMapperFeatureType NodeType, int32 ArrayIndex) const
 {
-	if (NodeType == ERigMapperNodeType::Invalid)
+	if (NodeType == ERigMapperFeatureType::Invalid)
 	{
-		return IsNodeOrChildSelected(ERigMapperNodeType::Multiply, ArrayIndex) ||
-				IsNodeOrChildSelected(ERigMapperNodeType::WeightedSum, ArrayIndex) ||
-				IsNodeOrChildSelected(ERigMapperNodeType::SDK, ArrayIndex);
+		return	IsNodeOrChildSelected(ERigMapperFeatureType::Multiply, ArrayIndex) ||
+				IsNodeOrChildSelected(ERigMapperFeatureType::MathOp, ArrayIndex) ||
+				IsNodeOrChildSelected(ERigMapperFeatureType::WeightedSum, ArrayIndex) ||
+				IsNodeOrChildSelected(ERigMapperFeatureType::SDK, ArrayIndex);
 	}
 	
 	const TArray<TSharedPtr<FString>>& Selection = TreeView->GetSelectedItems();
@@ -166,74 +169,91 @@ void SRigMapperDefinitionStructureView::GenerateParentNodes()
 	ParentsAndChildrenNodes.Empty(NumFeatureTypes + NumNodeTypes);
 
 	ParentsAndChildrenNodes.Add(ParentNodesMapping.Add(
-		ERigMapperNodeType::Input, RootNodes.Add_GetRef(MakeShared<FString>(InputsNodeName))));
+		ERigMapperFeatureType::Input, RootNodes.Add_GetRef(MakeShared<FString>(InputsNodeName))));
 
 	TArray<TSharedPtr<FString>>& FeatureEntries = ParentsAndChildrenNodes.Add(ParentNodesMapping.Add(
-		ERigMapperNodeType::Invalid, RootNodes.Add_GetRef(MakeShared<FString>(FeaturesNodeName))));
+		ERigMapperFeatureType::Invalid, RootNodes.Add_GetRef(MakeShared<FString>(FeaturesNodeName))));
 	FeatureEntries.Reserve(NumNodeTypes);
 
 	ParentsAndChildrenNodes.Add(ParentNodesMapping.Add(
-		ERigMapperNodeType::Multiply, FeatureEntries.Add_GetRef(MakeShared<FString>(MultiplyNodeName))));
+		ERigMapperFeatureType::Multiply, FeatureEntries.Add_GetRef(MakeShared<FString>(MultiplyNodeName))));
 
 	ParentsAndChildrenNodes.Add(ParentNodesMapping.Add(
-		ERigMapperNodeType::WeightedSum, FeatureEntries.Add_GetRef(MakeShared<FString>(WsNodeName))));
+		ERigMapperFeatureType::MathOp, FeatureEntries.Add_GetRef(MakeShared<FString>(MathNodeName))));
+
+	ParentsAndChildrenNodes.Add(ParentNodesMapping.Add(
+		ERigMapperFeatureType::WeightedSum, FeatureEntries.Add_GetRef(MakeShared<FString>(WsNodeName))));
 	
 	ParentsAndChildrenNodes.Add(ParentNodesMapping.Add(
-		ERigMapperNodeType::SDK, FeatureEntries.Add_GetRef(MakeShared<FString>(SdkNodeName))));
+		ERigMapperFeatureType::SDK, FeatureEntries.Add_GetRef(MakeShared<FString>(SdkNodeName))));
 
 	ParentsAndChildrenNodes.Add(ParentNodesMapping.Add(
-		ERigMapperNodeType::Output, RootNodes.Add_GetRef(MakeShared<FString>(OutputNodeName))));
+		ERigMapperFeatureType::Output, RootNodes.Add_GetRef(MakeShared<FString>(OutputNodeName))));
 
 	ParentsAndChildrenNodes.Add(ParentNodesMapping.Add(
-		ERigMapperNodeType::NullOutput, RootNodes.Add_GetRef(MakeShared<FString>(NullOutputNodeName))));
+		ERigMapperFeatureType::NullOutput, RootNodes.Add_GetRef(MakeShared<FString>(NullOutputNodeName))));
 
 	FilteredRootNodes = RootNodes;
 }
 
 void SRigMapperDefinitionStructureView::GenerateChildrenNodes()
 {
-	if (Definition && !ParentsAndChildrenNodes.IsEmpty() && !ParentNodesMapping.IsEmpty())
+	if (Graph.IsValid() && !ParentsAndChildrenNodes.IsEmpty() && !ParentNodesMapping.IsEmpty())
 	{
-		TArray<TSharedPtr<FString>>* InputEntries = GetChildrenNodes(ERigMapperNodeType::Input);
-		InputEntries->Reset(Definition->Inputs.Num());
-		for (const FString& Input : Definition->Inputs)
+		TArray<TSharedPtr<FString>>* InputEntries = GetChildrenNodes(ERigMapperFeatureType::Input);
+		const TArray<FString>& Inputs = Graph->GetNodesByType(ERigMapperFeatureType::Input);
+		InputEntries->Reset(Inputs.Num());
+		for (const FString& Input : Inputs)
 		{
 			InputEntries->Add(MakeShared<FString>(Input));
 		}
 
-		TArray<TSharedPtr<FString>>* MultiplyEntries = GetChildrenNodes(ERigMapperNodeType::Multiply);
-		MultiplyEntries->Reset(Definition->Features.Multiply.Num());
-		for (const FRigMapperMultiplyFeature& Feature : Definition->Features.Multiply)
+		TArray<TSharedPtr<FString>>* MultiplyEntries = GetChildrenNodes(ERigMapperFeatureType::Multiply);
+		const TArray<FString>& MultiplyFeatures = Graph->GetNodesByType(ERigMapperFeatureType::Multiply);
+		MultiplyEntries->Reset(MultiplyFeatures.Num());
+		for (const FString& Feature : MultiplyFeatures)
 		{
-			MultiplyEntries->Add(MakeShared<FString>(Feature.Name));
+			MultiplyEntries->Add(MakeShared<FString>(Feature));
 		}
 
-		TArray<TSharedPtr<FString>>* WsEntries = GetChildrenNodes(ERigMapperNodeType::WeightedSum);
-		WsEntries->Reset(Definition->Features.WeightedSums.Num());
-		for (const FRigMapperFeature& Feature : Definition->Features.WeightedSums)
+		TArray<TSharedPtr<FString>>* MathEntries = GetChildrenNodes(ERigMapperFeatureType::MathOp);
+		const TArray<FString>& MathFeatures = Graph->GetNodesByType(ERigMapperFeatureType::MathOp);
+		MathEntries->Reset(MathFeatures.Num());
+		for (const FString& Feature : MathFeatures)
 		{
-			WsEntries->Add(MakeShared<FString>(Feature.Name));
+			MathEntries->Add(MakeShared<FString>(Feature));
 		}
 
-		TArray<TSharedPtr<FString>>* SdkEntries = GetChildrenNodes(ERigMapperNodeType::SDK);
-		SdkEntries->Reset(Definition->Features.SDKs.Num());
-		for (const FRigMapperSdkFeature& Feature : Definition->Features.SDKs)
+		TArray<TSharedPtr<FString>>* WsEntries = GetChildrenNodes(ERigMapperFeatureType::WeightedSum);
+		const TArray<FString>& WsFeatures = Graph->GetNodesByType(ERigMapperFeatureType::WeightedSum);
+		WsEntries->Reset(WsFeatures.Num());
+		for (const FString& Feature : WsFeatures)
 		{
-			SdkEntries->Add(MakeShared<FString>(Feature.Name));
+			WsEntries->Add(MakeShared<FString>(Feature));
 		}
 
-		TArray<TSharedPtr<FString>>* OutputEntries = GetChildrenNodes(ERigMapperNodeType::Output);
-		OutputEntries->Reset(Definition->Outputs.Num());
-		for (const TPair<FString, FString>& Output : Definition->Outputs)
+		TArray<TSharedPtr<FString>>* SdkEntries = GetChildrenNodes(ERigMapperFeatureType::SDK);
+		const TArray<FString>& SdkFeatures = Graph->GetNodesByType(ERigMapperFeatureType::SDK);
+		SdkEntries->Reset(SdkFeatures.Num());
+		for (const FString& Feature : SdkFeatures)
 		{
-			OutputEntries->Add(MakeShared<FString>(Output.Key));
+			SdkEntries->Add(MakeShared<FString>(Feature));
 		}
 
-		TArray<TSharedPtr<FString>>* NullOutputEntries = GetChildrenNodes(ERigMapperNodeType::NullOutput);
-		NullOutputEntries->Reset(Definition->NullOutputs.Num());
-		for (const FString& NullOutput : Definition->NullOutputs)
+		TArray<TSharedPtr<FString>>* OutputEntries = GetChildrenNodes(ERigMapperFeatureType::Output);
+		const TArray<FString>& Outputs = Graph->GetNodesByType(ERigMapperFeatureType::Output);
+		OutputEntries->Reset(Outputs.Num());
+		for (const FString& Feature : Outputs)
 		{
-			NullOutputEntries->Add(MakeShared<FString>(NullOutput));
+			OutputEntries->Add(MakeShared<FString>(Feature));
+		}
+
+		TArray<TSharedPtr<FString>>* NullOutputEntries = GetChildrenNodes(ERigMapperFeatureType::NullOutput);
+		const TArray<FString>& NullOutputs = Graph->GetNodesByType(ERigMapperFeatureType::NullOutput);
+		NullOutputEntries->Reset(NullOutputs.Num());
+		for (const FString& Feature : NullOutputs)
+		{
+			NullOutputEntries->Add(MakeShared<FString>(Feature));
 		}
 	}
 }
@@ -263,14 +283,15 @@ void SRigMapperDefinitionStructureView::HandleTreeNodesSelectionChanged(TSharedP
 			return SelectedNames;
 		};
 
-		SelectedInputs = GetSelectedNodeNames(GetChildrenNodes(ERigMapperNodeType::Input));
+		SelectedInputs = GetSelectedNodeNames(GetChildrenNodes(ERigMapperFeatureType::Input));
 
-		SelectedFeatures = GetSelectedNodeNames(GetChildrenNodes(ERigMapperNodeType::Multiply));
-		SelectedFeatures.Append(GetSelectedNodeNames(GetChildrenNodes(ERigMapperNodeType::WeightedSum)));
-		SelectedFeatures.Append(GetSelectedNodeNames(GetChildrenNodes(ERigMapperNodeType::SDK)));
+		SelectedFeatures = GetSelectedNodeNames(GetChildrenNodes(ERigMapperFeatureType::Multiply));
+		SelectedFeatures.Append(GetSelectedNodeNames(GetChildrenNodes(ERigMapperFeatureType::MathOp)));
+		SelectedFeatures.Append(GetSelectedNodeNames(GetChildrenNodes(ERigMapperFeatureType::WeightedSum)));
+		SelectedFeatures.Append(GetSelectedNodeNames(GetChildrenNodes(ERigMapperFeatureType::SDK)));
 	
-		SelectedOutputs = GetSelectedNodeNames(GetChildrenNodes(ERigMapperNodeType::Output));
-		SelectedNullOutputs = GetSelectedNodeNames(GetChildrenNodes(ERigMapperNodeType::NullOutput));
+		SelectedOutputs = GetSelectedNodeNames(GetChildrenNodes(ERigMapperFeatureType::Output));
+		SelectedNullOutputs = GetSelectedNodeNames(GetChildrenNodes(ERigMapperFeatureType::NullOutput));
 	}
 
 	if (OnSelectionChanged.IsBound())

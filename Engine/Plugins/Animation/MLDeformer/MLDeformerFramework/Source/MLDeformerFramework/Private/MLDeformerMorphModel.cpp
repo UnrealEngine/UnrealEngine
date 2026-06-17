@@ -68,7 +68,7 @@ void UMLDeformerMorphModel::Serialize(FArchive& Archive)
 			// Get lowest value between what we generated, console variable and the UI/property max lods value.
 			NumSaveLODs = FMath::Min3(NumSaveLODs, MaxLODLevels, GetMaxNumLODs());
 
-			UE_LOG(LogMLDeformer, Display, TEXT("Cooking MLD asset '%s' with %d LOD levels"), *GetFullName(), NumSaveLODs);
+			UE_LOGF(LogMLDeformer, Display, "Cooking MLD asset '%ls' with %d LOD levels", *GetFullName(), NumSaveLODs);
 		}
 		else
 		{
@@ -162,13 +162,6 @@ void UMLDeformerMorphModel::PostLoad()
 #if WITH_EDITOR
 	InvalidateMemUsage();
 #endif
-}
-
-void UMLDeformerMorphModel::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 }
 
 void UMLDeformerMorphModel::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
@@ -337,29 +330,14 @@ TArrayView<const int32> UMLDeformerMorphModel::GetMorphTargetErrorOrder() const
 	return MorphTargetErrorOrder;
 }
 
-TArrayView<const FMLDeformerMorphModelQualityLevel> UMLDeformerMorphModel::GetQualityLevels() const
-{
-	return QualityLevels_DEPRECATED;
-}
-
-TArray<FMLDeformerMorphModelQualityLevel>& UMLDeformerMorphModel::GetQualityLevelsArray()
-{
-	return QualityLevels_DEPRECATED;
-}
-
 float UMLDeformerMorphModel::GetMorphTargetError(int32 MorphIndex) const
-{ 
+{
 	return MorphTargetErrors[MorphIndex];
 }
 
 void UMLDeformerMorphModel::SetMorphTargetError(int32 MorphIndex, float Error)
-{ 
-	MorphTargetErrors[MorphIndex] = Error;
-}
-
-int32 UMLDeformerMorphModel::GetNumActiveMorphs(int32 QualityLevel) const
 {
-	return 0;
+	MorphTargetErrors[MorphIndex] = Error;
 }
 
 #if WITH_EDITORONLY_DATA

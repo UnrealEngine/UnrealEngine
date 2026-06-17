@@ -214,15 +214,15 @@ void FStateMachineConnectionDrawingPolicy::DrawArrowLine(const FVector2f& InStar
 	DrawConnection(WireLayerID, InStartPoint, EndPoint, InParams);
 
 	// Draw the transition grab handles in case the mouse is hovering the transition
-	const FVector2f ClosestPoint = FMath::ClosestPointOnSegment2D(LocalMousePosition, InStartPoint, EndPoint);
+	const FVector2f ClosestPoint = FMath::ClosestPointOnSegment2D(AbsoluteMousePosition, InStartPoint, EndPoint);
 
 	constexpr double RelinkHandleHoverRadius = 20.0;
 
-	if ((ClosestPoint - LocalMousePosition).Length() < RelinkHandleHoverRadius)
+	if ((ClosestPoint - AbsoluteMousePosition).Length() < RelinkHandleHoverRadius)
 	{
 		const double RelinkHoverRadiusSq = FMath::Square(RelinkHandleHoverRadius);
-		const double StartMouseSizeSq = FVector2f(InStartPoint - LocalMousePosition).SizeSquared();
-		const double EndMouseSizeSq = FVector2f(EndPoint - LocalMousePosition).SizeSquared();
+		const double StartMouseSizeSq = FVector2f(InStartPoint - AbsoluteMousePosition).SizeSquared();
+		const double EndMouseSizeSq = FVector2f(EndPoint - AbsoluteMousePosition).SizeSquared();
 
 		if (EndMouseSizeSq < RelinkHoverRadiusSq)
 		{

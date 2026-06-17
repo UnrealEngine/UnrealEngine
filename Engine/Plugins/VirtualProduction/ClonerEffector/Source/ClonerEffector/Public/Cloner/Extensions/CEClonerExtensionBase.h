@@ -8,6 +8,7 @@
 
 class UCEClonerComponent;
 class UCEClonerLayoutBase;
+struct FNiagaraMeshRendererMeshPropertiesBase;
 
 /** Reusable extension on cloner layout to group similar options */
 UCLASS(MinimalAPI, Abstract, BlueprintType, Within=CEClonerComponent)
@@ -54,6 +55,15 @@ public:
 	bool IsExtensionActive() const
 	{
 		return bExtensionActive;
+	}
+
+	/**
+	 * Called when the meshes are being updated. With opportunity for extension to change the mesh data.
+	 * @return true if the meshes were changed.
+	 */
+	virtual bool OnUpdateClonerMeshes(TArray<FNiagaraMeshRendererMeshPropertiesBase>& InOutMeshes)
+	{
+		return false;
 	}
 
 	/** Called when the meshes are updated */

@@ -90,7 +90,7 @@ protected:
 
 	static UE_API TArray<FName> DependencyCategories;
 
-	friend class IRigVMAssetInterface;
+	friend class IRigVMEditorAssetInterface;
 };
 
 #undef UE_API

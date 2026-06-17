@@ -8,6 +8,7 @@
 #include "PCGSubsystem.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
+#include "Graph/PCGGraphExecutor.h"
 #include "Graph/PCGStackContext.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGActorHelpers.h"
@@ -21,10 +22,12 @@
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Engine.h"
+#include "Engine/Level.h"
 #include "ISMPartition/ISMComponentDescriptor.h"
 #include "UObject/Package.h"
 
 #if WITH_EDITOR
+#include "ScopedTransaction.h"
 #include "Misc/Crc.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #endif
@@ -192,6 +195,11 @@ void UPCGSpawnActorSettings::SetAllowTemplateActorEditing(bool bInAllowTemplateA
 #endif // WITH_EDITOR
 }
 
+bool UPCGSpawnActorSettings::GetAllowTemplateActorEditing() const
+{
+	return Option != EPCGSpawnActorOption::CollapseActors && bAllowTemplateActorEditing;
+}
+
 FPCGElementPtr UPCGSpawnActorSettings::CreateElement() const
 {
 	return MakeShared<FPCGSpawnActorElement>();
@@ -258,25 +266,13 @@ void UPCGSpawnActorSettings::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
-	// Apply data deprecation - deprecated in UE 5.3
-	if (bGenerationTrigger_DEPRECATED != EPCGSpawnActorGenerationTrigger::Default)
-	{
-		GenerationTrigger = bGenerationTrigger_DEPRECATED;
-		bGenerationTrigger_DEPRECATED = EPCGSpawnActorGenerationTrigger::Default;
-	}
-
-	if (!ActorOverrides_DEPRECATED.IsEmpty())
-	{
-		for (const FPCGActorPropertyOverride& Override : ActorOverrides_DEPRECATED)
-		{
-			SpawnedActorPropertyOverrideDescriptions.Emplace(Override.InputSource, Override.PropertyTarget);
-		}
-
-		ActorOverrides_DEPRECATED.Empty();
-	}
-
 	// Since the template actor editing is set to false by default, this needs to be corrected on post-load for proper deprecation
-	if (TemplateActor)
+	// Note: Before we were not allowing template editing if we were spawning as attribute, so force it at false in that case.
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGAllowTemplateWhenSpawningFromAttribute && bSpawnByAttribute)
+	{
+		bAllowTemplateActorEditing = false;
+	}
+	else if (TemplateActor && Option != EPCGSpawnActorOption::CollapseActors)
 	{
 		bAllowTemplateActorEditing = true;
 	}
@@ -390,7 +386,7 @@ void UPCGSpawnActorSettings::OnObjectsReplaced(const TMap<UObject*, UObject*>& I
 void UPCGSpawnActorSettings::RefreshTemplateActor()
 {
 	// Implementation note: this is similar to the child actor component implementation
-	if (TemplateActorClass && bAllowTemplateActorEditing)
+	if (TemplateActorClass && GetAllowTemplateActorEditing())
 	{
 		const bool bCreateNewTemplateActor = (!TemplateActor || TemplateActor->GetClass() != TemplateActorClass);
 
@@ -404,7 +400,7 @@ void UPCGSpawnActorSettings::RefreshTemplateActor()
 				Options.bNotifyObjectReplacement = true;
 				UEngine::CopyPropertiesForUnrelatedObjects(TemplateActor, NewTemplateActor, Options);
 
-				TemplateActor->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+				TemplateActor->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 				TMap<UObject*, UObject*> OldToNew;
 				OldToNew.Emplace(TemplateActor, NewTemplateActor);
@@ -419,7 +415,7 @@ void UPCGSpawnActorSettings::RefreshTemplateActor()
 			TemplateActor->Modify();
 
 			// Outer to this object
-			TemplateActor->Rename(nullptr, this, REN_DoNotDirty | REN_DontCreateRedirectors);
+			TemplateActor->Rename(nullptr, this, REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}
 	}
 	else
@@ -477,18 +473,21 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 			return true;
 		}
 	}
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	if (!SourceComponent)
+
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	if (!ExecutionSource)
 	{
-		PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidSourceComponent", "Invalid SourceComponent."));
+		PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidSource", "Invalid Source."));
 		return true;
 	}
+
+	FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(ExecutionSource);
 
 	// Check if we can reuse existing resources - note that this is done on a per-settings basis when collapsed,
 	// Otherwise we'll check against merged crc 
 	bool bFullySkippedDueToReuse = false;
 
-	if (CVarAllowActorReuse.GetValueOnAnyThread())
+	if (CVarAllowActorReuse.GetValueOnAnyThread() && ManagedResourcesContainerHelper.IsValid())
 	{
 		// Compute CRC if it has not been computed (it likely isn't, but this is to futureproof this)
 		if (!Context->DependenciesCrc.IsValid())
@@ -501,7 +500,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 			if (Settings->Option == EPCGSpawnActorOption::CollapseActors)
 			{
 				TArray<UPCGManagedISMComponent*> MISMCs;
-				SourceComponent->ForEachManagedResource([&MISMCs, &Context](UPCGManagedResource* InResource)
+				ManagedResourcesContainerHelper.ForEachManagedResource([&MISMCs, &Context](UPCGManagedResource* InResource)
 				{
 					if (UPCGManagedISMComponent* Resource = Cast<UPCGManagedISMComponent>(InResource))
 					{
@@ -540,7 +539,11 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 	const bool bGenerateOutputsWithActorReference = (Settings->Option != EPCGSpawnActorOption::CollapseActors) && Context->Node && Context->Node->IsOutputPinConnected(PCGPinConstants::DefaultOutputLabel);
 #endif
 
-	const bool bHasAuthority = SourceComponent->GetOwner() && SourceComponent->GetOwner()->HasAuthority();
+	const bool bHasAuthority = ExecutionSource->GetExecutionState().HasAuthority();
+
+#if WITH_EDITOR
+	FScopedTransaction Transaction(LOCTEXT("SpawnActors", "Spawning actors from PCG"), ExecutionSource->GetExecutionState().UseTransactions());
+#endif
 
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	for (const FPCGTaggedData& Input : Inputs)
@@ -553,11 +556,18 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 			continue;
 		}
 
-		AActor* TargetActor = Settings->RootActor.Get() ? Settings->RootActor.Get() : Context->GetTargetActor(nullptr);
+		AActor* TargetActor = Settings->RootActor.Get() ? Settings->RootActor.Get() : Context->GetTypedExecutionTarget<AActor>();
+		UObject* TargetWorldObject = TargetActor ? TargetActor : Context->GetExecutionTarget();
 
-		if (!TargetActor)
+		if (!TargetActor && Settings->Option == EPCGSpawnActorOption::CollapseActors)
 		{
 			PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidTargetActor", "Invalid target actor. Ensure TargetActor member is initialized when creating SpatialData."));
+			continue;
+		}
+
+		if (!TargetWorldObject || !TargetWorldObject->GetWorld())
+		{
+			PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidTargetObject", "Invalid target object. Will be unable to spawn actors since we cannot resolve a world."));
 			continue;
 		}
 
@@ -576,7 +586,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 			continue;
 		}
 
-		auto SpawnOrCollapse = [this, bHasAuthority, &Context, &TargetActor, &Settings](TSubclassOf<AActor> TemplateActorClass, AActor* TemplateActor, FPCGTaggedData& Output, const UPCGBasePointData* PointData, UPCGBasePointData* OutPointData)
+		auto SpawnOrCollapse = [this, bHasAuthority, &Context, &TargetActor, &TargetWorldObject, &Settings](TSubclassOf<AActor> TemplateActorClass, AActor* TemplateActor, FPCGTaggedData& Output, const UPCGBasePointData* PointData, UPCGBasePointData* OutPointData)
 		{
 			const bool bSpawnedActorsRequireAuthority = (TemplateActor ? TemplateActor->GetIsReplicated() : CastChecked<AActor>(TemplateActorClass->GetDefaultObject())->GetIsReplicated());
 
@@ -586,7 +596,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 			}
 			else if (bHasAuthority || !bSpawnedActorsRequireAuthority)
 			{
-				SpawnActors(Context, TargetActor, TemplateActorClass, TemplateActor, Output, PointData, OutPointData);
+				SpawnActors(Context, TargetWorldObject, TemplateActorClass, TemplateActor, Output, PointData, OutPointData);
 			}
 		};
 
@@ -618,7 +628,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 					FPCGTaggedData PartialInput = Input;
 					PartialInput.Data = Element.Value.PartitionData;
 
-					SpawnOrCollapse(Element.Key, nullptr, PartialInput, Cast<UPCGBasePointData>(Element.Value.PartitionData), OutPointData);
+					SpawnOrCollapse(Element.Key, Settings->TemplateActor, PartialInput, Cast<UPCGBasePointData>(Element.Value.PartitionData), OutPointData);
 
 					// Exception case here: if we've spawned actors but are merging the PCG inputs,
 					// normally this node is taken as a subgraph node (e.g. no need to do anything more than forwarding the inputs)
@@ -642,7 +652,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 							FPCGTaskId SubgraphTaskId = Context->ScheduleGraph(FPCGScheduleGraphParams(
 								Graph,
 								Context->ExecutionSource.Get(),
-								MakeShared<FPCGTrivialElement>(),// TODO: prepare user parameters like in subgraph/loop
+								MakeShared<FPCGPreGraphElement>(GraphInterface),
 								MakeShared<FPCGInputForwardingElement>(SubgraphInputData),
 								/*Dependencies=*/{},
 								&InvocationStack,
@@ -703,6 +713,12 @@ void FPCGSpawnActorElement::CollapseIntoTargetActor(FPCGSubgraphContext* Context
 		return;
 	}
 
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	if (!ExecutionSource)
+	{
+		return;
+	}
+
 	const UPCGSpawnActorSettings* Settings = Context->GetInputSettings<UPCGSpawnActorSettings>();
 	check(Settings);
 	
@@ -748,13 +764,7 @@ void FPCGSpawnActorElement::CollapseIntoTargetActor(FPCGSubgraphContext* Context
 	{
 		const FPCGISMComponentBuilderParams& ISMCParams = ISMCBuilderTransforms.Key;
 
-		UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-		if (!SourceComponent)
-		{
-			continue;
-		}
-
-		UPCGManagedISMComponent* MISMC = UPCGActorHelpers::GetOrCreateManagedISMC(TargetActor, SourceComponent, ISMCParams, Context);
+		UPCGManagedISMComponent* MISMC = UPCGActorHelpers::GetOrCreateManagedISMC(TargetActor, ExecutionSource, ISMCParams, Context);
 		if (!MISMC)
 		{
 			continue;
@@ -787,14 +797,23 @@ void FPCGSpawnActorElement::CollapseIntoTargetActor(FPCGSubgraphContext* Context
 	}
 }
 
-void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* TargetActor, TSubclassOf<AActor> InTemplateActorClass, AActor* InTemplateActor, FPCGTaggedData& Output, const UPCGBasePointData* PointData, UPCGBasePointData* OutPointData) const
+void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, UObject* TargetWorldObject, TSubclassOf<AActor> InTemplateActorClass, AActor* InTemplateActor, FPCGTaggedData& Output, const UPCGBasePointData* PointData, UPCGBasePointData* OutPointData) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSpawnActorElement::ExecuteInternal::SpawnActors);
-	check(Context && TargetActor && PointData);
+	check(Context && TargetWorldObject && PointData);
 	check(IsInGameThread());
 
-	if (PointData->GetNumPoints() == 0)
+	if (PointData->GetNumPoints() == 0 || !InTemplateActorClass)
 	{
+		return;
+	}
+
+	// Verify first if the template actor and template class matches. If they are not, the spawn will fail.
+	if (InTemplateActor && !InTemplateActorClass->IsChildOf(InTemplateActor->GetClass()))
+	{
+		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidTemplateClass", "Tried to spawn an actor of class {0}, while providing a template actor of type {1}. This is invalid. The template actor must be of a parent class of the spawned actor class."),
+			FText::FromName(InTemplateActorClass->GetFName()),
+			FText::FromName(InTemplateActor->GetClass()->GetFName())));
 		return;
 	}
 
@@ -815,7 +834,10 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 	const bool bForceDisableActorParsing = (Settings->bForceDisableActorParsing);
 
 	AActor* TemplateActor = nullptr;
-	if (InTemplateActor)
+	// We can use the template actor as-is if the classes matches perfectly.
+	const bool bClassMismatch = InTemplateActor && InTemplateActorClass != InTemplateActor->GetClass();
+
+	if (InTemplateActor && !bClassMismatch)
 	{
 		if (Settings->SpawnedActorPropertyOverrideDescriptions.IsEmpty())
 		{
@@ -828,13 +850,19 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 	}
 	else
 	{
-		if (Settings->SpawnedActorPropertyOverrideDescriptions.IsEmpty())
+		if (Settings->SpawnedActorPropertyOverrideDescriptions.IsEmpty() && !bClassMismatch)
 		{
 			TemplateActor = Cast<AActor>(InTemplateActorClass->GetDefaultObject());
 		}
 		else
 		{
 			TemplateActor = NewObject<AActor>(GetTransientPackage(), InTemplateActorClass, NAME_None, RF_ArchetypeObject);
+
+			// If we have a class mismatch, copy the properties from the template actor.
+			if (bClassMismatch)
+			{
+				UEngine::CopyPropertiesForUnrelatedObjects(InTemplateActor, TemplateActor);
+			}
 		}
 	}
 
@@ -846,21 +874,35 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 	FActorSpawnParameters SpawnParams;
 	SpawnParams.Template = TemplateActor;
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	SpawnParams.OverrideLevel = TargetActor->GetLevel();
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	AActor* TargetActor = Cast<AActor>(TargetWorldObject);
+	SpawnParams.OverrideLevel = TargetActor ? TargetActor->GetLevel() : Cast<ULevel>(TargetWorldObject);
 
-	UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(TargetActor->GetWorld(), InTemplateActorClass, FTransform::Identity, SpawnParams);
+	IPCGGraphExecutionSource* Source = Context->ExecutionSource.Get();
+
+	if (!Source)
+	{
+		return; // won't be able to create resources correctly
+	}
+
+	UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(TargetWorldObject->GetWorld(), InTemplateActorClass, FTransform::Identity, SpawnParams);
 	SpawnDefaultActorParams.bForceStaticMobility = false; // Always respect the actor's mobility
-
+	SpawnDefaultActorParams.bIsRuntime = (Source && Source->GetExecutionState().IsManagedByRuntimeGenSystem());
 #if WITH_EDITOR
-	SpawnDefaultActorParams.bIsPreviewActor = (SourceComponent && SourceComponent->IsInPreviewMode());
+	SpawnDefaultActorParams.bIsPreviewActor = (Source && Source->GetExecutionState().IsInPreviewMode());
 
-	int32 DataLayerCrc;
-	SpawnDefaultActorParams.DataLayerInstances = PCGDataLayerHelpers::GetDataLayerInstancesAndCrc(Context, Settings->DataLayerSettings, TargetActor, DataLayerCrc);
+	int32 DataLayerCrc = 0;
+	if (TargetActor)
+	{
+		SpawnDefaultActorParams.DataLayerInstances = PCGDataLayerHelpers::GetDataLayerInstancesAndCrc(Context, Settings->DataLayerSettings, TargetActor, DataLayerCrc);
+	}
+	
 
-	int32 HLODLayerCrc;
-	SpawnDefaultActorParams.HLODLayer = PCGHLODHelpers::GetHLODLayerAndCrc(Context, Settings->HLODSettings, TargetActor, TemplateActor, HLODLayerCrc);
+	int32 HLODLayerCrc = 0;
+	if (TargetActor)
+	{
+		SpawnDefaultActorParams.HLODLayer = PCGHLODHelpers::GetHLODLayerAndCrc(Context, Settings->HLODSettings, TargetActor, TemplateActor, HLODLayerCrc);
+	}
 #endif
 
 	const bool bForceCallGenerate = (Settings->GenerationTrigger == EPCGSpawnActorGenerationTrigger::ForceGenerate);
@@ -870,7 +912,14 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 	const bool bOnLoadCallGenerate = (Settings->GenerationTrigger == EPCGSpawnActorGenerationTrigger::Default ||
 		Settings->GenerationTrigger == EPCGSpawnActorGenerationTrigger::DoNotGenerateInEditor);
 #endif
-	UPCGSubsystem* Subsystem = UWorld::GetSubsystem<UPCGSubsystem>(SourceComponent->GetWorld());
+	UPCGSubsystem* Subsystem = UWorld::GetSubsystem<UPCGSubsystem>(Source ? Source->GetExecutionState().GetWorld() : nullptr);
+
+	FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(Source);
+	
+	if (!ManagedResourcesContainerHelper.IsValid())
+	{
+		return; // won't be able to manage resources correctly
+	}
 
 	// Try to reuse actors if they are preexisting
 	UPCGManagedActors* ReusedManagedActorsResource = nullptr;
@@ -899,7 +948,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 
 		if (InputDependenciesCrc.IsValid())
 		{
-			SourceComponent->ForEachManagedResource([&ReusedManagedActorsResource, &InputDependenciesCrc, &Context, NumPoints = PointData->GetNumPoints(), bIsPreview = SpawnDefaultActorParams.bIsPreviewActor](UPCGManagedResource* InResource)
+			ManagedResourcesContainerHelper.ForEachManagedResource([&ReusedManagedActorsResource, &InputDependenciesCrc, &Context, NumPoints = PointData->GetNumPoints(), bIsPreview = SpawnDefaultActorParams.bIsPreviewActor](UPCGManagedResource* InResource)
 			{
 				if (ReusedManagedActorsResource)
 				{
@@ -967,7 +1016,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 		TArray<FName> NewActorTags = GetNewActorTags(Context, TargetActor, Settings->bInheritActorTags, Settings->TagsToAddOnActors);
 
 		// Create managed resource for actor tracking
-		UPCGManagedActors* ManagedActors = NewObject<UPCGManagedActors>(SourceComponent);
+		UPCGManagedActors* ManagedActors = NewObject<UPCGManagedActors>(Cast<UObject>(Source));
 #if WITH_EDITOR
 		ManagedActors->SetIsPreview(SpawnDefaultActorParams.bIsPreviewActor);
 #endif
@@ -991,6 +1040,11 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 
 		bool bAllActorOverridesSucceeded = true;
 
+#if WITH_EDITOR
+		// Since the actor params take a string view as a parameter, we need a temporary string on the stack.
+		FString TempLabelString;
+#endif
+
 		const FConstPCGPointValueRanges ValueRanges(PointData);
 
 		TPCGValueRange<int64> OutMetadataEntryRange = OutPointData ? OutPointData->GetMetadataEntryValueRange() : TPCGValueRange<int64>();
@@ -1000,6 +1054,15 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 			bAllActorOverridesSucceeded &= ActorOverrides.Apply(i);
 
 			SpawnDefaultActorParams.Transform = ValueRanges.TransformRange[i];
+
+#if WITH_EDITOR
+			if (!Settings->ActorLabel.IsEmpty())
+			{
+				TempLabelString = FString::Format(TEXT("{0}{1}"), { Settings->ActorLabel, i });
+				SpawnDefaultActorParams.SpawnParams.InitialActorLabel = TempLabelString;
+			}
+#endif
+
 			AActor* GeneratedActor = UPCGActorHelpers::SpawnDefaultActor(SpawnDefaultActorParams);
 
 			if (!GeneratedActor)
@@ -1047,10 +1110,12 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 			PCGE_LOG(Error, GraphAndLog, LOCTEXT("ActorOverridesFailed", "At least one actor property override failed."));
 		}
 
-		SourceComponent->AddToManagedResources(ManagedActors);
+		ManagedResourcesContainerHelper.AddManagedResource(ManagedActors);
 
 		PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("GenerationInfo", "Generated {0} actors"), PointData->GetNumPoints()));
 	}
+
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Source);
 
 	// Setup & Generate on PCG components if needed
 	for (AActor* Actor : ProcessedActors)
@@ -1062,7 +1127,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 		{
 #if WITH_EDITOR
 			// For both pre-existing and new actors, we need to make sure we're inline with loading/generation as needed
-			if (PCGComponent->GetEditingMode() != SourceComponent->GetEditingMode())
+			if (SourceComponent && PCGComponent->GetEditingMode() != SourceComponent->GetEditingMode())
 			{
 				PCGComponent->SetEditingMode(/*CurrentEditingMode=*/SourceComponent->GetEditingMode(), /*SerializedEditingMode=*/SourceComponent->GetEditingMode());
 				PCGComponent->ChangeTransientState(SourceComponent->GetEditingMode());
@@ -1080,11 +1145,10 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 				{
 					if (Subsystem)
 					{
-						Subsystem->RegisterOrUpdatePCGComponent(PCGComponent);
+						Subsystem->RegisterOrUpdateExecutionSource(PCGComponent);
 					}
 
-					// TODO: use ScheduleGraph if we want to pass user parameters
-					FPCGTaskId SubgraphTaskId = PCGComponent->GenerateLocalGetTaskId(/*bForce=*/true);
+					FPCGTaskId SubgraphTaskId = Subsystem ? Subsystem->ScheduleGraph(PCGComponent, {}) : PCGComponent->GenerateLocalGetTaskId(/*bForce=*/true);
 					if (SubgraphTaskId != InvalidPCGTaskId)
 					{
 						Context->SubgraphTaskIds.Add(SubgraphTaskId);
@@ -1103,12 +1167,13 @@ TArray<FName> FPCGSpawnActorElement::GetNewActorTags(FPCGContext* Context, AActo
 {
 	TArray<FName> NewActorTags;
 	// Prepare actor tags
-	if (bInheritActorTags)
+	if (bInheritActorTags && TargetActor)
 	{
 		// Special case: if the current target actor is a partition, we'll reach out
 		// and find the original actor tags
 		if (APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(TargetActor))
 		{
+			// @todo_pcg review for execution source
 			if (UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get()))
 			{
 				if (UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(SourceComponent))

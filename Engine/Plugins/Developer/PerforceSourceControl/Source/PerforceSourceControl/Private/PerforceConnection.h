@@ -14,7 +14,7 @@ struct FScWorkspaceInfo;
 class FP4Record : public TMap<FString, FString>
 {
 public:
-	virtual ~FP4Record() {}
+	virtual ~FP4Record() = default;
 
 	const FString& operator()(const FString& Key) const
 	{
@@ -48,7 +48,7 @@ enum class EConnectionOptions : uint8
 	/** The connection does not require a workspace to be considered valid */
 	WorkspaceOptional	= 1 << 0,
 	/** Errors will not be logged but will still be returned to the caller */
-	SupressErrorLogging	= 1 << 1
+	SuppressErrorLogging	= 1 << 1
 };
 ENUM_CLASS_FLAGS(EConnectionOptions);
 
@@ -116,6 +116,9 @@ public:
 
 	/** Returns true if connection is currently active */
 	bool IsValidConnection();
+
+	/** Returns true if file is ignored through p4ignore */
+	bool IsIgnored(const FString& InFile);
 
 	/** If the connection is valid, disconnect from the server */
 	void Disconnect();

@@ -11,6 +11,7 @@ class  FRDGBuilder;
 class  FSceneRenderer;
 class  FPrimitiveSceneInfo;
 struct IPooledRenderTarget;
+struct FMaterialCacheVirtualTextureAllocation;
 
 struct FMaterialCachePageEntry
 {
@@ -23,8 +24,8 @@ struct FMaterialCachePageEntry
 
 struct FMaterialCacheSetup
 {
-	/** Persistent primitive id, must have a matching scene proxy */
-	FPrimitiveComponentId PrimitiveComponentId;
+	/** Owning allocation */
+	FMaterialCacheVirtualTextureAllocation* Allocation;
 
 	/** Destination render targets, must be UAV compatible */
 	TArray<IPooledRenderTarget*, TInlineAllocator<MaterialCacheMaxRuntimeLayers>> PhysicalRenderTargets;

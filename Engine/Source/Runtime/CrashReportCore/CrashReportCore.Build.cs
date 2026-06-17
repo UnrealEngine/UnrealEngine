@@ -6,6 +6,8 @@ public class CrashReportCore : ModuleRules
 {
 	public CrashReportCore( ReadOnlyTargetRules Target ) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",

@@ -71,7 +71,6 @@ struct TransparentMemoryResource : public pma::DefaultMemoryResource {
     Deallocation lastDeallocation;
     Expected expectedAllocation;
     Expected expectedDeallocation;
-
 };
 
 }  // namespace

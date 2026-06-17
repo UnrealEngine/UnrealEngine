@@ -1,27 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
 #include "AutoRTFMTestUtils.h"
 #include "Catch2Includes.h"
 #include "Async/TransactionallySafeMutex.h"
 #include "Async/ParallelFor.h"
 #include "AssetRegistry/AssetDataTagMap.h"
-#include "AutoRTFMTesting.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Delegates/IDelegateInstance.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "HAL/MallocLeakDetection.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "HAL/ThreadSingleton.h"
-#include "Internationalization/TextCache.h"
 #include "Internationalization/TextFormatter.h"
-#include "Internationalization/TextHistory.h"
+#include "Internationalization/TextTransformer.h"
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
 #include "Logging/StructuredLogFormat.h"
 #include "Memory/VirtualStackAllocator.h"
 #include "Modules/ModuleManager.h"
+#include "Serialization/ArchiveObjectCrc32.h"
 #include "Serialization/CustomVersion.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/DynamicallyTypedValue.h"
@@ -31,6 +33,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "MyAutoRTFMTestObject.h"
 #include "Containers/Queue.h"
+#include "Containers/SharedString.h"
 #include "Misc/CString.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
@@ -75,7 +78,7 @@ TEST_CASE("UECore.FDelegateHandle")
 
 TEST_CASE("UECore.TThreadSingleton")
 {
-	struct MyStruct : TThreadSingleton<MyStruct>
+	struct AUTORTFM_ENABLE MyStruct : TThreadSingleton<MyStruct>
 	{
 		int I;
 		float F;
@@ -141,44 +144,6 @@ TEST_CASE("UECore.TThreadSingleton")
 		});
 
 		REQUIRE(nullptr != Singleton);
-	}
-}
-
-TEST_CASE("UECore.FTextHistory")
-{
-	struct MyTextHistory final : FTextHistory_Base
-	{
-		// Need this to always return true so we hit the fun transactional bits!
-		bool CanUpdateDisplayString() override
-		{
-			return true;
-		}
-
-		MyTextHistory(const FTextId& InTextId, FString&& InSourceString) : FTextHistory_Base(InTextId, MoveTemp(InSourceString)) {}
-	};
-
-	FTextKey Namespace("NAMESPACE");
-	FTextKey Key("KEY");
-	FTextId TextId(Namespace, Key);
-	FString String("WOWWEE");
-
-	MyTextHistory History(TextId, MoveTemp(String));
-
-	SECTION("With Abort")
-	{
-		AutoRTFM::Testing::Abort([&]()
-		{
-			History.UpdateDisplayStringIfOutOfDate();
-			AutoRTFM::AbortTransaction();
-		});
-	}
-
-	SECTION("With Commit")
-	{
-		AutoRTFM::Testing::Commit([&]()
-		{
-			History.UpdateDisplayStringIfOutOfDate();
-		});
 	}
 }
 
@@ -302,30 +267,6 @@ TEST_CASE("UECore.FName")
 		{
 			FName Name(TEXT("WOWWEE"), 42);
 			(void)FName::TraceName(Name);
-		});
-	}
-}
-
-TEST_CASE("UECore.STATIC_FUNCTION_FNAME")
-{
-	FName Name;
-
-	SECTION("With Abort")
-	{
-		AutoRTFM::Testing::Abort([&]()
-		{
-			Name = STATIC_FUNCTION_FNAME("WOWWEE");
-			AutoRTFM::AbortTransaction();
-		});
-
-		REQUIRE(Name.IsNone());
-	}
-
-	SECTION("With Commit")
-	{
-		AutoRTFM::Testing::Commit([&]()
-		{
-			Name = STATIC_FUNCTION_FNAME("WOWWEE");
 		});
 	}
 }
@@ -617,193 +558,22 @@ TEST_CASE("UECore.FText")
 	{
 		SECTION("With Abort")
 		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				Text = FText::Format(NSLOCTEXT("Cat", "Dog", "Fish[{0}]"), uint64(255));
+				AutoRTFM::AbortTransaction();
+			});
+			REQUIRE(Text.IsEmpty());
+		}
+
+		SECTION("With Commit")
+		{
 			AutoRTFM::Testing::Commit([&]
 			{
 				Text = FText::Format(NSLOCTEXT("Cat", "Dog", "Fish[{0}]"), uint64(255));
 			});
 			REQUIRE(!Text.IsEmpty());
 			REQUIRE(Text.ToString() == TEXT("Fish[255]"));
-		}
-
-		SECTION("With Commit")
-		{
-			AutoRTFM::Testing::Commit([&]
-			{
-				Text = FText::Format(NSLOCTEXT("Cat", "Dog", "Fish[{0}]"), uint64(255));
-			});
-			REQUIRE(!Text.IsEmpty());
-			REQUIRE(Text.ToString() == TEXT("Fish[255]"));
-		}
-	}
-}
-
-TEST_CASE("UECore.FTextCache")
-{
-	// FTextCache is a singleton. Grab its reference.
-	FTextCache& Cache = FTextCache::Get();
-
-	// Use a fixed cache key for the tests below.
-	const FTextId Key{TEXT("NAMESPACE"), TEXT("KEY")};
-
-	// As FTextCache does not supply any way to query what's held in the cache,
-	// the best we can do here is to call FindOrCache() and check the returned
-	// FText strings are as expected.
-	auto CheckCacheHealthy = [&]
-	{
-		FText LookupA = Cache.FindOrCache(TEXT("VALUE"), Key);
-		REQUIRE(LookupA.ToString() == TEXT("VALUE"));
-		FText LookupB = Cache.FindOrCache(TEXT("REPLACEMENT"), Key);
-		REQUIRE(LookupB.ToString() == TEXT("REPLACEMENT"));
-		Cache.RemoveCache(Key);
-	};
-
-	SECTION("FindOrCache() Add new")
-	{
-		SECTION("With Abort")
-		{
-			AutoRTFM::Testing::Abort([&]()
-			{
-				Cache.FindOrCache(TEXT("VALUE"), Key);
-				AutoRTFM::AbortTransaction();
-			});
-
-			CheckCacheHealthy();
-		}
-
-		SECTION("With Commit")
-		{
-			AutoRTFM::Testing::Commit([&]()
-			{
-				Cache.FindOrCache(TEXT("VALUE"), Key);
-			});
-
-			CheckCacheHealthy();
-		}
-	}
-
-	SECTION("FindOrCache() Replace with same value")
-	{
-		SECTION("With Abort")
-		{
-			// Add an entry to the cache before the transaction
-			Cache.FindOrCache(TEXT("VALUE"), Key);
-
-			AutoRTFM::Testing::Abort([&]()
-			{
-				Cache.FindOrCache(TEXT("REPLACEMENT"), Key);
-				AutoRTFM::AbortTransaction();
-			});
-
-			CheckCacheHealthy();
-		}
-
-		SECTION("With Commit")
-		{
-			// Add an entry to the cache before the transaction
-			Cache.FindOrCache(TEXT("VALUE"), Key);
-
-			AutoRTFM::Testing::Commit([&]()
-			{
-				Cache.FindOrCache(TEXT("VALUE"), Key);
-			});
-
-			CheckCacheHealthy();
-		}
-	}
-
-	SECTION("FindOrCache() Replace with different value")
-	{
-		SECTION("With Abort")
-		{
-			// Add an entry to the cache before the transaction
-			Cache.FindOrCache(TEXT("ORIGINAL"), Key);
-
-			AutoRTFM::Testing::Abort([&]()
-			{
-				Cache.FindOrCache(TEXT("REPLACEMENT"), Key);
-				AutoRTFM::AbortTransaction();
-			});
-
-			CheckCacheHealthy();
-		}
-
-		SECTION("With Commit")
-		{
-			// Add an entry to the cache before the transaction
-			Cache.FindOrCache(TEXT("ORIGINAL"), Key);
-
-			AutoRTFM::Testing::Commit([&]()
-			{
-				Cache.FindOrCache(TEXT("REPLACEMENT"), Key);
-			});
-
-			CheckCacheHealthy();
-		}
-	}
-
-	static constexpr bool bSupportsTransactionalRemoveCache = false; // #jira SOL-6743
-	if (!bSupportsTransactionalRemoveCache)
-	{
-		return;
-	}
-
-	SECTION("RemoveCache()")
-	{
-		SECTION("With Abort")
-		{
-			// Add an entry to the cache before the transaction
-			Cache.FindOrCache(TEXT("VALUE"), Key);
-
-			AutoRTFM::Testing::Abort([&]()
-			{
-				Cache.RemoveCache(Key);
-				AutoRTFM::AbortTransaction();
-			});
-
-			CheckCacheHealthy();
-		}
-
-		SECTION("With Commit")
-		{
-			// Add an entry to the cache before the transaction
-			Cache.FindOrCache(TEXT("VALUE"), Key);
-
-			AutoRTFM::Testing::Commit([&]()
-			{
-				Cache.RemoveCache(Key);
-			});
-
-			CheckCacheHealthy();
-		}
-	}
-
-
-	SECTION("Mixed Closed & Open")
-	{
-		SECTION("Closed: FindOrCache() Open: RemoveCache()")
-		{
-			SECTION("With Abort")
-			{
-				AutoRTFM::Testing::Abort([&]()
-				{
-					Cache.FindOrCache(TEXT("VALUE"), Key);
-					AutoRTFM::Open([&]{ Cache.RemoveCache(Key); });
-					AutoRTFM::AbortTransaction();
-				});
-
-				CheckCacheHealthy();
-			}
-
-			SECTION("With Commit")
-			{
-				AutoRTFM::Testing::Commit([&]()
-				{
-					Cache.FindOrCache(TEXT("VALUE"), Key);
-					AutoRTFM::Open([&]{ Cache.RemoveCache(Key); });
-				});
-
-				CheckCacheHealthy();
-			}
 		}
 	}
 }
@@ -899,6 +669,9 @@ TEST_CASE("UECore.FUObjectItem")
 
 	SECTION("CreateStatID In Closed Then Again In Open")
 	{
+		// This test case performs a mixed open / closed write in Item.CreateStatID()
+		AUTORTFM_SCOPED_SANITIZER_MODE_DISABLE();
+
 		{
 			FUObjectItem Item;
 			Item.SetObject(NewObject<UMyAutoRTFMTestObject>());
@@ -1111,7 +884,7 @@ TEST_CASE("UECore.TScopeLock_TransactionallySafeCriticalSection")
 			FTransactionallySafeCriticalSection CriticalSection;
 		};
 
-		auto Lambda = []()
+		auto Lambda = [] AUTORTFM_ENABLE
 		{
 			static MyStruct Mine;
 			UE::TScopeLock _(Mine.CriticalSection);
@@ -1136,12 +909,12 @@ TEST_CASE("UECore.TScopeLock_TransactionallySafeCriticalSection")
 
 	SECTION("In Static Local Initializer Called From Open")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			FTransactionallySafeCriticalSection CriticalSection;
 		};
 
-		auto Lambda = []()
+		auto Lambda = [] AUTORTFM_ENABLE
 		{
 			static MyStruct Mine;
 			UE::TScopeLock _(Mine.CriticalSection);
@@ -1230,6 +1003,7 @@ TEST_CASE("UECore.FString")
 			String = FString::Printf(TEXT("Foo '%s' Bar"), TEXT("Stuff"));
 		});
 
+		// FString::operator== uses case insensitive comparison (Stricmp).
 		REQUIRE(String == "Foo 'Stuff' BAR");
 	}
 
@@ -1672,16 +1446,35 @@ TEST_CASE("UECore.UE_LOGFMT")
 {
 	SECTION("Commit")
 	{
-		AutoRTFM::Testing::Commit([&]
+		AutoRTFM::Testing::Commit([]
 		{
 			UE_LOGFMT(LogAutoRTFM_UECoreTests, Log, "{Animal} says {Sound}", TEXT("Cat"), TEXT("meow!"));
 		});
 	}
 	SECTION("Abort")
 	{
-		AutoRTFM::Testing::Abort([&]
+		AutoRTFM::Testing::Abort([]
 		{
 			UE_LOGFMT(LogAutoRTFM_UECoreTests, Log, "{Animal} says {Sound}", TEXT("Cat"), TEXT("meow!"));
+			AutoRTFM::AbortTransaction();
+		});
+	}
+}
+
+TEST_CASE("UECore.UE_LOG_CONTEXT")
+{
+	SECTION("Commit")
+	{
+		AutoRTFM::Testing::Commit([]
+		{
+			UE_LOG_CONTEXT("Test", "Commit");
+		});
+	}
+	SECTION("Abort")
+	{
+		AutoRTFM::Testing::Abort([]
+		{
+			UE_LOG_CONTEXT("Test", "Abort");
 			AutoRTFM::AbortTransaction();
 		});
 	}
@@ -1735,7 +1528,7 @@ TEST_CASE("UECore.CoreRedirects")
 
 	// Returns a new TArray, so that we test for calling with a TArrayView that points to a temporary TArray.
 	// See FORT-823809
-	auto Redirects = [From, To]
+	auto Redirects = [From, To] AUTORTFM_ENABLE
 	{
 		TArray<FCoreRedirect> List;
 		List.Emplace(ECoreRedirectFlags::Type_Package, From, To);
@@ -2128,30 +1921,14 @@ TEST_CASE("FVirtualStackAllocator.PreventsOOM")
 	// `AllOnDestruction` is the decommit mode used by FBlueprintContext.
 	FVirtualStackAllocator Allocator(8*1024*1024, EVirtualStackAllocatorDecommitMode::AllOnDestruction);
 
-	// This test case takes a while with the memory validator on, because it wants to do a validation
-	// check on every iteration through the loop. So we temporarily disable validation for efficiency.
-	AutoRTFM::EMemoryValidationLevel OriginalLevel = AutoRTFM::ForTheRuntime::GetMemoryValidationLevel();
-	AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(AutoRTFM::EMemoryValidationLevel::Disabled);
-
 	RunVStackAllocTest(&Allocator, 1'000'000);
-
-	AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(OriginalLevel);
-}
-
-TEST_CASE("FVirtualStackAllocator.PreventsOOMIsValidationSafe")
-{
-	// The PreventsOOM test case (immediately above) disables the memory validator in order to run quickly.
-	// This test case replicates the above test with the validator on, and runs for fewer iterations, to
-	// prove that it's safe.
-	FVirtualStackAllocator Allocator(8*1024*1024, EVirtualStackAllocatorDecommitMode::AllOnDestruction);
-	RunVStackAllocTest(&Allocator, 100);
 }
 
 TEST_CASE("FDynamicallyTypedValue")
 {
 	static constexpr uint64 InitializedValue = 42;
 
-	struct FType : UE::FDynamicallyTypedValueType
+	struct AUTORTFM_ENABLE FType : UE::FDynamicallyTypedValueType
 	{
 		FType() : FDynamicallyTypedValueType(/* InNumBytes */ 8, /* InMinAlignmentLogTwo */ 3, /* InContainsReferences */ EContainsReferences::DoesNot) {}
 		void MarkReachable(FReferenceCollector& Collector) override {}
@@ -2159,6 +1936,10 @@ TEST_CASE("FDynamicallyTypedValue")
 		void InitializeValue(void* Data) const override
 		{
 			*reinterpret_cast<uint64*>(Data) = InitializedValue;
+		}
+		void InitializeValueFrom(void* DestData, const void* SourceData, const UE::Verse::FRuntimeType& SourceType) const override
+		{
+			*reinterpret_cast<uint64*>(DestData) = *reinterpret_cast<const uint64*>(SourceData);
 		}
 		void InitializeValueFromCopy(void* DestData, const void* SourceData) const override
 		{
@@ -2168,9 +1949,10 @@ TEST_CASE("FDynamicallyTypedValue")
 		void SerializeValue(FStructuredArchive::FSlot Slot, void* Data, const void* DefaultData) const override {}
 		uint32 GetValueHash(const void* Data) const override { return 0; }
 		bool AreIdentical(const void* DataA, const void* DataB) const override { return false; }
+		void ForEachSubobject(const void* Data, TFunctionRef<void(const UObject*)> ObjectFunc) const {};
 	} Type;
 
-	auto GetValue = [](UE::FDynamicallyTypedValue& Value)
+	auto GetValue = [] AUTORTFM_ENABLE (UE::FDynamicallyTypedValue& Value)
 	{
 		return *reinterpret_cast<uint64*>(Value.GetDataPointer());
 	};
@@ -2360,16 +2142,453 @@ TEST_CASE("UECore.UnifiedError")
 	{
 		AutoRTFM::Testing::Commit([&]
 		{
-			UE::UnifiedError::FError Err = UE::UnifiedError::Core::CancellationError::MakeError();
+			UE::UnifiedError::FError Err = UE::Core::CancellationError();
 			FText Text = Err.GetErrorMessage(/*bIncludeContext*/ false);
 		});
 	}
 	SECTION("Abort")
 	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			UE::UnifiedError::FError Err = UE::Core::CancellationError();
+			FText Text = Err.GetErrorMessage(/*bIncludeContext*/ false);
+			AutoRTFM::AbortTransaction();
+		});
+	}
+}
+
+TEST_CASE("UECore.ArchiveObjectCrc32")
+{
+	SECTION("Constructed in a transaction")
+	{
 		AutoRTFM::Testing::Commit([&]
 		{
-			UE::UnifiedError::FError Err = UE::UnifiedError::Core::CancellationError::MakeError();
-			FText Text = Err.GetErrorMessage(/*bIncludeContext*/ false);
+			FArchiveObjectCrc32 Archive;
+			Archive.Crc32(NewObject<UMyAutoRTFMTestObject>());
 		});
+	}
+
+	SECTION("Constructed outwith a transaction")
+	{
+		FArchiveObjectCrc32 Archive;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Archive.Crc32(NewObject<UMyAutoRTFMTestObject>());
+		});
+	}
+}
+
+TEST_CASE("UECore.FConcurrentLinearAllocator")
+{
+	SECTION("Malloc")
+	{
+		int32* Allocation = nullptr;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Allocation = static_cast<int32*>(FConcurrentLinearAllocator::Malloc(sizeof(int32), alignof(int32)));
+			*Allocation = 42;
+		});
+
+		REQUIRE(Allocation);
+		REQUIRE(*Allocation == 42);
+
+		FConcurrentLinearAllocator::Free(Allocation);
+	}
+
+	SECTION("Free")
+	{
+		int32* Allocation = static_cast<int32*>(FConcurrentLinearAllocator::Malloc(sizeof(int32), alignof(int32)));
+		REQUIRE(Allocation);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FConcurrentLinearAllocator::Free(Allocation);
+		});
+	}
+
+	SECTION("Realloc")
+	{
+		int32* Allocation = static_cast<int32*>(FConcurrentLinearAllocator::Malloc(sizeof(int32), alignof(int32)));
+		REQUIRE(Allocation);
+
+		Allocation[0] = 42;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Allocation = static_cast<int32*>(FConcurrentLinearAllocator::Realloc(Allocation, 2 * sizeof(int32), alignof(int32)));
+			Allocation[1] = 13;
+		});
+
+		REQUIRE(Allocation);
+		REQUIRE(Allocation[0] == 42);
+		REQUIRE(Allocation[1] == 13);
+		FConcurrentLinearAllocator::Free(Allocation);
+	}
+
+	SECTION("GetAllocationSize")
+	{
+		int32* Allocation = static_cast<int32*>(FConcurrentLinearAllocator::Malloc(sizeof(int32), alignof(int32)));
+		REQUIRE(Allocation);
+
+		const size_t AllocationSize = FConcurrentLinearAllocator::GetAllocationSize(Allocation);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(AllocationSize == FConcurrentLinearAllocator::GetAllocationSize(Allocation));
+		});
+
+		FConcurrentLinearAllocator::Free(Allocation);
+	}
+}
+
+TEST_CASE("UECore.FConcurrentLinearBulkObjectAllocator")
+{
+	SECTION("Malloc")
+	{
+		FConcurrentLinearBulkObjectAllocator Allocator;
+		int32* Allocation = nullptr;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Allocation = static_cast<int32*>(Allocator.Malloc(sizeof(int32), alignof(int32)));
+			*Allocation = 42;
+		});
+
+		REQUIRE(Allocation);
+		REQUIRE(*Allocation == 42);
+	}
+}
+
+TEST_CASE("UECore.TextTransformer")
+{
+	SECTION("ToLower")
+	{
+		FString String(TEXT("WOWWEE"));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(FTextTransformer::ToLower(String).Equals(TEXT("wowwee")));
+		});
+	}
+
+	SECTION("ToUpper")
+	{
+		FString String(TEXT("wowwee"));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(FTextTransformer::ToUpper(String).Equals(TEXT("WOWWEE")));
+		});
+	}
+}
+
+TEST_CASE("UECore.FSharedString")
+{
+	SECTION("Create In Transaction")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			UE::FSharedString Str(TEXT("WOWWEE"));
+		});
+	}
+
+	SECTION("Create From StringView In Transaction")
+	{
+		TStringView<UE::FSharedString::ElementType> View(TEXT("WOWWEE"));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			UE::FSharedString Str(View);
+		});
+	}
+
+	SECTION("Copy Into Transaction")
+	{
+		UE::FSharedString Str(TEXT("WOWWEE"));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			UE::FSharedString Copy(Str);
+		});
+	}
+
+	SECTION("Assign In Transaction")
+	{
+		UE::FSharedString Str(TEXT("WOWWEE"));
+		UE::FSharedString Other;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Other = Str;
+		});
+
+		REQUIRE(Str == Other);
+	}
+
+	SECTION("Assign Over Existing Data Transaction")
+	{
+		UE::FSharedString Str(TEXT("WOWWEE"));
+		UE::FSharedString Other(TEXT("NARP"));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Other = Str;
+		});
+
+		REQUIRE(Str == Other);
+	}
+
+	SECTION("Assign By Move Over Existing Data Transaction")
+	{
+		UE::FSharedString Other(TEXT("NARP"));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			UE::FSharedString Str(TEXT("WOWWEE"));
+			Other = MoveTemp(Str);
+		});
+
+		UE::FSharedString Compare(TEXT("WOWWEE"));
+
+		REQUIRE(Compare == Other);
+	}
+}
+
+TEST_CASE("UECore.LowLevelMemTracker.Scopes")
+{
+	FName StartScopeName(TEXTVIEW("AutoRTFMTesting/StartScope"));
+	FName ApplyScopeName(TEXTVIEW("AutoRTFMTesting/ApplyScope"));
+	int64 StartSize = 0;
+
+	struct AUTORTFM_INFER FDeleterCallFree
+	{
+		void operator()(int32* Ptr) const
+		{
+			FMemory::Free(Ptr);
+		}
+	};
+
+	auto FetchStartSize = [&StartSize, ApplyScopeName]()
+		{
+			StartSize = 0;
+#if ENABLE_LOW_LEVEL_MEM_TRACKER
+			if (FLowLevelMemTracker::IsEnabled())
+			{
+				FLowLevelMemTracker& LLM = FLowLevelMemTracker::Get();
+				LLM.Tick();
+				StartSize = LLM.GetTagAmountForTracker(ELLMTracker::Default, ApplyScopeName, ELLMTagSet::None);
+			}
+#endif
+		};
+	auto RequireEndSize = [&StartSize, ApplyScopeName](int64 DeltaSize)
+		{
+#if ENABLE_LOW_LEVEL_MEM_TRACKER
+			if (FLowLevelMemTracker::IsEnabled())
+			{
+				FLowLevelMemTracker& LLM = FLowLevelMemTracker::Get();
+				LLM.Tick();
+				int64 EndSize = LLM.GetTagAmountForTracker(ELLMTracker::Default, ApplyScopeName, ELLMTagSet::None);
+				REQUIRE(EndSize == StartSize + DeltaSize);
+			}
+#endif
+		};
+
+	// Set the default scope that should be used when allocating outside of LLM_SCOPE et al declared in the tests.
+	LLM_SCOPE(StartScopeName);
+
+	SECTION("LLM_SCOPE")
+	{
+		SECTION("Commit")
+		{
+			TUniquePtr<int32, FDeleterCallFree> Allocation;
+			TUniquePtr<int32, FDeleterCallFree> Allocation2;
+			int64 DeltaSize = sizeof(int32);
+			FetchStartSize();
+
+			AutoRTFM::Testing::Commit([&]
+				{
+					LLM_SCOPE(ApplyScopeName);
+					Allocation.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+				});
+			REQUIRE(Allocation);
+
+			RequireEndSize(DeltaSize);
+			// ApplyScope should no longer be applied and should not record this second DeltaSize.
+			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+			RequireEndSize(DeltaSize);
+		}
+		SECTION("Abort")
+		{
+			int64 DeltaSize = sizeof(int32);
+			TUniquePtr<int32, FDeleterCallFree> Allocation2;
+			FetchStartSize();
+
+			AutoRTFM::Testing::Abort([&]
+				{
+					LLM_SCOPE(ApplyScopeName);
+					int32* Allocation = static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32)));
+					AutoRTFM::AbortTransaction();
+				});
+
+			// Abort calls Free and undoes the allocation, so DeltaSize should be 0.
+			RequireEndSize(0);
+			// ApplyScope should no longer be applied and should not record this second DeltaSize.
+			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+			RequireEndSize(0);
+		}
+	}
+
+	SECTION("LLM_SCOPE_DYNAMIC")
+	{
+		SECTION("Commit")
+		{
+			int64 DeltaSize = sizeof(int32);
+			TUniquePtr<int32, FDeleterCallFree> Allocation;
+			TUniquePtr<int32, FDeleterCallFree> Allocation2;
+			FetchStartSize();
+
+			AutoRTFM::Testing::Commit([&]
+				{
+					FString LLMStatNameString(TEXT("AutoRTFMTesting"));
+					LLM_SCOPE_DYNAMIC(ApplyScopeName, ELLMTracker::Default, ELLMTagSet::None, FLLMDynamicTagConstructorStatString(LLMStatNameString));
+					Allocation.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+				});
+			REQUIRE(Allocation);
+
+			RequireEndSize(DeltaSize);
+			// ApplyScope should no longer be applied and should not record this second DeltaSize.
+			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+			RequireEndSize(DeltaSize);
+		}
+		SECTION("Abort")
+		{
+			int64 DeltaSize = sizeof(int32);
+			TUniquePtr<int32, FDeleterCallFree> Allocation2;
+			FetchStartSize();
+
+			AutoRTFM::Testing::Abort([&]
+				{
+					FString LLMStatNameString(TEXT("AutoRTFMTesting"));
+					LLM_SCOPE_DYNAMIC(ApplyScopeName, ELLMTracker::Default, ELLMTagSet::None, FLLMDynamicTagConstructorStatString(LLMStatNameString));
+					int32* Allocation = static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32)));
+					AutoRTFM::AbortTransaction();
+				});
+
+			// Abort calls Free and undoes the allocation, so DeltaSize should be 0.
+			RequireEndSize(0);
+			// ApplyScope should no longer be applied and should not record this second DeltaSize.
+			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+			RequireEndSize(0);
+		}
+	}
+
+	SECTION("LLM_SCOPED_PAUSE_TRACKING")
+	{
+		SECTION("Commit")
+		{
+			int64 DeltaSize = sizeof(int32);
+			TUniquePtr<int32, FDeleterCallFree> Allocation;
+			TUniquePtr<int32, FDeleterCallFree> Allocation2;
+			FetchStartSize();
+
+			// Activate the Apply scope so we can verify that PAUSE_TRACKING blocks/unblocks it at the proper times.
+			LLM_SCOPE(ApplyScopeName);
+			AutoRTFM::Testing::Commit([&]
+				{
+					LLM_SCOPED_PAUSE_TRACKING(ELLMAllocType::FMalloc);
+					Allocation.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+				});
+			REQUIRE(Allocation);
+
+			// PauseTracking means that allocations are not recorded.
+			RequireEndSize(0);
+			Allocation.Reset();
+			// Allocations made during PauseTracking are not recorded when they free.
+			RequireEndSize(0);
+
+			// PauseScope should no longer be applied and LLM should record this second DeltaSize.
+			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+			RequireEndSize(DeltaSize);
+		}
+
+		SECTION("Abort")
+		{
+			int64 DeltaSize = sizeof(int32);
+			TUniquePtr<int32, FDeleterCallFree> Allocation2;
+			FetchStartSize();
+
+			LLM_SCOPE(ApplyScopeName);
+			AutoRTFM::Testing::Abort([&]
+				{
+					LLM_SCOPED_PAUSE_TRACKING(ELLMAllocType::System);
+					int32* Allocation = static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32)));
+					AutoRTFM::AbortTransaction();
+				});
+
+			// Abort calls Free and undoes the allocation. Also Pause prevented it from being reported.
+			RequireEndSize(0);
+
+			// PauseScope should no longer be applied and LLM should record this second DeltaSize.
+			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+			RequireEndSize(DeltaSize);
+		}
+	}
+
+	SECTION("LLM_REALLOC_SCOPE")
+	{
+		SECTION("Commit")
+		{
+			int64 DeltaSize = 2 * sizeof(int32);
+			TUniquePtr<int32, FDeleterCallFree> Allocation;
+			TUniquePtr<int32, FDeleterCallFree> Allocation2;
+			FetchStartSize();
+
+			AutoRTFM::Testing::Commit([&]
+				{
+					{
+						LLM_SCOPE(ApplyScopeName);
+						Allocation.Reset(static_cast<int32*>(FMemory::Malloc(sizeof(int32), alignof(int32))));
+					}
+
+					int32* OldAllocation = Allocation.Release();
+					LLM_REALLOC_SCOPE(OldAllocation);
+					Allocation.Reset(static_cast<int32*>(FMemory::Realloc(OldAllocation, DeltaSize, alignof(int32))));
+				});
+			REQUIRE(Allocation);
+
+			// The second allocation should be the only one recorded since we called Realloc
+			RequireEndSize(DeltaSize);
+			// ReallocScope should no longer be applied and should not record this second DeltaSize.
+			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+			RequireEndSize(DeltaSize);
+		}
+		SECTION("Abort")
+		{
+			int64 DeltaSize = 2 * sizeof(int32);
+			TUniquePtr<int32, FDeleterCallFree> Allocation2;
+			FetchStartSize();
+
+			AutoRTFM::Testing::Abort([&]
+				{
+					int32* Allocation;
+					{
+						LLM_SCOPE(ApplyScopeName);
+						Allocation = static_cast<int32*>(FMemory::Malloc(sizeof(int32), alignof(int32)));
+					}
+
+					int32* OldAllocation = Allocation;
+					LLM_REALLOC_SCOPE(OldAllocation);
+					Allocation = static_cast<int32*>(FMemory::Realloc(OldAllocation, DeltaSize, alignof(int32)));
+					AutoRTFM::AbortTransaction();
+				});
+
+			// Abort calls Free and undoes the allocation, so DeltaSize should be 0.
+			RequireEndSize(0);
+			// ReallocScope should no longer be applied and should not record this second DeltaSize.
+			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+			RequireEndSize(0);
+		}
 	}
 }

@@ -23,6 +23,7 @@
 #include "PIEPreviewDeviceSpecification.h"
 #include "PIEPreviewWindowTitleBar.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 //***********************************************************************************
 //SPIEPreviewWindow Implementation
 //***********************************************************************************
@@ -642,4 +643,5 @@ void SPIEPreviewWindow::UpdateGameLayerManagerDefaultViewport()
 	}
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif

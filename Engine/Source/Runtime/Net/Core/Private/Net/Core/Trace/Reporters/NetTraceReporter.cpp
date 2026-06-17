@@ -14,7 +14,7 @@
 uint32 FNetTraceReporter::NetTraceReporterVersion = 1;
 
 NETCORE_API UE_TRACE_CHANNEL_EXTERN(NetChannel)
-UE_TRACE_CHANNEL_DEFINE(NetChannel)
+UE_TRACE_CHANNEL_DEFINE(NetChannel, "Network connections, packets (sent/received/dropped), packet content, replicated object lifecycle, and per-connection stats. Viewable in the Network Insights profiler.")
 
 // We always output this event first to make sure we have a version number for backwards compatibility
 UE_TRACE_EVENT_BEGIN(NetTrace, InitEvent)
@@ -24,12 +24,12 @@ UE_TRACE_EVENT_BEGIN(NetTrace, InitEvent)
 UE_TRACE_EVENT_END()
 
 // Trace a name
-UE_TRACE_EVENT_BEGIN(NetTrace, NameEvent, NoSync)
+UE_TRACE_EVENT_BEGIN(NetTrace, NameEvent, Important | NoSync)
 	UE_TRACE_EVENT_FIELD(uint32, NameId)
 	UE_TRACE_EVENT_FIELD(UE::Trace::AnsiString, Name)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(NetTrace, ObjectCreatedEvent)
+UE_TRACE_EVENT_BEGIN(NetTrace, ObjectCreatedEvent, NoSync)
 	UE_TRACE_EVENT_FIELD(uint64, TypeId)
 	UE_TRACE_EVENT_FIELD(uint64, ObjectId)
 	UE_TRACE_EVENT_FIELD(uint32, OwnerId)
@@ -77,14 +77,14 @@ UE_TRACE_EVENT_BEGIN(NetTrace, ConnectionClosedEvent)
 UE_TRACE_EVENT_END()
 
 // StatsCounterEvent
-UE_TRACE_EVENT_BEGIN(NetTrace, PacketStatsCounterEvent)
+UE_TRACE_EVENT_BEGIN(NetTrace, PacketStatsCounterEvent, NoSync)
 	UE_TRACE_EVENT_FIELD(uint32, StatsValue)
 	UE_TRACE_EVENT_FIELD(uint32, NameId)
 	UE_TRACE_EVENT_FIELD(uint16, ConnectionId)
 	UE_TRACE_EVENT_FIELD(uint8, GameInstanceId)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(NetTrace, FrameStatsCounterEvent)
+UE_TRACE_EVENT_BEGIN(NetTrace, FrameStatsCounterEvent, NoSync)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, StatsValue)
 	UE_TRACE_EVENT_FIELD(uint32, NameId)
@@ -104,7 +104,7 @@ UE_TRACE_EVENT_BEGIN(NetTrace, InstanceDestroyedEvent)
 UE_TRACE_EVENT_END()
 
 // Packet data is transmitted as attachment
-UE_TRACE_EVENT_BEGIN(NetTrace, PacketContentEvent)
+UE_TRACE_EVENT_BEGIN(NetTrace, PacketContentEvent, NoSync)
 	UE_TRACE_EVENT_FIELD(uint16, ConnectionId)
 	UE_TRACE_EVENT_FIELD(uint8, GameInstanceId)
 	UE_TRACE_EVENT_FIELD(uint8, PacketType)
@@ -148,7 +148,7 @@ UE_TRACE_EVENT_BEGIN(NetTrace, ObjectWrittenEvent)
 	UE_TRACE_EVENT_FIELD(uint8, GameInstanceId)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(NetTrace, SubObjectEvent, NoSync)
+UE_TRACE_EVENT_BEGIN(NetTrace, SubObjectEvent)
 	UE_TRACE_EVENT_FIELD(uint64, ParentObjectId)
 	UE_TRACE_EVENT_FIELD(uint64, SubObjectId)
 	UE_TRACE_EVENT_FIELD(uint8, GameInstanceId)
@@ -178,7 +178,7 @@ void FNetTraceReporter::ReportInstanceDestroyed(uint32 GameInstanceId)
 
 void FNetTraceReporter::ReportAnsiName(UE::Net::FNetDebugNameId NameId, uint32 NameSize, const char* Name)
 {
-	UE_TRACE_LOG(NetTrace, NameEvent, NetChannel)
+	UE_TRACE_LOG(NetTrace, NameEvent, NetChannel, NameSize * sizeof(char))
 		<< NameEvent.NameId(NameId)
 		<< NameEvent.Name(Name, NameSize);
 }

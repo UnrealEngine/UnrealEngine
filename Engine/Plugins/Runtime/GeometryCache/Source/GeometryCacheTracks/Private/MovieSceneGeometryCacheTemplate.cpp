@@ -128,10 +128,10 @@ void FMovieSceneGeometryCacheSectionTemplate::Evaluate(const FMovieSceneEvaluati
 		ExecutionTokens.Add(FGeometryCacheExecutionToken(Params));
 }
 
-float FMovieSceneGeometryCacheSectionTemplateParameters::MapTimeToAnimation(float ComponentDuration, FFrameTime InPosition, FFrameRate InFrameRate) const
+float FMovieSceneGeometryCacheSectionTemplateParameters::MapTimeToAnimation(float ComponentDuration, FFrameTime InPosition, FFrameRate InTickResolution) const
 {
 	const float SequenceLength = ComponentDuration;
-	const FFrameTime AnimationLength = SequenceLength * InFrameRate;
+	const FFrameTime AnimationLength = SequenceLength * InTickResolution;
 	const int32 LengthInFrames = AnimationLength.FrameNumber.Value + (int)(AnimationLength.GetSubFrame() + 0.5f) + 1;
 	//we only play end if we are not looping, and assuming we are looping if Length is greater than default length;
 	const bool bLooping = (SectionEndTime.Value - SectionStartTime.Value + StartFrameOffset + EndFrameOffset) > LengthInFrames;
@@ -141,16 +141,16 @@ float FMovieSceneGeometryCacheSectionTemplateParameters::MapTimeToAnimation(floa
 	const float SectionPlayRate = PlayRate;
 	const float AnimPlayRate = FMath::IsNearlyZero(SectionPlayRate) ? 1.0f : SectionPlayRate;
 
-	const float FirstLoopSeqLength = static_cast<float>(SequenceLength - InFrameRate.AsSeconds(FirstLoopStartFrameOffset + StartFrameOffset + EndFrameOffset));
-	const float SeqLength = static_cast<float>(SequenceLength - InFrameRate.AsSeconds(StartFrameOffset + EndFrameOffset));
+	const float FirstLoopSeqLength = static_cast<float>(SequenceLength - InTickResolution.AsSeconds(FirstLoopStartFrameOffset + StartFrameOffset + EndFrameOffset));
+	const float SeqLength = static_cast<float>(SequenceLength - InTickResolution.AsSeconds(StartFrameOffset + EndFrameOffset));
 
-	float AnimPosition = static_cast<float>(FFrameTime::FromDecimal((InPosition - SectionStartTime).AsDecimal() * AnimPlayRate) / InFrameRate);
-	AnimPosition += static_cast<float>(InFrameRate.AsSeconds(FirstLoopStartFrameOffset));
+	float AnimPosition = static_cast<float>(FFrameTime::FromDecimal((InPosition - SectionStartTime).AsDecimal() * AnimPlayRate) / InTickResolution);
+	AnimPosition += static_cast<float>(InTickResolution.AsSeconds(FirstLoopStartFrameOffset));
 	if (SeqLength > 0.f && (bLooping || !FMath::IsNearlyEqual(AnimPosition, SeqLength, 1e-4f)))
 	{
 		AnimPosition = FMath::Fmod(AnimPosition, SeqLength);
 	}
-	AnimPosition += static_cast<float>(InFrameRate.AsSeconds(StartFrameOffset));
+	AnimPosition += static_cast<float>(InTickResolution.AsSeconds(StartFrameOffset));
 	if (bReverse)
 	{
 		AnimPosition = SequenceLength - AnimPosition;

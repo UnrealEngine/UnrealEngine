@@ -36,7 +36,7 @@ namespace UE::VertexDeltaModel
 		const FString OnnxFile = FPaths::ConvertRelativePathToFull(Filename);
 		if (FPaths::FileExists(OnnxFile))
 		{
-			UE_LOG(LogVertexDeltaModel, Display, TEXT("Loading Onnx file '%s'..."), *OnnxFile);
+			UE_LOGF(LogVertexDeltaModel, Display, "Loading Onnx file '%ls'...", *OnnxFile);
 			TArray<uint8> RawModelData;
 			const bool bIsModelInMem = FFileHelper::LoadFileToArray(RawModelData, *OnnxFile);
 	
@@ -44,17 +44,17 @@ namespace UE::VertexDeltaModel
 			{
 				TObjectPtr<UNNEModelData> ModelData = NewObject<UNNEModelData>(Model);
 				ModelData->Init(FString("onnx"), RawModelData);
-				UE_LOG(LogVertexDeltaModel, Display, TEXT("Finished loading Onnx file '%s'..."), *OnnxFile);
+				UE_LOGF(LogVertexDeltaModel, Display, "Finished loading Onnx file '%ls'...", *OnnxFile);
 				return ModelData;
 			}
 			else
 			{
-				UE_LOG(LogVertexDeltaModel, Error, TEXT("Failed to load Onnx file '%s'"), *OnnxFile);
+				UE_LOGF(LogVertexDeltaModel, Error, "Failed to load Onnx file '%ls'", *OnnxFile);
 			}
 		}
 		else
 		{
-			UE_LOG(LogVertexDeltaModel, Error, TEXT("Onnx file '%s' does not exist!"), *OnnxFile);
+			UE_LOGF(LogVertexDeltaModel, Error, "Onnx file '%ls' does not exist!", *OnnxFile);
 		}
 
 		return TObjectPtr<UNNEModelData>();

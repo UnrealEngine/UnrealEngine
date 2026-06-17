@@ -9,7 +9,6 @@
 #include "NetworkPredictionService_Input.inl"
 #include "NetworkPredictionService_Finalize.inl"
 #include "NetworkPredictionService_ServerRPC.inl"
-#include "NetworkPredictionService_Physics.inl"
 #include "NetworkPredictionService_Smooth.inl"
 
 // Services do the actual system work on batches of registered instances. UNetworkPredictionWorldManager orchestrates them.
@@ -62,7 +61,7 @@
 //
 // Future Improvements:
 //	-All services template classes are currently instantiated for all ModelDefs (the templated code is generated for each ModelDef)
-//	-Even if ModelDefs are incompatible for a given service. E.g, a pure physics ModelDef with no Simulation still has the TLocalInputService<PhysicsModelDef> code instantiated.
+//	-Even if ModelDefs are incompatible for a given service.
 //	-To be clear: it does not instantiate an instance of TLocalInputService at runtime, but the code is generated and almost certainly cannot be culled by the compiler.
 //	-Concepts could be used to determine if ModelDefs are compatible with Services and we could avoid the template code instantiation.
 //	-This would add more template machinery, and basically requires all TService<ModelDefs> be hidden behind SFINAE walls. E.g, Factories for instantiating and CallOrNot for Register/Unregister.
@@ -171,7 +170,6 @@ public:
 	NP_DECLARE_SERVICE(FixedInputRemote,			IInputService);
 	NP_DECLARE_SERVICE(FixedTick,					ILocalTickService);
 	NP_DECLARE_SERVICE(FixedFinalize,				IFinalizeService);
-	NP_DECLARE_SERVICE(FixedPhysics,				IPhysicsService);
 	NP_DECLARE_SERVICE(FixedSmoothing,				IFixedSmoothingService);
 
 	NP_DECLARE_SERVICE(IndependentRollback,			IIndependentRollbackService);
@@ -198,7 +196,6 @@ private:
 			NP_DEFINE_SERVICE_CALL(FixedInputRemote,			TRemoteInputService);
 			NP_DEFINE_SERVICE_CALL(FixedTick,					TLocalTickService);
 			NP_DEFINE_SERVICE_CALL(FixedFinalize,				TFinalizeService);
-			NP_DEFINE_SERVICE_CALL(FixedPhysics,				TPhysicsService);
 			NP_DEFINE_SERVICE_CALL(FixedSmoothing,				TFixedSmoothingService);
 		}
 		else if (EnumHasAnyFlags(Mask, ENetworkPredictionService::ANY_INDEPENDENT))

@@ -86,5 +86,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMessageSubscription() { }
+	virtual ~IMessageSubscription() = default;
 };

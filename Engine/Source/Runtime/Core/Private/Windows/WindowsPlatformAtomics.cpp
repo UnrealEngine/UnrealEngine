@@ -11,5 +11,5 @@ void FWindowsPlatformAtomics::HandleAtomicsFailure(const TCHAR* InFormat, ...)
 {
 	TCHAR TempStr[1024];
 	GET_TYPED_VARARGS(TCHAR, TempStr, UE_ARRAY_COUNT(TempStr), UE_ARRAY_COUNT(TempStr) - 1, InFormat, InFormat);
-	UE_LOG(LogWindows, Fatal, TEXT("%s"), TempStr);
+	UE_LOGF(LogWindows, Fatal, "%ls", TempStr);
 }

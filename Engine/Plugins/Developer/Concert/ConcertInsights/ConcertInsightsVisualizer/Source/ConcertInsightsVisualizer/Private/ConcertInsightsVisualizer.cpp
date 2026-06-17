@@ -13,7 +13,7 @@ namespace UE::ConcertInsightsVisualizer
 {
 	void FConcertInsightsVisualizerModule::StartupModule()
 	{
-		UE_LOG(LogTemp, Log, TEXT("Initing FConcertInsightsVisualizerModule..."));
+		UE_LOGF(LogTemp, Log, "Initing FConcertInsightsVisualizerModule...");
 		
 		FConcertInsightsStyle::Initialize();
 		RegisterInsightsExtensions();

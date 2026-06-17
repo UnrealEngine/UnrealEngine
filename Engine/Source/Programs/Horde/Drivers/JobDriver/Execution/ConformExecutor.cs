@@ -19,17 +19,20 @@ namespace JobDriver.Execution
 		readonly DirectoryReference _workingDir;
 		readonly AgentId _agentId;
 		readonly LeaseId _leaseId;
+		readonly IEnumerable<IWorkspaceMaterializerFactory> _materializerFactories;
 		readonly ConformTask _conformTask;
 		readonly DriverSettings _driverSettings;
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
 
-		public ConformExecutor(IHordeClient hordeClient, DirectoryReference workingDir, AgentId agentId, LeaseId leaseId, ConformTask conformTask, DriverSettings driverSettings, Tracer tracer, ILogger logger)
+		public ConformExecutor(IHordeClient hordeClient, IEnumerable<IWorkspaceMaterializerFactory> materializerFactories,
+			DirectoryReference workingDir, AgentId agentId, LeaseId leaseId, ConformTask conformTask, DriverSettings driverSettings, Tracer tracer, ILogger logger)
 		{
 			_hordeClient = hordeClient;
 			_workingDir = workingDir;
 			_agentId = agentId;
 			_leaseId = leaseId;
+			_materializerFactories = materializerFactories;
 			_conformTask = conformTask;
 			_driverSettings = driverSettings;
 			_tracer = tracer;
@@ -61,16 +64,56 @@ namespace JobDriver.Execution
 				bool isPerforceExecutor = _driverSettings.Executor.Equals(PerforceExecutor.Name, StringComparison.OrdinalIgnoreCase);
 				bool isWorkspaceExecutor = _driverSettings.Executor.Equals(WorkspaceExecutor.Name, StringComparison.OrdinalIgnoreCase);
 
+				List<RpcAgentWorkspace> managedWorkspaces = pendingWorkspaces
+					.Where(x => !String.Equals(PerforceExecutor.GetMaterializerName(x.Method), PerforceExecutor.Name, StringComparison.OrdinalIgnoreCase))
+					.ToList();
+
+				List<RpcAgentWorkspace> perforceWorkspaces = pendingWorkspaces
+					.Where(x => String.Equals(PerforceExecutor.GetMaterializerName(x.Method), PerforceExecutor.Name, StringComparison.OrdinalIgnoreCase))
+					.ToList();
+				
 				// When using WorkspaceExecutor, only job options can override exact materializer to use
 				// It will default to ManagedWorkspaceMaterializer, which is compatible with the conform call below
 				// Therefore, compatibility is assumed for now. Exact materializer to use should be changed to a per workspace setting.
 				// See WorkspaceExecutorFactory.CreateExecutor
 				bool isExecutorConformCompatible = isPerforceExecutor || isWorkspaceExecutor;
 
+				if (managedWorkspaces.Count > 0 && perforceWorkspaces.Count > 0)
+				{
+					_logger.LogInformation("Agent contains a mix of workspace materializers");
+				}
+
+				foreach (RpcAgentWorkspace raw in managedWorkspaces)
+				{
+					_logger.LogInformation("ManagedWorkspace: Stream={Stream} Identifier={Identifier} Incremental={Incremental} Method={Method}",
+						raw.Stream, raw.Identifier, raw.Incremental, raw.Method);
+				}
+				
+				foreach (RpcAgentWorkspace raw in perforceWorkspaces)
+				{
+					_logger.LogInformation("PerforceMaterializer: Stream={Stream} Identifier={Identifier} Incremental={Incremental} Method={Method}",
+						raw.Stream, raw.Identifier, raw.Incremental, raw.Method);
+				}
+
+				// Get the workspace metadata dirs to protect from deletion when running the MW-based vs PerforceMaterialized-based conform
+				// This is cheating a bit since we infer the metadata dir without asking the implementations for it
+				// Conform handling should be rewritten to be strictly materializer-based instead
+				List<DirectoryReference> workspaceMetadataDirs = pendingWorkspaces
+					.Select(x => DirectoryReference.Combine(_workingDir, x.Identifier)).ToList();
+
 				// Run the conform task
 				if (isExecutorConformCompatible && _driverSettings.PerforceExecutor.RunConform)
 				{
-					await PerforceExecutor.ConformAsync(_workingDir, pendingWorkspaces, removeUntrackedFiles, _tracer, _logger, cancellationToken);
+					if (managedWorkspaces.Count > 0)
+					{
+						_logger.LogInformation("Conforming ManagedWorkspaces...");
+						await PerforceExecutor.ConformAsync(_workingDir, managedWorkspaces, removeUntrackedFiles, workspaceMetadataDirs, _tracer, _logger, cancellationToken);	
+					}
+					if (perforceWorkspaces.Count > 0)
+					{
+						_logger.LogInformation("Conforming PerforceMaterializers...");
+						await PerforceExecutor.ConformMaterializersAsync(_materializerFactories, _workingDir, perforceWorkspaces, removeUntrackedFiles, workspaceMetadataDirs, _tracer, _logger, cancellationToken);	
+					}
 				}
 				else
 				{

@@ -294,6 +294,11 @@ USkeletalMesh* FSkeletalMeshSourceModel::GetOwner() const
 
 void FSkeletalMeshSourceModel::EnsureRawMeshBulkDataIsConvertedToNew()
 {
+	if (!ensure(MeshDescriptionBulkData))
+	{
+		return;
+	}
+
 	if (!MeshDescriptionBulkData->IsBulkDataValid() && RawMeshBulkData.IsValid())
 	{
 		ConvertRawMeshToMeshDescriptionBulkData();

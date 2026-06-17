@@ -42,7 +42,7 @@ public:
 
 public:
 	FVersionWidget() {}
-	virtual ~FVersionWidget() {}
+	virtual ~FVersionWidget() = default;
 
 	UE_API virtual FText GetWidgetText() const;
 	UE_API virtual FSlateColor GetColor() const;

@@ -290,9 +290,7 @@ public:
 //		Set(SETTING_GAMEMODE, FString(TEXT("")), EOnlineDataAdvertisementType::ViaOnlineService);
 	}
 
-	virtual ~FOnlineSessionSettings()
-	{
-	}
+	virtual ~FOnlineSessionSettings() = default;
 
 	FOnlineSessionSettings(FOnlineSessionSettings&&) = default;
 	FOnlineSessionSettings(const FOnlineSessionSettings&) = default;
@@ -472,9 +470,7 @@ public:
 	{
 	}
 
-	virtual ~FNamedOnlineSession()
-	{
-	}
+	virtual ~FNamedOnlineSession() = default;
 
 	FNamedOnlineSession(const FNamedOnlineSession& Other) = default;
 	FNamedOnlineSession(FNamedOnlineSession&& Other) = default;
@@ -614,9 +610,7 @@ public:
 		// QuerySettings.Set(SEARCH_SECURE_SERVERS_ONLY, false, EOnlineComparisonOp::Equals);
 	}
 
-	virtual ~FOnlineSessionSearch()
-	{
-	}
+	virtual ~FOnlineSessionSearch() = default;
 
 	FOnlineSessionSearch(FOnlineSessionSearch&&) = default;
 	FOnlineSessionSearch(const FOnlineSessionSearch&) = default;

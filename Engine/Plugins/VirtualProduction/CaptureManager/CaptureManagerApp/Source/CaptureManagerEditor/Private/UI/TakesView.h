@@ -86,6 +86,7 @@ public:
 	void CaptureDeviceStopped(FGuid InCaptureDeviceId);
 	void CaptureDeviceAdded(ULiveLinkDevice* InDevice);
 	void CaptureDeviceRemoved(ULiveLinkDevice* InDevice);
+	void DeviceSelectionChanged(ULiveLinkDevice* InDevice);
 
 	TSharedPtr<STakesView> TakesTileView;
 private:
@@ -101,11 +102,10 @@ private:
 	TArray<FAssetData> CreateTakeAssetsDataForCaptureDevice(TOptional<FString> InCaptureDeviceName = TOptional<FString>());
 	TArray<FAssetData> CreateTakeAssetsData(const TArray<TObjectPtr<UTakeVirtualAsset>>& InSelectedCaptureDevicesTakesArray);
 
-	EImageRotation ConvertOrientation(TOptional<FTakeMetadata::FVideo::EOrientation> InOrientation) const;
 	void AddTakesToIngestQueue(const TArray<TObjectPtr<UTakeVirtualAsset>>& InTakeAssets, const UIngestJobSettings& InJobPreset);
 	void Refresh();
-	void RefreshSingleTake(TObjectPtr<ULiveLinkDevice> InDevice);
-	void RefreshAllTakes();
+	void RefreshSingleDevice(TObjectPtr<ULiveLinkDevice> InDevice);
+	void RefreshAllDevices();
 	void UpdateTakeListCallback(TArray<UE::CaptureManager::FTakeId> InTakeIds, FGuid InCaptureDeviceId);
 	void ResetTakesCache(FGuid InCaptureDeviceId);
 

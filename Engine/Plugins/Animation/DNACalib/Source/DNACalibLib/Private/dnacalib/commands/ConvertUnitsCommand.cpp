@@ -10,38 +10,38 @@
 namespace dnac {
 
 class ConvertUnitsCommand::Impl : public CommandImplBase<Impl> {
-    private:
-        using Super = CommandImplBase<Impl>;
+private:
+    using Super = CommandImplBase<Impl>;
 
-    public:
-        explicit Impl(MemoryResource* memRes_) :
-            Super{memRes_} {
-        }
+public:
+    explicit Impl(MemoryResource* memRes_) :
+        Super{memRes_} {
+    }
 
-        void run(DNACalibDNAReaderImpl* output) {
-            output->convertToTranslationUnit(translationUnit);
-            output->convertToRotationUnit(rotationUnit);
-        }
+    void run(DNACalibDNAReaderImpl* output) {
+        output->convertToTranslationUnit(translationUnit);
+        output->convertToRotationUnit(rotationUnit);
+    }
 
-        void setTranslationUnit(TranslationUnit translationUnit_) {
-            translationUnit = translationUnit_;
-        }
+    void setTranslationUnit(TranslationUnit translationUnit_) {
+        translationUnit = translationUnit_;
+    }
 
-        void setRotationUnit(RotationUnit rotationUnit_) {
-            rotationUnit = rotationUnit_;
-        }
+    void setRotationUnit(RotationUnit rotationUnit_) {
+        rotationUnit = rotationUnit_;
+    }
 
-    private:
-        TranslationUnit translationUnit;
-        RotationUnit rotationUnit;
-
+private:
+    TranslationUnit translationUnit;
+    RotationUnit rotationUnit;
 };
 
-ConvertUnitsCommand::ConvertUnitsCommand(MemoryResource* memRes) : pImpl{makeScoped<Impl>(memRes)} {
+ConvertUnitsCommand::ConvertUnitsCommand(MemoryResource* memRes) :
+    pImpl{makeScoped<Impl>(memRes)} {
 }
 
-ConvertUnitsCommand::ConvertUnitsCommand(TranslationUnit translationUnit, RotationUnit rotationUnit,
-                                         MemoryResource* memRes) : pImpl{makeScoped<Impl>(memRes)} {
+ConvertUnitsCommand::ConvertUnitsCommand(TranslationUnit translationUnit, RotationUnit rotationUnit, MemoryResource* memRes) :
+    pImpl{makeScoped<Impl>(memRes)} {
     pImpl->setTranslationUnit(translationUnit);
     pImpl->setRotationUnit(rotationUnit);
 }

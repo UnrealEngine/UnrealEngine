@@ -80,9 +80,10 @@ class PlatformBase(unreal.Platform):
             return
 
         for prefix in ("", unreal.Platform.get_sdks_dir()):
-            candidate = Path(prefix) / out
-            if candidate.is_dir():
-                return candidate
+            if prefix is not None:
+                candidate = Path(prefix) / out
+                if candidate.is_dir():
+                    return candidate
 
     def _get_adb(self):
         home_dir = self._get_android_home()
@@ -166,7 +167,17 @@ class PlatformBase(unreal.Platform):
             reverse_cmd = (str(adb), "reverse", "tcp:"+str(reverse_port_mapping), "tcp:"+str(reverse_port_mapping), ">", "NUL")
             os.system(" ".join(reverse_cmd))
 
-        args = "'" + " ".join(x.replace("\"", "\\\"") for x in args) + "'"
+        # Construct the arguments string
+        joined_args = " ".join(x.replace("\"", "\\\"") for x in args)
+
+        # Check the HOST platform (not the target Android platform)
+        if unreal.Platform.get_host() == "Mac":
+             # Mac requires escaping the single quote
+            args = "\\'" + joined_args + "\\'"
+        else:
+            # Windows/Linux use standard single quotes
+            args = "'" + joined_args + "'"
+
         cmd = (str(adb), "shell", "am", "start", "--es", "cmdline", args, intent)
         print(*cmd)
 

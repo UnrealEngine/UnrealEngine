@@ -522,7 +522,7 @@ TArray<uint8>* WmfMediaDecoder::AllocateExternalBuffer(uint64 InTimeStamp, int32
 		else
 		{
 			// No free buffers. Just create a new one.
-			UE_LOG(LogWmfMedia, VeryVerbose, TEXT("WmfMediaDecoder::AllocateExternalBuffer new array."));
+			UE_LOGF(LogWmfMedia, VeryVerbose, "WmfMediaDecoder::AllocateExternalBuffer new array.");
 			pBuffer = new TArray<uint8>();
 		}
 
@@ -541,7 +541,7 @@ TArray<uint8>* WmfMediaDecoder::AllocateExternalBuffer(uint64 InTimeStamp, int32
 		Map.Remove(pData);
 
 		// Allocate new size.
-		UE_LOG(LogWmfMedia, VeryVerbose, TEXT("WmfMediaDecoder::AllocateExternalBuffer new buffer size:%d old:%d"), InSize, pBuffer->Num());
+		UE_LOGF(LogWmfMedia, VeryVerbose, "WmfMediaDecoder::AllocateExternalBuffer new buffer size:%d old:%d", InSize, pBuffer->Num());
 		pBuffer->SetNum(InSize);
 
 		// Update map.
@@ -616,7 +616,7 @@ void WmfMediaDecoder::ReturnExternalBufferInternal(TArray<uint8>& InBuffer)
 	{
 		pEmptyBuffer = new TArray<uint8>();
 		ExternalBufferPool.Add(pEmptyBuffer);
-		UE_LOG(LogWmfMedia, VeryVerbose, TEXT("WmfMediaDecoder::ReturnExternalBufferInternal new array."));
+		UE_LOGF(LogWmfMedia, VeryVerbose, "WmfMediaDecoder::ReturnExternalBufferInternal new array.");
 	}
 
 	// Move the data out to our buffer.

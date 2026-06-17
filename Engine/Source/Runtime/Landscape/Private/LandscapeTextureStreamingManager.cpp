@@ -21,12 +21,11 @@ namespace UE::Landscape
 
 	static bool IsTextureFullyStreamedIn(UTexture* InTexture)
 	{
-		const bool bCheckForLODTransition = true;
 		return InTexture &&
 #if WITH_EDITOR
 			!InTexture->IsDefaultTexture() &&
 #endif // WITH_EDITOR
-			!InTexture->HasPendingInitOrStreaming(bCheckForLODTransition) && InTexture->IsFullyStreamedIn();
+			!InTexture->HasPendingInitOrStreaming() && InTexture->IsFullyStreamedIn();
 	}
 
 	static inline bool EnforceTextureIsFullyStreamedInNow(UTexture* Texture)
@@ -35,8 +34,7 @@ namespace UE::Landscape
 		// in editor, textures can be not compiled yet - we should complete that first
 		Texture->BlockOnAnyAsyncBuild();
 #endif // WITH_EDITOR
-		const bool bWaitForLODTransition = true;
-		Texture->WaitForStreaming(bWaitForLODTransition);
+		Texture->WaitForStreaming();
 		bool bIsFullyStreamedIn = IsTextureFullyStreamedIn(Texture);
 #if WITH_EDITOR
 		// the above should handle ensure textures are fully streamed in.. but just in case it isn't...
@@ -143,7 +141,7 @@ void FLandscapeTextureStreamingManager::UnrequestTextureFullyStreamedIn(UTexture
 		}
 		else
 		{
-			UE_LOG(LogLandscape, Warning, TEXT("Texture Streaming Manager received more Unrequests than Requests to stream texture %s"), *Texture->GetName());
+			UE_LOGF(LogLandscape, Warning, "Texture Streaming Manager received more Unrequests than Requests to stream texture %ls", *Texture->GetName());
 		}
 	}
 }
@@ -273,6 +271,6 @@ FLandscapeTextureStreamingManager::~FLandscapeTextureStreamingManager()
 
 	if (RemainingRequests > 0)
 	{
-		UE_LOG(LogLandscape, Display, TEXT("At destruction, the Landscape Texture Streaming Manager still has streaming requests for %d Textures, this may indicate failure to clean them up."), RemainingRequests);
+		UE_LOGF(LogLandscape, Display, "At destruction, the Landscape Texture Streaming Manager still has streaming requests for %d Textures, this may indicate failure to clean them up.", RemainingRequests);
 	}
 }

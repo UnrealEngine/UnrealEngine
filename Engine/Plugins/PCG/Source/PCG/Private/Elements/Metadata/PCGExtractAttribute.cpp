@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGParamData.h"
+#include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -32,7 +33,14 @@ void PCGExtractAttribute::ExtractAttribute(const PCGExtractAttribute::FExtractAt
 		TArray<FPCGTaggedData>& Outputs = Params.Context->OutputData.TaggedData;
 
 		const FPCGAttributePropertyInputSelector InputSource = Params.InputSource->CopyAndFixLast(Input.Data);
-		const FPCGAttributePropertyOutputSelector OutputTarget = Params.OutputAttributeName->CopyAndFixSource(&InputSource);
+		FPCGAttributePropertyOutputSelector OutputTarget = Params.OutputAttributeName->CopyAndFixSource(&InputSource);
+		// Make sure the OutputTarget is an attribute, and also discard the extra names as this is a new attribute
+		OutputTarget.SetAttributeName(OutputTarget.GetName(), /*bResetExtraNames=*/true);
+
+		if (Params.bForceOutputAttributeToBeInElementsDomain)
+		{
+			OutputTarget.SetDomainName(NAME_None);
+		}
 
 		TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(Input.Data, InputSource);
 		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(Input.Data, InputSource);
@@ -50,36 +58,35 @@ void PCGExtractAttribute::ExtractAttribute(const PCGExtractAttribute::FExtractAt
 			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("IndexOutOfBounds", "Index for input {0} is out of bounds. Index: {1}; Number of Elements: {2}"), InputIndex, Index, Keys->GetNum()), Params.Context);
 			continue;
 		}
-
-		const FName OutputAttributeName = OutputTarget.GetName();
-
+		
 		UPCGParamData* OutputParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Params.Context);
-
-		auto ExtractAttribute = [&Params, OutputAttributeName, &OutputParamData, &Accessor, &Index, &Keys]<typename AttributeType>(AttributeType) -> bool
+		FPCGMetadataDomain* Domain = OutputParamData->MutableMetadata()->GetMetadataDomainFromSelector(OutputTarget);
+		
+		if (!Domain)
 		{
-			AttributeType Value{};
+			PCGLog::Metadata::LogInvalidMetadataDomain(OutputTarget);
+			continue;
+		}
+		
+		Domain->AddEntry();
 
-			// Should never fail, as OutputType == Accessor->UnderlyingType
-			if (!ensure(Accessor->Get<AttributeType>(Value, Index, *Keys)))
-			{
-				return false;
-			}
-
-			FPCGMetadataAttribute<AttributeType>* NewAttribute = static_cast<FPCGMetadataAttribute<AttributeType>*>(
-				OutputParamData->Metadata->CreateAttribute<AttributeType>(OutputAttributeName, Value, /*bAllowInterpolation=*/true, /*bOverrideParent=*/false));
-
-			if (!NewAttribute)
-			{
-				PCGLog::Metadata::LogFailToCreateAttributeError<AttributeType>(OutputAttributeName, Params.Context);
-				return false;
-			}
-
-			OutputParamData->Metadata->AddEntry();
-
-			return true;
+		PCGAttributeAccessorHelpers::FPCGCreateAccessorWithAttributeCreationParams CreationParams =
+		{
+			.InData = OutputParamData,
+			.InSelector = &OutputTarget,
+			.InExpectedDesc = Accessor->GetUnderlyingDesc()
 		};
 
-		if (PCGMetadataAttribute::CallbackWithRightType(Accessor->GetUnderlyingType(), ExtractAttribute))
+		TUniquePtr<IPCGAttributeAccessor> AttributeAccessor = PCGAttributeAccessorHelpers::CreateAccessorWithAttributeCreation(CreationParams);
+		FPCGAttributeAccessorKeysEntries AccessorKeys(PCGInvalidEntryKey);
+
+		if (!AttributeAccessor)
+		{
+			PCGLog::Metadata::LogFailToCreateAccessorError(OutputTarget);
+			continue;
+		}
+
+		if (Accessor->CopyTo(*Keys, *AttributeAccessor, AccessorKeys, /*InputIndex=*/Index, /*OutputIndex=*/0, /*Count=*/1, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible | EPCGAttributeAccessorFlags::AllowSetDefaultValue))
 		{
 			FPCGTaggedData& Output = Outputs.Add_GetRef(Input);
 			Output.Data = OutputParamData;
@@ -93,15 +100,23 @@ void PCGExtractAttribute::ExtractAttribute(const PCGExtractAttribute::FExtractAt
 	}
 }
 
+UPCGExtractAttributeSettings::UPCGExtractAttributeSettings()
+{
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		bForceOutputAttributeToBeInElementsDomain = false;
+	}
+}
+
 #if WITH_EDITOR
 FName UPCGExtractAttributeSettings::GetDefaultNodeName() const
 {
-	return FName(TEXT("ExtractAttribute"));
+	return FName(TEXT("ExtractAttributeAtIndex"));
 }
 
 FText UPCGExtractAttributeSettings::GetDefaultNodeTitle() const
 {
-	return LOCTEXT("NodeTitle", "Extract Attribute");
+	return LOCTEXT("NodeTitle", "Extract Attribute at Index");
 }
 
 FText UPCGExtractAttributeSettings::GetNodeTooltipText() const
@@ -110,6 +125,11 @@ FText UPCGExtractAttributeSettings::GetNodeTooltipText() const
 		"Support any domain. Index needs to be in range of valid indexes for the given domain.");
 }
 #endif // WITH_EDITOR
+
+FString UPCGExtractAttributeSettings::GetAdditionalTitleInformation() const
+{
+	return FString::Printf(TEXT("%s -> %s"), *InputSource.ToString(), *OutputAttributeName.ToString());
+}
 
 FPCGElementPtr UPCGExtractAttributeSettings::CreateElement() const
 {
@@ -145,6 +165,7 @@ bool FPCGExtractAttributeElement::ExecuteInternal(FPCGContext* Context) const
 		.InputSource = &Settings->InputSource,
 		.Index = Settings->Index,
 		.OutputAttributeName = &Settings->OutputAttributeName,
+		.bForceOutputAttributeToBeInElementsDomain = Settings->bForceOutputAttributeToBeInElementsDomain
 	};
 
 	PCGExtractAttribute::ExtractAttribute(Params);

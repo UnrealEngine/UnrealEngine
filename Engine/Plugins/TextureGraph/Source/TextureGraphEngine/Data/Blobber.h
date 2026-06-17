@@ -20,7 +20,7 @@ typedef cti::continuable<JobResultPtr>		AsyncJobResultPtr;
 typedef T_BlobRef<Blob>						BlobRef;
 typedef T_BlobRef<TiledBlob>				TiledBlobRef;
 
-DECLARE_LOG_CATEGORY_EXTERN(LogBlob, Log, Verbose);
+DECLARE_LOG_CATEGORY_EXTERN(LogBlob, Log, All);
 
 typedef std::vector<HashType>   HashTypes;
 class JobArg;
@@ -52,7 +52,7 @@ protected:
 
 public:
 	BlobberObserverSource() = default;
-	virtual						~BlobberObserverSource() {}
+	virtual						~BlobberObserverSource() = default;
 
 	uint32						GetVersion() const { return Version; } /// The version of the current state of the Observer. Incremented when Broadcast trigger
 };

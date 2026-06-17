@@ -36,14 +36,12 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public void HeaderSerialization()
 		{
-			List<IBlobRef> refs = new List<IBlobRef>();
-			refs.Add(new DummyHandle("hello"));
-			refs.Add(new DummyHandle("world"));
+			List<IBlobRef> refs = [new DummyHandle("hello"), new DummyHandle("world")];
 
-			using BlobData blobData = new BlobData(new BlobType(Guid.NewGuid(), 4), new byte[] { 1, 2, 3 }, refs);
+			using BlobData blobData = new(new BlobType(Guid.NewGuid(), 4), new byte[] { 1, 2, 3 }, refs);
 
 			byte[] data = EncodedBlobData.Create(blobData);
-			EncodedBlobData packet = new EncodedBlobData(data);
+			EncodedBlobData packet = new(data);
 			Assert.AreEqual(49, data.Length);
 
 			Assert.AreEqual(blobData.Type.Guid, packet.Type.Guid);

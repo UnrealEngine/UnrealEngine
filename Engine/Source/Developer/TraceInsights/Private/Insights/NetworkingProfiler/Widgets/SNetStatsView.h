@@ -168,8 +168,7 @@ protected:
 	EHorizontalAlignment TableRow_GetColumnOutlineHAlignment(const FName ColumnId) const;
 
 	FText TableRow_GetHighlightText() const;
-	FName TableRow_GetHighlightedNodeName() const;
-
+	
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Filtering
 
@@ -294,9 +293,6 @@ protected:
 
 	/** A shared pointer to the node currently being hovered by the mouse. */
 	FNetEventNodePtr HoveredNodePtr;
-
-	/** Name of the node that should be drawn as highlighted. */
-	FName HighlightedNodeName;
 
 	//////////////////////////////////////////////////
 	// Net Event Nodes

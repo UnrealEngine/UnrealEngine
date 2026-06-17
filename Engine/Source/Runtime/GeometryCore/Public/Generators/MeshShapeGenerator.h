@@ -45,9 +45,7 @@ public:
 	/** If true, reverse orientation of created mesh */
 	bool bReverseOrientation = false;
 
-	virtual ~FMeshShapeGenerator()
-	{
-	}
+	virtual ~FMeshShapeGenerator() = default;
 
 
 	/**

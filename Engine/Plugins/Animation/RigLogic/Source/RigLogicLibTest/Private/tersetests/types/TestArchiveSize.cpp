@@ -4,7 +4,6 @@
 
 #include "terse/types/ArchiveSize.h"
 
-
 struct ArchiveSizeMoveTest {
     terse::ArchiveSize<std::uint32_t, std::uint32_t> size1;
     terse::ArchiveSize<std::uint32_t, std::uint32_t> size2;
@@ -12,7 +11,10 @@ struct ArchiveSizeMoveTest {
     terse::Anchor<std::uint32_t> anchor1;
     terse::ArchiveSize<std::uint32_t, std::uint32_t>::Proxy proxy1;
 
-    ArchiveSizeMoveTest() : size1{}, size2{}, proxy1{size1, anchor1} {
+    ArchiveSizeMoveTest() :
+        size1{},
+        size2{},
+        proxy1{size1, anchor1} {
     }
 
     ~ArchiveSizeMoveTest() = default;
@@ -20,7 +22,10 @@ struct ArchiveSizeMoveTest {
     ArchiveSizeMoveTest(const ArchiveSizeMoveTest&) = delete;
     ArchiveSizeMoveTest& operator=(const ArchiveSizeMoveTest&) = delete;
 
-    ArchiveSizeMoveTest(ArchiveSizeMoveTest&& rhs) : size1{}, size2{}, proxy1{size1, anchor1} {
+    ArchiveSizeMoveTest(ArchiveSizeMoveTest&& rhs) :
+        size1{},
+        size2{},
+        proxy1{size1, anchor1} {
         std::swap(size1, rhs.size1);
         std::swap(size2, rhs.size2);
         std::swap(anchor1, rhs.anchor1);
@@ -40,7 +45,6 @@ struct ArchiveSizeMoveTest {
         terse::Anchor<std::uint32_t> anchor2{};
         terse::proxy(size2, anchor2);
     }
-
 };
 
 TEST(ArchiveSizeTest, SwapInstances) {

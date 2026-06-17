@@ -33,8 +33,8 @@ class FSimulcamEditorViewportClient
 	: public FLevelEditorViewportClient
 {
 public:
-	static constexpr double MaxZoom = 16.0;
-	static constexpr double ZoomIncrement = 0.1;
+	static constexpr float MaxZoom = 16.0f;
+	static constexpr float ZoomIncrement = 0.1f;
 	
 public:
 	/** Constructor */

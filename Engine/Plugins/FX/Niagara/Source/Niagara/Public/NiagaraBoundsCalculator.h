@@ -10,7 +10,7 @@
 class FNiagaraBoundsCalculator
 {
 public:
-	virtual ~FNiagaraBoundsCalculator() { }
+	virtual ~FNiagaraBoundsCalculator() = default;
 	void InitAccessors(const FNiagaraDataSet& DataSet) { InitAccessors(&DataSet.GetCompiledData()); }
 	virtual void InitAccessors(const FNiagaraDataSetCompiledData* CompiledData) = 0;
 	virtual FBox CalculateBounds(const FTransform& SystemTransform, const FNiagaraDataSet& DataSet, const int32 NumInstances) const = 0;

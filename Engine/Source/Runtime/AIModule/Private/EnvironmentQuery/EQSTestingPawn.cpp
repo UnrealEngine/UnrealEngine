@@ -41,7 +41,7 @@ AEQSTestingPawn::AEQSTestingPawn(const FObjectInitializer& ObjectInitializer)
 	, bRunQueryOnSelectionChanged(false)
 	, QueryingMode(EEnvQueryRunMode::AllMatching)
 {
-	static FName CollisionProfileName(TEXT("NoCollision"));
+	static FName CollisionProfileName("NoCollision");
 	GetCapsuleComponent()->SetCollisionProfileName(CollisionProfileName);
 
 	NavAgentProperties = FNavAgentProperties::DefaultProperties;

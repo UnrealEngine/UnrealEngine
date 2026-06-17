@@ -22,6 +22,9 @@ namespace BuildPatchServices
 		typedef TTuple<double, EBuildPatchDownloadHealth> FDownloadHealthUpdated;
 		typedef TTuple<double, float> FSuccessRateUpdated;
 		typedef TTuple<double, int32> FActiveRequestCountUpdated;
+		typedef TTuple<double, int32> FActiveRequestCountAverageUpdated;
+		typedef TTuple<double, FString, uint64> FCloudDirectoryDataReceived;
+		typedef TTuple<double, FString> FCloudDirectoryError;
 
 	public:
 		virtual void OnDownloadRequested(const FGuid& ChunkId) override
@@ -74,8 +77,27 @@ namespace BuildPatchServices
 			RxActiveRequestCountUpdated.Emplace(FStatsCollector::GetSeconds(), RequestCount);
 		}
 
+		virtual void OnActiveRequestCountAvgUpdated(int32 AverageRequestCount) override
+		{
+			RxActiveRequestCountAverageUpdated.Emplace(FStatsCollector::GetSeconds(), AverageRequestCount);
+		}
+
 		virtual void OnAcceptedNewRequirements(const TSet<FGuid>& ChunkIds) override
 		{
+		}
+
+		virtual void OnChunkDecrypted(uint64 DecryptionCycles) override
+		{
+		}
+
+		virtual void OnCloudDirectoryDataReceived(const FString& CloudDirectory, uint64 ReceivedData) override
+		{
+			RxCloudDirectoryDataReceived.Emplace(FStatsCollector::GetSeconds(), CloudDirectory, ReceivedData);
+		}
+
+		virtual void OnCloudDirectoryError(const FString& CloudDirectory) override
+		{
+			RxCloudDirectoryError.Emplace(FStatsCollector::GetSeconds(), CloudDirectory);
 		}
 
 	public:
@@ -89,6 +111,9 @@ namespace BuildPatchServices
 		TArray<FDownloadHealthUpdated> RxDownloadHealthUpdated;
 		TArray<FSuccessRateUpdated> RxSuccessRateUpdated;
 		TArray<FActiveRequestCountUpdated> RxActiveRequestCountUpdated;
+		TArray<FActiveRequestCountUpdated> RxActiveRequestCountAverageUpdated;
+		TArray<FCloudDirectoryDataReceived> RxCloudDirectoryDataReceived;
+		TArray<FCloudDirectoryError> RxCloudDirectoryError;
 	};
 }
 

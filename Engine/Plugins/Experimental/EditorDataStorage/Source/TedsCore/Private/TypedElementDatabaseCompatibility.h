@@ -41,7 +41,7 @@ class UEditorDataStorageCompatibility
 	friend struct UE::Editor::DataStorage::FPatchData;
 	friend struct UE::Editor::DataStorage::FPrepareCommands;
 public:
-	~UEditorDataStorageCompatibility() override = default;
+	~UEditorDataStorageCompatibility() override;
 
 	UE_API void Initialize(UEditorDataStorage* InStorage);
 	UE_API void PostInitialize(UEditorDataStorage* InStorage);
@@ -66,6 +66,10 @@ public:
 
 	UE_API bool SupportsExtension(FName Extension) const override;
 	UE_API void ListExtensions(TFunctionRef<void(FName)> Callback) const override;
+
+protected:
+	UE_API void EnterImmediateMode(UE::Editor::DataStorage::FObjectCompatibilityImmediateScope& Scope) override;
+	UE_API void LeaveImmediateMode(UE::Editor::DataStorage::FObjectCompatibilityImmediateScope& Scope) override;
 	
 private:
 	// The below changes expect UEditorDataStorageCompatibility to be the object passed in to StoreUndo.
@@ -174,6 +178,7 @@ private:
 			UE::Editor::DataStorage::TableHandle Table;
 		};
 		TArray<FEntry> Entries;
+		TArray<FEntry> ProcessingEntries;
 
 	public:
 		void Add(UE::Editor::DataStorage::RowHandle ReservedRowHandle, AddressType Address);
@@ -200,6 +205,8 @@ private:
 	TArray<TPair<UE::Editor::DataStorage::ObjectAddedCallback, FDelegateHandle>> ObjectAddedCallbackList;
 	TArray<TPair<UE::Editor::DataStorage::ObjectRemovedCallback, FDelegateHandle>> PreObjectRemovedCallbackList;
 
+	static thread_local UE::Editor::DataStorage::FObjectCompatibilityImmediateScope* ImmediateModeTracker;
+	
 	UE::Editor::DataStorage::TableHandle StandardUObjectTable{ UE::Editor::DataStorage::InvalidTableHandle };
 	UE::Editor::DataStorage::TableHandle StandardExternalObjectTable{ UE::Editor::DataStorage::InvalidTableHandle };
 	UE::Editor::DataStorage::ICoreProvider* Storage{ nullptr };

@@ -7,6 +7,7 @@
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionUtils.h"
 #include "MaterialCompiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionTextureSampleParameterBlur)
@@ -19,29 +20,29 @@ namespace Gauss
 	{
 		static constexpr float KernelWeights3x3[9] =
 		{
-			0.077847, 0.123317, 0.077847,
-			0.123317, 0.195346, 0.123317,
-			0.077847, 0.123317, 0.077847
+			0.077847f, 0.123317f, 0.077847f,
+			0.123317f, 0.195346f, 0.123317f,
+			0.077847f, 0.123317f, 0.077847f
 		};
 
 		static constexpr float KernelWeights5x5[25] =
 		{
-			0.003765, 0.015019, 0.023792, 0.015019, 0.003765,
-			0.015019, 0.059912, 0.094907, 0.059912, 0.015019,
-			0.023792, 0.094907, 0.150342, 0.094907, 0.023792,
-			0.015019, 0.059912, 0.094907, 0.059912, 0.015019,
-			0.003765, 0.015019, 0.023792, 0.015019, 0.003765
+			0.003765f, 0.015019f, 0.023792f, 0.015019f, 0.003765f,
+			0.015019f, 0.059912f, 0.094907f, 0.059912f, 0.015019f,
+			0.023792f, 0.094907f, 0.150342f, 0.094907f, 0.023792f,
+			0.015019f, 0.059912f, 0.094907f, 0.059912f, 0.015019f,
+			0.003765f, 0.015019f, 0.023792f, 0.015019f, 0.003765f
 		};
 
 		static constexpr float KernelWeights7x7[49] =
 		{
-			0.000036, 0.000363, 0.001446, 0.002291, 0.001446, 0.000363, 0.000036,
-			0.000363, 0.003676, 0.014662, 0.023226, 0.014662, 0.003676, 0.000363,
-			0.001446, 0.014662, 0.058488, 0.092651, 0.058488, 0.014662, 0.001446,
-			0.002291, 0.023226, 0.092651, 0.146768, 0.092651, 0.023226, 0.002291,
-			0.001446, 0.014662, 0.058488, 0.092651, 0.058488, 0.014662, 0.001446,
-			0.000363, 0.003676, 0.014662, 0.023226, 0.014662, 0.003676, 0.000363,
-			0.000036, 0.000363, 0.001446, 0.002291, 0.001446, 0.000363, 0.000036
+			0.000036f, 0.000363f, 0.001446f, 0.002291f, 0.001446f, 0.000363f, 0.000036f,
+			0.000363f, 0.003676f, 0.014662f, 0.023226f, 0.014662f, 0.003676f, 0.000363f,
+			0.001446f, 0.014662f, 0.058488f, 0.092651f, 0.058488f, 0.014662f, 0.001446f,
+			0.002291f, 0.023226f, 0.092651f, 0.146768f, 0.092651f, 0.023226f, 0.002291f,
+			0.001446f, 0.014662f, 0.058488f, 0.092651f, 0.058488f, 0.014662f, 0.001446f,
+			0.000363f, 0.003676f, 0.014662f, 0.023226f, 0.014662f, 0.003676f, 0.000363f,
+			0.000036f, 0.000363f, 0.001446f, 0.002291f, 0.001446f, 0.000363f, 0.000036f
 		};
 	}
 }
@@ -129,7 +130,7 @@ int32 UMaterialExpressionMaterialXTextureSampleParameterBlur::Compile(FMaterialC
 		return CompilerError(Compiler, *ErrorMessage);
 	}
 
-	if(FString SamplerTypeError; !VerifySamplerType(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
+	if(FString SamplerTypeError; !MaterialExpressionUtils::VerifySamplerType(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
 	{
 		return Compiler->Errorf(TEXT("%s"), *SamplerTypeError);
 	}

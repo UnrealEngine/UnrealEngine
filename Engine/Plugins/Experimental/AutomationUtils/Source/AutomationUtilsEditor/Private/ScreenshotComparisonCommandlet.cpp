@@ -30,8 +30,8 @@ int32 UScreenshotComparisonCommandlet::Main(const FString& CmdLineParameters)
 		MapListStr.ParseIntoArray(MapList, TEXT("+"), true);
 	}
 
-	UE_LOG(LogScreenshotComparison, Log, TEXT("Incoming Path: %s"), *IncomingPath);
-	UE_LOG(LogScreenshotComparison, Log, TEXT("Ground Truth Path: %s"), *GroundTruthPath);
+	UE_LOGF(LogScreenshotComparison, Log, "Incoming Path: %ls", *IncomingPath);
+	UE_LOGF(LogScreenshotComparison, Log, "Ground Truth Path: %ls", *GroundTruthPath);
 
 	//Get All Screenshots in Incoming
 	TArray<FString> FilesToCompare;
@@ -60,11 +60,11 @@ int32 UScreenshotComparisonCommandlet::Main(const FString& CmdLineParameters)
 
 	if (FilesToCompare.Num())
 	{
-		UE_LOG(LogScreenshotComparison, Log, TEXT("Comparing %d screenshots"), FilesToCompare.Num());
+		UE_LOGF(LogScreenshotComparison, Log, "Comparing %d screenshots", FilesToCompare.Num());
 	}
 	else
 	{
-		UE_LOG(LogScreenshotComparison, Warning, TEXT("Found no screenshots (*.png) in IncomingPath %s"), *IncomingPath);
+		UE_LOGF(LogScreenshotComparison, Warning, "Found no screenshots (*.png) in IncomingPath %ls", *IncomingPath);
 	}
 
 
@@ -91,43 +91,43 @@ int32 UScreenshotComparisonCommandlet::Main(const FString& CmdLineParameters)
 				FImageComparisonResult Result = ScreenshotManager->CompareScreenshotAsync(ScreenshotName, Metadata, EScreenShotCompareOptions::KeepImage).Get();
 				if (Result.IsNew())
 				{
-					UE_LOG(LogScreenshotComparison, Warning, TEXT("Incoming file %s is new"), *Result.IncomingFilePath);
+					UE_LOGF(LogScreenshotComparison, Warning, "Incoming file %ls is new", *Result.IncomingFilePath);
 					New++;
 				}
 				else if (Result.AreSimilar())
 				{
-					UE_LOG(LogScreenshotComparison, Log, TEXT("Incoming file %s is similar!  (Global %f, Local %f)"),
+					UE_LOGF(LogScreenshotComparison, Log, "Incoming file %ls is similar!  (Global %f, Local %f)",
 						*Result.IncomingFilePath, Result.GlobalDifference, Result.MaxLocalDifference);
 					Passes++;
 				}
 				else
 				{
-					UE_LOG(LogScreenshotComparison, Error, TEXT("Incoming file %s is different! (Global %f, Local %f) : %s"),
+					UE_LOGF(LogScreenshotComparison, Error, "Incoming file %ls is different! (Global %f, Local %f) : %ls",
 						*Result.IncomingFilePath, Result.GlobalDifference, Result.MaxLocalDifference, *Result.ErrorMessage.ToString());
 					Fails++;
 				}
 			}
 			else
 			{
-				UE_LOG(LogScreenshotComparison, Error, TEXT("Failed to parse JSON for %s into screenshot meta data"), *ScreenshotName);
+				UE_LOGF(LogScreenshotComparison, Error, "Failed to parse JSON for %ls into screenshot meta data", *ScreenshotName);
 			}
 
 		}
 		else
 		{
-			UE_LOG(LogScreenshotComparison, Error, TEXT("Failed to load JSON for %s"), *ScreenshotName);
+			UE_LOGF(LogScreenshotComparison, Error, "Failed to load JSON for %ls", *ScreenshotName);
 		}
 	}
 
 	int32 Total = New + Passes + Fails;
 	if (Total)
 	{
-		UE_LOG(LogScreenshotComparison, Log, TEXT("Comparison Complete!  (New: %d (%.2f%%), Fail: %d (%.2f%%), Pass: %d (%.2f%%)"),
+		UE_LOGF(LogScreenshotComparison, Log, "Comparison Complete!  (New: %d (%.2f%%), Fail: %d (%.2f%%), Pass: %d (%.2f%%)",
 			New, (float)New / Total * 100, Fails, (float)Fails / Total * 100, Passes, (float)Passes / Total * 100);
 	}
 	else
 	{
-		UE_LOG(LogScreenshotComparison, Log, TEXT("Comparison Complete!"));
+		UE_LOGF(LogScreenshotComparison, Log, "Comparison Complete!");
 	}
 
 

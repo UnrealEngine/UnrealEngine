@@ -3,6 +3,7 @@
 #include "NFORDenoiseCS.h"
 #include "SystemTextures.h"
 #include "PixelShaderUtils.h"
+#include "SceneView.h"
 
 #include "NFORWeightedLSRCommon.h"
 #include "NFORRegressionCPUSolver.h"
@@ -45,13 +46,13 @@ namespace NFORDenoise
 
 	TAutoConsoleVariable<float> CVarNFORPredivideAlbedoOffset(
 		TEXT("r.NFOR.PredivideAlbedo.Offset"),
-		0.1,
+		0.1f,
 		TEXT("Offset for albedo for regions other than full reflection and sky materials. Increase to get a smoother result."),
 		ECVF_RenderThreadSafe);
 
 	TAutoConsoleVariable<float> CVarNFORPredivideAlbedoOffsetSky(
 		TEXT("r.NFOR.PredivideAlbedo.OffsetSky"),
-		0.2,
+		0.2f,
 		TEXT("Sky or reflection of sky material has very small albedo that will cause noise. Offset more."),
 		ECVF_RenderThreadSafe);
 
@@ -143,7 +144,7 @@ namespace NFORDenoise
 
 	TAutoConsoleVariable<float> CVarNFORLinearSolverCholeskyLambda(
 		TEXT("r.NFOR.LinearSolver.Cholesky.Lambda"),
-		2e-5,
+		2e-5f,
 		TEXT("The initial lambda for modified Cholesky decomposition to make it positive definite. It will be scaled by the max of the absolute of the matrix element.\n")
 		TEXT("Large value yields bias with smoothed rendering, while small value leads to variance or artifacts.\n")
 		TEXT("Used when r.NFOR.LinearSolver.Type = 1 and 2. Selected to match the quality of r.NFOR.LinearSolver.Type = 2\n")
@@ -279,7 +280,8 @@ namespace NFORDenoise
 
 		return ShouldCompileRayTracingShadersForProject(ShaderPlatform) &&
 			FDataDrivenShaderPlatformInfo::GetSupportsPathTracing(ShaderPlatform) &&
-			bSupportsPathTracing;
+			bSupportsPathTracing &&
+			!IsMetalPlatform(ShaderPlatform);
 	}
 
 	bool ShouldFeatureAddConstant()
@@ -2864,7 +2866,8 @@ namespace NFORDenoise
 		}
 		else
 		{
-			AddCopyTexturePass(GraphBuilder, FilteredImages[0], DenoisedRadiance);
+			// Support different 4 channel format texture copy
+			AddCopyMirroredTexturePass(GraphBuilder, FilteredImages[0], DenoisedRadiance);
 		}
 
 		{

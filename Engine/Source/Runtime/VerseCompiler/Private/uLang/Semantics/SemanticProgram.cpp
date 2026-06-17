@@ -9,7 +9,7 @@
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeVariable.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 #include "uLang/SourceProject/VerseVersion.h"
 
 #include <initializer_list>
@@ -46,11 +46,11 @@ bool CModule::IsExplicitDefinition() const
     return false;
 }
 
-SmallDefinitionArray CModule::FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+SmallDefinitionArray CModule::FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
-    if (TryMarkVisited(VisitStamp))
+    if (TryMarkVisited(VisitSet))
     {
-        return FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitStamp);
+        return FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet);
     }
     return SmallDefinitionArray();
 }
@@ -71,17 +71,48 @@ void CModule::MarkPersistenceCompatConstraint() const
     }
 }
 
-SmallDefinitionArray CModule::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+void CModule::MarkEntitlementCompatConstraint() const
 {
-    SmallDefinitionArray Definitions = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitStamp);
+    if (IsEntitlementCompatConstraint())
+    {
+        return;
+    }
+    _bEntitlementCompatConstraint = true;
+    if (_Parent)
+    {
+        if (const CModule* ParentModule = _Parent->GetModule())
+        {
+            ParentModule->MarkEntitlementCompatConstraint();
+        }
+    }
+}
+
+SmallDefinitionArray CModule::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
+{
+    SmallDefinitionArray Definitions = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet);
     if (GetConstrainedDefinition() && Origin != EMemberOrigin::Original)
     {
         if (const CModule* ConstrainedModule = GetConstrainedDefinition()->AsNullable<CModule>())
         {
-            Definitions.Append(ConstrainedModule->FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitStamp));
+            Definitions.Append(ConstrainedModule->FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet));
         }
     }
     return Definitions;
+}
+
+void CModule::ForAllDefinitions(
+    EMemberOrigin Origin,
+    const TFunction<void(const CDefinition&)>& Functor,
+    CVisitSet& VisitSet) const
+{
+    CLogicalScope::ForAllDefinitions(Origin, Functor, VisitSet);
+    if (GetConstrainedDefinition() && Origin != EMemberOrigin::Original)
+    {
+        if (const CModule* ConstrainedModule = GetConstrainedDefinition()->AsNullable<CModule>())
+        {
+            ConstrainedModule->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitSet);
+        }
+    }
 }
 
 //=======================================================================================
@@ -213,14 +244,26 @@ bool CIntrinsicSymbols::IsPostfixOpName(CSymbol Name) const
     return View.StartsWith(_PostfixOpNamePrefix) && View.EndsWith(_OpNameSuffix);
 }
 
-SmallDefinitionArray CCompatConstraintRoot::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+SmallDefinitionArray CCompatConstraintRoot::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
-    SmallDefinitionArray Definitions = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitStamp);
+    SmallDefinitionArray Definitions = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet);
     if (Origin != EMemberOrigin::Original)
     {
-        Definitions.Append(GetProgram().FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitStamp));
+        Definitions.Append(GetProgram().FindDefinitions(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitSet));
     }
     return Definitions;
+}
+
+void CCompatConstraintRoot::ForAllDefinitions(
+    EMemberOrigin Origin,
+    const TFunction<void(const CDefinition&)>& Functor,
+    CVisitSet& VisitSet) const
+{
+    CLogicalScope::ForAllDefinitions(Origin, Functor, VisitSet);
+    if (Origin != EMemberOrigin::Original)
+    {
+        GetProgram().ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitSet);
+    }
 }
 
 //=======================================================================================
@@ -249,11 +292,7 @@ void CSemanticProgram::Initialize(TSPtr<CSymbolTable> Symbols)
 
 const CFunction* CSemanticProgram::GetTaskFunction() const
 {
-    if (!_taskFunction)
-    {
-        _taskFunction = FindDefinitionByVersePath<CFunction>("/Verse.org/Concurrency/task");
-    }
-    return _taskFunction;
+    return _taskFunction.Get();
 }
 
 const CClass* CSemanticProgram::GetTaskClass() const
@@ -292,11 +331,12 @@ const CTypeBase* CSemanticProgram::InstantiateTaskType(const CTypeBase* TypeArgu
 
 const CClassDefinition* CSemanticProgram::GetLeaderboardClassDefinition() const
 {
-    if (!_leaderboardClassDefinition)
-    {
-        _leaderboardClassDefinition = FindDefinitionByVersePath<CClassDefinition>("/Verse.org/Leaderboards/player_leaderboard");
-    }
-    return _leaderboardClassDefinition;
+    return _leaderboardClassDefinition.Get();
+}
+
+const CClassDefinition* CSemanticProgram::GetEntitlementClassDefinition() const
+{
+    return _entitlementClassDefinition.Get();
 }
 
 CSnippet& CSemanticProgram::GetOrCreateSnippet(const CSymbol& Path, CScope* ParentScope)
@@ -475,29 +515,22 @@ CTupleType& CSemanticProgram::GetOrCreateTupleType(CTupleType::ElementArray&& El
 CTupleType& CSemanticProgram::GetOrCreateTupleType(CTupleType::ElementArray&& Elements, int32_t FirstNamedIndex)
 {
     ULANG_ASSERT(FirstNamedIndex >= 0 && FirstNamedIndex <= Elements.Num());
+
     if (!Elements.Num())
     {
         return _EmptyTupleType;
     }
 
-    const CTypeBase* FirstElementType = Elements[0];
-    CTupleType* PreexistingTupleType = FirstElementType->_TupleTypesStartingWithThisType.FindByPredicate([&Elements, FirstNamedIndex](const CTupleType* TupleType)->bool
-    {
-        return TupleType->GetElements() == Elements && TupleType->GetFirstNamedIndex() == FirstNamedIndex;
-    });
+	for (const CTypeBase* Element : Elements)
+	{
+		ULANG_ASSERTF(Element, "Unexpected null element type for tuple type");
+	}
 
-    if (PreexistingTupleType)
-    {
-        return *PreexistingTupleType;
-    }
+	const CTypeBase* const FirstElementType = Elements[0];
 
-    for (const CTypeBase* Element : Elements)
-    {
-        ULANG_ASSERTF(Element, "Unexpected null element type for tuple type");
-    }
+	CTypeBase::CUniqueTupleTypeWithPointeeEquality Temp(*this, Move(Elements), FirstNamedIndex);
 
-    const int32_t TypeIndex = FirstElementType->_TupleTypesStartingWithThisType.AddNew(*this, Move(Elements), FirstNamedIndex);
-    return *FirstElementType->_TupleTypesStartingWithThisType[TypeIndex];
+	return FirstElementType->_TupleTypesStartingWithThisType.FindOrInsert(Move(Temp));
 }
 
 CNamedType& CSemanticProgram::GetOrCreateNamedType(CSymbol Name, const CTypeBase* ValueType, bool HasValue)
@@ -518,36 +551,26 @@ CNamedType& CSemanticProgram::GetOrCreateNamedType(CSymbol Name, const CTypeBase
 
 const CFunctionType& CSemanticProgram::GetOrCreateFunctionType(
     const CTypeBase& ParamsType,
-    const CTypeBase& InReturnType,
+    const CTypeBase& ReturnType,
     SEffectSet Effects,
+    bool bClosed,
     TArray<const CTypeVariable*> TypeVariables,
     bool bImplicitlySpecialized)
 {
-    const CFunctionType* PreexistingFuncType = ParamsType._FunctionTypesWithThisParameterType.FindByPredicate([&](const CFunctionType* FuncType)
-    {
-        return
-            FuncType->GetEffects() == Effects && 
-            &FuncType->GetParamsType() == &ParamsType &&
-            &FuncType->GetReturnType() == &InReturnType &&
-            FuncType->GetTypeVariables() == TypeVariables &&
-            FuncType->ImplicitlySpecialized() == bImplicitlySpecialized;
-    });
+	CTypeBase::CUniqueFunctionTypeWithPointeeEquality Temp(*this,
+		ParamsType,
+		ReturnType,
+		Effects,
+		bClosed,
+		Move(TypeVariables),
+		bImplicitlySpecialized);
 
-    if (PreexistingFuncType)
-    {
-        return *PreexistingFuncType;
-    }
-
-    const int32_t TypeIndex = ParamsType._FunctionTypesWithThisParameterType.AddNew(*this, ParamsType, InReturnType, Effects, Move(TypeVariables), bImplicitlySpecialized);
-    return *ParamsType._FunctionTypesWithThisParameterType[TypeIndex];
+	return ParamsType._FunctionTypesWithThisParameterType.FindOrInsert(Move(Temp));
 }
 
 const CIntType& CSemanticProgram::GetOrCreateConstrainedIntType(FIntOrNegativeInfinity Min, FIntOrPositiveInfinity Max)
 {
-    const CIntType* PreexistingConstrainedInt = _ConstrainedIntTypes.FindByPredicate([&](const CIntType* ConstrainedInt)
-    {
-        return Min == ConstrainedInt->GetMin() && Max == ConstrainedInt->GetMax();
-    });
+    const CIntType* PreexistingConstrainedInt = _ConstrainedIntTypes.Find(CIntType::Key{ Min, Max });
 
     if (PreexistingConstrainedInt) { return *PreexistingConstrainedInt; }
 
@@ -557,12 +580,9 @@ const CIntType& CSemanticProgram::GetOrCreateConstrainedIntType(FIntOrNegativeIn
 
 const CFloatType& CSemanticProgram::GetOrCreateConstrainedFloatType(double Min, double Max)
 {
-    int64_t MinRanking = CMath::FloatRanking(Min);
-    int64_t MaxRanking = CMath::FloatRanking(Max);
-    const CFloatType* PreexistingType = _ConstrainedFloatTypes.FindByPredicate([&](const CFloatType* ConstrainedFloat)
-        {
-            return MinRanking == ConstrainedFloat->MinRanking() && MaxRanking == ConstrainedFloat->MaxRanking();
-        });
+    const int64_t MinRanking = CMath::FloatRanking(Min);
+    const int64_t MaxRanking = CMath::FloatRanking(Max);
+    const CFloatType* PreexistingType = _ConstrainedFloatTypes.Find(CFloatType::Key{ MinRanking, MaxRanking });
 
     if (PreexistingType) { return *PreexistingType; }
 
@@ -917,8 +937,11 @@ void CSemanticProgram::PopulateCoreAPI()
     }
     _closedClass = CreateAttributeClass(VerseModuleBuiltInPart, "closed", _attributeClass);
     {
+        _closedClass->_Definition->AddAttributeClass(_attributeScopeFunction);
         _closedClass->_Definition->AddAttributeClass(_attributeScopeEnum);
         _closedClass->_Definition->AddAttributeClass(_attributeScopeEnumMacro);
+        _closedClass->_Definition->AddAttributeClass(_attributeScopeEffect);
+        _closedClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
     }
 
     auto MakeEffectAttributeClass = [&](const char* Name, SAccessLevel AccessLevel = SAccessLevel::EKind::Public) -> CClassDefinition*
@@ -926,6 +949,7 @@ void CSemanticProgram::PopulateCoreAPI()
         CClassDefinition* Result = CreateAttributeClass(VerseModuleBuiltInPart, Name, _attributeClass, AccessLevel);
         Result->AddAttributeClass(_attributeScopeFunction);
         Result->AddAttributeClass(_attributeScopeClass);
+        Result->AddAttributeClass(_attributeScopeInterface);
         Result->AddAttributeClass(_attributeScopeStruct);
         Result->AddAttributeClass(_attributeScopeAttributeClass);
         Result->AddAttributeClass(_attributeScopeEffect);
@@ -935,7 +959,7 @@ void CSemanticProgram::PopulateCoreAPI()
     auto MakeAccessLevelAttributeClass = [&](const char* Name, SAccessLevel AccessLevel = SAccessLevel::EKind::Public) -> CClassDefinition*
     {
         CClassDefinition* Result = CreateAttributeClass(VerseModuleBuiltInPart, Name, _attributeClass, AccessLevel);
-        AddStandardAccessLevelAttributes(Result);
+        AddStandardAccessLevelAttributes(&Result->GetAttributes());
         return Result;
     };
 
@@ -956,6 +980,22 @@ void CSemanticProgram::PopulateCoreAPI()
     _internalClass     = MakeAccessLevelAttributeClass("internal");
     _scopedClass       = MakeAccessLevelAttributeClass("scoped");
     _epicInternalClass = MakeAccessLevelAttributeClass("epic_internal", SAccessLevel::EKind::EpicInternal);
+
+    _expose_to_web_data_sync_service_reads = CreateAttributeClass(
+        VerseModuleBuiltInPart,
+        "expose_to_web_data_sync_service_reads",
+        _attributeClass,
+        SAccessLevel::EKind::EpicInternal);
+    _expose_to_web_data_sync_service_reads->_Definition->AddAttributeClass(_attributeScopeData);
+    _expose_to_web_data_sync_service_reads->_Definition->AddAttributeClass(_attributeScopeAttribute);
+
+    _expose_to_web_data_sync_service_writes = CreateAttributeClass(
+        VerseModuleBuiltInPart,
+        "expose_to_web_data_sync_service_writes",
+        _attributeClass,
+        SAccessLevel::EKind::EpicInternal);
+    _expose_to_web_data_sync_service_writes->_Definition->AddAttributeClass(_attributeScopeData);
+    _expose_to_web_data_sync_service_writes->_Definition->AddAttributeClass(_attributeScopeAttribute);
 
     PopulateEffectDescriptorTable();
 
@@ -1040,6 +1080,12 @@ void CSemanticProgram::PopulateCoreAPI()
         _persistableClass->_Definition->AddAttributeClass(_attributeScopeEnum);
         _persistableClass->_Definition->AddAttributeClass(_attributeScopeEnumMacro);
         _persistableClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+    }
+
+    _uhtComparableClass = CreateAttributeClass(VerseModuleBuiltInPart, "uht_comparable", _attributeClass, SAccessLevel::EKind::EpicInternal);
+    {
+        _uhtComparableClass->_Definition->AddAttributeClass(_attributeScopeStruct);
+        _uhtComparableClass->_Definition->AddAttributeClass(_attributeScopeStructMacro);
     }
 
     _moduleScopedVarWeakMapKeyClass = CreateAttributeClass(VerseModuleBuiltInPart, "module_scoped_var_weak_map_key", _attributeClass, SAccessLevel::EKind::EpicInternal);
@@ -1163,6 +1209,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({Type.Get(), &_comparableType}),
             *Type,
             ConvergesDecidesEffectSet,
+            /*bClosed*/ false,
             {Type.Get()});
         NewFunction->_NegativeType = &FunctionType;
         NewFunction->_Signature = SSignature(FunctionType, {
@@ -1177,8 +1224,8 @@ void CSemanticProgram::PopulateCoreAPI()
     {
         return CreateIntrinsicFunction(
             FunctionName,
-            /*Params =*/{{ValName, OpType}},
-            /*ReturnType =*/*OpType,
+            /*Params*/ {{ValName, OpType}},
+            /*ReturnType*/ *OpType,
             bFallible ? ConvergesDecidesEffectSet : ConvergesEffectSet);
     };
 
@@ -1187,8 +1234,8 @@ void CSemanticProgram::PopulateCoreAPI()
 
         return CreateIntrinsicFunction(
             FunctionName,
-            /*Params =*/{{LhsName, OpType}, {RhsName, OpType}},
-            /*ReturnType =*/*OpType,
+            /*Params*/ {{LhsName, OpType}, {RhsName, OpType}},
+            /*ReturnType*/ *OpType,
             bFallible ? ConvergesDecidesEffectSet : ConvergesEffectSet);
     };
 
@@ -1196,8 +1243,8 @@ void CSemanticProgram::PopulateCoreAPI()
     {
         return CreateIntrinsicFunction(
             FunctionName,
-            /*Params =*/{{LhsName, LeftType}, {RhsName, RightType}},
-            /*ReturnType =*/*ResultType,
+            /*Params*/ {{LhsName, LeftType}, {RhsName, RightType}},
+            /*ReturnType*/ *ResultType,
             bFallible ? ConvergesDecidesEffectSet : ConvergesEffectSet);
     };
 
@@ -1206,8 +1253,8 @@ void CSemanticProgram::PopulateCoreAPI()
         const CTypeBase* ReferenceType = &GetOrCreateReferenceType(OpType, OpType);
         return CreateIntrinsicFunction(
             FunctionName,
-            /*Params =*/{{LhsName, ReferenceType}, {RhsName, OpType}},
-            /*ReturnType =*/*OpType,
+            /*Params*/ {{LhsName, ReferenceType}, {RhsName, OpType}},
+            /*ReturnType*/ *OpType,
             bFallible ? TransactsDecidesPredictsEffectSet : TransactsPredictsEffectSet);
     };
 
@@ -1224,8 +1271,8 @@ void CSemanticProgram::PopulateCoreAPI()
     {
         return CreateIntrinsicFunction(
             FunctionName,
-            /*Params =*/{{ValName, &_rationalType}},
-            /*ReturnType =*/*_intType,
+            /*Params*/ {{ValName, &_rationalType}},
+            /*ReturnType*/ *_intType,
             ConvergesEffectSet);
     };
 
@@ -1292,6 +1339,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&ArrayType, &ArrayType}),
             ArrayType,
             ConvergesEffectSet,
+            /*bClosed*/ false,
             {ElementType.Get()},
             true);
         _ArrayAddOp->_NegativeType = &FunctionType;
@@ -1314,6 +1362,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&ArrayReferenceType, &ArrayType}),
             ArrayType,
             TransactsPredictsEffectSet,
+            /*bClosed*/ false,
             {ElementType.Get()},
             true);
         _ArrayAddAssignOp->_NegativeType = &FunctionType;
@@ -1327,8 +1376,8 @@ void CSemanticProgram::PopulateCoreAPI()
     {
         _ArrayLength = CreateIntrinsicFunction(
             _Symbols->AddChecked("operator'array.Length'"),
-            /*Params =*/{},
-            /*ReturnType =*/*_intType,
+            /*Params*/ {},
+            /*ReturnType*/ *_intType,
             ConvergesEffectSet);
         _ArrayLength->_ExtensionFieldAccessorKind = EExtensionFieldAccessorKind::ExtensionDataMember;
     }
@@ -1344,6 +1393,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&ArrayType, _intType}),
             *ElementType,
             ConvergesDecidesEffectSet,
+            /*bClosed*/ false,
             {ElementType.Get()},
             true);
         _ArrayCallOp->_NegativeType = &FunctionType;
@@ -1372,6 +1422,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&ArrayReferenceType, _intType}),
             GetOrCreateReferenceType(ElementNegativeType.Get(), ElementPositiveType.Get()),
             ConvergesReadsDecidesPredictsEffectSet,
+            /*bClosed*/ false,
             {ElementNegativeType.Get(), ElementPositiveType.Get()},
             true);
         _ArrayRefCallOp0->_NegativeType = &FunctionType;
@@ -1396,6 +1447,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&ArrayReferenceType, _intType}),
             GetOrCreateReferenceType(&_falseType, ElementPositiveType.Get()),
             ConvergesReadsDecidesPredictsEffectSet,
+            /*bClosed*/ false,
             {ElementPositiveType.Get()},
             true);
         _ArrayRefCallOp1->_NegativeType = &FunctionType;
@@ -1414,7 +1466,7 @@ void CSemanticProgram::PopulateCoreAPI()
     // Map generics
     //
     {
-        // tuple(ref([t]u, [comparable]v), t) -> ref(u, v)
+        // tuple(ref([t]u, [t]v), t) -> ref(u, v)
         _MapRefCallOp = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
         TSRef<CTypeVariable> KeyType = _MapRefCallOp->CreateTypeVariable(
             _Symbols->AddChecked("t"),
@@ -1429,12 +1481,13 @@ void CSemanticProgram::PopulateCoreAPI()
             _typeType,
             _typeType);
         CMapType& MapNegativeType = GetOrCreateMapType(KeyType.Get(), ValueNegativeType.Get());
-        CMapType& MapPositiveType = GetOrCreateMapType(&_comparableType, ValuePositiveType.Get());
+        CMapType& MapPositiveType = GetOrCreateMapType(KeyType.Get(), ValuePositiveType.Get());
         CReferenceType& MapReferenceType = GetOrCreateReferenceType(&MapNegativeType, &MapPositiveType);
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&MapReferenceType, KeyType.Get()}),
             GetOrCreateReferenceType(ValueNegativeType.Get(), ValuePositiveType.Get()),
             ConvergesReadsDecidesPredictsEffectSet,
+            /*bClosed*/ false,
             {KeyType.Get(), ValueNegativeType.Get(), ValuePositiveType.Get()},
             true);
         _MapRefCallOp->_NegativeType = &FunctionType;
@@ -1470,6 +1523,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&MapType, &MapType}),
             MapType,
             ConvergesEffectSet,
+            /*bClosed*/ false,
             {KeyType.Get(), ValueType.Get()},
             true);
         _MapConcatenateMaps->_NegativeType = &FunctionType;
@@ -1505,6 +1559,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&MapType, KeyType.Get()}),
             *ValueType,
             ConvergesDecidesEffectSet,
+            /*bClosed*/ false,
             {KeyType.Get(), ValueType.Get()},
             true);
         _WeakMapCallOp->_NegativeType = &FunctionType;
@@ -1516,7 +1571,7 @@ void CSemanticProgram::PopulateCoreAPI()
     }
 
     {
-        // tuple(ref(weak_map(t, u), weak_map(comparable, v)), t) -> ref(u, v)
+        // tuple(ref(weak_map(t, u), weak_map(t, v)), t) -> ref(u, v)
         _WeakMapRefCallOp0 = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
         TSRef<CTypeVariable> KeyType = _WeakMapRefCallOp0->CreateTypeVariable(
             _Symbols->AddChecked("t"),
@@ -1531,12 +1586,13 @@ void CSemanticProgram::PopulateCoreAPI()
             _typeType,
             _typeType);
         CMapType& WeakMapNegativeType = GetOrCreateWeakMapType(*KeyType, *ValueNegativeType);
-        CMapType& WeakMapPositiveType = GetOrCreateWeakMapType(_comparableType, *ValuePositiveType);
+        CMapType& WeakMapPositiveType = GetOrCreateWeakMapType(*KeyType, *ValuePositiveType);
         CReferenceType& WeakMapReferenceType = GetOrCreateReferenceType(&WeakMapNegativeType, &WeakMapPositiveType);
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&WeakMapReferenceType, KeyType.Get()}),
             GetOrCreateReferenceType(ValueNegativeType.Get(), ValuePositiveType.Get()),
             ConvergesReadsDecidesPredictsEffectSet,
+            /*bClosed*/ false,
             {KeyType.Get(), ValueNegativeType.Get(), ValuePositiveType.Get()},
             true);
         _WeakMapRefCallOp0->_NegativeType = &FunctionType;
@@ -1562,6 +1618,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&WeakMapReferenceType, &_comparableType}),
             GetOrCreateReferenceType(&_falseType, ValuePositiveType.Get()),
             ConvergesReadsDecidesPredictsEffectSet,
+            /*bClosed*/ false,
             {ValuePositiveType.Get()},
             true);
         _WeakMapRefCallOp1->_NegativeType = &FunctionType;
@@ -1604,6 +1661,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({ExplicitKeyType->GetType(), ExplicitValueType->GetType()}),
             GetOrCreateTypeType(&MapType, &NegativeMapType),
             ConvergesEffectSet,
+            /*bClosed*/ false,
             {KeyType, NegativeKeyType, ValueType, NegativeValueType},
             true);
 
@@ -1630,6 +1688,7 @@ void CSemanticProgram::PopulateCoreAPI()
             OptionType,
             *ValueType,
             ConvergesDecidesEffectSet,
+            /*bClosed*/ false,
             {ValueType.Get()},
             true);
         _OptionQueryOp->_NegativeType = &FunctionType;
@@ -1654,6 +1713,7 @@ void CSemanticProgram::PopulateCoreAPI()
             *ValType,
             *ValType,
             ConvergesReadsDecidesEffectSet,
+            /*bClosed*/ false,
             {ValType.Get()},
             true);
         _FitsInPlayerMap->_NegativeType = &FunctionType;
@@ -1694,6 +1754,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&_anyType, ExplicitType->GetType()}),
             *ResultType,
             ConvergesEffectSet,
+            /*bClosed*/ false,
             {ResultType, NegativeResultType},
             false
         );
@@ -1719,6 +1780,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&_anyType, _stringAlias->GetType()}),
             _anyType,
             ConvergesEffectSet,
+            /*bClosed*/ false,
             {},
             false
         );
@@ -1745,6 +1807,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&_anyType, _stringAlias->GetType()}),
             _anyType,
             ConvergesEffectSet,
+            /*bClosed*/ false,
             {},
             false
         );
@@ -2035,9 +2098,9 @@ TOptional<TArray<const CClass*>> CSemanticProgram::ConvertEffectSetToEffectClass
     return Result;
 }
 
-const SSymbolDefinitionArray* CSemanticProgram::GetDefinitionsBySymbol(CSymbol Symbol) const
+const SSymbolDefinitionArray* CSemanticProgram::GetGlobalDefinitionsBySymbol(CSymbol Symbol) const
 {
-    return _SymbolMap.Find(Symbol);
+    return _GlobalSymbolMap.Find(Symbol);
 }
 
 CDefinition* CSemanticProgram::FindDefinitionByVersePathInternal(CUTF8StringView VersePath) const

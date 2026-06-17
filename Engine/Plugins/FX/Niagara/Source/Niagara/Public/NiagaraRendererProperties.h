@@ -19,6 +19,7 @@ class FVertexFactoryType;
 class UMaterial;
 class UMaterialInterface;
 class UMaterialInstanceConstant;
+class FMaterialUpdateContext;
 class UTexture;
 class FNiagaraEmitterInstance;
 class SWidget;
@@ -322,6 +323,10 @@ public:
 	virtual FNiagaraRenderer* CreateEmitterRenderer(ERHIFeatureLevel::Type FeatureLevel, const FNiagaraEmitterInstance* Emitter, const FNiagaraSystemInstanceController& InController) PURE_VIRTUAL ( UNiagaraRendererProperties::CreateEmitterRenderer, return nullptr;);
 	virtual class FNiagaraBoundsCalculator* CreateBoundsCalculator() PURE_VIRTUAL(UNiagaraRendererProperties::CreateBoundsCalculator, return nullptr;);
 	virtual void GetUsedMaterials(const FNiagaraEmitterInstance* InEmitter, TArray<UMaterialInterface*>& OutMaterials) const PURE_VIRTUAL(UNiagaraRendererProperties::GetUsedMaterials,);
+
+	/** Returns a list of meshes used by this renderer. What type of object meets the definition of a mesh is up to the renderer to decide, so this might return more than just static meshes (e.g. geometry caches or skel meshes).
+	 * If the emitter instance is not given then the values returned might not be representative of the meshes used at runtime. */
+	virtual void GetUsedMeshes(const FNiagaraEmitterInstance* InEmitter, TArray<UObject*>& OutMeshes) const {}
 	virtual const FVertexFactoryType* GetVertexFactoryType() const { return nullptr; }
 	virtual bool IsBackfaceCullingDisabled() const { return false; }
 
@@ -401,8 +406,8 @@ public:
 	*/
 	virtual void GetRendererMaterialUsageFeedback(TArray<FNiagaraRendererFeedback>& OutFeedback) const {}
 
-	void GetMaterialUsageFeedback(EMaterialUsage Usage, TConstArrayView<EMaterialDomain> InvalidMaterialDomains, TArray<FNiagaraRendererFeedback>& OutFeedback) const;
-	void GetMaterialUsageFeedback(EMaterialUsage Usage, TArray<FNiagaraRendererFeedback>& OutFeedback) const;
+	NIAGARA_API void GetMaterialUsageFeedback(EMaterialUsage Usage, TConstArrayView<EMaterialDomain> InvalidMaterialDomains, TArray<FNiagaraRendererFeedback>& OutFeedback) const;
+	NIAGARA_API void GetMaterialUsageFeedback(EMaterialUsage Usage, TArray<FNiagaraRendererFeedback>& OutFeedback) const;
 
 	// The icon to display in the niagara stack widget under the renderer section
 	NIAGARA_API virtual const FSlateBrush* GetStackIcon() const;
@@ -453,6 +458,14 @@ public:
 	[[nodiscard]] NIAGARA_API FVersionedNiagaraEmitter GetOuterEmitter() const;
 	[[nodiscard]] NIAGARA_API FVersionedNiagaraEmitterBase GetOuterEmitterBase() const;
 
+#if WITH_EDITORONLY_DATA
+	// Checks to see if th renderer is contained with it's owning emitters renderer array
+	// If not this is likely an orphaned or invalid renderer
+	[[nodiscard]] bool IsContainedInEmitterRendererArray() const;
+#endif
+
+	NIAGARA_API void InitRendererBaseBindings();
+
 	/** Platforms on which this renderer is enabled. */
 	UPROPERTY(EditAnywhere, Category = "Scalability", meta=(DisplayInScalabilityContext))
 	FNiagaraPlatformSet Platforms;
@@ -460,13 +473,13 @@ public:
 	/** By default, emitters are drawn in the order that they are added to the system. This value will allow you to control the order in a more fine-grained manner.
 	Materials of the same type (i.e. Transparent) will draw in order from lowest to highest within the system. The default value is 0.*/
 	UPROPERTY(EditAnywhere, Category = "Rendering")
-	int32 SortOrderHint;
+	int32 SortOrderHint = 0;
 
 	/** Hint about how to generate motion (velocity) vectors for this renderer. */
 	UPROPERTY(EditAnywhere, Category = "Rendering")
-	ENiagaraRendererMotionVectorSetting MotionVectorSetting;
+	ENiagaraRendererMotionVectorSetting MotionVectorSetting = ENiagaraRendererMotionVectorSetting::AutoDetect;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Rendering")
 	bool bIsEnabled;
 
 	UPROPERTY(EditAnywhere, Category = "Scalability")
@@ -505,9 +518,13 @@ protected:
 	UE_DEPRECATED(5.5, "This helper function has been deprecated.  Use BuildMaterialStaticParameterSet instead.")
 	NIAGARA_API bool UpdateMaterialStaticParameters(const FNiagaraRendererMaterialParameters& MaterialParameters, UMaterialInstanceConstant* MIC);
 
-	/** Utility function to updates MICs. */
-	NIAGARA_API void UpdateMaterialParametersMIC(const FNiagaraRendererMaterialParameters& MaterialParameters, TObjectPtr<UMaterialInterface>& InOutMaterial, TObjectPtr<UMaterialInstanceConstant>& InOutMIC);
-	NIAGARA_API void UpdateMaterialParametersMIC(const FNiagaraRendererMaterialParameters& MaterialParameters, TArrayView<UMaterialInterface*> Materials, TArray<TObjectPtr<UMaterialInstanceConstant>>& InOutMICs);
+	/**
+	Utility function to updates MICs.
+	If your renderer uses static draw lists and you are unsure if the data could still be inside the renderer make sure to pass a valid material update context.
+	The default is to skip updating anything as Niagara system should be recreated as part of the caller to update the MICs.
+	*/
+	NIAGARA_API void UpdateMaterialParametersMIC(const FNiagaraRendererMaterialParameters& MaterialParameters, TObjectPtr<UMaterialInterface>& InOutMaterial, TObjectPtr<UMaterialInstanceConstant>& InOutMIC, FMaterialUpdateContext* OptionalMaterialUpdateContext = nullptr);
+	NIAGARA_API void UpdateMaterialParametersMIC(const FNiagaraRendererMaterialParameters& MaterialParameters, TArrayView<UMaterialInterface*> Materials, TArray<TObjectPtr<UMaterialInstanceConstant>>& InOutMICs, FMaterialUpdateContext* OptionalMaterialUpdateContext = nullptr);
 
 	NIAGARA_API int32 GetDynamicParameterChannelMask(const FVersionedNiagaraEmitterData* EmitterData, FName BindingName, int32 DefaultChannelMask) const;
 	NIAGARA_API int32 GetDynamicParameterCombinedChannelMask(FName Parameter0Name, FName Parameter1Name, FName Parameter2Name, FName Parameter3Name) const;

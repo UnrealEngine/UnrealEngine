@@ -69,7 +69,7 @@ UDeletedObjectPlaceholder* UDeletedObjectPlaceholder::FindInPackage(const UPacka
 	{
 		DeletedObjectPlaceholder = Cast<UDeletedObjectPlaceholder>(Object);
 		return !DeletedObjectPlaceholder;
-	}, false);
+	}, EGetObjectsFlags::None);
 	return DeletedObjectPlaceholder;
 }
 

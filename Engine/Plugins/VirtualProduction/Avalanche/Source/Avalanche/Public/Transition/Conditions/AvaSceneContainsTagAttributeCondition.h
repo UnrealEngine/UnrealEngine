@@ -40,14 +40,7 @@ struct AVALANCHE_API FAvaSceneContainsTagAttributeConditionBase : public FAvaTra
 
 	using FInstanceDataType = FAvaSceneContainsTagAttributeConditionInstanceData;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FAvaSceneContainsTagAttributeConditionBase() = default;
-	virtual ~FAvaSceneContainsTagAttributeConditionBase() override = default;
-	FAvaSceneContainsTagAttributeConditionBase(const FAvaSceneContainsTagAttributeConditionBase&) = default;
-	FAvaSceneContainsTagAttributeConditionBase(FAvaSceneContainsTagAttributeConditionBase&&) = default;
-	FAvaSceneContainsTagAttributeConditionBase& operator=(const FAvaSceneContainsTagAttributeConditionBase&) = default;
-	FAvaSceneContainsTagAttributeConditionBase& operator=(FAvaSceneContainsTagAttributeConditionBase&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FAvaSceneContainsTagAttributeConditionBase(bool bInInvertCondition)
 		: bInvertCondition(bInInvertCondition)
@@ -59,7 +52,6 @@ struct AVALANCHE_API FAvaSceneContainsTagAttributeConditionBase : public FAvaTra
 	virtual FText GetDescription(const FGuid& InId, FStateTreeDataView InInstanceDataView, const IStateTreeBindingLookup& InBindingLookup, EStateTreeNodeFormatting InFormatting) const override;
 #endif
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual void PostLoad(FStateTreeDataView InInstanceDataView) override;
 	virtual bool Link(FStateTreeLinker& InLinker) override;
 	//~ End FStateTreeNodeBase
 
@@ -70,22 +62,6 @@ struct AVALANCHE_API FAvaSceneContainsTagAttributeConditionBase : public FAvaTra
 	bool ContainsTagAttribute(FStateTreeExecutionContext& InContext) const;
 
 	TArray<const FAvaTransitionScene*> GetTransitionScenes(FStateTreeExecutionContext& InContext) const;
-
-	UE_DEPRECATED(5.5, "SceneType has been moved to Instance Data")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the Instance Data SceneType instead"))
-	EAvaTransitionSceneType SceneType_DEPRECATED = EAvaTransitionSceneType::This;
-
-	UE_DEPRECATED(5.5, "LayerType has been moved to Instance Data")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the Instance Data LayerType instead"))
-	EAvaTransitionLayerCompareType LayerType_DEPRECATED = EAvaTransitionLayerCompareType::None;
-
-	UE_DEPRECATED(5.5, "SpecificLayers has been moved to Instance Data")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the Instance Data SpecificLayers instead"))
-	FAvaTagHandleContainer SpecificLayers_DEPRECATED;
-
-	UE_DEPRECATED(5.5, "TagAttribute has been moved to Instance Data")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the Instance Data TagAttribute instead"))
-	FAvaTagHandle TagAttribute_DEPRECATED;
 
 protected:
 	bool bInvertCondition = false;

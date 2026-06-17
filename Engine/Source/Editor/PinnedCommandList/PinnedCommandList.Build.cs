@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class PinnedCommandList : ModuleRules
 {
     public PinnedCommandList(ReadOnlyTargetRules Target) : base(Target)

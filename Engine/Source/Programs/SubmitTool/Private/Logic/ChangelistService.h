@@ -3,38 +3,44 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ISourceControlProvider.h"
-#include "ISourceControlChangelist.h"
-#include "ISourceControlChangelistState.h"
+#include "Logic/Services/Interfaces/ISTSourceControlService.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
 #include "Containers/Ticker.h"
 #include "Parameters/SubmitToolParameters.h"
-#include "Services/Interfaces/ISubmitToolService.h"
+#include "Tasks/Task.h"
 
-struct FSourceControlResultInfo;
-class ISTSourceControlService;
+class FSubmitToolServiceProvider;
 using FSourceControlOperationRef = TSharedRef<class ISourceControlOperation, ESPMode::ThreadSafe>;
 
 
 DECLARE_DELEGATE(FOnP4OperationCompleteDelegate)
-DECLARE_DELEGATE_OneParam(FOnChangeListReadyDelegate, bool /*bValidState*/)
-DECLARE_DELEGATE_OneParam(FOnChangelistRefreshDelegate, ETaskArea /*ChangedValue*/)
-DECLARE_MULTICAST_DELEGATE(FOnCLDescriptionUpdated)
 
+struct FChangelistData
+{
+	FString Description;
+	TArray<FSCFileRef> Files;				// <Filename, DepotPath, State>
+	TArray<FSCFileRef> ShelvedFiles;		// <{}, DepotPath, State>
+	TMap<FString, FString> AllOpenFiles;	// <DepotPath, Change>
+	bool bIsValid = false;					// Changelist data could be fetched and parsed correctly
+	bool bIsShelfComplete = false;			// OpenFilesSet == ShelvedFilesSet, content may differ
 
-class FChangelistService final : public ISubmitToolService
+	static FChangelistData Parse(
+		const FString& CLID,
+		const FSCCommand& DescribeCmd,
+		const FSCCommand& OpenedCmd,
+		const TMap<FString, FString>& DepotFileToLocalFile);
+};
+
+class FChangelistService final : public IChangelistService
 {
 public:
 
-	FChangelistService(const FGeneralParameters& InParameters, const TSharedPtr<ISTSourceControlService> SourceControlService, const FOnChangeListReadyDelegate& InCLReadyCallback, const FOnChangelistRefreshDelegate& InCLRefreshCallback);
+	FChangelistService(const FGeneralParameters& InParameters, const TSharedPtr<FSubmitToolServiceProvider> InServiceProvider, const FOnChangeListReadyDelegate& InCLReadyCallback, const FOnChangelistRefreshDelegate& InCLRefreshCallback);
 	~FChangelistService();
 
-	const FString GetCLID() const
+	virtual const FString GetCLID() const override
 	{
-		if(ChangelistPtr.IsValid())
-		{
-			return ChangelistPtr->GetIdentifier();
-		} 
-		
+		check(IsInGameThread());
 		if(!CLID.IsEmpty())
 		{
 			return CLID;
@@ -43,13 +49,15 @@ public:
 		return TEXT("Invalid");
 	}
 
-	const FString& GetCLDescription()
+	virtual const FString& GetCLDescription() override
 	{
+		check(IsInGameThread());
 		return CLDescription;
 	}
 
-	bool SetCLDescription(const FString& newDescription, bool bNotifyEvent = false)
+	virtual bool SetCLDescription(const FString& newDescription, bool bNotifyEvent = false) override
 	{
+		check(IsInGameThread());
 		FString lineEndReplaced = newDescription.Replace(TEXT("\r\n"), TEXT("\n"));
 
 		if(CLDescription.Equals(lineEndReplaced, ESearchCase::IgnoreCase))
@@ -67,46 +75,66 @@ public:
 		return true;
 	}
 
-	const TArray<FSourceControlStateRef>& GetFilesInCL() const
+	virtual const TArray<FSCFileRef>& GetFilesInCL() const override
 	{
-		return FilesInCL;
+		check(IsInGameThread());
+		return Changelist.Files;
 	}
 
-	const TArray<FSourceControlStateRef>& GetShelvedFilesInCL() const
+	virtual const TArray<FSCFileRef>& GetShelvedFilesInCL() const override
 	{
-		return ShelvedFilesInCL;
+		check(IsInGameThread());
+		return Changelist.ShelvedFiles;
 	}
 
-	bool HasShelvedFiles() const
+	virtual bool HasShelvedFiles() const override
 	{
-		return ShelvedFilesInCL.Num() != 0;
+		check(IsInGameThread());
+		return Changelist.ShelvedFiles.Num() > 0;
 	}
 
-	bool HasP4OperationsRunning() const
+	virtual bool IsShelfComplete() const override
 	{
-		return ActiveP4Operations.Num() > 0;
+		check(IsInGameThread());
+		return Changelist.bIsShelfComplete;
 	}
 
+	virtual const TMap<FString, FString>& GetOpenFilesInChangelists() const override
+	{
+		check(IsInGameThread());
+		return Changelist.AllOpenFiles;
+	}
 
-	void Init();
-	void Submit(const FString& InDescriptionAddendum = TEXT(""), const FSourceControlOperationComplete& OnSubmitComplete = FSourceControlOperationComplete());
-	void CreateCLFromDefaultCL();
-	void FetchChangelistDataAsync();
-	void RevertUnchangedFilesAsync(const FSourceControlOperationComplete& OnRevertComplete = FSourceControlOperationComplete());
-	void SendCLDescriptionToP4(EConcurrency::Type Concurrency = EConcurrency::Asynchronous, FOnP4OperationCompleteDelegate InCallback = nullptr);
-	void DeleteShelvedFiles(const FSourceControlOperationComplete& OnDeleteComplete);
-	void CreateShelvedFiles(const FSourceControlOperationComplete& OnCreateComplete);
+	virtual bool HasP4OperationsRunning() const override
+	{
+		check(IsInGameThread());
+		return !UpdateChangelistTask.IsCompleted() || SourceControlService->IsBusy();
+	}
+
+	virtual bool IsShelfReady() const override
+	{
+		return bIsShelfReady;
+	}
+
+	virtual void Init() override;
+	virtual void Submit(const FString& InDescriptionAddendum = TEXT(""), TFunction<void(const FSCCommand&)> OnComplete = nullptr) override;
+
+	//void Submit(const FString& InDescriptionAddendum = TEXT(""), const FSourceControlOperationComplete& OnSubmitComplete = FSourceControlOperationComplete());
+	virtual void CreateCLFromDefaultCL() override;
+	virtual void FetchChangelistDataAsync() override;
+	virtual void RevertUnchangedFiles(TFunction<void(const FSCCommand&)> OnComplete = nullptr) override;
+
+	virtual void UpdateP4CLDescription() override;
+	virtual void UpdateP4CLDescriptionSynchronously() override;
+	virtual void DeleteShelvedFiles(TFunction<void(const FSCCommand&)> OnComplete = nullptr) override;
+	virtual void ReplaceShelvedFiles(TFunction<void(const FSCCommand&)> OnComplete = nullptr) override;
+	virtual void CreateShelvedFiles(TFunction<void(const FSCCommand&)> OnComplete = nullptr) override;
+	virtual void UpdateShelvedFiles(TArray<FString> InFiles, TFunction<void(const FSCCommand&)> OnComplete = nullptr) override;
+	virtual void CheckShelfIsUpToDate(TFunction<void(bool, TArray<FString>)> OnComplete) override;
+	virtual void EnsureShelfIsCurrent() override;
 	bool P4Tick(float DeltaTime);
 
-	bool IsP4OperationRunning(FName OperationName = FName());
-	void CancelP4Operations(FName OperationName = FName());
-
-	FOnCLDescriptionUpdated OnCLDescriptionUpdated;
-
-	TArray<FSourceControlChangelistStatePtr> GetOtherChangelistsStates();
-
-	const TArray<FString>& GetFilesDepotPaths(bool bForce = false);
-	const TArray<FString>& GetShelvedFilesDepotPaths(bool bForce = false);
+	virtual void CancelP4Operations() override;
 
 private:
 	mutable FCriticalSection Mutex;
@@ -118,31 +146,28 @@ private:
 	const FOnChangelistRefreshDelegate& CLRefreshCallback;
 
 	const FTSTicker::FDelegateHandle TickHandle;
-
-	TArray<TSharedRef<ISourceControlOperation>> ActiveP4Operations;
-
-	FSourceControlChangelistPtr ChangelistPtr = nullptr;
-	TArray<FSourceControlStateRef> FilesInCL;
-	TArray<FSourceControlStateRef> ShelvedFilesInCL;
-	TArray<FString> FilesDepotPaths;
-	TArray<FString> ShelvedFilesDepotPaths;
-	FSourceControlChangelistStatePtr ChangelistState = nullptr;
-	FText OriginalDescription;
-	FString CLDescription;
-	ISourceControlProvider* CachedSCCProvider;
+	const TSharedPtr<FSubmitToolServiceProvider> ServiceProvider;
 	const TSharedPtr<ISTSourceControlService> SourceControlService;
 
-	void FindInitialChangelistsAsync();
+	FChangelistData Changelist;
+	FString CLDescription;
+	bool bIsShelfReady = false;
+	bool bDiffTaskRunning = false;
+	TOptional<bool> BroadcastReadyIsValid;
+	TOptional<ETaskArea> BroadcastRefreshChangeType;
 
-	void FetchChangelistCallback(const FSourceControlOperationRef& UpdateOperation, ECommandResult::Type Result);
-	void RehydrateDataFromP4State();
-	bool AreCLDescriptionsIdentical() const;
-	void PrintFilesAndShelvedFiles();
+	UE::Tasks::TTask<TSharedRef<FSCCommand>> OpenedTask;
+	UE::Tasks::TTask<TSharedRef<FSCCommand>> DescribeTask;
+	UE::Tasks::TTask<FChangelistData> ParseChangelistTask;
+	UE::Tasks::FTask UpdateChangelistTask;
 
-	void PrintMessages(const FSourceControlResultInfo& ResultInfo) const;
-	void PrintErrorMessages(const FSourceControlResultInfo& ResultInfo) const;
-
-
+	void WaitForChangelistData();
+	FString ParseP4ChangesOutput(const FSCCRecord& InP4ChangeOutputRecords, const FString& InReplaceDescription);
+	void CacheChangelistData();
+	void UpdateCachedChangelistData();
+	void PrintFilesAndShelvedFiles() const;
+	TArray<FSCFileRef> ParseShelvedFilesFromP4(const FSCCommand& InCmd);
+	TMap<FString, FString> RunWhereCommandSync(TArray<FString>&& InDepotPaths);
 };
 
 Expose_TNameOf(FChangelistService);

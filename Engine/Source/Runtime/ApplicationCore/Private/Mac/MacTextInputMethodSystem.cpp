@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mac/MacTextInputMethodSystem.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "Mac/MacApplication.h"
 #include "Mac/MacWindow.h"
 #include "Mac/CocoaTextView.h"
@@ -137,7 +138,7 @@ void FMacTextInputMethodSystem::UnregisterContext(const TSharedRef<ITextInputMet
 	TWeakPtr<ITextInputMethodChangeNotifier>& NotifierRef = ContextMap[Context];
 	if(!NotifierRef.IsValid())
 	{
-		UE_LOG(LogMacTextInputMethodSystem, Error, TEXT("Unregistering a context failed when its registration couldn't be found."));
+		UE_LOGF(LogMacTextInputMethodSystem, Error, "Unregistering a context failed when its registration couldn't be found.");
 		return;
 	}
 	
@@ -157,7 +158,7 @@ void FMacTextInputMethodSystem::ActivateContext(const TSharedRef<ITextInputMetho
 	TWeakPtr<ITextInputMethodChangeNotifier>& NotifierRef = ContextMap[Context];
 	if(!NotifierRef.IsValid())
 	{
-		UE_LOG(LogMacTextInputMethodSystem, Error, TEXT("Activating a context failed when its registration couldn't be found."));
+		UE_LOGF(LogMacTextInputMethodSystem, Error, "Activating a context failed when its registration couldn't be found.");
 		return;
 	}
 	
@@ -186,7 +187,7 @@ void FMacTextInputMethodSystem::ActivateContext(const TSharedRef<ITextInputMetho
 	}
 	if(!bActivatedContext)
 	{
-		UE_LOG(LogMacTextInputMethodSystem, Error, TEXT("Activating a context failed when its window couldn't be found."));
+		UE_LOGF(LogMacTextInputMethodSystem, Error, "Activating a context failed when its window couldn't be found.");
 	}
 }
 
@@ -196,7 +197,7 @@ void FMacTextInputMethodSystem::DeactivateContext(const TSharedRef<ITextInputMet
 	TWeakPtr<ITextInputMethodChangeNotifier>& NotifierRef = ContextMap[Context];
 	if(!NotifierRef.IsValid())
 	{
-		UE_LOG(LogMacTextInputMethodSystem, Error, TEXT("Deactivating a context failed when its registration couldn't be found."));
+		UE_LOGF(LogMacTextInputMethodSystem, Error, "Deactivating a context failed when its registration couldn't be found.");
 		return;
 	}
 
@@ -232,7 +233,7 @@ void FMacTextInputMethodSystem::DeactivateContext(const TSharedRef<ITextInputMet
 	}
 	if(!bDeactivatedContext)
 	{
-		UE_LOG(LogMacTextInputMethodSystem, Error, TEXT("Deactivating a context failed when its window couldn't be found."));
+		UE_LOGF(LogMacTextInputMethodSystem, Error, "Deactivating a context failed when its window couldn't be found.");
 	}
 }
 
@@ -242,7 +243,7 @@ bool FMacTextInputMethodSystem::IsActiveContext(const TSharedRef<ITextInputMetho
 	const TWeakPtr<ITextInputMethodChangeNotifier>& NotifierRef = ContextMap[Context];
 	if(!NotifierRef.IsValid())
 	{
-		UE_LOG(LogMacTextInputMethodSystem, Error, TEXT("Checking for an active context failed when its registration couldn't be found."));
+		UE_LOGF(LogMacTextInputMethodSystem, Error, "Checking for an active context failed when its registration couldn't be found.");
 		return false;
 	}
 	

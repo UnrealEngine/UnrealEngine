@@ -6,7 +6,7 @@
 #include "MuR/MutableMath.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Platform.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
@@ -30,6 +30,7 @@
 #include "MuT/NodeScalarConstant.h"
 #include "MuT/NodeScalarCurve.h"
 #include "MuT/NodeScalarEnumParameter.h"
+#include "MuT/NodeScalarExternal.h"
 #include "MuT/NodeScalarMaterialBreak.h"
 #include "MuT/NodeScalarParameter.h"
 #include "MuT/NodeScalarSwitch.h"
@@ -109,6 +110,11 @@ namespace UE::Mutable::Private
 		{
 			const NodeScalarMaterialBreak* Table = static_cast<const NodeScalarMaterialBreak*>(Untyped.get());
 			GenerateScalar_MaterialBreak(result, Options, Table);
+		}
+		else if (Untyped->GetType() == NodeScalarExternal::GetStaticType())
+		{
+			const NodeScalarExternal* Node = static_cast<const NodeScalarExternal*>(Untyped.get());
+			GenerateScalar_External(result, Options, Node);
 		}
 		else
 		{
@@ -371,13 +377,13 @@ namespace UE::Mutable::Private
 
 		switch (Node->Operation)
 		{
-		case NodeScalarArithmeticOperation::AO_ADD: op->Operation = OP::ArithmeticArgs::ADD; break;
-		case NodeScalarArithmeticOperation::AO_SUBTRACT: op->Operation = OP::ArithmeticArgs::SUBTRACT; break;
-		case NodeScalarArithmeticOperation::AO_MULTIPLY: op->Operation = OP::ArithmeticArgs::MULTIPLY; break;
-		case NodeScalarArithmeticOperation::AO_DIVIDE: op->Operation = OP::ArithmeticArgs::DIVIDE; break;
+		case NodeScalarArithmeticOperation::AO_ADD: op->Operation = FOperation::ArithmeticArgs::ADD; break;
+		case NodeScalarArithmeticOperation::AO_SUBTRACT: op->Operation = FOperation::ArithmeticArgs::SUBTRACT; break;
+		case NodeScalarArithmeticOperation::AO_MULTIPLY: op->Operation = FOperation::ArithmeticArgs::MULTIPLY; break;
+		case NodeScalarArithmeticOperation::AO_DIVIDE: op->Operation = FOperation::ArithmeticArgs::DIVIDE; break;
 		default:
 			checkf(false, TEXT("Unknown arithmetic operation."));
-			op->Operation = OP::ArithmeticArgs::NONE;
+			op->Operation = FOperation::ArithmeticArgs::NONE;
 			break;
 		}
 
@@ -433,8 +439,8 @@ namespace UE::Mutable::Private
 	{
 		Ptr<ASTOpMaterialBreak> MaterialOp = new ASTOpMaterialBreak();
 
-		// Set the parameter name that this break node will generate
-		MaterialOp->ParameterName = Node->ParameterName;
+		// Set the key that identifies the break node parameter
+		MaterialOp->ParameterKey = Node->ParameterKey;
 
 		// Generate Material Source
 		FMaterialGenerationOptions MaterialSourceOptions;
@@ -445,6 +451,18 @@ namespace UE::Mutable::Private
 		MaterialOp->Type = EOpType::SC_MATERIAL_BREAK;
 
 		Result.op = MaterialOp;
+	}
+
+
+	void CodeGenerator::GenerateScalar_External(FScalarGenerationResult& Result, const FGenericGenerationOptions& InOptions, const Ptr<const NodeScalarExternal>& InNode)
+	{
+		FExternalGenerationOptions Options;
+		Options.ScalarOptions = InOptions;
+					
+		FExternalTask ExtensionResult = GenerateExternal(Options, InNode->Node);
+		WaitTask(ExtensionResult);
+
+		Result.op = ExtensionResult.GetResult().Op;
 	}
 
 

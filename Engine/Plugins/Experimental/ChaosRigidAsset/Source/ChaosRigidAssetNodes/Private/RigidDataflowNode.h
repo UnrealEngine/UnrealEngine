@@ -5,7 +5,7 @@
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowObjectInterface.h"
 #include "ShapeElemNodes.h"
-#include "DataflowAttachment.h"
+#include "Dataflow/DataflowAttachment.h"
 
 #include "RigidDataflowNode.generated.h"
 

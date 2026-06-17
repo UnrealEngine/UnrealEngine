@@ -22,7 +22,7 @@ namespace UE::PixelStreaming2Servers::Utils
 		IPlatformFile& FileManager = FPlatformFileManager::Get().GetPlatformFile();
 		if (!FileManager.FileExists(*ExecutableAbsPath))
 		{
-			UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Cannot start child process - the specified file did not exist. File=%s"), *ExecutableAbsPath);
+			UE_LOGF(LogPixelStreaming2Servers, Error, "Cannot start child process - the specified file did not exist. File=%ls", *ExecutableAbsPath);
 			return TSharedPtr<FMonitoredProcess>();
 		}
 
@@ -40,7 +40,7 @@ namespace UE::PixelStreaming2Servers::Utils
 			Args = FString::Printf(TEXT(" -- \"%s\" %s --nosudo"), *ExecutableAbsPath, *Args);
 			ExecutableAbsPath = TEXT("/bin/bash");
 #else
-			UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Unsupported platform for Pixel Streaming."));
+			UE_LOGF(LogPixelStreaming2Servers, Error, "Unsupported platform for Pixel Streaming.");
 			return TSharedPtr<FMonitoredProcess>();
 #endif
 		}
@@ -58,10 +58,10 @@ namespace UE::PixelStreaming2Servers::Utils
 		);
 		// Bind to output so we can capture the output in the log
 		ChildProcess->OnOutput().BindLambda([LogPrefix](FString Output) {
-			UE_LOG(LogPixelStreaming2Servers, Log, TEXT("%s - %s"), *LogPrefix, *Output);
+			UE_LOGF(LogPixelStreaming2Servers, Log, "%ls - %ls", *LogPrefix, *Output);
 		});
 		// Run the child process
-		UE_LOG(LogPixelStreaming2Servers, Log, TEXT("Launch child process - %s %s"), *ExecutableAbsPath, *Args);
+		UE_LOGF(LogPixelStreaming2Servers, Log, "Launch child process - %ls %ls", *ExecutableAbsPath, *Args);
 		ChildProcess->Launch();
 		return ChildProcess;
 	}
@@ -153,15 +153,13 @@ namespace UE::PixelStreaming2Servers::Utils
 			return false;
 		}
 
+#if PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC
 		// Now add the {ServerDirectoryName}/plaform_script/{os_specific_path}/{run_local.bat|sh}
 		OutAbsPath = OutAbsPath / ServerDirectoryName / TEXT("platform_scripts");
 #if PLATFORM_WINDOWS
 		OutAbsPath = OutAbsPath / TEXT("cmd") / TEXT("run_local.bat");
-#elif PLATFORM_LINUX || PLATFORM_MAC
-		OutAbsPath = OutAbsPath / TEXT("bash") / TEXT("run_local.sh");
 #else
-		UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Unsupported platform for Pixel Streaming scripts."));
-		return false;
+		OutAbsPath = OutAbsPath / TEXT("bash") / TEXT("run_local.sh");
 #endif
 
 		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -169,6 +167,9 @@ namespace UE::PixelStreaming2Servers::Utils
 		{
 			return true;
 		}
+#else
+		UE_LOGF(LogPixelStreaming2Servers, Error, "Unsupported platform for Pixel Streaming scripts.");
+#endif
 		return false;
 	}
 
@@ -177,7 +178,7 @@ namespace UE::PixelStreaming2Servers::Utils
 		FString OutScriptPath;
 		if (bSkipIfPresent && GetDownloadedServer(OutScriptPath, FString(TEXT("SignallingWebServer"))))
 		{
-			UE_LOG(LogPixelStreaming2Servers, Log, TEXT("Found pixel streaming servers, skipping download."));
+			UE_LOGF(LogPixelStreaming2Servers, Log, "Found pixel streaming servers, skipping download.");
 			// empty process
 			return TSharedPtr<FMonitoredProcess>();
 		}
@@ -186,22 +187,23 @@ namespace UE::PixelStreaming2Servers::Utils
 
 		if (!bHasWebServersDir)
 		{
-			UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Could not download ps servers, no PixelStreaming2/Resources/WebServers directory found."));
+			UE_LOGF(LogPixelStreaming2Servers, Error, "Could not download ps servers, no PixelStreaming2/Resources/WebServers directory found.");
 		}
 
+#if PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC
 		FString Args = TEXT("");
 
 #if PLATFORM_WINDOWS
 		OutScriptPath = OutScriptPath / TEXT("get_ps_servers.bat");
-#elif PLATFORM_LINUX || PLATFORM_MAC
-		OutScriptPath = OutScriptPath / TEXT("get_ps_servers.sh");
 #else
-		UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Unsupported platform for Pixel Streaming scripts."));
+		OutScriptPath = OutScriptPath / TEXT("get_ps_servers.sh");
+#endif
+		return LaunchChildProcess(OutScriptPath, Args, FString(TEXT("Download ps servers")), true /*bRunAsScript*/);
+#else
+		UE_LOGF(LogPixelStreaming2Servers, Error, "Unsupported platform for Pixel Streaming scripts.");
 		// empty process
 		return TSharedPtr<FMonitoredProcess>();
 #endif
-
-		return LaunchChildProcess(OutScriptPath, Args, FString(TEXT("Download ps servers")), true /*bRunAsScript*/);
 	}
 
 	bool PopulateCirrusEndPoints(FLaunchArgs& InLaunchArgs, TMap<EEndpoint, FURL>& OutEndPoints)
@@ -291,7 +293,7 @@ namespace UE::PixelStreaming2Servers::Utils
 		bool	bSerialized = FJsonSerializer::Serialize(JSONObj.ToSharedRef(), JsonWriter);
 		if (!bSerialized)
 		{
-			UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Failed to stringify JSON object."));
+			UE_LOGF(LogPixelStreaming2Servers, Error, "Failed to stringify JSON object.");
 		}
 		return Res;
 	}

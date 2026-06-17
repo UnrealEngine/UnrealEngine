@@ -7,12 +7,12 @@ public class NetworkPredictionTestsTarget : TestTargetRules
 {
 	public NetworkPredictionTestsTarget(TargetInfo Target) : base(Target)
 	{
-		bCompileAgainstEngine = true;
-		bCompileAgainstApplicationCore = true;
-		bUsesSlate = false;
-
+		bTestsRequireEngine = true;
+		bTestsRequireApplicationCore = true;
 		bUsePlatformFileStub = true;
 		bMockEngineDefaults = true;
+
+		bUsesSlate = false;
 
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 	}

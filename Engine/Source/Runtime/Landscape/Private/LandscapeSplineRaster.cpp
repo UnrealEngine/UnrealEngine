@@ -184,14 +184,14 @@ private:
 		FTextureSource& TextureSource = InLayerInfo->GetSplineFalloffModulationTexture()->Source;
 		if (!TextureSource.IsValid() || !TextureSource.GetMipImage(Image, /*MipIndex = */0))
 		{
-			UE_LOG(LogLandscape, Error, TEXT("Invalid source data for spline falloff modulation texture (%s) of layer %s. Alpha modulation will be disabled."),
+			UE_LOGF(LogLandscape, Error, "Invalid source data for spline falloff modulation texture (%ls) of layer %ls. Alpha modulation will be disabled.",
 				*InLayerInfo->GetSplineFalloffModulationTexture()->GetPathName(), *InLayerInfo->GetLayerName().ToString());
 			return false;
 		}
 
 		if ((TextureSource.GetSizeX() * TextureSource.GetSizeY()) <= 0)
 		{
-			UE_LOG(LogLandscape, Error, TEXT("Invalid source data for spline falloff modulation texture (%s) of layer %s: incorrect texture size (%i x %i). Alpha modulation will be disabled."),
+			UE_LOGF(LogLandscape, Error, "Invalid source data for spline falloff modulation texture (%ls) of layer %ls: incorrect texture size (%lli x %lli). Alpha modulation will be disabled.",
 				*InLayerInfo->GetSplineFalloffModulationTexture()->GetPathName(), *InLayerInfo->GetLayerName().ToString(), TextureSource.GetSizeX(), TextureSource.GetSizeY());
 			return false;
 		}
@@ -200,7 +200,7 @@ private:
 		const FTextureSourceFormatInfo& FormatInfo = GTextureSourceFormats[Format];
 		if ((int32)InLayerInfo->GetSplineFalloffModulationColorMask() >= FormatInfo.NumComponents)
 		{
-			UE_LOG(LogLandscape, Error, TEXT("Invalid color mask (%s) for spline falloff modulation texture (%s) of layer %s: the texture only has %i channel(s) available. Alpha modulation will be disabled."),
+			UE_LOGF(LogLandscape, Error, "Invalid color mask (%ls) for spline falloff modulation texture (%ls) of layer %ls: the texture only has %i channel(s) available. Alpha modulation will be disabled.",
 				*UEnum::GetValueAsString(InLayerInfo->GetSplineFalloffModulationColorMask()), *InLayerInfo->GetSplineFalloffModulationTexture()->GetPathName(), *InLayerInfo->GetLayerName().ToString(), FormatInfo.NumComponents);
 			return false;
 		}
@@ -212,8 +212,8 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogLandscape, Warning, TEXT("Invalid tiling for spline falloff modulation texture of layer %s. Alpha modulation will be disabled."),
-				*InLayerInfo->GetLayerName().ToString(), Tiling);
+			UE_LOGF(LogLandscape, Warning, "Invalid tiling for spline falloff modulation texture of layer %ls. Alpha modulation will be disabled.",
+				*InLayerInfo->GetLayerName().ToString());
 			return false;
 		}
 
@@ -485,10 +485,7 @@ void RasterizeControlPointAlpha(int32& MinX, int32& MinY, int32& MaxX, int32& Ma
 		Rasterizer.DrawTriangle(FalloffRight0, Left1, FalloffLeft1, FalloffRight0Pos, Left1Pos, FalloffLeft1Pos, false);
 	}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	LandscapeEdit.SetAlphaData(LayerInfo, MinX, MinY, MaxX, MaxY, Data.GetData(), /*Stride = */0, ELandscapeLayerPaintingRestriction::None, 
-		/*bWeightAdjust = */(LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending), /*bTotalWeightAdjust = */false);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	LandscapeEdit.SetAlphaData(LayerInfo, MinX, MinY, MaxX, MaxY, Data.GetData(), /*Stride = */0, ELandscapeLayerPaintingRestriction::None);
 
 	LandscapeEdit.GetComponentsInRegion(MinX, MinY, MaxX, MaxY, &ModifiedComponents);
 }
@@ -611,10 +608,8 @@ void RasterizeSegmentAlpha(int32& MinX, int32& MinY, int32& MaxX, int32& MaxY, F
 		Rasterizer.DrawTriangle(FalloffRight0, Right1, FalloffRight1, FalloffRight0Pos, Right1Pos, FalloffRight1Pos, false);
 	}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	LandscapeEdit.SetAlphaData(LayerInfo, MinX, MinY, MaxX, MaxY, Data.GetData(), /*Stride = */0, ELandscapeLayerPaintingRestriction::None, 
-		/*bWeightAdjust = */(LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending), /*bTotalWeightAdjust = */false);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	LandscapeEdit.SetAlphaData(LayerInfo, MinX, MinY, MaxX, MaxY, Data.GetData(), /*Stride = */0, ELandscapeLayerPaintingRestriction::None);
+
 	LandscapeEdit.GetComponentsInRegion(MinX, MinY, MaxX, MaxY, &ModifiedComponents);
 }
 
@@ -687,7 +682,6 @@ bool ULandscapeInfo::ApplySplinesInternal(TScriptInterface<ILandscapeSplineInter
 	FLandscapeDoNotDirtyScope DoNotDirtyScope(LandscapeEdit, !bMarkPackageDirty);
 	TSet<ULandscapeComponent*> ModifiedComponents;
 	
-
 	for (const ULandscapeSplineControlPoint* ControlPoint : SplineComponent->ControlPoints)
 	{
 		if (ControlPoint->GetPoints().Num() < 2)
@@ -698,10 +692,10 @@ bool ULandscapeInfo::ApplySplinesInternal(TScriptInterface<ILandscapeSplineInter
 		FBox ControlPointBounds = ControlPoint->GetBounds();
 		ControlPointBounds = ControlPointBounds.TransformBy(SplineToLandscape.ToMatrixWithScale());
 
-		int32 MinX = FMath::CeilToInt32(ControlPointBounds.Min.X);
-		int32 MinY = FMath::CeilToInt32(ControlPointBounds.Min.Y);
-		int32 MaxX = FMath::FloorToInt32(ControlPointBounds.Max.X);
-		int32 MaxY = FMath::FloorToInt32(ControlPointBounds.Max.Y);
+		int32 MinX = FMath::FloorToInt32(ControlPointBounds.Min.X);
+		int32 MinY = FMath::FloorToInt32(ControlPointBounds.Min.Y);
+		int32 MaxX = FMath::CeilToInt32(ControlPointBounds.Max.X);
+		int32 MaxY = FMath::CeilToInt32(ControlPointBounds.Max.Y);
 
 		MinX = FMath::Max(MinX, LandscapeMinX);
 		MinY = FMath::Max(MinY, LandscapeMinY);
@@ -764,10 +758,10 @@ bool ULandscapeInfo::ApplySplinesInternal(TScriptInterface<ILandscapeSplineInter
 		FBox SegmentBounds = Segment->GetBounds();
 		SegmentBounds = SegmentBounds.TransformBy(SplineToLandscape.ToMatrixWithScale());
 
-		int32 MinX = FMath::CeilToInt32(SegmentBounds.Min.X);
-		int32 MinY = FMath::CeilToInt32(SegmentBounds.Min.Y);
-		int32 MaxX = FMath::FloorToInt32(SegmentBounds.Max.X);
-		int32 MaxY = FMath::FloorToInt32(SegmentBounds.Max.Y);
+		int32 MinX = FMath::FloorToInt32(SegmentBounds.Min.X);
+		int32 MinY = FMath::FloorToInt32(SegmentBounds.Min.Y);
+		int32 MaxX = FMath::CeilToInt32(SegmentBounds.Max.X);
+		int32 MaxY = FMath::CeilToInt32(SegmentBounds.Max.Y);
 
 		MinX = FMath::Max(MinX, LandscapeMinX);
 		MinY = FMath::Max(MinY, LandscapeMinY);
@@ -870,10 +864,10 @@ namespace LandscapeSplineRaster
 
 		SegmentBounds = SegmentBounds.TransformBy(SplineToLandscape.ToMatrixWithScale());
 
-		int32 MinX = FMath::CeilToInt32(SegmentBounds.Min.X);
-		int32 MinY = FMath::CeilToInt32(SegmentBounds.Min.Y);
-		int32 MaxX = FMath::FloorToInt32(SegmentBounds.Max.X);
-		int32 MaxY = FMath::FloorToInt32(SegmentBounds.Max.Y);
+		int32 MinX = FMath::FloorToInt32(SegmentBounds.Min.X);
+		int32 MinY = FMath::FloorToInt32(SegmentBounds.Min.Y);
+		int32 MaxX = FMath::CeilToInt32(SegmentBounds.Max.X);
+		int32 MaxY = FMath::CeilToInt32(SegmentBounds.Max.Y);
 
 		MinX = FMath::Max(MinX, LandscapeMinX);
 		MinY = FMath::Max(MinY, LandscapeMinY);

@@ -25,14 +25,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = MoveBrush, meta = (DisplayName = "Falloff", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float Falloff = 0.5;
 
-	/** Depth of Brush into surface along view ray */
-	UPROPERTY(EditAnywhere, Category = MoveBrush, meta = (UIMin = "-0.5", UIMax = "0.5", ClampMin = "-1.0", ClampMax = "1.0"))
-	float Depth = 0;
-
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
-	virtual float GetDepth() override { return Depth; }
 	virtual bool SupportsStrengthPressure() override { return true; }
 
 	/** Axis filters restrict mesh movement to World X/Y/Z axes */
@@ -43,14 +38,19 @@ public:
 
 class FMoveBrushOp : public FMeshSculptBrushOp
 {
+private:	
+	FSculptBrushStamp FirstStamp;
+	
 public:
+	
+	virtual void BeginStroke(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, const TArray<int32>& InitialVertices) override
+	{
+		FirstStamp = Stamp;
+	};
 
 	virtual void ApplyStamp(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut) override
 	{
-		const FVector3d& StampPos = Stamp.LocalFrame.Origin;
-
-		double UsePower = Stamp.Power;
-		FVector3d MoveVec = Stamp.LocalFrame.Origin - Stamp.PrevLocalFrame.Origin;
+		FVector3d MoveVec = Stamp.LocalFrame.Origin - FirstStamp.LocalFrame.Origin;
 		
 		UMoveBrushOpProps* Props = GetPropertySetAs<UMoveBrushOpProps>();
 
@@ -58,12 +58,12 @@ public:
 		// that world vector to local space
 		if (Props->AxisFilters.AnyAxisFiltered())
 		{
-			FVector3d WorldMoveVec = Stamp.WorldFrame.Origin - Stamp.PrevWorldFrame.Origin;
+			FVector3d WorldMoveVec = Stamp.WorldFrame.Origin - FirstStamp.WorldFrame.Origin;
 			WorldMoveVec = MoveVec.Length() * UE::Geometry::Normalized(WorldMoveVec);		// apply local space scaling
 			WorldMoveVec.X = (Props->AxisFilters.bAxisX) ? WorldMoveVec.X : 0;
 			WorldMoveVec.Y = (Props->AxisFilters.bAxisY) ? WorldMoveVec.Y : 0;
 			WorldMoveVec.Z = (Props->AxisFilters.bAxisZ) ? WorldMoveVec.Z : 0;
-			MoveVec = Stamp.LocalFrame.FromFrameVector(Stamp.WorldFrame.ToFrameVector(WorldMoveVec));
+			MoveVec = FirstStamp.LocalFrame.FromFrameVector(FirstStamp.WorldFrame.ToFrameVector(WorldMoveVec));
 		}
 
 		ParallelFor(Vertices.Num(), [&](int32 k)
@@ -71,7 +71,7 @@ public:
 			int32 VertIdx = Vertices[k];
 			FVector3d OrigPos = Mesh->GetVertex(VertIdx);
 
-			double Falloff = GetFalloff().Evaluate(Stamp, OrigPos);
+			double Falloff = GetFalloff().Evaluate(FirstStamp, OrigPos);
 
 			FVector3d NewPos = OrigPos + Falloff * MoveVec;
 			NewPositionsOut[k] = NewPos;
@@ -87,5 +87,15 @@ public:
 	virtual bool IgnoreZeroMovements() const override
 	{
 		return true;
+	}
+
+	virtual EROIUpdateType GetROIUpdateType() const override
+	{
+		return EROIUpdateType::UseInitial;
+	}
+
+	virtual EStampInputMeshType GetStampInputMeshType() const override
+	{
+		return EStampInputMeshType::BaseMesh;
 	}
 };

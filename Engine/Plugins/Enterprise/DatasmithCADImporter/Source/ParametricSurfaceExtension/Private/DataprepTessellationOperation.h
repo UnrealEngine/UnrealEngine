@@ -16,7 +16,6 @@ namespace CADLibrary
 }
 struct FMeshDescription;
 class UDatasmithParametricSurfaceData;
-class UDatasmithStaticMeshCADImportData;
 
 UCLASS(Experimental, Category = MeshOperation, Meta = (DisplayName="Datasmith Tessellation", ToolTip = "For each static mesh to process, retessellate the mesh if the object contains the required data") )
 class UDataprepTessellationOperation : public UDataprepOperation

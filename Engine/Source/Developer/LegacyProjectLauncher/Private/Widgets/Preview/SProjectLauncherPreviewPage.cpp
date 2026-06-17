@@ -810,6 +810,8 @@ void SProjectLauncherPreviewPage::Tick( const FGeometry& AllottedGeometry, const
 /* SProjectLauncherDevicesSelector implementation
  *****************************************************************************/
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 void SProjectLauncherPreviewPage::RefreshDeviceProxyList( )
 {
 	DeviceProxyList.Reset();
@@ -1184,5 +1186,6 @@ EVisibility SProjectLauncherPreviewPage::HandleValidationErrorIconVisibility( EL
 	return EVisibility::Collapsed;
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

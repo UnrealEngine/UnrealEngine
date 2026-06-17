@@ -34,7 +34,7 @@ namespace BuildStatisticManager
 			double ScopeTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles() - StartTime);
 			StatisticData.TotalTime += ScopeTime;
 			StatisticData.Counter += 1;
-			UE_LOG(LogMeshDescriptionBuildStatistic, Log, TEXT("%s: %f seconds - Counter: %d - Total Time: %f"), *TimerDescription, ScopeTime, StatisticData.Counter, StatisticData.TotalTime);
+			UE_LOGF(LogMeshDescriptionBuildStatistic, Log, "%ls: %f seconds - Counter: %d - Total Time: %f", *TimerDescription, ScopeTime, StatisticData.Counter, StatisticData.TotalTime);
 		}
 	private:
 		FString TimerDescription;

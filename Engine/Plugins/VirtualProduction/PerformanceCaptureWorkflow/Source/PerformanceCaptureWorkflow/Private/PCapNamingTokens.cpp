@@ -31,7 +31,7 @@ void UPCapNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens)
 				return FText::FromString(Context->SessionTemplate->SessionName);
 			}
 
-			UE_LOG(LogPCap, Verbose, TEXT("Attempted to evaluate token but no valid context is available."));
+			UE_LOGF(LogPCap, Verbose, "Attempted to evaluate token but no valid context is available.");
 			
 			return FText::GetEmpty();
 		})
@@ -47,7 +47,7 @@ void UPCapNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens)
 				return FText::FromString(Context->SessionTemplate->SessionToken.Output);
 			}
 
-			UE_LOG(LogPCap, Verbose, TEXT("Attempted to evaluate token but no valid context is available."));
+			UE_LOGF(LogPCap, Verbose, "Attempted to evaluate token but no valid context is available.");
 			
 			return FText::GetEmpty();
 		})
@@ -64,7 +64,7 @@ void UPCapNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens)
 				
 			}
 
-			UE_LOG(LogPCap, Verbose, TEXT("Attempted to evaluate token but no valid context is available."));
+			UE_LOGF(LogPCap, Verbose, "Attempted to evaluate token but no valid context is available.");
 
 			return FText::GetEmpty();
 		})
@@ -80,7 +80,7 @@ void UPCapNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens)
 				return FText::FromString(Context->SessionTemplate->TemplateRootFolder.Path);
 			}
 
-			UE_LOG(LogPCap, Verbose, TEXT("Attempted to evaluate token but no valid context is available."));
+			UE_LOGF(LogPCap, Verbose, "Attempted to evaluate token but no valid context is available.");
 
 			return FText::GetEmpty();
 		})
@@ -95,7 +95,7 @@ void UPCapNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens)
 			{
 				return FText::FromString(Context->SessionTemplate->SessionFolder.FolderPathOutput);
 			}
-			UE_LOG(LogPCap, Verbose, TEXT("Attempted to evaluate token but no valid context is available."));
+			UE_LOGF(LogPCap, Verbose, "Attempted to evaluate token but no valid context is available.");
 
 			return FText::GetEmpty();
 			

@@ -1,36 +1,39 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GenericPlatform/GenericPlatformCrashContext.h"
-#include "HAL/PlatformTime.h"
-#include "HAL/PlatformStackWalk.h"
-#include "Misc/Char.h"
-#include "Misc/Parse.h"
-#include "Misc/FileHelper.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Paths.h"
-#include "Internationalization/Culture.h"
-#include "Misc/Optional.h"
-#include "Internationalization/Internationalization.h"
-#include "Misc/Guid.h"
-#include "Misc/SecureHash.h"
-#include "Containers/Ticker.h"
 #include "Containers/StringFwd.h"
-#include "Misc/ConfigCacheIni.h"
-#include "Misc/CoreDelegates.h"
-#include "Misc/Fork.h"
-#include "Misc/App.h"
-#include "Misc/EngineVersion.h"
-#include "Misc/EngineBuildSettings.h"
-#include "Misc/OutputDeviceRedirector.h"
-#include "Misc/ScopeLock.h"
-#include "Stats/Stats.h"
+#include "Containers/Ticker.h"
+#include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformOutputDevices.h"
+#include "HAL/PlatformStackWalk.h"
+#include "HAL/PlatformTime.h"
+#include "Internationalization/Culture.h"
+#include "Internationalization/Internationalization.h"
 #include "Internationalization/Regex.h"
 #include "Internationalization/TextLocalizationManager.h"
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
-#include "HAL/FileManager.h"
-#include "HAL/PlatformOutputDevices.h"
-#include "HAL/PlatformFileManager.h"
+#include "Misc/App.h"
+#include "Misc/Char.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/EngineBuildSettings.h"
+#include "Misc/EngineVersion.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Fork.h"
+#include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "Misc/OutputDeviceArchiveWrapper.h"
+#include "Misc/OutputDeviceHelper.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
+#include "Misc/SecureHash.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
+#include "Stats/Stats.h"
 
 #ifndef NOINITCRASHREPORTER
 #define NOINITCRASHREPORTER 0
@@ -48,6 +51,65 @@
 DEFINE_LOG_CATEGORY_STATIC(LogCrashContext, Display, All);
 
 extern CORE_API bool GIsGPUCrashed;
+
+static TAutoConsoleVariable<bool> CVarTraceSnapshotOnCrash(
+	TEXT("CrashContext.TraceSnapshotOnCrash"),
+	false,
+	TEXT("Execute a trace snapshot and include in the crash report."),
+	ECVF_ReadOnly
+);
+
+static TAutoConsoleVariable<int32> CVarTraceSnapshotOnCrashTailSize(
+	TEXT("CrashContext.TraceSnapshotOnCrashTailSize"),
+	0,
+	TEXT("Max limit of tail size to write to snapshot. Zero indicates no limit."),
+	ECVF_ReadOnly
+);
+
+static bool GCrashContextFormatEarlyCrashLog = false;
+static FAutoConsoleVariableRef CVarCrashContextFormatEarlyCrashLog(
+	TEXT("CrashContext.FormatEarlyCrashLog"),
+	GCrashContextFormatEarlyCrashLog,
+	TEXT("If true, log lines written to the crash report log will include timestamps and category tags,	matching the format of the on-disk log.\n"
+		"Only affects crashes that occur before log output devices are fully initialized, i.e. before the log backlog is disabled. (default = false)"),
+	ECVF_Default
+);
+
+/**
+* Output device used to write the file log's backlog in the case of an early crash before the file log is ready.
+*/
+class FCrashBacklogOutputDevice : public FOutputDevice
+{
+public:
+	FCrashBacklogOutputDevice(FArchive* InArchive)
+		: LogAr(InArchive)
+	{
+		check(InArchive);
+	}
+
+	// FOutputDevice interface
+	CORE_API void Flush()
+	{
+		LogAr->Flush();
+	}
+
+	CORE_API void Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category)
+	{
+		Serialize(Data, Verbosity, Category, -1.0);
+	}
+
+	CORE_API void Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category, const double Time)
+	{
+		if (Verbosity != ELogVerbosity::SetColor)
+		{
+			FOutputDeviceHelper::FormatCastAndSerializeLine(*LogAr, Data, Verbosity, Category, Time, bSuppressEventTag, bAutoEmitLineTerminator);
+		}
+	}
+	// End of FOutputDevice interface
+
+private:
+	FArchive* LogAr;
+};
 
 /**
  * A function-like type that creates a TStringBuilder to xml-escape a string
@@ -302,6 +364,7 @@ FGameDataSetDelegate FGenericCrashContext::OnGameDataSet;
 
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
 FAdditionalCrashContextDelegate FGenericCrashContext::AdditionalCrashContextDelegate;
+FAdditionalCrashContextDelegateEx FGenericCrashContext::AdditionalCrashContextDelegateEx;
 #endif //WITH_ADDITIONAL_CRASH_CONTEXTS
 
 namespace NCached
@@ -365,7 +428,10 @@ void FGenericCrashContext::Initialize()
 #endif
 	Symbols = FString::Printf(TEXT("%s-%s-%s"), *Symbols, FPlatformMisc::GetUBTPlatform(), NCached::Session.BuildConfigurationName).Replace(TEXT("+"), TEXT("*"));
 #ifdef UE_BUILD_FLAVOR
-	Symbols = FString::Printf(TEXT("%s-%s"), *Symbols, *FString(UE_BUILD_FLAVOR));
+	const FString BuildFlavor(UE_BUILD_FLAVOR);
+	Symbols = FString::Printf(TEXT("%s-%s"), *Symbols, *BuildFlavor);
+#else
+	const FString BuildFlavor;
 #endif
 	NCached::Set(NCached::Session.SymbolsLabel, *Symbols);
 	if (Symbols.Len() >= UE_ARRAY_COUNT(NCached::Session.SymbolsLabel))
@@ -431,7 +497,7 @@ void FGenericCrashContext::Initialize()
 
 	// Create a unique base guid for bug report ids
 	const FString GuidRoot = GenerateNewCrashGuidBase();
-	UE_LOG(LogInit, Log, TEXT("Session CrashGUID >====================================================\n         Session CrashGUID >   %s\n         Session CrashGUID >===================================================="), *GuidRoot);
+	UE_LOGF(LogInit, Log, "Session CrashGUID >====================================================\n         Session CrashGUID >   %ls\n         Session CrashGUID >====================================================", *GuidRoot);
 	if (FInternationalization::IsAvailable())
 	{
 		FInternationalization& Internationalization = FInternationalization::Get();
@@ -472,7 +538,7 @@ void FGenericCrashContext::Initialize()
 	{
 		if (InParams.bSetGameNameSuffix)
 		{
-			NCached::Set(NCached::Session.GameName, *(FString(TEXT("UE-")) + FApp::GetProjectName() + InParams.GameNameSuffix));
+			NCached::Set(NCached::Session.GameName, *(FString("UE-") + FApp::GetProjectName() + InParams.GameNameSuffix));
 		}
 		if (InParams.SendUnattendedBugReports.IsSet())
 		{
@@ -485,7 +551,7 @@ void FGenericCrashContext::Initialize()
 		SerializeTempCrashContextToFile();
 	});
 
-	FCoreDelegates::OnPostEngineInit.AddLambda([] 
+	FCoreDelegates::GetOnPostEngineInit().AddLambda([] 
 	{
 		// IsEditor global have been properly initialized here.
 		NCached::Set(NCached::Session.EngineMode, FGenericPlatformMisc::GetEngineMode());
@@ -502,16 +568,18 @@ void FGenericCrashContext::Initialize()
 	{
 		if (Role == EForkProcessRole::Child)
 		{
-			UE_LOG(LogCrashContext, VeryVerbose, TEXT("Updating forked child Session ProcessID: %u -> %u"), NCached::Session.ProcessId, FPlatformProcess::GetCurrentProcessId());
+			UE_LOGF(LogCrashContext, VeryVerbose, "Updating forked child Session ProcessID: %u -> %u", NCached::Session.ProcessId, FPlatformProcess::GetCurrentProcessId());
 
 			NCached::Session.ProcessId = FPlatformProcess::GetCurrentProcessId();
 
 			// Generate a new unique CrashGuidBase for this child
 			const FString GuidRoot = GenerateNewCrashGuidBase();
-			UE_LOG(LogInit, Log, TEXT("Session CrashGUID >====================================================\n                                       Session CrashGUID >   %s\n                                       Session CrashGUID >===================================================="), *GuidRoot);			
+			UE_LOGF(LogInit, Log, "Session CrashGUID >====================================================\n                                       Session CrashGUID >   %ls\n                                       Session CrashGUID >====================================================", *GuidRoot);			
 			SerializeTempCrashContextToFile();
 		}
 	});
+
+	SetEngineData(TEXT("BuildFlavor"), BuildFlavor);
 
 	// Store some additional info in the generic maps if it is available
 	if (const TCHAR* BuildURL = FApp::GetBuildURL())
@@ -625,7 +693,7 @@ void FGenericCrashContext::CopySharedCrashContext(FSharedCrashContext& Dst)
 	FMemory::Memcpy(Dst.SessionContext, NCached::Session);
 	FMemory::Memcpy(Dst.UserSettings, NCached::UserSettings);
 
-	FStringBuilderBase DynamicDataBuilder;
+	TStringBuilder<0> DynamicDataBuilder;
 	DynamicDataBuilder.Reserve(CR_MAX_DYNAMIC_BUFFER_CHARS);
 
 	Dst.EnabledPluginsOffset = (uint32)DynamicDataBuilder.Len();
@@ -696,18 +764,33 @@ void FGenericCrashContext::InitializeFromConfig()
 	PurgeOldCrashConfig();
 
 	const bool bForceGetSection = false;
-	const FConfigSection* CRCConfigSection = GConfig->GetSection(ConfigSectionName, bForceGetSection, GEngineIni);
+	FConfigFile CrashConfigFile;
 
-	if (CRCConfigSection != nullptr)
+	if (const FConfigSection* CRCConfigSection = GConfig->GetSection(ConfigSectionName, bForceGetSection, GEngineIni))
 	{
 		// Create a config file and save to a temp location. This file will be copied to
 		// the crash folder for all crash reports create by this session.
-		FConfigFile CrashConfigFile;
 
 		FConfigSection CRCConfigSectionCopy(*CRCConfigSection);
 		CrashConfigFile.Add(ConfigSectionName, CRCConfigSectionCopy);
 
 		CrashConfigFile.Dirty = true;
+	}
+
+#if WITH_EDITOR
+	if (const FConfigSection* CRCEConfigSection = GConfig->GetSection(ConfigSectionName, bForceGetSection, GEditorIni))
+	{
+		for (FConfigSection::TConstIterator ConfigValueIt(*CRCEConfigSection); ConfigValueIt; ++ConfigValueIt)
+		{
+			CrashConfigFile.SetInSection(ConfigSectionName, ConfigValueIt.Key(), ConfigValueIt.Value().GetValue());
+		}
+
+		CrashConfigFile.Dirty = true;
+	}
+#endif
+
+	if (CrashConfigFile.Dirty)
+	{
 		CrashConfigFile.Write(FString(GetCrashConfigFilePath()));
 	}
 
@@ -973,7 +1056,7 @@ void FGenericCrashContext::SerializeSessionContext(FString& Buffer)
 	// Add misc stats.
 	AddCrashPropertyInternal(Buffer, TEXT("Misc.NumberOfCores"), NCached::Session.NumberOfCores);
 	AddCrashPropertyInternal(Buffer, TEXT("Misc.NumberOfCoresIncludingHyperthreads"), NCached::Session.NumberOfCoresIncludingHyperthreads);
-	AddCrashPropertyInternal(Buffer, TEXT("Misc.Is64bitOperatingSystem"), (int32) FPlatformMisc::Is64bitOperatingSystem());
+	AddCrashPropertyInternal(Buffer, TEXT("Misc.Is64bitOperatingSystem"), 1);
 
 	AddCrashPropertyInternal(Buffer, TEXT("Misc.CPUVendor"), NCached::Session.CPUVendor);
 	AddCrashPropertyInternal(Buffer, TEXT("Misc.CPUBrand"), NCached::Session.CPUBrand);
@@ -1192,6 +1275,19 @@ void FGenericCrashContext::AddPlatformSpecificProperties() const
 	// @see FWindowsPlatformCrashContext::AddPlatformSpecificProperties
 }
 
+bool FGenericCrashContext::ShouldIncludeInPortableCallStackHash(const FCrashStackFrame& Frame) const
+{
+	// This may allocate if its the first time calling into this function
+	static const TCHAR* ExeName = FPlatformProcess::ExecutableName();
+
+	// We dont want this to be thrown into an FString as it will alloc memory
+	const TCHAR* UEEditorName = TEXT("UnrealEditor");
+
+	// If we are our own module or our module contains UnrealEditor we assume we own these. We cannot depend on offsets of system libs
+	// as they may have different versions
+	return Frame.ModuleName == ExeName || Frame.ModuleName.Contains(UEEditorName);
+}
+
 void FGenericCrashContext::AddPortableCallStackHash() const
 {
 	if (CallStack.Num() == 0)
@@ -1200,20 +1296,12 @@ void FGenericCrashContext::AddPortableCallStackHash() const
 		return;
 	}
 
-	// This may allocate if its the first time calling into this function
-	const TCHAR* ExeName = FPlatformProcess::ExecutableName();
-
-	// We dont want this to be thrown into an FString as it will alloc memory
-	const TCHAR* UEEditorName = TEXT("UnrealEditor");
-
 	FSHA1 Sha;
 	FSHAHash Hash;
 
 	for (TArray<FCrashStackFrame>::TConstIterator It(CallStack); It; ++It)
 	{
-		// If we are our own module or our module contains UnrealEditor we assume we own these. We cannot depend on offsets of system libs
-		// as they may have different versions
-		if (It->ModuleName == ExeName || It->ModuleName.Contains(UEEditorName))
+		if (ShouldIncludeInPortableCallStackHash(*It))
 		{
 			Sha.Update(reinterpret_cast<const uint8*>(&It->Offset), sizeof(It->Offset));
 		}
@@ -1468,7 +1556,7 @@ void FGenericCrashContext::SetEngineData(const FString& Key, const FString& Valu
 		{
 			if (NCached::EngineData.Find(Key))
 			{
-				UE_LOG(LogCrashContext, VeryVerbose, TEXT("FGenericCrashContext::SetEngineData(%s, <RemoveKey>)"), *Key);
+				UE_LOGF(LogCrashContext, VeryVerbose, "FGenericCrashContext::SetEngineData(%ls, <RemoveKey>)", *Key);
 			}
 		});
 		NCached::EngineData.Remove(Key);
@@ -1480,7 +1568,7 @@ void FGenericCrashContext::SetEngineData(const FString& Key, const FString& Valu
 		{
 			if (OldVal != Value)
 			{
-				UE_LOG(LogCrashContext, VeryVerbose, TEXT("FGenericCrashContext::SetEngineData(%s, %s)"), *Key, *Value);
+				UE_LOGF(LogCrashContext, VeryVerbose, "FGenericCrashContext::SetEngineData(%ls, %ls)", *Key, *Value);
 			}
 		});
 		OldVal = Value;
@@ -1524,7 +1612,7 @@ void FGenericCrashContext::SetGameData(const FString& Key, const FString& Value)
 		{
 			if (NCached::GameData.Find(Key))
 			{
-				UE_LOG(LogCrashContext, VeryVerbose, TEXT("FGenericCrashContext::SetGameData(%s, <RemoveKey>)"), *Key);
+				UE_LOGF(LogCrashContext, VeryVerbose, "FGenericCrashContext::SetGameData(%ls, <RemoveKey>)", *Key);
 			}
 		});
 		NCached::GameData.Remove(Key);
@@ -1536,7 +1624,7 @@ void FGenericCrashContext::SetGameData(const FString& Key, const FString& Value)
 		{
 			if (OldVal != Value)
 			{
-				UE_LOG(LogCrashContext, VeryVerbose, TEXT("FGenericCrashContext::SetGameData(%s, %s)"), *Key, *Value);
+				UE_LOGF(LogCrashContext, VeryVerbose, "FGenericCrashContext::SetGameData(%ls, %ls)", *Key, *Value);
 			}
 		});
 		OldVal = Value;
@@ -1590,7 +1678,9 @@ FString FGenericCrashContext::DumpLog(const FString& CrashFolderAbsolute)
 			}
 			else
 			{
-				FOutputDeviceArchiveWrapper Wrapper(LogFile.Get());
+				FCrashBacklogOutputDevice Wrapper(LogFile.Get());
+				Wrapper.SetSuppressEventTag(!GCrashContextFormatEarlyCrashLog);
+				TGuardValue GuardPrintLogTimes(GPrintLogTimes, ELogTimes::SinceGStartTime);
 				GLog->SerializeBacklogForCrash(&Wrapper);
 			}
 
@@ -1649,11 +1739,6 @@ void FGenericCrashContext::CaptureThreadPortableCallStack(const uint64 ThreadId,
 
 	// Generate the portable callstack from it
 	SetPortableCallStack(StackTrace, StackTraceDepth);
-}
-
-void FGenericCrashContext::CapturePortableCallStack(int32 NumStackFramesToIgnore, void* Context)
-{
-	CapturePortableCallStack(nullptr, Context);
 }
 
 void FGenericCrashContext::SetPortableCallStack(const uint64* StackFrames, int32 NumStackFrames)
@@ -1732,16 +1817,28 @@ void FGenericCrashContext::GetModules(TArray<FStackWalkModuleInfo>& OutModules) 
 	}
 }
 
+void FGenericCrashContext::GenerateFiles(const TCHAR* OutputDirectory)
+{
+	if (CVarTraceSnapshotOnCrash.GetValueOnAnyThread())
+	{
+		FString SnapshotPath = FPaths::Combine(OutputDirectory, TEXT("Snapshot.utrace"));
+		FTraceAuxiliary::WriteSnapshot(*SnapshotPath, CVarTraceSnapshotOnCrashTailSize.GetValueOnAnyThread());
+	}
+}
 
 void FGenericCrashContext::CopyPlatformSpecificFiles(const TCHAR* OutputDirectory, void* Context)
 {
 	// If present, include the crash report config file to pass config values to the CRC
 	const TCHAR* CrashConfigSrcPath = GetCrashConfigFilePath();
-	if (IFileManager::Get().FileExists(CrashConfigSrcPath))
+
+	// Use the physical file system directly rather than IFileManager, to avoid 
+	// being denied in scenarios where bAllowNonUFSIniWhenCooked=false
+	IPlatformFile* PhysicalFile = FPlatformFileManager::Get().FindPlatformFile(IPlatformFile::GetPhysicalTypeName());
+	if (PhysicalFile != nullptr && PhysicalFile->FileExists(CrashConfigSrcPath))
 	{
 		FString CrashConfigFilename = FPaths::GetCleanFilename(CrashConfigSrcPath);
 		const FString CrashConfigDstAbsolute = FPaths::Combine(OutputDirectory, *CrashConfigFilename);
-		IFileManager::Get().Copy(*CrashConfigDstAbsolute, CrashConfigSrcPath);	// best effort, so don't care about result: couldn't copy -> tough, no config
+		PhysicalFile->CopyFile(*CrashConfigDstAbsolute, CrashConfigSrcPath);	// best effort, so don't care about result: couldn't copy -> tough, no config
 	}
 
 	for (const FString& AbsoluteSource : NCached::FilePaths)
@@ -1753,7 +1850,7 @@ void FGenericCrashContext::CopyPlatformSpecificFiles(const TCHAR* OutputDirector
 			// Try to move file, may fail due to any number of reasons
 			if (!IFileManager::Get().Move(*AbsoluteDest, *AbsoluteSource))
 			{
-				UE_LOG(LogCrashContext, Error, TEXT("Error moving crash context file '%s' to '%s'"), *AbsoluteSource, *AbsoluteDest);
+				UE_LOGF(LogCrashContext, Error, "Error moving crash context file '%ls' to '%ls'", *AbsoluteSource, *AbsoluteDest);
 			}
 		}
 	}
@@ -1877,25 +1974,57 @@ struct FCrashContextExtendedWriterImpl : public FCrashContextExtendedWriter
 		OutputBuffer(Identifier, (uint8*)Converter.Get(), Converter.Length(), TEXT("txt"));
 	}
 
+	/** MoveFile a file into the report */
+	virtual bool MoveFile(const TCHAR* FromFilePath) override
+	{
+		TCHAR DestFilePath[1024] = { 0 };
+		bool bFileMoved = false;
+		FString ToFileName = *FPaths::GetCleanFilename(FromFilePath);
+		int32 DestPathLength = FCString::Snprintf(DestFilePath, UE_ARRAY_COUNT(DestFilePath), TEXT("%s/%s"), OutputDirectory, *ToFileName);
+		if (DestPathLength>0 && DestPathLength < UE_ARRAY_COUNT(DestFilePath))
+		{
+			IPlatformFile& PlatformFile = IPlatformFile::GetPlatformPhysical();
+			bFileMoved = PlatformFile.MoveFile(DestFilePath, FromFilePath);
+			if (!bFileMoved) // attempt copy the file if the move fails. (cant move across file systems etc)
+			{
+				bFileMoved = PlatformFile.CopyFile(DestFilePath, FromFilePath);
+				if (bFileMoved)
+				{
+					PlatformFile.DeleteFile(FromFilePath);
+				}
+				else
+				{
+					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Crash Context FileMove failed. (%s , %s)"), FromFilePath, DestFilePath);
+				}
+			}
+		}
+		return bFileMoved;
+	}
+
 private:
 	const TCHAR* OutputDirectory;
 };
 
 #endif //WITH_ADDITIONAL_CRASH_CONTEXTS 
 
-
 void FGenericCrashContext::DumpAdditionalContext(const TCHAR* CrashFolderAbsolute)
+{
+	FAdditionalCrashContextParams Params;
+	DumpAdditionalContext(CrashFolderAbsolute, Params);
+}
+
+void FGenericCrashContext::DumpAdditionalContext(const TCHAR* CrashFolderAbsolute, const FAdditionalCrashContextParams& Params)
 {
 #if WITH_ADDITIONAL_CRASH_CONTEXTS 
 	FCrashContextExtendedWriterImpl Writer(CrashFolderAbsolute);
 	if (!UE::IsGCLocked())
 	{
 		AdditionalCrashContextDelegate.Broadcast(Writer);
+		AdditionalCrashContextDelegateEx.Broadcast(Writer, Params);
 	}
 	FAdditionalCrashContextStack::ExecuteProviders(Writer);
 #endif
 }
-
 
 /**
  * Attempts to create the output report directory.

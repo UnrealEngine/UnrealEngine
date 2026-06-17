@@ -47,6 +47,7 @@
 #include "Chaos/ImplicitFwd.h"
 #include "Chaos/ImplicitObjectScaled.h"
 #include "Chaos/PhysicsObjectInterface.h"
+#include "Physics/PhysicsReplicationQuantization.h"
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshComponentPhysics"
 
@@ -56,14 +57,20 @@ CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(CORE_API, Basic);
 
 TAutoConsoleVariable<int32> CVarEnableClothPhysics(TEXT("p.ClothPhysics"), 1, TEXT("If 1, physics cloth will be used for simulation."), ECVF_Scalability);
+TAutoConsoleVariable<int32> CVarClothPhysicsLODThreshold(TEXT("p.ClothPhysics.LODThreshold"), -1, TEXT("Max LOD that cloth simulation is allowed to run on. Use -1 to disable."), ECVF_Scalability);
 
 static TAutoConsoleVariable<int32> CVarEnableClothPhysicsUseTaskThread(TEXT("p.ClothPhysics.UseTaskThread"), 1, TEXT("If 1, run cloth on the task thread. If 0, run on game thread."));
 static TAutoConsoleVariable<int32> CVarClothPhysicsTickWaitForParallelClothTask(TEXT("p.ClothPhysics.WaitForParallelClothTask"), 0, TEXT("If 1, always wait for cloth task completion in the Cloth Tick function. If 0, wait at end-of-frame updates instead if allowed by component settings"));
+static TAutoConsoleVariable<int32> CVarClothPhysicsUseEndTickWait(TEXT("p.ClothPhysics.UseEndTickWait"), 1, TEXT("If 1 (default), wait on the parallel cloth/deformable task in a dedicated TG_LastDemotable tick function. If 0, fall back to waiting in OnPreEndOfFrameSync (kill switch). Has no effect when p.ClothPhysics.WaitForParallelClothTask is 1."));
 static TAutoConsoleVariable<int32> CVarClothPhysicsTickWithMontages(TEXT("p.ClothPhysics.TickWithMontages"), 0, TEXT("Set to 1 to keep legacy behavior and tick clothing with montage related VisibilityBasedAnimTickOption."));
+static TAutoConsoleVariable<bool> CVarClothPhysicsOnUpdateTransformTeleport(TEXT("p.ClothPhysics.OnUpdateTransformTeleport"), true, TEXT("Allow transform changes to trigger cloth teleports."));
 
 static TAutoConsoleVariable<int32> CVarEnableKinematicDeferralPrePhysicsCondition(TEXT("p.EnableKinematicDeferralPrePhysicsCondition"), 1, TEXT("If is 1, and deferral would've been disallowed due to EUpdateTransformFlags, allow if in PrePhysics tick. If 0, condition is unchanged."));
 
 static TAutoConsoleVariable<bool> CVarUpdateRigidBodyScaling(TEXT("p.UpdateRigidBodyScaling"), true, TEXT("Updates the rigid body scaling for simulation when the actor scaling is changed \n Default: true."));
+
+static bool GEnableSkeletalMeshComponentAsyncInitBody = false;
+static FAutoConsoleVariableRef CVarEnableSkeletalMeshComponentAsyncInitBody(TEXT("p.SkeletalMeshComponent.EnableAsyncInitBody"), GEnableSkeletalMeshComponentAsyncInitBody, TEXT("Enables SkeletalMeshComponent's body instances to be initialized outside of game thread (default is false)."), ECVF_ReadOnly);
 
 // Used as a default return value for invalid cloth data access
 static const TMap<int32, FClothSimulData> SEmptyClothSimulationData;
@@ -93,7 +100,30 @@ FString FSkeletalMeshComponentClothTickFunction::DiagnosticMessage()
 
 FName FSkeletalMeshComponentClothTickFunction::DiagnosticContext(bool bDetailed)
 {
-	return FName(TEXT("SkeletalMeshComponentClothTick"));
+	return FName("SkeletalMeshComponentClothTick");
+}
+
+void FSkeletalMeshComponentClothEndTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(FSkeletalMeshComponentClothEndTickFunction_ExecuteTick);
+	if (Target)
+	{
+		Target->HandleExistingParallelClothSimulation();
+	}
+}
+
+FString FSkeletalMeshComponentClothEndTickFunction::DiagnosticMessage()
+{
+	if (Target)
+	{
+		return Target->GetFullName() + TEXT("[ClothEndTick]");
+	}
+	return TEXT("<NULL>[ClothEndTick]");
+}
+
+FName FSkeletalMeshComponentClothEndTickFunction::DiagnosticContext(bool bDetailed)
+{
+	return FName("SkeletalMeshComponentClothEndTick");
 }
 
 void FSkeletalMeshComponentEndPhysicsTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
@@ -118,7 +148,7 @@ FString FSkeletalMeshComponentEndPhysicsTickFunction::DiagnosticMessage()
 
 FName FSkeletalMeshComponentEndPhysicsTickFunction::DiagnosticContext(bool bDetailed)
 {
-	return FName(TEXT("SkeletalMeshComponentEndPhysicsTick"));
+	return FName("SkeletalMeshComponentEndPhysicsTick");
 }
 
 FClothCollisionSource::FClothCollisionSource(USkeletalMeshComponent* InSourceComponent, UPhysicsAsset* InSourcePhysicsAsset, const FOnBoneTransformsFinalizedMultiCast::FDelegate& InOnBoneTransformsFinalizedDelegate)
@@ -275,7 +305,8 @@ void USkeletalMeshComponent::CreateBodySetup()
 		GetSkeletalMeshAsset()->CreateBodySetup();
 		UBodySetup* OriginalBodySetup = SkeletalMeshConst->GetBodySetup();
 		BodySetup->CopyBodyPropertiesFrom(OriginalBodySetup);
-		BodySetup->CookedFormatDataOverride = &OriginalBodySetup->CookedFormatData;
+		BodySetup->CookedFormatProvider = SkeletalMeshConst;
+		BodySetup->bHasCookedFormatProvider = true;
 	}
 
 	BodySetup->CollisionTraceFlag = CTF_UseComplexAsSimple;
@@ -805,7 +836,7 @@ void USkeletalMeshComponent::InitArticulated(FPhysScene* PhysScene)
 
 	if (Bodies.Num() > 0)
 	{
-		UE_LOG(LogSkeletalMesh, Log, TEXT("USkeletalMeshComponent::InitArticulated : Bodies already created (%s) - call TermArticulated first."), *GetPathName());
+		UE_LOGF(LogSkeletalMesh, Log, "USkeletalMeshComponent::InitArticulated : Bodies already created (%ls) - call TermArticulated first.", *GetPathName());
 		return;
 	}
 
@@ -813,7 +844,7 @@ void USkeletalMeshComponent::InitArticulated(FPhysScene* PhysScene)
 	UWorld* World = GetWorld();
 	if (PhysicsAsset->bNotForDedicatedServer && World && (World->GetNetMode() == NM_DedicatedServer) && bAllowNotForDedServerPhysicsAssets)
 	{
-		UE_LOG(LogSkeletalMesh, Verbose, TEXT("Skipping PhysicsAsset creation on dedicated server (%s : %s) %s"), *GetNameSafe(GetOuter()), *GetName(), *PhysicsAsset->GetName());
+		UE_LOGF(LogSkeletalMesh, Verbose, "Skipping PhysicsAsset creation on dedicated server (%ls : %ls) %ls", *GetNameSafe(GetOuter()), *GetName(), *PhysicsAsset->GetName());
 		return;
 	}
 
@@ -825,7 +856,7 @@ void USkeletalMeshComponent::InitArticulated(FPhysScene* PhysScene)
 
 	if (RootBodyIndex == INDEX_NONE)
 	{
-		UE_LOG(LogSkeletalMesh, Log, TEXT("USkeletalMeshComponent::InitArticulated : Could not find root physics body: '%s'"), *GetPathName());
+		UE_LOGF(LogSkeletalMesh, Log, "USkeletalMeshComponent::InitArticulated : Could not find root physics body: '%ls'", *GetPathName());
 		return;
 	}
 
@@ -846,7 +877,7 @@ void USkeletalMeshComponent::InitArticulated(FPhysScene* PhysScene)
 	}
 	else if (Aggregate.IsValid() && NumShapes > AggregateMaxSize)
 	{
-		UE_LOG(LogSkeletalMesh, Log, TEXT("USkeletalMeshComponent::InitArticulated : Too many shapes to create aggregate, Max: %u, This: %d"), AggregateMaxSize, NumShapes);
+		UE_LOGF(LogSkeletalMesh, Log, "USkeletalMeshComponent::InitArticulated : Too many shapes to create aggregate, Max: %u, This: %d", AggregateMaxSize, NumShapes);
 	}
 
 	InstantiatePhysicsAsset(*PhysicsAsset, Scale3D, Bodies, Constraints, PhysScene, this, RootBodyIndex, Aggregate);
@@ -889,6 +920,8 @@ void USkeletalMeshComponent::InstantiatePhysicsAsset(const UPhysicsAsset& PhysAs
 {
 	auto BoneTMCallable = [this](int32 BoneIndex)
 	{
+		const bool bExpectedBoneTransformsValidity = IsPreRegistering() || IsPreRegistered() || IsRegistered();
+		checkf(bExpectedBoneTransformsValidity == AreBoneTransformsValid(), TEXT("Component bone transforms are inconsistent with the component's registration state."));
 		return GetBoneTransform(BoneIndex);
 	};
 
@@ -1024,12 +1057,12 @@ void USkeletalMeshComponent::InstantiatePhysicsAssetBodies_Internal(const UPhysi
 				BodyInst->bLockTranslation = BodyInstance.bLockTranslation;
 				BodyInst->bLockRotation = BodyInstance.bLockRotation;
 
-				BodyInst->COMNudge = BodyInstance.COMNudge;
+				BodyInst->COMNudge += BodyInstance.COMNudge;
 			}
 			else
 			{
 				BodyInst->DOFMode = EDOFMode::None;
-				if(PhysScene != nullptr && !CVarEnableRagdollPhysics.GetValueOnGameThread())	//We only limit creation of the global physx scenes and not assets related to immedate mode
+				if(PhysScene != nullptr && !CVarEnableRagdollPhysics.GetValueOnAnyThread())	//We only limit creation of the global physx scenes and not assets related to immedate mode
 				{
 					continue;
 				}
@@ -1108,7 +1141,7 @@ void USkeletalMeshComponent::InstantiatePhysicsAsset_Internal(const UPhysicsAsse
 				if(!InBody->IsValidBodyInstance())
 				{
 					// Disable log for now.
-					// UE_LOG(LogSkeletalMesh, Warning, TEXT("USkeletalMeshComponent::InitArticulated : Unable to initialize constraint (%s) -  Body Invalid %s."), *(this->GetPathName()), *(InBoneName.ToString()));
+					// UE_LOGF(LogSkeletalMesh, Warning, "USkeletalMeshComponent::InitArticulated : Unable to initialize constraint (%ls) -  Body Invalid %ls.", *(this->GetPathName()), *(InBoneName.ToString()));
 					return false;
 				}
 
@@ -1142,51 +1175,205 @@ void USkeletalMeshComponent::InstantiatePhysicsAsset_Internal(const UPhysicsAsse
 	}
 }
 
-
 void USkeletalMeshComponent::TermArticulated()
 {
-	ResetRootBodyIndex();
+	const bool bIsGameThread = IsInGameThread();
+	const bool bIsAsyncDestroyPhysicsStateRunning = IsAsyncDestroyPhysicsStateRunning();
+	const bool bPrepareAsyncPayload = bIsAsyncDestroyPhysicsStateRunning && bIsGameThread;
+	const bool bUseAsyncPayload = bIsAsyncDestroyPhysicsStateRunning && !bIsGameThread;
+	check(!bPrepareAsyncPayload || !bUseAsyncPayload);
 
-	TermCollisionRelationships();
-
-	FPhysicsCommand::ExecuteWrite(this, [&]()
+	if (bIsGameThread)
 	{
-	// We shut down the physics for each body and constraint here. 
-	// The actual UObjects will get GC'd
+		ResetRootBodyIndex();
 
-	for(int32 i=0; i<Constraints.Num(); i++)
-	{
-		check( Constraints[i] );
-		Constraints[i]->TermConstraint();
-		delete Constraints[i];
-	}
-
-	Constraints.Empty();
-
-	for(int32 i=0; i<Bodies.Num(); i++)
-	{
-		if (ensure(Bodies[i]))
-		{
-			// There seems to be scenarios where there is a body that still has an active weld parent.
-			if (!ensure(Bodies[i]->WeldParent == nullptr))
-			{
-				Bodies[i]->WeldParent->UnWeld(Bodies[i]);
-			}
-			Bodies[i]->TermBody();
-			delete Bodies[i];
-		}
+		TermCollisionRelationships();
 	}
 	
-	Bodies.Empty();
-
-	// releasing Aggregate, it shouldn't contain any Bodies now, because they are released above
-		if(Aggregate.IsValid())
+	auto TermArticulatedInternal = [this, bPrepareAsyncPayload, bUseAsyncPayload]()
 	{
-			check(FPhysicsInterface::GetNumActorsInAggregate(Aggregate) == 0);
-			FPhysicsInterface::ReleaseAggregate(Aggregate);
+		TArray<FBodyInstance*>& InOutBodies = bUseAsyncPayload ? AsyncDestroyPhysicsStatePayload : Bodies;
+		TArray<FConstraintInstance*>& InOutConstraints = bUseAsyncPayload ? AsyncDestroyConstraintsPayload : Constraints;
+		FPhysicsAggregateHandle& InOutAggregate = bUseAsyncPayload ? AggregatePayload : Aggregate;
+
+		// We shut down the physics for each body and constraint here. The actual UObjects will get GC'd.
+		for (int32 i = 0; i < InOutBodies.Num(); i++)
+		{
+			if (ensure(InOutBodies[i]))
+			{
+				// There seems to be scenarios where there is a body that still has an active weld parent.
+				if (!ensure(InOutBodies[i]->WeldParent == nullptr))
+				{
+					InOutBodies[i]->WeldParent->UnWeld(InOutBodies[i]);
+				}
+
+				// Asynchronous destruction is done in OnAsyncDestroyPhysicsState
+				if (!bPrepareAsyncPayload)
+				{
+					InOutBodies[i]->TermBody();
+					delete InOutBodies[i];
+				}
+			}
+		}
+
+		if (!bPrepareAsyncPayload)
+		{
+			for (int32 i = 0; i < InOutConstraints.Num(); i++)
+			{
+				check(InOutConstraints[i]);
+				InOutConstraints[i]->TermConstraint();
+				delete InOutConstraints[i];
+			}
+
+			InOutConstraints.Empty();
+			InOutBodies.Empty();
+
+			// releasing Aggregate, it shouldn't contain any Bodies now, because they are released above
+			if (InOutAggregate.IsValid())
+			{
+				check(FPhysicsInterface::GetNumActorsInAggregate(InOutAggregate) == 0);
+				FPhysicsInterface::ReleaseAggregate(InOutAggregate);
+			}
+		}
+		else
+		{
+			// Prepare payload for asynchronous destruction
+			check(AsyncDestroyConstraintsPayload.IsEmpty());
+			AsyncDestroyConstraintsPayload = MoveTemp(Constraints);
+
+			check(AsyncDestroyPhysicsStatePayload.IsEmpty());
+			AsyncDestroyPhysicsStatePayload = MoveTemp(Bodies);
+
+			check(!AggregatePayload.IsValid());
+			AggregatePayload = MoveTemp(Aggregate);
+		}
+	};
+
+	if (bPrepareAsyncPayload)
+	{
+		// No need to lock scene when preparing asynchronous destruction payloads
+		TermArticulatedInternal();
+	}
+	else
+	{
+		FPhysicsCommand::ExecuteWrite(this, [&TermArticulatedInternal]()
+		{
+			TermArticulatedInternal();
+		});
+	}
+}
+
+bool USkeletalMeshComponent::AllowsAsyncPhysicsStateCreation() const
+{
+	check(FPhysScene::SupportsAsyncPhysicsStateCreation());
+
+	// Note: AutoWeld is disabled by default for PhysicsAsset's BodyInstances
+	return GEnableSkeletalMeshComponentAsyncInitBody && (!BodyInstance.bAutoWeld || !Cast<UPrimitiveComponent>(GetAttachParent()));
+}
+
+bool USkeletalMeshComponent::AllowsAsyncPhysicsStateDestruction() const
+{
+	check(FPhysScene::SupportsAsyncPhysicsStateDestruction());
+	return AllowsAsyncPhysicsStateCreation();
+}
+
+void USkeletalMeshComponent::OnAsyncCreatePhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnAsyncCreatePhysicsStateBegin_GameThread);
+
+	if (bEnablePerPolyCollision == false)
+	{
+		USceneComponent::OnAsyncCreatePhysicsStateBegin_GameThread(OutRootedObjects);
+	}
+	else
+	{
+		CreateBodySetup();
+		BodySetup->CreatePhysicsMeshes();
+		Super::OnAsyncCreatePhysicsStateBegin_GameThread(OutRootedObjects);
+	}
+}
+
+bool USkeletalMeshComponent::OnAsyncCreatePhysicsState(const UE::FTimeout& TimeOut)
+{
+	// Don't call Super::OnAsyncCreatePhysicsState as we don't want UActorComponent::OnAsyncCreatePhysicsState
+	// to call OnCreatePhysicsState (which would call USkeletalMeshComponent::OnCreatePhysicsState).
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnAsyncCreatePhysicsState);
+	check(AllowsAsyncPhysicsStateCreation());
+
+	check(AreBoneTransformsValid());
+
+	if (bEnablePerPolyCollision == false)
+	{
+		InitArticulated(GetWorld()->GetPhysicsScene());
+
+		// Don't call Super (skip PrimitiveComponent)
+		USceneComponent::OnCreatePhysicsState();
+	}
+	else
+	{
+		// If we're doing per poly we'll use the body instance of the primitive component
+		Super::OnCreatePhysicsState();
 	}
 
-	});
+	return true;
+}
+
+
+void USkeletalMeshComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnAsyncCreatePhysicsStateEnd_GameThread);
+
+	if (bEnablePerPolyCollision == false)
+	{
+		// Don't call Super (skip PrimitiveComponent)
+		USceneComponent::OnAsyncCreatePhysicsStateEnd_GameThread();
+#if UE_ENABLE_DEBUG_DRAWING
+		SendRenderDebugPhysics();
+#endif
+		// Update per-frame physics quantization registration
+		UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/true);
+	}
+	else
+	{
+		Super::OnAsyncCreatePhysicsStateEnd_GameThread();
+	}
+
+	// Notify physics created
+	OnSkelMeshPhysicsCreated.Broadcast();
+}
+
+void USkeletalMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread);
+
+	check(IsAsyncDestroyPhysicsStateRunning());
+
+	// Update per-frame physics quantization registration
+	UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/false);
+
+	DestroyPhysicsStateInternal();
+
+	Super::OnAsyncDestroyPhysicsStateBegin_GameThread(OutRootedObjects);
+}
+
+bool USkeletalMeshComponent::OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnAsyncDestroyPhysicsState);
+
+	if (bEnablePerPolyCollision == false)
+	{
+		check(Bodies.IsEmpty());
+		check(Constraints.IsEmpty());
+		check(!Aggregate.IsValid());
+
+		TermArticulated();
+
+		check(AsyncDestroyPhysicsStatePayload.IsEmpty());
+		check(AsyncDestroyConstraintsPayload.IsEmpty());
+		check(!AggregatePayload.IsValid());
+	}
+
+	return Super::OnAsyncDestroyPhysicsState(Timeout);
 }
 
 void USkeletalMeshComponent::TermBodiesBelow(FName ParentBoneName)
@@ -1200,7 +1387,7 @@ void USkeletalMeshComponent::TermBodiesBelow(FName ParentBoneName)
 		int32 ParentBoneIndex = GetBoneIndex(ParentBoneName);
 		if(ParentBoneIndex == INDEX_NONE)
 		{
-			UE_LOG(LogSkeletalMesh, Log, TEXT("TermBodiesBelow: ParentBoneName '%s' is invalid"), *ParentBoneName.ToString());
+			UE_LOGF(LogSkeletalMesh, Log, "TermBodiesBelow: ParentBoneName '%ls' is invalid", *ParentBoneName.ToString());
 			return;
 		}
 
@@ -1381,6 +1568,7 @@ void USkeletalMeshComponent::SetAllMotorsAngularPositionDrive(bool bEnableSwingD
 		}
 
 		Constraints[i]->SetOrientationDriveTwistAndSwing(bEnableTwistDrive, bEnableSwingDrive);
+		Constraints[i]->SetOrientationDriveSLERP(bEnableTwistDrive || bEnableSwingDrive);
 	}
 }
 
@@ -1398,10 +1586,12 @@ void USkeletalMeshComponent::SetNamedMotorsAngularPositionDrive(bool bEnableSwin
 		if( BoneNames.Contains(Instance->GetChildBoneName()) )
 		{
 			Constraints[i]->SetOrientationDriveTwistAndSwing(bEnableTwistDrive, bEnableSwingDrive);
+			Constraints[i]->SetOrientationDriveSLERP(bEnableTwistDrive || bEnableSwingDrive);
 		}
 		else if( bSetOtherBodiesToComplement )
 		{
 			Constraints[i]->SetOrientationDriveTwistAndSwing(!bEnableTwistDrive, !bEnableSwingDrive);
+			Constraints[i]->SetOrientationDriveSLERP(!(bEnableTwistDrive || bEnableSwingDrive));
 		}
 	}
 }
@@ -1420,10 +1610,12 @@ void USkeletalMeshComponent::SetNamedMotorsAngularVelocityDrive(bool bEnableSwin
 		if( BoneNames.Contains(Instance->GetChildBoneName()) )
 		{
 			Constraints[i]->SetAngularVelocityDriveTwistAndSwing(bEnableTwistDrive, bEnableSwingDrive);
+			Constraints[i]->SetAngularVelocityDriveSLERP(bEnableTwistDrive || bEnableSwingDrive);
 		}
 		else if( bSetOtherBodiesToComplement )
 		{
 			Constraints[i]->SetAngularVelocityDriveTwistAndSwing(!bEnableTwistDrive, !bEnableSwingDrive);
+			Constraints[i]->SetAngularVelocityDriveSLERP(!(bEnableTwistDrive || bEnableSwingDrive));
 		}
 	}
 }
@@ -1448,6 +1640,7 @@ void USkeletalMeshComponent::SetAllMotorsAngularVelocityDrive(bool bEnableSwingD
 		}
 
 		Constraints[i]->SetAngularVelocityDriveTwistAndSwing(bEnableTwistDrive, bEnableSwingDrive);
+		Constraints[i]->SetAngularVelocityDriveSLERP(bEnableTwistDrive || bEnableSwingDrive);
 	}
 }
 
@@ -1746,7 +1939,7 @@ void USkeletalMeshComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTrans
 	}
 
 	// Mark the cloth simulation transform update as pending (the actual update will happen in the cloth thread if the simulation is running)
-	UpdateClothTransform(Teleport);
+	UpdateClothTransform(CVarClothPhysicsOnUpdateTransformTeleport.GetValueOnGameThread() ? Teleport : ETeleportType::None);
 
 	if (CVarUpdateRigidBodyScaling.GetValueOnGameThread())
 	{
@@ -1776,14 +1969,18 @@ bool USkeletalMeshComponent::HasValidPhysicsState() const
 
 void USkeletalMeshComponent::OnCreatePhysicsState()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnCreatePhysicsState);
+
 	// Init physics
 	if (bEnablePerPolyCollision == false)
 	{
 		InitArticulated(GetWorld()->GetPhysicsScene());
 		USceneComponent::OnCreatePhysicsState(); // Need to route CreatePhysicsState, skip PrimitiveComponent
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if UE_ENABLE_DEBUG_DRAWING
 		SendRenderDebugPhysics();
 #endif
+		// Update per-frame physics quantization registration
+		UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/true);
 	}
 	else
 	{
@@ -1799,17 +1996,27 @@ void USkeletalMeshComponent::OnCreatePhysicsState()
 
 void USkeletalMeshComponent::OnDestroyPhysicsState()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnDestroyPhysicsState);
+
+	// Update per-frame physics quantization registration
+	UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/false);
+
+	DestroyPhysicsStateInternal();
+
+	Super::OnDestroyPhysicsState();
+}
+
+void USkeletalMeshComponent::DestroyPhysicsStateInternal()
+{
+	check(IsInGameThread());
+
 	if (bEnablePerPolyCollision == false)
 	{
 		UnWeldFromParent();
 		UnWeldChildren();
 		TermArticulated();
 	}
-
-	Super::OnDestroyPhysicsState();
 }
-
-
 
 #if 0 && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #define DEBUGBROKENCONSTRAINTUPDATE(x) { ##x }
@@ -1833,7 +2040,7 @@ void USkeletalMeshComponent::SendRenderDebugPhysics(FPrimitiveSceneProxy* Overri
 				const int32 BoneIndex = BI->InstanceBoneIndex;
 				if (BoneIndex >= GetComponentSpaceTransforms().Num())
 				{
-					UE_LOG(LogSkeletalMesh, Log, TEXT("SkeletalMeshComponent : (%d) Bone index out of bounds"), BoneIndex);
+					UE_LOGF(LogSkeletalMesh, Log, "SkeletalMeshComponent : (%d) Bone index out of bounds", BoneIndex);
 					continue;
 				}
 				DebugMassData.AddDefaulted();
@@ -1869,7 +2076,7 @@ void USkeletalMeshComponent::UpdateMeshForBrokenConstraints()
 		return;
 	}
 
-	DEBUGBROKENCONSTRAINTUPDATE(UE_LOG(LogSkeletalMesh, Log, TEXT("%3.3f UpdateMeshForBrokenConstraints"), GetWorld()->GetTimeSeconds());)
+	DEBUGBROKENCONSTRAINTUPDATE(UE_LOGF(LogSkeletalMesh, Log, "%3.3f UpdateMeshForBrokenConstraints", GetWorld()->GetTimeSeconds());)
 
 	// Iterate through list of constraints in the physics asset
 	for(int32 ConstraintInstIndex = 0; ConstraintInstIndex < Constraints.Num(); ConstraintInstIndex++)
@@ -1885,7 +2092,7 @@ void USkeletalMeshComponent::UpdateMeshForBrokenConstraints()
 				continue;
 			}
 
-			DEBUGBROKENCONSTRAINTUPDATE(UE_LOG(LogSkeletalMesh, Log, TEXT("  Found Broken Constraint: (%d) %s"), JointBoneIndex, *PhysicsAsset->ConstraintSetup(ConstraintInstIndex)->JointName.ToString());)
+			DEBUGBROKENCONSTRAINTUPDATE(UE_LOGF(LogSkeletalMesh, Log, "  Found Broken Constraint: (%d) %ls", JointBoneIndex, *PhysicsAsset->ConstraintSetup(ConstraintInstIndex)->JointName.ToString());)
 
 			// Get child bodies of this joint
 			for(int32 BodySetupIndex = 0; BodySetupIndex < PhysicsAsset->SkeletalBodySetups.Num(); BodySetupIndex++)
@@ -1895,7 +2102,7 @@ void USkeletalMeshComponent::UpdateMeshForBrokenConstraints()
 				if( BoneIndex != INDEX_NONE && 
 					(BoneIndex == JointBoneIndex || GetSkeletalMeshAsset()->GetRefSkeleton().BoneIsChildOf(BoneIndex, JointBoneIndex)) )
 				{
-					DEBUGBROKENCONSTRAINTUPDATE(UE_LOG(LogSkeletalMesh, Log, TEXT("    Found Child Bone: (%d) %s"), BoneIndex, *PhysicsAssetBodySetup->BoneName.ToString());)
+					DEBUGBROKENCONSTRAINTUPDATE(UE_LOGF(LogSkeletalMesh, Log, "    Found Child Bone: (%d) %ls", BoneIndex, *PhysicsAssetBodySetup->BoneName.ToString());)
 
 					FBodyInstance* ChildBodyInst = Bodies[BodySetupIndex];
 					if( ChildBodyInst )
@@ -1903,7 +2110,7 @@ void USkeletalMeshComponent::UpdateMeshForBrokenConstraints()
 						// Unfix Body so, it is purely physical, not kinematic.
 						if( !ChildBodyInst->IsInstanceSimulatingPhysics() )
 						{
-							DEBUGBROKENCONSTRAINTUPDATE(UE_LOG(LogSkeletalMesh, Log, TEXT("      Unfixing body."));)
+							DEBUGBROKENCONSTRAINTUPDATE(UE_LOGF(LogSkeletalMesh, Log, "      Unfixing body.");)
 							ChildBodyInst->SetInstanceSimulatePhysics(true, false, true);
 						}
 					}
@@ -1913,22 +2120,22 @@ void USkeletalMeshComponent::UpdateMeshForBrokenConstraints()
 					{
 						if( ChildConstraintInst->IsLinearPositionDriveEnabled() )
 						{
-							DEBUGBROKENCONSTRAINTUPDATE(UE_LOG(LogSkeletalMesh, Log, TEXT("      Turning off LinearPositionDrive."));)
+							DEBUGBROKENCONSTRAINTUPDATE(UE_LOGF(LogSkeletalMesh, Log, "      Turning off LinearPositionDrive.");)
 							ChildConstraintInst->SetLinearPositionDrive(false, false, false);
 						}
 						if( ChildConstraintInst->IsLinearVelocityDriveEnabled() )
 						{
-							DEBUGBROKENCONSTRAINTUPDATE(UE_LOG(LogSkeletalMesh, Log, TEXT("      Turning off LinearVelocityDrive."));)
+							DEBUGBROKENCONSTRAINTUPDATE(UE_LOGF(LogSkeletalMesh, Log, "      Turning off LinearVelocityDrive.");)
 							ChildConstraintInst->SetLinearVelocityDrive(false, false, false);
 						}
 						if( ChildConstraintInst->IsAngularOrientationDriveEnabled() )
 						{
-							DEBUGBROKENCONSTRAINTUPDATE(UE_LOG(LogSkeletalMesh, Log, TEXT("      Turning off AngularPositionDrive."));)
+							DEBUGBROKENCONSTRAINTUPDATE(UE_LOGF(LogSkeletalMesh, Log, "      Turning off AngularPositionDrive.");)
 							ChildConstraintInst->SetOrientationDriveTwistAndSwing(false, false);
 						}
 						if( ChildConstraintInst->IsAngularVelocityDriveEnabled() )
 						{
-							DEBUGBROKENCONSTRAINTUPDATE(UE_LOG(LogSkeletalMesh, Log, TEXT("      Turning off AngularVelocityDrive."));)
+							DEBUGBROKENCONSTRAINTUPDATE(UE_LOGF(LogSkeletalMesh, Log, "      Turning off AngularVelocityDrive.");)
 							ChildConstraintInst->SetAngularVelocityDriveTwistAndSwing(false, false);
 						}
 					}
@@ -2072,6 +2279,13 @@ int32 USkeletalMeshComponent::ForEachBodyBelow(FName BoneName, bool bIncludeSelf
 		int32 NumBodiesFound = 0;
 		for (int32 BodyIdx : BodyIndices)
 		{
+			// GetBodyIndicesBelow does not take into account the actual Bodies we've created.
+			if (!Bodies.IsValidIndex(BodyIdx))
+			{
+				UE_LOGF(LogSkeletalMesh, Warning, "%s: assumed we had BodyIdx %d but we only have %d Bodies", __FUNCTION__, BodyIdx, Bodies.Num());
+				break;
+			}
+
 			FBodyInstance* BI = Bodies[BodyIdx];
 			if (bSkipCustomType)
 			{
@@ -2303,7 +2517,7 @@ void USkeletalMeshComponent::SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset, bool
 			UWorld* World = GetWorld();
 			if(World && World->GetPhysicsScene() != nullptr)
 			{
-			//	UE_LOG(LogSkeletalMesh, Warning, TEXT("Creating Physics State (%s : %s)"), *GetNameSafe(GetOuter()),  *GetName());			
+			//	UE_LOGF(LogSkeletalMesh, Warning, "Creating Physics State (%ls : %ls)", *GetNameSafe(GetOuter()),  *GetName());			
 				InitArticulated(World->GetPhysicsScene());
 			}
 		}
@@ -2319,7 +2533,7 @@ void USkeletalMeshComponent::SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset, bool
 		// Indicate that 'required bones' array will need to be recalculated.
 		bRequiredBonesUpToDate = false;
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if UE_ENABLE_DEBUG_DRAWING
 		SendRenderDebugPhysics();
 #endif
 	}
@@ -2844,14 +3058,14 @@ bool USkeletalMeshComponent::ComponentOverlapComponentImpl(class UPrimitiveCompo
 	//we do not support skeletal mesh vs skeletal mesh overlap test
 	if (PrimComp->IsA<USkeletalMeshComponent>())
 	{
-		UE_LOG(LogCollision, Warning, TEXT("ComponentOverlapComponent : (%s) Does not support skeletalmesh with Physics Asset"), *PrimComp->GetPathName());
+		UE_LOGF(LogCollision, Warning, "ComponentOverlapComponent : (%ls) Does not support skeletalmesh with Physics Asset", *PrimComp->GetPathName());
 		return false;
 	}
 
 	//We do not support skeletal mesh vs Instanced static meshes
 	if (PrimComp->IsA<UInstancedStaticMeshComponent>())
 	{
-		UE_LOG(LogCollision, Warning, TEXT("ComponentOverlapComponent : (%s) Does not support skeletalmesh with Physics Asset"), *PrimComp->GetPathName());
+		UE_LOGF(LogCollision, Warning, "ComponentOverlapComponent : (%ls) Does not support skeletalmesh with Physics Asset", *PrimComp->GetPathName());
 		return false;
 	}
 
@@ -2939,6 +3153,8 @@ void USkeletalMeshComponent::RecreateClothingActors()
 		const TArray<UClothingAssetBase*>& MeshClothingAssets = SkelMesh->GetMeshClothingAssets();
 		if (MeshClothingAssets.Num())
 		{
+			UE_LOGF(LogSkeletalMesh, Log, "USkeletalMeshComponent: Recreating Clothing Actors for '%ls' with '%ls'", *GetName(), *SkelMesh->GetName());
+
 			// Group assets per factory, as to only create one simulation per asset of the same type
 			TArray<UClothingAssetBase*> ClothingAssetsInUse;
 			SkelMesh->GetClothingAssetsInUse(ClothingAssetsInUse);
@@ -3049,23 +3265,6 @@ void USkeletalMeshComponent::GetWindForCloth_GameThread(FVector& WindDirection, 
 
 #if WITH_CLOTH_COLLISION_DETECTION
 
-void USkeletalMeshComponent::FindClothCollisions(FClothCollisionData& OutCollisions) const
-{
-	if (ClothingSimulationInstances.Num())
-	{
-		// append skeletal component collisions
-		constexpr bool bIncludeExternal = false;
-
-		ClothingSimulationInstances[0].GetCollisions(OutCollisions, bIncludeExternal);
-
-		// AppendUnique is quite expensive, so let's only call it for subsequent clothing simulation instances
-		for (int32 Index = 1; Index < ClothingSimulationInstances.Num(); ++Index)
-		{
-			ClothingSimulationInstances[Index].AppendUniqueCollisions(OutCollisions, bIncludeExternal);
-		}
-	}
-}
-
 // UE_DEPRECATED(5.7, "Use ClothCollisionSource::ExtractCollisions() instead.")
 void USkeletalMeshComponent::ExtractCollisionsForCloth(
 	USkeletalMeshComponent* SourceComponent, 
@@ -3081,41 +3280,6 @@ void USkeletalMeshComponent::ExtractCollisionsForCloth(
 	}
 }
 
-void USkeletalMeshComponent::CopyClothCollisionsToChildren()
-{
-	// Find all suitable children
-	const TArray<TObjectPtr<USceneComponent>>& AttachedChildren = USceneComponent::GetAttachChildren();
-
-	TArray<USkeletalMeshComponent*> ClothChildren;
-	ClothChildren.Reserve(AttachedChildren.Num());
-
-	for (const TObjectPtr<USceneComponent>& AttachedChild : AttachedChildren)
-	{
-		if (USkeletalMeshComponent* const Child = Cast<USkeletalMeshComponent>(AttachedChild))
-		{
-			for (const FClothingSimulationInstance& ClothingSimulationInstance : Child->ClothingSimulationInstances)
-			{
-				ClothChildren.Add(Child);
-				break;
-			}
-		}
-	}
-
-	// Add new collision to children
-	if (ClothChildren.Num())
-	{
-		FClothCollisionData NewCollisions;
-		FindClothCollisions(NewCollisions);
-
-		for (USkeletalMeshComponent* const Child : ClothChildren)
-		{
-			for (FClothingSimulationInstance& ClothingSimulationInstance : Child->ClothingSimulationInstances)
-			{
-				ClothingSimulationInstance.AddExternalCollisions(NewCollisions);
-			}
-		}
-	}
-}
 
 void USkeletalMeshComponent::CopyClothCollisionSources()
 {
@@ -3129,26 +3293,6 @@ void USkeletalMeshComponent::CopyClothCollisionSources()
 	for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
 	{
 		ClothingSimulationInstance.AddExternalCollisions(ExternalCollisions);
-	}
-}
-
-void USkeletalMeshComponent::CopyChildrenClothCollisionsToParent()
-{
-	// Find new collisions from children
-	FClothCollisionData NewCollisions;
-
-	for (const TObjectPtr<USceneComponent>& AttachedChild : GetAttachChildren())
-	{
-		if (const USkeletalMeshComponent* const Child = Cast<USkeletalMeshComponent>(AttachedChild))
-		{
-			Child->FindClothCollisions(NewCollisions);
-		}
-	}
-
-	// Add new collisions to parent (this component)
-	for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
-	{
-		ClothingSimulationInstance.AddExternalCollisions(NewCollisions);
 	}
 }
 
@@ -3202,12 +3346,19 @@ void USkeletalMeshComponent::AddClothCollisionSource(USkeletalMeshComponent* InS
 void USkeletalMeshComponent::RemoveClothCollisionSources(USkeletalMeshComponent* InSourceComponent)
 {
 #if WITH_CLOTH_COLLISION_DETECTION
-	if(InSourceComponent)
+	if (InSourceComponent)
 	{
-		ClothCollisionSources.RemoveAll([InSourceComponent](const FClothCollisionSource& InCollisionSource)
-		{ 
-			return !InCollisionSource.SourceComponent.IsValid() || InCollisionSource.SourceComponent.Get() == InSourceComponent; 
-		});
+		const int32 NumRemoved = ClothCollisionSources.RemoveAll([InSourceComponent](const FClothCollisionSource& InCollisionSource)
+			{
+				return !InCollisionSource.SourceComponent.IsValid() || InCollisionSource.SourceComponent.Get() == InSourceComponent;
+			});
+
+		if (NumRemoved)
+		{
+			// Drop the tick prerequisite now that this source no longer contributes collisions
+			ClothTickFunction.RemovePrerequisite(InSourceComponent, InSourceComponent->PrimaryComponentTick);
+			UpdateClothTransform();
+		}
 	}
 #endif
 }
@@ -3215,12 +3366,31 @@ void USkeletalMeshComponent::RemoveClothCollisionSources(USkeletalMeshComponent*
 void USkeletalMeshComponent::RemoveClothCollisionSource(USkeletalMeshComponent* InSourceComponent, UPhysicsAsset* InSourcePhysicsAsset)
 {
 #if WITH_CLOTH_COLLISION_DETECTION
-	if(InSourceComponent && InSourcePhysicsAsset)
+	if (InSourceComponent && InSourcePhysicsAsset)
 	{
-		ClothCollisionSources.RemoveAll([InSourceComponent, InSourcePhysicsAsset](const FClothCollisionSource& InCollisionSource)
-		{ 
-			return !InCollisionSource.SourceComponent.IsValid() || (InCollisionSource.SourceComponent.Get() == InSourceComponent && InCollisionSource.SourcePhysicsAsset.Get() == InSourcePhysicsAsset); 
-		});
+		const int32 NumRemoved = ClothCollisionSources.RemoveAll([InSourceComponent, InSourcePhysicsAsset](const FClothCollisionSource& InCollisionSource)
+			{
+				return !InCollisionSource.SourceComponent.IsValid() || (InCollisionSource.SourceComponent.Get() == InSourceComponent && InCollisionSource.SourcePhysicsAsset.Get() == InSourcePhysicsAsset);
+			});
+
+		if (NumRemoved)
+		{
+			// Only drop the tick prerequisite when no remaining entry still references this source component
+			bool bRemovePrerequisite = true;
+			for (const FClothCollisionSource& ClothCollisionSource : ClothCollisionSources)
+			{
+				if (ClothCollisionSource.SourceComponent.Get() == InSourceComponent)
+				{
+					bRemovePrerequisite = false;
+					break;
+				}
+			}
+			if (bRemovePrerequisite)
+			{
+				ClothTickFunction.RemovePrerequisite(InSourceComponent, InSourceComponent->PrimaryComponentTick);
+			}
+			UpdateClothTransform();
+		}
 	}
 #endif
 }
@@ -3228,7 +3398,19 @@ void USkeletalMeshComponent::RemoveClothCollisionSource(USkeletalMeshComponent* 
 void USkeletalMeshComponent::ResetClothCollisionSources()
 {
 #if WITH_CLOTH_COLLISION_DETECTION
-	ClothCollisionSources.Reset();
+	if (ClothCollisionSources.Num())
+	{
+		// Drop tick prerequisites for any still-valid sources before clearing the array
+		for (const FClothCollisionSource& ClothCollisionSource : ClothCollisionSources)
+		{
+			if (ClothCollisionSource.SourceComponent.IsValid())
+			{
+				ClothTickFunction.RemovePrerequisite(ClothCollisionSource.SourceComponent.Get(), ClothCollisionSource.SourceComponent.Get()->PrimaryComponentTick);
+			}
+		}
+		ClothCollisionSources.Reset();
+		UpdateClothTransform();
+	}
 #endif
 }
 
@@ -3283,11 +3465,6 @@ void USkeletalMeshComponent::UpdateClothTransformImp()
 		{
 			// Component has moved, and there is something to simulate, update all external cloth collisions
 			ClothingSimulationInstance.ClearExternalCollisions();
-		}
-
-		if (bCollideWithAttachedChildren)
-		{
-			CopyClothCollisionsToChildren();
 		}
 
 		if (ClothCollisionSources.Num() > 0)
@@ -3474,15 +3651,12 @@ public:
 
 bool USkeletalMeshComponent::RequiresPreEndOfFrameSync() const
 {
-	if (ClothingSimulationInstances.Num() && CVarEnableClothPhysics.GetValueOnGameThread())
+	if (!ShouldUseClothEndTickWait()
+		&& ClothingSimulationInstances.Num()
+		&& CVarEnableClothPhysics.GetValueOnGameThread()
+		&& !ShouldWaitForClothInTickFunction())
 	{
-		// By default we await the cloth task in the ClothTickFunction, but...
-		// If we have cloth and have no game-thread dependencies on the cloth output, 
-		// then we will wait for the cloth task in SendAllEndOfFrameUpdates.
-		if (!ShouldWaitForClothInTickFunction())
-		{
-			return true;
-		}
+		return true;
 	}
 	return Super::RequiresPreEndOfFrameSync();
 }
@@ -3491,13 +3665,20 @@ void USkeletalMeshComponent::OnPreEndOfFrameSync()
 {
 	Super::OnPreEndOfFrameSync();
 
-	HandleExistingParallelClothSimulation();
+	if (!ShouldUseClothEndTickWait())
+	{
+		HandleExistingParallelClothSimulation();
+	}
 }
-
 
 bool USkeletalMeshComponent::ShouldWaitForClothInTickFunction() const
 {
 	return bWaitForParallelClothTask || (CVarClothPhysicsTickWaitForParallelClothTask.GetValueOnAnyThread() != 0);
+}
+
+bool USkeletalMeshComponent::ShouldUseClothEndTickWait() const
+{
+	return CVarClothPhysicsUseEndTickWait.GetValueOnAnyThread() != 0;
 }
 
 const TMap<int32, FClothSimulData>& USkeletalMeshComponent::GetCurrentClothingData_GameThread() const
@@ -3506,7 +3687,7 @@ const TMap<int32, FClothSimulData>& USkeletalMeshComponent::GetCurrentClothingDa
 	if (!ShouldWaitForClothInTickFunction())
 	{
 		// Log a one-time warning
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("Use of USkeletalMeshComponent::GetCurrentClothingData_GameThread requires that property bWaitForParallelClothTask be set to true"));
+		UE_LOGF(LogSkeletalMesh, Warning, "Use of USkeletalMeshComponent::GetCurrentClothingData_GameThread requires that property bWaitForParallelClothTask be set to true");
 
 		// Make it work for next frame
 		const_cast<USkeletalMeshComponent*>(this)->bWaitForParallelClothTask = true;
@@ -3520,9 +3701,10 @@ const TMap<int32, FClothSimulData>& USkeletalMeshComponent::GetCurrentClothingDa
 
 const TMap<int32, FClothSimulData>& USkeletalMeshComponent::GetCurrentClothingData_AnyThread() const
 {
-	// This is called during EndOfFrameUpdates, usually in a parallel-for loop. We need to be sure that
-	// the cloth task (if there is one) is complete, but it cannpt be waited for here. See OnPreEndOfFrameUpdateSync
-	// which is called just before EOF updates and is where we would have waited for the cloth task.
+	// Called during EndOfFrameUpdates, usually in a parallel-for loop, where waiting on the task here would re-enter EOF state via the busy wait.
+	// With p.ClothPhysics.UseEndTickWait=1 (default), FSkeletalMeshComponentClothEndTickFunction (TG_LastDemotable) waits before EOF runs, so the task is complete by the time this is called.
+	// With p.ClothPhysics.UseEndTickWait=0 (kill switch), OnPreEndOfFrameSync runs the wait earlier in SendAllEndOfFrameUpdatesInternal.
+	// Either way, this never blocks; if the task isn't complete yet we return the empty dataset.
 	if (ClothingSimulationInstances.Num() && (!IsValidRef(ParallelClothTask) || ParallelClothTask->IsComplete()))
 	{
 		return CurrentSimulationData;
@@ -3551,19 +3733,6 @@ void USkeletalMeshComponent::UpdateClothStateAndSimulate(float DeltaTime, FTickF
 
 	// Make sure we aren't already in flight from previous frame
 	HandleExistingParallelClothSimulation();
-
-#if WITH_CLOTH_COLLISION_DETECTION
-	if (bCollideWithAttachedChildren)
-	{
-		for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
-		{
-			ClothingSimulationInstance.ClearExternalCollisions();
-		}
-
-		CopyClothCollisionsToChildren();
-		CopyChildrenClothCollisionsToParent();
-	}
-#endif // WITH_CLOTH_COLLISION_DETECTION
 
 	UpdateClothSimulationContext(DeltaTime);
 

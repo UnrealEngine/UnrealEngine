@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/BitArray.h"
 #include "Containers/ContainerAllocationPolicies.h"
+#include "GeometryMaskConstants.h"
 #include "GeometryMaskPostProcess.h"
 #include "RenderGraphResources.h"
 #include "Templates/SharedPointer.h"
@@ -17,10 +18,9 @@ class FRenderTarget;
 
 struct FGeometryMaskPostProcessParameters_DistanceField
 {
-	FGeometryMaskPostProcessParameters_DistanceField();
-	
-	TBitArray<TInlineAllocator<4>> bPerChannelCalculateDF;
-	TArray<double, TInlineAllocator<4>> PerChannelRadius;
+	bool bCalculateDF = false;
+	uint16 SliceIndex = 0;
+	double Radius = 16.f;
 };
 
 /** */
@@ -40,10 +40,7 @@ protected:
 
 private:
 	/** Cached to selectively resize resources when needed. */
-	FIntPoint LastInputSize{ForceInitToZero};
-
-	int32 LastNumActiveChannels = 0;
-
+	TOptional<FIntPoint> LastInputSize;
 	TRefCountPtr<FRDGPooledBuffer> StoredInitOutputBuffer;
 	TRefCountPtr<FRDGPooledBuffer> StoredStepIntermediateBufferB;
 };

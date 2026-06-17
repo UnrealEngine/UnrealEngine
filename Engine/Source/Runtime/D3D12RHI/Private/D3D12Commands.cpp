@@ -7,6 +7,7 @@ D3D12Commands.cpp: D3D RHI commands implementation.
 #include "D3D12RHIPrivate.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "D3D12DescriptorRange.h"
 #include "D3D12ResourceCollection.h"
 #include "D3D12TextureReference.h"
 #include "RHIUniformBufferUtilities.h"
@@ -96,13 +97,6 @@ void FD3D12CommandContext::RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* Ve
 
 void FD3D12CommandContext::SetupDispatch(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ)
 {
-#if (RHI_NEW_GPU_PROFILER == 0)
-	if (IsDefaultContext())
-	{
-		GetParentDevice()->RegisterGPUDispatch(FIntVector(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ));
-	}
-#endif
-
 	FlushPendingDescriptorUpdates();
 
 	CommitComputeShaderConstants();
@@ -274,7 +268,7 @@ void FD3D12CommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, F
 
 		if (bRayTracingAccellerationStruct)
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("RHICopyToStagingBuffer cannot be used on the RayTracing Accelleration structure %s"), *SourceBufferRHI->GetName().GetPlainNameString());
+			UE_LOGF(LogD3D12RHI, Warning, "RHICopyToStagingBuffer cannot be used on the RayTracing Accelleration structure %ls", *SourceBufferRHI->GetName().GetPlainNameString());
 		}
 		else
 		{
@@ -308,7 +302,7 @@ void FD3D12CommandContext::RHISetViewport(float MinX, float MinY, float MinZ, fl
 	{
 		// Setting a viewport will also set the scissor rect appropriately.
 		StateCache.SetViewport(Viewport);
-		RHISetScissorRect(true, MinX, MinY, MaxX, MaxY);
+		RHISetScissorRect(true, FMath::RoundToZero(MinX), FMath::RoundToZero(MinY), FMath::RoundFromZero(MaxX), FMath::RoundFromZero(MaxY));
 	}
 }
 
@@ -458,12 +452,6 @@ void FD3D12CommandContext::SetUAVParameter(EShaderFrequency Frequency, uint32 UA
 	StateCache.SetUAV(Frequency, UAVIndex, UAV);
 }
 
-void FD3D12CommandContext::SetUAVParameter(EShaderFrequency Frequency, uint32 UAVIndex, FD3D12UnorderedAccessView* UAV, uint32 InitialCount)
-{
-	ClearShaderResources(UAV, EShaderParameterTypeMask::SRVMask);
-	StateCache.SetUAV(Frequency, UAVIndex, UAV, InitialCount);
-}
-
 void FD3D12CommandContext::SetSRVParameter(EShaderFrequency Frequency, uint32 SRVIndex, FD3D12ShaderResourceView* SRV)
 {
 	StateCache.SetShaderResourceView(Frequency, SRV, SRVIndex);
@@ -492,13 +480,19 @@ struct FD3D12ResourceBinder
 	{
 	}
 
+	void SetParameter(uint32 BufferIndex, uint32 BaseIndex, uint32 NumBytes, const uint8* NewValue)
+	{
+		checkSlow(BufferIndex == 0);
+		ConstantBuffer.UpdateConstant(NewValue, BaseIndex, NumBytes);
+	}
+
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	void SetBindlessHandle(const FRHIDescriptorHandle& Handle, uint32 Offset)
 	{
 		if (Handle.IsValid())
 		{
 			const uint32 BindlessIndex = Handle.GetIndex();
-			ConstantBuffer.UpdateConstant(reinterpret_cast<const uint8*>(&BindlessIndex), Offset, 4);
+			SetParameter(0, Offset, 4, reinterpret_cast<const uint8*>(&BindlessIndex));
 		}
 	}
 #endif
@@ -572,9 +566,9 @@ struct FD3D12ResourceBinder
 		}
 	}
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	void SetResourceCollection(FRHIResourceCollection* ResourceCollection, uint32 Index)
 	{
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 		if (bBindlessResources)
 		{
 			if (FD3D12ResourceCollection* D3D12ResourceCollection = FD3D12CommandContext::RetrieveObject<FD3D12ResourceCollection>(ResourceCollection, GpuIndex))
@@ -597,8 +591,24 @@ struct FD3D12ResourceBinder
 		{
 			checkNoEntry();
 		}
-#endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	}
+
+	void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint32 Offset)
+	{
+		if (bBindlessResources || bBindlessSamplers)
+		{
+			if (FD3D12DescriptorRange* D3D12DescriptorRange = FD3D12CommandContext::RetrieveObject<FD3D12DescriptorRange>(DescriptorRange, GpuIndex))
+			{
+				FRHIDescriptorRangeShaderData ShaderData = D3D12DescriptorRange->GetShaderData();
+				SetParameter(0, Offset, sizeof(ShaderData), reinterpret_cast<const uint8*>(&ShaderData));
+
+				// Make sure the referenced resources are resident before use.
+				Context.StateCache.QueueBindlessSRVs(Frequency, D3D12DescriptorRange->AllSrvs);
+				Context.StateCache.QueueBindlessUAVs(Frequency, D3D12DescriptorRange->AllUavs);
+			}
+		}
+	}
+#endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
 };
 
 static void SetShaderParametersOnContext(
@@ -610,51 +620,57 @@ static void SetShaderParametersOnContext(
 	, TArrayView<const FRHIShaderParameterResource> InResourceParameters
 	, TArrayView<const FRHIShaderParameterResource> InBindlessParameters)
 {
-	FD3D12ConstantBuffer& ConstantBuffer = Context.StageConstantBuffers[ShaderFrequency];
-	FD3D12StateCache& StateCache = Context.StateCache;
-	const uint32 GpuIndex = Context.GetGPUIndex();
+	FD3D12ResourceBinder Binder(Context, ShaderFrequency, GetShaderData(Shader));
 
 	for (const FRHIShaderParameter& Parameter : InParameters)
 	{
-		checkSlow(Parameter.BufferIndex == 0);
-		ConstantBuffer.UpdateConstant(&InParametersData[Parameter.ByteOffset], Parameter.BaseIndex, Parameter.ByteSize);
+		Binder.SetParameter(Parameter.BufferIndex, Parameter.BaseIndex, Parameter.ByteSize, &InParametersData[Parameter.ByteOffset]);
 	}
-
-	FD3D12ResourceBinder Binder(Context, ShaderFrequency, GetShaderData(Shader));
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	for (const FRHIShaderParameterResource& Parameter : InBindlessParameters)
 	{
 		if (FRHIResource* Resource = Parameter.Resource)
 		{
-			FRHIDescriptorHandle Handle;
-
-			switch (Parameter.Type)
+			if (Parameter.Type == FRHIShaderParameterResource::EType::UniformBuffer)
 			{
-			case FRHIShaderParameterResource::EType::Texture:
-				Handle = static_cast<FRHITexture*>(Resource)->GetDefaultBindlessHandle();
-				Binder.SetTexture(static_cast<FRHITexture*>(Resource), Parameter.Index);
-				break;
-			case FRHIShaderParameterResource::EType::ResourceView:
-				Handle = static_cast<FRHIShaderResourceView*>(Resource)->GetBindlessHandle();
-				Binder.SetSRV(static_cast<FRHIShaderResourceView*>(Resource), Parameter.Index);
-				break;
-			case FRHIShaderParameterResource::EType::UnorderedAccessView:
-				Handle = static_cast<FRHIUnorderedAccessView*>(Resource)->GetBindlessHandle();
-				Binder.SetUAV(static_cast<FRHIUnorderedAccessView*>(Resource), Parameter.Index, true);
-				break;
-			case FRHIShaderParameterResource::EType::Sampler:
-				Handle = static_cast<FRHISamplerState*>(Resource)->GetBindlessHandle();
-				Binder.SetSampler(static_cast<FRHISamplerState*>(Resource), Parameter.Index);
-				break;
-			case FRHIShaderParameterResource::EType::ResourceCollection:
-				Handle = static_cast<FRHIResourceCollection*>(Resource)->GetBindlessHandle();
-				Binder.SetResourceCollection(static_cast<FRHIResourceCollection*>(Resource), Parameter.Index);
-				break;
+				UE::RHI::Private::SetAllUniformBufferResourcesForBindless(Binder, static_cast<FRHIUniformBuffer*>(Resource));
 			}
+			else if (Parameter.Type == FRHIShaderParameterResource::EType::DescriptorRange)
+			{
+				Binder.SetDescriptorRange(static_cast<FRHIDescriptorRange*>(Resource), Parameter.Index);
+			}
+			else
+			{
+				FRHIDescriptorHandle Handle;
 
-			checkf(Handle.IsValid(), TEXT("D3D12 resource did not provide a valid descriptor handle. Please validate that all D3D12 types can provide this or that the resource is still valid."));
-			Binder.SetBindlessHandle(Handle, Parameter.Index);
+				switch (Parameter.Type)
+				{
+				case FRHIShaderParameterResource::EType::Texture:
+					Handle = static_cast<FRHITexture*>(Resource)->GetDefaultBindlessHandle();
+					Binder.SetTexture(static_cast<FRHITexture*>(Resource), Parameter.Index);
+					break;
+				case FRHIShaderParameterResource::EType::ResourceView:
+					Handle = static_cast<FRHIShaderResourceView*>(Resource)->GetBindlessHandle();
+					Binder.SetSRV(static_cast<FRHIShaderResourceView*>(Resource), Parameter.Index);
+					break;
+				case FRHIShaderParameterResource::EType::UnorderedAccessView:
+					Handle = static_cast<FRHIUnorderedAccessView*>(Resource)->GetBindlessHandle();
+					Binder.SetUAV(static_cast<FRHIUnorderedAccessView*>(Resource), Parameter.Index, true);
+					break;
+				case FRHIShaderParameterResource::EType::Sampler:
+					Handle = static_cast<FRHISamplerState*>(Resource)->GetBindlessHandle();
+					Binder.SetSampler(static_cast<FRHISamplerState*>(Resource), Parameter.Index);
+					break;
+				case FRHIShaderParameterResource::EType::ResourceCollection:
+					Handle = static_cast<FRHIResourceCollection*>(Resource)->GetBindlessHandle();
+					Binder.SetResourceCollection(static_cast<FRHIResourceCollection*>(Resource), Parameter.Index);
+					break;
+				}
+
+				checkf(Handle.IsValid(), TEXT("D3D12 resource did not provide a valid descriptor handle. Please validate that all D3D12 types can provide this or that the resource is still valid."));
+				Binder.SetBindlessHandle(Handle, Parameter.Index);
+			}
 		}
 	}
 #endif
@@ -663,13 +679,13 @@ static void SetShaderParametersOnContext(
 	{
 		if (Parameter.Type == FRHIShaderParameterResource::EType::UnorderedAccessView)
 		{
-			if (ShaderFrequency == SF_Pixel || ShaderFrequency == SF_Vertex|| ShaderFrequency == SF_Compute)
+			if (D3D12DoesShaderFrequencySupportUAV(ShaderFrequency))
 			{
 				Binder.SetUAV(static_cast<FRHIUnorderedAccessView*>(Parameter.Resource), Parameter.Index, true);
 			}
 			else
 			{
-				checkf(false, TEXT("TShaderRHI Can't have compute shader to be set. UAVs are not supported tessellation and geometry shaders."));
+				checkf(false, TEXT("UAV set on unsupported shader frequency: %s"), GetShaderFrequencyString(ShaderFrequency));
 			}
 		}
 	}
@@ -690,11 +706,13 @@ static void SetShaderParametersOnContext(
 			Binder.SetSampler(static_cast<FRHISamplerState*>(Parameter.Resource), Parameter.Index);
 			break;
 		case FRHIShaderParameterResource::EType::UniformBuffer:
-			BindUniformBuffer(Context, Shader, ShaderFrequency, Parameter.Index, FD3D12CommandContext::RetrieveObject<FD3D12UniformBuffer>(Parameter.Resource, GpuIndex));
+			BindUniformBuffer(Context, Shader, ShaderFrequency, Parameter.Index, FD3D12CommandContext::RetrieveObject<FD3D12UniformBuffer>(Parameter.Resource, Binder.GpuIndex));
 			break;
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 		case FRHIShaderParameterResource::EType::ResourceCollection:
 			Binder.SetResourceCollection(static_cast<FRHIResourceCollection*>(Parameter.Resource), Parameter.Index);
 			break;
+#endif
 		default:
 			checkf(false, TEXT("Unhandled resource type?"));
 			break;
@@ -754,13 +772,13 @@ static void SetShaderUnbindsOnContext(
 			Context.StateCache.SetShaderResourceView(ShaderFrequency, nullptr, Unbind.Index);
 			break;
 		case FRHIShaderParameterUnbind::EType::UnorderedAccessView:
-			if (ShaderFrequency == SF_Pixel || ShaderFrequency == SF_Vertex || ShaderFrequency == SF_Compute)
+			if (D3D12DoesShaderFrequencySupportUAV(ShaderFrequency))
 			{
 				Context.StateCache.SetUAV(ShaderFrequency, Unbind.Index, nullptr);
 			}
 			else
 			{
-				checkf(false, TEXT("TShaderRHI Can't have compute shader to be set. UAVs are not supported tessellation and geometry shaders."));
+				checkf(false, TEXT("UAV set on unsupported shader frequency: %s"), GetShaderFrequencyString(ShaderFrequency));
 			}
 			break;
 		default:
@@ -1003,15 +1021,6 @@ void FD3D12CommandContext::SetRenderTargetsAndClear(const FRHISetRenderTargetsIn
 #endif
 }
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-void FD3D12CommandContext::RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery)
-{
-	FGPUTimingCalibrationTimestamp Timestamp = GetParentDevice()->GetCalibrationTimestamp(QueueType);
-	CalibrationQuery->CPUMicroseconds[GetGPUIndex()] = Timestamp.CPUMicroseconds;
-	CalibrationQuery->GPUMicroseconds[GetGPUIndex()] = Timestamp.GPUMicroseconds;
-}
-#endif
-
 // Primitive drawing.
 
 void FD3D12CommandContext::CommitNonComputeShaderConstants()
@@ -1125,7 +1134,7 @@ void FD3D12CommandContext::RHIDispatchComputeShaderBundle(
 	FRHIBuffer* RecordArgBuffer,
 	TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 	TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches,
-	bool bEmulated
+	ERHIShaderBundleMethod Method
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(RHIDispatchShaderBundle);
@@ -1133,13 +1142,14 @@ void FD3D12CommandContext::RHIDispatchComputeShaderBundle(
 
 	check(ShaderBundle != nullptr && Dispatches.Num() > 0);
 
-	if (bEmulated)
+	if (Method == ERHIShaderBundleMethod::Emulation)
 	{
 		TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(this);
 		UE::RHICore::DispatchShaderBundleEmulation(RHICmdList, ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches);
 	}
 	else
 	{
+		check(Method == ERHIShaderBundleMethod::Native);
 		DispatchWorkGraphShaderBundle(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches);
 	}
 }
@@ -1150,7 +1160,7 @@ void FD3D12CommandContext::RHIDispatchGraphicsShaderBundle(
 	const FRHIShaderBundleGraphicsState& BundleState,
 	TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 	TConstArrayView<FRHIShaderBundleGraphicsDispatch> Dispatches,
-	bool bEmulated
+	ERHIShaderBundleMethod Method
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(RHIDispatchShaderBundle);
@@ -1158,26 +1168,20 @@ void FD3D12CommandContext::RHIDispatchGraphicsShaderBundle(
 
 	check(ShaderBundle != nullptr && Dispatches.Num() > 0);
 
-	if (bEmulated)
+	if (Method == ERHIShaderBundleMethod::Emulation)
 	{
 		TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(this);
 		UE::RHICore::DispatchShaderBundleEmulation(RHICmdList, ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches);
 	}
 	else
 	{
+		check(Method == ERHIShaderBundleMethod::Native);
 		DispatchWorkGraphShaderBundle(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches);
 	}
 }
 
 void FD3D12CommandContext::SetupDraw(FRHIBuffer* IndexBufferRHI, uint32 NumPrimitives /* = 0 */, uint32 NumVertices /* = 0 */)
 {
-#if (RHI_NEW_GPU_PROFILER == 0)
-	if (IsDefaultContext() && Device->GetGPUProfiler().bTrackingEvents)
-	{
-		GetParentDevice()->RegisterGPUWork(NumPrimitives, NumVertices);
-	}
-#endif
-
 	FlushPendingDescriptorUpdates();
 
 	CommitGraphicsResourceTables();
@@ -1198,13 +1202,6 @@ void FD3D12CommandContext::SetupDraw(FRHIBuffer* IndexBufferRHI, uint32 NumPrimi
 
 void FD3D12CommandContext::SetupDispatchDraw(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ)
 {
-#if (RHI_NEW_GPU_PROFILER == 0)
-	if (IsDefaultContext() && Device->GetGPUProfiler().bTrackingEvents)
-	{
-		GetParentDevice()->RegisterGPUDispatch(FIntVector(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ));
-	}
-#endif
-
 	FlushPendingDescriptorUpdates();
 
 	CommitGraphicsResourceTables();
@@ -1240,26 +1237,6 @@ void FD3D12CommandContext::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBufferRH
 		1,
 		ArgumentBufferLocation.GetResource()->GetResource(),
 		ArgumentBufferLocation.GetOffsetFromBaseOfResource() + ArgumentOffset,
-		NULL,
-		0
-	);
-
-	PostGpuEvent();
-}
-
-void FD3D12CommandContext::RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentBufferRHI, int32 DrawArgumentsIndex, uint32 /*NumInstances*/)
-{
-	RHI_DRAW_CALL_INC();
-
-	SetupDraw(IndexBufferRHI, 1);
-
-	FD3D12ResourceLocation& ArgumentBufferLocation = SetupIndirectArgument(ArgumentBufferRHI);
-
-	GraphicsCommandList()->ExecuteIndirect(
-		GetParentDevice()->GetParentAdapter()->GetDrawIndexedIndirectCommandSignature(),
-		1,
-		ArgumentBufferLocation.GetResource()->GetResource(),
-		ArgumentBufferLocation.GetOffsetFromBaseOfResource() + DrawArgumentsIndex * ArgumentBufferRHI->GetStride(),
 		NULL,
 		0
 	);
@@ -1432,9 +1409,9 @@ void FD3D12CommandContext::RHIClearMRTImpl(bool* bClearColorArray, int32 NumClea
 
 		if (bSpewPerfWarnings)
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("RHIClearMRTImpl: Using non-fast clear path! This has performance implications"));
-			UE_LOG(LogD3D12RHI, Warning, TEXT("       Viewport: Width %d, Height: %d"), static_cast<LONG>(FMath::RoundToInt(Viewport.Width)), static_cast<LONG>(FMath::RoundToInt(Viewport.Height)));
-			UE_LOG(LogD3D12RHI, Warning, TEXT("   Scissor Rect: Width %d, Height: %d"), ScissorRect.right, ScissorRect.bottom);
+			UE_LOGF(LogD3D12RHI, Warning, "RHIClearMRTImpl: Using non-fast clear path! This has performance implications");
+			UE_LOGF(LogD3D12RHI, Warning, "       Viewport: Width %d, Height: %d", static_cast<LONG>(FMath::RoundToInt(Viewport.Width)), static_cast<LONG>(FMath::RoundToInt(Viewport.Height)));
+			UE_LOGF(LogD3D12RHI, Warning, "   Scissor Rect: Width %d, Height: %d", ScissorRect.right, ScissorRect.bottom);
 		}
 	}
 
@@ -1450,7 +1427,7 @@ void FD3D12CommandContext::RHIClearMRTImpl(bool* bClearColorArray, int32 NumClea
 		}
 		else if (bClearDepth)
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("RHIClearMRTImpl: Asking to clear a DSV that does not store depth."));
+			UE_LOGF(LogD3D12RHI, Warning, "RHIClearMRTImpl: Asking to clear a DSV that does not store depth.");
 		}
 
 		if (bClearStencil && DepthStencilView->HasStencil())
@@ -1459,7 +1436,7 @@ void FD3D12CommandContext::RHIClearMRTImpl(bool* bClearColorArray, int32 NumClea
 		}
 		else if (bClearStencil)
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("RHIClearMRTImpl: Asking to clear a DSV that does not store stencil."));
+			UE_LOGF(LogD3D12RHI, Warning, "RHIClearMRTImpl: Asking to clear a DSV that does not store stencil.");
 		}
 	}
 
@@ -1490,23 +1467,15 @@ void FD3D12CommandContext::RHIClearMRTImpl(bool* bClearColorArray, int32 NumClea
 		ConditionalSplitCommandList();
 	}
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	if (IsDefaultContext())
-	{
-		GetParentDevice()->RegisterGPUWork(0);
-	}
-#endif
-
 	DEBUG_EXECUTE_COMMAND_LIST(this);
 }
 
 // Blocks the CPU until the GPU catches up and goes idle.
 void FD3D12DynamicRHI::RHIBlockUntilGPUIdle()
 {
-	const int32 NumAdapters = ChosenAdapters.Num();
-	for (int32 Index = 0; Index < NumAdapters; ++Index)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
-		GetAdapter(Index).BlockUntilIdle();
+		Adapter->BlockUntilIdle();
 	}
 }
 

@@ -12,12 +12,7 @@
 
 UMetaHumanPerformanceFactoryNew::UMetaHumanPerformanceFactoryNew()
 {
-	// Creating Performance assets on non-Windows platforms is currently disabled
-#if PLATFORM_WINDOWS
 	bCreateNew = true;
-#else
-	bCreateNew = false;
-#endif
 	bEditAfterNew = true;
 	SupportedClass = UMetaHumanPerformance::StaticClass();
 }

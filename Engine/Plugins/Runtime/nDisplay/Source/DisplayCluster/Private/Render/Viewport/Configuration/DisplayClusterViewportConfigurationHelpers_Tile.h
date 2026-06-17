@@ -17,14 +17,8 @@ struct FDisplayClusterViewport_TileSettings;
 class FDisplayClusterViewportConfigurationHelpers_Tile
 {
 public:
-	/* Find existing InnerFrustum viewport. */
-	static FDisplayClusterViewport* FindTileViewport(FDisplayClusterViewport& InSourceViewport, const FIntPoint& TilePos);
-
 	/** Get or create a new tile viewport from source. */
 	static FDisplayClusterViewport* GetOrCreateTileViewport(FDisplayClusterViewport& InSourceViewport, const FIntPoint& TilePos);
-
-	/** Get unique viewport name for tile. */
-	static FString GetUniqueViewportNameForTile(const FString& InViewportId, const FIntPoint& TilePos);
 
 public:
 	/** Get tile settings for the camera viewport. */
@@ -35,8 +29,4 @@ public:
 
 	/** Get tile overscan settings. */
 	static FDisplayClusterViewport_OverscanSettings GetTileOverscanSettings(const FDisplayClusterConfigurationTile_Overscan& InTileOverscan);
-
-private:
-	/** Create projection policy for tile viewport. */
-	static bool CreateProjectionPolicyForTileViewport(FDisplayClusterViewport& InSourceViewport, const FIntPoint& TilePos, TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& OutProjPolicy);
 };

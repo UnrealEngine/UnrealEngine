@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -91,8 +90,8 @@ namespace EpicGames.Horde.Storage
 	public abstract class BlobWriter : IBlobWriter
 	{
 		Memory<byte> _memory;
-		readonly List<AliasInfo> _aliases = new List<AliasInfo>();
-		readonly List<IBlobRef> _imports = new List<IBlobRef>();
+		readonly List<AliasInfo> _aliases = [];
+		readonly List<IBlobRef> _imports = [];
 		readonly BlobSerializerOptions _options;
 		int _length;
 
@@ -215,7 +214,7 @@ namespace EpicGames.Horde.Storage
 		{
 			public IoHash Hash { get; }
 
-			public IBlobRef Innermost 
+			public IBlobRef Innermost
 				=> throw new NotImplementedException();
 
 			public BlobRef(IoHash hash)
@@ -308,7 +307,7 @@ namespace EpicGames.Horde.Storage
 				=> default;
 
 			public ValueTask<BlobData> ReadBlobDataAsync(CancellationToken cancellationToken = default)
-				=> new ValueTask<BlobData>(_data);
+				=> new(_data);
 
 			public bool TryGetLocator([NotNullWhen(true)] out BlobLocator locator)
 				=> throw new NotSupportedException();
@@ -356,7 +355,7 @@ namespace EpicGames.Horde.Storage
 		public override ValueTask<IHashedBlobRef> WriteBlobAsync(BlobType type, int size, IReadOnlyList<IBlobRef> imports, IReadOnlyList<AliasInfo> aliases, CancellationToken cancellationToken)
 		{
 			Memory<byte> memory = _memoryWriter.GetMemoryAndAdvance(size);
-			BlobData data = new BlobData(type, memory.ToArray(), imports.ToArray());
+			BlobData data = new(type, memory.ToArray(), [.. imports]);
 			return new ValueTask<IHashedBlobRef>(new BlobRef(++_nextIndex, data));
 		}
 

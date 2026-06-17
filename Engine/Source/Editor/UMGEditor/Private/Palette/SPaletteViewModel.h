@@ -19,7 +19,7 @@ class FWidgetCatalogViewModel;
 class FWidgetViewModel : public TSharedFromThis<FWidgetViewModel>
 {
 public:
-	virtual ~FWidgetViewModel() { }
+	virtual ~FWidgetViewModel() = default;
 
 	virtual FText GetName() const = 0;
 
@@ -92,9 +92,7 @@ private:
 class FWidgetHeaderViewModel : public FWidgetViewModel
 {
 public:
-	virtual ~FWidgetHeaderViewModel()
-	{
-	}
+	virtual ~FWidgetHeaderViewModel() = default;
 
 	virtual FText GetName() const override
 	{

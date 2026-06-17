@@ -97,5 +97,6 @@ struct FMetaHumanCharacterEditorCloudRequests
 
 	static bool GenerateBodyTexturesFromResponse(
 		TSharedPtr<UE::MetaHuman::FBodyHighFrequencyData> InResponse,
+		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
 		TNotNull<class UMetaHumanCharacter*> InMetaHumanCharacter);
 };

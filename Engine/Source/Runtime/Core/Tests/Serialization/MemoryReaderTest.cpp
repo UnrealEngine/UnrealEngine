@@ -40,7 +40,7 @@ TEST_CASE_NAMED(FMemoryReaderTest, "System::Core::Serialization::MemoryReader", 
 		const double TestValueD    = 256.5;
 		const bool   TestValueB    = true;
 		const WIDECHAR TestValueCh = 0xF2;
-		const FString TestAnsiStr  = TEXT("Joe");
+		const FString TestAnsiStr  = "Joe";
 		const FString TestUtf16Str = TEXT("\uC11C\uC6B8\uC0AC\uB78C"); // Must contains at least one non-ANSI codepoint to ensure UTF16 is used.
 
 		// The values to write.

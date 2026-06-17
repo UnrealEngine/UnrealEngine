@@ -232,7 +232,7 @@ void UCineCameraComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	// set focus plane color in case that's what changed
 	if (DebugFocusPlaneMID)
 	{
-		DebugFocusPlaneMID->SetVectorParameterValue(FName(TEXT("Color")), FocusSettings.DebugFocusPlaneColor.ReinterpretAsLinear());
+		DebugFocusPlaneMID->SetVectorParameterValue(FName("Color"), FocusSettings.DebugFocusPlaneColor.ReinterpretAsLinear());
 	}
 
 	// reset interpolation if the user changes anything
@@ -799,7 +799,7 @@ void UCineCameraComponent::CreateDebugFocusPlane()
 			DebugFocusPlaneMID = DebugFocusPlaneComponent->CreateAndSetMaterialInstanceDynamicFromMaterial(0, FocusPlaneVisualizationMaterial);
 			if (DebugFocusPlaneMID)
 			{
-				DebugFocusPlaneMID->SetVectorParameterValue(FName(TEXT("Color")), FocusSettings.DebugFocusPlaneColor.ReinterpretAsLinear());
+				DebugFocusPlaneMID->SetVectorParameterValue(FName("Color"), FocusSettings.DebugFocusPlaneColor.ReinterpretAsLinear());
 			}
 		}
 	}

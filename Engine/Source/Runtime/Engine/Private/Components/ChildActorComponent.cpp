@@ -108,6 +108,11 @@ void UChildActorComponent::OnRegister()
 	{
 		CreateChildActor();
 	}
+	else
+	{
+		DeleteCachedInstanceData();
+		CachedInstanceData = new FChildActorComponentInstanceData(this);
+	}
 }
 
 void UChildActorComponent::Serialize(FArchive& Ar)
@@ -165,7 +170,7 @@ void UChildActorComponent::Serialize(FArchive& Ar)
 			}
 		}
 	}
-	// Since we sometimes serialize properties in instead of using duplication and we can end up pointing at the wrong template
+	// Since we sometimes serialize properties instead of using duplication and we can end up pointing at the wrong template
 	else if (!Ar.IsPersistent() && ChildActorTemplate)
 	{
 		if (IsTemplate())
@@ -194,6 +199,15 @@ void UChildActorComponent::Serialize(FArchive& Ar)
 #endif
 }
 
+void UChildActorComponent::DeleteCachedInstanceData()
+{
+	if (CachedInstanceData)
+	{
+		delete CachedInstanceData;
+		CachedInstanceData = nullptr;
+	}
+}
+
 #if WITH_EDITOR
 void UChildActorComponent::SetPackageExternal(bool bExternal, bool bShouldDirty)
 {
@@ -209,7 +223,7 @@ void UChildActorComponent::PostEditImport()
 	if (IsTemplate())
 	{
 		TArray<UObject*> Children;
-		GetObjectsWithOuter(this, Children, false);
+		GetObjectsWithOuter(this, Children, EGetObjectsFlags::None);
 
 		for (UObject* Child : Children)
 		{
@@ -226,11 +240,7 @@ void UChildActorComponent::PostEditImport()
 	}
 
 	// Any cached instance data is invalid if we've had data imported in to us
-	if (CachedInstanceData)
-	{
-		delete CachedInstanceData;
-		CachedInstanceData = nullptr;
-	}
+	DeleteCachedInstanceData();
 }
 
 void UChildActorComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -448,11 +458,7 @@ void UChildActorComponent::BeginDestroy()
 {
 	Super::BeginDestroy();
 
-	if (CachedInstanceData)
-	{
-		delete CachedInstanceData;
-		CachedInstanceData = nullptr;
-	}
+	DeleteCachedInstanceData();
 }
 
 TStructOnScope<FActorComponentInstanceData> UChildActorComponent::GetComponentInstanceData() const
@@ -494,9 +500,9 @@ void UChildActorComponent::ApplyComponentInstanceData(FChildActorComponentInstan
 		   ChildActor->GetFName() != ChildActorName)
 		{
 			const FString ChildActorNameString = ChildActorName.ToString();
-			if (ChildActor->Rename(*ChildActorNameString, nullptr, REN_Test))
+			if (ChildActor->Rename(*ChildActorNameString, nullptr, REN_Test | REN_AllowPackageLinkerMismatch))
 			{
-				ChildActor->Rename(*ChildActorNameString, nullptr, REN_DoNotDirty);
+				ChildActor->Rename(*ChildActorNameString, nullptr, REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 #if WITH_EDITOR
 				ChildActor->ClearActorLabel();
 #endif
@@ -578,7 +584,7 @@ void UChildActorComponent::SetChildActorClass(TSubclassOf<AActor> Class, AActor*
 					ExistingChildActorTemplate->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
 				}
 
-				ChildActorTemplate->Rename(*TemplateName, this, REN_DoNotDirty | REN_DontCreateRedirectors);
+				ChildActorTemplate->Rename(*TemplateName, this, REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 			}
 		}
 		else if (ChildActorTemplate)
@@ -609,7 +615,7 @@ void UChildActorComponent::SetChildActorClass(TSubclassOf<AActor> Class, AActor*
 		}
 		else if (ActorTemplate)
 		{
-			UE_LOG(LogChildActorComponent, Warning, TEXT("Call to SetChildActorClass on '%s' supplied ActorTemplate '%s', but it will not be used due to the component not being registered."), *GetPathName(), *ActorTemplate->GetPathName());
+			UE_LOGF(LogChildActorComponent, Warning, "Call to SetChildActorClass on '%ls' supplied ActorTemplate '%ls', but it will not be used due to the component not being registered.", *GetPathName(), *ActorTemplate->GetPathName());
 		}
 	}
 }
@@ -713,7 +719,7 @@ void UChildActorComponent::OnChildActorDestroyed(AActor* Actor)
 			if (!IsGarbageCollecting())
 			{
 				const FString ObjectBaseName = FString::Printf(TEXT("DESTROYED_%s_CHILDACTOR"), *ChildClass->GetName());
-				Actor->Rename(*MakeUniqueObjectName(Actor->GetOuter(), ChildClass, *ObjectBaseName).ToString(), nullptr, REN_DoNotDirty);
+				Actor->Rename(*MakeUniqueObjectName(Actor->GetOuter(), ChildClass, *ObjectBaseName).ToString(), nullptr, REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 			}
 			else
 			{
@@ -754,15 +760,15 @@ void UChildActorComponent::CreateChildActor(TFunction<void(AActor*)> CustomizerF
 	DestroyChildActor();
 
 	// If we have a class to spawn.
-	if(ChildActorClass != nullptr)
+	if (ChildActorClass != nullptr)
 	{
 		UWorld* World = GetWorld();
-		if(World != nullptr)
+		if (World != nullptr)
 		{
 			// If we're in a replay scrub and this is a startup actor and the class exists, assume the reference will be restored later
 			if (World->IsPlayingReplay() && World->GetDemoNetDriver()->IsRestoringStartupActors() && MyOwner && MyOwner->IsNetStartupActor() && ChildActorClass)
 			{
-				UE_LOG(LogChildActorComponent, Display, TEXT("Not creating child actor due to replay! Comp:%s ChildActor:%s"), *GetPathName(), *GetPathNameSafe(ChildActor));
+				UE_LOGF(LogChildActorComponent, Display, "Not creating child actor due to replay! Comp:%ls ChildActor:%ls", *GetPathName(), *GetPathNameSafe(ChildActor));
 				return;
 			}
 
@@ -774,7 +780,7 @@ void UChildActorComponent::CreateChildActor(TFunction<void(AActor*)> CustomizerF
 				if (Actor->GetClass() == ChildActorClass)
 				{
 					bSpawn = false;
-					UE_LOG(LogChildActorComponent, Error, TEXT("Found cycle in child actor component '%s'.  Not spawning Actor of class '%s' to break."), *GetPathName(), *ChildActorClass->GetName());
+					UE_LOGF(LogChildActorComponent, Error, "Found cycle in child actor component '%ls'.  Not spawning Actor of class '%ls' to break.", *GetPathName(), *ChildActorClass->GetName());
 				}
 				Actor = Actor->GetParentActor();
 			}
@@ -818,11 +824,10 @@ void UChildActorComponent::CreateChildActor(TFunction<void(AActor*)> CustomizerF
 					Params.Template = ChildActorTemplate;
 				}
 				Params.ObjectFlags |= (RF_TextExportTransient | RF_DuplicateTransient);
-				if (!HasAllFlags(RF_Transactional))
-				{
-					Params.ObjectFlags &= ~RF_Transactional;
-				}
-
+				
+				// If necessary, the actor will eventually be saved to the transaction buffer,
+				// but only after we've finished initializing it manually.
+				Params.ObjectFlags &= ~RF_Transactional;
 
 				// Spawn actor of desired class
 				ConditionalUpdateComponentToWorld();
@@ -831,7 +836,7 @@ void UChildActorComponent::CreateChildActor(TFunction<void(AActor*)> CustomizerF
 				ChildActor = World->SpawnActor(ChildActorClass, &Location, &Rotation, Params);
 
 				// If spawn was successful, 
-				if(ChildActor != nullptr)
+				if (ChildActor != nullptr)
 				{
 					if (IsEditorOnly() || (MyOwner && MyOwner->IsEditorOnly()))
 					{
@@ -854,10 +859,19 @@ void UChildActorComponent::CreateChildActor(TFunction<void(AActor*)> CustomizerF
 					const FComponentInstanceDataCache* ComponentInstanceData = (CachedInstanceData ? CachedInstanceData->ComponentInstanceData.Get() : nullptr);
 					ChildActor->FinishSpawning(GetComponentTransform(), false, ComponentInstanceData);
 
-					if (USceneComponent* ChildRoot = ChildActor->GetRootComponent())
+					USceneComponent* ChildRootComponent = ChildActor->GetRootComponent();
+					
+					// Since child actors are expected to be attached to parent actors, they must have a root component.
+					if (!ChildRootComponent)
 					{
-						TGuardValue<TEnumAsByte<EComponentMobility::Type>> MobilityGuard(ChildRoot->Mobility, Mobility);
-						ChildRoot->AttachToComponent(this, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+						ChildRootComponent = NewObject<USceneComponent>(ChildActor, USceneComponent::GetDefaultSceneRootVariableName());
+						ChildActor->SetRootComponent(ChildRootComponent);
+						ChildRootComponent->RegisterComponent();
+					}
+
+					{
+						TGuardValue<TEnumAsByte<EComponentMobility::Type>> MobilityGuard(ChildRootComponent->Mobility, Mobility);
+						ChildRootComponent->AttachToComponent(this, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 					}
 
 					SetIsReplicated(ChildActor->GetIsReplicated());
@@ -876,17 +890,21 @@ void UChildActorComponent::CreateChildActor(TFunction<void(AActor*)> CustomizerF
 						}
 					}
 
+					// Must be called last: ensures all relevant state is saved to the transaction bufffer
+					const bool bIsTransactional = HasAllFlags(RF_Transactional);
+					if (bIsTransactional)
+					{
+						ChildActor->SetFlags(RF_Transactional);
+						ChildRootComponent->SetFlags(RF_Transactional);
+						ChildActor->Modify();
+						ChildRootComponent->Modify();
+					}
 				}
 			}
 		}
 	}
 
-	// This is no longer needed
-	if (CachedInstanceData)
-	{
-		delete CachedInstanceData;
-		CachedInstanceData = nullptr;
-	}
+	DeleteCachedInstanceData();
 
 	if (ChildActor)
 	{
@@ -907,15 +925,13 @@ void UChildActorComponent::SetChildActorNameIsExact(bool bInExact)
 void UChildActorComponent::DestroyChildActor()
 {
 	UWorld* LocalWorld = GetWorld();
-	if (LocalWorld != nullptr)
+	AActor* MyOwner = GetOwner();
+
+	// If we're in a replay scrub and this is a startup actor and the class exists, assume the reference will be restored later
+	if (LocalWorld && LocalWorld->IsPlayingReplay() && LocalWorld->GetDemoNetDriver()->IsRestoringStartupActors() && MyOwner && MyOwner->IsNetStartupActor() && ChildActorClass)
 	{
-		AActor* MyOwner = GetOwner();
-		// If we're in a replay scrub and this is a startup actor and the class exists, assume the reference will be restored later
-		if (LocalWorld->IsPlayingReplay() && LocalWorld->GetDemoNetDriver()->IsRestoringStartupActors() && MyOwner && MyOwner->IsNetStartupActor() && ChildActorClass)
-		{
-			UE_LOG(LogChildActorComponent, Display, TEXT("Not creating destroying actor due to replay! Comp:%s ChildActor:%s"), *GetPathName(), *GetPathNameSafe(ChildActor));
-			return;
-		}
+		UE_LOGF(LogChildActorComponent, Display, "Not creating destroying actor due to replay! Comp:%ls ChildActor:%ls", *GetPathName(), *GetPathNameSafe(ChildActor));
+		return;
 	}
 
 	// If we own an Actor, kill it now unless we don't have authority on it, for that we rely on the server
@@ -933,16 +949,12 @@ void UChildActorComponent::DestroyChildActor()
 			if (!bIsChildActorPendingKillOrUnreachable)
 			{
 #if WITH_EDITOR
-				if (CachedInstanceData)
-				{
-					delete CachedInstanceData;
-					CachedInstanceData = nullptr;
-				}
+				DeleteCachedInstanceData();
 #else
 				check(!CachedInstanceData);
 #endif
 				// If we're already tearing down we won't be needing this
-				if (!HasAnyFlags(RF_BeginDestroyed) && !IsUnreachable())
+				if (!HasAnyFlags(RF_BeginDestroyed) && !IsUnreachable() && !IsBeingDestroyed() && !(MyOwner && MyOwner->IsActorBeingDestroyed()))
 				{
 					CachedInstanceData = new FChildActorComponentInstanceData(this);
 				}

@@ -380,7 +380,7 @@ void FDMToolBarMenus::SnapshotMaterial(TWeakObjectPtr<UDynamicMaterialModelBase>
 	{
 		if (!IsValid(MaterialInstance->Parent.Get()))
 		{
-			UE_LOG(LogDynamicMaterialEditor, Warning, TEXT("Unable to find world to find material parent."));
+			UE_LOGF(LogDynamicMaterialEditor, Warning, "Unable to find world to find material parent.");
 			return;
 		}
 
@@ -389,7 +389,7 @@ void FDMToolBarMenus::SnapshotMaterial(TWeakObjectPtr<UDynamicMaterialModelBase>
 
 	if (!Material)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Warning, TEXT("Unable to find material to snapshot."));
+		UE_LOGF(LogDynamicMaterialEditor, Warning, "Unable to find material to snapshot.");
 		return;
 	}
 

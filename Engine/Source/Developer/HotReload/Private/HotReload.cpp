@@ -78,7 +78,7 @@ namespace EThreeStateBool
 		case EThreeStateBool::True:
 			return true;
 		default:
-			UE_LOG(LogHotReload, Fatal, TEXT("Can't convert EThreeStateBool to bool value because it's Unknown"));			
+			UE_LOGF(LogHotReload, Fatal, "Can't convert EThreeStateBool to bool value because it's Unknown");			
 			break;
 		}
 		return false;
@@ -140,14 +140,8 @@ public:
 	virtual bool RecompileModule(const FName InModuleName, FOutputDevice &Ar, ERecompileModuleFlags Flags) override;
 	virtual bool IsCurrentlyCompiling() const override { return ModuleCompileProcessHandle.IsValid(); }
 	virtual void RequestStopCompilation() override { bRequestCancelCompilation = true; }
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual void AddHotReloadFunctionRemap(FNativeFuncPtr NewFunctionPointer, FNativeFuncPtr OldFunctionPointer) override;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual ECompilationResult::Type RebindPackages(const TArray<UPackage*>& Packages, EHotReloadFlags Flags, FOutputDevice &Ar) override;
 	virtual ECompilationResult::Type DoHotReloadFromEditor(EHotReloadFlags Flags) override;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual FHotReloadEvent& OnHotReload() override { return HotReloadEvent; }
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual FModuleCompilerStartedEvent& OnModuleCompilerStarted() override { return ModuleCompilerStartedEvent; }
 	virtual FModuleCompilerFinishedEvent& OnModuleCompilerFinished() override { return ModuleCompilerFinishedEvent; }
 	virtual FString GetModuleCompileMethod(FName InModuleName) override;
@@ -333,9 +327,6 @@ private:
 
 	/** Modules that have been recently recompiled from the editor **/
 	TSet<FName> ModulesRecentlyCompiledInTheEditor;
-
-	/** Delegate broadcast when a module has been hot-reloaded */
-	FHotReloadEvent HotReloadEvent;
 
 	/** Array of modules that we're currently recompiling */
 	TArray< FName > ModulesBeingCompiled;
@@ -656,12 +647,12 @@ bool FHotReloadModule::RecompileModule(const FName InModuleName, FOutputDevice &
 	ILiveCodingModule* LiveCoding = FModuleManager::GetModulePtr<ILiveCodingModule>(LIVE_CODING_MODULE_NAME);
 	if (LiveCoding != nullptr && LiveCoding->IsEnabledForSession())
 	{
-		UE_LOG(LogHotReload, Error, TEXT("Unable to hot-reload modules while Live Coding is enabled."));
+		UE_LOGF(LogHotReload, Error, "Unable to hot-reload modules while Live Coding is enabled.");
 		return false;
 	}
 #endif
 
-	UE_LOG(LogHotReload, Log, TEXT("Recompiling module %s..."), *InModuleName.ToString());
+	UE_LOGF(LogHotReload, Log, "Recompiling module %ls...", *InModuleName.ToString());
 
 	// This is an internal request for hot-reload (not from IDE)
 	TGuardValue<bool> GuardHotReloadingFromEditorFlag(bIsHotReloadingFromEditor, true);
@@ -757,7 +748,6 @@ bool FHotReloadModule::RecompileModule(const FName InModuleName, FOutputDevice &
 
 	if (!!(Flags & ERecompileModuleFlags::ForceCodeProject))
 	{
-		HotReloadEvent.Broadcast( false );
 		FCoreUObjectDelegates::ReloadCompleteDelegate.Broadcast(EReloadCompleteReason::HotReloadManual);
 	}
 
@@ -765,12 +755,6 @@ bool FHotReloadModule::RecompileModule(const FName InModuleName, FOutputDevice &
 #else
 	return false;
 #endif // WITH_HOT_RELOAD
-}
-
-/** Adds and entry for the UFunction native pointer remap table */
-void FHotReloadModule::AddHotReloadFunctionRemap(FNativeFuncPtr NewFunctionPointer, FNativeFuncPtr OldFunctionPointer)
-{
-	ReloadNotifyFunctionRemap(NewFunctionPointer, OldFunctionPointer);
 }
 
 ECompilationResult::Type FHotReloadModule::DoHotReloadFromEditor(EHotReloadFlags Flags)
@@ -882,7 +866,6 @@ ECompilationResult::Type FHotReloadModule::DoHotReloadInternal(const TMap<FName,
 	}
 
 
-	HotReloadEvent.Broadcast( !bIsHotReloadingFromEditor);
 	FCoreUObjectDelegates::ReloadCompleteDelegate.Broadcast(bIsHotReloadingFromEditor ? EReloadCompleteReason::HotReloadManual : EReloadCompleteReason::HotReloadAutomatic);
 
 	HotReloadAr.Logf(ELogVerbosity::Display, TEXT("HotReload took %4.1fs."), FPlatformTime::Seconds() - HotReloadStartTime);
@@ -1159,7 +1142,7 @@ void FHotReloadModule::OnHotReloadBinariesChanged(const TArray<FFileChangeData>&
 
 			// Add to queue. We do not hot-reload here as there may potentially be other modules being compiled.
 			DetectedNewModules.Emplace(NameFilename.Key, Change.Filename);
-			UE_LOG(LogHotReload, Log, TEXT("New module detected: %s"), *Filename);
+			UE_LOGF(LogHotReload, Log, "New module detected: %ls", *Filename);
 		}
 	}
 }
@@ -1308,7 +1291,7 @@ bool FHotReloadModule::Tick(float DeltaTime)
 	}
 	else
 	{
-		UE_LOG(LogHotReload, Verbose, TEXT("Detected %d reloaded modules but UnrealBuildTool is still running"), DetectedNewModules.Num());
+		UE_LOGF(LogHotReload, Verbose, "Detected %d reloaded modules but UnrealBuildTool is still running", DetectedNewModules.Num());
 	}
 
 	return true;
@@ -1335,7 +1318,7 @@ void FHotReloadModule::DoHotReloadFromIDE(const TMap<FName, FString>& NewModules
 			return;
 		}
 
-		UE_LOG(LogHotReload, Log, TEXT("Starting Hot-Reload from IDE"));
+		UE_LOGF(LogHotReload, Log, "Starting Hot-Reload from IDE");
 
 		HotReloadStartTime = FPlatformTime::Seconds();
 

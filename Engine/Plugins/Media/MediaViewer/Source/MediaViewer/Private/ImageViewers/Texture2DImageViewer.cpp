@@ -219,6 +219,12 @@ FTexture2DImageViewer::FTexture2DImageViewer(TNotNull<UTexture2D*> InTexture)
 {
 }
 
+FTexture2DImageViewer::FTexture2DImageViewer(TNotNull<UTexture2D*> InTexture, const FText& InDisplayName)
+	: FTexture2DImageViewer(InTexture)
+{
+	ImageInfo.DisplayName = InDisplayName;
+}
+
 FTexture2DImageViewer::FTexture2DImageViewer(const FGuid& InId, TNotNull<UTexture2D*> InTexture)
 	: FMediaImageViewer({
 		InId,
@@ -277,10 +283,22 @@ TOptional<TVariant<FColor, FLinearColor>> FTexture2DImageViewer::GetPixelColor(c
 		return {};
 	}
 
-	if (const FLinearColor* PixelColor = SampleCache->GetPixelColor(InPixelCoords))
+	FIntPoint MirroredPixelCoords = InPixelCoords;
+
+	if (EnumHasAllFlags(static_cast<EMediaImageMirrorPlane>(PaintSettings.MirrorPlanes), EMediaImageMirrorPlane::Horizontal))
+	{
+		MirroredPixelCoords.X = ImageInfo.Size.X - InPixelCoords.X - 1;
+	}
+
+	if (EnumHasAllFlags(static_cast<EMediaImageMirrorPlane>(PaintSettings.MirrorPlanes), EMediaImageMirrorPlane::Vertical))
+	{
+		MirroredPixelCoords.Y = ImageInfo.Size.Y - InPixelCoords.Y - 1;
+	}
+
+	if (const FLinearColor* PixelColor = SampleCache->GetPixelColor(MirroredPixelCoords))
 	{
 		TVariant<FColor, FLinearColor> PixelColorVariant;
-		PixelColorVariant.Set<FLinearColor>(*PixelColor);
+		PixelColorVariant.Set<FLinearColor>(FMediaViewerUtils::CorrectGamma(*PixelColor));
 
 		return PixelColorVariant;
 	}
@@ -304,6 +322,24 @@ void FTexture2DImageViewer::AddReferencedObjects(FReferenceCollector& InCollecto
 		FTexture2DImageViewerSettings::StaticStruct(),
 		&TextureSettings
 	);
+}
+
+void FTexture2DImageViewer::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged)
+{
+	FMediaImageViewer::NotifyPostChange(InPropertyChangedEvent, InPropertyThatChanged);
+
+	if (InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaImagePaintSettings, MirrorPlanes))
+	{
+		OnMirrored();
+	}
+}
+
+void FTexture2DImageViewer::OnMirrored()
+{
+	if (SampleCache.IsValid())
+	{
+		SampleCache->Invalidate();
+	}
 }
 
 TOptional<FIntPoint> FTexture2DImageViewer::GetTextureSize() const
@@ -357,6 +393,7 @@ void FTexture2DImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParam
 		{
 			ImageInfo.Size.X = TextureSettings.Texture->GetSurfaceWidth();
 			ImageInfo.Size.Y = TextureSettings.Texture->GetSurfaceHeight();
+			bValidImageSize = true;
 
 			if (Brush.IsValid())
 			{

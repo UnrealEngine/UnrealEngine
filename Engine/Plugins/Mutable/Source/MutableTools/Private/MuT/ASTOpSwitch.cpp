@@ -2,13 +2,15 @@
 
 #include "MuT/ASTOpSwitch.h"
 
+#include "ASTOpBoolEqualIntConst.h"
+#include "ASTOpConditional.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpConstantInt.h"
 #include "MuT/ASTOpMeshAddMetadata.h"
 #include "Containers/Map.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/ImagePrivate.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/MutableMath.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
@@ -74,6 +76,10 @@ namespace UE::Mutable::Private
 		case EOpType::LA_SWITCH:
 		case EOpType::IN_SWITCH:
 		case EOpType::ED_SWITCH:
+		case EOpType::SK_SWITCH:
+		case EOpType::IS_SWITCH:
+		case EOpType::MI_SWITCH:
+		case EOpType::LD_SWITCH:
 			break;
 		default:
 			// Unexpected Type
@@ -85,13 +91,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpSwitch::Hash() const
+	uint32 ASTOpSwitch::Hash() const
 	{
-		uint64 Result = std::hash<uint64>()(uint64(Type));
+		uint32 Result = GetTypeHash(GetOpType());
+
 		for (const FCase& Case : Cases)
 		{
-			hash_combine(Result, Case.Condition);
-			hash_combine(Result, Case.Branch.child().get());
+			Result = HashCombineFast(Result, GetTypeHash(Case.Condition));
+			Result = HashCombineFast(Result, GetTypeHash(Case.Branch));
 		}
 
 		return Result;
@@ -180,15 +187,16 @@ namespace UE::Mutable::Private
 	void ASTOpSwitch::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
-
-			OP::ADDRESS VarAddress = Variable ? Variable->linkedAddress : 0;
-			OP::ADDRESS DefAddress = Default ? Default->linkedAddress : 0;
-
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, Type);
+
+			FOperation::ADDRESS VarAddress = Variable ? Variable->LinkedAddress : 0;
+			FOperation::ADDRESS DefAddress = Default ? Default->LinkedAddress : 0;
+
 			AppendCode(Program.ByteCode, VarAddress);
 			AppendCode(Program.ByteCode, DefAddress);
 
@@ -217,21 +225,21 @@ namespace UE::Mutable::Private
 
 			if (!bUseRanges)
 			{
-				OP::FSwitchCaseDescriptor CaseDesc;
+				FOperation::FSwitchCaseDescriptor CaseDesc;
 				CaseDesc.Count = Cases.Num();
 				CaseDesc.bUseRanges = false;
 				AppendCode(Program.ByteCode, CaseDesc);
 
 				for (const FCase& Case : Cases)
 				{
-					OP::ADDRESS CaseBranchAddress = Case.Branch ? Case.Branch->linkedAddress : 0;
+					FOperation::ADDRESS CaseBranchAddress = Case.Branch ? Case.Branch->LinkedAddress : 0;
 					AppendCode(Program.ByteCode, Case.Condition);
 					AppendCode(Program.ByteCode, CaseBranchAddress);
 				}
 			}
 			else
 			{
-				OP::FSwitchCaseDescriptor CaseDesc;
+				FOperation::FSwitchCaseDescriptor CaseDesc;
 				CaseDesc.Count = Cases.Num() - CasesInRange;
 				CaseDesc.bUseRanges = true;
 
@@ -257,7 +265,7 @@ namespace UE::Mutable::Private
 					}
 
 					const FCase& FirstCase = Cases[RangeStart];
-					OP::ADDRESS CaseBranchAddress = FirstCase.Branch ? FirstCase.Branch->linkedAddress : 0;
+					FOperation::ADDRESS CaseBranchAddress = FirstCase.Branch ? FirstCase.Branch->LinkedAddress : 0;
 					AppendCode(Program.ByteCode, FirstCase.Condition);
 					AppendCode(Program.ByteCode, RangeSize);
 					AppendCode(Program.ByteCode, CaseBranchAddress);
@@ -299,12 +307,14 @@ namespace UE::Mutable::Private
 		bool bSameFormat = true;
 		bool bSameLods = true;
 		bool bFirst = true;
+		bool bIsFormatFromImageParameter = false;
 
 		if (Default)
 		{
 			FImageDesc ChildDesc = Default->GetImageDesc(bReturnBestOption, Context);
 			Candidate = ChildDesc;
 			bFirst = false;
+			bIsFormatFromImageParameter = Context->bIsFormatFromImageParameter;
 		}
 
 		for (int32 CaseIndex = 0; CaseIndex < Cases.Num(); ++CaseIndex)
@@ -312,6 +322,8 @@ namespace UE::Mutable::Private
 			if (Cases[CaseIndex].Branch)
 			{
 				FImageDesc ChildDesc = Cases[CaseIndex].Branch->GetImageDesc(bReturnBestOption, Context);
+				bIsFormatFromImageParameter = bIsFormatFromImageParameter || Context->bIsFormatFromImageParameter;
+
 				if (bFirst)
 				{
 					Candidate = ChildDesc;
@@ -321,11 +333,13 @@ namespace UE::Mutable::Private
 				{
 					bSameSize = bSameSize && (Candidate.m_size == ChildDesc.m_size);
 					bSameFormat = bSameFormat && (Candidate.m_format == ChildDesc.m_format);
+					bSameFormat = bSameFormat && (Candidate.FormatIfAlpha == ChildDesc.FormatIfAlpha);
 					bSameLods = bSameLods && (Candidate.m_lods == ChildDesc.m_lods);
 
 					if (bReturnBestOption)
 					{
 						Candidate.m_format = GetMostGenericFormat(Candidate.m_format, ChildDesc.m_format);
+						Candidate.FormatIfAlpha = GetMostGenericFormat(Candidate.FormatIfAlpha, ChildDesc.FormatIfAlpha);
 
 						// Return the biggest size
 						Candidate.m_size[0] = FMath::Max(Candidate.m_size[0], ChildDesc.m_size[0]);
@@ -342,6 +356,7 @@ namespace UE::Mutable::Private
 		if (!bSameFormat && !bReturnBestOption)
 		{
 			Result.m_format = EImageFormat::None;
+			Result.FormatIfAlpha = EImageFormat::None;
 		}
 
 		if (!bSameSize && !bReturnBestOption)
@@ -354,11 +369,11 @@ namespace UE::Mutable::Private
 			Result.m_lods = 0;
 		}
 
+		// Format overriden by current op.
+		Context->bIsFormatFromImageParameter = bIsFormatFromImageParameter;
+
 		// Cache the result
-		if (Context)
-		{
-			Context->m_results.Add(this, Result);
-		}
+		Context->m_results.Add(this, Result);
 
 		return Result;
 	}
@@ -477,7 +492,7 @@ namespace UE::Mutable::Private
 
 	bool ASTOpSwitch::IsImagePlainConstant(FVector4f&) const
 	{
-		// We could check if every option is plain and exactly the same colour, but probably it is
+		// We could check if every option is plain and exactly the same color, but probably it is
 		// not worth.
 		return false;
 	}
@@ -552,114 +567,43 @@ namespace UE::Mutable::Private
 	        }
 		}
 
-		// Ad-hoc logic optimization: check if all code paths leading to this operation have a switch with the same Variable
-		// and the option on those switches for the path that connects to this one is always the same. In that case, we can 
-		// remove this switch and replace it by the value it has for that option. 
-		// This is something the generic logic optimizer should do whan re-enabled.
+		// Remove conditionals with the same condition as the switch.
 		{
-			// List of parent operations that we have visited, and the child we have visited them from.
-			TSet<TTuple<const ASTOp*, const ASTOp*>> Visited;
-			Visited.Reserve(64);
+			Ptr<ASTOpSwitch> NewSwitch = nullptr;
 
-			// First is parent, second is what child we are reaching the parent from. This is necessary to find out what 
-			// switch Branch we reach the parent from, if it is a switch.
-			TArray< TTuple<const ASTOp*, const ASTOp*>, TInlineAllocator<16>> Pending;
-			ForEachParent([this,&Pending](ASTOp* Parent)
-				{
-					Pending.Add({ Parent,this});
-				});
-
-			bool bAllPathsHaveMatchingSwitch = true;
-
-			// Switch option value of all parent compatible switches (if any)
-			int32 MatchingSwitchOption = -1;
-
-			while (!Pending.IsEmpty() && bAllPathsHaveMatchingSwitch)
+			for (int32 CaseIndex = 0; CaseIndex < Cases.Num(); ++CaseIndex)
 			{
-				TTuple<const ASTOp*, const ASTOp*> ParentPair = Pending.Pop();
-				bool bAlreadyVisited = false;
-				Visited.Add(ParentPair, &bAlreadyVisited);
-
-				if (!bAlreadyVisited)
+				const FCase& Case = Cases[CaseIndex];
+				
+				if (!Case.Branch || !Case.Branch->IsConditional())
 				{
-					const ASTOp* Parent = ParentPair.Get<0>();
-					const ASTOp* ParentChild = ParentPair.Get<1>();
-
-					bool bIsMatchingSwitch = false;
-
-					// TODO: Probably it could be a any switch, it doesn't need to be of the same Type.
-					if (Parent->GetOpType() == GetOpType())
-					{
-						const ASTOpSwitch* ParentSwitch = static_cast<const ASTOpSwitch*>(Parent);
-						check(ParentSwitch);
-
-						// To be compatible the switch must be on the same Variable
-						if (ParentSwitch->Variable==Variable)
-						{
-							bIsMatchingSwitch = true;
-							
-							// Find what switch option we are reaching it from
-							bool bIsSingleOption = true;
-							int OptionIndex = -1;
-							for (int32 CaseIndex = 0; CaseIndex < ParentSwitch->Cases.Num(); ++CaseIndex)
-							{
-								if (ParentSwitch->Cases[CaseIndex].Branch.child().get() == ParentChild)
-								{
-									if (OptionIndex != -1)
-									{
-										// This means the same child is connected to more than one switch options
-										// so we cannot optimize.
-										// \TODO: We could if we track a "set of options" for all switches instead of just one.
-										bIsSingleOption = false;
-										break;
-									}
-									else
-									{
-										OptionIndex = CaseIndex;
-									}
-								}
-							}
-
-							// If we did reach it from one single option
-							if (bIsSingleOption && OptionIndex!=-1)
-							{
-								if (MatchingSwitchOption<0)
-								{
-									MatchingSwitchOption = ParentSwitch->Cases[OptionIndex].Condition;
-								}
-								else if (MatchingSwitchOption!= ParentSwitch->Cases[OptionIndex].Condition)
-								{
-									bAllPathsHaveMatchingSwitch = false;
-								}
-							}
-						}
-					}
-					
-					if (!bIsMatchingSwitch)
-					{
-						// If it has no parents, then the optimization cannot be applied
-						bool bHasParent = false;
-						Parent->ForEachParent([&bHasParent,this,&Pending,Parent](ASTOp* ParentParent)
-							{
-								Pending.Add({ ParentParent,Parent });
-								bHasParent = true;
-							});
-
-						if (!bHasParent)
-						{
-							// We reached a root without a matching switch along the path.
-							bAllPathsHaveMatchingSwitch = false;
-						}
-					}
+					continue;
 				}
+				
+				ASTOpConditional* Conditional = static_cast<ASTOpConditional*>(Case.Branch.child().get());
+				if (!Conditional->condition || Conditional->condition->GetOpType() != EOpType::BO_EQUAL_INT_CONST)
+				{
+					continue;
+				}
+				
+				ASTOpBoolEqualIntConst* Condition = static_cast<ASTOpBoolEqualIntConst*>(Conditional->condition.child().get());
+				if (Condition->Value != Variable)
+				{
+					continue;
+				}
+				
+				if (!NewSwitch)
+				{
+					NewSwitch = UE::Mutable::Private::Clone<ASTOpSwitch>(this);
+				}
+				
+				NewSwitch->Cases[CaseIndex].Branch = Conditional->yes.child();
 			}
-
-			if (bAllPathsHaveMatchingSwitch && MatchingSwitchOption>=0)
+			
+			if (NewSwitch)
 			{
-				// We can remove this switch, all paths leading to it have the same Condition for this switches Variable.
-				return FindBranch(MatchingSwitchOption);
+				return NewSwitch;
 			}
-
 		}
 
 		return nullptr;
@@ -703,19 +647,27 @@ namespace UE::Mutable::Private
 			{
 			case EOpType::ME_ADDMETADATA:
 			{
-				// Move the add tags out of the switch if all tags are the same
+				// Move the metadata out of the switch if all metadatas are the same
 				bool bAllMetadataIsTheSame = true;
-				TArray<FString> Tags;
-				TArray<uint64> ResourceIds;
-				TArray<uint32> SkeletonIds;
+				TArray<FName> GameplayTags;
+				TArray<PASSTHROUGH_ID> AssetUserDataIds;
+				TArray<TPair<FName, PASSTHROUGH_ID>> AnimationSlots;
+				PASSTHROUGH_ID SkeletonId = PASSTHROUGH_ID_INVALID;
+				int16 BonePosePriority = 0;
+				PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
+				TArray<uint32> AdditionalPhysicsAssetIds;
 
 				if (Default)
 				{
 					check(Default->GetOpType() == EOpType::ME_ADDMETADATA);
 					const ASTOpMeshAddMetadata* Typed = static_cast<const ASTOpMeshAddMetadata*>(Default.child().get());
-					Tags = Typed->Tags;
-					ResourceIds = Typed->ResourceIds;
-					SkeletonIds = Typed->SkeletonIds;
+					GameplayTags = Typed->GameplayTags;
+					AssetUserDataIds = Typed->AssetUserDataIds;
+					AnimationSlots = Typed->AnimationSlots;
+					SkeletonId = Typed->SkeletonId;
+					BonePosePriority = Typed->BonePosePriority;
+					PhysicsAssetId = Typed->PhysicsAssetId;
+					AdditionalPhysicsAssetIds = Typed->AdditionalPhysicsAssetIds;
 				}
 
 				for (const FCase& Case : Cases)
@@ -727,16 +679,24 @@ namespace UE::Mutable::Private
 
 					check(Case.Branch->GetOpType() == EOpType::ME_ADDMETADATA);
 					const ASTOpMeshAddMetadata* Typed = static_cast<const ASTOpMeshAddMetadata*>(Case.Branch.child().get());
-					if (Tags.IsEmpty() && ResourceIds.IsEmpty() && SkeletonIds.IsEmpty())
+					if (GameplayTags.IsEmpty() && AssetUserDataIds.IsEmpty() &&  SkeletonId == PASSTHROUGH_ID_INVALID && PhysicsAssetId == PASSTHROUGH_ID_INVALID && AdditionalPhysicsAssetIds.IsEmpty())
 					{
-						Tags = Typed->Tags;
-						ResourceIds = Typed->ResourceIds;
-						SkeletonIds = Typed->SkeletonIds;
+						GameplayTags = Typed->GameplayTags;
+						AssetUserDataIds = Typed->AssetUserDataIds;
+						AnimationSlots = Typed->AnimationSlots;
+						SkeletonId = Typed->SkeletonId;
+						BonePosePriority = Typed->BonePosePriority;
+						PhysicsAssetId = Typed->PhysicsAssetId;
+						AdditionalPhysicsAssetIds = Typed->AdditionalPhysicsAssetIds;
 					}
 					else if (
-							Typed->Tags != Tags || 
-							Typed->ResourceIds != ResourceIds || 
-							Typed->SkeletonIds != SkeletonIds)
+							Typed->GameplayTags != GameplayTags || 
+							Typed->AssetUserDataIds != AssetUserDataIds || 
+							Typed->AnimationSlots != AnimationSlots || 
+							Typed->SkeletonId != SkeletonId ||
+							Typed->BonePosePriority != BonePosePriority ||
+							Typed->PhysicsAssetId != PhysicsAssetId ||
+							Typed->AdditionalPhysicsAssetIds != AdditionalPhysicsAssetIds)
 					{
 						bAllMetadataIsTheSame = false;
 						break;
@@ -746,9 +706,13 @@ namespace UE::Mutable::Private
 				if (bAllMetadataIsTheSame)
 				{
 					Ptr<ASTOpMeshAddMetadata> New = new ASTOpMeshAddMetadata();
-					New->Tags = Tags;
-					New->ResourceIds = ResourceIds;
-					New->SkeletonIds = SkeletonIds;
+					New->GameplayTags = GameplayTags;
+					New->AssetUserDataIds = AssetUserDataIds;
+					New->AnimationSlots = AnimationSlots;
+					New->SkeletonId = SkeletonId;
+					New->BonePosePriority= BonePosePriority;
+					New->PhysicsAssetId = PhysicsAssetId;
+					New->AdditionalPhysicsAssetIds = AdditionalPhysicsAssetIds;
 
 					{
 						Ptr<ASTOpSwitch> NewSwitch = UE::Mutable::Private::Clone<ASTOpSwitch>(this);

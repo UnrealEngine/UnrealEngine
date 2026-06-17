@@ -17,6 +17,9 @@ public:
 
 	GENERATED_BODY()
 
+	// UCustomizableObjectNode interface
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	
 	/** Value of the Node. */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	TSoftObjectPtr<UMaterialInterface> Material;
@@ -29,6 +32,8 @@ public:
 	// UCustomizableObjectNode interface
 	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
+	UPROPERTY()
+	FEdGraphPinReference MaterialPin;
 };
 
 #undef UE_API

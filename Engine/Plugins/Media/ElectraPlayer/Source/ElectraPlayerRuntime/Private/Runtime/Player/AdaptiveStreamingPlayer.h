@@ -11,26 +11,25 @@
 #include "StreamTypes.h"
 #include "AdaptiveStreamingPlayerMetrics.h"
 #include "AdaptiveStreamingPlayerEvents.h"
-#include "AdaptiveStreamingPlayerSubtitles.h"
 #include "AdaptiveStreamingPlayerResourceRequest.h"
-#include "IElectraPlayerDataCache.h"
+
+class FMediaSamples;
+class FElectraTextureSamplePool;
+class FElectraAudioSamplePool;
 
 namespace Electra
 {
-class FOutputHandlerVideo;
-class FOutputHandlerAudio;
-
 
 /**
- *
+ * This class declares the adaptive streaming player.
 **/
 class IAdaptiveStreamingPlayer : public TMediaNoncopyable<IAdaptiveStreamingPlayer>
 {
 public:
 	struct FCreateParam
 	{
-		TSharedPtr<FOutputHandlerVideo, ESPMode::ThreadSafe> VideoOutputHandler;
-		TSharedPtr<FOutputHandlerAudio, ESPMode::ThreadSafe> AudioOutputHandler;
+		TSharedPtr<FElectraTextureSamplePool, ESPMode::ThreadSafe> OutputTexturePool;
+		TSharedPtr<FElectraAudioSamplePool, ESPMode::ThreadSafe> OutputAudioSamplePool;
 
 		FGuid ExternalPlayerGUID;
 		enum class EWorkerThreads
@@ -65,11 +64,6 @@ public:
 	virtual void AddAEMSReceiver(TWeakPtrTS<IAdaptiveStreamingPlayerAEMSReceiver> InReceiver, FString InForSchemeIdUri, FString InForValue, IAdaptiveStreamingPlayerAEMSReceiver::EDispatchMode InDispatchMode) = 0;
 	virtual void RemoveAEMSReceiver(TWeakPtrTS<IAdaptiveStreamingPlayerAEMSReceiver> InReceiver, FString InForSchemeIdUri, FString InForValue, IAdaptiveStreamingPlayerAEMSReceiver::EDispatchMode InDispatchMode) = 0;
 
-	//-------------------------------------------------------------------------
-	// Subtitle receiver
-	//
-	virtual void AddSubtitleReceiver(TWeakPtrTS<IAdaptiveStreamingPlayerSubtitleReceiver> InReceiver) = 0;
-	virtual void RemoveSubtitleReceiver(TWeakPtrTS<IAdaptiveStreamingPlayerSubtitleReceiver> InReceiver) = 0;
 
 	//-------------------------------------------------------------------------
 	// Initializes the player. Options may be passed in to affect behaviour.
@@ -109,6 +103,12 @@ public:
 	 * Calling this during playback may have undesired results.
 	 */
 	virtual void EnableFrameAccurateSeeking(bool bEnabled) = 0;
+
+
+	//-------------------------------------------------------------------------
+	// Interfacing functions
+	//
+	virtual TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> GetMediaSamples() = 0;
 
 
 	//-------------------------------------------------------------------------
@@ -367,4 +367,3 @@ protected:
 
 
 } // namespace Electra
-

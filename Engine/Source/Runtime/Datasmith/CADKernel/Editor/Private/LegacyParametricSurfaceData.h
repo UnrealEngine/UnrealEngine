@@ -50,8 +50,8 @@ struct FLegacyTessellationOptions
 	float ChordTolerance;
 	float MaxEdgeLength;
 	float NormalTolerance;
-	uint8 StitchingTechnique;
-	bool bUseCADKernel = true;
+	uint8 StitchingTechnique = (uint8)ECADKernelStitchingTechnique::StitchingNone;
+	uint8 Tessellator = (uint8)ECADKernelTessellator::CADKernel;
 	double GeometricTolerance = 0.001;
 	double StitchingTolerance = 0.001;
 
@@ -64,7 +64,7 @@ struct FLegacyTessellationOptions
 			static_cast<ECADKernelStitchingTechnique>(StitchingTechnique),
 			GeometricTolerance,
 			StitchingTolerance,
-			bUseCADKernel
+			static_cast<ECADKernelTessellator>(Tessellator)
 		);
 	}
 };

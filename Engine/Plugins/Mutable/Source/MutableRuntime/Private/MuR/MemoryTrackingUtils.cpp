@@ -191,19 +191,19 @@ namespace UE::Mutable::Private
 			{
 				if (!UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK)
 				{
-					UE_LOG(LogMutableCore, Display, TEXT("The build does not have UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK enabled, no counting performed."));
+					UE_LOGF(LogMutableCore, Display, "The build does not have UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK enabled, no counting performed.");
 					return;
 				}
 
 				if (!FMemoryTrackingConsoleFlags::bEnableGlobalMemoryTracking)
 				{
-					UE_LOG(LogMutableCore, Display, TEXT("mutable.EnableGlobalMemoryTracking is set to false, no counting performed."));
+					UE_LOGF(LogMutableCore, Display, "mutable.EnableGlobalMemoryTracking is set to false, no counting performed.");
 					return;
 				}
 
-				UE_LOG(LogMutableCore, 
+				UE_LOGF(LogMutableCore, 
 					   Display, 
-					   TEXT("Mutable Memory: Current %2.f MiB, Peak %2.f MiB"), 
+					   "Mutable Memory: Current %2.f MiB, Peak %2.f MiB", 
 					   double(UE::Mutable::Private::FGlobalMemoryCounter::GetCounter()) / double(1024*1024),
 					   double(UE::Mutable::Private::FGlobalMemoryCounter::GetPeak())    / double(1024*1024)
 				);
@@ -217,19 +217,19 @@ namespace UE::Mutable::Private
 			{
 				if (!UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK)
 				{
-					UE_LOG(LogMutableCore, Display, TEXT("The build does not have UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK enabled, no counting performed."));
+					UE_LOGF(LogMutableCore, Display, "The build does not have UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK enabled, no counting performed.");
 					return;
 				}
 
 				if (!FMemoryTrackingConsoleFlags::bEnableGlobalMemoryTracking)
 				{
-					UE_LOG(LogMutableCore, Display, TEXT("mutable.EnableGlobalMemoryTracking is set to false, no counting performed."));
+					UE_LOGF(LogMutableCore, Display, "mutable.EnableGlobalMemoryTracking is set to false, no counting performed.");
 					return;
 				}
 
-				UE_LOG(LogMutableCore, 
+				UE_LOGF(LogMutableCore, 
 					   Display, 
-					   TEXT("Mutable Memory: AbsoluteCurrent %2.f MiB, AbsolutePeak %2.f MiB"), 
+					   "Mutable Memory: AbsoluteCurrent %2.f MiB, AbsolutePeak %2.f MiB", 
 					   double(UE::Mutable::Private::FGlobalMemoryCounter::GetAbsoluteCounter()) / double(1024*1024),
 					   double(UE::Mutable::Private::FGlobalMemoryCounter::GetAbsolutePeak())    / double(1024*1024)
 				);
@@ -244,13 +244,13 @@ namespace UE::Mutable::Private
 			{
 				if (!UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK)
 				{
-					UE_LOG(LogMutableCore, Display, TEXT("The build does not have UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK enabled, no counting performed."));
+					UE_LOGF(LogMutableCore, Display, "The build does not have UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK enabled, no counting performed.");
 					return;
 				}
 
 				if (!FMemoryTrackingConsoleFlags::bEnableGlobalMemoryTracking)
 				{
-					UE_LOG(LogMutableCore, Display, TEXT("mutable.EnableGlobalMemoryTracking is set to false, no counting performed."));
+					UE_LOGF(LogMutableCore, Display, "mutable.EnableGlobalMemoryTracking is set to false, no counting performed.");
 					return;
 				}
 
@@ -265,13 +265,13 @@ namespace UE::Mutable::Private
 			{
 				if (!UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK)
 				{
-					UE_LOG(LogMutableCore, Display, TEXT("The build does not have UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK enabled, no counting performed."));
+					UE_LOGF(LogMutableCore, Display, "The build does not have UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK enabled, no counting performed.");
 					return;
 				}
 
 				if (!FMemoryTrackingConsoleFlags::bEnableGlobalMemoryTracking)
 				{
-					UE_LOG(LogMutableCore, Display, TEXT("mutable.EnableGlobalMemoryTracking is set to false, no counting performed."));
+					UE_LOGF(LogMutableCore, Display, "mutable.EnableGlobalMemoryTracking is set to false, no counting performed.");
 					return;
 				}
 

@@ -95,7 +95,7 @@ void UGameplayBehavior_AnimationBased::EndBehavior(AActor& InAvatar, const bool 
 void UGameplayBehavior_AnimationBased::OnMontageFinished(UAnimMontage* Montage, bool bInterrupted, AActor* InAvatar)
 {
 	FMontagePlaybackData* PlaybackData = ActivePlayback.FindByPredicate([&](const FMontagePlaybackData& Entry) { return Entry == InAvatar; });
-	UE_LOG(LogGameplayBehavior, Error, TEXT("Added log!"));
+	UE_LOGF(LogGameplayBehavior, Error, "Added log!");
 
 	if (PlaybackData != nullptr)
 	{

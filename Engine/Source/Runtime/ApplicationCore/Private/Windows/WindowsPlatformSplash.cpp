@@ -28,6 +28,7 @@
 THIRD_PARTY_INCLUDES_START
 #pragma warning(push)
 #pragma warning(disable:4005)
+#include <dwmapi.h>
 #include <strsafe.h>
 #include <wincodec.h>
 #pragma warning(pop)
@@ -43,18 +44,28 @@ THIRD_PARTY_INCLUDES_END
 #define UE_WINDOWS_SPLASH_ENABLE_DRAG WITH_EDITOR
 #endif
 
+static TAutoConsoleVariable<bool> CVarWindowsApplicationShowSplash(
+	TEXT("WindowsApplication.ShowSplash"),
+	true,
+	TEXT("Whether to show the splash screen on Windows (default = true).")
+);
+
 /**
  * Splash screen functions and static globals
  */
 
 static HANDLE GSplashScreenThread = NULL;
-static HBITMAP GSplashScreenBitmap = NULL;
 static HWND GSplashScreenWnd = NULL; 
 static HWND GSplashScreenGuard = NULL; 
-static FString GSplashScreenFileName;
+static FString GSplashScreenFileNames[ SplashImageType::NumImageTypes ];
+static HBITMAP GSplashScreenBitmaps[ SplashImageType::NumImageTypes ];
+static FIntPoint GSplashScreenPos[ SplashImageType::NumImageTypes ];
 static FText GSplashScreenAppName;
 static FText GSplashScreenText[ SplashTextType::NumTextTypes ];
 static RECT GSplashScreenTextRects[ SplashTextType::NumTextTypes ];
+static ESplashTextSizeType GSplashScreenTextSizes[ SplashTextType::NumTextTypes ];
+static ESplashTextBrightnessType GSplashScreenTextBrightness[ SplashTextType::NumTextTypes ];
+static ESplashTextFlags GSplashScreenTextFlags[ SplashTextType::NumTextTypes ];
 static HFONT GSplashScreenSmallTextFontHandle = NULL;
 static HFONT GSplashScreenNormalTextFontHandle = NULL;
 static HFONT GSplashScreenTitleTextFontHandle = NULL;
@@ -75,19 +86,26 @@ LRESULT CALLBACK SplashScreenWindowProc(HWND hWnd, uint32 message, WPARAM wParam
 		case WM_PAINT:
 			{
 				// We can continue to receive messages for a period after we've torn down the bitmap resource
-				if (!GSplashScreenBitmap)
+				if (!GSplashScreenBitmaps[SplashImageType::Background])
 				{
 					return 0;
 				}
 
 				hdc = BeginPaint(hWnd, &ps);
 
-				// Draw splash bitmap
-				DrawState(hdc, DSS_NORMAL, NULL, (LPARAM)GSplashScreenBitmap, 0, 0, 0, 0, 0, DST_BITMAP);
-
 				{
-					// Take a critical section since another thread may be trying to set the splash text
+					// Take a critical section since another thread may be trying to set a splash text or image
 					FScopeLock ScopeLock( &GSplashScreenSynchronizationObject );
+
+					// Draw splash bitmap
+					for (int32 i = 0; i < SplashImageType::NumImageTypes; ++i)
+					{
+						if (HBITMAP BitmapHandle = GSplashScreenBitmaps[i])
+						{
+							const FIntPoint Pos = GSplashScreenPos[i];
+							DrawState(hdc, DSS_NORMAL, NULL, (LPARAM)BitmapHandle, 0, Pos.X, Pos.Y, 0, 0, DST_BITMAP);
+						}
+					}
 
 					// Draw splash text
 					for( int32 CurTypeIndex = 0; CurTypeIndex < SplashTextType::NumTextTypes; ++CurTypeIndex )
@@ -97,11 +115,11 @@ LRESULT CALLBACK SplashScreenWindowProc(HWND hWnd, uint32 message, WPARAM wParam
 
 						if( !SplashText.IsEmpty() )
 						{
-							if ( CurTypeIndex == SplashTextType::VersionInfo1 || CurTypeIndex == SplashTextType::StartupProgress )
+							if ( GSplashScreenTextSizes[CurTypeIndex] == ESplashTextSizeType::Normal )
 							{
 								SelectObject( hdc, GSplashScreenNormalTextFontHandle );
 							}
-							else if ( CurTypeIndex == SplashTextType::GameName )
+							else if ( GSplashScreenTextSizes[CurTypeIndex] == ESplashTextSizeType::Title )
 							{
 								SelectObject( hdc, GSplashScreenTitleTextFontHandle );
 							}
@@ -118,6 +136,9 @@ LRESULT CALLBACK SplashScreenWindowProc(HWND hWnd, uint32 message, WPARAM wParam
 
 							RECT ClientRect;
 							GetClientRect( hWnd, &ClientRect );
+
+							FString String = SplashText.ToString();
+							const ESplashTextFlags TextFlags = GSplashScreenTextFlags[CurTypeIndex];
 
 #if UE_WINDOWS_SPLASH_USE_TEXT_OUTLINE
 							// Draw background text passes
@@ -139,39 +160,48 @@ LRESULT CALLBACK SplashScreenWindowProc(HWND hWnd, uint32 message, WPARAM wParam
 								}
 
 								SetTextColor( hdc, 0x00000000 );
-								TextOut(
-									hdc,
+
+								RECT OffsetRect = RECT(
 									TextRect.left + BGXOffset,
 									TextRect.top + BGYOffset,
-									*SplashText.ToString(),
-									SplashText.ToString().Len() );
+									TextRect.right + BGXOffset,
+									TextRect.bottom + BGYOffset
+								);
+
+								if (EnumHasAllFlags(TextFlags, ESplashTextFlags::WordWrap))
+								{
+									DrawTextW(hdc, *String, String.Len(), &OffsetRect, DT_WORDBREAK | DT_LEFT | DT_TOP | DT_NOPREFIX);
+								}
+								else
+								{
+									TextOut(hdc, OffsetRect.left, OffsetRect.top, *String, String.Len());
+								}
 							}
 #endif // UE_WINDOWS_SPLASH_USE_TEXT_OUTLINE
 							
 							// Draw foreground text pass
-							if( CurTypeIndex == SplashTextType::StartupProgress )
+							if( GSplashScreenTextBrightness[CurTypeIndex] == ESplashTextBrightnessType::Low )
 							{
 								SetTextColor( hdc, RGB(160, 160, 160) );
 							}
-							else if( CurTypeIndex == SplashTextType::VersionInfo1 )
+							else if( GSplashScreenTextBrightness[CurTypeIndex] == ESplashTextBrightnessType::Medium )
 							{
-								SetTextColor( hdc, RGB(160, 160, 160) );
-							}
-							else if ( CurTypeIndex == SplashTextType::GameName )
-							{
-								SetTextColor(hdc, RGB(255, 255, 255));
+								SetTextColor( hdc, RGB(180, 180, 180) );
 							}
 							else
 							{
-								SetTextColor( hdc, RGB(160, 160, 160) );
+								SetTextColor(hdc, RGB(255, 255, 255));
 							}
 
-							TextOut(
-								hdc,
-								TextRect.left,
-								TextRect.top,
-								*SplashText.ToString(),
-								SplashText.ToString().Len() );
+							if (EnumHasAllFlags(TextFlags, ESplashTextFlags::WordWrap))
+							{
+								RECT DrawRect = TextRect;
+								DrawTextW(hdc, *String, String.Len(), &DrawRect, DT_WORDBREAK | DT_LEFT | DT_TOP);
+							}
+							else
+							{
+								TextOut(hdc, TextRect.left, TextRect.top, *String, String.Len());
+							}
 						}
 					}
 				}
@@ -210,8 +240,13 @@ LRESULT CALLBACK SplashScreenWindowProc(HWND hWnd, uint32 message, WPARAM wParam
  *  - colour space information or newer format extensions.
  * This code is largely taken from the WicViewerGDI sample provided by Microsoft on MSDN.
  */
-HBITMAP LoadSplashBitmap()
+HBITMAP LoadSplashBitmap(SplashImageType::Type Type)
 {
+	if (GSplashScreenFileNames[Type].IsEmpty())
+	{
+		return nullptr;
+	}
+
 	HRESULT hr = CoInitialize(NULL);
 
 	// The factory pointer
@@ -230,7 +265,7 @@ HBITMAP LoadSplashBitmap()
 
 	// Create a decoder
 	hr = Factory->CreateDecoderFromFilename(
-		(LPCTSTR)*GSplashScreenFileName, // Image to be decoded
+		(LPCTSTR)*GSplashScreenFileNames[Type], // Image to be decoded
 		NULL,                            // Do not prefer a particular vendor
 		GENERIC_READ,                    // Desired read access to the file
 		WICDecodeMetadataCacheOnDemand,  // Cache metadata when needed
@@ -440,10 +475,14 @@ uint32 WINAPI StartSplashScreenThread( LPVOID unused )
 		} 
 
 		// Load splash screen image, display it and handle all window's messages
-		GSplashScreenBitmap = LoadSplashBitmap();
-		if (GSplashScreenBitmap)
+		for (int32 i = 0; i < SplashImageType::NumImageTypes; ++i)
 		{
-			GetObjectW(GSplashScreenBitmap, sizeof(bm), &bm);
+			GSplashScreenBitmaps[i] = LoadSplashBitmap(static_cast<SplashImageType::Type>(i));
+		}
+
+		if (GSplashScreenBitmaps[SplashImageType::Background])
+		{
+			GetObjectW(GSplashScreenBitmaps[SplashImageType::Background], sizeof(bm), &bm);
 			const int32 WindowWidth = bm.bmWidth;
 			const int32 WindowHeight = bm.bmHeight;
 			int32 ScreenPosX = (GetSystemMetrics(SM_CXSCREEN) - WindowWidth) / 2;
@@ -469,12 +508,18 @@ uint32 WINAPI StartSplashScreenThread( LPVOID unused )
 				(HMENU) NULL,
 				hInstance,
 				(LPVOID) NULL);
+
+#if defined(NTDDI_WIN10_CO) && WDK_NTDDI_VERSION >= NTDDI_WIN10_CO
+			// Enable W11 window style (drop shadow, thin border, slightly rounded)
+			constexpr DWM_WINDOW_CORNER_PREFERENCE Corners = DWMWCP_ROUND;
+			DwmSetWindowAttribute(GSplashScreenWnd, DWMWA_WINDOW_CORNER_PREFERENCE, &Corners, sizeof(Corners));
+#endif
 		}
 	}
 
 	if (GSplashScreenWnd) // also implies GSplashScreenBitmap is not null.
 	{
-		check(GSplashScreenBitmap);
+		check(GSplashScreenBitmaps[SplashImageType::Background]);
 		if (bAllowFading)
 		{
 			// Set window to fully transparent to start out
@@ -551,24 +596,33 @@ uint32 WINAPI StartSplashScreenThread( LPVOID unused )
 			GSplashScreenTextRects[SplashTextType::GameName].left = 10;
 			GSplashScreenTextRects[SplashTextType::GameName].right = bm.bmWidth - 20;
 		}
+
+		GSplashScreenTextSizes[ SplashTextType::GameName ] = ESplashTextSizeType::Title;
+		GSplashScreenTextBrightness[ SplashTextType::GameName ] = ESplashTextBrightnessType::High;
 		
 		// Setup bounds for version info text 1
 		GSplashScreenTextRects[ SplashTextType::VersionInfo1 ].top = bm.bmHeight - 40;
 		GSplashScreenTextRects[ SplashTextType::VersionInfo1 ].bottom = bm.bmHeight - 20;
 		GSplashScreenTextRects[ SplashTextType::VersionInfo1 ].left = 10;
 		GSplashScreenTextRects[ SplashTextType::VersionInfo1 ].right = bm.bmWidth - 20;
+		GSplashScreenTextSizes[ SplashTextType::VersionInfo1 ] = ESplashTextSizeType::Normal;
+		GSplashScreenTextBrightness[ SplashTextType::VersionInfo1 ] = ESplashTextBrightnessType::Low;
 
 		// Setup bounds for copyright info text
 		GSplashScreenTextRects[ SplashTextType::CopyrightInfo ].top = bm.bmHeight - 16;
 		GSplashScreenTextRects[ SplashTextType::CopyrightInfo ].bottom = bm.bmHeight - 6;
 		GSplashScreenTextRects[ SplashTextType::CopyrightInfo ].left = bm.bmWidth - 180;
 		GSplashScreenTextRects[ SplashTextType::CopyrightInfo ].right = bm.bmWidth - 20;
+		GSplashScreenTextSizes[ SplashTextType::CopyrightInfo ] = ESplashTextSizeType::Small;
+		GSplashScreenTextBrightness[ SplashTextType::CopyrightInfo ] = ESplashTextBrightnessType::Low;
 
 		// Setup bounds for startup progress text
 		GSplashScreenTextRects[ SplashTextType::StartupProgress ].top = bm.bmHeight - 20;
 		GSplashScreenTextRects[ SplashTextType::StartupProgress ].bottom = bm.bmHeight;
 		GSplashScreenTextRects[ SplashTextType::StartupProgress ].left = 10;
 		GSplashScreenTextRects[ SplashTextType::StartupProgress ].right = bm.bmWidth - 20;
+		GSplashScreenTextSizes[ SplashTextType::StartupProgress ] = ESplashTextSizeType::Normal;
+		GSplashScreenTextBrightness[ SplashTextType::StartupProgress ] = ESplashTextBrightnessType::Low;
 
 		SetWindowText(GSplashScreenWnd, *GSplashScreenAppName.ToString());
 		ShowWindow(GSplashScreenWnd, SW_SHOW); 
@@ -617,8 +671,14 @@ uint32 WINAPI StartSplashScreenThread( LPVOID unused )
 			}
 		}
 
-		ensure(DeleteObject(GSplashScreenBitmap));
-		GSplashScreenBitmap = NULL;
+		for (int32 i = 0; i < SplashImageType::NumImageTypes; ++i)
+		{
+			if (GSplashScreenBitmaps[i])
+			{
+				ensure(DeleteObject(GSplashScreenBitmaps[i]));
+				GSplashScreenBitmaps[i] = NULL;
+			}
+		}
 	}
 
 	UnregisterClass(wc.lpszClassName, hInstance);
@@ -643,7 +703,7 @@ static void StartSetSplashText( const SplashTextType::Type InType, const TCHAR* 
 
 void FWindowsPlatformSplash::Show()
 {
-	if( !GSplashScreenThread && FParse::Param(FCommandLine::Get(),TEXT("NOSPLASH")) != true )
+	if(!GSplashScreenThread && FParse::Param(FCommandLine::Get(),TEXT("NOSPLASH")) != true && CVarWindowsApplicationShowSplash->GetBool())
 	{
 		const FText GameName = FText::FromString( FApp::GetProjectName() );
 
@@ -718,7 +778,7 @@ void FWindowsPlatformSplash::Show()
 			}
 
 			GSplashWindowCreationEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
-			GSplashScreenFileName = SplashPath;
+			GSplashScreenFileNames[SplashImageType::Background] = MoveTemp(SplashPath);
 			DWORD ThreadID = 0;
 			GSplashScreenThread = CreateThread(NULL, 128 * 1024, (LPTHREAD_START_ROUTINE)StartSplashScreenThread, (LPVOID)NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, &ThreadID);
 #if	STATS
@@ -766,6 +826,29 @@ void FWindowsPlatformSplash::Hide()
 bool FWindowsPlatformSplash::IsShown()
 {
 	return (GSplashScreenThread != nullptr);
+}
+
+void FWindowsPlatformSplash::RegisterUserSplashText(const SplashTextType::Type InType, const FPlatformRect& InRect,
+	const ESplashTextSizeType InSize, const ESplashTextBrightnessType InBrightness, const ESplashTextFlags InFlags)
+{
+	check(InType >= SplashTextType::Type::User1);
+	check(!GSplashScreenThread);
+
+	GSplashScreenTextRects[InType] = RECT(InRect.Left, InRect.Top, InRect.Right, InRect.Bottom);
+	GSplashScreenTextSizes[InType] = InSize;
+	GSplashScreenTextBrightness[InType] = InBrightness;
+	GSplashScreenTextFlags[InType] = InFlags;
+}
+
+void FWindowsPlatformSplash::RegisterUserSplashImage(const SplashImageType::Type InType, const FIntPoint& InPos,
+	const TCHAR* InFilename)
+{
+	check(InType >= SplashImageType::User1);
+	check(!GSplashScreenThread);
+
+	bool bCustom;
+	GetSplashPath(InFilename, GSplashScreenFileNames[InType], bCustom, false);
+	GSplashScreenPos[InType] = InPos;
 }
 
 void FWindowsPlatformSplash::SetProgress(int ProgressPercent)
@@ -816,6 +899,47 @@ void FWindowsPlatformSplash::SetSplashText( const SplashTextType::Type InType, c
 	{
 		// Update splash text
 		GSplashScreenText[InType] = InText;
+	}
+}
+
+void FWindowsPlatformSplash::SetSplashImage(const SplashImageType::Type InType, const TCHAR* InFilename)
+{
+	if (GSplashScreenThread)
+	{
+		const HBITMAP ImageHandle = LoadSplashBitmap(InType);
+		if (!ImageHandle)
+		{
+			return;
+		}
+
+		// Take a critical section since the splash thread may already be repainting using this image
+		FScopeLock ScopeLock(&GSplashScreenSynchronizationObject);
+
+        if (GSplashScreenBitmaps[InType])
+        {
+            ensure(DeleteObject(GSplashScreenBitmaps[InType]));
+        }
+
+		GSplashScreenBitmaps[InType] = ImageHandle;
+
+		SIZE Size;
+		if (GetBitmapDimensionEx(ImageHandle, &Size))
+		{
+			// Repaint the window
+			RECT Rect;
+			Rect.left = GSplashScreenPos[InType].X;
+			Rect.top = GSplashScreenPos[InType].Y;
+			Rect.right = GSplashScreenPos[InType].X + Size.cx;
+			Rect.bottom = GSplashScreenPos[InType].Y + Size.cy;
+
+			constexpr BOOL bErase = false;
+			InvalidateRect(GSplashScreenWnd, &Rect, bErase);
+		}
+	}
+	else // No drawing is running yet so we can just update the path here
+	{
+		bool bCustom;
+		GetSplashPath(InFilename, GSplashScreenFileNames[InType], bCustom, false);
 	}
 }
 

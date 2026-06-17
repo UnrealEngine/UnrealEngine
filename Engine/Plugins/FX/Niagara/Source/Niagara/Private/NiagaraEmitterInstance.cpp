@@ -38,10 +38,10 @@ int32 FNiagaraEmitterInstance::GetNumParticles() const
 	// but hopefully adequate for a system script update.
 	if (GPUExecContext)
 	{
-		if (GPUExecContext->ParticleCountReadFence <= GPUExecContext->ParticleCountWriteFence)
+		if (GPUExecContext->ParticleCountReadFence.load(std::memory_order_relaxed) <= GPUExecContext->ParticleCountWriteFence.load(std::memory_order_relaxed))
 		{
 			// Fence has passed we read directly from the GPU Exec Context which will have the most up-to-date information
-			return GPUExecContext->CurrentNumInstances_RT;
+			return GPUExecContext->GetCurrentNumInstances();
 		}
 		// Fence has not been passed return the TotalSpawnedParticles as a 'guess' to the amount
 		return TotalSpawnedParticles;
@@ -175,6 +175,11 @@ UNiagaraDataInterface* FNiagaraEmitterInstance::FindDataInterface(const FNiagara
 		}
 	}
 	return nullptr;
+}
+
+void FNiagaraEmitterInstance::UpdatePSOStatus()
+{
+	// nothing to do here, can be overriden by the emitter implementation
 }
 
 FNiagaraScriptExecutionContext& FNiagaraEmitterInstance::GetSpawnExecutionContext()

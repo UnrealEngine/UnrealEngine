@@ -4,10 +4,15 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetDataTagMap.h"
+#include "AssetRegistry/AssetRegistrySerializationDetails.h"
 #include "Async/Async.h"
 #include "AutoRTFM.h"
 #include "HAL/ThreadSafeCounter.h"
+#include "Misc/CoreMiscDefines.h"
 
+namespace FixedTagPrivate { class FStoreManager; }
+namespace FixedTagPrivate { class FWeakStorePtr; }
+namespace FixedTagPrivate { struct FStore; }
 struct FAssetRegistrySerializationOptions;
 
 namespace FixedTagPrivate
@@ -43,56 +48,98 @@ namespace FixedTagPrivate
 		FUtf8String String;
 	};
 
-	/// Stores a fixed set of values and all the key-values maps used for lookup
-	struct FStore
+	/**
+	 * A separate allocation used by FStore that stores the normal (aka strong) refcount alongside the weak refcount,
+	 * similar to the object used in TSharedPtr. When the strong refcount goes to zero, the FStore is deleted, but
+	 * this FStoreRefCount lives on to provide notification to any weak pointers, until all weak pointers
+	 * are dropped as well and this FStoreRefCount is deleted.
+	 * 
+	 * We use this custom implementation of WeakPointers rather than the general TSharedPtr/TWeakPtr solution for two
+	 * reasons:
+	 *    1. Independent AddRef+Release: We have references to FStores that require refcounting that come from
+	 *       16-bit FAssetDataTagMapSharedView.StoreIndex that we convert to a pointer via lookup in GStores. We need
+	 *       to be able to call AddRef and Release during constructor/destructor without having to hold a 64-bit
+	 *       TSharedPtr, to save memory on the hundreds of thousands of FAssetDataTagMapSharedView.
+	 *    2. Implementation hiding: We want to make FWeakStorePtr a public type to an implementation-hidden forward
+	 *       declare of FStore, and TWeakPtr<FStore> would require a public define of FStore.
+	 */
+	struct FStoreRefCount
 	{
-		// Pairs for all unsorted maps that uses this store 
-		TArrayView<FNumberedPair> Pairs;
-		TArrayView<FNumberlessPair> NumberlessPairs;
+	public:
+		UE_NONCOPYABLE(FStoreRefCount);
+		FStoreRefCount(FStore* InOwner);
 
-		// Values for all maps in this store
-		TArrayView<uint32> AnsiStringOffsets;
-		TArrayView<ANSICHAR> AnsiStrings;
-		TArrayView<uint32> WideStringOffsets;
-		TArrayView<WIDECHAR> WideStrings;
-		TArrayView<FDisplayNameEntryId> NumberlessNames;
-		TArrayView<FName> Names;
+		void StrongAddRef()
+		{
+			UE_AUTORTFM_OPEN
+			{
+				StrongRefCount.fetch_add(1, std::memory_order_relaxed);
+			};
+
+			UE_AUTORTFM_ONABORT(this)
+			{
+				StrongRefCount.fetch_add(-1, std::memory_order_relaxed);
+			};
+		}
+
+		COREUOBJECT_API void StrongRelease();
+		void WeakAddRef();
+		void WeakRelease();
+		TRefCountPtr<const FStore> Pin();
+
+	private:
+		std::atomic<int> StrongRefCount{ 0 };
+		std::atomic<int> WeakRefCount{ 0 };
+		FStore* Owner = nullptr;
+	};
+
+	/// Stores a fixed set of values and all the key-values maps used for lookup
+	struct FStore : public UE::CoreUObject::Private::FStoreBase
+	{
+		// Values for non-visualizable maps in this store
 		TArrayView<FNumberlessExportPath> NumberlessExportPaths;
 		TArrayView<FAssetRegistryExportPath> ExportPaths;
 		TArrayView<FMarshalledText> Texts;
 
 		const uint32 Index;
-		void* Data = nullptr;
+
+#if WITH_EDITOR
+		/**
+		 * File where the data is kept, if any. If nullptr, the archive is not using memory-mapped files. Editor cache
+		 * files usually use memory-mapped files, but in-game cooked AssetRegistry.bin data do not.
+		 */
+		mutable TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> BackingFile;
+#endif
+		/** Allocates a pointer from the heap if a view cannot use the memory-mapped data in place. */
+		void* AllocateMemoryForView(SIZE_T NumBytes, SIZE_T AlignmentRequired);
 
 		void AddRef() const
 		{
-			UE_AUTORTFM_OPEN
-			{
-				RefCount.Increment();
-			};
-
-			UE_AUTORTFM_ONABORT(this)
-			{
-				RefCount.Decrement();
-			};
+			RefCountObject->StrongAddRef();
 		}
 
-		COREUOBJECT_API void Release() const;
+		void Release() const
+		{
+			RefCountObject->StrongRelease();
+		}
 		
 		const ANSICHAR* GetAnsiString(uint32 Idx) const { return &AnsiStrings[AnsiStringOffsets[Idx]]; }
 		const WIDECHAR* GetWideString(uint32 Idx) const { return &WideStrings[WideStringOffsets[Idx]]; }
 
 	private:
-		friend class FStoreManager;
+		friend FStoreManager;
+		friend FStoreRefCount;
+		friend FWeakStorePtr;
 
-		explicit FStore(uint32 InIndex) : Index(InIndex)
-		{
-			checkf(!AutoRTFM::IsClosed() || !AutoRTFM::IsOnCurrentTransactionStack(this), TEXT("Not allowed to construct a stack local within a transaction."));
-		}
-
+		COREUOBJECT_API explicit FStore(uint32 InIndex);
 		~FStore();
 
-		mutable FThreadSafeCounter RefCount;
+		FStoreRefCount* RefCountObject = nullptr;
+
+		/** Guards access to the View pointers. No need for an R/O as we're only accessing the set when we're about to modify it. */
+		FCriticalSection ViewPointersCS;
+		/** Pointers to individual views that aren't mmapped but allocated from the heap */
+		TSet<void*> ViewPointers;
 	};
 
 	struct FOptions
@@ -169,11 +216,11 @@ namespace FixedTagPrivate
 			}
 			static uint32 GetKeyHash(const FString& Key)
 			{
-				return HashCaseSensitive(&Key[0], Key.Len());
+				return HashCaseSensitive(GetData(Key), Key.Len());
 			}
 			static uint32 GetKeyHash(const FUtf8String& Key)
 			{
-				return HashCaseSensitive(&Key[0], Key.Len());
+				return HashCaseSensitive(GetData(Key), Key.Len());
 			}
 
 			static bool Matches(FNameEntryId A, FNameEntryId B)
@@ -255,7 +302,9 @@ namespace FixedTagPrivate
 	enum class ELoadOrder { Member, TextFirst };
 
 	COREUOBJECT_API void SaveStore(const FStoreData& Store, FArchive& Ar);
-	COREUOBJECT_API TRefCountPtr<const FStore> LoadStore(FArchive& Ar, FAssetRegistryVersion::Type Version = FAssetRegistryVersion::LatestVersion);
+	COREUOBJECT_API TRefCountPtr<const FStore> LoadStore(FArchive& Ar, FAssetRegistryVersion::Type Version = FAssetRegistryVersion::LatestVersion, TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile = nullptr);
+	/** Advance the offset of Ar to skip over the bytes for an FStore that starts at its current offset. */
+	COREUOBJECT_API void SkipBytesStore(FArchive& Ar, FAssetRegistryVersion::Type Version = FAssetRegistryVersion::LatestVersion);
 
 	/// Loads tag store with async creation of expensive tag values
 	///
@@ -279,6 +328,19 @@ namespace FixedTagPrivate
 		///
 		/// @return indexed store, usable for FPartialMapHandle::MakeFullHandle()
 		COREUOBJECT_API TRefCountPtr<const FStore> LoadFinalData(FArchive& Ar, FAssetRegistryVersion::Type HeaderVersion);
+
+		/** Passes backing file for memory mapping to the store. */
+		inline void SetStoreBackingFile(TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile)
+		{
+#if WITH_EDITOR
+			Store->BackingFile = MoveTemp(InBackingFile);
+#else
+			if (InBackingFile)
+			{
+				UE_LOGF(LogAssetData, Error, "Reading asset registry from a memory mapped file is not supported in a non-editor binary.");
+			}
+#endif
+		}
 
 	private:
 		TRefCountPtr<FStore> Store;

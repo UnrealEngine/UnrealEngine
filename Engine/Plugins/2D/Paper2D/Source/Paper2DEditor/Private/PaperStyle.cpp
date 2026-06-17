@@ -144,7 +144,7 @@ void FPaperStyle::Initialize()
 
 		StyleSet->Set("TileMapEditor.TileSetPalette.NothingSelectedText", FTextBlockStyle(NormalText)
 			.SetFont(DEFAULT_FONT("BoldCondensed", 18))
-			.SetColorAndOpacity(FLinearColor(0.8, 0.8f, 0.0f, 0.8f))
+			.SetColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.0f, 0.8f))
 			.SetShadowOffset(FVector2D(1.0f, 1.0f))
 			.SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.9f))
 			);

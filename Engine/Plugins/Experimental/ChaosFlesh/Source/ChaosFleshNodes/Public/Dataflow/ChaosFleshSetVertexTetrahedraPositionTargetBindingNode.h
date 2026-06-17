@@ -13,7 +13,6 @@ struct FSetVertexTetrahedraPositionTargetBindingDataflowNode : public FDataflowN
 {
 	GENERATED_USTRUCT_BODY()
 		DATAFLOW_NODE_DEFINE_INTERNAL(FSetVertexTetrahedraPositionTargetBindingDataflowNode, "SetVertexTetrahedraPositionTargetBinding", "Flesh", "")
-		DATAFLOW_NODE_RENDER_TYPE("SurfaceRender",FGeometryCollection::StaticType(),  "Collection")
 
 public:
 	typedef FManagedArrayCollection DataType;

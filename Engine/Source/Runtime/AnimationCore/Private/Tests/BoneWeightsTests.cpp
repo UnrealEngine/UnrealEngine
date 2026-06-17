@@ -363,7 +363,7 @@ bool FBoneWeightsTestCreate::RunTest(const FString& Parameters)
 		{
 			const TCHAR* Name = TEXT("FBoneWeights::Create[FSoftSkinVertex, Threshold]");
 			FBoneWeightsSettings S;
-			S.SetWeightThreshold(0.20);
+			S.SetWeightThreshold(0.20f);
 			FBoneWeights BW = FBoneWeights::Create(Bones, Influences, S);
 
 			UTEST_EQUAL(Name, BW.Num(), 3);
@@ -389,7 +389,7 @@ bool FBoneWeightsTestCreate::RunTest(const FString& Parameters)
 		{
 			const TCHAR* Name = TEXT("FBoneWeights::Create[Arrays, Threshold]");
 			FBoneWeightsSettings S;
-			S.SetWeightThreshold(0.20);
+			S.SetWeightThreshold(0.20f);
 			FBoneWeights BW = FBoneWeights::Create(Bones, Influences, ArraySize, S);
 
 			UTEST_EQUAL(Name, BW.Num(), 3);

@@ -6,9 +6,10 @@
 #include "PropertyEditorModule.h"
 #include "Param/ParamType.h"
 #include "Variables/AnimNextSoftVariableReference.h"
+#include "Variables/AnimNextVariableReference.h"
 #include "Variables/VariablePickerArgs.h"
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 
 namespace UE::UAF::Editor
 {
@@ -34,19 +35,13 @@ private:
 
 	FAnimNextParamType FilterType;
 
-	TArray<TWeakObjectPtr<UAnimNextRigVMAsset>> FilterAssets;
+	TArray<TWeakObjectPtr<const UUAFRigVMAsset>> FilterAssets;
 
 	FOnIsContextSensitive OnIsContextSensitiveDelegate;
 
 	bool bIsContextSensitive = true;
 
 	bool bMultipleValues = false;
-};
-
-class FSoftVariableReferencePropertyCustomization : public FVariableReferencePropertyCustomization
-{
-	virtual void SetValue(const FAnimNextSoftVariableReference& InVariableReference, void* InValue) const override;
-	virtual FAnimNextSoftVariableReference GetValue(const void* InValue) const;
 };
 
 }

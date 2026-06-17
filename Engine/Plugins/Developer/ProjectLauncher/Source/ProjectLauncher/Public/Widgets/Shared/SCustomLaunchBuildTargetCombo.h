@@ -7,6 +7,7 @@
 #include "Styling/SlateTypes.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateWidgetStyleAsset.h"
+#include "Framework/SlateDelegates.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Model/ProjectLauncherModel.h"
 
@@ -16,16 +17,17 @@ class SCustomLaunchBuildTargetCombo
 	: public SCompoundWidget
 {
 public:
-	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, FString );
+	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, TArray<FString> );
 
 	SLATE_BEGIN_ARGS(SCustomLaunchBuildTargetCombo)
 		: _TextStyle( &FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>( "NormalText" ) )
 		{}
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged);
 		SLATE_ATTRIBUTE(FString, SelectedProject);
-		SLATE_ATTRIBUTE(FString, SelectedBuildTarget);
-		SLATE_ATTRIBUTE(TArray<EBuildTargetType>, SupportedTargetTypes);
+		SLATE_ATTRIBUTE(TArray<FString>, SelectedBuildTargets);
 		SLATE_ATTRIBUTE(FSlateFontInfo, Font)
+		SLATE_ATTRIBUTE(bool, GetAdvancedPlatformsOption)
+		SLATE_EVENT(FOnBooleanValueChanged, SetAdvancedPlatformsOption)
 		SLATE_STYLE_ARGUMENT( FTextBlockStyle, TextStyle )
 	SLATE_END_ARGS()
 
@@ -34,13 +36,17 @@ public:
 
 protected:
 	UE_API FString GetDefaultBuildTargetName() const;
+	UE_API ECheckBoxState GetBuildTargetCheckState( FString BuildTargetName ) const;
 
-	TAttribute<TArray<EBuildTargetType>> SupportedTargetTypes;
 	TAttribute<FString> SelectedProject;
-	TAttribute<FString> SelectedBuildTarget;
+	TAttribute<TArray<FString>> SelectedBuildTargets;
 	FOnSelectionChanged OnSelectionChanged;
 	bool bShowAnyProjectOption;
+	TAttribute<bool> GetAdvancedPlatformsOption;
+	FOnBooleanValueChanged SetAdvancedPlatformsOption;
+
 	TSharedPtr<ProjectLauncher::FModel> Model;
+	TSharedPtr<class SComboButton> ComboButton;
 
 	UE_API TSharedRef<SWidget> MakeBuildTargetSelectionWidget();
 

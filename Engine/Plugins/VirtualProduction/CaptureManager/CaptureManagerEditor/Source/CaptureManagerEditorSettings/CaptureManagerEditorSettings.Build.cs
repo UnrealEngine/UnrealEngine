@@ -14,14 +14,16 @@ public class CaptureManagerEditorSettings : ModuleRules
 		{
 			"Core",
 			"CoreUObject",
+			"Engine",
 			"CaptureUtils"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"Engine",
 			"DeveloperSettings",
+			"CaptureDataConverter",
 			"CaptureManagerStyle",
+			"ContentBrowser",
 			"ContentBrowserData",
 			"LiveLinkHubCaptureMessaging",
 			"LiveLinkHubExportServer",
@@ -37,5 +39,5 @@ public class CaptureManagerEditorSettings : ModuleRules
 		});
 
 		ShortName = "CapManEdSet";
-;	}
+	}
 }

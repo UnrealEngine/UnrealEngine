@@ -10,11 +10,7 @@
 
 #include "GeometryCollectionAssetNodes.generated.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-namespace Dataflow = UE::Dataflow;
-#else
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
-#endif
 
 class UGeometryCollection;
 class UBlueprint;
@@ -333,14 +329,14 @@ USTRUCT(meta = (DataflowContext = "GeometryCollection", DataflowGeometryCollecti
 struct FGeometryCollectionToCollectionDataflowNode_v2 : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FGeometryCollectionToCollectionDataflowNode_v2, "GeometryCollectionToCollection", "GeometryCollection|Asset", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FGeometryCollectionToCollectionDataflowNode_v2, "GeometryCollectionToCollection", "GeometryCollection|Asset", "GC Convert")
 
 public:
 	FGeometryCollectionToCollectionDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 private:
 	/** Asset input */
-	UPROPERTY(EditAnywhere, Category = "Asset");
+	UPROPERTY(EditAnywhere, Category = "Asset", meta = (DataflowInput));
 	TObjectPtr<UGeometryCollection> GeometryCollection;
 
 	/** Geometry collection newly created */
@@ -438,6 +434,30 @@ private:
 	/** corresponding source proxies */
 	UPROPERTY(meta = (DataflowOutput))
 	TArray<FDataflowRootProxyMesh> RootProxyMeshes;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+* Create a random seed value from an asset
+*/
+USTRUCT(meta = (DataflowContext = "GeometryCollection", DataflowGeometryCollection))
+struct FAssetRandomSeedDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FAssetRandomSeedDataflowNode, "AssetRandomSeed", "GeometryCollection|Asset", "asset random seed")
+
+public:
+	FAssetRandomSeedDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	/** Seed to combine with the seed generated from the asset path */
+	UPROPERTY(EditAnywhere, Category = "Random", meta = (DataflowInput));
+	int32 Seed = 0;
+
+	/** Random seed value */
+	UPROPERTY(meta = (DataflowOutput))
+	int32 RandomSeed = 0;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };

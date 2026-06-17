@@ -12,7 +12,7 @@ struct FLimbSolverSettings : public FIKRigSolverSettingsBase
 	GENERATED_BODY()
 
 	// make this polymorphic
-	virtual ~FLimbSolverSettings() {};
+	virtual ~FLimbSolverSettings() = default;
 
 	/** Precision (distance to the target) */
 	UPROPERTY(EditAnywhere, Category = "Limb Solver Settings", meta = (ClampMin = "0.0"))

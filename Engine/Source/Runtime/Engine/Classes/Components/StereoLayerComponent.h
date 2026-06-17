@@ -6,12 +6,17 @@
 #include "UObject/ObjectMacros.h"
 #include "Components/SceneComponent.h"
 #include "IStereoLayers.h"
+
+#if WITH_EDITORONLY_DATA
+#include "Materials/Material.h"
+#endif
+
 #include "StereoLayerComponent.generated.h"
 
 class UTexture;
 
 /** Used by IStereoLayer */
-UENUM()
+UENUM(BlueprintType)
 enum EStereoLayerType : int
 {
 	/** Location within the world */
@@ -68,6 +73,11 @@ public:
 
 protected:
 	ENGINE_API void MarkStereoLayerDirty();
+	
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterial> DebugTextureMaterial = nullptr;
+#endif
 };
 
 UCLASS(meta = (DisplayName = "Quad Layer"), MinimalAPI)
@@ -367,6 +377,9 @@ public:
 	uint32 bNoAlphaChannel:1;
 
 	ENGINE_API void MarkStereoLayerDirty();
+	
+	EStereoLayerType GetStereoLayerType() const { return StereoLayerType; }
+	
 protected:
 	/** Texture displayed on the stereo layer (if stereoscopic textures are supported on the platform and more than one texture is provided, this will be the right eye) **/
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category= "StereoLayer")
@@ -402,13 +415,15 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, NoClear, Instanced, Category = "StereoLayer", DisplayName="Stereo Layer Shape")
 	TObjectPtr<UStereoLayerShape> Shape;
 
-
-	/** Render priority among all stereo layers, higher priority render on top of lower priority **/
+	/** Render priority among all stereo layers. Layers with higher priorities will be rendered on top of layers with lower priorities. **/
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, export, Category= "StereoLayer")
 	int32 Priority;
 
 	/** IStereoLayer id, 0 is unassigned **/
 	uint32 LayerId;
+	
+	// returns if the layer requires a texture to operate
+	virtual bool LayerRequiresTexture() { return true; };
 
 private:
 	/** Dirty state determines whether the stereo layer needs updating **/

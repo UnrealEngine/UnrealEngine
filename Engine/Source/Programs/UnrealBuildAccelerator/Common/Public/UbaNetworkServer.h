@@ -9,6 +9,7 @@
 #include "UbaNetworkBackend.h"
 #include "UbaLogger.h"
 #include "UbaThread.h"
+#include "UbaUnorderedMap.h"
 #include "UbaWorkManager.h"
 
 namespace uba
@@ -17,6 +18,7 @@ namespace uba
 	class Trace;
 	struct BinaryReader;
 	struct BinaryWriter;
+	struct Bottleneck;
 
 	struct ConnectionInfo
 	{
@@ -25,6 +27,10 @@ namespace uba
 		bool GetName(StringBufferBase& out) const;
 		u64 GetCryptoUserData() const;
 		bool ShouldDisconnect() const;
+
+		void SetStorageVersion(u32 version) const;
+		u32 GetStorageVersion() const;
+
 		void* internalData = nullptr;
 	};
 
@@ -41,6 +47,7 @@ namespace uba
 		bool logConnections = true;
 		bool useKeepAlive = false;
 		bool useMessagePriority = false;
+		bool useThreadedSend = false;
 
 		u32 recvBufferSize = 0;
 		u32 sendBufferSize = 0;
@@ -89,7 +96,7 @@ namespace uba
 		//void RegisterOnConnection(u8 id, const OnConnectionFunction& func);
 		//void UnregisterOnConnection(u8 id);
 
-		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, bool highPriority = false) override final;
+		virtual void AddWork(WorkFunction&& work, u32 count, const tchar* desc, const Color& color = ColorWork, WorkPriority priority = WorkPriority_Normal, Bottleneck* bottleneck = nullptr) override final;
 		virtual void DoWork(u32 count = 1) override final;
 		virtual u32 GetWorkerCount() override final;
 		virtual bool FlushWork(u32 timeoutMs = 0) override final;
@@ -157,9 +164,7 @@ namespace uba
 
 		u32 m_maxWorkerCount = 0;
 
-		Futex m_additionalWorkLock;
-		struct AdditionalWork { WorkFunction func; TString desc; };
-		List<AdditionalWork> m_additionalWork;
+		WorkQueue m_additionalWorkQueue;
 
 		Futex m_availableWorkersLock;
 		Worker* m_firstAvailableWorker = nullptr;
@@ -167,7 +172,7 @@ namespace uba
 
 		struct PopWorkerRequest
 		{
-			Event ev;
+			EventSlim ev;
 			PopWorkerRequest* next = nullptr;
 			Worker* worker = nullptr;
 		};
@@ -184,6 +189,7 @@ namespace uba
 		bool m_logConnections = true;
 		bool m_useKeepAlive = false;
 		bool m_useMessagePriority = false;
+		bool m_useThreadedSend = false;
 		bool m_allClientsDisconnected = false;
 
 		Futex m_addConnectionsLock;
@@ -204,9 +210,9 @@ namespace uba
 		Timer m_sendTimer;
 		Timer m_encryptTimer;
 		Timer m_decryptTimer;
-		Atomic<u64> m_sendBytes;
-		Atomic<u64> m_recvBytes;
-		Atomic<u32> m_recvCount;
+		Atomic<u64> m_sendBytes = 0;
+		Atomic<u64> m_recvBytes = 0;
+		Atomic<u32> m_recvCount = 0;
 
 		Trace* m_trace = nullptr;
 

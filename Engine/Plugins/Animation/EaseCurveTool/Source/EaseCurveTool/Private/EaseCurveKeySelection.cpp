@@ -244,9 +244,9 @@ void FEaseCurveKeySelection::SetSelectionError()
 	}
 	else
 	{
-		for (const TPair<FName, FEaseCurveChannelKeyCache>& KeyDataPair : SequencerKeyData)
+		for (const auto& [ChannelModel, KeyCache] : SequencerKeyData)
 		{
-			LoopKeyHandles(KeyDataPair.Value.KeyHandles);
+			LoopKeyHandles(KeyCache.KeyHandles);
 		}
 	}
 
@@ -298,12 +298,7 @@ bool FEaseCurveKeySelection::ProcessSequencerKeySelection(const TSharedPtr<FSequ
 	}
 
 	const FMovieSceneChannelHandle& ChannelHandle = KeyArea->GetChannel();
-
-	const FString PathName = IOutlinerExtension::GetPathName(ChannelModel);
-	const FString ChannelName = ChannelModel->GetChannelName().ToString();
-	const FName FullPathMapKey = FName(PathName + ChannelName);
-
-	FEaseCurveChannelKeyCache& Entry = SequencerKeyData.FindOrAdd(FullPathMapKey);
+	FEaseCurveChannelKeyCache& Entry = SequencerKeyData.FindOrAdd(ChannelModel);
 	Entry.Section = ChannelModel->GetSection();
 	Entry.ChannelHandle = ChannelHandle;
 	Entry.KeyHandles.Add(InKey, FindErrorForKey(ChannelHandle, InKey));
@@ -366,10 +361,9 @@ void FEaseCurveKeySelection::ForEachEaseableKey(const FProcessKeySignature& InCa
 		return;
 	}
 
-	for (const TPair<FName, FEaseCurveChannelKeyCache>& ChannelEntry : SequencerKeyData)
+	for (const auto& [ChannelModel, KeyCache] : SequencerKeyData)
 	{
-		if (!ForEachChannelKey(ChannelEntry.Value.ChannelHandle
-			, ChannelEntry.Value.KeyHandles, ChannelEntry.Value.Section, InCallable))
+		if (!ForEachChannelKey(KeyCache.ChannelHandle, KeyCache.KeyHandles, KeyCache.Section, InCallable))
 		{
 			return;
 		}

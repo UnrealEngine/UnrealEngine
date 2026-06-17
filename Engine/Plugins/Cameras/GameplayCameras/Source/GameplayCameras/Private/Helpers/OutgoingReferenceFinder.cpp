@@ -25,6 +25,9 @@ FOutgoingReferenceFinder::FOutgoingReferenceFinder(UObject* InRootObject, TArray
 
 void FOutgoingReferenceFinder::Initialize(UObject* InRootObject)
 {
+	// Skip packages that correspond to C++ modules and other compiled things.
+	ExcludePackageFlags |= PKG_CompiledIn;
+
 	RootObject = InRootObject;
 	PackageScope = InRootObject->GetOutermost();
 
@@ -38,17 +41,22 @@ void FOutgoingReferenceFinder::Initialize(UObject* InRootObject)
 
 void FOutgoingReferenceFinder::CollectReferences()
 {
+	ValidMaxDistance = FMath::Clamp(MaxDistance, 0, 5);
+
 	ObjectsToVisit.Reset();
 	VisitedObjects.Reset();
 
-	ObjectsToVisit.Add(RootObject);
+	ObjectsToVisit.Add({ RootObject, PackageScope, 0 });
 	while (ObjectsToVisit.Num() > 0)
 	{
-		UObject* CurObj = ObjectsToVisit.Pop(EAllowShrinking::No);
-		if (!VisitedObjects.Contains(CurObj))
+		FObjectToVisit CurObj = ObjectsToVisit.Pop(EAllowShrinking::No);
+		if (!VisitedObjects.Contains(CurObj.Obj))
 		{
-			VisitedObjects.Add(CurObj);
-			CurObj->Serialize(*this);
+			VisitedObjects.Add(CurObj.Obj);
+
+			SerializeState = { CurObj.Obj, CurObj.Package, CurObj.Distance };
+			CurObj.Obj->Serialize(*this);
+			SerializeState = FSerializeState();
 		}
 	}
 }
@@ -78,9 +86,21 @@ FArchive& FOutgoingReferenceFinder::operator<<(UObject*& ObjRef)
 			ReferencesOfClass.Add(ObjRef);
 		}
 
-		if (ObjRef->IsIn(PackageScope) && !VisitedObjects.Contains(ObjRef))
+		if (!VisitedObjects.Contains(ObjRef))
 		{
-			ObjectsToVisit.Add(ObjRef);
+			UPackage* ObjRefPackage = ObjRef->GetOutermost();
+			// Note that this distance is maybe not the "correct" one. That is: there may be another path to ObjRef that 
+			// has a lower distance. But that's OK. Either we queue a visit of ObjRef right now, and we'll ignore the
+			// duplicate with the shorter distance, or the current distance is over the threshold and we skip visiting
+			// it now, but we'll visit it when we encounter it again with a distance under the threshold.
+			const int32 AddOneDistance = (ObjRefPackage == SerializeState.CurrentPackage ? 0 : 1);
+			const int32 ObjRefDistance = SerializeState.CurrentDistance + AddOneDistance;
+			const bool bExcludePackage = ((ObjRefPackage->GetPackageFlags() & ExcludePackageFlags) != 0);
+			const bool bExcludeObject = IsIgnoredClass(ObjClass);
+			if (ObjRefDistance <= ValidMaxDistance && !bExcludePackage && !bExcludeObject)
+			{
+				ObjectsToVisit.Add({ ObjRef, ObjRefPackage, ObjRefDistance });
+			}
 		}
 	}
 	return *this;
@@ -97,6 +117,15 @@ bool FOutgoingReferenceFinder::MatchesAnyTargetClass(UClass* InObjClass) const
 	}
 
 	return false;
+}
+
+bool FOutgoingReferenceFinder::IsIgnoredClass(UClass* InObjClass) const
+{
+	return ExcludeClasses.ContainsByPredicate(
+			[InObjClass](UClass* ExcludeClass)
+			{
+				return ExcludeClass ? InObjClass->IsChildOf(ExcludeClass) : false;
+			});
 }
 
 }  // namespace UE::Cameras

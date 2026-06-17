@@ -8,26 +8,28 @@
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
 
+#define UE_API SCENESTATEBINDING_API
+
 struct FEdGraphPinType;
 struct FSceneStateBlueprintPropertyReference;
 
 namespace UE::SceneState
 {
 	/** Returns whether the given property is a struct property of struct FSceneStatePropertyReference */
-	SCENESTATEBINDING_API bool IsPropertyReference(const FProperty* InProperty);
+	UE_API bool IsPropertyReference(const FProperty* InProperty);
 
 #if WITH_EDITOR
 	/** Returns whether a source property is compatible with the reference property */
-	SCENESTATEBINDING_API bool IsPropertyReferenceCompatible(const FProperty* InReferenceProperty, const void* InReferenceAddress, const FProperty* InSourceProperty, const void* InSourceAddress);
+	UE_API bool IsPropertyReferenceCompatible(const FProperty* InReferenceProperty, const void* InReferenceAddress, const FProperty* InSourceProperty, const void* InSourceAddress);
 
 	/** Returns the first graph pin type based on a given Property Reference property's meta-data */
-	SCENESTATEBINDING_API FEdGraphPinType GetPropertyReferencePinType(const FProperty* InProperty, const void* InReferenceAddress);
+	UE_API FEdGraphPinType GetPropertyReferencePinType(const FProperty* InProperty, const void* InReferenceAddress);
 
 	/** Returns the graph pin type based on a given Property Reference */
-	SCENESTATEBINDING_API TArray<FEdGraphPinType, TInlineAllocator<1>> GetPropertyReferencePinTypes(const FSceneStateBlueprintPropertyReference& InPropertyReference);
+	UE_API TArray<FEdGraphPinType, TInlineAllocator<1>> GetPropertyReferencePinTypes(const FSceneStateBlueprintPropertyReference& InPropertyReference);
 
 	/** Returns the graph pin types based on a given Property Reference property's meta-data */
-	SCENESTATEBINDING_API TArray<FEdGraphPinType, TInlineAllocator<1>> GetPropertyReferencePinTypes(const FProperty* InProperty, const void* InReferenceAddress);
+	UE_API TArray<FEdGraphPinType, TInlineAllocator<1>> GetPropertyReferencePinTypes(const FProperty* InProperty, const void* InReferenceAddress);
 #endif
 
 	template<class InDataType>
@@ -165,3 +167,5 @@ namespace UE::SceneState
 		}
 	};
 }
+
+#undef UE_API

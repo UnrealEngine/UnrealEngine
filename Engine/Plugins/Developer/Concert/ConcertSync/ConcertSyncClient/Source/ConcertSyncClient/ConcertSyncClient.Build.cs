@@ -23,6 +23,7 @@ namespace UnrealBuildTool.Rules
 				{
 					"AssetRegistry",
 					"ConcertTransport",
+					"FileSandboxCore",
 					"HeadMountedDisplay",
 					"InputCore",
 					"JsonUtilities",

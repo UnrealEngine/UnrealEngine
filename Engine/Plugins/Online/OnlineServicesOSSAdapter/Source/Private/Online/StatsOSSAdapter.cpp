@@ -62,7 +62,7 @@ void FStatsOSSAdapter::ConvertStatValueV2ToStatUpdateV1(const FString& StatName,
 	}
 	else
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("Can't find stat definition %s"), *StatName);
+		UE_LOGF(LogOnlineServices, Warning, "Can't find stat definition %ls", *StatName);
 	}
 
 	OutOnlineStatUpdate.Set(OnlineStatValue, OnlineStatModificationType);

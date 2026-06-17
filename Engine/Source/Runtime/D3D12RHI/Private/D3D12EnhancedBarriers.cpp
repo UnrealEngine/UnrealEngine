@@ -27,7 +27,7 @@
 //         from multiple pipes (e.g. async and gfx) that includes access bits that are gfx specific, like 
 //         DEPTH_STENCIL_READ. Note that this makes the validation layers useless when the async pipe is used
 //         and it's questionable if any given driver will do something sane.
-#define PLATFORM_REQUIRES_ENHANCED_BARRIERS_GFX_ONLY_READ_BITS_HACK 1
+#define PLATFORM_REQUIRES_ENHANCED_BARRIERS_GFX_ONLY_READ_BITS_HACK !(D3D12RHI_HAS_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE)
 
 // @TODO - EB spec is inconsistent about whether D3D12_BARRIER_ACCESS_RAYTRACING_ACCELERATION_STRUCTURE_WRITE
 //         is compatible with D3D12_BARRIER_SYNC_RAYTRACING. Further, the validation layer in big windows
@@ -37,11 +37,7 @@
 // @TODO - Validation layer incorrectly complains that D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ isn't
 //         compatible with D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE. Until this is fixed we omit the
 //         read access bit if we're also setting the write access bit
-#define PLATFORM_REQUIRES_LAYOUT_DEPTH_STENCIL_WRITE_NOT_COMPATIBLE_WITH_ACCESS_DEPTH_STENCIL_READ 1
-
-// Debugging bits
-#define D3D12_ENHANCED_BARRIERS_LOG_BARRIERS_WHEN_BATCHED 0
-#define D3D12_ENHANCED_BARRIERS_LOG_BARRIERS_WHEN_FLUSHED 0
+#define PLATFORM_REQUIRES_LAYOUT_DEPTH_STENCIL_WRITE_NOT_COMPATIBLE_WITH_ACCESS_DEPTH_STENCIL_READ !(PLATFORM_WINDOWS)
 
 
 // Each platform must provide its own implementation of this
@@ -269,9 +265,32 @@ static FString ConvertToString(D3D12_BARRIER_LAYOUT InLayout)
 		ENUMVAL(D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_SHADER_RESOURCE),
 		ENUMVAL(D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COPY_SOURCE),
 		ENUMVAL(D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COPY_DEST),
+#if D3D12RHI_HAS_LAYOUT_VIDEO_QUEUE_COMMON
 		ENUMVAL(D3D12_BARRIER_LAYOUT_VIDEO_QUEUE_COMMON),
+#endif
+#if D3D12RHI_HAS_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE
+		ENUMVAL(D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE),
+#endif
+#if D3D12RHI_COMMON_AND_PRESENT_ARE_DISTINCT
 		ENUMVAL(D3D12_BARRIER_LAYOUT_PRESENT),
+#endif
 		ENUMVAL(D3D12_BARRIER_LAYOUT_UNDEFINED));
+}
+
+static bool ResourceIsSimultaneousAccess(
+	const FD3D12ResourceDesc& InDesc)
+{
+	return EnumHasAnyFlags(InDesc.Flags, D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS);
+}
+
+static bool ResourceIsSimultaneousAccess(
+	const FD3D12Resource* InResource)
+{
+	if (InResource)
+	{
+		return ResourceIsSimultaneousAccess(InResource->GetDesc());
+	}
+	return false;
 }
 
 #undef ENUMVAL
@@ -352,6 +371,22 @@ static consteval auto GetIntersectionOf()
 	return ResizeArray<NumAndArray>();
 }
 
+// The below tables may be variably sized based on platform properties. This lets them 
+// vary in size without the ugly arithmetic necessary to explicitly calculate and specify
+// the size in the type based on those platform properties. It takes an array as input,
+// rather than the values themselves, to allow for a trailing comma.
+template <typename T, uint32 Size>
+static constexpr TStaticArray<T, Size> MakeStaticArray(const T(&InValues)[Size])
+{
+	// Used to capture the indices
+	return []
+		<uint32... Indices>
+		(const T(&InValues)[Size], TIntegerSequence<uint32, Indices...>)
+		{
+			return TStaticArray<T, Size>(InValues[Indices]...);
+		}(InValues, TMakeIntegerSequence<uint32, Size>{});
+}
+
 //
 // These tables are all copied directly from the DX spec
 // and are unmodified (except where specifically noted)
@@ -399,7 +434,7 @@ D3D12_BARRIER_SYNC ComputeQueueCompatibleSync =
 	| D3D12_BARRIER_SYNC_SPLIT;
 
 static constexpr
-TStaticArray<D3D12_BARRIER_SYNC, 23> AccessCompatibleSync = {
+TStaticArray AccessCompatibleSync = MakeStaticArray<D3D12_BARRIER_SYNC>({
 	//D3D12_BARRIER_ACCESS_VERTEX_BUFFER
 	D3D12_BARRIER_SYNC_ALL
 	| D3D12_BARRIER_SYNC_VERTEX_SHADING
@@ -542,10 +577,20 @@ TStaticArray<D3D12_BARRIER_SYNC, 23> AccessCompatibleSync = {
 
 	// Omitted since it's non-contigious with the other bits
 	//D3D12_BARRIER_ACCESS_NO_ACCESS
-};
+});
+
+// Simultaneous access textures can be accessed using any access bits except these.
+// This info is rather hidden in the current version of the spec. It appears in the
+// section titled "Equivalent D3D12_BARRIER_ACCESS bit for each D3D12_RESOURCE_STATES bit"
+static constexpr
+D3D12_BARRIER_ACCESS SimultaneousAccessIncompatibleAccess =
+	D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE
+	| D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ
+	| D3D12_BARRIER_ACCESS_RAYTRACING_ACCELERATION_STRUCTURE_READ
+	| D3D12_BARRIER_ACCESS_RAYTRACING_ACCELERATION_STRUCTURE_WRITE;
 
 static constexpr
-TStaticArray<D3D12_BARRIER_ACCESS, 32> LayoutCompatibleAccess = {
+TStaticArray LayoutCompatibleAccess = MakeStaticArray<D3D12_BARRIER_ACCESS>({
 	//D3D12_BARRIER_LAYOUT_COMMON
 	D3D12_BARRIER_ACCESS_SHADER_RESOURCE
 	| D3D12_BARRIER_ACCESS_COPY_DEST
@@ -651,15 +696,31 @@ TStaticArray<D3D12_BARRIER_ACCESS, 32> LayoutCompatibleAccess = {
 	//D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COPY_DEST
 	D3D12_BARRIER_ACCESS_COPY_DEST,
 
+#if D3D12RHI_HAS_LAYOUT_VIDEO_QUEUE_COMMON
 	//D3D12_BARRIER_LAYOUT_VIDEO_QUEUE_COMMON,
 	D3D12_BARRIER_ACCESS_COPY_SOURCE
 	| D3D12_BARRIER_ACCESS_COPY_DEST,
+#else
+	// RESERVED
+	D3D12_BARRIER_ACCESS_NO_ACCESS,
+#endif
 
+#if D3D12RHI_COMMON_AND_PRESENT_ARE_DISTINCT
 	//D3D12_BARRIER_LAYOUT_PRESENT
 	D3D12_BARRIER_ACCESS_SHADER_RESOURCE
 	| D3D12_BARRIER_ACCESS_COPY_DEST
 	| D3D12_BARRIER_ACCESS_COPY_SOURCE,
-};
+#endif
+
+#if D3D12RHI_HAS_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE
+	// D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE
+	D3D12_BARRIER_ACCESS_SHADER_RESOURCE
+	| D3D12_BARRIER_ACCESS_COPY_SOURCE
+	| D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ
+	| D3D12_BARRIER_ACCESS_SHADING_RATE_SOURCE
+	| D3D12_BARRIER_ACCESS_RESOLVE_SOURCE,
+#endif
+});
 
 // These are not the same layout on some platforms but the compatible access should be the same
 static_assert(
@@ -725,7 +786,7 @@ D3D12_BARRIER_ACCESS AllQueueCompatibleAccess =
 	DirectQueueCompatibleAccess & ComputeQueueCompatibleAccess;
 
 static constexpr
-TStaticArray<D3D12_BARRIER_LAYOUT, 19> DirectQueueCompatibleLayouts = {
+TStaticArray DirectQueueCompatibleLayouts = MakeStaticArray<D3D12_BARRIER_LAYOUT>({
 	D3D12_BARRIER_LAYOUT_COMMON,
 	D3D12_BARRIER_LAYOUT_GENERIC_READ,
 	D3D12_BARRIER_LAYOUT_RENDER_TARGET,
@@ -738,30 +799,38 @@ TStaticArray<D3D12_BARRIER_LAYOUT, 19> DirectQueueCompatibleLayouts = {
 	D3D12_BARRIER_LAYOUT_RESOLVE_SOURCE,
 	D3D12_BARRIER_LAYOUT_RESOLVE_DEST,
 	D3D12_BARRIER_LAYOUT_SHADING_RATE_SOURCE,
+	// @TODO - Not listed in the spec, but logic tells us it's compatible
 	D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON,
 	D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ,
 	D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_UNORDERED_ACCESS,
 	D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_SHADER_RESOURCE,
 	D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_SOURCE,
 	D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_DEST,
+#if D3D12RHI_HAS_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE
+	D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE,
+#endif
 	// Not in spec
 	D3D12_BARRIER_LAYOUT_UNDEFINED,
-};
+});
 
 static constexpr
-TStaticArray<D3D12_BARRIER_LAYOUT, 14> ComputeQueueCompatibleLayouts = {
+TStaticArray ComputeQueueCompatibleLayouts = MakeStaticArray<D3D12_BARRIER_LAYOUT>({
 	D3D12_BARRIER_LAYOUT_COMMON,
 	D3D12_BARRIER_LAYOUT_GENERIC_READ,
 	D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS,
 	D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
 	D3D12_BARRIER_LAYOUT_COPY_SOURCE,
 	D3D12_BARRIER_LAYOUT_COPY_DEST,
+	// @TODO - Not listed in the spec, but logic tells us it's compatible
 	D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COMMON,
 	D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_GENERIC_READ,
 	D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_UNORDERED_ACCESS,
 	D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_SHADER_RESOURCE,
 	D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COPY_SOURCE,
 	D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COPY_DEST,
+#if D3D12RHI_HAS_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE
+	D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE,
+#endif
 	// Not in spec
 	D3D12_BARRIER_LAYOUT_UNDEFINED,
 #if PLATFORM_REQUIRES_ENHANCED_BARRIERS_GFX_ONLY_READ_BITS_HACK
@@ -772,7 +841,7 @@ TStaticArray<D3D12_BARRIER_LAYOUT, 14> ComputeQueueCompatibleLayouts = {
 	// when a resource is being read by multiple pipes at once
 	D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ,
 #endif
-};
+});
 
 static constexpr
 TStaticArray AllQueueCompatibleLayouts =
@@ -897,14 +966,20 @@ static bool AccessIsCompatibleWithQueue(
 
 static bool AccessIsCompatibleWithLayout(
 	D3D12_BARRIER_ACCESS InAccess,
-	D3D12_BARRIER_LAYOUT InLayout)
+	D3D12_BARRIER_LAYOUT InLayout,
+	const FD3D12Resource* InResource)
 {
 	if (InAccess == D3D12_BARRIER_ACCESS_NO_ACCESS)
 	{
 		return true;
 	}
 
-	if (static_cast<int32>(InLayout) > LayoutCompatibleAccess.Num())
+	if (ResourceIsSimultaneousAccess(InResource))
+	{
+		return !EnumHasAnyFlags(InAccess, SimultaneousAccessIncompatibleAccess);
+	}
+
+	if (static_cast<int32>(InLayout) >= LayoutCompatibleAccess.Num())
 	{
 		return false;
 	}
@@ -1063,8 +1138,8 @@ static bool CheckBarrierValuesAreCompatible(
 			check(LayoutIsCompatibleWithQueue(Barrier.LayoutBefore, InPipeline));
 			check(LayoutIsCompatibleWithQueue(Barrier.LayoutAfter, InPipeline));
 
-			check(AccessIsCompatibleWithLayout(Barrier.AccessBefore, Barrier.LayoutBefore));
-			check(AccessIsCompatibleWithLayout(Barrier.AccessAfter, Barrier.LayoutAfter));
+			check(AccessIsCompatibleWithLayout(Barrier.AccessBefore, Barrier.LayoutBefore, Barrier.pResource));
+			check(AccessIsCompatibleWithLayout(Barrier.AccessAfter, Barrier.LayoutAfter, Barrier.pResource));
 		}
 	}
 
@@ -1398,6 +1473,12 @@ static D3D12_BARRIER_LAYOUT GetEBLayout(
 		return D3D12_BARRIER_LAYOUT_UNDEFINED;
 	}
 
+	if (InTexture && ResourceIsSimultaneousAccess(InTexture->GetResource()))
+	{
+		// Simultaneous access textures have an immutable layout
+		return D3D12_BARRIER_LAYOUT_UNDEFINED;
+	}
+
 	// Special cases
 	if (EnumHasAnyFlags(InD3D12Access, ED3D12Access::CPURead | ED3D12Access::Common))
 	{
@@ -1516,14 +1597,16 @@ static D3D12_BARRIER_LAYOUT GetEBLayout(
 			check(!EnumHasAnyFlags(InD3D12Access, GfxOnlyGenericReadBits));
 			return D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_GENERIC_READ;
 		case ERHIPipeline::All:
-#if PLATFORM_REQUIRES_ENHANCED_BARRIERS_GFX_ONLY_READ_BITS_HACK
-			// @TODO - This is to work around a hole in the API that won't allow DSVRead
-			//         access with any compute queue compatible layout.
 			if (EnumHasAnyFlags(InD3D12Access, GfxOnlyGenericReadBits))
 			{
+#if PLATFORM_REQUIRES_ENHANCED_BARRIERS_GFX_ONLY_READ_BITS_HACK
+				// @TODO - This is to work around a hole in the API that won't allow DSVRead
+				//         access with any compute queue compatible layout.
 				return D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ;
-			}
+#elif D3D12RHI_HAS_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE
+				return D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE;
 #endif
+			}
 			return D3D12_BARRIER_LAYOUT_GENERIC_READ;
 		default:
 			checkNoEntry();
@@ -1555,6 +1638,8 @@ static D3D12_BARRIER_LAYOUT GetEBLayout(
 	return GetEBLayout(ConvertToD3D12Access(InRHIAccess), InRHIPipe, InTexture);
 }
 
+#if D3D12RHI_BARRIER_LOGGING
+
 static void LogGlobalBarrier(
 	D3D12_BARRIER_SYNC SyncBefore,
 	D3D12_BARRIER_SYNC SyncAfter,
@@ -1580,41 +1665,48 @@ D3D12 Global Barrier
 #undef ENUM_STRING_AND_VALUE
 }
 
-template <typename TResourcePtr>
 static const ID3D12Resource* GetID3D12ResourcePtr(
-	TResourcePtr ResourcePtr)
+	const FD3D12Resource* ResourcePtr)
 {
-	using NonCVResourceType = std::remove_cv_t<std::remove_pointer_t<TResourcePtr>>;
-
-	if constexpr (std::is_same_v<FD3D12Resource, NonCVResourceType>)
-	{
-		return ResourcePtr->GetResource();
-	}
-	else if constexpr (std::is_same_v<ID3D12Resource, NonCVResourceType>)
-	{
-		return ResourcePtr;
-	}
+	return ResourcePtr->GetResource();
 }
 
-template <typename TResourcePtr>
-static FString GetResourceName(
-	const TResourcePtr ResourcePtr)
+static const ID3D12Resource* GetID3D12ResourcePtr(
+	const ID3D12Resource* ResourcePtr)
 {
-	using NonCVResourceType = std::remove_cv_t<std::remove_pointer_t<TResourcePtr>>;
+	return ResourcePtr;
+}
 
-	if constexpr (std::is_same_v<FD3D12Resource, NonCVResourceType>)
-	{
-		return ResourcePtr->GetName()->ToString();
-	}
-	else if constexpr (std::is_same_v<ID3D12Resource, NonCVResourceType>)
-	{
-		return GetD312ObjectName(const_cast<NonCVResourceType*>(ResourcePtr));
-	}
+static FString GetResourceName(
+	const FD3D12Resource* ResourcePtr)
+{
+	return ResourcePtr->GetName().ToString();
+}
+
+static FString GetResourceName(
+	const ID3D12Resource* ResourcePtr)
+{
+	return GetD312ObjectName(const_cast<ID3D12Resource*>(ResourcePtr));
+}
+
+static FString ConvertSubresourceToString(
+	uint32 Subresource)
+{
+	return (Subresource == D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES) ?
+		TEXT("All") :
+		FString::FromInt(Subresource);
+}
+
+static bool ShouldLogBarrier(
+	const FString& ResourceName)
+{
+	const FString& Filter = GD3D12LogBarriersResourceFilter;
+	return Filter.IsEmpty() || ResourceName.Contains(Filter);
 }
 
 template <typename TResourcePtr>
 static void LogTextureBarrier(
-	const TResourcePtr* pResource,
+	const TResourcePtr pResource,
 	D3D12_BARRIER_SYNC SyncBefore,
 	D3D12_BARRIER_SYNC SyncAfter,
 	D3D12_BARRIER_ACCESS AccessBefore,
@@ -1624,6 +1716,12 @@ static void LogTextureBarrier(
 	uint32 Subresource,
 	bool bDiscard)
 {
+	const FString ResourceName = GetResourceName(pResource);
+	if (!ShouldLogBarrier(ResourceName))
+	{
+		return;
+	}
+
 #define ENUM_STRING_AND_VALUE(EnumVal) \
 	*ConvertToString(EnumVal), static_cast<uint32>(EnumVal)
 
@@ -1637,17 +1735,17 @@ D3D12 Texture Barrier
   |     AccessAfter: %s (0x%08x)
   |    LayoutBefore: %s (0x%08x)
   |     LayoutAfter: %s (0x%08x)
-  |     Subresource: %u
+  |     Subresource: %s
   |         Discard: %u
 )"),
-	*GetResourceName(pResource), GetID3D12ResourcePtr(pResource),
+	*ResourceName, GetID3D12ResourcePtr(pResource),
 	ENUM_STRING_AND_VALUE(SyncBefore),
 	ENUM_STRING_AND_VALUE(SyncAfter),
 	ENUM_STRING_AND_VALUE(AccessBefore),
 	ENUM_STRING_AND_VALUE(AccessAfter),
 	ENUM_STRING_AND_VALUE(LayoutBefore),
 	ENUM_STRING_AND_VALUE(LayoutAfter),
-	Subresource,
+	*ConvertSubresourceToString(Subresource),
 	static_cast<uint32>(bDiscard));
 
 #undef ENUM_STRING_AND_VALUE
@@ -1655,12 +1753,18 @@ D3D12 Texture Barrier
 
 template <typename TResourcePtr>
 static void LogBufferBarrier(
-	const TResourcePtr* pResource,
+	const TResourcePtr pResource,
 	D3D12_BARRIER_SYNC SyncBefore,
 	D3D12_BARRIER_SYNC SyncAfter,
 	D3D12_BARRIER_ACCESS AccessBefore,
 	D3D12_BARRIER_ACCESS AccessAfter)
 {
+	const FString ResourceName = GetResourceName(pResource);
+	if (!ShouldLogBarrier(ResourceName))
+	{
+		return;
+	}
+
 #define ENUM_STRING_AND_VALUE(EnumVal) \
 	*ConvertToString(EnumVal), static_cast<uint32>(EnumVal)
 
@@ -1673,7 +1777,7 @@ D3D12 Buffer Barrier
   |    AccessBefore: %s (0x%08x)
   |     AccessAfter: %s (0x%08x)
 )"),
-	*GetResourceName(pResource), GetID3D12ResourcePtr(pResource),
+	*ResourceName, GetID3D12ResourcePtr(pResource),
 	ENUM_STRING_AND_VALUE(SyncBefore),
 	ENUM_STRING_AND_VALUE(SyncAfter),
 	ENUM_STRING_AND_VALUE(AccessBefore),
@@ -1750,6 +1854,8 @@ static void LogBarriers(
 		}
 	}
 }
+
+#endif // D3D12RHI_BARRIER_LOGGING
 
 // Use the top bit of the flags enum to mark transitions as "idle" time (used to remove the swapchain wait time for back buffers).
 static const D3D12_BARRIER_TYPE BarrierType_CountAsIdleTime = D3D12_BARRIER_TYPE(1ull << ((sizeof(D3D12_BARRIER_TYPE) * 8) - 1));
@@ -1845,7 +1951,7 @@ D3D12_BARRIER_TYPE GetBarrierType()
 	{
 		static_assert(std::is_same_v<D3D12_BUFFER_BARRIER, T>, "Unknown barrier type");
 	}
-}
+} //-V591
 
 template <D3D12_BARRIER_TYPE TBarrierType>
 static auto FD3D12EnhancedBarriersBatcher::GetMemberArrayForBarrierType()
@@ -1876,8 +1982,11 @@ void FD3D12EnhancedBarriersBatcher::AddBarriers(
 
 	checkSlow(CheckBarrierValuesAreCompatible(Barriers, Context.GetRHIPipeline()));
 
-#if D3D12_ENHANCED_BARRIERS_LOG_BARRIERS_WHEN_BATCHED
-	LogBarriers(Barriers);
+#if D3D12RHI_BARRIER_LOGGING
+	if (GD3D12LogBarriers & D3D12LogBarriersWhenBatched)
+	{
+		LogBarriers(Barriers);
+	}
 #endif
 
 	static constexpr D3D12_BARRIER_TYPE BaseBarrierType = GetBarrierType<TNonQualifiedType>();
@@ -2095,7 +2204,6 @@ void FD3D12EnhancedBarriersBatcher::FlushIntoCommandList(
 {
 	auto InsertTimestamp = [&](bool bBegin)
 	{
-#if RHI_NEW_GPU_PROFILER
 		if (bBegin)
 		{
 			auto& Event = CommandList.EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
@@ -2107,13 +2215,6 @@ void FD3D12EnhancedBarriersBatcher::FlushIntoCommandList(
 			auto& Event = CommandList.EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(0);
 			CommandList.EndQuery(TimestampAllocator.Allocate(ED3D12QueryType::ProfilerTimestampTOP, &Event.GPUTimestampTOP));
 		}
-#else
-		ED3D12QueryType Type = bBegin
-			? ED3D12QueryType::IdleBegin
-			: ED3D12QueryType::IdleEnd;
-
-		CommandList.EndQuery(TimestampAllocator.Allocate(Type, nullptr));
-#endif
 	};
 
 	for (int32 BatchStart = 0, BatchEnd = 0; BatchStart < BarrierGroups.Num(); BatchStart = BatchEnd)
@@ -2163,8 +2264,11 @@ void FD3D12EnhancedBarriersBatcher::FlushIntoCommandList(
 		}
 
 		const int32 BatchNumGroups = BatchEnd - BatchStart;
-#if D3D12_ENHANCED_BARRIERS_LOG_BARRIERS_WHEN_FLUSHED
-		LogBarriers(MakeArrayView<const D3D12_BARRIER_GROUP>(&BarrierGroups[BatchStart], BatchNumGroups));
+#if D3D12RHI_BARRIER_LOGGING
+		if (GD3D12LogBarriers & D3D12LogBarriersWhenFlushed)
+		{
+			LogBarriers(MakeArrayView<const D3D12_BARRIER_GROUP>(&BarrierGroups[BatchStart], BatchNumGroups));
+		}
 #endif
 		CommandList.GraphicsCommandList8()->Barrier(BatchNumGroups, &BarrierGroups[BatchStart]);
 
@@ -2184,10 +2288,17 @@ D3D12_BARRIER_LAYOUT FD3D12EnhancedBarriersForAdapterImpl::GetInitialLayout(
 	ED3D12Access InD3D12Access,
 	const FD3D12ResourceDesc& InDesc)
 {
-	// This makes the assumption that all resources begin life on the gfx pipe
 	const bool bIsBuffer = InDesc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER;
-	return bIsBuffer ?
-		D3D12_BARRIER_LAYOUT_UNDEFINED :
+	if (bIsBuffer)
+	{
+		// Buffers don't have a layout
+		return D3D12_BARRIER_LAYOUT_UNDEFINED;
+	}
+
+	return ResourceIsSimultaneousAccess(InDesc) ?
+		// Simultaneous access textures must be created in the COMMON layout
+		D3D12_BARRIER_LAYOUT_COMMON :
+		// This makes the assumption that all resources begin life on the gfx pipe
 		GetEBLayout(InD3D12Access, ERHIPipeline::Graphics, nullptr);
 }
 
@@ -2235,7 +2346,7 @@ void FD3D12EnhancedBarriersForAdapterImpl::CreateTransition(
 			TRHIPipelineArray<FD3D12SyncPointRef>& DeviceSyncPoints = Data->SyncPoints.Emplace_GetRef();
 			for (ERHIPipeline Pipeline : MakeFlagsRange(CreateInfo.SrcPipelines))
 			{
-				DeviceSyncPoints[Pipeline] = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUOnly, TEXT("Transition"));
+				DeviceSyncPoints[Pipeline] = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUOnly, UE_D3D12_STATIC_FNAME("Transition"));
 			}
 		}
 	}

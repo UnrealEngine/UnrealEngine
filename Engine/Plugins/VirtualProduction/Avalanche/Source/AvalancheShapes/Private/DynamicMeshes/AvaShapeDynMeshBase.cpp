@@ -4,12 +4,15 @@
 
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
+#include "AvaSceneSubsystem.h"
 #include "AvaShapeActor.h"
+#include "AvaShapeBuildSystem.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Containers/Ticker.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/MeshTransforms.h"
+#include "DynamicMeshMikkTWrapper.h"
 #include "DynamicMeshes/AvaShape2DDynMeshBase.h"
 #include "Engine/StaticMesh.h"
 #include "Framework/AvaGizmoComponent.h"
@@ -23,6 +26,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Modifiers/ActorModifierCoreStack.h"
+#include "Modifiers/ActorModifierRenderStateDirtyEvent.h"
 #include "Modules/ModuleManager.h"
 #include "Parameterization/DynamicMeshUVEditor.h"
 #include "PhysicsEngine/AggregateGeom.h"
@@ -46,7 +50,7 @@ using namespace UE::Geometry;
 namespace UE::Private::AvaShape
 {
 	/** Edit underlying dynamic mesh */
-	bool EditMesh(const UAvaShapeDynamicMeshBase* InContext, const TFunctionRef<void(FDynamicMesh3&)>& InFunctor, EDynamicMeshChangeType InChangeType = EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags InAttributeChangeType = EDynamicMeshAttributeChangeFlags::Unknown, bool bInBroadcastChangeEvent = true)
+	bool EditMesh(const UAvaShapeDynamicMeshBase* InContext, const TFunctionRef<void(FDynamicMesh3&)>& InFunctor, EDynamicMeshChangeType InChangeType = EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags InAttributeChangeType = EDynamicMeshAttributeChangeFlags::Unknown)
 	{
 		checkf(!!InContext, TEXT("Invalid shape context provided to edit mesh"))
 
@@ -54,8 +58,8 @@ namespace UE::Private::AvaShape
 		{
 			if (UDynamicMesh* Mesh = MeshComponent->GetDynamicMesh())
 			{
-				const bool bIsSaving = UE::IsSavingPackage(InContext->GetPackage());
-				Mesh->EditMesh(InFunctor, InChangeType, InAttributeChangeType, !bIsSaving ? bInBroadcastChangeEvent : false);
+				const bool bSkipBroadcastChangeEvents = true; // EditMesh never broadcasts any event. This is done by the UAvaShapeDynamicMeshBase on post mesh update
+				Mesh->EditMesh(InFunctor, InChangeType, InAttributeChangeType, bSkipBroadcastChangeEvents);
 				return true;
 			}
 		}
@@ -308,8 +312,16 @@ void UAvaShapeDynamicMeshBase::ToggleGizmo_Implementation(
 	}
 }
 
-void UAvaShapeDynamicMeshBase::UpdateMesh()
+void UAvaShapeDynamicMeshBase::UpdateMesh(const FMeshUpdateContext& InUpdateContext)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAvaShapeDynamicMeshBase::UpdateMesh);
+
+	MeshUpdateContext = InUpdateContext;
+	ON_SCOPE_EXIT
+	{
+		MeshUpdateContext.Reset();
+	};
+
 	RestoreCachedMesh(/** Reset */true);
 
 	bool bUpdateMesh = GenerateMesh();
@@ -329,6 +341,11 @@ void UAvaShapeDynamicMeshBase::UpdateMesh()
 	// Apply Update UV, tangents
 	ApplyMeshSectionChanges();
 
+	SaveCachedMesh();
+}
+
+void UAvaShapeDynamicMeshBase::OffsetActorToAlign()
+{
 	// Offset to match alignments
 	if (bHasNewMeshRegenWorldLocation)
 	{
@@ -347,8 +364,78 @@ void UAvaShapeDynamicMeshBase::UpdateMesh()
 #endif
 		MeshRegenWorldLocation = FVector::ZeroVector;
 	}
+}
 
-	SaveCachedMesh();
+void UAvaShapeDynamicMeshBase::PreUpdateMesh()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAvaShapeDynamicMeshBase::PreUpdateMesh_GameThread);
+
+	if (!bAllMeshDirty && !bAnyMeshDirty)
+	{
+		return;
+	}
+
+	if (UDynamicMeshComponent* DynamicMeshComponent = GetShapeMeshComponent())
+	{
+		if (UDynamicMesh* DynamicMesh = DynamicMeshComponent->GetDynamicMesh())
+		{
+			DynamicMesh->OnPreMeshChanged().Broadcast(DynamicMesh, FDynamicMeshChangeInfo());
+		}
+	}
+
+	SetupMeshes();
+
+	if (!IsDynamicMeshInitialized())
+	{
+		InitializeDynamicMesh();
+	}
+}
+
+void UAvaShapeDynamicMeshBase::PostUpdateMesh()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAvaShapeDynamicMeshBase::PostUpdateMesh);
+	OffsetActorToAlign();
+
+	if (UDynamicMeshComponent* MeshComponent = GetShapeMeshComponent())
+	{
+		int32 MeshIndex = INDEX_NONE;
+		UMaterialInterface* MeshMaterial;
+
+		auto UpdateBaseMaterial = [MeshComponent, &MeshIndex, &MeshMaterial]()
+			{
+				check(MeshIndex >= 0);
+				if (MeshIndex >= MeshComponent->BaseMaterials.Num())
+				{
+					MeshComponent->BaseMaterials.SetNum(MeshIndex + 1, EAllowShrinking::No);
+				}
+				MeshComponent->BaseMaterials[MeshIndex] = MeshMaterial;
+			};
+
+		for (const TPair<int32, FAvaShapeMeshData>& MeshData : MeshDatas)
+		{
+			const FAvaShapeMesh& ShapeMesh = MeshData.Value.Mesh;
+			MeshIndex = ShapeMesh.GetMeshIndex();
+			MeshMaterial = GetMaterial(ShapeMesh.GetMeshIndex());
+			UpdateBaseMaterial();
+		}
+
+		UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::Material | UE::ActorModifierCore::ERenderStateDirtyReason::Geometry);
+
+		if (MeshIndex != INDEX_NONE)
+		{
+			// Call SetMaterial on last index/material to mark render state dirty, update physical materials, etc.
+			MeshComponent->SetMaterial(MeshIndex, MeshMaterial);
+		}
+
+		// No need to call MeshComponent->NotifyMeshModified(), as this is called by the delegate too (see UDynamicMeshComponent::UDynamicMeshComponent)
+		if (UDynamicMesh* Mesh = MeshComponent->GetDynamicMesh())
+		{
+			Mesh->OnMeshChanged().Broadcast(Mesh, FDynamicMeshChangeInfo());
+		}
+
+		MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpToDate;
+		OnMeshUpdateFinished();
+	}
 }
 
 void UAvaShapeDynamicMeshBase::ApplyMeshSectionChanges()
@@ -377,41 +464,41 @@ void UAvaShapeDynamicMeshBase::RunUpdate()
 
 	MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpdateInProgress;
 
-	auto ExecUpdate = [this]()->bool
-	{
-		UDynamicMeshComponent* DynamicMeshComponent = GetShapeMeshComponent();
-
-		if (IsValid(this)
-			&& IsValid(DynamicMeshComponent)
-			&& !HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed | RF_ClassDefaultObject))
+	auto ExecUpdate = [this](float=0.f)->bool
 		{
-			if (UE::IsSavingPackage(this))
+			if (GetShapeMeshComponent())
 			{
-				return false;
+				PreUpdateMesh();
+
+				const FMeshUpdateContext UpdateContext
+					{
+						.bParallel = false
+					};
+				UpdateMesh(UpdateContext);
+
+				PostUpdateMesh();
 			}
-
-			FActorModifierCoreScopedLock ModifierLock(UActorModifierCoreSubsystem::Get()->GetActorModifierStack(GetShapeActor()));
-
-			UpdateMesh();
-			DynamicMeshComponent->NotifyMeshModified();
-			MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpToDate;
-			OnMeshUpdateFinished();
-		}
-
-		return true;
-	};
+			else
+			{
+				MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpdateRequired;
+			}
+			return false;
+		};
 
 	if (GetRunAsync())
 	{
-		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, ExecUpdate](float)
+		if (UAvaShapeBuildSystem* const BuildSystem = UAvaShapeBuildSystem::FindBuildSystem(this))
 		{
-			// execute next tick if failed
-			return !ExecUpdate();
-		}));
+			BuildSystem->QueueShapeBuild(this);
+		}
+		else
+		{
+			GetTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, ExecUpdate));	
+		}
 	}
-	else if (!ExecUpdate())
+	else
 	{
-		MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpdateRequired;
+		ExecUpdate();
 	}
 }
 
@@ -432,20 +519,24 @@ AAvaShapeActor* UAvaShapeDynamicMeshBase::GetShapeActor() const
 
 UDynamicMeshComponent* UAvaShapeDynamicMeshBase::GetShapeMeshComponent() const
 {
-	if (!CachedComponent.IsValid())
+	UDynamicMeshComponent* ShapeMeshComponent = CachedComponent.Get();
+
+	// Only resolve shape mesh component when not in an update. Mesh Updates should've already validated this ahead of time in PreUpdateMesh
+	if (!ShapeMeshComponent && !MeshUpdateContext.IsSet())
 	{
 		if (const AAvaShapeActor* ShapeActor = GetShapeActor())
 		{
-			if (UDynamicMeshComponent* DynMeshComp = ShapeActor->GetShapeMeshComponent())
+			ShapeMeshComponent = ShapeActor->GetShapeMeshComponent();
+			if (ShapeMeshComponent)
 			{
 				UAvaShapeDynamicMeshBase* const MutableThis = const_cast<UAvaShapeDynamicMeshBase*>(this);
-				MutableThis->CachedComponent = DynMeshComp;
+				MutableThis->CachedComponent = ShapeMeshComponent;
 				MutableThis->InitializeDynamicMesh();
 			}
 		}
 	}
 
-	return CachedComponent.Get();
+	return ShapeMeshComponent;
 }
 
 const FString& UAvaShapeDynamicMeshBase::GetMeshName() const
@@ -629,8 +720,6 @@ bool UAvaShapeDynamicMeshBase::GenerateMesh()
 		return false;
 	}
 
-	SetupMeshes();
-
 	bAllMeshDirty = false;
 	bAnyMeshDirty = false;
 
@@ -739,6 +828,19 @@ void UAvaShapeDynamicMeshBase::OnMeshUpdateFinished()
 		// Mark stack dirty to re-execute it
 		ShapeModifierStack->MarkModifierDirty();
 	}
+}
+
+FTSTicker& UAvaShapeDynamicMeshBase::GetTicker() const
+{
+	if (const UWorld* const World = GetWorld())
+	{
+		if (UAvaSceneSubsystem* const SceneSubsystem = World->GetSubsystem<UAvaSceneSubsystem>())
+		{
+			return SceneSubsystem->GetTicker();
+		}
+	}
+	UE_LOGF(LogAvaDynamicMesh, Verbose, "No valid Motion Design Scene Subsystem was found to retrieve ticker. Defaulting to Core Ticker.");
+	return FTSTicker::GetCoreTicker();
 }
 
 FAvaShapeMesh* UAvaShapeDynamicMeshBase::GetMesh(int32 MeshIndex)
@@ -1106,10 +1208,33 @@ bool UAvaShapeDynamicMeshBase::GenerateTangents()
 		return false;
 	}
 
-	FGeometryScriptTangentsOptions TangentOptions;
-	TangentOptions.UVLayer = 0;
+	// Copied from UGeometryScriptLibrary_MeshNormalsFunctions::ComputeTangents to not broadcast any change
+	UE::Private::AvaShape::EditMesh(this,
+		[this](FDynamicMesh3& EditMesh)
+		{
+			constexpr int32 UVLayer = 0;
+			if (!EditMesh.HasAttributes() || EditMesh.Attributes()->NumUVLayers() <= UVLayer || EditMesh.Attributes()->NumNormalLayers() == 0)
+			{
+				return;
+			}
+			if (EditMesh.Attributes()->HasTangentSpace() == false)
+			{
+				EditMesh.Attributes()->EnableTangents();
+			}
 
-	UGeometryScriptLibrary_MeshNormalsFunctions::ComputeTangents(DynMeshComp->GetDynamicMesh(), TangentOptions);
+			FComputeTangentsOptions TangentOptions;
+			TangentOptions.bAveraged = true;
+			TangentOptions.bParallel = !MeshUpdateContext.IsSet() || !MeshUpdateContext->bParallel; // do not do parallel operation if already parallel.
+
+			FMeshTangentsd Tangents(&EditMesh);
+			Tangents.ComputeTriVertexTangents(
+				EditMesh.Attributes()->PrimaryNormals(),
+				EditMesh.Attributes()->GetUVLayer(UVLayer),
+				TangentOptions);
+			Tangents.CopyToOverlays(EditMesh);
+		}
+		, EDynamicMeshChangeType::GeneralEdit
+		, EDynamicMeshAttributeChangeFlags::Unknown);
 
 	return true;
 }
@@ -1392,7 +1517,7 @@ bool UAvaShapeDynamicMeshBase::OnMeshSectionUpdated(FAvaShapeMesh& InMesh)
 		return true;
 	}
 
-	if (MeshUpdateStatus != EAvaDynamicMeshUpdateState::UpdateInProgress)
+	if (!MeshUpdateContext.IsSet())
 	{
 		InMesh.bUpdateRequired = true;
 		return true;
@@ -1517,36 +1642,30 @@ bool UAvaShapeDynamicMeshBase::CreateDynamicMesh(FAvaShapeMesh& InMesh)
 		return false;
 	}
 
-	if (!IsDynamicMeshInitialized())
-	{
-		InitializeDynamicMesh();
-	}
-
 	// vertices and triangles should not exists if we create them
 	if (InMesh.VerticeIds.Num() != 0 || InMesh.TriangleIds.Num() != 0)
 	{
-		UE_LOG(LogAvaDynamicMesh, Warning, TEXT("CreateDynamicMesh %s %i : VerticeIds %i, TriangleIds %i should be empty to create mesh"), *GetMeshName(), InMesh.GetMeshIndex(), InMesh.VerticeIds.Num(), InMesh.TriangleIds.Num());
+		UE_LOGF(LogAvaDynamicMesh, Warning, "CreateDynamicMesh %ls %i : VerticeIds %i, TriangleIds %i should be empty to create mesh", *GetMeshName(), InMesh.GetMeshIndex(), InMesh.VerticeIds.Num(), InMesh.TriangleIds.Num());
 		return false;
 	}
 
 	// should have same number for vertices
 	if (!(InMesh.Vertices.Num() == InMesh.Normals.Num()))
 	{
-		UE_LOG(LogAvaDynamicMesh, Warning, TEXT("CreateDynamicMesh %s %i : Arrays Vertices %i, Normals %i should have same length, invalid array given"), *GetMeshName(), InMesh.GetMeshIndex(), InMesh.Vertices.Num(), InMesh.Normals.Num());
+		UE_LOGF(LogAvaDynamicMesh, Warning, "CreateDynamicMesh %ls %i : Arrays Vertices %i, Normals %i should have same length, invalid array given", *GetMeshName(), InMesh.GetMeshIndex(), InMesh.Vertices.Num(), InMesh.Normals.Num());
 		return false;
 	}
 
 	// should be multiple of 3
 	if ((InMesh.Triangles.Num() % 3) != 0)
 	{
-		UE_LOG(LogAvaDynamicMesh, Warning, TEXT("CreateDynamicMesh %s %i : Triangles array should be multiple of 3, %i invalid array given"), *GetMeshName(), InMesh.GetMeshIndex(), InMesh.Triangles.Num());
+		UE_LOGF(LogAvaDynamicMesh, Warning, "CreateDynamicMesh %ls %i : Triangles array should be multiple of 3, %i invalid array given", *GetMeshName(), InMesh.GetMeshIndex(), InMesh.Triangles.Num());
 		return false;
 	}
 
 	InMesh.bUpdateRequired = false;
 
-	UE::Private::AvaShape::EditMesh(
-		this,
+	UE::Private::AvaShape::EditMesh(this,
 		[this, &InMesh](FDynamicMesh3& Mesh)
 		{
 			// clear ids before adding them
@@ -1578,7 +1697,7 @@ bool UAvaShapeDynamicMeshBase::CreateDynamicMesh(FAvaShapeMesh& InMesh)
 					!InMesh.VerticeIds.IsValidIndex(Idx2) ||
 					!InMesh.VerticeIds.IsValidIndex(Idx3))
 				{
-					UE_LOG(LogAvaDynamicMesh, Warning, TEXT("CreateDynamicMesh %s %i : Invalid Vertice idx for triangle %i %i %i"), *GetMeshName(), InMesh.GetMeshIndex(), Idx1, Idx2, Idx3);
+					UE_LOGF(LogAvaDynamicMesh, Warning, "CreateDynamicMesh %ls %i : Invalid Vertice idx for triangle %i %i %i", *GetMeshName(), InMesh.GetMeshIndex(), Idx1, Idx2, Idx3);
 					continue;
 				}
 
@@ -1590,7 +1709,7 @@ bool UAvaShapeDynamicMeshBase::CreateDynamicMesh(FAvaShapeMesh& InMesh)
 				int32 TId = Mesh.AppendTriangle(VId1, VId2, VId3, InMesh.GetMeshIndex());
 				if (TId < 0)
 				{
-					UE_LOG(LogAvaDynamicMesh, Warning, TEXT("CreateDynamicMesh %s %i : Invalid Triangle ID for mesh"), *GetMeshName(), InMesh.GetMeshIndex());
+					UE_LOGF(LogAvaDynamicMesh, Warning, "CreateDynamicMesh %ls %i : Invalid Triangle ID for mesh", *GetMeshName(), InMesh.GetMeshIndex());
 					continue;
 				}
 				InMesh.TriangleIds.Add(TId);
@@ -1604,12 +1723,7 @@ bool UAvaShapeDynamicMeshBase::CreateDynamicMesh(FAvaShapeMesh& InMesh)
 			}
 		}
 		, EDynamicMeshChangeType::GeneralEdit
-		, EDynamicMeshAttributeChangeFlags::MeshTopology
-		, /** Broadcast */false
-	);
-
-	ProcMesh->SetMaterial(InMesh.GetMeshIndex(), GetMaterial(InMesh.GetMeshIndex()));
-
+		, EDynamicMeshAttributeChangeFlags::MeshTopology);
 	return true;
 }
 
@@ -1622,11 +1736,6 @@ bool UAvaShapeDynamicMeshBase::UpdateDynamicMesh(FAvaShapeMesh& InMesh)
 		return false;
 	}
 
-	if (!IsDynamicMeshInitialized())
-	{
-		InitializeDynamicMesh();
-	}
-
 	// different topology, create mesh section
 	if (InMesh.GetMeshIndex() >= ProcMesh->GetMesh()->MaxGroupID() || InMesh.Vertices.Num() != InMesh.VerticeIds.Num())
 	{
@@ -1637,35 +1746,42 @@ bool UAvaShapeDynamicMeshBase::UpdateDynamicMesh(FAvaShapeMesh& InMesh)
 	// should have same number for vertices to update
 	if (!(InMesh.Vertices.Num() == InMesh.Normals.Num()))
 	{
-		UE_LOG(LogAvaDynamicMesh, Warning, TEXT("UpdateDynamicMesh %s %i: Arrays Vertices %i, Normals %i should have same length, invalid array given"), *GetMeshName(), InMesh.GetMeshIndex(), InMesh.Vertices.Num(), InMesh.Normals.Num());
+		UE_LOGF(LogAvaDynamicMesh, Warning, "UpdateDynamicMesh %ls %i: Arrays Vertices %i, Normals %i should have same length, invalid array given", *GetMeshName(), InMesh.GetMeshIndex(), InMesh.Vertices.Num(), InMesh.Normals.Num());
 		return false;
 	}
 
 	InMesh.bUpdateRequired = false;
 
 	// same topology, update vertices only (location, normal, color, uv)
-	UE::Private::AvaShape::EditMesh(
-		this,
+	UE::Private::AvaShape::EditMesh(this,
 		[this, InMesh](FDynamicMesh3& EditMesh)
 		{
 			FDynamicMeshNormalOverlay* const NormalOverlay = EditMesh.Attributes()->PrimaryNormals();
 
-			ParallelFor(InMesh.Vertices.Num(), [InMesh, &EditMesh, NormalOverlay](int32 Idx)
+			auto DoWork = [InMesh, &EditMesh, NormalOverlay](int32 Idx)
+				{
+					// vertices
+					int32 VId = InMesh.VerticeIds[Idx];
+					EditMesh.SetVertex(VId, InMesh.Vertices[Idx]);
+					// normals
+					int32 NId = InMesh.NormalIds[Idx];
+					NormalOverlay->SetElement(NId, static_cast<FVector3f>(InMesh.Normals[Idx]));
+				};
+
+			if (MeshUpdateContext.IsSet() && MeshUpdateContext->bParallel)
 			{
-				// vertices
-				int32 VId = InMesh.VerticeIds[Idx];
-				EditMesh.SetVertex(VId, InMesh.Vertices[Idx]);
-				// normals
-				int32 NId = InMesh.NormalIds[Idx];
-				NormalOverlay->SetElement(NId, static_cast<FVector3f>(InMesh.Normals[Idx]));
-			});
+				for (int32 Idx = 0; Idx < InMesh.Vertices.Num(); ++Idx)
+				{
+					DoWork(Idx);
+				}
+			}
+			else
+			{
+				ParallelFor(InMesh.Vertices.Num(), DoWork);
+			}
 		}
 		, EDynamicMeshChangeType::MeshVertexChange
-		, EDynamicMeshAttributeChangeFlags::Unknown
-		, /** Broadcast */false
-	);
-
-	ProcMesh->SetMaterial(InMesh.GetMeshIndex(), GetMaterial(InMesh.GetMeshIndex()));
+		, EDynamicMeshAttributeChangeFlags::Unknown);
 
 	return true;
 }
@@ -1807,6 +1923,7 @@ void UAvaShapeDynamicMeshBase::PostEditUndo()
 
 	CachedComponent.Reset();
 
+	MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpToDate;
 	MarkAllMeshesDirty();
 }
 
@@ -1950,8 +2067,7 @@ bool UAvaShapeDynamicMeshBase::ApplyUVsManually(FAvaShapeMesh& InMesh)
 
 	InMesh.UVIds.Empty();
 
-	return UE::Private::AvaShape::EditMesh(
-		this,
+	return UE::Private::AvaShape::EditMesh(this,
 		[this, &InMesh](FDynamicMesh3& EditMesh)
 		{
 			FDynamicMeshUVOverlay* const UVOverlay = EditMesh.Attributes()->GetUVLayer(0);
@@ -1975,7 +2091,7 @@ bool UAvaShapeDynamicMeshBase::ApplyUVsManually(FAvaShapeMesh& InMesh)
 					const int32* FoundElementID = BaseToOverlayVIDMap.Find(TriVtx[j]);
 					if (FoundElementID == nullptr)
 					{
-						UE_LOG(LogAvaDynamicMesh, Warning, TEXT("ApplyUVsManually %s %i: vertice id %i for uv is invalid, skipping triangle"), *GetMeshName(), InMesh.GetMeshIndex(), TriVtx[j]);
+						UE_LOGF(LogAvaDynamicMesh, Warning, "ApplyUVsManually %ls %i: vertice id %i for uv is invalid, skipping triangle", *GetMeshName(), InMesh.GetMeshIndex(), TriVtx[j]);
 						break;
 					}
 					else
@@ -1987,9 +2103,7 @@ bool UAvaShapeDynamicMeshBase::ApplyUVsManually(FAvaShapeMesh& InMesh)
 			}
 		}
 		, EDynamicMeshChangeType::AttributeEdit
-		, EDynamicMeshAttributeChangeFlags::UVs
-		, /** Broadcast */false
-	);
+		, EDynamicMeshAttributeChangeFlags::UVs);
 }
 
 bool UAvaShapeDynamicMeshBase::ApplyUVsPlanarProjection(FAvaShapeMesh& InMesh, FRotator PlaneRotation, FVector2D PlaneSize)
@@ -1999,8 +2113,7 @@ bool UAvaShapeDynamicMeshBase::ApplyUVsPlanarProjection(FAvaShapeMesh& InMesh, F
 		return false;
 	}
 
-	return UE::Private::AvaShape::EditMesh(
-		this,
+	return UE::Private::AvaShape::EditMesh(this,
 		[this, &InMesh, PlaneRotation, PlaneSize](FDynamicMesh3& EditMesh)
 		{
 			const FTransform PlaneTransform(PlaneRotation, FVector(0), FVector(PlaneSize.X, PlaneSize.Y, 0));
@@ -2025,9 +2138,7 @@ bool UAvaShapeDynamicMeshBase::ApplyUVsPlanarProjection(FAvaShapeMesh& InMesh, F
 			}
 		}
 		, EDynamicMeshChangeType::AttributeEdit
-		, EDynamicMeshAttributeChangeFlags::UVs
-		, /** Broadcast */false
-	);
+		, EDynamicMeshAttributeChangeFlags::UVs);
 }
 
 bool UAvaShapeDynamicMeshBase::ApplyUVsBoxProjection(FAvaShapeMesh& InMesh, FRotator BoxRotation, FVector BoxSize)
@@ -2037,8 +2148,7 @@ bool UAvaShapeDynamicMeshBase::ApplyUVsBoxProjection(FAvaShapeMesh& InMesh, FRot
 		return false;
 	}
 
-	return UE::Private::AvaShape::EditMesh(
-		this,
+	return UE::Private::AvaShape::EditMesh(this,
 		[this, &InMesh, BoxRotation, BoxSize](FDynamicMesh3& EditMesh)
 		{
 			const FTransform PlaneTransform(BoxRotation, FVector(0), BoxSize);
@@ -2061,24 +2171,19 @@ bool UAvaShapeDynamicMeshBase::ApplyUVsBoxProjection(FAvaShapeMesh& InMesh, FRot
 			}
 		}
 		, EDynamicMeshChangeType::AttributeEdit
-		, EDynamicMeshAttributeChangeFlags::UVs
-		, /** Broadcast */false
-	);
+		, EDynamicMeshAttributeChangeFlags::UVs);
 }
 
 bool UAvaShapeDynamicMeshBase::ApplyUVsTransform(FAvaShapeMesh& InMesh, FAvaShapeMaterialUVParameters& InParams, FVector2D ShapeSize, FVector2D UVOffset, float UVFixRotation)
 {
 	bool bResult = true;
-	return UE::Private::AvaShape::EditMesh(
-		this,
+	return UE::Private::AvaShape::EditMesh(this,
 		[InMesh, InParams, ShapeSize, UVOffset, UVFixRotation, &bResult](FDynamicMesh3& EditMesh)
 		{
 			bResult = UE::AvaShapes::TransformMeshUVs(EditMesh, InMesh.UVIds, InParams, ShapeSize, UVOffset, UVFixRotation);
 		}
 		, EDynamicMeshChangeType::AttributeEdit
-		, EDynamicMeshAttributeChangeFlags::UVs
-		, /** Broadcast */false
-	) && bResult;
+		, EDynamicMeshAttributeChangeFlags::UVs) && bResult;
 }
 
 void UAvaShapeDynamicMeshBase::SetRunAsync(bool bInAsync)
@@ -2114,8 +2219,7 @@ void UAvaShapeDynamicMeshBase::RestoreCachedMesh(bool bInReset)
 {
 	if (CachedMesh.IsSet())
 	{
-		UE::Private::AvaShape::EditMesh(
-			this,
+		UE::Private::AvaShape::EditMesh(this,
 			[this, bInReset](FDynamicMesh3& EditMesh)
 			{
 				if (bInReset)
@@ -2129,8 +2233,7 @@ void UAvaShapeDynamicMeshBase::RestoreCachedMesh(bool bInReset)
 				}
 			}
 		, EDynamicMeshChangeType::GeneralEdit
-		,EDynamicMeshAttributeChangeFlags::Unknown
-		, /** Broadcast */false);
+		, EDynamicMeshAttributeChangeFlags::Unknown);
 	}
 }
 
@@ -2164,7 +2267,7 @@ bool UAvaShapeDynamicMeshBase::RegisterMesh(FAvaShapeMeshData& NewMeshData)
 {
 	if (MeshDatas.Contains(NewMeshData.GetMeshIndex()))
 	{
-		UE_LOG(LogAvaDynamicMesh, Warning, TEXT("RegisterMesh %s %i : Already contains mesh cannot add again"), *GetMeshName(), NewMeshData.GetMeshIndex());
+		UE_LOGF(LogAvaDynamicMesh, Warning, "RegisterMesh %ls %i : Already contains mesh cannot add again", *GetMeshName(), NewMeshData.GetMeshIndex());
 		return false;
 	}
 
@@ -2175,18 +2278,14 @@ bool UAvaShapeDynamicMeshBase::RegisterMesh(FAvaShapeMeshData& NewMeshData)
 	return true;
 }
 
-const FAvaShapeMeshData* UAvaShapeDynamicMeshBase::GetMeshData(int32 MeshIndex) const
+const FAvaShapeMeshData* UAvaShapeDynamicMeshBase::GetMeshData(int32 InMeshIndex) const
 {
-	const FAvaShapeMeshData* Value = MeshDatas.Find(MeshIndex);
-
-	return Value;
+	return MeshDatas.Find(InMeshIndex);
 }
 
-FAvaShapeMeshData* UAvaShapeDynamicMeshBase::GetMeshData(int32 MeshIndex)
+FAvaShapeMeshData* UAvaShapeDynamicMeshBase::GetMeshData(int32 InMeshIndex)
 {
-	FAvaShapeMeshData* Value = MeshDatas.Find(MeshIndex);
-
-	return Value;
+	return MeshDatas.Find(InMeshIndex);
 }
 
 bool UAvaShapeDynamicMeshBase::IsMeshVisible(int32 MeshIndex)
@@ -2232,17 +2331,9 @@ void UAvaShapeDynamicMeshBase::MarkMeshDirty(int32 MeshIndex)
 
 void UAvaShapeDynamicMeshBase::MarkAllMeshesDirty()
 {
-	if (bAllMeshDirty)
+	for (TPair<int32, FAvaShapeMeshData>& MeshData : MeshDatas)
 	{
-		return;
-	}
-
-	const TSet<int32> Keys = GetMeshesIndexes();
-
-	for (const int32 MeshIndex : Keys)
-	{
-		FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex);
-		MeshData->bMeshDirty = true;
+		MeshData.Value.bMeshDirty = true;
 	}
 
 	InvalidateSection(bAnyMeshDirty, false);
@@ -2299,9 +2390,8 @@ void UAvaShapeDynamicMeshBase::InitializeDynamicMesh()
 		return;
 	}
 
-	UE::Private::AvaShape::EditMesh(
-			this,
-			[this](FDynamicMesh3& EditMesh)
+	UE::Private::AvaShape::EditMesh(this,
+		[this](FDynamicMesh3& EditMesh)
 		{
 			EditMesh.Clear();
 
@@ -2327,9 +2417,7 @@ void UAvaShapeDynamicMeshBase::InitializeDynamicMesh()
 			CachedMesh = EditMesh;
 		}
 		, EDynamicMeshChangeType::GeneralEdit
-		, EDynamicMeshAttributeChangeFlags::Unknown
-		, /** Broadcast */false
-	);
+		, EDynamicMeshAttributeChangeFlags::Unknown);
 
 	MeshComponent->TransformUpdated.AddUObject(this, &UAvaShapeDynamicMeshBase::OnMeshTransformChanged);
 }
@@ -2418,9 +2506,8 @@ bool UAvaShapeDynamicMeshBase::ClearDynamicMeshSection(int32 MeshIndex)
 		return false;
 	}
 
-	return UE::Private::AvaShape::EditMesh(
-			this,
-			[this, &MeshData](FDynamicMesh3& EditMesh)
+	return UE::Private::AvaShape::EditMesh(this,
+		[this, &MeshData](FDynamicMesh3& EditMesh)
 		{
 			for (const int32 TId : MeshData->Mesh.TriangleIds)
 			{
@@ -2434,16 +2521,13 @@ bool UAvaShapeDynamicMeshBase::ClearDynamicMeshSection(int32 MeshIndex)
 			MeshData->Mesh.ClearIds();
 		}
 		, EDynamicMeshChangeType::GeneralEdit
-		, EDynamicMeshAttributeChangeFlags::MeshTopology
-		, /** Broadcast */false
-	);
+		, EDynamicMeshAttributeChangeFlags::MeshTopology);
 }
 
 bool UAvaShapeDynamicMeshBase::ClearDynamicMesh()
 {
-	const bool bResult = UE::Private::AvaShape::EditMesh(
-			this,
-			[this](FDynamicMesh3& EditMesh)
+	const bool bResult = UE::Private::AvaShape::EditMesh(this,
+		[this](FDynamicMesh3& EditMesh)
 		{
 			for (const int32 TId : EditMesh.TriangleIndicesItr())
 			{
@@ -2454,9 +2538,7 @@ bool UAvaShapeDynamicMeshBase::ClearDynamicMesh()
 			}
 		}
 		, EDynamicMeshChangeType::GeneralEdit
-		, EDynamicMeshAttributeChangeFlags::MeshTopology
-		, /** Broadcast */false
-	);
+		, EDynamicMeshAttributeChangeFlags::MeshTopology);
 
 	if (!bResult)
 	{
@@ -2622,6 +2704,7 @@ void UAvaShapeDynamicMeshBase::MarkMeshRenderStateDirty() const
 {
 	if (UDynamicMeshComponent* MeshComponent = GetShapeMeshComponent())
 	{
+		UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::Material);
 		MeshComponent->MarkRenderStateDirty();
 	}
 }
